@@ -2,7 +2,7 @@
 description: One adversarial round against a target artifact — attack it for gaps against its stated goals, verify every claim in it against the real repo, and return numbered findings with severity plus a PASS / FAIL / GOAL DEFECT verdict the caller can branch on.
 ---
 
-<!-- GENERATED from slopstop 6429b7d by install-for-project.sh — do not edit.
+<!-- GENERATED from slopstop 096d061 by install-for-project.sh — do not edit.
      Edit skills/adversary/ in the slopstop repo and re-run. (universal §5) -->
 
 # One adversarial round
@@ -50,6 +50,48 @@ beats anything you would otherwise call a defect.
 
 You may inspect the repo **read-only**. Modify nothing, write nothing, commit nothing. You
 do not resolve or touch a tracking directory; your findings are your result.
+
+Use graph tools for verification — they return typed, ranked results and replace
+grep-then-Read chains that cost 5–10× the tokens:
+- `search_graph` and `get_code_snippet` for face-value verification
+- `trace_path` for dependency and caller claims
+- `get_architecture` for structural claims
+- `search_code` for text search with structural context
+Fall back to grep/Read only for literal text in non-code files, or when
+`check_index_coverage` shows the file is not indexed.
+
+**Example — verifying a claim about callers:**
+```
+search_graph(project: "<project>", query: "parseConfig", label: "Function")
+→ finds the symbol's qualified name and file
+
+trace_path(project: "<project>", function_name: "parseConfig", direction: "inbound", depth: 2)
+→ all callers, two hops — verify the target's claim about who uses this
+
+get_architecture(project: "<project>", aspects: ["dependencies"])
+→ structural overview — verify claims about module boundaries and layering
+```
+
+**Example — verifying a face-value claim about a function's behavior:**
+```
+get_code_snippet(project: "<project>", qualified_name: "internal/auth.ValidateToken")
+→ full source — read the real code, not the target's description of it
+```
+
+**Example — checking whether a claimed dependency exists:**
+```
+trace_path(project: "<project>", function_name: "ProcessPayment", direction: "outbound", depth: 2)
+→ what it actually calls — verify against the target's dependency claims
+```
+
+**Graph vs. grep — when to use which:**
+- **Graph tools:** verifying claims about callers, callees, and dependencies; reading
+  function source for face-value checks; checking module structure and boundaries.
+- **grep/Read:** config files, documentation claims, non-code text, and files
+  `check_index_coverage` reports as not indexed.
+
+If you are about to write `grep -rn "FunctionName"` to verify a claim, stop — that is a
+graph query. Use `search_graph`, `trace_path`, or `get_code_snippet` instead.
 
 ## Check families
 

@@ -100,13 +100,13 @@ skip_confirm = true
 provider = "anthropic"
 model    = "opus"
 effort   = "high"  # set 2026-08-12 (fleet sync)
-version  = "5"  # set 2026-08-01 (grand synchronization)
+version  = "5"  # set 2026-08-01 (grand synchronization); model opus→fable 2026-08-12 per Ian
 
 [tiers.large]
 provider = "anthropic"
 model    = "opus"
 effort   = "high"  # set 2026-08-12 (fleet sync)
-version  = "5"  # set 2026-08-01 (grand synchronization)
+version  = "5"  # set 2026-08-01 (grand synchronization); model opus→fable 2026-08-12 per Ian
 
 [tiers.medium]
 provider = "anthropic"
