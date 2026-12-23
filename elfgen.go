@@ -649,7 +649,12 @@ func (g *elfGen) emitEpilogue() {
 		g.cb.emit(encADDimm(regSP, regFP, 0))
 	}
 	g.cb.emit(encLDP(regFP, regLR, regSP, 0))
-	g.emitAddSP(g.fr.frameSize)
+	if g.fr.align > 16 {
+		g.loadMem(TypeLong, regX16, regSP, g.fr.entrySP)
+		g.cb.emit(encADDimm(regSP, regX16, 0))
+	} else {
+		g.emitAddSP(g.fr.frameSize)
+	}
 	g.cb.emit(encRET())
 }
 
@@ -1055,13 +1060,17 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 
 		case IRAllocaAlloc:
 			// alloca(size): allocate size bytes on the stack, 16-byte aligned.
-			// Src1 = byte count. Dst = frame slot for base pointer.
+			// Src1 = byte count, Src2 = alignment if more than 16. Dst = frame slot for base pointer.
 			g.load(q.Src1, regX0)
 			g.cb.emit(encADDimm(regX0, regX0, 15))         // X0 += 15 (round-up bias)
 			g.cb.emitMOVimm(regX1, -16)                    // X1 = 0xFFFF…FFF0
 			g.cb.emit(encAND(regX0, regX0, regX1))         // X0 &= ~15 (align to 16)
 			g.cb.emit(encSUBext(regSP, regSP, regX0))      // SP -= aligned_size
 			g.cb.emit(encADDimm(regX0, regSP, 0))          // X0 = SP (alloca base)
+			if q.Src2.IVal > 16 {
+				g.cb.emit(encANDimmAlign(regX0, regX0, q.Src2.IVal))
+				g.cb.emit(encADDimm(regSP, regX0, 0))
+			}
 			g.store(regX0, q.Dst)                          // save base in FP-relative slot
 
 		case IRStackSave:

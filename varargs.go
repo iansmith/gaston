@@ -142,8 +142,9 @@ func (g *elfGen) emitVAStart(q Quad) {
 	const tmp = regX10
 	named := g.fr.named
 	g.load(q.Src1, regX9)
+	g.incomingAddr(tmp, named.nsaa)
+	g.cb.emit(encSTRuoff(tmp, regX9, vaStack))
 	for _, p := range []struct{ field, off int }{
-		{vaStack, g.fr.frameSize + named.nsaa},
 		{vaGrTop, g.fr.grSave + grSaveBytes},
 		{vaVrTop, g.fr.vrSave + vrSaveBytes},
 	} {
@@ -155,11 +156,11 @@ func (g *elfGen) emitVAStart(q Quad) {
 	g.cb.emitMOVimm(tmp, int64(-16*(8-named.nsrn)))
 	g.cb.emit(encSTRWuoff(tmp, regX9, vaVrOffs))
 	if q.Dst.Kind != AddrNone {
-		first := g.fr.grSave + 8*named.ngrn
 		if named.ngrn == 8 {
-			first = g.fr.frameSize + named.nsaa
+			g.incomingAddr(tmp, named.nsaa)
+		} else {
+			g.addImm(tmp, g.frameBase(), g.fr.grSave+8*named.ngrn)
 		}
-		g.addImm(tmp, g.frameBase(), first)
 		g.store(tmp, q.Dst)
 	}
 }

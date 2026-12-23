@@ -3,6 +3,8 @@
 // Instructions are stored little-endian (encoding/binary handles the byte swap).
 package main
 
+import "math/bits"
+
 // ARM64 register numbers.
 const (
 	regX0  = 0
@@ -616,11 +618,15 @@ func encCMPregW(rn, rm int) uint32 {
 	return 0x6B00001F | uint32(rm)<<16 | uint32(rn)<<5
 }
 
-// encANDimmAlign16 encodes AND Xd|SP, Xn, #-16 (round down to a 16-byte
-// boundary). Rd=31 targets SP. #-16 is the bitmask immediate N=1, immr=60, imms=59.
-func encANDimmAlign16(rd, rn int) uint32 {
-	return 0x927CEC00 | uint32(rn)<<5 | uint32(rd)
+// encANDimmAlign encodes AND Xd|SP, Xn, #-align (round down to a multiple of
+// align, a power of two greater than 1). Rd=31 targets SP. #-(1<<k) is the
+// bitmask immediate N=1, immr=64-k, imms=63-k.
+func encANDimmAlign(rd, rn, align int) uint32 {
+	k := bits.TrailingZeros(uint(align))
+	return 0x92400000 | uint32(64-k)<<16 | uint32(63-k)<<10 | uint32(rn)<<5 | uint32(rd)
 }
+
+func encANDimmAlign16(rd, rn int) uint32 { return encANDimmAlign(rd, rn, 16) }
 
 // encNOP encodes NOP.
 func encNOP() uint32 { return 0xD503201F }

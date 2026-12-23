@@ -251,6 +251,10 @@ func (g *elfGen) emitFMA(q Quad) {
 // incoming returns the base and immediate that address byte off of the
 // stack-argument area, which starts where SP was on entry.
 func (g *elfGen) incoming(off int) (base, imm int) {
+	if g.fr.align > 16 {
+		g.incomingAddr(regX16, off)
+		return regX16, 0
+	}
 	off += g.fr.frameSize
 	if off <= 4095*4 { // reachable with every access size used here
 		return regSP, off
@@ -260,11 +264,31 @@ func (g *elfGen) incoming(off int) (base, imm int) {
 	return regX17, 0
 }
 
+// incomingAddr sets rd to the address of byte off of the stack-argument area.
+func (g *elfGen) incomingAddr(rd, off int) {
+	if g.fr.align > 16 {
+		g.loadMem(TypeLong, rd, g.frameBase(), g.fr.entrySP)
+		g.addImm(rd, rd, off)
+		return
+	}
+	g.addImm(rd, g.frameBase(), g.fr.frameSize+off)
+}
+
 func (g *elfGen) emitPrologue(fn *IRFunc) {
 	f := g.fr
+	if f.align > 16 {
+		g.cb.emit(encADDimm(regX16, regSP, 0))
+	}
 	g.emitSubSP(f.frameSize)
+	if f.align > 16 {
+		g.cb.emit(encADDimm(regX17, regSP, 0))
+		g.cb.emit(encANDimmAlign(regSP, regX17, f.align))
+	}
 	g.cb.emit(encSTP(regFP, regLR, regSP, 0))
 	g.cb.emit(encADDimm(regFP, regSP, 0)) // FP = SP
+	if f.align > 16 {
+		g.storeMem(TypeLong, regX16, regSP, f.entrySP)
+	}
 
 	// A struct returned in memory: X8 holds the caller's destination. Save it
 	// before any inner call can clobber it.

@@ -170,6 +170,7 @@ func TestPlan9Unsupported(t *testing.T) {
 		{"variadic", "void f(int n, ...) { }", "variadic"},
 		{"stack", "void f(int a, int b, int c, int d, int e, int f, int g, int h, int i) { }", "on the stack"},
 		{"stack_call", "void f(); void g(void) { f(1, 2, 3, 4, 5, 6, 7, 8, 9); }", "on the stack"},
+		{"aligned", "void f(void) { _Alignas(32) char a[1]; }", "alignment 32 of local"},
 		{"hfa", "struct s { double a, b; }; void f(struct s x) { }", "FP registers"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

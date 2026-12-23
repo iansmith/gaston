@@ -13,6 +13,7 @@ import (
 // testdata/<name>.out, which is what gcc 13 produces for the same source on
 // AArch64 Linux (gcc -w -O0).
 var intSemanticsTests = []string{
+	"align_locals",
 	"alias_uninitialized",
 	"alignas_operand",
 	"asm_labels",

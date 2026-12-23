@@ -38,6 +38,8 @@ type frame struct {
 	kind      map[string]TypeKind // declared kind of a scalar variable; a temporary has none and uses 8 bytes
 	hasVLA    bool            // true if function contains any VLA — use FP-relative addressing
 	frameSize int
+	align     int // of the frame: 16, or more if a local variable needs it
+	entrySP   int // if align > 16: offset of the slot with the value of SP on entry
 
 	// Variadic functions (varargs.go).
 	grSave int          // save area for X0-X7: the last 64 bytes of the frame
@@ -80,6 +82,11 @@ func checkPlan9(irp *IRProgram) error {
 	for _, fn := range irp.Funcs {
 		if fn.IsVariadic {
 			return fmt.Errorf("-asm: %s: variadic functions are not supported", fn.Name)
+		}
+		for _, loc := range fn.Locals {
+			if loc.Align > 16 {
+				return fmt.Errorf("-asm: %s: alignment %d of local '%s' is not supported", fn.Name, loc.Align, loc.Name)
+			}
 		}
 		var alloc argAllocator
 		use := func(t TypeKind, tag string) error {
@@ -221,15 +228,23 @@ func buildFrame(fn *IRFunc) *frame {
 		offset += 8
 	}
 
+	// A frame aligned to more than SP is starts at an unknown distance below the
+	// caller's, which emitPrologue saves.
+	f.align = 16
+	for _, loc := range fn.Locals {
+		f.align = max(f.align, loc.Align)
+	}
+	if f.align > 16 {
+		f.entrySP = offset
+		offset += 8
+	}
+
 	// Local variables. Slots are whole 8-byte words, so that temporaries stay
 	// aligned and a struct can be passed in registers.
 	for _, loc := range fn.Locals {
 		align := loc.Align
 		if align < 8 {
 			align = 8
-		}
-		if align > 16 {
-			panic(layoutError{fmt.Errorf("local '%s' in %s: alignment %d is not supported (the stack is aligned to 16)", loc.Name, fn.Name, align)})
 		}
 		offset = alignUp(offset, align)
 		f.offsets[loc.Name] = offset
