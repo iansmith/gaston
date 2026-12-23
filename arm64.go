@@ -73,6 +73,9 @@ func checkPlan9(irp *IRProgram) error {
 		if g.IsThread {
 			return fmt.Errorf("-asm: %s: thread-local storage is not supported", g.Name)
 		}
+		if out, _ := chunkOutput(g.SectionName); isPointerArray(out) {
+			return fmt.Errorf("-asm: %s: constructors and destructors are not supported", g.SectionName)
+		}
 	}
 	for _, fn := range irp.Funcs {
 		if fn.IsVariadic {

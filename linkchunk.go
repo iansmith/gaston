@@ -48,6 +48,17 @@ func chunkOutput(section string) (name string, priority int) {
 	return section, 0
 }
 
+// isPointerArray reports whether an output section holds pointers to
+// constructors or destructors.
+func isPointerArray(output string) bool {
+	for _, a := range pointerArraySections {
+		if a.name == output {
+			return true
+		}
+	}
+	return false
+}
+
 // layoutChunks places the chunks of all objects after the first size bytes of
 // the merged data and returns the output sections and the new size. Output
 // sections come in order of first appearance; within one, chunks are ordered

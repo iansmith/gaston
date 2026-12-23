@@ -29,6 +29,9 @@ func TestAttrSpellings(t *testing.T) {
 		"section":    {`(".sec" "tion")`, func(n *Node, s *SymbolAttrs) bool { return n.SectionName == ".section" }},
 		"visibility": {`("hidden")`, func(n *Node, s *SymbolAttrs) bool { return s.Visibility == uint8(elf.STV_HIDDEN) }},
 		"aligned":    {"(32)", func(n *Node, s *SymbolAttrs) bool { return n.Align == 32 }},
+
+		"constructor": {"(101)", func(n *Node, s *SymbolAttrs) bool { return s.InitArray == ".init_array.00101" }},
+		"destructor":  {"(0x10)", func(n *Node, s *SymbolAttrs) bool { return s.FiniArray == ".fini_array.00016" }},
 	}
 	decls := []string{
 		"%s extern int sym;", "extern %s int sym;", "extern int %s sym;", "extern int sym %s;",
@@ -51,6 +54,9 @@ func TestAttrSpellings(t *testing.T) {
 			} {
 				attr := fmt.Sprintf(form, spelling+tt.arg)
 				for _, decl := range decls {
+					if strings.HasSuffix(name, "structor") && !strings.Contains(decl, "sym(int)") {
+						continue // for functions only
+					}
 					src := "int sym0;\n" + fmt.Sprintf(decl, attr)
 					prog, l := parseAttrs(src)
 					if l.errors > 0 {
@@ -103,6 +109,8 @@ func TestAttrErrors(t *testing.T) {
 		"int x __attribute__((section));",
 		"int x __attribute__((alias(y)));",
 		"int x __attribute__((weak(1)));",
+		"int x __attribute__((constructor));",
+		"void f(void) __attribute__((constructor(65536)));",
 	} {
 		if _, l := parseAttrs(src); l.errors != 1 {
 			t.Errorf("%s: %d errors, want 1 (%s)", src, l.errors, l.firstError)

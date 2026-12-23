@@ -138,8 +138,8 @@ functional/strtold FAIL
 functional/swprintf PASS
 functional/tgmath BUILDFAIL
 functional/time PASS
-functional/tls_align FAIL
-functional/tls_init FAIL
+functional/tls_align PASS
+functional/tls_init PASS
 functional/tls_local_exec PASS
 functional/udiv PASS
 functional/ungetc PASS

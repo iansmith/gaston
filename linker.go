@@ -583,6 +583,16 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 	}
 
+	if !opts.musl {
+		for _, obj := range objs {
+			for _, ch := range obj.chunks {
+				if out, _ := chunkOutput(ch.section); isPointerArray(out) && ch.size > 0 {
+					return fmt.Errorf("linker: %s: nothing runs the constructors and destructors in %s without -musl", obj.path, ch.section)
+				}
+			}
+		}
+	}
+
 	// ── emit runtime helper code ───────────────────────────────────────────
 	var cb *codeBuilder
 	var prims []muslPrim

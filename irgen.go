@@ -167,10 +167,27 @@ func genIR(prog *Node) *IRProgram {
 	for _, decl := range prog.Children {
 		if decl.Kind == KindFunDecl && !decl.IsExtern {
 			g.genFunc(decl)
+			if a := prog.SymAttrs[decl.Name]; a != nil {
+				g.addFuncPointer(a.InitArray, decl.Name)
+				g.addFuncPointer(a.FiniArray, decl.Name)
+			}
 		}
 	}
 	g.prog.Globals = mergeThreadLocals(g.prog.Globals)
 	return g.prog
+}
+
+// addFuncPointer puts a pointer to the function fn into section, one of the
+// arrays the C library runs at start and exit.
+func (g *irGen) addFuncPointer(section, fn string) {
+	if section == "" {
+		return
+	}
+	g.prog.Globals = append(g.prog.Globals, IRGlobal{
+		Name: section + "." + fn, // not a C identifier, so it is unique
+		Type: TypePtr, IsPtr: true, IsStatic: true, SectionName: section, Size: 8, Align: 8,
+		InitData: make([]byte, 8), InitRelocs: []InitReloc{{Label: fn}},
+	})
 }
 
 // addGlobal allocates the object declared by decl, a file-scope variable, a
