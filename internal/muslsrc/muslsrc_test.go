@@ -82,8 +82,8 @@ func TestSelectClassifiesEveryKind(t *testing.T) {
 		"src/string/x86_64/memcpy.s":  {OutOfScopeArch, ""},
 		"src/setjmp/setjmp.c":         {ReplacedBy, "src/setjmp/aarch64/setjmp.s"},
 		"src/setjmp/aarch64/setjmp.s": {LinkerEmitted, ""},
-		"src/math/sqrt.c":             {Build, ""},
-		"src/math/aarch64/sqrt.c":     {ReplacedBy, "src/math/sqrt.c"},
+		"src/math/sqrt.c":             {ReplacedBy, "src/math/aarch64/sqrt.c"},
+		"src/math/aarch64/sqrt.c":     {LinkerEmitted, ""},
 		"src/math/cos.c":              {ReplacedBy, "src/math/aarch64/cos.c"},
 		"src/math/aarch64/cos.c":      {Build, ""},
 		"src/math/aarch64/only.c":     {Build, ""},
@@ -120,6 +120,7 @@ func TestSelectClassifiesEveryKind(t *testing.T) {
 func TestSelectRejectsWhatItCannotExplain(t *testing.T) {
 	cases := map[string]map[string]string{
 		"unlisted assembly":      {"src/string/aarch64/strlen.s": "", "src/string/strlen.c": ""},
+		"unlisted inline asm":    {"src/math/aarch64/f.c": `void f(void) { __asm__ volatile ("nop"); }`, "src/math/f.c": ""},
 		"asm with no generic":    {"src/math/aarch64/f.c": `void f(void) { __asm__ volatile ("nop"); }`},
 		"memcpy with no generic": {"src/string/aarch64/memcpy.S": ""},
 		"unknown kind":           {"src/string/notes.txt": ""},

@@ -6,6 +6,7 @@
 | `reference.sh` | builds both with gcc, runs the tests, rewrites `reference/` |
 | `libc-test-deferred.txt` | tests left out of the target set; only the project owner adds entries |
 | `gaston/` | baseline results of `cmd/libctest` (gaston-built musl) |
+| `evidence/ld64.sh` | re-runs the proof that eight failures follow from the 53-bit `long double`, not from the compiler |
 | `known-flaky.txt` | tests always reported `FLAKY`, with the reason |
 | `reference/libc-test-static.txt` | `<suite>/<name> PASS\|FAIL\|TIMEOUT\|BUILDFAIL\|FLAKY` |
 | `reference/libc-objects.txt` | source file of every object in `libc.a`, plus the crt objects |

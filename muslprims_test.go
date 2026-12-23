@@ -77,11 +77,11 @@ func primListing(t *testing.T, symbols []string) string {
 	return listing(cb.instrs, globals, targets)
 }
 
-// asmListing assembles a .s file with gcc and renders its text.
+// asmListing compiles or assembles a file of musl with gcc and renders its text.
 func asmListing(t *testing.T, gcc, src string) string {
 	t.Helper()
 	obj := filepath.Join(t.TempDir(), "ref.o")
-	if out, err := exec.Command(gcc, "-c", "-o", obj, src).CombinedOutput(); err != nil {
+	if out, err := exec.Command(gcc, "-O2", "-c", "-o", obj, src).CombinedOutput(); err != nil {
 		t.Fatalf("gcc: %v\n%s", err, out)
 	}
 	f, err := elf.Open(obj)
@@ -134,10 +134,11 @@ func listingSymbols(l string) []string {
 
 const primsGolden = "testdata/muslprims.golden"
 
-// TestMuslPrimsMatchSource: the routines that stand for a .s file of musl have
-// exactly its symbols and instructions. The reference is what GNU as makes of
-// the files; with gcc and the vendored tree present, it is checked too, and so
-// is that no linker-emitted file of the selection lacks a routine.
+// TestMuslPrimsMatchSource: the routines that stand for a source file of musl
+// have exactly its symbols and instructions. The reference is what gcc makes of
+// the files, .s and C with inline asm; with gcc and the vendored tree present, it
+// is checked too, and so is that no linker-emitted file of the selection lacks a
+// routine.
 // Set UPDATE_PRIMS=1 to rewrite it.
 func TestMuslPrimsMatchSource(t *testing.T) {
 	gcc, gccErr := exec.LookPath("gcc")
@@ -165,8 +166,8 @@ func TestMuslPrimsMatchSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := strings.Split(string(golden), "== ")[1:]
-	if len(files) != 10 {
-		t.Errorf("%d files in %s, want 10", len(files), primsGolden)
+	if len(files) != 40 {
+		t.Errorf("%d files in %s, want 40", len(files), primsGolden)
 	}
 	for _, file := range files {
 		name, want, _ := strings.Cut(file, "\n")

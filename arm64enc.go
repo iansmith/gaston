@@ -724,6 +724,38 @@ func encCSINCW(rd, rn, rm, cond int) uint32 {
 	return 0x1A800400 | uint32(rm)<<16 | uint32(cond)<<12 | uint32(rn)<<5 | uint32(rd)
 }
 
+// Opcodes of the scalar FP instructions that encFP1 and encFP2 encode, in their
+// single-precision form.
+const (
+	fpFABS   = 0x1E20C000
+	fpFSQRT  = 0x1E21C000
+	fpFRINTP = 0x1E24C000 // toward plus infinity
+	fpFRINTM = 0x1E254000 // toward minus infinity
+	fpFRINTZ = 0x1E25C000 // toward zero
+	fpFRINTA = 0x1E264000 // to nearest, ties away from zero
+	fpFRINTX = 0x1E274000 // current rounding mode, raises inexact
+	fpFRINTI = 0x1E27C000 // current rounding mode
+	fpFCVTAS = 0x9E240000 // to a signed Xd: to nearest, ties away from zero
+	fpFCVTZS = 0x9E380000 // to a signed Xd: toward zero
+
+	fpFMAXNM = 0x1E206800
+	fpFMINNM = 0x1E207800
+)
+
+// encFP1 encodes op Rd, Vn, on doubles if double is set, otherwise on floats.
+func encFP1(op uint32, double bool, rd, rn int) uint32 {
+	return encFP2(op, double, rd, rn, 0)
+}
+
+// encFP2 encodes op Vd, Vn, Vm, on doubles if double is set, otherwise on
+// floats.
+func encFP2(op uint32, double bool, rd, rn, rm int) uint32 {
+	if double {
+		op |= 1 << 22
+	}
+	return op | uint32(rm)<<16 | uint32(rn)<<5 | uint32(rd)
+}
+
 // encCBNZW encodes CBNZ Wt, #imm19*4.
 func encCBNZW(rt, imm19 int) uint32 {
 	return 0x35000000 | uint32(imm19&0x7FFFF)<<5 | uint32(rt)

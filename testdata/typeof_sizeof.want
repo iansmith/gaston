@@ -1,0 +1,13 @@
+__typeof__(v) 16 8
+sv 16 8
+gv 30 2
+fv 8 8
+__typeof__(v) * 8 8
+__typeof__(v)[3] 48 8
+__typeof__(grid[0]) 10 2
+__typeof__(w) 2 8
+__typeof__(int[4]) 16 4
+__typeof__('a') 4 4
+__typeof__(1 + 1L) 8 8
+7 12
+0

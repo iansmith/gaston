@@ -954,6 +954,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return setType(n, fieldCType(f))
 
 	case KindSizeof:
+		resolveTypeof(n, st, errs)
 		var ct *CType
 		if len(n.Children) > 0 {
 			child := n.Children[0]
@@ -979,6 +980,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return n.Type
 
 	case KindAlignof:
+		resolveTypeof(n, st, errs)
 		var ct *CType
 		if len(n.Children) > 0 {
 			checkExpr(n.Children[0], st, errs)
@@ -986,7 +988,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		} else {
 			ct = typeOf(n)
 		}
-		for ct.Kind == TypeIntArray {
+		for ct.Kind == TypeIntArray && ct.Align == 0 {
 			ct = ct.Pointee
 		}
 		_, align, err := layoutOf(ct, st.structDefs)

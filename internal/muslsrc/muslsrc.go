@@ -29,7 +29,8 @@ type Class string
 const (
 	// Build: a C file gaston compiles.
 	Build Class = "build"
-	// LinkerEmitted: an assembly file whose functions gaston's linker emits.
+	// LinkerEmitted: a file whose functions, written in assembly or as inline
+	// asm, gaston's linker emits.
 	LinkerEmitted Class = "linker-emitted"
 	// ReplacedBy: another file (File.By) is used in its place.
 	ReplacedBy Class = "replaced-by"
@@ -70,7 +71,8 @@ func (s *Selection) Sources(c Class) []File {
 	return out
 }
 
-// asmException says how the plan treats one assembly file the Makefile selects.
+// asmException says how the plan treats one file the Makefile selects that is
+// written in assembly: a .s or .S file, or a C file with inline asm.
 type asmException struct {
 	class        Class
 	buildGeneric bool // the generic C file it would replace is built instead
@@ -83,9 +85,10 @@ const (
 	reasonDynamic   = "dynamic-linking assembly (deferred: dynamic linking); the generic static C file is built"
 )
 
-// asmExceptions is the complete list of aarch64 assembly files. A selected
-// assembly file that is missing here is an error, so none is dropped silently.
-var asmExceptions = map[string]asmException{
+// asmExceptions is the complete list of aarch64 assembly files and of aarch64 C
+// files with inline asm. A selected file of either kind that is missing here is
+// an error, so none is dropped silently.
+var asmExceptions = withMath(map[string]asmException{
 	"crt/aarch64/crti.s":                     {LinkerEmitted, false, reasonPrimitive},
 	"crt/aarch64/crtn.s":                     {LinkerEmitted, false, reasonPrimitive},
 	"src/fenv/aarch64/fenv.s":                {LinkerEmitted, false, reasonPrimitive},
@@ -102,6 +105,19 @@ var asmExceptions = map[string]asmException{
 	"src/string/aarch64/memset.S":            {ReplacedBy, true, reasonMemops},
 	"src/ldso/aarch64/dlsym.s":               {Deferred, true, reasonDynamic},
 	"src/ldso/aarch64/tlsdesc.s":             {Deferred, true, reasonDynamic},
+})
+
+// withMath adds src/math/aarch64, one inline asm per function, to m.
+func withMath(m map[string]asmException) map[string]asmException {
+	for _, fn := range []string{
+		"ceil", "fabs", "floor", "fma", "fmax", "fmin", "llrint", "llround", "lrint", "lround",
+		"nearbyint", "rint", "round", "sqrt", "trunc",
+	} {
+		for _, suffix := range []string{"", "f"} {
+			m["src/math/aarch64/"+fn+suffix+".c"] = asmException{LinkerEmitted, false, reasonPrimitive}
+		}
+	}
+	return m
 }
 
 // Select classifies every file under muslDir/src and muslDir/crt.
@@ -178,10 +194,17 @@ func Select(muslDir string) (*Selection, error) {
 			g.Class, g.By, g.Reason = ReplacedBy, rel, "Makefile: the "+Arch+" file replaces the generic one"
 		}
 
-		if path.Ext(rel) != ".c" {
+		asm := path.Ext(rel) != ".c"
+		if !asm {
+			var err error
+			if asm, err = hasInlineAsm(filepath.Join(muslDir, filepath.FromSlash(rel))); err != nil {
+				return nil, err
+			}
+		}
+		if asm {
 			ex, ok := asmExceptions[rel]
 			if !ok {
-				return nil, fmt.Errorf("muslsrc: %s: assembly file with no entry in asmExceptions", rel)
+				return nil, fmt.Errorf("muslsrc: %s: file written in assembly with no entry in asmExceptions", rel)
 			}
 			f.Class, f.Reason = ex.class, ex.reason
 			if ex.buildGeneric {
@@ -193,19 +216,6 @@ func Select(muslDir string) (*Selection, error) {
 				}
 				*all[gen] = File{Path: gen, Class: Build, Reason: "built instead of " + rel}
 			}
-			continue
-		}
-
-		asm, err := hasInlineAsm(filepath.Join(muslDir, filepath.FromSlash(rel)))
-		if err != nil {
-			return nil, err
-		}
-		if asm {
-			if gen == "" {
-				return nil, fmt.Errorf("muslsrc: %s: inline-asm override with no generic C file", rel)
-			}
-			f.Class, f.By, f.Reason = ReplacedBy, gen, "inline-asm override: generic C file built instead (plan, source selection)"
-			*all[gen] = File{Path: gen, Class: Build, Reason: "built instead of " + rel}
 		}
 	}
 

@@ -79,6 +79,7 @@ func TestMuslArchRun(t *testing.T) {
 		{"unused_extern", 0},
 		{"empty_asm", 0},
 		{"attr_layout", 0},
+		{"math_prims", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			bin := linkMuslArch(t, compileMuslArch(t, tt.name))
@@ -86,6 +87,27 @@ func TestMuslArchRun(t *testing.T) {
 				t.Errorf("unexpected output %q", rest)
 			}
 		})
+	}
+}
+
+// TestMuslMaxAlign: with the options of a musl build, max_align_t has the size
+// and alignment gcc gives it, although long double has 8 bytes.
+func TestMuslMaxAlign(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "max_align.c")
+	if err := os.WriteFile(src, []byte(`#define __NEED_max_align_t
+#include <bits/alltypes.h>
+_Static_assert(sizeof(long double) == 8, "long double");
+_Static_assert(_Alignof(max_align_t) == 16, "alignment");
+_Static_assert(sizeof(max_align_t) == 32, "size");
+max_align_t object;
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defer func(old bool) { useLongDouble64 = old }(useLongDouble64)
+	useLongDouble64 = true
+	opts := sweepOptions{includes: []string{"third-party/musl/overlay/generated"}, noStdInc: true, strictAsm: true}
+	if errs := compileUnit(muslUnit{src: src}, opts, filepath.Join(t.TempDir(), "max_align.o")); errs != "" {
+		t.Error(errs)
 	}
 }
 
