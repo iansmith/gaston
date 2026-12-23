@@ -23,8 +23,11 @@
 // a compare and exchange is always the strong one. The __sync_ forms are
 // followed by a full barrier.
 //
-// semcheck.go calls checkAtomic for a call of one of the names, irgen.go calls
-// genAtomic, and elfgen.go calls emitAtomic for the operations of the IR.
+// semcheck.go calls checkAtomic for a call of one of the names, unless the
+// program has declared the name as a function of another type
+// (declareAtomicName, atomicBuiltin); checkAtomic marks the call
+// (Node.AtomicCall), irgen.go calls genAtomic for a marked call, and elfgen.go
+// calls emitAtomic for the operations of the IR.
 package main
 
 import (
@@ -170,6 +173,171 @@ func atomicObject(n *Node, b *atomicBuiltin, defs map[string]*StructDef) (obj *C
 	return unqualified(t), ""
 }
 
+// ── a declaration of a builtin's name ────────────────────────────────────────
+//
+// A program may declare a function with the name of a builtin, as it may for
+// any function the compiler knows. gcc compares the declaration with the type
+// it has for the builtin. A declaration that is close to it changes nothing:
+// libatomic's "void __atomic_load(size_t, void *, void *, int)" is such a
+// one, because that is the type gcc gives the generic __atomic_load, and calls
+// keep the builtin's three arguments. Any other declaration takes the
+// builtin's place from there on (gcc warns: "conflicting types for built-in
+// function"): the name is then the program's function, and calls are ordinary
+// calls of it. gaston does the same.
+
+// protoType is one type of a builtin's prototype.
+type protoType struct {
+	kind byte // v void, p a pointer to void, i an integer of size bytes
+	size int
+	text string
+}
+
+var (
+	protoVoid = protoType{'v', 0, "void"}
+	protoPtr  = protoType{'p', 8, "volatile void *"}
+	protoBool = protoType{'i', 1, "_Bool"}
+	protoInt  = protoType{'i', 4, "int"}
+	protoSize = protoType{'i', 8, "long unsigned int"}
+)
+
+func protoUnsigned(size int) protoType {
+	return protoType{'i', size, map[int]string{1: "unsigned char", 2: "short unsigned int", 4: "unsigned int",
+		8: "long unsigned int", 16: "__int128 unsigned"}[size]}
+}
+
+// prototype returns the type gcc has for b. The type-generic builtins, which
+// take their operand type from the call, have none: generic is set.
+func (b *atomicBuiltin) prototype() (ret protoType, params []protoType, generic bool) {
+	ret = protoVoid
+	if b.result == 'b' {
+		ret = protoBool
+	}
+	switch {
+	case b.bytes:
+		// As libatomic declares them: the size comes first, and the compare
+		// and exchange has no "weak".
+		params = []protoType{protoSize}
+		orders := strings.Count(b.args, "o")
+		if b.form == atomCAS {
+			orders--
+		}
+		for range strings.TrimRight(b.args, "o") {
+			params = append(params, protoPtr)
+		}
+		for ; orders > 0; orders-- {
+			params = append(params, protoInt)
+		}
+		return ret, params, false
+	case b.size == 0 && !b.flag && strings.HasPrefix(b.args, "p"):
+		return ret, nil, true
+	}
+	if b.result == 'T' {
+		ret = protoUnsigned(b.size)
+	}
+	for i, role := range b.args {
+		switch role {
+		case 'p', 'e', 'a':
+			params = append(params, protoPtr)
+		case 'v':
+			params = append(params, protoUnsigned(b.size))
+		case 'z':
+			params = append(params, protoSize)
+		case 'o':
+			if b.form == atomCAS && b.args[i-1] == 'v' {
+				params = append(params, protoBool) // weak
+			} else {
+				params = append(params, protoInt)
+			}
+		}
+	}
+	return ret, params, false
+}
+
+// expects describes the prototype for a message.
+func (b *atomicBuiltin) expects() string {
+	ret, params, generic := b.prototype()
+	if generic {
+		return "a type-generic builtin, which has no prototype"
+	}
+	var list []string
+	for _, p := range params {
+		list = append(list, p.text)
+	}
+	if len(list) == 0 {
+		list = []string{"void"}
+	}
+	return "'" + ret.text + "(" + strings.Join(list, ", ") + ")'"
+}
+
+// keeps reports whether the declared type fn leaves b in place: gcc's rule
+// (match_builtin_function_types). The types need not be the same, but each
+// must be of the same size and kind as the builtin's, a pointer must point to
+// void (its qualifiers do not count), and the numbers of parameters agree. A
+// declaration without a prototype must return the very type, and suits only
+// parameters that the default promotions leave alone.
+func (b *atomicBuiltin) keeps(fn *FuncType) bool {
+	ret, params, generic := b.prototype()
+	if generic {
+		return fn.NoProto && fn.Ret != nil && fn.Ret.Kind == TypeVoid
+	}
+	close := func(want protoType, got *CType) bool {
+		if got == nil {
+			return false
+		}
+		switch want.kind {
+		case 'v':
+			return got.Kind == TypeVoid
+		case 'p':
+			return got.Kind == TypePtr && got.Pointee != nil && got.Pointee.Kind == TypeVoid
+		}
+		size, ok := scalarSize(got.Kind)
+		return ok && isIntegerType(got.Kind) && got.Kind != TypeVoid && size == want.size
+	}
+	if fn.NoProto {
+		for _, p := range params {
+			if p.kind == 'i' && p.size < 4 {
+				return false
+			}
+		}
+		same := close(ret, fn.Ret)
+		if same && ret.kind == 'i' {
+			// Not merely close: the type itself.
+			same = fn.Ret.Kind == atomicUnsigned(ret.size) || ret == protoBool && fn.Ret.Kind == TypeBool
+		}
+		return same
+	}
+	if fn.Variadic || len(fn.Params) != len(params) || !close(ret, fn.Ret) {
+		return false
+	}
+	for i, p := range params {
+		if !close(p, fn.Params[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// declareAtomicName is called for every declaration of a function: one that
+// has the name of a builtin and another type gets gcc's warning.
+func (st *symTable) declareAtomicName(sig *FuncSig) {
+	if b := atomicBuiltins[sig.Name]; b != nil && sig.typ != nil && !b.keeps(sig.typ) {
+		st.warn(fmt.Sprintf("conflicting types for built-in function '%s'; expected %s; the declaration takes its place", sig.Name, b.expects()))
+	}
+}
+
+// atomicBuiltin returns the builtin that a call of name is: none once the
+// program has declared the name with another type.
+func (st *symTable) atomicBuiltin(name string) *atomicBuiltin {
+	b := atomicBuiltins[name]
+	if b == nil {
+		return nil
+	}
+	if sig := st.funcs[name]; sig != nil && sig.typ != nil && !b.keeps(sig.typ) {
+		return nil
+	}
+	return b
+}
+
 // needsLibatomic is the error for an object of a size that gcc leaves to
 // libatomic.
 func needsLibatomic(size int) string {
@@ -182,6 +350,7 @@ func needsLibatomic(size int) string {
 
 // checkAtomic checks the call n of b and gives it its type.
 func (st *symTable) checkAtomic(n *Node, b *atomicBuiltin, errs *[]string) TypeKind {
+	n.AtomicCall = b
 	fail := func(format string, args ...any) TypeKind {
 		*errs = append(*errs, fmt.Sprintf("'%s': ", n.Name)+fmt.Sprintf(format, args...))
 		n.Type = TypeInt

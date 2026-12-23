@@ -350,6 +350,7 @@ type Node struct {
 	BitWidth      int       // width of a bit-field member, and of an expression whose type is that of a bit-field (0: not a bit-field)
 	Cond          condValue // for the condition of ?:, &&, ||, if, while and for: its constant value (set by semcheck)
 	Callee        *FuncType // for call nodes: the callee's signature (nil when unknown); set by semcheck
+	AtomicCall    *atomicBuiltin // for call nodes: the atomic builtin that the call is; set by semcheck (atomics.go)
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
 	AutoType      bool      // KindVarDecl declared with __auto_type: TypeofExpr is a copy of its initializer
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
