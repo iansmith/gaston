@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// cStandard is the C standard chosen with -std=. It affects only the
-// preprocessor: the compiler accepts the same language in every mode.
+// cStandard is the C standard chosen with -std=. It affects the preprocessor
+// and what inline means: the compiler accepts the same language in every mode.
 type cStandard struct {
 	version string // __STDC_VERSION__; empty in C90, which does not define it
 	strict  bool   // -std=c99 rather than -std=gnu99: no GNU extensions that change a conforming program
@@ -49,13 +49,22 @@ func parseCStandard(name string) (cStandard, error) {
 	return cStandard{}, fmt.Errorf("unknown C standard %q", name)
 }
 
+// gnuInline reports whether inline has the meaning GCC gave it before C99, see
+// funcLinkage.
+func (s cStandard) gnuInline() bool { return gnu89Inline || s.version < "199901L" }
+
+// gnu89Inline is the option -fgnu89-inline: inline as in C90, whatever -std is.
+var gnu89Inline bool
+
 // macros returns the directives that adapt the predefined macros to the
-// standard. __GNUC_STDC_INLINE__ stays in C90 mode, where GCC has
-// __GNUC_GNU_INLINE__: gaston's inline does not change its meaning.
+// standard.
 func (s cStandard) macros() string {
 	var out strings.Builder
 	if s.version != "" {
 		out.WriteString("#define __STDC_VERSION__ " + s.version + "\n")
+	}
+	if s.gnuInline() {
+		out.WriteString("#undef __GNUC_STDC_INLINE__\n#define __GNUC_GNU_INLINE__ 1\n")
 	}
 	if s.strict {
 		out.WriteString("#define __STRICT_ANSI__ 1\n#undef linux\n#undef unix\n")

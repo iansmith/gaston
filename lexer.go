@@ -40,6 +40,7 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
 	symAttrs          map[string]*SymbolAttrs
+	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
 	outerPending      [][]*Node // the same for the statements around each open block
@@ -60,6 +61,7 @@ func newLexer(src, file string) *lexer {
 		threadLocal:   make(map[string]bool),
 		fileTypedefs:  make(map[string]*CType),
 		symAttrs:      make(map[string]*SymbolAttrs),
+		linkage:       make(map[string]*linkage),
 	}
 	// _Bool needs no keyword of its own: it is a type name like any other.
 	l.typedefs["_Bool"] = leafCType(TypeBool)

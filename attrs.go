@@ -28,6 +28,7 @@ const (
 	attrVisibility
 	attrConstructor
 	attrDestructor
+	attrGNUInline
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
@@ -43,6 +44,8 @@ var attrKinds = map[string]attrKind{
 
 	"constructor": attrConstructor,
 	"destructor":  attrDestructor,
+
+	"gnu_inline": attrGNUInline,
 }
 
 // ELF st_other visibility values by attribute argument.
@@ -70,6 +73,8 @@ type SymbolAttrs struct {
 	// Sections for a pointer to the function, "" if it is no constructor or
 	// destructor.
 	InitArray, FiniArray string
+
+	GNUInline bool // see funcLinkage
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -434,7 +439,8 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		n.AliasTarget = a.str
 		return
 	}
-	if (a.kind == attrConstructor || a.kind == attrDestructor) && n.Kind != KindFunDecl {
+	onFunction := a.kind == attrConstructor || a.kind == attrDestructor || a.kind == attrGNUInline
+	if onFunction && n.Kind != KindFunDecl {
 		l.Error(fmt.Sprintf("attribute '%s' on '%s', which is not a function", a.name, n.Name))
 		return
 	}
@@ -452,6 +458,8 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		s.InitArray = a.str
 	case attrDestructor:
 		s.FiniArray = a.str
+	case attrGNUInline:
+		s.GNUInline = true
 	case attrVisibility:
 		if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true
@@ -468,5 +476,6 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 			n.SectionName = s.Section
 		}
 	}
+	l.funcLinkage(decls)
 	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs}
 }

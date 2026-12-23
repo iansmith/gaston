@@ -21,6 +21,8 @@ type irGen struct {
 	fn              *IRFunc // current function being generated
 	globals         map[string]*IRGlobal
 	locals          map[string]localInfo
+	inlineOnly      map[string]*Node  // functions with an inline definition only (globals.go)
+	inlineCopies    []*Node           // local copies of them to generate
 	funcNames       map[string]bool   // names of user-defined functions (for IRFuncAddr detection)
 	tempN           int
 	labelN          int
@@ -46,6 +48,7 @@ func newIRGen() *irGen {
 		prog:           &IRProgram{StructDefs: map[string]*StructDef{vaListTag: vaListDef()}},
 		globals:        make(map[string]*IRGlobal),
 		funcNames:      make(map[string]bool),
+		inlineOnly:     make(map[string]*Node),
 		caseLabels:     make(map[*Node]string),
 		staticLits:     make(map[*Node]string),
 	}
@@ -170,12 +173,24 @@ func genIR(prog *Node) *IRProgram {
 	}
 	for _, decl := range prog.Children {
 		if decl.Kind == KindFunDecl && !decl.IsExtern {
+			if decl.InlineOnly {
+				g.inlineOnly[decl.Name] = decl
+			} else {
+				delete(g.inlineOnly, decl.Name) // the real definition follows
+			}
+		}
+	}
+	for _, decl := range prog.Children {
+		if decl.Kind == KindFunDecl && !decl.IsExtern && !decl.InlineOnly {
 			g.genFunc(decl)
 			if a := prog.SymAttrs[decl.Name]; a != nil {
 				g.addFuncPointer(a.InitArray, decl.Name)
 				g.addFuncPointer(a.FiniArray, decl.Name)
 			}
 		}
+	}
+	for i := 0; i < len(g.inlineCopies); i++ { // a copy may call for more
+		g.genFunc(g.inlineCopies[i])
 	}
 	g.prog.Globals = mergeGlobals(g.prog.Globals)
 	return g.prog
@@ -845,7 +860,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 	// Phase 1: materialize all args (inner calls complete here, draining pendingParams).
 	slots := g.collectCallArgs(n.Children, n.Callee)
 	// Phase 2: emit IRParams for THIS call only, and the call.
-	return g.finishCall(Quad{Op: IRCall, Extra: n.Name, Src1: constAddr(len(n.Children))}, n, slots)
+	return g.finishCall(Quad{Op: IRCall, Extra: g.inlineCopy(n.Name), Src1: constAddr(len(n.Children))}, n, slots)
 }
 
 // builtinArg evaluates argument i of a builtin that is expanded inline,

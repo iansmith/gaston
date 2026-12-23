@@ -326,6 +326,7 @@ type Node struct {
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
 	IsConstTarget bool      // true for pointer declared as const T *p (cannot store through)
+	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
 	IsStatic      bool      // true for static storage class (local: persistent, global: internal linkage)
 	IsWeak        bool      // true for __attribute__((weak)) functions/globals
 	IsThread      bool      // KindVarDecl: __thread or _Thread_local
