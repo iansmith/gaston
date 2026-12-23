@@ -110,8 +110,8 @@ func isIgnoredFlag(name string) bool {
 	if bare == "dM" || bare == "dD" || bare == "dN" || bare == "dI" || bare == "dU" {
 		return true
 	}
-	// Ignore GCC preprocessor formatting flags that don't affect output content.
-	if bare == "P" || bare == "C" || bare == "CC" || bare == "H" || bare == "undef" {
+	// Ignore -H, the listing of the headers read.
+	if bare == "H" {
 		return true
 	}
 	// Ignore verbose flag (GCC -v prints include paths; meson uses it for discovery
@@ -226,6 +226,14 @@ func main() {
 		}
 	}
 
+	if opts.macroComments {
+		opts.keepComments = true
+		fmt.Fprintln(os.Stderr, "gaston: warning: -CC: comments in macro definitions are not kept")
+	}
+	if opts.undef {
+		defines = append(undefineTarget(), defines...)
+	}
+
 	newPP := func() *preprocessor {
 		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), noStdInc)
 		pp.setSearch(search)
@@ -329,6 +337,7 @@ func main() {
 			}
 		}
 		pp := newPP()
+		pp.gccLayout, pp.noMarkers, pp.keepComments = true, opts.noLineMarkers, opts.keepComments
 		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), filename)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -339,7 +348,12 @@ func main() {
 		if opts.dumpMacros { // meson identifies the compiler by these
 			src = pp.dumpMacros()
 		}
-		fmt.Print(src)
+		if opts.output == "" || opts.output == "-" {
+			fmt.Print(src)
+		} else if err := os.WriteFile(opts.output, []byte(src), 0o666); err != nil {
+			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 

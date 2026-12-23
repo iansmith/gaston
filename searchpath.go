@@ -1,8 +1,10 @@
 package main
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // searchpath.go: where #include looks, in GCC's order: the -iquote directories
@@ -47,4 +49,17 @@ func (p *preprocessor) setSearch(d searchDirs) {
 	p.quoteDirs = len(d.quote)
 	p.systemFrom = len(d.quote) + len(user)
 	p.afterDirs = len(d.after)
+}
+
+// undefineTarget returns the -U options that stand for -undef: every predefined
+// macro but those the C standard names, which GCC keeps too.
+func undefineTarget() defineFlags {
+	var undef defineFlags
+	pp := newPreprocessorStdInc(nil, nil, true)
+	for _, name := range slices.Sorted(maps.Keys(pp.defines)) {
+		if pp.defines[name].dynamic == nil && !strings.HasPrefix(name, "__STDC") {
+			undef = append(undef, undefMark+name)
+		}
+	}
+	return undef
 }

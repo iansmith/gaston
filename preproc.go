@@ -46,6 +46,7 @@ const (
 	ppHeader      // <name> or "name" after #include
 	ppOther       // any other character, or a quote that the line does not close
 	ppPlacemarker // empty operand of ##
+	ppComment     // with -C; nextRaw takes them out
 )
 
 // ppTok is a preprocessing token.
@@ -1451,6 +1452,12 @@ type preprocessor struct {
 	systemFrom   int // includePaths from here on are system directories
 	afterDirs    int // includePaths that come after the built-in headers, at its end
 	deps         []depFile // the files that #include read, for -M
+
+	gccLayout    bool        // Preprocess is to write the text of -E
+	cpp          bool        // writing the text of -E, see ppoutput.go
+	noMarkers    bool        // -P
+	keepComments bool        // -C
+	pendingOut   []ppPending // markers and comments not yet written
 	noStdInc     bool // -nostdinc: only caller-supplied include paths
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
@@ -1934,7 +1941,11 @@ func startTime() time.Time {
 // Preprocess runs the preprocessor on src (source file name file) and returns
 // the expanded text, ready for lexing.
 func (p *preprocessor) Preprocess(src, file string) (string, error) {
-	out := p.process(src, file)
+	process := p.process
+	if p.gccLayout {
+		process = p.processCpp
+	}
+	out := process(src, file)
 	if p.errors > 0 {
 		return "", fmt.Errorf("preprocessor: %d error(s)", p.errors)
 	}
@@ -2131,6 +2142,24 @@ func (p *preprocessor) popFile() {
 	}
 	p.files = p.files[:len(p.files)-1]
 	p.end = srcPos{file: f.name, line: f.line}
+	if p.cpp && len(p.files) > 0 {
+		parent := p.files[len(p.files)-1]
+		p.marker(parent, parent.line, " 2")
+	}
+}
+
+// entered queues the marker of the file that #include has just opened.
+func (p *preprocessor) entered() {
+	if p.cpp {
+		p.marker(p.files[len(p.files)-1], 1, " 1")
+	}
+}
+
+func (p *preprocessor) marker(f *ppFile, line int, flags string) {
+	if f.system {
+		flags += " 3"
+	}
+	p.pendingOut = append(p.pendingOut, ppPending{pos: srcPos{file: f.name, line: line}, flags: flags})
 }
 
 // readLine returns the tokens of the next logical line of f: line splices are
@@ -2154,7 +2183,13 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 			i++
 			continue
 		case strings.HasPrefix(src[i:], "//"):
-			i += strings.IndexByte(src[i:], '\n')
+			end := i + strings.IndexByte(src[i:], '\n')
+			if p.keepComments {
+				countSplices()
+				toks = append(toks, p.commentToken(f, src[i:end], f.line, first))
+				ws = end
+			}
+			i = end
 			continue
 		case strings.HasPrefix(src[i:], "/*"):
 			comment = true
@@ -2170,12 +2205,20 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 			}
 			end += i + 4
 			f.line += strings.Count(src[i:end], "\n")
+			if p.keepComments {
+				toks = append(toks, p.commentToken(f, src[i:end], start, first))
+				ws, comment = end, false
+			}
 			i = end
 			continue
 		}
 		countSplices()
 		kind, end := ppOther, 0
-		if headerNameNext(toks) {
+		directive := toks
+		if p.keepComments {
+			directive = withoutDirectiveComments(slices.Clone(toks))
+		}
+		if headerNameNext(directive) {
 			end = scanHeaderName(src, i)
 		}
 		if end > 0 {
@@ -2192,6 +2235,9 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 		i, ws, comment = end, end, false
 	}
 	countSplices()
+	if p.keepComments {
+		toks = withoutDirectiveComments(toks)
+	}
 	if i < len(src) {
 		i++
 	}
@@ -2199,6 +2245,22 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 	f.pos = i
 	p.lines += f.line - first
 	return toks
+}
+
+// commentToken is a comment that -C keeps. It starts on line.
+func (p *preprocessor) commentToken(f *ppFile, text string, line, first int) ppTok {
+	return ppTok{kind: ppComment, text: text, line: line, outLine: p.lines + line - first,
+		pos: srcPos{file: f.name, line: line}}
+}
+
+// withoutDirectiveComments drops the comments of a directive's line.
+func withoutDirectiveComments(toks []ppTok) []ppTok {
+	isComment := func(t ppTok) bool { return t.kind == ppComment }
+	i := slices.IndexFunc(toks, func(t ppTok) bool { return !isComment(t) })
+	if i < 0 || !isHash(toks[i]) {
+		return toks
+	}
+	return slices.DeleteFunc(toks, isComment)
 }
 
 // headerNameNext reports whether a header name (C11 6.4.7) can follow toks at
@@ -2357,7 +2419,13 @@ func (p *preprocessor) nextRaw() ppTok {
 		}
 		p.contexts = p.contexts[:len(p.contexts)-1]
 	}
-	return p.baseToken()
+	for {
+		t := p.baseToken()
+		if t.kind != ppComment {
+			return t
+		}
+		p.pendingOut = append(p.pendingOut, ppPending{comment: t.text, pos: t.pos})
+	}
 }
 
 // baseToken returns the next token of the source files, and executes the
@@ -3037,6 +3105,7 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 	if found.info == nil {
 		p.pushFile(found.builtin, found.name, "", noSearch)
 		p.files[len(p.files)-1].system = true
+		p.entered()
 		return
 	}
 	for _, info := range p.once {
@@ -3054,6 +3123,7 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 	}
 	p.pushFile(string(data), found.name, found.name, found.dir)
 	p.files[len(p.files)-1].system = found.system
+	p.entered()
 }
 
 // headerName splits the operand of #include, "name" or <name>.

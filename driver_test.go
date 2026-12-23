@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -323,6 +324,127 @@ func TestDriverWarningNames(t *testing.T) {
 		if checkGcc() {
 			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != tt.ok {
 				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
+			}
+		}
+	}
+}
+
+// ppLines reads the output of -E as "file:line: text" of every line that has
+// text, going by the markers. The white space within a line does not count.
+func ppLines(out string) []string {
+	var lines []string
+	file, line := "", 1
+	for _, s := range strings.Split(out, "\n") {
+		if rest, ok := strings.CutPrefix(s, "# "); ok {
+			if pos, _, ok := cutPos(rest); ok {
+				// What gcc says before the source starts does not count.
+				if pos.line == 0 || strings.HasPrefix(pos.file, "<") {
+					continue
+				}
+				file, line = pos.file, pos.line
+				continue
+			}
+		}
+		if strings.TrimSpace(s) != "" {
+			lines = append(lines, file+":"+strconv.Itoa(line)+": "+words(s))
+		}
+		line++
+	}
+	return lines
+}
+
+func TestDriverPreprocessorOutput(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"e.c": `/* head */
+#define A 1 /* one */
+#define F(x) x /* f */
+int a = A; // tail
+/* between
+   lines */
+int b = F(/* in arg */ 2) /* after */;
+#if 0
+/* dead */
+#endif
+int /* mid */ c;
+#include /* why */ "h.h"
+#include <empty.h>
+   int indented;
+
+
+
+
+
+
+
+
+int far;
+`,
+		"h.h":         "int in_h; // in the header\nint also_in_h;\n",
+		"sys/empty.h": "",
+	})
+	for _, opts := range []string{"", "-P", "-C", "-C -P"} {
+		args := append([]string{"-nostdinc", "-isystem", "sys", "-E"}, strings.Fields(opts)...)
+		got := runIn(t, dir, bin, append(args, "e.c")...)
+		if got.status != 0 {
+			t.Fatalf("%q: %s", opts, got.stderr)
+		}
+		if kept := strings.Contains(got.stdout, "/* between\n   lines */"); kept != strings.Contains(opts, "-C") {
+			t.Errorf("%q: comments kept: %v\n%s", opts, kept, got.stdout)
+		}
+		if strings.Contains(opts, "-P") && (strings.Contains(got.stdout, "#") || strings.Contains(got.stdout, "\n\n")) {
+			t.Errorf("%q: markers or blank lines:\n%s", opts, got.stdout)
+		}
+		// -o takes the text.
+		if o := runIn(t, dir, bin, append(args, "-o", "out.i", "e.c")...); o.status != 0 || o.stdout != "" {
+			t.Errorf("%q -o: status %d, printed %q", opts, o.status, o.stdout)
+		} else if data, err := os.ReadFile(filepath.Join(dir, "out.i")); err != nil || string(data) != got.stdout {
+			t.Errorf("%q -o: %v: %q", opts, err, data)
+		}
+		if checkGcc() {
+			gcc := runIn(t, dir, "gcc", append(args, "e.c")...)
+			if g, w := strings.Join(ppLines(got.stdout), "\n"), strings.Join(ppLines(gcc.stdout), "\n"); g != w {
+				t.Errorf("%q:\ngaston:\n%s\ngcc:\n%s", opts, g, w)
+			}
+		}
+	}
+	// What -E writes compiles, markers and all.
+	out := runIn(t, dir, bin, "-nostdinc", "-isystem", "sys", "-E", "-o", "pre.c", "e.c")
+	if got := runIn(t, dir, bin, "-c", "-o", "pre.o", "pre.c"); out.status != 0 || got.status != 0 {
+		t.Errorf("compiling the output of -E: %s%s", out.stderr, got.stderr)
+	}
+}
+
+func TestDriverUndef(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": ""})
+	names := func(cc string, args ...string) map[string]bool {
+		got := runIn(t, dir, cc, append(args, "-dM", "-E", "a.c")...)
+		set := map[string]bool{}
+		for _, line := range strings.Split(got.stdout, "\n") {
+			if f := strings.Fields(line); len(f) > 1 {
+				set[f[1]] = true
+			}
+		}
+		return set
+	}
+	got := names(bin, "-undef", "-DMINE")
+	for _, name := range []string{"__STDC__", "__STDC_HOSTED__", "__STDC_VERSION__", "MINE"} {
+		if !got[name] {
+			t.Errorf("-undef: %s is missing", name)
+		}
+	}
+	for name := range got {
+		if name != "MINE" && !strings.HasPrefix(name, "__STDC") {
+			t.Errorf("-undef: %s is defined", name)
+		}
+	}
+	if checkGcc() {
+		gcc := names("gcc", "-undef", "-DMINE")
+		for name := range got {
+			// gaston says what it lacks: __STDC_NO_COMPLEX__ and the like.
+			if !gcc[name] && !strings.HasPrefix(name, "__STDC_NO_") {
+				t.Errorf("-undef: gcc does not define %s", name)
 			}
 		}
 	}

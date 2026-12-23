@@ -32,6 +32,10 @@ type options struct {
 	libs          libFlags
 	forceIncludes []string
 	freestanding  bool // -ffreestanding, undone by -fhosted
+	undef         bool // -undef
+	noLineMarkers bool // -P
+	keepComments  bool // -C
+	macroComments bool // -CC
 	deps          depOptions
 }
 
@@ -72,7 +76,8 @@ func parseArgs(args []string) (*options, error) {
 		"fgnu89-inline": &gnu89Inline, "mlong-double-64": &useLongDouble64,
 		"dM": &o.dumpMacros, "version": &o.version,
 		"M": &o.deps.only, "MM": &o.deps.onlyUser, "MD": &o.deps.side, "MMD": &o.deps.sideUser,
-		"MP": &o.deps.phony,
+		"MP":    &o.deps.phony,
+		"undef": &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string
