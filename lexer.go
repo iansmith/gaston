@@ -228,11 +228,13 @@ var keywords = map[string]int{
 	"default":          DEFAULT,
 	"va_arg":           VA_ARG,
 	"__builtin_va_arg": VA_ARG,
+	"__builtin_types_compatible_p": TYPES_COMPATIBLE,
 	"_Alignas":         ALIGNAS,
 	"alignas":          ALIGNAS,
 	"typeof":           TYPEOF,
 	"__typeof":         TYPEOF,
 	"__typeof__":       TYPEOF,
+	"__auto_type":      AUTO_TYPE,
 	"__int128":         INT128,
 	"__int128_t":       INT128,
 	"signed":           SIGNED,
@@ -721,7 +723,13 @@ func (l *lexer) skipComment() bool {
 
 // warn reports something that does not stop the compilation.
 func (l *lexer) warn(s string) {
-	fmt.Fprintf(os.Stderr, "%swarning: %s%s\n", l.prefix(), s, l.usedIn())
+	line, isError := warnOpts.diagnostic(warningClass(s), l.file, l.prefix(), s, l.usedIn())
+	if line != "" {
+		fmt.Fprintln(os.Stderr, line)
+	}
+	if isError {
+		l.errors++
+	}
 }
 
 // around returns the source text before and after the current position, without

@@ -1,0 +1,210 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// driver.go: the command line. It is GCC's: options and inputs in any order,
+// an option's value joined to it or in the next argument. An option that is not
+// listed here is an error, so that none is swallowed by accident.
+
+// options is what the command line asks for.
+type options struct {
+	compileOnly   bool // -c
+	preprocStdout bool // -E
+	preprocFile   bool // -preprocess
+	asmMode       bool // -asm
+	linkMode      bool // -link
+	arMode        bool // -ar
+	musl          bool // -musl
+	version       bool // --version
+	dumpMacros    bool // -dM
+	output        string
+	inputs        []string
+	includePaths  includeFlags
+	quoteDirs     []string    // -iquote
+	systemDirs    []string    // -isystem
+	afterDirs     []string    // -idirafter
+	defines       defineFlags // -D and -U, in order (see undef.go)
+	libPaths      libPathFlags
+	libs          libFlags
+	forceIncludes []string
+	freestanding  bool // -ffreestanding, undone by -fhosted
+	common        bool // -fcommon
+	undef         bool // -undef
+	noLineMarkers bool // -P
+	keepComments  bool // -C
+	macroComments bool // -CC
+	deps          depOptions
+}
+
+// valueOption is an option that takes a value, joined to it or separate.
+type valueOption struct {
+	name string
+	set  func(*options, string) error
+}
+
+// valueOptions: a name that starts with another one comes before it.
+var valueOptions = []valueOption{
+	{"-include", func(o *options, v string) error {
+		o.forceIncludes = append(o.forceIncludes, strings.TrimPrefix(v, "="))
+		return nil
+	}},
+	{"-isystem", func(o *options, v string) error { o.systemDirs = append(o.systemDirs, v); return nil }},
+	{"-idirafter", func(o *options, v string) error { o.afterDirs = append(o.afterDirs, v); return nil }},
+	{"-iquote", func(o *options, v string) error { o.quoteDirs = append(o.quoteDirs, v); return nil }},
+	{"-MF", func(o *options, v string) error { o.deps.file = v; return nil }},
+	{"-MT", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, v); return nil }},
+	{"-MQ", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, makeQuote(v)); return nil }},
+	{"-o", func(o *options, v string) error { o.output = v; return nil }},
+	{"-I", func(o *options, v string) error { return o.includePaths.Set(v) }},
+	{"-D", func(o *options, v string) error { return o.defines.Set(v) }},
+	{"-U", func(o *options, v string) error { return undefFlags{&o.defines}.Set(v) }},
+	{"-L", func(o *options, v string) error { return o.libPaths.Set(v) }},
+	{"-l", func(o *options, v string) error { return o.libs.Set(v) }},
+}
+
+// parseArgs reads the arguments of the command.
+func parseArgs(args []string) (*options, error) {
+	o := &options{}
+	// gaston's own modes and settings.
+	flags := map[string]*bool{
+		"c": &o.compileOnly, "E": &o.preprocStdout, "preprocess": &o.preprocFile,
+		"asm": &o.asmMode, "link": &o.linkMode, "ar": &o.arMode, "musl": &o.musl,
+		"nostdinc": &noStdInc, "fpermissive": &permissive, "pedantic-errors": &pedanticErrors,
+		"fgnu89-inline": &gnu89Inline, "mlong-double-64": &useLongDouble64,
+		"dM": &o.dumpMacros, "version": &o.version,
+		"M": &o.deps.only, "MM": &o.deps.onlyUser, "MD": &o.deps.side, "MMD": &o.deps.sideUser,
+		"MP":    &o.deps.phony,
+		"undef": &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
+	}
+	// As with GCC what -Wp, passes on comes after all the other options.
+	var last []string
+next:
+	for i := 0; i < len(args) || len(last) > 0; i++ {
+		if i == len(args) {
+			args, last = slices.Concat(args, last), nil
+		}
+		arg := args[i]
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			o.inputs = append(o.inputs, arg)
+			continue
+		}
+		if list, ok := strings.CutPrefix(arg, "-Wp,"); ok {
+			passed, err := o.preprocessorOptions(strings.Split(list, ","))
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", arg, err)
+			}
+			last = append(last, passed...)
+			continue
+		}
+		name := strings.TrimPrefix(arg[1:], "-")
+		if b := flags[name]; b != nil {
+			*b = true
+			continue
+		}
+		if std, ok := strings.CutPrefix(name, "std="); ok {
+			var err error
+			if cStd, err = parseCStandard(std); err != nil {
+				return nil, fmt.Errorf("%s: %w", arg, err)
+			}
+			continue
+		}
+		if name == "ffreestanding" || name == "fhosted" {
+			o.freestanding = name == "ffreestanding"
+			continue
+		}
+		if isWarningOption(name) {
+			if err := o.warning(name); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if name == "fcommon" || name == "fno-common" {
+			o.common = name == "fcommon"
+			continue
+		}
+		if isIgnoredFlag(arg) {
+			continue
+		}
+		for _, v := range valueOptions {
+			value, ok := strings.CutPrefix(arg, v.name)
+			if !ok {
+				continue
+			}
+			if value == "" {
+				if i+1 == len(args) {
+					return nil, fmt.Errorf("missing argument to '%s'", arg)
+				}
+				i++
+				value = args[i]
+			}
+			if err := v.set(o, value); err != nil {
+				return nil, fmt.Errorf("%s: %w", arg, err)
+			}
+			continue next
+		}
+		return nil, fmt.Errorf("unrecognized command-line option '%s'", arg)
+	}
+	if o.freestanding {
+		// Ahead of the -D and -U options, which can still change it.
+		o.defines = append(defineFlags{undefMark + "__STDC_HOSTED__", "__STDC_HOSTED__=0"}, o.defines...)
+	}
+	if o.deps.only || o.deps.onlyUser {
+		warnOpts.inhibit = true // as with GCC, -M implies -w
+	}
+	return o, o.deps.check()
+}
+
+// preprocessorOptions turns the items of -Wp, into arguments. Unlike the
+// driver's, the -MD and -MMD of the preprocessor take the file as their value,
+// and -o does not name the target of the rule.
+func (o *options) preprocessorOptions(items []string) ([]string, error) {
+	var args []string
+	value := false // the item is the value of the one before it
+	for i := 0; i < len(items); i++ {
+		item := items[i]
+		switch {
+		case value:
+			value = false
+		case (item == "-MD" || item == "-MMD") && i+1 < len(items):
+			i++
+			o.deps.targetFromSource = true
+			args = append(args, item, "-MF", items[i])
+			continue
+		case slices.ContainsFunc(preprocessorPrefixes, func(p string) bool { return strings.HasPrefix(item, p) }):
+			value = slices.Contains([]string{"-D", "-U", "-I", "-MF", "-MT", "-MQ", "-include", "-isystem", "-idirafter", "-iquote"}, item)
+		default:
+			return nil, fmt.Errorf("unrecognized preprocessor option '%s'", item)
+		}
+		args = append(args, item)
+	}
+	return args, nil
+}
+
+// preprocessorPrefixes start the options that -Wp, can pass on.
+var preprocessorPrefixes = []string{"-D", "-U", "-I", "-M", "-P", "-C", "-include", "-isystem", "-idirafter", "-iquote", "-undef", "-trigraphs"}
+
+// isWarningOption reports whether an option, without its dash, is about
+// warnings. -Wl, -Wa, and -Wp, only look like it.
+func isWarningOption(name string) bool {
+	switch name {
+	case "w", "pedantic", "all-warnings", "extra-warnings", "W":
+		return true
+	}
+	return strings.HasPrefix(name, "W") && !strings.HasPrefix(name, "Wl,") && !strings.HasPrefix(name, "Wa,")
+}
+
+func (o *options) warning(name string) error {
+	switch name {
+	case "pedantic":
+		name = "Wpedantic"
+	case "all-warnings":
+		name = "Wall"
+	case "extra-warnings", "W":
+		name = "Wextra"
+	}
+	return warnOpts.parse(name)
+}

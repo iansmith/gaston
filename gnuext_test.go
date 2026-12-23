@@ -1,0 +1,172 @@
+package main
+
+import (
+	"io"
+	"os"
+	"strings"
+	"testing"
+)
+
+const gnuExtDecls = `struct s { int a; unsigned bf : 3; } sv; union u { int a; double d; } uv;
+int arr[3], iv, *ip; double dv; void vf(void); int f(int); typedef int T;
+`
+
+// TestCondOmittedMismatch: "x ?: y" is "x ? x : y" for the types as well. gcc
+// 13 on this host warns "pointer/integer type mismatch in conditional
+// expression", which gcc 14 made an error.
+func TestCondOmittedMismatch(t *testing.T) {
+	for _, stmt := range []string{"iv ?: ip;", "ip ?: iv;", "ip ?: 1;"} {
+		got := compileError(t, gnuExtDecls+"void test(void) {\n"+stmt+"\n}\n")
+		if !strings.Contains(got, "pointer/integer type mismatch in conditional expression") {
+			t.Errorf("%s\n\tgot %q", stmt, got)
+		}
+	}
+}
+
+// TestGNUExtensionErrors: want is the error of the statement, "" for valid
+// code. With GASTON_CHECK_GCC set, gcc must agree on which statements are
+// errors.
+func TestGNUExtensionErrors(t *testing.T) {
+	for _, tt := range []struct{ stmt, want string }{
+		// x ?: y
+		{"sv ?: 1;", "condition is a struct or union, not a scalar"},
+		{"iv ?: sv;", "operands of ?: are a scalar and a struct or union"},
+		{"vf() ?: 1;", "condition is void, not a scalar"},
+		{"(iv ?: iv) = 1;", "lvalue required as left operand of assignment"},
+		{"&(iv ?: iv);", "lvalue required as unary & operand"},
+		{"iv ?: vf(); ip ?: 0; ip ?: ip; iv ? : 2; int a[(0 ?: 3) == 3 ? 1 : -1];", ""},
+		{"_Static_assert(sizeof(*((void *)0 ?: ip)) == 4 && sizeof(iv ?: 1L) == 8, \"\");", ""},
+
+		// __auto_type
+		{"__auto_type x;", "'__auto_type' requires an initialized data declaration"},
+		{"__auto_type;", "'__auto_type' requires an initialized data declaration"},
+		{"typedef __auto_type T2;", "'__auto_type' requires an initialized data declaration"},
+		{"sizeof(__auto_type);", "'__auto_type' requires an initialized data declaration"},
+		{"(__auto_type)1;", "'__auto_type' requires an initialized data declaration"},
+		{"struct { __auto_type m; } z;", "'__auto_type' requires an initialized data declaration"},
+		{"void g(__auto_type p);", "'__auto_type' requires an initialized data declaration"},
+		{"__auto_type x = 1, y = 2;", "'__auto_type' may only be used with a single declarator"},
+		{"__auto_type *p = arr;", "'__auto_type' requires a plain identifier as declarator"},
+		{"__auto_type a[] = {1};", "'__auto_type' requires a plain identifier as declarator"},
+		{"__auto_type f2(void);", "'__auto_type' requires a plain identifier as declarator"},
+		{"__auto_type x = {1};", "'__auto_type' requires an initializer that is an expression"},
+		{"__auto_type x = sv.bf;", "'__auto_type' used with a bit-field initializer"},
+		{"__auto_type x = vf();", "variable 'x' declared void"},
+		{"__auto_type int x = 1;", "two or more data types in declaration specifiers"},
+		{"__auto_type x = x;", "undefined variable 'x'"},
+		{"__auto_type x = 1; int x;", "redeclaration of 'x'"},
+		{"const __auto_type x = 1; x = 2;", "assignment of read-only variable 'x'"},
+		{"const __auto_type p = arr; p = 0;", "assignment of read-only variable 'p'"},
+		{"const int c = 1; __auto_type x = c; x = 2; const __auto_type p = arr; *p = 0;", ""},
+		{"int x = 5; { __auto_type x = x; _Static_assert(sizeof x == 4, \"\"); }", ""},
+		{"long x = 5; { __auto_type x = (char)x; _Static_assert(sizeof x == 1, \"\"); }", ""},
+		{"__auto_type x = f; x = 0; __auto_type y = arr; y = 0; __auto_type T = 1; T++;", ""},
+		{"__auto_type x = sv; x.a = 1; __auto_type y = (sv.bf + 0); __auto_type z = \"abc\";", ""},
+
+		// builtins
+		{"__builtin_types_compatible_p(int);", "syntax error"},
+		{"__builtin_types_compatible_p(int, 5);", "syntax error"},
+		{"__builtin_types_compatible_p(int, typeof(nonesuch));", "undefined variable 'nonesuch'"},
+		{"_Static_assert(__builtin_types_compatible_p(typeof(arr), int[3]) && !__builtin_types_compatible_p(typeof(ip), int[3]), \"\");", ""},
+		{"__builtin_expect(sv, 0);", "a struct or union cannot be converted to a scalar"},
+		{"__builtin_expect(iv);", "'__builtin_expect' expects 2 args, got 1"},
+		{"__builtin_expect_with_probability(iv, 1);", "'__builtin_expect_with_probability' expects 3 args, got 2"},
+		{"__builtin_expect(dv, 0); __builtin_expect(iv, dv); __builtin_expect_with_probability(iv, 1, 0.5);", ""},
+		{"int a[__builtin_expect(2, iv)]; _Static_assert(sizeof a == 8 && sizeof __builtin_expect('a', 0) == 8, \"\");", ""},
+		{"__builtin_object_size(ip);", "'__builtin_object_size' expects 2 args"},
+		{"__builtin_object_size(ip, 0, 1);", "'__builtin_object_size' expects 2 args"},
+		{"__builtin_object_size(nonesuch, 0);", "undefined variable 'nonesuch'"},
+		{"__builtin_object_size(sv, 0);", "'__builtin_object_size': the first argument is not a pointer"},
+		{"__builtin_object_size(dv, 0);", "'__builtin_object_size': the first argument is not a pointer"},
+		{"__builtin_object_size(arr, 1); __builtin_object_size(&sv, 3); __builtin_object_size(\"abc\", 2.0);", ""},
+		{"_Static_assert(sizeof __builtin_object_size(ip, 0) == 8 && sizeof __builtin_dynamic_object_size(ip, 0) == 8, \"\");", ""},
+		{"__builtin_assume_aligned(ip);", "'__builtin_assume_aligned' expects at least 2 args, got 1"},
+		{"__builtin_assume_aligned(ip, 8, 0, 1);", "'__builtin_assume_aligned' expects 2 or 3 args, got 4"},
+		{"__builtin_assume_aligned(sv, 8);", "a struct or union cannot be converted to a scalar"},
+		{"int *q = __builtin_assume_aligned(ip, 8); char *c = __builtin_assume_aligned(arr, 16, iv);", ""},
+		{"__builtin_sadd_overflow(iv, iv);", "'__builtin_sadd_overflow' expects 3 args, got 2"},
+		{"__builtin_add_overflow_p(iv, iv);", "'__builtin_add_overflow_p' expects 3 args, got 2"},
+		{"__builtin_mul_overflow_p(sv, iv, iv);", "a struct or union cannot be converted to a scalar"},
+		{"long l; unsigned long long ull; __builtin_smull_overflow(iv, 2, &l); __builtin_usubll_overflow(iv, 2, &ull);", ""},
+		{"_Static_assert(__builtin_add_overflow_p(100, 100, (signed char)0) && !__builtin_add_overflow_p(1, 2, sv.bf), \"\");", ""},
+		{"_Static_assert(sizeof __builtin_add_overflow(iv, iv, ip) == 1 && sizeof __builtin_sub_overflow_p(iv, iv, iv) == 1, \"\");", ""},
+		{"enum { E = __builtin_clz(iv) };", "not an integer constant expression"},
+		{"static int s = __builtin_popcount(iv);", "initializer must be a constant"},
+		{"enum { E = __builtin_popcount(1, 2) };", "'__builtin_popcount' expects 1 args, got 2"},
+		{"enum { E = __builtin_clz(1) }; static int s = __builtin_ffs(0) + __builtin_bswap32(0); int a[__builtin_parityl(7)];", ""},
+		{"__builtin_choose_expr(1, iv, nonesuch);", "undefined variable 'nonesuch'"},
+		{"__builtin_choose_expr(0, nonesuch, iv);", "undefined variable 'nonesuch'"},
+		{"__builtin_choose_expr(__builtin_types_compatible_p(typeof(iv), struct s), iv.a, iv);", "field access on non-struct expression"},
+		{"__builtin_choose_expr(1, iv, 5 = iv);", "lvalue required as left operand of assignment"},
+		{"__builtin_choose_expr(1, iv, f(1)); __builtin_choose_expr(0, vf(), iv); __builtin_choose_expr(1, iv, sv) = 2;", ""},
+		{"__builtin_choose_expr(1, iv, ({ int t = iv; t; })); __builtin_choose_expr(0, ({ int t = iv; t; }), iv);", ""},
+	} {
+		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
+		got := compileError(t, src)
+		if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") != "" {
+			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+		}
+	}
+}
+
+// TestTypedOverflowPointer: the l and the ll forms of the typed overflow
+// builtins store through pointers to different types, long and long long.
+// gcc 13 on this host warns "passing argument 3 of '__builtin_smulll_overflow'
+// from incompatible pointer type", which gcc 14 made an error.
+func TestTypedOverflowPointer(t *testing.T) {
+	for _, tt := range []struct{ stmt, name string }{
+		{"long l; __builtin_smulll_overflow(iv, 2, &l);", "__builtin_smulll_overflow"},
+		{"long long ll; __builtin_saddl_overflow(iv, 2, &ll);", "__builtin_saddl_overflow"},
+		{"unsigned long ul; __builtin_uaddll_overflow(iv, 2, &ul);", "__builtin_uaddll_overflow"},
+		{"unsigned long long ull; __builtin_usubl_overflow(iv, 2, &ull);", "__builtin_usubl_overflow"},
+		{"unsigned u; __builtin_sadd_overflow(iv, 2, &u);", ""},
+	} {
+		got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n")
+		want := "'" + tt.name + "' arg 3: passing of incompatible pointer types"
+		if tt.name == "" {
+			want = "" // the signedness alone is a warning with -pedantic
+		}
+		if (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, want)
+		}
+	}
+}
+
+// TestObjectSizeType: the last argument of __builtin_object_size is a constant
+// from 0 to 3. gcc reports the others only when it generates code for the
+// call, which -fsyntax-only does not do: on this host "gcc -O0 -c" says "last
+// argument of '__builtin_object_size' is not integer constant between 0 and 3"
+// for each of them when the result is used.
+func TestObjectSizeType(t *testing.T) {
+	for _, call := range []string{
+		"__builtin_object_size(ip, 4)", "__builtin_object_size(ip, -1)", "__builtin_object_size(ip, iv)",
+		"__builtin_dynamic_object_size(ip, 4)", "__builtin_dynamic_object_size(ip, iv)",
+	} {
+		got := compileError(t, gnuExtDecls+"unsigned long test(void) {\nreturn "+call+";\n}\n")
+		if !strings.Contains(got, "the last argument is not an integer constant between 0 and 3") {
+			t.Errorf("%s\n\tgot %q", call, got)
+		}
+	}
+}
+
+// TestExpectPointerWarns: a pointer as the condition of __builtin_expect is
+// accepted with the warning that gcc 13 gives.
+func TestExpectPointerWarns(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = w
+	got := compileError(t, gnuExtDecls+"int test(void) {\nif (__builtin_expect(ip, 1)) return 1;\nreturn __builtin_expect(iv, 0) != 0;\n}\n")
+	os.Stderr = stderr
+	w.Close()
+	warnings, _ := io.ReadAll(r)
+	want := "test.c:4: warning: passing argument 1 of '__builtin_expect' makes integer from pointer without a cast\n"
+	if got != "" || string(warnings) != want {
+		t.Errorf("error %q, warnings %q, want %q", got, warnings, want)
+	}
+}

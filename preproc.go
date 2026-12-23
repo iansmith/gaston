@@ -46,6 +46,7 @@ const (
 	ppHeader      // <name> or "name" after #include
 	ppOther       // any other character, or a quote that the line does not close
 	ppPlacemarker // empty operand of ##
+	ppComment     // with -C; nextRaw takes them out
 )
 
 // ppTok is a preprocessing token.
@@ -88,6 +89,7 @@ type ppFile struct {
 	name     string // for diagnostics and __FILE__; #line can change it
 	path     string // the file on disk; empty for text from elsewhere
 	pathDir  int    // the include path it was found in, besideFile or noSearch
+	system   bool   // a system header
 	src      string // text with line splices removed
 	splices  []int  // offsets in src where a backslash-newline was removed
 	pos      int    // offset of the next line in src
@@ -1446,6 +1448,16 @@ type preprocessor struct {
 	counter      int                    // the next value of __COUNTER__
 	started      time.Time              // for __DATE__ and __TIME__
 	includePaths []string
+	quoteDirs    int // includePaths that are for quoted names only, at its start
+	systemFrom   int // includePaths from here on are system directories
+	afterDirs    int // includePaths that come after the built-in headers, at its end
+	deps         []depFile // the files that #include read, for -M
+
+	gccLayout    bool        // Preprocess is to write the text of -E
+	cpp          bool        // writing the text of -E, see ppoutput.go
+	noMarkers    bool        // -P
+	keepComments bool        // -C
+	pendingOut   []ppPending // markers and comments not yet written
 	noStdInc     bool // -nostdinc: only caller-supplied include paths
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
@@ -1501,6 +1513,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 		pushed:       make(map[string][]*macroDef),
 		started:      startTime(),
 		includePaths: paths,
+		systemFrom:   len(paths),
 		noStdInc:     noStdInc,
 	}
 
@@ -1864,19 +1877,12 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define _ATTRIBUTE(x)
 #define __noinline
 
-/* ── GCC branch-prediction hint ─────────────────────────────────────── */
-/* Expand to the condition itself; the hint is discarded.                 */
-#define __builtin_expect(x, hint) (x)
-
 /* ── long double builtins: arithmetic uses double path (low 64 bits) ── */
 #define __builtin_copysignl(x,y)  __builtin_copysign((double)(x),(double)(y))
 #define __builtin_issignalingl(x) 0
 
 #define __builtin_offsetof(type,member) ((unsigned long)(&((type*)0)->member))
 
-/* ── GCC object/bounds-checking builtins — always return unknown ─────── */
-#define __builtin_object_size(p,t)         ((long)-1)
-#define __builtin_dynamic_object_size(p,t) ((long)-1)
 
 /* ── picolibc legacy naming compatibility ────────────────────────────── */
 /* Both _HAVE_* (original picolibc) and __HAVE_* (patched rename) forms   */
@@ -1935,7 +1941,11 @@ func startTime() time.Time {
 // Preprocess runs the preprocessor on src (source file name file) and returns
 // the expanded text, ready for lexing.
 func (p *preprocessor) Preprocess(src, file string) (string, error) {
-	out := p.process(src, file)
+	process := p.process
+	if p.gccLayout {
+		process = p.processCpp
+	}
+	out := process(src, file)
 	if p.errors > 0 {
 		return "", fmt.Errorf("preprocessor: %d error(s)", p.errors)
 	}
@@ -2003,7 +2013,19 @@ func (p *preprocessor) errorAt(line int, format string, args ...any) {
 
 // warnAt prints a warning about a line of the file being read.
 func (p *preprocessor) warnAt(line int, format string, args ...any) {
-	p.report(p.files[len(p.files)-1].name, line, "warning: "+format, args...)
+	name := p.files[len(p.files)-1].name
+	msg := fmt.Sprintf(format, args...)
+	file, class := name, warningClass(msg)
+	if class == "cpp" {
+		file = "" // GCC shows #warning in a system header too
+	}
+	text, isError := warnOpts.diagnostic(class, file, fmt.Sprintf("%s:%d: ", name, line), msg, "")
+	if text != "" {
+		fmt.Fprintln(os.Stderr, text)
+	}
+	if isError {
+		p.errors++
+	}
 }
 
 // ── output ───────────────────────────────────────────────────────────────────
@@ -2120,6 +2142,24 @@ func (p *preprocessor) popFile() {
 	}
 	p.files = p.files[:len(p.files)-1]
 	p.end = srcPos{file: f.name, line: f.line}
+	if p.cpp && len(p.files) > 0 {
+		parent := p.files[len(p.files)-1]
+		p.marker(parent, parent.line, " 2")
+	}
+}
+
+// entered queues the marker of the file that #include has just opened.
+func (p *preprocessor) entered() {
+	if p.cpp {
+		p.marker(p.files[len(p.files)-1], 1, " 1")
+	}
+}
+
+func (p *preprocessor) marker(f *ppFile, line int, flags string) {
+	if f.system {
+		flags += " 3"
+	}
+	p.pendingOut = append(p.pendingOut, ppPending{pos: srcPos{file: f.name, line: line}, flags: flags})
 }
 
 // readLine returns the tokens of the next logical line of f: line splices are
@@ -2143,7 +2183,13 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 			i++
 			continue
 		case strings.HasPrefix(src[i:], "//"):
-			i += strings.IndexByte(src[i:], '\n')
+			end := i + strings.IndexByte(src[i:], '\n')
+			if p.keepComments {
+				countSplices()
+				toks = append(toks, p.commentToken(f, src[i:end], f.line, first))
+				ws = end
+			}
+			i = end
 			continue
 		case strings.HasPrefix(src[i:], "/*"):
 			comment = true
@@ -2159,12 +2205,20 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 			}
 			end += i + 4
 			f.line += strings.Count(src[i:end], "\n")
+			if p.keepComments {
+				toks = append(toks, p.commentToken(f, src[i:end], start, first))
+				ws, comment = end, false
+			}
 			i = end
 			continue
 		}
 		countSplices()
 		kind, end := ppOther, 0
-		if headerNameNext(toks) {
+		directive := toks
+		if p.keepComments {
+			directive = withoutDirectiveComments(slices.Clone(toks))
+		}
+		if headerNameNext(directive) {
 			end = scanHeaderName(src, i)
 		}
 		if end > 0 {
@@ -2181,6 +2235,9 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 		i, ws, comment = end, end, false
 	}
 	countSplices()
+	if p.keepComments {
+		toks = withoutDirectiveComments(toks)
+	}
 	if i < len(src) {
 		i++
 	}
@@ -2188,6 +2245,22 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 	f.pos = i
 	p.lines += f.line - first
 	return toks
+}
+
+// commentToken is a comment that -C keeps. It starts on line.
+func (p *preprocessor) commentToken(f *ppFile, text string, line, first int) ppTok {
+	return ppTok{kind: ppComment, text: text, line: line, outLine: p.lines + line - first,
+		pos: srcPos{file: f.name, line: line}}
+}
+
+// withoutDirectiveComments drops the comments of a directive's line.
+func withoutDirectiveComments(toks []ppTok) []ppTok {
+	isComment := func(t ppTok) bool { return t.kind == ppComment }
+	i := slices.IndexFunc(toks, func(t ppTok) bool { return !isComment(t) })
+	if i < 0 || !isHash(toks[i]) {
+		return toks
+	}
+	return slices.DeleteFunc(toks, isComment)
 }
 
 // headerNameNext reports whether a header name (C11 6.4.7) can follow toks at
@@ -2346,7 +2419,13 @@ func (p *preprocessor) nextRaw() ppTok {
 		}
 		p.contexts = p.contexts[:len(p.contexts)-1]
 	}
-	return p.baseToken()
+	for {
+		t := p.baseToken()
+		if t.kind != ppComment {
+			return t
+		}
+		p.pendingOut = append(p.pendingOut, ppPending{comment: t.text, pos: t.pos})
+	}
 }
 
 // baseToken returns the next token of the source files, and executes the
@@ -2985,6 +3064,7 @@ type foundFile struct {
 	dir     int    // see ppFile.pathDir
 	builtin string // its text if it is built in
 	info    os.FileInfo
+	system  bool // a system header: built in, or from or beside a system directory
 }
 
 // include executes #include, #include_next and #import; toks is the rest of
@@ -3016,8 +3096,16 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		p.errorAt(line, "#%s %q: file not found", dir, name)
 		return
 	}
+	if found.system {
+		systemHeaders[found.name] = true
+	}
+	if found.info != nil {
+		p.deps = append(p.deps, depFile{found.name, found.system})
+	}
 	if found.info == nil {
 		p.pushFile(found.builtin, found.name, "", noSearch)
+		p.files[len(p.files)-1].system = true
+		p.entered()
 		return
 	}
 	for _, info := range p.once {
@@ -3034,6 +3122,8 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		p.once = append(p.once, found.info)
 	}
 	p.pushFile(string(data), found.name, found.name, found.dir)
+	p.files[len(p.files)-1].system = found.system
+	p.entered()
 }
 
 // headerName splits the operand of #include, "name" or <name>.
@@ -3068,24 +3158,42 @@ func (p *preprocessor) findHeader(name string, quoted, next bool) (foundFile, bo
 	}
 	f := p.files[len(p.files)-1]
 	first := 0
-	if next && f.pathDir != noSearch {
+	switch {
+	case next && f.pathDir != noSearch:
 		first = f.pathDir + 1
-	} else if quoted {
+	case quoted:
 		// As in GCC the name is not cleaned: __FILE__ shows it.
 		if found, ok := try(f.path[:strings.LastIndexByte(f.path, '/')+1]+name, besideFile); ok {
+			found.system = f.system
 			return found, true
 		}
+	default:
+		first = p.quoteDirs
 	}
-	for i, dir := range p.includePaths[min(first, len(p.includePaths)):] {
-		if !strings.HasSuffix(dir, "/") {
-			dir += "/"
+	search := func(from, to int) (foundFile, bool) {
+		for i := max(from, 0); i < to; i++ {
+			dir := p.includePaths[i]
+			if !strings.HasSuffix(dir, "/") {
+				dir += "/"
+			}
+			if found, ok := try(dir+name, i); ok {
+				found.system = i >= p.systemFrom
+				return found, true
+			}
 		}
-		if found, ok := try(dir+name, first+i); ok {
-			return found, true
-		}
+		return foundFile{}, false
 	}
-	text, ok := p.builtinHeader(name)
-	return foundFile{name: "<" + name + ">", builtin: text}, ok
+	after := len(p.includePaths) - p.afterDirs
+	if found, ok := search(first, after); ok {
+		return found, true
+	}
+	if text, ok := p.builtinHeader(name); ok && first <= after {
+		return foundFile{name: "<" + name + ">", builtin: text, system: true}, true
+	}
+	if found, ok := search(max(first, after), len(p.includePaths)); ok {
+		return found, true
+	}
+	return foundFile{name: "<" + name + ">"}, false
 }
 
 // ── #if / #elif expression evaluator ─────────────────────────────────────────

@@ -15,12 +15,12 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -57,8 +57,8 @@ var (
 func isIgnoredFlag(name string) bool {
 	// Strip leading dashes to get the bare name.
 	bare := strings.TrimLeft(name, "-")
-	// Ignore all warning flags and error-on-warning flags.
-	if strings.HasPrefix(bare, "W") || strings.HasPrefix(bare, "w") {
+	// Ignore the linker's and the assembler's options.
+	if strings.HasPrefix(bare, "Wl,") || strings.HasPrefix(bare, "Wa,") {
 		return true
 	}
 	// Ignore all machine-tuning flags.
@@ -72,7 +72,7 @@ func isIgnoredFlag(name string) bool {
 	}
 	// Ignore code-generation and optimization flags that don't affect gaston's output.
 	ignored := map[string]bool{
-		"ffreestanding": true, "fno-common": true, "ffunction-sections": true,
+		"ffunction-sections": true,
 		"fdata-sections": true, "fno-stack-protector": true, "fno-builtin": true,
 		"fno-plt": true, "fomit-frame-pointer": true, "fno-strict-aliasing": true,
 		"fno-exceptions": true, "fno-unwind-tables": true, "fno-asynchronous-unwind-tables": true,
@@ -81,14 +81,8 @@ func isIgnoredFlag(name string) bool {
 		"nostdlib": true, "nodefaultlibs": true, "nostartfiles": true,
 		"pipe": true, "g": true, "g0": true, "g1": true, "g2": true, "g3": true,
 		"Os": true, "O0": true, "O1": true, "O2": true, "O3": true,
-		// Dependency-file generation flags (make-compatible .d files).
-		"MD": true, "MMD": true, "MP": true,
 		// Diagnostic formatting flags.
 		"fdiagnostics-color": true,
-		// PCH flags.
-		"Winvalid-pch": true,
-		// Extra warning sets (all -W flags are already caught above, but be explicit).
-		"Wextra": true,
 	}
 	if ignored[bare] {
 		return true
@@ -116,8 +110,8 @@ func isIgnoredFlag(name string) bool {
 	if bare == "dM" || bare == "dD" || bare == "dN" || bare == "dI" || bare == "dU" {
 		return true
 	}
-	// Ignore GCC preprocessor formatting flags that don't affect output content.
-	if bare == "P" || bare == "C" || bare == "CC" || bare == "H" || bare == "undef" {
+	// Ignore -H, the listing of the headers read.
+	if bare == "H" {
 		return true
 	}
 	// Ignore verbose flag (GCC -v prints include paths; meson uses it for discovery
@@ -128,105 +122,28 @@ func isIgnoredFlag(name string) bool {
 	return false
 }
 
-// filterArgs strips flags that gaston intentionally ignores (e.g. GCC/Clang
-// machine or warning flags passed by build systems like meson) from args,
-// returning the filtered list. It also detects --version / -v requests,
-// whether -dM (dump predefined macros) was present, and any -include files.
-func filterArgs(args []string) (filtered []string, versionRequested bool, dumpMacros bool, forceIncludes []string) {
-	// ignoredValueFlags are flags that should be silently consumed along with
-	// their value token (both the flag and its argument are dropped).
-	ignoredValueFlags := map[string]bool{
-		"MQ": true, "MF": true, "MT": true, // dependency file target/file (ignored)
-		"isystem": true,                     // add system include path (treat as -I via valueFlags below)
-	}
+func usage() {
+	fmt.Fprint(os.Stderr, `usage:
+  gaston [flags] file.c [file2.c ...] [lib.a]  — compile + link to ELF
+  gaston -c [-o out.o] <file.c>                — compile to object file
+  gaston -link -o out a.o b.o …                — link objects/archives
+  gaston -ar -o libfoo.a a.o b.o …             — build static library
+  gaston -preprocess <file.c>                  — preprocess only
 
-	// valueFlags are flags that consume the next token as their value when
-	// written in two-token form (e.g. -o outfile, -I includedir).
-	valueFlags := map[string]bool{"o": true, "I": true, "D": true, "L": true, "l": true, "U": true}
-
-	var positional []string
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--version" {
-			versionRequested = true
-			continue
-		}
-		if arg == "-dM" || arg == "--dM" {
-			dumpMacros = true
-			continue
-		}
-		// Non-flag argument (positional) or bare "-" (stdin).
-		if !strings.HasPrefix(arg, "-") || arg == "-" {
-			positional = append(positional, arg)
-			continue
-		}
-		if isIgnoredFlag(arg) {
-			continue
-		}
-		// -include <file>: force-include a file before the main source.
-		// Collect the file path; the preprocessor will prepend it.
-		if arg == "-include" {
-			if i+1 < len(args) {
-				i++
-				forceIncludes = append(forceIncludes, args[i])
-			}
-			continue
-		}
-		if strings.HasPrefix(arg, "-include=") {
-			forceIncludes = append(forceIncludes, arg[len("-include="):])
-			continue
-		}
-
-		// Handle long-form ignored value flags: -MQ <val>, -MF <val>, etc.
-		// These consume the next token as their value and both are dropped.
-		{
-			bare2 := strings.TrimLeft(arg, "-")
-			if ignoredValueFlags[bare2] {
-				if i+1 < len(args) {
-					i++ // consume the value token too
-				}
-				continue
-			}
-		}
-		// Split GCC-style combined flag+value (-DFOO, -Idir, -lfoo, -ofoo, -UMACRO).
-		// Go's flag package only understands -flag=val or -flag val (two tokens).
-		// Exception: gaston's own long flags (-link, -ar, -asm, -preprocess) must NOT
-		// be split even though they start with a single-char value-flag letter.
-		gastonLongFlags := map[string]bool{"link": true, "ar": true, "asm": true, "preprocess": true}
-		if len(arg) > 2 && arg[0] == '-' && arg[1] != '-' && !gastonLongFlags[arg[1:]] {
-			name := string(arg[1])
-			if valueFlags[name] {
-				filtered = append(filtered, "-"+name, arg[2:])
-				continue
-			}
-		}
-		// Two-token form: -o file, -I dir, -D MACRO, -U MACRO, etc.
-		// Consume the value token now so it stays paired with its flag and
-		// doesn't end up in positional[].
-		if len(arg) >= 2 && arg[0] == '-' && arg[1] != '-' {
-			name := string(arg[1:])
-			if ignoredValueFlags[name] {
-				if i+1 < len(args) {
-					i++ // consume value
-				}
-				continue
-			}
-			if len(name) == 1 && valueFlags[name] {
-				if i+1 < len(args) {
-					filtered = append(filtered, arg, args[i+1])
-					i++
-				} else {
-					filtered = append(filtered, arg)
-				}
-				continue
-			}
-		}
-		filtered = append(filtered, arg)
-	}
-	// Put flags before positional args so flag.Parse() sees all flags even
-	// when build systems (meson, make) put source files before flags.
-	filtered = append(filtered, positional...)
-	return
+flags:
+  -I <dir>          add include search path
+  -nostdinc         search only -I directories for headers
+  -fpermissive      accept calls of undeclared functions (C89)
+  -fgnu89-inline    give inline the meaning it has in GNU C90
+  -D NAME[=val]     define preprocessor macro
+  -U NAME           undefine preprocessor macro
+  -L <dir>          add library search path
+  -l <name>         link against lib<name>.a
+  -o <file>         output file name
+  -mlong-double-64  make long double the same as double
+  -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)
+  -musl             link for musl (_start shim and arch primitives, no picolibc runtime)
+`)
 }
 
 func main() {
@@ -240,9 +157,6 @@ func main() {
 			os.Exit(1)
 		}
 	}()
-
-	// Pre-filter os.Args to strip unknown flags before flag.Parse sees them.
-	filtered, versionRequested, dumpMacros, forceIncludes := filterArgs(os.Args[1:])
 
 	// Handle GCC-compatible introspection flags before flag.Parse.
 	// Build systems (meson, cmake, autoconf) probe compilers with these.
@@ -270,7 +184,13 @@ func main() {
 		}
 	}
 
-	if versionRequested {
+	opts, err := parseArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gaston: error: %v\n", err)
+		usage()
+		os.Exit(1)
+	}
+	if opts.version {
 		// GCC-compatible version string so that build systems (meson, cmake, etc.)
 		// correctly identify gaston as GCC-compatible.
 		fmt.Println("gaston (GCC) 13.1.0")
@@ -278,64 +198,16 @@ func main() {
 		fmt.Println("This is free software; see the source for copying conditions.")
 		os.Exit(0)
 	}
-	// Replace os.Args with the filtered list so flag.Parse works normally.
-	os.Args = append(os.Args[:1], filtered...)
-
-	asmMode    := flag.Bool("asm", false, "emit Plan 9 ARM64 assembly + Go bridge instead of ELF")
-	compOnly   := flag.Bool("c", false, "compile to relocatable object (.o) only; do not link")
-	linkMode   := flag.Bool("link", false, "link mode: combine .o/.a files into an ELF executable")
-	arMode     := flag.Bool("ar", false, "archive mode: package .o files into a static library (.a)")
-	preprocOnly := flag.Bool("preprocess", false, "stop after preprocessing; write <base>.pre.c")
-	preprocStdout := flag.Bool("E", false, "preprocess to stdout (GCC-compatible)")
-	muslMode := flag.Bool("musl", false, "link against musl: emit musl's _start shim and arch primitives instead of the picolibc runtime")
-	outFlag    := flag.String("o", "", "output file name (used with -c, -link, or -ar)")
-	flag.BoolVar(&noStdInc, "nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
-	flag.BoolVar(&permissive, "fpermissive", false, "accept, with a warning, what gcc 14 rejects: calls of undeclared functions and conversions between incompatible pointers")
-	flag.BoolVar(&pedanticErrors, "pedantic-errors", false, "reject what GCC only warns about, such as a conversion that discards const")
-	flag.BoolVar(&gnu89Inline, "fgnu89-inline", false, "give inline the meaning it has in GNU C90")
-	flag.BoolVar(&useLongDouble64, "mlong-double-64", false, "make long double the same as double (default: 16 bytes)")
-	flag.Func("std", "C `standard` whose predefined macros to use (default gnu17)", func(name string) (err error) {
-		cStd, err = parseCStandard(name)
-		return err
-	})
-	var includePaths includeFlags
-	var defines defineFlags
-	var libPaths libPathFlags
-	var libs libFlags
-	flag.Var(&includePaths, "I", "add `directory` to the include search path (may be repeated)")
-	flag.Var(&defines, "D", "define preprocessor macro `NAME[=value]` (may be repeated)")
-	flag.Var(undefFlags{&defines}, "U", "undefine preprocessor macro `NAME`, also a predefined one (may be repeated)")
-	flag.Var(&libPaths, "L", "add `directory` to the library search path (may be repeated)")
-	flag.Var(&libs, "l", "link against lib`name` (searches -L paths for libname.a)")
-
-	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage:\n")
-		fmt.Fprintf(os.Stderr, "  gaston [flags] file.c [file2.c ...] [lib.a]  — compile + link to ELF\n")
-		fmt.Fprintf(os.Stderr, "  gaston -c [-o out.o] <file.c>                — compile to object file\n")
-		fmt.Fprintf(os.Stderr, "  gaston -link -o out a.o b.o …                — link objects/archives\n")
-		fmt.Fprintf(os.Stderr, "  gaston -ar -o libfoo.a a.o b.o …             — build static library\n")
-		fmt.Fprintf(os.Stderr, "  gaston -preprocess <file.c>                  — preprocess only\n")
-		fmt.Fprintf(os.Stderr, "\nflags:\n")
-		fmt.Fprintf(os.Stderr, "  -I <dir>          add include search path\n")
-		fmt.Fprintf(os.Stderr, "  -nostdinc         search only -I directories for headers\n")
-		fmt.Fprintf(os.Stderr, "  -fpermissive      accept calls of undeclared functions (C89)\n")
-		fmt.Fprintf(os.Stderr, "  -fgnu89-inline    give inline the meaning it has in GNU C90\n")
-		fmt.Fprintf(os.Stderr, "  -D NAME[=val]     define preprocessor macro\n")
-		fmt.Fprintf(os.Stderr, "  -L <dir>          add library search path\n")
-		fmt.Fprintf(os.Stderr, "  -l <name>         link against lib<name>.a\n")
-		fmt.Fprintf(os.Stderr, "  -o <file>         output file name\n")
-		fmt.Fprintf(os.Stderr, "  -mlong-double-64  make long double the same as double\n")
-		fmt.Fprintf(os.Stderr, "  -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)\n")
-		fmt.Fprintf(os.Stderr, "  -musl             link for musl (_start shim and arch primitives, no picolibc runtime)\n")
-	}
-	flag.Parse()
+	includePaths, defines := opts.includePaths, opts.defines
+	libPaths, libs, forceIncludes := opts.libPaths, opts.libs, opts.forceIncludes
 
 	// Append built-in defaults (set at build time via -ldflags) after any
 	// explicit flags, so explicit -I/-L/-l always take precedence.
+	search := searchDirs{quote: opts.quoteDirs, user: includePaths, system: opts.systemDirs, after: opts.afterDirs}
 	if defaultIncludes != "" && !noStdInc {
 		for _, p := range strings.Split(defaultIncludes, ":") {
 			if p != "" {
-				includePaths = append(includePaths, p)
+				search.system = append(search.system, p)
 			}
 		}
 	}
@@ -354,26 +226,67 @@ func main() {
 		}
 	}
 
+	if opts.macroComments {
+		opts.keepComments = true
+		fmt.Fprintln(os.Stderr, "gaston: warning: -CC: comments in macro definitions are not kept")
+	}
+	if opts.undef {
+		defines = append(undefineTarget(), defines...)
+	}
+
 	newPP := func() *preprocessor {
 		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), noStdInc)
-		if !*preprocStdout && !*preprocOnly {
+		pp.setSearch(search)
+		if !opts.preprocStdout && !opts.preprocFile {
 			pp.lineMarkers = true // for the lexer's diagnostics
 		}
 		return pp
 	}
 
+	fcommon = opts.common
+	deps := &depWriter{opts: &opts.deps}
+
+	// ── -M, -MM: the dependencies are the output ──────────────────────────
+	if opts.deps.only || opts.deps.onlyUser {
+		var rules strings.Builder
+		for _, source := range opts.inputs {
+			rawSrc, err := os.ReadFile(source)
+			if err == nil {
+				pp := newPP()
+				if _, err = pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), source); err == nil {
+					rules.WriteString(opts.deps.rule(source, "", pp.deps))
+				}
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				os.Exit(1)
+			}
+		}
+		file := opts.deps.file
+		if file == "" {
+			file = opts.output
+		}
+		if file == "" || file == "-" {
+			fmt.Print(rules.String())
+		} else if err := os.WriteFile(file, []byte(rules.String()), 0o666); err != nil {
+			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// ── archive mode ──────────────────────────────────────────────────────
-	if *arMode {
-		if flag.NArg() == 0 {
+	if opts.arMode {
+		if len(opts.inputs) == 0 {
 			fmt.Fprintf(os.Stderr, "gaston: -ar requires one or more .o files\n")
 			os.Exit(1)
 		}
-		outFile := *outFlag
+		outFile := opts.output
 		if outFile == "" {
 			fmt.Fprintf(os.Stderr, "gaston: -ar requires -o <output.a>\n")
 			os.Exit(1)
 		}
-		if err := archiveCreate(outFile, flag.Args()); err != nil {
+		if err := archiveCreate(outFile, opts.inputs); err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
@@ -382,38 +295,16 @@ func main() {
 	}
 
 	// ── linker mode ───────────────────────────────────────────────────────
-	if *linkMode {
-		if flag.NArg() == 0 {
+	if opts.linkMode {
+		if len(opts.inputs) == 0 {
 			fmt.Fprintf(os.Stderr, "gaston: -link requires one or more .o/.a files\n")
 			os.Exit(1)
 		}
-		outFile := *outFlag
+		outFile := opts.output
 		if outFile == "" {
 			outFile = "a.elf"
 		}
-		// Resolve -l flags into archive paths and append to input list.
-		// Go's flag package stops parsing at the first non-flag arg, so
-		// -L / -l flags that appear after positional args (e.g. "lua.o liblua.a -L /lib -l foo")
-		// end up in flag.Args() rather than being handled by flag.Var.
-		// Extract them manually from the remaining args.
-		rawArgs := flag.Args()
-		var inputs []string
-		for i := 0; i < len(rawArgs); i++ {
-			arg := rawArgs[i]
-			if arg == "-L" && i+1 < len(rawArgs) {
-				libPaths = append(libPaths, rawArgs[i+1])
-				i++
-			} else if strings.HasPrefix(arg, "-L") && len(arg) > 2 {
-				libPaths = append(libPaths, arg[2:])
-			} else if arg == "-l" && i+1 < len(rawArgs) {
-				libs = append(libs, rawArgs[i+1])
-				i++
-			} else if strings.HasPrefix(arg, "-l") && len(arg) > 2 {
-				libs = append(libs, arg[2:])
-			} else {
-				inputs = append(inputs, arg)
-			}
-		}
+		inputs := slices.Clone(opts.inputs)
 		for _, lib := range libs {
 			path, err := resolveLib(lib, []string(libPaths))
 			if err != nil {
@@ -422,7 +313,7 @@ func main() {
 			}
 			inputs = append(inputs, path)
 		}
-		if err := linkWithOptions(outFile, nil, inputs, linkOptions{musl: *muslMode}); err != nil {
+		if err := linkWithOptions(outFile, nil, inputs, linkOptions{musl: opts.musl}); err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
@@ -431,14 +322,14 @@ func main() {
 	}
 
 	// ── -E: preprocess to stdout (GCC-compatible, used by build systems) ──
-	if *preprocStdout {
+	if opts.preprocStdout {
 		var rawSrc []byte
 		var filename string
-		if flag.NArg() == 0 || flag.Arg(0) == "-" {
+		if len(opts.inputs) == 0 || opts.inputs[0] == "-" {
 			rawSrc, _ = io.ReadAll(os.Stdin)
 			filename = "<stdin>"
 		} else {
-			filename = flag.Arg(0)
+			filename = opts.inputs[0]
 			var err error
 			rawSrc, err = os.ReadFile(filename)
 			if err != nil {
@@ -447,33 +338,41 @@ func main() {
 			}
 		}
 		pp := newPP()
+		pp.gccLayout, pp.noMarkers, pp.keepComments = true, opts.noLineMarkers, opts.keepComments
 		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), filename)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
-		if dumpMacros { // meson identifies the compiler by these
+		// -o names the preprocessed text, not the target of the rule.
+		deps.add(filename, "", opts.output, false, pp)
+		if opts.dumpMacros { // meson identifies the compiler by these
 			src = pp.dumpMacros()
 		}
-		fmt.Print(src)
+		if opts.output == "" || opts.output == "-" {
+			fmt.Print(src)
+		} else if err := os.WriteFile(opts.output, []byte(src), 0o666); err != nil {
+			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 
 	// ── single-file modes: -c, -preprocess, -asm ─────────────────────────
-	if *compOnly || *preprocOnly || *asmMode {
-		if flag.NArg() != 1 {
-			flag.Usage()
+	if opts.compileOnly || opts.preprocFile || opts.asmMode {
+		if len(opts.inputs) != 1 {
+			usage()
 			os.Exit(1)
 		}
-		infile := flag.Arg(0)
+		infile := opts.inputs[0]
 		ext := filepath.Ext(infile)
 		base := strings.TrimSuffix(filepath.Base(infile), ext)
 		dir := filepath.Dir(infile)
 
 		// Assembly files (.S / .s) are preprocessed by the C preprocessor and
 		// then assembled. Delegate to gcc since gaston has no assembler backend.
-		if *compOnly && (ext == ".S" || ext == ".s") {
-			outFile := *outFlag
+		if opts.compileOnly && (ext == ".S" || ext == ".s") {
+			outFile := opts.output
 			if outFile == "" {
 				outFile = filepath.Join(dir, base+".o")
 			}
@@ -481,9 +380,7 @@ func main() {
 			if noStdInc {
 				gccArgs = append(gccArgs, "-nostdinc")
 			}
-			for _, p := range includePaths {
-				gccArgs = append(gccArgs, "-I", p)
-			}
+			gccArgs = append(gccArgs, search.args()...)
 			gccArgs = append(gccArgs, macroArgs(defines)...)
 			for _, f := range forceIncludes {
 				gccArgs = append(gccArgs, "-include", f)
@@ -512,7 +409,9 @@ func main() {
 			os.Exit(1)
 		}
 
-		if *preprocOnly {
+		deps.add(infile, opts.output, opts.output, false, pp)
+
+		if opts.preprocFile {
 			outFile := filepath.Join(dir, base+".pre.c")
 			if err := os.WriteFile(outFile, []byte(src), 0644); err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -538,7 +437,7 @@ func main() {
 		}
 		irp := genIR(lex.result)
 
-		if *asmMode {
+		if opts.asmMode {
 			if err := checkPlan9(irp); err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
@@ -560,7 +459,7 @@ func main() {
 		}
 
 		// -c: compile to .o file on disk.
-		outFile := *outFlag
+		outFile := opts.output
 		if outFile == "" {
 			outFile = filepath.Join(dir, base+".o")
 		}
@@ -576,8 +475,8 @@ func main() {
 	// Accepts a mix of .c/.cm source files, .o object files, and .a archives.
 	// Source files are compiled to in-memory objects; everything is linked
 	// into a single ELF executable.
-	if flag.NArg() == 0 {
-		flag.Usage()
+	if len(opts.inputs) == 0 {
+		usage()
 		os.Exit(1)
 	}
 
@@ -585,7 +484,7 @@ func main() {
 	var archivePaths []string
 	firstName := ""
 
-	for _, arg := range flag.Args() {
+	for _, arg := range opts.inputs {
 		ext := filepath.Ext(arg)
 		switch ext {
 		case ".c":
@@ -603,6 +502,7 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
+			deps.add(arg, opts.output, opts.output, true, pp)
 			lex := newLexer(src, arg)
 			yyParse(lex)
 			if lex.errors > 0 {
@@ -641,9 +541,7 @@ func main() {
 			if noStdInc {
 				gccArgs = append(gccArgs, "-nostdinc")
 			}
-			for _, p := range includePaths {
-				gccArgs = append(gccArgs, "-I", p)
-			}
+			gccArgs = append(gccArgs, search.args()...)
 			gccArgs = append(gccArgs, macroArgs(defines)...)
 			gccArgs = append(gccArgs, arg)
 			cmd := exec.Command("gcc", gccArgs...)
@@ -684,7 +582,7 @@ func main() {
 		archivePaths = append(archivePaths, path)
 	}
 
-	outFile := *outFlag
+	outFile := opts.output
 	if outFile == "" {
 		outFile = firstName
 	}
@@ -692,7 +590,7 @@ func main() {
 		outFile = "a.out"
 	}
 
-	if err := linkWithOptions(outFile, objs, archivePaths, linkOptions{musl: *muslMode}); err != nil {
+	if err := linkWithOptions(outFile, objs, archivePaths, linkOptions{musl: opts.musl}); err != nil {
 		fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 		os.Exit(1)
 	}

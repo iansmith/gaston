@@ -131,5 +131,8 @@ func (st *symTable) errorAt(n *Node, errs *[]string, format string, args ...any)
 
 // warn reports something that does not stop the compilation.
 func (st *symTable) warn(msg string) {
-	st.warnings = append(st.warnings, st.pos.prefix()+"warning: "+msg+st.pos.usedIn())
+	if line, isError := warnOpts.diagnostic(st.warningClass(msg), st.pos.file, st.pos.prefix(), msg, st.pos.usedIn()); line != "" {
+		st.warnings = append(st.warnings, line)
+		st.werror = st.werror || isError
+	}
 }

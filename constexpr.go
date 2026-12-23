@@ -159,6 +159,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			arm := n.Children[2]
 			if c.isTrue() {
 				arm = n.Children[1]
+				if arm.Kind == KindCondValue {
+					return c.convert(arm.Type, n.Type)
+				}
 			}
 			if v, ok := st.evalConst(arm); ok {
 				return v.convert(arm.Type, n.Type)
@@ -182,6 +185,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 	case KindCall:
 		if b, ok := classifyBuiltins()[n.Name]; ok {
 			return st.evalClassify(b, n)
+		}
+		if v, ok := st.evalBuiltin(n); ok {
+			return v, true
 		}
 		if _, ok := quietCompares[n.Name]; ok && len(n.Children) == 2 {
 			x, xok := st.evalConst(n.Children[0])

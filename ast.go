@@ -198,6 +198,10 @@ const (
 	KindCommaExpr // (expr, expr) — C comma operator; Children[0]=left (side-effect), Children[1]=right (value)
 	KindCast      // (type)expr — explicit type cast; Type/Pointee = target type; Children[0] = source expr
 	KindTernary   // cond ? then : else — Children[0]=cond, [1]=then-expr, [2]=else-expr
+	// KindCondValue stands for the omitted middle operand of GNU C's "x ?: y",
+	// as Children[1] of its KindTernary: the value of the condition, which is
+	// evaluated once. Semcheck gives it the condition's type.
+	KindCondValue
 
 	// Initializer lists (C99 §6.7.8 designated initializers).
 	KindInitList  // { entry, entry, ... } — Children = KindInitEntry nodes in source order
@@ -220,6 +224,13 @@ const (
 	// Type/Pointee/StructTag set by semcheck to match the last expression's type.
 	// If last statement is not KindExprStmt (or body is empty), Type = TypeVoid.
 	KindStmtExpr
+
+	// KindTypesCompatible: __builtin_types_compatible_p(type, type) — folded to
+	// KindNum during semcheck. Children = two KindTypeName nodes.
+	KindTypesCompatible
+	// KindTypeName: a type that is an operand; the type as on a KindVarDecl,
+	// and CT the type as written unless it involves typeof.
+	KindTypeName
 
 	// KindAlignof: _Alignof(type) or __alignof__(expr) — folded to KindNum during semcheck.
 	// Same fields as KindSizeof: Type (for type-based), StructTag (for struct type),
@@ -339,6 +350,7 @@ type Node struct {
 	Cond          condValue // for the condition of ?:, &&, ||, if, while and for: its constant value (set by semcheck)
 	Callee        *FuncType // for call nodes: the callee's signature (nil when unknown); set by semcheck
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
+	AutoType      bool      // KindVarDecl declared with __auto_type: TypeofExpr is a copy of its initializer
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
 }
 

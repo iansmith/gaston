@@ -9,6 +9,8 @@ package main
 
 import (
 	"fmt"
+	"math/big"
+	"math/bits"
 	"strings"
 )
 
@@ -78,6 +80,8 @@ func builtinSig(name, proto string) *FuncSig {
 func registerBuiltins(st *symTable) {
 	for name, proto := range map[string]string{
 		"trap": "v", "prefetch": "vp.", "return_address": "pi",
+		"expect_with_probability": "llld",
+		"assume_aligned":          "ppz.",
 		"parity": "ii", "parityl": "il", "parityll": "il",
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
@@ -87,6 +91,178 @@ func registerBuiltins(st *symTable) {
 	} {
 		st.funcs[builtinPrefix+name] = builtinSig(builtinPrefix+name, proto)
 	}
+	for name, o := range overflowBuiltins {
+		sig := &FuncSig{Name: builtinPrefix + name, ReturnType: TypeBool, IsExtern: true}
+		switch {
+		case o.pred:
+			sig.Params, sig.ParamPointees = []TypeKind{TypeLong, TypeLong, TypeLong}, []*CType{nil, nil, nil}
+		case o.argType == TypeVoid:
+			sig.Params, sig.ParamPointees = []TypeKind{TypeLong, TypeLong, TypePtr}, []*CType{nil, nil, leafCType(TypeVoid)}
+		default:
+			sig.Params = []TypeKind{o.argType, o.argType, TypePtr}
+			sig.ParamPointees = []*CType{nil, nil, {Kind: o.argType, Alt: o.longLong}}
+		}
+		st.funcs[sig.Name] = sig
+	}
+}
+
+// overflowOp describes an overflow builtin: the operator, the type that the
+// operands are converted to (TypeVoid: none, the result is computed exactly
+// from operands of any integer types) and whether it is a predicate, which
+// takes a value for the type of the result instead of a pointer to store it.
+// longLong tells the type of the ll forms from the one of the l forms.
+type overflowOp struct {
+	op       string
+	argType  TypeKind
+	longLong bool
+	pred     bool
+}
+
+// overflowBuiltins are, by name after __builtin_: {add,sub,mul}_overflow,
+// their predicates {add,sub,mul}_overflow_p, and the typed forms
+// {s,u}{add,sub,mul}{,l,ll}_overflow.
+var overflowBuiltins = func() map[string]overflowOp {
+	m := map[string]overflowOp{}
+	for name, op := range map[string]string{"add": "+", "sub": "-", "mul": "*"} {
+		m[name+"_overflow"] = overflowOp{op: op}
+		m[name+"_overflow_p"] = overflowOp{op: op, pred: true}
+		for width, types := range map[string][2]TypeKind{
+			"": {TypeInt, TypeUnsignedInt}, "l": {TypeLong, TypeUnsignedLong}, "ll": {TypeLong, TypeUnsignedLong},
+		} {
+			m["s"+name+width+"_overflow"] = overflowOp{op: op, argType: types[0], longLong: width == "ll"}
+			m["u"+name+width+"_overflow"] = overflowOp{op: op, argType: types[1], longLong: width == "ll"}
+		}
+	}
+	return m
+}()
+
+// intRange returns the least and the greatest value of an integer type of
+// kind t, or of a bit-field of that type when bitWidth is not 0. The greatest
+// value of a 64-bit unsigned type is returned as -1. ok is false for a 128-bit
+// type.
+func intRange(t TypeKind, bitWidth int) (lo, hi int64, ok bool) {
+	bits, unsigned := intBits(t), isUnsignedType(t)
+	if bitWidth > 0 {
+		bits = bitWidth
+	}
+	switch {
+	case bits > 64:
+		return 0, 0, false
+	case t == TypeBool:
+		return 0, 1, true
+	case unsigned && bits == 64:
+		return 0, -1, true
+	case unsigned:
+		return 0, 1<<bits - 1, true
+	}
+	return -1 << (bits - 1), 1<<(bits-1) - 1, true
+}
+
+// genOverflowOp emits an overflow builtin (see overflowBuiltins): whether the
+// exact result of "a op b" is outside the range of the result type. The typed
+// forms first convert a and b to their type. The predicates take the type
+// from their third argument, which may be a bit-field; the others store the
+// result, converted, where the third argument points.
+func (g *irGen) genOverflowOp(n *Node, o overflowOp) IRAddr {
+	arg := func(i int) IRAddr {
+		if o.argType != TypeVoid {
+			return g.convert(g.genExprAs(n.Children[i], o.argType), o.argType, TypeInt128)
+		}
+		return g.genExprAs(n.Children[i], TypeInt128)
+	}
+	a := arg(0)
+	b := arg(1)
+	third := n.Children[2]
+	var dst lval
+	to, bitWidth := third.Type, third.BitWidth
+	if o.pred {
+		g.genExpr(third) // for its side effects
+	} else {
+		dst = lval{ct: decay(typeOf(third)).Pointee, base: g.genExpr(third)}
+		to, bitWidth = dst.ct.Kind, 0
+	}
+	lo, hi, narrow := intRange(to, bitWidth)
+	or := func(x, y IRAddr) IRAddr {
+		t := g.newTemp()
+		g.emit(Quad{Op: IRBitOr, Dst: t, Src1: x, Src2: y})
+		return t
+	}
+	// outside reports whether v, a signed 128-bit value, is outside lo..hi.
+	outside := func(v IRAddr) IRAddr {
+		hiType := TypeLong
+		if hi < 0 {
+			hiType = TypeUnsignedLong // the upper half of the unsigned range
+		}
+		below := g.genArith("<", TypeInt128, v, g.widen128(constAddr(int(lo)), TypeLong))
+		above := g.genArith(">", TypeInt128, v, g.widen128(constAddr(int(hi)), hiType))
+		return or(below, above)
+	}
+
+	wide := func(i int) bool { return o.argType == TypeVoid && is128(n.Children[i].Type) }
+	if narrow && !wide(0) && !wide(1) {
+		// 128 bits hold the exact result, except for the largest unsigned
+		// products: those wrap to values below every 64-bit one.
+		exact := g.genArith(o.op, TypeInt128, a, b)
+		if !o.pred {
+			g.storeLVal(dst, g.convert(exact, TypeInt128, to))
+		}
+		return outside(exact)
+	}
+
+	// With a 128-bit type, the exact result is high·2^128 + low, where low is
+	// the result modulo 2^128 and high a small number.
+	const s, u = TypeInt128, TypeUint128
+	zero := g.widen128(constAddr(0), TypeInt)
+	flag := func(op string, x, y IRAddr) IRAddr { return g.genArith(op, TypeLong, x, y) }
+	negative := func(i int, v IRAddr) IRAddr {
+		if n.Children[i].Type == TypeUint128 {
+			return constAddr(0)
+		}
+		return g.genArith("<", s, v, zero)
+	}
+	negA, negB := negative(0, a), negative(1, b)
+	var low, high IRAddr
+	lost := constAddr(0) // the product does not even fit 128 bits
+	switch o.op {
+	case "+":
+		low = g.genArith("+", s, a, b)
+		carry := g.genArith("<", u, low, a)
+		high = flag("-", flag("-", carry, negA), negB)
+	case "-":
+		low = g.genArith("-", s, a, b)
+		borrow := g.genArith("<", u, a, b)
+		high = flag("-", flag("-", negB, negA), borrow)
+	default:
+		// Multiply the magnitudes: negated(v, 1) is -v, negated(v, 0) is v.
+		negated := func(v, neg IRAddr) IRAddr {
+			mask := g.genArith("-", s, zero, g.widen128(neg, TypeInt))
+			return g.genArith("-", s, g.genArith("^", s, v, mask), mask)
+		}
+		ma, mb := negated(a, negA), negated(b, negB)
+		product := g.genArith("*", u, ma, mb)
+		// It wrapped if dividing it by ma, when that is not 0, does not
+		// give mb.
+		maZero := g.genArith("==", s, ma, zero)
+		quotient := g.genArith("/", u, product, g.genArith("+", s, ma, g.widen128(maZero, TypeInt)))
+		lost = flag("&", g.genArith("!=", s, quotient, mb), flag("^", maZero, constAddr(1)))
+		negP := flag("&", flag("^", negA, negB), g.genArith("!=", s, product, zero))
+		low = negated(product, negP)
+		high = flag("-", constAddr(0), negP)
+	}
+	if !o.pred {
+		g.storeLVal(dst, g.convert(low, s, to))
+	}
+	var bad IRAddr
+	if to == TypeUint128 && bitWidth == 0 {
+		bad = flag("!=", high, constAddr(0))
+	} else {
+		// The exact result must be low as a signed number.
+		bad = flag("!=", flag("+", high, g.genArith("<", s, low, zero)), constAddr(0))
+		if narrow {
+			bad = or(bad, outside(low))
+		}
+	}
+	return or(bad, lost)
 }
 
 // checkBuiltin resolves a call of a __builtin_ name. When it reports done, t
@@ -104,10 +280,12 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 			return fail("'%s' expects 1 arg", n.Name)
 		}
 		// The argument is not evaluated: only whether it is a constant counts.
+		// Of the addresses, gcc counts that of a string literal, not a place
+		// inside one or any other object.
 		checkExpr(n.Children[0], st, errs)
 		v, ok := st.evalConst(n.Children[0])
 		answer := 0
-		if ok && (!v.isAddr() || v.lit != nil) {
+		if ok && (!v.isAddr() || v.lit != nil && v.lit.Kind == KindStrLit && v.ival == 0) {
 			answer = 1
 		}
 		*n = Node{Kind: KindNum, Val: answer, Type: TypeInt, Pos: n.Pos}
@@ -143,6 +321,32 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 	case builtinPrefix + "complex":
 		return st.checkBuiltinComplex(n, errs), true
 
+	case builtinPrefix + "object_size", builtinPrefix + "dynamic_object_size":
+		if len(n.Children) != 2 {
+			return fail("'%s' expects 2 args", n.Name)
+		}
+		// The size of the object that the pointer points into is never
+		// known here: (size_t)-1 for the maximum (types 0 and 1), 0 for
+		// the minimum (2 and 3). The pointer is not evaluated.
+		checkExpr(n.Children[0], st, errs)
+		checkExpr(n.Children[1], st, errs)
+		if !isPtrType(decay(typeOf(n.Children[0])).Kind) {
+			return fail("'%s': the first argument is not a pointer", n.Name)
+		}
+		v, ok := st.evalConst(n.Children[1])
+		if ok && !v.isAddr() {
+			v, ok = v.convert(n.Children[1].Type, TypeInt)
+		}
+		if !ok || v.isAddr() || v.ival < 0 || v.ival > 3 {
+			return fail("'%s': the last argument is not an integer constant between 0 and 3", n.Name)
+		}
+		unknown := -1
+		if v.ival >= 2 {
+			unknown = 0
+		}
+		*n = Node{Kind: KindNum, Val: unknown, Type: TypeUnsignedLong, Pos: n.Pos} // size_t
+		return n.Type, true
+
 	case builtinPrefix + "choose_expr":
 		if len(n.Children) != 3 {
 			return fail("'%s' expects 3 args", n.Name)
@@ -152,10 +356,11 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		if !ok {
 			return fail("'%s': the first argument is not a constant", n.Name)
 		}
-		chosen := n.Children[2]
+		chosen, other := n.Children[2], n.Children[1]
 		if v.isTrue() {
-			chosen = n.Children[1]
+			chosen, other = other, chosen
 		}
+		checkExpr(other, st, errs) // not evaluated, but it must be valid
 		*n = *chosen
 		return checkExpr(n, st, errs), true
 	}
@@ -167,6 +372,10 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		b.check(n, errs)
 		n.Type = TypeInt
 		return TypeInt, true
+	}
+
+	if n.Name == builtinPrefix+"assume_aligned" && len(n.Children) > 3 {
+		return fail("'%s' expects 2 or 3 args, got %d", n.Name, len(n.Children))
 	}
 
 	// The level of a return address is any constant expression.
@@ -208,6 +417,9 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 	if b, ok := classifyBuiltins()[n.Name]; ok {
 		return g.genClassify(b, n), true
 	}
+	if o, ok := overflowBuiltins[name]; ok {
+		return g.genOverflowOp(n, o), true
+	}
 	switch name {
 	case "complex":
 		return g.genBuiltinComplex(n), true
@@ -224,6 +436,15 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 	case "trap":
 		g.emit(Quad{Op: IRTrap})
 		return IRAddr{}, true
+
+	case "assume_aligned":
+		// The pointer, of which nothing is assumed; the alignment and the
+		// offset are evaluated for their side effects.
+		p := g.builtinArg(n, 0)
+		for _, arg := range n.Children[1:] {
+			g.genExpr(arg)
+		}
+		return p, true
 
 	case "prefetch":
 		// A hint: the arguments are evaluated for their side effects.
@@ -273,4 +494,152 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		return binary(IRSub, zeros, constAddr(1)), true
 	}
 	return IRAddr{}, false
+}
+
+// operandType returns the type that a KindTypeName names.
+func (st *symTable) operandType(n *Node, errs *[]string) *CType {
+	expr := n.TypeofExpr
+	if expr == nil && n.CT != nil {
+		return n.CT
+	}
+	whole := n.Type == TypeTypeof
+	resolveTypeof(n, st, errs)
+	if whole && expr != nil && expr.Kind == KindStrLit {
+		return strLitType(expr.Name, strElem(expr)) // an array, as for sizeof
+	}
+	if whole && expr != nil && isFuncName(expr, st) && expr.Pointee != nil {
+		return expr.Pointee // typeof(f) is the function type, not a pointer to it
+	}
+	return typeOf(n)
+}
+
+// expectsCondition reports whether the first argument of the builtin name is a
+// condition that the builtin returns.
+func expectsCondition(name string) bool {
+	return name == builtinPrefix+"expect" || name == builtinPrefix+"expect_with_probability"
+}
+
+// evalBuiltin evaluates a call of a builtin that is a constant expression
+// when its arguments are.
+func (st *symTable) evalBuiltin(n *Node) (constVal, bool) {
+	name, ok := strings.CutPrefix(n.Name, builtinPrefix)
+	if !ok || len(n.Children) == 0 {
+		return constVal{}, false
+	}
+	switch name {
+	case "expect", "expect_with_probability":
+		// Whatever the hints are.
+		if v, ok := st.evalConst(n.Children[0]); ok && !v.isAddr() {
+			return v.convert(n.Children[0].Type, TypeLong)
+		}
+	}
+	if v, ok := st.evalBitBuiltin(name, n); ok {
+		return v, true
+	}
+	if o, ok := overflowBuiltins[name]; ok && o.pred && len(n.Children) == 3 {
+		// The exact result, against the range of the third argument's type.
+		operand := func(e *Node) *big.Int {
+			v, ok := st.evalConst(e)
+			if !ok || v.isAddr() || v.isFP || !isIntegerType(e.Type) || is128(e.Type) {
+				return nil
+			}
+			if isUnsignedType(e.Type) {
+				return new(big.Int).SetUint64(uint64(v.ival))
+			}
+			return big.NewInt(v.ival)
+		}
+		a, b := operand(n.Children[0]), operand(n.Children[1])
+		third := n.Children[2]
+		lo, hi, ok := intRange(third.Type, third.BitWidth)
+		if a == nil || b == nil || !isIntegerType(third.Type) {
+			return constVal{}, false
+		}
+		exact := new(big.Int)
+		switch o.op {
+		case "+":
+			exact.Add(a, b)
+		case "-":
+			exact.Sub(a, b)
+		default:
+			exact.Mul(a, b)
+		}
+		least, greatest := big.NewInt(lo), big.NewInt(hi)
+		switch {
+		case !ok && third.Type == TypeUint128:
+			greatest.Lsh(big.NewInt(1), 128).Sub(greatest, big.NewInt(1))
+		case !ok:
+			greatest.Lsh(big.NewInt(1), 127).Sub(greatest, big.NewInt(1))
+			least.Lsh(big.NewInt(-1), 127)
+		case hi < 0:
+			greatest.SetUint64(uint64(hi))
+		}
+		return boolConst(exact.Cmp(least) < 0 || exact.Cmp(greatest) > 0)
+	}
+	return constVal{}, false
+}
+
+// evalBitBuiltin evaluates a call of clz, ctz, popcount, parity, ffs or clrsb,
+// of their l and ll forms, or of bswap16, bswap32 or bswap64 with a constant
+// argument. clz and ctz of 0 have no value in C; they give the width of the
+// type, which is what the AArch64 instructions give at run time and what gcc
+// folds them to for this target.
+func (st *symTable) evalBitBuiltin(name string, n *Node) (constVal, bool) {
+	width, base := 32, name
+	if b, ok := strings.CutPrefix(name, "bswap"); ok {
+		base = "bswap"
+		switch b {
+		case "16":
+			width = 16
+		case "32":
+		case "64":
+			width = 64
+		default:
+			return constVal{}, false
+		}
+	} else if b, ok := strings.CutSuffix(name, "ll"); ok {
+		width, base = 64, b
+	} else if b, ok := strings.CutSuffix(name, "l"); ok {
+		width, base = 64, b
+	}
+	switch base {
+	case "bswap", "clz", "ctz", "popcount", "parity", "ffs", "clrsb":
+	default:
+		return constVal{}, false
+	}
+	if len(n.Children) != 1 {
+		return constVal{}, false
+	}
+	v, ok := st.evalConst(n.Children[0])
+	if ok && !v.isAddr() {
+		v, ok = v.convert(n.Children[0].Type, TypeLong)
+	}
+	if !ok || v.isAddr() {
+		return constVal{}, false
+	}
+	x := uint64(v.ival) << (64 - width) >> (64 - width) // the argument as the unsigned parameter
+	var result int
+	switch base {
+	case "bswap":
+		return intConst(int64(bits.ReverseBytes64(x) >> (64 - width)))
+	case "clz":
+		result = bits.LeadingZeros64(x) - (64 - width)
+	case "ctz":
+		result = min(bits.TrailingZeros64(x), width)
+	case "popcount":
+		result = bits.OnesCount64(x)
+	case "parity":
+		result = bits.OnesCount64(x) & 1
+	case "ffs":
+		if x != 0 {
+			result = bits.TrailingZeros64(x) + 1
+		}
+		return intConst(int64(result))
+	case "clrsb":
+		signed := int64(x<<(64-width)) >> (64 - width)
+		if signed < 0 {
+			signed = ^signed
+		}
+		return intConst(int64(bits.LeadingZeros64(uint64(signed)) - (64 - width) - 1))
+	}
+	return intConst(int64(result))
 }

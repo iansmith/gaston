@@ -1,0 +1,477 @@
+package main
+
+// The command line, tested on the built gaston. With GASTON_CHECK_GCC set, gcc
+// is run on the same files and must give the same answer.
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+var driverBuild struct {
+	once sync.Once
+	path string
+	err  error
+}
+
+// driverBin builds gaston once for all the tests of the command line.
+func driverBin(t *testing.T) string {
+	t.Helper()
+	driverBuild.once.Do(func() {
+		driverBuild.path = filepath.Join(testTmp, "gaston-driver")
+		if out, err := exec.Command("go", "build", "-o", driverBuild.path, ".").CombinedOutput(); err != nil {
+			driverBuild.err = errors.New(err.Error() + "\n" + string(out))
+		}
+	})
+	if driverBuild.err != nil {
+		t.Fatalf("build: %v", driverBuild.err)
+	}
+	return driverBuild.path
+}
+
+func checkGcc() bool { return os.Getenv("GASTON_CHECK_GCC") != "" }
+
+// ran is what a command did.
+type ran struct {
+	stdout, stderr string
+	status         int
+}
+
+func runIn(t *testing.T, dir, name string, args ...string) ran {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return ran{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
+}
+
+// tree writes files into a new directory.
+func tree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func words(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func TestDriverFreestanding(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": "int hosted = __STDC_HOSTED__;\n"})
+	for _, tt := range []struct{ args, want string }{
+		{"", "int hosted = 1;"},
+		{"-ffreestanding", "int hosted = 0;"},
+		{"-ffreestanding -fhosted", "int hosted = 1;"},
+		{"-fhosted -ffreestanding", "int hosted = 0;"},
+		{"-ffreestanding -U__STDC_HOSTED__ -D__STDC_HOSTED__=7", "int hosted = 7;"},
+	} {
+		args := append(strings.Fields(tt.args), "-E", "-P", "a.c")
+		got := runIn(t, dir, bin, args...)
+		if got.status != 0 || words(got.stdout) != tt.want {
+			t.Errorf("%q: got %q (%d) %s, want %q", tt.args, words(got.stdout), got.status, got.stderr, tt.want)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); words(gcc.stdout) != tt.want {
+				t.Errorf("%q: gcc prints %q, want %q", tt.args, words(gcc.stdout), tt.want)
+			}
+		}
+	}
+}
+
+// Each directory has a header of the same name and one of its own, so the
+// output tells which directory answered.
+func TestDriverSearchOrder(t *testing.T) {
+	bin := driverBin(t)
+	files := map[string]string{"main.c": `#include <h.h>
+#include "h.h"
+#include <only_i.h>
+#include <only_s.h>
+#include <only_a.h>
+#include "only_q.h"
+#if __has_include(<only_q.h>)
+int quote_dir_seen_by_angle;
+#endif
+`, "chain/n.h": "int n_first;\n#include_next <n.h>\n", "i/n.h": "int n_second;\n",
+		"n.c": "#include <n.h>\n"}
+	for _, d := range []string{"i", "s", "q", "a"} {
+		files[d+"/h.h"] = "int h_" + d + ";\n"
+		files[d+"/only_"+d+".h"] = "int only_" + d + ";\n"
+	}
+	dir := tree(t, files)
+	rest := "int only_i; int only_s; int only_a; int only_q;"
+	for _, tt := range []struct{ args, want string }{
+		{"-Ii -isystem s -iquote q -idirafter a main.c", "int h_i; int h_q; " + rest},
+		{"-idirafter a -iquote q -isystem s -Ii main.c", "int h_i; int h_q; " + rest},
+		{"-iquoteq -isystems -idiraftera -Ii main.c", "int h_i; int h_q; " + rest},
+		// -I of a system directory does not move it ahead.
+		{"-Is -Ii -isystem s -iquote q -idirafter a main.c", "int h_i; int h_q; " + rest},
+		{"-isystem i -Is -iquote q -idirafter a main.c", "int h_s; int h_q; " + rest},
+		{"-idirafter i -isystem s -iquote q -idirafter a main.c", "int h_s; int h_q; " + rest},
+		{"-isystem i -Ichain n.c", "int n_first; int n_second;"},
+	} {
+		args := append([]string{"-E", "-P", "-nostdinc"}, strings.Fields(tt.args)...)
+		got := runIn(t, dir, bin, args...)
+		if got.status != 0 || words(got.stdout) != tt.want {
+			t.Errorf("%q: got %q (%d) %s, want %q", tt.args, words(got.stdout), got.status, got.stderr, tt.want)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); words(gcc.stdout) != tt.want {
+				t.Errorf("%q: gcc prints %q %s, want %q", tt.args, words(gcc.stdout), gcc.stderr, tt.want)
+			}
+		}
+	}
+}
+
+func TestDriverDependencies(t *testing.T) {
+	bin := driverBin(t)
+	// A name long enough to wrap the rule, a system directory with a header
+	// that includes another, and names make has to have quoted.
+	dir := tree(t, map[string]string{
+		"sub/main.c": "#include \"a_rather_long_header_name_number_one.h\"\n#include <s.h>\n" +
+			"int main(void) { return 0; }\n",
+		"inc/a_rather_long_header_name_number_one.h": "#include \"b.h\"\n",
+		"inc/b.h":   "#include \"c.h\"\n",
+		"inc/c.h":   "int c;\n",
+		"sys/s.h":   "#include \"sc.h\"\n",
+		"sys/sc.h":  "int sc;\n",
+		"out/.keep": "",
+	})
+	base := []string{"-nostdinc", "-Iinc", "-isystem", "sys"}
+	for _, tt := range []struct {
+		args string
+		file string // the rules; "" for standard output
+	}{
+		{"-M sub/main.c", ""},
+		{"-MM sub/main.c", ""},
+		{"-MM -MP sub/main.c", ""},
+		{"-MM -MT x -MT y$z sub/main.c", ""},
+		{"-MM -MQ a$b.o sub/main.c", ""},
+		{"-MM -o out/z.d sub/main.c", "out/z.d"},
+		{"-MM -MF out/z2.d sub/main.c", "out/z2.d"},
+		{"-c -MD sub/main.c", "main.d"},
+		{"-c -MMD sub/main.c", "main.d"},
+		{"-c -MD -MP -o out/m.o sub/main.c", "out/m.d"},
+		{"-c -MD -o out/noext sub/main.c", "out/noext.d"},
+		{"-c -MD -MF out/f.dep -o out/m2.o sub/main.c", "out/f.dep"},
+		{"-c -MMD -MT tgt -o out/m3.o sub/main.c", "out/m3.d"},
+		{"-E -MD -o out/p.i sub/main.c", "out/p.d"},
+		{"-MD -o out/prog sub/main.c", "out/prog.d"},
+		{"-MD sub/main.c", "a-main.d"},
+		{"-c -Wp,-MD,out/wp.d -o out/w.o sub/main.c", "out/wp.d"},
+		{"-c -Wp,-MMD,out/wpu.d,-MP -o out/w.o sub/main.c", "out/wpu.d"},
+	} {
+		args := append(append([]string{}, base...), strings.Fields(tt.args)...)
+		rules := func(cc string) string {
+			os.Remove(filepath.Join(dir, tt.file))
+			got := runIn(t, dir, cc, args...)
+			if got.status != 0 {
+				t.Errorf("%s %q: status %d: %s", cc, tt.args, got.status, got.stderr)
+			}
+			if tt.file == "" {
+				return got.stdout
+			}
+			data, err := os.ReadFile(filepath.Join(dir, tt.file))
+			if err != nil {
+				t.Errorf("%s %q: %v", cc, tt.args, err)
+			}
+			return string(data)
+		}
+		got := rules(bin)
+		if !strings.Contains(got, ": sub/main.c") {
+			t.Errorf("%q: no rule:\n%s", tt.args, got)
+		}
+		if checkGcc() {
+			if want := rules("gcc"); got != want {
+				t.Errorf("%q:\ngaston:\n%s\ngcc:\n%s", tt.args, got, want)
+			}
+		}
+	}
+	for _, args := range []string{"-c -MF x.d sub/main.c", "-c -MP sub/main.c"} {
+		if got := runIn(t, dir, bin, strings.Fields(args)...); got.status == 0 {
+			t.Errorf("%q: accepted without -M", args)
+		}
+	}
+}
+
+func TestDriverPreprocessorOptions(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": "int a = FOO;\n#ifdef BAR\nint bar;\n#endif\n"})
+	for _, tt := range []struct{ args, want string }{
+		{"-Wp,-DFOO=3", "int a = 3;"},
+		{"-Wp,-D,FOO=4,-DBAR", "int a = 4; int bar;"},
+		{"-DFOO=1 -DBAR -Wp,-UBAR", "int a = 1;"},
+		// What -Wp, passes on comes last, wherever it was written.
+		{"-Wp,-DBAR -UBAR -DFOO=2", "int a = 2; int bar;"},
+	} {
+		args := append(strings.Fields(tt.args), "-E", "-P", "a.c")
+		got := runIn(t, dir, bin, args...)
+		if got.status != 0 || words(got.stdout) != tt.want {
+			t.Errorf("%q: got %q (%d) %s, want %q", tt.args, words(got.stdout), got.status, got.stderr, tt.want)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); words(gcc.stdout) != tt.want {
+				t.Errorf("%q: gcc prints %q %s, want %q", tt.args, words(gcc.stdout), gcc.stderr, tt.want)
+			}
+		}
+	}
+	if got := runIn(t, dir, bin, "-Wp,-fnothing", "-E", "a.c"); got.status == 0 {
+		t.Error("-Wp,-fnothing was accepted")
+	}
+}
+
+// For every warning gaston gives and every way the options can change it, gcc
+// must agree on whether the file compiles.
+func TestDriverWarnings(t *testing.T) {
+	bin := driverBin(t)
+	sources := map[string]struct{ class, src string }{
+		"cpp":      {"cpp", "#warning hello\nint x;\n"},
+		"disc":     {"discarded-qualifiers", "int *p; const int *q; void f(void) { p = q; }\n"},
+		"discarr":  {"discarded-array-qualifiers", "int (*p)[2]; const int (*q)[2]; void f(void) { p = q; }\n"},
+		"sign":     {"pointer-sign", "int *p; unsigned *q; void f(void) { p = q; }\n"},
+		"fnvoid":   {"pedantic", "void (*fp)(void); void *v; void f(void) { v = fp; }\n"},
+		"incompat": {"incompatible-pointer-types", "int *p; long *q; void f(void) { p = q; }\n"},
+		"intconv":  {"int-conversion", "int *p; long l; void f(void) { p = l; }\n"},
+		"implicit": {"implicit-function-declaration", "int f(void) { return g(); }\n"},
+	}
+	// These are errors without any option, as with gcc 14 and unlike gcc 13.
+	errorByDefault := map[string]bool{"incompat": true, "intconv": true, "implicit": true}
+	files := map[string]string{}
+	for name, s := range sources {
+		files[name+".c"] = s.src
+	}
+	dir := tree(t, files)
+	for name, s := range sources {
+		c := s.class
+		options := []string{
+			"-Werror", "-w -Werror", "-Werror -w", "-Werror=" + c, "-Werror=" + c + " -w",
+			"-Werror -Wno-" + c, "-Werror -Wno-error=" + c, "-Wno-error=" + c + " -Werror",
+			"-Wno-error=" + c, "-Wno-" + c, "-Werror -Wno-error", "-Wall -Werror", "-pedantic -Werror",
+			"-Werror=" + c + " -Wno-error=" + c, "-Wno-error=" + c + " -Werror=" + c,
+		}
+		if !errorByDefault[name] {
+			options = append(options, "")
+		}
+		for _, opts := range options {
+			// gcc 14 and gaston make these errors again after -Wno-error.
+			if errorByDefault[name] && (!strings.Contains(opts, c) || strings.Contains(opts, "-w")) {
+				continue
+			}
+			args := append(strings.Fields(opts), "-c", "-o", os.DevNull, name+".c")
+			got := runIn(t, dir, bin, args...)
+			if checkGcc() {
+				if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != (got.status == 0) {
+					t.Errorf("%s %q: status %d, gcc %d\n%s%s", name, opts, got.status, gcc.status, got.stderr, gcc.stderr)
+				}
+			}
+			if strings.Contains(opts, "-w") && got.status == 0 && strings.Contains(got.stderr, "warning:") {
+				t.Errorf("%s %q: -w left a warning: %s", name, opts, got.stderr)
+			}
+		}
+		if got := runIn(t, dir, bin, "-Werror="+c, "-c", "-o", os.DevNull, name+".c"); got.status == 0 ||
+			!errorByDefault[name] && !strings.Contains(got.stderr, "error:") {
+			t.Errorf("%s: -Werror=%s: status %d: %s", name, c, got.status, got.stderr)
+		}
+	}
+}
+
+func TestDriverWarningNames(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"a.c": "#include <s.h>\nint main(void) { return 0; }\n",
+		"sys/s.h": "extern int *p; extern const int *q;\nstatic inline void f(void) { p = q; }\n" +
+			"#ifdef NOISY\n#warning from a system header\n#endif\n",
+	})
+	for _, tt := range []struct {
+		args string
+		ok   bool
+	}{
+		{"-Wfoo", false}, {"-Werror=foo", false}, {"-Wno-error=foo", false},
+		{"-Wno-foo", true}, {"-Wall -Wextra -Wshadow -Wstrict-prototypes -W -pedantic", true},
+		{"-Wimplicit-fallthrough=3 -Wformat=2", true},
+		{"-Werror -isystem sys", true}, {"-Werror -Isys", false},
+		{"-Werror -DNOISY -isystem sys", false},
+	} {
+		args := append(strings.Fields(tt.args), "-c", "-o", os.DevNull, "a.c")
+		if !strings.Contains(tt.args, "sys") {
+			args = append(args, "-isystem", "sys")
+		}
+		got := runIn(t, dir, bin, args...)
+		if (got.status == 0) != tt.ok {
+			t.Errorf("%q: status %d: %s", tt.args, got.status, got.stderr)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != tt.ok {
+				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
+			}
+		}
+	}
+}
+
+// ppLines reads the output of -E as "file:line: text" of every line that has
+// text, going by the markers. The white space within a line does not count.
+func ppLines(out string) []string {
+	var lines []string
+	file, line := "", 1
+	for _, s := range strings.Split(out, "\n") {
+		if rest, ok := strings.CutPrefix(s, "# "); ok {
+			if pos, _, ok := cutPos(rest); ok {
+				// What gcc says before the source starts does not count.
+				if pos.line == 0 || strings.HasPrefix(pos.file, "<") {
+					continue
+				}
+				file, line = pos.file, pos.line
+				continue
+			}
+		}
+		if strings.TrimSpace(s) != "" {
+			lines = append(lines, file+":"+strconv.Itoa(line)+": "+words(s))
+		}
+		line++
+	}
+	return lines
+}
+
+func TestDriverPreprocessorOutput(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"e.c": `/* head */
+#define A 1 /* one */
+#define F(x) x /* f */
+int a = A; // tail
+/* between
+   lines */
+int b = F(/* in arg */ 2) /* after */;
+#if 0
+/* dead */
+#endif
+int /* mid */ c;
+#include /* why */ "h.h"
+#include <empty.h>
+   int indented;
+
+
+
+
+
+
+
+
+int far;
+`,
+		"h.h":         "int in_h; // in the header\nint also_in_h;\n",
+		"sys/empty.h": "",
+	})
+	for _, opts := range []string{"", "-P", "-C", "-C -P"} {
+		args := append([]string{"-nostdinc", "-isystem", "sys", "-E"}, strings.Fields(opts)...)
+		got := runIn(t, dir, bin, append(args, "e.c")...)
+		if got.status != 0 {
+			t.Fatalf("%q: %s", opts, got.stderr)
+		}
+		if kept := strings.Contains(got.stdout, "/* between\n   lines */"); kept != strings.Contains(opts, "-C") {
+			t.Errorf("%q: comments kept: %v\n%s", opts, kept, got.stdout)
+		}
+		if strings.Contains(opts, "-P") && (strings.Contains(got.stdout, "#") || strings.Contains(got.stdout, "\n\n")) {
+			t.Errorf("%q: markers or blank lines:\n%s", opts, got.stdout)
+		}
+		// -o takes the text.
+		if o := runIn(t, dir, bin, append(args, "-o", "out.i", "e.c")...); o.status != 0 || o.stdout != "" {
+			t.Errorf("%q -o: status %d, printed %q", opts, o.status, o.stdout)
+		} else if data, err := os.ReadFile(filepath.Join(dir, "out.i")); err != nil || string(data) != got.stdout {
+			t.Errorf("%q -o: %v: %q", opts, err, data)
+		}
+		if checkGcc() {
+			gcc := runIn(t, dir, "gcc", append(args, "e.c")...)
+			if g, w := strings.Join(ppLines(got.stdout), "\n"), strings.Join(ppLines(gcc.stdout), "\n"); g != w {
+				t.Errorf("%q:\ngaston:\n%s\ngcc:\n%s", opts, g, w)
+			}
+		}
+	}
+	// What -E writes compiles, markers and all.
+	out := runIn(t, dir, bin, "-nostdinc", "-isystem", "sys", "-E", "-o", "pre.c", "e.c")
+	if got := runIn(t, dir, bin, "-c", "-o", "pre.o", "pre.c"); out.status != 0 || got.status != 0 {
+		t.Errorf("compiling the output of -E: %s%s", out.stderr, got.stderr)
+	}
+}
+
+func TestDriverUndef(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": ""})
+	names := func(cc string, args ...string) map[string]bool {
+		got := runIn(t, dir, cc, append(args, "-dM", "-E", "a.c")...)
+		set := map[string]bool{}
+		for _, line := range strings.Split(got.stdout, "\n") {
+			if f := strings.Fields(line); len(f) > 1 {
+				set[f[1]] = true
+			}
+		}
+		return set
+	}
+	got := names(bin, "-undef", "-DMINE")
+	for _, name := range []string{"__STDC__", "__STDC_HOSTED__", "__STDC_VERSION__", "MINE"} {
+		if !got[name] {
+			t.Errorf("-undef: %s is missing", name)
+		}
+	}
+	for name := range got {
+		if name != "MINE" && !strings.HasPrefix(name, "__STDC") {
+			t.Errorf("-undef: %s is defined", name)
+		}
+	}
+	if checkGcc() {
+		gcc := names("gcc", "-undef", "-DMINE")
+		for name := range got {
+			// gaston says what it lacks: __STDC_NO_COMPLEX__ and the like.
+			if !gcc[name] && !strings.HasPrefix(name, "__STDC_NO_") {
+				t.Errorf("-undef: gcc does not define %s", name)
+			}
+		}
+	}
+}
+
+func TestDriverCommon(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"a.c": "int x;\nint main(void) { return x; }\n",
+		"b.c": "int x;\n",
+	})
+	for _, tt := range []struct {
+		args string
+		ok   bool
+	}{
+		{"", false}, {"-fno-common", false}, {"-fcommon", true},
+		{"-fno-common -fcommon", true}, {"-fcommon -fno-common", false},
+	} {
+		args := append(strings.Fields(tt.args), "-o", "prog", "a.c", "b.c")
+		got := runIn(t, dir, bin, args...)
+		if (got.status == 0) != tt.ok || !tt.ok && !strings.Contains(got.stderr, "x") {
+			t.Errorf("%q: status %d: %s", tt.args, got.status, got.stderr)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != tt.ok {
+				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
+			}
+		}
+	}
+}

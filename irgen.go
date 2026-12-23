@@ -29,6 +29,7 @@ type irGen struct {
 	loopStack       []loopLabels
 	currentFuncName string
 	pos             srcPos // of the code being generated
+	condValues      map[*Node]IRAddr // the value of x in "x ?: y", by its KindCondValue
 	staticLocals    map[string]string // local name → mangled global name
 	caseLabels      map[*Node]string  // KindCase node → label of its statement
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
@@ -54,6 +55,7 @@ func newIRGen() *irGen {
 		funcNames:      make(map[string]bool),
 		inlineOnly:     make(map[string]*Node),
 		caseLabels:     make(map[*Node]string),
+		condValues:     make(map[*Node]IRAddr),
 		staticLits:     make(map[*Node]string),
 	}
 }
@@ -708,6 +710,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 	case KindTernary:
 		return g.genTernary(n)
 
+	case KindCondValue:
+		return g.condValues[n] // genTernary evaluated it
+
 	case KindUnary:
 		return g.genUnary(n)
 
@@ -823,12 +828,14 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		"__builtin_popcount", "__builtin_popcountl", "__builtin_popcountll",
 		"__builtin_ffs", "__builtin_ffsl", "__builtin_ffsll":
 		return g.genBuiltinBitop(n)
-	case "__builtin_expect":
-		// __builtin_expect(expr, hint) — just return expr, ignore hint.
-		if len(n.Children) >= 1 {
-			return g.genExpr(n.Children[0])
+	case "__builtin_expect", "__builtin_expect_with_probability":
+		// The value is the first argument as a long; the hints are
+		// evaluated for their side effects.
+		v := g.builtinArg(n, 0)
+		for _, hint := range n.Children[1:] {
+			g.genExpr(hint)
 		}
-		return g.newTemp()
+		return v
 	case "__builtin_isless", "__builtin_islessequal", "__builtin_isgreater",
 		"__builtin_isgreaterequal", "__builtin_islessgreater", "__builtin_isunordered":
 		return g.genQuietCompare(n)
@@ -879,12 +886,6 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFCopySign, Dst: dst, Src1: mag, Src2: sgn})
 		return dst
-	case "__builtin_add_overflow":
-		return g.genOverflowOp(n, "+")
-	case "__builtin_sub_overflow":
-		return g.genOverflowOp(n, "-")
-	case "__builtin_mul_overflow":
-		return g.genOverflowOp(n, "*")
 	}
 	if dst, ok := g.genBuiltin(n); ok {
 		return dst
@@ -902,22 +903,6 @@ func (g *irGen) builtinArg(n *Node, i int) IRAddr {
 		return g.genExpr(n.Children[i])
 	}
 	return g.genExprAs(n.Children[i], n.Callee.Params[i].Kind)
-}
-
-// genOverflowOp emits __builtin_{add,sub,mul}_overflow(a, b, p): a op b is
-// computed exactly, stored in *p converted to its type, and the result is
-// whether the conversion changed the value. 128 bits hold every result except
-// the largest unsigned products, whose wrapped value fits no 64-bit type.
-func (g *irGen) genOverflowOp(n *Node, op string) IRAddr {
-	a := g.genExprAs(n.Children[0], TypeInt128)
-	b := g.genExprAs(n.Children[1], TypeInt128)
-	ptr := g.genExpr(n.Children[2])
-	dst := lval{ct: decay(typeOf(n.Children[2])).Pointee, base: ptr}
-	to := dst.ct.Kind
-	exact := g.genArith(op, TypeInt128, a, b)
-	val := g.convert(exact, TypeInt128, to)
-	g.storeLVal(dst, val)
-	return g.genArith("!=", TypeInt128, exact, g.convert(val, to, TypeInt128))
 }
 
 func (g *irGen) genBuiltinBitop(n *Node) IRAddr {

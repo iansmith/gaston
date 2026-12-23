@@ -1,0 +1,42 @@
+sadd_overflow           34 637de30b4c4d1c6e
+saddl_overflow          28 c7fa65621f2836e8
+saddll_overflow         28 c7fa65621f2836e8
+uadd_overflow           80 e0e194f6e5d5ed10
+uaddl_overflow          43 eef2bc0a459338eb
+uaddll_overflow         43 eef2bc0a459338eb
+ssub_overflow           39 6f18f8b77f1c87c1
+ssubl_overflow          28 3e146edc6599b45c
+ssubll_overflow         28 3e146edc6599b45c
+usub_overflow          113 92479791a8a141b1
+usubl_overflow         120 20daf0e1dc808cee
+usubll_overflow        120 20daf0e1dc808cee
+smul_overflow           69 a7e20abb477b0d02
+smull_overflow          61 fee33c17df521f3e
+smulll_overflow         61 fee33c17df521f3e
+umul_overflow          117 cdc8d9bd74a2fa00
+umull_overflow          95 a25c97e1ac405dde
+umulll_overflow         95 a25c97e1ac405dde
+0 1 1 1 1 0 0 1 1 0 1 0
+add_overflow_p schar   230
+add_overflow_p uchar   228
+add_overflow_p int     162
+add_overflow_p uint    130
+add_overflow_p long     28
+add_overflow_p ulong    53
+sub_overflow_p schar   216
+sub_overflow_p uchar   224
+sub_overflow_p int     137
+sub_overflow_p uint    156
+sub_overflow_p long     28
+sub_overflow_p ulong   120
+mul_overflow_p schar   212
+mul_overflow_p uchar   214
+mul_overflow_p int     169
+mul_overflow_p uint    176
+mul_overflow_p long     61
+mul_overflow_p ulong    95
+0 1 1 1
+0 1
+1 2
+1 1 1
+1

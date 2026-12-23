@@ -32,6 +32,8 @@ type symTable struct {
 	structDefs  map[string]*StructDef // registered struct types
 	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string              // reported by semCheck
+	werror      bool                  // one of them is an error
+	arrayQuals  bool                  // the qualifiers being checked are an array's
 	errs        *[]string             // the list of semCheck, see srcpos.go
 	located     int                   // the number of messages in it that have a position
 	pos         srcPos                // of what is being checked
@@ -101,7 +103,7 @@ func newSymTable() *symTable {
 	// Compiler built-in: returns a pointer to the first unnamed integer argument.
 	st.funcs["__va_start"] = &FuncSig{Name: "__va_start", ReturnType: TypePtr,
 		ReturnPointee: leafCType(TypeLong)}
-	// __builtin_expect(expr, hint) — returns expr; used for branch prediction hints.
+	// __builtin_expect(expr, hint) — returns expr as a long; used for branch prediction hints.
 	st.funcs["__builtin_expect"] = &FuncSig{Name: "__builtin_expect", ReturnType: TypeLong,
 		Params: []TypeKind{TypeLong, TypeLong}, ParamPointees: []*CType{nil, nil}}
 	// __builtin_copysign(mag, sign) — returns a DOUBLE; without this
@@ -127,17 +129,6 @@ func newSymTable() *symTable {
 		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypePtr,
 			ReturnPointee: leafCType(TypeVoid),
 			Params:        []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
-	}
-	// __builtin_{add,sub,mul}_overflow(a, b, p) take any integer types.
-	for _, name := range []string{
-		"__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow",
-	} {
-		st.funcs[name] = &FuncSig{
-			Name:          name,
-			ReturnType:    TypeInt,
-			Params:        []TypeKind{TypeLong, TypeLong, TypePtr},
-			ParamPointees: []*CType{nil, nil, voidPtee},
-		}
 	}
 	// __builtin_frame_address(N) — returns frame pointer of Nth calling frame as void*.
 	// Restrict to N=0 (current frame's FP) for simplicity.
@@ -396,6 +387,9 @@ func semCheck(prog *Node, requireMain bool) error {
 	st.locate(&errs)
 	for _, w := range st.warnings {
 		fmt.Fprintf(os.Stderr, "%s\n", w)
+	}
+	if st.werror && len(errs) == 0 {
+		errs = append(errs, "gaston: some warnings being treated as errors")
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "\n"))
@@ -726,6 +720,18 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 
 func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	switch n.Kind {
+	case KindCondValue:
+		return n.Type // set with its KindTernary
+
+	case KindTypesCompatible:
+		a, b := st.operandType(n.Children[0], errs), st.operandType(n.Children[1], errs)
+		answer := 0
+		if compatible(unqualified(a), unqualified(b)) { // without the top-level qualifiers
+			answer = 1
+		}
+		*n = Node{Kind: KindNum, Val: answer, Type: TypeInt, Pos: n.Pos}
+		return TypeInt
+
 	case KindNum:
 		if n.Type == TypeVoid {
 			n.Type = TypeInt // built by the compiler, not by a literal token
@@ -894,9 +900,16 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindTernary:
 		checkCond(n.Children[0], st, errs)
-		checkExpr(n.Children[1], st, errs)
-		checkExpr(n.Children[2], st, errs)
 		then, els := n.Children[1], n.Children[2]
+		if then.Kind == KindCondValue {
+			// x ?: y has the type of x ? x : y.
+			setType(then, decay(typeOf(n.Children[0])))
+			then.sameBits(n.Children[0])
+			then = n.Children[0]
+		} else {
+			checkExpr(then, st, errs)
+		}
+		checkExpr(els, st, errs)
 		thenType, elseType := then.Type, els.Type
 		thenCT, elseCT := decay(typeOf(then)), decay(typeOf(els))
 		if ct := st.complexTernary(n, errs); ct != nil {
@@ -919,7 +932,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			}
 			return setType(n, ct)
 		case thenType == TypeStruct && elseType == TypeStruct:
-			if n.Children[1].StructTag != n.Children[2].StructTag {
+			if then.StructTag != els.StructTag {
 				*errs = append(*errs, "operands of ?: are different struct types")
 			}
 			return setType(n, thenCT)
@@ -1142,7 +1155,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		sig := st.funcs[n.Name]
 		if sig == nil {
-			if !permissive {
+			if permissive || warnOpts.lenient("implicit-function-declaration") {
+				st.warn(fmt.Sprintf("implicit declaration of function '%s'", n.Name))
+			} else {
 				*errs = append(*errs, fmt.Sprintf("implicit declaration of function '%s'", n.Name))
 				n.Type = TypeInt
 				return TypeInt
@@ -1185,6 +1200,20 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	}
 	n.TypeofExpr = nil
 	checkExpr(expr, st, errs)
+	if n.AutoType {
+		// The type of the initializer's value: arrays and functions as
+		// pointers, without the qualifiers of an lvalue.
+		t := unqualified(decay(typeOf(expr)))
+		switch {
+		case expr.BitWidth > 0:
+			*errs = append(*errs, "'__auto_type' used with a bit-field initializer")
+		case t.Kind == TypeVoid:
+			*errs = append(*errs, fmt.Sprintf("variable '%s' declared void", n.Name))
+			t = leafCType(TypeInt)
+		}
+		setDeclType(n, qualified(t, typeOf(n).quals()))
+		return
+	}
 	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFuncName(expr, st) {
 		fn := expr.Pointee.Fn
 		n.Kind, n.IsExtern = KindFunDecl, true
