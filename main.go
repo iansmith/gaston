@@ -175,6 +175,7 @@ func main() {
 		if !opts.preprocStdout && !opts.preprocFile {
 			pp.lineMarkers = true // for the lexer's diagnostics
 		}
+		pp.forced = len(forceIncludes)
 		return pp
 	}
 

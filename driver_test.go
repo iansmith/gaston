@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -737,5 +738,50 @@ func TestDriverOutputNames(t *testing.T) {
 		if got := runIn(t, dir, cc, "-c", "-o", "x.o", "src/main.c", "src/f.c"); got.status == 0 {
 			t.Errorf("%s: -o with two files was accepted", cc)
 		}
+	}
+}
+
+// TestDriverForceInclude checks where -include finds its file, against what GCC
+// does: in the working directory, not beside the source, and then along -iquote
+// and -I.
+func TestDriverForceInclude(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"here.h":        "int in_cwd;\n#include \"beside_here.h\"\n",
+		"beside_here.h": "int beside_the_header;\n",
+		"src/here.h":    "int beside_the_source;\n",
+		"src/only.h":    "int only_beside_the_source;\n",
+		"src/a.c":       "#include \"own.h\"\nint a;\n",
+		"src/own.h":     "int own;\n",
+		"inc/there.h":   "int in_I;\n",
+		"q/there.h":     "int in_iquote;\n",
+		"inc/last.h":    "int in_I_too;\n",
+		"src/inc/no.h":  "int no;\n",
+		"src/last.h":    "int beside_again;\n",
+	})
+	for _, args := range [][]string{
+		{"-include", "here.h"},
+		{"-include", "there.h", "-include", "last.h", "-Iinc"},
+		{"-include", "there.h", "-Iinc", "-iquote", "q"},
+		{"-include", "only.h"}, // beside the source only: not found
+		{"-include", "only.h", "-Isrc"},
+	} {
+		args = append(args, "-E", "-P", "src/a.c")
+		got := runIn(t, dir, bin, args...)
+		if checkGcc() {
+			want := runIn(t, dir, "gcc", args...)
+			if (got.status == 0) != (want.status == 0) ||
+				got.status == 0 && words(got.stdout) != words(want.stdout) {
+				t.Errorf("%v: status %d %q, gcc: %d %q", args, got.status, got.stdout, want.status, want.stdout)
+			}
+		}
+		if found := !slices.Contains(args, "only.h") || slices.Contains(args, "-Isrc"); found != (got.status == 0) {
+			t.Errorf("%v: status %d: %s", args, got.status, got.stderr)
+		}
+	}
+	got := runIn(t, dir, bin, "-include", "here.h", "-E", "-P", "src/a.c")
+	want := "int in_cwd; int beside_the_header; int own; int a;"
+	if words(got.stdout) != want {
+		t.Errorf("-include here.h: %q", got.stdout)
 	}
 }
