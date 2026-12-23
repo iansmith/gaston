@@ -75,6 +75,7 @@ func TestMuslArchRun(t *testing.T) {
 		{"thread_pointer", 0},
 		{"float_params", 0},
 		{"weak_undef", 0},
+		{"unused_extern", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			bin := linkMuslArch(t, compileMuslArch(t, tt.name))
@@ -197,6 +198,8 @@ func TestMuslLinkUndefined(t *testing.T) {
 		{"undef_strong", "'not_defined_anywhere'"},
 		{"own_prim_caller", "'_start_c'"},
 		{"undef_picolibc", "'sbrk'"},
+		{"undef_object", "'used_in_code'"},
+		{"undef_object", "'used_in_data'"},
 	} {
 		err := linkWithOptions(bin, nil, []string{compileMuslArch(t, tt.name)}, linkOptions{musl: true})
 		if err == nil || !strings.Contains(err.Error(), tt.sym) {
