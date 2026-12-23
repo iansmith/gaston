@@ -18,11 +18,12 @@ var builtinCalls = map[string]string{
 	"va_end":   "__builtin_va_end(ap)",
 	"va_copy":  "__builtin_va_copy(ap2, ap)",
 
-	"constant_p":    "__builtin_constant_p(n)",
-	"classify_type": "__builtin_classify_type(n)",
-	"choose_expr":   "__builtin_choose_expr(1, n, x)",
-	"offsetof":      "__builtin_offsetof(struct s, b)",
-	"expect":        "__builtin_expect(n, 0)",
+	"constant_p":         "__builtin_constant_p(n)",
+	"classify_type":      "__builtin_classify_type(n)",
+	"choose_expr":        "__builtin_choose_expr(1, n, x)",
+	"types_compatible_p": "__builtin_types_compatible_p(int, typeof(n))",
+	"offsetof":           "__builtin_offsetof(struct s, b)",
+	"expect":             "__builtin_expect(n, 0)",
 
 	"object_size":         "__builtin_object_size(p, 0)",
 	"dynamic_object_size": "__builtin_dynamic_object_size(p, 0)",
