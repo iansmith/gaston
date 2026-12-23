@@ -1,0 +1,275 @@
+// Command muslbuild compiles the vendored musl tree with gaston into
+// libmusl.a and the crt objects, and reports what happened to every file.
+//
+// Run it from the repository root, after building gaston:
+//
+//	go run ./cmd/muslbuild -gaston build/gaston
+//
+// Outputs, under -out (default build/):
+//
+//	musl-obj/           one object per compiled source, mirroring musl/
+//	libmusl.a           the src/ objects that compiled
+//	crt1.o, …           the crt/ objects that compiled
+//	musl-report.txt     ok, failed or skipped for every file of src/ and crt/
+//
+// A file that fails to compile does not fail the command: the archive is
+// partial and the report and summary say by how much. A non-zero exit means
+// the build itself could not run.
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"gaston/internal/muslsrc"
+)
+
+type config struct {
+	gaston  string // path of the gaston binary
+	musl    string // vendored musl tree
+	overlay string // tracked overlay
+	out     string // output directory
+	jobs    int
+	timeout time.Duration // per file
+}
+
+// result is the outcome for one file of the selection.
+type result struct {
+	file   muslsrc.File
+	err    string // first error line; empty if compiled or skipped
+	object string // object written, when the file compiled
+}
+
+func (r result) status() string {
+	switch {
+	case r.file.Class != muslsrc.Build:
+		return "skipped"
+	case r.err != "":
+		return "failed"
+	}
+	return "ok"
+}
+
+type summary struct {
+	ok, failed, skipped int
+	classes             map[muslsrc.Class]int
+	archive             string
+	report              string
+}
+
+func main() {
+	var cfg config
+	flag.StringVar(&cfg.gaston, "gaston", "build/gaston", "gaston compiler `binary`")
+	flag.StringVar(&cfg.musl, "musl", "musl", "vendored musl source `directory`")
+	flag.StringVar(&cfg.overlay, "overlay", "third-party/musl/overlay", "tracked overlay `directory`")
+	flag.StringVar(&cfg.out, "out", "build", "output `directory`")
+	flag.IntVar(&cfg.jobs, "j", runtime.NumCPU(), "parallel compiles")
+	flag.DurationVar(&cfg.timeout, "timeout", time.Minute, "time limit for one file")
+	flag.Parse()
+
+	sum, err := build(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "muslbuild: %v\n", err)
+		os.Exit(1)
+	}
+	sum.print(os.Stdout)
+}
+
+func (s *summary) print(w io.Writer) {
+	fmt.Fprintf(w, "classification of src/ and crt/:\n")
+	for _, c := range muslsrc.Classes {
+		fmt.Fprintf(w, "  %-18s %5d\n", c, s.classes[c])
+	}
+	fmt.Fprintf(w, "compiled %d of %d files, %d failed\n", s.ok, s.ok+s.failed, s.failed)
+	fmt.Fprintf(w, "archive: %s\n", s.archive)
+	fmt.Fprintf(w, "report:  %s\n", s.report)
+	if s.failed > 0 {
+		fmt.Fprintf(w, "INCOMPLETE: %d file(s) are missing from the archive and crt objects\n", s.failed)
+	}
+}
+
+func build(cfg config) (*summary, error) {
+	if _, err := os.Stat(cfg.gaston); err != nil {
+		return nil, fmt.Errorf("gaston binary (run `task build`): %w", err)
+	}
+	gaston, err := filepath.Abs(cfg.gaston)
+	if err != nil {
+		return nil, err
+	}
+	cfg.gaston = gaston
+	sel, err := muslsrc.Select(cfg.musl)
+	if err != nil {
+		return nil, err
+	}
+
+	// Remove earlier outputs so nothing stale passes for this run's work.
+	objDir := filepath.Join(cfg.out, "musl-obj")
+	archive := filepath.Join(cfg.out, "libmusl.a")
+	stale := []string{objDir, archive}
+	for _, f := range sel.Files {
+		if isCRT(f.Path) && path.Ext(f.Path) == ".c" {
+			stale = append(stale, filepath.Join(cfg.out, objectName(path.Base(f.Path))))
+		}
+	}
+	for _, p := range stale {
+		if err := os.RemoveAll(p); err != nil {
+			return nil, err
+		}
+	}
+
+	results := compileAll(cfg, sel.Files, objDir)
+
+	sum := &summary{
+		classes: map[muslsrc.Class]int{},
+		archive: archive,
+		report:  filepath.Join(cfg.out, "musl-report.txt"),
+	}
+	var members []string
+	for _, r := range results {
+		sum.classes[r.file.Class]++
+		switch r.status() {
+		case "skipped":
+			sum.skipped++
+		case "failed":
+			sum.failed++
+		default:
+			sum.ok++
+			if !isCRT(r.file.Path) {
+				members = append(members, r.object)
+				continue
+			}
+			if err := copyFile(filepath.Join(cfg.out, filepath.Base(r.object)), r.object); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if err := writeReport(sum, results); err != nil {
+		return nil, err
+	}
+	if len(members) == 0 {
+		return nil, fmt.Errorf("no object to archive (see %s)", sum.report)
+	}
+	args := append([]string{"-ar", "-o", archive}, members...)
+	if out, err := exec.Command(cfg.gaston, args...).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("archive: %v: %s", err, out)
+	}
+	return sum, nil
+}
+
+// compileAll compiles the Build files, cfg.jobs at a time, and returns one
+// result per file in selection order.
+func compileAll(cfg config, files []muslsrc.File, objDir string) []result {
+	results := make([]result, len(files))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range max(cfg.jobs, 1) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				results[i] = compile(cfg, files[i], objDir)
+			}
+		}()
+	}
+	for i, f := range files {
+		if f.Class != muslsrc.Build {
+			results[i] = result{file: f}
+			continue
+		}
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	return results
+}
+
+func compile(cfg config, f muslsrc.File, objDir string) result {
+	r := result{file: f}
+	obj := filepath.Join(objDir, filepath.FromSlash(objectName(f.Path)))
+	if err := os.MkdirAll(filepath.Dir(obj), 0o755); err != nil {
+		r.err = err.Error()
+		return r
+	}
+
+	args := []string{"-nostdinc", "-c", "-o", obj}
+	for _, dir := range muslsrc.IncludeDirs(cfg.musl, cfg.overlay) {
+		args = append(args, "-I", dir)
+	}
+	for _, d := range muslsrc.Defines(f.Path) {
+		args = append(args, "-D", d)
+	}
+	args = append(args, filepath.Join(cfg.musl, filepath.FromSlash(f.Path)))
+
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.timeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, cfg.gaston, args...).CombinedOutput()
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		r.err = fmt.Sprintf("timed out after %s", cfg.timeout)
+	case err != nil:
+		r.err = firstErrorLine(out, err)
+	default:
+		r.object = obj
+	}
+	return r
+}
+
+// firstErrorLine picks the line of compiler output that best names a failure.
+func firstErrorLine(out []byte, runErr error) string {
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		s := strings.TrimSpace(string(line))
+		if s != "" && !strings.Contains(s, "warning:") {
+			return s
+		}
+	}
+	return runErr.Error()
+}
+
+func writeReport(sum *summary, results []result) error {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "# compiled %d, failed %d, skipped %d\n", sum.ok, sum.failed, sum.skipped)
+	fmt.Fprintf(&b, "# status<TAB>file<TAB>detail\n")
+	for _, r := range results {
+		detail := r.err
+		switch r.status() {
+		case "skipped":
+			detail = string(r.file.Class)
+			if r.file.By != "" {
+				detail += " " + r.file.By
+			}
+			detail += ": " + r.file.Reason
+		case "ok":
+			detail = r.file.Reason
+		}
+		fmt.Fprintf(&b, "%s\t%s\t%s\n", r.status(), r.file.Path, strings.ReplaceAll(detail, "\t", " "))
+	}
+	if err := os.MkdirAll(filepath.Dir(sum.report), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(sum.report, b.Bytes(), 0o644)
+}
+
+func isCRT(rel string) bool { return strings.HasPrefix(rel, "crt/") }
+
+func objectName(rel string) string { return strings.TrimSuffix(rel, path.Ext(rel)) + ".o" }
+
+func copyFile(dst, src string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o644)
+}

@@ -27,6 +27,12 @@ tasks:
     generates:
       - build/gastonlibc
 
+  musl:
+    desc: Compile vendored musl/ with gaston into build/libmusl.a (partial until every file compiles)
+    deps: [build]
+    cmds:
+      - '{{.GO}} run ./cmd/muslbuild -gaston build/gaston {{.CLI_ARGS}}'
+
   generate:
     desc: Regenerate parser from grammar.y
     cmds:
