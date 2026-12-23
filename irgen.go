@@ -828,12 +828,14 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		"__builtin_popcount", "__builtin_popcountl", "__builtin_popcountll",
 		"__builtin_ffs", "__builtin_ffsl", "__builtin_ffsll":
 		return g.genBuiltinBitop(n)
-	case "__builtin_expect":
-		// __builtin_expect(expr, hint) — just return expr, ignore hint.
-		if len(n.Children) >= 1 {
-			return g.genExpr(n.Children[0])
+	case "__builtin_expect", "__builtin_expect_with_probability":
+		// The value is the first argument as a long; the hints are
+		// evaluated for their side effects.
+		v := g.builtinArg(n, 0)
+		for _, hint := range n.Children[1:] {
+			g.genExpr(hint)
 		}
-		return g.newTemp()
+		return v
 	case "__builtin_isless", "__builtin_islessequal", "__builtin_isgreater",
 		"__builtin_isgreaterequal", "__builtin_islessgreater", "__builtin_isunordered":
 		return g.genQuietCompare(n)
