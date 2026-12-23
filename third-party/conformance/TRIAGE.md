@@ -1,21 +1,23 @@
 # Triage of the conformance baseline
 
-`results.txt` comes from `musl/m2-conformance-runtime` on master `80d00d4`
-(after PRs #62 to #70). Reference gcc 13, linux/arm64. No shim: it is gone.
+`results.txt` was measured on the merge of `musl/m2-conformance-runtime` and the
+wide bit-field fix onto master after PR #73. Reference gcc 13, linux/arm64. No
+shim: it is gone. The sections below the counts were written when the total was
+1471; the six later passes come from the fixes merged in PRs #71 to #73.
 
 ## Counts (`results.txt`)
 
-| class | c-testsuite | gcc-torture | tinycc | total | master `80d00d4` |
+| class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 213 | 1164 | 94 | 1471 | 772 |
+| PASS | 213 | 1168 | 96 | 1477 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 86 | 0 | 86 | 91 |
-| COMPILE-FAIL | 7 | 416 | 20 | 443 | 440 |
-| LINK-FAIL | 0 | 3 | 2 | 5 | 383 |
-| CRASH | 0 | 19 | 2 | 21 | 335 |
+| COMPILE-FAIL | 7 | 420 | 22 | 449 | 444 |
+| LINK-FAIL | 0 | 3 | 3 | 6 | 381 |
+| CRASH | 0 | 11 | 2 | 13 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
-| WRONG-OUTPUT | 0 | 1 | 7 | 8 | 14 |
-| WRONG-EXIT | 0 | 0 | 2 | 2 | 1 |
+| WRONG-OUTPUT | 0 | 1 | 3 | 4 | 9 |
+| WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
 a wrong result from `main` was not visible.
