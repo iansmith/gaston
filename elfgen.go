@@ -554,11 +554,16 @@ func (g *elfGen) store128(rdLo, rdHi int, dst IRAddr) {
 }
 
 // emitFPCmpBool emits: Dst = (Src1 cond Src2) as integer 0 or 1.
-// FCMP D0, D1 computes D0 − D1 and sets NZCV flags.
+// FCMP(E) D0, D1 computes D0 − D1 and sets NZCV flags. The ordering comparisons
+// use FCMPE, which raises the invalid exception for a quiet NaN.
 func (g *elfGen) emitFPCmpBool(q Quad, cond int) {
 	g.fpLoad(q.Src1, 0)
 	g.fpLoad(q.Src2, 1)
-	g.cb.emit(encFCMPD(0, 1)) // FCMP D0, D1 → flags based on D0 − D1
+	if q.signalsNaN() {
+		g.cb.emit(encFCMPED(0, 1))
+	} else {
+		g.cb.emit(encFCMPD(0, 1))
+	}
 	g.cb.emit(encCSET(regX0, cond))
 	g.store(regX0, q.Dst)
 }

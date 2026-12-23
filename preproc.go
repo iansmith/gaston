@@ -1365,13 +1365,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
      __builtin_iszero(x) ? (zero_) : \
      __builtin_isnormal(x) ? (norm_) : (sub_))
 
-/* ── GCC floating-point comparison predicates ────────────────────────── */
-#define __builtin_isless(x,y)         ((x) < (y))
-#define __builtin_isgreater(x,y)      ((x) > (y))
-#define __builtin_islessequal(x,y)    ((x) <= (y))
-#define __builtin_isgreaterequal(x,y) ((x) >= (y))
-#define __builtin_islessgreater(x,y)  ((x) < (y) || (x) > (y))
-#define __builtin_isunordered(x,y)    ((x) != (x) || (y) != (y))
 #define __builtin_offsetof(type,member) ((size_t)(&((type*)0)->member))
 
 /* ── GCC object/bounds-checking builtins — always return unknown ─────── */

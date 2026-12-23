@@ -5,6 +5,9 @@ package main
 
 const condMI = 4 // N set: FP less than, false when unordered
 
+// encFCMPED: FCMPE Dn, Dm, which unlike FCMP also signals for a quiet NaN.
+func encFCMPED(dn, dm int) uint32 { return 0x1E602010 | uint32(dm)<<16 | uint32(dn)<<5 }
+
 // encFCVTZSW: FCVTZS Wd, Dn; encFCVTZUW: FCVTZU Wd, Dn; encFCVTZUX: FCVTZU Xd, Dn.
 func encFCVTZSW(rd, dn int) uint32 { return 0x1E780000 | uint32(dn)<<5 | uint32(rd) }
 func encFCVTZUW(rd, dn int) uint32 { return 0x1E790000 | uint32(dn)<<5 | uint32(rd) }

@@ -1,0 +1,40 @@
+0 1 nan<one
+0 1 nan<=one
+0 1 nan>one
+0 1 nan>=one
+0 0 nan==one
+1 0 nan!=one
+1 1 !(nan<one)
+0 0 !nan
+1 0 nan&&1
+1 0 nan?1:2
+0 1 nan<one||nan>one
+0 0 __builtin_isless(nan,one)
+0 0 __builtin_isgreater(nan,one)
+0 0 __builtin_islessequal(nan,one)
+0 0 __builtin_isgreaterequal(nan,one)
+0 0 __builtin_islessgreater(nan,one)
+1 0 __builtin_isunordered(nan,one)
+1 0 __builtin_isnan(nan)
+0 0 __builtin_isinf(nan)
+0 0 finite(nan)
+0 0 normal(nan)
+0 0 classify(nan)
+0 0 negative(nan)
+0 1 nanf < onef
+0 1 nanf <= onef
+0 1 nanf > onef
+0 1 nanf >= onef
+0 0 nanf == onef
+1 0 nanf != onef
+0 0 __builtin_isless(nanf, onef)
+1 0 __builtin_isless(one, 2)
+1 0 __builtin_isgreaterequal(one, 1)
+0 0 __builtin_islessgreater(one, 1)
+0 0 __builtin_isunordered(one, 1)
+1 0 __builtin_isless(next(1), next(2))
+2 0 calls
+2 1 nan < one ? 1 : 2
+1 0 one < 1e999
+1 0 s_less
+0 0 s_greater

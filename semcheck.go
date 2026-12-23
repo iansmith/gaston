@@ -90,6 +90,7 @@ func newSymTable() *symTable {
 	for _, name := range []string{"__builtin_va_start", "__builtin_va_end", "__builtin_va_copy"} {
 		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypeVoid, IsExtern: true, IsVariadic: true}
 	}
+	declareQuietCompares(st.funcs)
 	st.structDefs[vaListTag] = vaListDef()
 	for name, t := range map[string]TypeKind{
 		"__builtin_fma": TypeDouble, "__builtin_fmaf": TypeFloat, "__builtin_fmal": longDoubleCType().Kind,
