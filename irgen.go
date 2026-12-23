@@ -97,6 +97,7 @@ func (g *irGen) isArrayName(name string) bool {
 // genIR traverses a type-checked AST and returns the IR program.
 func genIR(prog *Node) *IRProgram {
 	g := newIRGen()
+	g.prog.SymAttrs = prog.SymAttrs
 
 	// First pass: collect struct definitions.
 	for _, decl := range prog.Children {
