@@ -27,6 +27,7 @@ type symTable struct {
 	funcs       map[string]*FuncSig
 	structDefs  map[string]*StructDef // registered struct types
 	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
+	noAddrs     bool                  // evalConst treats addresses as not constant (checkCond)
 }
 
 type symEntry struct {
@@ -488,13 +489,13 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	case KindCompound:
 		checkCompound(n, st, fn, errs)
 	case KindSelection:
-		checkExpr(n.Children[0], st, errs)
+		checkCond(n.Children[0], st, errs)
 		checkStmt(n.Children[1], st, fn, errs)
 		if len(n.Children) > 2 {
 			checkStmt(n.Children[2], st, fn, errs)
 		}
 	case KindIteration:
-		checkExpr(n.Children[0], st, errs)
+		checkCond(n.Children[0], st, errs)
 		checkStmt(n.Children[1], st, fn, errs)
 	case KindFor:
 		if n.Children[0] != nil {
@@ -505,7 +506,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			}
 		}
 		if n.Children[1] != nil {
-			checkExpr(n.Children[1], st, errs)
+			checkCond(n.Children[1], st, errs)
 		}
 		if n.Children[2] != nil {
 			if n.Children[2].Kind == KindCompound {
@@ -836,7 +837,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return setType(n, typeOf(n.Children[0]))
 
 	case KindLogAnd, KindLogOr:
-		checkExpr(n.Children[0], st, errs)
+		checkCond(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
 		n.Type = TypeInt
 		return TypeInt
@@ -848,7 +849,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return setType(n, decay(typeOf(n.Children[1])))
 
 	case KindTernary:
-		checkExpr(n.Children[0], st, errs) // condition
+		checkCond(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
 		checkExpr(n.Children[2], st, errs)
 		then, els := n.Children[1], n.Children[2]

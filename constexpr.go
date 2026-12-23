@@ -67,7 +67,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 	case KindFNum:
 		return constVal{isFP: true, fval: n.FVal}, true
 	case KindStrLit:
-		return constVal{lit: n}, true
+		return constVal{lit: n}, !st.noAddrs
 
 	case KindCompoundLit:
 		if n.Type == TypeIntArray {
@@ -85,7 +85,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			return st.constAddr(n)
 		}
 		if st.lookup(n.Name) == nil && st.funcs[n.Name] != nil {
-			return constVal{sym: n.Name}, true
+			return constVal{sym: n.Name}, !st.noAddrs
 		}
 
 	case KindFieldAccess:
@@ -300,6 +300,9 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 // constAddr returns the address of the lvalue n.
 func (st *symTable) constAddr(n *Node) (constVal, bool) {
 	none := constVal{}
+	if st.noAddrs {
+		return none, false
+	}
 	index := func(base constVal, idx *Node, stride int64) (constVal, bool) {
 		i, ok := st.evalConst(idx)
 		if !ok || i.isFP || i.isAddr() {
