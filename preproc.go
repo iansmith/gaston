@@ -1461,12 +1461,21 @@ func (p *preprocessor) errorf(file string, line int, format string, args ...any)
 // processFile processes one source file, appending expanded text to out.
 // It always starts with a fresh condition stack (outermost level active=true).
 func (p *preprocessor) processFile(src, file string, out *strings.Builder) {
-	if p.inInclude[file] {
-		p.errorf(file, 0, "include cycle detected")
+	// Re-entering a file that is still being included is valid C: include guards
+	// make the inner inclusion expand to nothing (C11 §5.2.4.1 only asks for a
+	// nesting limit). Only unbounded nesting is an error. Once the limit is hit
+	// no further file is processed, so an unguarded file that includes itself
+	// more than once cannot fan out exponentially while unwinding.
+	if p.includeAborted {
 		return
 	}
-	p.inInclude[file] = true
-	defer func() { delete(p.inInclude, file) }()
+	if p.includeDepth >= maxIncludeDepth {
+		p.includeAborted = true
+		p.errorf(file, 0, "#include nested too deeply (limit %d): include cycle without a guard?", maxIncludeDepth)
+		return
+	}
+	p.includeDepth++
+	defer func() { p.includeDepth-- }()
 
 	// Save and restore __FILE__ for nested includes.
 	prevFile := p.defines["__FILE__"]
