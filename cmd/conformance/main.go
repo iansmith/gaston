@@ -1,0 +1,581 @@
+// conformance is a differential conformance harness: every program of the
+// pinned corpora is built and run twice, once with gcc (the reference) and once
+// with the gaston in this checkout, and the two runs are compared.
+//
+// Run it from the repository root after third-party/conformance/fetch.sh:
+//
+//	go run ./cmd/conformance
+//
+// See third-party/conformance/README.md.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	pass        = "PASS"
+	skipRef     = "SKIP-REF"
+	skipFeature = "SKIP-FEATURE"
+	compileFail = "COMPILE-FAIL"
+	linkFail    = "LINK-FAIL"
+	crash       = "CRASH"
+	timedOut    = "TIMEOUT"
+	wrongOutput = "WRONG-OUTPUT"
+	wrongExit   = "WRONG-EXIT"
+)
+
+var classes = []string{pass, skipRef, skipFeature, compileFail, linkFail, crash, timedOut, wrongOutput, wrongExit}
+
+const (
+	suiteDir    = "third-party/conformance"
+	maxStdout   = 1 << 20
+	stackBytes  = 512 << 20
+	compileTime = 60 * time.Second
+)
+
+type testCase struct {
+	name    string   // <corpus>/<name>, the key in results.txt
+	sources []string // absolute paths; the first is the program
+	cflags  []string // -D/-U/-I flags, given to both compilers
+	gccOnly []string // other flags stated by the corpus, given to gcc only
+	args    []string // program arguments
+}
+
+type result struct {
+	name, class, detail string
+}
+
+type config struct {
+	root     string
+	gaston   string
+	archive  string
+	shim     string
+	headers  []string
+	timeout  time.Duration
+	keep     string
+	skipList map[string]string
+}
+
+func main() {
+	var (
+		jobs    = flag.Int("j", runtime.NumCPU(), "tests to run in parallel")
+		runExpr = flag.String("run", "", "only run tests whose name matches this regexp")
+		out     = flag.String("o", "", "results file (default build/conformance/results.txt)")
+		timeout = flag.Duration("timeout", 10*time.Second, "per-program run timeout")
+		headers = flag.String("headers", "picolibc", "headers for gaston: picolibc (those matching the archive, -nostdinc) or builtin (gaston's defaults)")
+		noBuild = flag.Bool("no-build", false, "reuse build/conformance/{gaston,libgastonc.a} from the previous run")
+		keep    = flag.String("keep", "", "keep each test's work directory under this directory")
+		shim    = flag.String("shim", "", "triage only: C file built with gcc and linked into each gaston program ahead of the archive")
+	)
+	flag.Parse()
+
+	root, err := os.Getwd()
+	check(err)
+	if _, err := os.Stat(filepath.Join(root, suiteDir)); err != nil {
+		fatalf("run from the repository root: %v", err)
+	}
+	build := filepath.Join(root, "build", "conformance")
+	check(os.MkdirAll(build, 0o755))
+
+	cfg := &config{
+		root:     root,
+		gaston:   filepath.Join(build, "gaston"),
+		archive:  filepath.Join(build, "libgastonc.a"),
+		timeout:  *timeout,
+		skipList: readSkipList(filepath.Join(root, suiteDir, "skip-feature.txt")),
+	}
+	if *keep != "" {
+		cfg.keep, err = filepath.Abs(*keep)
+		check(err)
+	}
+	if !*noBuild {
+		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
+		mustRun(root, filepath.Join(root, "third-party/picolibc/build-native.sh"), cfg.archive)
+	}
+	if *shim != "" {
+		src, err := filepath.Abs(*shim)
+		check(err)
+		cfg.shim = filepath.Join(build, "shim.o")
+		mustRun(root, "gcc", "-c", "-O1", "-fno-pic", "-fno-asynchronous-unwind-tables", "-o", cfg.shim, src)
+	}
+	switch *headers {
+	case "picolibc":
+		ws := filepath.Join(root, "build", "picolibc-ws")
+		cfg.headers = []string{"-nostdinc",
+			"-I", filepath.Join(ws, "picolibc/libc/include"),
+			"-I", filepath.Join(ws, "libm/include"),
+			"-I", filepath.Join(root, "libc")}
+	case "builtin":
+		cfg.headers = []string{"-I", filepath.Join(root, "libc")}
+	default:
+		fatalf("unknown -headers %q", *headers)
+	}
+
+	tests := collect(filepath.Join(root, suiteDir, "corpus"))
+	if *runExpr != "" {
+		re, err := regexp.Compile(*runExpr)
+		check(err)
+		var sel []testCase
+		for _, t := range tests {
+			if re.MatchString(t.name) {
+				sel = append(sel, t)
+			}
+		}
+		tests = sel
+	}
+	if len(tests) == 0 {
+		fatalf("no tests; run %s/fetch.sh first", suiteDir)
+	}
+
+	// Test programs inherit this, so deep recursion does not depend on the
+	// caller's ulimit.
+	var lim syscall.Rlimit
+	check(syscall.Getrlimit(syscall.RLIMIT_STACK, &lim))
+	lim.Cur = min(uint64(stackBytes), lim.Max)
+	check(syscall.Setrlimit(syscall.RLIMIT_STACK, &lim))
+
+	start := time.Now()
+	results := make([]result, len(tests))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range max(*jobs, 1) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				results[i] = cfg.run(tests[i])
+			}
+		}()
+	}
+	for i := range tests {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+
+	sort.Slice(results, func(i, j int) bool { return results[i].name < results[j].name })
+	if *out == "" {
+		*out = filepath.Join(build, "results.txt")
+	}
+	var res, details bytes.Buffer
+	for _, r := range results {
+		fmt.Fprintf(&res, "%s %s\n", r.name, r.class)
+		if r.class != pass {
+			fmt.Fprintf(&details, "%s\t%s\t%s\n", r.name, r.class, r.detail)
+		}
+	}
+	check(os.WriteFile(*out, res.Bytes(), 0o644))
+	check(os.WriteFile(filepath.Join(build, "details.tsv"), details.Bytes(), 0o644))
+	summarize(results)
+	fmt.Printf("%d tests in %s\nresults: %s\ndetails: %s\n", len(results),
+		time.Since(start).Round(time.Second), *out, filepath.Join(build, "details.tsv"))
+}
+
+func summarize(results []result) {
+	counts := map[string]map[string]int{}
+	var corpora []string
+	for _, r := range results {
+		c, _, _ := strings.Cut(r.name, "/")
+		if counts[c] == nil {
+			counts[c] = map[string]int{}
+			corpora = append(corpora, c)
+		}
+		counts[c][r.class]++
+	}
+	fmt.Printf("%-14s", "class")
+	for _, c := range corpora {
+		fmt.Printf("%14s", c)
+	}
+	fmt.Println()
+	for _, class := range classes {
+		fmt.Printf("%-14s", class)
+		for _, c := range corpora {
+			fmt.Printf("%14d", counts[c][class])
+		}
+		fmt.Println()
+	}
+}
+
+// ── corpora ──────────────────────────────────────────────────────────────
+
+func collect(corpus string) []testCase {
+	var tests []testCase
+
+	// c-testsuite
+	files, _ := filepath.Glob(filepath.Join(corpus, "c-testsuite/tests/single-exec/*.c"))
+	for _, f := range files {
+		tests = append(tests, testCase{
+			name:    "c-testsuite/" + strings.TrimSuffix(filepath.Base(f), ".c"),
+			sources: []string{f},
+		})
+	}
+
+	// GCC c-torture execute, including ieee/. builtins/ is left out: each of
+	// its programs links against GCC-specific helper files and checks which
+	// library calls GCC's builtin expansion emits.
+	torture := filepath.Join(corpus, "gcc/gcc/testsuite/gcc.c-torture/execute")
+	filepath.WalkDir(torture, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == "builtins" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".c") {
+			return nil
+		}
+		rel, _ := filepath.Rel(torture, path)
+		t := testCase{
+			name:    "gcc-torture/" + strings.TrimSuffix(filepath.ToSlash(rel), ".c"),
+			sources: []string{path},
+		}
+		t.cflags, t.gccOnly = dgFlags(path)
+		tests = append(tests, t)
+		return nil
+	})
+
+	// tinycc tests2. "NN+_name.c" files are second translation units, not tests.
+	dir := filepath.Join(corpus, "tinycc/tests/tests2")
+	files, _ = filepath.Glob(filepath.Join(dir, "*.c"))
+	for _, f := range files {
+		base := strings.TrimSuffix(filepath.Base(f), ".c")
+		num, rest, _ := strings.Cut(base, "_")
+		if strings.HasSuffix(num, "+") || num == "" || num[0] < '0' || num[0] > '9' {
+			continue
+		}
+		t := testCase{name: "tinycc/" + base, sources: []string{f}}
+		if extra := filepath.Join(dir, num+"+_"+rest+".c"); fileExists(extra) {
+			t.sources = append(t.sources, extra)
+		}
+		// Arguments and flags from tests/tests2/Makefile.
+		switch num {
+		case "31":
+			t.args = []string{"arg1", "arg2", "arg3", "arg4", "arg5"}
+		case "46":
+			t.args = []string{`[^* ]*[:a:d: ]+\:\*-/: $`, f}
+		case "76":
+			t.gccOnly = []string{"-fdollars-in-identifiers"}
+		}
+		tests = append(tests, t)
+	}
+	return tests
+}
+
+var dgRe = regexp.MustCompile(`\{\s*dg-(?:additional-)?options\s+"([^"]*)"([^}]*(?:\{[^}]*\}[^}]*)*)\}`)
+
+// dgFlags returns the flags a torture test states with dg-options or
+// dg-additional-options. Lines restricted to a target other than this one are
+// ignored.
+func dgFlags(path string) (cflags, gccOnly []string) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, m := range dgRe.FindAllStringSubmatch(string(src), -1) {
+		if sel := m[2]; strings.Contains(sel, "target") &&
+			!strings.Contains(sel, "aarch64") && !strings.Contains(sel, "*-*-*") {
+			continue
+		}
+		for _, f := range strings.Fields(m[1]) {
+			if strings.HasPrefix(f, "-D") || strings.HasPrefix(f, "-U") {
+				cflags = append(cflags, f)
+			} else {
+				gccOnly = append(gccOnly, f)
+			}
+		}
+	}
+	return
+}
+
+// readSkipList parses "name<space>reason" lines.
+func readSkipList(path string) map[string]string {
+	m := map[string]string{}
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return m
+	}
+	check(err)
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, reason, _ := strings.Cut(line, " ")
+		m[name] = strings.TrimSpace(reason)
+	}
+	check(sc.Err())
+	return m
+}
+
+// ── one test ─────────────────────────────────────────────────────────────
+
+type outcome struct {
+	stdout   []byte
+	stderr   []byte
+	exit     int
+	signal   syscall.Signal
+	timeout  bool
+	startErr error
+}
+
+func (o outcome) failed() bool { return o.timeout || o.signal != 0 || o.startErr != nil || o.exit != 0 }
+
+func (o outcome) describe() string {
+	switch {
+	case o.startErr != nil:
+		return o.startErr.Error()
+	case o.timeout:
+		return "timeout"
+	case o.signal != 0:
+		return "signal: " + o.signal.String()
+	}
+	return fmt.Sprintf("exit %d", o.exit)
+}
+
+func (cfg *config) run(t testCase) result {
+	var dir string
+	var err error
+	if cfg.keep != "" {
+		dir = filepath.Join(cfg.keep, t.name)
+		check(os.RemoveAll(dir))
+		check(os.MkdirAll(dir, 0o755))
+	} else {
+		dir, err = os.MkdirTemp("", "conformance-*")
+		check(err)
+		defer os.RemoveAll(dir)
+	}
+
+	// Reference.
+	refBin := filepath.Join(dir, "ref")
+	args := append([]string{"-O0", "-w", "-std=gnu11"}, t.cflags...)
+	args = append(args, t.gccOnly...)
+	args = append(args, "-o", refBin)
+	args = append(args, t.sources...)
+	args = append(args, "-lm", "-pthread")
+	if o := execute(dir, compileTime, "gcc", args...); o.failed() {
+		return result{t.name, skipRef, "gcc: " + firstError(o)}
+	}
+	ref := cfg.runProgram(dir, refBin, t.args)
+	// A nonzero exit status is a legitimate expectation; dying is not.
+	if ref.timeout || ref.signal != 0 || ref.startErr != nil {
+		return result{t.name, skipRef, "reference run: " + ref.describe()}
+	}
+
+	r := cfg.runGaston(t, dir, ref)
+	if reason, ok := cfg.skipList[t.name]; ok && r.class != pass {
+		return result{t.name, skipFeature, reason}
+	}
+	return r
+}
+
+func (cfg *config) runGaston(t testCase, dir string, ref outcome) result {
+	var objs []string
+	for i, src := range t.sources {
+		obj := filepath.Join(dir, fmt.Sprintf("t%d.o", i))
+		args := append([]string{"-c", "-o", obj}, cfg.headers...)
+		args = append(args, "-I", filepath.Dir(src))
+		args = append(args, t.cflags...)
+		args = append(args, src)
+		o := execute(dir, compileTime, cfg.gaston, args...)
+		if o.timeout {
+			return result{t.name, compileFail, "compiler timeout"}
+		}
+		if o.failed() {
+			return result{t.name, compileFail, firstError(o)}
+		}
+		objs = append(objs, obj)
+	}
+
+	bin := filepath.Join(dir, "gaston.bin")
+	args := append([]string{"-link", "-o", bin}, objs...)
+	if cfg.shim != "" {
+		args = append(args, cfg.shim)
+	}
+	args = append(args, cfg.archive)
+	o := execute(dir, compileTime, cfg.gaston, args...)
+	if o.failed() {
+		return result{t.name, linkFail, firstError(o)}
+	}
+	// The linker only warns about an unresolved symbol and patches in zero.
+	// The archive has some of its own; count those the test objects refer to.
+	var missing []string
+	for _, line := range strings.Split(string(o.stderr), "\n") {
+		if strings.HasPrefix(line, "linker: warning: unresolved symbol ") {
+			for _, obj := range objs {
+				if strings.HasSuffix(line, " in "+obj) {
+					missing = append(missing, strings.Split(line, "'")[1])
+				}
+			}
+		}
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		return result{t.name, linkFail, "unresolved: " + strings.Join(compact(missing), " ")}
+	}
+
+	got := cfg.runProgram(dir, bin, t.args)
+	switch {
+	case got.startErr != nil:
+		return result{t.name, crash, got.startErr.Error()}
+	case got.timeout:
+		return result{t.name, timedOut, ""}
+	case got.signal != 0:
+		return result{t.name, crash, got.describe()}
+	case got.exit != ref.exit:
+		return result{t.name, wrongExit, fmt.Sprintf("want %d got %d", ref.exit, got.exit)}
+	case !bytes.Equal(got.stdout, ref.stdout):
+		return result{t.name, wrongOutput, firstDiff(ref.stdout, got.stdout)}
+	}
+	return result{t.name, pass, ""}
+}
+
+func (cfg *config) runProgram(dir, bin string, args []string) outcome {
+	return execute(dir, cfg.timeout, bin, args...)
+}
+
+type capped struct{ bytes.Buffer }
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := maxStdout - c.Len(); room > 0 {
+		c.Buffer.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}
+
+// execute runs a command in its own process group, so a timeout also kills
+// whatever it forked.
+func execute(dir string, timeout time.Duration, name string, args ...string) (o outcome) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TMPDIR=" + dir, "LC_ALL=C"}
+	var stdout, stderr capped
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
+
+	err := cmd.Run()
+	o.stdout, o.stderr = stdout.Bytes(), stderr.Bytes()
+	o.timeout = ctx.Err() != nil
+	if cmd.ProcessState == nil {
+		o.startErr = err
+		return
+	}
+	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		o.signal = ws.Signal()
+	} else {
+		o.exit = cmd.ProcessState.ExitCode()
+	}
+	return
+}
+
+// ── reporting helpers ────────────────────────────────────────────────────
+
+// firstError picks the line of a tool's output that best names its failure.
+func firstError(o outcome) string {
+	text := string(o.stderr) + string(o.stdout)
+	var fallback string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "linker: ") {
+			continue
+		}
+		if strings.HasPrefix(line, "panic:") || strings.HasPrefix(line, "fatal error:") ||
+			strings.Contains(line, "error") {
+			return clip(line)
+		}
+		if fallback == "" {
+			fallback = line
+		}
+	}
+	if fallback == "" {
+		fallback = o.describe()
+	}
+	return clip(fallback)
+}
+
+func firstDiff(want, got []byte) string {
+	w, g := strings.Split(string(want), "\n"), strings.Split(string(got), "\n")
+	for i := 0; ; i++ {
+		var a, b string
+		if i < len(w) {
+			a = w[i]
+		}
+		if i < len(g) {
+			b = g[i]
+		}
+		if a != b || (i >= len(w) && i >= len(g)) {
+			return clip(fmt.Sprintf("line %d: want %q got %q", i+1, a, b))
+		}
+	}
+}
+
+func clip(s string) string {
+	s = strings.ReplaceAll(s, "\t", " ")
+	if len(s) > 240 {
+		s = s[:240] + "..."
+	}
+	return s
+}
+
+func compact(s []string) []string {
+	out := s[:0]
+	for i, v := range s {
+		if i == 0 || v != s[i-1] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func mustRun(dir, name string, args ...string) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	var buf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &buf, &buf
+	if err := cmd.Run(); err != nil {
+		io.Copy(os.Stderr, &buf)
+		fatalf("%s: %v", name, err)
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		fatalf("%v", err)
+	}
+}
+
+func fatalf(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "conformance: "+format+"\n", args...)
+	os.Exit(1)
+}
