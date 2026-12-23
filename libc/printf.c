@@ -1,10 +1,11 @@
-/* printf.cm — gaston printf / puts / putchar backed by picolibc tinystdio.
+/* printf.cm — gaston printf family backed by picolibc tinystdio.
  *
  * stdout, stderr, stdin are defined by picolibc's posixiob.c, which uses
  * real POSIX read/write syscalls.  This file just provides the variadic
  * wrappers that call picolibc's vfprintf engine.
  *
- * Provides: printf, fprintf, sprintf, snprintf, putchar, puts
+ * Provides: printf, fprintf, sprintf, snprintf
+ * (putchar and puts are tinystdio's, so they share stdout's buffer)
  */
 
 #include <stdarg.h>
@@ -41,26 +42,6 @@ extern long write(int fd, const void *buf, unsigned long count);
 extern FILE *stdout;
 extern FILE *stderr;
 extern FILE *stdin;
-
-/* ---- putchar / puts ----------------------------------------------------- */
-
-int putchar(int c) {
-    char buf[1];
-    buf[0] = (char)c;
-    write(1, buf, 1);
-    return c;
-}
-
-int puts(char *s) {
-    int i;
-    i = 0;
-    while (s[i] != 0) {
-        i = i + 1;
-    }
-    write(1, s, i);
-    write(1, "\n", 1);
-    return 0;
-}
 
 /* ---- printf: format and print to stdout --------------------------------- */
 int printf(char *fmt, ...) {
