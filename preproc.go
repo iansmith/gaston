@@ -821,7 +821,8 @@ typedef unsigned int mode_t;
 type preprocessor struct {
 	defines      map[string]*macroDef
 	includePaths []string
-	inInclude    map[string]bool // files currently being processed (cycle detection)
+	depth        int  // nesting depth of the file being processed
+	aborted      bool // an error that ends preprocessing was reported
 	noStdInc     bool            // -nostdinc: only caller-supplied include paths
 	errors       int
 	lineMarkers  bool            // emit # LINE "FILE" markers (see enableStrictAsm)
@@ -830,6 +831,9 @@ type preprocessor struct {
 // defaultLibcDir is the gaston standard library header directory, always
 // searched last (after any caller-supplied paths) before the virtual fallback.
 const defaultLibcDir = "libc"
+
+// maxIncludeDepth is the deepest nesting of #include, the same as GCC's.
+const maxIncludeDepth = 200
 
 // newPreprocessor creates a preprocessor with the given include search paths
 // and extra command-line -D defines (each element is "NAME" or "NAME=value").
@@ -861,7 +865,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp := &preprocessor{
 		defines:      make(map[string]*macroDef),
 		includePaths: paths,
-		inInclude:    make(map[string]bool),
 		noStdInc:     noStdInc,
 	}
 
@@ -1487,12 +1490,8 @@ func (p *preprocessor) errorf(file string, line int, format string, args ...any)
 // processFile processes one source file, appending expanded text to out.
 // It always starts with a fresh condition stack (outermost level active=true).
 func (p *preprocessor) processFile(src, file string, out *strings.Builder) {
-	if p.inInclude[file] {
-		p.errorf(file, 0, "include cycle detected")
-		return
-	}
-	p.inInclude[file] = true
-	defer func() { delete(p.inInclude, file) }()
+	p.depth++
+	defer func() { p.depth-- }()
 
 	// Save and restore __FILE__ for nested includes.
 	prevFile := p.defines["__FILE__"]
@@ -1510,6 +1509,9 @@ func (p *preprocessor) processFile(src, file string, out *strings.Builder) {
 	p.writeLineMarker(out, 1, file)
 
 	for _, ll := range joinOpenLines(splitLogical(src)) {
+		if p.aborted {
+			return
+		}
 		p.defines["__LINE__"] = &macroDef{body: fmt.Sprintf("%d", lineNum)}
 		active := conds[len(conds)-1].active
 		trimmed := strings.TrimSpace(ll.text)
@@ -1669,6 +1671,14 @@ func (p *preprocessor) parseDefine(rest, file string, line int) {
 
 // processInclude handles an #include directive.
 func (p *preprocessor) processInclude(rest, file string, line int, out *strings.Builder) {
+	// A file may include itself, directly or through others, as long as its
+	// guards end the recursion. Without this limit's abort, a file that includes
+	// itself twice would report 2^200 errors.
+	if p.depth >= maxIncludeDepth {
+		p.errorf(file, line, "#include nested depth %d exceeds maximum of %d", p.depth, maxIncludeDepth)
+		p.aborted = true
+		return
+	}
 	rest = strings.TrimSpace(stripLineComment(rest))
 
 	var filename string
