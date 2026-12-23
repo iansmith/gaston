@@ -286,7 +286,8 @@ direct_declarator
 	: ID                                     { $$ = &Declarator{pos: $<pos>1, Name: $1} }
 	| '(' declarator ')'                     { $$ = $2 }
 	| direct_declarator array_suffix         { $$ = $1.derive($2) }
-	| direct_declarator '(' parameters ')'   { $$ = $1.derive(yylex.(*lexer).funcDeriv($3)) }
+	| direct_declarator '(' prototype parameters ')'
+		{ $$ = $1.derive(yylex.(*lexer).funcDeriv($4)); yylex.(*lexer).endProto(true) }
 	;
 
 /* From the declared name outwards: the last star comes first. */
@@ -317,6 +318,11 @@ array_qualifiers
 array_qualifier
 	: STATIC                                 { $$ = 0 }
 	| CONST                                  { $$ = $1 }
+	;
+
+/* A parameter list is a scope: see prototype.go. */
+prototype
+	: /* empty */                   { yylex.(*lexer).beginProto() }
 	;
 
 parameters
@@ -353,9 +359,11 @@ abstract_declarator
 direct_abstract_declarator
 	: '(' abstract_declarator ')'                    { $$ = $2 }
 	| array_suffix                                   { $$ = (&Declarator{}).derive($1) }
-	| '(' parameters ')'                             { $$ = (&Declarator{}).derive(yylex.(*lexer).funcDeriv($2)) }
+	| '(' prototype parameters ')'
+		{ $$ = (&Declarator{}).derive(yylex.(*lexer).funcDeriv($3)); yylex.(*lexer).endProto(false) }
 	| direct_abstract_declarator array_suffix        { $$ = $1.derive($2) }
-	| direct_abstract_declarator '(' parameters ')'  { $$ = $1.derive(yylex.(*lexer).funcDeriv($3)) }
+	| direct_abstract_declarator '(' prototype parameters ')'
+		{ $$ = $1.derive(yylex.(*lexer).funcDeriv($4)); yylex.(*lexer).endProto(false) }
 	;
 
 /* C99-style block: declarations and statements may be freely mixed. */

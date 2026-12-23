@@ -15,12 +15,14 @@ type tag struct {
 // of that tag that is in scope, and records it if it declares the tag.
 func (l *lexer) noteTag(name string, keyword int) {
 	defines := l.structBodyFollows()
-	block := l.block()
+	block := l.inner()
 	info := block.tagKinds[name]
 	if !defines && (keyword == ENUM || !atTagDeclaration(l)) {
 		// A reference: to the tag of an enclosing scope, if there is one.
-		for i := len(l.scope.scopes) - 1; i >= 0 && info == nil; i-- {
-			info = l.scope.scopes[i].tagKinds[name]
+		for _, s := range l.tagScopes() {
+			if info == nil {
+				info = s.tagKinds[name]
+			}
 		}
 	}
 	switch {
