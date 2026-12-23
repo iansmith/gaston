@@ -178,6 +178,8 @@ func TestDriverDependencies(t *testing.T) {
 		{"-E -MD -o out/p.i sub/main.c", "out/p.d"},
 		{"-MD -o out/prog sub/main.c", "out/prog.d"},
 		{"-MD sub/main.c", "a-main.d"},
+		{"-c -Wp,-MD,out/wp.d -o out/w.o sub/main.c", "out/wp.d"},
+		{"-c -Wp,-MMD,out/wpu.d,-MP -o out/w.o sub/main.c", "out/wpu.d"},
 	} {
 		args := append(append([]string{}, base...), strings.Fields(tt.args)...)
 		rules := func(cc string) string {
@@ -209,5 +211,31 @@ func TestDriverDependencies(t *testing.T) {
 		if got := runIn(t, dir, bin, strings.Fields(args)...); got.status == 0 {
 			t.Errorf("%q: accepted without -M", args)
 		}
+	}
+}
+
+func TestDriverPreprocessorOptions(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": "int a = FOO;\n#ifdef BAR\nint bar;\n#endif\n"})
+	for _, tt := range []struct{ args, want string }{
+		{"-Wp,-DFOO=3", "int a = 3;"},
+		{"-Wp,-D,FOO=4,-DBAR", "int a = 4; int bar;"},
+		{"-DFOO=1 -DBAR -Wp,-UBAR", "int a = 1;"},
+		// What -Wp, passes on comes last, wherever it was written.
+		{"-Wp,-DBAR -UBAR -DFOO=2", "int a = 2; int bar;"},
+	} {
+		args := append(strings.Fields(tt.args), "-E", "-P", "a.c")
+		got := runIn(t, dir, bin, args...)
+		if got.status != 0 || words(got.stdout) != tt.want {
+			t.Errorf("%q: got %q (%d) %s, want %q", tt.args, words(got.stdout), got.status, got.stderr, tt.want)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); words(gcc.stdout) != tt.want {
+				t.Errorf("%q: gcc prints %q %s, want %q", tt.args, words(gcc.stdout), gcc.stderr, tt.want)
+			}
+		}
+	}
+	if got := runIn(t, dir, bin, "-Wp,-fnothing", "-E", "a.c"); got.status == 0 {
+		t.Error("-Wp,-fnothing was accepted")
 	}
 }

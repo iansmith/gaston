@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -73,11 +74,24 @@ func parseArgs(args []string) (*options, error) {
 		"M": &o.deps.only, "MM": &o.deps.onlyUser, "MD": &o.deps.side, "MMD": &o.deps.sideUser,
 		"MP": &o.deps.phony,
 	}
+	// As with GCC what -Wp, passes on comes after all the other options.
+	var last []string
 next:
-	for i := 0; i < len(args); i++ {
+	for i := 0; i < len(args) || len(last) > 0; i++ {
+		if i == len(args) {
+			args, last = slices.Concat(args, last), nil
+		}
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") || arg == "-" {
 			o.inputs = append(o.inputs, arg)
+			continue
+		}
+		if list, ok := strings.CutPrefix(arg, "-Wp,"); ok {
+			passed, err := o.preprocessorOptions(strings.Split(list, ","))
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", arg, err)
+			}
+			last = append(last, passed...)
 			continue
 		}
 		name := strings.TrimPrefix(arg[1:], "-")
@@ -124,3 +138,32 @@ next:
 	}
 	return o, o.deps.check()
 }
+
+// preprocessorOptions turns the items of -Wp, into arguments. Unlike the
+// driver's, the -MD and -MMD of the preprocessor take the file as their value,
+// and -o does not name the target of the rule.
+func (o *options) preprocessorOptions(items []string) ([]string, error) {
+	var args []string
+	value := false // the item is the value of the one before it
+	for i := 0; i < len(items); i++ {
+		item := items[i]
+		switch {
+		case value:
+			value = false
+		case (item == "-MD" || item == "-MMD") && i+1 < len(items):
+			i++
+			o.deps.targetFromSource = true
+			args = append(args, item, "-MF", items[i])
+			continue
+		case slices.ContainsFunc(preprocessorPrefixes, func(p string) bool { return strings.HasPrefix(item, p) }):
+			value = slices.Contains([]string{"-D", "-U", "-I", "-MF", "-MT", "-MQ", "-include", "-isystem", "-idirafter", "-iquote"}, item)
+		default:
+			return nil, fmt.Errorf("unrecognized preprocessor option '%s'", item)
+		}
+		args = append(args, item)
+	}
+	return args, nil
+}
+
+// preprocessorPrefixes start the options that -Wp, can pass on.
+var preprocessorPrefixes = []string{"-D", "-U", "-I", "-M", "-P", "-C", "-include", "-isystem", "-idirafter", "-iquote", "-undef", "-trigraphs"}
