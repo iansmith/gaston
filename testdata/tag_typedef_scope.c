@@ -151,6 +151,24 @@ static long for_scopes(long n)
 	}
 }
 
+/* A declaration right after a loop that ends in an if without an else. */
+static long after_for(long n)
+{
+	long r = 0;
+	for (int T = 0; T < 3; T++)
+		for (int node = 0; node < 2; node++)
+			if (T > node) r += T;
+	T x = r;
+	for (int T = 0; T < 3; T++)
+		if (T == n) { r += T; }
+	T y = r;
+	for (int T = 0; T < 3; T++)
+		do if (T == n) r += T; while (T > 5);
+	node z;
+	z.v = r;
+	return x * 100 + y * 10 + z.v;
+}
+
 static long three(long n) { return n * 3; }
 
 static long function_pointer(void)
@@ -226,6 +244,7 @@ int main(void)
 	printf("typedef %ld\n", inner_typedef());
 	printf("shadowed %ld\n", shadowed(7));
 	printf("for %ld\n", for_scopes(1));
+	printf("after %ld\n", after_for(1));
 	printf("pointer %ld\n", function_pointer());
 	printf("param %ld\n", param(4, "a"));
 	printf("member %ld\n", T_member());

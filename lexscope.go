@@ -90,9 +90,18 @@ func (l *lexer) endScope(i int) {
 	l.scope.scopes = append(l.scope.scopes[:i], l.scope.scopes[i+1:]...)
 }
 
+// endFors drops the for statements whose body the token just read shows to be
+// over before the parser says so.
+func (l *lexer) endFors() {
+	for l.top().isFor && !l.top().header {
+		l.endScope(len(l.scope.scopes) - 1)
+		l.scope.endedFors++
+	}
+}
+
 // endFor is called by the parser at the end of a for statement. If that ends
 // in an if without an else, one more token has been read by then: it may have
-// closed the block around the statement, or opened the next one.
+// ended the statement (see endFors), or opened the next block.
 func (l *lexer) endFor() {
 	if l.scope.endedFors > 0 {
 		l.scope.endedFors--
@@ -110,6 +119,9 @@ func (l *lexer) endFor() {
 // tok, or for an identifier TYPENAME or ID as its scope has it.
 func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	t := &l.scope
+	if tok == ID && (prev == ';' || prev == '}') {
+		l.endFors() // no else follows
+	}
 	top := l.top()
 
 	atStart := prev == 0 || prev == ';' || prev == '{' || prev == '}' || prev == ':' ||
@@ -187,11 +199,8 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		}
 		return tok
 	case '}':
-		for top.isFor {
-			l.endScope(len(t.scopes) - 1)
-			t.endedFors++
-			top = l.top()
-		}
+		l.endFors()
+		top = l.top()
 		if len(t.scopes) > 1 {
 			l.endScope(len(t.scopes) - 1)
 			t.afterType = top.aggregate
