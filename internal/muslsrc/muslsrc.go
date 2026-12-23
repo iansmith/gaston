@@ -294,18 +294,45 @@ func hasInlineAsm(file string) (bool, error) {
 	return inlineAsm.Match(cComment.ReplaceAll(src, []byte(" "))), nil
 }
 
-// IncludeDirs is the header search order of the musl build. overlayDir wins
-// over musl's own arch headers; a directory that does not exist is harmless.
-func IncludeDirs(muslDir, overlayDir string) []string {
+// TargetFlags are the gaston options that musl and every program linked against
+// it are compiled with: only the -I headers, and a long double that is double
+// (plan E11), which the overlay's bits/float.h declares.
+var TargetFlags = []string{"-nostdinc", "-mlong-double-64"}
+
+// UserFlags compiles a user's source file against musl as installed for gaston.
+func UserFlags(muslDir, overlayDir string) []string {
+	args := append([]string(nil), TargetFlags...)
+	for _, dir := range UserIncludeDirs(muslDir, overlayDir) {
+		args = append(args, "-I", dir)
+	}
+	return args
+}
+
+// UserIncludeDirs is musl as installed for a program compiled by gaston: the
+// header search order of a user of the library, to be used with -nostdinc. It
+// is the layout of musl's "make install" read in place: the overlay's arch
+// headers, musl's arch and generic bits/, the generated bits/ and include/.
+// overlayDir wins over musl's own arch headers; a directory that does not exist
+// is harmless.
+func UserIncludeDirs(muslDir, overlayDir string) []string {
 	return []string{
 		filepath.Join(overlayDir, "arch", Arch),
 		filepath.Join(muslDir, "arch", Arch),
 		filepath.Join(muslDir, "arch", "generic"),
 		filepath.Join(overlayDir, "generated"),
-		filepath.Join(muslDir, "src", "include"),
-		filepath.Join(muslDir, "src", "internal"),
 		filepath.Join(muslDir, "include"),
 	}
+}
+
+// IncludeDirs is the header search order of the musl build itself: what a user
+// sees, with musl's internal headers ahead of include/.
+func IncludeDirs(muslDir, overlayDir string) []string {
+	user := UserIncludeDirs(muslDir, overlayDir)
+	dirs := append([]string(nil), user[:len(user)-1]...)
+	return append(dirs,
+		filepath.Join(muslDir, "src", "include"),
+		filepath.Join(muslDir, "src", "internal"),
+		user[len(user)-1])
 }
 
 // Defines returns the macros musl's Makefile defines for one source file,

@@ -4,6 +4,8 @@
 |---|---|
 | `fetch.sh` | populates `./musl` (1.2.5 tarball, sha256 pinned) and `./libc-test` (commit pinned) |
 | `reference.sh` | builds both with gcc, runs the tests, rewrites `reference/` |
+| `libc-test-deferred.txt` | tests left out of the target set; only the project owner adds entries |
+| `gaston/` | baseline results of `cmd/libctest` (gaston-built musl) |
 | `known-flaky.txt` | tests always reported `FLAKY`, with the reason |
 | `reference/libc-test-static.txt` | `<suite>/<name> PASS\|FAIL\|TIMEOUT\|BUILDFAIL\|FLAKY` |
 | `reference/libc-objects.txt` | source file of every object in `libc.a`, plus the crt objects |
@@ -31,6 +33,54 @@ PIE, `-O0` for tests) apply to the tests.
 `.s`/`.S` files (aarch64 `crti`, `crtn`, `fenv`, `dlsym`, `tlsdesc`, `vfork`,
 `setjmp`, `longjmp`, `restore`, `sigsetjmp`, `memcpy`, `memset`,
 `__set_thread_area`, `__unmapself`, `clone`, `syscall_cp`).
+
+## Running libc-test with gaston (`cmd/libctest`)
+
+After `fetch.sh` and `reference.sh`, from the repository root:
+
+    go run ./cmd/libctest                               # pure: gaston compiles and links
+    go run ./cmd/libctest -mode hybrid                  # gaps filled from gcc, GNU ld links
+    go run ./cmd/libctest -bisect functional/strtol     # which gaston objects break one test
+
+Each run rebuilds `build/gaston` and `build/libmusl.a` first (`-no-build` keeps
+them). libc-test is built by its own Makefile, with the harness as `CC` and
+`AR`; gcc-only flags are dropped. Sources are compiled with
+`muslsrc.UserFlags`, musl as installed for gaston: `-nostdinc`,
+`-mlong-double-64` and its header directories.
+
+Everything is under `build/libctest/`, in `pure/`, `hybrid/` and `bisect/`:
+
+| Path | What |
+|---|---|
+| `libc-test-static.txt` | result file, format of `reference/` plus `CRASH` and `LINKFAIL` |
+| `causes.txt` | every ranked cause; the console shows the top ten of each |
+| `logs/<suite>/<name>.log` | output of each test run; `logs/make.log` the build |
+| `obj/**/*.err` | compile and link diagnostics |
+| `bisect/steps/run.log` | output of the last bisection step |
+
+The exit status is 0 only when every target test (PASS in the reference, not
+deferred) passes. A run also prints what got better or worse than the baseline
+in `gaston/`; `-update-baseline` rewrites the baseline.
+
+**Pure** mode is the finish line. Tests run through a gaston-built `runtest`
+once that links and tells a passing program from a failing one; until then they
+run directly, with the same timeout and the 100 KiB stack limit. The first line
+of `causes.txt` says which.
+
+**Hybrid** mode isolates compiler bugs while the library is incomplete. gaston
+compiles tests and library; every musl object it cannot compile, and every
+assembly-source object, comes from the reference build; GNU ld links, with
+`cmd/libctest/shim/` standing in for what gaston's linker emits. Tests run
+through the reference's `runtest`.
+
+- gcc's `long double` is binary128 and gaston-built musl's is not. The musl
+  objects with `long double` in their source come from one compiler as a set:
+  from gcc while any of them does not compile with gaston.
+- Tests whose source or object uses `long double` are listed as unreliable and
+  are not counted as matching.
+
+**Bisect** replaces gaston objects (musl, `common/` helpers, the test's own)
+with the reference's until the test passes, and prints a minimal such set.
 
 ## libc-test layout
 

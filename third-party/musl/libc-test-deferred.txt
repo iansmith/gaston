@@ -1,0 +1,3 @@
+# libc-test tests excluded from the target set of cmd/libctest.
+# One "<suite>/<name>  reason" per line. Only the project owner adds entries
+# (design/musl-support-plan.md, decision E4).

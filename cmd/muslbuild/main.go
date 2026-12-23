@@ -204,7 +204,7 @@ func compile(cfg config, f muslsrc.File, objDir string) result {
 		return r
 	}
 
-	args := []string{"-nostdinc", "-strict-asm", "-mlong-double-64", "-c", "-o", obj}
+	args := append([]string{"-strict-asm", "-c", "-o", obj}, muslsrc.TargetFlags...)
 	for _, dir := range muslsrc.IncludeDirs(cfg.musl, cfg.overlay) {
 		args = append(args, "-I", dir)
 	}
