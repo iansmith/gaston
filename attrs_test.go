@@ -31,6 +31,7 @@ func TestAttrSpellings(t *testing.T) {
 		"aligned":    {"(32)", func(n *Node, s *SymbolAttrs) bool { return n.Align == 32 }},
 
 		"constructor": {"(101)", func(n *Node, s *SymbolAttrs) bool { return s.InitArray == ".init_array.00101" }},
+		"gnu_inline":  {"", func(n *Node, s *SymbolAttrs) bool { return s.GNUInline }},
 		"destructor":  {"(0x10)", func(n *Node, s *SymbolAttrs) bool { return s.FiniArray == ".fini_array.00016" }},
 	}
 	decls := []string{
@@ -54,7 +55,7 @@ func TestAttrSpellings(t *testing.T) {
 			} {
 				attr := fmt.Sprintf(form, spelling+tt.arg)
 				for _, decl := range decls {
-					if strings.HasSuffix(name, "structor") && !strings.Contains(decl, "sym(int)") {
+					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline")) && !strings.Contains(decl, "sym(int)") {
 						continue // for functions only
 					}
 					src := "int sym0;\n" + fmt.Sprintf(decl, attr)

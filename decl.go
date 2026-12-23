@@ -374,6 +374,9 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		}
 		n = l.funcNode(ds, d, ct)
 		n.IsExtern = true
+		if l.atFileScope() {
+			l.noteLinkage(ds, d.Name)
+		}
 	} else {
 		if ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && d.Init != nil {
 			ct = arrayCType(ct.Pointee, 0) // size inferred from the initializer
@@ -446,9 +449,8 @@ func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 
 // funcHead is a function definition up to its body.
 type funcHead struct {
-	node     *Node
-	sizes    []*Node // declares the sizes of variable length arrays in the parameters
-	isInline bool
+	node  *Node
+	sizes []*Node // declares the sizes of variable length arrays in the parameters
 }
 
 // beginFunction starts a function definition.
@@ -472,7 +474,9 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 			}
 		}
 	}
-	h := &funcHead{node: n, isInline: ds.IsInline}
+	l.noteLinkage(ds, d.Name)
+	n.InlineOnly = ds.IsExtern && ds.IsInline // in GNU C90, see funcLinkage
+	h := &funcHead{node: n}
 	for _, p := range n.Children {
 		h.sizes = append(h.sizes, l.noteDecls(p.Children)...)
 		p.Children = nil
@@ -487,16 +491,12 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 
 // endFunction adds the body.
 func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
-	// The body of an "extern inline" function (gnu_inline in headers) is
-	// dropped: a real definition is expected in some .c file.
-	if !(h.isInline && h.node.IsExtern) {
-		h.node.IsExtern = false // a definition with external linkage
-		for _, name := range l.usedFuncNames {
-			h.sizes = append(h.sizes, l.funcNameDecl(name))
-		}
-		body.Children = append(h.sizes, body.Children...)
-		h.node.Children = append(h.node.Children, body)
+	h.node.IsExtern = false // a definition
+	for _, name := range l.usedFuncNames {
+		h.sizes = append(h.sizes, l.funcNameDecl(name))
 	}
+	body.Children = append(h.sizes, body.Children...)
+	h.node.Children = append(h.node.Children, body)
 	return []*Node{h.node}
 }
 

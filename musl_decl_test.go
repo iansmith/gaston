@@ -1,9 +1,12 @@
 package main
 
 import (
+	"debug/elf"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -24,6 +27,7 @@ var muslDeclRunTests = []string{
 	"attr_typedef_align",
 	"typeof_sizeof",
 	"decl_merge",
+	"decl_inline",
 }
 
 func TestMuslDeclRun(t *testing.T) {
@@ -54,6 +58,60 @@ func TestMuslDeclRun(t *testing.T) {
 				t.Errorf("output mismatch:\n--- got\n%s--- want (gcc)\n%s", out, want)
 			}
 		})
+	}
+}
+
+// TestDeclLinkage compares the symbols of testdata/decl_linkage.c with those of
+// gcc -O0: every global or weak symbol, and every object with its size. inline
+// means something else in C90.
+func TestDeclLinkage(t *testing.T) {
+	defer func() { cStd, gnu89Inline = gnu17, false }()
+	for _, std := range []string{"gnu17", "gnu89", "gnu99 -fgnu89-inline"} {
+		std, opt, _ := strings.Cut(std, " ")
+		gnu89Inline = opt != ""
+		wantStd := std
+		if gnu89Inline {
+			wantStd = "gnu89"
+		}
+		want, err := os.ReadFile("testdata/decl_linkage." + wantStd + ".want")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cStd, err = parseCStandard(std); err != nil {
+			t.Fatal(err)
+		}
+		obj := filepath.Join(t.TempDir(), "t.o")
+		if err := compileObjPath("testdata/decl_linkage.c", obj, nil); err != nil {
+			t.Fatal(err)
+		}
+		f, err := elf.Open(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		syms, err := f.Symbols()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for _, s := range syms {
+			bind, typ := elf.ST_BIND(s.Info), elf.ST_TYPE(s.Info)
+			if s.Name == "" || bind == elf.STB_LOCAL && typ != elf.STT_OBJECT {
+				continue
+			}
+			what := "function"
+			switch {
+			case s.Section == elf.SHN_UNDEF:
+				what = "undefined"
+			case typ == elf.STT_OBJECT:
+				what = fmt.Sprint("object ", s.Size)
+			}
+			lines = append(lines, fmt.Sprintln(s.Name, strings.TrimPrefix(bind.String(), "STB_"), what))
+		}
+		sort.Strings(lines)
+		if got := strings.Join(lines, ""); got != string(want) {
+			t.Errorf("-std=%s %s:\n--- got\n%s--- want (gcc)\n%s", std, opt, got, want)
+		}
 	}
 }
 

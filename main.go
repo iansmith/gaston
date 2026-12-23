@@ -349,6 +349,7 @@ func main() {
 	outFlag    := flag.String("o", "", "output file name (used with -c, -link, or -ar)")
 	noStdInc := flag.Bool("nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
 	flag.BoolVar(&permissive, "fpermissive", false, "accept calls of undeclared functions (C89)")
+	flag.BoolVar(&gnu89Inline, "fgnu89-inline", false, "give inline the meaning it has in GNU C90")
 	flag.BoolVar(&useLongDouble64, "mlong-double-64", false, "make long double the same as double (default: 16 bytes)")
 	flag.Func("std", "C `standard` whose predefined macros to use (default gnu17)", func(name string) (err error) {
 		cStd, err = parseCStandard(name)
@@ -374,6 +375,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  -I <dir>          add include search path\n")
 		fmt.Fprintf(os.Stderr, "  -nostdinc         search only -I directories for headers\n")
 		fmt.Fprintf(os.Stderr, "  -fpermissive      accept calls of undeclared functions (C89)\n")
+		fmt.Fprintf(os.Stderr, "  -fgnu89-inline    give inline the meaning it has in GNU C90\n")
 		fmt.Fprintf(os.Stderr, "  -D NAME[=val]     define preprocessor macro\n")
 		fmt.Fprintf(os.Stderr, "  -L <dir>          add library search path\n")
 		fmt.Fprintf(os.Stderr, "  -l <name>         link against lib<name>.a\n")

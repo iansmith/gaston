@@ -1,4 +1,5 @@
-// globals.go — what all declarations of a file-scope name say together.
+// globals.go — what all declarations of a file-scope name say together: the one
+// object they declare, and the linkage of a function.
 package main
 
 // mergeGlobals leaves one entry for each object, however often it is declared:
@@ -42,4 +43,70 @@ func mergeGlobals(globals []IRGlobal) []IRGlobal {
 		out[i] = keep
 	}
 	return out
+}
+
+// linkage is what the file-scope declarations of a function say about it.
+type linkage struct {
+	internal bool // one is static
+	external bool // one is not inline, or is extern
+}
+
+// noteLinkage records the specifiers of a file-scope declaration of the function
+// name.
+func (l *lexer) noteLinkage(ds *DeclSpec, name string) {
+	k := l.linkage[name]
+	if k == nil {
+		k = &linkage{}
+		l.linkage[name] = k
+	}
+	k.internal = k.internal || ds.IsStatic
+	k.external = k.external || !ds.IsInline || ds.IsExtern
+}
+
+// funcLinkage gives every declaration of a function the linkage that they have
+// together, and finds the inline definitions that do not define the function
+// outside this file. In C99 that is a definition whose declarations are all
+// inline and not extern (C11 6.7.4p7). In GNU C90, and with the attribute
+// gnu_inline, it is one that is itself "extern inline".
+//
+// As in GCC with optimization, the file's calls of such a function run a local
+// copy of the definition (inlineCopy), and its address is that of the external
+// definition, which some other file must have.
+func (l *lexer) funcLinkage(decls []*Node) {
+	for _, n := range decls {
+		k := l.linkage[n.Name]
+		if n.Kind != KindFunDecl || k == nil {
+			continue
+		}
+		n.IsStatic = n.IsStatic || k.internal
+		if n.IsExtern {
+			continue
+		}
+		s := l.symAttrs[n.Name]
+		gnu := cStd.gnuInline() || s != nil && s.GNUInline
+		switch {
+		case n.IsStatic:
+			n.InlineOnly = false
+		case !gnu:
+			n.InlineOnly = !k.external
+		}
+	}
+}
+
+// inlineCopy returns the name to call the function name by. If this file has
+// only an inline definition of it, that is a local copy, which is generated when
+// the first call needs it.
+func (g *irGen) inlineCopy(name string) string {
+	def := g.inlineOnly[name]
+	if def == nil {
+		return name
+	}
+	copied := name + ".inline"
+	if !g.funcNames[copied] {
+		g.funcNames[copied] = true
+		n := *def
+		n.Name, n.IsStatic, n.IsWeak = copied, true, false
+		g.inlineCopies = append(g.inlineCopies, &n)
+	}
+	return copied
 }
