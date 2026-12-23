@@ -28,6 +28,7 @@ var intSemanticsTests = []string{
 	"funcptr_signature",
 	"int128_ops",
 	"int_arith",
+	"label_table",
 	"limits_types",
 	"lvalue_ops",
 	"plain_char",

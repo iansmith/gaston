@@ -183,8 +183,14 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		offset  uint64 // byte offset within that section
 		symbol  string // symbol name to relocate against
 		addend  int64  // constant addend (e.g. for &arr[i])
+		code    string // if not "", a label in the function symbol
 	}
 	var dataRelocs []dataReloc
+	addDataRelocs := func(section string, off uint64, rels []InitReloc) {
+		for _, rel := range rels {
+			dataRelocs = append(dataRelocs, dataReloc{section, off + uint64(rel.ByteOff), rel.Label, rel.Addend, rel.Code})
+		}
+	}
 
 	secAlign := 8 // of the data sections: enough for every object in them
 	place := func(total *uint64, gbl IRGlobal) uint64 {
@@ -218,9 +224,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			data = append(data, make([]byte, int(sl.customOff)+gbl.Size-len(data))...)
 			copy(data[sl.customOff:], gbl.InitData)
 			customSecData[secName] = data
-			for _, rel := range gbl.InitRelocs {
-				dataRelocs = append(dataRelocs, dataReloc{secName, sl.customOff + uint64(rel.ByteOff), rel.Label, rel.Addend})
-			}
+			addDataRelocs(secName, sl.customOff, gbl.InitRelocs)
 			sl.inData = true // custom section is always treated as data-like
 			customSlots = append(customSlots, sl)
 			continue
@@ -247,9 +251,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		if sl.inData {
 			if len(sl.gbl.InitData) > 0 {
 				copy(dataBytes[sl.dataOff:], sl.gbl.InitData)
-				for _, rel := range sl.gbl.InitRelocs {
-					dataRelocs = append(dataRelocs, dataReloc{"", sl.dataOff + uint64(rel.ByteOff), rel.Label, rel.Addend})
-				}
+				addDataRelocs("", sl.dataOff, sl.gbl.InitRelocs)
 			}
 		}
 	}
@@ -517,6 +519,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	syms = append(syms, sectionSym(objSecBss))    // [4]
 
 	// Section symbols for custom sections.
+	firstExecSym := len(syms) // that of customExecList[0]
 	for _, ces := range customExecList {
 		syms = append(syms, sectionSym(ces.secIdx))
 	}
@@ -817,6 +820,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 
 	// Ensure data reloc symbols are in the symbol table.
 	for _, dr := range dataRelocs {
+		if dr.code != "" {
+			continue // relative to the section of the code
+		}
 		if _, ok := strSymIdx[dr.symbol]; ok {
 			continue
 		}
@@ -1078,6 +1084,21 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	// ── serialise .rela.data ──────────────────────────────────────────────
 	relaRecs := make(map[string][]relaRec) // by dataReloc.section
 	for _, dr := range dataRelocs {
+		if dr.code != "" {
+			// Not relative to the function, whose symbol another file may override.
+			label := codeLabel(dr.symbol, dr.code)
+			secSym := int(objSecText)
+			word, ok := cb.labels[label]
+			for i := 0; !ok && i < len(customExecList); i++ {
+				secSym = firstExecSym + i
+				word, ok = customExecList[i].cb.labels[label]
+			}
+			if !ok {
+				return fmt.Errorf("genObjectFile: no code for label %q", label)
+			}
+			relaRecs[dr.section] = append(relaRecs[dr.section], mkRela(dr.offset, secSym, rAArch64Abs64, int64(word)*4+dr.addend))
+			continue
+		}
 		symIdx, ok := strSymIdx[dr.symbol]
 		if !ok {
 			symIdx, ok = globalSymIdx[dr.symbol]

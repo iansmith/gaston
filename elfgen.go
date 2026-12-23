@@ -331,8 +331,10 @@ func funcLabel(name string) string { return name }
 
 // irLabel returns the label for an IR-level named label within a function.
 func (g *elfGen) irLabel(extra string) string {
-	return fmt.Sprintf("gaston_%s_%s", g.fn.Name, extra)
+	return codeLabel(g.fn.Name, extra)
 }
+
+func codeLabel(fn, extra string) string { return fmt.Sprintf("gaston_%s_%s", fn, extra) }
 
 // ── load / store helpers ──────────────────────────────────────────────────────
 
