@@ -39,22 +39,19 @@ func (tn *TypeName) elem() *CType {
 	return base
 }
 
+// ctype returns the named type.
+func (tn *TypeName) ctype() *CType {
+	ct := tn.elem()
+	for i := len(tn.Dims) - 1; i >= 0; i-- {
+		ct = arrayCType(ct, tn.Dims[i])
+	}
+	return ct
+}
+
 // node returns a node of the given kind carrying the type, in the same field
 // layout a KindVarDecl uses.
 func (tn *TypeName) node(kind NodeKind) *Node {
-	ct := tn.elem()
-	if len(tn.Dims) == 0 {
-		return ctNode(kind, ct, "")
-	}
-	n := &Node{Kind: kind, Type: TypeIntArray, Val: tn.Dims[0], ElemType: ct.Kind,
-		ElemPointee: arrayElemPtee(ct), StructTag: ct.Tag}
-	if len(tn.Dims) > 1 {
-		n.Dim2 = 1
-		for _, d := range tn.Dims[1:] {
-			n.Dim2 *= d
-		}
-	}
-	return n
+	return ctNode(kind, tn.ctype(), "")
 }
 
 // sizeofNode builds sizeof(T).
@@ -106,4 +103,11 @@ func designatedEntry(designators []*Node, init *Node) *Node {
 		init = designators[i]
 	}
 	return init
+}
+
+// bitFieldNode builds the declaration of a bit-field.
+func bitFieldNode(ct *CType, name string, width int) *Node {
+	n := ctNode(KindVarDecl, ct, name)
+	n.BitWidth, n.UnsignedBits = width, ct.UnsignedEnum
+	return n
 }

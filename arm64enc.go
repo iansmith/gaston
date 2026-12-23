@@ -432,15 +432,6 @@ func encLDRDlit(rt, imm19 int) uint32 {
 	return 0x5C000000 | uint32(imm19&0x7FFFF)<<5 | uint32(rt)
 }
 
-// encSXTB encodes SXTB Xd, Xn (sign-extend byte to 64-bit = SBFM Xd, Xn, #0, #7).
-func encSXTB(rd, rn int) uint32 { return 0x93401C00 | uint32(rn)<<5 | uint32(rd) }
-
-// encSXTH encodes SXTH Xd, Xn (sign-extend halfword to 64-bit = SBFM Xd, Xn, #0, #15).
-func encSXTH(rd, rn int) uint32 { return 0x93403C00 | uint32(rn)<<5 | uint32(rd) }
-
-// encUXTB encodes UXTB Xd, Xn (zero-extend byte to 64-bit = UBFM Xd, Xn, #0, #7).
-func encUXTB(rd, rn int) uint32 { return 0xD3401C00 | uint32(rn)<<5 | uint32(rd) }
-
 // encUXTH encodes UXTH Xd, Xn (zero-extend halfword to 64-bit = UBFM Xd, Xn, #0, #15).
 func encUXTH(rd, rn int) uint32 { return 0xD3403C00 | uint32(rn)<<5 | uint32(rd) }
 
@@ -630,3 +621,8 @@ func encANDimmAlign16(rd, rn int) uint32 {
 
 // encNOP encodes NOP.
 func encNOP() uint32 { return 0xD503201F }
+
+// encSBFM encodes SBFM Xd, Xn, #immr, #imms.
+func encSBFM(rd, rn, immr, imms int) uint32 {
+	return 0x93400000 | uint32(immr)<<16 | uint32(imms)<<10 | uint32(rn)<<5 | uint32(rd)
+}

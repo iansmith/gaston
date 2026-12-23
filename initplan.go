@@ -18,113 +18,60 @@ type initPlan struct {
 // initLeaf initializes one scalar, one bit-field, one struct copied whole from
 // an expression, or the characters of a string literal.
 type initLeaf struct {
-	Off   int
-	Type  TypeKind // type the value is converted to
-	Store TypeKind // type whose representation is written; see initElemLayout
-	Tag   string   // struct tag, when Type is TypeStruct
-	Expr  *Node
+	Off  int
+	Type TypeKind // type the value is converted to
+	Tag  string   // struct tag, when Type is TypeStruct
+	Expr *Node
 
 	IsStr bool // Expr is a KindStrLit whose first Len bytes are written here
 	Len   int
 
-	BitWidth, BitOff int // bit-field in the storage word at Off, if BitWidth > 0
+	Bits *StructField // the bit-field that starts at Off, if any
 
 	Const *constVal // value of Expr, set by initPlan.fold for static objects
 }
 
-// initElemLayout is the only place where initializers depend on how arrays are
-// laid out: the stride of an array element and the type whose representation
-// is stored in it. It mirrors the strides irgen uses to index arrays: char is
-// packed, structs have their size, and every other element occupies an 8-byte
-// slot, with float held as a double.
-func initElemLayout(elem TypeKind, tag string, defs map[string]*StructDef) (stride int, store TypeKind) {
-	switch {
-	case elem == TypeChar:
-		return 1, TypeChar
-	case elem == TypeStruct:
-		if sd, ok := defs[tag]; ok {
-			return sd.SizeBytes(defs), TypeStruct
-		}
-		return 8, TypeStruct
+// key identifies the scalar or bit-field a leaf initializes.
+func (l *initLeaf) key() [2]int {
+	if l.Bits != nil {
+		return [2]int{l.Off, l.Bits.BitOffset}
 	}
-	return initScalarLayout(elem)
-}
-
-// initScalarLayout is the same for a scalar variable that is not part of a
-// struct: such a variable owns whole 8-byte slots.
-func initScalarLayout(t TypeKind) (size int, store TypeKind) {
-	switch {
-	case t == TypeLongDouble || t == TypeInt128 || t == TypeUint128:
-		return 16, t
-	case isFPType(t):
-		return 8, TypeDouble
-	}
-	return 8, TypeLong
+	return [2]int{l.Off, 0}
 }
 
 // initType is the type of an object being initialized.
 type initType struct {
-	kind        TypeKind
-	store       TypeKind
-	tag         string
-	elem        TypeKind // arrays: element type
-	elemPointee *CType
-	count       int // arrays: number of elements, -1 if not yet known
-	inner       int // arrays: elements per row of a 2D array, else 0
+	ct    *CType
+	kind  TypeKind
+	tag   string
+	count int // arrays: number of elements, -1 if not yet known
+}
+
+func initTypeOf(ct *CType) initType {
+	t := initType{ct: ct, kind: ct.Kind, tag: ct.Tag}
+	if ct.Kind == TypeIntArray {
+		t.count = ct.Len
+	}
+	return t
 }
 
 func (t initType) isAggregate() bool { return t.kind == TypeIntArray || t.kind == TypeStruct }
 
-// isCharArray reports whether a string literal can initialize t.
-func (t initType) isCharArray() bool {
-	return t.kind == TypeIntArray && t.inner == 0 && (t.elem == TypeChar || t.elem == TypeUnsignedChar)
+// takesString reports whether the string literal v can initialize t: an array
+// of integers as wide as the elements of v.
+func (t initType) takesString(v *Node) bool {
+	kind := t.elemKind()
+	size, _ := scalarSize(kind)
+	want, _ := scalarSize(strElem(v))
+	return size == want && !isFPType(kind) && !isPtrType(kind)
 }
 
-// element returns the element type of an array and its stride.
-func (t initType) element(defs map[string]*StructDef) (initType, int) {
-	stride, store := initElemLayout(t.elem, t.tag, defs)
-	if t.inner > 0 {
-		row := t
-		row.count, row.inner = t.inner, 0
-		return row, t.inner * stride
+// elemKind returns the kind of an array's elements, TypeVoid if t is no array.
+func (t initType) elemKind() TypeKind {
+	if t.kind != TypeIntArray {
+		return TypeVoid
 	}
-	return initType{kind: t.elem, store: store, tag: t.tag}, stride
-}
-
-// initTypeOf returns the type declared by a KindVarDecl or KindCompoundLit node.
-func initTypeOf(n *Node) initType {
-	t := initType{kind: n.Type, tag: n.StructTag}
-	if n.Type == TypeIntArray {
-		t.elem, t.elemPointee, t.count, t.inner = n.ElemType, n.ElemPointee, n.Val, n.Dim2
-		if t.elem == TypeVoid {
-			t.elem = TypeInt
-		}
-		if t.tag == "" && t.elem == TypeStruct && n.ElemPointee != nil {
-			t.tag = n.ElemPointee.Tag
-		}
-		if t.count <= 0 {
-			t.count = -1
-		}
-		return t
-	}
-	_, t.store = initScalarLayout(n.Type)
-	return t
-}
-
-func initTypeOfField(f *StructField, defs map[string]*StructDef) initType {
-	t := initType{kind: f.Type, store: f.Type, tag: f.StructTag}
-	if f.Type == TypeIntArray {
-		t.elem, t.elemPointee, t.inner = f.ElemType, f.ElemPointee, f.Dim2
-		if t.elem == TypeVoid {
-			t.elem = TypeInt
-		}
-		t.count = -1
-		if !f.IsFlexArray {
-			one, _ := fieldSizeAlign(t.elem, t.tag, defs)
-			t.count = f.ByteSize / one
-		}
-	}
-	return t
+	return t.ct.Pointee.Kind
 }
 
 // initPlanner walks an initializer list against a type.
@@ -166,7 +113,10 @@ func (c *initCursor) peek() *Node {
 func planInit(decl, init *Node, isStatic bool, st *symTable, errs *[]string) *initPlan {
 	p := &initPlanner{st: st, errs: errs, isStatic: isStatic,
 		scalars: make(map[[2]int]int), structs: make(map[int]int), picked: make(map[unionKey]int), checked: make(map[*Node]bool)}
-	t := initTypeOf(decl)
+	t := initTypeOf(typeOf(decl))
+	if t.kind == TypeIntArray && t.count <= 0 {
+		t.count = -1 // completed by the initializer
+	}
 	nerr := len(*errs)
 
 	size := 0
@@ -186,8 +136,10 @@ func planInit(decl, init *Node, isStatic bool, st *symTable, errs *[]string) *in
 			p.errorf("%s '%s' cannot have a scalar initializer", what, decl.Name)
 		}
 		if t.count < 0 && len(p.leaves) > 0 {
-			stride, _ := initElemLayout(t.elem, t.tag, st.structDefs)
-			t.count = (p.end + stride - 1) / stride
+			t.count = p.end // characters of a string
+			if size := p.sizeOf(initTypeOf(t.ct.Pointee)); size > 1 {
+				t.count = (p.end + size - 1) / size
+			}
 		}
 	default:
 		p.scalar(t, 0, init)
@@ -201,14 +153,9 @@ func planInit(decl, init *Node, isStatic bool, st *symTable, errs *[]string) *in
 		if decl.Val <= 0 {
 			decl.Val = t.count
 		}
-		_, stride := t.element(st.structDefs)
-		size = t.count * stride
-	case TypeStruct:
-		if sd, ok := st.structDefs[t.tag]; ok {
-			size = sd.SizeBytes(st.structDefs)
-		}
+		size = p.sizeOf(t)
 	default:
-		size, _ = initScalarLayout(t.kind)
+		size = p.sizeOf(t)
 	}
 	if p.end > size {
 		size = p.end // flexible array member
@@ -245,7 +192,7 @@ func (p *initPlanner) drop(off, size int) {
 	for i := range p.leaves {
 		if l := &p.leaves[i]; l.Expr != nil && l.Off >= off && l.Off < off+size {
 			l.Expr = nil
-			delete(p.scalars, [2]int{l.Off, l.BitOff})
+			delete(p.scalars, l.key())
 		}
 	}
 }
@@ -259,19 +206,17 @@ func (p *initPlanner) add(l initLeaf, size int) {
 
 // sizeOf returns the bytes an object of type t covers, 0 if not yet known.
 func (p *initPlanner) sizeOf(t initType) int {
-	switch t.kind {
-	case TypeIntArray:
+	ct := t.ct
+	if t.kind == TypeIntArray {
 		if t.count < 0 {
 			return 0
 		}
-		_, stride := t.element(p.st.structDefs)
-		return t.count * stride
-	case TypeStruct:
-		if sd, ok := p.st.structDefs[t.tag]; ok {
-			return sd.SizeBytes(p.st.structDefs)
-		}
+		ct = arrayCType(ct.Pointee, t.count)
 	}
-	size, _ := fieldSizeAlign(t.store, t.tag, p.st.structDefs)
+	size, _, err := layoutOf(ct, p.st.structDefs)
+	if err != nil {
+		p.errorf("initializer: %v", err)
+	}
 	return size
 }
 
@@ -302,40 +247,46 @@ func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
 		p.errorf("scalar initialized from a struct")
 		return
 	}
-	if !p.isStatic && (t.kind == TypeInt128 || t.kind == TypeUint128) {
-		p.errorf("__int128 member or element in an automatic initializer is not supported")
-		return
-	}
-	l := initLeaf{Off: off, Type: t.kind, Store: t.store, Expr: v}
+	l := initLeaf{Off: off, Type: t.kind, Expr: v}
+	size := 0
 	if f != nil && f.IsBitField {
-		l.BitWidth, l.BitOff = f.BitWidth, f.BitOffset
+		l.Bits = f
+		size = (f.BitOffset + f.BitWidth + 7) / 8
+	} else {
+		size = p.sizeOf(t)
 	}
-	key := [2]int{off, l.BitOff}
+	key := l.key()
 	if i, ok := p.scalars[key]; ok {
 		p.leaves[i].Expr = nil
 	}
 	p.scalars[key] = len(p.leaves)
-	size, _ := fieldSizeAlign(t.store, "", p.st.structDefs)
 	p.add(l, size)
 }
 
 // whole initializes an aggregate from a single expression if it can be:
 // a string literal for a character array, a struct value for a struct.
 func (p *initPlanner) whole(t initType, off int, v *Node, c *initCursor) bool {
-	if v.Kind == KindStrLit && t.isCharArray() {
+	if v.Kind == KindStrLit && t.takesString(v) {
 		n := len(v.Name) + 1
 		if t.count >= 0 {
-			if len(v.Name) > t.count {
+			char, _ := scalarSize(t.elemKind())
+			room := t.count * char
+			if n-char > room {
 				p.errorf("initializer string is too long for an array of %d characters", t.count)
 			}
-			if n > t.count {
-				n = t.count
-			}
-			p.drop(off, t.count)
+			n = min(n, room)
+			p.drop(off, room)
 		}
-		p.add(initLeaf{Off: off, Type: t.elem, Store: TypeChar, Expr: v, IsStr: true, Len: n}, n)
+		p.add(initLeaf{Off: off, Type: t.elemKind(), Expr: v, IsStr: true, Len: n}, n)
 		c.pos++
 		return true
+	}
+	if v.Kind == KindStrLit && t.kind == TypeIntArray {
+		if _, scalar := scalarSize(t.elemKind()); scalar && !isPtrType(t.elemKind()) {
+			p.errorf("array initialized from a string literal of another character type")
+			c.pos++
+			return true
+		}
 	}
 	if v.Kind == KindInitList || v.Kind == KindStrLit {
 		return false
@@ -357,7 +308,7 @@ func (p *initPlanner) whole(t initType, off int, v *Node, c *initCursor) bool {
 		size := p.sizeOf(t)
 		p.drop(off, size)
 		p.structs[off] = len(p.leaves)
-		p.add(initLeaf{Off: off, Type: TypeStruct, Store: TypeStruct, Tag: t.tag, Expr: v}, size)
+		p.add(initLeaf{Off: off, Type: TypeStruct, Tag: t.tag, Expr: v}, size)
 		c.pos++
 		return true
 	}
@@ -372,9 +323,10 @@ func (p *initPlanner) braced(t initType, off int, list *Node) int {
 		return 1
 	}
 	c := &initCursor{list: append([]*Node(nil), list.Children...)}
-	if len(c.list) == 1 && c.list[0].Op == "" && t.isCharArray() && c.list[0].Children[0].Kind == KindStrLit {
+	if len(c.list) == 1 && c.list[0].Op == "" && c.list[0].Children[0].Kind == KindStrLit && t.takesString(c.list[0].Children[0]) {
 		p.whole(t, off, c.list[0].Children[0], c)
-		return p.end - off
+		char, _ := scalarSize(t.elemKind())
+		return (p.end - off) / char
 	}
 	p.drop(off, p.sizeOf(t))
 	return p.members(t, off, c, true, 0)
@@ -446,8 +398,8 @@ func (p *initPlanner) member(t initType, off, idx int, c *initCursor) {
 func (p *initPlanner) locate(t initType, off, idx int) (initType, int, *StructField) {
 	defs := p.st.structDefs
 	if t.kind == TypeIntArray {
-		et, stride := t.element(defs)
-		return et, off + idx*stride, nil
+		et := initTypeOf(t.ct.Pointee)
+		return et, off + idx*p.sizeOf(et), nil
 	}
 	sd := defs[t.tag]
 	f := &sd.Fields[idx]
@@ -459,7 +411,7 @@ func (p *initPlanner) locate(t initType, off, idx int) (initType, int, *StructFi
 		}
 		p.picked[key] = idx
 	}
-	return initTypeOfField(f, defs), off + f.ByteOffset, f
+	return initTypeOf(fieldCType(f)), off + f.ByteOffset, f
 }
 
 // value initializes an object of type t from the next value in c, which has
@@ -577,7 +529,7 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 			continue
 		}
 		v, isConst := st.evalConst(l.Expr)
-		if isConst && l.BitWidth == 0 {
+		if isConst && l.Bits == nil {
 			v, isConst = v.convert(l.Type)
 		} else if isConst {
 			v, isConst = v.convert(TypeLong)
@@ -595,78 +547,36 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 
 // genInitPlan stores a plan through base, a temp holding the object's address.
 func (g *irGen) genInitPlan(plan *initPlan, base IRAddr) {
-	g.genZeroFill(base, (plan.Size+7)&^7)
+	g.genZeroFill(base, plan.Size)
 	for _, l := range plan.Leaves {
-		switch {
-		case l.IsStr:
+		if l.IsStr {
 			g.genInitString(base, l)
-		case l.Type == TypeStruct:
-			src := g.genExpr(l.Expr)
-			g.emit(Quad{Op: IRStructCopy, Dst: g.offsetAddr(base, l.Off), Src1: src, StructTag: l.Tag})
-		case l.BitWidth > 0:
-			val := g.genInitValue(l)
-			g.genBitFieldStore(base, IRAddr{Kind: AddrConst, IVal: l.Off}, l.BitOff, l.BitWidth, val)
-		default:
-			g.genStoreAt(base, l.Off, g.genInitValue(l), l.Store)
+			continue
 		}
+		dst := lval{ct: flatCType(l.Type, nil, l.Tag), base: base, off: l.Off, bf: l.Bits}
+		g.storeLVal(dst, g.genExpr(l.Expr), l.Expr.Type)
 	}
 }
 
-// genInitValue evaluates a scalar leaf and converts between FP and integer.
-func (g *irGen) genInitValue(l initLeaf) IRAddr {
-	val := g.genExpr(l.Expr)
-	if isFPType(l.Type) {
-		return g.coerceToFP(val, l.Expr.Type)
-	}
-	if isFPType(l.Expr.Type) {
-		tmp := g.newTemp()
-		g.emit(Quad{Op: IRDoubleToInt, Dst: tmp, Src1: val})
-		return tmp
-	}
-	return val
-}
-
-func (g *irGen) offsetAddr(base IRAddr, off int) IRAddr {
-	if off == 0 {
-		return base
-	}
-	dst := g.newTemp()
-	g.emit(Quad{Op: IRAdd, Dst: dst, Src1: base, Src2: IRAddr{Kind: AddrConst, IVal: off}})
-	return dst
-}
-
-// genStoreAt stores val at base+off in the representation of type t. Offsets
-// the store instruction cannot encode are added to the base first.
-func (g *irGen) genStoreAt(base IRAddr, off int, val IRAddr, t TypeKind) {
-	width, _ := fieldSizeAlign(t, "", nil)
-	if off%width != 0 || off/width > 4095 {
-		base, off = g.offsetAddr(base, off), 0
-	}
-	op := IRFieldStore
-	if isFPType(t) {
-		op = IRFFieldStore
-	}
-	g.emit(Quad{Op: op, Dst: base, Src1: val, Src2: IRAddr{Kind: AddrConst, IVal: off}, TypeHint: t})
-}
-
-// genZeroFill clears size bytes (a multiple of 8) at base.
+// genZeroFill clears size bytes at base.
 func (g *irGen) genZeroFill(base IRAddr, size int) {
-	zero := IRAddr{Kind: AddrConst, IVal: 0}
-	if size <= 256 {
-		for off := 0; off < size; off += 8 {
-			g.genStoreAt(base, off, zero, TypeLong)
-		}
+	const unrolled = 256
+	if size <= unrolled {
+		g.zeroMem(base, size)
 		return
 	}
-	off, addr, more := g.newTemp(), g.newTemp(), g.newTemp()
+	words := size &^ 7
+	off, more := g.newTemp(), g.newTemp()
 	loop := g.newLabel()
-	g.emit(Quad{Op: IRCopy, Dst: off, Src1: zero})
+	g.emit(Quad{Op: IRCopy, Dst: off, Src1: constAddr(0)})
 	g.emitLabel(loop)
-	g.emit(Quad{Op: IRAdd, Dst: addr, Src1: base, Src2: off})
-	g.genStoreAt(addr, 0, zero, TypeLong)
-	g.emit(Quad{Op: IRAdd, Dst: off, Src1: off, Src2: IRAddr{Kind: AddrConst, IVal: 8}})
-	g.emit(Quad{Op: IRLt, Dst: more, Src1: off, Src2: IRAddr{Kind: AddrConst, IVal: size}})
+	g.storeMem(g.binTemp(IRAdd, base, off), 0, TypeLong, constAddr(0))
+	g.emit(Quad{Op: IRAdd, Dst: off, Src1: off, Src2: constAddr(8)})
+	g.emit(Quad{Op: IRLt, Dst: more, Src1: off, Src2: constAddr(words)})
 	g.emit(Quad{Op: IRJumpT, Src1: more, Extra: loop})
+	if size > words {
+		g.zeroMem(g.addOffset(base, words), size-words)
+	}
 }
 
 func (g *irGen) genInitString(base IRAddr, l initLeaf) {
@@ -678,21 +588,33 @@ func (g *irGen) genInitString(base IRAddr, l initLeaf) {
 			for j := 7; j >= 0; j-- {
 				word = word<<8 | int(s[i+j])
 			}
-			g.genStoreAt(base, l.Off+i, IRAddr{Kind: AddrConst, IVal: word}, TypeLong)
+			g.storeMem(base, l.Off+i, TypeLong, constAddr(word))
 			i += 8
 			continue
 		}
-		g.genStoreAt(base, l.Off+i, IRAddr{Kind: AddrConst, IVal: int(s[i])}, TypeChar)
+		g.storeMem(base, l.Off+i, TypeUnsignedChar, constAddr(int(s[i])))
 		i++
 	}
 }
 
 // ---- irgen: static objects
 
-// genInitData lays a folded plan out as the initial contents of gbl, whose
-// storage is at least minSize bytes.
-func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan, minSize int) {
-	buf := make([]byte, max(plan.Size, minSize))
+// putBits stores the low bits of v into the bit-field f of a struct, where buf
+// starts at the field's byte offset.
+func putBits(buf []byte, f *StructField, v uint64) {
+	for i := 0; i < f.BitWidth; i++ {
+		bit := f.BitOffset + i
+		mask := byte(1) << uint(bit%8)
+		buf[bit/8] &^= mask
+		if v>>uint(i)&1 != 0 {
+			buf[bit/8] |= mask
+		}
+	}
+}
+
+// genInitData lays a folded plan out as the initial contents of gbl.
+func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan) {
+	buf := make([]byte, max(plan.Size, gbl.Size))
 	put := func(off, size int, v uint64) {
 		for i := 0; i < size; i++ {
 			buf[off+i] = byte(v >> (8 * uint(i)))
@@ -710,21 +632,15 @@ func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan, minSize int) {
 				InitReloc{ByteOff: l.Off, Label: g.constSymbol(v), Addend: v.ival})
 			continue
 		}
-		if l.BitWidth > 0 {
-			var word uint64
-			for i := 7; i >= 0; i-- {
-				word = word<<8 | uint64(buf[l.Off+i])
-			}
-			mask := uint64(1)<<uint(l.BitWidth) - 1
-			word = word&^(mask<<uint(l.BitOff)) | uint64(v.ival)&mask<<uint(l.BitOff)
-			put(l.Off, 8, word)
+		if l.Bits != nil {
+			putBits(buf[l.Off:], l.Bits, uint64(v.ival))
 			continue
 		}
-		size, _ := fieldSizeAlign(l.Store, "", nil)
+		size, _ := scalarSize(l.Type)
 		switch {
-		case l.Store == TypeFloat:
+		case l.Type == TypeFloat:
 			put(l.Off, 4, uint64(math.Float32bits(float32(v.fval))))
-		case isFPType(l.Store):
+		case isFPType(l.Type):
 			put(l.Off, 8, math.Float64bits(v.fval))
 		case size == 16:
 			put(l.Off, 8, uint64(v.ival))
@@ -735,6 +651,7 @@ func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan, minSize int) {
 			put(l.Off, size, uint64(v.ival))
 		}
 	}
+	gbl.Size = len(buf) // includes an initialized flexible array member
 	gbl.InitData = buf
 }
 
@@ -749,7 +666,7 @@ func (g *irGen) constSymbol(v constVal) string {
 	}
 	if v.lit.Kind == KindStrLit {
 		label := fmt.Sprintf("str%d", len(g.prog.StrLits))
-		g.prog.StrLits = append(g.prog.StrLits, IRStrLit{Label: label, Content: v.lit.Name})
+		g.prog.StrLits = append(g.prog.StrLits, IRStrLit{Label: label, Content: v.lit.Name, Elem: strElem(v.lit)})
 		return label
 	}
 	if name, ok := g.staticLits[v.lit]; ok {

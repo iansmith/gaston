@@ -14,9 +14,9 @@ void main(void) {
     result = c + s;
     output(result);   /* 254 */
 
-    /* Assign 254 back to char: 254 in two's complement 8-bit = -2 (sign bit set) */
+    /* Assign 254 back to char: it fits, plain char is unsigned on AArch64 */
     c = result;
-    output(c);        /* -2 */
+    output(c);        /* 254 */
 
     /* char(100) * short(300): widened to int → 30000
        Would be 100*300 mod 256 = 140 as unsigned char, but promotion prevents that. */
@@ -29,9 +29,9 @@ void main(void) {
     s = result;
     output(s);        /* 30000 */
 
-    /* char(-1 = 255 unsigned) + short(1): -1 widened to int = -1, result = 0 */
-    c = 255;          /* stored as -1 in signed char */
+    /* char(255) + short(1): 255 widened to int, result = 256 */
+    c = 255;          /* plain char is unsigned */
     s = 1;
     result = c + s;
-    output(result);   /* 0 */
+    output(result);   /* 256 */
 }

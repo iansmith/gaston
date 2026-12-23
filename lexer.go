@@ -20,6 +20,7 @@ type lexer struct {
 	enumAutoVal       int               // auto-increment counter for enum constants
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
+	unsignedEnums     map[string]bool   // enum tags whose constants are all nonnegative
 	anonCount         int               // counter for anonymous struct/union synthetic names
 	typedefs          map[string]*CType // typedef name → full CType (leaf or pointer)
 	scope             scopeTracker      // block structure and declarations, see lexscope.go
@@ -41,9 +42,12 @@ func newLexer(src, file string) *lexer {
 		typedefs: make(map[string]*CType),
 		scope:    newScopeTracker(),
 		sym:      newSymTable(),
+
+		unsignedEnums: make(map[string]bool),
 	}
-	// Pre-register "bool" as a typedef for _Bool (TypeInt).
-	l.typedefs["bool"] = leafCType(TypeInt)
+	// _Bool needs no keyword of its own: it is a type name like any other.
+	l.typedefs["_Bool"] = leafCType(TypeBool)
+	l.typedefs["bool"] = leafCType(TypeBool)
 	// Pre-register wchar_t / wint_t as unsigned int (AArch64 LP64 ABI).
 	l.typedefs["wchar_t"] = leafCType(TypeUnsignedInt)
 	l.typedefs["wint_t"] = leafCType(TypeUnsignedInt)
@@ -62,7 +66,7 @@ func newLexer(src, file string) *lexer {
 	l.typedefs["uint16_t"] = leafCType(TypeUnsignedShort)
 	l.typedefs["uint32_t"] = leafCType(TypeUnsignedInt)
 	l.typedefs["uint64_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["int8_t"] = leafCType(TypeChar)
+	l.typedefs["int8_t"] = leafCType(TypeSignedChar)
 	l.typedefs["int16_t"] = leafCType(TypeShort)
 	l.typedefs["int32_t"] = leafCType(TypeInt)
 	l.typedefs["int64_t"] = leafCType(TypeLong)
@@ -71,7 +75,7 @@ func newLexer(src, file string) *lexer {
 	l.typedefs["__uint16_t"] = leafCType(TypeUnsignedShort)
 	l.typedefs["__uint32_t"] = leafCType(TypeUnsignedInt)
 	l.typedefs["__uint64_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__int8_t"] = leafCType(TypeChar)
+	l.typedefs["__int8_t"] = leafCType(TypeSignedChar)
 	l.typedefs["__int16_t"] = leafCType(TypeShort)
 	l.typedefs["__int32_t"] = leafCType(TypeInt)
 	l.typedefs["__int64_t"] = leafCType(TypeLong)
@@ -250,9 +254,25 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 	return leafCType(TypeInt)
 }
 
+// enumCType returns the type of an enum with the given constants and records it
+// under its tag, if it has one.
+func (l *lexer) enumCType(tag string, constants []*Node) *CType {
+	ct := &CType{Kind: TypeInt, UnsignedEnum: true}
+	for _, c := range constants {
+		if c.Val < 0 {
+			ct.UnsignedEnum = false
+		}
+	}
+	if tag != "" {
+		restoreLater(l, l.unsignedEnums, tag)
+		l.unsignedEnums[tag] = ct.UnsignedEnum
+	}
+	return ct
+}
+
 // registerEnumConst records an enumeration constant's value.
 func (l *lexer) registerEnumConst(name string, val int) {
-	l.note(name, &symEntry{name: name, typ: TypeInt, isConst: true, constVal: val, isGlobal: l.atFileScope()})
+	l.note(name, &symEntry{name: name, typ: TypeInt, ct: leafCType(TypeInt), isConst: true, constVal: val, isGlobal: l.atFileScope()})
 }
 
 // keywords maps reserved words to their goyacc token constants.
@@ -285,7 +305,6 @@ var keywords = map[string]int{
 	"switch":           SWITCH,
 	"case":             CASE,
 	"default":          DEFAULT,
-	"_Bool":            INT,
 	"va_arg":           VA_ARG,
 	"__builtin_va_arg": VA_ARG,
 	"typeof":           TYPEOF,
@@ -647,133 +666,8 @@ scan:
 		return CHAR_LIT
 	}
 
-	// String literals: "...".
 	if c == '"' {
-		l.pos++ // consume opening quote
-		start := l.pos
-		var buf []byte
-		for l.pos < len(l.src) && l.src[l.pos] != '"' {
-			ch := l.src[l.pos]
-			if ch == '\n' {
-				l.Error("newline in string literal")
-				return 0
-			}
-			if ch == '\\' {
-				l.pos++
-				if l.pos >= len(l.src) {
-					l.Error("unterminated escape in string literal")
-					return 0
-				}
-				switch l.src[l.pos] {
-				case 'n':
-					buf = append(buf, '\n')
-				case 't':
-					buf = append(buf, '\t')
-				case 'r':
-					buf = append(buf, '\r')
-				case 'a':
-					buf = append(buf, '\a')
-				case 'b':
-					buf = append(buf, '\b')
-				case 'f':
-					buf = append(buf, '\f')
-				case 'v':
-					buf = append(buf, '\v')
-				case '\\':
-					buf = append(buf, '\\')
-				case '\'':
-					buf = append(buf, '\'')
-				case '"':
-					buf = append(buf, '"')
-				case '?':
-					buf = append(buf, '?')
-				case 'x', 'X':
-					// Hex escape: \xNN
-					l.pos++
-					hex := 0
-					for l.pos < len(l.src) && isHexDigit(l.src[l.pos]) {
-						hex = hex*16 + hexVal(l.src[l.pos])
-						l.pos++
-					}
-					buf = append(buf, byte(hex))
-					continue // l.pos already past the hex digits
-				case '0', '1', '2', '3', '4', '5', '6', '7':
-					// Octal escape: \NNN (1-3 octal digits)
-					oct := int(l.src[l.pos] - '0')
-					l.pos++
-					for count := 0; count < 2 && l.pos < len(l.src) && l.src[l.pos] >= '0' && l.src[l.pos] <= '7'; count++ {
-						oct = oct*8 + int(l.src[l.pos]-'0')
-						l.pos++
-					}
-					buf = append(buf, byte(oct))
-					continue // l.pos already past the octal digits
-				default:
-					l.Error(fmt.Sprintf("unknown escape '\\%c'", l.src[l.pos]))
-				}
-				l.pos++
-			} else {
-				buf = append(buf, ch)
-				l.pos++
-			}
-			_ = start
-		}
-		if l.pos >= len(l.src) {
-			l.Error("unterminated string literal")
-			return 0
-		}
-		l.pos++ // consume closing quote
-		// Adjacent string literal concatenation: "a" "b" → "ab"
-		for {
-			j := l.pos
-			for j < len(l.src) && (l.src[j] == ' ' || l.src[j] == '\t' || l.src[j] == '\r' || l.src[j] == '\n') {
-				if l.src[j] == '\n' {
-					l.line++
-				}
-				j++
-			}
-			if j >= len(l.src) || l.src[j] != '"' {
-				break
-			}
-			l.pos = j + 1 // consume opening quote of next string
-			for l.pos < len(l.src) && l.src[l.pos] != '"' {
-				ch := l.src[l.pos]
-				if ch == '\n' {
-					l.Error("newline in string literal")
-					break
-				}
-				if ch == '\\' {
-					l.pos++
-					if l.pos >= len(l.src) {
-						break
-					}
-					switch l.src[l.pos] {
-					case 'n':
-						buf = append(buf, '\n')
-					case 't':
-						buf = append(buf, '\t')
-					case 'r':
-						buf = append(buf, '\r')
-					case '0':
-						buf = append(buf, 0)
-					case '\\':
-						buf = append(buf, '\\')
-					case '"':
-						buf = append(buf, '"')
-					default:
-						buf = append(buf, l.src[l.pos])
-					}
-					l.pos++
-				} else {
-					buf = append(buf, ch)
-					l.pos++
-				}
-			}
-			if l.pos < len(l.src) {
-				l.pos++ // consume closing quote
-			}
-		}
-		lval.sval = string(buf)
-		return STRING_LIT
+		return l.scanString(lval, TypeChar)
 	}
 
 	// Identifiers and keywords.
@@ -783,14 +677,13 @@ scan:
 			l.pos++
 		}
 		word := l.src[start:l.pos]
-		// Wide/Unicode character literals: L'x', u'x', U'x', u8"..."
-		// Treat as ordinary char/string literal by delegating to the char/string handler.
-		if (word == "L" || word == "u" || word == "U" || word == "u8") &&
-			l.pos < len(l.src) && (l.src[l.pos] == '\'' || l.src[l.pos] == '"') {
-			// Rewind so the char/string literal handler runs on the next character.
-			l.pos = start + len(word)
-			// Fall through to string or char literal handling below by re-entering.
-			return l.scanTok(lval)
+		if elem, ok := literalPrefixes[word]; ok && l.pos < len(l.src) {
+			switch l.src[l.pos] {
+			case '"':
+				return l.scanString(lval, elem)
+			case '\'':
+				return l.scanTok(lval) // same value as the unprefixed literal
+			}
 		}
 		// Silently skip storage-class/qualifier keywords (volatile, register, restrict, inline).
 		if skipWords[word] {
@@ -1055,7 +948,7 @@ func (l *lexer) scanAttrParens() (int, int, string) {
 			}
 			word := body[i:j]
 			switch word {
-			case "packed":
+			case "packed", "__packed__":
 				found = append(found, ATTR_PACKED)
 				foundIvals = append(foundIvals, 0)
 				foundSvals = append(foundSvals, "")
@@ -1069,9 +962,11 @@ func (l *lexer) scanAttrParens() (int, int, string) {
 				found = append(found, ATTR_SECTION)
 				foundIvals = append(foundIvals, 0)
 				foundSvals = append(foundSvals, secName)
-			case "aligned":
-				// Extract the integer argument: aligned(N) — 0 means "natural alignment" (no-op).
-				n := attrExtractIntArg(body[j:])
+			case "aligned", "__aligned__":
+				n, ok := attrAlignment(body[j:])
+				if !ok {
+					l.Error("argument of attribute 'aligned' is not an integer that is a power of two")
+				}
 				found = append(found, ATTR_ALIGNED)
 				foundIvals = append(foundIvals, n)
 				foundSvals = append(foundSvals, "")
@@ -1170,30 +1065,16 @@ func attrExtractStringArg(s string) string {
 	return result.String()
 }
 
-// attrExtractIntArg extracts the decimal integer from an attribute argument like (16).
-// It scans past optional whitespace and parens to find the digits, returning the value.
-// Returns 0 if the format is not recognized (e.g. aligned without an argument).
-func attrExtractIntArg(s string) int {
-	i := 0
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
-		i++
+// attrAlignment parses the text after "aligned": an integer in parentheses, or
+// nothing, which asks for the largest alignment the target uses for any type.
+func attrAlignment(s string) (n int, ok bool) {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "(") {
+		return 16, true
 	}
-	if i >= len(s) || s[i] != '(' {
-		return 0
-	}
-	i++ // consume '('
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
-		i++
-	}
-	if i >= len(s) || !isDigit(s[i]) {
-		return 0
-	}
-	val := 0
-	for i < len(s) && isDigit(s[i]) {
-		val = val*10 + int(s[i]-'0')
-		i++
-	}
-	return val
+	arg, _, _ := strings.Cut(s[1:], ")")
+	v, err := strconv.ParseInt(strings.TrimRight(strings.TrimSpace(arg), "uUlL"), 0, 32)
+	return int(v), err == nil && v > 0 && v&(v-1) == 0
 }
 
 func isLetter(c byte) bool {

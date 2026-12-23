@@ -102,7 +102,7 @@ var featureTests = []dockerTest{
 	{name: "unsigned_div", want: "14\n2\n1\n1\n"},
 	// unsigned_cmp: big(-1 unsigned) vs small(1): >, >=, <, <= all true; ==, != correct
 	{name: "unsigned_cmp", want: "1\n1\n1\n1\n1\n1\n"},
-	// unsigned_shr: (-8)>>62 = 3; (-4)>>1 > 0 unsigned → 1
+	// unsigned_shr: (-8)>>30 = 3; (-4)>>1 > 0 unsigned → 1
 	{name: "unsigned_shr", want: "3\n1\n"},
 	// bitwise_unit: &,|,^,~,<<,>> on int; compound &=,|=,^=,<<=,>>=
 	{name: "bitwise_unit", want: "0\n255\n255\n-241\n480\n120\n170\n85\n0\n255\n255\n0\n170\n51\n204\n10\n11\n9\n48\n3\n"},
@@ -110,7 +110,7 @@ var featureTests = []dockerTest{
 	{name: "bitwise_shift_sign", want: "-4\n-2\n-1\n-16\n2\n3\n2147483647\n128\n1\n128\n65536\n-1\n8\n2\n1073741824\n"},
 	// bitwise_byzantine: mixed types, casts, XOR tricks, compound ops — see file for derivation
 	// Note: (short)-256 ^ 65535 = -65281 because short promotes to 64-bit before XOR
-	{name: "bitwise_byzantine", want: "0\n15\n-1\n-65281\n15\n205\n20\n10\n177\n181\n-128\n128\n-32768\n32\n15\n63\n5557743\n65280\n4080\n"},
+	{name: "bitwise_byzantine", want: "-256\n15\n-1\n-65281\n15\n205\n20\n10\n177\n181\n128\n128\n-32768\n32\n15\n63\n5557743\n65280\n4080\n"},
 	// unsigned_arith: 13,7,30,4, then compound: 15,12,24,6,2, then ul: 2000000000
 	{name: "unsigned_arith", want: "13\n7\n30\n4\n15\n12\n24\n6\n2\n2000000000\n"},
 
@@ -218,8 +218,8 @@ var featureTests = []dockerTest{
 	{name: "struct_int_layout", want: "8\n8\n16\n4\n7\n42\n1\n"},
 	// struct_packed: __attribute__((packed)) removes alignment padding from structs
 	{name: "struct_packed", want: "6\n6\n12\n5\n"},
-	// sizeof_array: sizeof(local_arr)=N×8, sizeof(arr_param)=8, sizeof(global_arr)=N×8
-	{name: "sizeof_array", want: "24\n40\n8\n"},
+	// sizeof_array: sizeof(local int arr)=N×4, sizeof(arr_param)=8, sizeof(global_arr)=N×4
+	{name: "sizeof_array", want: "12\n20\n8\n"},
 	// sizeof_types: sizeof for float=4, double=8, short=2, unsigned short=2, unsigned char=1, int=4, char=1
 	{name: "sizeof_types", want: "4\n8\n2\n2\n1\n4\n1\n"},
 
@@ -233,9 +233,9 @@ var featureTests = []dockerTest{
 
 	// ── Feature 18: integer promotion (char/short → int before arithmetic) ─
 	// int_promote: signed/unsigned char and short overflow, compound assign
-	{name: "int_promote", want: "-128\n-56\n-55\n200\n0\n-32768\n0\n"},
+	{name: "int_promote", want: "128\n200\n201\n200\n0\n-32768\n0\n"},
 	// int_promote_arith: cross-type char+short arithmetic; no intermediate overflow
-	{name: "int_promote_arith", want: "254\n-2\n30000\n30000\n0\n"},
+	{name: "int_promote_arith", want: "254\n254\n30000\n30000\n256\n"},
 
 	// ── Item 9: enum / union / typedef / function pointers / const* ──────────
 	// enum_basic: enum constants auto-increment from 0; explicit value restarts counter
@@ -251,9 +251,9 @@ var featureTests = []dockerTest{
 
 	// ── Integration tests: features used in combination ───────────────────
 	// deep_struct: 5-level nested struct; chained dot access; sizeof at each level (LP64: L5=4)
-	{name: "deep_struct", want: "1\n2\n3\n4\n5\n4\n16\n24\n32\n40\n"},
-	// union_in_struct: struct↔union alternating nesting; aliasing; sizeof (LP64: Point=8, Shape=16)
-	{name: "union_in_struct", want: "7\n3\n4\n3\n8\n8\n16\n16\n"},
+	{name: "deep_struct", want: "1\n2\n3\n4\n5\n4\n8\n12\n16\n20\n"},
+	// union_in_struct: struct↔union alternating nesting; aliasing; sizeof (LP64: Point=8, Shape=12)
+	{name: "union_in_struct", want: "7\n3\n4\n3\n8\n8\n12\n12\n"},
 	// enum_flags: enum bit flags combined with bitwise ops
 	{name: "enum_flags", want: "5\n1\n0\n4\n7\n6\n2\n1\n"},
 	// typedef_funcptr_param: typedef'd func ptr as local, global, and function parameter
@@ -270,15 +270,15 @@ var featureTests = []dockerTest{
 	// Item 3: 3-level mixed -> . . chains; double field via IRFFieldLoad at depth 3
 	{name: "deep_arrow_dot", want: "42\n1.500000\n99\n7\n16\n24\n32\n"},
 	// Item 6: sizeof used in arithmetic, as divisor for element count, in comparisons
-	{name: "sizeof_exprs", want: "40\n4\n5\n15\n1\n0\n"},
+	{name: "sizeof_exprs", want: "20\n4\n2\n3\n0\n0\n"},
 	// Item 7: void* round-trip through three functions; int* and double* round-trips
 	{name: "void_ptr_chain", want: "42\n99\n7.000000\n"},
 	// Item 8: char+char → int (no overflow); stored back to char (wraps); short overflow
-	{name: "promo_wrap", want: "200\n-56\n10000\n-32768\n"},
+	{name: "promo_wrap", want: "200\n200\n10000\n-32768\n"},
 	// Item 9a: function pointer as struct field; "vtable" dispatch through pointer
 	{name: "vtable", want: "3\n8\n15\n0\n"},
 	// Item 9b: enum constants as array indices, in arithmetic, mixed with sizeof
-	{name: "enum_arith", want: "3\n1\n0\n30\n97\n3\n"},
+	{name: "enum_arith", want: "3\n1\n0\n30\n97\n1\n"},
 	// Item 9c: const* aliasing, re-seat, passed to function
 	{name: "const_ptr_write", want: "10\n20\n20\n30\n"},
 	// Item 13: VLA filled in loop, passed to function; two different sizes
@@ -301,7 +301,7 @@ var featureTests = []dockerTest{
 	// ── Item 14: _Bool / bool type ────────────────────────────────────────
 	{name: "bool_basic", want: "1\n0\n1\n1\n"},
 	// ── Item 15: bit-fields ───────────────────────────────────────────────
-	{name: "bitfield_basic", want: "5\n17\n100\n8\n"},
+	{name: "bitfield_basic", want: "-3\n-15\n-28\n4\n"},
 	// ── Item 16: flexible array members ──────────────────────────────────
 	{name: "flex_array", want: "4\n100\n4\n"},
 	// ── Item 17: static local variables ──────────────────────────────────
@@ -348,10 +348,10 @@ var featureTests = []dockerTest{
 	{name: "cast_unsigned", want: "1\n"},
 	// assign_cross_width: narrowing (int→short/char, short→char) and widening
 	//   (char/short/uchar/ushort → int/long/short) assignments; truncation via load-time sign/zero ext
-	{name: "assign_cross_width", want: "-31072\n34464\n-96\n4464\n12\n-100\n-100\n-100\n200\n200\n-500\n60000\n"},
+	{name: "assign_cross_width", want: "-31072\n34464\n160\n4464\n12\n156\n156\n156\n200\n200\n-500\n60000\n"},
 	// cast_cross_width: (short), (unsigned short), (char), (unsigned char) casts from int/-1/etc.,
-	//   plus multi-step chains: (int)(short)N, (char)(short)N, (short)(char)N, (us)(char)(-100)
-	{name: "cast_cross_width", want: "-31072\n34464\n-96\n160\n-1\n65535\n255\n-31072\n-96\n44\n34464\n200\n65436\n"},
+	//   plus multi-step chains: (int)(short)N, (char)(short)N, (short)(char)N, (us)(char)(-100); char is unsigned
+	{name: "cast_cross_width", want: "-31072\n34464\n160\n160\n-1\n65535\n255\n-31072\n160\n44\n34464\n200\n156\n"},
 
 	// ── PRINTF-FEATURES item 5: struct return by value ────────────────────
 	// struct_ret_small: 1-field struct (≤8 bytes) returned in X0
@@ -397,11 +397,11 @@ var featureTests = []dockerTest{
 
 	// ── Tier 3 item 11: anonymous struct/union members ───────────────────
 	// anon_struct_basic: anonymous struct inside struct; fields accessed directly
-	// on outer; LP64 layout: a@0, anon@8(b@8,c@12), d@16; sizeof=24
-	{name: "anon_struct_basic", want: "1\n2\n3\n4\n24\n"},
+	// on outer; LP64 layout: a@0, anon@4(b@4,c@8), d@12; sizeof=16
+	{name: "anon_struct_basic", want: "1\n2\n3\n4\n16\n"},
 	// anon_union_basic: anonymous union inside struct; aliasing via overlapping
-	// fields; tag unaffected; sizeof=16
-	{name: "anon_union_basic", want: "7\n1000\n65\n833\n16\n"},
+	// fields; tag unaffected; sizeof=8
+	{name: "anon_union_basic", want: "7\n1000\n65\n833\n8\n"},
 	// anon_multi: two anonymous structs in one struct; -> access through pointer;
 	// LP64 layout: anon0@0(x@0,y@4), anon1@8(z@8,w@12); sizeof=16
 	{name: "anon_multi", want: "10\n20\n30\n40\n10\n30\n16\n"},
@@ -515,8 +515,8 @@ var featureTests = []dockerTest{
 	{name: "generic_basic", want: "1\n2\n3\n2\n"},
 	// attr_section: __attribute__((section)) parsed and ignored
 	{name: "attr_section", want: "77\n"},
-	// attr_aligned: __attribute__((aligned)) on struct parsed and ignored
-	{name: "attr_aligned", want: "10\n8\n"},
+	// attr_aligned: __attribute__((aligned)) on a struct raises its size
+	{name: "attr_aligned", want: "10\n16\n"},
 
 	// ── GCC compatibility TODO items ──────────────────────────────────────
 	// attr_alias: __attribute__((alias)) creates a link-time alias; both names

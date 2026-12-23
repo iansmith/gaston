@@ -434,7 +434,7 @@ state 20
 state 21
 	declaration_specifiers:  type_specifier.    (587)
 
-	.  reduce 587 (src line 1643)
+	.  reduce 587 (src line 1639)
 
 
 state 22
@@ -922,7 +922,7 @@ state 54
 	'-'  shift 164
 	'~'  shift 165
 	'!'  shift 166
-	.  reduce 379 (src line 977)
+	.  reduce 379 (src line 975)
 
 	postfix_expr  goto 158
 	expression  goto 154
@@ -1069,19 +1069,19 @@ state 61
 state 62
 	declaration_specifiers:  declaration_specifiers INLINE_KW.    (601)
 
-	.  reduce 601 (src line 1677)
+	.  reduce 601 (src line 1673)
 
 
 state 63
 	gd_fun_declarator:  named_fun_declarator.    (682)
 
-	.  reduce 682 (src line 1922)
+	.  reduce 682 (src line 1918)
 
 
 state 64
 	gd_init_declarator_list:  gd_init_declarator.    (666)
 
-	.  reduce 666 (src line 1884)
+	.  reduce 666 (src line 1880)
 
 
 state 65
@@ -1095,7 +1095,7 @@ state 65
 
 	'('  shift 211
 	'['  shift 210
-	.  reduce 644 (src line 1826)
+	.  reduce 644 (src line 1822)
 
 
 state 66
@@ -1142,7 +1142,7 @@ state 68
 	gd_init_declarator:  gd_declarator.'=' '{' '}' 
 
 	'='  shift 217
-	.  reduce 661 (src line 1871)
+	.  reduce 661 (src line 1867)
 
 
 69: shift/reduce conflict (shift 218(0), red'n 640(0)) on CONST
@@ -1154,7 +1154,7 @@ state 69
 
 	CONST  shift 218
 	'*'  shift 69
-	.  reduce 640 (src line 1815)
+	.  reduce 640 (src line 1811)
 
 	gd_pointer  goto 219
 
@@ -1336,7 +1336,7 @@ state 78
 state 79
 	declaration_specifiers:  STATIC type_specifier.    (588)
 
-	.  reduce 588 (src line 1649)
+	.  reduce 588 (src line 1645)
 
 
 state 80
@@ -1419,7 +1419,7 @@ state 83
 state 84
 	declaration_specifiers:  EXTERN type_specifier.    (589)
 
-	.  reduce 589 (src line 1651)
+	.  reduce 589 (src line 1647)
 
 
 state 85
@@ -1492,7 +1492,7 @@ state 88
 state 89
 	declaration_specifiers:  INLINE_KW type_specifier.    (592)
 
-	.  reduce 592 (src line 1658)
+	.  reduce 592 (src line 1654)
 
 
 state 90
@@ -1573,7 +1573,7 @@ state 93
 state 94
 	declaration_specifiers:  CONST type_specifier.    (602)
 
-	.  reduce 602 (src line 1680)
+	.  reduce 602 (src line 1676)
 
 
 state 95
@@ -1818,7 +1818,7 @@ state 118
 	gd_declarator:  ID.'[' ']' '[' const_int_expr ']' 
 
 	'['  shift 210
-	.  reduce 644 (src line 1826)
+	.  reduce 644 (src line 1822)
 
 
 state 119
@@ -2012,7 +2012,7 @@ state 133
 state 134
 	field_list:  field.    (535)
 
-	.  reduce 535 (src line 1456)
+	.  reduce 535 (src line 1454)
 
 
 state 135
@@ -2271,7 +2271,7 @@ state 149
 state 150
 	enum_list:  enum_member.    (396)
 
-	.  reduce 396 (src line 1025)
+	.  reduce 396 (src line 1023)
 
 
 state 151
@@ -2279,7 +2279,7 @@ state 151
 	enum_member:  ID.'=' const_int_expr 
 
 	'='  shift 317
-	.  reduce 397 (src line 1029)
+	.  reduce 397 (src line 1027)
 
 
 state 152
@@ -2294,19 +2294,19 @@ state 153
 	arg_list:  arg_list.',' expression 
 
 	','  shift 319
-	.  reduce 378 (src line 975)
+	.  reduce 378 (src line 973)
 
 
 state 154
 	arg_list:  expression.    (381)
 
-	.  reduce 381 (src line 983)
+	.  reduce 381 (src line 981)
 
 
 state 155
 	expression:  ternary_expression.    (342)
 
-	.  reduce 342 (src line 897)
+	.  reduce 342 (src line 895)
 
 
 state 156
@@ -2325,7 +2325,7 @@ state 156
 	SHLEQ  shift 330
 	SHREQ  shift 331
 	'='  shift 320
-	.  reduce 310 (src line 825)
+	.  reduce 310 (src line 823)
 
 	assignop  goto 321
 
@@ -2336,7 +2336,7 @@ state 157
 
 	OROR  shift 332
 	QUESTION  shift 333
-	.  reduce 340 (src line 891)
+	.  reduce 340 (src line 889)
 
 
 state 158
@@ -2354,7 +2354,7 @@ state 158
 	'('  shift 335
 	'.'  shift 337
 	'['  shift 334
-	.  reduce 296 (src line 806)
+	.  reduce 296 (src line 804)
 
 
 state 159
@@ -2657,13 +2657,13 @@ state 170
 	logical_or_expression:  logical_and_expression.    (338)
 
 	ANDAND  shift 354
-	.  reduce 338 (src line 885)
+	.  reduce 338 (src line 883)
 
 
 state 171
 	postfix_expr:  primary_expr.    (286)
 
-	.  reduce 286 (src line 782)
+	.  reduce 286 (src line 780)
 
 
 state 172
@@ -2738,37 +2738,37 @@ state 173
 	logical_and_expression:  bitor_expression.    (336)
 
 	'|'  shift 364
-	.  reduce 336 (src line 879)
+	.  reduce 336 (src line 877)
 
 
 state 174
 	primary_expr:  ID.    (277)
 
-	.  reduce 277 (src line 766)
+	.  reduce 277 (src line 764)
 
 
 state 175
 	primary_expr:  NUM.    (278)
 
-	.  reduce 278 (src line 768)
+	.  reduce 278 (src line 766)
 
 
 state 176
 	primary_expr:  FNUM.    (279)
 
-	.  reduce 279 (src line 769)
+	.  reduce 279 (src line 767)
 
 
 state 177
 	primary_expr:  CHAR_LIT.    (280)
 
-	.  reduce 280 (src line 770)
+	.  reduce 280 (src line 768)
 
 
 state 178
 	primary_expr:  STRING_LIT.    (281)
 
-	.  reduce 281 (src line 771)
+	.  reduce 281 (src line 769)
 
 
 state 179
@@ -2790,7 +2790,7 @@ state 181
 	bitor_expression:  bitxor_expression.    (334)
 
 	'^'  shift 367
-	.  reduce 334 (src line 874)
+	.  reduce 334 (src line 872)
 
 
 state 182
@@ -2798,7 +2798,7 @@ state 182
 	bitxor_expression:  bitand_expression.    (332)
 
 	'&'  shift 368
-	.  reduce 332 (src line 869)
+	.  reduce 332 (src line 867)
 
 
 state 183
@@ -2808,7 +2808,7 @@ state 183
 
 	EQ  shift 369
 	NE  shift 370
-	.  reduce 330 (src line 864)
+	.  reduce 330 (src line 862)
 
 
 state 184
@@ -2822,7 +2822,7 @@ state 184
 	GE  shift 374
 	'<'  shift 371
 	'>'  shift 372
-	.  reduce 327 (src line 858)
+	.  reduce 327 (src line 856)
 
 
 state 185
@@ -2832,7 +2832,7 @@ state 185
 
 	LSHIFT  shift 375
 	RSHIFT  shift 376
-	.  reduce 322 (src line 850)
+	.  reduce 322 (src line 848)
 
 
 state 186
@@ -2842,7 +2842,7 @@ state 186
 
 	'+'  shift 377
 	'-'  shift 378
-	.  reduce 319 (src line 844)
+	.  reduce 319 (src line 842)
 
 
 state 187
@@ -2854,13 +2854,13 @@ state 187
 	'*'  shift 379
 	'/'  shift 380
 	'%'  shift 381
-	.  reduce 316 (src line 838)
+	.  reduce 316 (src line 836)
 
 
 state 188
 	term:  cast_expr.    (312)
 
-	.  reduce 312 (src line 831)
+	.  reduce 312 (src line 829)
 
 
 state 189
@@ -2875,13 +2875,13 @@ state 189
 state 190
 	const_int_expr:  ternary_expression.    (586)
 
-	.  reduce 586 (src line 1633)
+	.  reduce 586 (src line 1629)
 
 
 state 191
 	cast_expr:  unary_expr.    (310)
 
-	.  reduce 310 (src line 825)
+	.  reduce 310 (src line 823)
 
 
 state 192
@@ -2943,7 +2943,7 @@ state 199
 	compound_stmt:  '{'.block_item_list '}' 
 	block_item_list: .    (225)
 
-	.  reduce 225 (src line 580)
+	.  reduce 225 (src line 578)
 
 	block_item_list  goto 390
 
@@ -3124,7 +3124,7 @@ state 212
 
 	'('  shift 425
 	'['  shift 424
-	.  reduce 645 (src line 1829)
+	.  reduce 645 (src line 1825)
 
 
 state 213
@@ -3219,14 +3219,14 @@ state 218
 	gd_pointer:  '*' CONST.gd_pointer 
 
 	'*'  shift 69
-	.  reduce 641 (src line 1818)
+	.  reduce 641 (src line 1814)
 
 	gd_pointer  goto 434
 
 state 219
 	gd_pointer:  '*' gd_pointer.    (642)
 
-	.  reduce 642 (src line 1820)
+	.  reduce 642 (src line 1816)
 
 
 state 220
@@ -3504,7 +3504,7 @@ state 241
 state 242
 	declaration_specifiers:  STATIC CONST type_specifier.    (590)
 
-	.  reduce 590 (src line 1653)
+	.  reduce 590 (src line 1649)
 
 
 state 243
@@ -3534,7 +3534,7 @@ state 244
 state 245
 	declaration_specifiers:  STATIC INLINE_KW type_specifier.    (593)
 
-	.  reduce 593 (src line 1660)
+	.  reduce 593 (src line 1656)
 
 
 state 246
@@ -3635,7 +3635,7 @@ state 250
 state 251
 	declaration_specifiers:  EXTERN CONST type_specifier.    (591)
 
-	.  reduce 591 (src line 1655)
+	.  reduce 591 (src line 1651)
 
 
 state 252
@@ -3652,7 +3652,7 @@ state 252
 state 253
 	declaration_specifiers:  EXTERN INLINE_KW type_specifier.    (594)
 
-	.  reduce 594 (src line 1662)
+	.  reduce 594 (src line 1658)
 
 
 state 254
@@ -3696,7 +3696,7 @@ state 256
 state 257
 	declaration_specifiers:  INLINE_KW STATIC type_specifier.    (595)
 
-	.  reduce 595 (src line 1664)
+	.  reduce 595 (src line 1660)
 
 
 state 258
@@ -3724,13 +3724,13 @@ state 258
 state 259
 	declaration_specifiers:  INLINE_KW EXTERN type_specifier.    (596)
 
-	.  reduce 596 (src line 1666)
+	.  reduce 596 (src line 1662)
 
 
 state 260
 	declaration_specifiers:  INLINE_KW CONST type_specifier.    (599)
 
-	.  reduce 599 (src line 1672)
+	.  reduce 599 (src line 1668)
 
 
 state 261
@@ -3920,7 +3920,7 @@ state 281
 	gd_declarator:  gd_pointer ID.'[' ']' 
 
 	'['  shift 424
-	.  reduce 645 (src line 1829)
+	.  reduce 645 (src line 1825)
 
 
 state 282
@@ -4164,7 +4164,7 @@ state 292
 state 293
 	field_list:  field_list field.    (534)
 
-	.  reduce 534 (src line 1453)
+	.  reduce 534 (src line 1451)
 
 
 state 294
@@ -4180,7 +4180,7 @@ state 295
 	declaration_specifiers:  STRUCT '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 517
-	.  reduce 622 (src line 1741)
+	.  reduce 622 (src line 1737)
 
 
 state 296
@@ -4560,7 +4560,7 @@ state 313
 	declaration_specifiers:  UNION '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 547
-	.  reduce 634 (src line 1789)
+	.  reduce 634 (src line 1785)
 
 
 state 314
@@ -4585,7 +4585,7 @@ state 316
 	enum_list:  enum_list ','.    (395)
 
 	ID  shift 151
-	.  reduce 395 (src line 1023)
+	.  reduce 395 (src line 1021)
 
 	enum_member  goto 550
 
@@ -4763,61 +4763,61 @@ state 321
 state 322
 	assignop:  PLUSEQ.    (345)
 
-	.  reduce 345 (src line 905)
+	.  reduce 345 (src line 903)
 
 
 state 323
 	assignop:  MINUSEQ.    (346)
 
-	.  reduce 346 (src line 907)
+	.  reduce 346 (src line 905)
 
 
 state 324
 	assignop:  STAREQ.    (347)
 
-	.  reduce 347 (src line 908)
+	.  reduce 347 (src line 906)
 
 
 state 325
 	assignop:  DIVEQ.    (348)
 
-	.  reduce 348 (src line 909)
+	.  reduce 348 (src line 907)
 
 
 state 326
 	assignop:  MODEQ.    (349)
 
-	.  reduce 349 (src line 910)
+	.  reduce 349 (src line 908)
 
 
 state 327
 	assignop:  ANDEQ.    (350)
 
-	.  reduce 350 (src line 911)
+	.  reduce 350 (src line 909)
 
 
 state 328
 	assignop:  OREQ.    (351)
 
-	.  reduce 351 (src line 912)
+	.  reduce 351 (src line 910)
 
 
 state 329
 	assignop:  XOREQ.    (352)
 
-	.  reduce 352 (src line 913)
+	.  reduce 352 (src line 911)
 
 
 state 330
 	assignop:  SHLEQ.    (353)
 
-	.  reduce 353 (src line 914)
+	.  reduce 353 (src line 912)
 
 
 state 331
 	assignop:  SHREQ.    (354)
 
-	.  reduce 354 (src line 915)
+	.  reduce 354 (src line 913)
 
 
 state 332
@@ -4965,7 +4965,7 @@ state 335
 	'-'  shift 164
 	'~'  shift 165
 	'!'  shift 166
-	.  reduce 379 (src line 977)
+	.  reduce 379 (src line 975)
 
 	postfix_expr  goto 158
 	expression  goto 154
@@ -5007,19 +5007,19 @@ state 337
 state 338
 	postfix_expr:  postfix_expr INC.    (291)
 
-	.  reduce 291 (src line 793)
+	.  reduce 291 (src line 791)
 
 
 state 339
 	postfix_expr:  postfix_expr DEC.    (292)
 
-	.  reduce 292 (src line 795)
+	.  reduce 292 (src line 793)
 
 
 state 340
 	unary_expr:  INC unary_expr.    (297)
 
-	.  reduce 297 (src line 808)
+	.  reduce 297 (src line 806)
 
 
 state 341
@@ -5091,55 +5091,55 @@ state 341
 state 342
 	unary_expr:  DEC unary_expr.    (298)
 
-	.  reduce 298 (src line 809)
+	.  reduce 298 (src line 807)
 
 
 state 343
 	unary_expr:  '&' cast_expr.    (299)
 
-	.  reduce 299 (src line 810)
+	.  reduce 299 (src line 808)
 
 
 state 344
 	unary_expr:  '*' cast_expr.    (300)
 
-	.  reduce 300 (src line 811)
+	.  reduce 300 (src line 809)
 
 
 state 345
 	unary_expr:  '+' cast_expr.    (301)
 
-	.  reduce 301 (src line 812)
+	.  reduce 301 (src line 810)
 
 
 state 346
 	unary_expr:  '-' cast_expr.    (302)
 
-	.  reduce 302 (src line 813)
+	.  reduce 302 (src line 811)
 
 
 state 347
 	unary_expr:  '~' cast_expr.    (303)
 
-	.  reduce 303 (src line 814)
+	.  reduce 303 (src line 812)
 
 
 state 348
 	unary_expr:  '!' cast_expr.    (304)
 
-	.  reduce 304 (src line 815)
+	.  reduce 304 (src line 813)
 
 
 state 349
 	unary_expr:  ANDAND ID.    (305)
 
-	.  reduce 305 (src line 816)
+	.  reduce 305 (src line 814)
 
 
 state 350
 	unary_expr:  SIZEOF unary_expr.    (306)
 
-	.  reduce 306 (src line 817)
+	.  reduce 306 (src line 815)
 
 
 state 351
@@ -5212,7 +5212,7 @@ state 351
 state 352
 	unary_expr:  ALIGNOF unary_expr.    (308)
 
-	.  reduce 308 (src line 820)
+	.  reduce 308 (src line 818)
 
 
 state 353
@@ -5332,7 +5332,7 @@ state 356
 	primary_expr:  '(' '{'.block_item_list '}' ')' 
 	block_item_list: .    (225)
 
-	.  reduce 225 (src line 580)
+	.  reduce 225 (src line 578)
 
 	block_item_list  goto 570
 
@@ -5349,7 +5349,7 @@ state 357
 state 358
 	comma_expr:  expression.    (355)
 
-	.  reduce 355 (src line 918)
+	.  reduce 355 (src line 916)
 
 
 state 359
@@ -5359,7 +5359,7 @@ state 359
 	'('  shift 575
 	'['  shift 576
 	'*'  shift 69
-	.  reduce 357 (src line 925)
+	.  reduce 357 (src line 923)
 
 	abstract_declarator  goto 572
 	abstract_array  goto 574
@@ -5370,7 +5370,7 @@ state 360
 	type_name_base:  type_specifier.CONST 
 
 	CONST  shift 577
-	.  reduce 359 (src line 930)
+	.  reduce 359 (src line 928)
 
 
 state 361
@@ -6242,7 +6242,7 @@ state 400
 state 401
 	gd_init_declarator_list:  gd_init_declarator_list ',' gd_init_declarator.    (667)
 
-	.  reduce 667 (src line 1887)
+	.  reduce 667 (src line 1883)
 
 
 state 402
@@ -6258,7 +6258,7 @@ state 403
 	gd_declarator:  ID '[' ']'.'[' const_int_expr ']' 
 
 	'['  shift 645
-	.  reduce 648 (src line 1836)
+	.  reduce 648 (src line 1832)
 
 
 state 404
@@ -6650,7 +6650,7 @@ state 426
 
 	'('  shift 676
 	'['  shift 675
-	.  reduce 646 (src line 1831)
+	.  reduce 646 (src line 1827)
 
 
 state 427
@@ -6700,7 +6700,7 @@ state 431
 state 432
 	gd_init_declarator:  gd_declarator '=' expression.    (662)
 
-	.  reduce 662 (src line 1874)
+	.  reduce 662 (src line 1870)
 
 
 state 433
@@ -6759,7 +6759,7 @@ state 433
 state 434
 	gd_pointer:  '*' CONST gd_pointer.    (643)
 
-	.  reduce 643 (src line 1822)
+	.  reduce 643 (src line 1818)
 
 
 state 435
@@ -6819,7 +6819,7 @@ state 443
 state 444
 	typedef_declaration:  TYPEDEF type_specifier ID ';'.    (399)
 
-	.  reduce 399 (src line 1045)
+	.  reduce 399 (src line 1043)
 
 
 state 445
@@ -6843,7 +6843,7 @@ state 445
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 696
 	fp_param_type_list  goto 697
@@ -6894,7 +6894,7 @@ state 446
 state 447
 	typedef_declaration:  TYPEDEF type_specifier TYPENAME ';'.    (400)
 
-	.  reduce 400 (src line 1051)
+	.  reduce 400 (src line 1049)
 
 
 state 448
@@ -7152,13 +7152,13 @@ state 466
 state 467
 	typedef_declaration:  TYPEDEF ID ID ';'.    (415)
 
-	.  reduce 415 (src line 1127)
+	.  reduce 415 (src line 1125)
 
 
 state 468
 	typedef_declaration:  TYPEDEF ID TYPENAME ';'.    (416)
 
-	.  reduce 416 (src line 1132)
+	.  reduce 416 (src line 1130)
 
 
 state 469
@@ -7367,7 +7367,7 @@ state 480
 state 481
 	declaration_specifiers:  STATIC INLINE_KW CONST type_specifier.    (597)
 
-	.  reduce 597 (src line 1668)
+	.  reduce 597 (src line 1664)
 
 
 state 482
@@ -7512,7 +7512,7 @@ state 488
 state 489
 	declaration_specifiers:  EXTERN INLINE_KW CONST type_specifier.    (598)
 
-	.  reduce 598 (src line 1670)
+	.  reduce 598 (src line 1666)
 
 
 state 490
@@ -7553,7 +7553,7 @@ state 491
 state 492
 	declaration_specifiers:  INLINE_KW STATIC CONST type_specifier.    (600)
 
-	.  reduce 600 (src line 1674)
+	.  reduce 600 (src line 1670)
 
 
 state 493
@@ -7730,7 +7730,7 @@ state 505
 	gd_declarator:  gd_pointer CONST ID.'[' ']' 
 
 	'['  shift 675
-	.  reduce 646 (src line 1831)
+	.  reduce 646 (src line 1827)
 
 
 state 506
@@ -7836,7 +7836,7 @@ state 510
 
 	ATTR_PACKED  shift 763
 	';'  shift 762
-	.  reduce 603 (src line 1683)
+	.  reduce 603 (src line 1679)
 
 
 state 511
@@ -7934,7 +7934,7 @@ state 513
 state 514
 	declaration_specifiers:  STRUCT ATTR_PACKED '{' field_list '}'.    (623)
 
-	.  reduce 623 (src line 1745)
+	.  reduce 623 (src line 1741)
 
 
 state 515
@@ -8012,7 +8012,7 @@ state 516
 state 517
 	declaration_specifiers:  STRUCT '{' field_list '}' ATTR_PACKED.    (624)
 
-	.  reduce 624 (src line 1749)
+	.  reduce 624 (src line 1745)
 
 
 state 518
@@ -8032,7 +8032,7 @@ state 519
 state 520
 	field:  type_specifier ID ';'.    (539)
 
-	.  reduce 539 (src line 1481)
+	.  reduce 539 (src line 1479)
 
 
 state 521
@@ -8132,7 +8132,7 @@ state 523
 state 524
 	field:  type_specifier id_list ';'.    (542)
 
-	.  reduce 542 (src line 1490)
+	.  reduce 542 (src line 1488)
 
 
 state 525
@@ -8452,13 +8452,13 @@ state 545
 state 546
 	declaration_specifiers:  UNION ATTR_PACKED '{' field_list '}'.    (635)
 
-	.  reduce 635 (src line 1793)
+	.  reduce 635 (src line 1789)
 
 
 state 547
 	declaration_specifiers:  UNION '{' field_list '}' ATTR_PACKED.    (636)
 
-	.  reduce 636 (src line 1797)
+	.  reduce 636 (src line 1793)
 
 
 state 548
@@ -8471,19 +8471,19 @@ state 548
 state 549
 	enum_declaration:  ENUM '{' enum_list '}' ';'.    (392)
 
-	.  reduce 392 (src line 1013)
+	.  reduce 392 (src line 1011)
 
 
 state 550
 	enum_list:  enum_list ',' enum_member.    (394)
 
-	.  reduce 394 (src line 1020)
+	.  reduce 394 (src line 1018)
 
 
 state 551
 	enum_member:  ID '=' const_int_expr.    (398)
 
-	.  reduce 398 (src line 1037)
+	.  reduce 398 (src line 1035)
 
 
 state 552
@@ -8495,19 +8495,19 @@ state 552
 state 553
 	arg_list:  arg_list ',' expression.    (380)
 
-	.  reduce 380 (src line 980)
+	.  reduce 380 (src line 978)
 
 
 state 554
 	expression:  unary_expr '=' expression.    (343)
 
-	.  reduce 343 (src line 899)
+	.  reduce 343 (src line 897)
 
 
 state 555
 	expression:  unary_expr assignop expression.    (344)
 
-	.  reduce 344 (src line 901)
+	.  reduce 344 (src line 899)
 
 
 state 556
@@ -8515,7 +8515,7 @@ state 556
 	logical_or_expression:  logical_or_expression OROR logical_and_expression.    (339)
 
 	ANDAND  shift 354
-	.  reduce 339 (src line 887)
+	.  reduce 339 (src line 885)
 
 
 state 557
@@ -8546,25 +8546,25 @@ state 559
 state 560
 	postfix_expr:  postfix_expr ARROW member_name.    (289)
 
-	.  reduce 289 (src line 789)
+	.  reduce 289 (src line 787)
 
 
 state 561
 	member_name:  ID.    (372)
 
-	.  reduce 372 (src line 958)
+	.  reduce 372 (src line 956)
 
 
 state 562
 	member_name:  TYPENAME.    (373)
 
-	.  reduce 373 (src line 960)
+	.  reduce 373 (src line 958)
 
 
 state 563
 	postfix_expr:  postfix_expr '.' member_name.    (290)
 
-	.  reduce 290 (src line 791)
+	.  reduce 290 (src line 789)
 
 
 state 564
@@ -8601,13 +8601,13 @@ state 567
 	logical_and_expression:  logical_and_expression ANDAND bitor_expression.    (337)
 
 	'|'  shift 364
-	.  reduce 337 (src line 881)
+	.  reduce 337 (src line 879)
 
 
 state 568
 	primary_expr:  '(' comma_expr ')'.    (282)
 
-	.  reduce 282 (src line 772)
+	.  reduce 282 (src line 770)
 
 
 state 569
@@ -8807,7 +8807,7 @@ state 571
 state 572
 	type_name:  type_name_base abstract_declarator.    (358)
 
-	.  reduce 358 (src line 927)
+	.  reduce 358 (src line 925)
 
 
 state 573
@@ -8817,7 +8817,7 @@ state 573
 
 	'('  shift 818
 	'['  shift 576
-	.  reduce 364 (src line 940)
+	.  reduce 364 (src line 938)
 
 	abstract_array  goto 817
 
@@ -8826,7 +8826,7 @@ state 574
 	abstract_array:  abstract_array.'[' ternary_expression ']' 
 
 	'['  shift 819
-	.  reduce 366 (src line 943)
+	.  reduce 366 (src line 941)
 
 
 state 575
@@ -8882,13 +8882,13 @@ state 576
 state 577
 	type_name_base:  type_specifier CONST.    (361)
 
-	.  reduce 361 (src line 933)
+	.  reduce 361 (src line 931)
 
 
 state 578
 	type_name_base:  CONST type_specifier.    (360)
 
-	.  reduce 360 (src line 932)
+	.  reduce 360 (src line 930)
 
 
 state 579
@@ -8950,7 +8950,7 @@ state 581
 	bitor_expression:  bitor_expression '|' bitxor_expression.    (335)
 
 	'^'  shift 367
-	.  reduce 335 (src line 876)
+	.  reduce 335 (src line 874)
 
 
 state 582
@@ -8972,7 +8972,7 @@ state 584
 	bitxor_expression:  bitxor_expression '^' bitand_expression.    (333)
 
 	'&'  shift 368
-	.  reduce 333 (src line 871)
+	.  reduce 333 (src line 869)
 
 
 state 585
@@ -8982,7 +8982,7 @@ state 585
 
 	EQ  shift 369
 	NE  shift 370
-	.  reduce 331 (src line 866)
+	.  reduce 331 (src line 864)
 
 
 state 586
@@ -8996,7 +8996,7 @@ state 586
 	GE  shift 374
 	'<'  shift 371
 	'>'  shift 372
-	.  reduce 328 (src line 860)
+	.  reduce 328 (src line 858)
 
 
 state 587
@@ -9010,7 +9010,7 @@ state 587
 	GE  shift 374
 	'<'  shift 371
 	'>'  shift 372
-	.  reduce 329 (src line 861)
+	.  reduce 329 (src line 859)
 
 
 state 588
@@ -9020,7 +9020,7 @@ state 588
 
 	LSHIFT  shift 375
 	RSHIFT  shift 376
-	.  reduce 323 (src line 852)
+	.  reduce 323 (src line 850)
 
 
 state 589
@@ -9030,7 +9030,7 @@ state 589
 
 	LSHIFT  shift 375
 	RSHIFT  shift 376
-	.  reduce 324 (src line 853)
+	.  reduce 324 (src line 851)
 
 
 state 590
@@ -9040,7 +9040,7 @@ state 590
 
 	LSHIFT  shift 375
 	RSHIFT  shift 376
-	.  reduce 325 (src line 854)
+	.  reduce 325 (src line 852)
 
 
 state 591
@@ -9050,7 +9050,7 @@ state 591
 
 	LSHIFT  shift 375
 	RSHIFT  shift 376
-	.  reduce 326 (src line 855)
+	.  reduce 326 (src line 853)
 
 
 state 592
@@ -9060,7 +9060,7 @@ state 592
 
 	'+'  shift 377
 	'-'  shift 378
-	.  reduce 320 (src line 846)
+	.  reduce 320 (src line 844)
 
 
 state 593
@@ -9070,7 +9070,7 @@ state 593
 
 	'+'  shift 377
 	'-'  shift 378
-	.  reduce 321 (src line 847)
+	.  reduce 321 (src line 845)
 
 
 state 594
@@ -9082,7 +9082,7 @@ state 594
 	'*'  shift 379
 	'/'  shift 380
 	'%'  shift 381
-	.  reduce 317 (src line 840)
+	.  reduce 317 (src line 838)
 
 
 state 595
@@ -9094,25 +9094,25 @@ state 595
 	'*'  shift 379
 	'/'  shift 380
 	'%'  shift 381
-	.  reduce 318 (src line 841)
+	.  reduce 318 (src line 839)
 
 
 state 596
 	term:  term '*' cast_expr.    (313)
 
-	.  reduce 313 (src line 833)
+	.  reduce 313 (src line 831)
 
 
 state 597
 	term:  term '/' cast_expr.    (314)
 
-	.  reduce 314 (src line 834)
+	.  reduce 314 (src line 832)
 
 
 state 598
 	term:  term '%' cast_expr.    (315)
 
-	.  reduce 315 (src line 835)
+	.  reduce 315 (src line 833)
 
 
 state 599
@@ -9137,25 +9137,25 @@ state 601
 state 602
 	compound_stmt:  '{' block_item_list '}'.    (203)
 
-	.  reduce 203 (src line 513)
+	.  reduce 203 (src line 511)
 
 
 state 603
 	block_item_list:  block_item_list unlabeled_statement.    (204)
 
-	.  reduce 204 (src line 519)
+	.  reduce 204 (src line 517)
 
 
 state 604
 	block_item_list:  block_item_list label.    (205)
 
-	.  reduce 205 (src line 523)
+	.  reduce 205 (src line 521)
 
 
 state 605
 	block_item_list:  block_item_list var_declaration.    (206)
 
-	.  reduce 206 (src line 525)
+	.  reduce 206 (src line 523)
 
 
 state 606
@@ -9289,19 +9289,19 @@ state 611
 state 612
 	block_item_list:  block_item_list struct_declaration.    (218)
 
-	.  reduce 218 (src line 554)
+	.  reduce 218 (src line 552)
 
 
 state 613
 	block_item_list:  block_item_list union_declaration.    (219)
 
-	.  reduce 219 (src line 556)
+	.  reduce 219 (src line 554)
 
 
 state 614
 	block_item_list:  block_item_list typedef_declaration.    (220)
 
-	.  reduce 220 (src line 559)
+	.  reduce 220 (src line 557)
 
 
 state 615
@@ -9324,67 +9324,67 @@ state 616
 state 617
 	unlabeled_statement:  expression_stmt.    (248)
 
-	.  reduce 248 (src line 677)
+	.  reduce 248 (src line 675)
 
 
 state 618
 	unlabeled_statement:  compound_stmt.    (249)
 
-	.  reduce 249 (src line 679)
+	.  reduce 249 (src line 677)
 
 
 state 619
 	unlabeled_statement:  selection_stmt.    (250)
 
-	.  reduce 250 (src line 680)
+	.  reduce 250 (src line 678)
 
 
 state 620
 	unlabeled_statement:  iteration_stmt.    (251)
 
-	.  reduce 251 (src line 681)
+	.  reduce 251 (src line 679)
 
 
 state 621
 	unlabeled_statement:  for_stmt.    (252)
 
-	.  reduce 252 (src line 682)
+	.  reduce 252 (src line 680)
 
 
 state 622
 	unlabeled_statement:  do_while_stmt.    (253)
 
-	.  reduce 253 (src line 683)
+	.  reduce 253 (src line 681)
 
 
 state 623
 	unlabeled_statement:  switch_stmt.    (254)
 
-	.  reduce 254 (src line 684)
+	.  reduce 254 (src line 682)
 
 
 state 624
 	unlabeled_statement:  return_stmt.    (255)
 
-	.  reduce 255 (src line 685)
+	.  reduce 255 (src line 683)
 
 
 state 625
 	unlabeled_statement:  break_stmt.    (256)
 
-	.  reduce 256 (src line 686)
+	.  reduce 256 (src line 684)
 
 
 state 626
 	unlabeled_statement:  continue_stmt.    (257)
 
-	.  reduce 257 (src line 687)
+	.  reduce 257 (src line 685)
 
 
 state 627
 	unlabeled_statement:  goto_stmt.    (258)
 
-	.  reduce 258 (src line 688)
+	.  reduce 258 (src line 686)
 
 
 state 628
@@ -9392,7 +9392,7 @@ state 628
 	primary_expr:  ID.    (277)
 
 	':'  shift 841
-	.  reduce 277 (src line 766)
+	.  reduce 277 (src line 764)
 
 
 state 629
@@ -9454,7 +9454,7 @@ state 631
 state 632
 	expression_stmt:  ';'.    (260)
 
-	.  reduce 260 (src line 693)
+	.  reduce 260 (src line 691)
 
 
 state 633
@@ -9643,7 +9643,7 @@ state 644
 	gd_declarator:  ID '[' ternary_expression ']'.'[' const_int_expr ']' 
 
 	'['  shift 858
-	.  reduce 647 (src line 1834)
+	.  reduce 647 (src line 1830)
 
 
 state 645
@@ -9690,7 +9690,7 @@ state 645
 state 646
 	named_fun_declarator:  ID '(' params ')'.    (683)
 
-	.  reduce 683 (src line 1927)
+	.  reduce 683 (src line 1923)
 
 
 state 647
@@ -9832,8 +9832,8 @@ state 653
 	param:  STRUCT ID.ID '[' STATIC param_bound ']' 
 
 	ID  shift 871
-	')'  reduce 197 (src line 493)
-	','  reduce 197 (src line 493)
+	')'  reduce 197 (src line 491)
+	','  reduce 197 (src line 491)
 	'*'  shift 872
 	.  reduce 107 (src line 315)
 
@@ -9869,7 +9869,7 @@ state 655
 
 	ID  shift 875
 	'*'  shift 874
-	.  reduce 194 (src line 485)
+	.  reduce 194 (src line 483)
 
 
 state 656
@@ -10030,8 +10030,8 @@ state 670
 	type_specifier:  UNION ID.    (108)
 	param:  UNION ID.    (198)
 
-	')'  reduce 198 (src line 495)
-	','  reduce 198 (src line 495)
+	')'  reduce 198 (src line 493)
+	','  reduce 198 (src line 493)
 	.  reduce 108 (src line 317)
 
 
@@ -10045,7 +10045,7 @@ state 671
 state 672
 	gd_declarator:  gd_pointer ID '[' ']'.    (652)
 
-	.  reduce 652 (src line 1844)
+	.  reduce 652 (src line 1840)
 
 
 state 673
@@ -10285,7 +10285,7 @@ state 685
 state 686
 	gd_init_declarator:  gd_declarator '=' '{' '}'.    (665)
 
-	.  reduce 665 (src line 1880)
+	.  reduce 665 (src line 1876)
 
 
 state 687
@@ -10445,13 +10445,13 @@ state 697
 	fp_param_type_list:  fp_param_type_list.',' ELLIPSIS 
 
 	','  shift 907
-	.  reduce 491 (src line 1394)
+	.  reduce 491 (src line 1392)
 
 
 state 698
 	fp_param_type_list:  fp_param_type.    (495)
 
-	.  reduce 495 (src line 1404)
+	.  reduce 495 (src line 1402)
 
 
 state 699
@@ -10474,7 +10474,7 @@ state 699
 	CONST  shift 910
 	'['  shift 911
 	'*'  shift 908
-	.  reduce 496 (src line 1408)
+	.  reduce 496 (src line 1406)
 
 
 state 700
@@ -10559,13 +10559,13 @@ state 705
 state 706
 	typedef_declaration:  TYPEDEF type_specifier '*' ID ';'.    (401)
 
-	.  reduce 401 (src line 1056)
+	.  reduce 401 (src line 1054)
 
 
 state 707
 	typedef_declaration:  TYPEDEF type_specifier '*' TYPENAME ';'.    (402)
 
-	.  reduce 402 (src line 1061)
+	.  reduce 402 (src line 1059)
 
 
 state 708
@@ -10606,13 +10606,13 @@ state 712
 state 713
 	typedef_declaration:  TYPEDEF CONST type_specifier ID ';'.    (405)
 
-	.  reduce 405 (src line 1076)
+	.  reduce 405 (src line 1074)
 
 
 state 714
 	typedef_declaration:  TYPEDEF CONST type_specifier TYPENAME ';'.    (406)
 
-	.  reduce 406 (src line 1081)
+	.  reduce 406 (src line 1079)
 
 
 state 715
@@ -10655,7 +10655,7 @@ state 719
 state 720
 	typedef_declaration:  TYPEDEF STRUCT ID ID ';'.    (411)
 
-	.  reduce 411 (src line 1106)
+	.  reduce 411 (src line 1104)
 
 
 state 721
@@ -10702,7 +10702,7 @@ state 721
 state 722
 	typedef_declaration:  TYPEDEF STRUCT ID TYPENAME ';'.    (412)
 
-	.  reduce 412 (src line 1111)
+	.  reduce 412 (src line 1109)
 
 
 state 723
@@ -10892,7 +10892,7 @@ state 730
 state 731
 	typedef_declaration:  TYPEDEF ID '*' ID ';'.    (417)
 
-	.  reduce 417 (src line 1137)
+	.  reduce 417 (src line 1135)
 
 
 state 732
@@ -11256,13 +11256,13 @@ state 747
 	declaration_specifiers:  STATIC STRUCT '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 956
-	.  reduce 625 (src line 1753)
+	.  reduce 625 (src line 1749)
 
 
 state 748
 	declaration_specifiers:  STATIC UNION '{' field_list '}'.    (637)
 
-	.  reduce 637 (src line 1801)
+	.  reduce 637 (src line 1797)
 
 
 state 749
@@ -11451,13 +11451,13 @@ state 756
 	declaration_specifiers:  CONST STRUCT '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 964
-	.  reduce 631 (src line 1777)
+	.  reduce 631 (src line 1773)
 
 
 state 757
 	declaration_specifiers:  CONST UNION '{' field_list '}'.    (639)
 
-	.  reduce 639 (src line 1809)
+	.  reduce 639 (src line 1805)
 
 
 state 758
@@ -11471,7 +11471,7 @@ state 759
 	declaration_specifiers:  STRUCT ID '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 965
-	.  reduce 603 (src line 1683)
+	.  reduce 603 (src line 1679)
 
 
 state 760
@@ -11537,7 +11537,7 @@ state 761
 state 762
 	struct_declaration:  STRUCT ID '{' field_list '}' ';'.    (382)
 
-	.  reduce 382 (src line 987)
+	.  reduce 382 (src line 985)
 
 
 state 763
@@ -11545,7 +11545,7 @@ state 763
 	declaration_specifiers:  STRUCT ID '{' field_list '}' ATTR_PACKED.    (606)
 
 	';'  shift 968
-	.  reduce 606 (src line 1692)
+	.  reduce 606 (src line 1688)
 
 
 state 764
@@ -11553,7 +11553,7 @@ state 764
 	declaration_specifiers:  STRUCT ID ATTR_PACKED '{' field_list '}'.    (605)
 
 	';'  shift 969
-	.  reduce 605 (src line 1689)
+	.  reduce 605 (src line 1685)
 
 
 state 765
@@ -11568,7 +11568,7 @@ state 766
 	declaration_specifiers:  STRUCT ATTR_PACKED ID '{' field_list '}'.    (604)
 
 	';'  shift 971
-	.  reduce 604 (src line 1686)
+	.  reduce 604 (src line 1682)
 
 
 state 767
@@ -11597,7 +11597,7 @@ state 769
 state 770
 	id_list:  ID ',' ID.    (229)
 
-	.  reduce 229 (src line 592)
+	.  reduce 229 (src line 590)
 
 
 state 771
@@ -11629,19 +11629,19 @@ state 774
 
 	'='  shift 980
 	'['  shift 979
-	.  reduce 226 (src line 584)
+	.  reduce 226 (src line 582)
 
 
 state 775
 	field:  type_specifier ':' const_int_expr ';'.    (544)
 
-	.  reduce 544 (src line 1499)
+	.  reduce 544 (src line 1497)
 
 
 state 776
 	field:  type_specifier '*' ID ';'.    (548)
 
-	.  reduce 548 (src line 1507)
+	.  reduce 548 (src line 1505)
 
 
 state 777
@@ -11720,7 +11720,7 @@ state 781
 state 782
 	field:  ALIGNAS_SPEC type_specifier ID ';'.    (540)
 
-	.  reduce 540 (src line 1485)
+	.  reduce 540 (src line 1483)
 
 
 state 783
@@ -11792,7 +11792,7 @@ state 786
 state 787
 	field:  STRUCT ID ID ';'.    (569)
 
-	.  reduce 569 (src line 1550)
+	.  reduce 569 (src line 1548)
 
 
 state 788
@@ -11881,7 +11881,7 @@ state 790
 state 791
 	field:  CONST type_specifier ID ';'.    (554)
 
-	.  reduce 554 (src line 1519)
+	.  reduce 554 (src line 1517)
 
 
 state 792
@@ -11988,7 +11988,7 @@ state 797
 state 798
 	field:  UNION ID ID ';'.    (571)
 
-	.  reduce 571 (src line 1554)
+	.  reduce 571 (src line 1552)
 
 
 state 799
@@ -12042,7 +12042,7 @@ state 801
 state 802
 	union_declaration:  UNION ID '{' field_list '}' ';'.    (388)
 
-	.  reduce 388 (src line 1002)
+	.  reduce 388 (src line 1000)
 
 
 state 803
@@ -12069,7 +12069,7 @@ state 805
 state 806
 	enum_declaration:  ENUM ID '{' enum_list '}' ';'.    (393)
 
-	.  reduce 393 (src line 1016)
+	.  reduce 393 (src line 1014)
 
 
 state 807
@@ -12115,13 +12115,13 @@ state 807
 state 808
 	postfix_expr:  postfix_expr '[' comma_expr ']'.    (287)
 
-	.  reduce 287 (src line 785)
+	.  reduce 287 (src line 783)
 
 
 state 809
 	postfix_expr:  postfix_expr '(' args ')'.    (288)
 
-	.  reduce 288 (src line 787)
+	.  reduce 288 (src line 785)
 
 
 state 810
@@ -12140,7 +12140,7 @@ state 811
 	unary_expr:  SIZEOF '(' type_name ')'.    (307)
 
 	'{'  shift 815
-	.  reduce 307 (src line 818)
+	.  reduce 307 (src line 816)
 
 
 state 812
@@ -12150,13 +12150,13 @@ state 812
 	unary_expr:  ALIGNOF '(' type_name ')'.    (309)
 
 	'{'  shift 815
-	.  reduce 309 (src line 821)
+	.  reduce 309 (src line 819)
 
 
 state 813
 	comma_expr:  comma_expr ',' expression.    (356)
 
-	.  reduce 356 (src line 920)
+	.  reduce 356 (src line 918)
 
 
 state 814
@@ -12222,7 +12222,7 @@ state 815
 state 816
 	cast_expr:  '(' type_name ')' cast_expr.    (311)
 
-	.  reduce 311 (src line 827)
+	.  reduce 311 (src line 825)
 
 
 state 817
@@ -12230,7 +12230,7 @@ state 817
 	abstract_array:  abstract_array.'[' ternary_expression ']' 
 
 	'['  shift 819
-	.  reduce 365 (src line 942)
+	.  reduce 365 (src line 940)
 
 
 state 818
@@ -12291,7 +12291,7 @@ state 820
 state 821
 	abstract_array:  '[' ']'.    (369)
 
-	.  reduce 369 (src line 951)
+	.  reduce 369 (src line 949)
 
 
 state 822
@@ -12421,13 +12421,13 @@ state 827
 state 828
 	block_item_list:  block_item_list ALIGNAS_SPEC var_declaration.    (207)
 
-	.  reduce 207 (src line 528)
+	.  reduce 207 (src line 526)
 
 
 state 829
 	block_item_list:  block_item_list ATTR_ALIGNED var_declaration.    (208)
 
-	.  reduce 208 (src line 531)
+	.  reduce 208 (src line 529)
 
 
 state 830
@@ -12453,7 +12453,7 @@ state 831
 
 	'('  shift 1033
 	'['  shift 210
-	.  reduce 644 (src line 1826)
+	.  reduce 644 (src line 1822)
 
 
 state 832
@@ -12558,7 +12558,7 @@ state 838
 	'-'  shift 164
 	'~'  shift 165
 	'!'  shift 166
-	.  reduce 379 (src line 977)
+	.  reduce 379 (src line 975)
 
 	postfix_expr  goto 158
 	expression  goto 154
@@ -12582,7 +12582,7 @@ state 838
 state 839
 	block_item_list:  block_item_list ASM_KW ';'.    (222)
 
-	.  reduce 222 (src line 564)
+	.  reduce 222 (src line 562)
 
 
 state 840
@@ -12630,7 +12630,7 @@ state 840
 state 841
 	label:  ID ':'.    (245)
 
-	.  reduce 245 (src line 670)
+	.  reduce 245 (src line 668)
 
 
 state 842
@@ -12643,13 +12643,13 @@ state 842
 state 843
 	label:  DEFAULT ':'.    (247)
 
-	.  reduce 247 (src line 674)
+	.  reduce 247 (src line 672)
 
 
 state 844
 	expression_stmt:  comma_expr ';'.    (259)
 
-	.  reduce 259 (src line 691)
+	.  reduce 259 (src line 689)
 
 
 state 845
@@ -12780,7 +12780,7 @@ state 847
 	'-'  shift 164
 	'~'  shift 165
 	'!'  shift 166
-	.  reduce 274 (src line 753)
+	.  reduce 274 (src line 751)
 
 	var_declaration  goto 1050
 	for_declaration  goto 1048
@@ -12815,7 +12815,7 @@ state 848
 state 849
 	statement:  unlabeled_statement.    (243)
 
-	.  reduce 243 (src line 663)
+	.  reduce 243 (src line 661)
 
 
 state 850
@@ -12932,7 +12932,7 @@ state 851
 state 852
 	return_stmt:  RETURN ';'.    (275)
 
-	.  reduce 275 (src line 756)
+	.  reduce 275 (src line 754)
 
 
 state 853
@@ -12947,13 +12947,13 @@ state 853
 state 854
 	break_stmt:  BREAK ';'.    (271)
 
-	.  reduce 271 (src line 741)
+	.  reduce 271 (src line 739)
 
 
 state 855
 	continue_stmt:  CONTINUE ';'.    (272)
 
-	.  reduce 272 (src line 746)
+	.  reduce 272 (src line 744)
 
 
 state 856
@@ -13180,7 +13180,7 @@ state 869
 state 870
 	param:  type_specifier '[' ']'.    (192)
 
-	.  reduce 192 (src line 480)
+	.  reduce 192 (src line 478)
 
 
 state 871
@@ -13250,7 +13250,7 @@ state 874
 state 875
 	param:  CONST type_specifier ID.    (193)
 
-	.  reduce 193 (src line 483)
+	.  reduce 193 (src line 481)
 
 
 state 876
@@ -13316,13 +13316,13 @@ state 879
 state 880
 	gd_declarator:  gd_pointer ID '[' ternary_expression ']'.    (651)
 
-	.  reduce 651 (src line 1842)
+	.  reduce 651 (src line 1838)
 
 
 state 881
 	named_fun_declarator:  gd_pointer ID '(' params ')'.    (685)
 
-	.  reduce 685 (src line 1933)
+	.  reduce 685 (src line 1929)
 
 
 state 882
@@ -13363,7 +13363,7 @@ state 883
 state 884
 	gd_declarator:  gd_pointer CONST ID '[' ']'.    (654)
 
-	.  reduce 654 (src line 1848)
+	.  reduce 654 (src line 1844)
 
 
 state 885
@@ -13433,7 +13433,7 @@ state 888
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1094
 	fp_param_type_list  goto 697
@@ -13596,7 +13596,7 @@ state 898
 state 899
 	gd_init_declarator:  gd_declarator '=' '{' init_list '}'.    (663)
 
-	.  reduce 663 (src line 1876)
+	.  reduce 663 (src line 1872)
 
 
 state 900
@@ -13723,13 +13723,13 @@ state 908
 	ID  shift 1113
 	CONST  shift 1115
 	'*'  shift 1114
-	.  reduce 497 (src line 1410)
+	.  reduce 497 (src line 1408)
 
 
 state 909
 	fp_param_type:  type_specifier ID.    (498)
 
-	.  reduce 498 (src line 1411)
+	.  reduce 498 (src line 1409)
 
 
 state 910
@@ -13811,7 +13811,7 @@ state 913
 
 	ID  shift 1121
 	'*'  shift 1120
-	.  reduce 513 (src line 1426)
+	.  reduce 513 (src line 1424)
 
 
 state 914
@@ -13844,7 +13844,7 @@ state 916
 	fp_param_type:  ID '*'.ID 
 
 	ID  shift 1124
-	.  reduce 532 (src line 1449)
+	.  reduce 532 (src line 1447)
 
 
 state 917
@@ -13864,13 +13864,13 @@ state 918
 state 919
 	typedef_declaration:  TYPEDEF type_specifier '*' '*' ID ';'.    (403)
 
-	.  reduce 403 (src line 1066)
+	.  reduce 403 (src line 1064)
 
 
 state 920
 	typedef_declaration:  TYPEDEF type_specifier '*' '*' TYPENAME ';'.    (404)
 
-	.  reduce 404 (src line 1071)
+	.  reduce 404 (src line 1069)
 
 
 state 921
@@ -13908,7 +13908,7 @@ state 923
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1129
 	fp_param_type_list  goto 697
@@ -13918,13 +13918,13 @@ state 923
 state 924
 	typedef_declaration:  TYPEDEF CONST type_specifier '*' ID ';'.    (407)
 
-	.  reduce 407 (src line 1086)
+	.  reduce 407 (src line 1084)
 
 
 state 925
 	typedef_declaration:  TYPEDEF CONST type_specifier '*' TYPENAME ';'.    (408)
 
-	.  reduce 408 (src line 1091)
+	.  reduce 408 (src line 1089)
 
 
 state 926
@@ -13972,13 +13972,13 @@ state 931
 state 932
 	typedef_declaration:  TYPEDEF STRUCT ID '*' ID ';'.    (413)
 
-	.  reduce 413 (src line 1116)
+	.  reduce 413 (src line 1114)
 
 
 state 933
 	typedef_declaration:  TYPEDEF STRUCT ID '*' TYPENAME ';'.    (414)
 
-	.  reduce 414 (src line 1121)
+	.  reduce 414 (src line 1119)
 
 
 state 934
@@ -14280,13 +14280,13 @@ state 951
 	declaration_specifiers:  STATIC CONST STRUCT '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 1158
-	.  reduce 628 (src line 1765)
+	.  reduce 628 (src line 1761)
 
 
 state 952
 	declaration_specifiers:  STATIC CONST UNION '{' field_list '}'.    (638)
 
-	.  reduce 638 (src line 1805)
+	.  reduce 638 (src line 1801)
 
 
 state 953
@@ -14294,7 +14294,7 @@ state 953
 	declaration_specifiers:  STATIC STRUCT ID '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 1159
-	.  reduce 607 (src line 1695)
+	.  reduce 607 (src line 1691)
 
 
 state 954
@@ -14330,13 +14330,13 @@ state 954
 state 955
 	declaration_specifiers:  STATIC STRUCT ATTR_PACKED '{' field_list '}'.    (626)
 
-	.  reduce 626 (src line 1757)
+	.  reduce 626 (src line 1753)
 
 
 state 956
 	declaration_specifiers:  STATIC STRUCT '{' field_list '}' ATTR_PACKED.    (627)
 
-	.  reduce 627 (src line 1761)
+	.  reduce 627 (src line 1757)
 
 
 state 957
@@ -14402,7 +14402,7 @@ state 959
 	declaration_specifiers:  EXTERN STRUCT ID '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 1163
-	.  reduce 613 (src line 1713)
+	.  reduce 613 (src line 1709)
 
 
 state 960
@@ -14440,7 +14440,7 @@ state 961
 	declaration_specifiers:  CONST STRUCT ID '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 1165
-	.  reduce 619 (src line 1731)
+	.  reduce 619 (src line 1727)
 
 
 state 962
@@ -14476,61 +14476,61 @@ state 962
 state 963
 	declaration_specifiers:  CONST STRUCT ATTR_PACKED '{' field_list '}'.    (632)
 
-	.  reduce 632 (src line 1781)
+	.  reduce 632 (src line 1777)
 
 
 state 964
 	declaration_specifiers:  CONST STRUCT '{' field_list '}' ATTR_PACKED.    (633)
 
-	.  reduce 633 (src line 1785)
+	.  reduce 633 (src line 1781)
 
 
 state 965
 	declaration_specifiers:  STRUCT ID '{' field_list '}' ATTR_PACKED.    (606)
 
-	.  reduce 606 (src line 1692)
+	.  reduce 606 (src line 1688)
 
 
 state 966
 	declaration_specifiers:  STRUCT ID ATTR_PACKED '{' field_list '}'.    (605)
 
-	.  reduce 605 (src line 1689)
+	.  reduce 605 (src line 1685)
 
 
 state 967
 	declaration_specifiers:  STRUCT ATTR_PACKED ID '{' field_list '}'.    (604)
 
-	.  reduce 604 (src line 1686)
+	.  reduce 604 (src line 1682)
 
 
 state 968
 	struct_declaration:  STRUCT ID '{' field_list '}' ATTR_PACKED ';'.    (385)
 
-	.  reduce 385 (src line 994)
+	.  reduce 385 (src line 992)
 
 
 state 969
 	struct_declaration:  STRUCT ID ATTR_PACKED '{' field_list '}' ';'.    (384)
 
-	.  reduce 384 (src line 992)
+	.  reduce 384 (src line 990)
 
 
 state 970
 	struct_declaration:  STRUCT ID ATTR_ALIGNED '{' field_list '}' ';'.    (387)
 
-	.  reduce 387 (src line 998)
+	.  reduce 387 (src line 996)
 
 
 state 971
 	struct_declaration:  STRUCT ATTR_PACKED ID '{' field_list '}' ';'.    (383)
 
-	.  reduce 383 (src line 990)
+	.  reduce 383 (src line 988)
 
 
 state 972
 	struct_declaration:  STRUCT ATTR_ALIGNED ID '{' field_list '}' ';'.    (386)
 
-	.  reduce 386 (src line 996)
+	.  reduce 386 (src line 994)
 
 
 state 973
@@ -14557,7 +14557,7 @@ state 975
 state 976
 	field:  type_specifier ID ':' const_int_expr ';'.    (543)
 
-	.  reduce 543 (src line 1492)
+	.  reduce 543 (src line 1490)
 
 
 state 977
@@ -14572,7 +14572,7 @@ state 977
 state 978
 	field:  type_specifier ID '[' ']' ';'.    (547)
 
-	.  reduce 547 (src line 1505)
+	.  reduce 547 (src line 1503)
 
 
 state 979
@@ -14684,7 +14684,7 @@ state 983
 state 984
 	field:  type_specifier '*' '*' ID ';'.    (550)
 
-	.  reduce 550 (src line 1511)
+	.  reduce 550 (src line 1509)
 
 
 state 985
@@ -14793,7 +14793,7 @@ state 989
 state 990
 	field:  STRUCT ID '*' ID ';'.    (565)
 
-	.  reduce 565 (src line 1542)
+	.  reduce 565 (src line 1540)
 
 
 state 991
@@ -14839,7 +14839,7 @@ state 995
 state 996
 	field:  STRUCT '{' field_list '}' ';'.    (573)
 
-	.  reduce 573 (src line 1558)
+	.  reduce 573 (src line 1556)
 
 
 state 997
@@ -14861,7 +14861,7 @@ state 998
 state 999
 	field:  CONST type_specifier '*' ID ';'.    (555)
 
-	.  reduce 555 (src line 1521)
+	.  reduce 555 (src line 1519)
 
 
 state 1000
@@ -14969,7 +14969,7 @@ state 1005
 state 1006
 	field:  UNION ID '*' ID ';'.    (572)
 
-	.  reduce 572 (src line 1556)
+	.  reduce 572 (src line 1554)
 
 
 state 1007
@@ -14984,7 +14984,7 @@ state 1007
 state 1008
 	field:  UNION '{' field_list '}' ';'.    (574)
 
-	.  reduce 574 (src line 1563)
+	.  reduce 574 (src line 1561)
 
 
 state 1009
@@ -14999,31 +14999,31 @@ state 1009
 state 1010
 	union_declaration:  UNION ID '{' field_list '}' ATTR_PACKED ';'.    (391)
 
-	.  reduce 391 (src line 1009)
+	.  reduce 391 (src line 1007)
 
 
 state 1011
 	union_declaration:  UNION ID ATTR_PACKED '{' field_list '}' ';'.    (390)
 
-	.  reduce 390 (src line 1007)
+	.  reduce 390 (src line 1005)
 
 
 state 1012
 	union_declaration:  UNION ATTR_PACKED ID '{' field_list '}' ';'.    (389)
 
-	.  reduce 389 (src line 1005)
+	.  reduce 389 (src line 1003)
 
 
 state 1013
 	ternary_expression:  logical_or_expression QUESTION comma_expr ':' ternary_expression.    (341)
 
-	.  reduce 341 (src line 893)
+	.  reduce 341 (src line 891)
 
 
 state 1014
 	primary_expr:  '(' '{' block_item_list '}' ')'.    (283)
 
-	.  reduce 283 (src line 774)
+	.  reduce 283 (src line 772)
 
 
 state 1015
@@ -15039,7 +15039,7 @@ state 1015
 state 1016
 	postfix_expr:  '(' type_name ')' '{' '}'.    (295)
 
-	.  reduce 295 (src line 802)
+	.  reduce 295 (src line 800)
 
 
 state 1017
@@ -15066,19 +15066,19 @@ state 1019
 state 1020
 	abstract_array:  '[' ternary_expression ']'.    (370)
 
-	.  reduce 370 (src line 953)
+	.  reduce 370 (src line 951)
 
 
 state 1021
 	type_name_base:  STRUCT '{' field_list '}'.    (362)
 
-	.  reduce 362 (src line 934)
+	.  reduce 362 (src line 932)
 
 
 state 1022
 	type_name_base:  UNION '{' field_list '}'.    (363)
 
-	.  reduce 363 (src line 936)
+	.  reduce 363 (src line 934)
 
 
 state 1023
@@ -15093,7 +15093,7 @@ state 1023
 state 1024
 	generic_assoc_list:  generic_assoc.    (374)
 
-	.  reduce 374 (src line 963)
+	.  reduce 374 (src line 961)
 
 
 state 1025
@@ -15126,7 +15126,7 @@ state 1028
 state 1029
 	block_item_list:  block_item_list declaration_specifiers local_fun_proto ';'.    (209)
 
-	.  reduce 209 (src line 534)
+	.  reduce 209 (src line 532)
 
 
 state 1030
@@ -15170,7 +15170,7 @@ state 1033
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 459 (src line 1354)
+	.  reduce 459 (src line 1352)
 
 	type_specifier  goto 1220
 	local_params  goto 1217
@@ -15185,7 +15185,7 @@ state 1034
 
 	'('  shift 1223
 	'['  shift 424
-	.  reduce 645 (src line 1829)
+	.  reduce 645 (src line 1825)
 
 
 state 1035
@@ -15208,19 +15208,19 @@ state 1036
 state 1037
 	block_item_list:  block_item_list STRUCT ID ';'.    (213)
 
-	.  reduce 213 (src line 542)
+	.  reduce 213 (src line 540)
 
 
 state 1038
 	block_item_list:  block_item_list UNION ID ';'.    (214)
 
-	.  reduce 214 (src line 544)
+	.  reduce 214 (src line 542)
 
 
 state 1039
 	block_item_list:  block_item_list ENUM ID ';'.    (215)
 
-	.  reduce 215 (src line 546)
+	.  reduce 215 (src line 544)
 
 
 state 1040
@@ -15261,7 +15261,7 @@ state 1043
 state 1044
 	label:  CASE ternary_expression ':'.    (246)
 
-	.  reduce 246 (src line 672)
+	.  reduce 246 (src line 670)
 
 
 state 1045
@@ -15313,7 +15313,7 @@ state 1048
 	'-'  shift 164
 	'~'  shift 165
 	'!'  shift 166
-	.  reduce 274 (src line 753)
+	.  reduce 274 (src line 751)
 
 	postfix_expr  goto 158
 	opt_expression  goto 1234
@@ -15339,13 +15339,13 @@ state 1049
 	comma_expr:  comma_expr.',' expression 
 
 	','  shift 569
-	.  reduce 273 (src line 751)
+	.  reduce 273 (src line 749)
 
 
 state 1050
 	for_declaration:  var_declaration.    (266)
 
-	.  reduce 266 (src line 719)
+	.  reduce 266 (src line 717)
 
 
 state 1051
@@ -15358,7 +15358,7 @@ state 1051
 state 1052
 	statement:  label statement.    (244)
 
-	.  reduce 244 (src line 665)
+	.  reduce 244 (src line 663)
 
 
 state 1053
@@ -15373,13 +15373,13 @@ state 1053
 state 1054
 	return_stmt:  RETURN comma_expr ';'.    (276)
 
-	.  reduce 276 (src line 759)
+	.  reduce 276 (src line 757)
 
 
 state 1055
 	goto_stmt:  GOTO ID ';'.    (269)
 
-	.  reduce 269 (src line 734)
+	.  reduce 269 (src line 732)
 
 
 state 1056
@@ -15401,13 +15401,13 @@ state 1057
 state 1058
 	gd_declarator:  ID '[' ']' '[' const_int_expr ']'.    (650)
 
-	.  reduce 650 (src line 1840)
+	.  reduce 650 (src line 1836)
 
 
 state 1059
 	named_fun_declarator:  ID '(' param_list ',' ELLIPSIS ')'.    (684)
 
-	.  reduce 684 (src line 1930)
+	.  reduce 684 (src line 1926)
 
 
 state 1060
@@ -15468,7 +15468,7 @@ state 1062
 state 1063
 	param_bound:  ternary_expression.    (202)
 
-	.  reduce 202 (src line 509)
+	.  reduce 202 (src line 507)
 
 
 state 1064
@@ -15547,7 +15547,7 @@ state 1073
 state 1074
 	param:  type_specifier '[' const_int_expr ']'.    (191)
 
-	.  reduce 191 (src line 478)
+	.  reduce 191 (src line 476)
 
 
 state 1075
@@ -15773,13 +15773,13 @@ state 1088
 state 1089
 	gd_declarator:  gd_pointer CONST ID '[' ternary_expression ']'.    (653)
 
-	.  reduce 653 (src line 1846)
+	.  reduce 653 (src line 1842)
 
 
 state 1090
 	named_fun_declarator:  gd_pointer CONST ID '(' params ')'.    (691)
 
-	.  reduce 691 (src line 1949)
+	.  reduce 691 (src line 1945)
 
 
 state 1091
@@ -15903,7 +15903,7 @@ state 1099
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1274
 	fp_param_type_list  goto 697
@@ -15927,7 +15927,7 @@ state 1101
 state 1102
 	named_fun_declarator:  '(' ID ')' '(' params ')'.    (687)
 
-	.  reduce 687 (src line 1939)
+	.  reduce 687 (src line 1935)
 
 
 state 1103
@@ -15967,7 +15967,7 @@ state 1104
 state 1105
 	gd_init_declarator:  gd_declarator '=' '{' init_list ',' '}'.    (664)
 
-	.  reduce 664 (src line 1878)
+	.  reduce 664 (src line 1874)
 
 
 state 1106
@@ -16042,25 +16042,25 @@ state 1109
 state 1110
 	typedef_declaration:  TYPEDEF type_specifier ID '(' fp_param_types ')' ';'.    (423)
 
-	.  reduce 423 (src line 1175)
+	.  reduce 423 (src line 1173)
 
 
 state 1111
 	fp_param_type_list:  fp_param_type_list ',' fp_param_type.    (493)
 
-	.  reduce 493 (src line 1399)
+	.  reduce 493 (src line 1397)
 
 
 state 1112
 	fp_param_type_list:  fp_param_type_list ',' ELLIPSIS.    (494)
 
-	.  reduce 494 (src line 1402)
+	.  reduce 494 (src line 1400)
 
 
 state 1113
 	fp_param_type:  type_specifier '*' ID.    (499)
 
-	.  reduce 499 (src line 1412)
+	.  reduce 499 (src line 1410)
 
 
 state 1114
@@ -16068,7 +16068,7 @@ state 1114
 	fp_param_type:  type_specifier '*' '*'.ID 
 
 	ID  shift 1279
-	.  reduce 520 (src line 1434)
+	.  reduce 520 (src line 1432)
 
 
 state 1115
@@ -16087,7 +16087,7 @@ state 1116
 
 	ID  shift 1281
 	'*'  shift 1282
-	.  reduce 508 (src line 1421)
+	.  reduce 508 (src line 1419)
 
 
 state 1117
@@ -16100,7 +16100,7 @@ state 1117
 state 1118
 	fp_param_type:  type_specifier '[' ']'.    (511)
 
-	.  reduce 511 (src line 1424)
+	.  reduce 511 (src line 1422)
 
 
 state 1119
@@ -16113,7 +16113,7 @@ state 1119
 
 	ID  shift 1284
 	'*'  shift 1285
-	.  reduce 500 (src line 1413)
+	.  reduce 500 (src line 1411)
 
 
 state 1120
@@ -16127,13 +16127,13 @@ state 1120
 	ID  shift 1286
 	CONST  shift 1288
 	'*'  shift 1287
-	.  reduce 506 (src line 1419)
+	.  reduce 506 (src line 1417)
 
 
 state 1121
 	fp_param_type:  CONST type_specifier ID.    (512)
 
-	.  reduce 512 (src line 1425)
+	.  reduce 512 (src line 1423)
 
 
 1122: shift/reduce conflict (shift 1289(0), red'n 107(0)) on '*'
@@ -16154,25 +16154,25 @@ state 1122
 state 1123
 	fp_param_type:  ENUM ID ID.    (531)
 
-	.  reduce 531 (src line 1447)
+	.  reduce 531 (src line 1445)
 
 
 state 1124
 	fp_param_type:  ID '*' ID.    (533)
 
-	.  reduce 533 (src line 1450)
+	.  reduce 533 (src line 1448)
 
 
 state 1125
 	typedef_declaration:  TYPEDEF type_specifier ID '[' const_int_expr ']' ';'.    (449)
 
-	.  reduce 449 (src line 1325)
+	.  reduce 449 (src line 1323)
 
 
 state 1126
 	typedef_declaration:  TYPEDEF type_specifier TYPENAME '[' const_int_expr ']' ';'.    (450)
 
-	.  reduce 450 (src line 1327)
+	.  reduce 450 (src line 1325)
 
 
 state 1127
@@ -16203,7 +16203,7 @@ state 1128
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1292
 	fp_param_type_list  goto 697
@@ -16220,13 +16220,13 @@ state 1129
 state 1130
 	typedef_declaration:  TYPEDEF CONST type_specifier '*' '*' ID ';'.    (409)
 
-	.  reduce 409 (src line 1096)
+	.  reduce 409 (src line 1094)
 
 
 state 1131
 	typedef_declaration:  TYPEDEF CONST type_specifier '*' '*' TYPENAME ';'.    (410)
 
-	.  reduce 410 (src line 1101)
+	.  reduce 410 (src line 1099)
 
 
 state 1132
@@ -16276,7 +16276,7 @@ state 1137
 state 1138
 	typedef_declaration:  TYPEDEF STRUCT ID '{' field_list '}' ';'.    (439)
 
-	.  reduce 439 (src line 1280)
+	.  reduce 439 (src line 1278)
 
 
 state 1139
@@ -16291,7 +16291,7 @@ state 1139
 state 1140
 	typedef_declaration:  TYPEDEF STRUCT '{' field_list '}' ID ';'.    (424)
 
-	.  reduce 424 (src line 1181)
+	.  reduce 424 (src line 1179)
 
 
 state 1141
@@ -16377,7 +16377,7 @@ state 1146
 state 1147
 	typedef_declaration:  TYPEDEF UNION ID '{' field_list '}' ';'.    (443)
 
-	.  reduce 443 (src line 1300)
+	.  reduce 443 (src line 1298)
 
 
 state 1148
@@ -16392,7 +16392,7 @@ state 1148
 state 1149
 	typedef_declaration:  TYPEDEF UNION '{' field_list '}' ID ';'.    (428)
 
-	.  reduce 428 (src line 1210)
+	.  reduce 428 (src line 1208)
 
 
 state 1150
@@ -16428,7 +16428,7 @@ state 1153
 state 1154
 	typedef_declaration:  TYPEDEF ENUM '{' enum_list '}' ID ';'.    (448)
 
-	.  reduce 448 (src line 1322)
+	.  reduce 448 (src line 1320)
 
 
 state 1155
@@ -16436,7 +16436,7 @@ state 1155
 	declaration_specifiers:  STATIC CONST STRUCT ID '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 1318
-	.  reduce 610 (src line 1704)
+	.  reduce 610 (src line 1700)
 
 
 state 1156
@@ -16472,25 +16472,25 @@ state 1156
 state 1157
 	declaration_specifiers:  STATIC CONST STRUCT ATTR_PACKED '{' field_list '}'.    (629)
 
-	.  reduce 629 (src line 1769)
+	.  reduce 629 (src line 1765)
 
 
 state 1158
 	declaration_specifiers:  STATIC CONST STRUCT '{' field_list '}' ATTR_PACKED.    (630)
 
-	.  reduce 630 (src line 1773)
+	.  reduce 630 (src line 1769)
 
 
 state 1159
 	declaration_specifiers:  STATIC STRUCT ID '{' field_list '}' ATTR_PACKED.    (609)
 
-	.  reduce 609 (src line 1701)
+	.  reduce 609 (src line 1697)
 
 
 state 1160
 	declaration_specifiers:  STATIC STRUCT ATTR_PACKED ID '{' field_list '}'.    (608)
 
-	.  reduce 608 (src line 1698)
+	.  reduce 608 (src line 1694)
 
 
 state 1161
@@ -16498,7 +16498,7 @@ state 1161
 	declaration_specifiers:  EXTERN CONST STRUCT ID '{' field_list '}'.ATTR_PACKED 
 
 	ATTR_PACKED  shift 1320
-	.  reduce 616 (src line 1722)
+	.  reduce 616 (src line 1718)
 
 
 state 1162
@@ -16534,25 +16534,25 @@ state 1162
 state 1163
 	declaration_specifiers:  EXTERN STRUCT ID '{' field_list '}' ATTR_PACKED.    (615)
 
-	.  reduce 615 (src line 1719)
+	.  reduce 615 (src line 1715)
 
 
 state 1164
 	declaration_specifiers:  EXTERN STRUCT ATTR_PACKED ID '{' field_list '}'.    (614)
 
-	.  reduce 614 (src line 1716)
+	.  reduce 614 (src line 1712)
 
 
 state 1165
 	declaration_specifiers:  CONST STRUCT ID '{' field_list '}' ATTR_PACKED.    (621)
 
-	.  reduce 621 (src line 1737)
+	.  reduce 621 (src line 1733)
 
 
 state 1166
 	declaration_specifiers:  CONST STRUCT ATTR_PACKED ID '{' field_list '}'.    (620)
 
-	.  reduce 620 (src line 1734)
+	.  reduce 620 (src line 1730)
 
 
 state 1167
@@ -16565,7 +16565,7 @@ state 1167
 state 1168
 	field_list:  field_list STATIC_ASSERT '(' const_int_expr ')' ';'.    (537)
 
-	.  reduce 537 (src line 1465)
+	.  reduce 537 (src line 1463)
 
 
 state 1169
@@ -16578,7 +16578,7 @@ state 1169
 state 1170
 	field:  type_specifier ID '[' const_int_expr ']' ';'.    (545)
 
-	.  reduce 545 (src line 1501)
+	.  reduce 545 (src line 1499)
 
 
 state 1171
@@ -16632,7 +16632,7 @@ state 1172
 state 1173
 	id_list:  id_list ',' ID '=' expression.    (228)
 
-	.  reduce 228 (src line 590)
+	.  reduce 228 (src line 588)
 
 
 state 1174
@@ -16645,13 +16645,13 @@ state 1174
 state 1175
 	field:  type_specifier '*' ID ',' ptr_id_list ';'.    (549)
 
-	.  reduce 549 (src line 1509)
+	.  reduce 549 (src line 1507)
 
 
 state 1176
 	ptr_id_list:  '*' ID.    (230)
 
-	.  reduce 230 (src line 598)
+	.  reduce 230 (src line 596)
 
 
 state 1177
@@ -16691,7 +16691,7 @@ state 1179
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1330
 	fp_param_type_list  goto 697
@@ -16738,7 +16738,7 @@ state 1184
 state 1185
 	field:  STRUCT ID '*' '*' ID ';'.    (568)
 
-	.  reduce 568 (src line 1548)
+	.  reduce 568 (src line 1546)
 
 
 state 1186
@@ -16751,7 +16751,7 @@ state 1186
 state 1187
 	field:  STRUCT ID '{' field_list '}' ';'.    (577)
 
-	.  reduce 577 (src line 1578)
+	.  reduce 577 (src line 1576)
 
 
 state 1188
@@ -16771,7 +16771,7 @@ state 1189
 state 1190
 	field:  STRUCT '{' field_list '}' ID ';'.    (576)
 
-	.  reduce 576 (src line 1573)
+	.  reduce 576 (src line 1571)
 
 
 state 1191
@@ -16848,7 +16848,7 @@ state 1195
 state 1196
 	field:  CONST type_specifier '*' '*' ID ';'.    (557)
 
-	.  reduce 557 (src line 1525)
+	.  reduce 557 (src line 1523)
 
 
 state 1197
@@ -16882,13 +16882,13 @@ state 1200
 state 1201
 	field:  UNION ID '{' field_list '}' ';'.    (582)
 
-	.  reduce 582 (src line 1606)
+	.  reduce 582 (src line 1604)
 
 
 state 1202
 	field:  UNION '{' field_list '}' ID ';'.    (575)
 
-	.  reduce 575 (src line 1568)
+	.  reduce 575 (src line 1566)
 
 
 state 1203
@@ -16986,7 +16986,7 @@ state 1204
 state 1205
 	postfix_expr:  '(' type_name ')' '{' init_list '}'.    (293)
 
-	.  reduce 293 (src line 798)
+	.  reduce 293 (src line 796)
 
 
 state 1206
@@ -16999,7 +16999,7 @@ state 1206
 state 1207
 	abstract_array:  abstract_array '[' ternary_expression ']'.    (371)
 
-	.  reduce 371 (src line 954)
+	.  reduce 371 (src line 952)
 
 
 state 1208
@@ -17023,7 +17023,7 @@ state 1208
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1351
 	fp_param_type_list  goto 697
@@ -17033,7 +17033,7 @@ state 1208
 state 1209
 	primary_expr:  GENERIC '(' expression ',' generic_assoc_list ')'.    (284)
 
-	.  reduce 284 (src line 776)
+	.  reduce 284 (src line 774)
 
 
 state 1210
@@ -17147,25 +17147,25 @@ state 1212
 state 1213
 	primary_expr:  VA_ARG '(' expression ',' type_name ')'.    (285)
 
-	.  reduce 285 (src line 778)
+	.  reduce 285 (src line 776)
 
 
 state 1214
 	block_item_list:  block_item_list declaration_specifiers local_fun_proto ATTR_WEAK ';'.    (210)
 
-	.  reduce 210 (src line 536)
+	.  reduce 210 (src line 534)
 
 
 state 1215
 	block_item_list:  block_item_list declaration_specifiers local_fun_proto ATTR_SECTION ';'.    (211)
 
-	.  reduce 211 (src line 538)
+	.  reduce 211 (src line 536)
 
 
 state 1216
 	block_item_list:  block_item_list declaration_specifiers local_fun_proto ATTR_ALIGNED ';'.    (212)
 
-	.  reduce 212 (src line 540)
+	.  reduce 212 (src line 538)
 
 
 state 1217
@@ -17181,13 +17181,13 @@ state 1218
 	local_param_list:  local_param_list.',' local_param 
 
 	','  shift 1356
-	.  reduce 457 (src line 1351)
+	.  reduce 457 (src line 1349)
 
 
 state 1219
 	local_param_list:  local_param.    (461)
 
-	.  reduce 461 (src line 1359)
+	.  reduce 461 (src line 1357)
 
 
 state 1220
@@ -17208,7 +17208,7 @@ state 1220
 	CONST  shift 1359
 	'('  shift 1360
 	'*'  shift 1358
-	.  reduce 462 (src line 1362)
+	.  reduce 462 (src line 1360)
 
 
 state 1221
@@ -17276,7 +17276,7 @@ state 1223
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 459 (src line 1354)
+	.  reduce 459 (src line 1352)
 
 	type_specifier  goto 1220
 	local_params  goto 1364
@@ -17291,7 +17291,7 @@ state 1224
 
 	'('  shift 1365
 	'['  shift 675
-	.  reduce 646 (src line 1831)
+	.  reduce 646 (src line 1827)
 
 
 state 1225
@@ -17501,7 +17501,7 @@ state 1233
 	'-'  shift 164
 	'~'  shift 165
 	'!'  shift 166
-	.  reduce 274 (src line 753)
+	.  reduce 274 (src line 751)
 
 	postfix_expr  goto 158
 	opt_expression  goto 1374
@@ -17643,13 +17643,13 @@ state 1236
 state 1237
 	goto_stmt:  GOTO '*' comma_expr ';'.    (270)
 
-	.  reduce 270 (src line 737)
+	.  reduce 270 (src line 735)
 
 
 state 1238
 	gd_declarator:  ID '[' ternary_expression ']' '[' const_int_expr ']'.    (649)
 
-	.  reduce 649 (src line 1838)
+	.  reduce 649 (src line 1834)
 
 
 state 1239
@@ -17776,7 +17776,7 @@ state 1249
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1385
 	fp_param_type_list  goto 697
@@ -17963,7 +17963,7 @@ state 1264
 state 1265
 	named_fun_declarator:  gd_pointer ID '(' param_list ',' ELLIPSIS ')'.    (686)
 
-	.  reduce 686 (src line 1935)
+	.  reduce 686 (src line 1931)
 
 
 1266: shift/reduce conflict (shift 1398(0), red'n 114(0)) on ')'
@@ -17978,7 +17978,7 @@ state 1266
 state 1267
 	named_fun_declarator:  gd_pointer '(' ID ')' '(' params ')'.    (689)
 
-	.  reduce 689 (src line 1944)
+	.  reduce 689 (src line 1940)
 
 
 state 1268
@@ -18012,7 +18012,7 @@ state 1268
 state 1269
 	gd_declarator:  '(' '*' ID ')' '(' fp_param_types ')'.    (655)
 
-	.  reduce 655 (src line 1850)
+	.  reduce 655 (src line 1846)
 
 
 state 1270
@@ -18043,7 +18043,7 @@ state 1271
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1401
 	fp_param_type_list  goto 697
@@ -18123,7 +18123,7 @@ state 1278
 state 1279
 	fp_param_type:  type_specifier '*' '*' ID.    (521)
 
-	.  reduce 521 (src line 1435)
+	.  reduce 521 (src line 1433)
 
 
 state 1280
@@ -18131,13 +18131,13 @@ state 1280
 	fp_param_type:  type_specifier '*' CONST '*'.ID 
 
 	ID  shift 1407
-	.  reduce 528 (src line 1443)
+	.  reduce 528 (src line 1441)
 
 
 state 1281
 	fp_param_type:  type_specifier CONST '*' ID.    (509)
 
-	.  reduce 509 (src line 1422)
+	.  reduce 509 (src line 1420)
 
 
 state 1282
@@ -18145,19 +18145,19 @@ state 1282
 	fp_param_type:  type_specifier CONST '*' '*'.ID 
 
 	ID  shift 1408
-	.  reduce 524 (src line 1438)
+	.  reduce 524 (src line 1436)
 
 
 state 1283
 	fp_param_type:  type_specifier '[' const_int_expr ']'.    (510)
 
-	.  reduce 510 (src line 1423)
+	.  reduce 510 (src line 1421)
 
 
 state 1284
 	fp_param_type:  STRUCT ID '*' ID.    (501)
 
-	.  reduce 501 (src line 1414)
+	.  reduce 501 (src line 1412)
 
 
 state 1285
@@ -18168,13 +18168,13 @@ state 1285
 
 	ID  shift 1409
 	'*'  shift 1410
-	.  reduce 502 (src line 1415)
+	.  reduce 502 (src line 1413)
 
 
 state 1286
 	fp_param_type:  CONST type_specifier '*' ID.    (507)
 
-	.  reduce 507 (src line 1420)
+	.  reduce 507 (src line 1418)
 
 
 state 1287
@@ -18182,7 +18182,7 @@ state 1287
 	fp_param_type:  CONST type_specifier '*' '*'.ID 
 
 	ID  shift 1411
-	.  reduce 522 (src line 1436)
+	.  reduce 522 (src line 1434)
 
 
 state 1288
@@ -18201,7 +18201,7 @@ state 1289
 
 	ID  shift 1413
 	'*'  shift 1414
-	.  reduce 514 (src line 1427)
+	.  reduce 514 (src line 1425)
 
 
 state 1290
@@ -18268,7 +18268,7 @@ state 1291
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1417
 	fp_param_type_list  goto 697
@@ -18317,7 +18317,7 @@ state 1295
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1421
 	fp_param_type_list  goto 697
@@ -18327,19 +18327,19 @@ state 1295
 state 1296
 	typedef_declaration:  TYPEDEF STRUCT ID ID '[' const_int_expr ']' ';'.    (451)
 
-	.  reduce 451 (src line 1330)
+	.  reduce 451 (src line 1328)
 
 
 state 1297
 	typedef_declaration:  TYPEDEF STRUCT ID TYPENAME '[' const_int_expr ']' ';'.    (452)
 
-	.  reduce 452 (src line 1332)
+	.  reduce 452 (src line 1330)
 
 
 state 1298
 	typedef_declaration:  TYPEDEF STRUCT ID '{' field_list '}' ID ';'.    (431)
 
-	.  reduce 431 (src line 1232)
+	.  reduce 431 (src line 1230)
 
 
 state 1299
@@ -18352,7 +18352,7 @@ state 1299
 state 1300
 	typedef_declaration:  TYPEDEF STRUCT ID '{' field_list '}' ATTR_PACKED ';'.    (442)
 
-	.  reduce 442 (src line 1295)
+	.  reduce 442 (src line 1293)
 
 
 state 1301
@@ -18365,7 +18365,7 @@ state 1301
 state 1302
 	typedef_declaration:  TYPEDEF STRUCT ID ATTR_PACKED '{' field_list '}' ';'.    (441)
 
-	.  reduce 441 (src line 1290)
+	.  reduce 441 (src line 1288)
 
 
 state 1303
@@ -18378,13 +18378,13 @@ state 1303
 state 1304
 	typedef_declaration:  TYPEDEF STRUCT '{' field_list '}' ATTR_PACKED ID ';'.    (427)
 
-	.  reduce 427 (src line 1203)
+	.  reduce 427 (src line 1201)
 
 
 state 1305
 	typedef_declaration:  TYPEDEF STRUCT ATTR_PACKED '{' field_list '}' ID ';'.    (426)
 
-	.  reduce 426 (src line 1196)
+	.  reduce 426 (src line 1194)
 
 
 state 1306
@@ -18397,13 +18397,13 @@ state 1306
 state 1307
 	typedef_declaration:  TYPEDEF STRUCT ATTR_PACKED ID '{' field_list '}' ';'.    (440)
 
-	.  reduce 440 (src line 1285)
+	.  reduce 440 (src line 1283)
 
 
 state 1308
 	typedef_declaration:  TYPEDEF UNION ID '{' field_list '}' ID ';'.    (435)
 
-	.  reduce 435 (src line 1256)
+	.  reduce 435 (src line 1254)
 
 
 state 1309
@@ -18416,7 +18416,7 @@ state 1309
 state 1310
 	typedef_declaration:  TYPEDEF UNION ID '{' field_list '}' ATTR_PACKED ';'.    (446)
 
-	.  reduce 446 (src line 1315)
+	.  reduce 446 (src line 1313)
 
 
 state 1311
@@ -18429,19 +18429,19 @@ state 1311
 state 1312
 	typedef_declaration:  TYPEDEF UNION ID ATTR_PACKED '{' field_list '}' ';'.    (445)
 
-	.  reduce 445 (src line 1310)
+	.  reduce 445 (src line 1308)
 
 
 state 1313
 	typedef_declaration:  TYPEDEF UNION '{' field_list '}' ATTR_PACKED ID ';'.    (430)
 
-	.  reduce 430 (src line 1224)
+	.  reduce 430 (src line 1222)
 
 
 state 1314
 	typedef_declaration:  TYPEDEF UNION ATTR_PACKED '{' field_list '}' ID ';'.    (429)
 
-	.  reduce 429 (src line 1217)
+	.  reduce 429 (src line 1215)
 
 
 state 1315
@@ -18454,37 +18454,37 @@ state 1315
 state 1316
 	typedef_declaration:  TYPEDEF UNION ATTR_PACKED ID '{' field_list '}' ';'.    (444)
 
-	.  reduce 444 (src line 1305)
+	.  reduce 444 (src line 1303)
 
 
 state 1317
 	typedef_declaration:  TYPEDEF ENUM ID '{' enum_list '}' ID ';'.    (447)
 
-	.  reduce 447 (src line 1320)
+	.  reduce 447 (src line 1318)
 
 
 state 1318
 	declaration_specifiers:  STATIC CONST STRUCT ID '{' field_list '}' ATTR_PACKED.    (612)
 
-	.  reduce 612 (src line 1710)
+	.  reduce 612 (src line 1706)
 
 
 state 1319
 	declaration_specifiers:  STATIC CONST STRUCT ATTR_PACKED ID '{' field_list '}'.    (611)
 
-	.  reduce 611 (src line 1707)
+	.  reduce 611 (src line 1703)
 
 
 state 1320
 	declaration_specifiers:  EXTERN CONST STRUCT ID '{' field_list '}' ATTR_PACKED.    (618)
 
-	.  reduce 618 (src line 1728)
+	.  reduce 618 (src line 1724)
 
 
 state 1321
 	declaration_specifiers:  EXTERN CONST STRUCT ATTR_PACKED ID '{' field_list '}'.    (617)
 
-	.  reduce 617 (src line 1725)
+	.  reduce 617 (src line 1721)
 
 
 state 1322
@@ -18497,7 +18497,7 @@ state 1322
 state 1323
 	field_list:  STATIC_ASSERT '(' const_int_expr ',' STRING_LIT ')' ';'.    (538)
 
-	.  reduce 538 (src line 1472)
+	.  reduce 538 (src line 1470)
 
 
 state 1324
@@ -18510,7 +18510,7 @@ state 1324
 state 1325
 	id_list:  id_list ',' ID '[' const_int_expr ']'.    (227)
 
-	.  reduce 227 (src line 587)
+	.  reduce 227 (src line 585)
 
 
 state 1326
@@ -18523,7 +18523,7 @@ state 1326
 state 1327
 	field:  type_specifier '*' ID '[' const_int_expr ']' ';'.    (551)
 
-	.  reduce 551 (src line 1513)
+	.  reduce 551 (src line 1511)
 
 
 state 1328
@@ -18588,7 +18588,7 @@ state 1329
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1433
 	fp_param_type_list  goto 697
@@ -18612,7 +18612,7 @@ state 1331
 state 1332
 	field:  ALIGNAS_SPEC type_specifier ID '[' const_int_expr ']' ';'.    (541)
 
-	.  reduce 541 (src line 1488)
+	.  reduce 541 (src line 1486)
 
 
 state 1333
@@ -18625,25 +18625,25 @@ state 1333
 state 1334
 	field:  STRUCT ID '*' ID ',' ptr_id_list ';'.    (566)
 
-	.  reduce 566 (src line 1544)
+	.  reduce 566 (src line 1542)
 
 
 state 1335
 	field:  STRUCT ID '*' CONST '*' ID ';'.    (567)
 
-	.  reduce 567 (src line 1546)
+	.  reduce 567 (src line 1544)
 
 
 state 1336
 	field:  STRUCT ID ID '[' const_int_expr ']' ';'.    (570)
 
-	.  reduce 570 (src line 1552)
+	.  reduce 570 (src line 1550)
 
 
 state 1337
 	field:  STRUCT ID '{' field_list '}' ID ';'.    (578)
 
-	.  reduce 578 (src line 1584)
+	.  reduce 578 (src line 1582)
 
 
 state 1338
@@ -18663,13 +18663,13 @@ state 1339
 state 1340
 	field:  CONST type_specifier ID '[' const_int_expr ']' ';'.    (560)
 
-	.  reduce 560 (src line 1531)
+	.  reduce 560 (src line 1529)
 
 
 state 1341
 	field:  CONST type_specifier '*' ID ',' ptr_id_list ';'.    (556)
 
-	.  reduce 556 (src line 1523)
+	.  reduce 556 (src line 1521)
 
 
 state 1342
@@ -18682,7 +18682,7 @@ state 1342
 state 1343
 	field:  CONST type_specifier '*' ID '[' ']' ';'.    (559)
 
-	.  reduce 559 (src line 1529)
+	.  reduce 559 (src line 1527)
 
 
 state 1344
@@ -18713,7 +18713,7 @@ state 1345
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1441
 	fp_param_type_list  goto 697
@@ -18730,7 +18730,7 @@ state 1346
 state 1347
 	field:  UNION ID '{' field_list '}' ID ';'.    (581)
 
-	.  reduce 581 (src line 1602)
+	.  reduce 581 (src line 1600)
 
 
 state 1348
@@ -18743,7 +18743,7 @@ state 1348
 state 1349
 	postfix_expr:  '(' type_name ')' '{' init_list ',' '}'.    (294)
 
-	.  reduce 294 (src line 800)
+	.  reduce 294 (src line 798)
 
 
 state 1350
@@ -18767,7 +18767,7 @@ state 1350
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1444
 	fp_param_type_list  goto 697
@@ -18784,25 +18784,25 @@ state 1351
 state 1352
 	generic_assoc_list:  generic_assoc_list ',' generic_assoc.    (375)
 
-	.  reduce 375 (src line 965)
+	.  reduce 375 (src line 963)
 
 
 state 1353
 	generic_assoc:  type_specifier ':' assign_expr.    (376)
 
-	.  reduce 376 (src line 968)
+	.  reduce 376 (src line 966)
 
 
 state 1354
 	generic_assoc:  DEFAULT ':' assign_expr.    (377)
 
-	.  reduce 377 (src line 971)
+	.  reduce 377 (src line 969)
 
 
 state 1355
 	local_fun_proto:  ID '(' local_params ')'.    (453)
 
-	.  reduce 453 (src line 1340)
+	.  reduce 453 (src line 1338)
 
 
 state 1356
@@ -18834,7 +18834,7 @@ state 1356
 state 1357
 	local_param:  type_specifier ID.    (463)
 
-	.  reduce 463 (src line 1364)
+	.  reduce 463 (src line 1362)
 
 
 state 1358
@@ -18848,7 +18848,7 @@ state 1358
 	ID  shift 1448
 	CONST  shift 1450
 	'*'  shift 1449
-	.  reduce 464 (src line 1365)
+	.  reduce 464 (src line 1363)
 
 
 state 1359
@@ -18895,7 +18895,7 @@ state 1362
 
 	ID  shift 1455
 	'*'  shift 1456
-	.  reduce 478 (src line 1379)
+	.  reduce 478 (src line 1377)
 
 
 state 1363
@@ -18937,7 +18937,7 @@ state 1365
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 459 (src line 1354)
+	.  reduce 459 (src line 1352)
 
 	type_specifier  goto 1220
 	local_params  goto 1459
@@ -18964,7 +18964,7 @@ state 1366
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 459 (src line 1354)
+	.  reduce 459 (src line 1352)
 
 	type_specifier  goto 1220
 	local_params  goto 1460
@@ -18981,13 +18981,13 @@ state 1367
 state 1368
 	block_item_list:  block_item_list ENUM '{' enum_list '}' ';'.    (216)
 
-	.  reduce 216 (src line 549)
+	.  reduce 216 (src line 547)
 
 
 state 1369
 	block_item_list:  block_item_list ASM_KW '(' args ')' ';'.    (221)
 
-	.  reduce 221 (src line 562)
+	.  reduce 221 (src line 560)
 
 
 state 1370
@@ -19000,7 +19000,7 @@ state 1370
 state 1371
 	block_item_list:  block_item_list STATIC_ASSERT '(' const_int_expr ')' ';'.    (224)
 
-	.  reduce 224 (src line 573)
+	.  reduce 224 (src line 571)
 
 
 state 1372
@@ -19008,13 +19008,13 @@ state 1372
 	selection_stmt:  IF '(' comma_expr ')' statement.ELSE statement 
 
 	ELSE  shift 1463
-	.  reduce 261 (src line 696)
+	.  reduce 261 (src line 694)
 
 
 state 1373
 	iteration_stmt:  WHILE '(' comma_expr ')' statement.    (263)
 
-	.  reduce 263 (src line 703)
+	.  reduce 263 (src line 701)
 
 
 state 1374
@@ -19047,7 +19047,7 @@ state 1375
 	'-'  shift 164
 	'~'  shift 165
 	'!'  shift 166
-	.  reduce 274 (src line 753)
+	.  reduce 274 (src line 751)
 
 	postfix_expr  goto 158
 	opt_expression  goto 1465
@@ -19080,7 +19080,7 @@ state 1376
 state 1377
 	switch_stmt:  SWITCH '(' comma_expr ')' statement.    (268)
 
-	.  reduce 268 (src line 729)
+	.  reduce 268 (src line 727)
 
 
 state 1378
@@ -19171,7 +19171,7 @@ state 1383
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1470
 	fp_param_type_list  goto 697
@@ -19199,7 +19199,7 @@ state 1384
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1471
 	fp_param_type_list  goto 697
@@ -19216,7 +19216,7 @@ state 1385
 state 1386
 	param:  STRUCT ID ID '[' param_bound ']'.    (199)
 
-	.  reduce 199 (src line 499)
+	.  reduce 199 (src line 497)
 
 
 state 1387
@@ -19303,7 +19303,7 @@ state 1393
 state 1394
 	param:  CONST STRUCT ID '[' param_bound ']'.    (195)
 
-	.  reduce 195 (src line 488)
+	.  reduce 195 (src line 486)
 
 
 state 1395
@@ -19364,7 +19364,7 @@ state 1397
 state 1398
 	named_fun_declarator:  gd_pointer CONST ID '(' param_list ',' ELLIPSIS ')'.    (692)
 
-	.  reduce 692 (src line 1951)
+	.  reduce 692 (src line 1947)
 
 
 1399: shift/reduce conflict (shift 1480(0), red'n 114(0)) on ')'
@@ -19397,7 +19397,7 @@ state 1400
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1481
 	fp_param_type_list  goto 697
@@ -19432,7 +19432,7 @@ state 1402
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1483
 	fp_param_type_list  goto 697
@@ -19442,7 +19442,7 @@ state 1402
 state 1403
 	gd_declarator:  '(' '*' '*' ID ')' '(' fp_param_types ')'.    (656)
 
-	.  reduce 656 (src line 1853)
+	.  reduce 656 (src line 1849)
 
 
 state 1404
@@ -19462,25 +19462,25 @@ state 1405
 state 1406
 	named_fun_declarator:  '(' ID ')' '(' param_list ',' ELLIPSIS ')'.    (688)
 
-	.  reduce 688 (src line 1941)
+	.  reduce 688 (src line 1937)
 
 
 state 1407
 	fp_param_type:  type_specifier '*' CONST '*' ID.    (529)
 
-	.  reduce 529 (src line 1444)
+	.  reduce 529 (src line 1442)
 
 
 state 1408
 	fp_param_type:  type_specifier CONST '*' '*' ID.    (525)
 
-	.  reduce 525 (src line 1439)
+	.  reduce 525 (src line 1437)
 
 
 state 1409
 	fp_param_type:  STRUCT ID '*' '*' ID.    (503)
 
-	.  reduce 503 (src line 1416)
+	.  reduce 503 (src line 1414)
 
 
 state 1410
@@ -19488,13 +19488,13 @@ state 1410
 	fp_param_type:  STRUCT ID '*' '*' '*'.ID 
 
 	ID  shift 1486
-	.  reduce 504 (src line 1417)
+	.  reduce 504 (src line 1415)
 
 
 state 1411
 	fp_param_type:  CONST type_specifier '*' '*' ID.    (523)
 
-	.  reduce 523 (src line 1437)
+	.  reduce 523 (src line 1435)
 
 
 state 1412
@@ -19502,13 +19502,13 @@ state 1412
 	fp_param_type:  CONST type_specifier '*' CONST '*'.ID 
 
 	ID  shift 1487
-	.  reduce 526 (src line 1441)
+	.  reduce 526 (src line 1439)
 
 
 state 1413
 	fp_param_type:  CONST STRUCT ID '*' ID.    (515)
 
-	.  reduce 515 (src line 1428)
+	.  reduce 515 (src line 1426)
 
 
 state 1414
@@ -19516,7 +19516,7 @@ state 1414
 	fp_param_type:  CONST STRUCT ID '*' '*'.ID 
 
 	ID  shift 1488
-	.  reduce 516 (src line 1429)
+	.  reduce 516 (src line 1427)
 
 
 state 1415
@@ -19529,7 +19529,7 @@ state 1415
 state 1416
 	fp_param_type:  CONST STRUCT ID '[' ']'.    (519)
 
-	.  reduce 519 (src line 1432)
+	.  reduce 519 (src line 1430)
 
 
 state 1417
@@ -19549,7 +19549,7 @@ state 1418
 state 1419
 	typedef_declaration:  TYPEDEF type_specifier '(' ID ')' '(' fp_param_types ')' ';'.    (419)
 
-	.  reduce 419 (src line 1149)
+	.  reduce 419 (src line 1147)
 
 
 state 1420
@@ -19573,7 +19573,7 @@ state 1420
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1492
 	fp_param_type_list  goto 697
@@ -19590,13 +19590,13 @@ state 1421
 state 1422
 	typedef_declaration:  TYPEDEF STRUCT ID '{' field_list '}' ATTR_PACKED ID ';'.    (434)
 
-	.  reduce 434 (src line 1250)
+	.  reduce 434 (src line 1248)
 
 
 state 1423
 	typedef_declaration:  TYPEDEF STRUCT ID ATTR_PACKED '{' field_list '}' ID ';'.    (433)
 
-	.  reduce 433 (src line 1244)
+	.  reduce 433 (src line 1242)
 
 
 state 1424
@@ -19609,31 +19609,31 @@ state 1424
 state 1425
 	typedef_declaration:  TYPEDEF STRUCT ATTR_PACKED ID '{' field_list '}' ID ';'.    (432)
 
-	.  reduce 432 (src line 1238)
+	.  reduce 432 (src line 1236)
 
 
 state 1426
 	typedef_declaration:  TYPEDEF UNION ID '{' field_list '}' ATTR_PACKED ID ';'.    (438)
 
-	.  reduce 438 (src line 1274)
+	.  reduce 438 (src line 1272)
 
 
 state 1427
 	typedef_declaration:  TYPEDEF UNION ID ATTR_PACKED '{' field_list '}' ID ';'.    (437)
 
-	.  reduce 437 (src line 1268)
+	.  reduce 437 (src line 1266)
 
 
 state 1428
 	typedef_declaration:  TYPEDEF UNION ATTR_PACKED ID '{' field_list '}' ID ';'.    (436)
 
-	.  reduce 436 (src line 1262)
+	.  reduce 436 (src line 1260)
 
 
 state 1429
 	field_list:  field_list STATIC_ASSERT '(' const_int_expr ',' STRING_LIT ')' ';'.    (536)
 
-	.  reduce 536 (src line 1458)
+	.  reduce 536 (src line 1456)
 
 
 state 1430
@@ -19646,7 +19646,7 @@ state 1430
 state 1431
 	ptr_id_list:  ptr_id_list ',' '*' ID.    (231)
 
-	.  reduce 231 (src line 601)
+	.  reduce 231 (src line 599)
 
 
 state 1432
@@ -19680,13 +19680,13 @@ state 1435
 state 1436
 	field:  STRUCT ID '*' ID '[' const_int_expr ']' ';'.    (553)
 
-	.  reduce 553 (src line 1517)
+	.  reduce 553 (src line 1515)
 
 
 state 1437
 	field:  STRUCT ID '{' field_list '}' '*' ID ';'.    (579)
 
-	.  reduce 579 (src line 1589)
+	.  reduce 579 (src line 1587)
 
 
 state 1438
@@ -19699,7 +19699,7 @@ state 1438
 state 1439
 	field:  CONST type_specifier '*' ID '[' const_int_expr ']' ';'.    (558)
 
-	.  reduce 558 (src line 1527)
+	.  reduce 558 (src line 1525)
 
 
 state 1440
@@ -19723,7 +19723,7 @@ state 1440
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1501
 	fp_param_type_list  goto 697
@@ -19761,25 +19761,25 @@ state 1444
 state 1445
 	abstract_declarator:  '(' gd_pointer ')' '(' fp_param_types ')'.    (367)
 
-	.  reduce 367 (src line 945)
+	.  reduce 367 (src line 943)
 
 
 state 1446
 	local_params:  local_param_list ',' ELLIPSIS.    (458)
 
-	.  reduce 458 (src line 1353)
+	.  reduce 458 (src line 1351)
 
 
 state 1447
 	local_param_list:  local_param_list ',' local_param.    (460)
 
-	.  reduce 460 (src line 1357)
+	.  reduce 460 (src line 1355)
 
 
 state 1448
 	local_param:  type_specifier '*' ID.    (465)
 
-	.  reduce 465 (src line 1366)
+	.  reduce 465 (src line 1364)
 
 
 state 1449
@@ -19787,7 +19787,7 @@ state 1449
 	local_param:  type_specifier '*' '*'.ID 
 
 	ID  shift 1506
-	.  reduce 466 (src line 1367)
+	.  reduce 466 (src line 1365)
 
 
 state 1450
@@ -19795,7 +19795,7 @@ state 1450
 	local_param:  type_specifier '*' CONST.ID 
 
 	ID  shift 1507
-	.  reduce 468 (src line 1369)
+	.  reduce 468 (src line 1367)
 
 
 state 1451
@@ -19803,7 +19803,7 @@ state 1451
 	local_param:  type_specifier CONST '*'.ID 
 
 	ID  shift 1508
-	.  reduce 470 (src line 1371)
+	.  reduce 470 (src line 1369)
 
 
 state 1452
@@ -19818,7 +19818,7 @@ state 1452
 state 1453
 	local_param:  STRUCT ID ID.    (473)
 
-	.  reduce 473 (src line 1374)
+	.  reduce 473 (src line 1372)
 
 
 state 1454
@@ -19829,13 +19829,13 @@ state 1454
 
 	ID  shift 1511
 	'*'  shift 1512
-	.  reduce 474 (src line 1375)
+	.  reduce 474 (src line 1373)
 
 
 state 1455
 	local_param:  CONST type_specifier ID.    (479)
 
-	.  reduce 479 (src line 1380)
+	.  reduce 479 (src line 1378)
 
 
 state 1456
@@ -19846,7 +19846,7 @@ state 1456
 
 	ID  shift 1513
 	CONST  shift 1514
-	.  reduce 480 (src line 1381)
+	.  reduce 480 (src line 1379)
 
 
 1457: shift/reduce conflict (shift 1516(0), red'n 107(0)) on ID
@@ -19867,7 +19867,7 @@ state 1457
 state 1458
 	local_fun_proto:  gd_pointer ID '(' local_params ')'.    (454)
 
-	.  reduce 454 (src line 1343)
+	.  reduce 454 (src line 1341)
 
 
 state 1459
@@ -19887,7 +19887,7 @@ state 1460
 state 1461
 	block_item_list:  block_item_list ENUM ID '{' enum_list '}' ';'.    (217)
 
-	.  reduce 217 (src line 551)
+	.  reduce 217 (src line 549)
 
 
 state 1462
@@ -19989,7 +19989,7 @@ state 1464
 	'-'  shift 164
 	'~'  shift 165
 	'!'  shift 166
-	.  reduce 274 (src line 753)
+	.  reduce 274 (src line 751)
 
 	postfix_expr  goto 158
 	opt_expression  goto 1521
@@ -20058,7 +20058,7 @@ state 1469
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1525
 	fp_param_type_list  goto 697
@@ -20082,13 +20082,13 @@ state 1471
 state 1472
 	param:  type_specifier '(' '*' ')' '(' fp_param_types ')'.    (186)
 
-	.  reduce 186 (src line 464)
+	.  reduce 186 (src line 462)
 
 
 state 1473
 	param:  STRUCT ID ID '[' STATIC param_bound ']'.    (200)
 
-	.  reduce 200 (src line 501)
+	.  reduce 200 (src line 499)
 
 
 state 1474
@@ -20119,7 +20119,7 @@ state 1475
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1529
 	fp_param_type_list  goto 697
@@ -20129,7 +20129,7 @@ state 1475
 state 1476
 	param:  CONST STRUCT ID ID '[' param_bound ']'.    (196)
 
-	.  reduce 196 (src line 490)
+	.  reduce 196 (src line 488)
 
 
 state 1477
@@ -20155,7 +20155,7 @@ state 1479
 state 1480
 	named_fun_declarator:  gd_pointer '(' ID ')' '(' param_list ',' ELLIPSIS ')'.    (690)
 
-	.  reduce 690 (src line 1946)
+	.  reduce 690 (src line 1942)
 
 
 state 1481
@@ -20168,7 +20168,7 @@ state 1481
 state 1482
 	gd_declarator:  '(' '*' ID '[' ']' ')' '(' fp_param_types ')'.    (659)
 
-	.  reduce 659 (src line 1865)
+	.  reduce 659 (src line 1861)
 
 
 state 1483
@@ -20195,25 +20195,25 @@ state 1485
 state 1486
 	fp_param_type:  STRUCT ID '*' '*' '*' ID.    (505)
 
-	.  reduce 505 (src line 1418)
+	.  reduce 505 (src line 1416)
 
 
 state 1487
 	fp_param_type:  CONST type_specifier '*' CONST '*' ID.    (527)
 
-	.  reduce 527 (src line 1442)
+	.  reduce 527 (src line 1440)
 
 
 state 1488
 	fp_param_type:  CONST STRUCT ID '*' '*' ID.    (517)
 
-	.  reduce 517 (src line 1430)
+	.  reduce 517 (src line 1428)
 
 
 state 1489
 	fp_param_type:  CONST STRUCT ID '[' const_int_expr ']'.    (518)
 
-	.  reduce 518 (src line 1431)
+	.  reduce 518 (src line 1429)
 
 
 state 1490
@@ -20226,7 +20226,7 @@ state 1490
 state 1491
 	typedef_declaration:  TYPEDEF type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'.    (418)
 
-	.  reduce 418 (src line 1142)
+	.  reduce 418 (src line 1140)
 
 
 state 1492
@@ -20246,13 +20246,13 @@ state 1493
 state 1494
 	typedef_declaration:  TYPEDEF STRUCT '{' field_list '}' ID '[' const_int_expr ']' ';'.    (425)
 
-	.  reduce 425 (src line 1189)
+	.  reduce 425 (src line 1187)
 
 
 state 1495
 	field:  type_specifier ID '[' const_int_expr ']' '[' const_int_expr ']' ';'.    (546)
 
-	.  reduce 546 (src line 1503)
+	.  reduce 546 (src line 1501)
 
 
 state 1496
@@ -20272,7 +20272,7 @@ state 1497
 state 1498
 	field:  type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'.    (561)
 
-	.  reduce 561 (src line 1533)
+	.  reduce 561 (src line 1531)
 
 
 state 1499
@@ -20296,7 +20296,7 @@ state 1499
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1541
 	fp_param_type_list  goto 697
@@ -20306,7 +20306,7 @@ state 1499
 state 1500
 	field:  STRUCT '{' field_list '}' ID '[' const_int_expr ']' ';'.    (583)
 
-	.  reduce 583 (src line 1612)
+	.  reduce 583 (src line 1610)
 
 
 state 1501
@@ -20326,37 +20326,37 @@ state 1502
 state 1503
 	field:  CONST STRUCT ID '{' field_list '}' '*' ID ';'.    (580)
 
-	.  reduce 580 (src line 1596)
+	.  reduce 580 (src line 1594)
 
 
 state 1504
 	field:  UNION '{' field_list '}' ID '[' const_int_expr ']' ';'.    (584)
 
-	.  reduce 584 (src line 1620)
+	.  reduce 584 (src line 1617)
 
 
 state 1505
 	abstract_declarator:  gd_pointer '(' gd_pointer ')' '(' fp_param_types ')'.    (368)
 
-	.  reduce 368 (src line 947)
+	.  reduce 368 (src line 945)
 
 
 state 1506
 	local_param:  type_specifier '*' '*' ID.    (467)
 
-	.  reduce 467 (src line 1368)
+	.  reduce 467 (src line 1366)
 
 
 state 1507
 	local_param:  type_specifier '*' CONST ID.    (469)
 
-	.  reduce 469 (src line 1370)
+	.  reduce 469 (src line 1368)
 
 
 state 1508
 	local_param:  type_specifier CONST '*' ID.    (471)
 
-	.  reduce 471 (src line 1372)
+	.  reduce 471 (src line 1370)
 
 
 state 1509
@@ -20376,7 +20376,7 @@ state 1510
 state 1511
 	local_param:  STRUCT ID '*' ID.    (475)
 
-	.  reduce 475 (src line 1376)
+	.  reduce 475 (src line 1374)
 
 
 state 1512
@@ -20384,13 +20384,13 @@ state 1512
 	local_param:  STRUCT ID '*' '*'.ID 
 
 	ID  shift 1546
-	.  reduce 476 (src line 1377)
+	.  reduce 476 (src line 1375)
 
 
 state 1513
 	local_param:  CONST type_specifier '*' ID.    (481)
 
-	.  reduce 481 (src line 1382)
+	.  reduce 481 (src line 1380)
 
 
 state 1514
@@ -20398,7 +20398,7 @@ state 1514
 	local_param:  CONST type_specifier '*' CONST.ID 
 
 	ID  shift 1547
-	.  reduce 482 (src line 1383)
+	.  reduce 482 (src line 1381)
 
 
 state 1515
@@ -20409,37 +20409,37 @@ state 1515
 
 	ID  shift 1548
 	'*'  shift 1549
-	.  reduce 484 (src line 1385)
+	.  reduce 484 (src line 1383)
 
 
 state 1516
 	local_param:  CONST STRUCT ID ID.    (488)
 
-	.  reduce 488 (src line 1389)
+	.  reduce 488 (src line 1387)
 
 
 state 1517
 	local_fun_proto:  gd_pointer CONST ID '(' local_params ')'.    (455)
 
-	.  reduce 455 (src line 1345)
+	.  reduce 455 (src line 1343)
 
 
 state 1518
 	local_fun_proto:  '(' ID ')' '(' local_params ')'.    (456)
 
-	.  reduce 456 (src line 1347)
+	.  reduce 456 (src line 1345)
 
 
 state 1519
 	block_item_list:  block_item_list STATIC_ASSERT '(' const_int_expr ',' STRING_LIT ')' ';'.    (223)
 
-	.  reduce 223 (src line 566)
+	.  reduce 223 (src line 564)
 
 
 state 1520
 	selection_stmt:  IF '(' comma_expr ')' statement ELSE statement.    (262)
 
-	.  reduce 262 (src line 699)
+	.  reduce 262 (src line 697)
 
 
 state 1521
@@ -20521,7 +20521,7 @@ state 1522
 state 1523
 	do_while_stmt:  DO statement WHILE '(' comma_expr ')' ';'.    (267)
 
-	.  reduce 267 (src line 724)
+	.  reduce 267 (src line 722)
 
 
 state 1524
@@ -20540,13 +20540,13 @@ state 1525
 state 1526
 	param:  type_specifier '*' '(' '*' ')' '(' fp_param_types ')'.    (188)
 
-	.  reduce 188 (src line 470)
+	.  reduce 188 (src line 468)
 
 
 state 1527
 	param:  type_specifier '(' '*' ID ')' '(' fp_param_types ')'.    (185)
 
-	.  reduce 185 (src line 462)
+	.  reduce 185 (src line 460)
 
 
 state 1528
@@ -20570,7 +20570,7 @@ state 1528
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1553
 	fp_param_type_list  goto 697
@@ -20587,7 +20587,7 @@ state 1529
 state 1530
 	param:  CONST STRUCT ID ID '[' STATIC param_bound ']'.    (201)
 
-	.  reduce 201 (src line 503)
+	.  reduce 201 (src line 501)
 
 
 state 1531
@@ -20599,13 +20599,13 @@ state 1531
 state 1532
 	gd_declarator:  '(' '*' ID '[' const_int_expr ']' ')' '(' fp_param_types ')'.    (658)
 
-	.  reduce 658 (src line 1863)
+	.  reduce 658 (src line 1859)
 
 
 state 1533
 	named_fun_declarator:  '(' '*' ID '(' params ')' ')' '(' fp_param_types ')'.    (693)
 
-	.  reduce 693 (src line 1964)
+	.  reduce 693 (src line 1960)
 
 
 state 1534
@@ -20636,7 +20636,7 @@ state 1535
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1556
 	fp_param_type_list  goto 697
@@ -20646,7 +20646,7 @@ state 1535
 state 1536
 	typedef_declaration:  TYPEDEF type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'.    (420)
 
-	.  reduce 420 (src line 1155)
+	.  reduce 420 (src line 1153)
 
 
 state 1537
@@ -20659,19 +20659,19 @@ state 1537
 state 1538
 	typedef_declaration:  TYPEDEF CONST type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'.    (422)
 
-	.  reduce 422 (src line 1167)
+	.  reduce 422 (src line 1165)
 
 
 state 1539
 	field:  type_specifier '*' ID '[' const_int_expr ']' '[' const_int_expr ']' ';'.    (552)
 
-	.  reduce 552 (src line 1515)
+	.  reduce 552 (src line 1513)
 
 
 state 1540
 	field:  type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'.    (562)
 
-	.  reduce 562 (src line 1535)
+	.  reduce 562 (src line 1533)
 
 
 state 1541
@@ -20691,7 +20691,7 @@ state 1542
 state 1543
 	field:  CONST type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'.    (585)
 
-	.  reduce 585 (src line 1628)
+	.  reduce 585 (src line 1624)
 
 
 state 1544
@@ -20722,7 +20722,7 @@ state 1545
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1561
 	fp_param_type_list  goto 697
@@ -20732,19 +20732,19 @@ state 1545
 state 1546
 	local_param:  STRUCT ID '*' '*' ID.    (477)
 
-	.  reduce 477 (src line 1378)
+	.  reduce 477 (src line 1376)
 
 
 state 1547
 	local_param:  CONST type_specifier '*' CONST ID.    (483)
 
-	.  reduce 483 (src line 1384)
+	.  reduce 483 (src line 1382)
 
 
 state 1548
 	local_param:  CONST STRUCT ID '*' ID.    (485)
 
-	.  reduce 485 (src line 1386)
+	.  reduce 485 (src line 1384)
 
 
 state 1549
@@ -20752,7 +20752,7 @@ state 1549
 	local_param:  CONST STRUCT ID '*' '*'.ID 
 
 	ID  shift 1562
-	.  reduce 486 (src line 1387)
+	.  reduce 486 (src line 1385)
 
 
 state 1550
@@ -20827,13 +20827,13 @@ state 1550
 state 1551
 	for_stmt:  FOR '(' for_declaration opt_expression ';' opt_expression ')' statement.    (265)
 
-	.  reduce 265 (src line 713)
+	.  reduce 265 (src line 711)
 
 
 state 1552
 	param:  type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')'.    (187)
 
-	.  reduce 187 (src line 468)
+	.  reduce 187 (src line 466)
 
 
 state 1553
@@ -20846,7 +20846,7 @@ state 1553
 state 1554
 	param:  STRUCT ID '*' '(' '*' ')' '(' fp_param_types ')'.    (190)
 
-	.  reduce 190 (src line 475)
+	.  reduce 190 (src line 473)
 
 
 state 1555
@@ -20870,7 +20870,7 @@ state 1555
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1565
 	fp_param_type_list  goto 697
@@ -20887,7 +20887,7 @@ state 1556
 state 1557
 	typedef_declaration:  TYPEDEF CONST type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'.    (421)
 
-	.  reduce 421 (src line 1161)
+	.  reduce 421 (src line 1159)
 
 
 state 1558
@@ -20900,7 +20900,7 @@ state 1558
 state 1559
 	field:  CONST type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'.    (563)
 
-	.  reduce 563 (src line 1538)
+	.  reduce 563 (src line 1536)
 
 
 state 1560
@@ -20924,7 +20924,7 @@ state 1560
 	INT128  shift 35
 	SIGNED  shift 34
 	TYPENAME  shift 36
-	.  reduce 492 (src line 1396)
+	.  reduce 492 (src line 1394)
 
 	fp_param_types  goto 1568
 	fp_param_type_list  goto 697
@@ -20941,19 +20941,19 @@ state 1561
 state 1562
 	local_param:  CONST STRUCT ID '*' '*' ID.    (487)
 
-	.  reduce 487 (src line 1388)
+	.  reduce 487 (src line 1386)
 
 
 state 1563
 	for_stmt:  FOR '(' opt_expression ';' opt_expression ';' opt_expression ')' statement.    (264)
 
-	.  reduce 264 (src line 708)
+	.  reduce 264 (src line 706)
 
 
 state 1564
 	param:  STRUCT ID '*' '(' '*' ID ')' '(' fp_param_types ')'.    (189)
 
-	.  reduce 189 (src line 473)
+	.  reduce 189 (src line 471)
 
 
 state 1565
@@ -20966,13 +20966,13 @@ state 1565
 state 1566
 	gd_declarator:  '(' '*' '(' ID '[' const_int_expr ']' ')' ')' '(' fp_param_types ')'.    (660)
 
-	.  reduce 660 (src line 1867)
+	.  reduce 660 (src line 1863)
 
 
 state 1567
 	field:  type_specifier '(' '*' ID '[' const_int_expr ']' ')' '(' fp_param_types ')' ';'.    (564)
 
-	.  reduce 564 (src line 1540)
+	.  reduce 564 (src line 1538)
 
 
 state 1568
@@ -20985,19 +20985,19 @@ state 1568
 state 1569
 	local_param:  type_specifier '(' '*' ')' '(' fp_param_types ')'.    (490)
 
-	.  reduce 490 (src line 1391)
+	.  reduce 490 (src line 1389)
 
 
 state 1570
 	gd_declarator:  '(' '*' '(' '*' ID ')' '(' params ')' ')' '(' fp_param_types ')'.    (657)
 
-	.  reduce 657 (src line 1861)
+	.  reduce 657 (src line 1857)
 
 
 state 1571
 	local_param:  type_specifier '(' '*' ID ')' '(' fp_param_types ')'.    (489)
 
-	.  reduce 489 (src line 1390)
+	.  reduce 489 (src line 1388)
 
 Rule not reduced: multi_init_id_list:  ID ',' ID '[' const_int_expr ']' 
 Rule not reduced: multi_init_id_list:  ID '[' const_int_expr ']' ',' ID 

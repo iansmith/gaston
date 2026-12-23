@@ -34,39 +34,19 @@ type symTable struct {
 type symEntry struct {
 	name          string
 	typ           TypeKind
-	pointee       *CType // non-nil when typ == TypePtr: full pointee type
-	structTag     string // for TypeStruct: the struct name
+	ct            *CType // full type
 	isParam       bool
 	isGlobal      bool
 	isExtern      bool // true for extern forward declarations (may be overridden by a definition)
 	isTentative   bool // true for non-extern declarations without an initializer (C tentative definitions)
 	isConst       bool
 	constVal      int
-	arrSize       int      // for TypeIntArray locals/globals: number of elements (0 for params)
-	isVLA         bool     // variable length array: see vlaCount
-	innerDim      int      // for 2D arrays: inner dimension (columns)
-	elemType      TypeKind // for TypeIntArray: element type (TypePtr when array-of-pointers)
-	elemPointee   *CType   // for TypeIntArray with elemType==TypePtr: the pointer's pointee
-	isConstTarget bool     // true for const T *p — cannot store through the pointer
-}
-
-// setArray copies the array part of a declaration's type.
-func (e *symEntry) setArray(decl *Node) {
-	if decl.Type == TypeIntArray {
-		e.arrSize = decl.Val
-		e.elemType = decl.ElemType
-		e.elemPointee = decl.ElemPointee
-		e.innerDim = decl.Dim2
-		e.isVLA = decl.IsVLA
-	}
+	isVLA         bool // variable-length array: its byte size is in the local vlaSizeVar(name)
+	isConstTarget bool // true for const T *p — cannot store through the pointer
 }
 
 // charPtee is the canonical CType for a char pointee (shared singleton).
 var charPtee = leafCType(TypeChar)
-
-// vlaCount names the hidden local that holds the outermost bound of the
-// variable length array name, as evaluated at its declaration.
-func vlaCount(name string) string { return name + ".count" }
 
 // normalizePtrType converts TypeCharPtr to (TypePtr, charPtee) so that legacy
 // string-literal char* nodes are interchangeable with TypePtr+TypeChar pointee
@@ -114,7 +94,7 @@ func newSymTable() *symTable {
 	}
 	st.structDefs[vaListTag] = vaListDef()
 	for name, t := range map[string]TypeKind{
-		"__builtin_fma": TypeDouble, "__builtin_fmaf": TypeFloat, "__builtin_fmal": TypeLongDouble,
+		"__builtin_fma": TypeDouble, "__builtin_fmaf": TypeFloat, "__builtin_fmal": longDoubleCType().Kind,
 	} {
 		st.funcs[name] = &FuncSig{Name: name, ReturnType: t, IsExtern: true,
 			Params: []TypeKind{t, t, t}, ParamPointees: []*CType{nil, nil, nil}}
@@ -204,48 +184,17 @@ func newSymTable() *symTable {
 	return st
 }
 
-// sizeofKind returns the byte size for the given TypeKind.
-// Follows LP64: int/unsigned int are 4 bytes; long/double/pointers are 8 bytes.
-// For TypeStruct, structTag and structDefs are used to sum the field sizes.
-func sizeofKind(t TypeKind, structTag string, structDefs map[string]*StructDef) int {
-	switch t {
-	case TypeChar, TypeUnsignedChar:
-		return 1
-	case TypeShort, TypeUnsignedShort:
-		return 2
-	case TypeInt, TypeUnsignedInt:
-		return 4
-	case TypeFloat:
-		return 4
-	case TypeStruct:
-		if structTag != "" {
-			if sd, ok := structDefs[structTag]; ok {
-				return sd.SizeBytes(structDefs)
-			}
-		}
-		return 8
-	case TypeInt128, TypeUint128, TypeLongDouble:
-		return 16
-	default:
-		// TypeDouble, TypePtr, TypeFuncPtr, TypeCharPtr, TypeIntArray, TypeVoid → 8 bytes
-		return 8
-	}
-}
+// vlaSizeVar names the hidden local that holds the size in bytes of the
+// variable-length array name.
+func vlaSizeVar(name string) string { return "#vlasize." + name }
 
-// alignofKind returns the natural alignment in bytes for the given TypeKind.
-func alignofKind(t TypeKind) int {
-	switch t {
-	case TypeChar, TypeUnsignedChar:
-		return 1
-	case TypeShort, TypeUnsignedShort:
-		return 2
-	case TypeInt, TypeUnsignedInt, TypeFloat:
-		return 4
-	case TypeInt128, TypeUint128, TypeLongDouble:
-		return 16
-	default:
-		return 8 // long, double, pointer, struct, etc.
+// symType returns the declared type of n for the symbol table.
+func symType(n *Node) *CType {
+	ct := typeOf(n)
+	if n.IsVLA {
+		return arrayCType(ct.Pointee, -1)
 	}
+	return ct
 }
 
 func (st *symTable) enterFunc() { st.locals = make(map[string]*symEntry) }
@@ -259,25 +208,26 @@ func (st *symTable) declareGlobal(name string, typ TypeKind, structTag ...string
 		// Extern forward declaration — allow a later definition to override.
 		return nil
 	}
-	e := &symEntry{name: name, typ: typ, isGlobal: true, isExtern: true}
-	if len(structTag) > 0 {
-		e.structTag = structTag[0]
-	}
+	e := &symEntry{name: name, typ: typ, isGlobal: true, isExtern: true, ct: flatCType(typ, nil, strings.Join(structTag, ""))}
 	st.globals[name] = e
 	return nil
 }
 
 func (st *symTable) declareGlobalFull(n *Node) error {
 	hasInit := len(n.Children) > 0
+	ct := symType(n)
 	if existing, ok := st.globals[n.Name]; ok {
 		if !existing.isExtern && !existing.isTentative {
 			return fmt.Errorf("redeclaration of global '%s'", n.Name)
 		}
 		// Extern forward declaration or tentative definition — allow a definition to override it.
+		if existing.typ == TypeIntArray && ct.Kind == TypeIntArray && ct.Len < 0 {
+			ct = existing.ct // keep the bound that an earlier declaration gave
+		}
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern,
 		isTentative: !n.IsExtern && !hasInit,
-		structTag:   n.StructTag, pointee: n.Pointee, isConstTarget: n.IsConstTarget}
+		ct:          ct, isConstTarget: n.IsConstTarget}
 	st.globals[n.Name] = e
 	return nil
 }
@@ -287,12 +237,12 @@ func (st *symTable) declareConst(name string, typ TypeKind, val int, isGlobal bo
 		if _, ok := st.globals[name]; ok {
 			return fmt.Errorf("redeclaration of global '%s'", name)
 		}
-		st.globals[name] = &symEntry{name: name, typ: typ, isGlobal: true, isConst: true, constVal: val}
+		st.globals[name] = &symEntry{name: name, typ: typ, isGlobal: true, isConst: true, constVal: val, ct: leafCType(typ)}
 	} else {
 		if _, ok := st.locals[name]; ok {
 			return fmt.Errorf("redeclaration of '%s'", name)
 		}
-		st.locals[name] = &symEntry{name: name, typ: typ, isConst: true, constVal: val}
+		st.locals[name] = &symEntry{name: name, typ: typ, isConst: true, constVal: val, ct: leafCType(typ)}
 	}
 	return nil
 }
@@ -301,10 +251,7 @@ func (st *symTable) declareLocal(name string, typ TypeKind, isParam bool, struct
 	if _, ok := st.locals[name]; ok {
 		// Allow re-declaration in inner blocks (C99 block scope); just update.
 	}
-	e := &symEntry{name: name, typ: typ, isParam: isParam}
-	if len(structTag) > 0 {
-		e.structTag = structTag[0]
-	}
+	e := &symEntry{name: name, typ: typ, isParam: isParam, ct: flatCType(typ, nil, strings.Join(structTag, ""))}
 	st.locals[name] = e
 	return nil
 }
@@ -314,9 +261,12 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 		// Allow re-declaration in inner blocks (C99 block scope); just update the entry.
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam,
-		structTag: n.StructTag, pointee: n.Pointee, isConstTarget: n.IsConstTarget,
-		elemType: n.ElemType, elemPointee: n.ElemPointee}
+		ct: symType(n), isVLA: n.IsVLA, isConstTarget: n.IsConstTarget}
 	st.locals[n.Name] = e
+	if n.IsVLA {
+		size := vlaSizeVar(n.Name)
+		st.locals[size] = &symEntry{name: size, typ: TypeUnsignedLong, ct: leafCType(TypeUnsignedLong)}
+	}
 	return nil
 }
 
@@ -382,10 +332,6 @@ func semCheck(prog *Node, requireMain bool) error {
 			if decl.IsExtern {
 				if err := st.declareGlobalFull(decl); err != nil {
 					errs = append(errs, err.Error())
-				} else if decl.Type == TypeIntArray {
-					st.globals[decl.Name].elemType = decl.ElemType
-					st.globals[decl.Name].elemPointee = decl.ElemPointee
-					st.globals[decl.Name].arrSize = decl.Val
 				}
 			} else if decl.IsConst {
 				if err := st.declareConst(decl.Name, decl.Type, decl.Val, true); err != nil {
@@ -401,10 +347,9 @@ func semCheck(prog *Node, requireMain bool) error {
 					errs = append(errs, err.Error())
 				} else {
 					e := st.globals[decl.Name]
-					e.setArray(decl)
 					if len(decl.Children) > 0 {
 						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
-						e.setArray(decl) // the initializer may complete the type
+						e.ct = symType(decl) // the initializer may complete the type
 					}
 				}
 			}
@@ -421,163 +366,6 @@ func semCheck(prog *Node, requireMain bool) error {
 	return nil
 }
 
-// buildStructDef constructs a StructDef from a KindStructDef AST node.
-// Field byte offsets follow the System V ARM64 ABI natural-alignment rule:
-// each field is placed at the smallest offset satisfying its alignment.
-// Bit-fields are packed into 8-byte storage words.
-// Flex arrays (Val==-1) are last and have no storage size.
-// structDefs is used to look up sizes of nested struct fields.
-func buildStructDef(n *Node, errs *[]string, structDefs map[string]*StructDef) *StructDef {
-	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked}
-	offset := 0
-	bfWordOffset := -1 // byte offset of current bit-field storage word (-1 = none active)
-	bfBitsUsed := 0
-	const bfWordBits = 64
-	const bfWordSize = 8
-
-	for _, child := range n.Children {
-		// Inline struct/union definition node emitted as a sibling field (e.g. from
-		// "struct { ... } tab[N];" in field grammar) — register it and skip.
-		if child.Kind == KindStructDef {
-			inner := buildStructDef(child, errs, structDefs)
-			if inner != nil {
-				structDefs[child.Name] = inner
-			}
-			continue
-		}
-
-		// Anonymous or named-inline struct/union member: child.Children holds the
-		// inline field list.  Register the type, then add the field.
-		// Name=="" → anonymous (fields promoted); Name!="" → named inline-type field.
-		if child.Type == TypeStruct && len(child.Children) > 0 {
-			anonDef := &Node{Kind: KindStructDef, Name: child.StructTag,
-				Children: child.Children, IsUnion: child.IsUnion}
-			inner := buildStructDef(anonDef, errs, structDefs)
-			if inner != nil {
-				structDefs[child.StructTag] = inner
-			}
-			sz, align := fieldSizeAlign(TypeStruct, child.StructTag, structDefs)
-			if !sd.IsUnion {
-				offset = (offset + align - 1) &^ (align - 1)
-			}
-			sd.Fields = append(sd.Fields, StructField{
-				Name:       child.Name,
-				Type:       TypeStruct,
-				StructTag:  child.StructTag,
-				ByteOffset: offset,
-			})
-			if !sd.IsUnion {
-				offset += sz
-			}
-			continue
-		}
-
-		// Zero-width anonymous bit-field (BitWidth == -1): closes the current
-		// bit-field storage unit; declares nothing.
-		if child.BitWidth == -1 {
-			if bfWordOffset != -1 && !sd.IsUnion {
-				offset = bfWordOffset + bfWordSize
-				bfWordOffset = -1
-				bfBitsUsed = 0
-			}
-			continue
-		}
-		isBF := child.BitWidth > 0
-		isFlexArr := child.Type == TypeIntArray && child.Val == -1
-
-		if isBF && !sd.IsUnion {
-			if bfWordOffset == -1 || bfBitsUsed+child.BitWidth > bfWordBits {
-				if bfWordOffset != -1 {
-					offset = bfWordOffset + bfWordSize
-				}
-				offset = (offset + 7) &^ 7
-				bfWordOffset = offset
-				bfBitsUsed = 0
-			}
-			if child.Name != "" {
-				sd.Fields = append(sd.Fields, StructField{
-					Name:       child.Name,
-					Type:       child.Type,
-					ByteOffset: bfWordOffset,
-					IsBitField: true,
-					BitOffset:  bfBitsUsed,
-					BitWidth:   child.BitWidth,
-				})
-			}
-			bfBitsUsed += child.BitWidth
-		} else {
-			// Close out any open bit-field word.
-			if bfWordOffset != -1 && !sd.IsUnion {
-				offset = bfWordOffset + bfWordSize
-				bfWordOffset = -1
-				bfBitsUsed = 0
-			}
-			var sz, align int
-			if child.Type == TypeIntArray && child.Val > 0 {
-				sz, align = arrayFieldSizeAlign(child.ElemType, child.StructTag, child.Val, structDefs)
-			} else {
-				sz, align = fieldSizeAlign(child.Type, child.StructTag, structDefs)
-			}
-			if child.Align > align {
-				align = child.Align // explicit _Alignas(N) on the member
-			}
-			if !sd.IsUnion && !sd.IsPacked {
-				// Struct: advance offset with natural alignment.
-				offset = (offset + align - 1) &^ (align - 1)
-			}
-			// Union: all fields start at offset 0 (offset stays 0 throughout).
-			f := StructField{
-				Name:        child.Name,
-				Type:        child.Type,
-				Pointee:     child.Pointee,
-				ElemType:    child.ElemType,
-				ElemPointee: child.ElemPointee,
-				StructTag:   child.StructTag,
-				ByteOffset:  offset,
-				IsFlexArray: isFlexArr,
-				Dim2:        child.Dim2,
-				Align:       child.Align,
-			}
-			if child.Type == TypeIntArray && child.Val > 0 {
-				f.ByteSize = sz
-			}
-			sd.Fields = append(sd.Fields, f)
-			if !sd.IsUnion && !isFlexArr {
-				offset += sz
-			}
-		}
-	}
-	// Close out trailing bit-field word.
-	if bfWordOffset != -1 && !sd.IsUnion {
-		// offset will be computed by SizeBytes via the field's ByteOffset+8
-		_ = bfWordOffset
-	}
-	return sd
-}
-
-// arrayParamToPtr converts a TypeIntArray parameter to its effective TypePtr form
-// so that array-typed parameters (e.g. char[26]) are compatible with pointer arguments.
-func arrayParamToPtr(p *Node) (TypeKind, *CType) {
-	if p.Type != TypeIntArray {
-		return p.Type, p.Pointee
-	}
-	if p.ElemType == TypePtr {
-		// Array of pointers (e.g. char *argv[]) decays to pointer-to-pointer (char **).
-		return TypePtr, ptrCType(p.ElemPointee)
-	}
-	if p.ElemType == TypeStruct && p.StructTag != "" {
-		// Array of structs (e.g. regmatch_t pmatch[]) — preserve the struct tag.
-		return TypePtr, structCType(p.StructTag)
-	}
-	if p.ElemType == TypeFuncPtr {
-		return TypePtr, &CType{Kind: TypeFuncPtr, Pointee: p.ElemPointee}
-	}
-	if p.ElemType != 0 {
-		return TypePtr, leafCType(p.ElemType)
-	}
-	return TypePtr, leafCType(TypeInt)
-}
-
 func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	if n.IsExtern {
 		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag}
@@ -586,9 +374,9 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 				sig.IsVariadic = true
 				continue
 			}
-			pt, pp := arrayParamToPtr(p)
-			sig.Params = append(sig.Params, pt)
-			sig.ParamPointees = append(sig.ParamPointees, pp)
+			setDeclType(p, decay(typeOf(p))) // array parameters are pointers
+			sig.Params = append(sig.Params, p.Type)
+			sig.ParamPointees = append(sig.ParamPointees, p.Pointee)
 			sig.ParamStructTags = append(sig.ParamStructTags, p.StructTag)
 		}
 		if err := st.declareFunc(sig); err != nil {
@@ -605,9 +393,9 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 			sig.IsVariadic = true
 			continue
 		}
-		pt, pp := arrayParamToPtr(p)
-		sig.Params = append(sig.Params, pt)
-		sig.ParamPointees = append(sig.ParamPointees, pp)
+		setDeclType(p, decay(typeOf(p))) // array parameters are pointers
+		sig.Params = append(sig.Params, p.Type)
+		sig.ParamPointees = append(sig.ParamPointees, p.Pointee)
 		sig.ParamStructTags = append(sig.ParamStructTags, p.StructTag)
 	}
 	if err := st.declareFunc(sig); err != nil {
@@ -659,24 +447,26 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				// Static local: a global for type-checking purposes, visible
 				// under its (unique) local name. irgen allocates it.
 				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true,
-					structTag: child.StructTag, pointee: child.Pointee, isConstTarget: child.IsConstTarget}
-				e.setArray(child)
+					ct: symType(child), isConstTarget: child.IsConstTarget}
 				st.locals[child.Name] = e
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
-					e.setArray(child)
+					e.ct = symType(child)
 				}
 			} else {
 				if child.Type == TypeStruct {
 					if _, ok := st.structDefs[child.StructTag]; !ok {
 						*errs = append(*errs, fmt.Sprintf("undefined struct '%s'", child.StructTag))
 					}
+				} else if child.Type == TypeIntArray {
+					if _, _, err := layoutOf(typeOf(child).Pointee, st.structDefs); err != nil {
+						*errs = append(*errs, fmt.Sprintf("array '%s': %v", child.Name, err))
+					}
 				}
 				if err := st.declareLocalFull(child, false); err != nil {
 					*errs = append(*errs, err.Error())
 				} else {
 					e := st.locals[child.Name]
-					e.setArray(child)
 					if len(child.Children) == 0 {
 						break
 					}
@@ -684,11 +474,9 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					switch {
 					case child.IsVLA:
 						checkExpr(init, st, errs) // the size
-						count := vlaCount(child.Name)
-						st.locals[count] = &symEntry{name: count, typ: TypeUnsignedLong}
 					case child.Type == TypeIntArray || child.Type == TypeStruct:
 						child.Init = planInit(child, init, false, st, errs)
-						e.setArray(child)
+						e.ct = symType(child)
 					default:
 						child.Children[0] = scalarInit(init, errs)
 						checkExpr(child.Children[0], st, errs)
@@ -832,6 +620,27 @@ func checkCases(body *Node, st *symTable, errs *[]string) {
 	}
 }
 
+// pointee returns the type that the pointer or array expression e refers to and
+// reports an error when that type is incomplete, since its size is then unknown.
+func (st *symTable) pointee(e *Node, errs *[]string) *CType {
+	ct := typeOf(e)
+	if ct.Pointee == nil {
+		return leafCType(TypeInt) // pointee not recorded
+	}
+	if _, _, err := layoutOf(ct.Pointee, st.structDefs); err != nil {
+		*errs = append(*errs, fmt.Sprintf("pointer arithmetic or access: %v", err))
+	}
+	return ct.Pointee
+}
+
+// isNullPointerConst reports whether n is 0 or a cast of 0.
+func isNullPointerConst(n *Node) bool {
+	for n.Kind == KindCast {
+		n = n.Children[0]
+	}
+	return n.Kind == KindNum && n.Val == 0
+}
+
 func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	if n == nil {
 		return TypeVoid
@@ -850,8 +659,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return TypeInt
 
 	case KindStrLit:
-		n.Type = TypeCharPtr
-		return TypeCharPtr
+		return n.Type // set by strLitNode
 
 	case KindLabelAddr:
 		// &&label (GCC computed goto) — address of a user label; type is void*.
@@ -860,89 +668,24 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return TypePtr
 
 	case KindAddrOf:
-		_ = checkExpr(n.Children[0], st, errs)
 		child := n.Children[0]
-		n.Type = TypePtr
-		switch child.Type {
-		case TypeIntArray:
-			// Array-to-pointer decay: use element type.
-			et := TypeInt
-			var ep *CType
-			if child.Kind == KindVar {
-				if e := st.lookup(child.Name); e != nil {
-					if e.elemType != 0 {
-						et = e.elemType
-						ep = e.elemPointee
-					}
-				}
-			} else {
-				// Non-variable array expression (e.g. struct field access like s->arr):
-				// ElemType/ElemPointee are set by semcheck on the expression node.
-				if child.ElemType != 0 {
-					et = child.ElemType
-					ep = child.ElemPointee
-				} else if child.StructTag != "" {
-					// StructTag on a TypeIntArray node holds the element struct tag.
-					et = TypeStruct
-					ep = structCType(child.StructTag)
-				}
-			}
-			if isPtrType(et) {
-				n.Pointee = &CType{Kind: et, Pointee: ep}
-			} else if et == TypeStruct {
-				if ep != nil {
-					n.Pointee = ep
-				} else {
-					n.Pointee = leafCType(TypeInt)
-				}
-			} else {
-				n.Pointee = leafCType(et)
-			}
-		case TypeFuncPtr:
-			// &func — address of a function is a function pointer, same type as the function itself.
-			// In C, &f and f are equivalent for function names.
-			if isFuncName(child, st) {
-				n.Type = TypeFuncPtr
-				n.Pointee = child.Pointee
-				return TypeFuncPtr
-			}
-			// &fp — pointer to a function-pointer object.
-			n.Pointee = &CType{Kind: TypeFuncPtr, Pointee: child.Pointee}
-		case TypePtr:
-			// &ptr — pointer to a pointer.
-			n.Pointee = ptrCType(child.Pointee)
-		case TypeStruct:
-			n.Pointee = structCType(child.StructTag)
-		default:
-			n.Pointee = leafCType(child.Type)
+		if checkExpr(child, st, errs) == TypeFuncPtr && isFuncName(child, st) {
+			// &f and f are equivalent for function names.
+			n.Type = TypeFuncPtr
+			n.Pointee = child.Pointee
+			return TypeFuncPtr
 		}
-		return TypePtr
+		return setType(n, ptrCType(typeOf(child)))
 
 	case KindDeref:
 		t := checkExpr(n.Children[0], st, errs)
-		if t == TypeIntArray {
-			// Array-to-pointer decay: *arr is equivalent to arr[0].
-			child := n.Children[0]
-			if child.ElemType == TypeStruct && child.StructTag != "" {
-				n.Type = TypeStruct
-				n.StructTag = child.StructTag
-				return TypeStruct
-			}
-			elemType := child.ElemType
-			if elemType == 0 {
-				elemType = TypeInt
-			}
-			n.Type = elemType
-			n.Pointee = child.ElemPointee
-			return elemType
-		}
 		if t == TypeFuncPtr {
 			// Dereferencing a function pointer is a no-op in C: (*fnptr)(args) == fnptr(args).
 			n.Type = TypeFuncPtr
 			n.Pointee = n.Children[0].Pointee
 			return TypeFuncPtr
 		}
-		if t != TypePtr && t != TypeCharPtr {
+		if t != TypePtr && t != TypeCharPtr && t != TypeIntArray {
 			// Allow deref on opaque types from struct field access or array subscripts —
 			// the actual type may be a function pointer that semcheck can't track.
 			child := n.Children[0]
@@ -952,27 +695,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeInt
 			return TypeInt
 		}
-		child := n.Children[0]
-		ptee := child.Pointee
-		if t == TypeCharPtr || (ptee != nil && ptee.Kind == TypeChar) {
-			n.Type = TypeChar
-			n.Pointee = nil
-			return TypeChar
-		}
-		if ptee == nil {
-			n.Type = TypeInt
-			return TypeInt
-		}
-		if ptee.Kind == TypeVoid {
-			// GNU C allows void pointer dereference (treats result as char-sized int).
-			// MicroPython and other real-world C code rely on this.
-			n.Type = TypeInt
-			return TypeInt
-		}
-		n.Type = ptee.Kind
-		n.StructTag = ptee.Tag
-		n.Pointee = ptee.valuePointee()
-		return n.Type
+		return setType(n, st.pointee(n.Children[0], errs))
 
 	case KindVar:
 		e := st.lookup(n.Name)
@@ -993,125 +716,38 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeInt
 			return TypeInt
 		}
-		n.Type = e.typ
-		n.Pointee = e.pointee
-		n.StructTag = e.structTag
-		n.ElemType = e.elemType
-		n.ElemPointee = e.elemPointee
-		// For TypePtr-to-struct: propagate the struct tag to StructTag for field-access lookup.
-		if e.typ == TypePtr && e.pointee != nil && e.pointee.Kind == TypeStruct {
-			n.StructTag = e.pointee.Tag
-		}
-		return e.typ
+		return setType(n, e.ct)
 
 	case KindArrayVar:
-		e := st.lookup(n.Name)
-		if e == nil {
-			*errs = append(*errs, fmt.Sprintf("undefined variable '%s'", n.Name))
-			n.Type = TypeInt
-			return TypeInt
-		}
-		if e.typ != TypeIntArray && !isPtrType(e.typ) {
-			*errs = append(*errs, fmt.Sprintf("'%s' is not an array or pointer", n.Name))
-		}
-		checkExpr(n.Children[0], st, errs)
-		// Element type from subscripting the pointer/array.
-		if e.typ == TypePtr {
-			ptee := e.pointee
-			if ptee == nil {
-				n.Type = TypeInt
-			} else {
-				n.Type = ptee.Kind
-				n.StructTag = ptee.Tag
-				n.Pointee = ptee.valuePointee()
-				// For TypePtr-to-struct: propagate struct tag.
-				if ptee.Kind == TypeStruct {
-					n.StructTag = ptee.Tag
-				}
-			}
-		} else if e.typ == TypeCharPtr {
-			n.Type = TypeChar
-		} else if e.typ == TypeIntArray {
-			if isPtrType(e.elemType) {
-				n.Type = e.elemType
-				n.Pointee = e.elemPointee
-			} else if e.elemType != 0 && e.elemType != TypeInt {
-				n.Type = e.elemType       // typed array: use the declared element type
-				n.StructTag = e.structTag // propagate element struct tag
-			} else {
-				n.Type = TypeInt
-			}
-		} else {
-			n.Type = TypeInt // TypeVoidPtr fallback
-		}
-		return n.Type
-
-	case KindIndexExpr:
-		// postfix_expr[index]: base is a pointer expression, not a named variable.
-		checkExpr(n.Children[0], st, errs)
-		checkExpr(n.Children[1], st, errs)
-		base := n.Children[0]
-		switch base.Type {
-		case TypePtr:
-			ptee := base.Pointee
-			if ptee == nil {
-				n.Type = TypeInt
-			} else {
-				n.Type = ptee.Kind
-				n.StructTag = ptee.Tag
-				n.Pointee = ptee.valuePointee()
-			}
-		case TypeCharPtr:
-			n.Type = TypeChar
-		case TypeIntArray:
-			// Array indexing via field access or array expression: element type is base.ElemType.
-			et := base.ElemType
-			if et == 0 {
-				et = TypeInt
-			}
-			if base.Dim2 > 0 && et == TypePtr {
-				// 2D array: arr[i] where arr is T *arr[N][M] — result is a T** (row pointer).
-				// The row decays to a pointer to its element type (TypePtr → ElemPointee).
-				n.Type = TypePtr
-				n.Pointee = ptrCType(base.ElemPointee)
-			} else {
-				n.Type = et
-				n.StructTag = base.StructTag
-				if isPtrType(et) {
-					n.Pointee = base.ElemPointee
-				}
-			}
-		default:
-			n.Type = TypeInt
-		}
-		return n.Type
+		// name[i]
+		*n = Node{Kind: KindIndexExpr, Line: n.Line,
+			Children: []*Node{{Kind: KindVar, Name: n.Name, Line: n.Line}, n.Children[0]}}
+		return checkExpr(n, st, errs)
 
 	case KindArray2D:
-		e := st.lookup(n.Name)
-		if e == nil {
-			*errs = append(*errs, fmt.Sprintf("undefined variable '%s'", n.Name))
+		// name[i][j]
+		row := &Node{Kind: KindArrayVar, Name: n.Name, Line: n.Line, Children: n.Children[:1:1]}
+		*n = Node{Kind: KindIndexExpr, Line: n.Line, Children: []*Node{row, n.Children[1]}}
+		return checkExpr(n, st, errs)
+
+	case KindIndexExpr:
+		// base[index], which is *(base + index); either operand may be the pointer.
+		checkExpr(n.Children[0], st, errs)
+		checkExpr(n.Children[1], st, errs)
+		isBase := func(c *Node) bool { return c.Type == TypeIntArray || c.Type == TypePtr || c.Type == TypeCharPtr }
+		if !isBase(n.Children[0]) && isBase(n.Children[1]) {
+			n.Children[0], n.Children[1] = n.Children[1], n.Children[0]
+		}
+		if base := n.Children[0]; !isBase(base) {
+			if base.Kind == KindVar {
+				*errs = append(*errs, fmt.Sprintf("'%s' is not an array or pointer", base.Name))
+			} else {
+				*errs = append(*errs, "subscripted value is not an array or pointer")
+			}
 			n.Type = TypeInt
 			return TypeInt
 		}
-		if e.innerDim == 0 {
-			// Not a 2D array: p[i][j] through a pointer or an array of
-			// pointers loads p[i] and then subscripts the result.
-			row := &Node{Kind: KindArrayVar, Name: n.Name, Children: []*Node{n.Children[0]}}
-			*n = Node{Kind: KindIndexExpr, Children: []*Node{row, n.Children[1]}, Line: n.Line}
-			return checkExpr(n, st, errs)
-		}
-		checkExpr(n.Children[0], st, errs)
-		checkExpr(n.Children[1], st, errs)
-		if isPtrType(e.elemType) {
-			n.Type = e.elemType
-			n.Pointee = e.elemPointee
-		} else if e.elemType != 0 {
-			n.Type = e.elemType
-			n.StructTag = e.structTag
-		} else {
-			n.Type = TypeInt
-		}
-		return n.Type
+		return setType(n, st.pointee(n.Children[0], errs))
 
 	case KindAssign:
 		rhs := n.Children[1]
@@ -1125,34 +761,26 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 				}
 			}
 		}
+		if lhsType == TypeStruct && rhsType != TypeStruct {
+			*errs = append(*errs, "assignment of a non-struct value to a struct")
+		}
 		// Pointer assignment compatibility check.
 		if isPtrType(lhsType) {
 			// TypeIntArray used as a value decays to pointer to its element type.
-			effectiveRhs := rhsType
-			effectiveRhsPtee := rhs.Pointee
-			if effectiveRhs == TypeIntArray {
-				effectiveRhs = TypePtr
-				if rhs.ElemType != TypeInt && rhs.ElemType != 0 {
-					ct := leafCType(rhs.ElemType)
-					if rhs.ElemType == TypeStruct && rhs.StructTag != "" {
-						ct.Tag = rhs.StructTag
-					} else if rhs.ElemType == TypePtr {
-						// T *arr[N] decays to T **: propagate the inner pointee.
-						ct.Pointee = rhs.ElemPointee
-					}
-					effectiveRhsPtee = ct
-				} else {
-					effectiveRhsPtee = leafCType(TypeInt)
-				}
-			}
+			rhsCT := decay(typeOf(rhs))
+			effectiveRhs := rhsCT.Kind
+			effectiveRhsPtee := rhsCT.Pointee
 			if isPtrType(effectiveRhs) {
 				// Both pointers: must have compatible pointees, or one side is void*.
 				// Normalize TypeCharPtr (legacy string-literal type) to TypePtr(TypeChar).
 				// Also treat raw string literals (TypeCharPtr before normalization) as void*:
 				// L"..." wide literals are lexed as char* but assigned to wchar_t* — suppress.
-				rawRhsIsStringLit := effectiveRhs == TypeCharPtr
+				rawRhsIsStringLit := rhsType == TypeCharPtr
 				normLhs, lhsPtee := normalizePtrType(lhsType, n.Children[0].Pointee)
-				normRhs, rhsPtee := normalizePtrType(effectiveRhs, effectiveRhsPtee)
+				normRhs, rhsPtee := effectiveRhs, effectiveRhsPtee
+				if stripArrays(lhsPtee) != lhsPtee || stripArrays(rhsPtee) != rhsPtee {
+					lhsPtee, rhsPtee = stripArrays(lhsPtee), stripArrays(rhsPtee)
+				}
 				isLhsVoid := normLhs == TypePtr && ctypeIsVoidPtr(lhsPtee)
 				isRhsVoid := normRhs == TypePtr && (ctypeIsVoidPtr(rhsPtee) || rawRhsIsStringLit)
 				if !isLhsVoid && !isRhsVoid {
@@ -1180,36 +808,23 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		// Assignment expression has the type of the LHS (C standard).
 		// Propagate pointer metadata so callers (e.g. f(a = b)) see the correct pointee.
-		n.Type = lhsType
-		if isPtrType(lhsType) {
-			n.Pointee = n.Children[0].Pointee
-			n.StructTag = n.Children[0].StructTag
-		} else if lhsType == TypeStruct {
-			n.StructTag = n.Children[0].StructTag
-			if n.Children[1].Type != TypeStruct {
-				*errs = append(*errs, "assignment of a non-struct value to a struct")
-			}
-		}
-		return lhsType
+		return setType(n, typeOf(n.Children[0]))
 
 	case KindCompoundAssign:
 		lt := checkExpr(n.Children[0], st, errs)
 		if n.Children[1] != nil {
 			checkExpr(n.Children[1], st, errs)
 		}
-		n.Type = lt // result type matches lhs (e.g. unsigned int x += y stays unsigned)
 		if isPtrType(lt) {
-			n.Pointee = n.Children[0].Pointee
+			st.pointee(n.Children[0], errs) // the stride must be known
 		}
-		return lt
+		return setType(n, typeOf(n.Children[0])) // result type matches lhs
 
 	case KindPostInc, KindPostDec, KindPreInc, KindPreDec:
-		t := checkExpr(n.Children[0], st, errs)
-		n.Type = t
-		if isPtrType(t) {
-			n.Pointee = n.Children[0].Pointee
+		if isPtrType(checkExpr(n.Children[0], st, errs)) {
+			st.pointee(n.Children[0], errs) // the stride must be known
 		}
-		return t
+		return setType(n, typeOf(n.Children[0]))
 
 	case KindLogAnd, KindLogOr:
 		checkExpr(n.Children[0], st, errs)
@@ -1219,38 +834,30 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindCommaExpr:
 		checkExpr(n.Children[0], st, errs)
-		t := checkExpr(n.Children[1], st, errs)
-		n.Type = t
-		// Propagate struct tag and pointee from the right operand so that
-		// field access on (expr, struct_val).field works correctly.
-		rhs := n.Children[1]
-		n.StructTag = rhs.StructTag
-		n.Pointee = rhs.Pointee
-		return t
+		checkExpr(n.Children[1], st, errs)
+		return setType(n, decay(typeOf(n.Children[1])))
 
 	case KindTernary:
 		checkExpr(n.Children[0], st, errs) // condition
 		thenType := checkExpr(n.Children[1], st, errs)
 		elseType := checkExpr(n.Children[2], st, errs)
+		thenCT, elseCT := decay(typeOf(n.Children[1])), decay(typeOf(n.Children[2]))
 		switch {
+		case isPtrType(thenCT.Kind) && !(isNullPointerConst(n.Children[1]) && isPtrType(elseCT.Kind)):
+			return setType(n, thenCT)
+		case isPtrType(elseCT.Kind):
+			return setType(n, elseCT)
 		case thenType == TypeStruct && elseType == TypeStruct:
 			if n.Children[1].StructTag != n.Children[2].StructTag {
 				*errs = append(*errs, "operands of ?: are different struct types")
 			}
-			n.Type = TypeStruct
-			n.StructTag = n.Children[1].StructTag
+			return setType(n, thenCT)
 		case isFPType(thenType) || isFPType(elseType):
 			n.Type = TypeDouble
 		case thenType == TypeUnsignedLong || elseType == TypeUnsignedLong:
 			n.Type = TypeUnsignedLong
 		case thenType == TypeLong || elseType == TypeLong:
 			n.Type = TypeLong
-		case isPtrType(thenType):
-			n.Type = thenType
-			n.Pointee = n.Children[1].Pointee
-		case isPtrType(elseType):
-			n.Type = elseType
-			n.Pointee = n.Children[2].Pointee
 		case isUnsignedType(thenType) || isUnsignedType(elseType):
 			n.Type = TypeUnsignedInt
 		default:
@@ -1259,8 +866,10 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return n.Type
 
 	case KindBinOp:
-		lt := checkExpr(n.Children[0], st, errs)
-		rt := checkExpr(n.Children[1], st, errs)
+		checkExpr(n.Children[0], st, errs)
+		checkExpr(n.Children[1], st, errs)
+		lCT, rCT := decay(typeOf(n.Children[0])), decay(typeOf(n.Children[1]))
+		lt, rt := lCT.Kind, rCT.Kind
 		// Comparison operators always yield int (0 or 1); the operand types
 		// determine signed vs unsigned comparison in irgen via Children[0].Type.
 		switch n.Op {
@@ -1270,8 +879,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 				// If either side is a raw function pointer (TypeFuncPtr), we don't
 				// track the full signature, so skip the pointee compatibility check.
 				if lt != TypeFuncPtr && rt != TypeFuncPtr {
-					lPtee := n.Children[0].Pointee
-					rPtee := n.Children[1].Pointee
+					lPtee, rPtee := stripArrays(lCT.Pointee), stripArrays(rCT.Pointee)
 					isLVoid := lt == TypePtr && ctypeIsVoidPtr(lPtee)
 					isRVoid := rt == TypePtr && ctypeIsVoidPtr(rPtee)
 					if !isLVoid && !isRVoid && !ctypeEq(lPtee, rPtee) {
@@ -1283,28 +891,14 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		default:
 			// Pointer arithmetic: pointer ± integer → same pointer type (preserve Pointee).
 			if isPtrType(lt) && !isPtrType(rt) && (n.Op == "+" || n.Op == "-") {
-				n.Type = lt
-				n.Pointee = n.Children[0].Pointee
-				n.StructTag = n.Children[0].StructTag
+				st.pointee(n.Children[0], errs) // the stride must be known
+				return setType(n, lCT)
 			} else if isPtrType(rt) && !isPtrType(lt) && n.Op == "+" {
-				n.Type = rt
-				n.Pointee = n.Children[1].Pointee
-				n.StructTag = n.Children[1].StructTag
-			} else if lt == TypeIntArray && !isPtrType(rt) && (n.Op == "+" || n.Op == "-") {
-				// Array + integer: array decays to pointer, result is pointer.
-				n.Type = TypePtr
-				lc := n.Children[0]
-				if lc.ElemType == TypePtr {
-					n.Pointee = ptrCType(lc.ElemPointee)
-				} else if lc.ElemType != 0 {
-					n.Pointee = leafCType(lc.ElemType)
-					if lc.ElemType == TypeStruct {
-						n.StructTag = lc.StructTag
-						if n.Pointee != nil {
-							n.Pointee.Tag = lc.StructTag
-						}
-					}
-				}
+				st.pointee(n.Children[1], errs)
+				return setType(n, rCT)
+			} else if isPtrType(lt) && isPtrType(rt) && n.Op == "-" {
+				st.pointee(n.Children[0], errs)
+				n.Type = TypeLong // ptrdiff_t
 			} else if isFPType(lt) || isFPType(rt) {
 				n.Type = TypeDouble
 			} else if lt == TypeUint128 || rt == TypeUint128 {
@@ -1325,6 +919,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindUnary:
 		t := checkExpr(n.Children[0], st, errs)
+		if t == TypeBool {
+			t = TypeInt // promoted
+		}
 		switch n.Op {
 		case "!":
 			n.Type = TypeInt // logical-not always yields int
@@ -1342,13 +939,11 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindFieldAccess:
 		checkExpr(n.Children[0], st, errs)
 		base := n.Children[0]
-		baseTag := base.StructTag
-		// For "->": if base is TypePtr pointing to a struct, extract tag from Pointee.
-		if baseTag == "" && base.Type == TypePtr && base.Pointee != nil && base.Pointee.Kind == TypeStruct {
-			baseTag = base.Pointee.Tag
-			// Write back so irgen can find it via n.Children[0].StructTag.
-			base.StructTag = baseTag
+		baseCT := typeOf(base)
+		if baseCT.Kind == TypePtr || baseCT.Kind == TypeIntArray {
+			baseCT = baseCT.Pointee
 		}
+		baseTag := ctypeStructTag(baseCT)
 		if baseTag == "" {
 			*errs = append(*errs, fmt.Sprintf("field access on non-struct expression"))
 			n.Type = TypeInt
@@ -1366,103 +961,51 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeInt
 			return TypeInt
 		}
-		if f.IsFlexArray {
-			// Flex array member decays to a pointer to its element type.
-			et := f.ElemType
-			if et == 0 {
-				et = TypeInt
-			}
-			n.Type = TypePtr
-			if et == TypePtr {
-				// Array of pointers: e.g. "const char *qstrs[]" decays to "const char **".
-				// The pointee is itself a pointer (TypePtr → ElemPointee).
-				n.Pointee = &CType{Kind: TypePtr, Pointee: f.ElemPointee}
-			} else {
-				n.Pointee = leafCType(et)
-			}
-		} else {
-			n.Type = f.Type
-			n.Pointee = f.Pointee
-			n.ElemType = f.ElemType
-			n.ElemPointee = f.ElemPointee
-			n.Dim2 = f.Dim2
-			if f.Type == TypeStruct {
-				n.StructTag = f.StructTag
-			} else if f.Type == TypePtr && f.Pointee != nil && f.Pointee.Kind == TypeStruct {
-				n.StructTag = f.Pointee.Tag
-			} else {
-				n.StructTag = f.StructTag
-			}
-		}
-		return n.Type
+		return setType(n, fieldCType(f))
 
 	case KindSizeof:
-		var size int
+		var ct *CType
 		if len(n.Children) > 0 {
-			// sizeof(expr) — type-check expression to determine its type.
 			child := n.Children[0]
-			t := checkExpr(child, st, errs)
-			if e := st.lookup(child.Name); child.Kind == KindVar && e != nil && e.isVLA {
-				stride, _ := initElemLayout(e.elemType, e.structTag, st.structDefs)
-				*n = Node{Kind: KindBinOp, Op: "*", Type: TypeUnsignedLong, Children: []*Node{
-					{Kind: KindVar, Name: vlaCount(child.Name), Type: TypeUnsignedLong},
-					{Kind: KindNum, Type: TypeInt, Val: stride * max(e.innerDim, 1)}}}
-				return n.Type
-			}
 			if child.Kind == KindStrLit {
-				size = len(child.Name) + 1
-			} else if t == TypeIntArray && child.Kind == KindVar {
-				// Array variable: sizeof = element count × element size (8 bytes for int[]).
-				// Array params decay to a pointer, so sizeof(param_arr) = 8.
-				if e := st.lookup(child.Name); e != nil && e.arrSize > 0 {
-					size = e.arrSize * 8
-				} else {
-					size = 8 // param or unknown → pointer size
+				ct = strLitType(child.Name, strElem(child))
+			} else {
+				checkExpr(child, st, errs)
+				ct = typeOf(child)
+			}
+			if child.Kind == KindVar {
+				if e := st.lookup(child.Name); e != nil && e.isVLA {
+					*n = Node{Kind: KindVar, Name: vlaSizeVar(child.Name), Line: n.Line}
+					return checkExpr(n, st, errs)
 				}
-			} else {
-				size = sizeofKind(t, child.StructTag, st.structDefs)
-			}
-		} else if n.Type == TypeIntArray {
-			// sizeof(T[N])
-			size = sizeofKind(n.ElemType, n.StructTag, st.structDefs) * n.Val
-			if n.Dim2 > 0 {
-				size *= n.Dim2
-			}
-		} else if n.StructTag != "" {
-			// sizeof(struct Tag)
-			sd := st.structDefs[n.StructTag]
-			if sd == nil {
-				*errs = append(*errs, fmt.Sprintf("sizeof: unknown struct '%s'", n.StructTag))
-			} else {
-				size = sd.SizeBytes(st.structDefs)
 			}
 		} else {
-			// sizeof(type_specifier)
-			size = sizeofKind(n.Type, "", st.structDefs)
+			ct = typeOf(n)
+		}
+		size, _, err := layoutOf(ct, st.structDefs)
+		if err != nil {
+			*errs = append(*errs, fmt.Sprintf("sizeof: %v", err))
 		}
 		// Fold to integer literal — irgen never sees KindSizeof.
-		n.Kind = KindNum
-		n.Val = size
-		n.Type = TypeInt
-		n.Children = nil
-		n.StructTag = ""
+		*n = Node{Kind: KindNum, Val: size, Type: TypeInt, Line: n.Line}
 		return TypeInt
 
 	case KindAlignof:
-		var align int
+		var ct *CType
 		if len(n.Children) > 0 {
-			t := checkExpr(n.Children[0], st, errs)
-			align = alignofKind(t)
-		} else if n.StructTag != "" {
-			align = 8 // struct alignment = 8 (max alignment)
+			checkExpr(n.Children[0], st, errs)
+			ct = typeOf(n.Children[0])
 		} else {
-			align = alignofKind(n.Type)
+			ct = typeOf(n)
 		}
-		n.Kind = KindNum
-		n.Val = align
-		n.Type = TypeInt
-		n.Children = nil
-		n.StructTag = ""
+		for ct.Kind == TypeIntArray {
+			ct = ct.Pointee
+		}
+		_, align, err := layoutOf(ct, st.structDefs)
+		if err != nil {
+			*errs = append(*errs, fmt.Sprintf("_Alignof: %v", err))
+		}
+		*n = Node{Kind: KindNum, Val: align, Type: TypeInt, Line: n.Line}
 		return TypeInt
 
 	case KindGeneric:
@@ -1504,7 +1047,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		// (type)expr — target type already set by the grammar action.
 		resolveTypeof(n, st, errs)
 		checkExpr(n.Children[0], st, errs)
-		return n.Type
+		return setType(n, typeOf(n))
 
 	case KindCompoundLit:
 		// (Type){ init_list } — type already annotated by grammar action.
@@ -1521,35 +1064,28 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		fn := st.currentFunc
 		// Check the body in order, noting the type of the last expression.
-		lastType := TypeVoid
-		var lastPointee *CType
-		var lastStructTag string
+		last := leafCType(TypeVoid)
 		for _, child := range n.Children {
 			if child.Kind == KindExprStmt && len(child.Children) > 0 {
-				lastType = checkExpr(child.Children[0], st, errs)
-				lastPointee = child.Children[0].Pointee
-				lastStructTag = child.Children[0].StructTag
+				checkExpr(child.Children[0], st, errs)
+				last = decay(typeOf(child.Children[0]))
 			} else if fn != nil {
 				checkStmt(child, st, fn, errs)
 			}
 		}
-		// Annotate the KindStmtExpr node with the result type.
-		n.Type = lastType
-		n.Pointee = lastPointee
-		n.StructTag = lastStructTag
-		return lastType
+		return setType(n, last)
 
 	case KindCall:
 		// Check if the callee name is a TypeFuncPtr variable (not a direct function).
 		// Also handle pointer-to-function-type (e.g. cmp_t *cmp where cmp_t is a function typedef).
 		if e := st.lookup(n.Name); e != nil && (e.typ == TypeFuncPtr ||
-			(e.typ == TypePtr && e.pointee != nil && e.pointee.Kind == TypeFuncPtr)) {
+			(e.typ == TypePtr && e.ct.Pointee != nil && e.ct.Pointee.Kind == TypeFuncPtr)) {
 			// Rewrite as function-pointer call.
 			n.Kind = KindFuncPtrCall
 			for _, arg := range n.Children {
 				checkExpr(arg, st, errs)
 			}
-			return setCallType(n, signatureOf(e.typ, e.pointee))
+			return setCallType(n, signatureOf(e.typ, e.ct.Pointee))
 		}
 		sig := st.funcs[n.Name]
 		if sig == nil {
@@ -1585,42 +1121,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 				}
 				// Array-to-pointer decay: TypeIntArray passed as arg decays to a pointer.
 				// Treat it as TypePtr for the purpose of compatibility checking.
-				effectiveArgType := argType
-				effectiveArgPtee := arg.Pointee
-				if argType == TypeIntArray {
-					effectiveArgType = TypePtr
-					// Determine element type for the decayed pointer.
-					// Prefer ElemType/ElemPointee on the node itself (set by field-access
-					// and index-expression type-checking), fall back to symtable lookup.
-					if arg.ElemType == TypePtr {
-						// Array of pointers (e.g. char *arr[N]) decays to char** (pointer to pointer).
-						if arg.ElemPointee != nil {
-							effectiveArgPtee = ptrCType(arg.ElemPointee)
-						} else {
-							effectiveArgPtee = leafCType(TypePtr)
-						}
-					} else if arg.ElemType == TypeStruct && arg.StructTag != "" {
-						effectiveArgPtee = structCType(arg.StructTag)
-					} else if arg.ElemType != 0 {
-						effectiveArgPtee = leafCType(arg.ElemType)
-					} else if e := st.lookup(arg.Name); e != nil {
-						if e.elemType == TypePtr {
-							if e.elemPointee != nil {
-								effectiveArgPtee = ptrCType(e.elemPointee)
-							} else {
-								effectiveArgPtee = leafCType(TypePtr)
-							}
-						} else if e.elemType == TypeStruct && e.structTag != "" {
-							effectiveArgPtee = structCType(e.structTag)
-						} else if e.elemType != 0 {
-							effectiveArgPtee = leafCType(e.elemType)
-						} else {
-							effectiveArgPtee = leafCType(TypeInt)
-						}
-					} else {
-						effectiveArgPtee = leafCType(TypeInt)
-					}
-				}
+				argCT := decay(typeOf(arg))
+				effectiveArgType := argCT.Kind
+				effectiveArgPtee := argCT.Pointee
 				// Array-to-pointer decay on the param side: int arr[] params behave as int*.
 				effectiveParamType := paramType
 				if effectiveParamType == TypeIntArray {
@@ -1634,7 +1137,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 				// Also remember if the raw arg was a string literal — L"..." wide string
 				// literals are lexed as char* but used where wchar_t* is expected; treat
 				// string literals as void* for pointer-compatibility purposes.
-				rawArgIsStringLit := effectiveArgType == TypeCharPtr
+				rawArgIsStringLit := argType == TypeCharPtr
 				effectiveArgType, effectiveArgPtee = normalizePtrType(effectiveArgType, effectiveArgPtee)
 				effectiveParamType, paramPtee = normalizePtrType(effectiveParamType, paramPtee)
 				// Flag: pointer passed where non-pointer expected, or vice versa.
@@ -1655,7 +1158,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 					// passed to wchar_t* params — suppress the false mismatch.
 					isArgVoid := ctypeIsVoidPtr(effectiveArgPtee) || rawArgIsStringLit
 					isParamVoid := ctypeIsVoidPtr(paramPtee)
-					if !isArgVoid && !isParamVoid && !ctypeCharCompatible(effectiveArgPtee, paramPtee) {
+					if !isArgVoid && !isParamVoid && !ctypeCharCompatible(stripArrays(effectiveArgPtee), stripArrays(paramPtee)) {
 						*errs = append(*errs, fmt.Sprintf("'%s' arg %d: incompatible pointer types",
 							n.Name, i+1))
 					}
@@ -1699,41 +1202,18 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	}
 	n.TypeofExpr = nil
 	checkExpr(expr, st, errs)
-	t := &CType{Kind: expr.Type, Pointee: expr.Pointee}
-	if expr.Type == TypeStruct {
-		t.Tag = expr.StructTag
+	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFuncName(expr, st) {
+		fn := expr.Pointee.Fn
+		n.Kind, n.IsExtern = KindFunDecl, true
+		n.Type, n.StructTag, n.Pointee = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee
+		n.Children = fn.paramNodes()
+		return
 	}
-	switch {
-	case n.Type == TypeTypeof:
-		if n.Kind == KindVarDecl && isFuncName(expr, st) {
-			fn := expr.Pointee.Fn
-			n.Kind, n.IsExtern = KindFunDecl, true
-			n.Type, n.StructTag, n.Pointee = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee
-			n.Children = fn.paramNodes()
-			return
-		}
-		n.Type, n.StructTag, n.Pointee = t.Kind, t.Tag, t.Pointee
-		if t.Kind == TypeIntArray {
-			n.ElemType, n.ElemPointee, n.StructTag = expr.ElemType, expr.ElemPointee, expr.StructTag
-			if e := st.lookup(expr.Name); expr.Kind == KindVar && e != nil {
-				n.Val, n.Dim2 = e.arrSize, e.innerDim
-			}
-		}
-	case n.Type == TypeIntArray:
-		if n.ElemType == TypeTypeof {
-			n.ElemType, n.StructTag, n.ElemPointee = t.Kind, t.Tag, t.Pointee
-			if t.Kind == TypeStruct {
-				n.ElemPointee = t
-			}
-		} else {
-			n.ElemPointee = substTypeof(n.ElemPointee, t)
-		}
-	default:
-		if isFuncName(expr, st) {
-			t = expr.Pointee // "typeof(f) *p" points to the function type itself
-		}
-		n.Pointee = substTypeof(n.Pointee, t)
+	t := typeOf(expr)
+	if n.Type != TypeTypeof && n.Type != TypeIntArray && isFuncName(expr, st) {
+		t = expr.Pointee // "typeof(f) *p" points to the function type itself
 	}
+	setDeclType(n, substTypeof(typeOf(n), t))
 }
 
 // substTypeof returns ct with its TypeTypeof leaf replaced by t.
@@ -1763,8 +1243,5 @@ func setCallType(n *Node, fn *FuncType) TypeKind {
 		n.Type = TypeLong
 		return n.Type
 	}
-	n.Type = fn.Ret.Kind
-	n.StructTag = fn.Ret.Tag
-	n.Pointee = fn.Ret.Pointee
-	return n.Type
+	return setType(n, fn.Ret)
 }

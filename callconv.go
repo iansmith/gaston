@@ -11,23 +11,14 @@ package main
 // extend canonicalises rd after a value of type t arrived from code that, per
 // the ABI, may leave the unused high bits of the register undefined.
 func (g *elfGen) extend(rd int, t TypeKind) {
-	switch t {
-	case TypeChar:
-		if isUnsignedType(t) {
-			g.cb.emit(encUXTB(rd, rd))
-		} else {
-			g.cb.emit(encSXTB(rd, rd))
-		}
-	case TypeUnsignedChar:
-		g.cb.emit(encUXTB(rd, rd))
-	case TypeShort:
-		g.cb.emit(encSXTH(rd, rd))
-	case TypeUnsignedShort:
-		g.cb.emit(encUXTH(rd, rd))
-	case TypeInt:
-		g.cb.emit(encSXTW(rd, rd))
-	case TypeUnsignedInt:
-		g.cb.emit(encUXTW(rd, rd))
+	size, ok := scalarSize(t)
+	if !ok || size >= 8 {
+		return
+	}
+	if isSignedMem(t) {
+		g.cb.emit(encSBFM(rd, rd, 0, 8*size-1))
+	} else {
+		g.cb.emit(encUBFM(rd, rd, 0, 8*size-1))
 	}
 }
 
@@ -54,9 +45,9 @@ func (g *elfGen) fpMove(load bool, elem, v, base, off int) {
 		16: {encSTRQuoff, encLDRQuoff},
 	}[elem]
 	if load {
-		g.cb.emit(enc[1](v, base, off))
+		g.mem(enc[1], elem, v, base, off)
 	} else {
-		g.cb.emit(enc[0](v, base, off))
+		g.mem(enc[0], elem, v, base, off)
 	}
 }
 
@@ -94,15 +85,15 @@ func (g *elfGen) copyBlock(dst, src, size int) {
 }
 
 // structRegs loads or stores the registers from first that carry a struct
-// whose storage starts at [base]. That storage is in a frame, where every
-// object occupies whole 8-byte words.
+// whose storage starts at [base]. Stores go to a frame, where every object
+// occupies whole 8-byte words; loads read only the struct's own bytes.
 func (g *elfGen) structRegs(load bool, t abiType, first, base int) {
 	for i := 0; i < t.n; i++ {
 		switch {
 		case t.fp:
 			g.fpMove(load, t.elem, first+i, base, i*t.elem)
 		case load:
-			g.cb.emit(encLDRuoff(first+i, base, 8*i))
+			g.loadBytes(first+i, base, 8*i, t.size-8*i)
 		default:
 			g.cb.emit(encSTRuoff(first+i, base, 8*i))
 		}
@@ -166,14 +157,14 @@ func (g *elfGen) emitArg(p paramArg, loc argLoc) {
 	switch {
 	case p.typ == TypeStruct:
 		if loc.byRef {
-			g.structBase(p.addr, x)
+			g.aggregateBase(p.addr, x)
 			break
 		}
 		first := x
 		if loc.fp {
 			first = v
 		}
-		g.structBase(p.addr, regX9)
+		g.aggregateBase(p.addr, regX9)
 		g.structRegs(true, loc.abiType, first, regX9)
 	case loc.fp:
 		g.fpLoad(p.addr, v)
@@ -203,7 +194,7 @@ func (g *elfGen) emitCall(q Quad) {
 	isStruct := q.TypeHint == TypeStruct && q.StructTag != ""
 	ret := abiTypeOf(q.TypeHint, q.StructTag, g.structDefs)
 	if isStruct && ret.byRef {
-		g.arrayBase(q.Src2, regX8) // the callee stores the result through X8
+		g.aggregateBase(q.Src2, regX8) // the callee stores the result through X8
 	}
 
 	if q.Op == IRFuncPtrCall {
@@ -222,7 +213,7 @@ func (g *elfGen) emitCall(q Quad) {
 	switch {
 	case isStruct:
 		if !ret.byRef {
-			g.arrayBase(q.Src2, regX9)
+			g.aggregateBase(q.Src2, regX9)
 			g.structRegs(false, ret, 0, regX9)
 		}
 	case q.Dst.Kind == AddrNone:
@@ -309,7 +300,7 @@ func (g *elfGen) emitParam(dst IRAddr, typ TypeKind, tag string, loc argLoc) {
 	}
 	switch {
 	case typ == TypeStruct:
-		g.structBase(dst, regX9)
+		g.aggregateBase(dst, regX9)
 		if loc.byRef {
 			g.copyBlock(regX9, x, structSize(tag, g.structDefs))
 			break
@@ -321,11 +312,7 @@ func (g *elfGen) emitParam(dst IRAddr, typ TypeKind, tag string, loc argLoc) {
 		g.structRegs(false, loc.abiType, first, regX9)
 	case loc.fp:
 		g.fpFromABI(v, typ)
-		if loc.elem == 16 {
-			g.fpStoreLD(v, dst)
-		} else {
-			g.fpStore(v, dst)
-		}
+		g.fpStore(v, dst)
 	case loc.n == 2:
 		g.store128(x, x+1, dst)
 	default:
@@ -341,7 +328,7 @@ func (g *elfGen) emitReturn(q Quad) {
 	switch ret := abiTypeOf(typ, q.StructTag, g.structDefs); {
 	case q.Src1.Kind == AddrNone:
 	case q.TypeHint == TypeStruct && q.StructTag != "":
-		g.structBase(q.Src1, regX9)
+		g.aggregateBase(q.Src1, regX9)
 		if ret.byRef {
 			g.load(IRAddr{Kind: AddrLocal, Name: "__x8_save"}, regX8)
 			g.copyBlock(regX8, regX9, structSize(q.StructTag, g.structDefs))

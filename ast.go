@@ -11,7 +11,7 @@ const (
 	TypeVoid          TypeKind = iota
 	TypeInt                    // int scalar (4-byte LP64)
 	TypeIntArray               // int[] — pointer when a param, inline storage when a local
-	TypeChar                   // char scalar (1-byte integer)
+	TypeChar                   // plain char (1-byte integer; see plainCharSigned)
 	TypeCharPtr                // char* — pointer to char (used for string literals; legacy alias for TypePtr+TypeChar pointee)
 	TypeUnsignedInt            // unsigned int (4-byte LP64, unsigned)
 	TypeUnsignedChar           // unsigned char
@@ -28,6 +28,8 @@ const (
 	TypeInt128                 // __int128 / __int128_t (signed 128-bit integer, 16 bytes)
 	TypeUint128                // __uint128_t / unsigned __int128 (unsigned 128-bit integer, 16 bytes)
 	TypeLongDouble             // long double (16-byte quad, AArch64 binary128; arithmetic uses low 64 bits as double)
+	TypeSignedChar             // signed char
+	TypeBool                   // _Bool (1 byte, holds 0 or 1)
 )
 
 // CType is the full parameterised representation of a pointer type.
@@ -37,12 +39,14 @@ const (
 //   - Kind == TypePtr, Pointee = next level for double/triple pointer chains
 //   - Kind == TypeVoid for void*
 type CType struct {
-	Kind       TypeKind  // pointee kind
-	Tag        string    // struct/union name (non-empty when Kind == TypeStruct)
-	Pointee    *CType    // non-nil when Kind == TypePtr (double/triple pointer chain)
-	IsFuncType bool      // true for function-type typedefs (typedef int f(params)), not pointer-to-function
-	Fn         *FuncType // the signature, when IsFuncType (see functype.go)
-	TypeofExpr *Node     // the operand, when Kind == TypeTypeof; resolved by semcheck
+	Kind         TypeKind  // pointee kind
+	Tag          string    // struct/union name (non-empty when Kind == TypeStruct)
+	Pointee      *CType    // non-nil when Kind == TypePtr (double/triple pointer chain); element type when Kind == TypeIntArray
+	Len          int       // number of elements when Kind == TypeIntArray (-1 = unknown bound)
+	IsFuncType   bool      // true for function-type typedefs (typedef int f(params)), not pointer-to-function
+	Fn           *FuncType // the signature, when IsFuncType (see functype.go)
+	TypeofExpr   *Node     // the operand, when Kind == TypeTypeof; resolved by semcheck
+	UnsignedEnum bool      // an enum without negative constants; gcc makes its bit-fields unsigned
 }
 
 // leafCType builds a CType for a non-pointer (leaf) type.
@@ -65,46 +69,6 @@ func ctypeStructTag(ct *CType) string {
 	return ""
 }
 
-// sizeofType returns the byte size of the type represented by ct.
-func sizeofType(ct *CType) int {
-	if ct == nil {
-		return 8
-	}
-	switch ct.Kind {
-	case TypeChar, TypeUnsignedChar:
-		return 1
-	case TypeShort, TypeUnsignedShort:
-		return 2
-	case TypeInt, TypeUnsignedInt, TypeFloat:
-		return 4
-	case TypeLong, TypeUnsignedLong, TypeDouble, TypePtr, TypeFuncPtr:
-		return 8
-	case TypeInt128, TypeUint128, TypeLongDouble:
-		return 16
-	default:
-		return 8 // structs and unknown: opaque 8-byte placeholder
-	}
-}
-
-// alignofType returns the alignment in bytes for the type represented by ct.
-func alignofType(ct *CType) int {
-	if ct == nil {
-		return 8
-	}
-	switch ct.Kind {
-	case TypeChar, TypeUnsignedChar:
-		return 1
-	case TypeShort, TypeUnsignedShort:
-		return 2
-	case TypeInt, TypeUnsignedInt, TypeFloat:
-		return 4
-	case TypeLongDouble, TypeInt128, TypeUint128:
-		return 16 // AArch64: binary128 and __int128 are 16-byte aligned
-	default:
-		return 8 // long, double, ptr, struct → 8
-	}
-}
-
 // ctypeEq reports whether two CTypes are equivalent.
 // nil and nil are equal; nil and non-nil are not.
 // Function types are not compared: any two are treated as compatible, and an
@@ -125,6 +89,9 @@ func ctypeEq(a, b *CType) bool {
 	if a.Kind != b.Kind || a.Tag != b.Tag {
 		return false
 	}
+	if a.Kind == TypeIntArray && a.Len != b.Len && a.Len >= 0 && b.Len >= 0 {
+		return false
+	}
 	return ctypeEq(a.Pointee, b.Pointee)
 }
 
@@ -138,7 +105,7 @@ func ctypeCharCompatible(a, b *CType) bool {
 		return false
 	}
 	isCharKind := func(k TypeKind) bool {
-		return k == TypeChar || k == TypeUnsignedChar
+		return k == TypeChar || k == TypeUnsignedChar || k == TypeSignedChar
 	}
 	return isCharKind(a.Kind) && isCharKind(b.Kind)
 }
@@ -294,14 +261,9 @@ func makeMultiDecl(ct *CType, names []*Node) []*Node {
 			out[i] = n
 		} else if n.Type == TypeIntArray {
 			// Array element in id_list (e.g. "iq[20]" from "int jz, iq[20], i;")
-			out[i] = &Node{Kind: KindVarDecl, Type: TypeIntArray, Name: n.Name,
-				Val: n.Val, ElemType: ct.Kind}
+			out[i] = ctNode(KindVarDecl, arrayCType(ct, n.Val), n.Name)
 		} else {
-			decl := &Node{Kind: KindVarDecl, Type: ct.Kind, StructTag: ct.Tag, Name: n.Name}
-			if isPtrType(ct.Kind) {
-				decl.Pointee = ct.valuePointee()
-			}
-			out[i] = decl
+			out[i] = ctNode(KindVarDecl, ct, n.Name)
 		}
 	}
 	return out
@@ -326,7 +288,7 @@ func makePtrFields(pointee *CType, names []*Node) []*Node {
 func anonStructTag(l *lexer, fields []*Node, isUnion bool) string {
 	tag := l.nextAnon()
 	sd := &Node{Kind: KindStructDef, Name: tag, Children: fields, IsUnion: isUnion}
-	l.pendingStructDefs = append(l.pendingStructDefs, sd)
+	l.pendingStructDefs = append(l.pendingStructDefs, l.noteDecls([]*Node{sd})...)
 	return tag
 }
 
@@ -361,12 +323,13 @@ func arrayElemPtee(ct *CType) *CType {
 // For struct types: sets Type=TypeStruct, StructTag=ct.Tag.
 // For all others: sets Type=ct.Kind.
 func ctNode(kind NodeKind, ct *CType, name string) *Node {
-	n := &Node{Kind: kind, Name: name, Type: ct.Kind, TypeofExpr: ct.TypeofExpr}
-	if isPtrType(ct.Kind) {
-		n.Pointee = ct.valuePointee()
-	} else {
-		n.StructTag = ct.Tag
-	}
+	n := &Node{Kind: kind, Name: name}
+	setDeclType(n, ct)
+	return n
+}
+
+func alignedNode(n *Node, align int) *Node {
+	n.Align = align
 	return n
 }
 
@@ -412,8 +375,10 @@ type Node struct {
 	Align         int       // non-zero for _Alignas(N): required alignment in bytes
 	ElemType      TypeKind  // for TypeIntArray: element type; TypePtr when array-of-pointers
 	ElemPointee   *CType    // for TypeIntArray with ElemType==TypePtr: the pointer's pointee CType
+	CT            *CType    // full type when Type == TypeIntArray (see typeOf); may be nil on declarations
 	Dim2          int       // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
 	BitWidth      int       // bit width for struct bit-field members (0 for normal fields)
+	UnsignedBits  bool      // the bit-field's type is an unsigned enum
 	Callee        *FuncType // for call nodes: the callee's signature (nil when unknown); set by semcheck
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
@@ -421,117 +386,38 @@ type Node struct {
 
 // StructField is one field in a struct definition (or union).
 type StructField struct {
-	Name        string
-	Type        TypeKind
-	Pointee     *CType   // non-nil when Type == TypePtr: describes the pointee type
-	ElemType    TypeKind // for flex/array members: element type (TypePtr for array-of-pointer fields)
-	ElemPointee *CType   // for array fields with ElemType==TypePtr: the pointer's pointee CType
-	StructTag   string   // non-empty when Type == TypeStruct (nested struct field name)
-	ByteOffset  int      // byte offset within the struct (natural alignment per fieldSizeAlign)
-	ByteSize    int      // byte size of this field (set for array fields; 0 means use fieldSizeAlign)
-	IsBitField  bool     // true for struct bit-field members
-	BitOffset   int      // bit offset within the 8-byte storage word
-	BitWidth    int      // bit width (0 for normal fields)
-	IsFlexArray bool     // true for flexible array members (last field, no size)
-	Dim2        int      // non-zero for 2D array fields: size of second (inner) dimension
-	Align       int      // explicit _Alignas(N) on the member (0 = natural alignment)
+	Name         string
+	Type         TypeKind
+	Pointee      *CType   // non-nil when Type == TypePtr: describes the pointee type
+	ElemType     TypeKind // for flex/array members: element type (TypePtr for array-of-pointer fields)
+	ElemPointee  *CType   // for array fields with ElemType==TypePtr: the pointer's pointee CType
+	StructTag    string   // non-empty when Type == TypeStruct (nested struct field name)
+	ByteOffset   int      // byte offset within the struct (natural alignment per fieldSizeAlign)
+	ByteSize     int      // byte size of this field (0 for bit-fields and flexible arrays)
+	IsBitField   bool     // true for struct bit-field members
+	BitOffset    int      // bit offset from ByteOffset; the container has the declared type
+	IsPackedBits bool     // bit-field of a packed struct: may straddle its container, access it bytewise
+	CT           *CType   // full type
+	Len          int      // number of elements when Type == TypeIntArray
+	BitWidth     int      // bit width (0 for normal fields)
+	UnsignedBits bool     // the type is an unsigned enum
+	IsFlexArray  bool     // true for flexible array members (last field, no size)
+	Dim2         int      // non-zero for 2D array fields: size of second (inner) dimension
+	Align        int      // explicit _Alignas(N) on the member (0 = natural alignment)
 }
 
 // StructDef describes one named struct or union type and its fields.
 type StructDef struct {
 	Name     string
 	Fields   []StructField
+	Size     int  // total size in bytes, including tail padding
+	Align    int  // alignment in bytes
 	IsUnion  bool // true when this is a union (all fields at offset 0)
 	IsPacked bool // true when declared with __attribute__((packed)): no alignment padding
 }
 
-// fieldSizeAlign returns the byte size and natural alignment for a field type.
-// For TypeStruct fields, structTag and structDefs are used to compute the recursive size.
-func fieldSizeAlign(t TypeKind, structTag string, structDefs map[string]*StructDef) (size, align int) {
-	switch t {
-	case TypeChar, TypeUnsignedChar:
-		return 1, 1
-	case TypeShort, TypeUnsignedShort:
-		return 2, 2
-	case TypeInt:
-		return 4, 4
-	case TypeUnsignedInt:
-		return 4, 4
-	case TypeFloat:
-		return 4, 4
-	case TypeStruct:
-		if structTag != "" && structDefs != nil {
-			if sd, ok := structDefs[structTag]; ok {
-				sz := sd.SizeBytes(structDefs)
-				if sz > 0 {
-					return sz, 8
-				}
-			}
-		}
-		return 8, 8
-	case TypeTypeof:
-		panic("TypeTypeof not resolved before fieldSizeAlign")
-	case TypeInt128, TypeUint128:
-		return 16, 16 // 16-byte size, 16-byte alignment
-	default: // double, TypePtr, TypeFuncPtr, TypeCharPtr, TypeIntArray → 8 bytes
-		return 8, 8
-	}
-}
-
-// arrayFieldSizeAlign computes the (size, align) for an array field inside a struct.
-// elemType is the element type, elemStructTag is used for struct element arrays,
-// and count is the number of elements.
-func arrayFieldSizeAlign(elemType TypeKind, elemStructTag string, count int, structDefs map[string]*StructDef) (size, align int) {
-	elemSz, elemAlign := fieldSizeAlign(elemType, elemStructTag, structDefs)
-	return elemSz * count, elemAlign
-}
-
-// SizeBytes returns the total byte size of the struct using natural alignment.
-// Each field is placed at the smallest offset >= previous offset that satisfies
-// the field's natural alignment (size == alignment for scalar types).
-// The total is rounded up to the struct's natural alignment (= max field alignment).
-// structDefs is used to recursively resolve the size of nested struct fields.
-func (sd *StructDef) SizeBytes(structDefs map[string]*StructDef) int {
-	if len(sd.Fields) == 0 {
-		return 0
-	}
-	maxAlign := 1
-	rawEnd := 0
-	for _, f := range sd.Fields {
-		if f.IsFlexArray {
-			continue // flexible array member has no size in the struct
-		}
-		var end int
-		if f.IsBitField {
-			end = f.ByteOffset + 8 // storage word is always 8 bytes
-			if 8 > maxAlign {
-				maxAlign = 8
-			}
-		} else {
-			var sz, a int
-			if f.ByteSize > 0 {
-				sz = f.ByteSize
-				_, a = fieldSizeAlign(f.Type, f.StructTag, structDefs)
-			} else {
-				sz, a = fieldSizeAlign(f.Type, f.StructTag, structDefs)
-			}
-			if f.Align > a {
-				a = f.Align // explicit _Alignas(N) widens the member's alignment
-			}
-			if a > maxAlign {
-				maxAlign = a
-			}
-			end = f.ByteOffset + sz
-		}
-		if end > rawEnd {
-			rawEnd = end
-		}
-	}
-	if sd.IsPacked {
-		return rawEnd // no trailing alignment padding for packed structs
-	}
-	return (rawEnd + maxAlign - 1) &^ (maxAlign - 1)
-}
+// SizeBytes returns the total byte size of the struct, including tail padding.
+func (sd *StructDef) SizeBytes(map[string]*StructDef) int { return sd.Size }
 
 // FindField returns the field with the given name, or nil if not found.
 func (sd *StructDef) FindField(name string) *StructField {
@@ -555,6 +441,7 @@ func applyTypeToDecls(ct *CType, decls []*Node, isStatic, isConst bool) []*Node 
 		if d.Type == TypeIntArray {
 			// Array item: element type comes from ct; Type stays TypeIntArray.
 			d.ElemType = ct.Kind
+			d.ElemPointee = arrayElemPtee(ct)
 			d.StructTag = ct.Tag // propagate struct tag so array-of-struct subscript resolves fields
 		} else {
 			d.Type = ct.Kind
@@ -656,6 +543,38 @@ func buildPointee(ds *DeclSpec, d *Declarator) *CType {
 	return result
 }
 
+// declaratorCType returns the type that the specifiers and the declarator give
+// to the declared name.
+func declaratorCType(ds *DeclSpec, d *Declarator) *CType {
+	ct := ds.BaseType
+	if d.IsFuncPtr {
+		kind, pointee := d.funcPtrType(ds)
+		ct = flatCType(kind, pointee, "")
+	} else if d.PtrChain != nil {
+		ct = ptrCType(buildPointee(ds, d))
+	}
+	if d.IsArray {
+		if d.Dim2 > 0 {
+			ct = arrayCType(ct, d.Dim2)
+		}
+		ct = arrayCType(ct, d.ArraySize)
+	}
+	return ct
+}
+
+// setDeclType gives a declaration the type ct. For arrays, Val is the bound.
+func setDeclType(n *Node, ct *CType) {
+	setType(n, ct)
+	if ct.TypeofExpr != nil {
+		n.TypeofExpr = ct.TypeofExpr
+	}
+	if ct.Kind == TypeIntArray {
+		n.Val = ct.Len
+	} else if ct.Kind == TypePtr {
+		n.StructTag = ""
+	}
+}
+
 // applyDeclToVarNode builds a KindVarDecl Node from a DeclSpec and Declarator.
 // The resulting Node has exactly the same field layout as the old grammar actions produce.
 func applyDeclToVarNode(ds *DeclSpec, d *Declarator) *Node {
@@ -669,84 +588,19 @@ func applyDeclToVarNode(ds *DeclSpec, d *Declarator) *Node {
 		n.TypeofExpr = ds.BaseType.TypeofExpr
 	}
 
-	hasPtr := d.PtrChain != nil
-
-	switch {
-	case d.IsFuncPtr && d.IsArray:
-		// Array of function pointers: T (*name[N])(params)
-		_, fn := d.funcPtrType(ds)
-		size := d.ArraySize
-		if size == -1 && d.Init != nil {
-			size = 0 // inferred from the initializer
-		}
-		arr := funcPtrArrayNode(n.Kind, n.Name, size, fn)
-		n.Type, n.Val, n.ElemType, n.ElemPointee = arr.Type, arr.Val, arr.ElemType, arr.ElemPointee
-		if d.Init != nil {
-			n.Children = []*Node{d.Init}
-		}
-
-	case d.IsFuncPtr:
-		n.Type, n.Pointee = d.funcPtrType(ds)
-		if d.Init != nil {
-			n.Children = []*Node{d.Init}
-		}
-
-	case d.IsArray && hasPtr:
-		// Array of pointers: T *name[N]
-		n.Type = TypeIntArray
-		arrSz := d.ArraySize
-		if arrSz == -1 && d.Init != nil {
-			arrSz = 0 // unsized with init: size inferred from initializer
-		}
-		n.Val = arrSz
-		n.ElemType = TypePtr
-		n.ElemPointee = ds.BaseType
-		if d.Init != nil {
-			n.Children = []*Node{d.Init}
-		}
-
-	case d.IsArray:
-		// Plain array: T name[N] or T name[]
-		n.Type = TypeIntArray
-		arrSz2 := d.ArraySize
-		if arrSz2 == -1 && d.Init != nil {
-			arrSz2 = 0 // unsized with init: size inferred from initializer
-		}
-		n.Val = arrSz2
-		n.Dim2 = d.Dim2
-		n.ElemType = ds.BaseType.Kind
-		n.StructTag = ds.BaseType.Tag
-		if ds.BaseType.Kind == TypeStruct {
-			n.ElemPointee = ds.BaseType
-		} else if isPtrType(ds.BaseType.Kind) {
-			// Typedef'd pointer element (e.g. mp_obj_t = void*): preserve the pointee chain.
-			n.ElemPointee = ds.BaseType.valuePointee()
-		}
-		if d.Init != nil {
-			n.Children = []*Node{d.Init}
-		}
-
-	case hasPtr:
-		// Pointer: T *name or T **name
-		n.Type = TypePtr
-		n.Pointee = buildPointee(ds, d)
-		if ds.IsConst && d.ptrDepth() == 1 {
-			n.IsConstTarget = true
-		}
-		if d.Init != nil {
-			n.Children = []*Node{d.Init}
-		}
-
-	default:
-		// Plain scalar or struct
-		n.Type = ds.BaseType.Kind
-		n.StructTag = ds.BaseType.Tag
-		if isPtrType(ds.BaseType.Kind) {
-			n.Pointee = ds.BaseType.valuePointee()
-		}
-		if d.Init != nil {
-			n.Children = []*Node{d.Init}
-		}
+	ct := declaratorCType(ds, d)
+	if ct.Kind == TypeIntArray && ct.Len == -1 && d.Init != nil {
+		ct = arrayCType(ct.Pointee, 0) // size inferred from the initializer
+	}
+	setDeclType(n, ct)
+	if d.PtrChain != nil && !d.IsArray && !d.IsFuncPtr && ds.IsConst && d.ptrDepth() == 1 {
+		n.IsConstTarget = true
+	}
+	if d.IsVLA {
+		n.IsVLA = true
+		n.Children = []*Node{d.VLAExpr}
+	} else if d.Init != nil {
+		n.Children = []*Node{d.Init}
 	}
 
 	if d.IsVLA {
@@ -763,48 +617,9 @@ func applyDeclToParamNode(ds *DeclSpec, d *Declarator) *Node {
 		Name: d.Name,
 	}
 
-	hasPtr := d.PtrChain != nil
-
-	switch {
-	case d.IsFuncPtr && d.IsArray:
-		_, fn := d.funcPtrType(ds)
-		arr := funcPtrArrayNode(n.Kind, n.Name, d.ArraySize, fn)
-		n.Type, n.Val, n.ElemType, n.ElemPointee = arr.Type, arr.Val, arr.ElemType, arr.ElemPointee
-
-	case d.IsFuncPtr:
-		n.Type, n.Pointee = d.funcPtrType(ds)
-
-	case d.IsArray && hasPtr:
-		// Array of pointers param: T *name[]
-		n.Type = TypeIntArray
-		n.ElemType = TypePtr
-		n.ElemPointee = ds.BaseType
-		n.Val = d.ArraySize
-
-	case d.IsArray:
-		// Array param: T name[N] or T name[]
-		n.Type = TypeIntArray
-		n.ElemType = ds.BaseType.Kind
-		if ds.BaseType.Kind == TypeStruct {
-			n.ElemPointee = ds.BaseType
-		}
-		n.Val = d.ArraySize
-
-	case hasPtr:
-		// Pointer param: T *name or T **name
-		n.Type = TypePtr
-		n.Pointee = buildPointee(ds, d)
-		if ds.IsConst && d.ptrDepth() == 1 {
-			n.IsConstTarget = true
-		}
-
-	default:
-		// Scalar or struct param
-		n.Type = ds.BaseType.Kind
-		n.StructTag = ds.BaseType.Tag
-		if isPtrType(ds.BaseType.Kind) {
-			n.Pointee = ds.BaseType.valuePointee()
-		}
+	setDeclType(n, declaratorCType(ds, d))
+	if d.PtrChain != nil && !d.IsArray && !d.IsFuncPtr && ds.IsConst && d.ptrDepth() == 1 {
+		n.IsConstTarget = true
 	}
 
 	return n

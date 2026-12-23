@@ -126,6 +126,7 @@ func TestABIInterop(t *testing.T) {
 		"hfa",
 		"va",
 		"printf",
+		"layout",
 	} {
 		for _, caller := range ccs {
 			for _, callee := range ccs {

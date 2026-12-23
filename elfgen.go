@@ -299,7 +299,8 @@ type elfGen struct {
 	cmpN          int                // counter for synthetic comparison labels
 	fn            *IRFunc
 	fr            *frame
-	isGlobalPtr   map[string]bool    // global variables that are pointers (TypeIntPtr/TypeCharPtr)
+	isGlobalPtr   map[string]bool    // no longer read (globalKind has the type)
+	globalKind    map[string]TypeKind // declared kind of each global scalar; aggregates and 128-bit integers are absent
 	funcRetType   map[string]TypeKind // function name → return type; no longer read (IRCall carries the type)
 	structDefs    map[string]*StructDef // struct type definitions
 	// ET_REL object-file mode:
@@ -335,144 +336,211 @@ func (g *elfGen) frameBase() int {
 	return regSP
 }
 
-// slot returns the base register and immediate offset that address byte off of
-// the frame for a load or store whose immediate is scaled by scale. Offsets
-// beyond the 12-bit immediate are materialised in X17.
-func (g *elfGen) slot(off, scale int) (base, imm int) {
-	base = g.frameBase()
-	if off <= 4095*scale {
-		return base, off
+// Every data access goes through the four *Mem functions below, which access
+// exactly as many bytes as an object of the given kind has.
+
+// mem emits the load or store enc, given in its scaled unsigned-offset form,
+// for an operand of size bytes at [base + off]. off may be any value.
+func (g *elfGen) mem(enc func(rt, rn, byteOff int) uint32, size, rt, base, off int) {
+	switch {
+	case off >= 0 && off%size == 0 && off/size < 4096:
+		g.cb.emit(enc(rt, base, off))
+	case off >= -256 && off < 256:
+		g.cb.emit(enc(rt, base, 0)&^(1<<24) | uint32(off&0x1FF)<<12) // unscaled form
+	default:
+		g.addImm(regX17, base, off)
+		g.cb.emit(enc(rt, regX17, 0))
 	}
-	g.cb.emitMOVimm(regX17, int64(off))
-	g.cb.emit(encADDext(regX17, base, regX17))
-	return regX17, 0
 }
 
-// slotPair is slot for two consecutive 8-byte accesses, at off and off+8.
-func (g *elfGen) slotPair(off int) (base, imm int) {
-	if off+8 <= 4095*8 {
-		return g.frameBase(), off
+// addImm emits rd = rn + imm for any imm; rn may be SP.
+func (g *elfGen) addImm(rd, rn, imm int) {
+	switch {
+	case imm >= 0 && imm < 4096:
+		g.cb.emit(encADDimm(rd, rn, imm))
+	case imm < 0 && imm > -4096:
+		g.cb.emit(encSUBimm(rd, rn, -imm))
+	default:
+		g.cb.emitMOVimm(regX17, int64(imm))
+		g.cb.emit(encADDext(rd, rn, regX17))
 	}
-	g.frameAddr(regX17, off)
-	return regX17, 0
 }
 
-// frameAddr emits rd = address of byte off of the frame.
-func (g *elfGen) frameAddr(rd, off int) {
-	base, imm := g.slot(off, 1)
-	g.cb.emit(encADDimm(rd, base, imm))
+func memSize(kind TypeKind) int {
+	size, ok := scalarSize(kind)
+	if !ok {
+		panic(fmt.Sprintf("elfgen: memory access of non-scalar kind %v", kind))
+	}
+	return size
 }
 
-// loadSlot emits rd = 8 bytes at byte off of the frame.
-func (g *elfGen) loadSlot(rd, off int) {
-	if g.fr.hasVLA || off > 4095*8 {
-		base, imm := g.slot(off, 8)
-		g.cb.emit(encLDRuoff(rd, base, imm))
+// loadMem loads an integer of the given kind, extended to 64 bits.
+func (g *elfGen) loadMem(kind TypeKind, rd, base, off int) {
+	signed := isSignedMem(kind)
+	size := memSize(kind)
+	enc := encLDRuoff
+	switch size {
+	case 1:
+		enc = encLDRBuoff
+		if signed {
+			enc = encLDRSBuoff
+		}
+	case 2:
+		enc = encLDRH
+		if signed {
+			enc = encLDRSH
+		}
+	case 4:
+		enc = encLDRWuoff
+		if signed {
+			enc = encLDRSWuoff
+		}
+	case 16:
+		panic("elfgen: 128-bit integer loaded into one register")
+	}
+	g.mem(enc, size, rd, base, off)
+}
+
+// storeMem stores the low bytes of rt as an integer of the given kind.
+func (g *elfGen) storeMem(kind TypeKind, rt, base, off int) {
+	size := memSize(kind)
+	enc := encSTRuoff
+	switch size {
+	case 1:
+		enc = encSTRBuoff
+	case 2:
+		enc = encSTRH
+	case 4:
+		enc = encSTRWuoff
+	case 16:
+		panic("elfgen: 128-bit integer stored from one register")
+	}
+	g.mem(enc, size, rt, base, off)
+}
+
+// fpLoadMem loads a floating-point object as a double. A long double holds a
+// double in its low 8 bytes and zero in the rest.
+func (g *elfGen) fpLoadMem(kind TypeKind, fd, base, off int) {
+	if kind == TypeFloat {
+		g.mem(encLDRSuoff, 4, fd, base, off)
+		g.cb.emit(encFCVTSD(fd, fd))
 		return
 	}
-	g.cb.emitLDRsp(rd, off)
+	g.mem(encLDRDuoff, 8, fd, base, off)
 }
 
-// load emits instructions to load addr into register rd (0..7).
+// fpStoreMem stores the double in fd as a floating-point object. It destroys fd
+// if kind is TypeFloat.
+func (g *elfGen) fpStoreMem(kind TypeKind, fd, base, off int) {
+	switch kind {
+	case TypeFloat:
+		g.cb.emit(encFCVTDS(fd, fd))
+		g.mem(encSTRSuoff, 4, fd, base, off)
+	case TypeLongDouble:
+		// Writing Dn cleared the upper half of Qn.
+		g.mem(encSTRQuoff, 16, fd, base, off)
+	default:
+		g.mem(encSTRDuoff, 8, fd, base, off)
+	}
+}
+
+// operand returns the location of the storage of a temporary or named variable,
+// and the kind that its accesses have: the declared type of a scalar variable, or
+// def. It may use X9.
+func (g *elfGen) operand(addr IRAddr, def TypeKind) (base, off int, kind TypeKind) {
+	kind = def
+	if addr.Kind == AddrGlobal {
+		if k, ok := g.globalKind[addr.Name]; ok {
+			kind = k
+		}
+		g.cb.emitLDRglobal(addr.Name) // X9 = &global
+		return regX9, 0, kind
+	}
+	off, ok := g.fr.offsets[addr.Name]
+	if !ok {
+		panic(fmt.Sprintf("elfgen: no frame slot for %q in %s", addr.Name, g.fn.Name))
+	}
+	if k, ok := g.fr.kind[addr.Name]; ok {
+		kind = k
+	}
+	return g.frameBase(), off, kind
+}
+
+// load emits instructions to load the value of addr into register rd (0..7).
 func (g *elfGen) load(addr IRAddr, rd int) {
 	switch addr.Kind {
 	case AddrConst:
 		g.cb.emitMOVimm(rd, int64(addr.IVal))
-	case AddrTemp, AddrLocal:
-		g.loadSlot(rd, g.fr.offsets[addr.Name])
-	case AddrGlobal:
-		g.cb.emitLDRglobal(addr.Name)                    // X9 = &global
-		g.cb.emit(encLDRuoff(rd, regX9, 0))              // rd = *X9
+	case AddrTemp, AddrLocal, AddrGlobal:
+		base, off, kind := g.operand(addr, TypeLong)
+		if isFPType(kind) {
+			// The bits of an FP variable wanted in a general register.
+			panic(fmt.Sprintf("elfgen: integer load of floating-point variable %q in %s", addr.Name, g.fn.Name))
+		}
+		if base == regSP && memSize(kind) == 8 && off%8 == 0 && off/8 < 4096 {
+			g.cb.emitLDRsp(rd, off)
+			return
+		}
+		g.loadMem(kind, rd, base, off)
 	}
 }
 
 // store emits instructions to store register rd into dst.
 func (g *elfGen) store(rd int, dst IRAddr) {
 	switch dst.Kind {
-	case AddrTemp, AddrLocal:
-		off := g.fr.offsets[dst.Name]
-		base, imm := g.slot(off, 8)
-		g.cb.emit(encSTRuoff(rd, base, imm))
-	case AddrGlobal:
-		g.cb.emitLDRglobal(dst.Name)                     // X9 = &global
-		g.cb.emit(encSTRuoff(rd, regX9, 0))              // *X9 = rd
+	case AddrTemp, AddrLocal, AddrGlobal:
+		base, off, kind := g.operand(dst, TypeLong)
+		if isFPType(kind) {
+			panic(fmt.Sprintf("elfgen: integer store to floating-point variable %q in %s", dst.Name, g.fn.Name))
+		}
+		g.storeMem(kind, rd, base, off)
 	}
 }
 
 // fpLoad emits instructions to load an FP value into D register fd (0..7).
-// The stack slot layout is the same 8-byte slot as for integers; only the
-// instruction differs (LDR Dt vs LDR Xt).
 func (g *elfGen) fpLoad(addr IRAddr, fd int) {
 	switch addr.Kind {
 	case AddrFConst:
 		g.cb.emitLDRFPconst(addr.Name, fd)
-	case AddrTemp, AddrLocal:
-		off := g.fr.offsets[addr.Name]
-		base, imm := g.slot(off, 8)
-		g.cb.emit(encLDRDuoff(fd, base, imm))
-	case AddrGlobal:
-		g.cb.emitLDRglobal(addr.Name)         // X9 = &global
-		g.cb.emit(encLDRDuoff(fd, regX9, 0))  // Dfd = *X9
+	case AddrTemp, AddrLocal, AddrGlobal:
+		base, off, kind := g.operand(addr, TypeDouble)
+		if !isFPType(kind) {
+			panic(fmt.Sprintf("elfgen: floating-point load of integer variable %q in %s", addr.Name, g.fn.Name))
+		}
+		g.fpLoadMem(kind, fd, base, off)
 	}
 }
 
-// load128 loads a 128-bit value (lo, hi) from a 16-byte frame slot into (rdLo, rdHi).
-// The slot at offsets[addr.Name] is the lo word; offsets[addr.Name]+8 is the hi word.
-func (g *elfGen) load128(addr IRAddr, rdLo, rdHi int) {
-	switch addr.Kind {
-	case AddrTemp, AddrLocal:
-		off := g.fr.offsets[addr.Name]
-		base, imm := g.slotPair(off)
-		g.cb.emit(encLDRuoff(rdLo, base, imm))
-		g.cb.emit(encLDRuoff(rdHi, base, imm+8))
-	case AddrGlobal:
-		g.cb.emitLDRglobal(addr.Name) // X9 = &global
-		g.cb.emit(encLDRuoff(rdLo, regX9, 0))
-		g.cb.emit(encLDRuoff(rdHi, regX9, 8))
-	}
-}
-
-// store128 stores (rdLo, rdHi) into a 16-byte frame slot at dst.
-func (g *elfGen) store128(rdLo, rdHi int, dst IRAddr) {
-	switch dst.Kind {
-	case AddrTemp, AddrLocal:
-		off := g.fr.offsets[dst.Name]
-		base, imm := g.slotPair(off)
-		g.cb.emit(encSTRuoff(rdLo, base, imm))
-		g.cb.emit(encSTRuoff(rdHi, base, imm+8))
-	case AddrGlobal:
-		g.cb.emitLDRglobal(dst.Name) // X9 = &global
-		g.cb.emit(encSTRuoff(rdLo, regX9, 0))
-		g.cb.emit(encSTRuoff(rdHi, regX9, 8))
-	}
-}
-
-// fpStore emits instructions to store D register fd into an FP stack/global slot.
+// fpStore emits instructions to store the double in fd into dst. It destroys fd
+// if dst is a float variable.
 func (g *elfGen) fpStore(fd int, dst IRAddr) {
 	switch dst.Kind {
-	case AddrTemp, AddrLocal:
-		off := g.fr.offsets[dst.Name]
-		base, imm := g.slot(off, 8)
-		g.cb.emit(encSTRDuoff(fd, base, imm))
-	case AddrGlobal:
-		g.cb.emitLDRglobal(dst.Name)           // X9 = &global
-		g.cb.emit(encSTRDuoff(fd, regX9, 0))   // *X9 = Dfd
+	case AddrTemp, AddrLocal, AddrGlobal:
+		base, off, kind := g.operand(dst, TypeDouble)
+		if !isFPType(kind) {
+			panic(fmt.Sprintf("elfgen: floating-point store to integer variable %q in %s", dst.Name, g.fn.Name))
+		}
+		g.fpStoreMem(kind, fd, base, off)
 	}
 }
 
-// fpStoreLD emits a 128-bit Q-register store for a long double slot.
-// Writing to a D register (encSTRDuoff) zeros the upper 64 bits of the corresponding
-// Q register on AArch64; STR Qt then stores the full 128 bits with zeros in [127:64].
-// byteOff must be 16-byte aligned because encSTRQuoff scales by 16.
-func (g *elfGen) fpStoreLD(fd int, dst IRAddr) {
+// load128 loads a 128-bit value from the 16-byte object addr into (rdLo, rdHi).
+func (g *elfGen) load128(addr IRAddr, rdLo, rdHi int) {
+	switch addr.Kind {
+	case AddrTemp, AddrLocal, AddrGlobal:
+		base, off, _ := g.operand(addr, TypeInt128)
+		g.loadMem(TypeLong, rdLo, base, off)
+		g.loadMem(TypeLong, rdHi, base, off+8)
+	}
+}
+
+// store128 stores (rdLo, rdHi) into the 16-byte object dst.
+func (g *elfGen) store128(rdLo, rdHi int, dst IRAddr) {
 	switch dst.Kind {
-	case AddrTemp, AddrLocal:
-		off := g.fr.offsets[dst.Name]
-		base, imm := g.slot(off, 16)
-		g.cb.emit(encSTRQuoff(fd, base, imm))
-	case AddrGlobal:
-		g.cb.emitLDRglobal(dst.Name)            // X9 = &global
-		g.cb.emit(encSTRQuoff(fd, regX9, 0))    // *X9 = Qfd (128 bits)
+	case AddrTemp, AddrLocal, AddrGlobal:
+		base, off, _ := g.operand(dst, TypeInt128)
+		g.storeMem(TypeLong, rdLo, base, off)
+		g.storeMem(TypeLong, rdHi, base, off+8)
 	}
 }
 
@@ -486,50 +554,51 @@ func (g *elfGen) emitFPCmpBool(q Quad, cond int) {
 	g.store(regX0, q.Dst)
 }
 
-// structBase loads the base address of a struct into rd, distinguishing two cases:
-//  - isArrBase (struct local — storage is inline in the frame): ADD rd, SP/FP, #off
-//  - everything else (temp / pointer slot that HOLDS the address): LDR rd, [SP/FP, #off]
-// Used by IRStructCopy and emitStructReturn.
-func (g *elfGen) structBase(addr IRAddr, rd int) {
+// storageAddr loads the address of the storage of addr into rd.
+func (g *elfGen) storageAddr(addr IRAddr, rd int) {
+	base, off, _ := g.operand(addr, TypeLong)
+	g.addImm(rd, base, off)
+}
+
+// aggregateBase loads the address of an aggregate into rd. An operand naming an
+// aggregate or 128-bit variable stands for that variable's address; any other
+// operand is a value holding the address. It uses X9.
+func (g *elfGen) aggregateBase(addr IRAddr, rd int) {
+	inline := false
 	switch addr.Kind {
 	case AddrGlobal:
-		g.cb.emitLDRglobal(addr.Name)
-		if g.isGlobalPtr[addr.Name] {
-			g.cb.emit(encLDRuoff(rd, regX9, 0))
-		} else {
-			g.cb.emit(encMOVreg(rd, regX9))
-		}
+		_, scalar := g.globalKind[addr.Name]
+		inline = !scalar
 	case AddrLocal, AddrTemp:
-		off := g.fr.offsets[addr.Name]
-		if g.fr.isArrBase[addr.Name] {
-			g.frameAddr(rd, off) // struct inline in frame → compute address
-		} else {
-			g.loadSlot(rd, off) // slot holds a pointer value → load it
-		}
+		inline = g.fr.isArrBase[addr.Name]
+	}
+	if inline {
+		g.storageAddr(addr, rd)
+	} else {
+		g.load(addr, rd)
 	}
 }
 
-// arrayBase emits instructions to load the base address of an array into rd.
-func (g *elfGen) arrayBase(addr IRAddr, rd int) {
-	switch addr.Kind {
-	case AddrGlobal:
-		g.cb.emitLDRglobal(addr.Name) // X9 = &global
-		if g.isGlobalPtr[addr.Name] {
-			// Pointer variable: the global slot holds an address; load it.
-			g.cb.emit(encLDRuoff(rd, regX9, 0)) // rd = *X9 (pointer value)
-		} else {
-			// Array: &global IS the base address of the elements.
-			g.cb.emit(encMOVreg(rd, regX9))
+// loadBytes loads the bytes at [base + off], at most 8 and n of them, into rd
+// without reading beyond them. It uses X17.
+func (g *elfGen) loadBytes(rd, base, off, n int) {
+	if n > 8 {
+		n = 8
+	}
+	done := 0
+	for _, kind := range []TypeKind{TypeLong, TypeUnsignedInt, TypeUnsignedShort, TypeUnsignedChar} {
+		unit := memSize(kind)
+		if n-done < unit {
+			continue
 		}
-	case AddrLocal, AddrTemp:
-		off := g.fr.offsets[addr.Name]
-		if g.fr.isArrPtr[addr.Name] || g.fr.isPtrVar[addr.Name] {
-			// Array param, pointer variable, or VLA: frame slot holds a pointer.
-			g.loadSlot(rd, off)
+		if done == 0 {
+			g.loadMem(kind, rd, base, off)
 		} else {
-			// Local array: its elements are inline in the frame.
-			g.frameAddr(rd, off)
+			g.loadMem(kind, regX17, base, off+done)
+			g.cb.emit(encLSLimm(regX17, regX17, 8*done))
+			g.cb.emit(encORR(rd, rd, regX17))
 		}
+		done += unit
 	}
 }
 
@@ -574,7 +643,7 @@ func (g *elfGen) emitEpilogue() {
 
 func (g *elfGen) genFunc(fn *IRFunc) {
 	g.fn = fn
-	g.fr = buildFrame(fn, g.structDefs)
+	g.fr = buildFrame(fn)
 	g.cmpN = 0
 	g.pendingParams = g.pendingParams[:0]
 
@@ -658,47 +727,21 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 		case IRUGe:
 			g.emitCmpBool(q, condHS)
 
-		case IRLoad:
-			g.emitArrayLoad(q)
-		case IRStore:
-			g.emitArrayStore(q)
-		case IRCharLoad:
-			g.emitCharArrayLoad(q)
-		case IRCharStore:
-			g.emitCharArrayStore(q)
 		case IRGetAddr:
-			g.arrayBase(q.Src1, regX0)
+			g.aggregateBase(q.Src1, regX0)
 			g.store(regX0, q.Dst)
 
 		case IRAddrOf:
-			// Compute the storage address of Src1 — never loads through a pointer slot.
-			switch q.Src1.Kind {
-			case AddrLocal, AddrTemp:
-				off := g.fr.offsets[q.Src1.Name]
-				g.frameAddr(regX0, off)
-			case AddrGlobal:
-				g.cb.emitLDRglobal(q.Src1.Name) // X9 = VA of global slot
-				g.cb.emit(encMOVreg(regX0, regX9))
-			}
+			g.storageAddr(q.Src1, regX0)
 			g.store(regX0, q.Dst)
 
-		case IRSignExtend:
-			// Dst = sign_extend(Src1, bits) — integer promotion for char/short.
+		case IRSignExtend, IRZeroExtend:
 			g.load(q.Src1, regX0)
-			if q.Src2.IVal == 8 {
-				g.cb.emit(encSXTB(regX0, regX0))
+			top := q.Src2.IVal - 1
+			if q.Op == IRSignExtend {
+				g.cb.emit(encSBFM(regX0, regX0, 0, top))
 			} else {
-				g.cb.emit(encSXTH(regX0, regX0))
-			}
-			g.store(regX0, q.Dst)
-
-		case IRZeroExtend:
-			// Dst = zero_extend(Src1, bits) — integer promotion for unsigned char/short.
-			g.load(q.Src1, regX0)
-			if q.Src2.IVal == 8 {
-				g.cb.emit(encUXTB(regX0, regX0))
-			} else {
-				g.cb.emit(encUXTH(regX0, regX0))
+				g.cb.emit(encUBFM(regX0, regX0, 0, top))
 			}
 			g.store(regX0, q.Dst)
 
@@ -762,17 +805,16 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.store128(regX0, regX1, q.Dst)
 
 		case IR128Mul:
-			// Full 64×64→128-bit multiply.
-			// For unsigned: lo = MUL(a_lo, b_lo); hi = UMULH(a_lo, b_lo)
-			// For signed:   lo = MUL(a_lo, b_lo); hi = SMULH(a_lo, b_lo)
+			// Modulo 2^128, the high word is hi(a_lo*b_lo) + a_lo*b_hi + a_hi*b_lo
+			// for signed and unsigned operands alike.
 			g.load128(q.Src1, regX0, regX1)
 			g.load128(q.Src2, regX2, regX3)
-			g.cb.emit(encMUL(regX4, regX0, regX2)) // X4 = lo(a*b)
-			if q.TypeHint == TypeUint128 {
-				g.cb.emit(encUMULH(regX5, regX0, regX2)) // X5 = hi(a*b) unsigned
-			} else {
-				g.cb.emit(encSMULH(regX5, regX0, regX2)) // X5 = hi(a*b) signed
-			}
+			g.cb.emit(encMUL(regX4, regX0, regX2))
+			g.cb.emit(encUMULH(regX5, regX0, regX2))
+			g.cb.emit(encMUL(regX3, regX0, regX3))
+			g.cb.emit(encMUL(regX1, regX1, regX2))
+			g.cb.emit(encADDreg(regX5, regX5, regX3))
+			g.cb.emit(encADDreg(regX5, regX5, regX1))
 			g.store128(regX4, regX5, q.Dst)
 
 		case IR128And:
@@ -957,107 +999,25 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.cb.emit(encMOVreg(regX0, regX9))       // X0 = X9
 			g.store(regX0, q.Dst)
 
-		case IRDerefLoad:
-			// Dst = *Src1 (load via pointer in Src1; 1 byte for char, 8 bytes otherwise)
-			g.load(q.Src1, regX0)
-			if q.TypeHint == TypeChar || q.TypeHint == TypeUnsignedChar {
-				g.cb.emit(encLDRBuoff(regX0, regX0, 0))
-			} else {
-				g.cb.emit(encLDRuoff(regX0, regX0, 0))
-			}
-			g.store(regX0, q.Dst)
-
-		case IRDerefStore:
-			// *Dst = Src1 (store via pointer in Dst; 1 byte for char, 8 bytes otherwise)
-			g.load(q.Dst, regX0)
-			g.load(q.Src1, regX1)
-			if q.TypeHint == TypeChar || q.TypeHint == TypeUnsignedChar {
-				g.cb.emit(encSTRBuoff(regX1, regX0, 0))
-			} else {
-				g.cb.emit(encSTRuoff(regX1, regX0, 0))
-			}
-
-		case IRFDerefLoad:
-			// Dst = *Src1 (load 8-byte double via pointer; result stored as FP)
-			g.load(q.Src1, regX0)                    // X0 = pointer value
-			g.cb.emit(encLDRDuoff(0, regX0, 0))      // D0 = *(X0)
-			g.fpStore(0, q.Dst)                       // slot[Dst] = D0
-
-		case IRFDerefStore:
-			// *Dst = Src1 (store 8-byte double via pointer; Src1 is FP)
-			g.load(q.Dst, regX0)                      // X0 = pointer value
-			g.fpLoad(q.Src1, 0)                       // D0 = Src1
-			g.cb.emit(encSTRDuoff(0, regX0, 0))       // *(X0) = D0
-
-		case IRDerefCharLoad:
-			// Dst = *(byte*)Src1 — zero-extended 1-byte load via computed pointer
-			g.load(q.Src1, regX0)                    // X0 = byte address
-			g.cb.emit(encLDRBuoff(regX0, regX0, 0)) // X0 = zero-extended byte
-			g.store(regX0, q.Dst)
-
-		case IRDerefCharStore:
-			// *(byte*)Dst = Src1 — 1-byte store via computed pointer
-			g.load(q.Dst, regX0)                    // X0 = byte address
-			g.load(q.Src1, regX1)                   // X1 = value
-			g.cb.emit(encSTRBuoff(regX1, regX0, 0)) // *(X0) = X1 low byte
-
 		case IRFieldLoad:
-			// Dst = *(Src1 + Src2.IVal) — struct field load; width depends on TypeHint
-			g.load(q.Src1, regX0) // X0 = base ptr
-			switch q.TypeHint {
-			case TypeChar:
-				g.cb.emit(encLDRSBuoff(regX0, regX0, q.Src2.IVal)) // LDRSB: sign-ext byte → 64-bit
-			case TypeUnsignedChar:
-				g.cb.emit(encLDRBuoff(regX0, regX0, q.Src2.IVal)) // LDRB: zero-ext byte → 64-bit
-			case TypeShort:
-				g.cb.emit(encLDRSH(regX0, regX0, q.Src2.IVal)) // LDRSH: sign-ext halfword → 64-bit
-			case TypeUnsignedShort:
-				g.cb.emit(encLDRH(regX0, regX0, q.Src2.IVal)) // LDRH: zero-ext halfword → 64-bit
-			case TypeInt:
-				g.cb.emit(encLDRSWuoff(regX0, regX0, q.Src2.IVal)) // LDRSW: sign-ext 32 → 64-bit
-			case TypeUnsignedInt:
-				g.cb.emit(encLDRWuoff(regX0, regX0, q.Src2.IVal)) // LDR W: zero-ext 32 → 64-bit
-			default:
-				g.cb.emit(encLDRuoff(regX0, regX0, q.Src2.IVal)) // LDR: 8-byte load
-			}
+			g.load(q.Src1, regX0)
+			g.loadMem(q.TypeHint, regX0, regX0, q.Src2.IVal)
 			g.store(regX0, q.Dst)
 
 		case IRFieldStore:
-			// *(Dst + Src2.IVal) = Src1 — struct field store; width depends on TypeHint
-			g.load(q.Dst, regX0) // X0 = base ptr
-			g.load(q.Src1, regX1) // X1 = value
-			switch q.TypeHint {
-			case TypeChar, TypeUnsignedChar:
-				g.cb.emit(encSTRBuoff(regX1, regX0, q.Src2.IVal)) // STRB: store 1 byte
-			case TypeShort, TypeUnsignedShort:
-				g.cb.emit(encSTRH(regX1, regX0, q.Src2.IVal)) // STRH: store 2 bytes
-			case TypeInt, TypeUnsignedInt:
-				g.cb.emit(encSTRWuoff(regX1, regX0, q.Src2.IVal)) // STR W: store 4 bytes
-			default:
-				g.cb.emit(encSTRuoff(regX1, regX0, q.Src2.IVal)) // STR: store 8 bytes
-			}
+			g.load(q.Dst, regX0)
+			g.load(q.Src1, regX1)
+			g.storeMem(q.TypeHint, regX1, regX0, q.Src2.IVal)
 
 		case IRFFieldLoad:
-			// Dst = *(Src1 + Src2.IVal) — struct FP field load; width from TypeHint
-			g.load(q.Src1, regX0)                              // X0 = base ptr
-			if q.TypeHint == TypeFloat {
-				g.cb.emit(encLDRSuoff(0, regX0, q.Src2.IVal)) // LDR S0, [X0+off] (4-byte float)
-				g.cb.emit(encFCVTSD(0, 0))                     // FCVT D0, S0 (single → double)
-			} else {
-				g.cb.emit(encLDRDuoff(0, regX0, q.Src2.IVal)) // LDR D0, [X0+off] (8-byte double)
-			}
+			g.load(q.Src1, regX0)
+			g.fpLoadMem(q.TypeHint, 0, regX0, q.Src2.IVal)
 			g.fpStore(0, q.Dst)
 
 		case IRFFieldStore:
-			// *(Dst + Src2.IVal) = Src1 — struct FP field store; width from TypeHint
-			g.load(q.Dst, regX0)                               // X0 = base ptr
-			g.fpLoad(q.Src1, 0)                                // D0 = value (always 64-bit in frame)
-			if q.TypeHint == TypeFloat {
-				g.cb.emit(encFCVTDS(0, 0))                     // FCVT S0, D0 (double → single)
-				g.cb.emit(encSTRSuoff(0, regX0, q.Src2.IVal)) // STR S0, [X0+off] (4-byte float)
-			} else {
-				g.cb.emit(encSTRDuoff(0, regX0, q.Src2.IVal)) // STR D0, [X0+off] (8-byte double)
-			}
+			g.load(q.Dst, regX0)
+			g.fpLoad(q.Src1, 0)
+			g.fpStoreMem(q.TypeHint, 0, regX0, q.Src2.IVal)
 
 		// ── floating-point operations ────────────────────────────────────
 		case IRFAdd:
@@ -1086,11 +1046,7 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.fpStore(0, q.Dst)
 		case IRFCopy:
 			g.fpLoad(q.Src1, 0)
-			if q.TypeHint == TypeLongDouble {
-				g.fpStoreLD(0, q.Dst) // 16-byte Q-register store; zeros high 64 bits
-			} else {
-				g.fpStore(0, q.Dst)
-			}
+			g.fpStore(0, q.Dst)
 		case IRFLt:
 			g.emitFPCmpBool(q, condLT)
 		case IRFLe:
@@ -1112,11 +1068,9 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.cb.emit(encFCVTZSD(regX0, 0)) // FCVTZS X0, D0
 			g.store(regX0, q.Dst)
 		case IRStructCopy:
-			// x = y: copy the struct at Src1 (src addr) to Dst (dst addr).
-			// structBase uses X9 as scratch for globals.
-			g.structBase(q.Src1, regX11)
-			g.structBase(q.Dst, regX10)
-			g.copyBlock(regX10, regX11, structSize(q.StructTag, g.structDefs))
+			g.aggregateBase(q.Src1, 11)
+			g.aggregateBase(q.Dst, 10)
+			g.copyBlock(10, 11, q.Src2.IVal)
 
 		case IRParam, IRFParam:
 			g.pendingParams = append(g.pendingParams, paramArg{
@@ -1134,19 +1088,6 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 
 		case IRVAArg:
 			g.emitVAArg(q)
-
-		case IRVLAAlloc:
-			// Allocate Src1*8 bytes on the stack (16-byte aligned).
-			// Store the resulting stack pointer (VLA base) in the Dst frame slot.
-			// The function uses FP-relative addressing so static slots stay valid.
-			g.load(q.Src1, regX0)
-			g.cb.emit(encLSLimm(regX0, regX0, 3))         // X0 = n * 8
-			g.cb.emit(encADDimm(regX0, regX0, 15))         // X0 += 15 (round-up bias)
-			g.cb.emitMOVimm(regX1, -16)                    // X1 = 0xFFFF…FFF0
-			g.cb.emit(encAND(regX0, regX0, regX1))         // X0 &= ~15 (align to 16)
-			g.cb.emit(encSUBext(regSP, regSP, regX0))      // SP -= aligned_size
-			g.cb.emit(encADDimm(regX0, regSP, 0))          // X0 = SP (VLA base)
-			g.store(regX0, q.Dst)                          // save base in FP-relative slot
 
 		case IRAllocaAlloc:
 			// alloca(size): allocate size bytes on the stack, 16-byte aligned.
@@ -1346,52 +1287,6 @@ func (g *elfGen) emit128Cmp(q Quad, swapOps bool, finalCond int) {
 	}
 	g.cb.emit(encCSET(regX0, finalCond))
 	g.store(regX0, q.Dst)
-}
-
-func (g *elfGen) emitArrayLoad(q Quad) {
-	g.arrayBase(q.Src1, regX0)              // X0 = base address
-	g.load(q.Src2, regX1)                   // X1 = index
-	g.cb.emit(encLSLimm(regX1, regX1, 3))  // X1 = index * 8
-	g.cb.emit(encADDreg(regX0, regX0, regX1))
-	if isFPType(q.TypeHint) {
-		g.cb.emit(encLDRDuoff(0, regX0, 0)) // D0 = *X0 (FP load)
-		g.fpStore(0, q.Dst)
-	} else {
-		g.cb.emit(encLDRuoff(regX0, regX0, 0)) // X0 = *X0
-		g.store(regX0, q.Dst)
-	}
-}
-
-func (g *elfGen) emitArrayStore(q Quad) {
-	g.arrayBase(q.Dst, regX0)               // X0 = base address
-	g.load(q.Src1, regX1)                   // X1 = index
-	g.cb.emit(encLSLimm(regX1, regX1, 3))  // X1 = index * 8
-	g.cb.emit(encADDreg(regX0, regX0, regX1))
-	if isFPType(q.TypeHint) {
-		g.fpLoad(q.Src2, 0)                  // D0 = value
-		g.cb.emit(encSTRDuoff(0, regX0, 0)) // *X0 = D0 (FP store)
-	} else {
-		g.load(q.Src2, regX2)                   // X2 = value
-		g.cb.emit(encSTRuoff(regX2, regX0, 0)) // *X0 = X2
-	}
-}
-
-// emitCharArrayLoad emits: Dst = Src1[Src2]  (char* byte-level load, no stride scaling)
-func (g *elfGen) emitCharArrayLoad(q Quad) {
-	g.arrayBase(q.Src1, regX0)               // X0 = base address
-	g.load(q.Src2, regX1)                    // X1 = byte index (no scaling)
-	g.cb.emit(encADDreg(regX0, regX0, regX1))
-	g.cb.emit(encLDRBuoff(regX0, regX0, 0)) // X0 = byte (zero-extended)
-	g.store(regX0, q.Dst)
-}
-
-// emitCharArrayStore emits: Dst[Src1] = Src2  (char* byte-level store, no stride scaling)
-func (g *elfGen) emitCharArrayStore(q Quad) {
-	g.arrayBase(q.Dst, regX0)                // X0 = base address
-	g.load(q.Src1, regX1)                    // X1 = byte index (no scaling)
-	g.cb.emit(encADDreg(regX0, regX0, regX1))
-	g.load(q.Src2, regX2)                    // X2 = value (low byte stored)
-	g.cb.emit(encSTRBuoff(regX2, regX0, 0)) // store byte
 }
 
 // ── runtime helper functions ──────────────────────────────────────────────────

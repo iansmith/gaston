@@ -46,12 +46,7 @@ func newFuncType(ret *CType, params []*Node) *FuncType {
 
 // paramCType returns the adjusted type of a parameter node.
 func paramCType(p *Node) *CType {
-	kind, ptee := arrayParamToPtr(p)
-	ct := &CType{Kind: kind, Pointee: ptee}
-	if kind == TypeStruct {
-		ct.Tag = p.StructTag
-	}
-	return ct
+	return decay(typeOf(p))
 }
 
 // funcTypeCType builds the CType of a function type (typedef int f(params)).

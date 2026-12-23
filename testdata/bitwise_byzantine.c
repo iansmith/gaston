@@ -5,9 +5,9 @@
    All expected values computed from 64-bit arithmetic (gaston local vars are 64-bit):
 
    Section A — bitwise on char/short variables (promotion to int before op):
-     char c = -1 = 0xFF (stored as 64-bit -1, read with SXTB → -1 promoted to int)
-     ~c (after sign-extend) = ~(-1) = 0
-     c & 0x0F = -1 & 15 = 15
+     char c = -1 = 0xFF: plain char is unsigned on AArch64, so c promotes to 255
+     ~c = ~255 = -256
+     c & 0x0F = 255 & 15 = 15
      short s = -256 = 0xFF00 (16-bit pattern)
      s | 0x00FF = -256 | 255 = -1 (all 16 low bits set)
      s ^ 0xFFFF = -256 ^ 65535: integer promotion extends s to 64-bit first.
@@ -35,7 +35,7 @@
        flags ^= 4 again → 181 (restored).
 
    Section D — shift with casts:
-     (char)(1 << 7): 1<<7 = 128. (char)128 = -128 (0x80 sign-extended to 8 bits).
+     (char)(1 << 7): 1<<7 = 128. (char)128 = 128 (plain char is unsigned).
      (unsigned char)(1 << 7): 128. zero-extended stays 128.
      (short)(1 << 15): 1<<15=32768. (short)32768: 32768 & 0xFFFF = 0x8000 sign-ext = -32768.
      (int)((unsigned int)-1 >> 1): logical shift: 0xFF...FF >> 1 = 0x7FF...FF = 9223372036854775807.
@@ -69,8 +69,8 @@
      int y = 255; y <<= 8; → 255*256 = 65280. then y >>= 4 → 65280/16 = 4080.
 
    Expected output:
-   0        (~c with c=-1: ~(-1)=0)
-   15       (c & 15 with c=-1: -1 & 15 = 15)
+   -256     (~c with c=255)
+   15       (c & 15 with c=255)
    -1       (s | 255 with s=-256: -256|255 = -1)
    -65281   (s ^ 65535 with s=-256: promoted to 64-bit, -256^65535 = -65281)
    15       ((unsigned char)(-1) & 15 = 255 & 15)
@@ -79,7 +79,7 @@
    10       (XOR swap: b after)
    177      (flags ^= 4: 181^4 = 177)
    181      (flags ^= 4 again: restored)
-   -128     ((char)(1<<7): 128 as signed byte)
+   128      ((char)(1<<7): plain char is unsigned)
    128      ((unsigned char)(1<<7): 128 unsigned)
    -32768   ((short)(1<<15))
    32       (256u >> 3)
@@ -106,9 +106,9 @@ void main(void) {
     int   b;
 
     /* ── Section A: bitwise on promoted char/short ────────── */
-    c = -1;                     /* 0xFF, sign-extends to -1 */
-    output(~c);                 /* ~(-1) = 0                */
-    output(c & 15);             /* -1 & 0x0F = 15           */
+    c = -1;                     /* 0xFF, promotes to 255    */
+    output(~c);                 /* ~255 = -256              */
+    output(c & 15);             /* 255 & 0x0F = 15          */
 
     s = -256;                   /* 0xFF00 pattern in 16 bits */
     output(s | 255);            /* -256 | 255 = -1          */
@@ -136,7 +136,7 @@ void main(void) {
     output(flags);           /* 181 */
 
     /* ── Section D: shifts with casts ──────────────────────── */
-    output((char)(1 << 7));           /* -128: 128 sign-extended to 8 bits */
+    output((char)(1 << 7));           /* 128: plain char is unsigned       */
     output((unsigned char)(1 << 7)); /* 128: zero-extended                 */
     output((short)(1 << 15));         /* -32768: 32768 sign-ext to 16 bits */
 
