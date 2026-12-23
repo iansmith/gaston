@@ -343,6 +343,7 @@ func main() {
 	preprocOnly := flag.Bool("preprocess", false, "stop after preprocessing; write <base>.pre.c")
 	preprocStdout := flag.Bool("E", false, "preprocess to stdout (GCC-compatible)")
 	outFlag    := flag.String("o", "", "output file name (used with -c, -link, or -ar)")
+	noStdInc := flag.Bool("nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
 	var includePaths includeFlags
 	var defines defineFlags
 	var libPaths libPathFlags
@@ -361,6 +362,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  gaston -preprocess <file.c>                  — preprocess only\n")
 		fmt.Fprintf(os.Stderr, "\nflags:\n")
 		fmt.Fprintf(os.Stderr, "  -I <dir>          add include search path\n")
+		fmt.Fprintf(os.Stderr, "  -nostdinc         search only -I directories for headers\n")
 		fmt.Fprintf(os.Stderr, "  -D NAME[=val]     define preprocessor macro\n")
 		fmt.Fprintf(os.Stderr, "  -L <dir>          add library search path\n")
 		fmt.Fprintf(os.Stderr, "  -l <name>         link against lib<name>.a\n")
@@ -370,7 +372,7 @@ func main() {
 
 	// Append built-in defaults (set at build time via -ldflags) after any
 	// explicit flags, so explicit -I/-L/-l always take precedence.
-	if defaultIncludes != "" {
+	if defaultIncludes != "" && !*noStdInc {
 		for _, p := range strings.Split(defaultIncludes, ":") {
 			if p != "" {
 				includePaths = append(includePaths, p)
@@ -481,7 +483,7 @@ func main() {
 				os.Exit(1)
 			}
 		}
-		pp := newPreprocessor([]string(includePaths), []string(defines))
+		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), *noStdInc)
 		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), filename)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -510,6 +512,9 @@ func main() {
 				outFile = filepath.Join(dir, base+".o")
 			}
 			gccArgs := []string{"-c", "-o", outFile}
+			if *noStdInc {
+				gccArgs = append(gccArgs, "-nostdinc")
+			}
 			for _, p := range includePaths {
 				gccArgs = append(gccArgs, "-I", p)
 			}
@@ -536,7 +541,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
-		pp := newPreprocessor([]string(includePaths), []string(defines))
+		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), *noStdInc)
 		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), infile)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -624,7 +629,7 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
-			pp := newPreprocessor([]string(includePaths), []string(defines))
+			pp := newPreprocessorStdInc([]string(includePaths), []string(defines), *noStdInc)
 			src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), arg)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -665,6 +670,9 @@ func main() {
 			}
 			tmpObj.Close()
 			gccArgs := []string{"-c", "-o", tmpObj.Name()}
+			if *noStdInc {
+				gccArgs = append(gccArgs, "-nostdinc")
+			}
 			for _, p := range includePaths {
 				gccArgs = append(gccArgs, "-I", p)
 			}

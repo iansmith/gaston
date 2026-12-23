@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// muslBucketReport summarizes a baseline compile sweep over a C source tree:
-// every .c file is compiled in-process and failures are grouped into buckets
+// muslBucketReport summarizes a baseline compile sweep over a set of C files:
+// every file is compiled in-process and failures are grouped into buckets
 // by normalized error class. The bucket dashboard is the progress metric for
 // the musl effort (design/musl-support-plan.md M1).
 type muslBucketReport struct {
@@ -57,7 +57,19 @@ func bucketClass(stage, msg string) string {
 // semcheck, IR, objgen) on one file, returning "" on success or the bucket
 // class of the first failure. Panics anywhere in the pipeline are recovered
 // and bucketed.
-func compileOneForBucket(srcPath string, includes []string, defines []string) (class string) {
+func compileOneForBucket(srcPath string, includes []string, defines []string) string {
+	return compileUnitForBucket(muslUnit{srcPath, defines}, includes, false)
+}
+
+// muslUnit is one translation unit of a sweep.
+type muslUnit struct {
+	src     string
+	defines []string
+}
+
+// compileUnitForBucket is compileOneForBucket with the -nostdinc switch.
+func compileUnitForBucket(unit muslUnit, includes []string, noStdInc bool) (class string) {
+	srcPath := unit.src
 	defer func() {
 		if r := recover(); r != nil {
 			class = bucketClass("panic", fmt.Sprint(r))
@@ -68,7 +80,7 @@ func compileOneForBucket(srcPath string, includes []string, defines []string) (c
 	if err != nil {
 		return bucketClass("read", err.Error())
 	}
-	pp := newPreprocessor(includes, defines)
+	pp := newPreprocessorStdInc(includes, unit.defines, noStdInc)
 	src, err := pp.Preprocess(string(raw), srcPath)
 	if err != nil {
 		return bucketClass("preprocess", err.Error())
@@ -92,21 +104,29 @@ func compileOneForBucket(srcPath string, includes []string, defines []string) (c
 }
 
 // muslCompileBaseline compiles every .c file under srcRoot with the given
-// include paths and defines, recovering from per-file panics, and returns
-// the bucketed report.
+// include paths and defines, and returns the bucketed report.
 func muslCompileBaseline(srcRoot string, includes []string, defines []string) *muslBucketReport {
-	rep := &muslBucketReport{Bucket: map[string][]string{}}
+	var units []muslUnit
 	filepath.WalkDir(srcRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".c") {
-			return nil
-		}
-		rep.Total++
-		if class := compileOneForBucket(path, includes, defines); class != "" {
-			rep.Bucket[class] = append(rep.Bucket[class], path)
-		} else {
-			rep.Passed++
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".c") {
+			units = append(units, muslUnit{path, defines})
 		}
 		return nil
 	})
+	return muslCompileUnits(units, includes, false)
+}
+
+// muslCompileUnits compiles each unit, recovering from per-file panics, and
+// returns the bucketed report.
+func muslCompileUnits(units []muslUnit, includes []string, noStdInc bool) *muslBucketReport {
+	rep := &muslBucketReport{Bucket: map[string][]string{}}
+	for _, u := range units {
+		rep.Total++
+		if class := compileUnitForBucket(u, includes, noStdInc); class != "" {
+			rep.Bucket[class] = append(rep.Bucket[class], u.src)
+		} else {
+			rep.Passed++
+		}
+	}
 	return rep
 }

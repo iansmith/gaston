@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"gaston/internal/muslsrc"
 )
 
 // TestMuslBucketFixture: the bucket harness compiles a tiny fixture tree —
@@ -87,8 +89,10 @@ func TestMuslReaddirSyscallDispatch(t *testing.T) {
 }
 
 // TestMuslCompileBaseline is the M1 dashboard runner: opt-in via
-// MUSL_BASELINE=1 with the vendored musl/ tree present. It never fails —
-// it prints the ranked bucket report (the progress metric for M2/M6).
+// MUSL_BASELINE=1 with the vendored musl/ tree present. It sweeps exactly the
+// files cmd/muslbuild builds, with the same include order, defines and
+// -nostdinc. A compile failure does not fail the test; it prints the ranked
+// bucket report (the progress metric for M2/M6).
 func TestMuslCompileBaseline(t *testing.T) {
 	if os.Getenv("MUSL_BASELINE") == "" {
 		t.Skip("set MUSL_BASELINE=1 to run the musl baseline sweep")
@@ -96,16 +100,15 @@ func TestMuslCompileBaseline(t *testing.T) {
 	if _, err := os.Stat("musl/src"); err != nil {
 		t.Skip("vendored musl/ tree not present")
 	}
-	includes := []string{
-		"musl/arch/aarch64",
-		"musl/arch/generic",
-		"musl/src/include",
-		"musl/src/internal",
-		"third-party/musl/overlay/generated",
-		"musl/include",
+	sel, err := muslsrc.Select("musl")
+	if err != nil {
+		t.Fatal(err)
 	}
-	defines := []string{"_XOPEN_SOURCE=700"}
-	rep := muslCompileBaseline("musl/src", includes, defines)
+	var units []muslUnit
+	for _, f := range sel.Sources(muslsrc.Build) {
+		units = append(units, muslUnit{filepath.Join("musl", f.Path), muslsrc.Defines(f.Path)})
+	}
+	rep := muslCompileUnits(units, muslsrc.IncludeDirs("musl", "third-party/musl/overlay"), true)
 
 	type row struct {
 		class string
@@ -115,18 +118,22 @@ func TestMuslCompileBaseline(t *testing.T) {
 	for c, fs := range rep.Bucket {
 		rows = append(rows, row{c, fs})
 	}
-	sort.Slice(rows, func(i, j int) bool { return len(rows[i].files) > len(rows[j].files) })
+	sort.Slice(rows, func(i, j int) bool {
+		if len(rows[i].files) != len(rows[j].files) {
+			return len(rows[i].files) > len(rows[j].files)
+		}
+		return rows[i].class < rows[j].class
+	})
 
-	fmt.Printf("\n=== musl compile baseline: %d/%d pass (%d failing, %d buckets) ===\n",
+	fmt.Printf("\n=== musl in-scope compile baseline: %d/%d pass (%d failing, %d buckets) ===\n",
 		rep.Passed, rep.Total, rep.Total-rep.Passed, len(rows))
+	for _, c := range muslsrc.Classes {
+		fmt.Printf("  %-18s %5d\n", c, len(sel.Sources(c)))
+	}
 	for _, r := range rows {
 		fmt.Printf("%5d  %s\n", len(r.files), r.class)
-		for i, f := range r.files {
-			if i >= 3 {
-				fmt.Printf("        ... and %d more\n", len(r.files)-3)
-				break
-			}
-			fmt.Printf("        %s\n", filepath.Base(f))
+		for _, f := range r.files {
+			fmt.Printf("        %s\n", f)
 		}
 	}
 }
