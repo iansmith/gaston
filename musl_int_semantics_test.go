@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -105,5 +106,27 @@ func TestIntSemanticsErrors(t *testing.T) {
 				t.Errorf("accepted = %v, want %v", ok, tt.ok)
 			}
 		})
+	}
+}
+
+// TestPicolibcCharLimits checks that the <limits.h> picolibc is built with has
+// the same range for plain char as the limits gaston predefines. <ctype.h>
+// derives the name of picolibc's character table from CHAR_MIN, so a library
+// and a program that disagree do not link.
+func TestPicolibcCharLimits(t *testing.T) {
+	patch, err := os.ReadFile("third-party/picolibc/gaston-picolibc.patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, header, ok := strings.Cut(string(patch), "\n+/* Simplified limits.h for gaston")
+	if !ok {
+		t.Fatal("limits.h is not in the patch")
+	}
+	header, _, _ = strings.Cut(header, "\ndiff ")
+	for name, want := range map[string]string{"CHAR_MIN": "0", "CHAR_MAX": "255"} {
+		m := regexp.MustCompile(`(?m)^\+#define ` + name + `\s+(.*)$`).FindStringSubmatch(header)
+		if m == nil || m[1] != want {
+			t.Errorf("%s in picolibc's limits.h: got %q, want %q", name, m, want)
+		}
 	}
 }
