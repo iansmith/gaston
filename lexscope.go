@@ -11,6 +11,7 @@ type lexScope struct {
 	aggregate bool              // braces of a struct, union or enum: members, not a scope
 	stmt      int               // IF, SWITCH, WHILE or FOR: that statement; DO: a substatement. See endStmt
 	header    bool              // of that statement, still between its parentheses
+	clause    int               // of the header of a for statement: semicolons read
 	hasElse   bool              // of an if statement: its else has been read
 	inDecl    bool              // the current statement is a declaration
 	parens    int               // open parentheses
@@ -187,6 +188,8 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		t.afterType = true
 	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF, REGISTER, AUTO:
 		t.afterType = afterType
+	case TYPEOF:
+		// Its operand follows; with it, it is a type specifier.
 	case '*':
 		t.afterType, t.declarator = afterType, declarator
 		return tok
@@ -246,6 +249,9 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		return tok
 	case ';':
 		top.inDecl = false
+		if top.header && top.parens == 0 {
+			top.clause++
+		}
 		if len(t.scopes) == 1 {
 			t.params, t.fnProto = nil, nil
 		}

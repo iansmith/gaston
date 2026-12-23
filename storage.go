@@ -36,6 +36,15 @@ func (l *lexer) inForHeader() bool {
 	return top.stmt == FOR && top.header
 }
 
+// inForInit reports whether a tag or an enumeration constant declared here
+// belongs to the declaration that is the first clause of a for statement,
+// which declares nothing but objects (C11 6.8.5p3). An expression in its
+// place may declare them.
+func (l *lexer) inForInit() bool {
+	s := l.inner()
+	return s.stmt == FOR && s.header && s.clause == 0 && s.inDecl
+}
+
 // checkStorage checks the storage class of the declaration of name, which is
 // not a parameter or a member, against its place in the program.
 func (l *lexer) checkStorage(ds *DeclSpec, name string, isFunc, hasInit bool) {

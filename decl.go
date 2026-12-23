@@ -787,6 +787,9 @@ func (l *lexer) fieldNames(tag string, f func(string)) {
 // replaced by its value as they are read (see nameNode), so that the
 // declaration, whose scope may be a statement, is not passed on.
 func (l *lexer) enumerator(name string, val int) *Node {
+	if l.inForInit() {
+		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
+	}
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1
 	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}

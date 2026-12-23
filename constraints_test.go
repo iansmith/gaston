@@ -257,6 +257,33 @@ func TestSizeofFunction(t *testing.T) {
 	})
 }
 
+// TestForDeclarations: the first clause of a for statement declares objects
+// and nothing else (C11 6.8.5p3): no tag and no enumeration constant.
+func TestForDeclarations(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "for (struct s v = { 0 }, *p = &v; p->a < 1; v.a++) ;", false},
+		{ok, "for (struct { int a; } v = { 0 }; v.a < 1; v.a++) ;", false},
+		{ok, "for (enum e v = E0; v < E1; v++) ;", false},
+		{ok, "for (int k = 0; k < sizeof(enum { K, L }) + sizeof(struct r { int a; }); k += L + sizeof(union w { int a; })) ;", false},
+		{ok, "for (int k = 0, (*g)(struct r *) = 0; k < 1 && !g; k++) ;", false},
+		{ok, "for (int k = __extension__({ struct r { int a; } v = { 1 }; enum { K = 1 }; v.a + K; }); k < 1; k++) ;", false},
+		{ok, "for (;;) { struct r { int a; } v; enum { K }; v.a = K; break; }", false},
+		{ok, "for (i = sizeof(enum { K, L }) + sizeof(struct r { int a; }); i < L; i += sizeof(struct r)) ;", false},
+		{ok, "for (sizeof(enum { K = 1 }); ; ) { i = K; break; }", false},
+		{always, "for (struct r { int a; } v = { 0 }; v.a < 1; v.a++) ;", false},
+		{always, "for (struct r *p = 0; p; ) ;", false},
+		{always, "for (struct r; ; ) ;", false},
+		{always, "for (union w { int a; } v = { 0 }; v.a < 1; v.a++) ;", false},
+		{always, "for (enum k { K, L } v = K; v < L; v++) ;", false},
+		{always, "for (enum { K, L } v = K; v < L; v++) ;", false},
+		{always, "for (int k = sizeof(struct r { int a; }); k < 1; k++) ;", false},
+		{always, "for (int k = sizeof(enum { K, L }); k < 1; k++) ;", false},
+		{always, "for (int k = 0, a[sizeof(struct r { int a; })]; k < 1; k++) ;", false},
+		{always, "for (__typeof__(struct r { int a; } *) p = 0; p; ) ;", false},
+		{always, "if (i) for (struct r *p = 0; p; ) ;", false},
+	})
+}
+
 // TestGenericAssociations: the types of a generic selection are complete
 // object types, no two of them compatible, and one of them or "default"
 // matches (C11 6.5.1.1p2).
