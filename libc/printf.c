@@ -64,14 +64,14 @@ int puts(char *s) {
 /* ---- printf: format and print to stdout --------------------------------- */
 int printf(char *fmt, ...) {
     va_list ap;
-    ap = __va_start();
+    va_start(ap, fmt);
     return vfprintf(stdout, fmt, ap);
 }
 
 /* ---- fprintf: format and print to a stream ------------------------------ */
 int fprintf(FILE *stream, char *fmt, ...) {
     va_list ap;
-    ap = __va_start();
+    va_start(ap, fmt);
     return vfprintf(stream, fmt, ap);
 }
 
@@ -89,7 +89,7 @@ int sprintf(char *buf, char *fmt, ...) {
     f.end = buf + 2147483646;
     f.size = 0;
 
-    ap = __va_start();
+    va_start(ap, fmt);
     int r;
     r = vfprintf(&f.file, fmt, ap);
     *f.pos = 0;
@@ -121,7 +121,7 @@ int snprintf(char *buf, long n, char *fmt, ...) {
     f.end = end_ptr;
     f.size = 0;
 
-    ap = __va_start();
+    va_start(ap, fmt);
     r = vfprintf(&f.file, fmt, ap);
     if (n > 0) { *f.pos = 0; }
     return r;

@@ -335,18 +335,51 @@ func (g *elfGen) frameBase() int {
 	return regSP
 }
 
+// slot returns the base register and immediate offset that address byte off of
+// the frame for a load or store whose immediate is scaled by scale. Offsets
+// beyond the 12-bit immediate are materialised in X17.
+func (g *elfGen) slot(off, scale int) (base, imm int) {
+	base = g.frameBase()
+	if off <= 4095*scale {
+		return base, off
+	}
+	g.cb.emitMOVimm(regX17, int64(off))
+	g.cb.emit(encADDext(regX17, base, regX17))
+	return regX17, 0
+}
+
+// slotPair is slot for two consecutive 8-byte accesses, at off and off+8.
+func (g *elfGen) slotPair(off int) (base, imm int) {
+	if off+8 <= 4095*8 {
+		return g.frameBase(), off
+	}
+	g.frameAddr(regX17, off)
+	return regX17, 0
+}
+
+// frameAddr emits rd = address of byte off of the frame.
+func (g *elfGen) frameAddr(rd, off int) {
+	base, imm := g.slot(off, 1)
+	g.cb.emit(encADDimm(rd, base, imm))
+}
+
+// loadSlot emits rd = 8 bytes at byte off of the frame.
+func (g *elfGen) loadSlot(rd, off int) {
+	if g.fr.hasVLA || off > 4095*8 {
+		base, imm := g.slot(off, 8)
+		g.cb.emit(encLDRuoff(rd, base, imm))
+		return
+	}
+	g.cb.emitLDRsp(rd, off)
+}
+
 // load emits instructions to load addr into register rd (0..7).
 func (g *elfGen) load(addr IRAddr, rd int) {
 	switch addr.Kind {
 	case AddrConst:
 		g.cb.emitMOVimm(rd, int64(addr.IVal))
 	case AddrTemp, AddrLocal:
-		off := g.fr.offsets[addr.Name]
-		if g.fr.hasVLA {
-			g.cb.emit(encLDRuoff(rd, regFP, off))
-		} else {
-			g.cb.emitLDRsp(rd, off)
-		}
+		g.loadSlot(rd, g.fr.offsets[addr.Name])
 	case AddrGlobal:
 		g.cb.emitLDRglobal(addr.Name)                    // X9 = &global
 		g.cb.emit(encLDRuoff(rd, regX9, 0))              // rd = *X9
@@ -358,7 +391,8 @@ func (g *elfGen) store(rd int, dst IRAddr) {
 	switch dst.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[dst.Name]
-		g.cb.emit(encSTRuoff(rd, g.frameBase(), off))
+		base, imm := g.slot(off, 8)
+		g.cb.emit(encSTRuoff(rd, base, imm))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(dst.Name)                     // X9 = &global
 		g.cb.emit(encSTRuoff(rd, regX9, 0))              // *X9 = rd
@@ -374,7 +408,8 @@ func (g *elfGen) fpLoad(addr IRAddr, fd int) {
 		g.cb.emitLDRFPconst(addr.Name, fd)
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[addr.Name]
-		g.cb.emit(encLDRDuoff(fd, g.frameBase(), off))
+		base, imm := g.slot(off, 8)
+		g.cb.emit(encLDRDuoff(fd, base, imm))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(addr.Name)         // X9 = &global
 		g.cb.emit(encLDRDuoff(fd, regX9, 0))  // Dfd = *X9
@@ -387,9 +422,9 @@ func (g *elfGen) load128(addr IRAddr, rdLo, rdHi int) {
 	switch addr.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[addr.Name]
-		base := g.frameBase()
-		g.cb.emit(encLDRuoff(rdLo, base, off))
-		g.cb.emit(encLDRuoff(rdHi, base, off+8))
+		base, imm := g.slotPair(off)
+		g.cb.emit(encLDRuoff(rdLo, base, imm))
+		g.cb.emit(encLDRuoff(rdHi, base, imm+8))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(addr.Name) // X9 = &global
 		g.cb.emit(encLDRuoff(rdLo, regX9, 0))
@@ -402,9 +437,9 @@ func (g *elfGen) store128(rdLo, rdHi int, dst IRAddr) {
 	switch dst.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[dst.Name]
-		base := g.frameBase()
-		g.cb.emit(encSTRuoff(rdLo, base, off))
-		g.cb.emit(encSTRuoff(rdHi, base, off+8))
+		base, imm := g.slotPair(off)
+		g.cb.emit(encSTRuoff(rdLo, base, imm))
+		g.cb.emit(encSTRuoff(rdHi, base, imm+8))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(dst.Name) // X9 = &global
 		g.cb.emit(encSTRuoff(rdLo, regX9, 0))
@@ -417,7 +452,8 @@ func (g *elfGen) fpStore(fd int, dst IRAddr) {
 	switch dst.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[dst.Name]
-		g.cb.emit(encSTRDuoff(fd, g.frameBase(), off))
+		base, imm := g.slot(off, 8)
+		g.cb.emit(encSTRDuoff(fd, base, imm))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(dst.Name)           // X9 = &global
 		g.cb.emit(encSTRDuoff(fd, regX9, 0))   // *X9 = Dfd
@@ -432,7 +468,8 @@ func (g *elfGen) fpStoreLD(fd int, dst IRAddr) {
 	switch dst.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[dst.Name]
-		g.cb.emit(encSTRQuoff(fd, g.frameBase(), off))
+		base, imm := g.slot(off, 16)
+		g.cb.emit(encSTRQuoff(fd, base, imm))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(dst.Name)            // X9 = &global
 		g.cb.emit(encSTRQuoff(fd, regX9, 0))    // *X9 = Qfd (128 bits)
@@ -464,16 +501,10 @@ func (g *elfGen) structBase(addr IRAddr, rd int) {
 		}
 	case AddrLocal, AddrTemp:
 		off := g.fr.offsets[addr.Name]
-		base := g.frameBase()
 		if g.fr.isArrBase[addr.Name] {
-			g.cb.emit(encADDimm(rd, base, off)) // struct inline in frame → compute address
+			g.frameAddr(rd, off) // struct inline in frame → compute address
 		} else {
-			// slot holds a pointer value → load it
-			if g.fr.hasVLA {
-				g.cb.emit(encLDRuoff(rd, regFP, off))
-			} else {
-				g.cb.emitLDRsp(rd, off)
-			}
+			g.loadSlot(rd, off) // slot holds a pointer value → load it
 		}
 	}
 }
@@ -492,17 +523,12 @@ func (g *elfGen) arrayBase(addr IRAddr, rd int) {
 		}
 	case AddrLocal, AddrTemp:
 		off := g.fr.offsets[addr.Name]
-		base := g.frameBase()
 		if g.fr.isArrPtr[addr.Name] || g.fr.isPtrVar[addr.Name] {
 			// Array param, pointer variable, or VLA: frame slot holds a pointer.
-			if g.fr.hasVLA {
-				g.cb.emit(encLDRuoff(rd, regFP, off))
-			} else {
-				g.cb.emitLDRsp(rd, off)
-			}
+			g.loadSlot(rd, off)
 		} else {
 			// Local array: its elements are inline in the frame.
-			g.cb.emit(encADDimm(rd, base, off))
+			g.frameAddr(rd, off)
 		}
 	}
 }
@@ -533,74 +559,6 @@ func (g *elfGen) emitAddSP(imm int) {
 	}
 }
 
-func (g *elfGen) emitPrologue(fn *IRFunc) {
-	f := g.fr
-	g.emitSubSP(f.frameSize)
-	g.cb.emit(encSTP(regFP, regLR, regSP, 0))
-	g.cb.emit(encADDimm(regFP, regSP, 0)) // FP = SP
-	// AAPCS64: integer params arrive in X0–X7, FP params in D0–D7 (separate banks).
-	iIdx, fIdx := 0, 0
-	for i, name := range fn.Params {
-		if i >= len(fn.ParamType) {
-			break
-		}
-		pt := fn.ParamType[i]
-		if pt == TypeStruct {
-			off := f.offsets[name]
-			tag := ""
-			if i < len(fn.ParamStructTag) {
-				tag = fn.ParamStructTag[i]
-			}
-			size := 0
-			if sd, ok := g.structDefs[tag]; ok {
-				size = sd.SizeBytes(g.structDefs)
-			}
-			switch {
-			case size <= 8:
-				g.cb.emit(encSTRuoff(iIdx, regSP, off))
-				iIdx++
-			case size <= 16:
-				g.cb.emit(encSTRuoff(iIdx, regSP, off))
-				g.cb.emit(encSTRuoff(iIdx+1, regSP, off+8))
-				iIdx += 2
-			default:
-				numWords := (size + 7) / 8
-				g.cb.emit(encMOVreg(regX9, iIdx)) // X9 = caller's pointer
-				for w := 0; w < numWords; w++ {
-					g.cb.emit(encLDRuoff(10, regX9, w*8))
-					g.cb.emit(encSTRuoff(10, regSP, off+w*8))
-				}
-				iIdx++
-			}
-		} else if isFPType(pt) {
-			if fIdx < 8 {
-				g.cb.emit(encSTRDuoff(fIdx, regSP, f.offsets[name]))
-				fIdx++
-			}
-		} else {
-			if iIdx < 8 {
-				g.cb.emit(encSTRuoff(iIdx, regSP, f.offsets[name]))
-				iIdx++
-			}
-		}
-	}
-	// Variadic: save X1..X7 to frame slots SP+24..SP+72.
-	if fn.IsVariadic {
-		for i := 1; i <= 7; i++ {
-			g.cb.emit(encSTRuoff(i, regSP, 16+8*i))
-		}
-	}
-	// Struct return (>16 bytes): X8 holds the caller's destination pointer on entry.
-	// Save it before any inner call can clobber it.
-	if fn.ReturnStructTag != "" {
-		if sd, ok := g.structDefs[fn.ReturnStructTag]; ok && sd.SizeBytes(g.structDefs) > 16 {
-			if off, ok2 := f.offsets["__x8_save"]; ok2 {
-				g.cb.emit(encSTRuoff(regX8, regSP, off))
-			}
-		}
-	}
-}
-
 func (g *elfGen) emitEpilogue() {
 	if g.fr.hasVLA {
 		// SP may have moved below FP due to VLA allocation.
@@ -610,40 +568,6 @@ func (g *elfGen) emitEpilogue() {
 	g.cb.emit(encLDP(regFP, regLR, regSP, 0))
 	g.emitAddSP(g.fr.frameSize)
 	g.cb.emit(encRET())
-}
-
-// emitStructReturn handles IRReturn when TypeHint == TypeStruct.
-// q.Src1 names the local struct variable to return; q.StructTag names the type.
-// AAPCS64 rules:
-//   ≤  8 bytes → X0 = first 8-byte word
-//   ≤ 16 bytes → X0 = first word, X1 = second word
-//   > 16 bytes → caller put destination in X8; copy all words through it
-func (g *elfGen) emitStructReturn(q Quad) {
-	sd := g.structDefs[q.StructTag]
-	size := 0
-	if sd != nil {
-		size = sd.SizeBytes(g.structDefs)
-	}
-	// X9 = base address of source struct
-	g.structBase(q.Src1, regX9)
-	switch {
-	case size <= 8:
-		g.cb.emit(encLDRuoff(regX0, regX9, 0))
-	case size <= 16:
-		g.cb.emit(encLDRuoff(regX0, regX9, 0))
-		g.cb.emit(encLDRuoff(regX1, regX9, 8))
-	default:
-		// Reload the caller's destination pointer that was saved on entry.
-		if off, ok := g.fr.offsets["__x8_save"]; ok {
-			g.cb.emit(encLDRuoff(regX8, g.frameBase(), off))
-		}
-		numWords := (size + 7) / 8
-		for i := 0; i < numWords; i++ {
-			g.cb.emit(encLDRuoff(10, regX9, i*8)) // X10 as scratch
-			g.cb.emit(encSTRuoff(10, regX8, i*8))
-		}
-	}
-	g.emitEpilogue()
 }
 
 // ── IR quad emission ──────────────────────────────────────────────────────────
@@ -751,7 +675,7 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			switch q.Src1.Kind {
 			case AddrLocal, AddrTemp:
 				off := g.fr.offsets[q.Src1.Name]
-				g.cb.emit(encADDimm(regX0, g.frameBase(), off))
+				g.frameAddr(regX0, off)
 			case AddrGlobal:
 				g.cb.emitLDRglobal(q.Src1.Name) // X9 = VA of global slot
 				g.cb.emit(encMOVreg(regX0, regX9))
@@ -1187,43 +1111,29 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.fpLoad(q.Src1, 0)
 			g.cb.emit(encFCVTZSD(regX0, 0)) // FCVTZS X0, D0
 			g.store(regX0, q.Dst)
-		case IRFBitcastFI:
-			g.fpLoad(q.Src1, 0)
-			g.cb.emit(encFMOVtoGP(regX0, 0)) // FMOV X0, D0 — copy bits, no conversion
-			g.store(regX0, q.Dst)
-		case IRFBitcastIF:
-			g.load(q.Src1, regX0)
-			g.cb.emit(encFMOVfromGP(0, regX0)) // FMOV D0, X0 — copy bits, no conversion
-			g.fpStore(0, q.Dst)
-
 		case IRStructCopy:
-			// x = y: copy all 8-byte words from Src1 (src addr) to Dst (dst addr).
-			sd := g.structDefs[q.StructTag]
-			if sd != nil {
-				size := sd.SizeBytes(g.structDefs)
-				numWords := (size + 7) / 8
-				g.structBase(q.Src1, regX9) // X9 = src base
-				g.structBase(q.Dst, 10)      // X10 = dst base
-				for i := 0; i < numWords; i++ {
-					g.cb.emit(encLDRuoff(11, regX9, i*8)) // X11 = word
-					g.cb.emit(encSTRuoff(11, 10, i*8))    // store word
-				}
-			}
+			// x = y: copy the struct at Src1 (src addr) to Dst (dst addr).
+			// structBase uses X9 as scratch for globals.
+			g.structBase(q.Src1, regX11)
+			g.structBase(q.Dst, regX10)
+			g.copyBlock(regX10, regX11, structSize(q.StructTag, g.structDefs))
 
-		case IRParam:
-			if q.TypeHint == TypeStruct {
-				g.pendingParams = append(g.pendingParams, paramArg{
-					addr: q.Src1, isStruct: true, structTag: q.StructTag,
-				})
-			} else {
-				g.pendingParams = append(g.pendingParams, paramArg{addr: q.Src1, isFP: false})
-			}
-
-		case IRFParam:
-			g.pendingParams = append(g.pendingParams, paramArg{addr: q.Src1, isFP: true})
+		case IRParam, IRFParam:
+			g.pendingParams = append(g.pendingParams, paramArg{
+				addr: q.Src1, typ: q.TypeHint, structTag: q.StructTag,
+			})
 
 		case IRCall:
 			g.emitCall(q)
+
+		case IRFMA:
+			g.emitFMA(q)
+
+		case IRVAStart:
+			g.emitVAStart(q)
+
+		case IRVAArg:
+			g.emitVAArg(q)
 
 		case IRVLAAlloc:
 			// Allocate Src1*8 bytes on the stack (16-byte aligned).
@@ -1339,46 +1249,10 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.store(regX0, q.Dst)
 
 		case IRFuncPtrCall:
-			// Call through a function pointer value in Src1.
-			// Flush pending params into X0–X7 / D0–D7 first, then BLR X8.
-			iIdx, fIdx := 0, 0
-			for _, p := range g.pendingParams {
-				if p.isFP {
-					if fIdx < 8 {
-						g.fpLoad(p.addr, fIdx)
-						fIdx++
-					}
-				} else {
-					if iIdx < 8 {
-						g.load(p.addr, iIdx)
-						iIdx++
-					}
-				}
-			}
-			g.pendingParams = g.pendingParams[:0]
-			g.load(q.Src1, regX16) // func ptr value into X16 (IP0, intra-proc scratch)
-			g.cb.emit(encBLR(regX16))
-			if q.Dst.Kind != AddrNone {
-				if isFPType(q.TypeHint) {
-					g.fpStore(0, q.Dst)
-				} else {
-					g.store(regX0, q.Dst)
-				}
-			}
+			g.emitCall(q)
 
 		case IRReturn:
-			if q.TypeHint == TypeStruct && q.StructTag != "" {
-				g.emitStructReturn(q)
-			} else {
-				if q.Src1.Kind != AddrNone {
-					if isFPType(g.fn.ReturnType) {
-						g.fpLoad(q.Src1, 0) // FP return value in D0
-					} else {
-						g.load(q.Src1, regX0)
-					}
-				}
-				g.emitEpilogue()
-			}
+			g.emitReturn(q)
 		}
 	}
 }
@@ -1518,133 +1392,6 @@ func (g *elfGen) emitCharArrayStore(q Quad) {
 	g.cb.emit(encADDreg(regX0, regX0, regX1))
 	g.load(q.Src2, regX2)                    // X2 = value (low byte stored)
 	g.cb.emit(encSTRBuoff(regX2, regX0, 0)) // store byte
-}
-
-func (g *elfGen) emitCall(q Quad) {
-	// __va_start builtin: returns SP + (16 + 8*nRegSlots) without a real call.
-	// nRegSlots counts actual integer registers consumed by named params.
-	if q.Extra == "__va_start" {
-		g.pendingParams = g.pendingParams[:0]
-		fn := g.fn
-		regSlots := 0
-		for i := range fn.Params {
-			if i < len(fn.ParamType) && fn.ParamType[i] == TypeStruct {
-				tag := ""
-				if i < len(fn.ParamStructTag) {
-					tag = fn.ParamStructTag[i]
-				}
-				size := 0
-				if sd, ok := g.structDefs[tag]; ok {
-					size = sd.SizeBytes(g.structDefs)
-				}
-				if size > 8 && size <= 16 {
-					regSlots += 2
-				} else {
-					regSlots++
-				}
-			} else if i < len(fn.ParamType) && !isFPType(fn.ParamType[i]) {
-				regSlots++
-			}
-		}
-		offset := 16 + 8*regSlots
-		g.cb.emit(encADDimm(regX0, regSP, offset))
-		if q.Dst.Kind != AddrNone {
-			g.store(regX0, q.Dst)
-		}
-		return
-	}
-
-	// Route integer params to X0–X7 and FP params to D0–D7 (separate counters,
-	// per AAPCS64: each register class has its own next-register index).
-	iIdx, fIdx := 0, 0
-	for _, p := range g.pendingParams {
-		if p.isStruct {
-			sd := g.structDefs[p.structTag]
-			size := 0
-			if sd != nil {
-				size = sd.SizeBytes(g.structDefs)
-			}
-			switch {
-			case size <= 8:
-				g.structBase(p.addr, regX9)
-				g.cb.emit(encLDRuoff(iIdx, regX9, 0))
-				iIdx++
-			case size <= 16:
-				g.structBase(p.addr, regX9)
-				g.cb.emit(encLDRuoff(iIdx, regX9, 0))
-				g.cb.emit(encLDRuoff(iIdx+1, regX9, 8))
-				iIdx += 2
-			default:
-				// p.addr is inline frame storage; its address IS the caller-owned copy
-				g.structBase(p.addr, iIdx)
-				iIdx++
-			}
-		} else if p.isFP {
-			if fIdx < 8 {
-				g.fpLoad(p.addr, fIdx)
-				fIdx++
-			}
-		} else {
-			if iIdx < 8 {
-				g.load(p.addr, iIdx)
-				iIdx++
-			}
-		}
-	}
-	g.pendingParams = g.pendingParams[:0]
-
-	// Struct-returning call: set X8 (>16 bytes) or unpack X0/X1 after BL (≤16 bytes).
-	if q.TypeHint == TypeStruct && q.StructTag != "" {
-		sd := g.structDefs[q.StructTag]
-		size := 0
-		if sd != nil {
-			size = sd.SizeBytes(g.structDefs)
-		}
-		if size > 16 {
-			// X8 = destination address; callee writes through it.
-			g.arrayBase(q.Src2, regX8)
-		}
-		label := funcLabel(q.Extra)
-		if g.isObjMode {
-			if g.localFuncs[q.Extra] {
-				g.cb.emitBL(label)
-			} else {
-				g.cb.emitBLextern(label)
-			}
-		} else {
-			g.cb.emitBL(label)
-		}
-		if size <= 8 {
-			// Recompute dest address into X9 (X8–X17 may be clobbered by callee).
-			g.arrayBase(q.Src2, regX9)
-			g.cb.emit(encSTRuoff(regX0, regX9, 0))
-		} else if size <= 16 {
-			g.arrayBase(q.Src2, regX9)
-			g.cb.emit(encSTRuoff(regX0, regX9, 0))
-			g.cb.emit(encSTRuoff(regX1, regX9, 8))
-		}
-		// size > 16: callee wrote through X8 already; nothing to do.
-		return
-	}
-
-	if g.isObjMode {
-		label := funcLabel(q.Extra)
-		if g.localFuncs[q.Extra] {
-			g.cb.emitBL(label)
-		} else {
-			g.cb.emitBLextern(label)
-		}
-	} else {
-		g.cb.emitBL(funcLabel(q.Extra))
-	}
-
-	if q.Dst.Kind != AddrNone {
-		if isFPType(q.TypeHint) {
-			g.fpStore(0, q.Dst) // FP return value from D0
-		} else {
-			g.store(regX0, q.Dst)
-		}
-	}
 }
 
 // ── runtime helper functions ──────────────────────────────────────────────────

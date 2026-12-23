@@ -104,21 +104,26 @@ const (
 	// Function pointer operations.
 	// IRFuncAddr:    Dst = VA of function named Extra (for fp = funcname; assignments)
 	// IRFuncPtrCall: Dst = (*Src1)(args); Src1 holds the function pointer value
+	// For IRCall and IRFuncPtrCall, TypeHint is the result type. A struct
+	// result goes to the frame slot Src2 instead of Dst; StructTag names it.
 	IRFuncAddr
 	IRFuncPtrCall
 
-	// Bit-pattern moves between FP and integer registers (no value conversion).
-	// Used at variadic call sites to pass double arguments through X registers so
-	// the callee's integer-only register-save area captures them correctly.
-	// IRFBitcastFI: Dst(int64)  = bit_pattern(Src1 double) — FMOV Xd, Dn
-	// IRFBitcastIF: Dst(double) = bit_pattern(Src1 int64)  — FMOV Dd, Xn
-	IRFBitcastFI
-	IRFBitcastIF
+	// Variadic arguments (varargs.go). Src1 holds the address of a va_list.
+	// IRVAStart: initialise it; Dst, if any, = address of the first unnamed
+	//            integer argument
+	// IRVAArg:   Dst = next argument, of type TypeHint; a struct goes to the
+	//            frame slot Src2 and StructTag names it
+	IRVAStart
+	IRVAArg
+
+	// IRFMA: Dst = a*b + c, rounded once in the precision of TypeHint. The
+	// operands are the three preceding IRFParam quads.
+	IRFMA
 
 	// Struct-to-struct copy (struct assignment: x = y).
-	// Dst and Src1 are both AddrLocal/AddrGlobal addresses of struct storage.
-	// StructTag names the struct type (for size lookup).
-	// Copies SizeBytes(StructTag)/8 consecutive 8-byte words.
+	// Dst and Src1 are struct storage (AddrLocal/AddrGlobal) or hold its address.
+	// StructTag names the struct type; exactly its size is copied.
 	IRStructCopy
 
 	// Bit-manipulation intrinsics — emit inline ARM64 instructions.
