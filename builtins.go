@@ -154,6 +154,16 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		return checkExpr(n, st, errs), true
 	}
 
+	// The level of a return address is any constant expression.
+	if n.Name == builtinPrefix+"return_address" && len(n.Children) == 1 {
+		checkExpr(n.Children[0], st, errs)
+		v, ok := st.evalConst(n.Children[0])
+		if !ok || v.isAddr() || v.ival < 0 {
+			return fail("'%s': the level is not a constant", n.Name)
+		}
+		n.Children[0] = &Node{Kind: KindNum, Val: int(v.ival), Type: TypeInt, Line: n.Line}
+	}
+
 	name := strings.TrimPrefix(n.Name, builtinPrefix)
 	if proto, ok := libraryBuiltins[name]; ok {
 		n.Name = name
@@ -195,10 +205,6 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 	case "return_address":
 		// Every frame starts with its caller's frame pointer and, above it,
 		// the link register: follow the chain, then read the latter.
-		level := n.Children[0]
-		if level.Kind != KindNum {
-			return IRAddr{}, false // left as a call, which does not link
-		}
 		load := func(base IRAddr, offset int) IRAddr {
 			dst := g.newTemp()
 			g.emit(Quad{Op: IRFieldLoad, Dst: dst, Src1: base, Src2: constAddr(offset), TypeHint: TypeLong})
@@ -206,7 +212,7 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		}
 		fp := g.newTemp()
 		g.emit(Quad{Op: IRFrameAddr, Dst: fp})
-		for range level.Val {
+		for range n.Children[0].Val { // checkBuiltin folded it
 			fp = load(fp, 0)
 		}
 		dst := load(fp, 8)
