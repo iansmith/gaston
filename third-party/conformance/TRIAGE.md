@@ -1,18 +1,18 @@
 # Triage of the conformance baseline
 
-`results.txt` comes from `musl/m2-conformance-runtime` on master `dfd00de`
-(after PRs #62 to #68). Reference gcc 13, linux/arm64. No shim: it is gone.
+`results.txt` comes from `musl/m2-conformance-runtime` on master `4500433`
+(after PRs #62 to #69). Reference gcc 13, linux/arm64. No shim: it is gone.
 
 ## Counts (`results.txt`)
 
-| class | c-testsuite | gcc-torture | tinycc | total | master `dfd00de` |
+| class | c-testsuite | gcc-torture | tinycc | total | master `4500433` |
 |---|---:|---:|---:|---:|---:|
-| PASS | 209 | 1145 | 88 | 1442 | 748 |
+| PASS | 209 | 1149 | 89 | 1447 | 751 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 86 | 0 | 86 | 91 |
-| COMPILE-FAIL | 10 | 434 | 26 | 470 | 466 |
+| COMPILE-FAIL | 10 | 430 | 25 | 465 | 461 |
 | LINK-FAIL | 0 | 3 | 2 | 5 | 383 |
-| CRASH | 0 | 20 | 2 | 22 | 332 |
+| CRASH | 0 | 20 | 2 | 22 | 334 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
 | WRONG-OUTPUT | 1 | 1 | 7 | 9 | 15 |
 | WRONG-EXIT | 0 | 0 | 2 | 2 | 1 |
@@ -46,8 +46,7 @@ The 38 tests that link wrongly or fail at run time, by what was checked:
 | 1 | `return-addr` prints stack addresses, which differ run to run | harness (nondeterministic test) |
 | 26 | not attributed | – |
 
-Compile failures are counted by first error: 399 of 470 are syntax errors, 24
-other parse aborts, 13 preprocessor.
+Compile failures are counted by first error; most are syntax errors.
 
 ## Builtins not implemented
 
