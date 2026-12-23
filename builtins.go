@@ -79,6 +79,7 @@ func registerBuiltins(st *symTable) {
 	for name, proto := range map[string]string{
 		"trap": "v", "prefetch": "vp.", "return_address": "pi",
 		"expect_with_probability": "llld",
+		"assume_aligned":          "ppz.",
 		"parity": "ii", "parityl": "il", "parityll": "il",
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
@@ -196,6 +197,10 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		return TypeInt, true
 	}
 
+	if n.Name == builtinPrefix+"assume_aligned" && len(n.Children) > 3 {
+		return fail("'%s' expects 2 or 3 args, got %d", n.Name, len(n.Children))
+	}
+
 	// The level of a return address is any constant expression.
 	if n.Name == builtinPrefix+"return_address" && len(n.Children) == 1 {
 		checkExpr(n.Children[0], st, errs)
@@ -251,6 +256,15 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 	case "trap":
 		g.emit(Quad{Op: IRTrap})
 		return IRAddr{}, true
+
+	case "assume_aligned":
+		// The pointer, of which nothing is assumed; the alignment and the
+		// offset are evaluated for their side effects.
+		p := g.builtinArg(n, 0)
+		for _, arg := range n.Children[1:] {
+			g.genExpr(arg)
+		}
+		return p, true
 
 	case "prefetch":
 		// A hint: the arguments are evaluated for their side effects.

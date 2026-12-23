@@ -21,6 +21,7 @@ var intSemanticsTests = []string{
 	"asm_ties",
 	"attr_aligned_expr",
 	"auto_type",
+	"builtin_assume_aligned",
 	"builtin_expect",
 	"builtin_object_size",
 	"builtin_types",
