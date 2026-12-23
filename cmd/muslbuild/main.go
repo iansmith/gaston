@@ -41,8 +41,10 @@ type config struct {
 	musl    string // vendored musl tree
 	overlay string // tracked overlay
 	out     string // output directory
-	jobs    int
-	timeout time.Duration // per file
+	// Symbols of the gcc-built library, and the intended differences.
+	reference, differences string
+	jobs                   int
+	timeout                time.Duration // per file
 }
 
 // result is the outcome for one file of the selection.
@@ -75,6 +77,8 @@ func main() {
 	flag.StringVar(&cfg.musl, "musl", "musl", "vendored musl source `directory`")
 	flag.StringVar(&cfg.overlay, "overlay", "third-party/musl/overlay", "tracked overlay `directory`")
 	flag.StringVar(&cfg.out, "out", "build", "output `directory`")
+	flag.StringVar(&cfg.reference, "reference", "third-party/musl/reference", "`directory` of the reference symbol lists")
+	flag.StringVar(&cfg.differences, "differences", "third-party/musl/gaston/symbol-differences.txt", "`file` of intended symbol differences")
 	flag.IntVar(&cfg.jobs, "j", runtime.NumCPU(), "parallel compiles")
 	flag.DurationVar(&cfg.timeout, "timeout", time.Minute, "time limit for one file")
 	flag.Parse()
@@ -85,6 +89,16 @@ func main() {
 		os.Exit(1)
 	}
 	sum.print(os.Stdout)
+	if sum.failed > 0 {
+		return // the missing files would be the differences
+	}
+	findings, err := checkSymbols(os.Stdout, sum.archive, cfg.reference, cfg.differences)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "muslbuild: %v\n", err)
+	}
+	if err != nil || findings > 0 {
+		os.Exit(1)
+	}
 }
 
 func (s *summary) print(w io.Writer) {
