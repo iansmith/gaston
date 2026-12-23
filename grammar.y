@@ -55,11 +55,11 @@ import "fmt"
 
 // Types for non-terminals
 %type <node>  program
-%type <nodes> declaration var_declaration declaration_list params param_list id_list multi_init_id_list ptr_id_list
+%type <nodes> declaration var_declaration for_declaration declaration_list params param_list id_list multi_init_id_list ptr_id_list
 %type <nodes> struct_declaration field_list union_declaration enum_declaration enum_list typedef_declaration
 %type <nodes> fp_param_types fp_param_type_list
 %type <nodes> field
-%type <ival>  const_int_expr const_int_ternary const_int_or const_int_and const_int_cmp const_int_shift const_int_add const_int_mul const_int_unary const_int_primary
+%type <ival>  const_int_expr param_bound
 %type <nodes> generic_assoc_list
 %type <node>  generic_assoc
 %type <node>  param compound_stmt postfix_expr enum_member fp_param_type
@@ -80,7 +80,7 @@ import "fmt"
 %type <declr>  gd_declarator gd_init_declarator gd_param_declarator
 %type <declrs> gd_init_declarator_list
 %type <ctyp>   gd_pointer
-%type <fdecl>  gd_fun_declarator
+%type <fdecl>  gd_fun_declarator named_fun_declarator
 %type <sval>   local_fun_proto
 
 // Resolve dangling-else: ELSE binds to the nearest IF.
@@ -101,11 +101,11 @@ program
 
 declaration_list
 	: declaration_list declaration
-		{ $$ = append($1, $2...) }
+		{ $$ = append($1, yylex.(*lexer).noteDecls($2)...) }
 	| declaration_list ';'
 		{ $$ = $1 }
 	| declaration
-		{ $$ = $1 }
+		{ $$ = yylex.(*lexer).noteDecls($1) }
 	| ';'
 		{ $$ = nil }
 	;
@@ -339,13 +339,13 @@ param_list
 param
 	: type_specifier ID
 		{ $$ = ctNode(KindParam, $1, $2) }
-	| type_specifier ID '[' const_int_expr ']' '[' const_int_expr ']'
+	| type_specifier ID '[' param_bound ']' '[' const_int_expr ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $2, ElemType: $1.Kind, StructTag: $1.Tag, Dim2: $7} }
-	| type_specifier ID '[' const_int_expr ']'
+	| type_specifier ID '[' param_bound ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $2, ElemType: $1.Kind, StructTag: $1.Tag, Val: $4} }
 	/* C99 static array parameter: T id[static N] — minimum-length promise;
 	   codegen-identical to a pointer parameter, qualifier accepted and ignored. */
-	| type_specifier ID '[' STATIC const_int_expr ']'
+	| type_specifier ID '[' STATIC param_bound ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $2, ElemType: $1.Kind, StructTag: $1.Tag, Val: $5} }
 	| type_specifier ID '[' ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $2, ElemType: $1.Kind, StructTag: $1.Tag} }
@@ -391,7 +391,7 @@ param
 		{ n := &Node{Kind: KindParam, Type: TypePtr, Name: $5, IsConstTarget: true}; n.Pointee = $2; $$ = n }
 	| CONST type_specifier '*' CONST ID '[' ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $5, ElemType: TypePtr, ElemPointee: $2} }
-	| CONST type_specifier '*' CONST ID '[' const_int_expr ']'
+	| CONST type_specifier '*' CONST ID '[' param_bound ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $5, ElemType: TypePtr, ElemPointee: $2, Val: $7} }
 	| CONST type_specifier '*' CONST
 		{ n := &Node{Kind: KindParam, Type: TypePtr, IsConstTarget: true}; n.Pointee = $2; $$ = n }
@@ -399,7 +399,7 @@ param
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $4, ElemType: TypePtr, ElemPointee: $1} }
 	| type_specifier '*' CONST '[' ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: TypePtr, ElemPointee: $1} }
-	| type_specifier '*' CONST ID '[' const_int_expr ']'
+	| type_specifier '*' CONST ID '[' param_bound ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $4, ElemType: TypePtr, ElemPointee: $1, Val: $6} }
 	| type_specifier '*' '*'
 		{ n := &Node{Kind: KindParam, Type: TypePtr, Name: ""}; n.Pointee = ptrCType($1); $$ = n }
@@ -447,7 +447,7 @@ param
 	| UNSIGNED CHAR  { $$ = &Node{Kind: KindParam, Type: TypeUnsignedChar, Name: ""} }
 	| UNSIGNED SHORT { $$ = &Node{Kind: KindParam, Type: TypeUnsignedShort, Name: ""} }
 	| UNSIGNED SHORT '[' const_int_expr ']' { $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: TypeUnsignedShort, Val: $4} }
-	| UNSIGNED SHORT ID '[' const_int_expr ']' { $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $3, ElemType: TypeUnsignedShort, Val: $5} }
+	| UNSIGNED SHORT ID '[' param_bound ']' { $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $3, ElemType: TypeUnsignedShort, Val: $5} }
 	| SIGNED         { $$ = &Node{Kind: KindParam, Type: TypeInt,      Name: ""} }
 	| SIGNED INT     { $$ = &Node{Kind: KindParam, Type: TypeInt,      Name: ""} }
 	| SIGNED CHAR    { $$ = &Node{Kind: KindParam, Type: TypeChar,     Name: ""} }
@@ -485,9 +485,9 @@ param
 	| CONST type_specifier
 		{ $$ = ctNode(KindParam, $2, "") }
 	/* const struct array params: "const struct timespec[2]" */
-	| CONST STRUCT ID '[' const_int_expr ']'
+	| CONST STRUCT ID '[' param_bound ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: TypeStruct, ElemPointee: structCType($3), Val: $5} }
-	| CONST STRUCT ID ID '[' const_int_expr ']'
+	| CONST STRUCT ID ID '[' param_bound ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $4, ElemType: TypeStruct, ElemPointee: structCType($3), Val: $6} }
 	/* Bare (nameless) struct/union value parameters: int f(pid_t, int, union sigval); */
 	| STRUCT ID
@@ -496,12 +496,18 @@ param
 		{ $$ = &Node{Kind: KindParam, Type: TypeStruct, Name: "", StructTag: $2} }
 	/* Named struct-typed array parameters, plain and C99 [static N]:
 	   musl's lookup.h __lookup_serv(struct service buf[static MAXSERVS], ...). */
-	| STRUCT ID ID '[' const_int_expr ']'
+	| STRUCT ID ID '[' param_bound ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $3, ElemType: TypeStruct, StructTag: $2, Val: $5} }
-	| STRUCT ID ID '[' STATIC const_int_expr ']'
+	| STRUCT ID ID '[' STATIC param_bound ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $3, ElemType: TypeStruct, StructTag: $2, Val: $6} }
-	| CONST STRUCT ID ID '[' STATIC const_int_expr ']'
+	| CONST STRUCT ID ID '[' STATIC param_bound ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $4, ElemType: TypeStruct, StructTag: $3, Val: $7} }
+	;
+
+/* Outermost bound of an array parameter. The parameter is a pointer, so the
+   bound may be any expression and does not matter. */
+param_bound
+	: ternary_expression  { $$, _ = yylex.(*lexer).tryConstInt($1) }
 	;
 
 compound_stmt
@@ -517,7 +523,7 @@ block_item_list
 	| block_item_list label
 		{ $2.Children = append($2.Children, &Node{Kind: KindExprStmt}); $$ = append($1, $2) }
 	| block_item_list var_declaration
-		{ $$ = append($1, $2...) }
+		{ $$ = append($1, yylex.(*lexer).noteDecls($2)...) }
 	/* _Alignas(N) local variable declaration */
 	| block_item_list ALIGNAS_SPEC var_declaration
 		{ for _, n := range $3 { n.Align = $2 }; $$ = append($1, $3...) }
@@ -546,12 +552,12 @@ block_item_list
 		{ $$ = append($1, $5...) }
 	/* Local struct/union type declaration (no variable): struct Foo { ... }; inside a function */
 	| block_item_list struct_declaration
-		{ $$ = append($1, $2...) }
+		{ $$ = append($1, yylex.(*lexer).noteDecls($2)...) }
 	| block_item_list union_declaration
-		{ $$ = append($1, $2...) }
+		{ $$ = append($1, yylex.(*lexer).noteDecls($2)...) }
 	/* Local typedef declaration */
 	| block_item_list typedef_declaration
-		{ $$ = append($1, $2...) }
+		{ $$ = append($1, yylex.(*lexer).noteDecls($2)...) }
 	/* GCC inline assembly: __asm(...); or bare __asm__; — parse and discard */
 	| block_item_list ASM_KW '(' args ')' ';'
 		{ $$ = $1 }
@@ -572,7 +578,7 @@ block_item_list
 			$$ = $1
 		}
 	| /* empty */
-		{ $$ = nil }
+		{ yylex.(*lexer).noteParams(); $$ = nil }
 	;
 
 id_list
@@ -704,10 +710,15 @@ for_stmt
 		{ yylex.(*lexer).endFor()
 		  $$ = &Node{Kind: KindFor, Children: []*Node{$3, $5, $7, $9}} }
 	/* C99: for (type var = init; cond; post) — variable declared in for-init */
-	| FOR '(' var_declaration opt_expression ';' opt_expression ')' statement
+	| FOR '(' for_declaration opt_expression ';' opt_expression ')' statement
 		{ yylex.(*lexer).endFor()
 		  init := &Node{Kind: KindCompound, Children: $3}
 		  $$ = &Node{Kind: KindFor, Children: []*Node{init, $4, $6, $8}} }
+	;
+
+for_declaration
+	: var_declaration
+		{ $$ = yylex.(*lexer).noteDecls($1) }
 	;
 
 do_while_stmt
@@ -785,11 +796,11 @@ postfix_expr
 		{ $$ = &Node{Kind: KindPostDec, Children: []*Node{$1}} }
 	/* ── Compound literals (C99 §6.5.2.5) ── */
 	| '(' type_name ')' '{' init_list '}'
-		{ $$ = compoundLitNode($2, $5) }
+		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), $5) }
 	| '(' type_name ')' '{' init_list ',' '}'
-		{ $$ = compoundLitNode($2, $5) }
+		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), $5) }
 	| '(' type_name ')' '{' '}'
-		{ $$ = compoundLitNode($2, nil) }
+		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), nil) }
 	;
 
 unary_expr
@@ -805,16 +816,16 @@ unary_expr
 	| ANDAND ID           { $$ = &Node{Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
 	| SIZEOF unary_expr   { $$ = &Node{Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
-		{ $$ = $3.node(KindSizeof) }
+		{ $$ = $3.sizeofNode() }
 	| ALIGNOF unary_expr  { $$ = &Node{Kind: KindAlignof, Children: []*Node{$2}} }
 	| ALIGNOF '(' type_name ')'
-		{ $$ = $3.node(KindAlignof) }
+		{ $$ = yylex.(*lexer).fixedType($3).node(KindAlignof) }
 	;
 
 cast_expr
 	: unary_expr          { $$ = $1 }
 	| '(' type_name ')' cast_expr
-		{ $$ = $2.node(KindCast); $$.Children = []*Node{$4} }
+		{ $$ = yylex.(*lexer).fixedType($2).node(KindCast); $$.Children = []*Node{$4} }
 	;
 
 term
@@ -939,8 +950,8 @@ abstract_declarator
 
 abstract_array
 	: '[' ']'                                { $$ = &TypeName{Dims: []int{0}} }
-	| '[' const_int_expr ']'                 { $$ = &TypeName{Dims: []int{$2}, Sized: true} }
-	| abstract_array '[' const_int_expr ']'  { $$ = $1; $$.Dims = append($$.Dims, $3) }
+	| '[' ternary_expression ']'                 { $$ = yylex.(*lexer).typeNameBound(&TypeName{Sized: true}, $2) }
+	| abstract_array '[' ternary_expression ']'  { $$ = yylex.(*lexer).typeNameBound($1, $3) }
 	;
 
 /* Member names live in their own namespace: a typedef name is a valid one. */
@@ -1618,95 +1629,9 @@ field
 		{ $$ = []*Node{funcPtrNode(KindVarDecl, $5, $2, $8)} }
 	;
 
+/* Integer constant expression, folded here with the declarations seen so far. */
 const_int_expr
-	: const_int_ternary                       { $$ = $1 }
-	;
-
-const_int_ternary
-	: const_int_or                                                        { $$ = $1 }
-	| const_int_or QUESTION const_int_or ':' const_int_or                { if $1 != 0 { $$ = $3 } else { $$ = $5 } }
-	;
-
-const_int_or
-	: const_int_and                           { $$ = $1 }
-	| const_int_or OROR  const_int_and        { if $1 != 0 || $3 != 0 { $$ = 1 } else { $$ = 0 } }
-	;
-
-const_int_and
-	: const_int_cmp                           { $$ = $1 }
-	| const_int_and ANDAND const_int_cmp      { if $1 != 0 && $3 != 0 { $$ = 1 } else { $$ = 0 } }
-	;
-
-const_int_cmp
-	: const_int_shift                         { $$ = $1 }
-	| const_int_cmp EQ const_int_shift        { if $1 == $3 { $$ = 1 } else { $$ = 0 } }
-	| const_int_cmp NE const_int_shift        { if $1 != $3 { $$ = 1 } else { $$ = 0 } }
-	| const_int_cmp '<' const_int_shift       { if $1 < $3  { $$ = 1 } else { $$ = 0 } }
-	| const_int_cmp '>' const_int_shift       { if $1 > $3  { $$ = 1 } else { $$ = 0 } }
-	| const_int_cmp LE  const_int_shift       { if $1 <= $3 { $$ = 1 } else { $$ = 0 } }
-	| const_int_cmp GE  const_int_shift       { if $1 >= $3 { $$ = 1 } else { $$ = 0 } }
-	;
-
-const_int_shift
-	: const_int_add                           { $$ = $1 }
-	| const_int_shift LSHIFT const_int_add    { $$ = $1 << $3 }
-	| const_int_shift RSHIFT const_int_add    { $$ = $1 >> $3 }
-	;
-
-const_int_add
-	: const_int_mul                           { $$ = $1 }
-	| const_int_add '+' const_int_mul         { $$ = $1 + $3 }
-	| const_int_add '-' const_int_mul         { $$ = $1 - $3 }
-	;
-
-const_int_mul
-	: const_int_unary                         { $$ = $1 }
-	| const_int_mul '*' const_int_unary       { $$ = $1 * $3 }
-	| const_int_mul '/' const_int_unary       { if $3 != 0 { $$ = $1 / $3 } else { $$ = 0 } }
-	| const_int_mul '%' const_int_unary       { if $3 != 0 { $$ = $1 % $3 } else { $$ = 0 } }
-	;
-
-const_int_unary
-	: const_int_primary                       { $$ = $1 }
-	| '-' const_int_primary                   { $$ = -$2 }
-	| '!' const_int_primary                   { if $2 == 0 { $$ = 1 } else { $$ = 0 } }
-	;
-
-const_int_primary
-	: NUM                                     { $$ = $1 }
-	| '(' const_int_ternary ')'               { $$ = $2 }
-	| '(' type_specifier ')' const_int_primary  { $$ = $4 /* cast: ignore type, value unchanged */ }
-	| SIZEOF '(' STRING_LIT ')'               { $$ = strLitSize($3) }
-	| SIZEOF '(' type_specifier ')'           { $$ = sizeofType($3) }
-	| SIZEOF '(' type_specifier '*' ')'       { $$ = 8 }
-	| SIZEOF '(' CONST type_specifier '*' ')' { $$ = 8 }
-	| SIZEOF '(' type_specifier '[' NUM ']' ')'  { $$ = sizeofType($3) * $5 }
-	| SIZEOF '(' ID ')'                       { $$ = 8 /* opaque sizeof(varname): assume 8 */ }
-	| SIZEOF '(' ID '[' NUM ']' ')'           { $$ = 8 /* opaque sizeof(arr[i]): return element size */ }
-	/* sizeof((arr)[0]) — parenthesized subscript, element size */
-	| SIZEOF '(' '(' ID ')' '[' NUM ']' ')'   { $$ = 8 /* opaque sizeof((arr)[i]): assume element size 8 */ }
-	/* sizeof((arr)[0]) with const_int_expr index */
-	| SIZEOF '(' '(' ID ')' '[' const_int_expr ']' ')'  { $$ = 8 /* opaque: assume element size 8 */ }
-	/* sizeof(a.b), sizeof(a.b.c) — struct field sizeof */
-	| SIZEOF '(' ID '.' ID ')'                { $$ = 8 }
-	| SIZEOF '(' ID '.' ID '.' ID ')'         { $$ = 8 }
-	/* sizeof((a.b.c)) — parenthesized struct field */
-	| SIZEOF '(' '(' ID '.' ID '.' ID ')' ')' { $$ = 8 }
-	| SIZEOF '(' '(' ID '.' ID ')' ')'        { $$ = 8 }
-	/* sizeof(((a.b.c))[i]) — subscript on parenthesized struct field */
-	| SIZEOF '(' '(' '(' ID '.' ID '.' ID ')' ')' '[' const_int_expr ']' ')'  { $$ = 8 }
-	| SIZEOF '(' '(' '(' ID '.' ID ')' ')' '[' const_int_expr ']' ')'         { $$ = 8 }
-	| ALIGNOF '(' type_specifier ')'          { $$ = alignofType($3) }
-	| ALIGNOF '(' type_specifier '*' ')'      { $$ = 8 }
-	| ALIGNOF '(' STRUCT ID ')'               { $$ = 8 }
-	| ID                                      { $$ = yylex.(*lexer).lookupConstInt($1) }
-	| '&' ID                                  { $$ = constAddrOf($2) /* link-time address: opaque non-zero */ }
-	| '&' TYPENAME                            { $$ = constAddrOf($2) /* link-time address of typedef'd object */ }
-	/* offsetof-style patterns: &((T*)0)->field, used as compile-time offset computation.
-	   Gaston cannot evaluate struct field offsets in const_int_expr context, so return 0
-	   (a safe sentinel for "unknown offset"). sizeof(char[...]) clamps to dim>=1 anyway. */
-	| '&' '(' '(' type_specifier '*' ')' NUM ')' ARROW ID { $$ = 0 }
-	| '&' '(' '(' type_specifier '*' ')' NUM ')' '.' ID  { $$ = 0 }
+	: ternary_expression  { $$ = yylex.(*lexer).constIntExpr($1) }
 	;
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1905,20 +1830,21 @@ gd_declarator
 		{ $$ = &Declarator{Name: $2, PtrChain: $1} }
 	| gd_pointer CONST ID
 		{ $$ = &Declarator{Name: $3, PtrChain: $1, IsConstPtr: true} }
-	| ID '[' const_int_expr ']'
-		{ $$ = &Declarator{Name: $1, IsArray: true, ArraySize: $3} }
+	/* A bound that is not an integer constant expression makes a VLA. */
+	| ID '[' ternary_expression ']'
+		{ $$ = yylex.(*lexer).arrayBound(&Declarator{Name: $1}, $3) }
 	| ID '[' ']'
 		{ $$ = &Declarator{Name: $1, IsArray: true, ArraySize: -1} }
-	| ID '[' const_int_expr ']' '[' const_int_expr ']'
-		{ $$ = &Declarator{Name: $1, IsArray: true, ArraySize: $3, Dim2: $6} }
+	| ID '[' ternary_expression ']' '[' const_int_expr ']'
+		{ $$ = yylex.(*lexer).arrayBound(&Declarator{Name: $1, Dim2: $6}, $3) }
 	| ID '[' ']' '[' const_int_expr ']'
 		{ $$ = &Declarator{Name: $1, IsArray: true, ArraySize: -1, Dim2: $5} }
-	| gd_pointer ID '[' const_int_expr ']'
-		{ $$ = &Declarator{Name: $2, PtrChain: $1, IsArray: true, ArraySize: $4} }
+	| gd_pointer ID '[' ternary_expression ']'
+		{ $$ = yylex.(*lexer).arrayBound(&Declarator{Name: $2, PtrChain: $1}, $4) }
 	| gd_pointer ID '[' ']'
 		{ $$ = &Declarator{Name: $2, PtrChain: $1, IsArray: true, ArraySize: -1} }
-	| gd_pointer CONST ID '[' const_int_expr ']'
-		{ $$ = &Declarator{Name: $3, PtrChain: $1, IsConstPtr: true, IsArray: true, ArraySize: $5} }
+	| gd_pointer CONST ID '[' ternary_expression ']'
+		{ $$ = yylex.(*lexer).arrayBound(&Declarator{Name: $3, PtrChain: $1, IsConstPtr: true}, $5) }
 	| gd_pointer CONST ID '[' ']'
 		{ $$ = &Declarator{Name: $3, PtrChain: $1, IsConstPtr: true, IsArray: true, ArraySize: -1} }
 	| '(' '*' ID ')' '(' fp_param_types ')'
@@ -1940,9 +1866,6 @@ gd_declarator
 		{ $$ = &Declarator{Name: $3, IsFuncPtr: true, IsArray: true, ArraySize: -1, FnParams: $8} }
 	| '(' '*' '(' ID '[' const_int_expr ']' ')' ')' '(' fp_param_types ')'
 		{ $$ = &Declarator{Name: $4, IsFuncPtr: true, IsArray: true, ArraySize: $6, FnParams: $11} }
-	| ID '[' ID ']'
-		{ $$ = &Declarator{Name: $1, IsArray: true, IsVLA: true, ArraySize: 0,
-		    VLAExpr: &Node{Kind: KindVar, Name: $3}} }
 	;
 
 gd_init_declarator
@@ -1976,17 +1899,17 @@ gd_param_declarator
 		{ $$ = &Declarator{Name: $3, PtrChain: $1, IsConstPtr: true} }
 	| gd_pointer CONST
 		{ $$ = &Declarator{PtrChain: $1, IsConstPtr: true} }
-	| ID '[' const_int_expr ']'
+	| ID '[' param_bound ']'
 		{ $$ = &Declarator{Name: $1, IsArray: true, ArraySize: $3} }
 	| ID '[' ']'
 		{ $$ = &Declarator{Name: $1, IsArray: true, ArraySize: -1} }
-	| ID '[' const_int_expr ']' '[' const_int_expr ']'
+	| ID '[' param_bound ']' '[' const_int_expr ']'
 		{ $$ = &Declarator{Name: $1, IsArray: true, ArraySize: $3, Dim2: $6} }
-	| gd_pointer ID '[' const_int_expr ']'
+	| gd_pointer ID '[' param_bound ']'
 		{ $$ = &Declarator{Name: $2, PtrChain: $1, IsArray: true, ArraySize: $4} }
 	| gd_pointer ID '[' ']'
 		{ $$ = &Declarator{Name: $2, PtrChain: $1, IsArray: true, ArraySize: -1} }
-	| gd_pointer CONST ID '[' const_int_expr ']'
+	| gd_pointer CONST ID '[' param_bound ']'
 		{ $$ = &Declarator{Name: $3, PtrChain: $1, IsConstPtr: true, IsArray: true, ArraySize: $5} }
 	| gd_pointer CONST ID '[' ']'
 		{ $$ = &Declarator{Name: $3, PtrChain: $1, IsConstPtr: true, IsArray: true, ArraySize: -1} }
@@ -1997,6 +1920,11 @@ gd_param_declarator
 	;
 
 gd_fun_declarator
+	: named_fun_declarator
+		{ $$ = $1; yylex.(*lexer).params = $1.Params }
+	;
+
+named_fun_declarator
 	: ID '(' params ')'
 		{ $$ = &FunDeclarator{Name: $1, Params: $3} }
 	| ID '(' param_list ',' ELLIPSIS ')'

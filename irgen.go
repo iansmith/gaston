@@ -464,16 +464,20 @@ func (g *irGen) genCompound(n *Node) {
 			if child.IsVLA {
 				// VLA: allocate a pointer-sized slot; emit IRVLAAlloc at runtime.
 				g.fn.HasVLA = true
-				g.locals[child.Name] = localInfo{isArray: true, arrSize: 0}
+				g.locals[child.Name] = localInfo{isArray: true, arrSize: 0, innerDim: child.Dim2}
 				g.fn.Locals = append(g.fn.Locals, IRLocal{
 					Name:    child.Name,
 					IsArray: true,
 					IsVLA:   true,
 					ArrSize: 0,
 				})
-				sizeVal := g.genExpr(child.Children[0])
-				dst := g.addrOf(child.Name)
-				g.emit(Quad{Op: IRVLAAlloc, Dst: dst, Src1: sizeVal})
+				// The bound is kept for sizeof.
+				countName := vlaCount(child.Name)
+				g.locals[countName] = localInfo{arrSize: 1}
+				g.fn.Locals = append(g.fn.Locals, IRLocal{Name: countName, ArrSize: 1})
+				count := g.addrOf(countName)
+				g.emit(Quad{Op: IRCopy, Dst: count, Src1: g.genExpr(child.Children[0])})
+				g.emit(Quad{Op: IRVLAAlloc, Dst: g.addrOf(child.Name), Src1: g.vlaWords(child, count)})
 			} else {
 				g.locals[child.Name] = localInfo{isArray: isArr || isStruct, arrSize: sz, innerDim: child.Dim2}
 				g.fn.Locals = append(g.fn.Locals, IRLocal{
@@ -680,6 +684,25 @@ func (g *irGen) genDoWhile(n *Node) {
 	g.emit(Quad{Op: IRJumpT, Src1: cond, Extra: startLabel})
 	g.emitLabel(endLabel)
 	g.loopStack = g.loopStack[:len(g.loopStack)-1]
+}
+
+// vlaWords returns the number of 8-byte words that count elements of the
+// variable length array decl take.
+func (g *irGen) vlaWords(decl *Node, count IRAddr) IRAddr {
+	scale := func(op IROpCode, v IRAddr, n int) IRAddr {
+		dst := g.newTemp()
+		g.emit(Quad{Op: op, Dst: dst, Src1: v, Src2: IRAddr{Kind: AddrConst, IVal: n}})
+		return dst
+	}
+	stride, _ := initElemLayout(decl.ElemType, decl.StructTag, g.prog.StructDefs)
+	stride *= max(decl.Dim2, 1)
+	switch {
+	case stride == 8:
+		return count
+	case stride%8 == 0:
+		return scale(IRMul, count, stride/8)
+	}
+	return scale(IRShr, scale(IRAdd, scale(IRMul, count, stride), 7), 3)
 }
 
 func (g *irGen) genSwitch(n *Node) {

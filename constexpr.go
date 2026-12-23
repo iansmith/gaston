@@ -265,6 +265,10 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		case n.Op == "-" && !r.isAddr():
 			l.ival -= r.ival
 			return l, true
+		case l.sym != "" && r.sym != "" && l.sym != r.sym && (n.Op == "==" || n.Op == "!="):
+			return boolConst(n.Op == "!=") // distinct objects
+		case l.isAddr() != r.isAddr() && l.ival == 0 && r.ival == 0 && (n.Op == "==" || n.Op == "!="):
+			return boolConst(n.Op == "!=") // an object and a null pointer
 		case !l.sameObject(r):
 			return none, false
 		}

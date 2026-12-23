@@ -7,11 +7,12 @@ package main
 // chain, and optional array dimensions.
 type TypeName struct {
 	Base   *CType
-	Ptr    *CType // gd_pointer chain between the base type and the arrays
-	Dims   []int  // array dimensions, outermost first; empty for a non-array
-	Sized  bool   // false for "T[]": the size comes from the initializer
-	IsFunc bool   // pointer to function returning Base with the Ptr chain
-	Outer  *CType // for IsFunc: the "(*)", "(**)" chain
+	Ptr    *CType  // gd_pointer chain between the base type and the arrays
+	Dims   []int   // array dimensions, outermost first; empty for a non-array
+	Sized  bool    // false for "T[]": the size comes from the initializer
+	Count  *Node   // product of the bounds that are not constant, which are 1 in Dims
+	IsFunc bool    // pointer to function returning Base with the Ptr chain
+	Outer  *CType  // for IsFunc: the "(*)", "(**)" chain
 	Params []*Node // for IsFunc: the function's parameters
 }
 
@@ -52,6 +53,16 @@ func (tn *TypeName) node(kind NodeKind) *Node {
 		for _, d := range tn.Dims[1:] {
 			n.Dim2 *= d
 		}
+	}
+	return n
+}
+
+// sizeofNode builds sizeof(T).
+func (tn *TypeName) sizeofNode() *Node {
+	n := tn.node(KindSizeof)
+	if tn.Count != nil {
+		count := &Node{Kind: KindCast, Type: TypeUnsignedLong, Children: []*Node{tn.Count}}
+		n = binNode("*", count, n)
 	}
 	return n
 }
