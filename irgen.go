@@ -20,14 +20,15 @@ type irGen struct {
 	fn              *IRFunc // current function being generated
 	globals         map[string]*IRGlobal
 	locals          map[string]localInfo
-	funcNames       map[string]bool       // names of user-defined functions (for IRFuncAddr detection)
-	variadicFuncs   map[string]bool       // names of variadic functions (for FP bitcast at call sites)
-	structRetFuncs  map[string]string     // function name → struct tag (for struct-returning functions)
+	funcNames       map[string]bool   // names of user-defined functions (for IRFuncAddr detection)
+	variadicFuncs   map[string]bool   // names of variadic functions (for FP bitcast at call sites)
+	structRetFuncs  map[string]string // function name → struct tag (for struct-returning functions)
 	tempN           int
 	labelN          int
 	loopStack       []loopLabels
 	currentFuncName string
 	staticLocals    map[string]string // local name → mangled global name
+	caseLabels      map[*Node]string  // KindCase node → label of its statement
 	staticLits      map[*Node]string  // compound literals with static storage → global name
 }
 
@@ -47,6 +48,7 @@ func newIRGen() *irGen {
 		funcNames:      make(map[string]bool),
 		variadicFuncs:  make(map[string]bool),
 		structRetFuncs: make(map[string]string),
+		caseLabels:     make(map[*Node]string),
 		staticLits:     make(map[*Node]string),
 	}
 }
@@ -557,6 +559,9 @@ func (g *irGen) genStmt(n *Node) {
 		g.genDoWhile(n)
 	case KindSwitch:
 		g.genSwitch(n)
+	case KindCase:
+		g.emitLabel(g.caseLabels[n])
+		g.genStmt(n.Children[len(n.Children)-1])
 	case KindBreak:
 		if len(g.loopStack) == 0 {
 			panic("break outside loop")
@@ -724,49 +729,27 @@ func (g *irGen) genDoWhile(n *Node) {
 }
 
 func (g *irGen) genSwitch(n *Node) {
-	// Children: [switchExpr, case1, case2, ...]
-	// KindCase: Val==-1 for default; Children[0]=expr (non-default), rest=stmts
+	// Children: [switchExpr, body]
 	endLabel := g.newLabel()
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, isSwitch: true})
 
 	val := g.genExpr(n.Children[0])
 
-	// Collect per-case labels and find the default case.
-	cases := n.Children[1:]
-	caseLabels := make([]string, len(cases))
+	// Emit the comparison chain, then the body with its labels.
 	defaultLabel := endLabel
-	for i, c := range cases {
-		caseLabels[i] = g.newLabel()
+	for _, c := range switchCases(n.Children[1]) {
+		label := g.newLabel()
+		g.caseLabels[c] = label
 		if c.Val == -1 {
-			defaultLabel = caseLabels[i]
+			defaultLabel = label
+			continue
 		}
-	}
-
-	// Emit comparison chain: for each non-default case, test val == caseExpr.
-	for i, c := range cases {
-		if c.Val == -1 {
-			continue // default — handled by fallthrough
-		}
-		caseVal := g.genExpr(c.Children[0])
 		cmp := g.newTemp()
-		g.emit(Quad{Op: IREq, Dst: cmp, Src1: val, Src2: caseVal})
-		g.emit(Quad{Op: IRJumpT, Src1: cmp, Extra: caseLabels[i]})
+		g.emit(Quad{Op: IREq, Dst: cmp, Src1: val, Src2: g.genExpr(c.Children[0])})
+		g.emit(Quad{Op: IRJumpT, Src1: cmp, Extra: label})
 	}
 	g.emitJump(defaultLabel)
-
-	// Emit case bodies.
-	for i, c := range cases {
-		g.emitLabel(caseLabels[i])
-		start := 0
-		if c.Val != -1 {
-			start = 1 // skip the case expression node
-		}
-		for _, s := range c.Children[start:] {
-			g.genStmt(s)
-		}
-		// No implicit fall-through jump — break is handled by break statement.
-		// If no break, execution falls through to the next case label naturally.
-	}
+	g.genStmt(n.Children[1])
 
 	g.emitLabel(endLabel)
 	g.loopStack = g.loopStack[:len(g.loopStack)-1]

@@ -147,7 +147,7 @@ func (r *scopeResolver) node(n *Node) {
 			r.nodes(n.Children)
 		}
 		return
-	case KindCompound, KindStmtExpr, KindSwitch:
+	case KindCompound, KindStmtExpr:
 		r.push()
 		r.block(n)
 		r.pop()
@@ -163,9 +163,6 @@ func (r *scopeResolver) node(n *Node) {
 		}
 		r.nodes(n.Children[1:])
 		r.pop()
-		return
-	case KindCase:
-		r.block(n) // case groups share the scope of the switch body
 		return
 	case KindVar, KindArrayVar, KindArray2D, KindCall, KindFuncPtrCall:
 		r.use(n)

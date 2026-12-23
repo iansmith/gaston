@@ -63,11 +63,10 @@ import "fmt"
 %type <nodes> generic_assoc_list
 %type <node>  generic_assoc
 %type <node>  param compound_stmt postfix_expr enum_member fp_param_type
-%type <nodes> block_item_list statement_list
+%type <nodes> block_item_list
 %type <nodes> init_list
 %type <node>  init_entry assign_expr
-%type <node>  statement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt case_item return_stmt break_stmt continue_stmt goto_stmt
-%type <nodes> case_list
+%type <node>  statement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
 %type <node>  expression comma_expr primary_expr unary_expr cast_expr term additive_expression shift_expression
 %type <node>  relational_expression equality_expression bitand_expression bitxor_expression bitor_expression
@@ -519,8 +518,11 @@ compound_stmt
 
 /* C99-style block: declarations and statements may be freely mixed. */
 block_item_list
-	: block_item_list statement
+	: block_item_list unlabeled_statement
 		{ $$ = append($1, $2) }
+	/* A label may precede a declaration or the closing brace (C23). */
+	| block_item_list label
+		{ $2.Children = append($2.Children, &Node{Kind: KindExprStmt}); $$ = append($1, $2) }
 	| block_item_list var_declaration
 		{ $$ = append($1, $2...) }
 	/* _Alignas(N) local variable declaration */
@@ -659,14 +661,21 @@ multi_init_id_list
 		{ $$ = append($1, &Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $3, Val: $5}) }
 	;
 
-statement_list
-	: statement_list statement
-		{ $$ = append($1, $2) }
-	| /* empty */
-		{ $$ = nil }
+statement
+	: unlabeled_statement { $$ = $1 }
+	| label statement     { $$ = $1; $$.Children = append($$.Children, $2) }
 	;
 
-statement
+/* case/default are ordinary labels: they may appear at any nesting depth
+   inside the switch body (C11 §6.8.1). */
+label
+	: ID ':'              { $$ = &Node{Kind: KindLabel, Name: $1} }
+	| CASE ternary_expression ':'
+		{ $$ = &Node{Kind: KindCase, Children: []*Node{$2}} }
+	| DEFAULT ':'         { $$ = &Node{Kind: KindCase, Val: -1} }
+	;
+
+unlabeled_statement
 	: expression_stmt { $$ = $1 }
 	| compound_stmt   { $$ = $1 }
 	| selection_stmt  { $$ = $1 }
@@ -678,8 +687,6 @@ statement
 	| break_stmt      { $$ = $1 }
 	| continue_stmt   { $$ = $1 }
 	| goto_stmt       { $$ = $1 }
-	| ID ':' statement
-		{ $$ = &Node{Kind: KindLabel, Name: $1, Children: []*Node{$3}} }
 	;
 
 expression_stmt
@@ -688,9 +695,9 @@ expression_stmt
 	;
 
 selection_stmt
-	: IF '(' expression ')' statement %prec LOWER_THAN_ELSE
+	: IF '(' comma_expr ')' statement %prec LOWER_THAN_ELSE
 		{ $$ = &Node{Kind: KindSelection, Children: []*Node{$3, $5}} }
-	| IF '(' expression ')' statement ELSE statement
+	| IF '(' comma_expr ')' statement ELSE statement
 		{ $$ = &Node{Kind: KindSelection, Children: []*Node{$3, $5, $7}} }
 	;
 
@@ -706,92 +713,22 @@ for_stmt
 	| FOR '(' var_declaration opt_expression ';' opt_expression ')' statement
 		{ init := &Node{Kind: KindCompound, Children: $3}
 		  $$ = &Node{Kind: KindFor, Children: []*Node{init, $4, $6, $8}} }
-	| FOR '(' var_declaration opt_expression ';' expression ',' expression ')' statement
-		{ init := &Node{Kind: KindCompound, Children: $3}
-		  inc := &Node{Kind: KindCompound, Children: []*Node{
-		      {Kind: KindExprStmt, Children: []*Node{$6}},
-		      {Kind: KindExprStmt, Children: []*Node{$8}}}}
-		  $$ = &Node{Kind: KindFor, Children: []*Node{init, $4, inc, $10}} }
-	| FOR '(' var_declaration opt_expression ';' expression ',' expression ',' expression ')' statement
-		{ init := &Node{Kind: KindCompound, Children: $3}
-		  inc := &Node{Kind: KindCompound, Children: []*Node{
-		      {Kind: KindExprStmt, Children: []*Node{$6}},
-		      {Kind: KindExprStmt, Children: []*Node{$8}},
-		      {Kind: KindExprStmt, Children: []*Node{$10}}}}
-		  $$ = &Node{Kind: KindFor, Children: []*Node{init, $4, inc, $12}} }
-	/* ── For loop with comma expression in increment: "for (i=0; cond; i++, j++)" ── */
-	| FOR '(' opt_expression ';' opt_expression ';' expression ',' expression ')' statement
-		{ inc := &Node{Kind: KindCompound, Children: []*Node{
-		      &Node{Kind: KindExprStmt, Children: []*Node{$7}},
-		      &Node{Kind: KindExprStmt, Children: []*Node{$9}}}}
-		  $$ = &Node{Kind: KindFor, Children: []*Node{$3, $5, inc, $11}} }
-	| FOR '(' opt_expression ';' opt_expression ';' expression ',' expression ',' expression ')' statement
-		{ inc := &Node{Kind: KindCompound, Children: []*Node{
-		      &Node{Kind: KindExprStmt, Children: []*Node{$7}},
-		      &Node{Kind: KindExprStmt, Children: []*Node{$9}},
-		      &Node{Kind: KindExprStmt, Children: []*Node{$11}}}}
-		  $$ = &Node{Kind: KindFor, Children: []*Node{$3, $5, inc, $13}} }
-	/* ── For loop with comma expression in init: "for (a=x, b=y; ...)" ── */
-	| FOR '(' expression ',' expression ';' opt_expression ';' opt_expression ')' statement
-		{ init := &Node{Kind: KindExprStmt, Children: []*Node{$3}}
-		  init2 := &Node{Kind: KindExprStmt, Children: []*Node{$5}}
-		  $$ = &Node{Kind: KindFor, Children: []*Node{
-		      &Node{Kind: KindCompound, Children: []*Node{init, init2}}, $7, $9, $11}} }
-	| FOR '(' expression ',' expression ',' expression ';' opt_expression ';' opt_expression ')' statement
-		{ init := &Node{Kind: KindExprStmt, Children: []*Node{$3}}
-		  init2 := &Node{Kind: KindExprStmt, Children: []*Node{$5}}
-		  init3 := &Node{Kind: KindExprStmt, Children: []*Node{$7}}
-		  $$ = &Node{Kind: KindFor, Children: []*Node{
-		      &Node{Kind: KindCompound, Children: []*Node{init, init2, init3}}, $9, $11, $13}} }
-	/* ── For loop with comma init (2) AND comma increment (2) ── */
-	| FOR '(' expression ',' expression ';' opt_expression ';' expression ',' expression ')' statement
-		{ init := &Node{Kind: KindCompound, Children: []*Node{
-		      &Node{Kind: KindExprStmt, Children: []*Node{$3}},
-		      &Node{Kind: KindExprStmt, Children: []*Node{$5}}}}
-		  inc := &Node{Kind: KindCompound, Children: []*Node{
-		      &Node{Kind: KindExprStmt, Children: []*Node{$9}},
-		      &Node{Kind: KindExprStmt, Children: []*Node{$11}}}}
-		  $$ = &Node{Kind: KindFor, Children: []*Node{init, $7, inc, $13}} }
-	/* ── For loop with comma init (3) AND comma increment (2) ── */
-	| FOR '(' expression ',' expression ',' expression ';' opt_expression ';' expression ',' expression ')' statement
-		{ init := &Node{Kind: KindCompound, Children: []*Node{
-		      &Node{Kind: KindExprStmt, Children: []*Node{$3}},
-		      &Node{Kind: KindExprStmt, Children: []*Node{$5}},
-		      &Node{Kind: KindExprStmt, Children: []*Node{$7}}}}
-		  inc := &Node{Kind: KindCompound, Children: []*Node{
-		      &Node{Kind: KindExprStmt, Children: []*Node{$11}},
-		      &Node{Kind: KindExprStmt, Children: []*Node{$13}}}}
-		  $$ = &Node{Kind: KindFor, Children: []*Node{init, $9, inc, $15}} }
 	;
 
 do_while_stmt
-	: DO statement WHILE '(' expression ')' ';'
+	: DO statement WHILE '(' comma_expr ')' ';'
 		{ $$ = &Node{Kind: KindDoWhile, Children: []*Node{$2, $5}} }
 	;
 
 switch_stmt
-	: SWITCH '(' expression ')' '{' case_list '}'
-		{ $$ = &Node{Kind: KindSwitch, Children: append([]*Node{$3}, $6...)} }
-	;
-
-case_list
-	: case_list case_item
-		{ $$ = append($1, $2) }
-	| /* empty */
-		{ $$ = nil }
-	;
-
-case_item
-	: CASE expression ':' block_item_list
-		{ $$ = &Node{Kind: KindCase, Children: append([]*Node{$2}, $4...)} }
-	| DEFAULT ':' block_item_list
-		{ $$ = &Node{Kind: KindCase, Val: -1, Children: $3} }
+	: SWITCH '(' comma_expr ')' statement
+		{ $$ = &Node{Kind: KindSwitch, Children: []*Node{$3, $5}} }
 	;
 
 goto_stmt
 	: GOTO ID ';'
 		{ $$ = &Node{Kind: KindGoto, Name: $2} }
-	| GOTO '*' expression ';'
+	| GOTO '*' comma_expr ';'
 		{ $$ = &Node{Kind: KindIndirectGoto, Children: []*Node{$3}} }
 	;
 
@@ -806,14 +743,14 @@ continue_stmt
 	;
 
 opt_expression
-	: expression { $$ = $1 }
+	: comma_expr { $$ = $1 }
 	| /* empty */ { $$ = nil }
 	;
 
 return_stmt
 	: RETURN ';'
 		{ $$ = &Node{Kind: KindReturn} }
-	| RETURN expression ';'
+	| RETURN comma_expr ';'
 		{ $$ = &Node{Kind: KindReturn, Children: []*Node{$2}} }
 	;
 
