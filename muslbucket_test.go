@@ -90,8 +90,8 @@ func TestMuslReaddirSyscallDispatch(t *testing.T) {
 
 // TestMuslCompileBaseline is the M1 dashboard runner: opt-in via
 // MUSL_BASELINE=1 with the vendored musl/ tree present. It sweeps exactly the
-// files cmd/muslbuild builds, with the same include order, defines and
-// -nostdinc. A compile failure does not fail the test; it prints the ranked
+// files cmd/muslbuild builds, with the same include order, defines,
+// -nostdinc and -strict-asm. A compile failure does not fail the test; it prints the ranked
 // bucket report (the progress metric for M2/M6).
 func TestMuslCompileBaseline(t *testing.T) {
 	if os.Getenv("MUSL_BASELINE") == "" {
@@ -108,7 +108,10 @@ func TestMuslCompileBaseline(t *testing.T) {
 	for _, f := range sel.Sources(muslsrc.Build) {
 		units = append(units, muslUnit{filepath.Join("musl", f.Path), muslsrc.Defines(f.Path)})
 	}
-	rep := muslCompileUnits(units, muslsrc.IncludeDirs("musl", "third-party/musl/overlay"), true)
+	rep := muslCompileUnits(units, sweepOptions{
+		includes: muslsrc.IncludeDirs("musl", "third-party/musl/overlay"),
+		noStdInc: true, strictAsm: true,
+	})
 
 	type row struct {
 		class string
