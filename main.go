@@ -128,63 +128,6 @@ func isIgnoredFlag(name string) bool {
 	return false
 }
 
-// gccPredefinedMacros returns the minimal set of GCC predefined macros for
-// ARM64 Linux that build systems expect from `cc -E -dM -`.
-// These mirror what GCC 13 emits for aarch64-linux-gnu.
-func gccPredefinedMacros() string {
-	return `#define __aarch64__ 1
-#define __ARM_ARCH 8
-#define __ARM_ARCH_8A__ 1
-#define __arm__ 0
-#define __linux__ 1
-#define __linux 1
-#define linux 1
-#define __unix__ 1
-#define __unix 1
-#define __BYTE_ORDER__ __ORDER_LITTLE_ENDIAN__
-#define __ORDER_LITTLE_ENDIAN__ 1234
-#define __ORDER_BIG_ENDIAN__ 4321
-#define __LITTLE_ENDIAN__ 1
-#define __LP64__ 1
-#define _LP64 1
-#define __SIZEOF_POINTER__ 8
-#define __SIZEOF_INT__ 4
-#define __SIZEOF_LONG__ 8
-#define __SIZEOF_LONG_LONG__ 8
-#define __SIZEOF_SHORT__ 2
-#define __SIZEOF_FLOAT__ 4
-#define __SIZEOF_DOUBLE__ 8
-#define __SIZEOF_LONG_DOUBLE__ 16
-#define __SIZEOF_SIZE_T__ 8
-#define __INT8_TYPE__ signed char
-#define __INT16_TYPE__ short
-#define __INT32_TYPE__ int
-#define __INT64_TYPE__ long int
-#define __UINT8_TYPE__ unsigned char
-#define __UINT16_TYPE__ unsigned short
-#define __UINT32_TYPE__ unsigned int
-#define __UINT64_TYPE__ long unsigned int
-#define __INTPTR_TYPE__ long int
-#define __UINTPTR_TYPE__ long unsigned int
-#define __SIZE_TYPE__ long unsigned int
-#define __PTRDIFF_TYPE__ long int
-#define __CHAR_BIT__ 8
-#define __GNUC__ 13
-#define __GNUC_MINOR__ 1
-#define __GNUC_PATCHLEVEL__ 0
-#define __GNUC_STDC_INLINE__ 1
-#define __STDC__ 1
-#define __STDC_VERSION__ 201710L
-#define __STDC_HOSTED__ 0
-#define __VERSION__ "13.1.0"
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_1 1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_2 1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4 1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_8 1
-#define __USER_LABEL_PREFIX__
-`
-}
-
 // filterArgs strips flags that gaston intentionally ignores (e.g. GCC/Clang
 // machine or warning flags passed by build systems like meson) from args,
 // returning the filtered list. It also detects --version / -v requests,
@@ -416,6 +359,9 @@ func main() {
 		if *strictAsm {
 			pp.enableStrictAsm()
 		}
+		if !*preprocStdout && !*preprocOnly {
+			pp.lineMarkers = true // for the lexer's diagnostics
+		}
 		return pp
 	}
 
@@ -489,11 +435,6 @@ func main() {
 
 	// ── -E: preprocess to stdout (GCC-compatible, used by build systems) ──
 	if *preprocStdout {
-		// -E -dM: dump predefined macros (meson uses this to identify the compiler).
-		if dumpMacros {
-			fmt.Print(gccPredefinedMacros())
-			return
-		}
 		var rawSrc []byte
 		var filename string
 		if flag.NArg() == 0 || flag.Arg(0) == "-" {
@@ -513,6 +454,9 @@ func main() {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
+		}
+		if dumpMacros { // meson identifies the compiler by these
+			src = pp.dumpMacros()
 		}
 		fmt.Print(src)
 		return

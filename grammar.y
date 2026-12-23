@@ -60,7 +60,7 @@ package main
 %type <nodes> declaration external_declaration declaration_list for_declaration
 %type <nodes> member member_list parameters parameter_list
 %type <nodes> asm_operands asm_operand_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
-%type <ival>  const_int_expr type_keyword struct_or_union
+%type <ival>  const_int_expr type_keyword struct_or_union const_opt array_qualifiers array_qualifier
 %type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc
 %type <node>  init_entry assign_expr initializer designator
 %type <node>  statement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement label return_stmt break_stmt continue_stmt goto_stmt
@@ -277,32 +277,32 @@ direct_declarator
 
 /* From the declared name outwards: the last star comes first. */
 pointer
-	: '*' const_opt                { $$ = []derivation{{kind: TypePtr}} }
-	| '*' const_opt pointer        { $$ = append($3, derivation{kind: TypePtr}) }
+	: '*' const_opt                { $$ = []derivation{{kind: TypePtr, isConst: $2 != 0}} }
+	| '*' const_opt pointer        { $$ = append($3, derivation{kind: TypePtr, isConst: $2 != 0}) }
 	;
 
 const_opt
-	: const_opt CONST
-	| /* empty */
+	: const_opt CONST              { $$ = 1 }
+	| /* empty */                  { $$ = 0 }
 	;
 
 array_suffix
 	: '[' ']'                                { $$ = derivation{kind: TypeIntArray} }
 	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, star: true} }
-	| '[' array_qualifiers ']'               { $$ = derivation{kind: TypeIntArray, quals: true} }
+	| '[' array_qualifiers ']'               { $$ = derivation{kind: TypeIntArray, quals: true, isConst: $2 != 0} }
 	| '[' ternary_expression ']'             { $$ = derivation{kind: TypeIntArray, bound: $2} }
 	| '[' array_qualifiers ternary_expression ']'
-		{ $$ = derivation{kind: TypeIntArray, bound: $3, quals: true} }
+		{ $$ = derivation{kind: TypeIntArray, bound: $3, quals: true, isConst: $2 != 0} }
 	;
 
 array_qualifiers
-	: array_qualifiers array_qualifier
-	| array_qualifier
+	: array_qualifiers array_qualifier       { $$ = $1 | $2 }
+	| array_qualifier                        { $$ = $1 }
 	;
 
 array_qualifier
-	: STATIC
-	| CONST
+	: STATIC                                 { $$ = 0 }
+	| CONST                                  { $$ = 1 }
 	;
 
 parameters

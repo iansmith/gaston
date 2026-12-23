@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -891,7 +893,7 @@ type preprocessor struct {
 	noStdInc     bool // -nostdinc: only caller-supplied include paths
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
-	lineMarkers  bool // emit # LINE "FILE" markers (see enableStrictAsm)
+	lineMarkers  bool // emit # LINE "FILE" markers, by which the lexer names files and lines
 
 	baseName   string      // name of the outermost file
 	files      []*ppFile   // the files being read, innermost last
@@ -1479,6 +1481,46 @@ func (p *preprocessor) Preprocess(src, file string) (string, error) {
 		return "", fmt.Errorf("preprocessor: %d error(s)", p.errors)
 	}
 	return out, nil
+}
+
+// dumpMacros returns the defined macros as #define directives, sorted by name.
+// Like GCC it leaves out those whose value changes, such as __LINE__.
+func (p *preprocessor) dumpMacros() string {
+	var out strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(p.defines)) {
+		def := p.defines[name]
+		if def.dynamic != nil {
+			continue
+		}
+		out.WriteString("#define " + name)
+		if def.params != nil {
+			params := slices.Clone(def.params)
+			if def.variadic {
+				last := &params[len(params)-1]
+				if *last == "__VA_ARGS__" {
+					*last = ""
+				}
+				*last += "..."
+			}
+			out.WriteString("(" + strings.Join(params, ",") + ")")
+		}
+		out.WriteString(" ")
+		for i, tok := range def.body {
+			if i > 0 && !def.body[i-1].paste {
+				out.WriteString(tok.ws)
+			}
+			if tok.stringify {
+				out.WriteString("#" + def.params[tok.param])
+			} else {
+				out.WriteString(tok.text)
+			}
+			if tok.paste {
+				out.WriteString(" ## ")
+			}
+		}
+		out.WriteString("\n")
+	}
+	return out.String()
 }
 
 func (p *preprocessor) errorf(file string, line int, format string, args ...any) {

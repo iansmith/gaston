@@ -53,19 +53,7 @@ func (l *lexer) scanString(lval *yySymType, elem TypeKind) int {
 // White space and line markers may separate the two.
 func (l *lexer) nextString() (prefix string, found bool) {
 	pos, line, file := l.pos, l.line, l.file
-space:
-	for l.pos < len(l.src) {
-		switch c := l.src[l.pos]; {
-		case c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v':
-			l.pos++
-		case c == '\n':
-			l.line++
-			l.pos++
-		case c == '#' && l.lineMarker():
-		default:
-			break space
-		}
-	}
+	l.skipSpace()
 	j := l.pos
 	for j < len(l.src) && isLetter(l.src[j]) || j > l.pos && j < len(l.src) && isDigit(l.src[j]) {
 		j++

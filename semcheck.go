@@ -42,7 +42,6 @@ type symEntry struct {
 	isConst       bool
 	isThread      bool // thread-local: the address is not a constant
 	constVal      int
-	isConstTarget bool // true for const T *p — cannot store through the pointer
 }
 
 // charPtee is the canonical CType for a char pointee (shared singleton).
@@ -222,7 +221,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern,
 		isDefined: defined, isThread: n.IsThread,
-		ct:          ct, isConstTarget: n.IsConstTarget}
+		ct:        ct}
 	st.globals[n.Name] = e
 	return nil
 }
@@ -256,7 +255,7 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 		// Allow re-declaration in inner blocks (C99 block scope); just update the entry.
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam,
-		ct: typeOf(n), isConstTarget: n.IsConstTarget}
+		ct: typeOf(n)}
 	st.locals[n.Name] = e
 	return nil
 }
@@ -435,7 +434,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				// Static local: a global for type-checking purposes, visible
 				// under its (unique) local name. irgen allocates it.
 				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true, isThread: child.IsThread,
-					ct: typeOf(child), isConstTarget: child.IsConstTarget}
+					ct: typeOf(child)}
 				st.locals[child.Name] = e
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
@@ -642,10 +641,19 @@ func isNullPointerConst(n *Node) bool {
 	return n.Kind == KindNum && n.Val == 0
 }
 
+// checkExpr determines the type of an expression.
 func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	if n == nil {
 		return TypeVoid
 	}
+	t := exprType(n, st, errs)
+	if n.ReadOnly && !isLvalueForm(n) {
+		n.ReadOnly = false // a value has no qualifiers
+	}
+	return t
+}
+
+func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	switch n.Kind {
 	case KindNum:
 		if n.Type == TypeVoid {
@@ -758,14 +766,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		rhs := n.Children[1]
 		rhsType := checkExpr(rhs, st, errs)
 		lhsType := checkExpr(n.Children[0], st, errs)
-		// Reject assignment through a const pointer target.
-		if n.Children[0].Kind == KindDeref {
-			if inner := n.Children[0].Children[0]; inner.Kind == KindVar {
-				if e := st.lookup(inner.Name); e != nil && e.isConstTarget {
-					*errs = append(*errs, "assignment to const-qualified pointer target")
-				}
-			}
-		}
+		st.checkWritable(n.Children[0], "assignment", errs)
 		if lhsType == TypeStruct && rhsType != TypeStruct {
 			*errs = append(*errs, "assignment of a non-struct value to a struct")
 		}
@@ -818,6 +819,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindCompoundAssign:
 		lt := checkExpr(n.Children[0], st, errs)
+		st.checkWritable(n.Children[0], "assignment", errs)
 		if n.Children[1] != nil {
 			checkExpr(n.Children[1], st, errs)
 		}
@@ -832,6 +834,11 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			st.pointee(n.Children[0], errs) // the stride must be known
 		}
 		n.sameBits(n.Children[0])
+		what := "increment"
+		if n.Kind == KindPostDec || n.Kind == KindPreDec {
+			what = "decrement"
+		}
+		st.checkWritable(n.Children[0], what, errs)
 		return setType(n, typeOf(n.Children[0]))
 
 	case KindLogAnd, KindLogOr:
@@ -859,10 +866,15 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			// other arm, and void* absorbs any object pointer type.
 			useElse := !isPtrType(thenCT.Kind) || isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
 				isPtrType(elseCT.Kind) && ctypeIsVoidPtr(elseCT.Pointee) && !isNullPointerConst(els)
+			ct, other := thenCT, elseCT
 			if useElse {
-				return setType(n, elseCT)
+				ct, other = elseCT, thenCT
 			}
-			return setType(n, thenCT)
+			// The result points to a const type if either arm does.
+			if other.Pointee != nil && other.Pointee.Const && ct.Kind == TypePtr && ct.Pointee != nil {
+				ct = ptrCType(constType(ct.Pointee))
+			}
+			return setType(n, ct)
 		case thenType == TypeStruct && elseType == TypeStruct:
 			if n.Children[1].StructTag != n.Children[2].StructTag {
 				*errs = append(*errs, "operands of ?: are different struct types")
@@ -950,7 +962,11 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeInt
 		}
 		n.BitWidth, n.UnsignedBits = f.BitWidth, f.UnsignedBits
-		return setType(n, fieldCType(f))
+		ct := fieldCType(f)
+		if baseCT.Const {
+			ct = constType(ct)
+		}
+		return setType(n, ct)
 
 	case KindSizeof:
 		resolveTypeof(n, st, errs)
@@ -1204,12 +1220,61 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	setDeclType(n, substTypeof(typeOf(n), t))
 }
 
+// checkWritable reports a store, described by what, into the read-only lvalue n.
+func (st *symTable) checkWritable(n *Node, what string, errs *[]string) {
+	if !isLvalueForm(n) || !n.ReadOnly && !st.hasConstMember(typeOf(n)) {
+		return
+	}
+	target := "read-only location"
+	switch n.Kind {
+	case KindVar:
+		kind := "variable"
+		if e := st.lookup(n.Name); e != nil && e.isParam {
+			kind = "parameter"
+		}
+		name, _, _ := strings.Cut(n.Name, ".") // block scope renames a hidden name to "name.N"
+		target = fmt.Sprintf("read-only %s '%s'", kind, name)
+	case KindFieldAccess:
+		target = fmt.Sprintf("read-only member '%s'", n.Name)
+		base := typeOf(n.Children[0])
+		if n.Op == "->" {
+			base = decay(base).Pointee
+		}
+		if base.Const {
+			target = fmt.Sprintf("member '%s' in read-only object", n.Name)
+		}
+	}
+	*errs = append(*errs, what+" of "+target)
+}
+
+// hasConstMember reports whether ct is a struct or union with a const member,
+// at any depth. Such an object cannot be assigned as a whole.
+func (st *symTable) hasConstMember(ct *CType) bool {
+	if ct == nil || ct.Kind != TypeStruct {
+		return false
+	}
+	sd := st.structDefs[ct.Tag]
+	if sd == nil {
+		return false
+	}
+	for i := range sd.Fields {
+		f := stripArrays(fieldCType(&sd.Fields[i]))
+		if f.Const || st.hasConstMember(f) {
+			return true
+		}
+	}
+	return false
+}
+
 // substTypeof returns ct with its TypeTypeof leaf replaced by t.
 func substTypeof(ct, t *CType) *CType {
 	if ct == nil {
 		return nil
 	}
 	if ct.Kind == TypeTypeof {
+		if ct.Const {
+			return constType(t)
+		}
 		return t
 	}
 	c := *ct

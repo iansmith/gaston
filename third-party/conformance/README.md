@@ -38,12 +38,14 @@ git diff third-party/conformance/results.txt
 |------|---------|
 | `-run REGEXP` | only tests whose `<corpus>/<name>` matches |
 | `-keep DIR` | keep each test's objects and binaries under DIR |
-| `-no-build` | reuse the previous gaston and archive |
+| `-no-build` | reuse the gaston and archive of the last run that finished |
 | `-j N`, `-timeout D` | parallelism (default: cores) and run timeout (10s) |
 | `-headers builtin` | gaston's own built-in headers instead of picolibc's |
 | `-diff` | compare with the tracked `results.txt`; exit 1 if any test got worse |
 
-Do not run two instances in one checkout: both rebuild `build/picolibc-ws`.
+Several runs can share a checkout: each builds in its own
+`build/conformance/run.*`. `results.txt` and `details.tsv` are those of the run
+that finished last; use `-o` to keep the results of one.
 
 ## Corpora
 

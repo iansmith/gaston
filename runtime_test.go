@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -110,5 +112,36 @@ func TestRuntimeWithoutArchive(t *testing.T) {
 	}
 	if got := cmd.ProcessState.ExitCode(); got != 3 {
 		t.Errorf("exit status = %d, want argc = 3", got)
+	}
+}
+
+// TestRuntimeFMA: fma, fmaf, fmal and the library functions that call them link
+// and give the results that gcc wrote to rt_fma.want from the same source.
+func TestRuntimeFMA(t *testing.T) {
+	requireProgRunner(t)
+	const src = "testdata/rt_fma.c"
+	libPath, dir := buildLibgastonc(t), t.TempDir()
+	want, err := os.ReadFile("testdata/rt_fma.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gcc, err := exec.LookPath("gcc"); err == nil && runsNatively() {
+		ref := filepath.Join(dir, "ref")
+		if out, err := exec.Command(gcc, "-O0", "-fno-builtin", "-w", "-o", ref, src, "-lm").CombinedOutput(); err != nil {
+			t.Fatalf("gcc: %v\n%s", err, out)
+		}
+		if out, err := exec.Command(ref).Output(); err != nil || string(out) != string(want) {
+			t.Errorf("rt_fma.want is not what the host prints (%v):\n%s", err, out)
+		}
+	}
+	obj, bin := filepath.Join(dir, "main.o"), filepath.Join(dir, "prog")
+	if err := compileObjPath(src, obj, []string{"third-party/picolibc/output/include"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := link(bin, []string{obj, libPath}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := progCmd(bin).Output(); err != nil || string(out) != string(want) {
+		t.Errorf("%v, got:\n%swant:\n%s", err, out, want)
 	}
 }

@@ -891,17 +891,13 @@ func (l *lexer) Error(s string) {
 // not recognized (no-op — silently ignored).
 func (l *lexer) scanAlignasArg() int {
 	// Skip whitespace before '('
-	for l.pos < len(l.src) && (l.src[l.pos] == ' ' || l.src[l.pos] == '\t') {
-		l.pos++
-	}
+	l.skipSpace()
 	if l.pos >= len(l.src) || l.src[l.pos] != '(' {
 		return 0
 	}
 	l.pos++ // consume '('
 	// Skip whitespace before the integer
-	for l.pos < len(l.src) && (l.src[l.pos] == ' ' || l.src[l.pos] == '\t') {
-		l.pos++
-	}
+	l.skipSpace()
 	// Read the integer.
 	if l.pos >= len(l.src) || !isDigit(l.src[l.pos]) {
 		return 0
@@ -912,9 +908,7 @@ func (l *lexer) scanAlignasArg() int {
 		l.pos++
 	}
 	// Skip whitespace before ')'
-	for l.pos < len(l.src) && (l.src[l.pos] == ' ' || l.src[l.pos] == '\t') {
-		l.pos++
-	}
+	l.skipSpace()
 	if l.pos < len(l.src) && l.src[l.pos] == ')' {
 		l.pos++ // consume ')'
 	}

@@ -82,7 +82,7 @@ func main() {
 		out     = flag.String("o", "", "results file (default build/conformance/results.txt)")
 		timeout = flag.Duration("timeout", 10*time.Second, "per-program run timeout")
 		headers = flag.String("headers", "picolibc", "headers for gaston: picolibc (those matching the archive, -nostdinc) or builtin (gaston's defaults)")
-		noBuild = flag.Bool("no-build", false, "reuse build/conformance/{gaston,libgastonc.a} from the previous run")
+		noBuild = flag.Bool("no-build", false, "reuse the gaston and archive of the last run that finished (build/conformance/last)")
 		keep    = flag.String("keep", "", "keep each test's work directory under this directory")
 		diff    = flag.Bool("diff", false, "compare with third-party/conformance/results.txt; exit 1 if any test got worse")
 	)
@@ -96,10 +96,17 @@ func main() {
 	build := filepath.Join(root, "build", "conformance")
 	check(os.MkdirAll(build, 0o755))
 
+	dir, held, err := runDir(build, *noBuild)
+	if err != nil && *noBuild {
+		fatalf("-no-build needs a previous run: %v", err)
+	}
+	check(err)
+	defer held.Close()
+
 	cfg := &config{
 		root:     root,
-		gaston:   filepath.Join(build, "gaston"),
-		archive:  filepath.Join(build, "libgastonc.a"),
+		gaston:   filepath.Join(dir, "gaston"),
+		archive:  filepath.Join(dir, "libgastonc.a"),
 		timeout:  *timeout,
 		skipList: readSkipList(filepath.Join(root, suiteDir, "skip-feature.txt")),
 	}
@@ -107,16 +114,16 @@ func main() {
 		cfg.keep, err = filepath.Abs(*keep)
 		check(err)
 	}
+	picolibc := filepath.Join(dir, "picolibc")
 	if !*noBuild {
 		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
-		mustRun(root, filepath.Join(root, "third-party/picolibc/build-native.sh"), cfg.archive)
+		mustRun(root, filepath.Join(root, "third-party/picolibc/build-native.sh"), "--keep", picolibc, cfg.archive)
 	}
 	switch *headers {
 	case "picolibc":
-		ws := filepath.Join(root, "build", "picolibc-ws")
 		cfg.headers = []string{"-nostdinc",
-			"-I", filepath.Join(ws, "picolibc/libc/include"),
-			"-I", filepath.Join(ws, "libm/include"),
+			"-I", filepath.Join(picolibc, "picolibc/libc/include"),
+			"-I", filepath.Join(picolibc, "libm/include"),
 			"-I", filepath.Join(root, "libc")}
 	case "builtin":
 		cfg.headers = []string{"-I", filepath.Join(root, "libc")}
@@ -183,8 +190,9 @@ func main() {
 			fmt.Fprintf(&details, "%s\t%s\t%s\n", r.name, r.class, r.detail)
 		}
 	}
-	check(os.WriteFile(*out, res.Bytes(), 0o644))
-	check(os.WriteFile(filepath.Join(build, "details.tsv"), details.Bytes(), 0o644))
+	check(replaceFile(*out, res.Bytes()))
+	check(replaceFile(filepath.Join(build, "details.tsv"), details.Bytes()))
+	check(publish(build, dir))
 	summarize(results)
 	fmt.Printf("%d tests in %s\nresults: %s\ndetails: %s\n", len(results),
 		time.Since(start).Round(time.Second), *out, filepath.Join(build, "details.tsv"))
