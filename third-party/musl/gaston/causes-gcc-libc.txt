@@ -1,0 +1,91 @@
+measured on: master 66897f6a473e6c64645af7e674e24cede4f97c1f
+mode: gcc-libc, runner: the reference's gcc-built runtest
+musl: 1240 of 1240 files compile
+target tests (PASS in the gcc reference, less deferred): 407
+matching the target: 341
+  of which compile-only header checks: 75
+not counted, a long double crosses between the compilers: 63 (1 of them pass)
+mismatches: BUILDFAIL 3
+all 419 tests: PASS 345 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
+
+== BUILDFAIL: test or helper does not compile, by first error (1)
+  1. 3 tests (3 by this alone)  syntax error at: N + N ‸ ) )
+       e.g. src/api/complex.c: src/api/complex.c:7: syntax error [before: "ex*)0;  {const float _Complex c = (__extension__ (0.0f+1.0fi" after: "));} {const float _Complex c = (__extens"]
+       tests: api/complex api/tgmath functional/tgmath
+
+== LINKFAIL: musl files whose symbols are missing (0)
+
+== musl compile errors behind those files (0)
+
+== LINKFAIL: undefined symbols (0)
+
+== LINKFAIL: other link errors (0)
+
+== FAIL, CRASH, TIMEOUT: by first output line (0)
+
+== output of the tests that ran and did not pass
+
+== not counted: target tests that pass a long double between the compilers (63)
+  math/acoshl FAIL: acoshl
+  math/acosl FAIL: acosl
+  math/asinhl FAIL: asinhl
+  math/asinl FAIL: asinl
+  math/atan2l FAIL: atan2l
+  math/atanhl FAIL: atanhl
+  math/atanl FAIL: atanl
+  math/cbrtl FAIL: cbrtl
+  math/ceill FAIL: ceill
+  math/copysignl FAIL: copysignl
+  math/coshl FAIL: coshl
+  math/cosl FAIL: cosl
+  math/erfcl FAIL: erfcl
+  math/erfl FAIL: erfl
+  math/exp10l FAIL: exp10l
+  math/exp2l FAIL: exp2l
+  math/expl FAIL: expl
+  math/expm1l FAIL: expm1l
+  math/fabsl FAIL: fabsl
+  math/fdiml FAIL: fdiml
+  math/floorl FAIL: floorl
+  math/fmal FAIL: fmal
+  math/fmaxl FAIL: fmaxl
+  math/fminl FAIL: fminl
+  math/fmodl FAIL: fmodl
+  math/frexpl FAIL: frexpl
+  math/hypotl FAIL: hypotl
+  math/ilogbl FAIL: ilogbl
+  math/isless PASS: __fpclassifyl
+  math/ldexpl FAIL: ldexpl
+  math/lgammal FAIL: lgammal
+  math/lgammal_r FAIL: lgammal_r
+  math/llrintl FAIL: llrintl
+  math/llroundl FAIL: llroundl
+  math/log10l FAIL: log10l
+  math/log1pl FAIL: log1pl
+  math/log2l FAIL: log2l
+  math/logbl FAIL: logbl
+  math/logl FAIL: logl
+  math/lrintl FAIL: lrintl
+  math/lroundl FAIL: lroundl
+  math/modfl FAIL: modfl
+  math/nearbyintl FAIL: nearbyintl
+  math/nextafterl FAIL: nextafterl
+  math/nexttoward FAIL: nexttoward
+  math/nexttowardf FAIL: nexttowardf
+  math/nexttowardl FAIL: nexttowardl
+  math/pow10l FAIL: pow10l
+  math/powl FAIL: powl
+  math/remainderl FAIL: remainderl
+  math/remquol FAIL: remquol
+  math/rintl FAIL: rintl
+  math/roundl FAIL: roundl
+  math/scalblnl FAIL: scalblnl
+  math/scalbnl FAIL: scalbnl
+  math/sincosl FAIL: sincosl
+  math/sinhl FAIL: sinhl
+  math/sinl FAIL: sinl
+  math/sqrtl FAIL: sqrtl
+  math/tanhl FAIL: tanhl
+  math/tanl FAIL: tanl
+  math/tgammal FAIL: tgammal
+  math/truncl FAIL: truncl
