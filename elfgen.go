@@ -335,18 +335,51 @@ func (g *elfGen) frameBase() int {
 	return regSP
 }
 
+// slot returns the base register and immediate offset that address byte off of
+// the frame for a load or store whose immediate is scaled by scale. Offsets
+// beyond the 12-bit immediate are materialised in X17.
+func (g *elfGen) slot(off, scale int) (base, imm int) {
+	base = g.frameBase()
+	if off <= 4095*scale {
+		return base, off
+	}
+	g.cb.emitMOVimm(regX17, int64(off))
+	g.cb.emit(encADDext(regX17, base, regX17))
+	return regX17, 0
+}
+
+// slotPair is slot for two consecutive 8-byte accesses, at off and off+8.
+func (g *elfGen) slotPair(off int) (base, imm int) {
+	if off+8 <= 4095*8 {
+		return g.frameBase(), off
+	}
+	g.frameAddr(regX17, off)
+	return regX17, 0
+}
+
+// frameAddr emits rd = address of byte off of the frame.
+func (g *elfGen) frameAddr(rd, off int) {
+	base, imm := g.slot(off, 1)
+	g.cb.emit(encADDimm(rd, base, imm))
+}
+
+// loadSlot emits rd = 8 bytes at byte off of the frame.
+func (g *elfGen) loadSlot(rd, off int) {
+	if g.fr.hasVLA || off > 4095*8 {
+		base, imm := g.slot(off, 8)
+		g.cb.emit(encLDRuoff(rd, base, imm))
+		return
+	}
+	g.cb.emitLDRsp(rd, off)
+}
+
 // load emits instructions to load addr into register rd (0..7).
 func (g *elfGen) load(addr IRAddr, rd int) {
 	switch addr.Kind {
 	case AddrConst:
 		g.cb.emitMOVimm(rd, int64(addr.IVal))
 	case AddrTemp, AddrLocal:
-		off := g.fr.offsets[addr.Name]
-		if g.fr.hasVLA {
-			g.cb.emit(encLDRuoff(rd, regFP, off))
-		} else {
-			g.cb.emitLDRsp(rd, off)
-		}
+		g.loadSlot(rd, g.fr.offsets[addr.Name])
 	case AddrGlobal:
 		g.cb.emitLDRglobal(addr.Name)                    // X9 = &global
 		g.cb.emit(encLDRuoff(rd, regX9, 0))              // rd = *X9
@@ -358,7 +391,8 @@ func (g *elfGen) store(rd int, dst IRAddr) {
 	switch dst.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[dst.Name]
-		g.cb.emit(encSTRuoff(rd, g.frameBase(), off))
+		base, imm := g.slot(off, 8)
+		g.cb.emit(encSTRuoff(rd, base, imm))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(dst.Name)                     // X9 = &global
 		g.cb.emit(encSTRuoff(rd, regX9, 0))              // *X9 = rd
@@ -374,7 +408,8 @@ func (g *elfGen) fpLoad(addr IRAddr, fd int) {
 		g.cb.emitLDRFPconst(addr.Name, fd)
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[addr.Name]
-		g.cb.emit(encLDRDuoff(fd, g.frameBase(), off))
+		base, imm := g.slot(off, 8)
+		g.cb.emit(encLDRDuoff(fd, base, imm))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(addr.Name)         // X9 = &global
 		g.cb.emit(encLDRDuoff(fd, regX9, 0))  // Dfd = *X9
@@ -387,9 +422,9 @@ func (g *elfGen) load128(addr IRAddr, rdLo, rdHi int) {
 	switch addr.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[addr.Name]
-		base := g.frameBase()
-		g.cb.emit(encLDRuoff(rdLo, base, off))
-		g.cb.emit(encLDRuoff(rdHi, base, off+8))
+		base, imm := g.slotPair(off)
+		g.cb.emit(encLDRuoff(rdLo, base, imm))
+		g.cb.emit(encLDRuoff(rdHi, base, imm+8))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(addr.Name) // X9 = &global
 		g.cb.emit(encLDRuoff(rdLo, regX9, 0))
@@ -402,9 +437,9 @@ func (g *elfGen) store128(rdLo, rdHi int, dst IRAddr) {
 	switch dst.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[dst.Name]
-		base := g.frameBase()
-		g.cb.emit(encSTRuoff(rdLo, base, off))
-		g.cb.emit(encSTRuoff(rdHi, base, off+8))
+		base, imm := g.slotPair(off)
+		g.cb.emit(encSTRuoff(rdLo, base, imm))
+		g.cb.emit(encSTRuoff(rdHi, base, imm+8))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(dst.Name) // X9 = &global
 		g.cb.emit(encSTRuoff(rdLo, regX9, 0))
@@ -417,7 +452,8 @@ func (g *elfGen) fpStore(fd int, dst IRAddr) {
 	switch dst.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[dst.Name]
-		g.cb.emit(encSTRDuoff(fd, g.frameBase(), off))
+		base, imm := g.slot(off, 8)
+		g.cb.emit(encSTRDuoff(fd, base, imm))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(dst.Name)           // X9 = &global
 		g.cb.emit(encSTRDuoff(fd, regX9, 0))   // *X9 = Dfd
@@ -432,7 +468,8 @@ func (g *elfGen) fpStoreLD(fd int, dst IRAddr) {
 	switch dst.Kind {
 	case AddrTemp, AddrLocal:
 		off := g.fr.offsets[dst.Name]
-		g.cb.emit(encSTRQuoff(fd, g.frameBase(), off))
+		base, imm := g.slot(off, 16)
+		g.cb.emit(encSTRQuoff(fd, base, imm))
 	case AddrGlobal:
 		g.cb.emitLDRglobal(dst.Name)            // X9 = &global
 		g.cb.emit(encSTRQuoff(fd, regX9, 0))    // *X9 = Qfd (128 bits)
@@ -464,16 +501,10 @@ func (g *elfGen) structBase(addr IRAddr, rd int) {
 		}
 	case AddrLocal, AddrTemp:
 		off := g.fr.offsets[addr.Name]
-		base := g.frameBase()
 		if g.fr.isArrBase[addr.Name] {
-			g.cb.emit(encADDimm(rd, base, off)) // struct inline in frame → compute address
+			g.frameAddr(rd, off) // struct inline in frame → compute address
 		} else {
-			// slot holds a pointer value → load it
-			if g.fr.hasVLA {
-				g.cb.emit(encLDRuoff(rd, regFP, off))
-			} else {
-				g.cb.emitLDRsp(rd, off)
-			}
+			g.loadSlot(rd, off) // slot holds a pointer value → load it
 		}
 	}
 }
@@ -492,17 +523,12 @@ func (g *elfGen) arrayBase(addr IRAddr, rd int) {
 		}
 	case AddrLocal, AddrTemp:
 		off := g.fr.offsets[addr.Name]
-		base := g.frameBase()
 		if g.fr.isArrPtr[addr.Name] || g.fr.isPtrVar[addr.Name] {
 			// Array param, pointer variable, or VLA: frame slot holds a pointer.
-			if g.fr.hasVLA {
-				g.cb.emit(encLDRuoff(rd, regFP, off))
-			} else {
-				g.cb.emitLDRsp(rd, off)
-			}
+			g.loadSlot(rd, off)
 		} else {
 			// Local array: its elements are inline in the frame.
-			g.cb.emit(encADDimm(rd, base, off))
+			g.frameAddr(rd, off)
 		}
 	}
 }
@@ -635,7 +661,7 @@ func (g *elfGen) emitStructReturn(q Quad) {
 	default:
 		// Reload the caller's destination pointer that was saved on entry.
 		if off, ok := g.fr.offsets["__x8_save"]; ok {
-			g.cb.emit(encLDRuoff(regX8, g.frameBase(), off))
+			g.loadSlot(regX8, off)
 		}
 		numWords := (size + 7) / 8
 		for i := 0; i < numWords; i++ {
@@ -751,7 +777,7 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			switch q.Src1.Kind {
 			case AddrLocal, AddrTemp:
 				off := g.fr.offsets[q.Src1.Name]
-				g.cb.emit(encADDimm(regX0, g.frameBase(), off))
+				g.frameAddr(regX0, off)
 			case AddrGlobal:
 				g.cb.emitLDRglobal(q.Src1.Name) // X9 = VA of global slot
 				g.cb.emit(encMOVreg(regX0, regX9))
