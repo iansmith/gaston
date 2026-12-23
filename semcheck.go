@@ -1138,6 +1138,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				return t
 			}
 		}
+		if b := atomicBuiltins[n.Name]; b != nil {
+			return st.checkAtomic(n, b, errs)
+		}
 		sig := st.funcs[n.Name]
 		if sig == nil {
 			if !permissive {

@@ -576,125 +576,128 @@ struct lconv *localeconv(void);
 #endif
 `,
 	"stdatomic.h": `
-/* gaston built-in <stdatomic.h> — bare-metal single-core stub.
-   On a single-core bare-metal target there is no preemption and no
-   cache-coherency concern, so all atomic operations reduce to plain
-   loads and stores.  This is correct for picolibc / MicroPython
-   targets that never enable the MMU or run a second hart/CPU.        */
+/* gaston built-in <stdatomic.h>, on the __atomic_ builtins (atomics.go).
+
+   The functions of this header are atomic for objects of 1, 2, 4 and 8 bytes
+   of any type; larger ones are a compile error. _Atomic itself is only the
+   qualifier volatile here: an atomic object read, assigned or incremented
+   with the operators of the language, not with a function of this header, is
+   accessed as any volatile object is, and _Atomic(type) is not accepted. */
 #ifndef _STDATOMIC_H
 #define _STDATOMIC_H
 
-/* _Atomic qualifier: treated as a no-op storage qualifier. */
 #define _Atomic volatile
 
-/* Atomic integer types */
-typedef volatile int               atomic_int;
-typedef volatile unsigned int      atomic_uint;
-typedef volatile long              atomic_long;
-typedef volatile unsigned long     atomic_ulong;
-typedef volatile long              atomic_llong;
-typedef volatile unsigned long     atomic_ullong;
-typedef volatile char              atomic_char;
-typedef volatile signed char       atomic_schar;
-typedef volatile unsigned char     atomic_uchar;
-typedef volatile short             atomic_short;
-typedef volatile unsigned short    atomic_ushort;
-typedef volatile int               atomic_bool;
-typedef volatile long              atomic_intptr_t;
-typedef volatile unsigned long     atomic_uintptr_t;
-typedef volatile unsigned long     atomic_size_t;
-typedef volatile long              atomic_ptrdiff_t;
-typedef volatile long              atomic_intmax_t;
-typedef volatile unsigned long     atomic_uintmax_t;
+typedef enum memory_order {
+    memory_order_relaxed = __ATOMIC_RELAXED,
+    memory_order_consume = __ATOMIC_CONSUME,
+    memory_order_acquire = __ATOMIC_ACQUIRE,
+    memory_order_release = __ATOMIC_RELEASE,
+    memory_order_acq_rel = __ATOMIC_ACQ_REL,
+    memory_order_seq_cst = __ATOMIC_SEQ_CST
+} memory_order;
 
-/* Memory order constants (ignored on single-core) */
-#define memory_order_relaxed 0
-#define memory_order_consume 1
-#define memory_order_acquire 2
-#define memory_order_release 3
-#define memory_order_acq_rel 4
-#define memory_order_seq_cst 5
-typedef int memory_order;
+typedef _Atomic _Bool              atomic_bool;
+typedef _Atomic char               atomic_char;
+typedef _Atomic signed char        atomic_schar;
+typedef _Atomic unsigned char      atomic_uchar;
+typedef _Atomic short              atomic_short;
+typedef _Atomic unsigned short     atomic_ushort;
+typedef _Atomic int                atomic_int;
+typedef _Atomic unsigned int       atomic_uint;
+typedef _Atomic long               atomic_long;
+typedef _Atomic unsigned long      atomic_ulong;
+typedef _Atomic long long          atomic_llong;
+typedef _Atomic unsigned long long atomic_ullong;
+typedef _Atomic __CHAR16_TYPE__    atomic_char16_t;
+typedef _Atomic __CHAR32_TYPE__    atomic_char32_t;
+typedef _Atomic __WCHAR_TYPE__     atomic_wchar_t;
+typedef _Atomic __INT_LEAST8_TYPE__   atomic_int_least8_t;
+typedef _Atomic __UINT_LEAST8_TYPE__  atomic_uint_least8_t;
+typedef _Atomic __INT_LEAST16_TYPE__  atomic_int_least16_t;
+typedef _Atomic __UINT_LEAST16_TYPE__ atomic_uint_least16_t;
+typedef _Atomic __INT_LEAST32_TYPE__  atomic_int_least32_t;
+typedef _Atomic __UINT_LEAST32_TYPE__ atomic_uint_least32_t;
+typedef _Atomic __INT_LEAST64_TYPE__  atomic_int_least64_t;
+typedef _Atomic __UINT_LEAST64_TYPE__ atomic_uint_least64_t;
+typedef _Atomic __INT_FAST8_TYPE__    atomic_int_fast8_t;
+typedef _Atomic __UINT_FAST8_TYPE__   atomic_uint_fast8_t;
+typedef _Atomic __INT_FAST16_TYPE__   atomic_int_fast16_t;
+typedef _Atomic __UINT_FAST16_TYPE__  atomic_uint_fast16_t;
+typedef _Atomic __INT_FAST32_TYPE__   atomic_int_fast32_t;
+typedef _Atomic __UINT_FAST32_TYPE__  atomic_uint_fast32_t;
+typedef _Atomic __INT_FAST64_TYPE__   atomic_int_fast64_t;
+typedef _Atomic __UINT_FAST64_TYPE__  atomic_uint_fast64_t;
+typedef _Atomic __INTPTR_TYPE__    atomic_intptr_t;
+typedef _Atomic __UINTPTR_TYPE__   atomic_uintptr_t;
+typedef _Atomic __SIZE_TYPE__      atomic_size_t;
+typedef _Atomic __PTRDIFF_TYPE__   atomic_ptrdiff_t;
+typedef _Atomic __INTMAX_TYPE__    atomic_intmax_t;
+typedef _Atomic __UINTMAX_TYPE__   atomic_uintmax_t;
 
-/* Atomic operations — all reduce to plain read/write on single-core */
-#define atomic_init(obj, val)          (*(obj) = (val))
-#define atomic_load(obj)               (*(obj))
-#define atomic_load_explicit(obj, mo)  (*(obj))
-#define atomic_store(obj, val)         (*(obj) = (val))
-#define atomic_store_explicit(obj, val, mo) (*(obj) = (val))
+#define ATOMIC_BOOL_LOCK_FREE     __GCC_ATOMIC_BOOL_LOCK_FREE
+#define ATOMIC_CHAR_LOCK_FREE     __GCC_ATOMIC_CHAR_LOCK_FREE
+#define ATOMIC_CHAR16_T_LOCK_FREE __GCC_ATOMIC_CHAR16_T_LOCK_FREE
+#define ATOMIC_CHAR32_T_LOCK_FREE __GCC_ATOMIC_CHAR32_T_LOCK_FREE
+#define ATOMIC_WCHAR_T_LOCK_FREE  __GCC_ATOMIC_WCHAR_T_LOCK_FREE
+#define ATOMIC_SHORT_LOCK_FREE    __GCC_ATOMIC_SHORT_LOCK_FREE
+#define ATOMIC_INT_LOCK_FREE      __GCC_ATOMIC_INT_LOCK_FREE
+#define ATOMIC_LONG_LOCK_FREE     __GCC_ATOMIC_LONG_LOCK_FREE
+#define ATOMIC_LLONG_LOCK_FREE    __GCC_ATOMIC_LLONG_LOCK_FREE
+#define ATOMIC_POINTER_LOCK_FREE  __GCC_ATOMIC_POINTER_LOCK_FREE
 
-#define atomic_exchange(obj, val)             ({ __typeof__(*(obj)) _old = *(obj); *(obj) = (val); _old; })
-#define atomic_exchange_explicit(obj, val, mo) atomic_exchange(obj, val)
-
-#define atomic_compare_exchange_strong(obj, exp, des) \
-    ({ int _r = (*(obj) == *(exp)); if (_r) *(obj) = (des); else *(exp) = *(obj); _r; })
-#define atomic_compare_exchange_weak(obj, exp, des) \
-    atomic_compare_exchange_strong(obj, exp, des)
-#define atomic_compare_exchange_strong_explicit(obj, exp, des, smo, fmo) \
-    atomic_compare_exchange_strong(obj, exp, des)
-#define atomic_compare_exchange_weak_explicit(obj, exp, des, smo, fmo) \
-    atomic_compare_exchange_strong(obj, exp, des)
-
-#define atomic_fetch_add(obj, val)  ({ __typeof__(*(obj)) _old = *(obj); *(obj) += (val); _old; })
-#define atomic_fetch_sub(obj, val)  ({ __typeof__(*(obj)) _old = *(obj); *(obj) -= (val); _old; })
-#define atomic_fetch_and(obj, val)  ({ __typeof__(*(obj)) _old = *(obj); *(obj) &= (val); _old; })
-#define atomic_fetch_or(obj, val)   ({ __typeof__(*(obj)) _old = *(obj); *(obj) |= (val); _old; })
-#define atomic_fetch_xor(obj, val)  ({ __typeof__(*(obj)) _old = *(obj); *(obj) ^= (val); _old; })
-#define atomic_fetch_add_explicit(obj, val, mo) atomic_fetch_add(obj, val)
-#define atomic_fetch_sub_explicit(obj, val, mo) atomic_fetch_sub(obj, val)
-#define atomic_fetch_and_explicit(obj, val, mo) atomic_fetch_and(obj, val)
-#define atomic_fetch_or_explicit(obj, val, mo)  atomic_fetch_or(obj, val)
-#define atomic_fetch_xor_explicit(obj, val, mo) atomic_fetch_xor(obj, val)
-
-/* Fences: no-ops on single-core */
-#define atomic_thread_fence(mo)  ((void)(mo))
-#define atomic_signal_fence(mo)  ((void)(mo))
-
-/* Flag type */
-typedef volatile int atomic_flag;
-#define ATOMIC_FLAG_INIT 0
-#define atomic_flag_test_and_set(obj) \
-    ({ int _old = *(obj); *(obj) = 1; _old; })
-#define atomic_flag_test_and_set_explicit(obj, mo) atomic_flag_test_and_set(obj)
-#define atomic_flag_clear(obj)              (*(obj) = 0)
-#define atomic_flag_clear_explicit(obj, mo) (*(obj) = 0)
-
-/* ATOMIC_VAR_INIT (deprecated in C17 but still used) */
-#define ATOMIC_VAR_INIT(val) (val)
-
-/* Lock-free query macros */
-#define ATOMIC_BOOL_LOCK_FREE     2
-#define ATOMIC_CHAR_LOCK_FREE     2
-#define ATOMIC_SHORT_LOCK_FREE    2
-#define ATOMIC_INT_LOCK_FREE      2
-#define ATOMIC_LONG_LOCK_FREE     2
-#define ATOMIC_LLONG_LOCK_FREE    2
-#define ATOMIC_POINTER_LOCK_FREE  2
-
-typedef volatile unsigned short atomic_char16_t;
-typedef volatile unsigned int atomic_char32_t;
-typedef volatile unsigned int atomic_wchar_t;
-typedef volatile signed char atomic_int_least8_t;
-typedef volatile unsigned char atomic_uint_least8_t;
-typedef volatile signed char atomic_int_fast8_t;
-typedef volatile unsigned char atomic_uint_fast8_t;
-typedef volatile short atomic_int_least16_t;
-typedef volatile unsigned short atomic_uint_least16_t;
-typedef volatile long atomic_int_fast16_t;
-typedef volatile unsigned long atomic_uint_fast16_t;
-typedef volatile int atomic_int_least32_t;
-typedef volatile unsigned int atomic_uint_least32_t;
-typedef volatile long atomic_int_fast32_t;
-typedef volatile unsigned long atomic_uint_fast32_t;
-typedef volatile long atomic_int_least64_t;
-typedef volatile unsigned long atomic_uint_least64_t;
-typedef volatile long atomic_int_fast64_t;
-typedef volatile unsigned long atomic_uint_fast64_t;
-#define ATOMIC_CHAR16_T_LOCK_FREE 2
-#define ATOMIC_CHAR32_T_LOCK_FREE 2
-#define ATOMIC_WCHAR_T_LOCK_FREE  2
-#define atomic_is_lock_free(obj) ((void)(obj), 1)
+#define ATOMIC_VAR_INIT(value) (value)
 #define kill_dependency(y) (y)
+#define atomic_is_lock_free(obj) __atomic_is_lock_free(sizeof(*(obj)), (obj))
+
+/* Values go through an object of the type that obj points to, so that every
+   type of a supported size is handled, not only the integers and pointers. */
+#define atomic_store_explicit(obj, val, mo) \
+    ({ __typeof__(*(obj)) __atomic_v = (val); __atomic_store((obj), &__atomic_v, (mo)); })
+#define atomic_store(obj, val) atomic_store_explicit(obj, val, __ATOMIC_SEQ_CST)
+#define atomic_init(obj, val)  atomic_store_explicit(obj, val, __ATOMIC_RELAXED)
+
+#define atomic_load_explicit(obj, mo) \
+    ({ __typeof__(*(obj)) __atomic_r; __atomic_load((obj), &__atomic_r, (mo)); __atomic_r; })
+#define atomic_load(obj) atomic_load_explicit(obj, __ATOMIC_SEQ_CST)
+
+#define atomic_exchange_explicit(obj, val, mo) \
+    ({ __typeof__(*(obj)) __atomic_v = (val), __atomic_r; \
+       __atomic_exchange((obj), &__atomic_v, &__atomic_r, (mo)); __atomic_r; })
+#define atomic_exchange(obj, val) atomic_exchange_explicit(obj, val, __ATOMIC_SEQ_CST)
+
+#define atomic_compare_exchange_strong_explicit(obj, exp, des, suc, fail) \
+    ({ __typeof__(*(obj)) __atomic_v = (des); \
+       __atomic_compare_exchange((obj), (exp), &__atomic_v, 0, (suc), (fail)); })
+#define atomic_compare_exchange_strong(obj, exp, des) \
+    atomic_compare_exchange_strong_explicit(obj, exp, des, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
+#define atomic_compare_exchange_weak_explicit(obj, exp, des, suc, fail) \
+    ({ __typeof__(*(obj)) __atomic_v = (des); \
+       __atomic_compare_exchange((obj), (exp), &__atomic_v, 1, (suc), (fail)); })
+#define atomic_compare_exchange_weak(obj, exp, des) \
+    atomic_compare_exchange_weak_explicit(obj, exp, des, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
+
+#define atomic_fetch_add_explicit(obj, val, mo) __atomic_fetch_add((obj), (val), (mo))
+#define atomic_fetch_sub_explicit(obj, val, mo) __atomic_fetch_sub((obj), (val), (mo))
+#define atomic_fetch_or_explicit(obj, val, mo)  __atomic_fetch_or((obj), (val), (mo))
+#define atomic_fetch_xor_explicit(obj, val, mo) __atomic_fetch_xor((obj), (val), (mo))
+#define atomic_fetch_and_explicit(obj, val, mo) __atomic_fetch_and((obj), (val), (mo))
+#define atomic_fetch_add(obj, val) __atomic_fetch_add((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_fetch_sub(obj, val) __atomic_fetch_sub((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_fetch_or(obj, val)  __atomic_fetch_or((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_fetch_xor(obj, val) __atomic_fetch_xor((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_fetch_and(obj, val) __atomic_fetch_and((obj), (val), __ATOMIC_SEQ_CST)
+
+#define atomic_thread_fence(mo) __atomic_thread_fence(mo)
+#define atomic_signal_fence(mo) __atomic_signal_fence(mo)
+
+typedef _Atomic struct { _Bool __val; } atomic_flag;
+#define ATOMIC_FLAG_INIT { 0 }
+#define atomic_flag_test_and_set_explicit(obj, mo) __atomic_test_and_set((obj), (mo))
+#define atomic_flag_test_and_set(obj)              __atomic_test_and_set((obj), __ATOMIC_SEQ_CST)
+#define atomic_flag_clear_explicit(obj, mo)        __atomic_clear((obj), (mo))
+#define atomic_flag_clear(obj)                     __atomic_clear((obj), __ATOMIC_SEQ_CST)
+
 #endif /* _STDATOMIC_H */
 `,
 	"assert.h": `
@@ -1957,7 +1960,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_2  1
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4  1
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_8  1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 1
 #define __ATOMIC_RELAXED        0
 #define __ATOMIC_CONSUME        1
 #define __ATOMIC_ACQUIRE        2
