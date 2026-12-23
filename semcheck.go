@@ -1226,7 +1226,11 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		elseType := checkExpr(n.Children[2], st, errs)
 		switch {
 		case thenType == TypeStruct && elseType == TypeStruct:
+			if n.Children[1].StructTag != n.Children[2].StructTag {
+				*errs = append(*errs, "operands of ?: are different struct types")
+			}
 			n.Type = TypeStruct
+			n.StructTag = n.Children[1].StructTag
 		case isFPType(thenType) || isFPType(elseType):
 			n.Type = TypeDouble
 		case thenType == TypeUnsignedLong || elseType == TypeUnsignedLong:
@@ -1243,10 +1247,6 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeUnsignedInt
 		default:
 			n.Type = TypeInt
-		}
-		if thenType == TypeStruct && elseType == TypeStruct &&
-			n.Children[1].StructTag == n.Children[2].StructTag {
-			n.StructTag = n.Children[1].StructTag
 		}
 		return n.Type
 
