@@ -297,10 +297,14 @@ func unqualified(ct *CType) *CType {
 
 // typesCompatible reports whether a and b are compatible types (C11 6.2.7),
 // as __builtin_types_compatible_p has it. long and long long are one type
-// here, and so are all enumerated types of one signedness.
+// here, and an enumerated type is known as such only where it is written, not
+// as the type of an expression.
 func typesCompatible(a, b *CType) bool {
 	if a == nil || b == nil {
 		return a == b
+	}
+	if a.EnumID != 0 && b.EnumID != 0 && a.EnumID != b.EnumID {
+		return false
 	}
 	plain := func(ct *CType) *CType {
 		switch {

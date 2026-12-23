@@ -49,6 +49,7 @@ type CType struct {
 	TypeofExpr   *Node     // the operand, when Kind == TypeTypeof; resolved by semcheck
 	Align        int       // alignment given to a typedef by __attribute__((aligned)), which may be less than the natural one; 0 if none
 	UnsignedEnum bool      // an enum without negative constants; gcc makes its bit-fields unsigned
+	EnumID       int       // which enumerated type, when the type is one and written as such; 0 otherwise
 	Const        bool      // const-qualified; never set on an array, whose elements are const instead
 }
 

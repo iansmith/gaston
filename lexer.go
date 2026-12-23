@@ -26,6 +26,8 @@ type lexer struct {
 	function          string            // the function being defined
 	usedFuncNames     []string          // the funcNames it uses
 	unsignedEnums     map[string]bool   // enum tags whose constants are all nonnegative
+	enumIDs           map[string]int    // CType.EnumID by enum tag
+	enumN             int               // the last EnumID given
 	anonCount         int               // counter for anonymous struct/union synthetic names
 	sizeVars          int               // number of variables made for the sizes of variable length arrays
 	typedefs          map[string]*CType // typedef name → full CType (leaf or pointer)
@@ -59,6 +61,7 @@ func newLexer(src, file string) *lexer {
 		sym:      newSymTable(),
 
 		unsignedEnums: make(map[string]bool),
+		enumIDs:       make(map[string]int),
 		threadLocal:   make(map[string]bool),
 		fileTypedefs:  make(map[string]*CType),
 		symAttrs:      make(map[string]*SymbolAttrs),
@@ -184,7 +187,8 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 // enumCType returns the type of an enum with the given constants and records it
 // under its tag, if it has one.
 func (l *lexer) enumCType(tag string, constants []*Node) *CType {
-	ct := &CType{Kind: TypeInt, UnsignedEnum: true}
+	l.enumN++
+	ct := &CType{Kind: TypeInt, UnsignedEnum: true, EnumID: l.enumN}
 	for _, c := range constants {
 		if c.Val < 0 {
 			ct.UnsignedEnum = false
@@ -193,8 +197,15 @@ func (l *lexer) enumCType(tag string, constants []*Node) *CType {
 	if tag != "" {
 		restoreLater(l, l.unsignedEnums, tag)
 		l.unsignedEnums[tag] = ct.UnsignedEnum
+		restoreLater(l, l.enumIDs, tag)
+		l.enumIDs[tag] = ct.EnumID
 	}
 	return ct
+}
+
+// enumRef returns the type that "enum tag" names.
+func (l *lexer) enumRef(tag string) *CType {
+	return &CType{Kind: TypeInt, UnsignedEnum: l.unsignedEnums[tag], EnumID: l.enumIDs[tag]}
 }
 
 // registerEnumConst records an enumeration constant's value.

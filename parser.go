@@ -1520,7 +1520,7 @@ yydefault:
 		yyDollar = yyS[yypt-2 : yypt+1]
 //line grammar.y:267
 		{
-			yyVAL.sspec = &structSpec{typ: &CType{Kind: TypeInt, UnsignedEnum: yylex.(*lexer).unsignedEnums[yyDollar[2].sval]}}
+			yyVAL.sspec = &structSpec{typ: yylex.(*lexer).enumRef(yyDollar[2].sval)}
 		}
 	case 71:
 		yyDollar = yyS[yypt-3 : yypt+1]
