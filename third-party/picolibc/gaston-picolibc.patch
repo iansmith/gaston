@@ -47318,7 +47318,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/perror.c picolibc
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/posixiob.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/posixiob.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/posixiob.c	1969-12-31 19:00:00
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/posixiob.c	2026-04-08 22:31:47
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,144 @@
 +/*
 + * SPDX-License-Identifier: BSD-3-Clause
 + *
@@ -47360,9 +47360,21 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/posixiob.c picoli
 +
 +static char write_buf[BUFSIZ];
 +static char read_buf[BUFSIZ];
++static char err_buf[1];  /* one byte: every character is written at once */
 +
 +static struct __file_bufio __stdin;
 +static struct __file_bufio __stdout;
++static struct __file_bufio __stderr;
++
++#define TCGETS 0x5401
++extern long __sys_ioctl(int fd, unsigned long request, void *arg);
++
++/* The kernel's struct termios is 36 bytes. */
++static int is_terminal(int fd)
++{
++    char termios[64];
++    return __sys_ioctl(fd, TCGETS, termios) == 0;
++}
 +
 +/* These pointers start NULL and are set by __posix_stdio_init(). */
 +FILE *__posix_stdin;
@@ -47374,7 +47386,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/posixiob.c picoli
 +
 +/*
 + * Runtime initializer — called from _start before main().
-+ * Sets up the __stdin/__stdout bufio structs and wires the
++ * Sets up the standard streams' bufio structs and wires the
 + * public FILE* pointers to them.
 + */
 +void __posix_stdio_init(void)
@@ -47400,7 +47412,8 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/posixiob.c picoli
 +    __stdin.lseek = lseek;
 +    __stdin.close = close;
 +
-+    /* __stdout: flags = __SWR | __SCLOSE | __SEXT | __SBUF, bflags = __BLBF */
++    /* __stdout: flags = __SWR | __SCLOSE | __SEXT | __SBUF; line buffered on a
++     * terminal, fully buffered otherwise */
 +    __stdout.xfile.cfile.file.flags = (0x0002 | 0x0040 | 0x0020 | 0x0010);
 +    __stdout.xfile.cfile.file.put   = __bufio_put;
 +    __stdout.xfile.cfile.file.get   = __bufio_get;
@@ -47410,7 +47423,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/posixiob.c picoli
 +    __stdout.xfile.setvbuf          = __bufio_setvbuf;
 +    __stdout.fd    = 1;
 +    __stdout.dir   = 0;
-+    __stdout.bflags = 0x0002;
++    __stdout.bflags = is_terminal(1) ? __BLBF : 0;
 +    __stdout.pos   = 0;
 +    __stdout.buf   = write_buf;
 +    __stdout.size  = BUFSIZ;
@@ -47421,13 +47434,34 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/posixiob.c picoli
 +    __stdout.lseek = lseek;
 +    __stdout.close = close;
 +
++    /* __stderr: the same, on fd 2 and unbuffered */
++    __stderr.xfile.cfile.file.flags = (0x0002 | 0x0040 | 0x0020 | 0x0010);
++    __stderr.xfile.cfile.file.put   = __bufio_put;
++    __stderr.xfile.cfile.file.get   = __bufio_get;
++    __stderr.xfile.cfile.file.flush = __bufio_flush;
++    __stderr.xfile.cfile.close      = __bufio_close;
++    __stderr.xfile.seek             = __bufio_seek;
++    __stderr.xfile.setvbuf          = __bufio_setvbuf;
++    __stderr.fd    = 2;
++    __stderr.dir   = 0;
++    __stderr.bflags = 0;
++    __stderr.pos   = 0;
++    __stderr.buf   = err_buf;
++    __stderr.size  = sizeof(err_buf);
++    __stderr.len   = 0;
++    __stderr.off   = 0;
++    __stderr.read  = (void *)read;
++    __stderr.write = (void *)write;
++    __stderr.lseek = lseek;
++    __stderr.close = close;
++
 +    /* Wire up the public FILE* pointers */
 +    __posix_stdin  = &__stdin.xfile.cfile.file;
 +    __posix_stdout = &__stdout.xfile.cfile.file;
-+    __posix_stderr = &__stdout.xfile.cfile.file;
++    __posix_stderr = &__stderr.xfile.cfile.file;
 +    stdin  = &__stdin.xfile.cfile.file;
 +    stdout = &__stdout.xfile.cfile.file;
-+    stderr = &__stdout.xfile.cfile.file;
++    stderr = &__stderr.xfile.cfile.file;
 +}
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/posixiob_stderr.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/posixiob_stderr.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/posixiob_stderr.c	2026-04-08 22:31:47

@@ -21,7 +21,7 @@ int main(void) {
     d = fopen("/dev/stdout", "w");
     if (!a || !b || !c || !d) return 1;
     atexit(last);
-    printf("stdout");
+    printf("stdout\n");
     fputs("a\n", a);
     fputs("b\n", b);
     fputs("c\n", c);
