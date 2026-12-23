@@ -1552,7 +1552,7 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:291
 		{
-			yyVAL.deriv = derivation{kind: TypeIntArray, quals: true}
+			yyVAL.deriv = derivation{kind: TypeIntArray, star: true}
 		}
 	case 83:
 		yyDollar = yyS[yypt-3 : yypt+1]
@@ -2153,7 +2153,7 @@ yydefault:
 		yyDollar = yyS[yypt-6 : yypt+1]
 //line grammar.y:573
 		{
-			yyVAL.node = yylex.(*lexer).sizedType(yyDollar[5].tname, "va_arg").node(KindVAArg)
+			yyVAL.node = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType(yyDollar[5].tname), "va_arg").node(KindVAArg)
 			yyVAL.node.Children = []*Node{yyDollar[3].node}
 		}
 	case 188:
@@ -2286,7 +2286,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:613
 		{
-			yyVAL.node = yylex.(*lexer).sizedType(yyDollar[3].tname, "sizeof").sizeofNode()
+			yyVAL.node = yylex.(*lexer).withSizes(yyDollar[3].tname, yylex.(*lexer).sizedType(yyDollar[3].tname, "sizeof").node(KindSizeof))
 		}
 	case 210:
 		yyDollar = yyS[yypt-2 : yypt+1]
@@ -2298,7 +2298,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:616
 		{
-			yyVAL.node = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType(yyDollar[3].tname), "_Alignof").node(KindAlignof)
+			yyVAL.node = yylex.(*lexer).sizedType(yyDollar[3].tname, "_Alignof").node(KindAlignof)
 		}
 	case 212:
 		yyDollar = yyS[yypt-1 : yypt+1]
@@ -2310,8 +2310,9 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:622
 		{
-			yyVAL.node = yylex.(*lexer).fixedType(yyDollar[2].tname).node(KindCast)
+			yyVAL.node = yyDollar[2].tname.node(KindCast)
 			yyVAL.node.Children = []*Node{yyDollar[4].node}
+			yyVAL.node = yylex.(*lexer).withSizes(yyDollar[2].tname, yyVAL.node)
 		}
 	case 214:
 		yyDollar = yyS[yypt-1 : yypt+1]

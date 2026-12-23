@@ -8,27 +8,17 @@ import "strings"
 // compound literals and va_arg.
 type TypeName struct {
 	CT    *CType
-	Count *Node // product of the bounds that are not constant, which are 1 in CT
+	sizes []*Node // see declaredType and withSizes
 }
 
 // node returns a node of the given kind carrying the type, in the same field
 // layout a KindVarDecl uses.
 func (tn *TypeName) node(kind NodeKind) *Node {
 	ct := tn.CT
-	if ct.Kind == TypeIntArray && ct.Len < 0 {
+	if ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" {
 		ct = arrayCType(ct.Pointee, 0) // the size comes from the initializer
 	}
 	return ctNode(kind, ct, "")
-}
-
-// sizeofNode builds sizeof(T).
-func (tn *TypeName) sizeofNode() *Node {
-	n := tn.node(KindSizeof)
-	if tn.Count != nil {
-		count := &Node{Kind: KindCast, Type: TypeUnsignedLong, Children: []*Node{tn.Count}}
-		n = binNode("*", count, n)
-	}
-	return n
 }
 
 func binNode(op string, l, r *Node) *Node {

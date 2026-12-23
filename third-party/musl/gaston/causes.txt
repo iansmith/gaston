@@ -1,10 +1,10 @@
-measured on: master 15b3bb95778d2f80a358e977961236e4bff7382d
+measured on: master dfd00de16ee5f230adb8ef4dc22be405584befc5
 mode: pure, runner: the gaston-built runtest
-musl: 1265 of 1270 files compile
+musl: 1266 of 1270 files compile
 target tests (PASS in the gcc reference, less deferred): 407
-matching the target: 315
-mismatches: BUILDFAIL 13 LINKFAIL 37 FAIL 42
-all 419 tests: PASS 318 BUILDFAIL 15 LINKFAIL 42 CRASH 0 FAIL 44 TIMEOUT 0
+matching the target: 316
+mismatches: BUILDFAIL 13 LINKFAIL 36 FAIL 42
+all 419 tests: PASS 319 BUILDFAIL 15 LINKFAIL 41 CRASH 0 FAIL 44 TIMEOUT 0
 
 == BUILDFAIL: test or helper does not compile, by first error (7)
   1. 4 tests (4 by this alone)  syntax error near a string literal with escaped quotes
@@ -29,37 +29,25 @@ all 419 tests: PASS 318 BUILDFAIL 15 LINKFAIL 42 CRASH 0 FAIL 44 TIMEOUT 0
        e.g. src/regression/printf-fmt-n.c: src/regression/printf-fmt-n.c:26: unknown escape '\i' [before: " \":\" \"26\" \": \" \"expexted sprintf to write 258 chars, got %d\\" after: "i\", ret);\tif (i != 257)\t\tt_printf(\"src/r"]
        tests: regression/printf-fmt-n
 
-== LINKFAIL: musl files whose symbols are missing (2)
+== LINKFAIL: musl files whose symbols are missing (1)
   1. 36 tests (36 by this alone)  src/malloc/mallocng/malloc.c
        does not compile: musl/src/malloc/mallocng/malloc.c:10: syntax error [before: "}     # 8 \"musl/src/malloc/mallocng/malloc.c\"   LOCK_OBJ_DEF" after: ";  const uint16_t __malloc_size_classes["]
        undefined: __malloc_context __malloc_lock __malloc_size_classes
        tests: functional/env functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/iconv_open and 30 more
-  2. 1 test (1 by this alone)  src/search/lsearch.c
-       does not compile: musl/src/search/lsearch.c:7: 'p': only the first bound of a variable length array may be variable [before: "r)(const void *, const void *))  { \tchar (*p)[width] = base;" after: " \tsize_t n = *nelp; \tsize_t i;  \tfor (i "]
-       undefined: lfind lsearch
-       tests: functional/search_lsearch
 
-== musl compile errors behind those files (2)
+== musl compile errors behind those files (1)
   1. 36 tests (36 by this alone)  syntax error at: T " T ‸ ; const
        e.g. src/malloc/mallocng/malloc.c: musl/src/malloc/mallocng/malloc.c:10: syntax error [before: "}     # 8 \"musl/src/malloc/mallocng/malloc.c\"   LOCK_OBJ_DEF" after: ";  const uint16_t __malloc_size_classes["]
        files: src/malloc/mallocng/malloc.c
        tests: functional/env functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/iconv_open and 30 more
-  2. 1 test (1 by this alone)  '…': only the first bound of a variable length array may be variable [before: "r)(const void *, const void *))  { \tch…
-       e.g. src/search/lsearch.c: musl/src/search/lsearch.c:7: 'p': only the first bound of a variable length array may be variable [before: "r)(const void *, const void *))  { \tchar (*p)[width] = base;" after: " \tsize_t n = *nelp; \tsize_t i;  \tfor (i "]
-       files: src/search/lsearch.c
-       tests: functional/search_lsearch
 
-== LINKFAIL: undefined symbols (5)
+== LINKFAIL: undefined symbols (3)
   1. 36 tests (0 by this alone)  __malloc_context  (src/malloc/mallocng/malloc.c)
        tests: functional/env functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/iconv_open and 30 more
   2. 36 tests (0 by this alone)  __malloc_lock  (src/malloc/mallocng/malloc.c)
        tests: functional/env functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/iconv_open and 30 more
   3. 36 tests (0 by this alone)  __malloc_size_classes  (src/malloc/mallocng/malloc.c)
        tests: functional/env functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/iconv_open and 30 more
-  4. 1 test (0 by this alone)  lfind  (src/search/lsearch.c)
-       tests: functional/search_lsearch
-  5. 1 test (0 by this alone)  lsearch  (src/search/lsearch.c)
-       tests: functional/search_lsearch
 
 == LINKFAIL: other link errors (0)
 

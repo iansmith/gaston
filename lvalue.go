@@ -19,12 +19,24 @@ func constAddr(v int) IRAddr { return IRAddr{Kind: AddrConst, IVal: v} }
 func (g *irGen) sizeof(ct *CType) int { return sizeofCT(ct, g.prog.StructDefs) }
 
 // stride returns the distance between consecutive elements that a pointer to
-// pointee steps over.
-func (g *irGen) stride(pointee *CType) int {
+// pointee steps over: a constant, or the variable that holds it.
+func (g *irGen) stride(pointee *CType) IRAddr {
 	if pointee == nil {
-		return 4 // pointee not recorded: treated as int, as in semcheck
+		return constAddr(4) // pointee not recorded: treated as int, as in semcheck
 	}
-	return g.sizeof(pointee)
+	if pointee.SizeVar != "" {
+		return g.addrOf(pointee.SizeVar)
+	}
+	return constAddr(g.sizeof(pointee))
+}
+
+// scaleBy returns the distance of idx elements of type pointee.
+func (g *irGen) scaleBy(idx IRAddr, pointee *CType) IRAddr {
+	stride := g.stride(pointee)
+	if stride.Kind == AddrConst {
+		return g.scale(idx, stride.IVal)
+	}
+	return g.genArith("*", TypeLong, idx, stride)
 }
 
 // addLocal gives the local variable name storage for an object of type ct.
@@ -127,7 +139,7 @@ func (g *irGen) genLVal(n *Node) lval {
 
 	case KindIndexExpr:
 		ptr := g.genExpr(n.Children[0])
-		off := g.scale(g.genExprAs(n.Children[1], TypeLong), g.stride(typeOf(n.Children[0]).Pointee))
+		off := g.scaleBy(g.genExprAs(n.Children[1], TypeLong), typeOf(n.Children[0]).Pointee)
 		if off.Kind == AddrConst {
 			return lval{ct: ct, base: ptr, off: off.IVal}
 		}

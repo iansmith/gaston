@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // scopeResolver gives every block-scope declaration of a function a name that
 // is unique within that function, following C11 6.2.1. Semcheck, irgen and
@@ -135,17 +138,16 @@ func (r *scopeResolver) node(n *Node) {
 		r.scopes[len(r.scopes)-1][n.Name] = n.Name // block-scope prototype
 		return
 	case KindVarDecl:
-		// An array bound or typeof operand is resolved before the declared
-		// identifier comes into scope, an initializer after.
+		// A typeof operand is resolved before the declared identifier comes
+		// into scope, an initializer after.
 		r.node(n.TypeofExpr)
-		if n.IsVLA {
-			r.nodes(n.Children)
+		if strings.HasPrefix(n.Name, sizeVarPrefix) {
+			r.nodes(n.Children) // unique already, and named by types
+			return
 		}
 		nested := len(r.scopes) > 1
 		r.declare(n, nested || r.fileScope[n.Name] || r.externs[n.Name])
-		if !n.IsVLA {
-			r.nodes(n.Children)
-		}
+		r.nodes(n.Children)
 		return
 	case KindCompound, KindStmtExpr:
 		r.push()

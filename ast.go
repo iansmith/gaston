@@ -43,6 +43,7 @@ type CType struct {
 	Tag          string    // struct/union name (non-empty when Kind == TypeStruct)
 	Pointee      *CType    // non-nil when Kind == TypePtr (double/triple pointer chain); element type when Kind == TypeIntArray
 	Len          int       // number of elements when Kind == TypeIntArray (-1 = unknown bound)
+	SizeVar      string    // variable length array: the local variable that holds its size in bytes; Len is -1
 	IsFuncType   bool      // true for function-type typedefs (typedef int f(params)), not pointer-to-function
 	Fn           *FuncType // the signature, when IsFuncType (see functype.go)
 	TypeofExpr   *Node     // the operand, when Kind == TypeTypeof; resolved by semcheck
@@ -321,7 +322,6 @@ type Node struct {
 	Line          int
 	IsConst       bool      // true for KindVarDecl declared with const
 	IsExtern      bool      // true for extern declarations (var or fun)
-	IsVLA         bool      // true for variable-length array: type ID '[' ID ']'
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
 	IsConstTarget bool      // true for pointer declared as const T *p (cannot store through)

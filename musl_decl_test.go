@@ -19,6 +19,7 @@ var muslDeclRunTests = []string{
 	"decl_typedefs",
 	"decl_arrays",
 	"decl_layout",
+	"decl_vla",
 }
 
 func TestMuslDeclRun(t *testing.T) {
@@ -117,6 +118,11 @@ func TestMuslDeclErrors(t *testing.T) {
 		{"int a[static 3];", "outside a parameter"},
 		{"int g(int n) { int a[n] = {1}; return 0; }", "cannot be initialized"},
 		{"int g(int n) { static int a[n]; return 0; }", "is not constant"},
+		{"int g(int n) { extern int (*p)[n]; return 0; }", "is not constant"},
+		{"int n; int (*p)[n];", "known only at run time"},
+		{"int g(int n) { int a[n][]; return 0; }", "elements of incomplete type"},
+		{"int g(int n) { int a[][n] = {1}; return 0; }", "is missing"},
+		{"int g(int n) { int a[*]; return 0; }", "outside a parameter"},
 		// members
 		{"struct s { char a; int a; };", "duplicate member 'a'"},
 		{"struct s { int x, *x; };", "duplicate member 'x'"},
@@ -192,6 +198,8 @@ func TestMuslDeclAccepted(t *testing.T) {
 		"typedef int T; int f(void) { unsigned T = 3; { typedef char T; T c = 1; return c; } }",
 		"int f(void) { typedef int T; T (*p) = 0; T (q) = 3; return p == 0 ? q : 0; }",
 		"int (*f(int a, ...))(char, ...);",
+		"int g(int n) { static int (*p)[n]; int (*q)[3] = 0; return p == q; }",
+		"int g(int n) { return _Alignof(int [n]); }",
 		"int f(), g(void); int g(void) { return f(1, 2); } int f(int a, int b) { return a + b; }",
 		"struct s { int n; } __attribute__((packed)) a, b;",
 		"struct s; struct s { __const__ int a; } __attribute__((__aligned__(8))) const x[2];",

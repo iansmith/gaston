@@ -288,7 +288,7 @@ const_opt
 
 array_suffix
 	: '[' ']'                                { $$ = derivation{kind: TypeIntArray} }
-	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, quals: true} }
+	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, star: true} }
 	| '[' array_qualifiers ']'               { $$ = derivation{kind: TypeIntArray, quals: true} }
 	| '[' ternary_expression ']'             { $$ = derivation{kind: TypeIntArray, bound: $2} }
 	| '[' array_qualifiers ternary_expression ']'
@@ -570,7 +570,7 @@ primary_expr
 	| GENERIC '(' expression ',' generic_assoc_list ')'
 		{ $$ = &Node{Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
-		{ $$ = yylex.(*lexer).sizedType($5, "va_arg").node(KindVAArg); $$.Children = []*Node{$3} }
+		{ $$ = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType($5), "va_arg").node(KindVAArg); $$.Children = []*Node{$3} }
 	;
 
 postfix_expr
@@ -610,16 +610,16 @@ unary_expr
 	| ANDAND ID           { $$ = &Node{Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
 	| SIZEOF unary_expr   { $$ = &Node{Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
-		{ $$ = yylex.(*lexer).sizedType($3, "sizeof").sizeofNode() }
+		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizedType($3, "sizeof").node(KindSizeof)) }
 	| ALIGNOF unary_expr  { $$ = &Node{Kind: KindAlignof, Children: []*Node{$2}} }
 	| ALIGNOF '(' type_name ')'
-		{ $$ = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType($3), "_Alignof").node(KindAlignof) }
+		{ $$ = yylex.(*lexer).sizedType($3, "_Alignof").node(KindAlignof) }
 	;
 
 cast_expr
 	: unary_expr          { $$ = $1 }
 	| '(' type_name ')' cast_expr
-		{ $$ = yylex.(*lexer).fixedType($2).node(KindCast); $$.Children = []*Node{$4} }
+		{ $$ = $2.node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$) }
 	;
 
 term
