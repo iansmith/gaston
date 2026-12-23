@@ -53495,3 +53495,26 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h picol
  
      // check if overflow would happen:
      if ( (a > SIZE_MAX / b) || (b > SIZE_MAX / a))
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/remove.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/remove.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/remove.c	2026-12-23 00:00:00
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/remove.c	2026-12-23 00:00:00
+@@ -34,6 +34,7 @@
+  */
+ 
+ #include "stdio_private.h"
++#include <unistd.h>
+ 
+ int remove(const char *pathname)
+ {
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c	2026-12-23 00:00:00
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c	2026-12-23 00:00:00
+@@ -40,6 +40,8 @@
+ #endif
+ 
+ #include "stdio_private.h"
++#include <stdlib.h>
++#include <string.h>
+ 
+ /* No requirement for re-entrancy for this variable */
+ static char _tmpnam[L_tmpnam];
