@@ -670,128 +670,17 @@ scan:
 
 	// String literals: "...".
 	if c == '"' {
-		l.pos++ // consume opening quote
-		start := l.pos
-		var buf []byte
-		for l.pos < len(l.src) && l.src[l.pos] != '"' {
-			ch := l.src[l.pos]
-			if ch == '\n' {
-				l.Error("newline in string literal")
-				return 0
-			}
-			if ch == '\\' {
-				l.pos++
-				if l.pos >= len(l.src) {
-					l.Error("unterminated escape in string literal")
-					return 0
-				}
-				switch l.src[l.pos] {
-				case 'n':
-					buf = append(buf, '\n')
-				case 't':
-					buf = append(buf, '\t')
-				case 'r':
-					buf = append(buf, '\r')
-				case 'a':
-					buf = append(buf, '\a')
-				case 'b':
-					buf = append(buf, '\b')
-				case 'f':
-					buf = append(buf, '\f')
-				case 'v':
-					buf = append(buf, '\v')
-				case '\\':
-					buf = append(buf, '\\')
-				case '\'':
-					buf = append(buf, '\'')
-				case '"':
-					buf = append(buf, '"')
-				case '?':
-					buf = append(buf, '?')
-				case 'x', 'X':
-					// Hex escape: \xNN
-					l.pos++
-					hex := 0
-					for l.pos < len(l.src) && isHexDigit(l.src[l.pos]) {
-						hex = hex*16 + hexVal(l.src[l.pos])
-						l.pos++
-					}
-					buf = append(buf, byte(hex))
-					continue // l.pos already past the hex digits
-				case '0', '1', '2', '3', '4', '5', '6', '7':
-					// Octal escape: \NNN (1-3 octal digits)
-					oct := int(l.src[l.pos] - '0')
-					l.pos++
-					for count := 0; count < 2 && l.pos < len(l.src) && l.src[l.pos] >= '0' && l.src[l.pos] <= '7'; count++ {
-						oct = oct*8 + int(l.src[l.pos]-'0')
-						l.pos++
-					}
-					buf = append(buf, byte(oct))
-					continue // l.pos already past the octal digits
-				default:
-					l.Error(fmt.Sprintf("unknown escape '\\%c'", l.src[l.pos]))
-				}
-				l.pos++
-			} else {
-				buf = append(buf, ch)
-				l.pos++
-			}
-			_ = start
-		}
-		if l.pos >= len(l.src) {
-			l.Error("unterminated string literal")
+		buf, ok := l.scanStringBody()
+		if !ok {
 			return 0
 		}
-		l.pos++ // consume closing quote
 		// Adjacent string literal concatenation: "a" "b" → "ab"
-		for {
-			j := l.pos
-			for j < len(l.src) && (l.src[j] == ' ' || l.src[j] == '\t' || l.src[j] == '\r' || l.src[j] == '\n') {
-				if l.src[j] == '\n' {
-					l.line++
-				}
-				j++
+		for l.nextStringLit() {
+			more, ok := l.scanStringBody()
+			if !ok {
+				return 0
 			}
-			if j >= len(l.src) || l.src[j] != '"' {
-				break
-			}
-			l.pos = j + 1 // consume opening quote of next string
-			for l.pos < len(l.src) && l.src[l.pos] != '"' {
-				ch := l.src[l.pos]
-				if ch == '\n' {
-					l.Error("newline in string literal")
-					break
-				}
-				if ch == '\\' {
-					l.pos++
-					if l.pos >= len(l.src) {
-						break
-					}
-					switch l.src[l.pos] {
-					case 'n':
-						buf = append(buf, '\n')
-					case 't':
-						buf = append(buf, '\t')
-					case 'r':
-						buf = append(buf, '\r')
-					case '0':
-						buf = append(buf, 0)
-					case '\\':
-						buf = append(buf, '\\')
-					case '"':
-						buf = append(buf, '"')
-					default:
-						buf = append(buf, l.src[l.pos])
-					}
-					l.pos++
-				} else {
-					buf = append(buf, ch)
-					l.pos++
-				}
-			}
-			if l.pos < len(l.src) {
-				l.pos++ // consume closing quote
-			}
+			buf = append(buf, more...)
 		}
 		lval.sval = string(buf)
 		return STRING_LIT
@@ -1026,6 +915,106 @@ func (l *lexer) Error(s string) {
 		l.firstError = s + ctx
 	}
 	l.errors++
+}
+
+// scanStringBody consumes a string literal, from its opening quote to its
+// closing one, and returns the bytes it denotes.
+func (l *lexer) scanStringBody() ([]byte, bool) {
+	l.pos++ // consume opening quote
+	var buf []byte
+	for l.pos < len(l.src) && l.src[l.pos] != '"' {
+		ch := l.src[l.pos]
+		if ch == '\n' {
+			l.Error("newline in string literal")
+			return nil, false
+		}
+		if ch == '\\' {
+			l.pos++
+			if l.pos >= len(l.src) {
+				l.Error("unterminated escape in string literal")
+				return nil, false
+			}
+			switch l.src[l.pos] {
+			case 'n':
+				buf = append(buf, '\n')
+			case 't':
+				buf = append(buf, '\t')
+			case 'r':
+				buf = append(buf, '\r')
+			case 'a':
+				buf = append(buf, '\a')
+			case 'b':
+				buf = append(buf, '\b')
+			case 'f':
+				buf = append(buf, '\f')
+			case 'v':
+				buf = append(buf, '\v')
+			case '\\':
+				buf = append(buf, '\\')
+			case '\'':
+				buf = append(buf, '\'')
+			case '"':
+				buf = append(buf, '"')
+			case '?':
+				buf = append(buf, '?')
+			case 'x', 'X':
+				// Hex escape: \xNN
+				l.pos++
+				hex := 0
+				for l.pos < len(l.src) && isHexDigit(l.src[l.pos]) {
+					hex = hex*16 + hexVal(l.src[l.pos])
+					l.pos++
+				}
+				buf = append(buf, byte(hex))
+				continue // l.pos already past the hex digits
+			case '0', '1', '2', '3', '4', '5', '6', '7':
+				// Octal escape: \NNN (1-3 octal digits)
+				oct := int(l.src[l.pos] - '0')
+				l.pos++
+				for count := 0; count < 2 && l.pos < len(l.src) && l.src[l.pos] >= '0' && l.src[l.pos] <= '7'; count++ {
+					oct = oct*8 + int(l.src[l.pos]-'0')
+					l.pos++
+				}
+				buf = append(buf, byte(oct))
+				continue // l.pos already past the octal digits
+			default:
+				l.Error(fmt.Sprintf("unknown escape '\\%c'", l.src[l.pos]))
+			}
+			l.pos++
+		} else {
+			buf = append(buf, ch)
+			l.pos++
+		}
+	}
+	if l.pos >= len(l.src) {
+		l.Error("unterminated string literal")
+		return nil, false
+	}
+	l.pos++ // consume closing quote
+	return buf, true
+}
+
+// nextStringLit moves to the opening quote of the next token if that is a
+// string literal; otherwise it consumes nothing.
+func (l *lexer) nextStringLit() bool {
+	pos, line, file := l.pos, l.line, l.file
+	for l.pos < len(l.src) {
+		switch c := l.src[l.pos]; {
+		case c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v':
+			l.pos++
+		case c == '\n':
+			l.line++
+			l.pos++
+		case c == '#' && l.lineMarker():
+		case c == '"':
+			return true
+		default:
+			l.pos, l.line, l.file = pos, line, file
+			return false
+		}
+	}
+	l.pos, l.line, l.file = pos, line, file
+	return false
 }
 
 // scanAttrParens scans a GCC __attribute__((...)) argument list.
