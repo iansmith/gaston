@@ -1078,6 +1078,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// (type)expr — target type already set by the grammar action.
 		resolveTypeof(n, st, errs)
 		checkExpr(n.Children[0], st, errs)
+		if n.Op == arraySizeOp {
+			checkInteger(n.Children[0], "size of array", errs)
+		}
 		st.checkCast(n.Children[0], typeOf(n), errs)
 		return setType(n, typeOf(n))
 

@@ -92,6 +92,10 @@ func checkInteger(n *Node, what string, errs *[]string) {
 	}
 }
 
+// arraySizeOp is the Op of the conversion of the bound of a variable length
+// array to size_t.
+const arraySizeOp = "array size"
+
 // typeClass describes a scalar type in a message.
 func typeClass(t TypeKind) string {
 	switch {

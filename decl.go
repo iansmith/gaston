@@ -358,7 +358,7 @@ const sizeVarPrefix = "#size."
 func (l *lexer) variableArray(elem *CType, bound *Node) (*CType, *Node) {
 	name := fmt.Sprint(sizeVarPrefix, l.sizeVars)
 	l.sizeVars++
-	count := &Node{Kind: KindCast, Type: TypeUnsignedLong, Children: []*Node{bound}}
+	count := &Node{Kind: KindCast, Op: arraySizeOp, Type: TypeUnsignedLong, Pos: bound.Pos, Children: []*Node{bound}}
 	size := &Node{Kind: KindVarDecl, Type: TypeUnsignedLong, Name: name,
 		Children: []*Node{binNode(bound.Pos, "*", count, ctNode(KindSizeof, elem, ""))}}
 	return &CType{Kind: TypeIntArray, Pointee: elem, Len: -1, SizeVar: name}, size
