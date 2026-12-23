@@ -38,13 +38,19 @@ inputs are in `workloads/`. The sources are never edited.
 | Monocypher 4.0.2 | `tests/test.c` |
 
 `lua-switch` and `sqlite-no-barrier` are the same two programs with a define
-that avoids a construct gaston does not compile, so that the rest is still
-checked: `-DLUA_USE_JUMPTABLE=0` and `-DSQLITE_MEMORY_BARRIER=0`.
+that avoids a construct gaston once did not compile, so that the rest was
+still checked: `-DLUA_USE_JUMPTABLE=0` and `-DSQLITE_MEMORY_BARRIER=0`. Both
+forms of both programs are run.
 
-## What the failures are (master after PR #90)
+## What the failures were
 
-- `sqlite`: `__sync_synchronize` is not a builtin; no `__sync_*` or
-  `__atomic_*` one is.
+None is left: all ten pass.
+
+`sqlite` did not compile until gaston had the `__sync_*` and `__atomic_*`
+builtins (`__sync_synchronize` is the one SQLite uses); it passes now, and
+prints what the gcc build prints, the numbers included: the 123 lines of
+`script.sql` are the same although `long double` has 64 bits in the gaston
+build and 128 in gcc's.
 
 `sqlite-no-barrier` crashed on start until addresses stopped coming from a
 literal pool at the start of `.text`: `sqlite3.c` has 2 MiB of code and a

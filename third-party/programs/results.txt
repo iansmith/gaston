@@ -5,6 +5,6 @@ lua-switch PASS
 monocypher PASS
 mujs PASS
 pigz PASS
-sqlite COMPILE-FAIL
+sqlite PASS
 sqlite-no-barrier PASS
 zlib PASS
