@@ -37,7 +37,7 @@ type symEntry struct {
 	isParam       bool
 	isGlobal      bool
 	isExtern      bool // true for extern forward declarations (may be overridden by a definition)
-	isTentative   bool // true for non-extern declarations without an initializer (C tentative definitions)
+	isDefined     bool // true for a global that a declaration so far has initialized
 	isConst       bool
 	isThread      bool // thread-local: the address is not a constant
 	constVal      int
@@ -208,17 +208,19 @@ func (st *symTable) declareGlobal(name string, typ TypeKind, structTag ...string
 func (st *symTable) declareGlobalFull(n *Node) error {
 	hasInit := len(n.Children) > 0
 	ct := typeOf(n)
+	defined := hasInit && !n.IsExtern
 	if existing, ok := st.globals[n.Name]; ok {
-		if !existing.isExtern && !existing.isTentative {
+		if existing.isConst || existing.isDefined && defined {
 			return fmt.Errorf("redeclaration of global '%s'", n.Name)
 		}
-		// Extern forward declaration or tentative definition — allow a definition to override it.
+		// Any number of declarations and tentative definitions may accompany the definition.
+		defined = defined || existing.isDefined
 		if existing.typ == TypeIntArray && ct.Kind == TypeIntArray && ct.Len < 0 {
 			ct = existing.ct // keep the bound that an earlier declaration gave
 		}
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern,
-		isTentative: !n.IsExtern && !hasInit, isThread: n.IsThread,
+		isDefined: defined, isThread: n.IsThread,
 		ct:          ct, isConstTarget: n.IsConstTarget}
 	st.globals[n.Name] = e
 	return nil

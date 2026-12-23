@@ -61,42 +61,6 @@ func (l *lexer) checkThread(nodes []*Node) {
 	}
 }
 
-// mergeThreadLocals leaves one entry for each thread-local object: the
-// initialized definition, else a tentative one, else a declaration. Other
-// objects with several tentative definitions rely on COMMON symbols, which do
-// not exist for thread-local ones.
-func mergeThreadLocals(globals []IRGlobal) []IRGlobal {
-	rank := func(g IRGlobal) int {
-		switch {
-		case g.IsExtern:
-			return 0
-		case len(g.InitData) == 0:
-			return 1
-		}
-		return 2
-	}
-	at := make(map[string]int)
-	var out []IRGlobal
-	for _, g := range globals {
-		if !g.IsThread {
-			out = append(out, g)
-			continue
-		}
-		i, dup := at[g.Name]
-		if !dup {
-			at[g.Name] = len(out)
-			out = append(out, g)
-			continue
-		}
-		align := max(out[i].Align, g.Align)
-		if rank(g) > rank(out[i]) {
-			out[i] = g
-		}
-		out[i].Align = align
-	}
-	return out
-}
-
 // ── objects and code ──────────────────────────────────────────────────────
 
 // threadSection returns the section for the template of a thread-local object.
