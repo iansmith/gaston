@@ -280,10 +280,12 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 			return fail("'%s' expects 1 arg", n.Name)
 		}
 		// The argument is not evaluated: only whether it is a constant counts.
+		// Of the addresses, gcc counts that of a string literal, not a place
+		// inside one or any other object.
 		checkExpr(n.Children[0], st, errs)
 		v, ok := st.evalConst(n.Children[0])
 		answer := 0
-		if ok && (!v.isAddr() || v.lit != nil) {
+		if ok && (!v.isAddr() || v.lit != nil && v.lit.Kind == KindStrLit && v.ival == 0) {
 			answer = 1
 		}
 		*n = Node{Kind: KindNum, Val: answer, Type: TypeInt, Pos: n.Pos}
