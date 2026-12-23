@@ -369,6 +369,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
 	st.libraryMode = !requireMain
 	var errs []string
+	resolveBlockScopes(prog, &errs)
 
 	for _, decl := range prog.Children {
 		switch decl.Kind {
@@ -808,52 +809,9 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 				checkExpr(n.Children[0], st, errs)
 			}
 		}
-	case KindVarDecl:
+	case KindVarDecl, KindFunDecl, KindStructDef:
 		// C99 declaration inside a switch case (or other statement position).
-		if n.Type == TypeTypeof && n.TypeofExpr != nil {
-			resolvedType := checkExpr(n.TypeofExpr, st, errs)
-			n.Type = resolvedType
-			n.Pointee = n.TypeofExpr.Pointee
-			n.StructTag = n.TypeofExpr.StructTag
-			n.TypeofExpr = nil
-		}
-		if n.IsStatic {
-			e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true,
-				structTag: n.StructTag, pointee: n.Pointee, isConstTarget: n.IsConstTarget}
-			if n.Type == TypeIntArray {
-				e.arrSize = n.Val
-				e.elemType = n.ElemType
-				e.elemPointee = n.ElemPointee
-				e.innerDim = n.Dim2
-			}
-			if st.locals != nil {
-				st.locals[n.Name] = e
-			}
-		} else {
-			if err := st.declareLocalFull(n, false); err != nil {
-				*errs = append(*errs, err.Error())
-			} else if n.Type == TypeIntArray {
-				st.locals[n.Name].arrSize = n.Val
-				st.locals[n.Name].elemType = n.ElemType
-				st.locals[n.Name].elemPointee = n.ElemPointee
-				st.locals[n.Name].innerDim = n.Dim2
-			}
-		}
-		if len(n.Children) > 0 {
-			init := n.Children[0]
-			if init.Kind == KindInitList {
-				checkInitList(init, n, st, errs)
-			} else {
-				checkExpr(init, st, errs)
-			}
-		}
-	case KindFunDecl:
-		checkFunDecl(n, st, errs)
-	case KindStructDef:
-		sd := buildStructDef(n, errs, st.structDefs)
-		if sd != nil {
-			st.structDefs[sd.Name] = sd
-		}
+		checkCompound(&Node{Kind: KindCompound, Children: []*Node{n}}, st, fn, errs)
 	}
 }
 
@@ -1540,50 +1498,20 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeVoid
 		}
 		fn := st.currentFunc
-		// Step 1: declare and type-check all KindVarDecl children.
-		for _, child := range n.Children {
-			if child.Kind != KindVarDecl {
-				break
-			}
-			// Resolve TypeTypeof if present.
-			if child.Type == TypeTypeof && child.TypeofExpr != nil {
-				resolvedType := checkExpr(child.TypeofExpr, st, errs)
-				child.Type = resolvedType
-				child.Pointee = child.TypeofExpr.Pointee
-				child.StructTag = child.TypeofExpr.StructTag
-				child.TypeofExpr = nil
-			}
-			if err := st.declareLocalFull(child, false); err != nil {
-				*errs = append(*errs, err.Error())
-			} else if child.Type == TypeIntArray {
-				st.locals[child.Name].arrSize = child.Val
-				st.locals[child.Name].elemType = child.ElemType
-				st.locals[child.Name].elemPointee = child.ElemPointee
-				st.locals[child.Name].innerDim = child.Dim2
-			}
-			if len(child.Children) > 0 && child.Children[0].Kind != KindInitList {
-				checkExpr(child.Children[0], st, errs)
-			}
-		}
-		// Step 2: type-check all statement children, noting the last one.
+		// Check the body in order, noting the type of the last expression.
 		lastType := TypeVoid
 		var lastPointee *CType
 		var lastStructTag string
 		for _, child := range n.Children {
-			if child.Kind == KindVarDecl {
-				continue
-			}
 			if child.Kind == KindExprStmt && len(child.Children) > 0 {
 				lastType = checkExpr(child.Children[0], st, errs)
 				lastPointee = child.Children[0].Pointee
 				lastStructTag = child.Children[0].StructTag
-			} else {
-				if fn != nil {
-					checkStmt(child, st, fn, errs)
-				}
+			} else if fn != nil {
+				checkStmt(child, st, fn, errs)
 			}
 		}
-		// Step 3: annotate the KindStmtExpr node with the result type.
+		// Annotate the KindStmtExpr node with the result type.
 		n.Type = lastType
 		n.Pointee = lastPointee
 		n.StructTag = lastStructTag

@@ -30,7 +30,6 @@ type irGen struct {
 	loopStack       []loopLabels
 	currentFuncName string
 	staticLocals    map[string]string // local name → mangled global name
-	stmtExprN       int               // counter for unique statement expression scoping
 }
 
 // localInfo tracks what we know about a local name during IR gen.
@@ -2782,33 +2781,8 @@ func (g *irGen) genCompoundLit(n *Node) IRAddr {
 // function frame, intermediate statements are emitted normally. The last statement
 // must be a KindExprStmt; its expression's IRAddr is the return value.
 // If the body is empty or ends in a non-expression statement, AddrConst{0} is returned.
-//
-// Local variables declared inside the statement expression are scoped: they get unique
-// mangled names so that nested statement expressions (e.g. min(x, max(y,z))) don't
-// clobber each other's locals that share the same source name (like _a, _b).
 func (g *irGen) genStmtExpr(n *Node) IRAddr {
 	children := n.Children
-
-	// Mangle local var names declared in this statement expression to avoid
-	// collisions with identically-named locals in enclosing or sibling scopes.
-	// We rename each VarDecl to a unique name and update all references.
-	g.stmtExprN++
-	suffix := fmt.Sprintf("__se%d", g.stmtExprN)
-	renames := make(map[string]string) // original name → mangled name
-	for _, child := range children {
-		if child.Kind == KindVarDecl {
-			orig := child.Name
-			mangled := orig + suffix
-			renames[orig] = mangled
-			child.Name = mangled
-		}
-	}
-	// Rename references in all children (statements and expressions).
-	if len(renames) > 0 {
-		for _, child := range children {
-			renameRefs(child, renames)
-		}
-	}
 
 	// Find the index of the last non-VarDecl child (the final statement).
 	lastStmtIdx := -1
@@ -2839,26 +2813,6 @@ func (g *irGen) genStmtExpr(n *Node) IRAddr {
 	// Last child is not a value-producing expression statement (e.g. an if/while).
 	g.genStmt(last)
 	return IRAddr{Kind: AddrConst, IVal: 0}
-}
-
-// renameRefs recursively renames all KindVar references matching the renames map.
-// It stops at nested KindStmtExpr boundaries because each statement expression
-// handles its own renaming independently.
-func renameRefs(n *Node, renames map[string]string) {
-	if n == nil {
-		return
-	}
-	if n.Kind == KindVar {
-		if mangled, ok := renames[n.Name]; ok {
-			n.Name = mangled
-		}
-	}
-	for _, child := range n.Children {
-		if child != nil && child.Kind == KindStmtExpr {
-			continue // nested stmt exprs handle their own renaming
-		}
-		renameRefs(child, renames)
-	}
 }
 
 // genFuncPtrCall generates IR for a function-pointer call: (*fp)(args...).
