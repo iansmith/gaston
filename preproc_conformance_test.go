@@ -546,8 +546,15 @@ func TestPPPragma(t *testing.T) {
 		{"operator_syntax", "_Pragma(once)\n", "a.c:1: _Pragma takes a parenthesized string literal"},
 		{"error", "#pragma GCC error \"stop\"\n", "a.c:1: #pragma GCC error \"stop\""},
 	})
-	_, diags := ppFiles(t, map[string]string{"a.c": "#pragma pack(1)\n#warning careful\n#pragma GCC diagnostic push\n"})
-	want := "a.c:1: warning: #pragma pack is not supported and has no effect\na.c:2: warning: #warning careful\n"
+	// gcc implements these; without them the program would mean something else.
+	for _, name := range []string{"pack", "weak", "redefine_extname", "scalar_storage_order"} {
+		_, diags := ppFiles(t, map[string]string{"a.c": "#pragma " + name + " x\n"})
+		if want := "a.c:1: #pragma " + name + " is not supported\n"; diags != want {
+			t.Errorf("#pragma %s:\n got: %s\nwant: %s", name, diags, want)
+		}
+	}
+	_, diags := ppFiles(t, map[string]string{"a.c": "#warning careful\n#pragma GCC diagnostic push\n"})
+	want := "a.c:1: warning: #warning careful\n"
 	if diags != want {
 		t.Errorf("warnings:\n got: %s\nwant: %s", diags, want)
 	}

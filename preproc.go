@@ -2310,8 +2310,8 @@ func (p *preprocessor) pragmaOperator(op ppTok) {
 	p.pragma(toks, op.line)
 }
 
-// pragma executes #pragma. The pragmas for later phases are dropped; a warning
-// tells of those that change what a correct program does.
+// pragma executes #pragma. The pragmas for later phases are dropped, except that
+// those which change what a correct program does are errors.
 func (p *preprocessor) pragma(toks []ppTok, line int) {
 	if len(toks) == 0 {
 		return
@@ -2349,7 +2349,7 @@ func (p *preprocessor) pragma(toks []ppTok, line int) {
 		}
 
 	case "pack", "weak", "redefine_extname", "scalar_storage_order":
-		p.warnAt(line, "#pragma %s is not supported and has no effect", name)
+		p.errorAt(line, "#pragma %s is not supported", name)
 	}
 }
 
