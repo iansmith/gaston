@@ -402,7 +402,6 @@ param
 	| UNSIGNED CHAR  { $$ = &Node{Kind: KindParam, Type: TypeUnsignedChar, Name: ""} }
 	| UNSIGNED SHORT { $$ = &Node{Kind: KindParam, Type: TypeUnsignedShort, Name: ""} }
 	| UNSIGNED SHORT '[' const_int_expr ']' { $$ = ctNode(KindParam, arrayCType(leafCType(TypeUnsignedShort), $4), "") }
-	| UNSIGNED SHORT ID '[' param_bound ']' { $$ = ctNode(KindParam, arrayCType(leafCType(TypeUnsignedShort), $5), $3) }
 	| SIGNED         { $$ = &Node{Kind: KindParam, Type: TypeInt,      Name: ""} }
 	| SIGNED INT     { $$ = &Node{Kind: KindParam, Type: TypeInt,      Name: ""} }
 	| SIGNED CHAR    { $$ = &Node{Kind: KindParam, Type: TypeSignedChar, Name: ""} }

@@ -21,6 +21,7 @@ var intSemanticsTests = []string{
 	"lvalue_ops",
 	"plain_char",
 	"typeof_types",
+	"ushort_param",
 }
 
 func TestIntSemantics(t *testing.T) {
