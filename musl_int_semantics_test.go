@@ -25,6 +25,7 @@ var intSemanticsTests = []string{
 	"builtin_bits_const",
 	"builtin_constant_p_table",
 	"builtin_expect",
+	"builtin_expect_pointer",
 	"builtin_object_size",
 	"builtin_overflow_typed",
 	"builtin_overflow_wide",
