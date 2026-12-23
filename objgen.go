@@ -727,9 +727,10 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 
 	// Collect all extern symbol names referenced by pool entries or extern BLs.
 	externSymNames := make(map[string]int) // sym name → symtab index
+	unreferenced := make(map[string]bool)  // declared only: no symbol
 
-	// An extern object that is declared but never used still has a pool entry,
-	// and so a symbol. It must not make the link depend on a definition.
+	// An extern object that is declared but never used must not make the link
+	// depend on a definition.
 	externUsed := func(name string) bool {
 		if cb.poolUsed[name] {
 			return true
@@ -753,12 +754,18 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			if _, isAlias := aliasTargets[gbl.Name]; isAlias {
 				continue // will be emitted as a defined alias symbol below
 			}
+			// Like gcc, emit nothing for an object that is only declared: no
+			// symbol, and so no relocation for its unused pool entry.
+			if !gbl.IsWeak && !externUsed(gbl.Name) {
+				unreferenced[gbl.Name] = true
+				continue
+			}
 			if _, ok := externSymNames[gbl.Name]; !ok {
 				idx := len(syms)
 				externSymNames[gbl.Name] = idx
 				nameIdx := strtab.add(gbl.Name)
 				binding := uint8(1) // STB_GLOBAL
-				if gbl.IsWeak || !externUsed(gbl.Name) {
+				if gbl.IsWeak {
 					binding = 2 // STB_WEAK: may stay undefined, then resolves to 0
 				}
 				typ := uint8(elf.STT_NOTYPE)
@@ -1048,7 +1055,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			_, inGlobal := globalSymIdx[name]
 			_, inExtern := externSymNames[name]
 			_, inAlias := aliasSymIdx[name]
-			if !inGlobal && !inExtern && !inAlias {
+			if !inGlobal && !inExtern && !inAlias && !unreferenced[name] {
 				return fmt.Errorf("genObjectFile: no symbol for pool global %q", name)
 			}
 		}
