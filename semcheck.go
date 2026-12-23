@@ -14,6 +14,8 @@ type FuncSig struct {
 	ReturnStructTag string // non-empty when ReturnType == TypeStruct: the struct type name
 	Params          []TypeKind
 	ParamPointees   []*CType // per-param pointee CType (nil for non-pointer params); len == len(Params)
+	ParamStructTags []string // per-param struct tag ("" for non-struct params)
+	NoProto         bool     // implicitly declared: parameter types unknown
 	IsExtern        bool     // true for extern function declarations (no body)
 	IsStatic        bool     // true for static (file-scope) or static-inline functions
 	IsVariadic      bool     // true for variadic functions (last param is "...")
@@ -379,13 +381,10 @@ func semCheck(prog *Node, requireMain bool) error {
 				st.structDefs[sd.Name] = sd
 			}
 		case KindVarDecl:
-			// Resolve typeof(expr) at global scope (rare but possible).
-			if decl.Type == TypeTypeof && decl.TypeofExpr != nil {
-				resolvedType := checkExpr(decl.TypeofExpr, st, &errs)
-				decl.Type = resolvedType
-				decl.Pointee = decl.TypeofExpr.Pointee
-				decl.StructTag = decl.TypeofExpr.StructTag
-				decl.TypeofExpr = nil
+			resolveTypeof(decl, st, &errs)
+			if decl.Kind == KindFunDecl {
+				checkFunDecl(decl, st, &errs)
+				continue
 			}
 			if decl.IsExtern {
 				if err := st.declareGlobalFull(decl); err != nil {
@@ -594,6 +593,9 @@ func arrayParamToPtr(p *Node) (TypeKind, *CType) {
 		// Array of structs (e.g. regmatch_t pmatch[]) — preserve the struct tag.
 		return TypePtr, structCType(p.StructTag)
 	}
+	if p.ElemType == TypeFuncPtr {
+		return TypePtr, &CType{Kind: TypeFuncPtr, Pointee: p.ElemPointee}
+	}
 	if p.ElemType != 0 {
 		return TypePtr, leafCType(p.ElemType)
 	}
@@ -611,6 +613,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 			pt, pp := arrayParamToPtr(p)
 			sig.Params = append(sig.Params, pt)
 			sig.ParamPointees = append(sig.ParamPointees, pp)
+			sig.ParamStructTags = append(sig.ParamStructTags, p.StructTag)
 		}
 		if err := st.declareFunc(sig); err != nil {
 			*errs = append(*errs, err.Error())
@@ -629,6 +632,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 		pt, pp := arrayParamToPtr(p)
 		sig.Params = append(sig.Params, pt)
 		sig.ParamPointees = append(sig.ParamPointees, pp)
+		sig.ParamStructTags = append(sig.ParamStructTags, p.StructTag)
 	}
 	if err := st.declareFunc(sig); err != nil {
 		*errs = append(*errs, err.Error())
@@ -666,13 +670,10 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 			// Local function prototype (e.g. "void f(int, void *);") — register as extern.
 			checkFunDecl(child, st, errs)
 		case KindVarDecl:
-			// Resolve typeof(expr) before processing the declaration.
-			if child.Type == TypeTypeof && child.TypeofExpr != nil {
-				resolvedType := checkExpr(child.TypeofExpr, st, errs)
-				child.Type = resolvedType
-				child.Pointee = child.TypeofExpr.Pointee
-				child.StructTag = child.TypeofExpr.StructTag
-				child.TypeofExpr = nil // resolved
+			resolveTypeof(child, st, errs)
+			if child.Kind == KindFunDecl {
+				checkFunDecl(child, st, errs)
+				continue
 			}
 			if child.IsConst {
 				if err := st.declareConst(child.Name, child.Type, child.Val, false); err != nil {
@@ -884,8 +885,13 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		case TypeFuncPtr:
 			// &func — address of a function is a function pointer, same type as the function itself.
 			// In C, &f and f are equivalent for function names.
-			n.Type = TypeFuncPtr
-			return TypeFuncPtr
+			if isFuncName(child, st) {
+				n.Type = TypeFuncPtr
+				n.Pointee = child.Pointee
+				return TypeFuncPtr
+			}
+			// &fp — pointer to a function-pointer object.
+			n.Pointee = &CType{Kind: TypeFuncPtr, Pointee: child.Pointee}
 		case TypePtr:
 			// &ptr — pointer to a pointer.
 			n.Pointee = ptrCType(child.Pointee)
@@ -917,6 +923,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		if t == TypeFuncPtr {
 			// Dereferencing a function pointer is a no-op in C: (*fnptr)(args) == fnptr(args).
 			n.Type = TypeFuncPtr
+			n.Pointee = n.Children[0].Pointee
 			return TypeFuncPtr
 		}
 		if t != TypePtr && t != TypeCharPtr {
@@ -948,7 +955,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		n.Type = ptee.Kind
 		n.StructTag = ptee.Tag
-		n.Pointee = ptee.Pointee
+		n.Pointee = ptee.valuePointee()
 		return n.Type
 
 	case KindVar:
@@ -956,8 +963,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		if e == nil {
 			// Not a variable — check if it's a function name used as a value (func ptr assignment).
 			if sig, ok := st.funcs[n.Name]; ok {
-				_ = sig
 				n.Type = TypeFuncPtr
+				n.Pointee = &CType{Kind: TypeFuncPtr, IsFuncType: true, Fn: sig.funcType()}
 				return TypeFuncPtr
 			}
 			*errs = append(*errs, fmt.Sprintf("undefined variable '%s'", n.Name))
@@ -1000,7 +1007,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			} else {
 				n.Type = ptee.Kind
 				n.StructTag = ptee.Tag
-				n.Pointee = ptee.Pointee
+				n.Pointee = ptee.valuePointee()
 				// For TypePtr-to-struct: propagate struct tag.
 				if ptee.Kind == TypeStruct {
 					n.StructTag = ptee.Tag
@@ -1009,8 +1016,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		} else if e.typ == TypeCharPtr {
 			n.Type = TypeChar
 		} else if e.typ == TypeIntArray {
-			if e.elemType == TypePtr {
-				n.Type = TypePtr
+			if isPtrType(e.elemType) {
+				n.Type = e.elemType
 				n.Pointee = e.elemPointee
 			} else if e.elemType != 0 && e.elemType != TypeInt {
 				n.Type = e.elemType       // typed array: use the declared element type
@@ -1018,6 +1025,10 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			} else {
 				n.Type = TypeInt
 			}
+		} else if e.typ == TypeFuncPtr {
+			// An array of function pointers is declared as a bare TypeFuncPtr.
+			n.Type = TypeFuncPtr
+			n.Pointee = e.pointee
 		} else {
 			n.Type = TypeInt // TypeVoidPtr fallback
 		}
@@ -1036,10 +1047,14 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			} else {
 				n.Type = ptee.Kind
 				n.StructTag = ptee.Tag
-				n.Pointee = ptee.Pointee
+				n.Pointee = ptee.valuePointee()
 			}
 		case TypeCharPtr:
 			n.Type = TypeChar
+		case TypeFuncPtr:
+			// An array of function pointers is declared as a bare TypeFuncPtr.
+			n.Type = TypeFuncPtr
+			n.Pointee = base.Pointee
 		case TypeIntArray:
 			// Array indexing via field access or array expression: element type is base.ElemType.
 			et := base.ElemType
@@ -1054,7 +1069,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			} else {
 				n.Type = et
 				n.StructTag = base.StructTag
-				if et == TypePtr {
+				if isPtrType(et) {
 					n.Pointee = base.ElemPointee
 				}
 			}
@@ -1079,8 +1094,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
-		if e.elemType == TypePtr {
-			n.Type = TypePtr
+		if isPtrType(e.elemType) {
+			n.Type = e.elemType
 			n.Pointee = e.elemPointee
 		} else if e.elemType != 0 {
 			n.Type = e.elemType
@@ -1463,6 +1478,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindCast:
 		// (type)expr — target type already set by the grammar action.
+		resolveTypeof(n, st, errs)
 		checkExpr(n.Children[0], st, errs)
 		return n.Type
 
@@ -1527,14 +1543,13 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			for _, arg := range n.Children {
 				checkExpr(arg, st, errs)
 			}
-			n.Type = TypeInt // opaque: assume int return
-			return TypeInt
+			return setCallType(n, signatureOf(e.typ, e.pointee))
 		}
 		sig := st.funcs[n.Name]
 		if sig == nil {
 			if st.libraryMode {
 				// Implicit extern declaration (C89 style): assume int return, variadic.
-				sig = &FuncSig{Name: n.Name, ReturnType: TypeInt, IsExtern: true, IsVariadic: true}
+				sig = &FuncSig{Name: n.Name, ReturnType: TypeInt, IsExtern: true, IsVariadic: true, NoProto: true}
 				st.funcs[n.Name] = sig
 			} else {
 				*errs = append(*errs, fmt.Sprintf("undefined function '%s'", n.Name))
@@ -1649,30 +1664,99 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 				}
 			}
 		}
-		n.Type = sig.ReturnType
-		n.Pointee = sig.ReturnPointee
-		n.StructTag = sig.ReturnStructTag
-		return sig.ReturnType
-
-	case KindFuncPtrCall:
-		for _, arg := range n.Children {
-			checkExpr(arg, st, errs)
-		}
-		n.Type = TypeInt // opaque: assume int return
-		return TypeInt
+		return setCallType(n, sig.funcType())
 
 	case KindIndirectCall:
 		// Children[0] is the callee expression; rest are arguments.
-		if len(n.Children) > 0 {
-			checkExpr(n.Children[0], st, errs)
-			for _, arg := range n.Children[1:] {
-				checkExpr(arg, st, errs)
-			}
+		callee := n.Children[0]
+		checkExpr(callee, st, errs)
+		for _, arg := range n.Children[1:] {
+			checkExpr(arg, st, errs)
 		}
-		n.Type = TypeInt // opaque: assume int return
-		return TypeInt
+		return setCallType(n, signatureOf(callee.Type, callee.Pointee))
 	}
 	return TypeVoid
+}
+
+// resolveTypeof replaces typeof(expr) in the type of a declaration or cast node
+// by the type of expr. Declaring something with the type of a function
+// ("extern __typeof(f) g;") declares a function, so such a node becomes an
+// extern KindFunDecl.
+func resolveTypeof(n *Node, st *symTable, errs *[]string) {
+	expr := n.TypeofExpr
+	if expr == nil {
+		return
+	}
+	n.TypeofExpr = nil
+	checkExpr(expr, st, errs)
+	t := &CType{Kind: expr.Type, Pointee: expr.Pointee}
+	if expr.Type == TypeStruct {
+		t.Tag = expr.StructTag
+	}
+	switch {
+	case n.Type == TypeTypeof:
+		if n.Kind == KindVarDecl && isFuncName(expr, st) {
+			fn := expr.Pointee.Fn
+			n.Kind, n.IsExtern = KindFunDecl, true
+			n.Type, n.StructTag, n.Pointee = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee
+			n.Children = fn.paramNodes()
+			return
+		}
+		n.Type, n.StructTag, n.Pointee = t.Kind, t.Tag, t.Pointee
+		if t.Kind == TypeIntArray {
+			n.ElemType, n.ElemPointee, n.StructTag = expr.ElemType, expr.ElemPointee, expr.StructTag
+			if e := st.lookup(expr.Name); expr.Kind == KindVar && e != nil {
+				n.Val, n.Dim2 = e.arrSize, e.innerDim
+			}
+		}
+	case n.Type == TypeIntArray:
+		if n.ElemType == TypeTypeof {
+			n.ElemType, n.StructTag, n.ElemPointee = t.Kind, t.Tag, t.Pointee
+			if t.Kind == TypeStruct {
+				n.ElemPointee = t
+			}
+		} else {
+			n.ElemPointee = substTypeof(n.ElemPointee, t)
+		}
+	default:
+		if isFuncName(expr, st) {
+			t = expr.Pointee // "typeof(f) *p" points to the function type itself
+		}
+		n.Pointee = substTypeof(n.Pointee, t)
+	}
+}
+
+// substTypeof returns ct with its TypeTypeof leaf replaced by t.
+func substTypeof(ct, t *CType) *CType {
+	if ct == nil {
+		return nil
+	}
+	if ct.Kind == TypeTypeof {
+		return t
+	}
+	c := *ct
+	c.Pointee = substTypeof(ct.Pointee, t)
+	return &c
+}
+
+// isFuncName reports whether n names a function (not a variable).
+func isFuncName(n *Node, st *symTable) bool {
+	return n.Kind == KindVar && st.lookup(n.Name) == nil && st.funcs[n.Name] != nil
+}
+
+// setCallType records the callee's signature on a call node and gives the node
+// the callee's return type. fn is nil when the callee's type is unknown; the
+// result is then typed long, so that no bits of the returned register are lost.
+func setCallType(n *Node, fn *FuncType) TypeKind {
+	n.Callee = fn
+	if fn == nil {
+		n.Type = TypeLong
+		return n.Type
+	}
+	n.Type = fn.Ret.Kind
+	n.StructTag = fn.Ret.Tag
+	n.Pointee = fn.Ret.Pointee
+	return n.Type
 }
 
 // checkInitList type-checks a KindInitList node used to initialise decl.

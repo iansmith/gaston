@@ -144,12 +144,12 @@ declaration
 	/* ── Unified function definition: declaration_specifiers fun_declarator compound_stmt ── */
 	| declaration_specifiers gd_fun_declarator compound_stmt
 		{ n := applyDeclToFunNode($1, $2.Name, $2.PtrChain, $2.Params, $3)
-		  if $2.ReturnsFuncPtr { n.Type = TypeFuncPtr; n.StructTag = ""; n.Pointee = nil }
+		  if $2.ReturnsFuncPtr { n.Type = TypeFuncPtr; n.StructTag = ""; n.Pointee = funcTypeCType($1.BaseType, $2.RetFnParams) }
 		  $$ = []*Node{n} }
 	/* ── Unified function prototype: declaration_specifiers fun_declarator ';' ── */
 	| declaration_specifiers gd_fun_declarator ';'
 		{ n := applyDeclToFunNode($1, $2.Name, $2.PtrChain, $2.Params, nil)
-		  if $2.ReturnsFuncPtr { n.Type = TypeFuncPtr; n.StructTag = ""; n.Pointee = nil }
+		  if $2.ReturnsFuncPtr { n.Type = TypeFuncPtr; n.StructTag = ""; n.Pointee = funcTypeCType($1.BaseType, $2.RetFnParams) }
 		  $$ = []*Node{n} }
 	/* ── Multi-prototype: "static T f(T), g(T);" ── */
 	| declaration_specifiers gd_fun_declarator ',' gd_fun_declarator ';'
@@ -209,10 +209,10 @@ declaration
 	/* ── Array of function pointers: extern T (*name[])(...); — e.g. __fini_array_start ── */
 	| declaration_specifiers '(' '*' ID '[' ']' ')' '(' fp_param_types ')' ';'
 		{ n := &Node{Kind: KindVarDecl, Name: $4, Type: TypePtr, IsExtern: true}
-		  n.Pointee = &CType{Kind: TypeFuncPtr}; $$ = []*Node{n} }
+		  n.Pointee = funcPtrCType($1.BaseType, $9); $$ = []*Node{n} }
 	| declaration_specifiers '(' '*' ID '[' ']' ')' '(' fp_param_types ')' ATTR_WEAK ';'
 		{ n := &Node{Kind: KindVarDecl, Name: $4, Type: TypePtr, IsExtern: true, IsWeak: true}
-		  n.Pointee = &CType{Kind: TypeFuncPtr}; $$ = []*Node{n} }
+		  n.Pointee = funcPtrCType($1.BaseType, $9); $$ = []*Node{n} }
 	;
 
 /* extern_declaration removed — forward declarations handled inline in declaration/block_item_list,
@@ -326,8 +326,7 @@ type_specifier
 	| SIGNED INT128      { $$ = leafCType(TypeInt128) }
 	| TYPENAME           { $$ = yylex.(*lexer).lookupTypedefCType($1) }
 	| TYPEOF '(' expression ')'
-		{ yylex.(*lexer).typeofExpr = $3
-		  $$ = leafCType(TypeTypeof) }
+		{ $$ = &CType{Kind: TypeTypeof, TypeofExpr: $3} }
 	| TYPEOF '(' type_specifier ')'
 		{ $$ = $3 }
 	| TYPEOF '(' STRUCT ID ')'
@@ -477,23 +476,23 @@ param
 	| TYPENAME {
 			ct := yylex.(*lexer).lookupTypedefCType($1)
 			n := &Node{Kind: KindParam, Type: ct.Kind, Name: "", StructTag: ct.Tag}
-			if ct.Kind == TypePtr { n.Pointee = ct.Pointee }
+			n.Pointee = ct.valuePointee()
 			$$ = n }
 	| type_specifier '(' '*' ID ')' '(' fp_param_types ')'
-		{ $$ = &Node{Kind: KindParam, Type: TypeFuncPtr, Name: $4} }
+		{ $$ = funcPtrNode(KindParam, $4, $1, $7) }
 	| type_specifier '(' '*' ')' '(' fp_param_types ')'
-		{ $$ = &Node{Kind: KindParam, Type: TypeFuncPtr, Name: ""} }
+		{ $$ = funcPtrNode(KindParam, "", $1, $6) }
 	/* Pointer-returning function-pointer params: T *(*id)(...) and T *(*)(...)
 	   — the pthread_create shape, void *(*)(void *). */
 	| type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')'
-		{ $$ = &Node{Kind: KindParam, Type: TypeFuncPtr, Name: $5} }
+		{ $$ = funcPtrNode(KindParam, $5, ptrCType($1), $8) }
 	| type_specifier '*' '(' '*' ')' '(' fp_param_types ')'
-		{ $$ = &Node{Kind: KindParam, Type: TypeFuncPtr, Name: ""} }
+		{ $$ = funcPtrNode(KindParam, "", ptrCType($1), $7) }
 	/* Function pointer parameter returning struct pointer: struct T *(*fn)(params) */
 	| STRUCT ID '*' '(' '*' ID ')' '(' fp_param_types ')'
-		{ $$ = &Node{Kind: KindParam, Type: TypeFuncPtr, Name: $6} }
+		{ $$ = funcPtrNode(KindParam, $6, ptrCType(structCType($2)), $9) }
 	| STRUCT ID '*' '(' '*' ')' '(' fp_param_types ')'
-		{ $$ = &Node{Kind: KindParam, Type: TypeFuncPtr, Name: ""} }
+		{ $$ = funcPtrNode(KindParam, "", ptrCType(structCType($2)), $8) }
 	/* Nameless sized/unsized array parameters: e.g. "unsigned short[3]", "regmatch_t[]" */
 	| type_specifier '[' const_int_expr ']'
 		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: $1.Kind, StructTag: $1.Tag, Val: $3} }
@@ -1010,11 +1009,11 @@ abstract_declarator
 	: gd_pointer                             { $$ = &TypeName{Ptr: $1} }
 	| gd_pointer abstract_array              { $$ = $2; $$.Ptr = $1 }
 	| abstract_array                         { $$ = $1 }
-	/* Pointer to function, "T (*)(params)" / "T *(*)(params)": opaque, as elsewhere. */
+	/* Pointer to function: "T (*)(params)" / "T *(*)(params)" */
 	| '(' gd_pointer ')' '(' fp_param_types ')'
-		{ $$ = &TypeName{Outer: $2, IsFunc: true} }
+		{ $$ = &TypeName{Outer: $2, IsFunc: true, Params: $5} }
 	| gd_pointer '(' gd_pointer ')' '(' fp_param_types ')'
-		{ $$ = &TypeName{Outer: $3, IsFunc: true} }
+		{ $$ = &TypeName{Ptr: $1, Outer: $3, IsFunc: true, Params: $6} }
 	;
 
 abstract_array
@@ -1210,32 +1209,32 @@ typedef_declaration
 		}
 	| TYPEDEF type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'
 		{
-			yylex.(*lexer).registerTypedef($5, leafCType(TypeFuncPtr))
+			yylex.(*lexer).registerTypedef($5, funcPtrCType($2, $8))
 			$$ = nil
 		}
 	/* Parenthesized function-type typedef: typedef T (name)(params); — redundant
 	   parens around the name, no leading star (musl's stdio.h cookie-I/O typedefs). */
 	| TYPEDEF type_specifier '(' ID ')' '(' fp_param_types ')' ';'
 		{
-			yylex.(*lexer).registerTypedef($4, funcTypeCType())
+			yylex.(*lexer).registerTypedef($4, funcTypeCType($2, $7))
 			$$ = nil
 		}
 	/* typedef of function pointer with pointer return type: typedef T *(*name)(params); */
 	| TYPEDEF type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'
 		{
-			yylex.(*lexer).registerTypedef($6, leafCType(TypeFuncPtr))
+			yylex.(*lexer).registerTypedef($6, funcPtrCType(ptrCType($2), $9))
 			$$ = nil
 		}
 	/* typedef of function pointer with const pointer return: typedef const T *(*name)(params); */
 	| TYPEDEF CONST type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'
 		{
-			yylex.(*lexer).registerTypedef($7, leafCType(TypeFuncPtr))
+			yylex.(*lexer).registerTypedef($7, funcPtrCType(ptrCType($3), $10))
 			$$ = nil
 		}
 	/* typedef of function pointer with const non-pointer return: typedef const T (*name)(params); */
 	| TYPEDEF CONST type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'
 		{
-			yylex.(*lexer).registerTypedef($6, leafCType(TypeFuncPtr))
+			yylex.(*lexer).registerTypedef($6, funcPtrCType($3, $9))
 			$$ = nil
 		}
 	/* typedef of function type (not pointer): typedef int name(params); */
@@ -1243,7 +1242,7 @@ typedef_declaration
 	   `wctomb_f name;` is treated as a function prototype, not a variable. */
 	| TYPEDEF type_specifier ID '(' fp_param_types ')' ';'
 		{
-			yylex.(*lexer).registerTypedef($3, funcTypeCType())
+			yylex.(*lexer).registerTypedef($3, funcTypeCType($2, $5))
 			$$ = nil
 		}
 	/* typedef of anonymous struct/union: typedef struct { ... } Name; */
@@ -1600,14 +1599,14 @@ field
 	| CONST type_specifier ID '[' const_int_expr ']' ';'
 		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $3, Val: $5, ElemType: $2.Kind, ElemPointee: arrayElemPtee($2), StructTag: $2.Tag}} }
 	| type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'
-		{ $$ = []*Node{{Kind: KindVarDecl, Type: TypeFuncPtr, Name: $4}} }
+		{ $$ = []*Node{funcPtrNode(KindVarDecl, $4, $1, $7)} }
 	| type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'
-		{ $$ = []*Node{{Kind: KindVarDecl, Type: TypeFuncPtr, Name: $5}} }
+		{ $$ = []*Node{funcPtrNode(KindVarDecl, $5, ptrCType($1), $8)} }
 	/* Function pointer field returning const pointer: const T *(*name)(params); */
 	| CONST type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'
-		{ $$ = []*Node{{Kind: KindVarDecl, Type: TypeFuncPtr, Name: $6}} }
+		{ $$ = []*Node{funcPtrNode(KindVarDecl, $6, ptrCType($2), $9)} }
 	| type_specifier '(' '*' ID '[' const_int_expr ']' ')' '(' fp_param_types ')' ';'
-		{ $$ = []*Node{{Kind: KindVarDecl, Type: TypeFuncPtr, Name: $4}} }
+		{ $$ = []*Node{funcPtrNode(KindVarDecl, $4, $1, $10)} }
 	| STRUCT ID '*' ID ';'
 		{ n := &Node{Kind: KindVarDecl, Type: TypePtr, Name: $4}; n.Pointee = structCType($2); $$ = []*Node{n} }
 	| STRUCT ID '*' ID ',' ptr_id_list ';'
@@ -1695,7 +1694,7 @@ field
 			$$ = []*Node{sd, f}
 		}
 	| CONST type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'
-		{ $$ = []*Node{{Kind: KindVarDecl, Type: TypeFuncPtr, Name: $5}} }
+		{ $$ = []*Node{funcPtrNode(KindVarDecl, $5, $2, $8)} }
 	;
 
 const_int_expr
@@ -2002,10 +2001,10 @@ gd_declarator
 	| gd_pointer CONST ID '[' ']'
 		{ $$ = &Declarator{Name: $3, PtrChain: $1, IsConstPtr: true, IsArray: true, ArraySize: -1} }
 	| '(' '*' ID ')' '(' fp_param_types ')'
-		{ $$ = &Declarator{Name: $3, IsFuncPtr: true} }
+		{ $$ = &Declarator{Name: $3, IsFuncPtr: true, FnParams: $6} }
 	/* Double pointer to function: (**p)(void) */
 	| '(' '*' '*' ID ')' '(' fp_param_types ')'
-		{ $$ = &Declarator{Name: $4, IsFuncPtr: true} }
+		{ $$ = &Declarator{Name: $4, IsFuncPtr: true, FnPtrPtr: true, FnParams: $7} }
 	/* Pointer to a function returning a function pointer — one level deeper
 	   than the sigset shape itself, e.g. a variable holding &sigset:
 	   void (*(*fp)(int, void(*)(int)))(int). Both the inner function's own
@@ -2013,11 +2012,11 @@ gd_declarator
 	   — gaston represents any such declarator as the same opaque TypeFuncPtr
 	   (IsFuncPtr), matching the double-pointer-to-function case above. */
 	| '(' '*' '(' '*' ID ')' '(' params ')' ')' '(' fp_param_types ')'
-		{ $$ = &Declarator{Name: $5, IsFuncPtr: true} }
+		{ $$ = &Declarator{Name: $5, IsFuncPtr: true, FnParams: $8, FnRetFn: true, FnRetParams: $12} }
 	| '(' '*' ID '[' const_int_expr ']' ')' '(' fp_param_types ')'
-		{ $$ = &Declarator{Name: $3, IsFuncPtr: true} }
+		{ $$ = &Declarator{Name: $3, IsFuncPtr: true, FnParams: $9} }
 	| '(' '*' '(' ID '[' const_int_expr ']' ')' ')' '(' fp_param_types ')'
-		{ $$ = &Declarator{Name: $4, IsFuncPtr: true} }
+		{ $$ = &Declarator{Name: $4, IsFuncPtr: true, FnParams: $11} }
 	| ID '[' ID ']'
 		{ $$ = &Declarator{Name: $1, IsArray: true, IsVLA: true, ArraySize: 0,
 		    VLAExpr: &Node{Kind: KindVar, Name: $3}} }
@@ -2069,9 +2068,9 @@ gd_param_declarator
 	| gd_pointer CONST ID '[' ']'
 		{ $$ = &Declarator{Name: $3, PtrChain: $1, IsConstPtr: true, IsArray: true, ArraySize: -1} }
 	| '(' '*' ID ')' '(' fp_param_types ')'
-		{ $$ = &Declarator{Name: $3, IsFuncPtr: true} }
+		{ $$ = &Declarator{Name: $3, IsFuncPtr: true, FnParams: $6} }
 	| '(' '*' ')' '(' fp_param_types ')'
-		{ $$ = &Declarator{IsFuncPtr: true} }
+		{ $$ = &Declarator{IsFuncPtr: true, FnParams: $5} }
 	;
 
 gd_fun_declarator
@@ -2112,7 +2111,7 @@ gd_fun_declarator
 	   production here creates an ambiguous second derivation for that same
 	   input, which is why one was tried and reverted (see GAST-22). */
 	| '(' '*' ID '(' params ')' ')' '(' fp_param_types ')'
-		{ $$ = &FunDeclarator{Name: $3, Params: $5, ReturnsFuncPtr: true} }
+		{ $$ = &FunDeclarator{Name: $3, Params: $5, ReturnsFuncPtr: true, RetFnParams: $9} }
 	;
 
 %%

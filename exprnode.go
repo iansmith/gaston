@@ -10,8 +10,9 @@ type TypeName struct {
 	Ptr    *CType // gd_pointer chain between the base type and the arrays
 	Dims   []int  // array dimensions, outermost first; empty for a non-array
 	Sized  bool   // false for "T[]": the size comes from the initializer
-	IsFunc bool   // pointer to function: opaque TypeFuncPtr
+	IsFunc bool   // pointer to function returning Base with the Ptr chain
 	Outer  *CType // for IsFunc: the "(*)", "(**)" chain
+	Params []*Node // for IsFunc: the function's parameters
 }
 
 func (tn *TypeName) withBase(base *CType) *TypeName {
@@ -29,11 +30,12 @@ func wrapPtrChain(base, chain *CType) *CType {
 
 // elem returns the type with array dimensions stripped.
 func (tn *TypeName) elem() *CType {
+	base := wrapPtrChain(tn.Base, tn.Ptr)
 	if tn.IsFunc {
 		// "(*)" is the function pointer itself; each further '*' adds a level.
-		return wrapPtrChain(leafCType(TypeFuncPtr), tn.Outer.Pointee)
+		return wrapPtrChain(funcPtrCType(base, tn.Params), tn.Outer.Pointee)
 	}
-	return wrapPtrChain(tn.Base, tn.Ptr)
+	return base
 }
 
 // node returns a node of the given kind carrying the type, in the same field

@@ -674,7 +674,11 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 			g.emit_load(f, q.Src1, "R16")
 			g.insn("CALL (R16)")
 			if q.Dst.Kind != AddrNone {
-				g.emit_store(f, "R0", q.Dst)
+				if isFPType(q.TypeHint) {
+					g.emit_fp_store(f, "F0", q.Dst)
+				} else {
+					g.emit_store(f, "R0", q.Dst)
+				}
 			}
 
 		case IRReturn:

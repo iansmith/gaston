@@ -300,7 +300,7 @@ type elfGen struct {
 	fn            *IRFunc
 	fr            *frame
 	isGlobalPtr   map[string]bool    // global variables that are pointers (TypeIntPtr/TypeCharPtr)
-	funcRetType   map[string]TypeKind // function name → return type (for FP return detection)
+	funcRetType   map[string]TypeKind // function name → return type; no longer read (IRCall carries the type)
 	structDefs    map[string]*StructDef // struct type definitions
 	// ET_REL object-file mode:
 	isObjMode  bool
@@ -1359,7 +1359,11 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.load(q.Src1, regX16) // func ptr value into X16 (IP0, intra-proc scratch)
 			g.cb.emit(encBLR(regX16))
 			if q.Dst.Kind != AddrNone {
-				g.store(regX0, q.Dst)
+				if isFPType(q.TypeHint) {
+					g.fpStore(0, q.Dst)
+				} else {
+					g.store(regX0, q.Dst)
+				}
 			}
 
 		case IRReturn:
@@ -1635,7 +1639,7 @@ func (g *elfGen) emitCall(q Quad) {
 	}
 
 	if q.Dst.Kind != AddrNone {
-		if isFPType(g.funcRetType[q.Extra]) {
+		if isFPType(q.TypeHint) {
 			g.fpStore(0, q.Dst) // FP return value from D0
 		} else {
 			g.store(regX0, q.Dst)
