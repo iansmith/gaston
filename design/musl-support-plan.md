@@ -58,8 +58,8 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 | Exclude `api/complex`, `api/tgmath`, `functional/tgmath` under a `_Complex` deferral | **Declined.** `_Complex` is in scope: complex types, their AAPCS64 passing rules, arithmetic, imaginary constants, `musl/src/complex/` built, and these three tests passing |
 | Exclude the seven `l` math tests and `functional/strtod` under the 128-bit `long double` deferral | **Approved.** They are in `third-party/musl/libc-test-deferred.txt` |
 
-The target is therefore the 399 tests the gcc reference passes less those eight;
-396 pass, and the three that do not are the `_Complex` tests.
+The target is therefore the 399 tests the gcc reference passes less those eight.
+**All 399 pass since PR #97 (2026-12-23): the finish line of this plan is met.**
 
 ---
 
@@ -83,8 +83,8 @@ Exceptions under this plan:
   generic C file (memcpy, memset).
 - `src/math/aarch64/*.c` (30 files) are one inline asm each; the linker emits these
   functions too, and the generic C files they replace are not built.
-- `src/ldso/` dynamic pieces follow the deferred list. `src/complex/` is in scope
-  by the owner's decision of 2026-12-23 and not built yet (`musl/m9-complex`).
+- `src/ldso/` dynamic pieces follow the deferred list. `src/complex/` (68 files) is built
+  since PR #97, by the owner's decision of 2026-12-23.
 
 ## Milestones
 
@@ -137,20 +137,20 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #93: gaston builds all 1270 in-scope musl files
-(1240 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
-unexplained symbol difference from the gcc-built reference, and **396 of the 399
-target libc-test tests pass in pure mode** (`go run ./cmd/libctest`; baseline and
-ranked causes in `third-party/musl/gaston/`). The three that fail are the `_Complex`
-tests. Other measures on the same commit:
+State on `master` after PR #97: gaston builds all 1338 in-scope musl files
+(1308 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
+unexplained symbol difference from the gcc-built reference (1872 symbols the same,
+65 different as intended), and **all 399 target libc-test tests pass in pure
+mode** (`go run ./cmd/libctest`; baseline in `third-party/musl/gaston/`). Other
+measures on the same commit:
 
 | Measure | Command | Result |
 |---------|---------|--------|
-| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1503 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1511 of 2064 |
+| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1516 of 2064 |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1524 of 2064 |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 346 pass |
-| gaston-compiled tests, gcc-built musl | same run | 339 counted (`math/fpclassify` passes but is no longer counted: it holds a `%La` format) |
-| Real programs | `go run ./cmd/progtest` | 10 of 10 pass, SQLite and Lua included |
+| gaston-compiled tests, gcc-built musl | same run | 343 counted, none failing |
+| Real programs | `go run ./cmd/progtest` | 19 of 23 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL among them); `bc`, `quickjs`, `xxhash`, `tcc` do not build unmodified |
 
 The hybrid differences from pure mode are all explained in
 `third-party/musl/gaston/causes-gcc-*.txt` (`long double` width across the library
@@ -167,7 +167,14 @@ merge time.
 
 Open defects with an owner:
 
-- `_Complex` is rejected with an error (interim state since #87).
+- `_Complex` integer types (GNU) are an error; the default runtime has no
+  `<complex.h>` functions and no `<tgmath.h>` (musl has both).
+- K&R definitions, implicit `int` and implicit function declarations are errors
+  (GNU bc; about 350 corpus tests).
+- GNU range designators `[a ... b] =` are a syntax error (QuickJS); no
+  `__clear_cache` (TinyCC).
+- Driver options that are accepted and ignored (`-ffreestanding`, `-isystem`,
+  `-Werror=`, `-fno-common`, the `-M` family, ...).
 - `_Atomic` is a macro for `volatile`: `x++` on an atomic object is not atomic and
   `_Atomic(T)` is a syntax error. 16-byte atomics are an error.
 - Incompatible pointer types in assignment are accepted unless `-pedantic-errors`;
@@ -181,10 +188,10 @@ themselves (the host is shared), the orchestrator does at merge.
 
 | Branch | Content | State |
 |--------|---------|-------|
-| `musl/m9-complex` | `_Complex`: types and layout, AAPCS64 passing with gcc interop tests, arithmetic with Annex G multiply and divide, `src/complex/` built, `<tgmath.h>`, the three tests | started |
 | `musl/m6-atomic-2` | `_Atomic` as a qualifier and specifier; `__sync_*` on `__int128`; declarations that clash with the atomic builtins | in progress |
 | `musl/m2-gnu-ext` | GNU extensions real programs use: `x ?: y`, `__auto_type`, `__builtin_types_compatible_p`, overflow and bit builtins (14 commits, being rebased), more builtins and attributes, `_Generic` | in progress |
-| `musl/m8-programs-2` | 8 to 10 more real programs in `cmd/progtest`, each failure reduced to a small file | in progress |
+| `musl/m2-old-c` | K&R definitions (committed), implicit `int`, implicit function declarations | in progress |
+| `musl/m8-driver` | Driver options: a gcc-style parser, the ignored options implemented or made errors, real `configure`/`Makefile` runs with gaston as `CC` | in progress |
 | `musl/m8-constraints-2` | Incompatible pointer types an error by default; scope defect in `tinycc/129_scopes`; `-U`; remaining constraint checks | in progress |
 
 Not started: default-runtime header gaps (`tgmath.h`, `threads.h`, `uchar.h`, `wchar.h`,
@@ -215,6 +222,7 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-23 | M6, M8 | Undefined symbols are link errors, constant-false branches are not compiled (#76). Symbol comparison with the reference in `muslbuild`, linkage and `inline` rules, stream fixes (#77). `fma` in the default runtime, const-store errors, `-E -dM` (#78). `stderr` on fd 2, classification builtins inline, `cmd/conformance -libc musl` (#79). asm never discarded, `-strict-asm` removed (#80). Argument counts, positions on semantic errors, `_Alignas` operands (#81). libc-test 396 of 407 throughout; conformance 1492 with picolibc, 1498 with musl |
 | 2026-12-23 | M8 | Hybrid libc-test modes and baselines, linker strictness, over-aligned locals (#83). The linker links gcc's objects (#84). `cmd/progtest` with Lua and SQLite, default-runtime audit, label tables (#85). Owner's decisions: eight `long double` tests deferred, `_Complex` in scope; target 399 (#86). Type compatibility, `-pedantic-errors`, nothing known without a declaration, `cmd/apimutate`: gaston accepted 12,098 of 16,967 mutated `api/` files that gcc rejects before and 0 of 18,508 after, by the lane's measure (#87). libc-test 396 of 399; conformance 1503 and 1509 |
 | 2026-12-23 | M1, M6 | `libgastonc.a` defines each name once, duplicate definitions across archive members fail the link (#89). No literal pool: code of any size, far branches, encoders that refuse (#90). Full archive member names (#91). `__sync_*`/`__atomic_*` inline, SQLite passes (#92). Compiler-owned headers reach musl programs (#93). libc-test 396 of 399; conformance 1503 and 1511; progtest 10 of 10 |
+| 2026-12-23 | M8, M9 | Ten more real programs with reductions (#94). Incompatible pointer types are errors, statement and prototype scopes, `-U`, `_Generic` by compatible type, `long long` (#95, #96). `_Complex`: types, AAPCS64 passing checked against gcc both ways, arithmetic with Annex G multiply and divide, `src/complex/` built, `<tgmath.h>` (#97). **libc-test 399 of 399: finish line met.** Conformance 1516 and 1524; progtest 19 of 23 |
 
 ## Mazarin kernel obligations
 
