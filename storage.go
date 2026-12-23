@@ -33,7 +33,7 @@ func storageSpecifier(tok int) specifier {
 // statement.
 func (l *lexer) inForHeader() bool {
 	top := l.top()
-	return top.isFor && top.header
+	return top.stmt == FOR && top.header
 }
 
 // checkStorage checks the storage class of the declaration of name, which is

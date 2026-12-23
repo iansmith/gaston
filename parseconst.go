@@ -91,6 +91,11 @@ func (l *lexer) noteFunc(n *Node) {
 	c.IsExtern = true
 	var ignored []string
 	checkFunDecl(&c, l.sym, &ignored)
+	if e := l.sym.globals[c.Name]; e != nil && e.isConst {
+		// The function hides an enumeration constant of an enclosing scope.
+		restoreLater(l, l.sym.globals, c.Name)
+		delete(l.sym.globals, c.Name)
+	}
 }
 
 func (l *lexer) noteVar(n *Node, errs *[]string) {
@@ -131,4 +136,15 @@ func (n *Node) clone() *Node {
 		c.Children[i] = child.clone()
 	}
 	return &c
+}
+
+// nameNode is the primary expression name. An enumeration constant is replaced
+// by its value here, where the scopes are those of this point of the program:
+// one declared later in the block, or in a statement that has ended, is not
+// meant.
+func (l *lexer) nameNode(name string) *Node {
+	if e := l.sym.globals[name]; e != nil && e.isConst {
+		return &Node{Kind: KindNum, Val: e.constVal, Type: e.typ}
+	}
+	return &Node{Kind: KindVar, Name: name}
 }

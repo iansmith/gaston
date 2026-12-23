@@ -732,12 +732,16 @@ func (l *lexer) fieldNames(tag string, f func(string)) {
 	}
 }
 
-// enumerator declares an enumeration constant.
+// enumerator declares an enumeration constant. In a function its uses are
+// replaced by its value as they are read (see nameNode), so that the
+// declaration, whose scope may be a statement, is not passed on.
 func (l *lexer) enumerator(name string, val int) *Node {
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1
 	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}
-	l.pending = append(l.pending, n)
+	if l.atFileScope() {
+		l.pending = append(l.pending, n)
+	}
 	return n
 }
 
