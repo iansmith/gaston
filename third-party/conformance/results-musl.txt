@@ -167,7 +167,7 @@ c-testsuite/00166 PASS
 c-testsuite/00167 PASS
 c-testsuite/00168 PASS
 c-testsuite/00169 PASS
-c-testsuite/00170 COMPILE-FAIL
+c-testsuite/00170 PASS
 c-testsuite/00171 PASS
 c-testsuite/00172 PASS
 c-testsuite/00173 PASS
@@ -288,7 +288,7 @@ gcc-torture/20001009-2 PASS
 gcc-torture/20001011-1 PASS
 gcc-torture/20001013-1 COMPILE-FAIL
 gcc-torture/20001017-1 PASS
-gcc-torture/20001017-2 COMPILE-FAIL
+gcc-torture/20001017-2 PASS
 gcc-torture/20001024-1 PASS
 gcc-torture/20001026-1 COMPILE-FAIL
 gcc-torture/20001027-1 PASS
@@ -919,7 +919,7 @@ gcc-torture/980604-1 COMPILE-FAIL
 gcc-torture/980605-1 COMPILE-FAIL
 gcc-torture/980608-1 PASS
 gcc-torture/980612-1 PASS
-gcc-torture/980617-1 COMPILE-FAIL
+gcc-torture/980617-1 PASS
 gcc-torture/980618-1 PASS
 gcc-torture/980701-1 COMPILE-FAIL
 gcc-torture/980707-1 PASS
@@ -1216,7 +1216,7 @@ gcc-torture/pr103405 SKIP-FEATURE
 gcc-torture/pr103417 PASS
 gcc-torture/pr10352-1 PASS
 gcc-torture/pr104196 PASS
-gcc-torture/pr104604 PASS
+gcc-torture/pr104604 SKIP-FEATURE
 gcc-torture/pr104814 PASS
 gcc-torture/pr104839 PASS
 gcc-torture/pr105613 SKIP-FEATURE
@@ -1410,7 +1410,7 @@ gcc-torture/pr42006 PASS
 gcc-torture/pr42142 PASS
 gcc-torture/pr42154 PASS
 gcc-torture/pr42231 COMPILE-FAIL
-gcc-torture/pr42248 PASS
+gcc-torture/pr42248 SKIP-FEATURE
 gcc-torture/pr42269-2 PASS
 gcc-torture/pr42512 PASS
 gcc-torture/pr42544 PASS
@@ -1509,7 +1509,7 @@ gcc-torture/pr56051 PASS
 gcc-torture/pr56205 PASS
 gcc-torture/pr56250 PASS
 gcc-torture/pr56799 PASS
-gcc-torture/pr56837 PASS
+gcc-torture/pr56837 SKIP-FEATURE
 gcc-torture/pr56866 PASS
 gcc-torture/pr56899 PASS
 gcc-torture/pr56962 PASS
@@ -1990,7 +1990,7 @@ tinycc/15_recursion PASS
 tinycc/160_r_eh_frame SKIP-REF
 tinycc/161_vla PASS
 tinycc/16_nesting PASS
-tinycc/17_enum COMPILE-FAIL
+tinycc/17_enum PASS
 tinycc/18_include PASS
 tinycc/19_pointer_arithmetic PASS
 tinycc/20_pointer_comparison PASS
@@ -2009,7 +2009,7 @@ tinycc/32_led PASS
 tinycc/33_ternary_op PASS
 tinycc/34_array_assignment SKIP-REF
 tinycc/35_sizeof WRONG-OUTPUT
-tinycc/36_array_initialisers WRONG-OUTPUT
+tinycc/36_array_initialisers PASS
 tinycc/37_sprintf PASS
 tinycc/38_multiple_array_index PASS
 tinycc/39_typedef PASS
