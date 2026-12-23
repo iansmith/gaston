@@ -2,15 +2,10 @@
    the compiler's header: built in, and on the include path of a program
    compiled for musl, which has none.
 
-   The functions of this header are atomic for objects of 1, 2, 4 and 8 bytes
-   of any type; larger ones are a compile error. _Atomic itself is only the
-   qualifier volatile here: an atomic object read, assigned or incremented
-   with the operators of the language, not with a function of this header, is
-   accessed as any volatile object is, and _Atomic(type) is not accepted. */
+   The functions are atomic for objects of 1, 2, 4 and 8 bytes of any type;
+   larger ones are a compile error. */
 #ifndef _STDATOMIC_H
 #define _STDATOMIC_H
-
-#define _Atomic volatile
 
 typedef enum memory_order {
     memory_order_relaxed = __ATOMIC_RELAXED,
@@ -75,28 +70,30 @@ typedef _Atomic __UINTMAX_TYPE__   atomic_uintmax_t;
 #define atomic_is_lock_free(obj) __atomic_is_lock_free(sizeof(*(obj)), (obj))
 
 /* Values go through an object of the type that obj points to, so that every
-   type of a supported size is handled, not only the integers and pointers. */
+   type of a supported size is handled, not only the integers and pointers.
+   That object is not atomic: the comma makes the operand of __typeof__ a
+   value, which has no qualifiers (gcc's header does the same). */
 #define atomic_store_explicit(obj, val, mo) \
-    ({ __typeof__(*(obj)) __atomic_v = (val); __atomic_store((obj), &__atomic_v, (mo)); })
+    ({ __typeof__((void)0, *(obj)) __atomic_v = (val); __atomic_store((obj), &__atomic_v, (mo)); })
 #define atomic_store(obj, val) atomic_store_explicit(obj, val, __ATOMIC_SEQ_CST)
 #define atomic_init(obj, val)  atomic_store_explicit(obj, val, __ATOMIC_RELAXED)
 
 #define atomic_load_explicit(obj, mo) \
-    ({ __typeof__(*(obj)) __atomic_r; __atomic_load((obj), &__atomic_r, (mo)); __atomic_r; })
+    ({ __typeof__((void)0, *(obj)) __atomic_r; __atomic_load((obj), &__atomic_r, (mo)); __atomic_r; })
 #define atomic_load(obj) atomic_load_explicit(obj, __ATOMIC_SEQ_CST)
 
 #define atomic_exchange_explicit(obj, val, mo) \
-    ({ __typeof__(*(obj)) __atomic_v = (val), __atomic_r; \
+    ({ __typeof__((void)0, *(obj)) __atomic_v = (val), __atomic_r; \
        __atomic_exchange((obj), &__atomic_v, &__atomic_r, (mo)); __atomic_r; })
 #define atomic_exchange(obj, val) atomic_exchange_explicit(obj, val, __ATOMIC_SEQ_CST)
 
 #define atomic_compare_exchange_strong_explicit(obj, exp, des, suc, fail) \
-    ({ __typeof__(*(obj)) __atomic_v = (des); \
+    ({ __typeof__((void)0, *(obj)) __atomic_v = (des); \
        __atomic_compare_exchange((obj), (exp), &__atomic_v, 0, (suc), (fail)); })
 #define atomic_compare_exchange_strong(obj, exp, des) \
     atomic_compare_exchange_strong_explicit(obj, exp, des, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
 #define atomic_compare_exchange_weak_explicit(obj, exp, des, suc, fail) \
-    ({ __typeof__(*(obj)) __atomic_v = (des); \
+    ({ __typeof__((void)0, *(obj)) __atomic_v = (des); \
        __atomic_compare_exchange((obj), (exp), &__atomic_v, 1, (suc), (fail)); })
 #define atomic_compare_exchange_weak(obj, exp, des) \
     atomic_compare_exchange_weak_explicit(obj, exp, des, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
@@ -112,11 +109,21 @@ typedef _Atomic __UINTMAX_TYPE__   atomic_uintmax_t;
 #define atomic_fetch_xor(obj, val) __atomic_fetch_xor((obj), (val), __ATOMIC_SEQ_CST)
 #define atomic_fetch_and(obj, val) __atomic_fetch_and((obj), (val), __ATOMIC_SEQ_CST)
 
+/* The six operations that C11 makes functions are declared as in gcc's
+   header, so that a program can name one without calling it (a call is the
+   macro). Their definitions are libatomic's, which gaston does not provide:
+   a program that uses the address of one does not link. */
+extern void atomic_thread_fence(memory_order);
 #define atomic_thread_fence(mo) __atomic_thread_fence(mo)
+extern void atomic_signal_fence(memory_order);
 #define atomic_signal_fence(mo) __atomic_signal_fence(mo)
 
 typedef _Atomic struct { _Bool __val; } atomic_flag;
 #define ATOMIC_FLAG_INIT { 0 }
+extern _Bool atomic_flag_test_and_set(volatile atomic_flag *);
+extern _Bool atomic_flag_test_and_set_explicit(volatile atomic_flag *, memory_order);
+extern void atomic_flag_clear(volatile atomic_flag *);
+extern void atomic_flag_clear_explicit(volatile atomic_flag *, memory_order);
 #define atomic_flag_test_and_set_explicit(obj, mo) __atomic_test_and_set((obj), (mo))
 #define atomic_flag_test_and_set(obj)              __atomic_test_and_set((obj), __ATOMIC_SEQ_CST)
 #define atomic_flag_clear_explicit(obj, mo)        __atomic_clear((obj), (mo))

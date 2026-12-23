@@ -103,5 +103,16 @@ int main(void)
 		atomic_is_lock_free(&small), atomic_is_lock_free(&ratio), ATOMIC_INT_LOCK_FREE, ATOMIC_POINTER_LOCK_FREE,
 		ATOMIC_BOOL_LOCK_FREE, ATOMIC_LLONG_LOCK_FREE);
 	printf(" %d %d %d\n", (int)sizeof(atomic_flag), (int)sizeof(memory_order), kill_dependency(e) + 1);
+
+	/* The six that are also functions: a name that is not followed by a
+	   parenthesis is the function, here in operands that are not evaluated
+	   (the definitions are libatomic's). */
+	printf("functions %d %d %d %d %d %d\n",
+		_Generic(&atomic_thread_fence, void (*)(memory_order): 1, default: 0),
+		_Generic(atomic_signal_fence, void (*)(memory_order): 1, default: 0),
+		_Generic(&atomic_flag_test_and_set, _Bool (*)(volatile atomic_flag *): 1, default: 0),
+		_Generic(atomic_flag_test_and_set_explicit, _Bool (*)(volatile atomic_flag *, memory_order): 1, default: 0),
+		_Generic(&atomic_flag_clear, void (*)(volatile atomic_flag *): 1, default: 0),
+		(int)(sizeof(&atomic_flag_clear_explicit) == sizeof(void *)));
 	return 0;
 }

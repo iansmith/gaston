@@ -52,6 +52,7 @@ type CType struct {
 	Const        bool      // const-qualified; never set on an array, whose elements are const instead
 	Volatile     bool      // the same for volatile
 	Restrict     bool      // and restrict
+	Atomic       bool      // and _Atomic, which makes another type of it (atomictype.go)
 	Alt          bool      // the other type with this representation: long long (Kind is TypeLong or TypeUnsignedLong), or long double as TypeDouble
 }
 

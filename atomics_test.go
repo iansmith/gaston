@@ -69,12 +69,15 @@ func gccOutput(t *testing.T, src string, flags ...string) string {
 func TestAtomicBuiltins(t *testing.T) {
 	requireInterop(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"values", "stdatomic"} {
+	for _, name := range []string{"values", "stdatomic", "atomic_ops", "atomic_layout", "atomic_complex", "atomic_generic", "atomic_gnu", "atomic_oldc"} {
+		// Not in parallel: a program written while another subtest starts
+		// gcc can fail to start ("text file busy").
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			dir := t.TempDir()
 			src, obj, bin := "testdata/atomics/"+name+".c", filepath.Join(dir, "p.o"), filepath.Join(dir, "p")
-			want := gccOutput(t, src)
+			// gcc calls libatomic to keep the floating-point exception flags
+			// of a compound assignment that it has to repeat.
+			want := gccOutput(t, src, "-latomic")
 			if err := compileObjPath(src, obj, []string{"third-party/picolibc/output/include"}); err != nil {
 				t.Fatal(err)
 			}
@@ -88,24 +91,33 @@ func TestAtomicBuiltins(t *testing.T) {
 	}
 }
 
-// TestAtomicThreads: eight threads of a program linked with musl add to,
-// exchange and compare-and-swap shared objects of 1, 2, 4 and 8 bytes and
-// take locks made of the builtins. Every total is exact, and equal to that of
-// gcc's program.
+// TestAtomicThreads: eight threads of a program linked with musl work on
+// shared objects of 1, 2, 4 and 8 bytes. In threads.c they use the builtins
+// and <stdatomic.h>: adding, exchanging, compare-and-swap loops and locks. In
+// atomic_threads.c the objects are _Atomic and the threads use ++, --, the
+// compound assignments and assignment. Every total is exact, and equal to
+// that of gcc's program.
 func TestAtomicThreads(t *testing.T) {
 	requireInterop(t)
-	const src = "testdata/atomics/threads.c"
-	// The program includes <stdatomic.h>, which musl does not have: it is the
-	// compiler's, on the include path of every program for musl.
-	bin := linkMusl(t, compileForMusl(t, src))
-	want := gccOutput(t, src, "-pthread")
-	if !strings.Contains(want, "sync 160000 atomic 480000 narrow 0 44288\n") || !strings.Contains(want, "torn 0\n") {
-		t.Fatalf("gcc's program prints\n%s", want)
-	}
-	for round := 0; round < 3; round++ {
-		if got := runOutput(t, bin); got != want {
-			t.Fatalf("round %d: got\n%swant\n%s", round, got, want)
-		}
+	for name, total := range map[string]string{
+		"threads":        "sync 160000 atomic 480000 narrow 0 44288\n",
+		"atomic_threads": "widths 0 21248 320000 -320000 560000\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := "testdata/atomics/" + name + ".c"
+			// The programs include <stdatomic.h>, which musl does not have: it is
+			// the compiler's, on the include path of every program for musl.
+			bin := linkMusl(t, compileForMusl(t, src))
+			want := gccOutput(t, src, "-pthread", "-latomic")
+			if !strings.Contains(want, total) || !strings.Contains(want, "torn 0\n") {
+				t.Fatalf("gcc's program prints\n%s", want)
+			}
+			for round := 0; round < 3; round++ {
+				if got := runOutput(t, bin); got != want {
+					t.Fatalf("round %d: got\n%swant\n%s", round, got, want)
+				}
+			}
+		})
 	}
 }
 

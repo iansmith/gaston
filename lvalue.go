@@ -200,6 +200,8 @@ func (g *irGen) lvalAddr(lv lval) IRAddr {
 func (g *irGen) loadLVal(lv lval) IRAddr {
 	kind := lv.ct.Kind
 	switch {
+	case lv.ct.Atomic:
+		return g.atomicLoad(lv)
 	case lv.direct.Kind != AddrNone:
 		return lv.direct
 	case lv.bf != nil:
@@ -237,6 +239,8 @@ func (g *irGen) storeMem(base IRAddr, off int, kind TypeKind, val IRAddr) {
 func (g *irGen) storeLVal(lv lval, val IRAddr) IRAddr {
 	kind := lv.ct.Kind
 	switch {
+	case lv.ct.Atomic:
+		return g.atomicStore(lv, val)
 	case kind == TypeStruct:
 		dst := g.lvalAddr(lv)
 		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: val, Src2: constAddr(g.sizeof(lv.ct))})

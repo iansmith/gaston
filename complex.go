@@ -284,8 +284,9 @@ func (st *symTable) complexUnary(n *Node, errs *[]string) (t TypeKind, done bool
 	}
 	switch {
 	case isComplexCT(ct):
-		// A member of the struct, and an lvalue if the operand is one.
-		part := qualified(complexPart(ct.Tag), ct.quals())
+		// A member of the struct, and an lvalue if the operand is one. A part
+		// of an atomic object is not atomic, as in gcc.
+		part := qualified(complexPart(ct.Tag), ct.quals()&^qualAtomic)
 		*n = Node{Kind: KindFieldAccess, Op: ".", Name: n.Op, Pos: n.Pos, Children: []*Node{e}}
 		return setType(n, part), true
 	case !isArithCT(ct):
@@ -711,14 +712,25 @@ func (g *irGen) complexArith(op, tag string, a, b complexOperand) IRAddr {
 // genComplexUpdate is genUpdate for "lv op= val" where either side is complex,
 // and for ++ and -- of a complex object.
 func (g *irGen) genComplexUpdate(lv lval, lhs *Node, op string, val IRAddr, rhs *Node, post bool) IRAddr {
-	ct := commonComplex(decay(typeOf(lhs)), decay(typeOf(rhs)))
-	kind := complexPart(ct.Tag).Kind
 	old := g.loadLVal(lv)
 	if post {
 		// The value must survive the store.
 		re, im := g.complexParts(old, lhs.StructTag)
 		old = g.newComplex(lhs.StructTag, re, im)
 	}
+	res := g.storeLVal(lv, g.complexUpdated(old, lhs, op, val, rhs))
+	if post {
+		return old
+	}
+	return res
+}
+
+// complexUpdated returns "old op val" in the type of lhs, where old is a value
+// of that type, rhs the node val came from, and either type is complex. An
+// atomic object gets its new value from here too (atomictype.go).
+func (g *irGen) complexUpdated(old IRAddr, lhs *Node, op string, val IRAddr, rhs *Node) IRAddr {
+	ct := commonComplex(decay(typeOf(lhs)), decay(typeOf(rhs)))
+	kind := complexPart(ct.Tag).Kind
 	a, b := g.complexOperandOf(old, lhs, kind), g.complexOperandOf(val, rhs, kind)
 	if op == "+" && b.real {
 		// "z += x" adds as "x + z" with x not named does, as gcc's does.
@@ -735,10 +747,6 @@ func (g *irGen) genComplexUpdate(lv lval, lhs *Node, op string, val IRAddr, rhs 
 		to := complexPart(lhs.StructTag).Kind
 		re, im := g.complexParts(res, ct.Tag)
 		res = g.newComplex(lhs.StructTag, g.convert(re, kind, to), g.convert(im, kind, to))
-	}
-	res = g.storeLVal(lv, res)
-	if post {
-		return old
 	}
 	return res
 }
