@@ -478,3 +478,15 @@ func TestDefaultJobs(t *testing.T) {
 		}
 	}
 }
+
+func TestGastonArgs(t *testing.T) {
+	g := &gnuLink{
+		Start: []string{"-Wl,-u,_start", "/r/Scrt1.o", "/r/crti.o", "/g/crtbeginS.o"},
+		Group: []string{"/r/libc.a", "/p/" + primLibName},
+		End:   []string{"/g/crtendS.o", "/r/crtn.o"},
+	}
+	got := strings.Join(g.gastonArgs("x.exe", "/g/libgcc.a", []string{"x.o", "libtest.a"}), " ")
+	if want := "-musl -link -o x.exe /r/Scrt1.o /g/crtbeginS.o x.o libtest.a /r/libc.a /g/libgcc.a /g/crtendS.o"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

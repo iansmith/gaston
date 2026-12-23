@@ -97,7 +97,7 @@ func TestLinkInputErrors(t *testing.T) {
 		want string
 	}{
 		{"machine", func(e *objEditor) { le.PutUint16(e.raw[18:], uint16(elf.EM_X86_64)) }, "is for another machine (EM_X86_64"},
-		{"text relocation", func(e *objEditor) { le.PutUint32(e.rela(".text")[8:], 275) }, "in.o: unsupported relocation type R_AARCH64_ADR_PREL_PG_HI21 against '"},
+		{"text relocation", func(e *objEditor) { le.PutUint32(e.rela(".text")[8:], 274) }, "in.o: unsupported relocation type R_AARCH64_ADR_PREL_LO21 against '"},
 		{"data relocation", func(e *objEditor) { le.PutUint32(e.rela(".data")[8:], 258) }, "in.o: unsupported relocation type R_AARCH64_ABS32 against 'data' in .rela.data"},
 		{"unknown relocation", func(e *objEditor) { le.PutUint32(e.rela(".data")[8:], 9999) }, "unsupported relocation type 9999 against 'data'"},
 		{"unaligned relocation", func(e *objEditor) { e.rela(".text")[0] |= 2 }, "relocation at offset"},

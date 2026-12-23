@@ -1,0 +1,146 @@
+// linkreloc.go — the relocations of code.
+//
+// These are the types that gaston and gcc emit for static programs (AAELF64).
+// Two groups are relaxed, because a static program knows every address:
+//
+//   - Loads of an address from the global offset table (GOT) compute the address
+//     instead, so there is no GOT. The two are the same instructions but for the
+//     last: "adrp x0, page; ldr x0, [x0, slot]" becomes "adrp; add". That needs
+//     the symbol within 4 GiB of the code, like all other data gcc refers to.
+//   - The initial-exec model of thread-local storage, which loads the offset from
+//     the thread pointer from the GOT, becomes the local-exec model, as in GNU ld.
+package main
+
+import "fmt"
+
+// The names are elf.R_AARCH64's.
+const (
+	rAArch64Prel32           = 261 // R_AARCH64_PREL32
+	rAArch64AdrPrelPgHi21    = 275 // R_AARCH64_ADR_PREL_PG_HI21
+	rAArch64AdrPrelPgHi21NC  = 276 // R_AARCH64_ADR_PREL_PG_HI21_NC
+	rAArch64AddAbsLo12NC     = 277 // R_AARCH64_ADD_ABS_LO12_NC
+	rAArch64Ldst8AbsLo12NC   = 278 // R_AARCH64_LDST8_ABS_LO12_NC
+	rAArch64TstBr14          = 279 // R_AARCH64_TSTBR14
+	rAArch64CondBr19         = 280 // R_AARCH64_CONDBR19
+	rAArch64Jump26           = 282 // R_AARCH64_JUMP26
+	rAArch64Ldst16AbsLo12NC  = 284 // R_AARCH64_LDST16_ABS_LO12_NC
+	rAArch64Ldst32AbsLo12NC  = 285 // R_AARCH64_LDST32_ABS_LO12_NC
+	rAArch64Ldst64AbsLo12NC  = 286 // R_AARCH64_LDST64_ABS_LO12_NC
+	rAArch64Ldst128AbsLo12NC = 299 // R_AARCH64_LDST128_ABS_LO12_NC
+	rAArch64AdrGotPage       = 311 // R_AARCH64_ADR_GOT_PAGE
+	rAArch64Ld64GotLo12NC    = 312 // R_AARCH64_LD64_GOT_LO12_NC
+	rAArch64TLSIEAdrPage21   = 541 // R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21
+	rAArch64TLSIELd64Lo12NC  = 542 // R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC
+)
+
+// isTPRel reports whether a relocation wants the distance of its symbol from
+// the thread pointer.
+func isTPRel(rtype uint32) bool {
+	switch rtype {
+	case rAArch64TLSLEAddHi12, rAArch64TLSLEAddLo12NC, rAArch64TLSIEAdrPage21, rAArch64TLSIELd64Lo12NC:
+		return true
+	}
+	return false
+}
+
+// isInsnReloc reports whether relocInsn applies relocations of a type.
+func isInsnReloc(rtype uint32) bool {
+	switch rtype {
+	case rAArch64AdrPrelPgHi21, rAArch64AdrPrelPgHi21NC, rAArch64AddAbsLo12NC,
+		rAArch64Ldst8AbsLo12NC, rAArch64Ldst16AbsLo12NC, rAArch64Ldst32AbsLo12NC,
+		rAArch64Ldst64AbsLo12NC, rAArch64Ldst128AbsLo12NC,
+		rAArch64TstBr14, rAArch64CondBr19, rAArch64Jump26, rAArch64Call26,
+		rAArch64AdrGotPage, rAArch64Ld64GotLo12NC:
+		return true
+	}
+	return isTPRel(rtype)
+}
+
+// relocInsn applies a relocation to the instruction insn at the address place.
+// target is S + A, the address that the relocation refers to, or its distance
+// from the thread pointer if isTPRel.
+func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
+	// expect guards the relaxations, which replace the whole instruction.
+	expect := func(mask, op uint32, what string) error {
+		if insn&mask != op {
+			return fmt.Errorf("%s relocates the instruction %#08x, which is no %s", relocName(rtype), insn, what)
+		}
+		return nil
+	}
+	// branch puts the distance to target into a field of the given width.
+	branch := func(width, shift int) (uint32, error) {
+		d := int64(target - place)
+		if d%4 != 0 {
+			return 0, fmt.Errorf("the target of a branch is not aligned (%#x)", target)
+		}
+		if limit := int64(1) << (width + 1); d < -limit || d >= limit {
+			return 0, fmt.Errorf("a branch is out of range (%d bytes)", d)
+		}
+		mask := uint32(1)<<width - 1
+		return insn&^(mask<<shift) | uint32(d>>2)&mask<<shift, nil
+	}
+	lo12 := func(scale int) (uint32, error) {
+		if target&(1<<scale-1) != 0 {
+			return 0, fmt.Errorf("the address %#x of a %d-byte access is not aligned", target, 1<<scale)
+		}
+		return insn&^(0xfff<<10) | uint32(target&0xfff)>>scale<<10, nil
+	}
+
+	switch rtype {
+	case rAArch64Call26, rAArch64Jump26:
+		return branch(26, 0)
+	case rAArch64CondBr19:
+		return branch(19, 5)
+	case rAArch64TstBr14:
+		return branch(14, 5)
+
+	case rAArch64AdrPrelPgHi21, rAArch64AdrPrelPgHi21NC, rAArch64AdrGotPage:
+		if err := expect(0x9f000000, 0x90000000, "ADRP"); err != nil {
+			return 0, err
+		}
+		pages := int64(target&^0xfff-place&^0xfff) >> 12
+		if (pages < -1<<20 || pages >= 1<<20) && rtype != rAArch64AdrPrelPgHi21NC {
+			return 0, fmt.Errorf("the address %#x is out of range of %#x (4 GiB)", target, place)
+		}
+		p := uint32(pages)
+		return insn&0x9f00001f | p&3<<29 | p>>2&0x7ffff<<5, nil
+
+	case rAArch64AddAbsLo12NC, rAArch64Ldst8AbsLo12NC:
+		return lo12(0)
+	case rAArch64Ldst16AbsLo12NC:
+		return lo12(1)
+	case rAArch64Ldst32AbsLo12NC:
+		return lo12(2)
+	case rAArch64Ldst64AbsLo12NC:
+		return lo12(3)
+	case rAArch64Ldst128AbsLo12NC:
+		return lo12(4)
+	case rAArch64Ld64GotLo12NC:
+		if err := expect(0xffc00000, 0xf9400000, "64-bit load"); err != nil {
+			return 0, err
+		}
+		insn = 0x91000000 | insn&0x3ff // ADD Xt, Xn, #lo12
+		return lo12(0)
+
+	case rAArch64TLSLEAddHi12, rAArch64TLSLEAddLo12NC:
+		return patchTPRel(insn, rtype, target)
+	case rAArch64TLSIEAdrPage21:
+		if err := expect(0x9f000000, 0x90000000, "ADRP"); err != nil {
+			return 0, err
+		}
+		if target >= 1<<32 {
+			return 0, fmt.Errorf("offset %d from the thread pointer is out of range", target)
+		}
+		return 0xd2a00000 | uint32(target>>16)<<5 | insn&31, nil // MOVZ Xd, #hi16, LSL #16
+	case rAArch64TLSIELd64Lo12NC:
+		if err := expect(0xffc00000, 0xf9400000, "64-bit load"); err != nil {
+			return 0, err
+		}
+		if insn&31 != insn>>5&31 {
+			// MOVK completes the register that the MOVZ set.
+			return 0, fmt.Errorf("%s loads into X%d from X%d, not the same register", relocName(rtype), insn&31, insn>>5&31)
+		}
+		return 0xf2800000 | uint32(target&0xffff)<<5 | insn&31, nil // MOVK Xd, #lo16
+	}
+	return 0, fmt.Errorf("unsupported relocation type %s", relocName(rtype))
+}

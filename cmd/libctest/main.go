@@ -8,6 +8,7 @@
 //	go run ./cmd/libctest -mode hybrid           # both cross-checks, GNU ld links
 //	go run ./cmd/libctest -mode gcc-tests        # gcc's tests on gaston's library
 //	go run ./cmd/libctest -mode gcc-libc         # gaston's tests on gcc's library
+//	go run ./cmd/libctest -mode hybrid -ld gaston    # the same, gaston links
 //	go run ./cmd/libctest -check                 # one gcc object never breaks a test
 //	go run ./cmd/libctest -bisect functional/x   # which gaston objects break x
 //
@@ -39,10 +40,10 @@ import (
 )
 
 type options struct {
-	root, mode, bisect, checkTests string
-	jobs                           int
-	timeout                        time.Duration
-	noBuild, update, check         bool
+	root, mode, ld, bisect, checkTests string
+	jobs                               int
+	timeout                            time.Duration
+	noBuild, update, check             bool
 }
 
 func main() {
@@ -55,6 +56,7 @@ func main() {
 	var o options
 	flag.StringVar(&o.root, "root", ".", "repository `directory`")
 	flag.StringVar(&o.mode, "mode", modePure, "pure, gcc-tests, gcc-libc, or hybrid for the last two")
+	flag.StringVar(&o.ld, "ld", "gnu", "the `linker` of the hybrid modes: gnu or gaston")
 	flag.StringVar(&o.bisect, "bisect", "", "find the gaston objects of the library and of this `test` that break it")
 	flag.IntVar(&o.jobs, "j", 0, "parallel builds and tests (default: the CPU count, a quarter of it on a loaded host)")
 	flag.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit for one test")
@@ -251,10 +253,11 @@ func (w *workspace) newSession(mode, sub string, units bool) (*session, error) {
 		return nil, err
 	}
 	cc := ccConfig{
-		Gaston:  w.gaston,
-		Timeout: time.Minute,
-		CRT1:    filepath.Join(w.musl, "crt1.o"),
-		Libmusl: filepath.Join(w.musl, "libmusl.a"),
+		Gaston:   w.gaston,
+		GastonLD: w.o.ld == "gaston",
+		Timeout:  time.Minute,
+		CRT1:     filepath.Join(w.musl, "crt1.o"),
+		Libmusl:  filepath.Join(w.musl, "libmusl.a"),
 		Flags: muslsrc.UserFlags(filepath.Join(w.root, "musl"),
 			filepath.Join(w.root, "third-party", "musl", "overlay")),
 	}
@@ -292,6 +295,12 @@ func run(o options, stdout io.Writer) (bool, error) {
 		modes = []string{modeGCCTests, modeGCCLibc}
 	default:
 		return false, fmt.Errorf("unknown mode %q", o.mode)
+	}
+	switch {
+	case o.ld != "gnu" && o.ld != "gaston":
+		return false, fmt.Errorf("unknown linker %q", o.ld)
+	case o.ld == "gaston" && (o.mode == modePure || o.bisect != "" || o.check || o.update):
+		return false, errors.New("-ld gaston is for a run of the hybrid modes, whose baselines are GNU ld's")
 	}
 	what := o.mode
 	switch {

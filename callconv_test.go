@@ -24,10 +24,9 @@ func abiGaston() abiCC {
 	return abiCC{"gaston", func(src, obj string) error { return compileObjPath(src, obj, nil, "GASTON") }}
 }
 
-// abiGcc compiles with gcc. gaston's linker applies only ABS64 and branch
-// relocations: the large code model reaches data through absolute literal
-// pools, loaded PC-relative, instead of ADRP, and without sibling-call optimisation every call is
-// a BL.
+// abiGcc compiles with gcc in the large code model, which reaches data through
+// absolute literal pools, as gaston's own code does. link_reloc_test.go has gcc's
+// normal code.
 func abiGcc(opt string) abiCC {
 	return abiCC{"gcc" + opt, func(src, obj string) error {
 		out, err := exec.Command("gcc", "-c", opt, "-w", "-ffreestanding", "-fno-builtin",
