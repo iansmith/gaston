@@ -113,14 +113,14 @@ func buildTentativeArchive(t *testing.T, name string, srcs ...string) string {
 	t.Helper()
 	var objs []string
 	for _, src := range srcs {
-		obj := fmt.Sprintf("/tmp/gaston-test-%s-%s.o", name, src)
+		obj := fmt.Sprintf(testTmp+"/gaston-test-%s-%s.o", name, src)
 		objs = append(objs, obj)
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath("testdata/"+src+".c", obj, nil); err != nil {
 			t.Fatalf("compile %s: %v", src, err)
 		}
 	}
-	arPath := fmt.Sprintf("/tmp/gaston-test-%s.a", name)
+	arPath := fmt.Sprintf(testTmp+"/gaston-test-%s.a", name)
 	t.Cleanup(func() { os.Remove(arPath) })
 	if err := archiveCreate(arPath, objs); err != nil {
 		t.Fatalf("archive: %v", err)
@@ -179,7 +179,7 @@ func runTentativeProgWithLibs(t *testing.T, name string, srcs []string, extraLib
 
 	var objs []string
 	for _, src := range srcs {
-		obj := fmt.Sprintf("/tmp/gaston-test-%s-%s.o", name, src)
+		obj := fmt.Sprintf(testTmp+"/gaston-test-%s-%s.o", name, src)
 		objs = append(objs, obj)
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath("testdata/"+src+".c", obj, nil); err != nil {
@@ -190,7 +190,7 @@ func runTentativeProgWithLibs(t *testing.T, name string, srcs []string, extraLib
 	inputs := append(objs, extraLibs...)
 	inputs = append(inputs, libPath)
 
-	binPath := "/tmp/gaston-test-" + name
+	binPath := testTmp + "/gaston-test-" + name
 	t.Cleanup(func() { os.Remove(binPath) })
 	if err := link(binPath, inputs); err != nil {
 		t.Fatalf("link: %v", err)

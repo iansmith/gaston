@@ -24,7 +24,7 @@ func runTentativeProg(t *testing.T, name string, srcs ...string) string {
 
 	var objs []string
 	for _, src := range srcs {
-		obj := fmt.Sprintf("/tmp/gaston-test-%s-%s.o", name, src)
+		obj := fmt.Sprintf(testTmp+"/gaston-test-%s-%s.o", name, src)
 		objs = append(objs, obj)
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath("testdata/"+src+".c", obj, nil); err != nil {
@@ -32,7 +32,7 @@ func runTentativeProg(t *testing.T, name string, srcs ...string) string {
 		}
 	}
 
-	binPath := "/tmp/gaston-test-" + name
+	binPath := testTmp + "/gaston-test-" + name
 	t.Cleanup(func() { os.Remove(binPath) })
 	if err := link(binPath, append(objs, libPath)); err != nil {
 		t.Fatalf("link: %v", err)

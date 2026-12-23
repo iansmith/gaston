@@ -644,7 +644,7 @@ func TestSepCompile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var objPaths []string
 			for _, f := range tt.files {
-				obj := fmt.Sprintf("/tmp/gaston-test-%s-%s.o", tt.name, f)
+				obj := fmt.Sprintf(testTmp+"/gaston-test-%s-%s.o", tt.name, f)
 				objPaths = append(objPaths, obj)
 				t.Cleanup(func() { os.Remove(obj) })
 				if err := compileObj(f, obj); err != nil {
@@ -652,7 +652,7 @@ func TestSepCompile(t *testing.T) {
 				}
 			}
 
-			binPath := fmt.Sprintf("/tmp/gaston-test-%s", tt.name)
+			binPath := fmt.Sprintf(testTmp+"/gaston-test-%s", tt.name)
 			t.Cleanup(func() { os.Remove(binPath) })
 			if err := link(binPath, append(objPaths, libPath)); err != nil {
 				t.Fatalf("link: %v", err)
@@ -788,7 +788,7 @@ func TestLibmCompile(t *testing.T) {
 			continue
 		}
 		src := "libm/math/" + e.Name()
-		obj := fmt.Sprintf("/tmp/libm-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/libm-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths); err != nil {
 			t.Errorf("compile %s: %v", e.Name(), err)
@@ -804,7 +804,7 @@ func TestLibmCompile(t *testing.T) {
 		t.Fatal("libm/math contains no .c files")
 	}
 
-	libPath := "/tmp/libm.a"
+	libPath := testTmp + "/libm.a"
 	t.Cleanup(func() { os.Remove(libPath) })
 	if err := archiveCreate(libPath, objPaths); err != nil {
 		t.Fatalf("archive libm.a: %v", err)
@@ -895,7 +895,7 @@ func TestLibmCommonCompile(t *testing.T) {
 			continue
 		}
 		src := "libm/common/" + e.Name()
-		obj := fmt.Sprintf("/tmp/libm-common-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/libm-common-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -955,7 +955,7 @@ func TestTinystdioCompile(t *testing.T) {
 			continue
 		}
 		src := tsdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/tinystdio-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/tinystdio-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		var defines []string
 		if tinystdioPosixIO[e.Name()] {
@@ -993,14 +993,14 @@ func TestLibc(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Compile the main program with the libc include path.
 			mainSrc := fmt.Sprintf("testdata/%s.c", tt.name)
-			mainObj := fmt.Sprintf("/tmp/gaston-test-%s.o", tt.name)
+			mainObj := fmt.Sprintf(testTmp+"/gaston-test-%s.o", tt.name)
 			t.Cleanup(func() { os.Remove(mainObj) })
 			if err := compileObjPath(mainSrc, mainObj, includePaths); err != nil {
 				t.Fatalf("compile %s: %v", tt.name, err)
 			}
 
 			// Link: main.o + libgastonc.a → binary (lazy linking).
-			binPath := fmt.Sprintf("/tmp/gaston-test-%s", tt.name)
+			binPath := fmt.Sprintf(testTmp+"/gaston-test-%s", tt.name)
 			t.Cleanup(func() { os.Remove(binPath) })
 			if err := link(binPath, []string{mainObj, libPath}); err != nil {
 				t.Fatalf("link: %v", err)
@@ -1127,7 +1127,7 @@ func TestTimeCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/time-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/time-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1181,7 +1181,7 @@ func TestStringCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/string-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/string-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1231,7 +1231,7 @@ func TestCtypeCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/ctype-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/ctype-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1282,7 +1282,7 @@ func TestSearchCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/search-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/search-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1322,7 +1322,7 @@ func TestMiscCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/misc-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/misc-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1360,7 +1360,7 @@ func TestArgzCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/argz-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/argz-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1409,7 +1409,7 @@ func TestStdlibCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/stdlib-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/stdlib-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1458,7 +1458,7 @@ func TestLocaleCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/locale-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/locale-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1510,7 +1510,7 @@ func TestPosixCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/posix-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/posix-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1559,7 +1559,7 @@ func TestSignalCompile(t *testing.T) {
 			continue
 		}
 		src := tdir + "/" + e.Name()
-		obj := fmt.Sprintf("/tmp/signal-%s.o", strings.TrimSuffix(e.Name(), ".c"))
+		obj := fmt.Sprintf(testTmp+"/signal-%s.o", strings.TrimSuffix(e.Name(), ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths, defines...); err != nil {
 			t.Logf("FAIL %s: %v", e.Name(), err)
@@ -1586,14 +1586,14 @@ func TestDockerRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Compile to object file.
 			mainSrc := fmt.Sprintf("testdata/%s.c", tt.name)
-			mainObj := fmt.Sprintf("/tmp/gaston-test-%s.o", tt.name)
+			mainObj := fmt.Sprintf(testTmp+"/gaston-test-%s.o", tt.name)
 			t.Cleanup(func() { os.Remove(mainObj) })
 			if err := compileObjPath(mainSrc, mainObj, nil); err != nil {
 				t.Fatalf("compile: %v", err)
 			}
 
 			// Link: main.o + libgastonc.a → binary.
-			binPath := fmt.Sprintf("/tmp/gaston-test-%s", tt.name)
+			binPath := fmt.Sprintf(testTmp+"/gaston-test-%s", tt.name)
 			t.Cleanup(func() { os.Remove(binPath) })
 			if err := link(binPath, []string{mainObj, libPath}); err != nil {
 				t.Fatalf("link: %v", err)
@@ -1641,7 +1641,7 @@ func TestTinystdioRun(t *testing.T) {
 	var tsObjs []string
 	for _, f := range tsFiles {
 		src := tsdir + "/" + f
-		obj := fmt.Sprintf("/tmp/gaston-ts-%s.o", strings.TrimSuffix(f, ".c"))
+		obj := fmt.Sprintf(testTmp+"/gaston-ts-%s.o", strings.TrimSuffix(f, ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, includePaths,
 			"__PICOLIBC__=1", "TINY_STDIO=1", "FORMAT_DEFAULT_DOUBLE=1"); err != nil {
@@ -1654,7 +1654,7 @@ func TestTinystdioRun(t *testing.T) {
 	stringDir := "picolibc/libc/string"
 	for _, f := range []string{"strcmp.c", "strlen.c"} {
 		src := stringDir + "/" + f
-		obj := fmt.Sprintf("/tmp/gaston-ts-str-%s.o", strings.TrimSuffix(f, ".c"))
+		obj := fmt.Sprintf(testTmp+"/gaston-ts-str-%s.o", strings.TrimSuffix(f, ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, stringIncludePaths(),
 			"__SVID_VISIBLE=1", "__POSIX_VISIBLE=1", "__XSI_VISIBLE=1"); err != nil {
@@ -1668,14 +1668,14 @@ func TestTinystdioRun(t *testing.T) {
 
 	// Compile the test program.
 	testSrc := "testdata/tinystdio_snprintf.c"
-	testObj := "/tmp/gaston-ts-test.o"
+	testObj := testTmp + "/gaston-ts-test.o"
 	t.Cleanup(func() { os.Remove(testObj) })
 	if err := compileObjPath(testSrc, testObj, nil); err != nil {
 		t.Fatalf("compile test: %v", err)
 	}
 
 	// Link everything.
-	binPath := "/tmp/gaston-ts-test"
+	binPath := testTmp + "/gaston-ts-test"
 	t.Cleanup(func() { os.Remove(binPath) })
 	linkInputs := append([]string{testObj}, tsObjs...)
 	linkInputs = append(linkInputs, libPath)
@@ -1718,7 +1718,7 @@ func TestPicolibcRun(t *testing.T) {
 	var stringObjs []string
 	for _, f := range stringFuncs {
 		src := stringDir + "/" + f
-		obj := fmt.Sprintf("/tmp/gaston-ptest-%s.o", strings.TrimSuffix(f, ".c"))
+		obj := fmt.Sprintf(testTmp+"/gaston-ptest-%s.o", strings.TrimSuffix(f, ".c"))
 		t.Cleanup(func() { os.Remove(obj) })
 		if err := compileObjPath(src, obj, stringIncludePaths(),
 			"__SVID_VISIBLE=1", "__POSIX_VISIBLE=1", "__XSI_VISIBLE=1"); err != nil {
@@ -1747,13 +1747,13 @@ func TestPicolibcRun(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			src := testDir + "/" + tt.name + ".c"
-			obj := fmt.Sprintf("/tmp/gaston-ptest-%s.o", tt.name)
+			obj := fmt.Sprintf(testTmp+"/gaston-ptest-%s.o", tt.name)
 			t.Cleanup(func() { os.Remove(obj) })
 			if err := compileObjPath(src, obj, testIncludePaths, testDefines...); err != nil {
 				t.Fatalf("compile %s: %v", tt.name, err)
 			}
 
-			binPath := fmt.Sprintf("/tmp/gaston-ptest-%s", tt.name)
+			binPath := fmt.Sprintf(testTmp+"/gaston-ptest-%s", tt.name)
 			t.Cleanup(func() { os.Remove(binPath) })
 			linkInputs := append([]string{obj}, stringObjs...)
 			linkInputs = append(linkInputs, libPath)
@@ -1784,7 +1784,7 @@ func TestPicolibcRun(t *testing.T) {
 // named by its __attribute__((section("..."))) rather than the default .text.
 // This test does not require Docker; it runs entirely on the host.
 func TestAttrSectionELF(t *testing.T) {
-	obj := "/tmp/gaston-test-attr-section-verify.o"
+	obj := testTmp + "/gaston-test-attr-section-verify.o"
 	t.Cleanup(func() { os.Remove(obj) })
 
 	if err := compileObj("attr_section_verify", obj); err != nil {
@@ -1842,7 +1842,7 @@ func TestAttrSectionELF(t *testing.T) {
 // Currently fails: the alias attribute is silently dropped, so "aliased" and
 // "aliased_val" appear as undefined external references rather than aliases.
 func TestAttrAliasELF(t *testing.T) {
-	obj := "/tmp/gaston-test-attr-alias.o"
+	obj := testTmp + "/gaston-test-attr-alias.o"
 	t.Cleanup(func() { os.Remove(obj) })
 
 	if err := compileObj("attr_alias", obj); err != nil {
@@ -1905,7 +1905,7 @@ func TestAttrAliasELF(t *testing.T) {
 // Currently fails: _Alignas is silently dropped, so aligned16/aligned32/bss_aligned
 // land at whatever offset the default layout assigns.
 func TestAlignasGlobalELF(t *testing.T) {
-	obj := "/tmp/gaston-test-alignas-global.o"
+	obj := testTmp + "/gaston-test-alignas-global.o"
 	t.Cleanup(func() { os.Remove(obj) })
 
 	if err := compileObj("alignas_global", obj); err != nil {
@@ -1955,7 +1955,7 @@ func TestAlignasGlobalELF(t *testing.T) {
 // object file contains SHN_UNDEF references to "__builtin_isnan" etc.
 // Once implemented as intrinsics, those undefined symbols must not appear.
 func TestBuiltinFpclassifyELF(t *testing.T) {
-	obj := "/tmp/gaston-test-builtin-fpclassify.o"
+	obj := testTmp + "/gaston-test-builtin-fpclassify.o"
 	t.Cleanup(func() { os.Remove(obj) })
 
 	if err := compileObj("builtin_fpclassify", obj); err != nil {
@@ -2000,7 +2000,7 @@ func TestBuiltinFpclassifyELF(t *testing.T) {
 //     classification macros that expand to __builtin_copysign/__builtin_isnan/
 //     __builtin_isinf intrinsics — none should appear as external calls.
 func TestBuiltinExtrasELF(t *testing.T) {
-	obj := "/tmp/gaston-test-builtin-extras.o"
+	obj := testTmp + "/gaston-test-builtin-extras.o"
 	t.Cleanup(func() { os.Remove(obj) })
 
 	if err := compileObj("builtin_extras", obj); err != nil {
