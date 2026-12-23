@@ -296,7 +296,7 @@ extern int __signbitl(long double);
  * it's builtin fpclassify also raises INVALID for snan, so always use
  * our version for that.
  */
-#if __GNUC_PREREQ(4, 4) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
+#if (__GNUC_PREREQ(4, 4) || defined(__GASTON__)) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
 #define fpclassify(__x)                                                                \
     (__builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, __x))
 #define isfinite(__x)    (__builtin_isfinite(__x))

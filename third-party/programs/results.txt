@@ -1,6 +1,6 @@
 bzip2 PASS
 cjson PASS
-lua COMPILE-FAIL
+lua PASS
 lua-switch PASS
 monocypher PASS
 mujs PASS
