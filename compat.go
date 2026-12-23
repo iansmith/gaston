@@ -175,7 +175,7 @@ func (st *symTable) checkConversion(to *CType, from *Node, what string, errs *[]
 	case toPtr:
 		if isFPType(val.Kind) {
 			st.report(errs, always, "%s of a floating-point value to pointer type", what)
-		} else if !isNullPointerConst(from) {
+		} else if !st.isNullPointerConst(from) {
 			st.report(errs, unlessLoose, "%s of non-pointer to pointer type", what)
 		}
 	case fromPtr && to.Kind != TypeBool:
@@ -189,7 +189,7 @@ func (st *symTable) checkConversion(to *CType, from *Node, what string, errs *[]
 
 func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs *[]string) {
 	tp, vp := pointeeOf(to), pointeeOf(val)
-	if tp == nil || vp == nil || isNullPointerConst(from) {
+	if tp == nil || vp == nil || st.isNullPointerConst(from) {
 		return
 	}
 	lost := elemQuals(vp) &^ elemQuals(tp) &^ qualRestrict
@@ -205,11 +205,7 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 			st.report(errs, ifPedantic, "%s of a pointer to an array with other qualifiers", what)
 		}
 	case sameButSign(tp, vp):
-		sev := ifPedantic
-		if what == "assignment" {
-			sev = unlessLoose // rejected since before the other operations were checked
-		}
-		st.report(errs, sev, "%s of pointers that differ in signedness", what)
+		st.report(errs, ifPedantic, "%s of pointers that differ in signedness", what)
 	case (tp.Kind == TypeIntArray) != (vp.Kind == TypeIntArray) && compatible(unqualified(stripArrays(tp)), unqualified(stripArrays(vp))):
 		// "int a[3], *p = &a;" has the right address.
 		st.report(errs, ifPedantic, "%s of incompatible pointer types: array and element", what)

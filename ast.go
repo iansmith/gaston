@@ -104,21 +104,6 @@ func ctypeEq(a, b *CType) bool {
 	return ctypeEq(a.Pointee, b.Pointee)
 }
 
-// ctypeCharCompatible reports whether two leaf CTypes are compatible for call-site
-// pointer matching, allowing char ↔ unsigned char interchange (GCC -Wpointer-sign).
-func ctypeCharCompatible(a, b *CType) bool {
-	if ctypeEq(a, b) {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	isCharKind := func(k TypeKind) bool {
-		return k == TypeChar || k == TypeUnsignedChar || k == TypeSignedChar
-	}
-	return isCharKind(a.Kind) && isCharKind(b.Kind)
-}
-
 // ctypeIsVoidPtr reports whether a CType represents void* (a single pointer to void).
 func ctypeIsVoidPtr(ct *CType) bool {
 	return ct != nil && ct.Kind == TypeVoid

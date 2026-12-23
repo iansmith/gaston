@@ -55,17 +55,6 @@ type symEntry struct {
 // charPtee is the canonical CType for a char pointee (shared singleton).
 var charPtee = leafCType(TypeChar)
 
-// normalizePtrType converts TypeCharPtr to (TypePtr, charPtee) so that legacy
-// string-literal char* nodes are interchangeable with TypePtr+TypeChar pointee
-// variables in type-compatibility checks. TypeIntArray decays to (TypePtr, ptee)
-// where ptee describes the element. All other types pass through unchanged.
-func normalizePtrType(t TypeKind, ptee *CType) (TypeKind, *CType) {
-	if t == TypeCharPtr {
-		return TypePtr, charPtee
-	}
-	return t, ptee
-}
-
 func newSymTable() *symTable {
 	voidPtee := leafCType(TypeVoid) // pointee for void*
 	st := &symTable{
@@ -692,15 +681,16 @@ func (st *symTable) pointee(e *Node, errs *[]string) *CType {
 }
 
 // isNullPointerConst reports whether n is a null pointer constant: an integer
-// constant 0, possibly cast to void*.
-func isNullPointerConst(n *Node) bool {
-	if n.Kind == KindCast && n.Type == TypePtr && ctypeIsVoidPtr(n.Pointee) {
+// constant expression with the value 0, possibly cast to void* (C11 6.3.2.3p3).
+func (st *symTable) isNullPointerConst(n *Node) bool {
+	if n.Kind == KindCast && n.Type == TypePtr && ctypeIsVoidPtr(n.Pointee) && n.Pointee.quals() == 0 {
 		n = n.Children[0]
 	}
-	for n.Kind == KindCast && !isFPType(n.Type) && !isPtrType(n.Type) {
-		n = n.Children[0]
+	if _, scalar := scalarSize(n.Type); !scalar || isPtrType(n.Type) || isFPType(n.Type) {
+		return false
 	}
-	return n.Kind == KindNum && n.Val == 0
+	v, ok := st.evalConst(n)
+	return ok && !v.isAddr() && v.ival == 0
 }
 
 // checkExpr determines the type of an expression.
@@ -896,8 +886,8 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
 			// C11 §6.5.15p6: a null pointer constant takes the type of the
 			// other arm, and void* absorbs any object pointer type.
-			useElse := !isPtrType(thenCT.Kind) || isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
-				isPtrType(elseCT.Kind) && ctypeIsVoidPtr(elseCT.Pointee) && !isNullPointerConst(els)
+			useElse := !isPtrType(thenCT.Kind) || st.isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
+				isPtrType(elseCT.Kind) && ctypeIsVoidPtr(elseCT.Pointee) && !st.isNullPointerConst(els)
 			ct, other := thenCT, elseCT
 			if useElse {
 				ct, other = elseCT, thenCT

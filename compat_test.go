@@ -9,7 +9,7 @@ import (
 
 // compatDecls are the names that the programs of TestCompatibleTypes use.
 const compatDecls = `
-typedef int I; typedef const int CI; typedef int F(int); typedef int A3[3];
+typedef unsigned wchar; typedef int I; typedef const int CI; typedef int F(int); typedef int A3[3];
 enum e { E0, E1 }; enum e2 { E20 }; enum neg { NEG = -1 };
 struct s { int a; }; struct t { int a; }; union u { int a; };
 int i, *ip, **ipp, a3[3], a33[3][3], (*ap3)[3], f1(int), f0(void), fv(int, ...), (*fp)(int);
@@ -33,6 +33,9 @@ func TestCompatibleTypes(t *testing.T) {
 		{ok, "ip = &i; ip = a3; ip = a33[1]; ap3 = a33; ap3 = &a3; ipp = &ip; fp = f1; fp = &f1; fp = *f1;", false},
 		{ok, "vp = ip; ip = vp; vp = 0; ip = 0; ip = (void *)0; fp = 0; fp = (void *)0; cvp = cip; cvp = vp;", false},
 		{ok, "cip = ip; vip = ip; cvip = cip; cvip = vip; ip = icp; ip = rip; rip = ip; ip = (int *)cip; ccp = \"a\"; cp = \"a\";", false},
+		{ok, "ip = 1 - 1; ip = (char)0; ip = 0L; ip = '\\0'; ip = !1; ip = E0; ip = 1 ? 0 : 0; ip = (void *)(1 - 1);", false},
+		{unlessLoose, "ip = i * 0;", false},
+		{unlessLoose, "ip = (i, 0);", false},
 		{ok, "b = ip; l = d; e = i; i = e; d = i; int x = b; unsigned y = -1;", false},
 		{ok, "long int *x = lp; unsigned long int *y = ulp; long long int *z = llp; int unsigned *w = up;", false},
 		{ok, "up = ep; ep = up; ip = np;", false},
@@ -106,6 +109,22 @@ func TestCompatibleTypes(t *testing.T) {
 		{ifPedantic, "fp = vp;", false},
 		{ifPedantic, "ip = &a3;", false},
 		{ifPedantic, "char *g(void) { return ccp; }", true},
+
+		// arguments: the same rules
+		{ok, "extern void g(int *, const void *, _Bool, int *restrict, ...); g(ip, ip, ip, a3, lp); g(1 - 1, 0L, i, (char)0);", false},
+		{ok, "extern void g(wchar *, char *, int (*)(int), int (*)(), F, A3); g(L\"a\", \"a\", fp, f1, &f1, ip);", false},
+		{unlessLoose, "extern void g(int *); g(lp);", false},
+		{unlessLoose, "extern void g(int *); g(1);", false},
+		{unlessLoose, "extern void g(int); g(ip);", false},
+		{unlessLoose, "extern void g(int, long *, ...); g(1, ip);", false},
+		{unlessLoose, "extern void g(int (*)(void *)); g(f1);", false},
+		{unlessLoose, "extern int (*g)(struct s *); g(tp);", false},
+		{unlessLoose, "struct { void (*g)(int *); } x = {0}; x.g(lp);", false},
+		{always, "extern void g(double); g(ip);", false},
+		{always, "extern void g(int *); g(d);", false},
+		{ifPedantic, "extern void g(char *); g(ccp);", false},
+		{ifPedantic, "extern void g(int *); g(up);", false},
+		{ifPedantic, "up = ip;", false},
 
 		// declarations of one name
 		{ok, "int x; extern int x; int x; int g(int); int g(int y); int g(const int y) { return y; } int g(int);", true},
