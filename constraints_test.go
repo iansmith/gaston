@@ -290,6 +290,9 @@ func TestParameterBounds(t *testing.T) {
 	checkSeverities(t, []sevTest{
 		{ok, "void g(int n, int a[n], int b[n][n + 1], int c[static 3], int d[const 2 * n], char e[sizeof(a)]);", true},
 		{ok, "void g(int n, int a[n], int b[n][n]) { a[0] = b[0][0]; } void h(int a[E1 + 2], int b[sizeof(int)]) { a[0] = b[0]; }", true},
+		{ok, "void g(int k, int a[k = 4], int (*b)[k += 1]); int n = 2; int v[n = 3], w[n *= 2][i = n]; v[0] = w[0][0];", false},
+		{always, "void g(int a[E1 = 4]) { }", true},
+		{always, "int v[3, 4];", false},
 		{always, "void g(int a[-1]);", true},
 		{always, "void g(int a[-1]) { }", true},
 		{always, "void g(int a[E0 - 1][2]);", true},

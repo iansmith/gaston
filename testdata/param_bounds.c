@@ -11,10 +11,11 @@ static int next(void) { return ++calls; }
 static int outer(int k, int a[next()]) { return calls * 10 + k; }
 static int post(int k, int a[k++]) { return k; }
 static int both(int k, int a[next()][next() + 1]) { return calls * 100 + sizeof *a / sizeof **a; }
-static int inner(int k, int (*a)[(k += 2)]) { return k * 10 + sizeof *a / sizeof **a; }
+static int inner(int k, int (*a)[k += 2]) { return k * 10 + sizeof *a / sizeof **a; }
 static int stat(int k, int a[static next()]) { return calls; }
 static int qual(int k, int a[const next()]) { return calls; }
 static int comma(int k, int a[(next(), 3)]) { return calls; }
+static int assign(int k, int a[k = 4], int (*b)[k]) { int c[k += 1]; return sizeof *b / sizeof **b * 10 + sizeof c / sizeof c[0]; }
 static int konst(int k, int a[sizeof(int[3])], char b[sizeof(a)]) { return calls + sizeof(b); }
 
 
@@ -48,6 +49,7 @@ int main(void) {
     printf(" %d\n", konst(1, a[0], (void *)a));
     printf("%d %d %d %d %d\n", hides_enum(5, 0), hides_var(6, 0), hides_both(4, 0, 0), hides_later(1, 2, 0), not_yet(0, 9));
     printf("%d %d %d\n", after(0, 0), n, g);
+    printf("%d\n", assign(1, a[0], 0));
     order1(0, 0, 0);
     order2(0, 0, 0, 0);
     order3(0, 0, 0);

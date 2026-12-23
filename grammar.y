@@ -359,8 +359,8 @@ array_suffix
 	: '[' ']'                                { $$ = derivation{kind: TypeIntArray} }
 	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, star: true} }
 	| '[' array_qualifiers ']'               { $$ = derivation{kind: TypeIntArray, inside: true, quals: qualifiers($2)} }
-	| '[' ternary_expression ']'             { $$ = derivation{kind: TypeIntArray, bound: $2} }
-	| '[' array_qualifiers ternary_expression ']'
+	| '[' expression ']'                     { $$ = derivation{kind: TypeIntArray, bound: $2} }
+	| '[' array_qualifiers expression ']'
 		{ $$ = derivation{kind: TypeIntArray, bound: $3, inside: true, quals: qualifiers($2)} }
 	;
 
