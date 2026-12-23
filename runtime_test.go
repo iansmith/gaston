@@ -42,6 +42,8 @@ func TestRuntime(t *testing.T) {
 		{name: "builtin_return_address", want: "1 1 1\n"},
 		{name: "builtin_parity", want: "1 0 0 1\n"},
 		{name: "builtin_clrsb", want: "31 31 30 30 0\n62 63\n"},
+		{name: "builtin_classify_type", want: "1 1 1\n8 8 0\n5 5 5\n12 13\n"},
+		{name: "builtin_frame_walk", want: "1 1\n"},
 		{name: "rt_argv", args: []string{"one", "two words"}, want: "one\ntwo words\n", exit: 3},
 	}
 	for _, tt := range tests {

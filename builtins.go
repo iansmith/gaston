@@ -112,6 +112,31 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		*n = Node{Kind: KindNum, Val: answer, Type: TypeInt, Line: n.Line}
 		return TypeInt, true
 
+	case builtinPrefix + "classify_type":
+		if len(n.Children) != 1 {
+			return fail("'%s' expects 1 arg", n.Name)
+		}
+		// GCC's type classes, as its C front end gives them. The argument is
+		// not evaluated.
+		checkExpr(n.Children[0], st, errs)
+		ct := typeOf(n.Children[0])
+		class := 1 // every integer type, char, _Bool and enums included
+		switch {
+		case isFPType(ct.Kind):
+			class = 8
+		case isPtrType(ct.Kind) || ct.Kind == TypeIntArray || ct.Kind == TypeFuncPtr:
+			class = 5
+		case ct.Kind == TypeStruct:
+			class = 12
+			if sd := st.structDefs[ct.Tag]; sd != nil && sd.IsUnion {
+				class = 13
+			}
+		case ct.Kind == TypeVoid:
+			class = 0
+		}
+		*n = Node{Kind: KindNum, Val: class, Type: TypeInt, Line: n.Line}
+		return TypeInt, true
+
 	case builtinPrefix + "choose_expr":
 		if len(n.Children) != 3 {
 			return fail("'%s' expects 3 args", n.Name)
@@ -168,14 +193,23 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		return IRAddr{}, true
 
 	case "return_address":
-		// Level 0 only: the link register the prologue saved above the
-		// caller's frame pointer.
-		if level := n.Children[0]; level.Kind != KindNum || level.Val != 0 {
+		// Every frame starts with its caller's frame pointer and, above it,
+		// the link register: follow the chain, then read the latter.
+		level := n.Children[0]
+		if level.Kind != KindNum {
 			return IRAddr{}, false // left as a call, which does not link
 		}
-		fp, dst := g.newTemp(), g.newTemp()
+		load := func(base IRAddr, offset int) IRAddr {
+			dst := g.newTemp()
+			g.emit(Quad{Op: IRFieldLoad, Dst: dst, Src1: base, Src2: constAddr(offset), TypeHint: TypeLong})
+			return dst
+		}
+		fp := g.newTemp()
 		g.emit(Quad{Op: IRFrameAddr, Dst: fp})
-		g.emit(Quad{Op: IRFieldLoad, Dst: dst, Src1: fp, Src2: constAddr(8), TypeHint: TypeLong})
+		for range level.Val {
+			fp = load(fp, 0)
+		}
+		dst := load(fp, 8)
 		return dst, true
 
 	case "parity", "parityl", "parityll":
