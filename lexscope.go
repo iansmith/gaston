@@ -1,0 +1,279 @@
+package main
+
+import "fmt"
+
+// lexScope is one pair of braces, or a for statement, as seen by the lexer. Whether an identifier
+// is a typedef name decides how C is parsed, so the scopes of typedef names,
+// and with them those of struct tags and enumeration constants, are kept here
+// while the tokens go by rather than in a later pass.
+type lexScope struct {
+	aggregate bool              // braces of a struct, union or enum: members, not a scope
+	isFor     bool              // a for statement, ended by the parser: see endFor
+	header    bool              // of that statement, still between its parentheses
+	inDecl    bool              // the current statement is a declaration
+	parens    int               // open parentheses
+	tags      map[string]string // struct and union tags declared here -> unique tag
+	undo      []func()          // restores what declarations in this scope replaced
+}
+
+// scopeTracker is the lexer's view of the declaration context.
+type scopeTracker struct {
+	scopes     []*lexScope // scopes[0] is the file
+	afterType  bool        // a type specifier just ended: an identifier here is being declared
+	tagKeyword int         // STRUCT, UNION or ENUM whose tag may follow
+	tagFirst   bool        // that keyword begins the statement
+	membersMay bool        // the braces of a struct, union or enum may follow
+	params     []string    // typedef names redeclared as parameters of the function being declared
+	declarator bool        // inside the parentheses of "T (*name)"
+	used       map[string]*CType
+	endedFors  int // for statements whose block ended before the parser reduced them
+	tagN       int
+}
+
+func newScopeTracker() scopeTracker {
+	return scopeTracker{
+		scopes: []*lexScope{{tags: make(map[string]string)}},
+		used:   make(map[string]*CType),
+	}
+}
+
+// Lex returns the next token for the parser.
+func (l *lexer) Lex(lval *yySymType) int {
+	prev := l.prevTok
+	tok := l.scanTok(lval)
+	return l.track(prev, tok, lval)
+}
+
+func (l *lexer) top() *lexScope { return l.scope.scopes[len(l.scope.scopes)-1] }
+
+// block returns the innermost scope that declarations belong to.
+func (l *lexer) block() *lexScope {
+	s := l.scope.scopes
+	for i := len(s) - 1; ; i-- {
+		if !s[i].aggregate {
+			return s[i]
+		}
+	}
+}
+
+func (l *lexer) atFileScope() bool { return l.block() == l.scope.scopes[0] }
+
+// restoreLater arranges for m[name] to get its present value back at the end
+// of the current block.
+func restoreLater[V any](l *lexer, m map[string]V, name string) {
+	if l.atFileScope() {
+		return
+	}
+	b := l.block()
+	old, ok := m[name]
+	b.undo = append(b.undo, func() {
+		if ok {
+			m[name] = old
+		} else {
+			delete(m, name)
+		}
+	})
+}
+
+// shadowTypedef makes name an ordinary identifier in the current block.
+func (l *lexer) shadowTypedef(name string) {
+	restoreLater(l, l.typedefs, name)
+	delete(l.typedefs, name)
+}
+
+// endScope drops scope i, which is the innermost but for ones just opened.
+func (l *lexer) endScope(i int) {
+	s := l.scope.scopes[i]
+	for j := len(s.undo) - 1; j >= 0; j-- {
+		s.undo[j]()
+	}
+	l.scope.scopes = append(l.scope.scopes[:i], l.scope.scopes[i+1:]...)
+}
+
+// endFor is called by the parser at the end of a for statement. If that ends
+// in an if without an else, one more token has been read by then: it may have
+// closed the block around the statement, or opened the next one.
+func (l *lexer) endFor() {
+	if l.scope.endedFors > 0 {
+		l.scope.endedFors--
+		return
+	}
+	for i := len(l.scope.scopes) - 1; i > 0; i-- {
+		if l.scope.scopes[i].isFor {
+			l.endScope(i)
+			return
+		}
+	}
+}
+
+// track follows the token stream and returns the token to give the parser:
+// tok, or for an identifier TYPENAME or ID as its scope has it.
+func (l *lexer) track(prev, tok int, lval *yySymType) int {
+	t := &l.scope
+	top := l.top()
+
+	atStart := prev == 0 || prev == ';' || prev == '{' || prev == '}' || prev == ':' ||
+		prev == '(' && top.header && top.parens == 0
+	afterType, tagKeyword, membersMay := t.afterType, t.tagKeyword, t.membersMay
+	declarator := t.declarator
+	t.afterType, t.tagKeyword, t.membersMay, t.declarator = false, 0, false, false
+
+	switch tok {
+	case STRUCT, UNION, ENUM:
+		t.tagKeyword, t.tagFirst, t.membersMay = tok, atStart, true
+	case ATTR_PACKED, ATTR_WEAK, ATTR_SECTION, ATTR_ALIGNED, ALIGNAS_SPEC:
+		t.afterType, t.tagKeyword, t.membersMay = afterType, tagKeyword, membersMay
+		return tok
+	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128:
+		t.afterType = true
+	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF:
+		t.afterType = afterType
+	case '*':
+		t.afterType, t.declarator = afterType, declarator
+		return tok
+
+	case ID:
+		if tagKeyword != 0 {
+			if tagKeyword != ENUM {
+				lval.sval = l.resolveTag(lval.sval, atTagDeclaration(l))
+			}
+			t.afterType, t.membersMay = true, true
+			top.inDecl = top.inDecl || atStart
+			l.prevTok = ID
+			return ID
+		}
+		tok = l.identifier(lval.sval, prev, afterType, declarator)
+		l.prevTok = tok
+		if tok == ID {
+			return ID
+		}
+		t.afterType = true
+
+	case '(':
+		if prev == FOR {
+			t.scopes = append(t.scopes, &lexScope{isFor: true, header: true, tags: make(map[string]string)})
+			return tok
+		}
+		// "T (*name)": still in front of the declared name.
+		t.afterType = afterType && l.peek() == '*'
+		t.declarator = t.afterType && top.inDecl && top.parens == 0
+		top.parens++
+		return tok
+	case ')':
+		if top.parens > 0 {
+			top.parens--
+		} else {
+			top.header = false
+		}
+		return tok
+	case ',':
+		t.afterType = top.inDecl && top.parens == 0
+		return tok
+	case ';':
+		top.inDecl = false
+		if len(t.scopes) == 1 {
+			t.params = nil
+		}
+		return tok
+
+	case '{':
+		s := &lexScope{aggregate: membersMay, tags: make(map[string]string)}
+		t.scopes = append(t.scopes, s)
+		if !s.aggregate && len(t.scopes) == 2 {
+			for _, name := range t.params {
+				l.shadowTypedef(name)
+			}
+			t.params = nil
+		}
+		return tok
+	case '}':
+		for top.isFor {
+			l.endScope(len(t.scopes) - 1)
+			t.endedFors++
+			top = l.top()
+		}
+		if len(t.scopes) > 1 {
+			l.endScope(len(t.scopes) - 1)
+			t.afterType = top.aggregate
+		}
+		return tok
+	default:
+		return tok
+	}
+
+	// Specifiers: a declaration if they begin the statement.
+	top.inDecl = top.inDecl || atStart
+	return tok
+}
+
+// identifier classifies a name that is not a tag. afterType and declarator say
+// whether it is in the place of a declared name, and that inside "(*name)".
+func (l *lexer) identifier(name string, prev int, afterType, declarator bool) int {
+	ct, isTypedef := l.typedefs[name]
+	if !isTypedef {
+		return ID
+	}
+	top := l.top()
+	if afterType && prev != '.' && prev != ARROW {
+		switch {
+		case top.aggregate:
+			return ID // a member: no conflict with the typedef name
+		case len(l.scope.scopes) > 1:
+			if top.parens == 0 || declarator {
+				l.shadowTypedef(name)
+			}
+			return ID
+		case top.parens > 0:
+			l.scope.params = append(l.scope.params, name)
+			return ID
+		case prev == TYPENAME:
+			return ID
+		}
+	}
+	// The parser may ask for the type after a redeclaration was read ahead.
+	l.scope.used[name] = ct
+	return TYPENAME
+}
+
+// peek returns the next character that is not white space.
+func (l *lexer) peek() byte {
+	for i := l.pos; i < len(l.src); i++ {
+		switch c := l.src[i]; c {
+		case ' ', '\t', '\n', '\r', '\f', '\v':
+		default:
+			return c
+		}
+	}
+	return 0
+}
+
+// atTagDeclaration reports whether the tag just read is being defined, or
+// declared by "struct tag;", rather than referred to.
+func atTagDeclaration(l *lexer) bool {
+	c := l.peek()
+	return c == '{' || c == ';' && l.scope.tagFirst && !l.top().aggregate
+}
+
+// resolveTag returns the program-wide name of a struct or union tag. Tags at
+// file scope keep their name; one declared in a block becomes "tag.N".
+func (l *lexer) resolveTag(tag string, declares bool) string {
+	scopes := l.scope.scopes
+	if !declares {
+		for i := len(scopes) - 1; i >= 0; i-- {
+			if name, ok := scopes[i].tags[tag]; ok {
+				return name
+			}
+		}
+	}
+	b := l.block()
+	name, ok := b.tags[tag]
+	if !ok {
+		name = tag
+		if b != scopes[0] {
+			l.scope.tagN++
+			name = fmt.Sprintf("%s.%d", tag, l.scope.tagN)
+		}
+		b.tags[tag] = name
+	}
+	return name
+}

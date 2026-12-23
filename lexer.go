@@ -21,8 +21,7 @@ type lexer struct {
 	enumConsts        map[string]int    // enum constant name → integer value (populated during parse)
 	anonCount         int               // counter for anonymous struct/union synthetic names
 	typedefs          map[string]*CType // typedef name → full CType (leaf or pointer)
-	shadowedTypedefs  map[string]int    // typedef names shadowed by local vars: name → brace depth when shadowed
-	braceDepth        int               // current {} nesting depth (0 = global scope)
+	scope             scopeTracker      // block structure and declarations, see lexscope.go
 	prevTok           int               // previous token returned (for struct/union tag disambiguation)
 	pendingToks       []int             // tokens queued by scanAttrParens for multi-attr blocks
 	pendingTokSvals   []string          // parallel svals for pendingToks (empty string for tokens without string values)
@@ -34,13 +33,13 @@ type lexer struct {
 
 func newLexer(src, file string) *lexer {
 	l := &lexer{
-		src:              src,
-		pos:              0,
-		line:             1,
-		file:             file,
-		typedefs:         make(map[string]*CType),
-		shadowedTypedefs: make(map[string]int),
-		enumConsts:       make(map[string]int),
+		src:        src,
+		pos:        0,
+		line:       1,
+		file:       file,
+		typedefs:   make(map[string]*CType),
+		scope:      newScopeTracker(),
+		enumConsts: make(map[string]int),
 	}
 	// Pre-register "bool" as a typedef for _Bool (TypeInt).
 	l.typedefs["bool"] = leafCType(TypeInt)
@@ -200,7 +199,7 @@ func (l *lexer) rejectAsm() {
 	switch {
 	case l.sawRegister && l.prevTok == ID:
 		l.Error("register variable bound with __asm__ is not supported")
-	case l.prevTok == ID || l.prevTok == int(']') || (l.prevTok == int(')') && l.braceDepth == 0):
+	case l.prevTok == ID || l.prevTok == int(']') || (l.prevTok == int(')') && len(l.scope.scopes) == 1):
 		l.Error("asm label on a declaration is not supported")
 	default:
 		l.Error("inline asm is not supported")
@@ -234,12 +233,16 @@ func (l *lexer) lineMarker() bool {
 
 // registerTypedef registers a typedef name with its full CType.
 func (l *lexer) registerTypedef(name string, ct *CType) {
+	restoreLater(l, l.typedefs, name)
 	l.typedefs[name] = ct
 }
 
 // lookupTypedefCType returns the full *CType registered for a typedef name.
 // Returns a leaf TypeInt CType if the name is not registered.
 func (l *lexer) lookupTypedefCType(name string) *CType {
+	if ct, ok := l.scope.used[name]; ok {
+		return ct // as it was when the token was read
+	}
 	if ct, ok := l.typedefs[name]; ok {
 		return ct
 	}
@@ -258,6 +261,7 @@ func (l *lexer) lookupConstInt(name string) int {
 // registerEnumConst records an enum constant's value so that const_int_expr
 // can resolve it in subsequent array dimension expressions.
 func (l *lexer) registerEnumConst(name string, val int) {
+	restoreLater(l, l.enumConsts, name)
 	l.enumConsts[name] = val
 }
 
@@ -358,9 +362,10 @@ var skipWords = map[string]bool{
 	"__END_DECLS":   true,
 }
 
-// Lex scans and returns the next token, filling lval with the token's value.
+// scanTok scans the next token, filling lval with the token's value. Every
+// identifier that is not a keyword is an ID; Lex tells typedef names apart.
 // Returns 0 on EOF.
-func (l *lexer) Lex(lval *yySymType) int {
+func (l *lexer) scanTok(lval *yySymType) int {
 	// Drain any pending tokens queued by scanAttrParens.
 	if len(l.pendingToks) > 0 {
 		tok := l.pendingToks[0]
@@ -383,7 +388,7 @@ func (l *lexer) Lex(lval *yySymType) int {
 	// grammar rule ASM_KW '(' args ')' ';' still matches with empty args.
 	if tok == ASM_KW && l.strictAsm {
 		l.rejectAsm()
-		return l.Lex(lval)
+		return l.scanTok(lval)
 	}
 	if tok == ASM_KW {
 		l.skipAsmBody()
@@ -394,20 +399,6 @@ func (l *lexer) Lex(lval *yySymType) int {
 	l.prevTok = tok
 	if tok == int(';') || tok == int('{') || tok == int('}') {
 		l.sawRegister = false
-	}
-	// Track brace depth for typedef-shadow scoping.
-	if tok == int('{') {
-		l.braceDepth++
-	} else if tok == int('}') {
-		// Unshadow any typedef names that were shadowed at this depth.
-		for name, depth := range l.shadowedTypedefs {
-			if depth >= l.braceDepth {
-				delete(l.shadowedTypedefs, name)
-			}
-		}
-		if l.braceDepth > 0 {
-			l.braceDepth--
-		}
 	}
 	return tok
 }
@@ -816,14 +807,14 @@ scan:
 			// Rewind so the char/string literal handler runs on the next character.
 			l.pos = start + len(word)
 			// Fall through to string or char literal handling below by re-entering.
-			return l.Lex(lval)
+			return l.scanTok(lval)
 		}
 		// Silently skip storage-class/qualifier keywords (volatile, register, restrict, inline).
 		if skipWords[word] {
 			if word == "register" {
 				l.sawRegister = true
 			}
-			return l.Lex(lval) // re-enter to skip whitespace and get next token
+			return l.scanTok(lval) // re-enter to skip whitespace and get next token
 		}
 		// _Alignas(N) / alignas(N) — scan and consume the (N), return ALIGNAS_SPEC.
 		if word == "_Alignas" || word == "alignas" {
@@ -839,35 +830,12 @@ scan:
 				lval.sval = sval
 				return tok
 			}
-			return l.Lex(lval)
+			return l.scanTok(lval)
 		}
 		if tok, ok := keywords[word]; ok {
 			return tok
 		}
 		lval.sval = word
-		// If this identifier was registered as a typedef name, return TYPENAME.
-		// Exception 1: after struct/union keyword the tag is always an ID, even if
-		// the same name was also declared as a typedef (e.g. typedef struct FILE FILE).
-		// Exception 2: after a TYPENAME token, we're in a declarator position (e.g.
-		// "uint64_t uint;" where "uint" is both a typedef and a variable name); treat
-		// the identifier as ID so the declaration grammar rule matches.
-		if _, ok := l.typedefs[word]; ok && l.prevTok != STRUCT && l.prevTok != UNION {
-			if l.prevTok == TYPENAME {
-				// "uint64_t uint;" — typedef name used as variable name after another type.
-				// Shadow it at the current brace depth so future uses inside this
-				// scope return ID; the shadow is cleared when its brace depth closes.
-				if l.braceDepth > 0 {
-					l.shadowedTypedefs[word] = l.braceDepth
-				}
-				return ID // redeclaring a typedef name as a variable — treat as ID
-			}
-			// If this typedef name has been shadowed by a local variable declaration
-			// in the current scope (or an enclosing local scope), treat it as ID.
-			if _, shadowed := l.shadowedTypedefs[word]; shadowed {
-				return ID
-			}
-			return TYPENAME
-		}
 		return ID
 	}
 
@@ -1007,7 +975,7 @@ scan:
 				}
 				l.pos++
 			}
-			return l.Lex(lval) // re-enter to get the next real token
+			return l.scanTok(lval) // re-enter to get the next real token
 		}
 		return int(c)
 	default:

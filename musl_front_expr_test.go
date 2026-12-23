@@ -63,6 +63,7 @@ var muslFrontExprRunTests = []string{
 	"init_local",
 	"init_address",
 	"stmt_labels",
+	"tag_typedef_scope",
 }
 
 func TestMuslFrontExprRun(t *testing.T) {

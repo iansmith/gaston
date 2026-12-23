@@ -558,7 +558,7 @@ block_item_list
 		{ $$ = append($1, $2...) }
 	/* Local typedef declaration */
 	| block_item_list typedef_declaration
-		{ $$ = $1 }
+		{ $$ = append($1, $2...) }
 	/* GCC inline assembly: __asm(...); or bare __asm__; — parse and discard */
 	| block_item_list ASM_KW '(' args ')' ';'
 		{ $$ = $1 }
@@ -708,10 +708,12 @@ iteration_stmt
 
 for_stmt
 	: FOR '(' opt_expression ';' opt_expression ';' opt_expression ')' statement
-		{ $$ = &Node{Kind: KindFor, Children: []*Node{$3, $5, $7, $9}} }
+		{ yylex.(*lexer).endFor()
+		  $$ = &Node{Kind: KindFor, Children: []*Node{$3, $5, $7, $9}} }
 	/* C99: for (type var = init; cond; post) — variable declared in for-init */
 	| FOR '(' var_declaration opt_expression ';' opt_expression ')' statement
-		{ init := &Node{Kind: KindCompound, Children: $3}
+		{ yylex.(*lexer).endFor()
+		  init := &Node{Kind: KindCompound, Children: $3}
 		  $$ = &Node{Kind: KindFor, Children: []*Node{init, $4, $6, $8}} }
 	;
 
