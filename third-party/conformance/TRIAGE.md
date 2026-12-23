@@ -1,43 +1,86 @@
 # Triage of the conformance baseline
 
-Master `d9b4332` (after PR #59). Reference gcc 13, linux/arm64.
+`results.txt` comes from `musl/m2-conformance-runtime` on master `5832bf1`
+(after PRs #62 and #63). Reference gcc 13, linux/arm64. No shim: it is gone.
 
-## Counts (`results.txt`, no shim)
+## Counts (`results.txt`)
 
-| class | c-testsuite | gcc-torture | tinycc | total |
-|---|---:|---:|---:|---:|
-| PASS | 194 | 363 | 62 | 619 |
-| SKIP-REF | 0 | 6 | 22 | 28 |
-| SKIP-FEATURE | 0 | 92 | 0 | 92 |
-| COMPILE-FAIL | 17 | 554 | 36 | 607 |
-| LINK-FAIL | 3 | 324 | 4 | 331 |
-| CRASH | 1 | 352 | 5 | 358 |
-| TIMEOUT | 0 | 4 | 0 | 4 |
-| WRONG-OUTPUT | 5 | 0 | 19 | 24 |
-| WRONG-EXIT | 0 | 0 | 1 | 1 |
+| class | c-testsuite | gcc-torture | tinycc | total | master `5832bf1` |
+|---|---:|---:|---:|---:|---:|
+| PASS | 196 | 981 | 71 | 1248 | 668 |
+| SKIP-REF | 0 | 6 | 22 | 28 | 28 |
+| SKIP-FEATURE | 0 | 86 | 0 | 86 | 91 |
+| COMPILE-FAIL | 16 | 548 | 35 | 599 | 595 |
+| LINK-FAIL | 2 | 6 | 2 | 10 | 337 |
+| CRASH | 2 | 65 | 4 | 71 | 325 |
+| TIMEOUT | 0 | 1 | 0 | 1 | 0 |
+| WRONG-OUTPUT | 2 | 1 | 11 | 14 | 19 |
+| WRONG-EXIT | 2 | 1 | 4 | 7 | 1 |
 
-With the triage shim (`_exit` and `__builtin_*` supplied): PASS 194 / 844 / 62
-(1100), LINK-FAIL 42, CRASH 26, TIMEOUT 5, WRONG-OUTPUT 25, WRONG-EXIT 144.
-The groups below come from the shim run for runtime failures.
+`_start` now passes `main`'s result to `exit`; before, it always exited 0. So
+`WRONG-EXIT` is higher because it is now visible, and one test that used to
+pass no longer does: `c-testsuite/00104`, a conversion bug.
 
-## How the counts were obtained
+With `musl/m2-int-semantics` at `dc9df94` merged on top (not yet on master, one
+conflict-free merge): PASS 200 / 1055 / 78 (1333), CRASH 23, WRONG-OUTPUT 11,
+WRONG-EXIT 2, LINK-FAIL 10.
 
-- Compile and link groups: from the **first** error of each test. A test with two
-  gaps is counted once; fixing a group may move tests into another.
-- Runtime groups: assigned by reading the test source, not by bisecting. Treat
-  them as good leads, not proof.
-- "int-semantics" means the test passes with the gaston built from
-  `musl/m2-int-semantics` at `b7303c2` (an older master base, unmerged WIP).
-- Every reproducer was run on `d9b4332`, gcc against gaston.
+## Gone since the first triage
 
-## Ranked groups
+| group | tests then | now |
+|---|---:|---|
+| no `_exit` in the archive | 332 | fixed: the runtime supplies it |
+| `__builtin_*` emitted as undefined symbols | 319 | fixed: `builtins.go`; an unknown name is a compile error |
+| library lacks `getc`, `remove`, `tmpnam` | 5 | built |
+| stdout not flushed at exit; `argc`/`argv`; output order of `putchar`/`puts` | ≤2 | fixed |
 
-| # | tests | root cause | area |
+## Open groups now that tests reach them
+
+Runtime failures (93 tests), by what was checked:
+
+| tests | root cause | area |
+|--:|---|---|
+| 57 | pass with int-semantics merged (conversions, integer and FP values) | value semantics (owned) |
+| 2 | `printf-2`, `user-printf`: `fclose(stdout)` crashes; picolibc's `__bufio_close` ends in `free(f)` and the standard streams are static | library (picolibc) |
+| 1 | `return-addr` prints stack addresses, which differ run to run | harness (nondeterministic test) |
+| rest | still fail with int-semantics; not attributed (`bitfld-3`/`-5` are bit-fields, `101_cleanup` and `108_constructor` ignored attributes, `122_vla_reuse` and `vla-dealloc-1` VLA release) | mixed |
+
+`calloc` returns NULL on this baseline, so `fopen` does too: `calloc.c` calls
+picolibc's `mul_overflow`, and gaston divides `18446744073709551615UL` as a
+signed value. Int-semantics fixes it; checked by building the archive from the
+merged tree and running a `fopen`/`putc`/`getc` program.
+
+Compile failures are still counted by first error: 530 of 599 are syntax errors
+(declarators, implicit `int`, K&R: owned), 15 other parse aborts, 13
+preprocessor, 13 incompatible pointer arguments.
+
+## Builtins not implemented
+
+Each is now a compile error that names the builtin (those spelled with type
+arguments are syntax errors).
+
+| builtin | tests blocked | why not |
+|---|--:|---|
+| `add_overflow`, `mul_overflow` with a non-`long` result | 9 | implemented for `long` only, and signed; a type-generic version is not a few lines |
+| `setjmp`, `longjmp` | 4 | GCC's buffer is 5 words, the library's `jmp_buf` is not |
+| `types_compatible_p` | 2 | takes type names: needs the grammar |
+| `mul_overflow_p` | 1 | with the overflow work |
+| `apply`, `apply_args` | 1 | needs a call-forwarding ABI |
+| `va_arg_pack` | 1 | needs inlining |
+| `classify_type`, `conjf`, `complex`, `shuffle` | 0 on their own | no complex or vector types |
+| `return_address` above level 0 | 0 | only level 0 is generated |
+
+`classify_type`'s tests also stop at a syntax error. musl uses `complex` once,
+in the `CMPLX` macros of `complex.h`; no file of the musl build fails on it.
+`fabsl` and `fmaxl` are mapped to the library names, which the archive lacks.
+
+## Ranked compile-time groups from the first triage
+
+Counts are those of master `d9b4332`; the lanes that own them will move them.
+
+| # | tests then | root cause | area |
 |--:|--:|---|---|
-| 1 | 332 | no `_exit` in the archive: `exit()` and `abort()` segfault | library (picolibc build) |
-| 2 | 319 | `__builtin_abort` (273) and other `__builtin_*` names emitted as calls to undefined symbols | expressions / linker |
 | 3 | 310 | implicit `int` (`main() {...}`) | declarators and types |
-| 4 | 101 | pass with int-semantics: stride, `sizeof`, pointer difference, wraparound, conversions, FP compound assignment (known, owned) | value semantics / memory layout |
 | 5 | 37 | K&R parameter lists | declarators |
 | 6 | 37 | type specifier spellings: `unsigned short` parameter, `long unsigned int` | declarators and types |
 | 7 | 26 | `__attribute__` after a declarator, member or typedef | declarators |
@@ -49,48 +92,16 @@ The groups below come from the shim run for runtime failures.
 | 13 | 12 | VLA: struct member or typedef with a run-time size rejected (9); stack not released on `goto` (3) | types / statements |
 | 14 | 11 | empty struct | declarators and types |
 | 15 | 10 | global initializer not constant, mostly `&&label` in a static initializer | initializers |
-| 16 | 10 | bit-field values (no truncation or sign extension; layout) | memory layout / integer semantics |
-| 17 | 10 | struct by value still failing after PR #57 | calling convention |
 | 18 | 9 | a file may not `#include` itself ("include cycle detected") | preprocessor |
 | 19 | 8 | `undefined variable`: GNU `args...` macros (4), `__COUNTER__` (1), others (3) | preprocessor / scoping |
-| 20 | 8 | array size or stride, not fixed by int-semantics (known, owned) | memory layout |
-| 21 | 7 | integer width and aliasing, not fixed by int-semantics (known, owned) | integer semantics |
 | 22 | 6 | `packed`, `aligned`, `__alignof__`, zero-length arrays | memory layout |
 | 23 | 5 | old designators (`a: 1`, `.x = {}`) | initializers |
 | 24 | 5 | unused `extern` object still referenced (`signgam`, `x`) | linker / code generation |
-| 25 | 5 | library lacks `getc`, `remove`, `tmpnam` | library |
 | 26 | 3 each | `#include <stdatomic.h>` not found under `-nostdinc`; scalar array initializer; hex float `L` / `0b` literals; `asm` as a lone statement after `if`; varargs leftovers; `#pragma push_macro`; inline asm discarded; `setjmp`/`longjmp`; vector/`__int128` leftovers | mixed |
-| 27 | ≤2 each | redeclaration of a tentative global, struct assignment rejected, case ranges, nested function, string literal contents, constructors, stdout not flushed at exit, `argc`/`argv` | mixed |
-| – | 31 | runtime failures not attributed | – |
-| – | 25 | other syntax errors (one-offs: `int f(int), a;`, `_Generic` with `const`, UTF-8 identifiers, `$`, ...) | declarators |
-
-## New failures since `156dbef`
-
-Both passed before PRs #58 and #59 and fail on `d9b4332`:
-
-- `gcc-torture/20070919-1`: now `COMPILE-FAIL`, "not an integer constant
-  expression" on a struct member sized at run time (reproducer 13).
-- `tinycc/122_vla_reuse`: now `WRONG-OUTPUT`; a VLA re-entered by `goto` gets a
-  new address. A smaller probe of the same thing also failed on `156dbef`, so
-  this may be an older defect newly exposed. Not bisected to one PR.
 
 ## Reproducers
 
 Each line: what gcc does, then what gaston does.
-
-**1. exit** — gcc prints `hi`, exit 0. gaston prints `hi`, SIGSEGV.
-The link says `unresolved symbol '_exit'` and still succeeds.
-
-```c
-int printf(const char*, ...); void exit(int);
-int main(){ printf("hi\n"); exit(0); }
-```
-
-**2. builtins** — `unresolved symbol '__builtin_abs'` (gcc: exit 0).
-
-```c
-int main(){ volatile int i = -3; return __builtin_abs(i) != 3; }
-```
 
 **3. implicit int** — `syntax error`.
 
@@ -203,7 +214,8 @@ extern int x; int main(){ return 0; }
 
 ## Defects found by hand-written probes
 
-Found while isolating failures. Few or no tests are attributed to them, but
+Found on `d9b4332` while isolating failures; only the library rows have been
+re-checked since. Few or no tests are attributed to them, but
 several matter for musl.
 
 | probe | gcc | gaston | int-semantics |
@@ -218,15 +230,11 @@ several matter for musl.
 | `1[a]` | 2 | SIGSEGV | not checked |
 | `#define F(x) (x)` with `F` newline `(17)` | 17 | unresolved `F` | still fails |
 | `1.23e11f` printed with `%f` | 122999996416 | 123000000000 | fixes |
-| `int main(int argc, char **argv)` uses `argc` | 1 | garbage, SIGSEGV on `argv` | still fails (runtime) |
 | `__attribute__((constructor))`, `cleanup` | run | ignored | still fails |
-| `setjmp`/`longjmp` | 3 | SIGSEGV | still fails (library) |
-| `fopen("x.txt","w")` | ok | NULL | passes there |
-| `printf("a"); putchar('B'); puts("c");` | `aBc` | `Bc` then `a` | still fails (library) |
-| `printf("abc"); return 0;` (no newline) | abc | nothing | still fails (library) |
 
-Linker, seen only with gcc-built objects (the shim): in a non-`-musl` link an
+Linker, seen only with gcc-built objects: in a non-`-musl` link an
 `R_AARCH64_JUMP26` relocation is left unpatched with no error, so the branch
 loops on itself (`linker.go`, the `default:` case of the `.rela.text` switch).
 
-Also seen: `musl/m2-lp64-layout` at `7d97e66` did not build.
+`fclose(stdout)` segfaults (see above). Files opened with `fopen` are flushed
+only by `fclose` or `fflush`: tinystdio keeps no list for `exit` to walk.
