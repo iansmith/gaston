@@ -1100,6 +1100,17 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.cb.emit(encFMOVtoGP(regX0, 0))
 			g.store(regX0, q.Dst)
 
+		case IRFAbs:
+			g.fpLoad(q.Src1, 0)
+			g.cb.emit(encFABSD(0, 0))
+			g.fpStore(0, q.Dst)
+
+		case IRFMaxNum:
+			g.fpLoad(q.Src1, 0)
+			g.fpLoad(q.Src2, 1)
+			g.cb.emit(encFP2(fpFMAXNM, true, 0, 0, 1))
+			g.fpStore(0, q.Dst)
+
 		case IRFCopySign:
 			// __builtin_copysign(mag, sgn): magnitude of Src1, sign of Src2.
 			// Splice the sign bit of Src2 onto the magnitude of Src1 via integer ops.
