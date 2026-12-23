@@ -83,6 +83,12 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"__builtin_assume_aligned(ip, 8, 0, 1);", "'__builtin_assume_aligned' expects 2 or 3 args, got 4"},
 		{"__builtin_assume_aligned(sv, 8);", "a struct or union cannot be converted to a scalar"},
 		{"int *q = __builtin_assume_aligned(ip, 8); char *c = __builtin_assume_aligned(arr, 16, iv);", ""},
+		{"__builtin_sadd_overflow(iv, iv);", "'__builtin_sadd_overflow' expects 3 args, got 2"},
+		{"__builtin_add_overflow_p(iv, iv);", "'__builtin_add_overflow_p' expects 3 args, got 2"},
+		{"__builtin_mul_overflow_p(sv, iv, iv);", "a struct or union cannot be converted to a scalar"},
+		{"long l; unsigned long long ull; __builtin_smull_overflow(iv, 2, &l); __builtin_usubll_overflow(iv, 2, &ull);", ""},
+		{"_Static_assert(__builtin_add_overflow_p(100, 100, (signed char)0) && !__builtin_add_overflow_p(1, 2, sv.bf), \"\");", ""},
+		{"_Static_assert(sizeof __builtin_add_overflow(iv, iv, ip) == 1 && sizeof __builtin_sub_overflow_p(iv, iv, iv) == 1, \"\");", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
@@ -91,6 +97,29 @@ func TestGNUExtensionErrors(t *testing.T) {
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+		}
+	}
+}
+
+// TestTypedOverflowPointer: the l and the ll forms of the typed overflow
+// builtins store through pointers to different types, long and long long.
+// gcc 13 on this host warns "passing argument 3 of '__builtin_smulll_overflow'
+// from incompatible pointer type", which gcc 14 made an error.
+func TestTypedOverflowPointer(t *testing.T) {
+	for _, tt := range []struct{ stmt, name string }{
+		{"long l; __builtin_smulll_overflow(iv, 2, &l);", "__builtin_smulll_overflow"},
+		{"long long ll; __builtin_saddl_overflow(iv, 2, &ll);", "__builtin_saddl_overflow"},
+		{"unsigned long ul; __builtin_uaddll_overflow(iv, 2, &ul);", "__builtin_uaddll_overflow"},
+		{"unsigned long long ull; __builtin_usubl_overflow(iv, 2, &ull);", "__builtin_usubl_overflow"},
+		{"unsigned u; __builtin_sadd_overflow(iv, 2, &u);", ""},
+	} {
+		got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n")
+		want := "'" + tt.name + "' arg 3: passing of incompatible pointer types"
+		if tt.name == "" {
+			want = "" // the signedness alone is a warning with -pedantic
+		}
+		if (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, want)
 		}
 	}
 }
