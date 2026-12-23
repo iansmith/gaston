@@ -23,12 +23,12 @@ type userGoto struct {
 }
 
 // allocVLA allocates a variable length array in the current scope.
-func (g *irGen) allocVLA(name string, bytes IRAddr) {
+func (g *irGen) allocVLA(name string, bytes IRAddr, align int) {
 	saved := g.addLocal(fmt.Sprintf("#sp.%d", g.tempN), leafCType(TypeUnsignedLong), 0)
 	g.tempN++
 	g.emit(Quad{Op: IRStackSave, Dst: saved})
 	g.vlas = append(g.vlas, saved)
-	g.addVLA(name, bytes)
+	g.addVLA(name, bytes, align)
 }
 
 // releaseVLAs emits the release of all but the oldest depth live arrays, on

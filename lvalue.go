@@ -56,14 +56,14 @@ func (g *irGen) addLocal(name string, ct *CType, align int) IRAddr {
 	return IRAddr{Kind: AddrLocal, Name: name}
 }
 
-// addVLA allocates bytes bytes of stack at run time; the local name holds the
-// address of the allocation.
-func (g *irGen) addVLA(name string, bytes IRAddr) IRAddr {
+// addVLA allocates bytes bytes of stack at run time, aligned to align and at
+// least 16; the local name holds the address of the allocation.
+func (g *irGen) addVLA(name string, bytes IRAddr, align int) IRAddr {
 	g.fn.HasVLA = true
 	g.fn.Locals = append(g.fn.Locals, IRLocal{Name: name, Type: TypePtr, Size: 8, Align: 8, IsVLA: true})
 	g.locals[name] = localInfo{isArray: true}
 	slot := IRAddr{Kind: AddrLocal, Name: name}
-	g.emit(Quad{Op: IRAllocaAlloc, Dst: slot, Src1: bytes})
+	g.emit(Quad{Op: IRAllocaAlloc, Dst: slot, Src1: bytes, Src2: constAddr(align)})
 	return slot
 }
 

@@ -31,6 +31,8 @@ func TestEncodersMatchAssembler(t *testing.T) {
 		{"cmp w3, w19", encCMPregW(3, 19), 0x6b13007f},
 		{"and sp, x0, #-16", encANDimmAlign16(regSP, 0), 0x927cec1f},
 		{"and sp, x9, #-16", encANDimmAlign16(regSP, 9), 0x927ced3f},
+		{"and sp, x17, #-32", encANDimmAlign(regSP, 17, 32), 0x927bea3f},
+		{"and sp, x17, #-4096", encANDimmAlign(regSP, 17, 4096), 0x9274ce3f},
 		{"nop", encNOP(), 0xd503201f},
 		{"mov x29, #0", encMOVZ(29, 0, 0), 0xd280001d},
 		{"mov x30, #0", encMOVZ(30, 0, 0), 0xd280001e},

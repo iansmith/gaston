@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"gaston/internal/muslsrc"
@@ -92,7 +91,7 @@ func loadMuslTree(l layout) (*muslTree, error) {
 	for _, f := range sel.Files {
 		t.sel[f.Path] = f
 	}
-	if t.report, err = readMuslReport(filepath.Join(l.root, "build", "musl-report.txt")); err != nil {
+	if t.report, err = readMuslReport(filepath.Join(l.musl, "musl-report.txt")); err != nil {
 		return nil, err
 	}
 	objects := map[string]string{}
@@ -147,27 +146,4 @@ func (t *muslTree) whyMissing(sym string) (file, why string) {
 		return file, "compiles, but its object does not define the symbol"
 	}
 	return file, e.status + ": " + e.detail
-}
-
-// longDoubleFuncs lists the functions of musl's public headers with long
-// double in their declaration.
-func longDoubleFuncs(includeDir string) ([]string, error) {
-	var out []string
-	headers, err := filepath.Glob(filepath.Join(includeDir, "*.h"))
-	if err != nil {
-		return nil, err
-	}
-	for _, h := range headers {
-		data, err := os.ReadFile(h)
-		if err != nil {
-			return nil, err
-		}
-		for _, line := range strings.Split(string(data), "\n") {
-			if m := longDoubleDecl.FindStringSubmatch(line); m != nil && strings.Contains(line, "long double") {
-				out = append(out, m[1])
-			}
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out), nil
 }

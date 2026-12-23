@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"gaston/internal/muslsrc"
+	"gaston/internal/rundir"
 )
 
 const (
@@ -117,7 +118,7 @@ func main() {
 		fatalf("unknown -libc %q", *libc)
 	}
 
-	dir, held, err := runDir(build, *noBuild)
+	dir, held, err := rundir.New(build, *noBuild)
 	if err != nil && *noBuild {
 		fatalf("-no-build needs a previous run: %v", err)
 	}
@@ -202,10 +203,10 @@ func main() {
 			fmt.Fprintf(&details, "%s\t%s\t%s\n", r.name, r.class, r.detail)
 		}
 	}
-	check(replaceFile(*out, res.Bytes()))
+	check(rundir.ReplaceFile(*out, res.Bytes()))
 	detailsPath := filepath.Join(build, "details"+suffix+".tsv")
-	check(replaceFile(detailsPath, details.Bytes()))
-	check(publish(build, dir))
+	check(rundir.ReplaceFile(detailsPath, details.Bytes()))
+	check(rundir.Publish(build, dir))
 	summarize(results)
 	fmt.Printf("%d tests in %s\nresults: %s\ndetails: %s\n", len(results),
 		time.Since(start).Round(time.Second), *out, detailsPath)

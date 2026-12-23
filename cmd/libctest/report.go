@@ -18,7 +18,8 @@ type testResult struct {
 	linkError string         // a failed link with no undefined symbol
 	output    []string       // first lines, when the program ran and failed
 
-	unreliable string // hybrid mode: why the status means nothing
+	vacuous  bool     // gcc-tests: built by gcc it checks nothing
+	crossing []string // hybrid runs: the long double it passes to or from the library
 }
 
 type brokenObject struct{ source, message string }
@@ -32,9 +33,7 @@ type report struct {
 	target       []string
 	why          func(symbol string) (file, why string)
 
-	ldDiagnostics []string // hybrid: GNU ld on the whole library
-	ldMissing     []string // hybrid: long double files gaston cannot compile
-	ldFromGCC     []string // hybrid: compiled by gaston, taken from gcc with them
+	ldDiagnostics []string // gcc-tests: GNU ld on the whole of gaston's library
 }
 
 // top bounds the entries of a section; 0 means all.
@@ -63,15 +62,24 @@ func plural(n int, noun string) string {
 // summary writes the counts against the target and returns how many match.
 func (r *report) summary(w io.Writer) int {
 	byName := r.byName()
-	matched, unreliable := 0, 0
+	matched, compileOnly, vacuous, crossing, crossingPass := 0, 0, 0, 0, 0
 	mismatched := map[Status]int{}
 	for _, name := range r.target {
 		t := byName[name]
 		switch {
-		case t.unreliable != "":
-			unreliable++
+		case len(t.crossing) > 0:
+			crossing++
+			if t.status == Pass {
+				crossingPass++
+			}
 		case t.status == Pass:
 			matched++
+			if t.compileOnly {
+				compileOnly++
+			}
+			if t.vacuous {
+				vacuous++
+			}
 		default:
 			mismatched[t.status]++
 		}
@@ -85,8 +93,12 @@ func (r *report) summary(w io.Writer) int {
 	fmt.Fprintf(w, "musl: %s\n", r.musl)
 	fmt.Fprintf(w, "target tests (PASS in the gcc reference, less deferred): %d\n", len(r.target))
 	fmt.Fprintf(w, "matching the target: %d\n", matched)
-	if r.mode == "hybrid" {
-		fmt.Fprintf(w, "unreliable (long double), not counted: %d\n", unreliable)
+	if r.mode != modePure {
+		fmt.Fprintf(w, "  of which compile-only header checks: %d\n", compileOnly)
+		if r.mode == modeGCCTests {
+			fmt.Fprintf(w, "  of which check nothing, their tables are empty for binary128: %d\n", vacuous)
+		}
+		fmt.Fprintf(w, "not counted, a long double crosses between the compilers: %d (%d of them pass)\n", crossing, crossingPass)
 	}
 	fmt.Fprintf(w, "mismatches:")
 	for _, s := range []Status{BuildFail, LinkFail, Crash, Fail, Timeout, ""} {
@@ -102,12 +114,23 @@ func (r *report) summary(w io.Writer) int {
 	return matched
 }
 
+// crossingTarget counts the target tests that are not counted.
+func (r *report) crossingTarget() int {
+	byName, n := r.byName(), 0
+	for _, name := range r.target {
+		if len(byName[name].crossing) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
 // causes writes the ranked causes among the target tests that do not match.
 func (r *report) causes(w io.Writer, top int) {
 	byName := r.byName()
 	var bad []testResult
 	for _, name := range r.target {
-		if t := byName[name]; t.status != Pass && t.unreliable == "" {
+		if t := byName[name]; t.status != Pass && len(t.crossing) == 0 {
 			bad = append(bad, t)
 		}
 	}
@@ -194,30 +217,26 @@ func (r *report) causes(w io.Writer, top int) {
 	}
 }
 
-// hybridNotes writes what hybrid mode found about itself.
+// hybridNotes writes what only a hybrid run has to say.
 func (r *report) hybridNotes(w io.Writer, top int) {
-	if r.mode != "hybrid" {
+	if r.mode == modePure {
 		return
 	}
-	fmt.Fprintf(w, "\n== GNU ld linking every object of the hybrid library: %d diagnostic lines\n", len(r.ldDiagnostics))
-	for _, l := range limit(r.ldDiagnostics, top) {
-		fmt.Fprintf(w, "  %s\n", clip(l, 260))
-	}
-	if len(r.ldMissing) > 0 {
-		fmt.Fprintf(w, "\n== long double set taken from gcc as a whole, because these do not compile: %s\n",
-			strings.Join(r.ldMissing, " "))
-		fmt.Fprintf(w, "  %d objects that gaston does compile are taken from gcc with them: %s\n",
-			len(r.ldFromGCC), strings.Join(limit(r.ldFromGCC, top), " "))
-	}
-	var unreliable []string
-	for _, t := range r.results {
-		if t.unreliable != "" {
-			unreliable = append(unreliable, fmt.Sprintf("%s %s (%s)", t.name, t.status, t.unreliable))
+	if r.mode == modeGCCTests {
+		fmt.Fprintf(w, "\n== GNU ld linking every object of gaston's libmusl.a and every emitted routine: %d diagnostic lines\n", len(r.ldDiagnostics))
+		for _, l := range limit(r.ldDiagnostics, top) {
+			fmt.Fprintf(w, "  %s\n", clip(l, 260))
 		}
 	}
-	slices.Sort(unreliable)
-	fmt.Fprintf(w, "\n== unreliable: long double may cross between gcc and gaston objects (%d)\n", len(unreliable))
-	for _, l := range limit(unreliable, top) {
+	var lines []string
+	for _, name := range r.target {
+		if t := r.byName()[name]; len(t.crossing) > 0 {
+			lines = append(lines, fmt.Sprintf("%s %s: %s", t.name, t.status, strings.Join(t.crossing, " ")))
+		}
+	}
+	slices.Sort(lines)
+	fmt.Fprintf(w, "\n== not counted: target tests that pass a long double between the compilers (%d)\n", len(lines))
+	for _, l := range limit(lines, top) {
 		fmt.Fprintf(w, "  %s\n", l)
 	}
 }

@@ -34,6 +34,10 @@ type ccConfig struct {
 
 	// Hybrid links, used when GNU is set.
 	GNU *gnuLink
+
+	// ReferenceCC, when set, compiles and archives in gaston's place: the
+	// reference's musl-gcc, with the command line libc-test's rules give it.
+	ReferenceCC string
 }
 
 // gnuLink is how a program is linked by GNU ld through gcc: Start, the
@@ -124,6 +128,9 @@ func runCC(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if (c.compile || c.preprocess) && cfg.ReferenceCC != "" {
+		return runTool(cfg.Timeout, stdout, stderr, cfg.ReferenceCC, args...)
+	}
 	if c.compile || c.preprocess {
 		if len(c.inputs) != 1 {
 			return fmt.Errorf("want one source, have %q", c.inputs)
@@ -208,7 +215,8 @@ func runTool(limit time.Duration, stdout, stderr io.Writer, name string, args ..
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdout, cmd.Stderr = stdout, stderr
+	// The Makefile preprocesses options.h.in from standard input.
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
 	if ctx.Err() != nil {

@@ -300,7 +300,7 @@ func (g *irGen) genCompound(n *Node) {
 			}
 			ct := typeOf(child)
 			if ct.SizeVar != "" {
-				g.allocVLA(child.Name, g.addrOf(ct.SizeVar))
+				g.allocVLA(child.Name, g.addrOf(ct.SizeVar), max(child.Align, alignofCT(ct, g.prog.StructDefs)))
 				continue
 			}
 			addr := g.addLocal(child.Name, ct, child.Align)
@@ -831,7 +831,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		arg := g.builtinArg(n, 0)
 		slotName := fmt.Sprintf("#alloca%d", g.tempN)
 		g.tempN++
-		slotAddr := g.addVLA(slotName, arg)
+		slotAddr := g.addVLA(slotName, arg, 16)
 		// The slot holds the allocated pointer. Load it via IRCopy (FP-relative slot → temp).
 		result := g.newTemp()
 		g.emit(Quad{Op: IRCopy, Dst: result, Src1: slotAddr})

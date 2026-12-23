@@ -44,7 +44,7 @@ func TestBuild(t *testing.T) {
 	}
 	out := filepath.Join(dir, "out")
 
-	sum, err := build(config{
+	sum, err := buildAndPublish(config{
 		gaston:  gaston,
 		musl:    filepath.Join(dir, "musl"),
 		overlay: filepath.Join(dir, "overlay"),

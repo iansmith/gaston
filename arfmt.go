@@ -26,6 +26,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -121,13 +122,7 @@ func archiveCreate(outpath string, objpaths []string) error {
 	}
 	copy(symIdxData[4+len(allSyms)*4:], namesBlob)
 
-	// Write the archive.
-	f, err := os.OpenFile(outpath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
-	if err != nil {
-		return fmt.Errorf("archive: create %s: %w", outpath, err)
-	}
-	defer f.Close()
-
+	var f bytes.Buffer
 	writeHdr := func(name string, size int) {
 		var hdr [arHdrLen]byte
 		copy(hdr[0:16], arPadRight(name, 16))
@@ -159,6 +154,9 @@ func archiveCreate(outpath string, objpaths []string) error {
 		}
 	}
 
+	if err := os.WriteFile(outpath, f.Bytes(), 0644); err != nil {
+		return fmt.Errorf("archive: %w", err)
+	}
 	return nil
 }
 
@@ -176,12 +174,19 @@ func archiveRead(path string) (members []arMember, symMap map[string]int, err er
 
 	symMap = make(map[string]int)
 	off := 8
+	var longNames string
 
-	for off+arHdrLen <= len(data) {
+	for off < len(data) {
+		if off+arHdrLen > len(data) {
+			return nil, nil, fmt.Errorf("archive: %s: truncated member at offset %d", path, off)
+		}
 		// Parse ar_hdr.
 		nameField := strings.TrimRight(string(data[off:off+16]), " ")
 		sizeStr := strings.TrimRight(string(data[off+48:off+58]), " ")
-		size, _ := strconv.Atoi(sizeStr)
+		size, sizeErr := strconv.Atoi(sizeStr)
+		if sizeErr != nil || string(data[off+58:off+60]) != arEndMagic {
+			return nil, nil, fmt.Errorf("archive: %s: bad member header at offset %d", path, off)
+		}
 		if size < 0 || off+arHdrLen+size > len(data) {
 			return nil, nil, fmt.Errorf("archive: %s: truncated member at offset %d", path, off)
 		}
@@ -193,16 +198,23 @@ func archiveRead(path string) (members []arMember, symMap map[string]int, err er
 		}
 
 		switch nameField {
-		case "/":
+		case "/", "/SYM64/":
 			// Symbol index — skip (we rebuild from member scans below).
 			continue
 		case "//":
-			// Long filename table — not used by our archives.
+			longNames = string(memberData)
 			continue
 		}
 
 		// Strip trailing "/" from GNU-style member names.
 		cleanName := strings.TrimSuffix(nameField, "/")
+		if n, err := strconv.Atoi(strings.TrimPrefix(nameField, "/")); err == nil && nameField[0] == '/' {
+			// "/123": the name is at this offset of the long name table.
+			if n < 0 || n >= len(longNames) {
+				return nil, nil, fmt.Errorf("archive: %s: bad member name %s", path, nameField)
+			}
+			cleanName, _, _ = strings.Cut(longNames[n:], "/\n")
+		}
 		members = append(members, arMember{name: cleanName, data: memberData})
 	}
 

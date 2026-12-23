@@ -1,7 +1,7 @@
 # Triage of the conformance baseline
 
 `results.txt` was measured on the merge of `musl/m2-conformance-runtime` and the
-wide bit-field fix onto master after PR #73, and last refreshed after asm stopped being discarded (1492 pass). Reference gcc 13, linux/arm64. No
+wide bit-field fix onto master after PR #73, and last refreshed after over-aligned locals (1493 pass). Reference gcc 13, linux/arm64. No
 shim: it is gone. The sections below the counts were written when the total was
 1471; the six later passes come from the fixes merged in PRs #71 to #73.
 
@@ -9,10 +9,10 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 215 | 1180 | 97 | 1492 | 779 |
+| PASS | 215 | 1181 | 97 | 1493 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 86 | 0 | 86 | 91 |
-| COMPILE-FAIL | 5 | 415 | 24 | 444 | 444 |
+| COMPILE-FAIL | 5 | 414 | 24 | 443 | 444 |
 | LINK-FAIL | 0 | 1 | 1 | 2 | 381 |
 | CRASH | 0 | 6 | 1 | 7 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |

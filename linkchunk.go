@@ -148,6 +148,17 @@ func boundaryOffset(sym string, groups []*chunkGroup) (uint64, bool) {
 	return 0, false
 }
 
+// isCIdent reports whether name is a C identifier, for which the linker defines
+// __start_ and __stop_ symbols.
+func isCIdent(name string) bool {
+	for i := range len(name) {
+		if !isLetter(name[i]) && (i == 0 || !isDigit(name[i])) {
+			return false
+		}
+	}
+	return name != ""
+}
+
 // alignUp64 rounds v up to a multiple of align, a power of two.
 func alignUp64(v, align uint64) uint64 { return (v + align - 1) &^ (align - 1) }
 
