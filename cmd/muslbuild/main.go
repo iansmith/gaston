@@ -5,7 +5,8 @@
 //
 //	go run ./cmd/muslbuild -gaston build/gaston
 //
-// Outputs, under -out (default build/):
+// Outputs, under -out (default build/), written there when the build is done,
+// so that runs in one checkout do not disturb each other:
 //
 //	musl-obj/           one object per compiled source, mirroring musl/
 //	libmusl.a           the src/ objects that compiled
@@ -34,6 +35,7 @@ import (
 	"time"
 
 	"gaston/internal/muslsrc"
+	"gaston/internal/rundir"
 )
 
 type config struct {
@@ -66,6 +68,7 @@ func (r result) status() string {
 
 type summary struct {
 	ok, failed, skipped int
+	sources             []muslsrc.File // the selection
 	classes             map[muslsrc.Class]int
 	archive             string
 	report              string
@@ -83,7 +86,7 @@ func main() {
 	flag.DurationVar(&cfg.timeout, "timeout", time.Minute, "time limit for one file")
 	flag.Parse()
 
-	sum, err := build(cfg)
+	sum, err := buildAndPublish(cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "muslbuild: %v\n", err)
 		os.Exit(1)
@@ -114,6 +117,52 @@ func (s *summary) print(w io.Writer) {
 	}
 }
 
+// buildAndPublish builds in a directory of this run's own, under cfg.out, and
+// then moves the outputs into cfg.out, so that two runs in one checkout do not
+// write into each other's files.
+func buildAndPublish(cfg config) (*summary, error) {
+	out := cfg.out
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return nil, err
+	}
+	stage, err := os.MkdirTemp(out, "muslbuild.run.")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stage)
+	cfg.out = stage
+	sum, err := build(cfg)
+	if err != nil {
+		return nil, err
+	}
+	err = rundir.Exclusive(out, func() error {
+		for _, name := range outputs(sum.sources) {
+			if err := rundir.PublishEntry(stage, out, name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sum.archive = filepath.Join(out, filepath.Base(sum.archive))
+	sum.report = filepath.Join(out, filepath.Base(sum.report))
+	return sum, nil
+}
+
+// outputs names what a build writes into its directory: a file that this build
+// did not produce is removed from the published ones.
+func outputs(files []muslsrc.File) []string {
+	names := []string{"musl-obj", "libmusl.a", "musl-report.txt"}
+	for _, f := range files {
+		if isCRT(f.Path) && path.Ext(f.Path) == ".c" {
+			names = append(names, objectName(path.Base(f.Path)))
+		}
+	}
+	return names
+}
+
 func build(cfg config) (*summary, error) {
 	if _, err := os.Stat(cfg.gaston); err != nil {
 		return nil, fmt.Errorf("gaston binary (run `task build`): %w", err)
@@ -128,24 +177,13 @@ func build(cfg config) (*summary, error) {
 		return nil, err
 	}
 
-	// Remove earlier outputs so nothing stale passes for this run's work.
 	objDir := filepath.Join(cfg.out, "musl-obj")
 	archive := filepath.Join(cfg.out, "libmusl.a")
-	stale := []string{objDir, archive}
-	for _, f := range sel.Files {
-		if isCRT(f.Path) && path.Ext(f.Path) == ".c" {
-			stale = append(stale, filepath.Join(cfg.out, objectName(path.Base(f.Path))))
-		}
-	}
-	for _, p := range stale {
-		if err := os.RemoveAll(p); err != nil {
-			return nil, err
-		}
-	}
 
 	results := compileAll(cfg, sel.Files, objDir)
 
 	sum := &summary{
+		sources: sel.Files,
 		classes: map[muslsrc.Class]int{},
 		archive: archive,
 		report:  filepath.Join(cfg.out, "musl-report.txt"),

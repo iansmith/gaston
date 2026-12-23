@@ -1,4 +1,4 @@
-package main
+package rundir
 
 import (
 	"os"
@@ -11,12 +11,12 @@ func TestRunDirs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := runDir(build, true); err == nil {
+	if _, _, err := New(build, true); err == nil {
 		t.Error("-no-build without a previous run succeeded")
 	}
 	open := func(reuse bool) (string, *os.File) {
 		t.Helper()
-		dir, held, err := runDir(build, reuse)
+		dir, held, err := New(build, reuse)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -24,7 +24,7 @@ func TestRunDirs(t *testing.T) {
 	}
 	finish := func(dir string, held *os.File) {
 		t.Helper()
-		if err := publish(build, dir); err != nil {
+		if err := Publish(build, dir); err != nil {
 			t.Fatal(err)
 		}
 		held.Close()
@@ -66,7 +66,7 @@ func TestRunDirs(t *testing.T) {
 func TestReplaceFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "results.txt")
 	for _, text := range []string{"long first version\n", "second\n"} {
-		if err := replaceFile(path, []byte(text)); err != nil {
+		if err := ReplaceFile(path, []byte(text)); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := os.ReadFile(path); err != nil || string(got) != text {
@@ -75,5 +75,32 @@ func TestReplaceFile(t *testing.T) {
 	}
 	if files, _ := filepath.Glob(path + "*"); len(files) != 1 {
 		t.Errorf("left behind: %v", files)
+	}
+}
+
+func TestPublishEntry(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	write := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("new"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(from, "obj", "a.o"))
+	write(filepath.Join(to, "obj", "stale.o"))
+	write(filepath.Join(to, "gone.o"))
+	for _, name := range []string{"obj", "gone.o"} {
+		if err := PublishEntry(from, to, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := filepath.Glob(filepath.Join(to, "*", "*")); len(got) != 1 || filepath.Base(got[0]) != "a.o" {
+		t.Errorf("published %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(to, "gone.o")); !os.IsNotExist(err) {
+		t.Errorf("stale file kept: %v", err)
 	}
 }

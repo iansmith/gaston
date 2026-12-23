@@ -30,6 +30,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"gaston/internal/rundir"
 )
 
 const (
@@ -96,7 +98,7 @@ func main() {
 	build := filepath.Join(root, "build", "conformance")
 	check(os.MkdirAll(build, 0o755))
 
-	dir, held, err := runDir(build, *noBuild)
+	dir, held, err := rundir.New(build, *noBuild)
 	if err != nil && *noBuild {
 		fatalf("-no-build needs a previous run: %v", err)
 	}
@@ -190,9 +192,9 @@ func main() {
 			fmt.Fprintf(&details, "%s\t%s\t%s\n", r.name, r.class, r.detail)
 		}
 	}
-	check(replaceFile(*out, res.Bytes()))
-	check(replaceFile(filepath.Join(build, "details.tsv"), details.Bytes()))
-	check(publish(build, dir))
+	check(rundir.ReplaceFile(*out, res.Bytes()))
+	check(rundir.ReplaceFile(filepath.Join(build, "details.tsv"), details.Bytes()))
+	check(rundir.Publish(build, dir))
 	summarize(results)
 	fmt.Printf("%d tests in %s\nresults: %s\ndetails: %s\n", len(results),
 		time.Since(start).Round(time.Second), *out, filepath.Join(build, "details.tsv"))
