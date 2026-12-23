@@ -55,7 +55,9 @@ func initTypeOf(ct *CType) initType {
 	return t
 }
 
-func (t initType) isAggregate() bool { return t.kind == TypeIntArray || t.kind == TypeStruct }
+func (t initType) isAggregate() bool {
+	return t.kind == TypeIntArray || t.kind == TypeStruct && !isComplexCT(t.ct)
+}
 
 // takesString reports whether the string literal v can initialize t: an array
 // of integers as wide as the elements of v.
@@ -244,12 +246,13 @@ func (p *initPlanner) scalar(t initType, off int, v *Node) {
 func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
 	v = scalarInit(v, p.errs)
 	p.check(v)
-	if v.Type == TypeStruct {
+	if v.Type == TypeStruct && !isComplex(v) {
 		p.errorf("scalar initialized from a struct")
 		return
 	}
+	v = p.st.convertComplex(&v, t.ct, "initialization", p.errs)
 	p.st.checkConversion(t.ct, v, "initialization", p.errs)
-	l := initLeaf{Off: off, Type: t.kind, Expr: v}
+	l := initLeaf{Off: off, Type: t.kind, Tag: t.tag, Expr: v}
 	size := 0
 	if f != nil && f.IsBitField {
 		l.Bits = f
@@ -541,7 +544,7 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 			st.errorAt(l.Expr, errs, "global '%s': the address of thread-local '%s' is not a constant", name, v.sym)
 			return false
 		}
-		if !isConst || l.Type == TypeStruct {
+		if !isConst || l.Type == TypeStruct && !v.cplx {
 			st.errorAt(l.Expr, errs, "global '%s': initializer must be a constant", name)
 			return false
 		}
@@ -650,6 +653,8 @@ func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan) {
 		}
 		size, _ := scalarSize(l.Type)
 		switch {
+		case v.cplx:
+			putComplexConst(buf[l.Off:], l.Tag, v)
 		case l.Type == TypeFloat:
 			put(l.Off, 4, uint64(math.Float32bits(float32(v.fval))))
 		case isFPType(l.Type):

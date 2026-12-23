@@ -24,7 +24,6 @@ type lexer struct {
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
-	sawComplex        bool              // see rejectComplex
 	usedFuncNames     []string          // the funcNames it uses
 	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names
@@ -315,7 +314,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 	bits := 64
 	lval.kind = TypeDouble
-	l.imaginarySuffix()
+	imag := l.imaginarySuffix()
 	if l.pos < len(l.src) {
 		switch l.src[l.pos] {
 		case 'f', 'F':
@@ -327,22 +326,27 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			l.pos++
 		}
 	}
-	l.imaginarySuffix()
+	imag = l.imaginarySuffix() || imag
 	v, err := strconv.ParseFloat(l.src[start:end], bits)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
 		return 0
 	}
 	lval.fval = v
+	if imag {
+		return IMAGNUM
+	}
 	return FNUM
 }
 
 // intLiteral finishes an integer literal whose digits are src[start:end]: it
 // consumes the suffix and determines the type (C11 §6.4.4.1p5).
 func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
-	l.imaginarySuffix()
+	imag := l.imaginarySuffix()
 	unsigned, long, longLong := l.intSuffix()
-	l.imaginarySuffix()
+	if l.imaginarySuffix() || imag {
+		l.Error("imaginary integer constant: _Complex integer types are not supported")
+	}
 	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
 	if err != nil {
 		l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:end]))
@@ -525,9 +529,8 @@ scan:
 		if skipWords[word] {
 			return l.lex(lval) // re-enter to skip whitespace and get next token
 		}
-		if complexWords[word] {
-			l.rejectComplex(word)
-			return l.lex(lval)
+		if tok := l.complexWord(word, lval); tok != 0 {
+			return tok
 		}
 		if word == "__thread" || word == "_Thread_local" {
 			l.threadSpecifier(word)

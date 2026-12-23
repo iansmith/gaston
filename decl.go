@@ -136,7 +136,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 	default:
 		ct := arithmeticType(ds.keywords)
 		if ct == nil {
-			l.Error("invalid combination of type specifiers")
+			l.Error(invalidSpecifiers(ds.keywords))
 			ct = leafCType(TypeInt)
 		}
 		ds.BaseType = ct
@@ -158,6 +158,9 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 // arithmeticType returns the type denoted by a multiset of type keywords
 // (C11 6.7.2p2), or nil if there is none.
 func arithmeticType(count map[int]int) *CType {
+	if count[COMPLEX] > 0 {
+		return complexSpecifiers(count)
+	}
 	long, signed, unsigned := count[LONG], count[SIGNED] > 0, count[UNSIGNED] > 0
 	base := INT
 	bases := 0

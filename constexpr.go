@@ -5,6 +5,11 @@ package main
 type constVal struct {
 	isFP bool
 	fval float64
+	// A complex value has isFP and cplx set, its real part in fval and its
+	// imaginary part in imag.
+	cplx bool
+	imag float64
+
 	ival int64  // integer value, or addend of an address
 	sym  string // object or function, as named in the source after scoping
 	lit  *Node  // KindStrLit or KindCompoundLit whose address is taken
@@ -29,7 +34,7 @@ func boolConst(b bool) (constVal, bool) {
 // isTrue reports the truth value; the address of an object is never null.
 func (v constVal) isTrue() bool {
 	if v.isFP {
-		return v.fval != 0
+		return v.fval != 0 || v.imag != 0
 	}
 	return v.isAddr() || v.ival != 0
 }
@@ -39,7 +44,7 @@ func (v constVal) isTrue() bool {
 func (v constVal) convert(from, to TypeKind) (constVal, bool) {
 	switch {
 	case to == TypeStruct || to == TypeVoid:
-		return v, false
+		return v, v.cplx && to == TypeStruct // a complex value has the type it is converted to
 	case to == TypeBool:
 		return boolConst(v.isTrue())
 	case v.isAddr():
@@ -62,6 +67,9 @@ func (v constVal) convert(from, to TypeKind) (constVal, bool) {
 // object with static storage duration (C11 6.6p7-9). The second result is
 // false if the expression is not constant.
 func (st *symTable) evalConst(n *Node) (constVal, bool) {
+	if v, ok, done := st.evalComplexConst(n); done {
+		return v, ok
+	}
 	switch n.Kind {
 	case KindNum, KindCharLit:
 		return intConst(int64(n.Val))

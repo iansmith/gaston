@@ -45,6 +45,9 @@ package main
 %token ALIGNAS
 %token CONST_ARG
 %token ALIGNOF GENERIC
+%token COMPLEX
+%token <sval> PARTOP
+%token <fval> IMAGNUM
 %token STATIC_ASSERT
 %token ASM_KW
 %token INLINE_KW REGISTER AUTO
@@ -210,6 +213,7 @@ type_keyword
 	| SIGNED    { $$ = SIGNED }
 	| UNSIGNED  { $$ = UNSIGNED }
 	| INT128    { $$ = INT128 }
+	| COMPLEX   { $$ = COMPLEX }
 	;
 
 /* The lexer collects all other attributes, and "aligned" away from a struct or
@@ -604,6 +608,7 @@ primary_expr
 	: ID                  { $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
 	| NUM                 { $$ = numNode($1, $<kind>1, $<flag>1); $$.Pos = $<pos>1 }
 	| FNUM                { $$ = fnumNode($<pos>1, $1, $<kind>1) }
+	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<kind>1) }
 	| CHAR_LIT            { $$ = &Node{Pos: $<pos>1, Kind: KindCharLit, Val: $1, Type: TypeInt} }
 	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)); $$.Pos = $<pos>1 }
 	| '(' comma_expr ')'  { $$ = $2 }
@@ -650,6 +655,7 @@ unary_expr
 	| '-' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "-", Children: []*Node{$2}} }
 	| '~' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "~", Children: []*Node{$2}} }
 	| '!' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "!", Children: []*Node{$2}} }
+	| PARTOP cast_expr    { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: $1, Children: []*Node{$2}} }
 	| ANDAND ID           { $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
 	| SIZEOF unary_expr   { $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'

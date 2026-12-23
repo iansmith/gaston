@@ -36,7 +36,7 @@ func (c *valueChecker) errorf(format string, args ...any) {
 
 // scalar requires the value of n to be a number or an address.
 func (c *valueChecker) scalar(n *Node, what string) {
-	if n != nil && (n.Type == TypeStruct || n.Type == TypeVoid) {
+	if n != nil && (n.Type == TypeStruct && !isComplex(n) || n.Type == TypeVoid) {
 		c.errorf("%s is %s, not a scalar", what, valueClass(n.Type))
 	}
 }
