@@ -1,0 +1,74 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+const gnuExtDecls = `struct s { int a; unsigned bf : 3; } sv; union u { int a; double d; } uv;
+int arr[3], iv, *ip; double dv; void vf(void); int f(int); typedef int T;
+`
+
+// TestCondOmittedMismatch: "x ?: y" is "x ? x : y" for the types as well. gcc
+// 13 on this host warns "pointer/integer type mismatch in conditional
+// expression", which gcc 14 made an error.
+func TestCondOmittedMismatch(t *testing.T) {
+	for _, stmt := range []string{"iv ?: ip;", "ip ?: iv;", "ip ?: 1;"} {
+		got := compileError(t, gnuExtDecls+"void test(void) {\n"+stmt+"\n}\n")
+		if !strings.Contains(got, "pointer/integer type mismatch in conditional expression") {
+			t.Errorf("%s\n\tgot %q", stmt, got)
+		}
+	}
+}
+
+// TestGNUExtensionErrors: want is the error of the statement, "" for valid
+// code. With GASTON_CHECK_GCC set, gcc must agree on which statements are
+// errors.
+func TestGNUExtensionErrors(t *testing.T) {
+	for _, tt := range []struct{ stmt, want string }{
+		// x ?: y
+		{"sv ?: 1;", "condition is a struct or union, not a scalar"},
+		{"iv ?: sv;", "operands of ?: are a scalar and a struct or union"},
+		{"vf() ?: 1;", "condition is void, not a scalar"},
+		{"(iv ?: iv) = 1;", "lvalue required as left operand of assignment"},
+		{"&(iv ?: iv);", "lvalue required as unary & operand"},
+		{"iv ?: vf(); ip ?: 0; ip ?: ip; iv ? : 2; int a[(0 ?: 3) == 3 ? 1 : -1];", ""},
+		{"_Static_assert(sizeof(*((void *)0 ?: ip)) == 4 && sizeof(iv ?: 1L) == 8, \"\");", ""},
+
+		// __auto_type
+		{"__auto_type x;", "'__auto_type' requires an initialized data declaration"},
+		{"__auto_type;", "'__auto_type' requires an initialized data declaration"},
+		{"typedef __auto_type T2;", "'__auto_type' requires an initialized data declaration"},
+		{"sizeof(__auto_type);", "'__auto_type' requires an initialized data declaration"},
+		{"(__auto_type)1;", "'__auto_type' requires an initialized data declaration"},
+		{"struct { __auto_type m; } z;", "'__auto_type' requires an initialized data declaration"},
+		{"void g(__auto_type p);", "'__auto_type' requires an initialized data declaration"},
+		{"__auto_type x = 1, y = 2;", "'__auto_type' may only be used with a single declarator"},
+		{"__auto_type *p = arr;", "'__auto_type' requires a plain identifier as declarator"},
+		{"__auto_type a[] = {1};", "'__auto_type' requires a plain identifier as declarator"},
+		{"__auto_type f2(void);", "'__auto_type' requires a plain identifier as declarator"},
+		{"__auto_type x = {1};", "'__auto_type' requires an initializer that is an expression"},
+		{"__auto_type x = sv.bf;", "'__auto_type' used with a bit-field initializer"},
+		{"__auto_type x = vf();", "variable 'x' declared void"},
+		{"__auto_type int x = 1;", "two or more data types in declaration specifiers"},
+		{"__auto_type x = x;", "undefined variable 'x'"},
+		{"__auto_type x = 1; int x;", "redeclaration of 'x'"},
+		{"const __auto_type x = 1; x = 2;", "assignment of read-only variable 'x'"},
+		{"const __auto_type p = arr; p = 0;", "assignment of read-only variable 'p'"},
+		{"const int c = 1; __auto_type x = c; x = 2; const __auto_type p = arr; *p = 0;", ""},
+		{"int x = 5; { __auto_type x = x; _Static_assert(sizeof x == 4, \"\"); }", ""},
+		{"long x = 5; { __auto_type x = (char)x; _Static_assert(sizeof x == 1, \"\"); }", ""},
+		{"__auto_type x = f; x = 0; __auto_type y = arr; y = 0; __auto_type T = 1; T++;", ""},
+		{"__auto_type x = sv; x.a = 1; __auto_type y = (sv.bf + 0); __auto_type z = \"abc\";", ""},
+	} {
+		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
+		got := compileError(t, src)
+		if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") != "" {
+			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+		}
+	}
+}
