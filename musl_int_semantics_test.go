@@ -14,6 +14,7 @@ import (
 // AArch64 Linux (gcc -w -O0).
 var intSemanticsTests = []string{
 	"builtin_types",
+	"call_prototype_later",
 	"const_convert",
 	"const_int_types",
 	"escapes",
