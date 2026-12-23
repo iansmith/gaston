@@ -235,6 +235,9 @@ func encADDimm(rd, rn, imm12 int) uint32 {
 	return 0x91000000 | uint32(imm12)<<10 | uint32(rn)<<5 | uint32(rd)
 }
 
+// encADDimmLSL12 encodes ADD Xd, Xn, #imm12, LSL #12.
+func encADDimmLSL12(rd, rn, imm12 int) uint32 { return encADDimm(rd, rn, imm12) | 1<<22 }
+
 // encSUBimm encodes SUB Xd, Xn, #imm12 (no shift).
 func encSUBimm(rd, rn, imm12 int) uint32 {
 	return 0xD1000000 | uint32(imm12)<<10 | uint32(rn)<<5 | uint32(rd)

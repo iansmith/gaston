@@ -327,6 +327,7 @@ type Node struct {
 	IsConstTarget bool      // true for pointer declared as const T *p (cannot store through)
 	IsStatic      bool      // true for static storage class (local: persistent, global: internal linkage)
 	IsWeak        bool      // true for __attribute__((weak)) functions/globals
+	IsThread      bool      // KindVarDecl: __thread or _Thread_local
 	AliasTarget   string    // non-empty for __attribute__((alias("target"))): the target symbol name
 	NoProto       bool      // for KindFunDecl: declared as f(), parameter types unknown
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section

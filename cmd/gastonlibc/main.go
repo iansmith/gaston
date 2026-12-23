@@ -327,5 +327,17 @@ func buildGroups() []sourceGroup {
 				"libm/include",
 			},
 		},
+		{
+			// The long double error helpers that math_config.h refers to.
+			name: "libm-ld",
+			dir:  "libm/ld",
+			includes: []string{
+				"libm/ld",
+				"libm/common",
+				"libm/include",
+			},
+			// Upstream's math_config.h defines these; the patched one does not.
+			defines: []string{"ALWAYS_INLINE=inline", "NOINLINE="},
+		},
 	}
 }

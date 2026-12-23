@@ -240,6 +240,7 @@ type IRGlobal struct {
 	IsExtern    bool   // true for extern-declared globals (no storage allocated)
 	IsStatic    bool   // true for static globals (internal linkage; STB_LOCAL in ELF)
 	IsWeak      bool   // true for __attribute__((weak)) globals
+	IsThread    bool   // thread-local: storage is a template in .tdata or .tbss
 	SectionName string // non-empty for __attribute__((section("name")))
 	Align       int    // required alignment in bytes
 	Type        TypeKind // declared type: gives the width of loads and stores of a scalar

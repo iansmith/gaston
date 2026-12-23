@@ -77,6 +77,8 @@ type codeBuilder struct {
 	poolIdx         map[string]int   // name/label → pool entry index (0-based)
 	poolUsed        map[string]bool  // names whose address the code loads from the pool
 	externBLs       []externBLRecord // extern BL calls (for ET_REL mode only)
+	threadLocal     map[string]bool  // globals that are thread-local (tls.go)
+	tlsRefs         []tlsRef
 	peepholeBarrier bool             // set by defineLabel; cleared by emit
 }
 
@@ -85,10 +87,12 @@ func newCodeBuilder(globals []IRGlobal, strLits []IRStrLit, fconsts []IRFConst, 
 		labels:  make(map[string]int),
 		poolIdx: make(map[string]int),
 		poolUsed: make(map[string]bool),
+		threadLocal: make(map[string]bool),
 	}
 	i := 0
 	for _, g := range globals {
 		cb.poolIdx[g.Name] = i
+		cb.threadLocal[g.Name] = g.IsThread
 		i++
 	}
 	for _, s := range strLits {
@@ -185,7 +189,12 @@ func (cb *codeBuilder) emitLDRsp(rt, byteOff int) {
 // emitLDRglobal emits a PC-relative LDR literal that loads the virtual address
 // of a global variable into X9. Pool entry k is at word index 2*k; the signed
 // word offset from the current instruction to that entry is 2*k − len(instrs).
+// The address of a thread-local variable is computed instead (tls.go).
 func (cb *codeBuilder) emitLDRglobal(name string) {
+	if cb.threadLocal[name] {
+		cb.emitThreadAddr(name)
+		return
+	}
 	k := cb.poolIdx[name]
 	cb.poolUsed[name] = true
 	imm19 := 2*k - len(cb.instrs)

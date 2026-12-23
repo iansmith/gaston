@@ -17,7 +17,10 @@ import (
 type dataChunk struct {
 	section string
 	data    []byte
+	size    uint64
 	align   uint64
+	tls     bool // part of the TLS segment (tls.go), not of an output section
+	zero    bool // occupies no file space: data is empty
 	relas   []lnkRela
 	off     uint64 // byte offset within the merged data, set by layoutChunks
 }
@@ -45,6 +48,17 @@ func chunkOutput(section string) (name string, priority int) {
 	return section, 0
 }
 
+// isPointerArray reports whether an output section holds pointers to
+// constructors or destructors.
+func isPointerArray(output string) bool {
+	for _, a := range pointerArraySections {
+		if a.name == output {
+			return true
+		}
+	}
+	return false
+}
+
 // layoutChunks places the chunks of all objects after the first size bytes of
 // the merged data and returns the output sections and the new size. Output
 // sections come in order of first appearance; within one, chunks are ordered
@@ -54,6 +68,9 @@ func layoutChunks(objs []*objFile, size uint64) ([]*chunkGroup, uint64) {
 	byName := make(map[string]*chunkGroup)
 	for _, obj := range objs {
 		for _, ch := range obj.chunks {
+			if ch.tls {
+				continue
+			}
 			name, _ := chunkOutput(ch.section)
 			g := byName[name]
 			if g == nil {
@@ -84,7 +101,7 @@ func layoutChunks(objs []*objFile, size uint64) ([]*chunkGroup, uint64) {
 		g.start = size
 		for _, ch := range g.chunks {
 			ch.off = alignUp64(size, ch.align)
-			size = ch.off + uint64(len(ch.data))
+			size = ch.off + ch.size
 		}
 		g.end = size
 	}

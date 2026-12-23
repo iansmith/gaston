@@ -35,6 +35,7 @@ func TestEncodersMatchAssembler(t *testing.T) {
 		{"mov x29, #0", encMOVZ(29, 0, 0), 0xd280001d},
 		{"mov x30, #0", encMOVZ(30, 0, 0), 0xd280001e},
 		{"mov x0, sp", encADDimm(0, regSP, 0), 0x910003e0},
+		{"add x3, x19, #0x123, lsl #12", encADDimmLSL12(3, 19, 0x123), 0x91448e63},
 		{"svc #0", encSVC(0), 0xd4000001},
 	} {
 		if tt.got != tt.want {

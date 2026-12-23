@@ -1,10 +1,10 @@
-measured on: master 4500433e74580f0a20dffa5a7e221f96bbfb6182
+measured on: master 80d00d4971c717fb41a6399e1a3a0a2fc5ad9be4
 mode: pure, runner: the gaston-built runtest
 musl: 1270 of 1270 files compile
 target tests (PASS in the gcc reference, less deferred): 407
-matching the target: 361
-mismatches: BUILDFAIL 4 FAIL 42
-all 419 tests: PASS 364 BUILDFAIL 6 LINKFAIL 0 CRASH 0 FAIL 49 TIMEOUT 0
+matching the target: 363
+mismatches: BUILDFAIL 4 FAIL 40
+all 419 tests: PASS 366 BUILDFAIL 6 LINKFAIL 0 CRASH 0 FAIL 47 TIMEOUT 0
 
 == BUILDFAIL: test or helper does not compile, by first error (2)
   1. 3 tests (3 by this alone)  syntax error at: N + N ‸ ) )
@@ -22,104 +22,92 @@ all 419 tests: PASS 364 BUILDFAIL 6 LINKFAIL 0 CRASH 0 FAIL 49 TIMEOUT 0
 
 == LINKFAIL: other link errors (0)
 
-== FAIL, CRASH, TIMEOUT: by first output line (42)
+== FAIL, CRASH, TIMEOUT: by first output line (40)
   1. 1 test (1 by this alone)  FAIL: X src/math/sanity/tgamma.h:N: RN tgamma(-0x1.a206f0a19dcc4p+N) want -0x1.9fd0c1ce12f14p-N got -0x1.9fd0c1ce12f12p-N ulperr N.N = 0x1p+N + -0x1.9c637p-N
        tests: math/tgamma
   2. 1 test (1 by this alone)  FAIL: src/functional/strtod.c:N: strtod(\"0x1.N\") want 0x1.1111111111113p+N got 0x1.1111111111112p+N
        tests: functional/strtod
-  3. 1 test (1 by this alone)  FAIL: src/functional/tls_align.c:N: name is not set for t[N]
-       tests: functional/tls_align
-  4. 1 test (1 by this alone)  FAIL: src/functional/tls_init.c:N: fixed init failed: want N got N
-       tests: functional/tls_init
-  5. 1 test (1 by this alone)  FAIL: src/math/crlibm/cosh.h:N: bad fp exception: RN cosh(inf)=inf, want N got DIVBYZERO
+  3. 1 test (1 by this alone)  FAIL: src/math/crlibm/cosh.h:N: bad fp exception: RN cosh(inf)=inf, want N got DIVBYZERO
        tests: math/cosh
-  6. 1 test (1 by this alone)  FAIL: src/math/crlibm/cosh.h:N: bad fp exception: RN coshl(inf)=inf, want N got DIVBYZERO
+  4. 1 test (1 by this alone)  FAIL: src/math/crlibm/cosh.h:N: bad fp exception: RN coshl(inf)=inf, want N got DIVBYZERO
        tests: math/coshl
-  7. 1 test (1 by this alone)  FAIL: src/math/crlibm/exp.h:N: bad fp exception: RN exp(inf)=inf, want N got DIVBYZERO
+  5. 1 test (1 by this alone)  FAIL: src/math/crlibm/exp.h:N: bad fp exception: RN exp(inf)=inf, want N got DIVBYZERO
        tests: math/exp
-  8. 1 test (1 by this alone)  FAIL: src/math/crlibm/exp.h:N: bad fp exception: RN expl(inf)=inf, want N got DIVBYZERO
+  6. 1 test (1 by this alone)  FAIL: src/math/crlibm/exp.h:N: bad fp exception: RN expl(inf)=inf, want N got DIVBYZERO
        tests: math/expl
-  9. 1 test (1 by this alone)  FAIL: src/math/crlibm/log.h:N: bad fp exception: RN log(0x1p-N)=-0x1.74385446d71c3p+N, want INEXACT got INEXACT|DIVBYZERO
+  7. 1 test (1 by this alone)  FAIL: src/math/crlibm/log.h:N: bad fp exception: RN log(0x1p-N)=-0x1.74385446d71c3p+N, want INEXACT got INEXACT|DIVBYZERO
        tests: math/log
- 10. 1 test (1 by this alone)  FAIL: src/math/crlibm/log.h:N: bad fp exception: RN logl(0x1p-N)=-0x1.74385446d71c3p+N, want INEXACT got INEXACT|DIVBYZERO
+  8. 1 test (1 by this alone)  FAIL: src/math/crlibm/log.h:N: bad fp exception: RN logl(0x1p-N)=-0x1.74385446d71c3p+N, want INEXACT got INEXACT|DIVBYZERO
        tests: math/logl
- 11. 1 test (1 by this alone)  FAIL: src/math/crlibm/pow.h:N: bad fp exception: RN pow(0x0p+N,0x0p+N)=0x1p+N, want N got DIVBYZERO
+  9. 1 test (1 by this alone)  FAIL: src/math/crlibm/pow.h:N: bad fp exception: RN pow(0x0p+N,0x0p+N)=0x1p+N, want N got DIVBYZERO
        tests: math/pow
- 12. 1 test (1 by this alone)  FAIL: src/math/crlibm/pow.h:N: bad fp exception: RN powl(0x0p+N,0x0p+N)=0x1p+N, want N got DIVBYZERO
+ 10. 1 test (1 by this alone)  FAIL: src/math/crlibm/pow.h:N: bad fp exception: RN powl(0x0p+N,0x0p+N)=0x1p+N, want N got DIVBYZERO
        tests: math/powl
- 13. 1 test (1 by this alone)  FAIL: src/math/crlibm/sinh.h:N: bad fp exception: RN sinh(inf)=inf, want N got DIVBYZERO
+ 11. 1 test (1 by this alone)  FAIL: src/math/crlibm/sinh.h:N: bad fp exception: RN sinh(inf)=inf, want N got DIVBYZERO
        tests: math/sinh
- 14. 1 test (1 by this alone)  FAIL: src/math/crlibm/sinh.h:N: bad fp exception: RN sinhl(inf)=inf, want N got DIVBYZERO
+ 12. 1 test (1 by this alone)  FAIL: src/math/crlibm/sinh.h:N: bad fp exception: RN sinhl(inf)=inf, want N got DIVBYZERO
        tests: math/sinhl
- 15. 1 test (1 by this alone)  FAIL: src/math/isless.c:N: isunordered((N.0f/N.0f), N.N) raised the invalid exception
+ 13. 1 test (1 by this alone)  FAIL: src/math/isless.c:N: isunordered((N.0f/N.0f), N.N) raised the invalid exception
        tests: math/isless
- 16. 1 test (1 by this alone)  FAIL: src/math/sanity/acosh.h:N: bad fp exception: RN acosh(-0x1.02239f3c6a8f1p+N)=nan, want INVALID got INEXACT|INVALID|DIVBYZERO
+ 14. 1 test (1 by this alone)  FAIL: src/math/sanity/acosh.h:N: bad fp exception: RN acosh(-0x1.02239f3c6a8f1p+N)=nan, want INVALID got INEXACT|INVALID|DIVBYZERO
        tests: math/acosh
- 17. 1 test (1 by this alone)  FAIL: src/math/sanity/acosh.h:N: bad fp exception: RN acoshl(-0x1.02239f3c6a8f1p+N)=nan, want INVALID got INEXACT|INVALID|DIVBYZERO
+ 15. 1 test (1 by this alone)  FAIL: src/math/sanity/acosh.h:N: bad fp exception: RN acoshl(-0x1.02239f3c6a8f1p+N)=nan, want INVALID got INEXACT|INVALID|DIVBYZERO
        tests: math/acoshl
- 18. 1 test (1 by this alone)  FAIL: src/math/sanity/log2.h:N: bad fp exception: RN log2(-0x1.02239f3c6a8f1p+N)=nan, want INVALID got INVALID|DIVBYZERO
+ 16. 1 test (1 by this alone)  FAIL: src/math/sanity/log2.h:N: bad fp exception: RN log2(-0x1.02239f3c6a8f1p+N)=nan, want INVALID got INVALID|DIVBYZERO
        tests: math/log2
- 19. 1 test (1 by this alone)  FAIL: src/math/sanity/log2.h:N: bad fp exception: RN log2l(-0x1.02239f3c6a8f1p+N)=nan, want INVALID got INVALID|DIVBYZERO
+ 17. 1 test (1 by this alone)  FAIL: src/math/sanity/log2.h:N: bad fp exception: RN log2l(-0x1.02239f3c6a8f1p+N)=nan, want INVALID got INVALID|DIVBYZERO
        tests: math/log2l
- 20. 1 test (1 by this alone)  FAIL: src/math/special/asinh.h:N: bad fp exception: RN asinh(nan)=nan, want N got DIVBYZERO
+ 18. 1 test (1 by this alone)  FAIL: src/math/special/asinh.h:N: bad fp exception: RN asinh(nan)=nan, want N got DIVBYZERO
        tests: math/asinh
- 21. 1 test (1 by this alone)  FAIL: src/math/special/asinh.h:N: bad fp exception: RN asinhl(nan)=nan, want N got DIVBYZERO
+ 19. 1 test (1 by this alone)  FAIL: src/math/special/asinh.h:N: bad fp exception: RN asinhl(nan)=nan, want N got DIVBYZERO
        tests: math/asinhl
- 22. 1 test (1 by this alone)  FAIL: src/math/special/erfc.h:N: RN erfcl(0x1.5db559fe5c0bap+N) want 0x1.b53cf571d328fp-N got 0x1.b53cf571d328cp-N ulperr -N.N = -0x1.8p+N + 0x1.900982p-N
+ 20. 1 test (1 by this alone)  FAIL: src/math/special/erfc.h:N: RN erfcl(0x1.5db559fe5c0bap+N) want 0x1.b53cf571d328fp-N got 0x1.b53cf571d328cp-N ulperr -N.N = -0x1.8p+N + 0x1.900982p-N
        tests: math/erfcl
- 23. 1 test (1 by this alone)  FAIL: src/math/special/exp10.h:N: bad fp exception: RN exp10(inf)=inf, want N got DIVBYZERO
+ 21. 1 test (1 by this alone)  FAIL: src/math/special/exp10.h:N: bad fp exception: RN exp10(inf)=inf, want N got DIVBYZERO
        tests: math/exp10
- 24. 1 test (1 by this alone)  FAIL: src/math/special/exp10.h:N: bad fp exception: RN exp10l(inf)=inf, want N got DIVBYZERO
+ 22. 1 test (1 by this alone)  FAIL: src/math/special/exp10.h:N: bad fp exception: RN exp10l(inf)=inf, want N got DIVBYZERO
        tests: math/exp10l
- 25. 1 test (1 by this alone)  FAIL: src/math/special/exp10.h:N: bad fp exception: RN pow10(inf)=inf, want N got DIVBYZERO
+ 23. 1 test (1 by this alone)  FAIL: src/math/special/exp10.h:N: bad fp exception: RN pow10(inf)=inf, want N got DIVBYZERO
        tests: math/pow10
- 26. 1 test (1 by this alone)  FAIL: src/math/special/exp10.h:N: bad fp exception: RN pow10l(inf)=inf, want N got DIVBYZERO
+ 24. 1 test (1 by this alone)  FAIL: src/math/special/exp10.h:N: bad fp exception: RN pow10l(inf)=inf, want N got DIVBYZERO
        tests: math/pow10l
- 27. 1 test (1 by this alone)  FAIL: src/math/special/exp10f.h:N: bad fp exception: RN exp10f(inf)=inf, want N got DIVBYZERO
+ 25. 1 test (1 by this alone)  FAIL: src/math/special/exp10f.h:N: bad fp exception: RN exp10f(inf)=inf, want N got DIVBYZERO
        tests: math/exp10f
- 28. 1 test (1 by this alone)  FAIL: src/math/special/exp10f.h:N: bad fp exception: RN pow10f(inf)=inf, want N got DIVBYZERO
+ 26. 1 test (1 by this alone)  FAIL: src/math/special/exp10f.h:N: bad fp exception: RN pow10f(inf)=inf, want N got DIVBYZERO
        tests: math/pow10f
- 29. 1 test (1 by this alone)  FAIL: src/math/special/exp2.h:N: bad fp exception: RN exp2(inf)=inf, want N got DIVBYZERO
+ 27. 1 test (1 by this alone)  FAIL: src/math/special/exp2.h:N: bad fp exception: RN exp2(inf)=inf, want N got DIVBYZERO
        tests: math/exp2
- 30. 1 test (1 by this alone)  FAIL: src/math/special/exp2.h:N: bad fp exception: RN exp2l(inf)=inf, want N got DIVBYZERO
+ 28. 1 test (1 by this alone)  FAIL: src/math/special/exp2.h:N: bad fp exception: RN exp2l(inf)=inf, want N got DIVBYZERO
        tests: math/exp2l
- 31. 1 test (1 by this alone)  FAIL: src/math/special/exp2f.h:N: bad fp exception: RN exp2f(inf)=inf, want N got DIVBYZERO
+ 29. 1 test (1 by this alone)  FAIL: src/math/special/exp2f.h:N: bad fp exception: RN exp2f(inf)=inf, want N got DIVBYZERO
        tests: math/exp2f
- 32. 1 test (1 by this alone)  FAIL: src/math/special/fma.h:N: RN fma(-0x1p-N,0x1p-N,0x0p+N) want -0x0p+N got 0x0p+N ulperr inf = inf + 0x1p-N
+ 30. 1 test (1 by this alone)  FAIL: src/math/special/fma.h:N: RN fma(-0x1p-N,0x1p-N,0x0p+N) want -0x0p+N got 0x0p+N ulperr inf = inf + 0x1p-N
        tests: math/fma
- 33. 1 test (1 by this alone)  FAIL: src/math/special/fma.h:N: RN fmal(-0x1p-N,0x1p-N,0x0p+N) want -0x0p+N got 0x0p+N ulperr inf = inf + 0x1p-N
+ 31. 1 test (1 by this alone)  FAIL: src/math/special/fma.h:N: RN fmal(-0x1p-N,0x1p-N,0x0p+N) want -0x0p+N got 0x0p+N ulperr inf = inf + 0x1p-N
        tests: math/fmal
- 34. 1 test (1 by this alone)  FAIL: src/math/special/fmaf.h:N: RN fmaf(-0x1.001p-N,0x1.ffe002p-N,0x1.0002p-N) want 0x1.0001p-N got 0x1.0002p-N ulperr N.N = 0x1p+N + -0x1p-N
+ 32. 1 test (1 by this alone)  FAIL: src/math/special/fmaf.h:N: RN fmaf(-0x1.001p-N,0x1.ffe002p-N,0x1.0002p-N) want 0x1.0001p-N got 0x1.0002p-N ulperr N.N = 0x1p+N + -0x1p-N
        tests: math/fmaf
- 35. 1 test (1 by this alone)  FAIL: src/math/special/lgamma.h:N: bad fp exception: RN lgamma(0x1.000000000001p-N)=0x1.62e42fefa39efp+N,N, want INEXACT got INEXACT|DIVBYZERO
+ 33. 1 test (1 by this alone)  FAIL: src/math/special/lgamma.h:N: bad fp exception: RN lgamma(0x1.000000000001p-N)=0x1.62e42fefa39efp+N,N, want INEXACT got INEXACT|DIVBYZERO
        tests: math/lgamma
- 36. 1 test (1 by this alone)  FAIL: src/math/special/lgamma.h:N: bad fp exception: RN lgammal(0x1.000000000001p-N)=0x1.62e42fefa39efp+N,N, want INEXACT got INEXACT|DIVBYZERO
+ 34. 1 test (1 by this alone)  FAIL: src/math/special/lgamma.h:N: bad fp exception: RN lgammal(0x1.000000000001p-N)=0x1.62e42fefa39efp+N,N, want INEXACT got INEXACT|DIVBYZERO
        tests: math/lgammal
- 37. 1 test (1 by this alone)  FAIL: src/math/special/tgamma.h:N: bad fp exception: RN tgammal(inf)=inf, want N got DIVBYZERO
+ 35. 1 test (1 by this alone)  FAIL: src/math/special/tgamma.h:N: bad fp exception: RN tgammal(inf)=inf, want N got DIVBYZERO
        tests: math/tgammal
- 38. 1 test (1 by this alone)  FAIL: src/math/special/tgammaf.h:N: bad fp exception: RN tgammaf(inf)=inf, want N got DIVBYZERO
+ 36. 1 test (1 by this alone)  FAIL: src/math/special/tgammaf.h:N: bad fp exception: RN tgammaf(inf)=inf, want N got DIVBYZERO
        tests: math/tgammaf
- 39. 1 test (1 by this alone)  FAIL: src/math/ucb/coshf.h:N: bad fp exception: RN coshf(nan)=nan, want N got DIVBYZERO
+ 37. 1 test (1 by this alone)  FAIL: src/math/ucb/coshf.h:N: bad fp exception: RN coshf(nan)=nan, want N got DIVBYZERO
        tests: math/coshf
- 40. 1 test (1 by this alone)  FAIL: src/math/ucb/expf.h:N: bad fp exception: RN expf(0x1.62e42ep+N)=0x1.ffff08p+N, want INEXACT got INEXACT|DIVBYZERO
+ 38. 1 test (1 by this alone)  FAIL: src/math/ucb/expf.h:N: bad fp exception: RN expf(0x1.62e42ep+N)=0x1.ffff08p+N, want INEXACT got INEXACT|DIVBYZERO
        tests: math/expf
- 41. 1 test (1 by this alone)  FAIL: src/math/ucb/sinhf.h:N: bad fp exception: RN sinhf(nan)=nan, want N got DIVBYZERO
+ 39. 1 test (1 by this alone)  FAIL: src/math/ucb/sinhf.h:N: bad fp exception: RN sinhf(nan)=nan, want N got DIVBYZERO
        tests: math/sinhf
- 42. 1 test (1 by this alone)  FAIL: src/regression/pthread_cond_wait-cancel_ignored.c:N: pthread_cond_wait did not act on cancellation
+ 40. 1 test (1 by this alone)  FAIL: src/regression/pthread_cond_wait-cancel_ignored.c:N: pthread_cond_wait did not act on cancellation
        tests: regression/pthread_cond_wait-cancel_ignored
 
 == output of the tests that ran and did not pass
 functional/strtod FAIL 
     src/functional/strtod.c:74: strtod(\"0x1.111111111111281\") want 0x1.1111111111113p+0 got 0x1.1111111111112p+0
     src/functional/strtod.c:74: strtod(\"0x1.11111111111111\") want 0x1.1111111111111p+0 got 0x1.1111111111112p+0
-functional/tls_align FAIL 
-    src/functional/tls_align.c:16: name is not set for t[0]
-    src/functional/tls_align.c:16: name is not set for t[1]
-    src/functional/tls_align.c:16: name is not set for t[2]
-functional/tls_init FAIL 
-    src/functional/tls_init.c:10: fixed init failed: want 23 got 24
-    src/functional/tls_init.c:12: zero init failed: want 0 got 2
-    src/functional/tls_init.c:10: fixed init failed: want 23 got 27
 math/acosh FAIL 
     src/math/sanity/acosh.h:1: bad fp exception: RN acosh(-0x1.02239f3c6a8f1p+3)=nan, want INVALID got INEXACT|INVALID|DIVBYZERO
     src/math/sanity/acosh.h:3: bad fp exception: RN acosh(-0x1.0c34b3e01e6e7p+3)=nan, want INVALID got INEXACT|INVALID|DIVBYZERO

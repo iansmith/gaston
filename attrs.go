@@ -26,6 +26,9 @@ const (
 	attrAlias
 	attrSection
 	attrVisibility
+	attrConstructor
+	attrDestructor
+	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
 // attrKinds lists the attributes gaston acts on. Each is also accepted as
@@ -37,6 +40,9 @@ var attrKinds = map[string]attrKind{
 	"alias":      attrAlias,
 	"section":    attrSection,
 	"visibility": attrVisibility,
+
+	"constructor": attrConstructor,
+	"destructor":  attrDestructor,
 }
 
 // ELF st_other visibility values by attribute argument.
@@ -46,7 +52,7 @@ var visibilities = map[string]uint8{"default": 0, "internal": 1, "hidden": 2, "p
 type declAttr struct {
 	kind attrKind
 	name string // the spelling without underscores
-	str  string // alias, section, visibility
+	str  string // alias, visibility; section also for constructor and destructor
 	num  int    // aligned
 	decl int    // index of the declarator it follows, or allDeclarators
 }
@@ -60,6 +66,10 @@ type SymbolAttrs struct {
 	Visibility uint8  // ELF st_other
 	hasVis     bool   // Visibility was given explicitly
 	Section    string // custom section, "" for the default one
+
+	// Sections for a pointer to the function, "" if it is no constructor or
+	// destructor.
+	InitArray, FiniArray string
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -120,13 +130,22 @@ func isStructHead(tok int) bool {
 // was not applied to anything.
 func (l *lexer) endDecl() {
 	for _, a := range l.frame.attrs {
-		if a.kind != attrVisibility { // meaningful on types too, and harmless
-			l.Error("attribute '" + a.name + "' is not supported here")
-		}
+		l.misplaced(a)
 	}
 	l.frame.attrs = nil
 	l.frame.commas = 0
 	l.declEnded = false
+}
+
+// misplaced reports an attribute that applies to nothing.
+func (l *lexer) misplaced(a declAttr) {
+	switch a.kind {
+	case attrVisibility: // meaningful on types too, and harmless
+	case attrThread:
+		l.Error("'" + a.name + "' on something other than a variable")
+	default:
+		l.Error("attribute '" + a.name + "' is not supported here")
+	}
 }
 
 // scanAttribute consumes the ((...)) after __attribute__ and records its
@@ -161,6 +180,10 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		case attrVisibility:
 			a.str = attrString(arg)
 			_, ok = visibilities[a.str]
+		case attrConstructor:
+			a.str, ok = arraySection(".init_array", arg, hasArg)
+		case attrDestructor:
+			a.str, ok = arraySection(".fini_array", arg, hasArg)
 		default:
 			ok = !hasArg
 		}
@@ -306,6 +329,19 @@ func attrString(arg string) string {
 	return v.sval
 }
 
+// arraySection returns the section for the pointer to a constructor or
+// destructor. The linker orders the sections by the priority in the name.
+func arraySection(base, arg string, hasArg bool) (string, bool) {
+	if !hasArg {
+		return base, true
+	}
+	n, err := strconv.ParseUint(arg, 0, 16)
+	if n == 65535 { // the default
+		return base, err == nil
+	}
+	return fmt.Sprintf("%s.%05d", base, n), err == nil
+}
+
 // attrInt decodes an integer literal argument.
 func attrInt(arg string) (int, bool) {
 	n, err := strconv.ParseInt(strings.TrimRight(arg, "uUlL"), 0, 32)
@@ -317,6 +353,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 	attrs := l.frame.attrs
 	l.frame.attrs = nil
 	l.frame.commas = 0
+	defer l.checkThread(nodes)
 	if len(attrs) == 0 {
 		return nodes
 	}
@@ -331,8 +368,8 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		if a.decl != allDeclarators && a.decl < len(decls) {
 			targets = decls[a.decl : a.decl+1]
 		}
-		if len(targets) == 0 && a.kind != attrVisibility {
-			l.Error("attribute '" + a.name + "' is not supported here")
+		if len(targets) == 0 {
+			l.misplaced(a)
 		}
 		for _, n := range targets {
 			l.applyAttr(n, a)
@@ -342,8 +379,12 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 }
 
 func (l *lexer) applyAttr(n *Node, a declAttr) {
-	if a.kind == attrAligned {
+	switch a.kind {
+	case attrAligned:
 		n.Align = max(n.Align, a.num)
+		return
+	case attrThread:
+		l.applyThread(n, a.name)
 		return
 	}
 	// The rest describe a symbol, which a member or an automatic variable
@@ -358,6 +399,10 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		n.AliasTarget = a.str
 		return
 	}
+	if (a.kind == attrConstructor || a.kind == attrDestructor) && n.Kind != KindFunDecl {
+		l.Error(fmt.Sprintf("attribute '%s' on '%s', which is not a function", a.name, n.Name))
+		return
+	}
 	s := l.symAttrs[n.Name]
 	if s == nil {
 		s = &SymbolAttrs{}
@@ -368,6 +413,10 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		s.Weak = true
 	case attrSection:
 		s.Section = a.str
+	case attrConstructor:
+		s.InitArray = a.str
+	case attrDestructor:
+		s.FiniArray = a.str
 	case attrVisibility:
 		if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true

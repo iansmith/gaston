@@ -232,9 +232,6 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		if sec.Flags&elf.SHF_ALLOC == 0 || sec.Type == elf.SHT_NOTE {
 			continue
 		}
-		if sec.Flags&elf.SHF_TLS != 0 {
-			obj.unsupported = append(obj.unsupported, "thread-local section "+sec.Name)
-		}
 		switch sec.Type {
 		case elf.SHT_PROGBITS, elf.SHT_NOBITS, elf.SHT_INIT_ARRAY, elf.SHT_FINI_ARRAY, elf.SHT_PREINIT_ARRAY:
 		default:
@@ -254,6 +251,10 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				obj.textData = append(obj.textData, d...)
 			}
 			folds[uint16(i)] = foldInfo{target: ".text", off: off}
+		case sec.Type == elf.SHT_NOBITS && sec.Flags&elf.SHF_TLS != 0:
+			ch := &dataChunk{section: sec.Name, size: sec.Size, align: max(sec.Addralign, 1), tls: true, zero: true}
+			obj.chunks = append(obj.chunks, ch)
+			folds[uint16(i)] = foldInfo{target: ".data", chunk: ch}
 		case sec.Type == elf.SHT_NOBITS:
 			obj.bssAlign = max(obj.bssAlign, sec.Addralign)
 			off := alignUp64(obj.bssSize, max(sec.Addralign, 16))
@@ -264,7 +265,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			if err2 != nil {
 				return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
 			}
-			ch := &dataChunk{section: sec.Name, data: d, align: max(sec.Addralign, 1)}
+			ch := &dataChunk{section: sec.Name, data: d, size: sec.Size, align: max(sec.Addralign, 1), tls: sec.Flags&elf.SHF_TLS != 0}
 			obj.chunks = append(obj.chunks, ch)
 			folds[uint16(i)] = foldInfo{target: ".data", chunk: ch}
 		}
@@ -379,11 +380,19 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 
 // emitPicolibcRuntime emits the runtime that every non-musl link gets: _start,
 // sbrk, the POSIX syscall wrappers and setjmp/longjmp.
-func emitPicolibcRuntime() *codeBuilder {
+//
+// These programs have a single thread, so its thread-local storage can be the
+// template itself, which lies in writable memory. With setTP, _start loads the
+// thread pointer that puts it there from the pool entry tpGlobalName.
+func emitPicolibcRuntime(setTP bool) *codeBuilder {
 	// The helper codeBuilder has one pool entry: sbrk's current-break pointer
 	// (sbrk_cur_brk), which lives in BSS.  Its address is patched after layout.
 	sbrkSynth := IRGlobal{Name: sbrkGlobalName, Size: 1}
-	cb := newCodeBuilder([]IRGlobal{sbrkSynth}, nil, nil, nil)
+	synth := []IRGlobal{sbrkSynth}
+	if setTP {
+		synth = append(synth, IRGlobal{Name: tpGlobalName, Size: 8, Align: 8})
+	}
+	cb := newCodeBuilder(synth, nil, nil, nil)
 	gen := &elfGen{
 		cb:            cb,
 		pendingParams: make([]paramArg, 0, 8),
@@ -393,6 +402,10 @@ func emitPicolibcRuntime() *codeBuilder {
 
 	// _start: call __posix_stdio_init, then main, then exit(0).
 	cb.defineLabel("_start")
+	if setTP {
+		cb.emitLDRglobal(tpGlobalName)
+		cb.emit(encMSRTPIDR(regX9))
+	}
 	cb.emitBL("__posix_stdio_init")
 	cb.emitBL("main")
 	cb.emitMOVimm(regX0, 0)
@@ -570,6 +583,16 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 	}
 
+	if !opts.musl {
+		for _, obj := range objs {
+			for _, ch := range obj.chunks {
+				if out, _ := chunkOutput(ch.section); isPointerArray(out) && ch.size > 0 {
+					return fmt.Errorf("linker: %s: nothing runs the constructors and destructors in %s without -musl", obj.path, ch.section)
+				}
+			}
+		}
+	}
+
 	// ── emit runtime helper code ───────────────────────────────────────────
 	var cb *codeBuilder
 	var prims []muslPrim
@@ -577,11 +600,17 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		prims = selectMuslPrims(objs)
 		cb = emitMuslPrims(prims)
 	} else {
-		cb = emitPicolibcRuntime()
+		cb = emitPicolibcRuntime(hasThreadLocals(objs))
 	}
 
-	// Header: 64 bytes ELF + 4 × 56 bytes phdrs = 288 = 0x120
-	const lnkPhdrs = 4
+	// Header: 64 bytes ELF + 4 × 56 bytes phdrs = 288 = 0x120, and one more
+	// phdr for a TLS segment. The first PT_LOAD covers them: the C library
+	// reads the program headers through AT_PHDR.
+	lnkPhdrs := 4
+	useTLS := hasThreadLocals(objs)
+	if useTLS {
+		lnkPhdrs++
+	}
 	lnkHdrEnd := uint64(64 + lnkPhdrs*56)
 	lnkCodeBase := linkerLoadBase + lnkHdrEnd
 
@@ -617,6 +646,14 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	for _, g := range chunkGroups {
 		for _, ch := range g.chunks {
 			maxAlign = max(maxAlign, ch.align)
+		}
+	}
+	tls := layoutTLS(objs, totalData)
+	maxAlign = max(maxAlign, tls.align)
+	if useTLS {
+		totalData = tls.start + tls.fileSize
+		if !opts.musl {
+			totalData = tls.start + tls.memSize // used in place, see emitPicolibcRuntime
 		}
 	}
 
@@ -732,16 +769,23 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	rodataBase := alignUp64(lnkCodeBase+totalCodeBytes, maxAlign)
 	dataBase := alignUp64(rodataBase+totalRodata, maxAlign)
 	bssBase := alignUp64(dataBase+totalData, maxAlign)
+	// Every address in the TLS segment minus threadPointer is an offset from
+	// the thread pointer.
+	threadPointer := dataBase + tls.start - tpOffset(dataBase+tls.start, tls.align)
 
 	if !opts.musl {
 		// sbrk's current-break pointer sits at the end of BSS.
 		sbrkCurBrkVA := bssBase + totalBss
 		totalBss += 8
 		cb.patchPool(map[string]uint64{sbrkGlobalName: sbrkCurBrkVA})
+		if useTLS {
+			cb.patchPool(map[string]uint64{tpGlobalName: threadPointer})
+		}
 	}
 
 	// ── build global symbol table (name → VA) ─────────────────────────────
 	symVA := make(map[string]uint64)
+	threadDef := make(map[string]bool) // names whose definition is thread-local
 
 	// Built-in helper labels.
 	for name, wordIdx := range cb.labels {
@@ -764,6 +808,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				}
 				if va, ok := sectionVA(obj, sym, lnkCodeBase, rodataBase, dataBase, bssBase); ok {
 					symVA[sym.name] = va
+					threadDef[sym.name] = sym.chunk != nil && sym.chunk.tls
 				}
 			} else if sym.binding == elf.STB_WEAK {
 				// Include only the winning weak def: the one recorded in weakDef
@@ -772,6 +817,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				if w, ok := weakDef[sym.name]; ok && w == obj {
 					if va, ok := sectionVA(obj, sym, lnkCodeBase, rodataBase, dataBase, bssBase); ok {
 						symVA[sym.name] = va
+						threadDef[sym.name] = sym.chunk != nil && sym.chunk.tls
 					}
 				}
 			}
@@ -839,7 +885,9 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		copy(rodataBytes[obj.rodataOff:], obj.rodataData)
 		copy(dataBytes[obj.dataOff:], obj.dataData)
 		for _, ch := range obj.chunks {
-			copy(dataBytes[ch.off:], ch.data)
+			if !ch.zero { // .tbss may lie behind the end of the data
+				copy(dataBytes[ch.off:], ch.data)
+			}
 		}
 	}
 
@@ -877,6 +925,14 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 					fmt.Fprintf(os.Stderr, "linker: warning: unresolved symbol '%s' (%s) in %s\n", sym.name, relaSec, obj.path)
 				}
 			}
+			isThread := threadDef[sym.name]
+			if sym.binding == elf.STB_LOCAL {
+				isThread = sym.chunk != nil && sym.chunk.tls
+			}
+			usesTP := rela.rtype == rAArch64TLSLEAddHi12 || rela.rtype == rAArch64TLSLEAddLo12NC
+			if va != 0 && usesTP != isThread {
+				return 0, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, sym.name)
+			}
 			return va, nil
 		}
 
@@ -887,6 +943,15 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				return err
 			}
 			switch rela.rtype {
+			case rAArch64TLSLEAddHi12, rAArch64TLSLEAddLo12NC:
+				var offset uint64 // that of an undefined symbol is 0
+				if va != 0 {
+					offset = va + uint64(rela.addend) - threadPointer
+				}
+				if cb.instrs[wordIdx], err = patchTPRel(cb.instrs[wordIdx], rela.rtype, offset); err != nil {
+					return fmt.Errorf("linker: %s: '%s': %w", obj.path, obj.syms[rela.symIdx].name, err)
+				}
+
 			case rAArch64Abs64:
 				// Write 64-bit absolute address into the pool entry (2 uint32 words).
 				addr := va + uint64(rela.addend)
@@ -1012,6 +1077,19 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		Phentsize: 56,
 		Phnum:     uint16(lnkPhdrs),
 	})
+
+	if useTLS {
+		write(elf.Prog64{
+			Type:   uint32(elf.PT_TLS),
+			Flags:  uint32(elf.PF_R),
+			Off:    dataFileOff + tls.start,
+			Vaddr:  dataBase + tls.start,
+			Paddr:  dataBase + tls.start,
+			Filesz: tls.fileSize,
+			Memsz:  tls.memSize,
+			Align:  tls.align,
+		})
+	}
 
 	// PT_LOAD — code (RX).
 	write(elf.Prog64{

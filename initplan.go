@@ -534,6 +534,10 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 		} else if isConst {
 			v, isConst = v.convert(l.Expr.Type, TypeLong)
 		}
+		if e := st.lookup(v.sym); v.lit == nil && v.sym != "" && e != nil && e.isThread {
+			*errs = append(*errs, fmt.Sprintf("global '%s': the address of thread-local '%s' is not a constant", name, v.sym))
+			return false
+		}
 		if !isConst || l.Type == TypeStruct {
 			*errs = append(*errs, fmt.Sprintf("global '%s': initializer must be a constant", name))
 			return false

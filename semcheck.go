@@ -38,6 +38,7 @@ type symEntry struct {
 	isExtern      bool // true for extern forward declarations (may be overridden by a definition)
 	isTentative   bool // true for non-extern declarations without an initializer (C tentative definitions)
 	isConst       bool
+	isThread      bool // thread-local: the address is not a constant
 	constVal      int
 	isConstTarget bool // true for const T *p — cannot store through the pointer
 }
@@ -214,7 +215,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		}
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern,
-		isTentative: !n.IsExtern && !hasInit,
+		isTentative: !n.IsExtern && !hasInit, isThread: n.IsThread,
 		ct:          ct, isConstTarget: n.IsConstTarget}
 	st.globals[n.Name] = e
 	return nil
@@ -431,7 +432,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 			} else if child.IsStatic {
 				// Static local: a global for type-checking purposes, visible
 				// under its (unique) local name. irgen allocates it.
-				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true,
+				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true, isThread: child.IsThread,
 					ct: typeOf(child), isConstTarget: child.IsConstTarget}
 				st.locals[child.Name] = e
 				if len(child.Children) > 0 {
