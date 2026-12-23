@@ -42562,7 +42562,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/conv_flt.c picoli
 +#  define FLOAT_MANT_DIG        __DBL_MANT_DIG__
 +#  define FLOAT_MAX_EXP         __DBL_MAX_EXP__
 +#  define FLOAT_MIN_EXP         __DBL_MIN_EXP__
-+#  define ASFLOAT(x)            _asdouble(x)
++#  define ASFLOAT(x)            _asfloat64(x)
  # elif defined(STRTOLD)
 -#  define _NEED_IO_LONG_DOUBLE
 -#  define SCANF_LEVEL           SCANF_DBL
@@ -42626,7 +42626,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/conv_flt.c picoli
 +#  define FLOAT_MANT_DIG        __DBL_MANT_DIG__
 +#  define FLOAT_MAX_EXP         __DBL_MAX_EXP__
 +#  define FLOAT_MIN_EXP         __DBL_MIN_EXP__
-+#  define ASFLOAT(x) _asdouble(x)
++#  define ASFLOAT(x) _asfloat64(x)
  # endif
 +# define CHECK_LONG_LONG()      0
  #endif
