@@ -184,6 +184,7 @@ func newSymTable() *symTable {
 			ParamPointees: []*CType{nil},
 		}
 	}
+	registerBuiltins(st)
 	return st
 }
 
@@ -1077,6 +1078,11 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 				checkExpr(arg, st, errs)
 			}
 			return setCallType(n, signatureOf(e.typ, e.ct.Pointee))
+		}
+		if strings.HasPrefix(n.Name, builtinPrefix) {
+			if t, done := st.checkBuiltin(n, errs); done {
+				return t
+			}
 		}
 		sig := st.funcs[n.Name]
 		if sig == nil {

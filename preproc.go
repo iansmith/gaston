@@ -1326,6 +1326,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __builtin_isinfl(x)       __builtin_isinf((double)(x))
 #define __builtin_finitel(x)      (!__builtin_isnan((double)(x)) && !__builtin_isinf((double)(x)))
 #define __builtin_issignalingl(x) 0
+#define __builtin_infl()          (1.0/0.0)
 
 /* ── GCC signbit ─────────────────────────────────────────────────────── */
 /* copysign(1.0, x) < 0 iff sign bit is set (handles -0.0 correctly).   */

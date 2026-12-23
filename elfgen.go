@@ -929,6 +929,9 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 		case IR128SGe:
 			g.emit128Cmp(q, false, condGE) // a >= b: a-b, GE (N=V)
 
+		case IRTrap:
+			g.cb.emit(0xD4207D00) // BRK #1000, as gcc: the process gets SIGTRAP
+
 		case IRFrameAddr:
 			// __builtin_frame_address(0) — return current frame pointer (X29/FP).
 			g.cb.emit(encMOVreg(regX0, 29)) // MOV X0, X29 (FP register)

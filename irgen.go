@@ -815,6 +815,9 @@ func (g *irGen) genCall(n *Node) IRAddr {
 	case "__builtin_mul_overflow":
 		return g.genOverflowOp(n, "*")
 	}
+	if dst, ok := g.genBuiltin(n); ok {
+		return dst
+	}
 	// Phase 1: materialize all args (inner calls complete here, draining pendingParams).
 	slots := g.collectCallArgs(n.Children, n.Callee)
 	// Phase 2: emit IRParams for THIS call only, and the call.
