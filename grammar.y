@@ -35,13 +35,13 @@ import "fmt"
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT
 %token ATTR_PACKED
-%token ATTR_WEAK
 %token <ival> ATTR_ALIGNED
-%token <sval> ATTR_SECTION ATTR_ALIAS
 %token <ival> ALIGNAS_SPEC
 %token ALIGNOF GENERIC
 %token STATIC_ASSERT
 %token ASM_KW
+// asm with an empty template, seen only in strict mode (see lexer.emptyAsm)
+%token EMPTY_ASM
 %token INLINE_KW
 %token <sval> TYPENAME
 
@@ -60,7 +60,8 @@ import "fmt"
 %type <nodes> fp_param_types fp_param_type_list
 %type <nodes> field
 %type <ival>  const_int_expr param_bound
-%type <nodes> generic_assoc_list
+%type <nodes> generic_assoc_list asm_operands asm_operand_list
+%type <node>  asm_stmt asm_operand
 %type <node>  generic_assoc
 %type <node>  param compound_stmt postfix_expr enum_member fp_param_type
 %type <nodes> designator_list block_item_list
@@ -94,18 +95,18 @@ program
 		{ l := yylex.(*lexer)
 		  // Prepend any anonymous struct defs created by cast expressions.
 		  all := append(l.pendingStructDefs, $1...)
-		  l.result = &Node{Kind: KindProgram, Children: all} }
+		  l.result = l.finishProgram(all) }
 	| /* empty */
 		{ yylex.(*lexer).result = &Node{Kind: KindProgram} }
 	;
 
 declaration_list
 	: declaration_list declaration
-		{ $$ = append($1, yylex.(*lexer).noteDecls($2)...) }
+		{ $$ = append($1, yylex.(*lexer).noteDecls(yylex.(*lexer).applyAttrs($2))...) }
 	| declaration_list ';'
 		{ $$ = $1 }
 	| declaration
-		{ $$ = yylex.(*lexer).noteDecls($1) }
+		{ $$ = yylex.(*lexer).noteDecls(yylex.(*lexer).applyAttrs($1)) }
 	| ';'
 		{ $$ = nil }
 	;
@@ -126,6 +127,8 @@ declaration
 	/* GCC global inline assembly: __asm(...); or bare __asm__; — parse and discard */
 	| ASM_KW '(' args ')' ';'  { $$ = nil }
 	| ASM_KW ';'               { $$ = nil }
+	/* Strict mode: a file-scope asm of nothing emits nothing. */
+	| EMPTY_ASM '(' STRING_LIT ')' ';'  { $$ = nil }
 	| STATIC_ASSERT '(' const_int_expr ',' STRING_LIT ')' ';'
 		{
 			if $3 == 0 {
@@ -156,55 +159,6 @@ declaration
 			applyDeclToFunNode($1, $2.Name, $2.PtrChain, $2.Params, nil),
 			applyDeclToFunNode($1, $4.Name, $4.PtrChain, $4.Params, nil),
 		} }
-	/* ── __attribute__((weak)) function definitions ── */
-	| ATTR_WEAK declaration_specifiers gd_fun_declarator compound_stmt
-		{ n := applyDeclToFunNode($2, $3.Name, $3.PtrChain, $3.Params, $4); n.IsWeak = true; $$ = []*Node{n} }
-	| ATTR_WEAK declaration_specifiers gd_fun_declarator ';'
-		{ n := applyDeclToFunNode($2, $3.Name, $3.PtrChain, $3.Params, nil); n.IsWeak = true; $$ = []*Node{n} }
-	| declaration_specifiers ATTR_WEAK gd_fun_declarator compound_stmt
-		{ n := applyDeclToFunNode($1, $3.Name, $3.PtrChain, $3.Params, $4); n.IsWeak = true; $$ = []*Node{n} }
-	| declaration_specifiers ATTR_WEAK gd_fun_declarator ';'
-		{ n := applyDeclToFunNode($1, $3.Name, $3.PtrChain, $3.Params, nil); n.IsWeak = true; $$ = []*Node{n} }
-	| declaration_specifiers gd_fun_declarator ATTR_WEAK compound_stmt
-		{ n := applyDeclToFunNode($1, $2.Name, $2.PtrChain, $2.Params, $4); n.IsWeak = true; $$ = []*Node{n} }
-	/* ── __attribute__((weak)) prototype with trailing attribute ── */
-	| declaration_specifiers gd_fun_declarator ATTR_WEAK ';'
-		{ n := applyDeclToFunNode($1, $2.Name, $2.PtrChain, $2.Params, nil); n.IsWeak = true; $$ = []*Node{n} }
-	/* ── __attribute__((weak)) global variables ── */
-	| ATTR_WEAK declaration_specifiers gd_init_declarator_list ';'
-		{ nodes := buildDeclNodes($2, $3, yylex.(*lexer)); for _, n := range nodes { n.IsWeak = true }; $$ = nodes }
-	/* ── trailing attribute on function prototype ── */
-	| declaration_specifiers gd_fun_declarator ATTR_SECTION ';'
-		{ n := applyDeclToFunNode($1, $2.Name, $2.PtrChain, $2.Params, nil); n.SectionName = $3; $$ = []*Node{n} }
-	| declaration_specifiers gd_fun_declarator ATTR_ALIGNED ';'
-		{ n := applyDeclToFunNode($1, $2.Name, $2.PtrChain, $2.Params, nil); n.Align = $3; $$ = []*Node{n} }
-	/* ── __attribute__((section("name"))) — propagate section name into AST ── */
-	| ATTR_SECTION declaration_specifiers gd_fun_declarator compound_stmt
-		{ n := applyDeclToFunNode($2, $3.Name, $3.PtrChain, $3.Params, $4); n.SectionName = $1; $$ = []*Node{n} }
-	| ATTR_SECTION declaration_specifiers gd_fun_declarator ';'
-		{ n := applyDeclToFunNode($2, $3.Name, $3.PtrChain, $3.Params, nil); n.SectionName = $1; $$ = []*Node{n} }
-	| ATTR_SECTION declaration_specifiers gd_init_declarator_list ';'
-		{ nodes := buildDeclNodes($2, $3, yylex.(*lexer)); for _, n := range nodes { n.SectionName = $1 }; $$ = nodes }
-	| declaration_specifiers ATTR_SECTION gd_init_declarator_list ';'
-		{ nodes := buildDeclNodes($1, $3, yylex.(*lexer)); for _, n := range nodes { n.SectionName = $2 }; $$ = nodes }
-	| declaration_specifiers ATTR_SECTION gd_fun_declarator compound_stmt
-		{ n := applyDeclToFunNode($1, $3.Name, $3.PtrChain, $3.Params, $4); n.SectionName = $2; $$ = []*Node{n} }
-	| declaration_specifiers ATTR_SECTION gd_fun_declarator ';'
-		{ n := applyDeclToFunNode($1, $3.Name, $3.PtrChain, $3.Params, nil); n.SectionName = $2; $$ = []*Node{n} }
-	/* ── __attribute__((aligned(N))) — propagate alignment into AST ── */
-	| ATTR_ALIGNED declaration_specifiers gd_fun_declarator compound_stmt
-		{ n := applyDeclToFunNode($2, $3.Name, $3.PtrChain, $3.Params, $4); n.Align = $1; $$ = []*Node{n} }
-	| ATTR_ALIGNED declaration_specifiers gd_fun_declarator ';'
-		{ n := applyDeclToFunNode($2, $3.Name, $3.PtrChain, $3.Params, nil); n.Align = $1; $$ = []*Node{n} }
-	| ATTR_ALIGNED declaration_specifiers gd_init_declarator_list ';'
-		{ nodes := buildDeclNodes($2, $3, yylex.(*lexer)); for _, n := range nodes { n.Align = $1 }; $$ = nodes }
-	| declaration_specifiers ATTR_ALIGNED gd_init_declarator_list ';'
-		{ nodes := buildDeclNodes($1, $3, yylex.(*lexer)); for _, n := range nodes { n.Align = $2 }; $$ = nodes }
-	/* ── __attribute__((alias("target"))) — function and variable aliases ── */
-	| declaration_specifiers gd_fun_declarator ATTR_ALIAS ';'
-		{ n := applyDeclToFunNode($1, $2.Name, $2.PtrChain, $2.Params, nil); n.AliasTarget = $3; $$ = []*Node{n} }
-	| declaration_specifiers gd_init_declarator_list ATTR_ALIAS ';'
-		{ nodes := buildDeclNodes($1, $2, yylex.(*lexer)); for _, n := range nodes { n.AliasTarget = $3 }; $$ = nodes }
 	;
 
 /* extern_declaration removed — forward declarations handled inline in declaration/block_item_list,
@@ -521,22 +475,13 @@ block_item_list
 	| block_item_list label
 		{ $2.Children = append($2.Children, &Node{Kind: KindExprStmt}); $$ = append($1, $2) }
 	| block_item_list var_declaration
-		{ $$ = append($1, yylex.(*lexer).noteDecls($2)...) }
+		{ $$ = append($1, yylex.(*lexer).noteDecls(yylex.(*lexer).applyAttrs($2))...) }
 	/* _Alignas(N) local variable declaration */
 	| block_item_list ALIGNAS_SPEC var_declaration
 		{ for _, n := range $3 { n.Align = $2 }; $$ = append($1, $3...) }
-	/* __attribute__((aligned(N))) local variable declaration */
-	| block_item_list ATTR_ALIGNED var_declaration
-		{ for _, n := range $3 { n.Align = $2 }; $$ = append($1, $3...) }
 	/* const_declaration merged into var_declaration */
 	| block_item_list declaration_specifiers local_fun_proto ';'
-		{ fn := applyDeclToFunNode($2, $3, nil, nil, nil); $$ = append($1, fn) }
-	| block_item_list declaration_specifiers local_fun_proto ATTR_WEAK ';'
-		{ fn := applyDeclToFunNode($2, $3, nil, nil, nil); fn.IsWeak = true; $$ = append($1, fn) }
-	| block_item_list declaration_specifiers local_fun_proto ATTR_SECTION ';'
-		{ fn := applyDeclToFunNode($2, $3, nil, nil, nil); fn.SectionName = $4; $$ = append($1, fn) }
-	| block_item_list declaration_specifiers local_fun_proto ATTR_ALIGNED ';'
-		{ fn := applyDeclToFunNode($2, $3, nil, nil, nil); $$ = append($1, fn) }
+		{ fn := applyDeclToFunNode($2, $3, nil, nil, nil); $$ = append($1, yylex.(*lexer).applyAttrs([]*Node{fn})...) }
 	| block_item_list STRUCT ID ';'
 		{ $$ = $1 }
 	| block_item_list UNION ID ';'
@@ -684,6 +629,49 @@ unlabeled_statement
 	| break_stmt      { $$ = $1 }
 	| continue_stmt   { $$ = $1 }
 	| goto_stmt       { $$ = $1 }
+	| asm_stmt        { $$ = $1 }
+	;
+
+/* ── GCC asm statement with an empty template (strict mode) ──
+   There is no code to emit; what is left is the evaluation of the operands. */
+asm_stmt
+	: EMPTY_ASM '(' STRING_LIT ')' ';'
+		{ $$ = &Node{Kind: KindCompound} }
+	| EMPTY_ASM '(' STRING_LIT ':' asm_operands ')' ';'
+		{ $$ = emptyAsmNode(yylex.(*lexer), $5, nil) }
+	| EMPTY_ASM '(' STRING_LIT ':' asm_operands ':' asm_operands ')' ';'
+		{ $$ = emptyAsmNode(yylex.(*lexer), $5, $7) }
+	| EMPTY_ASM '(' STRING_LIT ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'
+		{ $$ = emptyAsmNode(yylex.(*lexer), $5, $7) }
+	;
+
+asm_operands
+	: asm_operand_list { $$ = $1 }
+	| /* empty */      { $$ = nil }
+	;
+
+asm_operand_list
+	: asm_operand
+		{ $$ = []*Node{$1} }
+	| asm_operand_list ',' asm_operand
+		{ $$ = append($1, $3) }
+	;
+
+asm_operand
+	: STRING_LIT '(' comma_expr ')'
+		{ $$ = &Node{Kind: KindExprStmt, Name: $1, Children: []*Node{$3}} }
+	| '[' ID ']' STRING_LIT '(' comma_expr ')'
+		{ $$ = &Node{Kind: KindExprStmt, Name: $4, Children: []*Node{$6}} }
+	;
+
+asm_clobbers
+	: asm_clobber_list
+	| /* empty */
+	;
+
+asm_clobber_list
+	: STRING_LIT                      {}
+	| asm_clobber_list ',' STRING_LIT {}
 	;
 
 expression_stmt
@@ -1450,9 +1438,9 @@ fp_param_type
 
 field_list
 	: field_list field
-		{ $$ = append($1, $2...) }
+		{ $$ = append($1, yylex.(*lexer).applyAttrs($2)...) }
 	| field
-		{ $$ = $1 }
+		{ $$ = yylex.(*lexer).applyAttrs($1) }
 	| field_list STATIC_ASSERT '(' const_int_expr ',' STRING_LIT ')' ';'
 		{
 			if $4 == 0 {

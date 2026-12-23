@@ -680,7 +680,7 @@ gcc-torture/20180226-1 PASS
 gcc-torture/20180921-1 COMPILE-FAIL
 gcc-torture/20181120-1 LINK-FAIL
 gcc-torture/20190228-1 LINK-FAIL
-gcc-torture/20190820-1 COMPILE-FAIL
+gcc-torture/20190820-1 LINK-FAIL
 gcc-torture/20190901-1 LINK-FAIL
 gcc-torture/20191023-1 LINK-FAIL
 gcc-torture/20210505-1 PASS
@@ -985,7 +985,7 @@ gcc-torture/align-1 COMPILE-FAIL
 gcc-torture/align-2 PASS
 gcc-torture/align-3 CRASH
 gcc-torture/align-nest COMPILE-FAIL
-gcc-torture/alloca-1 COMPILE-FAIL
+gcc-torture/alloca-1 PASS
 gcc-torture/anon-1 PASS
 gcc-torture/arith-1 COMPILE-FAIL
 gcc-torture/arith-rand COMPILE-FAIL
@@ -1226,7 +1226,7 @@ gcc-torture/pr106032 LINK-FAIL
 gcc-torture/pr106523 LINK-FAIL
 gcc-torture/pr107131 LINK-FAIL
 gcc-torture/pr107879 LINK-FAIL
-gcc-torture/pr108064 COMPILE-FAIL
+gcc-torture/pr108064 LINK-FAIL
 gcc-torture/pr108292 SKIP-FEATURE
 gcc-torture/pr108498-1 COMPILE-FAIL
 gcc-torture/pr108498-2 COMPILE-FAIL
@@ -1279,7 +1279,7 @@ gcc-torture/pr22098-1 CRASH
 gcc-torture/pr22098-2 CRASH
 gcc-torture/pr22098-3 CRASH
 gcc-torture/pr22141-1 LINK-FAIL
-gcc-torture/pr22141-2 COMPILE-FAIL
+gcc-torture/pr22141-2 LINK-FAIL
 gcc-torture/pr22348 PASS
 gcc-torture/pr22429 PASS
 gcc-torture/pr22493-1 CRASH
@@ -1287,7 +1287,7 @@ gcc-torture/pr22630 PASS
 gcc-torture/pr23047 CRASH
 gcc-torture/pr23135 SKIP-FEATURE
 gcc-torture/pr23324 COMPILE-FAIL
-gcc-torture/pr23467 COMPILE-FAIL
+gcc-torture/pr23467 CRASH
 gcc-torture/pr23604 PASS
 gcc-torture/pr23941 PASS
 gcc-torture/pr24135 SKIP-FEATURE
@@ -1600,7 +1600,7 @@ gcc-torture/pr65215-3 COMPILE-FAIL
 gcc-torture/pr65215-4 LINK-FAIL
 gcc-torture/pr65215-5 LINK-FAIL
 gcc-torture/pr65216 LINK-FAIL
-gcc-torture/pr65369 COMPILE-FAIL
+gcc-torture/pr65369 LINK-FAIL
 gcc-torture/pr65401 LINK-FAIL
 gcc-torture/pr65418-1 LINK-FAIL
 gcc-torture/pr65418-2 LINK-FAIL
@@ -1662,7 +1662,7 @@ gcc-torture/pr71626-2 COMPILE-FAIL
 gcc-torture/pr71631 LINK-FAIL
 gcc-torture/pr71700 LINK-FAIL
 gcc-torture/pr7284-1 CRASH
-gcc-torture/pr77718 COMPILE-FAIL
+gcc-torture/pr77718 LINK-FAIL
 gcc-torture/pr77766 PASS
 gcc-torture/pr77767 LINK-FAIL
 gcc-torture/pr78170 LINK-FAIL
@@ -1832,7 +1832,7 @@ gcc-torture/stdarg-1 PASS
 gcc-torture/stdarg-2 PASS
 gcc-torture/stdarg-3 PASS
 gcc-torture/stdarg-4 PASS
-gcc-torture/stkalign COMPILE-FAIL
+gcc-torture/stkalign CRASH
 gcc-torture/strcmp-1 COMPILE-FAIL
 gcc-torture/strcpy-1 COMPILE-FAIL
 gcc-torture/strcpy-2 LINK-FAIL
@@ -1854,7 +1854,7 @@ gcc-torture/strlen-6 COMPILE-FAIL
 gcc-torture/strlen-7 LINK-FAIL
 gcc-torture/strncmp-1 COMPILE-FAIL
 gcc-torture/struct-aliasing-1 PASS
-gcc-torture/struct-cpy-1 COMPILE-FAIL
+gcc-torture/struct-cpy-1 PASS
 gcc-torture/struct-ini-1 COMPILE-FAIL
 gcc-torture/struct-ini-2 COMPILE-FAIL
 gcc-torture/struct-ini-3 COMPILE-FAIL

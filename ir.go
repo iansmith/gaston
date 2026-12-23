@@ -314,6 +314,7 @@ type IRProgram struct {
 	Globals    []IRGlobal
 	Funcs      []*IRFunc
 	Aliases    []IRAlias  // __attribute__((alias(...))) declarations
+	SymAttrs   map[string]*SymbolAttrs // weak and visibility, by symbol name
 	StrLits    []IRStrLit // string literals (rodata)
 	FConsts    []IRFConst // floating-point constants (literal pool entries)
 	FuncRefs   []string   // names of user functions whose addresses are taken (IRFuncAddr)

@@ -18,8 +18,9 @@ func compileMuslArch(t *testing.T, name string, includes ...string) string {
 	t.Helper()
 	obj := filepath.Join(t.TempDir(), name+".o")
 	includes = append([]string{muslArchOverlay, "testdata/musl_arch"}, includes...)
-	if err := compileObjPath("testdata/musl_arch/"+name+".c", obj, includes); err != nil {
-		t.Fatal(err)
+	unit := muslUnit{src: "testdata/musl_arch/" + name + ".c"}
+	if class := compileUnit(unit, sweepOptions{includes: includes, strictAsm: true}, obj); class != "" {
+		t.Fatal(class)
 	}
 	return obj
 }
@@ -76,6 +77,8 @@ func TestMuslArchRun(t *testing.T) {
 		{"float_params", 0},
 		{"weak_undef", 0},
 		{"unused_extern", 0},
+		{"empty_asm", 0},
+		{"attr_layout", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			bin := linkMuslArch(t, compileMuslArch(t, tt.name))
@@ -83,6 +86,75 @@ func TestMuslArchRun(t *testing.T) {
 				t.Errorf("unexpected output %q", rest)
 			}
 		})
+	}
+}
+
+// savedRegsObj is an object with load_saved_regs(const long v[18]) and
+// store_saved_regs(long v[18]), which move x19-x28 and d8-d15 from and to
+// memory. C cannot say that, and code compiled by gaston leaves these registers
+// alone, so a program can check that a routine preserves them.
+func savedRegsObj() *objFile {
+	cb := newCodeBuilder(nil, nil, nil, nil)
+	obj := &objFile{path: "saved_regs"}
+	for _, fn := range []struct {
+		name         string
+		pair, fpPair func(a, b, base, off int) uint32
+	}{
+		{"load_saved_regs", encLDP, encLDPD},
+		{"store_saved_regs", encSTP, encSTPD},
+	} {
+		obj.syms = append(obj.syms, lnkSym{name: fn.name, value: uint64(len(cb.instrs)) * 4,
+			secName: ".text", binding: elf.STB_GLOBAL, typ: elf.STT_FUNC})
+		for i := 0; i < 10; i += 2 {
+			cb.emit(fn.pair(19+i, 20+i, regX0, i*8))
+		}
+		for i := 0; i < 8; i += 2 {
+			cb.emit(fn.fpPair(8+i, 9+i, regX0, 80+i*8))
+		}
+		cb.emit(encRET())
+	}
+	for _, w := range cb.instrs {
+		obj.textData = binary.LittleEndian.AppendUint32(obj.textData, w)
+	}
+	return obj
+}
+
+// TestMuslArchAsmRoutines runs the routines that replace musl's .s files.
+func TestMuslArchAsmRoutines(t *testing.T) {
+	requireProgRunner(t)
+	for _, name := range []string{"setjmp", "sigsetjmp", "signal", "process", "syscall_cp"} {
+		t.Run(name, func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "prog")
+			inputs := []string{compileMuslArch(t, name)}
+			if err := linkWithOptions(bin, []*objFile{savedRegsObj()}, inputs, linkOptions{musl: true}); err != nil {
+				t.Fatal(err)
+			}
+			checkMuslRun(t, progCmd(bin), 0)
+		})
+	}
+}
+
+// TestMuslArchFenv compares the FP environment routines with the reference
+// output and, where gcc can run one, with a program on the host's libc.
+func TestMuslArchFenv(t *testing.T) {
+	requireProgRunner(t)
+	want, err := os.ReadFile("testdata/musl_arch/fenv.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gcc, err := exec.LookPath("gcc"); err == nil && runsNatively() {
+		ref := filepath.Join(t.TempDir(), "ref")
+		if out, err := exec.Command(gcc, "-O0", "-frounding-math", "-DHOSTED", "-o", ref,
+			"testdata/musl_arch/fenv.c", "-lm").CombinedOutput(); err != nil {
+			t.Fatalf("gcc: %v\n%s", err, out)
+		}
+		if out, err := exec.Command(ref).Output(); err != nil || string(out) != string(want) {
+			t.Errorf("fenv.want is not what the host prints (%v):\n%s", err, out)
+		}
+	}
+	out, err := progCmd(linkMuslArch(t, compileMuslArch(t, "fenv"))).Output()
+	if err != nil || string(out) != string(want) {
+		t.Errorf("%v, got:\n%swant:\n%s", err, out, want)
 	}
 }
 

@@ -6,9 +6,12 @@
 // extern functions and the linker emits their bodies from this table
 // (design/musl-support-plan.md, decisions D3, D4 and E2).
 //
-// To add a routine, append a muslPrim: its name, the symbols its body branches
+// To add a routine, append a muslPrim: its names, the symbols its body branches
 // to, and an emit function. Selection, archive resolution, layout and symbol
 // binding need no further changes.
+//
+// The routines that stand for a .s file have its instructions word for word
+// (TestMuslPrimsMatchSource).
 package main
 
 import (
@@ -22,12 +25,21 @@ const muslEntry = "_start"
 // muslPrim is one linker-emitted routine.
 type muslPrim struct {
 	name string
+	// aliases are further names of the routine's first instruction.
+	aliases []string
+	// inner lists the global labels that the body itself defines.
+	inner []string
 	// refs lists the global symbols the body branches to via emitB/emitBL.
 	// They take part in archive resolution and must be defined at link time.
 	refs []string
 	// emit appends the body. The name label is already defined. Labels local
 	// to the body must come from primLabel so they cannot collide with C names.
 	emit func(cb *codeBuilder)
+}
+
+// symbols returns every global symbol the routine defines.
+func (p *muslPrim) symbols() []string {
+	return append(append([]string{p.name}, p.aliases...), p.inner...)
 }
 
 // primLabel names a branch target local to one routine's body.
@@ -129,14 +141,191 @@ func buildMuslPrims() []muslPrim {
 		// int __set_thread_area(void *p)
 		muslPrim{name: "__set_thread_area", emit: func(cb *codeBuilder) {
 			cb.emit(encMSRTPIDR(regX0))
-			cb.emit(encMOVZ(regX0, 0, 0))
+			cb.emit(encMOVZW(regX0, 0))
 			cb.emit(encRET())
 		}},
 		// crti/crtn assemble _init and _fini from .init/.fini fragments; with no
 		// such fragments they only build and tear down a frame.
 		muslPrim{name: "_init", emit: func(cb *codeBuilder) { cb.emit(encRET()) }},
 		muslPrim{name: "_fini", emit: func(cb *codeBuilder) { cb.emit(encRET()) }},
+
+		// int setjmp(jmp_buf): the layout of __jb is x19-x30 at 0, sp at 104 and
+		// d8-d15 at 112.
+		muslPrim{name: "setjmp", aliases: []string{"_setjmp", "__setjmp"}, emit: func(cb *codeBuilder) {
+			for r := 19; r <= 29; r += 2 {
+				cb.emit(encSTP(r, r+1, regX0, (r-19)*8))
+			}
+			cb.emit(encADDimm(regX2, regSP, 0))
+			cb.emit(encSTRuoff(regX2, regX0, 104))
+			for d := 8; d <= 14; d += 2 {
+				cb.emit(encSTPD(d, d+1, regX0, 112+(d-8)*8))
+			}
+			cb.emit(encMOVZ(regX0, 0, 0))
+			cb.emit(encRET())
+		}},
+		// _Noreturn void longjmp(jmp_buf, int val)
+		muslPrim{name: "longjmp", aliases: []string{"_longjmp"}, emit: func(cb *codeBuilder) {
+			for r := 19; r <= 29; r += 2 {
+				cb.emit(encLDP(r, r+1, regX0, (r-19)*8))
+			}
+			cb.emit(encLDRuoff(regX2, regX0, 104))
+			cb.emit(encADDimm(regSP, regX2, 0))
+			for d := 8; d <= 14; d += 2 {
+				cb.emit(encLDPD(d, d+1, regX0, 112+(d-8)*8))
+			}
+			cb.emit(encCMPimmW(regX1, 0))
+			cb.emit(encCSINCW(regX0, regX1, regXZR, condNE))
+			cb.emit(encBR(regLR))
+		}},
+		// int sigsetjmp(sigjmp_buf, int save): keep the return address and x19 in
+		// the buffer, so that both the direct and the longjmp return of setjmp
+		// continue in __sigsetjmp_tail, which saves or restores the mask.
+		muslPrim{name: "sigsetjmp", aliases: []string{"__sigsetjmp"}, refs: []string{"setjmp", "__sigsetjmp_tail"},
+			emit: func(cb *codeBuilder) {
+				cb.emitCBZ(regX1, "setjmp")
+				cb.emit(encSTRuoff(regLR, regX0, 176))
+				cb.emit(encSTRuoff(regX19, regX0, 192))
+				cb.emit(encMOVreg(regX19, regX0))
+				cb.emitBL("setjmp")
+				cb.emit(encMOVregW(regX1, regX0))
+				cb.emit(encMOVreg(regX0, regX19))
+				cb.emit(encLDRuoff(regLR, regX0, 176))
+				cb.emit(encLDRuoff(regX19, regX0, 192))
+				cb.emitB("__sigsetjmp_tail")
+			}},
+		// The signal trampoline: rt_sigreturn does not return.
+		muslPrim{name: "__restore", aliases: []string{"__restore_rt"}, emit: func(cb *codeBuilder) {
+			emitSyscallNr(cb, sysRtSigreturn)
+		}},
+		// pid_t vfork(void): clone(CLONE_VM|CLONE_VFORK|SIGCHLD, 0). It must not
+		// use the stack, which the child shares.
+		muslPrim{name: "vfork", refs: []string{"__syscall_ret"}, emit: func(cb *codeBuilder) {
+			cb.emit(encMOVZ(regX8, sysClone, 0))
+			cb.emit(encMOVZ(regX0, 0x4111, 0))
+			cb.emit(encMOVZ(regX1, 0, 0))
+			cb.emit(encSVC(0))
+			cb.emitB("__syscall_ret")
+		}},
+		// int __clone(int (*func)(void *), void *stack, int flags, void *arg,
+		//             pid_t *ptid, void *tls, pid_t *ctid)
+		muslPrim{name: "__clone", emit: func(cb *codeBuilder) {
+			child := primLabel("__clone", "child")
+			cb.emit(encANDimmAlign16(regX1, regX1))
+			cb.emit(encSTPpre(regX0, regX3, regX1, -16))
+			cb.emit(encMOVregW(regX0, regX2))
+			for i := 2; i <= 4; i++ {
+				cb.emit(encMOVreg(i, i+2))
+			}
+			emitSyscallNr(cb, sysClone)
+			cb.emitCBZ(regX0, child)
+			cb.emit(encRET())
+			cb.defineLabel(child)
+			cb.emit(encLDPpost(regX1, regX0, regSP, 16))
+			cb.emit(encBLR(regX1))
+			emitSyscallNr(cb, sysExit)
+		}},
+		// _Noreturn void __unmapself(void *base, size_t size): a thread cannot
+		// return from unmapping its own stack, so exit follows directly.
+		muslPrim{name: "__unmapself", emit: func(cb *codeBuilder) {
+			emitSyscallNr(cb, sysMunmap)
+			emitSyscallNr(cb, sysExit)
+		}},
+		// long __syscall_cp_asm(volatile int *cancel, long nr, long a, ... long f).
+		// cancel_handler (pthread_cancel.c) compares the interrupted pc with the
+		// labels: from __cp_begin up to __cp_end the syscall has not completed.
+		muslPrim{name: "__syscall_cp_asm", aliases: []string{"__cp_begin"}, inner: []string{"__cp_end", "__cp_cancel"},
+			refs: []string{"__cancel"}, emit: func(cb *codeBuilder) {
+				cb.emit(encLDRWuoff(regX0, regX0, 0))
+				cb.emitCBNZW(regX0, "__cp_cancel")
+				cb.emit(encMOVreg(regX8, regX1))
+				for i := 0; i < 6; i++ {
+					cb.emit(encMOVreg(i, i+2))
+				}
+				cb.emit(encSVC(0))
+				cb.defineLabel("__cp_end")
+				cb.emit(encRET())
+				cb.defineLabel("__cp_cancel")
+				cb.emitB("__cancel")
+			}},
+
+		// fenv.s. The exception flags are FPSR bits 0-4, the rounding mode FPCR
+		// bits 22-23; fenv_t is {fpcr, fpsr}.
+		muslPrim{name: "fegetround", emit: func(cb *codeBuilder) {
+			cb.emit(encMRS(regX0, sysFPCR))
+			cb.emit(encANDimmW(regX0, regX0, immW0xc00000))
+			cb.emit(encRET())
+		}},
+		muslPrim{name: "__fesetround", emit: func(cb *codeBuilder) {
+			cb.emit(encMRS(regX1, sysFPCR))
+			cb.emit(encANDimmW(regX1, regX1, immWnot0xc00000))
+			cb.emit(encORRW(regX1, regX1, regX0))
+			cb.emit(encMSR(sysFPCR, regX1))
+			cb.emit(encMOVZW(regX0, 0))
+			cb.emit(encRET())
+		}},
+		muslPrim{name: "fetestexcept", emit: func(cb *codeBuilder) {
+			cb.emit(encANDimmW(regX0, regX0, immW0x1f))
+			cb.emit(encMRS(regX1, sysFPSR))
+			cb.emit(encANDW(regX0, regX0, regX1))
+			cb.emit(encRET())
+		}},
+		fpsrPrim("feclearexcept", encBICW),
+		fpsrPrim("feraiseexcept", encORRW),
+		muslPrim{name: "fegetenv", emit: func(cb *codeBuilder) {
+			cb.emit(encMRS(regX1, sysFPCR))
+			cb.emit(encMRS(regX2, sysFPSR))
+			cb.emit(encSTPW(regX1, regX2, regX0, 0))
+			cb.emit(encMOVZW(regX0, 0))
+			cb.emit(encRET())
+		}},
+		// int fesetenv(const fenv_t *): FE_DFL_ENV is (fenv_t *)-1.
+		muslPrim{name: "fesetenv", emit: func(cb *codeBuilder) {
+			set := primLabel("fesetenv", "set")
+			cb.emit(encMOVZ(regX1, 0, 0))
+			cb.emit(encMOVZ(regX2, 0, 0))
+			cb.emit(encCMNimm(regX0, 1))
+			cb.emitBcond(condEQ, set)
+			cb.emit(encLDPW(regX1, regX2, regX0, 0))
+			cb.defineLabel(set)
+			cb.emit(encMSR(sysFPCR, regX1))
+			cb.emit(encMSR(sysFPSR, regX2))
+			cb.emit(encMOVZW(regX0, 0))
+			cb.emit(encRET())
+		}},
 	)
+}
+
+// Linux AArch64 syscall numbers used by the routines.
+const (
+	sysExit        = 93
+	sysRtSigreturn = 139
+	sysMunmap      = 215
+	sysClone       = 220
+)
+
+// emitSyscallNr emits the syscall nr with the arguments already in place.
+func emitSyscallNr(cb *codeBuilder, nr int) {
+	cb.emit(encMOVZ(regX8, nr, 0))
+	cb.emit(encSVC(0))
+}
+
+// emitCBNZW emits CBNZ Wt, label.
+func (cb *codeBuilder) emitCBNZW(rt int, label string) {
+	cb.emitCBNZ(rt, label)
+	cb.instrs[len(cb.instrs)-1] = encCBNZW(rt, 0)
+}
+
+// fpsrPrim builds "int name(int excepts)": combine the exception flags with
+// FPSR and return 0.
+func fpsrPrim(name string, op func(rd, rn, rm int) uint32) muslPrim {
+	return muslPrim{name: name, emit: func(cb *codeBuilder) {
+		cb.emit(encANDimmW(regX0, regX0, immW0x1f))
+		cb.emit(encMRS(regX1, sysFPSR))
+		cb.emit(op(regX1, regX1, regX0))
+		cb.emit(encMSR(sysFPSR, regX1))
+		cb.emit(encMOVZW(regX0, 0))
+		cb.emit(encRET())
+	}}
 }
 
 // rmw32Prim builds "int name(volatile int *p, int v)": atomically store
@@ -191,26 +380,41 @@ func selectMuslPrims(objs []*objFile) []muslPrim {
 			}
 		}
 	}
-	byName := make(map[string]muslPrim, len(muslPrims))
-	for _, p := range muslPrims {
-		byName[p.name] = p
+	byName := make(map[string]int, len(muslPrims)) // symbol → table index
+	for i, p := range muslPrims {
+		for _, name := range p.symbols() {
+			byName[name] = i
+		}
 	}
-	needed := make(map[string]bool)
+	needed := make([]bool, len(muslPrims))
 	for len(work) > 0 {
 		name := work[0]
 		work = work[1:]
-		p, ok := byName[name]
-		if !ok || defined[name] || needed[name] {
+		i, ok := byName[name]
+		if !ok || defined[name] || needed[i] {
 			continue
 		}
-		needed[name] = true
-		work = append(work, p.refs...)
+		needed[i] = true
+		work = append(work, muslPrims[i].refs...)
 	}
 	var out []muslPrim
-	for _, p := range muslPrims {
-		if needed[p.name] {
+	for i, p := range muslPrims {
+		if needed[i] {
 			out = append(out, p)
 		}
 	}
 	return out
+}
+
+// emitMuslPrims emits the routines at the start of the program's code.
+func emitMuslPrims(prims []muslPrim) *codeBuilder {
+	cb := newCodeBuilder(nil, nil, nil, nil)
+	for _, p := range prims {
+		cb.defineLabel(p.name)
+		for _, alias := range p.aliases {
+			cb.defineLabel(alias)
+		}
+		p.emit(cb)
+	}
+	return cb
 }

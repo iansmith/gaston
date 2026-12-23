@@ -133,7 +133,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	switch tok {
 	case STRUCT, UNION, ENUM:
 		t.tagKeyword, t.tagFirst, t.membersMay = tok, atStart, true
-	case ATTR_PACKED, ATTR_WEAK, ATTR_SECTION, ATTR_ALIGNED, ALIGNAS_SPEC:
+	case ATTR_PACKED, ATTR_ALIGNED, ALIGNAS_SPEC:
 		t.afterType, t.tagKeyword, t.membersMay = afterType, tagKeyword, membersMay
 		return tok
 	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128:
@@ -260,7 +260,7 @@ func (l *lexer) peek() byte {
 // declared by "struct tag;", rather than referred to.
 func atTagDeclaration(l *lexer) bool {
 	c := l.peek()
-	return c == '{' || c == ';' && l.scope.tagFirst && !l.top().aggregate
+	return l.structBodyFollows() || c == ';' && l.scope.tagFirst && !l.top().aggregate
 }
 
 // resolveTag returns the program-wide name of a struct or union tag. Tags at

@@ -116,6 +116,7 @@ func (g *irGen) newGlobal(decl *Node, name string) *IRGlobal {
 // genIR traverses a type-checked AST and returns the IR program.
 func genIR(prog *Node) *IRProgram {
 	g := newIRGen()
+	g.prog.SymAttrs = prog.SymAttrs
 
 	// First pass: collect struct definitions (semcheck has reported any errors).
 	var defErrs []string

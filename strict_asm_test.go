@@ -71,7 +71,12 @@ func TestStrictAsm(t *testing.T) {
 		{"statement", []string{dir + "statement.c:6: " + inline, dir + "statement.c:10: " + inline}},
 		{"header", []string{dir + "in_header.h:6: " + inline, dir + "header.c:3: " + inline}},
 		{"file_scope", []string{dir + "file_scope.c:1: " + inline}},
-		{"empty_template", []string{dir + "empty_template.c:3: " + inline}},
+		{"empty_template", nil},
+		{"empty_template_out", []string{
+			dir + `empty_template_out.c:4: inline asm with an empty template leaves output operand "=r" undefined`,
+			dir + `empty_template_out.c:5: inline asm with an empty template leaves output operand "=&r" undefined`,
+			dir + "empty_template_out.c:6: asm output operand is not an lvalue",
+			dir + `empty_template_out.c:7: asm input operand has output constraint "=r"`}},
 		{"bare", []string{dir + "bare.c:3: " + inline}},
 		{"register_var", []string{dir + "register_var.c:3: " + register, dir + "register_var.c:4: " + register}},
 		{"label", []string{dir + "label.c:1: " + label, dir + "label.c:2: " + label, dir + "label.c:3: " + label}},
@@ -111,5 +116,44 @@ func TestStrictAsmFlag(t *testing.T) {
 	}
 	if out, err := exec.Command(bin, "-c", "-o", obj, src).CombinedOutput(); err != nil {
 		t.Errorf("default mode: %v\n%s", err, out)
+	}
+}
+
+// TestStrictAsmIncludedStrings: a literal continued from an included file is one
+// literal, and the position after it is right.
+func TestStrictAsmIncludedStrings(t *testing.T) {
+	path := "testdata/strict_asm/strings.c"
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pp := newPreprocessor(nil, nil)
+	pp.enableStrictAsm()
+	src, err := pp.Preprocess(string(raw), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := newLexer(src, path)
+	var v yySymType
+	for tok := l.Lex(&v); tok != STRING_LIT; tok = l.Lex(&v) {
+		if tok == 0 {
+			t.Fatal("no string literal")
+		}
+	}
+	if want := "abAC\a\b\x008"; v.sval != want {
+		t.Errorf("got %q, want %q", v.sval, want)
+	}
+	if l.Lex(&v); l.file != path || l.line != 3 {
+		t.Errorf("position %s:%d, want %s:3", l.file, l.line, path)
+	}
+}
+
+// TestStrictAsmOperandsChecked: the operands of an accepted asm statement go
+// through the semantic checks.
+func TestStrictAsmOperandsChecked(t *testing.T) {
+	unit := muslUnit{src: "testdata/strict_asm/empty_template_bad.c"}
+	class := compileUnit(unit, sweepOptions{strictAsm: true}, "")
+	if !strings.Contains(class, "semcheck") {
+		t.Errorf("got %q, want a semcheck failure", class)
 	}
 }
