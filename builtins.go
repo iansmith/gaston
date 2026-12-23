@@ -10,6 +10,7 @@ package main
 import (
 	"fmt"
 	"math/big"
+	"math/bits"
 	"strings"
 )
 
@@ -523,6 +524,9 @@ func (st *symTable) evalBuiltin(n *Node) (constVal, bool) {
 			return v.convert(n.Children[0].Type, TypeLong)
 		}
 	}
+	if v, ok := st.evalBitBuiltin(name, n); ok {
+		return v, true
+	}
 	if o, ok := overflowBuiltins[name]; ok && o.pred && len(n.Children) == 3 {
 		// The exact result, against the range of the third argument's type.
 		operand := func(e *Node) *big.Int {
@@ -563,4 +567,70 @@ func (st *symTable) evalBuiltin(n *Node) (constVal, bool) {
 		return boolConst(exact.Cmp(least) < 0 || exact.Cmp(greatest) > 0)
 	}
 	return constVal{}, false
+}
+
+// evalBitBuiltin evaluates a call of clz, ctz, popcount, parity, ffs or clrsb,
+// of their l and ll forms, or of bswap16, bswap32 or bswap64 with a constant
+// argument. clz and ctz of 0 have no value in C; they give the width of the
+// type, which is what the AArch64 instructions give at run time and what gcc
+// folds them to for this target.
+func (st *symTable) evalBitBuiltin(name string, n *Node) (constVal, bool) {
+	width, base := 32, name
+	if b, ok := strings.CutPrefix(name, "bswap"); ok {
+		base = "bswap"
+		switch b {
+		case "16":
+			width = 16
+		case "32":
+		case "64":
+			width = 64
+		default:
+			return constVal{}, false
+		}
+	} else if b, ok := strings.CutSuffix(name, "ll"); ok {
+		width, base = 64, b
+	} else if b, ok := strings.CutSuffix(name, "l"); ok {
+		width, base = 64, b
+	}
+	switch base {
+	case "bswap", "clz", "ctz", "popcount", "parity", "ffs", "clrsb":
+	default:
+		return constVal{}, false
+	}
+	if len(n.Children) != 1 {
+		return constVal{}, false
+	}
+	v, ok := st.evalConst(n.Children[0])
+	if ok && !v.isAddr() {
+		v, ok = v.convert(n.Children[0].Type, TypeLong)
+	}
+	if !ok || v.isAddr() {
+		return constVal{}, false
+	}
+	x := uint64(v.ival) << (64 - width) >> (64 - width) // the argument as the unsigned parameter
+	var result int
+	switch base {
+	case "bswap":
+		return intConst(int64(bits.ReverseBytes64(x) >> (64 - width)))
+	case "clz":
+		result = bits.LeadingZeros64(x) - (64 - width)
+	case "ctz":
+		result = min(bits.TrailingZeros64(x), width)
+	case "popcount":
+		result = bits.OnesCount64(x)
+	case "parity":
+		result = bits.OnesCount64(x) & 1
+	case "ffs":
+		if x != 0 {
+			result = bits.TrailingZeros64(x) + 1
+		}
+		return intConst(int64(result))
+	case "clrsb":
+		signed := int64(x<<(64-width)) >> (64 - width)
+		if signed < 0 {
+			signed = ^signed
+		}
+		return intConst(int64(bits.LeadingZeros64(uint64(signed)) - (64 - width) - 1))
+	}
+	return intConst(int64(result))
 }
