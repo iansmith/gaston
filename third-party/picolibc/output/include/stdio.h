@@ -35,6 +35,10 @@ extern int fputc(int c, FILE *stream);
 extern char *fgets(char *s, int n, FILE *stream);
 extern int fputs(const char *s, FILE *stream);
 extern int ungetc(int c, FILE *stream);
+extern int getc(FILE *stream);
+extern int putc(int c, FILE *stream);
+#define L_tmpnam 8 /* "TXXXXXX" */
+extern char *tmpnam(char *s);
 extern int remove(const char *path);
 extern int rename(const char *oldpath, const char *newpath);
 extern long ftell(FILE *stream);
