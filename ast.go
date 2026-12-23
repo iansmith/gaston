@@ -337,7 +337,7 @@ type Node struct {
 	ElemPointee   *CType    // for TypeIntArray with ElemType==TypePtr: the pointer's pointee CType
 	CT            *CType    // full type when Type == TypeIntArray (see typeOf); may be nil on declarations
 	Dim2          int       // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
-	BitWidth      int       // bit width for struct bit-field members (0 for normal fields)
+	BitWidth      int       // width of a bit-field member, and of an expression whose type is that of a bit-field (0: not a bit-field)
 	UnsignedBits  bool      // the bit-field's type is an unsigned enum
 	Callee        *FuncType // for call nodes: the callee's signature (nil when unknown); set by semcheck
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand

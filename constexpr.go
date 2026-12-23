@@ -211,7 +211,7 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 	none := constVal{}
 	ln, rn := n.Children[0], n.Children[1]
 	if l.isFP || r.isFP {
-		t := binOpKind(n.Op, ln, rn)
+		t := binOpType(n.Op, ln, rn).kind
 		l, lok := l.convert(ln.Type, t)
 		r, rok := r.convert(rn.Type, t)
 		if !lok || !rok {
@@ -285,7 +285,7 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		v, ok := foldInt(n.Op, TypeUnsignedLong, l.ival, r.ival)
 		return constVal{ival: v}, ok
 	}
-	t := binOpKind(n.Op, ln, rn)
+	t := binOpType(n.Op, ln, rn).kind
 	if is128(t) {
 		return none, false
 	}

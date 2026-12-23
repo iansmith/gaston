@@ -583,7 +583,7 @@ func switchCases(body *Node) []*Node {
 // promoted type of its controlling expression, and rejects values that are not
 // constant and labels that occur twice.
 func checkCases(sw *Node, st *symTable, errs *[]string) {
-	ctlType := promotedType(sw.Children[0])
+	ctlType := promoted(sw.Children[0])
 	seen := make(map[int]bool)
 	hasDefault := false
 	for _, c := range switchCases(sw.Children[1]) {
@@ -599,12 +599,12 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 			*errs = append(*errs, "case label is not an integer constant expression")
 			continue
 		}
-		val := int(canonConst(v.ival, ctlType))
+		val := int(ctlType.constant(v.ival))
 		if seen[val] {
 			*errs = append(*errs, fmt.Sprintf("duplicate case value %d", val))
 		}
 		seen[val] = true
-		c.Children[0] = &Node{Kind: KindNum, Type: ctlType, Val: val}
+		c.Children[0] = &Node{Kind: KindNum, Type: ctlType.kind, Val: val}
 	}
 }
 
@@ -813,6 +813,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		// Assignment expression has the type of the LHS (C standard).
 		// Propagate pointer metadata so callers (e.g. f(a = b)) see the correct pointee.
+		n.sameBits(n.Children[0])
 		return setType(n, typeOf(n.Children[0]))
 
 	case KindCompoundAssign:
@@ -823,12 +824,14 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		if isPtrType(lt) {
 			st.pointee(n.Children[0], errs) // the stride must be known
 		}
+		n.sameBits(n.Children[0])
 		return setType(n, typeOf(n.Children[0])) // result type matches lhs
 
 	case KindPostInc, KindPostDec, KindPreInc, KindPreDec:
 		if isPtrType(checkExpr(n.Children[0], st, errs)) {
 			st.pointee(n.Children[0], errs) // the stride must be known
 		}
+		n.sameBits(n.Children[0])
 		return setType(n, typeOf(n.Children[0]))
 
 	case KindLogAnd, KindLogOr:
@@ -840,6 +843,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindCommaExpr:
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
+		n.sameBits(n.Children[1])
 		return setType(n, decay(typeOf(n.Children[1])))
 
 	case KindTernary:
@@ -867,7 +871,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		case thenType == TypeVoid || elseType == TypeVoid:
 			n.Type = TypeVoid
 		default:
-			n.Type = arithKind(promotedType(then), promotedType(els))
+			n.setArithType(commonType(promoted(then), promoted(els)))
 		}
 		return n.Type
 
@@ -906,7 +910,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 				st.pointee(n.Children[0], errs)
 				n.Type = TypeLong // ptrdiff_t
 			} else {
-				n.Type = binOpKind(n.Op, n.Children[0], n.Children[1])
+				n.setArithType(binOpType(n.Op, n.Children[0], n.Children[1]))
 			}
 		}
 		return n.Type
@@ -916,7 +920,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		if n.Op == "!" {
 			n.Type = TypeInt // logical-not always yields int
 		} else {
-			n.Type = promotedType(n.Children[0])
+			n.setArithType(promoted(n.Children[0]))
 		}
 		return n.Type
 
@@ -1052,6 +1056,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			if child.Kind == KindExprStmt && len(child.Children) > 0 {
 				checkExpr(child.Children[0], st, errs)
 				last = decay(typeOf(child.Children[0]))
+				n.sameBits(child.Children[0])
 			} else if fn != nil {
 				checkStmt(child, st, fn, errs)
 			}
