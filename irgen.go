@@ -460,8 +460,7 @@ func (g *irGen) genSwitch(n *Node) {
 	endLabel := g.newLabel()
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, isSwitch: true})
 
-	// The case constants are converted to the promoted type of the controlling
-	// expression (C11 §6.8.4.2p5).
+	// The case constants already have this type (checkCases).
 	ctlType := promotedType(n.Children[0])
 	val := g.genExprAs(n.Children[0], ctlType)
 
@@ -474,7 +473,7 @@ func (g *irGen) genSwitch(n *Node) {
 			defaultLabel = label
 			continue
 		}
-		cmp := g.genArith("==", ctlType, val, g.genExprAs(c.Children[0], ctlType))
+		cmp := g.genArith("==", ctlType, val, g.genExpr(c.Children[0]))
 		g.emit(Quad{Op: IRJumpT, Src1: cmp, Extra: label})
 	}
 	g.emitJump(defaultLabel)

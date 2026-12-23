@@ -13,6 +13,7 @@ import (
 // AArch64 Linux (gcc -w -O0).
 var intSemanticsTests = []string{
 	"const_convert",
+	"const_int_types",
 	"fp_convert",
 	"funcptr_signature",
 	"int128_ops",
@@ -81,5 +82,27 @@ func TestValueEncodings(t *testing.T) {
 		if tt.got != tt.want {
 			t.Errorf("%s: got %#08x, want %#08x", tt.asm, tt.got, tt.want)
 		}
+	}
+}
+
+// TestIntSemanticsErrors checks constants that must be rejected.
+func TestIntSemanticsErrors(t *testing.T) {
+	for _, tt := range []struct {
+		name, src string
+		ok        bool
+	}{
+		{"divide_by_zero", "int a[1 / 0];", false},
+		{"unevaluated_division", "int a[1 || 1 / 0];", true},
+		{"case_equal_after_conversion", "int f(int x) { switch (x) { case -1: return 1; case 4294967295u: return 2; } return 0; }", false},
+		{"case_distinct_in_long", "int f(long x) { switch (x) { case -1: return 1; case 4294967295u: return 2; } return 0; }", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			lex := newLexer(tt.src, tt.name)
+			yyParse(lex)
+			ok := lex.errors == 0 && lex.result != nil && semCheck(lex.result, false) == nil
+			if ok != tt.ok {
+				t.Errorf("accepted = %v, want %v", ok, tt.ok)
+			}
+		})
 	}
 }

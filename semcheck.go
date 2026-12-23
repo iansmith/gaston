@@ -534,7 +534,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 		// Children: [expr, body]
 		checkExpr(n.Children[0], st, errs)
 		checkStmt(n.Children[1], st, fn, errs)
-		checkCases(n.Children[1], st, errs)
+		checkCases(n, st, errs)
 	case KindCase:
 		// Children: [value, stmt], or [stmt] for default (Val == -1). The
 		// value is folded by checkCases, called for the enclosing switch.
@@ -592,12 +592,14 @@ func switchCases(body *Node) []*Node {
 	return out
 }
 
-// checkCases folds the case values of a type-checked switch body and rejects
-// values that are not constant and labels that occur twice.
-func checkCases(body *Node, st *symTable, errs *[]string) {
+// checkCases folds the case values of a type-checked switch, converted to the
+// promoted type of its controlling expression, and rejects values that are not
+// constant and labels that occur twice.
+func checkCases(sw *Node, st *symTable, errs *[]string) {
+	ctlType := promotedType(sw.Children[0])
 	seen := make(map[int]bool)
 	hasDefault := false
-	for _, c := range switchCases(body) {
+	for _, c := range switchCases(sw.Children[1]) {
 		if c.Val == -1 {
 			if hasDefault {
 				*errs = append(*errs, "multiple default labels in one switch")
@@ -610,12 +612,12 @@ func checkCases(body *Node, st *symTable, errs *[]string) {
 			*errs = append(*errs, "case label is not an integer constant expression")
 			continue
 		}
-		val := int(v.ival)
+		val := int(canonConst(v.ival, ctlType))
 		if seen[val] {
 			*errs = append(*errs, fmt.Sprintf("duplicate case value %d", val))
 		}
 		seen[val] = true
-		c.Children[0] = &Node{Kind: KindNum, Type: c.Children[0].Type, Val: val}
+		c.Children[0] = &Node{Kind: KindNum, Type: ctlType, Val: val}
 	}
 }
 
