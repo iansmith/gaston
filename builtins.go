@@ -576,6 +576,12 @@ func funcTypesCompatible(a, b *FuncType) bool {
 	return true
 }
 
+// expectsCondition reports whether the first argument of the builtin name is a
+// condition that the builtin returns.
+func expectsCondition(name string) bool {
+	return name == builtinPrefix+"expect" || name == builtinPrefix+"expect_with_probability"
+}
+
 // evalBuiltin evaluates a call of a builtin that is a constant expression
 // when its arguments are.
 func (st *symTable) evalBuiltin(n *Node) (constVal, bool) {
