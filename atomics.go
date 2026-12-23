@@ -11,14 +11,16 @@
 // which gcc handles inline in the __sync_ forms only; accordingly
 // __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 is not predefined.
 //
-// The code is that of ARMv8.0, which every AArch64 processor runs: LDAR and
-// STLR for loads and stores, and for everything else a loop of LDAXR, the
-// operation, STLXR and a branch back if the store did not take place. Between
-// LDAXR and STLXR there are only register operations and branches. Every
-// operation is sequentially consistent, the strongest of the memory orders, so
-// the order arguments are evaluated and otherwise not used; a compare and
-// exchange is always the strong one. The __sync_ forms are followed by a full
-// barrier, as gcc's are.
+// Loads and stores are LDAR and STLR. Exchange, fetch-and-modify and
+// compare-and-swap are calls to the helpers gcc calls by default (lseatomics.go),
+// which use the ARMv8.1 instructions where the processor has them and
+// otherwise a loop of LDAXR, the operation, STLXR and a branch back if the
+// store did not take place; NAND, which has no instruction, is that loop
+// inline. Between LDAXR and STLXR there are only register operations and
+// branches. Every operation is sequentially consistent, the strongest of the
+// memory orders, so the order arguments are evaluated and otherwise not used;
+// a compare and exchange is always the strong one. The __sync_ forms are
+// followed by a full barrier.
 //
 // semcheck.go calls checkAtomic for a call of one of the names, irgen.go calls
 // genAtomic, and elfgen.go calls emitAtomic for the operations of the IR.
@@ -420,7 +422,9 @@ func encSTLRn(size, rt, rn int) uint32 {
 }
 
 // emitAtomic emits IRAtomicLoad, IRAtomicStore, IRAtomicRMW, IRAtomicCAS and
-// IRBarrier. The operands are in registers before an exclusive sequence
+// IRBarrier. Exchange, fetch-and-modify and compare-and-swap are calls to the
+// helpers of lseatomics.go, which leave the previous value in x0. Where an
+// exclusive sequence is inline, the operands are in registers before it
 // starts: a load or store inside one could end it every time.
 func (g *elfGen) emitAtomic(q Quad) {
 	if q.Op == IRBarrier {
@@ -441,46 +445,46 @@ func (g *elfGen) emitAtomic(q Quad) {
 
 	case IRAtomicRMW:
 		g.load(q.Src1, regX1)
-		g.load(q.Src2, regX2)
-		retry := g.newLabel()
-		g.cb.defineLabel(retry)
-		g.cb.emit(encLDAXRn(size, regX0, regX1))
-		next := regX3
-		switch q.Extra {
-		case "xchg":
-			next = regX2
-		case "add":
-			g.cb.emit(encADDreg(regX3, regX0, regX2))
-		case "sub":
-			g.cb.emit(encSUBreg(regX3, regX0, regX2))
-		case "or":
-			g.cb.emit(encORR(regX3, regX0, regX2))
-		case "xor":
-			g.cb.emit(encEOR(regX3, regX0, regX2))
-		case "and":
-			g.cb.emit(encAND(regX3, regX0, regX2))
-		case "nand":
+		if q.Extra == "nand" {
+			// No instruction does this, so no helper either (as in gcc).
+			g.load(q.Src2, regX2)
+			retry := g.newLabel()
+			g.cb.defineLabel(retry)
+			g.cb.emit(encLDAXRn(size, regX0, regX1))
 			g.cb.emit(encAND(regX3, regX0, regX2))
 			g.cb.emit(encMVN(regX3, regX3))
+			g.cb.emit(encSTLXRn(size, regX4, regX3, regX1))
+			g.cb.emitCBNZ(regX4, retry)
+			break
+		}
+		// The helpers take the operand in x0 and the address in x1.
+		g.load(q.Src2, regX0)
+		switch q.Extra {
+		case "xchg":
+			g.emitAtomicCall("swp", size)
+		case "add":
+			g.emitAtomicCall("ldadd", size)
+		case "sub":
+			g.cb.emit(encNEG(regX0, regX0))
+			g.emitAtomicCall("ldadd", size)
+		case "or":
+			g.emitAtomicCall("ldset", size)
+		case "xor":
+			g.emitAtomicCall("ldeor", size)
+		case "and":
+			g.cb.emit(encMVN(regX0, regX0))
+			g.emitAtomicCall("ldclr", size) // clears the bits set in x0
 		default:
 			panic(fmt.Sprintf("elfgen: atomic operation %q in %s", q.Extra, g.fn.Name))
 		}
-		g.cb.emit(encSTLXRn(size, regX4, next, regX1))
-		g.cb.emitCBNZ(regX4, retry)
 
 	case IRAtomicCAS:
-		g.load(q.Src1, regX1)
-		g.load(q.Dst, regX2)
-		g.load(q.Src2, regX3)
-		g.extend(regX2, atomicUnsigned(size)) // as LDAXR reads the object
-		retry, done := g.newLabel(), g.newLabel()
-		g.cb.defineLabel(retry)
-		g.cb.emit(encLDAXRn(size, regX0, regX1))
-		g.cb.emit(encCMPreg(regX0, regX2))
-		g.cb.emitBcond(condNE, done)
-		g.cb.emit(encSTLXRn(size, regX4, regX3, regX1))
-		g.cb.emitCBNZ(regX4, retry)
-		g.cb.defineLabel(done)
+		// x0 = expected, x1 = new, x2 = address; the helper compares the
+		// object's bytes only.
+		g.load(q.Src1, regX2)
+		g.load(q.Dst, regX0)
+		g.load(q.Src2, regX1)
+		g.emitAtomicCall("cas", size)
 	}
 	g.extend(regX0, q.TypeHint)
 	g.store(regX0, q.Dst)
