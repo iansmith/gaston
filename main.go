@@ -78,7 +78,6 @@ func isIgnoredFlag(name string) bool {
 		"fno-exceptions": true, "fno-unwind-tables": true, "fno-asynchronous-unwind-tables": true,
 		"frounding-math": true, "fsignaling-nans": true, "fvisibility=hidden": true,
 		"fno-pic": true, "fpic": true, "fPIC": true, "fpie": true, "fPIE": true,
-		"nostdlib": true, "nodefaultlibs": true, "nostartfiles": true,
 		"pipe": true, "g": true, "g0": true, "g1": true, "g2": true, "g3": true,
 		"Os": true, "O0": true, "O1": true, "O2": true, "O3": true,
 		// Diagnostic formatting flags.
@@ -218,7 +217,7 @@ func main() {
 			}
 		}
 	}
-	if defaultLibs != "" {
+	if defaultLibs != "" && !opts.noDefaultLibs {
 		for _, l := range strings.Split(defaultLibs, ",") {
 			if l != "" {
 				libs = append(libs, l)
@@ -244,6 +243,7 @@ func main() {
 	}
 
 	fcommon = opts.common
+	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles}
 	deps := &depWriter{opts: &opts.deps}
 
 	// ── -M, -MM: the dependencies are the output ──────────────────────────
@@ -313,7 +313,7 @@ func main() {
 			}
 			inputs = append(inputs, path)
 		}
-		if err := linkWithOptions(outFile, nil, inputs, linkOptions{musl: opts.musl}); err != nil {
+		if err := linkWithOptions(outFile, nil, inputs, linking); err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
@@ -590,7 +590,7 @@ func main() {
 		outFile = "a.out"
 	}
 
-	if err := linkWithOptions(outFile, objs, archivePaths, linkOptions{musl: opts.musl}); err != nil {
+	if err := linkWithOptions(outFile, objs, archivePaths, linking); err != nil {
 		fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 		os.Exit(1)
 	}

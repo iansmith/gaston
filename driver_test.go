@@ -475,3 +475,69 @@ func TestDriverCommon(t *testing.T) {
 		}
 	}
 }
+
+// A program with its own _start and no library: the system calls are the
+// routines that the linker has, which gcc gets from assembly.
+func TestDriverNoStdlib(t *testing.T) {
+	requireProgRunner(t)
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"start.c": `long __syscall1(long n, long a);
+long __syscall3(long n, long a, long b, long c);
+static int twice(int x) { return 2 * x; }
+void _start(void) {
+    __syscall3(64, 1, (long)"ok\n", 3);
+    __syscall1(93, twice(21));
+}
+`,
+		"sys.c": `#define SYS(...) register long x8 __asm__("x8") = n; register long x0 __asm__("x0") = a; \
+    __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), ##__VA_ARGS__ : "memory"); return x0
+long __syscall1(long n, long a) { SYS(); }
+long __syscall3(long n, long a, long b, long c) {
+    register long x1 __asm__("x1") = b; register long x2 __asm__("x2") = c;
+    SYS("r"(x1), "r"(x2));
+}
+`,
+		// Only the start code is missing: the library is still there.
+		"own.c": `void _exit(int);
+long write(int, const void *, unsigned long);
+void _start(void) { write(1, "own\n", 4); _exit(7); }
+`,
+		"libc.c": "int puts(const char *);\nvoid _start(void) { puts(\"x\"); }\n",
+	})
+	run := func(name string) ran {
+		t.Helper()
+		cmd := progCmd(filepath.Join(dir, name))
+		out, err := cmd.Output()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return ran{stdout: string(out), status: cmd.ProcessState.ExitCode()}
+	}
+	for _, args := range []string{"-nostdlib", "-musl -nostdlib", "-musl -nostartfiles"} {
+		if got := runIn(t, dir, bin, append(strings.Fields(args), "-o", "p", "start.c")...); got.status != 0 {
+			t.Errorf("%s: %s", args, got.stderr)
+		} else if r := run("p"); r.stdout != "ok\n" || r.status != 42 {
+			t.Errorf("%s: printed %q, status %d", args, r.stdout, r.status)
+		}
+	}
+	if got := runIn(t, dir, bin, "-nostartfiles", "-o", "own", "own.c"); got.status != 0 {
+		t.Errorf("-nostartfiles: %s", got.stderr)
+	} else if r := run("own"); r.stdout != "own\n" || r.status != 7 {
+		t.Errorf("-nostartfiles: printed %q, status %d", r.stdout, r.status)
+	}
+	for _, args := range []string{"-nostdlib", "-musl -nostdlib"} {
+		got := runIn(t, dir, bin, append(strings.Fields(args), "-o", "l", "libc.c")...)
+		if got.status == 0 || !strings.Contains(got.stderr, "puts") {
+			t.Errorf("%s: a call of puts linked: %d %s", args, got.status, got.stderr)
+		}
+	}
+	if checkGcc() {
+		if got := runIn(t, dir, "gcc", "-nostdlib", "-static", "-ffreestanding", "-o", "g", "start.c", "sys.c"); got.status != 0 {
+			t.Errorf("gcc: %s", got.stderr)
+		} else if r := run("g"); r.stdout != "ok\n" || r.status != 42 {
+			t.Errorf("gcc: printed %q, status %d", r.stdout, r.status)
+		}
+	}
+}

@@ -33,6 +33,9 @@ type options struct {
 	forceIncludes []string
 	freestanding  bool // -ffreestanding, undone by -fhosted
 	common        bool // -fcommon
+	noStdLib      bool // -nostdlib
+	noStartFiles  bool // -nostartfiles, -nostdlib
+	noDefaultLibs bool // -nodefaultlibs, -nostdlib
 	undef         bool // -undef
 	noLineMarkers bool // -P
 	keepComments  bool // -C
@@ -124,6 +127,17 @@ next:
 		}
 		if name == "fcommon" || name == "fno-common" {
 			o.common = name == "fcommon"
+			continue
+		}
+		switch name {
+		case "nostdlib":
+			o.noStdLib, o.noStartFiles, o.noDefaultLibs = true, true, true
+			continue
+		case "nodefaultlibs":
+			o.noDefaultLibs = true
+			continue
+		case "nostartfiles":
+			o.noStartFiles = true
 			continue
 		}
 		if isIgnoredFlag(arg) {
