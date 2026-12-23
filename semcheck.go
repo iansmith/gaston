@@ -16,6 +16,7 @@ type FuncSig struct {
 	ParamStructTags []string // per-param struct tag ("" for non-struct params)
 	NoProto         bool     // implicitly declared or f(): parameter types unknown
 	IsExtern        bool     // true for extern function declarations (no body)
+	InlineOnly      bool     // see funcLinkage
 	IsStatic        bool     // true for static (file-scope) or static-inline functions
 	IsVariadic      bool     // true for variadic functions (last param is "...")
 }
@@ -37,7 +38,7 @@ type symEntry struct {
 	isParam       bool
 	isGlobal      bool
 	isExtern      bool // true for extern forward declarations (may be overridden by a definition)
-	isTentative   bool // true for non-extern declarations without an initializer (C tentative definitions)
+	isDefined     bool // true for a global that a declaration so far has initialized
 	isConst       bool
 	isThread      bool // thread-local: the address is not a constant
 	constVal      int
@@ -208,17 +209,19 @@ func (st *symTable) declareGlobal(name string, typ TypeKind, structTag ...string
 func (st *symTable) declareGlobalFull(n *Node) error {
 	hasInit := len(n.Children) > 0
 	ct := typeOf(n)
+	defined := hasInit && !n.IsExtern
 	if existing, ok := st.globals[n.Name]; ok {
-		if !existing.isExtern && !existing.isTentative {
+		if existing.isConst || existing.isDefined && defined {
 			return fmt.Errorf("redeclaration of global '%s'", n.Name)
 		}
-		// Extern forward declaration or tentative definition — allow a definition to override it.
+		// Any number of declarations and tentative definitions may accompany the definition.
+		defined = defined || existing.isDefined
 		if existing.typ == TypeIntArray && ct.Kind == TypeIntArray && ct.Len < 0 {
 			ct = existing.ct // keep the bound that an earlier declaration gave
 		}
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern,
-		isTentative: !n.IsExtern && !hasInit, isThread: n.IsThread,
+		isDefined: defined, isThread: n.IsThread,
 		ct:          ct, isConstTarget: n.IsConstTarget}
 	st.globals[n.Name] = e
 	return nil
@@ -269,15 +272,10 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 		if sig.IsExtern {
 			return nil
 		}
-		// Allow a non-static (external) definition to replace a static/inline one.
-		// This handles the common pattern: "static inline f(){}" in a header,
-		// then "f(){}" in the corresponding .c file.
-		if existing.IsStatic && !sig.IsStatic {
+		// GNU C90 "extern inline" is a definition only for inlining, which the
+		// real one may follow.
+		if existing.InlineOnly {
 			st.funcs[sig.Name] = sig
-			return nil
-		}
-		// Allow a second static definition to match (e.g. duplicate force-includes).
-		if existing.IsStatic && sig.IsStatic {
 			return nil
 		}
 		return fmt.Errorf("redeclaration of function '%s'", sig.Name)
@@ -375,7 +373,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	}
 
 	nparams := len(n.Children) - 1 // last child is the body
-	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, NoProto: n.NoProto}
+	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, InlineOnly: n.InlineOnly, NoProto: n.NoProto}
 	for i := 0; i < nparams; i++ {
 		p := n.Children[i]
 		if p.Name == "..." {

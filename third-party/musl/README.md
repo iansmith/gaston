@@ -11,6 +11,8 @@
 | `reference/libc-test-static.txt` | `<suite>/<name> PASS\|FAIL\|TIMEOUT\|BUILDFAIL\|FLAKY` |
 | `reference/libc-objects.txt` | source file of every object in `libc.a`, plus the crt objects |
 | `reference/libc-symbols.txt` | `<symbol> <nm type>` for every defined global/weak symbol in `libc.a` |
+| `reference/libc-object-sizes.txt` | `<symbol> <bytes>` for those that are objects |
+| `gaston/symbol-differences.txt` | intended differences between the symbols of `build/libmusl.a` and the reference, with the reason |
 
 `reference.sh` takes about 25 s on 16 cores (`RUNS`, default 3; `TIMEOUT`
 per test, default 30 s; `JOBS`, default `nproc`). Everything it builds is under
@@ -34,6 +36,20 @@ PIE, `-O0` for tests) apply to the tests.
 `.s`/`.S` files (aarch64 `crti`, `crtn`, `fenv`, `dlsym`, `tlsdesc`, `vfork`,
 `setjmp`, `longjmp`, `restore`, `sigsetjmp`, `memcpy`, `memset`,
 `__set_thread_area`, `__unmapself`, `clone`, `syscall_cp`).
+
+## Comparing the symbols (`cmd/muslbuild`)
+
+After a build in which every file compiled, `go run ./cmd/muslbuild` compares
+the global and weak symbols of `build/libmusl.a` with the reference: which are
+defined, whether strong or weak, function or object, and the size of objects. A
+difference that `gaston/symbol-differences.txt` does not explain, and an entry
+there that explains nothing, is printed as a `FINDING` and makes the exit status
+nonzero.
+
+Not compared is the section of an object. gaston writes constant objects and
+objects initialized with zeros to `.data`, and tentative definitions as COMMON
+symbols. The visibility differs for `__overflow` and `__uflow`, which musl makes
+protected only `#ifdef __PIC__`, as gcc builds it.
 
 ## Running libc-test with gaston (`cmd/libctest`)
 

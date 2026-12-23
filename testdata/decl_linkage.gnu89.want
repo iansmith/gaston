@@ -1,0 +1,20 @@
+addresses GLOBAL object 32
+def GLOBAL object 4
+elsewhere GLOBAL undefined
+ext_inline GLOBAL undefined
+get GLOBAL function
+gnu_extern GLOBAL undefined
+gnu_plain GLOBAL function
+in_block GLOBAL function
+inline_proto GLOBAL function
+late GLOBAL object 40
+plain GLOBAL function
+proto_first GLOBAL function
+tab LOCAL object 12
+tent GLOBAL object 4
+then_extern GLOBAL function
+twice GLOBAL function
+use GLOBAL function
+used GLOBAL function
+weak_def WEAK object 4
+zero LOCAL object 16

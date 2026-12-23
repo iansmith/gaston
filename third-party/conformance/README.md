@@ -62,8 +62,8 @@ GCC-specific helper files and check GCC's builtin expansion.
   A build failure, signal or timeout is `SKIP-REF`. A nonzero exit status is a
   normal expectation.
 - gaston: `-c` with `-nostdinc` against the headers that match the archive (plus
-  `libc/`), then `-link`, then run with a 512 MiB stack limit. Only `-D`/`-U`
-  from `dg-options` are passed on.
+  `libc/`), then `-link`, then run with a 512 MiB stack limit. Only `-D`,
+  `-U` and `-fgnu89-inline` from `dg-options` are passed on.
 - `LINK-FAIL`: `details.tsv` names the undefined symbols, and the archive member
   that refers to one if it is not the test itself.
 - A compiler hang is `COMPILE-FAIL`.

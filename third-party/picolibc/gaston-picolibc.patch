@@ -42263,7 +42263,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/atold_engine.c pi
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/bufio.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/bufio.c	2026-04-08 22:31:47
-@@ -33,15 +33,19 @@
+@@ -33,15 +33,52 @@
   * OF THE POSSIBILITY OF SUCH DAMAGE.
   */
  
@@ -42276,6 +42276,39 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
  /* Buffered I/O routines for tiny stdio */
  
 -int
++/* The streams fdopen made and fclose has not closed, newest first, so that
++ * exit can flush them. */
++static struct __file_bufio *open_streams;
++
++void
++__bufio_open_add(struct __file_bufio *bf)
++{
++	bf->next = open_streams;
++	open_streams = bf;
++}
++
++static void
++open_remove(struct __file_bufio *bf)
++{
++	struct __file_bufio **p;
++
++	for (p = &open_streams; *p; p = &(*p)->next) {
++		if (*p == bf) {
++			*p = bf->next;
++			return;
++		}
++	}
++}
++
++void
++__bufio_flush_open(void)
++{
++	struct __file_bufio *bf;
++
++	for (bf = open_streams; bf; bf = bf->next)
++		__bufio_flush(&bf->xfile.cfile.file);
++}
++
 +static int
  __bufio_flush_locked(FILE *f)
  {
@@ -42285,7 +42318,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
          off_t backup;
  
          switch (bf->dir) {
-@@ -52,7 +56,7 @@
+@@ -52,7 +89,7 @@
                          ssize_t this = (bf->write) (bf->fd, buf, bf->len);
  			if (this <= 0) {
                                  bf->len = 0;
@@ -42294,14 +42327,13 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
                                  break;
  			}
  			bf->pos += this;
-@@ -73,33 +77,9 @@
+@@ -73,31 +110,7 @@
          default:
                  break;
  	}
 -	return 0;
-+	return ret;
- }
- 
+-}
+-
 -
 -int __bufio_fill_locked(FILE *f)
 -{
@@ -42324,12 +42356,11 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
 -        bf->len = len;
 -        bf->pos += len;
 -        return 0;
--}
--
++	return ret;
+ }
+ 
  int
- __bufio_flush(FILE *f)
- {
-@@ -112,7 +92,7 @@
+@@ -112,7 +125,7 @@
  }
  
  /* Set I/O direction, flushing when it changes */
@@ -42338,7 +42369,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
  __bufio_setdir_locked(FILE *f, uint8_t dir)
  {
  	struct __file_bufio *bf = (struct __file_bufio *) f;
-@@ -149,9 +129,6 @@
+@@ -149,9 +162,6 @@
  	return ret;
  }
  
@@ -42348,7 +42379,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
  int
  __bufio_get(FILE *f)
  {
-@@ -169,16 +146,25 @@
+@@ -169,16 +179,25 @@
  	if (bf->off >= bf->len) {
  
  		/* Flush stdout if reading from stdin */
@@ -42378,7 +42409,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
  	}
  
  	/*
-@@ -197,40 +183,19 @@
+@@ -197,40 +216,19 @@
  	struct __file_bufio *bf = (struct __file_bufio *) f;
  	off_t ret;
  
@@ -42429,7 +42460,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
          __bufio_unlock(f);
          return ret;
  }
-@@ -239,7 +204,7 @@
+@@ -239,7 +237,7 @@
  __bufio_setvbuf(FILE *f, char *buf, int mode, size_t size)
  {
  	struct __file_bufio *bf = (struct __file_bufio *) f;
@@ -42438,7 +42469,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
  
  	__bufio_lock(f);
          bf->bflags &= ~__BLBF;
-@@ -254,31 +219,36 @@
+@@ -254,31 +252,36 @@
          case _IOFBF:
                  break;
          default:
@@ -42488,6 +42519,19 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
  bail:
          __bufio_unlock(f);
          return ret;
+@@ -300,7 +303,11 @@
+ 	/* Don't close stdin/stdout/stderr fds */
+ 	if (bf->fd > 2)
+ 		(bf->close)(bf->fd);
+-	free(f);
++	/* The standard streams are static objects. */
++	if (bf->bflags & __BFREE) {
++		open_remove(bf);
++		free(f);
++	}
+ 	return ret;
+ }
+ 
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/clearerr.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/clearerr.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/clearerr.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/clearerr.c	2026-04-08 22:31:47
@@ -44854,6 +44898,18 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fdopen.c picolibc
  
  FILE *
  fdopen(int fd, const char *mode)
+@@ -57,9 +60,10 @@
+         buf = (char *) (bf + 1);
+ 
+         *bf = (struct __file_bufio)
+-                FDEV_SETUP_POSIX(fd, buf, BUFSIZ, stdio_flags, 0);
++                FDEV_SETUP_POSIX(fd, buf, BUFSIZ, stdio_flags, __BFREE);
+ 
+         __bufio_lock_init(&(bf->xfile.cfile.file));
++        __bufio_open_add(bf);
+ 
+ 	if (open_flags & O_APPEND)
+                 (void) fseeko(&(bf->xfile.cfile.file), 0, SEEK_END);
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/feof.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/feof.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/feof.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/feof.c	2026-04-08 22:31:47
@@ -48150,7 +48206,31 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/sscanf.c picolibc
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/stdio-bufio.h picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/stdio-bufio.h
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/stdio-bufio.h	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/stdio-bufio.h	2026-04-08 22:31:47
-@@ -89,7 +89,6 @@
+@@ -42,6 +42,7 @@
+ 
+ #define __BALL  0x0001          /* bufio buf is allocated by stdio */
+ #define __BLBF  0x0002          /* bufio is line buffered */
++#define __BFREE 0x0004          /* the struct itself came from malloc */
+ 
+ struct __file_bufio {
+         struct __file_ext xfile;
+@@ -57,11 +58,15 @@
+         ssize_t (*write)(int fd, const void *buf, size_t count);
+         __off_t (*lseek)(int fd, __off_t offset, int whence);
+         int     (*close)(int fd);
++	struct __file_bufio *next;  /* open streams that fdopen made */
+ #ifndef __SINGLE_THREAD__
+ 	_LOCK_T lock;
+ #endif
+ };
+ 
++void __bufio_open_add(struct __file_bufio *bf);
++void __bufio_flush_open(void);
++
+ #define FDEV_SETUP_BUFIO(_fd, _buf, _size, _read, _write, _lseek, _close, _rwflag, _bflags) \
+         {                                                               \
+                 .xfile = FDEV_SETUP_EXT(__bufio_put, __bufio_get,       \
+@@ -89,7 +94,6 @@
  
  static inline void __bufio_lock_close(FILE *f) {
  	(void) f;
@@ -48158,12 +48238,10 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/stdio-bufio.h pic
  	__lock_close(((struct __file_bufio *) f)->lock);
  }
  
-@@ -102,15 +101,6 @@
- 	(void) f;
- 	__lock_release(((struct __file_bufio *) f)->lock);
+@@ -104,15 +108,6 @@
  }
--
--int
+ 
+ int
 -__bufio_flush_locked(FILE *f);
 -
 -int
@@ -48171,9 +48249,11 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/stdio-bufio.h pic
 -
 -int
 -__bufio_setdir_locked(FILE *f, uint8_t dir);
+-
+-int
+ __bufio_flush(FILE *f);
  
  int
- __bufio_flush(FILE *f);
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/stdio.h picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/stdio.h
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/stdio.h	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/stdio.h	2026-04-08 22:31:47

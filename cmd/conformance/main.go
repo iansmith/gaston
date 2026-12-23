@@ -362,7 +362,7 @@ func dgFlags(path string) (cflags, gccOnly []string) {
 			continue
 		}
 		for _, f := range strings.Fields(m[1]) {
-			if strings.HasPrefix(f, "-D") || strings.HasPrefix(f, "-U") {
+			if strings.HasPrefix(f, "-D") || strings.HasPrefix(f, "-U") || f == "-fgnu89-inline" {
 				cflags = append(cflags, f)
 			} else {
 				gccOnly = append(gccOnly, f)

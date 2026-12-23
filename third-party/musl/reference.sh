@@ -66,6 +66,8 @@ cmp -s <(grep -v '^obj/crt/' "$REF/objs.txt" | sed 's|.*/||' | sort) \
 sort "$REF/sources.txt" >"$OUT/libc-objects.txt"
 nm -g --defined-only "$SYSROOT/lib/libc.a" |
 	awk 'NF == 3 { print $3, $2 }' | sort -u >"$OUT/libc-symbols.txt"
+nm -S -t d -g --defined-only "$SYSROOT/lib/libc.a" |
+	awk 'NF == 4 && $3 !~ /[TW]/ { print $4, $2 + 0 }' | sort -u >"$OUT/libc-object-sizes.txt"
 
 # --- libc-test --------------------------------------------------------------
 git -C "$ROOT/libc-test" archive HEAD | tar -x -C "$LT"
