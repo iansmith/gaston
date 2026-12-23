@@ -167,6 +167,8 @@ const (
 	// Src1 = byte count. Dst = frame slot that receives the allocated pointer.
 	// The function's HasVLA flag is set so FP-relative addressing is used.
 	IRAllocaAlloc
+	IRStackSave    // Dst = SP
+	IRStackRestore // SP = Src1; nothing if Src1 is absent
 
 	// Byte-swap (bswap) intrinsics — emit REV16/REV32/REV64 instructions.
 	// Src1 = input value. Dst = result.

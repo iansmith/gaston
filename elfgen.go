@@ -1061,6 +1061,16 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.cb.emit(encADDimm(regX0, regSP, 0))          // X0 = SP (alloca base)
 			g.store(regX0, q.Dst)                          // save base in FP-relative slot
 
+		case IRStackSave:
+			g.cb.emit(encADDimm(regX0, regSP, 0))
+			g.store(regX0, q.Dst)
+
+		case IRStackRestore:
+			if q.Src1.Kind != AddrNone {
+				g.load(q.Src1, regX0)
+				g.cb.emit(encADDimm(regSP, regX0, 0))
+			}
+
 		case IRBswap:
 			g.load(q.Src1, regX0)
 			switch q.TypeHint {

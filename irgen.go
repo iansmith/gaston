@@ -12,6 +12,7 @@ type loopLabels struct {
 	breakLabel    string
 	continueLabel string
 	isSwitch      bool
+	vlas          int // number of variable length arrays live at both labels
 }
 
 // irGen holds state for IR generation from a type-checked AST.
@@ -27,6 +28,9 @@ type irGen struct {
 	currentFuncName string
 	staticLocals    map[string]string // local name → mangled global name
 	caseLabels      map[*Node]string  // KindCase node → label of its statement
+	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
+	labelVLAs       map[string][]IRAddr // user label → vlas there
+	gotos           []userGoto
 	staticLits      map[*Node]string  // compound literals with static storage → global name
 }
 
@@ -242,7 +246,9 @@ func (g *irGen) genFunc(n *Node) {
 		Src1: IRAddr{Kind: AddrConst, IVal: realParams}})
 
 	body := n.Children[len(n.Children)-1]
+	g.vlas, g.labelVLAs, g.gotos = nil, map[string][]IRAddr{}, nil
 	g.genCompound(body)
+	g.resolveGotos()
 
 	// Implicit void return at end of function.
 	g.emit(Quad{Op: IRReturn})
@@ -276,7 +282,7 @@ func (g *irGen) genCompound(n *Node) {
 			}
 			ct := typeOf(child)
 			if ct.SizeVar != "" {
-				g.addVLA(child.Name, g.addrOf(ct.SizeVar))
+				g.allocVLA(child.Name, g.addrOf(ct.SizeVar))
 				continue
 			}
 			addr := g.addLocal(child.Name, ct, child.Align)
@@ -314,7 +320,9 @@ func (g *irGen) genStmt(n *Node) {
 			g.genExpr(n.Children[0])
 		}
 	case KindCompound:
+		depth := len(g.vlas)
 		g.genCompound(n)
+		g.leaveScope(depth)
 	case KindSelection:
 		g.genIf(n)
 	case KindIteration:
@@ -332,13 +340,16 @@ func (g *irGen) genStmt(n *Node) {
 		if len(g.loopStack) == 0 {
 			panic("break outside loop")
 		}
-		g.emitJump(g.loopStack[len(g.loopStack)-1].breakLabel)
+		loop := g.loopStack[len(g.loopStack)-1]
+		g.releaseVLAs(loop.vlas)
+		g.emitJump(loop.breakLabel)
 	case KindContinue:
 		// In C, `continue` targets the enclosing loop, skipping any
 		// intervening switch statements on the loop stack.
 		found := false
 		for i := len(g.loopStack) - 1; i >= 0; i-- {
 			if !g.loopStack[i].isSwitch {
+				g.releaseVLAs(g.loopStack[i].vlas)
 				g.emitJump(g.loopStack[i].continueLabel)
 				found = true
 				break
@@ -348,12 +359,12 @@ func (g *irGen) genStmt(n *Node) {
 			panic("continue outside loop")
 		}
 	case KindGoto:
-		g.emitJump("user_" + n.Name)
+		g.genGoto(n.Name)
 	case KindIndirectGoto:
 		addr := g.genExpr(n.Children[0])
 		g.emit(Quad{Op: IRIndirectJump, Src1: addr})
 	case KindLabel:
-		g.emitLabel("user_" + n.Name)
+		g.genLabel(n.Name)
 		g.genStmt(n.Children[0])
 	case KindReturn:
 		if len(n.Children) > 0 && g.fn.ReturnType == TypeVoid {
@@ -403,7 +414,7 @@ func (g *irGen) genWhile(n *Node) {
 	startLabel := g.newLabel()
 	endLabel := g.newLabel()
 
-	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: startLabel})
+	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: startLabel, vlas: len(g.vlas)})
 	g.emitLabel(startLabel)
 	cond := g.genCond(n.Children[0])
 	g.emit(Quad{Op: IRJumpF, Src1: cond, Extra: endLabel})
@@ -419,16 +430,18 @@ func (g *irGen) genFor(n *Node) {
 	postLabel := g.newLabel()
 	endLabel := g.newLabel()
 
-	// init — may be a compound (comma-init) or a plain expression
+	// init — may be a compound (comma-init) or a plain expression. Its
+	// declarations are in scope until the end of the loop.
+	depth := len(g.vlas)
 	if n.Children[0] != nil {
 		if n.Children[0].Kind == KindCompound {
-			g.genStmt(n.Children[0])
+			g.genCompound(n.Children[0])
 		} else {
 			g.genExpr(n.Children[0])
 		}
 	}
 
-	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: postLabel})
+	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: postLabel, vlas: len(g.vlas)})
 	g.emitLabel(condLabel)
 
 	// cond (nil = loop forever)
@@ -453,6 +466,7 @@ func (g *irGen) genFor(n *Node) {
 	g.emitJump(condLabel)
 	g.emitLabel(endLabel)
 	g.loopStack = g.loopStack[:len(g.loopStack)-1]
+	g.leaveScope(depth)
 }
 
 func (g *irGen) genDoWhile(n *Node) {
@@ -461,7 +475,7 @@ func (g *irGen) genDoWhile(n *Node) {
 	contLabel := g.newLabel()
 	endLabel := g.newLabel()
 
-	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: contLabel})
+	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: contLabel, vlas: len(g.vlas)})
 	g.emitLabel(startLabel)
 	g.genStmt(n.Children[0]) // body
 	g.emitLabel(contLabel)
@@ -474,7 +488,7 @@ func (g *irGen) genDoWhile(n *Node) {
 func (g *irGen) genSwitch(n *Node) {
 	// Children: [switchExpr, body]
 	endLabel := g.newLabel()
-	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, isSwitch: true})
+	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, isSwitch: true, vlas: len(g.vlas)})
 
 	// The case constants already have this type (checkCases).
 	ctlType := promotedType(n.Children[0])
@@ -1043,6 +1057,19 @@ func (g *irGen) genCompoundLit(n *Node) IRAddr {
 // must be a KindExprStmt; its expression's IRAddr is the return value.
 // If the body is empty or ends in a non-expression statement, AddrConst{0} is returned.
 func (g *irGen) genStmtExpr(n *Node) IRAddr {
+	depth := len(g.vlas)
+	val := g.genStmtExprBody(n)
+	if len(g.vlas) > depth && n.Type == TypeStruct {
+		// The value may be an element of an array that is about to go.
+		dst := g.allocStructSlot(n.StructTag)
+		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: val, Src2: constAddr(g.sizeof(typeOf(n)))})
+		val = dst
+	}
+	g.leaveScope(depth)
+	return val
+}
+
+func (g *irGen) genStmtExprBody(n *Node) IRAddr {
 	children := n.Children
 
 	// Find the index of the last non-VarDecl child (the final statement).

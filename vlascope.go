@@ -1,0 +1,150 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// vlascope.go — the storage of variable length arrays is released when their
+// scope is left (C11 6.2.4p7).
+//
+// Each allocation is preceded by a copy of SP into a hidden local, and leaving
+// the scope restores SP from it: at the end of the block, and before a break,
+// continue or goto that leaves the block or goes back to before the
+// declaration. A return needs nothing, the epilogue resets SP. As with gcc, a
+// release also frees what alloca took after the array was allocated, and a
+// computed goto releases nothing.
+
+// userGoto is a goto whose label may not have been seen yet.
+type userGoto struct {
+	label string
+	quad  int      // index of the IRStackRestore before the jump
+	vlas  []IRAddr // live at the goto
+}
+
+// allocVLA allocates a variable length array in the current scope.
+func (g *irGen) allocVLA(name string, bytes IRAddr) {
+	saved := g.addLocal(fmt.Sprintf("#sp.%d", g.tempN), leafCType(TypeUnsignedLong), 0)
+	g.tempN++
+	g.emit(Quad{Op: IRStackSave, Dst: saved})
+	g.vlas = append(g.vlas, saved)
+	g.addVLA(name, bytes)
+}
+
+// releaseVLAs emits the release of all but the oldest depth live arrays, on
+// the way to a place where only those are live.
+func (g *irGen) releaseVLAs(depth int) {
+	if len(g.vlas) > depth {
+		g.emit(Quad{Op: IRStackRestore, Src1: g.vlas[depth]})
+	}
+}
+
+// leaveScope ends a scope that was entered with depth live arrays.
+func (g *irGen) leaveScope(depth int) {
+	g.releaseVLAs(depth)
+	g.vlas = g.vlas[:depth]
+}
+
+func (g *irGen) genLabel(name string) {
+	g.labelVLAs[name] = slices.Clone(g.vlas)
+	g.emitLabel("user_" + name)
+}
+
+func (g *irGen) genGoto(name string) {
+	g.gotos = append(g.gotos, userGoto{name, len(g.fn.Quads), slices.Clone(g.vlas)})
+	if len(g.vlas) > 0 {
+		g.emit(Quad{Op: IRStackRestore}) // completed by resolveGotos
+	}
+	g.emitJump("user_" + name)
+}
+
+// resolveGotos completes the gotos of a function, all of whose labels are
+// known. checkJumps has made sure that every array live at a label is also live
+// at the gotos to it.
+func (g *irGen) resolveGotos() {
+	for _, j := range g.gotos {
+		target, ok := g.labelVLAs[j.label]
+		if !ok {
+			continue // reported when the jump is assembled
+		}
+		if len(j.vlas) > len(target) {
+			g.fn.Quads[j.quad].Src1 = j.vlas[len(target)]
+		}
+	}
+}
+
+// ── semantic check ────────────────────────────────────────────────────────────
+
+// jumpChecker finds jumps into the scope of a variable with a variable length
+// array in its type (C11 6.8.6.1p1, 6.8.4.2p2), whose size would not be set.
+type jumpChecker struct {
+	scope  []*Node // such declarations in scope, oldest first
+	labels map[string][]*Node
+	gotos  []scopedGoto
+	errs   *[]string
+}
+
+type scopedGoto struct {
+	label string
+	scope []*Node
+}
+
+func checkJumps(body *Node, errs *[]string) {
+	c := &jumpChecker{labels: map[string][]*Node{}, errs: errs}
+	c.walk(body, 0)
+	for _, j := range c.gotos {
+		// An undefined label is reported when the jump is assembled.
+		if to := c.labels[j.label]; len(to) > len(j.scope) || !slices.Equal(to, j.scope[:len(to)]) {
+			*errs = append(*errs, fmt.Sprintf("goto '%s' jumps into the scope of a variable length array", j.label))
+		}
+	}
+}
+
+// walk visits n, which lies in a switch entered with inSwitch declarations in
+// scope.
+func (c *jumpChecker) walk(n *Node, inSwitch int) {
+	if n == nil {
+		return
+	}
+	depth := len(c.scope)
+	switch n.Kind {
+	case KindGoto:
+		c.gotos = append(c.gotos, scopedGoto{n.Name, slices.Clone(c.scope)})
+	case KindLabel:
+		c.labels[n.Name] = slices.Clone(c.scope)
+	case KindSwitch:
+		inSwitch = depth
+	case KindCase:
+		if depth > inSwitch {
+			*c.errs = append(*c.errs, "switch jumps into the scope of a variable length array")
+		}
+	}
+	for i, child := range n.Children {
+		if n.Kind == KindFor && i == 0 && child != nil && child.Kind == KindCompound {
+			// The declarations of a for loop are in scope in all of it.
+			for _, decl := range child.Children {
+				c.walk(decl, inSwitch)
+			}
+			continue
+		}
+		c.walk(child, inSwitch)
+	}
+	switch n.Kind {
+	case KindVarDecl:
+		if variablyModified(typeOf(n)) {
+			c.scope = append(c.scope, n)
+		}
+	case KindCompound, KindStmtExpr, KindFor:
+		c.scope = c.scope[:depth]
+	}
+}
+
+// variablyModified reports whether ct is or points to a variable length array.
+func variablyModified(ct *CType) bool {
+	for ; ct != nil; ct = ct.Pointee {
+		if ct.SizeVar != "" {
+			return true
+		}
+	}
+	return false
+}
