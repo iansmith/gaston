@@ -22,3 +22,17 @@ mode, because an undefined symbol is an error. Link it against musl (`-musl`).
 | `time/time.c` | `time` | `gettimeofday` |
 | `time/wcsftime.c` | `wcsftime`, `wcsftime_l` | `swprintf` |
 | `libm/common/exp10l.c` | `exp10l`, `pow10l` | `powl` |
+
+## Complex numbers
+
+Complex arithmetic needs no library: the compiler puts its own multiplication
+and division in each object that uses them (`complexrt.go`), so programs with
+`_Complex` values link and run in the default mode (`testdata/complex`).
+
+The archive has no complex functions. `<complex.h>` is gaston's built-in header
+here, with the macros that belong to the compiler: `complex`, `_Complex_I`, `I`,
+`CMPLX`, `CMPLXF` and `CMPLXL`. It declares none of the 66 functions (`cabs`,
+`creal`, `cexp`, ...), so a call to one is an error at the call, not at the
+link; `__real__`, `__imag__` and `~z` do what `creal`, `cimag` and `conj` do.
+There is no `<tgmath.h>` either. A program that needs them is built for musl
+(`-musl`, with musl's headers), whose `src/complex` gaston compiles.
