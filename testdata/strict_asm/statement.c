@@ -8,5 +8,7 @@ int f(int x)
 			: "+r"(x) : : "cc");
 	}
 	asm("nop");
+	__asm__ __volatile__ __inline__ ("no" "p" :
+		"=r"(x) : "r"(')'), "r"(")") : "cc");
 	return x;
 }

@@ -1306,9 +1306,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* __attribute__((...)) is parsed directly by the lexer; only the         */
 /* lesser-known single-underscore variant needs a macro fallback.         */
 #define _ATTRIBUTE(x)
-#define __asm__(...)
-#define __asm(...)
-#define __volatile__(...)
 #define __noinline
 
 /* ── Complex / imaginary types not supported ─────────────────────────── */
@@ -1432,18 +1429,6 @@ func startTime() time.Time {
 		return time.Unix(sec, 0).UTC()
 	}
 	return time.Now()
-}
-
-// enableStrictAsm makes inline asm survive to the lexer, which rejects it when
-// lexer.strictAsm is set. By default the builtin __asm__, __asm and __volatile__
-// macros erase it here, before the lexer can see it. The output also gets GCC
-// style line markers so that the error names the header the asm came from. Both
-// halves are needed: a strict lexer alone never sees the erased asm.
-func (p *preprocessor) enableStrictAsm() {
-	for _, name := range []string{"__asm__", "__asm", "__volatile__"} {
-		delete(p.defines, name)
-	}
-	p.lineMarkers = true
 }
 
 // Preprocess runs the preprocessor on src (source file name file) and returns

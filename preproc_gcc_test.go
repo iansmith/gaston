@@ -18,10 +18,9 @@ import (
 
 // gccPPJob is one source file to preprocess with both gaston and gcc.
 type gccPPJob struct {
-	file      string
-	include   []string
-	defines   []string
-	strictAsm bool // as cmd/muslbuild compiles it
+	file    string
+	include []string
+	defines []string
 }
 
 // TestPPTokensMatchGCC preprocesses every C file of the musl build and every C
@@ -72,14 +71,11 @@ func TestPPTokensMatchGCC(t *testing.T) {
 	t.Logf("%d of %d files have the same tokens", same, len(jobs))
 }
 
-// comparePPJobs returns the result of comparePP for each job. Every job has the
-// same strictAsm, which selects the predefined macros that gcc gets.
+// comparePPJobs returns the result of comparePP for each job. gcc gets
+// gaston's predefined macros.
 func comparePPJobs(t *testing.T, tmp string, jobs []gccPPJob, gccArgs ...string) []string {
 	t.Helper()
 	pp := newPreprocessorStdInc(nil, nil, true)
-	if jobs[0].strictAsm {
-		pp.enableStrictAsm()
-	}
 	predef := filepath.Join(tmp, "predef.h")
 	if err := os.WriteFile(predef, []byte(pp.dumpMacros()), 0o644); err != nil {
 		t.Fatal(err)
@@ -111,10 +107,9 @@ func muslPPJobs(t *testing.T) []gccPPJob {
 	var jobs []gccPPJob
 	for _, f := range sel.Sources(muslsrc.Build) {
 		jobs = append(jobs, gccPPJob{
-			file:      "musl/" + f.Path,
-			include:   muslsrc.IncludeDirs("musl", "third-party/musl/overlay"),
-			defines:   muslsrc.Defines(f.Path),
-			strictAsm: true,
+			file:    "musl/" + f.Path,
+			include: muslsrc.IncludeDirs("musl", "third-party/musl/overlay"),
+			defines: muslsrc.Defines(f.Path),
 		})
 	}
 	return jobs
@@ -193,9 +188,7 @@ func comparePP(job gccPPJob, gccArgs []string) string {
 		return err.Error()
 	}
 	pp := newPreprocessorStdInc(job.include, job.defines, true)
-	if job.strictAsm {
-		pp.enableStrictAsm()
-	}
+	pp.lineMarkers = true
 	text, err := pp.Preprocess(string(src), job.file)
 	if err != nil {
 		return "gaston: " + err.Error()

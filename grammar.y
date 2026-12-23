@@ -23,6 +23,7 @@ package main
 	declr  *Declarator
 	declrs []*Declarator
 	group  *declGroup
+	label  *asmLabel
 	fhead  *funcHead
 	tname  *TypeName
 }
@@ -42,8 +43,6 @@ package main
 %token ALIGNOF GENERIC
 %token STATIC_ASSERT
 %token ASM_KW
-// asm with an empty template, seen only in strict mode (see lexer.emptyAsm)
-%token EMPTY_ASM
 %token INLINE_KW
 %token <sval> TYPENAME
 
@@ -78,6 +77,7 @@ package main
 %type <derivs> pointer
 %type <declr>  declarator direct_declarator init_declarator member_declarator abstract_declarator direct_abstract_declarator
 %type <declrs> member_declarator_list
+%type <label>  asm_label
 %type <group>  init_declarator_list
 %type <fhead>  function_head
 
@@ -108,11 +108,7 @@ external_declaration
 	: declaration              { $$ = yylex.(*lexer).withPending($1) }
 	| function_head compound_stmt
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $2))) }
-	/* GCC global inline assembly: __asm(...); or bare __asm__; — parse and discard */
-	| ASM_KW '(' args ')' ';'  { $$ = nil }
-	| ASM_KW ';'               { $$ = nil }
-	/* Strict mode: a file-scope asm of nothing emits nothing. */
-	| EMPTY_ASM '(' STRING_LIT ')' ';'  { $$ = nil }
+	| asm_template ')' ';'     { $$ = nil }
 	| ';'                      { $$ = nil }
 	;
 
@@ -152,8 +148,15 @@ init_declarator_list
 	;
 
 init_declarator
-	: declarator type_attributes                  { $$ = $1; $$.attrs = $2 }
-	| declarator type_attributes '=' initializer  { $$ = $1; $$.attrs = $2; $$.Init = $4 }
+	: declarator type_attributes                            { $$ = $1; $$.attrs = $2 }
+	| declarator type_attributes '=' initializer            { $$ = $1; $$.attrs = $2; $$.Init = $4 }
+	| declarator asm_label type_attributes                  { $$ = $1; $$.label = $2; $$.attrs = $3 }
+	| declarator asm_label type_attributes '=' initializer  { $$ = $1; $$.label = $2; $$.attrs = $3; $$.Init = $5 }
+	;
+
+asm_label
+	: ASM_KW '(' STRING_LIT ')'
+		{ $$ = &asmLabel{$3, yylex.(*lexer).sawRegister} }
 	;
 
 declaration_specifiers
@@ -354,11 +357,6 @@ block_item_list
 		  $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
 	| block_item_list declaration
 		{ $$ = append($1, yylex.(*lexer).withPending($2)...) }
-	/* GCC inline assembly: __asm(...); or bare __asm__; — parse and discard */
-	| block_item_list ASM_KW '(' args ')' ';'
-		{ $$ = $1 }
-	| block_item_list ASM_KW ';'
-		{ $$ = $1 }
 	| /* empty */
 		{ yylex.(*lexer).beginBlock(); $$ = nil }
 	;
@@ -441,17 +439,25 @@ unlabeled_statement
 	| asm_stmt        { $$ = $1 }
 	;
 
-/* ── GCC asm statement with an empty template (strict mode) ──
-   There is no code to emit; what is left is the evaluation of the operands. */
+/* ── GCC asm: see asm.go ── */
 asm_stmt
-	: EMPTY_ASM '(' STRING_LIT ')' ';'
+	: asm_template ')' ';'
 		{ $$ = &Node{Kind: KindCompound} }
-	| EMPTY_ASM '(' STRING_LIT ':' asm_operands ')' ';'
-		{ $$ = emptyAsmNode(yylex.(*lexer), $5, nil) }
-	| EMPTY_ASM '(' STRING_LIT ':' asm_operands ':' asm_operands ')' ';'
-		{ $$ = emptyAsmNode(yylex.(*lexer), $5, $7) }
-	| EMPTY_ASM '(' STRING_LIT ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'
-		{ $$ = emptyAsmNode(yylex.(*lexer), $5, $7) }
+	| asm_template ':' asm_operands ')' ';'
+		{ $$ = emptyAsmNode(yylex.(*lexer), $3, nil) }
+	| asm_template ':' asm_operands ':' asm_operands ')' ';'
+		{ $$ = emptyAsmNode(yylex.(*lexer), $3, $5) }
+	| asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'
+		{ $$ = emptyAsmNode(yylex.(*lexer), $3, $5) }
+	| ASM_KW ';'
+		{ yylex.(*lexer).Error("inline asm is not supported"); $$ = &Node{Kind: KindCompound} }
+	;
+
+/* Reduced without a lookahead token, so that asmTemplate can skip the operands. */
+asm_template
+	: ASM_KW '(' STRING_LIT            { yylex.(*lexer).asmTemplate($3, false) }
+	| ASM_KW INLINE_KW '(' STRING_LIT  { yylex.(*lexer).asmTemplate($4, false) }
+	| ASM_KW GOTO '(' STRING_LIT       { yylex.(*lexer).asmTemplate($4, true) }
 	;
 
 asm_operands
@@ -468,9 +474,9 @@ asm_operand_list
 
 asm_operand
 	: STRING_LIT '(' comma_expr ')'
-		{ $$ = &Node{Kind: KindExprStmt, Name: $1, Children: []*Node{$3}} }
+		{ $$ = asmOperand("", $1, $3) }
 	| '[' ID ']' STRING_LIT '(' comma_expr ')'
-		{ $$ = &Node{Kind: KindExprStmt, Name: $4, Children: []*Node{$6}} }
+		{ $$ = asmOperand($2, $4, $6) }
 	;
 
 asm_clobbers

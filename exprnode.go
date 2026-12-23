@@ -2,8 +2,6 @@ package main
 
 // AST construction helpers for the expression section of grammar.y.
 
-import "strings"
-
 // TypeName is a C type-name (C11 §6.7.7) as used by casts, sizeof, _Alignof,
 // compound literals and va_arg.
 type TypeName struct {
@@ -60,31 +58,6 @@ func designatedEntry(designators []*Node, init *Node) *Node {
 		init = designators[i]
 	}
 	return init
-}
-
-// emptyAsmNode lowers an asm statement whose template is empty. Each operand is
-// a KindExprStmt named by its constraint. With no instructions, a read-write
-// operand keeps its value, so evaluating the operands is all there is to do; a
-// write-only operand would be left undefined and is an error.
-//
-// The statement is also a barrier to the optimizer. gaston needs nothing for
-// that: it evaluates every expression and performs every load and store in
-// program order.
-func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
-	for _, o := range outputs {
-		switch {
-		case !strings.HasPrefix(o.Name, "+"):
-			l.Error("inline asm with an empty template leaves output operand \"" + o.Name + "\" undefined")
-		case !isLvalueForm(o.Children[0]):
-			l.Error("asm output operand is not an lvalue")
-		}
-	}
-	for _, i := range inputs {
-		if strings.ContainsAny(i.Name, "+=") {
-			l.Error("asm input operand has output constraint \"" + i.Name + "\"")
-		}
-	}
-	return &Node{Kind: KindCompound, Children: append(outputs, inputs...)}
 }
 
 // isLvalueForm reports whether n has the syntactic form of an lvalue.

@@ -119,8 +119,8 @@ func alignofCT(ct *CType, defs map[string]*StructDef) int {
 	return align
 }
 
-// layoutError is the panic value for a size request on an incomplete type that
-// semcheck did not diagnose.
+// layoutError is the panic value for an error that is found after semcheck, such
+// as the size of an incomplete type.
 type layoutError struct{ error }
 
 // flatCType returns the type with the given flat description.
