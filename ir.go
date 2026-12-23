@@ -106,6 +106,20 @@ const (
 	// operands are the three preceding IRFParam quads.
 	IRFMA
 
+	// Atomic operations on the object of TypeHint that a pointer points to
+	// (atomics.go). All are sequentially consistent.
+	// IRAtomicLoad:  Dst = *Src1
+	// IRAtomicStore: *Dst = Src1
+	// IRAtomicRMW:   Dst = *Src1; *Src1 = Dst Extra Src2, where Extra is add,
+	//                sub, or, and, xor, nand, or xchg for *Src1 = Src2
+	// IRAtomicCAS:   if *Src1 == Dst then *Src1 = Src2; Dst = what *Src1 was
+	// IRBarrier:     a full memory barrier
+	IRAtomicLoad
+	IRAtomicStore
+	IRAtomicRMW
+	IRAtomicCAS
+	IRBarrier
+
 	// Struct-to-struct copy (struct assignment: x = y).
 	// Dst and Src1 are struct storage (AddrLocal/AddrGlobal) or hold its address.
 	// Exactly Src2.IVal bytes are copied.

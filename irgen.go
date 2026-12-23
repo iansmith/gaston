@@ -806,6 +806,9 @@ func (g *irGen) emitCallArgParams(slots []callArgSlot) {
 }
 
 func (g *irGen) genCall(n *Node) IRAddr {
+	if b := atomicBuiltins[n.Name]; b != nil {
+		return g.genAtomic(n, b)
+	}
 	// Intercept GCC bit-manipulation intrinsics — emit inline IR, no call.
 	switch n.Name {
 	case "__builtin_clz", "__builtin_clzl", "__builtin_clzll",
