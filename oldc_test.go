@@ -26,6 +26,7 @@ var oldCPrograms = []string{
 	"implicit_func",
 	"return_form",
 	"old_init",
+	"endif_label",
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -471,4 +472,30 @@ func TestOldDesignators(t *testing.T) {
 		{`int a[2] = { [5] 1 };`, "EEEEE", "array index 5 out of bounds (size 2)"},
 		{`struct s { int a, b; } v = { a = 1 };`, "EEEEE", "undefined variable 'a'"},
 	})
+}
+
+// TestEndifLabels: tokens after #else and #endif, with which old programs
+// name the condition. gcc 13 ignores them with a warning in every mode, and
+// rejects them with -pedantic-errors, unless the group around is skipped.
+func TestEndifLabels(t *testing.T) {
+	const msg = "extra tokens at end of #endif directive"
+	checkOldC(t, []oldCCase{
+		{"#ifdef A\n#endif A\nint x;", "wwwEE", msg},
+		{"#ifndef A\n#define A\n#endif /* A */ A\nint x;", "wwwEE", msg},
+		{"#if 1\n#endif !A\nint x;", "wwwEE", msg},
+		{"#if 1\n#endif \"a\"\nint x;", "wwwEE", msg},
+		{"#ifdef A\n#else A\n#endif\nint x;", "wwwEE", "extra tokens at end of #else directive"},
+		{"#if 0\nint y;\n#else not 0\nint x;\n#endif", "wwwEE", "extra tokens at end of #else directive"},
+		{"#if 0\n#else\n#ifdef A\n#else A\n#endif A\n#endif\nint x;", "wwwEE", "extra tokens at end of #else directive"},
+		// nothing but comments, or a group that is skipped
+		{"#ifdef A\n#else /* A */\n#endif /* A */ /* B */\nint x;", ".....", ""},
+		{"#if 0\n#ifdef A\n#else A\n#endif A\n#endif\nint x;", ".....", ""},
+		{"#if 1\n#else\n#if 1\n#else B\n#endif B\n#endif\nint x;", ".....", ""},
+	})
+	// The tokens are ignored: the groups are chosen as without them.
+	got, diags := ppFiles(t, map[string]string{"a.c": "#define A 1\n#ifdef A junk\na\n#else junk\nb\n#endif junk\n#undef A junk\nA\n"})
+	want := "a.c:4: warning: extra tokens at end of #else directive\na.c:6: warning: extra tokens at end of #endif directive\n"
+	if got != "a A" || diags != want {
+		t.Errorf("got %q and\n%swant \"a A\" and\n%s", got, diags, want)
+	}
 }

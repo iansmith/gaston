@@ -2926,6 +2926,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		return
 
 	case "else":
+		p.endifLabel(f, dir, rest, line)
 		switch {
 		case len(f.conds) == 1:
 			p.errorAt(line, "#else without #if")
@@ -2938,6 +2939,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		return
 
 	case "endif":
+		p.endifLabel(f, dir, rest, line)
 		if len(f.conds) == 1 {
 			p.errorAt(line, "#endif without #if")
 		} else {

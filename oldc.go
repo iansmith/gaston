@@ -365,3 +365,20 @@ func (l *lexer) oldMember(pos srcPos, name string) []*Node {
 	l.pedantic("obsolete use of designated initializer with ':'")
 	return []*Node{{Pos: pos, Kind: KindInitEntry, Op: ".", Name: name}}
 }
+
+// endifLabel reports the tokens rest after the #else or #endif of a
+// conditional of f. Old programs name the condition there ("#endif DEBUG"),
+// which C90 does not allow either; gcc ignores them with a warning that
+// -pedantic-errors makes an error, unless the conditional is in a group that
+// is skipped.
+func (p *preprocessor) endifLabel(f *ppFile, dir string, rest []ppTok, line int) {
+	if len(rest) == 0 || len(f.conds) < 2 || !f.conds[len(f.conds)-2].active {
+		return
+	}
+	const msg = "extra tokens at end of #%s directive"
+	if pedanticErrors && warnOpts.pedanticError(warningClass(fmt.Sprintf(msg, dir))) {
+		p.errorAt(line, msg, dir)
+	} else {
+		p.warnAt(line, msg, dir)
+	}
+}
