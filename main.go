@@ -130,7 +130,7 @@ func main() {
 		}
 	}
 	fcommon = opts.common
-	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose}
+	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose, mapFile: opts.mapFile}
 	// wrote says what was made, with -v.
 	wrote := func(verb, file string) {
 		if opts.verbose {
@@ -505,6 +505,7 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
+			obj.path = arg // not the temporary file, in the map and in messages
 			objs = append(objs, obj)
 		case ".o":
 			obj, err := loadObjFile(arg)

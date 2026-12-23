@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"debug/elf"
 	"errors"
 	"os"
 	"os/exec"
@@ -631,7 +632,6 @@ func TestDriverOptions(t *testing.T) {
 		{"-x assembler", refused, false},
 		{"-Wl,--wrap=main", refused, false},
 		{"-Wl,--defsym,a=1", refused, false},
-		{"-Wl,-Map,x.map", refused, false},
 		{"-Wl,-T,x.ld", refused, false},
 		{"-Wl,-e,main", refused, false},
 		{"-Wl,-z,execstack", refused, false},
@@ -816,5 +816,71 @@ func TestDriverForceInclude(t *testing.T) {
 	want := "int in_cwd; int beside_the_header; int own; int a;"
 	if words(got.stdout) != want {
 		t.Errorf("-include here.h: %q", got.stdout)
+	}
+}
+
+// TestDriverLinkMap checks the map of -Wl,-Map: which file or archive member
+// each symbol came from, at the address the program has it.
+func TestDriverLinkMap(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"main.c": "int twice(int);\nint common_one;\nint main(void) { return twice(21 + common_one); }\n",
+		"lib.c":  "static int two = 2;\nint twice(int x) { return two * x; }\n",
+	})
+	for _, args := range [][]string{
+		{"-c", "lib.c", "main.c"},
+		{"-ar", "-o", "libl.a", "lib.o"},
+	} {
+		if got := runIn(t, dir, bin, args...); got.status != 0 {
+			t.Fatalf("%v: %s", args, got.stderr)
+		}
+	}
+	for _, form := range []string{"-Wl,-Map=p.map", "-Wl,-Map,p.map"} {
+		os.Remove(filepath.Join(dir, "p.map"))
+		if got := runIn(t, dir, bin, "-o", "p", "main.o", "libl.a", form); got.status != 0 {
+			t.Fatalf("%s: %s", form, got.stderr)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "p.map"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		from := map[string]string{}
+		addr := map[string]uint64{}
+		var last uint64
+		for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+			if strings.HasPrefix(line, "#") {
+				continue
+			}
+			f := strings.Fields(line)
+			if len(f) != 4 {
+				t.Fatalf("%s: line %q", form, line)
+			}
+			a, err := strconv.ParseUint(f[0], 0, 64)
+			if err != nil || a < last {
+				t.Errorf("%s: %q: bad address or out of order", form, line)
+			}
+			last, addr[f[2]], from[f[2]] = a, a, f[3]
+		}
+		for name, want := range map[string]string{
+			"main": "main.o", "common_one": "main.o", "twice": "libl.a(lib.o)", "_start": "(linker)",
+		} {
+			if from[name] != want {
+				t.Errorf("%s: %s is from %q, want %q\n%s", form, name, from[name], want, data)
+			}
+		}
+		// A source of the same command is named as the source.
+		if got := runIn(t, dir, bin, "-o", "p2", "main.c", "lib.c", "-Wl,-Map=p2.map"); got.status != 0 {
+			t.Fatalf("sources: %s", got.stderr)
+		} else if m, err := os.ReadFile(filepath.Join(dir, "p2.map")); err != nil || !strings.Contains(string(m), " twice lib.c\n") {
+			t.Errorf("sources: %v\n%s", err, m)
+		}
+		exe, err := elf.Open(filepath.Join(dir, "p"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer exe.Close()
+		if exe.Entry != addr["_start"] {
+			t.Errorf("%s: _start at %#x, the entry point is %#x", form, addr["_start"], exe.Entry)
+		}
 	}
 }

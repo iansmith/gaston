@@ -40,6 +40,7 @@ type options struct {
 	notes         []string // warnings about options
 	linkerArgs    []string // -Wl, -Xlinker, -z and -e
 	linkerVersion bool     // -Wl,--version
+	mapFile       string   // -Wl,-Map
 	query         string   // -dumpversion and the like
 	undef         bool     // -undef
 	noLineMarkers bool     // -P

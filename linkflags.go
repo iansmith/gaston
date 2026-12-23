@@ -88,6 +88,12 @@ func (o *options) linkerOptions(args []string) error {
 				!strings.HasPrefix(keyword, "common-page-size") {
 				return fmt.Errorf("-z %s: the linker does not implement it", keyword)
 			}
+		case name == "Map":
+			v, err := take()
+			if err != nil {
+				return err
+			}
+			o.mapFile = v
 		case name == "e" || name == "entry":
 			v, err := take()
 			if err != nil {

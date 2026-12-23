@@ -72,6 +72,7 @@ type objFile struct {
 	// of a name are an error, as with GNU ld, except that a user object's wins
 	// over an archive member's with a warning.
 	fromArchive bool
+	archive     string // the archive that such a member is of
 }
 
 // lnkSym is one symbol table entry (simplified).
@@ -551,6 +552,8 @@ type linkOptions struct {
 	noStartFiles bool
 	// verbose names the archive members as they are pulled.
 	verbose bool
+	// mapFile is where to write the link map (linkmap.go), "" for none.
+	mapFile string
 }
 
 // linkWithObjs links pre-loaded objects (preObjs) together with objects/archives
@@ -567,6 +570,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		members []arMember
 		symMap  map[string]int // symbol name → member index
 		used    []bool         // which members have been pulled in
+		path    string
 	}
 	var archives []archiveState
 
@@ -580,6 +584,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				members: members,
 				symMap:  symMap,
 				used:    make([]bool, len(members)),
+				path:    p,
 			})
 		} else {
 			obj, err := loadObjFile(p)
@@ -609,7 +614,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if err != nil {
 				return fmt.Errorf("link: archive member %s: %w", m.name, err)
 			}
-			pulled.fromArchive = true
+			pulled.fromArchive, pulled.archive = true, archives[ai].path
 			objs = append(objs, pulled)
 		}
 	}
@@ -644,7 +649,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				if err != nil {
 					return fmt.Errorf("link: archive member %s: %w", m.name, err)
 				}
-				pulled.fromArchive = true
+				pulled.fromArchive, pulled.archive = true, archives[ai].path
 				objs = append(objs, pulled)
 				// At once, so that nothing it defines is pulled a second time.
 				addDefs(pulled)
@@ -1200,6 +1205,12 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 		sort.Strings(list)
 		return fmt.Errorf("linker: undefined symbols:\n  %s", strings.Join(list, "\n  "))
+	}
+
+	if opts.mapFile != "" {
+		if err := writeLinkMap(opts.mapFile, objs, symVA, realDef, weakDef); err != nil {
+			return err
+		}
 	}
 
 	// ── write ET_EXEC ELF ─────────────────────────────────────────────────
