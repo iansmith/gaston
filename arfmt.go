@@ -4,7 +4,9 @@
 //
 //	"!<arch>\n"                    — 8-byte magic
 //	ar_hdr (60 bytes per member):
-//	  ar_name[16]   space-padded name; "/" = symbol index; "name/" = regular member
+//	  ar_name[16]   space-padded name; "/" = symbol index; "//" = long name table;
+//	                "name/" = a member with a name of up to 15 bytes;
+//	                "/offset" = a longer one, at that offset of the table
 //	  ar_date[12]   mtime as decimal ASCII
 //	  ar_uid[6]     owner UID
 //	  ar_gid[6]     owner GID
@@ -18,6 +20,9 @@
 //	4-byte big-endian symbol count N
 //	N × 4-byte big-endian file offsets (to the ar_hdr of the defining member)
 //	N null-terminated symbol names (concatenated)
+//
+// The long name table follows it, present if any name is longer than 15 bytes.
+// Each entry ends in "/\n". This is GNU ar's format.
 //
 // Usage:
 //
@@ -68,6 +73,25 @@ func archiveCreate(outpath string, objpaths []string) error {
 		members[i] = arMember{name: filepath.Base(p), data: data}
 	}
 
+	// A name that does not fit the header, with its "/", goes into the long
+	// name table, and the header holds its offset there.
+	var longNames []byte
+	nameFields := make([]string, len(members))
+	for i, m := range members {
+		switch {
+		case strings.Contains(m.name, "\n"):
+			return fmt.Errorf("archive: member name %q contains a newline", m.name)
+		case len(m.name) < 16:
+			nameFields[i] = m.name + "/"
+		default:
+			nameFields[i] = "/" + strconv.Itoa(len(longNames))
+			longNames = append(longNames, m.name+"/\n"...)
+		}
+	}
+	if len(longNames)%2 != 0 {
+		longNames = append(longNames, '\n') // counted in the size, as GNU ar does
+	}
+
 	// Extract global defined symbols from each member for the index.
 	type symEntry struct {
 		sym       string
@@ -102,9 +126,13 @@ func archiveCreate(outpath string, objpaths []string) error {
 	}
 
 	// Compute byte offset of each regular member's ar_hdr within the archive:
-	//   8 (magic) + arHdrLen (symidx hdr) + symIdxPadded + sum of previous members.
+	//   8 (magic) + arHdrLen (symidx hdr) + symIdxPadded
+	//   + the long name table, if any + sum of previous members.
 	memberFileOff := make([]uint32, len(members))
 	off := uint32(8 + arHdrLen + symIdxPadded)
+	if len(longNames) > 0 {
+		off += uint32(arHdrLen + len(longNames))
+	}
 	for i, m := range members {
 		memberFileOff[i] = off
 		dataPadded := uint32(len(m.data))
@@ -145,12 +173,20 @@ func archiveCreate(outpath string, objpaths []string) error {
 		f.Write([]byte{0})
 	}
 
+	// The long name table's header has only a name and a size.
+	if len(longNames) > 0 {
+		f.Write(arPadRight("//", 48))
+		f.Write(arPadRight(strconv.Itoa(len(longNames)), 10))
+		f.WriteString(arEndMagic)
+		f.Write(longNames)
+	}
+
 	// Regular members.
-	for _, m := range members {
-		writeHdr(m.name+"/", len(m.data))
+	for i, m := range members {
+		writeHdr(nameFields[i], len(m.data))
 		f.Write(m.data)
 		if len(m.data)%2 != 0 {
-			f.Write([]byte{0})
+			f.WriteByte('\n')
 		}
 	}
 

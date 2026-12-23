@@ -5,6 +5,7 @@ import (
 	"debug/elf"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -42,5 +43,26 @@ func TestArchiveDefinesEachNameOnce(t *testing.T) {
 	}
 	if len(where) == 0 {
 		t.Fatalf("%s: no definitions read", path)
+	}
+}
+
+// TestArchiveMemberNamesAreUnique: every member of the tracked libgastonc.a has
+// a name of its own, which says the source file, so ar x gives all of them back
+// and a message naming a member names one.
+func TestArchiveMemberNamesAreUnique(t *testing.T) {
+	path := filepath.Join("third-party", "picolibc", "output", "lib", "libgastonc.a")
+	members, _, err := archiveRead(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, m := range members {
+		if seen[m.name] {
+			t.Errorf("two members are named %s", m.name)
+		}
+		seen[m.name] = true
+		if !strings.HasSuffix(m.name, ".o") {
+			t.Errorf("member %q is not named after an object", m.name)
+		}
 	}
 }
