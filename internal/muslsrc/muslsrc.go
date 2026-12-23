@@ -324,7 +324,23 @@ func UserFlags(muslDir, overlayDir string) []string {
 // headers, musl's arch and generic bits/, the generated bits/ and include/.
 // overlayDir wins over musl's own arch headers; a directory that does not exist
 // is harmless.
+//
+// Last come the compiler's own headers (CompilerIncludeDir), as gcc's follow
+// those of the C library.
 func UserIncludeDirs(muslDir, overlayDir string) []string {
+	return append(libraryIncludeDirs(muslDir, overlayDir), CompilerIncludeDir(overlayDir))
+}
+
+// CompilerIncludeDir holds the headers that belong to the compiler and that
+// musl therefore does not have: <stdatomic.h>. They are the files gaston has
+// built in; -nostdinc removes the built-in ones, so a program for musl reads
+// them from here.
+func CompilerIncludeDir(overlayDir string) string {
+	return filepath.Join(overlayDir, "compiler")
+}
+
+// libraryIncludeDirs are the headers of musl itself; include/ is the last.
+func libraryIncludeDirs(muslDir, overlayDir string) []string {
 	return []string{
 		filepath.Join(overlayDir, "arch", Arch),
 		filepath.Join(muslDir, "arch", Arch),
@@ -334,15 +350,16 @@ func UserIncludeDirs(muslDir, overlayDir string) []string {
 	}
 }
 
-// IncludeDirs is the header search order of the musl build itself: what a user
-// sees, with musl's internal headers ahead of include/.
+// IncludeDirs is the header search order of the musl build itself: the
+// library's headers as a user sees them, with musl's internal headers ahead of
+// include/. musl is built without the compiler's headers.
 func IncludeDirs(muslDir, overlayDir string) []string {
-	user := UserIncludeDirs(muslDir, overlayDir)
-	dirs := append([]string(nil), user[:len(user)-1]...)
+	lib := libraryIncludeDirs(muslDir, overlayDir)
+	dirs := append([]string(nil), lib[:len(lib)-1]...)
 	return append(dirs,
 		filepath.Join(muslDir, "src", "include"),
 		filepath.Join(muslDir, "src", "internal"),
-		user[len(user)-1])
+		lib[len(lib)-1])
 }
 
 // Defines returns the macros musl's Makefile defines for one source file,
