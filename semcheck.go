@@ -966,6 +966,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		checkExpr(n.Children[0], st, errs)
 		base := n.Children[0]
 		baseCT := typeOf(base)
+		checkMemberOperand(n.Op, baseCT, errs)
 		if baseCT.Kind == TypePtr || baseCT.Kind == TypeIntArray {
 			baseCT = baseCT.Pointee
 		}

@@ -30,3 +30,19 @@ func TestSizeofBitField(t *testing.T) {
 		{always, bits + "l = __alignof__(x.a);", false},
 	})
 }
+
+// TestMemberOperators: C11 6.5.2.3p1-2.
+func TestMemberOperators(t *testing.T) {
+	const decls = "struct s x, y[2], g(void), *h(void); "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "i = x.a + sp->a + y->a + y[1].a + g().a + h()->a + (*h()).a + (&x)->a + (*sp).a;", false},
+		{always, decls + "i = sp.a;", false},
+		{always, decls + "i = x->a;", false},
+		{always, decls + "i = y.a;", false},
+		{always, decls + "i = g()->a;", false},
+		{always, decls + "i = h().a;", false},
+		{always, decls + "i = i.a;", false},
+		{always, decls + "i = i->a;", false},
+		{always, decls + "i = ipp->a;", false},
+	})
+}

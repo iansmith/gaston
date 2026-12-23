@@ -103,6 +103,19 @@ func checkNotBitField(n *Node, op string, errs *[]string) {
 	}
 }
 
+// checkMemberOperand checks that the left operand of the member operator op,
+// "." or "->", whose type is ct, is a structure for "." and a pointer for "->"
+// (C11 6.5.2.3p1-2). That it is or points to a structure is checked later.
+func checkMemberOperand(op string, ct *CType, errs *[]string) {
+	isPtr := isPtrType(decay(ct).Kind)
+	switch {
+	case op == "." && isPtr:
+		*errs = append(*errs, "left operand of '.' is a pointer; '->' is meant")
+	case op == "->" && !isPtr:
+		*errs = append(*errs, "left operand of '->' is not a pointer")
+	}
+}
+
 // typeClass describes a scalar type in a message.
 func typeClass(t TypeKind) string {
 	switch {
