@@ -86,8 +86,9 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		return true, fmt.Errorf("%s: not supported: %s", arg, why)
 	}
 	switch name {
-	case "pipe", "static", "no-pie", "s", "rdynamic":
-		// Static, without symbols or a dynamic symbol table, as it is.
+	case "pipe", "static", "no-pie", "s", "rdynamic", "cpp":
+		// Static, without symbols or a dynamic symbol table, as it is. -cpp
+		// asks for preprocessing, which every C file gets.
 	case "pie":
 		o.ignored(arg, "the executable is static and not position independent")
 	case "shared":

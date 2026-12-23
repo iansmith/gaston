@@ -655,9 +655,21 @@ func TestDriverIdentity(t *testing.T) {
 		}
 		return got.stdout
 	}
+	// What Meson runs to find out what compiler this is: it takes a line with
+	// GCC's publisher for GCC, and needs "GNU" from the linker.
+	got := runIn(t, dir, bin, "-cpp", "-x", "c", "-E", "-dM", "-")
+	if got.status != 0 || !strings.Contains(got.stdout, "#define __GNUC__ 4") {
+		t.Errorf("-cpp -x c -E -dM -: status %d: %s", got.status, got.stderr)
+	}
 	banner := out("--version")
-	if !strings.HasPrefix(banner, "gaston version ") || strings.Contains(banner, "GCC") ||
-		strings.Contains(banner, "Free Software") {
+	if !strings.Contains(banner, "Free Software Foundation") || !strings.Contains(banner, "is not GCC") {
+		t.Errorf("--version does not let Meson take gaston for GCC, or claims to be it: %q", banner)
+	}
+	if got := out("-Wl,--version"); !strings.Contains(got, "GNU") {
+		t.Errorf("-Wl,--version: Meson finds no linker in %q", got)
+	}
+	if !strings.HasPrefix(banner, "gaston version ") || strings.Contains(strings.Split(banner, "\n")[0], "GCC") ||
+		strings.Contains(banner, "Copyright") {
 		t.Errorf("--version: %q", banner)
 	}
 	gnuc := strings.ReplaceAll(words(out("-E", "-P", "a.c")), " ", ".")

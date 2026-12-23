@@ -117,7 +117,8 @@ func main() {
 		}
 	}
 	if opts.linkerVersion {
-		fmt.Printf("gaston built-in linker, version %s (not GNU ld)\n", version())
+		// Meson needs "GNU" here to know that the options are GNU ld's.
+		fmt.Printf("gaston built-in linker, version %s; takes options of GNU ld and is not GNU ld\n", version())
 		if len(opts.inputs) == 0 {
 			return
 		}

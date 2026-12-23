@@ -50,8 +50,13 @@ func machine(musl bool) string {
 	return "aarch64-linux-gnu"
 }
 
+// banner is what --version prints. Its last line is also how Meson, which knows
+// a compiler only by such text, comes to pass GCC's options: it looks for the
+// name of GCC's publisher.
 func banner(musl bool) string {
-	return fmt.Sprintf("gaston version %s (C compiler for AArch64 Linux)\nTarget: %s\n", version(), machine(musl))
+	return fmt.Sprintf("gaston version %s (C compiler for AArch64 Linux)\nTarget: %s\n"+
+		"It takes the options of GCC, the Free Software Foundation's compiler, and is not GCC.\n",
+		version(), machine(musl))
 }
 
 // answer prints what an option that only asks a question wants.
