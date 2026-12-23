@@ -10,7 +10,7 @@
 //     In musl mode (linkOptions.musl) emit the musl primitives instead.
 //  3. Append each file's .text as raw words to the codeBuilder.
 //  4. Build a global symbol table (VA for every defined symbol).
-//  5. Apply relocations (ABS64 and CALL26).
+//  5. Apply relocations (ABS64, PREL32, CALL26, JUMP26 and local-exec TLS).
 //  6. Write the final ET_EXEC ELF.
 package main
 
@@ -19,8 +19,10 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -56,7 +58,7 @@ type objFile struct {
 	textAlign, rodataAlign, dataAlign, bssAlign uint64
 
 	// unsupported describes parts of the file the linker does not handle and
-	// the program may need. Any entry fails a musl link.
+	// the program may need. Any entry fails a link that includes the file.
 	unsupported []string
 
 	// Set during layout:
@@ -78,19 +80,57 @@ type lnkSym struct {
 	name    string
 	value   uint64 // byte offset within section (or 0 for SHN_UNDEF)
 	size    uint64
-	secName string     // ".text", ".rodata", ".data", ".bss", or "" for undef
+	secName string     // ".text", ".rodata", ".data", ".bss", "COMMON", absSection, or "" for undef
+	dropped string     // set for a symbol of a section that is not linked (secName is ""): the section
 	chunk   *dataChunk // set for a symbol of a custom data section; secName is ".data"
 	binding elf.SymBind
 	typ     elf.SymType
+}
+
+// describe names a symbol in an error message.
+func (s lnkSym) describe() string {
+	if s.typ == elf.STT_SECTION && s.name == "" {
+		return "a section symbol"
+	}
+	return "'" + s.name + "'"
+}
+
+// relocName names a relocation type.
+func relocName(rtype uint32) string {
+	if s := elf.R_AARCH64(rtype).String(); !strings.Contains(s, "+") {
+		return s
+	}
+	return strconv.Itoa(int(rtype)) // debug/elf does not know it
 }
 
 // lnkRela is one RELA record for .rela.text.
 type lnkRela struct {
 	offset uint64 // byte offset within this file's .text
 	symIdx uint32 // index into this file's syms slice
-	rtype  uint32 // R_AARCH64_ABS64 or R_AARCH64_CALL26
+	rtype  uint32 // elf.R_AARCH64
 	addend int64
 }
+
+// Relocations between code and data. The names are elf.R_AARCH64's.
+const (
+	rAArch64Prel32 = 261 // R_AARCH64_PREL32
+	rAArch64Jump26 = 282 // R_AARCH64_JUMP26
+)
+
+// Section types that debug/elf has no names for: compact relocations.
+const (
+	shtRelr elf.SectionType = 19
+	shtCrel elf.SectionType = 0x40000014
+)
+
+// absSection is the secName of an absolute symbol: its value is its address.
+const absSection = "*ABS*"
+
+// Limits that keep the layout arithmetic far from overflow.
+const (
+	maxSectionAlign = 1 << 28
+	maxObjectSize   = 1 << 40
+)
 
 // commonInfo carries the merged size/alignment of a COMMON (tentative) symbol.
 type commonInfo struct{ size, align uint64 }
@@ -107,12 +147,14 @@ func isLinkableDef(sym lnkSym) bool {
 
 // sectionVA computes the linked VA of a symbol defined in one of the
 // storage sections, from its object's placement in the merged layout.
-// ok=false for any other section (COMMON, undefined).
+// ok=false for any other symbol (COMMON, undefined).
 func sectionVA(obj *objFile, sym lnkSym, codeBase, rodataBase, dataBase, bssBase uint64) (uint64, bool) {
 	if sym.chunk != nil {
 		return dataBase + sym.chunk.off + sym.value, true
 	}
 	switch sym.secName {
+	case absSection:
+		return sym.value, true
 	case ".text":
 		return codeBase + uint64(obj.textBaseWord)*4 + sym.value, true
 	case ".rodata":
@@ -167,50 +209,54 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		return nil, fmt.Errorf("linker: %s is not an ET_REL object file", path)
 	}
 
+	if f.Machine != elf.EM_AARCH64 || f.Class != elf.ELFCLASS64 || f.Data != elf.ELFDATA2LSB {
+		return nil, fmt.Errorf("linker: %s is for another machine (%v, %v, %v)", path, f.Machine, f.Class, f.Data)
+	}
+	if len(f.Sections) >= int(elf.SHN_LORESERVE) {
+		return nil, fmt.Errorf("linker: %s has too many sections (%d)", path, len(f.Sections))
+	}
+
 	obj := &objFile{path: path}
-	var err error
-
-	// Read section data.
-	readSec := func(name string) ([]byte, error) {
-		sec := f.Section(name)
-		if sec == nil {
-			return nil, nil
-		}
-		if sec.Type == elf.SHT_NOBITS {
-			return nil, nil // BSS: no file data
-		}
-		return sec.Data()
+	unsupported := func(format string, args ...any) {
+		obj.unsupported = append(obj.unsupported, fmt.Sprintf(format, args...))
 	}
 
-	if obj.textData, err = readSec(".text"); err != nil {
-		return nil, fmt.Errorf("linker: %s .text: %w", path, err)
-	}
-	if obj.rodataData, err = readSec(".rodata"); err != nil {
-		return nil, fmt.Errorf("linker: %s .rodata: %w", path, err)
-	}
-	if obj.dataData, err = readSec(".data"); err != nil {
-		return nil, fmt.Errorf("linker: %s .data: %w", path, err)
-	}
-	if sec := f.Section(".bss"); sec != nil {
-		obj.bssSize = sec.Size
-	}
-	for _, sec := range f.Sections {
-		switch sec.Name {
-		case ".text":
-			obj.textAlign = max(obj.textAlign, sec.Addralign)
-		case ".rodata":
-			obj.rodataAlign = max(obj.rodataAlign, sec.Addralign)
-		case ".data":
-			obj.dataAlign = max(obj.dataAlign, sec.Addralign)
-		case ".bss":
-			obj.bssAlign = max(obj.bssAlign, sec.Addralign)
+	// The first section of each standard name and kind. Any other section goes
+	// through the general case below.
+	standard := make(map[int]string) // by section index
+	for name, kind := range map[string]struct {
+		typ   elf.SectionType
+		flags elf.SectionFlag
+	}{
+		".text":   {elf.SHT_PROGBITS, elf.SHF_ALLOC | elf.SHF_EXECINSTR},
+		".rodata": {elf.SHT_PROGBITS, elf.SHF_ALLOC},
+		".data":   {elf.SHT_PROGBITS, elf.SHF_ALLOC | elf.SHF_WRITE},
+		".bss":    {elf.SHT_NOBITS, elf.SHF_ALLOC | elf.SHF_WRITE},
+	} {
+		const relevant = elf.SHF_ALLOC | elf.SHF_WRITE | elf.SHF_EXECINSTR | elf.SHF_TLS
+		for i, sec := range f.Sections {
+			if sec.Name != name || sec.Type != kind.typ || sec.Flags&relevant != kind.flags {
+				continue
+			}
+			standard[i] = name
+			if name == ".bss" {
+				obj.bssSize, obj.bssAlign = sec.Size, sec.Addralign
+				break
+			}
+			data, err := sec.Data()
+			if err != nil {
+				return nil, fmt.Errorf("linker: %s %s: %w", path, name, err)
+			}
+			switch name {
+			case ".text":
+				obj.textData, obj.textAlign = data, sec.Addralign
+			case ".rodata":
+				obj.rodataData, obj.rodataAlign = data, sec.Addralign
+			case ".data":
+				obj.dataData, obj.dataAlign = data, sec.Addralign
+			}
+			break
 		}
-	}
-
-	// Build section name → index map for symbol resolution.
-	secNames := make([]string, len(f.Sections))
-	for i, sec := range f.Sections {
-		secNames[i] = sec.Name
 	}
 
 	// ── custom allocatable sections ───────────────────────────────────────
@@ -225,17 +271,43 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 	}
 	folds := make(map[uint16]foldInfo)
 	for i, sec := range f.Sections {
-		switch sec.Name {
-		case "", ".text", ".rodata", ".data", ".bss":
+		switch sec.Type {
+		case shtRelr, shtCrel, elf.SHT_SYMTAB_SHNDX:
+			unsupported("section %s of type %v", sec.Name, sec.Type)
 			continue
 		}
+		if sec.Name == ".note.GNU-stack" && sec.Flags&elf.SHF_EXECINSTR != 0 {
+			unsupported("an executable stack (%s)", sec.Name)
+		}
+		// Notes describe the object to tools. The one that gcc marks as part of
+		// the program, .note.gnu.property, only enables optional checks.
 		if sec.Flags&elf.SHF_ALLOC == 0 || sec.Type == elf.SHT_NOTE {
+			continue
+		}
+		if sec.Flags&(elf.SHF_COMPRESSED|elf.SHF_OS_NONCONFORMING) != 0 {
+			unsupported("section %s with flags %v", sec.Name, sec.Flags)
+			continue
+		}
+		if sec.Addralign&(sec.Addralign-1) != 0 || sec.Addralign > maxSectionAlign || sec.Size > maxObjectSize {
+			unsupported("section %s with alignment %d and size %d", sec.Name, sec.Addralign, sec.Size)
+			continue
+		}
+		if standard[i] != "" {
+			continue
+		}
+		if n := sec.Name; sec.Size > 0 && (n == ".init" || n == ".fini" || n == ".ctors" || n == ".dtors" ||
+			strings.HasPrefix(n, ".ctors.") || strings.HasPrefix(n, ".dtors.")) {
+			unsupported("section %s, which nothing runs", n)
 			continue
 		}
 		switch sec.Type {
 		case elf.SHT_PROGBITS, elf.SHT_NOBITS, elf.SHT_INIT_ARRAY, elf.SHT_FINI_ARRAY, elf.SHT_PREINIT_ARRAY:
 		default:
-			obj.unsupported = append(obj.unsupported, fmt.Sprintf("section %s of type %v", sec.Name, sec.Type))
+			unsupported("section %s of type %v", sec.Name, sec.Type)
+			continue
+		}
+		if sec.Flags&elf.SHF_EXECINSTR != 0 && (sec.Type != elf.SHT_PROGBITS || sec.Flags&(elf.SHF_WRITE|elf.SHF_TLS) != 0) {
+			unsupported("section %s of type %v with flags %v", sec.Name, sec.Type, sec.Flags)
 			continue
 		}
 		switch {
@@ -243,27 +315,30 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			obj.textAlign = max(obj.textAlign, sec.Addralign)
 			obj.textData = padText(obj.textData, max(sec.Addralign, 4))
 			off := uint64(len(obj.textData))
-			if sec.Type == elf.SHT_PROGBITS {
-				d, err2 := sec.Data()
-				if err2 != nil {
-					return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
-				}
-				obj.textData = append(obj.textData, d...)
+			d, err2 := sec.Data()
+			if err2 != nil {
+				return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
 			}
+			obj.textData = append(obj.textData, d...)
 			folds[uint16(i)] = foldInfo{target: ".text", off: off}
 		case sec.Type == elf.SHT_NOBITS && sec.Flags&elf.SHF_TLS != 0:
 			ch := &dataChunk{section: sec.Name, size: sec.Size, align: max(sec.Addralign, 1), tls: true, zero: true}
 			obj.chunks = append(obj.chunks, ch)
 			folds[uint16(i)] = foldInfo{target: ".data", chunk: ch}
-		case sec.Type == elf.SHT_NOBITS:
+		case sec.Type == elf.SHT_NOBITS && !isCIdent(sec.Name):
 			obj.bssAlign = max(obj.bssAlign, sec.Addralign)
 			off := alignUp64(obj.bssSize, max(sec.Addralign, 16))
 			obj.bssSize = off + sec.Size
 			folds[uint16(i)] = foldInfo{target: ".bss", off: off}
 		default:
-			d, err2 := sec.Data()
-			if err2 != nil {
-				return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
+			// Zero-initialized data gets bytes too where __start_NAME and
+			// __stop_NAME may refer to the section.
+			d := []byte(nil)
+			if sec.Type != elf.SHT_NOBITS {
+				var err2 error
+				if d, err2 = sec.Data(); err2 != nil {
+					return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
+				}
 			}
 			ch := &dataChunk{section: sec.Name, data: d, size: sec.Size, align: max(sec.Addralign, 1), tls: sec.Flags&elf.SHF_TLS != 0}
 			obj.chunks = append(obj.chunks, ch)
@@ -283,6 +358,9 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		if err2 != nil {
 			return nil, fmt.Errorf("linker: %s .strtab: %w", path, err2)
 		}
+		if len(symData)%24 != 0 {
+			return nil, fmt.Errorf("linker: %s: .symtab has %d bytes, not a multiple of 24", path, len(symData))
+		}
 		numSyms := len(symData) / 24
 		for i := 0; i < numSyms; i++ {
 			raw := symData[i*24 : i*24+24]
@@ -293,8 +371,11 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			size := binary.LittleEndian.Uint64(raw[16:24])
 
 			// Extract NUL-terminated name from strtab.
+			if nameOff != 0 && uint64(nameOff) >= uint64(len(strData)) {
+				return nil, fmt.Errorf("linker: %s: the name of symbol %d is outside .strtab", path, i)
+			}
 			name := ""
-			if int(nameOff) < len(strData) {
+			if nameOff != 0 {
 				end := int(nameOff)
 				for end < len(strData) && strData[end] != 0 {
 					end++
@@ -305,20 +386,41 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			binding := elf.SymBind(info >> 4)
 			typ := elf.SymType(info & 0xF)
 
-			secName := ""
+			secName, dropped := "", ""
 			var chunk *dataChunk
-			if shndx == uint16(elf.SHN_UNDEF) {
-				secName = ""
-			} else if shndx == uint16(elf.SHN_COMMON) {
+			fi, folded := folds[shndx]
+			switch {
+			case shndx == uint16(elf.SHN_UNDEF):
+			case shndx == uint16(elf.SHN_COMMON):
 				// Tentative definition: value = alignment, size = byte size.
 				secName = "COMMON"
-			} else if fi, ok := folds[shndx]; ok {
+				if value&(value-1) != 0 || value > maxSectionAlign || size > maxObjectSize {
+					unsupported("common symbol '%s' with alignment %d and size %d", name, value, size)
+				}
+				if binding == elf.STB_WEAK || typ == elf.STT_TLS {
+					unsupported("common symbol '%s' of type %v and binding %v", name, typ, binding)
+				}
+			case shndx == uint16(elf.SHN_ABS):
+				secName = absSection
+			case folded:
 				// Symbol in a folded custom section: rebase into the target.
 				secName = fi.target
 				value += fi.off
 				chunk = fi.chunk
-			} else if int(shndx) < len(secNames) {
-				secName = secNames[shndx]
+			case standard[int(shndx)] != "":
+				secName = standard[int(shndx)]
+			case int(shndx) < len(f.Sections):
+				dropped = f.Sections[shndx].Name
+			default:
+				unsupported("symbol '%s' with section index %#x", name, shndx)
+			}
+			switch binding {
+			case elf.STB_LOCAL, elf.STB_GLOBAL, elf.STB_WEAK:
+			default:
+				unsupported("symbol '%s' of binding %v", name, binding)
+			}
+			if typ == elf.STT_GNU_IFUNC && secName != "" {
+				unsupported("indirect function '%s' (STT_GNU_IFUNC)", name)
 			}
 
 			obj.syms = append(obj.syms, lnkSym{
@@ -326,6 +428,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				value:   value,
 				size:    size,
 				secName: secName,
+				dropped: dropped,
 				chunk:   chunk,
 				binding: binding,
 				typ:     typ,
@@ -338,20 +441,27 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		if sec.Type != elf.SHT_RELA && sec.Type != elf.SHT_REL {
 			continue
 		}
-		if int(sec.Info) >= len(f.Sections) || f.Sections[sec.Info].Flags&elf.SHF_ALLOC == 0 {
+		if int(sec.Info) >= len(f.Sections) {
+			unsupported("relocation section %s for section %d", sec.Name, sec.Info)
+			continue
+		}
+		if f.Sections[sec.Info].Flags&elf.SHF_ALLOC == 0 {
 			continue // debug information and the like
 		}
-		target := f.Sections[sec.Info].Name
+		target := standard[int(sec.Info)]
 		fi, folded := folds[uint16(sec.Info)]
 		if sec.Type == elf.SHT_REL || !folded && target != ".text" && target != ".data" {
 			if sec.Size > 0 {
-				obj.unsupported = append(obj.unsupported, "relocation section "+sec.Name)
+				unsupported("relocation section %s", sec.Name)
 			}
 			continue
 		}
 		relaData, err2 := sec.Data()
 		if err2 != nil {
 			return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
+		}
+		if len(relaData)%24 != 0 {
+			return nil, fmt.Errorf("linker: %s: %s has %d bytes, not a multiple of 24", path, sec.Name, len(relaData))
 		}
 		relas := make([]lnkRela, 0, len(relaData)/24)
 		for ; len(relaData) >= 24; relaData = relaData[24:] {
@@ -371,7 +481,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		case target == ".data":
 			obj.dataRelas = append(obj.dataRelas, relas...)
 		default:
-			obj.unsupported = append(obj.unsupported, "relocation section "+sec.Name)
+			unsupported("relocation section %s", sec.Name)
 		}
 	}
 
@@ -437,8 +547,7 @@ type linkOptions struct {
 	// musl links against musl instead of picolibc. The linker supplies musl's
 	// _start shim and arch primitives (muslprims.go), each only when it is
 	// referenced and undefined, and none of the picolibc runtime (_start
-	// calling main, sbrk, POSIX wrappers, setjmp). An
-	// unsupported relocation is an error; the default mode ignores it.
+	// calling main, sbrk, POSIX wrappers, setjmp).
 	musl bool
 }
 
@@ -449,7 +558,7 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 }
 
 // linkWithOptions is linkWithObjs with an explicit link mode.
-func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, opts linkOptions) error {
+func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, opts linkOptions) (result error) {
 	// ── phase 1: load .o files; collect .a archives ────────────────────────
 	objs := append([]*objFile(nil), preObjs...)
 	type archiveState struct {
@@ -587,11 +696,9 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 	}
 
-	if opts.musl {
-		for _, obj := range objs {
-			if len(obj.unsupported) > 0 {
-				return fmt.Errorf("linker: %s: unsupported: %s", obj.path, strings.Join(obj.unsupported, ", "))
-			}
+	for _, obj := range objs {
+		if len(obj.unsupported) > 0 {
+			return fmt.Errorf("linker: %s: unsupported: %s", obj.path, strings.Join(obj.unsupported, ", "))
 		}
 	}
 
@@ -695,7 +802,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			// Handle strong (STB_GLOBAL) definitions.
 			if sym.binding == elf.STB_GLOBAL {
 				switch sym.secName {
-				case ".text", ".rodata", ".data", ".bss":
+				case ".text", ".rodata", ".data", ".bss", absSection:
 					if prev, dup := realDef[sym.name]; dup {
 						if opts.musl || !prev.fromArchive && !obj.fromArchive {
 							return fmt.Errorf("linker: duplicate definition of '%s' (in %s and %s)",
@@ -720,13 +827,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 					if sym.size > ci.size {
 						ci.size = sym.size
 					}
-					al := sym.value // ELF convention: st_value of a COMMON = alignment
-					if al == 0 || al&(al-1) != 0 {
-						al = 8 // zero or not a power of two: use default
-					}
-					if al > ci.align {
-						ci.align = al
-					}
+					// ELF convention: st_value of a COMMON = alignment.
+					ci.align = max(ci.align, sym.value, 1)
 					commons[sym.name] = ci
 				}
 			} else if sym.binding == elf.STB_WEAK {
@@ -735,7 +837,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				// link order is the candidate winner; precedence suppression
 				// happens after the scan.
 				switch sym.secName {
-				case ".text", ".rodata", ".data", ".bss":
+				case ".text", ".rodata", ".data", ".bss", absSection:
 					if _, already := weakDef[sym.name]; !already {
 						weakDef[sym.name] = obj
 					}
@@ -793,6 +895,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		if useTLS {
 			cb.patchPool(map[string]uint64{tpGlobalName: threadPointer})
 		}
+	}
+
+	const addressSpace = 1 << 47
+	if end := bssBase + totalBss; end >= addressSpace {
+		return fmt.Errorf("linker: the program needs %d bytes of memory", end)
 	}
 
 	// ── build global symbol table (name → VA) ─────────────────────────────
@@ -915,51 +1022,77 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	for _, obj := range objs {
 		// Per-file symbol addresses (includes locals for ABS64 of str lits).
 		fileSymVA := make([]uint64, len(obj.syms))
+		fileSymOK := make([]bool, len(obj.syms))
 		for i, sym := range obj.syms {
 			va, ok := sectionVA(obj, sym, lnkCodeBase, rodataBase, dataBase, bssBase)
-			if !ok && sym.binding == elf.STB_GLOBAL {
+			if !ok && sym.binding != elf.STB_LOCAL && sym.name != "" {
 				// Undefined, or a tentative definition, which resolves to the
-				// merged BSS slot or a real definition elsewhere. Only GLOBAL
-				// COMMONs are merged; anything else must not alias a global.
-				va = symVA[sym.name]
+				// merged BSS slot or a real definition elsewhere. A local symbol
+				// must not alias a global.
+				va, ok = symVA[sym.name]
 			}
 			fileSymVA[i] = weakInterposedVA(obj, sym, weakDef, symVA, va)
+			fileSymOK[i] = ok
 		}
-		// resolve returns the address of the symbol a relocation refers to, 0 if
-		// it has none, and records an undefined reference.
-		resolve := func(rela lnkRela, section string) (uint64, error) {
+		// resolve returns the address of the symbol a relocation refers to, and
+		// false if it has none, which it records for a strong reference.
+		resolve := func(rela lnkRela, section string) (uint64, bool, error) {
 			if rela.symIdx >= uint32(len(obj.syms)) {
-				return 0, fmt.Errorf("linker: %s: relocation in .rela%s against symbol %d of %d", obj.path, section, rela.symIdx, len(obj.syms))
+				return 0, false, fmt.Errorf("linker: %s: relocation in .rela%s against symbol %d of %d", obj.path, section, rela.symIdx, len(obj.syms))
+			}
+			if rela.symIdx == 0 {
+				return 0, true, nil // no symbol: the addend is the address
 			}
 			sym := obj.syms[rela.symIdx]
-			va := fileSymVA[rela.symIdx]
-			if va == 0 {
-				va = symVA[sym.name]
-			}
-			if va == 0 && sym.binding != elf.STB_WEAK {
-				undefRefs[fmt.Sprintf("'%s' (referenced by %s)", sym.name, obj.path)] = true
+			if !fileSymOK[rela.symIdx] {
+				if sym.dropped != "" {
+					return 0, false, fmt.Errorf("linker: %s: relocation in .rela%s against '%s' in section %s, which is not linked", obj.path, section, sym.name, sym.dropped)
+				}
+				if sym.binding != elf.STB_WEAK {
+					undefRefs[fmt.Sprintf("'%s' (referenced by %s)", sym.name, obj.path)] = true
+				}
+				return 0, false, nil
 			}
 			isThread := threadDef[sym.name]
 			if sym.binding == elf.STB_LOCAL {
 				isThread = sym.chunk != nil && sym.chunk.tls
 			}
 			usesTP := rela.rtype == rAArch64TLSLEAddHi12 || rela.rtype == rAArch64TLSLEAddLo12NC
-			if va != 0 && usesTP != isThread {
-				return 0, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, sym.name)
+			if usesTP != isThread {
+				return 0, false, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, sym.name)
 			}
-			return va, nil
+			return fileSymVA[rela.symIdx], true, nil
+		}
+		// unknown is the error for a relocation of a type that is not applied.
+		unknown := func(rela lnkRela, section string) error {
+			name := "?"
+			if rela.symIdx < uint32(len(obj.syms)) {
+				name = obj.syms[rela.symIdx].describe()
+			}
+			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, relocName(rela.rtype), name, section)
 		}
 
 		for _, rela := range obj.relas {
 			wordIdx := obj.textBaseWord + int(rela.offset/4)
-			va, err := resolve(rela, ".text")
+			width := uint64(4)
+			switch rela.rtype {
+			case rAArch64Abs64:
+				width = 8
+			case rAArch64Call26, rAArch64Jump26, rAArch64TLSLEAddHi12, rAArch64TLSLEAddLo12NC:
+			default:
+				return unknown(rela, ".text")
+			}
+			if n := uint64(len(obj.textData)); rela.offset%4 != 0 || rela.offset > n || n-rela.offset < width {
+				return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, n)
+			}
+			va, ok, err := resolve(rela, ".text")
 			if err != nil {
 				return err
 			}
 			switch rela.rtype {
 			case rAArch64TLSLEAddHi12, rAArch64TLSLEAddLo12NC:
 				var offset uint64 // that of an undefined symbol is 0
-				if va != 0 {
+				if ok {
 					offset = va + uint64(rela.addend) - threadPointer
 				}
 				if cb.instrs[wordIdx], err = patchTPRel(cb.instrs[wordIdx], rela.rtype, offset); err != nil {
@@ -972,8 +1105,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				cb.instrs[wordIdx] = uint32(addr)
 				cb.instrs[wordIdx+1] = uint32(addr >> 32)
 
-			case rAArch64Call26:
-				if va == 0 {
+			case rAArch64Call26, rAArch64Jump26:
+				if !ok {
 					// A call to an undefined weak function branches to the next
 					// instruction (AArch64 ELF ABI).
 					cb.instrs[wordIdx] = encNOP()
@@ -982,15 +1115,13 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				// Patch BL instruction: offset = (sym_va - instr_va) / 4
 				instrVA := lnkCodeBase + uint64(wordIdx)*4
 				offset := int64(va) - int64(instrVA) + rela.addend
+				if offset%4 != 0 {
+					return fmt.Errorf("linker: %s: call to '%s' is not aligned", obj.path, obj.syms[rela.symIdx].name)
+				}
 				if offset < -1<<27 || offset >= 1<<27 {
 					return fmt.Errorf("linker: %s: call to '%s' is out of range (%d bytes)", obj.path, obj.syms[rela.symIdx].name, offset)
 				}
 				cb.instrs[wordIdx] = cb.instrs[wordIdx]&0xFC000000 | uint32(offset/4)&0x3FFFFFF
-
-			default:
-				if opts.musl {
-					return fmt.Errorf("linker: %s: unsupported relocation type %d in .rela.text", obj.path, rela.rtype)
-				}
 			}
 		}
 
@@ -998,20 +1129,32 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		// that starts at off in the merged data.
 		patchData := func(section string, relas []lnkRela, off, size uint64) error {
 			for _, rela := range relas {
-				va, err := resolve(rela, section)
+				width := uint64(8)
+				switch rela.rtype {
+				case rAArch64Abs64:
+				case rAArch64Prel32:
+					width = 4
+				default:
+					return unknown(rela, section)
+				}
+				if rela.offset > size || size-rela.offset < width {
+					return fmt.Errorf("linker: %s: relocation at offset %d of %s, which has %d bytes", obj.path, rela.offset, section, size)
+				}
+				va, _, err := resolve(rela, section)
 				if err != nil {
 					return err
 				}
-				if rela.rtype != rAArch64Abs64 {
-					if opts.musl {
-						return fmt.Errorf("linker: %s: unsupported relocation type %d in .rela%s", obj.path, rela.rtype, section)
-					}
+				at := off + rela.offset
+				value := va + uint64(rela.addend)
+				if rela.rtype == rAArch64Abs64 {
+					binary.LittleEndian.PutUint64(dataBytes[at:], value)
 					continue
 				}
-				if rela.offset+8 > size {
-					return fmt.Errorf("linker: %s: relocation at offset %d of %s, which has %d bytes", obj.path, rela.offset, section, size)
+				value -= dataBase + at
+				if d := int64(value); d < math.MinInt32 || d > math.MaxUint32 {
+					return fmt.Errorf("linker: %s: %s in %s is out of range (%d bytes)", obj.path, obj.syms[rela.symIdx].describe(), section, d)
 				}
-				binary.LittleEndian.PutUint64(dataBytes[off+rela.offset:], va+uint64(rela.addend))
+				binary.LittleEndian.PutUint32(dataBytes[at:], uint32(value))
 			}
 			return nil
 		}
@@ -1047,12 +1190,19 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	} else if opts.musl {
 		entryVA = symVA[muslEntry] // an input object defines its own _start
 	}
+	if entryVA == 0 {
+		return fmt.Errorf("linker: undefined symbol '_start' (the entry point)")
+	}
 
 	out, err := os.OpenFile(outpath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
 	if err != nil {
 		return fmt.Errorf("linker: %w", err)
 	}
-	defer out.Close()
+	defer func() {
+		if err := out.Close(); err != nil && result == nil {
+			result = fmt.Errorf("linker: write: %w", err)
+		}
+	}()
 
 	write := func(v interface{}) {
 		if err != nil {

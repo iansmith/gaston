@@ -24,7 +24,7 @@ func abiGaston() abiCC {
 	return abiCC{"gaston", func(src, obj string) error { return compileObjPath(src, obj, nil, "GASTON") }}
 }
 
-// abiGcc compiles with gcc. gaston's linker applies only ABS64 and CALL26
+// abiGcc compiles with gcc. gaston's linker applies only ABS64 and branch
 // relocations: the large code model reaches data through absolute literal
 // pools, loaded PC-relative, instead of ADRP, and without sibling-call optimisation every call is
 // a BL.
