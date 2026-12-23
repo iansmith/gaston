@@ -284,6 +284,29 @@ func TestForDeclarations(t *testing.T) {
 	})
 }
 
+// TestParameterBounds: the bound of an array parameter is an integer
+// expression (C11 6.7.6.2p1), though the parameter is a pointer.
+func TestParameterBounds(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void g(int n, int a[n], int b[n][n + 1], int c[static 3], int d[const 2 * n], char e[sizeof(a)]);", true},
+		{ok, "void g(int n, int a[n], int b[n][n]) { a[0] = b[0][0]; } void h(int a[E1 + 2], int b[sizeof(int)]) { a[0] = b[0]; }", true},
+		{always, "void g(int a[-1]);", true},
+		{always, "void g(int a[-1]) { }", true},
+		{always, "void g(int a[E0 - 1][2]);", true},
+		{always, "void g(int a[1.5]);", true},
+		{always, "void g(int a[1.5]) { }", true},
+		{always, "void g(int a[d]);", true},
+		{always, "void g(int a[ip]) { }", true},
+		{always, "void g(int a[\"x\"]);", true},
+		{always, "void g(struct s v, int a[v]);", true},
+		{always, "void g(int a[3][1.5]);", true},
+		{always, "void g(int n, int a[n][sp]);", true},
+		{always, "void g(int a[undeclared]) { }", true},
+		{always, "void g(int n, int a[n + undeclared]) { }", true},
+		{always, "i = sizeof(int (*)(int a[1.5]));", false},
+	})
+}
+
 // TestGenericAssociations: the types of a generic selection are complete
 // object types, no two of them compatible, and one of them or "default"
 // matches (C11 6.5.1.1p2).

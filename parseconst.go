@@ -119,7 +119,7 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 	if n.Kind == KindParam {
 		ct = decay(ct)
 	}
-	l.note(c.Name, &symEntry{name: c.Name, typ: ct.Kind, ct: ct, isGlobal: l.atFileScope(),
+	l.note(c.Name, &symEntry{name: c.Name, typ: ct.Kind, ct: ct, isGlobal: l.inner() == l.scope.scopes[0],
 		isConst: c.IsConst, constVal: c.Val})
 }
 
