@@ -266,3 +266,89 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 	}
 	return IRAddr{}, false
 }
+
+// operandType returns the type that a KindTypeName names.
+func (st *symTable) operandType(n *Node, errs *[]string) *CType {
+	expr := n.TypeofExpr
+	if expr == nil && n.CT != nil {
+		return n.CT
+	}
+	whole := n.Type == TypeTypeof
+	resolveTypeof(n, st, errs)
+	if whole && expr != nil && expr.Kind == KindStrLit {
+		return strLitType(expr.Name, strElem(expr)) // an array, as for sizeof
+	}
+	if whole && expr != nil && isFuncName(expr, st) && expr.Pointee != nil {
+		return expr.Pointee // typeof(f) is the function type, not a pointer to it
+	}
+	return typeOf(n)
+}
+
+// unqualified returns ct without its top-level qualifiers.
+func unqualified(ct *CType) *CType {
+	if !ct.Const {
+		return ct
+	}
+	c := *ct
+	c.Const = false
+	return &c
+}
+
+// typesCompatible reports whether a and b are compatible types (C11 6.2.7),
+// as __builtin_types_compatible_p has it. long and long long are one type
+// here, and so are all enumerated types of one signedness.
+func typesCompatible(a, b *CType) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	plain := func(ct *CType) *CType {
+		switch {
+		case ct.Kind == TypeCharPtr:
+			return ptrCType(leafCType(TypeChar))
+		case ct.Kind == TypeInt && ct.UnsignedEnum:
+			return leafCType(TypeUnsignedInt) // the type gcc gives such an enum
+		}
+		return ct
+	}
+	a, b = plain(a), plain(b)
+	if a.IsFuncType || b.IsFuncType {
+		return a.IsFuncType && b.IsFuncType && funcTypesCompatible(a.Fn, b.Fn)
+	}
+	if a.Kind != b.Kind || a.Const != b.Const {
+		return false
+	}
+	switch a.Kind {
+	case TypeStruct:
+		return a.Tag == b.Tag
+	case TypeIntArray:
+		sized := a.Len >= 0 && b.Len >= 0 && a.SizeVar == "" && b.SizeVar == ""
+		return (!sized || a.Len == b.Len) && typesCompatible(a.Pointee, b.Pointee)
+	case TypePtr, TypeFuncPtr:
+		if a.Pointee == nil || b.Pointee == nil {
+			return a.Kind == TypeFuncPtr // a function type that is not known
+		}
+		return typesCompatible(a.Pointee, b.Pointee)
+	}
+	return true
+}
+
+func funcTypesCompatible(a, b *FuncType) bool {
+	if a == nil || b == nil {
+		return true // not known
+	}
+	if !typesCompatible(unqualified(a.Ret), unqualified(b.Ret)) {
+		return false
+	}
+	if a.NoProto || b.NoProto {
+		return !a.Variadic && !b.Variadic
+	}
+	if a.Variadic != b.Variadic || len(a.Params) != len(b.Params) {
+		return false
+	}
+	for i := range a.Params {
+		if !typesCompatible(unqualified(a.Params[i]), unqualified(b.Params[i])) {
+			return false
+		}
+	}
+	return true
+}

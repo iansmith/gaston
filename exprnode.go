@@ -19,6 +19,15 @@ func (tn *TypeName) node(kind NodeKind) *Node {
 	return ctNode(kind, ct, "")
 }
 
+// operand returns the type as an operand of a builtin that takes types.
+func (tn *TypeName) operand() *Node {
+	n := ctNode(KindTypeName, tn.CT, "")
+	if n.TypeofExpr == nil {
+		n.CT = tn.CT
+	}
+	return n
+}
+
 func binNode(pos srcPos, op string, l, r *Node) *Node {
 	return &Node{Pos: pos, Kind: KindBinOp, Op: op, Children: []*Node{l, r}}
 }
