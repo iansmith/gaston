@@ -28,6 +28,8 @@ type lexer struct {
 	pendingToks       []int             // tokens queued by scanAttrParens for multi-attr blocks
 	pendingTokSvals   []string          // parallel svals for pendingToks (empty string for tokens without string values)
 	pendingTokIvals   []int             // parallel ivals for pendingToks (0 for tokens without integer values)
+	strictAsm         bool              // reject asm instead of discarding it (pair with preprocessor.enableStrictAsm)
+	sawRegister       bool              // a "register" specifier appeared in the current declaration
 	pendingStructDefs []*Node           // anonymous struct defs created in cast expressions, injected into AST after parse
 }
 
@@ -192,6 +194,45 @@ func (l *lexer) skipAsmBody() {
 	}
 }
 
+// rejectAsm reports the asm construct whose keyword was just scanned and skips
+// it. gaston can honour none of them: it has no assembler, does not bind
+// variables to registers, and does not rename symbols.
+func (l *lexer) rejectAsm() {
+	switch {
+	case l.sawRegister && l.prevTok == ID:
+		l.Error("register variable bound with __asm__ is not supported")
+	case l.prevTok == ID || l.prevTok == int(']') || (l.prevTok == int(')') && l.braceDepth == 0):
+		l.Error("asm label on a declaration is not supported")
+	default:
+		l.Error("inline asm is not supported")
+	}
+	l.skipAsmBody()
+}
+
+// lineMarker consumes a preprocessor line marker (# LINE "FILE") at the start
+// of a line and adopts its position. It returns false if there is none.
+func (l *lexer) lineMarker() bool {
+	if l.pos > 0 && l.src[l.pos-1] != '\n' {
+		return false
+	}
+	end := strings.IndexByte(l.src[l.pos:], '\n')
+	if end < 0 {
+		return false
+	}
+	num, quoted, ok := strings.Cut(strings.TrimPrefix(l.src[l.pos:l.pos+end], "# "), " ")
+	line, err := strconv.Atoi(num)
+	if !ok || err != nil {
+		return false
+	}
+	file, err := strconv.Unquote(quoted)
+	if err != nil {
+		return false
+	}
+	l.pos += end + 1
+	l.line, l.file = line, file
+	return true
+}
+
 // registerTypedef registers a typedef name with its full CType.
 func (l *lexer) registerTypedef(name string, ct *CType) {
 	l.typedefs[name] = ct
@@ -341,6 +382,10 @@ func (l *lexer) Lex(lval *yySymType) int {
 	// parenthesised body (which may contain GCC extended asm constraints
 	// with colons that break the normal grammar). Queue '(' ')' so the
 	// grammar rule ASM_KW '(' args ')' ';' still matches with empty args.
+	if tok == ASM_KW && l.strictAsm {
+		l.rejectAsm()
+		return l.Lex(lval)
+	}
 	if tok == ASM_KW {
 		l.skipAsmBody()
 		l.pendingToks = append(l.pendingToks, int('('), int(')'))
@@ -348,6 +393,9 @@ func (l *lexer) Lex(lval *yySymType) int {
 		return tok
 	}
 	l.prevTok = tok
+	if tok == int(';') || tok == int('{') || tok == int('}') {
+		l.sawRegister = false
+	}
 	// Track brace depth for typedef-shadow scoping.
 	if tok == int('{') {
 		l.braceDepth++
@@ -379,6 +427,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
+		case c == '#' && l.lineMarker():
 		default:
 			goto scan
 		}
@@ -772,6 +821,9 @@ scan:
 		}
 		// Silently skip storage-class/qualifier keywords (volatile, register, restrict, inline).
 		if skipWords[word] {
+			if word == "register" {
+				l.sawRegister = true
+			}
 			return l.Lex(lval) // re-enter to skip whitespace and get next token
 		}
 		// _Alignas(N) / alignas(N) — scan and consume the (N), return ALIGNAS_SPEC.
