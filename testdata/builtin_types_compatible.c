@@ -13,6 +13,13 @@ int main(void) {
 	T(typeof(c), char); T(typeof(ci), int); T(typeof(cip), int *); T(typeof(*cip), int); T(typeof(mi), int); T(typeof(d + 1), double); T(typeof(c + 1), int); T(typeof(1u), unsigned); printf("\n");
 	T(typeof(vla), int[3]); T(typeof(vla), int[4]); T(float, double); T(_Bool, int); T(union u1, struct s1); T(typeof("abc"), char[4]); T(typeof(sizeof 1), unsigned long); T(__int128, long); printf("\n");
 	T(int **, int **); T(int **, const int **); T(int *[2], int *[2]); T(int (*)[2], int (*)[3]); T(int (*)[], int (*)[3]); T(const char, char); T(short, short int); T(unsigned short, short); printf("\n");
+	{ typedef enum { hot, dog } dingos; typedef enum { janette, laura } cranberry; typedef enum e1 e1t; enum neg { M = -1 };
+	  T(enum e1, enum e2); T(dingos, cranberry); T(dingos, dingos); T(typeof(dingos), typeof(cranberry)); T(e1t, enum e1); T(e1t, enum e2); T(const dingos, dingos); T(dingos *, cranberry *);
+	  T(enum neg, int); T(enum neg, unsigned); T(enum neg, enum e1); T(dingos, unsigned); T(typeof(hot), int); T(typeof(hot), typeof(laura)); T(typeof(dog), unsigned); T(dingos *, unsigned *); printf("\n"); }
+	{ const enum e1 ce = A; enum e2 v2 = B; long long ll = 0;
+	  T(typeof(ce), enum e1); T(typeof(ce), enum e2); T(typeof(v2), enum e2); T(typeof(v2), unsigned); T(typeof(v2), int); T(typeof(&v2), enum e2 *); T(typeof(&v2), enum e1 *); T(typeof(v2 + 1), unsigned); printf("\n");
+	  T(long, long long); T(unsigned long, unsigned long long); T(long long, long long int); T(typeof(ll), long long); T(typeof(ll), long); T(long long *, long *); T(long long, signed long long); T(typeof(&ll), long long *); printf("\n");
+	  T(volatile int, int); T(int *volatile, int *); T(volatile int *, int *); T(int *restrict, int *); T(const volatile char, char); T(const char *const, const char *); T(char *const *, char **); T(char **const, char **); printf("\n"); }
 	printf("%d %d\n", (int)sizeof(__builtin_types_compatible_p(int, int)), __builtin_types_compatible_p(typeof(n++), int) + n);
 	{ enum { K = __builtin_types_compatible_p(int, myint) }; static int si = __builtin_types_compatible_p(long, int); char a[__builtin_types_compatible_p(char, char) + 1];
 	  printf("%d %d %d\n", K, si, (int)sizeof a); }
