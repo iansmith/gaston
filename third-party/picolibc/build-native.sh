@@ -6,10 +6,14 @@
 # expects, patched with gaston-picolibc.patch, and compiled by a gaston
 # binary built from the current working tree.
 #
-# Usage: third-party/picolibc/build-native.sh [--install] [output.a]
+# Usage: third-party/picolibc/build-native.sh [--install] [--keep DIR] [output.a]
 #   output.a    defaults to build/libgastonc.a
+#   --keep DIR  leaves the source tree, whose headers match the archive, in DIR
 #   --install   also copies the archive and headers over the tracked
 #               third-party/picolibc/output/{lib,include}
+#
+# Each run works in a directory of its own and puts the archive in place when it
+# is complete, so several can run at once.
 #
 # Requires: go, curl, tar, patch. Any host OS: gaston is a cross compiler.
 
@@ -21,28 +25,41 @@ PICOLIBC_VERSION=1.8.6
 PICOLIBC_SHA256=42696b358c249cfd6e13db672438d6549873ad26816823236e7c9447dbd01db0
 
 INSTALL=0
-OUT=""
-for arg in "$@"; do
-    case "$arg" in
-        --install) INSTALL=1 ;;
-        *) OUT="$arg" ;;
+OUT="$REPO_ROOT/build/libgastonc.a"
+KEEP=""
+absolute() {
+    case "$1" in
+        /*) echo "$1" ;;
+        *) echo "$(pwd)/$1" ;;
     esac
+}
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --install) INSTALL=1 ;;
+        --keep)
+            [ $# -gt 1 ] || { echo "--keep needs a directory" >&2; exit 1; }
+            shift
+            KEEP="$(absolute "$1")"
+            [ ! -e "$KEEP" ] || { echo "$KEEP exists" >&2; exit 1; } ;;
+        -*) echo "unknown option $1" >&2; exit 1 ;;
+        *) OUT="$(absolute "$1")" ;;
+    esac
+    shift
 done
-case "${OUT:-}" in
-    "") OUT="$REPO_ROOT/build/libgastonc.a" ;;
-    /*) ;;
-    *) OUT="$(pwd)/$OUT" ;;
-esac
 
-WS="$REPO_ROOT/build/picolibc-ws"
 CACHE="$REPO_ROOT/build/picolibc-$PICOLIBC_VERSION.tar.gz"
 mkdir -p "$REPO_ROOT/build" "$(dirname "$OUT")"
+WS="$(mktemp -d "$REPO_ROOT/build/picolibc-ws.XXXXXX")"
+trap 'rm -rf "$WS"' EXIT
+trap 'exit 1' HUP INT TERM
+# A module boundary, so "go build ./..." in the repo never walks this tree.
+printf 'module picolibc-ws\n' > "$WS/go.mod"
 
 if [ ! -f "$CACHE" ]; then
     echo "Downloading picolibc $PICOLIBC_VERSION ..."
-    curl -sSfL -o "$CACHE.tmp" \
+    curl -sSfL -o "$WS/picolibc.tar.gz" \
         "https://github.com/picolibc/picolibc/archive/refs/tags/$PICOLIBC_VERSION.tar.gz"
-    mv "$CACHE.tmp" "$CACHE"
+    mv "$WS/picolibc.tar.gz" "$CACHE"
 fi
 if command -v sha256sum >/dev/null 2>&1; then
     got="$(sha256sum "$CACHE" | cut -d' ' -f1)"
@@ -54,10 +71,7 @@ if [ "$got" != "$PICOLIBC_SHA256" ]; then
     exit 1
 fi
 
-rm -rf "$WS"
 mkdir -p "$WS/src" "$WS/picolibc/libc" "$WS/libm" "$WS/bin"
-# A module boundary, so "go build ./..." in the repo never walks this tree.
-printf 'module picolibc-ws\n' > "$WS/go.mod"
 tar xzf "$CACHE" -C "$WS/src"
 SRC="$WS/src/picolibc-$PICOLIBC_VERSION"
 for dir in tinystdio string ctype search misc argz stdlib locale posix signal time include; do
@@ -92,7 +106,9 @@ echo "Compiling picolibc with gaston ..."
 # gastonlibc writes objects to fixed names under the temp directory; keep them
 # inside this workspace so concurrent rebuilds cannot collide.
 mkdir -p "$WS/tmp"
-(cd "$WS" && TMPDIR="$WS/tmp" "$WS/bin/gastonlibc" -go "$WS/bin/go-gastonlibc" -o "$OUT")
+(cd "$WS" && TMPDIR="$WS/tmp" "$WS/bin/gastonlibc" -go "$WS/bin/go-gastonlibc" -o "$WS/libgastonc.a")
+cp "$WS/libgastonc.a" "$OUT.$$" # OUT may be on another file system
+mv "$OUT.$$" "$OUT"
 echo "Archive: $OUT"
 
 if [ "$INSTALL" = 1 ]; then
@@ -104,4 +120,9 @@ if [ "$INSTALL" = 1 ]; then
     cp -r "$WS/picolibc/libc/include/." "$DEST/include/"
     cp -r "$WS/libm/include/." "$DEST/include/"
     echo "Installed into $DEST"
+fi
+
+if [ -n "$KEEP" ]; then
+    mkdir -p "$(dirname "$KEEP")"
+    mv "$WS" "$KEEP"
 fi
