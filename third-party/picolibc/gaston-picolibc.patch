@@ -53483,3 +53483,15 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/xtoa_fast.h picol
 +#define XTOA_UPPER	0x0200	/* use upper case letters	*/
 +
 +#endif	/* _XTOA_FAST_H_ */
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h picolibc-patched/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h
+--- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-12-23 00:00:00
++++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-12-23 00:00:00
+@@ -16,7 +16,7 @@
+ 
+     // multiply with 0 can not overflow (and avoid div-by-zero):
+     if (a == 0 || b == 0)
+-        return 1;
++        return 0;
+ 
+     // check if overflow would happen:
+     if ( (a > SIZE_MAX / b) || (b > SIZE_MAX / a))
