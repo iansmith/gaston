@@ -1338,6 +1338,7 @@ func (g *elfGen) emitPosixSyscalls() {
 		{"kill", 129},
 		{"__sys_openat", 56},
 		{"__sys_unlinkat", 35},
+		{"__sys_ioctl", 29},
 	} {
 		cb.defineLabel(sc.name)
 		cb.emitMOVimm(regX8, sc.num)
