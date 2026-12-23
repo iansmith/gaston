@@ -26,6 +26,7 @@ func TestBuild(t *testing.T) {
 		"musl/crt/rcrt1.c":            "#error no\n",
 		"musl/src/a/good.c":           "#include <api.h>\nint good(void) { return _XOPEN_SOURCE; }\n",
 		"musl/src/a/bad.c":            "#include <stdarg.h>\nint bad;\n",
+		"musl/src/a/asm.c":            "int asm_user(void) { __asm__(\"nop\"); return 0; }\n",
 		"musl/src/complex/cabs.c":     "#error must not be compiled\n",
 		"overlay/generated/version.h": "",
 		"out/rcrt1.o":                 "stale",
@@ -53,8 +54,8 @@ func TestBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.ok != 2 || sum.failed != 2 {
-		t.Errorf("ok=%d failed=%d, want 2 and 2", sum.ok, sum.failed)
+	if sum.ok != 2 || sum.failed != 3 {
+		t.Errorf("ok=%d failed=%d, want 2 and 3", sum.ok, sum.failed)
 	}
 
 	report, err := os.ReadFile(sum.report)
@@ -66,6 +67,7 @@ func TestBuild(t *testing.T) {
 		"ok\tcrt/crt1.c\t",
 		"failed\tsrc/a/bad.c\t", // -nostdinc: musl/ has no stdarg.h here
 		"failed\tcrt/rcrt1.c\t",
+		"failed\tsrc/a/asm.c\t", // -strict-asm: never compiled without its asm
 		"skipped\tsrc/complex/cabs.c\tdeferred: ",
 	} {
 		if !strings.Contains(string(report), want) {
