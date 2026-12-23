@@ -25,6 +25,7 @@ var intSemanticsTests = []string{
 	"builtin_expect",
 	"builtin_object_size",
 	"builtin_overflow_typed",
+	"builtin_overflow_wide",
 	"builtin_types",
 	"builtin_types_compatible",
 	"call_prototype_later",
