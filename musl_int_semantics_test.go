@@ -17,6 +17,7 @@ var intSemanticsTests = []string{
 	"asm_labels",
 	"asm_ties",
 	"builtin_types",
+	"call_prototype_later",
 	"const_convert",
 	"const_int_types",
 	"escapes",
