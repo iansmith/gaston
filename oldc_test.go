@@ -25,6 +25,7 @@ var oldCPrograms = []string{
 	"implicit_int",
 	"implicit_func",
 	"return_form",
+	"old_init",
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -436,5 +437,38 @@ func TestReturnForms(t *testing.T) {
 		{`typedef int I; I f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
 		{`void f(void) { for (;;) return; }`, ".....", ""},
 		{`int f(int x) { return x; }`, ".....", ""},
+	})
+}
+
+// TestOldDesignators: "member: value" and "[index] value", the designated
+// initializers of GNU C before C99. gcc 13 takes them without a word, and
+// rejects them with -pedantic-errors.
+func TestOldDesignators(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{`struct s { int a, b; } v = { a: 1, b: 2 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { b: 2 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a; struct { int x, y; } in; } v = { in: { y: 3 } };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`union u { double d; int i[2]; } v = { d: -0.25 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`int a[3] = { [1] 5 };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`int a[4] = { [1 ... 2] 5 };`, "...EE", "obsolete use of designated initializer without '='"}, // with GNU C's range
+		{`int a[3] = { [0] 1, [2] 3 };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`struct s { int a[3]; int c[3]; } v = { c: {1, 2, 3} };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { .a 1 };`, "EEEEE", "expected '=' before the initializer"},
+		{`struct s { int a[2]; } v = { .a[0] 1 };`, "EEEEE", "expected '=' before the initializer"},
+		{`int a[2][2] = { [0][1] 5 };`, "EEEEE", "expected '=' before the initializer"},
+		{`int a[2][2] = { [0] {1, 2} };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`struct s { int a, b; }; int f(void) { struct s v = { a: 1, b: 2 }; return v.a; }`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; }; int f(void) { return ((struct s){ b: 0, a: 4 }).a; }`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { a: 1, .b = 2 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { c: 1 };`, "EEEEE", "struct has no field 'c'"},
+		{`struct s { int a, b; } v = { a : };`, "EEEEE", "syntax error"},
+		{`typedef int T; struct s { int T; } v = { T: 1 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { a: 1, 2 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`int a[3] = { [1] 5, 6 };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`char *n[] = { [1] "one", [0] "zero" };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`struct s { int a; } v[2] = { [1] { a: 2 } };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`int f(int n) { int a[] = { [2] n }; return a[2]; }`, "...EE", "obsolete use of designated initializer without '='"},
+		{`int a[2] = { [5] 1 };`, "EEEEE", "array index 5 out of bounds (size 2)"},
+		{`struct s { int a, b; } v = { a = 1 };`, "EEEEE", "undefined variable 'a'"},
 	})
 }

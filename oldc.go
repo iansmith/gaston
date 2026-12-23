@@ -346,3 +346,22 @@ func (st *symTable) valueFromVoid(t TypeKind, errs *[]string) {
 		st.report(errs, ifPedantic, "ISO C forbids 'return' with expression, in function returning void")
 	}
 }
+
+// oldIndex checks the designation of "[index] value", the form without "="
+// that GNU C had before C99 and gcc still takes for one array index. gcc says
+// nothing about it unless asked to be pedantic.
+func (l *lexer) oldIndex(designators []*Node) []*Node {
+	if len(designators) != 1 || designators[0].Op != "[" {
+		l.Error("expected '=' before the initializer")
+	} else {
+		l.pedantic("obsolete use of designated initializer without '='")
+	}
+	return designators
+}
+
+// oldMember is the designation of "member: value", GNU C's form of
+// ".member = value" before C99.
+func (l *lexer) oldMember(pos srcPos, name string) []*Node {
+	l.pedantic("obsolete use of designated initializer with ':'")
+	return []*Node{{Pos: pos, Kind: KindInitEntry, Op: ".", Name: name}}
+}

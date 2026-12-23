@@ -457,6 +457,11 @@ init_entry
 	/* C99 designation: any mix of ".member" and "[index]", e.g. ".u.s[1] = x" */
 	| designator_list '=' initializer
 		{ $$ = designatedEntry($1, $3) }
+	/* The forms that GNU C had before C99: "[index] x" and "member: x" (oldc.go) */
+	| designator_list initializer
+		{ $$ = designatedEntry(yylex.(*lexer).oldIndex($1), $2) }
+	| member_name ':' initializer
+		{ $$ = designatedEntry(yylex.(*lexer).oldMember($<pos>1, $1), $3) }
 	;
 
 designator_list

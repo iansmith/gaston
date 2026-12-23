@@ -34,6 +34,7 @@ var warningClasses = []struct{ text, class string }{
 	{"'return' with no value", "return-type"},
 	{"'return' with a value", "return-type"},
 	{"ISO C forbids 'return' with expression", "pedantic"},
+	{"obsolete use of designated initializer", "pedantic"},
 	{"promoted argument", "pedantic"},
 	{"of incompatible pointer types", "incompatible-pointer-types"},
 	{"pointer type mismatch in conditional expression", "incompatible-pointer-types"},
