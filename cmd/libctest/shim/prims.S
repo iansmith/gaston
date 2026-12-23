@@ -1,8 +1,8 @@
 /* Hybrid mode only: the arch primitives that gaston-compiled musl objects call
  * and that gaston's linker emits in musl mode (muslprims.go), for links done by
  * GNU ld. The gcc reference objects inline these, so nothing clashes. The
- * routines of musl's .s files are not here: hybrid mode takes those objects
- * from the reference. TestShimDefinesOverlayPrimitives keeps this file in step
+ * routines of musl's .s files and of src/math/aarch64 are not here: hybrid mode
+ * takes those objects from the reference. TestShimDefinesOverlayPrimitives keeps this file in step
  * with the overlay headers. */
 
 	.macro func name

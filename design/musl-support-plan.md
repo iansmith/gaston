@@ -81,7 +81,8 @@ Exceptions under this plan:
   body (setjmp, longjmp, sigsetjmp, clone, vfork, syscall_cp, `__unmapself`,
   `__set_thread_area`, signal restorers, fenv, crti/crtn) or dropped in favour of the
   generic C file (memcpy, memset).
-- `src/math/aarch64/*.c` use inline asm; the generic C math files are built instead.
+- `src/math/aarch64/*.c` (30 files) are one inline asm each; the linker emits these
+  functions too, and the generic C files they replace are not built.
 - `src/complex/` and `src/ldso/` dynamic pieces follow the deferred list.
 
 ## Milestones

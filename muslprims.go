@@ -4,14 +4,15 @@
 // in the arch headers plus a few .s files. gaston has no assembler, so
 // third-party/musl/overlay/arch/aarch64 declares those primitives as ordinary
 // extern functions and the linker emits their bodies from this table
-// (design/musl-support-plan.md, decisions D3, D4 and E2).
+// (design/musl-support-plan.md, decisions D3, D4 and E2). The same goes for the
+// functions of src/math/aarch64, C files that consist of one inline asm each.
 //
 // To add a routine, append a muslPrim: its names, the symbols its body branches
 // to, and an emit function. Selection, archive resolution, layout and symbol
 // binding need no further changes.
 //
-// The routines that stand for a .s file have its instructions word for word
-// (TestMuslPrimsMatchSource).
+// The routines that stand for a source file of musl have the instructions gcc
+// makes of it, word for word (TestMuslPrimsMatchSource).
 package main
 
 import (
@@ -77,6 +78,8 @@ func buildMuslPrims() []muslPrim {
 			},
 		})
 	}
+
+	prims = append(prims, mathPrims()...)
 
 	return append(prims,
 		// int a_cas(volatile int *p, int t, int s)
@@ -313,6 +316,51 @@ func emitSyscallNr(cb *codeBuilder, nr int) {
 func (cb *codeBuilder) emitCBNZW(rt int, label string) {
 	cb.emitCBNZ(rt, label)
 	cb.instrs[len(cb.instrs)-1] = encCBNZW(rt, 0)
+}
+
+// mathPrims returns the functions of src/math/aarch64, each for double and, with
+// the suffix f, for float.
+func mathPrims() []muslPrim {
+	var prims []muslPrim
+	for _, double := range []bool{true, false} {
+		add := func(name string, words ...uint32) {
+			if !double {
+				name += "f"
+			}
+			prims = append(prims, muslPrim{name: name, emit: func(cb *codeBuilder) {
+				for _, w := range words {
+					cb.emit(w)
+				}
+				cb.emit(encRET())
+			}})
+		}
+		// T name(T x)
+		for _, fn := range []struct {
+			name string
+			op   uint32
+		}{
+			{"ceil", fpFRINTP}, {"floor", fpFRINTM}, {"trunc", fpFRINTZ}, {"round", fpFRINTA},
+			{"rint", fpFRINTX}, {"nearbyint", fpFRINTI}, {"fabs", fpFABS}, {"sqrt", fpFSQRT},
+		} {
+			add(fn.name, encFP1(fn.op, double, 0, 0))
+		}
+		// long lrint(T x), long lround(T x) and the same for long long. The
+		// rounding of lrint is that of rint, which also raises inexact.
+		for _, l := range []string{"l", "ll"} {
+			add(l+"rint", encFP1(fpFRINTX, double, 0, 0), encFP1(fpFCVTZS, double, regX0, 0))
+			add(l+"round", encFP1(fpFCVTAS, double, regX0, 0))
+		}
+		// T name(T x, T y): a NaN argument yields the other one.
+		add("fmax", encFP2(fpFMAXNM, double, 0, 0, 1))
+		add("fmin", encFP2(fpFMINNM, double, 0, 0, 1))
+		// T fma(T x, T y, T z)
+		if double {
+			add("fma", encFMADDD(0, 0, 1, 2))
+		} else {
+			add("fma", encFMADDS(0, 0, 1, 2))
+		}
+	}
+	return prims
 }
 
 // fpsrPrim builds "int name(int excepts)": combine the exception flags with
