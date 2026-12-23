@@ -89,6 +89,10 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"long l; unsigned long long ull; __builtin_smull_overflow(iv, 2, &l); __builtin_usubll_overflow(iv, 2, &ull);", ""},
 		{"_Static_assert(__builtin_add_overflow_p(100, 100, (signed char)0) && !__builtin_add_overflow_p(1, 2, sv.bf), \"\");", ""},
 		{"_Static_assert(sizeof __builtin_add_overflow(iv, iv, ip) == 1 && sizeof __builtin_sub_overflow_p(iv, iv, iv) == 1, \"\");", ""},
+		{"enum { E = __builtin_clz(iv) };", "not an integer constant expression"},
+		{"static int s = __builtin_popcount(iv);", "initializer must be a constant"},
+		{"enum { E = __builtin_popcount(1, 2) };", "'__builtin_popcount' expects 1 args, got 2"},
+		{"enum { E = __builtin_clz(1) }; static int s = __builtin_ffs(0) + __builtin_bswap32(0); int a[__builtin_parityl(7)];", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
