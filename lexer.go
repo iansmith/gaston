@@ -38,6 +38,7 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
 	symAttrs          map[string]*SymbolAttrs
+	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
 	outerPending      [][]*Node // the same for the statements around each open block
 	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
@@ -54,6 +55,7 @@ func newLexer(src, file string) *lexer {
 		sym:      newSymTable(),
 
 		unsignedEnums: make(map[string]bool),
+		threadLocal:   make(map[string]bool),
 		fileTypedefs:  make(map[string]*CType),
 		symAttrs:      make(map[string]*SymbolAttrs),
 	}
@@ -381,9 +383,6 @@ var skipWords = map[string]bool{
 	"__noinline__":      true,
 	"__noinline":        true,
 	"__extension__":     true,
-	// Thread-local storage specifier (GCC __thread / C11 _Thread_local)
-	"__thread":      true,
-	"_Thread_local": true,
 	// C99 complex-type qualifier (GAST-25) — no real complex arithmetic yet;
 	// drop to the base real type, same treatment as the other qualifiers
 	// above. "complex" (the <complex.h> macro alias) needs no separate
@@ -711,6 +710,10 @@ scan:
 				l.sawRegister = true
 			}
 			return l.lex(lval) // re-enter to skip whitespace and get next token
+		}
+		if word == "__thread" || word == "_Thread_local" {
+			l.threadSpecifier(word)
+			return l.lex(lval)
 		}
 		// _Alignas(N) / alignas(N) — scan and consume the (N), return ALIGNAS_SPEC.
 		if word == "_Alignas" || word == "alignas" {

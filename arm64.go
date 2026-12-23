@@ -69,6 +69,11 @@ type arm64Gen struct {
 // homogeneous floating-point aggregates, and no struct results of calls
 // through pointers.
 func checkPlan9(irp *IRProgram) error {
+	for _, g := range irp.Globals {
+		if g.IsThread {
+			return fmt.Errorf("-asm: %s: thread-local storage is not supported", g.Name)
+		}
+	}
 	for _, fn := range irp.Funcs {
 		if fn.IsVariadic {
 			return fmt.Errorf("-asm: %s: variadic functions are not supported", fn.Name)

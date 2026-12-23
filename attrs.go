@@ -26,6 +26,7 @@ const (
 	attrAlias
 	attrSection
 	attrVisibility
+	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
 // attrKinds lists the attributes gaston acts on. Each is also accepted as
@@ -120,13 +121,22 @@ func isStructHead(tok int) bool {
 // was not applied to anything.
 func (l *lexer) endDecl() {
 	for _, a := range l.frame.attrs {
-		if a.kind != attrVisibility { // meaningful on types too, and harmless
-			l.Error("attribute '" + a.name + "' is not supported here")
-		}
+		l.misplaced(a)
 	}
 	l.frame.attrs = nil
 	l.frame.commas = 0
 	l.declEnded = false
+}
+
+// misplaced reports an attribute that applies to nothing.
+func (l *lexer) misplaced(a declAttr) {
+	switch a.kind {
+	case attrVisibility: // meaningful on types too, and harmless
+	case attrThread:
+		l.Error("'" + a.name + "' on something other than a variable")
+	default:
+		l.Error("attribute '" + a.name + "' is not supported here")
+	}
 }
 
 // scanAttribute consumes the ((...)) after __attribute__ and records its
@@ -317,6 +327,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 	attrs := l.frame.attrs
 	l.frame.attrs = nil
 	l.frame.commas = 0
+	defer l.checkThread(nodes)
 	if len(attrs) == 0 {
 		return nodes
 	}
@@ -331,8 +342,8 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		if a.decl != allDeclarators && a.decl < len(decls) {
 			targets = decls[a.decl : a.decl+1]
 		}
-		if len(targets) == 0 && a.kind != attrVisibility {
-			l.Error("attribute '" + a.name + "' is not supported here")
+		if len(targets) == 0 {
+			l.misplaced(a)
 		}
 		for _, n := range targets {
 			l.applyAttr(n, a)
@@ -342,8 +353,12 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 }
 
 func (l *lexer) applyAttr(n *Node, a declAttr) {
-	if a.kind == attrAligned {
+	switch a.kind {
+	case attrAligned:
 		n.Align = max(n.Align, a.num)
+		return
+	case attrThread:
+		l.applyThread(n, a.name)
 		return
 	}
 	// The rest describe a symbol, which a member or an automatic variable

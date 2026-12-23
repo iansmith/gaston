@@ -107,6 +107,7 @@ func (g *irGen) newGlobal(decl *Node, name string) *IRGlobal {
 		IsExtern:    decl.IsExtern,
 		IsStatic:    decl.IsStatic,
 		IsWeak:      decl.IsWeak,
+		IsThread:    decl.IsThread,
 		SectionName: decl.SectionName,
 		Align:       align,
 		Size:        size,
@@ -140,7 +141,7 @@ func genIR(prog *Node) *IRProgram {
 					IsFunc: decl.Type == TypeFuncPtr,
 				})
 				// Register as extern so code can reference it via pool/reloc.
-				gbl := &IRGlobal{Name: decl.Name, IsExtern: true, Type: decl.Type, Size: 8, Align: 8}
+				gbl := &IRGlobal{Name: decl.Name, IsExtern: true, IsThread: decl.IsThread, Type: decl.Type, Size: 8, Align: 8}
 				g.prog.Globals = append(g.prog.Globals, *gbl)
 				g.globals[decl.Name] = gbl
 				continue
@@ -168,6 +169,7 @@ func genIR(prog *Node) *IRProgram {
 			g.genFunc(decl)
 		}
 	}
+	g.prog.Globals = mergeThreadLocals(g.prog.Globals)
 	return g.prog
 }
 

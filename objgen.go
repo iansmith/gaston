@@ -135,6 +135,9 @@ func isExecSection(name string) bool {
 // constructors and destructors have types of their own, with or without a
 // priority suffix.
 func dataSectionType(name string) elf.SectionType {
+	if name == ".tbss" {
+		return elf.SHT_NOBITS
+	}
 	for _, a := range pointerArraySections {
 		if name == a.name || strings.HasPrefix(name, a.name+".") {
 			return a.typ
@@ -193,6 +196,12 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	for _, gbl := range irp.Globals {
 		if gbl.IsExtern {
 			continue
+		}
+		if gbl.IsThread {
+			var err error
+			if gbl.SectionName, err = threadSection(gbl); err != nil {
+				return err
+			}
 		}
 		sl := globalSlot{gbl: gbl}
 		switch {
@@ -621,7 +630,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			globalSymIdx[sl.gbl.Name] = len(syms)
 			syms = append(syms, symRec{
 				nameIdx: strtab.add(sl.gbl.Name),
-				info:    binding<<4 | uint8(elf.STT_OBJECT),
+				info:    binding<<4 | sl.gbl.symbolType(),
 				shndx:   customDataByName[sl.gbl.SectionName].secIdx,
 				value:   sl.customOff,
 				size:    uint64(sl.gbl.Size),
@@ -752,9 +761,13 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 				if gbl.IsWeak || !externUsed(gbl.Name) {
 					binding = 2 // STB_WEAK: may stay undefined, then resolves to 0
 				}
+				typ := uint8(elf.STT_NOTYPE)
+				if gbl.IsThread {
+					typ = uint8(elf.STT_TLS)
+				}
 				syms = append(syms, symRec{
 					nameIdx: nameIdx,
-					info:    (binding << 4) | 0, // STB_{GLOBAL,WEAK} | STT_NOTYPE
+					info:    binding<<4 | typ,
 					shndx:   uint16(elf.SHN_UNDEF),
 				})
 			}
@@ -878,7 +891,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 				target := syms[targetIdx]
 				syms = append(syms, symRec{
 					nameIdx: nameIdx,
-					info:    (1 << 4) | 1, // STB_GLOBAL | STT_OBJECT
+					info:    uint8(elf.STB_GLOBAL)<<4 | target.info&0xf,
 					shndx:   target.shndx,
 					value:   target.value,
 					size:    target.size,
@@ -938,24 +951,32 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	buildCodeRelas := func(srcCB *codeBuilder) []relaRec {
 		var relas []relaRec
 
-		// ABS64 relocations for each pool entry.
+		varSymIdx := func(name string) int {
+			for _, m := range []map[string]int{globalSymIdx, externSymNames, aliasSymIdx} {
+				if i, ok := m[name]; ok {
+					return i
+				}
+			}
+			return -1
+		}
+		for _, ref := range srcCB.tlsRefs {
+			i := varSymIdx(ref.sym)
+			relas = append(relas, mkRela(uint64(ref.at)*4, i, rAArch64TLSLEAddHi12, 0),
+				mkRela(uint64(ref.at+1)*4, i, rAArch64TLSLEAddLo12NC, 0))
+		}
+
+		// ABS64 relocations for each pool entry. That of a thread-local object
+		// is unused: it has no address the linker could store there.
 		poolCount := len(allGlobalsForPool) + len(irp.StrLits)
 		for k := 0; k < poolCount; k++ {
 			byteOff := uint64(k * 8)
 			var symIdx int
 
 			if k < len(allGlobalsForPool) {
-				name := allGlobalsForPool[k].Name
-				if i, ok := globalSymIdx[name]; ok {
-					symIdx = i
-				} else if i, ok := externSymNames[name]; ok {
-					symIdx = i
-				} else if i, ok := aliasSymIdx[name]; ok {
-					symIdx = i
-				} else {
-					// Return error inline — we'll check after.
-					symIdx = -1
+				if allGlobalsForPool[k].IsThread {
+					continue
 				}
+				symIdx = varSymIdx(allGlobalsForPool[k].Name) // an error if -1: checked after
 			} else {
 				litIdx := k - len(allGlobalsForPool)
 				symIdx = strSymIdx[rodataList[litIdx].label]
@@ -1176,6 +1197,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	customDataOffsets := make([]uint64, len(customDataList))
 	for i, cds := range customDataList {
 		customDataOffsets[i] = off
+		if dataSectionType(cds.name) == elf.SHT_NOBITS {
+			continue
+		}
 		off += uint64(len(cds.data) + len(cds.rela))
 	}
 
@@ -1246,6 +1270,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 
 	// Custom data sections.
 	for _, cds := range customDataList {
+		if dataSectionType(cds.name) == elf.SHT_NOBITS {
+			continue
+		}
 		writeBytes(cds.data)
 		writeBytes(cds.rela)
 	}
@@ -1327,6 +1354,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			flags = uint64(elf.SHF_ALLOC)
 		} else {
 			flags = uint64(elf.SHF_ALLOC | elf.SHF_WRITE)
+		}
+		if cds.name == ".tdata" || cds.name == ".tbss" {
+			flags |= uint64(elf.SHF_TLS)
 		}
 		write(mkShdr(secNameOff, uint32(dataSectionType(cds.name)),
 			flags, 0, customDataOffsets[i], uint64(len(cds.data)), 0, 0, customSecAlign[cds.name], 0))
