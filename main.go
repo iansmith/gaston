@@ -209,10 +209,11 @@ func main() {
 
 	// Append built-in defaults (set at build time via -ldflags) after any
 	// explicit flags, so explicit -I/-L/-l always take precedence.
+	search := searchDirs{quote: opts.quoteDirs, user: includePaths, system: opts.systemDirs, after: opts.afterDirs}
 	if defaultIncludes != "" && !noStdInc {
 		for _, p := range strings.Split(defaultIncludes, ":") {
 			if p != "" {
-				includePaths = append(includePaths, p)
+				search.system = append(search.system, p)
 			}
 		}
 	}
@@ -233,6 +234,7 @@ func main() {
 
 	newPP := func() *preprocessor {
 		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), noStdInc)
+		pp.setSearch(search)
 		if !opts.preprocStdout && !opts.preprocFile {
 			pp.lineMarkers = true // for the lexer's diagnostics
 		}
@@ -336,9 +338,7 @@ func main() {
 			if noStdInc {
 				gccArgs = append(gccArgs, "-nostdinc")
 			}
-			for _, p := range includePaths {
-				gccArgs = append(gccArgs, "-I", p)
-			}
+			gccArgs = append(gccArgs, search.args()...)
 			gccArgs = append(gccArgs, macroArgs(defines)...)
 			for _, f := range forceIncludes {
 				gccArgs = append(gccArgs, "-include", f)
@@ -496,9 +496,7 @@ func main() {
 			if noStdInc {
 				gccArgs = append(gccArgs, "-nostdinc")
 			}
-			for _, p := range includePaths {
-				gccArgs = append(gccArgs, "-I", p)
-			}
+			gccArgs = append(gccArgs, search.args()...)
 			gccArgs = append(gccArgs, macroArgs(defines)...)
 			gccArgs = append(gccArgs, arg)
 			cmd := exec.Command("gcc", gccArgs...)

@@ -88,6 +88,7 @@ type ppFile struct {
 	name     string // for diagnostics and __FILE__; #line can change it
 	path     string // the file on disk; empty for text from elsewhere
 	pathDir  int    // the include path it was found in, besideFile or noSearch
+	system   bool   // a system header
 	src      string // text with line splices removed
 	splices  []int  // offsets in src where a backslash-newline was removed
 	pos      int    // offset of the next line in src
@@ -1446,6 +1447,9 @@ type preprocessor struct {
 	counter      int                    // the next value of __COUNTER__
 	started      time.Time              // for __DATE__ and __TIME__
 	includePaths []string
+	quoteDirs    int // includePaths that are for quoted names only, at its start
+	systemFrom   int // includePaths from here on are system directories
+	afterDirs    int // includePaths that come after the built-in headers, at its end
 	noStdInc     bool // -nostdinc: only caller-supplied include paths
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
@@ -1501,6 +1505,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 		pushed:       make(map[string][]*macroDef),
 		started:      startTime(),
 		includePaths: paths,
+		systemFrom:   len(paths),
 		noStdInc:     noStdInc,
 	}
 
@@ -2978,6 +2983,7 @@ type foundFile struct {
 	dir     int    // see ppFile.pathDir
 	builtin string // its text if it is built in
 	info    os.FileInfo
+	system  bool // a system header: built in, or from or beside a system directory
 }
 
 // include executes #include, #include_next and #import; toks is the rest of
@@ -3011,6 +3017,7 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 	}
 	if found.info == nil {
 		p.pushFile(found.builtin, found.name, "", noSearch)
+		p.files[len(p.files)-1].system = true
 		return
 	}
 	for _, info := range p.once {
@@ -3027,6 +3034,7 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		p.once = append(p.once, found.info)
 	}
 	p.pushFile(string(data), found.name, found.name, found.dir)
+	p.files[len(p.files)-1].system = found.system
 }
 
 // headerName splits the operand of #include, "name" or <name>.
@@ -3061,24 +3069,42 @@ func (p *preprocessor) findHeader(name string, quoted, next bool) (foundFile, bo
 	}
 	f := p.files[len(p.files)-1]
 	first := 0
-	if next && f.pathDir != noSearch {
+	switch {
+	case next && f.pathDir != noSearch:
 		first = f.pathDir + 1
-	} else if quoted {
+	case quoted:
 		// As in GCC the name is not cleaned: __FILE__ shows it.
 		if found, ok := try(f.path[:strings.LastIndexByte(f.path, '/')+1]+name, besideFile); ok {
+			found.system = f.system
 			return found, true
 		}
+	default:
+		first = p.quoteDirs
 	}
-	for i, dir := range p.includePaths[min(first, len(p.includePaths)):] {
-		if !strings.HasSuffix(dir, "/") {
-			dir += "/"
+	search := func(from, to int) (foundFile, bool) {
+		for i := max(from, 0); i < to; i++ {
+			dir := p.includePaths[i]
+			if !strings.HasSuffix(dir, "/") {
+				dir += "/"
+			}
+			if found, ok := try(dir+name, i); ok {
+				found.system = i >= p.systemFrom
+				return found, true
+			}
 		}
-		if found, ok := try(dir+name, first+i); ok {
-			return found, true
-		}
+		return foundFile{}, false
 	}
-	text, ok := p.builtinHeader(name)
-	return foundFile{name: "<" + name + ">", builtin: text}, ok
+	after := len(p.includePaths) - p.afterDirs
+	if found, ok := search(first, after); ok {
+		return found, true
+	}
+	if text, ok := p.builtinHeader(name); ok && first <= after {
+		return foundFile{name: "<" + name + ">", builtin: text, system: true}, true
+	}
+	if found, ok := search(max(first, after), len(p.includePaths)); ok {
+		return found, true
+	}
+	return foundFile{name: "<" + name + ">"}, false
 }
 
 // ── #if / #elif expression evaluator ─────────────────────────────────────────

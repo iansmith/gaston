@@ -23,6 +23,9 @@ type options struct {
 	output        string
 	inputs        []string
 	includePaths  includeFlags
+	quoteDirs     []string    // -iquote
+	systemDirs    []string    // -isystem
+	afterDirs     []string    // -idirafter
 	defines       defineFlags // -D and -U, in order (see undef.go)
 	libPaths      libPathFlags
 	libs          libFlags
@@ -42,8 +45,9 @@ var valueOptions = []valueOption{
 		o.forceIncludes = append(o.forceIncludes, strings.TrimPrefix(v, "="))
 		return nil
 	}},
-	// Not yet implemented: the directory is dropped.
-	{"-isystem", func(*options, string) error { return nil }},
+	{"-isystem", func(o *options, v string) error { o.systemDirs = append(o.systemDirs, v); return nil }},
+	{"-idirafter", func(o *options, v string) error { o.afterDirs = append(o.afterDirs, v); return nil }},
+	{"-iquote", func(o *options, v string) error { o.quoteDirs = append(o.quoteDirs, v); return nil }},
 	// Dependency files are not yet written.
 	{"-MF", func(*options, string) error { return nil }},
 	{"-MT", func(*options, string) error { return nil }},

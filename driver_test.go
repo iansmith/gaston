@@ -98,3 +98,47 @@ func TestDriverFreestanding(t *testing.T) {
 		}
 	}
 }
+
+// Each directory has a header of the same name and one of its own, so the
+// output tells which directory answered.
+func TestDriverSearchOrder(t *testing.T) {
+	bin := driverBin(t)
+	files := map[string]string{"main.c": `#include <h.h>
+#include "h.h"
+#include <only_i.h>
+#include <only_s.h>
+#include <only_a.h>
+#include "only_q.h"
+#if __has_include(<only_q.h>)
+int quote_dir_seen_by_angle;
+#endif
+`, "chain/n.h": "int n_first;\n#include_next <n.h>\n", "i/n.h": "int n_second;\n",
+		"n.c": "#include <n.h>\n"}
+	for _, d := range []string{"i", "s", "q", "a"} {
+		files[d+"/h.h"] = "int h_" + d + ";\n"
+		files[d+"/only_"+d+".h"] = "int only_" + d + ";\n"
+	}
+	dir := tree(t, files)
+	rest := "int only_i; int only_s; int only_a; int only_q;"
+	for _, tt := range []struct{ args, want string }{
+		{"-Ii -isystem s -iquote q -idirafter a main.c", "int h_i; int h_q; " + rest},
+		{"-idirafter a -iquote q -isystem s -Ii main.c", "int h_i; int h_q; " + rest},
+		{"-iquoteq -isystems -idiraftera -Ii main.c", "int h_i; int h_q; " + rest},
+		// -I of a system directory does not move it ahead.
+		{"-Is -Ii -isystem s -iquote q -idirafter a main.c", "int h_i; int h_q; " + rest},
+		{"-isystem i -Is -iquote q -idirafter a main.c", "int h_s; int h_q; " + rest},
+		{"-idirafter i -isystem s -iquote q -idirafter a main.c", "int h_s; int h_q; " + rest},
+		{"-isystem i -Ichain n.c", "int n_first; int n_second;"},
+	} {
+		args := append([]string{"-E", "-P", "-nostdinc"}, strings.Fields(tt.args)...)
+		got := runIn(t, dir, bin, args...)
+		if got.status != 0 || words(got.stdout) != tt.want {
+			t.Errorf("%q: got %q (%d) %s, want %q", tt.args, words(got.stdout), got.status, got.stderr, tt.want)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); words(gcc.stdout) != tt.want {
+				t.Errorf("%q: gcc prints %q %s, want %q", tt.args, words(gcc.stdout), gcc.stderr, tt.want)
+			}
+		}
+	}
+}
