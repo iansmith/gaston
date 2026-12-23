@@ -685,3 +685,36 @@ func TestDriverIdentity(t *testing.T) {
 		}
 	}
 }
+
+// Where the output goes without -o, and -c with several files.
+func TestDriverOutputNames(t *testing.T) {
+	bin := driverBin(t)
+	ccs := []string{bin}
+	if checkGcc() {
+		ccs = append(ccs, "gcc")
+	}
+	for _, cc := range ccs {
+		dir := tree(t, map[string]string{
+			"src/main.c": "int f(void);\nint main(void) { return f(); }\n",
+			"src/f.c":    "int f(void) { return 0; }\n",
+		})
+		exists := func(args []string, names ...string) {
+			t.Helper()
+			got := runIn(t, dir, cc, args...)
+			if got.status != 0 {
+				t.Errorf("%s %q: %s", cc, args, got.stderr)
+			}
+			for _, name := range names {
+				if err := os.Remove(filepath.Join(dir, name)); err != nil {
+					t.Errorf("%s %q: %v", cc, args, err)
+				}
+			}
+		}
+		exists([]string{"-c", "src/f.c"}, "f.o")
+		exists([]string{"-c", "src/main.c", "src/f.c"}, "main.o", "f.o")
+		exists([]string{"src/main.c", "src/f.c"}, "a.out")
+		if got := runIn(t, dir, cc, "-c", "-o", "x.o", "src/main.c", "src/f.c"); got.status == 0 {
+			t.Errorf("%s: -o with two files was accepted", cc)
+		}
+	}
+}

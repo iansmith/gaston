@@ -296,114 +296,129 @@ func main() {
 
 	// ── single-file modes: -c, -preprocess, -asm ─────────────────────────
 	if opts.compileOnly || opts.preprocFile || opts.asmMode {
-		if len(opts.inputs) != 1 {
+		if len(opts.inputs) == 0 || len(opts.inputs) > 1 && !opts.compileOnly {
 			usage()
 			os.Exit(1)
 		}
-		infile := opts.inputs[0]
-		ext := filepath.Ext(infile)
-		base := strings.TrimSuffix(filepath.Base(infile), ext)
-		dir := filepath.Dir(infile)
-
-		// Assembly files (.S / .s) are preprocessed by the C preprocessor and
-		// then assembled. Delegate to gcc since gaston has no assembler backend.
-		if opts.compileOnly && (ext == ".S" || ext == ".s") {
-			outFile := opts.output
-			if outFile == "" {
-				outFile = filepath.Join(dir, base+".o")
-			}
-			gccArgs := []string{"-c", "-o", outFile}
-			if noStdInc {
-				gccArgs = append(gccArgs, "-nostdinc")
-			}
-			gccArgs = append(gccArgs, search.args()...)
-			gccArgs = append(gccArgs, macroArgs(defines)...)
-			for _, f := range forceIncludes {
-				gccArgs = append(gccArgs, "-include", f)
-			}
-			gccArgs = append(gccArgs, infile)
-			cmd := exec.Command("gcc", gccArgs...)
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			if err := cmd.Run(); err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: assembler failed: %v\n", err)
-				os.Exit(1)
-			}
-			wrote("wrote", outFile)
-			return
-		}
-
-		rawSrc, err := os.ReadFile(infile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+		if len(opts.inputs) > 1 && opts.output != "" {
+			fmt.Fprintln(os.Stderr, "gaston: error: cannot specify '-o' with '-c' and several files")
 			os.Exit(1)
 		}
-		pp := newPP()
-		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), infile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
-			os.Exit(1)
-		}
+		single := func(infile string) {
+			ext := filepath.Ext(infile)
+			base := strings.TrimSuffix(filepath.Base(infile), ext)
+			dir := filepath.Dir(infile)
 
-		deps.add(infile, opts.output, opts.output, false, pp)
-
-		if opts.preprocFile {
-			outFile := filepath.Join(dir, base+".pre.c")
-			if err := os.WriteFile(outFile, []byte(src), 0644); err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
-				os.Exit(1)
+			// Assembly files (.S / .s) are preprocessed by the C preprocessor and
+			// then assembled. Delegate to gcc since gaston has no assembler backend.
+			if opts.compileOnly && (ext == ".S" || ext == ".s") {
+				outFile := opts.output
+				if outFile == "" {
+					outFile = base + ".o" // in the current directory, as with gcc
+				}
+				gccArgs := []string{"-c", "-o", outFile}
+				if noStdInc {
+					gccArgs = append(gccArgs, "-nostdinc")
+				}
+				gccArgs = append(gccArgs, search.args()...)
+				gccArgs = append(gccArgs, macroArgs(defines)...)
+				for _, f := range forceIncludes {
+					gccArgs = append(gccArgs, "-include", f)
+				}
+				gccArgs = append(gccArgs, infile)
+				cmd := exec.Command("gcc", gccArgs...)
+				cmd.Stdout = os.Stdout
+				cmd.Stderr = os.Stderr
+				if err := cmd.Run(); err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: assembler failed: %v\n", err)
+					os.Exit(1)
+				}
+				wrote("wrote", outFile)
+				return
 			}
-			wrote("wrote", outFile)
-			return
-		}
 
-		lex := newLexer(src, infile)
-		yyParse(lex)
-		if lex.errors > 0 {
-			fmt.Fprintf(os.Stderr, "gaston: %d error(s), aborting\n", lex.errors)
-			os.Exit(1)
-		}
-		if lex.result == nil {
-			fmt.Fprintf(os.Stderr, "gaston: empty program\n")
-			os.Exit(1)
-		}
-		if err := semCheck(lex.result, false); err != nil {
-			fmt.Fprintf(os.Stderr, "%v\n", err)
-			os.Exit(1)
-		}
-		irp := genIR(lex.result)
-
-		if opts.asmMode {
-			if err := checkPlan9(irp); err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
-				os.Exit(1)
-			}
-			asmFile := filepath.Join(dir, base+".s")
-			asmOut, err := os.Create(asmFile)
+			rawSrc, err := os.ReadFile(infile)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
-			genARM64(irp, asmOut)
-			asmOut.Close()
-			wrote("wrote", asmFile)
-			if err := genRuntime(filepath.Join(dir, base)); err != nil {
+			pp := newPP()
+			src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), infile)
+			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
+
+			deps.add(infile, opts.output, opts.output, false, pp)
+
+			if opts.preprocFile {
+				outFile := filepath.Join(dir, base+".pre.c")
+				if err := os.WriteFile(outFile, []byte(src), 0644); err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+					os.Exit(1)
+				}
+				wrote("wrote", outFile)
+				return
+			}
+
+			lex := newLexer(src, infile)
+			yyParse(lex)
+			if lex.errors > 0 {
+				fmt.Fprintf(os.Stderr, "gaston: %d error(s), aborting\n", lex.errors)
+				os.Exit(1)
+			}
+			if lex.result == nil {
+				fmt.Fprintf(os.Stderr, "gaston: empty program\n")
+				os.Exit(1)
+			}
+			if err := semCheck(lex.result, false); err != nil {
+				fmt.Fprintf(os.Stderr, "%v\n", err)
+				os.Exit(1)
+			}
+			irp := genIR(lex.result)
+
+			if opts.asmMode {
+				if err := checkPlan9(irp); err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+					os.Exit(1)
+				}
+				asmFile := filepath.Join(dir, base+".s")
+				asmOut, err := os.Create(asmFile)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+					os.Exit(1)
+				}
+				genARM64(irp, asmOut)
+				asmOut.Close()
+				wrote("wrote", asmFile)
+				if err := genRuntime(filepath.Join(dir, base)); err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+					os.Exit(1)
+				}
+				return
+			}
+
+			// -c: compile to .o file on disk.
+			outFile := opts.output
+			if outFile == "" {
+				outFile = base + ".o" // in the current directory, as with gcc
+			}
+			if err := genObjectFile(irp, outFile); err != nil {
+				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				os.Exit(1)
+			}
+			wrote("wrote", outFile)
 			return
 		}
-
-		// -c: compile to .o file on disk.
-		outFile := opts.output
-		if outFile == "" {
-			outFile = filepath.Join(dir, base+".o")
+		for _, infile := range opts.inputs {
+			if ext := filepath.Ext(infile); opts.compileOnly && (ext == ".o" || ext == ".a") {
+				if !warnOpts.inhibit {
+					fmt.Fprintf(os.Stderr, "gaston: warning: %s: linker input file unused because linking not done\n", infile)
+				}
+				continue
+			}
+			single(infile)
 		}
-		if err := genObjectFile(irp, outFile); err != nil {
-			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
-			os.Exit(1)
-		}
-		wrote("wrote", outFile)
 		return
 	}
 
@@ -418,15 +433,11 @@ func main() {
 
 	var objs []*objFile
 	var archivePaths []string
-	firstName := ""
 
 	for _, arg := range opts.inputs {
 		ext := filepath.Ext(arg)
 		switch ext {
 		case ".c":
-			if firstName == "" {
-				firstName = strings.TrimSuffix(filepath.Base(arg), ext)
-			}
 			rawSrc, err := os.ReadFile(arg)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -522,9 +533,6 @@ func main() {
 	}
 
 	outFile := opts.output
-	if outFile == "" {
-		outFile = firstName
-	}
 	if outFile == "" {
 		outFile = "a.out"
 	}
