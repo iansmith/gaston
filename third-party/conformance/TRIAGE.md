@@ -1,7 +1,7 @@
 # Triage of the conformance baseline
 
 `results.txt` was measured on the merge of `musl/m2-conformance-runtime` and the
-wide bit-field fix onto master after PR #73, and last refreshed for the strict link (1480 pass). Reference gcc 13, linux/arm64. No
+wide bit-field fix onto master after PR #73, and last refreshed after the stream and linkage fixes (1484 pass). Reference gcc 13, linux/arm64. No
 shim: it is gone. The sections below the counts were written when the total was
 1471; the six later passes come from the fixes merged in PRs #71 to #73.
 
@@ -9,12 +9,12 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 213 | 1171 | 96 | 1480 | 779 |
+| PASS | 215 | 1173 | 96 | 1484 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 86 | 0 | 86 | 91 |
-| COMPILE-FAIL | 7 | 418 | 22 | 447 | 444 |
-| LINK-FAIL | 0 | 2 | 4 | 6 | 381 |
-| CRASH | 0 | 11 | 1 | 12 | 331 |
+| COMPILE-FAIL | 5 | 419 | 22 | 446 | 444 |
+| LINK-FAIL | 0 | 1 | 4 | 5 | 381 |
+| CRASH | 0 | 9 | 1 | 10 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
 | WRONG-OUTPUT | 0 | 1 | 3 | 4 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |

@@ -92,8 +92,8 @@ c-testsuite/00091 PASS
 c-testsuite/00092 PASS
 c-testsuite/00093 PASS
 c-testsuite/00094 PASS
-c-testsuite/00095 COMPILE-FAIL
-c-testsuite/00096 COMPILE-FAIL
+c-testsuite/00095 PASS
+c-testsuite/00096 PASS
 c-testsuite/00097 PASS
 c-testsuite/00098 PASS
 c-testsuite/00099 PASS
@@ -1805,7 +1805,7 @@ gcc-torture/pr98853-2 PASS
 gcc-torture/pr99079 PASS
 gcc-torture/pr99751 PASS
 gcc-torture/printf-1 PASS
-gcc-torture/printf-2 CRASH
+gcc-torture/printf-2 PASS
 gcc-torture/printf-chk-1 PASS
 gcc-torture/pta-field-1 PASS
 gcc-torture/pta-field-2 PASS
@@ -1865,7 +1865,7 @@ gcc-torture/switch-1 PASS
 gcc-torture/tstdi-1 COMPILE-FAIL
 gcc-torture/unroll-1 PASS
 gcc-torture/usad-run PASS
-gcc-torture/user-printf CRASH
+gcc-torture/user-printf PASS
 gcc-torture/usmul PASS
 gcc-torture/va-arg-1 COMPILE-FAIL
 gcc-torture/va-arg-10 COMPILE-FAIL
@@ -1891,7 +1891,7 @@ gcc-torture/va-arg-6 COMPILE-FAIL
 gcc-torture/va-arg-7 PASS
 gcc-torture/va-arg-8 PASS
 gcc-torture/va-arg-9 COMPILE-FAIL
-gcc-torture/va-arg-pack-1 LINK-FAIL
+gcc-torture/va-arg-pack-1 COMPILE-FAIL
 gcc-torture/va-arg-trap-1 PASS
 gcc-torture/vfprintf-1 PASS
 gcc-torture/vfprintf-chk-1 PASS
