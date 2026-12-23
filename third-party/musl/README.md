@@ -1,0 +1,172 @@
+# musl: sources and the gcc reference oracle
+
+| Path | What |
+|---|---|
+| `fetch.sh` | populates `./musl` (1.2.5 tarball, sha256 pinned) and `./libc-test` (commit pinned) |
+| `reference.sh` | builds both with gcc, runs the tests, rewrites `reference/` |
+| `known-flaky.txt` | tests always reported `FLAKY`, with the reason |
+| `reference/libc-test-static.txt` | `<suite>/<name> PASS\|FAIL\|TIMEOUT\|BUILDFAIL\|FLAKY` |
+| `reference/libc-objects.txt` | source file of every object in `libc.a`, plus the crt objects |
+| `reference/libc-symbols.txt` | `<symbol> <nm type>` for every defined global/weak symbol in `libc.a` |
+
+`reference.sh` takes about 25 s on 16 cores (`RUNS`, default 3; `TIMEOUT`
+per test, default 30 s; `JOBS`, default `nproc`). Everything it builds is under
+`build/musl-ref/`; per-test output is in `build/musl-ref/logs/run<N>/`, build
+errors in `logs/libc-test-build.log`. It takes its musl source from the verified
+tarball in `build/dl/`, not from `./musl`, and its libc-test source from the
+committed tree of `./libc-test`, so local edits or leftovers cannot leak in.
+
+The reference results are the full gcc results. The deferred list in
+`design/musl-support-plan.md` is **not** applied to them.
+
+## Reference configuration
+
+gcc 13.3.0 (Ubuntu 24.04, linux/arm64), musl configured with
+`--disable-shared --enable-wrapper=gcc CC=gcc`, no extra flags. This gcc
+defaults to PIE, so musl's configure sets `AOBJS = $(LOBJS)`: `libc.a` holds
+the `-fPIC` (`.lo`) objects. gcc's own defaults (`-fstack-protector-strong`,
+PIE, `-O0` for tests) apply to the tests.
+
+`libc-objects.txt` has 1345 `libc.a` sources and 5 crt sources. 16 of them are
+`.s`/`.S` files (aarch64 `crti`, `crtn`, `fenv`, `dlsym`, `tlsdesc`, `vfork`,
+`setjmp`, `longjmp`, `restore`, `sigsetjmp`, `memcpy`, `memset`,
+`__set_thread_area`, `__unmapself`, `clone`, `syscall_cp`).
+
+## libc-test layout
+
+Paths are relative to the libc-test root.
+
+| Path | What |
+|---|---|
+| `src/functional/*.c`, `src/regression/*.c`, `src/musl/pleval.c` | one test per file, each with its own `main` |
+| `src/math/*.c` | one test per function; vectors in `src/math/{crlibm,ucb,sanity,special}/*.h`. `src/math/gen/` is a vector generator, not tests |
+| `src/api/*.c` | header checks, compile only; `src/api/main.c` is `int main(){}` |
+| `src/common/*.c`, `*.h` | helpers, archived into `common/libtest.a`; `runtest.c` is also the per-test runner |
+| `src/common/options.h.in` | run through `$(CC) -E` to make `common/options.h`, needed by `api/` |
+| `src/*/<name>.mk` | per-test overrides of flags, objects and which binaries exist |
+| `Makefile`, `config.mak.def` | all rules; `config.mak.def` is used unchanged as `config.mak` |
+
+## Flags
+
+`CC` is the `musl-gcc` wrapper from the reference install. Compile (cwd is the
+libc-test root; `B` is the build directory):
+
+    -I$B/common -Isrc/common -pipe -std=c99 -D_POSIX_C_SOURCE=200809L
+    -Wall -Wno-unused-function -Wno-missing-braces -Wno-unused -Wno-overflow
+    -Wno-unknown-pragmas -fno-builtin -frounding-math
+    -Werror=implicit-function-declaration -Werror=implicit-int
+    -Werror=pointer-sign -Werror=pointer-arith -g -D_FILE_OFFSET_BITS=64 -c
+
+Additions:
+
+- `api/*`: `-pedantic-errors -Werror -Wno-unused -D_XOPEN_SOURCE=700`. These
+  are strict: any diagnostic fails the check.
+- `musl/pleval`: `-w`.
+
+Static link:
+
+    -static -g <test>.o $B/common/libtest.a
+    -lpthread -lm -lrt -lcrypt -ldl -lresolv -lutil -lpthread <extra objects>
+
+- `functional/tls_align` also links `functional/tls_align_dso.o`, compiled with
+  the flags above (no `-fPIC -DSHARED`). It is the only test with extra objects.
+- `api/main` links all 79 `api/*.o`.
+- musl ships all of the `-l` libraries except `libc.a` as empty archives.
+
+What `musl-gcc -static` really passes to the linker, in order:
+
+    Scrt1.o crti.o <gcc>/crtbeginS.o  <objects and -l flags>
+    --start-group libgcc.a libgcc_eh.a libc.a --end-group  <gcc>/crtendS.o crtn.o
+
+Headers come from the musl install and then gcc's own `include/`
+(`-nostdinc -isystem`).
+
+### libgcc
+
+The reference leans on libgcc for binary128 `long double`. `libc.a` leaves
+these undefined: `__addtf3 __divtf3 __eqtf2 __extenddftf2 __extendsftf2
+__fixtfdi __fixtfsi __fixunstfsi __floatditf __floatsitf __floatunsitf __getf2
+__gttf2 __letf2 __lttf2 __multf3 __netf2 __subtf3 __trunctfdf2 __trunctfsf2
+__unordtf2`, and for complex code `__muldc3 __mulsc3 __multc3`. The test
+objects additionally need `__floatunditf`.
+
+## Building the same tests with another compiler
+
+Use libc-test's Makefile rather than re-listing tests, as `reference.sh` does
+in `ltmake()`:
+
+- Run it on a copy of libc-test: a missing `config.mak` is created in the
+  source directory.
+- Pass `B=<dir> CC=<compiler>` and
+  `{functional,regression,math,musl}.BINS_TEMPL=bin-static.exe`. Without the
+  override, `functional`, `regression` and `musl` also build dynamic binaries,
+  and `math` builds **only** dynamic ones. We link math tests statically.
+- Build `common/libtest.a` first, then the `*-static.exe` targets. Do not use
+  the `all` or `*.err` targets: each static `.err` depends on the dynamic one.
+- A failed compile or link prints `BUILDERROR` but make still exits 0. Decide
+  `BUILDFAIL` by whether the `.o`/`.exe` exists.
+- `api/<name>` is `PASS` if `api/<name>.o` compiled. `api/main` is linked and
+  run, using `'api/main-static.OBJS=$(api.OBJS)'`.
+
+## Dynamic-only tests (not in the reference)
+
+A test is dynamic-only when its `.mk` sets `$(N).BINS:=$(B)/$(N).exe`:
+`functional/dlopen`, `functional/tls_align_dlopen`,
+`functional/tls_init_dlopen`, `regression/tls_get_new-dtv`. Files whose `.mk`
+empties `BINS` (`*_dso.c`) are shared-object sources, not tests. The
+`BINS_TEMPL` override above leaves both kinds alone.
+
+## Running and pass/fail
+
+    env -i PATH=/usr/bin:/bin HOME=<dir> runtest-static.exe -t 30 <test>-static.exe </dev/null
+
+- cwd is a fresh empty directory per test and run; no arguments.
+- **PASS means exit status 0.** `runtest` exits non-zero for a non-zero exit
+  status, a signal or a timeout, and prints `FAIL <path> [status N]`,
+  `[signal X]` or `[timed out]`; `[timed out]` becomes `TIMEOUT`.
+- A passing test may print output. Math tests print lines starting with `X`
+  for ulp errors upstream tolerates.
+- `runtest` sets the child's stack limit to **100 KiB** (`RLIMIT_STACK`). Code
+  with much larger stack frames than gcc's can fail here for that reason alone.
+- `runtest`'s own default timeout is 5 s. We pass 30 s.
+- Use the reference's `build/musl-ref/tests/common/runtest-static.exe` when
+  testing another compiler, so the runner is not itself under test.
+
+### What tests need from the host
+
+No test needs arguments, data files or network access beyond loopback.
+
+- `/bin/sh`: `popen`, `vfork`, `wordexp`, `execle-env`; `spawn` needs `echo` on
+  `PATH`; `env` manipulates its own environment.
+- Writable `/tmp` (`fdopen`, `wordexp`, `fflush-exit`,
+  `ftello-unflushed-append`, `tmpfile` users).
+- `/dev/shm` for POSIX semaphores and shared memory (`sem_open`,
+  `pthread_cancel-points`, `sem_close-unmap`); SysV IPC (`ipc_*`); a loopback
+  interface (`socket`).
+- Run as an ordinary user. Running as root was not tried.
+
+Nothing is long-running: the slowest, `regression/daemon-failure`, takes about
+0.3 s, and no other test exceeds 0.2 s with gcc.
+
+Tests of one run execute in parallel. Only static binaries run, and runs are
+sequential, so no test runs twice at once. Do not run two copies of the script
+or another libc-test run on the same host at the same time: SysV IPC keys and
+shared-memory names are host-wide.
+
+## Results against the gcc reference
+
+| Test | Result | Why |
+|---|---|---|
+| `api/unistd` | BUILDFAIL | musl 1.2.5 `unistd.h` has no `_PC_TIMESTAMP_RESOLUTION` |
+| `api/main` | BUILDFAIL | needs `api/unistd.o` |
+| `functional/mntent` | FAIL | `mntent.c:45`, `mnt_opts` is not `"defaults"` |
+| `functional/strptime` | FAIL | musl rejects `%F`, `%s`, `%z` and related formats |
+| `functional/strtold` | FAIL | binary128 hex input differs in the last bit |
+| `functional/wordexp` | FAIL | musl's shell-based `wordexp` differs on `$1`, `$*`, `$@` and more |
+| `math/powf` | FAIL | wrong floating-point exception flags in directed rounding (`RU powf(FLT_MAX,1)`) |
+| `regression/regex-backref-oob` | FAIL | `regexec` reports no match on multibyte backreference input |
+| `regression/regexec-backref` | FAIL | `regexec` backreference match and offsets wrong |
+| `functional/ipc_msg`, `ipc_sem`, `ipc_shm` | FLAKY | clock race in the test, see `known-flaky.txt` |
+
+The "why" column summarizes the test output; root causes inside musl were not
+investigated.
