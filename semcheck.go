@@ -1039,6 +1039,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
 				ct = typeOf(child)
+				if st.unsizedOperand("sizeof", child, errs) {
+					*n = Node{Kind: KindNum, Val: 1, Type: TypeUnsignedLong, Pos: n.Pos}
+					return n.Type
+				}
 			}
 		} else {
 			ct = typeOf(n)
@@ -1063,6 +1067,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			st.checkUnevaluated(n.Children[0], errs)
 			checkNotBitField(n.Children[0], "_Alignof", errs)
 			ct = typeOf(n.Children[0])
+			if st.unsizedOperand("_Alignof", n.Children[0], errs) {
+				*n = Node{Kind: KindNum, Val: funcAlign, Type: TypeUnsignedLong, Pos: n.Pos}
+				return n.Type
+			}
 		} else {
 			ct = typeOf(n)
 		}
@@ -1228,7 +1236,8 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		return
 	}
 	st.checkUnevaluated(expr, errs)
-	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFuncName(expr, st) {
+	isFunc := st.designatesFunction(expr) && expr.Pointee != nil && expr.Pointee.Fn != nil
+	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFunc {
 		fn := expr.Pointee.Fn
 		n.Kind, n.IsExtern = KindFunDecl, true
 		n.Type, n.StructTag, n.Pointee, n.Fn = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee, fn
@@ -1236,7 +1245,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		return
 	}
 	t := typeOf(expr)
-	if n.Type != TypeTypeof && n.Type != TypeIntArray && isFuncName(expr, st) {
+	if n.Type != TypeTypeof && n.Type != TypeIntArray && isFunc {
 		t = expr.Pointee // "typeof(f) *p" points to the function type itself
 	}
 	setDeclType(n, substTypeof(typeOf(n), t))

@@ -2614,7 +2614,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:714
 		{
-			yyVAL.node = yylex.(*lexer).withSizes(yyDollar[3].tname, yylex.(*lexer).sizedType(yyDollar[3].tname, "sizeof").node(KindSizeof))
+			yyVAL.node = yylex.(*lexer).withSizes(yyDollar[3].tname, yylex.(*lexer).sizeNode(yyDollar[3].tname, KindSizeof))
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 242:
@@ -2627,7 +2627,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:717
 		{
-			yyVAL.node = yylex.(*lexer).sizedType(yyDollar[3].tname, "_Alignof").node(KindAlignof)
+			yyVAL.node = yylex.(*lexer).sizeNode(yyDollar[3].tname, KindAlignof)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 244:

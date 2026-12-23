@@ -223,6 +223,40 @@ func TestUnevaluatedOperands(t *testing.T) {
 	})
 }
 
+// TestSizeofFunction: sizeof and _Alignof do not take a function or void
+// (C11 6.5.3.4p1). GNU C does: the size is 1 and a function is aligned as
+// code is. A function designator is not the pointer it converts to elsewhere.
+func TestSizeofFunction(t *testing.T) {
+	sa := func(cond string) string { return "_Static_assert(" + cond + ", \"\");" }
+	checkSeverities(t, []sevTest{
+		{ok, sa("sizeof(&f1) == 8 && sizeof(fp) == 8 && sizeof(0, f1) == 8 && sizeof(1 ? f1 : f1) == 8 && sizeof(int (*)(int)) == 8"), false},
+		{ok, sa("__alignof__(f1) == 4 && __alignof__(&f1) == 8 && __alignof__(fp) == 8"), false},
+		{ok, "F *g = f1; __typeof__(f1) h1; __typeof__(*f1) h2; __typeof__(*fp) h3; __typeof__(&f1) h4 = f1; i = h1(1) + h2(2) + h3(3) + h4(4) + g(5);", false},
+		{ok, "__typeof__(*fp) h; int h(int n) { return n; }", true},
+		{ifPedantic, sa("sizeof(f1) == 1"), false},
+		{ifPedantic, sa("sizeof f1 == 1"), false},
+		{ifPedantic, sa("sizeof(*f1) == 1"), false},
+		{ifPedantic, sa("sizeof(**f1) == 1"), false},
+		{ifPedantic, sa("sizeof(*fp) == 1"), false},
+		{ifPedantic, sa("sizeof(**fp) == 1"), false},
+		{ifPedantic, "F *g = f1; " + sa("sizeof(*g) == 1"), false},
+		{ifPedantic, "struct { int (*m)(int); } v; " + sa("sizeof(*v.m) == 1 && sizeof(v.m) == 8"), false},
+		{ifPedantic, "int (*a[3])(int); " + sa("sizeof(*a[0]) == 1 && sizeof(a[0]) == 8 && sizeof(*a) == 8"), false},
+		{ifPedantic, sa("sizeof(F) == 1"), false},
+		{ifPedantic, sa("sizeof(int (int)) == 1"), true},
+		{ifPedantic, sa("__alignof__(*fp) == 4"), false},
+		{ifPedantic, sa("__alignof__(F) == 4"), false},
+		{ifPedantic, sa("sizeof(void) == 1"), true},
+		{ifPedantic, sa("__alignof__(void) == 1"), false},
+		{ifPedantic, sa("sizeof(*vp) == 1"), false},
+		{ifPedantic, sa("sizeof(f0(), (void)0) == 1"), false},
+		{always, sa("sizeof(f1) == 8"), false},
+		{always, sa("sizeof(*fp) == 8"), false},
+		{always, sa("sizeof(F) == 8"), false},
+		{always, sa("__alignof__(f1) == 8"), false},
+	})
+}
+
 // TestGenericAssociations: the types of a generic selection are complete
 // object types, no two of them compatible, and one of them or "default"
 // matches (C11 6.5.1.1p2).
