@@ -184,8 +184,9 @@ func TestDefinesAndIncludeOrder(t *testing.T) {
 	}
 }
 
-// The musl build sees the headers a user sees, in the same order, with the
-// internal ones added ahead of include/.
+// The musl build sees the library's headers as a user sees them, in the same
+// order, with the internal ones added ahead of include/. Only a user sees the
+// compiler's headers, after all of the library's.
 func TestIncludeDirsExtendUserIncludeDirs(t *testing.T) {
 	user := UserIncludeDirs("m", "o")
 	build := IncludeDirs("m", "o")
@@ -195,10 +196,14 @@ func TestIncludeDirsExtendUserIncludeDirs(t *testing.T) {
 			shared = append(shared, d)
 		}
 	}
-	if !slices.Equal(shared, user) || len(build) != len(user)+2 {
+	last := len(user) - 1
+	if !slices.Equal(shared, user[:last]) || len(build) != len(user)+1 {
 		t.Errorf("user %v\nbuild %v", user, build)
 	}
-	if got := user[len(user)-1]; got != filepath.Join("m", "include") {
-		t.Errorf("last user directory is %s, want include/", got)
+	if user[last] != filepath.Join("o", "compiler") || user[last] != CompilerIncludeDir("o") || user[last-1] != filepath.Join("m", "include") {
+		t.Errorf("user %v: want the compiler's headers after include/", user)
+	}
+	if flags := UserFlags("m", "o"); flags[len(flags)-1] != user[last] || flags[len(flags)-2] != "-I" {
+		t.Errorf("UserFlags %v", flags)
 	}
 }

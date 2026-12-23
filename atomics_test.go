@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"gaston/internal/muslsrc"
 )
 
 // TestAtomicEncodings: the exclusive and ordered accesses of each size are
@@ -97,23 +95,9 @@ func TestAtomicBuiltins(t *testing.T) {
 func TestAtomicThreads(t *testing.T) {
 	requireInterop(t)
 	const src = "testdata/atomics/threads.c"
-	if _, err := os.Stat("musl/include"); err != nil {
-		t.Skip("no musl source tree in musl/")
-	}
-	// A program for musl is compiled with -nostdinc, which leaves only the
-	// headers of the include path: the built-in <stdatomic.h> goes there.
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "stdatomic.h"), []byte(builtinHeaders["stdatomic.h"]), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	defer func(old bool) { useLongDouble64 = old }(useLongDouble64)
-	useLongDouble64 = true
-	obj := filepath.Join(dir, "threads.o")
-	opts := sweepOptions{includes: append(muslsrc.UserIncludeDirs("musl", "third-party/musl/overlay"), dir), noStdInc: true}
-	if class := compileUnit(muslUnit{src: src}, opts, obj); class != "" {
-		t.Fatal(class)
-	}
-	bin := linkMusl(t, obj)
+	// The program includes <stdatomic.h>, which musl does not have: it is the
+	// compiler's, on the include path of every program for musl.
+	bin := linkMusl(t, compileForMusl(t, src))
 	want := gccOutput(t, src, "-pthread")
 	if !strings.Contains(want, "sync 160000 atomic 480000 narrow 0 44288\n") || !strings.Contains(want, "torn 0\n") {
 		t.Fatalf("gcc's program prints\n%s", want)

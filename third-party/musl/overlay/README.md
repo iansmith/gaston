@@ -18,6 +18,16 @@ substitutes for the musl build lives here — never patch `musl/` in place.
   are emitted by the linker under `-musl` (muslprims.go). Put this directory
   before `musl/arch/aarch64` on the include path.
 
+- `compiler/` — the headers that belong to the compiler, which musl therefore
+  does not have and gcc supplies from its own directory: `stdatomic.h`. They
+  are the files gaston has built in (preproc.go embeds them); a program for
+  musl is compiled with `-nostdinc`, which removes the built-in headers, so it
+  reads them from here. Put this directory after `musl/include`
+  (`muslsrc.UserIncludeDirs` does). The musl build itself does not see it.
+  The other headers of gcc's directory that musl lacks (`arm_neon.h`,
+  `unwind.h`, `omp.h`, ...) are not supplied: including one is an error that
+  names what it would need (`unsupportedHeaders` in preproc.go).
+
 The linker also emits the routines of musl's own `.s` files (setjmp, clone,
 signal return, cancellable syscalls, fenv) and of `src/math/aarch64/*.c` (one
 inline asm each), instruction for instruction; they need no header. Two `.s`

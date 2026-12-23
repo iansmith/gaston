@@ -137,7 +137,7 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #87 (a3596c1): gaston builds all 1270 in-scope musl files
+State on `master` after PR #93: gaston builds all 1270 in-scope musl files
 (1240 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
 unexplained symbol difference from the gcc-built reference, and **396 of the 399
 target libc-test tests pass in pure mode** (`go run ./cmd/libctest`; baseline and
@@ -147,10 +147,10 @@ tests. Other measures on the same commit:
 | Measure | Command | Result |
 |---------|---------|--------|
 | Conformance corpus, default runtime | `go run ./cmd/conformance` | 1503 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1509 of 2064 |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1511 of 2064 |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 346 pass |
-| gaston-compiled tests, gcc-built musl | same run | 340 pass |
-| Real programs | `go run ./cmd/progtest` | Lua passes; SQLite fails (see below) |
+| gaston-compiled tests, gcc-built musl | same run | 339 counted (`math/fpclassify` passes but is no longer counted: it holds a `%La` format) |
+| Real programs | `go run ./cmd/progtest` | 10 of 10 pass, SQLite and Lua included |
 
 The hybrid differences from pure mode are all explained in
 `third-party/musl/gaston/causes-gcc-*.txt` (`long double` width across the library
@@ -167,11 +167,12 @@ merge time.
 
 Open defects with an owner:
 
-- Code more than 1 MiB from a literal or branch target is miscompiled silently
-  (`encLDRlit` and other encoders mask the displacement without a range check);
-  no `__sync_*`/`__atomic_*` builtins. Both found by building SQLite.
 - `_Complex` is rejected with an error (interim state since #87).
-- Incompatible pointer types in assignment are accepted unless `-pedantic-errors`.
+- `_Atomic` is a macro for `volatile`: `x++` on an atomic object is not atomic and
+  `_Atomic(T)` is a syntax error. 16-byte atomics are an error.
+- Incompatible pointer types in assignment are accepted unless `-pedantic-errors`;
+  a `double` is accepted for a pointer parameter and in `?:` against a pointer.
+- `_Generic` ignores the pointee of a pointer association.
 
 Lanes are branches in T3 worktrees on the dev host; unmerged branches exist only
 there. Implementors run Fable 5.2 at high effort for compiler work and Sonnet 5.6
@@ -181,12 +182,12 @@ themselves (the host is shared), the orchestrator does at merge.
 | Branch | Content | State |
 |--------|---------|-------|
 | `musl/m9-complex` | `_Complex`: types and layout, AAPCS64 passing with gcc interop tests, arithmetic with Annex G multiply and divide, `src/complex/` built, `<tgmath.h>`, the three tests | started |
-| `musl/m6-large-code` | Range checks in every encoder and far forms for code above 1 MiB; `__sync_*`/`__atomic_*`; SQLite passing in `cmd/progtest` | in progress |
-| `musl/m2-gnu-ext` | GNU extensions real programs use: `x ?: y`, `__auto_type`, `__builtin_types_compatible_p` (committed), more builtins and attributes | in progress |
+| `musl/m6-atomic-2` | `_Atomic` as a qualifier and specifier; `__sync_*` on `__int128`; declarations that clash with the atomic builtins | in progress |
+| `musl/m2-gnu-ext` | GNU extensions real programs use: `x ?: y`, `__auto_type`, `__builtin_types_compatible_p`, overflow and bit builtins (14 commits, being rebased), more builtins and attributes, `_Generic` | in progress |
+| `musl/m8-programs-2` | 8 to 10 more real programs in `cmd/progtest`, each failure reduced to a small file | in progress |
 | `musl/m8-constraints-2` | Incompatible pointer types an error by default; scope defect in `tinycc/129_scopes`; `-U`; remaining constraint checks | in progress |
 
-Not started: duplicate strong definitions inside `libgastonc.a` (about 40 names);
-default-runtime header gaps (`tgmath.h`, `threads.h`, `uchar.h`, `wchar.h`,
+Not started: default-runtime header gaps (`tgmath.h`, `threads.h`, `uchar.h`, `wchar.h`,
 `wctype.h`, `%ls`); TLS descriptor relocations in the linker.
 
 Known gaps not on the path of a failing target test: implicit `int` and K&R
@@ -213,6 +214,7 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-23 | M2, M3 | Default runtime completed, builtin table, wide bit-fields (#74): conformance 779 to 1477. aarch64 math functions emitted by the linker, `max_align_t`, `aligned` on a typedef, `typeof` in `sizeof` (#75): libc-test 396 of 407, conformance 1479. The remaining 11 are deferral proposals |
 | 2026-12-23 | M6, M8 | Undefined symbols are link errors, constant-false branches are not compiled (#76). Symbol comparison with the reference in `muslbuild`, linkage and `inline` rules, stream fixes (#77). `fma` in the default runtime, const-store errors, `-E -dM` (#78). `stderr` on fd 2, classification builtins inline, `cmd/conformance -libc musl` (#79). asm never discarded, `-strict-asm` removed (#80). Argument counts, positions on semantic errors, `_Alignas` operands (#81). libc-test 396 of 407 throughout; conformance 1492 with picolibc, 1498 with musl |
 | 2026-12-23 | M8 | Hybrid libc-test modes and baselines, linker strictness, over-aligned locals (#83). The linker links gcc's objects (#84). `cmd/progtest` with Lua and SQLite, default-runtime audit, label tables (#85). Owner's decisions: eight `long double` tests deferred, `_Complex` in scope; target 399 (#86). Type compatibility, `-pedantic-errors`, nothing known without a declaration, `cmd/apimutate`: gaston accepted 12,098 of 16,967 mutated `api/` files that gcc rejects before and 0 of 18,508 after, by the lane's measure (#87). libc-test 396 of 399; conformance 1503 and 1509 |
+| 2026-12-23 | M1, M6 | `libgastonc.a` defines each name once, duplicate definitions across archive members fail the link (#89). No literal pool: code of any size, far branches, encoders that refuse (#90). Full archive member names (#91). `__sync_*`/`__atomic_*` inline, SQLite passes (#92). Compiler-owned headers reach musl programs (#93). libc-test 396 of 399; conformance 1503 and 1511; progtest 10 of 10 |
 
 ## Mazarin kernel obligations
 
