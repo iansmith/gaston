@@ -1,20 +1,20 @@
 # Triage of the conformance baseline
 
-`results.txt` was measured on the merge of `musl/m2-conformance-runtime` and the
-wide bit-field fix onto master after PR #73. Reference gcc 13, linux/arm64. No
-shim: it is gone. The sections below the counts were written when the total was
-1471; the six later passes come from the fixes merged in PRs #71 to #73.
+`results.txt` was measured on the stream fixes (`fclose` of a standard stream,
+flushing at `exit`) on top of master after PR #75. Reference gcc 13,
+linux/arm64. No shim: it is gone. The sections below the counts were written
+when the total was 1471; later passes come from fixes merged since.
 
 ## Counts (`results.txt`)
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 213 | 1168 | 96 | 1477 | 779 |
+| PASS | 213 | 1172 | 96 | 1481 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 86 | 0 | 86 | 91 |
-| COMPILE-FAIL | 7 | 420 | 22 | 449 | 444 |
+| COMPILE-FAIL | 7 | 418 | 22 | 447 | 444 |
 | LINK-FAIL | 0 | 3 | 3 | 6 | 381 |
-| CRASH | 0 | 11 | 2 | 13 | 331 |
+| CRASH | 0 | 9 | 2 | 11 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
 | WRONG-OUTPUT | 0 | 1 | 3 | 4 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
@@ -36,17 +36,14 @@ a wrong result from `main` was not visible.
 
 ## Open groups now that tests reach them
 
-The 36 tests that link wrongly or fail at run time, by what was checked:
+The 22 tests that link wrongly or fail at run time, by what was checked:
 
 | tests | root cause | area |
 |--:|---|---|
 | 2 | `link_error`, which needs optimisation gcc does at `-O0` | builtins |
-| 2 | `printf-2`, `user-printf`: `fclose(stdout)` crashes; picolibc's `__bufio_close` ends in `free(f)` and the standard streams are static | library (picolibc) |
 | 2 | `101_cleanup`, `108_constructor`: the attributes are ignored | attributes |
-| 2 | `bitfld-3`, `bitfld-5` | bit-fields |
-| 3 | `122_vla_reuse`, `79_vla_continue`, `vla-dealloc-1`: VLA storage not released on `goto` or `continue` | statements |
 | 1 | `return-addr` prints stack addresses, which differ run to run | harness (nondeterministic test) |
-| 24 | not attributed | – |
+| 17 | not attributed | – |
 
 Compile failures are counted by first error; most are syntax errors.
 
@@ -184,5 +181,5 @@ Linker, seen only with gcc-built objects: in a non-`-musl` link an
 `R_AARCH64_JUMP26` relocation is left unpatched with no error, so the branch
 loops on itself (`linker.go`, the `default:` case of the `.rela.text` switch).
 
-`fclose(stdout)` segfaults (see above). Files opened with `fopen` are flushed
-only by `fclose` or `fflush`: tinystdio keeps no list for `exit` to walk.
+`fclose` of a standard stream does not close its descriptor (fds 0 to 2 are
+left open), and `stderr` is the same `FILE` as `stdout`, so it writes to fd 1.

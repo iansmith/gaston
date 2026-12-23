@@ -1805,7 +1805,7 @@ gcc-torture/pr98853-2 PASS
 gcc-torture/pr99079 PASS
 gcc-torture/pr99751 PASS
 gcc-torture/printf-1 PASS
-gcc-torture/printf-2 CRASH
+gcc-torture/printf-2 PASS
 gcc-torture/printf-chk-1 PASS
 gcc-torture/pta-field-1 PASS
 gcc-torture/pta-field-2 PASS
@@ -1865,7 +1865,7 @@ gcc-torture/switch-1 PASS
 gcc-torture/tstdi-1 COMPILE-FAIL
 gcc-torture/unroll-1 PASS
 gcc-torture/usad-run PASS
-gcc-torture/user-printf CRASH
+gcc-torture/user-printf PASS
 gcc-torture/usmul PASS
 gcc-torture/va-arg-1 COMPILE-FAIL
 gcc-torture/va-arg-10 COMPILE-FAIL
