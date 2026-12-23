@@ -117,13 +117,20 @@ func TestRuntimeWithoutArchive(t *testing.T) {
 	}
 }
 
-// TestRuntimeFMA: fma, fmaf, fmal and the library functions that call them link
-// and give the results that gcc wrote to rt_fma.want from the same source.
-func TestRuntimeFMA(t *testing.T) {
+// TestRuntimeAgainstGCC: each program links against the library and gives the
+// results that gcc wrote to its .want file from the same source. rt_fma covers
+// fma and its callers; the others the runtime at the edges of its arguments.
+func TestRuntimeAgainstGCC(t *testing.T) {
 	requireProgRunner(t)
-	const src = "testdata/rt_fma.c"
-	libPath, dir := buildLibgastonc(t), t.TempDir()
-	want, err := os.ReadFile("testdata/rt_fma.want")
+	libPath := buildLibgastonc(t)
+	for _, name := range []string{"rt_fma", "rt_round"} {
+		t.Run(name, func(t *testing.T) { testAgainstGCC(t, libPath, name) })
+	}
+}
+
+func testAgainstGCC(t *testing.T, libPath, name string) {
+	src, dir := "testdata/"+name+".c", t.TempDir()
+	want, err := os.ReadFile("testdata/" + name + ".want")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +139,10 @@ func TestRuntimeFMA(t *testing.T) {
 		if out, err := exec.Command(gcc, "-O0", "-fno-builtin", "-w", "-o", ref, src, "-lm").CombinedOutput(); err != nil {
 			t.Fatalf("gcc: %v\n%s", err, out)
 		}
-		if out, err := exec.Command(ref).Output(); err != nil || string(out) != string(want) {
-			t.Errorf("rt_fma.want is not what the host prints (%v):\n%s", err, out)
+		cmd := exec.Command(ref)
+		cmd.Dir = dir
+		if out, err := cmd.Output(); err != nil || string(out) != string(want) {
+			t.Errorf("%s.want is not what the host prints (%v):\n%s", name, err, out)
 		}
 	}
 	obj, bin := filepath.Join(dir, "main.o"), filepath.Join(dir, "prog")
@@ -143,7 +152,9 @@ func TestRuntimeFMA(t *testing.T) {
 	if err := link(bin, []string{obj, libPath}); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := progCmd(bin).Output(); err != nil || string(out) != string(want) {
+	cmd := progCmd(bin)
+	cmd.Dir = dir
+	if out, err := cmd.Output(); err != nil || string(out) != string(want) {
 		t.Errorf("%v, got:\n%swant:\n%s", err, out, want)
 	}
 }

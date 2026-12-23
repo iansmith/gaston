@@ -5623,19 +5623,19 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isinf.c picolibc-patched/cm
 +    hx |= (__uint32_t)(lx | (-lx)) >> 31;
 +    hx = 0x7ff00000 - hx;
 +    return 1 - (int)((__uint32_t)(hx | (-hx)) >> 31);
- }
- 
--_MATH_ALIAS_i_d(isinf)
++}
++
 +#ifdef __strong_reference
 +__strong_reference(isinf64, __isinf64);
 +#else
 +int
-+__isinf64(float x)
++__isinf64(__float64 x)
 +{
 +    return isinf64(x);
-+}
+ }
 +#endif
-+
+ 
+-_MATH_ALIAS_i_d(isinf)
 +_MATH_ALIAS_i_d(isinf) _MATH_ALIAS_i_d(__isinf)
  
  #endif /* _NEED_FLOAT64 */
@@ -5680,7 +5680,7 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isinfd.c picolibc-patched/c
 diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isnan.c picolibc-patched/cmd/gaston/libm/common/s_isnan.c
 --- picolibc-pristine/cmd/gaston/libm/common/s_isnan.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/libm/common/s_isnan.c	2026-04-08 22:31:48
-@@ -111,40 +113,40 @@
+@@ -111,39 +111,39 @@
  (<<fpclassify>>(<[x]>) == FP_NORMAL).)
  o-
  
@@ -5702,6 +5702,23 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isnan.c picolibc-patched/cm
 -	  A number with an all 1's exponent and a zero fraction.
 -	o NAN
 -	  A number with an all 1's exponent and a nonzero fraction.
+-
+-	o-
+-
+-	<<isnan>> returns 1 if the argument is a nan. <<isinf>>
+-	returns 1 if the argument is infinity.  <<finite>> returns 1 if the
+-	argument is zero, subnormal or normal.
+-	
+-	The <<isnanf>>, <<isinff>> and <<finitef>> functions perform the same
+-	operations as their <<isnan>>, <<isinf>> and <<finite>>
+-	counterparts, but on single-precision floating-point numbers.
+-
+-	It should be noted that the C99 standard dictates that <<isnan>>
+-	and <<isinf>> are macros that operate on multiple types of
+-	floating-point.  The SUSv2 standard declares <<isnan>> as
+-	a function taking double.  Newlib has decided to declare
+-	them both as functions and as macros in math.h to
+-	maintain backward compatibility.
 +        There are five major number formats ("exponent" referring to the
 +        biased exponent in the binary-encoded number):
 +        o+
@@ -5715,42 +5732,27 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isnan.c picolibc-patched/cm
 +          A number with an all 1's exponent and a zero fraction.
 +        o NAN
 +          A number with an all 1's exponent and a nonzero fraction.
- 
--	o-
++
 +        o-
- 
--	<<isnan>> returns 1 if the argument is a nan. <<isinf>>
--	returns 1 if the argument is infinity.  <<finite>> returns 1 if the
--	argument is zero, subnormal or normal.
--	
--	The <<isnanf>>, <<isinff>> and <<finitef>> functions perform the same
--	operations as their <<isnan>>, <<isinf>> and <<finite>>
--	counterparts, but on single-precision floating-point numbers.
++
 +        <<isnan>> returns 1 if the argument is a nan. <<isinf>>
 +        returns 1 if the argument is infinity.  <<finite>> returns 1 if the
 +        argument is zero, subnormal or normal.
- 
--	It should be noted that the C99 standard dictates that <<isnan>>
--	and <<isinf>> are macros that operate on multiple types of
--	floating-point.  The SUSv2 standard declares <<isnan>> as
--	a function taking double.  Newlib has decided to declare
--	them both as functions and as macros in math.h to
--	maintain backward compatibility.
++
 +        The <<isnanf>>, <<isinff>> and <<finitef>> functions perform the same
 +        operations as their <<isnan>>, <<isinf>> and <<finite>>
 +        counterparts, but on single-precision floating-point numbers.
- 
++
 +        It should be noted that the C99 standard dictates that <<isnan>>
 +        and <<isinf>> are macros that operate on multiple types of
 +        floating-point.  The SUSv2 standard declares <<isnan>> as
 +        a function taking double.  Newlib has decided to declare
 +        them both as functions and as macros in math.h to
 +        maintain backward compatibility.
-+
+ 
  RETURNS
  @comment Formatting note:  "$@" forces a new line
- The fpclassify macro returns the value corresponding to the appropriate FP_ macro.@*
-@@ -185,24 +187,37 @@
+@@ -185,24 +185,37 @@
   * <math.h> for compatibility.
   */
  
@@ -5780,19 +5782,19 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isnan.c picolibc-patched/cm
 +    hx |= (lx | (-lx)) >> 31;
 +    hx = 0x7ff00000 - hx;
 +    return (int)(hx >> 31);
- }
- 
--_MATH_ALIAS_i_d(isnan)
++}
++
 +#ifdef __strong_reference
 +__strong_reference(isnan64, __isnan64);
 +#else
 +int
-+__isnan64(float x)
++__isnan64(__float64 x)
 +{
 +    return isnan64(x);
-+}
+ }
 +#endif
-+
+ 
+-_MATH_ALIAS_i_d(isnan)
 +_MATH_ALIAS_i_d(isnan) _MATH_ALIAS_i_d(__isnan)
  
  #endif /* _NEED_FLOAT64 */
@@ -14834,7 +14836,7 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/math.h picolibc-patched/cmd/
 + * it's builtin fpclassify also raises INVALID for snan, so always use
 + * our version for that.
 + */
-+#if __GNUC_PREREQ(4, 4) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
++#if (__GNUC_PREREQ(4, 4) || defined(__GASTON__)) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
 +#define fpclassify(__x)                                                                \
 +    (__builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, __x))
 +#define isfinite(__x)    (__builtin_isfinite(__x))
@@ -33445,9 +33447,9 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
  extern double fabs (double);
  extern double floor (double);
 +#endif /* ! defined (__math_68881) */
- 
-+/* Non reentrant ANSI C functions.  */
 +
++/* Non reentrant ANSI C functions.  */
+ 
 +#ifndef _REENT_ONLY
 +#ifndef __math_68881
  extern double acos (double);
@@ -33490,6 +33492,15 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
  
  /* Note: isinf and isnan were once functions in newlib that took double
   *       arguments.  C99 specifies that these names are reserved for macros
+@@ -282,7 +277,7 @@
+  * it's builtin fpclassify also raises INVALID for snan, so always use
+  * our version for that.
+  */
+-#if __GNUC_PREREQ (4, 4) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
++#if (__GNUC_PREREQ(4, 4) || defined(__GASTON__)) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
+   #define fpclassify(__x) (__builtin_fpclassify (FP_NAN, FP_INFINITE, \
+ 						 FP_NORMAL, FP_SUBNORMAL, \
+ 						 FP_ZERO, __x))
 @@ -293,22 +288,11 @@
    #define issubnormal(__x) (__builtin_issubnormal (__x))
    #define iszero(__x) (__builtin_iszero(__x))
@@ -33526,19 +33537,18 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
  extern double acosh (double);
  extern double atanh (double);
  extern double remainder (double, double);
-@@ -460,8 +447,12 @@
+@@ -460,7 +447,11 @@
  #define log2(x) (log (x) / _M_LN2)
  #endif
  
 +#ifndef __math_68881
  extern double hypot (double, double);
 +#endif
- 
-+#endif /* ! defined (_REENT_ONLY) */
 +
++#endif /* ! defined (_REENT_ONLY) */
+ 
  /* Single precision versions of ANSI functions.  */
  
- extern float atanf (float);
 @@ -475,6 +466,7 @@
  extern float fabsf (float);
  extern float floorf (float);
@@ -33679,6 +33689,13 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
 -extern long double y1l(long double);
 -extern long double jnl(int, long double);
 -extern long double ynl(int, long double);
+-
+-extern long double getpayloadl(const long double *x);
+-extern long double significandl(long double);
+-
+-#endif /* _HAVE_LONG_DOUBLE_MATH */
+-
+-#endif /* _HAVE_LONG_DOUBLE */
 +#endif /* ! defined (_REENT_ONLY) */
 +#else /* !_LDBL_EQ_DBL && !__CYGWIN__ */
 +extern long double hypotl (long double, long double);
@@ -33692,13 +33709,6 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
 +#endif /* __i386__ */
 +#endif /* !_LDBL_EQ_DBL && !__CYGWIN__ */
  
--extern long double getpayloadl(const long double *x);
--extern long double significandl(long double);
--
--#endif /* _HAVE_LONG_DOUBLE_MATH */
--
--#endif /* _HAVE_LONG_DOUBLE */
--
  #endif /* __ISO_C_VISIBLE >= 1999 */
  
 +#ifdef _HAVE_LONG_DOUBLE
@@ -33748,7 +33758,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
  #endif
  #endif /* __GNU_VISIBLE */
  
-@@ -674,33 +689,21 @@
+@@ -674,31 +689,19 @@
  #define MAXFLOAT	3.40282347e+38F
  
  #define M_E		2.7182818284590452354
@@ -33775,13 +33785,11 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
 -#define M_PI_2l         _M_PI_2L
 -#define M_PI_4l         _M_PI_4L
 -#define M_El            _M_E_L
- #endif
- 
 -#endif
 -
- #if __BSD_VISIBLE
+ #endif
  
- #define M_TWOPI         (M_PI * 2.0)
+ #if __BSD_VISIBLE
 @@ -710,7 +713,6 @@
  #define M_LN2HI         6.9314718036912381649E-1
  #define M_SQRT3	1.73205080756887719000
@@ -40117,39 +40125,17 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mtrim.c picolibc-pat
 +#endif
 +#endif
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h picolibc-patched/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h
---- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-04-08 22:31:47
-+++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-04-08 22:31:47
-@@ -1,4 +1,4 @@
--#if defined(_HAVE_BUILTIN_MUL_OVERFLOW) && !defined(__MSP430__)
-+#ifdef _HAVE_BUILTIN_MUL_OVERFLOW
- // gcc should use the correct one here
- #define mul_overflow __builtin_mul_overflow
- #else
-@@ -16,22 +16,11 @@
+--- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-12-23 00:00:00
++++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-12-23 00:00:00
+@@ -16,7 +16,7 @@
  
      // multiply with 0 can not overflow (and avoid div-by-zero):
      if (a == 0 || b == 0)
--        return 0;
-+        return 1;
- 
--#ifdef __MSP430__
--    volatile uint32_t ia = (uint32_t) a;
--    volatile uint32_t ib = (uint32_t) b;
--
-     // check if overflow would happen:
--    if ( (ia > SIZE_MAX / ib) || (ib > SIZE_MAX / ia)) {
-+    if ( (a > SIZE_MAX / b) || (b > SIZE_MAX / a))
-         return 1;
--    }
--#else
--    // check if overflow would happen:
--    if ( (a > SIZE_MAX / b) || (b > SIZE_MAX / a)) {
 -        return 1;
--    }
--#endif
++        return 0;
  
-     return 0;
- }
+     // check if overflow would happen:
+     if ( (a > SIZE_MAX / b) || (b > SIZE_MAX / a))
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/nano-mallocr.c picolibc-patched/cmd/gaston/picolibc/libc/stdlib/nano-mallocr.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/nano-mallocr.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/nano-mallocr.c	2026-04-08 22:31:47
@@ -53597,18 +53583,6 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/xtoa_fast.h picol
 +#define XTOA_UPPER	0x0200	/* use upper case letters	*/
 +
 +#endif	/* _XTOA_FAST_H_ */
-diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h picolibc-patched/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h
---- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-12-23 00:00:00
-+++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-12-23 00:00:00
-@@ -16,7 +16,7 @@
- 
-     // multiply with 0 can not overflow (and avoid div-by-zero):
-     if (a == 0 || b == 0)
--        return 1;
-+        return 0;
- 
-     // check if overflow would happen:
-     if ( (a > SIZE_MAX / b) || (b > SIZE_MAX / a))
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/remove.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/remove.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/remove.c	2026-12-23 00:00:00
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/remove.c	2026-12-23 00:00:00
