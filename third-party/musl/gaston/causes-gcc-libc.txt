@@ -1,17 +1,23 @@
-measured on: master c4873f4d8b80e6a385b62c97b93516bf6a0fbdba
+measured on: master 9cd268b8e49d1d333e50bca814b8ba9b9baf1fcf
 mode: gcc-libc, runner: the reference's gcc-built runtest
 musl: 1240 of 1240 files compile
 target tests (PASS in the gcc reference, less deferred): 399
-matching the target: 340
+matching the target: 339
   of which compile-only header checks: 75
-not counted, a long double crosses between the compilers: 56 (1 of them pass)
+not counted, a long double crosses between the compilers: 57 (2 of them pass)
 mismatches: BUILDFAIL 3
 all 419 tests: PASS 345 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
 
-== BUILDFAIL: test or helper does not compile, by first error (1)
-  1. 3 tests (3 by this alone)  syntax error at: N + N ‸ ) )
-       e.g. src/api/complex.c: musl/include/complex.h:10: syntax error [before: "*)0; {const float  _Complex  c =  (__extension__ (0.0f+1.0fi" after: ")) ;} {const float  _Complex  c =  (__ex"]
-       tests: api/complex api/tgmath functional/tgmath
+== BUILDFAIL: test or helper does not compile, by first error (3)
+  1. 1 test (1 by this alone)  _Complex is not supported [before: "   y1(double); double      yn(int, double); double  _Complex" after: "  cacos(double…
+       e.g. src/api/tgmath.c: musl/include/complex.h:8: _Complex is not supported [before: "   y1(double); double      yn(int, double); double  _Complex" after: "  cacos(double  _Complex ); float  _Comp"]
+       tests: api/tgmath
+  2. 1 test (1 by this alone)  _Complex is not supported [before: " double  _Complex" after: "  cacos(double  _Complex ); float  _Comp"]
+       e.g. src/api/complex.c: musl/include/complex.h:8: _Complex is not supported [before: " double  _Complex" after: "  cacos(double  _Complex ); float  _Comp"]
+       tests: api/complex
+  3. 1 test (1 by this alone)  _Complex is not supported [before: "cf(float); long double truncl(long double); double  _Complex" after: "  cacos(double…
+       e.g. src/functional/tgmath.c: musl/include/complex.h:8: _Complex is not supported [before: "cf(float); long double truncl(long double); double  _Complex" after: "  cacos(double  _Complex ); float  _Comp"]
+       tests: functional/tgmath
 
 == LINKFAIL: musl files whose symbols are missing (0)
 
@@ -25,60 +31,61 @@ all 419 tests: PASS 345 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
 
 == output of the tests that ran and did not pass
 
-== not counted: target tests that pass a long double between the compilers (56)
-  math/acosl FAIL: acosl
-  math/asinl FAIL: asinl
-  math/atan2l FAIL: atan2l
-  math/atanhl FAIL: atanhl
-  math/atanl FAIL: atanl
-  math/cbrtl FAIL: cbrtl
-  math/ceill FAIL: ceill
-  math/copysignl FAIL: copysignl
-  math/coshl FAIL: coshl
-  math/cosl FAIL: cosl
-  math/erfl FAIL: erfl
-  math/exp10l FAIL: exp10l
-  math/expl FAIL: expl
-  math/expm1l FAIL: expm1l
-  math/fabsl FAIL: fabsl
-  math/fdiml FAIL: fdiml
-  math/floorl FAIL: floorl
-  math/fmal FAIL: fmal
-  math/fmaxl FAIL: fmaxl
-  math/fminl FAIL: fminl
-  math/fmodl FAIL: fmodl
-  math/frexpl FAIL: frexpl
-  math/hypotl FAIL: hypotl
-  math/ilogbl FAIL: ilogbl
+== not counted: target tests that pass a long double between the compilers (57)
+  math/acosl FAIL: acosl format %La
+  math/asinl FAIL: asinl format %La
+  math/atan2l FAIL: atan2l format %La
+  math/atanhl FAIL: atanhl format %La
+  math/atanl FAIL: atanl format %La
+  math/cbrtl FAIL: cbrtl format %La
+  math/ceill FAIL: ceill format %La
+  math/copysignl FAIL: copysignl format %La
+  math/coshl FAIL: coshl format %La
+  math/cosl FAIL: cosl format %La
+  math/erfl FAIL: erfl format %La
+  math/exp10l FAIL: exp10l format %La
+  math/expl FAIL: expl format %La
+  math/expm1l FAIL: expm1l format %La
+  math/fabsl FAIL: fabsl format %La
+  math/fdiml FAIL: fdiml format %La
+  math/floorl FAIL: floorl format %La
+  math/fmal FAIL: fmal format %La
+  math/fmaxl FAIL: fmaxl format %La
+  math/fminl FAIL: fminl format %La
+  math/fmodl FAIL: fmodl format %La
+  math/fpclassify PASS: format %La
+  math/frexpl FAIL: format %La frexpl
+  math/hypotl FAIL: format %La hypotl
+  math/ilogbl FAIL: format %La ilogbl
   math/isless PASS: __fpclassifyl
-  math/ldexpl FAIL: ldexpl
-  math/lgammal_r FAIL: lgammal_r
-  math/llrintl FAIL: llrintl
-  math/llroundl FAIL: llroundl
-  math/log10l FAIL: log10l
-  math/log1pl FAIL: log1pl
-  math/log2l FAIL: log2l
-  math/logbl FAIL: logbl
-  math/logl FAIL: logl
-  math/lrintl FAIL: lrintl
-  math/lroundl FAIL: lroundl
-  math/modfl FAIL: modfl
-  math/nearbyintl FAIL: nearbyintl
-  math/nextafterl FAIL: nextafterl
-  math/nexttoward FAIL: nexttoward
-  math/nexttowardf FAIL: nexttowardf
-  math/nexttowardl FAIL: nexttowardl
-  math/pow10l FAIL: pow10l
-  math/remainderl FAIL: remainderl
-  math/remquol FAIL: remquol
-  math/rintl FAIL: rintl
-  math/roundl FAIL: roundl
-  math/scalblnl FAIL: scalblnl
-  math/scalbnl FAIL: scalbnl
-  math/sincosl FAIL: sincosl
-  math/sinhl FAIL: sinhl
-  math/sinl FAIL: sinl
-  math/sqrtl FAIL: sqrtl
-  math/tanhl FAIL: tanhl
-  math/tanl FAIL: tanl
-  math/truncl FAIL: truncl
+  math/ldexpl FAIL: format %La ldexpl
+  math/lgammal_r FAIL: format %La lgammal_r
+  math/llrintl FAIL: format %La llrintl
+  math/llroundl FAIL: format %La llroundl
+  math/log10l FAIL: format %La log10l
+  math/log1pl FAIL: format %La log1pl
+  math/log2l FAIL: format %La log2l
+  math/logbl FAIL: format %La logbl
+  math/logl FAIL: format %La logl
+  math/lrintl FAIL: format %La lrintl
+  math/lroundl FAIL: format %La lroundl
+  math/modfl FAIL: format %La modfl
+  math/nearbyintl FAIL: format %La nearbyintl
+  math/nextafterl FAIL: format %La nextafterl
+  math/nexttoward FAIL: format %La nexttoward
+  math/nexttowardf FAIL: format %La nexttowardf
+  math/nexttowardl FAIL: format %La nexttowardl
+  math/pow10l FAIL: format %La pow10l
+  math/remainderl FAIL: format %La remainderl
+  math/remquol FAIL: format %La remquol
+  math/rintl FAIL: format %La rintl
+  math/roundl FAIL: format %La roundl
+  math/scalblnl FAIL: format %La scalblnl
+  math/scalbnl FAIL: format %La scalbnl
+  math/sincosl FAIL: format %La sincosl
+  math/sinhl FAIL: format %La sinhl
+  math/sinl FAIL: format %La sinl
+  math/sqrtl FAIL: format %La sqrtl
+  math/tanhl FAIL: format %La tanhl
+  math/tanl FAIL: format %La tanl
+  math/truncl FAIL: format %La truncl

@@ -14,9 +14,9 @@ shim: it is gone. The sections below the counts were written when the total was
 | SKIP-FEATURE | 0 | 89 | 0 | 89 | 91 |
 | COMPILE-FAIL | 4 | 404 | 23 | 431 | 444 |
 | LINK-FAIL | 0 | 1 | 1 | 2 | 381 |
-| CRASH | 0 | 6 | 1 | 7 | 331 |
+| CRASH | 0 | 6 | 0 | 6 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
-| WRONG-OUTPUT | 0 | 1 | 2 | 3 | 9 |
+| WRONG-OUTPUT | 0 | 1 | 3 | 4 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
