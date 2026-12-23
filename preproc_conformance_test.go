@@ -341,3 +341,73 @@ func TestPPOutputLines(t *testing.T) {
 		t.Errorf("got lines %q, want %q", got, want)
 	}
 }
+
+// TestPPIfExpressions: #if computes with 64-bit integers of either signedness.
+func TestPPIfExpressions(t *testing.T) {
+	trueExprs := []string{
+		"-1 > 0u", "(1 ? -1 : 0u) > 0", "(0u && 1) - 1 < 0", "(1u == 1) - 2 < 0", "!(1u - 2 < 0)",
+		"~0u == 0xffffffffffffffff", "0xffffffffffffffffu + 1 == 0", "-1/2u > 5",
+		"18446744073709551615 > 0", "9223372036854775808 > 0", "01777777777777777777777 > 0",
+		"-9223372036854775807-1 < 0", "(-9223372036854775807-1) / -1 < 0", "(-9223372036854775807-1) % -1 == 0",
+		"-7 % 3 == -1", "-7 / 2 == -3", "-1 >> 63 == -1", "-1 >> 100 == -1", "1 << 64 == 0", "4 >> -1 == 8",
+		"2 - 3 - 4 == -5", "(1 | 2 ^ 3 & 4) == 3", "-1 < 0 == 1", "!0 + 1 == 2", "- - 1", "~-1 == 0", "(1, 0) == 0",
+		"1 || 1/0", "!(0 && 1%0)", "(0 ? 1/0 : 2) == 2", "(1 ? 2 : 1/0) == 2", "0 ? 1 : 0 ? 0 : 1",
+		"0b101 == 5", "010 == 8", "0XfFuL == 255", "1LLu", "1llU",
+		"'a' == 97", "'\\377' == 255", "'\\x41' == 65", "'\\0' == 0", "'\\12' == 10", "'\\\\' == 92", "'\\'' == 39", "'\\e' == 27",
+		"'ab' == 24930", "'\\377aaa' < 0", "L'\\377' == 255", "L'é' == 233", "L'\\0'-1 > 0",
+		"!X", "!int", "!defined X", "!defined(X)", "defined D", "defined ( D ) && D == 0", "defined F && !F",
+		"I", "defined __has_include", "defined __LINE__", "__LINE__ == 5", "!__has_attribute(X)", "__has_include(\"a.c\")",
+		"!__has_include(<none/a.h>)", "__has_include(H)", "!__has_include(<none//a.h>)",
+	}
+	const defs = "#define D 0\n#define F(x) x\n#define I defined D\n#define H \"a.c\"\n"
+	for _, expr := range trueExprs {
+		src := defs + "#if " + expr + "\nyes\n#else\nno\n#endif"
+		got, diags := ppFiles(t, map[string]string{"a.c": src})
+		if got != "yes" || diags != "" {
+			t.Errorf("#if %s: got %q, want yes; diagnostics: %s", expr, got, diags)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") != "" {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("gcc", "-E", "-P", "-w", "a.c")
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "yes" {
+				t.Errorf("#if %s: gcc disagrees: %v %s", expr, err, out)
+			}
+		}
+	}
+
+	var bad []ppError
+	for _, tt := range [][2]string{
+		{"", "#if with no expression"},
+		{"1/0", "#if: division by zero"},
+		{"1 2", `#if: missing binary operator before token "2"`},
+		{"0 && a b", `#if: missing binary operator before token "b"`},
+		{"f(1)", `#if: missing binary operator before token "("`},
+		{"(1", "#if: missing ')' in expression"},
+		{"(1 2)", `#if: missing binary operator before token "2"`},
+		{"1)", "#if: missing '(' in expression"},
+		{"()", "#if: missing expression between '(' and ')'"},
+		{"1 +", "#if: operator '+' has no right operand"},
+		{"!", "#if: operator '!' has no right operand"},
+		{"1 ? 2", "#if: '?' without following ':'"},
+		{"1 ?: 2", "#if: operator '?' has no right operand"},
+		{"1 : 2", "#if: ':' without preceding '?'"},
+		{"1.0", "#if: floating constant 1.0 in preprocessor expression"},
+		{"1e3", "#if: floating constant 1e3 in preprocessor expression"},
+		{"08", `#if: invalid digit "8" in constant 08`},
+		{"1x", `#if: invalid suffix "x" on integer constant`},
+		{"1lul", `#if: invalid suffix "lul" on integer constant`},
+		{`"a"`, `#if: token "\"a\"" is not valid in preprocessor expressions`},
+		{"1 = 1", `#if: token "=" is not valid in preprocessor expressions`},
+		{"''", "#if: empty character constant"},
+		{"defined", `#if: operator "defined" requires an identifier`},
+		{"defined(X", `#if: missing ')' after "defined"`},
+		{"__has_attribute", `#if: missing '(' after "__has_attribute"`},
+	} {
+		bad = append(bad, ppError{tt[0], "#if " + tt[0] + "\n#endif", "a.c:1: " + tt[1]})
+	}
+	ppErrors(t, bad)
+}

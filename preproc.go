@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"unicode"
+	"unicode/utf8"
 )
 
 // ── data types ───────────────────────────────────────────────────────────────
@@ -1668,7 +1668,17 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 // headerNameNext reports whether a header name (C11 6.4.7) can follow toks at
 // the start of a line.
 func headerNameNext(toks []ppTok) bool {
-	return len(toks) == 2 && isHash(toks[0]) && (toks[1].text == "include" || toks[1].text == "include_next")
+	n := len(toks)
+	if n < 2 || !isHash(toks[0]) {
+		return false
+	}
+	switch toks[1].text {
+	case "include", "include_next":
+		return n == 2
+	case "if", "elif":
+		return toks[n-1].is("(") && hasOperators[toks[n-2].text].include
+	}
+	return false
 }
 
 func isHash(t ppTok) bool { return t.is("#") || t.is("%:") }
@@ -2095,15 +2105,6 @@ func spell(toks []ppTok) string {
 	return out.String()
 }
 
-// expandLine expands the macros in one line of text.
-func (p *preprocessor) expandLine(line string) string {
-	f := &ppFile{src: line + "\n", line: 1}
-	lines := p.lines
-	toks := p.readLine(f)
-	p.lines = lines
-	return spell(p.expandList(toks))
-}
-
 // ── directives ───────────────────────────────────────────────────────────────
 
 // directive executes the directive whose tokens after the # are toks.
@@ -2118,7 +2119,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		if len(rest) == 0 {
 			p.errorAt(line, "#%s: missing identifier", dir)
 		} else {
-			defined := p.defines[rest[0].text] != nil
+			defined := p.isDefined(rest[0].text)
 			entering := active && ((dir == "ifdef") == defined)
 			f.conds = append(f.conds, condFrame{active: entering, done: entering})
 		}
@@ -2150,7 +2151,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		}
 
 	case "if":
-		entering := active && p.evalIfExpr(spell(rest), f.name, line) != 0
+		entering := active && p.evalIf(dir, rest, line)
 		f.conds = append(f.conds, condFrame{active: entering, done: entering})
 
 	case "elif":
@@ -2160,7 +2161,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 			top := &f.conds[len(f.conds)-1]
 			parentActive := f.conds[len(f.conds)-2].active
 			if parentActive && !top.done {
-				top.active = p.evalIfExpr(spell(rest), f.name, line) != 0
+				top.active = p.evalIf(dir, rest, line)
 				top.done = top.active
 			} else {
 				top.active = false
@@ -2368,13 +2369,471 @@ func (p *preprocessor) include(toks []ppTok, line int) {
 
 // ── #if / #elif expression evaluator ─────────────────────────────────────────
 
-// evalIfExpr evaluates a preprocessor constant expression (from #if or #elif).
-func (p *preprocessor) evalIfExpr(expr, file string, line int) int64 {
-	expanded := p.expandForIf(expr, file)
-	toks := scanPPTokens(expanded)
-	pos := 0
-	val := evalPPExpr(toks, &pos)
-	return val
+// ifValue is a value in a #if expression: all types act like intmax_t or
+// uintmax_t (C11 6.10.1p4).
+type ifValue struct {
+	bits     uint64
+	unsigned bool
+}
+
+func ifBool(b bool) ifValue {
+	if b {
+		return ifValue{bits: 1}
+	}
+	return ifValue{}
+}
+
+// ifEval parses and evaluates one #if expression.
+type ifEval struct {
+	toks []ppTok
+	err  error // the first error; it makes the condition false
+}
+
+// evalIf evaluates the condition of a #if or #elif.
+func (p *preprocessor) evalIf(dir string, toks []ppTok, line int) bool {
+	if len(toks) == 0 {
+		p.errorAt(line, "#%s with no expression", dir)
+		return false
+	}
+	toks, err := p.expandCondition(toks)
+	if err != nil {
+		p.errorAt(line, "#%s: %v", dir, err)
+		return false
+	}
+	e := &ifEval{toks: toks}
+	v := e.conditional(true)
+	if t := e.peek(); t.kind != ppEOF {
+		switch {
+		case t.is(")"):
+			e.fail("missing '(' in expression")
+		case t.is(":"):
+			e.fail("':' without preceding '?'")
+		case t.kind == ppPunct && ifPrecedence[t.text] == 0 && !t.is("(") && !isHash(t):
+			e.fail("token %q is not valid in preprocessor expressions", t.text)
+		default:
+			e.fail("missing binary operator before token %q", t.text)
+		}
+	}
+	if e.err != nil {
+		p.errorAt(line, "#%s: %v", dir, e.err)
+		return false
+	}
+	return v.bits != 0
+}
+
+// hasOperators are the operators of #if that look like a macro call. All but
+// the ones for #include answer 0; #ifdef finds those that GCC has.
+var hasOperators = map[string]struct{ include, defined bool }{
+	"__has_include":       {true, true},
+	"__has_include_next":  {true, true},
+	"__has_attribute":     {false, true},
+	"__has_c_attribute":   {false, true},
+	"__has_cpp_attribute": {false, true},
+	"__has_builtin":       {false, true},
+	"__has_feature":       {false, false},
+	"__has_extension":     {false, false},
+}
+
+// isDefined reports whether #ifdef takes name for a macro.
+func (p *preprocessor) isDefined(name string) bool {
+	return p.defines[name] != nil || hasOperators[name].defined
+}
+
+// expandCondition expands the macros in a #if expression and replaces the
+// operators "defined" and "__has_..." by their values.
+func (p *preprocessor) expandCondition(toks []ppTok) ([]ppTok, error) {
+	saved := p.collecting
+	p.collecting = false
+	p.contexts = append(p.contexts, ppContext{toks: toks, stop: true})
+	defer func() {
+		// An error can leave the expansions of this expression behind.
+		for !p.contexts[len(p.contexts)-1].stop {
+			if m := p.contexts[len(p.contexts)-1].macro; m != nil {
+				m.disabled = false
+			}
+			p.contexts = p.contexts[:len(p.contexts)-1]
+		}
+		p.contexts = p.contexts[:len(p.contexts)-1]
+		p.collecting, p.emptyWS = saved, ""
+	}()
+
+	var out []ppTok
+	for {
+		t := p.next()
+		if t.kind == ppEOF {
+			return out, nil
+		}
+		var val bool
+		op, isHas := hasOperators[t.text]
+		switch {
+		case t.kind != ppIdent || t.text != "defined" && !isHas:
+			out = append(out, t)
+			continue
+
+		case t.text == "defined":
+			p.collecting = true
+			name := p.next()
+			paren := name.is("(")
+			if paren {
+				name = p.next()
+			}
+			if name.kind != ppIdent {
+				return out, fmt.Errorf("operator \"defined\" requires an identifier")
+			}
+			if paren && !p.next().is(")") {
+				return out, fmt.Errorf("missing ')' after \"defined\"")
+			}
+			p.collecting = false
+			val = p.isDefined(name.text)
+
+		default:
+			// Only the operand of an #include operator is expanded, and only
+			// if it is not a header name already.
+			p.collecting = !op.include
+			if !p.next().is("(") {
+				return out, fmt.Errorf("missing '(' after %q", t.text)
+			}
+			var arg []ppTok
+			for depth := 0; ; {
+				a := p.next()
+				if a.kind == ppEOF {
+					return out, fmt.Errorf("missing ')' after %q operand", t.text)
+				}
+				if a.is(")") && depth == 0 {
+					break
+				} else if a.is(")") {
+					depth--
+				} else if a.is("(") {
+					depth++
+				}
+				arg = append(arg, a)
+			}
+			p.collecting = false
+			if op.include {
+				val = p.hasIncludeSearch(spell(arg), p.files[len(p.files)-1].name) == "1"
+			}
+		}
+		t.kind, t.text = ppNumber, strconv.FormatUint(ifBool(val).bits, 10)
+		out = append(out, t)
+	}
+}
+
+func (e *ifEval) fail(format string, args ...any) {
+	if e.err == nil {
+		e.err = fmt.Errorf(format, args...)
+	}
+	e.toks = nil
+}
+
+func (e *ifEval) peek() ppTok {
+	if len(e.toks) == 0 {
+		return ppTok{kind: ppEOF}
+	}
+	return e.toks[0]
+}
+
+func (e *ifEval) take() { e.toks = e.toks[1:] }
+
+// ifPrecedence orders the binary operators; a higher number binds tighter.
+var ifPrecedence = map[string]int{
+	",": 1, "?": 2, ":": 2,
+	"||": 3, "&&": 4, "|": 5, "^": 6, "&": 7,
+	"==": 8, "!=": 8, "<": 9, ">": 9, "<=": 9, ">=": 9,
+	"<<": 10, ">>": 10, "+": 11, "-": 11, "*": 12, "/": 12, "%": 12,
+}
+
+// conditional parses an expression with ?: and the comma operator. With live
+// unset the value is not used, so undefined operations in it are allowed.
+func (e *ifEval) conditional(live bool) ifValue {
+	v := e.ternary(live)
+	for e.peek().is(",") {
+		e.take()
+		v = e.ternary(live)
+	}
+	return v
+}
+
+func (e *ifEval) ternary(live bool) ifValue {
+	cond := e.binary(3, live)
+	if !e.peek().is("?") {
+		return cond
+	}
+	e.take()
+	if e.peek().is(":") {
+		e.fail("operator '?' has no right operand")
+	}
+	yes := e.conditional(live && cond.bits != 0)
+	if !e.peek().is(":") {
+		e.fail("'?' without following ':'")
+		return yes
+	}
+	e.take()
+	no := e.ternary(live && cond.bits == 0)
+	unsigned := yes.unsigned || no.unsigned
+	if cond.bits == 0 {
+		yes = no
+	}
+	yes.unsigned = unsigned
+	return yes
+}
+
+// binary parses operators of at least precedence min.
+func (e *ifEval) binary(min int, live bool) ifValue {
+	a := e.unary(live)
+	for {
+		op := e.peek()
+		prec := ifPrecedence[op.text]
+		if op.kind != ppPunct || prec < min {
+			return a
+		}
+		e.take()
+		if t := e.peek(); t.kind == ppEOF || t.is(")") {
+			e.fail("operator '%s' has no right operand", op.text)
+			return a
+		}
+		used := live && !(op.text == "&&" && a.bits == 0) && !(op.text == "||" && a.bits != 0)
+		a = e.apply(op.text, a, e.binary(prec+1, used), live)
+	}
+}
+
+func (e *ifEval) unary(live bool) ifValue {
+	t := e.peek()
+	if t.kind == ppPunct && strings.Contains("+-~!", t.text) {
+		e.take()
+		if e.peek().kind == ppEOF {
+			e.fail("operator '%s' has no right operand", t.text)
+		}
+		v := e.unary(live)
+		switch t.text {
+		case "-":
+			v.bits = -v.bits
+		case "~":
+			v.bits = ^v.bits
+		case "!":
+			return ifBool(v.bits == 0)
+		}
+		return v
+	}
+	if t.kind == ppEOF {
+		e.fail("missing operand")
+		return ifValue{}
+	}
+	e.take()
+	switch {
+	case t.is("("):
+		if e.peek().is(")") {
+			e.fail("missing expression between '(' and ')'")
+		}
+		v := e.conditional(live)
+		if !e.peek().is(")") {
+			if e.err == nil && e.peek().kind != ppEOF {
+				e.fail("missing binary operator before token %q", e.peek().text)
+			}
+			e.fail("missing ')' in expression")
+			return v
+		}
+		e.take()
+		return v
+	case t.kind == ppNumber:
+		return e.number(t.text)
+	case t.kind == ppChar:
+		return e.char(t.text)
+	case t.kind == ppIdent:
+		return ifValue{} // not a macro
+	}
+	e.fail("token %q is not valid in preprocessor expressions", t.text)
+	return ifValue{}
+}
+
+func (e *ifEval) apply(op string, a, b ifValue, live bool) ifValue {
+	if op == "&&" {
+		return ifBool(a.bits != 0 && b.bits != 0)
+	} else if op == "||" {
+		return ifBool(a.bits != 0 || b.bits != 0)
+	}
+
+	// Shifts have the type of the left operand; like in GCC, a negative count
+	// shifts the other way and a large one shifts everything out.
+	if op == "<<" || op == ">>" {
+		n, left := b.bits, op == "<<"
+		if !b.unsigned && int64(n) < 0 {
+			n, left = -n, !left
+		}
+		switch {
+		case left:
+			a.bits <<= n
+		case a.unsigned:
+			a.bits >>= n
+		default:
+			a.bits = uint64(int64(a.bits) >> n)
+		}
+		return a
+	}
+
+	unsigned := a.unsigned || b.unsigned
+	less := func(x, y uint64) bool {
+		if unsigned {
+			return x < y
+		}
+		return int64(x) < int64(y)
+	}
+	v := ifValue{unsigned: unsigned}
+	switch op {
+	case "==":
+		return ifBool(a.bits == b.bits)
+	case "!=":
+		return ifBool(a.bits != b.bits)
+	case "<":
+		return ifBool(less(a.bits, b.bits))
+	case ">":
+		return ifBool(less(b.bits, a.bits))
+	case "<=":
+		return ifBool(!less(b.bits, a.bits))
+	case ">=":
+		return ifBool(!less(a.bits, b.bits))
+	case "|":
+		v.bits = a.bits | b.bits
+	case "^":
+		v.bits = a.bits ^ b.bits
+	case "&":
+		v.bits = a.bits & b.bits
+	case "+":
+		v.bits = a.bits + b.bits
+	case "-":
+		v.bits = a.bits - b.bits
+	case "*":
+		v.bits = a.bits * b.bits
+	case "/", "%":
+		if b.bits == 0 {
+			if live {
+				e.fail("division by zero")
+			}
+			return v
+		}
+		switch {
+		case unsigned && op == "/":
+			v.bits = a.bits / b.bits
+		case unsigned:
+			v.bits = a.bits % b.bits
+		case op == "/":
+			v.bits = uint64(int64(a.bits) / int64(b.bits))
+		default:
+			v.bits = uint64(int64(a.bits) % int64(b.bits))
+		}
+	}
+	return v
+}
+
+// number evaluates an integer constant.
+func (e *ifEval) number(text string) ifValue {
+	digits, base := text, uint64(10)
+	switch lower := strings.ToLower(text); {
+	case strings.HasPrefix(lower, "0x") && len(text) > 2 && isHexDigit(text[2]):
+		digits, base = text[2:], 16
+	case strings.HasPrefix(lower, "0b") && len(text) > 2 && isDigit(text[2]):
+		digits, base = text[2:], 2
+	case text[0] == '0':
+		base = 8
+	}
+	var v ifValue
+	i := 0
+	for ; i < len(digits) && (isDigit(digits[i]) || base == 16 && isHexDigit(digits[i])); i++ {
+		d := uint64(hexDigitValue(digits[i]))
+		if d >= base && !strings.ContainsAny(digits, ".eE") {
+			e.fail("invalid digit \"%d\" in constant %s", d, text)
+			return v
+		}
+		v.bits = v.bits*base + d // GCC only warns about a constant beyond 64 bits
+	}
+	suffix := digits[i:]
+	switch strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(suffix, "LL", "l"), "ll", "l"), "L", "l") {
+	case "", "l":
+		v.unsigned = int64(v.bits) < 0
+	case "u", "U", "ul", "Ul", "lu", "lU":
+		v.unsigned = true
+	default:
+		if strings.IndexByte(".eEpP", suffix[0]) >= 0 {
+			e.fail("floating constant %s in preprocessor expression", text)
+		} else {
+			e.fail("invalid suffix %q on integer constant", suffix)
+		}
+	}
+	return v
+}
+
+func hexDigitValue(c byte) int {
+	switch {
+	case c >= 'a':
+		return int(c-'a') + 10
+	case c >= 'A':
+		return int(c-'A') + 10
+	}
+	return int(c - '0')
+}
+
+// char evaluates a character constant like GCC for AArch64, where char and
+// wchar_t are unsigned: a constant of one character is unsigned, one of more
+// characters is an int with 8 bits per character.
+func (e *ifEval) char(text string) ifValue {
+	quote := strings.IndexByte(text, '\'')
+	prefix, s := text[:quote], text[quote+1:len(text)-1]
+	if s == "" {
+		e.fail("empty character constant")
+		return ifValue{}
+	}
+	var chars []uint32
+	for len(s) > 0 {
+		if s[0] != '\\' {
+			if prefix == "" {
+				chars = append(chars, uint32(s[0]))
+				s = s[1:]
+			} else {
+				r, size := utf8.DecodeRuneInString(s)
+				chars = append(chars, uint32(r))
+				s = s[size:]
+			}
+			continue
+		}
+		c := s[1]
+		s = s[2:]
+		digits := func(max int, base uint32) (v uint32) {
+			for n := 0; n < max && len(s) > 0 && isHexDigit(s[0]) && uint32(hexDigitValue(s[0])) < base; n++ {
+				v = v*base + uint32(hexDigitValue(s[0]))
+				s = s[1:]
+			}
+			return v
+		}
+		var v uint32
+		if i := strings.IndexByte(`abtnvfreE`, c); i >= 0 {
+			v = uint32("\a\b\t\n\v\f\r\x1b\x1b"[i])
+		} else if c >= '0' && c <= '7' {
+			s = string(c) + s
+			v = digits(3, 8)
+		} else if c == 'x' {
+			v = digits(len(s), 16)
+		} else if c == 'u' {
+			v = digits(4, 16)
+		} else if c == 'U' {
+			v = digits(8, 16)
+		} else {
+			v = uint32(c) // \\ \' \" \? and, with a warning in GCC, any other
+		}
+		chars = append(chars, v)
+	}
+	last := chars[len(chars)-1]
+	switch {
+	case prefix == "u":
+		return ifValue{uint64(last & 0xffff), true}
+	case prefix != "":
+		return ifValue{uint64(last), true}
+	case len(chars) == 1:
+		return ifValue{uint64(last & 0xff), true}
+	}
+	var v uint32
+	for _, c := range chars {
+		v = v<<8 | c&0xff
+	}
+	return ifValue{bits: uint64(int64(int32(v)))}
 }
 
 // builtinHeader returns the virtual content of a standard header, unless
@@ -2457,702 +2916,6 @@ func (p *preprocessor) hasIncludeSearch(arg, currentFile string) string {
 	}
 	return "0"
 }
-
-// expandForIf expands macros in a #if expression, handles defined(), and
-// replaces unknown identifiers with 0 (C standard rule).
-func (p *preprocessor) expandForIf(expr, currentFile string) string {
-	// First, handle __has_attribute, __has_builtin, __has_feature,
-	// __has_include, __has_c_attribute — replace with 0 (or 1 for __has_include)
-	// before macro expansion.
-	hasBuiltins := []string{
-		"__has_attribute", "__has_builtin", "__has_feature",
-		"__has_include", "__has_c_attribute", "__has_extension",
-		"__has_include_next",
-	}
-	for _, hb := range hasBuiltins {
-		for {
-			idx := strings.Index(expr, hb)
-			if idx < 0 {
-				break
-			}
-			after := idx + len(hb)
-			// Skip spaces.
-			j := after
-			for j < len(expr) && (expr[j] == ' ' || expr[j] == '\t') {
-				j++
-			}
-			if j >= len(expr) || expr[j] != '(' {
-				// Not a call — replace just the name with 0.
-				expr = expr[:idx] + "0" + expr[after:]
-				continue
-			}
-			// Find matching ')'.
-			depth := 1
-			k := j + 1
-			for k < len(expr) && depth > 0 {
-				if expr[k] == '(' {
-					depth++
-				} else if expr[k] == ')' {
-					depth--
-				}
-				k++
-			}
-			// For __has_include, actually search the include path.
-			replacement := "0"
-			if hb == "__has_include" || hb == "__has_include_next" {
-				replacement = p.hasIncludeSearch(expr[j+1:k-1], currentFile)
-			}
-			expr = expr[:idx] + replacement + expr[k:]
-		}
-	}
-
-	// Handle defined(X) and defined X.
-	// Use an offset so identifiers that merely contain "defined" as a substring
-	// (e.g. "___int16_t_defined", "defined_something") are left alone for
-	// expandLine to expand them as macros.
-	{
-		offset := 0
-		for {
-			rel := strings.Index(expr[offset:], "defined")
-			if rel < 0 {
-				break
-			}
-			idx := offset + rel
-			after := idx + len("defined")
-			// Make sure "defined" is a complete token (not part of a longer identifier).
-			if idx > 0 && (isLetter(expr[idx-1]) || isDigit(expr[idx-1])) {
-				// "defined" is a suffix (e.g. "___int16_t_defined") — skip past it.
-				offset = after
-				continue
-			}
-			if after < len(expr) && (isLetter(expr[after]) || isDigit(expr[after])) {
-				// "defined" is a prefix (e.g. "defined_something") — skip past it.
-				offset = after
-				for offset < len(expr) && (isLetter(expr[offset]) || isDigit(expr[offset])) {
-					offset++
-				}
-				continue
-			}
-			// Skip spaces.
-			j := after
-			for j < len(expr) && (expr[j] == ' ' || expr[j] == '\t') {
-				j++
-			}
-			if j >= len(expr) {
-				expr = expr[:idx] + "0"
-				break
-			}
-			var macroName string
-			var end int
-			if expr[j] == '(' {
-				// defined(X) form.
-				k := j + 1
-				for k < len(expr) && (expr[k] == ' ' || expr[k] == '\t') {
-					k++
-				}
-				nameStart := k
-				for k < len(expr) && (isLetter(expr[k]) || isDigit(expr[k])) {
-					k++
-				}
-				macroName = expr[nameStart:k]
-				for k < len(expr) && (expr[k] == ' ' || expr[k] == '\t') {
-					k++
-				}
-				if k < len(expr) && expr[k] == ')' {
-					k++
-				}
-				end = k
-			} else if isLetter(expr[j]) {
-				// defined X form.
-				k := j
-				for k < len(expr) && (isLetter(expr[k]) || isDigit(expr[k])) {
-					k++
-				}
-				macroName = expr[j:k]
-				end = k
-			} else {
-				// Malformed defined — replace with 0.
-				expr = expr[:idx] + "0" + expr[j:]
-				offset = idx + 1
-				continue
-			}
-			var replacement string
-			if p.defines[macroName] != nil {
-				replacement = "1"
-			} else {
-				replacement = "0"
-			}
-			expr = expr[:idx] + replacement + expr[end:]
-			offset = idx + len(replacement)
-		}
-	}
-
-	// Expand remaining macros using the normal macro expander.
-	expr = p.expandLine(expr)
-
-	// Replace any remaining identifiers (undefined macros) with 0.
-	// We must skip numeric literals (including hex 0x...) and character literals.
-	var out strings.Builder
-	i := 0
-	for i < len(expr) {
-		c := expr[i]
-
-		// Skip character literals.
-		if c == '\'' {
-			out.WriteByte(c)
-			i++
-			for i < len(expr) {
-				if expr[i] == '\\' {
-					out.WriteByte(expr[i])
-					i++
-					if i < len(expr) {
-						out.WriteByte(expr[i])
-						i++
-					}
-					continue
-				}
-				out.WriteByte(expr[i])
-				if expr[i] == '\'' {
-					i++
-					break
-				}
-				i++
-			}
-			continue
-		}
-
-		// Skip string literals.
-		if c == '"' {
-			out.WriteByte(c)
-			i++
-			for i < len(expr) {
-				if expr[i] == '\\' {
-					out.WriteByte(expr[i])
-					i++
-					if i < len(expr) {
-						out.WriteByte(expr[i])
-						i++
-					}
-					continue
-				}
-				out.WriteByte(expr[i])
-				if expr[i] == '"' {
-					i++
-					break
-				}
-				i++
-			}
-			continue
-		}
-
-		// Skip numeric literals (decimal and hex).
-		if isDigit(c) {
-			j := i
-			if c == '0' && j+1 < len(expr) && (expr[j+1] == 'x' || expr[j+1] == 'X') {
-				j += 2
-				for j < len(expr) && isHexDigit(expr[j]) {
-					j++
-				}
-			} else {
-				for j < len(expr) && isDigit(expr[j]) {
-					j++
-				}
-			}
-			// Consume integer suffixes attached to the number (e.g., 1UL, 0xFFULL).
-			for j < len(expr) && (expr[j] == 'u' || expr[j] == 'U' || expr[j] == 'l' || expr[j] == 'L') {
-				j++
-			}
-			out.WriteString(expr[i:j])
-			i = j
-			continue
-		}
-
-		// Replace identifiers (undefined macros) with 0.
-		if isLetter(c) {
-			j := i + 1
-			for j < len(expr) && (isLetter(expr[j]) || isDigit(expr[j])) {
-				j++
-			}
-			out.WriteString("0")
-			i = j
-			continue
-		}
-		out.WriteByte(c)
-		i++
-	}
-	return out.String()
-}
-
-// ppToken is a token in a preprocessor constant expression.
-type ppToken struct {
-	kind       string // "num", "op"
-	num        int64
-	op         string
-	isUnsigned bool // true if the literal had a U/UL/ULL suffix
-}
-
-// scanPPTokens tokenizes a preprocessor constant expression.
-func scanPPTokens(s string) []ppToken {
-	var toks []ppToken
-	i := 0
-	for i < len(s) {
-		c := s[i]
-		if c == ' ' || c == '\t' {
-			i++
-			continue
-		}
-
-		// Character literal: 'x' or '\n'.
-		if c == '\'' {
-			i++ // skip opening quote
-			var val int64
-			if i < len(s) && s[i] == '\\' {
-				i++
-				if i < len(s) {
-					switch s[i] {
-					case 'n':
-						val = '\n'
-					case 't':
-						val = '\t'
-					case 'r':
-						val = '\r'
-					case '0':
-						val = 0
-					case '\\':
-						val = '\\'
-					case '\'':
-						val = '\''
-					default:
-						val = int64(s[i])
-					}
-					i++
-				}
-			} else if i < len(s) {
-				val = int64(s[i])
-				i++
-			}
-			if i < len(s) && s[i] == '\'' {
-				i++ // skip closing quote
-			}
-			toks = append(toks, ppToken{kind: "num", num: val})
-			continue
-		}
-
-		// Number.
-		if isDigit(c) {
-			j := i
-			if c == '0' && j+1 < len(s) && (s[j+1] == 'x' || s[j+1] == 'X') {
-				j += 2
-				for j < len(s) && isHexDigit(s[j]) {
-					j++
-				}
-			} else {
-				for j < len(s) && isDigit(s[j]) {
-					j++
-				}
-			}
-			numStr := s[i:j]
-			// Skip integer suffixes and note if unsigned.
-			isUnsigned := false
-			for j < len(s) && (s[j] == 'u' || s[j] == 'U' || s[j] == 'l' || s[j] == 'L') {
-				if s[j] == 'u' || s[j] == 'U' {
-					isUnsigned = true
-				}
-				j++
-			}
-			// Parse number.
-			base := 0
-			v, err := strconv.ParseInt(numStr, base, 64)
-			if err != nil {
-				// Try unsigned (handles values > INT64_MAX like ULONG_MAX).
-				uv, uerr := strconv.ParseUint(numStr, base, 64)
-				if uerr == nil {
-					v = int64(uv)
-					isUnsigned = true
-				}
-			}
-			toks = append(toks, ppToken{kind: "num", num: v, isUnsigned: isUnsigned})
-			i = j
-			continue
-		}
-
-		// Two-character operators.
-		if i+1 < len(s) {
-			two := s[i : i+2]
-			switch two {
-			case "&&", "||", "==", "!=", "<=", ">=", "<<", ">>":
-				toks = append(toks, ppToken{kind: "op", op: two})
-				i += 2
-				continue
-			}
-		}
-
-		// Single-character operators.
-		switch c {
-		case '?', ':', '(', ')', '!', '~', '+', '-', '*', '/', '%', '&', '|', '^', '<', '>':
-			toks = append(toks, ppToken{kind: "op", op: string(c)})
-		default:
-			// Skip unknown characters (e.g., identifiers already replaced with 0).
-			if !unicode.IsSpace(rune(c)) {
-				// Unknown — skip.
-			}
-		}
-		i++
-	}
-	return toks
-}
-
-// evalPPExpr evaluates a preprocessor constant expression using recursive descent.
-func evalPPExpr(toks []ppToken, pos *int) int64 {
-	return evalTernary(toks, pos)
-}
-
-func peekOp(toks []ppToken, pos *int, op string) bool {
-	if *pos < len(toks) && toks[*pos].kind == "op" && toks[*pos].op == op {
-		return true
-	}
-	return false
-}
-
-func consumeOp(toks []ppToken, pos *int, op string) bool {
-	if peekOp(toks, pos, op) {
-		*pos++
-		return true
-	}
-	return false
-}
-
-func evalTernary(toks []ppToken, pos *int) int64 {
-	cond := evalOr(toks, pos)
-	if consumeOp(toks, pos, "?") {
-		then := evalTernary(toks, pos)
-		consumeOp(toks, pos, ":")
-		els := evalTernary(toks, pos)
-		if cond != 0 {
-			return then
-		}
-		return els
-	}
-	return cond
-}
-
-func evalOr(toks []ppToken, pos *int) int64 {
-	lhs := evalAnd(toks, pos)
-	for consumeOp(toks, pos, "||") {
-		rhs := evalAnd(toks, pos)
-		if lhs != 0 || rhs != 0 {
-			lhs = 1
-		} else {
-			lhs = 0
-		}
-	}
-	return lhs
-}
-
-func evalAnd(toks []ppToken, pos *int) int64 {
-	lhs := evalBitOr(toks, pos)
-	for consumeOp(toks, pos, "&&") {
-		rhs := evalBitOr(toks, pos)
-		if lhs != 0 && rhs != 0 {
-			lhs = 1
-		} else {
-			lhs = 0
-		}
-	}
-	return lhs
-}
-
-func evalBitOr(toks []ppToken, pos *int) int64 {
-	lhs := evalBitXor(toks, pos)
-	for peekOp(toks, pos, "|") {
-		*pos++
-		rhs := evalBitXor(toks, pos)
-		lhs = lhs | rhs
-	}
-	return lhs
-}
-
-func evalBitXor(toks []ppToken, pos *int) int64 {
-	lhs := evalBitAnd(toks, pos)
-	for consumeOp(toks, pos, "^") {
-		rhs := evalBitAnd(toks, pos)
-		lhs = lhs ^ rhs
-	}
-	return lhs
-}
-
-func evalBitAnd(toks []ppToken, pos *int) int64 {
-	lhs := evalEquality(toks, pos)
-	for peekOp(toks, pos, "&") {
-		*pos++
-		rhs := evalEquality(toks, pos)
-		lhs = lhs & rhs
-	}
-	return lhs
-}
-
-func evalEquality(toks []ppToken, pos *int) int64 {
-	lhs, lhsU := evalRelationalU(toks, pos)
-	for {
-		if consumeOp(toks, pos, "==") {
-			rhs, rhsU := evalRelationalU(toks, pos)
-			var eq bool
-			if lhsU || rhsU {
-				eq = uint64(lhs) == uint64(rhs)
-			} else {
-				eq = lhs == rhs
-			}
-			if eq {
-				lhs = 1
-			} else {
-				lhs = 0
-			}
-			lhsU = false
-		} else if consumeOp(toks, pos, "!=") {
-			rhs, rhsU := evalRelationalU(toks, pos)
-			var ne bool
-			if lhsU || rhsU {
-				ne = uint64(lhs) != uint64(rhs)
-			} else {
-				ne = lhs != rhs
-			}
-			if ne {
-				lhs = 1
-			} else {
-				lhs = 0
-			}
-			lhsU = false
-		} else {
-			break
-		}
-	}
-	_ = lhsU
-	return lhs
-}
-
-// evalRelationalU returns (value, isUnsigned) for use by evalEquality.
-func evalRelationalU(toks []ppToken, pos *int) (int64, bool) {
-	lhs, lhsU := evalShiftU(toks, pos)
-	for {
-		if consumeOp(toks, pos, "<=") {
-			rhs, rhsU := evalShiftU(toks, pos)
-			u := lhsU || rhsU
-			var ok bool
-			if u {
-				ok = uint64(lhs) <= uint64(rhs)
-			} else {
-				ok = lhs <= rhs
-			}
-			if ok {
-				lhs = 1
-			} else {
-				lhs = 0
-			}
-			lhsU = false
-		} else if consumeOp(toks, pos, ">=") {
-			rhs, rhsU := evalShiftU(toks, pos)
-			u := lhsU || rhsU
-			var ok bool
-			if u {
-				ok = uint64(lhs) >= uint64(rhs)
-			} else {
-				ok = lhs >= rhs
-			}
-			if ok {
-				lhs = 1
-			} else {
-				lhs = 0
-			}
-			lhsU = false
-		} else if peekOp(toks, pos, "<") {
-			*pos++
-			rhs, rhsU := evalShiftU(toks, pos)
-			u := lhsU || rhsU
-			var ok bool
-			if u {
-				ok = uint64(lhs) < uint64(rhs)
-			} else {
-				ok = lhs < rhs
-			}
-			if ok {
-				lhs = 1
-			} else {
-				lhs = 0
-			}
-			lhsU = false
-		} else if peekOp(toks, pos, ">") {
-			*pos++
-			rhs, rhsU := evalShiftU(toks, pos)
-			u := lhsU || rhsU
-			var ok bool
-			if u {
-				ok = uint64(lhs) > uint64(rhs)
-			} else {
-				ok = lhs > rhs
-			}
-			if ok {
-				lhs = 1
-			} else {
-				lhs = 0
-			}
-			lhsU = false
-		} else {
-			break
-		}
-	}
-	return lhs, lhsU
-}
-
-func evalRelational(toks []ppToken, pos *int) int64 {
-	v, _ := evalRelationalU(toks, pos)
-	return v
-}
-
-func evalShiftU(toks []ppToken, pos *int) (int64, bool) {
-	lhs, lhsU := evalAddSubU(toks, pos)
-	for {
-		if consumeOp(toks, pos, "<<") {
-			rhs, _ := evalAddSubU(toks, pos)
-			lhs = lhs << uint(rhs)
-		} else if consumeOp(toks, pos, ">>") {
-			rhs, _ := evalAddSubU(toks, pos)
-			if lhsU {
-				lhs = int64(uint64(lhs) >> uint(rhs))
-			} else {
-				lhs = lhs >> uint(rhs)
-			}
-		} else {
-			break
-		}
-	}
-	return lhs, lhsU
-}
-
-func evalShift(toks []ppToken, pos *int) int64 {
-	v, _ := evalShiftU(toks, pos)
-	return v
-}
-
-func evalAddSubU(toks []ppToken, pos *int) (int64, bool) {
-	lhs, lhsU := evalMulDivU(toks, pos)
-	for {
-		if peekOp(toks, pos, "+") {
-			*pos++
-			rhs, rhsU := evalMulDivU(toks, pos)
-			lhs = lhs + rhs
-			lhsU = lhsU || rhsU
-		} else if peekOp(toks, pos, "-") {
-			*pos++
-			rhs, rhsU := evalMulDivU(toks, pos)
-			lhs = lhs - rhs
-			lhsU = lhsU || rhsU
-		} else {
-			break
-		}
-	}
-	return lhs, lhsU
-}
-
-func evalAddSub(toks []ppToken, pos *int) int64 {
-	v, _ := evalAddSubU(toks, pos)
-	return v
-}
-
-func evalMulDivU(toks []ppToken, pos *int) (int64, bool) {
-	lhs, lhsU := evalUnaryU(toks, pos)
-	for {
-		if peekOp(toks, pos, "*") {
-			*pos++
-			rhs, rhsU := evalUnaryU(toks, pos)
-			lhs = lhs * rhs
-			lhsU = lhsU || rhsU
-		} else if peekOp(toks, pos, "/") {
-			*pos++
-			rhs, rhsU := evalUnaryU(toks, pos)
-			if rhs == 0 {
-				lhs = 0 // division by zero: return 0
-			} else if lhsU || rhsU {
-				lhs = int64(uint64(lhs) / uint64(rhs))
-			} else {
-				lhs = lhs / rhs
-			}
-			lhsU = lhsU || rhsU
-		} else if peekOp(toks, pos, "%") {
-			*pos++
-			rhs, rhsU := evalUnaryU(toks, pos)
-			if rhs == 0 {
-				lhs = 0 // modulo by zero: return 0
-			} else if lhsU || rhsU {
-				lhs = int64(uint64(lhs) % uint64(rhs))
-			} else {
-				lhs = lhs % rhs
-			}
-			lhsU = lhsU || rhsU
-		} else {
-			break
-		}
-	}
-	return lhs, lhsU
-}
-
-func evalMulDiv(toks []ppToken, pos *int) int64 {
-	v, _ := evalMulDivU(toks, pos)
-	return v
-}
-
-func evalUnaryU(toks []ppToken, pos *int) (int64, bool) {
-	if consumeOp(toks, pos, "!") {
-		v, _ := evalUnaryU(toks, pos)
-		if v == 0 {
-			return 1, false
-		}
-		return 0, false
-	}
-	if consumeOp(toks, pos, "~") {
-		v, u := evalUnaryU(toks, pos)
-		return ^v, u
-	}
-	if peekOp(toks, pos, "-") {
-		*pos++
-		v, u := evalUnaryU(toks, pos)
-		return -v, u
-	}
-	if peekOp(toks, pos, "+") {
-		*pos++
-		return evalUnaryU(toks, pos)
-	}
-	return evalPrimaryU(toks, pos)
-}
-
-func evalUnary(toks []ppToken, pos *int) int64 {
-	v, _ := evalUnaryU(toks, pos)
-	return v
-}
-
-func evalPrimaryU(toks []ppToken, pos *int) (int64, bool) {
-	if *pos >= len(toks) {
-		return 0, false
-	}
-	tok := toks[*pos]
-	if tok.kind == "num" {
-		*pos++
-		return tok.num, tok.isUnsigned
-	}
-	if tok.kind == "op" && tok.op == "(" {
-		*pos++ // consume '('
-		val := evalTernary(toks, pos)
-		consumeOp(toks, pos, ")")
-		return val, false
-	}
-	return 0, false
-}
-
-func evalPrimary(toks []ppToken, pos *int) int64 {
-	v, _ := evalPrimaryU(toks, pos)
-	return v
-}
-
-// ── utility functions ────────────────────────────────────────────────────────
 
 // fileExists reports whether the named path exists.
 func fileExists(name string) bool {
