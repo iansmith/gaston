@@ -4,56 +4,21 @@ package main
 
 import "strings"
 
-// TypeName describes a C type-name (C11 §6.7.7) as used by casts, sizeof,
-// _Alignof, compound literals and va_arg: a base type, an optional pointer
-// chain, and optional array dimensions.
+// TypeName is a C type-name (C11 §6.7.7) as used by casts, sizeof, _Alignof,
+// compound literals and va_arg.
 type TypeName struct {
-	Base   *CType
-	Ptr    *CType  // gd_pointer chain between the base type and the arrays
-	Dims   []int   // array dimensions, outermost first; empty for a non-array
-	Sized  bool    // false for "T[]": the size comes from the initializer
-	Count  *Node   // product of the bounds that are not constant, which are 1 in Dims
-	IsFunc bool    // pointer to function returning Base with the Ptr chain
-	Outer  *CType  // for IsFunc: the "(*)", "(**)" chain
-	Params []*Node // for IsFunc: the function's parameters
-}
-
-func (tn *TypeName) withBase(base *CType) *TypeName {
-	tn.Base = base
-	return tn
-}
-
-// wrapPtrChain applies the pointer chain built by gd_pointer to base.
-func wrapPtrChain(base, chain *CType) *CType {
-	for p := chain; p != nil; p = p.Pointee {
-		base = ptrCType(base)
-	}
-	return base
-}
-
-// elem returns the type with array dimensions stripped.
-func (tn *TypeName) elem() *CType {
-	base := wrapPtrChain(tn.Base, tn.Ptr)
-	if tn.IsFunc {
-		// "(*)" is the function pointer itself; each further '*' adds a level.
-		return wrapPtrChain(funcPtrCType(base, tn.Params), tn.Outer.Pointee)
-	}
-	return base
-}
-
-// ctype returns the named type.
-func (tn *TypeName) ctype() *CType {
-	ct := tn.elem()
-	for i := len(tn.Dims) - 1; i >= 0; i-- {
-		ct = arrayCType(ct, tn.Dims[i])
-	}
-	return ct
+	CT    *CType
+	Count *Node // product of the bounds that are not constant, which are 1 in CT
 }
 
 // node returns a node of the given kind carrying the type, in the same field
 // layout a KindVarDecl uses.
 func (tn *TypeName) node(kind NodeKind) *Node {
-	return ctNode(kind, tn.ctype(), "")
+	ct := tn.CT
+	if ct.Kind == TypeIntArray && ct.Len < 0 {
+		ct = arrayCType(ct.Pointee, 0) // the size comes from the initializer
+	}
+	return ctNode(kind, ct, "")
 }
 
 // sizeofNode builds sizeof(T).
@@ -105,13 +70,6 @@ func designatedEntry(designators []*Node, init *Node) *Node {
 		init = designators[i]
 	}
 	return init
-}
-
-// bitFieldNode builds the declaration of a bit-field.
-func bitFieldNode(ct *CType, name string, width int) *Node {
-	n := ctNode(KindVarDecl, ct, name)
-	n.BitWidth, n.UnsignedBits = width, ct.UnsignedEnum
-	return n
 }
 
 // emptyAsmNode lowers an asm statement whose template is empty. Each operand is

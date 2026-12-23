@@ -1,7 +1,5 @@
 package main
 
-import "fmt"
-
 // Constant expressions fold while parsing, because array bounds, enumerators
 // and bit-field widths are needed right away. The lexer therefore keeps a
 // symbol table of the declarations seen so far (l.sym), scoped like typedef
@@ -40,53 +38,6 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 	return int(v.ival), ""
 }
 
-// arrayBound stores the bound n in d: a constant makes an array, anything
-// else a variable length array.
-func (l *lexer) arrayBound(d *Declarator, n *Node) *Declarator {
-	d.IsArray = true
-	v, ok := l.tryConstInt(n)
-	switch {
-	case ok && v < 0:
-		l.Error(fmt.Sprintf("size of array '%s' is negative", d.Name))
-	case ok:
-		d.ArraySize = v
-	case l.atFileScope():
-		d.ArraySize = l.constIntExpr(n) // reports the error
-	default:
-		d.IsVLA, d.VLAExpr = true, n
-	}
-	return d
-}
-
-// checkVLA reports what a variable length array cannot have.
-func (l *lexer) checkVLA(ds *DeclSpec, d *Declarator) {
-	switch {
-	case d.IsVLA && (ds.IsStatic || ds.IsExtern):
-		l.Error(fmt.Sprintf("size of static array '%s' is not constant", d.Name))
-	case d.IsVLA && d.Init != nil:
-		l.Error(fmt.Sprintf("variable length array '%s' cannot be initialized", d.Name))
-	}
-}
-
-// typeNameBound adds the array bound n to tn.
-func (l *lexer) typeNameBound(tn *TypeName, n *Node) *TypeName {
-	v, ok := l.tryConstInt(n)
-	switch {
-	case ok && v < 0:
-		l.Error("size of array type is negative")
-	case !ok && l.atFileScope():
-		v = l.constIntExpr(n) // reports the error
-	case !ok:
-		v = 1
-		if tn.Count != nil {
-			n = binNode("*", tn.Count, n)
-		}
-		tn.Count = n
-	}
-	tn.Dims = append(tn.Dims, v)
-	return tn
-}
-
 // fixedType rejects variable length array types where only sizeof allows them.
 func (l *lexer) fixedType(tn *TypeName) *TypeName {
 	if tn.Count != nil {
@@ -120,8 +71,8 @@ func (l *lexer) noteDecls(decls []*Node) []*Node {
 	return decls
 }
 
-// noteParams makes the parameters known in the body of a function definition.
-// It is called at the start of every block.
+// noteParams, called at the start of every block, makes the parameters known in
+// the body of a function definition.
 func (l *lexer) noteParams() {
 	if len(l.scope.scopes) == 2 {
 		l.noteDecls(l.params)

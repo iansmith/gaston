@@ -235,8 +235,8 @@ func alignUp(n, a int) int {
 
 // buildStructDef lays out a struct or union following AAPCS64: members at
 // their natural alignment, bit-fields packed into containers of their declared
-// type without straddling one, the size rounded up to the alignment. Inline
-// member types are registered in defs.
+// type without straddling one, the size rounded up to the alignment. The types
+// of all members are already in defs.
 func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *StructDef {
 	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked, Align: 1}
 	pos, bit := 0, 0 // next free bit: bit 0-7 of byte pos
@@ -247,20 +247,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 	}
 
 	for _, child := range n.Children {
-		if child.Kind == KindStructDef {
-			if inner := buildStructDef(child, errs, defs); inner != nil {
-				defs[child.Name] = inner
-			}
-			continue
-		}
-		if child.Type == TypeStruct && len(child.Children) > 0 {
-			// Member whose struct type is defined inline.
-			def := &Node{Kind: KindStructDef, Name: child.StructTag, Children: child.Children,
-				IsUnion: child.IsUnion, IsPacked: child.IsPacked}
-			if inner := buildStructDef(def, errs, defs); inner != nil {
-				defs[child.StructTag] = inner
-			}
-		}
+		packed := sd.IsPacked || child.IsPacked
 		if sd.IsUnion {
 			pos, bit = 0, 0
 		}
@@ -285,7 +272,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				continue
 			}
 			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: child.BitWidth, UnsignedBits: child.UnsignedBits}
-			if sd.IsPacked {
+			if packed {
 				f.ByteOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
 			} else {
@@ -326,7 +313,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			fail(child.Name, err)
 			continue
 		}
-		if sd.IsPacked {
+		if packed {
 			align = 1
 		}
 		if child.Align > align {

@@ -1,0 +1,207 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// muslDeclRunTests cover declarations. They are compiled, linked against the
+// libc archive and run; the expected output in testdata/<name>.want was
+// produced by gcc from the same source.
+var muslDeclRunTests = []string{
+	"decl_specifiers",
+	"decl_members",
+	"decl_params",
+	"decl_lists",
+	"decl_typedefs",
+	"decl_arrays",
+	"decl_layout",
+}
+
+func TestMuslDeclRun(t *testing.T) {
+	requireProgRunner(t)
+	libPath := buildLibgastonc(t)
+	for _, name := range muslDeclRunTests {
+		t.Run(name, func(t *testing.T) {
+			want, err := os.ReadFile("testdata/" + name + ".want")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			obj, bin := filepath.Join(dir, "t.o"), filepath.Join(dir, "t")
+			if err := compileObjPath("testdata/"+name+".c", obj, nil); err != nil {
+				t.Fatalf("compile: %v", err)
+			}
+			if err := link(bin, []string{obj, libPath}); err != nil {
+				t.Fatalf("link: %v", err)
+			}
+			out, err := progCmd(bin).Output()
+			if err != nil {
+				if ee, ok := err.(*exec.ExitError); ok {
+					t.Fatalf("run failed (exit %d), stdout:\n%s", ee.ExitCode(), out)
+				}
+				t.Fatalf("run: %v", err)
+			}
+			if string(out) != string(want) {
+				t.Errorf("output mismatch:\n--- got\n%s--- want (gcc)\n%s", out, want)
+			}
+		})
+	}
+}
+
+// compileDiags compiles src and returns everything the compiler reported, or
+// "" if it was accepted.
+func compileDiags(t *testing.T, src string) string {
+	t.Helper()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "t.c")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Syntax errors go to stderr as they are found.
+	log, err := os.Create(filepath.Join(dir, "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	saved := os.Stderr
+	os.Stderr = log
+	cerr := compileObjPath(file, filepath.Join(dir, "t.o"), nil)
+	os.Stderr = saved
+	if cerr == nil {
+		return ""
+	}
+	diags, err := os.ReadFile(log.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(diags) + cerr.Error()
+}
+
+type rejectedProgram struct{ src, want string }
+
+func checkRejected(t *testing.T, programs []rejectedProgram) {
+	t.Helper()
+	for _, p := range programs {
+		got := compileDiags(t, p.src)
+		if got == "" {
+			t.Errorf("accepted: %s", p.src)
+		} else if !strings.Contains(got, p.want) {
+			t.Errorf("%s\ngot  %s\nwant %s", p.src, got, p.want)
+		}
+	}
+}
+
+func checkAccepted(t *testing.T, programs []string) {
+	t.Helper()
+	for _, src := range programs {
+		if got := compileDiags(t, src); got != "" {
+			t.Errorf("rejected: %s\n%s", src, got)
+		}
+	}
+}
+
+// TestMuslDeclErrors: gcc -std=c11 -pedantic-errors rejects each of these.
+func TestMuslDeclErrors(t *testing.T) {
+	checkRejected(t, []rejectedProgram{
+		// array bounds
+		{"int a[-1];", "size of array 'a' is negative"},
+		{"typedef char check[sizeof(int) == 5 ? 1 : -1];", "size of array 'check' is negative"},
+		{"struct s { int a[1-2]; };", "size of array 'a' is negative"},
+		{"int f(void) { return sizeof(int[-2]); }", "size of array type name is negative"},
+		{"int a[2][];", "elements of incomplete type"},
+		{"int f(int a[][]);", "elements of incomplete type"},
+		{"int a[static 3];", "outside a parameter"},
+		{"int g(int n) { int a[n] = {1}; return 0; }", "cannot be initialized"},
+		{"int g(int n) { static int a[n]; return 0; }", "is not constant"},
+		// members
+		{"struct s { char a; int a; };", "duplicate member 'a'"},
+		{"struct s { int x, *x; };", "duplicate member 'x'"},
+		{"struct s { int x; union { int y; int x; }; };", "duplicate member 'x'"},
+		{"union u { int a; struct { int b, a; }; };", "duplicate member 'a'"},
+		{"struct s { int a[]; int b; };", "not at the end"},
+		{"struct s { int a[]; };", "without other members"},
+		{"struct s { int f(int); };", "it is a function type"},
+		{"struct s { int b : 33; };", "exceeds its type"},
+		{"struct s { int b : -1; };", "negative width"},
+		{"struct s { int b : 0; };", "zero width"},
+		{"struct s { float b : 3; };", "invalid type"},
+		{"struct s { int x; }; struct s { int y; };", "redefinition of struct or union 's'"},
+		// incomplete types
+		{"struct s; struct t { struct s m; };", "member 'm' has incomplete type"},
+		{"struct t { struct t m; };", "member 'm' has incomplete type"},
+		{"struct s { void v; };", "it is void"},
+		{"struct s; struct s v;", "variable 'v' has incomplete type"},
+		{"struct s; int g(void) { struct s x; return 0; }", "variable 'x' has incomplete type"},
+		{"struct s; int g(void) { return sizeof(struct s); }", "sizeof of an incomplete type"},
+		{"struct s; extern struct s v[2];", "elements of incomplete type"},
+		{"struct s; int f(struct s x) { return 0; }", "parameter 'x' has incomplete type"},
+		{"struct s; struct s f(void) { }", "returns an incomplete type"},
+		{"int g(void) { int a[]; return 0; }", "the array size is missing"},
+		{"void v;", "it is void"},
+		// derivations
+		{"int f(void)[3];", "function returning a function or an array"},
+		{"int f(void)(int);", "function returning a function or an array"},
+		{"int a[3](void);", "array of functions"},
+		{"int f(void, int);", "parameter has type void"},
+		{"int (*p)(int) { return 0; }", "not declared as a function"},
+		{"typedef int f_t(void); f_t f { return 0; }", "not declared as a function"},
+		// specifiers
+		{"long char c;", "invalid combination"},
+		{"unsigned signed x;", "invalid combination"},
+		{"short long x;", "invalid combination"},
+		{"long long long x;", "invalid combination"},
+		{"int int x;", "invalid combination"},
+		{"unsigned float x;", "invalid combination"},
+		{"long float x;", "invalid combination"},
+		{"signed double x;", "invalid combination"},
+		{"int struct s { int x; } v;", "two or more data types"},
+		{"static x;", "has no type"},
+		{"int f(static int x);", "storage class specified for a parameter"},
+		{"foo_t *g(void);", "syntax error"},
+		// typedefs
+		{"typedef int t = 3;", "typedef 't' is initialized"},
+		{"typedef int t; typedef long t;", "conflicting types for typedef 't'"},
+		{"typedef int t; long t;", "different kind of symbol"},
+		{"enum { A,, B };", "syntax error"},
+	})
+}
+
+// TestMuslDeclAccepted: valid programs that are easily taken for one of the
+// above, or where a typedef name is hidden by the name being declared.
+func TestMuslDeclAccepted(t *testing.T) {
+	checkAccepted(t, []string{
+		"struct s; struct s v; struct s { int x; };",
+		"struct s; extern struct s v; int f(struct s); struct s g(void); int h(struct s *p) { return p == 0; }",
+		"int a[]; extern int x[]; int x[3]; int f(void) { return sizeof x; }",
+		"int a[][2] = {{1}, {2}};",
+		"struct t { struct t *m; } v;",
+		"struct s { int : 0; int c;; };",
+		"struct s { int a; _Static_assert(1, \"x\"); };",
+		"struct s { struct t { int x; } a; }; struct t v;",
+		"int f(int a[static 3], int b[const], int n, int c[n], int d[*]);",
+		"typedef struct a *t; struct a { int x; }; typedef struct a *t;",
+		"typedef int T; int f(T T) { return T; }",
+		"typedef int T; int f(T (T)) { return 1; }",
+		"typedef int T; int f(int (T)); int g(void) { return f(0); }",
+		"typedef int T; struct s { T T; }; int f(struct s *s) { return s->T; }",
+		"typedef int T; T (f)(T a) { return a; }",
+		"typedef int T; int f(void) { unsigned T = 3; { typedef char T; T c = 1; return c; } }",
+		"int f(void) { typedef int T; T (*p) = 0; T (q) = 3; return p == 0 ? q : 0; }",
+		"int (*f(int a, ...))(char, ...);",
+		"int f(), g(void); int g(void) { return f(1, 2); } int f(int a, int b) { return a + b; }",
+		"struct s { int n; } __attribute__((packed)) a, b;",
+		"struct s; struct s { __const__ int a; } __attribute__((__aligned__(8))) const x[2];",
+		"typedef struct __file FILE; typedef __FILE FILE;",
+		"static __attribute__((aligned(8))) const char c[3]; int a __attribute__((aligned(16))), b;",
+		"int f(void) { return _Generic((char *)0, char *: 1, int: 2, default: 3); }",
+		// A type may be defined anywhere in an expression or statement.
+		"int f(int n) { if (n) return sizeof(struct { int a, b; }); else return ((struct { int a; }){7}).a; }",
+		"int f(void) { for (struct { int i; } s = {0}; s.i < 3; s.i++) ; return 0; }",
+		"int f(int n) { switch (n) { case sizeof(struct { int i; }): ; } return 0; }",
+		"int f(int n) { switch (n) { case 1: { enum { Q = 4 } q = Q; return q; } default: return sizeof(enum { R = 2 }) + R; } }",
+	})
+}

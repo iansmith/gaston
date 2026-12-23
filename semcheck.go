@@ -14,7 +14,7 @@ type FuncSig struct {
 	Params          []TypeKind
 	ParamPointees   []*CType // per-param pointee CType (nil for non-pointer params); len == len(Params)
 	ParamStructTags []string // per-param struct tag ("" for non-struct params)
-	NoProto         bool     // implicitly declared: parameter types unknown
+	NoProto         bool     // implicitly declared or f(): parameter types unknown
 	IsExtern        bool     // true for extern function declarations (no body)
 	IsStatic        bool     // true for static (file-scope) or static-inline functions
 	IsVariadic      bool     // true for variadic functions (last param is "...")
@@ -339,11 +339,6 @@ func semCheck(prog *Node, requireMain bool) error {
 					errs = append(errs, err.Error())
 				}
 			} else {
-				if decl.Type == TypeStruct {
-					if _, ok := st.structDefs[decl.StructTag]; !ok {
-						errs = append(errs, fmt.Sprintf("undefined struct '%s'", decl.StructTag))
-					}
-				}
 				if err := st.declareGlobalFull(decl); err != nil {
 					errs = append(errs, err.Error())
 				} else {
@@ -369,7 +364,7 @@ func semCheck(prog *Node, requireMain bool) error {
 
 func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	if n.IsExtern {
-		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag}
+		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto}
 		for _, p := range n.Children {
 			if p.Name == "..." {
 				sig.IsVariadic = true
@@ -387,7 +382,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	}
 
 	nparams := len(n.Children) - 1 // last child is the body
-	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic}
+	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, NoProto: n.NoProto}
 	for i := 0; i < nparams; i++ {
 		p := n.Children[i]
 		if p.Name == "..." {
@@ -1028,10 +1023,10 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return matchedType
 
 	case KindVAArg:
-		// va_arg(ap, type): the result type is already recorded by the grammar.
+		// va_arg(ap, type): the result type is recorded by the grammar.
+		resolveTypeof(n, st, errs)
 		checkExpr(n.Children[0], st, errs)
 		checkVAArg(n.Children[0], errs)
-		// n.Type and n.Pointee are already set by the grammar rule; just return.
 		return n.Type
 
 	case KindCast:
