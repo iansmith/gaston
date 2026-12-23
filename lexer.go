@@ -24,6 +24,7 @@ type lexer struct {
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
+	sawComplex        bool              // see rejectComplex
 	usedFuncNames     []string          // the funcNames it uses
 	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names
@@ -335,13 +336,6 @@ var skipWords = map[string]bool{
 	"__noinline__":      true,
 	"__noinline":        true,
 	"__extension__":     true,
-	// C99 complex-type qualifier (GAST-25) — no real complex arithmetic yet;
-	// drop to the base real type, same treatment as the other qualifiers
-	// above. "complex" (the <complex.h> macro alias) needs no separate
-	// entry here: any complex.h that defines "#define complex _Complex"
-	// (real musl/glibc headers, and gaston's own builtin stub in
-	// preproc.go) expands it before the lexer ever sees it.
-	"_Complex": true,
 	// C++ linkage block delimiters — expand to nothing in C mode.
 	"__BEGIN_DECLS": true,
 	"__END_DECLS":   true,
@@ -384,6 +378,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 	bits := 64
 	lval.kind = TypeDouble
+	l.imaginarySuffix()
 	if l.pos < len(l.src) {
 		switch l.src[l.pos] {
 		case 'f', 'F':
@@ -395,6 +390,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			l.pos++
 		}
 	}
+	l.imaginarySuffix()
 	v, err := strconv.ParseFloat(l.src[start:end], bits)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
@@ -408,6 +404,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 // consumes the suffix and determines the type (C11 §6.4.4.1p5).
 func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	unsigned, long := false, false
+	l.imaginarySuffix()
 	for ; l.pos < len(l.src); l.pos++ {
 		c := l.src[l.pos] | 0x20
 		if c == 'u' {
@@ -418,6 +415,7 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 			break
 		}
 	}
+	l.imaginarySuffix()
 	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
 	if err != nil {
 		l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:end]))
@@ -601,6 +599,10 @@ scan:
 				l.sawRegister = true
 			}
 			return l.lex(lval) // re-enter to skip whitespace and get next token
+		}
+		if complexWords[word] {
+			l.rejectComplex(word)
+			return l.lex(lval)
 		}
 		if word == "__thread" || word == "_Thread_local" {
 			l.threadSpecifier(word)

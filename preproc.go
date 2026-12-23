@@ -543,12 +543,7 @@ struct lconv *localeconv(void);
 #endif
 `,
 	"complex.h": `
-/* gaston stub <complex.h> — _Complex is not supported.
-   Defining __STDC_NO_COMPLEX__ causes conforming code to skip complex
-   declarations; the empty guard here prevents parse errors if this header
-   is included anyway. "complex" is the standard macro alias for
-   "_Complex" (C99 7.3.1p1) — define it here too, so code spelling it
-   either way gets the same no-panic qualifier treatment (GAST-25). */
+/* gaston built-in <complex.h>: _Complex is not supported, see complex.go */
 #ifndef _COMPLEX_H
 #define _COMPLEX_H
 #define complex _Complex
@@ -1978,7 +1973,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* ── Complex / imaginary types not supported ─────────────────────────── */
 /* C11 §6.10.8.3: define these to signal no complex/imaginary support.   */
 /* picolibc's build system probes for _Complex; a missing probe causes it */
-/* to skip libm/complex/ entirely. We also provide a stub complex.h.     */
+/* to skip libm/complex/ entirely.                                        */
 #define __STDC_NO_COMPLEX__   1
 #define __STDC_NO_IMAGINARY__ 1
 
