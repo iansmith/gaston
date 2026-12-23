@@ -179,7 +179,8 @@ func buildGroups() []sourceGroup {
 			},
 			defines: []string{"FORMAT_DEFAULT_DOUBLE=1"},
 			skip: map[string]bool{
-				"conv_flt.c": true, // template file #include'd by vfscanf.c
+				"conv_flt.c":     true, // template file #include'd by vfscanf.c
+				"ultoa_invert.c": true, // #include'd by vfprintf.c and others
 				// stdlib's versions round correctly.
 				"strtod.c":   true,
 				"strtof.c":   true,
