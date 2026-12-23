@@ -574,6 +574,7 @@ func TestDriverOptions(t *testing.T) {
 		{"-fPIE", warns, false},
 		{"-fstack-protector-strong", warns, false},
 		{"-fstack-usage", warns, false},
+		{"-fno-rtti", warns, true},
 		{"-fprofile-arcs", warns, false},
 		{"--coverage", warns, false},
 		{"-flto", warns, false},
@@ -668,6 +669,14 @@ func TestDriverIdentity(t *testing.T) {
 	for _, tt := range []struct{ args, want string }{
 		{"-dumpmachine", "aarch64-linux-gnu"}, {"-musl -dumpmachine", "aarch64-linux-musl"},
 		{"-dumpmachine -musl", "aarch64-linux-musl"},
+	} {
+		if got := words(out(strings.Fields(tt.args)...)); got != tt.want {
+			t.Errorf("%q: %q", tt.args, got)
+		}
+	}
+	for _, tt := range []struct{ args, want string }{
+		{"-print-prog-name=ld", "ld"}, {"-print-file-name=libnone.a", "libnone.a"},
+		{"-L. -print-file-name=a.c", "a.c"}, {"-print-multi-os-directory", "."},
 	} {
 		if got := words(out(strings.Fields(tt.args)...)); got != tt.want {
 			t.Errorf("%q: %q", tt.args, got)

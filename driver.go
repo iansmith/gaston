@@ -129,8 +129,12 @@ next:
 			}
 			continue
 		}
+		if strings.HasPrefix(name, "print-prog-name=") || strings.HasPrefix(name, "print-file-name=") {
+			o.query = name
+			continue
+		}
 		switch name {
-		case "dumpversion", "dumpfullversion", "dumpmachine", "print-search-dirs", "print-libgcc-file-name":
+		case "print-multi-os-directory", "print-multi-directory", "print-multiarch", "dumpversion", "dumpfullversion", "dumpmachine", "print-search-dirs", "print-libgcc-file-name":
 			o.query = name
 			continue
 		}

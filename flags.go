@@ -65,6 +65,7 @@ var ignoredF = []struct{ pattern, why string }{
 	{`lto|use-linker-plugin|whole-program|fat-lto-objects`, "objects are ordinary ones, which a later link takes"},
 	{`use-ld=`, "gaston links with its own linker"},
 	{`exceptions`, "no unwind information"},
+	{`(no-)?rtti`, "an option of C++"},
 	{`analyzer`, "there is no analyzer"},
 }
 

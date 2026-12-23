@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 )
@@ -11,10 +13,24 @@ import (
 
 // version is gaston's own, from the revision it was built from.
 func version() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "devel"
+	}
+	if info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return info.Main.Version
 	}
+	for _, s := range info.Settings {
+		if s.Key == "vcs.revision" {
+			return "devel-" + s.Value[:min(len(s.Value), 12)]
+		}
+	}
 	return "devel"
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // gnuVersion is __GNUC__.__GNUC_MINOR__.__GNUC_PATCHLEVEL__.
@@ -47,5 +63,21 @@ func (o *options) answer() {
 		fmt.Println(machine(o.musl))
 	case "print-libgcc-file-name":
 		fmt.Println("")
+	case "print-multi-os-directory", "print-multi-directory":
+		fmt.Println(".") // there is one set of libraries
+	case "print-multiarch":
+		fmt.Println(machine(o.musl))
+	default:
+		// As GCC does, the bare name when there is no file to point at.
+		what, name, _ := strings.Cut(o.query, "=")
+		if what == "print-file-name" {
+			for _, dir := range o.libPaths {
+				if path := filepath.Join(dir, name); fileExists(path) {
+					name = path
+					break
+				}
+			}
+		}
+		fmt.Println(name)
 	}
 }
