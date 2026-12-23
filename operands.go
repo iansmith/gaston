@@ -96,6 +96,13 @@ func checkInteger(n *Node, what string, errs *[]string) {
 // array to size_t.
 const arraySizeOp = "array size"
 
+// checkNotBitField checks the operand n of sizeof or _Alignof (C11 6.5.3.4p1).
+func checkNotBitField(n *Node, op string, errs *[]string) {
+	if n.Kind == KindFieldAccess && n.BitWidth > 0 {
+		*errs = append(*errs, fmt.Sprintf("'%s' applied to bit-field '%s'", op, n.Name))
+	}
+}
+
 // typeClass describes a scalar type in a message.
 func typeClass(t TypeKind) string {
 	switch {

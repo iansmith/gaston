@@ -1003,6 +1003,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child))
 			} else {
 				checkExpr(child, st, errs)
+				checkNotBitField(child, "sizeof", errs)
 				ct = typeOf(child)
 			}
 		} else {
@@ -1025,6 +1026,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		var ct *CType
 		if len(n.Children) > 0 {
 			checkExpr(n.Children[0], st, errs)
+			checkNotBitField(n.Children[0], "_Alignof", errs)
 			ct = typeOf(n.Children[0])
 		} else {
 			ct = typeOf(n)

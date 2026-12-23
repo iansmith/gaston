@@ -19,3 +19,14 @@ func TestArraySizeIsInteger(t *testing.T) {
 		{always, "int x[1.5];", true},
 	})
 }
+
+// TestSizeofBitField: C11 6.5.3.4p1.
+func TestSizeofBitField(t *testing.T) {
+	const bits = "struct { int a : 3, b; } x, *p = &x; "
+	checkSeverities(t, []sevTest{
+		{ok, bits + "l = sizeof x.b + sizeof(p->a + 1) + sizeof(0, p->a) + sizeof(+x.a) + sizeof(x.a = 1) + __alignof__(x.b);", false},
+		{always, bits + "l = sizeof x.a;", false},
+		{always, bits + "l = sizeof(p->a);", false},
+		{always, bits + "l = __alignof__(x.a);", false},
+	})
+}
