@@ -214,9 +214,9 @@ math/fenv PASS
 math/floor PASS
 math/floorf PASS
 math/floorl PASS
-math/fma FAIL
-math/fmaf FAIL
-math/fmal FAIL
+math/fma PASS
+math/fmaf PASS
+math/fmal PASS
 math/fmax PASS
 math/fmaxf PASS
 math/fmaxl PASS

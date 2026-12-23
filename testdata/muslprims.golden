@@ -45,6 +45,130 @@ fesetenv:
 	d51b4422
 	52800000
 	d65f03c0
+== src/math/aarch64/ceil.c
+ceil:
+	1e64c000
+	d65f03c0
+== src/math/aarch64/ceilf.c
+ceilf:
+	1e24c000
+	d65f03c0
+== src/math/aarch64/fabs.c
+fabs:
+	1e60c000
+	d65f03c0
+== src/math/aarch64/fabsf.c
+fabsf:
+	1e20c000
+	d65f03c0
+== src/math/aarch64/floor.c
+floor:
+	1e654000
+	d65f03c0
+== src/math/aarch64/floorf.c
+floorf:
+	1e254000
+	d65f03c0
+== src/math/aarch64/fma.c
+fma:
+	1f410800
+	d65f03c0
+== src/math/aarch64/fmaf.c
+fmaf:
+	1f010800
+	d65f03c0
+== src/math/aarch64/fmax.c
+fmax:
+	1e616800
+	d65f03c0
+== src/math/aarch64/fmaxf.c
+fmaxf:
+	1e216800
+	d65f03c0
+== src/math/aarch64/fmin.c
+fmin:
+	1e617800
+	d65f03c0
+== src/math/aarch64/fminf.c
+fminf:
+	1e217800
+	d65f03c0
+== src/math/aarch64/llrint.c
+llrint:
+	1e674000
+	9e780000
+	d65f03c0
+== src/math/aarch64/llrintf.c
+llrintf:
+	1e274000
+	9e380000
+	d65f03c0
+== src/math/aarch64/llround.c
+llround:
+	9e640000
+	d65f03c0
+== src/math/aarch64/llroundf.c
+llroundf:
+	9e240000
+	d65f03c0
+== src/math/aarch64/lrint.c
+lrint:
+	1e674000
+	9e780000
+	d65f03c0
+== src/math/aarch64/lrintf.c
+lrintf:
+	1e274000
+	9e380000
+	d65f03c0
+== src/math/aarch64/lround.c
+lround:
+	9e640000
+	d65f03c0
+== src/math/aarch64/lroundf.c
+lroundf:
+	9e240000
+	d65f03c0
+== src/math/aarch64/nearbyint.c
+nearbyint:
+	1e67c000
+	d65f03c0
+== src/math/aarch64/nearbyintf.c
+nearbyintf:
+	1e27c000
+	d65f03c0
+== src/math/aarch64/rint.c
+rint:
+	1e674000
+	d65f03c0
+== src/math/aarch64/rintf.c
+rintf:
+	1e274000
+	d65f03c0
+== src/math/aarch64/round.c
+round:
+	1e664000
+	d65f03c0
+== src/math/aarch64/roundf.c
+roundf:
+	1e264000
+	d65f03c0
+== src/math/aarch64/sqrt.c
+sqrt:
+	1e61c000
+	d65f03c0
+== src/math/aarch64/sqrtf.c
+sqrtf:
+	1e21c000
+	d65f03c0
+== src/math/aarch64/trunc.c
+trunc:
+	1e65c000
+	d65f03c0
+== src/math/aarch64/truncf.c
+truncf:
+	1e25c000
+	d65f03c0
 == src/process/aarch64/vfork.s
 vfork:
 	d2801b88

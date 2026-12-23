@@ -150,6 +150,8 @@ func newHybrid(l layout, t *muslTree) (*hybrid, error) {
 		} else if g := t.gastonSource(src); g != "" {
 			u.source = g
 			u.gaston, u.why = gastonObj(g)
+		} else {
+			u.why = "emitted by the linker"
 		}
 		h.units = append(h.units, u)
 	}
