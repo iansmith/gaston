@@ -1931,7 +1931,7 @@ tinycc/104_inline SKIP-REF
 tinycc/105_local_extern PASS
 tinycc/106_versym COMPILE-FAIL
 tinycc/107_stack_safe WRONG-OUTPUT
-tinycc/108_constructor WRONG-OUTPUT
+tinycc/108_constructor LINK-FAIL
 tinycc/109_float_struct_calling PASS
 tinycc/10_pointer PASS
 tinycc/110_average PASS
