@@ -40,7 +40,7 @@ package main
 %token SWITCH CASE DEFAULT
 %token ATTR_PACKED
 %token <ival> ATTR_ALIGNED
-%token <ival> ALIGNAS_SPEC
+%token ALIGNAS
 %token ALIGNOF GENERIC
 %token STATIC_ASSERT
 %token ASM_KW
@@ -176,7 +176,10 @@ specifier
 	| EXTERN              { $$ = func(ds *DeclSpec) { ds.IsExtern = true } }
 	| INLINE_KW           { $$ = func(ds *DeclSpec) { ds.IsInline = true } }
 	| CONST               { $$ = func(ds *DeclSpec) { ds.IsConst = true } }
-	| ALIGNAS_SPEC        { $$ = attrSpecifier(declAttrs{align: $1}) }
+	| ALIGNAS '(' const_int_expr ')'
+		{ $$ = yylex.(*lexer).alignSpecifier($3) }
+	| ALIGNAS '(' type_name ')'
+		{ $$ = yylex.(*lexer).alignSpecifier(yylex.(*lexer).alignOf($3, "_Alignas")) }
 	| type_attribute      { $$ = attrSpecifier($1) }
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }

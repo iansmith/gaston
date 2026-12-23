@@ -242,6 +242,8 @@ var keywords = map[string]int{
 	"default":          DEFAULT,
 	"va_arg":           VA_ARG,
 	"__builtin_va_arg": VA_ARG,
+	"_Alignas":         ALIGNAS,
+	"alignas":          ALIGNAS,
 	"typeof":           TYPEOF,
 	"__typeof":         TYPEOF,
 	"__typeof__":       TYPEOF,
@@ -556,11 +558,6 @@ scan:
 			l.threadSpecifier(word)
 			return l.lex(lval)
 		}
-		// _Alignas(N) / alignas(N) — scan and consume the (N), return ALIGNAS_SPEC.
-		if word == "_Alignas" || word == "alignas" {
-			lval.ival = l.scanAlignasArg()
-			return ALIGNAS_SPEC
-		}
 		// GCC __attribute__((...)) — scan and consume the ((...)) block.
 		// Only the attributes of a struct type become tokens (see attrs.go).
 		if word == "__attribute__" || word == "__attribute" {
@@ -768,35 +765,6 @@ func (l *lexer) Error(s string) {
 		l.firstError = s + ctx
 	}
 	l.errors++
-}
-
-// scanAlignasArg scans the (N) from _Alignas(N) / alignas(N), consuming
-// the parentheses and integer, and returns N.  Returns 0 if the format is
-// not recognized (no-op — silently ignored).
-func (l *lexer) scanAlignasArg() int {
-	// Skip whitespace before '('
-	l.skipSpace()
-	if l.pos >= len(l.src) || l.src[l.pos] != '(' {
-		return 0
-	}
-	l.pos++ // consume '('
-	// Skip whitespace before the integer
-	l.skipSpace()
-	// Read the integer.
-	if l.pos >= len(l.src) || !isDigit(l.src[l.pos]) {
-		return 0
-	}
-	val := 0
-	for l.pos < len(l.src) && isDigit(l.src[l.pos]) {
-		val = val*10 + int(l.src[l.pos]-'0')
-		l.pos++
-	}
-	// Skip whitespace before ')'
-	l.skipSpace()
-	if l.pos < len(l.src) && l.src[l.pos] == ')' {
-		l.pos++ // consume ')'
-	}
-	return val
 }
 
 func isLetter(c byte) bool {

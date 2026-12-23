@@ -14,6 +14,7 @@ import (
 // AArch64 Linux (gcc -w -O0).
 var intSemanticsTests = []string{
 	"alias_uninitialized",
+	"alignas_operand",
 	"asm_labels",
 	"asm_ties",
 	"builtin_types",
