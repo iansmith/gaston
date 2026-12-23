@@ -356,6 +356,9 @@ func semCheck(prog *Node, requireMain bool) error {
 	if requireMain && st.funcs["main"] == nil {
 		errs = append(errs, "no 'main' function defined")
 	}
+	if len(errs) == 0 {
+		checkValues(prog, &errs)
+	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "\n"))
 	}

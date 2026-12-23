@@ -205,3 +205,63 @@ func TestMuslDeclAccepted(t *testing.T) {
 		"int f(int n) { switch (n) { case 1: { enum { Q = 4 } q = Q; return q; } default: return sizeof(enum { R = 2 }) + R; } }",
 	})
 }
+
+// TestStructAndVoidValues: a struct or void value is not converted to a scalar
+// or to another struct type. gcc rejects each program of the first list.
+func TestStructAndVoidValues(t *testing.T) {
+	const decls = "struct s { int x; } v; struct t { int x; } w; union u { int i; } u; void f(void); int g(int); int h(struct s);\n"
+	var rejected []rejectedProgram
+	for _, p := range []rejectedProgram{
+		{"int a = v; return a;", "initializer of 'a'"},
+		{"int *a = v; return *a;", "initializer of 'a'"},
+		{"int a = u; return a;", "initializer of 'a'"},
+		{"int a[1] = {v}; return a[0];", "scalar initialized from a struct"},
+		{"struct t a = v; return a.x;", "struct 'a' cannot have"},
+		{"int a; a = v; return a;", "assignment"},
+		{"v = w; return 0;", "different struct type"},
+		{"v = 3; return 0;", "non-struct value to a struct"},
+		{"return v;", "return value"},
+		{"return g(v);", "argument 1"},
+		{"return h(3);", "argument 1"},
+		{"return h(w);", "argument 1"},
+		{"int (*p)(int) = g; return p(v);", "argument 1"},
+		{"return (int)v;", "operand of a cast"},
+		{"return v + 1;", "operand of +"},
+		{"return -v;", "operand of -"},
+		{"return !v;", "operand of !"},
+		{"return v && 1;", "operand of &&"},
+		{"return v == v;", "operand of =="},
+		{"v++; return 0;", "operand of ++"},
+		{"int a = 0; a += v; return a;", "operand of +="},
+		{"if (v) return 1; return 0;", "controlling expression"},
+		{"while (v) ; return 0;", "controlling expression"},
+		{"do ; while (v); return 0;", "controlling expression"},
+		{"for (; v; ) ; return 0;", "controlling expression"},
+		{"switch (v) { default: return 0; }", "controlling expression"},
+		{"return v ? 1 : 2;", "condition"},
+		{"int a = f(); return a;", "void cannot be converted"},
+		{"int a; a = f(); return a;", "void cannot be converted"},
+		{"return g(f());", "void cannot be converted"},
+		{"return f() + 1;", "is void"},
+		{"if (f()) return 1; return 0;", "is void"},
+		{"return f();", "void cannot be converted"},
+	} {
+		rejected = append(rejected, rejectedProgram{decls + "int k(void) { " + p.src + " }", p.want})
+	}
+	rejected = append(rejected, rejectedProgram{decls + "struct s k(void) { return 1; }", "return value"})
+	checkRejected(t, rejected)
+
+	var accepted []string
+	for _, body := range []string{
+		"struct s a = v, b; b = a = v; return h(b) + h((v, a));",
+		"(void)v; (void)f(); f(); v; return 0;",
+		"int c = 1; c ? f() : (void)0; for (f(); c; f()) c = 0; return c;",
+		"struct s a = g(1) ? v : v; return (f(), a).x;",
+		"struct s *p = &v; return (*p).x + p[0].x + h(*p) + sizeof v;",
+		"int (*p)(struct s) = h; return p(v) + (*p)(v);",
+	} {
+		accepted = append(accepted, decls+"int k(void) { "+body+" }")
+	}
+	accepted = append(accepted, decls+"void k(void) { return f(); }", decls+"struct s k(void) { return v; }")
+	checkAccepted(t, accepted)
+}
