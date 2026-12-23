@@ -189,6 +189,7 @@ func buildGroups() []sourceGroup {
 				"posixiob.c": {"POSIX_IO"},
 				// tinystdio's stdio.h has no L_tmpnam; 8 holds "TXXXXXX".
 				"tmpnam.c":   {"L_tmpnam=8"},
+				"vfprintf.c": {"_WANT_IO_C99_FORMATS=1"},
 				"vfscanf.c":  {"_WANT_IO_C99_FORMATS=1"},
 				"vfscanff.c": {"_WANT_IO_C99_FORMATS=1"},
 			},
