@@ -23,6 +23,7 @@ var intSemanticsTests = []string{
 	"auto_type",
 	"builtin_assume_aligned",
 	"builtin_bits_const",
+	"builtin_constant_p_table",
 	"builtin_expect",
 	"builtin_object_size",
 	"builtin_overflow_typed",
