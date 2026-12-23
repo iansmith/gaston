@@ -235,8 +235,8 @@ const (
 	KindIteration    // while (cond) body
 	KindFor          // for (init; cond; post) body — Children: [init|nil, cond|nil, post|nil, body]
 	KindDoWhile      // do body while (cond); — Children: [body, cond]
-	KindSwitch       // switch (expr) { cases } — Children: [expr, case1, case2, ...]
-	KindCase         // case expr: stmts — Val=-1 for default; Children[0]=expr (if not default), rest=stmts
+	KindSwitch       // switch (expr) body — Children: [expr, body]
+	KindCase         // case expr: stmt — Children: [expr, stmt]; default: stmt — Val=-1, Children: [stmt]
 	KindReturn       // return [expr];
 	KindBreak        // break;
 	KindContinue     // continue;
