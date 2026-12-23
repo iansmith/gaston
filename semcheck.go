@@ -729,6 +729,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindCondValue:
 		return n.Type // set with its KindTernary
 
+	case KindTypesCompatible:
+		a, b := st.operandType(n.Children[0], errs), st.operandType(n.Children[1], errs)
+		answer := 0
+		if compatible(unqualified(a), unqualified(b)) { // without the top-level qualifiers
+			answer = 1
+		}
+		*n = Node{Kind: KindNum, Val: answer, Type: TypeInt, Pos: n.Pos}
+		return TypeInt
+
 	case KindNum:
 		if n.Type == TypeVoid {
 			n.Type = TypeInt // built by the compiler, not by a literal token

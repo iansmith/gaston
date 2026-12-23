@@ -274,3 +274,20 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 	}
 	return IRAddr{}, false
 }
+
+// operandType returns the type that a KindTypeName names.
+func (st *symTable) operandType(n *Node, errs *[]string) *CType {
+	expr := n.TypeofExpr
+	if expr == nil && n.CT != nil {
+		return n.CT
+	}
+	whole := n.Type == TypeTypeof
+	resolveTypeof(n, st, errs)
+	if whole && expr != nil && expr.Kind == KindStrLit {
+		return strLitType(expr.Name, strElem(expr)) // an array, as for sizeof
+	}
+	if whole && expr != nil && isFuncName(expr, st) && expr.Pointee != nil {
+		return expr.Pointee // typeof(f) is the function type, not a pointer to it
+	}
+	return typeOf(n)
+}
