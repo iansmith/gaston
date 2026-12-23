@@ -39,6 +39,7 @@ var warningClasses = []struct{ text, class string }{
 	{"qualifier from pointer target type", "discarded-qualifiers"},
 	{"function pointer and 'void *'", "pedantic"},
 	{"are 'void *' and a pointer to another type", "pedantic"},
+	{"conditional expr with only one void side", "pedantic"},
 }
 
 func warningClass(msg string) string {

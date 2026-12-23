@@ -916,6 +916,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return setType(n, ct)
 		}
 		switch {
+		case thenType == TypeVoid || elseType == TypeVoid:
+			if thenType != elseType {
+				st.report(errs, ifPedantic, "ISO C forbids conditional expr with only one void side")
+			}
+			n.Type = TypeVoid
 		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
 			st.checkPointerOperands("?:", then, els, errs)
 			// C11 §6.5.15p6: a null pointer constant takes the type of the
@@ -936,8 +941,6 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				*errs = append(*errs, "operands of ?: are different struct types")
 			}
 			return setType(n, thenCT)
-		case thenType == TypeVoid || elseType == TypeVoid:
-			n.Type = TypeVoid
 		default:
 			n.setArithType(commonType(promoted(then), promoted(els)))
 		}
