@@ -103,7 +103,11 @@ func newSymTable() *symTable {
 		Params: []TypeKind{TypeDouble}, ParamPointees: []*CType{nil}}
 	st.funcs["fflush"] = &FuncSig{Name: "fflush", ReturnType: TypeInt, IsExtern: true,
 		Params: []TypeKind{TypePtr}, ParamPointees: []*CType{voidPtee}}
-	// Compiler built-in: returns a pointer to the variadic register save area.
+	for _, name := range []string{"__builtin_va_start", "__builtin_va_end", "__builtin_va_copy"} {
+		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypeVoid, IsExtern: true, IsVariadic: true}
+	}
+	st.structDefs[vaListTag] = vaListDef()
+	// Compiler built-in: returns a pointer to the first unnamed integer argument.
 	st.funcs["__va_start"] = &FuncSig{Name: "__va_start", ReturnType: TypePtr,
 		ReturnPointee: leafCType(TypeLong)}
 	// __builtin_expect(expr, hint) — returns expr; used for branch prediction hints.
@@ -1168,6 +1172,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.StructTag = n.Children[0].StructTag
 		} else if lhsType == TypeStruct {
 			n.StructTag = n.Children[0].StructTag
+			if n.Children[1].Type != TypeStruct {
+				*errs = append(*errs, "assignment of a non-struct value to a struct")
+			}
 		}
 		return lhsType
 
@@ -1464,10 +1471,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return matchedType
 
 	case KindVAArg:
-		// va_arg(ap, type) — type-check the ap expression; result type is already
-		// recorded in n.Type / n.Pointee by the grammar action.  No further
-		// checking needed: ap is a va_list (long*) and we trust the caller.
+		// va_arg(ap, type): the result type is already recorded by the grammar.
 		checkExpr(n.Children[0], st, errs)
+		checkVAArg(n.Children[0], errs)
 		// n.Type and n.Pointee are already set by the grammar rule; just return.
 		return n.Type
 
@@ -1640,6 +1646,10 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 						n.Name, i+1)
 				}
 			}
+		}
+		switch n.Name {
+		case "__builtin_va_start", "__builtin_va_end", "__builtin_va_copy":
+			checkVABuiltin(n, st, errs)
 		}
 		return setCallType(n, sig.funcType())
 

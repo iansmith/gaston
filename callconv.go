@@ -270,11 +270,9 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 		}
 	}
 
-	// Variadic: save X1..X7 to frame slots SP+24..SP+72.
+	g.fr.named = alloc
 	if fn.IsVariadic {
-		for i := 1; i <= 7; i++ {
-			g.cb.emit(encSTRuoff(i, regSP, 16+8*i))
-		}
+		g.saveVarargs()
 	}
 }
 

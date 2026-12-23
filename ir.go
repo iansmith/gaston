@@ -109,13 +109,13 @@ const (
 	IRFuncAddr
 	IRFuncPtrCall
 
-	// Bit-pattern moves between FP and integer registers (no value conversion).
-	// Used at variadic call sites to pass double arguments through X registers so
-	// the callee's integer-only register-save area captures them correctly.
-	// IRFBitcastFI: Dst(int64)  = bit_pattern(Src1 double) — FMOV Xd, Dn
-	// IRFBitcastIF: Dst(double) = bit_pattern(Src1 int64)  — FMOV Dd, Xn
-	IRFBitcastFI
-	IRFBitcastIF
+	// Variadic arguments (varargs.go). Src1 holds the address of a va_list.
+	// IRVAStart: initialise it; Dst, if any, = address of the first unnamed
+	//            integer argument
+	// IRVAArg:   Dst = next argument, of type TypeHint; a struct goes to the
+	//            frame slot Src2 and StructTag names it
+	IRVAStart
+	IRVAArg
 
 	// Struct-to-struct copy (struct assignment: x = y).
 	// Dst and Src1 are struct storage (AddrLocal/AddrGlobal) or hold its address.

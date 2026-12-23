@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -122,6 +123,8 @@ func TestABIInterop(t *testing.T) {
 		"wide",
 		"struct",
 		"hfa",
+		"va",
+		"printf",
 	} {
 		for _, caller := range ccs {
 			for _, callee := range ccs {
@@ -130,5 +133,60 @@ func TestABIInterop(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// TestVarargsErrors checks that misuse of the varargs builtins is diagnosed;
+// each of these used to compile to a program that read stray memory.
+func TestVarargsErrors(t *testing.T) {
+	for _, tt := range []struct{ name, src, want string }{
+		{"start_fixed", "void f(int n) { __builtin_va_list ap; __builtin_va_start(ap, n); }", "fixed arguments"},
+		{"start_type", "void f(int n, ...) { long x; __builtin_va_start(x, n); }", "not a va_list"},
+		{"copy_type", "void f(__builtin_va_list a) { long x; __builtin_va_copy(a, x); }", "not a va_list"},
+		{"arg_type", "int f(int n) { return __builtin_va_arg(n, int); }", "not a va_list"},
+		{"raw_pointer", "void f(int n, ...) { __builtin_va_list ap; ap = __va_start(); }", "non-struct"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			lex := newLexer(tt.src, tt.name)
+			yyParse(lex)
+			if lex.errors > 0 || lex.result == nil {
+				t.Fatal("does not parse")
+			}
+			err := semCheck(lex.result, false)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error %v, want one containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// TestPlan9Unsupported checks that the -asm backend refuses calls it would
+// otherwise compile to the wrong registers.
+func TestPlan9Unsupported(t *testing.T) {
+	for _, tt := range []struct{ name, src, want string }{
+		{"plain", "long f(long a, double b) { return a; } long g(void) { return f(1, 2.0); }", ""},
+		{"variadic", "void f(int n, ...) { }", "variadic"},
+		{"stack", "void f(int a, int b, int c, int d, int e, int f, int g, int h, int i) { }", "on the stack"},
+		{"stack_call", "void f(); void g(void) { f(1, 2, 3, 4, 5, 6, 7, 8, 9); }", "on the stack"},
+		{"hfa", "struct s { double a, b; }; void f(struct s x) { }", "FP registers"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			lex := newLexer(tt.src, tt.name)
+			yyParse(lex)
+			if lex.errors > 0 || lex.result == nil {
+				t.Fatal("does not parse")
+			}
+			if err := semCheck(lex.result, false); err != nil {
+				t.Fatal(err)
+			}
+			err := checkPlan9(genIR(lex.result))
+			if tt.want == "" {
+				if err != nil {
+					t.Error(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error %v, want one containing %q", err, tt.want)
+			}
+		})
 	}
 }

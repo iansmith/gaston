@@ -38,6 +38,11 @@ type frame struct {
 	isPtrVar  map[string]bool // true if the name is a pointer variable (int* or char*)
 	hasVLA    bool            // true if function contains any VLA — use FP-relative addressing
 	frameSize int
+
+	// Variadic functions (varargs.go).
+	grSave int          // save area for X0-X7: the last 64 bytes of the frame
+	vrSave int          // save area for V0-V7
+	named  argAllocator // state after the named parameters
 }
 
 // paramArg is one pending call argument (accumulated between IRParam/IRFParam and IRCall).
@@ -55,6 +60,55 @@ type arm64Gen struct {
 	pendingParams []paramArg // params accumulate before each IRCall
 	localLabelN   int        // counter for synthetic comparison labels
 	structDefs    map[string]*StructDef // struct type definitions (for struct-return size dispatch)
+}
+
+// checkPlan9 reports the first construct whose calling convention this backend
+// does not implement: it has no variadic functions, stack arguments or
+// homogeneous floating-point aggregates, and no struct results of calls
+// through pointers.
+func checkPlan9(irp *IRProgram) error {
+	for _, fn := range irp.Funcs {
+		if fn.IsVariadic {
+			return fmt.Errorf("-asm: %s: variadic functions are not supported", fn.Name)
+		}
+		var alloc argAllocator
+		use := func(t TypeKind, tag string) error {
+			at := abiTypeOf(t, tag, irp.StructDefs)
+			if t == TypeStruct && at.fp {
+				return fmt.Errorf("-asm: %s: struct %s passed in FP registers is not supported", fn.Name, tag)
+			}
+			if alloc.next(at).onStack {
+				return fmt.Errorf("-asm: %s: arguments on the stack are not supported", fn.Name)
+			}
+			return nil
+		}
+		for i, t := range fn.ParamType {
+			if err := use(t, fn.ParamStructTag[i]); err != nil {
+				return err
+			}
+		}
+		if fn.ReturnType == TypeStruct && abiTypeOf(TypeStruct, fn.ReturnStructTag, irp.StructDefs).fp {
+			return fmt.Errorf("-asm: %s: struct %s returned in FP registers is not supported", fn.Name, fn.ReturnStructTag)
+		}
+		alloc = argAllocator{}
+		for _, q := range fn.Quads {
+			switch q.Op {
+			case IRParam, IRFParam:
+				if err := use(q.TypeHint, q.StructTag); err != nil {
+					return err
+				}
+			case IRCall, IRFuncPtrCall:
+				alloc = argAllocator{}
+				if q.TypeHint == TypeStruct &&
+					(q.Op == IRFuncPtrCall || abiTypeOf(TypeStruct, q.StructTag, irp.StructDefs).fp) {
+					return fmt.Errorf("-asm: %s: this struct-returning call is not supported", fn.Name)
+				}
+			case IRVAArg:
+				return fmt.Errorf("-asm: %s: va_arg is not supported", fn.Name)
+			}
+		}
+	}
+	return nil
 }
 
 // genARM64 is the entry point: writes a complete .s file to w.
@@ -151,14 +205,6 @@ func buildFrame(fn *IRFunc, structDefs map[string]*StructDef) *frame {
 		offset += 8
 	}
 
-	// Variadic register save area: always reserve RSP+24..RSP+72 for X1..X7.
-	if fn.IsVariadic {
-		minOffset := 16 + 8*8 // = 80: enough space for X0..X7
-		if offset < minOffset {
-			offset = minOffset
-		}
-	}
-
 	// Local variables (declared in function body).
 	for _, loc := range fn.Locals {
 		if loc.Align > 0 {
@@ -229,6 +275,11 @@ func buildFrame(fn *IRFunc, structDefs map[string]*StructDef) *frame {
 	if offset%16 != 0 {
 		offset += 16 - (offset % 16)
 	}
+	if fn.IsVariadic {
+		f.vrSave = offset
+		f.grSave = offset + vrSaveBytes
+		offset = f.grSave + grSaveBytes
+	}
 	f.frameSize = offset
 	return f
 }
@@ -291,12 +342,6 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 		} else {
 			g.insnf("MOVD R%d, %d(RSP)", iIdx, f.offsets[name])
 			iIdx++
-		}
-	}
-	// Variadic: save X1..X7 to frame slots RSP+24..RSP+72.
-	if fn.IsVariadic {
-		for i := 1; i <= 7; i++ {
-			g.insnf("MOVD R%d, %d(RSP)", i, 16+8*i)
 		}
 	}
 	// Struct return (>16 bytes): X8 holds the caller's destination pointer on entry.
@@ -531,15 +576,6 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 			g.emit_fp_load(f, q.Src1, "F0")
 			g.insn("FCVTZSD F0, R0")
 			g.emit_store(f, "R0", q.Dst)
-
-		case IRFBitcastFI:
-			g.emit_fp_load(f, q.Src1, "F0")
-			g.insn("FMOVD F0, R0") // FMOV R0, F0 — copy bits, no conversion
-			g.emit_store(f, "R0", q.Dst)
-		case IRFBitcastIF:
-			g.emit_load(f, q.Src1, "R0")
-			g.insn("FMOVD R0, F0") // FMOV F0, R0 — copy bits, no conversion
-			g.emit_fp_store(f, "F0", q.Dst)
 
 		case IRStructCopy:
 			// x = y: copy all 8-byte words from Src1 (src addr) to Dst (dst addr).
@@ -965,38 +1001,6 @@ func (g *arm64Gen) emitAddrOf(f *frame, q Quad) {
 // Integer params go into R0–R7; FP params go into F0–F7 (separate counters,
 // per AAPCS64: each class has its own next-register index).
 func (g *arm64Gen) emitCall(f *frame, fn *IRFunc, q Quad) {
-	// __va_start is a compiler builtin: returns RSP + (16 + 8*nRegSlots),
-	// where nRegSlots counts the actual integer registers consumed by named params
-	// (≤16-byte struct params consume 2 registers; >16-byte consume 1 pointer).
-	if q.Extra == "__va_start" {
-		g.pendingParams = g.pendingParams[:0]
-		regSlots := 0
-		for i := range fn.Params {
-			if i < len(fn.ParamType) && fn.ParamType[i] == TypeStruct {
-				tag := ""
-				if i < len(fn.ParamStructTag) {
-					tag = fn.ParamStructTag[i]
-				}
-				size := 0
-				if sd, ok := g.structDefs[tag]; ok {
-					size = sd.SizeBytes(g.structDefs)
-				}
-				if size > 8 && size <= 16 {
-					regSlots += 2
-				} else {
-					regSlots++
-				}
-			} else if i < len(fn.ParamType) && !isFPType(fn.ParamType[i]) {
-				regSlots++
-			}
-		}
-		offset := 16 + 8*regSlots
-		g.insnf("ADD $%d, RSP, R0", offset)
-		if q.Dst.Kind != AddrNone {
-			g.emit_store(f, "R0", q.Dst)
-		}
-		return
-	}
 
 	iIdx, fIdx := 0, 0
 	for _, p := range g.pendingParams {

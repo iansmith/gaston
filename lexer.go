@@ -99,7 +99,7 @@ func newLexer(src, file string) *lexer {
 	l.typedefs["ultoa_unsigned_t"] = leafCType(TypeUnsignedLong)
 	// Compiler-provided opaque FILE type (picolibc wchar.h uses __FILE directly).
 	l.typedefs["__FILE"] = structCType("__FILE")
-	// GCC built-in va_list types — treat as opaque pointer.
+	// va_list types: a struct defined by the compiler (varargs.go).
 	l.typedefs["va_list"] = structCType("__va_list")
 	l.typedefs["__gnuc_va_list"] = structCType("__va_list")
 	l.typedefs["__builtin_va_list"] = structCType("__va_list")

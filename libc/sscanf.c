@@ -9,7 +9,7 @@
  *   - No FILE* / shgetc infrastructure; work directly on char* indices
  *   - No wchar / %[ scanset support (not needed yet)
  *   - bool → int; static/inline removed; size_t → long
- *   - va_list is long* and va_arg is a gaston compiler built-in
+ *   - va_list and va_arg are gaston compiler built-ins
  */
 
 #include <stdarg.h>
@@ -292,7 +292,7 @@ int sscanf(char* str, char* fmt, ...) {
     int di;
     int width;
 
-    ap    = __va_start();
+    va_start(ap, fmt);
     fi    = 0;
     si    = 0;
     count = 0;

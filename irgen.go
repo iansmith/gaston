@@ -21,7 +21,6 @@ type irGen struct {
 	globals         map[string]*IRGlobal
 	locals          map[string]localInfo
 	funcNames       map[string]bool   // names of user-defined functions (for IRFuncAddr detection)
-	variadicFuncs   map[string]bool   // names of variadic functions (for FP bitcast at call sites)
 	tempN           int
 	labelN          int
 	loopStack       []loopLabels
@@ -42,10 +41,9 @@ type localInfo struct {
 
 func newIRGen() *irGen {
 	return &irGen{
-		prog:           &IRProgram{StructDefs: make(map[string]*StructDef)},
+		prog:           &IRProgram{StructDefs: map[string]*StructDef{vaListTag: vaListDef()}},
 		globals:        make(map[string]*IRGlobal),
 		funcNames:      make(map[string]bool),
-		variadicFuncs:  make(map[string]bool),
 		caseLabels:     make(map[*Node]string),
 		staticLits:     make(map[*Node]string),
 	}
@@ -131,17 +129,9 @@ func genIR(prog *Node) *IRProgram {
 	}
 
 	// Third pass: collect function names, then generate IR for each function.
-	// Also record which functions are variadic so call sites can bitcast FP args.
-	knownVariadicLibFuncs := map[string]bool{
-		"printf": true, "fprintf": true, "sprintf": true, "snprintf": true,
-		"scanf": true, "fscanf": true, "sscanf": true,
-	}
-	for name := range knownVariadicLibFuncs {
-		g.variadicFuncs[name] = true
-	}
 	for _, decl := range prog.Children {
 		if decl.Kind == KindFunDecl {
-			g.registerFunc(decl)
+			g.funcNames[decl.Name] = true
 			// Function alias: record for ELF symbol emission.
 			if decl.AliasTarget != "" {
 				g.prog.Aliases = append(g.prog.Aliases, IRAlias{
@@ -418,7 +408,7 @@ func (g *irGen) genCompound(n *Node) {
 			continue
 		}
 		if child.Kind == KindFunDecl {
-			g.registerFunc(child) // block-scope prototype
+			g.funcNames[child.Name] = true // block-scope prototype
 			continue
 		}
 		if child.Kind == KindVarDecl && child.IsConst {
@@ -1391,47 +1381,7 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 		return g.genIndirectCall(n)
 
 	case KindVAArg:
-		// va_arg(ap, T): load *ap (8 bytes), advance ap by 8, return the value.
-		// Children[0] must be a KindVar naming the va_list local (long*).
-		apVal := g.genExpr(n.Children[0]) // current pointer value stored in ap
-
-		// Load 8 bytes from *ap as the correct type.
-		// FP slots were stored as integer bit patterns (via IRFBitcastFI at call site),
-		// so read as int64 then bitcast back to double.
-		result := g.newTemp()
-		if isFPType(n.Type) {
-			intBits := g.newTemp()
-			g.emit(Quad{Op: IRDerefLoad, Dst: intBits, Src1: apVal})
-			g.emit(Quad{Op: IRFBitcastIF, Dst: result, Src1: intBits})
-		} else {
-			g.emit(Quad{Op: IRDerefLoad, Dst: result, Src1: apVal})
-		}
-
-		// Advance ap by 8 bytes (one variadic slot) — raw byte add, no pointer scaling.
-		newAp := g.newTemp()
-		g.emit(Quad{Op: IRAdd, Dst: newAp, Src1: apVal, Src2: IRAddr{Kind: AddrConst, IVal: 8}})
-
-		// Write new pointer value back into the ap lvalue.
-		apNode := n.Children[0]
-		switch apNode.Kind {
-		case KindVar:
-			apAddr := g.addrOf(apNode.Name)
-			g.emit(Quad{Op: IRCopy, Dst: apAddr, Src1: newAp})
-		case KindFieldAccess:
-			ptr := g.fieldBasePtr(apNode)
-			offset := g.fieldByteOffset(apNode)
-			offAddr := IRAddr{Kind: AddrConst, IVal: offset}
-			g.emit(Quad{Op: IRFieldStore, Dst: ptr, Src1: newAp, Src2: offAddr})
-		case KindDeref:
-			ptr := g.genExpr(apNode.Children[0])
-			g.emit(Quad{Op: IRDerefStore, Dst: ptr, Src1: newAp})
-		default:
-			// Fallback: try addrOf (covers simple names).
-			apAddr := g.addrOf(apNode.Name)
-			g.emit(Quad{Op: IRCopy, Dst: apAddr, Src1: newAp})
-		}
-
-		return result
+		return g.genVAArg(n)
 
 	case KindCast:
 		src := g.genExpr(n.Children[0])
@@ -1714,16 +1664,6 @@ func (g *irGen) genIncDec(lval *Node, isIncrement bool, post bool) IRAddr {
 	return new_
 }
 
-// registerFunc records what call sites need to know about a declared function.
-func (g *irGen) registerFunc(decl *Node) {
-	g.funcNames[decl.Name] = true
-	for _, p := range decl.Children {
-		if p.Kind == KindParam && p.Name == "..." {
-			g.variadicFuncs[decl.Name] = true
-		}
-	}
-}
-
 // callArgSlot holds a fully-materialized argument ready for IRParam emission.
 // Separating materialization from emission prevents inner calls (which drain
 // pendingParams) from consuming params that belong to the outer call.
@@ -1740,7 +1680,7 @@ type callArgSlot struct {
 // callee is the called function's signature, or nil when unknown. A declared
 // parameter's type, not the argument's, decides where the argument travels;
 // arguments beyond them get C's default promotion from float to double.
-func (g *irGen) collectCallArgs(children []*Node, isVariadic bool, callee *FuncType) []callArgSlot {
+func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlot {
 	var params []*CType
 	if callee != nil {
 		params = callee.Params
@@ -1765,13 +1705,6 @@ func (g *irGen) collectCallArgs(children []*Node, isVariadic bool, callee *FuncT
 			val = g.convertClass(val, arg.Type, typ)
 		} else if typ == TypeFloat {
 			typ = TypeDouble
-		}
-		if isVariadic && isFPType(typ) && i >= len(params) {
-			// Pass variadic FP args through integer registers so the callee's
-			// register-save area (X1-X7) captures the bit pattern.
-			intBits := g.newTemp()
-			g.emit(Quad{Op: IRFBitcastFI, Dst: intBits, Src1: val})
-			val, typ = intBits, TypeLong
 		}
 		slots = append(slots, callArgSlot{addr: val, typ: typ})
 	}
@@ -1837,6 +1770,20 @@ func (g *irGen) genCall(n *Node) IRAddr {
 			return g.genExpr(n.Children[0])
 		}
 		return g.newTemp()
+	case "__va_start":
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRVAStart, Dst: dst, Src1: g.structPtr(g.rawVAList())})
+		return dst
+	case "__builtin_va_start":
+		g.emit(Quad{Op: IRVAStart, Src1: g.structPtr(g.genExpr(n.Children[0]))})
+		return IRAddr{}
+	case "__builtin_va_copy":
+		dst := g.genExpr(n.Children[0])
+		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), StructTag: vaListTag})
+		return IRAddr{}
+	case "__builtin_va_end":
+		g.genExpr(n.Children[0]) // for side effects
+		return IRAddr{}
 	case "__builtin_unreachable":
 		// No-op: generates no code. Returns a dummy temp.
 		return g.newTemp()
@@ -1913,9 +1860,8 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		g.emit(Quad{Op: IRDerefStore, Dst: ptrAddr, Src1: sumTmp})
 		return overflowTmp
 	}
-	isVariadic := g.variadicFuncs[n.Name]
 	// Phase 1: materialize all args (inner calls complete here, draining pendingParams).
-	slots := g.collectCallArgs(n.Children, isVariadic, n.Callee)
+	slots := g.collectCallArgs(n.Children, n.Callee)
 	// Phase 2: emit IRParams for THIS call only, and the call.
 	return g.finishCall(Quad{Op: IRCall, Extra: n.Name,
 		Src1: IRAddr{Kind: AddrConst, IVal: len(n.Children)}}, n, slots)
@@ -2203,7 +2149,7 @@ func (g *irGen) genFuncPtrCall(n *Node) IRAddr {
 	g.emit(Quad{Op: IRCopy, Dst: fpVal, Src1: fpAddr})
 
 	// Phase 1: materialize all args (inner calls complete here).
-	slots := g.collectCallArgs(n.Children, n.Callee != nil && n.Callee.Variadic, n.Callee)
+	slots := g.collectCallArgs(n.Children, n.Callee)
 	// Phase 2: emit IRParams for THIS call only, and the call.
 	return g.finishCall(Quad{Op: IRFuncPtrCall, Src1: fpVal}, n, slots)
 }
@@ -2235,7 +2181,7 @@ func (g *irGen) genIndirectCall(n *Node) IRAddr {
 	}
 
 	args := n.Children[1:]
-	slots := g.collectCallArgs(args, n.Callee != nil && n.Callee.Variadic, n.Callee)
+	slots := g.collectCallArgs(args, n.Callee)
 	return g.finishCall(Quad{Op: IRFuncPtrCall, Src1: fpVal}, n, slots)
 }
 

@@ -589,6 +589,10 @@ func main() {
 		irp := genIR(lex.result)
 
 		if *asmMode {
+			if err := checkPlan9(irp); err != nil {
+				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				os.Exit(1)
+			}
 			asmFile := filepath.Join(dir, base+".s")
 			asmOut, err := os.Create(asmFile)
 			if err != nil {

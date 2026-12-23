@@ -1111,15 +1111,6 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.fpLoad(q.Src1, 0)
 			g.cb.emit(encFCVTZSD(regX0, 0)) // FCVTZS X0, D0
 			g.store(regX0, q.Dst)
-		case IRFBitcastFI:
-			g.fpLoad(q.Src1, 0)
-			g.cb.emit(encFMOVtoGP(regX0, 0)) // FMOV X0, D0 — copy bits, no conversion
-			g.store(regX0, q.Dst)
-		case IRFBitcastIF:
-			g.load(q.Src1, regX0)
-			g.cb.emit(encFMOVfromGP(0, regX0)) // FMOV D0, X0 — copy bits, no conversion
-			g.fpStore(0, q.Dst)
-
 		case IRStructCopy:
 			// x = y: copy the struct at Src1 (src addr) to Dst (dst addr).
 			// structBase uses X9 as scratch for globals.
@@ -1133,11 +1124,13 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			})
 
 		case IRCall:
-			if q.Extra == "__va_start" {
-				g.emitVAStartSlot(q)
-			} else {
-				g.emitCall(q)
-			}
+			g.emitCall(q)
+
+		case IRVAStart:
+			g.emitVAStart(q)
+
+		case IRVAArg:
+			g.emitVAArg(q)
 
 		case IRVLAAlloc:
 			// Allocate Src1*8 bytes on the stack (16-byte aligned).
@@ -1396,38 +1389,6 @@ func (g *elfGen) emitCharArrayStore(q Quad) {
 	g.cb.emit(encADDreg(regX0, regX0, regX1))
 	g.load(q.Src2, regX2)                    // X2 = value (low byte stored)
 	g.cb.emit(encSTRBuoff(regX2, regX0, 0)) // store byte
-}
-
-func (g *elfGen) emitVAStartSlot(q Quad) {
-	// __va_start builtin: returns SP + (16 + 8*nRegSlots) without a real call.
-	// nRegSlots counts actual integer registers consumed by named params.
-		g.pendingParams = g.pendingParams[:0]
-		fn := g.fn
-		regSlots := 0
-		for i := range fn.Params {
-			if i < len(fn.ParamType) && fn.ParamType[i] == TypeStruct {
-				tag := ""
-				if i < len(fn.ParamStructTag) {
-					tag = fn.ParamStructTag[i]
-				}
-				size := 0
-				if sd, ok := g.structDefs[tag]; ok {
-					size = sd.SizeBytes(g.structDefs)
-				}
-				if size > 8 && size <= 16 {
-					regSlots += 2
-				} else {
-					regSlots++
-				}
-			} else if i < len(fn.ParamType) && !isFPType(fn.ParamType[i]) {
-				regSlots++
-			}
-		}
-		offset := 16 + 8*regSlots
-		g.cb.emit(encADDimm(regX0, regSP, offset))
-		if q.Dst.Kind != AddrNone {
-			g.store(regX0, q.Dst)
-		}
 }
 
 // ── runtime helper functions ──────────────────────────────────────────────────

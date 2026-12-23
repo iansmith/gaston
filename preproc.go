@@ -59,10 +59,10 @@ func (f *libFlags) Set(v string) error { *f = append(*f, v); return nil }
 var builtinHeaders = map[string]string{
 	"stdarg.h": `
 /* gaston built-in <stdarg.h> */
-typedef long* va_list;
-#define va_start(ap, last)  ap = __va_start()
-#define va_end(ap)
-#define va_copy(dst, src)   ((dst) = (src))
+typedef __builtin_va_list va_list;
+#define va_start(ap, last)  __builtin_va_start(ap, last)
+#define va_end(ap)          __builtin_va_end(ap)
+#define va_copy(dst, src)   __builtin_va_copy(dst, src)
 `,
 	"stddef.h": `
 /* gaston built-in <stddef.h> */
@@ -1295,11 +1295,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* ── GCC object/bounds-checking builtins — always return unknown ─────── */
 #define __builtin_object_size(p,t)         ((long)-1)
 #define __builtin_dynamic_object_size(p,t) ((long)-1)
-
-/* ── __builtin_va_list as a type ─────────────────────────────────────── */
-/* GCC injects __builtin_va_list as a compiler-internal typedef.         */
-/* Map it to long* (same as gaston's va_list = long* in stdarg.h).       */
-#define __builtin_va_list long*
 
 /* ── Suppress picolibc's #include_next <limits.h> ─────────────────────── */
 /* picolibc/limits.h ends with:
