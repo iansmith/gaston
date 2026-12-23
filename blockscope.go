@@ -1,0 +1,181 @@
+package main
+
+import "fmt"
+
+// scopeResolver gives every block-scope declaration of a function a name that
+// is unique within that function, following C11 6.2.1. Semcheck, irgen and
+// frame layout all key a function's locals by name, so after this pass two
+// declarations of the same identifier in different blocks are two objects.
+//
+// Parameters and the declarations of the outermost block keep their source
+// name unless it is also declared at file scope; declarations in nested blocks
+// always become "name.N". A use outside the block that declared the identifier
+// keeps the source name and so resolves to an outer object or is diagnosed as
+// undefined.
+//
+// Declarations with linkage ("extern int x;" in a block) denote the file-scope
+// object. They are moved to file scope, in front of the function.
+type scopeResolver struct {
+	fileScope map[string]bool     // names declared at file scope
+	externs   map[string]bool     // names declared extern inside the current function
+	hoisted   []*Node             // block-scope extern declarations of the current function
+	scopes    []map[string]string // innermost last: source name -> unique name
+	next      int
+	errs      *[]string
+}
+
+// resolveBlockScopes runs the pass over a whole translation unit.
+func resolveBlockScopes(prog *Node, errs *[]string) {
+	r := &scopeResolver{fileScope: make(map[string]bool), errs: errs}
+	for _, d := range prog.Children {
+		if d.Kind == KindVarDecl || d.Kind == KindFunDecl {
+			r.fileScope[d.Name] = true
+		}
+	}
+	visible := make(map[string]bool) // variables declared at file scope so far
+	var out []*Node
+	for _, d := range prog.Children {
+		if d.Kind == KindVarDecl {
+			visible[d.Name] = true
+		}
+		if d.Kind == KindFunDecl && !d.IsExtern {
+			r.function(d)
+			for _, h := range r.hoisted {
+				if !visible[h.Name] {
+					visible[h.Name] = true
+					out = append(out, h)
+				}
+			}
+		}
+		out = append(out, d)
+	}
+	prog.Children = out
+}
+
+func (r *scopeResolver) function(fn *Node) {
+	r.next = 0
+	r.hoisted = nil
+	r.externs = make(map[string]bool)
+	body := fn.Children[len(fn.Children)-1]
+	r.findExterns(body)
+
+	r.push()
+	for _, p := range fn.Children[:len(fn.Children)-1] {
+		if p.Name == "" || p.Name == "..." {
+			continue
+		}
+		r.declare(p, r.externs[p.Name])
+	}
+	r.block(body)
+	r.pop()
+}
+
+func (r *scopeResolver) findExterns(n *Node) {
+	if n == nil {
+		return
+	}
+	if n.Kind == KindVarDecl && n.IsExtern {
+		r.externs[n.Name] = true
+	}
+	for _, c := range n.Children {
+		r.findExterns(c)
+	}
+}
+
+func (r *scopeResolver) push() { r.scopes = append(r.scopes, make(map[string]string)) }
+func (r *scopeResolver) pop()  { r.scopes = r.scopes[:len(r.scopes)-1] }
+
+// declare enters decl into the innermost scope, renaming it if asked to.
+func (r *scopeResolver) declare(decl *Node, rename bool) {
+	scope := r.scopes[len(r.scopes)-1]
+	src := decl.Name
+	if _, dup := scope[src]; dup {
+		*r.errs = append(*r.errs, fmt.Sprintf("redeclaration of '%s'", src))
+		return
+	}
+	if rename {
+		r.next++
+		decl.Name = fmt.Sprintf("%s.%d", src, r.next)
+	}
+	scope[src] = decl.Name
+}
+
+func (r *scopeResolver) use(n *Node) {
+	for i := len(r.scopes) - 1; i >= 0; i-- {
+		if name, ok := r.scopes[i][n.Name]; ok {
+			n.Name = name
+			return
+		}
+	}
+}
+
+// block resolves the children of a compound statement in the current scope.
+func (r *scopeResolver) block(n *Node) {
+	kept := n.Children[:0]
+	for _, c := range n.Children {
+		if c != nil && c.Kind == KindVarDecl && c.IsExtern {
+			r.scopes[len(r.scopes)-1][c.Name] = c.Name
+			r.hoisted = append(r.hoisted, c)
+			continue
+		}
+		r.node(c)
+		kept = append(kept, c)
+	}
+	n.Children = kept
+}
+
+func (r *scopeResolver) node(n *Node) {
+	if n == nil {
+		return
+	}
+	switch n.Kind {
+	case KindStructDef:
+		return // members are not in scope
+	case KindFunDecl:
+		r.scopes[len(r.scopes)-1][n.Name] = n.Name // block-scope prototype
+		return
+	case KindVarDecl:
+		// An array bound or typeof operand is resolved before the declared
+		// identifier comes into scope, an initializer after.
+		r.node(n.TypeofExpr)
+		if n.IsVLA {
+			r.nodes(n.Children)
+		}
+		nested := len(r.scopes) > 1
+		r.declare(n, nested || r.fileScope[n.Name] || r.externs[n.Name])
+		if !n.IsVLA {
+			r.nodes(n.Children)
+		}
+		return
+	case KindCompound, KindStmtExpr, KindSwitch:
+		r.push()
+		r.block(n)
+		r.pop()
+		return
+	case KindFor:
+		// The for statement is a block of its own; its init declarations are
+		// visible in the condition, the increment and the body.
+		r.push()
+		if init := n.Children[0]; init != nil && init.Kind == KindCompound {
+			r.block(init)
+		} else {
+			r.node(init)
+		}
+		r.nodes(n.Children[1:])
+		r.pop()
+		return
+	case KindCase:
+		r.block(n) // case groups share the scope of the switch body
+		return
+	case KindVar, KindArrayVar, KindArray2D, KindCall, KindFuncPtrCall:
+		r.use(n)
+	}
+	r.node(n.TypeofExpr)
+	r.nodes(n.Children)
+}
+
+func (r *scopeResolver) nodes(ns []*Node) {
+	for _, c := range ns {
+		r.node(c)
+	}
+}

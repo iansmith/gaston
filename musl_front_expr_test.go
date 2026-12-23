@@ -59,6 +59,7 @@ func TestMuslFrontExprSweep(t *testing.T) {
 var muslFrontExprRunTests = []string{
 	"expr_precedence",
 	"expr_addrof_2d",
+	"block_scope",
 }
 
 func TestMuslFrontExprRun(t *testing.T) {
@@ -87,6 +88,30 @@ func TestMuslFrontExprRun(t *testing.T) {
 			}
 			if string(out) != string(want) {
 				t.Errorf("output mismatch:\n--- got\n%s--- want (gcc)\n%s", out, want)
+			}
+		})
+	}
+}
+
+// TestMuslFrontExprErrors checks that invalid programs gcc also rejects are
+// diagnosed, with every listed message.
+func TestMuslFrontExprErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		want []string
+	}{
+		{"block_scope_err", []string{"redeclaration of 'a'", "undefined variable 'inner'"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := compileObjPath("testdata/"+tt.name+".c", filepath.Join(t.TempDir(), "t.o"), nil)
+			if err == nil {
+				t.Fatal("compiled without an error")
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q does not mention %q", err, w)
+				}
 			}
 		})
 	}
