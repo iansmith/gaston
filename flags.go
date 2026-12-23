@@ -1,0 +1,217 @@
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// flags.go: the options about code generation and linking. gaston does not
+// optimize, makes static non-PIC executables and has no assembler. Each option
+// GCC takes either does what it says, has nothing to do here (listed with why),
+// is ignored with a warning, or is an error.
+
+// note records a warning about an option, once.
+func (o *options) note(format string, args ...any) {
+	if msg := fmt.Sprintf(format, args...); !slices.Contains(o.notes, msg) {
+		o.notes = append(o.notes, msg)
+	}
+}
+
+func (o *options) ignored(arg, why string) {
+	o.note("%s ignored: %s", arg, why)
+}
+
+var (
+	optLevel   = regexp.MustCompile(`^O([0-9]+|s|g|z|fast)?$`)
+	debugLevel = regexp.MustCompile(`^g([0-3]|gdb[0-3]?|dwarf(32|64|-[2-5])?|z(=.*)?|no-.*|strict-dwarf|record-gcc-switches)?$`)
+)
+
+// harmlessF are the -f options with nothing to do, as regular expressions of
+// what follows the f.
+var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
+	// There is no position independent code to turn off, and no PLT.
+	`no-pic`, `no-PIC`, `no-pie`, `no-PIE`, `(no-)?plt`, `(no-)?semantic-interposition`,
+	`visibility=.*`, `(no-)?section-anchors`,
+	// Optimizations, which gaston does not make, or permissions it does not use.
+	`(no-)?(inline|unroll|peel|prefetch|jump-tables|reorder|schedule|move-loop|tree-|ipa-)[a-z0-9-]*(=.*)?`,
+	`(no-)?omit-frame-pointer`, `(no-)?optimize-sibling-calls`, `(no-)?align-(functions|loops|jumps|labels)(=.*)?`,
+	`(no-)?strict-aliasing`, `(no-)?strict-overflow`, `wrapv`, `(no-)?delete-null-pointer-checks`,
+	`(no-)?merge(-all)?-constants`, `(no-)?builtin(-.*)?`, `strict-flex-arrays(=.*)?`,
+	`(no-)?(fast-math|unsafe-math-optimizations|finite-math-only|signed-zeros|trapping-math|math-errno|associative-math|reciprocal-math)`,
+	// Floating point is computed as written: nothing is contracted or folded
+	// across the rounding mode.
+	`(no-)?rounding-math`, `(no-)?signaling-nans`, `fp-contract=.*`, `excess-precision=.*`,
+	// Sections per function only help --gc-sections make the output smaller.
+	`(no-)?function-sections`, `(no-)?data-sections`,
+	// Off is how gaston is.
+	`no-stack-protector`, `no-stack-check`, `no-stack-clash-protection`, `no-exceptions`, `no-lto`,
+	`no-sanitize.*`, `no-profile.*`, `no-test-coverage`, `no-analyzer.*`, `no-openmp`, `no-openacc`,
+	`no-trapv`, `no-instrument-functions`, `cf-protection=none`,
+	// Unwind tables serve debuggers and C++ exceptions.
+	`(no-)?(asynchronous-)?unwind-tables`, `(no-)?ident`,
+	// char is unsigned already.
+	`unsigned-char`, `no-signed-char`,
+	// The form of diagnostics.
+	`(no-)?diagnostics-.*`, `message-length=.*`, `max-errors=.*`, `(no-)?show-column`,
+}, "|") + `)$`)
+
+// ignoredF are the -f options that ask for something gaston does not do, and
+// without which the program still does what its source says.
+var ignoredF = []struct{ pattern, why string }{
+	{`stack-(protector|clash-protection|check|usage)`, "no stack protection or stack report"},
+	{`profile|test-coverage|coverage|branch-probabilities`, "no instrumentation for profiles or coverage"},
+	{`lto|use-linker-plugin|whole-program|fat-lto-objects`, "objects are ordinary ones, which a later link takes"},
+	{`use-ld=`, "gaston links with its own linker"},
+	{`exceptions`, "no unwind information"},
+	{`analyzer`, "there is no analyzer"},
+}
+
+// refusedF are the -f options that change what a program does.
+var refusedF = []struct{ pattern, why string }{
+	{`sanitize`, "there are no sanitizers"},
+	{`signed-char`, "char is unsigned"},
+	{`short-(enums|wchar)|pack-struct`, "the ABI cannot be changed"},
+	{`open(mp|acc)`, "OpenMP and OpenACC are not supported"},
+	{`trapv`, "overflow does not trap"},
+	{`instrument-functions`, "functions cannot be instrumented"},
+}
+
+// codeOption handles an option about code or linking; arg is as written and
+// name without its dashes. It reports whether arg is one.
+func (o *options) codeOption(arg, name string) (bool, error) {
+	refuse := func(why string) (bool, error) {
+		return true, fmt.Errorf("%s: not supported: %s", arg, why)
+	}
+	switch name {
+	case "pipe", "static", "no-pie", "s", "rdynamic":
+		// Static, without symbols or a dynamic symbol table, as it is.
+	case "pie":
+		o.ignored(arg, "the executable is static and not position independent")
+	case "shared":
+		return refuse("there are no shared libraries")
+	case "r":
+		return refuse("the linker makes executables only")
+	case "nostdlib":
+		o.noStdLib, o.noStartFiles, o.noDefaultLibs = true, true, true
+	case "nodefaultlibs":
+		o.noDefaultLibs = true
+	case "nostartfiles":
+		o.noStartFiles = true
+	case "v":
+		o.verbose = true
+	case "pthread":
+		o.defines = append(o.defines, "_REENTRANT")
+	case "ansi":
+		cStd, _ = parseCStandard("c90")
+	case "H", "dD", "dN", "dI", "dU":
+		o.ignored(arg, "not implemented")
+	case "coverage":
+		o.ignored(arg, "no instrumentation for profiles or coverage")
+	case "gsplit-dwarf":
+		o.ignored(arg, "no debug information is written")
+	case "fcommon", "fno-common":
+		o.common = name == "fcommon"
+	case "fno-gnu89-inline":
+		gnu89Inline = false
+	case "fpic", "fPIC", "fpie", "fPIE":
+		o.note("%s: not supported: static non-PIC code is generated", arg)
+	default:
+		switch {
+		case name == "":
+			return false, nil
+		case name[0] == 'O':
+			if !optLevel.MatchString(name) {
+				return true, fmt.Errorf("unrecognized command-line option '%s'", arg)
+			}
+		case name[0] == 'g':
+			if !debugLevel.MatchString(name) {
+				return true, fmt.Errorf("unrecognized debug output level '%s'", arg)
+			}
+		case name[0] == 'm':
+			return true, o.machineOption(arg, name[1:])
+		case name[0] == 'f':
+			rest := name[1:]
+			if harmlessF.MatchString(rest) {
+				return true, nil
+			}
+			for _, f := range refusedF {
+				if regexp.MustCompile(`^(` + f.pattern + `)`).MatchString(rest) {
+					return refuse(f.why)
+				}
+			}
+			for _, f := range ignoredF {
+				if regexp.MustCompile(`^(` + f.pattern + `)`).MatchString(rest) {
+					o.ignored(arg, f.why)
+					return true, nil
+				}
+			}
+			return false, nil
+		default:
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// The values gcc 13.3 takes for -march, its extensions, and -mcpu and -mtune.
+// All run code for ARMv8.0, which is what gaston emits.
+const (
+	gccArches = `armv8-a armv8.1-a armv8.2-a armv8.3-a armv8.4-a armv8.5-a
+armv8.6-a armv8.7-a armv8.8-a armv8-r armv9-a armv9.1-a armv9.2-a armv9.3-a native`
+	gccExtensions = `fp simd crc lse fp16 rcpc rdma dotprod aes sha2 crypto sha3
+sm4 fp16fml sve profile rng memtag sb ssbs predres sve2 sve2-sm4 sve2-aes sve2-sha3
+sve2-bitperm tme i8mm f32mm f64mm bf16 flagm pauth ls64 mops cssc`
+	gccCPUs = `cortex-a34 cortex-a35 cortex-a53 cortex-a57 cortex-a72 cortex-a73
+thunderx thunderxt88p1 thunderxt88 octeontx octeontx81 octeontx83 thunderxt81
+thunderxt83 ampere1 ampere1a emag xgene1 falkor qdf24xx exynos-m1 phecda
+thunderx2t99p1 vulcan thunderx2t99 cortex-a55 cortex-a75 cortex-a76 cortex-a76ae
+cortex-a77 cortex-a78 cortex-a78ae cortex-a78c cortex-a65 cortex-a65ae cortex-x1
+cortex-x1c neoverse-n1 ares neoverse-e1 octeontx2 octeontx2t98 octeontx2t96
+octeontx2t93 octeontx2f95 octeontx2f95n octeontx2f95mm a64fx tsv110 thunderx3t110
+neoverse-v1 zeus neoverse-512tvb saphira cortex-a57.cortex-a53
+cortex-a72.cortex-a53 cortex-a73.cortex-a35 cortex-a73.cortex-a53
+cortex-a75.cortex-a55 cortex-a76.cortex-a55 cortex-r82 cortex-a510 cortex-a710
+cortex-a715 cortex-x2 cortex-x3 neoverse-n2 cobalt-100 neoverse-v2 grace demeter
+generic native`
+)
+
+var harmlessM = regexp.MustCompile(`^(little-endian|cmodel=(tiny|small|large)|branch-protection=none|` +
+	`(no-)?outline-atomics|(no-)?pc-relative-literal-loads|(no-)?fix-cortex-a53-(835769|843419)|` +
+	`(no-)?omit-leaf-frame-pointer|no-strict-align|abi=lp64)$`)
+
+func (o *options) machineOption(arg, rest string) error {
+	if harmlessM.MatchString(rest) {
+		return nil
+	}
+	name, value, _ := strings.Cut(rest, "=")
+	switch name {
+	case "arch", "cpu", "tune":
+		parts := strings.Split(value, "+")
+		list := gccCPUs
+		if name == "arch" {
+			list = gccArches
+		}
+		if !slices.Contains(strings.Fields(list), parts[0]) || name == "tune" && len(parts) > 1 {
+			return fmt.Errorf("unknown value '%s' for '-m%s'", value, name)
+		}
+		for _, ext := range parts[1:] {
+			if !slices.Contains(strings.Fields(gccExtensions), strings.TrimPrefix(ext, "no")) {
+				return fmt.Errorf("invalid feature modifier '%s' in '%s'", ext, arg)
+			}
+		}
+		return nil
+	}
+	switch {
+	case rest == "long-double-128":
+		useLongDouble64 = false
+	case name == "branch-protection" || name == "tls-dialect" || rest == "strict-align":
+		o.ignored(arg, "no effect on the code gaston emits")
+	case name == "abi":
+		return fmt.Errorf("%s: not supported: only the lp64 ABI is", arg)
+	default:
+		return fmt.Errorf("unrecognized command-line option '%s'", arg)
+	}
+	return nil
+}

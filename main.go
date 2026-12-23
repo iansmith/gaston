@@ -51,76 +51,6 @@ var (
 	defaultLibs     = "" // e.g. "gastonc"
 )
 
-// isIgnoredFlag reports whether a flag name should be silently ignored.
-// This allows gaston to be used as a drop-in compiler in build systems
-// (e.g. meson) that pass GCC/Clang-specific flags.
-func isIgnoredFlag(name string) bool {
-	// Strip leading dashes to get the bare name.
-	bare := strings.TrimLeft(name, "-")
-	// Ignore the linker's and the assembler's options.
-	if strings.HasPrefix(bare, "Wl,") || strings.HasPrefix(bare, "Wa,") {
-		return true
-	}
-	// Ignore all machine-tuning flags.
-	if strings.HasPrefix(bare, "march=") || strings.HasPrefix(bare, "mcpu=") ||
-		strings.HasPrefix(bare, "mtune=") || strings.HasPrefix(bare, "mabi=") ||
-		strings.HasPrefix(bare, "mfloat-abi=") || strings.HasPrefix(bare, "mfpu=") ||
-		strings.HasPrefix(bare, "msave-restore") || strings.HasPrefix(bare, "mcmodel=") ||
-		strings.HasPrefix(bare, "mno-") || strings.HasPrefix(bare, "mthumb") ||
-		strings.HasPrefix(bare, "marm") {
-		return true
-	}
-	// Ignore code-generation and optimization flags that don't affect gaston's output.
-	ignored := map[string]bool{
-		"ffunction-sections": true,
-		"fdata-sections": true, "fno-stack-protector": true, "fno-builtin": true,
-		"fno-plt": true, "fomit-frame-pointer": true, "fno-strict-aliasing": true,
-		"fno-exceptions": true, "fno-unwind-tables": true, "fno-asynchronous-unwind-tables": true,
-		"frounding-math": true, "fsignaling-nans": true, "fvisibility=hidden": true,
-		"fno-pic": true, "fpic": true, "fPIC": true, "fpie": true, "fPIE": true,
-		"pipe": true, "g": true, "g0": true, "g1": true, "g2": true, "g3": true,
-		"Os": true, "O0": true, "O1": true, "O2": true, "O3": true,
-		// Diagnostic formatting flags.
-		"fdiagnostics-color": true,
-	}
-	if ignored[bare] {
-		return true
-	}
-	// Ignore -fdiagnostics-color=<value>, -MQ, -MF (take a value token).
-	if strings.HasPrefix(bare, "fdiagnostics-color=") || strings.HasPrefix(bare, "fdiagnostics-") {
-		return true
-	}
-	// Ignore -fno-builtin-<name>, -fstrict-flex-arrays=N, -fstack-usage, etc.
-	if strings.HasPrefix(bare, "fno-builtin-") || strings.HasPrefix(bare, "fstrict-") ||
-		strings.HasPrefix(bare, "fstack-") || strings.HasPrefix(bare, "fsanitize") ||
-		strings.HasPrefix(bare, "fcoverage") || strings.HasPrefix(bare, "fprofile") ||
-		strings.HasPrefix(bare, "flto") || strings.HasPrefix(bare, "fuse-ld=") {
-		return true
-	}
-	// Ignore language flags.
-	if bare == "x" {
-		return true
-	}
-	// Ignore debug/profiling info flags.
-	if bare == "g" || strings.HasPrefix(bare, "g=") {
-		return true
-	}
-	// Ignore preprocessor output-format flags (used by build systems to query macros).
-	if bare == "dM" || bare == "dD" || bare == "dN" || bare == "dI" || bare == "dU" {
-		return true
-	}
-	// Ignore -H, the listing of the headers read.
-	if bare == "H" {
-		return true
-	}
-	// Ignore verbose flag (GCC -v prints include paths; meson uses it for discovery
-	// but gracefully handles non-GCC output with a WARNING and continues).
-	if bare == "v" {
-		return true
-	}
-	return false
-}
-
 func usage() {
 	fmt.Fprint(os.Stderr, `usage:
   gaston [flags] file.c [file2.c ...] [lib.a]  — compile + link to ELF
@@ -145,6 +75,16 @@ flags:
 `)
 }
 
+// muslEmptyLib reports the libraries that musl installs empty: all of it is in
+// libc.a.
+func muslEmptyLib(name string) bool {
+	switch name {
+	case "m", "rt", "pthread", "crypt", "util", "xnet", "resolv", "dl":
+		return true
+	}
+	return false
+}
+
 func main() {
 	defer func() {
 		if r := recover(); r != nil {
@@ -157,32 +97,6 @@ func main() {
 		}
 	}()
 
-	// Handle GCC-compatible introspection flags before flag.Parse.
-	// Build systems (meson, cmake, autoconf) probe compilers with these.
-	for _, arg := range os.Args[1:] {
-		switch arg {
-		case "-dumpversion", "--dumpversion":
-			fmt.Println("13.1.0")
-			os.Exit(0)
-		case "-dumpmachine", "--dumpmachine":
-			fmt.Println("aarch64-linux-gnu")
-			os.Exit(0)
-		case "-dumpfullversion", "--dumpfullversion":
-			fmt.Println("13.1.0")
-			os.Exit(0)
-		case "-print-search-dirs":
-			os.Exit(0)
-		case "-print-libgcc-file-name":
-			fmt.Println("")
-			os.Exit(0)
-		case "-Wl,--version":
-			// Meson probes the linker type via `cc -Wl,--version`.
-			// Respond with GNU ld-compatible output so meson selects the "ld" linker.
-			fmt.Fprintln(os.Stderr, "GNU ld (GNU Binutils) 2.38")
-			os.Exit(0)
-		}
-	}
-
 	opts, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gaston: error: %v\n", err)
@@ -190,12 +104,37 @@ func main() {
 		os.Exit(1)
 	}
 	if opts.version {
-		// GCC-compatible version string so that build systems (meson, cmake, etc.)
-		// correctly identify gaston as GCC-compatible.
-		fmt.Println("gaston (GCC) 13.1.0")
-		fmt.Println("Copyright (C) 2023 Free Software Foundation, Inc.")
-		fmt.Println("This is free software; see the source for copying conditions.")
-		os.Exit(0)
+		fmt.Print(banner(opts.musl))
+		return
+	}
+	if opts.query != "" {
+		opts.answer()
+		return
+	}
+	for _, note := range opts.notes {
+		if !warnOpts.inhibit {
+			fmt.Fprintf(os.Stderr, "gaston: warning: %s\n", note)
+		}
+	}
+	if opts.linkerVersion {
+		fmt.Printf("gaston built-in linker, version %s (not GNU ld)\n", version())
+		if len(opts.inputs) == 0 {
+			return
+		}
+	}
+	if opts.verbose {
+		fmt.Fprint(os.Stderr, banner(opts.musl))
+		if len(opts.inputs) == 0 {
+			return
+		}
+	}
+	fcommon = opts.common
+	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose}
+	// wrote says what was made, with -v.
+	wrote := func(verb, file string) {
+		if opts.verbose {
+			fmt.Fprintf(os.Stderr, "gaston: %s %s\n", verb, file)
+		}
 	}
 	includePaths, defines := opts.includePaths, opts.defines
 	libPaths, libs, forceIncludes := opts.libPaths, opts.libs, opts.forceIncludes
@@ -225,10 +164,6 @@ func main() {
 		}
 	}
 
-	if opts.macroComments {
-		opts.keepComments = true
-		fmt.Fprintln(os.Stderr, "gaston: warning: -CC: comments in macro definitions are not kept")
-	}
 	if opts.undef {
 		defines = append(undefineTarget(), defines...)
 	}
@@ -242,8 +177,6 @@ func main() {
 		return pp
 	}
 
-	fcommon = opts.common
-	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles}
 	deps := &depWriter{opts: &opts.deps}
 
 	// ── -M, -MM: the dependencies are the output ──────────────────────────
@@ -290,7 +223,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Fprintf(os.Stderr, "gaston: archive %s\n", outFile)
+		wrote("archive", outFile)
 		return
 	}
 
@@ -307,6 +240,9 @@ func main() {
 		inputs := slices.Clone(opts.inputs)
 		for _, lib := range libs {
 			path, err := resolveLib(lib, []string(libPaths))
+			if err != nil && opts.musl && muslEmptyLib(lib) {
+				continue
+			}
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
@@ -317,7 +253,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Fprintf(os.Stderr, "gaston: linked %s\n", outFile)
+		wrote("linked", outFile)
 		return
 	}
 
@@ -393,7 +329,7 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: assembler failed: %v\n", err)
 				os.Exit(1)
 			}
-			fmt.Fprintf(os.Stderr, "gaston: wrote %s\n", outFile)
+			wrote("wrote", outFile)
 			return
 		}
 
@@ -417,7 +353,7 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
-			fmt.Fprintf(os.Stderr, "gaston: wrote %s\n", outFile)
+			wrote("wrote", outFile)
 			return
 		}
 
@@ -450,7 +386,7 @@ func main() {
 			}
 			genARM64(irp, asmOut)
 			asmOut.Close()
-			fmt.Fprintf(os.Stderr, "gaston: wrote %s\n", asmFile)
+			wrote("wrote", asmFile)
 			if err := genRuntime(filepath.Join(dir, base)); err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
@@ -467,7 +403,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Fprintf(os.Stderr, "gaston: wrote %s\n", outFile)
+		wrote("wrote", outFile)
 		return
 	}
 
@@ -575,6 +511,9 @@ func main() {
 	// Resolve -l flags into archive paths.
 	for _, lib := range libs {
 		path, err := resolveLib(lib, []string(libPaths))
+		if err != nil && opts.musl && muslEmptyLib(lib) {
+			continue
+		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
@@ -594,5 +533,5 @@ func main() {
 		fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "gaston: wrote %s\n", outFile)
+	wrote("wrote", outFile)
 }

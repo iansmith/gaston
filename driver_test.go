@@ -541,3 +541,147 @@ void _start(void) { write(1, "own\n", 4); _exit(7); }
 		}
 	}
 }
+
+// Every option is obeyed, has nothing to do, is warned about once or is an
+// error: none is swallowed.
+func TestDriverOptions(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": "int main(void) { return 0; }\n"})
+	const (
+		quiet   = iota // accepted, nothing said
+		warns          // accepted with one warning
+		refused        // an error
+	)
+	for _, tt := range []struct {
+		args string
+		want int
+		gcc  bool // gcc also takes it, or also refuses it
+	}{
+		{"-O -O0 -O2 -O3 -Os -Og -Ofast -Oz -pipe -static -no-pie", quiet, true},
+		{"-g -g0 -g3 -ggdb -gdwarf-4", quiet, true},
+		{"-march=armv8-a -march=armv8.2-a+crypto+nofp16 -mcpu=cortex-a72 -mtune=generic", quiet, true},
+		{"-mabi=lp64 -mcmodel=small -mno-outline-atomics -mlittle-endian", quiet, true},
+		{"-fno-pic -fno-pie -ffunction-sections -fdata-sections -fno-stack-protector -fno-builtin-memcpy", quiet, true},
+		{"-fwrapv -fno-strict-aliasing -fomit-frame-pointer -funsigned-char -ffp-contract=off -frounding-math", quiet, true},
+		{"-fvisibility=hidden -fno-unwind-tables -fno-asynchronous-unwind-tables -fdiagnostics-color=never", quiet, true},
+		{"-x c -s -rdynamic -ansi -pthread", quiet, true},
+		{"-Wl,--as-needed -Wl,--build-id -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--gc-sections", quiet, true},
+		{"-Wl,--start-group,--end-group -Wl,-e,_start -z noexecstack -Wl,--hash-style=gnu -Xlinker -s", quiet, true},
+		{"-Wa,--noexecstack", quiet, true},
+		{"-fpic", warns, false},
+		{"-fPIC -fPIC", warns, false},
+		{"-fpie", warns, false},
+		{"-fPIE", warns, false},
+		{"-fstack-protector-strong", warns, false},
+		{"-fstack-usage", warns, false},
+		{"-fprofile-arcs", warns, false},
+		{"--coverage", warns, false},
+		{"-flto", warns, false},
+		{"-fuse-ld=bfd", warns, false},
+		{"-mstrict-align", warns, false},
+		{"-mabi=ilp32", refused, false},
+		{"-march=armv7-a", refused, true},
+		{"-march=armv8-a+frob", refused, true},
+		{"-mcpu=pentium", refused, true},
+		{"-mfpu=neon", refused, true},
+		{"-mgeneral-regs-only", refused, false},
+		{"-fsanitize=address", refused, false},
+		{"-fsigned-char", refused, false},
+		{"-fshort-enums", refused, false},
+		{"-fopenmp", refused, false},
+		{"-frubbish", refused, true},
+		{"-gfoo", refused, true},
+		{"-Ofoo", refused, true},
+		{"-shared", refused, false},
+		{"-x assembler", refused, false},
+		{"-Wl,--wrap=main", refused, false},
+		{"-Wl,--defsym,a=1", refused, false},
+		{"-Wl,-Map,x.map", refused, false},
+		{"-Wl,-T,x.ld", refused, false},
+		{"-Wl,-e,main", refused, false},
+		{"-Wl,-z,execstack", refused, false},
+		{"-Wl,--frob", refused, true},
+		{"-Wa,-adhln", refused, false},
+		{"--frob", refused, true},
+	} {
+		// Linking, so that the linker's options count for gcc too.
+		args := append(strings.Fields(tt.args), "-o", "prog", "a.c")
+		got := runIn(t, dir, bin, args...)
+		said := strings.Count(got.stderr, "gaston: warning:")
+		switch {
+		case tt.want == refused && got.status == 0:
+			t.Errorf("%q: accepted", tt.args)
+		case tt.want != refused && got.status != 0:
+			t.Errorf("%q: status %d: %s", tt.args, got.status, got.stderr)
+		case tt.want == quiet && got.stderr != "":
+			t.Errorf("%q: said %q", tt.args, got.stderr)
+		case tt.want == warns && said != 1:
+			t.Errorf("%q: %d warnings: %s", tt.args, said, got.stderr)
+		}
+		if tt.want == warns {
+			if got := runIn(t, dir, bin, append([]string{"-w"}, args...)...); got.stderr != "" {
+				t.Errorf("-w %q: said %q", tt.args, got.stderr)
+			}
+		}
+		if checkGcc() && tt.gcc {
+			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != (tt.want != refused) {
+				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
+			}
+		}
+	}
+	// Position independent code is not claimed.
+	got := runIn(t, dir, bin, "-fPIC", "-fpie", "-dM", "-E", "a.c")
+	if strings.Contains(got.stdout, "__PIC__") || strings.Contains(got.stdout, "__PIE__") {
+		t.Error("-fPIC defines __PIC__ or __PIE__")
+	}
+	if got := runIn(t, dir, bin, "-pthread", "-dM", "-E", "a.c"); !strings.Contains(got.stdout, "#define _REENTRANT 1") {
+		t.Error("-pthread does not define _REENTRANT")
+	}
+	// musl installs these empty; all of it is in libc.a.
+	if got := runIn(t, dir, bin, "-musl", "-nostdlib", "-o", "m", "a.c", "-lm", "-lpthread"); strings.Contains(got.stderr, "-lm") ||
+		strings.Contains(got.stderr, "libm") {
+		t.Errorf("-musl -lm: %s", got.stderr)
+	}
+}
+
+func TestDriverIdentity(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": "__GNUC__ __GNUC_MINOR__ __GNUC_PATCHLEVEL__\n"})
+	out := func(args ...string) string {
+		got := runIn(t, dir, bin, args...)
+		if got.status != 0 {
+			t.Errorf("%q: status %d: %s", args, got.status, got.stderr)
+		}
+		return got.stdout
+	}
+	banner := out("--version")
+	if !strings.HasPrefix(banner, "gaston version ") || strings.Contains(banner, "GCC") ||
+		strings.Contains(banner, "Free Software") {
+		t.Errorf("--version: %q", banner)
+	}
+	gnuc := strings.ReplaceAll(words(out("-E", "-P", "a.c")), " ", ".")
+	for _, q := range []string{"-dumpversion", "-dumpfullversion"} {
+		if got := words(out(q)); got != gnuc {
+			t.Errorf("%s: %q, __GNUC__ and the rest say %q", q, got, gnuc)
+		}
+	}
+	for _, tt := range []struct{ args, want string }{
+		{"-dumpmachine", "aarch64-linux-gnu"}, {"-musl -dumpmachine", "aarch64-linux-musl"},
+		{"-dumpmachine -musl", "aarch64-linux-musl"},
+	} {
+		if got := words(out(strings.Fields(tt.args)...)); got != tt.want {
+			t.Errorf("%q: %q", tt.args, got)
+		}
+	}
+	if got := out("-Wl,--version"); !strings.HasPrefix(got, "gaston ") || strings.Contains(got, "GNU ld (") {
+		t.Errorf("-Wl,--version: %q", got)
+	}
+	// Success says nothing, as with gcc; -v tells what was done.
+	for _, args := range [][]string{{"-c", "-o", "q.o", "a.c"}, {"-v", "-c", "-o", "q.o", "a.c"}} {
+		os.WriteFile(filepath.Join(dir, "a.c"), []byte("int q;\n"), 0o644)
+		got := runIn(t, dir, bin, args...)
+		if got.status != 0 || (got.stderr == "") != (args[0] != "-v") {
+			t.Errorf("%q: status %d, said %q", args, got.status, got.stderr)
+		}
+	}
+}
