@@ -18,7 +18,8 @@ type lexer struct {
 	firstError        string            // first parse-error message (for error-bucket reporting)
 	result            *Node             // set by the top-level grammar action
 	enumAutoVal       int               // auto-increment counter for enum constants
-	enumConsts        map[string]int    // enum constant name → integer value (populated during parse)
+	sym               *symTable         // declarations seen so far, see parseconst.go
+	params            []*Node           // parameters of the function declared last
 	anonCount         int               // counter for anonymous struct/union synthetic names
 	typedefs          map[string]*CType // typedef name → full CType (leaf or pointer)
 	scope             scopeTracker      // block structure and declarations, see lexscope.go
@@ -33,13 +34,13 @@ type lexer struct {
 
 func newLexer(src, file string) *lexer {
 	l := &lexer{
-		src:        src,
-		pos:        0,
-		line:       1,
-		file:       file,
-		typedefs:   make(map[string]*CType),
-		scope:      newScopeTracker(),
-		enumConsts: make(map[string]int),
+		src:      src,
+		pos:      0,
+		line:     1,
+		file:     file,
+		typedefs: make(map[string]*CType),
+		scope:    newScopeTracker(),
+		sym:      newSymTable(),
 	}
 	// Pre-register "bool" as a typedef for _Bool (TypeInt).
 	l.typedefs["bool"] = leafCType(TypeInt)
@@ -249,28 +250,9 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 	return leafCType(TypeInt)
 }
 
-// lookupConstInt looks up a named integer constant for use in const_int_expr
-// array dimension evaluation. Returns 1 for unknown names (safe non-zero default).
-func (l *lexer) lookupConstInt(name string) int {
-	if v, ok := l.enumConsts[name]; ok {
-		return v
-	}
-	return 1 // opaque: preprocessor macros are expanded before parse; any remaining ID is unknown
-}
-
-// registerEnumConst records an enum constant's value so that const_int_expr
-// can resolve it in subsequent array dimension expressions.
+// registerEnumConst records an enumeration constant's value.
 func (l *lexer) registerEnumConst(name string, val int) {
-	restoreLater(l, l.enumConsts, name)
-	l.enumConsts[name] = val
-}
-
-// declareAll registers enum-constant nodes from a local anonymous enum declaration.
-// Semcheck handles the actual type-system registration; here we just need the call to compile.
-func (l *lexer) declareAll(nodes []*Node) {
-	// Enum constants are registered by semcheck when it processes IsConst nodes.
-	// Nothing to do at parse time — lookupConstInt returns 1 for all unknowns.
-	_ = nodes
+	l.note(name, &symEntry{name: name, typ: TypeInt, isConst: true, constVal: val, isGlobal: l.atFileScope()})
 }
 
 // keywords maps reserved words to their goyacc token constants.

@@ -65,6 +65,10 @@ var muslFrontExprRunTests = []string{
 	"stmt_labels",
 	"tag_typedef_scope",
 	"builtin_va_arg",
+	"struct_values",
+	"init_designators",
+	"int_const",
+	"vla_sizes",
 }
 
 func TestMuslFrontExprRun(t *testing.T) {
@@ -107,19 +111,35 @@ func TestMuslFrontExprErrors(t *testing.T) {
 	}{
 		{"block_scope_err", []string{"redeclaration of 'a'", "undefined variable 'inner'"}},
 		{"stmt_err", []string{"duplicate case value 1", "not an integer constant", "multiple default labels"}},
+		{"int_const_err", []string{"known only at run time", "undefined variable 'UNDECLARED'", "'negative' is negative",
+			"floating-point expression", "'fixed' is not constant", "'started' cannot be initialized", "only supported in sizeof"}},
 		{"init_err", []string{"'not_const': initializer must be a constant", "too long for an array of 2",
 			"too many initializer elements for array", "no field 'b'", "exactly one element",
 			"'s': initializer must be a constant", "array index 2 out of bounds"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Syntax errors go to stderr as they are found.
+			log, cerr := os.Create(filepath.Join(t.TempDir(), "stderr"))
+			if cerr != nil {
+				t.Fatal(cerr)
+			}
+			defer log.Close()
+			saved := os.Stderr
+			os.Stderr = log
 			err := compileObjPath("testdata/"+tt.name+".c", filepath.Join(t.TempDir(), "t.o"), nil)
+			os.Stderr = saved
 			if err == nil {
 				t.Fatal("compiled without an error")
 			}
+			diags, rerr := os.ReadFile(log.Name())
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			all := string(diags) + err.Error()
 			for _, w := range tt.want {
-				if !strings.Contains(err.Error(), w) {
-					t.Errorf("error %q does not mention %q", err, w)
+				if !strings.Contains(all, w) {
+					t.Errorf("%q does not mention %q", all, w)
 				}
 			}
 		})

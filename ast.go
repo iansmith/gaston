@@ -65,53 +65,7 @@ func ctypeStructTag(ct *CType) string {
 	return ""
 }
 
-// sizeofType returns the byte size of the type represented by ct,
-// for use in const_int_expr array dimension evaluation.
-// strLitSize returns sizeof(string_literal): the number of bytes in the
-// string including the null terminator, matching what C sizeof("...") returns.
-// tok is the raw token text including the surrounding double-quotes.
-func strLitSize(tok string) int {
-	// Strip surrounding quotes.
-	if len(tok) < 2 || tok[0] != '"' {
-		return 1 // degenerate: just the null terminator
-	}
-	s := tok[1 : len(tok)-1]
-	count := 0
-	for i := 0; i < len(s); {
-		if s[i] == '\\' && i+1 < len(s) {
-			switch s[i+1] {
-			case 'x':
-				// \xHH — skip up to 2 hex digits
-				i += 2
-				for j := 0; j < 2 && i < len(s) && isHexDigit(s[i]); j++ {
-					i++
-				}
-			case 'u':
-				i += 2
-				for j := 0; j < 4 && i < len(s) && isHexDigit(s[i]); j++ {
-					i++
-				}
-			case 'U':
-				i += 2
-				for j := 0; j < 8 && i < len(s) && isHexDigit(s[i]); j++ {
-					i++
-				}
-			case '0', '1', '2', '3', '4', '5', '6', '7':
-				i += 2
-				for j := 0; j < 2 && i < len(s) && s[i] >= '0' && s[i] <= '7'; j++ {
-					i++
-				}
-			default:
-				i += 2
-			}
-		} else {
-			i++
-		}
-		count++
-	}
-	return count + 1 // +1 for null terminator
-}
-
+// sizeofType returns the byte size of the type represented by ct.
 func sizeofType(ct *CType) int {
 	if ct == nil {
 		return 8
@@ -383,23 +337,6 @@ func anonCompoundLit(tag string, inits []*Node) *Node {
 	n := &Node{Kind: KindCompoundLit, Type: TypeStruct, StructTag: tag}
 	n.Children = []*Node{{Kind: KindInitList, Children: inits}}
 	return n
-}
-
-// constAddrOf returns a positive integer representing the "address" of a named
-// global in a compile-time constant expression context (e.g. static asserts).
-// Gaston cannot know actual link-time addresses, so this uses a deterministic
-// hash of the name.  Two distinct names are extremely unlikely to collide.
-// Guarantees: non-zero, and equal iff names are equal.
-func constAddrOf(name string) int {
-	h := 0x811c9dc5 // FNV-1a basis
-	for _, c := range name {
-		h ^= int(c)
-		h *= 0x01000193 // FNV-1a prime
-	}
-	if h == 0 {
-		h = 1 // never return 0 (null address would be invalid)
-	}
-	return h
 }
 
 // arrayElemPtee returns the ElemPointee to store for an array whose element type
@@ -785,10 +722,7 @@ func applyDeclToVarNode(ds *DeclSpec, d *Declarator) *Node {
 			// Typedef'd pointer element (e.g. mp_obj_t = void*): preserve the pointee chain.
 			n.ElemPointee = ds.BaseType.valuePointee()
 		}
-		if d.IsVLA {
-			n.IsVLA = true
-			n.Children = []*Node{d.VLAExpr}
-		} else if d.Init != nil {
+		if d.Init != nil {
 			n.Children = []*Node{d.Init}
 		}
 
@@ -815,6 +749,10 @@ func applyDeclToVarNode(ds *DeclSpec, d *Declarator) *Node {
 		}
 	}
 
+	if d.IsVLA {
+		n.IsVLA = true
+		n.Children = []*Node{d.VLAExpr}
+	}
 	return n
 }
 
@@ -945,6 +883,7 @@ func buildDeclNodes(ds *DeclSpec, decls []*Declarator, lex *lexer) []*Node {
 			result = append(result, n)
 			continue
 		}
+		lex.checkVLA(ds, d)
 		n := applyDeclToVarNode(ds, d)
 		result = append(result, n)
 	}

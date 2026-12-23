@@ -43,6 +43,7 @@ type symEntry struct {
 	isConst       bool
 	constVal      int
 	arrSize       int      // for TypeIntArray locals/globals: number of elements (0 for params)
+	isVLA         bool     // variable length array: see vlaCount
 	innerDim      int      // for 2D arrays: inner dimension (columns)
 	elemType      TypeKind // for TypeIntArray: element type (TypePtr when array-of-pointers)
 	elemPointee   *CType   // for TypeIntArray with elemType==TypePtr: the pointer's pointee
@@ -56,11 +57,16 @@ func (e *symEntry) setArray(decl *Node) {
 		e.elemType = decl.ElemType
 		e.elemPointee = decl.ElemPointee
 		e.innerDim = decl.Dim2
+		e.isVLA = decl.IsVLA
 	}
 }
 
 // charPtee is the canonical CType for a char pointee (shared singleton).
 var charPtee = leafCType(TypeChar)
+
+// vlaCount names the hidden local that holds the outermost bound of the
+// variable length array name, as evaluated at its declaration.
+func vlaCount(name string) string { return name + ".count" }
 
 // normalizePtrType converts TypeCharPtr to (TypePtr, charPtee) so that legacy
 // string-literal char* nodes are interchangeable with TypePtr+TypeChar pointee
@@ -678,6 +684,8 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					switch {
 					case child.IsVLA:
 						checkExpr(init, st, errs) // the size
+						count := vlaCount(child.Name)
+						st.locals[count] = &symEntry{name: count, typ: TypeUnsignedLong}
 					case child.Type == TypeIntArray || child.Type == TypeStruct:
 						child.Init = planInit(child, init, false, st, errs)
 						e.setArray(child)
@@ -1226,7 +1234,11 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		elseType := checkExpr(n.Children[2], st, errs)
 		switch {
 		case thenType == TypeStruct && elseType == TypeStruct:
+			if n.Children[1].StructTag != n.Children[2].StructTag {
+				*errs = append(*errs, "operands of ?: are different struct types")
+			}
 			n.Type = TypeStruct
+			n.StructTag = n.Children[1].StructTag
 		case isFPType(thenType) || isFPType(elseType):
 			n.Type = TypeDouble
 		case thenType == TypeUnsignedLong || elseType == TypeUnsignedLong:
@@ -1243,10 +1255,6 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeUnsignedInt
 		default:
 			n.Type = TypeInt
-		}
-		if thenType == TypeStruct && elseType == TypeStruct &&
-			n.Children[1].StructTag == n.Children[2].StructTag {
-			n.StructTag = n.Children[1].StructTag
 		}
 		return n.Type
 
@@ -1394,7 +1402,16 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			// sizeof(expr) — type-check expression to determine its type.
 			child := n.Children[0]
 			t := checkExpr(child, st, errs)
-			if t == TypeIntArray && child.Kind == KindVar {
+			if e := st.lookup(child.Name); child.Kind == KindVar && e != nil && e.isVLA {
+				stride, _ := initElemLayout(e.elemType, e.structTag, st.structDefs)
+				*n = Node{Kind: KindBinOp, Op: "*", Type: TypeUnsignedLong, Children: []*Node{
+					{Kind: KindVar, Name: vlaCount(child.Name), Type: TypeUnsignedLong},
+					{Kind: KindNum, Type: TypeInt, Val: stride * max(e.innerDim, 1)}}}
+				return n.Type
+			}
+			if child.Kind == KindStrLit {
+				size = len(child.Name) + 1
+			} else if t == TypeIntArray && child.Kind == KindVar {
 				// Array variable: sizeof = element count × element size (8 bytes for int[]).
 				// Array params decay to a pointer, so sizeof(param_arr) = 8.
 				if e := st.lookup(child.Name); e != nil && e.arrSize > 0 {

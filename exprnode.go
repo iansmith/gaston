@@ -7,11 +7,12 @@ package main
 // chain, and optional array dimensions.
 type TypeName struct {
 	Base   *CType
-	Ptr    *CType // gd_pointer chain between the base type and the arrays
-	Dims   []int  // array dimensions, outermost first; empty for a non-array
-	Sized  bool   // false for "T[]": the size comes from the initializer
-	IsFunc bool   // pointer to function returning Base with the Ptr chain
-	Outer  *CType // for IsFunc: the "(*)", "(**)" chain
+	Ptr    *CType  // gd_pointer chain between the base type and the arrays
+	Dims   []int   // array dimensions, outermost first; empty for a non-array
+	Sized  bool    // false for "T[]": the size comes from the initializer
+	Count  *Node   // product of the bounds that are not constant, which are 1 in Dims
+	IsFunc bool    // pointer to function returning Base with the Ptr chain
+	Outer  *CType  // for IsFunc: the "(*)", "(**)" chain
 	Params []*Node // for IsFunc: the function's parameters
 }
 
@@ -56,6 +57,16 @@ func (tn *TypeName) node(kind NodeKind) *Node {
 	return n
 }
 
+// sizeofNode builds sizeof(T).
+func (tn *TypeName) sizeofNode() *Node {
+	n := tn.node(KindSizeof)
+	if tn.Count != nil {
+		count := &Node{Kind: KindCast, Type: TypeUnsignedLong, Children: []*Node{tn.Count}}
+		n = binNode("*", count, n)
+	}
+	return n
+}
+
 func binNode(op string, l, r *Node) *Node {
 	return &Node{Kind: KindBinOp, Op: op, Children: []*Node{l, r}}
 }
@@ -85,4 +96,14 @@ func compoundLitNode(tn *TypeName, inits []*Node) *Node {
 	n := tn.node(KindCompoundLit)
 	n.Children = []*Node{{Kind: KindInitList, Children: inits}}
 	return n
+}
+
+// designatedEntry nests the designators of ".a[1].b = init" from the outside
+// in, one KindInitEntry each, with init in the innermost.
+func designatedEntry(designators []*Node, init *Node) *Node {
+	for i := len(designators) - 1; i >= 0; i-- {
+		designators[i].Children = []*Node{init}
+		init = designators[i]
+	}
+	return init
 }
