@@ -1126,6 +1126,9 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 		case IRCall:
 			g.emitCall(q)
 
+		case IRFMA:
+			g.emitFMA(q)
+
 		case IRVAStart:
 			g.emitVAStart(q)
 

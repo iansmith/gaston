@@ -117,6 +117,10 @@ const (
 	IRVAStart
 	IRVAArg
 
+	// IRFMA: Dst = a*b + c, rounded once in the precision of TypeHint. The
+	// operands are the three preceding IRFParam quads.
+	IRFMA
+
 	// Struct-to-struct copy (struct assignment: x = y).
 	// Dst and Src1 are struct storage (AddrLocal/AddrGlobal) or hold its address.
 	// StructTag names the struct type; exactly its size is copied.

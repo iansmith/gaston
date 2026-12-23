@@ -1770,6 +1770,11 @@ func (g *irGen) genCall(n *Node) IRAddr {
 			return g.genExpr(n.Children[0])
 		}
 		return g.newTemp()
+	case "__builtin_fma", "__builtin_fmaf", "__builtin_fmal":
+		g.emitCallArgParams(g.collectCallArgs(n.Children, n.Callee))
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRFMA, Dst: dst, TypeHint: n.Type})
+		return dst
 	case "__va_start":
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRVAStart, Dst: dst, Src1: g.structPtr(g.rawVAList())})

@@ -29,3 +29,12 @@ func encLDRpost(rt, rn, imm int) uint32 {
 func encSTRpost(rt, rn, imm int) uint32 {
 	return 0xF8000400 | uint32(imm&0x1FF)<<12 | uint32(rn)<<5 | uint32(rt)
 }
+
+// encFMADDD and encFMADDS encode FMADD Vd, Vn, Vm, Va: Vd = Va + Vn*Vm.
+func encFMADDD(rd, rn, rm, ra int) uint32 {
+	return 0x1F400000 | uint32(rm)<<16 | uint32(ra)<<10 | uint32(rn)<<5 | uint32(rd)
+}
+
+func encFMADDS(rd, rn, rm, ra int) uint32 {
+	return 0x1F000000 | uint32(rm)<<16 | uint32(ra)<<10 | uint32(rn)<<5 | uint32(rd)
+}

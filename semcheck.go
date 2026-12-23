@@ -107,6 +107,12 @@ func newSymTable() *symTable {
 		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypeVoid, IsExtern: true, IsVariadic: true}
 	}
 	st.structDefs[vaListTag] = vaListDef()
+	for name, t := range map[string]TypeKind{
+		"__builtin_fma": TypeDouble, "__builtin_fmaf": TypeFloat, "__builtin_fmal": TypeLongDouble,
+	} {
+		st.funcs[name] = &FuncSig{Name: name, ReturnType: t, IsExtern: true,
+			Params: []TypeKind{t, t, t}, ParamPointees: []*CType{nil, nil, nil}}
+	}
 	// Compiler built-in: returns a pointer to the first unnamed integer argument.
 	st.funcs["__va_start"] = &FuncSig{Name: "__va_start", ReturnType: TypePtr,
 		ReturnPointee: leafCType(TypeLong)}

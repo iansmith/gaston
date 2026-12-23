@@ -104,6 +104,7 @@ func TestABISingle(t *testing.T) {
 	for _, name := range []string{
 		"frame_large",
 		"structval",
+		"builtins",
 	} {
 		t.Run(name, func(t *testing.T) {
 			checkABI(t, name, runABI(t, []string{name + ".c"}, []abiCC{abiGaston()}))

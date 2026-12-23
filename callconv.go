@@ -236,6 +236,22 @@ func (g *elfGen) emitCall(q Quad) {
 	}
 }
 
+// emitFMA emits IRFMA.
+func (g *elfGen) emitFMA(q Quad) {
+	for i, p := range g.pendingParams {
+		g.fpLoad(p.addr, i)
+		g.fpToABI(i, p.typ)
+	}
+	g.pendingParams = g.pendingParams[:0]
+	if q.TypeHint == TypeFloat {
+		g.cb.emit(encFMADDS(0, 0, 1, 2))
+	} else {
+		g.cb.emit(encFMADDD(0, 0, 1, 2))
+	}
+	g.fpFromABI(0, q.TypeHint)
+	g.fpStore(0, q.Dst)
+}
+
 // ── callee side ───────────────────────────────────────────────────────────────
 
 // incoming returns the base and immediate that address byte off of the
