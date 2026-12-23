@@ -38,6 +38,7 @@ func TestRuntime(t *testing.T) {
 		{name: "rt_exit_flush_files", want: "b\nd\nc\na\natexit\nstdout\n"},
 		{name: "rt_sscanf", want: "3 1.50 7 -2.25 3.5\n4 -3 7 -4 7 -5 7 X 7\n3 -6 -7 4000000000\n1 1 7\n"},
 		{name: "rt_calloc", want: "0 1 1 1\n"},
+		{name: "rt_output_min", want: "-9223372036854775808\n0\n-9223372036854775808"},
 		{name: "rt_signgam", want: "1.2655 -1\n1.2010 1\n"},
 		{name: "builtin_library", want: "hello there 11\n0 1\nthere\n3 2.0\n"},
 		{name: "builtin_abort", signal: syscall.SIGABRT},
