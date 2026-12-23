@@ -112,6 +112,7 @@ func TestTentativeRedecl(t *testing.T) {
 // them into a temporary .a, returning its path.
 func buildTentativeArchive(t *testing.T, name string, srcs ...string) string {
 	t.Helper()
+	useCommon(t)
 	var objs []string
 	for _, src := range srcs {
 		obj := fmt.Sprintf(testTmp+"/gaston-test-%s-%s.o", name, src)
@@ -134,6 +135,7 @@ func buildTentativeArchive(t *testing.T, name string, srcs ...string) string {
 // The archive symbol index must list COMMON symbols, or the member is never
 // pulled and the reference resolves to nothing.
 func TestTentativeOnlyInArchiveMember(t *testing.T) {
+	useCommon(t)
 	arPath := buildTentativeArchive(t, "tentative_armem_lib", "tentative_armem")
 	got := runTentativeProgWithLibs(t, "tentative_armem", []string{"tentative_armem_main"}, arPath)
 	want := "3\n"
@@ -147,6 +149,7 @@ func TestTentativeOnlyInArchiveMember(t *testing.T) {
 // referenced. Classic semantics: the user object's tentative def satisfies
 // the symbol, the member is NOT pulled, and g_tent is zero-initialized.
 func TestTentativeUserVsArchiveReal(t *testing.T) {
+	useCommon(t)
 	arPath := buildTentativeArchive(t, "tentative_arreal_lib", "tentative_arreal")
 	got := runTentativeProgWithLibs(t, "tentative_arreal", []string{"tentative_arreal_main"}, arPath)
 	want := "0\n"
@@ -175,6 +178,7 @@ func runInAlpine(t *testing.T, binPath string) string {
 // before libgastonc.a in link order.
 func runTentativeProgWithLibs(t *testing.T, name string, srcs []string, extraLibs ...string) string {
 	t.Helper()
+	useCommon(t)
 	requireProgRunner(t)
 	libPath := buildLibgastonc(t)
 
@@ -203,6 +207,7 @@ func runTentativeProgWithLibs(t *testing.T, name string, srcs []string, extraLib
 // same symbol must be a link-time error, not silent last-wins. (No docker
 // needed — asserts on link() itself.)
 func TestDuplicateStrongDefRejected(t *testing.T) {
+	useCommon(t)
 	dir := t.TempDir()
 	srcA := dir + "/dup_a.c"
 	srcB := dir + "/dup_b.c"
@@ -232,6 +237,7 @@ func TestDuplicateStrongDefRejected(t *testing.T) {
 // dup_helper and are both pulled (by from_a and from_b) do not link, as with
 // GNU ld. Before, one definition won with a warning.
 func TestDuplicateAcrossArchiveRejected(t *testing.T) {
+	useCommon(t)
 	arPath := buildTentativeArchive(t, "tentative_ardup_lib", "tentative_ardup_a", "tentative_ardup_b")
 	dir := t.TempDir()
 	obj := filepath.Join(dir, "main.o")

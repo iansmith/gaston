@@ -449,3 +449,29 @@ func TestDriverUndef(t *testing.T) {
 		}
 	}
 }
+
+func TestDriverCommon(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"a.c": "int x;\nint main(void) { return x; }\n",
+		"b.c": "int x;\n",
+	})
+	for _, tt := range []struct {
+		args string
+		ok   bool
+	}{
+		{"", false}, {"-fno-common", false}, {"-fcommon", true},
+		{"-fno-common -fcommon", true}, {"-fcommon -fno-common", false},
+	} {
+		args := append(strings.Fields(tt.args), "-o", "prog", "a.c", "b.c")
+		got := runIn(t, dir, bin, args...)
+		if (got.status == 0) != tt.ok || !tt.ok && !strings.Contains(got.stderr, "x") {
+			t.Errorf("%q: status %d: %s", tt.args, got.status, got.stderr)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != tt.ok {
+				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
+			}
+		}
+	}
+}

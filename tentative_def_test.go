@@ -14,6 +14,15 @@ import (
 // so any program touching a tentative-defined global (including libgastonc's
 // own stdin/stdout/stderr) crashes at startup.
 
+// useCommon compiles the rest of the test as with -fcommon, which these tests
+// are about.
+func useCommon(t *testing.T) {
+	t.Helper()
+	old := fcommon
+	fcommon = true
+	t.Cleanup(func() { fcommon = old })
+}
+
 // runTentativeProg compiles the given testdata sources, links them against
 // libgastonc.a, runs the binary in an ARM64 Alpine container, and returns
 // stdout.
@@ -21,6 +30,7 @@ func runTentativeProg(t *testing.T, name string, srcs ...string) string {
 	t.Helper()
 	requireProgRunner(t)
 	libPath := buildLibgastonc(t)
+	useCommon(t)
 
 	var objs []string
 	for _, src := range srcs {

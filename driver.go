@@ -32,6 +32,7 @@ type options struct {
 	libs          libFlags
 	forceIncludes []string
 	freestanding  bool // -ffreestanding, undone by -fhosted
+	common        bool // -fcommon
 	undef         bool // -undef
 	noLineMarkers bool // -P
 	keepComments  bool // -C
@@ -119,6 +120,10 @@ next:
 			if err := o.warning(name); err != nil {
 				return nil, err
 			}
+			continue
+		}
+		if name == "fcommon" || name == "fno-common" {
+			o.common = name == "fcommon"
 			continue
 		}
 		if isIgnoredFlag(arg) {

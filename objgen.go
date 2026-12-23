@@ -88,6 +88,10 @@ type strtabBuilder struct {
 	data []byte
 }
 
+// fcommon (-fcommon) makes an uninitialized global a common symbol, which the
+// linker merges with the others of its name.
+var fcommon bool
+
 func newStrtab() *strtabBuilder {
 	return &strtabBuilder{data: []byte{0}} // index 0 = empty string
 }
@@ -234,15 +238,17 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		case len(gbl.InitData) > 0:
 			sl.inData = true
 			sl.dataOff = place(&dataTotal, gbl)
-		case !gbl.IsStatic && !gbl.IsWeak && !aliased[gbl.Name]:
+		case fcommon && !gbl.IsStatic && !gbl.IsWeak && !aliased[gbl.Name]:
 			// Non-static uninitialized global → SHN_COMMON (tentative definition).
 			// The linker merges all COMMON symbols with the same name across TUs,
 			// which is the correct C semantic for file-scope declarations without
 			// initializers (e.g. `int x;` in a header included by multiple .c files).
 			sl.isCommon = true
 		default:
-			// Static, weak or aliased uninitialized global → .bss: the linker
-			// allocates a common symbol, so an alias cannot share its address.
+			// Otherwise .bss. That is every uninitialized global unless -fcommon
+			// was given, as with GCC since 10. A static, weak or aliased one is
+			// here even then: the linker allocates a common symbol, so an alias
+			// cannot share its address.
 			sl.bssOff = place(&bssTotal, gbl)
 		}
 		slots = append(slots, sl)

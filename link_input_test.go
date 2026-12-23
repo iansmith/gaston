@@ -78,6 +78,7 @@ int main(void) { return other() + data[0] + common + zero + *pointer; }
 // TestLinkInputErrors: the linker reports input that it does not understand, in
 // both modes, and never leaves it out silently.
 func TestLinkInputErrors(t *testing.T) {
+	useCommon(t)
 	src := filepath.Join(t.TempDir(), "in.c")
 	if err := os.WriteFile(src, []byte(linkInputSrc), 0644); err != nil {
 		t.Fatal(err)
