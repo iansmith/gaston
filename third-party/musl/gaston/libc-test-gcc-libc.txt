@@ -1,7 +1,7 @@
 api/aio PASS
 api/arpa_inet PASS
 api/assert PASS
-api/complex BUILDFAIL
+api/complex PASS
 api/cpio PASS
 api/ctype PASS
 api/dirent PASS
@@ -70,7 +70,7 @@ api/sys_wait PASS
 api/syslog PASS
 api/tar PASS
 api/termios PASS
-api/tgmath BUILDFAIL
+api/tgmath PASS
 api/time PASS
 api/unistd BUILDFAIL
 api/utmpx PASS
@@ -136,7 +136,7 @@ functional/strtof PASS
 functional/strtol PASS
 functional/strtold FAIL
 functional/swprintf PASS
-functional/tgmath BUILDFAIL
+functional/tgmath PASS
 functional/time PASS
 functional/tls_align PASS
 functional/tls_init PASS

@@ -20,18 +20,19 @@ func TestBuild(t *testing.T) {
 	}
 
 	files := map[string]string{
-		"musl/arch/aarch64/a.h":       "",
-		"musl/include/api.h":          "int good(void);\n",
-		"musl/crt/crt1.c":             "#ifndef CRT\n#error CRT not defined\n#endif\nint start(void) { return 0; }\n",
-		"musl/crt/rcrt1.c":            "#error no\n",
-		"musl/src/a/good.c":           "#include <api.h>\nint good(void) { return _XOPEN_SOURCE; }\n",
-		"musl/src/a/bad.c":            "#include <stdarg.h>\nint bad;\n",
-		"musl/src/a/asm.c":            "int asm_user(void) { __asm__(\"nop\"); return 0; }\n",
-		"musl/src/a/ld.c":             "#if __SIZEOF_LONG_DOUBLE__ != 8\n#error long double is not 8 bytes\n#endif\nint ld;\n",
-		"musl/src/complex/cabs.c":     "#error must not be compiled\n",
-		"overlay/generated/version.h": "",
-		"out/rcrt1.o":                 "stale",
-		"out/musl-obj/stale.o":        "stale",
+		"musl/arch/aarch64/a.h":         "",
+		"musl/include/api.h":            "int good(void);\n",
+		"musl/crt/crt1.c":               "#ifndef CRT\n#error CRT not defined\n#endif\nint start(void) { return 0; }\n",
+		"musl/crt/rcrt1.c":              "#error no\n",
+		"musl/src/a/good.c":             "#include <api.h>\nint good(void) { return _XOPEN_SOURCE; }\n",
+		"musl/src/a/bad.c":              "#include <stdarg.h>\nint bad;\n",
+		"musl/src/a/asm.c":              "int asm_user(void) { __asm__(\"nop\"); return 0; }\n",
+		"musl/src/a/ld.c":               "#if __SIZEOF_LONG_DOUBLE__ != 8\n#error long double is not 8 bytes\n#endif\nint ld;\n",
+		"musl/src/ldso/dlsym.c":         "int dlsym_generic;\n",
+		"musl/src/ldso/aarch64/dlsym.s": "must not be assembled\n",
+		"overlay/generated/version.h":   "",
+		"out/rcrt1.o":                   "stale",
+		"out/musl-obj/stale.o":          "stale",
 	}
 	for name, body := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))
@@ -55,8 +56,8 @@ func TestBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.ok != 3 || sum.failed != 3 {
-		t.Errorf("ok=%d failed=%d, want 3 and 3", sum.ok, sum.failed)
+	if sum.ok != 4 || sum.failed != 3 {
+		t.Errorf("ok=%d failed=%d, want 4 and 3", sum.ok, sum.failed)
 	}
 
 	report, err := os.ReadFile(sum.report)
@@ -70,7 +71,8 @@ func TestBuild(t *testing.T) {
 		"failed\tsrc/a/bad.c\t", // -nostdinc: musl/ has no stdarg.h here
 		"failed\tcrt/rcrt1.c\t",
 		"failed\tsrc/a/asm.c\t", // never compiled without its asm
-		"skipped\tsrc/complex/cabs.c\tdeferred: ",
+		"ok\tsrc/ldso/dlsym.c\t",
+		"skipped\tsrc/ldso/aarch64/dlsym.s\tdeferred: ",
 	} {
 		if !strings.Contains(string(report), want) {
 			t.Errorf("report lacks %q:\n%s", want, report)

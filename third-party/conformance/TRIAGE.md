@@ -9,15 +9,21 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 217 | 1188 | 100 | 1505 | 779 |
+| PASS | 217 | 1199 | 100 | 1516 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
-| SKIP-FEATURE | 0 | 89 | 0 | 89 | 91 |
-| COMPILE-FAIL | 3 | 404 | 23 | 430 | 444 |
+| SKIP-FEATURE | 0 | 65 | 0 | 65 | 91 |
+| COMPILE-FAIL | 3 | 417 | 23 | 443 | 444 |
 | LINK-FAIL | 0 | 1 | 1 | 2 | 381 |
 | CRASH | 0 | 6 | 0 | 6 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
 | WRONG-OUTPUT | 0 | 1 | 2 | 3 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
+
+`_Complex` is implemented (PR #97) and its 24 tests left the skip list: 11 pass;
+7 use `_Complex` integer types, a GNU extension that is still an error
+(`20041124-1`, `20041201-1`, `20050121-1`, `complex-6`, `pr104604`, `pr38151`,
+`pr56837`); 5 stop on implicit `int` (`960512-1`, `complex-1`, `-2`, `-4`, `-5`);
+`20020411-1` needs `__builtin_conjf`. They count as COMPILE-FAIL now.
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
 a wrong result from `main` was not visible.

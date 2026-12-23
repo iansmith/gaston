@@ -55,11 +55,11 @@ const longDoubleSet = "long double set"
 
 var longDoubleType = regexp.MustCompile(`\blong\s+double\b`)
 
-// joinLongDouble marks the units of the set. Complex functions call into the
-// set, nothing calls them, and gaston does not build them.
+// joinLongDouble marks the units of the set. The long double complex functions
+// are in it: gaston's take two doubles where the reference's take two quads.
 func joinLongDouble(units []unit, uses func(name string) bool) {
 	for i := range units {
-		if u := &units[i]; !isAsm(u.name) && !strings.HasPrefix(u.name, "src/complex/") && uses(u.name) {
+		if u := &units[i]; !isAsm(u.name) && uses(u.name) {
 			u.group = longDoubleSet
 		}
 	}

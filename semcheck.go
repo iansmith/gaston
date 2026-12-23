@@ -91,6 +91,7 @@ func newSymTable() *symTable {
 	}
 	declareQuietCompares(st.funcs)
 	st.structDefs[vaListTag] = vaListDef()
+	addComplexDefs(st.structDefs)
 	for name, t := range map[string]TypeKind{
 		"__builtin_fma": TypeDouble, "__builtin_fmaf": TypeFloat, "__builtin_fmal": longDoubleCType().Kind,
 	} {
@@ -512,12 +513,13 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					}
 					init := child.Children[0]
 					switch {
-					case child.Type == TypeIntArray || child.Type == TypeStruct:
+					case child.Type == TypeIntArray || child.Type == TypeStruct && !isComplex(child):
 						child.Init = planInit(child, init, false, st, errs)
 						e.ct = typeOf(child)
 					default:
 						child.Children[0] = scalarInit(init, errs)
 						checkExpr(child.Children[0], st, errs)
+						st.convertComplex(&child.Children[0], typeOf(child), "initialization", errs)
 						st.checkConversion(typeOf(child), child.Children[0], "initialization", errs)
 					}
 				}
@@ -610,6 +612,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			if len(n.Children) > 0 {
 				checkExpr(n.Children[0], st, errs)
 				if fn.Fn != nil {
+					st.convertComplex(&n.Children[0], fn.Fn.Ret, "return", errs)
 					st.checkConversion(fn.Fn.Ret, n.Children[0], "return", errs)
 				}
 			}
@@ -839,6 +842,8 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		rhs := n.Children[1]
 		rhsType := checkExpr(rhs, st, errs)
 		lhsType := checkExpr(n.Children[0], st, errs)
+		rhs = st.convertComplex(&n.Children[1], typeOf(n.Children[0]), "assignment", errs)
+		rhsType = rhs.Type
 		st.checkStore(n.Children[0], "assignment", errs)
 		if lhsType == TypeStruct && rhsType != TypeStruct {
 			*errs = append(*errs, "assignment of a non-struct value to a struct")
@@ -855,6 +860,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if n.Children[1] != nil {
 			checkExpr(n.Children[1], st, errs)
 			checkOperands(n.Op, n.Children[0], n.Children[1], errs)
+			st.complexBinOp(n, errs)
 		}
 		if isPtrType(lt) {
 			st.pointee(n.Children[0], errs) // the stride must be known
@@ -893,6 +899,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		then, els := n.Children[1], n.Children[2]
 		thenType, elseType := then.Type, els.Type
 		thenCT, elseCT := decay(typeOf(then)), decay(typeOf(els))
+		if ct := st.complexTernary(n, errs); ct != nil {
+			return setType(n, ct)
+		}
 		switch {
 		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
 			st.checkPointerOperands("?:", then, els, errs)
@@ -925,6 +934,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
 		checkOperands(n.Op, n.Children[0], n.Children[1], errs)
+		if ct := st.complexBinOp(n, errs); ct != nil {
+			return setType(n, ct)
+		}
 		lCT, rCT := decay(typeOf(n.Children[0])), decay(typeOf(n.Children[1]))
 		lt, rt := lCT.Kind, rCT.Kind
 		// Comparison operators always yield int (0 or 1); the operand types
@@ -955,6 +967,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindUnary:
 		checkExpr(n.Children[0], st, errs)
+		if t, done := st.complexUnary(n, errs); done {
+			return t
+		}
 		checkUnary(n.Op, n.Children[0], errs)
 		if n.Op == "!" {
 			n.Type = TypeInt // logical-not always yields int

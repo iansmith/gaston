@@ -27,12 +27,15 @@ func abiGaston() abiCC {
 // abiGcc compiles with gcc in the large code model, which reaches data through
 // absolute literal pools, as gaston's own code does. link_reloc_test.go has gcc's
 // normal code.
-func abiGcc(opt string) abiCC {
+func abiGcc(opt string, defines ...string) abiCC {
 	return abiCC{"gcc" + opt, func(src, obj string) error {
-		out, err := exec.Command("gcc", "-c", opt, "-w", "-ffreestanding", "-fno-builtin",
+		args := []string{"-c", opt, "-w", "-ffreestanding", "-fno-builtin",
 			"-fno-pic", "-mcmodel=large", "-mpc-relative-literal-loads", "-fno-optimize-sibling-calls",
-			"-fno-stack-protector", "-fno-asynchronous-unwind-tables",
-			"-o", obj, src).CombinedOutput()
+			"-fno-stack-protector", "-fno-asynchronous-unwind-tables"}
+		for _, d := range defines {
+			args = append(args, "-D"+d)
+		}
+		out, err := exec.Command("gcc", append(args, "-o", obj, src)...).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("gcc: %v\n%s", err, out)
 		}
@@ -126,6 +129,7 @@ func TestABIInterop(t *testing.T) {
 		"va",
 		"printf",
 		"layout",
+		"complex",
 	} {
 		for _, caller := range ccs {
 			for _, callee := range ccs {
@@ -133,6 +137,23 @@ func TestABIInterop(t *testing.T) {
 					checkABI(t, name, runABI(t, []string{name + "_caller.c", name + "_callee.c"}, []abiCC{caller, callee}))
 				})
 			}
+		}
+	}
+}
+
+// TestABIComplexLongDouble64: under -mlong-double-64 gaston's long double
+// _Complex travels as gcc's double _Complex, which is what the gcc side of
+// complex.h declares with LD64.
+func TestABIComplexLongDouble64(t *testing.T) {
+	requireInterop(t)
+	defer func(old bool) { useLongDouble64 = old }(useLongDouble64)
+	useLongDouble64 = true
+	ccs := []abiCC{abiGaston(), abiGcc("-O0", "LD64"), abiGcc("-O2", "LD64")}
+	for _, caller := range ccs {
+		for _, callee := range ccs {
+			t.Run(caller.name+"_calls_"+callee.name, func(t *testing.T) {
+				checkABI(t, "complex", runABI(t, []string{"complex_caller.c", "complex_callee.c"}, []abiCC{caller, callee}))
+			})
 		}
 	}
 }

@@ -1,5 +1,5 @@
 /* "complex" is a macro for _Complex (C99 7.3.1p1), also in gaston's built-in
- * <complex.h>. gaston must reject it: see complex_test.go. */
+ * <complex.h>: see TestComplexOldPrograms. */
 
 #include <complex.h>
 

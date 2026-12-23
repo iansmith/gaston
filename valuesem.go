@@ -78,7 +78,7 @@ func arithKind(a, b TypeKind) TypeKind {
 type arithType struct {
 	kind TypeKind
 	bits int
-	alt  bool // long long, where kind says long: see CType.Alt
+	alt  bool // long long, where kind says long, or long double, where it says double: see CType.Alt
 }
 
 func promoted(n *Node) arithType {
@@ -86,7 +86,7 @@ func promoted(n *Node) arithType {
 	if n.BitWidth > 32 && n.BitWidth < intBits(t.kind) {
 		t.bits = n.BitWidth
 	}
-	t.alt = n.CT != nil && n.CT.Alt && t.isLong()
+	t.alt = n.CT != nil && n.CT.Alt && (t.isLong() || t.kind == TypeDouble)
 	return t
 }
 
@@ -126,7 +126,13 @@ func commonType(a, b arithType) arithType {
 		t = b
 	}
 	// long long has the higher rank, and unsigned long does not fit in it.
-	t.alt = (a.alt || b.alt) && t.isLong()
+	// Under -mlong-double-64 long double, a double here, has the higher rank
+	// as well.
+	if t.isLong() {
+		t.alt = a.alt && a.isLong() || b.alt && b.isLong()
+	} else {
+		t.alt = t.kind == TypeDouble && (a.alt && a.kind == TypeDouble || b.alt && b.kind == TypeDouble)
+	}
 	return t
 }
 
@@ -411,6 +417,9 @@ func (g *irGen) toWidth(val IRAddr, t arithType) IRAddr {
 // compares equal to 0.
 func (g *irGen) genCond(n *Node) IRAddr {
 	v := g.genExpr(n)
+	if isComplex(n) {
+		return g.complexNonzero(v, n.StructTag)
+	}
 	if isFPType(n.Type) || is128(n.Type) {
 		return g.genNonzero(v, n.Type)
 	}
@@ -501,6 +510,9 @@ func (g *irGen) genArithIn(op string, t arithType, l, r IRAddr) IRAddr {
 // genBinOp emits IR for an arithmetic, bitwise, shift or comparison operator.
 func (g *irGen) genBinOp(n *Node) IRAddr {
 	ln, rn := n.Children[0], n.Children[1]
+	if isComplex(ln) || isComplex(rn) {
+		return g.genComplexBinOp(n)
+	}
 	if isAddressType(ln.Type) || isAddressType(rn.Type) {
 		lct, rct := decay(typeOf(ln)), decay(typeOf(rn))
 		if !isAddressType(rn.Type) && (n.Op == "+" || n.Op == "-") {
@@ -532,6 +544,9 @@ func (g *irGen) genUnary(n *Node) IRAddr {
 	if n.Op == "!" {
 		cond := g.genCond(child)
 		return g.genArith("==", TypeLong, cond, constAddr(0))
+	}
+	if isComplex(child) {
+		return g.genComplexUnary(n)
 	}
 	t := promotedType(child)
 	val := g.genExprAs(child, t)
@@ -607,6 +622,9 @@ func (g *irGen) genIncDec(lhs *Node, isIncrement bool, post bool) IRAddr {
 // genUpdate emits "lv = lv op val", where lhs is the node lv came from and rhs
 // the node val came from. It returns the old value of lv if post, else the new.
 func (g *irGen) genUpdate(lv lval, lhs *Node, op string, val IRAddr, rhs *Node, post bool) IRAddr {
+	if isComplex(lhs) || isComplex(rhs) {
+		return g.genComplexUpdate(lv, lhs, op, val, rhs, post)
+	}
 	old := g.loadLVal(lv)
 	if post && lv.direct.Kind != AddrNone {
 		old = g.snapshot(old, lhs.Type) // the value must survive the store

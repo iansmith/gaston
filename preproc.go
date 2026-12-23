@@ -554,10 +554,16 @@ struct lconv *localeconv(void);
 #endif
 `,
 	"complex.h": `
-/* gaston built-in <complex.h>: _Complex is not supported, see complex.go */
+/* gaston built-in <complex.h>: the macros, and no functions. The headers of
+   the C library that a program is built with declare those. */
 #ifndef _COMPLEX_H
 #define _COMPLEX_H
-#define complex _Complex
+#define complex    _Complex
+#define _Complex_I 1.0fi
+#define I          _Complex_I
+#define CMPLX(x, y)  __builtin_complex((double)(x), (double)(y))
+#define CMPLXF(x, y) __builtin_complex((float)(x), (float)(y))
+#define CMPLXL(x, y) __builtin_complex((long double)(x), (long double)(y))
 #endif /* _COMPLEX_H */
 `,
 	"stdalign.h": `
@@ -1857,13 +1863,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* lesser-known single-underscore variant needs a macro fallback.         */
 #define _ATTRIBUTE(x)
 #define __noinline
-
-/* ── Complex / imaginary types not supported ─────────────────────────── */
-/* C11 §6.10.8.3: define these to signal no complex/imaginary support.   */
-/* picolibc's build system probes for _Complex; a missing probe causes it */
-/* to skip libm/complex/ entirely.                                        */
-#define __STDC_NO_COMPLEX__   1
-#define __STDC_NO_IMAGINARY__ 1
 
 /* ── GCC branch-prediction hint ─────────────────────────────────────── */
 /* Expand to the condition itself; the hint is discarded.                 */

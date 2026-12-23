@@ -35,6 +35,7 @@ type irGen struct {
 	labelVLAs       map[string][]IRAddr // user label → vlas there
 	gotos           []userGoto
 	staticLits      map[*Node]string  // compound literals with static storage → global name
+	complexHelpers  map[string]bool   // routines of complexrt.go that the program calls
 }
 
 // localInfo tracks what we know about a local name during IR gen.
@@ -45,8 +46,10 @@ type localInfo struct {
 }
 
 func newIRGen() *irGen {
+	defs := map[string]*StructDef{vaListTag: vaListDef()}
+	addComplexDefs(defs)
 	return &irGen{
-		prog:           &IRProgram{StructDefs: map[string]*StructDef{vaListTag: vaListDef()}},
+		prog:           &IRProgram{StructDefs: defs},
 		globals:        make(map[string]*IRGlobal),
 		funcNames:      make(map[string]bool),
 		inlineOnly:     make(map[string]*Node),
@@ -202,6 +205,7 @@ func genIR(prog *Node) *IRProgram {
 	for i := 0; i < len(g.inlineCopies); i++ { // a copy may call for more
 		g.genFunc(g.inlineCopies[i])
 	}
+	g.genComplexHelpers()
 	g.prog.Globals = mergeGlobals(g.prog.Globals)
 	if err := g.prog.renameSymbols(prog.AsmLabels); err != nil {
 		g.pos = prog.declaredAs(err.symbol)
@@ -720,6 +724,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		return g.genVAArg(n)
 
 	case KindCast:
+		if isComplex(n) || isComplex(n.Children[0]) {
+			return g.genComplexCast(n)
+		}
 		return g.genExprAs(n.Children[0], n.Type)
 
 	case KindCompoundLit:

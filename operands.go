@@ -89,6 +89,10 @@ func checkUnary(op string, n *Node, errs *[]string) {
 // checkInteger checks that the value of n, described by what, is an integer.
 // Struct and void values are left to checkValues.
 func checkInteger(n *Node, what string, errs *[]string) {
+	if isComplex(n) {
+		*errs = append(*errs, what+" is a complex value, not an integer")
+		return
+	}
 	if t := decay(typeOf(n)).Kind; isPtrType(t) || isFPType(t) {
 		*errs = append(*errs, fmt.Sprintf("%s is %s, not an integer", what, typeClass(t)))
 	}
@@ -132,6 +136,9 @@ func typeClass(t TypeKind) string {
 // checkCast checks a cast of n to the type to.
 func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
 	from := decay(typeOf(n))
+	if st.checkComplexCast(n, to, errs) {
+		return
+	}
 	switch {
 	case to.Kind == TypeIntArray:
 		*errs = append(*errs, "cast specifies an array type")

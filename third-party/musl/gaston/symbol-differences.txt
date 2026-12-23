@@ -7,10 +7,6 @@
 #   definition  strong instead of weak, function instead of object, ...
 #   size        an object of another size
 
-== src/complex is deferred: gaston has no _Complex
-missing cabs* cacos* carg* casin* catan* ccos* cexp* cimag* clog* conj* cpow* cproj* creal* csin* csqrt* ctan*
-missing __ldexp_cexp __ldexp_cexpf
-
 == for a long double of more than 64 bits; gaston builds musl with -mlong-double-64
 missing __cosl __sinl __tanl __rem_pio2l __invtrigl_R __pio2_hi __pio2_lo __math_invalidl __p1evll __polevll
 

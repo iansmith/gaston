@@ -127,6 +127,8 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 			class = 8
 		case isPtrType(ct.Kind) || ct.Kind == TypeIntArray || ct.Kind == TypeFuncPtr:
 			class = 5
+		case isComplexCT(ct):
+			class = 9
 		case ct.Kind == TypeStruct:
 			class = 12
 			if sd := st.structDefs[ct.Tag]; sd != nil && sd.IsUnion {
@@ -137,6 +139,9 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		}
 		*n = Node{Kind: KindNum, Val: class, Type: TypeInt, Pos: n.Pos}
 		return TypeInt, true
+
+	case builtinPrefix + "complex":
+		return st.checkBuiltinComplex(n, errs), true
 
 	case builtinPrefix + "choose_expr":
 		if len(n.Children) != 3 {
@@ -204,6 +209,9 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		return g.genClassify(b, n), true
 	}
 	switch name {
+	case "complex":
+		return g.genBuiltinComplex(n), true
+
 	case "fabs", "fabsf", "fabsl":
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFAbs, Dst: dst, Src1: g.builtinArg(n, 0)})

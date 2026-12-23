@@ -1,5 +1,5 @@
-/* _Complex is not supported. gaston used to drop it and gave these objects the
- * real type; it must reject them: see complex_test.go. */
+/* gaston once dropped _Complex and gave these objects the real type, and then
+ * rejected them. They are complex: see TestComplexOldPrograms. */
 
 double _Complex identity_d(double _Complex z) {
     return z;
