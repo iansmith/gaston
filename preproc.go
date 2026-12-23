@@ -54,6 +54,7 @@ type ppTok struct {
 	ws       string // white space in front of it; comments and line ends count as one space
 	line     int    // the value __LINE__ has here
 	outLine  int    // the line of the output it belongs on
+	pos      srcPos // where it is spelled
 	noExpand bool   // names a macro but was found while expanding that macro (C11 6.10.3.4p2)
 }
 
@@ -903,7 +904,7 @@ type preprocessor struct {
 	collecting bool        // reading a macro call: names are not expanded
 	seekParen  bool        // looking for the '(' of a macro call
 	lines      int         // number of source lines read so far
-	marks      []lineMark
+	end        srcPos // of the file read last
 }
 
 // defaultLibcDir is the gaston standard library header directory, always
@@ -1507,35 +1508,35 @@ func (p *preprocessor) warnAt(line int, format string, args ...any) {
 
 // ── output ───────────────────────────────────────────────────────────────────
 
-// lineMark is a line marker waiting for its place in the output.
-type lineMark struct {
-	outLine int
-	text    string
-}
-
 // process expands one source text and everything it includes. Tokens keep the
 // line they had in the source, as the lexer counts newlines to number lines.
 func (p *preprocessor) process(src, file string) string {
-	p.lines, p.marks = 0, nil
+	p.lines = 0
 	p.pushFile(src, file, file, noSearch)
 	p.baseName = file
 	var out strings.Builder
 	written := 0
 	var prev ppTok
 	advance := func(line int) {
-		for {
-			for len(p.marks) > 0 && p.marks[0].outLine <= min(written, line) {
-				out.WriteString(p.marks[0].text)
-				p.marks = p.marks[1:]
-				prev = ppTok{}
-			}
-			if written >= line {
-				return
-			}
+		for ; written < line; written++ {
 			out.WriteByte('\n')
 			prev = ppTok{}
-			written++
 		}
+	}
+	var at srcPos // what the lexer takes for the position of the next token
+	if p.lineMarkers {
+		advance = func(int) {}
+	}
+	mark := func(pos srcPos) {
+		if !p.lineMarkers || pos == at {
+			return
+		}
+		if n := pos.line - at.line; pos.file == at.file && pos.call == at.call && n > 0 && n < 8 {
+			out.WriteString(strings.Repeat("\n", n))
+		} else {
+			out.WriteString("\n" + pos.marker())
+		}
+		at, prev = pos, ppTok{}
 	}
 	for {
 		t := p.next()
@@ -1543,6 +1544,7 @@ func (p *preprocessor) process(src, file string) string {
 			break
 		}
 		advance(t.outLine)
+		mark(t.pos)
 		out.WriteString(t.ws)
 		if t.ws == "" && needSpace(prev, t) {
 			out.WriteByte(' ')
@@ -1554,6 +1556,7 @@ func (p *preprocessor) process(src, file string) string {
 		prev = t
 	}
 	advance(p.lines)
+	mark(p.end)
 	return out.String()
 }
 
@@ -1607,14 +1610,6 @@ func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 	}
 	f.src = text.String()
 	p.files = append(p.files, f)
-	p.mark(f)
-}
-
-// mark notes that the next line of the output is the next line of f.
-func (p *preprocessor) mark(f *ppFile) {
-	if p.lineMarkers {
-		p.marks = append(p.marks, lineMark{p.lines, fmt.Sprintf("\n# %d %q\n", f.line, f.name)})
-	}
 }
 
 // popFile leaves a file at its end.
@@ -1624,9 +1619,7 @@ func (p *preprocessor) popFile() {
 		p.errorf(f.name, f.conds[i].line, "unterminated #%s", f.conds[i].dir)
 	}
 	p.files = p.files[:len(p.files)-1]
-	if len(p.files) > 0 {
-		p.mark(p.files[len(p.files)-1])
-	}
+	p.end = srcPos{file: f.name, line: f.line}
 }
 
 // readLine returns the tokens of the next logical line of f: line splices are
@@ -1679,7 +1672,8 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 		} else {
 			kind, end = scanPPToken(src, i)
 		}
-		t := ppTok{kind: kind, text: src[i:end], ws: src[ws:i], line: f.line, outLine: p.lines + f.line - first}
+		t := ppTok{kind: kind, text: src[i:end], ws: src[ws:i], line: f.line, outLine: p.lines + f.line - first,
+			pos: srcPos{file: f.name, line: f.line}}
 		if comment {
 			t.ws = " "
 		}
@@ -1938,7 +1932,7 @@ func (p *preprocessor) expandList(toks []ppTok) []ppTok {
 func (p *preprocessor) expand(def *macroDef, name ppTok) bool {
 	if def.dynamic != nil {
 		t := def.dynamic(p, name)
-		t.ws, t.line, t.outLine = name.ws, name.line, name.outLine
+		t.ws, t.line, t.outLine, t.pos = name.ws, name.line, name.outLine, name.pos
 		p.pushTokens([]ppTok{t}, nil)
 		return true
 	}
@@ -2029,15 +2023,25 @@ func (p *preprocessor) substitute(def *macroDef, name ppTok, args [][]ppTok) []p
 	var out []ppTok
 	expanded := make([][]ppTok, len(args)) // filled when first needed
 	pasting := false                       // the next token is the right operand of ##
+	call := name.pos.call
+	if call == nil {
+		call = &macroCall{name.text, name.pos}
+	}
+	bodyPos := func(b bodyTok) srcPos {
+		if b.pos.file == "" {
+			return name.pos // a macro from the command line or the compiler
+		}
+		return srcPos{b.pos.file, b.pos.line, call}
+	}
 	for _, b := range def.body {
 		var seg []ppTok
 		switch {
 		case b.param < 0:
 			t := b.ppTok
-			t.line, t.outLine = name.line, name.outLine
+			t.line, t.outLine, t.pos = name.line, name.outLine, bodyPos(b)
 			seg = []ppTok{t}
 		case b.stringify:
-			t := ppTok{kind: ppString, text: stringify(args[b.param]), line: name.line, outLine: name.outLine}
+			t := ppTok{kind: ppString, text: stringify(args[b.param]), line: name.line, outLine: name.outLine, pos: bodyPos(b)}
 			seg = []ppTok{t}
 		case b.paste || pasting: // operands of ## are not expanded
 			arg := args[b.param]
@@ -2285,7 +2289,6 @@ func (p *preprocessor) lineDirective(f *ppFile, dir string, toks []ppTok, line i
 		name = unescapeString(text[1 : len(text)-1])
 	}
 	f.line, f.name = int(n), name
-	p.mark(f)
 }
 
 // pragmaOperator executes _Pragma("..."), of which the first token was read.

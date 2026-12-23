@@ -121,6 +121,8 @@ func TestAttrErrors(t *testing.T) {
 		"int x __attribute__((weak(1)));",
 		"int x __attribute__((constructor));",
 		"void f(void) __attribute__((constructor(65536)));",
+		"void f(void) __attribute__((constructor(-1)));",
+		"int n; void f(void) __attribute__((constructor(n)));",
 	} {
 		if _, l := parseAttrs(src); l.errors != 1 {
 			t.Errorf("%s: %d errors, want 1 (%s)", src, l.errors, l.firstError)
@@ -130,6 +132,21 @@ func TestAttrErrors(t *testing.T) {
 	src := "int n, x\n__attribute__\n(\n(\nunused\n,\n# 70 \"b.c\"\naligned\n(\n8\n+\nn\n)\n)\n)\n;\n"
 	if _, l := parseAttrs(src); l.errors != 1 || l.line != 79 {
 		t.Errorf("%s: %d errors, ends on line %d", src, l.errors, l.line)
+	}
+	// Macros put line markers inside the attribute.
+	pp := newPreprocessor(nil, nil)
+	pp.lineMarkers = true
+	text, err := pp.Preprocess("#define ATTR(a, b) __attribute__((a, \\\n b(\\\n NAME \"b\" \\\n NAME)))\n"+
+		"#define NAME \"a\"\n#define PRIO 100 + \\\n 1\n#define FIRST __attribute__((constructor(PRIO)))\n"+
+		"#define LIST(a) __attribute__ \\\n (a)\n#define ALIGN(n) \\\n (n)\n"+
+		"void f(void) ATTR(weak, section) FIRST LIST((__noreturn__));\nint x LIST((aligned ALIGN(8), weak));\n", "test.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, l := parseAttrs(text)
+	if s := l.symAttrs["f"]; l.errors > 0 || !prog.Children[0].IsWeak || s.Section != "aba" || s.InitArray != ".init_array.00101" ||
+		prog.Children[1].Align != 8 || !prog.Children[1].IsWeak {
+		t.Errorf("%s\n%s: %+v", text, l.firstError, s)
 	}
 	// An argument that spells an attribute, and types' visibility, are fine.
 	for _, src := range []string{

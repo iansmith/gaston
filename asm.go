@@ -28,10 +28,10 @@ func (l *lexer) asmTemplate(template string, isGoto bool) {
 	case template == "":
 		return
 	}
-	line := l.line
-	l.line = l.asmLine // where the statement starts
+	here := l.srcPos
+	l.srcPos = l.asmPos // where the statement starts
 	l.Error(msg)
-	l.line = line
+	l.srcPos = here
 	depth := 0
 	for l.pos < len(l.src) {
 		switch c := l.src[l.pos]; c {
@@ -44,6 +44,9 @@ func (l *lexer) asmTemplate(template string, isGoto bool) {
 			depth--
 		case '\n':
 			l.line++
+			l.pos++
+			l.lineMarker()
+			continue
 		case '"', '\'':
 			for l.pos++; l.pos < len(l.src) && l.src[l.pos] != c && l.src[l.pos] != '\n'; l.pos++ {
 				if l.src[l.pos] == '\\' {

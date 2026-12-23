@@ -135,7 +135,7 @@ type layoutError struct {
 	err error
 }
 
-func (e layoutError) Error() string { return e.pos.prefix() + e.err.Error() }
+func (e layoutError) Error() string { return e.pos.prefix() + e.err.Error() + e.pos.usedIn() }
 
 // flatCType returns the type with the given flat description.
 func flatCType(t TypeKind, pointee *CType, tag string) *CType {

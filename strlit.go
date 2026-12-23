@@ -52,7 +52,7 @@ func (l *lexer) scanString(lval *yySymType, elem TypeKind) int {
 // literal, and returns the literal's prefix; otherwise it consumes nothing.
 // White space and line markers may separate the two.
 func (l *lexer) nextString() (prefix string, found bool) {
-	pos, line, file := l.pos, l.line, l.file
+	start := l.here()
 	l.skipSpace()
 	j := l.pos
 	for j < len(l.src) && isLetter(l.src[j]) || j > l.pos && j < len(l.src) && isDigit(l.src[j]) {
@@ -63,7 +63,7 @@ func (l *lexer) nextString() (prefix string, found bool) {
 		l.pos = j
 		return prefix, true
 	}
-	l.pos, l.line, l.file = pos, line, file
+	l.goTo(start)
 	return "", false
 }
 

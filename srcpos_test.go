@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -53,12 +54,103 @@ func TestSemanticErrorPositions(t *testing.T) {
 	}
 }
 
+// TestMacroErrorPositions: an error at a token of a macro's replacement list
+// names its line in the definition, and a note the line of the macro call. A
+// token of an argument has the line it is on. want lists the lines of the
+// errors, each with that of its note. With GASTON_CHECK_GCC set, gcc must report
+// the same lines.
+func TestMacroErrorPositions(t *testing.T) {
+	const macros = `#define BAD(x) \
+  (x + undef1)
+#define INNER(y) undef2 + (y)
+#define OUTER(z) \
+  \
+  INNER(z)
+#define P(a, b) a##b
+#define PP(a) \
+  ident##a
+#define STR(x) \
+  #x
+#define OBJ undef3
+#define ARG(q) q
+#define MOD(q, r) \
+  ((q) % \
+  (r))
+`
+	const defs = "int f(int a) {\n"
+	first := 1 + strings.Count(macros+defs, "\n") // the line of the statement
+	for _, tt := range []struct {
+		stmt string
+		want string // L+N is line N of the statement
+	}{
+		{"a = BAD(\na);", "2<L+0"},
+		{"a =\n BAD(\n\na);", "2<L+1"},
+		{"a = OUTER(\n1);", "3<L+0"},
+		{"a = ARG(\n(1 +\n undef4)\n);", "L+2"},
+		{"a = ARG(ARG(\n undef4) +\n 1);", "L+1"},
+		{"a = ARG(a +\n OBJ);", "12<L+1"},
+		{"a = P(un,\n def4);", "L+0"},
+		{"a = PP(\n7);", "9<L+0"},
+		{"STR(a)\n * 2;", "L+1"},
+		{"a = MOD(a,\n 1.5);", "15<L+0"},
+		{"ARG(a\n = undef4\n);", "L+1"},
+		{"ARG(a = 1\n);\na = undef4;", "L+2"},
+		{"ARG((\na\n+ 1) =\n 4);", "L+2"},
+		{"a = __LINE__ +\n __LINE__ + undef4;", "L+1"},
+		{"a = BAD(1) + 1 +\n OBJ;", "2<L+0 12<L+1"},
+		{"\n#line 1 \"test.c\"\na = undef4;", "1"},
+	} {
+		var want []string
+		for _, w := range strings.Fields(tt.want) {
+			w = regexp.MustCompile(`L\+\d`).ReplaceAllStringFunc(w, func(s string) string {
+				return strconv.Itoa(first + int(s[2]-'0'))
+			})
+			line, call, isBody := strings.Cut(w, "<")
+			want = append(want, "test.c:"+line+": error")
+			if isBody {
+				want = append(want, "test.c:"+call+": note: in expansion of macro")
+			}
+		}
+		src := macros + defs + tt.stmt + "\nreturn a; }\n"
+		pp := newPreprocessor(nil, nil)
+		pp.lineMarkers = true
+		text, err := pp.Preprocess(src, "test.c")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, line := range strings.Split(compileError(t, text), "\n") {
+			if m := regexp.MustCompile(`^test\.c:\d+: (note: in expansion of macro)?`).FindStringSubmatch(line); m == nil {
+				got = append(got, line)
+			} else if m[1] != "" {
+				got = append(got, m[0])
+			} else {
+				got = append(got, m[0]+"error")
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, want)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") != "" {
+			cmd := exec.Command("gcc", "-fsyntax-only", "-x", "c", "-")
+			cmd.Stdin = strings.NewReader("#line 1 \"test.c\"\n" + src)
+			out, _ := cmd.CombinedOutput()
+			for _, w := range want {
+				re := strings.Replace(regexp.QuoteMeta(w), ": ", `:\d+: `, 1)
+				if !regexp.MustCompile("(?m)^" + re).Match(out) {
+					t.Errorf("%s\n\tgcc has no %q: %s", tt.stmt, w, out)
+				}
+			}
+		}
+	}
+}
+
 // TestSemanticWarningPosition: a warning names the current position and is not
 // an error.
 func TestSemanticWarningPosition(t *testing.T) {
 	var errs []string
 	st := &symTable{errs: &errs}
-	outer := st.enter(srcPos{"test.c", 4}, &errs)
+	outer := st.enter(srcPos{file: "test.c", line: 4}, &errs)
 	st.warn("inside")
 	st.leave(outer, &errs)
 	st.warn("outside")

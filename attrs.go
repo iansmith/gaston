@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -161,13 +160,13 @@ func (l *lexer) misplaced(a declAttr) {
 
 // lexPos is a place in the source text.
 type lexPos struct {
-	pos, line int
-	file      string
+	pos int
+	srcPos
 }
 
-func (l *lexer) here() lexPos { return lexPos{l.pos, l.line, l.file} }
+func (l *lexer) here() lexPos { return lexPos{l.pos, l.srcPos} }
 
-func (l *lexer) goTo(p lexPos) { l.pos, l.line, l.file = p.pos, p.line, p.file }
+func (l *lexer) goTo(p lexPos) { l.pos, l.srcPos = p.pos, p.srcPos }
 
 // scanAttribute consumes the ((...)) after __attribute__ and records its
 // attributes. Those of a struct or union type are returned as tokens.
@@ -227,9 +226,9 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			a.str = attrString(arg)
 			_, ok = visibilities[a.str]
 		case attrConstructor:
-			a.str, ok = arraySection(".init_array", arg, hasArg)
+			a.str, ok = l.arraySection(".init_array", argPos, hasArg)
 		case attrDestructor:
-			a.str, ok = arraySection(".fini_array", arg, hasArg)
+			a.str, ok = l.arraySection(".fini_array", argPos, hasArg)
 		default:
 			ok = !hasArg
 		}
@@ -308,7 +307,8 @@ func (l *lexer) skipSpace() {
 	}
 }
 
-// scanParens consumes a parenthesised group and returns the text inside it.
+// scanParens consumes a parenthesised group and returns the text inside it,
+// without line markers.
 func (l *lexer) scanParens() (string, bool) {
 	l.skipSpace()
 	start := l.pos
@@ -339,7 +339,7 @@ func (l *lexer) scanParens() (string, bool) {
 		return "", false
 	}
 	l.pos++
-	return strings.TrimSpace(l.src[start+1 : l.pos-1]), true
+	return strings.TrimSpace(withoutMarkers(l.src[start+1 : l.pos-1])), true
 }
 
 // stringEnd returns the index of the quote that closes the literal at s[i].
@@ -393,15 +393,15 @@ func attrString(arg string) string {
 
 // arraySection returns the section for the pointer to a constructor or
 // destructor. The linker orders the sections by the priority in the name.
-func arraySection(base, arg string, hasArg bool) (string, bool) {
-	if !hasArg {
+func (l *lexer) arraySection(base string, arg lexPos, hasArg bool) (string, bool) {
+	n := 65535 // the default
+	if hasArg {
+		n = l.constArg(arg)
+	}
+	if n == 65535 {
 		return base, true
 	}
-	n, err := strconv.ParseUint(arg, 0, 16)
-	if n == 65535 { // the default
-		return base, err == nil
-	}
-	return fmt.Sprintf("%s.%05d", base, n), err == nil
+	return fmt.Sprintf("%s.%05d", base, n), n >= 0 && n < 65535
 }
 
 // applyAttrs puts the attributes of the declaration just reduced on its nodes.

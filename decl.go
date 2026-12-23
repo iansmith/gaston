@@ -473,7 +473,7 @@ func (l *lexer) checkObjectType(n *Node, ct *CType) {
 func (l *lexer) endOfFile() []*Node {
 	for _, n := range l.tentative {
 		if why := l.incomplete(structCType(n.StructTag)); why != "" {
-			l.file, l.line = n.Pos.file, n.Pos.line // the lexer is done
+			l.srcPos = n.Pos // the lexer is done
 			l.Error(fmt.Sprintf("variable '%s' has incomplete type: %s", n.Name, why))
 		}
 	}
