@@ -22,6 +22,7 @@ var intSemanticsTests = []string{
 	"attr_aligned_expr",
 	"builtin_types",
 	"call_prototype_later",
+	"cond_omitted",
 	"const_convert",
 	"const_int_types",
 	"escapes",
