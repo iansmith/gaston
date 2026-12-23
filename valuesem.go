@@ -690,15 +690,31 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 		}
 		g.emitMove(result, v, n.Type)
 	}
+	omitted := n.Children[1].Kind == KindCondValue // x ?: y
 	switch {
 	case excluded(n.Children[0], condTrue, n.Children[1]):
 		arm(n.Children[2])
 		return result
 	case excluded(n.Children[0], condFalse, n.Children[2]):
-		arm(n.Children[1])
+		if omitted {
+			arm(n.Children[0])
+		} else {
+			arm(n.Children[1])
+		}
 		return result
 	}
-	cond := g.genCond(n.Children[0])
+	var cond IRAddr
+	if omitted {
+		// The condition is evaluated once: its value is also the result.
+		v := g.genExpr(n.Children[0])
+		g.condValues[n.Children[1]] = v
+		cond = v
+		if t := n.Children[0].Type; isFPType(t) || is128(t) {
+			cond = g.genNonzero(v, t)
+		}
+	} else {
+		cond = g.genCond(n.Children[0])
+	}
 	elseLbl := g.newLabel()
 	endLbl := g.newLabel()
 	g.emit(Quad{Op: IRJumpF, Src1: cond, Extra: elseLbl})

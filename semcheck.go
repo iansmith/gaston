@@ -726,6 +726,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 
 func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	switch n.Kind {
+	case KindCondValue:
+		return n.Type // set with its KindTernary
+
 	case KindNum:
 		if n.Type == TypeVoid {
 			n.Type = TypeInt // built by the compiler, not by a literal token
@@ -894,9 +897,16 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindTernary:
 		checkCond(n.Children[0], st, errs)
-		checkExpr(n.Children[1], st, errs)
-		checkExpr(n.Children[2], st, errs)
 		then, els := n.Children[1], n.Children[2]
+		if then.Kind == KindCondValue {
+			// x ?: y has the type of x ? x : y.
+			setType(then, decay(typeOf(n.Children[0])))
+			then.sameBits(n.Children[0])
+			then = n.Children[0]
+		} else {
+			checkExpr(then, st, errs)
+		}
+		checkExpr(els, st, errs)
 		thenType, elseType := then.Type, els.Type
 		thenCT, elseCT := decay(typeOf(then)), decay(typeOf(els))
 		if ct := st.complexTernary(n, errs); ct != nil {
@@ -919,7 +929,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			}
 			return setType(n, ct)
 		case thenType == TypeStruct && elseType == TypeStruct:
-			if n.Children[1].StructTag != n.Children[2].StructTag {
+			if then.StructTag != els.StructTag {
 				*errs = append(*errs, "operands of ?: are different struct types")
 			}
 			return setType(n, thenCT)
