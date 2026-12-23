@@ -1,0 +1,678 @@
+package main
+
+import "fmt"
+
+// Declarations: what the specifiers and declarators of grammar.y mean. Every
+// place that names a type (variables, members, parameters, typedefs,
+// prototypes, casts, sizeof) uses the same two rules, so a declarator is
+// recorded as the list of its derivations and turned into a type here.
+
+// DeclSpec holds declaration specifiers: a storage class, qualifiers,
+// attributes and a type, in any order.
+type DeclSpec struct {
+	BaseType  *CType // set by endSpecifiers
+	IsTypedef bool
+	IsStatic  bool
+	IsExtern  bool
+	IsInline  bool
+	IsConst   bool
+	attrs     declAttrs
+	keywords  map[int]int // how often each arithmetic type keyword occurs
+	named     *CType      // struct, enum, typedef name or typeof
+	nNamed    int
+	isTagged  bool // named is a struct, union or enum specifier
+	isAnon    bool // named is a struct or union defined here without a tag
+}
+
+// specifier adds one specifier to a DeclSpec.
+type specifier func(*DeclSpec)
+
+// declAttrs are the attributes that reach the grammar: those of a struct or
+// union type, "packed" anywhere, and _Alignas. attrs.go handles the others.
+type declAttrs struct {
+	packed bool
+	align  int
+}
+
+func (a *declAttrs) add(b declAttrs) {
+	a.packed = a.packed || b.packed
+	a.align = max(a.align, b.align)
+}
+
+// structSpec is a struct, union or enum specifier.
+type structSpec struct {
+	typ    *CType
+	isAnon bool
+	attrs  declAttrs // written after a tag that is only referred to
+}
+
+func keywordSpecifier(tok int) specifier {
+	return func(ds *DeclSpec) {
+		if ds.keywords == nil {
+			ds.keywords = make(map[int]int)
+		}
+		ds.keywords[tok]++
+	}
+}
+
+func typeSpecifier(ct *CType) specifier {
+	return func(ds *DeclSpec) { ds.named = ct; ds.nNamed++ }
+}
+
+func (s *structSpec) specifier() specifier {
+	return func(ds *DeclSpec) {
+		ds.named, ds.isTagged, ds.isAnon = s.typ, true, s.isAnon
+		ds.nNamed++
+		ds.attrs.add(s.attrs)
+	}
+}
+
+func attrSpecifier(a declAttrs) specifier {
+	return func(ds *DeclSpec) { ds.attrs.add(a) }
+}
+
+func (ds *DeclSpec) with(s specifier) *DeclSpec {
+	s(ds)
+	return ds
+}
+
+// endSpecifiers determines the type once all specifiers are known.
+func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
+	switch {
+	case ds.nNamed > 1 || ds.nNamed == 1 && len(ds.keywords) > 0:
+		l.Error("two or more data types in declaration specifiers")
+		ds.BaseType = ds.named
+	case ds.nNamed == 1:
+		ds.BaseType = ds.named
+	case len(ds.keywords) == 0:
+		l.Error("declaration has no type")
+		ds.BaseType = leafCType(TypeInt)
+	default:
+		ct := arithmeticType(ds.keywords)
+		if ct == nil {
+			l.Error("invalid combination of type specifiers")
+			ct = leafCType(TypeInt)
+		}
+		ds.BaseType = ct
+	}
+	return ds
+}
+
+// arithmeticType returns the type denoted by a multiset of type keywords
+// (C11 6.7.2p2), or nil if there is none.
+func arithmeticType(count map[int]int) *CType {
+	long, signed, unsigned := count[LONG], count[SIGNED] > 0, count[UNSIGNED] > 0
+	base := INT
+	bases := 0
+	for tok, n := range count {
+		if n > 1 && (tok != LONG || n > 2) {
+			return nil
+		}
+		switch tok {
+		case VOID, CHAR, SHORT, INT, FLOAT, DOUBLE, INT128:
+			if tok == INT && count[SHORT] > 0 {
+				continue // "short int"
+			}
+			base = tok
+			bases++
+		}
+	}
+	if bases > 1 || signed && unsigned {
+		return nil
+	}
+	pick := func(s, u TypeKind) *CType {
+		if unsigned {
+			return leafCType(u)
+		}
+		return leafCType(s)
+	}
+	if long > 0 {
+		switch {
+		case base == INT:
+			return pick(TypeLong, TypeUnsignedLong)
+		case base == DOUBLE && long == 1 && !signed && !unsigned:
+			return longDoubleCType()
+		}
+		return nil
+	}
+	switch base {
+	case INT:
+		return pick(TypeInt, TypeUnsignedInt)
+	case SHORT:
+		return pick(TypeShort, TypeUnsignedShort)
+	case INT128:
+		return pick(TypeInt128, TypeUint128)
+	case CHAR:
+		if signed {
+			return leafCType(TypeSignedChar)
+		}
+		return pick(TypeChar, TypeUnsignedChar)
+	}
+	if signed || unsigned {
+		return nil
+	}
+	switch base {
+	case VOID:
+		return leafCType(TypeVoid)
+	case FLOAT:
+		return leafCType(TypeFloat)
+	}
+	return leafCType(TypeDouble)
+}
+
+// derivation is one step from the type of a declared name to the type its
+// specifiers give: "pointer to", "array of" or "function returning".
+type derivation struct {
+	kind   TypeKind // TypePtr, TypeIntArray or TypeFuncPtr
+	bound  *Node    // array: the bound, nil for "[]"
+	quals  bool     // array: "[static n]" or "[const n]"
+	params []*Node  // function
+}
+
+// Declarator is a declared name (empty in a type name or an unnamed parameter)
+// with its derivations, the one applied to the name first.
+type Declarator struct {
+	Name   string
+	derivs []derivation
+	attrs  declAttrs
+	Init   *Node // initializer
+	width  *int  // bit-field width
+}
+
+func (d *Declarator) derive(dv ...derivation) *Declarator {
+	d.derivs = append(d.derivs, dv...)
+	return d
+}
+
+// funcDeriv makes the derivation "function with these parameters".
+func (l *lexer) funcDeriv(params []*Node) derivation {
+	for _, p := range params {
+		if p.Type == TypeVoid && p.Name != "..." && (len(params) > 1 || p.Name != "") {
+			l.Error("parameter has type void")
+		}
+	}
+	return derivation{kind: TypeFuncPtr, params: params}
+}
+
+// declContext is what a declarator is part of.
+type declContext int
+
+const (
+	inVariable declContext = iota
+	inParam
+	inMember
+	inTypedef
+	inTypeName
+)
+
+// pointerTo returns the type "pointer to ct".
+func pointerTo(ct *CType) *CType {
+	if ct.IsFuncType {
+		return &CType{Kind: TypeFuncPtr, Pointee: ct}
+	}
+	return ptrCType(ct)
+}
+
+// declaredType returns the type that base and the declarator d give to the
+// declared name. The bound of a variable length array is returned separately.
+// For a type name it is the product of all bounds that are not constant, which
+// count as 1 in the type.
+func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *CType, vla *Node) {
+	name := "type name"
+	if d.Name != "" {
+		name = "'" + d.Name + "'"
+	}
+	ct = base
+	for i := len(d.derivs) - 1; i >= 0; i-- {
+		dv := d.derivs[i]
+		switch dv.kind {
+		case TypePtr:
+			ct = pointerTo(ct)
+		case TypeFuncPtr:
+			if ct.IsFuncType || ct.Kind == TypeIntArray {
+				l.Error(fmt.Sprintf("%s declared as function returning a function or an array", name))
+			}
+			ct = funcTypeCType(ct, dv.params)
+		case TypeIntArray:
+			if ct.IsFuncType {
+				l.Error(fmt.Sprintf("%s declared as array of functions", name))
+			} else if why := l.incomplete(ct); why != "" {
+				l.Error(fmt.Sprintf("array %s has elements of incomplete type: %s", name, why))
+			}
+			outermost := i == 0
+			if dv.quals && !(outermost && ctx == inParam) {
+				l.Error("'static' or a qualifier in an array bound outside a parameter")
+			}
+			n := -1
+			switch {
+			case outermost && ctx == inParam:
+				// A pointer: the bound does not matter, and may name another parameter.
+				n = 0
+				if dv.bound != nil {
+					n, _ = l.tryConstInt(dv.bound)
+				}
+			case dv.bound != nil:
+				var ok bool
+				n, ok = l.tryConstInt(dv.bound)
+				switch {
+				case ok && n < 0:
+					l.Error(fmt.Sprintf("size of array %s is negative", name))
+				case ok:
+				case l.atFileScope() || ctx == inMember || ctx == inTypedef:
+					n = l.constIntExpr(dv.bound) // reports the error
+				case ctx == inTypeName && onlyArrays(d.derivs[:i]):
+					n = 1
+					if vla == nil {
+						vla = dv.bound
+					} else {
+						vla = binNode("*", vla, dv.bound)
+					}
+				case ctx == inVariable && outermost:
+					n, vla = 0, dv.bound
+				default:
+					l.Error(fmt.Sprintf("%s: only the first bound of a variable length array may be variable", name))
+				}
+			}
+			ct = arrayCType(ct, n)
+		}
+	}
+	if ctx == inParam && ct.IsFuncType {
+		ct = pointerTo(ct)
+	}
+	return ct, vla
+}
+
+func onlyArrays(ds []derivation) bool {
+	for _, dv := range ds {
+		if dv.kind != TypeIntArray {
+			return false
+		}
+	}
+	return true
+}
+
+// incomplete returns why an object cannot have type ct, or "".
+func (l *lexer) incomplete(ct *CType) string {
+	switch {
+	case ct.IsFuncType:
+		return "it is a function type"
+	case ct.Kind == TypeVoid:
+		return "it is void"
+	case ct.Kind == TypeStruct && l.sym.structDefs[ct.Tag] == nil:
+		return fmt.Sprintf("undefined struct '%s'", ct.Tag)
+	case ct.Kind == TypeIntArray && ct.Len < 0:
+		return "the array size is missing"
+	case ct.Kind == TypeIntArray:
+		return l.incomplete(ct.Pointee)
+	}
+	return ""
+}
+
+// pointsToConst reports whether d declares a pointer to the const type of ds.
+func (ds *DeclSpec) pointsToConst(d *Declarator) bool {
+	return ds.IsConst && len(d.derivs) == 1 && d.derivs[0].kind == TypePtr
+}
+
+// declGroup is a declaration being parsed. Each declarator is processed as it
+// ends, because the next one may already refer to it.
+type declGroup struct {
+	spec  *DeclSpec
+	nodes []*Node
+}
+
+func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
+	ds := g.spec
+	ctx := inVariable
+	if ds.IsTypedef {
+		ctx = inTypedef
+	}
+	ct, vla := l.declaredType(ds.BaseType, d, ctx)
+	attrs := ds.attrs
+	attrs.add(d.attrs)
+
+	if ds.IsTypedef {
+		if d.Init != nil {
+			l.Error(fmt.Sprintf("typedef '%s' is initialized", d.Name))
+		}
+		if attrs.align > 0 {
+			l.Error(fmt.Sprintf("alignment specified for typedef '%s'", d.Name))
+		}
+		if l.atFileScope() {
+			if old := l.fileTypedefs[d.Name]; old != nil && !ctypeEq(old, ct) {
+				l.Error(fmt.Sprintf("conflicting types for typedef '%s'", d.Name))
+			}
+			l.fileTypedefs[d.Name] = ct
+		}
+		l.registerTypedef(d.Name, ct)
+		return g
+	}
+	if l.atFileScope() {
+		if l.fileTypedefs[d.Name] != nil {
+			l.Error(fmt.Sprintf("'%s' redeclared as a different kind of symbol", d.Name))
+		}
+		delete(l.typedefs, d.Name) // a name the lexer predefines
+	}
+
+	var n *Node
+	if ct.IsFuncType {
+		if d.Init != nil {
+			l.Error(fmt.Sprintf("function '%s' is initialized like a variable", d.Name))
+		}
+		n = l.funcNode(ds, d, ct)
+		n.IsExtern = true
+	} else {
+		if ct.Kind == TypeIntArray && ct.Len < 0 && d.Init != nil {
+			ct = arrayCType(ct.Pointee, 0) // size inferred from the initializer
+		}
+		n = ctNode(KindVarDecl, ct, d.Name)
+		n.IsStatic, n.IsExtern = ds.IsStatic, ds.IsExtern
+		n.IsConstTarget = ds.pointsToConst(d)
+		if d.Init != nil {
+			n.Children = []*Node{d.Init}
+		}
+		if vla != nil {
+			switch {
+			case ds.IsStatic || ds.IsExtern:
+				l.Error(fmt.Sprintf("size of static array '%s' is not constant", d.Name))
+			case d.Init != nil:
+				l.Error(fmt.Sprintf("variable length array '%s' cannot be initialized", d.Name))
+			}
+			n.IsVLA = true
+			n.Children = []*Node{vla}
+		}
+		l.checkObjectType(n, ct)
+	}
+	n.Align = attrs.align
+	g.nodes = append(g.nodes, l.noteDecls([]*Node{n})...)
+	return g
+}
+
+// checkObjectType reports a variable whose type is incomplete. At file scope
+// the type of a tentative definition may be completed later in the file.
+func (l *lexer) checkObjectType(n *Node, ct *CType) {
+	if n.IsExtern {
+		return
+	}
+	why := l.incomplete(ct)
+	switch {
+	case why == "":
+	case l.atFileScope() && len(n.Children) == 0 && ct.Kind == TypeStruct:
+		l.tentative = append(l.tentative, n)
+	case l.atFileScope() && len(n.Children) == 0 && ct.Kind == TypeIntArray:
+		// one element, unless completed later
+	default:
+		l.Error(fmt.Sprintf("variable '%s' has incomplete type: %s", n.Name, why))
+	}
+}
+
+// endOfFile returns the declarations that remain to be placed, after checking
+// that the types of all tentative definitions were completed.
+func (l *lexer) endOfFile() []*Node {
+	for _, n := range l.tentative {
+		if why := l.incomplete(structCType(n.StructTag)); why != "" {
+			l.Error(fmt.Sprintf("variable '%s' has incomplete type: %s", n.Name, why))
+		}
+	}
+	return l.withPending(nil)
+}
+
+// funcNode builds the KindFunDecl node of a function declared by d with type ct.
+func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
+	n := &Node{Kind: KindFunDecl, Name: d.Name, IsStatic: ds.IsStatic, IsExtern: ds.IsExtern}
+	ret := ct.Fn.Ret
+	n.Type, n.StructTag, n.Pointee = ret.Kind, ret.Tag, ret.valuePointee()
+	n.NoProto = ct.Fn.NoProto
+	if len(d.derivs) == 0 {
+		n.Children = ct.Fn.paramNodes() // declared through a function typedef
+		return n
+	}
+	params := d.derivs[0].params
+	if len(params) == 1 && params[0].Type == TypeVoid {
+		params = nil // "(void)"
+	}
+	n.Children = append([]*Node(nil), params...)
+	return n
+}
+
+// funcHead is a function definition up to its body.
+type funcHead struct {
+	node     *Node
+	isInline bool
+}
+
+// beginFunction starts a function definition.
+func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
+	ct, _ := l.declaredType(ds.BaseType, d, inVariable)
+	if !ct.IsFuncType || len(d.derivs) == 0 || ds.IsTypedef {
+		l.Error(fmt.Sprintf("'%s' is not declared as a function but has a body", d.Name))
+		ct = funcTypeCType(leafCType(TypeInt), nil)
+		d.derivs = []derivation{l.funcDeriv(nil)}
+	}
+	if ret := ct.Fn.Ret; ret.Kind != TypeVoid {
+		if why := l.incomplete(ret); why != "" {
+			l.Error(fmt.Sprintf("function '%s' returns an incomplete type: %s", d.Name, why))
+		}
+	}
+	n := l.funcNode(ds, d, ct)
+	for _, p := range n.Children {
+		if p.Type == TypeStruct {
+			if why := l.incomplete(structCType(p.StructTag)); why != "" {
+				l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why))
+			}
+		}
+	}
+	proto := *n
+	proto.IsExtern = true
+	l.noteFunc(&proto)
+	l.params = n.Children
+	return &funcHead{node: n, isInline: ds.IsInline}
+}
+
+// endFunction adds the body.
+func (h *funcHead) endFunction(body *Node) []*Node {
+	// The body of an "extern inline" function (gnu_inline in headers) is
+	// dropped: a real definition is expected in some .c file.
+	if !(h.isInline && h.node.IsExtern) {
+		h.node.IsExtern = false // a definition with external linkage
+		h.node.Children = append(h.node.Children, body)
+	}
+	return []*Node{h.node}
+}
+
+// param builds the node of a function parameter.
+func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
+	if ds.IsTypedef || ds.IsStatic || ds.IsExtern {
+		l.Error("storage class specified for a parameter")
+	}
+	ct, _ := l.declaredType(ds.BaseType, d, inParam)
+	n := ctNode(KindParam, ct, d.Name)
+	n.IsConstTarget = ds.pointsToConst(d)
+	return n
+}
+
+// emptyDecl handles a declaration without declarators, which only declares
+// what its specifiers define.
+func (l *lexer) emptyDecl(ds *DeclSpec) {
+	if !ds.isTagged {
+		l.Error("declaration declares nothing")
+	}
+}
+
+// members builds the nodes of one member declaration.
+func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
+	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.IsInline {
+		l.Error("storage class specified for a member")
+	}
+	if decls == nil {
+		if !ds.isAnon {
+			// "struct tag { ... };" only declares the tag.
+			l.emptyDecl(ds)
+			return nil
+		}
+		decls = []*Declarator{{}} // its members belong to the enclosing type
+	}
+	var out []*Node
+	for _, d := range decls {
+		ct, _ := l.declaredType(ds.BaseType, d, inMember)
+		attrs := ds.attrs
+		attrs.add(d.attrs)
+		n := ctNode(KindVarDecl, ct, d.Name)
+		n.IsPacked, n.Align = attrs.packed, attrs.align
+		if d.width != nil {
+			n.BitWidth, n.UnsignedBits = l.bitWidth(d, ct), ct.UnsignedEnum
+		} else if why := l.incomplete(ct); why != "" && !(ct.Kind == TypeIntArray && ct.Len < 0) {
+			l.Error(fmt.Sprintf("member '%s' has incomplete type: %s", d.Name, why))
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// bitWidth checks the width of bit-field d. A width of zero is encoded as -1,
+// since 0 means "not a bit-field" in a node.
+func (l *lexer) bitWidth(d *Declarator, ct *CType) int {
+	size, ok := scalarSize(ct.Kind)
+	if !ok || size > 8 || isFPType(ct.Kind) || isPtrType(ct.Kind) {
+		l.Error(fmt.Sprintf("bit-field '%s' has invalid type", d.Name))
+		return 1
+	}
+	bits := 8 * size
+	if ct.Kind == TypeBool {
+		bits = 1
+	}
+	w := *d.width
+	switch {
+	case w < 0:
+		l.Error(fmt.Sprintf("negative width in bit-field '%s'", d.Name))
+	case w > bits:
+		l.Error(fmt.Sprintf("width of bit-field '%s' exceeds its type", d.Name))
+	case w == 0 && d.Name != "":
+		l.Error(fmt.Sprintf("zero width for bit-field '%s'", d.Name))
+	case w == 0:
+		return -1
+	}
+	return w
+}
+
+// defineStruct handles the definition of a struct or union. An empty tag
+// stands for an anonymous one.
+func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members []*Node) *structSpec {
+	spec := &structSpec{isAnon: tag == ""}
+	if tag == "" {
+		tag = l.nextAnon()
+	} else if l.sym.structDefs[tag] != nil {
+		l.Error(fmt.Sprintf("redefinition of struct or union '%s'", tag))
+	}
+	spec.typ = structCType(tag)
+	seen := make(map[string]bool)
+	for i, m := range members {
+		l.memberNames(m, func(name string) {
+			if seen[name] {
+				l.Error(fmt.Sprintf("duplicate member '%s'", name))
+			}
+			seen[name] = true
+		})
+		if m.Type == TypeIntArray && m.Val < 0 && !isUnion {
+			switch {
+			case i != len(members)-1:
+				l.Error(fmt.Sprintf("flexible array member '%s' is not at the end of the struct", m.Name))
+			case i == 0:
+				l.Error(fmt.Sprintf("flexible array member '%s' in a struct without other members", m.Name))
+			}
+		}
+	}
+	l.addPending(&Node{Kind: KindStructDef, Name: tag, Children: members,
+		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align})
+	return spec
+}
+
+// memberNames calls f for the names that member m adds to its struct.
+func (l *lexer) memberNames(m *Node, f func(string)) {
+	if m.Name != "" {
+		f(m.Name)
+		return
+	}
+	if m.Type == TypeStruct {
+		l.fieldNames(m.StructTag, f)
+	}
+}
+
+func (l *lexer) fieldNames(tag string, f func(string)) {
+	sd := l.sym.structDefs[tag]
+	if sd == nil {
+		return
+	}
+	for _, field := range sd.Fields {
+		if field.Name != "" {
+			f(field.Name)
+		} else if field.Type == TypeStruct {
+			l.fieldNames(field.StructTag, f)
+		}
+	}
+}
+
+// enumerator declares an enumeration constant.
+func (l *lexer) enumerator(name string, val int) *Node {
+	l.registerEnumConst(name, val)
+	l.enumAutoVal = val + 1
+	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}
+	l.pending = append(l.pending, n)
+	return n
+}
+
+// addPending records the definition of a type or an enumeration constant. It
+// can occur anywhere in a declaration or an expression; its node is placed
+// before the declaration or statement of the innermost block it is part of.
+func (l *lexer) addPending(n *Node) {
+	l.pending = append(l.pending, l.noteDecls([]*Node{n})...)
+}
+
+// withPending returns the pending definitions followed by nodes.
+func (l *lexer) withPending(nodes []*Node) []*Node {
+	out := append(l.pending, nodes...)
+	l.pending = nil
+	return out
+}
+
+// beginBlock sets aside what the statement around a new block has pending.
+func (l *lexer) beginBlock() {
+	l.noteParams()
+	l.outerPending = append(l.outerPending, l.pending)
+	l.pending = nil
+}
+
+func (l *lexer) endBlock() {
+	last := len(l.outerPending) - 1
+	l.pending = append(l.outerPending[last], l.pending...)
+	l.outerPending = l.outerPending[:last]
+}
+
+// typeName builds a type name from its parts.
+func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
+	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.IsInline {
+		l.Error("storage class specified in a type name")
+	}
+	ct, count := l.declaredType(ds.BaseType, d, inTypeName)
+	return &TypeName{CT: ct, Count: count}
+}
+
+// sizedType checks that tn names a type that has a size.
+func (l *lexer) sizedType(tn *TypeName, what string) *TypeName {
+	if tn.CT.Kind == TypeVoid || tn.CT.IsFuncType {
+		return tn // 1 in GNU C
+	}
+	if why := l.incomplete(tn.CT); why != "" {
+		l.Error(fmt.Sprintf("%s of an incomplete type: %s", what, why))
+	}
+	return tn
+}
+
+// staticAssert checks a _Static_assert declaration.
+func (l *lexer) staticAssert(ok int, msg string) {
+	if ok == 0 {
+		if msg != "" {
+			msg = ": " + msg
+		}
+		l.Error("_Static_assert failed" + msg)
+	}
+}

@@ -35,6 +35,7 @@ struct __file_str {
 /* ---- Forward declarations for picolibc tinystdio functions -------------- */
 extern int vfprintf(FILE *stream, const char *fmt, va_list ap);
 extern int __file_str_put(char c, FILE *stream);
+extern long write(int fd, const void *buf, unsigned long count);
 
 /* ---- stdout/stderr/stdin come from picolibc's posixiob.c ---------------- */
 extern FILE *stdout;

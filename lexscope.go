@@ -166,9 +166,11 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 			t.scopes = append(t.scopes, &lexScope{isFor: true, header: true, tags: make(map[string]string)})
 			return tok
 		}
-		// "T (*name)": still in front of the declared name.
-		t.afterType = afterType && l.peek() == '*'
-		t.declarator = t.afterType && top.inDecl && top.parens == 0
+		// "T (*name)", "T (name)": still in front of the declared name. Inside
+		// parentheses the latter may be a parameter list "T (type)".
+		outside := top.inDecl && top.parens == 0
+		t.afterType = afterType && (outside || l.peek() == '*')
+		t.declarator = t.afterType && outside
 		top.parens++
 		return tok
 	case ')':
@@ -235,9 +237,8 @@ func (l *lexer) identifier(name string, prev int, afterType, declarator bool) in
 		case top.parens > 0:
 			l.scope.params = append(l.scope.params, name)
 			return ID
-		case prev == TYPENAME:
-			return ID
 		}
+		return ID // redeclared at file scope
 	}
 	// The parser may ask for the type after a redeclaration was read ahead.
 	l.scope.used[name] = ct

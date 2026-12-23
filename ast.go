@@ -138,10 +138,6 @@ func isPtrType(t TypeKind) bool {
 	return t == TypePtr || t == TypeFuncPtr || t == TypeCharPtr
 }
 
-// ptrType returns TypePtr (the single generic pointer kind).
-// Used in grammar actions where we need to express "pointer to base type" as a TypeKind.
-func ptrType(_ TypeKind) TypeKind { return TypePtr }
-
 // NodeKind identifies the kind of an AST node.
 type NodeKind int
 
@@ -254,59 +250,6 @@ const (
 	// calling convention.
 )
 
-// makeMultiDecl builds one KindVarDecl per name from an id_list of KindVar nodes.
-// Used for scalar multi-declarations like "int a, b, c;".
-func makeMultiDecl(ct *CType, names []*Node) []*Node {
-	out := make([]*Node, len(names))
-	for i, n := range names {
-		if n.Kind == KindVarDecl {
-			// Already a VarDecl (from id_list ',' ID '=' expression): just set the type.
-			n.Type = ct.Kind
-			n.StructTag = ct.Tag
-			n.Pointee = ct.valuePointee()
-			out[i] = n
-		} else if n.Type == TypeIntArray {
-			// Array element in id_list (e.g. "iq[20]" from "int jz, iq[20], i;")
-			out[i] = ctNode(KindVarDecl, arrayCType(ct, n.Val), n.Name)
-		} else {
-			out[i] = ctNode(KindVarDecl, ct, n.Name)
-		}
-	}
-	return out
-}
-
-// makePtrFields creates pointer VarDecl nodes from a ptr_id_list.
-// Each name in the list becomes a pointer field with the given pointee type.
-func makePtrFields(pointee *CType, names []*Node) []*Node {
-	out := make([]*Node, len(names))
-	for i, n := range names {
-		out[i] = &Node{Kind: KindVarDecl, Type: TypePtr, Name: n.Name}
-		out[i].Pointee = pointee
-	}
-	return out
-}
-
-// anonStructTag registers a fresh anonymous struct/union definition with the
-// given fields and returns its generated tag, for use by anonymous
-// struct/union casts and compound literals: (struct{...})expr,
-// ((union{...}){...}), etc. — musl's libm.h bit-twiddling macros rely on the
-// latter, e.g. ((union{double f; uint64_t i;}){x}).i.
-func anonStructTag(l *lexer, fields []*Node, isUnion bool) string {
-	tag := l.nextAnon()
-	sd := &Node{Kind: KindStructDef, Name: tag, Children: fields, IsUnion: isUnion}
-	l.pendingStructDefs = append(l.pendingStructDefs, l.noteDecls([]*Node{sd})...)
-	return tag
-}
-
-// anonCompoundLit builds a KindCompoundLit node for the (possibly anonymous)
-// struct/union type identified by tag. inits is the init-list contents (nil
-// for an empty {}).
-func anonCompoundLit(tag string, inits []*Node) *Node {
-	n := &Node{Kind: KindCompoundLit, Type: TypeStruct, StructTag: tag}
-	n.Children = []*Node{{Kind: KindInitList, Children: inits}}
-	return n
-}
-
 // arrayElemPtee returns the ElemPointee to store for an array whose element type
 // is described by ct (the base type from a type_specifier).
 //   - TypePtr element (e.g. mp_obj_t = void*): returns ct.Pointee so that
@@ -323,6 +266,19 @@ func arrayElemPtee(ct *CType) *CType {
 	return nil
 }
 
+// setDeclType gives a declaration the type ct. For arrays, Val is the bound.
+func setDeclType(n *Node, ct *CType) {
+	setType(n, ct)
+	for t := ct; t != nil && n.TypeofExpr == nil; t = t.Pointee {
+		n.TypeofExpr = t.TypeofExpr
+	}
+	if ct.Kind == TypeIntArray {
+		n.Val = ct.Len
+	} else if ct.Kind == TypePtr {
+		n.StructTag = ""
+	}
+}
+
 // ctNode creates a node of the given kind with Type/Pointee/StructTag properly
 // initialised from a *CType returned by type_specifier.
 // For pointer types (ct.Kind == TypePtr): sets Type=TypePtr, Pointee=ct.Pointee.
@@ -331,11 +287,6 @@ func arrayElemPtee(ct *CType) *CType {
 func ctNode(kind NodeKind, ct *CType, name string) *Node {
 	n := &Node{Kind: kind, Name: name}
 	setDeclType(n, ct)
-	return n
-}
-
-func alignedNode(n *Node, align int) *Node {
-	n.Align = align
 	return n
 }
 
@@ -377,6 +328,7 @@ type Node struct {
 	IsStatic      bool      // true for static storage class (local: persistent, global: internal linkage)
 	IsWeak        bool      // true for __attribute__((weak)) functions/globals
 	AliasTarget   string    // non-empty for __attribute__((alias("target"))): the target symbol name
+	NoProto       bool      // for KindFunDecl: declared as f(), parameter types unknown
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
 	Align         int       // non-zero for _Alignas(N): required alignment in bytes
@@ -440,292 +392,6 @@ func (sd *StructDef) FindField(name string) *StructField {
 // (nameless) embedded struct/union members.  Returns the field with its
 // absolute byte offset within the outer struct (anonymous base offset +
 // inner field offset), or nil if not found.
-// applyTypeToDecls fills in the CType fields on a list of partial VarDecl nodes
-// produced by the multi_init_id_list grammar rule, and sets IsStatic/IsConst.
-// Nodes already marked TypeIntArray (array items in the list) get ElemType from ct.
-func applyTypeToDecls(ct *CType, decls []*Node, isStatic, isConst bool) []*Node {
-	for _, d := range decls {
-		if d.Type == TypeIntArray {
-			// Array item: element type comes from ct; Type stays TypeIntArray.
-			d.ElemType = ct.Kind
-			d.ElemPointee = arrayElemPtee(ct)
-			d.StructTag = ct.Tag // propagate struct tag so array-of-struct subscript resolves fields
-		} else {
-			d.Type = ct.Kind
-			d.StructTag = ct.Tag
-			d.Pointee = ct.valuePointee()
-		}
-		d.IsStatic = isStatic
-		d.IsConst = isConst
-	}
-	return decls
-}
-
-// ─── DeclSpec / Declarator ─────────────────────────────────────────────────
-// These types support the factored C standard grammar:
-//   declaration: declaration_specifiers init_declarator_list ';'
-// DeclSpec accumulates storage class + qualifiers + base type.
-// Declarator describes name + pointer chain + array dims + initializer.
-
-// DeclSpec holds the accumulated declaration specifiers
-// (storage class + qualifiers + base type).
-type DeclSpec struct {
-	BaseType      *CType // resolved base type from type keywords
-	IsStatic      bool
-	IsExtern      bool
-	IsInline      bool // true for inline / __inline__ / __inline function specifier
-	IsConst       bool // leading const (qualifier on type)
-	IsConstTarget bool // const T *p pattern (pointer target is const)
-	IsTypedef     bool
-	IsUnion       bool  // true when BaseType came from UNION
-	StructDef     *Node // non-nil if inline struct/union definition
-}
-
-// Declarator describes a single declarator: name, pointer chain, array dims, etc.
-type Declarator struct {
-	Name        string // "" for abstract declarators (unnamed params)
-	PtrChain    *CType // pointer chain (nil=no pointers, ptrCType(nil)=single *, etc.)
-	IsConstPtr  bool   // T * const p — the pointer itself is const
-	IsArray     bool
-	ArraySize   int // dimension; -1 for unsized [], 0 for VLA
-	Dim2        int // inner dimension for 2D arrays
-	IsVLA       bool
-	VLAExpr     *Node   // VLA size expression (non-nil when IsVLA)
-	IsFuncPtr   bool    // (*name)(params) function pointer declarator
-	FnParams    []*Node // parameters of the pointed-to function, when IsFuncPtr
-	FnPtrPtr    bool    // (**name)(params): pointer to pointer to function
-	FnRetFn     bool    // (*(*name)(params))(params2): the function returns a function pointer
-	FnRetParams []*Node // params2, when FnRetFn
-	Init        *Node   // initializer: expression, KindInitList, or KindStrLit
-}
-
-// FunDeclarator describes a function declarator: name, optional pointer return,
-// parameter list, and whether it's variadic.
-type FunDeclarator struct {
-	Name           string  // function name
-	PtrChain       *CType  // pointer chain for return type (nil = non-pointer return)
-	Params         []*Node // parameter nodes (KindParam)
-	IsParenName    bool    // true for (name)(params) — parenthesized name to prevent macro expansion
-	RetFnParams    []*Node // parameters of the returned function pointer, when ReturnsFuncPtr
-	ReturnsFuncPtr bool    // true for (*name(params))(params2) — function returning a function pointer;
-	// the returned pointer's own parameters (params2) are in RetFnParams.
-}
-
-// funcPtrType returns the (kind, pointee) pair of an IsFuncPtr declarator.
-func (d *Declarator) funcPtrType(ds *DeclSpec) (TypeKind, *CType) {
-	ret := ds.BaseType
-	if d.FnRetFn {
-		ret = funcPtrCType(ret, d.FnRetParams)
-	}
-	if d.FnPtrPtr {
-		return TypePtr, funcPtrCType(ret, d.FnParams)
-	}
-	return TypeFuncPtr, funcTypeCType(ret, d.FnParams)
-}
-
-// ptrDepth returns the pointer depth of the declarator's PtrChain.
-func (d *Declarator) ptrDepth() int {
-	n := 0
-	for p := d.PtrChain; p != nil; p = p.Pointee {
-		n++
-	}
-	return n
-}
-
-// buildPointee resolves the full pointee CType by combining the DeclSpec base type
-// with the declarator's pointer chain.
-// For single pointer (*): returns ds.BaseType directly.
-// For double pointer (**): returns ptrCType(ds.BaseType).
-// For triple pointer (***): returns ptrCType(ptrCType(ds.BaseType)).
-func buildPointee(ds *DeclSpec, d *Declarator) *CType {
-	depth := d.ptrDepth()
-	if depth == 0 {
-		return nil
-	}
-	// Start from the base type and wrap in (depth-1) pointer layers.
-	result := ds.BaseType
-	for i := 1; i < depth; i++ {
-		result = ptrCType(result)
-	}
-	return result
-}
-
-// declaratorCType returns the type that the specifiers and the declarator give
-// to the declared name.
-func declaratorCType(ds *DeclSpec, d *Declarator) *CType {
-	ct := ds.BaseType
-	if d.IsFuncPtr {
-		kind, pointee := d.funcPtrType(ds)
-		ct = flatCType(kind, pointee, "")
-	} else if d.PtrChain != nil {
-		ct = ptrCType(buildPointee(ds, d))
-	}
-	if d.IsArray {
-		if d.Dim2 > 0 {
-			ct = arrayCType(ct, d.Dim2)
-		}
-		ct = arrayCType(ct, d.ArraySize)
-	}
-	return ct
-}
-
-// setDeclType gives a declaration the type ct. For arrays, Val is the bound.
-func setDeclType(n *Node, ct *CType) {
-	setType(n, ct)
-	if ct.TypeofExpr != nil {
-		n.TypeofExpr = ct.TypeofExpr
-	}
-	if ct.Kind == TypeIntArray {
-		n.Val = ct.Len
-	} else if ct.Kind == TypePtr {
-		n.StructTag = ""
-	}
-}
-
-// applyDeclToVarNode builds a KindVarDecl Node from a DeclSpec and Declarator.
-// The resulting Node has exactly the same field layout as the old grammar actions produce.
-func applyDeclToVarNode(ds *DeclSpec, d *Declarator) *Node {
-	n := &Node{
-		Kind:     KindVarDecl,
-		Name:     d.Name,
-		IsStatic: ds.IsStatic,
-		IsExtern: ds.IsExtern,
-	}
-	if ds.BaseType != nil {
-		n.TypeofExpr = ds.BaseType.TypeofExpr
-	}
-
-	ct := declaratorCType(ds, d)
-	if ct.Kind == TypeIntArray && ct.Len == -1 && d.Init != nil {
-		ct = arrayCType(ct.Pointee, 0) // size inferred from the initializer
-	}
-	setDeclType(n, ct)
-	if d.PtrChain != nil && !d.IsArray && !d.IsFuncPtr && ds.IsConst && d.ptrDepth() == 1 {
-		n.IsConstTarget = true
-	}
-	if d.IsVLA {
-		n.IsVLA = true
-		n.Children = []*Node{d.VLAExpr}
-	} else if d.Init != nil {
-		n.Children = []*Node{d.Init}
-	}
-
-	if d.IsVLA {
-		n.IsVLA = true
-		n.Children = []*Node{d.VLAExpr}
-	}
-	return n
-}
-
-// applyDeclToParamNode builds a KindParam Node from a DeclSpec and Declarator.
-func applyDeclToParamNode(ds *DeclSpec, d *Declarator) *Node {
-	n := &Node{
-		Kind: KindParam,
-		Name: d.Name,
-	}
-
-	setDeclType(n, declaratorCType(ds, d))
-	if d.PtrChain != nil && !d.IsArray && !d.IsFuncPtr && ds.IsConst && d.ptrDepth() == 1 {
-		n.IsConstTarget = true
-	}
-
-	return n
-}
-
-// applyDeclToFunNode builds a KindFunDecl Node from declaration specifiers,
-// a function name, optional pointer return chain, params, and optional body.
-// If body is nil, the declaration is treated as a prototype (IsExtern=true).
-func applyDeclToFunNode(ds *DeclSpec, name string, retPtrChain *CType, params []*Node, body *Node) *Node {
-	n := &Node{
-		Kind:     KindFunDecl,
-		Name:     name,
-		IsStatic: ds.IsStatic,
-		IsExtern: ds.IsExtern,
-	}
-
-	if retPtrChain != nil {
-		// Function returns a pointer type.
-		n.Type = TypePtr
-		n.Pointee = buildPointee(ds, &Declarator{PtrChain: retPtrChain})
-	} else {
-		n.Type = ds.BaseType.Kind
-		n.StructTag = ds.BaseType.Tag
-		if isPtrType(ds.BaseType.Kind) {
-			n.Pointee = ds.BaseType.valuePointee()
-		}
-	}
-
-	if body != nil {
-		if ds.IsInline && ds.IsExtern {
-			// extern inline function (e.g. gnu_inline pattern in headers): treat as
-			// a prototype only. The body is discarded — a real definition in the
-			// corresponding .c file will replace it via declareFunc.
-			n.IsExtern = true
-			n.Children = params
-		} else {
-			n.IsExtern = false // extern on a definition means external linkage, not prototype
-			n.Children = append(params, body)
-		}
-	} else {
-		n.IsExtern = true
-		n.Children = params
-	}
-
-	return n
-}
-
-// buildDeclNodes builds one or more KindVarDecl Nodes from a DeclSpec and a list
-// of Declarators (for multi-variable declarations like "int a, b=3, c[10];").
-// If ds.StructDef is non-nil (inline struct definition), the StructDef node is
-// prepended to the result.
-func buildDeclNodes(ds *DeclSpec, decls []*Declarator, lex *lexer) []*Node {
-	var result []*Node
-
-	// Emit inline struct/union definition if present.
-	if ds.StructDef != nil {
-		result = append(result, ds.StructDef)
-	}
-
-	for _, d := range decls {
-		// When a function-type typedef is used as a declaration (e.g. `wctomb_f __ascii_wctomb;`
-		// where `typedef int wctomb_f(char *, wchar_t, mbstate_t *)`), the declaration is a
-		// function prototype, not a variable. Emit an extern KindFunDecl so the function is
-		// callable but no storage is allocated.
-		if ds.BaseType != nil && ds.BaseType.IsFuncType && d.PtrChain == nil && !d.IsFuncPtr {
-			n := &Node{
-				Kind:     KindFunDecl,
-				Name:     d.Name,
-				Type:     TypeVoid,
-				IsExtern: true,
-			}
-			if fn := ds.BaseType.Fn; fn != nil {
-				n.Type, n.StructTag, n.Pointee = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.valuePointee()
-				n.Children = fn.paramNodes()
-			}
-			result = append(result, n)
-			continue
-		}
-		lex.checkVLA(ds, d)
-		n := applyDeclToVarNode(ds, d)
-		result = append(result, n)
-	}
-
-	return result
-}
-
-// buildFieldNodes builds KindVarDecl Nodes for struct/union fields.
-func buildFieldNodes(ds *DeclSpec, decls []*Declarator) []*Node {
-	var result []*Node
-	if ds.StructDef != nil {
-		result = append(result, ds.StructDef)
-	}
-	for _, d := range decls {
-		n := applyDeclToVarNode(ds, d)
-		result = append(result, n)
-	}
-	return result
-}
-
 func (sd *StructDef) FindFieldDeep(name string, structDefs map[string]*StructDef) *StructField {
 	for i := range sd.Fields {
 		f := &sd.Fields[i]

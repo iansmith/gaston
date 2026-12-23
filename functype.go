@@ -59,18 +59,6 @@ func funcPtrCType(ret *CType, params []*Node) *CType {
 	return &CType{Kind: TypeFuncPtr, Pointee: funcTypeCType(ret, params)}
 }
 
-// funcPtrNode builds a node of the given kind whose type is a pointer to a
-// function returning ret.
-func funcPtrNode(kind NodeKind, name string, ret *CType, params []*Node) *Node {
-	return &Node{Kind: kind, Type: TypeFuncPtr, Name: name, Pointee: funcTypeCType(ret, params)}
-}
-
-// funcPtrArrayNode builds a node for an array of n pointers to functions of
-// type fn; n is -1 for an unknown bound.
-func funcPtrArrayNode(kind NodeKind, name string, n int, fn *CType) *Node {
-	return &Node{Kind: kind, Type: TypeIntArray, Name: name, Val: n, ElemType: TypeFuncPtr, ElemPointee: fn}
-}
-
 // signatureOf returns the signature of the function a value of type
 // (kind, pointee) designates or points to, or nil when it is unknown.
 func signatureOf(kind TypeKind, pointee *CType) *FuncType {

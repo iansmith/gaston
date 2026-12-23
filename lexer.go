@@ -18,6 +18,7 @@ type lexer struct {
 	errors            int
 	firstError        string            // first parse-error message (for error-bucket reporting)
 	result            *Node             // set by the top-level grammar action
+	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
 	enumAutoVal       int               // auto-increment counter for enum constants
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
@@ -36,7 +37,9 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
 	symAttrs          map[string]*SymbolAttrs
-	pendingStructDefs []*Node // anonymous struct defs created in cast expressions, injected into AST after parse
+	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
+	outerPending      [][]*Node // the same for the statements around each open block
+	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
 }
 
 func newLexer(src, file string) *lexer {
@@ -50,6 +53,7 @@ func newLexer(src, file string) *lexer {
 		sym:      newSymTable(),
 
 		unsignedEnums: make(map[string]bool),
+		fileTypedefs:  make(map[string]*CType),
 		symAttrs:      make(map[string]*SymbolAttrs),
 	}
 	// _Bool needs no keyword of its own: it is a type name like any other.
@@ -110,7 +114,7 @@ func newLexer(src, file string) *lexer {
 	// tinystdio internal type: ultoa_unsigned_t is unsigned long long on LP64.
 	l.typedefs["ultoa_unsigned_t"] = leafCType(TypeUnsignedLong)
 	// Compiler-provided opaque FILE type (picolibc wchar.h uses __FILE directly).
-	l.typedefs["__FILE"] = structCType("__FILE")
+	l.typedefs["__FILE"] = structCType("__file")
 	// va_list types: a struct defined by the compiler (varargs.go).
 	l.typedefs["va_list"] = structCType("__va_list")
 	l.typedefs["__gnuc_va_list"] = structCType("__va_list")
@@ -312,6 +316,8 @@ var keywords = map[string]int{
 	"break":            BREAK,
 	"continue":         CONTINUE,
 	"const":            CONST,
+	"__const":          CONST,
+	"__const__":        CONST,
 	"char":             CHAR,
 	"extern":           EXTERN,
 	"long":             LONG,
@@ -337,6 +343,8 @@ var keywords = map[string]int{
 	"__int128":         INT128,
 	"__int128_t":       INT128,
 	"signed":           SIGNED,
+	"__signed":         SIGNED,
+	"__signed__":       SIGNED,
 	"_Static_assert":   STATIC_ASSERT,
 	"static_assert":    STATIC_ASSERT,
 	"_Alignof":         ALIGNOF,
@@ -364,8 +372,7 @@ var skipWords = map[string]bool{
 	"__restrict__":      true,
 	"__restrict":        true,
 	"__volatile__":      true,
-	"__const__":         true,
-	"__signed__":        true,
+	"__volatile":        true,
 	"__noreturn__":      true,
 	"__noreturn":        true, // GCC single-underscore form
 	"__always_inline__": true, // __attribute__((always_inline)) spelled as keyword

@@ -14,7 +14,7 @@ type FuncSig struct {
 	Params          []TypeKind
 	ParamPointees   []*CType // per-param pointee CType (nil for non-pointer params); len == len(Params)
 	ParamStructTags []string // per-param struct tag ("" for non-struct params)
-	NoProto         bool     // implicitly declared: parameter types unknown
+	NoProto         bool     // implicitly declared or f(): parameter types unknown
 	IsExtern        bool     // true for extern function declarations (no body)
 	IsStatic        bool     // true for static (file-scope) or static-inline functions
 	IsVariadic      bool     // true for variadic functions (last param is "...")
@@ -27,7 +27,6 @@ type symTable struct {
 	funcs       map[string]*FuncSig
 	structDefs  map[string]*StructDef // registered struct types
 	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
-	libraryMode bool                  // when true, unknown function calls are implicit extern (C89 style)
 }
 
 type symEntry struct {
@@ -146,9 +145,11 @@ func newSymTable() *symTable {
 	st.funcs["__builtin_bswap64"] = &FuncSig{Name: "__builtin_bswap64", ReturnType: TypeUnsignedLong,
 		Params: []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
 	// alloca(size_t): allocate bytes on the stack; returns void*.
-	st.funcs["alloca"] = &FuncSig{Name: "alloca", ReturnType: TypePtr,
-		ReturnPointee: leafCType(TypeVoid),
-		Params:        []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
+	for _, name := range []string{"alloca", "__builtin_alloca"} {
+		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypePtr,
+			ReturnPointee: leafCType(TypeVoid),
+			Params:        []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
+	}
 	// __builtin_{add,sub,mul}_overflow(a, b, p) take any integer types.
 	for _, name := range []string{
 		"__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow",
@@ -308,12 +309,15 @@ func (st *symTable) lookup(name string) *symEntry {
 	return st.globals[name]
 }
 
+// permissive accepts calls of undeclared functions, which C99 removed, as calls
+// of "extern int f()". Set by -fpermissive, after the gcc option.
+var permissive bool
+
 // semCheck type-checks the AST rooted at prog.
-// requireMain: when false (library / -c compile), skip the 'main' requirement.
+// requireMain: when false (-c compile), skip the 'main' requirement.
 // Returns a multi-line error string if any errors are found.
 func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
-	st.libraryMode = !requireMain
 	var errs []string
 	resolveBlockScopes(prog, &errs)
 
@@ -339,11 +343,6 @@ func semCheck(prog *Node, requireMain bool) error {
 					errs = append(errs, err.Error())
 				}
 			} else {
-				if decl.Type == TypeStruct {
-					if _, ok := st.structDefs[decl.StructTag]; !ok {
-						errs = append(errs, fmt.Sprintf("undefined struct '%s'", decl.StructTag))
-					}
-				}
 				if err := st.declareGlobalFull(decl); err != nil {
 					errs = append(errs, err.Error())
 				} else {
@@ -361,6 +360,9 @@ func semCheck(prog *Node, requireMain bool) error {
 	if requireMain && st.funcs["main"] == nil {
 		errs = append(errs, "no 'main' function defined")
 	}
+	if len(errs) == 0 {
+		checkValues(prog, &errs)
+	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "\n"))
 	}
@@ -369,7 +371,7 @@ func semCheck(prog *Node, requireMain bool) error {
 
 func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	if n.IsExtern {
-		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag}
+		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto}
 		for _, p := range n.Children {
 			if p.Name == "..." {
 				sig.IsVariadic = true
@@ -387,7 +389,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	}
 
 	nparams := len(n.Children) - 1 // last child is the body
-	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic}
+	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, NoProto: n.NoProto}
 	for i := 0; i < nparams; i++ {
 		p := n.Children[i]
 		if p.Name == "..." {
@@ -1028,10 +1030,10 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return matchedType
 
 	case KindVAArg:
-		// va_arg(ap, type): the result type is already recorded by the grammar.
+		// va_arg(ap, type): the result type is recorded by the grammar.
+		resolveTypeof(n, st, errs)
 		checkExpr(n.Children[0], st, errs)
 		checkVAArg(n.Children[0], errs)
-		// n.Type and n.Pointee are already set by the grammar rule; just return.
 		return n.Type
 
 	case KindCast:
@@ -1080,15 +1082,13 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		sig := st.funcs[n.Name]
 		if sig == nil {
-			if st.libraryMode {
-				// Implicit extern declaration (C89 style): assume int return, variadic.
-				sig = &FuncSig{Name: n.Name, ReturnType: TypeInt, IsExtern: true, IsVariadic: true, NoProto: true}
-				st.funcs[n.Name] = sig
-			} else {
-				*errs = append(*errs, fmt.Sprintf("undefined function '%s'", n.Name))
+			if !permissive {
+				*errs = append(*errs, fmt.Sprintf("implicit declaration of function '%s'", n.Name))
 				n.Type = TypeInt
 				return TypeInt
 			}
+			sig = &FuncSig{Name: n.Name, ReturnType: TypeInt, IsExtern: true, IsVariadic: true, NoProto: true}
+			st.funcs[n.Name] = sig
 		}
 		// Variadic and built-in functions skip strict arity check.
 		if !sig.IsVariadic && n.Name != "input" && n.Name != "output" &&
