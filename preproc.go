@@ -1863,6 +1863,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_2  1
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4  1
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_8  1
+#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 1
 #define __ATOMIC_RELAXED        0
 #define __ATOMIC_CONSUME        1
 #define __ATOMIC_ACQUIRE        2

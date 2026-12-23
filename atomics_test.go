@@ -65,11 +65,12 @@ func gccOutput(t *testing.T, src string, flags ...string) string {
 // TestAtomicBuiltins: the __sync_ and __atomic_ builtins and <stdatomic.h>
 // give the values gcc's give: every family on every integer type and on
 // pointers, _Bool and objects that are not integers, the names with a size,
-// and the lock-free queries.
+// and the lock-free queries; the operators on _Atomic objects and their
+// layout; and in sync16.c the __sync_ forms on __int128.
 func TestAtomicBuiltins(t *testing.T) {
 	requireInterop(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"values", "stdatomic", "atomic_ops", "atomic_layout", "atomic_complex", "atomic_generic", "atomic_gnu", "atomic_oldc"} {
+	for _, name := range []string{"values", "stdatomic", "atomic_ops", "atomic_layout", "atomic_complex", "atomic_generic", "atomic_gnu", "atomic_oldc", "sync16"} {
 		// Not in parallel: a program written while another subtest starts
 		// gcc can fail to start ("text file busy").
 		t.Run(name, func(t *testing.T) {
@@ -95,13 +96,15 @@ func TestAtomicBuiltins(t *testing.T) {
 // shared objects of 1, 2, 4 and 8 bytes. In threads.c they use the builtins
 // and <stdatomic.h>: adding, exchanging, compare-and-swap loops and locks. In
 // atomic_threads.c the objects are _Atomic and the threads use ++, --, the
-// compound assignments and assignment. Every total is exact, and equal to
-// that of gcc's program.
+// compound assignments and assignment. In sync16_threads.c the objects are
+// __int128 and the threads use the __sync_ builtins. Every total is exact, and
+// equal to that of gcc's program.
 func TestAtomicThreads(t *testing.T) {
 	requireInterop(t)
 	for name, total := range map[string]string{
 		"threads":        "sync 160000 atomic 480000 narrow 0 44288\n",
 		"atomic_threads": "widths 0 21248 320000 -320000 560000\n",
+		"sync16_threads": "added 0000000000000270fffffffffffd8f00\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := "testdata/atomics/" + name + ".c"
@@ -164,11 +167,18 @@ func TestAtomicErrors(t *testing.T) {
 		name, body, want string
 		gccBuilds        bool
 	}{
-		// gcc has the __sync_ forms of 16 bytes inline, with LDXP and STXP.
-		{"int128", "__sync_fetch_and_add(&w, 1);", "'__sync_fetch_and_add': an object of 16 bytes needs the locks of libatomic", true},
-		{"int128 load", "return __atomic_load_n(&w, 5) != 0;", "'__atomic_load_n': an object of 16 bytes needs the locks of libatomic", false},
-		{"struct of 16", "struct big r; __atomic_load(&s16, &r, 5);", "'__atomic_load': an object of 16 bytes needs the locks of libatomic", false},
-		{"struct of 3", "struct three r; __atomic_exchange(&s3, &s3, &r, 5);", "'__atomic_exchange': an object of 3 bytes needs the locks of libatomic", false},
+		// Of the builtins on 16 bytes gcc has the __sync_ forms alone without
+		// libatomic, and so does gaston (TestAtomicInt128).
+		{"int128 load", "return __atomic_load_n(&w, 5) != 0;", "'__atomic_load_n': an object of 16 bytes needs the locks of libatomic, which is not provided; 1, 2, 4 and 8 bytes are done inline (the __sync_ builtins work on __int128)", false},
+		{"int128 add", "__atomic_fetch_add(&w, 1, 5);", "'__atomic_fetch_add': an object of 16 bytes needs the locks of libatomic, which is not provided", false},
+		{"int128 swap", "__int128 e = 0; __atomic_compare_exchange_n(&w, &e, 1, 0, 5, 5);", "'__atomic_compare_exchange_n': an object of 16 bytes needs the locks of libatomic, which is not provided", false},
+		// gcc compiles these to calls of libatomic's functions of the same names.
+		{"sized load", "return __atomic_load_16(&w, 5) != 0;", "'__atomic_load_16': an object of 16 bytes needs the locks of libatomic, which is not provided", false},
+		{"sized add", "__atomic_fetch_add_16(&w, 1, 5);", "'__atomic_fetch_add_16': an object of 16 bytes needs the locks of libatomic, which is not provided", false},
+		{"sized swap", "__int128 e = 0; __atomic_compare_exchange_16(&w, &e, 1, 0, 5, 5);", "'__atomic_compare_exchange_16': an object of 16 bytes needs the locks of libatomic, which is not provided", false},
+		{"struct of 16", "struct big r; __atomic_load(&s16, &r, 5);", "'__atomic_load': an object of 16 bytes needs the locks of libatomic, which is not provided", false},
+		{"struct of 16, sync", "__sync_fetch_and_add(&s16, 1);", "'__sync_fetch_and_add': argument 1 points to neither an integer nor a pointer", false},
+		{"struct of 3", "struct three r; __atomic_exchange(&s3, &s3, &r, 5);", "'__atomic_exchange': an object of 3 bytes needs the locks of libatomic, which is not provided; 1, 2, 4 and 8 bytes are done inline", false},
 		{"double", "__atomic_fetch_add(&d, 1, 5);", "'__atomic_fetch_add': argument 1 points to neither an integer nor a pointer", false},
 		{"struct by value", "__atomic_store_n(&s3, 0, 5);", "'__atomic_store_n': argument 1 points to neither an integer nor a pointer", false},
 		{"bool arithmetic", "__atomic_fetch_add(&b, 1, 5);", "'__atomic_fetch_add': argument 1 points to a _Bool, which has no arithmetic", false},
@@ -212,7 +222,7 @@ func TestAtomicMacros(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "int small;") || !strings.Contains(out, "int lockfree;") || strings.Contains(out, "int sixteen;") {
+	if !strings.Contains(out, "int small;") || !strings.Contains(out, "int lockfree;") || !strings.Contains(out, "int sixteen;") {
 		t.Errorf("got:\n%s", out)
 	}
 }

@@ -13,7 +13,7 @@
 // exchange and fetch-and-modify are calls to helpers named as libgcc names
 // them, and each helper chooses at run time. The helpers follow libgcc's
 // calling convention (lse.S): the operands in x0, x1 and x2, the previous
-// value in x0, and nothing else changed but x15, x16, x17 and the flags. So
+// value in x0, and nothing else changed but x13 to x17 and the flags. So
 // an object of gaston's links against libgcc, and an object of gcc's links
 // with gaston's linker, which emits the helpers a program refers to and does
 // not define (in both link modes).
@@ -67,9 +67,35 @@ func lseHelper(op string, size int) string {
 	return fmt.Sprintf("__aarch64_%s%d_acq_rel", op, size)
 }
 
-// lseSizes are the widths that have helpers here. libgcc also has a 16-byte
-// compare-and-swap.
+// lseSizes are the widths that have helpers of every kind. 16 bytes have the
+// compare-and-swap alone.
 var lseSizes = []int{1, 2, 4, 8}
+
+// lseCAS16Sync is the 16-byte compare-and-swap that the __sync_ builtins on
+// __int128 call: x0, x1 = expected, x2, x3 = new, x4 = address; it returns
+// what the object held in x0 and x1.
+const lseCAS16Sync = "__aarch64_cas16_sync"
+
+const regX14 = 14
+
+// The pair instructions of the 16-byte compare-and-swap.
+func encCASPAL(rs, rt, rn int) uint32 { // CASPAL Xs, X(s+1), Xt, X(t+1), [Xn]
+	if rs%2 != 0 || rt%2 != 0 {
+		return encFail("CASPAL: a pair starts at an even register")
+	}
+	return 0x4860FC00 | reg(rs)<<16 | reg(rn)<<5 | reg(rt)
+}
+
+func encLDAXP(rt, rt2, rn int) uint32 { // LDAXP Xt, Xt2, [Xn]
+	return 0xC87F8000 | reg(rt2)<<10 | reg(rn)<<5 | reg(rt)
+}
+
+func encSTLXP(rs, rt, rt2, rn int) uint32 { // STLXP Ws, Xt, Xt2, [Xn]
+	if rs == rt || rs == rt2 || rs == rn {
+		return encFail("STLXP: the status register is an operand")
+	}
+	return 0xC8208000 | reg(rs)<<16 | reg(rt2)<<10 | reg(rn)<<5 | reg(rt)
+}
 
 // lsePrims are the helpers. libgcc has each for five memory orders, and gcc
 // calls the one a program asks for. The three weaker ones (_relax, _acq,
@@ -105,6 +131,26 @@ func buildLSEPrims() []muslPrim {
 			prims = append(prims, p)
 		}
 	}
+	// The 16-byte compare-and-swap. A pair that LDAXP reads is one value of
+	// the object only if a store of the same sequence succeeds, so when the
+	// comparison fails the sequence stores back what it read (as lse.S does
+	// from GCC 14 on; the routine of GCC 13 returns the pair unchecked).
+	add("cas", 16,
+		func(cb *codeBuilder, _ func(string) string) {
+			cb.emit(encCASPAL(regX0, regX2, regX4))
+		},
+		func(cb *codeBuilder, label func(string) string) {
+			cb.emit(encMOVreg(regX16, regX0))
+			cb.emit(encMOVreg(regX17, regX1))
+			cb.defineLabel(label("retry"))
+			cb.emit(encLDAXP(regX0, regX1, regX4))
+			cb.emit(encCMPreg(regX0, regX16))
+			cb.emit(encCCMP(regX1, regX17, 0, condEQ))
+			cb.emit(encCSEL(regX15, regX2, regX0, condEQ))
+			cb.emit(encCSEL(regX14, regX3, regX1, condEQ))
+			cb.emit(encSTLXP(regX13, regX15, regX14, regX4))
+			cb.emitCBNZ(regX13, label("retry"))
+		})
 	for _, size := range lseSizes {
 		size := size
 		// x0 = expected, x1 = new, x2 = address; returns what the object held.
@@ -258,9 +304,13 @@ func withLSEInit(prims []muslPrim) []muslPrim {
 	return out
 }
 
-// emitAtomicCall emits the call of a helper.
+// emitAtomicCall emits the call of the helper for op on size bytes.
 func (g *elfGen) emitAtomicCall(op string, size int) {
-	name := lseHelper(op, size)
+	g.emitHelperCall(lseHelper(op, size))
+}
+
+// emitHelperCall emits the call of the helper name.
+func (g *elfGen) emitHelperCall(name string) {
 	if g.isObjMode && !g.localFuncs[name] {
 		g.cb.emitBLextern(name)
 	} else {
