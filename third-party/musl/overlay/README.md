@@ -7,7 +7,9 @@ substitutes for the musl build lives here — never patch `musl/` in place.
 - `generated/` — output of musl's `./configure --disable-shared` +
   `make obj/include/bits/{alltypes,syscall}.h`, run in an aarch64 Alpine
   container (2026-07-16, musl 1.2.5). Regenerate with the same command if
-  the musl version changes.
+  the musl version changes, and repeat the one edit: `max_align_t` has a
+  `__uint128_t` member where upstream relies on the size of `long double`
+  (TestMuslMaxAlign).
 - `arch/aarch64/` — replacements for the headers in `musl/arch/aarch64` that
   contain inline asm (syscall_arch.h, atomic_arch.h, pthread_arch.h,
   crt_arch.h), for `bits/float.h`, and for `bits/signal.h`, which relies on the
