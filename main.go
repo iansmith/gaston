@@ -8,6 +8,7 @@
 //	gaston [-I dir] [-L dir] [-l lib] [-o out] file.c [file2.c ...] [lib.a]
 //	gaston -c [-o out.o] <file.c>       — compile to relocatable object
 //	gaston -link -o <out> a.o b.o …     — link object files to ELF binary
+//	gaston -musl …                      — with either linking mode: link for musl
 //	gaston -asm <file.cm>               — emit Plan 9 .s + Go bridge (legacy)
 //
 //go:generate go tool golang.org/x/tools/cmd/goyacc -o parser.go grammar.y
@@ -342,6 +343,8 @@ func main() {
 	arMode     := flag.Bool("ar", false, "archive mode: package .o files into a static library (.a)")
 	preprocOnly := flag.Bool("preprocess", false, "stop after preprocessing; write <base>.pre.c")
 	preprocStdout := flag.Bool("E", false, "preprocess to stdout (GCC-compatible)")
+	strictAsm := flag.Bool("strict-asm", false, "reject inline asm, asm labels and register-bound variables instead of discarding them")
+	muslMode := flag.Bool("musl", false, "link against musl: emit musl's _start shim and arch primitives instead of the picolibc runtime")
 	outFlag    := flag.String("o", "", "output file name (used with -c, -link, or -ar)")
 	noStdInc := flag.Bool("nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
 	var includePaths includeFlags
@@ -367,6 +370,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  -L <dir>          add library search path\n")
 		fmt.Fprintf(os.Stderr, "  -l <name>         link against lib<name>.a\n")
 		fmt.Fprintf(os.Stderr, "  -o <file>         output file name\n")
+		fmt.Fprintf(os.Stderr, "  -strict-asm       fail on asm in C source instead of discarding it\n")
+		fmt.Fprintf(os.Stderr, "  -musl             link for musl (_start shim and arch primitives, no picolibc runtime)\n")
 	}
 	flag.Parse()
 
@@ -392,6 +397,14 @@ func main() {
 				libs = append(libs, l)
 			}
 		}
+	}
+
+	newPP := func() *preprocessor {
+		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), *noStdInc)
+		if *strictAsm {
+			pp.enableStrictAsm()
+		}
+		return pp
 	}
 
 	// ── archive mode ──────────────────────────────────────────────────────
@@ -454,7 +467,7 @@ func main() {
 			}
 			inputs = append(inputs, path)
 		}
-		if err := link(outFile, inputs); err != nil {
+		if err := linkWithOptions(outFile, nil, inputs, linkOptions{musl: *muslMode}); err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
@@ -483,7 +496,7 @@ func main() {
 				os.Exit(1)
 			}
 		}
-		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), *noStdInc)
+		pp := newPP()
 		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), filename)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -541,7 +554,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
-		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), *noStdInc)
+		pp := newPP()
 		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), infile)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -559,6 +572,7 @@ func main() {
 		}
 
 		lex := newLexer(src, infile)
+		lex.strictAsm = *strictAsm
 		yyParse(lex)
 		if lex.errors > 0 {
 			fmt.Fprintf(os.Stderr, "gaston: %d error(s), aborting\n", lex.errors)
@@ -629,13 +643,14 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
-			pp := newPreprocessorStdInc([]string(includePaths), []string(defines), *noStdInc)
+			pp := newPP()
 			src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), arg)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
 			lex := newLexer(src, arg)
+			lex.strictAsm = *strictAsm
 			yyParse(lex)
 			if lex.errors > 0 {
 				fmt.Fprintf(os.Stderr, "gaston: %d error(s) in %s\n", lex.errors, arg)
@@ -726,7 +741,7 @@ func main() {
 		outFile = "a.out"
 	}
 
-	if err := linkWithObjs(outFile, objs, archivePaths); err != nil {
+	if err := linkWithOptions(outFile, objs, archivePaths, linkOptions{musl: *muslMode}); err != nil {
 		fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 		os.Exit(1)
 	}

@@ -8,6 +8,8 @@ substitutes for the musl build lives here — never patch `musl/` in place.
   `make obj/include/bits/{alltypes,syscall}.h`, run in an aarch64 Alpine
   container (2026-07-16, musl 1.2.5). Regenerate with the same command if
   the musl version changes.
-- (M3 will add) `arch/` — substituted arch headers (syscall_arch.h,
-  atomic_arch.h, pthread_arch.h) declaring extern primitives that the
-  linker emits natively.
+- `arch/aarch64/` — replacements for the headers in `musl/arch/aarch64` that
+  contain inline asm (syscall_arch.h, atomic_arch.h, pthread_arch.h,
+  crt_arch.h, fp_arch.h) and for `bits/float.h`. The primitives they declare
+  are emitted by the linker under `-musl` (muslprims.go). Put this directory
+  before `musl/arch/aarch64` on the include path.

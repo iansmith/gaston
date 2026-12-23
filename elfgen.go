@@ -75,6 +75,7 @@ type codeBuilder struct {
 	labels          map[string]int // label name → instruction index
 	fixups          []branchFixup
 	poolIdx         map[string]int   // name/label → pool entry index (0-based)
+	poolUsed        map[string]bool  // names whose address the code loads from the pool
 	externBLs       []externBLRecord // extern BL calls (for ET_REL mode only)
 	peepholeBarrier bool             // set by defineLabel; cleared by emit
 }
@@ -83,6 +84,7 @@ func newCodeBuilder(globals []IRGlobal, strLits []IRStrLit, fconsts []IRFConst, 
 	cb := &codeBuilder{
 		labels:  make(map[string]int),
 		poolIdx: make(map[string]int),
+		poolUsed: make(map[string]bool),
 	}
 	i := 0
 	for _, g := range globals {
@@ -185,6 +187,7 @@ func (cb *codeBuilder) emitLDRsp(rt, byteOff int) {
 // word offset from the current instruction to that entry is 2*k − len(instrs).
 func (cb *codeBuilder) emitLDRglobal(name string) {
 	k := cb.poolIdx[name]
+	cb.poolUsed[name] = true
 	imm19 := 2*k - len(cb.instrs)
 	cb.emit(encLDRlit(regX9, imm19))
 }

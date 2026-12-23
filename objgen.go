@@ -752,6 +752,25 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	// Collect all extern symbol names referenced by pool entries or extern BLs.
 	externSymNames := make(map[string]int) // sym name → symtab index
 
+	// An extern object that is declared but never used still has a pool entry,
+	// and so a symbol. It must not make the link depend on a definition.
+	externUsed := func(name string) bool {
+		if cb.poolUsed[name] {
+			return true
+		}
+		for _, ces := range customExecList {
+			if ces.cb.poolUsed[name] {
+				return true
+			}
+		}
+		for _, dr := range dataRelocs {
+			if dr.symbol == name {
+				return true
+			}
+		}
+		return false
+	}
+
 	// Pool entries for extern globals.
 	for _, gbl := range irp.Globals {
 		if gbl.IsExtern {
@@ -762,9 +781,13 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 				idx := len(syms)
 				externSymNames[gbl.Name] = idx
 				nameIdx := strtab.add(gbl.Name)
+				binding := uint8(1) // STB_GLOBAL
+				if gbl.IsWeak || !externUsed(gbl.Name) {
+					binding = 2 // STB_WEAK: may stay undefined, then resolves to 0
+				}
 				syms = append(syms, symRec{
 					nameIdx: nameIdx,
-					info:    (1 << 4) | 0, // STB_GLOBAL | STT_NOTYPE
+					info:    (binding << 4) | 0, // STB_{GLOBAL,WEAK} | STT_NOTYPE
 					shndx:   uint16(elf.SHN_UNDEF),
 				})
 			}
