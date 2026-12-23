@@ -60,7 +60,7 @@ construct, so that the rest of it is still checked:
 
 `bc` has none: the package is written with K&R definitions.
 
-## What the failures are (master at 75bf5bf, PR #91)
+## What the failures are (master after PR #93)
 
 Every entry that avoids a construct passes, as do zstd, libpng, expat, PCRE2,
 BearSSL and libyaml. No program has given wrong output.
@@ -73,7 +73,7 @@ ordinary C each one stops:
 | # | Reduction | What differs | Stops |
 |---|---|---|---|
 | 1 | `atomic-keyword.c` | `_Atomic`, as qualifier or `_Atomic(T)`, is a syntax error | any C11 program with atomics |
-| 2 | `stdatomic-header.c` | `<stdatomic.h>` is not found under `-nostdinc`, so under `-musl` | quickjs |
+| 2 | `stdatomic-header.c` | fixed by PR #93 (it was: `<stdatomic.h>` is not found under `-nostdinc`, so under `-musl`) | quickjs, which now stops on 1 and 4 |
 | 3 | `knr-definition.c` | a K&R function definition is a syntax error | bc; old C in general |
 | 4 | `range-designator.c` | `[a ... b] =` is a syntax error (GNU) | quickjs, past 2 |
 | 5 | `undef-option.c` | `-U NAME` is accepted and defines NAME as empty, so `#ifdef` stays true, with no diagnostic | found while looking for a way past 6 |
@@ -81,10 +81,9 @@ ordinary C each one stops:
 | 7 | `clear-cache.c` | no `__clear_cache` | tcc |
 | 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |
 
-`sqlite` still stops on `__sync_synchronize`: no `__sync_*` or `__atomic_*`
-builtin exists.
+`sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
+PR #92 (the `__sync_*` and `__atomic_*` builtins).
 
-For whoever takes 1 and 2: gaston has a built-in `<stdatomic.h>` that
-`-nostdinc` hides. It does not serve as it is: it defines `_Atomic` as
-`volatile`, so `_Atomic(T)` does not parse, and its operations are plain loads
-and stores, which is wrong for a musl program with threads.
+The header of reduction 2 is reachable now, but it still defines `_Atomic` as
+`volatile`: `_Atomic(T)` does not parse and `x++` on an atomic object is an
+ordinary access. That is reduction 1.
