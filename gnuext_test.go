@@ -79,6 +79,10 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"__builtin_object_size(dv, 0);", "'__builtin_object_size': the first argument is not a pointer"},
 		{"__builtin_object_size(arr, 1); __builtin_object_size(&sv, 3); __builtin_object_size(\"abc\", 2.0);", ""},
 		{"_Static_assert(sizeof __builtin_object_size(ip, 0) == 8 && sizeof __builtin_dynamic_object_size(ip, 0) == 8, \"\");", ""},
+		{"__builtin_assume_aligned(ip);", "'__builtin_assume_aligned' expects at least 2 args, got 1"},
+		{"__builtin_assume_aligned(ip, 8, 0, 1);", "'__builtin_assume_aligned' expects 2 or 3 args, got 4"},
+		{"__builtin_assume_aligned(sv, 8);", "a struct or union cannot be converted to a scalar"},
+		{"int *q = __builtin_assume_aligned(ip, 8); char *c = __builtin_assume_aligned(arr, 16, iv);", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
