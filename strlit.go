@@ -27,8 +27,8 @@ func (l *lexer) scanString(lval *yySymType, elem TypeKind) int {
 		if chars, ok = l.scanStringBody(chars); !ok {
 			return 0
 		}
-		prefix, pos, line := l.nextString()
-		if pos < 0 {
+		prefix, found := l.nextString()
+		if !found {
 			break
 		}
 		if e := literalPrefixes[prefix]; prefix != "" && e != TypeChar {
@@ -37,7 +37,6 @@ func (l *lexer) scanString(lval *yySymType, elem TypeKind) int {
 			}
 			elem = e
 		}
-		l.pos, l.line = pos, line
 	}
 	if elem == TypeChar {
 		lval.sval = string(narrowChars(chars))
@@ -49,25 +48,35 @@ func (l *lexer) scanString(lval *yySymType, elem TypeKind) int {
 	return STRING_LIT
 }
 
-// nextString looks for a string literal after the present position and returns
-// its prefix and where its opening quote is, or pos -1.
-func (l *lexer) nextString() (prefix string, pos, line int) {
-	j, line := l.pos, l.line
-	for j < len(l.src) && (l.src[j] == ' ' || l.src[j] == '\t' || l.src[j] == '\r' || l.src[j] == '\n') {
-		if l.src[j] == '\n' {
-			line++
+// nextString moves to the opening quote of the next token if that is a string
+// literal, and returns the literal's prefix; otherwise it consumes nothing.
+// White space and line markers may separate the two.
+func (l *lexer) nextString() (prefix string, found bool) {
+	pos, line, file := l.pos, l.line, l.file
+space:
+	for l.pos < len(l.src) {
+		switch c := l.src[l.pos]; {
+		case c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v':
+			l.pos++
+		case c == '\n':
+			l.line++
+			l.pos++
+		case c == '#' && l.lineMarker():
+		default:
+			break space
 		}
+	}
+	j := l.pos
+	for j < len(l.src) && isLetter(l.src[j]) || j > l.pos && j < len(l.src) && isDigit(l.src[j]) {
 		j++
 	}
-	start := j
-	for j < len(l.src) && isLetter(l.src[j]) || j > start && j < len(l.src) && isDigit(l.src[j]) {
-		j++
+	prefix = l.src[l.pos:j]
+	if _, known := literalPrefixes[prefix]; j < len(l.src) && l.src[j] == '"' && (known || prefix == "") {
+		l.pos = j
+		return prefix, true
 	}
-	prefix = l.src[start:j]
-	if _, ok := literalPrefixes[prefix]; j < len(l.src) && l.src[j] == '"' && (ok || prefix == "") {
-		return prefix, j, line
-	}
-	return "", -1, 0
+	l.pos, l.line, l.file = pos, line, file
+	return "", false
 }
 
 // strChar is a character of a string literal: a byte of the source, or the
