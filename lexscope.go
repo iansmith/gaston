@@ -246,16 +246,14 @@ func (l *lexer) identifier(name string, prev int, afterType, declarator bool) in
 	return TYPENAME
 }
 
-// peek returns the next character that is not white space.
+// peek returns the first character of the next token.
 func (l *lexer) peek() byte {
-	for i := l.pos; i < len(l.src); i++ {
-		switch c := l.src[i]; c {
-		case ' ', '\t', '\n', '\r', '\f', '\v':
-		default:
-			return c
-		}
+	defer func(pos, line int, file string) { l.pos, l.line, l.file = pos, line, file }(l.pos, l.line, l.file)
+	l.skipSpace()
+	if l.pos >= len(l.src) {
+		return 0
 	}
-	return 0
+	return l.src[l.pos]
 }
 
 // atTagDeclaration reports whether the tag just read is being defined, or

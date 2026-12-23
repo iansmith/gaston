@@ -893,7 +893,7 @@ type preprocessor struct {
 	noStdInc     bool // -nostdinc: only caller-supplied include paths
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
-	lineMarkers  bool // emit # LINE "FILE" markers (see enableStrictAsm)
+	lineMarkers  bool // emit # LINE "FILE" markers, by which the lexer names files and lines
 
 	baseName   string      // name of the outermost file
 	files      []*ppFile   // the files being read, innermost last

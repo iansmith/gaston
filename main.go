@@ -359,6 +359,9 @@ func main() {
 		if *strictAsm {
 			pp.enableStrictAsm()
 		}
+		if !*preprocStdout && !*preprocOnly {
+			pp.lineMarkers = true // for the lexer's diagnostics
+		}
 		return pp
 	}
 

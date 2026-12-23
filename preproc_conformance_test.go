@@ -691,3 +691,70 @@ func TestPPRun(t *testing.T) {
 	requireProgRunner(t)
 	runTestdata(t, buildLibgastonc(t), "pp_macros")
 }
+
+// TestPPDiagnosticLines checks that errors in the preprocessed program name the
+// line of the source: after an #include, inside one, and as #line says. The
+// markers that tell the lexer may stand between any two tokens.
+func TestPPDiagnosticLines(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "gaston")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for name, text := range map[string]string{
+		"good.h":  "int a;\nint b;\n",
+		"bad.h":   "int c;\nint d = ;\n",
+		"items.h": "one,\ntwo\n",
+		"size.h":  "(16)\n",
+		"body.h":  "{ int x; }\n",
+		"text.h":  "\"b\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct{ name, src, want string }{
+		{"after_include", "#include \"good.h\"\nint e = ;\n", "a.c:2: "},
+		{"in_include", "int e;\n#include \"bad.h\"\n", "bad.h:2: "},
+		{"line_directive", "#line 40 \"scan.l\"\nint e;\nint f = ;\n", "scan.l:41: "},
+		{"between_tokens", `enum {
+#include "items.h"
+};
+_Alignas
+#include "size.h"
+int e;
+struct s
+#include "body.h"
+s = { 1 };
+struct p
+#line 20
+__attribute__((packed))
+#line 30
+{ char c; int i; };
+_Static_assert(sizeof(struct p) == 5, "packed");
+char text[] = "a"
+#include "text.h"
+"c";
+_Static_assert(sizeof text == 4, "text");
+int f = ;
+`, "a.c:36: "},
+	} {
+		src := filepath.Join(dir, "a.c")
+		if err := os.WriteFile(src, []byte(tt.src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin, "-c", "-o", "a.o", "a.c")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.HasPrefix(string(out), tt.want) {
+			t.Errorf("%s: want one error at %s\ngot: %v\n%s", tt.name, tt.want, err, out)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") != "" {
+			cmd := exec.Command("gcc", "-w", "-fsyntax-only", "a.c")
+			cmd.Dir = dir
+			if out, _ := cmd.CombinedOutput(); !strings.Contains("\n"+string(out), "\n"+strings.TrimSpace(tt.want)) {
+				t.Errorf("%s: gcc disagrees with the line %s\n%s", tt.name, tt.want, out)
+			}
+		}
+	}
+}

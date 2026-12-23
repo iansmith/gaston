@@ -238,8 +238,7 @@ func (l *lexer) inDeclarator() bool {
 // structBodyFollows reports whether the next token, past any further
 // attributes, opens a struct or union body.
 func (l *lexer) structBodyFollows() bool {
-	pos := l.pos
-	defer func(line int) { l.pos, l.line = pos, line }(l.line)
+	defer func(pos, line int, file string) { l.pos, l.line, l.file = pos, line, file }(l.pos, l.line, l.file)
 	for {
 		l.skipSpace()
 		if !strings.HasPrefix(l.src[l.pos:], "__attribute") {
@@ -254,12 +253,19 @@ func (l *lexer) structBodyFollows() bool {
 	}
 }
 
+// skipSpace moves to the next token, past white space and line markers.
 func (l *lexer) skipSpace() {
-	for l.pos < len(l.src) && strings.IndexByte(" \t\r\n\f\v", l.src[l.pos]) >= 0 {
-		if l.src[l.pos] == '\n' {
-			l.line++
+	for l.pos < len(l.src) {
+		switch c := l.src[l.pos]; {
+		case strings.IndexByte(" \t\r\n\f\v", c) >= 0:
+			if c == '\n' {
+				l.line++
+			}
+			l.pos++
+		case c == '#' && l.lineMarker():
+		default:
+			return
 		}
-		l.pos++
 	}
 }
 
