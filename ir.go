@@ -60,8 +60,10 @@ const (
 	IRFGe         // Dst = (Src1 >= Src2) → int (ordered, false for NaN)
 	IRFEq         // Dst = (Src1 == Src2) → int (false for NaN)
 	IRFNe         // Dst = (Src1 != Src2) → int (true  for NaN)
-	IRIntToDouble // Dst = (double)Src1   (int64 → double)
-	IRDoubleToInt // Dst = (int64)Src1    (double → int64, truncate toward zero)
+	IRIntToDouble  // Dst = (double)Src1  (int64 → double; TypeHint == TypeFloat: rounded once, to single)
+	IRUintToDouble // Dst = (double)Src1  (uint64 → double; TypeHint as for IRIntToDouble)
+	IRDoubleToInt  // Dst = Src1 as an integer of type TypeHint (truncated toward zero, canonical)
+	IRFRound       // Dst = (float)Src1   (rounded to single precision, still held as a double)
 	IRFParam      // push Src1 as next FP call argument (into D0-D7)
 
 	// Struct field operations.
@@ -131,10 +133,10 @@ const (
 	IR128Xor  // Dst = Src1 ^ Src2   (EOR both halves)
 	IR128Neg  // Dst = -Src1         (NEGS lo; NGC hi)
 
-	// Shifts — Src2.IVal is the shift count (constant only for now)
-	IR128Shl  // Dst = Src1 << Src2.IVal  (logical left)
-	IR128LShr // Dst = Src1 >> Src2.IVal  (logical right, for unsigned)
-	IR128AShr // Dst = Src1 >> Src2.IVal  (arithmetic right, for signed)
+	// Shifts — Src2 is the shift count, a 64-bit integer
+	IR128Shl  // Dst = Src1 << Src2  (logical left)
+	IR128LShr // Dst = Src1 >> Src2  (logical right, for unsigned)
+	IR128AShr // Dst = Src1 >> Src2  (arithmetic right, for signed)
 
 	// Comparisons → 32-bit int result (0 or 1)
 	IR128Eq  // Dst = (Src1 == Src2)   signed/unsigned same
@@ -156,6 +158,11 @@ const (
 	IR128FromU64 // Dst (128-bit) = zero_extend(Src1 (uint64)): lo = Src1; hi = 0
 	IR64From128  // Dst (int64/uint64) = Src1_lo  (narrow; hi discarded)
 
+	// 128-bit integer ↔ floating point
+	IRI128ToFP // Dst (FP) = Src1 (signed 128-bit), rounded once to type TypeHint
+	IRU128ToFP // Dst (FP) = Src1 (unsigned 128-bit), rounded once to type TypeHint
+	IRFPTo128  // Dst (128-bit) = Src1 (FP), truncated toward zero
+
 	// Stack allocation for alloca() and variable-length arrays.
 	// Src1 = byte count. Dst = frame slot that receives the allocated pointer.
 	// The function's HasVLA flag is set so FP-relative addressing is used.
@@ -165,14 +172,6 @@ const (
 	// Src1 = input value. Dst = result.
 	// TypeHint distinguishes: TypeUnsignedShort=16-bit, TypeUnsignedInt=32-bit, TypeUnsignedLong=64-bit.
 	IRBswap
-
-	// Overflow-checked arithmetic — __builtin_add_overflow(a, b, *result).
-	// Dst = sum result temp. Src1 = a, Src2 = b.
-	// Extra = name of overflow-flag temp (allocated by irgen, stored here by elfgen).
-	// irgen stores the sum to *ptr.
-	IRAddOverflow
-	IRSubOverflow
-	IRMulOverflow
 
 	// Floating-point classification and manipulation intrinsics.
 	// IRFIsNaN:    Dst(int) = 1 if Src1(double) is NaN, else 0.
@@ -226,7 +225,7 @@ type Quad struct {
 	Src1      IRAddr
 	Src2      IRAddr
 	Extra     string   // label name (IRLabel/IRJump/IRJumpT/IRJumpF) or function name (IRCall/IREnter)
-	TypeHint  TypeKind // for IRFieldLoad/IRFieldStore: field TypeKind; for IRCall/IRReturn: TypeStruct signals struct-by-value
+	TypeHint  TypeKind // for loads and stores: the object's type; for IRCall/IRReturn: TypeStruct signals struct-by-value; for integer arithmetic: the narrow type to extend the result from; for FP arithmetic: TypeFloat rounds the result to single
 	StructTag string   // non-empty when TypeHint == TypeStruct: the struct type name for size lookup
 }
 

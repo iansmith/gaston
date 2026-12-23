@@ -1,0 +1,576 @@
+package main
+
+// valuesem.go — C value semantics for IR generation: integer promotions, the
+// usual arithmetic conversions, and conversion of a value from one type to
+// another.
+//
+// Invariant: an IR address holding a value of an integer type narrower than 64
+// bits is canonical, i.e. sign-extended to 64 bits when the type is signed and
+// zero-extended when it is unsigned. Arithmetic is done on 64-bit registers;
+// operations that can leave the range of a 32-bit type carry that type in
+// Quad.TypeHint and the backend re-extends the result. Variables and memory have
+// the width of their type; loading one extends it.
+//
+// Floating-point values are held as doubles. A value of type float is a double
+// that is exactly representable in single precision. long double has the
+// precision of double.
+
+import (
+	"fmt"
+	"math"
+)
+
+// ── types ─────────────────────────────────────────────────────────────────────
+
+// isNarrowInt reports whether t is an integer type of fewer than 64 bits.
+func isNarrowInt(t TypeKind) bool { return intBits(t) < 64 }
+
+// intBits returns the width of a non-FP scalar type. Everything that is not an
+// integer type narrower than long (pointers, arrays, functions) is 64 bits wide.
+func intBits(t TypeKind) int {
+	if size, ok := scalarSize(t); ok && !isFPType(t) {
+		return size * 8
+	}
+	return 64
+}
+
+// isAddressType reports whether a value of type t is an address.
+func isAddressType(t TypeKind) bool { return isPtrType(t) || t == TypeIntArray }
+
+// promoteKind applies the integer promotions (C11 §6.3.1.1p2).
+func promoteKind(t TypeKind) TypeKind {
+	if intBits(t) < 32 {
+		return TypeInt
+	}
+	return t
+}
+
+// promotedType returns the type of n after the integer promotions. A bit-field
+// whose values all fit in int promotes to int whatever its declared type.
+func promotedType(n *Node) TypeKind {
+	if n.Kind == KindFieldAccess && n.BitWidth > 0 && n.BitWidth <= 32 {
+		if n.BitWidth == 32 && (n.UnsignedBits || isUnsignedType(n.Type)) {
+			return TypeUnsignedInt
+		}
+		return TypeInt
+	}
+	return promoteKind(n.Type)
+}
+
+// arithKind returns the common type of two promoted arithmetic types (the
+// usual arithmetic conversions, C11 §6.3.1.8).
+func arithKind(a, b TypeKind) TypeKind {
+	for _, t := range [...]TypeKind{TypeLongDouble, TypeDouble, TypeFloat,
+		TypeUint128, TypeInt128, TypeUnsignedLong, TypeLong, TypeUnsignedInt} {
+		if a == t || b == t {
+			return t
+		}
+	}
+	return TypeInt
+}
+
+// binOpKind returns the type in which "l op r" is computed, for arithmetic
+// operands: the promoted left type for shifts, else the common type.
+func binOpKind(op string, l, r *Node) TypeKind {
+	if op == "<<" || op == ">>" {
+		return promotedType(l)
+	}
+	return arithKind(promotedType(l), promotedType(r))
+}
+
+func isComparison(op string) bool {
+	switch op {
+	case "<", "<=", ">", ">=", "==", "!=":
+		return true
+	}
+	return false
+}
+
+// canonConst returns v converted to integer type t, as a canonical 64-bit
+// value. Conversion to _Bool is not a truncation: see boolConst.
+func canonConst(v int64, t TypeKind) int64 {
+	if !isNarrowInt(t) {
+		return v
+	}
+	return extendConst(uint64(v), 0, intBits(t), isSignedMem(t))
+}
+
+// fpToIntConst converts a floating-point constant to integer type t the way the
+// generated code does: toward zero, saturating at 32 or 64 bits.
+func fpToIntConst(f float64, t TypeKind) int64 {
+	if math.IsNaN(f) {
+		return 0
+	}
+	f = math.Trunc(f)
+	clamp := func(lo, hi float64, min, max int64) (int64, bool) {
+		if f <= lo {
+			return min, true
+		}
+		if f >= hi {
+			return max, true
+		}
+		return 0, false
+	}
+	switch {
+	case t == TypeUnsignedLong:
+		if v, ok := clamp(0, 0x1p64, 0, -1); ok {
+			return v
+		}
+		return int64(uint64(f))
+	case isUnsignedType(t):
+		if v, ok := clamp(0, 0x1p32, 0, math.MaxUint32); ok {
+			return canonConst(v, t)
+		}
+	case isNarrowInt(t):
+		if v, ok := clamp(math.MinInt32, 0x1p31, math.MinInt32, math.MaxInt32); ok {
+			return canonConst(v, t)
+		}
+	default:
+		if v, ok := clamp(math.MinInt64, 0x1p63, math.MinInt64, math.MaxInt64); ok {
+			return v
+		}
+	}
+	return canonConst(int64(f), t)
+}
+
+// intToFPConst converts a canonical integer of type t to floating-point type to.
+func intToFPConst(v int64, t, to TypeKind) float64 {
+	unsigned := t == TypeUnsignedLong || isAddressType(t)
+	if to == TypeFloat {
+		if unsigned {
+			return float64(float32(uint64(v)))
+		}
+		return float64(float32(v))
+	}
+	if unsigned {
+		return float64(uint64(v))
+	}
+	return float64(v)
+}
+
+// foldInt computes "a op b" on canonical operands of type t. ok is false when
+// the operation must be left to run time (division by zero, wide shifts).
+func foldInt(op string, t TypeKind, a, b int64) (v int64, ok bool) {
+	b2i := func(c bool) (int64, bool) {
+		if c {
+			return 1, true
+		}
+		return 0, true
+	}
+	unsigned := isUnsignedType(t) || isAddressType(t)
+	switch op {
+	case "+":
+		v = a + b
+	case "-":
+		v = a - b
+	case "*":
+		v = a * b
+	case "/", "%":
+		if b == 0 {
+			return 0, false
+		}
+		switch {
+		case unsigned && op == "/":
+			v = int64(uint64(a) / uint64(b))
+		case unsigned:
+			v = int64(uint64(a) % uint64(b))
+		case op == "/":
+			v = a / b
+		default:
+			v = a % b
+		}
+	case "&":
+		v = a & b
+	case "|":
+		v = a | b
+	case "^":
+		v = a ^ b
+	case "<<", ">>":
+		if b < 0 || b >= int64(intBits(t)) {
+			return 0, false
+		}
+		switch {
+		case op == "<<":
+			v = a << uint(b)
+		case unsigned:
+			v = int64(uint64(a) >> uint(b))
+		default:
+			v = a >> uint(b)
+		}
+	case "==":
+		return b2i(a == b)
+	case "!=":
+		return b2i(a != b)
+	case "<", ">", "<=", ">=":
+		less, greater := a < b, a > b
+		if unsigned {
+			less, greater = uint64(a) < uint64(b), uint64(a) > uint64(b)
+		}
+		switch op {
+		case "<":
+			return b2i(less)
+		case ">":
+			return b2i(greater)
+		case "<=":
+			return b2i(!greater)
+		}
+		return b2i(!less)
+	default:
+		return 0, false
+	}
+	return canonConst(v, t), true
+}
+
+// ── conversions ───────────────────────────────────────────────────────────────
+
+// fpConst returns the address of a floating-point literal-pool constant.
+func (g *irGen) fpConst(v float64) IRAddr {
+	label := fmt.Sprintf("fc%d", len(g.prog.FConsts))
+	g.prog.FConsts = append(g.prog.FConsts, IRFConst{Label: label, Value: v})
+	return IRAddr{Kind: AddrFConst, FVal: v, Name: label}
+}
+
+// convert converts val from type from to type to (C11 §6.3) and returns the
+// address of the result, which is canonical for to. Code is emitted only when
+// the representation changes.
+func (g *irGen) convert(val IRAddr, from, to TypeKind) IRAddr {
+	if from == to || from == TypeVoid || to == TypeVoid || from == TypeStruct || to == TypeStruct {
+		return val
+	}
+	switch {
+	case to == TypeBool:
+		return g.genNonzero(val, from)
+	case is128(to):
+		if isFPType(from) {
+			dst := g.alloc128Slot()
+			g.emit(Quad{Op: IRFPTo128, Dst: dst, Src1: val, TypeHint: to})
+			return dst
+		}
+		return g.widen128(val, from)
+	case is128(from):
+		if isFPType(to) {
+			op := IRI128ToFP
+			if from == TypeUint128 {
+				op = IRU128ToFP
+			}
+			dst := g.newTemp()
+			g.emit(Quad{Op: op, Dst: dst, Src1: val, TypeHint: to})
+			return dst
+		}
+		lo := g.newTemp()
+		g.emit(Quad{Op: IR64From128, Dst: lo, Src1: val})
+		return g.canonical(lo, to)
+	case isFPType(to):
+		return g.convertToFP(val, from, to)
+	case isFPType(from):
+		if val.Kind == AddrFConst {
+			return constAddr(int(fpToIntConst(val.FVal, to)))
+		}
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRDoubleToInt, Dst: dst, Src1: val, TypeHint: to})
+		return dst
+	}
+	fb, tb := intBits(from), intBits(to)
+	fromUnsigned := isUnsignedType(from) || fb == 64 && isAddressType(from)
+	switch {
+	case tb == 64:
+		return val // a canonical value is already right modulo 2^64
+	case fb < tb && (fromUnsigned || !isUnsignedType(to)):
+		return val // every value of from is a value of to
+	}
+	return g.canonical(val, to)
+}
+
+// convertToFP converts val to floating-point type to.
+func (g *irGen) convertToFP(val IRAddr, from, to TypeKind) IRAddr {
+	if isFPType(from) {
+		if to != TypeFloat {
+			return val
+		}
+		if val.Kind == AddrFConst {
+			if r := float64(float32(val.FVal)); r != val.FVal {
+				return g.fpConst(r)
+			}
+			return val
+		}
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRFRound, Dst: dst, Src1: val})
+		return dst
+	}
+	if val.Kind == AddrConst {
+		return g.fpConst(intToFPConst(int64(val.IVal), from, to))
+	}
+	op := IRIntToDouble
+	if from == TypeUnsignedLong || isAddressType(from) {
+		op = IRUintToDouble
+	}
+	dst := g.newTemp()
+	g.emit(Quad{Op: op, Dst: dst, Src1: val, TypeHint: to})
+	return dst
+}
+
+// genExprAs evaluates n and converts the result to type to.
+func (g *irGen) genExprAs(n *Node, to TypeKind) IRAddr {
+	if to == TypeStruct {
+		return g.genStructValue(n)
+	}
+	return g.convert(g.genExpr(n), n.Type, to)
+}
+
+// genCond evaluates n as a condition: the result is zero exactly when n
+// compares equal to 0.
+func (g *irGen) genCond(n *Node) IRAddr {
+	v := g.genExpr(n)
+	if isFPType(n.Type) || is128(n.Type) {
+		return g.genNonzero(v, n.Type)
+	}
+	return v
+}
+
+// genNonzero returns 1 if val, a value of type t, compares unequal to 0, else 0.
+func (g *irGen) genNonzero(val IRAddr, t TypeKind) IRAddr {
+	switch {
+	case val.Kind == AddrFConst:
+		if val.FVal != 0 {
+			return constAddr(1)
+		}
+		return constAddr(0)
+	case isFPType(t):
+		return g.genArith("!=", TypeDouble, val, g.fpConst(0))
+	case is128(t):
+		return g.genArith("!=", t, val, g.widen128(constAddr(0), TypeInt))
+	}
+	return g.genArith("!=", TypeLong, val, constAddr(0))
+}
+
+// ── arithmetic ────────────────────────────────────────────────────────────────
+
+// genArith emits "l op r". Both operands have already been converted to type t
+// (for shifts, r has its own promoted integer type). The result has type t, or
+// int for a comparison.
+func (g *irGen) genArith(op string, t TypeKind, l, r IRAddr) IRAddr {
+	if is128(t) {
+		return g.gen128Arith(op, t, l, r)
+	}
+	if isFPType(t) {
+		dst := g.newTemp()
+		q := Quad{Op: fpBinOpToIR(op), Dst: dst, Src1: l, Src2: r}
+		if t == TypeFloat && !isComparison(op) {
+			q.TypeHint = TypeFloat // round the result to single precision
+		}
+		g.emit(q)
+		return dst
+	}
+	if l.Kind == AddrConst && r.Kind == AddrConst {
+		if v, ok := foldInt(op, t, int64(l.IVal), int64(r.IVal)); ok {
+			return constAddr(int(v))
+		}
+	}
+	dst := g.newTemp()
+	q := Quad{Op: binOpToIRTyped(op, t), Dst: dst, Src1: l, Src2: r}
+	switch op {
+	case "+", "-", "*", "<<", "/":
+		if isNarrowInt(t) {
+			q.TypeHint = t // the result can leave the range of t
+		}
+	}
+	g.emit(q)
+	return dst
+}
+
+// genBinOp emits IR for an arithmetic, bitwise, shift or comparison operator.
+func (g *irGen) genBinOp(n *Node) IRAddr {
+	ln, rn := n.Children[0], n.Children[1]
+	if isAddressType(ln.Type) || isAddressType(rn.Type) {
+		lct, rct := decay(typeOf(ln)), decay(typeOf(rn))
+		if !isAddressType(rn.Type) && (n.Op == "+" || n.Op == "-") {
+			return g.genPtrArith(ln, rn, lct.Pointee, n.Op)
+		}
+		if !isAddressType(ln.Type) && n.Op == "+" {
+			return g.genPtrArith(rn, ln, rct.Pointee, "+")
+		}
+		l := g.genExpr(ln)
+		r := g.genExpr(rn)
+		if n.Op == "-" {
+			diff := g.genArith("-", TypeLong, l, r)
+			if size := g.stride(lct.Pointee); size > 1 {
+				diff = g.genArith("/", TypeLong, diff, constAddr(size))
+			}
+			return diff
+		}
+		return g.genArith(n.Op, TypeUnsignedLong, l, r)
+	}
+	t := binOpKind(n.Op, ln, rn)
+	rt := t
+	if n.Op == "<<" || n.Op == ">>" {
+		rt = promotedType(rn)
+	}
+	l := g.genExprAs(ln, t)
+	r := g.genExprAs(rn, rt)
+	if is128(rt) && !is128(t) {
+		r = g.convert(r, rt, TypeLong) // shift count
+	}
+	return g.genArith(n.Op, t, l, r)
+}
+
+// genUnary emits IR for the unary operators + - ~ and !.
+func (g *irGen) genUnary(n *Node) IRAddr {
+	child := n.Children[0]
+	if n.Op == "!" {
+		cond := g.genCond(child)
+		return g.genArith("==", TypeLong, cond, constAddr(0))
+	}
+	t := promotedType(child)
+	val := g.genExprAs(child, t)
+	switch n.Op {
+	case "+":
+		return val
+	case "~":
+		if is128(t) {
+			return g.gen128Arith("^", t, val, g.widen128(constAddr(-1), TypeInt))
+		}
+		if val.Kind == AddrConst {
+			return constAddr(int(canonConst(^int64(val.IVal), t)))
+		}
+		dst := g.newTemp()
+		q := Quad{Op: IRBitNot, Dst: dst, Src1: val}
+		if isNarrowInt(t) {
+			q.TypeHint = t
+		}
+		g.emit(q)
+		return dst
+	case "-":
+		if isFPType(t) {
+			if val.Kind == AddrFConst {
+				return g.fpConst(-val.FVal)
+			}
+			dst := g.newTemp()
+			g.emit(Quad{Op: IRFNeg, Dst: dst, Src1: val})
+			return dst
+		}
+		if is128(t) {
+			dst := g.alloc128Slot()
+			g.emit(Quad{Op: IR128Neg, Dst: dst, Src1: val})
+			return dst
+		}
+		return g.genArith("-", t, constAddr(0), val)
+	}
+	panic("irgen: unknown unary operator " + n.Op)
+}
+
+// ── assignment operators ──────────────────────────────────────────────────────
+
+// genAssign emits "lhs = rhs" and returns the value of lhs after it.
+func (g *irGen) genAssign(n *Node) IRAddr {
+	lhs, rhs := n.Children[0], n.Children[1]
+	val := g.genExprAs(rhs, lhs.Type)
+	return g.storeLVal(g.genLVal(lhs), val)
+}
+
+// genCompoundAssign emits "lhs op= rhs": the operation is done in the common
+// type of both operands and the result converted back to the type of lhs, which
+// is evaluated once.
+func (g *irGen) genCompoundAssign(n *Node) IRAddr {
+	lhs := n.Children[0]
+	rhs := n.Children[1]
+	if rhs == nil {
+		rhs = &Node{Kind: KindNum, Type: TypeInt, Val: n.Val}
+	}
+	val := g.genExpr(rhs)
+	lv := g.genLVal(lhs)
+	return g.genUpdate(lv, lhs, n.Op, val, rhs, false)
+}
+
+// genIncDec emits x++ / x-- / ++x / --x. post selects the old value as result.
+func (g *irGen) genIncDec(lhs *Node, isIncrement bool, post bool) IRAddr {
+	op := "+"
+	if !isIncrement {
+		op = "-"
+	}
+	one := &Node{Kind: KindNum, Type: TypeInt, Val: 1}
+	return g.genUpdate(g.genLVal(lhs), lhs, op, constAddr(1), one, post)
+}
+
+// genUpdate emits "lv = lv op val", where lhs is the node lv came from and rhs
+// the node val came from. It returns the old value of lv if post, else the new.
+func (g *irGen) genUpdate(lv lval, lhs *Node, op string, val IRAddr, rhs *Node, post bool) IRAddr {
+	old := g.loadLVal(lv)
+	if post && lv.direct.Kind != AddrNone {
+		old = g.snapshot(old, lhs.Type) // the value must survive the store
+	}
+	var res IRAddr
+	if isAddressType(lhs.Type) {
+		idx := g.scale(g.convert(val, rhs.Type, TypeLong), g.stride(lv.ct.Pointee))
+		res = g.genArith(op, TypeLong, old, idx)
+	} else {
+		t := binOpKind(op, lhs, rhs)
+		rt := t
+		if op == "<<" || op == ">>" {
+			rt = promotedType(rhs)
+			if is128(rt) {
+				rt = TypeLong
+			}
+		}
+		res = g.genArith(op, t, g.convert(old, lhs.Type, t), g.convert(val, rhs.Type, rt))
+		res = g.convert(res, t, lhs.Type)
+	}
+	res = g.storeLVal(lv, res)
+	if post {
+		return old
+	}
+	return res
+}
+
+// snapshot copies a value out of a variable's own storage.
+func (g *irGen) snapshot(val IRAddr, t TypeKind) IRAddr {
+	if is128(t) {
+		dst := g.alloc128Slot()
+		g.emit(Quad{Op: IR128Copy, Dst: dst, Src1: val})
+		return dst
+	}
+	dst := g.newTemp()
+	g.emitMove(dst, val, t)
+	return dst
+}
+
+// emitMove copies a value of type t between two slots.
+func (g *irGen) emitMove(dst, src IRAddr, t TypeKind) {
+	op := IRCopy
+	switch {
+	case isFPType(t):
+		op = IRFCopy
+	case is128(t):
+		op = IR128Copy
+	}
+	g.emit(Quad{Op: op, Dst: dst, Src1: src})
+}
+
+// genTernary emits "c ? a : b"; both arms are converted to the result type.
+func (g *irGen) genTernary(n *Node) IRAddr {
+	cond := g.genCond(n.Children[0])
+	elseLbl := g.newLabel()
+	endLbl := g.newLabel()
+	var result IRAddr
+	if is128(n.Type) {
+		result = g.alloc128Slot()
+	} else {
+		result = g.newTemp()
+	}
+	arm := func(e *Node) {
+		v := g.genExprAs(e, n.Type)
+		switch n.Type {
+		case TypeVoid:
+			return
+		case TypeStruct:
+			v = g.aggregatePtr(v)
+		}
+		g.emitMove(result, v, n.Type)
+	}
+	g.emit(Quad{Op: IRJumpF, Src1: cond, Extra: elseLbl})
+	arm(n.Children[1])
+	g.emitJump(endLbl)
+	g.emitLabel(elseLbl)
+	arm(n.Children[2])
+	g.emitLabel(endLbl)
+	return result
+}

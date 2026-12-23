@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -12,8 +13,18 @@ import (
 // testdata/<name>.out, which is what gcc 13 produces for the same source on
 // AArch64 Linux (gcc -w -O0).
 var intSemanticsTests = []string{
+	"builtin_types",
+	"const_convert",
+	"const_int_types",
+	"fp_convert",
 	"funcptr_signature",
+	"int128_ops",
+	"int_arith",
+	"limits_types",
+	"lvalue_ops",
+	"plain_char",
 	"typeof_types",
+	"ushort_param",
 }
 
 func TestIntSemantics(t *testing.T) {
@@ -52,5 +63,70 @@ func TestIntSemantics(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestValueEncodings checks the encoders of valueenc.go against GNU as.
+func TestValueEncodings(t *testing.T) {
+	for _, tt := range []struct {
+		asm       string
+		got, want uint32
+	}{
+		{"mov w3, w4", encMOVregW(3, 4), 0x2a0403e3},
+		{"fcvtzs w3, d4", encFCVTZSW(3, 4), 0x1e780083},
+		{"fcvtzu w3, d4", encFCVTZUW(3, 4), 0x1e790083},
+		{"fcvtzu x3, d4", encFCVTZUX(3, 4), 0x9e790083},
+		{"scvtf s3, x4", encSCVTFS(3, 4), 0x9e220083},
+		{"ucvtf d3, x4", encUCVTFD(3, 4), 0x9e630083},
+		{"ucvtf s3, x4", encUCVTFS(3, 4), 0x9e230083},
+		{"madd x3, x4, x5, x6", encMADD(3, 4, 5, 6), 0x9b051883},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s: got %#08x, want %#08x", tt.asm, tt.got, tt.want)
+		}
+	}
+}
+
+// TestIntSemanticsErrors checks constants that must be rejected.
+func TestIntSemanticsErrors(t *testing.T) {
+	for _, tt := range []struct {
+		name, src string
+		ok        bool
+	}{
+		{"divide_by_zero", "int a[1 / 0];", false},
+		{"unevaluated_division", "int a[1 || 1 / 0];", true},
+		{"case_equal_after_conversion", "int f(int x) { switch (x) { case -1: return 1; case 4294967295u: return 2; } return 0; }", false},
+		{"case_distinct_in_long", "int f(long x) { switch (x) { case -1: return 1; case 4294967295u: return 2; } return 0; }", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			lex := newLexer(tt.src, tt.name)
+			yyParse(lex)
+			ok := lex.errors == 0 && lex.result != nil && semCheck(lex.result, false) == nil
+			if ok != tt.ok {
+				t.Errorf("accepted = %v, want %v", ok, tt.ok)
+			}
+		})
+	}
+}
+
+// TestPicolibcCharLimits checks that the <limits.h> picolibc is built with has
+// the same range for plain char as the limits gaston predefines. <ctype.h>
+// derives the name of picolibc's character table from CHAR_MIN, so a library
+// and a program that disagree do not link.
+func TestPicolibcCharLimits(t *testing.T) {
+	patch, err := os.ReadFile("third-party/picolibc/gaston-picolibc.patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, header, ok := strings.Cut(string(patch), "\n+/* Simplified limits.h for gaston")
+	if !ok {
+		t.Fatal("limits.h is not in the patch")
+	}
+	header, _, _ = strings.Cut(header, "\ndiff ")
+	for name, want := range map[string]string{"CHAR_MIN": "0", "CHAR_MAX": "255"} {
+		m := regexp.MustCompile(`(?m)^\+#define ` + name + `\s+(.*)$`).FindStringSubmatch(header)
+		if m == nil || m[1] != want {
+			t.Errorf("%s in picolibc's limits.h: got %q, want %q", name, m, want)
+		}
 	}
 }

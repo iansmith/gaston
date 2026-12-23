@@ -246,14 +246,6 @@ func buildFrame(fn *IRFunc) *frame {
 				}
 			}
 		}
-		// For overflow quads, q.Extra holds the overflow temp name — allocate it too.
-		if (q.Op == IRAddOverflow || q.Op == IRSubOverflow || q.Op == IRMulOverflow) &&
-			q.Extra != "" {
-			if _, seen := f.offsets[q.Extra]; !seen {
-				f.offsets[q.Extra] = offset
-				offset += 8
-			}
-		}
 	}
 
 	// 16-byte alignment.
@@ -407,6 +399,7 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 		case IRBitNot:
 			g.emit_load(f, q.Src1, "R0")
 			g.insn("MVN R0, R0")
+			g.extend("R0", q.TypeHint)
 			g.emit_store(f, "R0", q.Dst)
 
 		case IRLt:
@@ -472,9 +465,9 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 			g.emit_fp_store(f, "F0", q.Dst)
 
 		case IRFLt:
-			g.emitFPCmpBool(f, fn, q, "BLT")
+			g.emitFPCmpBool(f, fn, q, "BMI") // unlike BLT, false when unordered
 		case IRFLe:
-			g.emitFPCmpBool(f, fn, q, "BLE")
+			g.emitFPCmpBool(f, fn, q, "BLS") // unlike BLE, false when unordered
 		case IRFGt:
 			g.emitFPCmpBool(f, fn, q, "BGT")
 		case IRFGe:
@@ -484,15 +477,39 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 		case IRFNe:
 			g.emitFPCmpBool(f, fn, q, "BNE")
 
-		case IRIntToDouble:
+		case IRIntToDouble, IRUintToDouble:
 			g.emit_load(f, q.Src1, "R0")
-			g.insn("SCVTFD R0, F0")
+			op := "SCVTF"
+			if q.Op == IRUintToDouble {
+				op = "UCVTF"
+			}
+			if q.TypeHint == TypeFloat {
+				g.insnf("%sS R0, F0", op) // one rounding, straight to single
+				g.insn("FCVTSD F0, F0")
+			} else {
+				g.insnf("%sD R0, F0", op)
+			}
 			g.emit_fp_store(f, "F0", q.Dst)
 
 		case IRDoubleToInt:
 			g.emit_fp_load(f, q.Src1, "F0")
-			g.insn("FCVTZSD F0, R0")
+			switch {
+			case q.TypeHint == TypeUnsignedLong:
+				g.insn("FCVTZUD F0, R0")
+			case !isNarrowInt(q.TypeHint):
+				g.insn("FCVTZSD F0, R0")
+			case isUnsignedType(q.TypeHint):
+				g.insn("FCVTZUDW F0, R0")
+			default:
+				g.insn("FCVTZSDW F0, R0")
+			}
+			g.extend("R0", q.TypeHint)
 			g.emit_store(f, "R0", q.Dst)
+
+		case IRFRound:
+			g.emit_fp_load(f, q.Src1, "F0")
+			g.fpRound()
+			g.emit_fp_store(f, "F0", q.Dst)
 
 		case IRStructCopy:
 			g.structBase(f, q.Src1, "R9")
@@ -565,6 +582,7 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 				if isFPType(q.TypeHint) {
 					g.emit_fp_store(f, "F0", q.Dst)
 				} else {
+					g.extend("R0", q.TypeHint)
 					g.emit_store(f, "R0", q.Dst)
 				}
 			}
@@ -584,13 +602,33 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 			}
 
 		default:
-			if q.Op >= IR128Add && q.Op <= IR64From128 {
-				panic(fmt.Sprintf("arm64 Plan 9 backend: __int128/__uint128_t not supported (opcode %v in %s)", q.Op, fn.Name))
-			}
+			panic(fmt.Sprintf("arm64 Plan 9 backend: opcode %v not supported (in %s)", q.Op, fn.Name))
 		}
 	}
 
 	g.line("")
+}
+
+// extend makes the low bits of reg a canonical value of integer type t; see
+// elfGen.extend.
+func (g *arm64Gen) extend(reg string, t TypeKind) {
+	size, ok := scalarSize(t)
+	if !ok || size >= 8 {
+		return
+	}
+	op := map[int]string{1: "XTB", 2: "XTH", 4: "XTW"}[size]
+	if isSignedMem(t) {
+		op = "S" + op
+	} else {
+		op = "U" + op
+	}
+	g.insnf("%s %s, %s", op, reg, reg)
+}
+
+// fpRound rounds the double in F0 to single precision.
+func (g *arm64Gen) fpRound() {
+	g.insn("FCVTDS F0, F0")
+	g.insn("FCVTSD F0, F0")
 }
 
 // ── load / store helpers ──────────────────────────────────────────────────────
@@ -722,6 +760,9 @@ func (g *arm64Gen) emitFPArith(f *frame, q Quad, op string) {
 	g.emit_fp_load(f, q.Src1, "F0") // F0 = Src1
 	g.emit_fp_load(f, q.Src2, "F1") // F1 = Src2
 	g.insnf("%s F1, F0, F0", op)    // F0 = F0 op F1
+	if q.TypeHint == TypeFloat {
+		g.fpRound()
+	}
 	g.emit_fp_store(f, "F0", q.Dst)
 }
 
@@ -752,6 +793,7 @@ func (g *arm64Gen) emitArith(f *frame, q Quad, op string) {
 	g.emit_load(f, q.Src1, "R0") // R0 = Src1
 	g.emit_load(f, q.Src2, "R1") // R1 = Src2
 	g.insnf("%s R1, R0, R0", op) // R0 = R0 op R1
+	g.extend("R0", q.TypeHint)
 	g.emit_store(f, "R0", q.Dst)
 }
 
@@ -918,6 +960,7 @@ func (g *arm64Gen) emitCall(f *frame, fn *IRFunc, q Quad) {
 		if isFPType(q.TypeHint) {
 			g.emit_fp_store(f, "F0", q.Dst)
 		} else {
+			g.extend("R0", q.TypeHint)
 			g.emit_store(f, "R0", q.Dst)
 		}
 	}

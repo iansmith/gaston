@@ -2,7 +2,7 @@
 #ifndef GASTON_STDDEF_H
 #define GASTON_STDDEF_H
 
-typedef long            size_t;
+typedef unsigned long size_t;
 typedef long            ptrdiff_t;
 typedef long            intptr_t;
 typedef unsigned int    wchar_t;

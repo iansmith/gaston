@@ -117,7 +117,13 @@ func ctypeIsVoidPtr(ct *CType) bool {
 
 // isUnsignedType reports whether t is an unsigned integer type.
 func isUnsignedType(t TypeKind) bool {
-	return t == TypeUnsignedInt || t == TypeUnsignedChar || t == TypeUnsignedShort || t == TypeUnsignedLong || t == TypeUint128
+	switch t {
+	case TypeChar:
+		return !plainCharSigned
+	case TypeBool, TypeUnsignedChar, TypeUnsignedShort, TypeUnsignedInt, TypeUnsignedLong, TypeUint128:
+		return true
+	}
+	return false
 }
 
 // isFPType reports whether t is a floating-point type (float, double, or long double).
