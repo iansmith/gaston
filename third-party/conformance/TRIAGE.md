@@ -1,20 +1,20 @@
 # Triage of the conformance baseline
 
-`results.txt` comes from `musl/m2-conformance-runtime` on master `cdf9932`
-(after PRs #62 to #65). Reference gcc 13, linux/arm64. No shim: it is gone.
+`results.txt` comes from `musl/m2-conformance-runtime` on master `dfd00de`
+(after PRs #62 to #68). Reference gcc 13, linux/arm64. No shim: it is gone.
 
 ## Counts (`results.txt`)
 
-| class | c-testsuite | gcc-torture | tinycc | total | master `cdf9932` |
+| class | c-testsuite | gcc-torture | tinycc | total | master `dfd00de` |
 |---|---:|---:|---:|---:|---:|
-| PASS | 200 | 1055 | 78 | 1333 | 703 |
+| PASS | 209 | 1145 | 88 | 1442 | 748 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 86 | 0 | 86 | 91 |
-| COMPILE-FAIL | 16 | 520 | 35 | 571 | 567 |
-| LINK-FAIL | 2 | 6 | 2 | 10 | 351 |
-| CRASH | 0 | 21 | 2 | 23 | 307 |
+| COMPILE-FAIL | 10 | 434 | 26 | 470 | 466 |
+| LINK-FAIL | 0 | 3 | 2 | 5 | 383 |
+| CRASH | 0 | 20 | 2 | 22 | 332 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
-| WRONG-OUTPUT | 2 | 1 | 8 | 11 | 16 |
+| WRONG-OUTPUT | 1 | 1 | 7 | 9 | 15 |
 | WRONG-EXIT | 0 | 0 | 2 | 2 | 1 |
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
@@ -27,27 +27,27 @@ a wrong result from `main` was not visible.
 | no `_exit` in the archive | 332 | fixed: the runtime supplies it |
 | `__builtin_*` emitted as undefined symbols | 319 | fixed: `builtins.go`; an unknown name is a compile error |
 | value semantics (stride, `sizeof`, wraparound, conversions) | 101 | fixed on master (PRs #62, #64) |
+| declarators and types | ~450 | largely fixed on master (PR #66) |
+| unused `extern` object still referenced (`signgam`, `x`) | 5 | fixed: no symbol, as under gcc |
 | library lacks `getc`, `remove`, `tmpnam` | 5 | built |
 | stdout not flushed at exit; `argc`/`argv`; output order of `putchar`/`puts` | ≤2 | fixed |
 
 ## Open groups now that tests reach them
 
-The 46 tests that link wrongly or fail at run time, by what was checked:
+The 38 tests that link wrongly or fail at run time, by what was checked:
 
 | tests | root cause | area |
 |--:|---|---|
-| 5 | unused `extern` object still referenced (`signgam`, `x`): group 24 | linker / code generation |
-| 3 | `__builtin_return_address` above level 0; `link_error`, which needs optimisation gcc does at `-O0` | builtins |
+| 2 | `link_error`, which needs optimisation gcc does at `-O0` | builtins |
 | 2 | `printf-2`, `user-printf`: `fclose(stdout)` crashes; picolibc's `__bufio_close` ends in `free(f)` and the standard streams are static | library (picolibc) |
 | 2 | `101_cleanup`, `108_constructor`: the attributes are ignored | attributes |
 | 2 | `bitfld-3`, `bitfld-5` | bit-fields |
 | 3 | `122_vla_reuse`, `79_vla_continue`, `vla-dealloc-1`: VLA storage not released on `goto` or `continue` | statements |
 | 1 | `return-addr` prints stack addresses, which differ run to run | harness (nondeterministic test) |
-| 28 | not attributed | – |
+| 26 | not attributed | – |
 
-Compile failures are still counted by first error: 511 of 571 are syntax errors
-(declarators, implicit `int`, K&R: owned), 15 other parse aborts and 13
-preprocessor.
+Compile failures are counted by first error: 399 of 470 are syntax errors, 24
+other parse aborts, 13 preprocessor.
 
 ## Builtins not implemented
 
@@ -61,17 +61,18 @@ arguments are syntax errors).
 | `mul_overflow_p` | 1 | with the overflow work |
 | `apply`, `apply_args` | 1 | needs a call-forwarding ABI |
 | `va_arg_pack` | 1 | needs inlining |
-| `classify_type`, `conjf`, `complex`, `shuffle` | 0 on their own | no complex or vector types |
-| `return_address` above level 0 | 0 | only level 0 is generated |
 
-`classify_type`'s tests also stop at a syntax error. musl uses `complex` once,
-in the `CMPLX` macros of `complex.h`; no file of the musl build fails on it.
-`fabsl` and `fmaxl` are mapped to the library names, which the archive lacks.
+musl uses `complex` once, in the `CMPLX` macros of `complex.h`; no file of the
+musl build fails on it. `conjf`, `complex` and `shuffle` need complex and vector
+types. `fabsl` and `fmaxl` are mapped to the library names, which the archive
+lacks.
 
 ## Ranked compile-time groups from the first triage
 
 Counts are those of master `d9b4332`; the lanes that own them will move them.
-Groups that PRs #62 to #64 fixed (4, 16, 17, 20, 21) are left out.
+Groups that PRs #62 to #64 fixed (4, 16, 17, 20, 21) are left out. PR #66
+fixed most of the declarator groups (3, 5 to 10, 12, 14); they are kept for
+the record.
 
 | # | tests then | root cause | area |
 |--:|--:|---|---|
@@ -91,7 +92,6 @@ Groups that PRs #62 to #64 fixed (4, 16, 17, 20, 21) are left out.
 | 19 | 8 | `undefined variable`: GNU `args...` macros (4), `__COUNTER__` (1), others (3) | preprocessor / scoping |
 | 22 | 6 | `packed`, `aligned`, `__alignof__`, zero-length arrays | memory layout |
 | 23 | 5 | old designators (`a: 1`, `.x = {}`) | initializers |
-| 24 | 5 | unused `extern` object still referenced (`signgam`, `x`) | linker / code generation |
 | 26 | 3 each | `#include <stdatomic.h>` not found under `-nostdinc`; scalar array initializer; hex float `L` / `0b` literals; `asm` as a lone statement after `if`; varargs leftovers; `#pragma push_macro`; inline asm discarded; `setjmp`/`longjmp`; vector/`__int128` leftovers | mixed |
 
 ## Reproducers
@@ -175,12 +175,6 @@ void f(void) __attribute__((aligned(256)));   /* __alignof__(f) */
 
 ```c
 struct s { int a; } v = { a: 0 };
-```
-
-**24. unused extern** — `unresolved symbol 'x'` (gcc: exit 0).
-
-```c
-extern int x; int main(){ return 0; }
 ```
 
 ## Other defects seen
