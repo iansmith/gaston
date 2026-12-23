@@ -90,6 +90,7 @@ func newSymTable() *symTable {
 	for _, name := range []string{"__builtin_va_start", "__builtin_va_end", "__builtin_va_copy"} {
 		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypeVoid, IsExtern: true, IsVariadic: true}
 	}
+	declareQuietCompares(st.funcs)
 	st.structDefs[vaListTag] = vaListDef()
 	for name, t := range map[string]TypeKind{
 		"__builtin_fma": TypeDouble, "__builtin_fmaf": TypeFloat, "__builtin_fmal": longDoubleCType().Kind,
@@ -1057,6 +1058,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return setType(n, last)
 
 	case KindCall:
+		if foldFPBuiltin(n, errs) {
+			return n.Type
+		}
 		// Check if the callee name is a TypeFuncPtr variable (not a direct function).
 		// Also handle pointer-to-function-type (e.g. cmp_t *cmp where cmp_t is a function typedef).
 		if e := st.lookup(n.Name); e != nil && (e.typ == TypeFuncPtr ||

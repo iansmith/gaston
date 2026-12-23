@@ -1091,8 +1091,8 @@ gcc-torture/ieee/compare-fp-1 PASS
 gcc-torture/ieee/compare-fp-2 PASS
 gcc-torture/ieee/compare-fp-3 PASS
 gcc-torture/ieee/compare-fp-4 PASS
-gcc-torture/ieee/copysign1 COMPILE-FAIL
-gcc-torture/ieee/copysign2 COMPILE-FAIL
+gcc-torture/ieee/copysign1 LINK-FAIL
+gcc-torture/ieee/copysign2 LINK-FAIL
 gcc-torture/ieee/fp-cmp-1 COMPILE-FAIL
 gcc-torture/ieee/fp-cmp-2 COMPILE-FAIL
 gcc-torture/ieee/fp-cmp-3 COMPILE-FAIL
@@ -1110,8 +1110,8 @@ gcc-torture/ieee/fp-cmp-8l CRASH
 gcc-torture/ieee/fp-cmp-9 COMPILE-FAIL
 gcc-torture/ieee/fp-cmp-cond-1 SKIP-FEATURE
 gcc-torture/ieee/hugeval LINK-FAIL
-gcc-torture/ieee/inf-1 LINK-FAIL
-gcc-torture/ieee/inf-2 LINK-FAIL
+gcc-torture/ieee/inf-1 PASS
+gcc-torture/ieee/inf-2 PASS
 gcc-torture/ieee/inf-3 PASS
 gcc-torture/ieee/inf-4 LINK-FAIL
 gcc-torture/ieee/minuszero COMPILE-FAIL

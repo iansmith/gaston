@@ -734,6 +734,9 @@ func (g *irGen) genCall(n *Node) IRAddr {
 			return g.genExpr(n.Children[0])
 		}
 		return g.newTemp()
+	case "__builtin_isless", "__builtin_islessequal", "__builtin_isgreater",
+		"__builtin_isgreaterequal", "__builtin_islessgreater", "__builtin_isunordered":
+		return g.genQuietCompare(n)
 	case "__builtin_fma", "__builtin_fmaf", "__builtin_fmal":
 		g.emitCallArgParams(g.collectCallArgs(n.Children, n.Callee))
 		dst := g.newTemp()

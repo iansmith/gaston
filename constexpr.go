@@ -1,5 +1,7 @@
 package main
 
+import "math"
+
 // constVal is the value of a constant expression: an integer, a floating
 // value, or an address constant (a symbol or literal plus ival bytes).
 type constVal struct {
@@ -165,6 +167,19 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		}
 		return boolConst(r.isTrue())
 
+	case KindCall:
+		if _, ok := quietCompares[n.Name]; ok && len(n.Children) == 2 {
+			x, xok := st.evalConst(n.Children[0])
+			y, yok := st.evalConst(n.Children[1])
+			if xok && yok {
+				x, xok = x.convert(n.Children[0].Type, TypeDouble)
+				y, yok = y.convert(n.Children[1].Type, TypeDouble)
+			}
+			if xok && yok {
+				return boolConst(quietCompare(n.Name, x.fval, y.fval))
+			}
+		}
+
 	case KindBinOp:
 		l, lok := st.evalConst(n.Children[0])
 		r, rok := st.evalConst(n.Children[1])
@@ -203,6 +218,9 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 			return none, false
 		}
 		a, b := l.fval, r.fval
+		if isComparison(n.Op) {
+			return boolConst(fpCompare(n.Op, a, b))
+		}
 		var v float64
 		switch n.Op {
 		case "+":
@@ -213,20 +231,11 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 			v = a * b
 		case "/":
 			v = a / b
-		case "<":
-			return boolConst(a < b)
-		case "<=":
-			return boolConst(a <= b)
-		case ">":
-			return boolConst(a > b)
-		case ">=":
-			return boolConst(a >= b)
-		case "==":
-			return boolConst(a == b)
-		case "!=":
-			return boolConst(a != b)
 		default:
 			return none, false
+		}
+		if math.IsNaN(v) && !math.IsNaN(a) && !math.IsNaN(b) {
+			v = quietNaN // the sign that the host gives it differs
 		}
 		if t == TypeFloat {
 			v = float64(float32(v))

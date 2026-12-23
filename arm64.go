@@ -779,7 +779,11 @@ func (g *arm64Gen) emitFPArith(f *frame, q Quad, op string) {
 func (g *arm64Gen) emitFPCmpBool(f *frame, fn *IRFunc, q Quad, bop string) {
 	g.emit_fp_load(f, q.Src1, "F0")
 	g.emit_fp_load(f, q.Src2, "F1")
-	g.insn("FCMPD F1, F0")
+	if q.signalsNaN() {
+		g.insn("FCMPED F1, F0")
+	} else {
+		g.insn("FCMPD F1, F0")
+	}
 
 	trueL := g.newCmpLabel(fn)
 	endL := g.newCmpLabel(fn)
