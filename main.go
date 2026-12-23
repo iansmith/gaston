@@ -72,7 +72,7 @@ func isIgnoredFlag(name string) bool {
 	}
 	// Ignore code-generation and optimization flags that don't affect gaston's output.
 	ignored := map[string]bool{
-		"ffreestanding": true, "fno-common": true, "ffunction-sections": true,
+		"fno-common": true, "ffunction-sections": true,
 		"fdata-sections": true, "fno-stack-protector": true, "fno-builtin": true,
 		"fno-plt": true, "fomit-frame-pointer": true, "fno-strict-aliasing": true,
 		"fno-exceptions": true, "fno-unwind-tables": true, "fno-asynchronous-unwind-tables": true,

@@ -27,6 +27,7 @@ type options struct {
 	libPaths      libPathFlags
 	libs          libFlags
 	forceIncludes []string
+	freestanding  bool // -ffreestanding, undone by -fhosted
 }
 
 // valueOption is an option that takes a value, joined to it or separate.
@@ -85,6 +86,10 @@ next:
 			}
 			continue
 		}
+		if name == "ffreestanding" || name == "fhosted" {
+			o.freestanding = name == "ffreestanding"
+			continue
+		}
 		if isIgnoredFlag(arg) {
 			continue
 		}
@@ -106,6 +111,10 @@ next:
 			continue next
 		}
 		return nil, fmt.Errorf("unrecognized command-line option '%s'", arg)
+	}
+	if o.freestanding {
+		// Ahead of the -D and -U options, which can still change it.
+		o.defines = append(defineFlags{undefMark + "__STDC_HOSTED__", "__STDC_HOSTED__=0"}, o.defines...)
 	}
 	return o, nil
 }
