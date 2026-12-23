@@ -349,6 +349,9 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 		case IRJump:
 			g.insnf("B gaston_%s_%s", fn.Name, q.Extra)
 
+		case IRTrap:
+			g.insn("BRK $1000")
+
 		case IRFrameAddr:
 			// __builtin_frame_address(0) — return current frame pointer.
 			g.insn("MOVD R29, R0") // FP (R29) → R0

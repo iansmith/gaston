@@ -492,7 +492,7 @@ func (g *irGen) genSwitch(n *Node) {
 
 	// The case constants already have this type (checkCases).
 	ctlType := promotedType(n.Children[0])
-	val := g.genExprAs(n.Children[0], ctlType)
+	val := g.genExprAs(n.Children[0], ctlType) // canonical also for a wide bit-field
 
 	// Emit the comparison chain, then the body with its labels.
 	defaultLabel := endLabel
@@ -814,6 +814,9 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		return g.genOverflowOp(n, "-")
 	case "__builtin_mul_overflow":
 		return g.genOverflowOp(n, "*")
+	}
+	if dst, ok := g.genBuiltin(n); ok {
+		return dst
 	}
 	// Phase 1: materialize all args (inner calls complete here, draining pendingParams).
 	slots := g.collectCallArgs(n.Children, n.Callee)

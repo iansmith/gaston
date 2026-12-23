@@ -17727,7 +17727,7 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/stdio-posix.h picolibc-patch
 diff -ruN picolibc-pristine/cmd/gaston/libm/include/stdio.h picolibc-patched/cmd/gaston/libm/include/stdio.h
 --- picolibc-pristine/cmd/gaston/libm/include/stdio.h	1969-12-31 19:00:00
 +++ picolibc-patched/cmd/gaston/libm/include/stdio.h	2026-04-08 22:31:48
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,63 @@
 +/* Minimal stdio.h stub for gaston libm compilation.
 +   The libm sources that include stdio.h do not actually use FILE or I/O
 +   functions, so we provide only the type declarations needed to satisfy
@@ -17765,6 +17765,10 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/stdio.h picolibc-patched/cmd
 +extern char *fgets(char *s, int n, FILE *stream);
 +extern int fputs(const char *s, FILE *stream);
 +extern int ungetc(int c, FILE *stream);
++extern int getc(FILE *stream);
++extern int putc(int c, FILE *stream);
++#define L_tmpnam 8 /* "TXXXXXX" */
++extern char *tmpnam(char *s);
 +extern int remove(const char *path);
 +extern int rename(const char *oldpath, const char *newpath);
 +extern long ftell(FILE *stream);
@@ -47666,51 +47670,6 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/putwchar.c picoli
 -{
 -	return putwc(c, stdout);
 -}
-diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/remove.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/remove.c
---- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/remove.c	2026-04-08 22:31:47
-+++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/remove.c	1969-12-31 19:00:00
-@@ -1,41 +0,0 @@
--/*
-- * SPDX-License-Identifier: BSD-3-Clause
-- *
-- * Copyright © 2022 Keith Packard
-- *
-- * Redistribution and use in source and binary forms, with or without
-- * modification, are permitted provided that the following conditions
-- * are met:
-- *
-- * 1. Redistributions of source code must retain the above copyright
-- *    notice, this list of conditions and the following disclaimer.
-- *
-- * 2. Redistributions in binary form must reproduce the above
-- *    copyright notice, this list of conditions and the following
-- *    disclaimer in the documentation and/or other materials provided
-- *    with the distribution.
-- *
-- * 3. Neither the name of the copyright holder nor the names of its
-- *    contributors may be used to endorse or promote products derived
-- *    from this software without specific prior written permission.
-- *
-- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
-- * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
-- * COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
-- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-- * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
-- * OF THE POSSIBILITY OF SUCH DAMAGE.
-- */
--
--#include "stdio_private.h"
--
--int remove(const char *pathname)
--{
--    return unlink(pathname);
--}
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/rewind.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/rewind.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/rewind.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/rewind.c	2026-04-08 22:31:47
@@ -50750,64 +50709,6 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/tmpfile.c picolib
 -        close(fd);
 -    return f;
 -}
-diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c
---- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c	2026-04-08 22:31:47
-+++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c	1969-12-31 19:00:00
-@@ -1,54 +0,0 @@
--/*
-- * SPDX-License-Identifier: BSD-3-Clause
-- *
-- * Copyright © 2022 Keith Packard
-- *
-- * Redistribution and use in source and binary forms, with or without
-- * modification, are permitted provided that the following conditions
-- * are met:
-- *
-- * 1. Redistributions of source code must retain the above copyright
-- *    notice, this list of conditions and the following disclaimer.
-- *
-- * 2. Redistributions in binary form must reproduce the above
-- *    copyright notice, this list of conditions and the following
-- *    disclaimer in the documentation and/or other materials provided
-- *    with the distribution.
-- *
-- * 3. Neither the name of the copyright holder nor the names of its
-- *    contributors may be used to endorse or promote products derived
-- *    from this software without specific prior written permission.
-- *
-- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-- * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
-- * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
-- * COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
-- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-- * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-- * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-- * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
-- * OF THE POSSIBILITY OF SUCH DAMAGE.
-- */
--
--#ifdef __GNUC__
--#pragma GCC diagnostic ignored "-Wpragmas"
--#pragma GCC diagnostic ignored "-Wunknown-warning-option"
--#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
--#endif
--
--#include "stdio_private.h"
--
--/* No requirement for re-entrancy for this variable */
--static char _tmpnam[L_tmpnam];
--
--char *tmpnam(char *s)
--{
--    if (!s)
--        s = _tmpnam;
--
--    strcpy(s, "TXXXXXX");
--    return mktemp(s);
--}
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/ultoa_invert.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/ultoa_invert.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/ultoa_invert.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/ultoa_invert.c	2026-04-08 22:31:47
@@ -53582,3 +53483,38 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/xtoa_fast.h picol
 +#define XTOA_UPPER	0x0200	/* use upper case letters	*/
 +
 +#endif	/* _XTOA_FAST_H_ */
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h picolibc-patched/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h
+--- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-12-23 00:00:00
++++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/mul_overflow.h	2026-12-23 00:00:00
+@@ -16,7 +16,7 @@
+ 
+     // multiply with 0 can not overflow (and avoid div-by-zero):
+     if (a == 0 || b == 0)
+-        return 1;
++        return 0;
+ 
+     // check if overflow would happen:
+     if ( (a > SIZE_MAX / b) || (b > SIZE_MAX / a))
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/remove.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/remove.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/remove.c	2026-12-23 00:00:00
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/remove.c	2026-12-23 00:00:00
+@@ -34,6 +34,7 @@
+  */
+ 
+ #include "stdio_private.h"
++#include <unistd.h>
+ 
+ int remove(const char *pathname)
+ {
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c	2026-12-23 00:00:00
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c	2026-12-23 00:00:00
+@@ -40,6 +40,8 @@
+ #endif
+ 
+ #include "stdio_private.h"
++#include <stdlib.h>
++#include <string.h>
+ 
+ /* No requirement for re-entrancy for this variable */
+ static char _tmpnam[L_tmpnam];

@@ -929,6 +929,9 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 		case IR128SGe:
 			g.emit128Cmp(q, false, condGE) // a >= b: a-b, GE (N=V)
 
+		case IRTrap:
+			g.cb.emit(0xD4207D00) // BRK #1000, as gcc: the process gets SIGTRAP
+
 		case IRFrameAddr:
 			// __builtin_frame_address(0) — return current frame pointer (X29/FP).
 			g.cb.emit(encMOVreg(regX0, 29)) // MOV X0, X29 (FP register)
@@ -1275,7 +1278,9 @@ func (g *elfGen) emitSbrkFn() {
 }
 
 // emitPosixSyscalls emits thin wrappers for the POSIX syscalls that picolibc
-// needs: read, write, open, close, lseek.  Each is a leaf function that loads
+// needs: read, write, open, close, lseek, the process calls _exit, getpid and
+// kill, and the raw openat and unlinkat that libc/open.c and libc/unlink.c
+// turn into the errno-setting functions.  Each is a leaf function that loads
 // the syscall number into X8 and executes SVC #0.  Arguments are already in
 // X0-X2 per the AAPCS64 calling convention, matching the Linux syscall ABI.
 func (g *elfGen) emitPosixSyscalls() {
@@ -1319,6 +1324,26 @@ func (g *elfGen) emitPosixSyscalls() {
 	cb.emitMOVimm(regX8, 62)
 	cb.emit(encSVC(0))
 	cb.emit(encRET())
+
+	// void _exit(int status)  — exit_group (94): end every thread, run nothing
+	cb.defineLabel("_exit")
+	cb.emitMOVimm(regX8, 94)
+	cb.emit(encSVC(0))
+
+	for _, sc := range []struct {
+		name string
+		num  int64
+	}{
+		{"getpid", 172},
+		{"kill", 129},
+		{"__sys_openat", 56},
+		{"__sys_unlinkat", 35},
+	} {
+		cb.defineLabel(sc.name)
+		cb.emitMOVimm(regX8, sc.num)
+		cb.emit(encSVC(0))
+		cb.emit(encRET())
+	}
 }
 
 // emitSetjmpFns emits setjmp and longjmp as inline ARM64 machine code.

@@ -1,0 +1,42 @@
+x.u40                  000000ffffffffff
++x.u40                 000000ffffffffff
+-x.u40                 000000ffffffffff
+~x.u40                 000000ffffffffff
+(0,x.u40)              000000ffffffffff
+one?x.u40:1            000000ffffffffff
+one?x.u33:x.u40        000000ffffffffff
+x.u40=1                000000ffffffffff
+x.u40+=1               000000ffffffffff
+++x.u40                000000ffffffffff
+x.u40++                000000ffffffffff
+({x.u40;})             000000ffffffffff
+x.u40+lo               ffffffffffffffff
+x.u40+ul               ffffffffffffffff
+x.u40+un               000000ffffffffff
+x.u40<<1               000000ffffffffff
+1<<x.u40               ffffffffffffffff
+x.u40+x.s40            000000ffffffffff
+x.u33+x.s40            ffffffffffffffff
+x.s35+x.u33            ffffffffffffffff
+(unsigned long)x.u40   ffffffffffffffff
+one?x.u40:lo           ffffffffffffffff
+ul+=x.u40              ffffffffffffffff
+__extension__ x.u40    000000ffffffffff
+x.u40+lo               signed
+x.s40+un               signed
+x.u33+x.s40            signed
+x.s35+x.u33            signed
+one?x.u40:lo           signed
+x.s35+x.u40            unsigned
+x.s40+x.u40            unsigned
+x.s40+ul               unsigned
+x.s35<<1               signed
+-x.s35                 signed
+case -1
+trunc
+1 0 1
+0 1 0
+3333333331 fffffffff
+1 1
+1099511627775.000000 -10.000000
+8

@@ -1,0 +1,112 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+// TestRuntime checks what the default link mode's runtime and libgastonc.a do
+// around main: process exit, the stdio flush, and the file functions.
+func TestRuntime(t *testing.T) {
+	requireProgRunner(t)
+	libPath := buildLibgastonc(t)
+
+	tests := []struct {
+		name   string // testdata/<name>.c
+		args   []string
+		stdin  string
+		want   string // expected stdout
+		exit   int
+		signal syscall.Signal // nonzero: the program must die of it
+	}{
+		{name: "rt_exit_status", exit: 7},
+		{name: "rt_main_return", exit: 5},
+		{name: "rt_main_falloff"},
+		{name: "rt_atexit", want: "main\nsecond\nfirst\n"},
+		{name: "rt_exit_flush", want: "no newline"},
+		{name: "rt_stdio_order", want: "aBcDeFg\nh\ni"},
+		{name: "rt_abort", signal: syscall.SIGABRT},
+		{name: "rt_files", stdin: "in\n", want: "ok0 -1 2\nin\n"},
+		{name: "rt_sscanf", want: "3 1.50 7 -2.25 3.5\n4 -3 7 -4 7 -5 7 X 7\n3 -6 -7 4000000000\n1 1 7\n"},
+		{name: "rt_calloc", want: "0 1 1 1\n"},
+		{name: "builtin_library", want: "hello there 11\n0 1\nthere\n3 2.0\n"},
+		{name: "builtin_abort", signal: syscall.SIGABRT},
+		{name: "builtin_trap", signal: syscall.SIGTRAP},
+		{name: "builtin_constant_p", want: "1 1 0 0 0\n"},
+		{name: "builtin_choose_expr", want: "10 2.5 8 0\n"},
+		{name: "builtin_prefetch", want: "2\n"},
+		{name: "builtin_return_address", want: "1 1 1\n"},
+		{name: "builtin_parity", want: "1 0 0 1\n"},
+		{name: "builtin_clrsb", want: "31 31 30 30 0\n62 63\n"},
+		{name: "builtin_classify_type", want: "1 1 1\n8 8 0\n5 5 5\n12 13\n"},
+		{name: "builtin_frame_walk", want: "1 1\n"},
+		{name: "rt_argv", args: []string{"one", "two words"}, want: "one\ntwo words\n", exit: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			obj, bin := dir+"/main.o", dir+"/prog"
+			if err := compileObjPath(fmt.Sprintf("testdata/%s.c", tt.name), obj, nil); err != nil {
+				t.Fatalf("compile: %v", err)
+			}
+			if err := link(bin, []string{obj, libPath}); err != nil {
+				t.Fatalf("link: %v", err)
+			}
+			cmd := progCmd(bin)
+			cmd.Args = append(cmd.Args, tt.args...)
+			cmd.Dir = dir
+			cmd.Stdin = strings.NewReader(tt.stdin)
+			out, err := cmd.Output()
+
+			var ee *exec.ExitError
+			if err != nil && !errors.As(err, &ee) {
+				t.Fatalf("run: %v", err)
+			}
+			if string(out) != tt.want {
+				t.Errorf("stdout = %q, want %q", out, tt.want)
+			}
+			if tt.signal != 0 {
+				// Under docker a signal shows as exit status 128+n.
+				var status syscall.WaitStatus
+				if ee != nil {
+					status = ee.Sys().(syscall.WaitStatus)
+				}
+				if !(status.Signaled() && status.Signal() == tt.signal) &&
+					!(!runsNatively() && status.ExitStatus() == 128+int(tt.signal)) {
+					t.Errorf("run: %v, want %v", err, tt.signal)
+				}
+				return
+			}
+			if got := cmd.ProcessState.ExitCode(); got != tt.exit {
+				t.Errorf("exit status = %d, want %d (%v)", got, tt.exit, err)
+			}
+		})
+	}
+}
+
+// A link with no archive, as "gaston -o prog prog.c" makes, still starts and
+// ends the program.
+func TestRuntimeWithoutArchive(t *testing.T) {
+	requireProgRunner(t)
+	dir := t.TempDir()
+	obj, bin := dir+"/main.o", dir+"/prog"
+	if err := compileObjPath("testdata/rt_argc.c", obj, nil); err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	if err := link(bin, []string{obj}); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	cmd := progCmd(bin)
+	cmd.Args = append(cmd.Args, "a", "b")
+	var ee *exec.ExitError
+	if err := cmd.Run(); err != nil && !errors.As(err, &ee) {
+		t.Fatalf("run: %v", err)
+	}
+	if got := cmd.ProcessState.ExitCode(); got != 3 {
+		t.Errorf("exit status = %d, want argc = 3", got)
+	}
+}

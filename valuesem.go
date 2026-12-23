@@ -48,7 +48,7 @@ func promoteKind(t TypeKind) TypeKind {
 // promotedType returns the type of n after the integer promotions. A bit-field
 // whose values all fit in int promotes to int whatever its declared type.
 func promotedType(n *Node) TypeKind {
-	if n.Kind == KindFieldAccess && n.BitWidth > 0 && n.BitWidth <= 32 {
+	if n.BitWidth > 0 && n.BitWidth <= 32 {
 		if n.BitWidth == 32 && (n.UnsignedBits || isUnsignedType(n.Type)) {
 			return TypeUnsignedInt
 		}
@@ -69,13 +69,63 @@ func arithKind(a, b TypeKind) TypeKind {
 	return TypeInt
 }
 
-// binOpKind returns the type in which "l op r" is computed, for arithmetic
-// operands: the promoted left type for shifts, else the common type.
-func binOpKind(op string, l, r *Node) TypeKind {
-	if op == "<<" || op == ">>" {
-		return promotedType(l)
+// arithType is the type of an arithmetic operation. As in GCC, a bit-field of 33
+// to 63 bits has an integer type of just that width, which the promotions leave
+// alone: kind is then the declared type and bits the width. Otherwise bits is 0.
+//
+// A value of such a type is canonical if it is extended from its width to 64
+// bits, so it is a canonical value of kind as well.
+type arithType struct {
+	kind TypeKind
+	bits int
+}
+
+func promoted(n *Node) arithType {
+	t := arithType{kind: promotedType(n)}
+	if n.BitWidth > 32 && n.BitWidth < intBits(t.kind) {
+		t.bits = n.BitWidth
 	}
-	return arithKind(promotedType(l), promotedType(r))
+	return t
+}
+
+// width returns the number of bits of an integer type.
+func (t arithType) width() int {
+	if t.bits != 0 {
+		return t.bits
+	}
+	return intBits(t.kind)
+}
+
+// setArithType makes t the type of expression n.
+func (n *Node) setArithType(t arithType) TypeKind {
+	n.Type, n.BitWidth, n.UnsignedBits = t.kind, t.bits, false
+	return n.Type
+}
+
+// sameBits gives n, whose value is that of e, the bit-field width of e.
+func (n *Node) sameBits(e *Node) { n.BitWidth, n.UnsignedBits = e.BitWidth, e.UnsignedBits }
+
+// commonType returns the common type of two promoted operands.
+func commonType(a, b arithType) arithType {
+	if a.bits == 0 && b.bits == 0 || isFPType(a.kind) || isFPType(b.kind) {
+		return arithType{kind: arithKind(a.kind, b.kind)}
+	}
+	switch wa, wb := a.width(), b.width(); {
+	case wa > wb:
+		return a
+	case wa < wb || isUnsignedType(b.kind):
+		return b
+	}
+	return a
+}
+
+// binOpType returns the type in which "l op r" is computed, for arithmetic
+// operands: the promoted left type for shifts, else the common type.
+func binOpType(op string, l, r *Node) arithType {
+	if op == "<<" || op == ">>" {
+		return promoted(l)
+	}
+	return commonType(promoted(l), promoted(r))
 }
 
 func isComparison(op string) bool {
@@ -84,6 +134,14 @@ func isComparison(op string) bool {
 		return true
 	}
 	return false
+}
+
+// constant returns v converted to integer type t.
+func (t arithType) constant(v int64) int64 {
+	if t.bits != 0 {
+		return extendConst(uint64(v), 0, t.bits, !isUnsignedType(t.kind))
+	}
+	return canonConst(v, t.kind)
 }
 
 // canonConst returns v converted to integer type t, as a canonical 64-bit
@@ -317,6 +375,27 @@ func (g *irGen) genExprAs(n *Node, to TypeKind) IRAddr {
 	return g.convert(g.genExpr(n), n.Type, to)
 }
 
+// convertExpr converts val, the value of n, to type to.
+func (g *irGen) convertExpr(val IRAddr, n *Node, to arithType) IRAddr {
+	val = g.convert(val, n.Type, to.kind)
+	from := promoted(n)
+	switch {
+	case to.bits == 0 || from == to:
+		return val
+	case from.width() < to.bits && (isUnsignedType(from.kind) || !isUnsignedType(to.kind)):
+		return val // every value of from is a value of to
+	}
+	return g.toWidth(val, to)
+}
+
+// toWidth makes a value canonical for t if t has the width of a bit-field.
+func (g *irGen) toWidth(val IRAddr, t arithType) IRAddr {
+	if t.bits == 0 {
+		return val
+	}
+	return g.extendBits(val, 0, t.bits, !isUnsignedType(t.kind))
+}
+
 // genCond evaluates n as a condition: the result is zero exactly when n
 // compares equal to 0.
 func (g *irGen) genCond(n *Node) IRAddr {
@@ -384,6 +463,30 @@ func (g *irGen) genArith(op string, t TypeKind, l, r IRAddr) IRAddr {
 	return dst
 }
 
+// convertRight converts r, the value of n, for use as the right operand of an
+// operation in type t: to t, or for shifts to its own promoted type.
+func (g *irGen) convertRight(op string, r IRAddr, n *Node, t arithType) IRAddr {
+	if op != "<<" && op != ">>" {
+		return g.convertExpr(r, n, t)
+	}
+	rt := promoted(n)
+	r = g.convertExpr(r, n, rt)
+	if is128(rt.kind) && !is128(t.kind) {
+		r = g.convert(r, rt.kind, TypeLong)
+	}
+	return r
+}
+
+// genArithIn is genArith for a type that can have the width of a bit-field.
+func (g *irGen) genArithIn(op string, t arithType, l, r IRAddr) IRAddr {
+	res := g.genArith(op, t.kind, l, r)
+	switch op {
+	case "+", "-", "*", "<<":
+		return g.toWidth(res, t) // the result can leave the range of t
+	}
+	return res
+}
+
 // genBinOp emits IR for an arithmetic, bitwise, shift or comparison operator.
 func (g *irGen) genBinOp(n *Node) IRAddr {
 	ln, rn := n.Children[0], n.Children[1]
@@ -406,17 +509,10 @@ func (g *irGen) genBinOp(n *Node) IRAddr {
 		}
 		return g.genArith(n.Op, TypeUnsignedLong, l, r)
 	}
-	t := binOpKind(n.Op, ln, rn)
-	rt := t
-	if n.Op == "<<" || n.Op == ">>" {
-		rt = promotedType(rn)
-	}
-	l := g.genExprAs(ln, t)
-	r := g.genExprAs(rn, rt)
-	if is128(rt) && !is128(t) {
-		r = g.convert(r, rt, TypeLong) // shift count
-	}
-	return g.genArith(n.Op, t, l, r)
+	t := binOpType(n.Op, ln, rn)
+	l := g.convertExpr(g.genExpr(ln), ln, t)
+	r := g.convertRight(n.Op, g.genExpr(rn), rn, t)
+	return g.genArithIn(n.Op, t, l, r)
 }
 
 // genUnary emits IR for the unary operators + - ~ and !.
@@ -444,7 +540,7 @@ func (g *irGen) genUnary(n *Node) IRAddr {
 			q.TypeHint = t
 		}
 		g.emit(q)
-		return dst
+		return g.toWidth(dst, promoted(child))
 	case "-":
 		if isFPType(t) {
 			if val.Kind == AddrFConst {
@@ -459,7 +555,7 @@ func (g *irGen) genUnary(n *Node) IRAddr {
 			g.emit(Quad{Op: IR128Neg, Dst: dst, Src1: val})
 			return dst
 		}
-		return g.genArith("-", t, constAddr(0), val)
+		return g.toWidth(g.genArith("-", t, constAddr(0), val), promoted(child))
 	}
 	panic("irgen: unknown unary operator " + n.Op)
 }
@@ -509,16 +605,9 @@ func (g *irGen) genUpdate(lv lval, lhs *Node, op string, val IRAddr, rhs *Node, 
 		idx := g.scaleBy(g.convert(val, rhs.Type, TypeLong), lv.ct.Pointee)
 		res = g.genArith(op, TypeLong, old, idx)
 	} else {
-		t := binOpKind(op, lhs, rhs)
-		rt := t
-		if op == "<<" || op == ">>" {
-			rt = promotedType(rhs)
-			if is128(rt) {
-				rt = TypeLong
-			}
-		}
-		res = g.genArith(op, t, g.convert(old, lhs.Type, t), g.convert(val, rhs.Type, rt))
-		res = g.convert(res, t, lhs.Type)
+		t := binOpType(op, lhs, rhs)
+		res = g.genArithIn(op, t, g.convertExpr(old, lhs, t), g.convertRight(op, val, rhs, t))
+		res = g.convert(res, t.kind, lhs.Type)
 	}
 	res = g.storeLVal(lv, res)
 	if post {
@@ -563,12 +652,15 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 		result = g.newTemp()
 	}
 	arm := func(e *Node) {
-		v := g.genExprAs(e, n.Type)
+		var v IRAddr
 		switch n.Type {
 		case TypeVoid:
+			g.genExpr(e)
 			return
 		case TypeStruct:
-			v = g.aggregatePtr(v)
+			v = g.aggregatePtr(g.genStructValue(e))
+		default:
+			v = g.convertExpr(g.genExpr(e), e, promoted(n))
 		}
 		g.emitMove(result, v, n.Type)
 	}

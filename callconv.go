@@ -330,6 +330,10 @@ func (g *elfGen) emitReturn(q Quad) {
 	typ := g.fn.ReturnType
 	switch ret := abiTypeOf(typ, q.StructTag, g.structDefs); {
 	case q.Src1.Kind == AddrNone:
+		// Reaching the end of main returns 0 (C99 5.1.2.2.3).
+		if g.fn.Name == "main" {
+			g.cb.emitMOVimm(regX0, 0)
+		}
 	case q.TypeHint == TypeStruct && q.StructTag != "":
 		g.aggregateBase(q.Src1, regX9)
 		if ret.byRef {
