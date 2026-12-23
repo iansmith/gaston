@@ -356,10 +356,11 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		if !ok {
 			return fail("'%s': the first argument is not a constant", n.Name)
 		}
-		chosen := n.Children[2]
+		chosen, other := n.Children[2], n.Children[1]
 		if v.isTrue() {
-			chosen = n.Children[1]
+			chosen, other = other, chosen
 		}
+		checkExpr(other, st, errs) // not evaluated, but it must be valid
 		*n = *chosen
 		return checkExpr(n, st, errs), true
 	}
