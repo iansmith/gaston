@@ -10,7 +10,7 @@
 //     In musl mode (linkOptions.musl) emit the musl primitives instead.
 //  3. Append each file's .text as raw words to the codeBuilder.
 //  4. Build a global symbol table (VA for every defined symbol).
-//  5. Apply relocations (ABS64, PREL32, CALL26, JUMP26 and local-exec TLS).
+//  5. Apply relocations (to code: linkreloc.go; to data: ABS64 and PREL32).
 //  6. Write the final ET_EXEC ELF.
 package main
 
@@ -44,15 +44,16 @@ const linkerLoadBase = uint64(0x400000)
 
 // objFile holds parsed data for one input .o file.
 type objFile struct {
-	path       string
-	textData   []byte // raw .text bytes (pool + code)
-	rodataData []byte // raw .rodata bytes
-	dataData   []byte // raw .data bytes
-	bssSize    uint64 // .bss size in bytes (SHT_NOBITS has no data)
-	syms       []lnkSym
-	relas      []lnkRela // .rela.text entries
-	dataRelas  []lnkRela // .rela.data entries
-	chunks     []*dataChunk
+	path        string
+	textData    []byte // raw .text bytes (pool + code)
+	rodataData  []byte // raw .rodata bytes
+	dataData    []byte // raw .data bytes
+	bssSize     uint64 // .bss size in bytes (SHT_NOBITS has no data)
+	syms        []lnkSym
+	relas       []lnkRela // .rela.text entries
+	rodataRelas []lnkRela // .rela.rodata entries
+	dataRelas   []lnkRela // .rela.data entries
+	chunks      []*dataChunk
 
 	// Alignments the sections ask for (sh_addralign), 0 if there is no section.
 	textAlign, rodataAlign, dataAlign, bssAlign uint64
@@ -110,12 +111,6 @@ type lnkRela struct {
 	rtype  uint32 // elf.R_AARCH64
 	addend int64
 }
-
-// Relocations between code and data. The names are elf.R_AARCH64's.
-const (
-	rAArch64Prel32 = 261 // R_AARCH64_PREL32
-	rAArch64Jump26 = 282 // R_AARCH64_JUMP26
-)
 
 // Section types that debug/elf has no names for: compact relocations.
 const (
@@ -450,7 +445,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		}
 		target := standard[int(sec.Info)]
 		fi, folded := folds[uint16(sec.Info)]
-		if sec.Type == elf.SHT_REL || !folded && target != ".text" && target != ".data" {
+		if sec.Type == elf.SHT_REL || !folded && target != ".text" && target != ".rodata" && target != ".data" {
 			if sec.Size > 0 {
 				unsupported("relocation section %s", sec.Name)
 			}
@@ -478,6 +473,8 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			fi.chunk.relas = relas
 		case target == ".text" || fi.target == ".text":
 			obj.relas = append(obj.relas, relas...)
+		case target == ".rodata":
+			obj.rodataRelas = append(obj.rodataRelas, relas...)
 		case target == ".data":
 			obj.dataRelas = append(obj.dataRelas, relas...)
 		default:
@@ -1057,8 +1054,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if sym.binding == elf.STB_LOCAL {
 				isThread = sym.chunk != nil && sym.chunk.tls
 			}
-			usesTP := rela.rtype == rAArch64TLSLEAddHi12 || rela.rtype == rAArch64TLSLEAddLo12NC
-			if usesTP != isThread {
+			if isTPRel(rela.rtype) != isThread {
 				return 0, false, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, sym.name)
 			}
 			return fileSymVA[rela.symIdx], true, nil
@@ -1075,11 +1071,9 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		for _, rela := range obj.relas {
 			wordIdx := obj.textBaseWord + int(rela.offset/4)
 			width := uint64(4)
-			switch rela.rtype {
-			case rAArch64Abs64:
+			if rela.rtype == rAArch64Abs64 {
 				width = 8
-			case rAArch64Call26, rAArch64Jump26, rAArch64TLSLEAddHi12, rAArch64TLSLEAddLo12NC:
-			default:
+			} else if !isInsnReloc(rela.rtype) {
 				return unknown(rela, ".text")
 			}
 			if n := uint64(len(obj.textData)); rela.offset%4 != 0 || rela.offset > n || n-rela.offset < width {
@@ -1089,45 +1083,35 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if err != nil {
 				return err
 			}
-			switch rela.rtype {
-			case rAArch64TLSLEAddHi12, rAArch64TLSLEAddLo12NC:
-				var offset uint64 // that of an undefined symbol is 0
-				if ok {
-					offset = va + uint64(rela.addend) - threadPointer
-				}
-				if cb.instrs[wordIdx], err = patchTPRel(cb.instrs[wordIdx], rela.rtype, offset); err != nil {
-					return fmt.Errorf("linker: %s: '%s': %w", obj.path, obj.syms[rela.symIdx].name, err)
-				}
-
-			case rAArch64Abs64:
+			place := lnkCodeBase + uint64(wordIdx)*4
+			target := va + uint64(rela.addend)
+			switch {
+			case rela.rtype == rAArch64Abs64:
 				// Write 64-bit absolute address into the pool entry (2 uint32 words).
-				addr := va + uint64(rela.addend)
-				cb.instrs[wordIdx] = uint32(addr)
-				cb.instrs[wordIdx+1] = uint32(addr >> 32)
-
-			case rAArch64Call26, rAArch64Jump26:
-				if !ok {
-					// A call to an undefined weak function branches to the next
-					// instruction (AArch64 ELF ABI).
-					cb.instrs[wordIdx] = encNOP()
-					continue
-				}
-				// Patch BL instruction: offset = (sym_va - instr_va) / 4
-				instrVA := lnkCodeBase + uint64(wordIdx)*4
-				offset := int64(va) - int64(instrVA) + rela.addend
-				if offset%4 != 0 {
-					return fmt.Errorf("linker: %s: call to '%s' is not aligned", obj.path, obj.syms[rela.symIdx].name)
-				}
-				if offset < -1<<27 || offset >= 1<<27 {
-					return fmt.Errorf("linker: %s: call to '%s' is out of range (%d bytes)", obj.path, obj.syms[rela.symIdx].name, offset)
-				}
-				cb.instrs[wordIdx] = cb.instrs[wordIdx]&0xFC000000 | uint32(offset/4)&0x3FFFFFF
+				cb.instrs[wordIdx] = uint32(target)
+				cb.instrs[wordIdx+1] = uint32(target >> 32)
+				continue
+			case ok && isTPRel(rela.rtype):
+				target -= threadPointer
+			case ok:
+			// An undefined weak symbol has the address 0, and the offset 0 from the
+			// thread pointer. A branch to it goes to the next instruction.
+			case rela.rtype == rAArch64Call26 || rela.rtype == rAArch64Jump26:
+				cb.instrs[wordIdx] = encNOP()
+				continue
+			case rela.rtype == rAArch64CondBr19 || rela.rtype == rAArch64TstBr14:
+				target = place + 4
+			case isTPRel(rela.rtype):
+				target = 0
+			}
+			if cb.instrs[wordIdx], err = relocInsn(cb.instrs[wordIdx], rela.rtype, place, target); err != nil {
+				return fmt.Errorf("linker: %s: %s at offset %d of .text: %w", obj.path, obj.syms[rela.symIdx].describe(), rela.offset, err)
 			}
 		}
 
 		// patchData applies the relocations of a data section of size bytes
-		// that starts at off in the merged data.
-		patchData := func(section string, relas []lnkRela, off, size uint64) error {
+		// that starts at off in merged, which is linked at base.
+		patchData := func(section string, relas []lnkRela, merged []byte, base, off, size uint64) error {
 			for _, rela := range relas {
 				width := uint64(8)
 				switch rela.rtype {
@@ -1147,22 +1131,25 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				at := off + rela.offset
 				value := va + uint64(rela.addend)
 				if rela.rtype == rAArch64Abs64 {
-					binary.LittleEndian.PutUint64(dataBytes[at:], value)
+					binary.LittleEndian.PutUint64(merged[at:], value)
 					continue
 				}
-				value -= dataBase + at
+				value -= base + at
 				if d := int64(value); d < math.MinInt32 || d > math.MaxUint32 {
 					return fmt.Errorf("linker: %s: %s in %s is out of range (%d bytes)", obj.path, obj.syms[rela.symIdx].describe(), section, d)
 				}
-				binary.LittleEndian.PutUint32(dataBytes[at:], uint32(value))
+				binary.LittleEndian.PutUint32(merged[at:], uint32(value))
 			}
 			return nil
 		}
-		if err := patchData(".data", obj.dataRelas, obj.dataOff, uint64(len(obj.dataData))); err != nil {
+		if err := patchData(".rodata", obj.rodataRelas, rodataBytes, rodataBase, obj.rodataOff, uint64(len(obj.rodataData))); err != nil {
+			return err
+		}
+		if err := patchData(".data", obj.dataRelas, dataBytes, dataBase, obj.dataOff, uint64(len(obj.dataData))); err != nil {
 			return err
 		}
 		for _, ch := range obj.chunks {
-			if err := patchData(ch.section, ch.relas, ch.off, uint64(len(ch.data))); err != nil {
+			if err := patchData(ch.section, ch.relas, dataBytes, dataBase, ch.off, uint64(len(ch.data))); err != nil {
 				return err
 			}
 		}

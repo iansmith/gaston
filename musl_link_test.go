@@ -281,7 +281,7 @@ void _start_c(long *sp) { finish(); }`)[0]
 	const shType, shFlagsHigh, shInfo = 4, 9, 44
 	wantLinkError(t, "'p' is thread-local in one file and not in another", edit(own, shFlagsHigh, byte(elf.SHF_TLS>>8)))
 	wantLinkError(t, "section own of type", edit(own, shType, byte(elf.SHT_HASH)))
-	wantLinkError(t, "relocation section .relaown", edit(own+1, shInfo, objSecRodata))
+	wantLinkError(t, "relocation section .relaown", edit(own+1, shInfo, objSecBss))
 
 	junk := filepath.Join(t.TempDir(), "junk.o")
 	if err := os.WriteFile(junk, []byte("not an object"), 0644); err != nil {
