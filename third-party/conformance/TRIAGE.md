@@ -9,12 +9,12 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 217 | 1199 | 100 | 1516 | 779 |
+| PASS | 217 | 1203 | 101 | 1521 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 65 | 0 | 65 | 91 |
-| COMPILE-FAIL | 3 | 417 | 23 | 443 | 444 |
+| COMPILE-FAIL | 3 | 414 | 22 | 439 | 444 |
 | LINK-FAIL | 0 | 1 | 1 | 2 | 381 |
-| CRASH | 0 | 6 | 0 | 6 | 331 |
+| CRASH | 0 | 5 | 0 | 5 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
 | WRONG-OUTPUT | 0 | 1 | 2 | 3 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |

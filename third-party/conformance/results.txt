@@ -1020,7 +1020,7 @@ gcc-torture/builtin-prefetch-3 COMPILE-FAIL
 gcc-torture/builtin-prefetch-4 PASS
 gcc-torture/builtin-prefetch-5 PASS
 gcc-torture/builtin-prefetch-6 PASS
-gcc-torture/builtin-types-compatible-p COMPILE-FAIL
+gcc-torture/builtin-types-compatible-p PASS
 gcc-torture/call-trap-1 PASS
 gcc-torture/cbrt COMPILE-FAIL
 gcc-torture/cmpdi-1 COMPILE-FAIL
@@ -1221,7 +1221,7 @@ gcc-torture/pr104814 PASS
 gcc-torture/pr104839 PASS
 gcc-torture/pr105613 SKIP-FEATURE
 gcc-torture/pr105777 SKIP-REF
-gcc-torture/pr105984 COMPILE-FAIL
+gcc-torture/pr105984 PASS
 gcc-torture/pr106032 PASS
 gcc-torture/pr106523 PASS
 gcc-torture/pr107131 PASS
@@ -1619,7 +1619,7 @@ gcc-torture/pr67781 PASS
 gcc-torture/pr67929_1 PASS
 gcc-torture/pr68143_1 PASS
 gcc-torture/pr68185 PASS
-gcc-torture/pr68249 COMPILE-FAIL
+gcc-torture/pr68249 PASS
 gcc-torture/pr68250 PASS
 gcc-torture/pr68321 PASS
 gcc-torture/pr68328 PASS
@@ -1717,7 +1717,7 @@ gcc-torture/pr84521 COMPILE-FAIL
 gcc-torture/pr84524 PASS
 gcc-torture/pr84748 PASS
 gcc-torture/pr85095 PASS
-gcc-torture/pr85156 CRASH
+gcc-torture/pr85156 PASS
 gcc-torture/pr85169 SKIP-FEATURE
 gcc-torture/pr85331 SKIP-FEATURE
 gcc-torture/pr85529-1 PASS
@@ -1979,7 +1979,7 @@ tinycc/148_linker_symbols SKIP-REF
 tinycc/149_parameter_qualifier_errors SKIP-REF
 tinycc/149_parameter_qualifiers PASS
 tinycc/14_if PASS
-tinycc/150_return_qualifiers COMPILE-FAIL
+tinycc/150_return_qualifiers PASS
 tinycc/151_atomic_header SKIP-REF
 tinycc/152_designator_chain PASS
 tinycc/153_large_struct_args PASS
