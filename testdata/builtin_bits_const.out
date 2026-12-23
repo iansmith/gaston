@@ -1,0 +1,25 @@
+clz          1f 1e 18 18 13 10 3 1 0 0 1f 0 0 20 0 0 0 0 0 0 1e 19
+clzl         3f 3e 38 38 33 30 23 21 20 20 1f 3 1 0 0 0 0 0 0 0 3e 39
+clzll        3f 3e 38 38 33 30 23 21 20 20 1f 3 1 0 0 0 0 0 0 0 3e 39
+ctz          0 1 7 0 2 f 3 0 1f 0 0 4 0 20 0 1 7 f 1f 4 0 0
+ctzl         0 1 7 0 2 f 3 0 1f 0 0 4 0 3f 0 1 7 f 1f 4 0 0
+ctzll        0 1 7 0 2 f 3 0 1f 0 0 4 0 3f 0 1 7 f 1f 4 0 0
+popcount     0 1 1 1 8 5 1 d 1f 1 20 1 13 20 0 20 1f 19 11 1 10 2 3
+popcountl    0 1 1 1 8 5 1 d 1f 1 20 2 20 3f 1 40 3f 39 31 21 20 2 3
+popcountll   0 1 1 1 8 5 1 d 1f 1 20 2 20 3f 1 40 3f 39 31 21 20 2 3
+parity       0 1 1 1 0 1 1 1 1 1 0 1 1 0 0 0 1 1 1 1 0 0 1
+parityl      0 1 1 1 0 1 1 1 1 1 0 0 0 1 1 0 1 1 1 1 0 0 1
+parityll     0 1 1 1 0 1 1 1 1 1 0 0 0 1 1 0 1 1 1 1 0 0 1
+ffs          0 1 2 8 1 3 10 4 1 20 1 1 5 1 0 1 2 8 10 20 5 1 1
+ffsl         0 1 2 8 1 3 10 4 1 20 1 1 5 1 40 1 2 8 10 20 5 1 1
+ffsll        0 1 2 8 1 3 10 4 1 20 1 1 5 1 40 1 2 8 10 20 5 1 1
+clrsb        1f 1e 1d 17 17 12 f 2 0 0 1f 1e 0 1f 1f 1f 1e 18 10 0 3 1d 18
+clrsbl       3f 3e 3d 37 37 32 2f 22 20 1f 1f 1e 2 0 0 3f 3e 38 30 20 3 3d 38
+clrsbll      3f 3e 3d 37 37 32 2f 22 20 1f 1f 1e 2 0 0 3f 3e 38 30 20 3 3d 38
+bswap16      0 100 200 8000 ff00 3412 80 7856 ffff 0 ffff 100 f0de ffff 0 ffff feff 80ff 80 0 f0f0 300 6100
+bswap32      0 1000000 2000000 80000000 ff000000 34120000 800000 78563412 ffffff7f 80 ffffffff 1000000 f0debc9a ffffffff 0 ffffffff feffffff 80ffffff 80ffff 80 f0f0f0f0 3000000 61000000
+bswap64      0 100000000000000 200000000000000 8000000000000000 ff00000000000000 3412000000000000 80000000000000 7856341200000000 ffffff7f00000000 8000000000 ffffffff00000000 100000001000000 f0debc9a78563412 ffffffffffffff7f 80 ffffffffffffffff feffffffffffffff 80ffffffffffffff 80ffffffffffff 80ffffffff f0f0f0f0f0f0f0f0 300000000000000 6100000000000000
+25 4 3 5 1 24 1 18
+32 64 32 64
+case
+0 1
