@@ -68,6 +68,8 @@ func joinLongDouble(units []unit, uses func(name string) bool) {
 // crtUnit is the startup object: gcc -static links Scrt1.o, gaston crt1.o.
 const crtUnit = "crt/crt1.c"
 
+const primLibName = "libprims.a"
+
 type hybrid struct {
 	l       layout
 	units   []unit
@@ -98,7 +100,7 @@ func archive(lib string, objs []string) error {
 // gaston's linker emits, and archives them.
 func (h *hybrid) exportPrims() error {
 	h.prims = filepath.Join(h.l.work, "prims")
-	h.primLib = filepath.Join(h.prims, "libprims.a")
+	h.primLib = filepath.Join(h.prims, primLibName)
 	if err := os.MkdirAll(h.prims, 0o755); err != nil {
 		return err
 	}

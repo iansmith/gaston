@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -35,6 +36,9 @@ type ccConfig struct {
 	// Hybrid links, used when GNU is set.
 	GNU *gnuLink
 
+	// GastonLD makes gaston's linker do the hybrid links.
+	GastonLD bool
+
 	// ReferenceCC, when set, compiles and archives in gaston's place: the
 	// reference's musl-gcc, with the command line libc-test's rules give it.
 	ReferenceCC string
@@ -56,6 +60,24 @@ func (g *gnuLink) args(out string, inputs []string) []string {
 	args = append(args, g.Group...)
 	args = append(args, "-lgcc", "-lgcc_eh", "-Wl,--end-group")
 	return append(args, g.End...)
+}
+
+// gastonArgs is the same link by gaston's linker, which emits the entry point
+// and musl's routines itself. libc.a needs no crti.o and crtn.o: they hold the
+// frames of _init and _fini, which gaston's linker does not assemble from
+// pieces, and musl has empty defaults for both.
+func (g *gnuLink) gastonArgs(out, libgcc string, inputs []string) []string {
+	args := []string{"-musl", "-link", "-o", out}
+	for _, list := range [][]string{g.Start, inputs, g.Group, {libgcc}, g.End} {
+		for _, f := range list {
+			switch base := filepath.Base(f); {
+			case strings.HasPrefix(f, "-Wl,"), base == "crti.o", base == "crtn.o", base == primLibName:
+			default:
+				args = append(args, f)
+			}
+		}
+	}
+	return args
 }
 
 // ccCommand is a parsed compiler command line.
@@ -175,6 +197,13 @@ func runCC(args []string, stdout, stderr io.Writer) error {
 
 // link links a program from the inputs libc-test's rules name.
 func (cfg *ccConfig) link(out string, inputs []string, stdout, stderr io.Writer) error {
+	if cfg.GNU != nil && cfg.GastonLD {
+		libgcc, err := gccFile("libgcc.a")
+		if err != nil {
+			return err
+		}
+		return runTool(cfg.Timeout, stdout, stderr, cfg.Gaston, cfg.GNU.gastonArgs(out, libgcc, inputs)...)
+	}
 	if cfg.GNU != nil {
 		return runTool(cfg.Timeout, stdout, stderr, "gcc", cfg.GNU.args(out, inputs)...)
 	}

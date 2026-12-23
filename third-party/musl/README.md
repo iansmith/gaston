@@ -57,6 +57,7 @@ After `fetch.sh` and `reference.sh`, from the repository root:
 
     go run ./cmd/libctest                               # pure: gaston compiles and links
     go run ./cmd/libctest -mode hybrid                  # both cross-checks below
+    go run ./cmd/libctest -mode hybrid -ld gaston       # the same, linked by gaston instead of GNU ld
     go run ./cmd/libctest -check                        # one gcc object at a time in 20 passing tests
     go run ./cmd/libctest -bisect functional/strtol     # which gaston objects break one test
 
