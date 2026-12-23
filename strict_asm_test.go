@@ -119,6 +119,35 @@ func TestStrictAsmFlag(t *testing.T) {
 	}
 }
 
+// TestStrictAsmIncludedStrings: a literal continued from an included file is one
+// literal, and the position after it is right.
+func TestStrictAsmIncludedStrings(t *testing.T) {
+	path := "testdata/strict_asm/strings.c"
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pp := newPreprocessor(nil, nil)
+	pp.enableStrictAsm()
+	src, err := pp.Preprocess(string(raw), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := newLexer(src, path)
+	var v yySymType
+	for tok := l.Lex(&v); tok != STRING_LIT; tok = l.Lex(&v) {
+		if tok == 0 {
+			t.Fatal("no string literal")
+		}
+	}
+	if want := "abAC\a\b\x008"; v.sval != want {
+		t.Errorf("got %q, want %q", v.sval, want)
+	}
+	if l.Lex(&v); l.file != path || l.line != 3 {
+		t.Errorf("position %s:%d, want %s:3", l.file, l.line, path)
+	}
+}
+
 // TestStrictAsmOperandsChecked: the operands of an accepted asm statement go
 // through the semantic checks.
 func TestStrictAsmOperandsChecked(t *testing.T) {
