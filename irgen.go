@@ -29,6 +29,7 @@ type irGen struct {
 	loopStack       []loopLabels
 	currentFuncName string
 	pos             srcPos // of the code being generated
+	condValues      map[*Node]IRAddr // the value of x in "x ?: y", by its KindCondValue
 	staticLocals    map[string]string // local name → mangled global name
 	caseLabels      map[*Node]string  // KindCase node → label of its statement
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
@@ -54,6 +55,7 @@ func newIRGen() *irGen {
 		funcNames:      make(map[string]bool),
 		inlineOnly:     make(map[string]*Node),
 		caseLabels:     make(map[*Node]string),
+		condValues:     make(map[*Node]IRAddr),
 		staticLits:     make(map[*Node]string),
 	}
 }
@@ -707,6 +709,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 
 	case KindTernary:
 		return g.genTernary(n)
+
+	case KindCondValue:
+		return g.condValues[n] // genTernary evaluated it
 
 	case KindUnary:
 		return g.genUnary(n)

@@ -159,6 +159,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			arm := n.Children[2]
 			if c.isTrue() {
 				arm = n.Children[1]
+				if arm.Kind == KindCondValue {
+					return c.convert(arm.Type, n.Type)
+				}
 			}
 			if v, ok := st.evalConst(arm); ok {
 				return v.convert(arm.Type, n.Type)

@@ -735,6 +735,8 @@ ternary_expression
 	: logical_or_expression                  { $$ = $1 }
 	| logical_or_expression QUESTION comma_expr ':' ternary_expression
 		{ $$ = &Node{Pos: $<pos>2, Kind: KindTernary, Children: []*Node{$1, $3, $5}} }
+	| logical_or_expression QUESTION ':' ternary_expression
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindTernary, Children: []*Node{$1, {Pos: $<pos>2, Kind: KindCondValue}, $4}} }
 	;
 
 expression
