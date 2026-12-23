@@ -261,9 +261,15 @@ var keywords = map[string]int{
 	"do":               DO,
 	"break":            BREAK,
 	"continue":         CONTINUE,
-	"const":            CONST,
+	"const":            CONST, // any qualifier: see qualifierWords
 	"__const":          CONST,
 	"__const__":        CONST,
+	"volatile":         CONST,
+	"__volatile":       CONST,
+	"__volatile__":     CONST,
+	"restrict":         CONST,
+	"__restrict":       CONST,
+	"__restrict__":     CONST,
 	"char":             CHAR,
 	"extern":           EXTERN,
 	"long":             LONG,
@@ -307,20 +313,21 @@ var keywords = map[string]int{
 	"__inline__":       INLINE_KW,
 }
 
-// skipWords lists storage-class and qualifier keywords that the lexer silently drops.
+// qualifierWords gives the value of a CONST token.
+var qualifierWords = map[string]qualifiers{
+	"const": qualConst, "__const": qualConst, "__const__": qualConst,
+	"volatile": qualVolatile, "__volatile": qualVolatile, "__volatile__": qualVolatile,
+	"restrict": qualRestrict, "__restrict": qualRestrict, "__restrict__": qualRestrict,
+}
+
+// skipWords lists storage-class and function-specifier keywords that the lexer silently drops.
 var skipWords = map[string]bool{
 	// Standard qualifiers / storage classes
-	"volatile": true,
 	"register": true,
-	"restrict": true,
 	// C11 function specifiers
 	"_Noreturn": true,
 	"noreturn":  true,
 	// GCC alternate spellings (appear after __GNUC__=4 cdefs.h expansion)
-	"__restrict__":      true,
-	"__restrict":        true,
-	"__volatile__":      true,
-	"__volatile":        true,
 	"__noreturn__":      true,
 	"__noreturn":        true, // GCC single-underscore form
 	"__always_inline__": true, // __attribute__((always_inline)) spelled as keyword
@@ -588,7 +595,7 @@ scan:
 				return l.scanTok(lval) // same value as the unprefixed literal
 			}
 		}
-		// Silently skip storage-class/qualifier keywords (volatile, register, restrict, inline).
+		// Silently skip some storage-class and function specifiers.
 		if skipWords[word] {
 			if word == "register" {
 				l.sawRegister = true
@@ -612,6 +619,7 @@ scan:
 			return toks[0]
 		}
 		if tok, ok := keywords[word]; ok {
+			lval.ival = int(qualifierWords[word])
 			return tok
 		}
 		lval.sval = word

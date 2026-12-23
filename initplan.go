@@ -248,6 +248,7 @@ func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
 		p.errorf("scalar initialized from a struct")
 		return
 	}
+	p.st.checkConversion(t.ct, v, "initialization", p.errs)
 	l := initLeaf{Off: off, Type: t.kind, Expr: v}
 	size := 0
 	if f != nil && f.IsBitField {

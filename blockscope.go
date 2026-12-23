@@ -36,20 +36,11 @@ func resolveBlockScopes(prog *Node, st *symTable, errs *[]string) {
 			r.fileScope[d.Name] = true
 		}
 	}
-	visible := make(map[string]bool) // variables declared at file scope so far
 	var out []*Node
 	for _, d := range prog.Children {
-		if d.Kind == KindVarDecl {
-			visible[d.Name] = true
-		}
 		if d.Kind == KindFunDecl && !d.IsExtern {
 			r.function(d)
-			for _, h := range r.hoisted {
-				if !visible[h.Name] {
-					visible[h.Name] = true
-					out = append(out, h)
-				}
-			}
+			out = append(out, r.hoisted...)
 		}
 		out = append(out, d)
 	}

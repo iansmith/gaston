@@ -50,6 +50,9 @@ type CType struct {
 	Align        int       // alignment given to a typedef by __attribute__((aligned)), which may be less than the natural one; 0 if none
 	Enum         string    // the enumeration, when the type is one: its tag or a made-up name
 	Const        bool      // const-qualified; never set on an array, whose elements are const instead
+	Volatile     bool      // the same for volatile
+	Restrict     bool      // and restrict
+	Alt          bool      // the other type with this representation: long long (Kind is TypeLong or TypeUnsignedLong), or long double as TypeDouble
 }
 
 // leafCType builds a CType for a non-pointer (leaf) type.
@@ -59,18 +62,7 @@ func leafCType(kind TypeKind) *CType { return &CType{Kind: kind} }
 func structCType(tag string) *CType { return &CType{Kind: TypeStruct, Tag: tag} }
 
 // constType returns the const-qualified version of ct.
-func constType(ct *CType) *CType {
-	if ct.Const || ct.IsFuncType {
-		return ct
-	}
-	c := *ct
-	if ct.Kind == TypeIntArray {
-		c.Pointee = constType(ct.Pointee)
-	} else {
-		c.Const = true
-	}
-	return &c
-}
+func constType(ct *CType) *CType { return qualified(ct, qualConst) }
 
 // ptrCType builds a CType representing a pointer to the given pointee.
 func ptrCType(pointee *CType) *CType { return &CType{Kind: TypePtr, Pointee: pointee} }
@@ -341,6 +333,7 @@ type Node struct {
 	IsExtern      bool      // true for extern declarations (var or fun)
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
+	Fn            *FuncType // KindFunDecl: the signature
 	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
 	ReadOnly      bool      // the type of the declaration or lvalue is const-qualified
 	IsStatic      bool      // true for static storage class (local: persistent, global: internal linkage)
