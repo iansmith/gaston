@@ -5,6 +5,7 @@
 // Run it from the repository root after third-party/conformance/fetch.sh:
 //
 //	go run ./cmd/conformance
+//	go run ./cmd/conformance -diff   # what changed since results.txt
 //
 // See third-party/conformance/README.md.
 package main
@@ -67,7 +68,6 @@ type config struct {
 	root     string
 	gaston   string
 	archive  string
-	shim     string
 	headers  []string
 	timeout  time.Duration
 	keep     string
@@ -83,7 +83,7 @@ func main() {
 		headers = flag.String("headers", "picolibc", "headers for gaston: picolibc (those matching the archive, -nostdinc) or builtin (gaston's defaults)")
 		noBuild = flag.Bool("no-build", false, "reuse build/conformance/{gaston,libgastonc.a} from the previous run")
 		keep    = flag.String("keep", "", "keep each test's work directory under this directory")
-		shim    = flag.String("shim", "", "triage only: C file built with gcc and linked into each gaston program ahead of the archive")
+		diff    = flag.Bool("diff", false, "compare with third-party/conformance/results.txt; exit 1 if any test got worse")
 	)
 	flag.Parse()
 
@@ -109,12 +109,6 @@ func main() {
 	if !*noBuild {
 		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
 		mustRun(root, filepath.Join(root, "third-party/picolibc/build-native.sh"), cfg.archive)
-	}
-	if *shim != "" {
-		src, err := filepath.Abs(*shim)
-		check(err)
-		cfg.shim = filepath.Join(build, "shim.o")
-		mustRun(root, "gcc", "-c", "-O1", "-fno-pic", "-fno-asynchronous-unwind-tables", "-o", cfg.shim, src)
 	}
 	switch *headers {
 	case "picolibc":
@@ -152,6 +146,12 @@ func main() {
 	lim.Cur = min(uint64(stackBytes), lim.Max)
 	check(syscall.Setrlimit(syscall.RLIMIT_STACK, &lim))
 
+	// Read before the run, which -o may point at the same file.
+	var tracked map[string]string
+	if *diff {
+		tracked = readResults(filepath.Join(root, suiteDir, "results.txt"))
+	}
+
 	start := time.Now()
 	results := make([]result, len(tests))
 	next := make(chan int)
@@ -187,6 +187,69 @@ func main() {
 	summarize(results)
 	fmt.Printf("%d tests in %s\nresults: %s\ndetails: %s\n", len(results),
 		time.Since(start).Round(time.Second), *out, filepath.Join(build, "details.tsv"))
+	if *diff {
+		if worse := compare(tracked, results, *runExpr == ""); worse > 0 {
+			os.Exit(1)
+		}
+	}
+}
+
+// readResults reads a results file into test name → class.
+func readResults(path string) map[string]string {
+	data, err := os.ReadFile(path)
+	check(err)
+	m := map[string]string{}
+	for _, line := range strings.Split(string(data), "\n") {
+		if name, class, ok := strings.Cut(line, " "); ok {
+			m[name] = class
+		}
+	}
+	return m
+}
+
+// compare prints how results differ from the tracked classes and returns how
+// many tests got worse: passed before and do not now, or, when the whole
+// corpus ran, are gone from it.
+func compare(tracked map[string]string, results []result, whole bool) int {
+	var better, worse, other []string
+	seen := map[string]bool{}
+	for _, r := range results {
+		seen[r.name] = true
+		old, known := tracked[r.name]
+		line := fmt.Sprintf("%s: %s -> %s", r.name, old, r.class)
+		if r.detail != "" {
+			line += " (" + r.detail + ")"
+		}
+		switch {
+		case !known:
+			other = append(other, fmt.Sprintf("%s: new, %s", r.name, r.class))
+		case old == r.class:
+		case r.class == pass:
+			better = append(better, line)
+		case old == pass:
+			worse = append(worse, line)
+		default:
+			other = append(other, line)
+		}
+	}
+	if whole {
+		for name, old := range tracked {
+			if !seen[name] {
+				worse = append(worse, fmt.Sprintf("%s: %s -> not run", name, old))
+			}
+		}
+	}
+	for _, g := range []struct {
+		title string
+		lines []string
+	}{{"changed, neither way", other}, {"better", better}, {"worse", worse}} {
+		sort.Strings(g.lines)
+		fmt.Printf("\n%s: %d\n", g.title, len(g.lines))
+		for _, l := range g.lines {
+			fmt.Println("  " + l)
+		}
+	}
+	return len(worse)
 }
 
 func summarize(results []result) {
@@ -412,9 +475,6 @@ func (cfg *config) runGaston(t testCase, dir string, ref outcome) result {
 
 	bin := filepath.Join(dir, "gaston.bin")
 	args := append([]string{"-link", "-o", bin}, objs...)
-	if cfg.shim != "" {
-		args = append(args, cfg.shim)
-	}
 	args = append(args, cfg.archive)
 	o := execute(dir, compileTime, cfg.gaston, args...)
 	if o.failed() {
