@@ -1,0 +1,269 @@
+// lseatomics.go — the out-of-line atomic operations and the processor test
+// behind them.
+//
+// An exclusive sequence (LDAXR ... STLXR) fails whenever another processor
+// writes to the same exclusive-reservation granule, so a thread whose
+// neighbours keep storing there may never complete one: sixteen threads that
+// spin on a test-and-set lock next to the counter its holder increments do
+// not finish. ARMv8.1 has single instructions for these operations (LSE: CASAL,
+// SWPAL, LDADDAL, LDCLRAL, LDEORAL, LDSETAL) that always complete, but a
+// program must also run where they do not exist.
+//
+// gaston does what gcc does by default (-moutline-atomics): compare-and-swap,
+// exchange and fetch-and-modify are calls to helpers named as libgcc names
+// them, and each helper chooses at run time. The helpers follow libgcc's
+// calling convention (lse.S): the operands in x0, x1 and x2, the previous
+// value in x0, and nothing else changed but x15, x16, x17 and the flags. So
+// an object of gaston's links against libgcc, and an object of gcc's links
+// with gaston's linker, which emits the helpers a program refers to and does
+// not define (in both link modes).
+//
+// The choice is a byte, __aarch64_have_lse_atomics as in libgcc: the linker
+// reserves it when a helper or an object refers to it and none defines it, and
+// the entry point it emits sets it from the auxiliary vector (AT_HWCAP,
+// HWCAP_ATOMICS). A program with its own _start leaves it 0, which selects
+// the exclusive sequences.
+package main
+
+import "fmt"
+
+// lseFlagName is the byte that is 1 when the processor has the LSE
+// instructions.
+const lseFlagName = "__aarch64_have_lse_atomics"
+
+const regX15 = 15
+
+// The LSE instructions, each with acquire and release semantics (the AL
+// forms): Rs is the operand and receives the previous contents of [Xn]; for
+// CASAL Rs is the expected value and Rt the new one.
+const (
+	lseCAS   = 0x08E0FC00 // CASAL Rs, Rt, [Xn]
+	lseSWP   = 0x38E08000 // SWPAL Rs, Rt, [Xn]: [Xn] = Rs, Rt = old
+	lseLDADD = 0x38E00000 // LDADDAL Rs, Rt, [Xn]: [Xn] += Rs
+	lseLDCLR = 0x38E01000 // LDCLRAL: [Xn] &= ^Rs
+	lseLDEOR = 0x38E02000 // LDEORAL: [Xn] ^= Rs
+	lseLDSET = 0x38E03000 // LDSETAL: [Xn] |= Rs
+)
+
+// encLSE encodes one of the instructions above for an object of size bytes.
+func encLSE(op uint32, size, rs, rt, rn int) uint32 {
+	return op | atomicSize(size) | reg(rs)<<16 | reg(rn)<<5 | reg(rt)
+}
+
+// encCMPimm encodes CMP Xn, #imm12.
+func encCMPimm(rn, imm12 int) uint32 {
+	return 0xF100001F | ufield("immediate", imm12, 12)<<10 | reg(rn)<<5
+}
+
+// encBIC encodes BIC Xd, Xn, Xm: Xd = Xn &^ Xm.
+func encBIC(rd, rn, rm int) uint32 {
+	return 0x8A200000 | reg(rm)<<16 | reg(rn)<<5 | reg(rd)
+}
+
+// lseHelper names the helper gaston calls for an operation ("cas", "swp",
+// "ldadd", "ldclr", "ldeor", "ldset") on size bytes: the one with acquire and
+// release semantics.
+func lseHelper(op string, size int) string {
+	return fmt.Sprintf("__aarch64_%s%d_acq_rel", op, size)
+}
+
+// lseSizes are the widths that have helpers here. libgcc also has a 16-byte
+// compare-and-swap.
+var lseSizes = []int{1, 2, 4, 8}
+
+// lsePrims are the helpers. libgcc has each for five memory orders, and gcc
+// calls the one a program asks for. The three weaker ones (_relax, _acq,
+// _rel) are further names of the _acq_rel routine here, whose instructions
+// order at least as much. _sync, which gcc calls for the __sync_ builtins, is
+// a routine of its own: its exclusive sequence ends with a full barrier.
+var lsePrims = buildLSEPrims()
+
+func buildLSEPrims() []muslPrim {
+	var prims []muslPrim
+	add := func(op string, size int, lse, llsc func(cb *codeBuilder, label func(string) string)) {
+		for _, sync := range []bool{false, true} {
+			sync := sync
+			stem := fmt.Sprintf("__aarch64_%s%d", op, size)
+			p := muslPrim{name: stem + "_acq_rel", aliases: []string{stem + "_relax", stem + "_acq", stem + "_rel"}}
+			if sync {
+				p = muslPrim{name: stem + "_sync"}
+			}
+			label := func(local string) string { return primLabel(p.name, local) }
+			p.emit = func(cb *codeBuilder) {
+				cb.emitAddr(regX16, addrOfGlobal, lseFlagName)
+				cb.emit(encLDRBuoff(regX16, regX16, 0))
+				cb.emitCBZ(regX16, label("llsc"))
+				lse(cb, label)
+				cb.emit(encRET())
+				cb.defineLabel(label("llsc"))
+				llsc(cb, label)
+				if sync {
+					cb.emit(encDMBISH())
+				}
+				cb.emit(encRET())
+			}
+			prims = append(prims, p)
+		}
+	}
+	for _, size := range lseSizes {
+		size := size
+		// x0 = expected, x1 = new, x2 = address; returns what the object held.
+		add("cas", size,
+			func(cb *codeBuilder, _ func(string) string) {
+				cb.emit(encLSE(lseCAS, size, regX0, regX1, regX2))
+			},
+			func(cb *codeBuilder, label func(string) string) {
+				// The comparison is with the object's bytes only, and LDAXR
+				// zero-extends them.
+				switch size {
+				case 1:
+					cb.emit(encUBFM(regX16, regX0, 0, 7))
+				case 2:
+					cb.emit(encUBFM(regX16, regX0, 0, 15))
+				case 4:
+					cb.emit(encMOVregW(regX16, regX0))
+				default:
+					cb.emit(encMOVreg(regX16, regX0))
+				}
+				cb.defineLabel(label("retry"))
+				cb.emit(encLDAXRn(size, regX0, regX2))
+				cb.emit(encCMPreg(regX0, regX16))
+				cb.emitBcond(condNE, label("done"))
+				cb.emit(encSTLXRn(size, regX17, regX1, regX2))
+				cb.emitCBNZ(regX17, label("retry"))
+				cb.defineLabel(label("done"))
+			})
+		// x0 = new, x1 = address; returns what the object held.
+		add("swp", size,
+			func(cb *codeBuilder, _ func(string) string) {
+				cb.emit(encLSE(lseSWP, size, regX0, regX0, regX1))
+			},
+			func(cb *codeBuilder, label func(string) string) {
+				cb.emit(encMOVreg(regX16, regX0))
+				cb.defineLabel(label("retry"))
+				cb.emit(encLDAXRn(size, regX0, regX1))
+				cb.emit(encSTLXRn(size, regX17, regX16, regX1))
+				cb.emitCBNZ(regX17, label("retry"))
+			})
+		// x0 = operand, x1 = address; returns what the object held.
+		for _, m := range []struct {
+			op      string
+			lse     uint32
+			combine func(rd, rn, rm int) uint32
+		}{
+			{"ldadd", lseLDADD, encADDreg},
+			{"ldclr", lseLDCLR, encBIC},
+			{"ldeor", lseLDEOR, encEOR},
+			{"ldset", lseLDSET, encORR},
+		} {
+			m := m
+			add(m.op, size,
+				func(cb *codeBuilder, _ func(string) string) {
+					cb.emit(encLSE(m.lse, size, regX0, regX0, regX1))
+				},
+				func(cb *codeBuilder, label func(string) string) {
+					cb.emit(encMOVreg(regX16, regX0))
+					cb.defineLabel(label("retry"))
+					cb.emit(encLDAXRn(size, regX0, regX1))
+					cb.emit(m.combine(regX17, regX0, regX16))
+					cb.emit(encSTLXRn(size, regX15, regX17, regX1))
+					cb.emitCBNZ(regX15, label("retry"))
+				})
+		}
+	}
+	return prims
+}
+
+// selectLSEPrims returns the helpers that objs refer to and do not define.
+func selectLSEPrims(objs []*objFile) []muslPrim {
+	defined, referenced := linkNames(objs)
+	var out []muslPrim
+	for _, p := range lsePrims {
+		for _, name := range p.symbols() {
+			if referenced[name] && !defined[name] {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// lseFlagWanted reports whether the linker is to supply the flag: a helper of
+// its own or an object refers to it, and no object defines it.
+func lseFlagWanted(objs []*objFile, helpers []muslPrim) bool {
+	defined, referenced := linkNames(objs)
+	return !defined[lseFlagName] && (len(helpers) > 0 || referenced[lseFlagName])
+}
+
+// linkNames returns the names objs define and those they refer to without
+// defining them.
+func linkNames(objs []*objFile) (defined, referenced map[string]bool) {
+	defined, referenced = map[string]bool{}, map[string]bool{}
+	for _, obj := range objs {
+		for _, sym := range obj.syms {
+			if isLinkableDef(sym) {
+				defined[sym.name] = true
+			} else if isUndefRef(sym) {
+				referenced[sym.name] = true
+			}
+		}
+	}
+	return defined, referenced
+}
+
+// Of the auxiliary vector: the entry that holds the processor's features and
+// the bit for the LSE instructions (Linux, asm/hwcap.h).
+const (
+	auxHWCAP        = 16
+	hwcapAtomicsBit = 8
+)
+
+// emitLSEInit sets the flag. It is the first code of the entry point: SP
+// points at argc, which argv and its null pointer, the environment and its
+// null pointer, and then the auxiliary vector follow, pairs of a type and a
+// value up to type 0. It uses x9, x10 and x11.
+func emitLSEInit(cb *codeBuilder) {
+	label := func(local string) string { return primLabel(lseFlagName, local) }
+	cb.emit(encLDRuoff(regX9, regSP, 0)) // argc
+	cb.emit(encADDimm(regX10, regSP, 16))
+	cb.emit(encLSLimm(regX9, regX9, 3))
+	cb.emit(encADDreg(regX10, regX10, regX9)) // the environment
+	cb.defineLabel(label("env"))
+	cb.emit(encLDRpost(regX9, regX10, 8))
+	cb.emitCBNZ(regX9, label("env"))
+	cb.defineLabel(label("aux"))
+	cb.emit(encLDPpost(regX9, regX11, regX10, 16))
+	cb.emitCBZ(regX9, label("done")) // no such entry: the flag stays 0
+	cb.emit(encCMPimm(regX9, auxHWCAP))
+	cb.emitBcond(condNE, label("aux"))
+	cb.emit(encUBFM(regX11, regX11, hwcapAtomicsBit, hwcapAtomicsBit)) // that bit alone
+	cb.emitAddr(regX9, addrOfGlobal, lseFlagName)
+	cb.emit(encSTRBuoff(regX11, regX9, 0))
+	cb.defineLabel(label("done"))
+}
+
+// withLSEInit returns prims with an entry point that sets the flag first.
+func withLSEInit(prims []muslPrim) []muslPrim {
+	out := append([]muslPrim(nil), prims...)
+	for i, p := range out {
+		if p.name == muslEntry {
+			body := p.emit
+			out[i].emit = func(cb *codeBuilder) {
+				emitLSEInit(cb)
+				body(cb)
+			}
+		}
+	}
+	return out
+}
+
+// emitAtomicCall emits the call of a helper.
+func (g *elfGen) emitAtomicCall(op string, size int) {
+	name := lseHelper(op, size)
+	if g.isObjMode && !g.localFuncs[name] {
+		g.cb.emitBLextern(name)
+	} else {
+		g.cb.emitBL(name)
+	}
+}

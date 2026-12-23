@@ -490,8 +490,9 @@ const noStdioInit = "__no_stdio_init"
 //
 // These programs have a single thread, so its thread-local storage can be the
 // template itself, which lies in writable memory. With setTP, _start loads the
-// thread pointer that puts it there, the address named tpGlobalName.
-func emitPicolibcRuntime(setTP bool) *codeBuilder {
+// thread pointer that puts it there, the address named tpGlobalName. With
+// lseFlag it sets the flag of lseatomics.go.
+func emitPicolibcRuntime(setTP, lseFlag bool) *codeBuilder {
 	// The code refers to two addresses that the linker fills in after layout
 	// (resolveAddrs): sbrk's current-break pointer sbrk_cur_brk, which lives
 	// in BSS, and the thread pointer.
@@ -506,6 +507,9 @@ func emitPicolibcRuntime(setTP bool) *codeBuilder {
 	// _start: __posix_stdio_init(); exit(main(argc, argv)). At entry SP points
 	// at argc, followed by the argv pointers.
 	cb.defineLabel("_start")
+	if lseFlag {
+		emitLSEInit(cb)
+	}
 	if setTP {
 		cb.emitAddr(regX9, addrOfGlobal, tpGlobalName)
 		cb.emit(encMSRTPIDR(regX9))
@@ -706,15 +710,28 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// ── emit runtime helper code ───────────────────────────────────────────
 	var cb *codeBuilder
 	var prims []muslPrim
+	// The out-of-line atomic operations and their flag (lseatomics.go).
+	lseHelpers := selectLSEPrims(objs)
+	lseFlag := lseFlagWanted(objs, lseHelpers)
 	if opts.musl {
 		prims = selectMuslPrims(objs)
+		if lseFlag {
+			prims = withLSEInit(prims)
+		}
 		cb = emitMuslPrims(prims)
 	} else {
-		cb = emitPicolibcRuntime(hasThreadLocals(objs))
+		cb = emitPicolibcRuntime(hasThreadLocals(objs), lseFlag)
 		for _, p := range selectFenvPrims(objs) {
 			cb.defineLabel(p.name)
 			p.emit(cb)
 		}
+	}
+	for _, p := range lseHelpers {
+		cb.defineLabel(p.name)
+		for _, alias := range p.aliases {
+			cb.defineLabel(alias)
+		}
+		p.emit(cb)
 	}
 
 	// Header: 64 bytes ELF + 4 × 56 bytes phdrs = 288 = 0x120, and one more
@@ -879,16 +896,18 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// the thread pointer.
 	threadPointer := dataBase + tls.start - tpOffset(dataBase+tls.start, tls.align)
 
+	// The runtime's code precedes that of the objects, which the linker has
+	// only as bytes, so every addrRef is the runtime's.
+	addrs := map[string]uint64{}
 	if !opts.musl {
 		// sbrk's current-break pointer sits at the end of BSS.
-		sbrkCurBrkVA := bssBase + totalBss
+		addrs[sbrkGlobalName] = bssBase + totalBss
 		totalBss += 8
-		// The runtime's code precedes that of the objects, which the linker
-		// has only as bytes, so every addrRef is the runtime's.
-		addrs := map[string]uint64{sbrkGlobalName: sbrkCurBrkVA, tpGlobalName: threadPointer}
-		if err := cb.resolveAddrs(lnkCodeBase, addrs); err != nil {
-			return fmt.Errorf("linker: runtime: %w", err)
-		}
+		addrs[tpGlobalName] = threadPointer
+	}
+	if lseFlag {
+		addrs[lseFlagName] = bssBase + totalBss
+		totalBss++
 	}
 
 	const addressSpace = 1 << 47
@@ -941,6 +960,17 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// names with no real definition, so this never shadows one.)
 	for name, off := range commonOff {
 		symVA[name] = bssBase + off
+	}
+
+	// The flag of the atomic helpers is the linker's own, or else the one an
+	// object defines.
+	if lseFlag {
+		symVA[lseFlagName] = addrs[lseFlagName]
+	} else if va, ok := symVA[lseFlagName]; ok {
+		addrs[lseFlagName] = va
+	}
+	if err := cb.resolveAddrs(lnkCodeBase, addrs); err != nil {
+		return fmt.Errorf("linker: runtime: %w", err)
 	}
 
 	// Section boundary symbols, for programs that refer to one and do not
