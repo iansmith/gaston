@@ -747,6 +747,14 @@ func buildLibgastonc(t *testing.T) (libPath string) {
 	// archive to third-party/picolibc/output/lib/libgastonc.a. Host-side tests link
 	// against that committed artifact rather than recompiling absent sources.
 	// Rebuild it with `task docker-picolibc`.
+	// GASTON_LIBGASTONC overrides the archive, e.g. one freshly built by
+	// third-party/picolibc/build-native.sh from the working tree's gaston.
+	if p := os.Getenv("GASTON_LIBGASTONC"); p != "" {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("GASTON_LIBGASTONC=%s: %v", p, err)
+		}
+		return p
+	}
 	libPath = filepath.Join("third-party", "picolibc", "output", "lib", "libgastonc.a")
 	if _, err := os.Stat(libPath); err != nil {
 		t.Skipf("prebuilt libgastonc.a not found at %s (run `task docker-picolibc`): %v", libPath, err)
