@@ -30,6 +30,55 @@ import (
 // operation. math.NaN has another payload.
 var quietNaN = math.Float64frombits(0x7FF8000000000000)
 
+// roundFP rounds a double to the floating type kind.
+func roundFP(v float64, kind TypeKind) float64 {
+	if kind == TypeFloat {
+		return float64(float32(v))
+	}
+	return v
+}
+
+// foldFP computes "a op b", op one of + - * /, in the floating type kind, for a
+// static initializer. The result is the one of gcc's own arithmetic (real.cc),
+// whose NaN for an invalid product or quotient is not the hardware's: it has
+// the signs of the operands multiplied. A NaN operand is the result, the left
+// one first.
+func foldFP(op string, kind TypeKind, a, b float64) float64 {
+	quiet := func(v float64) float64 {
+		return roundFP(math.Float64frombits(math.Float64bits(v)|1<<51), kind)
+	}
+	switch {
+	case math.IsNaN(a):
+		return quiet(a)
+	case math.IsNaN(b):
+		return quiet(b)
+	}
+	var v float64
+	switch op {
+	case "+":
+		v = a + b
+	case "-":
+		v = a - b
+	case "*":
+		v = a * b
+	case "/":
+		v = a / b
+	}
+	if math.IsNaN(v) {
+		// 0*inf, 0/0 and inf/inf; inf - inf is positive.
+		return math.Copysign(quietNaN, sign(op != "+" && op != "-" && math.Signbit(a) != math.Signbit(b)))
+	}
+	return roundFP(v, kind)
+}
+
+// sign returns -1 if negative, else 1.
+func sign(negative bool) float64 {
+	if negative {
+		return -1
+	}
+	return 1
+}
+
 // fpBuiltinType returns the type selected by the suffix of a builtin's name.
 func fpBuiltinType(suffix string) (TypeKind, bool) {
 	switch suffix {
