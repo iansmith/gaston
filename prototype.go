@@ -1,0 +1,71 @@
+package main
+
+// prototype.go: a parameter list is a scope of its own (C11 6.2.1p4). The tags
+// and enumeration constants declared in it end with it, except that the
+// parameter list of a function definition and the body are one scope.
+
+// beginProto is called by the parser where a parameter list begins.
+func (l *lexer) beginProto() {
+	t := &l.scope
+	t.protos = append(t.protos, &lexScope{depth: len(t.scopes), tags: make(map[string]string)})
+}
+
+// endProto is called by the parser after the parenthesis that closes a
+// parameter list. named: it follows a declared name, which a function
+// definition may be the declaration of.
+func (l *lexer) endProto(named bool) {
+	t := &l.scope
+	p := t.protos[len(t.protos)-1]
+	t.protos = t.protos[:len(t.protos)-1]
+	for i := len(p.undo) - 1; i >= 0; i-- {
+		p.undo[i]()
+	}
+	// In "T (*f(parameters))(more)" the first list has the parameters of f.
+	if named && t.fnProto == nil && len(t.protos) == 0 && len(t.scopes) == 1 {
+		t.fnProto = p
+	}
+}
+
+// beginBody gives the body of a function the declarations of its parameter
+// list.
+func (l *lexer) beginBody(body *lexScope) {
+	p := l.scope.fnProto
+	if p == nil {
+		return
+	}
+	l.scope.fnProto = nil
+	for _, declare := range p.undo {
+		declare()
+	}
+	body.tags, body.tagKinds, body.undo = p.tags, p.tagKinds, p.undo
+}
+
+// inner returns the innermost scope that declarations belong to: a block, or
+// a parameter list.
+func (l *lexer) inner() *lexScope {
+	s, protos := l.scope.scopes, l.scope.protos
+	if len(protos) == 0 {
+		return l.block()
+	}
+	p := protos[len(protos)-1]
+	for i := len(s) - 1; i >= p.depth; i-- {
+		if !s[i].aggregate {
+			return s[i]
+		}
+	}
+	return p
+}
+
+// tagScopes returns the scopes that a tag may have been declared in, the
+// innermost first.
+func (l *lexer) tagScopes() []*lexScope {
+	var out []*lexScope
+	protos := l.scope.protos
+	for i := len(l.scope.scopes) - 1; i >= 0; i-- {
+		for ; len(protos) > 0 && protos[len(protos)-1].depth > i; protos = protos[:len(protos)-1] {
+			out = append(out, protos[len(protos)-1])
+		}
+		out = append(out, l.scope.scopes[i])
+	}
+	return out
+}

@@ -14,6 +14,7 @@ type lexScope struct {
 	hasElse   bool              // of an if statement: its else has been read
 	inDecl    bool              // the current statement is a declaration
 	parens    int               // open parentheses
+	depth     int               // of a parameter list: the scopes around it. See prototype.go
 	tags      map[string]string // struct and union tags declared here -> unique tag
 	tagKinds  map[string]*tag   // all tags declared here: see tagkind.go
 	undo      []func()          // restores what declarations in this scope replaced
@@ -28,6 +29,8 @@ type scopeTracker struct {
 	membersMay bool        // the braces of a struct, union or enum may follow
 	params     []string    // typedef names redeclared as parameters of the function being declared
 	declarator bool        // inside the parentheses of "T (*name)"
+	protos     []*lexScope // open parameter lists, which are not in scopes
+	fnProto    *lexScope   // the parameter list of the function being declared, once read
 	used       map[string]*CType
 	alignas    []openAlignas
 	endedStmts int // statement scopes that ended before the parser reduced the statement
@@ -72,19 +75,22 @@ func (l *lexer) block() *lexScope {
 func (l *lexer) atFileScope() bool { return l.block() == l.scope.scopes[0] }
 
 // restoreLater arranges for m[name] to get its present value back at the end
-// of the current block.
+// of the current block or parameter list. Undoing it twice makes the
+// declaration again.
 func restoreLater[V any](l *lexer, m map[string]V, name string) {
-	if l.atFileScope() {
+	b := l.inner()
+	if b == l.scope.scopes[0] {
 		return
 	}
-	b := l.block()
 	old, ok := m[name]
 	b.undo = append(b.undo, func() {
+		now, declared := m[name]
 		if ok {
 			m[name] = old
 		} else {
 			delete(m, name)
 		}
+		old, ok = now, declared
 	})
 }
 
@@ -241,7 +247,12 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	case ';':
 		top.inDecl = false
 		if len(t.scopes) == 1 {
-			t.params = nil
+			t.params, t.fnProto = nil, nil
+		}
+		return tok
+	case '=':
+		if len(t.scopes) == 1 && len(t.protos) == 0 {
+			t.fnProto = nil // a declaration with an initializer, not a function definition
 		}
 		return tok
 
@@ -249,6 +260,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		s := &lexScope{aggregate: membersMay, tags: make(map[string]string)}
 		t.scopes = append(t.scopes, s)
 		if !s.aggregate && len(t.scopes) == 2 {
+			l.beginBody(s)
 			for _, name := range t.params {
 				l.shadowTypedef(name)
 			}
@@ -321,19 +333,18 @@ func atTagDeclaration(l *lexer) bool {
 // resolveTag returns the program-wide name of a struct or union tag. Tags at
 // file scope keep their name; one declared in a block becomes "tag.N".
 func (l *lexer) resolveTag(tag string, declares bool) string {
-	scopes := l.scope.scopes
 	if !declares {
-		for i := len(scopes) - 1; i >= 0; i-- {
-			if name, ok := scopes[i].tags[tag]; ok {
+		for _, s := range l.tagScopes() {
+			if name, ok := s.tags[tag]; ok {
 				return name
 			}
 		}
 	}
-	b := l.block()
+	b := l.inner()
 	name, ok := b.tags[tag]
 	if !ok {
 		name = tag
-		if b != scopes[0] {
+		if b != l.scope.scopes[0] {
 			l.scope.tagN++
 			name = fmt.Sprintf("%s.%d", tag, l.scope.tagN)
 		}

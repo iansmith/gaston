@@ -138,6 +138,50 @@ func TestTagKinds(t *testing.T) {
 	})
 }
 
+// TestPrototypeScope: a tag or an enumeration constant declared in a parameter
+// list ends with it (C11 6.2.1p4), but in a function definition it is declared
+// in the block of the body.
+func TestPrototypeScope(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void g(struct r *); union r { int a; };", true},
+		{ok, "void g(struct r *); void h(struct r *); void k(union r *); enum r { R };", true},
+		{ok, "void g(struct r *); struct r { int a; }; struct r v; void h(struct r *p) { p->a = 1; }", true},
+		{ok, "struct r; void g(struct r *p); void g(struct r *p); struct r { int a; }; void h(struct r *q) { g(q); }", true},
+		{ok, "struct r { void (*cb)(struct q *); union q *p; }; struct t2 { void (*cb)(struct q2 *); }; enum q2 { Q };", true},
+		{ok, "void g(void (*cb)(struct r *), union r *q) { union r *p = q; }", true},
+		{ok, "void g(void (*cb)(struct r *)) { union r { int a; } v; }", true},
+		{ok, "void (*g(struct q *x))(struct r *) { struct q *y = x; union r *z; return 0; }", true},
+		{ok, "void g(struct r *p) { struct r *q = p; }", true},
+		{ok, "void g(struct r *p) { struct r { int a; }; p->a = 1; }", true},
+		{ok, "void g(struct r { int a; } *p) { p->a = 1; struct r v; v.a = 2; }", true},
+		{ok, "void g(struct r { struct r *next; } *p) { p = p->next; }", true},
+		{ok, "void g(enum k { K, L } x); int K;", true},
+		{ok, "void g(enum k { K, L } x) { enum k y = L; x = y; } int K; enum k { L };", true},
+		{ok, "void g(enum { K = 3 } x, int a[K]) { int b[K]; }", true},
+		{ok, "void g(struct { enum { K, L } k; } *p) { p->k = L; } int K;", true},
+		{ok, "int x = sizeof(void (*)(struct r *)); void (*gp)(struct r *) = 0; union r { int a; };", true},
+		{ok, "void g(struct r *); union r { int a; } v; struct q { int a; } w; void h(struct q *); h(&w);", false},
+		{ok, "typedef int T; void g(int T) { T = 1; } void h(int T); T y;", true},
+		{ok, "{ void g(int (*I)(void)); I x = 1; i = x; }", false},
+		{always, "void g(struct r *, union r *);", true},
+		{always, "void g(struct r *p) { union r *q; }", true},
+		{always, "void g(struct r *p) { p->a = 1; }", true},
+		{always, "void g(struct r *p) { { struct r { int a; }; p->a = 1; } }", true},
+		{always, "void (*g(struct q *x))(struct r *) { union q *y; return 0; }", true},
+		{always, "void g(struct r { int a; } *p); struct r v;", true},
+		{always, "void g(struct r { int a; } *p); struct r *q; int h(void) { return q->a; }", true},
+		{always, "void g(struct r *p); void g(struct r *p);", true},
+		{always, "void g(enum k { K, L } x); int h(void) { return K; }", true},
+		{always, "void g(enum k { K, L } x) { enum k y = L; x = y; } int h(void) { return L; }", true},
+		{always, "int x = sizeof(struct r *); union r { int a; };", true},
+		{always, "void g(union r { int a; } *p), h(union r *q) { q->a = 1; }", true},
+		{unlessLoose, "void g(struct r *p); struct r { int a; }; void h(struct r *q) { g(q); }", true},
+		{unlessLoose, "void g(void (*cb)(struct r *), struct r *q) { cb(q); }", true},
+		{unlessLoose, "void g(struct r *); struct r { int a; } v; g(&v);", false},
+		{always, "void g(enum k { K, L } x) { enum k y = L; x = y; } enum k z;", true},
+	})
+}
+
 // TestGenericAssociations: the types of a generic selection are complete
 // object types, no two of them compatible, and one of them or "default"
 // matches (C11 6.5.1.1p2).

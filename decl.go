@@ -739,7 +739,7 @@ func (l *lexer) enumerator(name string, val int) *Node {
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1
 	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}
-	if l.atFileScope() {
+	if l.inner() == l.scope.scopes[0] {
 		l.pending = append(l.pending, n)
 	}
 	return n

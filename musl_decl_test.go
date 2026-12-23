@@ -31,6 +31,7 @@ var muslDeclRunTests = []string{
 	"stmt_scopes",
 	"generic_select",
 	"longlong_type",
+	"proto_scope",
 	"decl_bound",
 	"decl_inline",
 	"enum_type",
