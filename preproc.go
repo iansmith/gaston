@@ -821,6 +821,7 @@ type preprocessor struct {
 	defines      map[string]*macroDef
 	includePaths []string
 	inInclude    map[string]bool // files currently being processed (cycle detection)
+	noStdInc     bool            // -nostdinc: only caller-supplied include paths
 	errors       int
 }
 
@@ -834,6 +835,14 @@ const defaultLibcDir = "libc"
 // directory so that #include <stdarg.h>, <stddef.h>, etc. resolve to the
 // real header files when running from the cmd/gaston working directory.
 func newPreprocessor(includePaths []string, extraDefines []string) *preprocessor {
+	return newPreprocessorStdInc(includePaths, extraDefines, false)
+}
+
+// newPreprocessorStdInc is newPreprocessor with the -nostdinc switch: when
+// noStdInc is set, headers come only from includePaths. Neither the libc
+// directory nor the built-in virtual headers are available, so a header the
+// caller's tree lacks is an error instead of a gaston stub.
+func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdInc bool) *preprocessor {
 	paths := make([]string, len(includePaths), len(includePaths)+1)
 	copy(paths, includePaths)
 	// Append libc/ only if not already present.
@@ -844,13 +853,14 @@ func newPreprocessor(includePaths []string, extraDefines []string) *preprocessor
 			break
 		}
 	}
-	if !hasLibc {
+	if !hasLibc && !noStdInc {
 		paths = append(paths, defaultLibcDir)
 	}
 	pp := &preprocessor{
 		defines:      make(map[string]*macroDef),
 		includePaths: paths,
 		inInclude:    make(map[string]bool),
+		noStdInc:     noStdInc,
 	}
 
 	// Install predefined macros matching clang -target aarch64-linux-gnu built-ins.
@@ -1700,7 +1710,7 @@ func (p *preprocessor) processInclude(rest, file string, line int, out *strings.
 
 	if fullPath != "" {
 		// Found on disk — use the real file.
-	} else if content, ok := builtinHeaders[filename]; ok {
+	} else if content, ok := p.builtinHeader(filename); ok {
 		// Fall back to virtual built-in header (e.g. when libc/ is not on the path).
 		p.processFile(stripBlockComments(content), "<"+filename+">", out)
 		return
@@ -2271,6 +2281,16 @@ func (p *preprocessor) evalIfExpr(expr, file string, line int) int64 {
 	return val
 }
 
+// builtinHeader returns the virtual content of a standard header, unless
+// -nostdinc removed the built-in headers.
+func (p *preprocessor) builtinHeader(filename string) (string, bool) {
+	if p.noStdInc {
+		return "", false
+	}
+	content, ok := builtinHeaders[filename]
+	return content, ok
+}
+
 // hasIncludeSearch returns 1 if the given include argument (e.g. "<stdio.h>"
 // or '"foo.h"') can be found on the include path, 0 otherwise.
 func (p *preprocessor) hasIncludeSearch(arg, currentFile string) string {
@@ -2295,7 +2315,7 @@ func (p *preprocessor) hasIncludeSearch(arg, currentFile string) string {
 		return "0"
 	}
 	// Check built-in virtual headers first.
-	if _, ok := builtinHeaders[filename]; ok {
+	if _, ok := p.builtinHeader(filename); ok {
 		return "1"
 	}
 	// Search disk: current-dir relative (for "..." includes), then include paths.
