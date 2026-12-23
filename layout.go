@@ -170,10 +170,16 @@ func typeOf(n *Node) *CType {
 		}
 		return arrayFromFlat(n.ElemType, n.ElemPointee, n.StructTag, n.Val, n.Dim2)
 	}
-	if n.CT != nil && n.CT.Kind == n.Type {
-		return n.CT
+	ct := n.CT
+	if ct == nil || ct.Kind != n.Type {
+		ct = flatCType(n.Type, n.Pointee, n.StructTag)
 	}
-	return flatCType(n.Type, n.Pointee, n.StructTag)
+	if ct.Const != n.ReadOnly {
+		c := *ct
+		c.Const = n.ReadOnly
+		ct = &c
+	}
+	return ct
 }
 
 // fieldCType returns the full type of a struct member.
@@ -194,7 +200,7 @@ func fieldCType(f *StructField) *CType {
 // setType records ct as the type of expression n, including the flat fields.
 // For a pointer to struct, StructTag holds the pointee's tag.
 func setType(n *Node, ct *CType) TypeKind {
-	n.Type = ct.Kind
+	n.Type, n.ReadOnly = ct.Kind, ct.Const
 	n.CT, n.Pointee, n.StructTag = nil, nil, ""
 	n.ElemType, n.ElemPointee, n.Dim2 = 0, nil, 0
 	if ct.Align > 0 {
@@ -285,7 +291,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				fail(child.Name, fmt.Errorf("bit-field is wider than its type"))
 				continue
 			}
-			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: child.BitWidth, UnsignedBits: child.UnsignedBits}
+			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: child.BitWidth, UnsignedBits: child.UnsignedBits, CT: typeOf(child)}
 			if packed {
 				f.ByteOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true

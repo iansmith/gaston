@@ -1041,7 +1041,7 @@ var semErrorTests = []semErrorTest{
 	{name: "err_ptr_fp", want: "assignment of incompatible pointer types"},
 	// ── Item 9: const pointer target ─────────────────────────────────────
 	// Assigning through a const-qualified pointer must be rejected.
-	{name: "err_const_ptr", want: "assignment to const-qualified pointer target"},
+	{name: "err_const_ptr", want: "assignment of read-only location"},
 
 	// ── Parameterised TypePtr / CType byzantine type-checking ─────────────
 	// err_typedef_mismatch: IntPtr(=int*) and CharPtr(=char*) look like opaque
