@@ -93,6 +93,12 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"static int s = __builtin_popcount(iv);", "initializer must be a constant"},
 		{"enum { E = __builtin_popcount(1, 2) };", "'__builtin_popcount' expects 1 args, got 2"},
 		{"enum { E = __builtin_clz(1) }; static int s = __builtin_ffs(0) + __builtin_bswap32(0); int a[__builtin_parityl(7)];", ""},
+		{"__builtin_choose_expr(1, iv, nonesuch);", "undefined variable 'nonesuch'"},
+		{"__builtin_choose_expr(0, nonesuch, iv);", "undefined variable 'nonesuch'"},
+		{"__builtin_choose_expr(__builtin_types_compatible_p(typeof(iv), struct s), iv.a, iv);", "field access on non-struct expression"},
+		{"__builtin_choose_expr(1, iv, 5 = iv);", "lvalue required as left operand of assignment"},
+		{"__builtin_choose_expr(1, iv, f(1)); __builtin_choose_expr(0, vf(), iv); __builtin_choose_expr(1, iv, sv) = 2;", ""},
+		{"__builtin_choose_expr(1, iv, ({ int t = iv; t; })); __builtin_choose_expr(0, ({ int t = iv; t; }), iv);", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
