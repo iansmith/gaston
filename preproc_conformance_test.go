@@ -411,3 +411,173 @@ func TestPPIfExpressions(t *testing.T) {
 	}
 	ppErrors(t, bad)
 }
+
+// TestPPConditionals covers the directives that select groups.
+func TestPPConditionals(t *testing.T) {
+	ppCases(t, []ppCase{
+		{"elif_after_taken", "#if 1\na\n#elif 1/0\nb\n#elif 1\nc\n#else\nd\n#endif\n", "a"},
+		{"elif_chain", "#if 0\na\n#elif 0\nb\n#elif 1\nc\n#else\nd\n#endif\n", "c"},
+		{"elifdef", "#define X\n#ifdef Y\na\n#elifdef X\nb\n#endif\n#ifdef Y\nc\n#elifndef Y\nd\n#endif\n", "b d"},
+		{"skipped_nested", "#if 0\n#if 1\na\n#else\nb\n#endif\n#elif 1\nc\n#endif\n", "c"},
+		{"skipped_garbage", "#if 0\n#foo\n#if 1/0\n#ifdef\n#endif\n#endif\n#define\n#include\nit's\n#error no\n#line x\n#endif\nend\n", "end"},
+		{"null_directive", "#\n# /* nothing */\n#//\na\n", "a"},
+		{"continued", "#def\\\nine A \\\n  1 \\\n  2\nA\n#if \\\n 1\nb\n#endif\n", "1 2 b"},
+		{"empty_first_line", "#define F(x) \\\n\\\n  x + \\\n  x\nF(1)\n", "1 + 1"},
+		{"comments", "/* a\n*/ # /* b */ define /* c\n */ A /* d */ 1 // e\nA\n", "1"},
+		{"comment_spans_directive", "#define A 1 /* x\n#define A 2\n*/ + 3\nA\n", "1 + 3"},
+		{"extra_tokens", "#define A 1\n#ifdef A junk\na\n#else junk\n#endif junk\n#undef A junk\nA\n", "a A"},
+		{"digraph_hash", "%:define A(x) %:x %:%: _y\n", ""},
+		{"from_macro", "#define H # define X 1\nH\nX\n", "# define X 1 X"},
+	})
+	ppErrors(t, []ppError{
+		{"unterminated", "\n#if 1\n#ifdef A\n#else\n", "a.c:3: unterminated #ifdef\na.c:2: unterminated #if"},
+		{"else_twice", "#if 0\n#else\n#else\n#endif\n", "a.c:3: #else after #else"},
+		{"elif_after_else", "#if 0\n#else\n#elif 1\n#endif\n", "a.c:3: #elif after #else"},
+		{"stray_else", "#else\n", "a.c:1: #else without #if"},
+		{"stray_elif", "#elif 1\n", "a.c:1: #elif without #if"},
+		{"stray_endif", "#endif\n", "a.c:1: #endif without #if"},
+		{"unknown", "#foo bar\n", "a.c:1: invalid preprocessing directive #foo"},
+		{"not_a_name", "# !\n", "a.c:1: invalid preprocessing directive #!"},
+		{"ifdef_nothing", "#ifdef\n#endif\n", "a.c:1: no macro name given in #ifdef directive"},
+		{"ifdef_number", "#ifdef 3\n#endif\n", "a.c:1: #ifdef: macro names must be identifiers"},
+		{"undef_nothing", "#undef\n", "a.c:1: no macro name given in #undef directive"},
+		{"define_defined", "#define defined 1\n", "a.c:1: #define: cannot use \"defined\" as a macro name"},
+		{"error", "#error  stop /* c */ here\n", "a.c:1: #error stop here"},
+	})
+}
+
+// TestPPLineDirective covers #line and line markers.
+func TestPPLineDirective(t *testing.T) {
+	ppCases(t, []ppCase{
+		{"number", "#line 100\n__LINE__\n\n__LINE__ __FILE__\n", `100 102 "a.c"`},
+		{"file", "#line 7 \"d\\\\x \\\"y\\\".c\"\n__LINE__ __FILE__\n", `7 "d\\x \"y\".c"`},
+		{"expanded", "#define N 012\n#define F \"m.c\"\n#line N F\n__LINE__ __FILE__\n", `12 "m.c"`},
+		{"marker", "# 33 \"g.c\" 1 3\n__LINE__ __FILE__\n", `33 "g.c"`},
+		{"base_file", "#line 3 \"g.c\"\n__FILE__ __INCLUDE_LEVEL__\n", `"g.c" 0`},
+	})
+	ppErrors(t, []ppError{
+		{"no_number", "#line \"f\"\n", "a.c:1: \"\\\"f\\\"\" after #line is not a positive integer"},
+		{"suffix", "#line 12L\n", "a.c:1: \"12L\" after #line is not a positive integer"},
+		{"name", "#line 12 f\n", "a.c:1: invalid filename \"f\" in line directive"},
+		{"empty", "#line\n", "a.c:1: unexpected end of file after #line"},
+		{"sets_diagnostics", "#line 40 \"g.y\"\n#error x\n", "g.y:40: #error x"},
+	})
+}
+
+// TestPPPredefined covers the predefined macros whose value changes.
+func TestPPPredefined(t *testing.T) {
+	ppCases(t, []ppCase{
+		{"counter", "#define J(a,b) a##b\n#define K(a,b) J(a,b)\n__COUNTER__ K(x,__COUNTER__)\n#if __COUNTER__ == 2\n__COUNTER__\n#endif\n", "0 x1 3"},
+		{"counter_argument_once", "#define TWO(x) x x\nTWO(__COUNTER__) __COUNTER__\n", "0 0 1"},
+		{"defined", "#if defined __COUNTER__ && defined __FILE__ && defined __DATE__ && defined __INCLUDE_LEVEL__\nyes\n#endif\n", "yes"},
+	})
+}
+
+// TestPPDate checks the format of __DATE__ and __TIME__, with the time that
+// SOURCE_DATE_EPOCH fixes.
+func TestPPDate(t *testing.T) {
+	t.Setenv("SOURCE_DATE_EPOCH", "86461")
+	out, err := newPreprocessorStdInc(nil, nil, true).Preprocess("__DATE__ __TIME__\n", "a.c")
+	if want := `"Jan  2 1970" "00:01:01"` + "\n"; err != nil || out != want {
+		t.Errorf("got %q, %v, want %q", out, err, want)
+	}
+}
+
+// TestPPPragma covers the pragmas that the preprocessor executes.
+func TestPPPragma(t *testing.T) {
+	ppCases(t, []ppCase{
+		{"push_pop", "#define X 1\n#pragma push_macro(\"X\")\n#undef X\n#define X 2\nX\n#pragma pop_macro(\"X\")\nX\n", "2 1"},
+		{"push_undefined", "#pragma push_macro(\"X\")\n#define X 2\nX\n#pragma pop_macro(\"X\")\nX\n", "2 X"},
+		{"push_twice", "#define X 1\n#pragma push_macro(\"X\")\n#pragma push_macro(\"X\")\n#undef X\n#pragma pop_macro(\"X\")\nX\n#undef X\n#pragma pop_macro(\"X\")\nX\n#undef X\n#pragma pop_macro(\"X\")\nX\n", "1 1 X"},
+		{"operator", "#define X 1\n#define PUSH _Pragma(\"push_macro(\\\"X\\\")\")\n#define POP _Pragma(\"pop_macro(\\\"X\\\")\")\nPUSH\n#undef X\nX\nPOP X\n", "X 1"},
+	})
+	ppErrors(t, []ppError{
+		{"operator_syntax", "_Pragma(once)\n", "a.c:1: _Pragma takes a parenthesized string literal"},
+		{"error", "#pragma GCC error \"stop\"\n", "a.c:1: #pragma GCC error \"stop\""},
+	})
+	_, diags := ppFiles(t, map[string]string{"a.c": "#pragma pack(1)\n#warning careful\n#pragma GCC diagnostic push\n"})
+	want := "a.c:1: warning: #pragma pack is not supported and has no effect\na.c:2: warning: #warning careful\n"
+	if diags != want {
+		t.Errorf("warnings:\n got: %s\nwant: %s", diags, want)
+	}
+}
+
+// TestPPIncludeForms covers how #include finds its file.
+func TestPPIncludeForms(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"macro_operand", map[string]string{
+			"a.c":    "#define Q \"q.h\"\n#define S(x) <x.h>\n#define STR(x) #x\n#define X(x) STR(x)\n#include Q\n#include S(s)\n#include X(q.h)\n",
+			"q.h":    "q",
+			"i1/s.h": "s",
+			"i1/q.h": "wrong",
+		}, "q s q"},
+		{"file_name_not_cleaned", map[string]string{
+			"a.c":    "#include \"d/../d/x.h\"\n#include <y.h>\n",
+			"d/x.h":  "__FILE__ __BASE_FILE__ __INCLUDE_LEVEL__\n#include \"../d/z.h\"\n",
+			"d/z.h":  "__FILE__ __INCLUDE_LEVEL__\n",
+			"i1/y.h": "__FILE__",
+		}, `"d/../d/x.h" "a.c" 1 "d/../d/../d/z.h" 2 "i1/y.h"`},
+		{"next", map[string]string{
+			"a.c":    "#include <x.h>\n#include \"d/x.h\"\n#include_next <x.h>\n",
+			"i1/x.h": "one\n#if __has_include_next(<x.h>)\n#include_next <x.h>\n#endif\n",
+			"i2/x.h": "two\n",
+			"d/x.h":  "d\n#include_next <x.h>\n",
+		}, "one two d one two one two"},
+		{"directory_is_not_a_file", map[string]string{
+			"a.c": "#include <x.h>\n#include \"x.h\"\n#if __has_include(<i1>)\nbad\n#endif\n", "i1/x.h/y": "bad", "i2/x.h": "two",
+		}, "two two"},
+		{"once", map[string]string{
+			"a.c": "#include \"x.h\"\n#include \"./x.h\"\n#include <x.h>\n#include \"y.h\"\n#include \"y.h\"\n",
+			"x.h": "#pragma once\nx\n", "i1/x.h": "_Pragma(\"once\") one\n", "y.h": "y\n",
+		}, "x one y y"},
+		{"import", map[string]string{"a.c": "#import \"x.h\"\n#import \"x.h\"\n#include \"x.h\"\n", "x.h": "x\n"}, "x"},
+		{"line_does_not_move_the_file", map[string]string{
+			"a.c": "#line 1 \"else/where.c\"\n#include \"x.h\"\n__LINE__ __FILE__\n", "x.h": "x\n",
+		}, `x 2 "else/where.c"`},
+		{"pragma_push_across_files", map[string]string{
+			"a.c": "#define X 1\n#include \"p.h\"\nX\n", "p.h": "#pragma push_macro(\"X\")\n#undef X\n#define X 2\nX\n#pragma pop_macro(\"X\")\n",
+		}, "2 1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, diags := ppFiles(t, tt.files, "i1", "i2")
+			if ppTokens(got) != ppTokens(tt.want) || diags != "" {
+				t.Errorf("got: %s\nwant: %s\ndiagnostics: %s", got, tt.want, diags)
+			}
+			if os.Getenv("GASTON_CHECK_GCC") == "" {
+				return
+			}
+			dir := t.TempDir()
+			for name, text := range tt.files {
+				path := filepath.Join(dir, name)
+				os.MkdirAll(filepath.Dir(path), 0o755)
+				os.WriteFile(path, []byte(text), 0o644)
+			}
+			cmd := exec.Command("gcc", "-E", "-P", "-w", "-nostdinc", "-Ii1", "-Ii2", "a.c")
+			cmd.Dir = dir
+			out, err := cmd.Output()
+			if err != nil || ppTokens(string(out)) != ppTokens(tt.want) {
+				t.Errorf("gcc disagrees with the expectation: %v\n gcc: %s\nwant: %s", err, out, tt.want)
+			}
+		})
+	}
+	_, diags := ppFiles(t, map[string]string{"a.c": "#include \"\"\n#include <x\n#include x\n#include \"no.h\"\n#if __has_include(x)\n#endif\n"})
+	want := `a.c:1: #include: empty filename
+a.c:2: #include: missing terminating > character
+a.c:3: #include: expected "FILENAME" or <FILENAME>, found "x"
+a.c:4: #include "no.h": file not found
+a.c:5: #if: operator "__has_include": expected "FILENAME" or <FILENAME>, found "x"
+`
+	if diags != want {
+		t.Errorf("diagnostics:\n got: %s\nwant: %s", diags, want)
+	}
+}
+
+// TestPPRun compiles and runs a program that depends on the preprocessor.
+func TestPPRun(t *testing.T) {
+	requireProgRunner(t)
+	runTestdata(t, buildLibgastonc(t), "pp_macros")
+}

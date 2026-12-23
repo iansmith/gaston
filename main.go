@@ -37,6 +37,7 @@ func forceIncludePrefix(files []string) string {
 		b.WriteString(f)
 		b.WriteString("\"\n")
 	}
+	b.WriteString("#line 1\n")
 	return b.String()
 }
 

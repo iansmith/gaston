@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -20,10 +21,13 @@ type macroDef struct {
 	disabled bool                                  // its expansion is being rescanned
 }
 
-// condFrame tracks one level of #ifdef / #ifndef nesting.
+// condFrame tracks one level of #if / #ifdef / #ifndef nesting.
 type condFrame struct {
-	active bool // current branch is being compiled
-	done   bool // a true branch has been seen (so #else becomes inactive)
+	active  bool   // current branch is being compiled
+	done    bool   // a true branch has been seen (so #else becomes inactive)
+	sawElse bool   // the #else has been seen
+	dir     string // the directive that opened it, and its line
+	line    int
 }
 
 // ppKind classifies preprocessing tokens (C11 6.4).
@@ -69,9 +73,17 @@ type ppContext struct {
 	stop  bool      // reading stops at the end instead of going on with what follows
 }
 
+// Values of ppFile.pathDir other than an index of an include path.
+const (
+	besideFile = -1 // found next to the file that includes it
+	noSearch   = -2 // not searched for: the main file, an absolute path, a built-in header
+)
+
 // ppFile is a source file being read. Files that include each other are stacked.
 type ppFile struct {
-	name     string // for diagnostics and __FILE__
+	name     string // for diagnostics and __FILE__; #line can change it
+	path     string // the file on disk; empty for text from elsewhere
+	pathDir  int    // the include path it was found in, besideFile or noSearch
 	src      string // text with line splices removed
 	splices  []int  // offsets in src where a backslash-newline was removed
 	pos      int    // offset of the next line in src
@@ -871,12 +883,17 @@ typedef unsigned int mode_t;
 // from the macro expansions in progress first, then from the innermost file.
 type preprocessor struct {
 	defines      map[string]*macroDef
+	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
+	once         []os.FileInfo          // files with #pragma once
+	counter      int                    // the next value of __COUNTER__
+	started      time.Time              // for __DATE__ and __TIME__
 	includePaths []string
 	noStdInc     bool // -nostdinc: only caller-supplied include paths
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
 	lineMarkers  bool // emit # LINE "FILE" markers (see enableStrictAsm)
 
+	baseName   string      // name of the outermost file
 	files      []*ppFile   // the files being read, innermost last
 	base       []ppTok     // rest of the current line of the innermost file
 	contexts   []ppContext // token lists to read before base, innermost last
@@ -923,6 +940,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	}
 	pp := &preprocessor{
 		defines:      make(map[string]*macroDef),
+		pushed:       make(map[string][]*macroDef),
+		started:      startTime(),
 		includePaths: paths,
 		noStdInc:     noStdInc,
 	}
@@ -1424,9 +1443,22 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__LINE__"] = &macroDef{dynamic: func(_ *preprocessor, at ppTok) ppTok {
 		return ppTok{kind: ppNumber, text: strconv.Itoa(at.line)}
 	}}
-	pp.defines["__FILE__"] = &macroDef{dynamic: func(p *preprocessor, _ ppTok) ppTok {
-		return ppTok{kind: ppString, text: `"` + escapeString(p.files[len(p.files)-1].name) + `"`}
-	}}
+	number := func(value func(p *preprocessor) int) *macroDef {
+		return &macroDef{dynamic: func(p *preprocessor, _ ppTok) ppTok {
+			return ppTok{kind: ppNumber, text: strconv.Itoa(value(p))}
+		}}
+	}
+	text := func(value func(p *preprocessor) string) *macroDef {
+		return &macroDef{dynamic: func(p *preprocessor, _ ppTok) ppTok {
+			return ppTok{kind: ppString, text: `"` + escapeString(value(p)) + `"`}
+		}}
+	}
+	pp.defines["__FILE__"] = text(func(p *preprocessor) string { return p.files[len(p.files)-1].name })
+	pp.defines["__BASE_FILE__"] = text(func(p *preprocessor) string { return p.baseName })
+	pp.defines["__DATE__"] = text(func(p *preprocessor) string { return p.started.Format("Jan _2 2006") })
+	pp.defines["__TIME__"] = text(func(p *preprocessor) string { return p.started.Format("15:04:05") })
+	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
+	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.process(longDoubleMacros(builtinSrc), "<builtin>")
 
 	// Apply -D NAME or -D NAME=value defines from the command line.
@@ -1441,6 +1473,15 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	}
 
 	return pp
+}
+
+// startTime returns the time that __DATE__ and __TIME__ tell. As with GCC the
+// environment can fix it, for reproducible builds.
+func startTime() time.Time {
+	if sec, err := strconv.ParseInt(os.Getenv("SOURCE_DATE_EPOCH"), 10, 64); err == nil && sec >= 0 {
+		return time.Unix(sec, 0).UTC()
+	}
+	return time.Now()
 }
 
 // enableStrictAsm makes inline asm survive to the lexer, which rejects it when
@@ -1466,17 +1507,27 @@ func (p *preprocessor) Preprocess(src, file string) (string, error) {
 }
 
 func (p *preprocessor) errorf(file string, line int, format string, args ...any) {
+	p.report(file, line, format, args...)
+	p.errors++
+}
+
+// report prints a diagnostic.
+func (p *preprocessor) report(file string, line int, format string, args ...any) {
 	if line > 0 {
 		fmt.Fprintf(os.Stderr, "%s:%d: %s\n", file, line, fmt.Sprintf(format, args...))
 	} else {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", file, fmt.Sprintf(format, args...))
 	}
-	p.errors++
 }
 
 // errorAt reports an error at a line of the file being read.
 func (p *preprocessor) errorAt(line int, format string, args ...any) {
 	p.errorf(p.files[len(p.files)-1].name, line, format, args...)
+}
+
+// warnAt prints a warning about a line of the file being read.
+func (p *preprocessor) warnAt(line int, format string, args ...any) {
+	p.report(p.files[len(p.files)-1].name, line, "warning: "+format, args...)
 }
 
 // ── output ───────────────────────────────────────────────────────────────────
@@ -1491,7 +1542,8 @@ type lineMark struct {
 // line they had in the source, as the lexer counts newlines to number lines.
 func (p *preprocessor) process(src, file string) string {
 	p.lines, p.marks = 0, nil
-	p.pushFile(src, file)
+	p.pushFile(src, file, file, noSearch)
+	p.baseName = file
 	var out strings.Builder
 	written := 0
 	var prev ppTok
@@ -1551,9 +1603,10 @@ func needSpace(a, b ppTok) bool {
 
 // ── files and lines (translation phases 1 to 3) ──────────────────────────────
 
-// pushFile starts reading a file. The current one goes on at its end.
-func (p *preprocessor) pushFile(src, name string) {
-	f := &ppFile{name: name, line: 1, conds: []condFrame{{active: true}}}
+// pushFile starts reading a file. The current one goes on at its end. path and
+// pathDir say where it was found, see ppFile.
+func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
+	f := &ppFile{name: name, path: path, pathDir: pathDir, line: 1, conds: []condFrame{{active: true}}}
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	if len(src) > 0 && src[len(src)-1] != '\n' {
 		src += "\n"
@@ -1589,8 +1642,8 @@ func (p *preprocessor) mark(f *ppFile) {
 // popFile leaves a file at its end.
 func (p *preprocessor) popFile() {
 	f := p.files[len(p.files)-1]
-	if len(f.conds) > 1 && !p.aborted {
-		p.errorf(f.name, 0, "unterminated #ifdef/#ifndef (missing #endif)")
+	for i := len(f.conds) - 1; i > 0 && !p.aborted; i-- {
+		p.errorf(f.name, f.conds[i].line, "unterminated #%s", f.conds[i].dir)
 	}
 	p.files = p.files[:len(p.files)-1]
 	if len(p.files) > 0 {
@@ -1786,6 +1839,10 @@ func (p *preprocessor) next() ppTok {
 		p.emptyWS = ""
 		if t.kind != ppIdent || t.noExpand {
 			return t
+		}
+		if t.text == "_Pragma" && !p.collecting {
+			p.pragmaOperator(t)
+			continue
 		}
 		def := p.defines[t.text]
 		if def == nil {
@@ -2090,6 +2147,11 @@ func escapeString(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)
 }
 
+// unescapeString undoes escapeString.
+func unescapeString(s string) string {
+	return strings.NewReplacer(`\\`, `\`, `\"`, `"`).Replace(s)
+}
+
 // spell returns the source text of a list of tokens.
 func spell(toks []ppTok) string {
 	var out strings.Builder
@@ -2112,93 +2174,217 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 	if len(toks) == 0 {
 		return // null directive
 	}
-	active := f.conds[len(f.conds)-1].active
+	top := &f.conds[len(f.conds)-1]
+	active := top.active
 	dir, rest := toks[0].text, toks[1:]
+
+	// The directives that also count in a group that is skipped.
 	switch dir {
-	case "ifdef", "ifndef":
-		if len(rest) == 0 {
-			p.errorAt(line, "#%s: missing identifier", dir)
-		} else {
-			defined := p.isDefined(rest[0].text)
-			entering := active && ((dir == "ifdef") == defined)
-			f.conds = append(f.conds, condFrame{active: entering, done: entering})
+	case "if", "ifdef", "ifndef":
+		entering := active && p.condition(dir, rest, line)
+		f.conds = append(f.conds, condFrame{active: entering, done: entering, dir: dir, line: line})
+		return
+
+	case "elif", "elifdef", "elifndef":
+		switch {
+		case len(f.conds) == 1:
+			p.errorAt(line, "#%s without #if", dir)
+		case top.sawElse:
+			p.errorAt(line, "#%s after #else", dir)
+		case f.conds[len(f.conds)-2].active && !top.done:
+			top.active = p.condition(dir, rest, line)
+			top.done = top.active
+		default:
+			top.active = false
 		}
+		return
 
 	case "else":
-		if len(f.conds) <= 1 {
-			p.errorAt(line, "#else without #ifdef/#ifndef")
-		} else {
-			top := &f.conds[len(f.conds)-1]
-			parentActive := f.conds[len(f.conds)-2].active
-			top.active = parentActive && !top.done
+		switch {
+		case len(f.conds) == 1:
+			p.errorAt(line, "#else without #if")
+		case top.sawElse:
+			p.errorAt(line, "#else after #else")
+		default:
+			top.sawElse = true
+			top.active = f.conds[len(f.conds)-2].active && !top.done
 		}
+		return
 
 	case "endif":
-		if len(f.conds) <= 1 {
-			p.errorAt(line, "#endif without #ifdef/#ifndef")
+		if len(f.conds) == 1 {
+			p.errorAt(line, "#endif without #if")
 		} else {
 			f.conds = f.conds[:len(f.conds)-1]
 		}
+		return
+	}
+	if !active {
+		return
+	}
 
+	switch dir {
 	case "define":
-		if active {
-			p.define(rest, line)
-		}
+		p.define(rest, line)
 
 	case "undef":
-		if active && len(rest) > 0 {
-			delete(p.defines, rest[0].text)
+		if name, ok := p.macroName(dir, rest, line); ok {
+			delete(p.defines, name)
 		}
 
-	case "if":
-		entering := active && p.evalIf(dir, rest, line)
-		f.conds = append(f.conds, condFrame{active: entering, done: entering})
+	case "include", "include_next", "import":
+		p.include(dir, rest, line)
 
-	case "elif":
-		if len(f.conds) <= 1 {
-			p.errorAt(line, "#elif without #if")
-		} else {
-			top := &f.conds[len(f.conds)-1]
-			parentActive := f.conds[len(f.conds)-2].active
-			if parentActive && !top.done {
-				top.active = p.evalIf(dir, rest, line)
-				top.done = top.active
-			} else {
-				top.active = false
-			}
-		}
-
-	case "include":
-		if active {
-			p.include(rest, line)
-		}
+	case "line":
+		p.lineDirective(f, dir, p.expandList(rest), line)
 
 	case "error":
-		if active {
-			p.errorAt(line, "#error %s", spell(rest))
-		}
+		p.errorAt(line, "#error %s", spell(rest))
 
-	case "pragma", "warning":
-		// silently ignore
+	case "warning":
+		p.warnAt(line, "#warning %s", spell(rest))
+
+	case "pragma":
+		p.pragma(rest, line)
+
+	case "ident", "sccs": // a comment for the object file
 
 	default:
-		// Unknown directives are silently ignored (picolibc compatibility).
+		if toks[0].kind == ppNumber {
+			p.lineDirective(f, "", toks, line) // # 12 "file.c", as preprocessors write it
+			return
+		}
+		p.errorAt(line, "invalid preprocessing directive #%s", dir)
+	}
+}
+
+// condition evaluates the condition of a directive that starts a group.
+func (p *preprocessor) condition(dir string, toks []ppTok, line int) bool {
+	if dir == "if" || dir == "elif" {
+		return p.evalIf(dir, toks, line)
+	}
+	name, ok := p.macroName(dir, toks, line)
+	return ok && p.isDefined(name) == strings.HasSuffix(dir, "ifdef")
+}
+
+// macroName returns the macro name that is the operand of a directive.
+func (p *preprocessor) macroName(dir string, toks []ppTok, line int) (string, bool) {
+	switch {
+	case len(toks) == 0:
+		p.errorAt(line, "no macro name given in #%s directive", dir)
+	case toks[0].kind != ppIdent:
+		p.errorAt(line, "#%s: macro names must be identifiers", dir)
+	case toks[0].text == "defined":
+		p.errorAt(line, "#%s: cannot use %q as a macro name", dir, toks[0].text)
+	default:
+		return toks[0].text, true
+	}
+	return "", false
+}
+
+// lineDirective executes "#line N", "#line N "file"" and the line markers of
+// preprocessed text (dir is empty): they set the number of the next line and
+// the name of the file.
+func (p *preprocessor) lineDirective(f *ppFile, dir string, toks []ppTok, line int) {
+	if len(toks) == 0 {
+		p.errorAt(line, "unexpected end of file after #line")
+		return
+	}
+	digits := toks[0].text
+	n, err := strconv.ParseUint(digits, 10, 32)
+	if err != nil || toks[0].kind != ppNumber {
+		p.errorAt(line, "%q after #%s is not a positive integer", digits, dir)
+		return
+	}
+	name := f.name
+	if len(toks) > 1 {
+		text := toks[1].text
+		if toks[1].kind != ppString || text[0] != '"' {
+			p.errorAt(line, "invalid filename %q in line directive", text)
+			return
+		}
+		name = unescapeString(text[1 : len(text)-1])
+	}
+	f.line, f.name = int(n), name
+	p.mark(f)
+}
+
+// pragmaOperator executes _Pragma("..."), of which the first token was read.
+func (p *preprocessor) pragmaOperator(op ppTok) {
+	p.collecting = true
+	open, str, end := p.next(), ppTok{}, ppTok{}
+	if open.is("(") {
+		str = p.next()
+		end = p.next()
+	}
+	p.collecting = false
+	first := strings.IndexByte(str.text, '"')
+	if str.kind != ppString || !end.is(")") {
+		p.errorAt(op.line, "_Pragma takes a parenthesized string literal")
+		return
+	}
+	p.emptyWS += op.ws
+	lines := p.lines
+	src := unescapeString(str.text[first+1:len(str.text)-1]) + "\n"
+	toks := p.readLine(&ppFile{src: src, line: op.line})
+	p.lines = lines
+	p.pragma(toks, op.line)
+}
+
+// pragma executes #pragma. The pragmas for later phases are dropped; a warning
+// tells of those that change what a correct program does.
+func (p *preprocessor) pragma(toks []ppTok, line int) {
+	if len(toks) == 0 {
+		return
+	}
+	f := p.files[len(p.files)-1]
+	switch name := toks[0].text; name {
+	case "once":
+		if info, err := os.Stat(f.path); err == nil {
+			p.once = append(p.once, info)
+		}
+
+	case "push_macro", "pop_macro":
+		if len(toks) != 4 || !toks[1].is("(") || toks[2].kind != ppString || !toks[3].is(")") {
+			p.warnAt(line, "invalid #pragma %s directive", name)
+			return
+		}
+		macro := strings.Trim(toks[2].text, `"`)
+		saved := p.pushed[macro]
+		switch {
+		case name == "push_macro":
+			p.pushed[macro] = append(saved, p.defines[macro])
+			return
+		case len(saved) == 0:
+			return
+		case saved[len(saved)-1] == nil:
+			delete(p.defines, macro)
+		default:
+			p.defines[macro] = saved[len(saved)-1]
+		}
+		p.pushed[macro] = saved[:len(saved)-1]
+
+	case "GCC":
+		if len(toks) > 1 && toks[1].text == "error" {
+			p.errorAt(line, "#pragma GCC error %s", spell(toks[2:]))
+		}
+
+	case "pack", "weak", "redefine_extname", "scalar_storage_order":
+		p.warnAt(line, "#pragma %s is not supported and has no effect", name)
 	}
 }
 
 // define executes #define; toks is the rest of its line.
 func (p *preprocessor) define(toks []ppTok, line int) {
-	if len(toks) == 0 || toks[0].kind != ppIdent {
-		p.errorAt(line, "#define: missing or invalid macro name")
+	name, ok := p.macroName("define", toks, line)
+	if !ok {
 		return
 	}
-	name := toks[0].text
 	toks = toks[1:]
 	def := &macroDef{}
 
 	// It is function-like only if no white space stands before the '('.
 	if len(toks) > 0 && toks[0].is("(") && toks[0].ws == "" {
-		var ok bool
 		if toks, ok = p.defineParams(def, name, toks[1:], line); !ok {
 			return
 		}
@@ -2213,6 +2399,10 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 			}
 			def.body[len(def.body)-1].paste = true
 			continue
+		}
+		if def.variadic && t.text == "__VA_OPT__" {
+			p.errorAt(line, "#define %s: __VA_OPT__ is not supported", name)
+			return
 		}
 		b := bodyTok{ppTok: t, param: -1}
 		if def.params != nil && isHash(t) {
@@ -2287,8 +2477,17 @@ func (def *macroDef) paramIndex(t ppTok) int {
 	return -1
 }
 
-// include executes #include; toks is the rest of its line.
-func (p *preprocessor) include(toks []ppTok, line int) {
+// foundFile is a header that #include found.
+type foundFile struct {
+	name    string // the path, or <name> if it is built in
+	dir     int    // see ppFile.pathDir
+	builtin string // its text if it is built in
+	info    os.FileInfo
+}
+
+// include executes #include, #include_next and #import; toks is the rest of
+// its line.
+func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 	// A file may include itself, directly or through others, as long as its
 	// guards end the recursion. Without this limit's abort, a file that includes
 	// itself twice would report 2^200 errors.
@@ -2301,70 +2500,86 @@ func (p *preprocessor) include(toks []ppTok, line int) {
 	if len(toks) == 0 || toks[0].kind != ppHeader {
 		arg = spell(p.expandList(toks))
 	}
-
-	var filename string
-	var systemSearch bool
-	switch {
-	case strings.HasPrefix(arg, `"`):
-		end := strings.IndexByte(arg[1:], '"')
-		if end < 0 {
-			p.errorAt(line, `#include: missing closing '"'`)
-			return
-		}
-		filename = arg[1 : end+1]
-
-	case strings.HasPrefix(arg, "<"):
-		end := strings.IndexByte(arg, '>')
-		if end < 0 {
-			p.errorAt(line, "#include: missing '>'")
-			return
-		}
-		filename = arg[1:end]
-		systemSearch = true
-
-	default:
-		p.errorAt(line, "#include: invalid argument %q", arg)
-		return
-	}
-
-	// Locate the file on disk first (real files take priority over virtual headers).
-	var fullPath string
-	if filepath.IsAbs(filename) {
-		// Absolute path — use it directly without searching.
-		if fileExists(filename) {
-			fullPath = filename
-		}
-	} else if !systemSearch {
-		rel := filepath.Join(filepath.Dir(p.files[len(p.files)-1].name), filename)
-		if fileExists(rel) {
-			fullPath = rel
-		}
-	}
-	if fullPath == "" {
-		for _, dir := range p.includePaths {
-			candidate := filepath.Join(dir, filename)
-			if fileExists(candidate) {
-				fullPath = candidate
-				break
-			}
-		}
-	}
-
-	if fullPath == "" {
-		// Fall back to virtual built-in header (e.g. when libc/ is not on the path).
-		if content, ok := p.builtinHeader(filename); ok {
-			p.pushFile(content, "<"+filename+">")
-		} else {
-			p.errorAt(line, "#include %q: file not found", filename)
-		}
-		return
-	}
-	data, err := os.ReadFile(fullPath)
+	name, quoted, err := headerName(arg)
 	if err != nil {
-		p.errorAt(line, "#include: %v", err)
+		p.errorAt(line, "#%s: %v", dir, err)
 		return
 	}
-	p.pushFile(string(data), fullPath)
+	found, ok := p.findHeader(name, quoted, dir == "include_next")
+	if !ok {
+		p.errorAt(line, "#%s %q: file not found", dir, name)
+		return
+	}
+	if found.info == nil {
+		p.pushFile(found.builtin, found.name, "", noSearch)
+		return
+	}
+	for _, info := range p.once {
+		if os.SameFile(info, found.info) {
+			return
+		}
+	}
+	data, err := os.ReadFile(found.name)
+	if err != nil {
+		p.errorAt(line, "#%s: %v", dir, err)
+		return
+	}
+	if dir == "import" {
+		p.once = append(p.once, found.info)
+	}
+	p.pushFile(string(data), found.name, found.name, found.dir)
+}
+
+// headerName splits the operand of #include, "name" or <name>.
+func headerName(arg string) (name string, quoted bool, err error) {
+	if arg == "" || arg[0] != '"' && arg[0] != '<' {
+		return "", false, fmt.Errorf("expected \"FILENAME\" or <FILENAME>, found %q", arg)
+	}
+	closing := byte('>')
+	if quoted = arg[0] == '"'; quoted {
+		closing = '"'
+	}
+	end := strings.IndexByte(arg[1:], closing)
+	switch {
+	case end < 0:
+		return "", quoted, fmt.Errorf("missing terminating %c character", closing)
+	case end == 0:
+		return "", quoted, fmt.Errorf("empty filename")
+	}
+	return arg[1 : end+1], quoted, nil
+}
+
+// findHeader looks for a header: next to the current file if its name is
+// quoted, then in the include paths, then among the built-in headers. With next
+// set (#include_next) it goes on after the include path that has the current file.
+func (p *preprocessor) findHeader(name string, quoted, next bool) (foundFile, bool) {
+	try := func(path string, dir int) (foundFile, bool) {
+		info, err := os.Stat(path)
+		return foundFile{name: path, dir: dir, info: info}, err == nil && !info.IsDir()
+	}
+	if filepath.IsAbs(name) {
+		return try(name, noSearch)
+	}
+	f := p.files[len(p.files)-1]
+	first := 0
+	if next && f.pathDir != noSearch {
+		first = f.pathDir + 1
+	} else if quoted {
+		// As in GCC the name is not cleaned: __FILE__ shows it.
+		if found, ok := try(f.path[:strings.LastIndexByte(f.path, '/')+1]+name, besideFile); ok {
+			return found, true
+		}
+	}
+	for i, dir := range p.includePaths[min(first, len(p.includePaths)):] {
+		if !strings.HasSuffix(dir, "/") {
+			dir += "/"
+		}
+		if found, ok := try(dir+name, first+i); ok {
+			return found, true
+		}
+	}
+	text, ok := p.builtinHeader(name)
+	return foundFile{name: "<" + name + ">", builtin: text}, ok
 }
 
 // ── #if / #elif expression evaluator ─────────────────────────────────────────
@@ -2510,7 +2725,11 @@ func (p *preprocessor) expandCondition(toks []ppTok) ([]ppTok, error) {
 			}
 			p.collecting = false
 			if op.include {
-				val = p.hasIncludeSearch(spell(arg), p.files[len(p.files)-1].name) == "1"
+				name, quoted, err := headerName(strings.TrimSpace(spell(arg)))
+				if err != nil {
+					return out, fmt.Errorf("operator %q: %v", t.text, err)
+				}
+				_, val = p.findHeader(name, quoted, t.text == "__has_include_next")
 			}
 		}
 		t.kind, t.text = ppNumber, strconv.FormatUint(ifBool(val).bits, 10)
@@ -2873,52 +3092,4 @@ func longDoubleMacros(src string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-// hasIncludeSearch returns 1 if the given include argument (e.g. "<stdio.h>"
-// or '"foo.h"') can be found on the include path, 0 otherwise.
-func (p *preprocessor) hasIncludeSearch(arg, currentFile string) string {
-	arg = strings.TrimSpace(arg)
-	var filename string
-	var systemSearch bool
-	switch {
-	case strings.HasPrefix(arg, `"`):
-		end := strings.IndexByte(arg[1:], '"')
-		if end < 0 {
-			return "0"
-		}
-		filename = arg[1 : end+1]
-	case strings.HasPrefix(arg, "<"):
-		end := strings.IndexByte(arg, '>')
-		if end < 0 {
-			return "0"
-		}
-		filename = arg[1:end]
-		systemSearch = true
-	default:
-		return "0"
-	}
-	// Check built-in virtual headers first.
-	if _, ok := p.builtinHeader(filename); ok {
-		return "1"
-	}
-	// Search disk: current-dir relative (for "..." includes), then include paths.
-	if !systemSearch && currentFile != "" {
-		rel := filepath.Join(filepath.Dir(currentFile), filename)
-		if fileExists(rel) {
-			return "1"
-		}
-	}
-	for _, dir := range p.includePaths {
-		if fileExists(filepath.Join(dir, filename)) {
-			return "1"
-		}
-	}
-	return "0"
-}
-
-// fileExists reports whether the named path exists.
-func fileExists(name string) bool {
-	_, err := os.Stat(name)
-	return err == nil
 }
