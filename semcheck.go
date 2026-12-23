@@ -27,7 +27,6 @@ type symTable struct {
 	funcs       map[string]*FuncSig
 	structDefs  map[string]*StructDef // registered struct types
 	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
-	libraryMode bool                  // when true, unknown function calls are implicit extern (C89 style)
 }
 
 type symEntry struct {
@@ -146,9 +145,11 @@ func newSymTable() *symTable {
 	st.funcs["__builtin_bswap64"] = &FuncSig{Name: "__builtin_bswap64", ReturnType: TypeUnsignedLong,
 		Params: []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
 	// alloca(size_t): allocate bytes on the stack; returns void*.
-	st.funcs["alloca"] = &FuncSig{Name: "alloca", ReturnType: TypePtr,
-		ReturnPointee: leafCType(TypeVoid),
-		Params:        []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
+	for _, name := range []string{"alloca", "__builtin_alloca"} {
+		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypePtr,
+			ReturnPointee: leafCType(TypeVoid),
+			Params:        []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
+	}
 	// __builtin_{add,sub,mul}_overflow(a, b, p) take any integer types.
 	for _, name := range []string{
 		"__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow",
@@ -308,12 +309,15 @@ func (st *symTable) lookup(name string) *symEntry {
 	return st.globals[name]
 }
 
+// permissive accepts calls of undeclared functions, which C99 removed, as calls
+// of "extern int f()". Set by -fpermissive, after the gcc option.
+var permissive bool
+
 // semCheck type-checks the AST rooted at prog.
-// requireMain: when false (library / -c compile), skip the 'main' requirement.
+// requireMain: when false (-c compile), skip the 'main' requirement.
 // Returns a multi-line error string if any errors are found.
 func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
-	st.libraryMode = !requireMain
 	var errs []string
 	resolveBlockScopes(prog, &errs)
 
@@ -1078,15 +1082,13 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		sig := st.funcs[n.Name]
 		if sig == nil {
-			if st.libraryMode {
-				// Implicit extern declaration (C89 style): assume int return, variadic.
-				sig = &FuncSig{Name: n.Name, ReturnType: TypeInt, IsExtern: true, IsVariadic: true, NoProto: true}
-				st.funcs[n.Name] = sig
-			} else {
-				*errs = append(*errs, fmt.Sprintf("undefined function '%s'", n.Name))
+			if !permissive {
+				*errs = append(*errs, fmt.Sprintf("implicit declaration of function '%s'", n.Name))
 				n.Type = TypeInt
 				return TypeInt
 			}
+			sig = &FuncSig{Name: n.Name, ReturnType: TypeInt, IsExtern: true, IsVariadic: true, NoProto: true}
+			st.funcs[n.Name] = sig
 		}
 		// Variadic and built-in functions skip strict arity check.
 		if !sig.IsVariadic && n.Name != "input" && n.Name != "output" &&

@@ -347,6 +347,7 @@ func main() {
 	muslMode := flag.Bool("musl", false, "link against musl: emit musl's _start shim and arch primitives instead of the picolibc runtime")
 	outFlag    := flag.String("o", "", "output file name (used with -c, -link, or -ar)")
 	noStdInc := flag.Bool("nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
+	flag.BoolVar(&permissive, "fpermissive", false, "accept calls of undeclared functions (C89)")
 	flag.BoolVar(&useLongDouble64, "mlong-double-64", false, "make long double the same as double (default: 16 bytes)")
 	var includePaths includeFlags
 	var defines defineFlags
@@ -367,6 +368,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\nflags:\n")
 		fmt.Fprintf(os.Stderr, "  -I <dir>          add include search path\n")
 		fmt.Fprintf(os.Stderr, "  -nostdinc         search only -I directories for headers\n")
+		fmt.Fprintf(os.Stderr, "  -fpermissive      accept calls of undeclared functions (C89)\n")
 		fmt.Fprintf(os.Stderr, "  -D NAME[=val]     define preprocessor macro\n")
 		fmt.Fprintf(os.Stderr, "  -L <dir>          add library search path\n")
 		fmt.Fprintf(os.Stderr, "  -l <name>         link against lib<name>.a\n")

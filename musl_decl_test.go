@@ -265,3 +265,20 @@ func TestStructAndVoidValues(t *testing.T) {
 	accepted = append(accepted, decls+"void k(void) { return f(); }", decls+"struct s k(void) { return v; }")
 	checkAccepted(t, accepted)
 }
+
+// TestImplicitFunctionDeclaration: C99 removed it. gcc -std=c99 -pedantic-errors
+// rejects these too.
+func TestImplicitFunctionDeclaration(t *testing.T) {
+	checkRejected(t, []rejectedProgram{
+		{"int g(void) { return undeclared(3); }", "implicit declaration of function 'undeclared'"},
+		{"int g(void) { return later(); } int later(void) { return 1; }", "implicit declaration of function 'later'"},
+	})
+	checkAccepted(t, []string{
+		"int later(); int g(void) { return later(3); }",
+		"int g(void) { int later(int); return later(3); }",
+		"int g(void) { char *p = __builtin_alloca(4); return __builtin_ffsl(8) + __builtin_ffs(p[0]); }",
+	})
+	permissive = true
+	defer func() { permissive = false }()
+	checkAccepted(t, []string{"int g(void) { return undeclared(3); }"})
+}

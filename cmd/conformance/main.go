@@ -395,7 +395,8 @@ func (cfg *config) runGaston(t testCase, dir string, ref outcome) result {
 	var objs []string
 	for i, src := range t.sources {
 		obj := filepath.Join(dir, fmt.Sprintf("t%d.o", i))
-		args := append([]string{"-c", "-o", obj}, cfg.headers...)
+		// Many torture tests are C89 and call undeclared functions.
+		args := append([]string{"-c", "-fpermissive", "-o", obj}, cfg.headers...)
 		args = append(args, "-I", filepath.Dir(src))
 		args = append(args, t.cflags...)
 		args = append(args, src)
