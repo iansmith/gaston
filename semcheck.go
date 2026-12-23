@@ -49,6 +49,16 @@ type symEntry struct {
 	isConstTarget bool     // true for const T *p — cannot store through the pointer
 }
 
+// setArray copies the array part of a declaration's type.
+func (e *symEntry) setArray(decl *Node) {
+	if decl.Type == TypeIntArray {
+		e.arrSize = decl.Val
+		e.elemType = decl.ElemType
+		e.elemPointee = decl.ElemPointee
+		e.innerDim = decl.Dim2
+	}
+}
+
 // charPtee is the canonical CType for a char pointee (shared singleton).
 var charPtee = leafCType(TypeChar)
 
@@ -56,39 +66,6 @@ var charPtee = leafCType(TypeChar)
 // string-literal char* nodes are interchangeable with TypePtr+TypeChar pointee
 // variables in type-compatibility checks. TypeIntArray decays to (TypePtr, ptee)
 // where ptee describes the element. All other types pass through unchanged.
-// isConstantScalar reports whether n is a compile-time constant suitable as a
-// global variable initializer: a numeric/float literal, or unary minus thereof.
-func isConstantScalar(n *Node) bool {
-	switch n.Kind {
-	case KindNum, KindFNum, KindCharLit:
-		return true
-	case KindStrLit:
-		return true
-	case KindVar:
-		// Enum constants and const globals are compile-time constants.
-		return true
-	case KindSizeof:
-		return true
-	case KindUnary:
-		return n.Op == "-" && len(n.Children) == 1 && isConstantScalar(n.Children[0])
-	case KindCast:
-		// (size_t)-1, (int)0, etc.
-		return len(n.Children) == 1 && isConstantScalar(n.Children[0])
-	case KindBinOp:
-		// Constant arithmetic: 128L * 1024L, 1 << 16, etc.
-		return len(n.Children) == 2 && isConstantScalar(n.Children[0]) && isConstantScalar(n.Children[1])
-	case KindTernary:
-		// Ternary with constant operands: cond ? a : b
-		return len(n.Children) == 3 && isConstantScalar(n.Children[0]) &&
-			isConstantScalar(n.Children[1]) && isConstantScalar(n.Children[2])
-	case KindAddrOf:
-		// &staticvar or &staticvar.field.field... is a link-time constant
-		// and valid as a global variable initializer (C99 §6.6).
-		return true
-	}
-	return false
-}
-
 func normalizePtrType(t TypeKind, ptee *CType) (TypeKind, *CType) {
 	if t == TypeCharPtr {
 		return TypePtr, charPtee
@@ -406,29 +383,12 @@ func semCheck(prog *Node, requireMain bool) error {
 				}
 				if err := st.declareGlobalFull(decl); err != nil {
 					errs = append(errs, err.Error())
-				} else if decl.Type == TypeIntArray {
-					// Infer array size from initializer when Val==0.
-					if decl.Val == 0 && len(decl.Children) > 0 {
-						switch decl.Children[0].Kind {
-						case KindInitList:
-							decl.Val = len(decl.Children[0].Children)
-						case KindStrLit:
-							decl.Val = len(decl.Children[0].Name) + 1 // include NUL
-						}
-					}
-					st.globals[decl.Name].arrSize = decl.Val
-					st.globals[decl.Name].elemType = decl.ElemType
-					st.globals[decl.Name].elemPointee = decl.ElemPointee
-					st.globals[decl.Name].innerDim = decl.Dim2
-				}
-				if len(decl.Children) > 0 {
-					init := decl.Children[0]
-					if init.Kind == KindInitList {
-						checkInitList(init, decl, st, &errs)
-					} else if !isConstantScalar(init) {
-						errs = append(errs, fmt.Sprintf("global '%s': initializer must be a constant", decl.Name))
-					} else if decl.Type == TypeIntArray && init.Kind != KindStrLit {
-						errs = append(errs, fmt.Sprintf("global array '%s' cannot have a scalar initializer", decl.Name))
+				} else {
+					e := st.globals[decl.Name]
+					e.setArray(decl)
+					if len(decl.Children) > 0 {
+						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
+						e.setArray(decl) // the initializer may complete the type
 					}
 				}
 			}
@@ -680,22 +640,15 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					*errs = append(*errs, err.Error())
 				}
 			} else if child.IsStatic {
-				// Static local: treat as global for type-checking purposes.
-				// Register in globals so lookups work; irgen will handle allocation.
+				// Static local: a global for type-checking purposes, visible
+				// under its (unique) local name. irgen allocates it.
 				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true,
 					structTag: child.StructTag, pointee: child.Pointee, isConstTarget: child.IsConstTarget}
-				if child.Type == TypeIntArray {
-					e.arrSize = child.Val
-					e.elemType = child.ElemType
-					e.elemPointee = child.ElemPointee
-					e.innerDim = child.Dim2
-				}
-				// Add to locals (shadows any global of same name within this function).
-				if st.locals != nil {
-					st.locals[child.Name] = e
-				}
+				e.setArray(child)
+				st.locals[child.Name] = e
 				if len(child.Children) > 0 {
-					checkExpr(child.Children[0], st, errs)
+					child.Init = planInit(child, child.Children[0], true, st, errs)
+					e.setArray(child)
 				}
 			} else {
 				if child.Type == TypeStruct {
@@ -705,20 +658,22 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				}
 				if err := st.declareLocalFull(child, false); err != nil {
 					*errs = append(*errs, err.Error())
-				} else if child.Type == TypeIntArray {
-					st.locals[child.Name].arrSize = child.Val
-					st.locals[child.Name].elemType = child.ElemType
-					st.locals[child.Name].elemPointee = child.ElemPointee
-					st.locals[child.Name].innerDim = child.Dim2
-				}
-				if len(child.Children) > 0 {
+				} else {
+					e := st.locals[child.Name]
+					e.setArray(child)
+					if len(child.Children) == 0 {
+						break
+					}
 					init := child.Children[0]
-					if init.Kind == KindInitList {
-						checkInitList(init, child, st, errs)
-					} else {
-						// For VLA: Children[0] is the size variable expression.
-						// For non-VLA: Children[0] is the initializer expression.
-						checkExpr(init, st, errs)
+					switch {
+					case child.IsVLA:
+						checkExpr(init, st, errs) // the size
+					case child.Type == TypeIntArray || child.Type == TypeStruct:
+						child.Init = planInit(child, init, false, st, errs)
+						e.setArray(child)
+					default:
+						child.Children[0] = scalarInit(init, errs)
+						checkExpr(child.Children[0], st, errs)
 					}
 				}
 			}
@@ -871,8 +826,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 					ep = structCType(child.StructTag)
 				}
 			}
-			if et == TypePtr {
-				n.Pointee = ptrCType(ep)
+			if isPtrType(et) {
+				n.Pointee = &CType{Kind: et, Pointee: ep}
 			} else if et == TypeStruct {
 				if ep != nil {
 					n.Pointee = ep
@@ -1025,10 +980,6 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			} else {
 				n.Type = TypeInt
 			}
-		} else if e.typ == TypeFuncPtr {
-			// An array of function pointers is declared as a bare TypeFuncPtr.
-			n.Type = TypeFuncPtr
-			n.Pointee = e.pointee
 		} else {
 			n.Type = TypeInt // TypeVoidPtr fallback
 		}
@@ -1051,10 +1002,6 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			}
 		case TypeCharPtr:
 			n.Type = TypeChar
-		case TypeFuncPtr:
-			// An array of function pointers is declared as a bare TypeFuncPtr.
-			n.Type = TypeFuncPtr
-			n.Pointee = base.Pointee
 		case TypeIntArray:
 			// Array indexing via field access or array expression: element type is base.ElemType.
 			et := base.ElemType
@@ -1484,26 +1431,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindCompoundLit:
 		// (Type){ init_list } — type already annotated by grammar action.
-		// Reuse checkInitList exactly as for a named local variable.
-		// Infer array size from init list when not explicit.
-		if n.Type == TypeIntArray && n.Val == 0 {
-			if len(n.Children) > 0 && n.Children[0].Kind == KindInitList {
-				n.Val = len(n.Children[0].Children)
-			}
-			if n.Val == 0 {
-				n.Val = 1
-			}
-		}
-		synthDecl := &Node{
-			Kind:      KindVarDecl,
-			Type:      n.Type,
-			Pointee:   n.Pointee,
-			StructTag: n.StructTag,
-			Val:       n.Val,
-			ElemType:  n.ElemType,
-		}
-		if len(n.Children) > 0 && n.Children[0].Kind == KindInitList {
-			checkInitList(n.Children[0], synthDecl, st, errs)
+		if n.Init == nil && len(n.Children) > 0 {
+			n.Init = planInit(n, n.Children[0], false, st, errs)
 		}
 		return n.Type
 
@@ -1757,144 +1686,4 @@ func setCallType(n *Node, fn *FuncType) TypeKind {
 	n.StructTag = fn.Ret.Tag
 	n.Pointee = fn.Ret.Pointee
 	return n.Type
-}
-
-// checkInitList type-checks a KindInitList node used to initialise decl.
-// For struct/union: resolves .field designators → sets entry.Val to byte offset.
-// For array: resolves [index] designators → sets entry.Val to element index.
-// Plain entries (Op=="") are assigned positions left-to-right.
-func checkInitList(list *Node, decl *Node, st *symTable, errs *[]string) {
-	switch decl.Type {
-	case TypeStruct:
-		sd, ok := st.structDefs[decl.StructTag]
-		if !ok {
-			*errs = append(*errs, fmt.Sprintf("struct '%s' not defined", decl.StructTag))
-			return
-		}
-		checkStructInitList(list, sd, st, errs)
-	case TypeIntArray:
-		checkArrayInitList(list, decl, st, errs)
-	default:
-		// Scalar with braces: {expr} — accept, check single plain entry.
-		if len(list.Children) == 1 && list.Children[0].Op == "" {
-			checkExpr(list.Children[0].Children[0], st, errs)
-			list.Children[0].Val = 0
-			list.Children[0].Type = decl.Type
-		} else {
-			*errs = append(*errs, "scalar initializer must have exactly one element")
-		}
-	}
-}
-
-// checkStructInitList resolves field designators and type-checks entries for a struct init list.
-func checkStructInitList(list *Node, sd *StructDef, st *symTable, errs *[]string) {
-	// Build a slice of "addressable" fields (skip anonymous wrapper members).
-	nonAnonFields := nonAnonFieldList(sd, st.structDefs)
-	cursor := 0
-
-	for _, entry := range list.Children {
-		switch entry.Op {
-		case ".":
-			f := sd.FindFieldDeep(entry.Name, st.structDefs)
-			if f == nil {
-				*errs = append(*errs, fmt.Sprintf("struct has no field '%s'", entry.Name))
-				entry.Val = 0
-				entry.Type = TypeInt
-			} else {
-				entry.Val = f.ByteOffset
-				entry.Type = f.Type
-				entry.StructTag = f.StructTag
-				// GAST-30: carry the field's element type too, for when the
-				// field is itself an array (f.Type == TypeIntArray) — irgen's
-				// nested-init recursion needs this to know the destination
-				// element type (e.g. to convert an int-literal element to
-				// float for a "float arr[N];" field).
-				entry.ElemType = f.ElemType
-				// advance cursor past this field
-				for i, nf := range nonAnonFields {
-					if nf.Name == f.Name && nf.ByteOffset == f.ByteOffset {
-						cursor = i + 1
-						break
-					}
-				}
-			}
-		case "":
-			if cursor < len(nonAnonFields) {
-				f := nonAnonFields[cursor]
-				entry.Val = f.ByteOffset
-				entry.Type = f.Type
-				entry.StructTag = f.StructTag
-				entry.ElemType = f.ElemType // GAST-30: see the "." branch above
-				cursor++
-			} else {
-				*errs = append(*errs, "too many initializer elements for struct")
-			}
-		default:
-			*errs = append(*errs, fmt.Sprintf("index designator '[%d]' used in struct initializer", entry.Val))
-		}
-		// Type-check the value.
-		if len(entry.Children) > 0 {
-			child := entry.Children[0]
-			if child.Kind == KindInitList {
-				// Nested struct init: synthesize a decl node.
-				synthDecl := &Node{Kind: KindVarDecl, Type: entry.Type, StructTag: entry.StructTag}
-				checkInitList(child, synthDecl, st, errs)
-			} else {
-				checkExpr(child, st, errs)
-			}
-		}
-	}
-}
-
-// nonAnonFieldList returns the named (non-anonymous) fields of a struct, in order,
-// including fields promoted from anonymous sub-structs (flattened).
-func nonAnonFieldList(sd *StructDef, structDefs map[string]*StructDef) []StructField {
-	var result []StructField
-	for _, f := range sd.Fields {
-		if f.Name != "" {
-			result = append(result, f)
-		} else if f.Type == TypeStruct && f.StructTag != "" && structDefs != nil {
-			// Anonymous member: flatten its fields (with absolute offsets).
-			if inner, ok := structDefs[f.StructTag]; ok {
-				for _, innerF := range nonAnonFieldList(inner, structDefs) {
-					copy := innerF
-					copy.ByteOffset = f.ByteOffset + innerF.ByteOffset
-					result = append(result, copy)
-				}
-			}
-		}
-	}
-	return result
-}
-
-// checkArrayInitList resolves index designators and type-checks entries for an array init list.
-func checkArrayInitList(list *Node, decl *Node, st *symTable, errs *[]string) {
-	arraySize := decl.Val
-	nextIdx := 0
-	for _, entry := range list.Children {
-		switch entry.Op {
-		case "[":
-			nextIdx = entry.Val
-		case "":
-			entry.Val = nextIdx
-		default:
-			*errs = append(*errs, fmt.Sprintf("field designator '.%s' used in array initializer", entry.Name))
-		}
-		if arraySize > 0 && nextIdx >= arraySize {
-			*errs = append(*errs, fmt.Sprintf("array index %d out of bounds (size %d)", nextIdx, arraySize))
-		}
-		entry.Val = nextIdx
-		entry.StructTag = decl.StructTag
-		nextIdx++
-		if len(entry.Children) > 0 {
-			child := entry.Children[0]
-			if child.Kind == KindInitList && decl.StructTag != "" {
-				// Array of structs: recurse into struct init.
-				synthDecl := &Node{Kind: KindVarDecl, Type: TypeStruct, StructTag: decl.StructTag}
-				checkInitList(child, synthDecl, st, errs)
-			} else {
-				checkExpr(child, st, errs)
-			}
-		}
-	}
 }

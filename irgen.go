@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"strings"
 )
 
@@ -29,6 +28,7 @@ type irGen struct {
 	loopStack       []loopLabels
 	currentFuncName string
 	staticLocals    map[string]string // local name → mangled global name
+	staticLits      map[*Node]string  // compound literals with static storage → global name
 }
 
 // localInfo tracks what we know about a local name during IR gen.
@@ -47,6 +47,7 @@ func newIRGen() *irGen {
 		funcNames:      make(map[string]bool),
 		variadicFuncs:  make(map[string]bool),
 		structRetFuncs: make(map[string]string),
+		staticLits:     make(map[*Node]string),
 	}
 }
 
@@ -125,123 +126,7 @@ func genIR(prog *Node) *IRProgram {
 				g.globals[decl.Name] = gbl
 				continue
 			}
-			isArr := decl.Type == TypeIntArray
-			isPtr := isPtrType(decl.Type)
-			isStruct := decl.Type == TypeStruct
-			sz := 1
-			if isArr {
-				sz = decl.Val
-				if decl.Dim2 > 0 {
-					sz = decl.Val * decl.Dim2
-				}
-			} else if isStruct {
-				if sd, ok := g.prog.StructDefs[decl.StructTag]; ok {
-					sz = (sd.SizeBytes(g.prog.StructDefs) + 7) / 8
-				}
-			} else if decl.Type == TypeLongDouble || decl.Type == TypeInt128 || decl.Type == TypeUint128 {
-				sz = 2 // 16-byte scalar footprint
-			}
-			// Natural alignment: _Alignas wins; otherwise 16-byte types need
-			// more than the default 8-byte slot alignment.
-			align := decl.Align
-			if align == 0 {
-				if a := alignofType(leafCType(decl.Type)); a > 8 {
-					align = a
-				}
-			}
-			gbl := &IRGlobal{
-				Name:        decl.Name,
-				IsArr:       isArr,
-				IsPtr:       isPtr,
-				IsStruct:    isStruct,
-				Pointee:     decl.Pointee,
-				StructTag:   decl.StructTag,
-				IsExtern:    decl.IsExtern,
-				IsStatic:    decl.IsStatic,
-				IsWeak:      decl.IsWeak,
-				SectionName: decl.SectionName,
-				Align:       align,
-				Size:        sz,
-				InnerDim:    decl.Dim2,
-			}
-			if !decl.IsExtern && len(decl.Children) > 0 {
-				init := decl.Children[0]
-				// FP-typed scalar global (GAST-27): an integer-valued initializer
-				// ("float g = 3;", or a negated/const-expr int like "double g = -3;")
-				// must still store the IEEE bit pattern of the converted value, not
-				// the raw integer — the HasInitVal/InitVal path below is for
-				// integer-typed globals only and would store the wrong bits.
-				fval, isFPInit := 0.0, false
-				if isFPType(decl.Type) {
-					fval, isFPInit = evalConstAsFloat64(init)
-				}
-				if isFPInit {
-					// GAST-28: always 8 bytes, even for TypeFloat. Every FP load/
-					// store this compiler emits (fpLoad/fpStore in elfgen.go) is an
-					// 8-byte D-register op regardless of declared width — "float"
-					// is stored as a double internally everywhere else (locals,
-					// params, array elements). A packed 4-byte IEEE754-single
-					// write here was the one inconsistent path: the 8-byte D-load
-					// that later reads this slot back reinterprets those 4 real
-					// bytes plus 4 bytes of zero padding as a double bit pattern,
-					// which is not the value 3.0 (or whatever was assigned).
-					buf := make([]byte, 8)
-					bits := math.Float64bits(fval)
-					for i := 0; i < 8; i++ {
-						buf[i] = byte(bits >> (uint(i) * 8))
-					}
-					gbl.InitData = buf
-				} else if init.Kind == KindNum {
-					gbl.HasInitVal = true
-					gbl.InitVal = init.Val
-				} else if init.Kind == KindFNum {
-					// Non-FP-typed global with a float-literal initializer (e.g.
-					// "int g = 3.5;"): truncate, matching C's implicit conversion.
-					gbl.HasInitVal = true
-					gbl.InitVal = int(init.FVal)
-				} else if v, ok := tryEvalConstInt(init); ok {
-					// Complex constant expression (e.g. (char*)(-1), 128*1024)
-					gbl.HasInitVal = true
-					gbl.InitVal = int(v)
-				} else if sym, addend, ok := tryEvalConstAddr(init, g.prog.StructDefs, g.funcNames); ok {
-					// Address constant (e.g. &some_global, function_name)
-					byteSize := 8 // pointer
-					buf := make([]byte, byteSize)
-					relocs := []InitReloc{{ByteOff: 0, Label: sym, Addend: addend}}
-					gbl.InitData = buf
-					gbl.InitRelocs = relocs
-				} else if init.Kind == KindStrLit {
-					// char array initialized from string literal.
-					// Copy bytes into InitData; NUL-terminate only if there is space.
-					content := []byte(init.Name)
-					byteSize := sz * 8
-					buf := make([]byte, byteSize)
-					copy(buf, content)
-					// NUL at len(content) is already zero (make zeroes)
-					gbl.InitData = buf
-				} else if init.Kind == KindInitList {
-					// Build a byte-buffer from constant-valued init entries.
-					byteSize := sz * 8
-					if decl.StructTag != "" {
-						if sd, ok := g.prog.StructDefs[decl.StructTag]; ok {
-							elemSz := sd.SizeBytes(g.prog.StructDefs)
-							if isArr {
-								byteSize = decl.Val * elemSz
-							} else {
-								byteSize = elemSz
-							}
-						}
-					}
-					buf := make([]byte, byteSize)
-					var relocs []InitReloc
-					buildInitDataBuf(buf, init, decl, g.prog.StructDefs,
-						0, g.prog, &relocs, g.funcNames)
-					gbl.InitData = buf
-					gbl.InitRelocs = relocs
-				}
-			}
-			g.prog.Globals = append(g.prog.Globals, *gbl)
-			g.globals[decl.Name] = gbl
+			g.addGlobal(decl, decl.Name)
 		}
 	}
 
@@ -413,6 +298,67 @@ func buildStructDefIR(n *Node, structDefs map[string]*StructDef) *StructDef {
 	return sd
 }
 
+// arrayWords returns the size of an array declaration in the units of
+// IRGlobal.Size and IRLocal.ArrSize: elements, which occupy at most 8 bytes
+// each, or 8-byte words for an array of structs.
+func (g *irGen) arrayWords(decl *Node) int {
+	n := decl.Val
+	if decl.Dim2 > 0 {
+		n *= decl.Dim2
+	}
+	if t := initTypeOf(decl); t.elem == TypeStruct {
+		stride, _ := initElemLayout(t.elem, t.tag, g.prog.StructDefs)
+		n = (n*stride + 7) / 8
+	}
+	return n
+}
+
+// addGlobal allocates the object declared by decl, a file-scope variable, a
+// static local or a static compound literal, under the given symbol name.
+func (g *irGen) addGlobal(decl *Node, name string) {
+	isArr := decl.Type == TypeIntArray
+	isPtr := isPtrType(decl.Type)
+	isStruct := decl.Type == TypeStruct
+	sz := 1
+	if isArr {
+		sz = g.arrayWords(decl)
+	} else if isStruct {
+		if sd, ok := g.prog.StructDefs[decl.StructTag]; ok {
+			sz = (sd.SizeBytes(g.prog.StructDefs) + 7) / 8
+		}
+	} else if decl.Type == TypeLongDouble || decl.Type == TypeInt128 || decl.Type == TypeUint128 {
+		sz = 2 // 16-byte scalar footprint
+	}
+	// Natural alignment: _Alignas wins; otherwise 16-byte types need
+	// more than the default 8-byte slot alignment.
+	align := decl.Align
+	if align == 0 {
+		if a := alignofType(leafCType(decl.Type)); a > 8 {
+			align = a
+		}
+	}
+	gbl := &IRGlobal{
+		Name:        name,
+		IsArr:       isArr,
+		IsPtr:       isPtr,
+		IsStruct:    isStruct,
+		Pointee:     decl.Pointee,
+		StructTag:   decl.StructTag,
+		IsExtern:    decl.IsExtern,
+		IsStatic:    decl.IsStatic,
+		IsWeak:      decl.IsWeak,
+		SectionName: decl.SectionName,
+		Align:       align,
+		Size:        sz,
+		InnerDim:    decl.Dim2,
+	}
+	if !decl.IsExtern && decl.Init != nil {
+		g.genInitData(gbl, decl.Init, sz*8)
+	}
+	g.prog.Globals = append(g.prog.Globals, *gbl)
+	g.globals[name] = gbl
+}
+
 func (g *irGen) genFunc(n *Node) {
 	g.fn = &IRFunc{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee,
 		ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, IsWeak: n.IsWeak, SectionName: n.SectionName}
@@ -494,30 +440,8 @@ func (g *irGen) genCompound(n *Node) {
 			if child.IsStatic {
 				mangledName := fmt.Sprintf("__static_%s_%s", g.currentFuncName, child.Name)
 				g.staticLocals[child.Name] = mangledName
-				g.locals[child.Name] = localInfo{isArray: child.Type == TypeIntArray, isStatic: true}
-				isArrS := child.Type == TypeIntArray
-				szS := 1
-				if isArrS {
-					szS = child.Val
-					if child.Dim2 > 0 {
-						szS = child.Val * child.Dim2
-					}
-				}
-				gblS := IRGlobal{
-					Name:     mangledName,
-					IsArr:    isArrS,
-					IsPtr:    isPtrType(child.Type),
-					Pointee:  child.Pointee,
-					Size:     szS,
-					InnerDim: child.Dim2,
-					IsStatic: true, // static local: internal linkage
-				}
-				if len(child.Children) > 0 && child.Children[0].Kind == KindNum {
-					gblS.HasInitVal = true
-					gblS.InitVal = child.Children[0].Val
-				}
-				g.prog.Globals = append(g.prog.Globals, gblS)
-				g.globals[mangledName] = &g.prog.Globals[len(g.prog.Globals)-1]
+				g.locals[child.Name] = localInfo{isArray: child.Type == TypeIntArray, isStatic: true, innerDim: child.Dim2}
+				g.addGlobal(child, mangledName)
 				continue
 			}
 			// long double locals: 16-byte aligned 16-byte slot; arithmetic uses low 64 bits.
@@ -552,10 +476,7 @@ func (g *irGen) genCompound(n *Node) {
 			isStruct := child.Type == TypeStruct
 			sz := 1
 			if isArr && !child.IsVLA {
-				sz = child.Val
-				if child.Dim2 > 0 {
-					sz = child.Val * child.Dim2
-				}
+				sz = g.arrayWords(child)
 			} else if isStruct {
 				if sd, ok := g.prog.StructDefs[child.StructTag]; ok {
 					sz = (sd.SizeBytes(g.prog.StructDefs) + 7) / 8
@@ -587,498 +508,30 @@ func (g *irGen) genCompound(n *Node) {
 					ElemType:  child.ElemType,
 					Align:     child.Align,
 				})
-				if len(child.Children) > 0 {
-					if child.Children[0].Kind == KindInitList {
-						// Brace-initializer: zero-fill then apply entries.
-						baseAddr := g.addrOf(child.Name)
-						ptrTmp := g.newTemp()
-						g.emit(Quad{Op: IRGetAddr, Dst: ptrTmp, Src1: baseAddr})
-						g.genInitList(child.Children[0], ptrTmp, sz*8, child)
-					} else if !isArr && !isStruct {
-						initVal := g.genExpr(child.Children[0])
-						dst := g.addrOf(child.Name)
-						if isFPType(child.Type) {
-							initVal = g.coerceToFP(initVal, child.Children[0].Type)
-							g.emit(Quad{Op: IRFCopy, Dst: dst, Src1: initVal})
-						} else {
-							g.emit(Quad{Op: IRCopy, Dst: dst, Src1: initVal})
-						}
+				switch {
+				case len(child.Children) == 0:
+				case isStruct && child.Children[0].Kind != KindInitList:
+					// Initialized from a struct value: the same as an assignment.
+					dst := &Node{Kind: KindVar, Name: child.Name, Type: TypeStruct, StructTag: child.StructTag}
+					g.genExpr(&Node{Kind: KindAssign, Type: TypeStruct, StructTag: child.StructTag,
+						Children: []*Node{dst, child.Children[0]}})
+				case child.Init != nil:
+					ptr := g.newTemp()
+					g.emit(Quad{Op: IRGetAddr, Dst: ptr, Src1: g.addrOf(child.Name)})
+					g.genInitPlan(child.Init, ptr)
+				default:
+					initVal := g.genExpr(child.Children[0])
+					dst := g.addrOf(child.Name)
+					if isFPType(child.Type) {
+						initVal = g.coerceToFP(initVal, child.Children[0].Type)
+						g.emit(Quad{Op: IRFCopy, Dst: dst, Src1: initVal})
+					} else {
+						g.emit(Quad{Op: IRCopy, Dst: dst, Src1: initVal})
 					}
 				}
 			}
 		} else {
 			g.genStmt(child)
-		}
-	}
-}
-
-// genInitList zero-fills the allocation and then applies each init entry.
-// basePtr is an IRAddr holding the base pointer (address value in a temp or global).
-// totalBytes is the total byte size of the allocation.
-// decl is the variable's declaration node (for type/tag info).
-func (g *irGen) genInitList(list *Node, basePtr IRAddr, totalBytes int, decl *Node) {
-	// Step 1: zero-fill using 8-byte IRFieldStore (TypeHint=TypeLong → MOVD = 8-byte store).
-	// IRFieldStore correctly loads the pointer value from basePtr, then stores at basePtr+offset.
-	zero := IRAddr{Kind: AddrConst, IVal: 0}
-	for off := 0; off+8 <= totalBytes; off += 8 {
-		offAddr := IRAddr{Kind: AddrConst, IVal: off}
-		g.emit(Quad{Op: IRFieldStore, Dst: basePtr, Src1: zero, Src2: offAddr, TypeHint: TypeLong})
-	}
-
-	// Step 2: store each designated entry over the zeros.
-	for _, entry := range list.Children {
-		g.genInitEntry(entry, basePtr, decl)
-	}
-}
-
-// genInitEntry stores one initializer entry at its designated position.
-// basePtr holds the base address (value loaded from a temp or global slot).
-func (g *irGen) genInitEntry(entry *Node, basePtr IRAddr, decl *Node) {
-	valNode := entry.Children[0]
-
-	if decl.Type == TypeIntArray {
-		// Array: entry.Val is element index; elements are stored at index*8 (LP64 stride).
-		byteOff := entry.Val * 8
-		offAddr := IRAddr{Kind: AddrConst, IVal: byteOff}
-
-		if valNode.Kind == KindInitList {
-			return // nested array-of-struct: not yet supported
-		}
-		val := g.genExpr(valNode)
-		if isFPType(decl.ElemType) {
-			val = g.coerceToFP(val, valNode.Type)
-			g.emit(Quad{Op: IRFFieldStore, Dst: basePtr, Src1: val, Src2: offAddr, TypeHint: decl.ElemType})
-		} else {
-			// Store as 8-byte word (matching normal array element stride).
-			g.emit(Quad{Op: IRFieldStore, Dst: basePtr, Src1: val, Src2: offAddr, TypeHint: TypeLong})
-		}
-		return
-	}
-
-	// Struct: entry.Val is byte offset (set by semcheck).
-	offAddr := IRAddr{Kind: AddrConst, IVal: entry.Val}
-
-	if valNode.Kind == KindInitList {
-		// Nested struct: compute innerPtr = basePtr + offset, then recurse.
-		innerPtr := g.newTemp()
-		// Load basePtr value into innerPtr, then add offset.
-		// Use IRFieldStore's Dst loading: we need to do pointer arithmetic.
-		// Emit: innerPtr = *basePtr-slot + offset via add.
-		// IRAdd does: Dst = Src1 + Src2 (integer add on register values).
-		// But we need to add to the pointer VALUE, not a frame offset.
-		// Emit a temp to hold the base address first, then add.
-		baseCopy := g.newTemp()
-		g.emit(Quad{Op: IRCopy, Dst: baseCopy, Src1: basePtr})
-		g.emit(Quad{Op: IRAdd, Dst: innerPtr,
-			Src1: baseCopy,
-			Src2: IRAddr{Kind: AddrConst, IVal: entry.Val}})
-		nestedSz := 8
-		if sd, ok := g.prog.StructDefs[entry.StructTag]; ok {
-			nestedSz = (sd.SizeBytes(g.prog.StructDefs) + 7) &^ 7
-			if nestedSz == 0 {
-				nestedSz = 8
-			}
-		}
-		// GAST-30: carry ElemType too — needed when the field is itself an
-		// array (entry.Type == TypeIntArray), so the recursive walk below
-		// knows the destination element type (e.g. TypeFloat) rather than
-		// defaulting to the zero value (TypeVoid, never FP).
-		synthDecl := &Node{Kind: KindVarDecl, Type: entry.Type, StructTag: entry.StructTag, ElemType: entry.ElemType}
-		g.genInitList(valNode, innerPtr, nestedSz, synthDecl)
-		return
-	}
-
-	val := g.genExpr(valNode)
-	if isFPType(entry.Type) {
-		val = g.coerceToFP(val, valNode.Type)
-		g.emit(Quad{Op: IRFFieldStore, Dst: basePtr, Src1: val, Src2: offAddr, TypeHint: entry.Type})
-	} else {
-		g.emit(Quad{Op: IRFieldStore, Dst: basePtr, Src1: val, Src2: offAddr, TypeHint: entry.Type})
-	}
-}
-
-// evalConstAsFloat64 attempts to evaluate a constant-expression AST node as a
-// float64, for FP-typed destinations whose initializer may be given as an
-// int-valued literal or expression rather than a float literal (GAST-27):
-// "float g = 3;", "double a[3] = {1,2,3};", "long double g = -9;". Handles
-// KindFNum (and its negation) directly; anything else is delegated to
-// tryEvalConstInt, which already covers plain int literals, negation, "~",
-// casts, and constant binary expressions. Shared by the global-scalar
-// initializer path and buildInitDataBuf's init-list element/field path —
-// keeping this logic in one place so a future constant-expression form only
-// needs to be taught to tryEvalConstInt to work in both.
-func evalConstAsFloat64(n *Node) (float64, bool) {
-	if n.Kind == KindFNum {
-		return n.FVal, true
-	}
-	if n.Kind == KindUnary && n.Op == "-" && len(n.Children) == 1 && n.Children[0].Kind == KindFNum {
-		return -n.Children[0].FVal, true
-	}
-	if v, ok := tryEvalConstInt(n); ok {
-		return float64(v), true
-	}
-	return 0, false
-}
-
-// tryEvalConstInt attempts to evaluate an AST node as a compile-time integer constant.
-func tryEvalConstInt(n *Node) (int64, bool) {
-	if n == nil {
-		return 0, false
-	}
-	switch n.Kind {
-	case KindNum:
-		return int64(n.Val), true
-	case KindCharLit:
-		return int64(n.Val), true
-	case KindUnary:
-		if n.Op == "-" && len(n.Children) == 1 {
-			v, ok := tryEvalConstInt(n.Children[0])
-			return -v, ok
-		}
-		if n.Op == "~" && len(n.Children) == 1 {
-			v, ok := tryEvalConstInt(n.Children[0])
-			return ^v, ok
-		}
-	case KindCast:
-		if len(n.Children) == 1 {
-			return tryEvalConstInt(n.Children[0])
-		}
-	case KindBinOp:
-		if len(n.Children) == 2 {
-			l, lok := tryEvalConstInt(n.Children[0])
-			r, rok := tryEvalConstInt(n.Children[1])
-			if lok && rok {
-				switch n.Op {
-				case "+":
-					return l + r, true
-				case "-":
-					return l - r, true
-				case "*":
-					return l * r, true
-				case "/":
-					if r != 0 {
-						return l / r, true
-					}
-				case "%":
-					if r != 0 {
-						return l % r, true
-					}
-				case "<<":
-					return l << uint(r), true
-				case ">>":
-					return l >> uint(r), true
-				case "&":
-					return l & r, true
-				case "|":
-					return l | r, true
-				case "^":
-					return l ^ r, true
-				}
-			}
-		}
-	}
-	return 0, false
-}
-
-// tryEvalConstAddr attempts to evaluate an AST node as a compile-time address
-// expression of the form "address_of(symbol) + constant_offset".
-// Returns (symbol_name, addend_in_bytes, true) on success.
-// Handles patterns like: &global, &global[i], (type*)&global[i] + offset,
-// (type*)((char*)&global[i] - N), and bare function names used as pointers.
-func tryEvalConstAddr(n *Node, structDefs map[string]*StructDef, funcNames map[string]bool) (string, int64, bool) {
-	if n == nil {
-		return "", 0, false
-	}
-	switch n.Kind {
-	case KindCast:
-		// Casts don't change the address, just pass through.
-		if len(n.Children) == 1 {
-			return tryEvalConstAddr(n.Children[0], structDefs, funcNames)
-		}
-
-	case KindAddrOf:
-		// &var, &var[index], or &var.field.field...
-		if len(n.Children) == 1 {
-			child := n.Children[0]
-			switch child.Kind {
-			case KindFieldAccess:
-				// &var.f1.f2.f3 — walk the dot chain to find base var + cumulative offset.
-				sym, off, ok := evalFieldChainOffset(child, structDefs)
-				if ok {
-					return sym, off, true
-				}
-			case KindVar:
-				return child.Name, 0, true
-			case KindArrayVar:
-				// &arr[i] where i is a constant
-				idx, ok := tryEvalConstInt(child.Children[0])
-				if ok {
-					elemSz := int64(8) // default pointer size
-					if child.Type == TypeStruct && child.StructTag != "" {
-						if sd, ok2 := structDefs[child.StructTag]; ok2 {
-							elemSz = int64(sd.SizeBytes(structDefs))
-						}
-					} else if child.Type == TypeInt || child.Type == TypeLong || child.Type == TypePtr {
-						elemSz = 8
-					} else if child.Type == TypeChar {
-						elemSz = 1
-					} else if child.Type == TypeShort {
-						elemSz = 2
-					} else if child.Type == TypeFloat {
-						elemSz = 4
-					} else if child.Type == TypeDouble {
-						elemSz = 8
-					}
-					return child.Name, idx * elemSz, true
-				}
-			case KindIndexExpr:
-				// &(base[idx]) — e.g. &(av_[2*(i)+2])
-				if len(child.Children) == 2 {
-					baseSym, baseAdd, baseOk := tryEvalConstAddr(child.Children[0], structDefs, funcNames)
-					if baseOk {
-						idx, idxOk := tryEvalConstInt(child.Children[1])
-						if idxOk {
-							// Element size: base is a pointer type, element size from pointee.
-							elemSz := int64(8) // default
-							return baseSym, baseAdd + idx*elemSz, true
-						}
-					}
-					// Also handle: base is a plain variable name
-					if child.Children[0].Kind == KindVar {
-						idx, idxOk := tryEvalConstInt(child.Children[1])
-						if idxOk {
-							elemSz := int64(8) // default pointer size for pointer arrays
-							return child.Children[0].Name, idx * elemSz, true
-						}
-					}
-				}
-			}
-		}
-
-	case KindVar:
-		// A bare variable name — could be a function pointer reference.
-		if funcNames[n.Name] {
-			return n.Name, 0, true
-		}
-
-	case KindBinOp:
-		// addr + const or addr - const (pointer arithmetic)
-		if len(n.Children) == 2 && (n.Op == "+" || n.Op == "-") {
-			// Try left=addr, right=const
-			sym, add, ok := tryEvalConstAddr(n.Children[0], structDefs, funcNames)
-			if ok {
-				cval, cok := tryEvalConstInt(n.Children[1])
-				if cok {
-					if n.Op == "-" {
-						cval = -cval
-					}
-					// If this is pointer arithmetic (not char*), scale by element size.
-					// For char* arithmetic, no scaling needed.
-					// We determine this from the left operand's type.
-					return sym, add + cval, true
-				}
-			}
-			// Try right=addr, left=const (for const + addr)
-			if n.Op == "+" {
-				sym, add, ok := tryEvalConstAddr(n.Children[1], structDefs, funcNames)
-				if ok {
-					cval, cok := tryEvalConstInt(n.Children[0])
-					if cok {
-						return sym, add + cval, true
-					}
-				}
-			}
-		}
-	}
-	return "", 0, false
-}
-
-// evalFieldChainOffset walks a chain of KindFieldAccess nodes (e.g. var.f1.f2.f3)
-// and returns (base_var_name, total_byte_offset, ok).
-func evalFieldChainOffset(n *Node, structDefs map[string]*StructDef) (string, int64, bool) {
-	// Collect the chain of field names from outermost to innermost.
-	var fields []string
-	cur := n
-	for cur.Kind == KindFieldAccess {
-		fields = append(fields, cur.Name) // field name is in n.Name
-		if len(cur.Children) == 0 {
-			return "", 0, false
-		}
-		cur = cur.Children[0] // walk to base
-	}
-	// cur should now be the base variable (KindVar).
-	if cur.Kind != KindVar {
-		return "", 0, false
-	}
-	baseName := cur.Name
-	baseTag := cur.StructTag
-	if baseTag == "" {
-		return "", 0, false
-	}
-
-	// Walk fields in reverse (innermost first, since we collected outermost first).
-	var totalOff int64
-	tag := baseTag
-	for i := len(fields) - 1; i >= 0; i-- {
-		sd, ok := structDefs[tag]
-		if !ok {
-			return "", 0, false
-		}
-		f := sd.FindFieldDeep(fields[i], structDefs)
-		if f == nil {
-			return "", 0, false
-		}
-		totalOff += int64(f.ByteOffset)
-		// Next level: the field's struct tag (for chained access).
-		tag = f.StructTag
-	}
-	return baseName, totalOff, true
-}
-
-// buildInitDataBuf fills buf with the constant values from a KindInitList node.
-// Used for global variable initializers where all values must be compile-time constants.
-// baseOff is the byte offset of buf[0] within the top-level global (used for relocs).
-// String literal pointers are recorded as InitRelocs and the string content is
-// appended to prog.StrLits.
-func buildInitDataBuf(buf []byte, list *Node, decl *Node, structDefs map[string]*StructDef,
-	baseOff int, prog *IRProgram, relocs *[]InitReloc, funcNames map[string]bool) {
-	for _, entry := range list.Children {
-		valNode := entry.Children[0]
-		byteOff := 0
-
-		if decl.Type == TypeIntArray {
-			// Array: entry.Val is element index.
-			elemSz := 8 // default LP64 element size
-			if entry.StructTag != "" {
-				if sd, ok := structDefs[entry.StructTag]; ok {
-					elemSz = sd.SizeBytes(structDefs)
-				}
-			}
-			byteOff = entry.Val * elemSz
-		} else {
-			// Struct: entry.Val is already byte offset (set by semcheck).
-			byteOff = entry.Val
-		}
-
-		if valNode.Kind == KindInitList {
-			// Nested struct: recurse with a synthetic decl.
-			// GAST-30: carry ElemType too — needed when the field is itself an
-			// array (entry.Type == TypeIntArray), so the recursive walk below
-			// knows the destination element type (e.g. TypeFloat) rather than
-			// defaulting to the zero value (TypeVoid, never FP).
-			synthDecl := &Node{Kind: KindVarDecl, Type: entry.Type, StructTag: entry.StructTag, ElemType: entry.ElemType}
-			if byteOff < len(buf) {
-				subBuf := buf[byteOff:]
-				buildInitDataBuf(subBuf, valNode, synthDecl, structDefs,
-					baseOff+byteOff, prog, relocs, funcNames)
-			}
-			continue
-		}
-
-		// Destination type for this entry, to decide whether an integer-literal
-		// value must be converted to the destination's IEEE bit pattern
-		// (GAST-27): struct fields carry it on entry.Type (set by
-		// checkStructInitList); array elements don't (checkArrayInitList never
-		// sets entry.Type) — decl.ElemType carries it instead.
-		destType := entry.Type
-		if decl.Type == TypeIntArray {
-			destType = decl.ElemType
-		}
-		destIsFP := isFPType(destType)
-
-		// Extract constant value.
-		var ival int64
-		var fval float64
-		isFP := false
-		isStr := false
-		switch valNode.Kind {
-		case KindNum:
-			if destIsFP {
-				fval, isFP = evalConstAsFloat64(valNode)
-			} else {
-				ival = int64(valNode.Val)
-			}
-		case KindFNum:
-			fval = valNode.FVal
-			isFP = true
-		case KindUnary:
-			if valNode.Op == "-" && valNode.Children[0].Kind == KindNum {
-				if destIsFP {
-					fval, isFP = evalConstAsFloat64(valNode)
-				} else {
-					ival = -int64(valNode.Children[0].Val)
-				}
-			} else if valNode.Op == "-" && valNode.Children[0].Kind == KindFNum {
-				fval = -valNode.Children[0].FVal
-				isFP = true
-			}
-		case KindCharLit:
-			if destIsFP {
-				fval, isFP = float64(valNode.Val), true
-			} else {
-				ival = int64(valNode.Val)
-			}
-		case KindStrLit:
-			// String literal pointer: create a string constant and record a reloc.
-			label := fmt.Sprintf("str%d", len(prog.StrLits))
-			prog.StrLits = append(prog.StrLits, IRStrLit{Label: label, Content: valNode.Name})
-			*relocs = append(*relocs, InitReloc{ByteOff: baseOff + byteOff, Label: label})
-			isStr = true
-		default:
-			// Try to evaluate as a compile-time address expression (e.g. &global, &arr[i], func_ptr).
-			sym, addend, ok := tryEvalConstAddr(valNode, structDefs, funcNames)
-			if ok {
-				*relocs = append(*relocs, InitReloc{ByteOff: baseOff + byteOff, Label: sym, Addend: addend})
-				isStr = true // skip byte-buffer write; address stored via reloc
-			} else if destIsFP {
-				if fv, ok2 := evalConstAsFloat64(valNode); ok2 {
-					fval, isFP = fv, true
-				} else {
-					continue // non-constant; semcheck should have caught this
-				}
-			} else {
-				// Also try evaluating as a compile-time integer constant (e.g. (char*)(-1)).
-				if ival2, ok2 := tryEvalConstInt(valNode); ok2 {
-					ival = ival2
-				} else {
-					continue // non-constant; semcheck should have caught this
-				}
-			}
-		}
-
-		if isStr {
-			continue // address stored via reloc, not in byte buffer
-		}
-
-		// Determine store size from field type.
-		storeSz := 8
-		if decl.Type != TypeIntArray {
-			storeSz, _ = fieldSizeAlign(entry.Type, entry.StructTag, structDefs)
-		}
-
-		if byteOff+storeSz > len(buf) {
-			continue // out of bounds (shouldn't happen after semcheck)
-		}
-
-		if isFP {
-			// float or double: write IEEE bits.
-			if storeSz == 4 {
-				bits := math.Float32bits(float32(fval))
-				buf[byteOff+0] = byte(bits)
-				buf[byteOff+1] = byte(bits >> 8)
-				buf[byteOff+2] = byte(bits >> 16)
-				buf[byteOff+3] = byte(bits >> 24)
-			} else {
-				bits := math.Float64bits(fval)
-				for i := 0; i < 8; i++ {
-					buf[byteOff+i] = byte(bits >> (uint(i) * 8))
-				}
-			}
-		} else {
-			// Integer: write little-endian.
-			for i := 0; i < storeSz; i++ {
-				buf[byteOff+i] = byte(ival >> (uint(i) * 8))
-			}
 		}
 	}
 }
@@ -1708,26 +1161,7 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 			}
 			sf := g.lookupStructField(lhs)
 			if sf != nil && sf.IsBitField {
-				// Read-modify-write for bit-field store.
-				word := g.newTemp()
-				g.emit(Quad{Op: IRFieldLoad, Dst: word, Src1: ptr, Src2: offAddr, TypeHint: TypeInt})
-				mask := (1 << sf.BitWidth) - 1
-				clearMask := ^(mask << sf.BitOffset)
-				cleared := g.newTemp()
-				g.emit(Quad{Op: IRBitAnd, Dst: cleared, Src1: word,
-					Src2: IRAddr{Kind: AddrConst, IVal: clearMask}})
-				valMasked := g.newTemp()
-				g.emit(Quad{Op: IRBitAnd, Dst: valMasked, Src1: rhs,
-					Src2: IRAddr{Kind: AddrConst, IVal: mask}})
-				shifted := valMasked
-				if sf.BitOffset > 0 {
-					shifted = g.newTemp()
-					g.emit(Quad{Op: IRShl, Dst: shifted, Src1: valMasked,
-						Src2: IRAddr{Kind: AddrConst, IVal: sf.BitOffset}})
-				}
-				merged := g.newTemp()
-				g.emit(Quad{Op: IRBitOr, Dst: merged, Src1: cleared, Src2: shifted})
-				g.emit(Quad{Op: IRFieldStore, Dst: ptr, Src1: merged, Src2: offAddr, TypeHint: TypeInt})
+				g.genBitFieldStore(ptr, offAddr, sf.BitOffset, sf.BitWidth, rhs)
 				return rhs
 			}
 			if isFPType(lhsType) {
@@ -2024,6 +1458,14 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 		return dst
 
 	case KindCall:
+		if tag, ok := g.structRetFuncs[n.Name]; ok {
+			// A struct value is represented by the address of a temporary.
+			slot := g.allocStructSlot(tag)
+			g.genStructCallInto(n, slot, tag)
+			ptr := g.newTemp()
+			g.emit(Quad{Op: IRGetAddr, Dst: ptr, Src1: slot})
+			return ptr
+		}
 		return g.genCall(n)
 
 	case KindFuncPtrCall:
@@ -2742,10 +2184,7 @@ func (g *irGen) genCompoundLit(n *Node) IRAddr {
 			sz = (sd.SizeBytes(g.prog.StructDefs) + 7) / 8
 		}
 	} else if isArr {
-		sz = n.Val
-		if sz == 0 {
-			sz = 1
-		}
+		sz = g.arrayWords(n)
 	}
 
 	// Register the anonymous local so buildFrame allocates stack space.
@@ -2761,14 +2200,17 @@ func (g *irGen) genCompoundLit(n *Node) IRAddr {
 	})
 	g.locals[name] = localInfo{isArray: isArr || isStruct, arrSize: sz}
 
-	// Obtain a pointer to the slot via IRGetAddr.
+	// Obtain a pointer to the slot.
 	baseAddr := g.addrOf(name) // AddrLocal
 	ptrTmp := g.newTemp()
-	g.emit(Quad{Op: IRGetAddr, Dst: ptrTmp, Src1: baseAddr})
+	op := IRGetAddr
+	if !isArr && !isStruct {
+		op = IRAddrOf
+	}
+	g.emit(Quad{Op: op, Dst: ptrTmp, Src1: baseAddr})
 
-	// Zero-fill + apply init entries.
-	if len(n.Children) > 0 && n.Children[0].Kind == KindInitList {
-		g.genInitList(n.Children[0], ptrTmp, sz*8, n)
+	if n.Init != nil {
+		g.genInitPlan(n.Init, ptrTmp)
 	}
 
 	if isStruct || isArr {
@@ -2814,6 +2256,27 @@ func (g *irGen) genStmtExpr(n *Node) IRAddr {
 	// Last child is not a value-producing expression statement (e.g. an if/while).
 	g.genStmt(last)
 	return IRAddr{Kind: AddrConst, IVal: 0}
+}
+
+// genBitFieldStore replaces width bits at bit position pos of the storage word
+// at ptr+off with the low bits of val.
+func (g *irGen) genBitFieldStore(ptr, off IRAddr, pos, width int, val IRAddr) {
+	word := g.newTemp()
+	g.emit(Quad{Op: IRFieldLoad, Dst: word, Src1: ptr, Src2: off, TypeHint: TypeInt})
+	mask := (1 << width) - 1
+	cleared := g.newTemp()
+	g.emit(Quad{Op: IRBitAnd, Dst: cleared, Src1: word,
+		Src2: IRAddr{Kind: AddrConst, IVal: ^(mask << pos)}})
+	shifted := g.newTemp()
+	g.emit(Quad{Op: IRBitAnd, Dst: shifted, Src1: val, Src2: IRAddr{Kind: AddrConst, IVal: mask}})
+	if pos > 0 {
+		masked := shifted
+		shifted = g.newTemp()
+		g.emit(Quad{Op: IRShl, Dst: shifted, Src1: masked, Src2: IRAddr{Kind: AddrConst, IVal: pos}})
+	}
+	merged := g.newTemp()
+	g.emit(Quad{Op: IRBitOr, Dst: merged, Src1: cleared, Src2: shifted})
+	g.emit(Quad{Op: IRFieldStore, Dst: ptr, Src1: merged, Src2: off, TypeHint: TypeInt})
 }
 
 // genFuncPtrCall generates IR for a function-pointer call: (*fp)(args...).

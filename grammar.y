@@ -206,13 +206,6 @@ declaration
 		{ n := applyDeclToFunNode($1, $2.Name, $2.PtrChain, $2.Params, nil); n.AliasTarget = $3; $$ = []*Node{n} }
 	| declaration_specifiers gd_init_declarator_list ATTR_ALIAS ';'
 		{ nodes := buildDeclNodes($1, $2, yylex.(*lexer)); for _, n := range nodes { n.AliasTarget = $3 }; $$ = nodes }
-	/* ── Array of function pointers: extern T (*name[])(...); — e.g. __fini_array_start ── */
-	| declaration_specifiers '(' '*' ID '[' ']' ')' '(' fp_param_types ')' ';'
-		{ n := &Node{Kind: KindVarDecl, Name: $4, Type: TypePtr, IsExtern: true}
-		  n.Pointee = funcPtrCType($1.BaseType, $9); $$ = []*Node{n} }
-	| declaration_specifiers '(' '*' ID '[' ']' ')' '(' fp_param_types ')' ATTR_WEAK ';'
-		{ n := &Node{Kind: KindVarDecl, Name: $4, Type: TypePtr, IsExtern: true, IsWeak: true}
-		  n.Pointee = funcPtrCType($1.BaseType, $9); $$ = []*Node{n} }
 	;
 
 /* extern_declaration removed — forward declarations handled inline in declaration/block_item_list,
@@ -238,17 +231,13 @@ init_entry
 	| '.' ID '=' assign_expr
 		{ $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{$4}} }
 	| '.' ID '.' ID '=' assign_expr
-		/* Nested designator: .outer.inner = val — desugar to .outer = { .inner = val } */
-		{ inner := &Node{Kind: KindInitEntry, Op: ".", Name: $4, Children: []*Node{$6}}
-		  innerList := &Node{Kind: KindInitList, Children: []*Node{inner}}
-		  $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{innerList}} }
+		/* Designator list: .outer.inner = val */
+		{ $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{
+		      {Kind: KindInitEntry, Op: ".", Name: $4, Children: []*Node{$6}}}} }
 	| '.' ID '.' ID '.' ID '=' assign_expr
-		/* Three-level nested designator: .a.b.c = val */
-		{ innermost := &Node{Kind: KindInitEntry, Op: ".", Name: $6, Children: []*Node{$8}}
-		  mid := &Node{Kind: KindInitEntry, Op: ".", Name: $4, Children: []*Node{
-		      {Kind: KindInitList, Children: []*Node{innermost}}}}
-		  outerList := &Node{Kind: KindInitList, Children: []*Node{mid}}
-		  $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{outerList}} }
+		{ $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{
+		      {Kind: KindInitEntry, Op: ".", Name: $4, Children: []*Node{
+		          {Kind: KindInitEntry, Op: ".", Name: $6, Children: []*Node{$8}}}}}} }
 	| '.' ID '=' '{' init_list '}'
 		{ $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{
 		      {Kind: KindInitList, Children: $5}}} }
@@ -1606,7 +1595,7 @@ field
 	| CONST type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'
 		{ $$ = []*Node{funcPtrNode(KindVarDecl, $6, ptrCType($2), $9)} }
 	| type_specifier '(' '*' ID '[' const_int_expr ']' ')' '(' fp_param_types ')' ';'
-		{ $$ = []*Node{funcPtrNode(KindVarDecl, $4, $1, $10)} }
+		{ $$ = []*Node{funcPtrArrayNode(KindVarDecl, $4, $6, funcTypeCType($1, $10))} }
 	| STRUCT ID '*' ID ';'
 		{ n := &Node{Kind: KindVarDecl, Type: TypePtr, Name: $4}; n.Pointee = structCType($2); $$ = []*Node{n} }
 	| STRUCT ID '*' ID ',' ptr_id_list ';'
@@ -2014,9 +2003,11 @@ gd_declarator
 	| '(' '*' '(' '*' ID ')' '(' params ')' ')' '(' fp_param_types ')'
 		{ $$ = &Declarator{Name: $5, IsFuncPtr: true, FnParams: $8, FnRetFn: true, FnRetParams: $12} }
 	| '(' '*' ID '[' const_int_expr ']' ')' '(' fp_param_types ')'
-		{ $$ = &Declarator{Name: $3, IsFuncPtr: true, FnParams: $9} }
+		{ $$ = &Declarator{Name: $3, IsFuncPtr: true, IsArray: true, ArraySize: $5, FnParams: $9} }
+	| '(' '*' ID '[' ']' ')' '(' fp_param_types ')'
+		{ $$ = &Declarator{Name: $3, IsFuncPtr: true, IsArray: true, ArraySize: -1, FnParams: $8} }
 	| '(' '*' '(' ID '[' const_int_expr ']' ')' ')' '(' fp_param_types ')'
-		{ $$ = &Declarator{Name: $4, IsFuncPtr: true, FnParams: $11} }
+		{ $$ = &Declarator{Name: $4, IsFuncPtr: true, IsArray: true, ArraySize: $6, FnParams: $11} }
 	| ID '[' ID ']'
 		{ $$ = &Declarator{Name: $1, IsArray: true, IsVLA: true, ArraySize: 0,
 		    VLAExpr: &Node{Kind: KindVar, Name: $3}} }
