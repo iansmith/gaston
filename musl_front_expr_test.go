@@ -60,6 +60,8 @@ var muslFrontExprRunTests = []string{
 	"expr_precedence",
 	"expr_addrof_2d",
 	"block_scope",
+	"init_local",
+	"init_address",
 }
 
 func TestMuslFrontExprRun(t *testing.T) {
@@ -101,6 +103,9 @@ func TestMuslFrontExprErrors(t *testing.T) {
 		want []string
 	}{
 		{"block_scope_err", []string{"redeclaration of 'a'", "undefined variable 'inner'"}},
+		{"init_err", []string{"'not_const': initializer must be a constant", "too long for an array of 2",
+			"too many initializer elements for array", "no field 'b'", "exactly one element",
+			"'s': initializer must be a constant", "array index 2 out of bounds"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -37,10 +37,10 @@ const (
 //   - Kind == TypePtr, Pointee = next level for double/triple pointer chains
 //   - Kind == TypeVoid for void*
 type CType struct {
-	Kind       TypeKind // pointee kind
-	Tag        string   // struct/union name (non-empty when Kind == TypeStruct)
-	Pointee    *CType   // non-nil when Kind == TypePtr (double/triple pointer chain)
-	IsFuncType bool     // true for function-type typedefs (typedef int f(params)), not pointer-to-function
+	Kind       TypeKind  // pointee kind
+	Tag        string    // struct/union name (non-empty when Kind == TypeStruct)
+	Pointee    *CType    // non-nil when Kind == TypePtr (double/triple pointer chain)
+	IsFuncType bool      // true for function-type typedefs (typedef int f(params)), not pointer-to-function
 	Fn         *FuncType // the signature, when IsFuncType (see functype.go)
 	TypeofExpr *Node     // the operand, when Kind == TypeTypeof; resolved by semcheck
 }
@@ -283,8 +283,9 @@ const (
 
 	// Initializer lists (C99 §6.7.8 designated initializers).
 	KindInitList  // { entry, entry, ... } — Children = KindInitEntry nodes in source order
-	KindInitEntry // one initializer entry: Op="" plain, Op="." field designator, Op="[" index designator
-	// Name = field name when Op=="."; Val = index when Op=="["; Val = byte offset (set by semcheck)
+	KindInitEntry // one initializer entry: Op="" plain, Op="." field designator, Op="[" index designator;
+	// in a designator list like ".a.b[2]" each entry's child is the next one.
+	// Name = field name when Op=="."; Val = index when Op=="["
 	// Children[0] = value expression or nested KindInitList
 
 	// KindCompoundLit: (Type){ init_list } — anonymous temporary with init list (C99 §6.5.2.5).
@@ -362,7 +363,6 @@ func makePtrFields(pointee *CType, names []*Node) []*Node {
 	}
 	return out
 }
-
 
 // anonStructTag registers a fresh anonymous struct/union definition with the
 // given fields and returns its generated tag, for use by anonymous
@@ -462,23 +462,24 @@ type Node struct {
 	StructTag     string   // for TypeStruct: the struct type name; for TypePtr-to-struct nodes: propagated from Pointee.Tag
 	Children      []*Node
 	Line          int
-	IsConst       bool     // true for KindVarDecl declared with const
-	IsExtern      bool     // true for extern declarations (var or fun)
-	IsVLA         bool     // true for variable-length array: type ID '[' ID ']'
-	IsUnion       bool     // true for KindStructDef that is a union (all fields at offset 0)
-	IsPacked      bool     // true for KindStructDef with __attribute__((packed))
-	IsConstTarget bool     // true for pointer declared as const T *p (cannot store through)
-	IsStatic      bool     // true for static storage class (local: persistent, global: internal linkage)
-	IsWeak        bool     // true for __attribute__((weak)) functions/globals
-	AliasTarget   string   // non-empty for __attribute__((alias("target"))): the target symbol name
-	SectionName   string   // non-empty for __attribute__((section("name"))): the target ELF section
-	Align         int      // non-zero for _Alignas(N): required alignment in bytes
-	ElemType      TypeKind // for TypeIntArray: element type; TypePtr when array-of-pointers
-	ElemPointee   *CType   // for TypeIntArray with ElemType==TypePtr: the pointer's pointee CType
-	Dim2          int      // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
-	BitWidth      int      // bit width for struct bit-field members (0 for normal fields)
+	IsConst       bool      // true for KindVarDecl declared with const
+	IsExtern      bool      // true for extern declarations (var or fun)
+	IsVLA         bool      // true for variable-length array: type ID '[' ID ']'
+	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
+	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
+	IsConstTarget bool      // true for pointer declared as const T *p (cannot store through)
+	IsStatic      bool      // true for static storage class (local: persistent, global: internal linkage)
+	IsWeak        bool      // true for __attribute__((weak)) functions/globals
+	AliasTarget   string    // non-empty for __attribute__((alias("target"))): the target symbol name
+	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
+	Align         int       // non-zero for _Alignas(N): required alignment in bytes
+	ElemType      TypeKind  // for TypeIntArray: element type; TypePtr when array-of-pointers
+	ElemPointee   *CType    // for TypeIntArray with ElemType==TypePtr: the pointer's pointee CType
+	Dim2          int       // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
+	BitWidth      int       // bit width for struct bit-field members (0 for normal fields)
 	Callee        *FuncType // for call nodes: the callee's signature (nil when unknown); set by semcheck
-	TypeofExpr    *Node    // non-nil when the declared type involves typeof(expr): the operand
+	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
+	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
 }
 
 // StructField is one field in a struct definition (or union).
@@ -651,20 +652,20 @@ type DeclSpec struct {
 
 // Declarator describes a single declarator: name, pointer chain, array dims, etc.
 type Declarator struct {
-	Name       string // "" for abstract declarators (unnamed params)
-	PtrChain   *CType // pointer chain (nil=no pointers, ptrCType(nil)=single *, etc.)
-	IsConstPtr bool   // T * const p — the pointer itself is const
-	IsArray    bool
-	ArraySize  int // dimension; -1 for unsized [], 0 for VLA
-	Dim2       int // inner dimension for 2D arrays
-	IsVLA      bool
-	VLAExpr    *Node // VLA size expression (non-nil when IsVLA)
-	IsFuncPtr  bool  // (*name)(params) function pointer declarator
+	Name        string // "" for abstract declarators (unnamed params)
+	PtrChain    *CType // pointer chain (nil=no pointers, ptrCType(nil)=single *, etc.)
+	IsConstPtr  bool   // T * const p — the pointer itself is const
+	IsArray     bool
+	ArraySize   int // dimension; -1 for unsized [], 0 for VLA
+	Dim2        int // inner dimension for 2D arrays
+	IsVLA       bool
+	VLAExpr     *Node   // VLA size expression (non-nil when IsVLA)
+	IsFuncPtr   bool    // (*name)(params) function pointer declarator
 	FnParams    []*Node // parameters of the pointed-to function, when IsFuncPtr
 	FnPtrPtr    bool    // (**name)(params): pointer to pointer to function
 	FnRetFn     bool    // (*(*name)(params))(params2): the function returns a function pointer
 	FnRetParams []*Node // params2, when FnRetFn
-	Init       *Node // initializer: expression, KindInitList, or KindStrLit
+	Init        *Node   // initializer: expression, KindInitList, or KindStrLit
 }
 
 // FunDeclarator describes a function declarator: name, optional pointer return,
@@ -734,6 +735,19 @@ func applyDeclToVarNode(ds *DeclSpec, d *Declarator) *Node {
 	hasPtr := d.PtrChain != nil
 
 	switch {
+	case d.IsFuncPtr && d.IsArray:
+		// Array of function pointers: T (*name[N])(params)
+		_, fn := d.funcPtrType(ds)
+		size := d.ArraySize
+		if size == -1 && d.Init != nil {
+			size = 0 // inferred from the initializer
+		}
+		arr := funcPtrArrayNode(n.Kind, n.Name, size, fn)
+		n.Type, n.Val, n.ElemType, n.ElemPointee = arr.Type, arr.Val, arr.ElemType, arr.ElemPointee
+		if d.Init != nil {
+			n.Children = []*Node{d.Init}
+		}
+
 	case d.IsFuncPtr:
 		n.Type, n.Pointee = d.funcPtrType(ds)
 		if d.Init != nil {
@@ -814,6 +828,11 @@ func applyDeclToParamNode(ds *DeclSpec, d *Declarator) *Node {
 	hasPtr := d.PtrChain != nil
 
 	switch {
+	case d.IsFuncPtr && d.IsArray:
+		_, fn := d.funcPtrType(ds)
+		arr := funcPtrArrayNode(n.Kind, n.Name, d.ArraySize, fn)
+		n.Type, n.Val, n.ElemType, n.ElemPointee = arr.Type, arr.Val, arr.ElemType, arr.ElemPointee
+
 	case d.IsFuncPtr:
 		n.Type, n.Pointee = d.funcPtrType(ds)
 
