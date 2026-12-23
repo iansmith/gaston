@@ -16,7 +16,18 @@ The run builds gaston and a fresh picolibc archive (`build/conformance/`), then
 writes `results.txt` and `details.tsv` (the reason for every non-PASS) there.
 It does nothing under `go test ./...`.
 
-To refresh the committed baseline, or to see what changed since it:
+After a compiler change, see what moved:
+
+```sh
+go run ./cmd/conformance -diff
+```
+
+It prints the tests that got better, those that got worse (passed in
+`results.txt` and do not now, or are missing from a whole run) and those that
+changed class otherwise, and exits 1 if any got worse. With `-run`, only the
+selected tests are compared.
+
+To refresh the committed baseline:
 
 ```sh
 go run ./cmd/conformance -o third-party/conformance/results.txt
@@ -30,7 +41,7 @@ git diff third-party/conformance/results.txt
 | `-no-build` | reuse the previous gaston and archive |
 | `-j N`, `-timeout D` | parallelism (default: cores) and run timeout (10s) |
 | `-headers builtin` | gaston's own built-in headers instead of picolibc's |
-| `-shim FILE.c` | triage only, see below |
+| `-diff` | compare with the tracked `results.txt`; exit 1 if any test got worse |
 
 Do not run two instances in one checkout: both rebuild `build/picolibc-ws`.
 
@@ -59,19 +70,5 @@ GCC-specific helper files and check GCC's builtin expansion.
 - `skip-feature.txt` turns a non-PASS into `SKIP-FEATURE`, with a reason per test.
 
 `SKIP-REF` reasons are in `details.tsv`.
-
-## Triage shim
-
-Two library/linker gaps (no `_exit` in the archive; `__builtin_abort` and
-friends left as ordinary calls) stop about 700 programs before they test
-anything. `-shim third-party/conformance/triage-shim.c` supplies both, so the
-failures behind them show:
-
-```sh
-go run ./cmd/conformance -shim third-party/conformance/triage-shim.c
-```
-
-`results.txt` is always generated without it. Once the gaps are fixed on master,
-delete the shim.
 
 See `TRIAGE.md` for the failure groups.
