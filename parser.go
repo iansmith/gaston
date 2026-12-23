@@ -1086,7 +1086,7 @@ yydefault:
 		yyDollar = yyS[yypt-2 : yypt+1]
 //line grammar.y:110
 		{
-			yyVAL.nodes = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yyDollar[1].fhead.endFunction(yyDollar[2].node)))
+			yyVAL.nodes = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction(yyDollar[1].fhead, yyDollar[2].node)))
 		}
 	case 6:
 		yyDollar = yyS[yypt-5 : yypt+1]

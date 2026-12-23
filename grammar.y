@@ -107,7 +107,7 @@ declaration_list
 external_declaration
 	: declaration              { $$ = yylex.(*lexer).withPending($1) }
 	| function_head compound_stmt
-		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs($1.endFunction($2))) }
+		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $2))) }
 	/* GCC global inline assembly: __asm(...); or bare __asm__; — parse and discard */
 	| ASM_KW '(' args ')' ';'  { $$ = nil }
 	| ASM_KW ';'               { $$ = nil }

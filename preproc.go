@@ -1394,11 +1394,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* MB_LEN_MAX — max bytes in a multibyte char; 1 for single-byte embedded */
 #define MB_LEN_MAX  1
 
-/* GCC/C99 predefined identifiers — approximate as empty string literals */
-#define __FUNCTION__ ""
-#define __PRETTY_FUNCTION__ ""
-#define __func__ ""
-
 /* ── picolibc legacy naming compatibility ────────────────────────────── */
 /* Both _HAVE_* (original picolibc) and __HAVE_* (patched rename) forms   */
 #define _HAVE_LONG_DOUBLE_MATH          1

@@ -18,6 +18,7 @@ var intSemanticsTests = []string{
 	"const_int_types",
 	"escapes",
 	"fp_convert",
+	"func_name",
 	"funcptr_signature",
 	"int128_ops",
 	"int_arith",

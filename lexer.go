@@ -22,6 +22,8 @@ type lexer struct {
 	enumAutoVal       int               // auto-increment counter for enum constants
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
+	function          string            // the function being defined
+	usedFuncNames     []string          // the funcNames it uses
 	unsignedEnums     map[string]bool   // enum tags whose constants are all nonnegative
 	anonCount         int               // counter for anonymous struct/union synthetic names
 	sizeVars          int               // number of variables made for the sizes of variable length arrays
