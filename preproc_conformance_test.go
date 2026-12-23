@@ -473,6 +473,57 @@ func TestPPPredefined(t *testing.T) {
 	})
 }
 
+// TestPPStandard covers what -std= changes.
+func TestPPStandard(t *testing.T) {
+	defer func() { cStd = gnu17 }()
+	const src = `#define SHOW(x) SHOW1(x)
+#define SHOW1(x) #x
+#define CALL(...) f(0, ##__VA_ARGS__)
+SHOW(__STDC_VERSION__) SHOW(__STRICT_ANSI__) SHOW(__STDC_UTF_16__) SHOW(linux) SHOW(unix) CALL() CALL(1) "??="
+`
+	for _, tt := range []struct{ std, want string }{
+		{"c89", `"__STDC_VERSION__" "1" "__STDC_UTF_16__" "linux" "unix" f(0,) f(0,1) "#"`},
+		{"gnu90", `"__STDC_VERSION__" "__STRICT_ANSI__" "__STDC_UTF_16__" "1" "1" f(0) f(0,1) "??="`},
+		{"iso9899:199409", `"199409L" "1" "__STDC_UTF_16__" "linux" "unix" f(0,) f(0,1) "#"`},
+		{"c99", `"199901L" "1" "__STDC_UTF_16__" "linux" "unix" f(0,) f(0,1) "#"`},
+		{"gnu99", `"199901L" "__STRICT_ANSI__" "1" "1" "1" f(0) f(0,1) "??="`},
+		{"c11", `"201112L" "1" "1" "linux" "unix" f(0,) f(0,1) "#"`},
+		{"iso9899:2011", `"201112L" "1" "1" "linux" "unix" f(0,) f(0,1) "#"`},
+		{"gnu11", `"201112L" "__STRICT_ANSI__" "1" "1" "1" f(0) f(0,1) "??="`},
+		{"c17", `"201710L" "1" "1" "linux" "unix" f(0,) f(0,1) "#"`},
+		{"gnu18", `"201710L" "__STRICT_ANSI__" "1" "1" "1" f(0) f(0,1) "??="`},
+		{"gnu2x", `"202000L" "__STRICT_ANSI__" "1" "1" "1" f(0) f(0,1) "??="`},
+	} {
+		std, err := parseCStandard(tt.std)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		cStd = std
+		got, diags := ppFiles(t, map[string]string{"a.c": src})
+		if ppTokens(got) != ppTokens(tt.want) || diags != "" {
+			t.Errorf("-std=%s\n got: %s\nwant: %s\ndiagnostics: %s", tt.std, got, tt.want, diags)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") != "" {
+			out, err := gccPreprocess(src, nil, "-std="+tt.std, "-")
+			if err != nil || ppTokens(out) != ppTokens(tt.want) {
+				t.Errorf("gcc -std=%s disagrees with the expectation: %v\n gcc: %s\nwant: %s", tt.std, err, out, tt.want)
+			}
+		}
+	}
+	for _, name := range []string{"", "c", "99", "gnu", "c12", "gnu++17", "iso9899:99", "gnuc99"} {
+		if _, err := parseCStandard(name); err == nil {
+			t.Errorf("-std=%s was accepted", name)
+		}
+	}
+	// A macro of the command line stays, also one that the mode removes.
+	cStd, _ = parseCStandard("c99")
+	out, err := newPreprocessorStdInc(nil, []string{"linux=7"}, true).Preprocess("linux\n", "a.c")
+	if err != nil || strings.TrimSpace(out) != "7" {
+		t.Errorf("-std=c99 -Dlinux=7: got %q, %v", out, err)
+	}
+}
+
 // TestPPDate checks the format of __DATE__ and __TIME__, with the time that
 // SOURCE_DATE_EPOCH fixes.
 func TestPPDate(t *testing.T) {

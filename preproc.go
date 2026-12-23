@@ -959,7 +959,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 
 /* ── standard C ─────────────────────────────────────────────────────── */
 #define __STDC__                1
-#define __STDC_VERSION__        201710L
 #define __STDC_HOSTED__         1
 #define __STDC_UTF_16__         1
 #define __STDC_UTF_32__         1
@@ -1440,6 +1439,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.process(longDoubleMacros(builtinSrc), "<builtin>")
+	pp.process(cStd.macros(), "<builtin>")
 
 	// Apply -D NAME or -D NAME=value defines from the command line.
 	for _, d := range extraDefines {
@@ -1590,6 +1590,9 @@ func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	if len(src) > 0 && src[len(src)-1] != '\n' {
 		src += "\n"
+	}
+	if cStd.strict {
+		src = trigraphs.Replace(src)
 	}
 	// Remove line splices. GCC allows white space after the backslash.
 	var text strings.Builder
@@ -2008,7 +2011,8 @@ func (p *preprocessor) checkArgs(def *macroDef, name ppTok, args [][]ppTok) ([][
 	switch {
 	case len(args) == want:
 		// GCC extension: in M() the only parameter, "...", counts as missing.
-		if def.variadic && noTokens {
+		// The standard says that it is empty.
+		if def.variadic && noTokens && !cStd.strict {
 			args[0] = nil
 		}
 		return args, true

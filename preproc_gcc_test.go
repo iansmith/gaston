@@ -41,36 +41,17 @@ func TestPPTokensMatchGCC(t *testing.T) {
 	useLongDouble64 = true // as cmd/muslbuild does
 	defer func() { useLongDouble64 = saved }()
 
-	tmp := t.TempDir()
-	predef := filepath.Join(tmp, "predef.h")
-	strictPredef := filepath.Join(tmp, "strict.h")
-	for path, strict := range map[string]bool{predef: false, strictPredef: true} {
-		pp := newPreprocessorStdInc(nil, nil, true)
-		if strict {
-			pp.enableStrictAsm()
-		}
-		if err := os.WriteFile(path, []byte(dumpMacros(pp)), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	defer func() { cStd = gnu17 }()
 
-	jobs := append(muslPPJobs(t), libcTestPPJobs(t, tmp)...)
-	diffs := make([]string, len(jobs))
-	limit := make(chan struct{}, runtime.NumCPU())
-	var wg sync.WaitGroup
-	for i, job := range jobs {
-		wg.Add(1)
-		limit <- struct{}{}
-		go func() {
-			defer func() { <-limit; wg.Done() }()
-			if job.strictAsm {
-				diffs[i] = comparePP(job, strictPredef)
-			} else {
-				diffs[i] = comparePP(job, predef)
-			}
-		}()
-	}
-	wg.Wait()
+	tmp := t.TempDir()
+	jobs := muslPPJobs(t)
+	diffs := comparePPJobs(t, tmp, jobs)
+
+	// libc-test's Makefile passes -std=c99.
+	cStd, _ = parseCStandard("c99")
+	libcTest := libcTestPPJobs(t, tmp)
+	diffs = append(diffs, comparePPJobs(t, tmp, libcTest, "-std=c99")...)
+	jobs = append(jobs, libcTest...)
 
 	known := knownPPDifferences(t)
 	same := 0
@@ -89,6 +70,35 @@ func TestPPTokensMatchGCC(t *testing.T) {
 		t.Errorf("%s: listed as a known difference, but not one of the files compared", file)
 	}
 	t.Logf("%d of %d files have the same tokens", same, len(jobs))
+}
+
+// comparePPJobs returns the result of comparePP for each job. Every job has the
+// same strictAsm, which selects the predefined macros that gcc gets.
+func comparePPJobs(t *testing.T, tmp string, jobs []gccPPJob, gccArgs ...string) []string {
+	t.Helper()
+	pp := newPreprocessorStdInc(nil, nil, true)
+	if jobs[0].strictAsm {
+		pp.enableStrictAsm()
+	}
+	predef := filepath.Join(tmp, "predef.h")
+	if err := os.WriteFile(predef, []byte(dumpMacros(pp)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gccArgs = append(gccArgs, "-undef", "-imacros", predef)
+
+	diffs := make([]string, len(jobs))
+	limit := make(chan struct{}, runtime.NumCPU())
+	var wg sync.WaitGroup
+	for i, job := range jobs {
+		wg.Add(1)
+		limit <- struct{}{}
+		go func() {
+			defer func() { <-limit; wg.Done() }()
+			diffs[i] = comparePP(job, gccArgs)
+		}()
+	}
+	wg.Wait()
+	return diffs
 }
 
 // muslPPJobs returns the files that cmd/muslbuild compiles.
@@ -177,7 +187,7 @@ func libcTestOptions(text string) string {
 
 // comparePP returns "" if gaston and gcc make the same tokens of a file, or
 // else a description of the first difference. An error of either is one.
-func comparePP(job gccPPJob, predef string) string {
+func comparePP(job gccPPJob, gccArgs []string) string {
 	src, err := os.ReadFile(job.file)
 	if err != nil {
 		return err.Error()
@@ -191,7 +201,7 @@ func comparePP(job gccPPJob, predef string) string {
 		return "gaston: " + err.Error()
 	}
 
-	args := []string{"-undef", "-imacros", predef}
+	args := slices.Clone(gccArgs)
 	for _, d := range job.defines {
 		args = append(args, "-D", d)
 	}

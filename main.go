@@ -104,8 +104,8 @@ func isIgnoredFlag(name string) bool {
 		strings.HasPrefix(bare, "flto") || strings.HasPrefix(bare, "fuse-ld=") {
 		return true
 	}
-	// Ignore C/C++ standard selection and language flags.
-	if strings.HasPrefix(bare, "std=") || bare == "x" {
+	// Ignore language flags.
+	if bare == "x" {
 		return true
 	}
 	// Ignore debug/profiling info flags.
@@ -350,6 +350,10 @@ func main() {
 	noStdInc := flag.Bool("nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
 	flag.BoolVar(&permissive, "fpermissive", false, "accept calls of undeclared functions (C89)")
 	flag.BoolVar(&useLongDouble64, "mlong-double-64", false, "make long double the same as double (default: 16 bytes)")
+	flag.Func("std", "C `standard` whose predefined macros to use (default gnu17)", func(name string) (err error) {
+		cStd, err = parseCStandard(name)
+		return err
+	})
 	var includePaths includeFlags
 	var defines defineFlags
 	var libPaths libPathFlags
@@ -375,6 +379,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  -l <name>         link against lib<name>.a\n")
 		fmt.Fprintf(os.Stderr, "  -o <file>         output file name\n")
 		fmt.Fprintf(os.Stderr, "  -mlong-double-64  make long double the same as double\n")
+		fmt.Fprintf(os.Stderr, "  -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)\n")
 		fmt.Fprintf(os.Stderr, "  -strict-asm       fail on asm in C source instead of discarding it\n")
 		fmt.Fprintf(os.Stderr, "  -musl             link for musl (_start shim and arch primitives, no picolibc runtime)\n")
 	}

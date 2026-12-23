@@ -59,6 +59,7 @@ type ccCommand struct {
 	compile, preprocess bool
 	out                 string
 	includes, defines   []string
+	std                 string // the -std= flag, or empty
 	inputs              []string
 }
 
@@ -96,10 +97,12 @@ func parseCC(args []string) (ccCommand, error) {
 		case strings.HasPrefix(a, "-D"):
 			v, err = value()
 			c.defines = append(c.defines, v)
+		case strings.HasPrefix(a, "-std="):
+			c.std = a
 		case strings.HasPrefix(a, "-l"):
 			// Every library libc-test names is part of libc.a.
 			_, err = value()
-		case strings.HasPrefix(a, "-W"), strings.HasPrefix(a, "-f"), strings.HasPrefix(a, "-std="),
+		case strings.HasPrefix(a, "-W"), strings.HasPrefix(a, "-f"),
 			a == "-w", a == "-g", a == "-pipe", a == "-pedantic-errors", a == "-static", a == "-pthread":
 		default:
 			err = fmt.Errorf("unknown compiler flag %s", a)
@@ -128,6 +131,9 @@ func runCC(args []string, stdout, stderr io.Writer) error {
 		// -strict-asm: an asm statement that compiled to nothing would
 		// make a test lie.
 		g := []string{"-strict-asm"}
+		if c.std != "" {
+			g = append(g, c.std)
+		}
 		// The command line's directories are searched first.
 		for _, dir := range c.includes {
 			g = append(g, "-I", dir)
