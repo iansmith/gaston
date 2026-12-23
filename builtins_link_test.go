@@ -72,6 +72,17 @@ func allBuiltins(t *testing.T) map[string]string {
 	for name := range classifyBuiltins() {
 		add(name, []TypeKind{TypeDouble})
 	}
+	// The typed overflow builtins store through a pointer to their type.
+	for name, o := range overflowBuiltins {
+		if typeName, ok := map[TypeKind]string{
+			TypeInt: "int", TypeUnsignedInt: "unsigned", TypeLong: "long", TypeUnsignedLong: "unsigned long",
+		}[o.argType]; ok {
+			if o.longLong {
+				typeName += " long"
+			}
+			calls[name] = builtinPrefix + name + "(n, n, (" + typeName + " *)p)"
+		}
+	}
 	for _, suffix := range []string{"", "f", "l"} {
 		add("inf"+suffix, nil)
 		add("huge_val"+suffix, nil)
