@@ -894,6 +894,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		thenCT, elseCT := decay(typeOf(then)), decay(typeOf(els))
 		switch {
 		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
+			st.checkPointerOperands("?:", then, els, errs)
 			// C11 §6.5.15p6: a null pointer constant takes the type of the
 			// other arm, and void* absorbs any object pointer type.
 			useElse := !isPtrType(thenCT.Kind) || st.isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
@@ -929,18 +930,8 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// determine signed vs unsigned comparison in irgen via Children[0].Type.
 		switch n.Op {
 		case "<", "<=", ">", ">=", "==", "!=":
-			// Pointer comparison type checking.
-			if isPtrType(lt) && isPtrType(rt) {
-				// If either side is a raw function pointer (TypeFuncPtr), we don't
-				// track the full signature, so skip the pointee compatibility check.
-				if lt != TypeFuncPtr && rt != TypeFuncPtr {
-					lPtee, rPtee := stripArrays(lCT.Pointee), stripArrays(rCT.Pointee)
-					isLVoid := lt == TypePtr && ctypeIsVoidPtr(lPtee)
-					isRVoid := rt == TypePtr && ctypeIsVoidPtr(rPtee)
-					if !isLVoid && !isRVoid && !ctypeEq(lPtee, rPtee) {
-						*errs = append(*errs, "comparison of incompatible pointer types")
-					}
-				}
+			if isPtrType(lt) || isPtrType(rt) {
+				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 			}
 			n.Type = TypeInt
 		default:
@@ -953,6 +944,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				return setType(n, rCT)
 			} else if isPtrType(lt) && isPtrType(rt) && n.Op == "-" {
 				st.pointee(n.Children[0], errs)
+				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 				n.Type = TypeLong // ptrdiff_t
 			} else {
 				n.setArithType(binOpType(n.Op, n.Children[0], n.Children[1]))

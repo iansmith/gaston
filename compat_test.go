@@ -20,15 +20,23 @@ void *vp, **vpp; const void *cvp; struct s *sp; struct t *tp; union u *uup; enum
 int noproto(); struct undefined *undef; char **cpp; const char **ccpp; char *const *cpcp;
 `
 
+// A sevTest is a program and how severe gaston's diagnostic of it is. Its
+// source is statements of a function, or declarations if file is set.
+type sevTest struct {
+	sev  severity
+	src  string
+	file bool
+}
+
+const (
+	ok     = severity(-1) // accepted
+	strict = severity(-2) // rejected always, where gcc rejects with -pedantic-errors only
+)
+
 // TestCompatibleTypes checks which conversions and redeclarations are accepted.
 // GASTON_CHECK_GCC=1 checks that gcc agrees.
 func TestCompatibleTypes(t *testing.T) {
-	const ok = severity(-1)
-	tests := []struct {
-		sev  severity
-		src  string
-		file bool // declarations rather than statements
-	}{
+	checkSeverities(t, []sevTest{
 		// the same types
 		{ok, "ip = &i; ip = a3; ip = a33[1]; ap3 = a33; ap3 = &a3; ipp = &ip; fp = f1; fp = &f1; fp = *f1;", false},
 		{ok, "vp = ip; ip = vp; vp = 0; ip = 0; ip = (void *)0; fp = 0; fp = (void *)0; cvp = cip; cvp = vp;", false},
@@ -162,7 +170,42 @@ func TestCompatibleTypes(t *testing.T) {
 		{always, "void g(void) { extern char x; } int x;", true},
 		{always, "int g(int); void h(void) { int g(char); }", true},
 		{always, "int x = 1; int x = 1;", true},
-	}
+	})
+}
+
+// TestPointerOperands checks the operands of comparisons, of subtraction and
+// of the conditional operator where they are pointers.
+func TestPointerOperands(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "i = ip == ip; i = ip == 0; i = 0 != ip; i = ip != vp; i = cip == ip; i = ip < ip; i = cip <= vip;", false},
+		{ok, "i = fp == f1; i = fp == 0; i = fp != (void *)0; i = ap3 == &a3; i = a3 > ip; i = up == ep; i = sp == sp;", false},
+		{ok, "l = ip - cip; l = a3 - ip; l = ap3 - a33; l = sp - sp; l = cp - ccp;", false},
+		{ok, "ip = i ? ip : vp; ip = i ? ip : a3; fp = i ? fp : f1; fp = i ? 0 : fp; ip = i ? (void *)0 : ip; sp = i ? sp : sp;", false},
+		{ifPedantic, "i = ip == i;", false},
+		{ifPedantic, "i = ip < 0;", false},
+		{ifPedantic, "i = 1 >= ip;", false},
+		{ifPedantic, "i = ip < vp;", false},
+		{ifPedantic, "i = vp == fp;", false},
+		{ifPedantic, "i = ip == ap3;", false},
+		{ifPedantic, "vp = i ? vp : fp;", false},
+		{strict, "i = ip == lp;", false},
+		{strict, "i = sp != tp;", false},
+		{strict, "i = cp < ucp;", false},
+		{always, "l = ip - lp;", false},
+		{always, "l = sp - tp;", false},
+		{always, "l = ip - ap3;", false},
+		{always, "l = up - ip;", false},
+		{unlessLoose, "vp = i ? ip : lp;", false},
+		{unlessLoose, "vp = i ? sp : tp;", false},
+		{unlessLoose, "ip = i ? ip : 1;", false},
+		{unlessLoose, "ip = i ? i : ip;", false},
+	})
+}
+
+// checkSeverities checks which of the tests gaston accepts with which options.
+// GASTON_CHECK_GCC=1 checks that gcc agrees.
+func checkSeverities(t *testing.T, tests []sevTest) {
+	t.Helper()
 	defer func() { permissive, pedanticErrors = false, false }()
 	for _, tt := range tests {
 		src := compatDecls + tt.src + "\n"
@@ -176,9 +219,9 @@ func TestCompatibleTypes(t *testing.T) {
 			}
 		}
 		permissive, pedanticErrors = false, false
-		rejects("default", tt.sev == always || tt.sev == unlessLoose)
+		rejects("default", tt.sev == always || tt.sev == strict || tt.sev == unlessLoose)
 		permissive = true
-		rejects("-fpermissive", tt.sev == always)
+		rejects("-fpermissive", tt.sev == always || tt.sev == strict)
 		permissive, pedanticErrors = false, true
 		rejects("-pedantic-errors", tt.sev != ok)
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
