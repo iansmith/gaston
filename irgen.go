@@ -886,12 +886,6 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFCopySign, Dst: dst, Src1: mag, Src2: sgn})
 		return dst
-	case "__builtin_add_overflow":
-		return g.genOverflowOp(n, "+")
-	case "__builtin_sub_overflow":
-		return g.genOverflowOp(n, "-")
-	case "__builtin_mul_overflow":
-		return g.genOverflowOp(n, "*")
 	}
 	if dst, ok := g.genBuiltin(n); ok {
 		return dst
@@ -909,22 +903,6 @@ func (g *irGen) builtinArg(n *Node, i int) IRAddr {
 		return g.genExpr(n.Children[i])
 	}
 	return g.genExprAs(n.Children[i], n.Callee.Params[i].Kind)
-}
-
-// genOverflowOp emits __builtin_{add,sub,mul}_overflow(a, b, p): a op b is
-// computed exactly, stored in *p converted to its type, and the result is
-// whether the conversion changed the value. 128 bits hold every result except
-// the largest unsigned products, whose wrapped value fits no 64-bit type.
-func (g *irGen) genOverflowOp(n *Node, op string) IRAddr {
-	a := g.genExprAs(n.Children[0], TypeInt128)
-	b := g.genExprAs(n.Children[1], TypeInt128)
-	ptr := g.genExpr(n.Children[2])
-	dst := lval{ct: decay(typeOf(n.Children[2])).Pointee, base: ptr}
-	to := dst.ct.Kind
-	exact := g.genArith(op, TypeInt128, a, b)
-	val := g.convert(exact, TypeInt128, to)
-	g.storeLVal(dst, val)
-	return g.genArith("!=", TypeInt128, exact, g.convert(val, to, TypeInt128))
 }
 
 func (g *irGen) genBuiltinBitop(n *Node) IRAddr {

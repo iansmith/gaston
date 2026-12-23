@@ -9,6 +9,7 @@ package main
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 )
 
@@ -89,6 +90,123 @@ func registerBuiltins(st *symTable) {
 	} {
 		st.funcs[builtinPrefix+name] = builtinSig(builtinPrefix+name, proto)
 	}
+	for name, o := range overflowBuiltins {
+		sig := &FuncSig{Name: builtinPrefix + name, ReturnType: TypeBool, IsExtern: true}
+		switch {
+		case o.pred:
+			sig.Params, sig.ParamPointees = []TypeKind{TypeLong, TypeLong, TypeLong}, []*CType{nil, nil, nil}
+		case o.argType == TypeVoid:
+			sig.Params, sig.ParamPointees = []TypeKind{TypeLong, TypeLong, TypePtr}, []*CType{nil, nil, leafCType(TypeVoid)}
+		default:
+			sig.Params = []TypeKind{o.argType, o.argType, TypePtr}
+			sig.ParamPointees = []*CType{nil, nil, {Kind: o.argType, Alt: o.longLong}}
+		}
+		st.funcs[sig.Name] = sig
+	}
+}
+
+// overflowOp describes an overflow builtin: the operator, the type that the
+// operands are converted to (TypeVoid: none, the result is computed exactly
+// from operands of any integer types) and whether it is a predicate, which
+// takes a value for the type of the result instead of a pointer to store it.
+// longLong tells the type of the ll forms from the one of the l forms.
+type overflowOp struct {
+	op       string
+	argType  TypeKind
+	longLong bool
+	pred     bool
+}
+
+// overflowBuiltins are, by name after __builtin_: {add,sub,mul}_overflow,
+// their predicates {add,sub,mul}_overflow_p, and the typed forms
+// {s,u}{add,sub,mul}{,l,ll}_overflow.
+var overflowBuiltins = func() map[string]overflowOp {
+	m := map[string]overflowOp{}
+	for name, op := range map[string]string{"add": "+", "sub": "-", "mul": "*"} {
+		m[name+"_overflow"] = overflowOp{op: op}
+		m[name+"_overflow_p"] = overflowOp{op: op, pred: true}
+		for width, types := range map[string][2]TypeKind{
+			"": {TypeInt, TypeUnsignedInt}, "l": {TypeLong, TypeUnsignedLong}, "ll": {TypeLong, TypeUnsignedLong},
+		} {
+			m["s"+name+width+"_overflow"] = overflowOp{op: op, argType: types[0], longLong: width == "ll"}
+			m["u"+name+width+"_overflow"] = overflowOp{op: op, argType: types[1], longLong: width == "ll"}
+		}
+	}
+	return m
+}()
+
+// intRange returns the least and the greatest value of an integer type of
+// kind t, or of a bit-field of that type when bitWidth is not 0. The greatest
+// value of a 64-bit unsigned type is returned as -1. ok is false for a 128-bit
+// type.
+func intRange(t TypeKind, bitWidth int) (lo, hi int64, ok bool) {
+	bits, unsigned := intBits(t), isUnsignedType(t)
+	if bitWidth > 0 {
+		bits = bitWidth
+	}
+	switch {
+	case bits > 64:
+		return 0, 0, false
+	case t == TypeBool:
+		return 0, 1, true
+	case unsigned && bits == 64:
+		return 0, -1, true
+	case unsigned:
+		return 0, 1<<bits - 1, true
+	}
+	return -1 << (bits - 1), 1<<(bits-1) - 1, true
+}
+
+// genOverflowOp emits an overflow builtin (see overflowBuiltins): whether the
+// exact result of "a op b" is outside the range of the result type. The typed
+// forms first convert a and b to their type. The predicates take the type
+// from their third argument, which may be a bit-field; the others store the
+// result, converted, where the third argument points.
+func (g *irGen) genOverflowOp(n *Node, o overflowOp) IRAddr {
+	arg := func(i int) IRAddr {
+		if o.argType != TypeVoid {
+			return g.convert(g.genExprAs(n.Children[i], o.argType), o.argType, TypeInt128)
+		}
+		return g.genExprAs(n.Children[i], TypeInt128)
+	}
+	a := arg(0)
+	b := arg(1)
+	third := n.Children[2]
+	var dst lval
+	to, bitWidth := third.Type, third.BitWidth
+	if o.pred {
+		g.genExpr(third) // for its side effects
+	} else {
+		dst = lval{ct: decay(typeOf(third)).Pointee, base: g.genExpr(third)}
+		to, bitWidth = dst.ct.Kind, 0
+	}
+	lo, hi, narrow := intRange(to, bitWidth)
+	or := func(x, y IRAddr) IRAddr {
+		t := g.newTemp()
+		g.emit(Quad{Op: IRBitOr, Dst: t, Src1: x, Src2: y})
+		return t
+	}
+	// outside reports whether v, a signed 128-bit value, is outside lo..hi.
+	outside := func(v IRAddr) IRAddr {
+		hiType := TypeLong
+		if hi < 0 {
+			hiType = TypeUnsignedLong // the upper half of the unsigned range
+		}
+		below := g.genArith("<", TypeInt128, v, g.widen128(constAddr(int(lo)), TypeLong))
+		above := g.genArith(">", TypeInt128, v, g.widen128(constAddr(int(hi)), hiType))
+		return or(below, above)
+	}
+
+	// 128 bits hold the exact result, except for the largest unsigned
+	// products: those wrap to values below every 64-bit one.
+	exact := g.genArith(o.op, TypeInt128, a, b)
+	if !o.pred {
+		g.storeLVal(dst, g.convert(exact, TypeInt128, to))
+	}
+	if !narrow {
+		return constAddr(0) // a 128-bit result is taken to fit
+	}
+	return outside(exact)
 }
 
 // checkBuiltin resolves a call of a __builtin_ name. When it reports done, t
@@ -240,6 +358,9 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 	if b, ok := classifyBuiltins()[n.Name]; ok {
 		return g.genClassify(b, n), true
 	}
+	if o, ok := overflowBuiltins[name]; ok {
+		return g.genOverflowOp(n, o), true
+	}
 	switch name {
 	case "complex":
 		return g.genBuiltinComplex(n), true
@@ -346,6 +467,45 @@ func (st *symTable) evalBuiltin(n *Node) (constVal, bool) {
 		if v, ok := st.evalConst(n.Children[0]); ok && !v.isAddr() {
 			return v.convert(n.Children[0].Type, TypeLong)
 		}
+	}
+	if o, ok := overflowBuiltins[name]; ok && o.pred && len(n.Children) == 3 {
+		// The exact result, against the range of the third argument's type.
+		operand := func(e *Node) *big.Int {
+			v, ok := st.evalConst(e)
+			if !ok || v.isAddr() || v.isFP || !isIntegerType(e.Type) || is128(e.Type) {
+				return nil
+			}
+			if isUnsignedType(e.Type) {
+				return new(big.Int).SetUint64(uint64(v.ival))
+			}
+			return big.NewInt(v.ival)
+		}
+		a, b := operand(n.Children[0]), operand(n.Children[1])
+		third := n.Children[2]
+		lo, hi, ok := intRange(third.Type, third.BitWidth)
+		if a == nil || b == nil || !isIntegerType(third.Type) {
+			return constVal{}, false
+		}
+		exact := new(big.Int)
+		switch o.op {
+		case "+":
+			exact.Add(a, b)
+		case "-":
+			exact.Sub(a, b)
+		default:
+			exact.Mul(a, b)
+		}
+		least, greatest := big.NewInt(lo), big.NewInt(hi)
+		switch {
+		case !ok && third.Type == TypeUint128:
+			greatest.Lsh(big.NewInt(1), 128).Sub(greatest, big.NewInt(1))
+		case !ok:
+			greatest.Lsh(big.NewInt(1), 127).Sub(greatest, big.NewInt(1))
+			least.Lsh(big.NewInt(-1), 127)
+		case hi < 0:
+			greatest.SetUint64(uint64(hi))
+		}
+		return boolConst(exact.Cmp(least) < 0 || exact.Cmp(greatest) > 0)
 	}
 	return constVal{}, false
 }

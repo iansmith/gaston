@@ -128,17 +128,6 @@ func newSymTable() *symTable {
 			ReturnPointee: leafCType(TypeVoid),
 			Params:        []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
 	}
-	// __builtin_{add,sub,mul}_overflow(a, b, p) take any integer types.
-	for _, name := range []string{
-		"__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow",
-	} {
-		st.funcs[name] = &FuncSig{
-			Name:          name,
-			ReturnType:    TypeInt,
-			Params:        []TypeKind{TypeLong, TypeLong, TypePtr},
-			ParamPointees: []*CType{nil, nil, voidPtee},
-		}
-	}
 	// __builtin_frame_address(N) — returns frame pointer of Nth calling frame as void*.
 	// Restrict to N=0 (current frame's FP) for simplicity.
 	st.funcs["__builtin_frame_address"] = &FuncSig{Name: "__builtin_frame_address", ReturnType: TypePtr,
