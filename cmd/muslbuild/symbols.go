@@ -78,33 +78,48 @@ func readReference(dir string) (symbolTable, error) {
 }
 
 // readArchive collects the global and weak definitions of an ar archive.
-func readArchive(name string) (symbolTable, error) {
+func readArchive(name string) (symbolTable, map[string]int, error) {
 	data, err := os.ReadFile(name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	const magic, headerSize = "!<arch>\n", 60
 	if !bytes.HasPrefix(data, []byte(magic)) {
-		return nil, fmt.Errorf("%s is not an archive", name)
+		return nil, nil, fmt.Errorf("%s is not an archive", name)
 	}
 	table := symbolTable{}
+	members := map[string]int{} // member name → how many members have it
+	longNames := ""
 	for off := len(magic); off+headerSize <= len(data); {
+		field := strings.TrimRight(string(data[off:off+16]), " ")
 		size, err := strconv.Atoi(strings.TrimSpace(string(data[off+48 : off+58])))
 		off += headerSize
 		if err != nil || size < 0 || off+size > len(data) {
-			return nil, fmt.Errorf("%s: bad member header at offset %d", name, off-headerSize)
+			return nil, nil, fmt.Errorf("%s: bad member header at offset %d", name, off-headerSize)
+		}
+		if field == "//" {
+			longNames = string(data[off : off+size])
 		}
 		if member := data[off : off+size]; bytes.HasPrefix(member, []byte(elf.ELFMAG)) {
+			name := strings.TrimSuffix(field, "/")
+			if at, ok := strings.CutPrefix(field, "/"); ok {
+				n, err := strconv.Atoi(at)
+				if err != nil || n < 0 || n >= len(longNames) {
+					return nil, nil, fmt.Errorf("%s: bad member name %s", name, field)
+				}
+				name, _, _ = strings.Cut(longNames[n:], "/\n")
+			}
+			members[name]++
 			if err := table.addObject(member); err != nil {
-				return nil, fmt.Errorf("%s: member at offset %d: %v", name, off, err)
+				return nil, nil, fmt.Errorf("%s: member at offset %d: %v", name, off, err)
 			}
 		}
 		off += size + size&1
 	}
 	if len(table) == 0 {
-		return nil, fmt.Errorf("%s defines no symbols", name)
+		return nil, nil, fmt.Errorf("%s defines no symbols", name)
 	}
-	return table, nil
+	return table, members, nil
 }
 
 func (t symbolTable) addObject(data []byte) error {
@@ -211,7 +226,7 @@ func checkSymbols(w io.Writer, archive, refDir, ruleFile string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	got, err := readArchive(archive)
+	got, members, err := readArchive(archive)
 	if err != nil {
 		return 0, err
 	}
@@ -234,6 +249,15 @@ func checkSymbols(w io.Writer, archive, refDir, ruleFile string) (int, error) {
 			findings = append(findings, fmt.Sprintf("%s %s: %s", d.kind, d.symbol, d.detail))
 		}
 	}
+	// Members of one name cannot all be extracted, or told apart in a map.
+	var repeated []string
+	for name, n := range members {
+		if n > 1 {
+			repeated = append(repeated, fmt.Sprintf("%d members named %s", n, name))
+		}
+	}
+	sort.Strings(repeated)
+	findings = append(findings, repeated...)
 	counts := map[string]int{}
 	var reasons []string
 	for _, r := range rules {
@@ -246,7 +270,7 @@ func checkSymbols(w io.Writer, archive, refDir, ruleFile string) (int, error) {
 		counts[r.reason] += r.count
 	}
 	fmt.Fprintf(w, "symbols: %d of the reference's %d are the same, %d differ as intended, %d finding(s)\n",
-		len(ref)-countIn(diffs, ref), len(ref), len(diffs)-(len(findings)-countUnused(rules)), len(findings))
+		len(ref)-countIn(diffs, ref), len(ref), len(diffs)-(len(findings)-countUnused(rules)-len(repeated)), len(findings))
 	for _, reason := range reasons {
 		fmt.Fprintf(w, "  %4d  %s\n", counts[reason], reason)
 	}
