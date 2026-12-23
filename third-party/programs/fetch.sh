@@ -29,7 +29,11 @@ fetch() {
 		return
 	fi
 	mkdir "$TMP/$dir.x"
-	tar -xzf "$tarball" -C "$TMP/$dir.x"
+	case $tarball in
+	# Not every machine has a bzip2.
+	*.bz2) python3 -I -m tarfile -e "$tarball" "$TMP/$dir.x" ;;
+	*) tar -xf "$tarball" -C "$TMP/$dir.x" ;;
+	esac
 	mv "$TMP/$dir.x/$dir" "$SRC/$dir"
 	echo "$dir: unpacked"
 }
@@ -61,3 +65,33 @@ fetch mujs-1.3.5 mujs-1.3.5.tar.gz \
 fetch monocypher-4.0.2 monocypher-4.0.2.tar.gz \
 	38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c \
 	https://monocypher.org/download/monocypher-4.0.2.tar.gz
+fetch zstd-1.5.6 zstd-1.5.6.tar.gz \
+	8c29e06cf42aacc1eafc4077ae2ec6c6fcb96a626157e0593d5e82a34fd403c1 \
+	https://github.com/facebook/zstd/releases/download/v1.5.6/zstd-1.5.6.tar.gz
+fetch xxHash-0.8.2 xxHash-0.8.2.tar.gz \
+	baee0c6afd4f03165de7a4e67988d16f0f2b257b51d0e3cb91909302a26a79c4 \
+	https://github.com/Cyan4973/xxHash/archive/refs/tags/v0.8.2.tar.gz
+fetch libpng-1.6.43 libpng-1.6.43.tar.gz \
+	fecc95b46cf05e8e3fc8a414750e0ba5aad00d89e9fdf175e94ff041caf1a03a \
+	https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.43.tar.gz
+fetch quickjs-2024-01-13 quickjs-2024-01-13.tar.xz \
+	3c4bf8f895bfa54beb486c8d1218112771ecfc5ac3be1036851ef41568212e03 \
+	https://bellard.org/quickjs/quickjs-2024-01-13.tar.xz
+fetch tcc-0.9.27 tcc-0.9.27.tar.bz2 \
+	de23af78fca90ce32dff2dd45b3432b2334740bb9bb7b05bf60fdbfc396ceb9c \
+	https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27.tar.bz2
+fetch expat-2.6.2 expat-2.6.2.tar.gz \
+	d4cf38d26e21a56654ffe4acd9cd5481164619626802328506a2869afab29ab3 \
+	https://github.com/libexpat/libexpat/releases/download/R_2_6_2/expat-2.6.2.tar.gz
+fetch pcre2-10.43 pcre2-10.43.tar.gz \
+	889d16be5abb8d05400b33c25e151638b8d4bac0e2d9c76e9d6923118ae8a34e \
+	https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.43/pcre2-10.43.tar.gz
+fetch bearssl-0.6 bearssl-0.6.tar.gz \
+	6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14 \
+	https://bearssl.org/bearssl-0.6.tar.gz
+fetch yaml-0.2.5 yaml-0.2.5.tar.gz \
+	c642ae9b75fee120b2d96c712538bd2cf283228d2337df2cf2988e3c02678ef4 \
+	https://pyyaml.org/download/libyaml/yaml-0.2.5.tar.gz
+fetch bc-1.07.1 bc-1.07.1.tar.gz \
+	62adfca89b0a1c0164c2cdca59ca210c1d44c3ffc46daf9931cf4942664cb02a \
+	https://ftp.gnu.org/gnu/bc/bc-1.07.1.tar.gz

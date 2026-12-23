@@ -15,8 +15,10 @@ import (
 
 type binary struct {
 	name string
-	// Relative to the program's source directory. A file is compiled once,
-	// however many binaries of the program link it.
+	// Relative to the program's source directory, a pattern naming every
+	// file it matches; "gen/" is the program's generated directory and
+	// "ours/" the workloads directory. A file is compiled once, however
+	// many binaries of the program link it.
 	sources []string
 }
 
@@ -31,8 +33,12 @@ type program struct {
 	name   string
 	dir    string // under src/
 	cflags []string
-	incs   []string // under dir
-	bins   []binary
+	incs   []string // under dir, or "gen"
+	// gen names the files that a configure step or a build rule would make:
+	// each is copied into the generated directory, under the key, from a
+	// file of the sources or, with "ours/", of the workloads.
+	gen  map[string]string
+	bins []binary
 	// setup fills a work directory with what the steps read.
 	setup   func(src, workloads, work string) error
 	steps   []step
@@ -120,6 +126,9 @@ func programs() []program {
 		lua(), lua().with("lua-switch", "-DLUA_USE_JUMPTABLE=0"),
 		sqlite(), sqlite().with("sqlite-no-barrier", "-DSQLITE_MEMORY_BARRIER=0"),
 		zlib(), bzip2(), cjson(), pigz(), mujs(), monocypher(),
+		zstd(), xxhash(), xxhashNoXXH3(), libpng(),
+		quickjs(), quickjsStubAtomics(),
+		tcc(), tccNoClearCache(), expat(), pcre2(), bearssl(), libyaml(), bc(),
 	}
 }
 

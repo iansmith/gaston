@@ -1,0 +1,30 @@
+%YAML 1.1
+---
+anchors:
+  base: &base {name: base, size: 10, on: true}
+  copy: *base
+sequence:
+  - plain scalar
+  - 'single ''quoted'''
+  - "double \"quoted\" \t \u00e9 \x41"
+  - |
+    literal block
+      indented
+  - >-
+    folded block
+    of two lines
+
+    and a paragraph
+  - [1, 2.5, -3e4, null, ~, .inf]
+  - {a: {b: {c: [d, {e: f}]}}}
+? - complex
+  - key
+: value
+!!str 123: !local tagged
+unicode: "café ☺"
+---
+- second document
+- key: value
+  other: >
+    text
+...

@@ -254,16 +254,55 @@ type built struct {
 func (cfg *config) build(p program, src, dir string, useGaston bool) built {
 	b := built{work: filepath.Join(dir, "work")}
 	objDir := filepath.Join(dir, "obj")
+	genDir := filepath.Join(dir, "gen")
 	check(os.MkdirAll(objDir, 0o755))
+	check(os.MkdirAll(genDir, 0o755))
+	ours := filepath.Join(cfg.root, suiteDir, "workloads")
+	// locate is where a file of the program list is.
+	locate := func(name string) string {
+		if rest, ok := strings.CutPrefix(name, "ours/"); ok {
+			return filepath.Join(ours, rest)
+		}
+		if rest, ok := strings.CutPrefix(name, "gen/"); ok || name == "gen" {
+			return filepath.Join(genDir, strings.TrimPrefix(rest, "gen"))
+		}
+		return filepath.Join(src, name)
+	}
+	for to, from := range p.gen {
+		data, err := os.ReadFile(locate(from))
+		check(err)
+		check(os.WriteFile(filepath.Join(genDir, to), data, 0o644))
+	}
+	expand := func(pattern string) []string {
+		if !strings.Contains(pattern, "*") {
+			return []string{pattern}
+		}
+		files, err := filepath.Glob(locate(pattern))
+		check(err)
+		if len(files) == 0 {
+			fatalf("%s: no file matches %s", p.name, pattern)
+		}
+		var out []string
+		for _, f := range files {
+			rel, err := filepath.Rel(src, f)
+			check(err)
+			out = append(out, rel)
+		}
+		return out
+	}
 	check(os.MkdirAll(b.work, 0o755))
 
 	var sources []string
 	seen := map[string]bool{}
+	linked := map[string][]string{} // binary → its sources
 	for _, bin := range p.bins {
-		for _, s := range bin.sources {
-			if !seen[s] {
-				seen[s] = true
-				sources = append(sources, s)
+		for _, pattern := range bin.sources {
+			for _, s := range expand(pattern) {
+				linked[bin.name] = append(linked[bin.name], s)
+				if !seen[s] {
+					seen[s] = true
+					sources = append(sources, s)
+				}
 			}
 		}
 	}
@@ -272,7 +311,7 @@ func (cfg *config) build(p program, src, dir string, useGaston bool) built {
 	}
 	var common []string
 	for _, inc := range p.incs {
-		common = append(common, "-I", filepath.Join(src, inc))
+		common = append(common, "-I", locate(inc))
 	}
 	common = append(common, p.cflags...)
 
@@ -293,7 +332,7 @@ func (cfg *config) build(p program, src, dir string, useGaston bool) built {
 				args = append(args, muslsrc.UserFlags(filepath.Join(cfg.root, "musl"),
 					filepath.Join(cfg.root, "third-party", "musl", "overlay"))...)
 			}
-			args = append(args, "-c", "-o", object(s), filepath.Join(src, s))
+			args = append(args, "-c", "-o", object(s), locate(s))
 			outcomes[i] = execute(objDir, cfg.compile, "", cc, args...)
 		}()
 	}
@@ -315,7 +354,7 @@ func (cfg *config) build(p program, src, dir string, useGaston bool) built {
 
 	for _, bin := range p.bins {
 		var objs []string
-		for _, s := range bin.sources {
+		for _, s := range linked[bin.name] {
 			objs = append(objs, object(s))
 		}
 		out := filepath.Join(b.work, bin.name)
@@ -518,13 +557,20 @@ func execute(dir string, limit time.Duration, stdin, name string, args ...string
 	return o
 }
 
-var errorLine = regexp.MustCompile(`(?i)error|undefined|panic|fatal`)
+var (
+	errorLine = regexp.MustCompile(`(?i)error|undefined|panic|fatal`)
+	// The counts that end a compile say nothing by themselves.
+	errorCount = regexp.MustCompile(`\d+ error\(s\)`)
+)
 
 // firstError picks the line that says what went wrong with a build.
 func firstError(o outcome) string {
 	text := string(o.stderr) + string(o.stdout)
 	lines := strings.Split(text, "\n")
-	for _, l := range lines {
+	for i, l := range lines {
+		if errorCount.MatchString(l) && i > 0 {
+			return clip(strings.Join(lines[max(0, i-2):i+1], " | "))
+		}
 		if errorLine.MatchString(l) && !strings.HasPrefix(l, "linker: pulled") {
 			return clip(l)
 		}

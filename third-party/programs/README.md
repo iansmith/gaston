@@ -36,19 +36,55 @@ inputs are in `workloads/`. The sources are never edited.
 | pigz 2.8 | threads: compression and decompression with 1, 4 and 8, with zopfli |
 | MuJS 1.3.5 | `bench.js` |
 | Monocypher 4.0.2 | `tests/test.c` |
+| zstd 1.5.6 | the command line tool: levels 1 to 22, threads, `--long`, a trained dictionary |
+| xxHash 0.8.2 | `xxhsum` with every algorithm, and checking the sums |
+| libpng 1.6.43 | `pngtest`, `pngvalid`, `pngstest`, with zlib |
+| QuickJS 2024-01-13 | `bench.js` and five of its test files |
+| TinyCC 0.9.27 | `-c` and `-E` on C files; nothing it writes is run |
+| expat 2.6.2 | its `runtests`, and `xmlwf` on a generated document |
+| PCRE2 10.43 | `pcre2test` on test inputs 1, 2, 4, 5 and 6 |
+| BearSSL 0.6 | the self-tests of `test_crypto.c` |
+| libyaml 0.2.5 | the package's test programs on `doc.yaml` |
+| GNU bc 1.07.1 | `bc -l` on `script.bc` |
 
-`lua-switch` and `sqlite-no-barrier` are the same two programs with a define
-that avoids a construct gaston does not compile, so that the rest is still
-checked: `-DLUA_USE_JUMPTABLE=0` and `-DSQLITE_MEMORY_BARRIER=0`.
+A program that does not build as it is has a second entry that avoids the
+construct, so that the rest of it is still checked:
 
-## What the failures are (master after PR #90)
+| Entry | What it changes, in both builds |
+|---|---|
+| `lua-switch` | `-DLUA_USE_JUMPTABLE=0` |
+| `sqlite-no-barrier` | `-DSQLITE_MEMORY_BARRIER=0` |
+| `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
+| `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
+| `tcc-no-clear-cache` | our function in place of `__clear_cache` |
 
-- `sqlite`: `__sync_synchronize` is not a builtin; no `__sync_*` or
-  `__atomic_*` one is.
+`bc` has none: the package is written with K&R definitions.
 
-`sqlite-no-barrier` crashed on start until addresses stopped coming from a
-literal pool at the start of `.text`: `sqlite3.c` has 2 MiB of code and a
-PC-relative literal load reaches 1 MiB. It passes now.
+## What the failures are (master at 75bf5bf, PR #91)
 
-`lua` failed to compile until a `static` array of label addresses (`&&label`)
-was accepted; it passes now.
+Every entry that avoids a construct passes, as do zstd, libpng, expat, PCRE2,
+BearSSL and libyaml. No program has given wrong output.
+
+Each failure is the first one the program meets, reduced to a file in
+`reductions/`; the file's first comment says what gcc prints and what gaston
+does. Compile them with the flags of `muslsrc.UserFlags`. Ranked by how much
+ordinary C each one stops:
+
+| # | Reduction | What differs | Stops |
+|---|---|---|---|
+| 1 | `atomic-keyword.c` | `_Atomic`, as qualifier or `_Atomic(T)`, is a syntax error | any C11 program with atomics |
+| 2 | `stdatomic-header.c` | `<stdatomic.h>` is not found under `-nostdinc`, so under `-musl` | quickjs |
+| 3 | `knr-definition.c` | a K&R function definition is a syntax error | bc; old C in general |
+| 4 | `range-designator.c` | `[a ... b] =` is a syntax error (GNU) | quickjs, past 2 |
+| 5 | `undef-option.c` | `-U NAME` is accepted and defines NAME as empty, so `#ifdef` stays true, with no diagnostic | found while looking for a way past 6 |
+| 6 | `inline-asm.c` | inline asm with instructions | xxhash |
+| 7 | `clear-cache.c` | no `__clear_cache` | tcc |
+| 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |
+
+`sqlite` still stops on `__sync_synchronize`: no `__sync_*` or `__atomic_*`
+builtin exists.
+
+For whoever takes 1 and 2: gaston has a built-in `<stdatomic.h>` that
+`-nostdinc` hides. It does not serve as it is: it defines `_Atomic` as
+`volatile`, so `_Atomic(T)` does not parse, and its operations are plain loads
+and stores, which is wrong for a musl program with threads.
