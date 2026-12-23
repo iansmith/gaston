@@ -1,0 +1,9 @@
+/* main receives the command line. */
+extern int printf(const char *fmt, ...);
+
+int main(int argc, char **argv) {
+    int i;
+    for (i = 1; i < argc; i++)
+        printf("%s\n", argv[i]);
+    return argc;
+}

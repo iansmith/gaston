@@ -400,17 +400,18 @@ func emitPicolibcRuntime(setTP bool) *codeBuilder {
 		funcRetType:   make(map[string]TypeKind),
 	}
 
-	// _start: call __posix_stdio_init, then main, then exit(0).
+	// _start: __posix_stdio_init(); exit(main(argc, argv)). At entry SP points
+	// at argc, followed by the argv pointers.
 	cb.defineLabel("_start")
 	if setTP {
 		cb.emitLDRglobal(tpGlobalName)
 		cb.emit(encMSRTPIDR(regX9))
 	}
 	cb.emitBL("__posix_stdio_init")
+	cb.emit(encLDRuoff(regX0, regSP, 0))
+	cb.emit(encADDimm(regX1, regSP, 8))
 	cb.emitBL("main")
-	cb.emitMOVimm(regX0, 0)
-	cb.emitMOVimm(regX8, 94)
-	cb.emit(encSVC(0))
+	cb.emitBL("exit")
 
 	gen.emitSbrkFn()
 	gen.emitPosixSyscalls()
@@ -551,6 +552,12 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				if err := pull(sym.name); err != nil {
 					return err
 				}
+			}
+		}
+		// _start calls exit, which no user object need reference.
+		if !opts.musl && !defined["exit"] {
+			if err := pull("exit"); err != nil {
+				return err
 			}
 		}
 		if opts.musl {
@@ -866,6 +873,12 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			cb.labels["main"] = wordIdx
 		} else {
 			return fmt.Errorf("linker: undefined symbol 'main' (no main function)")
+		}
+		// Without an exit function, _start ends the process itself.
+		if va, ok := symVA["exit"]; ok {
+			cb.labels["exit"] = int((va - lnkCodeBase) / 4)
+		} else {
+			cb.labels["exit"] = cb.labels["_exit"]
 		}
 		if va, ok := symVA["__posix_stdio_init"]; ok {
 			wordIdx := int((va - lnkCodeBase) / 4)

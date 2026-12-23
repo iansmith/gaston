@@ -12,6 +12,12 @@
 extern long read(int fd, void *buf, long count);
 extern long write(int fd, void *buf, long count);
 
+/* The helpers write straight to fd 1, so whatever printf has buffered for
+ * stdout goes out first. */
+struct __file;
+extern struct __file *stdout;
+extern int fflush(struct __file *);
+
 /* ---- output(long) --- print integer followed by newline to stdout ------- */
 
 void output(long x) {
@@ -47,6 +53,7 @@ void output(long x) {
         p = p - 1;
     }
     p = p + 1;
+    fflush(stdout);
     write(1, p, (long)(buf + 24 - p));
 }
 
@@ -94,6 +101,7 @@ int input(void) {
 void print_char(int c) {
     char buf[1];
     buf[0] = (char)c;
+    fflush(stdout);
     write(1, buf, 1);
 }
 
@@ -101,6 +109,7 @@ void print_char(int c) {
 
 void print_string(char *s) {
     int len;
+    fflush(stdout);
     len = 0;
     while (s[len] != 0) {
         len = len + 1;
