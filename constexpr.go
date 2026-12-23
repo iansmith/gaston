@@ -3,18 +3,21 @@ package main
 import "math"
 
 // constVal is the value of a constant expression: an integer, a floating
-// value, or an address constant (a symbol or literal plus ival bytes).
+// value, or an address constant (a symbol, literal or label plus ival bytes).
 type constVal struct {
 	isFP bool
 	fval float64
 	ival int64  // integer value, or addend of an address
 	sym  string // object or function, as named in the source after scoping
 	lit  *Node  // KindStrLit or KindCompoundLit whose address is taken
+	code string // label in the current function
 }
 
-func (v constVal) isAddr() bool { return v.sym != "" || v.lit != nil }
+func (v constVal) isAddr() bool { return v.sym != "" || v.lit != nil || v.code != "" }
 
-func (v constVal) sameObject(w constVal) bool { return v.sym == w.sym && v.lit == w.lit }
+func (v constVal) sameObject(w constVal) bool {
+	return v.sym == w.sym && v.lit == w.lit && v.code == w.code
+}
 
 func intConst(i int64) (constVal, bool) { return constVal{ival: i}, true }
 
@@ -68,6 +71,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		return constVal{isFP: true, fval: n.FVal}, true
 	case KindStrLit:
 		return constVal{lit: n}, !st.noAddrs
+
+	case KindLabelAddr:
+		return constVal{code: n.Name}, !st.noAddrs && st.currentFunc != nil
 
 	case KindCompoundLit:
 		if n.Type == TypeIntArray {

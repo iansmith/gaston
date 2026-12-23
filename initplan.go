@@ -633,6 +633,11 @@ func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan) {
 			continue
 		}
 		v := *l.Const
+		if v.code != "" {
+			gbl.InitRelocs = append(gbl.InitRelocs,
+				InitReloc{ByteOff: l.Off, Label: g.currentFuncName, Code: "user_" + v.code, Addend: v.ival})
+			continue
+		}
 		if v.isAddr() {
 			gbl.InitRelocs = append(gbl.InitRelocs,
 				InitReloc{ByteOff: l.Off, Label: g.constSymbol(v), Addend: v.ival})

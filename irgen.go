@@ -28,6 +28,7 @@ type irGen struct {
 	labelN          int
 	loopStack       []loopLabels
 	currentFuncName string
+	pos             srcPos // of the code being generated
 	staticLocals    map[string]string // local name → mangled global name
 	caseLabels      map[*Node]string  // KindCase node → label of its statement
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
@@ -98,7 +99,7 @@ func (g *irGen) newGlobal(decl *Node, name string) *IRGlobal {
 	}
 	size, align, err := layoutOf(ct, g.prog.StructDefs)
 	if err != nil && !decl.IsExtern {
-		panic(layoutError{fmt.Errorf("'%s': %v", decl.Name, err)})
+		panic(layoutError{err: fmt.Errorf("'%s': %v", decl.Name, err)})
 	}
 	if decl.Align > align {
 		align = decl.Align
@@ -124,6 +125,15 @@ func (g *irGen) newGlobal(decl *Node, name string) *IRGlobal {
 // genIR traverses a type-checked AST and returns the IR program.
 func genIR(prog *Node) *IRProgram {
 	g := newIRGen()
+	defer func() {
+		if r := recover(); r != nil {
+			if err, ok := r.(layoutError); ok {
+				err.pos = g.pos
+				r = err
+			}
+			panic(r)
+		}
+	}()
 	g.prog.SymAttrs = prog.SymAttrs
 
 	// First pass: collect struct definitions (semcheck has reported any errors).
@@ -194,7 +204,8 @@ func genIR(prog *Node) *IRProgram {
 	}
 	g.prog.Globals = mergeGlobals(g.prog.Globals)
 	if err := g.prog.renameSymbols(prog.AsmLabels); err != nil {
-		panic(layoutError{err})
+		g.pos = prog.declaredAs(err.symbol)
+		panic(layoutError{err: err})
 	}
 	return g.prog
 }
@@ -215,6 +226,7 @@ func (g *irGen) addFuncPointer(section, fn string) {
 // addGlobal allocates the object declared by decl, a file-scope variable, a
 // static local or a static compound literal, under the given symbol name.
 func (g *irGen) addGlobal(decl *Node, name string) {
+	g.pos = decl.Pos
 	gbl := g.newGlobal(decl, name)
 	if !decl.IsExtern && decl.Init != nil {
 		g.genInitData(gbl, decl.Init)
@@ -224,6 +236,7 @@ func (g *irGen) addGlobal(decl *Node, name string) {
 }
 
 func (g *irGen) genFunc(n *Node) {
+	g.pos = n.Pos
 	g.fn = &IRFunc{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee,
 		ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, IsWeak: n.IsWeak, SectionName: n.SectionName}
 	g.tempN = 0
@@ -275,6 +288,7 @@ func (g *irGen) genFunc(n *Node) {
 
 func (g *irGen) genCompound(n *Node) {
 	for _, child := range n.Children {
+		g.pos = child.Pos
 		if child.Kind == KindStructDef {
 			// Inline struct/union type defined inside a function body.
 			var defErrs []string // reported by semcheck
@@ -323,7 +337,7 @@ func (g *irGen) genCompound(n *Node) {
 // its value.
 func (g *irGen) genStructValue(n *Node) IRAddr {
 	if n.Type != TypeStruct {
-		panic(layoutError{fmt.Errorf("struct initialized or assigned from a non-struct expression")})
+		panic(layoutError{err: fmt.Errorf("struct initialized or assigned from a non-struct expression")})
 	}
 	return g.genExpr(n)
 }
@@ -331,6 +345,9 @@ func (g *irGen) genStructValue(n *Node) IRAddr {
 func (g *irGen) genStmt(n *Node) {
 	if n == nil {
 		return
+	}
+	if n.Pos.line > 0 {
+		g.pos = n.Pos
 	}
 	switch n.Kind {
 	case KindExprStmt:
@@ -553,6 +570,16 @@ func (g *irGen) genSwitch(n *Node) {
 
 // genExpr generates IR for an expression and returns the address of its result.
 func (g *irGen) genExpr(n *Node) IRAddr {
+	outer := g.pos
+	if n.Pos.line > 0 {
+		g.pos = n.Pos
+	}
+	v := g.exprValue(n)
+	g.pos = outer // not on a panic: genIR reports the innermost position
+	return v
+}
+
+func (g *irGen) exprValue(n *Node) IRAddr {
 	switch n.Kind {
 
 	case KindNum:
@@ -579,7 +606,7 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 
 	case KindAddrOf:
 		child := n.Children[0]
-		if child.Kind == KindVar && g.isFuncName(child) {
+		if child.Kind == KindVar && g.isFuncName(child) || child.Kind == KindStrLit {
 			return g.genExpr(child)
 		}
 		return g.lvalAddr(g.genLVal(child))

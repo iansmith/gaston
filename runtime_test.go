@@ -33,10 +33,12 @@ func TestRuntime(t *testing.T) {
 		{name: "rt_stdio_order", want: "aBcDeFg\nh\ni"},
 		{name: "rt_abort", signal: syscall.SIGABRT},
 		{name: "rt_files", stdin: "in\n", want: "ok0 -1 2\nin\n"},
+		{name: "rt_fenv", want: "1 2 4 8 16 31\n0 4194304 8388608 12582912\nexact: 0\ninexact: 16\ndivbyzero: 2\ninvalid: 1\noverflow: 20\nunderflow: 24\n0 3fd5555555555555 bfd5555555555555 3eaaaaab\n4194304 3fd5555555555556 bfd5555555555555 3eaaaaab\n8388608 3fd5555555555555 bfd5555555555556 3eaaaaaa\n12582912 3fd5555555555555 bfd5555555555555 3eaaaaaa\n1 12582912\n4\nrestored: 1\n0 0\n4194304 16\nheld: 0\n4194304 18\n"},
 		{name: "rt_fclose_stdout", want: "before\npartial", exit: 42},
 		{name: "rt_exit_flush_files", want: "b\nd\nc\na\natexit\nstdout\n"},
 		{name: "rt_sscanf", want: "3 1.50 7 -2.25 3.5\n4 -3 7 -4 7 -5 7 X 7\n3 -6 -7 4000000000\n1 1 7\n"},
 		{name: "rt_calloc", want: "0 1 1 1\n"},
+		{name: "rt_output_min", want: "-9223372036854775808\n0\n-9223372036854775808"},
 		{name: "rt_signgam", want: "1.2655 -1\n1.2010 1\n"},
 		{name: "builtin_library", want: "hello there 11\n0 1\nthere\n3 2.0\n"},
 		{name: "builtin_abort", signal: syscall.SIGABRT},
@@ -116,13 +118,20 @@ func TestRuntimeWithoutArchive(t *testing.T) {
 	}
 }
 
-// TestRuntimeFMA: fma, fmaf, fmal and the library functions that call them link
-// and give the results that gcc wrote to rt_fma.want from the same source.
-func TestRuntimeFMA(t *testing.T) {
+// TestRuntimeAgainstGCC: each program links against the library and gives the
+// results that gcc wrote to its .want file from the same source. rt_fma covers
+// fma and its callers; the others the runtime at the edges of its arguments.
+func TestRuntimeAgainstGCC(t *testing.T) {
 	requireProgRunner(t)
-	const src = "testdata/rt_fma.c"
-	libPath, dir := buildLibgastonc(t), t.TempDir()
-	want, err := os.ReadFile("testdata/rt_fma.want")
+	libPath := buildLibgastonc(t)
+	for _, name := range []string{"rt_fma", "rt_round", "rt_printf", "rt_strtod", "rt_posix", "rt_sscanf_edges"} {
+		t.Run(name, func(t *testing.T) { testAgainstGCC(t, libPath, name) })
+	}
+}
+
+func testAgainstGCC(t *testing.T, libPath, name string) {
+	src, dir := "testdata/"+name+".c", t.TempDir()
+	want, err := os.ReadFile("testdata/" + name + ".want")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,12 +140,56 @@ func TestRuntimeFMA(t *testing.T) {
 		if out, err := exec.Command(gcc, "-O0", "-fno-builtin", "-w", "-o", ref, src, "-lm").CombinedOutput(); err != nil {
 			t.Fatalf("gcc: %v\n%s", err, out)
 		}
-		if out, err := exec.Command(ref).Output(); err != nil || string(out) != string(want) {
-			t.Errorf("rt_fma.want is not what the host prints (%v):\n%s", err, out)
+		cmd := exec.Command(ref)
+		cmd.Dir = dir
+		if out, err := cmd.Output(); err != nil || string(out) != string(want) {
+			t.Errorf("%s.want is not what the host prints (%v):\n%s", name, err, out)
 		}
 	}
 	obj, bin := filepath.Join(dir, "main.o"), filepath.Join(dir, "prog")
 	if err := compileObjPath(src, obj, []string{"third-party/picolibc/output/include"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := link(bin, []string{obj, libPath}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := progCmd(bin)
+	cmd.Dir = dir
+	if out, err := cmd.Output(); err != nil || string(out) != string(want) {
+		t.Errorf("%v, got:\n%swant:\n%s", err, out, want)
+	}
+}
+
+// TestBuiltinHeaders: a program compiled against the built-in headers prints
+// what gcc's does.
+func TestBuiltinHeaders(t *testing.T) {
+	requireProgRunner(t)
+	libPath := buildLibgastonc(t)
+	want, err := os.ReadFile("testdata/rt_headers.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := filepath.Abs("testdata/rt_headers.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	libPath, err = filepath.Abs(libPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// From the repository root the headers in libc/ would stand in front.
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if gcc, err := exec.LookPath("gcc"); err == nil && runsNatively() {
+		if out, err := exec.Command(gcc, "-O0", "-w", "-o", "ref", src, "-lm").CombinedOutput(); err != nil {
+			t.Fatalf("gcc: %v\n%s", err, out)
+		}
+		if out, err := exec.Command("./ref").Output(); err != nil || string(out) != string(want) {
+			t.Errorf("rt_headers.want is not what the host prints (%v):\n%s", err, out)
+		}
+	}
+	obj, bin := filepath.Join(dir, "main.o"), filepath.Join(dir, "prog")
+	if err := compileObjPath(src, obj, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := link(bin, []string{obj, libPath}); err != nil {

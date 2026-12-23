@@ -14,10 +14,12 @@ import (
 // AArch64 Linux (gcc -w -O0).
 var intSemanticsTests = []string{
 	"align_locals",
+	"address_of",
 	"alias_uninitialized",
 	"alignas_operand",
 	"asm_labels",
 	"asm_ties",
+	"attr_aligned_expr",
 	"builtin_types",
 	"call_prototype_later",
 	"const_convert",
@@ -28,6 +30,7 @@ var intSemanticsTests = []string{
 	"funcptr_signature",
 	"int128_ops",
 	"int_arith",
+	"label_table",
 	"limits_types",
 	"lvalue_ops",
 	"plain_char",

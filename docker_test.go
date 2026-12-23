@@ -719,7 +719,7 @@ var libcTests = []libcTest{
 	{name: "sscanf_basic", want: "n=42 r=1\ns=hello r=1\na=-7 b=99 r=2\nc=X r=1\n"},
 	// ── Feature 15: libc printf float ────────────────────────────────────
 	{name: "printf_float", want: "3.140000\n2.72\n1.234568e+04\n0.000123\n123456\n"},
-	{name: "printf_f_large", want: "1234567890.000000\n9876543210.500000\n-12345678901.000000\n1000000000.13\n"},
+	{name: "printf_f_large", want: "1234567890.000000\n9876543210.500000\n-12345678901.000000\n1000000000.12\n"},
 	// ── Feature 16: sprintf / snprintf ───────────────────────────────────
 	// snprintf returns would-be-written count per C standard (not actual written count).
 	{name: "snprintf_basic", want: "x=42\npi=3.141590\nhello world len=11\nhello len=11\nempty='' len=3\n"},

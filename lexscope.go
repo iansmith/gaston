@@ -267,7 +267,7 @@ func (l *lexer) identifier(name string, prev int, afterType, declarator bool) in
 
 // peek returns the first character of the next token.
 func (l *lexer) peek() byte {
-	defer func(pos, line int, file string) { l.pos, l.line, l.file = pos, line, file }(l.pos, l.line, l.file)
+	defer l.goTo(l.here())
 	l.skipSpace()
 	if l.pos >= len(l.src) {
 		return 0

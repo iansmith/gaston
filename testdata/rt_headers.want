@@ -1,0 +1,99 @@
+0 2 1 0 0 0 0 0 0 1 1 1 0
+1 2 1 0 0 0 1 0 0 1 1 1 0
+2 3 1 0 0 0 0 0 0 1 0 1 0
+3 4 1 0 0 1 0 1 1 0 0 0 0
+4 4 1 0 0 1 1 0 0 1 1 1 0
+5 1 0 1 0 0 0 1 1 0 0 1 0
+6 1 0 -1 0 0 1 0 0 1 1 1 0
+7 0 0 0 1 0 0 0 0 0 0 0 1
+8 1 0 1 0 0 0 1 1 0 0 1 0
+FP_NAN=0
+FP_INFINITE=1
+FP_ZERO=2
+FP_SUBNORMAL=3
+FP_NORMAL=4
+FP_ILOGB0=-2147483647
+FP_ILOGBNAN=2147483647
+MATH_ERRNO=1
+MATH_ERREXCEPT=2
+sizeof(float_t)=4
+sizeof(double_t)=8
+3.1415926535897931 0.70710678118654757 inf inf
+1.5668 1.35721 3.53553 11.1825 1.25276 1.32934
+3.53553 1.35721 2 3 0.5 5.65685
+2 2 3 3 1
+-0.5 -0.5 20 8.75
+4.44089e-16 0.625 2 0.5 2
+1.5 2.25 5.0625 2 2 -2
+sizeof(int_least8_t)=1
+sizeof(int_least64_t)=8
+sizeof(int_fast8_t)=1
+sizeof(int_fast16_t)=8
+sizeof(int_fast32_t)=8
+sizeof(uint_fast64_t)=8
+sizeof(__INT_FAST16_TYPE__)=8
+INT_LEAST16_MIN=-32768
+INT_FAST16_MAX=9223372036854775807
+UINT_FAST8_MAX=255
+INTMAX_MIN=-9223372036854775808
+PTRDIFF_MAX=9223372036854775807
+SIG_ATOMIC_MIN=-2147483648
+WCHAR_MAX=4294967295
+WINT_MAX=4294967295
+INT64_C(1) << 40=1099511627776
+UINT32_C(1) << 31=2147483648
+MB_LEN_MAX=16
+__WCHAR_MIN__=0
+__SIG_ATOMIC_MIN__=-2147483648
+-5 7 ff BEEF -3
+2 -9 123456789012
+42 -16
+3 2 -3 -2 14 2 -14 2
+-123456789012 9 42 1.5 2.5
+1 0 1
+llo 1 3
+2
+12-v
+ab 4
+setvbuf(f, 0, _IOFBF, BUFSIZ)=0
+ftell(f)=18
+fseek(f, 0, SEEK_SET)=0
+line one
+ll
+feof(f)=0
+ferror(f)=0
+remove("h.txt")=0
+sizeof(fpos_t) > 0=1
+[.] [] C
+CLOCKS_PER_SEC=1000000
+EOF=-1
+FILENAME_MAX >= 256=1
+L_tmpnam > 0=1
+EDOM=33
+ERANGE=34
+EILSEQ=84
+EAGAIN=11
+EWOULDBLOCK=11
+ENAMETOOLONG=36
+ENOTSUP=95
+EPIPE=32
+SIGHUP=1
+SIGABRT=6
+SIGFPE=8
+SIGILL=4
+SIGSEGV=11
+SIGINT=2
+SIGTERM=15
+1 and not 0=1
+6 bitand 3=2
+compl 0=-1
+0x1p-149 0x0.0000000000001p-1022 2
+__alignas_is_defined=1
+__alignof_is_defined=1
+__bool_true_false_are_defined=1
+alignof(max_align_t)=16
+sizeof(wchar_t)=4
+sizeof(max_align_t)=32
+atomic_is_lock_free(&a)=1
+kill_dependency(a) + a16=3
+end

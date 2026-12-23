@@ -1,6 +1,10 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
 
 // srcpos.go: the source positions of semantic errors.
 //
@@ -9,10 +13,78 @@ import "fmt"
 // and leave say which node is being checked and put its position in front of
 // the messages that were added meanwhile.
 
-// srcPos is a line of a source file, the zero value an unknown one.
+// srcPos is a line of a source file, the zero value an unknown one. A token
+// from the replacement list of a macro is on its line in the definition, as gcc
+// has it, and call says where the program uses the macro.
 type srcPos struct {
 	file string
 	line int
+	call *macroCall
+}
+
+// macroCall is a macro name in the source, outside of any other macro's
+// replacement list.
+type macroCall struct {
+	macro string
+	pos   srcPos
+}
+
+// usedIn returns a line that names the macro call pos comes from, if any.
+func (p srcPos) usedIn() string {
+	if p.call == nil {
+		return ""
+	}
+	return fmt.Sprintf("\n%snote: in expansion of macro '%s'", p.call.pos.prefix(), p.call.macro)
+}
+
+// marker returns the line that tells the lexer the position of what follows.
+func (p srcPos) marker() string {
+	s := fmt.Sprintf("# %d %q", p.line, p.file)
+	if p.call != nil {
+		s += fmt.Sprintf(" %d %q %s", p.call.pos.line, p.call.pos.file, p.call.macro)
+	}
+	return s + "\n"
+}
+
+// parseMarker is the reverse of marker, without the newline.
+func parseMarker(s string) (p srcPos, ok bool) {
+	s, ok = strings.CutPrefix(s, "# ")
+	if !ok {
+		return p, false
+	}
+	if p, s, ok = cutPos(s); !ok || s == "" {
+		return p, ok
+	}
+	call := &macroCall{}
+	call.pos, call.macro, ok = cutPos(s)
+	p.call = call
+	return p, ok
+}
+
+// withoutMarkers removes the line markers from preprocessed text.
+func withoutMarkers(s string) string {
+	var lines []string
+	for _, line := range strings.Split(s, "\n") {
+		if _, isMarker := parseMarker(line); !isMarker {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// cutPos splits a line number and quoted file name off s.
+func cutPos(s string) (p srcPos, rest string, ok bool) {
+	num, rest, _ := strings.Cut(s, " ")
+	line, err := strconv.Atoi(num)
+	if err != nil {
+		return p, "", false
+	}
+	quoted, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return p, "", false
+	}
+	file, err := strconv.Unquote(quoted)
+	return srcPos{file: file, line: line}, strings.TrimPrefix(rest[len(quoted):], " "), err == nil
 }
 
 // enter makes pos the current position. The caller passes the result, the
@@ -39,7 +111,7 @@ func (st *symTable) locate(errs *[]string) {
 		return
 	}
 	for ; st.located < len(*errs); st.located++ {
-		(*errs)[st.located] = st.pos.prefix() + (*errs)[st.located]
+		(*errs)[st.located] = st.pos.prefix() + (*errs)[st.located] + st.pos.usedIn()
 	}
 }
 
@@ -59,5 +131,5 @@ func (st *symTable) errorAt(n *Node, errs *[]string, format string, args ...any)
 
 // warn reports something that does not stop the compilation.
 func (st *symTable) warn(msg string) {
-	st.warnings = append(st.warnings, st.pos.prefix()+"warning: "+msg)
+	st.warnings = append(st.warnings, st.pos.prefix()+"warning: "+msg+st.pos.usedIn())
 }

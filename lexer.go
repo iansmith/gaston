@@ -13,13 +13,13 @@ import (
 type lexer struct {
 	src               string
 	pos               int
-	line              int
+	srcPos                              // of the text at pos
 	tokPos            srcPos // where the last token starts
-	file              string
 	errors            int
 	firstError        string            // first parse-error message (for error-bucket reporting)
 	result            *Node             // set by the top-level grammar action
 	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
+	constVal          int               // value of a CONST_ARG, see constArg
 	enumAutoVal       int               // auto-increment counter for enum constants
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
@@ -41,7 +41,7 @@ type lexer struct {
 	closedStruct      bool              // the last '}' closed a struct or union body
 	symAttrs          map[string]*SymbolAttrs
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
-	asmLine           int               // line of the last asm keyword
+	asmPos            srcPos            // of the last asm keyword
 	asmLabels         map[string]string // symbol name of each declaration with an asm label
 	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
@@ -53,8 +53,7 @@ func newLexer(src, file string) *lexer {
 	l := &lexer{
 		src:      src,
 		pos:      0,
-		line:     1,
-		file:     file,
+		srcPos:   srcPos{file: file, line: 1},
 		typedefs: make(map[string]*CType),
 		scope:    newScopeTracker(),
 		sym:      newSymTable(),
@@ -155,17 +154,12 @@ func (l *lexer) lineMarker() bool {
 	if end < 0 {
 		return false
 	}
-	num, quoted, ok := strings.Cut(strings.TrimPrefix(l.src[l.pos:l.pos+end], "# "), " ")
-	line, err := strconv.Atoi(num)
-	if !ok || err != nil {
-		return false
-	}
-	file, err := strconv.Unquote(quoted)
-	if err != nil {
+	at, ok := parseMarker(l.src[l.pos : l.pos+end])
+	if !ok {
 		return false
 	}
 	l.pos += end + 1
-	l.line, l.file = line, file
+	l.srcPos = at
 	return true
 }
 
@@ -322,7 +316,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 	l.trackDecl(l.prevTok2, l.prevTok, tok)
 	l.prevTok2, l.prevTok = l.prevTok, tok
 	if tok == ASM_KW {
-		l.asmLine = l.line
+		l.asmPos = l.tokPos
 	}
 	if tok == int(';') || tok == int('{') || tok == int('}') {
 		l.sawRegister = false
@@ -412,7 +406,7 @@ func (l *lexer) lex(lval *yySymType) int {
 	return 0 // EOF
 
 scan:
-	l.tokPos = srcPos{l.file, l.line}
+	l.tokPos = l.srcPos
 	c := l.src[l.pos]
 
 	// Float literal starting with '.': e.g. .5, .25e-3
@@ -741,26 +735,31 @@ func (l *lexer) skipComment() bool {
 
 // warn reports something that does not stop the compilation.
 func (l *lexer) warn(s string) {
-	fmt.Fprintf(os.Stderr, "%s:%d: warning: %s\n", l.file, l.line, s)
+	fmt.Fprintf(os.Stderr, "%swarning: %s%s\n", l.prefix(), s, l.usedIn())
+}
+
+// around returns the source text before and after the current position, without
+// line markers.
+func (l *lexer) around() (before, after string) {
+	const far = 2000 // enough to find some text between the markers
+	clean := func(s string) string { return strings.ReplaceAll(withoutMarkers(s), "\n", " ") }
+	start := strings.LastIndexByte(l.src[:max(0, l.pos-far)], '\n') + 1
+	end := len(l.src)
+	if l.pos+far < end {
+		end = l.pos + far + strings.IndexByte(l.src[l.pos+far:]+"\n", '\n')
+	}
+	before, after = clean(l.src[start:l.pos]), clean(l.src[l.pos:end])
+	return before[max(0, len(before)-60):], after[:min(40, len(after))]
 }
 
 // Error satisfies yyLexer; it is called by the parser on syntax errors.
 func (l *lexer) Error(s string) {
 	ctx := ""
 	if l.pos < len(l.src) {
-		start := l.pos - 60
-		if start < 0 {
-			start = 0
-		}
-		end := l.pos + 40
-		if end > len(l.src) {
-			end = len(l.src)
-		}
-		before := strings.ReplaceAll(l.src[start:l.pos], "\n", " ")
-		after := strings.ReplaceAll(l.src[l.pos:end], "\n", " ")
+		before, after := l.around()
 		ctx = fmt.Sprintf(" [before: %q after: %q]", before, after)
 	}
-	fmt.Fprintf(os.Stderr, "%s:%d: %s%s\n", l.file, l.line, s, ctx)
+	fmt.Fprintf(os.Stderr, "%s%s%s%s\n", l.prefix(), s, ctx, l.usedIn())
 	if l.firstError == "" {
 		l.firstError = s + ctx
 	}

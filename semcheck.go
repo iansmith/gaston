@@ -532,6 +532,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	case KindSwitch:
 		// Children: [expr, body]
 		checkExpr(n.Children[0], st, errs)
+		checkInteger(n.Children[0], "switch quantity", errs)
 		checkStmt(n.Children[1], st, fn, errs)
 		checkCases(n, st, errs)
 	case KindCase:
@@ -541,13 +542,13 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			checkExpr(n.Children[0], st, errs)
 		}
 		checkStmt(n.Children[len(n.Children)-1], st, fn, errs)
-	case KindBreak, KindContinue:
-		// valid anywhere inside a loop; runtime check in irgen
-	case KindGoto:
-		// target label is function-scoped; validated at assembly time
+	case KindBreak, KindContinue, KindGoto:
+		// see checkJumps
 	case KindIndirectGoto:
 		// goto *expr; validate the expression
-		checkExpr(n.Children[0], st, errs)
+		if checkExpr(n.Children[0], st, errs); !isPtrType(decay(typeOf(n.Children[0])).Kind) {
+			*errs = append(*errs, "computed goto of something other than a pointer")
+		}
 	case KindLabel:
 		checkStmt(n.Children[0], st, fn, errs)
 	case KindReturn:
@@ -697,11 +698,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindAddrOf:
 		child := n.Children[0]
-		if checkExpr(child, st, errs) == TypeFuncPtr && isFuncName(child, st) {
-			// &f and f are equivalent for function names.
+		if checkExpr(child, st, errs) == TypeFuncPtr && !st.isLvalue(child) && isLvalueForm(child) {
+			// &f and f are equivalent for functions.
 			n.Type = TypeFuncPtr
 			n.Pointee = child.Pointee
 			return TypeFuncPtr
+		}
+		st.checkAddressable(child, errs)
+		if child.Kind == KindStrLit {
+			return setType(n, ptrCType(strLitType(child.Name, strElem(child))))
 		}
 		return setType(n, ptrCType(typeOf(child)))
 
@@ -775,13 +780,14 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeInt
 			return TypeInt
 		}
+		checkInteger(n.Children[1], "array subscript", errs)
 		return setType(n, st.pointee(n.Children[0], errs))
 
 	case KindAssign:
 		rhs := n.Children[1]
 		rhsType := checkExpr(rhs, st, errs)
 		lhsType := checkExpr(n.Children[0], st, errs)
-		st.checkWritable(n.Children[0], "assignment", errs)
+		st.checkStore(n.Children[0], "assignment", errs)
 		if lhsType == TypeStruct && rhsType != TypeStruct {
 			*errs = append(*errs, "assignment of a non-struct value to a struct")
 		}
@@ -834,9 +840,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindCompoundAssign:
 		lt := checkExpr(n.Children[0], st, errs)
-		st.checkWritable(n.Children[0], "assignment", errs)
+		st.checkStore(n.Children[0], "assignment", errs)
 		if n.Children[1] != nil {
 			checkExpr(n.Children[1], st, errs)
+			checkOperands(n.Op, n.Children[0], n.Children[1], errs)
 		}
 		if isPtrType(lt) {
 			st.pointee(n.Children[0], errs) // the stride must be known
@@ -853,7 +860,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if n.Kind == KindPostDec || n.Kind == KindPreDec {
 			what = "decrement"
 		}
-		st.checkWritable(n.Children[0], what, errs)
+		st.checkStore(n.Children[0], what, errs)
 		return setType(n, typeOf(n.Children[0]))
 
 	case KindLogAnd, KindLogOr:
@@ -905,6 +912,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindBinOp:
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
+		checkOperands(n.Op, n.Children[0], n.Children[1], errs)
 		lCT, rCT := decay(typeOf(n.Children[0])), decay(typeOf(n.Children[1]))
 		lt, rt := lCT.Kind, rCT.Kind
 		// Comparison operators always yield int (0 or 1); the operand types
@@ -944,6 +952,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindUnary:
 		checkExpr(n.Children[0], st, errs)
+		checkUnary(n.Op, n.Children[0], errs)
 		if n.Op == "!" {
 			n.Type = TypeInt // logical-not always yields int
 		} else {
@@ -1067,6 +1076,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// (type)expr — target type already set by the grammar action.
 		resolveTypeof(n, st, errs)
 		checkExpr(n.Children[0], st, errs)
+		st.checkCast(n.Children[0], typeOf(n), errs)
 		return setType(n, typeOf(n))
 
 	case KindCompoundLit:
@@ -1111,7 +1121,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			}
 			fn := signatureOf(e.typ, e.ct.Pointee)
 			st.checkCall(n, sourceName(n.Name), fn, nil, errs)
-			return setCallType(n, fn)
+			return st.setCallType(n, fn, errs)
 		}
 		if strings.HasPrefix(n.Name, builtinPrefix) {
 			if t, done := st.checkBuiltin(n, errs); done {
@@ -1136,7 +1146,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		case "__builtin_va_start", "__builtin_va_end", "__builtin_va_copy":
 			checkVABuiltin(n, st, errs)
 		}
-		return setCallType(n, sig.funcType())
+		return st.setCallType(n, sig.funcType(), errs)
 
 	case KindIndirectCall:
 		// Children[0] is the callee expression; rest are arguments.
@@ -1147,7 +1157,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		fn := signatureOf(callee.Type, callee.Pointee)
 		st.checkCall(n, calleeName(callee), fn, nil, errs)
-		return setCallType(n, fn)
+		return st.setCallType(n, fn, errs)
 	}
 	return TypeVoid
 }
@@ -1259,11 +1269,16 @@ func isFuncName(n *Node, st *symTable) bool {
 // setCallType records the callee's signature on a call node and gives the node
 // the callee's return type. fn is nil when the callee's type is unknown; the
 // result is then typed long, so that no bits of the returned register are lost.
-func setCallType(n *Node, fn *FuncType) TypeKind {
+func (st *symTable) setCallType(n *Node, fn *FuncType, errs *[]string) TypeKind {
 	n.Callee = fn
 	if fn == nil {
 		n.Type = TypeLong
 		return n.Type
+	}
+	if fn.Ret.Kind == TypeStruct {
+		if err := st.sized(fn.Ret); err != nil {
+			*errs = append(*errs, fmt.Sprintf("result of a function call: %v", err))
+		}
 	}
 	return setType(n, fn.Ret)
 }

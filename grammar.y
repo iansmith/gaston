@@ -41,6 +41,7 @@ package main
 %token ATTR_PACKED
 %token <ival> ATTR_ALIGNED
 %token ALIGNAS
+%token CONST_ARG
 %token ALIGNOF GENERIC
 %token STATIC_ASSERT
 %token ASM_KW
@@ -96,6 +97,8 @@ program
 	: declaration_list
 		{ l := yylex.(*lexer)
 		  l.result = l.finishProgram(append($1, l.endOfFile()...)) }
+	| CONST_ARG '(' const_int_expr ')'  /* an attribute argument: see constArg */
+		{ yylex.(*lexer).constVal = $3 }
 	;
 
 declaration_list

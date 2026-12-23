@@ -1,0 +1,10 @@
+bzip2 PASS
+cjson PASS
+lua PASS
+lua-switch PASS
+monocypher PASS
+mujs PASS
+pigz PASS
+sqlite COMPILE-FAIL
+sqlite-no-barrier CRASH
+zlib PASS

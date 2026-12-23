@@ -28,10 +28,10 @@ func (l *lexer) asmTemplate(template string, isGoto bool) {
 	case template == "":
 		return
 	}
-	line := l.line
-	l.line = l.asmLine // where the statement starts
+	here := l.srcPos
+	l.srcPos = l.asmPos // where the statement starts
 	l.Error(msg)
-	l.line = line
+	l.srcPos = here
 	depth := 0
 	for l.pos < len(l.src) {
 		switch c := l.src[l.pos]; c {
@@ -44,6 +44,9 @@ func (l *lexer) asmTemplate(template string, isGoto bool) {
 			depth--
 		case '\n':
 			l.line++
+			l.pos++
+			l.lineMarker()
+			continue
 		case '"', '\'':
 			for l.pos++; l.pos < len(l.src) && l.src[l.pos] != c && l.src[l.pos] != '\n'; l.pos++ {
 				if l.src[l.pos] == '\\' {
@@ -191,9 +194,29 @@ func (l *lexer) applyAsmLabel(n *Node, label *asmLabel) {
 	}
 }
 
+// symbolError is a conflict between declarations that asm labels give one name.
+type symbolError struct{ symbol, what string }
+
+func (e *symbolError) Error() string { return fmt.Sprintf("asm label: '%s' %s", e.symbol, e.what) }
+
+// declaredAs returns the position of the last declaration in the program n of
+// something whose linker symbol is symbol.
+func (n *Node) declaredAs(symbol string) (pos srcPos) {
+	for _, d := range n.Children {
+		name := d.Name
+		if label := n.AsmLabels[name]; label != "" {
+			name = label
+		}
+		if name == symbol && (d.Kind == KindVarDecl || d.Kind == KindFunDecl) {
+			pos = d.Pos
+		}
+	}
+	return pos
+}
+
 // renameSymbols gives the symbols with an asm label their real names. Globals
 // that then have the same name are one variable.
-func (p *IRProgram) renameSymbols(labels map[string]string) error {
+func (p *IRProgram) renameSymbols(labels map[string]string) *symbolError {
 	if len(labels) == 0 {
 		return nil
 	}
@@ -214,9 +237,9 @@ func (p *IRProgram) renameSymbols(labels map[string]string) error {
 		switch {
 		case other == nil:
 		case other.Type != gbl.Type || other.IsThread != gbl.IsThread:
-			return fmt.Errorf("asm label: '%s' names variables of different types", gbl.Name)
+			return &symbolError{gbl.Name, "names variables of different types"}
 		case !other.IsExtern && !gbl.IsExtern:
-			return fmt.Errorf("asm label: '%s' is defined twice", gbl.Name)
+			return &symbolError{gbl.Name, "is defined twice"}
 		}
 	}
 	p.Globals = mergeGlobals(p.Globals)
@@ -225,7 +248,7 @@ func (p *IRProgram) renameSymbols(labels map[string]string) error {
 	for _, fn := range p.Funcs {
 		rename(&fn.Name)
 		if defined[fn.Name] {
-			return fmt.Errorf("asm label: '%s' is defined twice", fn.Name)
+			return &symbolError{fn.Name, "is defined twice"}
 		}
 		defined[fn.Name] = true
 		for i := range fn.Quads {

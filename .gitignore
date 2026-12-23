@@ -42,3 +42,6 @@ CLAUDE.local.md
 
 # Conformance corpora, fetched by third-party/conformance/fetch.sh
 /third-party/conformance/corpus/
+
+# Programs of cmd/progtest, fetched by third-party/programs/fetch.sh
+/third-party/programs/src/

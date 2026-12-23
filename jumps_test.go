@@ -24,6 +24,9 @@ func TestJumpErrors(t *testing.T) {
 		{"goto l;", "label 'l' is not defined"},
 		{"void *p = &&l; (void)p;", "label 'l' is not defined"},
 		{"void *p[] = {&&l}; l: goto *p[0];", ""},
+		{"static void *p = &&l;", "label 'l' is not defined"},
+		{"static void *p[] = {&&l, &&l + 4}; l: goto *p[0];", ""},
+		{"static int p = (int)(long)&&l; l: ;", "initializer must be a constant"},
 		{"goto l; { l: ; }", ""},
 		{"l: ; l: ;", "duplicate label 'l'"},
 	} {

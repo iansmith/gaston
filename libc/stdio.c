@@ -22,37 +22,18 @@ extern int fflush(struct __file *);
 
 void output(long x) {
     char buf[24];
-    char *p;
-    int neg;
-    long val;
+    char *p = buf + 23;
+    /* The magnitude as unsigned: -LONG_MIN does not fit in a long. */
+    unsigned long val = x < 0 ? 0UL - (unsigned long)x : (unsigned long)x;
 
-    neg = 0;
-    val = (long)x;
-    if (val < 0) {
-        neg = 1;
-        val = 0 - val;
-    }
-
-    /* build digits right-to-left */
-    p = buf + 23;
     *p = '\n';
-    p = p - 1;
-
-    if (val == 0) {
-        *p = '0';
-        p = p - 1;
-    } else {
-        while (val > 0) {
-            *p = (char)(val % 10 + '0');
-            p = p - 1;
-            val = val / 10;
-        }
+    do {
+        *--p = (char)(val % 10 + '0');
+        val = val / 10;
+    } while (val);
+    if (x < 0) {
+        *--p = '-';
     }
-    if (neg) {
-        *p = '-';
-        p = p - 1;
-    }
-    p = p + 1;
     fflush(stdout);
     write(1, p, (long)(buf + 24 - p));
 }
@@ -128,7 +109,7 @@ void print_double(double x) {
 
 /* ---- __stdio_print_long ---- print long decimal without newline --------- */
 
-void __stdio_print_pos(long n) {
+void __stdio_print_pos(unsigned long n) {
     if (n >= 10) {
         __stdio_print_pos(n / 10);
     }
@@ -138,7 +119,7 @@ void __stdio_print_pos(long n) {
 void __stdio_print_long(long n) {
     if (n < 0) {
         print_char('-');
-        __stdio_print_pos(0 - n);
+        __stdio_print_pos(0UL - (unsigned long)n);
     } else {
         __stdio_print_pos(n);
     }

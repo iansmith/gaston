@@ -5623,19 +5623,19 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isinf.c picolibc-patched/cm
 +    hx |= (__uint32_t)(lx | (-lx)) >> 31;
 +    hx = 0x7ff00000 - hx;
 +    return 1 - (int)((__uint32_t)(hx | (-hx)) >> 31);
- }
- 
--_MATH_ALIAS_i_d(isinf)
++}
++
 +#ifdef __strong_reference
 +__strong_reference(isinf64, __isinf64);
 +#else
 +int
-+__isinf64(float x)
++__isinf64(__float64 x)
 +{
 +    return isinf64(x);
-+}
+ }
 +#endif
-+
+ 
+-_MATH_ALIAS_i_d(isinf)
 +_MATH_ALIAS_i_d(isinf) _MATH_ALIAS_i_d(__isinf)
  
  #endif /* _NEED_FLOAT64 */
@@ -5680,7 +5680,7 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isinfd.c picolibc-patched/c
 diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isnan.c picolibc-patched/cmd/gaston/libm/common/s_isnan.c
 --- picolibc-pristine/cmd/gaston/libm/common/s_isnan.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/libm/common/s_isnan.c	2026-04-08 22:31:48
-@@ -111,40 +113,40 @@
+@@ -111,39 +111,39 @@
  (<<fpclassify>>(<[x]>) == FP_NORMAL).)
  o-
  
@@ -5702,6 +5702,23 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isnan.c picolibc-patched/cm
 -	  A number with an all 1's exponent and a zero fraction.
 -	o NAN
 -	  A number with an all 1's exponent and a nonzero fraction.
+-
+-	o-
+-
+-	<<isnan>> returns 1 if the argument is a nan. <<isinf>>
+-	returns 1 if the argument is infinity.  <<finite>> returns 1 if the
+-	argument is zero, subnormal or normal.
+-	
+-	The <<isnanf>>, <<isinff>> and <<finitef>> functions perform the same
+-	operations as their <<isnan>>, <<isinf>> and <<finite>>
+-	counterparts, but on single-precision floating-point numbers.
+-
+-	It should be noted that the C99 standard dictates that <<isnan>>
+-	and <<isinf>> are macros that operate on multiple types of
+-	floating-point.  The SUSv2 standard declares <<isnan>> as
+-	a function taking double.  Newlib has decided to declare
+-	them both as functions and as macros in math.h to
+-	maintain backward compatibility.
 +        There are five major number formats ("exponent" referring to the
 +        biased exponent in the binary-encoded number):
 +        o+
@@ -5715,42 +5732,27 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isnan.c picolibc-patched/cm
 +          A number with an all 1's exponent and a zero fraction.
 +        o NAN
 +          A number with an all 1's exponent and a nonzero fraction.
- 
--	o-
++
 +        o-
- 
--	<<isnan>> returns 1 if the argument is a nan. <<isinf>>
--	returns 1 if the argument is infinity.  <<finite>> returns 1 if the
--	argument is zero, subnormal or normal.
--	
--	The <<isnanf>>, <<isinff>> and <<finitef>> functions perform the same
--	operations as their <<isnan>>, <<isinf>> and <<finite>>
--	counterparts, but on single-precision floating-point numbers.
++
 +        <<isnan>> returns 1 if the argument is a nan. <<isinf>>
 +        returns 1 if the argument is infinity.  <<finite>> returns 1 if the
 +        argument is zero, subnormal or normal.
- 
--	It should be noted that the C99 standard dictates that <<isnan>>
--	and <<isinf>> are macros that operate on multiple types of
--	floating-point.  The SUSv2 standard declares <<isnan>> as
--	a function taking double.  Newlib has decided to declare
--	them both as functions and as macros in math.h to
--	maintain backward compatibility.
++
 +        The <<isnanf>>, <<isinff>> and <<finitef>> functions perform the same
 +        operations as their <<isnan>>, <<isinf>> and <<finite>>
 +        counterparts, but on single-precision floating-point numbers.
- 
++
 +        It should be noted that the C99 standard dictates that <<isnan>>
 +        and <<isinf>> are macros that operate on multiple types of
 +        floating-point.  The SUSv2 standard declares <<isnan>> as
 +        a function taking double.  Newlib has decided to declare
 +        them both as functions and as macros in math.h to
 +        maintain backward compatibility.
-+
+ 
  RETURNS
  @comment Formatting note:  "$@" forces a new line
- The fpclassify macro returns the value corresponding to the appropriate FP_ macro.@*
-@@ -185,24 +187,37 @@
+@@ -185,24 +185,37 @@
   * <math.h> for compatibility.
   */
  
@@ -5780,19 +5782,19 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_isnan.c picolibc-patched/cm
 +    hx |= (lx | (-lx)) >> 31;
 +    hx = 0x7ff00000 - hx;
 +    return (int)(hx >> 31);
- }
- 
--_MATH_ALIAS_i_d(isnan)
++}
++
 +#ifdef __strong_reference
 +__strong_reference(isnan64, __isnan64);
 +#else
 +int
-+__isnan64(float x)
++__isnan64(__float64 x)
 +{
 +    return isnan64(x);
-+}
+ }
 +#endif
-+
+ 
+-_MATH_ALIAS_i_d(isnan)
 +_MATH_ALIAS_i_d(isnan) _MATH_ALIAS_i_d(__isnan)
  
  #endif /* _NEED_FLOAT64 */
@@ -14834,7 +14836,7 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/math.h picolibc-patched/cmd/
 + * it's builtin fpclassify also raises INVALID for snan, so always use
 + * our version for that.
 + */
-+#if __GNUC_PREREQ(4, 4) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
++#if (__GNUC_PREREQ(4, 4) || defined(__GASTON__)) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
 +#define fpclassify(__x)                                                                \
 +    (__builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, __x))
 +#define isfinite(__x)    (__builtin_isfinite(__x))
@@ -18609,7 +18611,7 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/strings.h picolibc-patched/c
 diff -ruN picolibc-pristine/cmd/gaston/libm/include/sys/_default_fcntl.h picolibc-patched/cmd/gaston/libm/include/sys/_default_fcntl.h
 --- picolibc-pristine/cmd/gaston/libm/include/sys/_default_fcntl.h	1969-12-31 19:00:00
 +++ picolibc-patched/cmd/gaston/libm/include/sys/_default_fcntl.h	2026-04-08 22:31:48
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,225 @@
 +/* Copyright (c) 2007 Jeff Johnston  <jjohnstn@redhat.com> */
 +
 +#ifndef _SYS__DEFAULT_FCNTL_H_
@@ -18632,27 +18634,28 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/sys/_default_fcntl.h picolib
 +#define _PID_T_DECLARED
 +#endif
 +
++/* The open flags carry Linux/AArch64's numbers: open passes them to the kernel. */
 +#define _FOPEN      (-1)       /* from sys/file.h, kernel use only */
 +#define _FREAD      0x0001     /* read enabled */
 +#define _FWRITE     0x0002     /* write enabled */
 +#define _FAPPEND    0x0400     /* append (writes guaranteed at the end) */
 +#define _FMARK      0x0010     /* internal; mark during gc() */
 +#define _FDEFER     0x0020     /* internal; defer for next gc pass */
-+#define _FASYNC     0x0008     /* signal pgrp when data ready */
++#define _FASYNC     0x2000     /* signal pgrp when data ready */
 +#define _FSHLOCK    0x0080     /* BSD flock() shared lock present */
 +#define _FEXLOCK    0x0100     /* BSD flock() exclusive lock present */
 +#define _FCREAT     0x0040     /* open with file create */
 +#define _FTRUNC     0x0200     /* open with truncation */
-+#define _FEXCL      0x0800     /* error on open if file exists */
-+#define _FNBIO      0x1000     /* non blocking I/O (sys5 style) */
-+#define _FSYNC      0x2000     /* do all writes synchronously */
-+#define _FNONBLOCK  0x4000     /* non blocking I/O (POSIX style) */
++#define _FEXCL      0x0080     /* error on open if file exists */
++#define _FNBIO      0x1000000     /* non blocking I/O (sys5 style) */
++#define _FSYNC      0x101000     /* do all writes synchronously */
++#define _FNONBLOCK  0x0800     /* non blocking I/O (POSIX style) */
 +#define _FNDELAY    _FNONBLOCK /* non blocking I/O (4.2 style) */
-+#define _FNOCTTY    0x8000     /* don't assign a ctty on this open */
-+#define _FNOINHERIT 0x40000
-+#define _FDIRECT    0x80000
-+#define _FNOFOLLOW  0x100000
-+#define _FDIRECTORY 0x200000
++#define _FNOCTTY    0x0100     /* don't assign a ctty on this open */
++#define _FNOINHERIT 0x80000
++#define _FDIRECT    0x10000
++#define _FNOFOLLOW  0x8000
++#define _FDIRECTORY 0x4000
 +#define _FEXECSRCH  0x400000
 +
 +#define O_ACCMODE   (O_RDONLY | O_WRONLY | O_RDWR)
@@ -18689,7 +18692,7 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/sys/_default_fcntl.h picolib
 +#define O_DIRECT _FDIRECT
 +#endif
 +
-+#define O_DSYNC _FSYNC
++#define O_DSYNC 0x1000
 +#define O_RSYNC _FSYNC
 +
 +#if __MISC_VISIBLE
@@ -21208,26 +21211,26 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/sys/errno.h picolibc-patched
 +#define EPIPE           32     /* Broken pipe */
 +#define EDOM            33     /* Mathematics argument out of domain of function */
 +#define ERANGE          34     /* Result too large */
-+#define ENOMSG          35     /* No message of desired type */
-+#define EIDRM           36     /* Identifier removed */
-+#define ECHRNG          37     /* Channel number out of range */
-+#define EL2NSYNC        38     /* Level 2 not synchronized */
-+#define EL3HLT          39     /* Level 3 halted */
-+#define EL3RST          40     /* Level 3 reset */
-+#define ELNRNG          41     /* Link number out of range */
-+#define EUNATCH         42     /* Protocol driver not attached */
-+#define ENOCSI          43     /* No CSI structure available */
-+#define EL2HLT          44     /* Level 2 halted */
-+#define EDEADLK         45     /* Deadlock */
-+#define ENOLCK          46     /* No lock */
-+#define EBADE           50     /* Invalid exchange */
-+#define EBADR           51     /* Invalid request descriptor */
-+#define EXFULL          52     /* Exchange full */
-+#define ENOANO          53     /* No anode */
-+#define EBADRQC         54     /* Invalid request code */
-+#define EBADSLT         55     /* Invalid slot */
-+#define EDEADLOCK       56     /* File locking deadlock error */
-+#define EBFONT          57     /* Bad font file fmt */
++#define ENOMSG          42     /* No message of desired type */
++#define EIDRM           43     /* Identifier removed */
++#define ECHRNG          44     /* Channel number out of range */
++#define EL2NSYNC        45     /* Level 2 not synchronized */
++#define EL3HLT          46     /* Level 3 halted */
++#define EL3RST          47     /* Level 3 reset */
++#define ELNRNG          48     /* Link number out of range */
++#define EUNATCH         49     /* Protocol driver not attached */
++#define ENOCSI          50     /* No CSI structure available */
++#define EL2HLT          51     /* Level 2 halted */
++#define EDEADLK         35     /* Deadlock */
++#define ENOLCK          37     /* No lock */
++#define EBADE           52     /* Invalid exchange */
++#define EBADR           53     /* Invalid request descriptor */
++#define EXFULL          54     /* Exchange full */
++#define ENOANO          55     /* No anode */
++#define EBADRQC         56     /* Invalid request code */
++#define EBADSLT         57     /* Invalid slot */
++#define EDEADLOCK       EDEADLK     /* File locking deadlock error */
++#define EBFONT          59     /* Bad font file fmt */
 +#define ENOSTR          60     /* Not a stream */
 +#define ENODATA         61     /* No data (for no delay io) */
 +#define ETIME           62     /* Stream ioctl timeout */
@@ -21240,68 +21243,68 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/sys/errno.h picolibc-patched
 +#define ESRMNT          69     /* Srmount error */
 +#define ECOMM           70     /* Communication error on send */
 +#define EPROTO          71     /* Protocol error */
-+#define EMULTIHOP       74     /* Multihop attempted */
-+#define ELBIN           75     /* Inode is remote (not really error) */
-+#define EDOTDOT         76     /* Cross mount point (not really error) */
-+#define EBADMSG         77     /* Bad message */
-+#define EFTYPE          79     /* Inappropriate file type or format */
-+#define ENOTUNIQ        80     /* Given log. name not unique */
-+#define EBADFD          81     /* File descriptor in bad state */
-+#define EREMCHG         82     /* Remote address changed */
-+#define ELIBACC         83     /* Can't access a needed shared lib */
-+#define ELIBBAD         84     /* Accessing a corrupted shared lib */
-+#define ELIBSCN         85     /* .lib section in a.out corrupted */
-+#define ELIBMAX         86     /* Attempting to link in too many libs */
-+#define ELIBEXEC        87     /* Attempting to exec a shared library */
-+#define ENOSYS          88     /* Function not implemented */
-+#define ENOTEMPTY       90     /* Directory not empty */
-+#define ENAMETOOLONG    91     /* File or path name too long */
-+#define ELOOP           92     /* Too many symbolic links */
++#define EMULTIHOP       72     /* Multihop attempted */
++#define ELBIN           4097     /* Inode is remote (not really error) */
++#define EDOTDOT         73     /* Cross mount point (not really error) */
++#define EBADMSG         74     /* Bad message */
++#define EFTYPE          4098     /* Inappropriate file type or format */
++#define ENOTUNIQ        76     /* Given log. name not unique */
++#define EBADFD          77     /* File descriptor in bad state */
++#define EREMCHG         78     /* Remote address changed */
++#define ELIBACC         79     /* Can't access a needed shared lib */
++#define ELIBBAD         80     /* Accessing a corrupted shared lib */
++#define ELIBSCN         81     /* .lib section in a.out corrupted */
++#define ELIBMAX         82     /* Attempting to link in too many libs */
++#define ELIBEXEC        83     /* Attempting to exec a shared library */
++#define ENOSYS          38     /* Function not implemented */
++#define ENOTEMPTY       39     /* Directory not empty */
++#define ENAMETOOLONG    36     /* File or path name too long */
++#define ELOOP           40     /* Too many symbolic links */
 +#define EOPNOTSUPP      95     /* Operation not supported on socket */
 +#define EPFNOSUPPORT    96     /* Protocol family not supported */
 +#define ECONNRESET      104    /* Connection reset by peer */
 +#define ENOBUFS         105    /* No buffer space available */
-+#define EAFNOSUPPORT    106    /* Address family not supported by protocol family */
-+#define EPROTOTYPE      107    /* Protocol wrong type for socket */
-+#define ENOTSOCK        108    /* Socket operation on non-socket */
-+#define ENOPROTOOPT     109    /* Protocol not available */
-+#define ESHUTDOWN       110    /* Can't send after socket shutdown */
++#define EAFNOSUPPORT    97    /* Address family not supported by protocol family */
++#define EPROTOTYPE      91    /* Protocol wrong type for socket */
++#define ENOTSOCK        88    /* Socket operation on non-socket */
++#define ENOPROTOOPT     92    /* Protocol not available */
++#define ESHUTDOWN       108    /* Can't send after socket shutdown */
 +#define ECONNREFUSED    111    /* Connection refused */
-+#define EADDRINUSE      112    /* Address already in use */
-+#define ECONNABORTED    113    /* Software caused connection abort */
-+#define ENETUNREACH     114    /* Network is unreachable */
-+#define ENETDOWN        115    /* Network interface is not configured */
-+#define ETIMEDOUT       116    /* Connection timed out */
-+#define EHOSTDOWN       117    /* Host is down */
-+#define EHOSTUNREACH    118    /* Host is unreachable */
-+#define EINPROGRESS     119    /* Connection already in progress */
-+#define EALREADY        120    /* Socket already connected */
-+#define EDESTADDRREQ    121    /* Destination address required */
-+#define EMSGSIZE        122    /* Message too long */
-+#define EPROTONOSUPPORT 123    /* Unknown protocol */
-+#define ESOCKTNOSUPPORT 124    /* Socket type not supported */
-+#define EADDRNOTAVAIL   125    /* Address not available */
-+#define ENETRESET       126    /* Connection aborted by network */
-+#define EISCONN         127    /* Socket is already connected */
-+#define ENOTCONN        128    /* Socket is not connected */
-+#define ETOOMANYREFS    129    /* Too many references: cannot splice */
-+#define EPROCLIM        130    /* Too many processes */
-+#define EUSERS          131    /* Too many users */
-+#define EDQUOT          132    /* Reserved */
-+#define ESTALE          133    /* Reserved */
-+#define ENOTSUP         134    /* Not supported */
-+#define ENOMEDIUM       135    /* No medium found */
-+#define EILSEQ          138    /* Illegal byte sequence */
-+#define EOVERFLOW       139    /* Value too large for defined data type */
-+#define ECANCELED       140    /* Operation canceled */
-+#define ENOTRECOVERABLE 141    /* State not recoverable */
-+#define EOWNERDEAD      142    /* Previous owner died */
-+#define ESTRPIPE        143    /* Streams pipe error */
-+#define EHWPOISON       144    /* Memory page has hardware error */
-+#define EISNAM          145    /* Is a named type file */
-+#define EKEYEXPIRED     146    /* Key has expired */
-+#define EKEYREJECTED    147    /* Key was rejected by service */
-+#define EKEYREVOKED     148    /* Key has been revoked */
++#define EADDRINUSE      98    /* Address already in use */
++#define ECONNABORTED    103    /* Software caused connection abort */
++#define ENETUNREACH     101    /* Network is unreachable */
++#define ENETDOWN        100    /* Network interface is not configured */
++#define ETIMEDOUT       110    /* Connection timed out */
++#define EHOSTDOWN       112    /* Host is down */
++#define EHOSTUNREACH    113    /* Host is unreachable */
++#define EINPROGRESS     115    /* Connection already in progress */
++#define EALREADY        114    /* Socket already connected */
++#define EDESTADDRREQ    89    /* Destination address required */
++#define EMSGSIZE        90    /* Message too long */
++#define EPROTONOSUPPORT 93    /* Unknown protocol */
++#define ESOCKTNOSUPPORT 94    /* Socket type not supported */
++#define EADDRNOTAVAIL   99    /* Address not available */
++#define ENETRESET       102    /* Connection aborted by network */
++#define EISCONN         106    /* Socket is already connected */
++#define ENOTCONN        107    /* Socket is not connected */
++#define ETOOMANYREFS    109    /* Too many references: cannot splice */
++#define EPROCLIM        4099    /* Too many processes */
++#define EUSERS          87    /* Too many users */
++#define EDQUOT          122    /* Reserved */
++#define ESTALE          116    /* Reserved */
++#define ENOTSUP         EOPNOTSUPP    /* Not supported */
++#define ENOMEDIUM       123    /* No medium found */
++#define EILSEQ          84    /* Illegal byte sequence */
++#define EOVERFLOW       75    /* Value too large for defined data type */
++#define ECANCELED       125    /* Operation canceled */
++#define ENOTRECOVERABLE 131    /* State not recoverable */
++#define EOWNERDEAD      130    /* Previous owner died */
++#define ESTRPIPE        86    /* Streams pipe error */
++#define EHWPOISON       133    /* Memory page has hardware error */
++#define EISNAM          120    /* Is a named type file */
++#define EKEYEXPIRED     127    /* Key has expired */
++#define EKEYREJECTED    129    /* Key was rejected by service */
++#define EKEYREVOKED     128    /* Key has been revoked */
 +#define EWOULDBLOCK     EAGAIN /* Operation would block */
 +
 +#define __ELASTERROR    2000 /* Users can add values starting here */
@@ -33445,9 +33448,9 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
  extern double fabs (double);
  extern double floor (double);
 +#endif /* ! defined (__math_68881) */
- 
-+/* Non reentrant ANSI C functions.  */
 +
++/* Non reentrant ANSI C functions.  */
+ 
 +#ifndef _REENT_ONLY
 +#ifndef __math_68881
  extern double acos (double);
@@ -33490,6 +33493,15 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
  
  /* Note: isinf and isnan were once functions in newlib that took double
   *       arguments.  C99 specifies that these names are reserved for macros
+@@ -282,7 +277,7 @@
+  * it's builtin fpclassify also raises INVALID for snan, so always use
+  * our version for that.
+  */
+-#if __GNUC_PREREQ (4, 4) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
++#if (__GNUC_PREREQ(4, 4) || defined(__GASTON__)) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
+   #define fpclassify(__x) (__builtin_fpclassify (FP_NAN, FP_INFINITE, \
+ 						 FP_NORMAL, FP_SUBNORMAL, \
+ 						 FP_ZERO, __x))
 @@ -293,22 +288,11 @@
    #define issubnormal(__x) (__builtin_issubnormal (__x))
    #define iszero(__x) (__builtin_iszero(__x))
@@ -33526,19 +33538,18 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
  extern double acosh (double);
  extern double atanh (double);
  extern double remainder (double, double);
-@@ -460,8 +447,12 @@
+@@ -460,7 +447,11 @@
  #define log2(x) (log (x) / _M_LN2)
  #endif
  
 +#ifndef __math_68881
  extern double hypot (double, double);
 +#endif
- 
-+#endif /* ! defined (_REENT_ONLY) */
 +
++#endif /* ! defined (_REENT_ONLY) */
+ 
  /* Single precision versions of ANSI functions.  */
  
- extern float atanf (float);
 @@ -475,6 +466,7 @@
  extern float fabsf (float);
  extern float floorf (float);
@@ -33679,6 +33690,13 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
 -extern long double y1l(long double);
 -extern long double jnl(int, long double);
 -extern long double ynl(int, long double);
+-
+-extern long double getpayloadl(const long double *x);
+-extern long double significandl(long double);
+-
+-#endif /* _HAVE_LONG_DOUBLE_MATH */
+-
+-#endif /* _HAVE_LONG_DOUBLE */
 +#endif /* ! defined (_REENT_ONLY) */
 +#else /* !_LDBL_EQ_DBL && !__CYGWIN__ */
 +extern long double hypotl (long double, long double);
@@ -33692,13 +33710,6 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
 +#endif /* __i386__ */
 +#endif /* !_LDBL_EQ_DBL && !__CYGWIN__ */
  
--extern long double getpayloadl(const long double *x);
--extern long double significandl(long double);
--
--#endif /* _HAVE_LONG_DOUBLE_MATH */
--
--#endif /* _HAVE_LONG_DOUBLE */
--
  #endif /* __ISO_C_VISIBLE >= 1999 */
  
 +#ifdef _HAVE_LONG_DOUBLE
@@ -33748,7 +33759,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
  #endif
  #endif /* __GNU_VISIBLE */
  
-@@ -674,33 +689,21 @@
+@@ -674,31 +689,19 @@
  #define MAXFLOAT	3.40282347e+38F
  
  #define M_E		2.7182818284590452354
@@ -33775,13 +33786,11 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/math.h picolibc-pat
 -#define M_PI_2l         _M_PI_2L
 -#define M_PI_4l         _M_PI_4L
 -#define M_El            _M_E_L
- #endif
- 
 -#endif
 -
- #if __BSD_VISIBLE
+ #endif
  
- #define M_TWOPI         (M_PI * 2.0)
+ #if __BSD_VISIBLE
 @@ -710,7 +713,6 @@
  #define M_LN2HI         6.9314718036912381649E-1
  #define M_SQRT3	1.73205080756887719000
@@ -34360,7 +34369,67 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/sys/CMakeLists.txt 
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/sys/_default_fcntl.h picolibc-patched/cmd/gaston/picolibc/libc/include/sys/_default_fcntl.h
 --- picolibc-pristine/cmd/gaston/picolibc/libc/include/sys/_default_fcntl.h	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/include/sys/_default_fcntl.h	2026-04-08 22:31:47
-@@ -163,13 +163,12 @@
+@@ -7,36 +7,37 @@
+ #define	_SYS__DEFAULT_FCNTL_H_
+ #include <_ansi.h>
+ #include <sys/cdefs.h>
++/* The open flags carry Linux/AArch64's numbers: open passes them to the kernel. */
+ #define	_FOPEN		(-1)	/* from sys/file.h, kernel use only */
+ #define	_FREAD		0x0001	/* read enabled */
+ #define	_FWRITE		0x0002	/* write enabled */
+ #define	_FAPPEND	0x0400	/* append (writes guaranteed at the end) */
+ #define	_FMARK		0x0010	/* internal; mark during gc() */
+ #define	_FDEFER		0x0020	/* internal; defer for next gc pass */
+-#define	_FASYNC		0x0008	/* signal pgrp when data ready */
++#define	_FASYNC		0x2000	/* signal pgrp when data ready */
+ #define	_FSHLOCK	0x0080	/* BSD flock() shared lock present */
+ #define	_FEXLOCK	0x0100	/* BSD flock() exclusive lock present */
+ #define	_FCREAT		0x0040	/* open with file create */
+ #define	_FTRUNC		0x0200	/* open with truncation */
+-#define	_FEXCL		0x0800	/* error on open if file exists */
+-#define	_FNBIO		0x1000	/* non blocking I/O (sys5 style) */
+-#define	_FSYNC		0x2000	/* do all writes synchronously */
+-#define	_FNONBLOCK	0x4000	/* non blocking I/O (POSIX style) */
++#define	_FEXCL		0x0080	/* error on open if file exists */
++#define	_FNBIO		0x1000000	/* non blocking I/O (sys5 style) */
++#define	_FSYNC		0x101000	/* do all writes synchronously */
++#define	_FNONBLOCK	0x0800	/* non blocking I/O (POSIX style) */
+ #define	_FNDELAY	_FNONBLOCK	/* non blocking I/O (4.2 style) */
+-#define	_FNOCTTY	0x8000	/* don't assign a ctty on this open */
++#define	_FNOCTTY	0x0100	/* don't assign a ctty on this open */
+ #if defined (__CYGWIN__)
+ #define	_FBINARY	0x10000
+ #define	_FTEXT		0x20000
+ #endif
+-#define	_FNOINHERIT	0x40000
+-#define	_FDIRECT	0x80000
+-#define	_FNOFOLLOW	0x100000
+-#define	_FDIRECTORY	0x200000
++#define	_FNOINHERIT	0x80000
++#define	_FDIRECT	0x10000
++#define	_FNOFOLLOW	0x8000
++#define	_FDIRECTORY	0x4000
+ #define	_FEXECSRCH	0x400000
+ #if defined (__CYGWIN__)
+-#define	_FTMPFILE	0x800000
+-#define	_FNOATIME	0x1000000
+-#define	_FPATH		0x2000000
++#define	_FTMPFILE	0x404000
++#define	_FNOATIME	0x40000
++#define	_FPATH		0x200000
+ #endif
+ 
+ #define	O_ACCMODE	(O_RDONLY|O_WRONLY|O_RDWR)
+@@ -75,7 +76,7 @@
+ #if defined (__CYGWIN__)
+ #define O_BINARY	_FBINARY
+ #define O_TEXT		_FTEXT
+-#define O_DSYNC         _FSYNC
++#define O_DSYNC         0x1000
+ #define O_RSYNC         _FSYNC
+ 
+ /* Linux-specific flags */
+@@ -163,13 +164,12 @@
  #define AT_FDCWD -2
  
  /* Flag values for faccessat2) et al. */
@@ -34891,7 +34960,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/sys/endian.h picoli
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/sys/errno.h picolibc-patched/cmd/gaston/picolibc/libc/include/sys/errno.h
 --- picolibc-pristine/cmd/gaston/picolibc/libc/include/sys/errno.h	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/include/sys/errno.h	2026-04-08 22:31:47
-@@ -66,128 +66,124 @@
+@@ -66,172 +66,163 @@
  #define __errno_r(ptr)	(errno)
  #define _REENT_ERRNO(r) (errno)
  
@@ -34909,24 +34978,9 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/sys/errno.h picolib
 -#define	ENOMEM 12		/* Not enough space */
 -#define	EACCES 13		/* Permission denied */
 -#define	EFAULT 14		/* Bad address */
-+#define	EPERM 1		/* Not owner */
-+#define	ENOENT 2	/* No such file or directory */
-+#define	ESRCH 3		/* No such process */
-+#define	EINTR 4		/* Interrupted system call */
-+#define	EIO 5		/* I/O error */
-+#define	ENXIO 6		/* No such device or address */
-+#define	E2BIG 7		/* Arg list too long */
-+#define	ENOEXEC 8	/* Exec format error */
-+#define	EBADF 9		/* Bad file number */
-+#define	ECHILD 10	/* No children */
-+#define	EAGAIN 11	/* No more processes */
-+#define	ENOMEM 12	/* Not enough space */
-+#define	EACCES 13	/* Permission denied */
-+#define	EFAULT 14	/* Bad address */
- #ifdef __LINUX_ERRNO_EXTENSIONS__
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
 -#define	ENOTBLK 15	        /* Block device required */
-+#define	ENOTBLK 15	/* Block device required */
- #endif
+-#endif
 -#define	EBUSY 16		/* Device or resource busy */
 -#define	EEXIST 17		/* File exists */
 -#define	EXDEV 18		/* Cross-device link */
@@ -34948,6 +35002,77 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/sys/errno.h picolib
 -#define	ERANGE 34		/* Result too large */
 -#define	ENOMSG 35		/* No message of desired type */
 -#define	EIDRM 36		/* Identifier removed */
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
+-#define	ECHRNG 37       	/* Channel number out of range */
+-#define	EL2NSYNC 38             /* Level 2 not synchronized */
+-#define	EL3HLT 39	        /* Level 3 halted */
+-#define	EL3RST 40       	/* Level 3 reset */
+-#define	ELNRNG 41	        /* Link number out of range */
+-#define	EUNATCH 42	        /* Protocol driver not attached */
+-#define	ENOCSI 43	        /* No CSI structure available */
+-#define	EL2HLT 44	        /* Level 2 halted */
+-#endif
+-#define	EDEADLK 45		/* Deadlock */
+-#define	ENOLCK 46		/* No lock */
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
+-#define EBADE 50		/* Invalid exchange */
+-#define EBADR 51		/* Invalid request descriptor */
+-#define EXFULL 52		/* Exchange full */
+-#define ENOANO 53		/* No anode */
+-#define EBADRQC 54		/* Invalid request code */
+-#define EBADSLT 55		/* Invalid slot */
+-#define EDEADLOCK 56		/* File locking deadlock error */
+-#define EBFONT 57		/* Bad font file fmt */
+-#endif
+-#define ENOSTR 60		/* Not a stream */
+-#define ENODATA 61		/* No data (for no delay io) */
+-#define ETIME 62		/* Stream ioctl timeout */
+-#define ENOSR 63		/* No stream resources */
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
+-#define ENONET 64		/* Machine is not on the network */
+-#define ENOPKG 65		/* Package not installed */
+-#define EREMOTE 66		/* The object is remote */
+-#endif
+-#define ENOLINK 67		/* Virtual circuit is gone */
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
+-#define EADV 68			/* Advertise error */
+-#define ESRMNT 69		/* Srmount error */
+-#define	ECOMM 70		/* Communication error on send */
+-#endif
+-#define EPROTO 71		/* Protocol error */
+-#define	EMULTIHOP 74		/* Multihop attempted */
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
+-#define	ELBIN 75		/* Inode is remote (not really error) */
+-#define	EDOTDOT 76		/* Cross mount point (not really error) */
+-#endif
+-#define EBADMSG 77		/* Bad message */
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
+-#define EFTYPE 79		/* Inappropriate file type or format */
+-#define ENOTUNIQ 80		/* Given log. name not unique */
+-#define EBADFD 81		/* File descriptor in bad state */
+-#define EREMCHG 82		/* Remote address changed */
+-#define ELIBACC 83		/* Can't access a needed shared lib */
+-#define ELIBBAD 84		/* Accessing a corrupted shared lib */
+-#define ELIBSCN 85		/* .lib section in a.out corrupted */
+-#define ELIBMAX 86		/* Attempting to link in too many libs */
+-#define ELIBEXEC 87		/* Attempting to exec a shared library */
++#define	EPERM 1		/* Not owner */
++#define	ENOENT 2	/* No such file or directory */
++#define	ESRCH 3		/* No such process */
++#define	EINTR 4		/* Interrupted system call */
++#define	EIO 5		/* I/O error */
++#define	ENXIO 6		/* No such device or address */
++#define	E2BIG 7		/* Arg list too long */
++#define	ENOEXEC 8	/* Exec format error */
++#define	EBADF 9		/* Bad file number */
++#define	ECHILD 10	/* No children */
++#define	EAGAIN 11	/* No more processes */
++#define	ENOMEM 12	/* Not enough space */
++#define	EACCES 13	/* Permission denied */
++#define	EFAULT 14	/* Bad address */
++#ifdef __LINUX_ERRNO_EXTENSIONS__
++#define	ENOTBLK 15	/* Block device required */
++#endif
 +#define	EBUSY 16	/* Device or resource busy */
 +#define	EEXIST 17	/* File exists */
 +#define	EXDEV 18	/* Cross-device link */
@@ -34967,200 +35092,183 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/include/sys/errno.h picolib
 +#define	EPIPE 32	/* Broken pipe */
 +#define	EDOM 33		/* Mathematics argument out of domain of function */
 +#define	ERANGE 34	/* Result too large */
-+#define	ENOMSG 35	/* No message of desired type */
-+#define	EIDRM 36	/* Identifier removed */
- #ifdef __LINUX_ERRNO_EXTENSIONS__
--#define	ECHRNG 37       	/* Channel number out of range */
--#define	EL2NSYNC 38             /* Level 2 not synchronized */
--#define	EL3HLT 39	        /* Level 3 halted */
--#define	EL3RST 40       	/* Level 3 reset */
--#define	ELNRNG 41	        /* Link number out of range */
--#define	EUNATCH 42	        /* Protocol driver not attached */
--#define	ENOCSI 43	        /* No CSI structure available */
--#define	EL2HLT 44	        /* Level 2 halted */
-+#define	ECHRNG 37	/* Channel number out of range */
-+#define	EL2NSYNC 38	/* Level 2 not synchronized */
-+#define	EL3HLT 39	/* Level 3 halted */
-+#define	EL3RST 40	/* Level 3 reset */
-+#define	ELNRNG 41	/* Link number out of range */
-+#define	EUNATCH 42	/* Protocol driver not attached */
-+#define	ENOCSI 43	/* No CSI structure available */
-+#define	EL2HLT 44	/* Level 2 halted */
- #endif
--#define	EDEADLK 45		/* Deadlock */
--#define	ENOLCK 46		/* No lock */
-+#define	EDEADLK 45	/* Deadlock */
-+#define	ENOLCK 46	/* No lock */
- #ifdef __LINUX_ERRNO_EXTENSIONS__
--#define EBADE 50		/* Invalid exchange */
--#define EBADR 51		/* Invalid request descriptor */
--#define EXFULL 52		/* Exchange full */
--#define ENOANO 53		/* No anode */
--#define EBADRQC 54		/* Invalid request code */
--#define EBADSLT 55		/* Invalid slot */
--#define EDEADLOCK 56		/* File locking deadlock error */
--#define EBFONT 57		/* Bad font file fmt */
-+#define EBADE 50	/* Invalid exchange */
-+#define EBADR 51	/* Invalid request descriptor */
-+#define EXFULL 52	/* Exchange full */
-+#define ENOANO 53	/* No anode */
-+#define EBADRQC 54	/* Invalid request code */
-+#define EBADSLT 55	/* Invalid slot */
-+#define EDEADLOCK 56	/* File locking deadlock error */
-+#define EBFONT 57	/* Bad font file fmt */
- #endif
--#define ENOSTR 60		/* Not a stream */
--#define ENODATA 61		/* No data (for no delay io) */
--#define ETIME 62		/* Stream ioctl timeout */
--#define ENOSR 63		/* No stream resources */
++#define	ENOMSG 42	/* No message of desired type */
++#define	EIDRM 43	/* Identifier removed */
++#ifdef __LINUX_ERRNO_EXTENSIONS__
++#define	ECHRNG 44	/* Channel number out of range */
++#define	EL2NSYNC 45	/* Level 2 not synchronized */
++#define	EL3HLT 46	/* Level 3 halted */
++#define	EL3RST 47	/* Level 3 reset */
++#define	ELNRNG 48	/* Link number out of range */
++#define	EUNATCH 49	/* Protocol driver not attached */
++#define	ENOCSI 50	/* No CSI structure available */
++#define	EL2HLT 51	/* Level 2 halted */
++#endif
++#define	EDEADLK 35	/* Deadlock */
++#define	ENOLCK 37	/* No lock */
++#ifdef __LINUX_ERRNO_EXTENSIONS__
++#define EBADE 52	/* Invalid exchange */
++#define EBADR 53	/* Invalid request descriptor */
++#define EXFULL 54	/* Exchange full */
++#define ENOANO 55	/* No anode */
++#define EBADRQC 56	/* Invalid request code */
++#define EBADSLT 57	/* Invalid slot */
++#define EDEADLOCK EDEADLK	/* File locking deadlock error */
++#define EBFONT 59	/* Bad font file fmt */
++#endif
 +#define ENOSTR 60	/* Not a stream */
 +#define ENODATA 61	/* No data (for no delay io) */
 +#define ETIME 62	/* Stream ioctl timeout */
 +#define ENOSR 63	/* No stream resources */
- #ifdef __LINUX_ERRNO_EXTENSIONS__
--#define ENONET 64		/* Machine is not on the network */
--#define ENOPKG 65		/* Package not installed */
--#define EREMOTE 66		/* The object is remote */
++#ifdef __LINUX_ERRNO_EXTENSIONS__
 +#define ENONET 64	/* Machine is not on the network */
 +#define ENOPKG 65	/* Package not installed */
 +#define EREMOTE 66	/* The object is remote */
- #endif
--#define ENOLINK 67		/* Virtual circuit is gone */
++#endif
 +#define ENOLINK 67	/* Virtual circuit is gone */
- #ifdef __LINUX_ERRNO_EXTENSIONS__
--#define EADV 68			/* Advertise error */
--#define ESRMNT 69		/* Srmount error */
--#define	ECOMM 70		/* Communication error on send */
++#ifdef __LINUX_ERRNO_EXTENSIONS__
 +#define EADV 68		/* Advertise error */
 +#define ESRMNT 69	/* Srmount error */
 +#define	ECOMM 70	/* Communication error on send */
- #endif
--#define EPROTO 71		/* Protocol error */
--#define	EMULTIHOP 74		/* Multihop attempted */
++#endif
 +#define EPROTO 71	/* Protocol error */
-+#define	EMULTIHOP 74	/* Multihop attempted */
- #ifdef __LINUX_ERRNO_EXTENSIONS__
--#define	ELBIN 75		/* Inode is remote (not really error) */
--#define	EDOTDOT 76		/* Cross mount point (not really error) */
-+#define	ELBIN 75	/* Inode is remote (not really error) */
-+#define	EDOTDOT 76	/* Cross mount point (not really error) */
- #endif
--#define EBADMSG 77		/* Bad message */
-+#define EBADMSG 77	/* Bad message */
-+#define EFTYPE 79	/* Inappropriate file type or format */
- #ifdef __LINUX_ERRNO_EXTENSIONS__
--#define EFTYPE 79		/* Inappropriate file type or format */
--#define ENOTUNIQ 80		/* Given log. name not unique */
--#define EBADFD 81		/* File descriptor in bad state */
--#define EREMCHG 82		/* Remote address changed */
--#define ELIBACC 83		/* Can't access a needed shared lib */
--#define ELIBBAD 84		/* Accessing a corrupted shared lib */
--#define ELIBSCN 85		/* .lib section in a.out corrupted */
--#define ELIBMAX 86		/* Attempting to link in too many libs */
--#define ELIBEXEC 87		/* Attempting to exec a shared library */
-+#define ENOTUNIQ 80	/* Given log. name not unique */
-+#define EBADFD 81	/* f.d. invalid for this operation */
-+#define EREMCHG 82	/* Remote address changed */
-+#define ELIBACC 83	/* Can't access a needed shared lib */
-+#define ELIBBAD 84	/* Accessing a corrupted shared lib */
-+#define ELIBSCN 85	/* .lib section in a.out corrupted */
-+#define ELIBMAX 86	/* Attempting to link in too many libs */
-+#define ELIBEXEC 87	/* Attempting to exec a shared library */
++#define	EMULTIHOP 72	/* Multihop attempted */
++#ifdef __LINUX_ERRNO_EXTENSIONS__
++#define	ELBIN 4097	/* Inode is remote (not really error) */
++#define	EDOTDOT 73	/* Cross mount point (not really error) */
++#endif
++#define EBADMSG 74	/* Bad message */
++#define EFTYPE 4098	/* Inappropriate file type or format */
++#ifdef __LINUX_ERRNO_EXTENSIONS__
++#define ENOTUNIQ 76	/* Given log. name not unique */
++#define EBADFD 77	/* f.d. invalid for this operation */
++#define EREMCHG 78	/* Remote address changed */
++#define ELIBACC 79	/* Can't access a needed shared lib */
++#define ELIBBAD 80	/* Accessing a corrupted shared lib */
++#define ELIBSCN 81	/* .lib section in a.out corrupted */
++#define ELIBMAX 82	/* Attempting to link in too many libs */
++#define ELIBEXEC 83	/* Attempting to exec a shared library */
  #endif
 -#define ENOSYS 88		/* Function not implemented */
-+#define ENOSYS 88	/* Function not implemented */
++#define ENOSYS 38	/* Function not implemented */
  #ifdef __CYGWIN__
 -#define ENMFILE 89      	/* No more files */
-+#define ENMFILE 89      /* No more files */
++#define ENMFILE 4099      /* No more files */
  #endif
 -#define ENOTEMPTY 90		/* Directory not empty */
 -#define ENAMETOOLONG 91		/* File or path name too long */
 -#define ELOOP 92		/* Too many symbolic links */
 -#define EOPNOTSUPP 95		/* Operation not supported on socket */
-+#define ENOTEMPTY 90	/* Directory not empty */
-+#define ENAMETOOLONG 91	/* File or path name too long */
-+#define ELOOP 92	/* Too many symbolic links */
-+#define EOPNOTSUPP 95	/* Operation not supported on socket */
-+#define EPFNOSUPPORT 96 /* Protocol family not supported */
-+#define ECONNRESET 104  /* Connection reset by peer */
-+#define ENOBUFS 105	/* No buffer space available */
-+#define EAFNOSUPPORT 106 /* Address family not supported by protocol family */
-+#define EPROTOTYPE 107	/* Protocol wrong type for socket */
-+#define ENOTSOCK 108	/* Socket operation on non-socket */
-+#define ENOPROTOOPT 109	/* Protocol not available */
- #ifdef __LINUX_ERRNO_EXTENSIONS__
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
 -#define EPFNOSUPPORT 96 	/* Protocol family not supported */
-+#define ESHUTDOWN 110	/* Can't send after socket shutdown */
- #endif
+-#endif
 -#define ECONNRESET 104  	/* Connection reset by peer */
 -#define ENOBUFS 105		/* No buffer space available */
 -#define EAFNOSUPPORT 106	/* Address family not supported by protocol family */
 -#define EPROTOTYPE 107		/* Protocol wrong type for socket */
 -#define ENOTSOCK 108		/* Socket operation on non-socket */
 -#define ENOPROTOOPT 109		/* Protocol not available */
--#ifdef __LINUX_ERRNO_EXTENSIONS__
--#define ESHUTDOWN 110		/* Can't send after socket shutdown */
--#endif
- #define ECONNREFUSED 111	/* Connection refused */
- #define EADDRINUSE 112		/* Address already in use */
- #define ECONNABORTED 113	/* Software caused connection abort */
- #define ENETUNREACH 114		/* Network is unreachable */
- #define ENETDOWN 115		/* Network interface is not configured */
- #define ETIMEDOUT 116		/* Connection timed out */
--#ifdef __LINUX_ERRNO_EXTENSIONS__
- #define EHOSTDOWN 117		/* Host is down */
--#endif
- #define EHOSTUNREACH 118	/* Host is unreachable */
- #define EINPROGRESS 119		/* Connection already in progress */
- #define EALREADY 120		/* Socket already connected */
-@@ -198,40 +194,35 @@
- #define ESOCKTNOSUPPORT 124	/* Socket type not supported */
- #endif
- #define EADDRNOTAVAIL 125	/* Address not available */
--#define ENETRESET 126   	/* Connection aborted by network */
-+#define ENETRESET 126		/* Connection aborted by network */
- #define EISCONN 127		/* Socket is already connected */
- #define ENOTCONN 128		/* Socket is not connected */
-+#define ETOOMANYREFS 129
++#define ENOTEMPTY 39	/* Directory not empty */
++#define ENAMETOOLONG 36	/* File or path name too long */
++#define ELOOP 40	/* Too many symbolic links */
++#define EOPNOTSUPP 95	/* Operation not supported on socket */
++#define EPFNOSUPPORT 96 /* Protocol family not supported */
++#define ECONNRESET 104  /* Connection reset by peer */
++#define ENOBUFS 105	/* No buffer space available */
++#define EAFNOSUPPORT 97 /* Address family not supported by protocol family */
++#define EPROTOTYPE 91	/* Protocol wrong type for socket */
++#define ENOTSOCK 88	/* Socket operation on non-socket */
++#define ENOPROTOOPT 92	/* Protocol not available */
  #ifdef __LINUX_ERRNO_EXTENSIONS__
+-#define ESHUTDOWN 110		/* Can't send after socket shutdown */
++#define ESHUTDOWN 108	/* Can't send after socket shutdown */
+ #endif
+ #define ECONNREFUSED 111	/* Connection refused */
+-#define EADDRINUSE 112		/* Address already in use */
+-#define ECONNABORTED 113	/* Software caused connection abort */
+-#define ENETUNREACH 114		/* Network is unreachable */
+-#define ENETDOWN 115		/* Network interface is not configured */
+-#define ETIMEDOUT 116		/* Connection timed out */
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
+-#define EHOSTDOWN 117		/* Host is down */
+-#endif
+-#define EHOSTUNREACH 118	/* Host is unreachable */
+-#define EINPROGRESS 119		/* Connection already in progress */
+-#define EALREADY 120		/* Socket already connected */
+-#define EDESTADDRREQ 121	/* Destination address required */
+-#define EMSGSIZE 122		/* Message too long */
+-#define EPROTONOSUPPORT 123	/* Unknown protocol */
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
+-#define ESOCKTNOSUPPORT 124	/* Socket type not supported */
+-#endif
+-#define EADDRNOTAVAIL 125	/* Address not available */
+-#define ENETRESET 126   	/* Connection aborted by network */
+-#define EISCONN 127		/* Socket is already connected */
+-#define ENOTCONN 128		/* Socket is not connected */
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
 -#define ETOOMANYREFS 129        /* Too many references: cannot splice */
 -#define EPROCLIM 130            /* Too many processes */
 -#define EUSERS 131              /* Too many users */
-+#define EPROCLIM 130
-+#define EUSERS 131
- #endif
+-#endif
 -#define EDQUOT 132      	/* Reserved */
 -#define ESTALE 133      	/* Reserved */
 -#define ENOTSUP 134     	/* Not supported */
-+#define EDQUOT 132
-+#define ESTALE 133
-+#define ENOTSUP 134		/* Not supported */
++#define EADDRINUSE 98		/* Address already in use */
++#define ECONNABORTED 103	/* Software caused connection abort */
++#define ENETUNREACH 101		/* Network is unreachable */
++#define ENETDOWN 100		/* Network interface is not configured */
++#define ETIMEDOUT 110		/* Connection timed out */
++#define EHOSTDOWN 112		/* Host is down */
++#define EHOSTUNREACH 113	/* Host is unreachable */
++#define EINPROGRESS 115		/* Connection already in progress */
++#define EALREADY 114		/* Socket already connected */
++#define EDESTADDRREQ 89	/* Destination address required */
++#define EMSGSIZE 90		/* Message too long */
++#define EPROTONOSUPPORT 93	/* Unknown protocol */
++#ifdef __LINUX_ERRNO_EXTENSIONS__
++#define ESOCKTNOSUPPORT 94	/* Socket type not supported */
++#endif
++#define EADDRNOTAVAIL 99	/* Address not available */
++#define ENETRESET 102		/* Connection aborted by network */
++#define EISCONN 106		/* Socket is already connected */
++#define ENOTCONN 107		/* Socket is not connected */
++#define ETOOMANYREFS 109
++#ifdef __LINUX_ERRNO_EXTENSIONS__
++#define EPROCLIM 4100
++#define EUSERS 87
++#endif
++#define EDQUOT 122
++#define ESTALE 116
++#define ENOTSUP EOPNOTSUPP		/* Not supported */
  #ifdef __LINUX_ERRNO_EXTENSIONS__
 -#define ENOMEDIUM 135   	/* No medium found */
-+#define ENOMEDIUM 135   /* No medium (in tape drive) */
++#define ENOMEDIUM 123   /* No medium (in tape drive) */
  #endif
  #ifdef __CYGWIN__
 -#define ENOSHARE 136    	/* No such host or network path */
 -#define ECASECLASH 137  	/* Filename exists with different case */
-+#define ENOSHARE 136    /* No such host or network path */
-+#define ECASECLASH 137  /* Filename exists with different case */
++#define ENOSHARE 4101    /* No such host or network path */
++#define ECASECLASH 4102  /* Filename exists with different case */
  #endif
- #define EILSEQ 138		/* Illegal byte sequence */
+-#define EILSEQ 138		/* Illegal byte sequence */
 -#define EOVERFLOW 139		/* Value too large for defined data type */
 -#define ECANCELED 140		/* Operation canceled */
-+#define EOVERFLOW 139	/* Value too large for defined data type */
-+#define ECANCELED 140	/* Operation canceled */
- #define ENOTRECOVERABLE 141	/* State not recoverable */
+-#define ENOTRECOVERABLE 141	/* State not recoverable */
 -#define EOWNERDEAD 142		/* Previous owner died */
-+#define EOWNERDEAD 142	/* Previous owner died */
- #ifdef __LINUX_ERRNO_EXTENSIONS__
+-#ifdef __LINUX_ERRNO_EXTENSIONS__
 -#define ESTRPIPE 143		/* Streams pipe error */
 -#define EHWPOISON 144           /* Memory page has hardware error */
 -#define EISNAM 145              /* Is a named type file */
 -#define EKEYEXPIRED 146         /* Key has expired */
 -#define EKEYREJECTED 147        /* Key was rejected by service */
 -#define EKEYREVOKED 148         /* Key has been revoked */
-+#define ESTRPIPE 143	/* Streams pipe error */
++#define EILSEQ 84		/* Illegal byte sequence */
++#define EOVERFLOW 75	/* Value too large for defined data type */
++#define ECANCELED 125	/* Operation canceled */
++#define ENOTRECOVERABLE 131	/* State not recoverable */
++#define EOWNERDEAD 130	/* Previous owner died */
++#ifdef __LINUX_ERRNO_EXTENSIONS__
++#define ESTRPIPE 86	/* Streams pipe error */
  #endif
  #define EWOULDBLOCK EAGAIN	/* Operation would block */
  
@@ -40444,13 +40552,10 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/strtod.c picolibc-pa
  #endif
  
  	delta = bs = bd = NULL;
-@@ -1317,20 +1315,6 @@
-     union { float f; __uint32_t i; } u;
-     u.f = f;
-     return (u.i & 0x7f800000) == 0;
--}
--
--float
+@@ -1320,26 +1318,11 @@
+ }
+ 
+ float
 -strtof_l (const char *__restrict s00, char **__restrict se, locale_t loc)
 -{
 -  double val = strtod_l (s00, se, loc);
@@ -40462,9 +40567,19 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/strtod.c picolibc-pa
 -    _REENT_ERRNO(_REENT) = ERANGE;
 -#endif
 -  return retval;
- }
- 
- float
+-}
+-
+-float
+ strtof (const char *__restrict s00,
+ 	char **__restrict se)
+ {
+   double val = strtod_l (s00, se, __get_current_locale ());
+-  if (isnan (val))
+-    return signbit (val) ? -nanf ("") : nanf ("");
++  /* The conversion keeps a NaN and its sign; no separate case is needed. */
+   float retval = (float) val;
+ #ifndef NO_ERRNO
+   if ((isinf (retval) && !isinf (val)) || (isdenormf(retval) && !isdenorm(val)))
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/strtold.c picolibc-patched/cmd/gaston/picolibc/libc/stdlib/strtold.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/strtold.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/strtold.c	2026-04-08 22:31:47
@@ -43351,36 +43466,53 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_data.c picol
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c	2026-04-08 22:31:47
-@@ -26,14 +26,20 @@
-   ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-   POSSIBILITY OF SUCH DAMAGE. */
- 
+@@ -1,225 +1,154 @@
+-/* Copyright © 2018, Keith Packard
+-   All rights reserved.
+-
+-   Redistribution and use in source and binary forms, with or without
+-   modification, are permitted provided that the following conditions are met:
+-
+-   * Redistributions of source code must retain the above copyright
+-     notice, this list of conditions and the following disclaimer.
+-   * Redistributions in binary form must reproduce the above copyright
+-     notice, this list of conditions and the following disclaimer in
+-     the documentation and/or other materials provided with the
+-     distribution.
+-   * Neither the name of the copyright holders nor the names of
+-     contributors may be used to endorse or promote products derived
+-     from this software without specific prior written permission.
+-
+-  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+-  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+-  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+-  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+-  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+-  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+-  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+-  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+-  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+-  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+-  POSSIBILITY OF SUCH DAMAGE. */
+-
 -#include "stdio_private.h"
-+#include "dtoa_engine.h"
-+#include <math.h>
- 
+-
 -#ifdef FLOAT64
-+/* A bit of CPP trickery -- construct the floating-point value 10 ** DBL_DIG
-+ * by pasting the value of DBL_DIG onto '1e' to
-+ */
- 
+-
 -#define _NEED_IO_FLOAT64
-+#define paste(a) 1e##a
-+#define substitute(a) paste(a)
-+#define MIN_MANT (substitute(DTOA_DIG))
-+#define MAX_MANT (10.0 * MIN_MANT)
-+#define MIN_MANT_INT ((uint64_t) MIN_MANT)
-+#define MIN_MANT_EXP	DTOA_DIG
- 
+-
 -#include "dtoa.h"
 -
- #define max(a, b) ({\
- 		__typeof(a) _a = a;\
- 		__typeof(b) _b = b;\
-@@ -44,111 +50,51 @@
- 		__typeof(b) _b = b;\
- 		_a < _b ? _a : _b; })
- 
+-#define max(a, b) ({\
+-		__typeof(a) _a = a;\
+-		__typeof(b) _b = b;\
+-		_a > _b ? _a : _b; })
+-
+-#define min(a, b) ({\
+-		__typeof(a) _a = a;\
+-		__typeof(b) _b = b;\
+-		_a < _b ? _a : _b; })
+-
 -#define FRACTION_BITS   (53 - 1)
 -#define FRACTION_MASK   (((uint64_t) 1 << FRACTION_BITS) - 1)
 -#define EXPONENT_BITS   (64 - FRACTION_BITS - 1)
@@ -43388,32 +43520,60 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c pic
 -#define SIGN_BIT        ((uint64_t) 1 << (64 - 1))
 -#define BIT64(x)        ((uint64_t) 1 << (x))
 -
--/*
+ /*
 - * Check to see if the high bit is set by casting
 - * to signed and checking for negative
-- */
++ * The decimal digits of a double, exact, as glibc prints them.
++ *
++ * A double is m * 2^e, so it has a finite decimal expansion: m << e when
++ * e >= 0, and m * 5^-e with the point moved -e places otherwise. The longest
++ * has 767 digits. That integer is computed in base 1e9 and then rounded, ties
++ * to even, at the digit printf asked for.
+  */
 -static inline bool
 -high_bit_set(uint64_t fract)
--{
++
++#include "dtoa_engine.h"
++#include <math.h>
++#include <stdint.h>
++
++#define LIMBS 90
++
++/* Multiply the n limbs of v by f and return the new number of limbs. */
++static int
++mul_small(uint32_t *v, int n, uint32_t f)
+ {
 -        return ((int64_t) fract < 0);
--}
--
- int
++    uint64_t carry = 0;
++    for (int i = 0; i < n; i++) {
++        uint64_t t = (uint64_t) v[i] * f + carry;
++        v[i] = t % 1000000000u;
++        carry = t / 1000000000u;
++    }
++    while (carry) {
++        v[n++] = carry % 1000000000u;
++        carry /= 1000000000u;
++    }
++    return n;
+ }
+ 
+-int
 -__dtoa_engine(FLOAT64 x, struct dtoa *dtoa, int max_digits, bool fmode, int max_decimals)
-+__dtoa_engine(double x, struct dtoa *dtoa, int max_digits, bool fmode, int max_decimals)
++/* Write all the digits of the finite, positive x into out, which holds
++ * 9 * LIMBS characters, and set *exp to the power of ten of the first one.
++ * Returns the number of digits. */
++static int
++all_digits(double x, char *out, int *exp)
  {
 -        uint64_t v = asuint64(x);
 -        uint64_t fract = (v << (EXPONENT_BITS + 1)) >> 1;
 -        int expo = (v << 1) >> (FRACTION_BITS + 1);
 -        int decexp = 0;
 -        int i;
-+	int	i;
- 	uint8_t	flags = 0;
-+	int32_t	exp = 0;
- 
+-	uint8_t	flags = 0;
+-
 -	if (high_bit_set(v))
-+	if (signbit(x)) {
- 		flags |= DTOA_MINUS;
+-		flags |= DTOA_MINUS;
 -	if (expo == EXPONENT_MASK) {
 -                if (fract)
 -                        flags |= DTOA_NAN;
@@ -43431,26 +43591,13 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c pic
 -                        while ((int64_t) (fract <<= 1) >= 0)
 -                                expo--;
 -                }
-+		x = -x;
-+	}
-+	if (x == 0) {
-+		flags |= DTOA_ZERO;
-+		dtoa->digits[0] = '0';
-+		max_digits = 1;
-+	} else if (isnan(x)) {
-+		flags |= DTOA_NAN;
-+	} else if (isinf(x)) {
-+		flags |= DTOA_INF;
-+	} else {
-+		double	y;
- 
+-
 -                /* add implicit bit */
 -                fract |= SIGN_BIT;
 -                /* adjust exponent */
 -                expo -= (DTOA_MAX_EXP - 2);
 -                decexp = -1;
-+		exp = MIN_MANT_EXP;
- 
+-
 -                /*
 -                 * Let's consider:
 -                 *
@@ -43459,27 +43606,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c pic
 -                 * Initially decexp = 0. The goal is to bring exp between
 -                 * 0 and -2 as the magnitude of a fractional decimal digit is 3 bits.
 -                 */
-+		/* Bring x within range MIN_MANT <= x < MAX_MANT while
-+		 * computing exponent value
-+		 */
-+		if (x < MIN_MANT) {
-+			for (i = DTOA_SCALE_UP_NUM - 1; i >= 0; i--) {
-+				y = x * __dtoa_scale_up[i];
-+				if (y < MAX_MANT) {
-+					x = y;
-+					exp -= (1 << i);
-+				}
-+			}
-+		} else {
-+			for (i = DTOA_SCALE_DOWN_NUM - 1; i >= 0; i--) {
-+				y = x * __dtoa_scale_down[i];
-+				if (y >= MIN_MANT) {
-+					x = y;
-+					exp += (1 << i);
-+				}
-+			}
-+		}
- 
+-
 -                while (expo < -2) {
 -                        /*
 -                         * Make room to allow a multiplication by 5 without overflow.
@@ -43514,8 +43641,56 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c pic
 -                                expo--;
 -                        } while (!high_bit_set(fract));
 -                }
--
--
++    union { double d; uint64_t u; } bits;
++    uint32_t v[LIMBS];
++    int      n = 0, len = 0, point = 0, e;
++    uint64_t m;
++
++    bits.d = x;
++    e = (bits.u >> 52) & 0x7ff;
++    m = bits.u & 0xfffffffffffffULL;
++    if (e)
++        m |= 1ULL << 52;
++    else
++        e = 1;
++    e -= 1075;
++    while ((m & 1) == 0 && e < 0) {
++        m >>= 1;
++        e++;
++    }
++    while (m) {
++        v[n++] = m % 1000000000u;
++        m /= 1000000000u;
++    }
++    if (e >= 0) {
++        for (; e >= 29; e -= 29)
++            n = mul_small(v, n, 1u << 29);
++        n = mul_small(v, n, 1u << e);
++    } else {
++        point = -e;
++        for (e = point; e >= 13; e -= 13)
++            n = mul_small(v, n, 1220703125u);    /* 5^13 */
++        for (; e > 0; e--)
++            n = mul_small(v, n, 5);
++    }
++    for (int i = n - 1; i >= 0; i--) {
++        uint32_t limb = v[i];
++        for (uint32_t d = 100000000u; d; d /= 10) {
++            int digit = (limb / d) % 10;
++            if (len || digit)
++                out[len++] = '0' + digit;
++        }
++    }
++    *exp = len - 1 - point;
++    return len;
++}
+ 
++int
++__dtoa_engine(double x, struct dtoa *dtoa, int max_digits, bool fmode, int max_decimals)
++{
++    uint8_t flags = 0;
++    int     exp = 0;
+ 
 -                /*
 -                 * The binary fractional point is located somewhere above bit 63.
 -                 * Move it between bits 59 and 60 to give 4 bits of room to the
@@ -43523,23 +43698,51 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c pic
 -                 */
 -                fract >>= (4 - expo);
 -
- 		/* If limiting decimals, then limit the max digits
- 		 * to no more than the number of digits left of the decimal
- 		 * plus the number of digits right of the decimal
-@@ -189,37 +135,39 @@
- 			 * cases, which is kinda cool
- 			 */
- 			/* max_decimals comes in biased by 1 to flag the 'f' case */
+-		/* If limiting decimals, then limit the max digits
+-		 * to no more than the number of digits left of the decimal
+-		 * plus the number of digits right of the decimal
+-		 *
+-		 * exp:          exponent value. If negative, there are
+-		 *		 -exp - 1 zeros left of the first non-zero
+-		 *               digit in 'f' format. If non-negative,
+-		 *               there are exp digits to the left of
+-		 *               the decimal point
+-		 *
+-		 * max_decimals: Only used in 'f' format. Round to no
+-		 *               more than this many digits to the
+-		 *               right of the decimal point (left if
+-		 *               negative)
+-		 *
+-		 * max_digits: We can't convert more than this number
+-		 *               of digits given the limits of the
+-		 *               buffer
+-		 */
+-
+-		int save_max_digits = max_digits;
+-		if (fmode) {
+-			/*
+-			 * This covers two cases:
+-			 *
+-			 * When exp is < 0, there are -exp-1 zeros taking up
+-			 * space before we can display any of the real digits,
+-			 * so we have to subtract those off max_decimals before
+-			 * we round that (max_decimals - (-exp - 1)). This
+-			 * may end up less than zero, in which case we have
+-			 * no digits to display.
+-			 *
+-			 * When exp >= 0, there are exp + 1 digits left of the
+-			 * decimal point *plus* max_decimals right of the
+-			 * decimal point that need to be generated
+-			 *
+-			 * A single expression gives the right answer in both
+-			 * cases, which is kinda cool
+-			 */
+-			/* max_decimals comes in biased by 1 to flag the 'f' case */
 -			max_digits = min(max_digits, max(1, max_decimals + decexp + 1));
-+			max_digits = min(max_digits, max(1, max_decimals + exp + 1));
- 		}
- 
+-		}
+-
 -                int decimals = max_digits;
-+		/* Round nearest by adding 1/2 of the last digit
-+		 * before converting to int. Check for overflow
-+		 * and adjust mantissa and exponent values
-+		 */
- 
+-
 -                /* Round the value to the last digit being printed. */
 -                uint64_t round = BIT64(59); /* 0.5 */
 -                while (decimals--) {
@@ -43551,39 +43754,85 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.c pic
 -                        fract /= 10U;
 -                        decexp++;
 -                        max_digits = min(save_max_digits, max(1, max_decimals + decexp + 1));
--                }
-+		x = x + __dtoa_round[max_digits];
- 
-+		if (x >= MAX_MANT) {
-+			x /= 10.0;
-+			exp++;
++    if (signbit(x)) {
++        flags |= DTOA_MINUS;
++        x = -x;
++    }
++    if (max_digits > DTOA_MAX_DIG)
++        max_digits = DTOA_MAX_DIG;
++    if (x == 0) {
++        flags |= DTOA_ZERO;
++        dtoa->digits[0] = '0';
++        max_digits = 1;
++    } else if (isnan(x)) {
++        flags |= DTOA_NAN;
++    } else if (isinf(x)) {
++        flags |= DTOA_INF;
++    } else {
++        char all[9 * LIMBS];
++        int  len = all_digits(x, all, &exp);
++        int  count = max_digits;
 +
-+			/* Redo this computation with the new exp value */
-+			if  (fmode)
-+				max_digits = min(save_max_digits, max(1, max_decimals + exp + 1));
-+		}
++        /* With %f the last digit wanted is max_decimals after the point. */
++        if (fmode && max_decimals + exp + 1 < count)
++            count = max_decimals + exp + 1;
 +
- 		/* Now convert mantissa to decimal. */
- 
-+		uint64_t	mant = (uint64_t) x;
-+		uint64_t	decimal = MIN_MANT_INT;
-+
- 		/* Compute digits */
- 		for (i = 0; i < max_digits; i++) {
++        int up = 0;
++        if (count >= 0 && count < len) {
++            if (all[count] > '5')
++                up = 1;
++            else if (all[count] == '5') {
++                for (int i = count + 1; i < len && !up; i++)
++                    up = all[i] != '0';
++                if (!up && count > 0)
++                    up = (all[count - 1] - '0') & 1;
++            }
++        }
++        if (count <= 0) {
++            /* Not one digit of x is printed: the value is 0, or one unit in
++             * the last place when it rounds up to that. */
++            dtoa->digits[0] = up ? '1' : '0';
++            if (up)
++                exp = -max_decimals;
++            max_digits = 1;
++        } else {
++            for (int i = 0; i < count; i++)
++                dtoa->digits[i] = i < len ? all[i] : '0';
++            if (up) {
++                int i = count - 1;
++                while (i >= 0 && dtoa->digits[i] == '9')
++                    dtoa->digits[i--] = '0';
++                if (i >= 0) {
++                    dtoa->digits[i]++;
++                } else {
++                    dtoa->digits[0] = '1';
++                    exp++;
++                    /* One more digit stands left of the point. */
++                    if (fmode && count < max_digits)
++                        dtoa->digits[count++] = '0';
+                 }
+-
+-		/* Now convert mantissa to decimal. */
+-
+-		/* Compute digits */
+-		for (i = 0; i < max_digits; i++) {
 -                        fract *= 10U;
 -			dtoa->digits[i] = (fract >> 60) + '0';
 -                        fract &= BIT64(60) - 1;
-+			dtoa->digits[i] = mant / decimal + '0';
-+			mant %= decimal;
-+			decimal /= 10;
- 		}
- 	}
+-		}
+-	}
 -done:
-+	dtoa->digits[max_digits] = '\0';
- 	dtoa->flags = flags;
+-	dtoa->flags = flags;
 -	dtoa->exp = decexp;
-+	dtoa->exp = exp;
- 	return max_digits;
+-	return max_digits;
++            }
++            max_digits = count;
++        }
++    }
++    dtoa->digits[max_digits] = '\0';
++    dtoa->flags = flags;
++    dtoa->exp = exp;
++    return max_digits;
  }
 -
 -#endif
@@ -43658,7 +43907,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/dtoa_engine.h pic
 +#define DTOA_MAX_10_EXP DBL_MAX_10_EXP
 +#define DTOA_MIN_10_EXP DBL_MIN_10_EXP
 +#define DTOA_DIG 	17
-+#define DTOA_MAX_DIG	17
++#define DTOA_MAX_DIG	800   /* a double has at most 767 */
 +#define FLOAT double
 +#define UINTFLOAT uint64_t
 +
@@ -51567,27 +51816,26 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  typedef unsigned long long ultoa_unsigned_t;
  typedef long long ultoa_signed_t;
  #define SIZEOF_ULTOA __SIZEOF_LONG_LONG__
-@@ -194,18 +140,10 @@
+@@ -194,17 +140,9 @@
  #endif
  
  #if SIZEOF_ULTOA <= 4
 -#ifdef _NEED_IO_PERCENT_B
 -#define PRINTF_BUF_SIZE 32
+-#else
+-#define PRINTF_BUF_SIZE 11
+-#endif
 +#define PRINTF_BUF_SIZE 32   /* base-2 needs up to 32 digits for uint32 */
  #else
--#define PRINTF_BUF_SIZE 11
-+#define PRINTF_BUF_SIZE 64   /* base-2 needs up to 64 digits for uint64 */
- #endif
--#else
 -#ifdef _NEED_IO_PERCENT_B
 -#define PRINTF_BUF_SIZE 64
 -#else
 -#define PRINTF_BUF_SIZE 22
 -#endif
--#endif
++#define PRINTF_BUF_SIZE 64   /* base-2 needs up to 64 digits for uint64 */
+ #endif
  
  // At the call site the address of the result_var is taken (e.g. "&ap")
- // That way, it's clear that these macros *will* modify that variable
 @@ -216,17 +154,10 @@
  
  /* Order is relevant here and matches order in format string */
@@ -51606,7 +51854,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  #define FL_ALT		0x0010
  
  #define FL_WIDTH	0x0020
-@@ -238,62 +169,17 @@
+@@ -238,61 +169,16 @@
  
  #define FL_NEGATIVE	0x0400
  
@@ -51618,9 +51866,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  #define	FL_FLTFIX	0x2000
  
 -#ifdef _NEED_IO_C99_FORMATS
-+#define CASE_CONVERT    ('a' - 'A')
-+#define TOLOW(c)        ((c) | CASE_CONVERT)
- 
+-
 -#define CHECK_INT_SIZE(c, flags, letter, type)          \
 -    if (c == letter) {                                  \
 -        if (sizeof(type) == sizeof(int))                \
@@ -51633,13 +51879,14 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 -            flags |= FL_SHORT;                          \
 -        continue;                                       \
 -    }
-+#ifdef PRINTF_POSITIONAL
- 
+-
 -#define CHECK_C99_INT_SIZES(c, flags)           \
 -    CHECK_INT_SIZE(c, flags, 'j', intmax_t);    \
 -    CHECK_INT_SIZE(c, flags, 'z', size_t);      \
 -    CHECK_INT_SIZE(c, flags, 't', ptrdiff_t);
--
++#define CASE_CONVERT    ('a' - 'A')
++#define TOLOW(c)        ((c) | CASE_CONVERT)
+ 
 -#else
 -#define CHECK_C99_INT_SIZES(c, flags)
 -#endif
@@ -51669,10 +51916,10 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 -    }
 -
 -#ifdef _NEED_IO_POS_ARGS
--
++#ifdef PRINTF_POSITIONAL
+ 
  typedef struct {
      va_list     ap;
- } my_va_list;
 @@ -304,14 +190,14 @@
   * target_argno so that the outer printf code can then extract it.
   */
@@ -51702,7 +51949,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 +		flags |= FL_LONG;
 +		continue;
 +	    }
- 
++
 +	    if (c == 'h') {
 +		if (flags & FL_SHORT)
 +		    flags |= FL_REPD_TYPE;
@@ -51732,7 +51979,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 +		    flags |= FL_SHORT;			\
 +                continue;                               \
 +	    }
-+
+ 
 +	    CHECK_INT_SIZE('j', intmax_t);
 +	    CHECK_INT_SIZE('z', size_t);
 +	    CHECK_INT_SIZE('t', ptrdiff_t);
@@ -51880,7 +52127,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 +		flags |= FL_LONG;
 +		continue;
 +	    }
- 
++
 +	    if (c == 'h') {
 +		if (flags & FL_SHORT)
 +		    flags |= FL_REPD_TYPE;
@@ -51915,7 +52162,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 +	    CHECK_INT_SIZE('z', size_t);
 +	    CHECK_INT_SIZE('t', ptrdiff_t);
 +#endif
-+
+ 
  	    break;
  	} while ( (c = *fmt++) != 0);
  
@@ -51932,7 +52179,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  	/* This can happen only when prec is set via a '*'
  	 * specifier, in which case it works as if no precision
  	 * was specified. Set the precision to zero and clear the
-@@ -601,20 +552,23 @@
+@@ -601,155 +552,163 @@
  	    prec = 0;
  	    flags &= ~FL_PREC;
  	}
@@ -51959,46 +52206,39 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  #if PRINTF_LEVEL >= PRINTF_FLT
 +            printf_float_t fval;        /* value to print */
              uint8_t sign;		/* sign character (or 0)	*/
-             uint8_t ndigs;		/* number of digits to convert */
+-            uint8_t ndigs;		/* number of digits to convert */
++            int     ndigs;		/* number of digits to convert */
              unsigned char case_convert; /* subtract to correct case */
-@@ -622,134 +576,141 @@
+ 	    int exp;			/* exponent of most significant decimal digit */
  	    int n;                      /* total width */
  	    uint8_t ndigs_exp;		/* number of digis in exponent */
  
-+            fval = PRINTF_FLOAT_ARG(ap);
-+
-             /* deal with upper vs lower case */
+-            /* deal with upper vs lower case */
 -            case_convert = TOLOWER(c) - c;
 -            c = TOLOWER(c);
-+            case_convert = TOLOW(c) - c;
-+            c = TOLOW(c);
++            fval = PRINTF_FLOAT_ARG(ap);
  
 -#ifdef _NEED_IO_LONG_DOUBLE
 -            if ((flags & (FL_LONG | FL_REPD_TYPE)) == (FL_LONG | FL_REPD_TYPE))
 -            {
 -                long double fval;
 -                fval = va_arg(ap, long double);
+-
+-                ndigs = 0;
++            /* deal with upper vs lower case */
++            case_convert = TOLOW(c) - c;
++            c = TOLOW(c);
+ 
+-#ifdef _NEED_IO_C99_FORMATS
+-                if (c == 'a') {
 +	    ndigs = 0;
  
--                ndigs = 0;
+-                    c = 'p';
+-                    flags |= FL_FLTEXP | FL_FLTHEX;
 +#ifdef _WANT_IO_C99_FORMATS
 +            if (c == 'a') {
 +                printf_float_int_t fi;
 +                ultoa_signed_t      s;
- 
--#ifdef _NEED_IO_C99_FORMATS
--                if (c == 'a') {
-+                c = 'p';
-+                flags |= FL_FLTEXP | FL_FLTHEX;
- 
--                    c = 'p';
--                    flags |= FL_FLTEXP | FL_FLTHEX;
-+#ifdef PICOLIBC_FLOAT_PRINTF_SCANF
-+                ndigs = 7;
-+#else
-+                ndigs = 14;
-+#endif
-+                fi = ASUINT(fval);
  
 -                    if (!(flags & FL_PREC))
 -                        prec = -1;
@@ -52011,6 +52251,35 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 -                {
 -                    int ndecimal = 0;	        /* digits after decimal (for 'f' format) */
 -                    bool fmode = false;
+-
+-                    if (!(flags & FL_PREC))
+-                        prec = 6;
+-                    if (c == 'e') {
+-                        ndigs = prec + 1;
+-                        flags |= FL_FLTEXP;
+-                    } else if (c == 'f') {
+-                        ndigs = LONG_FLOAT_MAX_DIG;
+-                        ndecimal = prec;
+-                        flags |= FL_FLTFIX;
+-                        fmode = true;
+-                    } else {
+-                        c += 'e' - 'g';
+-                        ndigs = prec;
+-                        if (ndigs < 1) ndigs = 1;
+-                    }
++                c = 'p';
++                flags |= FL_FLTEXP | FL_FLTHEX;
+ 
+-                    if (ndigs > LONG_FLOAT_MAX_DIG)
+-                        ndigs = LONG_FLOAT_MAX_DIG;
++#ifdef PICOLIBC_FLOAT_PRINTF_SCANF
++                ndigs = 7;
++#else
++                ndigs = 14;
++#endif
++                fi = ASUINT(fval);
+ 
+-                    ndigs = __lfloat_d_engine(fval, &dtoa, ndigs, fmode, ndecimal);
 +                _dtoa.digits[0] = '0';
 +#ifdef PICOLIBC_FLOAT_PRINTF_SCANF
 +#define EXP_SHIFT       23
@@ -52035,33 +52304,14 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 +                _dtoa.flags = 0;
 +                if (fi < 0)
 +                    _dtoa.flags = DTOA_MINUS;
- 
--                    if (!(flags & FL_PREC))
--                        prec = 6;
--                    if (c == 'e') {
--                        ndigs = prec + 1;
--                        flags |= FL_FLTEXP;
--                    } else if (c == 'f') {
--                        ndigs = LONG_FLOAT_MAX_DIG;
--                        ndecimal = prec;
--                        flags |= FL_FLTFIX;
--                        fmode = true;
--                    } else {
--                        c += 'e' - 'g';
--                        ndigs = prec;
--                        if (ndigs < 1) ndigs = 1;
--                    }
++
 +                if (!(flags & FL_PREC))
 +                    prec = 0;
-+                else if (prec >= (ndigs - 1))
-+                    prec = ndigs - 1;
-+                else {
++                else if (prec < (ndigs - 1)) {
 +                    int                 bits = ((ndigs - 1) - prec) << 2;
 +                    ultoa_signed_t      half = ((ultoa_signed_t) 1) << (bits - 1);
 +                    ultoa_signed_t      mask = ~((half << 1) - 1);
- 
--                    if (ndigs > LONG_FLOAT_MAX_DIG)
--                        ndigs = LONG_FLOAT_MAX_DIG;
++
 +                    /* round even */
 +                    if ((s & ~mask) > half || ((s >> bits) & 1) != 0)
 +                        s += half;
@@ -52071,8 +52321,6 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 +                    s &= mask;
 +                }
  
--                    ndigs = __lfloat_d_engine(fval, &dtoa, ndigs, fmode, ndecimal);
--
 -                    exp = dtoa.exp;
 -                    ndigs_exp = 2;
 +                if (exp == EXP_BIAS + 1) {
@@ -52105,9 +52353,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
              {
 -                FLOAT fval;        /* value to print */
 -                fval = PRINTF_FLOAT_ARG(ap);
-+                int ndecimal = 0;	        /* digits after decimal (for 'f' format) */
-+                bool fmode = false;
- 
+-
 -                ndigs = 0;
 -
 -#ifdef _NEED_IO_C99_FORMATS
@@ -52118,7 +52364,9 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 -
 -                    if (!(flags & FL_PREC))
 -                        prec = -1;
--
++                int ndecimal = 0;	        /* digits after decimal (for 'f' format) */
++                bool fmode = false;
+ 
 -                    prec = __float_x_engine(fval, &dtoa, prec, case_convert);
 +                if (!(flags & FL_PREC))
 +                    prec = 6;
@@ -52131,18 +52379,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 -                {
 -                    int ndecimal = 0;	        /* digits after decimal (for 'f' format) */
 -                    bool fmode = false;
-+                    flags |= FL_FLTEXP;
-+                } else if (c == 'f') {
-+                    ndigs = DTOA_MAX_DIG;
-+                    ndecimal = prec;
-+                    flags |= FL_FLTFIX;
-+                    fmode = true;
-+                } else {
-+                    c += 'e' - 'g';
-+                    ndigs = prec;
-+                    if (ndigs < 1) ndigs = 1;
-+                }
- 
+-
 -                    if (!(flags & FL_PREC))
 -                        prec = 6;
 -                    if (c == 'e') {
@@ -52158,12 +52395,23 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 -                        ndigs = prec;
 -                        if (ndigs < 1) ndigs = 1;
 -                    }
-+                if (ndigs > DTOA_MAX_DIG)
++                    flags |= FL_FLTEXP;
++                } else if (c == 'f') {
 +                    ndigs = DTOA_MAX_DIG;
++                    ndecimal = prec;
++                    flags |= FL_FLTFIX;
++                    fmode = true;
++                } else {
++                    c += 'e' - 'g';
++                    ndigs = prec;
++                    if (ndigs < 1) ndigs = 1;
++                }
  
 -                    if (ndigs > FLOAT_MAX_DIG)
 -                        ndigs = FLOAT_MAX_DIG;
--
++                if (ndigs > DTOA_MAX_DIG)
++                    ndigs = DTOA_MAX_DIG;
+ 
 -                    ndigs = __float_d_engine (fval, &dtoa, ndigs, fmode, ndecimal);
 -                    exp = dtoa.exp;
 -                    ndigs_exp = 2;
@@ -52183,8 +52431,8 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 -#ifdef _NEED_IO_FLOAT_LARGE
 -	    if (exp < -9999 || 9999 < exp)
 -		    ndigs_exp = 5;
- #endif
 -#endif
+ #endif
  
  	    sign = 0;
 -	    if (dtoa.flags & DTOA_MINUS)
@@ -52200,7 +52448,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  	    {
  		ndigs = sign ? 4 : 3;
  		if (width > ndigs) {
-@@ -765,7 +726,7 @@
+@@ -765,7 +724,7 @@
  		if (sign)
  		    my_putc (sign, stream);
  		pnt = "inf";
@@ -52209,7 +52457,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  		    pnt = "nan";
  		while ( (c = *pnt++) )
  		    my_putc (TOCASE(c), stream);
-@@ -794,7 +755,7 @@
+@@ -794,7 +753,7 @@
                       * when rounding to fewer digits than required for
                       * exact output, the imprecise code often emits them
                       */
@@ -52218,7 +52466,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
                          ndigs--;
  
                      /* Save requested precision */
-@@ -844,7 +805,7 @@
+@@ -844,7 +803,7 @@
                      n = (exp>0 ? exp+1 : 1);
                  else {
                      n = 3;                  /* 1e+ */
@@ -52227,7 +52475,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
                      if (flags & FL_FLTHEX)
                          n += 2;             /* or 0x1p+ */
  #endif
-@@ -869,7 +830,7 @@
+@@ -869,7 +828,7 @@
                  if (sign)
                      my_putc (sign, stream);
  
@@ -52236,7 +52484,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
                  if ((flags & FL_FLTHEX)) {
                      my_putc('0', stream);
                      my_putc(TOCASE('x'), stream);
-@@ -888,7 +849,7 @@
+@@ -888,7 +847,7 @@
  
                      /* At this point, we should have
                       *
@@ -52245,7 +52493,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
                       *	ndigs	number of buffer digits to print
                       *	prec	number of digits after decimal
                       *
-@@ -905,7 +866,7 @@
+@@ -905,7 +864,7 @@
                           * otherwise use 0
                           */
                          if (0 <= exp - n && exp - n < ndigs)
@@ -52254,7 +52502,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
                          else
                              out = '0';
                          if (--n < -prec) {
-@@ -914,8 +875,8 @@
+@@ -914,8 +873,8 @@
                          my_putc (out, stream);
                      } while (1);
                      if (n == exp
@@ -52265,7 +52513,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
                      {
                          out = '1';
                      }
-@@ -925,32 +886,26 @@
+@@ -925,32 +884,26 @@
                  } else {				/* 'e(E)' format	*/
  
                      /* mantissa	*/
@@ -52277,8 +52525,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
 +                    my_putc (_dtoa.digits[0], stream);
                      if (prec > 0) {
                          my_putc ('.', stream);
--                        int pos = 1;
-+                        uint8_t pos = 1;
+                         int pos = 1;
                          for (pos = 1; pos < 1 + prec; pos++)
 -                            my_putc (pos < ndigs ? dtoa.digits[pos] : '0', stream);
 +                            my_putc (pos < ndigs ? _dtoa.digits[pos] : '0', stream);
@@ -52305,7 +52552,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
                      if (ndigs_exp > 3) {
  			my_putc(exp / 1000 + '0', stream);
  			exp %= 1000;
-@@ -968,59 +923,24 @@
+@@ -968,59 +921,39 @@
                  }
  	    }
  #else		/* to: PRINTF_LEVEL >= PRINTF_FLT */
@@ -52327,7 +52574,21 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  
 -            pnt = NULL;
 -#endif
--
++            if (c == 'n') {
++                /* Store the number of characters written so far. */
++                if ((flags & FL_LONG) && (flags & FL_REPD_TYPE))
++                    *va_arg (ap, long long *) = stream_len;
++                else if (flags & FL_LONG)
++                    *va_arg (ap, long *) = stream_len;
++                else if ((flags & FL_SHORT) && (flags & FL_REPD_TYPE))
++                    *va_arg (ap, signed char *) = stream_len;
++                else if (flags & FL_SHORT)
++                    *va_arg (ap, short *) = stream_len;
++                else
++                    *va_arg (ap, int *) = stream_len;
++                continue;
++            }
+ 
              if (c == 'c') {
 -#ifdef WIDE_CHARS
 -                c_arg = va_arg (ap, int);
@@ -52370,7 +52631,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  
              str_lpad:
                  if (!(flags & FL_LPAD)) {
-@@ -1031,14 +951,8 @@
+@@ -1031,14 +964,8 @@
                  }
                  width -= size;
                  while (size--) {
@@ -52386,7 +52647,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  
              } else {
                  if (c == 'd' || c == 'i') {
-@@ -1053,11 +967,9 @@
+@@ -1053,11 +980,9 @@
  
                      flags &= ~FL_ALT;
  
@@ -52398,7 +52659,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
                          buf_len = __ultoa_invert (x_s, buf, 10) - buf;
                  } else {
                      int base;
-@@ -1075,12 +987,12 @@
+@@ -1075,12 +1000,12 @@
                          c = 'x';
                          if (sizeof(void *) > sizeof(int))
                              flags |= FL_LONG;
@@ -52416,7 +52677,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
                      } else {
                          my_putc('%', stream);
                          my_putc(c, stream);
-@@ -1095,16 +1007,13 @@
+@@ -1095,16 +1020,13 @@
                      if (x == 0)
                          flags &= ~FL_ALT;
  
@@ -52434,7 +52695,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  
                  /* Specified precision */
                  if (flags & FL_PREC) {
-@@ -1172,14 +1081,6 @@
+@@ -1172,14 +1094,6 @@
                      my_putc ('0', stream);
                      prec--;
                  }
@@ -52449,7 +52710,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  
                  /* Output value */
                  while (buf_len)
-@@ -1187,31 +1088,29 @@
+@@ -1187,31 +1101,29 @@
              }
          }
  
@@ -52481,9 +52742,9 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picoli
  __strong_reference(vfprintf, __d_vfprintf);
  #else
  int __d_vfprintf (FILE * stream, const char *fmt, va_list ap) { return vfprintf(stream, fmt, ap); }
+ #endif
+ #endif
 +#endif
- #endif
- #endif
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintff.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/vfprintff.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintff.c	1969-12-31 19:00:00
 +++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/vfprintff.c	2026-04-08 22:31:47

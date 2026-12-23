@@ -180,6 +180,10 @@ func buildGroups() []sourceGroup {
 			defines: []string{"FORMAT_DEFAULT_DOUBLE=1"},
 			skip: map[string]bool{
 				"conv_flt.c": true, // template file #include'd by vfscanf.c
+				// stdlib's versions round correctly.
+				"strtod.c":   true,
+				"strtof.c":   true,
+				"strtod_l.c": true,
 			},
 			perFile: map[string][]string{
 				"fdopen.c":   {"POSIX_IO"},
@@ -189,6 +193,7 @@ func buildGroups() []sourceGroup {
 				"posixiob.c": {"POSIX_IO"},
 				// tinystdio's stdio.h has no L_tmpnam; 8 holds "TXXXXXX".
 				"tmpnam.c":   {"L_tmpnam=8"},
+				"vfprintf.c": {"_WANT_IO_C99_FORMATS=1"},
 				"vfscanf.c":  {"_WANT_IO_C99_FORMATS=1"},
 				"vfscanff.c": {"_WANT_IO_C99_FORMATS=1"},
 			},

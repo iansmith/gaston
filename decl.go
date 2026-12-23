@@ -318,6 +318,10 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				l.Error(fmt.Sprintf("size of array %s is missing", name))
 			case isConst && ct.SizeVar == "":
 				ct = arrayCType(ct, n)
+				if _, _, err := layoutOf(ct, l.sym.structDefs); err == errTooLarge {
+					l.Error(fmt.Sprintf("size of array %s is too large", name))
+					ct = arrayCType(ct.Pointee, 1)
+				}
 			case ctx == inMember || l.atFileScope() && ctx != inParam:
 				ct = arrayCType(ct, l.constIntExpr(dv.bound)) // reports the error
 			default:
@@ -469,6 +473,7 @@ func (l *lexer) checkObjectType(n *Node, ct *CType) {
 func (l *lexer) endOfFile() []*Node {
 	for _, n := range l.tentative {
 		if why := l.incomplete(structCType(n.StructTag)); why != "" {
+			l.srcPos = n.Pos // the lexer is done
 			l.Error(fmt.Sprintf("variable '%s' has incomplete type: %s", n.Name, why))
 		}
 	}
@@ -675,7 +680,7 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 			}
 		}
 	}
-	l.addPending(&Node{Kind: KindStructDef, Name: tag, Children: members,
+	l.addPending(&Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
 		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align})
 	return spec
 }

@@ -42,7 +42,9 @@ func parseAsm(t *testing.T, name string) []string {
 	var diags []string
 	context := regexp.MustCompile(` \[before: .*`)
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line != "" {
+		if strings.Contains(line, ": note: ") && len(diags) > 0 {
+			diags[len(diags)-1] += "\n" + line
+		} else if line != "" {
 			diags = append(diags, context.ReplaceAllString(line, ""))
 		}
 	}
@@ -66,7 +68,7 @@ func TestStrictAsm(t *testing.T) {
 	}{
 		{"ok", nil},
 		{"statement", []string{dir + "statement.c:6: " + inline, dir + "statement.c:10: " + inline, dir + "statement.c:11: " + inline}},
-		{"header", []string{dir + "in_header.h:6: " + inline, dir + "header.c:3: " + inline}},
+		{"header", []string{dir + "in_header.h:1: " + inline + "\n" + dir + "in_header.h:6: note: in expansion of macro 'NOP'", dir + "header.c:3: " + inline}},
 		{"file_scope", []string{dir + "file_scope.c:1: " + inline}},
 		{"empty_template", nil},
 		{"empty_template_out", []string{
