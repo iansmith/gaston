@@ -823,6 +823,7 @@ type preprocessor struct {
 	inInclude    map[string]bool // files currently being processed (cycle detection)
 	noStdInc     bool            // -nostdinc: only caller-supplied include paths
 	errors       int
+	lineMarkers  bool            // emit # LINE "FILE" markers (see enableStrictAsm)
 }
 
 // defaultLibcDir is the gaston standard library header directory, always
@@ -1379,6 +1380,25 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	return pp
 }
 
+// enableStrictAsm makes inline asm survive to the lexer, which rejects it when
+// lexer.strictAsm is set. By default the builtin __asm__, __asm and __volatile__
+// macros erase it here, before the lexer can see it. The output also gets GCC
+// style line markers so that the error names the header the asm came from. Both
+// halves are needed: a strict lexer alone never sees the erased asm.
+func (p *preprocessor) enableStrictAsm() {
+	for _, name := range []string{"__asm__", "__asm", "__volatile__"} {
+		delete(p.defines, name)
+	}
+	p.lineMarkers = true
+}
+
+// writeLineMarker records that the next output line is line of file.
+func (p *preprocessor) writeLineMarker(out *strings.Builder, line int, file string) {
+	if p.lineMarkers {
+		fmt.Fprintf(out, "\n# %d %q\n", line, file)
+	}
+}
+
 // Preprocess runs the preprocessor on src (source file name file) and returns
 // the expanded text, ready for lexing.
 func (p *preprocessor) Preprocess(src, file string) (string, error) {
@@ -1491,6 +1511,7 @@ func (p *preprocessor) processFile(src, file string, out *strings.Builder) {
 
 	conds := []condFrame{{active: true}}
 	lineNum := 1
+	p.writeLineMarker(out, 1, file)
 
 	for _, ll := range joinOpenLines(splitLogical(src)) {
 		p.defines["__LINE__"] = &macroDef{body: fmt.Sprintf("%d", lineNum)}
@@ -1564,6 +1585,7 @@ func (p *preprocessor) processFile(src, file string, out *strings.Builder) {
 			case "include":
 				if active {
 					p.processInclude(rest, file, lineNum, out)
+					p.writeLineMarker(out, lineNum, file)
 				}
 
 			case "error":
