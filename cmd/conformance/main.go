@@ -6,6 +6,7 @@
 //
 //	go run ./cmd/conformance
 //	go run ./cmd/conformance -diff   # what changed since results.txt
+//	go run ./cmd/conformance -libc musl   # against the gaston-built musl
 //
 // See third-party/conformance/README.md.
 package main
@@ -26,10 +27,13 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"gaston/internal/muslsrc"
 )
 
 const (
@@ -66,10 +70,13 @@ type result struct {
 }
 
 type config struct {
-	root     string
-	gaston   string
+	root    string
+	gaston  string
+	headers []string
+	// A program is linked as linkMode, start, its objects, archive.
+	linkMode []string
+	start    []string
 	archive  string
-	headers  []string
 	timeout  time.Duration
 	keep     string
 	skipList map[string]string
@@ -79,7 +86,8 @@ func main() {
 	var (
 		jobs    = flag.Int("j", runtime.NumCPU(), "tests to run in parallel")
 		runExpr = flag.String("run", "", "only run tests whose name matches this regexp")
-		out     = flag.String("o", "", "results file (default build/conformance/results.txt)")
+		libc    = flag.String("libc", "picolibc", "C library to test against: picolibc or musl")
+		out     = flag.String("o", "", "results file (default build/conformance/results[-musl].txt)")
 		timeout = flag.Duration("timeout", 10*time.Second, "per-program run timeout")
 		headers = flag.String("headers", "picolibc", "headers for gaston: picolibc (those matching the archive, -nostdinc) or builtin (gaston's defaults)")
 		noBuild = flag.Bool("no-build", false, "reuse the gaston and archive of the last run that finished (build/conformance/last)")
@@ -96,6 +104,19 @@ func main() {
 	build := filepath.Join(root, "build", "conformance")
 	check(os.MkdirAll(build, 0o755))
 
+	// Each C library has its own results.
+	var suffix string
+	switch *libc {
+	case "picolibc":
+	case "musl":
+		suffix = "-musl"
+		if *headers != "picolibc" {
+			fatalf("-headers does not apply to -libc musl")
+		}
+	default:
+		fatalf("unknown -libc %q", *libc)
+	}
+
 	dir, held, err := runDir(build, *noBuild)
 	if err != nil && *noBuild {
 		fatalf("-no-build needs a previous run: %v", err)
@@ -106,7 +127,6 @@ func main() {
 	cfg := &config{
 		root:     root,
 		gaston:   filepath.Join(dir, "gaston"),
-		archive:  filepath.Join(dir, "libgastonc.a"),
 		timeout:  *timeout,
 		skipList: readSkipList(filepath.Join(root, suiteDir, "skip-feature.txt")),
 	}
@@ -114,21 +134,13 @@ func main() {
 		cfg.keep, err = filepath.Abs(*keep)
 		check(err)
 	}
-	picolibc := filepath.Join(dir, "picolibc")
 	if !*noBuild {
 		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
-		mustRun(root, filepath.Join(root, "third-party/picolibc/build-native.sh"), "--keep", picolibc, cfg.archive)
 	}
-	switch *headers {
-	case "picolibc":
-		cfg.headers = []string{"-nostdinc",
-			"-I", filepath.Join(picolibc, "picolibc/libc/include"),
-			"-I", filepath.Join(picolibc, "libm/include"),
-			"-I", filepath.Join(root, "libc")}
-	case "builtin":
-		cfg.headers = []string{"-I", filepath.Join(root, "libc")}
-	default:
-		fatalf("unknown -headers %q", *headers)
+	if *libc == "musl" {
+		cfg.useMusl(dir, !*noBuild, *jobs)
+	} else {
+		cfg.usePicolibc(dir, !*noBuild, *headers)
 	}
 
 	tests := collect(filepath.Join(root, suiteDir, "corpus"))
@@ -157,7 +169,7 @@ func main() {
 	// Read before the run, which -o may point at the same file.
 	var tracked map[string]string
 	if *diff {
-		tracked = readResults(filepath.Join(root, suiteDir, "results.txt"))
+		tracked = readResults(filepath.Join(root, suiteDir, "results"+suffix+".txt"))
 	}
 
 	start := time.Now()
@@ -181,7 +193,7 @@ func main() {
 
 	sort.Slice(results, func(i, j int) bool { return results[i].name < results[j].name })
 	if *out == "" {
-		*out = filepath.Join(build, "results.txt")
+		*out = filepath.Join(build, "results"+suffix+".txt")
 	}
 	var res, details bytes.Buffer
 	for _, r := range results {
@@ -191,16 +203,54 @@ func main() {
 		}
 	}
 	check(replaceFile(*out, res.Bytes()))
-	check(replaceFile(filepath.Join(build, "details.tsv"), details.Bytes()))
+	detailsPath := filepath.Join(build, "details"+suffix+".tsv")
+	check(replaceFile(detailsPath, details.Bytes()))
 	check(publish(build, dir))
 	summarize(results)
 	fmt.Printf("%d tests in %s\nresults: %s\ndetails: %s\n", len(results),
-		time.Since(start).Round(time.Second), *out, filepath.Join(build, "details.tsv"))
+		time.Since(start).Round(time.Second), *out, detailsPath)
 	if *diff {
 		if worse := compare(tracked, results, *runExpr == ""); worse > 0 {
 			os.Exit(1)
 		}
 	}
+}
+
+// usePicolibc sets cfg to build programs for the default link mode, with the
+// archive and headers of the run directory dir. It builds them unless told not
+// to and they are there: the last run may have been a musl one.
+func (cfg *config) usePicolibc(dir string, build bool, headers string) {
+	cfg.archive = filepath.Join(dir, "libgastonc.a")
+	picolibc := filepath.Join(dir, "picolibc")
+	if build || !fileExists(cfg.archive) {
+		mustRun(cfg.root, filepath.Join(cfg.root, "third-party/picolibc/build-native.sh"), "--keep", picolibc, cfg.archive)
+	}
+	switch headers {
+	case "picolibc":
+		cfg.headers = []string{"-nostdinc",
+			"-I", filepath.Join(picolibc, "picolibc/libc/include"),
+			"-I", filepath.Join(picolibc, "libm/include"),
+			"-I", filepath.Join(cfg.root, "libc")}
+	case "builtin":
+		cfg.headers = []string{"-I", filepath.Join(cfg.root, "libc")}
+	default:
+		fatalf("unknown -headers %q", headers)
+	}
+}
+
+// useMusl sets cfg to build programs against the gaston-built musl in the run
+// directory dir, compiling them the way cmd/libctest does. It builds the
+// library unless told not to and it is there.
+func (cfg *config) useMusl(dir string, build bool, jobs int) {
+	crt1, lib := filepath.Join(dir, "crt1.o"), filepath.Join(dir, "libmusl.a")
+	if build || !fileExists(crt1) || !fileExists(lib) {
+		mustRun(cfg.root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", dir, "-j", strconv.Itoa(max(jobs, 1)))
+	}
+	cfg.headers = muslsrc.UserFlags(filepath.Join(cfg.root, "musl"),
+		filepath.Join(cfg.root, "third-party", "musl", "overlay"))
+	cfg.linkMode = []string{"-musl"}
+	cfg.start = []string{crt1}
+	cfg.archive = lib
 }
 
 // readResults reads a results file into test name → class.
@@ -483,7 +533,8 @@ func (cfg *config) runGaston(t testCase, dir string, ref outcome) result {
 	}
 
 	bin := filepath.Join(dir, "gaston.bin")
-	args := append([]string{"-link", "-o", bin}, objs...)
+	args := append(append([]string(nil), cfg.linkMode...), "-link", "-o", bin)
+	args = append(append(args, cfg.start...), objs...)
 	args = append(args, cfg.archive)
 	o := execute(dir, compileTime, cfg.gaston, args...)
 	if o.failed() {

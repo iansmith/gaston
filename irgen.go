@@ -831,16 +831,6 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		result := g.newTemp()
 		g.emit(Quad{Op: IRCopy, Dst: result, Src1: slotAddr})
 		return result
-	case "__builtin_isnan":
-		arg := g.builtinArg(n, 0)
-		dst := g.newTemp()
-		g.emit(Quad{Op: IRFIsNaN, Dst: dst, Src1: arg})
-		return dst
-	case "__builtin_isinf":
-		arg := g.builtinArg(n, 0)
-		dst := g.newTemp()
-		g.emit(Quad{Op: IRFIsInf, Dst: dst, Src1: arg})
-		return dst
 	case "__builtin_copysign":
 		mag := g.builtinArg(n, 0)
 		sgn := g.builtinArg(n, 1)

@@ -33,9 +33,7 @@ var libraryBuiltins = map[string]string{
 	"puts": "ip", "putchar": "ii",
 
 	"abs": "ii", "labs": "ll", "llabs": "ll",
-	"fabs": "dd", "fabsf": "ff", "fabsl": "ee",
-	"copysignf": "fff", "isinff": "if",
-	"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
+	"copysignf": "fff",
 }
 
 // builtinSig is the FuncSig that a libraryBuiltins prototype spells.
@@ -83,6 +81,9 @@ func registerBuiltins(st *symTable) {
 		"parity": "ii", "parityl": "il", "parityll": "il",
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
+		// gcc expands these inline; not every C library has all of them.
+		"fabs": "dd", "fabsf": "ff", "fabsl": "ee",
+		"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
 	} {
 		st.funcs[builtinPrefix+name] = builtinSig(builtinPrefix+name, proto)
 	}
@@ -154,6 +155,15 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		return checkExpr(n, st, errs), true
 	}
 
+	if b, ok := classifyBuiltins()[n.Name]; ok {
+		for _, a := range n.Children {
+			checkExpr(a, st, errs)
+		}
+		b.check(n, errs)
+		n.Type = TypeInt
+		return TypeInt, true
+	}
+
 	// The level of a return address is any constant expression.
 	if n.Name == builtinPrefix+"return_address" && len(n.Children) == 1 {
 		checkExpr(n.Children[0], st, errs)
@@ -190,7 +200,19 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		g.emit(Quad{Op: op, Dst: dst, Src1: a, Src2: b})
 		return dst
 	}
+	if b, ok := classifyBuiltins()[n.Name]; ok {
+		return g.genClassify(b, n), true
+	}
 	switch name {
+	case "fabs", "fabsf", "fabsl":
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRFAbs, Dst: dst, Src1: g.builtinArg(n, 0)})
+		return dst, true
+
+	case "fmax", "fmaxf", "fmaxl":
+		x, y := g.builtinArg(n, 0), g.builtinArg(n, 1)
+		return binary(IRFMaxNum, x, y), true
+
 	case "trap":
 		g.emit(Quad{Op: IRTrap})
 		return IRAddr{}, true

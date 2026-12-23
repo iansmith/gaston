@@ -36,6 +36,7 @@ git diff third-party/conformance/results.txt
 
 | flag | meaning |
 |------|---------|
+| `-libc musl` | test against the gaston-built musl instead of picolibc |
 | `-run REGEXP` | only tests whose `<corpus>/<name>` matches |
 | `-keep DIR` | keep each test's objects and binaries under DIR |
 | `-no-build` | reuse the gaston and archive of the last run that finished |
@@ -46,6 +47,20 @@ git diff third-party/conformance/results.txt
 Several runs can share a checkout: each builds in its own
 `build/conformance/run.*`. `results.txt` and `details.tsv` are those of the run
 that finished last; use `-o` to keep the results of one.
+
+## Against the gaston-built musl
+
+```sh
+third-party/musl/fetch.sh            # once
+go run ./cmd/conformance -libc musl [-diff]
+```
+
+This builds `libmusl.a` and `crt1.o` with `cmd/muslbuild` in the run's own
+directory (with `-no-build`, only if they are absent), compiles each test with
+the flags `cmd/libctest` uses (`muslsrc.UserFlags`) and links it with `-musl`.
+It writes
+`results-musl.txt` and `details-musl.tsv`, and `-diff` compares with the tracked
+`results-musl.txt`. The reference is still gcc with the host's glibc.
 
 ## Corpora
 
