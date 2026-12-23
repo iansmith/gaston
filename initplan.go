@@ -78,6 +78,7 @@ func (t initType) elemKind() TypeKind {
 type initPlanner struct {
 	st       *symTable
 	errs     *[]string
+	entry    *Node // the initializer or list entry being applied
 	isStatic bool
 
 	leaves  []initLeaf
@@ -111,7 +112,7 @@ func (c *initCursor) peek() *Node {
 // planInit type-checks init as the initializer of the object declared by decl
 // and returns its plan. An unknown array bound in decl is filled in.
 func planInit(decl, init *Node, isStatic bool, st *symTable, errs *[]string) *initPlan {
-	p := &initPlanner{st: st, errs: errs, isStatic: isStatic,
+	p := &initPlanner{st: st, errs: errs, entry: init, isStatic: isStatic,
 		scalars: make(map[[2]int]int), structs: make(map[int]int), picked: make(map[unionKey]int), checked: make(map[*Node]bool)}
 	t := initTypeOf(typeOf(decl))
 	if t.kind == TypeIntArray && t.count <= 0 {
@@ -173,7 +174,7 @@ func planInit(decl, init *Node, isStatic bool, st *symTable, errs *[]string) *in
 }
 
 func (p *initPlanner) errorf(format string, args ...any) {
-	*p.errs = append(*p.errs, fmt.Sprintf(format, args...))
+	p.st.errorAt(p.entry, p.errs, format, args...)
 }
 
 func (p *initPlanner) check(n *Node) {
@@ -362,6 +363,7 @@ func (p *initPlanner) members(t initType, off int, c *initCursor, braces bool, s
 		if e == nil {
 			return highest
 		}
+		p.entry = e
 		if e.Op != "" {
 			if !braces {
 				return highest
@@ -508,7 +510,7 @@ func (p *initPlanner) designated(t initType, off int, e *Node, c *initCursor) in
 		}
 		return idx
 	}
-	c.list[c.pos] = &Node{Kind: KindInitEntry, Children: []*Node{next}}
+	c.list[c.pos] = &Node{Pos: e.Pos, Kind: KindInitEntry, Children: []*Node{next}}
 	p.value(mt, moff, f, c)
 	return idx
 }
@@ -535,11 +537,11 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 			v, isConst = v.convert(l.Expr.Type, TypeLong)
 		}
 		if e := st.lookup(v.sym); v.lit == nil && v.sym != "" && e != nil && e.isThread {
-			*errs = append(*errs, fmt.Sprintf("global '%s': the address of thread-local '%s' is not a constant", name, v.sym))
+			st.errorAt(l.Expr, errs, "global '%s': the address of thread-local '%s' is not a constant", name, v.sym)
 			return false
 		}
 		if !isConst || l.Type == TypeStruct {
-			*errs = append(*errs, fmt.Sprintf("global '%s': initializer must be a constant", name))
+			st.errorAt(l.Expr, errs, "global '%s': initializer must be a constant", name)
 			return false
 		}
 		l.Const = &v

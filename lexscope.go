@@ -41,6 +41,7 @@ func newScopeTracker() scopeTracker {
 func (l *lexer) Lex(lval *yySymType) int {
 	prev := l.prevTok
 	tok := l.scanTok(lval)
+	lval.pos = l.tokPos
 	return l.track(prev, tok, lval)
 }
 

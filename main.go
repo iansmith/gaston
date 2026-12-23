@@ -539,7 +539,7 @@ func main() {
 			os.Exit(1)
 		}
 		if err := semCheck(lex.result, false); err != nil {
-			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			fmt.Fprintf(os.Stderr, "%v\n", err)
 			os.Exit(1)
 		}
 		irp := genIR(lex.result)
@@ -621,7 +621,7 @@ func main() {
 				os.Exit(1)
 			}
 			if err := semCheck(lex.result, false); err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				fmt.Fprintf(os.Stderr, "%v\n", err)
 				os.Exit(1)
 			}
 			irp := genIR(lex.result)

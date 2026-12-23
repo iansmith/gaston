@@ -6,11 +6,12 @@ import "fmt"
 // reverse. It walks the tree after semcheck has given every expression a type.
 type valueChecker struct {
 	fn   *Node // the function being checked
+	st   *symTable
 	errs *[]string
 }
 
-func checkValues(prog *Node, errs *[]string) {
-	c := &valueChecker{errs: errs}
+func checkValues(prog *Node, st *symTable, errs *[]string) {
+	c := &valueChecker{st: st, errs: errs}
 	for _, d := range prog.Children {
 		if d.Kind == KindFunDecl && !d.IsExtern {
 			c.fn = d
@@ -65,6 +66,7 @@ func (c *valueChecker) walk(n *Node) {
 	if n == nil {
 		return
 	}
+	defer c.st.leave(c.st.enter(n.Pos, c.errs), c.errs)
 	switch n.Kind {
 	case KindStructDef, KindFunDecl:
 		return

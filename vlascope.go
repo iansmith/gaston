@@ -81,21 +81,22 @@ type jumpChecker struct {
 	scope  []*Node // such declarations in scope, oldest first
 	labels map[string][]*Node
 	gotos  []scopedGoto
+	st     *symTable
 	errs   *[]string
 }
 
 type scopedGoto struct {
-	label string
+	stmt  *Node
 	scope []*Node
 }
 
-func checkJumps(body *Node, errs *[]string) {
-	c := &jumpChecker{labels: map[string][]*Node{}, errs: errs}
+func checkJumps(body *Node, st *symTable, errs *[]string) {
+	c := &jumpChecker{labels: map[string][]*Node{}, st: st, errs: errs}
 	c.walk(body, 0)
 	for _, j := range c.gotos {
 		// An undefined label is reported when the jump is assembled.
-		if to := c.labels[j.label]; len(to) > len(j.scope) || !slices.Equal(to, j.scope[:len(to)]) {
-			*errs = append(*errs, fmt.Sprintf("goto '%s' jumps into the scope of a variable length array", j.label))
+		if to := c.labels[j.stmt.Name]; len(to) > len(j.scope) || !slices.Equal(to, j.scope[:len(to)]) {
+			st.errorAt(j.stmt, errs, "goto '%s' jumps into the scope of a variable length array", j.stmt.Name)
 		}
 	}
 }
@@ -109,14 +110,14 @@ func (c *jumpChecker) walk(n *Node, inSwitch int) {
 	depth := len(c.scope)
 	switch n.Kind {
 	case KindGoto:
-		c.gotos = append(c.gotos, scopedGoto{n.Name, slices.Clone(c.scope)})
+		c.gotos = append(c.gotos, scopedGoto{n, slices.Clone(c.scope)})
 	case KindLabel:
 		c.labels[n.Name] = slices.Clone(c.scope)
 	case KindSwitch:
 		inSwitch = depth
 	case KindCase:
 		if depth > inSwitch {
-			*c.errs = append(*c.errs, "switch jumps into the scope of a variable length array")
+			c.st.errorAt(n, c.errs, "switch jumps into the scope of a variable length array")
 		}
 	}
 	for i, child := range n.Children {
