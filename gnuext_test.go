@@ -72,6 +72,13 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"__builtin_expect_with_probability(iv, 1);", "'__builtin_expect_with_probability' expects 3 args, got 2"},
 		{"__builtin_expect(dv, 0); __builtin_expect(iv, dv); __builtin_expect_with_probability(iv, 1, 0.5);", ""},
 		{"int a[__builtin_expect(2, iv)]; _Static_assert(sizeof a == 8 && sizeof __builtin_expect('a', 0) == 8, \"\");", ""},
+		{"__builtin_object_size(ip);", "'__builtin_object_size' expects 2 args"},
+		{"__builtin_object_size(ip, 0, 1);", "'__builtin_object_size' expects 2 args"},
+		{"__builtin_object_size(nonesuch, 0);", "undefined variable 'nonesuch'"},
+		{"__builtin_object_size(sv, 0);", "'__builtin_object_size': the first argument is not a pointer"},
+		{"__builtin_object_size(dv, 0);", "'__builtin_object_size': the first argument is not a pointer"},
+		{"__builtin_object_size(arr, 1); __builtin_object_size(&sv, 3); __builtin_object_size(\"abc\", 2.0);", ""},
+		{"_Static_assert(sizeof __builtin_object_size(ip, 0) == 8 && sizeof __builtin_dynamic_object_size(ip, 0) == 8, \"\");", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
@@ -80,6 +87,23 @@ func TestGNUExtensionErrors(t *testing.T) {
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+		}
+	}
+}
+
+// TestObjectSizeType: the last argument of __builtin_object_size is a constant
+// from 0 to 3. gcc reports the others only when it generates code for the
+// call, which -fsyntax-only does not do: on this host "gcc -O0 -c" says "last
+// argument of '__builtin_object_size' is not integer constant between 0 and 3"
+// for each of them when the result is used.
+func TestObjectSizeType(t *testing.T) {
+	for _, call := range []string{
+		"__builtin_object_size(ip, 4)", "__builtin_object_size(ip, -1)", "__builtin_object_size(ip, iv)",
+		"__builtin_dynamic_object_size(ip, 4)", "__builtin_dynamic_object_size(ip, iv)",
+	} {
+		got := compileError(t, gnuExtDecls+"unsigned long test(void) {\nreturn "+call+";\n}\n")
+		if !strings.Contains(got, "the last argument is not an integer constant between 0 and 3") {
+			t.Errorf("%s\n\tgot %q", call, got)
 		}
 	}
 }
