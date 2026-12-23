@@ -256,6 +256,7 @@ func TestDriverWarnings(t *testing.T) {
 		"incompat": {"incompatible-pointer-types", "int *p; long *q; void f(void) { p = q; }\n"},
 		"intconv":  {"int-conversion", "int *p; long l; void f(void) { p = l; }\n"},
 		"implicit": {"implicit-function-declaration", "int f(void) { return g(); }\n"},
+		"builtin":  {"builtin-declaration-mismatch", "int __sync_fetch_and_add(int *, int);\n"},
 	}
 	// These are errors without any option, as with gcc 14 and unlike gcc 13.
 	errorByDefault := map[string]bool{"incompat": true, "intconv": true, "implicit": true}

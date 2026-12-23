@@ -66,11 +66,12 @@ func gccOutput(t *testing.T, src string, flags ...string) string {
 // give the values gcc's give: every family on every integer type and on
 // pointers, _Bool and objects that are not integers, the names with a size,
 // and the lock-free queries; the operators on _Atomic objects and their
-// layout; and in sync16.c the __sync_ forms on __int128.
+// layout; in sync16.c the __sync_ forms on __int128; and in own_names.c
+// functions of the program with the names of builtins.
 func TestAtomicBuiltins(t *testing.T) {
 	requireInterop(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"values", "stdatomic", "atomic_ops", "atomic_layout", "atomic_complex", "atomic_generic", "atomic_gnu", "atomic_oldc", "sync16"} {
+	for _, name := range []string{"values", "stdatomic", "atomic_ops", "atomic_layout", "atomic_complex", "atomic_generic", "atomic_gnu", "atomic_oldc", "sync16", "own_names"} {
 		// Not in parallel: a program written while another subtest starts
 		// gcc can fail to start ("text file busy").
 		t.Run(name, func(t *testing.T) {
@@ -209,6 +210,121 @@ func TestAtomicErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAtomicNamesDeclared: a declaration of a builtin's name takes the
+// builtin's place exactly when it does in gcc: when its type is not close to
+// the one gcc has for the builtin. Then gcc warns, and so does gaston, and a
+// call refers to the function by its name; otherwise the call stays the
+// builtin, which leaves no such reference.
+func TestAtomicNamesDeclared(t *testing.T) {
+	const decls = "typedef unsigned long size_t;\nint x, e; long l, v, r; char c; __int128 w;\n"
+	for _, tt := range []struct {
+		name, symbol, decl, call string
+		replaced                 bool
+	}{
+		// libatomic's prototypes of the generic functions are the builtins' types.
+		{"libatomic load", "__atomic_load", "void __atomic_load(size_t, void *, void *, int);", "__atomic_load(&l, &r, 5);", false},
+		{"libatomic store", "__atomic_store", "void __atomic_store(size_t, void *, void *, int);", "__atomic_store(&l, &v, 5);", false},
+		{"libatomic exchange", "__atomic_exchange", "void __atomic_exchange(size_t, void *, void *, void *, int);", "__atomic_exchange(&l, &v, &r, 5);", false},
+		{"libatomic compare", "__atomic_compare_exchange", "_Bool __atomic_compare_exchange(size_t, void *, void *, void *, int, int);", "__atomic_compare_exchange(&l, &v, &r, 0, 5, 5);", false},
+		{"lock free", "__atomic_is_lock_free", "_Bool __atomic_is_lock_free(size_t, void *);", "x = __atomic_is_lock_free(8, &l);", false},
+		{"load without the size", "__atomic_load", "void __atomic_load(void *, void *, int);", "__atomic_load(&l, &r, 5);", true},
+		{"lock free returning int", "__atomic_is_lock_free", "int __atomic_is_lock_free(unsigned long, void *);", "x = __atomic_is_lock_free(8, &l);", true},
+
+		// The names with a size have prototypes.
+		{"sized, exact", "__atomic_fetch_add_4", "unsigned __atomic_fetch_add_4(volatile void *, unsigned, int);", "__atomic_fetch_add_4(&x, 1, 5);", false},
+		{"sized, signedness", "__atomic_fetch_add_4", "int __atomic_fetch_add_4(void *, int, unsigned);", "__atomic_fetch_add_4(&x, 1, 5);", false},
+		{"sized, const pointer", "__atomic_load_4", "unsigned __atomic_load_4(const void *, int);", "x = __atomic_load_4(&x, 5);", false},
+		{"sized, enum order", "__atomic_thread_fence", "enum mo { A, B }; void __atomic_thread_fence(enum mo);", "__atomic_thread_fence(B);", false},
+		{"sized, 16 bytes", "__sync_fetch_and_add_16", "unsigned __int128 __sync_fetch_and_add_16(volatile void *, unsigned __int128);", "__sync_fetch_and_add_16(&w, 1);", false},
+		{"sized, release", "__sync_lock_release_4", "void __sync_lock_release_4(volatile void *);", "__sync_lock_release_4(&x);", false},
+		{"sized, compare", "__atomic_compare_exchange_4", "_Bool __atomic_compare_exchange_4(volatile void *, void *, unsigned, _Bool, int, int);", "__atomic_compare_exchange_4(&x, &e, 1, 0, 5, 5);", false},
+		{"sized, weak as int", "__atomic_compare_exchange_4", "_Bool __atomic_compare_exchange_4(volatile void *, void *, unsigned, int, int, int);", "__atomic_compare_exchange_4(&x, &e, 1, 0, 5, 5);", true},
+		{"sized, fewer parameters", "__atomic_fetch_add_4", "int __atomic_fetch_add_4(int *, int);", "__atomic_fetch_add_4(&x, 1);", true},
+		{"sized, more parameters", "__atomic_fetch_add_4", "unsigned __atomic_fetch_add_4(void *, unsigned, int, int);", "__atomic_fetch_add_4(&x, 1, 5, 6);", true},
+		{"sized, variadic", "__atomic_fetch_add_4", "unsigned __atomic_fetch_add_4(void *, unsigned, int, ...);", "__atomic_fetch_add_4(&x, 1, 5);", true},
+		{"sized, pointer to long", "__atomic_fetch_add_8", "long __atomic_fetch_add_8(long *, long, int);", "__atomic_fetch_add_8(&l, 1, 5);", true},
+		{"sized, pointer to int", "__sync_lock_release_4", "void __sync_lock_release_4(int *);", "__sync_lock_release_4(&x);", true},
+		{"sized, long order", "__atomic_fetch_add_4", "unsigned __atomic_fetch_add_4(void *, unsigned, long);", "__atomic_fetch_add_4(&x, 1, 5);", true},
+		{"sized, integer for pointer", "__atomic_fetch_add_4", "unsigned __atomic_fetch_add_4(unsigned long, unsigned, int);", "__atomic_fetch_add_4((unsigned long)&x, 1, 5);", true},
+		{"flag, char", "__atomic_test_and_set", "char __atomic_test_and_set(void *, int);", "x = __atomic_test_and_set(&c, 5);", false},
+		{"flag, pointer to char", "__atomic_test_and_set", "char __atomic_test_and_set(char *, int);", "x = __atomic_test_and_set(&c, 5);", true},
+		{"flag, int", "__atomic_test_and_set", "int __atomic_test_and_set(void *, int);", "x = __atomic_test_and_set(&c, 5);", true},
+		{"fence, unsigned", "__atomic_thread_fence", "void __atomic_thread_fence(unsigned);", "__atomic_thread_fence(5);", false},
+		{"fence, long", "__atomic_thread_fence", "void __atomic_thread_fence(long);", "__atomic_thread_fence(5);", true},
+		{"synchronize", "__sync_synchronize", "int __sync_synchronize(int);", "x = __sync_synchronize(1);", true},
+
+		// Without a prototype: the very return type, and no parameter that
+		// the default promotions change.
+		{"no prototype", "__atomic_fetch_add_4", "unsigned __atomic_fetch_add_4();", "__atomic_fetch_add_4(&x, 1, 5);", false},
+		{"no prototype, long", "__atomic_fetch_add_4", "long __atomic_fetch_add_4();", "__atomic_fetch_add_4(&x, 1, 5);", true},
+		{"no prototype, char operand", "__atomic_fetch_add_1", "unsigned char __atomic_fetch_add_1();", "__atomic_fetch_add_1(&c, 1, 5);", true},
+
+		// The type-generic names have no prototype to be close to.
+		{"generic", "__sync_fetch_and_add", "int __sync_fetch_and_add(int *, int);", "__sync_fetch_and_add(&x, 1);", true},
+		{"generic, three", "__atomic_load_n", "long __atomic_load_n(long *, int, int);", "__atomic_load_n(&l, 5, 6);", true},
+		{"generic, no prototype", "__sync_fetch_and_add", "void __sync_fetch_and_add();", "__sync_fetch_and_add(&x, 1);", false},
+		{"generic, no prototype, int", "__sync_fetch_and_add", "int __sync_fetch_and_add();", "__sync_fetch_and_add(&x, 1);", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src, obj := filepath.Join(dir, "p.c"), filepath.Join(dir, "p.o")
+			text := decls + tt.decl + "\nint main(void) { " + tt.call + " return 0; }\n"
+			if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			log, err := os.Create(filepath.Join(dir, "stderr"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer log.Close()
+			saved := os.Stderr
+			os.Stderr = log
+			err = compileObjPath(src, obj, nil)
+			os.Stderr = saved
+			if err != nil {
+				t.Fatal(err)
+			}
+			diags, err := os.ReadFile(log.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			const warning = "conflicting types for built-in function '"
+			if got := strings.Contains(string(diags), warning+tt.symbol+"'"); got != tt.replaced {
+				t.Errorf("warning: %v, want %v\n%s", got, tt.replaced, diags)
+			}
+			if got := definesOrRefers(t, obj, tt.symbol); got != tt.replaced {
+				t.Errorf("the object refers to %s: %v, want %v", tt.symbol, got, tt.replaced)
+			}
+			if os.Getenv("GASTON_CHECK_GCC") != "" {
+				ref := filepath.Join(dir, "ref.o")
+				out, err := exec.Command("gcc", "-c", "-o", ref, src).CombinedOutput()
+				if err != nil {
+					t.Fatalf("gcc: %v\n%s", err, out)
+				}
+				if got := strings.Contains(string(out), "conflicting types for built-in function"); got != tt.replaced {
+					t.Errorf("gcc warns: %v, the test expects %v\n%s", got, tt.replaced, out)
+				}
+				if got := definesOrRefers(t, ref, tt.symbol); got != tt.replaced {
+					t.Errorf("gcc's object refers to %s: %v, the test expects %v", tt.symbol, got, tt.replaced)
+				}
+			}
+		})
+	}
+
+	// The builtin is in force up to the declaration, and its arguments are
+	// still checked where a close declaration leaves it in place.
+	early := decls + "int f(void) { return __sync_fetch_and_sub(&x, 1); }\n" +
+		"int __sync_fetch_and_sub(int *, long, long);\nint main(void) { return __sync_fetch_and_sub(&x, 1, 2) + f(); }\n"
+	if got := compileError(t, early); got != "" {
+		t.Errorf("a declaration after a use: %s", got)
+	}
+	const want = "'__atomic_load': expects 3 arguments, has 4"
+	sized := decls + "void __atomic_load(size_t, void *, void *, int);\nint main(void) { __atomic_load(8, &l, &r, 5); return 0; }\n"
+	if got := compileError(t, sized); !strings.Contains(got, want) {
+		t.Errorf("libatomic's arguments: got error %q, want %q", got, want)
 	}
 }
 

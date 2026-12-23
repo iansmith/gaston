@@ -43,6 +43,7 @@ var warningClasses = []struct{ text, class string }{
 	{"invalid application of", "pointer-arith"},
 	{"used in arithmetic", "pointer-arith"},
 	{"used in subtraction", "pointer-arith"},
+	{"conflicting types for built-in function", "builtin-declaration-mismatch"},
 }
 
 func warningClass(msg string) string {

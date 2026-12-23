@@ -256,6 +256,7 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 	if st.globals[sig.Name] != nil {
 		return fmt.Errorf("'%s' redeclared as a different kind of symbol", sig.Name)
 	}
+	st.declareAtomicName(sig)
 	if existing, ok := st.funcs[sig.Name]; ok {
 		if existing.Predeclared && !strings.HasPrefix(sig.Name, builtinPrefix) {
 			st.funcs[sig.Name] = sig
@@ -1175,7 +1176,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				return t
 			}
 		}
-		if b := atomicBuiltins[n.Name]; b != nil {
+		if b := st.atomicBuiltin(n.Name); b != nil {
 			return st.checkAtomic(n, b, errs)
 		}
 		sig := st.funcs[n.Name]
