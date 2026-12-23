@@ -292,14 +292,13 @@ __thread struct _reent *_reent_ptr;
 ```
 
 **Why it matters:**
-Used in picolibc's re-entrant libc state (`struct _reent`) and in MicroPython's
-threading support. On a bare-metal single-core target there is only one thread,
-so thread-local storage is equivalent to a plain global variable.
+Used in picolibc's re-entrant libc state (`struct _reent`), in MicroPython's
+threading support, and by programs that run threads on musl.
 
-**Implementation approach:**
-Parse `_Thread_local` and `__thread` as storage-class specifiers. For bare-metal
-single-core: treat as `static` (one instance, globally). No TLS segment
-machinery needed.
+**Status:** done (`tls.go`). The objects live in `.tdata` and `.tbss`, the code
+uses the local-exec model, and the linker emits `PT_TLS`. Programs linked with
+picolibc have one thread, which uses the initial image in place. The Plan 9
+backend (`-asm`) rejects thread-local objects.
 
 ---
 
@@ -341,7 +340,7 @@ enforce the alignment in the stack frame or data section layout.
 | `__has_include(...)` | GCC/Clang | Low | No — in MicroPython port headers |
 | `__builtin_unreachable()` no-op | GCC builtin | Trivial | Yes — warnings only |
 | `__builtin_frame_address(0)` | GCC builtin | Low | No — GC correctness |
-| `_Thread_local` / `__thread` as static | C11 / GCC ext | Low | Yes — single-core bare-metal |
+| `_Thread_local` / `__thread` | C11 / GCC ext | Medium | Done |
 | `_Alignas` / `_Alignof` | C11 | Medium | Yes — for initial port |
 | Computed gotos (`&&label`, `goto *ptr`) | GCC ext | High | Yes — disable with config flag |
 | `stdatomic.h` stub | C11 | Low | Yes — single-core bare-metal |
