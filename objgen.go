@@ -19,7 +19,8 @@
 //
 //	Each unique custom exec section gets two indices: the section itself,
 //	then its .rela.<name> companion.
-//	Each unique custom data/rodata section gets one index.
+//	Each unique custom data/rodata section gets one index, and a second one
+//	for its .rela.<name> companion if its data holds addresses.
 //
 // Symbol naming:
 //
@@ -40,6 +41,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // ARM64 relocation type constants (AAELF64 spec).
@@ -129,6 +131,29 @@ func isExecSection(name string) bool {
 	return false
 }
 
+// dataSectionType is the ELF type of a data section: the arrays of
+// constructors and destructors have types of their own, with or without a
+// priority suffix.
+func dataSectionType(name string) elf.SectionType {
+	for _, a := range pointerArraySections {
+		if name == a.name || strings.HasPrefix(name, a.name+".") {
+			return a.typ
+		}
+	}
+	return elf.SHT_PROGBITS
+}
+
+// pointerArraySections are the sections whose contents the C library runs at
+// start-up and exit.
+var pointerArraySections = []struct {
+	name string
+	typ  elf.SectionType
+}{
+	{".preinit_array", elf.SHT_PREINIT_ARRAY},
+	{".init_array", elf.SHT_INIT_ARRAY},
+	{".fini_array", elf.SHT_FINI_ARRAY},
+}
+
 // genObjectTo compiles irp to a Linux ARM64 ET_REL ELF, writing to w.
 func genObjectTo(irp *IRProgram, w io.Writer) error {
 	// ── build isGlobalPtr map ──────────────────────────────────────────────
@@ -155,7 +180,32 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	var dataTotal, bssTotal uint64
 	// customSecData: section name → accumulated bytes for that custom section
 	customSecData := make(map[string][]byte)
-	customSecOffset := make(map[string]uint64) // track current offset per custom section
+	customSecAlign := make(map[string]uint64)
+	// Section alignments: the strictest of the globals placed in them.
+	dataAlign, bssAlign := uint64(8), uint64(8)
+
+	// dataReloc is an address stored in initialized data.
+	type dataReloc struct {
+		section string // custom section holding it; "" for .data
+		offset  uint64 // byte offset within that section
+		symbol  string // symbol name to relocate against
+		addend  int64  // constant addend (e.g. for &arr[i])
+	}
+	var dataRelocs []dataReloc
+	// initBytes is the initial value of an initialized global.
+	initBytes := func(gbl IRGlobal) []byte {
+		if len(gbl.InitData) > 0 {
+			return gbl.InitData
+		}
+		// A scalar occupies Size words. The high word of a 16-byte one
+		// (__int128, long double) is the sign extension of the initializer.
+		buf := make([]byte, max(gbl.Size, 1)*8)
+		binary.LittleEndian.PutUint64(buf, uint64(gbl.InitVal))
+		if gbl.InitVal < 0 && len(buf) >= 16 {
+			binary.LittleEndian.PutUint64(buf[8:], ^uint64(0))
+		}
+		return buf
+	}
 
 	for _, gbl := range irp.Globals {
 		if gbl.IsExtern {
@@ -165,36 +215,34 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		if gbl.SectionName != "" {
 			// Custom-section global — all go into their named section as data.
 			secName := gbl.SectionName
-			sl.customOff = customSecOffset[secName]
-			var sz uint64
-			if gbl.HasInitVal && !gbl.IsArr {
-				// Initialized scalar — write 8 bytes LE.
-				buf := make([]byte, 8)
-				binary.LittleEndian.PutUint64(buf, uint64(gbl.InitVal))
-				customSecData[secName] = append(customSecData[secName], buf...)
-				sz = 8
-			} else if len(gbl.InitData) > 0 {
-				data := make([]byte, len(gbl.InitData))
-				copy(data, gbl.InitData)
-				// Pad to 8-byte boundary.
-				if len(data)%8 != 0 {
-					pad := 8 - len(data)%8
-					data = append(data, make([]byte, pad)...)
+			align := max(uint64(gbl.Align), 8)
+			customSecAlign[secName] = max(customSecAlign[secName], align)
+			data := customSecData[secName]
+			for uint64(len(data))%align != 0 {
+				data = append(data, 0)
+			}
+			sl.customOff = uint64(len(data))
+			if gbl.HasInitVal && !gbl.IsArr || len(gbl.InitData) > 0 {
+				data = append(data, initBytes(gbl)...)
+				for _, rel := range gbl.InitRelocs {
+					dataRelocs = append(dataRelocs, dataReloc{secName, sl.customOff + uint64(rel.ByteOff), rel.Label, rel.Addend})
 				}
-				customSecData[secName] = append(customSecData[secName], data...)
-				sz = uint64(len(data))
 			} else {
 				// Zero-initialized — still needs space.
-				sz = uint64(gbl.Size) * 8
-				customSecData[secName] = append(customSecData[secName], make([]byte, sz)...)
+				data = append(data, make([]byte, gbl.Size*8)...)
 			}
-			customSecOffset[secName] = sl.customOff + sz
+			for len(data)%8 != 0 {
+				data = append(data, 0)
+			}
+			customSecData[secName] = data
 			sl.inData = true // custom section is always treated as data-like
 			customSlots = append(customSlots, sl)
 			continue
 		}
+		align := max(uint64(gbl.Align), 8)
 		if gbl.HasInitVal && !gbl.IsArr {
 			sl.inData = true
+			dataAlign = max(dataAlign, align)
 			if gbl.Align > 0 {
 				dataTotal = (dataTotal + uint64(gbl.Align) - 1) &^ (uint64(gbl.Align) - 1)
 			}
@@ -218,6 +266,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 				sz = (sz + alignTo - 1) &^ (alignTo - 1)
 			}
 			sl.inData = true
+			dataAlign = max(dataAlign, align)
 			if gbl.Align > 0 {
 				dataTotal = (dataTotal + uint64(gbl.Align) - 1) &^ (uint64(gbl.Align) - 1)
 			}
@@ -231,6 +280,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			sl.isCommon = true
 		} else {
 			// Static or weak uninitialized global → .bss (strong/local definition).
+			bssAlign = max(bssAlign, align)
 			if gbl.Align > 0 {
 				bssTotal = (bssTotal + uint64(gbl.Align) - 1) &^ (uint64(gbl.Align) - 1)
 			}
@@ -242,35 +292,11 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 
 	// ── .data section bytes ────────────────────────────────────────────────
 	dataBytes := make([]byte, dataTotal)
-	// Track .data relocations for pointer fields (string literals, etc.)
-	type dataReloc struct {
-		offset uint64 // byte offset within .data
-		symbol string // symbol name to relocate against
-		addend int64  // constant addend (e.g. for &arr[i])
-	}
-	var dataRelocs []dataReloc
 	for _, sl := range slots {
 		if sl.inData {
-			if sl.gbl.HasInitVal && len(sl.gbl.InitData) == 0 {
-				binary.LittleEndian.PutUint64(dataBytes[sl.dataOff:], uint64(sl.gbl.InitVal))
-				if sl.gbl.Size >= 2 {
-					// 16-byte scalar (__int128 / long double): the high word is
-					// the sign extension of the 64-bit initializer.
-					hi := uint64(0)
-					if sl.gbl.InitVal < 0 {
-						hi = ^uint64(0)
-					}
-					binary.LittleEndian.PutUint64(dataBytes[sl.dataOff+8:], hi)
-				}
-			} else if len(sl.gbl.InitData) > 0 {
-				copy(dataBytes[sl.dataOff:], sl.gbl.InitData)
-				for _, rel := range sl.gbl.InitRelocs {
-					dataRelocs = append(dataRelocs, dataReloc{
-						offset: sl.dataOff + uint64(rel.ByteOff),
-						symbol: rel.Label,
-						addend: rel.Addend,
-					})
-				}
+			copy(dataBytes[sl.dataOff:], initBytes(sl.gbl))
+			for _, rel := range sl.gbl.InitRelocs {
+				dataRelocs = append(dataRelocs, dataReloc{"", sl.dataOff + uint64(rel.ByteOff), rel.Label, rel.Addend})
 			}
 		}
 	}
@@ -440,50 +466,36 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 
 	// Assign section indices for custom data sections.
 	type customDataSection struct {
-		name   string
-		secIdx uint16
-		data   []byte
+		name    string
+		secIdx  uint16
+		relaIdx uint16 // 0: the section holds no addresses
+		data    []byte
+		rela    []byte
+	}
+	hasRelocs := make(map[string]bool)
+	for _, dr := range dataRelocs {
+		hasRelocs[dr.section] = true
 	}
 	var customDataList []*customDataSection
 	customDataByName := make(map[string]*customDataSection)
 
-	dataCustomNames := []string{}
-	for _, name := range customSecOrder {
-		if !isExecSection(name) || len(customFuncsBySection[name]) == 0 {
-			// Data-like custom section.
-			if _, hasExec := customExecByName[name]; !hasExec {
-				// Hasn't been assigned yet.
-				dataCustomNames = append(dataCustomNames, name)
-			}
-		}
-	}
-	// Also handle exec-named sections that only have globals (no functions).
-	// Actually, a ".text.foo" section with no functions but with globals is odd,
-	// but we handle it as a data section.
-
-	// Build the set of all custom data section names from customSlots.
-	customDataNames := make(map[string]bool)
 	for _, sl := range customSlots {
-		if _, isExec := customExecByName[sl.gbl.SectionName]; !isExec {
-			customDataNames[sl.gbl.SectionName] = true
+		name := sl.gbl.SectionName
+		if _, isExec := customExecByName[name]; isExec {
+			return fmt.Errorf("genObjectFile: section %q holds functions; variable '%s' cannot be placed in it", name, sl.gbl.Name)
 		}
-	}
-	// Create entries in customSecOrder order.
-	for _, name := range customSecOrder {
-		if customDataNames[name] {
-			if _, already := customDataByName[name]; !already {
-				cds := &customDataSection{
-					name:   name,
-					secIdx: nextSecIdx,
-					data:   customSecData[name],
-				}
-				nextSecIdx++
-				customDataByName[name] = cds
-				customDataList = append(customDataList, cds)
-			}
+		if _, already := customDataByName[name]; already {
+			continue
 		}
+		cds := &customDataSection{name: name, secIdx: nextSecIdx, data: customSecData[name]}
+		nextSecIdx++
+		if hasRelocs[name] {
+			cds.relaIdx = nextSecIdx
+			nextSecIdx++
+		}
+		customDataByName[name] = cds
+		customDataList = append(customDataList, cds)
 	}
-	_ = dataCustomNames // used implicitly via customDataNames
 
 	totalSections := int(nextSecIdx)
 
@@ -510,12 +522,15 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		dynShstrtab = append(dynShstrtab, []byte(relaName)...)
 		dynShstrtab = append(dynShstrtab, 0)
 	}
-	// For data sections: append just the name.
+	// For data sections: the name, and the .rela name if there is one.
 	for _, cds := range customDataList {
-		if _, already := customShstrOff[cds.name]; !already {
-			off := uint32(len(dynShstrtab))
-			customShstrOff[cds.name] = off
-			dynShstrtab = append(dynShstrtab, []byte(cds.name)...)
+		names := []string{cds.name}
+		if cds.relaIdx != 0 {
+			names = append(names, ".rela"+cds.name)
+		}
+		for _, name := range names {
+			customShstrOff[name] = uint32(len(dynShstrtab))
+			dynShstrtab = append(dynShstrtab, name...)
 			dynShstrtab = append(dynShstrtab, 0)
 		}
 	}
@@ -621,6 +636,62 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		}
 	}
 
+	// Symbols of custom-section functions and variables: the static ones here,
+	// among the locals, the others below.
+	customFuncSyms := func(static bool) error {
+		for _, ces := range customExecList {
+			for _, fn := range customFuncsBySection[ces.name] {
+				if fn.IsStatic != static {
+					continue
+				}
+				label := funcLabel(fn.Name)
+				wordIdx, ok := ces.cb.labels[label]
+				if !ok {
+					return fmt.Errorf("genObjectFile: custom function label %q not found", label)
+				}
+				binding := uint8(elf.STB_GLOBAL)
+				if static {
+					binding = uint8(elf.STB_LOCAL)
+				} else if fn.IsWeak {
+					binding = uint8(elf.STB_WEAK)
+				}
+				funcSymIdx[fn.Name] = len(syms)
+				syms = append(syms, symRec{
+					nameIdx: strtab.add(label),
+					info:    binding<<4 | uint8(elf.STT_FUNC),
+					shndx:   ces.secIdx,
+					value:   uint64(wordIdx) * 4,
+				})
+			}
+		}
+		return nil
+	}
+	customVarSyms := func(static bool) {
+		for _, sl := range customSlots {
+			if sl.gbl.IsStatic != static {
+				continue
+			}
+			binding := uint8(elf.STB_GLOBAL)
+			if static {
+				binding = uint8(elf.STB_LOCAL)
+			} else if sl.gbl.IsWeak {
+				binding = uint8(elf.STB_WEAK)
+			}
+			globalSymIdx[sl.gbl.Name] = len(syms)
+			syms = append(syms, symRec{
+				nameIdx: strtab.add(sl.gbl.Name),
+				info:    binding<<4 | uint8(elf.STT_OBJECT),
+				shndx:   customDataByName[sl.gbl.SectionName].secIdx,
+				value:   sl.customOff,
+				size:    uint64(sl.gbl.Size) * 8,
+			})
+		}
+	}
+	if err := customFuncSyms(true); err != nil {
+		return err
+	}
+	customVarSyms(true)
+
 	// First global symbol index (all STB_LOCAL symbols emitted above this point).
 	firstGlobal := len(syms)
 
@@ -649,28 +720,8 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		})
 	}
 
-	// Global symbols for custom-section functions.
-	for _, ces := range customExecList {
-		for _, fn := range customFuncsBySection[ces.name] {
-			label := funcLabel(fn.Name)
-			wordIdx, ok := ces.cb.labels[label]
-			if !ok {
-				return fmt.Errorf("genObjectFile: custom function label %q not found", label)
-			}
-			idx := len(syms)
-			funcSymIdx[fn.Name] = idx
-			nameIdx := strtab.add(label)
-			binding := uint8(1) // STB_GLOBAL
-			if fn.IsWeak {
-				binding = 2 // STB_WEAK
-			}
-			syms = append(syms, symRec{
-				nameIdx: nameIdx,
-				info:    (binding << 4) | 2, // STB_{GLOBAL,WEAK} | STT_FUNC
-				shndx:   ces.secIdx,
-				value:   uint64(wordIdx) * 4,
-			})
-		}
+	if err := customFuncSyms(false); err != nil {
+		return err
 	}
 
 	// Global symbols for locally-defined default variables (non-static only; static emitted above).
@@ -719,35 +770,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		}
 	}
 
-	// Global symbols for custom-section variables.
-	for _, sl := range customSlots {
-		secName := sl.gbl.SectionName
-		var shndx uint16
-		if ces, ok := customExecByName[secName]; ok {
-			shndx = ces.secIdx
-		} else if cds, ok := customDataByName[secName]; ok {
-			shndx = cds.secIdx
-		} else {
-			return fmt.Errorf("genObjectFile: custom section %q not found for global %q", secName, sl.gbl.Name)
-		}
-		idx := len(syms)
-		globalSymIdx[sl.gbl.Name] = idx
-		nameIdx := strtab.add(sl.gbl.Name)
-		sz := uint64(sl.gbl.Size) * 8
-		gblBinding := uint8(1)
-		if sl.gbl.IsWeak {
-			gblBinding = 2
-		} else if sl.gbl.IsStatic {
-			gblBinding = 0 // STB_LOCAL
-		}
-		syms = append(syms, symRec{
-			nameIdx: nameIdx,
-			info:    (gblBinding << 4) | 1, // STB_{GLOBAL,WEAK} | STT_OBJECT
-			shndx:   shndx,
-			value:   sl.customOff,
-			size:    sz,
-		})
-	}
+	customVarSyms(false)
 
 	// Build alias name set for fast lookup — aliases must NOT appear as SHN_UNDEF.
 	aliasTargets := make(map[string]string) // alias name → target name
@@ -1082,7 +1105,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	}
 
 	// ── serialise .rela.data ──────────────────────────────────────────────
-	var relaDataRecs []relaRec
+	relaRecs := make(map[string][]relaRec) // by dataReloc.section
 	for _, dr := range dataRelocs {
 		symIdx, ok := strSymIdx[dr.symbol]
 		if !ok {
@@ -1097,14 +1120,21 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		if !ok {
 			return fmt.Errorf("genObjectFile: no symbol for data reloc %q", dr.symbol)
 		}
-		relaDataRecs = append(relaDataRecs, mkRela(dr.offset, symIdx, rAArch64Abs64, dr.addend))
+		relaRecs[dr.section] = append(relaRecs[dr.section], mkRela(dr.offset, symIdx, rAArch64Abs64, dr.addend))
 	}
-	relaDataBytes := make([]byte, len(relaDataRecs)*24)
-	for i, r := range relaDataRecs {
-		off := i * 24
-		binary.LittleEndian.PutUint64(relaDataBytes[off:], r.off)
-		binary.LittleEndian.PutUint64(relaDataBytes[off+8:], r.info)
-		binary.LittleEndian.PutUint64(relaDataBytes[off+16:], uint64(r.addend))
+	serialiseRelas := func(recs []relaRec) []byte {
+		bs := make([]byte, len(recs)*24)
+		for i, r := range recs {
+			off := i * 24
+			binary.LittleEndian.PutUint64(bs[off:], r.off)
+			binary.LittleEndian.PutUint64(bs[off+8:], r.info)
+			binary.LittleEndian.PutUint64(bs[off+16:], uint64(r.addend))
+		}
+		return bs
+	}
+	relaDataBytes := serialiseRelas(relaRecs[""])
+	for _, cds := range customDataList {
+		cds.rela = serialiseRelas(relaRecs[cds.name])
 	}
 
 	// ── build rela for each custom exec section ────────────────────────────
@@ -1161,7 +1191,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	//   .rela.data data
 	//   custom exec section data (in order)
 	//   custom rela data (in order, paired with exec sections)
-	//   custom data section data (in order)
+	//   custom data section data (in order, each followed by its rela data)
 	//   .shstrtab data
 	//   Section header table (totalSections × 64 bytes)
 
@@ -1208,7 +1238,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	customDataOffsets := make([]uint64, len(customDataList))
 	for i, cds := range customDataList {
 		customDataOffsets[i] = off
-		off += uint64(len(cds.data))
+		off += uint64(len(cds.data) + len(cds.rela))
 	}
 
 	shstrtabOff := off
@@ -1279,6 +1309,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	// Custom data sections.
 	for _, cds := range customDataList {
 		writeBytes(cds.data)
+		writeBytes(cds.rela)
 	}
 
 	// shstrtab.
@@ -1317,10 +1348,10 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		0, rodataOff, rodataTotal, 0, 0, 1, 0))
 	write(mkShdr(shstrData, uint32(elf.SHT_PROGBITS),
 		uint64(elf.SHF_ALLOC|elf.SHF_WRITE),
-		0, dataOff, dataTotal, 0, 0, 8, 0))
+		0, dataOff, dataTotal, 0, 0, dataAlign, 0))
 	write(mkShdr(shstrBss, uint32(elf.SHT_NOBITS),
 		uint64(elf.SHF_ALLOC|elf.SHF_WRITE),
-		0, dataOff+dataTotal, bssTotal, 0, 0, 8, 0))
+		0, dataOff+dataTotal, bssTotal, 0, 0, bssAlign, 0))
 	write(mkShdr(shstrSymtab, uint32(elf.SHT_SYMTAB),
 		0, 0, symtabOff, uint64(len(symtabBytes)),
 		uint32(objSecStrtab), uint32(firstGlobal), 8, 24))
@@ -1359,8 +1390,13 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		} else {
 			flags = uint64(elf.SHF_ALLOC | elf.SHF_WRITE)
 		}
-		write(mkShdr(secNameOff, uint32(elf.SHT_PROGBITS),
-			flags, 0, customDataOffsets[i], uint64(len(cds.data)), 0, 0, 8, 0))
+		write(mkShdr(secNameOff, uint32(dataSectionType(cds.name)),
+			flags, 0, customDataOffsets[i], uint64(len(cds.data)), 0, 0, customSecAlign[cds.name], 0))
+		if cds.relaIdx != 0 {
+			write(mkShdr(customShstrOff[".rela"+cds.name], uint32(elf.SHT_RELA),
+				0, 0, customDataOffsets[i]+uint64(len(cds.data)), uint64(len(cds.rela)),
+				uint32(objSecSymtab), uint32(cds.secIdx), 8, 24))
+		}
 	}
 
 	if werr != nil {

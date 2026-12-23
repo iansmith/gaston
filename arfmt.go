@@ -76,8 +76,7 @@ func archiveCreate(outpath string, objpaths []string) error {
 	for i, m := range members {
 		obj, err := loadObjFromBytes(m.name, m.data)
 		if err != nil {
-			// Still include the member; just omit it from the index.
-			continue
+			return fmt.Errorf("archive: %w", err)
 		}
 		for _, sym := range obj.syms {
 			// Weak symbols are indexed too, so members exporting only weak
@@ -211,7 +210,7 @@ func archiveRead(path string) (members []arMember, symMap map[string]int, err er
 	for i, m := range members {
 		obj, parseErr := loadObjFromBytes(m.name, m.data)
 		if parseErr != nil {
-			continue
+			return nil, nil, fmt.Errorf("archive: %s: %w", path, parseErr)
 		}
 		for _, sym := range obj.syms {
 			// Weak symbols are indexed too, so members exporting only weak
