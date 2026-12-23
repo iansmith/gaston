@@ -7,6 +7,7 @@
 // Linking steps:
 //  1. Parse each .o file: extract .text, .rodata, .data, .bss, symbols, rela.
 //  2. Emit runtime helpers (_start, sbrk, POSIX syscalls) into a codeBuilder.
+//     In musl mode (linkOptions.musl) emit the musl primitives instead.
 //  3. Append each file's .text as raw words to the codeBuilder.
 //  4. Build a global symbol table (VA for every defined symbol).
 //  5. Apply .rela.text relocations (ABS64 and CALL26).
@@ -360,6 +361,34 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 	return obj, nil
 }
 
+// emitPicolibcRuntime emits the runtime that every non-musl link gets: _start,
+// sbrk, the POSIX syscall wrappers and setjmp/longjmp.
+func emitPicolibcRuntime() *codeBuilder {
+	// The helper codeBuilder has one pool entry: sbrk's current-break pointer
+	// (sbrk_cur_brk), which lives in BSS.  Its address is patched after layout.
+	sbrkSynth := IRGlobal{Name: sbrkGlobalName, Size: 1}
+	cb := newCodeBuilder([]IRGlobal{sbrkSynth}, nil, nil, nil)
+	gen := &elfGen{
+		cb:            cb,
+		pendingParams: make([]paramArg, 0, 8),
+		isGlobalPtr:   make(map[string]bool),
+		funcRetType:   make(map[string]TypeKind),
+	}
+
+	// _start: call __posix_stdio_init, then main, then exit(0).
+	cb.defineLabel("_start")
+	cb.emitBL("__posix_stdio_init")
+	cb.emitBL("main")
+	cb.emitMOVimm(regX0, 0)
+	cb.emitMOVimm(regX8, 94)
+	cb.emit(encSVC(0))
+
+	gen.emitSbrkFn()
+	gen.emitPosixSyscalls()
+	gen.emitSetjmpFns()
+	return cb
+}
+
 // link reads the object and archive files at inputpaths, links them, and
 // writes ET_EXEC to outpath.  Files ending in ".a" are treated as ar archives
 // and their members are lazy-linked (only included when they resolve an
@@ -368,9 +397,24 @@ func link(outpath string, inputpaths []string) error {
 	return linkWithObjs(outpath, nil, inputpaths)
 }
 
+// linkOptions selects how the linker completes a program.
+type linkOptions struct {
+	// musl links against musl instead of picolibc. The linker supplies musl's
+	// _start shim and arch primitives (muslprims.go), each only when it is
+	// referenced and undefined, and none of the picolibc runtime (_start
+	// calling main, sbrk, POSIX wrappers, setjmp). Undefined symbols and
+	// unsupported relocations are errors rather than warnings.
+	musl bool
+}
+
 // linkWithObjs links pre-loaded objects (preObjs) together with objects/archives
 // loaded from inputpaths, and writes the final ET_EXEC to outpath.
 func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error {
+	return linkWithOptions(outpath, preObjs, inputpaths, linkOptions{})
+}
+
+// linkWithOptions is linkWithObjs with an explicit link mode.
+func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, opts linkOptions) error {
 	// ── phase 1: load .o files; collect .a archives ────────────────────────
 	objs := append([]*objFile(nil), preObjs...)
 	type archiveState struct {
@@ -402,7 +446,11 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 
 	// ── phase 2: lazy-link archive members ────────────────────────────────
 	// Force-pull symbols referenced by _start helper code that aren't in user objects.
-	for _, forceSym := range []string{"__posix_stdio_init"} {
+	forceSyms := []string{"__posix_stdio_init"}
+	if opts.musl {
+		forceSyms = nil
+	}
+	for _, forceSym := range forceSyms {
 		for ai := range archives {
 			mi, ok := archives[ai].symMap[forceSym]
 			if !ok || archives[ai].used[mi] {
@@ -434,31 +482,58 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 		}
 
 		added := false
-		for _, obj := range objs {
-			for _, sym := range obj.syms {
-				if sym.binding != elf.STB_GLOBAL || sym.secName != "" || sym.name == "" {
+		// pull loads the first unused archive member that defines name.
+		pull := func(name string) error {
+			for ai := range archives {
+				mi, ok := archives[ai].symMap[name]
+				if !ok || archives[ai].used[mi] {
 					continue
 				}
-				if defined[sym.name] {
+				archives[ai].used[mi] = true
+				m := archives[ai].members[mi]
+				pulled, err := loadObjFromBytes(m.name, m.data)
+				if err != nil {
+					return fmt.Errorf("link: archive member %s: %w", m.name, err)
+				}
+				pulled.fromArchive = true
+				objs = append(objs, pulled)
+				added = true
+				fmt.Fprintf(os.Stderr, "linker: pulled %s for %s\n", m.name, name)
+				break
+			}
+			return nil
+		}
+		for _, obj := range objs {
+			for _, sym := range obj.syms {
+				if !isUndefRef(sym) || defined[sym.name] {
+					continue
+				}
+				// Per the gABI a weak reference does not pull archive members. The
+				// default mode does pull for one, as it did when gaston's objects
+				// recorded every undefined reference as strong.
+				if opts.musl && sym.binding == elf.STB_WEAK {
 					continue
 				}
 				// Undefined symbol — search archives; first resolver wins.
-				for ai := range archives {
-					mi, ok := archives[ai].symMap[sym.name]
-					if !ok || archives[ai].used[mi] {
+				if err := pull(sym.name); err != nil {
+					return err
+				}
+			}
+		}
+		if opts.musl {
+			if !defined[muslEntry] {
+				if err := pull(muslEntry); err != nil {
+					return err
+				}
+			}
+			for _, p := range selectMuslPrims(objs) {
+				for _, ref := range p.refs {
+					if defined[ref] {
 						continue
 					}
-					archives[ai].used[mi] = true
-					m := archives[ai].members[mi]
-					pulled, err := loadObjFromBytes(m.name, m.data)
-					if err != nil {
-						return fmt.Errorf("link: archive member %s: %w", m.name, err)
+					if err := pull(ref); err != nil {
+						return err
 					}
-					pulled.fromArchive = true
-					objs = append(objs, pulled)
-					added = true
-					fmt.Fprintf(os.Stderr, "linker: pulled %s for %s\n", m.name, sym.name)
-					break
 				}
 			}
 		}
@@ -468,28 +543,18 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 	}
 
 	// ── emit runtime helper code ───────────────────────────────────────────
-	// The helper codeBuilder has one pool entry: sbrk's current-break pointer
-	// (sbrk_cur_brk), which lives in BSS.  Its address is patched after layout.
-	sbrkSynth := IRGlobal{Name: sbrkGlobalName, Size: 1}
-	cb := newCodeBuilder([]IRGlobal{sbrkSynth}, nil, nil, nil)
-	gen := &elfGen{
-		cb:            cb,
-		pendingParams: make([]paramArg, 0, 8),
-		isGlobalPtr:   make(map[string]bool),
-		funcRetType:   make(map[string]TypeKind),
+	var cb *codeBuilder
+	var prims []muslPrim
+	if opts.musl {
+		cb = newCodeBuilder(nil, nil, nil, nil)
+		prims = selectMuslPrims(objs)
+		for _, p := range prims {
+			cb.defineLabel(p.name)
+			p.emit(cb)
+		}
+	} else {
+		cb = emitPicolibcRuntime()
 	}
-
-	// _start: call __posix_stdio_init, then main, then exit(0).
-	cb.defineLabel("_start")
-	cb.emitBL("__posix_stdio_init")
-	cb.emitBL("main")
-	cb.emitMOVimm(regX0, 0)
-	cb.emitMOVimm(regX8, 94)
-	cb.emit(encSVC(0))
-
-	gen.emitSbrkFn()
-	gen.emitPosixSyscalls()
-	gen.emitSetjmpFns()
 
 	helperWords := len(cb.instrs) // number of words used by runtime helpers
 
@@ -647,10 +712,12 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 	dataBase := nextPage(rodataBase + totalRodata)
 	bssBase := nextPage(dataBase + totalData)
 
-	// sbrk's current-break pointer sits at the end of BSS.
-	sbrkCurBrkVA := bssBase + totalBss
-	totalBss += 8
-	cb.patchPool(map[string]uint64{sbrkGlobalName: sbrkCurBrkVA})
+	if !opts.musl {
+		// sbrk's current-break pointer sits at the end of BSS.
+		sbrkCurBrkVA := bssBase + totalBss
+		totalBss += 8
+		cb.patchPool(map[string]uint64{sbrkGlobalName: sbrkCurBrkVA})
+	}
 
 	// ── build global symbol table (name → VA) ─────────────────────────────
 	symVA := make(map[string]uint64)
@@ -696,17 +763,34 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 		symVA[name] = bssBase + off
 	}
 
-	// Add main and __posix_stdio_init labels to cb.labels so applyFixups() can
-	// resolve _start's BL instructions to archive-defined functions.
-	if va, ok := symVA["main"]; ok {
-		wordIdx := int((va - lnkCodeBase) / 4)
-		cb.labels["main"] = wordIdx
+	// undefRefs collects unresolved strong references in musl mode, as
+	// "name (referenced by file)"; any entry fails the link.
+	undefRefs := make(map[string]bool)
+
+	if opts.musl {
+		// Let applyFixups resolve the routines' branches to C functions.
+		for _, p := range prims {
+			for _, ref := range p.refs {
+				va, ok := symVA[ref]
+				if !ok {
+					return fmt.Errorf("linker: undefined symbol '%s' (referenced by linker-emitted '%s')", ref, p.name)
+				}
+				cb.labels[ref] = int((va - lnkCodeBase) / 4)
+			}
+		}
 	} else {
-		return fmt.Errorf("linker: undefined symbol 'main' (no main function)")
-	}
-	if va, ok := symVA["__posix_stdio_init"]; ok {
-		wordIdx := int((va - lnkCodeBase) / 4)
-		cb.labels["__posix_stdio_init"] = wordIdx
+		// Add main and __posix_stdio_init labels to cb.labels so applyFixups() can
+		// resolve _start's BL instructions to archive-defined functions.
+		if va, ok := symVA["main"]; ok {
+			wordIdx := int((va - lnkCodeBase) / 4)
+			cb.labels["main"] = wordIdx
+		} else {
+			return fmt.Errorf("linker: undefined symbol 'main' (no main function)")
+		}
+		if va, ok := symVA["__posix_stdio_init"]; ok {
+			wordIdx := int((va - lnkCodeBase) / 4)
+			cb.labels["__posix_stdio_init"] = wordIdx
+		}
 	}
 
 	// Resolve internal branch fixups (helper code internal labels).
@@ -758,7 +842,11 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 			}
 			if symVAval == 0 && rela.symIdx < uint32(len(obj.syms)) {
 				sym := obj.syms[rela.symIdx]
-				if sym.name != "" {
+				if opts.musl {
+					if sym.binding != elf.STB_WEAK {
+						undefRefs[fmt.Sprintf("'%s' (referenced by %s)", sym.name, obj.path)] = true
+					}
+				} else if sym.name != "" {
 					fmt.Fprintf(os.Stderr, "linker: warning: unresolved symbol '%s' (rela.text) in %s\n", sym.name, obj.path)
 				}
 			}
@@ -769,7 +857,7 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 				addr := symVAval + uint64(rela.addend)
 				cb.instrs[wordIdx] = uint32(addr)
 				cb.instrs[wordIdx+1] = uint32(addr >> 32)
-				if addr == 0 || (rela.symIdx < uint32(len(obj.syms)) && obj.syms[rela.symIdx].name == "__malloc_av_") {
+				if (addr == 0 && !opts.musl) || (rela.symIdx < uint32(len(obj.syms)) && obj.syms[rela.symIdx].name == "__malloc_av_") {
 					symName := ""
 					if rela.symIdx < uint32(len(obj.syms)) {
 						symName = obj.syms[rela.symIdx].name
@@ -779,12 +867,23 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 				}
 
 			case rAArch64Call26:
+				if opts.musl && symVAval == 0 {
+					// A call to an undefined weak function branches to the next
+					// instruction (AArch64 ELF ABI).
+					cb.instrs[wordIdx] = encNOP()
+					continue
+				}
 				// Patch BL instruction: offset = (sym_va - instr_va) / 4
 				instrVA := lnkCodeBase + uint64(wordIdx)*4
 				offset := int64(symVAval) - int64(instrVA) + rela.addend
 				wordOff := offset / 4
 				old := cb.instrs[wordIdx]
 				cb.instrs[wordIdx] = (old & 0xFC000000) | (uint32(wordOff) & 0x3FFFFFF)
+
+			default:
+				if opts.musl {
+					return fmt.Errorf("linker: %s: unsupported relocation type %d in .rela.text", obj.path, rela.rtype)
+				}
 			}
 		}
 	}
@@ -834,7 +933,11 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 			}
 			if symVAval == 0 && rela.symIdx < uint32(len(obj.syms)) {
 				sym := obj.syms[rela.symIdx]
-				if sym.name != "" {
+				if opts.musl {
+					if sym.binding != elf.STB_WEAK {
+						undefRefs[fmt.Sprintf("'%s' (referenced by %s)", sym.name, obj.path)] = true
+					}
+				} else if sym.name != "" {
 					fmt.Fprintf(os.Stderr, "linker: warning: unresolved symbol '%s' (rela.data) in %s\n", sym.name, obj.path)
 				}
 			}
@@ -845,8 +948,18 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 				if byteOff+8 <= uint64(len(dataBytes)) {
 					binary.LittleEndian.PutUint64(dataBytes[byteOff:], addr)
 				}
+			} else if opts.musl {
+				return fmt.Errorf("linker: %s: unsupported relocation type %d in .rela.data", obj.path, rela.rtype)
 			}
 		}
+	}
+	if len(undefRefs) > 0 {
+		list := make([]string, 0, len(undefRefs))
+		for ref := range undefRefs {
+			list = append(list, ref)
+		}
+		sort.Strings(list)
+		return fmt.Errorf("linker: undefined symbols:\n  %s", strings.Join(list, "\n  "))
 	}
 
 	// ── write ET_EXEC ELF ─────────────────────────────────────────────────
@@ -860,6 +973,8 @@ func linkWithObjs(outpath string, preObjs []*objFile, inputpaths []string) error
 	entryVA := uint64(0)
 	if idx, ok := cb.labels["_start"]; ok {
 		entryVA = lnkCodeBase + uint64(idx)*4
+	} else if opts.musl {
+		entryVA = symVA[muslEntry] // an input object defines its own _start
 	}
 
 	out, err := os.OpenFile(outpath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
