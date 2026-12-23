@@ -46,3 +46,15 @@ func TestMemberOperators(t *testing.T) {
 		{always, decls + "i = ipp->a;", false},
 	})
 }
+
+// TestCastTypes: a cast names a scalar type or void (C11 6.5.4p2).
+func TestCastTypes(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "(void)i; i = (int)l; ip = (int *)a3; fp = (F *)f0; ap3 = (A3 *)ip; i = ((F *)f0)(1); (void)(I)d;", false},
+		{always, "(int[3])ip;", false},
+		{always, "(A3)a3;", false},
+		{always, "(int[])ip;", false},
+		{always, "(int(void))f0;", false},
+		{always, "(F)f1;", false},
+	})
+}

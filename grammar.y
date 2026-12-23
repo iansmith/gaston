@@ -641,7 +641,7 @@ unary_expr
 cast_expr
 	: unary_expr          { $$ = $1 }
 	| '(' type_name ')' cast_expr
-		{ $$ = $2.node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$); $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).castType($2).node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$); $$.Pos = $<pos>1 }
 	;
 
 term
