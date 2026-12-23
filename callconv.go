@@ -183,7 +183,7 @@ func (g *elfGen) emitArg(p paramArg, loc argLoc) {
 		if loc.fp {
 			g.fpMove(false, loc.elem, v+i, regSP, loc.off+i*loc.elem)
 		} else {
-			g.cb.emit(encSTRuoff(x+i, regSP, loc.off+8*i))
+			g.mem(encSTRuoff, 8, x+i, regSP, loc.off+8*i)
 		}
 	}
 }
@@ -321,7 +321,7 @@ func (g *elfGen) emitParam(dst IRAddr, typ TypeKind, tag string, loc argLoc) {
 				g.fpMove(true, loc.elem, v+i, base, imm)
 			} else {
 				base, imm := g.incoming(loc.off + 8*i)
-				g.cb.emit(encLDRuoff(x+i, base, imm))
+				g.mem(encLDRuoff, 8, x+i, base, imm)
 			}
 		}
 	}

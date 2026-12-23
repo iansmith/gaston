@@ -45,7 +45,7 @@ const linkerLoadBase = uint64(0x400000)
 // objFile holds parsed data for one input .o file.
 type objFile struct {
 	path        string
-	textData    []byte // raw .text bytes (pool + code)
+	textData    []byte // raw .text bytes
 	rodataData  []byte // raw .rodata bytes
 	dataData    []byte // raw .data bytes
 	bssSize     uint64 // .bss size in bytes (SHT_NOBITS has no data)
@@ -490,16 +490,12 @@ const noStdioInit = "__no_stdio_init"
 //
 // These programs have a single thread, so its thread-local storage can be the
 // template itself, which lies in writable memory. With setTP, _start loads the
-// thread pointer that puts it there from the pool entry tpGlobalName.
+// thread pointer that puts it there, the address named tpGlobalName.
 func emitPicolibcRuntime(setTP bool) *codeBuilder {
-	// The helper codeBuilder has one pool entry: sbrk's current-break pointer
-	// (sbrk_cur_brk), which lives in BSS.  Its address is patched after layout.
-	sbrkSynth := IRGlobal{Name: sbrkGlobalName, Size: 1}
-	synth := []IRGlobal{sbrkSynth}
-	if setTP {
-		synth = append(synth, IRGlobal{Name: tpGlobalName, Size: 8, Align: 8})
-	}
-	cb := newCodeBuilder(synth, nil, nil, nil)
+	// The code refers to two addresses that the linker fills in after layout
+	// (resolveAddrs): sbrk's current-break pointer sbrk_cur_brk, which lives
+	// in BSS, and the thread pointer.
+	cb := newCodeBuilder(nil)
 	gen := &elfGen{
 		cb:            cb,
 		pendingParams: make([]paramArg, 0, 8),
@@ -511,7 +507,7 @@ func emitPicolibcRuntime(setTP bool) *codeBuilder {
 	// at argc, followed by the argv pointers.
 	cb.defineLabel("_start")
 	if setTP {
-		cb.emitLDRglobal(tpGlobalName)
+		cb.emitAddr(regX9, addrOfGlobal, tpGlobalName)
 		cb.emit(encMSRTPIDR(regX9))
 	}
 	cb.emitBL("__posix_stdio_init")
@@ -887,9 +883,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		// sbrk's current-break pointer sits at the end of BSS.
 		sbrkCurBrkVA := bssBase + totalBss
 		totalBss += 8
-		cb.patchPool(map[string]uint64{sbrkGlobalName: sbrkCurBrkVA})
-		if useTLS {
-			cb.patchPool(map[string]uint64{tpGlobalName: threadPointer})
+		// The runtime's code precedes that of the objects, which the linker
+		// has only as bytes, so every addrRef is the runtime's.
+		addrs := map[string]uint64{sbrkGlobalName: sbrkCurBrkVA, tpGlobalName: threadPointer}
+		if err := cb.resolveAddrs(lnkCodeBase, addrs); err != nil {
+			return fmt.Errorf("linker: runtime: %w", err)
 		}
 	}
 
@@ -1086,7 +1084,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			target := va + uint64(rela.addend)
 			switch {
 			case rela.rtype == rAArch64Abs64:
-				// Write 64-bit absolute address into the pool entry (2 uint32 words).
+				// A 64-bit absolute address in a literal pool (2 uint32 words).
 				cb.instrs[wordIdx] = uint32(target)
 				cb.instrs[wordIdx+1] = uint32(target >> 32)
 				continue

@@ -1,22 +1,15 @@
-// elfgen.go — direct Linux ARM64 ELF binary generator for gaston.
+// elfgen.go — ARM64 machine code for gaston: the code generator that
+// objgen.go wraps in a relocatable object, and the routines that the linker
+// supplies itself.
 //
-// ELF layout:
-//   File offset 0x0000: ELF64 header (debug/elf.Header64, 64 bytes)
-//   File offset 0x0040: PT_LOAD code phdr (debug/elf.Prog64, 56 bytes)
-//   File offset 0x0078: PT_LOAD BSS  phdr (debug/elf.Prog64, 56 bytes)
-//   File offset 0x00B0: literal pool  (numGlobals × 8 bytes, filled last)
-//   File offset 0x00B0+poolBytes: _start, gaston_output, gaston_input, user functions
-//
-// Virtual addresses:
-//   0x400000 + 0x00B0 = 0x4000B0  — codeBase (first instruction)
-//   nextPage(codeBase + codeBytes) — bssBase  (zero-initialized globals)
-//
-// The literal pool is at the front of the code section; LDR literal instructions
-// reference it with negative PC-relative offsets. Pool entries are patched with
-// global variable virtual addresses after the BSS layout is determined.
-//
-// ELF structs (debug/elf.Header64, debug/elf.Prog64) are serialised with
-// encoding/binary as required by the stdlib-only constraint.
+// Nothing in the code depends on its own size or on that of the program. The
+// address of a variable, string literal or function is computed with ADRP and
+// ADD, which reach 4 GiB (emitAddr); a floating-point constant is built in a
+// register (emitFPconst); a frame offset of any size is added in a scratch
+// register (mem, addImm); and a function whose conditional branches would not
+// reach is generated again with branches that do (genFunc). What still has a
+// limit, a call or jump of more than 128 MiB, is an error, as is every operand
+// that an instruction cannot encode (arm64enc.go).
 package main
 
 import (
@@ -43,12 +36,13 @@ func nextPage(addr uint64) uint64 { return (addr + pageSize - 1) &^ (pageSize - 
 type fixupKind int
 
 const (
-	fixB     fixupKind = iota // unconditional branch (26-bit imm)
-	fixBL                     // branch-link (26-bit imm)
-	fixBcond                  // conditional branch (19-bit imm in [23:5])
-	fixCBZ                    // CBZ  (19-bit imm in [23:5])
-	fixCBNZ                   // CBNZ (19-bit imm in [23:5])
-	fixADR                    // ADR  (21-bit byte offset, immlo in [30:29] + immhi in [23:5])
+	fixB      fixupKind = iota // unconditional branch (26-bit imm)
+	fixBL                      // branch-link (26-bit imm)
+	fixBcond                   // conditional branch (19-bit imm in [23:5])
+	fixCBZ                     // CBZ  (19-bit imm in [23:5])
+	fixCBNZ                    // CBNZ (19-bit imm in [23:5])
+	fixADR                     // ADR  (21-bit byte offset, immlo in [30:29] + immhi in [23:5])
+	fixADRfar                  // ADR Xd, .; MOVZ X17; MOVK X17; ADD Xd, Xd, W17, SXTW (32-bit byte offset)
 )
 
 type branchFixup struct {
@@ -66,62 +60,52 @@ type externBLRecord struct {
 	sym string // symbol name (e.g. "__gaston_input")
 }
 
-// codeBuilder accumulates ARM64 machine-code words, label locations, and
-// branch fixup requests. The literal pool occupies the first poolCount*2 slots
-// of instrs (two uint32 words per 8-byte address). The pool holds both global
-// variable VAs and string literal VAs.
+// addrKind says what an addrRef names.
+type addrKind int
+
+const (
+	addrOfGlobal addrKind = iota // a variable
+	addrOfString                 // a string literal, by its label
+	addrOfFunc                   // a function
+)
+
+// addrRef is a use of the address of a symbol: the word at is an ADRP and the
+// word at+1 an ADD, to be filled in with the page of the symbol and its offset
+// in the page. The symbol may lie anywhere within 4 GiB of the code, so the
+// size of the program does not limit what a function can reach.
+type addrRef struct {
+	at   int
+	kind addrKind
+	name string
+}
+
+// codeBuilder accumulates ARM64 machine-code words, label locations, branch
+// fixup requests and the uses of symbols that become relocations.
 type codeBuilder struct {
 	instrs          []uint32
 	labels          map[string]int // label name → instruction index
+	labelLog        []string       // labels in the order they were defined
 	fixups          []branchFixup
-	poolIdx         map[string]int   // name/label → pool entry index (0-based)
-	poolUsed        map[string]bool  // names whose address the code loads from the pool
+	addrRefs        []addrRef
+	addrUsed        map[string]bool  // variables whose address the code takes
 	externBLs       []externBLRecord // extern BL calls (for ET_REL mode only)
 	threadLocal     map[string]bool  // globals that are thread-local (tls.go)
 	tlsRefs         []tlsRef
-	peepholeBarrier bool             // set by defineLabel; cleared by emit
+	peepholeBarrier bool // set by defineLabel; cleared by emit
+	// far makes conditional branches and label addresses reach any distance
+	// within the code, at the cost of longer sequences (see genFunc).
+	far bool
 }
 
-func newCodeBuilder(globals []IRGlobal, strLits []IRStrLit, fconsts []IRFConst, funcRefs []string) *codeBuilder {
+// newCodeBuilder returns an empty codeBuilder for code that refers to globals.
+func newCodeBuilder(globals []IRGlobal) *codeBuilder {
 	cb := &codeBuilder{
-		labels:  make(map[string]int),
-		poolIdx: make(map[string]int),
-		poolUsed: make(map[string]bool),
+		labels:      make(map[string]int),
+		addrUsed:    make(map[string]bool),
 		threadLocal: make(map[string]bool),
 	}
-	i := 0
 	for _, g := range globals {
-		cb.poolIdx[g.Name] = i
 		cb.threadLocal[g.Name] = g.IsThread
-		i++
-	}
-	for _, s := range strLits {
-		cb.poolIdx[s.Label] = i
-		i++
-	}
-	for _, fc := range fconsts {
-		cb.poolIdx[fc.Label] = i
-		i++
-	}
-	// Add pool entries for function address references (IRFuncAddr).
-	for _, fn := range funcRefs {
-		label := funcLabel(fn)
-		if _, already := cb.poolIdx[label]; !already {
-			cb.poolIdx[label] = i
-			i++
-		}
-	}
-	// Reserve space for the literal pool: 2 uint32 words per 8-byte value.
-	for j := 0; j < i; j++ {
-		cb.instrs = append(cb.instrs, 0, 0)
-	}
-	// Pre-fill FP constant slots with IEEE 754 bit patterns.
-	// patchPool will not touch these (their labels are not in globalAddrs).
-	for _, fc := range fconsts {
-		k := cb.poolIdx[fc.Label]
-		bits := math.Float64bits(fc.Value)
-		cb.instrs[k*2] = uint32(bits)
-		cb.instrs[k*2+1] = uint32(bits >> 32)
 	}
 	return cb
 }
@@ -130,6 +114,31 @@ func newCodeBuilder(globals []IRGlobal, strLits []IRStrLit, fconsts []IRFConst, 
 func (cb *codeBuilder) emit(w uint32) {
 	cb.instrs = append(cb.instrs, w)
 	cb.peepholeBarrier = false
+}
+
+// codeMark is a state of a codeBuilder that rollback returns to.
+type codeMark struct {
+	instrs, labels, fixups, addrRefs, externBLs, tlsRefs int
+	peepholeBarrier                                     bool
+}
+
+func (cb *codeBuilder) mark() codeMark {
+	return codeMark{len(cb.instrs), len(cb.labelLog), len(cb.fixups), len(cb.addrRefs),
+		len(cb.externBLs), len(cb.tlsRefs), cb.peepholeBarrier}
+}
+
+// rollback removes everything emitted and defined since m.
+func (cb *codeBuilder) rollback(m codeMark) {
+	for _, name := range cb.labelLog[m.labels:] {
+		delete(cb.labels, name)
+	}
+	cb.instrs = cb.instrs[:m.instrs]
+	cb.labelLog = cb.labelLog[:m.labels]
+	cb.fixups = cb.fixups[:m.fixups]
+	cb.addrRefs = cb.addrRefs[:m.addrRefs]
+	cb.externBLs = cb.externBLs[:m.externBLs]
+	cb.tlsRefs = cb.tlsRefs[:m.tlsRefs]
+	cb.peepholeBarrier = m.peepholeBarrier
 }
 
 // emitMOVimm emits the minimum MOVZ/MOVK sequence to load a 64-bit immediate.
@@ -186,33 +195,63 @@ func (cb *codeBuilder) emitLDRsp(rt, byteOff int) {
 	cb.emit(enc)
 }
 
-// emitLDRglobal emits a PC-relative LDR literal that loads the virtual address
-// of a global variable into X9. Pool entry k is at word index 2*k; the signed
-// word offset from the current instruction to that entry is 2*k − len(instrs).
-// The address of a thread-local variable is computed instead (tls.go).
-func (cb *codeBuilder) emitLDRglobal(name string) {
+// emitAddr sets rd to the address of a symbol: ADRP and ADD, which the linker
+// completes (R_AARCH64_ADR_PREL_PG_HI21 and R_AARCH64_ADD_ABS_LO12_NC). gcc
+// addresses static data the same way.
+func (cb *codeBuilder) emitAddr(rd int, kind addrKind, name string) {
+	if kind == addrOfGlobal {
+		cb.addrUsed[name] = true
+	}
+	cb.addrRefs = append(cb.addrRefs, addrRef{len(cb.instrs), kind, name})
+	cb.emit(encADRP(rd, 0))
+	cb.emit(encADDimm(rd, rd, 0))
+}
+
+// emitGlobalAddr sets X9 to the address of a global variable; that of a
+// thread-local variable is computed from the thread pointer (tls.go).
+func (cb *codeBuilder) emitGlobalAddr(name string) {
 	if cb.threadLocal[name] {
 		cb.emitThreadAddr(name)
 		return
 	}
-	k := cb.poolIdx[name]
-	cb.poolUsed[name] = true
-	imm19 := 2*k - len(cb.instrs)
-	cb.emit(encLDRlit(regX9, imm19))
+	cb.emitAddr(regX9, addrOfGlobal, name)
 }
 
-// emitLDRFPconst emits a PC-relative LDR literal that loads the 8-byte double
-// value of a named FP constant from the pool directly into FP register fd.
-func (cb *codeBuilder) emitLDRFPconst(label string, fd int) {
-	k := cb.poolIdx[label]
-	imm19 := 2*k - len(cb.instrs)
-	cb.emit(encLDRDlit(fd, imm19))
+// resolveAddrs completes the addrRefs of code that is linked at base, given
+// the address of every symbol they name.
+func (cb *codeBuilder) resolveAddrs(base uint64, addrs map[string]uint64) error {
+	for _, ref := range cb.addrRefs {
+		target, ok := addrs[ref.name]
+		if !ok {
+			return fmt.Errorf("no address for %q", ref.name)
+		}
+		for i, rtype := range []uint32{rAArch64AdrPrelPgHi21, rAArch64AddAbsLo12NC} {
+			insn, err := relocInsn(cb.instrs[ref.at+i], rtype, base+uint64(ref.at+i)*4, target)
+			if err != nil {
+				return fmt.Errorf("%s: %w", ref.name, err)
+			}
+			cb.instrs[ref.at+i] = insn
+		}
+	}
+	return nil
+}
+
+// emitFPconst sets Dfd to a constant. It uses X9.
+func (cb *codeBuilder) emitFPconst(fd int, v float64) {
+	bits := math.Float64bits(v)
+	if bits == 0 {
+		cb.emit(encFMOVfromGP(fd, regXZR))
+		return
+	}
+	cb.emitMOVimm(regX9, int64(bits))
+	cb.emit(encFMOVfromGP(fd, regX9))
 }
 
 // ── label / branch helpers ────────────────────────────────────────────────────
 
 func (cb *codeBuilder) defineLabel(name string) {
 	cb.labels[name] = len(cb.instrs)
+	cb.labelLog = append(cb.labelLog, name)
 	cb.peepholeBarrier = true
 }
 
@@ -233,26 +272,80 @@ func (cb *codeBuilder) emitBLextern(sym string) {
 	cb.emit(0x94000000)
 }
 
+// The conditional branches reach 1 MiB. When far is set, each is the opposite
+// branch over an unconditional one, which reaches 128 MiB.
+
 func (cb *codeBuilder) emitBcond(cond int, label string) {
+	if cb.far {
+		cb.emit(encBcond(invertCond(cond), 2))
+		cb.emitB(label)
+		return
+	}
 	cb.fixups = append(cb.fixups, branchFixup{len(cb.instrs), label, fixBcond})
-	cb.emit(uint32(0x54000000 | cond))
+	cb.emit(encBcond(cond, 0))
 }
 
 func (cb *codeBuilder) emitCBZ(rt int, label string) {
+	if cb.far {
+		cb.emit(encCBNZ(rt, 2))
+		cb.emitB(label)
+		return
+	}
 	cb.fixups = append(cb.fixups, branchFixup{len(cb.instrs), label, fixCBZ})
-	cb.emit(uint32(0xB4000000 | rt))
+	cb.emit(encCBZ(rt, 0))
 }
 
 func (cb *codeBuilder) emitCBNZ(rt int, label string) {
+	if cb.far {
+		cb.emit(encCBZ(rt, 2))
+		cb.emitB(label)
+		return
+	}
 	cb.fixups = append(cb.fixups, branchFixup{len(cb.instrs), label, fixCBNZ})
-	cb.emit(uint32(0xB5000000 | rt))
+	cb.emit(encCBNZ(rt, 0))
 }
 
-// emitADR emits ADR Xd, <label> (PC-relative address load, ±1MB).
-// The label must resolve to a word-aligned address in the same codeBuilder.
+// emitADR sets rd to the address of a label in the same codeBuilder. ADR
+// reaches 1 MiB; when far is set, the distance is a 32-bit constant added to
+// the address of the sequence itself, and X17 is used.
 func (cb *codeBuilder) emitADR(rd int, label string) {
+	if cb.far {
+		cb.fixups = append(cb.fixups, branchFixup{len(cb.instrs), label, fixADRfar})
+		cb.emit(encADR(rd, 0))
+		cb.emit(encMOVZ(regX17, 0, 0))
+		cb.emit(encMOVK(regX17, 0, 16))
+		cb.emit(encADDsxtw(rd, rd, regX17))
+		return
+	}
 	cb.fixups = append(cb.fixups, branchFixup{len(cb.instrs), label, fixADR})
-	cb.emit(0x10000000 | uint32(rd)) // ADR Xd, #0 placeholder
+	cb.emit(encADR(rd, 0))
+}
+
+// fixupRange returns the distances in words that a fixup of a kind can reach:
+// lo <= distance < hi.
+func fixupRange(kind fixupKind) (lo, hi int) {
+	switch kind {
+	case fixB, fixBL:
+		return -1 << 25, 1 << 25
+	case fixADRfar:
+		return -1 << 29, 1 << 29
+	}
+	return -1 << 18, 1 << 18
+}
+
+// needsFar reports whether a fixup recorded since m cannot reach its label,
+// which far code can. Labels that are not defined yet are left to applyFixups.
+func (cb *codeBuilder) needsFar(m codeMark) bool {
+	for _, fx := range cb.fixups[m.fixups:] {
+		tgt, ok := cb.labels[fx.label]
+		if !ok || fx.kind == fixB || fx.kind == fixBL {
+			continue
+		}
+		if lo, hi := fixupRange(fx.kind); tgt-fx.at < lo || tgt-fx.at >= hi {
+			return true
+		}
+	}
+	return false
 }
 
 // applyFixups patches all recorded branch placeholders with correct offsets.
@@ -263,40 +356,24 @@ func (cb *codeBuilder) applyFixups() error {
 			return fmt.Errorf("undefined label %q", fx.label)
 		}
 		offset := tgt - fx.at
+		if lo, hi := fixupRange(fx.kind); offset < lo || offset >= hi {
+			return fmt.Errorf("%q is out of range of the instruction at %d that refers to it (%d bytes)", fx.label, fx.at*4, offset*4)
+		}
 		old := cb.instrs[fx.at]
 		switch fx.kind {
 		case fixB, fixBL:
-			if offset < -(1<<25) || offset >= (1<<25) {
-				return fmt.Errorf("branch to %q: offset %d out of 26-bit range", fx.label, offset)
-			}
-			cb.instrs[fx.at] = (old & 0xFC000000) | uint32(offset)&0x3FFFFFF
+			cb.instrs[fx.at] = old&0xFC000000 | sfield("branch offset", offset, 1, 26)
 		case fixBcond, fixCBZ, fixCBNZ:
-			if offset < -(1<<18) || offset >= (1<<18) {
-				return fmt.Errorf("branch to %q: offset %d out of 19-bit range", fx.label, offset)
-			}
-			cb.instrs[fx.at] = (old & 0xFF00001F) | (uint32(offset)&0x7FFFF)<<5
+			cb.instrs[fx.at] = old&0xFF00001F | sfield("branch offset", offset, 1, 19)<<5
 		case fixADR:
-			// offset is in words; ADR encodes a *byte* offset.
-			byteOff := offset * 4
-			if byteOff < -(1<<20) || byteOff >= (1<<20) {
-				return fmt.Errorf("ADR to %q: byte offset %d out of ±1MB range", fx.label, byteOff)
-			}
-			immlo := byteOff & 3
-			immhi := (byteOff >> 2) & 0x7FFFF
-			// Preserve opcode (bits 31, 28) and Rd (bits 4:0); patch immlo [30:29] + immhi [23:5].
-			cb.instrs[fx.at] = (old & 0x9000001F) | uint32(immlo)<<29 | uint32(immhi)<<5
+			cb.instrs[fx.at] = encADR(int(old&31), offset*4)
+		case fixADRfar:
+			d := uint32(int32(offset * 4))
+			cb.instrs[fx.at+1] = encMOVZ(regX17, int(d&0xFFFF), 0)
+			cb.instrs[fx.at+2] = encMOVK(regX17, int(d>>16), 16)
 		}
 	}
 	return nil
-}
-
-// patchPool writes global virtual addresses into the literal pool.
-func (cb *codeBuilder) patchPool(globalAddrs map[string]uint64) {
-	for name, addr := range globalAddrs {
-		k := cb.poolIdx[name]
-		cb.instrs[k*2] = uint32(addr)
-		cb.instrs[k*2+1] = uint32(addr >> 32)
-	}
 }
 
 // ── ELF code generator ────────────────────────────────────────────────────────
@@ -364,14 +441,26 @@ func (g *elfGen) mem(enc func(rt, rn, byteOff int) uint32, size, rt, base, off i
 	}
 }
 
-// addImm emits rd = rn + imm for any imm; rn may be SP.
+// addImm emits rd = rn + imm for any imm; rd and rn may be SP. For an imm of
+// more than 24 bits it uses X17, which rn must then not be.
 func (g *elfGen) addImm(rd, rn, imm int) {
+	low, high := encADDimm, encADDimmLSL12
+	abs := imm
+	if imm < 0 {
+		low, high, abs = encSUBimm, encSUBimmLSL12, -imm
+	}
 	switch {
-	case imm >= 0 && imm < 4096:
-		g.cb.emit(encADDimm(rd, rn, imm))
-	case imm < 0 && imm > -4096:
-		g.cb.emit(encSUBimm(rd, rn, -imm))
+	case abs >= 0 && abs < 1<<12:
+		g.cb.emit(low(rd, rn, abs))
+	case abs >= 0 && abs < 1<<24:
+		g.cb.emit(high(rd, rn, abs>>12))
+		if abs&0xFFF != 0 {
+			g.cb.emit(low(rd, rd, abs&0xFFF))
+		}
 	default:
+		if rn == regX17 {
+			encFail("offset %d from X17, the scratch register for offsets", imm)
+		}
 		g.cb.emitMOVimm(regX17, int64(imm))
 		g.cb.emit(encADDext(rd, rn, regX17))
 	}
@@ -464,7 +553,7 @@ func (g *elfGen) operand(addr IRAddr, def TypeKind) (base, off int, kind TypeKin
 		if k, ok := g.globalKind[addr.Name]; ok {
 			kind = k
 		}
-		g.cb.emitLDRglobal(addr.Name) // X9 = &global
+		g.cb.emitGlobalAddr(addr.Name) // X9 = &global
 		return regX9, 0, kind
 	}
 	off, ok := g.fr.offsets[addr.Name]
@@ -512,7 +601,7 @@ func (g *elfGen) store(rd int, dst IRAddr) {
 func (g *elfGen) fpLoad(addr IRAddr, fd int) {
 	switch addr.Kind {
 	case AddrFConst:
-		g.cb.emitLDRFPconst(addr.Name, fd)
+		g.cb.emitFPconst(fd, addr.FVal)
 	case AddrTemp, AddrLocal, AddrGlobal:
 		base, off, kind := g.operand(addr, TypeDouble)
 		if !isFPType(kind) {
@@ -620,27 +709,17 @@ func (g *elfGen) loadBytes(rd, base, off, n int) {
 
 // ── prologue / epilogue ───────────────────────────────────────────────────────
 
-// emitSubSP subtracts imm from SP, handling values > 4095 that don't fit
-// in a single SUB immediate instruction.
+// emitSubSP subtracts imm, a multiple of 16, from SP; emitAddSP adds it. SP
+// stays a multiple of 16 in between. They use X17 for more than 16 MiB.
 func (g *elfGen) emitSubSP(imm int) {
-	for imm > 4095 {
-		g.cb.emit(encSUBimm(regSP, regSP, 4095))
-		imm -= 4095
-	}
-	if imm > 0 {
-		g.cb.emit(encSUBimm(regSP, regSP, imm))
+	if imm != 0 {
+		g.addImm(regSP, regSP, -imm)
 	}
 }
 
-// emitAddSP adds imm to SP, handling values > 4095 that don't fit
-// in a single ADD immediate instruction.
 func (g *elfGen) emitAddSP(imm int) {
-	for imm > 4095 {
-		g.cb.emit(encADDimm(regSP, regSP, 4095))
-		imm -= 4095
-	}
-	if imm > 0 {
-		g.cb.emit(encADDimm(regSP, regSP, imm))
+	if imm != 0 {
+		g.addImm(regSP, regSP, imm)
 	}
 }
 
@@ -662,7 +741,35 @@ func (g *elfGen) emitEpilogue() {
 
 // ── IR quad emission ──────────────────────────────────────────────────────────
 
-func (g *elfGen) genFunc(fn *IRFunc) {
+// genFunc emits the code of fn. A conditional branch or ADR reaches 1 MiB,
+// which is enough for nearly every function, so the code is first generated
+// with them. If one then does not reach its label, the function is generated
+// again with the far forms.
+//
+// An operand that an instruction cannot encode is an error that names fn.
+func (g *elfGen) genFunc(fn *IRFunc) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			e, ok := r.(encError)
+			if !ok {
+				panic(r)
+			}
+			err = fmt.Errorf("function '%s': cannot encode an instruction: %s", fn.Name, e)
+		}
+	}()
+	m := g.cb.mark()
+	g.cb.far = false
+	g.genFuncBody(fn)
+	if g.cb.needsFar(m) {
+		g.cb.rollback(m)
+		g.cb.far = true
+		g.genFuncBody(fn)
+		g.cb.far = false
+	}
+	return nil
+}
+
+func (g *elfGen) genFuncBody(fn *IRFunc) {
 	g.fn = fn
 	g.fr = buildFrame(fn)
 	g.cmpN = 0
@@ -956,9 +1063,7 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.cb.emit(encBR(regX16))
 
 		case IRStrAddr:
-			// Load the address of a string literal via the pool.
-			g.cb.emitLDRglobal(q.Extra)              // X9 = VA of string literal
-			g.cb.emit(encMOVreg(regX0, regX9))       // X0 = X9
+			g.cb.emitAddr(regX0, addrOfString, q.Extra)
 			g.store(regX0, q.Dst)
 
 		case IRFieldLoad:
@@ -1138,10 +1243,7 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.fpStore(0, q.Dst)
 
 		case IRFuncAddr:
-			// Load the virtual address of a named function from the literal pool into X0.
-			// The pool entry holds the function's VA (patched in Phase 4).
-			g.cb.emitLDRglobal(funcLabel(q.Extra)) // X9 = pool[funcLabel] = func VA
-			g.cb.emit(encMOVreg(regX0, regX9))     // X0 = func VA
+			g.cb.emitAddr(regX0, addrOfFunc, funcLabel(q.Extra))
 			g.store(regX0, q.Dst)
 
 		case IRFuncPtrCall:
@@ -1241,9 +1343,7 @@ func (g *elfGen) emitSbrkFn() {
 
 	cb.emit(encMOVreg(regX19, regX0)) // X19 = increment
 
-	// X20 = &sbrk_cur_brk (from literal pool)
-	cb.emitLDRglobal(sbrkGlobalName)
-	cb.emit(encMOVreg(regX20, regX9))
+	cb.emitAddr(regX20, addrOfGlobal, sbrkGlobalName)
 
 	// X21 = *X20 = cur_brk
 	cb.emit(encLDRuoff(regX21, regX20, 0))

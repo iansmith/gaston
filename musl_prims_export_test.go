@@ -56,7 +56,7 @@ func TestExportMuslPrims(t *testing.T) {
 // muslPrimObject puts one routine into an ET_REL object. A branch to a label
 // the routine does not define becomes a relocation.
 func muslPrimObject(p muslPrim) ([]byte, error) {
-	cb := newCodeBuilder(nil, nil, nil, nil)
+	cb := newCodeBuilder(nil)
 	cb.defineLabel(p.name)
 	for _, alias := range p.aliases {
 		cb.defineLabel(alias)

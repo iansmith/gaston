@@ -1924,7 +1924,7 @@ tinycc/07_function PASS
 tinycc/08_while PASS
 tinycc/09_do_while PASS
 tinycc/100_c99array-decls COMPILE-FAIL
-tinycc/101_cleanup CRASH
+tinycc/101_cleanup WRONG-OUTPUT
 tinycc/102_alignas COMPILE-FAIL
 tinycc/103_implicit_memmove PASS
 tinycc/104_inline SKIP-REF

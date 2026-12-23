@@ -5,7 +5,7 @@
 // Fixed section layout (indices 0–9):
 //
 //	[0] NULL
-//	[1] .text      — literal pool (zeros + RELA) + machine code (default functions)
+//	[1] .text      — machine code (default functions)
 //	[2] .rodata    — NUL-terminated string literals (default)
 //	[3] .data      — initialized global scalars (default)
 //	[4] .bss       — uninitialized globals (SHT_NOBITS, default)
@@ -30,8 +30,10 @@
 //
 // Relocations:
 //
-//	Pool entry k (byte offset k*8): R_AARCH64_ABS64 for the symbol
-//	Extern BL at instruction i:     R_AARCH64_CALL26 for the callee symbol
+//	Address of a symbol (ADRP, ADD): R_AARCH64_ADR_PREL_PG_HI21 and
+//	                                 R_AARCH64_ADD_ABS_LO12_NC
+//	Extern BL at instruction i:      R_AARCH64_CALL26 for the callee symbol
+//	Address in initialized data:     R_AARCH64_ABS64
 package main
 
 import (
@@ -41,6 +43,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 )
 
@@ -291,12 +294,6 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	}
 
 	// ── code generation ────────────────────────────────────────────────────
-	// Build a pool for ALL globals (including extern) + string literals.
-	// Extern globals get pool slots so poolIdx maps them correctly; the linker
-	// fills those slots via R_AARCH64_ABS64 relocations against UNDEF symbols.
-	// Only locally-defined globals get pool slots for defined symbols.
-	allGlobalsForPool := irp.Globals
-
 	funcRetType := make(map[string]TypeKind, len(irp.Funcs))
 	for _, fn := range irp.Funcs {
 		funcRetType[fn.Name] = fn.ReturnType
@@ -335,7 +332,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	// customSecOrder already has insertion-order.
 
 	// Build the default codeBuilder and generate default functions.
-	cb := newCodeBuilder(allGlobalsForPool, irp.StrLits, irp.FConsts, irp.FuncRefs)
+	cb := newCodeBuilder(irp.Globals)
 	gen := &elfGen{
 		cb:            cb,
 		pendingParams: make([]paramArg, 0, 8),
@@ -347,7 +344,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	}
 
 	for _, fn := range defaultFuncs {
-		gen.genFunc(fn)
+		if err := gen.genFunc(fn); err != nil {
+			return err
+		}
 	}
 
 	if err := cb.applyFixups(); err != nil {
@@ -399,13 +398,15 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		customExecList = append(customExecList, ces)
 
 		// Generate code for all functions in this section.
-		secCB := newCodeBuilder(allGlobalsForPool, irp.StrLits, irp.FConsts, irp.FuncRefs)
+		secCB := newCodeBuilder(irp.Globals)
 		// Swap codeBuilder and localFuncs in gen so cross-section calls use extern BL.
 		gen.cb = secCB
 		gen.localFuncs = localFuncsBySection[secName]
 		gen.pendingParams = gen.pendingParams[:0]
 		for _, fn := range customFuncsBySection[secName] {
-			gen.genFunc(fn)
+			if err := gen.genFunc(fn); err != nil {
+				return err
+			}
 		}
 		if err := secCB.applyFixups(); err != nil {
 			return fmt.Errorf("genObjectFile custom section %q: %w", secName, err)
@@ -733,18 +734,17 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		aliasTargets[a.Name] = a.Target
 	}
 
-	// Collect all extern symbol names referenced by pool entries or extern BLs.
+	// Collect all extern symbol names referenced by address or by extern BLs.
 	externSymNames := make(map[string]int) // sym name → symtab index
-	unreferenced := make(map[string]bool)  // declared only: no symbol
 
 	// An extern object that is declared but never used must not make the link
 	// depend on a definition.
 	externUsed := func(name string) bool {
-		if cb.poolUsed[name] {
+		if cb.addrUsed[name] {
 			return true
 		}
 		for _, ces := range customExecList {
-			if ces.cb.poolUsed[name] {
+			if ces.cb.addrUsed[name] {
 				return true
 			}
 		}
@@ -756,16 +756,14 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		return false
 	}
 
-	// Pool entries for extern globals.
+	// Symbols of extern globals.
 	for _, gbl := range irp.Globals {
 		if gbl.IsExtern {
 			if _, isAlias := aliasTargets[gbl.Name]; isAlias {
 				continue // will be emitted as a defined alias symbol below
 			}
-			// Like gcc, emit nothing for an object that is only declared: no
-			// symbol, and so no relocation for its unused pool entry.
+			// Like gcc, emit no symbol for an object that is only declared.
 			if !gbl.IsWeak && !externUsed(gbl.Name) {
-				unreferenced[gbl.Name] = true
 				continue
 			}
 			if _, ok := externSymNames[gbl.Name]; !ok {
@@ -966,7 +964,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		}
 	}
 
-	buildCodeRelas := func(srcCB *codeBuilder) []relaRec {
+	buildCodeRelas := func(srcCB *codeBuilder) ([]relaRec, error) {
 		var relas []relaRec
 
 		varSymIdx := func(name string) int {
@@ -983,54 +981,35 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 				mkRela(uint64(ref.at+1)*4, i, rAArch64TLSLEAddLo12NC, 0))
 		}
 
-		// ABS64 relocations for each pool entry. That of a thread-local object
-		// is unused: it has no address the linker could store there.
-		poolCount := len(allGlobalsForPool) + len(irp.StrLits)
-		for k := 0; k < poolCount; k++ {
-			byteOff := uint64(k * 8)
-			var symIdx int
-
-			if k < len(allGlobalsForPool) {
-				if allGlobalsForPool[k].IsThread {
-					continue
+		// The ADRP and ADD of each use of an address. A string literal is a
+		// local symbol; functions and variables share the other names.
+		for _, ref := range srcCB.addrRefs {
+			symIdx, ok := -1, false
+			if ref.kind == addrOfString {
+				symIdx, ok = strSymIdx[ref.name]
+			} else {
+				for _, m := range []map[string]int{globalSymIdx, funcSymIdx, aliasSymIdx, externSymNames} {
+					if symIdx, ok = m[ref.name]; ok {
+						break
+					}
 				}
-				symIdx = varSymIdx(allGlobalsForPool[k].Name) // an error if -1: checked after
-			} else {
-				litIdx := k - len(allGlobalsForPool)
-				symIdx = strSymIdx[rodataList[litIdx].label]
 			}
-
-			if symIdx >= 0 {
-				relas = append(relas, mkRela(byteOff, symIdx, rAArch64Abs64, 0))
-			}
-		}
-
-		// ABS64 relocations for function address references (IRFuncAddr).
-		for _, fnName := range irp.FuncRefs {
-			label := funcLabel(fnName)
-			k, ok := srcCB.poolIdx[label]
-			if !ok {
-				continue
-			}
-			byteOff := uint64(k * 8)
-			var symIdx int
-			if i, ok2 := funcSymIdx[fnName]; ok2 {
-				symIdx = i
-			} else if i, ok2 := externSymNames[label]; ok2 {
-				symIdx = i
-			} else {
-				// Add as extern UNDEF.
-				idx := len(syms)
-				externSymNames[label] = idx
-				nameIdx := strtab.add(label)
+			if !ok && ref.kind == addrOfFunc {
+				// A function that this file only declares.
+				symIdx, ok = len(syms), true
+				externSymNames[ref.name] = symIdx
 				syms = append(syms, symRec{
-					nameIdx: nameIdx,
+					nameIdx: strtab.add(ref.name),
 					info:    (1 << 4) | 2, // STB_GLOBAL | STT_FUNC
 					shndx:   uint16(elf.SHN_UNDEF),
 				})
-				symIdx = idx
 			}
-			relas = append(relas, mkRela(byteOff, symIdx, rAArch64Abs64, 0))
+			if !ok {
+				return nil, fmt.Errorf("genObjectFile: no symbol for %q, whose address the code takes", ref.name)
+			}
+			relas = append(relas,
+				mkRela(uint64(ref.at)*4, symIdx, rAArch64AdrPrelPgHi21, 0),
+				mkRela(uint64(ref.at+1)*4, symIdx, rAArch64AddAbsLo12NC, 0))
 		}
 
 		// CALL26 relocations for extern BL calls.
@@ -1052,24 +1031,15 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			relas = append(relas, mkRela(byteOff, symIdx, rAArch64Call26, 0))
 		}
 
-		return relas
+		// In order of address, as an assembler writes them.
+		sort.SliceStable(relas, func(i, j int) bool { return relas[i].off < relas[j].off })
+		return relas, nil
 	}
 
 	// ── build .rela.text ──────────────────────────────────────────────────
-	relas := buildCodeRelas(cb)
-
-	// Check for missing pool global symbols (report first error).
-	poolCount := len(allGlobalsForPool) + len(irp.StrLits)
-	for k := 0; k < poolCount; k++ {
-		if k < len(allGlobalsForPool) {
-			name := allGlobalsForPool[k].Name
-			_, inGlobal := globalSymIdx[name]
-			_, inExtern := externSymNames[name]
-			_, inAlias := aliasSymIdx[name]
-			if !inGlobal && !inExtern && !inAlias && !unreferenced[name] {
-				return fmt.Errorf("genObjectFile: no symbol for pool global %q", name)
-			}
-		}
+	relas, err := buildCodeRelas(cb)
+	if err != nil {
+		return err
 	}
 
 	// Serialise .rela.text.
@@ -1136,7 +1106,10 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	}
 	var customRelaList []customRelaBytes
 	for _, ces := range customExecList {
-		secRelas := buildCodeRelas(ces.cb)
+		secRelas, err := buildCodeRelas(ces.cb)
+		if err != nil {
+			return err
+		}
 		bs := make([]byte, len(secRelas)*24)
 		for i, r := range secRelas {
 			off := i * 24

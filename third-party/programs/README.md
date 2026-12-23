@@ -41,13 +41,14 @@ inputs are in `workloads/`. The sources are never edited.
 that avoids a construct gaston does not compile, so that the rest is still
 checked: `-DLUA_USE_JUMPTABLE=0` and `-DSQLITE_MEMORY_BARRIER=0`.
 
-## What the failures are (master after PR #85)
+## What the failures are (master after PR #90)
 
 - `sqlite`: `__sync_synchronize` is not a builtin; no `__sync_*` or
   `__atomic_*` one is.
-- `sqlite-no-barrier`: crashes on start. `sqlite3.c` has 2 MiB of code, and a
-  PC-relative literal load reaches 1 MiB: `encLDRlit` cuts the offset off
-  without a word.
+
+`sqlite-no-barrier` crashed on start until addresses stopped coming from a
+literal pool at the start of `.text`: `sqlite3.c` has 2 MiB of code and a
+PC-relative literal load reaches 1 MiB. It passes now.
 
 `lua` failed to compile until a `static` array of label addresses (`&&label`)
 was accepted; it passes now.
