@@ -13,6 +13,7 @@ import (
 var muslFPTests = []string{
 	"fp_compare",
 	"fp_flags",
+	"fp_classify",
 }
 
 func TestMuslFP(t *testing.T) {

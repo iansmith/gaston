@@ -105,29 +105,6 @@ func newSymTable() *symTable {
 	// __builtin_expect(expr, hint) — returns expr; used for branch prediction hints.
 	st.funcs["__builtin_expect"] = &FuncSig{Name: "__builtin_expect", ReturnType: TypeLong,
 		Params: []TypeKind{TypeLong, TypeLong}, ParamPointees: []*CType{nil, nil}}
-	// __builtin_signbit family — takes a floating-point arg, returns int.
-	// Marked IsExtern so libc can provide actual implementations.
-	for _, name := range []string{
-		"__builtin_signbit", "__builtin_signbitf", "__builtin_signbitl",
-	} {
-		st.funcs[name] = &FuncSig{
-			Name:          name,
-			IsExtern:      true,
-			ReturnType:    TypeInt,
-			Params:        []TypeKind{TypeDouble},
-			ParamPointees: []*CType{nil},
-		}
-	}
-	// __builtin_isnan / __builtin_isinf — floating-point classification,
-	// return int. Handled natively by irgen (no libc call).
-	for _, name := range []string{"__builtin_isnan", "__builtin_isinf"} {
-		st.funcs[name] = &FuncSig{
-			Name:          name,
-			ReturnType:    TypeInt,
-			Params:        []TypeKind{TypeDouble},
-			ParamPointees: []*CType{nil},
-		}
-	}
 	// __builtin_copysign(mag, sign) — returns a DOUBLE; without this
 	// registration the call was typed int and no FP conversions were emitted
 	// anywhere downstream (GAST-4).

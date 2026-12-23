@@ -1324,34 +1324,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 
 /* ── long double builtins: arithmetic uses double path (low 64 bits) ── */
 #define __builtin_copysignl(x,y)  __builtin_copysign((double)(x),(double)(y))
-#define __builtin_isnanl(x)       __builtin_isnan((double)(x))
-#define __builtin_isinfl(x)       __builtin_isinf((double)(x))
-#define __builtin_finitel(x)      (!__builtin_isnan((double)(x)) && !__builtin_isinf((double)(x)))
 #define __builtin_issignalingl(x) 0
-
-/* ── GCC signbit ─────────────────────────────────────────────────────── */
-/* copysign(1.0, x) < 0 iff sign bit is set (handles -0.0 correctly).   */
-#define __builtin_signbit(x)  (__builtin_copysign(1.0,(double)(x)) < 0.0)
-#define __builtin_signbitf(x) (__builtin_copysign(1.0,(double)(x)) < 0.0)
-#define __builtin_signbitl(x) (__builtin_copysign(1.0,(double)(x)) < 0.0)
-
-/* ── GCC floating-point classification predicates ───────────────────── */
-/* DBL_MIN = 2.2250738585072014e-308 is the smallest normal double.      */
-#define __builtin_isfinite(x) (!__builtin_isnan(x) && !__builtin_isinf(x))
-#define __builtin_iszero(x)   ((x) == 0.0)
-#define __builtin_issubnormal(x) \
-    (!__builtin_iszero(x) && __builtin_isfinite(x) && \
-     __builtin_copysign((double)(x),1.0) < 2.2250738585072014e-308)
-#define __builtin_isnormal(x) \
-    (__builtin_isfinite(x) && !__builtin_iszero(x) && \
-     __builtin_copysign((double)(x),1.0) >= 2.2250738585072014e-308)
-#define __builtin_isinf_sign(x) \
-    (__builtin_isinf(x) ? (__builtin_signbit(x) ? -1 : 1) : 0)
-#define __builtin_fpclassify(nan_,inf_,norm_,sub_,zero_,x) \
-    (__builtin_isnan(x) ? (nan_) : \
-     __builtin_isinf(x) ? (inf_) : \
-     __builtin_iszero(x) ? (zero_) : \
-     __builtin_isnormal(x) ? (norm_) : (sub_))
 
 #define __builtin_offsetof(type,member) ((size_t)(&((type*)0)->member))
 
