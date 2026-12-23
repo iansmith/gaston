@@ -78,6 +78,7 @@ func builtinSig(name, proto string) *FuncSig {
 func registerBuiltins(st *symTable) {
 	for name, proto := range map[string]string{
 		"trap": "v", "prefetch": "vp.", "return_address": "pi",
+		"expect_with_probability": "llld",
 		"parity": "ii", "parityl": "il", "parityll": "il",
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
@@ -351,4 +352,21 @@ func funcTypesCompatible(a, b *FuncType) bool {
 		}
 	}
 	return true
+}
+
+// evalBuiltin evaluates a call of a builtin that is a constant expression
+// when its arguments are.
+func (st *symTable) evalBuiltin(n *Node) (constVal, bool) {
+	name, ok := strings.CutPrefix(n.Name, builtinPrefix)
+	if !ok || len(n.Children) == 0 {
+		return constVal{}, false
+	}
+	switch name {
+	case "expect", "expect_with_probability":
+		// Whatever the hints are.
+		if v, ok := st.evalConst(n.Children[0]); ok && !v.isAddr() {
+			return v.convert(n.Children[0].Type, TypeLong)
+		}
+	}
+	return constVal{}, false
 }
