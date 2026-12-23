@@ -1,0 +1,16 @@
+bool char schar uchar short ushort
+int uint long ulong llong ullong
+float double ldouble other
+int long int int uint ulong
+int float uint long ulong long
+uint int ulong ulong long int
+int int double ldouble
+void* cchar* int* long* llong* int**
+char* int* int(*)[3] int(*)[4] cint* ulong*
+a* b* u* a* e* uchar*
+int(*)(int) int(*)(int) long(*)(long) void(*)(void) double* other
+cvoid* char* char* ulong* other
+a b u a other
+10 10
+1 2
+7 1 5

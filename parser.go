@@ -1783,7 +1783,7 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:377
 		{
-			yyVAL.node = yyDollar[1].tname.node(KindGenericAssoc)
+			yyVAL.node = yylex.(*lexer).assocType(yyDollar[1].tname).node(KindGenericAssoc)
 			yyVAL.node.Children = []*Node{yyDollar[3].node}
 			yyVAL.node.Pos = yyDollar[1].pos
 		}

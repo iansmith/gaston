@@ -374,7 +374,7 @@ block_item_list
 
 generic_assoc
 	: type_name ':' assign_expr
-		{ $$ = $1.node(KindGenericAssoc); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).assocType($1).node(KindGenericAssoc); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
 	| DEFAULT ':' assign_expr
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGenericAssoc, Name: "default", Children: []*Node{$3}} }
 	;

@@ -137,3 +137,34 @@ func TestTagKinds(t *testing.T) {
 		{always, "i = sizeof(enum k { K }) + sizeof(enum k { L });", false},
 	})
 }
+
+// TestGenericAssociations: the types of a generic selection are complete
+// object types, no two of them compatible, and one of them or "default"
+// matches (C11 6.5.1.1p2).
+func TestGenericAssociations(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "i = _Generic(i, int: 1, const int: 2, long: 3, long long: 4, unsigned: 5, char: 6, signed char: 7, unsigned char: 8);", false},
+		{ok, "i = _Generic(ip, int *: 1, const int *: 2, int *const: 3, void *: 4, int (*)[3]: 5, int (*)(int): 6, default: 7);", false},
+		{ok, "i = _Generic(sp, struct s *: 1, struct t *: 2, union u *: 3) + _Generic(e, enum e: 1, enum e2: 2, int: 3);", false},
+		{ok, "i = _Generic(a3, int *: 1) + _Generic(f1, int (*)(int): 1) + _Generic(ci, int: 1) + _Generic(\"a\", char *: 1);", false},
+		{always, "i = _Generic(i, int: 1, int: 2);", false},
+		{always, "i = _Generic(i, int: 1, I: 2);", false},
+		{always, "i = _Generic(i, long: 1, int: 2, long: 3);", false},
+		{always, "i = _Generic(e, unsigned: 1, enum e: 2);", false},
+		{always, "i = _Generic(ip, int *: 1, I *: 2);", false},
+		{always, "i = _Generic(ap3, int (*)[3]: 1, int (*)[]: 2);", false},
+		{always, "i = _Generic(fp, int (*)(int): 1, F *: 2);", false},
+		{always, "i = _Generic(i, default: 1, default: 2);", false},
+		{always, "i = _Generic(i, int: 1, void: 2);", false},
+		{always, "i = _Generic(i, int: 1, struct undefined: 2);", false},
+		{always, "i = _Generic(i, int: 1, int[]: 2);", false},
+		{always, "i = _Generic(i, int: 1, int(void): 2);", false},
+		{always, "i = _Generic(i, int: 1, F: 2);", false},
+		{always, "i = _Generic(i, int: 1, int[i]: 2);", false},
+		{always, "i = _Generic(i, long: 1, char: 2);", false},
+		{always, "i = _Generic(ci, const int: 1);", false},
+		{always, "i = _Generic(a3, int[3]: 1);", false},
+		{always, "i = _Generic(lp, int *: 1, long long *: 2);", false},
+		{always, "i = _Generic(sp, struct t *: 1, union u *: 2);", false},
+	})
+}
