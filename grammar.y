@@ -42,6 +42,8 @@ import "fmt"
 %token ALIGNOF GENERIC
 %token STATIC_ASSERT
 %token ASM_KW
+// asm with an empty template, seen only in strict mode (see lexer.emptyAsm)
+%token EMPTY_ASM
 %token INLINE_KW
 %token <sval> TYPENAME
 
@@ -60,7 +62,8 @@ import "fmt"
 %type <nodes> fp_param_types fp_param_type_list
 %type <nodes> field
 %type <ival>  const_int_expr param_bound
-%type <nodes> generic_assoc_list
+%type <nodes> generic_assoc_list asm_operands asm_operand_list
+%type <node>  asm_stmt asm_operand
 %type <node>  generic_assoc
 %type <node>  param compound_stmt postfix_expr enum_member fp_param_type
 %type <nodes> designator_list block_item_list
@@ -126,6 +129,8 @@ declaration
 	/* GCC global inline assembly: __asm(...); or bare __asm__; — parse and discard */
 	| ASM_KW '(' args ')' ';'  { $$ = nil }
 	| ASM_KW ';'               { $$ = nil }
+	/* Strict mode: a file-scope asm of nothing emits nothing. */
+	| EMPTY_ASM '(' STRING_LIT ')' ';'  { $$ = nil }
 	| STATIC_ASSERT '(' const_int_expr ',' STRING_LIT ')' ';'
 		{
 			if $3 == 0 {
@@ -684,6 +689,49 @@ unlabeled_statement
 	| break_stmt      { $$ = $1 }
 	| continue_stmt   { $$ = $1 }
 	| goto_stmt       { $$ = $1 }
+	| asm_stmt        { $$ = $1 }
+	;
+
+/* ── GCC asm statement with an empty template (strict mode) ──
+   There is no code to emit; what is left is the evaluation of the operands. */
+asm_stmt
+	: EMPTY_ASM '(' STRING_LIT ')' ';'
+		{ $$ = &Node{Kind: KindCompound} }
+	| EMPTY_ASM '(' STRING_LIT ':' asm_operands ')' ';'
+		{ $$ = emptyAsmNode(yylex.(*lexer), $5, nil) }
+	| EMPTY_ASM '(' STRING_LIT ':' asm_operands ':' asm_operands ')' ';'
+		{ $$ = emptyAsmNode(yylex.(*lexer), $5, $7) }
+	| EMPTY_ASM '(' STRING_LIT ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'
+		{ $$ = emptyAsmNode(yylex.(*lexer), $5, $7) }
+	;
+
+asm_operands
+	: asm_operand_list { $$ = $1 }
+	| /* empty */      { $$ = nil }
+	;
+
+asm_operand_list
+	: asm_operand
+		{ $$ = []*Node{$1} }
+	| asm_operand_list ',' asm_operand
+		{ $$ = append($1, $3) }
+	;
+
+asm_operand
+	: STRING_LIT '(' comma_expr ')'
+		{ $$ = &Node{Kind: KindExprStmt, Name: $1, Children: []*Node{$3}} }
+	| '[' ID ']' STRING_LIT '(' comma_expr ')'
+		{ $$ = &Node{Kind: KindExprStmt, Name: $4, Children: []*Node{$6}} }
+	;
+
+asm_clobbers
+	: asm_clobber_list
+	| /* empty */
+	;
+
+asm_clobber_list
+	: STRING_LIT                      {}
+	| asm_clobber_list ',' STRING_LIT {}
 	;
 
 expression_stmt

@@ -197,17 +197,34 @@ func (l *lexer) skipAsmBody() {
 	}
 }
 
+// asmIsStatement reports whether the asm keyword just scanned starts a statement
+// or a file-scope asm, rather than following the declarator it applies to.
+func (l *lexer) asmIsStatement() bool {
+	return l.prevTok != ID && l.prevTok != int(']') && !(l.prevTok == int(')') && len(l.scope.scopes) == 1)
+}
+
+// emptyAsm reports whether the asm whose keyword was just scanned has an empty
+// template. It looks ahead without consuming anything.
+func (l *lexer) emptyAsm() bool {
+	ahead := *l
+	var v yySymType
+	if ahead.lex(&v) != int('(') {
+		return false
+	}
+	return ahead.lex(&v) == STRING_LIT && v.sval == ""
+}
+
 // rejectAsm reports the asm construct whose keyword was just scanned and skips
 // it. gaston can honour none of them: it has no assembler, does not bind
 // variables to registers, and does not rename symbols.
 func (l *lexer) rejectAsm() {
 	switch {
+	case l.asmIsStatement():
+		l.Error("inline asm is not supported")
 	case l.sawRegister && l.prevTok == ID:
 		l.Error("register variable bound with __asm__ is not supported")
-	case l.prevTok == ID || l.prevTok == int(']') || (l.prevTok == int(')') && len(l.scope.scopes) == 1):
-		l.Error("asm label on a declaration is not supported")
 	default:
-		l.Error("inline asm is not supported")
+		l.Error("asm label on a declaration is not supported")
 	}
 	l.skipAsmBody()
 }
@@ -389,6 +406,10 @@ func (l *lexer) scanTok(lval *yySymType) int {
 	// with colons that break the normal grammar). Queue '(' ')' so the
 	// grammar rule ASM_KW '(' args ')' ';' still matches with empty args.
 	if tok == ASM_KW && l.strictAsm {
+		if l.asmIsStatement() && l.emptyAsm() {
+			l.prevTok = EMPTY_ASM
+			return EMPTY_ASM
+		}
 		l.rejectAsm()
 		return l.scanTok(lval)
 	}

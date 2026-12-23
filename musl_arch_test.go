@@ -18,8 +18,9 @@ func compileMuslArch(t *testing.T, name string, includes ...string) string {
 	t.Helper()
 	obj := filepath.Join(t.TempDir(), name+".o")
 	includes = append([]string{muslArchOverlay, "testdata/musl_arch"}, includes...)
-	if err := compileObjPath("testdata/musl_arch/"+name+".c", obj, includes); err != nil {
-		t.Fatal(err)
+	unit := muslUnit{src: "testdata/musl_arch/" + name + ".c"}
+	if class := compileUnit(unit, sweepOptions{includes: includes, strictAsm: true}, obj); class != "" {
+		t.Fatal(class)
 	}
 	return obj
 }
@@ -76,6 +77,7 @@ func TestMuslArchRun(t *testing.T) {
 		{"float_params", 0},
 		{"weak_undef", 0},
 		{"unused_extern", 0},
+		{"empty_asm", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			bin := linkMuslArch(t, compileMuslArch(t, tt.name))

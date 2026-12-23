@@ -58,7 +58,7 @@ func bucketClass(stage, msg string) string {
 // class of the first failure. Panics anywhere in the pipeline are recovered
 // and bucketed.
 func compileOneForBucket(srcPath string, includes []string, defines []string) string {
-	return compileUnitForBucket(muslUnit{srcPath, defines}, includes, false)
+	return compileUnit(muslUnit{srcPath, defines}, sweepOptions{includes: includes}, "")
 }
 
 // muslUnit is one translation unit of a sweep.
@@ -67,8 +67,16 @@ type muslUnit struct {
 	defines []string
 }
 
-// compileUnitForBucket is compileOneForBucket with the -nostdinc switch.
-func compileUnitForBucket(unit muslUnit, includes []string, noStdInc bool) (class string) {
+// sweepOptions are the command-line settings common to all units of a sweep.
+type sweepOptions struct {
+	includes  []string
+	noStdInc  bool // -nostdinc
+	strictAsm bool // -strict-asm
+}
+
+// compileUnit is compileOneForBucket with the sweep's settings. It writes the
+// object to outPath unless that is empty.
+func compileUnit(unit muslUnit, opts sweepOptions, outPath string) (class string) {
 	srcPath := unit.src
 	defer func() {
 		if r := recover(); r != nil {
@@ -80,12 +88,16 @@ func compileUnitForBucket(unit muslUnit, includes []string, noStdInc bool) (clas
 	if err != nil {
 		return bucketClass("read", err.Error())
 	}
-	pp := newPreprocessorStdInc(includes, unit.defines, noStdInc)
+	pp := newPreprocessorStdInc(opts.includes, unit.defines, opts.noStdInc)
+	if opts.strictAsm {
+		pp.enableStrictAsm()
+	}
 	src, err := pp.Preprocess(string(raw), srcPath)
 	if err != nil {
 		return bucketClass("preprocess", err.Error())
 	}
 	lex := newLexer(src, srcPath)
+	lex.strictAsm = opts.strictAsm
 	yyParse(lex)
 	if lex.errors > 0 {
 		return bucketClass("parse", lex.firstError)
@@ -97,8 +109,14 @@ func compileUnitForBucket(unit muslUnit, includes []string, noStdInc bool) (clas
 		return bucketClass("semcheck", err.Error())
 	}
 	irp := genIR(lex.result)
-	if _, err := genObjectBytes(irp); err != nil {
+	obj, err := genObjectBytes(irp)
+	if err != nil {
 		return bucketClass("objgen", err.Error())
+	}
+	if outPath != "" {
+		if err := os.WriteFile(outPath, obj, 0o644); err != nil {
+			return bucketClass("write", err.Error())
+		}
 	}
 	return ""
 }
@@ -113,16 +131,16 @@ func muslCompileBaseline(srcRoot string, includes []string, defines []string) *m
 		}
 		return nil
 	})
-	return muslCompileUnits(units, includes, false)
+	return muslCompileUnits(units, sweepOptions{includes: includes})
 }
 
 // muslCompileUnits compiles each unit, recovering from per-file panics, and
 // returns the bucketed report.
-func muslCompileUnits(units []muslUnit, includes []string, noStdInc bool) *muslBucketReport {
+func muslCompileUnits(units []muslUnit, opts sweepOptions) *muslBucketReport {
 	rep := &muslBucketReport{Bucket: map[string][]string{}}
 	for _, u := range units {
 		rep.Total++
-		if class := compileUnitForBucket(u, includes, noStdInc); class != "" {
+		if class := compileUnit(u, opts, ""); class != "" {
 			rep.Bucket[class] = append(rep.Bucket[class], u.src)
 		} else {
 			rep.Passed++
