@@ -41,7 +41,6 @@ The 36 tests that link wrongly or fail at run time, by what was checked:
 | tests | root cause | area |
 |--:|---|---|
 | 2 | `link_error`, which needs optimisation gcc does at `-O0` | builtins |
-| 2 | `printf-2`, `user-printf`: `fclose(stdout)` crashes; picolibc's `__bufio_close` ends in `free(f)` and the standard streams are static | library (picolibc) |
 | 2 | `101_cleanup`, `108_constructor`: the attributes are ignored | attributes |
 | 2 | `bitfld-3`, `bitfld-5` | bit-fields |
 | 3 | `122_vla_reuse`, `79_vla_continue`, `vla-dealloc-1`: VLA storage not released on `goto` or `continue` | statements |
@@ -184,5 +183,5 @@ Linker, seen only with gcc-built objects: in a non-`-musl` link an
 `R_AARCH64_JUMP26` relocation is left unpatched with no error, so the branch
 loops on itself (`linker.go`, the `default:` case of the `.rela.text` switch).
 
-`fclose(stdout)` segfaults (see above). Files opened with `fopen` are flushed
-only by `fclose` or `fflush`: tinystdio keeps no list for `exit` to walk.
+`fclose` of a standard stream flushes it and leaves its descriptor (0 to 2)
+open.
