@@ -27,6 +27,7 @@ var muslDeclRunTests = []string{
 	"attr_typedef_align",
 	"typeof_sizeof",
 	"decl_merge",
+	"storage_register",
 	"decl_bound",
 	"decl_inline",
 	"enum_type",

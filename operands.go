@@ -41,6 +41,8 @@ func (st *symTable) checkAddressable(n *Node, errs *[]string) {
 		*errs = append(*errs, "lvalue required as unary & operand")
 	case n.Kind == KindFieldAccess && n.BitWidth > 0:
 		*errs = append(*errs, fmt.Sprintf("cannot take the address of bit-field '%s'", n.Name))
+	case st.registerVar(n) != "":
+		*errs = append(*errs, fmt.Sprintf("address of register variable '%s' requested", st.registerVar(n)))
 	}
 }
 

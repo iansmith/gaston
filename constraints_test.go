@@ -58,3 +58,56 @@ func TestCastTypes(t *testing.T) {
 		{always, "(F)f1;", false},
 	})
 }
+
+// TestStorageClasses: C11 6.7.1p2, 6.7.5p3, 6.8.5p3, 6.9p2, 6.9.1p4.
+func TestStorageClasses(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "register int x = 1; auto int y = 2; static int z; extern int w; typedef int T; extern int g(void); int h(void);", false},
+		{ok, "for (register int k = 0; k < 2; k++) { static int n; n++; } for (auto int k = 0, m = 1; k < m; k++) ;", false},
+		{ok, "_Alignas(8) auto int x; _Alignas(8) static int y;", false},
+		{ok, "int g(register int x); extern int y = 1; static int h(void); extern int h(void); static inline int k(void) { return 0; }", true},
+		{always, "static extern int x;", true},
+		{always, "typedef static int x;", true},
+		{always, "static static int x;", true},
+		{always, "typedef register int T;", false},
+		{always, "register static int x;", false},
+		{always, "register int x;", true},
+		{always, "auto int x;", true},
+		{always, "register int g(void);", true},
+		{always, "register int g(void) { return 0; }", true},
+		{ifPedantic, "auto int g(void) { return 0; }", true},
+		{always, "static int g(void);", false},
+		{always, "register int g(void);", false},
+		{always, "auto int g(void);", false},
+		{always, "extern int x = 1;", false},
+		{always, "_Alignas(8) register int x;", false},
+		{always, "for (static int k = 0;;) ;", false},
+		{always, "for (extern int k;;) ;", false},
+		{always, "for (int g(void);;) ;", false},
+		{always, "for (typedef int T;;) ;", false},
+		{always, "int g(auto int x);", true},
+		{always, "int g(static int x);", true},
+		{always, "struct r { register int a; };", true},
+		{always, "struct r { auto int a; };", true},
+		{always, "i = sizeof(register int);", false},
+		{ifPedantic, "inline int x;", true},
+		{ifPedantic, "inline int x;", false},
+		{ifPedantic, "typedef inline int T;", true},
+	})
+}
+
+// TestRegisterAddress: a register variable has no address (C11 6.5.3.2p1).
+func TestRegisterAddress(t *testing.T) {
+	const decls = "register int x = 1, y[3], *q = &i; register struct { int a, b[2]; } r, *rp = 0; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "ip = &*q; ip = &q[1]; ip = &rp->a; ip = &rp->b[1]; r.a = x; i = sizeof y + sizeof r; { int x; ip = &x; }", false},
+		{ok, "int g(register int *p) { return &*p == &p[1]; }", true},
+		{always, decls + "ip = &x;", false},
+		{always, decls + "ipp = &q;", false},
+		{always, decls + "ip = &y[1];", false},
+		{always, decls + "ip = &r.a;", false},
+		{always, decls + "ip = &r.b[1];", false},
+		{always, decls + "{ register int z; { int x; } ip = &z; }", false},
+		{always, "int g(register int p) { return &p != 0; }", true},
+	})
+}

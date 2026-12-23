@@ -49,6 +49,7 @@ type symEntry struct {
 	isDefined bool // true for a global that a declaration so far has initialized
 	isConst   bool
 	isThread  bool // thread-local: the address is not a constant
+	register  bool // declared "register": it has no address
 	constVal  int
 }
 
@@ -253,7 +254,7 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 	if _, ok := st.locals[n.Name]; ok {
 		// Allow re-declaration in inner blocks (C99 block scope); just update the entry.
 	}
-	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam,
+	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam, register: n.IsRegister,
 		ct: typeOf(n)}
 	st.locals[n.Name] = e
 	return nil

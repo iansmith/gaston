@@ -210,6 +210,8 @@ var keywords = map[string]int{
 	"__restrict__":     CONST,
 	"char":             CHAR,
 	"extern":           EXTERN,
+	"register":         REGISTER,
+	"auto":             AUTO,
 	"long":             LONG,
 	"unsigned":         UNSIGNED,
 	"short":            SHORT,
@@ -260,8 +262,6 @@ var qualifierWords = map[string]qualifiers{
 
 // skipWords lists storage-class and function-specifier keywords that the lexer silently drops.
 var skipWords = map[string]bool{
-	// Standard qualifiers / storage classes
-	"register": true,
 	// C11 function specifiers
 	"_Noreturn": true,
 	"noreturn":  true,
@@ -532,9 +532,6 @@ scan:
 		}
 		// Silently skip some storage-class and function specifiers.
 		if skipWords[word] {
-			if word == "register" {
-				l.sawRegister = true
-			}
 			return l.lex(lval) // re-enter to skip whitespace and get next token
 		}
 		if complexWords[word] {
@@ -558,6 +555,7 @@ scan:
 			return toks[0]
 		}
 		if tok, ok := keywords[word]; ok {
+			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])
 			return tok
 		}

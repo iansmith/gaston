@@ -47,7 +47,7 @@ package main
 %token ALIGNOF GENERIC
 %token STATIC_ASSERT
 %token ASM_KW
-%token INLINE_KW
+%token INLINE_KW REGISTER AUTO
 %token <sval> TYPENAME
 
 // Multi-character operators
@@ -177,9 +177,11 @@ specifier_list
 	;
 
 specifier
-	: TYPEDEF             { $$ = func(ds *DeclSpec) { ds.IsTypedef = true } }
-	| STATIC              { $$ = func(ds *DeclSpec) { ds.IsStatic = true } }
-	| EXTERN              { $$ = func(ds *DeclSpec) { ds.IsExtern = true } }
+	: TYPEDEF             { $$ = storageSpecifier(TYPEDEF) }
+	| STATIC              { $$ = storageSpecifier(STATIC) }
+	| EXTERN              { $$ = storageSpecifier(EXTERN) }
+	| REGISTER            { $$ = storageSpecifier(REGISTER) }
+	| AUTO                { $$ = storageSpecifier(AUTO) }
 	| INLINE_KW           { $$ = func(ds *DeclSpec) { ds.IsInline = true } }
 	| CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
 	| ALIGNAS '(' const_int_expr ')'

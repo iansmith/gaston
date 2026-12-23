@@ -152,7 +152,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		return tok
 	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128:
 		t.afterType = true
-	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF:
+	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF, REGISTER, AUTO:
 		t.afterType = afterType
 	case '*':
 		t.afterType, t.declarator = afterType, declarator
