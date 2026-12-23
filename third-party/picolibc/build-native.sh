@@ -64,6 +64,8 @@ for dir in tinystdio string ctype search misc argz stdlib locale posix signal ti
     cp -r "$SRC/newlib/libc/$dir" "$WS/picolibc/libc/"
 done
 cp -r "$SRC/newlib/libm/math" "$SRC/newlib/libm/common" "$WS/libm/"
+mkdir "$WS/libm/ld"
+cp "$SRC"/newlib/libm/ld/math_*.h "$SRC"/newlib/libm/ld/math_errl_*.c "$WS/libm/ld/"
 rm -rf "$WS/src"
 
 # Patch paths have prefix picolibc-pristine/cmd/gaston/ — strip 3 levels.
