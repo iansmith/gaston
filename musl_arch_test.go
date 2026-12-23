@@ -19,7 +19,7 @@ func compileMuslArch(t *testing.T, name string, includes ...string) string {
 	obj := filepath.Join(t.TempDir(), name+".o")
 	includes = append([]string{muslArchOverlay, "testdata/musl_arch"}, includes...)
 	unit := muslUnit{src: "testdata/musl_arch/" + name + ".c"}
-	if class := compileUnit(unit, sweepOptions{includes: includes, strictAsm: true}, obj); class != "" {
+	if class := compileUnit(unit, sweepOptions{includes: includes}, obj); class != "" {
 		t.Fatal(class)
 	}
 	return obj
@@ -105,7 +105,7 @@ max_align_t object;
 	}
 	defer func(old bool) { useLongDouble64 = old }(useLongDouble64)
 	useLongDouble64 = true
-	opts := sweepOptions{includes: []string{"third-party/musl/overlay/generated"}, noStdInc: true, strictAsm: true}
+	opts := sweepOptions{includes: []string{"third-party/musl/overlay/generated"}, noStdInc: true}
 	if errs := compileUnit(muslUnit{src: src}, opts, filepath.Join(t.TempDir(), "max_align.o")); errs != "" {
 		t.Error(errs)
 	}

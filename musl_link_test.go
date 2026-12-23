@@ -24,7 +24,7 @@ func compileSources(t *testing.T, sources ...string) []string {
 			t.Fatal(err)
 		}
 		obj := filepath.Join(dir, sources[i]+".o")
-		opts := sweepOptions{includes: []string{muslArchOverlay, "testdata/musl_arch"}, strictAsm: true}
+		opts := sweepOptions{includes: []string{muslArchOverlay, "testdata/musl_arch"}}
 		if class := compileUnit(muslUnit{src: src}, opts, obj); class != "" {
 			t.Fatalf("%s: %s", sources[i], class)
 		}

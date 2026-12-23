@@ -6,13 +6,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// parseStrict preprocesses and parses testdata/strict_asm/<name>.c and returns
+// parseAsm preprocesses and parses testdata/strict_asm/<name>.c and returns
 // the diagnostics as "file:line: message", without the source context.
-func parseStrict(t *testing.T, name string, strict bool) []string {
+func parseAsm(t *testing.T, name string) []string {
 	t.Helper()
 	path := "testdata/strict_asm/" + name + ".c"
 	raw, err := os.ReadFile(path)
@@ -28,12 +29,9 @@ func parseStrict(t *testing.T, name string, strict bool) []string {
 	defer func() { os.Stderr = saved }()
 
 	pp := newPreprocessor(nil, nil)
-	if strict {
-		pp.enableStrictAsm()
-	}
+	pp.lineMarkers = true
 	src, ppErr := pp.Preprocess(string(raw), path)
 	lex := newLexer(src, path)
-	lex.strictAsm = strict
 	yyParse(lex)
 	w.Close()
 	out, _ := io.ReadAll(r)
@@ -54,48 +52,54 @@ func parseStrict(t *testing.T, name string, strict bool) []string {
 	return diags
 }
 
-// TestStrictAsm: strict mode reports every asm construct once, at its own file
-// and line, and nothing else; the default mode still discards what it did.
+// TestStrictAsm: every asm construct that is not implemented is reported once,
+// at its own file and line, and nothing else is.
 func TestStrictAsm(t *testing.T) {
 	const (
 		dir      = "testdata/strict_asm/"
 		inline   = "inline asm is not supported"
 		register = "register variable bound with __asm__ is not supported"
-		label    = "asm label on a declaration is not supported"
 	)
 	for _, tt := range []struct {
 		name string
 		want []string
 	}{
 		{"ok", nil},
-		{"statement", []string{dir + "statement.c:6: " + inline, dir + "statement.c:10: " + inline}},
+		{"statement", []string{dir + "statement.c:6: " + inline, dir + "statement.c:10: " + inline, dir + "statement.c:11: " + inline}},
 		{"header", []string{dir + "in_header.h:6: " + inline, dir + "header.c:3: " + inline}},
 		{"file_scope", []string{dir + "file_scope.c:1: " + inline}},
 		{"empty_template", nil},
 		{"empty_template_out", []string{
+			dir + `empty_template_out.c:4: asm input constraint "1" matches no write-only output operand`,
 			dir + `empty_template_out.c:4: inline asm with an empty template leaves output operand "=r" undefined`,
 			dir + `empty_template_out.c:5: inline asm with an empty template leaves output operand "=&r" undefined`,
-			dir + "empty_template_out.c:6: asm output operand is not an lvalue",
-			dir + `empty_template_out.c:7: asm input operand has output constraint "=r"`}},
+			dir + `empty_template_out.c:6: asm output operand is not an lvalue`,
+			dir + `empty_template_out.c:7: asm input operand has output constraint "=r"`,
+			dir + `empty_template_out.c:8: asm input constraint "[z]" matches no write-only output operand`,
+			dir + `empty_template_out.c:8: inline asm with an empty template leaves output operand "=r" undefined`,
+			dir + `empty_template_out.c:9: asm input constraint "0" matches no write-only output operand`,
+			dir + `empty_template_out.c:10: asm output operand 0 is matched by two inputs`,
+			dir + `empty_template_out.c:11: asm goto is not supported`}},
 		{"bare", []string{dir + "bare.c:3: " + inline}},
 		{"register_var", []string{dir + "register_var.c:3: " + register, dir + "register_var.c:4: " + register}},
-		{"label", []string{dir + "label.c:1: " + label, dir + "label.c:2: " + label, dir + "label.c:3: " + label}},
+		{"label", []string{
+			dir + "label.c:3: asm label on 'x', which is not a global symbol, is not supported",
+			dir + "label.c:4: asm label on 'y', which is not a global symbol, is not supported",
+			dir + "label.c:8: 'g' has two different asm labels",
+			dir + "label.c:9: asm label of 'h' is empty",
+			dir + "label.c:10: asm label on typedef 't'"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseStrict(t, tt.name, true)
+			got := parseAsm(t, tt.name)
 			if strings.Join(got, "\n") != strings.Join(tt.want, "\n") {
-				t.Errorf("strict:\n  got  %q\n  want %q", got, tt.want)
-			}
-			if got := parseStrict(t, tt.name, false); len(got) != 0 {
-				t.Errorf("default mode: unexpected diagnostics %q", got)
+				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 		})
 	}
 }
 
-// TestStrictAsmFlag drives the switch through the command line, in both the
-// compile-only and the compile-and-link paths.
-func TestStrictAsmFlag(t *testing.T) {
+// TestStrictAsmCommand: no compile discards asm, whatever the switches.
+func TestStrictAsmCommand(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "gaston")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
@@ -103,8 +107,9 @@ func TestStrictAsmFlag(t *testing.T) {
 	}
 	src, obj := "testdata/strict_asm/header.c", filepath.Join(dir, "h.o")
 	for _, args := range [][]string{
-		{"-strict-asm", "-c", "-o", obj, src},
-		{"-strict-asm", "-musl", "-o", filepath.Join(dir, "h"), src},
+		{"-c", "-o", obj, src},
+		{"-o", filepath.Join(dir, "h"), src},
+		{"-musl", "-o", filepath.Join(dir, "h"), src},
 	} {
 		out, err := exec.Command(bin, args...).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "testdata/strict_asm/in_header.h:6: ") {
@@ -113,9 +118,6 @@ func TestStrictAsmFlag(t *testing.T) {
 	}
 	if _, err := os.Stat(obj); err == nil {
 		t.Error("an object was written despite the error")
-	}
-	if out, err := exec.Command(bin, "-c", "-o", obj, src).CombinedOutput(); err != nil {
-		t.Errorf("default mode: %v\n%s", err, out)
 	}
 }
 
@@ -128,7 +130,7 @@ func TestStrictAsmIncludedStrings(t *testing.T) {
 		t.Fatal(err)
 	}
 	pp := newPreprocessor(nil, nil)
-	pp.enableStrictAsm()
+	pp.lineMarkers = true
 	src, err := pp.Preprocess(string(raw), path)
 	if err != nil {
 		t.Fatal(err)
@@ -152,8 +154,49 @@ func TestStrictAsmIncludedStrings(t *testing.T) {
 // through the semantic checks.
 func TestStrictAsmOperandsChecked(t *testing.T) {
 	unit := muslUnit{src: "testdata/strict_asm/empty_template_bad.c"}
-	class := compileUnit(unit, sweepOptions{strictAsm: true}, "")
+	class := compileUnit(unit, sweepOptions{}, "")
 	if !strings.Contains(class, "semcheck") {
 		t.Errorf("got %q, want a semcheck failure", class)
+	}
+}
+
+// TestAsmLabelSymbols: the symbol table has the names that asm labels give, with
+// the binding and visibility of the declarations, as gcc's does.
+func TestAsmLabelSymbols(t *testing.T) {
+	const src = "testdata/strict_asm/label_symbols.c"
+	want := []string{
+		"alias_symbol STB_WEAK STV_DEFAULT defined",
+		"array_symbol STB_GLOBAL STV_DEFAULT defined",
+		"called_symbol STB_GLOBAL STV_DEFAULT undefined",
+		"common_symbol STB_GLOBAL STV_DEFAULT defined",
+		"data_symbol STB_GLOBAL STV_DEFAULT defined",
+		"extern_symbol STB_GLOBAL STV_DEFAULT undefined",
+		"func_symbol STB_GLOBAL STV_DEFAULT defined",
+		"hidden_symbol STB_GLOBAL STV_HIDDEN defined",
+		"in_block_symbol STB_GLOBAL STV_DEFAULT undefined",
+		"in_table_symbol STB_GLOBAL STV_DEFAULT undefined",
+		"plain STB_GLOBAL STV_DEFAULT defined",
+		"swap_a STB_GLOBAL STV_DEFAULT defined",
+		"swap_b STB_WEAK STV_DEFAULT defined",
+		"table STB_GLOBAL STV_DEFAULT defined",
+		"weak_def_symbol STB_WEAK STV_DEFAULT defined",
+		"weak_undef_symbol STB_WEAK STV_DEFAULT undefined",
+	}
+	dir := t.TempDir()
+	obj := filepath.Join(dir, "gaston.o")
+	if err := compileObjPath(src, obj, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := symbolAttrs(t, obj); !slices.Equal(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if gcc, err := exec.LookPath("gcc"); err == nil {
+		ref := filepath.Join(dir, "gcc.o")
+		if out, err := exec.Command(gcc, "-w", "-O0", "-c", "-o", ref, src).CombinedOutput(); err != nil {
+			t.Fatalf("gcc: %v\n%s", err, out)
+		}
+		if got := symbolAttrs(t, ref); !slices.Equal(got, want) {
+			t.Errorf("gcc disagrees with the reference list:\n%s", strings.Join(got, "\n"))
+		}
 	}
 }

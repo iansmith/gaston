@@ -1,0 +1,269 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// asm.go — GCC asm. gaston has no assembler, so only what needs none is
+// implemented; everything else is an error and never discarded:
+//
+//   - A statement with an empty template has no instructions. Its operands are
+//     evaluated, and an output tied to an input by a matching constraint
+//     receives the value of the input.
+//   - A label on a declaration, int f(void) asm("g"), renames the symbol.
+//
+// An asm statement is also a barrier to the optimizer. gaston needs nothing for
+// that: it evaluates every expression and performs every load and store in
+// program order.
+
+// asmTemplate checks the template of an asm that the parser has just read, and
+// skips the rest of an asm that cannot be compiled, up to its ')'.
+func (l *lexer) asmTemplate(template string, isGoto bool) {
+	msg := "inline asm is not supported"
+	switch {
+	case isGoto:
+		msg = "asm goto is not supported"
+	case template == "":
+		return
+	}
+	line := l.line
+	l.line = l.asmLine // where the statement starts
+	l.Error(msg)
+	l.line = line
+	depth := 0
+	for l.pos < len(l.src) {
+		switch c := l.src[l.pos]; c {
+		case '(':
+			depth++
+		case ')':
+			if depth == 0 {
+				return
+			}
+			depth--
+		case '\n':
+			l.line++
+		case '"', '\'':
+			for l.pos++; l.pos < len(l.src) && l.src[l.pos] != c && l.src[l.pos] != '\n'; l.pos++ {
+				if l.src[l.pos] == '\\' {
+					l.pos++
+				}
+			}
+			if l.pos < len(l.src) && l.src[l.pos] == '\n' {
+				continue // unterminated: count the line
+			}
+		}
+		l.pos++
+	}
+}
+
+// asmOperand is a parsed operand: Name is the constraint, Op the symbolic name.
+func asmOperand(name, constraint string, e *Node) *Node {
+	return &Node{Kind: KindExprStmt, Name: constraint, Op: name, Children: []*Node{e}}
+}
+
+// matchedOutput returns the index of the output that an input constraint such
+// as "0" or "[name]" ties the input to, and false if it does not match any.
+func (l *lexer) matchedOutput(constraint string, outputs []*Node) (int, bool) {
+	c := strings.TrimLeft(constraint, "%")
+	index := -1
+	if name, ok := strings.CutPrefix(c, "["); ok {
+		name = strings.TrimSuffix(name, "]")
+		for i, o := range outputs {
+			if o.Op == name {
+				index = i
+			}
+		}
+	} else if n, err := strconv.ParseUint(c, 10, 16); err == nil {
+		index = int(n)
+	} else {
+		return 0, false
+	}
+	if index < 0 || index >= len(outputs) || !strings.HasPrefix(outputs[index].Name, "=") {
+		l.Error("asm input constraint \"" + constraint + "\" matches no write-only output operand")
+		return 0, false
+	}
+	return index, true
+}
+
+// emptyAsmNode lowers an asm statement whose template is empty. A read-write
+// operand and one in memory keep their value. A write-only register operand
+// that no input is tied to would be left undefined and is an error.
+func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
+	stmt := &Node{Kind: KindCompound}
+	tied := make(map[int]*Node) // input by index of the output
+	for _, in := range inputs {
+		if strings.ContainsAny(in.Name, "+=") {
+			l.Error("asm input operand has output constraint \"" + in.Name + "\"")
+		} else if i, ok := l.matchedOutput(in.Name, outputs); !ok {
+			stmt.Children = append(stmt.Children, in)
+		} else if tied[i] != nil {
+			l.Error(fmt.Sprintf("asm output operand %d is matched by two inputs", i))
+		} else {
+			tied[i] = in.Children[0]
+		}
+	}
+	ties := &Node{Kind: KindAsmTies}
+	for i, out := range outputs {
+		kind := strings.TrimLeft(out.Name, "=&")
+		switch {
+		case !isLvalueForm(out.Children[0]):
+			l.Error("asm output operand is not an lvalue")
+		case tied[i] != nil:
+			ties.Children = append(ties.Children, out.Children[0], tied[i])
+		case strings.HasPrefix(out.Name, "+"), kind != "" && strings.Trim(kind, "moVQ") == "":
+			stmt.Children = append(stmt.Children, out)
+		default:
+			l.Error("inline asm with an empty template leaves output operand \"" + out.Name + "\" undefined")
+		}
+	}
+	if len(ties.Children) > 0 {
+		stmt.Children = append(stmt.Children, ties)
+	}
+	return stmt
+}
+
+// checkAsmTies checks the output and input pairs of a KindAsmTies. As in gcc,
+// integers and pointers of any size go together.
+func checkAsmTies(n *Node, st *symTable, errs *[]string) {
+	for i := 0; i < len(n.Children); i += 2 {
+		out, in := n.Children[i], n.Children[i+1]
+		checkExpr(in, st, errs)
+		checkExpr(out, st, errs)
+		isInt := func(t TypeKind) bool {
+			return !isFPType(t) && t != TypeStruct && t != TypeVoid
+		}
+		inType := decay(typeOf(in)).Kind
+		switch {
+		case isInt(out.Type) && out.Type != TypeIntArray && isInt(inType):
+		case out.Type == inType && isFPType(inType):
+		case out.Type == inType && inType == TypeStruct && out.StructTag == in.StructTag:
+		default:
+			*errs = append(*errs, "asm operands tied by a matching constraint have different kinds of types")
+		}
+	}
+}
+
+// genAsmTies assigns the inputs of a KindAsmTies to the outputs. All inputs are
+// read before the first output is written.
+func (g *irGen) genAsmTies(n *Node) {
+	vals := make([]IRAddr, len(n.Children)/2)
+	for i := range vals {
+		out, in := n.Children[2*i], n.Children[2*i+1]
+		vals[i] = g.genExprAs(in, out.Type)
+		switch {
+		case len(vals) == 1:
+		case out.Type == TypeStruct:
+			tmp := g.addLocal(fmt.Sprintf("__asm.%d", len(g.fn.Locals)), typeOf(out), 0)
+			vals[i] = g.storeLVal(lval{ct: typeOf(out), base: g.aggregatePtr(tmp)}, vals[i])
+		default:
+			vals[i] = g.snapshot(vals[i], out.Type)
+		}
+	}
+	for i, v := range vals {
+		g.storeLVal(g.genLVal(n.Children[2*i]), v)
+	}
+}
+
+// ── asm labels ────────────────────────────────────────────────────────────────
+
+// asmLabel is a label on a declarator.
+type asmLabel struct {
+	name     string
+	register bool // the declaration says "register": the label is a register
+}
+
+// applyAsmLabel records the symbol name that the declaration n was given.
+func (l *lexer) applyAsmLabel(n *Node, label *asmLabel) {
+	switch {
+	case label == nil:
+	case label.register && n.Kind == KindVarDecl:
+		l.Error("register variable bound with __asm__ is not supported")
+	case label.name == "":
+		l.Error(fmt.Sprintf("asm label of '%s' is empty", n.Name))
+	case n.Kind == KindVarDecl && !n.IsExtern && !l.atFileScope():
+		l.Error(fmt.Sprintf("asm label on '%s', which is not a global symbol, is not supported", n.Name))
+	case l.asmLabels[n.Name] != "" && l.asmLabels[n.Name] != label.name:
+		l.Error(fmt.Sprintf("'%s' has two different asm labels", n.Name))
+	default:
+		l.asmLabels[n.Name] = label.name
+	}
+}
+
+// renameSymbols gives the symbols with an asm label their real names. Globals
+// that then have the same name are one variable.
+func (p *IRProgram) renameSymbols(labels map[string]string) error {
+	if len(labels) == 0 {
+		return nil
+	}
+	rename := func(s *string) {
+		if to, ok := labels[*s]; ok {
+			*s = to
+		}
+	}
+	seen := make(map[string]*IRGlobal)
+	for i := range p.Globals {
+		gbl := &p.Globals[i]
+		rename(&gbl.Name)
+		for j := range gbl.InitRelocs {
+			rename(&gbl.InitRelocs[j].Label)
+		}
+		other := seen[gbl.Name]
+		seen[gbl.Name] = gbl
+		switch {
+		case other == nil:
+		case other.Type != gbl.Type || other.IsThread != gbl.IsThread:
+			return fmt.Errorf("asm label: '%s' names variables of different types", gbl.Name)
+		case !other.IsExtern && !gbl.IsExtern:
+			return fmt.Errorf("asm label: '%s' is defined twice", gbl.Name)
+		}
+	}
+	p.Globals = mergeGlobals(p.Globals)
+
+	defined := make(map[string]bool)
+	for _, fn := range p.Funcs {
+		rename(&fn.Name)
+		if defined[fn.Name] {
+			return fmt.Errorf("asm label: '%s' is defined twice", fn.Name)
+		}
+		defined[fn.Name] = true
+		for i := range fn.Quads {
+			q := &fn.Quads[i]
+			switch q.Op {
+			case IRCall, IREnter, IRFuncAddr:
+				rename(&q.Extra)
+			}
+			for _, a := range []*IRAddr{&q.Dst, &q.Src1, &q.Src2} {
+				if a.Kind == AddrGlobal {
+					rename(&a.Name)
+				}
+			}
+		}
+	}
+	for i := range p.Aliases {
+		rename(&p.Aliases[i].Name) // the target is a symbol name already
+	}
+	refs := make(map[string]bool)
+	var funcRefs []string
+	for _, name := range p.FuncRefs {
+		if rename(&name); !refs[name] {
+			refs[name] = true
+			funcRefs = append(funcRefs, name)
+		}
+	}
+	p.FuncRefs = funcRefs
+	attrs := make(map[string]*SymbolAttrs, len(p.SymAttrs))
+	for name, a := range p.SymAttrs {
+		if _, ok := labels[name]; !ok {
+			attrs[name] = a
+		}
+	}
+	for name, a := range p.SymAttrs {
+		if to, ok := labels[name]; ok {
+			attrs[to] = a
+		}
+	}
+	p.SymAttrs = attrs
+	return nil
+}

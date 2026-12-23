@@ -241,6 +241,17 @@ func filterArgs(args []string) (filtered []string, versionRequested bool, dumpMa
 }
 
 func main() {
+	defer func() {
+		if r := recover(); r != nil {
+			err, ok := r.(layoutError)
+			if !ok {
+				panic(r)
+			}
+			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			os.Exit(1)
+		}
+	}()
+
 	// Pre-filter os.Args to strip unknown flags before flag.Parse sees them.
 	filtered, versionRequested, dumpMacros, forceIncludes := filterArgs(os.Args[1:])
 
@@ -287,7 +298,6 @@ func main() {
 	arMode     := flag.Bool("ar", false, "archive mode: package .o files into a static library (.a)")
 	preprocOnly := flag.Bool("preprocess", false, "stop after preprocessing; write <base>.pre.c")
 	preprocStdout := flag.Bool("E", false, "preprocess to stdout (GCC-compatible)")
-	strictAsm := flag.Bool("strict-asm", false, "reject inline asm, asm labels and register-bound variables instead of discarding them")
 	muslMode := flag.Bool("musl", false, "link against musl: emit musl's _start shim and arch primitives instead of the picolibc runtime")
 	outFlag    := flag.String("o", "", "output file name (used with -c, -link, or -ar)")
 	noStdInc := flag.Bool("nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
@@ -325,7 +335,6 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  -o <file>         output file name\n")
 		fmt.Fprintf(os.Stderr, "  -mlong-double-64  make long double the same as double\n")
 		fmt.Fprintf(os.Stderr, "  -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)\n")
-		fmt.Fprintf(os.Stderr, "  -strict-asm       fail on asm in C source instead of discarding it\n")
 		fmt.Fprintf(os.Stderr, "  -musl             link for musl (_start shim and arch primitives, no picolibc runtime)\n")
 	}
 	flag.Parse()
@@ -356,9 +365,6 @@ func main() {
 
 	newPP := func() *preprocessor {
 		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), *noStdInc)
-		if *strictAsm {
-			pp.enableStrictAsm()
-		}
 		if !*preprocStdout && !*preprocOnly {
 			pp.lineMarkers = true // for the lexer's diagnostics
 		}
@@ -528,7 +534,6 @@ func main() {
 		}
 
 		lex := newLexer(src, infile)
-		lex.strictAsm = *strictAsm
 		yyParse(lex)
 		if lex.errors > 0 {
 			fmt.Fprintf(os.Stderr, "gaston: %d error(s), aborting\n", lex.errors)
@@ -610,7 +615,6 @@ func main() {
 				os.Exit(1)
 			}
 			lex := newLexer(src, arg)
-			lex.strictAsm = *strictAsm
 			yyParse(lex)
 			if lex.errors > 0 {
 				fmt.Fprintf(os.Stderr, "gaston: %d error(s) in %s\n", lex.errors, arg)

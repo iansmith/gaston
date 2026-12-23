@@ -33,7 +33,6 @@ type lexer struct {
 	prevTok2          int               // the token before prevTok
 	pendingToks       []int             // tokens queued for the next calls of Lex
 	pendingTokIvals   []int             // parallel ivals for pendingToks (0 for tokens without integer values)
-	strictAsm         bool              // reject asm instead of discarding it (pair with preprocessor.enableStrictAsm)
 	sawRegister       bool              // a "register" specifier appeared in the current declaration
 	frame             declFrame         // position in the current declaration (attrs.go)
 	frames            []declFrame       // enclosing declarations, one per open '{'
@@ -41,6 +40,8 @@ type lexer struct {
 	closedStruct      bool              // the last '}' closed a struct or union body
 	symAttrs          map[string]*SymbolAttrs
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
+	asmLine           int               // line of the last asm keyword
+	asmLabels         map[string]string // symbol name of each declaration with an asm label
 	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
 	outerPending      [][]*Node // the same for the statements around each open block
@@ -62,6 +63,7 @@ func newLexer(src, file string) *lexer {
 		fileTypedefs:  make(map[string]*CType),
 		symAttrs:      make(map[string]*SymbolAttrs),
 		linkage:       make(map[string]*linkage),
+		asmLabels:     make(map[string]string),
 	}
 	// _Bool needs no keyword of its own: it is a type name like any other.
 	l.typedefs["_Bool"] = leafCType(TypeBool)
@@ -140,111 +142,6 @@ func (l *lexer) nextAnon() string {
 	name := fmt.Sprintf("__anon_%d", l.anonCount)
 	l.anonCount++
 	return name
-}
-
-// skipAsmBody skips the optional 'volatile' keyword and the entire
-// parenthesised body of an asm statement.  The position should be
-// right after the ASM_KW token.  On return the position is just past
-// the closing ')'.
-func (l *lexer) skipAsmBody() {
-	// Skip whitespace/newlines.
-	for l.pos < len(l.src) && (l.src[l.pos] == ' ' || l.src[l.pos] == '\t' || l.src[l.pos] == '\n' || l.src[l.pos] == '\r') {
-		if l.src[l.pos] == '\n' {
-			l.line++
-		}
-		l.pos++
-	}
-	// Skip optional 'volatile' / '__volatile__'.
-	for _, kw := range []string{"volatile", "__volatile__"} {
-		if l.pos+len(kw) <= len(l.src) && l.src[l.pos:l.pos+len(kw)] == kw {
-			next := l.pos + len(kw)
-			if next >= len(l.src) || !(isLetter(l.src[next]) || isDigit(l.src[next])) {
-				l.pos = next
-				break
-			}
-		}
-	}
-	// If the next non-whitespace character is not '(', this is a bare
-	// __asm__; or __asm__ __volatile__; with no body — skip nothing so the
-	// ';' remains in the input for the grammar rule to consume.
-	// Skip only whitespace to peek at the next character.
-	saved := l.pos
-	savedLine := l.line
-	for l.pos < len(l.src) && (l.src[l.pos] == ' ' || l.src[l.pos] == '\t' || l.src[l.pos] == '\n' || l.src[l.pos] == '\r') {
-		if l.src[l.pos] == '\n' {
-			l.line++
-		}
-		l.pos++
-	}
-	if l.pos >= len(l.src) || l.src[l.pos] != '(' {
-		// No '(' — restore position so ';' is still available.
-		l.pos = saved
-		l.line = savedLine
-		return
-	}
-	// Consume balanced parens.
-	depth := 0
-	for l.pos < len(l.src) {
-		c := l.src[l.pos]
-		if c == '\n' {
-			l.line++
-		}
-		l.pos++
-		if c == '(' {
-			depth++
-		} else if c == ')' {
-			depth--
-			if depth == 0 {
-				return
-			}
-		} else if c == '"' {
-			// Skip string literals inside asm body.
-			for l.pos < len(l.src) && l.src[l.pos] != '"' {
-				if l.src[l.pos] == '\\' {
-					l.pos++ // skip escaped char
-				}
-				if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-					l.line++
-				}
-				l.pos++
-			}
-			if l.pos < len(l.src) {
-				l.pos++ // skip closing "
-			}
-		}
-	}
-}
-
-// asmIsStatement reports whether the asm keyword just scanned starts a statement
-// or a file-scope asm, rather than following the declarator it applies to.
-func (l *lexer) asmIsStatement() bool {
-	return l.prevTok != ID && l.prevTok != int(']') && !(l.prevTok == int(')') && len(l.scope.scopes) == 1)
-}
-
-// emptyAsm reports whether the asm whose keyword was just scanned has an empty
-// template. It looks ahead without consuming anything.
-func (l *lexer) emptyAsm() bool {
-	ahead := *l
-	var v yySymType
-	if ahead.lex(&v) != int('(') {
-		return false
-	}
-	return ahead.lex(&v) == STRING_LIT && v.sval == ""
-}
-
-// rejectAsm reports the asm construct whose keyword was just scanned and skips
-// it. gaston can honour none of them: it has no assembler, does not bind
-// variables to registers, and does not rename symbols.
-func (l *lexer) rejectAsm() {
-	switch {
-	case l.asmIsStatement():
-		l.Error("inline asm is not supported")
-	case l.sawRegister && l.prevTok == ID:
-		l.Error("register variable bound with __asm__ is not supported")
-	default:
-		l.Error("asm label on a declaration is not supported")
-	}
-	l.skipAsmBody()
 }
 
 // lineMarker consumes a preprocessor line marker (# LINE "FILE") at the start
@@ -419,26 +316,11 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		return tok
 	}
 	tok := l.lex(lval)
-	// When we see ASM_KW, consume the optional 'volatile' and the entire
-	// parenthesised body (which may contain GCC extended asm constraints
-	// with colons that break the normal grammar). Queue '(' ')' so the
-	// grammar rule ASM_KW '(' args ')' ';' still matches with empty args.
-	if tok == ASM_KW && l.strictAsm {
-		if l.asmIsStatement() && l.emptyAsm() {
-			l.prevTok = EMPTY_ASM
-			return EMPTY_ASM
-		}
-		l.rejectAsm()
-		return l.scanTok(lval)
-	}
-	if tok == ASM_KW {
-		l.skipAsmBody()
-		l.pendingToks = append(l.pendingToks, int('('), int(')'))
-		l.prevTok = tok
-		return tok
-	}
 	l.trackDecl(l.prevTok2, l.prevTok, tok)
 	l.prevTok2, l.prevTok = l.prevTok, tok
+	if tok == ASM_KW {
+		l.asmLine = l.line
+	}
 	if tok == int(';') || tok == int('{') || tok == int('}') {
 		l.sawRegister = false
 	}

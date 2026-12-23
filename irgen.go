@@ -193,6 +193,9 @@ func genIR(prog *Node) *IRProgram {
 		g.genFunc(g.inlineCopies[i])
 	}
 	g.prog.Globals = mergeGlobals(g.prog.Globals)
+	if err := g.prog.renameSymbols(prog.AsmLabels); err != nil {
+		panic(layoutError{err})
+	}
 	return g.prog
 }
 
@@ -344,6 +347,8 @@ func (g *irGen) genStmt(n *Node) {
 		g.genWhile(n)
 	case KindFor:
 		g.genFor(n)
+	case KindAsmTies:
+		g.genAsmTies(n)
 	case KindDoWhile:
 		g.genDoWhile(n)
 	case KindSwitch:

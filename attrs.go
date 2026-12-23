@@ -483,5 +483,5 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 		}
 	}
 	l.funcLinkage(decls)
-	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs}
+	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels}
 }

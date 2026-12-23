@@ -14,7 +14,7 @@ substitutes for the musl build lives here — never patch `musl/` in place.
   contain inline asm (syscall_arch.h, atomic_arch.h, pthread_arch.h,
   crt_arch.h), for `bits/float.h`, and for `bits/signal.h`, which relies on the
   size of `long double` to match a kernel structure. `fp_arch.h` is not replaced: its asm
-  templates are empty, which `-strict-asm` accepts. The primitives they declare
+  templates are empty, which needs no assembler. The primitives they declare
   are emitted by the linker under `-musl` (muslprims.go). Put this directory
   before `musl/arch/aarch64` on the include path.
 

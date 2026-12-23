@@ -1,5 +1,5 @@
 /* An asm statement with an empty template changes no operand and evaluates
- * each one once. Compiled with -strict-asm. */
+ * each one once. */
 #include "util.h"
 
 struct cell { int v; int pad; };

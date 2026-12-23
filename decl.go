@@ -185,6 +185,7 @@ type Declarator struct {
 	attrs  declAttrs
 	Init   *Node // initializer
 	width  *int  // bit-field width
+	label  *asmLabel
 }
 
 func (d *Declarator) derive(dv ...derivation) *Declarator {
@@ -346,6 +347,9 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	attrs.add(d.attrs)
 
 	if ds.IsTypedef {
+		if d.label != nil {
+			l.Error(fmt.Sprintf("asm label on typedef '%s'", d.Name))
+		}
 		if d.Init != nil {
 			l.Error(fmt.Sprintf("typedef '%s' is initialized", d.Name))
 		}
@@ -398,6 +402,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		}
 		l.checkObjectType(n, ct)
 	}
+	l.applyAsmLabel(n, d.label)
 	n.Align = attrs.align
 	g.nodes = append(g.nodes, l.noteDecls([]*Node{n})...)
 	return g
