@@ -2237,7 +2237,7 @@ yydefault:
 		yyDollar = yyS[yypt-1 : yypt+1]
 //line grammar.y:606
 		{
-			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindFNum, FVal: yyDollar[1].fval, Type: yyDollar[1].kind}
+			yyVAL.node = fnumNode(yyDollar[1].pos, yyDollar[1].fval, yyDollar[1].kind)
 		}
 	case 193:
 		yyDollar = yyS[yypt-1 : yypt+1]

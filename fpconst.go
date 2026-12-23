@@ -79,6 +79,17 @@ func sign(negative bool) float64 {
 	return 1
 }
 
+// fnumNode builds the floating constant v, whose suffix selected the type kind.
+// With the suffix L that is the long double of the mode, a double under
+// -mlong-double-64.
+func fnumNode(pos srcPos, v float64, kind TypeKind) *Node {
+	n := &Node{Pos: pos, Kind: KindFNum, FVal: v, Type: kind}
+	if kind == TypeLongDouble {
+		setType(n, longDoubleCType())
+	}
+	return n
+}
+
 // fpBuiltinType returns the type selected by the suffix of a builtin's name.
 func fpBuiltinType(suffix string) (TypeKind, bool) {
 	switch suffix {

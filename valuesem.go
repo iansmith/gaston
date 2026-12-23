@@ -78,7 +78,7 @@ func arithKind(a, b TypeKind) TypeKind {
 type arithType struct {
 	kind TypeKind
 	bits int
-	alt  bool // long long, where kind says long: see CType.Alt
+	alt  bool // long long, where kind says long, or long double, where it says double: see CType.Alt
 }
 
 func promoted(n *Node) arithType {
@@ -86,7 +86,7 @@ func promoted(n *Node) arithType {
 	if n.BitWidth > 32 && n.BitWidth < intBits(t.kind) {
 		t.bits = n.BitWidth
 	}
-	t.alt = n.CT != nil && n.CT.Alt && t.isLong()
+	t.alt = n.CT != nil && n.CT.Alt && (t.isLong() || t.kind == TypeDouble)
 	return t
 }
 
@@ -126,7 +126,13 @@ func commonType(a, b arithType) arithType {
 		t = b
 	}
 	// long long has the higher rank, and unsigned long does not fit in it.
-	t.alt = (a.alt || b.alt) && t.isLong()
+	// Under -mlong-double-64 long double, a double here, has the higher rank
+	// as well.
+	if t.isLong() {
+		t.alt = a.alt && a.isLong() || b.alt && b.isLong()
+	} else {
+		t.alt = t.kind == TypeDouble && (a.alt && a.kind == TypeDouble || b.alt && b.kind == TypeDouble)
+	}
 	return t
 }
 
