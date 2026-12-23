@@ -23,8 +23,9 @@ type DeclSpec struct {
 	keywords  map[int]int // how often each arithmetic type keyword occurs
 	named     *CType      // struct, enum, typedef name or typeof
 	nNamed    int
-	isTagged  bool // named is a struct, union or enum specifier
-	isAnon    bool // named is a struct or union defined here without a tag
+	enumDef   []*Node // the constants of the enum defined here
+	isTagged  bool    // named is a struct, union or enum specifier
+	isAnon    bool    // named is a struct or union defined here without a tag
 }
 
 // specifier adds one specifier to a DeclSpec.
@@ -50,6 +51,7 @@ type structSpec struct {
 	typ    *CType
 	isAnon bool
 	attrs  declAttrs // written after a tag that is only referred to
+	enum   []*Node   // the constants of an enum defined here
 }
 
 func keywordSpecifier(tok int) specifier {
@@ -67,7 +69,7 @@ func typeSpecifier(ct *CType) specifier {
 
 func (s *structSpec) specifier() specifier {
 	return func(ds *DeclSpec) {
-		ds.named, ds.isTagged, ds.isAnon = s.typ, true, s.isAnon
+		ds.named, ds.isTagged, ds.isAnon, ds.enumDef = s.typ, true, s.isAnon, s.enum
 		ds.nNamed++
 		ds.attrs.add(s.attrs)
 	}
@@ -132,6 +134,9 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 			ct = leafCType(TypeInt)
 		}
 		ds.BaseType = ct
+	}
+	if ds.enumDef != nil && ds.attrs.packed {
+		ds.named.Kind = enumKind(ds.enumDef, true)
 	}
 	if ds.IsConst {
 		ds.BaseType = constType(ds.BaseType)
@@ -232,7 +237,7 @@ func (d *Declarator) derive(dv ...derivation) *Declarator {
 // funcDeriv makes the derivation "function with these parameters".
 func (l *lexer) funcDeriv(params []*Node) derivation {
 	for _, p := range params {
-		if p.Type == TypeVoid && p.Name != "..." && (len(params) > 1 || p.Name != "") {
+		if p.Type == TypeVoid && p.CT == nil && p.Name != "..." && (len(params) > 1 || p.Name != "") {
 			l.Error("parameter has type void")
 		}
 	}
@@ -356,6 +361,8 @@ func (l *lexer) incomplete(ct *CType) string {
 	switch {
 	case ct.IsFuncType:
 		return "it is a function type"
+	case ct.Kind == TypeVoid && ct.Enum != "":
+		return fmt.Sprintf("undefined enum '%s'", ct.Enum)
 	case ct.Kind == TypeVoid:
 		return "it is void"
 	case ct.Kind == TypeStruct && l.sym.structDefs[ct.Tag] == nil:
@@ -616,7 +623,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		n.IsPacked, n.Align = attrs.packed, attrs.align
 		if d.width != nil {
 			l.noAlignas(ds, "a bit-field")
-			n.BitWidth, n.UnsignedBits = l.bitWidth(d, ct), ct.UnsignedEnum
+			n.BitWidth = l.bitWidth(d, ct)
 		} else if why := l.incomplete(ct); why != "" && !(ct.Kind == TypeIntArray && ct.Len < 0) {
 			l.Error(fmt.Sprintf("member '%s' has incomplete type: %s", d.Name, why))
 		} else {

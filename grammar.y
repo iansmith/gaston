@@ -262,10 +262,9 @@ member_declarator
 	;
 
 enum_specifier
-	: ENUM ID
-		{ $$ = &structSpec{typ: &CType{Kind: TypeInt, UnsignedEnum: yylex.(*lexer).unsignedEnums[$2]}} }
-	| enum_head enum_list '}'      { $$ = &structSpec{typ: yylex.(*lexer).enumCType($1, $2)} }
-	| enum_head enum_list ',' '}'  { $$ = &structSpec{typ: yylex.(*lexer).enumCType($1, $2)} }
+	: ENUM ID                      { $$ = yylex.(*lexer).enumRef($2) }
+	| enum_head enum_list '}'      { $$ = yylex.(*lexer).enumSpec($1, $2) }
+	| enum_head enum_list ',' '}'  { $$ = yylex.(*lexer).enumSpec($1, $2) }
 	;
 
 enum_head

@@ -746,7 +746,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if e.isConst {
 			n.Kind = KindNum
 			n.Val = e.constVal
-			n.Type = enumConstType(e.constVal)
+			n.Type = e.typ
 			return n.Type
 		}
 		return setType(n, e.ct)
@@ -985,7 +985,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeInt
 			return TypeInt
 		}
-		n.BitWidth, n.UnsignedBits = f.BitWidth, f.UnsignedBits
+		n.BitWidth = f.BitWidth
 		ct := fieldCType(f)
 		if baseCT.Const {
 			ct = constType(ct)
@@ -1247,18 +1247,6 @@ func substTypeof(ct, t *CType) *CType {
 	c := *ct
 	c.Pointee = substTypeof(ct.Pointee, t)
 	return &c
-}
-
-// enumConstType returns the type of an enumeration constant: int, or the
-// first wider type that holds the value (GNU C).
-func enumConstType(v int) TypeKind {
-	switch int64(v) {
-	case canonConst(int64(v), TypeInt):
-		return TypeInt
-	case canonConst(int64(v), TypeUnsignedInt):
-		return TypeUnsignedInt
-	}
-	return TypeLong
 }
 
 // isFuncName reports whether n names a function (not a variable).

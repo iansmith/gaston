@@ -25,7 +25,7 @@ type lexer struct {
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
 	usedFuncNames     []string          // the funcNames it uses
-	unsignedEnums     map[string]bool   // enum tags whose constants are all nonnegative
+	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names
 	sizeVars          int               // number of variables made for the sizes of variable length arrays
 	typedefs          map[string]*CType // typedef name → full CType (leaf or pointer)
@@ -58,7 +58,7 @@ func newLexer(src, file string) *lexer {
 		scope:    newScopeTracker(),
 		sym:      newSymTable(),
 
-		unsignedEnums: make(map[string]bool),
+		enums:         make(map[string]*CType),
 		threadLocal:   make(map[string]bool),
 		fileTypedefs:  make(map[string]*CType),
 		symAttrs:      make(map[string]*SymbolAttrs),
@@ -181,20 +181,67 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 	return leafCType(TypeInt)
 }
 
-// enumCType returns the type of an enum with the given constants and records it
-// under its tag, if it has one.
-func (l *lexer) enumCType(tag string, constants []*Node) *CType {
-	ct := &CType{Kind: TypeInt, UnsignedEnum: true}
+// enumSpec ends the definition of an enum with the given constants and records
+// its type under its tag, if it has one.
+func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
+	name := tag
+	if name == "" {
+		name = l.nextAnon()
+	}
+	ct := l.enums[tag]
+	if ct == nil || ct.Kind != TypeVoid { // else complete the forward reference
+		ct = &CType{Enum: name}
+	}
+	ct.Kind = enumKind(constants, false)
+	// The constants are int if all of them fit, else they have the enum's type.
+	kind := ct.Kind
+	if ct.Kind == TypeUnsignedInt && enumKind(append([]*Node{{Val: -1}}, constants...), false) == TypeInt {
+		kind = TypeInt
+	}
 	for _, c := range constants {
-		if c.Val < 0 {
-			ct.UnsignedEnum = false
+		c.Type = kind
+		if e := l.sym.lookup(c.Name); e != nil {
+			e.typ, e.ct = kind, leafCType(kind)
 		}
 	}
-	if tag != "" {
-		restoreLater(l, l.unsignedEnums, tag)
-		l.unsignedEnums[tag] = ct.UnsignedEnum
+	if tag != "" && l.enums[tag] != ct {
+		restoreLater(l, l.enums, tag)
+		l.enums[tag] = ct
 	}
-	return ct
+	return &structSpec{typ: ct, enum: constants}
+}
+
+// enumRef is a reference to the enum tag. If the tag is not defined yet (a GNU
+// extension), the type is incomplete, which is represented as void.
+func (l *lexer) enumRef(tag string) *structSpec {
+	ct := l.enums[tag]
+	if ct == nil {
+		ct = &CType{Kind: TypeVoid, Enum: tag}
+		restoreLater(l, l.enums, tag)
+		l.enums[tag] = ct
+	}
+	return &structSpec{typ: ct}
+}
+
+// enumKind returns the type of an enum: as in GCC, the first of unsigned int,
+// int, unsigned long and long that holds all constants, and if it is packed the
+// smallest type that does.
+func enumKind(constants []*Node, packed bool) TypeKind {
+	kinds := []TypeKind{TypeUnsignedInt, TypeInt, TypeUnsignedLong}
+	if packed {
+		kinds = append([]TypeKind{TypeUnsignedChar, TypeSignedChar, TypeUnsignedShort, TypeShort}, kinds...)
+	}
+	for _, k := range kinds {
+		fits := true
+		for _, c := range constants {
+			v := int64(c.Val)
+			fits = fits && canonConst(v, k) == v && (v >= 0 || !isUnsignedType(k))
+		}
+		if fits {
+			return k
+		}
+	}
+	return TypeLong
 }
 
 // registerEnumConst records an enumeration constant's value.

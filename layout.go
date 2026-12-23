@@ -217,8 +217,8 @@ func setType(n *Node, ct *CType) TypeKind {
 	n.Type, n.ReadOnly = ct.Kind, ct.Const
 	n.CT, n.Pointee, n.StructTag = nil, nil, ""
 	n.ElemType, n.ElemPointee, n.Dim2 = 0, nil, 0
-	if ct.Align > 0 {
-		n.CT = ct // the flat fields have no alignment
+	if ct.Align > 0 || ct.Enum != "" {
+		n.CT = ct // the flat fields do not have these
 	}
 	switch ct.Kind {
 	case TypePtr:
@@ -305,7 +305,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				fail(child.Name, fmt.Errorf("bit-field is wider than its type"))
 				continue
 			}
-			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: child.BitWidth, UnsignedBits: child.UnsignedBits, CT: typeOf(child)}
+			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: child.BitWidth, CT: typeOf(child)}
 			if packed {
 				f.ByteOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true

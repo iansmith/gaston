@@ -49,7 +49,7 @@ func promoteKind(t TypeKind) TypeKind {
 // whose values all fit in int promotes to int whatever its declared type.
 func promotedType(n *Node) TypeKind {
 	if n.BitWidth > 0 && n.BitWidth <= 32 {
-		if n.BitWidth == 32 && (n.UnsignedBits || isUnsignedType(n.Type)) {
+		if n.BitWidth == 32 && isUnsignedType(n.Type) {
 			return TypeUnsignedInt
 		}
 		return TypeInt
@@ -98,12 +98,12 @@ func (t arithType) width() int {
 
 // setArithType makes t the type of expression n.
 func (n *Node) setArithType(t arithType) TypeKind {
-	n.Type, n.BitWidth, n.UnsignedBits = t.kind, t.bits, false
+	n.Type, n.BitWidth, n.CT = t.kind, t.bits, nil
 	return n.Type
 }
 
 // sameBits gives n, whose value is that of e, the bit-field width of e.
-func (n *Node) sameBits(e *Node) { n.BitWidth, n.UnsignedBits = e.BitWidth, e.UnsignedBits }
+func (n *Node) sameBits(e *Node) { n.BitWidth = e.BitWidth }
 
 // commonType returns the common type of two promoted operands.
 func commonType(a, b arithType) arithType {

@@ -48,7 +48,7 @@ type CType struct {
 	Fn           *FuncType // the signature, when IsFuncType (see functype.go)
 	TypeofExpr   *Node     // the operand, when Kind == TypeTypeof; resolved by semcheck
 	Align        int       // alignment given to a typedef by __attribute__((aligned)), which may be less than the natural one; 0 if none
-	UnsignedEnum bool      // an enum without negative constants; gcc makes its bit-fields unsigned
+	Enum         string    // the enumeration, when the type is one: its tag or a made-up name
 	Const        bool      // const-qualified; never set on an array, whose elements are const instead
 }
 
@@ -357,7 +357,6 @@ type Node struct {
 	CT            *CType    // full type when Type == TypeIntArray (see typeOf); may be nil on declarations
 	Dim2          int       // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
 	BitWidth      int       // width of a bit-field member, and of an expression whose type is that of a bit-field (0: not a bit-field)
-	UnsignedBits  bool      // the bit-field's type is an unsigned enum
 	Cond          condValue // for the condition of ?:, &&, ||, if, while and for: its constant value (set by semcheck)
 	Callee        *FuncType // for call nodes: the callee's signature (nil when unknown); set by semcheck
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
@@ -380,7 +379,6 @@ type StructField struct {
 	CT           *CType   // full type
 	Len          int      // number of elements when Type == TypeIntArray
 	BitWidth     int      // bit width (0 for normal fields)
-	UnsignedBits bool     // the type is an unsigned enum
 	IsFlexArray  bool     // true for flexible array members (last field, no size)
 	Dim2         int      // non-zero for 2D array fields: size of second (inner) dimension
 	Align        int      // explicit _Alignas(N) on the member (0 = natural alignment)

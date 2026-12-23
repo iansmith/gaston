@@ -36,7 +36,7 @@ func newFuncType(ret *CType, params []*Node) *FuncType {
 			ft.Variadic = true
 			break
 		}
-		if p.Type == TypeVoid && len(params) == 1 {
+		if p.Type == TypeVoid && p.CT == nil && len(params) == 1 { // not an undefined enum
 			break
 		}
 		ft.Params = append(ft.Params, paramCType(p))

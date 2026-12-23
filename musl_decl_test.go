@@ -28,6 +28,7 @@ var muslDeclRunTests = []string{
 	"typeof_sizeof",
 	"decl_merge",
 	"decl_inline",
+	"enum_type",
 }
 
 func TestMuslDeclRun(t *testing.T) {
