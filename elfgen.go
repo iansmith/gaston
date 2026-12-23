@@ -1095,15 +1095,9 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.cb.emit(encCSET(regX0, condVS))         // CSET X0, VS (1 if NaN)
 			g.store(regX0, q.Dst)
 
-		case IRFIsInf:
-			// __builtin_isinf(x): 1 if |x| == +inf, else 0.
-			// FABS, then compare with +inf constant loaded from GP register.
-			g.fpLoad(q.Src1, 0)                               // D0 = x
-			g.cb.emit(encFABSD(0, 0))                         // FABS D0, D0  → |x|
-			g.cb.emit(encMOVZ(regX0, 0x7FF0, 48))            // X0 = 0x7FF0000000000000 (+inf bits)
-			g.cb.emit(encFMOVfromGP(1, regX0))               // FMOV D1, X0
-			g.cb.emit(encFCMPD(0, 1))                         // FCMP D0, D1
-			g.cb.emit(encCSET(regX0, condEQ))                 // CSET X0, EQ (1 if |x|==+inf)
+		case IRFBits:
+			g.fpLoad(q.Src1, 0)
+			g.cb.emit(encFMOVtoGP(regX0, 0))
 			g.store(regX0, q.Dst)
 
 		case IRFCopySign:

@@ -34,7 +34,7 @@ var libraryBuiltins = map[string]string{
 
 	"abs": "ii", "labs": "ll", "llabs": "ll",
 	"fabs": "dd", "fabsf": "ff", "fabsl": "ee",
-	"copysignf": "fff", "isinff": "if",
+	"copysignf": "fff",
 	"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
 }
 
@@ -154,6 +154,15 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		return checkExpr(n, st, errs), true
 	}
 
+	if b, ok := classifyBuiltins()[n.Name]; ok {
+		for _, a := range n.Children {
+			checkExpr(a, st, errs)
+		}
+		b.check(n, errs)
+		n.Type = TypeInt
+		return TypeInt, true
+	}
+
 	// The level of a return address is any constant expression.
 	if n.Name == builtinPrefix+"return_address" && len(n.Children) == 1 {
 		checkExpr(n.Children[0], st, errs)
@@ -189,6 +198,9 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		dst := g.newTemp()
 		g.emit(Quad{Op: op, Dst: dst, Src1: a, Src2: b})
 		return dst
+	}
+	if b, ok := classifyBuiltins()[n.Name]; ok {
+		return g.genClassify(b, n), true
 	}
 	switch name {
 	case "trap":

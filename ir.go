@@ -179,12 +179,12 @@ const (
 	// Floating-point classification and manipulation intrinsics.
 	// IRFIsNaN:    Dst(int) = 1 if Src1(double) is NaN, else 0.
 	//              ARM64: FCMP Dn,Dn; CSET Xd,VS
-	// IRFIsInf:    Dst(int) = 1 if |Src1(double)| == +inf, else 0.
-	//              ARM64: FABS Dm,Dn; MOVZ Xt,0x7FF0,LSL#48; FMOV Dk,Xt; FCMP Dm,Dk; CSET Xd,EQ
+	// IRFBits:     Dst(long) = the bits of Src1(double).
+	//              ARM64: FMOV Xd,Dn
 	// IRFCopySign: Dst(double) = magnitude of Src1 with sign of Src2.
 	//              ARM64: bit-level sign-bit splice via FMOV(to GP), AND/ORR masks, FMOV(from GP)
 	IRFIsNaN
-	IRFIsInf
+	IRFBits
 	IRFCopySign
 )
 
