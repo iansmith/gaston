@@ -168,6 +168,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		return boolConst(r.isTrue())
 
 	case KindCall:
+		if b, ok := classifyBuiltins()[n.Name]; ok {
+			return st.evalClassify(b, n)
+		}
 		if _, ok := quietCompares[n.Name]; ok && len(n.Children) == 2 {
 			x, xok := st.evalConst(n.Children[0])
 			y, yok := st.evalConst(n.Children[1])
