@@ -76,13 +76,13 @@ func builtinSig(name, proto string) *FuncSig {
 }
 
 // registerBuiltins predeclares the builtins that genBuiltin expands, and the
-// ones irgen.go implements that semcheck.go does not predeclare.
+// one irgen.go implements that semcheck.go does not predeclare.
 func registerBuiltins(st *symTable) {
 	for name, proto := range map[string]string{
 		"trap": "v", "prefetch": "vp.", "return_address": "pi",
 		"parity": "ii", "parityl": "il", "parityll": "il",
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
-		"ffs": "ii", "ffsl": "il", "ffsll": "il", "alloca": "pz",
+		"alloca": "pz",
 	} {
 		st.funcs[builtinPrefix+name] = builtinSig(builtinPrefix+name, proto)
 	}
@@ -184,13 +184,13 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 			hint = TypeUnsignedInt
 		}
 		count := g.newTemp()
-		g.emit(Quad{Op: IRPopcount, Dst: count, Src1: g.genExpr(n.Children[0]), TypeHint: hint})
+		g.emit(Quad{Op: IRPopcount, Dst: count, Src1: g.builtinArg(n, 0), TypeHint: hint})
 		return binary(IRBitAnd, count, constAddr(1)), true
 
 	case "clrsb", "clrsbl", "clrsbll":
 		// The redundant sign bits are the leading zeros, less one, of
 		// x with its sign folded away.
-		x, width, hint := g.genExpr(n.Children[0]), 64, TypeUnsignedLong
+		x, width, hint := g.builtinArg(n, 0), 64, TypeUnsignedLong
 		if name == "clrsb" {
 			width, hint = 32, TypeUnsignedInt
 			ext := g.newTemp()

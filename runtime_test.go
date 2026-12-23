@@ -30,7 +30,7 @@ func TestRuntime(t *testing.T) {
 		{name: "rt_exit_flush", want: "no newline"},
 		{name: "rt_stdio_order", want: "aBcDeFg\nh\ni"},
 		{name: "rt_abort", signal: syscall.SIGABRT},
-		{name: "rt_files", stdin: "ok\n", want: "0 -1 2\nok\n"},
+		{name: "rt_files", stdin: "in\n", want: "ok0 -1 2\nin\n"},
 		{name: "builtin_library", want: "hello there 11\n0 1\nthere\n3 2.0\n"},
 		{name: "builtin_abort", signal: syscall.SIGABRT},
 		{name: "builtin_trap", signal: syscall.SIGTRAP},
@@ -81,5 +81,28 @@ func TestRuntime(t *testing.T) {
 				t.Errorf("exit status = %d, want %d (%v)", got, tt.exit, err)
 			}
 		})
+	}
+}
+
+// A link with no archive, as "gaston -o prog prog.c" makes, still starts and
+// ends the program.
+func TestRuntimeWithoutArchive(t *testing.T) {
+	requireProgRunner(t)
+	dir := t.TempDir()
+	obj, bin := dir+"/main.o", dir+"/prog"
+	if err := compileObjPath("testdata/rt_argc.c", obj, nil); err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	if err := link(bin, []string{obj}); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	cmd := progCmd(bin)
+	cmd.Args = append(cmd.Args, "a", "b")
+	var ee *exec.ExitError
+	if err := cmd.Run(); err != nil && !errors.As(err, &ee) {
+		t.Fatalf("run: %v", err)
+	}
+	if got := cmd.ProcessState.ExitCode(); got != 3 {
+		t.Errorf("exit status = %d, want argc = 3", got)
 	}
 }
