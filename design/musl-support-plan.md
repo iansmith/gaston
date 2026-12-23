@@ -47,21 +47,19 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 
 | Item | Consequence |
 |------|-------------|
-| True 128-bit `long double` | Overlay `bits/float.h` declares `long double` with `double`'s parameters, which musl supports. gaston's `long double` stays 16 bytes with the value in the low 64 bits. This differs from the standard AArch64 ABI; tests that need binary128 precision are excluded |
-| `_Complex` arithmetic | `musl/src/complex/` is not built; complex tests are excluded |
+| True 128-bit `long double` | Overlay `bits/float.h` declares `long double` with `double`'s parameters, which musl supports. gaston's `long double` stays 16 bytes with the value in the low 64 bits. This differs from the standard AArch64 ABI. Eight tests that need more than 53 bits are excluded (owner's decision, 2026-12-23): `math/acoshl`, `asinhl`, `erfcl`, `exp2l`, `lgammal`, `powl`, `tgammal`, `functional/strtod`; evidence in `third-party/musl/evidence/ld64.sh` |
 | Dynamic linking | No `libc.so`, no `ldso`; `dlopen` and friends are musl's static stubs; dynamic tests are excluded |
 | Non-aarch64 files | Only the aarch64 source selection is built |
 
-## Deferral proposals
+## Owner's decisions on the deferral proposals (2026-12-23)
 
-Waiting for the project owner; nothing here is excluded yet
-(`third-party/musl/libc-test-deferred.txt` is empty). These 11 tests are the whole
-distance between the measured 396 and the target 407.
+| Proposal | Decision |
+|----------|----------|
+| Exclude `api/complex`, `api/tgmath`, `functional/tgmath` under a `_Complex` deferral | **Declined.** `_Complex` is in scope: complex types, their AAPCS64 passing rules, arithmetic, imaginary constants, `musl/src/complex/` built, and these three tests passing |
+| Exclude the seven `l` math tests and `functional/strtod` under the 128-bit `long double` deferral | **Approved.** They are in `third-party/musl/libc-test-deferred.txt` |
 
-| Tests | Proposal | Evidence |
-|-------|----------|----------|
-| `api/complex`, `api/tgmath`, `functional/tgmath` | Exclude under the existing `_Complex` deferral | All three fail to compile at the first `_Complex` declaration or `1.0fi` literal (`third-party/musl/gaston/causes.txt`, the only BUILDFAIL group); nothing else in them fails first |
-| `math/acoshl`, `math/asinhl`, `math/erfcl`, `math/exp2l`, `math/lgammal`, `math/powl`, `math/tgammal`, `functional/strtod` | Exclude under the existing 128-bit `long double` deferral | With a 53-bit `long double` the `l` tests run the double tables without the tolerances the double tests have, and `strtod` rounds hex floats in `long double`. `third-party/musl/evidence/ld64.sh` shows that every deviation gaston prints (68 lines over the seven math tests) is also in the gcc-built musl's log of the double test, and that gcc compiling `floatscan.c` with `long double` replaced by `double` returns the same two wrong `strtod` values. The script exits 0 on master after #75 |
+The target is therefore the 399 tests the gcc reference passes less those eight;
+396 pass, and the three that do not are the `_Complex` tests.
 
 ---
 
@@ -85,7 +83,8 @@ Exceptions under this plan:
   generic C file (memcpy, memset).
 - `src/math/aarch64/*.c` (30 files) are one inline asm each; the linker emits these
   functions too, and the generic C files they replace are not built.
-- `src/complex/` and `src/ldso/` dynamic pieces follow the deferred list.
+- `src/ldso/` dynamic pieces follow the deferred list. `src/complex/` is in scope
+  by the owner's decision of 2026-12-23 and not built yet.
 
 ## Milestones
 
@@ -140,10 +139,10 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 State on `master` after PR #81: gaston builds all 1270 in-scope musl files (1240
 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
-unexplained symbol difference from the gcc-built reference, and **396 of the 407
+unexplained symbol difference from the gcc-built reference, and **396 of the 399
 target libc-test tests pass in pure mode** (`go run ./cmd/libctest`; baseline and
-ranked causes in `third-party/musl/gaston/`). The 11 that do not are the two deferral
-proposals above; no other target test fails. The conformance corpus is at 1492 of
+ranked causes in `third-party/musl/gaston/`). Eight more are excluded by the owner's decision above, which leaves the three
+`_Complex` tests as the only target tests that fail. The conformance corpus is at 1492 of
 2064 with picolibc and 1498 against the gaston-built musl
 (`go run ./cmd/conformance -libc musl`).
 

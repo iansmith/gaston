@@ -107,15 +107,35 @@ func TestTargetSet(t *testing.T) {
 	}
 }
 
-// The tracked exclusion file parses, and only the project owner adds to it.
-func TestTrackedDeferredFileIsEmpty(t *testing.T) {
+// The tracked exclusion file holds exactly what the project owner approved
+// (design/musl-support-plan.md): the eight tests that need more than 53 bits of
+// long double, on 2026-12-23. A new entry needs a new decision and a change here.
+func TestTrackedDeferredFileIsWhatTheOwnerApproved(t *testing.T) {
 	f, err := os.Open("../../third-party/musl/libc-test-deferred.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if got, err := parseDeferred(f, nil); err != nil || len(got) != 0 {
-		t.Errorf("got %v, %v", got, err)
+	approved := []string{
+		"functional/strtod",
+		"math/acoshl", "math/asinhl", "math/erfcl", "math/exp2l",
+		"math/lgammal", "math/powl", "math/tgammal",
+	}
+	reference := map[string]Status{}
+	for _, name := range approved {
+		reference[name] = Pass
+	}
+	got, err := parseDeferred(f, reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for name := range got {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, approved) {
+		t.Errorf("deferred tests are %v, the owner approved %v", names, approved)
 	}
 }
 
