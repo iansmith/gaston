@@ -21,7 +21,7 @@ void main(void) {
     arr[1] = 20;
     arr[2] = 30;
 
-    p = &arr;
+    p = arr;
     inc_all(p, N);
 
     /* sum via normal array indexing after pointer-based increment */

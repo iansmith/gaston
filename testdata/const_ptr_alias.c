@@ -28,11 +28,11 @@ void main(void) {
     output(*ro);    /* 100 */
 
     /* const* into an array via pointer arithmetic */
-    wp = &arr;
+    wp = arr;
     *wp = 10;       /* arr[0] = 10 */
     wp = wp + 2;
     *wp = 30;       /* arr[2] = 30 */
-    cp = &arr;
+    cp = arr;
     output(*cp);    /* 10 — arr[0] via const* */
     cp = cp + 2;
     output(*cp);    /* 30 — arr[2] via const* arithmetic */

@@ -22,19 +22,19 @@ void fill(double *p, int n) {
 
 void main(void) {
     double *p;
-    fill(&arr, 5);
+    fill(arr, 5);
 
-    p = &arr;
+    p = arr;
     print_double(*p);              /* arr[0] = 1.000000 */
 
-    p = &arr;
+    p = arr;
     p = p + 2;
     print_double(*p);              /* arr[2] = 3.000000 */
 
-    p = &arr;
+    p = arr;
     print_double(*p + *(p + 4));   /* arr[0]+arr[4] = 1+5 = 6.000000 */
 
-    p = &arr;
+    p = arr;
     p = p + 1;
     print_double(*p + *(p+1) + *(p+2));  /* arr[1]+arr[2]+arr[3] = 2+3+4 = 9.000000 */
 }

@@ -15,8 +15,8 @@ void main(void) {
     char *p1;
     char **pp;
 
-    p0 = &buf0;
-    p1 = &buf1;
+    p0 = buf0;
+    p1 = buf1;
 
     /* Test char** pointing to p0 */
     pp = &p0;

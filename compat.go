@@ -206,9 +206,6 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 		}
 	case sameButSign(tp, vp):
 		st.report(errs, ifPedantic, "%s of pointers that differ in signedness", what)
-	case (tp.Kind == TypeIntArray) != (vp.Kind == TypeIntArray) && compatible(unqualified(stripArrays(tp)), unqualified(stripArrays(vp))):
-		// "int a[3], *p = &a;" has the right address.
-		st.report(errs, ifPedantic, "%s of incompatible pointer types: array and element", what)
 	default:
 		st.report(errs, unlessLoose, "%s of incompatible pointer types", what)
 		return

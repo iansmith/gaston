@@ -8,7 +8,7 @@ void main(void) {
         arr[i] = (i + 1) * 10;
         i = i + 1;
     }
-    p = &arr;
+    p = arr;
     output(*p);
     p++;
     output(*p);
