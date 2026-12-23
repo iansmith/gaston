@@ -2002,7 +2002,19 @@ func (p *preprocessor) errorAt(line int, format string, args ...any) {
 
 // warnAt prints a warning about a line of the file being read.
 func (p *preprocessor) warnAt(line int, format string, args ...any) {
-	p.report(p.files[len(p.files)-1].name, line, "warning: "+format, args...)
+	name := p.files[len(p.files)-1].name
+	msg := fmt.Sprintf(format, args...)
+	file, class := name, warningClass(msg)
+	if class == "cpp" {
+		file = "" // GCC shows #warning in a system header too
+	}
+	text, isError := warnOpts.diagnostic(class, file, fmt.Sprintf("%s:%d: ", name, line), msg, "")
+	if text != "" {
+		fmt.Fprintln(os.Stderr, text)
+	}
+	if isError {
+		p.errors++
+	}
 }
 
 // ── output ───────────────────────────────────────────────────────────────────
@@ -3015,6 +3027,9 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		}
 		p.errorAt(line, "#%s %q: file not found", dir, name)
 		return
+	}
+	if found.system {
+		systemHeaders[found.name] = true
 	}
 	if found.info != nil {
 		p.deps = append(p.deps, depFile{found.name, found.system})

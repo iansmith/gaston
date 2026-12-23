@@ -239,3 +239,91 @@ func TestDriverPreprocessorOptions(t *testing.T) {
 		t.Error("-Wp,-fnothing was accepted")
 	}
 }
+
+// For every warning gaston gives and every way the options can change it, gcc
+// must agree on whether the file compiles.
+func TestDriverWarnings(t *testing.T) {
+	bin := driverBin(t)
+	sources := map[string]struct{ class, src string }{
+		"cpp":      {"cpp", "#warning hello\nint x;\n"},
+		"disc":     {"discarded-qualifiers", "int *p; const int *q; void f(void) { p = q; }\n"},
+		"discarr":  {"discarded-array-qualifiers", "int (*p)[2]; const int (*q)[2]; void f(void) { p = q; }\n"},
+		"sign":     {"pointer-sign", "int *p; unsigned *q; void f(void) { p = q; }\n"},
+		"fnvoid":   {"pedantic", "void (*fp)(void); void *v; void f(void) { v = fp; }\n"},
+		"incompat": {"incompatible-pointer-types", "int *p; long *q; void f(void) { p = q; }\n"},
+		"intconv":  {"int-conversion", "int *p; long l; void f(void) { p = l; }\n"},
+		"implicit": {"implicit-function-declaration", "int f(void) { return g(); }\n"},
+	}
+	// These are errors without any option, as with gcc 14 and unlike gcc 13.
+	errorByDefault := map[string]bool{"incompat": true, "intconv": true, "implicit": true}
+	files := map[string]string{}
+	for name, s := range sources {
+		files[name+".c"] = s.src
+	}
+	dir := tree(t, files)
+	for name, s := range sources {
+		c := s.class
+		options := []string{
+			"-Werror", "-w -Werror", "-Werror -w", "-Werror=" + c, "-Werror=" + c + " -w",
+			"-Werror -Wno-" + c, "-Werror -Wno-error=" + c, "-Wno-error=" + c + " -Werror",
+			"-Wno-error=" + c, "-Wno-" + c, "-Werror -Wno-error", "-Wall -Werror", "-pedantic -Werror",
+			"-Werror=" + c + " -Wno-error=" + c, "-Wno-error=" + c + " -Werror=" + c,
+		}
+		if !errorByDefault[name] {
+			options = append(options, "")
+		}
+		for _, opts := range options {
+			// gcc 14 and gaston make these errors again after -Wno-error.
+			if errorByDefault[name] && (!strings.Contains(opts, c) || strings.Contains(opts, "-w")) {
+				continue
+			}
+			args := append(strings.Fields(opts), "-c", "-o", os.DevNull, name+".c")
+			got := runIn(t, dir, bin, args...)
+			if checkGcc() {
+				if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != (got.status == 0) {
+					t.Errorf("%s %q: status %d, gcc %d\n%s%s", name, opts, got.status, gcc.status, got.stderr, gcc.stderr)
+				}
+			}
+			if strings.Contains(opts, "-w") && got.status == 0 && strings.Contains(got.stderr, "warning:") {
+				t.Errorf("%s %q: -w left a warning: %s", name, opts, got.stderr)
+			}
+		}
+		if got := runIn(t, dir, bin, "-Werror="+c, "-c", "-o", os.DevNull, name+".c"); got.status == 0 ||
+			!errorByDefault[name] && !strings.Contains(got.stderr, "error:") {
+			t.Errorf("%s: -Werror=%s: status %d: %s", name, c, got.status, got.stderr)
+		}
+	}
+}
+
+func TestDriverWarningNames(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"a.c": "#include <s.h>\nint main(void) { return 0; }\n",
+		"sys/s.h": "extern int *p; extern const int *q;\nstatic inline void f(void) { p = q; }\n" +
+			"#ifdef NOISY\n#warning from a system header\n#endif\n",
+	})
+	for _, tt := range []struct {
+		args string
+		ok   bool
+	}{
+		{"-Wfoo", false}, {"-Werror=foo", false}, {"-Wno-error=foo", false},
+		{"-Wno-foo", true}, {"-Wall -Wextra -Wshadow -Wstrict-prototypes -W -pedantic", true},
+		{"-Wimplicit-fallthrough=3 -Wformat=2", true},
+		{"-Werror -isystem sys", true}, {"-Werror -Isys", false},
+		{"-Werror -DNOISY -isystem sys", false},
+	} {
+		args := append(strings.Fields(tt.args), "-c", "-o", os.DevNull, "a.c")
+		if !strings.Contains(tt.args, "sys") {
+			args = append(args, "-isystem", "sys")
+		}
+		got := runIn(t, dir, bin, args...)
+		if (got.status == 0) != tt.ok {
+			t.Errorf("%q: status %d: %s", tt.args, got.status, got.stderr)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != tt.ok {
+				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
+			}
+		}
+	}
+}

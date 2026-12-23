@@ -110,6 +110,12 @@ next:
 			o.freestanding = name == "ffreestanding"
 			continue
 		}
+		if isWarningOption(name) {
+			if err := o.warning(name); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if isIgnoredFlag(arg) {
 			continue
 		}
@@ -135,6 +141,9 @@ next:
 	if o.freestanding {
 		// Ahead of the -D and -U options, which can still change it.
 		o.defines = append(defineFlags{undefMark + "__STDC_HOSTED__", "__STDC_HOSTED__=0"}, o.defines...)
+	}
+	if o.deps.only || o.deps.onlyUser {
+		warnOpts.inhibit = true // as with GCC, -M implies -w
 	}
 	return o, o.deps.check()
 }
@@ -167,3 +176,25 @@ func (o *options) preprocessorOptions(items []string) ([]string, error) {
 
 // preprocessorPrefixes start the options that -Wp, can pass on.
 var preprocessorPrefixes = []string{"-D", "-U", "-I", "-M", "-P", "-C", "-include", "-isystem", "-idirafter", "-iquote", "-undef", "-trigraphs"}
+
+// isWarningOption reports whether an option, without its dash, is about
+// warnings. -Wl, -Wa, and -Wp, only look like it.
+func isWarningOption(name string) bool {
+	switch name {
+	case "w", "pedantic", "all-warnings", "extra-warnings", "W":
+		return true
+	}
+	return strings.HasPrefix(name, "W") && !strings.HasPrefix(name, "Wl,") && !strings.HasPrefix(name, "Wa,")
+}
+
+func (o *options) warning(name string) error {
+	switch name {
+	case "pedantic":
+		name = "Wpedantic"
+	case "all-warnings":
+		name = "Wall"
+	case "extra-warnings", "W":
+		name = "Wextra"
+	}
+	return warnOpts.parse(name)
+}

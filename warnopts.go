@@ -1,0 +1,141 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// warnopts.go: what -w, -Werror and the -W options make of a warning. The
+// checks report a message; its class, GCC's name for it, is read off the
+// message here, so that the checks need no knowledge of the options.
+
+type warningOptions struct {
+	inhibit bool            // -w
+	all     bool            // -Werror
+	on      map[string]bool // -Wname and -Wno-name
+	asError map[string]bool // -Werror=name and -Wno-error=name
+}
+
+// warnOpts holds the options of the command line.
+var warnOpts warningOptions
+
+// systemHeaders are the files whose warnings are not shown, as with GCC.
+var systemHeaders = map[string]bool{}
+
+// warningClasses names the warnings by a part of their text. A warning that is
+// not here has no name in GCC either: only -w and -Werror change it.
+var warningClasses = []struct{ text, class string }{
+	{"#warning", "cpp"},
+	{"invalid #pragma", "pragmas"},
+	{"implicit declaration of function", "implicit-function-declaration"},
+	{"of incompatible pointer types", "incompatible-pointer-types"},
+	{"pointer type mismatch in conditional expression", "incompatible-pointer-types"},
+	{"of non-pointer to pointer type", "int-conversion"},
+	{"of pointer to non-pointer type", "int-conversion"},
+	{"pointer/integer type mismatch", "int-conversion"},
+	{"differ in signedness", "pointer-sign"},
+	{"pointer to an array with other qualifiers", "discarded-array-qualifiers"},
+	{"qualifier from pointer target type", "discarded-qualifiers"},
+	{"function pointer and 'void *'", "pedantic"},
+	{"are 'void *' and a pointer to another type", "pedantic"},
+}
+
+func warningClass(msg string) string {
+	for _, c := range warningClasses {
+		if strings.Contains(msg, c.text) {
+			return c.class
+		}
+	}
+	return ""
+}
+
+// warningClass is that of msg where st is checking: GCC has another name for a
+// qualifier that an array loses.
+func (st *symTable) warningClass(msg string) string {
+	class := warningClass(msg)
+	if class == "discarded-qualifiers" && st.arrayQuals {
+		class = "discarded-array-qualifiers"
+	}
+	return class
+}
+
+// parse reads a -W option, without its dash.
+func (w *warningOptions) parse(opt string) error {
+	if w.on == nil {
+		w.on, w.asError = map[string]bool{}, map[string]bool{}
+	}
+	known := func(name string) bool {
+		name, _, _ = strings.Cut(name, "=")
+		return slices.Contains(strings.Fields(gccWarnings), name)
+	}
+	switch {
+	case opt == "w":
+		w.inhibit = true
+	case opt == "Werror":
+		w.all = true
+	case opt == "Wno-error":
+		w.all = false
+	case strings.HasPrefix(opt, "Werror=") || strings.HasPrefix(opt, "Wno-error="):
+		_, name, _ := strings.Cut(opt, "=")
+		if !known(name) {
+			return fmt.Errorf("'-%s': no option '-W%s'", opt, name)
+		}
+		isError := !strings.HasPrefix(opt, "Wno-")
+		w.asError[name] = isError
+		if isError {
+			w.on[name] = true
+		}
+	case strings.HasPrefix(opt, "Wno-"):
+		w.on[opt[len("Wno-"):]] = false
+	case known(opt[1:]):
+		w.on[opt[1:]] = true
+	default:
+		return fmt.Errorf("unrecognized command-line option '-%s'", opt)
+	}
+	return nil
+}
+
+// decide says whether a warning of class is shown, and whether it is an error.
+func (w *warningOptions) decide(class string) (show, isError bool) {
+	if on, set := w.on[class]; w.inhibit || set && !on {
+		return false, false
+	}
+	if isError, set := w.asError[class]; set {
+		return true, isError
+	}
+	// GCC gives these only when asked, so -Werror alone does not apply.
+	switch class {
+	case "pointer-sign":
+		return true, w.all && (w.on[class] || w.on["all"] || w.on["pedantic"])
+	case "pedantic":
+		return true, w.all && (w.on[class] || pedanticErrors)
+	}
+	return true, w.all
+}
+
+// lenient reports that the options make a warning of what is an error without
+// them: -Wno-error=name or -Wno-name.
+func (w *warningOptions) lenient(class string) bool {
+	if class == "" {
+		return false
+	}
+	on, set := w.on[class]
+	isError, setError := w.asError[class]
+	return set && !on || setError && !isError
+}
+
+// diagnostic returns the line to print for a warning of class about file, ""
+// for none, and whether it is an error. tail follows the message.
+func (w *warningOptions) diagnostic(class, file, prefix, msg, tail string) (line string, isError bool) {
+	show, isError := w.decide(class)
+	switch {
+	case !show || systemHeaders[file]:
+		return "", false
+	case !isError:
+		return prefix + "warning: " + msg + tail, false
+	case class == "":
+		return prefix + "error: " + msg + " [-Werror]" + tail, true
+	}
+	return prefix + "error: " + msg + " [-Werror=" + class + "]" + tail, true
+}

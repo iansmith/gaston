@@ -57,8 +57,8 @@ var (
 func isIgnoredFlag(name string) bool {
 	// Strip leading dashes to get the bare name.
 	bare := strings.TrimLeft(name, "-")
-	// Ignore all warning flags and error-on-warning flags.
-	if strings.HasPrefix(bare, "W") || strings.HasPrefix(bare, "w") {
+	// Ignore the linker's and the assembler's options.
+	if strings.HasPrefix(bare, "Wl,") || strings.HasPrefix(bare, "Wa,") {
 		return true
 	}
 	// Ignore all machine-tuning flags.
@@ -83,10 +83,6 @@ func isIgnoredFlag(name string) bool {
 		"Os": true, "O0": true, "O1": true, "O2": true, "O3": true,
 		// Diagnostic formatting flags.
 		"fdiagnostics-color": true,
-		// PCH flags.
-		"Winvalid-pch": true,
-		// Extra warning sets (all -W flags are already caught above, but be explicit).
-		"Wextra": true,
 	}
 	if ignored[bare] {
 		return true

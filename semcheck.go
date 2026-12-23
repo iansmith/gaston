@@ -32,6 +32,8 @@ type symTable struct {
 	structDefs  map[string]*StructDef // registered struct types
 	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string              // reported by semCheck
+	werror      bool                  // one of them is an error
+	arrayQuals  bool                  // the qualifiers being checked are an array's
 	errs        *[]string             // the list of semCheck, see srcpos.go
 	located     int                   // the number of messages in it that have a position
 	pos         srcPos                // of what is being checked
@@ -385,6 +387,9 @@ func semCheck(prog *Node, requireMain bool) error {
 	st.locate(&errs)
 	for _, w := range st.warnings {
 		fmt.Fprintf(os.Stderr, "%s\n", w)
+	}
+	if st.werror && len(errs) == 0 {
+		errs = append(errs, "gaston: some warnings being treated as errors")
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "\n"))
@@ -1150,7 +1155,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		sig := st.funcs[n.Name]
 		if sig == nil {
-			if !permissive {
+			if permissive || warnOpts.lenient("implicit-function-declaration") {
+				st.warn(fmt.Sprintf("implicit declaration of function '%s'", n.Name))
+			} else {
 				*errs = append(*errs, fmt.Sprintf("implicit declaration of function '%s'", n.Name))
 				n.Type = TypeInt
 				return TypeInt
