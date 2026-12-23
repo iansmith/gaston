@@ -3,7 +3,7 @@ extern int printf(const char *fmt, ...);
 
 void *here, *above;
 
-void inner(void) { above = __builtin_return_address(1); }
+void inner(void) { above = __builtin_return_address(0 + 1); }
 void outer(void) {
     here = __builtin_return_address(0);
     inner();
