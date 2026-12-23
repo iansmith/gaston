@@ -1,0 +1,111 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// driver.go: the command line. It is GCC's: options and inputs in any order,
+// an option's value joined to it or in the next argument. An option that is not
+// listed here is an error, so that none is swallowed by accident.
+
+// options is what the command line asks for.
+type options struct {
+	compileOnly   bool // -c
+	preprocStdout bool // -E
+	preprocFile   bool // -preprocess
+	asmMode       bool // -asm
+	linkMode      bool // -link
+	arMode        bool // -ar
+	musl          bool // -musl
+	version       bool // --version
+	dumpMacros    bool // -dM
+	output        string
+	inputs        []string
+	includePaths  includeFlags
+	defines       defineFlags // -D and -U, in order (see undef.go)
+	libPaths      libPathFlags
+	libs          libFlags
+	forceIncludes []string
+}
+
+// valueOption is an option that takes a value, joined to it or separate.
+type valueOption struct {
+	name string
+	set  func(*options, string) error
+}
+
+// valueOptions: a name that starts with another one comes before it.
+var valueOptions = []valueOption{
+	{"-include", func(o *options, v string) error {
+		o.forceIncludes = append(o.forceIncludes, strings.TrimPrefix(v, "="))
+		return nil
+	}},
+	// Not yet implemented: the directory is dropped.
+	{"-isystem", func(*options, string) error { return nil }},
+	// Dependency files are not yet written.
+	{"-MF", func(*options, string) error { return nil }},
+	{"-MT", func(*options, string) error { return nil }},
+	{"-MQ", func(*options, string) error { return nil }},
+	{"-o", func(o *options, v string) error { o.output = v; return nil }},
+	{"-I", func(o *options, v string) error { return o.includePaths.Set(v) }},
+	{"-D", func(o *options, v string) error { return o.defines.Set(v) }},
+	{"-U", func(o *options, v string) error { return undefFlags{&o.defines}.Set(v) }},
+	{"-L", func(o *options, v string) error { return o.libPaths.Set(v) }},
+	{"-l", func(o *options, v string) error { return o.libs.Set(v) }},
+}
+
+// parseArgs reads the arguments of the command.
+func parseArgs(args []string) (*options, error) {
+	o := &options{}
+	// gaston's own modes and settings.
+	flags := map[string]*bool{
+		"c": &o.compileOnly, "E": &o.preprocStdout, "preprocess": &o.preprocFile,
+		"asm": &o.asmMode, "link": &o.linkMode, "ar": &o.arMode, "musl": &o.musl,
+		"nostdinc": &noStdInc, "fpermissive": &permissive, "pedantic-errors": &pedanticErrors,
+		"fgnu89-inline": &gnu89Inline, "mlong-double-64": &useLongDouble64,
+		"dM": &o.dumpMacros, "version": &o.version,
+	}
+next:
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			o.inputs = append(o.inputs, arg)
+			continue
+		}
+		name := strings.TrimPrefix(arg[1:], "-")
+		if b := flags[name]; b != nil {
+			*b = true
+			continue
+		}
+		if std, ok := strings.CutPrefix(name, "std="); ok {
+			var err error
+			if cStd, err = parseCStandard(std); err != nil {
+				return nil, fmt.Errorf("%s: %w", arg, err)
+			}
+			continue
+		}
+		if isIgnoredFlag(arg) {
+			continue
+		}
+		for _, v := range valueOptions {
+			value, ok := strings.CutPrefix(arg, v.name)
+			if !ok {
+				continue
+			}
+			if value == "" {
+				if i+1 == len(args) {
+					return nil, fmt.Errorf("missing argument to '%s'", arg)
+				}
+				i++
+				value = args[i]
+			}
+			if err := v.set(o, value); err != nil {
+				return nil, fmt.Errorf("%s: %w", arg, err)
+			}
+			continue next
+		}
+		return nil, fmt.Errorf("unrecognized command-line option '%s'", arg)
+	}
+	return o, nil
+}

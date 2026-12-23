@@ -1,8 +1,6 @@
 package main
 
 import (
-	"flag"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,18 +39,12 @@ int hosted;
 	}
 	oneLine := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	for _, tt := range tests {
-		filtered, _, _, _ := filterArgs(strings.Fields(tt.args))
-		var defines defineFlags
-		fs := flag.NewFlagSet("gaston", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
-		fs.Var(&defines, "D", "")
-		fs.Var(undefFlags{&defines}, "U", "")
-		fs.Bool("c", false, "")
-		fs.String("o", "", "")
-		if err := fs.Parse(filtered); err != nil {
+		opts, err := parseArgs(strings.Fields(tt.args))
+		if err != nil {
 			t.Errorf("%q: %v", tt.args, err)
 			continue
 		}
+		defines := opts.defines
 		out, err := newPreprocessor(nil, defines).Preprocess(src, "test.c")
 		if err != nil {
 			t.Errorf("%q: %v", tt.args, err)
