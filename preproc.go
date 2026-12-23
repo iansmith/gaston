@@ -1870,9 +1870,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 
 #define __builtin_offsetof(type,member) ((unsigned long)(&((type*)0)->member))
 
-/* ── GCC object/bounds-checking builtins — always return unknown ─────── */
-#define __builtin_object_size(p,t)         ((long)-1)
-#define __builtin_dynamic_object_size(p,t) ((long)-1)
 
 /* ── picolibc legacy naming compatibility ────────────────────────────── */
 /* Both _HAVE_* (original picolibc) and __HAVE_* (patched rename) forms   */

@@ -144,6 +144,32 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 	case builtinPrefix + "complex":
 		return st.checkBuiltinComplex(n, errs), true
 
+	case builtinPrefix + "object_size", builtinPrefix + "dynamic_object_size":
+		if len(n.Children) != 2 {
+			return fail("'%s' expects 2 args", n.Name)
+		}
+		// The size of the object that the pointer points into is never
+		// known here: (size_t)-1 for the maximum (types 0 and 1), 0 for
+		// the minimum (2 and 3). The pointer is not evaluated.
+		checkExpr(n.Children[0], st, errs)
+		checkExpr(n.Children[1], st, errs)
+		if !isPtrType(decay(typeOf(n.Children[0])).Kind) {
+			return fail("'%s': the first argument is not a pointer", n.Name)
+		}
+		v, ok := st.evalConst(n.Children[1])
+		if ok && !v.isAddr() {
+			v, ok = v.convert(n.Children[1].Type, TypeInt)
+		}
+		if !ok || v.isAddr() || v.ival < 0 || v.ival > 3 {
+			return fail("'%s': the last argument is not an integer constant between 0 and 3", n.Name)
+		}
+		unknown := -1
+		if v.ival >= 2 {
+			unknown = 0
+		}
+		*n = Node{Kind: KindNum, Val: unknown, Type: TypeUnsignedLong, Pos: n.Pos} // size_t
+		return n.Type, true
+
 	case builtinPrefix + "choose_expr":
 		if len(n.Children) != 3 {
 			return fail("'%s' expects 3 args", n.Name)
