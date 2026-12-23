@@ -199,6 +199,13 @@ func TestPointerOperands(t *testing.T) {
 		{unlessLoose, "vp = i ? sp : tp;", false},
 		{unlessLoose, "ip = i ? ip : 1;", false},
 		{unlessLoose, "ip = i ? i : ip;", false},
+		{always, "vp = i ? ip : d;", false},
+		{always, "i ? d : ip;", false},
+		{always, "i ? ip : 0.0;", false},
+		{always, "i ? a3 : 1.5f;", false},
+		{always, "i ? f1 : d;", false},
+		{always, "i ? *ldp : cp;", false},
+		{always, "if (0) i ? ip : d;", false},
 	})
 }
 

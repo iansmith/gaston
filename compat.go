@@ -245,6 +245,8 @@ func (st *symTable) checkPointerOperands(op string, l, r *Node, errs *[]string) 
 			val, other = l, lt
 		}
 		switch {
+		case op == "?:" && isFPType(other.Kind):
+			st.report(errs, always, "type mismatch in conditional expression")
 		case !isIntegerType(other.Kind) || equality && st.isNullPointerConst(val):
 			// checkOperands and checkValues report what is not an integer.
 		case op == "?:":
