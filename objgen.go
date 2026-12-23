@@ -762,9 +762,13 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 				idx := len(syms)
 				externSymNames[gbl.Name] = idx
 				nameIdx := strtab.add(gbl.Name)
+				binding := uint8(1) // STB_GLOBAL
+				if gbl.IsWeak {
+					binding = 2 // STB_WEAK: may stay undefined, then resolves to 0
+				}
 				syms = append(syms, symRec{
 					nameIdx: nameIdx,
-					info:    (1 << 4) | 0, // STB_GLOBAL | STT_NOTYPE
+					info:    (binding << 4) | 0, // STB_{GLOBAL,WEAK} | STT_NOTYPE
 					shndx:   uint16(elf.SHN_UNDEF),
 				})
 			}
