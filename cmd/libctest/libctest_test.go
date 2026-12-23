@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -210,9 +212,9 @@ func TestReport(t *testing.T) {
 	ran := mk("f/ran", Crash)
 	ran.signal = "Segmentation fault"
 	ld := mk("m/ld", Fail)
-	ld.unreliable = "source has long double"
+	ld.crossing = []string{"sqrtl"}
 	rep := &report{
-		mode: "hybrid", results: []testResult{linked, built, ran, ld, mk("f/ok", Pass), mk("f/extra", Crash)},
+		mode: modeGCCTests, results: []testResult{linked, built, ran, ld, mk("f/ok", Pass), mk("f/extra", Crash)},
 		target: []string{"f/build", "f/link", "f/ok", "f/ran", "m/ld"},
 		why:    func(string) (string, string) { return "src/exit/exit.c", "does not compile: boom" },
 	}
@@ -223,9 +225,9 @@ func TestReport(t *testing.T) {
 	rep.causes(&b, 10)
 	rep.hybridNotes(&b, 10)
 	for _, want := range []string{
-		"mismatches: BUILDFAIL 1 LINKFAIL 1 CRASH 1\n", "unreliable (long double), not counted: 1",
+		"mismatches: BUILDFAIL 1 LINKFAIL 1 CRASH 1\n", "not counted, a long double crosses between the compilers: 1 (0 of them pass)",
 		"undefined variable 'x'", "src/exit/exit.c", "undefined: exit", "CRASH (Segmentation fault)",
-		"m/ld FAIL (source has long double)",
+		"m/ld FAIL: sqrtl",
 	} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, b.String())
@@ -254,6 +256,37 @@ func TestParseCC(t *testing.T) {
 	}
 	if _, err := parseCC([]string{"-mabi=ilp32"}); err == nil {
 		t.Error("an unknown flag was accepted")
+	}
+}
+
+// The CC passes its standard input on: libc-test's Makefile preprocesses
+// options.h.in that way.
+func TestCCReadsStdin(t *testing.T) {
+	dir := t.TempDir()
+	cc := filepath.Join(dir, "cc")
+	if err := os.WriteFile(cc, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := json.Marshal(ccConfig{ReferenceCC: cc, Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(ccEnv, string(cfg))
+	in := filepath.Join(dir, "in")
+	if err := os.WriteFile(in, []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	stdin := os.Stdin
+	os.Stdin = f
+	defer func() { os.Stdin = stdin }()
+	var out strings.Builder
+	if err := runCC([]string{"-E", "-"}, &out, io.Discard); err != nil || out.String() != "input\n" {
+		t.Errorf("got %q, %v", out.String(), err)
 	}
 }
 
@@ -317,24 +350,86 @@ func TestBisect(t *testing.T) {
 }
 
 func TestLongDoubleSetMovesTogether(t *testing.T) {
-	set := []unit{
-		{name: "src/stdio/vfprintf.c", ref: "r"},
-		{name: "src/math/frexpl.c", gaston: "g", ref: "r"},
-		{name: "src/string/strlen.c", gaston: "g", ref: "r"},
-		{name: "src/complex/cabsl.c", ref: "r"},
+	units := []unit{
+		{name: "src/stdio/vfprintf.c"},
+		{name: "src/math/frexpl.c"},
+		{name: "src/string/strlen.c"},
+		{name: "src/complex/cabsl.c"},
+		{name: "src/setjmp/aarch64/setjmp.s"},
 	}
-	uses := func(name string) bool { return name != "src/string/strlen.c" }
-	missing := joinLongDouble(set, uses)
-	if !slices.Equal(missing, []string{"src/stdio/vfprintf.c"}) || set[1].gaston != "" || set[2].gaston != "g" {
-		t.Errorf("with a file missing: %v, %+v", missing, set)
+	joinLongDouble(units, func(name string) bool { return name != "src/string/strlen.c" })
+	var got []string
+	for _, u := range units {
+		got = append(got, u.key())
 	}
-	set[0].gaston, set[1].gaston = "g", "g"
-	for i := range set {
-		set[i].group, set[i].why = "", ""
+	want := []string{longDoubleSet, longDoubleSet, "src/string/strlen.c", "src/complex/cabsl.c", "src/setjmp/aarch64/setjmp.s"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v", got)
 	}
-	if missing := joinLongDouble(set, uses); missing != nil || set[0].key() != set[1].key() || set[1].gaston != "g" ||
-		set[2].key() != set[2].name {
-		t.Errorf("complete: %v, %+v", missing, set)
+}
+
+func TestCrossings(t *testing.T) {
+	dir := t.TempDir()
+	object := func(name, src string) *relObject {
+		c, o := filepath.Join(dir, name+".c"), filepath.Join(dir, name+".o")
+		if err := os.WriteFile(c, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("gcc", "-O0", "-ffreestanding", "-fno-builtin", "-c", "-o", o, c).CombinedOutput(); err != nil {
+			t.Fatalf("gcc: %v: %s", err, out)
+		}
+		r, err := readRelObject(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	const decls = "long double sqrtl(long double); long double strtold(const char *, char **); int printf(const char *, ...);\n"
+	// The helper has one function that passes a long double and one that
+	// does not.
+	helper := object("helper", decls+`
+double checkl(double x) { return sqrtl(x); }
+double checkd(double x) { return x + 1; }
+`)
+	library := map[string]bool{"sqrtl": true, "strtold": true}
+	for _, tt := range []struct {
+		name, src string
+		want      []string
+	}{
+		{"calls", `double f(char *s) { return strtold(s, 0); }`, []string{"strtold"}},
+		{"format", `void f(double x) { printf("%d %.3Lf\n", 1, (long double)x); }`, []string{"format %.3Lf"}},
+		{"format in a table", `static const char *const f[] = {"%La"}; void g(int i) { printf(f[i], 0.0L); }`, []string{"format %La"}},
+		{"through a helper", `double checkl(double); double f(void) { return checkl(2); }`, []string{"sqrtl"}},
+		{"static, called", `static double s(char *p) { return strtold(p, 0); } double f(char *p) { return s(p); }`, []string{"strtold"}},
+		{"static, by address", `static double s(char *p) { return strtold(p, 0); } double (*const t[])(char *) = {s};`, []string{"strtold"}},
+		{"static, never called", `static double s(char *p) { return strtold(p, 0); } int f(void) { return 0; }`, nil},
+		{"beside it", `double checkd(double); double f(void) { return checkd(2); }`, nil},
+	} {
+		got := crossings([]*relObject{object("program", decls+tt.src)}, []*relObject{helper}, library)
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestDeclaredLongDouble(t *testing.T) {
+	got := map[string]bool{}
+	declaredLongDouble(`/* long double no(void); */
+#define F(x) long double x(void)
+typedef long double ld_t;
+long double a(double, int *);
+int b(const long double *);
+double c(double);
+`, got)
+	if !slices.Equal(sortedKeys(got), []string{"a", "b"}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestMemberUse(t *testing.T) {
+	got := memberUse.FindAllStringSubmatch("/w/a.b/libc-mixed.a(src__math__exp.c.o)\n  x.o (sym)\n/p/libprims.a(__clone.o)\n", -1)
+	if len(got) != 2 || got[0][1] != "libc-mixed.a" || got[0][2] != memberName("src/math/exp.c") || got[1][2] != "__clone" {
+		t.Errorf("got %q", got)
 	}
 }
 
@@ -373,28 +468,6 @@ func TestDescribeUnit(t *testing.T) {
 		if got := h.describe(unit); got != want {
 			t.Errorf("%s: got %q, want %q", unit, got, want)
 		}
-	}
-}
-
-// Every function the overlay headers declare for the linker to emit is in the
-// shim hybrid mode links in the linker's place.
-func TestShimDefinesOverlayPrimitives(t *testing.T) {
-	decl := regexp.MustCompile(`(?m)^[a-z][\w ]*[ *](\w+)\(.*\);`)
-	n := 0
-	for _, h := range []string{"syscall_arch.h", "atomic_arch.h", "pthread_arch.h"} {
-		src, err := os.ReadFile("../../third-party/musl/overlay/arch/aarch64/" + h)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range decl.FindAllSubmatch(src, -1) {
-			n++
-			if !strings.Contains(string(primsShim), "\nfunc "+string(m[1])+"\n") {
-				t.Errorf("shim/prims.S has no %s (%s)", m[1], h)
-			}
-		}
-	}
-	if n < 19 {
-		t.Errorf("found only %d declarations", n)
 	}
 }
 

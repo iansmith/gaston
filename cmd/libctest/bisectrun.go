@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,14 +19,16 @@ type bisection struct {
 	units  []string // replaceable: "test:…", "helper:…", "musl:…"
 	fixed  []string // inputs only gcc could supply
 	runs   int
+
+	mapFile string // when set, ld writes its map there
 }
 
 func (s *session) refTestObject(obj string) string {
 	return filepath.Join(s.l.ref, "tests", s.l.name(obj)+".o")
 }
 
-func (s *session) newBisection(r *runner, inputs []string) (*bisection, error) {
-	b := &bisection{s: s, r: r, inputs: inputs, dir: filepath.Join(s.l.work, "steps")}
+func (s *session) newBisection(r *runner, inputs []string, dir string) (*bisection, error) {
+	b := &bisection{s: s, r: r, inputs: inputs, dir: filepath.Join(s.l.work, dir)}
 	if err := os.MkdirAll(b.dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -59,7 +62,7 @@ func (s *session) newBisection(r *runner, inputs []string) (*bisection, error) {
 		}
 	}
 	for _, u := range s.hy.units {
-		if unit := "musl:" + u.key(); u.gaston != "" && !slices.Contains(b.units, unit) {
+		if unit := "musl:" + u.key(); (u.gaston != "" || len(u.prims) > 0) && !slices.Contains(b.units, unit) {
 			b.units = append(b.units, unit)
 		}
 	}
@@ -79,7 +82,7 @@ func (b *bisection) passes(replaced []string) (bool, error) {
 	for _, u := range b.s.hy.units {
 		muslRef[u.key()] = isRef["musl:"+u.key()]
 	}
-	link, err := s.hy.link(b.dir, muslRef)
+	link, err := s.hy.mixed(b.dir, muslRef)
 	if err != nil {
 		return false, err
 	}
@@ -98,11 +101,14 @@ func (b *bisection) passes(replaced []string) (bool, error) {
 		}
 		inputs = append(inputs, in)
 	}
+	if b.mapFile != "" {
+		link.Start = append(link.Start, "-Wl,-Map="+b.mapFile)
+	}
 	exe := filepath.Join(b.dir, "test.exe")
 	if err := os.Remove(exe); err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
-	ok, err := linkHybrid(link, exe, inputs)
+	ok, err := linkGNU(link, exe, inputs, io.Discard)
 	if err != nil || !ok {
 		return false, err
 	}
