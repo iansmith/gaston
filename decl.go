@@ -98,6 +98,9 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		}
 		ds.BaseType = ct
 	}
+	if ds.IsConst {
+		ds.BaseType = constType(ds.BaseType)
+	}
 	return ds
 }
 
@@ -166,11 +169,12 @@ func arithmeticType(count map[int]int) *CType {
 // derivation is one step from the type of a declared name to the type its
 // specifiers give: "pointer to", "array of" or "function returning".
 type derivation struct {
-	kind   TypeKind // TypePtr, TypeIntArray or TypeFuncPtr
-	bound  *Node    // array: the bound, nil for "[]"
-	quals  bool     // array: "[static n]" or "[const n]"
-	star   bool     // array: "[*]"
-	params []*Node  // function
+	kind    TypeKind // TypePtr, TypeIntArray or TypeFuncPtr
+	bound   *Node    // array: the bound, nil for "[]"
+	quals   bool     // array: "[static n]" or "[const n]"
+	isConst bool     // pointer, or array parameter as a pointer: "* const", "[const n]"
+	star    bool     // array: "[*]"
+	params  []*Node  // function
 }
 
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
@@ -232,6 +236,9 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 		switch dv.kind {
 		case TypePtr:
 			ct = pointerTo(ct)
+			if dv.isConst {
+				ct = constType(ct)
+			}
 		case TypeFuncPtr:
 			if ct.IsFuncType || ct.Kind == TypeIntArray {
 				l.Error(fmt.Sprintf("%s declared as function returning a function or an array", name))
@@ -259,6 +266,8 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				n, isConst = l.tryConstInt(dv.bound)
 			}
 			switch {
+			case decays && dv.isConst:
+				ct = constType(ptrCType(ct))
 			case decays:
 				// A pointer: the bound does not matter.
 				ct = arrayCType(ct, max(n, 0))
@@ -316,11 +325,6 @@ func (l *lexer) incomplete(ct *CType) string {
 		return l.incomplete(ct.Pointee)
 	}
 	return ""
-}
-
-// pointsToConst reports whether d declares a pointer to the const type of ds.
-func (ds *DeclSpec) pointsToConst(d *Declarator) bool {
-	return ds.IsConst && len(d.derivs) == 1 && d.derivs[0].kind == TypePtr
 }
 
 // declGroup is a declaration being parsed. Each declarator is processed as it
@@ -383,7 +387,6 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		}
 		n = ctNode(KindVarDecl, ct, d.Name)
 		n.IsStatic, n.IsExtern = ds.IsStatic, ds.IsExtern
-		n.IsConstTarget = ds.pointsToConst(d)
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
 		}
@@ -514,8 +517,8 @@ func (l *lexer) useFuncName(name string) {
 
 // funcNameDecl returns the declaration of a funcName in the current function.
 func (l *lexer) funcNameDecl(name string) *Node {
-	n := ctNode(KindVarDecl, arrayCType(leafCType(TypeChar), 0), name)
-	n.IsStatic, n.IsConstTarget = true, true
+	n := ctNode(KindVarDecl, arrayCType(constType(leafCType(TypeChar)), 0), name)
+	n.IsStatic = true
 	n.Children = []*Node{strLitNode(l.function, TypeChar)}
 	return n
 }
@@ -528,7 +531,6 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	ct, sizes := l.declaredType(ds.BaseType, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
 	n.Children = sizes // for beginFunction; unused in a prototype
-	n.IsConstTarget = ds.pointsToConst(d)
 	return n
 }
 
