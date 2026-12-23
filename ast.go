@@ -336,7 +336,7 @@ type Node struct {
 	Op            string   // binary operator string: "+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!="
 	StructTag     string   // for TypeStruct: the struct type name; for TypePtr-to-struct nodes: propagated from Pointee.Tag
 	Children      []*Node
-	Line          int
+	Pos           srcPos
 	IsConst       bool      // true for the KindVarDecl of an enumeration constant
 	IsExtern      bool      // true for extern declarations (var or fun)
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)

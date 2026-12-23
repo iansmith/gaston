@@ -31,6 +31,9 @@ type symTable struct {
 	structDefs  map[string]*StructDef // registered struct types
 	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string              // reported by semCheck
+	errs        *[]string             // the list of semCheck, see srcpos.go
+	located     int                   // the number of messages in it that have a position
+	pos         srcPos                // of what is being checked
 	noAddrs     bool                  // evalConst treats addresses as not constant (checkCond)
 }
 
@@ -278,9 +281,6 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 	return nil
 }
 
-// warn reports something that does not stop the compilation.
-func (st *symTable) warn(msg string) { st.warnings = append(st.warnings, msg) }
-
 func (st *symTable) lookup(name string) *symEntry {
 	if st.locals != nil {
 		if e, ok := st.locals[name]; ok {
@@ -300,9 +300,11 @@ var permissive bool
 func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
 	var errs []string
-	resolveBlockScopes(prog, &errs)
+	st.errs = &errs
+	resolveBlockScopes(prog, st, &errs)
 
 	for _, decl := range prog.Children {
+		outer := st.enter(decl.Pos, &errs)
 		switch decl.Kind {
 		case KindStructDef:
 			sd := buildStructDef(decl, &errs, st.structDefs)
@@ -313,6 +315,7 @@ func semCheck(prog *Node, requireMain bool) error {
 			resolveTypeof(decl, st, &errs)
 			if decl.Kind == KindFunDecl {
 				checkFunDecl(decl, st, &errs)
+				st.leave(outer, &errs)
 				continue
 			}
 			if decl.IsExtern {
@@ -337,15 +340,17 @@ func semCheck(prog *Node, requireMain bool) error {
 		case KindFunDecl:
 			checkFunDecl(decl, st, &errs)
 		}
+		st.leave(outer, &errs)
 	}
 	if requireMain && st.funcs["main"] == nil {
 		errs = append(errs, "no 'main' function defined")
 	}
 	if len(errs) == 0 {
-		checkValues(prog, &errs)
+		checkValues(prog, st, &errs)
 	}
+	st.locate(&errs)
 	for _, w := range st.warnings {
-		fmt.Fprintf(os.Stderr, "gaston: warning: %s\n", w)
+		fmt.Fprintf(os.Stderr, "%s\n", w)
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "\n"))
@@ -354,6 +359,7 @@ func semCheck(prog *Node, requireMain bool) error {
 }
 
 func checkFunDecl(n *Node, st *symTable, errs *[]string) {
+	defer st.leave(st.enter(n.Pos, errs), errs)
 	if n.IsExtern {
 		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto}
 		for _, p := range n.Children {
@@ -406,11 +412,12 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	st.currentFunc = n
 	defer func() { st.currentFunc = nil }()
 	checkCompound(body, st, n, errs)
-	checkJumps(body, errs)
+	checkJumps(body, st, errs)
 }
 
 func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 	for _, child := range n.Children {
+		outer := st.enter(child.Pos, errs)
 		switch child.Kind {
 		case KindStructDef:
 			// Inline struct/union defined inside a function body (e.g. "union { float f; uint32_t i; } u;")
@@ -425,6 +432,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 			resolveTypeof(child, st, errs)
 			if child.Kind == KindFunDecl {
 				checkFunDecl(child, st, errs)
+				st.leave(outer, errs)
 				continue
 			}
 			if child.IsConst {
@@ -472,6 +480,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 		default:
 			checkStmt(child, st, fn, errs)
 		}
+		st.leave(outer, errs)
 	}
 }
 
@@ -479,6 +488,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	if n == nil {
 		return
 	}
+	defer st.leave(st.enter(n.Pos, errs), errs)
 	switch n.Kind {
 	case KindExprStmt:
 		if len(n.Children) > 0 {
@@ -591,19 +601,19 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	for _, c := range switchCases(sw.Children[1]) {
 		if c.Val == -1 {
 			if hasDefault {
-				*errs = append(*errs, "multiple default labels in one switch")
+				st.errorAt(c, errs, "multiple default labels in one switch")
 			}
 			hasDefault = true
 			continue
 		}
 		v, ok := st.evalConst(c.Children[0])
 		if !ok || v.isFP || v.isAddr() {
-			*errs = append(*errs, "case label is not an integer constant expression")
+			st.errorAt(c, errs, "case label is not an integer constant expression")
 			continue
 		}
 		val := int(ctlType.constant(v.ival))
 		if seen[val] {
-			*errs = append(*errs, fmt.Sprintf("duplicate case value %d", val))
+			st.errorAt(c, errs, "duplicate case value %d", val)
 		}
 		seen[val] = true
 		c.Children[0] = &Node{Kind: KindNum, Type: ctlType.kind, Val: val}
@@ -649,7 +659,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	if n == nil {
 		return TypeVoid
 	}
+	outer := st.enter(n.Pos, errs)
 	t := exprType(n, st, errs)
+	st.leave(outer, errs)
 	if n.ReadOnly && !isLvalueForm(n) {
 		n.ReadOnly = false // a value has no qualifiers
 	}
@@ -736,14 +748,14 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindArrayVar:
 		// name[i]
-		*n = Node{Kind: KindIndexExpr, Line: n.Line,
-			Children: []*Node{{Kind: KindVar, Name: n.Name, Line: n.Line}, n.Children[0]}}
+		*n = Node{Kind: KindIndexExpr, Pos: n.Pos,
+			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos}, n.Children[0]}}
 		return checkExpr(n, st, errs)
 
 	case KindArray2D:
 		// name[i][j]
-		row := &Node{Kind: KindArrayVar, Name: n.Name, Line: n.Line, Children: n.Children[:1:1]}
-		*n = Node{Kind: KindIndexExpr, Line: n.Line, Children: []*Node{row, n.Children[1]}}
+		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, Children: n.Children[:1:1]}
+		*n = Node{Kind: KindIndexExpr, Pos: n.Pos, Children: []*Node{row, n.Children[1]}}
 		return checkExpr(n, st, errs)
 
 	case KindIndexExpr:
@@ -986,7 +998,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			ct = typeOf(n)
 		}
 		if ct.SizeVar != "" {
-			*n = Node{Kind: KindVar, Name: ct.SizeVar, Line: n.Line}
+			*n = Node{Kind: KindVar, Name: ct.SizeVar, Pos: n.Pos}
 			return checkExpr(n, st, errs)
 		}
 		size, _, err := layoutOf(ct, st.structDefs)
@@ -994,7 +1006,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			*errs = append(*errs, fmt.Sprintf("sizeof: %v", err))
 		}
 		// Fold to integer literal — irgen never sees KindSizeof.
-		*n = Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong, Line: n.Line} // size_t
+		*n = Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong, Pos: n.Pos} // size_t
 		return n.Type
 
 	case KindAlignof:
@@ -1013,7 +1025,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if err != nil {
 			*errs = append(*errs, fmt.Sprintf("_Alignof: %v", err))
 		}
-		*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Line: n.Line} // size_t
+		*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Pos: n.Pos} // size_t
 		return n.Type
 
 	case KindGeneric:

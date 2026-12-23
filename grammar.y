@@ -8,6 +8,7 @@ package main
 %}
 
 %union {
+	pos    srcPos // of a token; of a nonterminal, that of its first token
 	ival   int
 	fval   float64
 	kind   TypeKind // type of a NUM or FNUM literal
@@ -272,7 +273,7 @@ declarator
 	;
 
 direct_declarator
-	: ID                                     { $$ = &Declarator{Name: $1} }
+	: ID                                     { $$ = &Declarator{pos: $<pos>1, Name: $1} }
 	| '(' declarator ')'                     { $$ = $2 }
 	| direct_declarator array_suffix         { $$ = $1.derive($2) }
 	| direct_declarator '(' parameters ')'   { $$ = $1.derive(yylex.(*lexer).funcDeriv($3)) }
@@ -310,7 +311,7 @@ array_qualifier
 
 parameters
 	: parameter_list                { $$ = $1 }
-	| parameter_list ',' ELLIPSIS   { $$ = append($1, &Node{Kind: KindParam, Type: TypeVoid, Name: "..."}) }
+	| parameter_list ',' ELLIPSIS   { $$ = append($1, &Node{Pos: $<pos>3, Kind: KindParam, Type: TypeVoid, Name: "..."}) }
 	| /* empty */                   { $$ = nil }
 	;
 
@@ -353,7 +354,7 @@ block_item_list
 		{ $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
 	/* A label may precede a declaration or the closing brace (C23). */
 	| block_item_list label
-		{ $2.Children = append($2.Children, &Node{Kind: KindExprStmt})
+		{ $2.Children = append($2.Children, &Node{Pos: $<pos>2, Kind: KindExprStmt})
 		  $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
 	| block_item_list declaration
 		{ $$ = append($1, yylex.(*lexer).withPending($2)...) }
@@ -363,9 +364,9 @@ block_item_list
 
 generic_assoc
 	: type_name ':' assign_expr
-		{ $$ = $1.node(KindGenericAssoc); $$.Children = []*Node{$3} }
+		{ $$ = $1.node(KindGenericAssoc); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
 	| DEFAULT ':' assign_expr
-		{ $$ = &Node{Kind: KindGenericAssoc, Name: "default", Children: []*Node{$3}} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindGenericAssoc, Name: "default", Children: []*Node{$3}} }
 	;
 
 init_list
@@ -377,7 +378,7 @@ init_list
 
 init_entry
 	: initializer
-		{ $$ = &Node{Kind: KindInitEntry, Op: "", Children: []*Node{$1}} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "", Children: []*Node{$1}} }
 	/* C99 designation: any mix of ".member" and "[index]", e.g. ".u.s[1] = x" */
 	| designator_list '=' initializer
 		{ $$ = designatedEntry($1, $3) }
@@ -389,15 +390,15 @@ designator_list
 	;
 
 designator
-	: '.' member_name             { $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2} }
-	| '[' const_int_expr ']'      { $$ = &Node{Kind: KindInitEntry, Op: "[", Val: $2} }
+	: '.' member_name             { $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: ".", Name: $2} }
+	| '[' const_int_expr ']'      { $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "[", Val: $2} }
 	;
 
 initializer
 	: assign_expr                 { $$ = $1 }
-	| '{' init_list '}'           { $$ = &Node{Kind: KindInitList, Children: $2} }
-	| '{' init_list ',' '}'       { $$ = &Node{Kind: KindInitList, Children: $2} }
-	| '{' '}'                     { $$ = &Node{Kind: KindInitList} }
+	| '{' init_list '}'           { $$ = &Node{Pos: $<pos>1, Kind: KindInitList, Children: $2} }
+	| '{' init_list ',' '}'       { $$ = &Node{Pos: $<pos>1, Kind: KindInitList, Children: $2} }
+	| '{' '}'                     { $$ = &Node{Pos: $<pos>1, Kind: KindInitList} }
 	;
 
 assign_expr
@@ -407,7 +408,7 @@ assign_expr
 
 compound_stmt
 	: '{' block_item_list '}'
-		{ yylex.(*lexer).endBlock(); $$ = &Node{Kind: KindCompound, Children: $2} }
+		{ yylex.(*lexer).endBlock(); $$ = &Node{Pos: $<pos>1, Kind: KindCompound, Children: $2} }
 	;
 
 statement
@@ -418,10 +419,10 @@ statement
 /* case/default are ordinary labels: they may appear at any nesting depth
    inside the switch body (C11 §6.8.1). */
 label
-	: ID ':'              { $$ = &Node{Kind: KindLabel, Name: $1} }
+	: ID ':'              { $$ = &Node{Pos: $<pos>1, Kind: KindLabel, Name: $1} }
 	| CASE ternary_expression ':'
-		{ $$ = &Node{Kind: KindCase, Children: []*Node{$2}} }
-	| DEFAULT ':'         { $$ = &Node{Kind: KindCase, Val: -1} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindCase, Children: []*Node{$2}} }
+	| DEFAULT ':'         { $$ = &Node{Pos: $<pos>1, Kind: KindCase, Val: -1} }
 	;
 
 unlabeled_statement
@@ -474,9 +475,9 @@ asm_operand_list
 
 asm_operand
 	: STRING_LIT '(' comma_expr ')'
-		{ $$ = asmOperand("", $1, $3) }
+		{ $$ = asmOperand("", $1, $3); $$.Pos = $<pos>1 }
 	| '[' ID ']' STRING_LIT '(' comma_expr ')'
-		{ $$ = asmOperand($2, $4, $6) }
+		{ $$ = asmOperand($2, $4, $6); $$.Pos = $<pos>1 }
 	;
 
 asm_clobbers
@@ -490,31 +491,31 @@ asm_clobber_list
 	;
 
 expression_stmt
-	: comma_expr ';' { $$ = &Node{Kind: KindExprStmt, Children: []*Node{$1}} }
-	| ';'            { $$ = &Node{Kind: KindExprStmt} }
+	: comma_expr ';' { $$ = &Node{Pos: $<pos>1, Kind: KindExprStmt, Children: []*Node{$1}} }
+	| ';'            { $$ = &Node{Pos: $<pos>1, Kind: KindExprStmt} }
 	;
 
 selection_stmt
 	: IF '(' comma_expr ')' statement %prec LOWER_THAN_ELSE
-		{ $$ = &Node{Kind: KindSelection, Children: []*Node{$3, $5}} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindSelection, Children: []*Node{$3, $5}} }
 	| IF '(' comma_expr ')' statement ELSE statement
-		{ $$ = &Node{Kind: KindSelection, Children: []*Node{$3, $5, $7}} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindSelection, Children: []*Node{$3, $5, $7}} }
 	;
 
 iteration_stmt
 	: WHILE '(' comma_expr ')' statement
-		{ $$ = &Node{Kind: KindIteration, Children: []*Node{$3, $5}} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindIteration, Children: []*Node{$3, $5}} }
 	;
 
 for_stmt
 	: FOR '(' opt_expression ';' opt_expression ';' opt_expression ')' statement
 		{ yylex.(*lexer).endFor()
-		  $$ = &Node{Kind: KindFor, Children: []*Node{$3, $5, $7, $9}} }
+		  $$ = &Node{Pos: $<pos>1, Kind: KindFor, Children: []*Node{$3, $5, $7, $9}} }
 	/* C99: for (type var = init; cond; post) — variable declared in for-init */
 	| FOR '(' for_declaration opt_expression ';' opt_expression ')' statement
 		{ yylex.(*lexer).endFor()
-		  init := &Node{Kind: KindCompound, Children: $3}
-		  $$ = &Node{Kind: KindFor, Children: []*Node{init, $4, $6, $8}} }
+		  init := &Node{Pos: $<pos>1, Kind: KindCompound, Children: $3}
+		  $$ = &Node{Pos: $<pos>1, Kind: KindFor, Children: []*Node{init, $4, $6, $8}} }
 	;
 
 for_declaration
@@ -523,29 +524,29 @@ for_declaration
 
 do_while_stmt
 	: DO statement WHILE '(' comma_expr ')' ';'
-		{ $$ = &Node{Kind: KindDoWhile, Children: []*Node{$2, $5}} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindDoWhile, Children: []*Node{$2, $5}} }
 	;
 
 switch_stmt
 	: SWITCH '(' comma_expr ')' statement
-		{ $$ = &Node{Kind: KindSwitch, Children: []*Node{$3, $5}} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindSwitch, Children: []*Node{$3, $5}} }
 	;
 
 goto_stmt
 	: GOTO ID ';'
-		{ $$ = &Node{Kind: KindGoto, Name: $2} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindGoto, Name: $2} }
 	| GOTO '*' comma_expr ';'
-		{ $$ = &Node{Kind: KindIndirectGoto, Children: []*Node{$3}} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindIndirectGoto, Children: []*Node{$3}} }
 	;
 
 break_stmt
 	: BREAK ';'
-		{ $$ = &Node{Kind: KindBreak} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindBreak} }
 	;
 
 continue_stmt
 	: CONTINUE ';'
-		{ $$ = &Node{Kind: KindContinue} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindContinue} }
 	;
 
 opt_expression
@@ -555,151 +556,151 @@ opt_expression
 
 return_stmt
 	: RETURN ';'
-		{ $$ = &Node{Kind: KindReturn} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindReturn} }
 	| RETURN comma_expr ';'
-		{ $$ = &Node{Kind: KindReturn, Children: []*Node{$2}} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindReturn, Children: []*Node{$2}} }
 	;
 
 /* ── Expressions, layered as in C11 §6.5 ─────────────────────────────────
    "expression" is the assignment-expression (no top-level comma);
    "comma_expr" is the full expression. */
 primary_expr
-	: ID                  { $$ = &Node{Kind: KindVar, Name: $1} }
-	| NUM                 { $$ = &Node{Kind: KindNum, Val: $1, Type: $<kind>1} }
-	| FNUM                { $$ = &Node{Kind: KindFNum, FVal: $1, Type: $<kind>1} }
-	| CHAR_LIT            { $$ = &Node{Kind: KindCharLit, Val: $1, Type: TypeInt} }
-	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)) }
+	: ID                  { $$ = &Node{Pos: $<pos>1, Kind: KindVar, Name: $1} }
+	| NUM                 { $$ = &Node{Pos: $<pos>1, Kind: KindNum, Val: $1, Type: $<kind>1} }
+	| FNUM                { $$ = &Node{Pos: $<pos>1, Kind: KindFNum, FVal: $1, Type: $<kind>1} }
+	| CHAR_LIT            { $$ = &Node{Pos: $<pos>1, Kind: KindCharLit, Val: $1, Type: TypeInt} }
+	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)); $$.Pos = $<pos>1 }
 	| '(' comma_expr ')'  { $$ = $2 }
 	/* ── Statement expressions (GCC extension) ── */
 	| '(' '{' block_item_list '}' ')'
-		{ yylex.(*lexer).endBlock(); $$ = &Node{Kind: KindStmtExpr, Children: $3} }
+		{ yylex.(*lexer).endBlock(); $$ = &Node{Pos: $<pos>1, Kind: KindStmtExpr, Children: $3} }
 	| GENERIC '(' expression ',' generic_assoc_list ')'
-		{ $$ = &Node{Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
-		{ $$ = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType($5), "va_arg").node(KindVAArg); $$.Children = []*Node{$3} }
+		{ $$ = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType($5), "va_arg").node(KindVAArg); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
 	;
 
 postfix_expr
 	: primary_expr
 		{ $$ = $1 }
 	| postfix_expr '[' comma_expr ']'
-		{ $$ = indexNode($1, $3) }
+		{ $$ = indexNode($<pos>2, $1, $3) }
 	| postfix_expr '(' args ')'
 		{ $$ = callNode($1, $3) }
 	| postfix_expr ARROW member_name
-		{ $$ = &Node{Kind: KindFieldAccess, Op: "->", Name: $3, Children: []*Node{$1}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindFieldAccess, Op: "->", Name: $3, Children: []*Node{$1}} }
 	| postfix_expr '.' member_name
-		{ $$ = &Node{Kind: KindFieldAccess, Op: ".", Name: $3, Children: []*Node{$1}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindFieldAccess, Op: ".", Name: $3, Children: []*Node{$1}} }
 	| postfix_expr INC
-		{ $$ = &Node{Kind: KindPostInc, Children: []*Node{$1}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindPostInc, Children: []*Node{$1}} }
 	| postfix_expr DEC
-		{ $$ = &Node{Kind: KindPostDec, Children: []*Node{$1}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindPostDec, Children: []*Node{$1}} }
 	/* ── Compound literals (C99 §6.5.2.5) ── */
 	| '(' type_name ')' '{' init_list '}'
-		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), $5) }
+		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), $5); $$.Pos = $<pos>1 }
 	| '(' type_name ')' '{' init_list ',' '}'
-		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), $5) }
+		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), $5); $$.Pos = $<pos>1 }
 	| '(' type_name ')' '{' '}'
-		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), nil) }
+		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), nil); $$.Pos = $<pos>1 }
 	;
 
 unary_expr
 	: postfix_expr        { $$ = $1 }
-	| INC unary_expr      { $$ = &Node{Kind: KindPreInc, Children: []*Node{$2}} }
-	| DEC unary_expr      { $$ = &Node{Kind: KindPreDec, Children: []*Node{$2}} }
-	| '&' cast_expr       { $$ = &Node{Kind: KindAddrOf, Children: []*Node{$2}} }
-	| '*' cast_expr       { $$ = &Node{Kind: KindDeref, Children: []*Node{$2}} }
-	| '+' cast_expr       { $$ = &Node{Kind: KindUnary, Op: "+", Children: []*Node{$2}} }
-	| '-' cast_expr       { $$ = &Node{Kind: KindUnary, Op: "-", Children: []*Node{$2}} }
-	| '~' cast_expr       { $$ = &Node{Kind: KindUnary, Op: "~", Children: []*Node{$2}} }
-	| '!' cast_expr       { $$ = &Node{Kind: KindUnary, Op: "!", Children: []*Node{$2}} }
-	| ANDAND ID           { $$ = &Node{Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
-	| SIZEOF unary_expr   { $$ = &Node{Kind: KindSizeof, Children: []*Node{$2}} }
+	| INC unary_expr      { $$ = &Node{Pos: $<pos>1, Kind: KindPreInc, Children: []*Node{$2}} }
+	| DEC unary_expr      { $$ = &Node{Pos: $<pos>1, Kind: KindPreDec, Children: []*Node{$2}} }
+	| '&' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindAddrOf, Children: []*Node{$2}} }
+	| '*' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindDeref, Children: []*Node{$2}} }
+	| '+' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "+", Children: []*Node{$2}} }
+	| '-' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "-", Children: []*Node{$2}} }
+	| '~' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "~", Children: []*Node{$2}} }
+	| '!' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "!", Children: []*Node{$2}} }
+	| ANDAND ID           { $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
+	| SIZEOF unary_expr   { $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
-		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizedType($3, "sizeof").node(KindSizeof)) }
-	| ALIGNOF unary_expr  { $$ = &Node{Kind: KindAlignof, Children: []*Node{$2}} }
+		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizedType($3, "sizeof").node(KindSizeof)); $$.Pos = $<pos>1 }
+	| ALIGNOF unary_expr  { $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
 	| ALIGNOF '(' type_name ')'
-		{ $$ = yylex.(*lexer).sizedType($3, "_Alignof").node(KindAlignof) }
+		{ $$ = yylex.(*lexer).sizedType($3, "_Alignof").node(KindAlignof); $$.Pos = $<pos>1 }
 	;
 
 cast_expr
 	: unary_expr          { $$ = $1 }
 	| '(' type_name ')' cast_expr
-		{ $$ = $2.node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$) }
+		{ $$ = $2.node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$); $$.Pos = $<pos>1 }
 	;
 
 term
 	: cast_expr                              { $$ = $1 }
-	| term '*' cast_expr                     { $$ = binNode("*", $1, $3) }
-	| term '/' cast_expr                     { $$ = binNode("/", $1, $3) }
-	| term '%' cast_expr                     { $$ = binNode("%", $1, $3) }
+	| term '*' cast_expr                     { $$ = binNode($<pos>2, "*", $1, $3) }
+	| term '/' cast_expr                     { $$ = binNode($<pos>2, "/", $1, $3) }
+	| term '%' cast_expr                     { $$ = binNode($<pos>2, "%", $1, $3) }
 	;
 
 additive_expression
 	: term                                   { $$ = $1 }
-	| additive_expression '+' term           { $$ = binNode("+", $1, $3) }
-	| additive_expression '-' term           { $$ = binNode("-", $1, $3) }
+	| additive_expression '+' term           { $$ = binNode($<pos>2, "+", $1, $3) }
+	| additive_expression '-' term           { $$ = binNode($<pos>2, "-", $1, $3) }
 	;
 
 shift_expression
 	: additive_expression                    { $$ = $1 }
-	| shift_expression LSHIFT additive_expression  { $$ = binNode("<<", $1, $3) }
-	| shift_expression RSHIFT additive_expression  { $$ = binNode(">>", $1, $3) }
+	| shift_expression LSHIFT additive_expression  { $$ = binNode($<pos>2, "<<", $1, $3) }
+	| shift_expression RSHIFT additive_expression  { $$ = binNode($<pos>2, ">>", $1, $3) }
 	;
 
 relational_expression
 	: shift_expression                       { $$ = $1 }
-	| relational_expression '<' shift_expression   { $$ = binNode("<", $1, $3) }
-	| relational_expression '>' shift_expression   { $$ = binNode(">", $1, $3) }
-	| relational_expression LE shift_expression    { $$ = binNode("<=", $1, $3) }
-	| relational_expression GE shift_expression    { $$ = binNode(">=", $1, $3) }
+	| relational_expression '<' shift_expression   { $$ = binNode($<pos>2, "<", $1, $3) }
+	| relational_expression '>' shift_expression   { $$ = binNode($<pos>2, ">", $1, $3) }
+	| relational_expression LE shift_expression    { $$ = binNode($<pos>2, "<=", $1, $3) }
+	| relational_expression GE shift_expression    { $$ = binNode($<pos>2, ">=", $1, $3) }
 	;
 
 equality_expression
 	: relational_expression                  { $$ = $1 }
-	| equality_expression EQ relational_expression { $$ = binNode("==", $1, $3) }
-	| equality_expression NE relational_expression { $$ = binNode("!=", $1, $3) }
+	| equality_expression EQ relational_expression { $$ = binNode($<pos>2, "==", $1, $3) }
+	| equality_expression NE relational_expression { $$ = binNode($<pos>2, "!=", $1, $3) }
 	;
 
 bitand_expression
 	: equality_expression                    { $$ = $1 }
-	| bitand_expression '&' equality_expression    { $$ = binNode("&", $1, $3) }
+	| bitand_expression '&' equality_expression    { $$ = binNode($<pos>2, "&", $1, $3) }
 	;
 
 bitxor_expression
 	: bitand_expression                      { $$ = $1 }
-	| bitxor_expression '^' bitand_expression      { $$ = binNode("^", $1, $3) }
+	| bitxor_expression '^' bitand_expression      { $$ = binNode($<pos>2, "^", $1, $3) }
 	;
 
 bitor_expression
 	: bitxor_expression                      { $$ = $1 }
-	| bitor_expression '|' bitxor_expression       { $$ = binNode("|", $1, $3) }
+	| bitor_expression '|' bitxor_expression       { $$ = binNode($<pos>2, "|", $1, $3) }
 	;
 
 logical_and_expression
 	: bitor_expression                       { $$ = $1 }
 	| logical_and_expression ANDAND bitor_expression
-		{ $$ = &Node{Kind: KindLogAnd, Children: []*Node{$1, $3}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindLogAnd, Children: []*Node{$1, $3}} }
 	;
 
 logical_or_expression
 	: logical_and_expression                 { $$ = $1 }
 	| logical_or_expression OROR logical_and_expression
-		{ $$ = &Node{Kind: KindLogOr, Children: []*Node{$1, $3}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindLogOr, Children: []*Node{$1, $3}} }
 	;
 
 ternary_expression
 	: logical_or_expression                  { $$ = $1 }
 	| logical_or_expression QUESTION comma_expr ':' ternary_expression
-		{ $$ = &Node{Kind: KindTernary, Children: []*Node{$1, $3, $5}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindTernary, Children: []*Node{$1, $3, $5}} }
 	;
 
 expression
 	: ternary_expression                     { $$ = $1 }
 	| unary_expr '=' expression
-		{ $$ = &Node{Kind: KindAssign, Children: []*Node{$1, $3}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindAssign, Children: []*Node{$1, $3}} }
 	| unary_expr assignop expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: $2, Children: []*Node{$1, $3}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindCompoundAssign, Op: $2, Children: []*Node{$1, $3}} }
 	;
 
 assignop
@@ -718,7 +719,7 @@ assignop
 comma_expr
 	: expression                             { $$ = $1 }
 	| comma_expr ',' expression
-		{ $$ = &Node{Kind: KindCommaExpr, Children: []*Node{$1, $3}} }
+		{ $$ = &Node{Pos: $<pos>2, Kind: KindCommaExpr, Children: []*Node{$1, $3}} }
 	;
 
 /* Member names live in their own namespace: a typedef name is a valid one. */

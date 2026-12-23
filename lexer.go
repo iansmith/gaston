@@ -14,6 +14,7 @@ type lexer struct {
 	src               string
 	pos               int
 	line              int
+	tokPos            srcPos // where the last token starts
 	file              string
 	errors            int
 	firstError        string            // first parse-error message (for error-bucket reporting)
@@ -409,6 +410,7 @@ func (l *lexer) lex(lval *yySymType) int {
 	return 0 // EOF
 
 scan:
+	l.tokPos = srcPos{l.file, l.line}
 	c := l.src[l.pos]
 
 	// Float literal starting with '.': e.g. .5, .25e-3

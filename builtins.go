@@ -110,7 +110,7 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		if ok && (!v.isAddr() || v.lit != nil) {
 			answer = 1
 		}
-		*n = Node{Kind: KindNum, Val: answer, Type: TypeInt, Line: n.Line}
+		*n = Node{Kind: KindNum, Val: answer, Type: TypeInt, Pos: n.Pos}
 		return TypeInt, true
 
 	case builtinPrefix + "classify_type":
@@ -135,7 +135,7 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		case ct.Kind == TypeVoid:
 			class = 0
 		}
-		*n = Node{Kind: KindNum, Val: class, Type: TypeInt, Line: n.Line}
+		*n = Node{Kind: KindNum, Val: class, Type: TypeInt, Pos: n.Pos}
 		return TypeInt, true
 
 	case builtinPrefix + "choose_expr":
@@ -171,7 +171,7 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		if !ok || v.isAddr() || v.ival < 0 {
 			return fail("'%s': the level is not a constant", n.Name)
 		}
-		n.Children[0] = &Node{Kind: KindNum, Val: int(v.ival), Type: TypeInt, Line: n.Line}
+		n.Children[0] = &Node{Kind: KindNum, Val: int(v.ival), Type: TypeInt, Pos: n.Pos}
 	}
 
 	name := strings.TrimPrefix(n.Name, builtinPrefix)

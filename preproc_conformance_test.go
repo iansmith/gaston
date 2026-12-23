@@ -716,6 +716,7 @@ func TestPPDiagnosticLines(t *testing.T) {
 	for _, tt := range []struct{ name, src, want string }{
 		{"after_include", "#include \"good.h\"\nint e = ;\n", "a.c:2: "},
 		{"in_include", "int e;\n#include \"bad.h\"\n", "bad.h:2: "},
+		{"semantic", "#include \"good.h\"\nint e = undefd;\n", "a.c:2: "},
 		{"line_directive", "#line 40 \"scan.l\"\nint e;\nint f = ;\n", "scan.l:41: "},
 		{"between_tokens", `enum {
 #include "items.h"
