@@ -504,6 +504,24 @@ long __syscall3(long n, long a, long b, long c) {
 long write(int, const void *, unsigned long);
 void _start(void) { write(1, "own\n", 4); _exit(7); }
 `,
+		"atomic.c": `long __syscall1(long n, long a);
+#define LEAVE(v) __syscall1(93, v)
+extern unsigned char __aarch64_have_lse_atomics;
+static int counter = 40;
+void _start(void) {
+    int old = __atomic_fetch_add(&counter, 2, __ATOMIC_SEQ_CST);
+    LEAVE(counter + (old != 40) + 100 * __aarch64_have_lse_atomics);
+}
+`,
+		"atomic_lib.c": `void _exit(int);
+#define LEAVE(v) _exit(v)
+extern unsigned char __aarch64_have_lse_atomics;
+static int counter = 40;
+void _start(void) {
+    int old = __atomic_fetch_add(&counter, 2, __ATOMIC_SEQ_CST);
+    LEAVE(counter + (old != 40) + 100 * __aarch64_have_lse_atomics);
+}
+`,
 		"libc.c": "int puts(const char *);\nvoid _start(void) { puts(\"x\"); }\n",
 	})
 	run := func(name string) ran {
@@ -532,6 +550,21 @@ void _start(void) { write(1, "own\n", 4); _exit(7); }
 		got := runIn(t, dir, bin, append(strings.Fields(args), "-o", "l", "libc.c")...)
 		if got.status == 0 || !strings.Contains(got.stderr, "puts") {
 			t.Errorf("%s: a call of puts linked: %d %s", args, got.status, got.stderr)
+		}
+	}
+	// The routines of the atomic operations are the linker's, not the runtime's,
+	// so these links have them too. The flag that selects the LSE instructions
+	// is set by gaston's _start: with the program's own it stays 0, and the
+	// routines use exclusive sequences.
+	for _, args := range []string{"-nostdlib", "-musl -nostdlib", "-musl -nostartfiles", "-nostartfiles"} {
+		src := "atomic.c"
+		if args == "-nostartfiles" {
+			src = "atomic_lib.c" // picolibc's _exit, and no __syscall1
+		}
+		if got := runIn(t, dir, bin, append(strings.Fields(args), "-o", "a", src)...); got.status != 0 {
+			t.Errorf("%s: atomic: %s", args, got.stderr)
+		} else if r := run("a"); r.status != 42 {
+			t.Errorf("%s: atomic: status %d, want 42 (142: the LSE flag is set)", args, r.status)
 		}
 	}
 	if checkGcc() {
