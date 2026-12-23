@@ -1060,41 +1060,6 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			}
 			g.store(regX0, q.Dst)
 
-		case IRAddOverflow:
-			// ADDS X2, X0, X1 — add and set flags; CSET X0, VS for overflow
-			g.load(q.Src1, regX0)
-			g.load(q.Src2, regX1)
-			g.cb.emit(encADDS(regX2, regX0, regX1))        // X2 = a+b, sets V flag
-			g.store(regX2, q.Dst)                          // sum → Dst temp
-			g.cb.emit(encCSET(regX0, condVS))               // overflow = (V set)
-			overflowAddr := IRAddr{Kind: AddrTemp, Name: q.Extra}
-			g.store(regX0, overflowAddr)                    // overflow → Extra temp
-
-		case IRSubOverflow:
-			// SUBS X2, X0, X1 — subtract and set flags; CSET X0, VS for overflow
-			g.load(q.Src1, regX0)
-			g.load(q.Src2, regX1)
-			g.cb.emit(encSUBS(regX2, regX0, regX1))        // X2 = a-b, sets V flag
-			g.store(regX2, q.Dst)                          // difference → Dst temp
-			g.cb.emit(encCSET(regX0, condVS))               // overflow = (V set)
-			overflowAddr := IRAddr{Kind: AddrTemp, Name: q.Extra}
-			g.store(regX0, overflowAddr)                    // overflow → Extra temp
-
-		case IRMulOverflow:
-			// MUL + SMULH for signed 64×64→128; overflow if hi != sign(lo)
-			g.load(q.Src1, regX0)
-			g.load(q.Src2, regX1)
-			g.cb.emit(encMUL(regX2, regX0, regX1))         // X2 = lo product
-			g.cb.emit(encSMULH(regX3, regX0, regX1))       // X3 = hi product (signed)
-			g.store(regX2, q.Dst)                          // product → Dst temp
-			g.cb.emit(encASR(regX4, regX2, 63))            // X4 = sign(lo) = lo>>63
-			g.cb.emit(encEOR(regX3, regX3, regX4))         // X3 = hi ^ sign(lo)
-			// overflow = (X3 != 0) — SUBS XZR, X3, XZR sets flags; CSET NE reads Z
-			g.cb.emit(encSUBS(regXZR, regX3, regXZR))      // flags set by X3-0
-			g.cb.emit(encCSET(regX0, condNE))               // X0 = (X3 != 0)
-			overflowAddr := IRAddr{Kind: AddrTemp, Name: q.Extra}
-			g.store(regX0, overflowAddr)                    // overflow → Extra temp
-
 		case IRFIsNaN:
 			// __builtin_isnan(x): 1 if x is NaN, else 0.
 			// FCMP Dn, Dn sets V=1 (unordered) when x is NaN.

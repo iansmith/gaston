@@ -173,14 +173,6 @@ const (
 	// TypeHint distinguishes: TypeUnsignedShort=16-bit, TypeUnsignedInt=32-bit, TypeUnsignedLong=64-bit.
 	IRBswap
 
-	// Overflow-checked arithmetic — __builtin_add_overflow(a, b, *result).
-	// Dst = sum result temp. Src1 = a, Src2 = b.
-	// Extra = name of overflow-flag temp (allocated by irgen, stored here by elfgen).
-	// irgen stores the sum to *ptr.
-	IRAddOverflow
-	IRSubOverflow
-	IRMulOverflow
-
 	// Floating-point classification and manipulation intrinsics.
 	// IRFIsNaN:    Dst(int) = 1 if Src1(double) is NaN, else 0.
 	//              ARM64: FCMP Dn,Dn; CSET Xd,VS

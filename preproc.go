@@ -1243,13 +1243,13 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* ── GCC NaN / Inf constructors ─────────────────────────────────────── */
 /* 0.0/0.0 produces a quiet NaN at runtime on IEEE 754 hardware.         */
 /* 1.0/0.0 produces +Inf.                                                */
-#define __builtin_nanf(s)     (0.0/0.0)
+#define __builtin_nanf(s)     (0.0f/0.0f)
 #define __builtin_nan(s)      (0.0/0.0)
 #define __builtin_nanl(s)     (0.0/0.0)
-#define __builtin_nansf(s)    (0.0/0.0)
-#define __builtin_inff()      (1.0/0.0)
+#define __builtin_nansf(s)    (0.0f/0.0f)
+#define __builtin_inff()      (1.0f/0.0f)
 #define __builtin_inf()       (1.0/0.0)
-#define __builtin_huge_valf() (1.0/0.0)
+#define __builtin_huge_valf() (1.0f/0.0f)
 #define __builtin_huge_val()  (1.0/0.0)
 #define __builtin_huge_vall() (1.0/0.0)
 

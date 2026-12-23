@@ -139,8 +139,8 @@ func newSymTable() *symTable {
 	// __builtin_unreachable() — no-op marker; tells compiler a path is never reached.
 	st.funcs["__builtin_unreachable"] = &FuncSig{Name: "__builtin_unreachable", ReturnType: TypeVoid}
 	// __builtin_bswap16/32/64: byte-swap intrinsics.
-	st.funcs["__builtin_bswap16"] = &FuncSig{Name: "__builtin_bswap16", ReturnType: TypeUnsignedInt,
-		Params: []TypeKind{TypeUnsignedInt}, ParamPointees: []*CType{nil}}
+	st.funcs["__builtin_bswap16"] = &FuncSig{Name: "__builtin_bswap16", ReturnType: TypeUnsignedShort,
+		Params: []TypeKind{TypeUnsignedShort}, ParamPointees: []*CType{nil}}
 	st.funcs["__builtin_bswap32"] = &FuncSig{Name: "__builtin_bswap32", ReturnType: TypeUnsignedInt,
 		Params: []TypeKind{TypeUnsignedInt}, ParamPointees: []*CType{nil}}
 	st.funcs["__builtin_bswap64"] = &FuncSig{Name: "__builtin_bswap64", ReturnType: TypeUnsignedLong,
@@ -149,16 +149,17 @@ func newSymTable() *symTable {
 	st.funcs["alloca"] = &FuncSig{Name: "alloca", ReturnType: TypePtr,
 		ReturnPointee: leafCType(TypeVoid),
 		Params:        []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
-	// __builtin_add_overflow / __builtin_sub_overflow / __builtin_mul_overflow.
-	st.funcs["__builtin_add_overflow"] = &FuncSig{Name: "__builtin_add_overflow", ReturnType: TypeInt,
-		Params:        []TypeKind{TypeLong, TypeLong, TypePtr},
-		ParamPointees: []*CType{nil, nil, leafCType(TypeLong)}}
-	st.funcs["__builtin_sub_overflow"] = &FuncSig{Name: "__builtin_sub_overflow", ReturnType: TypeInt,
-		Params:        []TypeKind{TypeLong, TypeLong, TypePtr},
-		ParamPointees: []*CType{nil, nil, leafCType(TypeLong)}}
-	st.funcs["__builtin_mul_overflow"] = &FuncSig{Name: "__builtin_mul_overflow", ReturnType: TypeInt,
-		Params:        []TypeKind{TypeLong, TypeLong, TypePtr},
-		ParamPointees: []*CType{nil, nil, leafCType(TypeLong)}}
+	// __builtin_{add,sub,mul}_overflow(a, b, p) take any integer types.
+	for _, name := range []string{
+		"__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow",
+	} {
+		st.funcs[name] = &FuncSig{
+			Name:          name,
+			ReturnType:    TypeInt,
+			Params:        []TypeKind{TypeLong, TypeLong, TypePtr},
+			ParamPointees: []*CType{nil, nil, voidPtee},
+		}
+	}
 	// __builtin_frame_address(N) — returns frame pointer of Nth calling frame as void*.
 	// Restrict to N=0 (current frame's FP) for simplicity.
 	st.funcs["__builtin_frame_address"] = &FuncSig{Name: "__builtin_frame_address", ReturnType: TypePtr,
@@ -168,6 +169,7 @@ func newSymTable() *symTable {
 		"__builtin_clz", "__builtin_clzl", "__builtin_clzll",
 		"__builtin_ctz", "__builtin_ctzl", "__builtin_ctzll",
 		"__builtin_popcount", "__builtin_popcountl", "__builtin_popcountll",
+		"__builtin_ffs", "__builtin_ffsl", "__builtin_ffsll",
 	} {
 		paramType := TypeUnsignedInt
 		if strings.HasSuffix(name, "ll") || strings.HasSuffix(name, "l") {

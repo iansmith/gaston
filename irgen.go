@@ -745,24 +745,13 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFrameAddr, Dst: dst})
 		return dst
-	case "__builtin_bswap16":
-		arg := g.genExpr(n.Children[0])
+	case "__builtin_bswap16", "__builtin_bswap32", "__builtin_bswap64":
 		dst := g.newTemp()
-		g.emit(Quad{Op: IRBswap, Dst: dst, Src1: arg, TypeHint: TypeUnsignedShort})
-		return dst
-	case "__builtin_bswap32":
-		arg := g.genExpr(n.Children[0])
-		dst := g.newTemp()
-		g.emit(Quad{Op: IRBswap, Dst: dst, Src1: arg, TypeHint: TypeUnsignedInt})
-		return dst
-	case "__builtin_bswap64":
-		arg := g.genExpr(n.Children[0])
-		dst := g.newTemp()
-		g.emit(Quad{Op: IRBswap, Dst: dst, Src1: arg, TypeHint: TypeUnsignedLong})
+		g.emit(Quad{Op: IRBswap, Dst: dst, Src1: g.builtinArg(n, 0), TypeHint: n.Callee.Params[0].Kind})
 		return dst
 	case "alloca", "__builtin_alloca":
 		// alloca(size): allocate size bytes on the stack.
-		arg := g.genExpr(n.Children[0])
+		arg := g.builtinArg(n, 0)
 		slotName := fmt.Sprintf("#alloca%d", g.tempN)
 		g.tempN++
 		slotAddr := g.addVLA(slotName, arg)
@@ -771,53 +760,27 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		g.emit(Quad{Op: IRCopy, Dst: result, Src1: slotAddr})
 		return result
 	case "__builtin_isnan":
-		arg := g.genExpr(n.Children[0])
+		arg := g.builtinArg(n, 0)
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFIsNaN, Dst: dst, Src1: arg})
 		return dst
 	case "__builtin_isinf":
-		arg := g.genExpr(n.Children[0])
+		arg := g.builtinArg(n, 0)
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFIsInf, Dst: dst, Src1: arg})
 		return dst
 	case "__builtin_copysign":
-		mag := g.genExpr(n.Children[0])
-		sgn := g.genExpr(n.Children[1])
+		mag := g.builtinArg(n, 0)
+		sgn := g.builtinArg(n, 1)
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFCopySign, Dst: dst, Src1: mag, Src2: sgn})
 		return dst
-	case "__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow":
-		aAddr := g.genExpr(n.Children[0])
-		bAddr := g.genExpr(n.Children[1])
-		ptrAddr := g.genExpr(n.Children[2])
-		sumTmp := g.newTemp()
-		overflowTmp := g.newTemp()
-		var op IROpCode
-		switch n.Name {
-		case "__builtin_add_overflow":
-			op = IRAddOverflow
-		case "__builtin_sub_overflow":
-			op = IRSubOverflow
-		default:
-			op = IRMulOverflow
-		}
-		// Dst=sumTmp, Src1=a, Src2=b, Extra=overflowTmp.Name
-		// elfgen: computes sum+overflow, stores both.
-		// We must ensure overflowTmp gets a frame slot: it is stored below.
-		g.emit(Quad{Op: op, Dst: sumTmp, Src1: aAddr, Src2: bAddr, Extra: overflowTmp.Name})
-		// The operation is done in 64 bits; for a narrower result it also
-		// overflows when the value does not survive narrowing.
-		kind := TypeLong
-		if pt := decay(typeOf(n.Children[2])).Pointee; pt != nil {
-			kind = pt.Kind
-		}
-		if size, ok := scalarSize(kind); ok && size < 8 {
-			lost := g.binTemp(IRNe, sumTmp, g.canonical(sumTmp, kind))
-			g.storeMem(ptrAddr, 0, kind, sumTmp)
-			return g.binTemp(IRBitOr, overflowTmp, lost)
-		}
-		g.storeMem(ptrAddr, 0, TypeLong, sumTmp)
-		return overflowTmp
+	case "__builtin_add_overflow":
+		return g.genOverflowOp(n, "+")
+	case "__builtin_sub_overflow":
+		return g.genOverflowOp(n, "-")
+	case "__builtin_mul_overflow":
+		return g.genOverflowOp(n, "*")
 	}
 	// Phase 1: materialize all args (inner calls complete here, draining pendingParams).
 	slots := g.collectCallArgs(n.Children, n.Callee)
@@ -825,8 +788,33 @@ func (g *irGen) genCall(n *Node) IRAddr {
 	return g.finishCall(Quad{Op: IRCall, Extra: n.Name, Src1: constAddr(len(n.Children))}, n, slots)
 }
 
+// builtinArg evaluates argument i of a builtin that is expanded inline,
+// converted to the type of the parameter.
+func (g *irGen) builtinArg(n *Node, i int) IRAddr {
+	if n.Callee == nil || i >= len(n.Callee.Params) {
+		return g.genExpr(n.Children[i])
+	}
+	return g.genExprAs(n.Children[i], n.Callee.Params[i].Kind)
+}
+
+// genOverflowOp emits __builtin_{add,sub,mul}_overflow(a, b, p): a op b is
+// computed exactly, stored in *p converted to its type, and the result is
+// whether the conversion changed the value. 128 bits hold every result except
+// the largest unsigned products, whose wrapped value fits no 64-bit type.
+func (g *irGen) genOverflowOp(n *Node, op string) IRAddr {
+	a := g.genExprAs(n.Children[0], TypeInt128)
+	b := g.genExprAs(n.Children[1], TypeInt128)
+	ptr := g.genExpr(n.Children[2])
+	dst := lval{ct: decay(typeOf(n.Children[2])).Pointee, base: ptr}
+	to := dst.ct.Kind
+	exact := g.genArith(op, TypeInt128, a, b)
+	val := g.convert(exact, TypeInt128, to)
+	g.storeLVal(dst, val)
+	return g.genArith("!=", TypeInt128, exact, g.convert(val, to, TypeInt128))
+}
+
 func (g *irGen) genBuiltinBitop(n *Node) IRAddr {
-	arg := g.genExpr(n.Children[0])
+	arg := g.builtinArg(n, 0)
 	dst := g.newTemp()
 	var op IROpCode
 	switch {
