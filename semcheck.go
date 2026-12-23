@@ -159,6 +159,12 @@ func newSymTable() *symTable {
 			ParamPointees: []*CType{nil},
 		}
 	}
+	if noStdInc {
+		for _, name := range []string{"input", "output", "print_char", "print_string", "print_double",
+			"malloc", "free", "realloc", "calloc", "fflush", "alloca"} {
+			delete(st.funcs, name)
+		}
+	}
 	registerBuiltins(st)
 	for _, sig := range st.funcs {
 		sig.Predeclared = true
@@ -313,6 +319,10 @@ func (st *symTable) lookup(name string) *symEntry {
 // permissive accepts calls of undeclared functions, which C99 removed, as calls
 // of "extern int f()". Set by -fpermissive, after the gcc option.
 var permissive bool
+
+// noStdInc is -nostdinc. A program compiled so has a library of its own: none of
+// the functions of gaston's runtime are known without a declaration.
+var noStdInc bool
 
 // pedanticErrors makes the conversions between pointer types, and between
 // pointers and integers, that need a cast errors instead of warnings.

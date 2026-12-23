@@ -68,73 +68,10 @@ func newLexer(src, file string) *lexer {
 	}
 	// _Bool needs no keyword of its own: it is a type name like any other.
 	l.typedefs["_Bool"] = leafCType(TypeBool)
-	l.typedefs["bool"] = leafCType(TypeBool)
-	// Pre-register wchar_t / wint_t as unsigned int (AArch64 LP64 ABI).
-	l.typedefs["wchar_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["wint_t"] = leafCType(TypeUnsignedInt)
-	// Pre-register 128-bit integer typedefs.
+	// The names that GCC too knows without a declaration.
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)
-	// Pre-register common C99/POSIX fixed-width and size types (LP64 AArch64).
-	l.typedefs["size_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["ssize_t"] = leafCType(TypeLong)
-	l.typedefs["ptrdiff_t"] = leafCType(TypeLong)
-	l.typedefs["intptr_t"] = leafCType(TypeLong)
-	l.typedefs["uintptr_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["off_t"] = leafCType(TypeLong)
-	l.typedefs["off64_t"] = leafCType(TypeLong)
-	l.typedefs["uint8_t"] = leafCType(TypeUnsignedChar)
-	l.typedefs["uint16_t"] = leafCType(TypeUnsignedShort)
-	l.typedefs["uint32_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["uint64_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["int8_t"] = leafCType(TypeSignedChar)
-	l.typedefs["int16_t"] = leafCType(TypeShort)
-	l.typedefs["int32_t"] = leafCType(TypeInt)
-	l.typedefs["int64_t"] = leafCType(TypeLong)
-	// picolibc internal fixed-width types.
-	l.typedefs["__uint8_t"] = leafCType(TypeUnsignedChar)
-	l.typedefs["__uint16_t"] = leafCType(TypeUnsignedShort)
-	l.typedefs["__uint32_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__uint64_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__int8_t"] = leafCType(TypeSignedChar)
-	l.typedefs["__int16_t"] = leafCType(TypeShort)
-	l.typedefs["__int32_t"] = leafCType(TypeInt)
-	l.typedefs["__int64_t"] = leafCType(TypeLong)
-	// POSIX / picolibc supplemental types.
-	l.typedefs["__ssize_t"] = leafCType(TypeLong)
-	l.typedefs["__blkcnt_t"] = leafCType(TypeLong)
-	l.typedefs["__clockid_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__timer_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__pid_t"] = leafCType(TypeInt)
-	l.typedefs["__uid_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__gid_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__dev_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__ino_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__mode_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__nlink_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__off_t"] = leafCType(TypeLong)
-	l.typedefs["__off64_t"] = leafCType(TypeLong)
-	l.typedefs["__blksize_t"] = leafCType(TypeLong)
-	l.typedefs["__time_t"] = leafCType(TypeLong)
-	l.typedefs["__suseconds_t"] = leafCType(TypeLong)
-	l.typedefs["__useconds_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__socklen_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__float64"] = leafCType(TypeDouble)
-	l.typedefs["__float32"] = leafCType(TypeFloat)
-	// tinystdio internal type: ultoa_unsigned_t is unsigned long long on LP64.
-	l.typedefs["ultoa_unsigned_t"] = leafCType(TypeUnsignedLong)
-	// Compiler-provided opaque FILE type (picolibc wchar.h uses __FILE directly).
-	l.typedefs["__FILE"] = structCType("__file")
-	// va_list types: a struct defined by the compiler (varargs.go).
-	l.typedefs["va_list"] = structCType("__va_list")
-	l.typedefs["__gnuc_va_list"] = structCType("__va_list")
 	l.typedefs["__builtin_va_list"] = structCType("__va_list")
-	// locale_t is a pointer to struct __locale_t (POSIX; picolibc internals).
-	// Pre-register here so function declarations that use locale_t before
-	// the typedef is seen get the correct pointer type.
-	l.typedefs["locale_t"] = ptrCType(structCType("__locale_t"))
-	// POSIX/BSD convenience typedefs commonly used without explicit includes.
-	l.typedefs["uint"] = leafCType(TypeUnsignedInt)
 	return l
 }
 

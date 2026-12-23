@@ -1,4 +1,5 @@
 /* __set_thread_area writes tpidr_el0 and __get_tp reads it back. */
+typedef unsigned long uintptr_t; /* pthread_arch.h expects it declared */
 #include "util.h"
 #include "pthread_arch.h"
 

@@ -131,6 +131,7 @@ var builtinHeaders = map[string]string{
 	"stdarg.h": `
 /* gaston built-in <stdarg.h> */
 typedef __builtin_va_list va_list;
+typedef __builtin_va_list __gnuc_va_list;
 #define va_start(ap, last)  __builtin_va_start(ap, last)
 #define va_end(ap)          __builtin_va_end(ap)
 #define va_copy(dst, src)   __builtin_va_copy(dst, src)
@@ -140,11 +141,17 @@ typedef __builtin_va_list va_list;
 /* gaston built-in <stddef.h> */
 typedef unsigned long size_t;
 typedef long ptrdiff_t;
-typedef long intptr_t;
 #define NULL 0
 #define offsetof(type, member) __builtin_offsetof(type, member)
 typedef unsigned int wchar_t;
 typedef struct { long long __ll; long double __ld; } max_align_t;
+#ifdef __need_wint_t
+#undef __need_wint_t
+#ifndef _WINT_T
+#define _WINT_T
+typedef unsigned int wint_t;
+#endif
+#endif
 `,
 	"stdint.h": `
 /* gaston built-in <stdint.h> */
@@ -158,10 +165,6 @@ typedef long          intmax_t;
 typedef unsigned long uintmax_t;
 typedef long          intptr_t;
 typedef unsigned long uintptr_t;
-typedef long          ssize_t;
-typedef unsigned long size_t;
-typedef long          ptrdiff_t;
-typedef unsigned int  uint;
 typedef short         int16_t;
 typedef unsigned short uint16_t;
 typedef signed char   int8_t;
@@ -248,6 +251,7 @@ typedef unsigned long uint_fast64_t;
 	"limits.h": `
 /* gaston built-in <limits.h> */
 #define CHAR_BIT   8
+#define MB_LEN_MAX 1
 #define SCHAR_MAX  127
 #define SCHAR_MIN  (-128)
 #define CHAR_MAX   255
@@ -874,6 +878,7 @@ size_t wcstombs(char *dst, const wchar_t *src, size_t n);
 /* gaston built-in <unistd.h> */
 #ifndef _UNISTD_H
 #define _UNISTD_H
+typedef long off_t;
 typedef long ssize_t;
 typedef unsigned long size_t;
 typedef int  pid_t;
@@ -912,7 +917,6 @@ int     symlink(const char *target, const char *linkpath);
 #define SEEK_END 2
 #define _SC_PAGESIZE 30
 off_t lseek(int fd, off_t offset, int whence);
-typedef long off_t;
 #endif
 `,
 	"sched.h": `
@@ -1347,6 +1351,7 @@ long double nanl(const char *tag);
 /* gaston built-in <time.h> */
 #ifndef _TIME_H
 #define _TIME_H
+typedef unsigned long size_t;
 typedef long time_t;
 typedef long clock_t;
 typedef long suseconds_t;
@@ -1960,8 +1965,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __ATOMIC_ACQ_REL        4
 #define __ATOMIC_SEQ_CST        5
 
-/* ── NULL / misc ─────────────────────────────────────────────────────── */
-#define NULL                    0
 #define __USER_LABEL_PREFIX__
 
 /* ── Neutralise GCC-specific declaration attributes / extensions ─────── */
@@ -1985,48 +1988,11 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __builtin_copysignl(x,y)  __builtin_copysign((double)(x),(double)(y))
 #define __builtin_issignalingl(x) 0
 
-#define __builtin_offsetof(type,member) ((size_t)(&((type*)0)->member))
+#define __builtin_offsetof(type,member) ((unsigned long)(&((type*)0)->member))
 
 /* ── GCC object/bounds-checking builtins — always return unknown ─────── */
 #define __builtin_object_size(p,t)         ((long)-1)
 #define __builtin_dynamic_object_size(p,t) ((long)-1)
-
-/* ── Suppress picolibc's #include_next <limits.h> ─────────────────────── */
-/* picolibc/limits.h ends with:
-     #if defined __GNUC__ && !defined _GCC_LIMITS_H_
-     # include_next <limits.h>
-     #endif
-   gaston does not support include_next. Predefine _GCC_LIMITS_H_ so that
-   block is skipped. picolibc's own _LIBC_LIMITS_H_ guard is left alone so
-   the file processes normally (defining MB_LEN_MAX, NL_ARGMAX, etc.).
-   We also predefine the GCC built-in limit macros that the include_next
-   normally supplies (from GCC's compiler-specific limits.h): */
-#define _GCC_LIMITS_H_  1
-/* char limits (AArch64 Linux: plain char is unsigned) */
-#define CHAR_BIT    8
-#define SCHAR_MIN   (-128)
-#define SCHAR_MAX   127
-#define UCHAR_MAX   255
-#define CHAR_MIN    0
-#define CHAR_MAX    255
-/* short limits */
-#define SHRT_MIN    (-32767-1)
-#define SHRT_MAX    32767
-#define USHRT_MAX   65535
-/* int limits */
-#define INT_MIN     (-2147483647-1)
-#define INT_MAX     2147483647
-#define UINT_MAX    4294967295U
-/* long limits (AArch64 LP64: long = 64-bit) */
-#define LONG_MIN    (-9223372036854775807L-1)
-#define LONG_MAX    9223372036854775807L
-#define ULONG_MAX   18446744073709551615UL
-/* long long limits */
-#define LLONG_MIN   (-9223372036854775807LL-1)
-#define LLONG_MAX   9223372036854775807LL
-#define ULLONG_MAX  18446744073709551615ULL
-/* MB_LEN_MAX — max bytes in a multibyte char; 1 for single-byte embedded */
-#define MB_LEN_MAX  1
 
 /* ── picolibc legacy naming compatibility ────────────────────────────── */
 /* Both _HAVE_* (original picolibc) and __HAVE_* (patched rename) forms   */
@@ -2040,12 +2006,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __HAVE_ATTRIBUTE_NOINLINE       1
 #define _HAVE_BUILTIN_EXPECT            1
 #define __HAVE_BUILTIN_EXPECT           1
-#define NOINLINE                        __noinline
-#define PICOLIBC_FLOAT64_NOEXCEPT       1
-#define PICOLIBC_FLOAT_NOEXCEPT         1
-#define PICOLIBC_LONG_DOUBLE_NOEXCEPT   1
 #define __PICOLIBC_FALLTHROUGH          /* fallthrough */
-#define FALLTHROUGH                     /* fallthrough */
 #define __GNUCLIKE_PRAGMA_DIAGNOSTIC    1
 `
 	pp.defines["__LINE__"] = &macroDef{dynamic: func(_ *preprocessor, at ppTok) ppTok {
