@@ -437,8 +437,8 @@ type linkOptions struct {
 	// musl links against musl instead of picolibc. The linker supplies musl's
 	// _start shim and arch primitives (muslprims.go), each only when it is
 	// referenced and undefined, and none of the picolibc runtime (_start
-	// calling main, sbrk, POSIX wrappers, setjmp). Undefined symbols and
-	// unsupported relocations are errors rather than warnings.
+	// calling main, sbrk, POSIX wrappers, setjmp). An
+	// unsupported relocation is an error; the default mode ignores it.
 	musl bool
 }
 
@@ -855,8 +855,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 	}
 
-	// undefRefs collects unresolved strong references in musl mode, as
-	// "name (referenced by file)"; any entry fails the link.
+	// undefRefs collects unresolved strong references, as
+	// "'name' (referenced by file)"; any entry fails the link.
 	undefRefs := make(map[string]bool)
 
 	if opts.musl {
@@ -927,23 +927,17 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 		// resolve returns the address of the symbol a relocation refers to, 0 if
 		// it has none, and records an undefined reference.
-		resolve := func(rela lnkRela, relaSec string) (uint64, error) {
+		resolve := func(rela lnkRela, section string) (uint64, error) {
 			if rela.symIdx >= uint32(len(obj.syms)) {
-				return 0, fmt.Errorf("linker: %s: relocation in %s against symbol %d of %d", obj.path, relaSec, rela.symIdx, len(obj.syms))
+				return 0, fmt.Errorf("linker: %s: relocation in .rela%s against symbol %d of %d", obj.path, section, rela.symIdx, len(obj.syms))
 			}
 			sym := obj.syms[rela.symIdx]
 			va := fileSymVA[rela.symIdx]
 			if va == 0 {
 				va = symVA[sym.name]
 			}
-			if va == 0 {
-				if opts.musl {
-					if sym.binding != elf.STB_WEAK {
-						undefRefs[fmt.Sprintf("'%s' (referenced by %s)", sym.name, obj.path)] = true
-					}
-				} else if sym.name != "" {
-					fmt.Fprintf(os.Stderr, "linker: warning: unresolved symbol '%s' (%s) in %s\n", sym.name, relaSec, obj.path)
-				}
+			if va == 0 && sym.binding != elf.STB_WEAK {
+				undefRefs[fmt.Sprintf("'%s' (referenced by %s)", sym.name, obj.path)] = true
 			}
 			isThread := threadDef[sym.name]
 			if sym.binding == elf.STB_LOCAL {
@@ -958,7 +952,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 
 		for _, rela := range obj.relas {
 			wordIdx := obj.textBaseWord + int(rela.offset/4)
-			va, err := resolve(rela, "rela.text")
+			va, err := resolve(rela, ".text")
 			if err != nil {
 				return err
 			}
@@ -979,7 +973,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				cb.instrs[wordIdx+1] = uint32(addr >> 32)
 
 			case rAArch64Call26:
-				if opts.musl && va == 0 {
+				if va == 0 {
 					// A call to an undefined weak function branches to the next
 					// instruction (AArch64 ELF ABI).
 					cb.instrs[wordIdx] = encNOP()
@@ -1004,7 +998,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		// that starts at off in the merged data.
 		patchData := func(section string, relas []lnkRela, off, size uint64) error {
 			for _, rela := range relas {
-				va, err := resolve(rela, "rela"+section)
+				va, err := resolve(rela, section)
 				if err != nil {
 					return err
 				}
