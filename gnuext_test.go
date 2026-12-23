@@ -67,6 +67,11 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"__builtin_types_compatible_p(int, 5);", "syntax error"},
 		{"__builtin_types_compatible_p(int, typeof(nonesuch));", "undefined variable 'nonesuch'"},
 		{"_Static_assert(__builtin_types_compatible_p(typeof(arr), int[3]) && !__builtin_types_compatible_p(typeof(ip), int[3]), \"\");", ""},
+		{"__builtin_expect(sv, 0);", "a struct or union cannot be converted to a scalar"},
+		{"__builtin_expect(iv);", "'__builtin_expect' expects 2 args, got 1"},
+		{"__builtin_expect_with_probability(iv, 1);", "'__builtin_expect_with_probability' expects 3 args, got 2"},
+		{"__builtin_expect(dv, 0); __builtin_expect(iv, dv); __builtin_expect_with_probability(iv, 1, 0.5);", ""},
+		{"int a[__builtin_expect(2, iv)]; _Static_assert(sizeof a == 8 && sizeof __builtin_expect('a', 0) == 8, \"\");", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
