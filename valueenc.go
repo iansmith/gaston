@@ -6,21 +6,21 @@ package main
 const condMI = 4 // N set: FP less than, false when unordered
 
 // encFCMPED: FCMPE Dn, Dm, which unlike FCMP also signals for a quiet NaN.
-func encFCMPED(dn, dm int) uint32 { return 0x1E602010 | uint32(dm)<<16 | uint32(dn)<<5 }
+func encFCMPED(dn, dm int) uint32 { return 0x1E602010 | reg(dm)<<16 | reg(dn)<<5 }
 
 // encFCVTZSW: FCVTZS Wd, Dn; encFCVTZUW: FCVTZU Wd, Dn; encFCVTZUX: FCVTZU Xd, Dn.
-func encFCVTZSW(rd, dn int) uint32 { return 0x1E780000 | uint32(dn)<<5 | uint32(rd) }
-func encFCVTZUW(rd, dn int) uint32 { return 0x1E790000 | uint32(dn)<<5 | uint32(rd) }
-func encFCVTZUX(rd, dn int) uint32 { return 0x9E790000 | uint32(dn)<<5 | uint32(rd) }
+func encFCVTZSW(rd, dn int) uint32 { return 0x1E780000 | reg(dn)<<5 | reg(rd) }
+func encFCVTZUW(rd, dn int) uint32 { return 0x1E790000 | reg(dn)<<5 | reg(rd) }
+func encFCVTZUX(rd, dn int) uint32 { return 0x9E790000 | reg(dn)<<5 | reg(rd) }
 
 // encSCVTFS: SCVTF Sd, Xn; encUCVTFD: UCVTF Dd, Xn; encUCVTFS: UCVTF Sd, Xn.
-func encSCVTFS(fd, rn int) uint32 { return 0x9E220000 | uint32(rn)<<5 | uint32(fd) }
-func encUCVTFD(fd, rn int) uint32 { return 0x9E630000 | uint32(rn)<<5 | uint32(fd) }
-func encUCVTFS(fd, rn int) uint32 { return 0x9E230000 | uint32(rn)<<5 | uint32(fd) }
+func encSCVTFS(fd, rn int) uint32 { return 0x9E220000 | reg(rn)<<5 | reg(fd) }
+func encUCVTFD(fd, rn int) uint32 { return 0x9E630000 | reg(rn)<<5 | reg(fd) }
+func encUCVTFS(fd, rn int) uint32 { return 0x9E230000 | reg(rn)<<5 | reg(fd) }
 
 // encMADD: MADD Xd, Xn, Xm, Xa — Xd = Xa + Xn*Xm.
 func encMADD(rd, rn, rm, ra int) uint32 {
-	return 0x9B000000 | uint32(rm)<<16 | uint32(ra)<<10 | uint32(rn)<<5 | uint32(rd)
+	return 0x9B000000 | reg(rm)<<16 | reg(ra)<<10 | reg(rn)<<5 | reg(rd)
 }
 
 // fpRound rounds the double in Dfd to single precision when t is TypeFloat.

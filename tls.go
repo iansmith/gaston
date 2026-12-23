@@ -83,7 +83,7 @@ type tlsRef struct {
 
 // emitThreadAddr sets X9 to the address of the calling thread's copy of name.
 func (cb *codeBuilder) emitThreadAddr(name string) {
-	cb.poolUsed[name] = true
+	cb.addrUsed[name] = true
 	cb.emit(encMRSTPIDR(regX9))
 	cb.tlsRefs = append(cb.tlsRefs, tlsRef{len(cb.instrs), name})
 	cb.emit(encADDimmLSL12(regX9, regX9, 0))
@@ -100,7 +100,8 @@ func (g IRGlobal) symbolType() uint8 {
 
 // ── linker ────────────────────────────────────────────────────────────────
 
-// tpGlobalName is the pool entry with the thread pointer of a picolibc program.
+// tpGlobalName names the thread pointer of a picolibc program in the code of
+// the linker's runtime.
 const tpGlobalName = "tls_tp"
 
 const tcbSize = 16 // reserved at the thread pointer (AArch64 TLS variant 1)

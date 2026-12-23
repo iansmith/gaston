@@ -314,8 +314,8 @@ func emitSyscallNr(cb *codeBuilder, nr int) {
 
 // emitCBNZW emits CBNZ Wt, label.
 func (cb *codeBuilder) emitCBNZW(rt int, label string) {
-	cb.emitCBNZ(rt, label)
-	cb.instrs[len(cb.instrs)-1] = encCBNZW(rt, 0)
+	cb.fixups = append(cb.fixups, branchFixup{len(cb.instrs), label, fixCBNZ})
+	cb.emit(encCBNZW(rt, 0))
 }
 
 // mathPrims returns the functions of src/math/aarch64, each for double and, with
@@ -474,7 +474,7 @@ func selectFenvPrims(objs []*objFile) []muslPrim {
 
 // emitMuslPrims emits the routines at the start of the program's code.
 func emitMuslPrims(prims []muslPrim) *codeBuilder {
-	cb := newCodeBuilder(nil, nil, nil, nil)
+	cb := newCodeBuilder(nil)
 	for _, p := range prims {
 		cb.defineLabel(p.name)
 		for _, alias := range p.aliases {

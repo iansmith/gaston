@@ -116,7 +116,7 @@ max_align_t object;
 // memory. C cannot say that, and code compiled by gaston leaves these registers
 // alone, so a program can check that a routine preserves them.
 func savedRegsObj() *objFile {
-	cb := newCodeBuilder(nil, nil, nil, nil)
+	cb := newCodeBuilder(nil)
 	obj := &objFile{path: "saved_regs"}
 	for _, fn := range []struct {
 		name         string

@@ -252,7 +252,7 @@ func TestMuslLinkBadInput(t *testing.T) {
 	obj := compileSources(t, "main", `
 long table[2] = { 1, 2 };
 __attribute__((section("own"))) long *p = &table[1];
-void _start_c(long *sp) { finish(); }`)[0]
+void _start_c(long *sp) { if (p) finish(); }`)[0]
 	good, err := os.ReadFile(obj)
 	if err != nil {
 		t.Fatal(err)
