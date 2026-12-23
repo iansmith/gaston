@@ -580,3 +580,53 @@ func encSBCS(rd, rn, rm int) uint32 {
 func encCSEL(rd, rn, rm, cond int) uint32 {
 	return 0x9A800000 | uint32(rm)<<16 | uint32(cond)<<12 | uint32(rn)<<5 | uint32(rd)
 }
+
+// ── exclusive-access, barrier and system-register encoders ───────────────────
+
+// encLDAXRW encodes LDAXR Wt, [Xn] (32-bit load-acquire exclusive; zero-extends).
+func encLDAXRW(rt, rn int) uint32 {
+	return 0x885FFC00 | uint32(rn)<<5 | uint32(rt)
+}
+
+// encLDAXR encodes LDAXR Xt, [Xn] (64-bit load-acquire exclusive).
+func encLDAXR(rt, rn int) uint32 {
+	return 0xC85FFC00 | uint32(rn)<<5 | uint32(rt)
+}
+
+// encSTLXRW encodes STLXR Ws, Wt, [Xn] (32-bit store-release exclusive).
+// Ws receives 0 on success, 1 on failure; it must differ from Wt and Xn.
+func encSTLXRW(rs, rt, rn int) uint32 {
+	return 0x8800FC00 | uint32(rs)<<16 | uint32(rn)<<5 | uint32(rt)
+}
+
+// encSTLXR encodes STLXR Ws, Xt, [Xn] (64-bit store-release exclusive).
+// Ws receives 0 on success, 1 on failure; it must differ from Xt and Xn.
+func encSTLXR(rs, rt, rn int) uint32 {
+	return 0xC800FC00 | uint32(rs)<<16 | uint32(rn)<<5 | uint32(rt)
+}
+
+// encDMBISH encodes DMB ISH (full data memory barrier, inner shareable).
+func encDMBISH() uint32 { return 0xD5033BBF }
+
+// encMRSTPIDR encodes MRS Xt, TPIDR_EL0 (read the thread pointer).
+func encMRSTPIDR(rt int) uint32 { return 0xD53BD040 | uint32(rt) }
+
+// encMSRTPIDR encodes MSR TPIDR_EL0, Xt (write the thread pointer).
+func encMSRTPIDR(rt int) uint32 { return 0xD51BD040 | uint32(rt) }
+
+// encSXTW encodes SXTW Xd, Wn (sign-extend word to 64-bit = SBFM Xd, Xn, #0, #31).
+func encSXTW(rd, rn int) uint32 { return 0x93407C00 | uint32(rn)<<5 | uint32(rd) }
+
+// encCMPregW encodes CMP Wn, Wm (32-bit compare; ignores the upper register halves).
+func encCMPregW(rn, rm int) uint32 {
+	return 0x6B00001F | uint32(rm)<<16 | uint32(rn)<<5
+}
+
+// encANDimmAlign16 encodes AND Xd|SP, Xn, #-16 (round down to a 16-byte
+// boundary). Rd=31 targets SP. #-16 is the bitmask immediate N=1, immr=60, imms=59.
+func encANDimmAlign16(rd, rn int) uint32 {
+	return 0x927CEC00 | uint32(rn)<<5 | uint32(rd)
+}
+
+// encNOP encodes NOP.
+func encNOP() uint32 { return 0xD503201F }
