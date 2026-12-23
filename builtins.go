@@ -33,9 +33,7 @@ var libraryBuiltins = map[string]string{
 	"puts": "ip", "putchar": "ii",
 
 	"abs": "ii", "labs": "ll", "llabs": "ll",
-	"fabs": "dd", "fabsf": "ff", "fabsl": "ee",
 	"copysignf": "fff",
-	"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
 }
 
 // builtinSig is the FuncSig that a libraryBuiltins prototype spells.
@@ -83,6 +81,9 @@ func registerBuiltins(st *symTable) {
 		"parity": "ii", "parityl": "il", "parityll": "il",
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
+		// gcc expands these inline; not every C library has all of them.
+		"fabs": "dd", "fabsf": "ff", "fabsl": "ee",
+		"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
 	} {
 		st.funcs[builtinPrefix+name] = builtinSig(builtinPrefix+name, proto)
 	}
@@ -203,6 +204,15 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		return g.genClassify(b, n), true
 	}
 	switch name {
+	case "fabs", "fabsf", "fabsl":
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRFAbs, Dst: dst, Src1: g.builtinArg(n, 0)})
+		return dst, true
+
+	case "fmax", "fmaxf", "fmaxl":
+		x, y := g.builtinArg(n, 0), g.builtinArg(n, 1)
+		return binary(IRFMaxNum, x, y), true
+
 	case "trap":
 		g.emit(Quad{Op: IRTrap})
 		return IRAddr{}, true

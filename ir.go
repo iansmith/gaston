@@ -186,6 +186,8 @@ const (
 	IRFIsNaN
 	IRFBits
 	IRFCopySign
+	IRFAbs    // Dst(double) = |Src1|; ARM64: FABS
+	IRFMaxNum // Dst(double) = the larger of Src1 and Src2, a number over a NaN; ARM64: FMAXNM
 )
 
 // AddrKind identifies what an IR address refers to.
