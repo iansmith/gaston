@@ -177,7 +177,7 @@ func genIR(prog *Node) *IRProgram {
 			}
 		}
 	}
-	g.prog.Globals = mergeThreadLocals(g.prog.Globals)
+	g.prog.Globals = mergeGlobals(g.prog.Globals)
 	return g.prog
 }
 
