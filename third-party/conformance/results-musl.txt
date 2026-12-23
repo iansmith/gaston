@@ -1949,7 +1949,7 @@ tinycc/120_alias SKIP-REF
 tinycc/121_struct_return PASS
 tinycc/122_vla_reuse PASS
 tinycc/123_vla_bug PASS
-tinycc/124_atomic_counter COMPILE-FAIL
+tinycc/124_atomic_counter PASS
 tinycc/125_atomic_misc SKIP-REF
 tinycc/126_bound_global PASS
 tinycc/127_asm_goto SKIP-REF
@@ -1962,7 +1962,7 @@ tinycc/132_bound_test PASS
 tinycc/133_old_func COMPILE-FAIL
 tinycc/134_double_to_signed PASS
 tinycc/135_func_arg_struct_compare PASS
-tinycc/136_atomic_gcc_style COMPILE-FAIL
+tinycc/136_atomic_gcc_style PASS
 tinycc/137_funcall_struct_args WRONG-EXIT
 tinycc/138_arm64_encoding COMPILE-FAIL
 tinycc/139_arm64_errors SKIP-REF
