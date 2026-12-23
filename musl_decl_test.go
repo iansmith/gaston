@@ -20,6 +20,7 @@ var muslDeclRunTests = []string{
 	"decl_arrays",
 	"decl_layout",
 	"decl_vla",
+	"vla_release",
 }
 
 func TestMuslDeclRun(t *testing.T) {
@@ -123,6 +124,10 @@ func TestMuslDeclErrors(t *testing.T) {
 		{"int g(int n) { int a[n][]; return 0; }", "elements of incomplete type"},
 		{"int g(int n) { int a[][n] = {1}; return 0; }", "is missing"},
 		{"int g(int n) { int a[*]; return 0; }", "outside a parameter"},
+		{"int g(int n) { goto l; int a[n]; l: return 0; }", "into the scope of a variable length array"},
+		{"int g(int n) { { int a[n]; goto l; } { int b[n]; l:; } return 0; }", "into the scope of a variable length array"},
+		{"int g(int n) { goto l; int (*a)[n]; l: return 0; }", "into the scope of a variable length array"},
+		{"int g(int n) { switch (n) { int a[n]; case 1: return 0; } return 1; }", "into the scope of a variable length array"},
 		// members
 		{"struct s { char a; int a; };", "duplicate member 'a'"},
 		{"struct s { int x, *x; };", "duplicate member 'x'"},

@@ -71,11 +71,14 @@ func (l *lexer) noteDecls(decls []*Node) []*Node {
 	return decls
 }
 
-// noteParams, called at the start of every block, makes the parameters known in
-// the body of a function definition.
+// noteParams, called at the start of every block, makes the parameters and the
+// names of the function known in the body of a function definition.
 func (l *lexer) noteParams() {
 	if len(l.scope.scopes) == 2 {
 		l.noteDecls(l.params)
+		for _, name := range funcNames {
+			l.noteDecls([]*Node{l.funcNameDecl(name)})
+		}
 	}
 	l.params = nil
 }

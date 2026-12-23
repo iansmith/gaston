@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Declarations: what the specifiers and declarators of grammar.y mean. Every
 // place that names a type (variables, members, parameters, typedefs,
@@ -468,19 +471,43 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	proto.IsExtern = true
 	l.noteFunc(&proto)
 	l.params = n.Children
+	l.function, l.usedFuncNames = n.Name, nil
 	return h
 }
 
 // endFunction adds the body.
-func (h *funcHead) endFunction(body *Node) []*Node {
+func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
 	// The body of an "extern inline" function (gnu_inline in headers) is
 	// dropped: a real definition is expected in some .c file.
 	if !(h.isInline && h.node.IsExtern) {
 		h.node.IsExtern = false // a definition with external linkage
+		for _, name := range l.usedFuncNames {
+			h.sizes = append(h.sizes, l.funcNameDecl(name))
+		}
 		body.Children = append(h.sizes, body.Children...)
 		h.node.Children = append(h.node.Children, body)
 	}
 	return []*Node{h.node}
+}
+
+// funcNames are the names that every function declares as if its body started
+// with "static const char __func__[] = "function-name";" (C11 6.4.2.2). The
+// last two are GCC extensions, which mean the same in C.
+var funcNames = []string{"__func__", "__FUNCTION__", "__PRETTY_FUNCTION__"}
+
+// useFuncName notes that the current function uses name if it is a funcName.
+func (l *lexer) useFuncName(name string) {
+	if slices.Contains(funcNames, name) && !slices.Contains(l.usedFuncNames, name) {
+		l.usedFuncNames = append(l.usedFuncNames, name)
+	}
+}
+
+// funcNameDecl returns the declaration of a funcName in the current function.
+func (l *lexer) funcNameDecl(name string) *Node {
+	n := ctNode(KindVarDecl, arrayCType(leafCType(TypeChar), 0), name)
+	n.IsStatic, n.IsConstTarget = true, true
+	n.Children = []*Node{strLitNode(l.function, TypeChar)}
+	return n
 }
 
 // param builds the node of a function parameter.

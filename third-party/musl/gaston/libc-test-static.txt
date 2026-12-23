@@ -46,7 +46,7 @@ api/stdarg PASS
 api/stdbool PASS
 api/stddef PASS
 api/stdint PASS
-api/stdio BUILDFAIL
+api/stdio PASS
 api/stdlib PASS
 api/string PASS
 api/strings PASS
@@ -382,7 +382,7 @@ regression/pthread-robust-detach PASS
 regression/pthread_atfork-errno-clobber PASS
 regression/pthread_cancel-sem_wait PASS
 regression/pthread_cond-smasher PASS
-regression/pthread_cond_wait-cancel_ignored FAIL
+regression/pthread_cond_wait-cancel_ignored PASS
 regression/pthread_condattr_setclock PASS
 regression/pthread_create-oom PASS
 regression/pthread_exit-cancel PASS

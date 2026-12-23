@@ -243,7 +243,7 @@ func TestParseCC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.compile || c.out != "b/x.o" || !slices.Equal(c.inputs, []string{"src/x.c"}) ||
+	if !c.compile || c.std != "-std=c99" || c.out != "b/x.o" || !slices.Equal(c.inputs, []string{"src/x.c"}) ||
 		!slices.Equal(c.includes, []string{"b/common", "src/common"}) ||
 		!slices.Equal(c.defines, []string{"_POSIX_C_SOURCE=200809L"}) {
 		t.Errorf("got %+v", c)

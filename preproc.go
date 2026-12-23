@@ -959,7 +959,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 
 /* ── standard C ─────────────────────────────────────────────────────── */
 #define __STDC__                1
-#define __STDC_VERSION__        201710L
 #define __STDC_HOSTED__         1
 #define __STDC_UTF_16__         1
 #define __STDC_UTF_32__         1
@@ -1395,11 +1394,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* MB_LEN_MAX — max bytes in a multibyte char; 1 for single-byte embedded */
 #define MB_LEN_MAX  1
 
-/* GCC/C99 predefined identifiers — approximate as empty string literals */
-#define __FUNCTION__ ""
-#define __PRETTY_FUNCTION__ ""
-#define __func__ ""
-
 /* ── picolibc legacy naming compatibility ────────────────────────────── */
 /* Both _HAVE_* (original picolibc) and __HAVE_* (patched rename) forms   */
 #define _HAVE_LONG_DOUBLE_MATH          1
@@ -1440,6 +1434,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.process(longDoubleMacros(builtinSrc), "<builtin>")
+	pp.process(cStd.macros(), "<builtin>")
 
 	// Apply -D NAME or -D NAME=value defines from the command line.
 	for _, d := range extraDefines {
@@ -1590,6 +1585,9 @@ func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	if len(src) > 0 && src[len(src)-1] != '\n' {
 		src += "\n"
+	}
+	if cStd.strict {
+		src = trigraphs.Replace(src)
 	}
 	// Remove line splices. GCC allows white space after the backslash.
 	var text strings.Builder
@@ -2008,7 +2006,8 @@ func (p *preprocessor) checkArgs(def *macroDef, name ppTok, args [][]ppTok) ([][
 	switch {
 	case len(args) == want:
 		// GCC extension: in M() the only parameter, "...", counts as missing.
-		if def.variadic && noTokens {
+		// The standard says that it is empty.
+		if def.variadic && noTokens && !cStd.strict {
 			args[0] = nil
 		}
 		return args, true
@@ -2311,8 +2310,8 @@ func (p *preprocessor) pragmaOperator(op ppTok) {
 	p.pragma(toks, op.line)
 }
 
-// pragma executes #pragma. The pragmas for later phases are dropped; a warning
-// tells of those that change what a correct program does.
+// pragma executes #pragma. The pragmas for later phases are dropped, except that
+// those which change what a correct program does are errors.
 func (p *preprocessor) pragma(toks []ppTok, line int) {
 	if len(toks) == 0 {
 		return
@@ -2350,7 +2349,7 @@ func (p *preprocessor) pragma(toks []ppTok, line int) {
 		}
 
 	case "pack", "weak", "redefine_extname", "scalar_storage_order":
-		p.warnAt(line, "#pragma %s is not supported and has no effect", name)
+		p.errorAt(line, "#pragma %s is not supported", name)
 	}
 }
 

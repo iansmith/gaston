@@ -406,6 +406,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	st.currentFunc = n
 	defer func() { st.currentFunc = nil }()
 	checkCompound(body, st, n, errs)
+	checkJumps(body, errs)
 }
 
 func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {

@@ -89,6 +89,42 @@ type strChar struct {
 var simpleEscapes = map[byte]int{
 	'n': '\n', 't': '\t', 'r': '\r', 'a': '\a', 'b': '\b', 'f': '\f', 'v': '\v',
 	'\\': '\\', '\'': '\'', '"': '"', '?': '?',
+	// GCC extensions: the escape character, and characters that stand for
+	// themselves.
+	'e': 0x1b, 'E': 0x1b, '(': '(', '{': '{', '[': '[', '%': '%',
+}
+
+// scanEscape reads an escape sequence after its backslash and returns its value.
+func (l *lexer) scanEscape() (int, bool) {
+	if l.pos >= len(l.src) || l.src[l.pos] == '\n' {
+		l.Error("unterminated escape in literal")
+		return 0, false
+	}
+	ch := l.src[l.pos]
+	l.pos++
+	if val, ok := simpleEscapes[ch]; ok {
+		return val, true
+	}
+	val := 0
+	switch {
+	case ch == 'x':
+		for ; l.pos < len(l.src) && isHexDigit(l.src[l.pos]); l.pos++ {
+			val = val*16 + hexVal(l.src[l.pos])
+		}
+	case ch >= '0' && ch <= '7':
+		l.pos--
+		for n := 0; n < 3 && l.pos < len(l.src) && l.src[l.pos] >= '0' && l.src[l.pos] <= '7'; n++ {
+			val = val*8 + int(l.src[l.pos]-'0')
+			l.pos++
+		}
+	case ch == 'u' || ch == 'U':
+		l.Error("universal character names are not supported")
+	default:
+		// As in GCC, the character stands for itself.
+		l.warn(fmt.Sprintf("unknown escape sequence '\\%c'", ch))
+		val = int(ch)
+	}
+	return val, true
 }
 
 // scanStringBody appends the characters between two quotes to chars.
@@ -105,27 +141,9 @@ func (l *lexer) scanStringBody(chars []strChar) ([]strChar, bool) {
 			chars = append(chars, strChar{val: int(ch)})
 			continue
 		}
-		if l.pos >= len(l.src) {
-			l.Error("unterminated escape in string literal")
+		val, ok := l.scanEscape()
+		if !ok {
 			return nil, false
-		}
-		ch = l.src[l.pos]
-		val, simple := simpleEscapes[ch]
-		switch {
-		case simple:
-			l.pos++
-		case ch == 'x' || ch == 'X':
-			for l.pos++; l.pos < len(l.src) && isHexDigit(l.src[l.pos]); l.pos++ {
-				val = val*16 + hexVal(l.src[l.pos])
-			}
-		case ch >= '0' && ch <= '7':
-			for n := 0; n < 3 && l.pos < len(l.src) && l.src[l.pos] >= '0' && l.src[l.pos] <= '7'; n++ {
-				val = val*8 + int(l.src[l.pos]-'0')
-				l.pos++
-			}
-		default:
-			l.Error(fmt.Sprintf("unknown escape '\\%c'", ch))
-			l.pos++
 		}
 		chars = append(chars, strChar{val: val, escaped: true})
 	}

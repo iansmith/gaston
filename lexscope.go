@@ -222,6 +222,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 func (l *lexer) identifier(name string, prev int, afterType, declarator bool) int {
 	ct, isTypedef := l.typedefs[name]
 	if !isTypedef {
+		l.useFuncName(name)
 		return ID
 	}
 	top := l.top()
