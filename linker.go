@@ -546,12 +546,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	var cb *codeBuilder
 	var prims []muslPrim
 	if opts.musl {
-		cb = newCodeBuilder(nil, nil, nil, nil)
 		prims = selectMuslPrims(objs)
-		for _, p := range prims {
-			cb.defineLabel(p.name)
-			p.emit(cb)
-		}
+		cb = emitMuslPrims(prims)
 	} else {
 		cb = emitPicolibcRuntime()
 	}

@@ -626,3 +626,102 @@ func encNOP() uint32 { return 0xD503201F }
 func encSBFM(rd, rn, immr, imms int) uint32 {
 	return 0x93400000 | uint32(immr)<<16 | uint32(imms)<<10 | uint32(rn)<<5 | uint32(rd)
 }
+
+// ── register-save, FP-environment and 32-bit forms used by musl's .s files ───
+
+// encSTPpre encodes STP Xt1, Xt2, [Xn, #byteOff]! (pre-index).
+func encSTPpre(rt1, rt2, rn, byteOff int) uint32 {
+	return encSTP(rt1, rt2, rn, byteOff) | 1<<23
+}
+
+// encLDPpost encodes LDP Xt1, Xt2, [Xn], #byteOff (post-index).
+func encLDPpost(rt1, rt2, rn, byteOff int) uint32 {
+	return encLDP(rt1, rt2, rn, byteOff)&^(3<<23) | 1<<23
+}
+
+// encSTPD encodes STP Dt1, Dt2, [Xn, #byteOff] (signed offset, multiple of 8).
+func encSTPD(rt1, rt2, rn, byteOff int) uint32 {
+	return encSTP(rt1, rt2, rn, byteOff)&0x01FFFFFF | 0x6C000000
+}
+
+// encLDPD encodes LDP Dt1, Dt2, [Xn, #byteOff].
+func encLDPD(rt1, rt2, rn, byteOff int) uint32 {
+	return encLDP(rt1, rt2, rn, byteOff)&0x01FFFFFF | 0x6C000000
+}
+
+// encSTPW encodes STP Wt1, Wt2, [Xn, #byteOff] (signed offset, multiple of 4).
+func encSTPW(rt1, rt2, rn, byteOff int) uint32 {
+	return 0x29000000 | uint32(byteOff/4&0x7F)<<15 | uint32(rt2)<<10 | uint32(rn)<<5 | uint32(rt1)
+}
+
+// encLDPW encodes LDP Wt1, Wt2, [Xn, #byteOff].
+func encLDPW(rt1, rt2, rn, byteOff int) uint32 {
+	return encSTPW(rt1, rt2, rn, byteOff) | 1<<22
+}
+
+// System registers of the FP environment, as the op0..op2 field of MRS/MSR.
+const (
+	sysFPCR = 0x1A20 << 5
+	sysFPSR = 0x1A21 << 5
+)
+
+// encMRS encodes MRS Xt, sysreg.
+func encMRS(rt, sysreg int) uint32 { return 0xD5380000 | uint32(sysreg) | uint32(rt) }
+
+// encMSR encodes MSR sysreg, Xt.
+func encMSR(sysreg, rt int) uint32 { return 0xD5180000 | uint32(sysreg) | uint32(rt) }
+
+// encMOVZW encodes MOVZ Wd, #imm16.
+func encMOVZW(rd, imm16 int) uint32 {
+	return 0x52800000 | uint32(imm16&0xFFFF)<<5 | uint32(rd)
+}
+
+// encMOVregW encodes MOV Wd, Wm, which clears the upper half of Xd.
+func encMOVregW(rd, rm int) uint32 { return encORRW(rd, regXZR, rm) }
+
+// encANDW encodes AND Wd, Wn, Wm.
+func encANDW(rd, rn, rm int) uint32 {
+	return 0x0A000000 | uint32(rm)<<16 | uint32(rn)<<5 | uint32(rd)
+}
+
+// encBICW encodes BIC Wd, Wn, Wm (Wn &^ Wm).
+func encBICW(rd, rn, rm int) uint32 {
+	return 0x0A200000 | uint32(rm)<<16 | uint32(rn)<<5 | uint32(rd)
+}
+
+// encORRW encodes ORR Wd, Wn, Wm.
+func encORRW(rd, rn, rm int) uint32 {
+	return 0x2A000000 | uint32(rm)<<16 | uint32(rn)<<5 | uint32(rd)
+}
+
+// Bitmask immediates of AND (32-bit), as the immr:imms field.
+const (
+	immW0x1f        = 0<<6 | 4  // 0x0000001f
+	immW0xc00000    = 10<<6 | 1 // 0x00c00000
+	immWnot0xc00000 = 8<<6 | 29 // 0xff3fffff
+)
+
+// encANDimmW encodes AND Wd, Wn, #imm, where imm is one of the immW constants.
+func encANDimmW(rd, rn, imm int) uint32 {
+	return 0x12000000 | uint32(imm)<<10 | uint32(rn)<<5 | uint32(rd)
+}
+
+// encCMPimmW encodes CMP Wn, #imm12.
+func encCMPimmW(rn, imm12 int) uint32 {
+	return 0x7100001F | uint32(imm12)<<10 | uint32(rn)<<5
+}
+
+// encCMNimm encodes CMN Xn, #imm12 (compare with -imm12).
+func encCMNimm(rn, imm12 int) uint32 {
+	return 0xB100001F | uint32(imm12)<<10 | uint32(rn)<<5
+}
+
+// encCSINCW encodes CSINC Wd, Wn, Wm, cond: Wn if cond holds, else Wm + 1.
+func encCSINCW(rd, rn, rm, cond int) uint32 {
+	return 0x1A800400 | uint32(rm)<<16 | uint32(cond)<<12 | uint32(rn)<<5 | uint32(rd)
+}
+
+// encCBNZW encodes CBNZ Wt, #imm19*4.
+func encCBNZW(rt, imm19 int) uint32 {
+	return 0x35000000 | uint32(imm19&0x7FFFF)<<5 | uint32(rt)
+}
