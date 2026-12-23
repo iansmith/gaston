@@ -124,10 +124,10 @@ Measured against gcc 13 on linux/arm64. "Merged" means fixed on `master`.
 | No `_exit` in the picolibc archive (`exit`/`abort` crash); `__builtin_abort` and other library builtins emitted as undefined calls; `sscanf` length modifiers; bit-fields of 33 to 63 bits | `musl/m2-conformance-runtime`, `musl/m2-preproc` | Merged (#74) |
 | The 30 `src/math/aarch64` functions were compiled from the generic C files (`fma` family inexact); `max_align_t` 8-aligned | `musl/m3-math-arch` | Merged (#75) |
 | Packed structs and struct-level `aligned` ignored; `__func__` empty | several | Merged (#63, #73) |
-| Undefined symbols only warn in default mode; `putchar`/`puts` bypass buffered stdout; `fclose(stdout)` crashes; `fopen` files not flushed at exit; stores into `const` objects accepted | `musl/m6-strict-link`, `musl/m2-runtime-2`, preprocessor lane | In progress |
+| Undefined symbols only warned in default mode; `fclose(stdout)` crashed; `fopen` files not flushed at exit; `stderr` was `stdout`; stores into `const` objects accepted; inline asm discarded silently; wrong argument counts accepted; two objects for one declared twice; `static` then plain declaration exported the function | several | Merged (#76 to #81) |
 
 The differential corpus (`third-party/conformance/`, E13) is the wider measure:
-619 of 2064 passed on master after #59 and 1479 pass after #75; `TRIAGE.md` ranks the
+619 of 2064 passed on master after #59 and 1492 pass after #81; `TRIAGE.md` ranks the
 remaining causes. Implicit `int`
 (310 tests) and K&R parameter lists (37) are not used by musl or libc-test and are
 not scheduled.
@@ -138,36 +138,51 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #75: gaston builds all 1270 in-scope musl files (1240
-compiled, 30 math functions emitted by the linker), links programs against the
-result, and **396 of the 407 target libc-test tests pass in pure mode**
-(`go run ./cmd/libctest`; baseline and ranked causes in `third-party/musl/gaston/`).
-The 11 that do not are the two deferral proposals above; no other target test
-fails. The conformance corpus is at 1479 of 2064.
+State on `master` after PR #81: gaston builds all 1270 in-scope musl files (1240
+compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
+unexplained symbol difference from the gcc-built reference, and **396 of the 407
+target libc-test tests pass in pure mode** (`go run ./cmd/libctest`; baseline and
+ranked causes in `third-party/musl/gaston/`). The 11 that do not are the two deferral
+proposals above; no other target test fails. The conformance corpus is at 1492 of
+2064 with picolibc and 1498 against the gaston-built musl
+(`go run ./cmd/conformance -libc musl`).
 
 Every merge is checked by the orchestrator with: `go generate .` leaving the tree
-clean; build, vet and the suite against the tracked and a rebuilt archive;
-`muslbuild`; `cmd/conformance` against `third-party/conformance/results.txt`;
-`cmd/libctest` against `third-party/musl/gaston/`. The archive and both baselines
-are refreshed at merge time.
+clean; build, vet and the suite against a rebuilt archive; `muslbuild` with its
+symbol comparison; `cmd/conformance` in both modes against
+`third-party/conformance/results.txt` and `results-musl.txt`; `cmd/libctest`
+against `third-party/musl/gaston/`. The archive and the baselines are refreshed at
+merge time.
+
+What the passing tests do not yet show, and the work that addresses it:
+
+- libc-test's `api/` tests prove little: of 16,967 variants of them that
+  `gcc -pedantic-errors` rejects (types, counts, qualifiers, members, constants
+  changed, headers left out), gaston accepted 12,098 (the audit lane's measure,
+  not reproduced by the orchestrator). Type compatibility (`compat.go`),
+  `-pedantic-errors` and removal of the typedef names the lexer pre-registers
+  (`size_t`, `ptrdiff_t`, ...) are in progress.
+- Pure mode compares gaston with itself on both sides of the library boundary. Hybrid
+  baselines (gcc-compiled tests against the gaston-built library and the reverse)
+  are in progress.
 
 Lanes are branches in T3 worktrees on the dev host; unmerged branches exist only
 there.
 
 | Branch | Content | State |
 |--------|---------|-------|
-| `musl/m8-audit` | Symbol-level comparison of `libmusl.a` with the gcc reference, mutation checks of the `api/` tests, survey of constructs gaston accepts and ignores | in progress |
-| preprocessor lane | `-E -dM`, `#line` in the lexer; then errors for stores into `const` objects; then separate picolibc workspaces for `cmd/conformance` and `build-native.sh` | in progress |
-| `musl/m6-strict-link` | Undefined symbol is a link error in default mode | in progress |
-| `musl/m2-runtime-2` | Default runtime: one stdout buffer for all writers, `fclose(stdout)`, flush at exit | in progress |
+| `musl/m8-constraints` | `compat.go`, `-pedantic-errors`, pre-registered typedefs, `-U`, scope of declarations in `if`/`for` conditions, the `api/` mutation tool | in progress |
+| `musl/m2-call-checks-2` | Wrong argument count an error under `-fpermissive` too; label addresses in static initializers; `aligned(<constant expression>)`; panics that should be errors | in progress |
+| `musl/m8-hybrid` | Hybrid baselines in both directions, single-object swap check, private work directories for `cmd/libctest` and `cmd/muslbuild` | in progress |
+| `musl/m6-linker-strict` | Linker never continues silently on input it does not support; inventory against gcc's objects; locals aligned above 16 | in progress |
+| `musl/m2-runtime-3` | Default runtime: `round` and an edge-value audit of `libc/*.c`; C99 macros missing from the built-in headers; `<fenv.h>` | in progress |
 
-Not started: hybrid-mode baseline (gcc-built tests against gaston-built musl, and
-the reverse) on current master; a bisect re-run; M8 documentation.
-
-Known gaps not on the path of a failing target test: locals aligned above 16 are
-rejected; implicit `int` and K&R definitions are syntax errors (not used by musl or
-libc-test); `#pragma pack` is an error; `-asm` output is generated but never
-assembled; `long double` is a double in 16 bytes unless `-mlong-double-64`.
+Known gaps not on the path of a failing target test: implicit `int` and K&R
+definitions are syntax errors (not used by musl or libc-test); `#pragma pack` is an
+error; inline asm with a non-empty template is an error by design (no assembler);
+`-asm` output is generated but never assembled; `long double` is a double in 16
+bytes unless `-mlong-double-64`; the default runtime lacks the functions listed in
+`third-party/picolibc/README.md` (use `-musl`).
 
 ## Progress log
 
@@ -184,6 +199,7 @@ assembled; `long double` is a double in 16 bytes unless `-mlong-double-64`.
 | 2026-12-23 | M2, M5 | Pointer to a VLA (#69): 1266 files, libc-test 316. Token-based preprocessor (#70): 1270 of 1270 files, libc-test 361, conformance 772 |
 | 2026-12-23 | M6, M7 | TLS with `PT_TLS` and local-exec code, constructors (#71): libc-test 363. FP constants, folding rule, `fcmpe` (#72): 391. Overlay `bits/signal.h` for cancellation, `__func__`, `-std=` (#73): 393 |
 | 2026-12-23 | M2, M3 | Default runtime completed, builtin table, wide bit-fields (#74): conformance 779 to 1477. aarch64 math functions emitted by the linker, `max_align_t`, `aligned` on a typedef, `typeof` in `sizeof` (#75): libc-test 396 of 407, conformance 1479. The remaining 11 are deferral proposals |
+| 2026-12-23 | M6, M8 | Undefined symbols are link errors, constant-false branches are not compiled (#76). Symbol comparison with the reference in `muslbuild`, linkage and `inline` rules, stream fixes (#77). `fma` in the default runtime, const-store errors, `-E -dM` (#78). `stderr` on fd 2, classification builtins inline, `cmd/conformance -libc musl` (#79). asm never discarded, `-strict-asm` removed (#80). Argument counts, positions on semantic errors, `_Alignas` operands (#81). libc-test 396 of 407 throughout; conformance 1492 with picolibc, 1498 with musl |
 
 ## Mazarin kernel obligations
 
