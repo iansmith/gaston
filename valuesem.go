@@ -642,9 +642,6 @@ func (g *irGen) emitMove(dst, src IRAddr, t TypeKind) {
 
 // genTernary emits "c ? a : b"; both arms are converted to the result type.
 func (g *irGen) genTernary(n *Node) IRAddr {
-	cond := g.genCond(n.Children[0])
-	elseLbl := g.newLabel()
-	endLbl := g.newLabel()
 	var result IRAddr
 	if is128(n.Type) {
 		result = g.alloc128Slot()
@@ -664,6 +661,17 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 		}
 		g.emitMove(result, v, n.Type)
 	}
+	switch {
+	case excluded(n.Children[0], condTrue, n.Children[1]):
+		arm(n.Children[2])
+		return result
+	case excluded(n.Children[0], condFalse, n.Children[2]):
+		arm(n.Children[1])
+		return result
+	}
+	cond := g.genCond(n.Children[0])
+	elseLbl := g.newLabel()
+	endLbl := g.newLabel()
 	g.emit(Quad{Op: IRJumpF, Src1: cond, Extra: elseLbl})
 	arm(n.Children[1])
 	g.emitJump(endLbl)

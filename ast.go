@@ -340,6 +340,7 @@ type Node struct {
 	Dim2          int       // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
 	BitWidth      int       // width of a bit-field member, and of an expression whose type is that of a bit-field (0: not a bit-field)
 	UnsignedBits  bool      // the bit-field's type is an unsigned enum
+	Cond          condValue // for the condition of ?:, &&, ||, if, while and for: its constant value (set by semcheck)
 	Callee        *FuncType // for call nodes: the callee's signature (nil when unknown); set by semcheck
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
