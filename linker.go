@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -741,7 +742,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			p.emit(cb)
 		}
 	}
-	for _, p := range lseHelpers {
+	// And the routine that makes written instructions runnable (clearcache.go).
+	for _, p := range slices.Concat(lseHelpers, selectCachePrims(objs)) {
 		cb.defineLabel(p.name)
 		for _, alias := range p.aliases {
 			cb.defineLabel(alias)

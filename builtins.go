@@ -36,6 +36,9 @@ var libraryBuiltins = map[string]string{
 
 	"abs": "ii", "labs": "ll", "llabs": "ll",
 	"copysignf": "fff",
+
+	// libgcc's, and the linker's own here (clearcache.go).
+	"__clear_cache": "vpp",
 }
 
 // builtinSig is the FuncSig that a libraryBuiltins prototype spells.

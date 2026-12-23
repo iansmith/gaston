@@ -147,9 +147,15 @@ func undefinedSymbols(t *testing.T, name, call string) []string {
 	return undef
 }
 
-// Whatever a builtin turns into a call to must be in both C libraries.
+// Whatever a builtin turns into a call to must be in both C libraries, or be
+// a routine that the linker adds in both link modes (clearcache.go;
+// TestClearCache links and runs such programs).
 func TestBuiltinCallsResolve(t *testing.T) {
 	calls := allBuiltins(t)
+	linkers := map[string]bool{}
+	for _, p := range cachePrims {
+		linkers[p.name] = true
+	}
 	for _, lib := range []struct {
 		name         string
 		archive      string
@@ -167,7 +173,7 @@ func TestBuiltinCallsResolve(t *testing.T) {
 			useLongDouble64 = lib.longDouble64
 			for _, name := range slices.Sorted(maps.Keys(calls)) {
 				for _, sym := range undefinedSymbols(t, name, calls[name]) {
-					if _, ok := defined[sym]; !ok {
+					if _, ok := defined[sym]; !ok && !linkers[sym] {
 						t.Errorf("__builtin_%s calls %s, which is not in %s", name, sym, lib.name)
 					}
 				}
