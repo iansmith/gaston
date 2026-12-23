@@ -295,9 +295,14 @@ func TestMuslLinkUndefined(t *testing.T) {
 		{"undef_object", "'used_in_code'"},
 		{"undef_object", "'used_in_data'"},
 	} {
-		err := linkWithOptions(bin, nil, []string{compileMuslArch(t, tt.name)}, linkOptions{musl: true})
-		if err == nil || !strings.Contains(err.Error(), tt.sym) {
-			t.Errorf("%s: got error %v, want one naming %s", tt.name, err, tt.sym)
+		obj := compileMuslArch(t, tt.name)
+		want := tt.sym + " (referenced by " + obj + ")"
+		if tt.sym == "'_start_c'" {
+			want = tt.sym + " (referenced by linker-emitted '_start')"
+		}
+		err := linkWithOptions(bin, nil, []string{obj}, linkOptions{musl: true})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got error %v, want %s", tt.name, err, want)
 		}
 	}
 }
