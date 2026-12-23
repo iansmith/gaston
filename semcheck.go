@@ -39,7 +39,6 @@ type symEntry struct {
 	isTentative   bool // true for non-extern declarations without an initializer (C tentative definitions)
 	isConst       bool
 	constVal      int
-	isVLA         bool // variable-length array: its byte size is in the local vlaSizeVar(name)
 	isConstTarget bool // true for const T *p — cannot store through the pointer
 }
 
@@ -186,19 +185,6 @@ func newSymTable() *symTable {
 	return st
 }
 
-// vlaSizeVar names the hidden local that holds the size in bytes of the
-// variable-length array name.
-func vlaSizeVar(name string) string { return "#vlasize." + name }
-
-// symType returns the declared type of n for the symbol table.
-func symType(n *Node) *CType {
-	ct := typeOf(n)
-	if n.IsVLA {
-		return arrayCType(ct.Pointee, -1)
-	}
-	return ct
-}
-
 func (st *symTable) enterFunc() { st.locals = make(map[string]*symEntry) }
 func (st *symTable) leaveFunc() { st.locals = nil }
 
@@ -217,7 +203,7 @@ func (st *symTable) declareGlobal(name string, typ TypeKind, structTag ...string
 
 func (st *symTable) declareGlobalFull(n *Node) error {
 	hasInit := len(n.Children) > 0
-	ct := symType(n)
+	ct := typeOf(n)
 	if existing, ok := st.globals[n.Name]; ok {
 		if !existing.isExtern && !existing.isTentative {
 			return fmt.Errorf("redeclaration of global '%s'", n.Name)
@@ -263,12 +249,8 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 		// Allow re-declaration in inner blocks (C99 block scope); just update the entry.
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam,
-		ct: symType(n), isVLA: n.IsVLA, isConstTarget: n.IsConstTarget}
+		ct: typeOf(n), isConstTarget: n.IsConstTarget}
 	st.locals[n.Name] = e
-	if n.IsVLA {
-		size := vlaSizeVar(n.Name)
-		st.locals[size] = &symEntry{name: size, typ: TypeUnsignedLong, ct: leafCType(TypeUnsignedLong)}
-	}
 	return nil
 }
 
@@ -349,7 +331,7 @@ func semCheck(prog *Node, requireMain bool) error {
 					e := st.globals[decl.Name]
 					if len(decl.Children) > 0 {
 						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
-						e.ct = symType(decl) // the initializer may complete the type
+						e.ct = typeOf(decl) // the initializer may complete the type
 					}
 				}
 			}
@@ -450,11 +432,11 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				// Static local: a global for type-checking purposes, visible
 				// under its (unique) local name. irgen allocates it.
 				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true,
-					ct: symType(child), isConstTarget: child.IsConstTarget}
+					ct: typeOf(child), isConstTarget: child.IsConstTarget}
 				st.locals[child.Name] = e
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
-					e.ct = symType(child)
+					e.ct = typeOf(child)
 				}
 			} else {
 				if child.Type == TypeStruct {
@@ -462,7 +444,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 						*errs = append(*errs, fmt.Sprintf("undefined struct '%s'", child.StructTag))
 					}
 				} else if child.Type == TypeIntArray {
-					if _, _, err := layoutOf(typeOf(child).Pointee, st.structDefs); err != nil {
+					if err := st.sized(typeOf(child).Pointee); err != nil {
 						*errs = append(*errs, fmt.Sprintf("array '%s': %v", child.Name, err))
 					}
 				}
@@ -475,11 +457,9 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					}
 					init := child.Children[0]
 					switch {
-					case child.IsVLA:
-						checkExpr(init, st, errs) // the size
 					case child.Type == TypeIntArray || child.Type == TypeStruct:
 						child.Init = planInit(child, init, false, st, errs)
-						e.ct = symType(child)
+						e.ct = typeOf(child)
 					default:
 						child.Children[0] = scalarInit(init, errs)
 						checkExpr(child.Children[0], st, errs)
@@ -625,6 +605,15 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	}
 }
 
+// sized returns an error if the size of ct is not known, even at run time.
+func (st *symTable) sized(ct *CType) error {
+	if ct.SizeVar != "" {
+		return nil
+	}
+	_, _, err := layoutOf(ct, st.structDefs)
+	return err
+}
+
 // pointee returns the type that the pointer or array expression e refers to and
 // reports an error when that type is incomplete, since its size is then unknown.
 func (st *symTable) pointee(e *Node, errs *[]string) *CType {
@@ -632,7 +621,7 @@ func (st *symTable) pointee(e *Node, errs *[]string) *CType {
 	if ct.Pointee == nil {
 		return leafCType(TypeInt) // pointee not recorded
 	}
-	if _, _, err := layoutOf(ct.Pointee, st.structDefs); err != nil {
+	if err := st.sized(ct.Pointee); err != nil {
 		*errs = append(*errs, fmt.Sprintf("pointer arithmetic or access: %v", err))
 	}
 	return ct.Pointee
@@ -966,14 +955,12 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 				checkExpr(child, st, errs)
 				ct = typeOf(child)
 			}
-			if child.Kind == KindVar {
-				if e := st.lookup(child.Name); e != nil && e.isVLA {
-					*n = Node{Kind: KindVar, Name: vlaSizeVar(child.Name), Line: n.Line}
-					return checkExpr(n, st, errs)
-				}
-			}
 		} else {
 			ct = typeOf(n)
+		}
+		if ct.SizeVar != "" {
+			*n = Node{Kind: KindVar, Name: ct.SizeVar, Line: n.Line}
+			return checkExpr(n, st, errs)
 		}
 		size, _, err := layoutOf(ct, st.structDefs)
 		if err != nil {

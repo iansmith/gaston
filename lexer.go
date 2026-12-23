@@ -24,6 +24,7 @@ type lexer struct {
 	params            []*Node           // parameters of the function declared last
 	unsignedEnums     map[string]bool   // enum tags whose constants are all nonnegative
 	anonCount         int               // counter for anonymous struct/union synthetic names
+	sizeVars          int               // number of variables made for the sizes of variable length arrays
 	typedefs          map[string]*CType // typedef name → full CType (leaf or pointer)
 	scope             scopeTracker      // block structure and declarations, see lexscope.go
 	prevTok           int               // previous token returned (for struct/union tag disambiguation)

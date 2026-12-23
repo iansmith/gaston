@@ -175,6 +175,12 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 	return constVal{}, false
 }
 
+// variablePointee reports whether n points to a variable length array.
+func variablePointee(n *Node) bool {
+	ct := decay(typeOf(n))
+	return ct.Kind == TypePtr && ct.Pointee != nil && ct.Pointee.SizeVar != ""
+}
+
 // constStride returns the scale of integer arithmetic on the pointer or array
 // n, or 0 if n is neither.
 func (st *symTable) constStride(n *Node) int64 {
@@ -228,6 +234,9 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		return constVal{isFP: true, fval: v}, true
 	}
 
+	if variablePointee(ln) || variablePointee(rn) {
+		return none, false
+	}
 	ls, rs := st.constStride(ln), st.constStride(rn)
 	switch {
 	case n.Op == "+" && ls != 0 && rs == 0 && !r.isAddr():
@@ -300,7 +309,7 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 
 	case KindIndexExpr:
 		base, ok := st.evalConst(n.Children[0])
-		if !ok || base.isFP {
+		if !ok || base.isFP || variablePointee(n.Children[0]) {
 			return none, false
 		}
 		stride := st.constStride(n.Children[0])

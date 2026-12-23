@@ -38,10 +38,10 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 	return int(v.ival), ""
 }
 
-// fixedType rejects variable length array types where only sizeof allows them.
+// fixedType rejects variable length array types where they are not supported.
 func (l *lexer) fixedType(tn *TypeName) *TypeName {
-	if tn.Count != nil {
-		l.Error("variable length array type is only supported in sizeof")
+	if len(tn.sizes) > 0 {
+		l.Error("variable length array type is only supported in sizeof, casts and declarations")
 	}
 	return tn
 }
@@ -99,15 +99,15 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 		l.noteFunc(&c)
 		return
 	}
-	if n.Kind == KindVarDecl && c.Type == TypeIntArray && c.Val <= 0 && !c.IsVLA && len(n.Children) > 0 {
+	if n.Kind == KindVarDecl && c.Type == TypeIntArray && c.Val <= 0 && len(n.Children) > 0 {
 		planInit(&c, n.Children[0].clone(), false, l.sym, errs) // completes the bound
 	}
-	ct := symType(&c)
+	ct := typeOf(&c)
 	if n.Kind == KindParam {
 		ct = decay(ct)
 	}
 	l.note(c.Name, &symEntry{name: c.Name, typ: ct.Kind, ct: ct, isGlobal: l.atFileScope(),
-		isConst: c.IsConst, constVal: c.Val, isVLA: c.IsVLA})
+		isConst: c.IsConst, constVal: c.Val})
 }
 
 // clone returns a deep copy of the tree. Types are shared: they are not

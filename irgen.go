@@ -256,11 +256,8 @@ func (g *irGen) genCompound(n *Node) {
 				continue
 			}
 			ct := typeOf(child)
-			if child.IsVLA {
-				n := g.genExprAs(child.Children[0], TypeLong)
-				size := g.addLocal(vlaSizeVar(child.Name), leafCType(TypeUnsignedLong), 0)
-				g.emit(Quad{Op: IRCopy, Dst: size, Src1: g.scale(n, g.stride(ct.Pointee))})
-				g.addVLA(child.Name, size)
+			if ct.SizeVar != "" {
+				g.addVLA(child.Name, g.addrOf(ct.SizeVar))
 				continue
 			}
 			addr := g.addLocal(child.Name, ct, child.Align)
@@ -1091,7 +1088,7 @@ func (g *irGen) genIndirectCall(n *Node) IRAddr {
 // pointee is the CType that the pointer points to (used to compute element size).
 func (g *irGen) genPtrArith(ptrExpr, idxExpr *Node, pointee *CType, op string) IRAddr {
 	ptrVal := g.genExpr(ptrExpr)
-	idx := g.scale(g.genExprAs(idxExpr, TypeLong), g.stride(pointee))
+	idx := g.scaleBy(g.genExprAs(idxExpr, TypeLong), pointee)
 	dst := g.newTemp()
 	irOp := IRAdd
 	if op == "-" {

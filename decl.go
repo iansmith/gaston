@@ -166,6 +166,7 @@ type derivation struct {
 	kind   TypeKind // TypePtr, TypeIntArray or TypeFuncPtr
 	bound  *Node    // array: the bound, nil for "[]"
 	quals  bool     // array: "[static n]" or "[const n]"
+	star   bool     // array: "[*]"
 	params []*Node  // function
 }
 
@@ -214,10 +215,10 @@ func pointerTo(ct *CType) *CType {
 }
 
 // declaredType returns the type that base and the declarator d give to the
-// declared name. The bound of a variable length array is returned separately.
-// For a type name it is the product of all bounds that are not constant, which
-// count as 1 in the type.
-func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *CType, vla *Node) {
+// declared name. The bounds of variable length arrays are evaluated where the
+// declaration is: sizes are the declarations of the variables that hold the
+// sizes of these types (see CType.SizeVar).
+func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *CType, sizes []*Node) {
 	name := "type name"
 	if d.Name != "" {
 		name = "'" + d.Name + "'"
@@ -239,56 +240,55 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			} else if why := l.incomplete(ct); why != "" {
 				l.Error(fmt.Sprintf("array %s has elements of incomplete type: %s", name, why))
 			}
-			outermost := i == 0
-			if dv.quals && !(outermost && ctx == inParam) {
-				l.Error("'static' or a qualifier in an array bound outside a parameter")
+			decays := i == 0 && ctx == inParam
+			if (dv.quals || dv.star && ctx != inParam) && !decays {
+				l.Error("'static', a qualifier or '*' in an array bound outside a parameter")
 			}
-			n := -1
+			n, isConst := -1, true
+			if dv.bound != nil {
+				n, isConst = l.tryConstInt(dv.bound)
+			}
 			switch {
-			case outermost && ctx == inParam:
-				// A pointer: the bound does not matter, and may name another parameter.
-				n = 0
-				if dv.bound != nil {
-					n, _ = l.tryConstInt(dv.bound)
-				}
-			case dv.bound != nil:
-				var ok bool
-				n, ok = l.tryConstInt(dv.bound)
-				switch {
-				case ok && n < 0:
-					l.Error(fmt.Sprintf("size of array %s is negative", name))
-				case ok:
-				case l.atFileScope() || ctx == inMember || ctx == inTypedef:
-					n = l.constIntExpr(dv.bound) // reports the error
-				case ctx == inTypeName && onlyArrays(d.derivs[:i]):
-					n = 1
-					if vla == nil {
-						vla = dv.bound
-					} else {
-						vla = binNode("*", vla, dv.bound)
-					}
-				case ctx == inVariable && outermost:
-					n, vla = 0, dv.bound
-				default:
-					l.Error(fmt.Sprintf("%s: only the first bound of a variable length array may be variable", name))
-				}
+			case decays:
+				// A pointer: the bound does not matter.
+				ct = arrayCType(ct, max(n, 0))
+			case dv.star:
+				// Only in a prototype, where nothing asks for the size.
+				ct = &CType{Kind: TypeIntArray, Pointee: ct, Len: -1, SizeVar: "*"}
+			case dv.bound != nil && isConst && n < 0:
+				l.Error(fmt.Sprintf("size of array %s is negative", name))
+				ct = arrayCType(ct, 1)
+			case dv.bound == nil && ct.SizeVar != "":
+				l.Error(fmt.Sprintf("size of array %s is missing", name))
+			case isConst && ct.SizeVar == "":
+				ct = arrayCType(ct, n)
+			case ctx == inMember || l.atFileScope() && ctx != inParam:
+				ct = arrayCType(ct, l.constIntExpr(dv.bound)) // reports the error
+			default:
+				var size *Node
+				ct, size = l.variableArray(ct, dv.bound)
+				sizes = append(sizes, size)
 			}
-			ct = arrayCType(ct, n)
 		}
 	}
 	if ctx == inParam && ct.IsFuncType {
 		ct = pointerTo(ct)
 	}
-	return ct, vla
+	return ct, sizes
 }
 
-func onlyArrays(ds []derivation) bool {
-	for _, dv := range ds {
-		if dv.kind != TypeIntArray {
-			return false
-		}
-	}
-	return true
+// sizeVarPrefix begins the names of the variables that hold array sizes.
+const sizeVarPrefix = "#size."
+
+// variableArray returns the type "array of bound elem", whose size is known at
+// run time, and the declaration of the variable that holds it.
+func (l *lexer) variableArray(elem *CType, bound *Node) (*CType, *Node) {
+	name := fmt.Sprint(sizeVarPrefix, l.sizeVars)
+	l.sizeVars++
+	count := &Node{Kind: KindCast, Type: TypeUnsignedLong, Children: []*Node{bound}}
+	size := &Node{Kind: KindVarDecl, Type: TypeUnsignedLong, Name: name,
+		Children: []*Node{binNode("*", count, ctNode(KindSizeof, elem, ""))}}
+	return &CType{Kind: TypeIntArray, Pointee: elem, Len: -1, SizeVar: name}, size
 }
 
 // incomplete returns why an object cannot have type ct, or "".
@@ -300,7 +300,7 @@ func (l *lexer) incomplete(ct *CType) string {
 		return "it is void"
 	case ct.Kind == TypeStruct && l.sym.structDefs[ct.Tag] == nil:
 		return fmt.Sprintf("undefined struct '%s'", ct.Tag)
-	case ct.Kind == TypeIntArray && ct.Len < 0:
+	case ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "":
 		return "the array size is missing"
 	case ct.Kind == TypeIntArray:
 		return l.incomplete(ct.Pointee)
@@ -326,7 +326,8 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	if ds.IsTypedef {
 		ctx = inTypedef
 	}
-	ct, vla := l.declaredType(ds.BaseType, d, ctx)
+	ct, sizes := l.declaredType(ds.BaseType, d, ctx)
+	g.nodes = append(g.nodes, l.noteDecls(sizes)...)
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 
@@ -361,7 +362,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		n = l.funcNode(ds, d, ct)
 		n.IsExtern = true
 	} else {
-		if ct.Kind == TypeIntArray && ct.Len < 0 && d.Init != nil {
+		if ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && d.Init != nil {
 			ct = arrayCType(ct.Pointee, 0) // size inferred from the initializer
 		}
 		n = ctNode(KindVarDecl, ct, d.Name)
@@ -370,15 +371,11 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
 		}
-		if vla != nil {
-			switch {
-			case ds.IsStatic || ds.IsExtern:
-				l.Error(fmt.Sprintf("size of static array '%s' is not constant", d.Name))
-			case d.Init != nil:
-				l.Error(fmt.Sprintf("variable length array '%s' cannot be initialized", d.Name))
-			}
-			n.IsVLA = true
-			n.Children = []*Node{vla}
+		switch {
+		case ds.IsExtern && len(sizes) > 0 || ds.IsStatic && ct.SizeVar != "":
+			l.Error(fmt.Sprintf("size of static array '%s' is not constant", d.Name))
+		case d.Init != nil && ct.SizeVar != "":
+			l.Error(fmt.Sprintf("variable length array '%s' cannot be initialized", d.Name))
 		}
 		l.checkObjectType(n, ct)
 	}
@@ -437,6 +434,7 @@ func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 // funcHead is a function definition up to its body.
 type funcHead struct {
 	node     *Node
+	sizes    []*Node // declares the sizes of variable length arrays in the parameters
 	isInline bool
 }
 
@@ -461,11 +459,16 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 			}
 		}
 	}
+	h := &funcHead{node: n, isInline: ds.IsInline}
+	for _, p := range n.Children {
+		h.sizes = append(h.sizes, l.noteDecls(p.Children)...)
+		p.Children = nil
+	}
 	proto := *n
 	proto.IsExtern = true
 	l.noteFunc(&proto)
 	l.params = n.Children
-	return &funcHead{node: n, isInline: ds.IsInline}
+	return h
 }
 
 // endFunction adds the body.
@@ -474,6 +477,7 @@ func (h *funcHead) endFunction(body *Node) []*Node {
 	// dropped: a real definition is expected in some .c file.
 	if !(h.isInline && h.node.IsExtern) {
 		h.node.IsExtern = false // a definition with external linkage
+		body.Children = append(h.sizes, body.Children...)
 		h.node.Children = append(h.node.Children, body)
 	}
 	return []*Node{h.node}
@@ -484,8 +488,9 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	if ds.IsTypedef || ds.IsStatic || ds.IsExtern {
 		l.Error("storage class specified for a parameter")
 	}
-	ct, _ := l.declaredType(ds.BaseType, d, inParam)
+	ct, sizes := l.declaredType(ds.BaseType, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
+	n.Children = sizes // for beginFunction; unused in a prototype
 	n.IsConstTarget = ds.pointsToConst(d)
 	return n
 }
@@ -652,8 +657,22 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.IsInline {
 		l.Error("storage class specified in a type name")
 	}
-	ct, count := l.declaredType(ds.BaseType, d, inTypeName)
-	return &TypeName{CT: ct, Count: count}
+	ct, sizes := l.declaredType(ds.BaseType, d, inTypeName)
+	return &TypeName{CT: ct, sizes: sizes}
+}
+
+// withSizes makes e, an expression that uses tn, compute the sizes of the
+// variable length arrays in tn first. Their variables are declared in front of
+// the statement, but are set each time e is evaluated.
+func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
+	for i := len(tn.sizes) - 1; i >= 0; i-- {
+		size := tn.sizes[i]
+		set := &Node{Kind: KindAssign, Children: []*Node{{Kind: KindVar, Name: size.Name}, size.Children[0]}}
+		size.Children = nil
+		l.addPending(size)
+		e = &Node{Kind: KindCommaExpr, Children: []*Node{set, e}}
+	}
+	return e
 }
 
 // sizedType checks that tn names a type that has a size.

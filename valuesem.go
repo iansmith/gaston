@@ -393,8 +393,8 @@ func (g *irGen) genBinOp(n *Node) IRAddr {
 		r := g.genExpr(rn)
 		if n.Op == "-" {
 			diff := g.genArith("-", TypeLong, l, r)
-			if size := g.stride(lct.Pointee); size > 1 {
-				diff = g.genArith("/", TypeLong, diff, constAddr(size))
+			if size := g.stride(lct.Pointee); size.Kind != AddrConst || size.IVal > 1 {
+				diff = g.genArith("/", TypeLong, diff, size)
 			}
 			return diff
 		}
@@ -500,7 +500,7 @@ func (g *irGen) genUpdate(lv lval, lhs *Node, op string, val IRAddr, rhs *Node, 
 	}
 	var res IRAddr
 	if isAddressType(lhs.Type) {
-		idx := g.scale(g.convert(val, rhs.Type, TypeLong), g.stride(lv.ct.Pointee))
+		idx := g.scaleBy(g.convert(val, rhs.Type, TypeLong), lv.ct.Pointee)
 		res = g.genArith(op, TypeLong, old, idx)
 	} else {
 		t := binOpKind(op, lhs, rhs)
