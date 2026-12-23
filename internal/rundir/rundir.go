@@ -14,6 +14,14 @@ import (
 
 const lastRun = "last"
 
+// The lock of Exclusive and the lock that holds a run directory are different
+// files: a run that holds its directory may start a command that publishes into
+// that directory under Exclusive, which must not wait for its parent.
+const (
+	exclusiveLock = "lock"
+	heldLock      = "held"
+)
+
 // lock takes a flock on a file, creating it if needed, and returns the open
 // file, which holds the lock until it is closed.
 func lock(path string, how int) (*os.File, error) {
@@ -31,7 +39,7 @@ func lock(path string, how int) (*os.File, error) {
 // Exclusive runs f while no other run looks for, publishes or removes run
 // directories under build.
 func Exclusive(build string, f func() error) error {
-	l, err := lock(filepath.Join(build, "lock"), syscall.LOCK_EX)
+	l, err := lock(filepath.Join(build, exclusiveLock), syscall.LOCK_EX)
 	if err != nil {
 		return err
 	}
@@ -49,7 +57,7 @@ func New(build string, reuse bool) (dir string, held *os.File, err error) {
 			dir, err = os.MkdirTemp(build, "run.")
 		}
 		if err == nil {
-			held, err = lock(filepath.Join(dir, "lock"), syscall.LOCK_SH)
+			held, err = lock(filepath.Join(dir, heldLock), syscall.LOCK_SH)
 		}
 		return err
 	})
@@ -75,7 +83,7 @@ func Publish(build, dir string) error {
 			if filepath.Base(d) == filepath.Base(dir) {
 				continue
 			}
-			l, err := lock(filepath.Join(d, "lock"), syscall.LOCK_EX|syscall.LOCK_NB)
+			l, err := lock(filepath.Join(d, heldLock), syscall.LOCK_EX|syscall.LOCK_NB)
 			if err != nil {
 				continue // in use
 			}

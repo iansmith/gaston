@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRunDirs(t *testing.T) {
@@ -102,5 +103,27 @@ func TestPublishEntry(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(to, "gone.o")); !os.IsNotExist(err) {
 		t.Errorf("stale file kept: %v", err)
+	}
+}
+
+// TestExclusiveInsideHeldRun: a run that holds its directory can publish into
+// it under Exclusive, as cmd/conformance -libc musl does through cmd/muslbuild.
+// With one lock file for both, this waited forever.
+func TestExclusiveInsideHeldRun(t *testing.T) {
+	build := t.TempDir()
+	dir, held, err := New(build, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	done := make(chan error, 1)
+	go func() { done <- Exclusive(dir, func() error { return nil }) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Exclusive waits for the lock that holds the run directory")
 	}
 }
