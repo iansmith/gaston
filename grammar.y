@@ -39,7 +39,7 @@ package main
 %token <ival> CONST
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
-%token SWITCH CASE DEFAULT AUTO_TYPE
+%token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
 %token ATTR_PACKED
 %token <ival> ATTR_ALIGNED
 %token ALIGNAS
@@ -620,6 +620,8 @@ primary_expr
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
 		{ $$ = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType($5), "va_arg").node(KindVAArg); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
+	| TYPES_COMPATIBLE '(' type_name ',' type_name ')'
+		{ $$ = &Node{Pos: $<pos>1, Kind: KindTypesCompatible, Children: []*Node{$3.operand(), $5.operand()}} }
 	;
 
 postfix_expr

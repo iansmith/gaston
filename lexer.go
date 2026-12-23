@@ -228,6 +228,7 @@ var keywords = map[string]int{
 	"default":          DEFAULT,
 	"va_arg":           VA_ARG,
 	"__builtin_va_arg": VA_ARG,
+	"__builtin_types_compatible_p": TYPES_COMPATIBLE,
 	"_Alignas":         ALIGNAS,
 	"alignas":          ALIGNAS,
 	"typeof":           TYPEOF,

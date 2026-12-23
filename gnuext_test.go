@@ -61,6 +61,12 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"long x = 5; { __auto_type x = (char)x; _Static_assert(sizeof x == 1, \"\"); }", ""},
 		{"__auto_type x = f; x = 0; __auto_type y = arr; y = 0; __auto_type T = 1; T++;", ""},
 		{"__auto_type x = sv; x.a = 1; __auto_type y = (sv.bf + 0); __auto_type z = \"abc\";", ""},
+
+		// builtins
+		{"__builtin_types_compatible_p(int);", "syntax error"},
+		{"__builtin_types_compatible_p(int, 5);", "syntax error"},
+		{"__builtin_types_compatible_p(int, typeof(nonesuch));", "undefined variable 'nonesuch'"},
+		{"_Static_assert(__builtin_types_compatible_p(typeof(arr), int[3]) && !__builtin_types_compatible_p(typeof(ip), int[3]), \"\");", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
