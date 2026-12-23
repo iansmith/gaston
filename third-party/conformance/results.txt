@@ -285,7 +285,7 @@ gcc-torture/20000914-1 COMPILE-FAIL
 gcc-torture/20000917-1 CRASH
 gcc-torture/20001009-1 COMPILE-FAIL
 gcc-torture/20001009-2 PASS
-gcc-torture/20001011-1 CRASH
+gcc-torture/20001011-1 PASS
 gcc-torture/20001013-1 COMPILE-FAIL
 gcc-torture/20001017-1 PASS
 gcc-torture/20001017-2 COMPILE-FAIL
@@ -512,7 +512,7 @@ gcc-torture/20040709-1 LINK-FAIL
 gcc-torture/20040709-2 LINK-FAIL
 gcc-torture/20040709-3 LINK-FAIL
 gcc-torture/20040805-1 CRASH
-gcc-torture/20040811-1 CRASH
+gcc-torture/20040811-1 PASS
 gcc-torture/20040820-1 CRASH
 gcc-torture/20040823-1 CRASH
 gcc-torture/20040831-1 CRASH
@@ -658,7 +658,7 @@ gcc-torture/20120808-1 CRASH
 gcc-torture/20120817-1 CRASH
 gcc-torture/20120919-1 PASS
 gcc-torture/20121108-1 LINK-FAIL
-gcc-torture/20131127-1 PASS
+gcc-torture/20131127-1 COMPILE-FAIL
 gcc-torture/20140212-1 PASS
 gcc-torture/20140212-2 LINK-FAIL
 gcc-torture/20140326-1 PASS
@@ -1420,7 +1420,7 @@ gcc-torture/pr42691 PASS
 gcc-torture/pr42721 PASS
 gcc-torture/pr42833 PASS
 gcc-torture/pr43008 LINK-FAIL
-gcc-torture/pr43220 CRASH
+gcc-torture/pr43220 PASS
 gcc-torture/pr43236 PASS
 gcc-torture/pr43269 PASS
 gcc-torture/pr43385 PASS
@@ -1541,7 +1541,7 @@ gcc-torture/pr58387 PASS
 gcc-torture/pr58419 PASS
 gcc-torture/pr58431 LINK-FAIL
 gcc-torture/pr58564 PASS
-gcc-torture/pr58570 LINK-FAIL
+gcc-torture/pr58570 COMPILE-FAIL
 gcc-torture/pr58574 LINK-FAIL
 gcc-torture/pr58640 CRASH
 gcc-torture/pr58640-2 PASS
@@ -1686,8 +1686,8 @@ gcc-torture/pr79327 LINK-FAIL
 gcc-torture/pr79354 LINK-FAIL
 gcc-torture/pr79388 LINK-FAIL
 gcc-torture/pr79450 LINK-FAIL
-gcc-torture/pr79737-1 LINK-FAIL
-gcc-torture/pr79737-2 LINK-FAIL
+gcc-torture/pr79737-1 COMPILE-FAIL
+gcc-torture/pr79737-2 COMPILE-FAIL
 gcc-torture/pr80153 LINK-FAIL
 gcc-torture/pr80421 LINK-FAIL
 gcc-torture/pr80501 LINK-FAIL
@@ -1895,7 +1895,7 @@ gcc-torture/va-arg-pack-1 LINK-FAIL
 gcc-torture/va-arg-trap-1 CRASH
 gcc-torture/vfprintf-1 PASS
 gcc-torture/vfprintf-chk-1 PASS
-gcc-torture/vla-dealloc-1 CRASH
+gcc-torture/vla-dealloc-1 PASS
 gcc-torture/vprintf-1 PASS
 gcc-torture/vprintf-chk-1 PASS
 gcc-torture/vrp-1 CRASH
@@ -1947,7 +1947,7 @@ tinycc/119_random_stuff COMPILE-FAIL
 tinycc/11_precedence PASS
 tinycc/120_alias SKIP-REF
 tinycc/121_struct_return PASS
-tinycc/122_vla_reuse WRONG-OUTPUT
+tinycc/122_vla_reuse PASS
 tinycc/123_vla_bug PASS
 tinycc/124_atomic_counter COMPILE-FAIL
 tinycc/125_atomic_misc SKIP-REF
@@ -2040,7 +2040,7 @@ tinycc/75_array_in_struct_init PASS
 tinycc/76_dollars_in_identifiers COMPILE-FAIL
 tinycc/77_push_pop_macro PASS
 tinycc/78_vla_label PASS
-tinycc/79_vla_continue WRONG-OUTPUT
+tinycc/79_vla_continue PASS
 tinycc/80_flexarray PASS
 tinycc/81_types PASS
 tinycc/82_attribs_position PASS
@@ -2056,8 +2056,8 @@ tinycc/91_ptr_longlong_arith32 PASS
 tinycc/92_enum_bitfield PASS
 tinycc/93_integer_promotion PASS
 tinycc/94_generic COMPILE-FAIL
-tinycc/95_bitfields WRONG-OUTPUT
-tinycc/95_bitfields_ms WRONG-OUTPUT
+tinycc/95_bitfields COMPILE-FAIL
+tinycc/95_bitfields_ms COMPILE-FAIL
 tinycc/96_nodata_wanted SKIP-REF
 tinycc/97_utf8_string_literal COMPILE-FAIL
 tinycc/98_al_ax_extend SKIP-REF

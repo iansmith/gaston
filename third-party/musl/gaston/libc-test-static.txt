@@ -46,7 +46,7 @@ api/stdarg PASS
 api/stdbool PASS
 api/stddef PASS
 api/stdint PASS
-api/stdio BUILDFAIL
+api/stdio PASS
 api/stdlib PASS
 api/string PASS
 api/strings PASS
