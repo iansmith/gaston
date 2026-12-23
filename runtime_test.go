@@ -123,7 +123,7 @@ func TestRuntimeWithoutArchive(t *testing.T) {
 func TestRuntimeAgainstGCC(t *testing.T) {
 	requireProgRunner(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"rt_fma", "rt_round", "rt_printf", "rt_strtod", "rt_sscanf_edges"} {
+	for _, name := range []string{"rt_fma", "rt_round", "rt_printf", "rt_strtod", "rt_posix", "rt_sscanf_edges"} {
 		t.Run(name, func(t *testing.T) { testAgainstGCC(t, libPath, name) })
 	}
 }
