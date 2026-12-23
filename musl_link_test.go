@@ -101,6 +101,13 @@ RUN(4, ".preinit_array", "b pre\n")`)
 	if got := muslOutput(t, objs[0]); got != "main\n" {
 		t.Errorf("without entries: got %q", got)
 	}
+	strong := compileSources(t, "main", `
+extern char __init_array_start[];
+extern char __init_array_end[];
+void _start_c(long *sp) { check("empty", (long)__init_array_end, (long)__init_array_start); finish(); }`)
+	if got := muslOutput(t, strong[0]); got != "empty ok\n" {
+		t.Errorf("without entries, strong references: got %q", got)
+	}
 }
 
 // TestMuslLinkSectionBounds: the pieces of a section are contiguous across
@@ -141,19 +148,22 @@ char pad@ = 1;
 static char bpad@;
 __attribute__((aligned(256))) long data@ = 1;
 __attribute__((aligned(512))) static long bss@;
-__attribute__((aligned(16384))) long common@;
+__attribute__((aligned(65536))) long common@;
 __attribute__((section("own"))) long opad@ = 1;
 __attribute__((section("own"), aligned(1024))) long own@ = 1;
 void test@(void)
 {
 	check("data", (long)&data@ % 256 + pad@, 1);
 	check("bss", (long)&bss@ % 512 + bpad@, 0);
-	check("common", (long)&common@ % 16384, 0);
+	check("common", (long)&common@ % 65536, 0);
 	check("section", (long)&own@ % 1024 + opad@, 1);
 }`, "@", id)
 	}
-	got := muslOutput(t, compileSources(t, "a", src("1"), "b", src("2"), "main",
-		`void test1(void); void test2(void); void _start_c(long *sp) { test1(); test2(); finish(); }`)...)
+	got := muslOutput(t, compileSources(t, "main", `
+long first = 1;
+void test1(void);
+void test2(void);
+void _start_c(long *sp) { test1(); test2(); finish(); }`, "a", src("1"), "b", src("2"))...)
 	if strings.Count(got, " ok\n") != 8 || strings.Contains(got, "FAIL") {
 		t.Errorf("got:\n%s", got)
 	}
@@ -227,8 +237,8 @@ void _start_c(long *sp) { `+body+` }`)[0], lib)
 // other reasons, the clash is an error.
 func TestMuslLinkArchiveOnce(t *testing.T) {
 	lib := archiveOf(t, compileSources(t,
-		"both", `void x(void) { put("x\n"); } void y(void) { put("both y\n"); }`,
-		"clash", `void y(void) { put("clash y\n"); } void z(void) {}`)...)
+		"clash", `void y(void) { put("clash y\n"); } void z(void) {}`,
+		"both", `void x(void) { put("x\n"); } void y(void) { put("both y\n"); }`)...)
 	first := compileSources(t, "main", `void x(void); void y(void); void _start_c(long *sp) { x(); y(); finish(); }`)
 	if got := muslOutput(t, first[0], lib); got != "x\nboth y\n" {
 		t.Errorf("got %q", got)
