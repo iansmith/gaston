@@ -1,146 +1,102 @@
-# Gaston Musl Libc Support — Plan v2
+# Gaston Musl Libc Support — Plan v3
 
-**Goal:** musl 1.2.5, compiled by gaston, **fully replaces picolibc** as the libc for
-mazarin userland — motivated by CPython-on-mazarin, which needs musl-grade completeness.
-v1 target: **static, AArch64-only**, threads deferred to a later milestone.
+**Goal:** gaston compiles musl 1.2.5 from source into `libmusl.a`, complete enough to
+support gaston-compiled programs. Static, AArch64, Linux syscall ABI.
 
-**Revision note:** v1 of this plan (see git history) proposed a general inline-asm
-engine (old Phase 4/5) and treated TLS as out of scope. Both were overturned in the
-2026-07-16 grill session. The decision log below is authoritative.
+**Finish line:** gaston builds `libmusl.a`; gaston compiles musl's conformance suite
+(libc-test) against it; the binaries run natively on a linux/arm64 host; the set of
+passing tests equals the set that passes against a gcc-built musl 1.2.5 on the same
+host, minus the tests covered by the deferred list below.
 
----
-
-## Decision log (grill session, 2026-07-16)
-
-| # | Decision | Rationale |
-|---|----------|-----------|
-| D1 | **musl fully replaces picolibc** (end state; picolibc keeps serving until musl is proven) | one libc to maintain; CPython needs musl completeness |
-| D2 | **musl owns ALL TLS init** — `__init_tp` for the main thread, `pthread_create` for the rest | kernel never computes TLS layout; `TPIDR_EL0` is EL0-writable; kernel-managed TLS is structurally incompatible with musl's `pthread_create`, which allocates stack+TLS+TCB in userspace and passes TP to `clone(CLONE_SETTLS)` |
-| D3 | **Startup = linker-emitted `_start` shim** (`mov x0, sp; bl _start_c`), then musl C owns everything (`__libc_start_main`) | reuses the proven hand-encoded `_start` mechanism (linker.go); deletes old Phase 3 (file-scope `__asm__`) entirely |
-| D4 | **Arch primitives = extern functions with linker-emitted bodies** (the `emitPosixSyscalls`/`emitSetjmpFns` pattern) | zero compiler-frontend changes; ~10 new encoders written once in Go; out-of-line cost negligible; builtin-inlining upgrade path stays open |
-| D5 | **Hybrid build**: configure output committed to tracked overlay; host Go-test error-bucket harness over vendored `musl/` for iteration; `third-party/musl/` container pipeline ships tracked `output/` artifacts | fast inner loop + reproducible artifacts, matching the picolibc pattern |
-| D6 | **STV_HIDDEN deferred** to the `.so` milestone (backlog ticket; v1 plan §Phase 2 text preserved in git history) | zero effect on static-link correctness |
-| D7 | **TLS exerciser** validates gaston `__thread` codegen + musl `__init_tp`; runs in the Docker/Alpine harness first, then the identical binary on mazarin | tests the path CPython will actually use; acceptance test for the TLS ticket chain |
-| D8 | **Rebuild `libgastonc.a` now** (`task docker-picolibc`) and keep the picolibc feature-test net green throughout | the feature tests are the regression net under all upcoming compiler work |
-
-### Codebase facts the plan relies on
-
-- gaston does **not** assemble `.s` files — `libc/setjmp_arm64.s` is reference text; real
-  code is hand-encoded words (`emitSetjmpFns`, elfgen.go). All "assembly" in this plan
-  means encoded words emitted from Go.
-- The linker already synthesizes `_start` (linker.go:356) and syscall stubs
-  (`emitPosixSyscalls`, elfgen.go) using Linux syscall numbers via `SVC #0`.
-- mazarin uses the **Linux syscall ABI** — "musl on Linux" and "musl on mazarin" do not
-  diverge at the syscall layer.
-- musl's `errno` is a `struct pthread` field reached via the thread pointer — **the
-  TP-read primitive is on the libc critical path; full `__thread`/`.tdata` codegen is
-  app-facing** (CPython, exerciser) and off the vertical-slice path.
+**Revision note:** v2 (July 2026, see git history) deferred threads, used a Docker
+harness and stopped at a hello-world slice. v3 (2026-12-23 grill session) brings
+threads and TLS in scope, sets libc-test as the finish line and runs tests natively.
+The v3 decision log is authoritative; v2 decisions it does not mention still stand.
 
 ---
 
-## Mazarin kernel obligations
+## Decision log v3 (2026-12-23)
 
-**Now (single-threaded milestones M0–M7):**
-- Linux-style process entry stack: `argc`, `argv[]`, `envp[]`, auxv with at least
-  `AT_PHDR`, `AT_PHENT`, `AT_PHNUM`, `AT_PAGESZ`, `AT_RANDOM`, `AT_ENTRY`, `AT_NULL`
-  (musl's `__init_tp` locates `PT_TLS` via `AT_PHDR`).
-- Do not trap EL0 writes to `TPIDR_EL0` (hardware default).
-- The syscalls the slice exercises: `write`, `exit_group`, plus whatever stdio init
-  touches (`ioctl`/`fcntl` tolerated as `-ENOSYS`).
+| # | Decision |
+|---|----------|
+| E1 | Done = libc-test pass set matches the gcc-built reference, minus the deferred list |
+| E2 | Assembly: keep v2 D4. Overlay headers replace musl's arch headers; arch primitives and the `.s` routines are functions whose bodies gaston's linker emits from Go. `musl/` is never patched. gaston gets no assembler and no general inline-asm engine |
+| E3 | In scope: `__thread`/`_Thread_local` TLS codegen, and threads (`pthread_create`, `clone`, futex locks, cancellation) |
+| E4 | Deferred: see the deferred list. **Only Ian adds to it.** Anything else that looks infeasible gets a written proposal with evidence under "Deferral proposals"; work continues on the rest |
+| E5 | Reference oracle: gcc + make on the dev host build pristine musl and libc-test; used only to decide which tests are expected to pass |
+| E6 | Each compiler or linker fix carries an isolated `testdata/` program that fails before the fix and passes after, in the same commit. No tickets. Commit subjects are prefixed with the milestone, e.g. `[musl M3]` |
+| E7 | One pull request per unit of verified work, merged to `master` after the full test suite passes |
+| E8 | Run tests execute natively on linux/arm64 (Docker only as a fallback on other hosts) |
+| E9 | Discarded inline asm is an error in the musl build: any `__asm__` with a body that reaches the compiler fails the file, so nothing compiles to silence |
 
-**Threads milestone (M8):**
-- `clone` with thread flags incl. `CLONE_SETTLS` (kernel copies musl's TP argument into
-  the child's `TPIDR_EL0` — no layout logic), `CLONE_PARENT_SETTID`, `CLONE_CHILD_CLEARTID`.
-- `futex` (WAIT/WAKE minimum), `mmap`/`munmap`, `set_tid_address`, thread-`exit`,
-  `rt_sigprocmask`.
+### v2 decisions still in force
+
+- D2: musl owns all TLS init (`__init_tp` for the main thread, `pthread_create` for the rest).
+- D3: startup is a linker-emitted `_start` shim (`mov x0, sp; bl _start_c`), then musl C.
+- D4: arch primitives are extern functions with linker-emitted bodies (see E2).
+- D5: configure output is committed to the tracked overlay; `musl/` is vendored and gitignored.
+- D6: `STV_HIDDEN` deferred with dynamic linking.
+- picolibc keeps serving mazarin; switching mazarin to musl is a separate effort.
+
+## Deferred list
+
+| Item | Consequence |
+|------|-------------|
+| True 128-bit `long double` | Overlay `bits/float.h` declares `long double` with `double`'s parameters, which musl supports. gaston's `long double` stays 16 bytes with the value in the low 64 bits. This differs from the standard AArch64 ABI; tests that need binary128 precision are excluded |
+| `_Complex` arithmetic | `musl/src/complex/` is not built; complex tests are excluded |
+| Dynamic linking | No `libc.so`, no `ldso`; `dlopen` and friends are musl's static stubs; dynamic tests are excluded |
+| Non-aarch64 files | Only the aarch64 source selection is built |
+
+## Deferral proposals
+
+None.
 
 ---
 
 ## Repository layout
 
-- `musl/` — vendored musl 1.2.5 source, **gitignored** (re-downloadable; never edited).
-- `third-party/musl/overlay/` — **tracked**: substituted arch headers, committed
-  configure output (`bits/alltypes.h`, syscall numbers, `config.mak`), build scripts.
-  Overlay include paths win over `musl/` by `-I` order.
-- `third-party/musl/` — later, the container pipeline (`Dockerfile` + tracked
-  `output/`: `libmusl.a`, headers), mirroring `third-party/picolibc/`.
+- `musl/` — vendored musl 1.2.5, gitignored, never edited.
+- `libc-test/` — vendored libc-test, gitignored, never edited.
+- `third-party/musl/overlay/generated/` — committed configure output.
+- `third-party/musl/overlay/arch/` — substituted arch headers; wins over `musl/` by `-I` order.
+- `third-party/musl/` — fetch script, reference-oracle script and its committed results.
 
----
+## Source selection
+
+Follows musl's Makefile: every `src/*/*.c`, `src/malloc/mallocng/*.c`, and `crt/*.c`;
+a file in `src/<dir>/aarch64/` replaces the generic file of the same base name.
+Exceptions under this plan:
+
+- `.s`/`.S` files are never assembled. Each is either replaced by a linker-emitted
+  body (setjmp, longjmp, sigsetjmp, clone, vfork, syscall_cp, `__unmapself`,
+  `__set_thread_area`, signal restorers, fenv, crti/crtn) or dropped in favour of the
+  generic C file (memcpy, memset).
+- `src/math/aarch64/*.c` use inline asm; the generic C math files are built instead.
+- `src/complex/` and `src/ldso/` dynamic pieces follow the deferred list.
 
 ## Milestones
 
-### M0 — Test-net repair (GAST-3, in flight)
-Harness path fix (link prebuilt archive; skip source-recompile tests on host) +
-`task docker-picolibc` archive rebuild. Exit: `TestDockerRun` green incl.
-`longdouble_size` (retroactive end-to-end check of GAST-1).
+| M | Content | Exit |
+|---|---------|------|
+| M0 | Foundation: native run tests, plan v3, reference oracle (gcc musl + libc-test results committed) | reference pass list exists |
+| M1 | Build driver: aarch64 source list, overlay include order, strict-asm flag, per-file report, partial `libmusl.a`; baseline sweep uses the same list | honest in-scope failure count |
+| M2 | Front-end gaps: drive in-scope compile failures to zero | every in-scope file compiles |
+| M3 | Arch substitution: overlay `syscall_arch.h`, `atomic_arch.h`, `pthread_arch.h`, `crt_arch.h`, `bits/float.h`; linker-emitted bodies; musl link mode | primitives pass isolated tests |
+| M4 | Vertical slice: static hello through real musl, run natively | correct output and exit code |
+| M5 | libc-test harness driven by gaston; single-threaded failures driven to the reference | functional, regression and math sets match, minus threads/TLS |
+| M6 | TLS: `.tdata`/`.tbss`, `PT_TLS`, local-exec codegen | TLS exerciser and libc-test TLS tests pass |
+| M7 | Threads: clone, cancellation, futex paths | libc-test pthread tests match the reference |
+| M8 | Finish: full comparison, artifacts, docs | finish line met |
 
-### M1 — Baseline
-Run musl `./configure` once in a container (aarch64, static); commit generated headers
-into the overlay. Build the host Go-test harness that compiles all ~1,530 `musl/src`
-files in-process and buckets failures by error class. Exit: a ranked error-bucket
-dashboard; the count is the project's progress metric.
+## Progress log
 
-### M2 — Compiler gaps (bucket-driven)
-Fix largest buckets first, one GAST ticket per feature, each with an isolated
-`testdata/` program. Expected from the v1 audit: `_Complex` no-panic qualifier,
-`_Atomic` no-op qualifier, `__builtin_expect`, weak/alias dual-symbol emission
-(parse exists; objgen side unverified), assorted attribute tolerance.
+| Date | Milestone | State |
+|------|-----------|-------|
+| 2026-12-23 | M0 | Run tests execute natively: 349 pass, 0 fail (was 31 pass with the rest skipped for lack of Docker). Naive sweep: 1308/1532 musl files compile, a number that includes out-of-scope files and counts discarded inline asm as success |
 
-### M3 — Arch substitution
-- Overlay `syscall_arch.h`: `__syscall0..6` as extern fns → linker-emitted
-  `mov x8, #n; svc 0; ret` bodies (extend `emitPosixSyscalls`).
-- Overlay `atomic_arch.h`: `a_cas`/`a_swap`/`a_fetch_add`/`a_barrier`… as extern fns →
-  `ldaxr`/`stlxr` loops, `dmb ish`.
-- Overlay `pthread_arch.h`: `__pthread_self` via extern TP-read (`mrs x0, tpidr_el0`).
-- New encoders in `arm64enc.go`: `encLDAXR`/`encSTLXR` (32/64), `encDMBish`,
-  `encMRS_tpidr_el0`, `encMSR_tpidr_el0`. (FP encoders from plan v1 dropped — exclude
-  `musl/src/math/aarch64/*` and compile musl's generic C math.)
-- Linker: musl-mode `_start` shim (`mov x0, sp; bl _start_c`); suppress the
-  picolibc-flavored `_start`/syscall emission when targeting musl.
+## Mazarin kernel obligations
 
-### M4 — Vertical slice
-Static `hello` through real musl: `_start` shim → `__libc_start_main` (incl.
-`__init_tp`) → `main` → `write(1, …)` → exit. Runs in the Alpine/arm64 Docker harness.
-Exit: correct output, clean exit code. **This validates D2–D4 end to end.**
-
-### M5 — TLS application support
-- Parse `__thread`/`_Thread_local` as a real storage class (today: silently dropped —
-  lexer `skipWords`).
-- Emit `.tdata`/`.tbss` sections + `PT_TLS` program header; 16-byte-reserved TCB,
-  Variant I layout; link-time tpoff resolution (static image — no TLS relocs needed).
-- Local-Exec codegen: `mrs` + tpoff add for load/store/address-of.
-- **TLS exerciser** in `testdata/` (D7): assorted sizes/alignments, layout asserts
-  (address vs TP, tpoff arithmetic, alignment), persistence across calls, `&v` vs
-  direct-access agreement. featureTests entry once musl links.
-
-### M6 — Coverage
-Drive the M1 bucket count to zero; archive `libmusl.a`; widen the test programs across
-stdio/string/stdlib/time. Exit: full musl static archive builds; test suite green.
-
-### M7 — Ship
-`third-party/musl/` container pipeline producing tracked `output/` (libmusl.a, headers,
-crt). Mazarin image consumes musl; kernel provides the M0-listed entry-stack/auxv
-contract. TLS exerciser runs on mazarin unchanged.
-
-### M8 — Threads (separate effort, scoped later)
-Kernel: `clone`/`CLONE_SETTLS`/`futex` et al. musl: `src/thread/` compiles (needs a
-`clone.s` equivalent — linker-emitted). Exerciser gains per-thread separation asserts.
-
----
-
-## Deferred / backlog
-
-- **STV_HIDDEN visibility** (D6) — backlog ticket at the `.so` milestone.
-- **Dynamic linking / `ldso`** — out of scope for v1.
-- **`_Complex` arithmetic** — `__STDC_NO_COMPLEX__` stays; keyword must not panic (M2).
-- **Optimized aarch64 libm asm** — excluded; generic C math (revisit if perf demands).
-- **x86-64** — separate Target-abstraction effort; deliberately not entangled here.
-
-## Risk register (carried forward, updated)
-
-| Risk | Mitigation |
-|------|------------|
-| weak/alias dual-symbol emission incomplete | surfaces in M1 buckets; fix in M2 with isolated test |
-| musl internals need an asm form the substitution can't express | inventory during M3; the extern-fn pattern covers syscalls/atomics/TP; `clone.s` deferred to M8 |
-| mazarin entry-stack/auxv contract drift | the M4 slice binary doubles as mazarin's conformance test in M7 |
-| archive rot recurs (D8) | consider a Taskfile staleness check when it next bites |
+Unchanged from v2: Linux-style entry stack with auxv (`AT_PHDR`, `AT_PHENT`,
+`AT_PHNUM`, `AT_PAGESZ`, `AT_RANDOM`, `AT_ENTRY`), EL0-writable `TPIDR_EL0`, and for
+threads `clone` with `CLONE_SETTLS`, `futex`, `mmap`/`munmap`, `set_tid_address`,
+`rt_sigprocmask`. Not exercised by this plan, which tests on Linux.
