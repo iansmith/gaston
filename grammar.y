@@ -44,6 +44,7 @@ package main
 %token <ival> ATTR_ALIGNED
 %token ALIGNAS
 %token CONST_ARG
+%token ATOMIC_SPEC
 %token ALIGNOF GENERIC
 %token COMPLEX
 %token <sval> PARTOP
@@ -237,11 +238,13 @@ specifier
 	| type_attribute      { $$ = attrSpecifier($1) }
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
-	| TYPEOF '(' expression ')'
+	| TYPEOF '(' comma_expr ')'
 		{ $$ = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: $3}) }
 	| TYPEOF '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).fixedType($3).CT) }
 	| AUTO_TYPE           { $$ = autoSpecifier }
+	| ATOMIC_SPEC '(' type_name ')'
+		{ $$ = typeSpecifier(yylex.(*lexer).atomicType(yylex.(*lexer).fixedType($3).CT)) }
 	| struct_specifier    { $$ = $1.specifier() }
 	| enum_specifier      { $$ = $1.specifier() }
 	;

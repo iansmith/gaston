@@ -622,6 +622,9 @@ func (g *irGen) genIncDec(lhs *Node, isIncrement bool, post bool) IRAddr {
 // genUpdate emits "lv = lv op val", where lhs is the node lv came from and rhs
 // the node val came from. It returns the old value of lv if post, else the new.
 func (g *irGen) genUpdate(lv lval, lhs *Node, op string, val IRAddr, rhs *Node, post bool) IRAddr {
+	if lv.ct.Atomic {
+		return g.atomicUpdate(lv, lhs, op, val, rhs, post)
+	}
 	if isComplex(lhs) || isComplex(rhs) {
 		return g.genComplexUpdate(lv, lhs, op, val, rhs, post)
 	}

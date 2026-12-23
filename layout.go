@@ -70,6 +70,9 @@ func layoutOf(ct *CType, defs map[string]*StructDef) (size, align int, err error
 	if ct != nil && ct.Align > 0 {
 		align = ct.Align
 	}
+	if ct != nil && ct.Atomic && err == nil {
+		align = atomicAlign(size, align)
+	}
 	return size, align, err
 }
 
@@ -217,7 +220,7 @@ func setType(n *Node, ct *CType) TypeKind {
 	n.Type, n.ReadOnly = ct.Kind, ct.Const
 	n.CT, n.Pointee, n.StructTag = nil, nil, ""
 	n.ElemType, n.ElemPointee, n.Dim2 = 0, nil, 0
-	if ct.Align > 0 || ct.Volatile || ct.Restrict || ct.Alt || ct.Enum != "" {
+	if ct.Align > 0 || ct.Volatile || ct.Restrict || ct.Atomic || ct.Alt || ct.Enum != "" {
 		n.CT = ct // the flat fields do not have these
 	}
 	switch ct.Kind {

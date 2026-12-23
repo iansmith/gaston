@@ -643,6 +643,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 			g.emit(Quad{Op: IRFuncAddr, Dst: dst, Extra: n.Name})
 			return dst
 		}
+		if n.CT != nil && n.CT.Atomic {
+			return g.loadLVal(g.genLVal(n))
+		}
 		addr := g.addrOf(n.Name)
 		if n.Type == TypeIntArray { // decays to a pointer to the first element
 			tmp := g.newTemp()

@@ -206,6 +206,7 @@ var keywords = map[string]int{
 	"__volatile":       CONST,
 	"__volatile__":     CONST,
 	"restrict":         CONST,
+	"_Atomic":          CONST, // ATOMIC_SPEC before a parenthesis
 	"__restrict":       CONST,
 	"__restrict__":     CONST,
 	"char":             CHAR,
@@ -260,6 +261,7 @@ var qualifierWords = map[string]qualifiers{
 	"const": qualConst, "__const": qualConst, "__const__": qualConst,
 	"volatile": qualVolatile, "__volatile": qualVolatile, "__volatile__": qualVolatile,
 	"restrict": qualRestrict, "__restrict": qualRestrict, "__restrict__": qualRestrict,
+	"_Atomic": qualAtomic,
 }
 
 // skipWords lists storage-class and function-specifier keywords that the lexer silently drops.
@@ -551,6 +553,9 @@ scan:
 			l.pendingTokIvals = append(l.pendingTokIvals, vals[1:]...)
 			lval.ival = vals[0]
 			return toks[0]
+		}
+		if word == "_Atomic" && l.atomicSpecifierAhead() {
+			return ATOMIC_SPEC
 		}
 		if tok, ok := keywords[word]; ok {
 			l.sawRegister = l.sawRegister || tok == REGISTER

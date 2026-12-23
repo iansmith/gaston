@@ -1022,8 +1022,12 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		n.BitWidth = f.BitWidth
 		ct := fieldCType(f)
+		if baseCT.Atomic {
+			// Undefined in C; gcc warns and reads the member as if nothing else did.
+			*errs = append(*errs, fmt.Sprintf("accessing a member '%s' of an atomic structure", n.Name))
+		}
 		if baseCT.quals() != 0 {
-			ct = qualified(ct, baseCT.quals()&^qualRestrict)
+			ct = qualified(ct, baseCT.quals()&^(qualRestrict|qualAtomic))
 		}
 		return setType(n, ct)
 
