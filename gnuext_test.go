@@ -71,6 +71,12 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"__builtin_assume_aligned(ip, 8, 0, 1);", "'__builtin_assume_aligned' expects 2 or 3 args, got 4"},
 		{"__builtin_assume_aligned(sv, 8);", "a struct or union cannot be converted to a scalar"},
 		{"int *q = __builtin_assume_aligned(ip, 8); char *c = __builtin_assume_aligned(arr, 16, iv);", ""},
+		{"__builtin_sadd_overflow(iv, iv);", "'__builtin_sadd_overflow' expects 3 args, got 2"},
+		{"__builtin_add_overflow_p(iv, iv);", "'__builtin_add_overflow_p' expects 3 args, got 2"},
+		{"__builtin_mul_overflow_p(sv, iv, iv);", "a struct or union cannot be converted to a scalar"},
+		{"long l; unsigned long ul; __builtin_smull_overflow(iv, 2, &l); __builtin_usubll_overflow(iv, 2, &ul);", ""},
+		{"_Static_assert(__builtin_add_overflow_p(100, 100, (signed char)0) && !__builtin_add_overflow_p(1, 2, sv.bf), \"\");", ""},
+		{"_Static_assert(sizeof __builtin_add_overflow(iv, iv, ip) == 1 && sizeof __builtin_sub_overflow_p(iv, iv, iv) == 1, \"\");", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
