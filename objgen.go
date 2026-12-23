@@ -95,6 +95,12 @@ func (s *strtabBuilder) add(name string) uint32 {
 	return idx
 }
 
+// get returns the name at byte index idx.
+func (s *strtabBuilder) get(idx uint32) string {
+	name, _, _ := bytes.Cut(s.data[idx:], []byte{0})
+	return string(name)
+}
+
 // genObjectBytes compiles irp to an in-memory ET_REL ELF byte slice.
 func genObjectBytes(irp *IRProgram) ([]byte, error) {
 	var buf bytes.Buffer
@@ -1056,6 +1062,18 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			binary.LittleEndian.PutUint64(bs[off+16:], uint64(r.addend))
 		}
 		customRelaList = append(customRelaList, customRelaBytes{ces, bs})
+	}
+
+	// weak and visibility belong to the symbol, however it came into the table:
+	// defined, common, alias or undefined.
+	for i := range syms {
+		s := &syms[i]
+		if attrs := irp.SymAttrs[strtab.get(s.nameIdx)]; attrs != nil && s.info>>4 != uint8(elf.STB_LOCAL) {
+			s.other = attrs.Visibility
+			if attrs.Weak {
+				s.info = uint8(elf.STB_WEAK)<<4 | s.info&0xf
+			}
+		}
 	}
 
 	// ── serialise .symtab ─────────────────────────────────────────────────

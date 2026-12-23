@@ -78,6 +78,7 @@ func TestMuslArchRun(t *testing.T) {
 		{"weak_undef", 0},
 		{"unused_extern", 0},
 		{"empty_asm", 0},
+		{"attr_layout", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			bin := linkMuslArch(t, compileMuslArch(t, tt.name))

@@ -25,12 +25,17 @@ type lexer struct {
 	typedefs          map[string]*CType // typedef name → full CType (leaf or pointer)
 	scope             scopeTracker      // block structure and declarations, see lexscope.go
 	prevTok           int               // previous token returned (for struct/union tag disambiguation)
-	pendingToks       []int             // tokens queued by scanAttrParens for multi-attr blocks
-	pendingTokSvals   []string          // parallel svals for pendingToks (empty string for tokens without string values)
+	prevTok2          int               // the token before prevTok
+	pendingToks       []int             // tokens queued for the next calls of Lex
 	pendingTokIvals   []int             // parallel ivals for pendingToks (0 for tokens without integer values)
 	strictAsm         bool              // reject asm instead of discarding it (pair with preprocessor.enableStrictAsm)
 	sawRegister       bool              // a "register" specifier appeared in the current declaration
-	pendingStructDefs []*Node           // anonymous struct defs created in cast expressions, injected into AST after parse
+	frame             declFrame         // position in the current declaration (attrs.go)
+	frames            []declFrame       // enclosing declarations, one per open '{'
+	declEnded         bool              // the last token ended a declaration
+	closedStruct      bool              // the last '}' closed a struct or union body
+	symAttrs          map[string]*SymbolAttrs
+	pendingStructDefs []*Node // anonymous struct defs created in cast expressions, injected into AST after parse
 }
 
 func newLexer(src, file string) *lexer {
@@ -44,6 +49,7 @@ func newLexer(src, file string) *lexer {
 		sym:      newSymTable(),
 
 		unsignedEnums: make(map[string]bool),
+		symAttrs:      make(map[string]*SymbolAttrs),
 	}
 	// _Bool needs no keyword of its own: it is a type name like any other.
 	l.typedefs["_Bool"] = leafCType(TypeBool)
@@ -385,19 +391,18 @@ var skipWords = map[string]bool{
 // identifier that is not a keyword is an ID; Lex tells typedef names apart.
 // Returns 0 on EOF.
 func (l *lexer) scanTok(lval *yySymType) int {
-	// Drain any pending tokens queued by scanAttrParens.
+	if l.declEnded {
+		l.endDecl()
+	}
+	// Drain any pending tokens.
 	if len(l.pendingToks) > 0 {
 		tok := l.pendingToks[0]
 		l.pendingToks = l.pendingToks[1:]
-		if len(l.pendingTokSvals) > 0 {
-			lval.sval = l.pendingTokSvals[0]
-			l.pendingTokSvals = l.pendingTokSvals[1:]
-		}
 		if len(l.pendingTokIvals) > 0 {
 			lval.ival = l.pendingTokIvals[0]
 			l.pendingTokIvals = l.pendingTokIvals[1:]
 		}
-		l.prevTok = tok
+		l.prevTok2, l.prevTok = l.prevTok, tok
 		return tok
 	}
 	tok := l.lex(lval)
@@ -419,7 +424,8 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		l.prevTok = tok
 		return tok
 	}
-	l.prevTok = tok
+	l.trackDecl(l.prevTok2, l.prevTok, tok)
+	l.prevTok2, l.prevTok = l.prevTok, tok
 	if tok == int(';') || tok == int('{') || tok == int('}') {
 		l.sawRegister = false
 	}
@@ -711,7 +717,7 @@ scan:
 			if word == "register" {
 				l.sawRegister = true
 			}
-			return l.scanTok(lval) // re-enter to skip whitespace and get next token
+			return l.lex(lval) // re-enter to skip whitespace and get next token
 		}
 		// _Alignas(N) / alignas(N) — scan and consume the (N), return ALIGNAS_SPEC.
 		if word == "_Alignas" || word == "alignas" {
@@ -719,15 +725,16 @@ scan:
 			return ALIGNAS_SPEC
 		}
 		// GCC __attribute__((...)) — scan and consume the ((...)) block.
-		// Returns first recognized attribute token (ATTR_PACKED, ATTR_WEAK, etc.); otherwise skip.
+		// Only the attributes of a struct type become tokens (see attrs.go).
 		if word == "__attribute__" || word == "__attribute" {
-			tok, ival, sval := l.scanAttrParens()
-			if tok != 0 {
-				lval.ival = ival
-				lval.sval = sval
-				return tok
+			toks, vals := l.scanAttribute()
+			if len(toks) == 0 {
+				return l.lex(lval)
 			}
-			return l.scanTok(lval)
+			l.pendingToks = append(l.pendingToks, toks[1:]...)
+			l.pendingTokIvals = append(l.pendingTokIvals, vals[1:]...)
+			lval.ival = vals[0]
+			return toks[0]
 		}
 		if tok, ok := keywords[word]; ok {
 			return tok
@@ -872,7 +879,7 @@ scan:
 				}
 				l.pos++
 			}
-			return l.scanTok(lval) // re-enter to get the next real token
+			return l.lex(lval) // re-enter to get the next real token
 		}
 		return int(c)
 	default:
@@ -921,97 +928,6 @@ func (l *lexer) Error(s string) {
 	l.errors++
 }
 
-// scanAttrParens scans a GCC __attribute__((...)) argument list.
-// It consumes the ((...)) block, detects named attributes (packed, weak, section, aligned, alias),
-// pushes any additional attribute tokens into l.pendingToks, and returns the first attribute
-// token (or 0 if none recognized), its integer value (non-zero for aligned(N)), and its string
-// value (non-empty for section/alias).
-func (l *lexer) scanAttrParens() (int, int, string) {
-	// skip whitespace
-	for l.pos < len(l.src) && (l.src[l.pos] == ' ' || l.src[l.pos] == '\t' ||
-		l.src[l.pos] == '\r' || l.src[l.pos] == '\n') {
-		if l.src[l.pos] == '\n' {
-			l.line++
-		}
-		l.pos++
-	}
-	if l.pos >= len(l.src) || l.src[l.pos] != '(' {
-		return 0, 0, ""
-	}
-	// Scan entire balanced-paren block, collecting the text inside.
-	depth := 0
-	start := l.pos
-	for l.pos < len(l.src) {
-		ch := l.src[l.pos]
-		if ch == '(' {
-			depth++
-		} else if ch == ')' {
-			depth--
-			if depth == 0 {
-				l.pos++ // consume closing ')'
-				break
-			}
-		} else if ch == '\n' {
-			l.line++
-		}
-		l.pos++
-	}
-	body := l.src[start:l.pos]
-	// Collect all recognized attribute names, integer values, and string values.
-	var found []int
-	var foundIvals []int
-	var foundSvals []string
-	for i := 0; i < len(body); i++ {
-		if isLetter(body[i]) {
-			j := i
-			for j < len(body) && (isLetter(body[j]) || isDigit(body[j])) {
-				j++
-			}
-			word := body[i:j]
-			switch word {
-			case "packed", "__packed__":
-				found = append(found, ATTR_PACKED)
-				foundIvals = append(foundIvals, 0)
-				foundSvals = append(foundSvals, "")
-			case "weak":
-				found = append(found, ATTR_WEAK)
-				foundIvals = append(foundIvals, 0)
-				foundSvals = append(foundSvals, "")
-			case "section", "__section__":
-				// Extract the quoted section name from the attribute argument: section("name")
-				secName := attrExtractStringArg(body[j:])
-				found = append(found, ATTR_SECTION)
-				foundIvals = append(foundIvals, 0)
-				foundSvals = append(foundSvals, secName)
-			case "aligned", "__aligned__":
-				n, ok := attrAlignment(body[j:])
-				if !ok {
-					l.Error("argument of attribute 'aligned' is not an integer that is a power of two")
-				}
-				found = append(found, ATTR_ALIGNED)
-				foundIvals = append(foundIvals, n)
-				foundSvals = append(foundSvals, "")
-			case "alias", "__alias__":
-				// Extract the quoted target name from the attribute argument: alias("target")
-				target := attrExtractStringArg(body[j:])
-				found = append(found, ATTR_ALIAS)
-				foundIvals = append(foundIvals, 0)
-				foundSvals = append(foundSvals, target)
-			}
-			i = j - 1
-		}
-	}
-	if len(found) == 0 {
-		return 0, 0, ""
-	}
-	if len(found) > 1 {
-		l.pendingToks = append(l.pendingToks, found[1:]...)
-		l.pendingTokIvals = append(l.pendingTokIvals, foundIvals[1:]...)
-		l.pendingTokSvals = append(l.pendingTokSvals, foundSvals[1:]...)
-	}
-	return found[0], foundIvals[0], foundSvals[0]
-}
-
 // scanAlignasArg scans the (N) from _Alignas(N) / alignas(N), consuming
 // the parentheses and integer, and returns N.  Returns 0 if the format is
 // not recognized (no-op — silently ignored).
@@ -1045,57 +961,6 @@ func (l *lexer) scanAlignasArg() int {
 		l.pos++ // consume ')'
 	}
 	return val
-}
-
-// attrExtractStringArg extracts the quoted string from an attribute argument like ("target").
-// It scans past optional whitespace and parens to find the opening '"', then reads until the
-// closing '"', returning the content.  Adjacent string literals are concatenated, so
-// ("lgamma" "_r") returns "lgamma_r".  Returns "" if the format is not recognized.
-func attrExtractStringArg(s string) string {
-	i := 0
-	// Skip whitespace and opening paren.
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
-		i++
-	}
-	if i >= len(s) || s[i] != '(' {
-		return ""
-	}
-	i++ // consume '('
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
-		i++
-	}
-	if i >= len(s) || s[i] != '"' {
-		return ""
-	}
-	// Concatenate adjacent string literals: "foo" "bar" → "foobar"
-	var result strings.Builder
-	for i < len(s) && s[i] == '"' {
-		i++ // consume opening '"'
-		for i < len(s) && s[i] != '"' {
-			result.WriteByte(s[i])
-			i++
-		}
-		if i < len(s) {
-			i++ // consume closing '"'
-		}
-		// Skip whitespace before possible next string literal.
-		for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
-			i++
-		}
-	}
-	return result.String()
-}
-
-// attrAlignment parses the text after "aligned": an integer in parentheses, or
-// nothing, which asks for the largest alignment the target uses for any type.
-func attrAlignment(s string) (n int, ok bool) {
-	s = strings.TrimSpace(s)
-	if !strings.HasPrefix(s, "(") {
-		return 16, true
-	}
-	arg, _, _ := strings.Cut(s[1:], ")")
-	v, err := strconv.ParseInt(strings.TrimRight(strings.TrimSpace(arg), "uUlL"), 0, 32)
-	return int(v), err == nil && v > 0 && v&(v-1) == 0
 }
 
 func isLetter(c byte) bool {
