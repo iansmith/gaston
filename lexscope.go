@@ -13,6 +13,7 @@ type lexScope struct {
 	inDecl    bool              // the current statement is a declaration
 	parens    int               // open parentheses
 	tags      map[string]string // struct and union tags declared here -> unique tag
+	tagKinds  map[string]*tag   // all tags declared here: see tagkind.go
 	undo      []func()          // restores what declarations in this scope replaced
 }
 
@@ -160,6 +161,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 
 	case ID:
 		if tagKeyword != 0 {
+			l.noteTag(lval.sval, tagKeyword)
 			if tagKeyword != ENUM {
 				lval.sval = l.resolveTag(lval.sval, atTagDeclaration(l))
 			}

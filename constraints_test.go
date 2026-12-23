@@ -111,3 +111,29 @@ func TestRegisterAddress(t *testing.T) {
 		{always, "int g(register int p) { return &p != 0; }", true},
 	})
 }
+
+// TestTagKinds: a tag names one kind of type in its scope, and an enum is
+// defined once (C11 6.7.2.3p1-3).
+func TestTagKinds(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "enum k { K }; enum k x; enum k *g(enum k); struct r { struct r *next; union w { int a; } w; } y; union w z;", true},
+		{ok, "void g(void) { union s { int b; } x; enum t { T }; { struct e { int a; } y; } struct u; struct u *p; }", true},
+		{ok, "struct r; struct r; struct r { int a; }; struct r; typedef struct r R; R x; struct r y;", true},
+		{always, "union s x;", true},
+		{always, "enum s { S };", true},
+		{always, "struct e { int a; };", true},
+		{always, "struct e *p;", true},
+		{always, "union r; struct r { int a; };", true},
+		{always, "struct r; union r *p;", true},
+		{always, "struct r *p; union r { int a; };", true},
+		{always, "typedef struct r R; typedef union r U;", true},
+		{always, "void g(struct r *p); struct r { int a; }; enum r x;", true},
+		{always, "struct r { struct q *q; }; struct q { int a; }; union q *p;", true},
+		{always, "struct r { enum k { K } k; }; struct k z;", true},
+		{always, "union s x;", false},
+		{always, "struct e { int b; } x; enum e y;", false},
+		{always, "i = sizeof(struct r { int a; }) + sizeof(union r { int b; });", false},
+		{always, "enum k { K }; enum k { L };", true},
+		{always, "i = sizeof(enum k { K }) + sizeof(enum k { L });", false},
+	})
+}
