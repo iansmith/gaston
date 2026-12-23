@@ -333,3 +333,16 @@ func (l *lexer) protoAfterOldDef(name string, ct *CType) {
 	}
 	l.warn(fmt.Sprintf("prototype for '%s' follows non-prototype definition", name))
 }
+
+// valueFromVoid reports "return e;" in a function that returns void, where e
+// has type t. C90 and C99 forbid it (C90 6.6.6.4, C99 6.8.6.4p1); gcc evaluates
+// e and returns, with a warning that -pedantic-errors makes an error; if e is
+// void itself it says so with -pedantic only. "return;" in a function that returns a
+// value, which only C99 forbids, is reported where it is checked.
+func (st *symTable) valueFromVoid(t TypeKind, errs *[]string) {
+	if t != TypeVoid {
+		st.report(errs, ifPedantic, "'return' with a value, in function returning void")
+	} else {
+		st.report(errs, ifPedantic, "ISO C forbids 'return' with expression, in function returning void")
+	}
+}

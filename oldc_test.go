@@ -24,6 +24,7 @@ var oldCPrograms = []string{
 	"noproto_call",
 	"implicit_int",
 	"implicit_func",
+	"return_form",
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -400,5 +401,40 @@ func TestImplicitInt(t *testing.T) {
 		{"struct s { register x; };", "EEEEE", "storage class specified for a member"},
 		{"int g(void) { static f(); return f(); }", "EEEEE", "invalid storage class for function 'f'"},
 		{"void g(void) { register i; int *p = &i; }", "EEEEE", "address of register variable 'i'"},
+	})
+}
+
+// TestReturnForms: "return;" in a function that returns a value, which C99
+// removed, and "return e;" in one that returns void, which no standard has:
+// gcc 13 compiles both, with a warning.
+func TestReturnForms(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{`int f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`int f(int x) { if (x) return; return 1; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`f() { return; }`, "ww.E.", "return type defaults to 'int'"},
+		{`static f(x) { if (x) return; return 1; }`, "ww.E.", "type defaults to 'int' in declaration of 'f'"},
+		{`main() { return; }`, "ww.E.", "return type defaults to 'int'"},
+		{`char *f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`double f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`struct s { int a; } f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`void f(void) { return 1; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(int x) { return x + 1; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(void) { return (void)0; }`, "...EE", "ISO C forbids 'return' with expression, in function returning void"},
+		{`void g(void); void f(void) { return g(); }`, "...EE", "ISO C forbids 'return' with expression, in function returning void"},
+		{`void f(void) { return "a"; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`struct s { int a; } v; void f(void) { return v; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(void) { return; }`, ".....", ""},
+		{`int f(void) { }`, ".....", ""},
+		{`int g(void); int f(void) { return (void)g(); }`, "EEEEE", "in function 'f': return value: void cannot be converted to a scalar"},
+		{`void g(void); int f(void) { return g(); }`, "EEEEE", "in function 'f': return value: void cannot be converted to a scalar"},
+		{`void f(x) { return x; }`, "wwwEE", "type of 'x' defaults to 'int'"},
+		{`int f(int x) { switch (x) { case 1: return; default: return 2; } }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`void f(void) { return 1, 2; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(int *p) { return *p = 1; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(void) { return (void)1, (void)2; }`, "...EE", "ISO C forbids 'return' with expression, in function returning void"},
+		{`typedef void V; V f(void) { return 1; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`typedef int I; I f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`void f(void) { for (;;) return; }`, ".....", ""},
+		{`int f(int x) { return x; }`, ".....", ""},
 	})
 }

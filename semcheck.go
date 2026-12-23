@@ -606,13 +606,10 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	case KindReturn:
 		if fn.Type == TypeVoid && len(n.Children) > 0 {
 			// Allow "return void_expr;" (GCC extension: return from void func with void call).
-			retType := checkExpr(n.Children[0], st, errs)
-			if retType != TypeVoid {
-				*errs = append(*errs, fmt.Sprintf("void function '%s' cannot return a value", fn.Name))
-			}
+			st.valueFromVoid(checkExpr(n.Children[0], st, errs), errs)
 		} else {
 			if fn.Type != TypeVoid && len(n.Children) == 0 {
-				*errs = append(*errs, fmt.Sprintf("non-void function '%s' missing return value", fn.Name))
+				st.removedInC99(errs, "'return' with no value, in function returning non-void")
 			}
 			if len(n.Children) > 0 {
 				checkExpr(n.Children[0], st, errs)
