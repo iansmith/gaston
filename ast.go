@@ -198,6 +198,10 @@ const (
 	KindCommaExpr // (expr, expr) — C comma operator; Children[0]=left (side-effect), Children[1]=right (value)
 	KindCast      // (type)expr — explicit type cast; Type/Pointee = target type; Children[0] = source expr
 	KindTernary   // cond ? then : else — Children[0]=cond, [1]=then-expr, [2]=else-expr
+	// KindCondValue stands for the omitted middle operand of GNU C's "x ?: y",
+	// as Children[1] of its KindTernary: the value of the condition, which is
+	// evaluated once. Semcheck gives it the condition's type.
+	KindCondValue
 
 	// Initializer lists (C99 §6.7.8 designated initializers).
 	KindInitList  // { entry, entry, ... } — Children = KindInitEntry nodes in source order
