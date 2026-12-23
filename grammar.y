@@ -64,7 +64,7 @@ package main
 // Types for non-terminals
 %type <node>  program
 %type <nodes> declaration external_declaration declaration_list for_declaration
-%type <nodes> member member_list parameters parameter_list
+%type <nodes> member member_list parameters parameter_list identifier_list
 %type <nodes> asm_operands asm_operand_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
 %type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc
@@ -79,7 +79,7 @@ package main
 %type <spec>   specifier
 %type <sspec>  struct_specifier enum_specifier
 %type <attrs>  type_attribute type_attributes
-%type <dspec>  specifier_list declaration_specifiers
+%type <dspec>  specifier_list declaration_specifiers old_declarator_list
 %type <deriv>  array_suffix
 %type <derivs> pointer
 %type <declr>  declarator direct_declarator init_declarator member_declarator abstract_declarator direct_abstract_declarator
@@ -116,15 +116,46 @@ declaration_list
 
 external_declaration
 	: declaration              { $$ = yylex.(*lexer).withPending($1) }
-	| function_head compound_stmt
-		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $2))) }
+	| function_head old_end compound_stmt
+		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $3))) }
+	| function_head old_declarations old_end compound_stmt
+		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $4))) }
 	| asm_template ')' ';'     { $$ = nil }
 	| ';'                      { $$ = nil }
 	;
 
 function_head
+	: declaration_specifiers declarator type_attributes %prec BELOW_ATTR
+		{ $2.attrs = $3; $$ = yylex.(*lexer).oldFunctionHead($1, $2) }
+	;
+
+/* ── Old-style definitions (C11 6.9.1p6): see oldc.go ── */
+old_declarations
+	: old_begin old_declaration
+	| old_declarations old_begin old_declaration
+	;
+
+/* Reduced right after the semicolon, before the lexer reads on. */
+old_declaration
+	: old_declarator_list ';'        { yylex.(*lexer).endOldDecl() }
+	| declaration_specifiers ';'     { yylex.(*lexer).oldEmptyDecl(); yylex.(*lexer).endOldDecl() }
+	;
+
+/* Reduced when a declaration of parameters follows. */
+old_begin
+	: /* empty */                    { yylex.(*lexer).beginOldDecl() }
+	;
+
+/* Reduced when the body follows. */
+old_end
+	: /* empty */                    { yylex.(*lexer).endOldParams() }
+	;
+
+old_declarator_list
 	: declaration_specifiers declarator type_attributes
-		{ $2.attrs = $3; $$ = yylex.(*lexer).beginFunction($1, $2) }
+		{ $$ = $1; yylex.(*lexer).oldParam($1, $2) }
+	| old_declarator_list ',' declarator type_attributes
+		{ $$ = $1; yylex.(*lexer).oldParam($1, $3) }
 	;
 
 /* ── Declarations (C11 6.7) ─────────────────────────────────────────────────
@@ -293,6 +324,12 @@ direct_declarator
 	| direct_declarator array_suffix         { $$ = $1.derive($2) }
 	| direct_declarator '(' prototype parameters ')'
 		{ $$ = $1.derive(yylex.(*lexer).funcDeriv($4)); yylex.(*lexer).endProto(true) }
+	| direct_declarator '(' identifier_list ')'  { $$ = $1.derive(derivation{kind: TypeFuncPtr, names: $3}) }
+	;
+
+identifier_list
+	: ID                            { $$ = []*Node{oldName($<pos>1, $1)} }
+	| identifier_list ',' ID        { $$ = append($1, oldName($<pos>3, $3)) }
 	;
 
 /* From the declared name outwards: the last star comes first. */

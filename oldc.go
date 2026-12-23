@@ -1,0 +1,290 @@
+package main
+
+import "fmt"
+
+// oldc.go — what C90 allowed and C99 removed or made obsolescent, which GCC 13
+// still compiles in its default mode. The diagnostics, and whether each is a
+// warning or an error under which options, are those of GCC 13.
+//
+// An old-style function definition (C11 6.9.1) names its parameters in an
+// identifier list and declares them between the declarator and the body:
+//
+//	int f(a, b) char a; float b; { ... }
+//
+// Such a function has no prototype. Its callers pass every argument after the
+// default argument promotions, so each parameter arrives in its promoted type
+// and is converted to its declared type on entry (6.9.1p10). The definition is
+// compiled as
+//
+//	int f(int a', double b') { char a = a'; float b = b'; ... }
+//
+// A prototype that is in scope at the definition replaces the promoted types:
+// then the callers pass what the prototype says.
+
+// removedInC99 reports the use of something that C99 removed: nothing in C90,
+// an error with -pedantic-errors, else a warning.
+func (l *lexer) removedInC99(msg string) {
+	if cStd.version >= "199901L" {
+		l.pedantic(msg)
+	}
+}
+
+// oldState is what the lexer knows about old-style function definitions.
+type oldState struct {
+	cur  *oldFunction        // the function definition whose body has not begun
+	defs map[string][]*CType // function -> the promoted types of the parameters of its old-style definition
+}
+
+// oldFunction is a function definition between its declarator and its body.
+type oldFunction struct {
+	head     *funcHead
+	names    []*Node         // the identifier list; the nodes get the declared types
+	isOld    bool            // the declarator has an identifier list or "()"
+	declared map[string]bool // parameters that have a declaration
+	scope    *lexScope       // what the declarations of the parameters declare, see prototype.go
+	proto    *FuncType       // the prototype in scope, nil if there is none
+}
+
+// oldName is one name of an identifier list: an int until it is declared.
+func oldName(pos srcPos, name string) *Node {
+	n := ctNode(KindParam, leafCType(TypeInt), name)
+	n.Pos = pos
+	return n
+}
+
+// namesOnly reports an identifier list anywhere but in the declarator of a
+// function definition. The function then has no prototype.
+func (l *lexer) namesOnly(dv derivation) {
+	if len(dv.names) > 0 {
+		l.pedantic("parameter names (without types) in function declaration")
+	}
+}
+
+// oldFunctionHead is beginFunction for a declarator that may have an identifier
+// list.
+func (l *lexer) oldFunctionHead(ds *DeclSpec, d *Declarator) *funcHead {
+	o := &oldFunction{declared: make(map[string]bool)}
+	if len(d.derivs) > 0 && d.derivs[0].kind == TypeFuncPtr {
+		o.names, d.derivs[0].names = d.derivs[0].names, nil
+		o.isOld = len(d.derivs[0].params) == 0
+	}
+	seen := make(map[string]bool)
+	for _, p := range o.names {
+		if seen[p.Name] {
+			l.Error(fmt.Sprintf("multiple parameters named '%s'", p.Name))
+		}
+		seen[p.Name] = true
+	}
+	var before *FuncType
+	if sig := l.sym.funcs[d.Name]; sig != nil && sig.typ != nil && !sig.typ.NoProto {
+		before = sig.typ
+	}
+	h := l.beginFunction(ds, d)
+	if fn := h.node.Fn; o.isOld && before != nil && compatible(orVoid(before.Ret), orVoid(fn.Ret)) {
+		o.proto = before
+	}
+	if o.isOld {
+		l.params = o.names
+	}
+	o.head = h
+	l.old.cur = o
+	return h
+}
+
+// oldParam declares a parameter of the function definition being parsed.
+func (l *lexer) oldParam(ds *DeclSpec, d *Declarator) {
+	o := l.old.cur
+	if o == nil {
+		return
+	}
+	if !o.isOld {
+		if !o.declared[""] {
+			l.Error("old-style parameter declarations in prototyped function definition")
+		}
+		o.declared[""] = true // reported
+		return
+	}
+	var p *Node
+	for _, name := range o.names {
+		if name.Name == d.Name {
+			p = name
+		}
+	}
+	decl := l.param(ds, d)
+	switch {
+	case p == nil:
+		l.Error(fmt.Sprintf("declaration for parameter '%s' but no such parameter", d.Name))
+		return
+	case o.declared[d.Name]:
+		l.Error(fmt.Sprintf("redefinition of parameter '%s'", d.Name))
+		return
+	case decl.Type == TypeVoid && decl.CT == nil:
+		l.Error(fmt.Sprintf("parameter '%s' declared with void type", d.Name))
+		return
+	}
+	o.declared[d.Name] = true
+	decl.Pos, decl.Name = p.Pos, p.Name
+	*p = *decl
+}
+
+// at calls report with pos as the position of what it reports.
+func (l *lexer) at(pos srcPos, report func()) {
+	defer func(here srcPos) { l.srcPos = here }(l.srcPos)
+	l.srcPos = pos
+	report()
+}
+
+// beginOldDecl and endOldDecl enclose each declaration of parameters. The tags
+// and enumeration constants declared there belong to the function: they are in
+// one scope, which is open during these declarations and which the body takes
+// over like that of a parameter list.
+func (l *lexer) beginOldDecl() {
+	o, t := l.old.cur, &l.scope
+	if o.scope == nil {
+		l.beginProto()
+		o.scope = t.protos[len(t.protos)-1]
+		return
+	}
+	for _, declare := range o.scope.undo {
+		declare()
+	}
+	t.protos = append(t.protos, o.scope)
+}
+
+func (l *lexer) endOldDecl() {
+	l.endProto(false)
+	l.scope.fnProto = l.old.cur.scope
+}
+
+// oldEmptyDecl is a declaration without declarators among those of the
+// parameters.
+func (l *lexer) oldEmptyDecl() { l.pedantic("empty declaration") }
+
+// endOldParams completes an old-style definition when its body begins: the
+// function gets the parameters as the callers pass them and the declarations
+// that convert them.
+func (l *lexer) endOldParams() {
+	o := l.old.cur
+	l.old.cur = nil
+	if o == nil || !o.isOld {
+		return
+	}
+	h, n := o.head, o.head.node
+	var sizes, convert []*Node
+	var promoted []*CType
+	for _, p := range o.names {
+		if !o.declared[p.Name] {
+			l.at(p.Pos, func() { l.removedInC99(fmt.Sprintf("type of '%s' defaults to 'int'", p.Name)) })
+		}
+		if p.Type == TypeStruct {
+			if why := l.incomplete(structCType(p.StructTag)); why != "" {
+				l.at(p.Pos, func() { l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why)) })
+			}
+		}
+		sizes = append(sizes, l.noteDecls(p.Children)...)
+		p.Children = nil
+		promoted = append(promoted, promotedArg(paramCType(p)))
+	}
+	if o.proto != nil && len(o.proto.Params) != len(o.names) {
+		l.Error("number of arguments doesn't match prototype")
+		o.proto = nil
+	}
+	if o.proto != nil && o.proto.Variadic {
+		l.warn(fmt.Sprintf("'%s' defined as variadic function without prototype", n.Name))
+	}
+	n.Children = nil
+	for i, p := range o.names {
+		declared, passed := unqualified(paramCType(p)), promoted[i]
+		if o.proto != nil {
+			switch want := unqualified(o.proto.Params[i]); {
+			case compatible(passed, want):
+				passed = want
+			case compatible(declared, want):
+				// GCC takes the parameter as the prototype says, and says
+				// nothing if the function is static.
+				if k := l.linkage[n.Name]; pedanticErrors && (k == nil || !k.internal) {
+					l.Error(fmt.Sprintf("promoted argument '%s' doesn't match prototype", p.Name))
+				}
+				passed = declared
+			default:
+				l.Error(fmt.Sprintf("argument '%s' doesn't match prototype", p.Name))
+			}
+		}
+		if passed.Kind == declared.Kind || declared.Kind == TypeBool {
+			// GCC takes a _Bool as it does with a prototype: from the low byte.
+			n.Children = append(n.Children, p)
+			continue
+		}
+		arrives := ctNode(KindParam, passed, oldArgPrefix+p.Name)
+		arrives.Pos = p.Pos
+		n.Children = append(n.Children, arrives)
+		local := ctNode(KindVarDecl, paramCType(p), p.Name)
+		local.Pos, local.IsRegister = p.Pos, p.IsRegister
+		local.Children = []*Node{{Pos: p.Pos, Kind: KindVar, Name: arrives.Name}}
+		convert = append(convert, local)
+	}
+	if o.proto != nil {
+		if o.proto.Variadic {
+			n.Children = append(n.Children, &Node{Kind: KindParam, Type: TypeVoid, Name: "..."})
+		}
+		n.Fn = newFuncType(n.Fn.Ret, n.Children)
+		if len(o.names) == 0 {
+			n.Fn.NoProto = false // "(void)"
+		}
+		n.NoProto = false
+	} else {
+		if l.old.defs == nil {
+			l.old.defs = make(map[string][]*CType)
+		}
+		l.old.defs[n.Name] = promoted
+	}
+	h.sizes = append(append(convert, sizes...), h.sizes...)
+}
+
+// oldArgPrefix begins the name under which a parameter of an old-style
+// definition arrives, when that is not in its declared type.
+const oldArgPrefix = "#arg."
+
+// promotedArg returns the type of an argument of type ct after the default
+// argument promotions (C11 6.5.2.2p6).
+func promotedArg(ct *CType) *CType {
+	ct = unqualified(ct)
+	switch kind := promoteKind(ct.Kind); {
+	case ct.Kind == TypeFloat:
+		return leafCType(TypeDouble)
+	case kind != ct.Kind:
+		return leafCType(kind)
+	}
+	return ct
+}
+
+// protoAfterOldDef checks the declaration of the function name with type ct
+// against an earlier old-style definition of it: a prototype must take what
+// the definition's callers pass.
+func (l *lexer) protoAfterOldDef(name string, ct *CType) {
+	passed, defined := l.old.defs[name]
+	fn := ct.Fn
+	if !defined || fn == nil || fn.NoProto || fn.Variadic {
+		return
+	}
+	for _, p := range fn.Params {
+		if !compatible(promotedArg(p), unqualified(p)) {
+			return // not compatible with any function without a prototype: semcheck reports it
+		}
+	}
+	switch {
+	case len(fn.Params) > len(passed):
+		l.Error(fmt.Sprintf("prototype for '%s' declares more arguments than previous old-style definition", name))
+		return
+	case len(fn.Params) < len(passed):
+		l.Error(fmt.Sprintf("prototype for '%s' declares fewer arguments than previous old-style definition", name))
+		return
+	}
+	for i, p := range fn.Params {
+		if !compatible(passed[i], unqualified(p)) {
+			l.Error(fmt.Sprintf("prototype for '%s' declares argument %d with incompatible type", name, i+1))
+			return
+		}
+	}
+	l.warn(fmt.Sprintf("prototype for '%s' follows non-prototype definition", name))
+}

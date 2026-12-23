@@ -266,6 +266,7 @@ type derivation struct {
 	quals  qualifiers // pointer, or array parameter as a pointer: "* const", "[const n]"
 	star   bool       // array: "[*]"
 	params []*Node    // function
+	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
 }
 
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
@@ -336,6 +337,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			if ct.IsFuncType || ct.Kind == TypeIntArray {
 				l.Error(fmt.Sprintf("%s declared as function returning a function or an array", name))
 			}
+			l.namesOnly(dv)
 			ct = funcTypeCType(ct, dv.params)
 		case TypeIntArray:
 			if ct.IsFuncType {
@@ -484,6 +486,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		if d.Init != nil {
 			l.Error(fmt.Sprintf("function '%s' is initialized like a variable", d.Name))
 		}
+		l.protoAfterOldDef(d.Name, ct)
 		n = l.funcNode(ds, d, ct)
 		n.IsExtern = true
 		if l.atFileScope() {
