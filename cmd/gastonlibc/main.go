@@ -185,6 +185,17 @@ func buildGroups() []sourceGroup {
 				"strtod.c":   true,
 				"strtof.c":   true,
 				"strtod_l.c": true,
+				// libc/printf.c and libc/sscanf.c define these.
+				"printf.c":   true,
+				"fprintf.c":  true,
+				"sprintf.c":  true,
+				"snprintf.c": true,
+				"sscanf.c":   true,
+				// dtoa_engine.c and its siblings define the same functions.
+				"dtoa_ryu.c": true,
+				"ftoa_ryu.c": true,
+				"atod_ryu.c": true,
+				"atof_ryu.c": true,
 			},
 			perFile: map[string][]string{
 				"fdopen.c":   {"POSIX_IO"},
@@ -272,6 +283,15 @@ func buildGroups() []sourceGroup {
 			skip: map[string]bool{
 				"calloc.c": true, // newlib reentrant wrapper; malloc-calloc.c provides calloc via mallocr.c
 				"mtrim.c":  true, // newlib reentrant wrapper; malloc_trim provided by mallocr.c
+				// libc/exit.c defines exit. atexit, on_exit and __cxa_atexit
+				// come from the files of those names, not the pico- ones.
+				"exit.c":            true,
+				"pico-exit.c":       true,
+				"pico-atexit.c":     true,
+				"pico-onexit.c":     true,
+				"pico-cxa-atexit.c": true,
+				// tinystdio's ecvt, fcvt and gcvt are the ones in use.
+				"efgcvt.c": true,
 			},
 			skipPrefix: "nano-malloc", // exclude nano-malloc; we use dlmalloc (malloc-*.c / mallocr.c)
 		},
@@ -326,6 +346,14 @@ func buildGroups() []sourceGroup {
 				"libm/common",
 				"libm/include",
 			},
+			skip: map[string]bool{
+				// Each only #includes the file of libm/common that is compiled.
+				"s_exp.c": true, "s_exp2.c": true, "s_log.c": true, "s_pow.c": true,
+				"sf_cos.c": true, "sf_exp.c": true, "sf_exp2.c": true, "sf_log.c": true,
+				"sf_log2.c": true, "sf_pow.c": true, "sf_sin.c": true, "sf_sincos.c": true,
+				// s_lgamma.c and sf_lgamma.c define gamma and gammaf too.
+				"s_gamma.c": true, "sf_gamma.c": true,
+			},
 		},
 		{
 			name: "libm-common",
@@ -333,6 +361,10 @@ func buildGroups() []sourceGroup {
 			includes: []string{
 				"libm/common",
 				"libm/include",
+			},
+			skip: map[string]bool{
+				"s_log2.c": true, // only #includes log2.c
+				"sf_fma.c": true, // libc/fma.c defines fmaf
 			},
 		},
 		{
