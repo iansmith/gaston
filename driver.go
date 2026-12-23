@@ -31,6 +31,7 @@ type options struct {
 	libs          libFlags
 	forceIncludes []string
 	freestanding  bool // -ffreestanding, undone by -fhosted
+	deps          depOptions
 }
 
 // valueOption is an option that takes a value, joined to it or separate.
@@ -48,10 +49,9 @@ var valueOptions = []valueOption{
 	{"-isystem", func(o *options, v string) error { o.systemDirs = append(o.systemDirs, v); return nil }},
 	{"-idirafter", func(o *options, v string) error { o.afterDirs = append(o.afterDirs, v); return nil }},
 	{"-iquote", func(o *options, v string) error { o.quoteDirs = append(o.quoteDirs, v); return nil }},
-	// Dependency files are not yet written.
-	{"-MF", func(*options, string) error { return nil }},
-	{"-MT", func(*options, string) error { return nil }},
-	{"-MQ", func(*options, string) error { return nil }},
+	{"-MF", func(o *options, v string) error { o.deps.file = v; return nil }},
+	{"-MT", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, v); return nil }},
+	{"-MQ", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, makeQuote(v)); return nil }},
 	{"-o", func(o *options, v string) error { o.output = v; return nil }},
 	{"-I", func(o *options, v string) error { return o.includePaths.Set(v) }},
 	{"-D", func(o *options, v string) error { return o.defines.Set(v) }},
@@ -70,6 +70,8 @@ func parseArgs(args []string) (*options, error) {
 		"nostdinc": &noStdInc, "fpermissive": &permissive, "pedantic-errors": &pedanticErrors,
 		"fgnu89-inline": &gnu89Inline, "mlong-double-64": &useLongDouble64,
 		"dM": &o.dumpMacros, "version": &o.version,
+		"M": &o.deps.only, "MM": &o.deps.onlyUser, "MD": &o.deps.side, "MMD": &o.deps.sideUser,
+		"MP": &o.deps.phony,
 	}
 next:
 	for i := 0; i < len(args); i++ {
@@ -120,5 +122,5 @@ next:
 		// Ahead of the -D and -U options, which can still change it.
 		o.defines = append(defineFlags{undefMark + "__STDC_HOSTED__", "__STDC_HOSTED__=0"}, o.defines...)
 	}
-	return o, nil
+	return o, o.deps.check()
 }

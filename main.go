@@ -81,8 +81,6 @@ func isIgnoredFlag(name string) bool {
 		"nostdlib": true, "nodefaultlibs": true, "nostartfiles": true,
 		"pipe": true, "g": true, "g0": true, "g1": true, "g2": true, "g3": true,
 		"Os": true, "O0": true, "O1": true, "O2": true, "O3": true,
-		// Dependency-file generation flags (make-compatible .d files).
-		"MD": true, "MMD": true, "MP": true,
 		// Diagnostic formatting flags.
 		"fdiagnostics-color": true,
 		// PCH flags.
@@ -241,6 +239,37 @@ func main() {
 		return pp
 	}
 
+	deps := &depWriter{opts: &opts.deps}
+
+	// ── -M, -MM: the dependencies are the output ──────────────────────────
+	if opts.deps.only || opts.deps.onlyUser {
+		var rules strings.Builder
+		for _, source := range opts.inputs {
+			rawSrc, err := os.ReadFile(source)
+			if err == nil {
+				pp := newPP()
+				if _, err = pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), source); err == nil {
+					rules.WriteString(opts.deps.rule(source, "", pp.deps))
+				}
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				os.Exit(1)
+			}
+		}
+		file := opts.deps.file
+		if file == "" {
+			file = opts.output
+		}
+		if file == "" || file == "-" {
+			fmt.Print(rules.String())
+		} else if err := os.WriteFile(file, []byte(rules.String()), 0o666); err != nil {
+			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// ── archive mode ──────────────────────────────────────────────────────
 	if opts.arMode {
 		if len(opts.inputs) == 0 {
@@ -309,6 +338,8 @@ func main() {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
+		// -o names the preprocessed text, not the target of the rule.
+		deps.add(filename, "", opts.output, false, pp)
 		if opts.dumpMacros { // meson identifies the compiler by these
 			src = pp.dumpMacros()
 		}
@@ -366,6 +397,8 @@ func main() {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 			os.Exit(1)
 		}
+
+		deps.add(infile, opts.output, opts.output, false, pp)
 
 		if opts.preprocFile {
 			outFile := filepath.Join(dir, base+".pre.c")
@@ -458,6 +491,7 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
+			deps.add(arg, opts.output, opts.output, true, pp)
 			lex := newLexer(src, arg)
 			yyParse(lex)
 			if lex.errors > 0 {

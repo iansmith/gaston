@@ -1450,6 +1450,7 @@ type preprocessor struct {
 	quoteDirs    int // includePaths that are for quoted names only, at its start
 	systemFrom   int // includePaths from here on are system directories
 	afterDirs    int // includePaths that come after the built-in headers, at its end
+	deps         []depFile // the files that #include read, for -M
 	noStdInc     bool // -nostdinc: only caller-supplied include paths
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
@@ -3014,6 +3015,9 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		}
 		p.errorAt(line, "#%s %q: file not found", dir, name)
 		return
+	}
+	if found.info != nil {
+		p.deps = append(p.deps, depFile{found.name, found.system})
 	}
 	if found.info == nil {
 		p.pushFile(found.builtin, found.name, "", noSearch)

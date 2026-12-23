@@ -142,3 +142,72 @@ int quote_dir_seen_by_angle;
 		}
 	}
 }
+
+func TestDriverDependencies(t *testing.T) {
+	bin := driverBin(t)
+	// A name long enough to wrap the rule, a system directory with a header
+	// that includes another, and names make has to have quoted.
+	dir := tree(t, map[string]string{
+		"sub/main.c": "#include \"a_rather_long_header_name_number_one.h\"\n#include <s.h>\n" +
+			"int main(void) { return 0; }\n",
+		"inc/a_rather_long_header_name_number_one.h": "#include \"b.h\"\n",
+		"inc/b.h":   "#include \"c.h\"\n",
+		"inc/c.h":   "int c;\n",
+		"sys/s.h":   "#include \"sc.h\"\n",
+		"sys/sc.h":  "int sc;\n",
+		"out/.keep": "",
+	})
+	base := []string{"-nostdinc", "-Iinc", "-isystem", "sys"}
+	for _, tt := range []struct {
+		args string
+		file string // the rules; "" for standard output
+	}{
+		{"-M sub/main.c", ""},
+		{"-MM sub/main.c", ""},
+		{"-MM -MP sub/main.c", ""},
+		{"-MM -MT x -MT y$z sub/main.c", ""},
+		{"-MM -MQ a$b.o sub/main.c", ""},
+		{"-MM -o out/z.d sub/main.c", "out/z.d"},
+		{"-MM -MF out/z2.d sub/main.c", "out/z2.d"},
+		{"-c -MD sub/main.c", "main.d"},
+		{"-c -MMD sub/main.c", "main.d"},
+		{"-c -MD -MP -o out/m.o sub/main.c", "out/m.d"},
+		{"-c -MD -o out/noext sub/main.c", "out/noext.d"},
+		{"-c -MD -MF out/f.dep -o out/m2.o sub/main.c", "out/f.dep"},
+		{"-c -MMD -MT tgt -o out/m3.o sub/main.c", "out/m3.d"},
+		{"-E -MD -o out/p.i sub/main.c", "out/p.d"},
+		{"-MD -o out/prog sub/main.c", "out/prog.d"},
+		{"-MD sub/main.c", "a-main.d"},
+	} {
+		args := append(append([]string{}, base...), strings.Fields(tt.args)...)
+		rules := func(cc string) string {
+			os.Remove(filepath.Join(dir, tt.file))
+			got := runIn(t, dir, cc, args...)
+			if got.status != 0 {
+				t.Errorf("%s %q: status %d: %s", cc, tt.args, got.status, got.stderr)
+			}
+			if tt.file == "" {
+				return got.stdout
+			}
+			data, err := os.ReadFile(filepath.Join(dir, tt.file))
+			if err != nil {
+				t.Errorf("%s %q: %v", cc, tt.args, err)
+			}
+			return string(data)
+		}
+		got := rules(bin)
+		if !strings.Contains(got, ": sub/main.c") {
+			t.Errorf("%q: no rule:\n%s", tt.args, got)
+		}
+		if checkGcc() {
+			if want := rules("gcc"); got != want {
+				t.Errorf("%q:\ngaston:\n%s\ngcc:\n%s", tt.args, got, want)
+			}
+		}
+	}
+	for _, args := range []string{"-c -MF x.d sub/main.c", "-c -MP sub/main.c"} {
+		if got := runIn(t, dir, bin, strings.Fields(args)...); got.status == 0 {
+			t.Errorf("%q: accepted without -M", args)
+		}
+	}
+}
