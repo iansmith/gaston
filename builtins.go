@@ -197,16 +197,71 @@ func (g *irGen) genOverflowOp(n *Node, o overflowOp) IRAddr {
 		return or(below, above)
 	}
 
-	// 128 bits hold the exact result, except for the largest unsigned
-	// products: those wrap to values below every 64-bit one.
-	exact := g.genArith(o.op, TypeInt128, a, b)
+	wide := func(i int) bool { return o.argType == TypeVoid && is128(n.Children[i].Type) }
+	if narrow && !wide(0) && !wide(1) {
+		// 128 bits hold the exact result, except for the largest unsigned
+		// products: those wrap to values below every 64-bit one.
+		exact := g.genArith(o.op, TypeInt128, a, b)
+		if !o.pred {
+			g.storeLVal(dst, g.convert(exact, TypeInt128, to))
+		}
+		return outside(exact)
+	}
+
+	// With a 128-bit type, the exact result is high·2^128 + low, where low is
+	// the result modulo 2^128 and high a small number.
+	const s, u = TypeInt128, TypeUint128
+	zero := g.widen128(constAddr(0), TypeInt)
+	flag := func(op string, x, y IRAddr) IRAddr { return g.genArith(op, TypeLong, x, y) }
+	negative := func(i int, v IRAddr) IRAddr {
+		if n.Children[i].Type == TypeUint128 {
+			return constAddr(0)
+		}
+		return g.genArith("<", s, v, zero)
+	}
+	negA, negB := negative(0, a), negative(1, b)
+	var low, high IRAddr
+	lost := constAddr(0) // the product does not even fit 128 bits
+	switch o.op {
+	case "+":
+		low = g.genArith("+", s, a, b)
+		carry := g.genArith("<", u, low, a)
+		high = flag("-", flag("-", carry, negA), negB)
+	case "-":
+		low = g.genArith("-", s, a, b)
+		borrow := g.genArith("<", u, a, b)
+		high = flag("-", flag("-", negB, negA), borrow)
+	default:
+		// Multiply the magnitudes: negated(v, 1) is -v, negated(v, 0) is v.
+		negated := func(v, neg IRAddr) IRAddr {
+			mask := g.genArith("-", s, zero, g.widen128(neg, TypeInt))
+			return g.genArith("-", s, g.genArith("^", s, v, mask), mask)
+		}
+		ma, mb := negated(a, negA), negated(b, negB)
+		product := g.genArith("*", u, ma, mb)
+		// It wrapped if dividing it by ma, when that is not 0, does not
+		// give mb.
+		maZero := g.genArith("==", s, ma, zero)
+		quotient := g.genArith("/", u, product, g.genArith("+", s, ma, g.widen128(maZero, TypeInt)))
+		lost = flag("&", g.genArith("!=", s, quotient, mb), flag("^", maZero, constAddr(1)))
+		negP := flag("&", flag("^", negA, negB), g.genArith("!=", s, product, zero))
+		low = negated(product, negP)
+		high = flag("-", constAddr(0), negP)
+	}
 	if !o.pred {
-		g.storeLVal(dst, g.convert(exact, TypeInt128, to))
+		g.storeLVal(dst, g.convert(low, s, to))
 	}
-	if !narrow {
-		return constAddr(0) // a 128-bit result is taken to fit
+	var bad IRAddr
+	if to == TypeUint128 && bitWidth == 0 {
+		bad = flag("!=", high, constAddr(0))
+	} else {
+		// The exact result must be low as a signed number.
+		bad = flag("!=", flag("+", high, g.genArith("<", s, low, zero)), constAddr(0))
+		if narrow {
+			bad = or(bad, outside(low))
+		}
 	}
-	return outside(exact)
+	return or(bad, lost)
 }
 
 // checkBuiltin resolves a call of a __builtin_ name. When it reports done, t
