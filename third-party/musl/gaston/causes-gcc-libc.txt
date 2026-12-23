@@ -1,16 +1,16 @@
-measured on: master 66897f6a473e6c64645af7e674e24cede4f97c1f
+measured on: master c4873f4d8b80e6a385b62c97b93516bf6a0fbdba
 mode: gcc-libc, runner: the reference's gcc-built runtest
 musl: 1240 of 1240 files compile
-target tests (PASS in the gcc reference, less deferred): 407
-matching the target: 341
+target tests (PASS in the gcc reference, less deferred): 399
+matching the target: 340
   of which compile-only header checks: 75
-not counted, a long double crosses between the compilers: 63 (1 of them pass)
+not counted, a long double crosses between the compilers: 56 (1 of them pass)
 mismatches: BUILDFAIL 3
 all 419 tests: PASS 345 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
 
 == BUILDFAIL: test or helper does not compile, by first error (1)
   1. 3 tests (3 by this alone)  syntax error at: N + N ‸ ) )
-       e.g. src/api/complex.c: src/api/complex.c:7: syntax error [before: "ex*)0;  {const float _Complex c = (__extension__ (0.0f+1.0fi" after: "));} {const float _Complex c = (__extens"]
+       e.g. src/api/complex.c: musl/include/complex.h:10: syntax error [before: "*)0; {const float  _Complex  c =  (__extension__ (0.0f+1.0fi" after: ")) ;} {const float  _Complex  c =  (__ex"]
        tests: api/complex api/tgmath functional/tgmath
 
 == LINKFAIL: musl files whose symbols are missing (0)
@@ -25,10 +25,8 @@ all 419 tests: PASS 345 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
 
 == output of the tests that ran and did not pass
 
-== not counted: target tests that pass a long double between the compilers (63)
-  math/acoshl FAIL: acoshl
+== not counted: target tests that pass a long double between the compilers (56)
   math/acosl FAIL: acosl
-  math/asinhl FAIL: asinhl
   math/asinl FAIL: asinl
   math/atan2l FAIL: atan2l
   math/atanhl FAIL: atanhl
@@ -38,10 +36,8 @@ all 419 tests: PASS 345 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
   math/copysignl FAIL: copysignl
   math/coshl FAIL: coshl
   math/cosl FAIL: cosl
-  math/erfcl FAIL: erfcl
   math/erfl FAIL: erfl
   math/exp10l FAIL: exp10l
-  math/exp2l FAIL: exp2l
   math/expl FAIL: expl
   math/expm1l FAIL: expm1l
   math/fabsl FAIL: fabsl
@@ -56,7 +52,6 @@ all 419 tests: PASS 345 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
   math/ilogbl FAIL: ilogbl
   math/isless PASS: __fpclassifyl
   math/ldexpl FAIL: ldexpl
-  math/lgammal FAIL: lgammal
   math/lgammal_r FAIL: lgammal_r
   math/llrintl FAIL: llrintl
   math/llroundl FAIL: llroundl
@@ -74,7 +69,6 @@ all 419 tests: PASS 345 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
   math/nexttowardf FAIL: nexttowardf
   math/nexttowardl FAIL: nexttowardl
   math/pow10l FAIL: pow10l
-  math/powl FAIL: powl
   math/remainderl FAIL: remainderl
   math/remquol FAIL: remquol
   math/rintl FAIL: rintl
@@ -87,5 +81,4 @@ all 419 tests: PASS 345 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
   math/sqrtl FAIL: sqrtl
   math/tanhl FAIL: tanhl
   math/tanl FAIL: tanl
-  math/tgammal FAIL: tgammal
   math/truncl FAIL: truncl
