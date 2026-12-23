@@ -1,20 +1,20 @@
 # Triage of the conformance baseline
 
-`results.txt` comes from `musl/m2-conformance-runtime` on master `4500433`
-(after PRs #62 to #69). Reference gcc 13, linux/arm64. No shim: it is gone.
+`results.txt` comes from `musl/m2-conformance-runtime` on master `80d00d4`
+(after PRs #62 to #70). Reference gcc 13, linux/arm64. No shim: it is gone.
 
 ## Counts (`results.txt`)
 
-| class | c-testsuite | gcc-torture | tinycc | total | master `4500433` |
+| class | c-testsuite | gcc-torture | tinycc | total | master `80d00d4` |
 |---|---:|---:|---:|---:|---:|
-| PASS | 209 | 1149 | 89 | 1447 | 751 |
+| PASS | 213 | 1164 | 94 | 1471 | 772 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 86 | 0 | 86 | 91 |
-| COMPILE-FAIL | 10 | 430 | 25 | 465 | 461 |
+| COMPILE-FAIL | 7 | 416 | 20 | 443 | 440 |
 | LINK-FAIL | 0 | 3 | 2 | 5 | 383 |
-| CRASH | 0 | 20 | 2 | 22 | 334 |
+| CRASH | 0 | 19 | 2 | 21 | 335 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
-| WRONG-OUTPUT | 1 | 1 | 7 | 9 | 15 |
+| WRONG-OUTPUT | 0 | 1 | 7 | 8 | 14 |
 | WRONG-EXIT | 0 | 0 | 2 | 2 | 1 |
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
@@ -34,7 +34,7 @@ a wrong result from `main` was not visible.
 
 ## Open groups now that tests reach them
 
-The 38 tests that link wrongly or fail at run time, by what was checked:
+The 36 tests that link wrongly or fail at run time, by what was checked:
 
 | tests | root cause | area |
 |--:|---|---|
@@ -44,7 +44,7 @@ The 38 tests that link wrongly or fail at run time, by what was checked:
 | 2 | `bitfld-3`, `bitfld-5` | bit-fields |
 | 3 | `122_vla_reuse`, `79_vla_continue`, `vla-dealloc-1`: VLA storage not released on `goto` or `continue` | statements |
 | 1 | `return-addr` prints stack addresses, which differ run to run | harness (nondeterministic test) |
-| 26 | not attributed | – |
+| 24 | not attributed | – |
 
 Compile failures are counted by first error; most are syntax errors.
 
