@@ -6,19 +6,19 @@ int main(void) {
     int n;
 
     /* empty string → EOF (-1) */
-    n = sscanf("", "%d", &x);
+    n = sscanf("", "%ld", &x);
     printf("n=%d\n", n);
 
     /* whitespace-only string, format has %d → no conversion, EOF */
-    n = sscanf("   ", "%d", &x);
+    n = sscanf("   ", "%ld", &x);
     printf("n=%d\n", n);
 
     /* successful conversion: should still return 1 */
-    n = sscanf("42", "%d", &x);
+    n = sscanf("42", "%ld", &x);
     printf("n=%d v=%ld\n", n, x);
 
     /* literal mismatch (not EOF): return 0, not -1 */
-    n = sscanf("abc", "xyz%d", &x);
+    n = sscanf("abc", "xyz%ld", &x);
     printf("n=%d\n", n);
 
     return 0;

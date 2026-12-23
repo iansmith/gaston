@@ -7,7 +7,7 @@
  *
  * Key adaptations for gaston C-minus:
  *   - No FILE* / shgetc infrastructure; work directly on char* indices
- *   - No wchar / %[ scanset support (not needed yet)
+ *   - No wide characters
  *   - bool → int; static/inline removed; size_t → long
  *   - va_list and va_arg are gaston compiler built-ins
  */
@@ -273,6 +273,21 @@ int __sc_scan_float(char* str, int si, double* out_val, int* matched) {
     return si;
 }
 
+/* ── the length modifier of a conversion: hh -2, h -1, none 0, l ll z j t 1,
+ * L 2. It says which type the matching pointer points to. ─────────────── */
+void __sc_store_int(void* dest, int len, long v) {
+    if (len == -2)      { *(char*)dest = v; }
+    else if (len == -1) { *(short*)dest = v; }
+    else if (len == 0)  { *(int*)dest = v; }
+    else                { *(long*)dest = v; }
+}
+
+void __sc_store_float(void* dest, int len, double v) {
+    if (len == 0)      { *(float*)dest = v; }
+    else if (len == 1) { *(double*)dest = v; }
+    else               { *(long double*)dest = v; }
+}
+
 /* ── sscanf: scan formatted input from str according to fmt.
    Adapted from musl vsscanf / vfscanf flow. ─────────────────────────────── */
 int sscanf(char* str, char* fmt, ...) {
@@ -286,8 +301,7 @@ int sscanf(char* str, char* fmt, ...) {
     long ival;
     double dval;
     int matched;
-    long* idest;
-    double* ddest;
+    int len;
     char* sdest;
     int di;
     int width;
@@ -337,10 +351,22 @@ int sscanf(char* str, char* fmt, ...) {
         }
         if (fmt[fi] == 0) { break; }
 
-        /* length modifier (l, ll, h, hh — no-op in 64-bit gaston) */
-        if ((fmt[fi] == 'l') | (fmt[fi] == 'h') | (fmt[fi] == 'z') | (fmt[fi] == 'j')) {
+        /* length modifier */
+        len = 0;
+        if (fmt[fi] == 'h') {
+            len = -1;
             fi = fi + 1;
-            if ((fmt[fi] == 'l') | (fmt[fi] == 'h')) { fi = fi + 1; }
+            if (fmt[fi] == 'h') { len = -2; fi = fi + 1; }
+        } else if (fmt[fi] == 'l') {
+            len = 1;
+            fi = fi + 1;
+            if (fmt[fi] == 'l') { fi = fi + 1; }
+        } else if ((fmt[fi] == 'z') | (fmt[fi] == 'j') | (fmt[fi] == 't')) {
+            len = 1;
+            fi = fi + 1;
+        } else if (fmt[fi] == 'L') {
+            len = 2;
+            fi = fi + 1;
         }
         if (fmt[fi] == 0) { break; }
 
@@ -353,8 +379,7 @@ int sscanf(char* str, char* fmt, ...) {
             si = __sc_scan_int(str, si, 10, 1, &ival, &matched);
             if (!matched) { break; }
             if (!suppress) {
-                idest  = va_arg(ap, long*);
-                *idest = ival;
+                __sc_store_int(va_arg(ap, void*), len, ival);
                 count  = count + 1;
             }
 
@@ -364,8 +389,7 @@ int sscanf(char* str, char* fmt, ...) {
             si = __sc_scan_int(str, si, 0, 1, &ival, &matched);
             if (!matched) { break; }
             if (!suppress) {
-                idest  = va_arg(ap, long*);
-                *idest = ival;
+                __sc_store_int(va_arg(ap, void*), len, ival);
                 count  = count + 1;
             }
 
@@ -375,8 +399,7 @@ int sscanf(char* str, char* fmt, ...) {
             si = __sc_scan_int(str, si, 10, 0, &ival, &matched);
             if (!matched) { break; }
             if (!suppress) {
-                idest  = va_arg(ap, long*);
-                *idest = ival;
+                __sc_store_int(va_arg(ap, void*), len, ival);
                 count  = count + 1;
             }
 
@@ -386,8 +409,7 @@ int sscanf(char* str, char* fmt, ...) {
             si = __sc_scan_int(str, si, 16, 0, &ival, &matched);
             if (!matched) { break; }
             if (!suppress) {
-                idest  = va_arg(ap, long*);
-                *idest = ival;
+                __sc_store_int(va_arg(ap, void*), len, ival);
                 count  = count + 1;
             }
 
@@ -397,8 +419,7 @@ int sscanf(char* str, char* fmt, ...) {
             si = __sc_scan_int(str, si, 8, 0, &ival, &matched);
             if (!matched) { break; }
             if (!suppress) {
-                idest  = va_arg(ap, long*);
-                *idest = ival;
+                __sc_store_int(va_arg(ap, void*), len, ival);
                 count  = count + 1;
             }
 
@@ -408,8 +429,7 @@ int sscanf(char* str, char* fmt, ...) {
             si = __sc_scan_float(str, si, &dval, &matched);
             if (!matched) { break; }
             if (!suppress) {
-                ddest  = va_arg(ap, double*);
-                *ddest = dval;
+                __sc_store_float(va_arg(ap, void*), len, dval);
                 count  = count + 1;
             }
 
@@ -420,10 +440,9 @@ int sscanf(char* str, char* fmt, ...) {
                 sdest = va_arg(ap, char*);
                 di = 0;
                 while ((str[si] != 0) & (__sc_isws(str[si]) == 0)) {
-                    if ((width == 0) | (di < width - 1)) {
-                        sdest[di] = str[si];
-                        di = di + 1;
-                    }
+                    if ((width != 0) & (di >= width)) { break; }
+                    sdest[di] = str[si];
+                    di = di + 1;
                     si = si + 1;
                 }
                 sdest[di] = 0;
@@ -434,15 +453,20 @@ int sscanf(char* str, char* fmt, ...) {
                 }
             }
 
-        /* %c — single character (does NOT skip whitespace) */
+        /* %c — width characters, one by default, no terminator; does NOT
+           skip whitespace */
         } else if (c == 'c') {
             if (str[si] == 0) { break; }
-            if (!suppress) {
-                idest  = va_arg(ap, long*);
-                *idest = str[si];
-                count  = count + 1;
+            if (width == 0) { width = 1; }
+            sdest = 0;
+            if (!suppress) { sdest = va_arg(ap, char*); }
+            di = 0;
+            while ((di < width) & (str[si] != 0)) {
+                if (!suppress) { sdest[di] = str[si]; }
+                di = di + 1;
+                si = si + 1;
             }
-            si = si + 1;
+            if (!suppress) { count = count + 1; }
 
         /* %[...] — scanset: consume chars matching (or not matching) the set.
            Does NOT skip leading whitespace.
@@ -468,10 +492,9 @@ int sscanf(char* str, char* fmt, ...) {
                     in_set = __sc_in_set(fmt, pat_start, pat_end, str[si]);
                     if (negate) { in_set = !in_set; }
                     if (!in_set) { break; }
-                    if ((width == 0) | (di < width - 1)) {
-                        sdest[di] = str[si];
-                        di = di + 1;
-                    }
+                    if ((width != 0) & (di >= width)) { break; }
+                    sdest[di] = str[si];
+                    di = di + 1;
                     si = si + 1;
                 }
                 sdest[di] = 0;
