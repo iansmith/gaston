@@ -26,6 +26,8 @@ func (st *symTable) checkStore(n *Node, what string, errs *[]string) {
 		*errs = append(*errs, what+" of an expression with array type")
 	case !st.isLvalue(n):
 		*errs = append(*errs, "lvalue required as "+operand)
+	case n.Type == TypeVoid:
+		*errs = append(*errs, operand+": invalid use of void expression") // "*p = x" with a void *p
 	case n.Type == TypeStruct && st.sized(typeOf(n)) != nil:
 		*errs = append(*errs, fmt.Sprintf("%s: %v", operand, st.sized(typeOf(n))))
 	default:
