@@ -1,0 +1,244 @@
+measured on: master cdf9932d8132c2274a2411df9b1cc44bf9b50f0e
+mode: pure, runner: direct, 30s timeout and 100 KiB stack limit (gaston-built runtest: does not link)
+musl: 1199 of 1270 files compile
+target tests (PASS in the gcc reference, less deferred): 407
+matching the target: 47
+mismatches: BUILDFAIL 53 LINKFAIL 307
+all 419 tests: PASS 47 BUILDFAIL 58 LINKFAIL 314 CRASH 0 FAIL 0 TIMEOUT 0
+
+== BUILDFAIL: test or helper does not compile, by first error (17)
+  1. 20 tests (20 by this alone)  syntax error at: T * ( ‸ * T
+       e.g. src/api/arpa_inet.c: src/api/arpa_inet.c:38: syntax error [before: " ntohs;}   {in_addr_t(*p)(const char*) = inet_addr;} {char*(" after: "*p)(struct in_addr) = inet_ntoa;} {const"]
+       tests: api/arpa_inet api/dirent api/dlfcn api/grp api/langinfo api/libgen and 14 more
+  2. 7 tests (7 by this alone)  syntax error at: * T [ ‸ N ]
+       e.g. src/api/regex.c: musl/include/regex.h:17: syntax error [before: "ttern_buffer { \tsize_t re_nsub; \tvoid *__opaque, *__padding[" after: "4]; \tsize_t __nsub2; \tchar __padding2; }"]
+       tests: api/regex regression/regex-backref-0 regression/regex-bracket-icase regression/regex-ere-backref regression/regex-escaped-high-byte regression/regex-negated-range and 1 more
+  3. 4 tests (4 by this alone)  syntax error near a string literal with escaped quotes
+       e.g. src/functional/basename.c: src/functional/basename.c:18: syntax error [before: ".c\" \":\" \"18\" \": \" \"basename(\\\"%s\\\") got \\\"%s\\\" \".\" \\\"%s\\\"\\n\"" after: ", \"\", got, \".\");}; \t{\tchar tmp[100];\tcha"]
+       tests: functional/basename functional/crypt functional/dirname functional/string_strcspn
+  4. 3 tests (3 by this alone)  syntax error at: N + N ‸ ) )
+       e.g. src/api/complex.c: src/api/complex.c:7: syntax error [before: "ex*)0;  {const float _Complex c = (__extension__ (0.0f+1.0fi" after: "));} {const float _Complex c = (__extens"]
+       tests: api/complex api/tgmath functional/tgmath
+  5. 2 tests (2 by this alone)  syntax error at: % " T ‸ " ,
+       e.g. src/functional/string_memmem.c: src/functional/string_memmem.c:41: syntax error [before: "src/functional/string_memmem.c\" \":\" \"41\" \": \" \"memmem(%\"abcd" after: "\",%\"abcd\") returned 0, wanted str+%d\\0\","]
+       tests: functional/string_memmem functional/string_strstr
+  6. 2 tests (2 by this alone)  syntax error at: ( T ( ‸ * )
+       e.g. src/api/pthread.c: src/api/pthread.c:55: syntax error [before: "x = {{{0}}};} {pthread_rwlock_t x = {{{0}}};} {int(*p)(void(" after: "*)(void),void(*)(void),void(*)(void)) = "]
+       tests: api/pthread api/stdlib
+  7. 2 tests (2 by this alone)  syntax error at: * ( * ‸ volatile T
+       e.g. src/functional/string_memcpy.c: src/functional/string_memcpy.c:8: syntax error [before: "al/string_memcpy.c\"   static char buf[512];  static void *(*" after: "volatile pmemcpy)(void *restrict, const "]
+       tests: functional/string_memcpy functional/string_memset
+  8. 2 tests (2 by this alone)  syntax error at: , T ( ‸ * )
+       e.g. src/api/ftw.c: src/api/ftw.c:72: syntax error [before: ";} {blkcnt_t *y = &x.st_blocks;} } {int(*p)(const char*,int(" after: "*)(const char*,const struct stat*,int),i"]
+       tests: api/ftw api/glob
+  9. 2 tests (2 by this alone)  syntax error at: N ] , ‸ T [
+       e.g. src/regression/dn_expand-empty.c: musl/include/arpa/nameser.h:124: syntax error [before: "te_operation;  struct ns_tsig_key {         char name[1025]," after: " alg[1025];         unsigned char *data;"]
+       tests: regression/dn_expand-empty regression/dn_expand-ptr-0
+ 10. 2 tests (2 by this alone)  syntax error at: } T [ ‸ N ]
+       e.g. src/api/setjmp.c: musl/include/setjmp.h:16: syntax error [before: "long __fl; \tunsigned long __ss[128/sizeof(long)]; } jmp_buf[" after: "1];           typedef jmp_buf sigjmp_buf"]
+       tests: api/setjmp functional/setjmp
+ 11. 1 test (1 by this alone)  syntax error at: % " \ ‸ N "
+       e.g. src/functional/string_strchr.c: src/functional/string_strchr.c:49: syntax error [before: "f(\"src/functional/string_strchr.c\" \":\" \"49\" \": \" \"strchr(%\"\\" after: "0aaa\",%\"\\0aaa\") with align=%d returned s"]
+       tests: functional/string_strchr
+ 12. 1 test (1 by this alone)  syntax error at: * const [ ‸ restrict ]
+       e.g. src/api/spawn.c: src/api/spawn.c:21: syntax error [before: "file_actions_t*,const posix_spawnattr_t*restrict,char*const[" after: "restrict],char*const[restrict]) = posix_"]
+       tests: api/spawn
+ 13. 1 test (1 by this alone)  syntax error at: T " T ‸ " ,
+       e.g. src/functional/wcsstr.c: src/functional/wcsstr.c:23: syntax error [before: "_printf(\"src/functional/wcsstr.c\" \":\" \"23\" \": \" \"wcsstr(%L\"a" after: "\",%L\"a\") returned str+%d, wanted 0\\n\", \""]
+       tests: functional/wcsstr
+ 14. 1 test (1 by this alone)  syntax error at: T * const ‸ [ ]
+       e.g. src/api/aio.c: musl/include/aio.h:47: syntax error [before: ", struct aiocb *); int aio_suspend(const struct aiocb *const" after: " [], int, const struct timespec *); int "]
+       tests: api/aio
+ 15. 1 test (1 by this alone)  syntax error at: extern T { ‸ T *
+       e.g. src/functional/tls_align.c: src/functional/tls_align.c:3: syntax error [before: "(void);   # 1 \"src/functional/tls_align.c\"   extern struct {" after: " \tchar *name; \tunsigned size; \tunsigned "]
+       tests: functional/tls_align
+ 16. 1 test (1 by this alone)  syntax error at: { T const ‸ * T
+       e.g. src/regression/wcsstr-false-negative.c: src/regression/wcsstr-false-negative.c:8: syntax error [before: "ative.c\"   int main(int argc, char* argv[]) { \twchar_t const" after: " *haystack = L\"playing play play play al"]
+       tests: regression/wcsstr-false-negative
+ 17. 1 test (1 by this alone)  unknown escape '…' [before: " \":\" \"N\" \": \" \"expexted sprintf to write N chars, got %d\\" after: "i\", ret);\tif…
+       e.g. src/regression/printf-fmt-n.c: src/regression/printf-fmt-n.c:26: unknown escape '\i' [before: " \":\" \"26\" \": \" \"expexted sprintf to write 258 chars, got %d\\" after: "i\", ret);\tif (i != 257)\t\tt_printf(\"src/r"]
+       tests: regression/printf-fmt-n
+
+== LINKFAIL: musl files whose symbols are missing (20)
+  1. 307 tests (233 by this alone)  src/env/__libc_start_main.c
+       does not compile: musl/src/env/__libc_start_main.c:13: syntax error [before: "k__)) __attribute__((__visibility__(\"hidden\"))) void (*const" after: " __init_array_start)(void), (*const __in"]
+       undefined: __libc_start_main
+       tests: functional/argv functional/clocale_mbfuncs functional/clock_gettime functional/env functional/fcntl functional/fdopen and 301 more
+  2. 43 tests (0 by this alone)  src/internal/vdso.c
+       does not compile: musl/include/link.h:43: syntax error [before: "version; \tstruct link_map *r_map; \tElf32_Addr r_brk; \tenum {" after: " RT_CONSISTENT, RT_ADD, RT_DELETE } r_st"]
+       undefined: __vdsosym
+       tests: functional/clock_gettime functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/pthread_cancel and 37 more
+  3. 25 tests (0 by this alone)  src/malloc/mallocng/free.c
+       does not compile: musl/src/internal/dynlink.h:54: syntax error [before: "\tunsigned short version, nsegs; \tstruct fdpic_loadseg segs[]" after: "; };  struct fdpic_dummy_loadmap { \tunsi"]
+       undefined: __libc_free
+       tests: functional/env functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/iconv_open and 19 more
+  4. 21 tests (0 by this alone)  src/exit/exit.c
+       does not compile: musl/src/exit/exit.c:15: syntax error [before: "k__)) __attribute__((__visibility__(\"hidden\"))) void (*const" after: " __fini_array_start)(void), (*const __fi"]
+       undefined: exit
+       tests: functional/pthread_cancel functional/pthread_cancel-points functional/pthread_cond functional/pthread_mutex functional/pthread_mutex_pi functional/pthread_robust and 15 more
+  5. 9 tests (0 by this alone)  src/stat/fstatat.c
+       does not compile: musl/src/stat/fstatat.c:27: syntax error [before: "4_t tv_sec; \t\tuint32_t tv_nsec; \t\tint32_t pad; \t} stx_atime," after: " stx_btime, stx_ctime, stx_mtime; \tuint3"]
+       undefined: __fstatat fstatat
+       tests: functional/clocale_mbfuncs functional/mbc functional/sem_open functional/stat functional/swprintf functional/utime and 3 more
+  6. 9 tests (0 by this alone)  src/stdio/vfscanf.c
+       does not compile: musl/src/internal/intscan.h:6: syntax error [before: "ng long __intscan(FILE *, unsigned, int, unsigned long long)" after: ";     # 12 \"musl/src/stdio/vfscanf.c\"   "]
+       undefined: vfscanf
+       tests: functional/fscanf functional/memstream functional/sscanf functional/sscanf_long functional/ungetc regression/scanf-bytes-consumed and 3 more
+  7. 8 tests (0 by this alone)  src/malloc/mallocng/realloc.c
+       does not compile: musl/src/internal/dynlink.h:54: syntax error [before: "\tunsigned short version, nsegs; \tstruct fdpic_loadseg segs[]" after: "; };  struct fdpic_dummy_loadmap { \tunsi"]
+       undefined: __libc_realloc
+       tests: functional/env functional/memstream functional/strftime functional/time regression/getpwnam_r-crash regression/getpwnam_r-errno and 2 more
+  8. 4 tests (0 by this alone)  src/thread/pthread_cancel.c
+       does not compile: musl/src/thread/pthread_cancel.c:6: syntax error [before: "isibility__(\"hidden\"))) long __cancel(), __syscall_cp_asm()," after: " __syscall_cp_c();  long __cancel() { \tp"]
+       undefined: pthread_cancel
+       tests: functional/pthread_cancel functional/pthread_cancel-points regression/pthread_cancel-sem_wait regression/pthread_cond_wait-cancel_ignored
+  9. 3 tests (0 by this alone)  src/malloc/libc_calloc.c
+       does not compile: musl/src/internal/dynlink.h:54: syntax error [before: "\tunsigned short version, nsegs; \tstruct fdpic_loadseg segs[]" after: "; };  struct fdpic_dummy_loadmap { \tunsi"]
+       undefined: __libc_calloc
+       tests: functional/sem_open regression/pthread_exit-dtor regression/sem_close-unmap
+ 10. 3 tests (0 by this alone)  src/stdlib/strtol.c
+       does not compile: musl/src/internal/intscan.h:6: syntax error [before: "ng long __intscan(FILE *, unsigned, int, unsigned long long)" after: ";     # 2 \"musl/src/stdlib/strtol.c\"   #"]
+       undefined: strtol strtoll strtoul strtoull
+       tests: functional/inet_pton functional/strtol musl/pleval
+ 11. 2 tests (0 by this alone)  src/malloc/calloc.c
+       does not compile: musl/src/internal/dynlink.h:54: syntax error [before: "\tunsigned short version, nsegs; \tstruct fdpic_loadseg segs[]" after: "; };  struct fdpic_dummy_loadmap { \tunsi"]
+       undefined: calloc
+       tests: functional/qsort functional/search_hsearch
+ 12. 2 tests (0 by this alone)  src/process/posix_spawn.c
+       does not compile: musl/src/process/posix_spawn.c:20: syntax error [before: "t *fa; \tconst posix_spawnattr_t *restrict attr; \tchar *const" after: " *argv, *const *envp; };  static int __s"]
+       undefined: posix_spawn
+       tests: functional/popen functional/spawn
+ 13. 2 tests (0 by this alone)  src/stdio/fmemopen.c
+       does not compile: musl/src/stdio/fmemopen.c:18: syntax error [before: "ILE { \tFILE f; \tstruct cookie c; \tunsigned char buf[8+1024]," after: " buf2[]; };  static off_t mseek(FILE *f,"]
+       undefined: fmemopen
+       tests: functional/memstream regression/fgets-eof
+ 14. 1 test (0 by this alone)  src/search/lsearch.c
+       does not compile: musl/src/search/lsearch.c:7: syntax error [before: ", \tint (*compar)(const void *, const void *))  { \tchar (*p)[" after: "width] = base; \tsize_t n = *nelp; \tsize_"]
+       undefined: lfind lsearch
+       tests: functional/search_lsearch
+ 15. 1 test (0 by this alone)  src/stdio/vfwscanf.c
+       does not compile: musl/src/internal/intscan.h:6: syntax error [before: "ng long __intscan(FILE *, unsigned, int, unsigned long long)" after: ";     # 12 \"musl/src/stdio/vfwscanf.c\"  "]
+       undefined: vfwscanf
+       tests: functional/fwscanf
+ 16. 1 test (0 by this alone)  src/stdlib/wcstol.c
+       does not compile: musl/src/internal/intscan.h:6: syntax error [before: "ng long __intscan(FILE *, unsigned, int, unsigned long long)" after: ";     # 2 \"musl/src/stdlib/wcstol.c\"   #"]
+       undefined: wcstol wcstoul
+       tests: functional/wcstol
+ 17. 1 test (0 by this alone)  src/time/__tz.c
+       does not compile: musl/src/time/time_impl.h:10: syntax error [before: "ibility__(\"hidden\"))) const char *__strftime_fmt_1(char (*)[" after: "100], size_t *, int, const struct tm *, "]
+       undefined: tzset
+       tests: functional/time
+ 18. 1 test (0 by this alone)  src/time/gmtime.c
+       does not compile: musl/src/time/time_impl.h:10: syntax error [before: "ibility__(\"hidden\"))) const char *__strftime_fmt_1(char (*)[" after: "100], size_t *, int, const struct tm *, "]
+       undefined: gmtime
+       tests: functional/time
+ 19. 1 test (0 by this alone)  src/time/mktime.c
+       does not compile: musl/src/time/time_impl.h:10: syntax error [before: "ibility__(\"hidden\"))) const char *__strftime_fmt_1(char (*)[" after: "100], size_t *, int, const struct tm *, "]
+       undefined: mktime
+       tests: functional/time
+ 20. 1 test (0 by this alone)  src/time/strftime.c
+       does not compile: musl/src/time/time_impl.h:10: syntax error [before: "ibility__(\"hidden\"))) const char *__strftime_fmt_1(char (*)[" after: "100], size_t *, int, const struct tm *, "]
+       undefined: strftime
+       tests: functional/strftime
+
+== musl compile errors behind those files (10)
+  1. 307 tests (233 by this alone)  syntax error at: ( * const ‸ T )
+       e.g. src/env/__libc_start_main.c: musl/src/env/__libc_start_main.c:13: syntax error [before: "k__)) __attribute__((__visibility__(\"hidden\"))) void (*const" after: " __init_array_start)(void), (*const __in"]
+       files: src/env/__libc_start_main.c src/exit/exit.c
+       tests: functional/argv functional/clocale_mbfuncs functional/clock_gettime functional/env functional/fcntl functional/fdopen and 301 more
+  2. 43 tests (0 by this alone)  syntax error at: ; T { ‸ T ,
+       e.g. src/internal/vdso.c: musl/include/link.h:43: syntax error [before: "version; \tstruct link_map *r_map; \tElf32_Addr r_brk; \tenum {" after: " RT_CONSISTENT, RT_ADD, RT_DELETE } r_st"]
+       files: src/internal/vdso.c
+       tests: functional/clock_gettime functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/pthread_cancel and 37 more
+  3. 28 tests (0 by this alone)  syntax error at: T [ ] ‸ ; }
+       e.g. src/malloc/calloc.c: musl/src/internal/dynlink.h:54: syntax error [before: "\tunsigned short version, nsegs; \tstruct fdpic_loadseg segs[]" after: "; };  struct fdpic_dummy_loadmap { \tunsi"]
+       files: src/malloc/calloc.c src/malloc/libc_calloc.c src/malloc/mallocng/free.c src/malloc/mallocng/realloc.c
+       tests: functional/env functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/iconv_open and 22 more
+  4. 14 tests (0 by this alone)  syntax error at: , T ) ‸ ; #
+       e.g. src/stdio/vfscanf.c: musl/src/internal/intscan.h:6: syntax error [before: "ng long __intscan(FILE *, unsigned, int, unsigned long long)" after: ";     # 12 \"musl/src/stdio/vfscanf.c\"   "]
+       files: src/stdio/vfscanf.c src/stdio/vfwscanf.c src/stdlib/strtol.c src/stdlib/wcstol.c
+       tests: functional/fscanf functional/fwscanf functional/inet_pton functional/memstream functional/sscanf functional/sscanf_long and 8 more
+  5. 9 tests (0 by this alone)  syntax error at: } T , ‸ T ,
+       e.g. src/stat/fstatat.c: musl/src/stat/fstatat.c:27: syntax error [before: "4_t tv_sec; \t\tuint32_t tv_nsec; \t\tint32_t pad; \t} stx_atime," after: " stx_btime, stx_ctime, stx_mtime; \tuint3"]
+       files: src/stat/fstatat.c
+       tests: functional/clocale_mbfuncs functional/mbc functional/sem_open functional/stat functional/swprintf functional/utime and 3 more
+  6. 4 tests (0 by this alone)  syntax error at: ( ) , ‸ T (
+       e.g. src/thread/pthread_cancel.c: musl/src/thread/pthread_cancel.c:6: syntax error [before: "isibility__(\"hidden\"))) long __cancel(), __syscall_cp_asm()," after: " __syscall_cp_c();  long __cancel() { \tp"]
+       files: src/thread/pthread_cancel.c
+       tests: functional/pthread_cancel functional/pthread_cancel-points regression/pthread_cancel-sem_wait regression/pthread_cond_wait-cancel_ignored
+  7. 2 tests (0 by this alone)  syntax error at: * ) [ ‸ N ]
+       e.g. src/time/__tz.c: musl/src/time/time_impl.h:10: syntax error [before: "ibility__(\"hidden\"))) const char *__strftime_fmt_1(char (*)[" after: "100], size_t *, int, const struct tm *, "]
+       files: src/time/__tz.c src/time/gmtime.c src/time/mktime.c src/time/strftime.c
+       tests: functional/strftime functional/time
+  8. 2 tests (0 by this alone)  syntax error at: N ] , ‸ T [
+       e.g. src/stdio/fmemopen.c: musl/src/stdio/fmemopen.c:18: syntax error [before: "ILE { \tFILE f; \tstruct cookie c; \tunsigned char buf[8+1024]," after: " buf2[]; };  static off_t mseek(FILE *f,"]
+       files: src/stdio/fmemopen.c
+       tests: functional/memstream regression/fgets-eof
+  9. 2 tests (0 by this alone)  syntax error at: T * const ‸ * T
+       e.g. src/process/posix_spawn.c: musl/src/process/posix_spawn.c:20: syntax error [before: "t *fa; \tconst posix_spawnattr_t *restrict attr; \tchar *const" after: " *argv, *const *envp; };  static int __s"]
+       files: src/process/posix_spawn.c
+       tests: functional/popen functional/spawn
+ 10. 1 test (0 by this alone)  syntax error at: T ) [ ‸ T ]
+       e.g. src/search/lsearch.c: musl/src/search/lsearch.c:7: syntax error [before: ", \tint (*compar)(const void *, const void *))  { \tchar (*p)[" after: "width] = base; \tsize_t n = *nelp; \tsize_"]
+       files: src/search/lsearch.c
+       tests: functional/search_lsearch
+
+== LINKFAIL: undefined symbols (26)
+  1. 307 tests (233 by this alone)  __libc_start_main  (src/env/__libc_start_main.c)
+       tests: functional/argv functional/clocale_mbfuncs functional/clock_gettime functional/env functional/fcntl functional/fdopen and 301 more
+  2. 43 tests (0 by this alone)  __vdsosym  (src/internal/vdso.c)
+       tests: functional/clock_gettime functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/pthread_cancel and 37 more
+  3. 25 tests (0 by this alone)  __libc_free  (src/malloc/mallocng/free.c)
+       tests: functional/env functional/fcntl functional/fdopen functional/fscanf functional/fwscanf functional/iconv_open and 19 more
+  4. 21 tests (0 by this alone)  exit  (src/exit/exit.c)
+       tests: functional/pthread_cancel functional/pthread_cancel-points functional/pthread_cond functional/pthread_mutex functional/pthread_mutex_pi functional/pthread_robust and 15 more
+  5. 9 tests (0 by this alone)  __fstatat  (src/stat/fstatat.c)
+       tests: functional/clocale_mbfuncs functional/mbc functional/sem_open functional/stat functional/swprintf functional/utime and 3 more
+  6. 9 tests (0 by this alone)  vfscanf  (src/stdio/vfscanf.c)
+       tests: functional/fscanf functional/memstream functional/sscanf functional/sscanf_long functional/ungetc regression/scanf-bytes-consumed and 3 more
+  7. 8 tests (0 by this alone)  __libc_realloc  (src/malloc/mallocng/realloc.c)
+       tests: functional/env functional/memstream functional/strftime functional/time regression/getpwnam_r-crash regression/getpwnam_r-errno and 2 more
+  8. 4 tests (0 by this alone)  pthread_cancel  (src/thread/pthread_cancel.c)
+       tests: functional/pthread_cancel functional/pthread_cancel-points regression/pthread_cancel-sem_wait regression/pthread_cond_wait-cancel_ignored
+  9. 3 tests (0 by this alone)  __libc_calloc  (src/malloc/libc_calloc.c)
+       tests: functional/sem_open regression/pthread_exit-dtor regression/sem_close-unmap
+ 10. 3 tests (0 by this alone)  strtoul  (src/stdlib/strtol.c)
+       tests: functional/inet_pton functional/strtol musl/pleval
+ 11. 2 tests (0 by this alone)  calloc  (src/malloc/calloc.c)
+       tests: functional/qsort functional/search_hsearch
+ 12. 2 tests (0 by this alone)  fmemopen  (src/stdio/fmemopen.c)
+       tests: functional/memstream regression/fgets-eof
+ 13. 2 tests (0 by this alone)  fstatat  (src/stat/fstatat.c)
+       tests: functional/stat regression/sem_close-unmap
+ 14. 2 tests (0 by this alone)  posix_spawn  (src/process/posix_spawn.c)
+       tests: functional/popen functional/spawn
+ 15. 1 test (0 by this alone)  gmtime  (src/time/gmtime.c)
+       tests: functional/time
+ 16. 1 test (0 by this alone)  lfind  (src/search/lsearch.c)
+       tests: functional/search_lsearch
+ 17. 1 test (0 by this alone)  lsearch  (src/search/lsearch.c)
+       tests: functional/search_lsearch
+ 18. 1 test (0 by this alone)  mktime  (src/time/mktime.c)
+       tests: functional/time
+ 19. 1 test (0 by this alone)  strftime  (src/time/strftime.c)
+       tests: functional/strftime
+ 20. 1 test (0 by this alone)  strtol  (src/stdlib/strtol.c)
+       tests: functional/strtol
+ 21. 1 test (0 by this alone)  strtoll  (src/stdlib/strtol.c)
+       tests: functional/strtol
+ 22. 1 test (0 by this alone)  strtoull  (src/stdlib/strtol.c)
+       tests: functional/strtol
+ 23. 1 test (0 by this alone)  tzset  (src/time/__tz.c)
+       tests: functional/time
+ 24. 1 test (0 by this alone)  vfwscanf  (src/stdio/vfwscanf.c)
+       tests: functional/fwscanf
+ 25. 1 test (0 by this alone)  wcstol  (src/stdlib/wcstol.c)
+       tests: functional/wcstol
+ 26. 1 test (0 by this alone)  wcstoul  (src/stdlib/wcstol.c)
+       tests: functional/wcstol
+
+== LINKFAIL: other link errors (0)
+
+== FAIL, CRASH, TIMEOUT: by first output line (0)
+
+== output of the tests that ran and did not pass

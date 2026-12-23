@@ -182,3 +182,22 @@ func TestDefinesAndIncludeOrder(t *testing.T) {
 		t.Errorf("IncludeDirs = %v, want %v", dirs, want)
 	}
 }
+
+// The musl build sees the headers a user sees, in the same order, with the
+// internal ones added ahead of include/.
+func TestIncludeDirsExtendUserIncludeDirs(t *testing.T) {
+	user := UserIncludeDirs("m", "o")
+	build := IncludeDirs("m", "o")
+	var shared []string
+	for _, d := range build {
+		if d != filepath.Join("m", "src", "include") && d != filepath.Join("m", "src", "internal") {
+			shared = append(shared, d)
+		}
+	}
+	if !slices.Equal(shared, user) || len(build) != len(user)+2 {
+		t.Errorf("user %v\nbuild %v", user, build)
+	}
+	if got := user[len(user)-1]; got != filepath.Join("m", "include") {
+		t.Errorf("last user directory is %s, want include/", got)
+	}
+}
