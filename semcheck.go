@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -19,6 +20,7 @@ type FuncSig struct {
 	InlineOnly      bool     // see funcLinkage
 	IsStatic        bool     // true for static (file-scope) or static-inline functions
 	IsVariadic      bool     // true for variadic functions (last param is "...")
+	Predeclared     bool     // known to the compiler; a declaration in the program replaces it
 }
 
 // symTable is a two-level symbol table: globals + per-function locals.
@@ -28,6 +30,10 @@ type symTable struct {
 	funcs       map[string]*FuncSig
 	structDefs  map[string]*StructDef // registered struct types
 	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
+	warnings    []string              // reported by semCheck
+	errs        *[]string             // the list of semCheck, see srcpos.go
+	located     int                   // the number of messages in it that have a position
+	pos         srcPos                // of what is being checked
 	noAddrs     bool                  // evalConst treats addresses as not constant (checkCond)
 }
 
@@ -163,6 +169,9 @@ func newSymTable() *symTable {
 		}
 	}
 	registerBuiltins(st)
+	for _, sig := range st.funcs {
+		sig.Predeclared = true
+	}
 	return st
 }
 
@@ -239,6 +248,18 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 
 func (st *symTable) declareFunc(sig *FuncSig) error {
 	if existing, ok := st.funcs[sig.Name]; ok {
+		// Of a declaration with a prototype and one without, the prototype counts.
+		if sig.NoProto && !existing.NoProto {
+			sig.NoProto, sig.IsVariadic = false, existing.IsVariadic
+			sig.Params, sig.ParamPointees, sig.ParamStructTags = existing.Params, existing.ParamPointees, existing.ParamStructTags
+		} else if existing.NoProto && !sig.NoProto {
+			existing.NoProto, existing.IsVariadic = false, sig.IsVariadic
+			existing.Params, existing.ParamPointees, existing.ParamStructTags = sig.Params, sig.ParamPointees, sig.ParamStructTags
+		}
+		if existing.Predeclared {
+			st.funcs[sig.Name] = sig
+			return nil
+		}
 		// Allow replacing an extern declaration with a full definition.
 		if existing.IsExtern && !sig.IsExtern {
 			st.funcs[sig.Name] = sig
@@ -279,9 +300,11 @@ var permissive bool
 func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
 	var errs []string
-	resolveBlockScopes(prog, &errs)
+	st.errs = &errs
+	resolveBlockScopes(prog, st, &errs)
 
 	for _, decl := range prog.Children {
+		outer := st.enter(decl.Pos, &errs)
 		switch decl.Kind {
 		case KindStructDef:
 			sd := buildStructDef(decl, &errs, st.structDefs)
@@ -292,6 +315,7 @@ func semCheck(prog *Node, requireMain bool) error {
 			resolveTypeof(decl, st, &errs)
 			if decl.Kind == KindFunDecl {
 				checkFunDecl(decl, st, &errs)
+				st.leave(outer, &errs)
 				continue
 			}
 			if decl.IsExtern {
@@ -316,12 +340,17 @@ func semCheck(prog *Node, requireMain bool) error {
 		case KindFunDecl:
 			checkFunDecl(decl, st, &errs)
 		}
+		st.leave(outer, &errs)
 	}
 	if requireMain && st.funcs["main"] == nil {
 		errs = append(errs, "no 'main' function defined")
 	}
 	if len(errs) == 0 {
-		checkValues(prog, &errs)
+		checkValues(prog, st, &errs)
+	}
+	st.locate(&errs)
+	for _, w := range st.warnings {
+		fmt.Fprintf(os.Stderr, "%s\n", w)
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "\n"))
@@ -330,6 +359,7 @@ func semCheck(prog *Node, requireMain bool) error {
 }
 
 func checkFunDecl(n *Node, st *symTable, errs *[]string) {
+	defer st.leave(st.enter(n.Pos, errs), errs)
 	if n.IsExtern {
 		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto}
 		for _, p := range n.Children {
@@ -382,11 +412,12 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	st.currentFunc = n
 	defer func() { st.currentFunc = nil }()
 	checkCompound(body, st, n, errs)
-	checkJumps(body, errs)
+	checkJumps(body, st, errs)
 }
 
 func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 	for _, child := range n.Children {
+		outer := st.enter(child.Pos, errs)
 		switch child.Kind {
 		case KindStructDef:
 			// Inline struct/union defined inside a function body (e.g. "union { float f; uint32_t i; } u;")
@@ -401,6 +432,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 			resolveTypeof(child, st, errs)
 			if child.Kind == KindFunDecl {
 				checkFunDecl(child, st, errs)
+				st.leave(outer, errs)
 				continue
 			}
 			if child.IsConst {
@@ -448,6 +480,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 		default:
 			checkStmt(child, st, fn, errs)
 		}
+		st.leave(outer, errs)
 	}
 }
 
@@ -455,6 +488,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	if n == nil {
 		return
 	}
+	defer st.leave(st.enter(n.Pos, errs), errs)
 	switch n.Kind {
 	case KindExprStmt:
 		if len(n.Children) > 0 {
@@ -567,19 +601,19 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	for _, c := range switchCases(sw.Children[1]) {
 		if c.Val == -1 {
 			if hasDefault {
-				*errs = append(*errs, "multiple default labels in one switch")
+				st.errorAt(c, errs, "multiple default labels in one switch")
 			}
 			hasDefault = true
 			continue
 		}
 		v, ok := st.evalConst(c.Children[0])
 		if !ok || v.isFP || v.isAddr() {
-			*errs = append(*errs, "case label is not an integer constant expression")
+			st.errorAt(c, errs, "case label is not an integer constant expression")
 			continue
 		}
 		val := int(ctlType.constant(v.ival))
 		if seen[val] {
-			*errs = append(*errs, fmt.Sprintf("duplicate case value %d", val))
+			st.errorAt(c, errs, "duplicate case value %d", val)
 		}
 		seen[val] = true
 		c.Children[0] = &Node{Kind: KindNum, Type: ctlType.kind, Val: val}
@@ -625,7 +659,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	if n == nil {
 		return TypeVoid
 	}
+	outer := st.enter(n.Pos, errs)
 	t := exprType(n, st, errs)
+	st.leave(outer, errs)
 	if n.ReadOnly && !isLvalueForm(n) {
 		n.ReadOnly = false // a value has no qualifiers
 	}
@@ -712,14 +748,14 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindArrayVar:
 		// name[i]
-		*n = Node{Kind: KindIndexExpr, Line: n.Line,
-			Children: []*Node{{Kind: KindVar, Name: n.Name, Line: n.Line}, n.Children[0]}}
+		*n = Node{Kind: KindIndexExpr, Pos: n.Pos,
+			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos}, n.Children[0]}}
 		return checkExpr(n, st, errs)
 
 	case KindArray2D:
 		// name[i][j]
-		row := &Node{Kind: KindArrayVar, Name: n.Name, Line: n.Line, Children: n.Children[:1:1]}
-		*n = Node{Kind: KindIndexExpr, Line: n.Line, Children: []*Node{row, n.Children[1]}}
+		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, Children: n.Children[:1:1]}
+		*n = Node{Kind: KindIndexExpr, Pos: n.Pos, Children: []*Node{row, n.Children[1]}}
 		return checkExpr(n, st, errs)
 
 	case KindIndexExpr:
@@ -962,7 +998,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			ct = typeOf(n)
 		}
 		if ct.SizeVar != "" {
-			*n = Node{Kind: KindVar, Name: ct.SizeVar, Line: n.Line}
+			*n = Node{Kind: KindVar, Name: ct.SizeVar, Pos: n.Pos}
 			return checkExpr(n, st, errs)
 		}
 		size, _, err := layoutOf(ct, st.structDefs)
@@ -970,7 +1006,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			*errs = append(*errs, fmt.Sprintf("sizeof: %v", err))
 		}
 		// Fold to integer literal — irgen never sees KindSizeof.
-		*n = Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong, Line: n.Line} // size_t
+		*n = Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong, Pos: n.Pos} // size_t
 		return n.Type
 
 	case KindAlignof:
@@ -989,7 +1025,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if err != nil {
 			*errs = append(*errs, fmt.Sprintf("_Alignof: %v", err))
 		}
-		*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Line: n.Line} // size_t
+		*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Pos: n.Pos} // size_t
 		return n.Type
 
 	case KindGeneric:
@@ -1073,7 +1109,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			for _, arg := range n.Children {
 				checkExpr(arg, st, errs)
 			}
-			return setCallType(n, signatureOf(e.typ, e.ct.Pointee))
+			fn := signatureOf(e.typ, e.ct.Pointee)
+			st.checkCall(n, sourceName(n.Name), fn, nil, errs)
+			return setCallType(n, fn)
 		}
 		if strings.HasPrefix(n.Name, builtinPrefix) {
 			if t, done := st.checkBuiltin(n, errs); done {
@@ -1090,72 +1128,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			sig = &FuncSig{Name: n.Name, ReturnType: TypeInt, IsExtern: true, IsVariadic: true, NoProto: true}
 			st.funcs[n.Name] = sig
 		}
-		// Variadic and built-in functions skip strict arity check.
-		if !sig.IsVariadic && n.Name != "input" && n.Name != "output" &&
-			n.Name != "print_char" && n.Name != "print_string" && n.Name != "print_double" {
-			if len(n.Children) < len(sig.Params) {
-				*errs = append(*errs, fmt.Sprintf("'%s' expects %d args, got %d",
-					n.Name, len(sig.Params), len(n.Children)))
-			}
+		for _, arg := range n.Children {
+			checkExpr(arg, st, errs)
 		}
-		for i, arg := range n.Children {
-			argType := checkExpr(arg, st, errs)
-			// Per-param pointer type checking: skip variadic functions and
-			// builtins whose signatures are simplified (accept both ptr and int).
-			isBuiltin := n.Name == "input" || n.Name == "output" ||
-				n.Name == "print_char" || n.Name == "print_string" || n.Name == "print_double"
-			if i < len(sig.Params) && !sig.IsVariadic && !isBuiltin {
-				paramType := sig.Params[i]
-				paramPtee := (*CType)(nil)
-				if i < len(sig.ParamPointees) {
-					paramPtee = sig.ParamPointees[i]
-				}
-				// Array-to-pointer decay: TypeIntArray passed as arg decays to a pointer.
-				// Treat it as TypePtr for the purpose of compatibility checking.
-				argCT := decay(typeOf(arg))
-				effectiveArgType := argCT.Kind
-				effectiveArgPtee := argCT.Pointee
-				// Array-to-pointer decay on the param side: int arr[] params behave as int*.
-				effectiveParamType := paramType
-				if effectiveParamType == TypeIntArray {
-					effectiveParamType = TypePtr
-					if paramPtee == nil {
-						paramPtee = leafCType(TypeInt)
-					}
-				}
-				// Normalize TypeCharPtr (legacy string-literal type) to TypePtr(TypeChar)
-				// on both sides so that char* variables and string literals compare equal.
-				// Also remember if the raw arg was a string literal — L"..." wide string
-				// literals are lexed as char* but used where wchar_t* is expected; treat
-				// string literals as void* for pointer-compatibility purposes.
-				rawArgIsStringLit := argType == TypeCharPtr
-				effectiveArgType, effectiveArgPtee = normalizePtrType(effectiveArgType, effectiveArgPtee)
-				effectiveParamType, paramPtee = normalizePtrType(effectiveParamType, paramPtee)
-				// Flag: pointer passed where non-pointer expected, or vice versa.
-				argIsPtr := isPtrType(effectiveArgType)
-				paramIsPtr := isPtrType(effectiveParamType)
-				if argIsPtr && !paramIsPtr && effectiveParamType != TypeVoid {
-					*errs = append(*errs, fmt.Sprintf("'%s' arg %d: pointer passed where non-pointer expected",
-						n.Name, i+1))
-				} else if !argIsPtr && paramIsPtr && argType != TypeVoid &&
-					!(arg.Kind == KindNum && arg.Val == 0) {
-					// Null pointer constant (0) is always valid.
-					*errs = append(*errs, fmt.Sprintf("'%s' arg %d: non-pointer passed where pointer expected",
-						n.Name, i+1))
-				} else if argIsPtr && paramIsPtr && effectiveParamType == TypePtr && effectiveArgType == TypePtr {
-					// Both pointer: check compatibility (void* is universal).
-					// String literals (TypeCharPtr before normalization) are treated as
-					// void* for this check: L"..." wide literals are lexed as char* but
-					// passed to wchar_t* params — suppress the false mismatch.
-					isArgVoid := ctypeIsVoidPtr(effectiveArgPtee) || rawArgIsStringLit
-					isParamVoid := ctypeIsVoidPtr(paramPtee)
-					if !isArgVoid && !isParamVoid && !ctypeCharCompatible(stripArrays(effectiveArgPtee), stripArrays(paramPtee)) {
-						*errs = append(*errs, fmt.Sprintf("'%s' arg %d: incompatible pointer types",
-							n.Name, i+1))
-					}
-				}
-			}
-		}
+		st.checkCall(n, sourceName(n.Name), sig.funcType(), sig, errs)
 		switch n.Name {
 		case "__builtin_va_start", "__builtin_va_end", "__builtin_va_copy":
 			checkVABuiltin(n, st, errs)
@@ -1169,7 +1145,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		for _, arg := range n.Children[1:] {
 			checkExpr(arg, st, errs)
 		}
-		return setCallType(n, signatureOf(callee.Type, callee.Pointee))
+		fn := signatureOf(callee.Type, callee.Pointee)
+		st.checkCall(n, calleeName(callee), fn, nil, errs)
+		return setCallType(n, fn)
 	}
 	return TypeVoid
 }
@@ -1189,7 +1167,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		fn := expr.Pointee.Fn
 		n.Kind, n.IsExtern = KindFunDecl, true
 		n.Type, n.StructTag, n.Pointee = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee
-		n.Children = fn.paramNodes()
+		n.Children, n.NoProto = fn.paramNodes(), fn.NoProto
 		return
 	}
 	t := typeOf(expr)

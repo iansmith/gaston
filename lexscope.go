@@ -26,8 +26,17 @@ type scopeTracker struct {
 	params     []string    // typedef names redeclared as parameters of the function being declared
 	declarator bool        // inside the parentheses of "T (*name)"
 	used       map[string]*CType
+	alignas    []openAlignas
 	endedFors  int // for statements whose block ended before the parser reduced them
 	tagN       int
+}
+
+// openAlignas is an _Alignas whose argument is being read. What follows it is
+// read as if it were not there.
+type openAlignas struct {
+	scope     *lexScope
+	parens    int // open parentheses outside of it
+	afterType bool
 }
 
 func newScopeTracker() scopeTracker {
@@ -41,6 +50,7 @@ func newScopeTracker() scopeTracker {
 func (l *lexer) Lex(lval *yySymType) int {
 	prev := l.prevTok
 	tok := l.scanTok(lval)
+	lval.pos = l.tokPos
 	return l.track(prev, tok, lval)
 }
 
@@ -133,7 +143,11 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	switch tok {
 	case STRUCT, UNION, ENUM:
 		t.tagKeyword, t.tagFirst, t.membersMay = tok, atStart, true
-	case ATTR_PACKED, ATTR_ALIGNED, ALIGNAS_SPEC:
+	case ALIGNAS:
+		top.inDecl = top.inDecl || atStart
+		t.alignas = append(t.alignas, openAlignas{top, top.parens, afterType})
+		return tok
+	case ATTR_PACKED, ATTR_ALIGNED:
 		t.afterType, t.tagKeyword, t.membersMay = afterType, tagKeyword, membersMay
 		return tok
 	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128:
@@ -178,6 +192,11 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 			top.parens--
 		} else {
 			top.header = false
+		}
+		if n := len(t.alignas); n > 0 && t.alignas[n-1].scope == top && t.alignas[n-1].parens == top.parens {
+			t.afterType = t.alignas[n-1].afterType
+			t.alignas = t.alignas[:n-1]
+			l.prevTok = ALIGNAS
 		}
 		return tok
 	case ',':

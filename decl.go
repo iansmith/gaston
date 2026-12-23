@@ -32,14 +32,17 @@ type specifier func(*DeclSpec)
 
 // declAttrs are the attributes that reach the grammar: those of a struct or
 // union type, "packed" anywhere, and _Alignas. attrs.go handles the others.
+// align is the strictest of all alignments given, alignas that of _Alignas.
 type declAttrs struct {
-	packed bool
-	align  int
+	packed  bool
+	align   int
+	alignas int
 }
 
 func (a *declAttrs) add(b declAttrs) {
 	a.packed = a.packed || b.packed
 	a.align = max(a.align, b.align)
+	a.alignas = max(a.alignas, b.alignas)
 }
 
 // structSpec is a struct, union or enum specifier.
@@ -72,6 +75,38 @@ func (s *structSpec) specifier() specifier {
 
 func attrSpecifier(a declAttrs) specifier {
 	return func(ds *DeclSpec) { ds.attrs.add(a) }
+}
+
+// alignSpecifier is the specifier _Alignas(n).
+func (l *lexer) alignSpecifier(n int) specifier {
+	if n < 0 || n&(n-1) != 0 {
+		l.Error("requested alignment is not a positive power of 2")
+		n = 0
+	}
+	return attrSpecifier(declAttrs{align: n, alignas: n})
+}
+
+// alignOf returns the alignment of a type for the operator or specifier what.
+func (l *lexer) alignOf(tn *TypeName, what string) int {
+	return l.constIntExpr(l.sizedType(l.fixedType(tn), what).node(KindAlignof))
+}
+
+// checkAlignas checks that _Alignas does not reduce the alignment of an object
+// or member (C11 6.7.5p4).
+func (l *lexer) checkAlignas(name string, ct *CType, attrs declAttrs) {
+	if attrs.alignas == 0 || l.incomplete(ct) != "" && ct.Kind != TypeIntArray {
+		return
+	}
+	if natural, err := l.foldInt(ctNode(KindAlignof, ct, "")); err == "" && attrs.alignas < natural {
+		l.Error(fmt.Sprintf("_Alignas cannot reduce the alignment of '%s'", name))
+	}
+}
+
+// noAlignas rejects _Alignas in the declaration of what.
+func (l *lexer) noAlignas(ds *DeclSpec, what string) {
+	if ds.attrs.alignas > 0 {
+		l.Error("alignment specified for " + what)
+	}
 }
 
 func (ds *DeclSpec) with(s specifier) *DeclSpec {
@@ -180,6 +215,7 @@ type derivation struct {
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
 // with its derivations, the one applied to the name first.
 type Declarator struct {
+	pos    srcPos
 	Name   string
 	derivs []derivation
 	attrs  declAttrs
@@ -307,7 +343,7 @@ func (l *lexer) variableArray(elem *CType, bound *Node) (*CType, *Node) {
 	l.sizeVars++
 	count := &Node{Kind: KindCast, Type: TypeUnsignedLong, Children: []*Node{bound}}
 	size := &Node{Kind: KindVarDecl, Type: TypeUnsignedLong, Name: name,
-		Children: []*Node{binNode("*", count, ctNode(KindSizeof, elem, ""))}}
+		Children: []*Node{binNode(bound.Pos, "*", count, ctNode(KindSizeof, elem, ""))}}
 	return &CType{Kind: TypeIntArray, Pointee: elem, Len: -1, SizeVar: name}, size
 }
 
@@ -390,6 +426,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 			ct = arrayCType(ct.Pointee, 0) // size inferred from the initializer
 		}
 		n = ctNode(KindVarDecl, ct, d.Name)
+		n.Pos = d.pos
 		n.IsStatic, n.IsExtern = ds.IsStatic, ds.IsExtern
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
@@ -401,6 +438,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 			l.Error(fmt.Sprintf("variable length array '%s' cannot be initialized", d.Name))
 		}
 		l.checkObjectType(n, ct)
+		l.checkAlignas(d.Name, ct, attrs)
 	}
 	l.applyAsmLabel(n, d.label)
 	n.Align = attrs.align
@@ -439,7 +477,8 @@ func (l *lexer) endOfFile() []*Node {
 
 // funcNode builds the KindFunDecl node of a function declared by d with type ct.
 func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
-	n := &Node{Kind: KindFunDecl, Name: d.Name, IsStatic: ds.IsStatic, IsExtern: ds.IsExtern}
+	l.noAlignas(ds, "a function")
+	n := &Node{Pos: d.pos, Kind: KindFunDecl, Name: d.Name, IsStatic: ds.IsStatic, IsExtern: ds.IsExtern}
 	ret := ct.Fn.Ret
 	n.Type, n.StructTag, n.Pointee = ret.Kind, ret.Tag, ret.valuePointee()
 	n.NoProto = ct.Fn.NoProto
@@ -533,8 +572,10 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	if ds.IsTypedef || ds.IsStatic || ds.IsExtern {
 		l.Error("storage class specified for a parameter")
 	}
+	l.noAlignas(ds, "a parameter")
 	ct, sizes := l.declaredType(ds.BaseType, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
+	n.Pos = d.pos
 	n.Children = sizes // for beginFunction; unused in a prototype
 	return n
 }
@@ -566,11 +607,15 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		attrs := ds.attrs
 		attrs.add(d.attrs)
 		n := ctNode(KindVarDecl, ct, d.Name)
+		n.Pos = d.pos
 		n.IsPacked, n.Align = attrs.packed, attrs.align
 		if d.width != nil {
+			l.noAlignas(ds, "a bit-field")
 			n.BitWidth, n.UnsignedBits = l.bitWidth(d, ct), ct.UnsignedEnum
 		} else if why := l.incomplete(ct); why != "" && !(ct.Kind == TypeIntArray && ct.Len < 0) {
 			l.Error(fmt.Sprintf("member '%s' has incomplete type: %s", d.Name, why))
+		} else {
+			l.checkAlignas(d.Name, ct, attrs)
 		}
 		out = append(out, n)
 	}
@@ -701,6 +746,7 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.IsInline {
 		l.Error("storage class specified in a type name")
 	}
+	l.noAlignas(ds, "a type name")
 	ct, sizes := l.declaredType(ds.BaseType, d, inTypeName)
 	return &TypeName{CT: ct, sizes: sizes}
 }

@@ -24,12 +24,13 @@ type scopeResolver struct {
 	hoisted   []*Node             // block-scope extern declarations of the current function
 	scopes    []map[string]string // innermost last: source name -> unique name
 	next      int
+	st        *symTable
 	errs      *[]string
 }
 
 // resolveBlockScopes runs the pass over a whole translation unit.
-func resolveBlockScopes(prog *Node, errs *[]string) {
-	r := &scopeResolver{fileScope: make(map[string]bool), errs: errs}
+func resolveBlockScopes(prog *Node, st *symTable, errs *[]string) {
+	r := &scopeResolver{fileScope: make(map[string]bool), st: st, errs: errs}
 	for _, d := range prog.Children {
 		if d.Kind == KindVarDecl || d.Kind == KindFunDecl {
 			r.fileScope[d.Name] = true
@@ -93,7 +94,7 @@ func (r *scopeResolver) declare(decl *Node, rename bool) {
 	scope := r.scopes[len(r.scopes)-1]
 	src := decl.Name
 	if _, dup := scope[src]; dup {
-		*r.errs = append(*r.errs, fmt.Sprintf("redeclaration of '%s'", src))
+		r.st.errorAt(decl, r.errs, "redeclaration of '%s'", src)
 		return
 	}
 	if rename {

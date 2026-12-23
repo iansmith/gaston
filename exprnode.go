@@ -19,28 +19,28 @@ func (tn *TypeName) node(kind NodeKind) *Node {
 	return ctNode(kind, ct, "")
 }
 
-func binNode(op string, l, r *Node) *Node {
-	return &Node{Kind: KindBinOp, Op: op, Children: []*Node{l, r}}
+func binNode(pos srcPos, op string, l, r *Node) *Node {
+	return &Node{Pos: pos, Kind: KindBinOp, Op: op, Children: []*Node{l, r}}
 }
 
 // indexNode builds base[idx], using the named-array forms when base is a
 // plain variable so that codegen can address its storage directly.
-func indexNode(base, idx *Node) *Node {
+func indexNode(pos srcPos, base, idx *Node) *Node {
 	switch base.Kind {
 	case KindVar:
-		return &Node{Kind: KindArrayVar, Name: base.Name, Children: []*Node{idx}}
+		return &Node{Pos: pos, Kind: KindArrayVar, Name: base.Name, Children: []*Node{idx}}
 	case KindArrayVar:
-		return &Node{Kind: KindArray2D, Name: base.Name, Children: []*Node{base.Children[0], idx}}
+		return &Node{Pos: pos, Kind: KindArray2D, Name: base.Name, Children: []*Node{base.Children[0], idx}}
 	}
-	return &Node{Kind: KindIndexExpr, Children: []*Node{base, idx}}
+	return &Node{Pos: pos, Kind: KindIndexExpr, Children: []*Node{base, idx}}
 }
 
 // callNode builds callee(args).
 func callNode(callee *Node, args []*Node) *Node {
 	if callee.Kind == KindVar {
-		return &Node{Kind: KindCall, Name: callee.Name, Children: args}
+		return &Node{Pos: callee.Pos, Kind: KindCall, Name: callee.Name, Children: args}
 	}
-	return &Node{Kind: KindIndirectCall, Children: append([]*Node{callee}, args...)}
+	return &Node{Pos: callee.Pos, Kind: KindIndirectCall, Children: append([]*Node{callee}, args...)}
 }
 
 // compoundLitNode builds (T){inits}.

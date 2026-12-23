@@ -75,27 +75,33 @@ func (g *irGen) resolveGotos() {
 
 // ── semantic check ────────────────────────────────────────────────────────────
 
-// jumpChecker finds jumps into the scope of a variable with a variable length
+// jumpChecker finds labels, break and continue statements that are out of place,
+// jumps to labels that do not exist, and jumps into the scope of a variable with a variable length
 // array in its type (C11 6.8.6.1p1, 6.8.4.2p2), whose size would not be set.
 type jumpChecker struct {
 	scope  []*Node // such declarations in scope, oldest first
 	labels map[string][]*Node
-	gotos  []scopedGoto
-	errs   *[]string
+	gotos  []scopedGoto // and uses of a label's address
+
+	loops, switches int // around the statement
+	st              *symTable
+	errs            *[]string
 }
 
 type scopedGoto struct {
-	label string
+	stmt  *Node
 	scope []*Node
 }
 
-func checkJumps(body *Node, errs *[]string) {
-	c := &jumpChecker{labels: map[string][]*Node{}, errs: errs}
+func checkJumps(body *Node, st *symTable, errs *[]string) {
+	c := &jumpChecker{labels: map[string][]*Node{}, st: st, errs: errs}
 	c.walk(body, 0)
 	for _, j := range c.gotos {
-		// An undefined label is reported when the jump is assembled.
-		if to := c.labels[j.label]; len(to) > len(j.scope) || !slices.Equal(to, j.scope[:len(to)]) {
-			*errs = append(*errs, fmt.Sprintf("goto '%s' jumps into the scope of a variable length array", j.label))
+		to, defined := c.labels[j.stmt.Name]
+		if !defined {
+			st.errorAt(j.stmt, errs, "label '%s' is not defined", j.stmt.Name)
+		} else if j.stmt.Kind == KindGoto && (len(to) > len(j.scope) || !slices.Equal(to, j.scope[:len(to)])) {
+			st.errorAt(j.stmt, errs, "goto '%s' jumps into the scope of a variable length array", j.stmt.Name)
 		}
 	}
 }
@@ -108,15 +114,33 @@ func (c *jumpChecker) walk(n *Node, inSwitch int) {
 	}
 	depth := len(c.scope)
 	switch n.Kind {
-	case KindGoto:
-		c.gotos = append(c.gotos, scopedGoto{n.Name, slices.Clone(c.scope)})
+	case KindGoto, KindLabelAddr:
+		c.gotos = append(c.gotos, scopedGoto{n, slices.Clone(c.scope)})
 	case KindLabel:
+		if _, dup := c.labels[n.Name]; dup {
+			c.st.errorAt(n, c.errs, "duplicate label '%s'", n.Name)
+		}
 		c.labels[n.Name] = slices.Clone(c.scope)
 	case KindSwitch:
 		inSwitch = depth
+		c.switches++
+		defer func() { c.switches-- }()
+	case KindIteration, KindDoWhile, KindFor:
+		c.loops++
+		defer func() { c.loops-- }()
+	case KindBreak:
+		if c.loops+c.switches == 0 {
+			c.st.errorAt(n, c.errs, "break statement not within loop or switch")
+		}
+	case KindContinue:
+		if c.loops == 0 {
+			c.st.errorAt(n, c.errs, "continue statement not within a loop")
+		}
 	case KindCase:
-		if depth > inSwitch {
-			*c.errs = append(*c.errs, "switch jumps into the scope of a variable length array")
+		if c.switches == 0 {
+			c.st.errorAt(n, c.errs, "case or default label not within a switch statement")
+		} else if depth > inSwitch {
+			c.st.errorAt(n, c.errs, "switch jumps into the scope of a variable length array")
 		}
 	}
 	for i, child := range n.Children {
