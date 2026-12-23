@@ -1865,10 +1865,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __STDC_NO_COMPLEX__   1
 #define __STDC_NO_IMAGINARY__ 1
 
-/* ── GCC branch-prediction hint ─────────────────────────────────────── */
-/* Expand to the condition itself; the hint is discarded.                 */
-#define __builtin_expect(x, hint) (x)
-
 /* ── long double builtins: arithmetic uses double path (low 64 bits) ── */
 #define __builtin_copysignl(x,y)  __builtin_copysign((double)(x),(double)(y))
 #define __builtin_issignalingl(x) 0
