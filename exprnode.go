@@ -86,3 +86,13 @@ func compoundLitNode(tn *TypeName, inits []*Node) *Node {
 	n.Children = []*Node{{Kind: KindInitList, Children: inits}}
 	return n
 }
+
+// designatedEntry nests the designators of ".a[1].b = init" from the outside
+// in, one KindInitEntry each, with init in the innermost.
+func designatedEntry(designators []*Node, init *Node) *Node {
+	for i := len(designators) - 1; i >= 0; i-- {
+		designators[i].Children = []*Node{init}
+		init = designators[i]
+	}
+	return init
+}

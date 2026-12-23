@@ -66,6 +66,7 @@ var muslFrontExprRunTests = []string{
 	"tag_typedef_scope",
 	"builtin_va_arg",
 	"struct_values",
+	"init_designators",
 }
 
 func TestMuslFrontExprRun(t *testing.T) {

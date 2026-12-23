@@ -63,9 +63,9 @@ import "fmt"
 %type <nodes> generic_assoc_list
 %type <node>  generic_assoc
 %type <node>  param compound_stmt postfix_expr enum_member fp_param_type
-%type <nodes> block_item_list
+%type <nodes> designator_list block_item_list
 %type <nodes> init_list
-%type <node>  init_entry assign_expr
+%type <node>  init_entry assign_expr initializer designator
 %type <node>  statement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
 %type <node>  expression comma_expr primary_expr unary_expr cast_expr term additive_expression shift_expression
@@ -225,35 +225,28 @@ init_list
 	;
 
 init_entry
-	: assign_expr
+	: initializer
 		{ $$ = &Node{Kind: KindInitEntry, Op: "", Children: []*Node{$1}} }
-	| '.' ID '=' assign_expr
-		{ $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{$4}} }
-	| '.' ID '.' ID '=' assign_expr
-		/* Designator list: .outer.inner = val */
-		{ $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{
-		      {Kind: KindInitEntry, Op: ".", Name: $4, Children: []*Node{$6}}}} }
-	| '.' ID '.' ID '.' ID '=' assign_expr
-		{ $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{
-		      {Kind: KindInitEntry, Op: ".", Name: $4, Children: []*Node{
-		          {Kind: KindInitEntry, Op: ".", Name: $6, Children: []*Node{$8}}}}}} }
-	| '.' ID '=' '{' init_list '}'
-		{ $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{
-		      {Kind: KindInitList, Children: $5}}} }
-	| '.' ID '=' '{' init_list ',' '}'
-		{ $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2, Children: []*Node{
-		      {Kind: KindInitList, Children: $5}}} }
-	| '[' const_int_expr ']' '=' assign_expr
-		{ $$ = &Node{Kind: KindInitEntry, Op: "[", Val: $2, Children: []*Node{$5}} }
-	| '[' const_int_expr ']' '=' '{' init_list '}'
-		{ $$ = &Node{Kind: KindInitEntry, Op: "[", Val: $2, Children: []*Node{
-		      {Kind: KindInitList, Children: $6}}} }
-	| '{' init_list '}'
-		{ $$ = &Node{Kind: KindInitEntry, Op: "", Children: []*Node{
-		      {Kind: KindInitList, Children: $2}}} }
-	| '{' init_list ',' '}'
-		{ $$ = &Node{Kind: KindInitEntry, Op: "", Children: []*Node{
-		      {Kind: KindInitList, Children: $2}}} }
+	/* C99 designation: any mix of ".member" and "[index]", e.g. ".u.s[1] = x" */
+	| designator_list '=' initializer
+		{ $$ = designatedEntry($1, $3) }
+	;
+
+designator_list
+	: designator                  { $$ = []*Node{$1} }
+	| designator_list designator  { $$ = append($1, $2) }
+	;
+
+designator
+	: '.' member_name             { $$ = &Node{Kind: KindInitEntry, Op: ".", Name: $2} }
+	| '[' const_int_expr ']'      { $$ = &Node{Kind: KindInitEntry, Op: "[", Val: $2} }
+	;
+
+initializer
+	: assign_expr                 { $$ = $1 }
+	| '{' init_list '}'           { $$ = &Node{Kind: KindInitList, Children: $2} }
+	| '{' init_list ',' '}'       { $$ = &Node{Kind: KindInitList, Children: $2} }
+	| '{' '}'                     { $$ = &Node{Kind: KindInitList} }
 	;
 
 assign_expr
