@@ -100,17 +100,22 @@ func TestCallArgCount(t *testing.T) {
 	}
 }
 
-// TestCallArgCountPermissive: -fpermissive makes a wrong number of arguments a
-// warning, except for builtins, which gaston expands itself.
+// TestCallArgCountPermissive: a wrong number of arguments is an error with
+// -fpermissive too, as in gcc. Only a function without a prototype takes any.
 func TestCallArgCountPermissive(t *testing.T) {
 	permissive = true
 	defer func() { permissive = false }()
 	for call, ok := range map[string]bool{
-		"f1()": true, "f1(1, 2)": true, "p1(1, 2)": true, "s.m()": true, "fv()": true,
+		"f1(1)": true, "undeclared(1, 2)": true,
+		"f1()": false, "f1(1, 2)": false, "p1(1, 2)": false, "s.m()": false, "fv()": false,
 		"__builtin_popcount()": false, "__builtin_popcount(1, 2)": false,
 	} {
-		if got := compileError(t, callDecls+"int g(void) { return "+call+"; }"); (got == "") != ok {
+		src := callDecls + "int g(void) { return " + call + "; }"
+		if got := compileError(t, src); (got == "") != ok {
 			t.Errorf("%s: got %q", call, got)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") != "" {
+			checkGCCAccepts(t, src, call, ok)
 		}
 	}
 }

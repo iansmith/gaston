@@ -24,12 +24,7 @@ func (st *symTable) checkCall(n *Node, what string, fn *FuncType, sig *FuncSig, 
 		atLeast = "at least "
 	}
 	if got < want || got > want && !fn.Variadic {
-		msg := fmt.Sprintf("%s expects %s%d args, got %d", what, atLeast, want, got)
-		if permissive && (sig == nil || !sig.Predeclared) {
-			st.warn(msg)
-		} else {
-			*errs = append(*errs, msg)
-		}
+		*errs = append(*errs, fmt.Sprintf("%s expects %s%d args, got %d", what, atLeast, want, got))
 	}
 	if sig == nil || fn.Variadic {
 		return // the types are not checked yet

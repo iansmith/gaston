@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,20 +53,17 @@ func TestSemanticErrorPositions(t *testing.T) {
 	}
 }
 
-// TestSemanticWarningPosition: a warning names its line and does not stop the
-// compilation.
+// TestSemanticWarningPosition: a warning names the current position and is not
+// an error.
 func TestSemanticWarningPosition(t *testing.T) {
-	permissive = true
-	defer func(old *os.File) { permissive, os.Stderr = false, old }(os.Stderr)
-	f, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stderr = f
-	got := compileError(t, "int f(int);\nint g(void) {\n  return\n  f();\n}\n")
-	f.Close()
-	out, _ := os.ReadFile(f.Name())
-	if want := "test.c:4: warning: 'f' expects 1 args, got 0\n"; got != "" || string(out) != want {
-		t.Errorf("error %q, stderr %q, want %q", got, out, want)
+	var errs []string
+	st := &symTable{errs: &errs}
+	outer := st.enter(srcPos{"test.c", 4}, &errs)
+	st.warn("inside")
+	st.leave(outer, &errs)
+	st.warn("outside")
+	want := []string{"test.c:4: warning: inside", "gaston: warning: outside"}
+	if !slices.Equal(st.warnings, want) || len(errs) > 0 {
+		t.Errorf("warnings %q, errors %q, want %q", st.warnings, errs, want)
 	}
 }
