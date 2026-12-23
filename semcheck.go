@@ -490,6 +490,8 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			}
 		}
 		checkStmt(n.Children[3], st, fn, errs)
+	case KindAsmTies:
+		checkAsmTies(n, st, errs)
 	case KindDoWhile:
 		checkStmt(n.Children[0], st, fn, errs)
 		checkExpr(n.Children[1], st, errs)

@@ -1,7 +1,10 @@
-int renamed(int) __asm__("actual");
-extern int var __asm("other");
-extern __typeof__(renamed) redir __asm__("redir_target");
 int f(void)
 {
-	return renamed(var);
+	int x __asm__("actual");
+	static int y __asm__("other");
+	return 0;
 }
+int g(void) __asm__("one");
+int g(void) __asm__("two");
+int h(void) __asm__("");
+typedef int t __asm__("three");

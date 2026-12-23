@@ -174,6 +174,7 @@ const (
 	KindSelection    // if (cond) then [else alt]
 	KindIteration    // while (cond) body
 	KindFor          // for (init; cond; post) body — Children: [init|nil, cond|nil, post|nil, body]
+	KindAsmTies      // asm("" : "=r"(out) : "0"(in)): Children: [out, in, out, in, ...]
 	KindDoWhile      // do body while (cond); — Children: [body, cond]
 	KindSwitch       // switch (expr) body — Children: [expr, body]
 	KindCase         // case expr: stmt — Children: [expr, stmt]; default: stmt — Val=-1, Children: [stmt]
@@ -349,6 +350,7 @@ type Node struct {
 	NoProto       bool      // for KindFunDecl: declared as f(), parameter types unknown
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
+	AsmLabels     map[string]string       // KindProgram only: symbol names given by asm labels, by source name
 	Align         int       // non-zero for _Alignas(N): required alignment in bytes
 	ElemType      TypeKind  // for TypeIntArray: element type; TypePtr when array-of-pointers
 	ElemPointee   *CType    // for TypeIntArray with ElemType==TypePtr: the pointer's pointee CType

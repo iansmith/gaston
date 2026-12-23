@@ -69,9 +69,8 @@ type muslUnit struct {
 
 // sweepOptions are the command-line settings common to all units of a sweep.
 type sweepOptions struct {
-	includes  []string
-	noStdInc  bool // -nostdinc
-	strictAsm bool // -strict-asm
+	includes []string
+	noStdInc bool // -nostdinc
 }
 
 // compileUnit is compileOneForBucket with the sweep's settings. It writes the
@@ -89,15 +88,12 @@ func compileUnit(unit muslUnit, opts sweepOptions, outPath string) (class string
 		return bucketClass("read", err.Error())
 	}
 	pp := newPreprocessorStdInc(opts.includes, unit.defines, opts.noStdInc)
-	if opts.strictAsm {
-		pp.enableStrictAsm()
-	}
+	pp.lineMarkers = true
 	src, err := pp.Preprocess(string(raw), srcPath)
 	if err != nil {
 		return bucketClass("preprocess", err.Error())
 	}
 	lex := newLexer(src, srcPath)
-	lex.strictAsm = opts.strictAsm
 	yyParse(lex)
 	if lex.errors > 0 {
 		return bucketClass("parse", lex.firstError)

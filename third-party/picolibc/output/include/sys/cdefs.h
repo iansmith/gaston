@@ -596,8 +596,8 @@
 #ifdef __ELF__
 #ifdef __STDC__
 #define __weak_reference(sym, alias)  \
-    __asm__(".weak " #alias);         \
-    __asm__(".equ " #alias ", " #sym)
+    extern __typeof__(sym) alias      \
+        __attribute__((__weak__, __alias__(#sym)))
 #else
 #define __weak_reference(sym, alias) \
     __asm__(".weak alias");          \

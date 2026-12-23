@@ -69,7 +69,7 @@ func TestBuild(t *testing.T) {
 		"ok\tsrc/a/ld.c\t",      // -mlong-double-64: the overlay's float.h says 53 mantissa bits
 		"failed\tsrc/a/bad.c\t", // -nostdinc: musl/ has no stdarg.h here
 		"failed\tcrt/rcrt1.c\t",
-		"failed\tsrc/a/asm.c\t", // -strict-asm: never compiled without its asm
+		"failed\tsrc/a/asm.c\t", // never compiled without its asm
 		"skipped\tsrc/complex/cabs.c\tdeferred: ",
 	} {
 		if !strings.Contains(string(report), want) {

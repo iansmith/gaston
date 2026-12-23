@@ -128,9 +128,7 @@ func runCC(args []string, stdout, stderr io.Writer) error {
 		if len(c.inputs) != 1 {
 			return fmt.Errorf("want one source, have %q", c.inputs)
 		}
-		// -strict-asm: an asm statement that compiled to nothing would
-		// make a test lie.
-		g := []string{"-strict-asm"}
+		var g []string
 		if c.std != "" {
 			g = append(g, c.std)
 		}
