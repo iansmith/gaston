@@ -310,6 +310,43 @@ func TestParameterBounds(t *testing.T) {
 	})
 }
 
+// TestRedeclarations: an identifier is declared once in a scope and name
+// space, unless its declarations name one object, function or type
+// (C11 6.7p3). The block of a function body is the scope of its parameters.
+func TestRedeclarations(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int k; int k; extern int k; int k = 1; void g(void); void g(void) {} typedef int T; typedef int T;", true},
+		{ok, "struct r { int k; }; enum { k }; struct k { int k; }; void g(int k) { k = 1; } void h(void) { enum { k = 2 }; int a[k]; }", true},
+		{ok, "void g(int k) { { enum { k }; } int h(int k); void (*p)(int k, int j); typedef int k2; extern int j; }", true},
+		{ok, "int g(int g); int g(int g) { return g; } int h(int a, int a2), h2(int a); typedef void cb(int x, int x2); void q(struct { enum { K } m; } *p, int j) { j = K; }", true},
+		{ok, "if (i) { enum { k }; } else { enum { k }; } for (int k = 0; k < 1; k++) { enum { k = 3 }; }", false},
+		{ok, "enum { k }; struct r { int k; } v = { .k = k }; int g(int k); goto k; k: ;", false},
+		{ok, "int g(void); int g(void); extern int k; extern int k; typedef int T; typedef int T;", false},
+		{always, "int k; enum { k };", false},
+		{always, "enum { k }; int k;", false},
+		{always, "enum { k }; enum { k };", false},
+		{always, "enum { k, k };", false},
+		{always, "enum { k }; typedef int k;", false},
+		{always, "enum { k }; void k(void);", false},
+		{always, "enum { k }; extern int k;", false},
+		{always, "enum { k }; enum { k };", true},
+		{always, "enum { k }; int k;", true},
+		{always, "int k; enum { k };", true},
+		{always, "void k(void); enum { k };", true},
+		{always, "enum { k }; void k(void) { }", true},
+		{always, "void g(int k) { enum { k = 50 }; }", true},
+		{always, "void g(int k) { typedef int k; }", true},
+		{always, "void g(int k) { extern int k; }", true},
+		{always, "void g(int k) { int k(void); }", true},
+		{always, "void g(int k) { int k; }", true},
+		{always, "void g(int k, int k);", true},
+		{always, "void g(int k, int k) { }", true},
+		{always, "void g(int k, int (*h)(int j, int j));", true},
+		{always, "void g(enum { K } a) { int K; }", true},
+		{always, "void g(int a[(int)sizeof(enum { K })], int K);", true},
+	})
+}
+
 // TestGenericAssociations: the types of a generic selection are complete
 // object types, no two of them compatible, and one of them or "default"
 // matches (C11 6.5.1.1p2).

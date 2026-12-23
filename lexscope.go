@@ -18,6 +18,7 @@ type lexScope struct {
 	depth     int               // of a parameter list: the scopes around it. See prototype.go
 	tags      map[string]string // struct and union tags declared here -> unique tag
 	tagKinds  map[string]*tag   // all tags declared here: see tagkind.go
+	names     map[string]named  // ordinary identifiers declared here: see names.go
 	undo      []func()          // restores what declarations in this scope replaced
 }
 

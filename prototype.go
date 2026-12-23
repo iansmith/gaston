@@ -37,7 +37,7 @@ func (l *lexer) beginBody(body *lexScope) {
 	for _, declare := range p.undo {
 		declare()
 	}
-	body.tags, body.tagKinds, body.undo = p.tags, p.tagKinds, p.undo
+	body.tags, body.tagKinds, body.names, body.undo = p.tags, p.tagKinds, p.names, p.undo
 }
 
 // inner returns the innermost scope that declarations belong to: a block, or

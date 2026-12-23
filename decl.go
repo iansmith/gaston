@@ -479,6 +479,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 
 	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil)
 	if ds.IsTypedef {
+		l.declareName(d.Name, nameTypedef, false)
 		if d.label != nil {
 			l.Error(fmt.Sprintf("asm label on typedef '%s'", d.Name))
 		}
@@ -507,6 +508,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		delete(l.typedefs, d.Name) // a name the lexer predefines
 	}
 
+	l.declareName(d.Name, nameOther, ct.IsFuncType || ds.IsExtern)
 	var n *Node
 	if ct.IsFuncType {
 		if d.Init != nil {
@@ -623,6 +625,7 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		}
 	}
 	l.noteLinkage(ds, d.Name)
+	l.declareIn(l.scope.scopes[0], d.Name, nameOther, true) // the body may have begun
 	n.InlineOnly = ds.IsExtern && ds.IsInline // in GNU C90, see funcLinkage
 	h := &funcHead{node: n}
 	// As in gcc, the sizes of the parameters' types come first, then the
@@ -693,6 +696,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 		// In scope in the rest of the parameter list (see prototype.go).
 		var ignored []string
 		l.noteVar(n, &ignored)
+		l.declareName(d.Name, nameParam, false)
 	}
 	return n
 }
@@ -831,6 +835,7 @@ func (l *lexer) enumerator(name string, val int) *Node {
 	if l.inForInit() {
 		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
 	}
+	l.declareName(name, nameEnumConst, false)
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1
 	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}
