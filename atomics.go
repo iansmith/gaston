@@ -7,9 +7,10 @@
 // __atomic_exchange and __atomic_compare_exchange, which pass values by
 // pointer and work on any object of 1, 2, 4 or 8 bytes. An object of any other
 // size needs a lock, which gcc leaves to libatomic; gaston has no libatomic,
-// so such a call is a compile error. That includes the 16 bytes of __int128,
-// which gcc handles inline in the __sync_ forms only; accordingly
-// __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 is not predefined.
+// so such a call is a compile error. The one exception is gcc's too: the
+// __sync_ forms work on __int128 (and have the names ending in _16), each as a
+// loop around the 16-byte compare-and-swap helper, so
+// __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 is predefined.
 //
 // Loads and stores are LDAR and STLR. Exchange, fetch-and-modify and
 // compare-and-swap are calls to the helpers gcc calls by default (lseatomics.go),
@@ -61,6 +62,7 @@ type atomicBuiltin struct {
 	args    string
 	result  byte // T the type of the object, b _Bool, v void
 	barrier bool // a __sync_ name: a full barrier follows
+	sync    bool // a __sync_ name: it also works on 16 bytes
 	size    int  // of a name ending in _1, _2, _4 or _8; else the pointer decides
 	bytes   bool // the object is of any type with a size of 1, 2, 4 or 8 bytes
 	flag    bool // the object is one byte whatever the pointer
@@ -72,24 +74,25 @@ var atomicBuiltins = func() map[string]*atomicBuiltin {
 		b.name = name
 		m[name] = &b
 	}
-	// sized also adds the names for 1, 2, 4 and 8 bytes.
+	// sized also adds the names for 1, 2, 4, 8 and 16 bytes. Those of the
+	// __atomic_ forms for 16 are names only: a call is an error.
 	sized := func(name string, b atomicBuiltin) {
 		add(name, b)
-		for _, size := range []int{1, 2, 4, 8} {
+		for _, size := range []int{1, 2, 4, 8, 16} {
 			b.size = size
 			add(fmt.Sprintf("%s_%d", strings.TrimSuffix(name, "_n"), size), b)
 		}
 	}
 	for _, op := range []string{"add", "sub", "or", "and", "xor", "nand"} {
-		sized("__sync_fetch_and_"+op, atomicBuiltin{form: atomRMW, op: op, args: "pv", result: 'T', barrier: true})
-		sized("__sync_"+op+"_and_fetch", atomicBuiltin{form: atomRMWNew, op: op, args: "pv", result: 'T', barrier: true})
+		sized("__sync_fetch_and_"+op, atomicBuiltin{form: atomRMW, op: op, args: "pv", result: 'T', barrier: true, sync: true})
+		sized("__sync_"+op+"_and_fetch", atomicBuiltin{form: atomRMWNew, op: op, args: "pv", result: 'T', barrier: true, sync: true})
 		sized("__atomic_fetch_"+op, atomicBuiltin{form: atomRMW, op: op, args: "pvo", result: 'T'})
 		sized("__atomic_"+op+"_fetch", atomicBuiltin{form: atomRMWNew, op: op, args: "pvo", result: 'T'})
 	}
-	sized("__sync_bool_compare_and_swap", atomicBuiltin{form: atomCAS, args: "pvv", result: 'b', barrier: true})
-	sized("__sync_val_compare_and_swap", atomicBuiltin{form: atomCAS, args: "pvv", result: 'T', barrier: true})
-	sized("__sync_lock_test_and_set", atomicBuiltin{form: atomRMW, op: "xchg", args: "pv", result: 'T', barrier: true})
-	sized("__sync_lock_release", atomicBuiltin{form: atomStore, args: "p", result: 'v'})
+	sized("__sync_bool_compare_and_swap", atomicBuiltin{form: atomCAS, args: "pvv", result: 'b', barrier: true, sync: true})
+	sized("__sync_val_compare_and_swap", atomicBuiltin{form: atomCAS, args: "pvv", result: 'T', barrier: true, sync: true})
+	sized("__sync_lock_test_and_set", atomicBuiltin{form: atomRMW, op: "xchg", args: "pv", result: 'T', barrier: true, sync: true})
+	sized("__sync_lock_release", atomicBuiltin{form: atomStore, args: "p", result: 'v', sync: true})
 	add("__sync_synchronize", atomicBuiltin{form: atomBarrier, result: 'v'})
 
 	sized("__atomic_load_n", atomicBuiltin{form: atomLoad, args: "po", result: 'T'})
@@ -118,6 +121,8 @@ func atomicUnsigned(size int) TypeKind {
 		return TypeUnsignedShort
 	case 4:
 		return TypeUnsignedInt
+	case 16:
+		return TypeUint128
 	}
 	return TypeUnsignedLong
 }
@@ -141,6 +146,8 @@ func atomicObject(n *Node, b *atomicBuiltin, defs map[string]*StructDef) (obj *C
 	switch {
 	case b.flag:
 		return leafCType(TypeUnsignedChar), ""
+	case b.size == 16 && !b.sync:
+		return nil, needsLibatomic(16)
 	case b.size != 0:
 		return leafCType(atomicUnsigned(b.size)), ""
 	}
@@ -153,12 +160,24 @@ func atomicObject(n *Node, b *atomicBuiltin, defs map[string]*StructDef) (obj *C
 		return nil, "argument 1 points to neither an integer nor a pointer"
 	case !b.bytes && t.Kind == TypeBool && b.op != "" && b.op != "xchg":
 		return nil, "argument 1 points to a _Bool, which has no arithmetic"
+	case b.sync && is128(t.Kind):
+		// As in gcc, which has a 16-byte compare-and-swap.
 	case !atomicInline(size):
-		return nil, fmt.Sprintf("an object of %d bytes needs the locks of libatomic; 1, 2, 4 and 8 bytes are done inline", size)
+		return nil, needsLibatomic(size)
 	case b.bytes:
 		return leafCType(atomicUnsigned(size)), ""
 	}
 	return unqualified(t), ""
+}
+
+// needsLibatomic is the error for an object of a size that gcc leaves to
+// libatomic.
+func needsLibatomic(size int) string {
+	also := ""
+	if size == 16 {
+		also = " (the __sync_ builtins work on __int128)"
+	}
+	return fmt.Sprintf("an object of %d bytes needs the locks of libatomic, which is not provided; 1, 2, 4 and 8 bytes are done inline%s", size, also)
 }
 
 // checkAtomic checks the call n of b and gives it its type.
@@ -292,6 +311,10 @@ func (g *irGen) genAtomic(n *Node, b *atomicBuiltin) IRAddr {
 		return g.loadMem(args[i], 0, kind)
 	}
 
+	if is128(kind) {
+		return g.genAtomic16(b, kind, args)
+	}
+
 	var result IRAddr
 	switch b.form {
 	case atomBarrier:
@@ -378,6 +401,66 @@ func (g *irGen) genAtomic(n *Node, b *atomicBuiltin) IRAddr {
 	return result
 }
 
+// genAtomic16 emits a __sync_ builtin on an __int128: the compare-and-swap
+// itself, or, as gcc does it, a loop that reads the object, computes what it
+// is to hold and swaps that in unless the object has changed. The helper is
+// the _sync one, which includes the barrier. args are the pointer and the
+// operands, each a 16-byte slot.
+func (g *irGen) genAtomic16(b *atomicBuiltin, kind TypeKind, args []IRAddr) IRAddr {
+	ptr := args[0]
+	// swap stores desired if the object equals seen, which receives what the
+	// object held.
+	swap := func(seen, desired IRAddr) {
+		g.emit(Quad{Op: IRAtomicCAS, Dst: seen, Src1: ptr, Src2: desired, TypeHint: kind})
+	}
+	if b.form == atomCAS {
+		expected, desired := args[1], args[2]
+		old := g.snapshot(expected, kind)
+		swap(old, desired)
+		if b.result == 'b' {
+			return g.gen128Arith("==", kind, old, expected)
+		}
+		return old
+	}
+
+	seen := g.alloc128Slot()
+	g.emit(Quad{Op: IRStructCopy, Dst: seen, Src1: ptr, Src2: constAddr(16)})
+	retry := g.newLabel()
+	g.emitLabel(retry)
+	old := g.snapshot(seen, kind)
+	var next IRAddr
+	switch {
+	case b.form == atomStore: // __sync_lock_release
+		next = g.widen128(constAddr(0), TypeInt)
+	case b.op == "xchg":
+		next = args[1]
+	case b.op == "add":
+		next = g.gen128Arith("+", kind, old, args[1])
+	case b.op == "sub":
+		next = g.gen128Arith("-", kind, old, args[1])
+	case b.op == "or":
+		next = g.gen128Arith("|", kind, old, args[1])
+	case b.op == "xor":
+		next = g.gen128Arith("^", kind, old, args[1])
+	case b.op == "and":
+		next = g.gen128Arith("&", kind, old, args[1])
+	case b.op == "nand":
+		ones := g.widen128(constAddr(-1), TypeInt)
+		next = g.gen128Arith("^", kind, g.gen128Arith("&", kind, old, args[1]), ones)
+	default:
+		panic("irgen: " + b.name + " on 16 bytes")
+	}
+	swap(seen, next)
+	g.emit(Quad{Op: IRJumpT, Src1: g.gen128Arith("!=", kind, seen, old), Extra: retry})
+	switch b.form {
+	case atomStore:
+		return IRAddr{}
+	case atomRMWNew:
+		return next
+	}
+	return old
+}
+
 // ── instructions ─────────────────────────────────────────────────────────────
 
 // atomicSize is the size field of an exclusive or ordered access.
@@ -429,6 +512,16 @@ func encSTLRn(size, rt, rn int) uint32 {
 func (g *elfGen) emitAtomic(q Quad) {
 	if q.Op == IRBarrier {
 		g.cb.emit(encDMBISH())
+		return
+	}
+	if q.Op == IRAtomicCAS && is128(q.TypeHint) {
+		// x0, x1 = expected, x2, x3 = new, x4 = address; the result is in x0
+		// and x1. This helper includes the barrier of the __sync_ forms.
+		g.load128(q.Dst, regX0, regX1)
+		g.load128(q.Src2, regX2, regX3)
+		g.load(q.Src1, regX4)
+		g.emitHelperCall(lseCAS16Sync)
+		g.store128(regX0, regX1, q.Dst)
 		return
 	}
 	size := memSize(q.TypeHint)

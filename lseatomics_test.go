@@ -25,6 +25,29 @@ func lseListing() (text string, names []string) {
 		line("ldrb w16, [x16]")
 		line("cbz x16, 1f")
 	}
+	// The 16-byte compare-and-swap, as in lse.S of GCC 14: when the comparison
+	// fails it stores back what it read, which makes the pair one value.
+	for _, model := range []string{"_acq_rel", "_sync"} {
+		name := "__aarch64_cas16" + model
+		names = append(names, name)
+		fmt.Fprintf(&b, "%s:\n", name)
+		flagTest()
+		line("caspal x0, x1, x2, x3, [x4]")
+		line("ret")
+		b.WriteString("1:\tmov x16, x0\n")
+		line("mov x17, x1")
+		b.WriteString("2:\tldaxp x0, x1, [x4]\n")
+		line("cmp x0, x16")
+		line("ccmp x1, x17, #0, eq")
+		line("csel x15, x2, x0, eq")
+		line("csel x14, x3, x1, eq")
+		line("stlxp w13, x15, x14, [x4]")
+		line("cbnz x13, 2b")
+		if model == "_sync" {
+			line("dmb ish")
+		}
+		line("ret")
+	}
 	for _, size := range []int{1, 2, 4, 8} {
 		suffix := map[int]string{1: "b", 2: "h"}[size] // of the instruction
 		r := "w"                                       // the register of the object's size
@@ -331,6 +354,7 @@ func TestLSESelection(t *testing.T) {
 		{"extern long __aarch64_cas8_sync(long, long, long *); __aarch64_cas8_sync(1, 2, &l);", "__aarch64_cas8_sync", true},
 		{"extern long __aarch64_swp8_rel(long, long *); __aarch64_swp8_rel(1, &l);", "__aarch64_swp8_acq_rel", true},
 		{"extern _Bool __aarch64_have_lse_atomics; x = __aarch64_have_lse_atomics;", "", true},
+		{"static __int128 w; __sync_fetch_and_add(&w, 1);", "__aarch64_cas16_sync", true},
 	} {
 		src, path := filepath.Join(dir, "p.c"), filepath.Join(dir, "p.o")
 		if err := os.WriteFile(src, []byte("int x; char c; long l;\nint main(void) { "+tt.body+" return 0; }\n"), 0o644); err != nil {
