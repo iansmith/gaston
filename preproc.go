@@ -1988,10 +1988,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 
 #define __builtin_offsetof(type,member) ((size_t)(&((type*)0)->member))
 
-/* ── GCC object/bounds-checking builtins — always return unknown ─────── */
-#define __builtin_object_size(p,t)         ((long)-1)
-#define __builtin_dynamic_object_size(p,t) ((long)-1)
-
 /* ── Suppress picolibc's #include_next <limits.h> ─────────────────────── */
 /* picolibc/limits.h ends with:
      #if defined __GNUC__ && !defined _GCC_LIMITS_H_
