@@ -159,3 +159,43 @@ func testAgainstGCC(t *testing.T, libPath, name string) {
 		t.Errorf("%v, got:\n%swant:\n%s", err, out, want)
 	}
 }
+
+// TestBuiltinHeaders: a program compiled against the built-in headers prints
+// what gcc's does.
+func TestBuiltinHeaders(t *testing.T) {
+	requireProgRunner(t)
+	libPath := buildLibgastonc(t)
+	want, err := os.ReadFile("testdata/rt_headers.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := filepath.Abs("testdata/rt_headers.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	libPath, err = filepath.Abs(libPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// From the repository root the headers in libc/ would stand in front.
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if gcc, err := exec.LookPath("gcc"); err == nil && runsNatively() {
+		if out, err := exec.Command(gcc, "-O0", "-w", "-o", "ref", src, "-lm").CombinedOutput(); err != nil {
+			t.Fatalf("gcc: %v\n%s", err, out)
+		}
+		if out, err := exec.Command("./ref").Output(); err != nil || string(out) != string(want) {
+			t.Errorf("rt_headers.want is not what the host prints (%v):\n%s", err, out)
+		}
+	}
+	obj, bin := filepath.Join(dir, "main.o"), filepath.Join(dir, "prog")
+	if err := compileObjPath(src, obj, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := link(bin, []string{obj, libPath}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := progCmd(bin).Output(); err != nil || string(out) != string(want) {
+		t.Errorf("%v, got:\n%swant:\n%s", err, out, want)
+	}
+}

@@ -134,6 +134,7 @@ typedef __builtin_va_list va_list;
 #define va_start(ap, last)  __builtin_va_start(ap, last)
 #define va_end(ap)          __builtin_va_end(ap)
 #define va_copy(dst, src)   __builtin_va_copy(dst, src)
+#define va_arg(ap, type)    va_arg(ap, type)
 `,
 	"stddef.h": `
 /* gaston built-in <stddef.h> */
@@ -142,9 +143,13 @@ typedef long ptrdiff_t;
 typedef long intptr_t;
 #define NULL 0
 #define offsetof(type, member) __builtin_offsetof(type, member)
+typedef unsigned int wchar_t;
+typedef struct { long long __ll; long double __ld; } max_align_t;
 `,
 	"stdint.h": `
 /* gaston built-in <stdint.h> */
+#ifndef _STDINT_H
+#define _STDINT_H
 typedef long          int64_t;
 typedef unsigned long uint64_t;
 typedef int           int32_t;
@@ -176,6 +181,69 @@ typedef unsigned char uint8_t;
 #define SIZE_MAX   18446744073709551615UL
 #define INTPTR_MAX  9223372036854775807L
 #define UINTPTR_MAX 18446744073709551615UL
+typedef signed char int_least8_t;
+typedef unsigned char uint_least8_t;
+#define INT_LEAST8_MIN  INT8_MIN
+#define INT_LEAST8_MAX  INT8_MAX
+#define UINT_LEAST8_MAX UINT8_MAX
+typedef signed char int_fast8_t;
+typedef unsigned char uint_fast8_t;
+#define INT_FAST8_MIN  INT8_MIN
+#define INT_FAST8_MAX  INT8_MAX
+#define UINT_FAST8_MAX UINT8_MAX
+typedef short int_least16_t;
+typedef unsigned short uint_least16_t;
+#define INT_LEAST16_MIN  INT16_MIN
+#define INT_LEAST16_MAX  INT16_MAX
+#define UINT_LEAST16_MAX UINT16_MAX
+typedef long int_fast16_t;
+typedef unsigned long uint_fast16_t;
+#define INT_FAST16_MIN  INT64_MIN
+#define INT_FAST16_MAX  INT64_MAX
+#define UINT_FAST16_MAX UINT64_MAX
+typedef int int_least32_t;
+typedef unsigned int uint_least32_t;
+#define INT_LEAST32_MIN  INT32_MIN
+#define INT_LEAST32_MAX  INT32_MAX
+#define UINT_LEAST32_MAX UINT32_MAX
+typedef long int_fast32_t;
+typedef unsigned long uint_fast32_t;
+#define INT_FAST32_MIN  INT64_MIN
+#define INT_FAST32_MAX  INT64_MAX
+#define UINT_FAST32_MAX UINT64_MAX
+typedef long int_least64_t;
+typedef unsigned long uint_least64_t;
+#define INT_LEAST64_MIN  INT64_MIN
+#define INT_LEAST64_MAX  INT64_MAX
+#define UINT_LEAST64_MAX UINT64_MAX
+typedef long int_fast64_t;
+typedef unsigned long uint_fast64_t;
+#define INT_FAST64_MIN  INT64_MIN
+#define INT_FAST64_MAX  INT64_MAX
+#define UINT_FAST64_MAX UINT64_MAX
+#define INTPTR_MIN     INT64_MIN
+#define INTMAX_MIN     INT64_MIN
+#define INTMAX_MAX     INT64_MAX
+#define UINTMAX_MAX    UINT64_MAX
+#define PTRDIFF_MIN    INT64_MIN
+#define PTRDIFF_MAX    INT64_MAX
+#define SIG_ATOMIC_MIN INT32_MIN
+#define SIG_ATOMIC_MAX INT32_MAX
+#define WCHAR_MIN      0U
+#define WCHAR_MAX      4294967295U
+#define WINT_MIN       0U
+#define WINT_MAX       4294967295U
+#define INT8_C(c)    c
+#define INT16_C(c)   c
+#define INT32_C(c)   c
+#define INT64_C(c)   c ## L
+#define UINT8_C(c)   c
+#define UINT16_C(c)  c
+#define UINT32_C(c)  c ## U
+#define UINT64_C(c)  c ## UL
+#define INTMAX_C(c)  c ## L
+#define UINTMAX_C(c) c ## UL
+#endif
 `,
 	"limits.h": `
 /* gaston built-in <limits.h> */
@@ -198,6 +266,7 @@ typedef unsigned char uint8_t;
 #define LLONG_MIN  (-9223372036854775807LL-1)
 #define ULLONG_MAX 18446744073709551615ULL
 #define PATH_MAX   4096
+#define MB_LEN_MAX 16
 `,
 	"float.h": `
 /* gaston built-in <float.h> */
@@ -241,7 +310,237 @@ typedef unsigned char uint8_t;
 #define FLT_ROUNDS       1
 #define FLT_EVAL_METHOD  0
 #define DECIMAL_DIG      17
+#define FLT_HAS_SUBNORM  1
+#define DBL_HAS_SUBNORM  1
+#define LDBL_HAS_SUBNORM 1
+#define FLT_TRUE_MIN     1.40129846e-45F
+#define DBL_TRUE_MIN     4.9406564584124654e-324
+#define LDBL_TRUE_MIN    6.47517511943802511092443895822764655e-4966L
 #endif /* _FLOAT_H */
+`,
+	"inttypes.h": `
+/* gaston built-in <inttypes.h> */
+#ifndef _INTTYPES_H
+#define _INTTYPES_H
+#include "stdint.h"
+typedef struct { intmax_t quot; intmax_t rem; } imaxdiv_t;
+intmax_t  imaxabs(intmax_t j);
+imaxdiv_t imaxdiv(intmax_t numer, intmax_t denom);
+intmax_t  strtoimax(const char *s, char **end, int base);
+uintmax_t strtoumax(const char *s, char **end, int base);
+#define PRId8 "d"
+#define PRId16 "d"
+#define PRId32 "d"
+#define PRId64 "ld"
+#define PRIdLEAST8 "d"
+#define PRIdLEAST16 "d"
+#define PRIdLEAST32 "d"
+#define PRIdLEAST64 "ld"
+#define PRIdFAST8 "d"
+#define PRIdFAST16 "ld"
+#define PRIdFAST32 "ld"
+#define PRIdFAST64 "ld"
+#define PRIdMAX "ld"
+#define PRIdPTR "ld"
+#define PRIi8 "i"
+#define PRIi16 "i"
+#define PRIi32 "i"
+#define PRIi64 "li"
+#define PRIiLEAST8 "i"
+#define PRIiLEAST16 "i"
+#define PRIiLEAST32 "i"
+#define PRIiLEAST64 "li"
+#define PRIiFAST8 "i"
+#define PRIiFAST16 "li"
+#define PRIiFAST32 "li"
+#define PRIiFAST64 "li"
+#define PRIiMAX "li"
+#define PRIiPTR "li"
+#define PRIo8 "o"
+#define PRIo16 "o"
+#define PRIo32 "o"
+#define PRIo64 "lo"
+#define PRIoLEAST8 "o"
+#define PRIoLEAST16 "o"
+#define PRIoLEAST32 "o"
+#define PRIoLEAST64 "lo"
+#define PRIoFAST8 "o"
+#define PRIoFAST16 "lo"
+#define PRIoFAST32 "lo"
+#define PRIoFAST64 "lo"
+#define PRIoMAX "lo"
+#define PRIoPTR "lo"
+#define PRIu8 "u"
+#define PRIu16 "u"
+#define PRIu32 "u"
+#define PRIu64 "lu"
+#define PRIuLEAST8 "u"
+#define PRIuLEAST16 "u"
+#define PRIuLEAST32 "u"
+#define PRIuLEAST64 "lu"
+#define PRIuFAST8 "u"
+#define PRIuFAST16 "lu"
+#define PRIuFAST32 "lu"
+#define PRIuFAST64 "lu"
+#define PRIuMAX "lu"
+#define PRIuPTR "lu"
+#define PRIx8 "x"
+#define PRIx16 "x"
+#define PRIx32 "x"
+#define PRIx64 "lx"
+#define PRIxLEAST8 "x"
+#define PRIxLEAST16 "x"
+#define PRIxLEAST32 "x"
+#define PRIxLEAST64 "lx"
+#define PRIxFAST8 "x"
+#define PRIxFAST16 "lx"
+#define PRIxFAST32 "lx"
+#define PRIxFAST64 "lx"
+#define PRIxMAX "lx"
+#define PRIxPTR "lx"
+#define PRIX8 "X"
+#define PRIX16 "X"
+#define PRIX32 "X"
+#define PRIX64 "lX"
+#define PRIXLEAST8 "X"
+#define PRIXLEAST16 "X"
+#define PRIXLEAST32 "X"
+#define PRIXLEAST64 "lX"
+#define PRIXFAST8 "X"
+#define PRIXFAST16 "lX"
+#define PRIXFAST32 "lX"
+#define PRIXFAST64 "lX"
+#define PRIXMAX "lX"
+#define PRIXPTR "lX"
+#define SCNd8 "hhd"
+#define SCNd16 "hd"
+#define SCNd32 "d"
+#define SCNd64 "ld"
+#define SCNdLEAST8 "hhd"
+#define SCNdLEAST16 "hd"
+#define SCNdLEAST32 "d"
+#define SCNdLEAST64 "ld"
+#define SCNdFAST8 "hhd"
+#define SCNdFAST16 "ld"
+#define SCNdFAST32 "ld"
+#define SCNdFAST64 "ld"
+#define SCNdMAX "ld"
+#define SCNdPTR "ld"
+#define SCNi8 "hhi"
+#define SCNi16 "hi"
+#define SCNi32 "i"
+#define SCNi64 "li"
+#define SCNiLEAST8 "hhi"
+#define SCNiLEAST16 "hi"
+#define SCNiLEAST32 "i"
+#define SCNiLEAST64 "li"
+#define SCNiFAST8 "hhi"
+#define SCNiFAST16 "li"
+#define SCNiFAST32 "li"
+#define SCNiFAST64 "li"
+#define SCNiMAX "li"
+#define SCNiPTR "li"
+#define SCNo8 "hho"
+#define SCNo16 "ho"
+#define SCNo32 "o"
+#define SCNo64 "lo"
+#define SCNoLEAST8 "hho"
+#define SCNoLEAST16 "ho"
+#define SCNoLEAST32 "o"
+#define SCNoLEAST64 "lo"
+#define SCNoFAST8 "hho"
+#define SCNoFAST16 "lo"
+#define SCNoFAST32 "lo"
+#define SCNoFAST64 "lo"
+#define SCNoMAX "lo"
+#define SCNoPTR "lo"
+#define SCNu8 "hhu"
+#define SCNu16 "hu"
+#define SCNu32 "u"
+#define SCNu64 "lu"
+#define SCNuLEAST8 "hhu"
+#define SCNuLEAST16 "hu"
+#define SCNuLEAST32 "u"
+#define SCNuLEAST64 "lu"
+#define SCNuFAST8 "hhu"
+#define SCNuFAST16 "lu"
+#define SCNuFAST32 "lu"
+#define SCNuFAST64 "lu"
+#define SCNuMAX "lu"
+#define SCNuPTR "lu"
+#define SCNx8 "hhx"
+#define SCNx16 "hx"
+#define SCNx32 "x"
+#define SCNx64 "lx"
+#define SCNxLEAST8 "hhx"
+#define SCNxLEAST16 "hx"
+#define SCNxLEAST32 "x"
+#define SCNxLEAST64 "lx"
+#define SCNxFAST8 "hhx"
+#define SCNxFAST16 "lx"
+#define SCNxFAST32 "lx"
+#define SCNxFAST64 "lx"
+#define SCNxMAX "lx"
+#define SCNxPTR "lx"
+#endif
+`,
+	"iso646.h": `
+/* gaston built-in <iso646.h> */
+#ifndef _ISO646_H
+#define _ISO646_H
+#define and    &&
+#define and_eq &=
+#define bitand &
+#define bitor  |
+#define compl  ~
+#define not    !
+#define not_eq !=
+#define or     ||
+#define or_eq  |=
+#define xor    ^
+#define xor_eq ^=
+#endif
+`,
+	"locale.h": `
+/* gaston built-in <locale.h> */
+#ifndef _LOCALE_H
+#define _LOCALE_H
+#define NULL 0
+struct lconv {
+    char *decimal_point;
+    char *thousands_sep;
+    char *grouping;
+    char *int_curr_symbol;
+    char *currency_symbol;
+    char *mon_decimal_point;
+    char *mon_thousands_sep;
+    char *mon_grouping;
+    char *positive_sign;
+    char *negative_sign;
+    char int_frac_digits;
+    char frac_digits;
+    char p_cs_precedes;
+    char p_sep_by_space;
+    char n_cs_precedes;
+    char n_sep_by_space;
+    char p_sign_posn;
+    char n_sign_posn;
+    char int_n_cs_precedes;
+    char int_n_sep_by_space;
+    char int_n_sign_posn;
+    char int_p_cs_precedes;
+    char int_p_sep_by_space;
+    char int_p_sign_posn;
+};
+#define LC_ALL      0
+#define LC_COLLATE  1
+#define LC_CTYPE    2
+#define LC_MONETARY 3
+#define LC_NUMERIC  4
+#define LC_TIME     5
+char *setlocale(int category, const char *locale);
+struct lconv *localeconv(void);
+#endif
 `,
 	"complex.h": `
 /* gaston stub <complex.h> — _Complex is not supported.
@@ -263,6 +562,8 @@ typedef unsigned char uint8_t;
 #define alignof(x)     _Alignof(x)
 #define __alignof__(x) _Alignof(x)
 #define alignas(n)     _Alignas(n)
+#define __alignas_is_defined 1
+#define __alignof_is_defined 1
 #endif
 `,
 	"stdbool.h": `
@@ -272,6 +573,7 @@ typedef unsigned char uint8_t;
 #define bool  _Bool
 #define true  1
 #define false 0
+#define __bool_true_false_are_defined 1
 #endif
 `,
 	"stdatomic.h": `
@@ -370,19 +672,41 @@ typedef volatile int atomic_flag;
 #define ATOMIC_LLONG_LOCK_FREE    2
 #define ATOMIC_POINTER_LOCK_FREE  2
 
+typedef volatile unsigned short atomic_char16_t;
+typedef volatile unsigned int atomic_char32_t;
+typedef volatile unsigned int atomic_wchar_t;
+typedef volatile signed char atomic_int_least8_t;
+typedef volatile unsigned char atomic_uint_least8_t;
+typedef volatile signed char atomic_int_fast8_t;
+typedef volatile unsigned char atomic_uint_fast8_t;
+typedef volatile short atomic_int_least16_t;
+typedef volatile unsigned short atomic_uint_least16_t;
+typedef volatile long atomic_int_fast16_t;
+typedef volatile unsigned long atomic_uint_fast16_t;
+typedef volatile int atomic_int_least32_t;
+typedef volatile unsigned int atomic_uint_least32_t;
+typedef volatile long atomic_int_fast32_t;
+typedef volatile unsigned long atomic_uint_fast32_t;
+typedef volatile long atomic_int_least64_t;
+typedef volatile unsigned long atomic_uint_least64_t;
+typedef volatile long atomic_int_fast64_t;
+typedef volatile unsigned long atomic_uint_fast64_t;
+#define ATOMIC_CHAR16_T_LOCK_FREE 2
+#define ATOMIC_CHAR32_T_LOCK_FREE 2
+#define ATOMIC_WCHAR_T_LOCK_FREE  2
+#define atomic_is_lock_free(obj) ((void)(obj), 1)
+#define kill_dependency(y) (y)
 #endif /* _STDATOMIC_H */
 `,
 	"assert.h": `
 /* gaston built-in <assert.h> */
-#ifndef _ASSERT_H
-#define _ASSERT_H
+#undef assert
 #ifdef NDEBUG
 # define assert(expr) ((void)0)
 #else
-# define assert(expr) ((expr) ? (void)0 : __builtin_trap())
+# define assert(expr) ((expr) ? (void)0 : __builtin_abort())
 #endif
 #define static_assert _Static_assert
-#endif
 `,
 	"string.h": `
 /* gaston built-in <string.h> */
@@ -410,6 +734,10 @@ size_t strspn(const char *s, const char *accept);
 size_t strcspn(const char *s, const char *reject);
 char  *strerror(int errnum);
 size_t strnlen(const char *s, size_t maxlen);
+#define NULL 0
+int    strcoll(const char *s1, const char *s2);
+size_t strxfrm(char *dst, const char *src, size_t n);
+char  *strpbrk(const char *s, const char *accept);
 #endif
 `,
 	"stdio.h": `
@@ -426,9 +754,9 @@ int printf(const char *fmt, ...);
 int fprintf(FILE *stream, const char *fmt, ...);
 int sprintf(char *buf, const char *fmt, ...);
 int snprintf(char *buf, size_t n, const char *fmt, ...);
-int vprintf(const char *fmt, void *ap);
-int vfprintf(FILE *stream, const char *fmt, void *ap);
-int vsnprintf(char *buf, size_t n, const char *fmt, void *ap);
+int vprintf(const char *fmt, __builtin_va_list ap);
+int vfprintf(FILE *stream, const char *fmt, __builtin_va_list ap);
+int vsnprintf(char *buf, size_t n, const char *fmt, __builtin_va_list ap);
 int puts(const char *s);
 int fputs(const char *s, FILE *stream);
 int fputc(int c, FILE *stream);
@@ -438,6 +766,48 @@ FILE *fopen(const char *path, const char *mode);
 int fclose(FILE *f);
 size_t fread(void *buf, size_t size, size_t n, FILE *f);
 size_t fwrite(const void *buf, size_t size, size_t n, FILE *f);
+typedef long fpos_t;
+#define NULL 0
+#define _IOFBF 0
+#define _IOLBF 1
+#define _IONBF 2
+#define BUFSIZ 1024
+#define FOPEN_MAX 16
+#define FILENAME_MAX 4096
+#define L_tmpnam 8
+#define TMP_MAX 238328
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+int   remove(const char *path);
+int   rename(const char *from, const char *to);
+FILE *tmpfile(void);
+char *tmpnam(char *s);
+FILE *freopen(const char *path, const char *mode, FILE *stream);
+void  setbuf(FILE *stream, char *buf);
+int   setvbuf(FILE *stream, char *buf, int mode, size_t size);
+int   fscanf(FILE *stream, const char *fmt, ...);
+int   scanf(const char *fmt, ...);
+int   sscanf(const char *s, const char *fmt, ...);
+int   vfscanf(FILE *stream, const char *fmt, __builtin_va_list ap);
+int   vscanf(const char *fmt, __builtin_va_list ap);
+int   vsscanf(const char *s, const char *fmt, __builtin_va_list ap);
+int   vsprintf(char *buf, const char *fmt, __builtin_va_list ap);
+int   fgetc(FILE *stream);
+char *fgets(char *s, int n, FILE *stream);
+int   getc(FILE *stream);
+int   getchar(void);
+int   putc(int c, FILE *stream);
+int   ungetc(int c, FILE *stream);
+int   fgetpos(FILE *stream, fpos_t *pos);
+int   fsetpos(FILE *stream, const fpos_t *pos);
+int   fseek(FILE *stream, long offset, int whence);
+long  ftell(FILE *stream);
+void  rewind(FILE *stream);
+void  clearerr(FILE *stream);
+int   feof(FILE *stream);
+int   ferror(FILE *stream);
+void  perror(const char *s);
 #endif
 `,
 	"stdlib.h": `
@@ -469,6 +839,33 @@ void  qsort(void *base, size_t nmemb, size_t size,
 #define RAND_MAX 2147483647
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
+typedef unsigned int wchar_t;
+typedef struct { int quot; int rem; } div_t;
+typedef struct { long quot; long rem; } ldiv_t;
+typedef struct { long long quot; long long rem; } lldiv_t;
+#define NULL 0
+#define MB_CUR_MAX 1
+long long atoll(const char *s);
+float strtof(const char *s, char **end);
+long double strtold(const char *s, char **end);
+long long strtoll(const char *s, char **end, int base);
+unsigned long long strtoull(const char *s, char **end, int base);
+void *aligned_alloc(size_t alignment, size_t size);
+int   atexit(void (*fn)(void));
+int   at_quick_exit(void (*fn)(void));
+void  _Exit(int status);
+char *getenv(const char *name);
+void  quick_exit(int status);
+int   system(const char *command);
+long long llabs(long long x);
+div_t   div(int numer, int denom);
+ldiv_t  ldiv(long numer, long denom);
+lldiv_t lldiv(long long numer, long long denom);
+int    mblen(const char *s, size_t n);
+int    mbtowc(wchar_t *pwc, const char *s, size_t n);
+int    wctomb(char *s, wchar_t wc);
+size_t mbstowcs(wchar_t *dst, const char *src, size_t n);
+size_t wcstombs(char *dst, const wchar_t *src, size_t n);
 #endif
 `,
 	"alloca.h": `
@@ -535,37 +932,140 @@ int sched_yield(void);
 #ifndef _ERRNO_H
 #define _ERRNO_H
 extern int errno;
-#define EPERM   1
-#define ENOENT  2
-#define ESRCH   3
-#define EINTR   4
-#define EIO     5
-#define ENXIO   6
-#define ENOMEM  12
-#define EACCES  13
-#define EFAULT  14
-#define EBUSY   16
-#define EEXIST  17
-#define ENODEV  19
+#define EPERM 1
+#define ENOENT 2
+#define ESRCH 3
+#define EINTR 4
+#define EIO 5
+#define ENXIO 6
+#define E2BIG 7
+#define ENOEXEC 8
+#define EBADF 9
+#define ECHILD 10
+#define EAGAIN 11
+#define ENOMEM 12
+#define EACCES 13
+#define EFAULT 14
+#define ENOTBLK 15
+#define EBUSY 16
+#define EEXIST 17
+#define EXDEV 18
+#define ENODEV 19
 #define ENOTDIR 20
-#define EISDIR  21
-#define EINVAL  22
-#define ENFILE  23
-#define EMFILE  24
-#define ENOSPC  28
-#define ESPIPE  29
-#define EROFS   30
-#define ERANGE  34
-#define ENOSYS  38
+#define EISDIR 21
+#define EINVAL 22
+#define ENFILE 23
+#define EMFILE 24
+#define ENOTTY 25
+#define ETXTBSY 26
+#define EFBIG 27
+#define ENOSPC 28
+#define ESPIPE 29
+#define EROFS 30
+#define EMLINK 31
+#define EPIPE 32
+#define EDOM 33
+#define ERANGE 34
+#define EDEADLK 35
+#define ENAMETOOLONG 36
+#define ENOLCK 37
+#define ENOSYS 38
 #define ENOTEMPTY 39
-#define ELOOP   40
+#define ELOOP 40
+#define ENOMSG 42
+#define EIDRM 43
+#define ECHRNG 44
+#define EL2NSYNC 45
+#define EL3HLT 46
+#define EL3RST 47
+#define ELNRNG 48
+#define EUNATCH 49
+#define ENOCSI 50
+#define EL2HLT 51
+#define EBADE 52
+#define EBADR 53
+#define EXFULL 54
+#define ENOANO 55
+#define EBADRQC 56
+#define EBADSLT 57
+#define EBFONT 59
+#define ENOSTR 60
 #define ENODATA 61
+#define ETIME 62
+#define ENOSR 63
+#define ENONET 64
+#define ENOPKG 65
+#define EREMOTE 66
+#define ENOLINK 67
+#define EADV 68
+#define ESRMNT 69
+#define ECOMM 70
+#define EPROTO 71
+#define EMULTIHOP 72
+#define EDOTDOT 73
+#define EBADMSG 74
+#define EOVERFLOW 75
+#define ENOTUNIQ 76
+#define EBADFD 77
+#define EREMCHG 78
+#define ELIBACC 79
+#define ELIBBAD 80
+#define ELIBSCN 81
+#define ELIBMAX 82
+#define ELIBEXEC 83
+#define EILSEQ 84
+#define ERESTART 85
+#define ESTRPIPE 86
+#define EUSERS 87
 #define ENOTSOCK 88
+#define EDESTADDRREQ 89
+#define EMSGSIZE 90
+#define EPROTOTYPE 91
+#define ENOPROTOOPT 92
+#define EPROTONOSUPPORT 93
+#define ESOCKTNOSUPPORT 94
+#define EOPNOTSUPP 95
+#define EPFNOSUPPORT 96
+#define EAFNOSUPPORT 97
+#define EADDRINUSE 98
+#define EADDRNOTAVAIL 99
+#define ENETDOWN 100
+#define ENETUNREACH 101
+#define ENETRESET 102
+#define ECONNABORTED 103
 #define ECONNRESET 104
+#define ENOBUFS 105
+#define EISCONN 106
+#define ENOTCONN 107
+#define ESHUTDOWN 108
+#define ETOOMANYREFS 109
 #define ETIMEDOUT 110
 #define ECONNREFUSED 111
+#define EHOSTDOWN 112
+#define EHOSTUNREACH 113
 #define EALREADY 114
 #define EINPROGRESS 115
+#define ESTALE 116
+#define EUCLEAN 117
+#define ENOTNAM 118
+#define ENAVAIL 119
+#define EISNAM 120
+#define EREMOTEIO 121
+#define EDQUOT 122
+#define ENOMEDIUM 123
+#define EMEDIUMTYPE 124
+#define ECANCELED 125
+#define ENOKEY 126
+#define EKEYEXPIRED 127
+#define EKEYREVOKED 128
+#define EKEYREJECTED 129
+#define EOWNERDEAD 130
+#define ENOTRECOVERABLE 131
+#define ERFKILL 132
+#define EHWPOISON 133
+#define EDEADLOCK EDEADLK
+#define ENOTSUP EOPNOTSUPP
+#define EWOULDBLOCK EAGAIN
 #endif
 `,
 	"setjmp.h": `
@@ -633,48 +1133,219 @@ int open(const char *path, int flags, ...);
 /* gaston built-in <math.h> */
 #ifndef _MATH_H
 #define _MATH_H
-double sqrt(double x);
-double fabs(double x);
-double floor(double x);
-double ceil(double x);
-double round(double x);
-double fmod(double x, double y);
-double pow(double x, double y);
-double exp(double x);
-double log(double x);
-double log2(double x);
-double log10(double x);
-double sin(double x);
-double cos(double x);
-double tan(double x);
-double asin(double x);
+typedef float float_t;
+typedef double double_t;
 double acos(double x);
+double asin(double x);
 double atan(double x);
-double atan2(double y, double x);
-double sinh(double x);
+double cos(double x);
+double sin(double x);
+double tan(double x);
+double acosh(double x);
+double asinh(double x);
+double atanh(double x);
 double cosh(double x);
+double sinh(double x);
 double tanh(double x);
+double exp(double x);
+double exp2(double x);
+double expm1(double x);
+double log(double x);
+double log10(double x);
+double log1p(double x);
+double log2(double x);
+double logb(double x);
+double cbrt(double x);
+double fabs(double x);
+double sqrt(double x);
+double erf(double x);
+double erfc(double x);
+double lgamma(double x);
+double tgamma(double x);
+double ceil(double x);
+double floor(double x);
+double nearbyint(double x);
+double rint(double x);
+double round(double x);
+double trunc(double x);
+double atan2(double x, double y);
+double hypot(double x, double y);
+double pow(double x, double y);
+double fmod(double x, double y);
+double remainder(double x, double y);
 double copysign(double x, double y);
+double nextafter(double x, double y);
+double fdim(double x, double y);
+double fmax(double x, double y);
+double fmin(double x, double y);
+double fma(double x, double y, double z);
 double frexp(double x, int *exp);
 double ldexp(double x, int exp);
 double modf(double x, double *iptr);
-float sqrtf(float x);
-float fabsf(float x);
-float floorf(float x);
-float ceilf(float x);
-float roundf(float x);
-float fmodf(float x, float y);
-float powf(float x, float y);
-float sinf(float x);
+double scalbn(double x, int n);
+double scalbln(double x, long n);
+int ilogb(double x);
+long lrint(double x);
+long long llrint(double x);
+long lround(double x);
+long long llround(double x);
+double remquo(double x, double y, int *quo);
+double nan(const char *tag);
+float acosf(float x);
+float asinf(float x);
+float atanf(float x);
 float cosf(float x);
+float sinf(float x);
 float tanf(float x);
+float acoshf(float x);
+float asinhf(float x);
+float atanhf(float x);
+float coshf(float x);
+float sinhf(float x);
+float tanhf(float x);
+float expf(float x);
+float exp2f(float x);
+float expm1f(float x);
+float logf(float x);
+float log10f(float x);
+float log1pf(float x);
+float log2f(float x);
+float logbf(float x);
+float cbrtf(float x);
+float fabsf(float x);
+float sqrtf(float x);
+float erff(float x);
+float erfcf(float x);
+float lgammaf(float x);
+float tgammaf(float x);
+float ceilf(float x);
+float floorf(float x);
+float nearbyintf(float x);
+float rintf(float x);
+float roundf(float x);
+float truncf(float x);
+float atan2f(float x, float y);
+float hypotf(float x, float y);
+float powf(float x, float y);
+float fmodf(float x, float y);
+float remainderf(float x, float y);
 float copysignf(float x, float y);
+float nextafterf(float x, float y);
+float fdimf(float x, float y);
+float fmaxf(float x, float y);
+float fminf(float x, float y);
+float fmaf(float x, float y, float z);
+float frexpf(float x, int *exp);
+float ldexpf(float x, int exp);
+float modff(float x, float *iptr);
+float scalbnf(float x, int n);
+float scalblnf(float x, long n);
+int ilogbf(float x);
+long lrintf(float x);
+long long llrintf(float x);
+long lroundf(float x);
+long long llroundf(float x);
+float remquof(float x, float y, int *quo);
+float nanf(const char *tag);
+long double acosl(long double x);
+long double asinl(long double x);
+long double atanl(long double x);
+long double cosl(long double x);
+long double sinl(long double x);
+long double tanl(long double x);
+long double acoshl(long double x);
+long double asinhl(long double x);
+long double atanhl(long double x);
+long double coshl(long double x);
+long double sinhl(long double x);
+long double tanhl(long double x);
+long double expl(long double x);
+long double exp2l(long double x);
+long double expm1l(long double x);
+long double logl(long double x);
+long double log10l(long double x);
+long double log1pl(long double x);
+long double log2l(long double x);
+long double logbl(long double x);
+long double cbrtl(long double x);
+long double fabsl(long double x);
+long double sqrtl(long double x);
+long double erfl(long double x);
+long double erfcl(long double x);
+long double lgammal(long double x);
+long double tgammal(long double x);
+long double ceill(long double x);
+long double floorl(long double x);
+long double nearbyintl(long double x);
+long double rintl(long double x);
+long double roundl(long double x);
+long double truncl(long double x);
+long double atan2l(long double x, long double y);
+long double hypotl(long double x, long double y);
+long double powl(long double x, long double y);
+long double fmodl(long double x, long double y);
+long double remainderl(long double x, long double y);
+long double copysignl(long double x, long double y);
+long double nextafterl(long double x, long double y);
+long double fdiml(long double x, long double y);
+long double fmaxl(long double x, long double y);
+long double fminl(long double x, long double y);
+long double fmal(long double x, long double y, long double z);
+long double frexpl(long double x, int *exp);
+long double ldexpl(long double x, int exp);
+long double modfl(long double x, long double *iptr);
+long double scalbnl(long double x, int n);
+long double scalblnl(long double x, long n);
+int ilogbl(long double x);
+long lrintl(long double x);
+long long llrintl(long double x);
+long lroundl(long double x);
+long long llroundl(long double x);
+long double remquol(long double x, long double y, int *quo);
+long double nanl(const char *tag);
 #define HUGE_VAL  __builtin_huge_val()
 #define HUGE_VALF __builtin_huge_valf()
+#define HUGE_VALL __builtin_huge_vall()
 #define NAN       __builtin_nanf("")
 #define INFINITY  __builtin_inff()
-#define M_PI      3.14159265358979323846
-#define M_E       2.71828182845904523536
+/* The numbers are glibc's and picolibc's, which agree. */
+#define FP_NAN       0
+#define FP_INFINITE  1
+#define FP_ZERO      2
+#define FP_SUBNORMAL 3
+#define FP_NORMAL    4
+#define FP_ILOGB0    (-2147483647)
+#define FP_ILOGBNAN  2147483647
+#define FP_FAST_FMA  1
+#define FP_FAST_FMAF 1
+#define MATH_ERRNO     1
+#define MATH_ERREXCEPT 2
+#define math_errhandling (MATH_ERRNO | MATH_ERREXCEPT)
+#define fpclassify(x) __builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, x)
+#define isfinite(x)   __builtin_isfinite(x)
+#define isinf(x)      __builtin_isinf_sign(x)
+#define isnan(x)      __builtin_isnan(x)
+#define isnormal(x)   __builtin_isnormal(x)
+#define signbit(x)    __builtin_signbit(x)
+#define isgreater(x, y)      __builtin_isgreater(x, y)
+#define isgreaterequal(x, y) __builtin_isgreaterequal(x, y)
+#define isless(x, y)         __builtin_isless(x, y)
+#define islessequal(x, y)    __builtin_islessequal(x, y)
+#define islessgreater(x, y)  __builtin_islessgreater(x, y)
+#define isunordered(x, y)    __builtin_isunordered(x, y)
+#define M_E        2.71828182845904523536
+#define M_LOG2E    1.44269504088896340736
+#define M_LOG10E   0.434294481903251827651
+#define M_LN2      0.693147180559945309417
+#define M_LN10     2.30258509299404568402
+#define M_PI       3.14159265358979323846
+#define M_PI_2     1.57079632679489661923
+#define M_PI_4     0.785398163397448309616
+#define M_1_PI     0.318309886183790671538
+#define M_2_PI     0.636619772367581343076
+#define M_2_SQRTPI 1.12837916709551257390
+#define M_SQRT2    1.41421356237309504880
+#define M_SQRT1_2  0.707106781186547524401
 #endif
 `,
 	"time.h": `
@@ -703,6 +1374,10 @@ int nanosleep(const struct timespec *req, struct timespec *rem);
 size_t strftime(char *s, size_t max, const char *fmt, const struct tm *tm);
 #define CLOCK_REALTIME  0
 #define CLOCK_MONOTONIC 1
+#define NULL 0
+#define CLOCKS_PER_SEC 1000000L
+char *asctime(const struct tm *tm);
+char *ctime(const time_t *t);
 #endif
 `,
 	"sys/mman.h": `
@@ -740,6 +1415,8 @@ int iscntrl(int c);
 int isxdigit(int c);
 int toupper(int c);
 int tolower(int c);
+int isblank(int c);
+int isgraph(int c);
 #endif
 `,
 	"stdnoreturn.h": `
@@ -767,9 +1444,21 @@ struct sigaction {
 #define SIG_DFL ((sighandler_t)0)
 #define SIG_IGN ((sighandler_t)1)
 #define SIG_ERR ((sighandler_t)-1)
-#define SIGINT    2
-#define SIGTERM  15
-#define SIGPIPE  13
+#define SIGHUP   1
+#define SIGINT   2
+#define SIGQUIT  3
+#define SIGILL   4
+#define SIGTRAP  5
+#define SIGABRT  6
+#define SIGBUS   7
+#define SIGFPE   8
+#define SIGKILL  9
+#define SIGUSR1 10
+#define SIGSEGV 11
+#define SIGUSR2 12
+#define SIGPIPE 13
+#define SIGALRM 14
+#define SIGTERM 15
 #define SA_SIGINFO 4
 int sigaction(int signum, const struct sigaction *act, struct sigaction *oldact);
 int sigemptyset(sigset_t *set);
@@ -994,16 +1683,16 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __UINT32_TYPE__         unsigned int
 #define __UINT64_TYPE__         long unsigned int
 #define __INT_FAST8_TYPE__      signed char
-#define __INT_FAST16_TYPE__     short
-#define __INT_FAST32_TYPE__     int
+#define __INT_FAST16_TYPE__     long int
+#define __INT_FAST32_TYPE__     long int
 #define __INT_FAST64_TYPE__     long int
 #define __INT_LEAST8_TYPE__     signed char
 #define __INT_LEAST16_TYPE__    short
 #define __INT_LEAST32_TYPE__    int
 #define __INT_LEAST64_TYPE__    long int
 #define __UINT_FAST8_TYPE__     unsigned char
-#define __UINT_FAST16_TYPE__    unsigned short
-#define __UINT_FAST32_TYPE__    unsigned int
+#define __UINT_FAST16_TYPE__    long unsigned int
+#define __UINT_FAST32_TYPE__    long unsigned int
 #define __UINT_FAST64_TYPE__    long unsigned int
 #define __UINT_LEAST8_TYPE__    unsigned char
 #define __UINT_LEAST16_TYPE__   unsigned short
@@ -1029,6 +1718,9 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __LONG_LONG_MAX__       9223372036854775807LL
 #define __WCHAR_MAX__           4294967295U
 #define __WINT_MAX__            4294967295U
+#define __WINT_MIN__            0U
+#define __WCHAR_MIN__           0U
+#define __SIG_ATOMIC_MIN__      (-__SIG_ATOMIC_MAX__ - 1)
 #define __SIZE_MAX__            18446744073709551615UL
 #define __PTRDIFF_MAX__         9223372036854775807L
 #define __INTMAX_MAX__          9223372036854775807L
@@ -1044,16 +1736,16 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __UINT32_MAX__          4294967295U
 #define __UINT64_MAX__          18446744073709551615UL
 #define __INT_FAST8_MAX__       127
-#define __INT_FAST16_MAX__      32767
-#define __INT_FAST32_MAX__      2147483647
+#define __INT_FAST16_MAX__      9223372036854775807L
+#define __INT_FAST32_MAX__      9223372036854775807L
 #define __INT_FAST64_MAX__      9223372036854775807L
 #define __INT_LEAST8_MAX__      127
 #define __INT_LEAST16_MAX__     32767
 #define __INT_LEAST32_MAX__     2147483647
 #define __INT_LEAST64_MAX__     9223372036854775807L
 #define __UINT_FAST8_MAX__      255
-#define __UINT_FAST16_MAX__     65535
-#define __UINT_FAST32_MAX__     4294967295U
+#define __UINT_FAST16_MAX__     18446744073709551615UL
+#define __UINT_FAST32_MAX__     18446744073709551615UL
 #define __UINT_FAST64_MAX__     18446744073709551615UL
 #define __UINT_LEAST8_MAX__     255
 #define __UINT_LEAST16_MAX__    65535
@@ -1074,8 +1766,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __INTPTR_WIDTH__        64
 #define __UINTPTR_WIDTH__       64
 #define __INT_FAST8_WIDTH__     8
-#define __INT_FAST16_WIDTH__    16
-#define __INT_FAST32_WIDTH__    32
+#define __INT_FAST16_WIDTH__    64
+#define __INT_FAST32_WIDTH__    64
 #define __INT_FAST64_WIDTH__    64
 #define __INT_LEAST8_WIDTH__    8
 #define __INT_LEAST16_WIDTH__   16
