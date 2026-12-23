@@ -86,7 +86,7 @@ package main
 %type <declrs> member_declarator_list
 %type <label>  asm_label
 %type <flag>   asm_qualifiers
-%type <group>  init_declarator_list
+%type <group>  init_declarator_list untyped_declarator_list
 %type <fhead>  function_head
 
 // Resolve dangling-else: ELSE binds to the nearest IF.
@@ -120,6 +120,8 @@ external_declaration
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $3))) }
 	| function_head old_declarations old_end compound_stmt
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $4))) }
+	| untyped_declarator_list ';'
+		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs($1.nodes)) }
 	| asm_template ')' ';'     { $$ = nil }
 	| ';'                      { $$ = nil }
 	;
@@ -127,6 +129,16 @@ external_declaration
 function_head
 	: declaration_specifiers declarator type_attributes %prec BELOW_ATTR
 		{ $2.attrs = $3; $$ = yylex.(*lexer).oldFunctionHead($1, $2) }
+	| declarator type_attributes %prec BELOW_ATTR
+		{ $1.attrs = $2; $$ = yylex.(*lexer).oldFunctionHead(yylex.(*lexer).noSpecifiers($1, true), $1) }
+	;
+
+/* Without declaration specifiers, which only file scope allows: an int. */
+untyped_declarator_list
+	: init_declarator
+		{ $$ = yylex.(*lexer).declare(&declGroup{spec: yylex.(*lexer).noSpecifiers($1, false)}, $1) }
+	| untyped_declarator_list ',' init_declarator
+		{ $$ = yylex.(*lexer).declare($1, $3) }
 	;
 
 /* ── Old-style definitions (C11 6.9.1p6): see oldc.go ── */

@@ -29,6 +29,47 @@ func (l *lexer) removedInC99(msg string) {
 	}
 }
 
+// implicitInt reports declaration specifiers without a type specifier, which
+// mean int in C90 (C90 6.5.2). The parser has read one token past them.
+func (l *lexer) implicitInt() {
+	what := " in declaration"
+	switch l.prevTok {
+	case ID:
+		what += fmt.Sprintf(" of '%s'", l.lastWord())
+	case ')', ',':
+		what = " in type name"
+	}
+	l.removedInC99("type defaults to 'int'" + what)
+}
+
+// lastWord returns the identifier that the lexer read last.
+func (l *lexer) lastWord() string {
+	start := l.pos
+	for start > 0 && (isLetter(l.src[start-1]) || isDigit(l.src[start-1])) {
+		start--
+	}
+	return l.src[start:l.pos]
+}
+
+// noSpecifiers returns the specifiers of the declaration of d, which has none:
+// those of an int. isDef: it is a function definition.
+func (l *lexer) noSpecifiers(d *Declarator, isDef bool) *DeclSpec {
+	l.at(d.pos, func() {
+		if isDef && len(d.derivs) == 0 {
+			// Not the start of a function definition: the name was meant as a type.
+			l.Error(fmt.Sprintf("unknown type name '%s'", d.Name))
+			return
+		}
+		if isDef {
+			l.removedInC99("return type defaults to 'int'")
+			return
+		}
+		l.pedantic("data definition has no type or storage class")
+		l.removedInC99(fmt.Sprintf("type defaults to 'int' in declaration of '%s'", d.Name))
+	})
+	return &DeclSpec{BaseType: leafCType(TypeInt)}
+}
+
 // oldState is what the lexer knows about old-style function definitions.
 type oldState struct {
 	cur  *oldFunction        // the function definition whose body has not begun
@@ -140,6 +181,7 @@ func (l *lexer) at(pos srcPos, report func()) {
 // over like that of a parameter list.
 func (l *lexer) beginOldDecl() {
 	o, t := l.old.cur, &l.scope
+	l.top().inDecl = true // if the function has no specifiers, the lexer has seen no declaration yet
 	if o.scope == nil {
 		l.beginProto()
 		o.scope = t.protos[len(t.protos)-1]

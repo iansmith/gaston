@@ -166,7 +166,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 	case ds.nNamed == 1:
 		ds.BaseType = ds.named
 	case len(ds.keywords) == 0:
-		l.Error("declaration has no type")
+		l.implicitInt()
 		ds.BaseType = leafCType(TypeInt)
 	default:
 		ct := arithmeticType(ds.keywords)

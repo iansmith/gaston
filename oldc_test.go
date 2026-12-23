@@ -22,6 +22,7 @@ var oldCPrograms = []string{
 	"knr_proto",
 	"knr_main",
 	"noproto_call",
+	"implicit_int",
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -316,5 +317,87 @@ func TestOldStyleDefinitions(t *testing.T) {
 		{"int f(); int f(int, ...);", "EEEEE", "conflicting types for 'f'"},
 		{"int f(); int f(float);", "EEEEE", "conflicting types for 'f'"},
 		{"int f(); int f(char);", "EEEEE", "conflicting types for 'f'"},
+	})
+}
+
+// TestImplicitInt: a declaration without a type specifier declares an int.
+// From C99 on gcc warns, and rejects it with -pedantic-errors.
+func TestImplicitInt(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		// specifiers without a type
+		{"static x;", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
+		{"const y = 1;", "ww.E.", "type defaults to 'int' in declaration of 'y'"},
+		{"extern x; volatile y; const *p; const a[2] = {1, 2};", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
+		{"static x, *y, z[2];", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
+		{"static f(), g();", "ww.E.", "type defaults to 'int' in declaration of 'f'"},
+		{"extern f(); static g() { return f(); } inline h() { return 1; }", "ww.E.", "type defaults to 'int'"},
+		{"static inline f(void) { return 0; }", "ww.E.", "type defaults to 'int' in declaration of 'f'"},
+		{"typedef T; typedef *P; T v; P q;", "ww.E.", "type defaults to 'int' in declaration of 'T'"},
+		{"void g(void) { register i; i = 0; }", "ww.E.", "type defaults to 'int' in declaration of 'i'"},
+		{"void g(void) { auto i; i = 0; }", "ww.E.", "type defaults to 'int' in declaration of 'i'"},
+		{"void g(void) { static x; extern y; const z = 1; volatile w; x = y = w = z; }", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
+		{"void g(void) { const *p; const a[2] = {1, 2}; p = a; }", "ww.E.", "type defaults to 'int' in declaration"},
+		{"int g(const a) { return a; }", "ww.E.", "type defaults to 'int' in declaration of 'a'"},
+		{"void g(register a) { }", "ww.E.", "type defaults to 'int' in declaration of 'a'"},
+		{"int g(const *p, volatile a[]) { return *p + a[0]; }", "ww.E.", "type defaults to 'int' in declaration"},
+		{"void g(const);", "ww.E.", "type defaults to 'int' in type name"},
+		{"void g(const, volatile *);", "ww.E.", "type defaults to 'int' in type name"},
+		{"int g(void) { return sizeof(const); }", "ww.E.", "type defaults to 'int' in type name"},
+		{"int g(void) { return sizeof(const *) + sizeof(volatile[3]); }", "ww.E.", "type defaults to 'int'"},
+		{"int g(void) { return (unsigned)1 + (const)2; }", "ww.E.", "type defaults to 'int' in type name"},
+		{"struct s { const m; volatile *n; const : 3; };", "ww.E.", "type defaults to 'int' in declaration of 'm'"},
+		{"union u { const m; };", "ww.E.", "type defaults to 'int' in declaration of 'm'"},
+		// a type specifier is there
+		{"unsigned x; long y; short z; signed w;", ".....", ""},
+		{"long const x; const long y;", ".....", ""},
+		{"enum e { A }; const enum e x;", ".....", ""},
+
+		// function definitions without specifiers
+		{"f() { return 0; }", "ww.E.", "return type defaults to 'int'"},
+		{"main() { return 0; }", "ww.E.", "return type defaults to 'int'"},
+		{"f(void) { return 1; } int g(void) { return f(); }", "ww.E.", "return type defaults to 'int'"},
+		{"f(int a, long b) { return a; }", "ww.E.", "return type defaults to 'int'"},
+		{"*f(a) int *a; { return a; }", "ww.E.", "return type defaults to 'int'"},
+		{"(f)(a) int a; { return a; }", "ww.E.", "return type defaults to 'int'"},
+		{"(*f(a))() char a; { return 0; }", "ww.E.", "return type defaults to 'int'"},
+		{"f(a, b) { return a + b; }", "ww.E.", "return type defaults to 'int'"},
+		{"f(a) char a; { return a; }", "ww.E.", "return type defaults to 'int'"},
+		{"f(a, b) int a, b; { return a; } g() { return f(1, 2); }", "ww.E.", "return type defaults to 'int'"},
+		{"main(argc, argv) char **argv; { return argc; }", "ww.E.", "return type defaults to 'int'"},
+		{"static f() { return 1; } f();", "wwwEE", "type defaults to 'int' in declaration of 'f'"},
+		// a name where a type must stand is not a declarator without specifiers
+		{"size_t x;", "EEEEE", "unknown type name 'size_t'"},
+		{"foo_t *g(void);", "EEEEE", "unknown type name 'foo_t'"},
+		{"int f(void) { return 0; } x y;", "EEEEE", "unknown type name 'x'"},
+		{"f() { return 1; } static f();", "EEEEE", "static declaration of 'f' follows non-static declaration"},
+
+		// declarations without specifiers, which only file scope has
+		{"x;", "wwwEE", "data definition has no type or storage class"},
+		{"f();", "wwwEE", "data definition has no type or storage class"},
+		{"(*fp)();", "wwwEE", "data definition has no type or storage class"},
+		{"extern x; *p; a[3];", "wwwEE", "type defaults to 'int' in declaration of 'x'"},
+		{"x = 1; y[2] = {1, 2}; *p = &x;", "wwwEE", "data definition has no type or storage class"},
+		{"x, y; f(), *g();", "wwwEE", "data definition has no type or storage class"},
+		{"x[] = {1, 2, 3}; (*fp)() = 0; f(), g(a) int a; { return a; }", "EEEEE", ""},
+		{"f(a, b);", "wwwEE", "parameter names (without types) in function declaration"},
+		{"x; x; int x;", "wwwEE", "data definition has no type or storage class"},
+		{"int x; x; x = 3;", "wwwEE", "data definition has no type or storage class"},
+		{"extern x; int x = 2; x;", "wwwEE", "type defaults to 'int' in declaration of 'x'"},
+		{"f(); int f(void);", "wwwEE", "data definition has no type or storage class"},
+		{"x; long x;", "EEEEE", "conflicting types for 'x'"},
+		{"f(); long f(void);", "EEEEE", "conflicting types for 'f'"},
+		{"x = 1; x = 2;", "EEEEE", "redeclaration of global 'x'"},
+		{"void g(void) { x; }", "EEEEE", "undefined variable 'x'"},
+		{"struct s { m; };", "EEEEE", "syntax error"},
+
+		// storage classes keep their constraints
+		{"auto x;", "EEEEE", "file-scope declaration of 'x' specifies 'auto'"},
+		{"register x;", "EEEEE", "file-scope declaration of 'x' specifies 'register'"},
+		{"void g(auto a) { }", "EEEEE", "storage class specified for a parameter"},
+		{"int g(void) { return (static)2; }", "EEEEE", "storage class specified in a type name"},
+		{"int g(void) { return sizeof(register); }", "EEEEE", "storage class specified in a type name"},
+		{"struct s { register x; };", "EEEEE", "storage class specified for a member"},
+		{"int g(void) { static f(); return f(); }", "EEEEE", "invalid storage class for function 'f'"},
+		{"void g(void) { register i; int *p = &i; }", "EEEEE", "address of register variable 'i'"},
 	})
 }
