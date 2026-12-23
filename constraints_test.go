@@ -1,0 +1,186 @@
+package main
+
+import "testing"
+
+// constraints_test.go: constraint violations that gaston used to accept. Each
+// test is a table for checkSeverities, which GASTON_CHECK_GCC=1 compares with
+// gcc; the declarations of compatDecls are in scope.
+
+// TestArraySizeIsInteger: C11 6.7.6.2p1.
+func TestArraySizeIsInteger(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int x[i]; int y[(char)i]; int z[i][i + 1]; typedef int T[i]; T w; l = sizeof(int[i]) + sizeof x;", false},
+		{always, "int x[1.5];", false},
+		{always, "int x[d];", false},
+		{always, "int x[ip];", false},
+		{always, "int x[2][d];", false},
+		{always, "typedef int T[d];", false},
+		{always, "l = sizeof(int[d]);", false},
+		{always, "int x[1.5];", true},
+	})
+}
+
+// TestSizeofBitField: C11 6.5.3.4p1.
+func TestSizeofBitField(t *testing.T) {
+	const bits = "struct { int a : 3, b; } x, *p = &x; "
+	checkSeverities(t, []sevTest{
+		{ok, bits + "l = sizeof x.b + sizeof(p->a + 1) + sizeof(0, p->a) + sizeof(+x.a) + sizeof(x.a = 1) + __alignof__(x.b);", false},
+		{always, bits + "l = sizeof x.a;", false},
+		{always, bits + "l = sizeof(p->a);", false},
+		{always, bits + "l = __alignof__(x.a);", false},
+	})
+}
+
+// TestMemberOperators: C11 6.5.2.3p1-2.
+func TestMemberOperators(t *testing.T) {
+	const decls = "struct s x, y[2], g(void), *h(void); "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "i = x.a + sp->a + y->a + y[1].a + g().a + h()->a + (*h()).a + (&x)->a + (*sp).a;", false},
+		{always, decls + "i = sp.a;", false},
+		{always, decls + "i = x->a;", false},
+		{always, decls + "i = y.a;", false},
+		{always, decls + "i = g()->a;", false},
+		{always, decls + "i = h().a;", false},
+		{always, decls + "i = i.a;", false},
+		{always, decls + "i = i->a;", false},
+		{always, decls + "i = ipp->a;", false},
+	})
+}
+
+// TestCastTypes: a cast names a scalar type or void (C11 6.5.4p2).
+func TestCastTypes(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "(void)i; i = (int)l; ip = (int *)a3; fp = (F *)f0; ap3 = (A3 *)ip; i = ((F *)f0)(1); (void)(I)d;", false},
+		{always, "(int[3])ip;", false},
+		{always, "(A3)a3;", false},
+		{always, "(int[])ip;", false},
+		{always, "(int(void))f0;", false},
+		{always, "(F)f1;", false},
+	})
+}
+
+// TestStorageClasses: C11 6.7.1p2, 6.7.5p3, 6.8.5p3, 6.9p2, 6.9.1p4.
+func TestStorageClasses(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "register int x = 1; auto int y = 2; static int z; extern int w; typedef int T; extern int g(void); int h(void);", false},
+		{ok, "for (register int k = 0; k < 2; k++) { static int n; n++; } for (auto int k = 0, m = 1; k < m; k++) ;", false},
+		{ok, "_Alignas(8) auto int x; _Alignas(8) static int y;", false},
+		{ok, "int g(register int x); extern int y = 1; static int h(void); extern int h(void); static inline int k(void) { return 0; }", true},
+		{always, "static extern int x;", true},
+		{always, "typedef static int x;", true},
+		{always, "static static int x;", true},
+		{always, "typedef register int T;", false},
+		{always, "register static int x;", false},
+		{always, "register int x;", true},
+		{always, "auto int x;", true},
+		{always, "register int g(void);", true},
+		{always, "register int g(void) { return 0; }", true},
+		{ifPedantic, "auto int g(void) { return 0; }", true},
+		{always, "static int g(void);", false},
+		{always, "register int g(void);", false},
+		{always, "auto int g(void);", false},
+		{always, "extern int x = 1;", false},
+		{always, "_Alignas(8) register int x;", false},
+		{always, "for (static int k = 0;;) ;", false},
+		{always, "for (extern int k;;) ;", false},
+		{always, "for (int g(void);;) ;", false},
+		{always, "for (typedef int T;;) ;", false},
+		{always, "int g(auto int x);", true},
+		{always, "int g(static int x);", true},
+		{always, "struct r { register int a; };", true},
+		{always, "struct r { auto int a; };", true},
+		{always, "i = sizeof(register int);", false},
+		{ifPedantic, "inline int x;", true},
+		{ifPedantic, "inline int x;", false},
+		{ifPedantic, "typedef inline int T;", true},
+	})
+}
+
+// TestRegisterAddress: a register variable has no address (C11 6.5.3.2p1).
+func TestRegisterAddress(t *testing.T) {
+	const decls = "register int x = 1, y[3], *q = &i; register struct { int a, b[2]; } r, *rp = 0; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "ip = &*q; ip = &q[1]; ip = &rp->a; ip = &rp->b[1]; r.a = x; i = sizeof y + sizeof r; { int x; ip = &x; }", false},
+		{ok, "int g(register int *p) { return &*p == &p[1]; }", true},
+		{always, decls + "ip = &x;", false},
+		{always, decls + "ipp = &q;", false},
+		{always, decls + "ip = &y[1];", false},
+		{always, decls + "ip = &r.a;", false},
+		{always, decls + "ip = &r.b[1];", false},
+		{always, decls + "{ register int z; { int x; } ip = &z; }", false},
+		{always, "int g(register int p) { return &p != 0; }", true},
+	})
+}
+
+// TestTagKinds: a tag names one kind of type in its scope, and an enum is
+// defined once (C11 6.7.2.3p1-3).
+func TestTagKinds(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "enum k { K }; enum k x; enum k *g(enum k); struct r { struct r *next; union w { int a; } w; } y; union w z;", true},
+		{ok, "void g(void) { union s { int b; } x; enum t { T }; { struct e { int a; } y; } struct u; struct u *p; }", true},
+		{ok, "struct r; struct r; struct r { int a; }; struct r; typedef struct r R; R x; struct r y;", true},
+		{always, "union s x;", true},
+		{always, "enum s { S };", true},
+		{always, "struct e { int a; };", true},
+		{always, "struct e *p;", true},
+		{always, "union r; struct r { int a; };", true},
+		{always, "struct r; union r *p;", true},
+		{always, "struct r *p; union r { int a; };", true},
+		{always, "typedef struct r R; typedef union r U;", true},
+		{always, "void g(struct r *p); struct r { int a; }; enum r x;", true},
+		{always, "struct r { struct q *q; }; struct q { int a; }; union q *p;", true},
+		{always, "struct r { enum k { K } k; }; struct k z;", true},
+		{always, "union s x;", false},
+		{always, "struct e { int b; } x; enum e y;", false},
+		{always, "i = sizeof(struct r { int a; }) + sizeof(union r { int b; });", false},
+		{always, "enum k { K }; enum k { L };", true},
+		{always, "i = sizeof(enum k { K }) + sizeof(enum k { L });", false},
+	})
+}
+
+// TestGenericAssociations: the types of a generic selection are complete
+// object types, no two of them compatible, and one of them or "default"
+// matches (C11 6.5.1.1p2).
+func TestGenericAssociations(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "i = _Generic(i, int: 1, const int: 2, long: 3, long long: 4, unsigned: 5, char: 6, signed char: 7, unsigned char: 8);", false},
+		{ok, "i = _Generic(ip, int *: 1, const int *: 2, int *const: 3, void *: 4, int (*)[3]: 5, int (*)(int): 6, default: 7);", false},
+		{ok, "i = _Generic(sp, struct s *: 1, struct t *: 2, union u *: 3) + _Generic(e, enum e: 1, enum e2: 2, int: 3);", false},
+		{ok, "i = _Generic(a3, int *: 1) + _Generic(f1, int (*)(int): 1) + _Generic(ci, int: 1) + _Generic(\"a\", char *: 1);", false},
+		{always, "i = _Generic(i, int: 1, int: 2);", false},
+		{always, "i = _Generic(i, int: 1, I: 2);", false},
+		{always, "i = _Generic(i, long: 1, int: 2, long: 3);", false},
+		{always, "i = _Generic(e, unsigned: 1, enum e: 2);", false},
+		{always, "i = _Generic(ip, int *: 1, I *: 2);", false},
+		{always, "i = _Generic(ap3, int (*)[3]: 1, int (*)[]: 2);", false},
+		{always, "i = _Generic(fp, int (*)(int): 1, F *: 2);", false},
+		{always, "i = _Generic(i, default: 1, default: 2);", false},
+		{always, "i = _Generic(i, int: 1, void: 2);", false},
+		{always, "i = _Generic(i, int: 1, struct undefined: 2);", false},
+		{always, "i = _Generic(i, int: 1, int[]: 2);", false},
+		{always, "i = _Generic(i, int: 1, int(void): 2);", false},
+		{always, "i = _Generic(i, int: 1, F: 2);", false},
+		{always, "i = _Generic(i, int: 1, int[i]: 2);", false},
+		{always, "i = _Generic(i, long: 1, char: 2);", false},
+		{always, "i = _Generic(ci, const int: 1);", false},
+		{always, "i = _Generic(a3, int[3]: 1);", false},
+		{always, "i = _Generic(lp, int *: 1, long long *: 2);", false},
+		{always, "i = _Generic(sp, struct t *: 1, union u *: 2);", false},
+	})
+}
+
+// TestIntegerSuffixes: C11 6.4.4.1p1.
+func TestIntegerSuffixes(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "ll = 1ull + 1llu + 1LLU + 1uLL + 1Ull + 1LLu + 1lu + 1UL + 1Lu + 1uL + 1u + 1U + 1l + 1L + 1ll + 1LL + 0x1Fll + 017u;", false},
+		{always, "ll = 1lul;", false},
+		{always, "ll = 1lL;", false},
+		{always, "ll = 1Ll;", false},
+		{always, "ll = 1uu;", false},
+		{always, "ll = 1llul;", false},
+		{always, "ll = 1lll;", false},
+		{always, "ll = 1ulu;", false},
+		{always, "ll = 1uLl;", false},
+		{always, "ll = 0x1lLu;", false},
+	})
+}

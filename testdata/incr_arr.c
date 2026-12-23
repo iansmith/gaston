@@ -21,7 +21,7 @@ void main(void) {
     output(arr[1]);  /* 21 */
 
     /* increment through pointer deref: ++*p */
-    p = &arr;
+    p = arr;
     p++;
     p++;              /* p now points to arr[2] */
     i = ++*p;

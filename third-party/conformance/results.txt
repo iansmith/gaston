@@ -216,7 +216,7 @@ c-testsuite/00215 PASS
 c-testsuite/00216 COMPILE-FAIL
 c-testsuite/00217 PASS
 c-testsuite/00218 PASS
-c-testsuite/00219 COMPILE-FAIL
+c-testsuite/00219 PASS
 c-testsuite/00220 PASS
 gcc-torture/20000112-1 COMPILE-FAIL
 gcc-torture/20000113-1 COMPILE-FAIL
@@ -1954,7 +1954,7 @@ tinycc/125_atomic_misc SKIP-REF
 tinycc/126_bound_global PASS
 tinycc/127_asm_goto SKIP-REF
 tinycc/128_run_atexit SKIP-REF
-tinycc/129_scopes WRONG-OUTPUT
+tinycc/129_scopes PASS
 tinycc/12_hashdefine PASS
 tinycc/130_large_argument PASS
 tinycc/131_return_struct_in_reg PASS

@@ -47,7 +47,7 @@ package main
 %token ALIGNOF GENERIC
 %token STATIC_ASSERT
 %token ASM_KW
-%token INLINE_KW
+%token INLINE_KW REGISTER AUTO
 %token <sval> TYPENAME
 
 // Multi-character operators
@@ -66,7 +66,7 @@ package main
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
 %type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc
 %type <node>  init_entry assign_expr initializer designator
-%type <node>  statement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement label return_stmt break_stmt continue_stmt goto_stmt
+%type <node>  statement substatement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
 %type <node>  expression comma_expr primary_expr unary_expr cast_expr term additive_expression shift_expression
 %type <node>  relational_expression equality_expression bitand_expression bitxor_expression bitor_expression
@@ -177,9 +177,11 @@ specifier_list
 	;
 
 specifier
-	: TYPEDEF             { $$ = func(ds *DeclSpec) { ds.IsTypedef = true } }
-	| STATIC              { $$ = func(ds *DeclSpec) { ds.IsStatic = true } }
-	| EXTERN              { $$ = func(ds *DeclSpec) { ds.IsExtern = true } }
+	: TYPEDEF             { $$ = storageSpecifier(TYPEDEF) }
+	| STATIC              { $$ = storageSpecifier(STATIC) }
+	| EXTERN              { $$ = storageSpecifier(EXTERN) }
+	| REGISTER            { $$ = storageSpecifier(REGISTER) }
+	| AUTO                { $$ = storageSpecifier(AUTO) }
 	| INLINE_KW           { $$ = func(ds *DeclSpec) { ds.IsInline = true } }
 	| CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
 	| ALIGNAS '(' const_int_expr ')'
@@ -372,7 +374,7 @@ block_item_list
 
 generic_assoc
 	: type_name ':' assign_expr
-		{ $$ = $1.node(KindGenericAssoc); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).assocType($1).node(KindGenericAssoc); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
 	| DEFAULT ':' assign_expr
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGenericAssoc, Name: "default", Children: []*Node{$3}} }
 	;
@@ -511,24 +513,33 @@ expression_stmt
 	;
 
 selection_stmt
-	: IF '(' comma_expr ')' statement %prec LOWER_THAN_ELSE
-		{ $$ = &Node{Pos: $<pos>1, Kind: KindSelection, Children: []*Node{$3, $5}} }
-	| IF '(' comma_expr ')' statement ELSE statement
-		{ $$ = &Node{Pos: $<pos>1, Kind: KindSelection, Children: []*Node{$3, $5, $7}} }
+	: IF '(' comma_expr ')' substatement %prec LOWER_THAN_ELSE
+		{ yylex.(*lexer).endStmt()
+		  $$ = &Node{Pos: $<pos>1, Kind: KindSelection, Children: []*Node{$3, $5}} }
+	| IF '(' comma_expr ')' substatement ELSE substatement
+		{ yylex.(*lexer).endStmt()
+		  $$ = &Node{Pos: $<pos>1, Kind: KindSelection, Children: []*Node{$3, $5, $7}} }
+	;
+
+/* A selection or iteration statement is a block, and so is each of its
+   substatements (C11 6.8.4p3, 6.8.5p5): see endStmt. */
+substatement
+	: statement  { yylex.(*lexer).endStmt(); $$ = $1 }
 	;
 
 iteration_stmt
-	: WHILE '(' comma_expr ')' statement
-		{ $$ = &Node{Pos: $<pos>1, Kind: KindIteration, Children: []*Node{$3, $5}} }
+	: WHILE '(' comma_expr ')' substatement
+		{ yylex.(*lexer).endStmt()
+		  $$ = &Node{Pos: $<pos>1, Kind: KindIteration, Children: []*Node{$3, $5}} }
 	;
 
 for_stmt
-	: FOR '(' opt_expression ';' opt_expression ';' opt_expression ')' statement
-		{ yylex.(*lexer).endFor()
+	: FOR '(' opt_expression ';' opt_expression ';' opt_expression ')' substatement
+		{ yylex.(*lexer).endStmt()
 		  $$ = &Node{Pos: $<pos>1, Kind: KindFor, Children: []*Node{$3, $5, $7, $9}} }
 	/* C99: for (type var = init; cond; post) — variable declared in for-init */
-	| FOR '(' for_declaration opt_expression ';' opt_expression ')' statement
-		{ yylex.(*lexer).endFor()
+	| FOR '(' for_declaration opt_expression ';' opt_expression ')' substatement
+		{ yylex.(*lexer).endStmt()
 		  init := &Node{Pos: $<pos>1, Kind: KindCompound, Children: $3}
 		  $$ = &Node{Pos: $<pos>1, Kind: KindFor, Children: []*Node{init, $4, $6, $8}} }
 	;
@@ -538,13 +549,15 @@ for_declaration
 	;
 
 do_while_stmt
-	: DO statement WHILE '(' comma_expr ')' ';'
-		{ $$ = &Node{Pos: $<pos>1, Kind: KindDoWhile, Children: []*Node{$2, $5}} }
+	: DO substatement WHILE '(' comma_expr ')' ';'
+		{ yylex.(*lexer).endStmt(); yylex.(*lexer).endStmt() // "while (...)" opened two
+		  $$ = &Node{Pos: $<pos>1, Kind: KindDoWhile, Children: []*Node{$2, $5}} }
 	;
 
 switch_stmt
-	: SWITCH '(' comma_expr ')' statement
-		{ $$ = &Node{Pos: $<pos>1, Kind: KindSwitch, Children: []*Node{$3, $5}} }
+	: SWITCH '(' comma_expr ')' substatement
+		{ yylex.(*lexer).endStmt()
+		  $$ = &Node{Pos: $<pos>1, Kind: KindSwitch, Children: []*Node{$3, $5}} }
 	;
 
 goto_stmt
@@ -580,8 +593,8 @@ return_stmt
    "expression" is the assignment-expression (no top-level comma);
    "comma_expr" is the full expression. */
 primary_expr
-	: ID                  { $$ = &Node{Pos: $<pos>1, Kind: KindVar, Name: $1} }
-	| NUM                 { $$ = &Node{Pos: $<pos>1, Kind: KindNum, Val: $1, Type: $<kind>1} }
+	: ID                  { $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
+	| NUM                 { $$ = numNode($1, $<kind>1, $<flag>1); $$.Pos = $<pos>1 }
 	| FNUM                { $$ = &Node{Pos: $<pos>1, Kind: KindFNum, FVal: $1, Type: $<kind>1} }
 	| CHAR_LIT            { $$ = &Node{Pos: $<pos>1, Kind: KindCharLit, Val: $1, Type: TypeInt} }
 	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)); $$.Pos = $<pos>1 }
@@ -641,7 +654,7 @@ unary_expr
 cast_expr
 	: unary_expr          { $$ = $1 }
 	| '(' type_name ')' cast_expr
-		{ $$ = $2.node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$); $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).castType($2).node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$); $$.Pos = $<pos>1 }
 	;
 
 term

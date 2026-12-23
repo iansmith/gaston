@@ -1916,15 +1916,9 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.process(longDoubleMacros(builtinSrc), "<builtin>")
 	pp.process(cStd.macros(), "<builtin>")
 
-	// Apply -D NAME or -D NAME=value defines from the command line.
+	// Apply the -D and -U options of the command line, in their order.
 	for _, d := range extraDefines {
-		var defSrc string
-		if idx := strings.IndexByte(d, '='); idx >= 0 {
-			defSrc = "#define " + d[:idx] + " " + d[idx+1:] + "\n"
-		} else {
-			defSrc = "#define " + d + " 1\n"
-		}
-		pp.process(defSrc, "<cmdline>")
+		pp.process(macroDirective(d), "<cmdline>")
 	}
 
 	return pp

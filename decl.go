@@ -17,6 +17,8 @@ type DeclSpec struct {
 	IsTypedef bool
 	IsStatic  bool
 	IsExtern  bool
+	automatic string // "register" or "auto", if specified
+	nStorage  int    // the number of storage-class specifiers
 	IsInline  bool
 	quals     qualifiers
 	attrs     declAttrs
@@ -147,6 +149,9 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		ds.quals &^= qualRestrict
 	}
 	ds.BaseType = qualified(ds.BaseType, ds.quals)
+	if ds.nStorage > 1 {
+		l.Error("multiple storage classes in declaration specifiers")
+	}
 	return ds
 }
 
@@ -358,7 +363,7 @@ const sizeVarPrefix = "#size."
 func (l *lexer) variableArray(elem *CType, bound *Node) (*CType, *Node) {
 	name := fmt.Sprint(sizeVarPrefix, l.sizeVars)
 	l.sizeVars++
-	count := &Node{Kind: KindCast, Type: TypeUnsignedLong, Children: []*Node{bound}}
+	count := &Node{Kind: KindCast, Op: arraySizeOp, Type: TypeUnsignedLong, Pos: bound.Pos, Children: []*Node{bound}}
 	size := &Node{Kind: KindVarDecl, Type: TypeUnsignedLong, Name: name,
 		Children: []*Node{binNode(bound.Pos, "*", count, ctNode(KindSizeof, elem, ""))}}
 	return &CType{Kind: TypeIntArray, Pointee: elem, Len: -1, SizeVar: name}, size
@@ -401,6 +406,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 
+	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil)
 	if ds.IsTypedef {
 		if d.label != nil {
 			l.Error(fmt.Sprintf("asm label on typedef '%s'", d.Name))
@@ -446,7 +452,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		}
 		n = ctNode(KindVarDecl, ct, d.Name)
 		n.Pos = d.pos
-		n.IsStatic, n.IsExtern = ds.IsStatic, ds.IsExtern
+		n.IsStatic, n.IsExtern, n.IsRegister = ds.IsStatic, ds.IsExtern, ds.automatic == "register"
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
 		}
@@ -523,6 +529,7 @@ type funcHead struct {
 // beginFunction starts a function definition.
 func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	ct, _ := l.declaredType(ds.BaseType, d, inVariable)
+	l.checkDefinitionStorage(ds)
 	if !ct.IsFuncType || len(d.derivs) == 0 || ds.IsTypedef {
 		l.Error(fmt.Sprintf("'%s' is not declared as a function but has a body", d.Name))
 		ct = funcTypeCType(leafCType(TypeInt), nil)
@@ -589,13 +596,13 @@ func (l *lexer) funcNameDecl(name string) *Node {
 
 // param builds the node of a function parameter.
 func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
-	if ds.IsTypedef || ds.IsStatic || ds.IsExtern {
+	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.automatic == "auto" {
 		l.Error("storage class specified for a parameter")
 	}
 	l.noAlignas(ds, "a parameter")
 	ct, sizes := l.declaredType(ds.BaseType, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
-	n.Pos = d.pos
+	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
 	n.Children = sizes // for beginFunction; unused in a prototype
 	return n
 }
@@ -610,7 +617,7 @@ func (l *lexer) emptyDecl(ds *DeclSpec) {
 
 // members builds the nodes of one member declaration.
 func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
-	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.IsInline {
+	if ds.nStorage > 0 || ds.IsInline {
 		l.Error("storage class specified for a member")
 	}
 	if decls == nil {
@@ -725,12 +732,16 @@ func (l *lexer) fieldNames(tag string, f func(string)) {
 	}
 }
 
-// enumerator declares an enumeration constant.
+// enumerator declares an enumeration constant. In a function its uses are
+// replaced by its value as they are read (see nameNode), so that the
+// declaration, whose scope may be a statement, is not passed on.
 func (l *lexer) enumerator(name string, val int) *Node {
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1
 	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}
-	l.pending = append(l.pending, n)
+	if l.atFileScope() {
+		l.pending = append(l.pending, n)
+	}
 	return n
 }
 
@@ -763,7 +774,7 @@ func (l *lexer) endBlock() {
 
 // typeName builds a type name from its parts.
 func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
-	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.IsInline {
+	if ds.nStorage > 0 || ds.IsInline {
 		l.Error("storage class specified in a type name")
 	}
 	l.noAlignas(ds, "a type name")

@@ -41,6 +41,8 @@ func (st *symTable) checkAddressable(n *Node, errs *[]string) {
 		*errs = append(*errs, "lvalue required as unary & operand")
 	case n.Kind == KindFieldAccess && n.BitWidth > 0:
 		*errs = append(*errs, fmt.Sprintf("cannot take the address of bit-field '%s'", n.Name))
+	case st.registerVar(n) != "":
+		*errs = append(*errs, fmt.Sprintf("address of register variable '%s' requested", st.registerVar(n)))
 	}
 }
 
@@ -92,6 +94,30 @@ func checkInteger(n *Node, what string, errs *[]string) {
 	}
 }
 
+// arraySizeOp is the Op of the conversion of the bound of a variable length
+// array to size_t.
+const arraySizeOp = "array size"
+
+// checkNotBitField checks the operand n of sizeof or _Alignof (C11 6.5.3.4p1).
+func checkNotBitField(n *Node, op string, errs *[]string) {
+	if n.Kind == KindFieldAccess && n.BitWidth > 0 {
+		*errs = append(*errs, fmt.Sprintf("'%s' applied to bit-field '%s'", op, n.Name))
+	}
+}
+
+// checkMemberOperand checks that the left operand of the member operator op,
+// "." or "->", whose type is ct, is a structure for "." and a pointer for "->"
+// (C11 6.5.2.3p1-2). That it is or points to a structure is checked later.
+func checkMemberOperand(op string, ct *CType, errs *[]string) {
+	isPtr := isPtrType(decay(ct).Kind)
+	switch {
+	case op == "." && isPtr:
+		*errs = append(*errs, "left operand of '.' is a pointer; '->' is meant")
+	case op == "->" && !isPtr:
+		*errs = append(*errs, "left operand of '->' is not a pointer")
+	}
+}
+
 // typeClass describes a scalar type in a message.
 func typeClass(t TypeKind) string {
 	switch {
@@ -107,6 +133,8 @@ func typeClass(t TypeKind) string {
 func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
 	from := decay(typeOf(n))
 	switch {
+	case to.Kind == TypeIntArray:
+		*errs = append(*errs, "cast specifies an array type")
 	case to.Kind == TypeStruct && (from.Kind != TypeStruct || from.Tag != to.Tag):
 		if sd := st.structDefs[to.Tag]; sd != nil && sd.IsUnion {
 			*errs = append(*errs, "a cast to a union type is not supported")
@@ -116,4 +144,13 @@ func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
 	case isPtrType(to.Kind) && isFPType(from.Kind), isFPType(to.Kind) && isPtrType(from.Kind):
 		*errs = append(*errs, fmt.Sprintf("cast of %s to %s", typeClass(from.Kind), typeClass(to.Kind)))
 	}
+}
+
+// castType checks the type name of a cast, which names a scalar type or void
+// (C11 6.5.4p2). checkCast sees a function type as a pointer to it.
+func (l *lexer) castType(tn *TypeName) *TypeName {
+	if tn.CT.IsFuncType {
+		l.Error("cast specifies a function type")
+	}
+	return tn
 }

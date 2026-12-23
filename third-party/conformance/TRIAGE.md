@@ -9,14 +9,14 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 216 | 1188 | 99 | 1503 | 779 |
+| PASS | 217 | 1188 | 100 | 1505 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 89 | 0 | 89 | 91 |
-| COMPILE-FAIL | 4 | 404 | 23 | 431 | 444 |
+| COMPILE-FAIL | 3 | 404 | 23 | 430 | 444 |
 | LINK-FAIL | 0 | 1 | 1 | 2 | 381 |
 | CRASH | 0 | 6 | 0 | 6 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
-| WRONG-OUTPUT | 0 | 1 | 3 | 4 | 9 |
+| WRONG-OUTPUT | 0 | 1 | 2 | 3 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so

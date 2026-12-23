@@ -206,9 +206,6 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 		}
 	case sameButSign(tp, vp):
 		st.report(errs, ifPedantic, "%s of pointers that differ in signedness", what)
-	case (tp.Kind == TypeIntArray) != (vp.Kind == TypeIntArray) && compatible(unqualified(stripArrays(tp)), unqualified(stripArrays(vp))):
-		// "int a[3], *p = &a;" has the right address.
-		st.report(errs, ifPedantic, "%s of incompatible pointer types: array and element", what)
 	default:
 		st.report(errs, unlessLoose, "%s of incompatible pointer types", what)
 		return
@@ -230,4 +227,49 @@ func sameButSign(a, b *CType) bool {
 	}
 	return isInt(a) && isInt(b) && a.Alt == b.Alt && intBits(a.Kind) == intBits(b.Kind) &&
 		(a.Enum == "" || b.Enum == "")
+}
+
+// checkPointerOperands checks the operands l and r of a comparison, of a
+// subtraction or, with op "?:", the second and third operands of a conditional
+// expression, where at least one of them is a pointer (C11 6.5.6p3, 6.5.8p2,
+// 6.5.9p2, 6.5.15p3).
+func (st *symTable) checkPointerOperands(op string, l, r *Node, errs *[]string) {
+	lt, rt := unqualified(decay(typeOf(l))), unqualified(decay(typeOf(r)))
+	lp, rp := isPtrType(lt.Kind), isPtrType(rt.Kind)
+	equality := op == "==" || op == "!=" || op == "?:"
+	if !lp || !rp {
+		val, other := r, rt
+		if rp {
+			val, other = l, lt
+		}
+		switch {
+		case !isIntegerType(other.Kind) || equality && st.isNullPointerConst(val):
+			// checkOperands and checkValues report what is not an integer.
+		case op == "?:":
+			st.report(errs, unlessLoose, "pointer/integer type mismatch in conditional expression")
+		case op != "-":
+			st.report(errs, ifPedantic, "comparison between pointer and integer")
+		}
+		return
+	}
+	lv, rv := pointeeOf(lt), pointeeOf(rt)
+	if lv == nil || rv == nil || equality && (st.isNullPointerConst(l) || st.isNullPointerConst(r)) {
+		return
+	}
+	isVoid := func(ct *CType) bool { return ct.Kind == TypeVoid && ct.Enum == "" && !ct.IsFuncType }
+	switch {
+	case compatible(unqualified(lv), unqualified(rv)):
+	case op == "-":
+		st.report(errs, always, "invalid operands of -: pointers to incompatible types")
+	case isVoid(lv) || isVoid(rv):
+		if !equality || lv.IsFuncType || rv.IsFuncType {
+			st.report(errs, ifPedantic, "operands of %s are 'void *' and a pointer to another type", op)
+		}
+	case op == "?:":
+		st.report(errs, unlessLoose, "pointer type mismatch in conditional expression")
+	case lv.IsFuncType || rv.IsFuncType || ctypeEq(stripArrays(lv), stripArrays(rv)):
+		st.report(errs, ifPedantic, "comparison of distinct pointer types")
+	default:
+		st.report(errs, always, "comparison of incompatible pointer types")
+	}
 }

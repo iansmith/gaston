@@ -49,6 +49,7 @@ type symEntry struct {
 	isDefined bool // true for a global that a declaration so far has initialized
 	isConst   bool
 	isThread  bool // thread-local: the address is not a constant
+	register  bool // declared "register": it has no address
 	constVal  int
 }
 
@@ -253,7 +254,7 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 	if _, ok := st.locals[n.Name]; ok {
 		// Allow re-declaration in inner blocks (C99 block scope); just update the entry.
 	}
-	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam,
+	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam, register: n.IsRegister,
 		ct: typeOf(n)}
 	st.locals[n.Name] = e
 	return nil
@@ -894,6 +895,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		thenCT, elseCT := decay(typeOf(then)), decay(typeOf(els))
 		switch {
 		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
+			st.checkPointerOperands("?:", then, els, errs)
 			// C11 §6.5.15p6: a null pointer constant takes the type of the
 			// other arm, and void* absorbs any object pointer type.
 			useElse := !isPtrType(thenCT.Kind) || st.isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
@@ -929,18 +931,8 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// determine signed vs unsigned comparison in irgen via Children[0].Type.
 		switch n.Op {
 		case "<", "<=", ">", ">=", "==", "!=":
-			// Pointer comparison type checking.
-			if isPtrType(lt) && isPtrType(rt) {
-				// If either side is a raw function pointer (TypeFuncPtr), we don't
-				// track the full signature, so skip the pointee compatibility check.
-				if lt != TypeFuncPtr && rt != TypeFuncPtr {
-					lPtee, rPtee := stripArrays(lCT.Pointee), stripArrays(rCT.Pointee)
-					isLVoid := lt == TypePtr && ctypeIsVoidPtr(lPtee)
-					isRVoid := rt == TypePtr && ctypeIsVoidPtr(rPtee)
-					if !isLVoid && !isRVoid && !ctypeEq(lPtee, rPtee) {
-						*errs = append(*errs, "comparison of incompatible pointer types")
-					}
-				}
+			if isPtrType(lt) || isPtrType(rt) {
+				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 			}
 			n.Type = TypeInt
 		default:
@@ -953,6 +945,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				return setType(n, rCT)
 			} else if isPtrType(lt) && isPtrType(rt) && n.Op == "-" {
 				st.pointee(n.Children[0], errs)
+				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 				n.Type = TypeLong // ptrdiff_t
 			} else {
 				n.setArithType(binOpType(n.Op, n.Children[0], n.Children[1]))
@@ -974,6 +967,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		checkExpr(n.Children[0], st, errs)
 		base := n.Children[0]
 		baseCT := typeOf(base)
+		checkMemberOperand(n.Op, baseCT, errs)
 		if baseCT.Kind == TypePtr || baseCT.Kind == TypeIntArray {
 			baseCT = baseCT.Pointee
 		}
@@ -1011,6 +1005,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child))
 			} else {
 				checkExpr(child, st, errs)
+				checkNotBitField(child, "sizeof", errs)
 				ct = typeOf(child)
 			}
 		} else {
@@ -1033,6 +1028,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		var ct *CType
 		if len(n.Children) > 0 {
 			checkExpr(n.Children[0], st, errs)
+			checkNotBitField(n.Children[0], "_Alignof", errs)
 			ct = typeOf(n.Children[0])
 		} else {
 			ct = typeOf(n)
@@ -1051,24 +1047,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if len(n.Children) == 0 {
 			return TypeInt
 		}
-		ctrlType := checkExpr(n.Children[0], st, errs)
-		// Find the first matching association, then the default.
-		var matched *Node
-		var deflt *Node
-		for _, assoc := range n.Children[1:] {
-			if assoc.Name == "default" {
-				deflt = assoc.Children[0]
-			} else if assoc.Type == ctrlType {
-				if matched == nil {
-					matched = assoc.Children[0]
-				}
-			}
-		}
+		checkExpr(n.Children[0], st, errs)
+		matched := st.selectGeneric(n, errs)
 		if matched == nil {
-			matched = deflt
-		}
-		if matched == nil {
-			*errs = append(*errs, "_Generic: no matching association for controlling expression")
 			return TypeInt
 		}
 		matchedType := checkExpr(matched, st, errs)
@@ -1086,6 +1067,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// (type)expr — target type already set by the grammar action.
 		resolveTypeof(n, st, errs)
 		checkExpr(n.Children[0], st, errs)
+		if n.Op == arraySizeOp {
+			checkInteger(n.Children[0], "size of array", errs)
+		}
 		st.checkCast(n.Children[0], typeOf(n), errs)
 		return setType(n, typeOf(n))
 

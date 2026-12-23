@@ -78,6 +78,7 @@ func arithKind(a, b TypeKind) TypeKind {
 type arithType struct {
 	kind TypeKind
 	bits int
+	alt  bool // long long, where kind says long: see CType.Alt
 }
 
 func promoted(n *Node) arithType {
@@ -85,7 +86,14 @@ func promoted(n *Node) arithType {
 	if n.BitWidth > 32 && n.BitWidth < intBits(t.kind) {
 		t.bits = n.BitWidth
 	}
+	t.alt = n.CT != nil && n.CT.Alt && t.isLong()
 	return t
+}
+
+// isLong reports whether t is long or unsigned long, which long long and
+// unsigned long long are represented as.
+func (t arithType) isLong() bool {
+	return t.bits == 0 && (t.kind == TypeLong || t.kind == TypeUnsignedLong)
 }
 
 // width returns the number of bits of an integer type.
@@ -99,6 +107,9 @@ func (t arithType) width() int {
 // setArithType makes t the type of expression n.
 func (n *Node) setArithType(t arithType) TypeKind {
 	n.Type, n.BitWidth, n.CT = t.kind, t.bits, nil
+	if t.alt {
+		n.CT = &CType{Kind: t.kind, Alt: true}
+	}
 	return n.Type
 }
 
@@ -107,16 +118,16 @@ func (n *Node) sameBits(e *Node) { n.BitWidth = e.BitWidth }
 
 // commonType returns the common type of two promoted operands.
 func commonType(a, b arithType) arithType {
-	if a.bits == 0 && b.bits == 0 || isFPType(a.kind) || isFPType(b.kind) {
-		return arithType{kind: arithKind(a.kind, b.kind)}
-	}
+	t := a
 	switch wa, wb := a.width(), b.width(); {
-	case wa > wb:
-		return a
-	case wa < wb || isUnsignedType(b.kind):
-		return b
+	case a.bits == 0 && b.bits == 0 || isFPType(a.kind) || isFPType(b.kind):
+		t = arithType{kind: arithKind(a.kind, b.kind)}
+	case wa < wb || wa == wb && isUnsignedType(b.kind):
+		t = b
 	}
-	return a
+	// long long has the higher rank, and unsigned long does not fit in it.
+	t.alt = (a.alt || b.alt) && t.isLong()
+	return t
 }
 
 // binOpType returns the type in which "l op r" is computed, for arithmetic

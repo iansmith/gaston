@@ -31,7 +31,7 @@ void main(void) {
     output(sizeof(int));                       /* 4 — LP64 C ABI */
     n = sizeof(arr) / 8;                       /* 20 / 8 = 2 */
     output(n);                                 /* 2 */
-    output(sum_n(&arr, n));                    /* 1+2 = 3 */
+    output(sum_n(arr, n));                    /* 1+2 = 3 */
     output(sizeof(arr) == 40);                 /* 0 (false: 20) */
     output(sizeof(arr) == sizeof(int));        /* 0 (false: 20 != 4) */
 }

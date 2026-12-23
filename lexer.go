@@ -210,6 +210,8 @@ var keywords = map[string]int{
 	"__restrict__":     CONST,
 	"char":             CHAR,
 	"extern":           EXTERN,
+	"register":         REGISTER,
+	"auto":             AUTO,
 	"long":             LONG,
 	"unsigned":         UNSIGNED,
 	"short":            SHORT,
@@ -260,8 +262,6 @@ var qualifierWords = map[string]qualifiers{
 
 // skipWords lists storage-class and function-specifier keywords that the lexer silently drops.
 var skipWords = map[string]bool{
-	// Standard qualifiers / storage classes
-	"register": true,
 	// C11 function specifiers
 	"_Noreturn": true,
 	"noreturn":  true,
@@ -291,7 +291,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		l.pendingToks = l.pendingToks[1:]
 		if len(l.pendingTokIvals) > 0 {
 			lval.ival = l.pendingTokIvals[0]
-			lval.kind = TypeInt
+			lval.kind, lval.flag = TypeInt, false
 			l.pendingTokIvals = l.pendingTokIvals[1:]
 		}
 		l.prevTok2, l.prevTok = l.prevTok, tok
@@ -340,18 +340,8 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 // intLiteral finishes an integer literal whose digits are src[start:end]: it
 // consumes the suffix and determines the type (C11 §6.4.4.1p5).
 func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
-	unsigned, long := false, false
 	l.imaginarySuffix()
-	for ; l.pos < len(l.src); l.pos++ {
-		c := l.src[l.pos] | 0x20
-		if c == 'u' {
-			unsigned = true
-		} else if c == 'l' {
-			long = true
-		} else {
-			break
-		}
-	}
+	unsigned, long, longLong := l.intSuffix()
 	l.imaginarySuffix()
 	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
 	if err != nil {
@@ -370,6 +360,7 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 		lval.kind = TypeUnsignedLong
 	}
 	lval.ival = int(v)
+	lval.flag = longLong && (lval.kind == TypeLong || lval.kind == TypeUnsignedLong)
 	return NUM
 }
 
@@ -532,9 +523,6 @@ scan:
 		}
 		// Silently skip some storage-class and function specifiers.
 		if skipWords[word] {
-			if word == "register" {
-				l.sawRegister = true
-			}
 			return l.lex(lval) // re-enter to skip whitespace and get next token
 		}
 		if complexWords[word] {
@@ -558,6 +546,7 @@ scan:
 			return toks[0]
 		}
 		if tok, ok := keywords[word]; ok {
+			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])
 			return tok
 		}

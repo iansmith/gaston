@@ -12,7 +12,7 @@ void main(void) {
     }
 
     /* postfix pointer increment */
-    p = &arr;
+    p = arr;
     output(*p);  /* 0 */
     p++;
     output(*p);  /* 10 */
@@ -30,7 +30,7 @@ void main(void) {
     output(*p);  /* 0 */
 
     /* pointer increment as expression: old pointer value used in deref */
-    p = &arr;
+    p = arr;
     output(*p++);  /* 0  — deref old pointer, then advance */
     output(*p);    /* 10 — p now points to arr[1] */
 

@@ -2,17 +2,20 @@ package main
 
 import "fmt"
 
-// lexScope is one pair of braces, or a for statement, as seen by the lexer. Whether an identifier
+// lexScope is one pair of braces, or a selection or iteration statement or one
+// of its substatements (C11 6.8.4p3, 6.8.5p5), as seen by the lexer. Whether an identifier
 // is a typedef name decides how C is parsed, so the scopes of typedef names,
 // and with them those of struct tags and enumeration constants, are kept here
 // while the tokens go by rather than in a later pass.
 type lexScope struct {
 	aggregate bool              // braces of a struct, union or enum: members, not a scope
-	isFor     bool              // a for statement, ended by the parser: see endFor
+	stmt      int               // IF, SWITCH, WHILE or FOR: that statement; DO: a substatement. See endStmt
 	header    bool              // of that statement, still between its parentheses
+	hasElse   bool              // of an if statement: its else has been read
 	inDecl    bool              // the current statement is a declaration
 	parens    int               // open parentheses
 	tags      map[string]string // struct and union tags declared here -> unique tag
+	tagKinds  map[string]*tag   // all tags declared here: see tagkind.go
 	undo      []func()          // restores what declarations in this scope replaced
 }
 
@@ -27,7 +30,7 @@ type scopeTracker struct {
 	declarator bool        // inside the parentheses of "T (*name)"
 	used       map[string]*CType
 	alignas    []openAlignas
-	endedFors  int // for statements whose block ended before the parser reduced them
+	endedStmts int // statement scopes that ended before the parser reduced the statement
 	tagN       int
 }
 
@@ -100,25 +103,49 @@ func (l *lexer) endScope(i int) {
 	l.scope.scopes = append(l.scope.scopes[:i], l.scope.scopes[i+1:]...)
 }
 
-// endFors drops the for statements whose body the token just read shows to be
-// over before the parser says so.
-func (l *lexer) endFors() {
-	for l.top().isFor && !l.top().header {
+// The scope of a selection or iteration statement opens at its parenthesis,
+// that of a substatement after the header, "else" or "do". The parser ends
+// them where it reduces the statement (endStmt), but it may have read one
+// token more by then. If that token cannot belong to the statements whose
+// scopes are innermost, the lexer has ended them already and counted them.
+
+// endStmts drops the innermost statement scopes: the token just read shows
+// that these statements are over.
+func (l *lexer) endStmts() {
+	for l.top().stmt != 0 && !l.top().header {
 		l.endScope(len(l.scope.scopes) - 1)
-		l.scope.endedFors++
+		l.scope.endedStmts++
 	}
 }
 
-// endFor is called by the parser at the end of a for statement. If that ends
-// in an if without an else, one more token has been read by then: it may have
-// ended the statement (see endFors), or opened the next block.
-func (l *lexer) endFor() {
-	if l.scope.endedFors > 0 {
-		l.scope.endedFors--
+// beginElse opens the scope of the substatement after "else": the statements
+// inside the if statement that it belongs to are over.
+func (l *lexer) beginElse() {
+	for top := l.top(); top.stmt != 0 && !top.header; top = l.top() {
+		if top.stmt == IF && !top.hasElse {
+			top.hasElse = true
+			break
+		}
+		l.endScope(len(l.scope.scopes) - 1)
+		l.scope.endedStmts++
+	}
+	l.beginSubstatement()
+}
+
+func (l *lexer) beginSubstatement() {
+	l.scope.scopes = append(l.scope.scopes, &lexScope{stmt: DO, tags: make(map[string]string)})
+}
+
+// endStmt is called by the parser at the end of a selection or iteration
+// statement and at the end of each substatement of one. The token read ahead
+// may have opened the next block on top of its scope.
+func (l *lexer) endStmt() {
+	if l.scope.endedStmts > 0 {
+		l.scope.endedStmts--
 		return
 	}
 	for i := len(l.scope.scopes) - 1; i > 0; i-- {
-		if l.scope.scopes[i].isFor {
+		if l.scope.scopes[i].stmt != 0 {
 			l.endScope(i)
 			return
 		}
@@ -129,13 +156,13 @@ func (l *lexer) endFor() {
 // tok, or for an identifier TYPENAME or ID as its scope has it.
 func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	t := &l.scope
-	if tok == ID && (prev == ';' || prev == '}') {
-		l.endFors() // no else follows
+	if (tok == ID || tok == DO) && (prev == ';' || prev == '}') {
+		l.endStmts() // no else follows
 	}
 	top := l.top()
 
 	atStart := prev == 0 || prev == ';' || prev == '{' || prev == '}' || prev == ':' ||
-		prev == '(' && top.header && top.parens == 0
+		prev == '(' && top.header && top.stmt == FOR && top.parens == 0
 	afterType, tagKeyword, membersMay := t.afterType, t.tagKeyword, t.membersMay
 	declarator := t.declarator
 	t.afterType, t.tagKeyword, t.membersMay, t.declarator = false, 0, false, false
@@ -152,7 +179,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		return tok
 	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128:
 		t.afterType = true
-	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF:
+	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF, REGISTER, AUTO:
 		t.afterType = afterType
 	case '*':
 		t.afterType, t.declarator = afterType, declarator
@@ -160,6 +187,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 
 	case ID:
 		if tagKeyword != 0 {
+			l.noteTag(lval.sval, tagKeyword)
 			if tagKeyword != ENUM {
 				lval.sval = l.resolveTag(lval.sval, atTagDeclaration(l))
 			}
@@ -176,8 +204,8 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		t.afterType = true
 
 	case '(':
-		if prev == FOR {
-			t.scopes = append(t.scopes, &lexScope{isFor: true, header: true, tags: make(map[string]string)})
+		if prev == FOR || prev == IF || prev == SWITCH || prev == WHILE {
+			t.scopes = append(t.scopes, &lexScope{stmt: prev, header: true, tags: make(map[string]string)})
 			return tok
 		}
 		// "T (*name)", "T (name)": still in front of the declared name. Inside
@@ -190,14 +218,22 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	case ')':
 		if top.parens > 0 {
 			top.parens--
-		} else {
+		} else if top.header {
 			top.header = false
+			l.beginSubstatement()
+			return tok
 		}
 		if n := len(t.alignas); n > 0 && t.alignas[n-1].scope == top && t.alignas[n-1].parens == top.parens {
 			t.afterType = t.alignas[n-1].afterType
 			t.alignas = t.alignas[:n-1]
 			l.prevTok = ALIGNAS
 		}
+		return tok
+	case ELSE:
+		l.beginElse()
+		return tok
+	case DO:
+		l.beginSubstatement()
 		return tok
 	case ',':
 		t.afterType = top.inDecl && top.parens == 0
@@ -220,7 +256,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		}
 		return tok
 	case '}':
-		l.endFors()
+		l.endStmts()
 		top = l.top()
 		if len(t.scopes) > 1 {
 			l.endScope(len(t.scopes) - 1)
