@@ -347,6 +347,24 @@ func TestRedeclarations(t *testing.T) {
 	})
 }
 
+// TestDefinitionAttributes: in a function definition GNU C takes attributes
+// before the declarator, not between it and the body.
+func TestDefinitionAttributes(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "__attribute__((unused)) int g(int a) { return a; } int __attribute__((unused)) h(int a) { return a; }", true},
+		{ok, "int g(int a) __attribute__((unused)); int g(int a) { return a; } int h(__attribute__((unused)) int a, int b __attribute__((unused))) { return a; }", true},
+		{ok, "int g(int a) __attribute__((unused)), h(int b) __attribute__((unused)); int (*gp)(void) __attribute__((unused)) = 0; int v[2] __attribute__((unused)) = { 1, 2 };", true},
+		{ok, "struct r { int a; } __attribute__((packed)) v = { 1 }; int g(int a) { struct { int a; } __attribute__((packed)) w = { 1 }; return w.a + a; }", true},
+		{always, "int g(int a) __attribute__((unused)) { return a; }", true},
+		{always, "int g(int a) __attribute__((aligned(16))) { return a; }", true},
+		{always, "int g(int a) __attribute__((noinline)) __attribute__((unused)) { return a; }", true},
+		{always, "int g(int a) __attribute__((aligned(16), unused)) { return a; }", true},
+		{always, "int g(int a) __attribute__(()) { return a; }", true},
+		{always, "int g(int a) __attribute__((weak)) { return a; }", true},
+		{always, "int (*g(int a))(int) __attribute__((unused)) { return 0; }", true},
+	})
+}
+
 // TestGenericAssociations: the types of a generic selection are complete
 // object types, no two of them compatible, and one of them or "default"
 // matches (C11 6.5.1.1p2).

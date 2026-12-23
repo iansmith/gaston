@@ -33,6 +33,7 @@ type scopeTracker struct {
 	declarator bool        // inside the parentheses of "T (*name)"
 	protos     []*lexScope // open parameter lists, which are not in scopes
 	fnProto    *lexScope   // the parameter list of the function being declared, once read
+	attrAfter  bool        // an attribute follows a closing parenthesis: see beginBody
 	used       map[string]*CType
 	alignas    []openAlignas
 	endedStmts int // statement scopes that ended before the parser reduced the statement
@@ -172,6 +173,8 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	atStart := prev == 0 || prev == ';' || prev == '{' || prev == '}' || prev == ':' ||
 		prev == '(' && top.header && top.stmt == FOR && top.parens == 0
 	afterType, tagKeyword, membersMay := t.afterType, t.tagKeyword, t.membersMay
+	attrAfter := t.attrAfter
+	t.attrAfter = attrAfter && (tok == ATTR_PACKED || tok == ATTR_ALIGNED)
 	declarator := t.declarator
 	t.afterType, t.tagKeyword, t.membersMay, t.declarator = false, 0, false, false
 
@@ -267,7 +270,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		s := &lexScope{aggregate: membersMay, tags: make(map[string]string)}
 		t.scopes = append(t.scopes, s)
 		if !s.aggregate && len(t.scopes) == 2 {
-			l.beginBody(s)
+			l.beginBody(s, attrAfter)
 			for _, name := range t.params {
 				l.shadowTypedef(name)
 			}

@@ -27,11 +27,16 @@ func (l *lexer) endProto(named bool) {
 }
 
 // beginBody gives the body of a function the declarations of its parameter
-// list.
-func (l *lexer) beginBody(body *lexScope) {
+// list. attrAfter: an attribute stands between the declarator and the body,
+// where GNU C has none: there it would be read as the beginning of an
+// old-style parameter declaration.
+func (l *lexer) beginBody(body *lexScope, attrAfter bool) {
 	p := l.scope.fnProto
 	if p == nil {
 		return
+	}
+	if attrAfter {
+		l.Error("attributes should be specified before the declarator in a function definition")
 	}
 	l.scope.fnProto = nil
 	for _, declare := range p.undo {
