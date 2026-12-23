@@ -14,8 +14,10 @@ import (
 // macroDef stores a preprocessor macro definition.
 type macroDef struct {
 	params   []string // nil = object-like; non-nil (possibly empty) = function-like
-	variadic bool     // true if last formal is "..."
-	body     string
+	variadic bool     // the last parameter takes all remaining arguments
+	body     []bodyTok
+	dynamic  func(p *preprocessor, at ppTok) ppTok // set for __LINE__ and the like
+	disabled bool                                  // its expansion is being rescanned
 }
 
 // condFrame tracks one level of #ifdef / #ifndef nesting.
@@ -24,10 +26,58 @@ type condFrame struct {
 	done   bool // a true branch has been seen (so #else becomes inactive)
 }
 
-// logLine is one logical source line after \ continuation joining.
-type logLine struct {
-	text  string
-	count int // number of raw lines consumed (used to emit the right newlines)
+// ppKind classifies preprocessing tokens (C11 6.4).
+type ppKind uint8
+
+const (
+	ppEOF ppKind = iota
+	ppIdent
+	ppNumber
+	ppString
+	ppChar
+	ppPunct
+	ppHeader      // <name> or "name" after #include
+	ppOther       // any other character, or a quote that the line does not close
+	ppPlacemarker // empty operand of ##
+)
+
+// ppTok is a preprocessing token.
+type ppTok struct {
+	kind     ppKind
+	text     string // as spelled in the source
+	ws       string // white space in front of it; comments and line ends count as one space
+	line     int    // the value __LINE__ has here
+	outLine  int    // the line of the output it belongs on
+	noExpand bool   // names a macro but was found while expanding that macro (C11 6.10.3.4p2)
+}
+
+func (t ppTok) is(punct string) bool { return t.kind == ppPunct && t.text == punct }
+
+// bodyTok is a token of a macro's replacement list.
+type bodyTok struct {
+	ppTok
+	param     int  // index of the parameter it names, or -1
+	stringify bool // the parameter is the operand of #
+	paste     bool // ## stands between this token and the next
+}
+
+// ppContext is a list of tokens that is read before the rest of the source.
+type ppContext struct {
+	toks  []ppTok
+	pos   int
+	macro *macroDef // the macro whose expansion this is, disabled until its end
+	stop  bool      // reading stops at the end instead of going on with what follows
+}
+
+// ppFile is a source file being read. Files that include each other are stacked.
+type ppFile struct {
+	name     string // for diagnostics and __FILE__
+	src      string // text with line splices removed
+	splices  []int  // offsets in src where a backslash-newline was removed
+	pos      int    // offset of the next line in src
+	line     int    // its line number
+	conds    []condFrame
+	lookedAt []ppTok // a directive line read too early, see baseToken
 }
 
 // includeFlags is a flag.Value that accumulates -I paths.
@@ -817,15 +867,24 @@ typedef unsigned int mode_t;
 
 // ── preprocessor ─────────────────────────────────────────────────────────────
 
-// preprocessor is a single-pass, line-oriented C preprocessor.
+// preprocessor is a C preprocessor. Tokens are read one by one through next:
+// from the macro expansions in progress first, then from the innermost file.
 type preprocessor struct {
 	defines      map[string]*macroDef
 	includePaths []string
-	depth        int  // nesting depth of the file being processed
-	aborted      bool // an error that ends preprocessing was reported
-	noStdInc     bool            // -nostdinc: only caller-supplied include paths
+	noStdInc     bool // -nostdinc: only caller-supplied include paths
 	errors       int
-	lineMarkers  bool            // emit # LINE "FILE" markers (see enableStrictAsm)
+	aborted      bool // an error that ends preprocessing was reported
+	lineMarkers  bool // emit # LINE "FILE" markers (see enableStrictAsm)
+
+	files      []*ppFile   // the files being read, innermost last
+	base       []ppTok     // rest of the current line of the innermost file
+	contexts   []ppContext // token lists to read before base, innermost last
+	emptyWS    string      // white space left by expansions without tokens
+	collecting bool        // reading a macro call: names are not expanded
+	seekParen  bool        // looking for the '(' of a macro call
+	lines      int         // number of source lines read so far
+	marks      []lineMark
 }
 
 // defaultLibcDir is the gaston standard library header directory, always
@@ -1227,9 +1286,9 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* __attribute__((...)) is parsed directly by the lexer; only the         */
 /* lesser-known single-underscore variant needs a macro fallback.         */
 #define _ATTRIBUTE(x)
-#define __asm__(x)
-#define __asm(x)
-#define __volatile__(x)
+#define __asm__(...)
+#define __asm(...)
+#define __volatile__(...)
 #define __noinline
 
 /* ── Complex / imaginary types not supported ─────────────────────────── */
@@ -1362,8 +1421,13 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define FALLTHROUGH                     /* fallthrough */
 #define __GNUCLIKE_PRAGMA_DIAGNOSTIC    1
 `
-	var dummy strings.Builder
-	pp.processFile(longDoubleMacros(builtinSrc), "<builtin>", &dummy)
+	pp.defines["__LINE__"] = &macroDef{dynamic: func(_ *preprocessor, at ppTok) ppTok {
+		return ppTok{kind: ppNumber, text: strconv.Itoa(at.line)}
+	}}
+	pp.defines["__FILE__"] = &macroDef{dynamic: func(p *preprocessor, _ ppTok) ppTok {
+		return ppTok{kind: ppString, text: `"` + escapeString(p.files[len(p.files)-1].name) + `"`}
+	}}
+	pp.process(longDoubleMacros(builtinSrc), "<builtin>")
 
 	// Apply -D NAME or -D NAME=value defines from the command line.
 	for _, d := range extraDefines {
@@ -1373,7 +1437,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 		} else {
 			defSrc = "#define " + d + " 1\n"
 		}
-		pp.processFile(defSrc, "<cmdline>", &dummy)
+		pp.process(defSrc, "<cmdline>")
 	}
 
 	return pp
@@ -1391,91 +1455,14 @@ func (p *preprocessor) enableStrictAsm() {
 	p.lineMarkers = true
 }
 
-// writeLineMarker records that the next output line is line of file.
-func (p *preprocessor) writeLineMarker(out *strings.Builder, line int, file string) {
-	if p.lineMarkers {
-		fmt.Fprintf(out, "\n# %d %q\n", line, file)
-	}
-}
-
 // Preprocess runs the preprocessor on src (source file name file) and returns
 // the expanded text, ready for lexing.
 func (p *preprocessor) Preprocess(src, file string) (string, error) {
-	src = stripBlockComments(src)
-	var out strings.Builder
-	p.processFile(src, file, &out)
+	out := p.process(src, file)
 	if p.errors > 0 {
 		return "", fmt.Errorf("preprocessor: %d error(s)", p.errors)
 	}
-	return out.String(), nil
-}
-
-// stripBlockComments removes C block comments (/* ... */) from src, replacing
-// each comment with a single space on the starting line and preserving any
-// embedded newlines so that line numbers are not disturbed.
-// String and character literals are not scanned for comment markers.
-// Line comments (//) are also skipped so that apostrophes inside them don't
-// confuse the char-literal detector.
-func stripBlockComments(src string) string {
-	var out strings.Builder
-	out.Grow(len(src))
-	i := 0
-	for i < len(src) {
-		c := src[i]
-		switch {
-		case c == '"': // string literal — copy verbatim
-			out.WriteByte(c)
-			i++
-			for i < len(src) {
-				c = src[i]
-				out.WriteByte(c)
-				i++
-				if c == '\\' && i < len(src) {
-					out.WriteByte(src[i])
-					i++
-				} else if c == '"' {
-					break
-				}
-			}
-		case c == '\'': // char literal — copy verbatim
-			out.WriteByte(c)
-			i++
-			for i < len(src) {
-				c = src[i]
-				out.WriteByte(c)
-				i++
-				if c == '\\' && i < len(src) {
-					out.WriteByte(src[i])
-					i++
-				} else if c == '\'' {
-					break
-				}
-			}
-		case c == '/' && i+1 < len(src) && src[i+1] == '/': // line comment — copy to end of line
-			for i < len(src) && src[i] != '\n' {
-				out.WriteByte(src[i])
-				i++
-			}
-		case c == '/' && i+1 < len(src) && src[i+1] == '*': // block comment
-			i += 2 // skip /*
-			out.WriteByte(' ')
-			for i < len(src) {
-				if src[i] == '\n' {
-					out.WriteByte('\n')
-					i++
-				} else if src[i] == '*' && i+1 < len(src) && src[i+1] == '/' {
-					i += 2 // skip */
-					break
-				} else {
-					i++
-				}
-			}
-		default:
-			out.WriteByte(c)
-			i++
-		}
-	}
-	return out.String()
+	return out, nil
 }
 
 func (p *preprocessor) errorf(file string, line int, format string, args ...any) {
@@ -1487,229 +1474,855 @@ func (p *preprocessor) errorf(file string, line int, format string, args ...any)
 	p.errors++
 }
 
-// processFile processes one source file, appending expanded text to out.
-// It always starts with a fresh condition stack (outermost level active=true).
-func (p *preprocessor) processFile(src, file string, out *strings.Builder) {
-	p.depth++
-	defer func() { p.depth-- }()
+// errorAt reports an error at a line of the file being read.
+func (p *preprocessor) errorAt(line int, format string, args ...any) {
+	p.errorf(p.files[len(p.files)-1].name, line, format, args...)
+}
 
-	// Save and restore __FILE__ for nested includes.
-	prevFile := p.defines["__FILE__"]
-	p.defines["__FILE__"] = &macroDef{body: `"` + file + `"`}
-	defer func() {
-		if prevFile != nil {
-			p.defines["__FILE__"] = prevFile
-		} else {
-			delete(p.defines, "__FILE__")
+// ── output ───────────────────────────────────────────────────────────────────
+
+// lineMark is a line marker waiting for its place in the output.
+type lineMark struct {
+	outLine int
+	text    string
+}
+
+// process expands one source text and everything it includes. Tokens keep the
+// line they had in the source, as the lexer counts newlines to number lines.
+func (p *preprocessor) process(src, file string) string {
+	p.lines, p.marks = 0, nil
+	p.pushFile(src, file)
+	var out strings.Builder
+	written := 0
+	var prev ppTok
+	advance := func(line int) {
+		for {
+			for len(p.marks) > 0 && p.marks[0].outLine <= min(written, line) {
+				out.WriteString(p.marks[0].text)
+				p.marks = p.marks[1:]
+				prev = ppTok{}
+			}
+			if written >= line {
+				return
+			}
+			out.WriteByte('\n')
+			prev = ppTok{}
+			written++
 		}
-	}()
-
-	conds := []condFrame{{active: true}}
-	lineNum := 1
-	p.writeLineMarker(out, 1, file)
-
-	for _, ll := range joinOpenLines(splitLogical(src)) {
-		if p.aborted {
-			return
-		}
-		p.defines["__LINE__"] = &macroDef{body: fmt.Sprintf("%d", lineNum)}
-		active := conds[len(conds)-1].active
-		trimmed := strings.TrimSpace(ll.text)
-
-		if strings.HasPrefix(trimmed, "#") {
-			dir, rest := splitDirective(trimmed[1:])
-			switch dir {
-			case "ifdef", "ifndef":
-				name := firstWord(rest)
-				if name == "" {
-					p.errorf(file, lineNum, "#%s: missing identifier", dir)
-				} else {
-					defined := p.defines[name] != nil
-					entering := active && ((dir == "ifdef") == defined)
-					conds = append(conds, condFrame{active: entering, done: entering})
-				}
-
-			case "else":
-				if len(conds) <= 1 {
-					p.errorf(file, lineNum, "#else without #ifdef/#ifndef")
-				} else {
-					top := &conds[len(conds)-1]
-					parentActive := conds[len(conds)-2].active
-					top.active = parentActive && !top.done
-				}
-
-			case "endif":
-				if len(conds) <= 1 {
-					p.errorf(file, lineNum, "#endif without #ifdef/#ifndef")
-				} else {
-					conds = conds[:len(conds)-1]
-				}
-
-			case "define":
-				if active {
-					p.parseDefine(rest, file, lineNum)
-				}
-
-			case "undef":
-				if active {
-					if name := firstWord(rest); name != "" {
-						delete(p.defines, name)
-					}
-				}
-
-			case "if":
-				var entering bool
-				if active {
-					val := p.evalIfExpr(rest, file, lineNum)
-					entering = val != 0
-				}
-				conds = append(conds, condFrame{active: active && entering, done: active && entering})
-
-			case "elif":
-				if len(conds) <= 1 {
-					p.errorf(file, lineNum, "#elif without #if")
-				} else {
-					top := &conds[len(conds)-1]
-					parentActive := conds[len(conds)-2].active
-					if parentActive && !top.done {
-						val := p.evalIfExpr(rest, file, lineNum)
-						top.active = val != 0
-						top.done = top.active
-					} else {
-						top.active = false
-					}
-				}
-
-			case "include":
-				if active {
-					p.processInclude(rest, file, lineNum, out)
-					p.writeLineMarker(out, lineNum, file)
-				}
-
-			case "error":
-				if active {
-					p.errorf(file, lineNum, "#error %s", strings.TrimSpace(rest))
-				}
-
-			case "pragma", "warning":
-				// silently ignore
-
-			default:
-				// Unknown directives are silently ignored (picolibc compatibility).
-			}
-			// Directive lines produce no code output — emit blank lines so the
-			// lexer's line numbers stay aligned with the original source.
-			for i := 0; i < ll.count; i++ {
-				out.WriteByte('\n')
-			}
-		} else if active {
-			out.WriteString(stripLineComment(p.expandLine(ll.text)))
-			for i := 0; i < ll.count; i++ {
-				out.WriteByte('\n')
-			}
-		} else {
-			// False branch: blank lines to preserve line numbers.
-			for i := 0; i < ll.count; i++ {
-				out.WriteByte('\n')
-			}
-		}
-		lineNum += ll.count
 	}
+	for {
+		t := p.next()
+		if t.kind == ppEOF {
+			break
+		}
+		advance(t.outLine)
+		out.WriteString(t.ws)
+		if t.ws == "" && needSpace(prev, t) {
+			out.WriteByte(' ')
+		}
+		if plain, ok := digraphs[t.text]; ok {
+			t.text = plain
+		}
+		out.WriteString(t.text)
+		prev = t
+	}
+	advance(p.lines)
+	return out.String()
+}
 
-	if len(conds) > 1 {
-		p.errorf(file, 0, "unterminated #ifdef/#ifndef (missing #endif)")
+// digraphs maps the alternative punctuators (C11 6.4.6p3) to the usual ones,
+// the only spelling the lexer knows.
+var digraphs = map[string]string{
+	"<:": "[", ":>": "]", "<%": "{", "%>": "}", "%:": "#", "%:%:": "##",
+}
+
+// needSpace reports whether two tokens written next to each other would be read
+// back as something else.
+func needSpace(a, b ppTok) bool {
+	if a.kind == ppEOF {
+		return false
+	}
+	if a.is("/") && (b.text[0] == '/' || b.text[0] == '*') || a.is(".") && b.text[0] == '.' {
+		return true // a comment, or part of "..."
+	}
+	_, end := scanPPToken(a.text+b.text, 0)
+	return end != len(a.text)
+}
+
+// ── files and lines (translation phases 1 to 3) ──────────────────────────────
+
+// pushFile starts reading a file. The current one goes on at its end.
+func (p *preprocessor) pushFile(src, name string) {
+	f := &ppFile{name: name, line: 1, conds: []condFrame{{active: true}}}
+	src = strings.ReplaceAll(src, "\r\n", "\n")
+	if len(src) > 0 && src[len(src)-1] != '\n' {
+		src += "\n"
+	}
+	// Remove line splices. GCC allows white space after the backslash.
+	var text strings.Builder
+	for {
+		nl := strings.IndexByte(src, '\n')
+		if nl < 0 {
+			break
+		}
+		line := strings.TrimRight(src[:nl], " \t\f\v")
+		if strings.HasSuffix(line, "\\") {
+			text.WriteString(line[:len(line)-1])
+			f.splices = append(f.splices, text.Len())
+		} else {
+			text.WriteString(src[:nl+1])
+		}
+		src = src[nl+1:]
+	}
+	f.src = text.String()
+	p.files = append(p.files, f)
+	p.mark(f)
+}
+
+// mark notes that the next line of the output is the next line of f.
+func (p *preprocessor) mark(f *ppFile) {
+	if p.lineMarkers {
+		p.marks = append(p.marks, lineMark{p.lines, fmt.Sprintf("\n# %d %q\n", f.line, f.name)})
 	}
 }
 
-// parseDefine parses a #define body and registers the macro.
-func (p *preprocessor) parseDefine(rest, file string, line int) {
-	// Consume the macro name.
-	i := 0
-	for i < len(rest) && (isLetter(rest[i]) || isDigit(rest[i])) {
+// popFile leaves a file at its end.
+func (p *preprocessor) popFile() {
+	f := p.files[len(p.files)-1]
+	if len(f.conds) > 1 && !p.aborted {
+		p.errorf(f.name, 0, "unterminated #ifdef/#ifndef (missing #endif)")
+	}
+	p.files = p.files[:len(p.files)-1]
+	if len(p.files) > 0 {
+		p.mark(p.files[len(p.files)-1])
+	}
+}
+
+// readLine returns the tokens of the next logical line of f: line splices are
+// gone and a comment is white space, even if it spans lines.
+func (p *preprocessor) readLine(f *ppFile) []ppTok {
+	var toks []ppTok
+	src, i := f.src, f.pos
+	first := f.line
+	ws := i // start of the white space before the next token
+	comment := false
+	countSplices := func() {
+		for len(f.splices) > 0 && f.splices[0] <= i {
+			f.splices = f.splices[1:]
+			f.line++
+		}
+	}
+	for i < len(src) && src[i] != '\n' {
+		c := src[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\f' || c == '\v' || c == '\r':
+			i++
+			continue
+		case strings.HasPrefix(src[i:], "//"):
+			i += strings.IndexByte(src[i:], '\n')
+			continue
+		case strings.HasPrefix(src[i:], "/*"):
+			comment = true
+			countSplices()
+			start := f.line
+			end := strings.Index(src[i+2:], "*/")
+			if end < 0 {
+				p.errorf(f.name, start, "unterminated comment")
+				end = len(src) - i - 3 // keep the last newline
+				f.line += strings.Count(src[i:i+2+end], "\n")
+				i += 2 + end
+				continue
+			}
+			end += i + 4
+			f.line += strings.Count(src[i:end], "\n")
+			i = end
+			continue
+		}
+		countSplices()
+		kind, end := ppOther, 0
+		if headerNameNext(toks) {
+			end = scanHeaderName(src, i)
+		}
+		if end > 0 {
+			kind = ppHeader
+		} else {
+			kind, end = scanPPToken(src, i)
+		}
+		t := ppTok{kind: kind, text: src[i:end], ws: src[ws:i], line: f.line, outLine: p.lines + f.line - first}
+		if comment {
+			t.ws = " "
+		}
+		toks = append(toks, t)
+		i, ws, comment = end, end, false
+	}
+	countSplices()
+	if i < len(src) {
 		i++
 	}
-	if i == 0 {
-		p.errorf(file, line, "#define: missing or invalid macro name")
-		return
+	f.line++
+	f.pos = i
+	p.lines += f.line - first
+	return toks
+}
+
+// headerNameNext reports whether a header name (C11 6.4.7) can follow toks at
+// the start of a line.
+func headerNameNext(toks []ppTok) bool {
+	return len(toks) == 2 && isHash(toks[0]) && (toks[1].text == "include" || toks[1].text == "include_next")
+}
+
+func isHash(t ppTok) bool { return t.is("#") || t.is("%:") }
+
+// scanHeaderName returns the end of the header name at s[i:], or 0 if none is
+// there. A backslash has no special meaning in it.
+func scanHeaderName(s string, i int) int {
+	closer := byte('"')
+	if s[i] == '<' {
+		closer = '>'
+	} else if s[i] != '"' {
+		return 0
 	}
-	name := rest[:i]
-	rest = rest[i:]
-
-	// If the immediately next character (no whitespace allowed) is '(', this
-	// is a function-like macro.
-	if len(rest) > 0 && rest[0] == '(' {
-		rest = rest[1:] // consume '('
-		close := strings.IndexByte(rest, ')')
-		if close < 0 {
-			p.errorf(file, line, "#define %s: missing ')' in parameter list", name)
-			return
+	for j := i + 1; j < len(s) && s[j] != '\n'; j++ {
+		if s[j] == closer {
+			return j + 1
 		}
-		paramStr := rest[:close]
-		body := stripLineComment(strings.TrimSpace(rest[close+1:]))
+	}
+	return 0
+}
 
-		var params []string
-		variadic := false
-		if strings.TrimSpace(paramStr) != "" {
-			for _, raw := range strings.Split(paramStr, ",") {
-				param := strings.TrimSpace(raw)
-				if param == "..." {
-					variadic = true
-				} else {
-					params = append(params, param)
+// punctuators lists the punctuators of more than one character, longest first.
+var punctuators = []string{
+	"%:%:", "...", "<<=", ">>=",
+	"->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||",
+	"*=", "/=", "%=", "+=", "-=", "&=", "^=", "|=", "##",
+	"<:", ":>", "<%", "%>", "%:",
+}
+
+// scanPPToken returns the kind and end of the preprocessing token at s[i:],
+// which must not start with white space or a comment.
+func scanPPToken(s string, i int) (ppKind, int) {
+	c := s[i]
+	next := func(j int) byte {
+		if j < len(s) {
+			return s[j]
+		}
+		return 0
+	}
+	// A string literal or character constant, with its encoding prefix.
+	q := i
+	switch {
+	case strings.HasPrefix(s[i:], `u8"`):
+		q = i + 2
+	case (c == 'L' || c == 'u' || c == 'U') && (next(i+1) == '"' || next(i+1) == '\''):
+		q = i + 1
+	}
+	if quote := s[q]; quote == '"' || quote == '\'' {
+		for j := q + 1; j < len(s) && s[j] != '\n'; j++ {
+			if s[j] == '\\' {
+				j++
+			} else if s[j] == quote {
+				if quote == '"' {
+					return ppString, j + 1
 				}
+				return ppChar, j + 1
 			}
 		}
-		if params == nil {
-			params = []string{} // non-nil marks this as function-like
+		// Not closed: like GCC, leave the rest of the line alone.
+		if nl := strings.IndexByte(s[i:], '\n'); nl >= 0 {
+			return ppOther, i + nl
 		}
-		p.defines[name] = &macroDef{params: params, variadic: variadic, body: body}
-	} else {
-		body := stripLineComment(strings.TrimSpace(rest))
-		p.defines[name] = &macroDef{body: body}
+		return ppOther, len(s)
+	}
+
+	identChar := func(b byte) bool { return isLetter(b) || isDigit(b) || b == '$' || b >= 0x80 }
+	j := i + 1
+	switch {
+	case isDigit(c) || c == '.' && isDigit(next(i+1)):
+		for j < len(s) {
+			if (s[j] == '+' || s[j] == '-') && strings.IndexByte("eEpP", s[j-1]) >= 0 || s[j] == '.' || identChar(s[j]) {
+				j++
+				continue
+			}
+			break
+		}
+		return ppNumber, j
+	case identChar(c):
+		for j < len(s) && identChar(s[j]) {
+			j++
+		}
+		return ppIdent, j
+	}
+	for _, op := range punctuators {
+		if strings.HasPrefix(s[i:], op) {
+			return ppPunct, i + len(op)
+		}
+	}
+	if strings.IndexByte("[](){}.&*+-~!/%<>^|?:;=,#", c) >= 0 {
+		return ppPunct, j
+	}
+	return ppOther, j
+}
+
+// ── token stream (translation phase 4) ───────────────────────────────────────
+
+// next returns the next token after macro expansion.
+func (p *preprocessor) next() ppTok {
+	for {
+		t := p.nextRaw()
+		if t.kind == ppEOF {
+			return t
+		}
+		t.ws = p.emptyWS + t.ws
+		p.emptyWS = ""
+		if t.kind != ppIdent || t.noExpand {
+			return t
+		}
+		def := p.defines[t.text]
+		if def == nil {
+			return t
+		}
+		if def.disabled {
+			t.noExpand = true
+			return t
+		}
+		if p.collecting || !p.expand(def, t) {
+			return t
+		}
 	}
 }
 
-// processInclude handles an #include directive.
-func (p *preprocessor) processInclude(rest, file string, line int, out *strings.Builder) {
+// nextRaw returns the next token without expanding it.
+func (p *preprocessor) nextRaw() ppTok {
+	for len(p.contexts) > 0 {
+		c := &p.contexts[len(p.contexts)-1]
+		if c.pos < len(c.toks) {
+			c.pos++
+			return c.toks[c.pos-1]
+		}
+		if c.stop {
+			return ppTok{kind: ppEOF}
+		}
+		if c.macro != nil {
+			c.macro.disabled = false
+		}
+		p.contexts = p.contexts[:len(p.contexts)-1]
+	}
+	return p.baseToken()
+}
+
+// baseToken returns the next token of the source files, and executes the
+// directives in between.
+func (p *preprocessor) baseToken() ppTok {
+	for {
+		if len(p.base) > 0 {
+			t := p.base[0]
+			p.base = p.base[1:]
+			return t
+		}
+		if p.aborted {
+			p.files = nil
+		}
+		if len(p.files) == 0 {
+			return ppTok{kind: ppEOF}
+		}
+		f := p.files[len(p.files)-1]
+		toks := f.lookedAt
+		f.lookedAt = nil
+		if toks == nil {
+			if f.pos >= len(f.src) {
+				if p.collecting {
+					return ppTok{kind: ppEOF} // no macro call goes past the end of a file
+				}
+				p.popFile()
+				continue
+			}
+			toks = p.readLine(f)
+		}
+		if len(toks) == 0 {
+			continue
+		}
+		if isHash(toks[0]) {
+			// A directive after a macro name shows that no argument list
+			// follows. It must take effect after the name.
+			if p.seekParen {
+				f.lookedAt = toks
+				return ppTok{kind: ppEOF}
+			}
+			p.directive(f, toks[1:], toks[0].line)
+			continue
+		}
+		if !f.conds[len(f.conds)-1].active {
+			continue
+		}
+		if toks[0].ws == "" && p.collecting {
+			toks[0].ws = " " // the line end
+		}
+		p.base = toks
+	}
+}
+
+// pushTokens makes toks the next tokens to be read.
+func (p *preprocessor) pushTokens(toks []ppTok, macro *macroDef) {
+	if macro != nil {
+		macro.disabled = true
+	}
+	p.contexts = append(p.contexts, ppContext{toks: toks, macro: macro})
+}
+
+// expandList returns the complete macro expansion of a list of tokens on its own.
+func (p *preprocessor) expandList(toks []ppTok) []ppTok {
+	saved := p.emptyWS
+	collecting, seekParen := p.collecting, p.seekParen
+	p.emptyWS, p.collecting, p.seekParen = "", false, false
+	p.contexts = append(p.contexts, ppContext{toks: toks, stop: true})
+	var out []ppTok
+	for {
+		t := p.next()
+		if t.kind == ppEOF {
+			break
+		}
+		out = append(out, t)
+	}
+	p.contexts = p.contexts[:len(p.contexts)-1]
+	p.emptyWS, p.collecting, p.seekParen = saved, collecting, seekParen
+	return out
+}
+
+// expand replaces the macro call that starts with name. It returns false if
+// name is not a call: a function-like macro that no '(' follows.
+func (p *preprocessor) expand(def *macroDef, name ppTok) bool {
+	if def.dynamic != nil {
+		t := def.dynamic(p, name)
+		t.ws, t.line, t.outLine = name.ws, name.line, name.outLine
+		p.pushTokens([]ppTok{t}, nil)
+		return true
+	}
+	var args [][]ppTok
+	if def.params != nil {
+		p.collecting, p.seekParen = true, true
+		t := p.next()
+		p.seekParen = false
+		if !t.is("(") {
+			p.collecting = false
+			if t.kind != ppEOF {
+				p.pushTokens([]ppTok{t}, nil)
+			}
+			return false
+		}
+		var ok bool
+		args, ok = p.collectArgs(def, name)
+		p.collecting = false
+		if !ok {
+			return false
+		}
+	}
+	toks := p.substitute(def, name, args)
+	if len(toks) == 0 {
+		p.emptyWS += name.ws
+		return true
+	}
+	toks[0].ws = name.ws
+	p.pushTokens(toks, def)
+	return true
+}
+
+// collectArgs reads the arguments of a call of def up to the closing ')'.
+// Missing variable arguments are a nil element.
+func (p *preprocessor) collectArgs(def *macroDef, name ppTok) ([][]ppTok, bool) {
+	args := [][]ppTok{{}}
+	for depth := 0; ; {
+		t := p.next()
+		last := len(args) - 1
+		switch {
+		case t.kind == ppEOF:
+			if !p.aborted {
+				p.errorAt(name.line, "unterminated argument list invoking macro %q", name.text)
+			}
+			return nil, false
+		case t.is("("):
+			depth++
+		case t.is(")"):
+			if depth == 0 {
+				return p.checkArgs(def, name, args)
+			}
+			depth--
+		case t.is(",") && depth == 0 && !(def.variadic && len(args) == len(def.params)):
+			args = append(args, []ppTok{})
+			continue
+		}
+		args[last] = append(args[last], t)
+	}
+}
+
+// checkArgs compares the number of arguments with the number of parameters.
+func (p *preprocessor) checkArgs(def *macroDef, name ppTok, args [][]ppTok) ([][]ppTok, bool) {
+	want := len(def.params)
+	noTokens := len(args) == 1 && len(args[0]) == 0
+	switch {
+	case len(args) == want:
+		// GCC extension: in M() the only parameter, "...", counts as missing.
+		if def.variadic && noTokens {
+			args[0] = nil
+		}
+		return args, true
+	case want == 0 && noTokens:
+		return nil, true
+	case len(args) == want-1 && def.variadic:
+		return append(args, nil), true
+	case len(args) < want:
+		p.errorAt(name.line, "macro %q requires %d arguments, but only %d given", name.text, want, len(args))
+	default:
+		p.errorAt(name.line, "macro %q passed %d arguments, but takes just %d", name.text, len(args), want)
+	}
+	return nil, false
+}
+
+// substitute returns the replacement list of def with the arguments put in and
+// the # and ## operators executed.
+func (p *preprocessor) substitute(def *macroDef, name ppTok, args [][]ppTok) []ppTok {
+	var out []ppTok
+	expanded := make([][]ppTok, len(args)) // filled when first needed
+	pasting := false                       // the next token is the right operand of ##
+	for _, b := range def.body {
+		var seg []ppTok
+		switch {
+		case b.param < 0:
+			t := b.ppTok
+			t.line, t.outLine = name.line, name.outLine
+			seg = []ppTok{t}
+		case b.stringify:
+			t := ppTok{kind: ppString, text: stringify(args[b.param]), line: name.line, outLine: name.outLine}
+			seg = []ppTok{t}
+		case b.paste || pasting: // operands of ## are not expanded
+			arg := args[b.param]
+			if pasting && out[len(out)-1].is(",") && def.variadic && b.param == len(def.params)-1 {
+				// GCC extension: in ", ## __VA_ARGS__" the ## drops the comma
+				// if the arguments are missing and otherwise does nothing.
+				if arg == nil {
+					out[len(out)-1] = ppTok{kind: ppPlacemarker, ws: out[len(out)-1].ws}
+				}
+				pasting = false
+			}
+			seg = append(seg, arg...)
+		default:
+			if expanded[b.param] == nil {
+				expanded[b.param] = p.expandList(args[b.param])
+			}
+			seg = append(seg, expanded[b.param]...)
+		}
+		if len(seg) == 0 {
+			seg = []ppTok{{kind: ppPlacemarker}}
+		}
+		seg[0].ws = b.ws
+		if pasting {
+			last := len(out) - 1
+			joined := p.paste(out[last], seg[0], name)
+			out = append(out[:last], joined...)
+			seg = seg[1:]
+		}
+		out = append(out, seg...)
+		pasting = b.paste
+	}
+
+	// Drop the placemarkers; the space before one stays.
+	n, ws := 0, ""
+	for _, t := range out {
+		if t.kind == ppPlacemarker {
+			ws += t.ws
+			continue
+		}
+		t.ws = ws + t.ws
+		ws = ""
+		out[n] = t
+		n++
+	}
+	return out[:n]
+}
+
+// paste joins the operands of a ## operator (C11 6.10.3.3).
+func (p *preprocessor) paste(a, b, name ppTok) []ppTok {
+	if a.kind == ppPlacemarker {
+		b.ws = a.ws
+		return []ppTok{b}
+	}
+	if b.kind == ppPlacemarker {
+		return []ppTok{a}
+	}
+	kind, end := scanPPToken(a.text+b.text, 0)
+	if end != len(a.text)+len(b.text) {
+		p.errorAt(name.line, "pasting %q and %q does not give a valid preprocessing token", a.text, b.text)
+		return []ppTok{a, b}
+	}
+	a.kind, a.text, a.noExpand = kind, a.text+b.text, false
+	return []ppTok{a}
+}
+
+// stringify returns the string literal that # makes of an argument (C11 6.10.3.2).
+func stringify(arg []ppTok) string {
+	var out strings.Builder
+	out.WriteByte('"')
+	for i, t := range arg {
+		if i > 0 && t.ws != "" {
+			out.WriteByte(' ')
+		}
+		if t.kind == ppString || t.kind == ppChar {
+			out.WriteString(escapeString(t.text))
+		} else {
+			out.WriteString(t.text)
+		}
+	}
+	out.WriteByte('"')
+	return out.String()
+}
+
+// escapeString puts a backslash before each backslash and double quote.
+func escapeString(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)
+}
+
+// spell returns the source text of a list of tokens.
+func spell(toks []ppTok) string {
+	var out strings.Builder
+	for i, t := range toks {
+		if i > 0 && t.ws == "" && needSpace(toks[i-1], t) {
+			out.WriteByte(' ')
+		}
+		if i > 0 {
+			out.WriteString(t.ws)
+		}
+		out.WriteString(t.text)
+	}
+	return out.String()
+}
+
+// expandLine expands the macros in one line of text.
+func (p *preprocessor) expandLine(line string) string {
+	f := &ppFile{src: line + "\n", line: 1}
+	lines := p.lines
+	toks := p.readLine(f)
+	p.lines = lines
+	return spell(p.expandList(toks))
+}
+
+// ── directives ───────────────────────────────────────────────────────────────
+
+// directive executes the directive whose tokens after the # are toks.
+func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
+	if len(toks) == 0 {
+		return // null directive
+	}
+	active := f.conds[len(f.conds)-1].active
+	dir, rest := toks[0].text, toks[1:]
+	switch dir {
+	case "ifdef", "ifndef":
+		if len(rest) == 0 {
+			p.errorAt(line, "#%s: missing identifier", dir)
+		} else {
+			defined := p.defines[rest[0].text] != nil
+			entering := active && ((dir == "ifdef") == defined)
+			f.conds = append(f.conds, condFrame{active: entering, done: entering})
+		}
+
+	case "else":
+		if len(f.conds) <= 1 {
+			p.errorAt(line, "#else without #ifdef/#ifndef")
+		} else {
+			top := &f.conds[len(f.conds)-1]
+			parentActive := f.conds[len(f.conds)-2].active
+			top.active = parentActive && !top.done
+		}
+
+	case "endif":
+		if len(f.conds) <= 1 {
+			p.errorAt(line, "#endif without #ifdef/#ifndef")
+		} else {
+			f.conds = f.conds[:len(f.conds)-1]
+		}
+
+	case "define":
+		if active {
+			p.define(rest, line)
+		}
+
+	case "undef":
+		if active && len(rest) > 0 {
+			delete(p.defines, rest[0].text)
+		}
+
+	case "if":
+		entering := active && p.evalIfExpr(spell(rest), f.name, line) != 0
+		f.conds = append(f.conds, condFrame{active: entering, done: entering})
+
+	case "elif":
+		if len(f.conds) <= 1 {
+			p.errorAt(line, "#elif without #if")
+		} else {
+			top := &f.conds[len(f.conds)-1]
+			parentActive := f.conds[len(f.conds)-2].active
+			if parentActive && !top.done {
+				top.active = p.evalIfExpr(spell(rest), f.name, line) != 0
+				top.done = top.active
+			} else {
+				top.active = false
+			}
+		}
+
+	case "include":
+		if active {
+			p.include(rest, line)
+		}
+
+	case "error":
+		if active {
+			p.errorAt(line, "#error %s", spell(rest))
+		}
+
+	case "pragma", "warning":
+		// silently ignore
+
+	default:
+		// Unknown directives are silently ignored (picolibc compatibility).
+	}
+}
+
+// define executes #define; toks is the rest of its line.
+func (p *preprocessor) define(toks []ppTok, line int) {
+	if len(toks) == 0 || toks[0].kind != ppIdent {
+		p.errorAt(line, "#define: missing or invalid macro name")
+		return
+	}
+	name := toks[0].text
+	toks = toks[1:]
+	def := &macroDef{}
+
+	// It is function-like only if no white space stands before the '('.
+	if len(toks) > 0 && toks[0].is("(") && toks[0].ws == "" {
+		var ok bool
+		if toks, ok = p.defineParams(def, name, toks[1:], line); !ok {
+			return
+		}
+	}
+
+	for i := 0; i < len(toks); i++ {
+		t := toks[i]
+		if t.is("##") || t.is("%:%:") {
+			if len(def.body) == 0 || i == len(toks)-1 {
+				p.errorAt(line, "#define %s: '##' cannot appear at either end of a macro expansion", name)
+				return
+			}
+			def.body[len(def.body)-1].paste = true
+			continue
+		}
+		b := bodyTok{ppTok: t, param: -1}
+		if def.params != nil && isHash(t) {
+			if i+1 < len(toks) {
+				b.param = def.paramIndex(toks[i+1])
+			}
+			if b.param < 0 {
+				p.errorAt(line, "#define %s: '#' is not followed by a macro parameter", name)
+				return
+			}
+			b.stringify = true
+			i++
+		} else {
+			b.param = def.paramIndex(t)
+		}
+		def.body = append(def.body, b)
+	}
+	p.defines[name] = def
+}
+
+// defineParams parses a parameter list after its '(' and returns the tokens
+// that follow it.
+func (p *preprocessor) defineParams(def *macroDef, name string, toks []ppTok, line int) ([]ppTok, bool) {
+	bad := func(format string, args ...any) ([]ppTok, bool) {
+		p.errorAt(line, "#define %s: %s", name, fmt.Sprintf(format, args...))
+		return nil, false
+	}
+	def.params = []string{} // non-nil marks this as function-like
+	if len(toks) > 0 && toks[0].is(")") {
+		return toks[1:], true
+	}
+	for i := 0; i < len(toks); i++ {
+		param := toks[i].text
+		switch {
+		case toks[i].is("..."):
+			param = "__VA_ARGS__"
+			def.variadic = true
+		case toks[i].kind != ppIdent:
+			return bad("expected parameter name, found %q", param)
+		case i+1 < len(toks) && toks[i+1].is("..."): // GCC extension: named variable arguments
+			def.variadic = true
+			i++
+		}
+		if def.paramIndex(ppTok{kind: ppIdent, text: param}) >= 0 {
+			return bad("duplicate macro parameter %q", param)
+		}
+		def.params = append(def.params, param)
+		i++
+		switch {
+		case i == len(toks):
+			return bad("missing ')' in parameter list")
+		case toks[i].is(")"):
+			return toks[i+1:], true
+		case def.variadic:
+			return bad("expected ')' after \"...\"")
+		case !toks[i].is(","):
+			return bad("expected ',' or ')', found %q", toks[i].text)
+		}
+	}
+	return bad("missing ')' in parameter list")
+}
+
+// paramIndex returns the index of the parameter t names, or -1.
+func (def *macroDef) paramIndex(t ppTok) int {
+	if t.kind == ppIdent {
+		for i, param := range def.params {
+			if t.text == param {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// include executes #include; toks is the rest of its line.
+func (p *preprocessor) include(toks []ppTok, line int) {
 	// A file may include itself, directly or through others, as long as its
 	// guards end the recursion. Without this limit's abort, a file that includes
 	// itself twice would report 2^200 errors.
-	if p.depth >= maxIncludeDepth {
-		p.errorf(file, line, "#include nested depth %d exceeds maximum of %d", p.depth, maxIncludeDepth)
+	if len(p.files) >= maxIncludeDepth {
+		p.errorAt(line, "#include nested depth %d exceeds maximum of %d", len(p.files), maxIncludeDepth)
 		p.aborted = true
 		return
 	}
-	rest = strings.TrimSpace(stripLineComment(rest))
+	arg := spell(toks)
+	if len(toks) == 0 || toks[0].kind != ppHeader {
+		arg = spell(p.expandList(toks))
+	}
 
 	var filename string
 	var systemSearch bool
-
 	switch {
-	case strings.HasPrefix(rest, `"`):
-		end := strings.IndexByte(rest[1:], '"')
+	case strings.HasPrefix(arg, `"`):
+		end := strings.IndexByte(arg[1:], '"')
 		if end < 0 {
-			p.errorf(file, line, `#include: missing closing '"'`)
+			p.errorAt(line, `#include: missing closing '"'`)
 			return
 		}
-		filename = rest[1 : end+1]
+		filename = arg[1 : end+1]
 
-	case strings.HasPrefix(rest, "<"):
-		end := strings.IndexByte(rest, '>')
+	case strings.HasPrefix(arg, "<"):
+		end := strings.IndexByte(arg, '>')
 		if end < 0 {
-			p.errorf(file, line, "#include: missing '>'")
+			p.errorAt(line, "#include: missing '>'")
 			return
 		}
-		filename = rest[1:end]
+		filename = arg[1:end]
 		systemSearch = true
 
 	default:
-		// May be a macro; expand once and retry.
-		expanded := strings.TrimSpace(p.expandLine(rest))
-		if expanded == rest {
-			p.errorf(file, line, "#include: invalid argument %q", rest)
-			return
-		}
-		p.processInclude(expanded, file, line, out)
+		p.errorAt(line, "#include: invalid argument %q", arg)
 		return
 	}
 
@@ -1721,7 +2334,7 @@ func (p *preprocessor) processInclude(rest, file string, line int, out *strings.
 			fullPath = filename
 		}
 	} else if !systemSearch {
-		rel := filepath.Join(filepath.Dir(file), filename)
+		rel := filepath.Join(filepath.Dir(p.files[len(p.files)-1].name), filename)
 		if fileExists(rel) {
 			fullPath = rel
 		}
@@ -1736,566 +2349,21 @@ func (p *preprocessor) processInclude(rest, file string, line int, out *strings.
 		}
 	}
 
-	if fullPath != "" {
-		// Found on disk — use the real file.
-	} else if content, ok := p.builtinHeader(filename); ok {
+	if fullPath == "" {
 		// Fall back to virtual built-in header (e.g. when libc/ is not on the path).
-		p.processFile(stripBlockComments(content), "<"+filename+">", out)
-		return
-	} else {
-		p.errorf(file, line, "#include %q: file not found", filename)
+		if content, ok := p.builtinHeader(filename); ok {
+			p.pushFile(content, "<"+filename+">")
+		} else {
+			p.errorAt(line, "#include %q: file not found", filename)
+		}
 		return
 	}
-
 	data, err := os.ReadFile(fullPath)
 	if err != nil {
-		p.errorf(file, line, "#include: %v", err)
+		p.errorAt(line, "#include: %v", err)
 		return
 	}
-	p.processFile(stripBlockComments(string(data)), fullPath, out)
-}
-
-// expandLine expands macros in one logical line, skipping string/char literals
-// and line comments.  Multiple passes are performed until the output stabilises
-// or a depth limit is reached (guards against unterminated expansion chains).
-func (p *preprocessor) expandLine(line string) string {
-	return p.expandLineDisabled(line, nil)
-}
-
-// expandLineDisabled expands macros in line in a single pass, skipping any
-// macro names in the disabled set (blue-paint rule — prevents self-expansion).
-// Each macro expansion recurses with the macro name added to disabled, so
-// chains like A→B→C are handled by nesting rather than outer iteration.
-func (p *preprocessor) expandLineDisabled(line string, disabled map[string]bool) string {
-	return p.expandLineOnceDisabled(line, disabled)
-}
-
-func (p *preprocessor) expandLineOnce(line string) string {
-	return p.expandLineOnceDisabled(line, nil)
-}
-
-// rescanChainedMacroCall implements the C99 §6.10.3.4 rescan rule: if
-// `expanded` reduces to exactly the bare name of a function-like macro, and
-// the next non-whitespace character in `line` starting at `pos` is '(', that
-// macro is invoked using an argument list collected from `line` at that
-// point. Loops to handle multi-level ##-paste dispatch chains (a paste
-// producing a name that itself needs another rescan) — e.g. musl's
-// __SYSCALL_DISP: __SYSCALL_CONCAT(b,3) pastes to "__syscall3", which is then
-// followed by "(...)" supplied by __SYSCALL_DISP's own body, and must itself
-// be looked up and invoked.
-//
-// hideSet accumulates disabled (blue-painted) macro names across the chain
-// and is mutated in place — callers must pass an already-owned map (not one
-// shared with/read by anything else afterward). argDisabled is the hide-set
-// used to pre-expand each rescanned call's arguments (the outer `disabled`
-// set, not the growing chain hide-set).
-//
-// Returns the final expansion and the source offset consumed — equal to
-// `pos` if no rescan applied.
-func (p *preprocessor) rescanChainedMacroCall(expanded string, line string, pos int, hideSet map[string]bool, argDisabled map[string]bool) (string, int) {
-	for {
-		trimmedExp := strings.TrimSpace(expanded)
-		if !isIdentToken(trimmedExp) || hideSet[trimmedExp] {
-			break
-		}
-		innerDef, ok := p.defines[trimmedExp]
-		if !ok || innerDef.params == nil {
-			break
-		}
-		k := pos
-		for k < len(line) && (line[k] == ' ' || line[k] == '\t') {
-			k++
-		}
-		if k >= len(line) || line[k] != '(' {
-			break
-		}
-		args, end, ok2 := collectArgs(line, k+1)
-		if !ok2 {
-			break
-		}
-		expandedArgs := make([]string, len(args))
-		for ai, arg := range args {
-			expandedArgs[ai] = p.expandLineDisabled(arg, argDisabled)
-		}
-		hideSet[trimmedExp] = true
-		raw := p.applyFuncMacro(innerDef, trimmedExp, expandedArgs)
-		expanded = p.expandLineDisabled(raw, hideSet)
-		pos = end
-	}
-	return expanded, pos
-}
-
-func (p *preprocessor) expandLineOnceDisabled(line string, disabled map[string]bool) string {
-	var out strings.Builder
-	i := 0
-	for i < len(line) {
-		c := line[i]
-
-		// String literal — copy verbatim.
-		if c == '"' {
-			j := i + 1
-			for j < len(line) {
-				if line[j] == '\\' {
-					j += 2
-					continue
-				}
-				if line[j] == '"' {
-					j++
-					break
-				}
-				j++
-			}
-			out.WriteString(line[i:j])
-			i = j
-			continue
-		}
-
-		// Character literal — copy verbatim.
-		if c == '\'' {
-			j := i + 1
-			for j < len(line) {
-				if line[j] == '\\' {
-					j += 2
-					continue
-				}
-				if line[j] == '\'' {
-					j++
-					break
-				}
-				j++
-			}
-			out.WriteString(line[i:j])
-			i = j
-			continue
-		}
-
-		// Line comment — copy rest verbatim (lexer handles it too).
-		if c == '/' && i+1 < len(line) && line[i+1] == '/' {
-			out.WriteString(line[i:])
-			break
-		}
-
-		// Identifier — possibly a macro name.
-		if isLetter(c) {
-			j := i + 1
-			for j < len(line) && (isLetter(line[j]) || isDigit(line[j])) {
-				j++
-			}
-			name := line[i:j]
-			def := p.defines[name]
-
-			if def == nil || disabled[name] {
-				// Not a macro, or disabled (blue-painted).
-				out.WriteString(name)
-				i = j
-				continue
-			}
-
-			if def.params == nil {
-				// Object-like macro: expand with this name disabled to prevent recursion.
-				newDisabled := make(map[string]bool, len(disabled)+1)
-				for k, v := range disabled {
-					newDisabled[k] = v
-				}
-				newDisabled[name] = true
-				expanded := p.expandLineDisabled(def.body, newDisabled)
-				// Rescan rule (C11 §6.10.3.4): if the expanded text is exactly a
-				// function-like macro name and the next source token is '(', apply
-				// the function-like macro now (consuming the argument list from the
-				// remaining source).  This handles e.g. OP(5) where #define OP DOUBLE,
-				// and loops for multi-level ##-paste dispatch chains (see
-				// rescanChainedMacroCall).
-				result, end := p.rescanChainedMacroCall(expanded, line, j, newDisabled, disabled)
-				out.WriteString(result)
-				i = end
-				continue
-			}
-
-			// Function-like macro: scan past whitespace for '('.
-			k := j
-			for k < len(line) && (line[k] == ' ' || line[k] == '\t') {
-				k++
-			}
-			if k >= len(line) || line[k] != '(' {
-				// No '(' — output name unexpanded.
-				out.WriteString(name)
-				i = j
-				continue
-			}
-			args, end, ok := collectArgs(line, k+1)
-			if !ok {
-				out.WriteString(name)
-				i = j
-				continue
-			}
-			// Do NOT pre-expand arguments before substitution; substitute the
-			// raw argument text and then re-expand the whole result.  This keeps
-			// the hide-set of any macro names that appear inside an argument
-			// (e.g. "#define ap my_ap.ap" → va_copy(ap,…) → the expanded "ap"
-			// tokens should not be re-expanded again inside the body).
-			// Note: # stringification still receives the un-expanded argument, which
-			// is the correct C behaviour.
-			// Apply the function-like macro, then re-expand the result
-			// with this name disabled (blue-paint rule).
-			newDisabled := make(map[string]bool, len(disabled)+1)
-			for k2, v := range disabled {
-				newDisabled[k2] = v
-			}
-			newDisabled[name] = true
-			// Pre-expand each argument that is NOT adjacent to ## in the body.
-			// This follows C99 6.10.3.1: args not adjacent to # or ## are
-			// fully macro-expanded before substitution.  Pre-expanding all args
-			// is safe for our purposes: it makes token-pasting with macro values
-			// (e.g. 1e##DTOA_DIG → 1e17) work correctly.
-			expandedArgs := make([]string, len(args))
-			for ai, arg := range args {
-				expandedArgs[ai] = p.expandLineDisabled(arg, disabled)
-				// Blue-paint rule (C99 6.10.3.4): tokens produced by expanding a
-				// macro argument must not be re-expanded when the body is rescanned.
-				// Since gaston tracks expansion via strings (not tokens), we
-				// approximate this by disabling any macros whose names appear as
-				// standalone identifiers in the *raw* argument and that caused a
-				// change upon expansion.  This prevents e.g.:
-				//   #define ap my_ap.ap
-				//   va_copy(ap, src)  →  ((my_ap.ap)=(src))
-				// from re-expanding the trailing "ap" in "my_ap.ap" during rescan.
-				// Blue-paint rule: if the raw arg is a single identifier that is a
-				// macro and was expanded (result differs), disable that macro during
-				// the rescan ONLY IF the expanded text still contains that identifier
-				// as a scannable word.  This prevents infinite re-expansion of
-				// recursive-ish macros (e.g. #define ap my_ap.ap) while allowing
-				// other macros that appear literally in the body (not from the arg)
-				// to expand normally (e.g. LUA_MULTRET in adjustresults body).
-				if expandedArgs[ai] != arg {
-					trimmed := strings.TrimSpace(arg)
-					if isIdentToken(trimmed) {
-						if _, isMacro := p.defines[trimmed]; isMacro {
-							if containsIdentifier(expandedArgs[ai], trimmed) {
-								newDisabled[trimmed] = true
-							}
-						}
-					}
-				}
-			}
-			raw := p.applyFuncMacro(def, name, expandedArgs)
-			expanded := p.expandLineDisabled(raw, newDisabled)
-			// Rescan rule (C11 §6.10.3.4): the expansion of a function-like
-			// macro can itself reduce to (or end in, via ##-pasting) the bare
-			// name of another function-like macro, immediately followed by
-			// '(' supplied by the *enclosing* source line (not by the body
-			// itself). musl's __SYSCALL_DISP arity-dispatch relies on exactly
-			// this: __SYSCALL_CONCAT(b,3) pastes to "__syscall3", and that
-			// identifier is followed by "(...)" from __SYSCALL_DISP's own
-			// body — the paste result must be re-looked-up as a macro name
-			// and invoked; rescanChainedMacroCall loops to handle
-			// multi-level ##-dispatch chains.
-			result, finalEnd := p.rescanChainedMacroCall(expanded, line, end, newDisabled, disabled)
-			out.WriteString(result)
-			i = finalEnd
-			continue
-		}
-
-		out.WriteByte(c)
-		i++
-	}
-	return out.String()
-}
-
-// isIdentToken reports whether s is exactly one C identifier (no spaces or non-ident chars).
-func isIdentToken(s string) bool {
-	if len(s) == 0 {
-		return false
-	}
-	for i, c := range s {
-		if i == 0 {
-			if c != '_' && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') {
-				return false
-			}
-		} else {
-			if c != '_' && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// containsIdentifier reports whether text contains name as a standalone C
-// identifier that would be found by the preprocessor's left-to-right scanner.
-// A match requires: the name starts at a letter (or _), is not preceded by
-// another identifier character (which would make it part of a longer token),
-// and is not followed by one (which would also extend it).
-func containsIdentifier(text, name string) bool {
-	n := len(name)
-	if n == 0 {
-		return false
-	}
-	for i := 0; i <= len(text)-n; i++ {
-		c := text[i]
-		if !isLetter(c) {
-			continue
-		}
-		// Not preceded by an identifier char (would be mid-token otherwise).
-		if i > 0 && (isLetter(text[i-1]) || isDigit(text[i-1])) {
-			continue
-		}
-		if text[i:i+n] != name {
-			continue
-		}
-		// Must be a complete token: not followed by another identifier char.
-		if i+n < len(text) && (isLetter(text[i+n]) || isDigit(text[i+n])) {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-// applyFuncMacro substitutes actual arguments into a function-like macro body.
-// It supports # stringification and ## token pasting.
-func (p *preprocessor) applyFuncMacro(def *macroDef, name string, args []string) string {
-	// Normalise: #define FOO() called as FOO() yields args=[""] but wants 0.
-	if len(def.params) == 0 && len(args) == 1 && args[0] == "" {
-		args = nil
-	}
-	if def.variadic {
-		if len(args) < len(def.params) {
-			return name
-		}
-	} else if len(args) != len(def.params) {
-		return name
-	}
-
-	// paramIndex returns the index of param name in def.params, or -1.
-	paramIndex := func(tok string) int {
-		if tok == "__VA_ARGS__" && def.variadic {
-			return len(def.params) // sentinel for variadic
-		}
-		for idx, param := range def.params {
-			if tok == param {
-				return idx
-			}
-		}
-		return -1
-	}
-
-	// argFor returns the substituted argument string for a given param index.
-	argFor := func(idx int) string {
-		if idx == len(def.params) && def.variadic {
-			// variadic: join extra args
-			return strings.Join(args[len(def.params):], ", ")
-		}
-		if idx >= 0 && idx < len(args) {
-			return args[idx]
-		}
-		return ""
-	}
-
-	var out strings.Builder
-	body := def.body
-	i := 0
-	for i < len(body) {
-		// Handle # stringification operator (not ##).
-		if body[i] == '#' {
-			// Peek: if next non-space is also '#', it's a paste operator — handle below.
-			j := i + 1
-			for j < len(body) && (body[j] == ' ' || body[j] == '\t') {
-				j++
-			}
-			if j < len(body) && body[j] == '#' {
-				// ## token-paste operator.
-				// Special case: ##__VA_ARGS__ with empty variadic args →
-				// GCC extension that suppresses the ## and the preceding comma.
-				if def.variadic {
-					k := j + 1 // position after the second '#'
-					for k < len(body) && (body[k] == ' ' || body[k] == '\t') {
-						k++
-					}
-					const vaToken = "__VA_ARGS__"
-					if strings.HasPrefix(body[k:], vaToken) {
-						end := k + len(vaToken)
-						if end >= len(body) || (!isLetter(body[end]) && !isDigit(body[end])) {
-							// This is ##__VA_ARGS__
-							vaVal := argFor(len(def.params))
-							if vaVal == "" {
-								// Empty variadic: suppress ## and preceding comma.
-								cur := strings.TrimRight(out.String(), " \t")
-								if len(cur) > 0 && cur[len(cur)-1] == ',' {
-									cur = strings.TrimRight(cur[:len(cur)-1], " \t")
-								}
-								out.Reset()
-								out.WriteString(cur)
-								i = end // skip past ##__VA_ARGS__
-								continue
-							}
-						}
-					}
-				}
-				// Normal ## token-paste: emit both '#' chars so applyTokenPaste
-				// can collapse them after argument substitution.
-				out.WriteByte('#')
-				out.WriteByte('#')
-				i = j + 1 // skip past the second '#'
-				continue
-			}
-			// Check if followed by an identifier (stringification).
-			if j < len(body) && isLetter(body[j]) {
-				k := j + 1
-				for k < len(body) && (isLetter(body[k]) || isDigit(body[k])) {
-					k++
-				}
-				tok := body[j:k]
-				idx := paramIndex(tok)
-				if idx >= 0 {
-					arg := argFor(idx)
-					// Stringify: wrap in double-quotes, escaping backslash and quote.
-					escaped := strings.ReplaceAll(arg, `\`, `\\`)
-					escaped = strings.ReplaceAll(escaped, `"`, `\"`)
-					out.WriteByte('"')
-					out.WriteString(escaped)
-					out.WriteByte('"')
-					i = k
-					continue
-				}
-			}
-			out.WriteByte('#')
-			i++
-			continue
-		}
-
-		if isLetter(body[i]) {
-			j := i + 1
-			for j < len(body) && (isLetter(body[j]) || isDigit(body[j])) {
-				j++
-			}
-			tok := body[i:j]
-			idx := paramIndex(tok)
-			if idx >= 0 {
-				out.WriteString(argFor(idx))
-			} else {
-				out.WriteString(tok)
-			}
-			i = j
-			continue
-		}
-		out.WriteByte(body[i])
-		i++
-	}
-
-	// Second pass: collapse ## token-paste operators (with optional surrounding spaces).
-	result := out.String()
-	result = applyTokenPaste(result)
-	return result
-}
-
-// applyTokenPaste collapses ## (token-paste) operators in s.
-// It handles patterns like "a ## b", "a##b", " ## b", "a ## ".
-func applyTokenPaste(s string) string {
-	if !strings.Contains(s, "##") {
-		return s
-	}
-	// Repeatedly collapse leftmost ## occurrence.
-	for {
-		idx := strings.Index(s, "##")
-		if idx < 0 {
-			break
-		}
-		// Trim trailing spaces before ##.
-		before := strings.TrimRight(s[:idx], " \t")
-		// Trim leading spaces after ##.
-		after := strings.TrimLeft(s[idx+2:], " \t")
-		s = before + after
-	}
-	return s
-}
-
-// collectArgs reads macro arguments starting after the opening '(' (at position
-// start in line).  It returns (args, position-after-')', ok), handling nested
-// parentheses and string/char literals correctly.
-func collectArgs(line string, start int) ([]string, int, bool) {
-	var args []string
-	var cur strings.Builder
-	depth := 1
-	i := start
-	for i < len(line) {
-		c := line[i]
-
-		// String literal inside args — copy verbatim.
-		if c == '"' {
-			cur.WriteByte(c)
-			i++
-			for i < len(line) {
-				if line[i] == '\\' {
-					cur.WriteByte(line[i])
-					i++
-					if i < len(line) {
-						cur.WriteByte(line[i])
-						i++
-					}
-					continue
-				}
-				cur.WriteByte(line[i])
-				if line[i] == '"' {
-					i++
-					break
-				}
-				i++
-			}
-			continue
-		}
-
-		// Char literal inside args — copy verbatim.
-		if c == '\'' {
-			cur.WriteByte(c)
-			i++
-			for i < len(line) {
-				if line[i] == '\\' {
-					cur.WriteByte(line[i])
-					i++
-					if i < len(line) {
-						cur.WriteByte(line[i])
-						i++
-					}
-					continue
-				}
-				cur.WriteByte(line[i])
-				if line[i] == '\'' {
-					i++
-					break
-				}
-				i++
-			}
-			continue
-		}
-
-		switch c {
-		case '(':
-			depth++
-			cur.WriteByte(c)
-			i++
-		case ')':
-			depth--
-			if depth == 0 {
-				args = append(args, strings.TrimSpace(cur.String()))
-				i++
-				return args, i, true
-			}
-			cur.WriteByte(c)
-			i++
-		case ',':
-			if depth == 1 {
-				args = append(args, strings.TrimSpace(cur.String()))
-				cur.Reset()
-			} else {
-				cur.WriteByte(c)
-			}
-			i++
-		default:
-			cur.WriteByte(c)
-			i++
-		}
-	}
-	return nil, 0, false // unclosed '('
+	p.pushFile(string(data), fullPath)
 }
 
 // ── #if / #elif expression evaluator ─────────────────────────────────────────
@@ -3085,161 +3153,6 @@ func evalPrimary(toks []ppToken, pos *int) int64 {
 }
 
 // ── utility functions ────────────────────────────────────────────────────────
-
-// splitLogical splits src into logical lines, joining \ continuations.
-func splitLogical(src string) []logLine {
-	raw := strings.Split(src, "\n")
-	var result []logLine
-	var buf strings.Builder
-	count := 0
-	for _, line := range raw {
-		count++
-		if strings.HasSuffix(line, "\\") {
-			buf.WriteString(strings.TrimRight(line[:len(line)-1], " \t"))
-		} else {
-			buf.WriteString(line)
-			result = append(result, logLine{text: buf.String(), count: count})
-			buf.Reset()
-			count = 0
-		}
-	}
-	if buf.Len() > 0 || count > 0 {
-		result = append(result, logLine{text: buf.String(), count: count})
-	}
-	return result
-}
-
-// joinOpenLines merges adjacent logical lines when a line ends with unbalanced
-// open parentheses. This handles function-like macro invocations whose argument
-// lists span multiple physical lines without backslash continuation, e.g.:
-//
-//	.xfile = FDEV_SETUP_EXT(arg1, arg2,
-//	                        arg3);
-//
-// Counts are summed so that blank-line insertion for line-number alignment works.
-func joinOpenLines(lines []logLine) []logLine {
-	result := make([]logLine, 0, len(lines))
-	i := 0
-	for i < len(lines) {
-		ll := lines[i]
-		i++
-		for lineParenDepth(ll.text) > 0 && i < len(lines) {
-			// Never swallow a preprocessor directive line into a code line.
-			if strings.HasPrefix(strings.TrimLeft(lines[i].text, " \t"), "#") {
-				break
-			}
-			// Strip any trailing // line comment from the current accumulated text
-			// before joining, so the comment doesn't become part of a macro argument.
-			ll.text = stripLineComment(ll.text) + " " + lines[i].text
-			ll.count += lines[i].count
-			i++
-		}
-		// Strip trailing // comment from the final accumulated text too.
-		ll.text = stripLineComment(ll.text)
-		result = append(result, ll)
-	}
-	return result
-}
-
-// lineParenDepth returns the net unbalanced open-paren count in s, ignoring
-// content inside string literals, character literals, and // comments.
-func lineParenDepth(s string) int {
-	depth := 0
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '"':
-			i++
-			for i < len(s) {
-				if s[i] == '\\' {
-					i++
-				} else if s[i] == '"' {
-					break
-				}
-				i++
-			}
-		case '\'':
-			i++
-			for i < len(s) {
-				if s[i] == '\\' {
-					i++
-				} else if s[i] == '\'' {
-					break
-				}
-				i++
-			}
-		case '/':
-			if i+1 < len(s) && s[i+1] == '/' {
-				return depth // rest of line is a // comment; stop counting
-			}
-		case '(':
-			depth++
-		case ')':
-			depth--
-		}
-	}
-	return depth
-}
-
-// splitDirective splits "  ifdef FOO" → ("ifdef", "FOO").
-func splitDirective(s string) (dir, rest string) {
-	s = strings.TrimLeft(s, " \t")
-	i := 0
-	for i < len(s) && (isLetter(s[i]) || isDigit(s[i])) {
-		i++
-	}
-	return s[:i], strings.TrimSpace(s[i:])
-}
-
-// firstWord returns the first whitespace-delimited token in s.
-func firstWord(s string) string {
-	s = strings.TrimSpace(s)
-	for i := 0; i < len(s); i++ {
-		if s[i] == ' ' || s[i] == '\t' {
-			return s[:i]
-		}
-	}
-	return s
-}
-
-// stripLineComment removes a trailing // comment from s, not stripping inside
-// string or character literals.
-func stripLineComment(s string) string {
-	i := 0
-	for i < len(s) {
-		switch s[i] {
-		case '"':
-			i++
-			for i < len(s) && s[i] != '"' {
-				if s[i] == '\\' {
-					i++
-				}
-				i++
-			}
-			if i < len(s) {
-				i++
-			}
-		case '\'':
-			i++
-			for i < len(s) && s[i] != '\'' {
-				if s[i] == '\\' {
-					i++
-				}
-				i++
-			}
-			if i < len(s) {
-				i++
-			}
-		case '/':
-			if i+1 < len(s) && s[i+1] == '/' {
-				return strings.TrimRight(s[:i], " \t")
-			}
-			i++
-		default:
-			i++
-		}
-	}
-	return s
-}
 
 // fileExists reports whether the named path exists.
 func fileExists(name string) bool {

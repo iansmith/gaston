@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,6 +56,76 @@ func ppFiles(t *testing.T, files map[string]string, includePaths ...string) (out
 	return strings.Join(strings.Fields(text), " "), string(msgs)
 }
 
+// ppCase is one input for ppCases and the output it must give.
+type ppCase struct {
+	name, src, want string
+}
+
+// ppTokens splits preprocessed text into tokens.
+func ppTokens(s string) string {
+	var toks []string
+	for _, word := range strings.Split(s, "\n") {
+		for i := 0; i < len(word); {
+			if strings.IndexByte(" \t", word[i]) >= 0 {
+				i++
+				continue
+			}
+			_, end := scanPPToken(word, i)
+			toks = append(toks, word[i:end])
+			i = end
+		}
+	}
+	return strings.Join(toks, " ")
+}
+
+// ppCases checks that each input gives the tokens of want and no diagnostics.
+// With GASTON_CHECK_GCC set it also checks want against the gcc on the PATH.
+func ppCases(t *testing.T, cases []ppCase) {
+	t.Helper()
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			got, diags := ppFiles(t, map[string]string{"a.c": tt.src})
+			if ppTokens(got) != ppTokens(tt.want) || diags != "" {
+				t.Errorf("input:\n%s\n got: %s\nwant: %s\ndiagnostics: %s", tt.src, got, tt.want, diags)
+			}
+			if os.Getenv("GASTON_CHECK_GCC") == "" {
+				return
+			}
+			cmd := exec.Command("gcc", "-E", "-P", "-w", "-")
+			cmd.Stdin = strings.NewReader("#line 1 \"a.c\"\n" + tt.src)
+			out, err := cmd.Output()
+			if err != nil || ppTokens(string(out)) != ppTokens(tt.want) {
+				t.Errorf("gcc disagrees with the expectation: %v\n gcc: %s\nwant: %s", err, out, tt.want)
+			}
+		})
+	}
+}
+
+// ppError is an input with an error, and the diagnostic it must give.
+type ppError struct {
+	name, src, want string
+}
+
+// ppErrors checks the diagnostics, all of which gcc reports as errors too.
+func ppErrors(t *testing.T, cases []ppError) {
+	t.Helper()
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, diags := ppFiles(t, map[string]string{"a.c": tt.src}); diags != tt.want+"\n" {
+				t.Errorf("input:\n%s\n got: %s\nwant: %s", tt.src, diags, tt.want)
+			}
+			if os.Getenv("GASTON_CHECK_GCC") == "" {
+				return
+			}
+			cmd := exec.Command("gcc", "-E", "-P", "-w", "-")
+			cmd.Stdin = strings.NewReader(tt.src)
+			if out, err := cmd.CombinedOutput(); err == nil {
+				t.Errorf("gcc accepts this:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestPPIncludeRecursion: a file may be included while it is being processed;
 // only a recursion that no guard ends is an error.
 func TestPPIncludeRecursion(t *testing.T) {
@@ -92,5 +163,181 @@ func TestPPIncludeRecursion(t *testing.T) {
 	})
 	if diags != "r.h:1: #include nested depth 200 exceeds maximum of 200\n" {
 		t.Errorf("unguarded recursion: diagnostics %q", diags)
+	}
+}
+
+// TestPPLiterals: a macro replaces tokens, never text inside a string literal
+// or character constant.
+func TestPPLiterals(t *testing.T) {
+	ppCases(t, []ppCase{
+		{"param in string", "#define M(n) f(\"x\\n n %n\", n)\nM(8)", `f("x\n n %n", 8)`},
+		{"param in char", "#define A(a) ((a)-'a' + L'a' + 'n')\nA(c)", `((c)-'a' + L'a' + 'n')`},
+		{"macro in string", "#define Q 7\n\"Q\" 'Q' L\"Q\" Q", `"Q" 'Q' L"Q" 7`},
+		{"paste in string", "#define P(a) \"a ## b\" a##b\nP(x)", `"a ## b" xb`},
+		{"comma and paren in string", "#define M(a,b) b a\nM(\"),(\", ')')", `')' "),("`},
+		{"escaped quote", "#define Q 7\n\"\\\"Q\" '\\'' Q", `"\"Q" '\'' 7`},
+		{"comment marker in string", "\"/* x */ // y\" /* z */ 1 // w", `"/* x */ // y" 1`},
+	})
+}
+
+// TestPPStringify: # makes a string of the argument as written (C11 6.10.3.2).
+func TestPPStringify(t *testing.T) {
+	const defs = "#define s(x) #x\n#define xs(x) s(x)\n#define Q 7\n#define v(x,...) #__VA_ARGS__ #x\n"
+	ppCases(t, []ppCase{
+		{"not expanded", defs + "s(Q) xs(Q) s(xs(Q))", `"Q" "7" "xs(Q)"`},
+		{"string", defs + `s("a\n") s('"') s('\0')`, `"\"a\\n\"" "'\"'" "'\\0'"`},
+		{"backslash outside a literal", defs + `s(\n) s(@ \ "a\\b")`, `"\n" "@ \ \"a\\\\b\""`},
+		{"white space", defs + "s(  a   +\n\tb/* c */c  )", `"a + b c"`},
+		{"no space added", defs + "s(a+b) s(a +b)", `"a+b" "a +b"`},
+		{"empty", defs + "s() xs() v(1)", `"" "" "" "1"`},
+		{"commas", defs + "v(a , b  ,c \"d,e\") s((a,b))", `"b ,c \"d,e\"" "a" "(a,b)"`},
+		{"space before operand", "#define t(x) # x\nt(a)", `"a"`},
+		{"object-like", "#define H a # b\n#define HH # ## #\nH HH", `a # b ##`},
+		{"C11 example", "#define hash_hash # ## #\n#define mkstr(a) # a\n#define in_between(a) mkstr(a)\n" +
+			"#define join(c, d) in_between(c hash_hash d)\njoin(x, y);", `"x ## y";`},
+	})
+}
+
+// TestPPPaste: ## joins its operands without expanding them (C11 6.10.3.3).
+func TestPPPaste(t *testing.T) {
+	const defs = "#define C(a,b) a##b\n#define Q 7\n"
+	ppCases(t, []ppCase{
+		{"not expanded", defs + "C(Q,Q) C(Q,) C(str,Q)", `QQ 7 strQ`},
+		{"placemarkers", defs + "C(,) C(a,) C(,b)\n#define T(x,y,z) x ## y ## z\nT(1,,3) T(,,) T(,2,)", `a b 13 2`},
+		{"kinds", defs + "C(L,'a') C(L,\"x\") C(+,+) C(1.,e+)5 C(.,5) C(<,<=)", `L'a' L"x" ++ 1.e +5 .5 <<=`},
+		{"tokens around", "#define X(a,b) a ## b\nX(1 2, 3 4)", `1 23 4`},
+		{"object-like", "#define O a ## b\nO", `ab`},
+		{"result is a macro", defs + "#define ab Q\nC(a,b) C(C,)(a,b)", `7 C(a,b)`},
+		{"operator from argument", "#define H(x) x\nH(a ## b) H(#)", `a ## b #`},
+		{"object and function-like same name", "#define E(x) x##E\n#define x4E ok\nE(x4)", `ok`},
+	})
+	ppErrors(t, []ppError{
+		{"invalid token", "#define C(a,b) a##b\nC(+,a)", `a.c:2: pasting "+" and "a" does not give a valid preprocessing token`},
+		{"comment", "#define C(a,b) a##b\nC(/,/)", `a.c:2: pasting "/" and "/" does not give a valid preprocessing token`},
+		{"at start", "#define C(a) ## a", `a.c:1: #define C: '##' cannot appear at either end of a macro expansion`},
+		{"at end", "#define C a ##", `a.c:1: #define C: '##' cannot appear at either end of a macro expansion`},
+		{"stray #", "#define C(a) #b", `a.c:1: #define C: '#' is not followed by a macro parameter`},
+	})
+}
+
+// TestPPRescan: the result of an expansion is scanned again together with what
+// follows, but a macro is not expanded inside its own expansion (C11 6.10.3.4).
+func TestPPRescan(t *testing.T) {
+	ppCases(t, []ppCase{
+		{"C11 example 3", `#define x 3
+#define f(a) f(x * (a))
+#undef x
+#define x 2
+#define g f
+#define z z[0]
+#define h g(~
+#define m(a) a(w)
+#define w 0,1
+#define t(a) a
+#define p() int
+#define q(x) x
+#define r(x,y) x ## y
+#define str(x) # x
+f(y+1) + f(f(z)) % t(t(g)(0) + t)(1);
+g(x+(3,4)-w) | h 5) & m
+(f)^m(m);
+p() i[q()] = { q(1), r(2,3), r(4,), r(,5), r(,) };
+char c[2][6] = { str(hello), str() };`,
+			`f(2 * (y+1)) + f(2 * (f(2 * (z[0])))) % f(2 * (0)) + t(1);
+f(2 * (2+(3,4)-0,1)) | f(2 * (~ 5)) & f(2 * (0,1))^m(0,1);
+int i[] = { 1, 23, 4, 5, };
+char c[2][6] = { "hello", "" };`},
+		{"mutual", "#define AA BB\n#define BB AA\n#define ID(x) x\nAA BB ID(AA)", `AA BB AA`},
+		{"field of the same name", "#define si_pid u.si_pid\n#define S(x) ((x)->si_pid)\nS(p) p->si_pid ((p)->si_pid)",
+			`((p)->u.si_pid) p->u.si_pid ((p)->u.si_pid)`},
+		{"re-enabled after its end", "#define f(a) a*g\n#define g(a) f(a)\nf(2)(9)", `2*9*g`},
+		{"nested in argument", "#define f(x) <x>\nf(f(f(1)))", `< < <1> > >`},
+		{"name without call", "#define f(x) <x>\n#define g f\nf g; g(1) f (2) (f)(3)", `f f; <1> <2> (f)(3)`},
+		{"call from argument", "#define G0(a) NIL(G1)(a)\n#define G1(a) NIL(a)\n#define NIL(x) x\nG0(42)", `42`},
+		{"argument used twice", "#define E strE\n#define D(n) n n #n\n#define strE 1\nD(E)", `1 1 "E"`},
+		{"empty operand", "#define EMPTY\n#define foo() bar\n#define ID(x) x\nfoo EMPTY () foo() ID(foo)() ID(foo EMPTY ())", `foo () bar bar bar`},
+	})
+}
+
+// TestPPSpacing: tokens that expansion puts next to each other stay apart.
+func TestPPSpacing(t *testing.T) {
+	const defs = "#define ID(x) x\n#define Q -7\n#define EMPTY\n"
+	for _, tt := range []struct{ src, want string }{
+		{"-Q", "- -7"},
+		{"+ID(+)", "+ +"},
+		{"ID(a)ID(b)", "a b"},
+		{"ID(<)ID(=)", "< ="},
+		{".ID(.).", ". . ."},
+		{"ID(0xe)+1", "0xe +1"},
+		{"ID(L)\"x\"", "L \"x\""},
+		{"/ID(/)", "/ /"},
+		{"/EMPTY*", "/ *"},
+		{"0xe+1", "0xe+1"},
+	} {
+		if got, diags := ppFiles(t, map[string]string{"a.c": defs + tt.src}); got != tt.want || diags != "" {
+			t.Errorf("%s: got %q, want %q; diagnostics: %s", tt.src, got, tt.want, diags)
+		}
+	}
+}
+
+// TestPPVariadic: __VA_ARGS__, and GCC's named variable arguments and comma
+// deletion.
+func TestPPVariadic(t *testing.T) {
+	ppCases(t, []ppCase{
+		{"empty", "#define V(...) [__VA_ARGS__|#__VA_ARGS__]\nV() V( ) V(,) V(a,) V( a , b )",
+			`[|""] [|""] [,|","] [a,|"a,"] [a , b|"a , b"]`},
+		{"missing", "#define L(f,...) p(f,__VA_ARGS__)\nL(1) L(1,) L(1,2,3)", `p(1,) p(1,) p(1,2,3)`},
+		{"comma deletion", "#define Q 7\n#define L(f,...) p(f, ## __VA_ARGS__)\nL(1) L(1,) L(1,2,Q) L(Q,Q)",
+			`p(1) p(1,) p(1,2,7) p(7,7)`},
+		{"only parameter", "#define L(...) p(0, ## __VA_ARGS__)\nL() L(1) L(,)", `p(0) p(0,1) p(0,,)`},
+		{"named", "#define L(f, a...) p(f, ## a) #a\nL(1) L(1,2,3)", `p(1) "" p(1,2,3) "2,3"`},
+		{"counting", "#define N(...) N_(__VA_ARGS__,3,2,1,0,)\n#define N_(a,b,c,n,...) n\nN(x) N(x,y) N(x,y,z)", `1 2 3`},
+	})
+}
+
+// TestPPArguments: argument lists may span lines and directives.
+func TestPPArguments(t *testing.T) {
+	const defs = "#define F(a,b) <a|b>\n#define G() g\n"
+	ppCases(t, []ppCase{
+		{"empty", defs + "F(,) G() G( ) F((a,b),[c) F({,})", `<|> g g <(a,b)|[c> <{|}>`},
+		{"lines", defs + "F\n(\n1\n,2)\nx", `<1|2> x`},
+		{"comments", defs + "F(1 // ,)\n,/* ( */ 2)", `<1|2>`},
+		{"directive inside", defs + "F(1,\n#ifdef F\n2\n#else\n3\n#endif\n)", `<1|2>`},
+		{"directive after name", defs + "F\n#undef F\n(1,2)", `F (1,2)`},
+		{"open parenthesis outside a call", "#define A 1\nf(A,\n#undef A\nA)", `f(1, A)`},
+		{"apostrophe in skipped text", "#if 0\ndon't /* \n#endif\n1", `1`},
+	})
+	ppErrors(t, []ppError{
+		{"too many", "#define F(a) a\nF(1,2)", `a.c:2: macro "F" passed 2 arguments, but takes just 1`},
+		{"too few", "#define F(a,b) a\nF(1)", `a.c:2: macro "F" requires 2 arguments, but only 1 given`},
+		{"unterminated", "#define F(a) a\n\nF(1", `a.c:3: unterminated argument list invoking macro "F"`},
+	})
+}
+
+// TestPPLine: __LINE__ is the line of the token, or of the macro name whose
+// expansion has it.
+func TestPPLine(t *testing.T) {
+	ppCases(t, []ppCase{
+		{"in call", "f(1,\n__LINE__,\n__LINE__)", `f(1, 2, 3)`},
+		{"in macro call", "#define M(a,b) a b __LINE__\nM(__LINE__,\n__LINE__) __LINE__", `2 3 2 3`},
+		{"nested", "#define L __LINE__\n#define ID(x) x\nID(\nL\nID(\nL)) L", `4 6 6`},
+		{"splice and comment", "a \\\n__LINE__ /*\n*/ __LINE__\n__LINE__", `a 2 3 4`},
+	})
+}
+
+// TestPPOutputLines: every token keeps its source line in the output.
+func TestPPOutputLines(t *testing.T) {
+	src := "#define F(a,b) a b\n/* c\nc */ one /*\n*/ two \\\nthree\nF(1,\n2) four\n\nfive\n"
+	out, err := newPreprocessor(nil, nil).Preprocess(src, "a.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"", "", "one", "two", "three", "1", "2 four", "", "five", ""}
+	got := strings.Split(out, "\n")
+	for i := range got {
+		got[i] = strings.TrimSpace(got[i])
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got lines %q, want %q", got, want)
 	}
 }
