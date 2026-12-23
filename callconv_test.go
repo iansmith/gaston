@@ -84,16 +84,28 @@ func runABI(t *testing.T, srcs []string, ccs []abiCC) string {
 	return string(out)
 }
 
-// TestABISingle runs one-file programs compiled by gaston.
+// checkABI compares a program's output with testdata/abi/<name>.want.
+func checkABI(t *testing.T, name, got string) {
+	t.Helper()
+	want, err := os.ReadFile("testdata/abi/" + name + ".want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestABISingle runs one-file programs compiled by gaston. Like the interop
+// tests' expectations, theirs come from testdata/abi/mkwant.sh.
 func TestABISingle(t *testing.T) {
 	requireProgRunner(t)
-	for _, tt := range []struct{ name, want string }{
-		{"frame_large", "15316\n40009\n"},
+	for _, name := range []string{
+		"frame_large",
+		"structval",
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := runABI(t, []string{tt.name + ".c"}, []abiCC{abiGaston()}); got != tt.want {
-				t.Errorf("got  %q\nwant %q", got, tt.want)
-			}
+		t.Run(name, func(t *testing.T) {
+			checkABI(t, name, runABI(t, []string{name + ".c"}, []abiCC{abiGaston()}))
 		})
 	}
 }
@@ -108,18 +120,13 @@ func TestABIInterop(t *testing.T) {
 		"scalar",
 		"unspec",
 		"wide",
+		"struct",
+		"hfa",
 	} {
-		want, err := os.ReadFile("testdata/abi/" + name + ".want")
-		if err != nil {
-			t.Fatal(err)
-		}
 		for _, caller := range ccs {
 			for _, callee := range ccs {
 				t.Run(name+"/"+caller.name+"_calls_"+callee.name, func(t *testing.T) {
-					got := runABI(t, []string{name + "_caller.c", name + "_callee.c"}, []abiCC{caller, callee})
-					if got != string(want) {
-						t.Errorf("got\n%s\nwant\n%s", got, want)
-					}
+					checkABI(t, name, runABI(t, []string{name + "_caller.c", name + "_callee.c"}, []abiCC{caller, callee}))
 				})
 			}
 		}

@@ -1,0 +1,32 @@
+struct c1 { char a; };
+struct c3 { char a, b, c; };
+struct c7 { char a[7]; };
+struct i2 { int a, b; };
+struct i3 { int a, b, c; };
+struct l2 { long a, b; };
+struct mix { char a; short b; int c; long d; };
+struct l3 { long a, b, c; };
+struct c17 { char a[17]; };
+struct c163 { char a[163]; };
+struct al16 { _Alignas(16) long a; };
+union ul { long l; char c[8]; };
+struct cb { long (*fn)(struct l2, struct c17, int); struct l3 (*mk)(int); };
+
+struct c1 inc1(struct c1 s);
+struct c3 inc3(struct c3 s);
+struct c7 inc7(struct c7 s);
+struct i2 swapi2(struct i2 s);
+struct i3 rot3(struct i3 s);
+struct l2 swapl2(struct l2 s);
+struct mix negmix(struct mix s);
+struct l3 rotl3(struct l3 *p);
+struct c17 fill17(int v);
+struct c163 fill163(int v);
+union ul addul(union ul u, long n);
+long clobber(struct l3 s, struct c163 t);
+long spill(int a, int b, int c, int d, int e, int f, int g, struct l2 s, int h, struct c3 t, char u);
+long even(int a, struct al16 s, int b);
+long evenstack(int a, int b, int c, int d, int e, int f, int g, int h, int i, struct al16 s, int j);
+long manyref(struct l3 a, struct l3 b, struct l3 c, struct l3 d, struct l3 e,
+             struct l3 f, struct l3 g, struct l3 h, struct l3 i, int j);
+long usecb(struct cb *p);

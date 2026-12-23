@@ -1121,18 +1121,11 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.fpStore(0, q.Dst)
 
 		case IRStructCopy:
-			// x = y: copy all 8-byte words from Src1 (src addr) to Dst (dst addr).
-			sd := g.structDefs[q.StructTag]
-			if sd != nil {
-				size := sd.SizeBytes(g.structDefs)
-				numWords := (size + 7) / 8
-				g.structBase(q.Src1, regX9) // X9 = src base
-				g.structBase(q.Dst, 10)      // X10 = dst base
-				for i := 0; i < numWords; i++ {
-					g.cb.emit(encLDRuoff(11, regX9, i*8)) // X11 = word
-					g.cb.emit(encSTRuoff(11, 10, i*8))    // store word
-				}
-			}
+			// x = y: copy the struct at Src1 (src addr) to Dst (dst addr).
+			// structBase uses X9 as scratch for globals.
+			g.structBase(q.Src1, regX11)
+			g.structBase(q.Dst, regX10)
+			g.copyBlock(regX10, regX11, structSize(q.StructTag, g.structDefs))
 
 		case IRParam, IRFParam:
 			g.pendingParams = append(g.pendingParams, paramArg{

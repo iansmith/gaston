@@ -1089,6 +1089,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Pointee = e.elemPointee
 		} else if e.elemType != 0 {
 			n.Type = e.elemType
+			n.StructTag = e.structTag
 		} else {
 			n.Type = TypeInt
 		}
@@ -1165,6 +1166,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		if isPtrType(lhsType) {
 			n.Pointee = n.Children[0].Pointee
 			n.StructTag = n.Children[0].StructTag
+		} else if lhsType == TypeStruct {
+			n.StructTag = n.Children[0].StructTag
 		}
 		return lhsType
 
@@ -1209,6 +1212,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		thenType := checkExpr(n.Children[1], st, errs)
 		elseType := checkExpr(n.Children[2], st, errs)
 		switch {
+		case thenType == TypeStruct && elseType == TypeStruct:
+			n.Type = TypeStruct
 		case isFPType(thenType) || isFPType(elseType):
 			n.Type = TypeDouble
 		case thenType == TypeUnsignedLong || elseType == TypeUnsignedLong:

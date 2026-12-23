@@ -42,13 +42,94 @@ func abiTypeOf(t TypeKind, tag string, structDefs map[string]*StructDef) abiType
 
 func abiStructType(tag string, structDefs map[string]*StructDef) abiType {
 	size := structSize(tag, structDefs)
-	switch {
-	case size == 0:
+	if size == 0 {
 		return abiType{}
-	case size > 16: // B.4
+	}
+	align := 8
+	if structAlign16(tag, structDefs) {
+		align = 16
+	}
+	if elem, n, ok := hfaMembers(tag, structDefs); ok && n >= 1 && n <= 4 {
+		if es, _ := fieldSizeAlign(elem, "", structDefs); es*n == size {
+			return abiType{fp: true, elem: es, n: n, size: size, align: align}
+		}
+	}
+	if size > 16 { // B.4
 		return abiType{elem: 8, n: 1, size: 8, align: 8, byRef: true}
 	}
-	return abiType{elem: 8, n: (size + 7) / 8, size: size, align: 8}
+	return abiType{elem: 8, n: (size + 7) / 8, size: size, align: align}
+}
+
+// hfaMembers flattens a struct or union into its fundamental members. ok
+// reports that they all have the one floating-point type elem; n is their
+// number (for a union, that of its largest member).
+func hfaMembers(tag string, structDefs map[string]*StructDef) (elem TypeKind, n int, ok bool) {
+	sd := structDefs[tag]
+	if sd == nil {
+		return 0, 0, false
+	}
+	for i := range sd.Fields {
+		f := &sd.Fields[i]
+		if f.IsBitField || f.IsFlexArray {
+			return 0, 0, false
+		}
+		kind, count := f.Type, 1
+		if kind == TypeIntArray {
+			kind = f.ElemType
+			es, _ := fieldSizeAlign(kind, f.StructTag, structDefs)
+			if es == 0 {
+				continue
+			}
+			count = f.ByteSize / es
+		}
+		fn := 1
+		if kind == TypeStruct {
+			var sub bool
+			if kind, fn, sub = hfaMembers(f.StructTag, structDefs); !sub {
+				return 0, 0, false
+			}
+			if fn == 0 {
+				continue // empty struct
+			}
+		}
+		if !isFPType(kind) || (n > 0 && kind != elem) {
+			return 0, 0, false
+		}
+		elem = kind
+		fn *= count
+		if !sd.IsUnion {
+			n += fn
+		} else if fn > n {
+			n = fn
+		}
+	}
+	return elem, n, true
+}
+
+// structAlign16 reports whether a member, at any depth, needs 16-byte
+// alignment; only then does the struct's alignment affect argument passing.
+func structAlign16(tag string, structDefs map[string]*StructDef) bool {
+	sd := structDefs[tag]
+	if sd == nil {
+		return false
+	}
+	for _, f := range sd.Fields {
+		if f.Align >= 16 {
+			return true
+		}
+		kind := f.Type
+		if kind == TypeIntArray {
+			kind = f.ElemType
+		}
+		if kind == TypeStruct {
+			if structAlign16(f.StructTag, structDefs) {
+				return true
+			}
+		} else if _, a := fieldSizeAlign(kind, "", structDefs); a >= 16 && !sd.IsPacked {
+			return true
+		}
+	}
+	return false
 }
 
 // structSize is the size in bytes of the struct named tag, 0 if unknown.

@@ -6,6 +6,7 @@ const (
 	regX10 = 10
 	regX11 = 11
 	regX12 = 12
+	regX13 = 13
 	regX17 = 17 // IP1 — scratch for out-of-range frame offsets
 )
 
@@ -18,4 +19,13 @@ func encADDext(rd, rn, rm int) uint32 {
 // encUXTW encodes MOV Wd, Wn, which clears the upper 32 bits of Xd.
 func encUXTW(rd, rn int) uint32 {
 	return 0x2A0003E0 | uint32(rn)<<16 | uint32(rd)
+}
+
+// encLDRpost and encSTRpost encode LDR/STR Xt, [Xn], #imm (post-index).
+func encLDRpost(rt, rn, imm int) uint32 {
+	return 0xF8400400 | uint32(imm&0x1FF)<<12 | uint32(rn)<<5 | uint32(rt)
+}
+
+func encSTRpost(rt, rn, imm int) uint32 {
+	return 0xF8000400 | uint32(imm&0x1FF)<<12 | uint32(rn)<<5 | uint32(rt)
 }

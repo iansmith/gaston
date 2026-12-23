@@ -60,6 +60,55 @@ func (g *elfGen) fpMove(load bool, elem, v, base, off int) {
 	}
 }
 
+// copyBlock copies exactly size bytes from [src] to [dst]. It clobbers both
+// registers and X12, X13.
+func (g *elfGen) copyBlock(dst, src, size int) {
+	const data, count = regX12, regX13
+	off := 0
+	if words := size / 8; words > 16 {
+		g.cb.emitMOVimm(count, int64(words))
+		g.cb.emit(encLDRpost(data, src, 8))
+		g.cb.emit(encSTRpost(data, dst, 8))
+		g.cb.emit(encSUBimm(count, count, 1))
+		g.cb.emit(encCBNZ(count, -3))
+		size -= words * 8
+	}
+	for ; size-off >= 8; off += 8 {
+		g.cb.emit(encLDRuoff(data, src, off))
+		g.cb.emit(encSTRuoff(data, dst, off))
+	}
+	if size-off >= 4 {
+		g.cb.emit(encLDRWuoff(data, src, off))
+		g.cb.emit(encSTRWuoff(data, dst, off))
+		off += 4
+	}
+	if size-off >= 2 {
+		g.cb.emit(encLDRH(data, src, off))
+		g.cb.emit(encSTRH(data, dst, off))
+		off += 2
+	}
+	if size-off >= 1 {
+		g.cb.emit(encLDRBuoff(data, src, off))
+		g.cb.emit(encSTRBuoff(data, dst, off))
+	}
+}
+
+// structRegs loads or stores the registers from first that carry a struct
+// whose storage starts at [base]. That storage is in a frame, where every
+// object occupies whole 8-byte words.
+func (g *elfGen) structRegs(load bool, t abiType, first, base int) {
+	for i := 0; i < t.n; i++ {
+		switch {
+		case t.fp:
+			g.fpMove(load, t.elem, first+i, base, i*t.elem)
+		case load:
+			g.cb.emit(encLDRuoff(first+i, base, 8*i))
+		default:
+			g.cb.emit(encSTRuoff(first+i, base, 8*i))
+		}
+	}
+}
+
 // ── caller side ───────────────────────────────────────────────────────────────
 
 // Scratch registers for arguments that travel in memory. They are neither
@@ -120,10 +169,12 @@ func (g *elfGen) emitArg(p paramArg, loc argLoc) {
 			g.structBase(p.addr, x)
 			break
 		}
-		g.structBase(p.addr, regX9)
-		for i := 0; i < loc.n; i++ {
-			g.cb.emit(encLDRuoff(x+i, regX9, 8*i))
+		first := x
+		if loc.fp {
+			first = v
 		}
+		g.structBase(p.addr, regX9)
+		g.structRegs(true, loc.abiType, first, regX9)
 	case loc.fp:
 		g.fpLoad(p.addr, v)
 		g.fpToABI(v, p.typ)
@@ -146,7 +197,7 @@ func (g *elfGen) emitArg(p paramArg, loc argLoc) {
 
 // emitCall emits IRCall (callee named by Extra) and IRFuncPtrCall (callee
 // address in Src1). TypeHint is the return type, TypeVoid when it is void or
-// not known; for a struct, Src2 is the storage that receives it.
+// not known; for a struct, Src2 is the frame slot that receives it.
 func (g *elfGen) emitCall(q Quad) {
 	stackBytes, spFrame := g.emitArgs()
 	isStruct := q.TypeHint == TypeStruct && q.StructTag != ""
@@ -172,9 +223,7 @@ func (g *elfGen) emitCall(q Quad) {
 	case isStruct:
 		if !ret.byRef {
 			g.arrayBase(q.Src2, regX9)
-			for i := 0; i < ret.n; i++ {
-				g.cb.emit(encSTRuoff(regX0+i, regX9, 8*i))
-			}
+			g.structRegs(false, ret, 0, regX9)
 		}
 	case q.Dst.Kind == AddrNone:
 	case ret.fp:
@@ -246,19 +295,16 @@ func (g *elfGen) emitParam(dst IRAddr, typ TypeKind, tag string, loc argLoc) {
 	}
 	switch {
 	case typ == TypeStruct:
+		g.structBase(dst, regX9)
 		if loc.byRef {
-			g.structBase(dst, regX9)
-			numWords := (structSize(tag, g.structDefs) + 7) / 8
-			for w := 0; w < numWords; w++ {
-				g.cb.emit(encLDRuoff(regX12, x, w*8))
-				g.cb.emit(encSTRuoff(regX12, regX9, w*8))
-			}
+			g.copyBlock(regX9, x, structSize(tag, g.structDefs))
 			break
 		}
-		g.structBase(dst, regX9)
-		for i := 0; i < loc.n; i++ {
-			g.cb.emit(encSTRuoff(x+i, regX9, 8*i))
+		first := x
+		if loc.fp {
+			first = v
 		}
+		g.structRegs(false, loc.abiType, first, regX9)
 	case loc.fp:
 		g.fpFromABI(v, typ)
 		if loc.elem == 16 {
@@ -284,16 +330,10 @@ func (g *elfGen) emitReturn(q Quad) {
 		g.structBase(q.Src1, regX9)
 		if ret.byRef {
 			g.load(IRAddr{Kind: AddrLocal, Name: "__x8_save"}, regX8)
-			numWords := (structSize(q.StructTag, g.structDefs) + 7) / 8
-			for i := 0; i < numWords; i++ {
-				g.cb.emit(encLDRuoff(regX10, regX9, i*8))
-				g.cb.emit(encSTRuoff(regX10, regX8, i*8))
-			}
+			g.copyBlock(regX8, regX9, structSize(q.StructTag, g.structDefs))
 			break
 		}
-		for i := 0; i < ret.n; i++ {
-			g.cb.emit(encLDRuoff(regX0+i, regX9, 8*i))
-		}
+		g.structRegs(true, ret, 0, regX9)
 	case ret.fp:
 		g.fpLoad(q.Src1, 0)
 		g.fpToABI(0, typ)

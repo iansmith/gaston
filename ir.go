@@ -104,6 +104,8 @@ const (
 	// Function pointer operations.
 	// IRFuncAddr:    Dst = VA of function named Extra (for fp = funcname; assignments)
 	// IRFuncPtrCall: Dst = (*Src1)(args); Src1 holds the function pointer value
+	// For IRCall and IRFuncPtrCall, TypeHint is the result type. A struct
+	// result goes to the frame slot Src2 instead of Dst; StructTag names it.
 	IRFuncAddr
 	IRFuncPtrCall
 
@@ -116,9 +118,8 @@ const (
 	IRFBitcastIF
 
 	// Struct-to-struct copy (struct assignment: x = y).
-	// Dst and Src1 are both AddrLocal/AddrGlobal addresses of struct storage.
-	// StructTag names the struct type (for size lookup).
-	// Copies SizeBytes(StructTag)/8 consecutive 8-byte words.
+	// Dst and Src1 are struct storage (AddrLocal/AddrGlobal) or hold its address.
+	// StructTag names the struct type; exactly its size is copied.
 	IRStructCopy
 
 	// Bit-manipulation intrinsics — emit inline ARM64 instructions.
