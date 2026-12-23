@@ -283,6 +283,7 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		// Of the addresses, gcc counts that of a string literal, not a place
 		// inside one or any other object.
 		checkExpr(n.Children[0], st, errs)
+		st.checkUnevaluated(n.Children[0], errs)
 		v, ok := st.evalConst(n.Children[0])
 		answer := 0
 		if ok && (!v.isAddr() || v.lit != nil && v.lit.Kind == KindStrLit && v.ival == 0) {
@@ -298,6 +299,7 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		// GCC's type classes, as its C front end gives them. The argument is
 		// not evaluated.
 		checkExpr(n.Children[0], st, errs)
+		st.checkUnevaluated(n.Children[0], errs)
 		ct := typeOf(n.Children[0])
 		class := 1 // every integer type, char, _Bool and enums included
 		switch {

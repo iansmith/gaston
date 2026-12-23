@@ -20,6 +20,13 @@ func checkValues(prog *Node, st *symTable, errs *[]string) {
 	}
 }
 
+// checkUnevaluated does for an operand that is not evaluated what checkValues
+// does for the program. semcheck drops such an operand once it has its type
+// (sizeof, _Alignof, typeof, _Generic), so that checkValues never sees it.
+func (st *symTable) checkUnevaluated(n *Node, errs *[]string) {
+	(&valueChecker{fn: st.currentFunc, st: st, errs: errs}).walk(n)
+}
+
 func valueClass(t TypeKind) string {
 	switch t {
 	case TypeStruct:
@@ -31,7 +38,11 @@ func valueClass(t TypeKind) string {
 }
 
 func (c *valueChecker) errorf(format string, args ...any) {
-	*c.errs = append(*c.errs, fmt.Sprintf("in function '%s': ", c.fn.Name)+fmt.Sprintf(format, args...))
+	where := ""
+	if c.fn != nil {
+		where = fmt.Sprintf("in function '%s': ", c.fn.Name)
+	}
+	*c.errs = append(*c.errs, where+fmt.Sprintf(format, args...))
 }
 
 // scalar requires the value of n to be a number or an address.
@@ -103,7 +114,7 @@ func (c *valueChecker) walk(n *Node) {
 	case KindIndirectCall:
 		c.args(n.Callee, n.Children[1:])
 	case KindReturn:
-		if c.fn.Type != TypeVoid && len(n.Children) > 0 {
+		if c.fn != nil && c.fn.Type != TypeVoid && len(n.Children) > 0 {
 			c.converts(n.Children[0], c.fn.Type, c.fn.StructTag, "return value")
 		}
 	}

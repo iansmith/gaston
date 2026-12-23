@@ -1036,6 +1036,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child))
 			} else {
 				checkExpr(child, st, errs)
+				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
 				ct = typeOf(child)
 			}
@@ -1059,6 +1060,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		var ct *CType
 		if len(n.Children) > 0 {
 			checkExpr(n.Children[0], st, errs)
+			st.checkUnevaluated(n.Children[0], errs)
 			checkNotBitField(n.Children[0], "_Alignof", errs)
 			ct = typeOf(n.Children[0])
 		} else {
@@ -1079,7 +1081,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeInt
 		}
 		checkExpr(n.Children[0], st, errs)
+		st.checkUnevaluated(n.Children[0], errs)
 		matched := st.selectGeneric(n, errs)
+		// The associations that are not selected are expressions all the same.
+		for _, assoc := range n.Children[1:] {
+			if other := assoc.Children[0]; other != matched {
+				checkExpr(other, st, errs)
+				st.checkUnevaluated(other, errs)
+			}
+		}
 		if matched == nil {
 			return TypeInt
 		}
@@ -1217,6 +1227,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		setDeclType(n, qualified(t, typeOf(n).quals()))
 		return
 	}
+	st.checkUnevaluated(expr, errs)
 	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFuncName(expr, st) {
 		fn := expr.Pointee.Fn
 		n.Kind, n.IsExtern = KindFunDecl, true

@@ -182,6 +182,47 @@ func TestPrototypeScope(t *testing.T) {
 	})
 }
 
+// TestUnevaluatedOperands: the operand of sizeof, _Alignof and typeof, the
+// controlling expression of _Generic and the associations it does not select
+// are not evaluated, but they are expressions with all their constraints.
+func TestUnevaluatedOperands(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "i = sizeof(*sp) + sizeof sp->a + sizeof(i + 1) + sizeof(*sp = *sp) + _Alignof(struct s) + __alignof__(*sp);", false},
+		{ok, "i = _Generic(*sp, struct s: 1, default: 2) + _Generic(i, int: *sp, default: *sp).a + _Generic(ip, int *: *ip, default: i);", false},
+		{ok, "__typeof__(*sp) x = *sp; __typeof__(i ? *sp : *sp) y = x; __typeof__(sp->a + 1) z = y.a; i = z;", false},
+		{always, "i = sizeof(*sp + 1);", false},
+		{always, "i = sizeof(-*sp);", false},
+		{always, "i = sizeof(!*sp);", false},
+		{always, "i = sizeof((int)*sp);", false},
+		{always, "i = sizeof(*sp ? 1 : 2);", false},
+		{always, "i = sizeof(*sp && 1);", false},
+		{always, "i = sizeof(i = *sp);", false},
+		{always, "i = sizeof(f1(*sp));", false},
+		{always, "i = sizeof(ip[*sp]);", false},
+		{always, "i = sizeof(f0() + (void)0);", false},
+		{always, "i = sizeof(sizeof(*sp + 1));", false},
+		{always, "i = sizeof(struct s){ *sp + 1 };", false},
+		{always, "i = sizeof(({ if (*sp) i++; i; }));", false},
+		{always, "int n = 2; int v[n]; i = sizeof(v[*sp]);", false},
+		{always, "int x[sizeof(*sp + 1)];", true},
+		{always, "i = _Alignof(*sp + 1);", false},
+		{always, "i = __alignof__(*sp + 1);", false},
+		{always, "__typeof__(*sp + 1) x;", false},
+		{always, "__typeof__(*sp + 1) x;", true},
+		{always, "__typeof__((int)*sp) x;", true},
+		{always, "i = _Generic(*sp + 1, int: 1, default: 2);", false},
+		{always, "i = _Generic(i, int: 1, default: *sp + 1);", false},
+		{always, "i = _Generic(i, long: *sp + 1, default: 2);", false},
+		{always, "i = _Generic(i, long: ip + d, default: 2);", false},
+		{always, "i = _Generic(i, long: undeclared, default: 2);", false},
+		{always, "i = _Generic(i, long: f1(1, 2), default: 2);", false},
+		{always, "i = _Generic(i, long: ip - lp, default: 2);", false},
+		{always, "i = _Generic(i, int *: *i, default: i);", false},
+		{always, "i = __builtin_constant_p(*sp + 1);", false},
+		{always, "i = __builtin_classify_type(*sp + 1);", false},
+	})
+}
+
 // TestGenericAssociations: the types of a generic selection are complete
 // object types, no two of them compatible, and one of them or "default"
 // matches (C11 6.5.1.1p2).
