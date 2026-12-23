@@ -382,7 +382,7 @@ func TestLongDoubleSetMovesTogether(t *testing.T) {
 	for _, u := range units {
 		got = append(got, u.key())
 	}
-	want := []string{longDoubleSet, longDoubleSet, "src/string/strlen.c", "src/complex/cabsl.c", "src/setjmp/aarch64/setjmp.s"}
+	want := []string{longDoubleSet, longDoubleSet, "src/string/strlen.c", longDoubleSet, "src/setjmp/aarch64/setjmp.s"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v", got)
 	}

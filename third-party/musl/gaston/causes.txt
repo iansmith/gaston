@@ -1,21 +1,12 @@
-measured on: master 9cd268b8e49d1d333e50bca814b8ba9b9baf1fcf
+measured on: master 0f9eae3a0d2b8eab0dd9314f323e31ef05b1ec4a
 mode: pure, runner: the gaston-built runtest
-musl: 1240 of 1240 files compile
+musl: 1308 of 1308 files compile
 target tests (PASS in the gcc reference, less deferred): 399
-matching the target: 396
-mismatches: BUILDFAIL 3
-all 419 tests: PASS 399 BUILDFAIL 5 LINKFAIL 0 CRASH 0 FAIL 15 TIMEOUT 0
+matching the target: 399
+mismatches:
+all 419 tests: PASS 402 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 15 TIMEOUT 0
 
-== BUILDFAIL: test or helper does not compile, by first error (3)
-  1. 1 test (1 by this alone)  _Complex is not supported [before: "   y1(double); double      yn(int, double); double  _Complex" after: "  cacos(double…
-       e.g. src/api/tgmath.c: musl/include/complex.h:8: _Complex is not supported [before: "   y1(double); double      yn(int, double); double  _Complex" after: "  cacos(double  _Complex ); float  _Comp"]
-       tests: api/tgmath
-  2. 1 test (1 by this alone)  _Complex is not supported [before: " double  _Complex" after: "  cacos(double  _Complex ); float  _Comp"]
-       e.g. src/api/complex.c: musl/include/complex.h:8: _Complex is not supported [before: " double  _Complex" after: "  cacos(double  _Complex ); float  _Comp"]
-       tests: api/complex
-  3. 1 test (1 by this alone)  _Complex is not supported [before: "cf(float); long double truncl(long double); double  _Complex" after: "  cacos(double…
-       e.g. src/functional/tgmath.c: musl/include/complex.h:8: _Complex is not supported [before: "cf(float); long double truncl(long double); double  _Complex" after: "  cacos(double  _Complex ); float  _Comp"]
-       tests: functional/tgmath
+== BUILDFAIL: test or helper does not compile, by first error (0)
 
 == LINKFAIL: musl files whose symbols are missing (0)
 

@@ -219,15 +219,13 @@ func Select(muslDir string) (*Selection, error) {
 		}
 	}
 
-	// Everything the Makefile rule did not reach, and the deferred directories.
+	// Everything the Makefile rule did not reach.
 	for rel, f := range all {
 		if f.Class == NotMusl || f.Class == Header {
 			continue
 		}
 		parts := strings.Split(rel, "/")
 		switch {
-		case strings.HasPrefix(rel, "src/complex/"):
-			f.Class, f.By, f.Reason = Deferred, "", "_Complex arithmetic (deferred list)"
 		case f.Class != "":
 		case otherArch(parts, arches):
 			f.Class, f.Reason = OutOfScopeArch, "not an "+Arch+" file"
