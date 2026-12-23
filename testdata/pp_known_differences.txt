@@ -1,0 +1,4 @@
+# Source files that gaston preprocesses to other tokens than gcc -E, for
+# TestPPTokensMatchGCC. One path per line; '#' starts a comment that says why.
+# The test fails for a file that differs and is not listed, and for a listed
+# file that no longer differs.

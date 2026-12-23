@@ -31,39 +31,45 @@ func TestIntSemantics(t *testing.T) {
 	requireProgRunner(t)
 	libPath := buildLibgastonc(t)
 	for _, name := range intSemanticsTests {
-		t.Run(name, func(t *testing.T) {
-			want, err := os.ReadFile("testdata/" + name + ".out")
-			if err != nil {
-				t.Fatal(err)
-			}
-			dir := t.TempDir()
-			obj, bin := filepath.Join(dir, name+".o"), filepath.Join(dir, name)
-			if err := compileObjPath("testdata/"+name+".c", obj, nil); err != nil {
-				t.Fatalf("compile: %v", err)
-			}
-			if err := link(bin, []string{obj, libPath}); err != nil {
-				t.Fatalf("link: %v", err)
-			}
-			out, err := progCmd(bin).Output()
-			if err != nil {
-				t.Errorf("run: %v", err)
-			}
-			got := strings.Split(string(out), "\n")
-			exp := strings.Split(string(want), "\n")
-			for i := 0; i < len(got) || i < len(exp); i++ {
-				g, e := "<missing>", "<missing>"
-				if i < len(got) {
-					g = got[i]
-				}
-				if i < len(exp) {
-					e = exp[i]
-				}
-				if g != e {
-					t.Errorf("line %d:\n got %s\nwant %s", i+1, g, e)
-				}
-			}
-		})
+		runTestdata(t, libPath, name)
 	}
+}
+
+// runTestdata compiles and runs testdata/<name>.c and compares its output with
+// testdata/<name>.out.
+func runTestdata(t *testing.T, libPath, name string) {
+	t.Run(name, func(t *testing.T) {
+		want, err := os.ReadFile("testdata/" + name + ".out")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		obj, bin := filepath.Join(dir, name+".o"), filepath.Join(dir, name)
+		if err := compileObjPath("testdata/"+name+".c", obj, nil); err != nil {
+			t.Fatalf("compile: %v", err)
+		}
+		if err := link(bin, []string{obj, libPath}); err != nil {
+			t.Fatalf("link: %v", err)
+		}
+		out, err := progCmd(bin).Output()
+		if err != nil {
+			t.Errorf("run: %v", err)
+		}
+		got := strings.Split(string(out), "\n")
+		exp := strings.Split(string(want), "\n")
+		for i := 0; i < len(got) || i < len(exp); i++ {
+			g, e := "<missing>", "<missing>"
+			if i < len(got) {
+				g = got[i]
+			}
+			if i < len(exp) {
+				e = exp[i]
+			}
+			if g != e {
+				t.Errorf("line %d:\n got %s\nwant %s", i+1, g, e)
+			}
+		}
+	})
 }
 
 // TestValueEncodings checks the encoders of valueenc.go against GNU as.
