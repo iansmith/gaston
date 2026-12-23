@@ -1,0 +1,607 @@
+// Command progtest builds real programs twice, with gcc against the gcc-built
+// reference musl and with gaston against the gaston-built one, runs a fixed
+// workload with each and compares standard output, standard error, exit status
+// and the files written, byte for byte.
+//
+// Run it from the repository root, after third-party/musl/fetch.sh,
+// third-party/musl/reference.sh and third-party/programs/fetch.sh:
+//
+//	go run ./cmd/progtest
+//	go run ./cmd/progtest -diff          # what changed since results.txt
+//	go run ./cmd/progtest -run 'lua|zlib'
+//
+// Every run works in a directory of its own, build/progtest/run.*, where it
+// stays until the next run has finished; build/progtest/last names it. See
+// third-party/programs/README.md.
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"gaston/internal/muslsrc"
+	"gaston/internal/rundir"
+)
+
+const (
+	pass        = "PASS"
+	compileFail = "COMPILE-FAIL"
+	linkFail    = "LINK-FAIL"
+	crash       = "CRASH"
+	wrongOutput = "WRONG-OUTPUT"
+	timedOut    = "TIMEOUT"
+)
+
+const suiteDir = "third-party/programs"
+
+// refFlags are gcc's. Contraction to fused multiply-add is off: gaston does
+// not contract, and the results of the two must be the same bytes.
+var refFlags = []string{"-static", "-std=gnu17", "-O0", "-w", "-ffp-contract=off"}
+
+type config struct {
+	root, dir string // the repository and this run's directory
+	gaston    string
+	musl      string // muslbuild's outputs
+	refCC     string
+	compile   time.Duration
+	timeout   time.Duration
+	jobs      chan struct{}
+}
+
+type result struct {
+	name, class string
+	details     []string // one line for each thing that went wrong
+}
+
+func main() {
+	var (
+		jobs    = flag.Int("j", runtime.NumCPU(), "compiles to run in parallel")
+		runExpr = flag.String("run", "", "only run programs whose name matches this regexp")
+		out     = flag.String("o", "", "results file (default build/progtest/results.txt)")
+		timeout = flag.Duration("timeout", 2*time.Minute, "time limit for one step of a workload")
+		compile = flag.Duration("compile-timeout", 10*time.Minute, "time limit for one compile or link")
+		noBuild = flag.Bool("no-build", false, "reuse the gaston and library of the last run that finished")
+		diff    = flag.Bool("diff", false, "compare with third-party/programs/results.txt; exit 1 if any program got worse")
+	)
+	flag.Parse()
+
+	root, err := os.Getwd()
+	check(err)
+	if _, err := os.Stat(filepath.Join(root, suiteDir, "fetch.sh")); err != nil {
+		fatalf("run from the repository root: %v", err)
+	}
+	build := filepath.Join(root, "build", "progtest")
+	check(os.MkdirAll(build, 0o755))
+	// -no-build copies from the last run into a new one, so that one stays
+	// as it was.
+	var last string
+	if *noBuild {
+		d, held, err := rundir.New(build, true)
+		if err != nil {
+			fatalf("-no-build needs a previous run: %v", err)
+		}
+		defer held.Close()
+		last = d
+	}
+	dir, held, err := rundir.New(build, false)
+	check(err)
+	defer held.Close()
+
+	cfg := &config{
+		root: root, dir: dir,
+		gaston:  filepath.Join(dir, "gaston"),
+		musl:    filepath.Join(dir, "musl"),
+		refCC:   filepath.Join(root, "build", "musl-ref", "sysroot", "bin", "musl-gcc"),
+		compile: *compile, timeout: *timeout,
+		jobs: make(chan struct{}, max(*jobs, 1)),
+	}
+	if _, err := os.Stat(cfg.refCC); err != nil {
+		fatalf("run third-party/musl/reference.sh first: %v", err)
+	}
+	var selected []program
+	for _, p := range programs() {
+		if ok, err := regexp.MatchString(*runExpr, p.name); err != nil {
+			fatalf("-run: %v", err)
+		} else if ok {
+			if _, err := os.Stat(filepath.Join(root, suiteDir, "src", p.dir)); err != nil {
+				fatalf("run %s/fetch.sh first: %v", suiteDir, err)
+			}
+			selected = append(selected, p)
+		}
+	}
+	if len(selected) == 0 {
+		fatalf("no program matches %q", *runExpr)
+	}
+	// Read before the run, which -o may point at the same file.
+	var tracked map[string]string
+	if *diff {
+		tracked = readResults(filepath.Join(root, suiteDir, "results.txt"))
+	}
+
+	if *noBuild {
+		check(os.MkdirAll(cfg.musl, 0o755))
+		for _, name := range []string{"gaston", "musl/crt1.o", "musl/libmusl.a"} {
+			data, err := os.ReadFile(filepath.Join(last, name))
+			check(err)
+			check(os.WriteFile(filepath.Join(dir, name), data, 0o755))
+		}
+	} else {
+		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
+		mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", cfg.musl, "-j", strconv.Itoa(max(*jobs, 1)))
+	}
+
+	start := time.Now()
+	results := make([]result, len(selected))
+	var wg sync.WaitGroup
+	for i, p := range selected {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = cfg.test(p)
+		}()
+	}
+	wg.Wait()
+	slices.SortFunc(results, func(a, b result) int { return strings.Compare(a.name, b.name) })
+
+	if *out == "" {
+		*out = filepath.Join(build, "results.txt")
+	}
+	var res, details bytes.Buffer
+	for _, r := range results {
+		fmt.Fprintf(&res, "%s %s\n", r.name, r.class)
+		for _, d := range r.details {
+			fmt.Fprintf(&details, "%s\t%s\n", r.name, d)
+		}
+	}
+	check(rundir.ReplaceFile(*out, res.Bytes()))
+	detailsPath := filepath.Join(build, "details.tsv")
+	check(rundir.ReplaceFile(detailsPath, details.Bytes()))
+	check(rundir.Publish(build, dir))
+	fmt.Print(res.String())
+	fmt.Printf("%d programs in %s\nresults: %s\ndetails: %s\nbinaries and outputs: %s\n",
+		len(results), time.Since(start).Round(time.Second), *out, detailsPath, dir)
+	if *diff {
+		if worse := compare(tracked, results, *runExpr == ""); worse > 0 {
+			os.Exit(1)
+		}
+	}
+}
+
+// ── one program ──────────────────────────────────────────────────────────
+
+// test builds and runs one program with both compilers. A failure of the
+// reference is a fault of the harness or of the machine, not a result.
+func (cfg *config) test(p program) result {
+	src := filepath.Join(cfg.root, suiteDir, "src", p.dir)
+	base := filepath.Join(cfg.dir, p.name)
+
+	ref := cfg.build(p, src, filepath.Join(base, "ref"), false)
+	if len(ref.failures) > 0 {
+		fatalf("%s: the gcc build failed: %s", p.name, strings.Join(ref.failures, "\n"))
+	}
+	// The reference runs twice: a workload whose output varies tests
+	// nothing.
+	want := cfg.workload(p, src, ref.work)
+	again := cfg.workload(p, src, filepath.Join(base, "ref-again", "work"), ref.work)
+	if d := differences(p, want, again); len(d) > 0 {
+		fatalf("%s: two runs of the gcc build differ: %s", p.name, strings.Join(d[0:1], ""))
+	}
+	for i, o := range want.steps {
+		// A step that fails by accident would be matched by a gaston build
+		// that fails the same way, having checked nothing.
+		if o.timeout || o.signal != 0 || o.startErr != nil || (o.exit != 0) != p.steps[i].fails {
+			fatalf("%s: step %d (%s) of the gcc build: %s\n%s", p.name, i+1, strings.Join(p.steps[i].argv, " "),
+				o.describe(), clip(string(o.stderr)))
+		}
+	}
+
+	g := cfg.build(p, src, filepath.Join(base, "gaston"), true)
+	if len(g.failures) > 0 {
+		return result{p.name, g.class, g.failures}
+	}
+	got := cfg.workload(p, src, g.work)
+	r := result{name: p.name, class: pass}
+	for i, o := range got.steps {
+		class := ""
+		switch {
+		case o.timeout:
+			class = timedOut
+		case o.signal != 0 || o.startErr != nil:
+			class = crash
+		}
+		if d := stepDifference(want.steps[i], o); d != "" || class != "" {
+			if class == "" {
+				class = wrongOutput
+			}
+			if r.class == pass {
+				r.class = class
+			}
+			r.details = append(r.details, fmt.Sprintf("%s\tstep %d (%s): %s", class, i+1, strings.Join(p.steps[i].argv, " "), d))
+		}
+	}
+	for _, name := range p.outputs {
+		if d := fileDifference(want.files[name], got.files[name]); d != "" {
+			if r.class == pass {
+				r.class = wrongOutput
+			}
+			r.details = append(r.details, fmt.Sprintf("%s\tfile %s: %s", wrongOutput, name, d))
+		}
+	}
+	return r
+}
+
+type built struct {
+	work     string // holds the binaries, and is where they run
+	class    string // of the first failure
+	failures []string
+}
+
+// build compiles every source of a program once and links its binaries.
+func (cfg *config) build(p program, src, dir string, useGaston bool) built {
+	b := built{work: filepath.Join(dir, "work")}
+	objDir := filepath.Join(dir, "obj")
+	check(os.MkdirAll(objDir, 0o755))
+	check(os.MkdirAll(b.work, 0o755))
+
+	var sources []string
+	seen := map[string]bool{}
+	for _, bin := range p.bins {
+		for _, s := range bin.sources {
+			if !seen[s] {
+				seen[s] = true
+				sources = append(sources, s)
+			}
+		}
+	}
+	object := func(s string) string {
+		return filepath.Join(objDir, strings.NewReplacer("../", "", "/", "__").Replace(filepath.Clean(s))+".o")
+	}
+	var common []string
+	for _, inc := range p.incs {
+		common = append(common, "-I", filepath.Join(src, inc))
+	}
+	common = append(common, p.cflags...)
+
+	outcomes := make([]outcome, len(sources))
+	var wg sync.WaitGroup
+	for i, s := range sources {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cfg.jobs <- struct{}{}
+			defer func() { <-cfg.jobs }()
+			cc, args := cfg.refCC, slices.Clone(refFlags)
+			args = append(args, common...)
+			if useGaston {
+				// The program's include directories come before musl's, as
+				// in cmd/libctest.
+				cc, args = cfg.gaston, slices.Clone(common)
+				args = append(args, muslsrc.UserFlags(filepath.Join(cfg.root, "musl"),
+					filepath.Join(cfg.root, "third-party", "musl", "overlay"))...)
+			}
+			args = append(args, "-c", "-o", object(s), filepath.Join(src, s))
+			outcomes[i] = execute(objDir, cfg.compile, "", cc, args...)
+		}()
+	}
+	wg.Wait()
+	fail := func(class, detail string) {
+		if b.class == "" {
+			b.class = class
+		}
+		b.failures = append(b.failures, class+"\t"+strings.ReplaceAll(detail, cfg.root+"/", ""))
+	}
+	for i, o := range outcomes {
+		if o.failed() {
+			fail(compileFail, sources[i]+": "+firstError(o))
+		}
+	}
+	if len(b.failures) > 0 {
+		return b
+	}
+
+	for _, bin := range p.bins {
+		var objs []string
+		for _, s := range bin.sources {
+			objs = append(objs, object(s))
+		}
+		out := filepath.Join(b.work, bin.name)
+		var o outcome
+		if useGaston {
+			args := []string{"-musl", "-link", "-o", out, filepath.Join(cfg.musl, "crt1.o")}
+			args = append(append(args, objs...), filepath.Join(cfg.musl, "libmusl.a"))
+			o = execute(objDir, cfg.compile, "", cfg.gaston, args...)
+		} else {
+			args := append(slices.Clone(refFlags), "-o", out)
+			args = append(append(args, objs...), "-lm", "-pthread")
+			o = execute(objDir, cfg.compile, "", cfg.refCC, args...)
+		}
+		if o.failed() {
+			fail(linkFail, bin.name+": "+firstError(o))
+		}
+	}
+	return b
+}
+
+// ran is what a workload did.
+type ran struct {
+	steps []outcome
+	files map[string][]byte // p.outputs; nil for one that was not written
+}
+
+// workload sets up work and runs the steps in it. With binaries, work is new
+// and gets a copy of those.
+func (cfg *config) workload(p program, src, work string, binaries ...string) ran {
+	check(os.MkdirAll(work, 0o755))
+	for _, from := range binaries {
+		for _, bin := range p.bins {
+			data, err := os.ReadFile(filepath.Join(from, bin.name))
+			check(err)
+			check(os.WriteFile(filepath.Join(work, bin.name), data, 0o755))
+		}
+	}
+	check(p.setup(src, filepath.Join(cfg.root, suiteDir, "workloads"), work))
+	r := ran{files: map[string][]byte{}}
+	for _, s := range p.steps {
+		var stdin string
+		if s.stdin != "" {
+			stdin = filepath.Join(work, s.stdin)
+		}
+		o := execute(work, cfg.timeout, stdin, s.argv[0], s.argv[1:]...)
+		if s.save != "" {
+			check(os.WriteFile(filepath.Join(work, s.save), o.stdout, 0o644))
+			o.stdout = nil // compared as a file
+		}
+		r.steps = append(r.steps, o)
+	}
+	for _, name := range p.outputs {
+		data, err := os.ReadFile(filepath.Join(work, name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		check(err)
+		r.files[name] = append([]byte{}, data...)
+	}
+	return r
+}
+
+func differences(p program, want, got ran) []string {
+	var out []string
+	for i := range want.steps {
+		if d := stepDifference(want.steps[i], got.steps[i]); d != "" {
+			out = append(out, fmt.Sprintf("step %d (%s): %s", i+1, strings.Join(p.steps[i].argv, " "), d))
+		}
+	}
+	for _, name := range p.outputs {
+		if d := fileDifference(want.files[name], got.files[name]); d != "" {
+			out = append(out, "file "+name+": "+d)
+		}
+	}
+	return out
+}
+
+// stepDifference says how two runs of a step differ; empty if they do not.
+func stepDifference(want, got outcome) string {
+	switch {
+	case want.describe() != got.describe():
+		d := "gcc " + want.describe() + ", gaston " + got.describe()
+		if len(got.stderr) > 0 {
+			d += "; stderr: " + clip(string(got.stderr))
+		}
+		return d
+	case !bytes.Equal(want.stderr, got.stderr):
+		return "stderr: " + firstDiff(want.stderr, got.stderr)
+	case !bytes.Equal(want.stdout, got.stdout):
+		return "stdout: " + firstDiff(want.stdout, got.stdout)
+	}
+	return ""
+}
+
+func fileDifference(want, got []byte) string {
+	switch {
+	case want == nil && got == nil:
+		return ""
+	case want == nil:
+		return "written by the gaston build only"
+	case got == nil:
+		return "not written"
+	case !bytes.Equal(want, got):
+		return firstDiff(want, got)
+	}
+	return ""
+}
+
+// firstDiff shows the first line that differs.
+func firstDiff(want, got []byte) string {
+	w, g := bytes.Split(want, []byte("\n")), bytes.Split(got, []byte("\n"))
+	for i := 0; i < len(w) || i < len(g); i++ {
+		var a, b []byte
+		if i < len(w) {
+			a = w[i]
+		}
+		if i < len(g) {
+			b = g[i]
+		}
+		if !bytes.Equal(a, b) || i >= len(w) || i >= len(g) {
+			return fmt.Sprintf("line %d: gcc %q, gaston %q (%d and %d bytes)", i+1, clip(string(a)), clip(string(b)), len(want), len(got))
+		}
+	}
+	return ""
+}
+
+// ── processes and results ────────────────────────────────────────────────
+
+const maxOutput = 16 << 20
+
+type outcome struct {
+	stdout, stderr []byte
+	exit           int
+	signal         syscall.Signal
+	timeout        bool
+	startErr       error
+}
+
+func (o outcome) failed() bool { return o.timeout || o.signal != 0 || o.startErr != nil || o.exit != 0 }
+
+func (o outcome) describe() string {
+	switch {
+	case o.startErr != nil:
+		return o.startErr.Error()
+	case o.timeout:
+		return "timeout"
+	case o.signal != 0:
+		return "signal: " + o.signal.String()
+	}
+	return fmt.Sprintf("exit %d", o.exit)
+}
+
+type capped struct{ bytes.Buffer }
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := maxOutput - c.Len(); room > 0 {
+		c.Buffer.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}
+
+// execute runs a program in dir, in a process group of its own, with the file
+// stdin, if any, as its standard input.
+func execute(dir string, limit time.Duration, stdin, name string, args ...string) (o outcome) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	// The workloads must not depend on the caller's environment.
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "LANG=C", "LC_ALL=C", "TZ=UTC"}
+	if stdin != "" {
+		f, err := os.Open(stdin)
+		if err != nil {
+			return outcome{startErr: fmt.Errorf("no input %s", filepath.Base(stdin))}
+		}
+		defer f.Close()
+		cmd.Stdin = f
+	}
+	var stdout, stderr capped
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	o.stdout, o.stderr = stdout.Bytes(), stderr.Bytes()
+	var exit *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		o.timeout = true
+	case errors.As(err, &exit):
+		ws := exit.Sys().(syscall.WaitStatus)
+		if ws.Signaled() {
+			o.signal = ws.Signal()
+		} else {
+			o.exit = ws.ExitStatus()
+		}
+	case err != nil:
+		o.startErr = err
+	}
+	return o
+}
+
+var errorLine = regexp.MustCompile(`(?i)error|undefined|panic|fatal`)
+
+// firstError picks the line that says what went wrong with a build.
+func firstError(o outcome) string {
+	text := string(o.stderr) + string(o.stdout)
+	lines := strings.Split(text, "\n")
+	for _, l := range lines {
+		if errorLine.MatchString(l) && !strings.HasPrefix(l, "linker: pulled") {
+			return clip(l)
+		}
+	}
+	if o.signal != 0 || o.timeout {
+		return o.describe()
+	}
+	return o.describe() + ": " + clip(lines[0])
+}
+
+func clip(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 220 {
+		s = s[:220] + "..."
+	}
+	return s
+}
+
+func readResults(path string) map[string]string {
+	data, err := os.ReadFile(path)
+	check(err)
+	m := map[string]string{}
+	for _, line := range strings.Split(string(data), "\n") {
+		if name, class, ok := strings.Cut(line, " "); ok {
+			m[name] = class
+		}
+	}
+	return m
+}
+
+// compare prints how results differ from the tracked classes and returns how
+// many programs got worse: passed before and do not now, or, when all ran, are
+// gone.
+func compare(tracked map[string]string, results []result, whole bool) int {
+	worse := 0
+	seen := map[string]bool{}
+	for _, r := range results {
+		seen[r.name] = true
+		old, known := tracked[r.name]
+		switch {
+		case !known:
+			fmt.Printf("new: %s %s\n", r.name, r.class)
+		case old == r.class:
+		case old == pass:
+			worse++
+			fmt.Printf("worse: %s: %s -> %s\n", r.name, old, r.class)
+		case r.class == pass:
+			fmt.Printf("better: %s: %s -> %s\n", r.name, old, r.class)
+		default:
+			fmt.Printf("changed: %s: %s -> %s\n", r.name, old, r.class)
+		}
+	}
+	for name := range tracked {
+		if whole && !seen[name] {
+			worse++
+			fmt.Printf("worse: %s: not run\n", name)
+		}
+	}
+	fmt.Printf("against results.txt: %d worse\n", worse)
+	return worse
+}
+
+func mustRun(dir, name string, args ...string) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		fatalf("%v", err)
+	}
+}
+
+func fatalf(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "progtest: "+format+"\n", args...)
+	os.Exit(2)
+}
