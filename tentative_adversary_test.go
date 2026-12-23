@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -227,22 +228,22 @@ func TestDuplicateStrongDefRejected(t *testing.T) {
 	}
 }
 
-// TestDuplicateAcrossArchiveTolerated: two archive members both define
-// dup_helper and both get pulled (via from_a/from_b). Shipped archives
-// contain such duplicates (e.g. __isnand in mathbuiltins AND libm), so this
-// must link with a warning — one definition wins for all callers — not
-// hard-error. Duplicates between explicit user objects remain an error
-// (TestDuplicateStrongDefRejected).
-func TestDuplicateAcrossArchiveTolerated(t *testing.T) {
+// TestDuplicateAcrossArchiveRejected: two archive members that both define
+// dup_helper and are both pulled (by from_a and from_b) do not link, as with
+// GNU ld. Before, one definition won with a warning.
+func TestDuplicateAcrossArchiveRejected(t *testing.T) {
 	arPath := buildTentativeArchive(t, "tentative_ardup_lib", "tentative_ardup_a", "tentative_ardup_b")
-	got := runTentativeProgWithLibs(t, "tentative_ardup", []string{"tentative_ardup_main"}, arPath)
-	// Intra-member references bind locally (each member calls its OWN
-	// dup_helper — long-standing fileSymVA semantics), so from_a sees 1 and
-	// from_b sees 2: 10+1 + 20+2 = 33. Cross-object references to the
-	// duplicated name resolve to realDef's single winner.
-	want := "33\n"
-	if got != want {
-		t.Errorf("output mismatch:\n  got  %q\n  want %q", got, want)
+	dir := t.TempDir()
+	obj := filepath.Join(dir, "main.o")
+	if err := compileObjPath("testdata/tentative_ardup_main.c", obj, nil); err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	err := link(filepath.Join(dir, "out"), []string{obj, arPath})
+	if err == nil {
+		t.Fatal("linked, want a duplicate definition error")
+	}
+	if !strings.Contains(err.Error(), "duplicate definition of 'dup_helper'") {
+		t.Errorf("error does not name the duplicate: %v", err)
 	}
 }
 

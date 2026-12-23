@@ -68,11 +68,9 @@ type objFile struct {
 	dataOff      uint64 // byte offset within merged data
 	bssOff       uint64 // byte offset within merged bss
 
-	// fromArchive marks lazily-pulled archive members. Duplicate strong
-	// definitions are a hard error between explicit user objects, but only a
-	// warning (last definition wins, matching historical behavior) when an
-	// archive member is involved — shipped archives legitimately contain
-	// duplicates (e.g. __isnand in both mathbuiltins and libm).
+	// fromArchive marks lazily-pulled archive members. Two strong definitions
+	// of a name are an error, as with GNU ld, except that a user object's wins
+	// over an archive member's with a warning.
 	fromArchive bool
 }
 
@@ -781,9 +779,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// Classic COMMON semantics among LOADED objects: a real section
 	// definition wins over any tentative one regardless of load order;
 	// multiple tentative definitions merge into one BSS slot of the MAX size
-	// and MAX alignment. Two real definitions of one global are an error
-	// between user objects, tolerated (with a warning) when an archive
-	// member is involved. Note: archive members are only loaded on demand —
+	// and MAX alignment. Two real definitions of one global are an error,
+	// except between a user object and an archive member. Note: archive members are only loaded on demand —
 	// a tentative def in an earlier member can satisfy a reference so a
 	// later member's real def is never pulled (GNU ld behaves the same).
 	//
@@ -805,16 +802,14 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				switch sym.secName {
 				case ".text", ".rodata", ".data", ".bss", absSection:
 					if prev, dup := realDef[sym.name]; dup {
-						if opts.musl || !prev.fromArchive && !obj.fromArchive {
+						if opts.musl || prev.fromArchive == obj.fromArchive {
 							return fmt.Errorf("linker: duplicate definition of '%s' (in %s and %s)",
 								sym.name, prev.path, obj.path)
 						}
-						// Archive member involved: tolerated (shipped archives contain
-						// duplicates, e.g. __isnand in mathbuiltins and libm). An
-						// explicit user object beats an archive member; between two
-						// archive members the last pulled wins (historical behavior).
+						// A user object's definition beats an archive member's
+						// that came in for another name.
 						winner := obj
-						if !prev.fromArchive && obj.fromArchive {
+						if obj.fromArchive {
 							winner = prev
 						}
 						fmt.Fprintf(os.Stderr, "linker: warning: duplicate definition of '%s' (%s and %s); using %s\n",
