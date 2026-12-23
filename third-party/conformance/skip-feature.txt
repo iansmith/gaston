@@ -1,0 +1,97 @@
+# Tests excused as SKIP-FEATURE when they do not pass: "<corpus>/<name> <reason>".
+# A listed test that passes is still reported PASS. Every entry can hide a
+# compiler bug in the same program, so keep this short: only the deferred list
+# in design/musl-support-plan.md and GNU extensions that neither musl nor
+# libc-test uses.
+gcc-torture/20000822-1 GNU nested function; unused by musl and libc-test
+gcc-torture/20010209-1 GNU nested function; unused by musl and libc-test
+gcc-torture/20010605-1 GNU nested function; unused by musl and libc-test
+gcc-torture/20010605-2 _Complex arithmetic (plan deferred list)
+gcc-torture/20020227-1 _Complex arithmetic (plan deferred list)
+gcc-torture/20020411-1 _Complex arithmetic (plan deferred list)
+gcc-torture/20030501-1 GNU nested function; unused by musl and libc-test
+gcc-torture/20030910-1 _Complex arithmetic (plan deferred list)
+gcc-torture/20040520-1 GNU nested function; unused by musl and libc-test
+gcc-torture/20041124-1 _Complex arithmetic (plan deferred list)
+gcc-torture/20041201-1 _Complex arithmetic (plan deferred list)
+gcc-torture/20050121-1 _Complex arithmetic (plan deferred list)
+gcc-torture/20050316-1 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/20050316-2 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/20050316-3 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/20050604-1 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/20050607-1 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/20060420-1 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/20061220-1 GNU nested function; unused by musl and libc-test
+gcc-torture/20070614-1 _Complex arithmetic (plan deferred list)
+gcc-torture/20090219-1 GNU nested function; unused by musl and libc-test
+gcc-torture/20230630-2 GCC scalar_storage_order attribute; unused by musl and libc-test
+gcc-torture/20230630-4 GCC scalar_storage_order attribute; unused by musl and libc-test
+gcc-torture/920415-1 GNU nested function; unused by musl and libc-test
+gcc-torture/920428-2 GNU nested function; unused by musl and libc-test
+gcc-torture/920501-7 GNU nested function; unused by musl and libc-test
+gcc-torture/920612-2 GNU nested function; unused by musl and libc-test
+gcc-torture/920721-4 GNU nested function; unused by musl and libc-test
+gcc-torture/921017-1 GNU nested function; unused by musl and libc-test
+gcc-torture/921215-1 GNU nested function; unused by musl and libc-test
+gcc-torture/931002-1 GNU nested function; unused by musl and libc-test
+gcc-torture/960512-1 _Complex arithmetic (plan deferred list)
+gcc-torture/comp-goto-2 GNU nested function; unused by musl and libc-test
+gcc-torture/complex-1 _Complex arithmetic (plan deferred list)
+gcc-torture/complex-2 _Complex arithmetic (plan deferred list)
+gcc-torture/complex-4 _Complex arithmetic (plan deferred list)
+gcc-torture/complex-5 _Complex arithmetic (plan deferred list)
+gcc-torture/complex-6 _Complex arithmetic (plan deferred list)
+gcc-torture/complex-7 _Complex arithmetic (plan deferred list)
+gcc-torture/ieee/cdivchkd _Complex arithmetic (plan deferred list)
+gcc-torture/ieee/cdivchkf _Complex arithmetic (plan deferred list)
+gcc-torture/ieee/cdivchkld _Complex arithmetic (plan deferred list)
+gcc-torture/ieee/fp-cmp-cond-1 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/ieee/pr72824-2 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/nest-align-1 GNU nested function; unused by musl and libc-test
+gcc-torture/nest-stdar-1 GNU nested function; unused by musl and libc-test
+gcc-torture/nestfunc-1 GNU nested function; unused by musl and libc-test
+gcc-torture/nestfunc-2 GNU nested function; unused by musl and libc-test
+gcc-torture/nestfunc-3 GNU nested function; unused by musl and libc-test
+gcc-torture/nestfunc-5 GNU nested function; unused by musl and libc-test
+gcc-torture/nestfunc-6 GNU nested function; unused by musl and libc-test
+gcc-torture/nestfunc-7 GNU nested function; unused by musl and libc-test
+gcc-torture/pr103405 GNU nested function; unused by musl and libc-test
+gcc-torture/pr104604 _Complex arithmetic (plan deferred list)
+gcc-torture/pr105613 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr108292 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr109040 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr22061-3 GNU nested function; unused by musl and libc-test
+gcc-torture/pr22061-4 GNU nested function; unused by musl and libc-test
+gcc-torture/pr23135 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr24135 GNU nested function; unused by musl and libc-test
+gcc-torture/pr38151 _Complex arithmetic (plan deferred list)
+gcc-torture/pr38969 _Complex arithmetic (plan deferred list)
+gcc-torture/pr42248 _Complex arithmetic (plan deferred list)
+gcc-torture/pr49644 _Complex arithmetic (plan deferred list)
+gcc-torture/pr51447 GNU nested function; unused by musl and libc-test
+gcc-torture/pr53645 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr53645-2 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr60960 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr65427 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr70903 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr71494 GNU nested function; unused by musl and libc-test
+gcc-torture/pr71626-1 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr80692 decimal floating point (_Decimal64); unused by musl and libc-test
+gcc-torture/pr85169 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr85331 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr86659-1 GCC scalar_storage_order attribute; unused by musl and libc-test
+gcc-torture/pr86659-2 GCC scalar_storage_order attribute; unused by musl and libc-test
+gcc-torture/pr87623 GCC scalar_storage_order attribute; unused by musl and libc-test
+gcc-torture/pr92618 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr94412 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr94524-1 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr94524-2 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr94591 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/scal-to-vec1 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/scal-to-vec2 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/scal-to-vec3 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/simd-1 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/simd-2 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/simd-4 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/simd-5 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/simd-6 GCC vector extension (vector_size); unused by musl and libc-test
