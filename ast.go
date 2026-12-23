@@ -225,6 +225,13 @@ const (
 	// If last statement is not KindExprStmt (or body is empty), Type = TypeVoid.
 	KindStmtExpr
 
+	// KindTypesCompatible: __builtin_types_compatible_p(type, type) — folded to
+	// KindNum during semcheck. Children = two KindTypeName nodes.
+	KindTypesCompatible
+	// KindTypeName: a type that is an operand; the type as on a KindVarDecl,
+	// and CT the type as written unless it involves typeof.
+	KindTypeName
+
 	// KindAlignof: _Alignof(type) or __alignof__(expr) — folded to KindNum during semcheck.
 	// Same fields as KindSizeof: Type (for type-based), StructTag (for struct type),
 	// Children[0] (for expression-based).
