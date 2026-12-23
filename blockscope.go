@@ -138,8 +138,15 @@ func (r *scopeResolver) node(n *Node) {
 			return
 		}
 		nested := len(r.scopes) > 1
+		if n.AutoType {
+			// The initializer gives the type: the identifier is not yet
+			// in scope there.
+			r.nodes(n.Children)
+		}
 		r.declare(n, nested || r.fileScope[n.Name] || r.externs[n.Name])
-		r.nodes(n.Children)
+		if !n.AutoType {
+			r.nodes(n.Children)
+		}
 		return
 	case KindCompound, KindStmtExpr:
 		r.push()
