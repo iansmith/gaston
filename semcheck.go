@@ -13,14 +13,15 @@ type FuncSig struct {
 	ReturnPointee   *CType // non-nil when ReturnType == TypePtr
 	ReturnStructTag string // non-empty when ReturnType == TypeStruct: the struct type name
 	Params          []TypeKind
-	ParamPointees   []*CType // per-param pointee CType (nil for non-pointer params); len == len(Params)
-	ParamStructTags []string // per-param struct tag ("" for non-struct params)
-	NoProto         bool     // implicitly declared or f(): parameter types unknown
-	IsExtern        bool     // true for extern function declarations (no body)
-	InlineOnly      bool     // see funcLinkage
-	IsStatic        bool     // true for static (file-scope) or static-inline functions
-	IsVariadic      bool     // true for variadic functions (last param is "...")
-	Predeclared     bool     // known to the compiler; a declaration in the program replaces it
+	ParamPointees   []*CType  // per-param pointee CType (nil for non-pointer params); len == len(Params)
+	ParamStructTags []string  // per-param struct tag ("" for non-struct params)
+	typ             *FuncType // the declared type; nil for what the compiler predeclares
+	NoProto         bool      // implicitly declared or f(): parameter types unknown
+	IsExtern        bool      // true for extern function declarations (no body)
+	InlineOnly      bool      // see funcLinkage
+	IsStatic        bool      // true for static (file-scope) or static-inline functions
+	IsVariadic      bool      // true for variadic functions (last param is "...")
+	Predeclared     bool      // known to the compiler; a declaration in the program replaces it
 }
 
 // symTable is a two-level symbol table: globals + per-function locals.
@@ -38,31 +39,21 @@ type symTable struct {
 }
 
 type symEntry struct {
-	name          string
-	typ           TypeKind
-	ct            *CType // full type
-	isParam       bool
-	isGlobal      bool
-	isExtern      bool // true for extern forward declarations (may be overridden by a definition)
-	isDefined     bool // true for a global that a declaration so far has initialized
-	isConst       bool
-	isThread      bool // thread-local: the address is not a constant
-	constVal      int
+	name      string
+	typ       TypeKind
+	ct        *CType // full type
+	isParam   bool
+	isGlobal  bool
+	isExtern  bool // true for extern forward declarations (may be overridden by a definition)
+	isStatic  bool // file scope: internal linkage
+	isDefined bool // true for a global that a declaration so far has initialized
+	isConst   bool
+	isThread  bool // thread-local: the address is not a constant
+	constVal  int
 }
 
 // charPtee is the canonical CType for a char pointee (shared singleton).
 var charPtee = leafCType(TypeChar)
-
-// normalizePtrType converts TypeCharPtr to (TypePtr, charPtee) so that legacy
-// string-literal char* nodes are interchangeable with TypePtr+TypeChar pointee
-// variables in type-compatibility checks. TypeIntArray decays to (TypePtr, ptee)
-// where ptee describes the element. All other types pass through unchanged.
-func normalizePtrType(t TypeKind, ptee *CType) (TypeKind, *CType) {
-	if t == TypeCharPtr {
-		return TypePtr, charPtee
-	}
-	return t, ptee
-}
 
 func newSymTable() *symTable {
 	voidPtee := leafCType(TypeVoid) // pointee for void*
@@ -168,6 +159,12 @@ func newSymTable() *symTable {
 			ParamPointees: []*CType{nil},
 		}
 	}
+	if noStdInc {
+		for _, name := range []string{"input", "output", "print_char", "print_string", "print_double",
+			"malloc", "free", "realloc", "calloc", "fflush", "alloca"} {
+			delete(st.funcs, name)
+		}
+	}
 	registerBuiltins(st)
 	for _, sig := range st.funcs {
 		sig.Predeclared = true
@@ -195,7 +192,23 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	hasInit := len(n.Children) > 0
 	ct := typeOf(n)
 	defined := hasInit && !n.IsExtern
+	if st.funcs[n.Name] != nil && st.funcs[n.Name].typ != nil {
+		return fmt.Errorf("'%s' redeclared as a different kind of symbol", n.Name)
+	}
 	if existing, ok := st.globals[n.Name]; ok {
+		declared := ct
+		if hasInit && ct.Kind == TypeIntArray && ct.Len == 0 {
+			declared = arrayCType(ct.Pointee, -1) // "T a[] = ...": the initializer tells the bound
+		}
+		if !existing.isConst && !compatible(existing.ct, declared) {
+			return fmt.Errorf("conflicting types for '%s'", n.Name)
+		}
+		if n.IsStatic && !existing.isStatic {
+			return fmt.Errorf("static declaration of '%s' follows non-static declaration", n.Name)
+		}
+		if !n.IsStatic && !n.IsExtern && existing.isStatic {
+			return fmt.Errorf("non-static declaration of '%s' follows static declaration", n.Name)
+		}
 		if existing.isConst || existing.isDefined && defined {
 			return fmt.Errorf("redeclaration of global '%s'", n.Name)
 		}
@@ -205,9 +218,9 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 			ct = existing.ct // keep the bound that an earlier declaration gave
 		}
 	}
-	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern,
+	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern, isStatic: n.IsStatic || st.globals[n.Name] != nil && st.globals[n.Name].isStatic,
 		isDefined: defined, isThread: n.IsThread,
-		ct:        ct}
+		ct: ct}
 	st.globals[n.Name] = e
 	return nil
 }
@@ -247,18 +260,31 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 }
 
 func (st *symTable) declareFunc(sig *FuncSig) error {
+	if st.globals[sig.Name] != nil {
+		return fmt.Errorf("'%s' redeclared as a different kind of symbol", sig.Name)
+	}
 	if existing, ok := st.funcs[sig.Name]; ok {
-		// Of a declaration with a prototype and one without, the prototype counts.
-		if sig.NoProto && !existing.NoProto {
-			sig.NoProto, sig.IsVariadic = false, existing.IsVariadic
-			sig.Params, sig.ParamPointees, sig.ParamStructTags = existing.Params, existing.ParamPointees, existing.ParamStructTags
-		} else if existing.NoProto && !sig.NoProto {
-			existing.NoProto, existing.IsVariadic = false, sig.IsVariadic
-			existing.Params, existing.ParamPointees, existing.ParamStructTags = sig.Params, sig.ParamPointees, sig.ParamStructTags
-		}
-		if existing.Predeclared {
+		if existing.Predeclared && !strings.HasPrefix(sig.Name, builtinPrefix) {
 			st.funcs[sig.Name] = sig
 			return nil
+		}
+		if existing.typ != nil && sig.typ != nil {
+			if !compatibleFuncs(existing.typ, sig.typ) {
+				return fmt.Errorf("conflicting types for '%s'", sig.Name)
+			}
+			if existing.NoProto && !sig.NoProto && sig.IsExtern {
+				// The composite type has the prototype.
+				composite := *sig
+				composite.IsExtern, composite.InlineOnly = existing.IsExtern, existing.InlineOnly
+				st.funcs[sig.Name] = &composite
+				return nil
+			}
+			if sig.NoProto && !existing.NoProto && !sig.IsExtern && existing.IsExtern {
+				composite := *existing
+				composite.IsExtern, composite.InlineOnly = false, sig.InlineOnly
+				st.funcs[sig.Name] = &composite
+				return nil
+			}
 		}
 		// Allow replacing an extern declaration with a full definition.
 		if existing.IsExtern && !sig.IsExtern {
@@ -294,6 +320,14 @@ func (st *symTable) lookup(name string) *symEntry {
 // of "extern int f()". Set by -fpermissive, after the gcc option.
 var permissive bool
 
+// noStdInc is -nostdinc. A program compiled so has a library of its own: none of
+// the functions of gaston's runtime are known without a declaration.
+var noStdInc bool
+
+// pedanticErrors makes the conversions between pointer types, and between
+// pointers and integers, that need a cast errors instead of warnings.
+var pedanticErrors bool
+
 // semCheck type-checks the AST rooted at prog.
 // requireMain: when false (-c compile), skip the 'main' requirement.
 // Returns a multi-line error string if any errors are found.
@@ -327,13 +361,22 @@ func semCheck(prog *Node, requireMain bool) error {
 					errs = append(errs, err.Error())
 				}
 			} else {
+				var was *CType
+				if e := st.globals[decl.Name]; e != nil {
+					was = e.ct
+					if was.Kind == TypeIntArray && was.Len > 0 && decl.Type == TypeIntArray && typeOf(decl).Len == 0 {
+						setDeclType(decl, arrayCType(typeOf(decl).Pointee, was.Len)) // "T a[] = ...", with the bound given before
+					}
+				}
 				if err := st.declareGlobalFull(decl); err != nil {
 					errs = append(errs, err.Error())
 				} else {
 					e := st.globals[decl.Name]
 					if len(decl.Children) > 0 {
 						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
-						e.ct = typeOf(decl) // the initializer may complete the type
+						if e.ct = typeOf(decl); !compatible(was, e.ct) { // the initializer may complete the type
+							errs = append(errs, fmt.Sprintf("conflicting types for '%s'", decl.Name))
+						}
 					}
 				}
 			}
@@ -361,7 +404,7 @@ func semCheck(prog *Node, requireMain bool) error {
 func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer st.leave(st.enter(n.Pos, errs), errs)
 	if n.IsExtern {
-		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto}
+		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto, typ: n.Fn}
 		for _, p := range n.Children {
 			if p.Name == "..." {
 				sig.IsVariadic = true
@@ -379,7 +422,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	}
 
 	nparams := len(n.Children) - 1 // last child is the body
-	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, InlineOnly: n.InlineOnly, NoProto: n.NoProto}
+	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, InlineOnly: n.InlineOnly, NoProto: n.NoProto, typ: n.Fn}
 	for i := 0; i < nparams; i++ {
 		p := n.Children[i]
 		if p.Name == "..." {
@@ -474,6 +517,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					default:
 						child.Children[0] = scalarInit(init, errs)
 						checkExpr(child.Children[0], st, errs)
+						st.checkConversion(typeOf(child), child.Children[0], "initialization", errs)
 					}
 				}
 			}
@@ -564,6 +608,9 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			}
 			if len(n.Children) > 0 {
 				checkExpr(n.Children[0], st, errs)
+				if fn.Fn != nil {
+					st.checkConversion(fn.Fn.Ret, n.Children[0], "return", errs)
+				}
 			}
 		}
 	case KindVarDecl, KindFunDecl, KindStructDef:
@@ -644,15 +691,16 @@ func (st *symTable) pointee(e *Node, errs *[]string) *CType {
 }
 
 // isNullPointerConst reports whether n is a null pointer constant: an integer
-// constant 0, possibly cast to void*.
-func isNullPointerConst(n *Node) bool {
-	if n.Kind == KindCast && n.Type == TypePtr && ctypeIsVoidPtr(n.Pointee) {
+// constant expression with the value 0, possibly cast to void* (C11 6.3.2.3p3).
+func (st *symTable) isNullPointerConst(n *Node) bool {
+	if n.Kind == KindCast && n.Type == TypePtr && ctypeIsVoidPtr(n.Pointee) && n.Pointee.quals() == 0 {
 		n = n.Children[0]
 	}
-	for n.Kind == KindCast && !isFPType(n.Type) && !isPtrType(n.Type) {
-		n = n.Children[0]
+	if _, scalar := scalarSize(n.Type); !scalar || isPtrType(n.Type) || isFPType(n.Type) {
+		return false
 	}
-	return n.Kind == KindNum && n.Val == 0
+	v, ok := st.evalConst(n)
+	return ok && !v.isAddr() && v.ival == 0
 }
 
 // checkExpr determines the type of an expression.
@@ -663,8 +711,11 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	outer := st.enter(n.Pos, errs)
 	t := exprType(n, st, errs)
 	st.leave(outer, errs)
-	if n.ReadOnly && !isLvalueForm(n) {
-		n.ReadOnly = false // a value has no qualifiers
+	if !isLvalueForm(n) { // a value has no qualifiers
+		n.ReadOnly = false
+		if n.CT != nil && n.CT.Kind != TypeIntArray {
+			n.CT = unqualified(n.CT)
+		}
 	}
 	return t
 }
@@ -746,7 +797,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if e.isConst {
 			n.Kind = KindNum
 			n.Val = e.constVal
-			n.Type = enumConstType(e.constVal)
+			n.Type = e.typ
 			return n.Type
 		}
 		return setType(n, e.ct)
@@ -791,48 +842,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if lhsType == TypeStruct && rhsType != TypeStruct {
 			*errs = append(*errs, "assignment of a non-struct value to a struct")
 		}
-		// Pointer assignment compatibility check.
-		if isPtrType(lhsType) {
-			// TypeIntArray used as a value decays to pointer to its element type.
-			rhsCT := decay(typeOf(rhs))
-			effectiveRhs := rhsCT.Kind
-			effectiveRhsPtee := rhsCT.Pointee
-			if isPtrType(effectiveRhs) {
-				// Both pointers: must have compatible pointees, or one side is void*.
-				// Normalize TypeCharPtr (legacy string-literal type) to TypePtr(TypeChar).
-				// Also treat raw string literals (TypeCharPtr before normalization) as void*:
-				// L"..." wide literals are lexed as char* but assigned to wchar_t* — suppress.
-				rawRhsIsStringLit := rhsType == TypeCharPtr
-				normLhs, lhsPtee := normalizePtrType(lhsType, n.Children[0].Pointee)
-				normRhs, rhsPtee := effectiveRhs, effectiveRhsPtee
-				if stripArrays(lhsPtee) != lhsPtee || stripArrays(rhsPtee) != rhsPtee {
-					lhsPtee, rhsPtee = stripArrays(lhsPtee), stripArrays(rhsPtee)
-				}
-				isLhsVoid := normLhs == TypePtr && ctypeIsVoidPtr(lhsPtee)
-				isRhsVoid := normRhs == TypePtr && (ctypeIsVoidPtr(rhsPtee) || rawRhsIsStringLit)
-				if !isLhsVoid && !isRhsVoid {
-					if normLhs != normRhs || !ctypeEq(lhsPtee, rhsPtee) {
-						// Allow struct pointer assignment when tags match (ignore const qualifiers),
-						// or when one side lost struct tag info through array decay.
-						lTag := ctypeStructTag(lhsPtee)
-						rTag := ctypeStructTag(rhsPtee)
-						bothStruct := lTag != "" && rTag != "" && lTag == rTag
-						arrayDecayLostTag := (lTag != "" && rhsPtee != nil && rhsPtee.Kind == TypeStruct && rTag == "") ||
-							(rTag != "" && lhsPtee != nil && lhsPtee.Kind == TypeStruct && lTag == "")
-						if !bothStruct && !arrayDecayLostTag {
-							*errs = append(*errs, "assignment of incompatible pointer types")
-						}
-					}
-				}
-			} else {
-				// Non-pointer rhs to pointer lhs: reject non-zero integer literals.
-				// Other non-pointer expressions (e.g. deref of long* for variadic args)
-				// are allowed — the programmer is responsible for the cast-free conversion.
-				if rhs.Kind == KindNum && rhs.Val != 0 {
-					*errs = append(*errs, "assignment of non-pointer to pointer type")
-				}
-			}
-		}
+		st.checkConversion(typeOf(n.Children[0]), rhs, "assignment", errs)
 		// Assignment expression has the type of the LHS (C standard).
 		// Propagate pointer metadata so callers (e.g. f(a = b)) see the correct pointee.
 		n.sameBits(n.Children[0])
@@ -886,15 +896,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
 			// C11 §6.5.15p6: a null pointer constant takes the type of the
 			// other arm, and void* absorbs any object pointer type.
-			useElse := !isPtrType(thenCT.Kind) || isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
-				isPtrType(elseCT.Kind) && ctypeIsVoidPtr(elseCT.Pointee) && !isNullPointerConst(els)
+			useElse := !isPtrType(thenCT.Kind) || st.isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
+				isPtrType(elseCT.Kind) && ctypeIsVoidPtr(elseCT.Pointee) && !st.isNullPointerConst(els)
 			ct, other := thenCT, elseCT
 			if useElse {
 				ct, other = elseCT, thenCT
 			}
 			// The result points to a const type if either arm does.
-			if other.Pointee != nil && other.Pointee.Const && ct.Kind == TypePtr && ct.Pointee != nil {
-				ct = ptrCType(constType(ct.Pointee))
+			if other.Pointee != nil && ct.Kind == TypePtr && ct.Pointee != nil {
+				ct = ptrCType(qualified(ct.Pointee, other.Pointee.quals()))
 			}
 			return setType(n, ct)
 		case thenType == TypeStruct && elseType == TypeStruct:
@@ -985,10 +995,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeInt
 			return TypeInt
 		}
-		n.BitWidth, n.UnsignedBits = f.BitWidth, f.UnsignedBits
+		n.BitWidth = f.BitWidth
 		ct := fieldCType(f)
-		if baseCT.Const {
-			ct = constType(ct)
+		if baseCT.quals() != 0 {
+			ct = qualified(ct, baseCT.quals()&^qualRestrict)
 		}
 		return setType(n, ct)
 
@@ -1176,7 +1186,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFuncName(expr, st) {
 		fn := expr.Pointee.Fn
 		n.Kind, n.IsExtern = KindFunDecl, true
-		n.Type, n.StructTag, n.Pointee = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee
+		n.Type, n.StructTag, n.Pointee, n.Fn = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee, fn
 		n.Children, n.NoProto = fn.paramNodes(), fn.NoProto
 		return
 	}
@@ -1239,26 +1249,11 @@ func substTypeof(ct, t *CType) *CType {
 		return nil
 	}
 	if ct.Kind == TypeTypeof {
-		if ct.Const {
-			return constType(t)
-		}
-		return t
+		return qualified(t, ct.quals())
 	}
 	c := *ct
 	c.Pointee = substTypeof(ct.Pointee, t)
 	return &c
-}
-
-// enumConstType returns the type of an enumeration constant: int, or the
-// first wider type that holds the value (GNU C).
-func enumConstType(v int) TypeKind {
-	switch int64(v) {
-	case canonConst(int64(v), TypeInt):
-		return TypeInt
-	case canonConst(int64(v), TypeUnsignedInt):
-		return TypeUnsignedInt
-	}
-	return TypeLong
 }
 
 // isFuncName reports whether n names a function (not a variable).

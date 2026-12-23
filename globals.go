@@ -2,6 +2,8 @@
 // object they declare, and the linkage of a function.
 package main
 
+import "fmt"
+
 // mergeGlobals leaves one entry for each object, however often it is declared:
 // its initialized definition, else a tentative one, else a declaration
 // (C11 6.9.2). What any declaration says about linkage, alignment, section and
@@ -58,6 +60,9 @@ func (l *lexer) noteLinkage(ds *DeclSpec, name string) {
 	if k == nil {
 		k = &linkage{}
 		l.linkage[name] = k
+	}
+	if ds.IsStatic && k.external && !k.internal {
+		l.Error(fmt.Sprintf("static declaration of '%s' follows non-static declaration", name))
 	}
 	k.internal = k.internal || ds.IsStatic
 	k.external = k.external || !ds.IsInline || ds.IsExtern

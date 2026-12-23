@@ -1,7 +1,7 @@
 # Triage of the conformance baseline
 
 `results.txt` was measured on the merge of `musl/m2-conformance-runtime` and the
-wide bit-field fix onto master after PR #73, and last refreshed after label addresses in static initializers (1501 pass). Reference gcc 13, linux/arm64. No
+wide bit-field fix onto master after PR #73, and last refreshed after the type-compatibility checks (1503 pass). Reference gcc 13, linux/arm64. No
 shim: it is gone. The sections below the counts were written when the total was
 1471; the six later passes come from the fixes merged in PRs #71 to #73.
 
@@ -9,14 +9,14 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 215 | 1189 | 97 | 1501 | 779 |
+| PASS | 216 | 1188 | 99 | 1503 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
-| SKIP-FEATURE | 0 | 86 | 0 | 86 | 91 |
-| COMPILE-FAIL | 5 | 406 | 24 | 435 | 444 |
+| SKIP-FEATURE | 0 | 89 | 0 | 89 | 91 |
+| COMPILE-FAIL | 4 | 404 | 23 | 431 | 444 |
 | LINK-FAIL | 0 | 1 | 1 | 2 | 381 |
 | CRASH | 0 | 6 | 1 | 7 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
-| WRONG-OUTPUT | 0 | 1 | 3 | 4 | 9 |
+| WRONG-OUTPUT | 0 | 1 | 2 | 3 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so

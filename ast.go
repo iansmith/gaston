@@ -48,8 +48,11 @@ type CType struct {
 	Fn           *FuncType // the signature, when IsFuncType (see functype.go)
 	TypeofExpr   *Node     // the operand, when Kind == TypeTypeof; resolved by semcheck
 	Align        int       // alignment given to a typedef by __attribute__((aligned)), which may be less than the natural one; 0 if none
-	UnsignedEnum bool      // an enum without negative constants; gcc makes its bit-fields unsigned
+	Enum         string    // the enumeration, when the type is one: its tag or a made-up name
 	Const        bool      // const-qualified; never set on an array, whose elements are const instead
+	Volatile     bool      // the same for volatile
+	Restrict     bool      // and restrict
+	Alt          bool      // the other type with this representation: long long (Kind is TypeLong or TypeUnsignedLong), or long double as TypeDouble
 }
 
 // leafCType builds a CType for a non-pointer (leaf) type.
@@ -59,18 +62,7 @@ func leafCType(kind TypeKind) *CType { return &CType{Kind: kind} }
 func structCType(tag string) *CType { return &CType{Kind: TypeStruct, Tag: tag} }
 
 // constType returns the const-qualified version of ct.
-func constType(ct *CType) *CType {
-	if ct.Const || ct.IsFuncType {
-		return ct
-	}
-	c := *ct
-	if ct.Kind == TypeIntArray {
-		c.Pointee = constType(ct.Pointee)
-	} else {
-		c.Const = true
-	}
-	return &c
-}
+func constType(ct *CType) *CType { return qualified(ct, qualConst) }
 
 // ptrCType builds a CType representing a pointer to the given pointee.
 func ptrCType(pointee *CType) *CType { return &CType{Kind: TypePtr, Pointee: pointee} }
@@ -110,21 +102,6 @@ func ctypeEq(a, b *CType) bool {
 		return false
 	}
 	return ctypeEq(a.Pointee, b.Pointee)
-}
-
-// ctypeCharCompatible reports whether two leaf CTypes are compatible for call-site
-// pointer matching, allowing char ↔ unsigned char interchange (GCC -Wpointer-sign).
-func ctypeCharCompatible(a, b *CType) bool {
-	if ctypeEq(a, b) {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	isCharKind := func(k TypeKind) bool {
-		return k == TypeChar || k == TypeUnsignedChar || k == TypeSignedChar
-	}
-	return isCharKind(a.Kind) && isCharKind(b.Kind)
 }
 
 // ctypeIsVoidPtr reports whether a CType represents void* (a single pointer to void).
@@ -341,6 +318,7 @@ type Node struct {
 	IsExtern      bool      // true for extern declarations (var or fun)
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
+	Fn            *FuncType // KindFunDecl: the signature
 	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
 	ReadOnly      bool      // the type of the declaration or lvalue is const-qualified
 	IsStatic      bool      // true for static storage class (local: persistent, global: internal linkage)
@@ -357,7 +335,6 @@ type Node struct {
 	CT            *CType    // full type when Type == TypeIntArray (see typeOf); may be nil on declarations
 	Dim2          int       // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
 	BitWidth      int       // width of a bit-field member, and of an expression whose type is that of a bit-field (0: not a bit-field)
-	UnsignedBits  bool      // the bit-field's type is an unsigned enum
 	Cond          condValue // for the condition of ?:, &&, ||, if, while and for: its constant value (set by semcheck)
 	Callee        *FuncType // for call nodes: the callee's signature (nil when unknown); set by semcheck
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
@@ -380,7 +357,6 @@ type StructField struct {
 	CT           *CType   // full type
 	Len          int      // number of elements when Type == TypeIntArray
 	BitWidth     int      // bit width (0 for normal fields)
-	UnsignedBits bool     // the type is an unsigned enum
 	IsFlexArray  bool     // true for flexible array members (last field, no size)
 	Dim2         int      // non-zero for 2D array fields: size of second (inner) dimension
 	Align        int      // explicit _Alignas(N) on the member (0 = natural alignment)

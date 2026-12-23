@@ -25,6 +25,7 @@ package main
 	declrs []*Declarator
 	group  *declGroup
 	label  *asmLabel
+	flag   bool
 	fhead  *funcHead
 	tname  *TypeName
 }
@@ -35,7 +36,8 @@ package main
 %token <sval> ID STRING_LIT
 
 // Keywords
-%token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CONST CHAR EXTERN GOTO
+%token <ival> CONST
+%token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT
 %token ATTR_PACKED
@@ -61,7 +63,7 @@ package main
 %type <nodes> declaration external_declaration declaration_list for_declaration
 %type <nodes> member member_list parameters parameter_list
 %type <nodes> asm_operands asm_operand_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
-%type <ival>  const_int_expr type_keyword struct_or_union const_opt array_qualifiers array_qualifier
+%type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
 %type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc
 %type <node>  init_entry assign_expr initializer designator
 %type <node>  statement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement label return_stmt break_stmt continue_stmt goto_stmt
@@ -80,6 +82,7 @@ package main
 %type <declr>  declarator direct_declarator init_declarator member_declarator abstract_declarator direct_abstract_declarator
 %type <declrs> member_declarator_list
 %type <label>  asm_label
+%type <flag>   asm_qualifiers
 %type <group>  init_declarator_list
 %type <fhead>  function_head
 
@@ -178,7 +181,7 @@ specifier
 	| STATIC              { $$ = func(ds *DeclSpec) { ds.IsStatic = true } }
 	| EXTERN              { $$ = func(ds *DeclSpec) { ds.IsExtern = true } }
 	| INLINE_KW           { $$ = func(ds *DeclSpec) { ds.IsInline = true } }
-	| CONST               { $$ = func(ds *DeclSpec) { ds.IsConst = true } }
+	| CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
 	| ALIGNAS '(' const_int_expr ')'
 		{ $$ = yylex.(*lexer).alignSpecifier($3) }
 	| ALIGNAS '(' type_name ')'
@@ -262,10 +265,9 @@ member_declarator
 	;
 
 enum_specifier
-	: ENUM ID
-		{ $$ = &structSpec{typ: &CType{Kind: TypeInt, UnsignedEnum: yylex.(*lexer).unsignedEnums[$2]}} }
-	| enum_head enum_list '}'      { $$ = &structSpec{typ: yylex.(*lexer).enumCType($1, $2)} }
-	| enum_head enum_list ',' '}'  { $$ = &structSpec{typ: yylex.(*lexer).enumCType($1, $2)} }
+	: ENUM ID                      { $$ = yylex.(*lexer).enumRef($2) }
+	| enum_head enum_list '}'      { $$ = yylex.(*lexer).enumSpec($1, $2) }
+	| enum_head enum_list ',' '}'  { $$ = yylex.(*lexer).enumSpec($1, $2) }
 	;
 
 enum_head
@@ -287,22 +289,22 @@ direct_declarator
 
 /* From the declared name outwards: the last star comes first. */
 pointer
-	: '*' const_opt                { $$ = []derivation{{kind: TypePtr, isConst: $2 != 0}} }
-	| '*' const_opt pointer        { $$ = append($3, derivation{kind: TypePtr, isConst: $2 != 0}) }
+	: '*' qualifiers_opt                { $$ = []derivation{{kind: TypePtr, quals: qualifiers($2)}} }
+	| '*' qualifiers_opt pointer        { $$ = append($3, derivation{kind: TypePtr, quals: qualifiers($2)}) }
 	;
 
-const_opt
-	: const_opt CONST              { $$ = 1 }
+qualifiers_opt
+	: qualifiers_opt CONST              { $$ = $1 | $2 }
 	| /* empty */                  { $$ = 0 }
 	;
 
 array_suffix
 	: '[' ']'                                { $$ = derivation{kind: TypeIntArray} }
 	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, star: true} }
-	| '[' array_qualifiers ']'               { $$ = derivation{kind: TypeIntArray, quals: true, isConst: $2 != 0} }
+	| '[' array_qualifiers ']'               { $$ = derivation{kind: TypeIntArray, inside: true, quals: qualifiers($2)} }
 	| '[' ternary_expression ']'             { $$ = derivation{kind: TypeIntArray, bound: $2} }
 	| '[' array_qualifiers ternary_expression ']'
-		{ $$ = derivation{kind: TypeIntArray, bound: $3, quals: true, isConst: $2 != 0} }
+		{ $$ = derivation{kind: TypeIntArray, bound: $3, inside: true, quals: qualifiers($2)} }
 	;
 
 array_qualifiers
@@ -312,7 +314,7 @@ array_qualifiers
 
 array_qualifier
 	: STATIC                                 { $$ = 0 }
-	| CONST                                  { $$ = 1 }
+	| CONST                                  { $$ = $1 }
 	;
 
 parameters
@@ -456,15 +458,22 @@ asm_stmt
 		{ $$ = emptyAsmNode(yylex.(*lexer), $3, $5) }
 	| asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'
 		{ $$ = emptyAsmNode(yylex.(*lexer), $3, $5) }
-	| ASM_KW ';'
+	| ASM_KW asm_qualifiers ';'
 		{ yylex.(*lexer).Error("inline asm is not supported"); $$ = &Node{Kind: KindCompound} }
 	;
 
 /* Reduced without a lookahead token, so that asmTemplate can skip the operands. */
 asm_template
-	: ASM_KW '(' STRING_LIT            { yylex.(*lexer).asmTemplate($3, false) }
-	| ASM_KW INLINE_KW '(' STRING_LIT  { yylex.(*lexer).asmTemplate($4, false) }
-	| ASM_KW GOTO '(' STRING_LIT       { yylex.(*lexer).asmTemplate($4, true) }
+	: ASM_KW asm_qualifiers '(' STRING_LIT  { yylex.(*lexer).asmTemplate($4, $2) }
+	;
+
+/* The value tells whether goto is among them. */
+asm_qualifiers
+	: /* empty */               { $$ = false }
+	| asm_qualifiers CONST
+		{ $$ = $1; if qualifiers($2) != qualVolatile { yylex.(*lexer).Error("asm has a qualifier other than volatile, inline and goto") } }
+	| asm_qualifiers INLINE_KW  { $$ = $1 }
+	| asm_qualifiers GOTO       { $$ = true }
 	;
 
 asm_operands

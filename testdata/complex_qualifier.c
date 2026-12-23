@@ -1,13 +1,5 @@
-/* _Complex is a no-panic qualifier (GAST-25): the lexer must accept it
- * (silently dropping to the base real type, same as __thread/_Noreturn)
- * so declarations using it parse instead of derailing the grammar. No
- * complex arithmetic is implemented — every _Complex-typed value here is
- * just its underlying real type end to end.
- *
- * Float/long-double calls below use decimal-point literals (3.0, not 3):
- * passing a bare int literal to a float/long-double parameter hits an
- * unrelated, pre-existing gaston bug (int->float argument conversion at
- * call sites) — not in scope here, avoided rather than masked. */
+/* _Complex is not supported. gaston used to drop it and gave these objects the
+ * real type; it must reject them: see complex_test.go. */
 
 double _Complex identity_d(double _Complex z) {
     return z;

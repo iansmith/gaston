@@ -26,13 +26,10 @@ func (st *symTable) checkCall(n *Node, what string, fn *FuncType, sig *FuncSig, 
 	if got < want || got > want && !fn.Variadic {
 		*errs = append(*errs, fmt.Sprintf("%s expects %s%d args, got %d", what, atLeast, want, got))
 	}
-	if sig == nil || fn.Variadic {
-		return // the types are not checked yet
-	}
 	for i, arg := range args[:min(want, got)] {
-		if why := argMismatch(arg, fn.Params[i]); why != "" {
-			*errs = append(*errs, fmt.Sprintf("%s arg %d: %s", what, i+1, why))
-		}
+		outer := st.enter(arg.Pos, errs)
+		st.checkConversion(fn.Params[i], arg, fmt.Sprintf("%s arg %d: passing", what, i+1), errs)
+		st.leave(outer, errs)
 	}
 }
 
@@ -44,28 +41,6 @@ func printsAnything(name string) bool {
 		return true
 	}
 	return false
-}
-
-// argMismatch says why arg cannot be passed for a parameter of type param, ""
-// if it can.
-func argMismatch(arg *Node, param *CType) string {
-	argCT := decay(typeOf(arg))
-	argType, argPtee := normalizePtrType(argCT.Kind, argCT.Pointee)
-	paramType, paramPtee := normalizePtrType(param.Kind, param.Pointee)
-	argIsPtr, paramIsPtr := isPtrType(argType), isPtrType(paramType)
-	switch {
-	case argIsPtr && !paramIsPtr && paramType != TypeVoid:
-		return "pointer passed where non-pointer expected"
-	case !argIsPtr && paramIsPtr && argType != TypeVoid && !(arg.Kind == KindNum && arg.Val == 0):
-		return "non-pointer passed where pointer expected"
-	case argType == TypePtr && paramType == TypePtr:
-		// A string literal passes for any pointer: a wide one has type char* too.
-		if arg.Type != TypeCharPtr && !ctypeIsVoidPtr(argPtee) && !ctypeIsVoidPtr(paramPtee) &&
-			!ctypeCharCompatible(stripArrays(argPtee), stripArrays(paramPtee)) {
-			return "incompatible pointer types"
-		}
-	}
-	return ""
 }
 
 // calleeName describes the function that a call through callee calls.

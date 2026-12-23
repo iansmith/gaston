@@ -24,8 +24,9 @@ type lexer struct {
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
+	sawComplex        bool              // see rejectComplex
 	usedFuncNames     []string          // the funcNames it uses
-	unsignedEnums     map[string]bool   // enum tags whose constants are all nonnegative
+	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names
 	sizeVars          int               // number of variables made for the sizes of variable length arrays
 	typedefs          map[string]*CType // typedef name → full CType (leaf or pointer)
@@ -58,7 +59,7 @@ func newLexer(src, file string) *lexer {
 		scope:    newScopeTracker(),
 		sym:      newSymTable(),
 
-		unsignedEnums: make(map[string]bool),
+		enums:         make(map[string]*CType),
 		threadLocal:   make(map[string]bool),
 		fileTypedefs:  make(map[string]*CType),
 		symAttrs:      make(map[string]*SymbolAttrs),
@@ -67,73 +68,10 @@ func newLexer(src, file string) *lexer {
 	}
 	// _Bool needs no keyword of its own: it is a type name like any other.
 	l.typedefs["_Bool"] = leafCType(TypeBool)
-	l.typedefs["bool"] = leafCType(TypeBool)
-	// Pre-register wchar_t / wint_t as unsigned int (AArch64 LP64 ABI).
-	l.typedefs["wchar_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["wint_t"] = leafCType(TypeUnsignedInt)
-	// Pre-register 128-bit integer typedefs.
+	// The names that GCC too knows without a declaration.
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)
-	// Pre-register common C99/POSIX fixed-width and size types (LP64 AArch64).
-	l.typedefs["size_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["ssize_t"] = leafCType(TypeLong)
-	l.typedefs["ptrdiff_t"] = leafCType(TypeLong)
-	l.typedefs["intptr_t"] = leafCType(TypeLong)
-	l.typedefs["uintptr_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["off_t"] = leafCType(TypeLong)
-	l.typedefs["off64_t"] = leafCType(TypeLong)
-	l.typedefs["uint8_t"] = leafCType(TypeUnsignedChar)
-	l.typedefs["uint16_t"] = leafCType(TypeUnsignedShort)
-	l.typedefs["uint32_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["uint64_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["int8_t"] = leafCType(TypeSignedChar)
-	l.typedefs["int16_t"] = leafCType(TypeShort)
-	l.typedefs["int32_t"] = leafCType(TypeInt)
-	l.typedefs["int64_t"] = leafCType(TypeLong)
-	// picolibc internal fixed-width types.
-	l.typedefs["__uint8_t"] = leafCType(TypeUnsignedChar)
-	l.typedefs["__uint16_t"] = leafCType(TypeUnsignedShort)
-	l.typedefs["__uint32_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__uint64_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__int8_t"] = leafCType(TypeSignedChar)
-	l.typedefs["__int16_t"] = leafCType(TypeShort)
-	l.typedefs["__int32_t"] = leafCType(TypeInt)
-	l.typedefs["__int64_t"] = leafCType(TypeLong)
-	// POSIX / picolibc supplemental types.
-	l.typedefs["__ssize_t"] = leafCType(TypeLong)
-	l.typedefs["__blkcnt_t"] = leafCType(TypeLong)
-	l.typedefs["__clockid_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__timer_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__pid_t"] = leafCType(TypeInt)
-	l.typedefs["__uid_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__gid_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__dev_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__ino_t"] = leafCType(TypeUnsignedLong)
-	l.typedefs["__mode_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__nlink_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__off_t"] = leafCType(TypeLong)
-	l.typedefs["__off64_t"] = leafCType(TypeLong)
-	l.typedefs["__blksize_t"] = leafCType(TypeLong)
-	l.typedefs["__time_t"] = leafCType(TypeLong)
-	l.typedefs["__suseconds_t"] = leafCType(TypeLong)
-	l.typedefs["__useconds_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__socklen_t"] = leafCType(TypeUnsignedInt)
-	l.typedefs["__float64"] = leafCType(TypeDouble)
-	l.typedefs["__float32"] = leafCType(TypeFloat)
-	// tinystdio internal type: ultoa_unsigned_t is unsigned long long on LP64.
-	l.typedefs["ultoa_unsigned_t"] = leafCType(TypeUnsignedLong)
-	// Compiler-provided opaque FILE type (picolibc wchar.h uses __FILE directly).
-	l.typedefs["__FILE"] = structCType("__file")
-	// va_list types: a struct defined by the compiler (varargs.go).
-	l.typedefs["va_list"] = structCType("__va_list")
-	l.typedefs["__gnuc_va_list"] = structCType("__va_list")
 	l.typedefs["__builtin_va_list"] = structCType("__va_list")
-	// locale_t is a pointer to struct __locale_t (POSIX; picolibc internals).
-	// Pre-register here so function declarations that use locale_t before
-	// the typedef is seen get the correct pointer type.
-	l.typedefs["locale_t"] = ptrCType(structCType("__locale_t"))
-	// POSIX/BSD convenience typedefs commonly used without explicit includes.
-	l.typedefs["uint"] = leafCType(TypeUnsignedInt)
 	return l
 }
 
@@ -181,20 +119,67 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 	return leafCType(TypeInt)
 }
 
-// enumCType returns the type of an enum with the given constants and records it
-// under its tag, if it has one.
-func (l *lexer) enumCType(tag string, constants []*Node) *CType {
-	ct := &CType{Kind: TypeInt, UnsignedEnum: true}
+// enumSpec ends the definition of an enum with the given constants and records
+// its type under its tag, if it has one.
+func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
+	name := tag
+	if name == "" {
+		name = l.nextAnon()
+	}
+	ct := l.enums[tag]
+	if ct == nil || ct.Kind != TypeVoid { // else complete the forward reference
+		ct = &CType{Enum: name}
+	}
+	ct.Kind = enumKind(constants, false)
+	// The constants are int if all of them fit, else they have the enum's type.
+	kind := ct.Kind
+	if ct.Kind == TypeUnsignedInt && enumKind(append([]*Node{{Val: -1}}, constants...), false) == TypeInt {
+		kind = TypeInt
+	}
 	for _, c := range constants {
-		if c.Val < 0 {
-			ct.UnsignedEnum = false
+		c.Type = kind
+		if e := l.sym.lookup(c.Name); e != nil {
+			e.typ, e.ct = kind, leafCType(kind)
 		}
 	}
-	if tag != "" {
-		restoreLater(l, l.unsignedEnums, tag)
-		l.unsignedEnums[tag] = ct.UnsignedEnum
+	if tag != "" && l.enums[tag] != ct {
+		restoreLater(l, l.enums, tag)
+		l.enums[tag] = ct
 	}
-	return ct
+	return &structSpec{typ: ct, enum: constants}
+}
+
+// enumRef is a reference to the enum tag. If the tag is not defined yet (a GNU
+// extension), the type is incomplete, which is represented as void.
+func (l *lexer) enumRef(tag string) *structSpec {
+	ct := l.enums[tag]
+	if ct == nil {
+		ct = &CType{Kind: TypeVoid, Enum: tag}
+		restoreLater(l, l.enums, tag)
+		l.enums[tag] = ct
+	}
+	return &structSpec{typ: ct}
+}
+
+// enumKind returns the type of an enum: as in GCC, the first of unsigned int,
+// int, unsigned long and long that holds all constants, and if it is packed the
+// smallest type that does.
+func enumKind(constants []*Node, packed bool) TypeKind {
+	kinds := []TypeKind{TypeUnsignedInt, TypeInt, TypeUnsignedLong}
+	if packed {
+		kinds = append([]TypeKind{TypeUnsignedChar, TypeSignedChar, TypeUnsignedShort, TypeShort}, kinds...)
+	}
+	for _, k := range kinds {
+		fits := true
+		for _, c := range constants {
+			v := int64(c.Val)
+			fits = fits && canonConst(v, k) == v && (v >= 0 || !isUnsignedType(k))
+		}
+		if fits {
+			return k
+		}
+	}
+	return TypeLong
 }
 
 // registerEnumConst records an enumeration constant's value.
@@ -214,9 +199,15 @@ var keywords = map[string]int{
 	"do":               DO,
 	"break":            BREAK,
 	"continue":         CONTINUE,
-	"const":            CONST,
+	"const":            CONST, // any qualifier: see qualifierWords
 	"__const":          CONST,
 	"__const__":        CONST,
+	"volatile":         CONST,
+	"__volatile":       CONST,
+	"__volatile__":     CONST,
+	"restrict":         CONST,
+	"__restrict":       CONST,
+	"__restrict__":     CONST,
 	"char":             CHAR,
 	"extern":           EXTERN,
 	"long":             LONG,
@@ -260,20 +251,21 @@ var keywords = map[string]int{
 	"__inline__":       INLINE_KW,
 }
 
-// skipWords lists storage-class and qualifier keywords that the lexer silently drops.
+// qualifierWords gives the value of a CONST token.
+var qualifierWords = map[string]qualifiers{
+	"const": qualConst, "__const": qualConst, "__const__": qualConst,
+	"volatile": qualVolatile, "__volatile": qualVolatile, "__volatile__": qualVolatile,
+	"restrict": qualRestrict, "__restrict": qualRestrict, "__restrict__": qualRestrict,
+}
+
+// skipWords lists storage-class and function-specifier keywords that the lexer silently drops.
 var skipWords = map[string]bool{
 	// Standard qualifiers / storage classes
-	"volatile": true,
 	"register": true,
-	"restrict": true,
 	// C11 function specifiers
 	"_Noreturn": true,
 	"noreturn":  true,
 	// GCC alternate spellings (appear after __GNUC__=4 cdefs.h expansion)
-	"__restrict__":      true,
-	"__restrict":        true,
-	"__volatile__":      true,
-	"__volatile":        true,
 	"__noreturn__":      true,
 	"__noreturn":        true, // GCC single-underscore form
 	"__always_inline__": true, // __attribute__((always_inline)) spelled as keyword
@@ -281,13 +273,6 @@ var skipWords = map[string]bool{
 	"__noinline__":      true,
 	"__noinline":        true,
 	"__extension__":     true,
-	// C99 complex-type qualifier (GAST-25) — no real complex arithmetic yet;
-	// drop to the base real type, same treatment as the other qualifiers
-	// above. "complex" (the <complex.h> macro alias) needs no separate
-	// entry here: any complex.h that defines "#define complex _Complex"
-	// (real musl/glibc headers, and gaston's own builtin stub in
-	// preproc.go) expands it before the lexer ever sees it.
-	"_Complex": true,
 	// C++ linkage block delimiters — expand to nothing in C mode.
 	"__BEGIN_DECLS": true,
 	"__END_DECLS":   true,
@@ -330,6 +315,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 	bits := 64
 	lval.kind = TypeDouble
+	l.imaginarySuffix()
 	if l.pos < len(l.src) {
 		switch l.src[l.pos] {
 		case 'f', 'F':
@@ -341,6 +327,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			l.pos++
 		}
 	}
+	l.imaginarySuffix()
 	v, err := strconv.ParseFloat(l.src[start:end], bits)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
@@ -354,6 +341,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 // consumes the suffix and determines the type (C11 §6.4.4.1p5).
 func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	unsigned, long := false, false
+	l.imaginarySuffix()
 	for ; l.pos < len(l.src); l.pos++ {
 		c := l.src[l.pos] | 0x20
 		if c == 'u' {
@@ -364,6 +352,7 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 			break
 		}
 	}
+	l.imaginarySuffix()
 	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
 	if err != nil {
 		l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:end]))
@@ -541,12 +530,16 @@ scan:
 				return l.scanTok(lval) // same value as the unprefixed literal
 			}
 		}
-		// Silently skip storage-class/qualifier keywords (volatile, register, restrict, inline).
+		// Silently skip some storage-class and function specifiers.
 		if skipWords[word] {
 			if word == "register" {
 				l.sawRegister = true
 			}
 			return l.lex(lval) // re-enter to skip whitespace and get next token
+		}
+		if complexWords[word] {
+			l.rejectComplex(word)
+			return l.lex(lval)
 		}
 		if word == "__thread" || word == "_Thread_local" {
 			l.threadSpecifier(word)
@@ -565,6 +558,7 @@ scan:
 			return toks[0]
 		}
 		if tok, ok := keywords[word]; ok {
+			lval.ival = int(qualifierWords[word])
 			return tok
 		}
 		lval.sval = word

@@ -346,7 +346,7 @@ func (g *irGen) binTemp(op IROpCode, a, b IRAddr) IRAddr {
 }
 
 // signedBits reports whether a bit-field is sign-extended when read.
-func (f *StructField) signedBits() bool { return !f.UnsignedBits && isSignedMem(f.Type) }
+func (f *StructField) signedBits() bool { return isSignedMem(f.Type) }
 
 func (g *irGen) loadBits(lv lval) IRAddr {
 	pieces := bitPieces(lv.bf)

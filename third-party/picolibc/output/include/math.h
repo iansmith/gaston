@@ -279,7 +279,6 @@ extern int __fpclassifyl(long double);
 extern int __isinfl(long double);
 extern int __isnanl(long double);
 extern int __finitel(long double);
-extern int __signbitl(long double);
 #endif
 
 /* Note: isinf and isnan were once functions in newlib that took double

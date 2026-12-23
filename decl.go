@@ -18,13 +18,14 @@ type DeclSpec struct {
 	IsStatic  bool
 	IsExtern  bool
 	IsInline  bool
-	IsConst   bool
+	quals     qualifiers
 	attrs     declAttrs
 	keywords  map[int]int // how often each arithmetic type keyword occurs
 	named     *CType      // struct, enum, typedef name or typeof
 	nNamed    int
-	isTagged  bool // named is a struct, union or enum specifier
-	isAnon    bool // named is a struct or union defined here without a tag
+	enumDef   []*Node // the constants of the enum defined here
+	isTagged  bool    // named is a struct, union or enum specifier
+	isAnon    bool    // named is a struct or union defined here without a tag
 }
 
 // specifier adds one specifier to a DeclSpec.
@@ -50,6 +51,7 @@ type structSpec struct {
 	typ    *CType
 	isAnon bool
 	attrs  declAttrs // written after a tag that is only referred to
+	enum   []*Node   // the constants of an enum defined here
 }
 
 func keywordSpecifier(tok int) specifier {
@@ -61,13 +63,17 @@ func keywordSpecifier(tok int) specifier {
 	}
 }
 
+func qualifierSpecifier(q qualifiers) specifier {
+	return func(ds *DeclSpec) { ds.quals |= q }
+}
+
 func typeSpecifier(ct *CType) specifier {
 	return func(ds *DeclSpec) { ds.named = ct; ds.nNamed++ }
 }
 
 func (s *structSpec) specifier() specifier {
 	return func(ds *DeclSpec) {
-		ds.named, ds.isTagged, ds.isAnon = s.typ, true, s.isAnon
+		ds.named, ds.isTagged, ds.isAnon, ds.enumDef = s.typ, true, s.isAnon, s.enum
 		ds.nNamed++
 		ds.attrs.add(s.attrs)
 	}
@@ -133,9 +139,14 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		}
 		ds.BaseType = ct
 	}
-	if ds.IsConst {
-		ds.BaseType = constType(ds.BaseType)
+	if ds.enumDef != nil && ds.attrs.packed {
+		ds.named.Kind = enumKind(ds.enumDef, true)
 	}
+	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof {
+		l.Error("invalid use of 'restrict'")
+		ds.quals &^= qualRestrict
+	}
+	ds.BaseType = qualified(ds.BaseType, ds.quals)
 	return ds
 }
 
@@ -170,7 +181,9 @@ func arithmeticType(count map[int]int) *CType {
 	if long > 0 {
 		switch {
 		case base == INT:
-			return pick(TypeLong, TypeUnsignedLong)
+			ct := pick(TypeLong, TypeUnsignedLong)
+			ct.Alt = long > 1
+			return ct
 		case base == DOUBLE && long == 1 && !signed && !unsigned:
 			return longDoubleCType()
 		}
@@ -204,12 +217,12 @@ func arithmeticType(count map[int]int) *CType {
 // derivation is one step from the type of a declared name to the type its
 // specifiers give: "pointer to", "array of" or "function returning".
 type derivation struct {
-	kind    TypeKind // TypePtr, TypeIntArray or TypeFuncPtr
-	bound   *Node    // array: the bound, nil for "[]"
-	quals   bool     // array: "[static n]" or "[const n]"
-	isConst bool     // pointer, or array parameter as a pointer: "* const", "[const n]"
-	star    bool     // array: "[*]"
-	params  []*Node  // function
+	kind   TypeKind   // TypePtr, TypeIntArray or TypeFuncPtr
+	bound  *Node      // array: the bound, nil for "[]"
+	inside bool       // array: "[static n]" or "[const n]"
+	quals  qualifiers // pointer, or array parameter as a pointer: "* const", "[const n]"
+	star   bool       // array: "[*]"
+	params []*Node    // function
 }
 
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
@@ -232,7 +245,7 @@ func (d *Declarator) derive(dv ...derivation) *Declarator {
 // funcDeriv makes the derivation "function with these parameters".
 func (l *lexer) funcDeriv(params []*Node) derivation {
 	for _, p := range params {
-		if p.Type == TypeVoid && p.Name != "..." && (len(params) > 1 || p.Name != "") {
+		if p.Type == TypeVoid && p.CT == nil && p.Name != "..." && (len(params) > 1 || p.Name != "") {
 			l.Error("parameter has type void")
 		}
 	}
@@ -272,10 +285,10 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 		dv := d.derivs[i]
 		switch dv.kind {
 		case TypePtr:
-			ct = pointerTo(ct)
-			if dv.isConst {
-				ct = constType(ct)
+			if dv.quals&qualRestrict != 0 && ct.IsFuncType {
+				l.Error("invalid use of 'restrict'")
 			}
+			ct = qualified(pointerTo(ct), dv.quals)
 		case TypeFuncPtr:
 			if ct.IsFuncType || ct.Kind == TypeIntArray {
 				l.Error(fmt.Sprintf("%s declared as function returning a function or an array", name))
@@ -295,7 +308,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				}
 			}
 			decays := i == 0 && ctx == inParam
-			if (dv.quals || dv.star && ctx != inParam) && !decays {
+			if (dv.inside || dv.star && ctx != inParam) && !decays {
 				l.Error("'static', a qualifier or '*' in an array bound outside a parameter")
 			}
 			n, isConst := -1, true
@@ -303,8 +316,8 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				n, isConst = l.tryConstInt(dv.bound)
 			}
 			switch {
-			case decays && dv.isConst:
-				ct = constType(ptrCType(ct))
+			case decays && dv.quals != 0:
+				ct = qualified(ptrCType(ct), dv.quals)
 			case decays:
 				// A pointer: the bound does not matter.
 				ct = arrayCType(ct, max(n, 0))
@@ -356,6 +369,8 @@ func (l *lexer) incomplete(ct *CType) string {
 	switch {
 	case ct.IsFuncType:
 		return "it is a function type"
+	case ct.Kind == TypeVoid && ct.Enum != "":
+		return fmt.Sprintf("undefined enum '%s'", ct.Enum)
 	case ct.Kind == TypeVoid:
 		return "it is void"
 	case ct.Kind == TypeStruct && l.sym.structDefs[ct.Tag] == nil:
@@ -397,7 +412,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 			l.Error(fmt.Sprintf("alignment specified for typedef '%s'", d.Name))
 		}
 		if l.atFileScope() {
-			if old := l.fileTypedefs[d.Name]; old != nil && !ctypeEq(old, ct) {
+			if old := l.fileTypedefs[d.Name]; old != nil && !compatible(old, ct) {
 				l.Error(fmt.Sprintf("conflicting types for typedef '%s'", d.Name))
 			} else if old != nil && old.Align > 0 && ct.Align == 0 {
 				ct = old
@@ -486,7 +501,7 @@ func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 	n := &Node{Pos: d.pos, Kind: KindFunDecl, Name: d.Name, IsStatic: ds.IsStatic, IsExtern: ds.IsExtern}
 	ret := ct.Fn.Ret
 	n.Type, n.StructTag, n.Pointee = ret.Kind, ret.Tag, ret.valuePointee()
-	n.NoProto = ct.Fn.NoProto
+	n.NoProto, n.Fn = ct.Fn.NoProto, ct.Fn
 	if len(d.derivs) == 0 {
 		n.Children = ct.Fn.paramNodes() // declared through a function typedef
 		return n
@@ -616,7 +631,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		n.IsPacked, n.Align = attrs.packed, attrs.align
 		if d.width != nil {
 			l.noAlignas(ds, "a bit-field")
-			n.BitWidth, n.UnsignedBits = l.bitWidth(d, ct), ct.UnsignedEnum
+			n.BitWidth = l.bitWidth(d, ct)
 		} else if why := l.incomplete(ct); why != "" && !(ct.Kind == TypeIntArray && ct.Len < 0) {
 			l.Error(fmt.Sprintf("member '%s' has incomplete type: %s", d.Name, why))
 		} else {

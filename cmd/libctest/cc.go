@@ -86,6 +86,7 @@ type ccCommand struct {
 	out                 string
 	includes, defines   []string
 	std                 string // the -std= flag, or empty
+	pedantic            bool   // -pedantic-errors
 	inputs              []string
 }
 
@@ -123,13 +124,15 @@ func parseCC(args []string) (ccCommand, error) {
 		case strings.HasPrefix(a, "-D"):
 			v, err = value()
 			c.defines = append(c.defines, v)
+		case a == "-pedantic-errors":
+			c.pedantic = true
 		case strings.HasPrefix(a, "-std="):
 			c.std = a
 		case strings.HasPrefix(a, "-l"):
 			// Every library libc-test names is part of libc.a.
 			_, err = value()
 		case strings.HasPrefix(a, "-W"), strings.HasPrefix(a, "-f"),
-			a == "-w", a == "-g", a == "-pipe", a == "-pedantic-errors", a == "-static", a == "-pthread":
+			a == "-w", a == "-g", a == "-pipe", a == "-static", a == "-pthread":
 		default:
 			err = fmt.Errorf("unknown compiler flag %s", a)
 		}
@@ -160,6 +163,9 @@ func runCC(args []string, stdout, stderr io.Writer) error {
 		var g []string
 		if c.std != "" {
 			g = append(g, c.std)
+		}
+		if c.pedantic {
+			g = append(g, "-pedantic-errors")
 		}
 		// The command line's directories are searched first.
 		for _, dir := range c.includes {

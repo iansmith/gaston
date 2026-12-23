@@ -71,6 +71,7 @@ gcc-torture/pr49644 _Complex arithmetic (plan deferred list)
 gcc-torture/pr51447 GNU nested function; unused by musl and libc-test
 gcc-torture/pr53645 GCC vector extension (vector_size); unused by musl and libc-test
 gcc-torture/pr53645-2 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-torture/pr56837 _Complex arithmetic (plan deferred list)
 gcc-torture/pr60960 GCC vector extension (vector_size); unused by musl and libc-test
 gcc-torture/pr65427 GCC vector extension (vector_size); unused by musl and libc-test
 gcc-torture/pr70903 GCC vector extension (vector_size); unused by musl and libc-test

@@ -411,7 +411,7 @@ func TestPreprocIf(t *testing.T) {
 		},
 		{
 			name: "if_defined_predefined",
-			src:  "#if defined(NULL)\nint x;\n#endif",
+			src:  "#if defined(__GNUC__)\nint x;\n#endif",
 			want: "int x;",
 		},
 		{

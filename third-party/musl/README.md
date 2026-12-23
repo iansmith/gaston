@@ -116,6 +116,13 @@ are replaced as one set. The result is `build/libctest/check/check.txt`.
 **Bisect** replaces the same objects with the reference's until the test passes,
 and prints a minimal such set.
 
+**What the `api/` tests prove.** They only check that the headers declare what
+they should, so they are worth as much as gaston's type checks.
+`go run ./cmd/apimutate` changes each check in every way its declaration allows
+(another type, a parameter more, `const`, the header left out) and lists each
+change on which `gcc -pedantic-errors` and gaston disagree; `-sample n` makes
+only `n` changes, as the Go tests do. It takes gaston from `build/gaston`.
+
 ## libc-test layout
 
 Paths are relative to the libc-test root.

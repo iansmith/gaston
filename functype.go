@@ -36,7 +36,7 @@ func newFuncType(ret *CType, params []*Node) *FuncType {
 			ft.Variadic = true
 			break
 		}
-		if p.Type == TypeVoid && len(params) == 1 {
+		if p.Type == TypeVoid && p.CT == nil && len(params) == 1 { // not an undefined enum
 			break
 		}
 		ft.Params = append(ft.Params, paramCType(p))
@@ -70,6 +70,9 @@ func signatureOf(kind TypeKind, pointee *CType) *FuncType {
 
 // funcType converts a symbol-table signature to a FuncType.
 func (sig *FuncSig) funcType() *FuncType {
+	if sig.typ != nil {
+		return sig.typ
+	}
 	ft := &FuncType{
 		Ret:      &CType{Kind: sig.ReturnType, Tag: sig.ReturnStructTag, Pointee: sig.ReturnPointee},
 		Variadic: sig.IsVariadic,
@@ -106,7 +109,7 @@ func (ct *CType) valuePointee() *CType {
 func (ft *FuncType) paramNodes() []*Node {
 	var out []*Node
 	for _, p := range ft.Params {
-		out = append(out, &Node{Kind: KindParam, Type: p.Kind, StructTag: p.Tag, Pointee: p.Pointee})
+		out = append(out, &Node{Kind: KindParam, Type: p.Kind, StructTag: p.Tag, Pointee: p.Pointee, CT: p})
 	}
 	if ft.Variadic {
 		out = append(out, &Node{Kind: KindParam, Type: TypeVoid, Name: "..."})

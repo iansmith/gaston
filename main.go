@@ -300,8 +300,9 @@ func main() {
 	preprocStdout := flag.Bool("E", false, "preprocess to stdout (GCC-compatible)")
 	muslMode := flag.Bool("musl", false, "link against musl: emit musl's _start shim and arch primitives instead of the picolibc runtime")
 	outFlag    := flag.String("o", "", "output file name (used with -c, -link, or -ar)")
-	noStdInc := flag.Bool("nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
-	flag.BoolVar(&permissive, "fpermissive", false, "accept calls of undeclared functions (C89)")
+	flag.BoolVar(&noStdInc, "nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
+	flag.BoolVar(&permissive, "fpermissive", false, "accept, with a warning, what gcc 14 rejects: calls of undeclared functions and conversions between incompatible pointers")
+	flag.BoolVar(&pedanticErrors, "pedantic-errors", false, "reject what GCC only warns about, such as a conversion that discards const")
 	flag.BoolVar(&gnu89Inline, "fgnu89-inline", false, "give inline the meaning it has in GNU C90")
 	flag.BoolVar(&useLongDouble64, "mlong-double-64", false, "make long double the same as double (default: 16 bytes)")
 	flag.Func("std", "C `standard` whose predefined macros to use (default gnu17)", func(name string) (err error) {
@@ -341,7 +342,7 @@ func main() {
 
 	// Append built-in defaults (set at build time via -ldflags) after any
 	// explicit flags, so explicit -I/-L/-l always take precedence.
-	if defaultIncludes != "" && !*noStdInc {
+	if defaultIncludes != "" && !noStdInc {
 		for _, p := range strings.Split(defaultIncludes, ":") {
 			if p != "" {
 				includePaths = append(includePaths, p)
@@ -364,7 +365,7 @@ func main() {
 	}
 
 	newPP := func() *preprocessor {
-		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), *noStdInc)
+		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), noStdInc)
 		if !*preprocStdout && !*preprocOnly {
 			pp.lineMarkers = true // for the lexer's diagnostics
 		}
@@ -487,7 +488,7 @@ func main() {
 				outFile = filepath.Join(dir, base+".o")
 			}
 			gccArgs := []string{"-c", "-o", outFile}
-			if *noStdInc {
+			if noStdInc {
 				gccArgs = append(gccArgs, "-nostdinc")
 			}
 			for _, p := range includePaths {
@@ -649,7 +650,7 @@ func main() {
 			}
 			tmpObj.Close()
 			gccArgs := []string{"-c", "-o", tmpObj.Name()}
-			if *noStdInc {
+			if noStdInc {
 				gccArgs = append(gccArgs, "-nostdinc")
 			}
 			for _, p := range includePaths {

@@ -1,9 +1,11 @@
-/* wchar_t_basic.cm — wchar_t is pre-registered in the lexer as unsigned int.
+/* wchar_t_basic.cm — wchar_t is unsigned int.
    Exercises: wchar_t scalar, array, arithmetic, sizeof, unsigned semantics.
 
    sizeof(wchar_t) == sizeof(unsigned int) == 4 on LP64.
    No sign extension: values ≥ 128 are stored and read back positive.
    Expected: 65 4 100 200 300 400 75 200 */
+
+#include <stddef.h>
 
 int main(void) {
     wchar_t w;

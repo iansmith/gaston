@@ -27,7 +27,9 @@ var muslDeclRunTests = []string{
 	"attr_typedef_align",
 	"typeof_sizeof",
 	"decl_merge",
+	"decl_bound",
 	"decl_inline",
+	"enum_type",
 }
 
 func TestMuslDeclRun(t *testing.T) {
@@ -269,7 +271,7 @@ func TestMuslDeclAccepted(t *testing.T) {
 		"int f(), g(void); int g(void) { return f(1, 2); } int f(int a, int b) { return a + b; }",
 		"struct s { int n; } __attribute__((packed)) a, b;",
 		"struct s; struct s { __const__ int a; } __attribute__((__aligned__(8))) const x[2];",
-		"typedef struct __file FILE; typedef __FILE FILE;",
+		"typedef struct __file __FILE; typedef struct __file FILE; typedef __FILE FILE;",
 		"static __attribute__((aligned(8))) const char c[3]; int a __attribute__((aligned(16))), b;",
 		"int f(void) { return _Generic((char *)0, char *: 1, int: 2, default: 3); }",
 		// A type may be defined anywhere in an expression or statement.
