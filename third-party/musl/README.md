@@ -5,7 +5,7 @@
 | `fetch.sh` | populates `./musl` (1.2.5 tarball, sha256 pinned) and `./libc-test` (commit pinned) |
 | `reference.sh` | builds both with gcc, runs the tests, rewrites `reference/` |
 | `libc-test-deferred.txt` | tests left out of the target set; only the project owner adds entries |
-| `gaston/` | baseline results of `cmd/libctest` (gaston-built musl) |
+| `gaston/` | baseline results of `cmd/libctest`, pure and both hybrid directions |
 | `evidence/ld64.sh` | re-runs the proof that eight failures follow from the 53-bit `long double`, not from the compiler |
 | `known-flaky.txt` | tests always reported `FLAKY`, with the reason |
 | `reference/libc-test-static.txt` | `<suite>/<name> PASS\|FAIL\|TIMEOUT\|BUILDFAIL\|FLAKY` |
@@ -56,48 +56,64 @@ protected only `#ifdef __PIC__`, as gcc builds it.
 After `fetch.sh` and `reference.sh`, from the repository root:
 
     go run ./cmd/libctest                               # pure: gaston compiles and links
-    go run ./cmd/libctest -mode hybrid                  # gaps filled from gcc, GNU ld links
+    go run ./cmd/libctest -mode hybrid                  # both cross-checks below
+    go run ./cmd/libctest -check                        # one gcc object at a time in 20 passing tests
     go run ./cmd/libctest -bisect functional/strtol     # which gaston objects break one test
 
-Each run rebuilds `build/gaston` and `build/libmusl.a` first (`-no-build` keeps
-them). libc-test is built by its own Makefile, with the harness as `CC` and
-`AR`; gcc-only flags are dropped. Sources are compiled with
-`muslsrc.UserFlags`, musl as installed for gaston: `-nostdinc`,
-`-mlong-double-64` and its header directories.
+Each run rebuilds gaston and `libmusl.a` first and publishes them to `build/`
+(`-no-build` takes them from there). libc-test is built by its own Makefile,
+with the harness as `CC` and `AR`; for gaston, gcc-only flags are dropped and
+sources are compiled with `muslsrc.UserFlags`, musl as installed for gaston:
+`-nostdinc`, `-mlong-double-64` and its header directories.
 
-Everything is under `build/libctest/`, in `pure/`, `hybrid/` and `bisect/`:
+Every run works in a directory of its own, `build/libctest/<what>/run.*`
+(`<what>` is the mode, `bisect` or `check`), so two runs in one checkout do not
+collide; `last` links to the most recent one that finished. The result files are
+copied next to it, to `build/libctest/<mode>/`:
 
 | Path | What |
 |---|---|
 | `libc-test-static.txt` | result file, format of `reference/` plus `CRASH` and `LINKFAIL` |
 | `causes.txt` | every ranked cause; the console shows the top ten of each |
-| `logs/<suite>/<name>.log` | output of each test run; `logs/make.log` the build |
-| `obj/**/*.err` | compile and link diagnostics |
-| `bisect/steps/run.log` | output of the last bisection step |
+| `last/<mode>/logs/<suite>/<name>.log` | output of each test run; `logs/make.log` the build |
+| `last/<mode>/obj/**/*.err` | compile and link diagnostics |
 
-The exit status is 0 only when every target test (PASS in the reference, not
-deferred) passes. A run also prints what got better or worse than the baseline
-in `gaston/`; `-update-baseline` rewrites the baseline.
+The exit status is 0 only when every counted target test (PASS in the reference,
+not deferred) passes. A run also prints what got better or worse than the
+baseline in `gaston/` (`libc-test-static.txt`, `libc-test-gcc-tests.txt`,
+`libc-test-gcc-libc.txt`); `-update-baseline` rewrites it.
 
 **Pure** mode is the finish line. Tests run through a gaston-built `runtest`
 once that links and tells a passing program from a failing one; until then they
 run directly, with the same timeout and the 100 KiB stack limit. The first line
 of `causes.txt` says which.
 
-**Hybrid** mode isolates compiler bugs while the library is incomplete. gaston
-compiles tests and library; every musl object it cannot compile, and every
-assembly-source object, comes from the reference build; GNU ld links, with
-`cmd/libctest/shim/` standing in for what gaston's linker emits. Tests run
-through the reference's `runtest`.
+**Hybrid** modes check that pure mode is not gaston agreeing with itself. GNU ld
+links, and tests run through the reference's `runtest`.
 
-- gcc's `long double` is binary128 and gaston-built musl's is not. The musl
-  objects with `long double` in their source come from one compiler as a set:
-  from gcc while any of them does not compile with gaston.
-- Tests whose source or object uses `long double` are listed as unreliable and
-  are not counted as matching.
+- `gcc-tests`: the reference's `musl-gcc` compiles the tests with libc-test's own
+  command lines; they link with gaston's `libmusl.a` and `crt1.o`, and with the
+  routines gaston's linker emits, exported as relocatable objects by the root
+  package's `TestExportMuslPrims`. The `api/` header checks of this mode involve
+  no gaston code. gcc's `long double` also leaves the tables of most `math/*l` tests
+  empty: those tests run and check nothing, and `causes.txt` counts them.
+- `gcc-libc`: gaston compiles the tests; they link with the reference's `libc.a`
+  and startup files.
 
-**Bisect** replaces gaston objects (musl, `common/` helpers, the test's own)
-with the reference's until the test passes, and prints a minimal such set.
+gcc's `long double` is binary128 and gaston-built musl's is double. A test that
+passes one to or from the library (a function declared with `long double`, or a
+format with an `L` conversion, found in the gcc objects of the reference, in the
+`common/` helpers as far as the test reaches them) is run but **not counted**,
+and `causes.txt` lists it with what crosses.
+
+**Check** (`-check`, `-check-tests`) starts from tests built wholly by gaston,
+linked by GNU ld, and replaces one object that the link took in (of the library,
+a `common/` helper or the test) by gcc's at a time. The test must keep passing.
+The library objects with `long double` in their source pass it to each other and
+are replaced as one set. The result is `build/libctest/check/check.txt`.
+
+**Bisect** replaces the same objects with the reference's until the test passes,
+and prints a minimal such set.
 
 ## libc-test layout
 

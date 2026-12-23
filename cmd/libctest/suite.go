@@ -15,21 +15,22 @@ import (
 
 // The libc-test build, driven as third-party/musl/reference.sh drives it.
 
-// layout names the directories of one mode's run.
+// layout names the directories of one run.
 type layout struct {
 	root string // absolute path of the repository
-	work string // build/libctest/<mode>
+	work string // this run's own, build/libctest/<mode>/run.*
+	musl string // this run's copy of muslbuild's outputs
 	src  string // copy of libc-test at the pinned commit
 	b    string // libc-test's build directory
 	logs string
 	ref  string // build/musl-ref, the gcc reference
 }
 
-func newLayout(root, mode string) layout {
-	work := filepath.Join(root, "build", "libctest", mode)
+func newLayout(root, work string) layout {
 	return layout{
 		root: root,
 		work: work,
+		musl: filepath.Join(work, "musl"),
 		src:  filepath.Join(work, "libc-test"),
 		b:    filepath.Join(work, "obj"),
 		logs: filepath.Join(work, "logs"),
@@ -53,11 +54,11 @@ func (l layout) name(obj string) string {
 	return strings.TrimSuffix(filepath.ToSlash(rel), ".o")
 }
 
+// refLib is a file of the reference's installed library directory.
+func (l layout) refLib(name string) string { return filepath.Join(l.ref, "sysroot", "lib", name) }
+
 // prepare creates a clean copy of libc-test from its committed tree.
 func (l layout) prepare() error {
-	if err := os.RemoveAll(l.work); err != nil {
-		return err
-	}
 	for _, d := range []string{l.src, l.b, l.logs, filepath.Join(l.work, "run")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
@@ -196,6 +197,15 @@ func (m *maker) build(tests []test) error {
 	}
 	if err := m.make(filepath.Join(m.l.b, "common", "libtest.a")); err != nil {
 		return err
+	}
+	// The api/ checks test nothing under an empty options.h: its guards are
+	// all false.
+	options := filepath.Join(m.l.b, "common", "options.h")
+	if err := m.make(options); err != nil {
+		return err
+	}
+	if info, err := os.Stat(options); err != nil || info.Size() == 0 {
+		return fmt.Errorf("the build of %s wrote nothing, see %s", options, filepath.Join(m.l.logs, "make.log"))
 	}
 	if len(targets) > 0 {
 		if err := m.make(targets...); err != nil {

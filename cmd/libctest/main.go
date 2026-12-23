@@ -5,12 +5,17 @@
 // third-party/musl/reference.sh:
 //
 //	go run ./cmd/libctest                        # pure: gaston compiles and links
-//	go run ./cmd/libctest -mode hybrid           # gaps filled from gcc, GNU ld links
+//	go run ./cmd/libctest -mode hybrid           # both cross-checks, GNU ld links
+//	go run ./cmd/libctest -mode gcc-tests        # gcc's tests on gaston's library
+//	go run ./cmd/libctest -mode gcc-libc         # gaston's tests on gcc's library
+//	go run ./cmd/libctest -check                 # one gcc object never breaks a test
 //	go run ./cmd/libctest -bisect functional/x   # which gaston objects break x
 //
-// It rebuilds gaston and libmusl.a first (-no-build keeps them). Everything it
-// writes is under build/libctest/pure/, hybrid/ or bisect/. The exit status is 0 only when every
-// target test passes; 2 means the harness itself could not run.
+// It rebuilds gaston and libmusl.a first (-no-build keeps them). Every run
+// works in a directory of its own, build/libctest/<what>/run.*, and publishes
+// its result files to build/libctest/<what>/. The exit status is 0 only when
+// every target test that is counted passes (with -check, when no replacement
+// breaks a test); 2 means the harness itself could not run.
 package main
 
 import (
@@ -30,13 +35,14 @@ import (
 	"time"
 
 	"gaston/internal/muslsrc"
+	"gaston/internal/rundir"
 )
 
 type options struct {
-	root, mode, bisect string
-	jobs               int
-	timeout            time.Duration
-	noBuild, update    bool
+	root, mode, bisect, checkTests string
+	jobs                           int
+	timeout                        time.Duration
+	noBuild, update, check         bool
 }
 
 func main() {
@@ -48,11 +54,13 @@ func main() {
 	}
 	var o options
 	flag.StringVar(&o.root, "root", ".", "repository `directory`")
-	flag.StringVar(&o.mode, "mode", "pure", "pure or hybrid")
-	flag.StringVar(&o.bisect, "bisect", "", "find the gaston objects that break this `test` in hybrid mode")
+	flag.StringVar(&o.mode, "mode", modePure, "pure, gcc-tests, gcc-libc, or hybrid for the last two")
+	flag.StringVar(&o.bisect, "bisect", "", "find the gaston objects of the library and of this `test` that break it")
 	flag.IntVar(&o.jobs, "j", 0, "parallel builds and tests (default: the CPU count, a quarter of it on a loaded host)")
 	flag.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit for one test")
 	flag.BoolVar(&o.noBuild, "no-build", false, "use build/gaston and build/libmusl.a as they are")
+	flag.BoolVar(&o.check, "check", false, "replace one gaston object at a time by gcc's in passing tests")
+	flag.StringVar(&o.checkTests, "check-tests", strings.Join(checkDefault, " "), "the `tests` of -check")
 	flag.BoolVar(&o.update, "update-baseline", false, "rewrite the tracked baseline in third-party/musl/gaston/")
 	flag.Parse()
 	if o.bisect != "" {
@@ -91,33 +99,94 @@ func defaultJobs(loadavg string, cpus int) int {
 }
 
 // session is the state one invocation builds up.
-type session struct {
-	o    options
-	l    layout
-	tree *muslTree
-	m    *maker
-	hy   *hybrid // hybrid mode only
+// workspace is one run of the harness: its directory and what was built in it.
+type workspace struct {
+	o        options
+	root     string
+	base     string // build/libctest/<what>
+	dir      string // base/run.*, held until the process ends
+	musl     string // muslbuild's outputs for this run
+	gaston   string
+	held     *os.File
+	compiled string // how much of musl compiled
 }
 
-func newSession(o options) (*session, error) {
+// publishedOutputs are muslbuild's, kept in build/ for other tools.
+func publishedOutputs(musl string) ([]string, error) {
+	crt, err := filepath.Glob(filepath.Join(musl, "*crt*.o"))
+	if err != nil {
+		return nil, err
+	}
+	names := []string{"musl-obj", "libmusl.a", "musl-report.txt"}
+	for _, f := range crt {
+		names = append(names, filepath.Base(f))
+	}
+	return names, nil
+}
+
+// copyEntry copies from/name, a file or a directory, into the directory to.
+func copyEntry(from, to, name string) error {
+	if out, err := exec.Command("cp", "-a", filepath.Join(from, name), filepath.Join(to, name)).CombinedOutput(); err != nil {
+		return fmt.Errorf("cp %s: %v: %s", name, err, out)
+	}
+	return nil
+}
+
+// publishBuild copies what this run built to build/.
+func (w *workspace) publishBuild() error {
+	build := filepath.Join(w.root, "build")
+	names, err := publishedOutputs(w.musl)
+	if err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(build, "libctest.run.")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if err := copyEntry(filepath.Dir(w.gaston), stage, "gaston"); err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := copyEntry(w.musl, stage, name); err != nil {
+			return err
+		}
+	}
+	return rundir.Exclusive(build, func() error {
+		for _, name := range append(names, "gaston") {
+			if err := rundir.PublishEntry(stage, build, name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// reuseBuild copies build/ into the run's directory, for -no-build.
+func (w *workspace) reuseBuild() error {
+	build := filepath.Join(w.root, "build")
+	return rundir.Exclusive(build, func() error {
+		names, err := publishedOutputs(build)
+		if err != nil {
+			return err
+		}
+		if err := copyEntry(build, filepath.Dir(w.gaston), "gaston"); err != nil {
+			return err
+		}
+		for _, name := range names {
+			if err := copyEntry(build, w.musl, name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func newWorkspace(o options, what string) (*workspace, error) {
 	root, err := filepath.Abs(o.root)
 	if err != nil {
 		return nil, err
 	}
-	if o.mode != "pure" && o.mode != "hybrid" {
-		return nil, fmt.Errorf("unknown mode %q", o.mode)
-	}
-	if o.jobs <= 0 {
-		load, _ := os.ReadFile("/proc/loadavg")
-		o.jobs = defaultJobs(string(load), runtime.NumCPU())
-	}
-	// Bisection has its own directory, so that the results of the run it
-	// explains stay.
-	dir := o.mode
-	if o.bisect != "" {
-		dir = "bisect"
-	}
-	s := &session{o: o, l: newLayout(root, dir)}
 	for _, need := range []struct{ path, script string }{
 		{"musl", "fetch.sh"}, {"libc-test", "fetch.sh"}, {"build/musl-ref/tests/common", "reference.sh"},
 	} {
@@ -125,20 +194,53 @@ func newSession(o options) (*session, error) {
 			return nil, fmt.Errorf("%s is missing: run third-party/musl/%s", need.path, need.script)
 		}
 	}
-	gaston := filepath.Join(root, "build", "gaston")
-	if !o.noBuild {
-		for _, args := range [][]string{
-			{"build", "-o", gaston, "."},
-			{"run", "./cmd/muslbuild", "-gaston", gaston, "-j", strconv.Itoa(o.jobs)},
-		} {
-			cmd := exec.Command("go", args...)
-			cmd.Dir = root
-			if out, err := cmd.CombinedOutput(); err != nil {
-				return nil, fmt.Errorf("go %s: %v\n%s", strings.Join(args, " "), err, out)
-			}
+	w := &workspace{o: o, root: root, base: filepath.Join(root, "build", "libctest", what)}
+	if err := os.MkdirAll(w.base, 0o755); err != nil {
+		return nil, err
+	}
+	if w.dir, w.held, err = rundir.New(w.base, false); err != nil {
+		return nil, err
+	}
+	w.musl = filepath.Join(w.dir, "musl")
+	w.gaston = filepath.Join(w.dir, "bin", "gaston")
+	for _, d := range []string{w.musl, filepath.Dir(w.gaston)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return nil, err
 		}
 	}
-	if err := s.l.prepare(); err != nil {
+	if o.noBuild {
+		return w, w.reuseBuild()
+	}
+	for _, args := range [][]string{
+		{"build", "-o", w.gaston, "."},
+		{"run", "./cmd/muslbuild", "-gaston", w.gaston, "-out", w.musl, "-j", strconv.Itoa(o.jobs)},
+	} {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	return w, w.publishBuild()
+}
+
+// session is one mode's build of libc-test in a workspace.
+type session struct {
+	*workspace
+	mode string
+	l    layout
+	tree *muslTree
+	m    *maker
+	hy   *hybrid // nil in pure mode, unless a hybrid link is wanted
+}
+
+// newSession prepares to build libc-test as mode says. With units, the hybrid
+// units are wanted even though the build is a pure one.
+func (w *workspace) newSession(mode, sub string, units bool) (*session, error) {
+	s := &session{workspace: w, mode: mode, l: newLayout(w.root, filepath.Join(w.dir, sub))}
+	s.l.musl = w.musl
+	err := s.l.prepare()
+	if err != nil {
 		return nil, err
 	}
 	if s.tree, err = loadMuslTree(s.l); err != nil {
@@ -149,49 +251,112 @@ func newSession(o options) (*session, error) {
 		return nil, err
 	}
 	cc := ccConfig{
-		Gaston:  gaston,
+		Gaston:  w.gaston,
 		Timeout: time.Minute,
-		CRT1:    filepath.Join(root, "build", "crt1.o"),
-		Libmusl: filepath.Join(root, "build", "libmusl.a"),
-		Flags: muslsrc.UserFlags(filepath.Join(root, "musl"),
-			filepath.Join(root, "third-party", "musl", "overlay")),
+		CRT1:    filepath.Join(w.musl, "crt1.o"),
+		Libmusl: filepath.Join(w.musl, "libmusl.a"),
+		Flags: muslsrc.UserFlags(filepath.Join(w.root, "musl"),
+			filepath.Join(w.root, "third-party", "musl", "overlay")),
 	}
-	if o.mode == "hybrid" {
+	if units || mode != modePure {
 		if s.hy, err = newHybrid(s.l, s.tree); err != nil {
 			return nil, err
 		}
-		if cc.GNU, err = s.hy.link(filepath.Join(s.l.work, "shim"), nil); err != nil {
+	}
+	switch mode {
+	case modeGCCTests:
+		cc.ReferenceCC = filepath.Join(s.l.ref, "sysroot", "bin", "musl-gcc")
+		if !exists(cc.ReferenceCC) {
+			return nil, fmt.Errorf("%s is missing: run third-party/musl/reference.sh", cc.ReferenceCC)
+		}
+		cc.GNU = s.hy.gastonLibc()
+	case modeGCCLibc:
+		if cc.GNU, err = referenceLibc(s.l); err != nil {
 			return nil, err
 		}
 	}
-	s.m = &maker{l: s.l, self: self, cc: cc, jobs: o.jobs}
+	s.m = &maker{l: s.l, self: self, cc: cc, jobs: w.o.jobs}
 	return s, nil
 }
 
 func run(o options, stdout io.Writer) (bool, error) {
-	s, err := newSession(o)
+	if o.jobs <= 0 {
+		load, _ := os.ReadFile("/proc/loadavg")
+		o.jobs = defaultJobs(string(load), runtime.NumCPU())
+	}
+	var modes []string
+	switch o.mode {
+	case modePure, modeGCCTests, modeGCCLibc:
+		modes = []string{o.mode}
+	case "hybrid":
+		modes = []string{modeGCCTests, modeGCCLibc}
+	default:
+		return false, fmt.Errorf("unknown mode %q", o.mode)
+	}
+	what := o.mode
+	switch {
+	case o.bisect != "":
+		what = "bisect"
+	case o.check:
+		what = "check"
+	}
+	w, err := newWorkspace(o, what)
 	if err != nil {
 		return false, err
 	}
-	tests, err := s.m.tests()
-	if err != nil {
-		return false, err
+	defer w.held.Close()
+	ok := true
+	if o.bisect != "" || o.check {
+		// Both start from gaston's tests linked with gaston's library.
+		s, err := w.newSession(modePure, "pure", true)
+		if err != nil {
+			return false, err
+		}
+		tests, err := s.m.tests()
+		if err != nil {
+			return false, err
+		}
+		if o.bisect != "" {
+			ok, err = s.bisect(stdout, tests, o.bisect)
+		} else {
+			ok, err = s.check(stdout, tests, strings.Fields(o.checkTests))
+		}
+		if err != nil {
+			return false, err
+		}
+	} else {
+		for _, mode := range modes {
+			s, err := w.newSession(mode, mode, false)
+			if err != nil {
+				return false, err
+			}
+			tests, err := s.m.tests()
+			if err != nil {
+				return false, err
+			}
+			matched, err := s.full(stdout, tests)
+			if err != nil {
+				return false, err
+			}
+			ok = ok && matched
+		}
 	}
-	if o.bisect != "" {
-		return s.bisect(stdout, tests, o.bisect)
-	}
-	return s.full(stdout, tests)
+	return ok, rundir.Publish(w.base, w.dir)
+}
+
+// referenceRunner is for hybrid links: the runner should not be under test
+// while compiler bugs are being isolated.
+func (s *session) referenceRunner() *runner {
+	return &runner{timeout: s.o.timeout, scratch: filepath.Join(s.l.work, "run"),
+		runtest: filepath.Join(s.l.ref, "tests", "common", "runtest-static.exe")}
 }
 
 // runner chooses how programs are run, and says which way in words.
 func (s *session) runner() (*runner, string, error) {
-	r := &runner{timeout: s.o.timeout, scratch: filepath.Join(s.l.work, "run")}
-	if s.o.mode == "hybrid" {
-		// The runner should not be under test while compiler bugs are
-		// being isolated.
-		r.runtest = filepath.Join(s.l.ref, "tests", "common", "runtest-static.exe")
-		return r, "the reference's gcc-built runtest", nil
+	if s.mode != modePure {
+		return s.referenceRunner(), "the reference's gcc-built runtest", nil
 	}
+	r := &runner{timeout: s.o.timeout, scratch: filepath.Join(s.l.work, "run")}
 	direct := fmt.Sprintf("direct, %s timeout and %d KiB stack limit (gaston-built runtest: ", s.o.timeout, stackKiB)
 	runtest := s.l.exe("common/runtest")
 	if err := s.m.make(runtest); err != nil {
@@ -286,18 +451,25 @@ func (s *session) full(stdout io.Writer, tests []test) (bool, error) {
 			failed++
 		}
 	}
+	if s.mode != modePure {
+		if err := s.findCrossings(results); err != nil {
+			return false, err
+		}
+	}
 	rep := &report{
-		mode: s.o.mode, runner: how, results: results, target: targetSet(reference, deferred),
+		mode: s.mode, runner: how, results: results, target: targetSet(reference, deferred),
 		musl:       fmt.Sprintf("%d of %d files compile", ok, ok+failed),
 		measuredOn: measuredOn(s.l.root),
 		why:        s.tree.whyMissing,
 	}
-	if s.hy != nil {
-		mainObj := s.l.object("api/main")
-		if rep.ldDiagnostics, err = s.hy.wholeLink(filepath.Join(s.l.work, "shim"), mainObj); err != nil {
+	if s.mode == modeGCCTests {
+		dir := filepath.Join(s.l.work, "whole")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return false, err
 		}
-		rep.ldMissing, rep.ldFromGCC = s.hy.ldMissing, s.hy.longDoubleFromGCC()
+		if rep.ldDiagnostics, err = s.hy.wholeLink(dir, s.l.object("api/main")); err != nil {
+			return false, err
+		}
 	}
 
 	var full, console bytes.Buffer
@@ -309,21 +481,30 @@ func (s *session) full(stdout io.Writer, tests []test) (bool, error) {
 	rep.hybridNotes(&console, 10)
 
 	resultText := formatResults(statuses)
-	for name, data := range map[string][]byte{"libc-test-static.txt": resultText, "causes.txt": full.Bytes()} {
-		if err := os.WriteFile(filepath.Join(s.l.work, name), data, 0o644); err != nil {
+	suffix := ""
+	if s.mode != modePure {
+		suffix = "-" + s.mode
+	}
+	published := filepath.Join(s.root, "build", "libctest", s.mode)
+	if err := os.MkdirAll(published, 0o755); err != nil {
+		return false, err
+	}
+	resultFile, causesFile := filepath.Join(published, "libc-test-static.txt"), filepath.Join(published, "causes.txt")
+	for path, data := range map[string][]byte{resultFile: resultText, causesFile: full.Bytes()} {
+		if err := rundir.ReplaceFile(path, data); err != nil {
 			return false, err
 		}
 	}
 	stdout.Write(console.Bytes())
 	fmt.Fprintf(stdout, "\nresults: %s\ncauses:  %s\nlogs:    %s (test output), %s/*/*.err (diagnostics)\n",
-		filepath.Join(s.l.work, "libc-test-static.txt"), filepath.Join(s.l.work, "causes.txt"), s.l.logs, s.l.b)
+		resultFile, causesFile, s.l.logs, s.l.b)
 
-	suffix := ""
-	if s.o.mode == "hybrid" {
-		suffix = "-hybrid"
+	name := "libc-test-static.txt"
+	if s.mode != modePure {
+		name = "libc-test" + suffix + ".txt"
 	}
-	tracked := filepath.Join(s.l.root, "third-party", "musl", "gaston")
-	baseline := filepath.Join(tracked, "libc-test-static"+suffix+".txt")
+	tracked := filepath.Join(s.root, "third-party", "musl", "gaston")
+	baseline := filepath.Join(tracked, name)
 	if old, err := readResults(baseline); err == nil {
 		fmt.Fprintln(stdout)
 		diffResults(old, statuses).write(stdout)
@@ -334,14 +515,41 @@ func (s *session) full(stdout io.Writer, tests []test) (bool, error) {
 		if err := os.MkdirAll(tracked, 0o755); err != nil {
 			return false, err
 		}
-		if err := os.WriteFile(baseline, resultText, 0o644); err != nil {
+		if err := rundir.ReplaceFile(baseline, resultText); err != nil {
 			return false, err
 		}
-		if err := os.WriteFile(filepath.Join(tracked, "causes"+suffix+".txt"), full.Bytes(), 0o644); err != nil {
+		if err := rundir.ReplaceFile(filepath.Join(tracked, "causes"+suffix+".txt"), full.Bytes()); err != nil {
 			return false, err
 		}
 	}
-	return matched == len(rep.target), nil
+	return matched+rep.crossingTarget() == len(rep.target), nil
+}
+
+// findCrossings marks the tests that pass a long double to or from the library.
+func (s *session) findCrossings(results []testResult) error {
+	library, err := longDoubleFuncs(filepath.Join(s.l.ref, "sysroot", "include"))
+	if err != nil {
+		return err
+	}
+	for i := range results {
+		if results[i].compileOnly {
+			continue
+		}
+		// What crosses is what the compiler of this mode's tests passes.
+		object := s.l.object
+		if s.mode == modeGCCTests {
+			object = s.l.referenceObject
+			src, err := os.ReadFile(filepath.Join(s.l.src, "src", results[i].name+".c"))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			results[i].vacuous = emptyUnderBinary128(src)
+		}
+		if results[i].crossing, err = testCrossings(s.l, results[i].name, library, object); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // measuredOn names the commit of master that the working tree builds on.
@@ -388,13 +596,6 @@ func (s *session) evaluate(r *runner, tests []test) ([]testResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	var funcs []string
-	if s.hy != nil {
-		if funcs, err = longDoubleFuncs(filepath.Join(s.l.root, "musl", "include")); err != nil {
-			return nil, err
-		}
-	}
-
 	results := make([]testResult, len(tests))
 	errs := make([]error, len(tests))
 	next := make(chan int)
@@ -405,10 +606,6 @@ func (s *session) evaluate(r *runner, tests []test) ([]testResult, error) {
 			defer wg.Done()
 			for i := range next {
 				results[i], errs[i] = s.one(r, tests[i], helperSymbols)
-				if s.hy != nil && !tests[i].compileOnly {
-					src, _ := os.ReadFile(filepath.Join(s.l.src, "src", tests[i].name+".c"))
-					results[i].unreliable = usesLongDouble(src, s.l.object(tests[i].name), funcs)
-				}
 			}
 		}()
 	}
@@ -505,11 +702,7 @@ func (s *session) bisect(stdout io.Writer, tests []test, name string) (bool, err
 	if inputs == nil {
 		return false, fmt.Errorf("no link of %s was attempted, see %s", name, filepath.Join(s.l.logs, "make.log"))
 	}
-	r, _, err := s.runner()
-	if err != nil {
-		return false, err
-	}
-	b, err := s.newBisection(r, inputs)
+	b, err := s.newBisection(s.referenceRunner(), inputs, "steps")
 	if err != nil {
 		return false, err
 	}
@@ -517,23 +710,15 @@ func (s *session) bisect(stdout io.Writer, tests []test, name string) (bool, err
 	for _, u := range b.fixed {
 		fmt.Fprintf(stdout, "  always from gcc: %s (gaston does not compile it)\n", u)
 	}
-	funcs, err := longDoubleFuncs(filepath.Join(s.l.root, "musl", "include"))
-	if err != nil {
-		return false, err
-	}
-	src, _ := os.ReadFile(filepath.Join(s.l.src, "src", name+".c"))
-	if why := usesLongDouble(src, s.l.object(name), funcs); why != "" {
-		fmt.Fprintf(stdout, "  warning: unreliable, long double (%s)\n", why)
-	}
 	culprits, err := minimalFix(b.units, b.passes)
 	fmt.Fprintf(stdout, "%d links and runs\n", b.runs)
 	switch {
 	case errors.Is(err, errPasses):
-		fmt.Fprintf(stdout, "%s passes in hybrid mode with every available gaston object\n", name)
+		fmt.Fprintf(stdout, "%s passes with every available gaston object\n", name)
 		return true, nil
 	case errors.Is(err, errNotFixed):
 		fmt.Fprintf(stdout, "%s fails even with every object taken from gcc: the cause is outside what can be replaced "+
-			"(GNU ld with gaston objects that have no gcc counterpart, the shims, or the runner); see %s\n",
+			"(GNU ld with gaston objects that have no gcc counterpart, or the runner); see %s\n",
 			name, filepath.Join(b.dir, "run.log"))
 		return false, nil
 	case err != nil:
