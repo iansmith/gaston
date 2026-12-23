@@ -621,57 +621,10 @@ scan:
 		var val int
 		if l.src[l.pos] == '\\' {
 			l.pos++
-			if l.pos >= len(l.src) {
-				l.Error("unterminated escape in char literal")
+			var ok bool
+			if val, ok = l.scanEscape(); !ok {
 				return 0
 			}
-			switch l.src[l.pos] {
-			case 'n':
-				val = '\n'
-			case 't':
-				val = '\t'
-			case 'r':
-				val = '\r'
-			case 'a':
-				val = '\a'
-			case 'b':
-				val = '\b'
-			case 'f':
-				val = '\f'
-			case 'v':
-				val = '\v'
-			case '\\':
-				val = '\\'
-			case '\'':
-				val = '\''
-			case '"':
-				val = '"'
-			case '?':
-				val = '?'
-			case 'x', 'X':
-				// Hex escape: \xNN
-				l.pos++
-				hex := 0
-				for l.pos < len(l.src) && isHexDigit(l.src[l.pos]) {
-					hex = hex*16 + hexVal(l.src[l.pos])
-					l.pos++
-				}
-				val = hex
-				l.pos-- // will be incremented after switch
-			case '0', '1', '2', '3', '4', '5', '6', '7':
-				// Octal escape: \0NN or \NNN (1-3 octal digits)
-				oct := int(l.src[l.pos] - '0')
-				l.pos++
-				for count := 0; count < 2 && l.pos < len(l.src) && l.src[l.pos] >= '0' && l.src[l.pos] <= '7'; count++ {
-					oct = oct*8 + int(l.src[l.pos]-'0')
-					l.pos++
-				}
-				val = oct
-				l.pos-- // will be incremented after switch
-			default:
-				l.Error(fmt.Sprintf("unknown escape '\\%c'", l.src[l.pos]))
-			}
-			l.pos++
 		} else {
 			val = int(l.src[l.pos])
 			l.pos++
@@ -899,6 +852,11 @@ func (l *lexer) skipComment() bool {
 	}
 	l.Error("unterminated block comment")
 	return false
+}
+
+// warn reports something that does not stop the compilation.
+func (l *lexer) warn(s string) {
+	fmt.Fprintf(os.Stderr, "%s:%d: warning: %s\n", l.file, l.line, s)
 }
 
 // Error satisfies yyLexer; it is called by the parser on syntax errors.
