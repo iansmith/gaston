@@ -14,3 +14,10 @@ substitutes for the musl build lives here — never patch `musl/` in place.
   templates are empty, which `-strict-asm` accepts. The primitives they declare
   are emitted by the linker under `-musl` (muslprims.go). Put this directory
   before `musl/arch/aarch64` on the include path.
+
+The linker also emits the routines of musl's own `.s` files (setjmp, clone,
+signal return, cancellable syscalls, fenv), instruction for instruction; they
+need no header. Two `.s` files have no such routine: `ldso/aarch64/dlsym.s`
+passes the caller's address to `__dlsym` for `RTLD_NEXT`, which the static
+`__dlsym` ignores, so the generic `dlsym.c` is equivalent; `tlsdesc.s` is used
+only by the dynamic linker.

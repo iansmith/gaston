@@ -1,0 +1,152 @@
+== src/fenv/aarch64/fenv.s
+fegetround:
+	d53b4400
+	120a0400
+	d65f03c0
+__fesetround:
+	d53b4401
+	12087421
+	2a000021
+	d51b4401
+	52800000
+	d65f03c0
+fetestexcept:
+	12001000
+	d53b4421
+	0a010000
+	d65f03c0
+feclearexcept:
+	12001000
+	d53b4421
+	0a200021
+	d51b4421
+	52800000
+	d65f03c0
+feraiseexcept:
+	12001000
+	d53b4421
+	2a000021
+	d51b4421
+	52800000
+	d65f03c0
+fegetenv:
+	d53b4401
+	d53b4422
+	29000801
+	52800000
+	d65f03c0
+fesetenv:
+	d2800001
+	d2800002
+	b100041f
+	54000040
+	29400801
+	d51b4401
+	d51b4422
+	52800000
+	d65f03c0
+== src/process/aarch64/vfork.s
+vfork:
+	d2801b88
+	d2882220
+	d2800001
+	d4000001
+	14000000 __syscall_ret
+== src/setjmp/aarch64/longjmp.s
+_longjmp:
+longjmp:
+	a9405013
+	a9415815
+	a9426017
+	a9436819
+	a944701b
+	a945781d
+	f9403402
+	9100005f
+	6d472408
+	6d482c0a
+	6d49340c
+	6d4a3c0e
+	7100003f
+	1a9f1420
+	d61f03c0
+== src/setjmp/aarch64/setjmp.s
+__setjmp:
+_setjmp:
+setjmp:
+	a9005013
+	a9015815
+	a9026017
+	a9036819
+	a904701b
+	a905781d
+	910003e2
+	f9003402
+	6d072408
+	6d082c0a
+	6d09340c
+	6d0a3c0e
+	d2800000
+	d65f03c0
+== src/signal/aarch64/restore.s
+__restore:
+__restore_rt:
+	d2801168
+	d4000001
+== src/signal/aarch64/sigsetjmp.s
+__sigsetjmp:
+sigsetjmp:
+	b4000001 setjmp
+	f900581e
+	f9006013
+	aa0003f3
+	94000000 setjmp
+	2a0003e1
+	aa1303e0
+	f940581e
+	f9406013
+	14000000 __sigsetjmp_tail
+== src/thread/aarch64/__set_thread_area.s
+__set_thread_area:
+	d51bd040
+	52800000
+	d65f03c0
+== src/thread/aarch64/__unmapself.s
+__unmapself:
+	d2801ae8
+	d4000001
+	d2800ba8
+	d4000001
+== src/thread/aarch64/clone.s
+__clone:
+	927cec21
+	a9bf0c20
+	2a0203e0
+	aa0403e2
+	aa0503e3
+	aa0603e4
+	d2801b88
+	d4000001
+	b4000040
+	d65f03c0
+	a8c103e1
+	d63f0020
+	d2800ba8
+	d4000001
+== src/thread/aarch64/syscall_cp.s
+__cp_begin:
+__syscall_cp_asm:
+	b9400000
+	35000000 __cp_cancel
+	aa0103e8
+	aa0203e0
+	aa0303e1
+	aa0403e2
+	aa0503e3
+	aa0603e4
+	aa0703e5
+	d4000001
+__cp_end:
+	d65f03c0
+__cp_cancel:
+	14000000 __cancel
