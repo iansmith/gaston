@@ -214,11 +214,41 @@ func build(cfg config) (*summary, error) {
 	if len(members) == 0 {
 		return nil, fmt.Errorf("no object to archive (see %s)", sum.report)
 	}
+	members, err = uniqueNames(members, filepath.Join(cfg.out, "musl-members"))
+	if err != nil {
+		return nil, fmt.Errorf("archive members: %v", err)
+	}
 	args := append([]string{"-ar", "-o", archive}, members...)
 	if out, err := exec.Command(cfg.gaston, args...).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("archive: %v: %s", err, out)
 	}
 	return sum, nil
+}
+
+// uniqueNames makes the objects' base names, which become the member names of
+// the archive, differ. musl has src/malloc/free.c and
+// src/malloc/mallocng/free.c: every object whose base name is not the only one
+// is copied into dir under its directory's name and its own, mallocng_free.o.
+func uniqueNames(objects []string, dir string) ([]string, error) {
+	count := map[string]int{}
+	for _, o := range objects {
+		count[filepath.Base(o)]++
+	}
+	out := make([]string, len(objects))
+	for i, o := range objects {
+		out[i] = o
+		if count[filepath.Base(o)] == 1 {
+			continue
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, err
+		}
+		out[i] = filepath.Join(dir, filepath.Base(filepath.Dir(o))+"_"+filepath.Base(o))
+		if err := copyFile(out[i], o); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // compileAll compiles the Build files, cfg.jobs at a time, and returns one

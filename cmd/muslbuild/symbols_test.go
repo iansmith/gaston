@@ -81,3 +81,66 @@ __attribute__((weak)) int stand_in(void) { return 0; }
 		}
 	}
 }
+
+// TestRepeatedMemberNames: objects of one base name go into the archive under
+// names of their own, and an archive that repeats a member name is a finding.
+func TestRepeatedMemberNames(t *testing.T) {
+	dir := t.TempDir()
+	run := func(name string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+	}
+	file := func(name, body string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	gaston, archive := filepath.Join(dir, "gaston"), filepath.Join(dir, "lib.a")
+	run("go", "build", "-o", gaston, "gaston")
+	// Both names are longer than an ar header holds.
+	var objs []string
+	for _, sub := range []string{"malloc", "mallocng"} {
+		src := file(sub+"/a_long_object_name.c", "int in_"+sub+"(void) { return 0; }\n")
+		obj := strings.TrimSuffix(src, ".c") + ".o"
+		run(gaston, "-c", "-o", obj, src)
+		objs = append(objs, obj)
+	}
+	file("libc-symbols.txt", "in_malloc T\nin_mallocng T\n")
+	file("libc-object-sizes.txt", "")
+	check := func(members []string) string {
+		t.Helper()
+		run(gaston, append([]string{"-ar", "-o", archive}, members...)...)
+		var out strings.Builder
+		if _, err := checkSymbols(&out, archive, dir, file("rules.txt", "")); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+
+	want := "  FINDING: 2 members named a_long_object_name.o\n"
+	if got := check(objs); !strings.HasSuffix(got, "1 finding(s)\n"+want) {
+		t.Errorf("same names: got\n%s", got)
+	}
+	named, err := uniqueNames(objs, filepath.Join(dir, "members"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bases []string
+	for _, p := range named {
+		bases = append(bases, filepath.Base(p))
+	}
+	if got := strings.Join(bases, " "); got != "malloc_a_long_object_name.o mallocng_a_long_object_name.o" {
+		t.Errorf("member names %q", got)
+	}
+	if got := check(named); !strings.HasSuffix(got, "0 finding(s)\n") {
+		t.Errorf("unique names: got\n%s", got)
+	}
+}
