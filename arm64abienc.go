@@ -14,3 +14,8 @@ const (
 func encADDext(rd, rn, rm int) uint32 {
 	return 0x8B200000 | uint32(rm)<<16 | 3<<13 | uint32(rn)<<5 | uint32(rd)
 }
+
+// encUXTW encodes MOV Wd, Wn, which clears the upper 32 bits of Xd.
+func encUXTW(rd, rn int) uint32 {
+	return 0x2A0003E0 | uint32(rn)<<16 | uint32(rd)
+}

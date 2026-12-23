@@ -45,6 +45,7 @@ type paramArg struct {
 	addr      IRAddr
 	isFP      bool   // true → FP argument (goes to F0–F7); false → integer (goes to R0–R7)
 	isStruct  bool   // true → struct-by-value argument
+	typ       TypeKind // type the argument is passed as (ELF backend)
 	structTag string // non-empty when isStruct: struct type name for size dispatch
 }
 

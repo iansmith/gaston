@@ -20,17 +20,17 @@ type abiCC struct {
 }
 
 func abiGaston() abiCC {
-	return abiCC{"gaston", func(src, obj string) error { return compileObjPath(src, obj, nil) }}
+	return abiCC{"gaston", func(src, obj string) error { return compileObjPath(src, obj, nil, "GASTON") }}
 }
 
 // abiGcc compiles with gcc. gaston's linker applies only ABS64 and CALL26
 // relocations: the large code model reaches data through absolute literal
-// pools instead of ADRP, and without sibling-call optimisation every call is
+// pools, loaded PC-relative, instead of ADRP, and without sibling-call optimisation every call is
 // a BL.
 func abiGcc(opt string) abiCC {
 	return abiCC{"gcc" + opt, func(src, obj string) error {
 		out, err := exec.Command("gcc", "-c", opt, "-w", "-ffreestanding", "-fno-builtin",
-			"-fno-pic", "-mcmodel=large", "-fno-optimize-sibling-calls",
+			"-fno-pic", "-mcmodel=large", "-mpc-relative-literal-loads", "-fno-optimize-sibling-calls",
 			"-fno-stack-protector", "-fno-asynchronous-unwind-tables",
 			"-o", obj, src).CombinedOutput()
 		if err != nil {
@@ -55,7 +55,10 @@ func requireInterop(t *testing.T) {
 // output helpers and returns the program's stdout.
 func runABI(t *testing.T, srcs []string, ccs []abiCC) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp(testTmp, "abi-")
+	if err != nil {
+		t.Fatal(err)
+	}
 	io := filepath.Join(dir, "io.o")
 	if err := compileObjPath("testdata/abi/io.c", io, nil); err != nil {
 		t.Fatalf("compile io.c: %v", err)
@@ -92,5 +95,33 @@ func TestABISingle(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestABIInterop runs testdata/abi/<name>_caller.c against <name>_callee.c for
+// every pair of compilers. want was checked against gcc on both sides, which
+// is one of the pairs.
+func TestABIInterop(t *testing.T) {
+	requireInterop(t)
+	ccs := []abiCC{abiGaston(), abiGcc("-O0"), abiGcc("-O2")}
+	for _, name := range []string{
+		"scalar",
+		"unspec",
+		"wide",
+	} {
+		want, err := os.ReadFile("testdata/abi/" + name + ".want")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, caller := range ccs {
+			for _, callee := range ccs {
+				t.Run(name+"/"+caller.name+"_calls_"+callee.name, func(t *testing.T) {
+					got := runABI(t, []string{name + "_caller.c", name + "_callee.c"}, []abiCC{caller, callee})
+					if got != string(want) {
+						t.Errorf("got\n%s\nwant\n%s", got, want)
+					}
+				})
+			}
+		}
 	}
 }

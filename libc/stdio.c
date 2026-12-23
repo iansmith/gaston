@@ -12,9 +12,9 @@
 extern long read(int fd, void *buf, long count);
 extern long write(int fd, void *buf, long count);
 
-/* ---- output(int) ---- print integer followed by newline to stdout ------- */
+/* ---- output(long) --- print integer followed by newline to stdout ------- */
 
-void output(int x) {
+void output(long x) {
     char buf[24];
     char *p;
     int neg;

@@ -83,7 +83,7 @@ func newSymTable() *symTable {
 	// Standard C library functions — provided by libgastonc.a at link time.
 	st.funcs["input"] = &FuncSig{Name: "input", ReturnType: TypeInt, IsExtern: true}
 	st.funcs["output"] = &FuncSig{Name: "output", ReturnType: TypeVoid, IsExtern: true,
-		Params: []TypeKind{TypeInt}, ParamPointees: []*CType{nil}}
+		Params: []TypeKind{TypeLong}, ParamPointees: []*CType{nil}}
 	st.funcs["print_char"] = &FuncSig{Name: "print_char", ReturnType: TypeVoid, IsExtern: true,
 		Params: []TypeKind{TypeInt}, ParamPointees: []*CType{nil}}
 	st.funcs["print_string"] = &FuncSig{Name: "print_string", ReturnType: TypeVoid, IsExtern: true,

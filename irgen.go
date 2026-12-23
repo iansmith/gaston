@@ -143,23 +143,7 @@ func genIR(prog *Node) *IRProgram {
 	}
 	for _, decl := range prog.Children {
 		if decl.Kind == KindFunDecl {
-			g.funcNames[decl.Name] = true
-			for _, p := range decl.Children {
-				if p.Kind != KindParam {
-					// Non-extern functions carry the body (a compound-statement
-					// node) as a trailing Children entry alongside the params —
-					// skip it, or paramTypes gets a spurious extra element.
-					continue
-				}
-				if p.Name == "..." {
-					g.variadicFuncs[decl.Name] = true
-					break
-				}
-			}
-			// Track struct-returning functions (including extern) for call-site codegen.
-			if decl.Type == TypeStruct {
-				g.structRetFuncs[decl.Name] = decl.StructTag
-			}
+			g.registerFunc(decl)
 			// Function alias: record for ELF symbol emission.
 			if decl.AliasTarget != "" {
 				g.prog.Aliases = append(g.prog.Aliases, IRAlias{
@@ -400,6 +384,14 @@ func (g *irGen) genFunc(n *Node) {
 				Name: p.Name, IsStruct: true, StructTag: p.StructTag, ArrSize: sz,
 			})
 			g.locals[p.Name] = localInfo{isArray: true} // → isArrBase in buildFrame
+		} else if wide := abiTypeOf(p.Type, "", nil); wide.size == 16 {
+			// __int128 and long double params need 16 bytes of storage: declare
+			// them as the matching local; the prologue fills it.
+			isInt := !wide.fp
+			g.fn.Locals = append(g.fn.Locals, IRLocal{
+				Name: p.Name, Is128: isInt, IsArray: isInt, ArrSize: 2, IsLongDouble: !isInt, Align: 16,
+			})
+			g.locals[p.Name] = localInfo{isArray: isInt, arrSize: 2}
 		} else {
 			isArr := p.Type == TypeIntArray
 			g.locals[p.Name] = localInfo{isArray: isArr, isParam: true, arrSize: -1}
@@ -431,7 +423,7 @@ func (g *irGen) genCompound(n *Node) {
 			continue
 		}
 		if child.Kind == KindFunDecl {
-			// Local function prototype — no codegen needed.
+			g.registerFunc(child) // block-scope prototype
 			continue
 		}
 		if child.Kind == KindVarDecl && child.IsConst {
@@ -618,15 +610,7 @@ func (g *irGen) genStmt(n *Node) {
 					Src1: src, StructTag: g.fn.ReturnStructTag})
 				return
 			}
-			v := g.genExpr(n.Children[0])
-			if isFPType(g.fn.ReturnType) {
-				v = g.coerceToFP(v, n.Children[0].Type)
-			} else if isFPType(n.Children[0].Type) {
-				// Returning FP value from non-FP function: truncate to int.
-				tmp := g.newTemp()
-				g.emit(Quad{Op: IRDoubleToInt, Dst: tmp, Src1: v})
-				v = tmp
-			}
+			v := g.convertClass(g.genExpr(n.Children[0]), n.Children[0].Type, g.fn.ReturnType)
 			g.emit(Quad{Op: IRReturn, Src1: v})
 		} else {
 			g.emit(Quad{Op: IRReturn})
@@ -1778,75 +1762,117 @@ func (g *irGen) genIncDec(lval *Node, isIncrement bool, post bool) IRAddr {
 	return new_
 }
 
+// registerFunc records what call sites need to know about a declared function.
+func (g *irGen) registerFunc(decl *Node) {
+	g.funcNames[decl.Name] = true
+	for _, p := range decl.Children {
+		if p.Kind == KindParam && p.Name == "..." {
+			g.variadicFuncs[decl.Name] = true
+		}
+	}
+	// Track struct-returning functions (including extern) for call-site codegen.
+	if decl.Type == TypeStruct {
+		g.structRetFuncs[decl.Name] = decl.StructTag
+	}
+}
+
 // callArgSlot holds a fully-materialized argument ready for IRParam emission.
 // Separating materialization from emission prevents inner calls (which drain
 // pendingParams) from consuming params that belong to the outer call.
 type callArgSlot struct {
 	addr      IRAddr
-	isStruct  bool
-	isFP      bool
-	structTag string
+	typ       TypeKind // type the argument is passed as
+	structTag string   // when typ is TypeStruct
 }
 
 // collectCallArgs evaluates every argument expression (possibly triggering
 // inner calls that drain pendingParams), then returns a slice of ready slots.
 // IRParam quads must be emitted only AFTER all args are collected.
 //
-// callee is the called function's signature, or nil when unknown. When the argument
-// expression's own type is integer but the callee's declared parameter at
-// that position is floating-point, the value is promoted before being routed
-// through the FP register class (GAST-27) — mirroring what coerceToFP
-// already does for assignment/return/local-init, which this call-argument
-// path previously skipped since it only ever looked at the argument
-// expression's own type.
+// callee is the called function's signature, or nil when unknown. A declared
+// parameter's type, not the argument's, decides where the argument travels;
+// arguments beyond them get C's default promotion from float to double.
 func (g *irGen) collectCallArgs(children []*Node, isVariadic bool, callee *FuncType) []callArgSlot {
+	var params []*CType
+	if callee != nil {
+		params = callee.Params
+	}
 	slots := make([]callArgSlot, 0, len(children))
 	for i, arg := range children {
 		if arg.Type == TypeStruct {
 			srcAddr := g.materializeStructArg(arg)
-			slots = append(slots, callArgSlot{addr: srcAddr, isStruct: true, structTag: arg.StructTag})
+			slots = append(slots, callArgSlot{addr: srcAddr, typ: TypeStruct, structTag: arg.StructTag})
 			continue
 		}
 		var val IRAddr
-		if arg.Kind == KindVar && g.isArrayName(arg.Name) {
+		if arg.Kind == KindVar && g.isArrayName(arg.Name) && !is128(arg.Type) {
 			tmp := g.newTemp()
 			g.emit(Quad{Op: IRGetAddr, Dst: tmp, Src1: g.addrOf(arg.Name)})
 			val = tmp
 		} else {
 			val = g.genExpr(arg)
 		}
-		argIsFP := isFPType(arg.Type)
-		if !argIsFP && !isPtrType(arg.Type) && callee != nil && i < len(callee.Params) && isFPType(callee.Params[i].Kind) {
-			val = g.coerceToFP(val, arg.Type)
-			argIsFP = true
+		typ := arg.Type
+		if i < len(params) {
+			typ = params[i].Kind
+			val = g.convertClass(val, arg.Type, typ)
+		} else if typ == TypeFloat {
+			typ = TypeDouble
 		}
-		if argIsFP {
-			if isVariadic {
-				// At a variadic call site, pass FP args through integer registers so
-				// the callee's register-save area (X1-X7) captures the bit pattern.
-				intBits := g.newTemp()
-				g.emit(Quad{Op: IRFBitcastFI, Dst: intBits, Src1: val})
-				slots = append(slots, callArgSlot{addr: intBits})
-			} else {
-				slots = append(slots, callArgSlot{addr: val, isFP: true})
-			}
-		} else {
-			slots = append(slots, callArgSlot{addr: val})
+		if isVariadic && isFPType(typ) && i >= len(params) {
+			// Pass variadic FP args through integer registers so the callee's
+			// register-save area (X1-X7) captures the bit pattern.
+			intBits := g.newTemp()
+			g.emit(Quad{Op: IRFBitcastFI, Dst: intBits, Src1: val})
+			val, typ = intBits, TypeLong
 		}
+		slots = append(slots, callArgSlot{addr: val, typ: typ})
 	}
 	return slots
+}
+
+// is128 reports whether t is a 128-bit integer type.
+func is128(t TypeKind) bool { return t == TypeInt128 || t == TypeUint128 }
+
+// convertClass converts a scalar between register classes — integer, FP,
+// 128-bit — as needed to pass or return it as type to.
+func (g *irGen) convertClass(val IRAddr, from, to TypeKind) IRAddr {
+	switch {
+	case isFPType(to):
+		if isPtrType(from) || is128(from) {
+			return val
+		}
+		return g.coerceToFP(val, from)
+	case is128(to):
+		return g.widen128(val, from, to == TypeUint128)
+	case isFPType(from):
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRDoubleToInt, Dst: dst, Src1: val})
+		return dst
+	case is128(from):
+		dst := g.newTemp()
+		g.emit(Quad{Op: IR64From128, Dst: dst, Src1: val})
+		return dst
+	}
+	return val
+}
+
+// callResult returns fresh storage for the scalar result of a call.
+func (g *irGen) callResult(t TypeKind) IRAddr {
+	if is128(t) {
+		return g.alloc128Slot()
+	}
+	return g.newTemp()
 }
 
 // emitCallArgParams emits IRParam / IRFParam quads for the given slots.
 func (g *irGen) emitCallArgParams(slots []callArgSlot) {
 	for _, s := range slots {
-		if s.isStruct {
-			g.emit(Quad{Op: IRParam, Src1: s.addr, TypeHint: TypeStruct, StructTag: s.structTag})
-		} else if s.isFP {
-			g.emit(Quad{Op: IRFParam, Src1: s.addr})
-		} else {
-			g.emit(Quad{Op: IRParam, Src1: s.addr})
+		op := IRParam
+		if isFPType(s.typ) {
+			op = IRFParam
 		}
+		g.emit(Quad{Op: op, Src1: s.addr, TypeHint: s.typ, StructTag: s.structTag})
 	}
 }
 
@@ -1946,7 +1972,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 	// Phase 2: emit IRParams for THIS call only.
 	g.emitCallArgParams(slots)
 	nargs := IRAddr{Kind: AddrConst, IVal: len(n.Children)}
-	dst := g.newTemp()
+	dst := g.callResult(n.Type)
 	g.emit(Quad{Op: IRCall, Dst: dst, Src1: nargs, Extra: n.Name, TypeHint: n.Type})
 	return dst
 }
@@ -2276,7 +2302,7 @@ func (g *irGen) genFuncPtrCall(n *Node) IRAddr {
 	g.emitCallArgParams(slots)
 
 	nargs := IRAddr{Kind: AddrConst, IVal: len(n.Children)}
-	dst := g.newTemp()
+	dst := g.callResult(n.Type)
 	g.emit(Quad{Op: IRFuncPtrCall, Dst: dst, Src1: fpVal, Src2: nargs, TypeHint: n.Type})
 	return dst
 }
@@ -2311,7 +2337,7 @@ func (g *irGen) genIndirectCall(n *Node) IRAddr {
 	slots := g.collectCallArgs(args, n.Callee != nil && n.Callee.Variadic, n.Callee)
 	g.emitCallArgParams(slots)
 	nargs := IRAddr{Kind: AddrConst, IVal: len(args)}
-	dst := g.newTemp()
+	dst := g.callResult(n.Type)
 	g.emit(Quad{Op: IRFuncPtrCall, Dst: dst, Src1: fpVal, Src2: nargs, TypeHint: n.Type})
 	return dst
 }

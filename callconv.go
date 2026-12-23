@@ -1,0 +1,306 @@
+package main
+
+// AAPCS64 calls, prologues and returns for the ELF backend.
+//
+// Values in the frame are kept in gaston's internal form: integers narrower
+// than 64 bits extended according to their type, float as a double, long
+// double as a double in the low half of 16 bytes. The ABI form differs, so
+// every value is converted on its way in and out of argument and result
+// registers.
+
+// extend canonicalises rd after a value of type t arrived from code that, per
+// the ABI, may leave the unused high bits of the register undefined.
+func (g *elfGen) extend(rd int, t TypeKind) {
+	switch t {
+	case TypeChar:
+		if isUnsignedType(t) {
+			g.cb.emit(encUXTB(rd, rd))
+		} else {
+			g.cb.emit(encSXTB(rd, rd))
+		}
+	case TypeUnsignedChar:
+		g.cb.emit(encUXTB(rd, rd))
+	case TypeShort:
+		g.cb.emit(encSXTH(rd, rd))
+	case TypeUnsignedShort:
+		g.cb.emit(encUXTH(rd, rd))
+	case TypeInt:
+		g.cb.emit(encSXTW(rd, rd))
+	case TypeUnsignedInt:
+		g.cb.emit(encUXTW(rd, rd))
+	}
+}
+
+// fpToABI and fpFromABI convert register v between gaston's internal double
+// and the register form of the FP type t. A D-register write clears the upper
+// half of V, so long double needs no code.
+func (g *elfGen) fpToABI(v int, t TypeKind) {
+	if t == TypeFloat {
+		g.cb.emit(encFCVTDS(v, v))
+	}
+}
+
+func (g *elfGen) fpFromABI(v int, t TypeKind) {
+	if t == TypeFloat {
+		g.cb.emit(encFCVTSD(v, v))
+	}
+}
+
+// fpMove emits a load or store of the low elem bytes of register v.
+func (g *elfGen) fpMove(load bool, elem, v, base, off int) {
+	enc := map[int][2]func(rt, rn, off int) uint32{
+		4:  {encSTRSuoff, encLDRSuoff},
+		8:  {encSTRDuoff, encLDRDuoff},
+		16: {encSTRQuoff, encLDRQuoff},
+	}[elem]
+	if load {
+		g.cb.emit(enc[1](v, base, off))
+	} else {
+		g.cb.emit(enc[0](v, base, off))
+	}
+}
+
+// ── caller side ───────────────────────────────────────────────────────────────
+
+// Scratch registers for arguments that travel in memory. They are neither
+// argument registers nor callee-saved.
+const (
+	argScratchX = regX10 // and regX11
+	argScratchV = 16
+)
+
+// emitArgs moves the pending parameters to their AAPCS64 locations and returns
+// the bytes of stack it allocated; endCall releases them. In between SP has
+// moved, so the frame is addressed through FP, as in functions with VLAs.
+func (g *elfGen) emitArgs() (stackBytes int, spFrame bool) {
+	params := g.pendingParams
+	g.pendingParams = g.pendingParams[:0]
+	var alloc argAllocator
+	locs := make([]argLoc, len(params))
+	for i, p := range params {
+		locs[i] = alloc.next(abiTypeOf(p.typ, p.structTag, g.structDefs))
+	}
+	stackBytes = (alloc.nsaa + 15) &^ 15
+	if stackBytes > 0 {
+		spFrame = !g.fr.hasVLA
+		g.fr.hasVLA = true
+		g.emitSubSP(stackBytes)
+		for i, loc := range locs {
+			if loc.onStack {
+				g.emitArg(params[i], loc)
+			}
+		}
+	}
+	for i, loc := range locs {
+		if !loc.onStack && loc.n > 0 {
+			g.emitArg(params[i], loc)
+		}
+	}
+	return stackBytes, spFrame
+}
+
+func (g *elfGen) endCall(stackBytes int, spFrame bool) {
+	if stackBytes > 0 {
+		g.emitAddSP(stackBytes)
+	}
+	if spFrame {
+		g.fr.hasVLA = false
+	}
+}
+
+// emitArg moves one argument into its registers or stack slot.
+func (g *elfGen) emitArg(p paramArg, loc argLoc) {
+	x, v := loc.reg, loc.reg
+	if loc.onStack {
+		x, v = argScratchX, argScratchV
+	}
+	switch {
+	case p.typ == TypeStruct:
+		if loc.byRef {
+			g.structBase(p.addr, x)
+			break
+		}
+		g.structBase(p.addr, regX9)
+		for i := 0; i < loc.n; i++ {
+			g.cb.emit(encLDRuoff(x+i, regX9, 8*i))
+		}
+	case loc.fp:
+		g.fpLoad(p.addr, v)
+		g.fpToABI(v, p.typ)
+	case loc.n == 2:
+		g.load128(p.addr, x, x+1)
+	default:
+		g.load(p.addr, x)
+	}
+	if !loc.onStack {
+		return
+	}
+	for i := 0; i < loc.n; i++ {
+		if loc.fp {
+			g.fpMove(false, loc.elem, v+i, regSP, loc.off+i*loc.elem)
+		} else {
+			g.cb.emit(encSTRuoff(x+i, regSP, loc.off+8*i))
+		}
+	}
+}
+
+// emitCall emits IRCall (callee named by Extra) and IRFuncPtrCall (callee
+// address in Src1). TypeHint is the return type, TypeVoid when it is void or
+// not known; for a struct, Src2 is the storage that receives it.
+func (g *elfGen) emitCall(q Quad) {
+	stackBytes, spFrame := g.emitArgs()
+	isStruct := q.TypeHint == TypeStruct && q.StructTag != ""
+	ret := abiTypeOf(q.TypeHint, q.StructTag, g.structDefs)
+	if isStruct && ret.byRef {
+		g.arrayBase(q.Src2, regX8) // the callee stores the result through X8
+	}
+
+	if q.Op == IRFuncPtrCall {
+		g.load(q.Src1, regX16)
+		g.cb.emit(encBLR(regX16))
+	} else {
+		label := funcLabel(q.Extra)
+		if g.isObjMode && !g.localFuncs[q.Extra] {
+			g.cb.emitBLextern(label)
+		} else {
+			g.cb.emitBL(label)
+		}
+	}
+	g.endCall(stackBytes, spFrame)
+
+	switch {
+	case isStruct:
+		if !ret.byRef {
+			g.arrayBase(q.Src2, regX9)
+			for i := 0; i < ret.n; i++ {
+				g.cb.emit(encSTRuoff(regX0+i, regX9, 8*i))
+			}
+		}
+	case q.Dst.Kind == AddrNone:
+	case ret.fp:
+		g.fpFromABI(0, q.TypeHint)
+		g.fpStore(0, q.Dst)
+	case ret.n == 2:
+		g.store128(regX0, regX1, q.Dst)
+	default:
+		g.store(regX0, q.Dst)
+	}
+}
+
+// ── callee side ───────────────────────────────────────────────────────────────
+
+// incoming returns the base and immediate that address byte off of the
+// stack-argument area, which starts where SP was on entry.
+func (g *elfGen) incoming(off int) (base, imm int) {
+	off += g.fr.frameSize
+	if off <= 4095*4 { // reachable with every access size used here
+		return regSP, off
+	}
+	g.cb.emitMOVimm(regX17, int64(off))
+	g.cb.emit(encADDext(regX17, regSP, regX17))
+	return regX17, 0
+}
+
+func (g *elfGen) emitPrologue(fn *IRFunc) {
+	f := g.fr
+	g.emitSubSP(f.frameSize)
+	g.cb.emit(encSTP(regFP, regLR, regSP, 0))
+	g.cb.emit(encADDimm(regFP, regSP, 0)) // FP = SP
+
+	// A struct returned in memory: X8 holds the caller's destination. Save it
+	// before any inner call can clobber it.
+	if _, ok := f.offsets["__x8_save"]; ok {
+		g.store(regX8, IRAddr{Kind: AddrLocal, Name: "__x8_save"})
+	}
+
+	var alloc argAllocator
+	for i, name := range fn.Params {
+		loc := alloc.next(abiTypeOf(fn.ParamType[i], fn.ParamStructTag[i], g.structDefs))
+		if loc.n > 0 {
+			g.emitParam(IRAddr{Kind: AddrLocal, Name: name}, fn.ParamType[i], fn.ParamStructTag[i], loc)
+		}
+	}
+
+	// Variadic: save X1..X7 to frame slots SP+24..SP+72.
+	if fn.IsVariadic {
+		for i := 1; i <= 7; i++ {
+			g.cb.emit(encSTRuoff(i, regSP, 16+8*i))
+		}
+	}
+}
+
+// emitParam moves an incoming argument to the frame storage of its parameter.
+func (g *elfGen) emitParam(dst IRAddr, typ TypeKind, tag string, loc argLoc) {
+	x, v := loc.reg, loc.reg
+	if loc.onStack {
+		x, v = argScratchX, argScratchV
+		for i := 0; i < loc.n; i++ {
+			if loc.fp {
+				base, imm := g.incoming(loc.off + i*loc.elem)
+				g.fpMove(true, loc.elem, v+i, base, imm)
+			} else {
+				base, imm := g.incoming(loc.off + 8*i)
+				g.cb.emit(encLDRuoff(x+i, base, imm))
+			}
+		}
+	}
+	switch {
+	case typ == TypeStruct:
+		if loc.byRef {
+			g.structBase(dst, regX9)
+			numWords := (structSize(tag, g.structDefs) + 7) / 8
+			for w := 0; w < numWords; w++ {
+				g.cb.emit(encLDRuoff(regX12, x, w*8))
+				g.cb.emit(encSTRuoff(regX12, regX9, w*8))
+			}
+			break
+		}
+		g.structBase(dst, regX9)
+		for i := 0; i < loc.n; i++ {
+			g.cb.emit(encSTRuoff(x+i, regX9, 8*i))
+		}
+	case loc.fp:
+		g.fpFromABI(v, typ)
+		if loc.elem == 16 {
+			g.fpStoreLD(v, dst)
+		} else {
+			g.fpStore(v, dst)
+		}
+	case loc.n == 2:
+		g.store128(x, x+1, dst)
+	default:
+		g.extend(x, typ)
+		g.store(x, dst)
+	}
+}
+
+// emitReturn emits IRReturn: the value to its result registers, or to the
+// memory X8 pointed to on entry, then the epilogue.
+func (g *elfGen) emitReturn(q Quad) {
+	typ := g.fn.ReturnType
+	switch ret := abiTypeOf(typ, q.StructTag, g.structDefs); {
+	case q.Src1.Kind == AddrNone:
+	case q.TypeHint == TypeStruct && q.StructTag != "":
+		g.structBase(q.Src1, regX9)
+		if ret.byRef {
+			g.load(IRAddr{Kind: AddrLocal, Name: "__x8_save"}, regX8)
+			numWords := (structSize(q.StructTag, g.structDefs) + 7) / 8
+			for i := 0; i < numWords; i++ {
+				g.cb.emit(encLDRuoff(regX10, regX9, i*8))
+				g.cb.emit(encSTRuoff(regX10, regX8, i*8))
+			}
+			break
+		}
+		for i := 0; i < ret.n; i++ {
+			g.cb.emit(encLDRuoff(regX0+i, regX9, 8*i))
+		}
+	case ret.fp:
+		g.fpLoad(q.Src1, 0)
+		g.fpToABI(0, typ)
+	case ret.n == 2:
+		g.load128(q.Src1, regX0, regX1)
+	default:
+		g.load(q.Src1, regX0)
+	}
+	g.emitEpilogue()
+}
