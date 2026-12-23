@@ -20,6 +20,7 @@ type lexer struct {
 	firstError        string            // first parse-error message (for error-bucket reporting)
 	result            *Node             // set by the top-level grammar action
 	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
+	constVal          int               // value of a CONST_ARG, see constArg
 	enumAutoVal       int               // auto-increment counter for enum constants
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last

@@ -18,6 +18,7 @@ var intSemanticsTests = []string{
 	"alignas_operand",
 	"asm_labels",
 	"asm_ties",
+	"attr_aligned_expr",
 	"builtin_types",
 	"call_prototype_later",
 	"const_convert",

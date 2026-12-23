@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -61,6 +62,9 @@ type declAttr struct {
 }
 
 const allDeclarators = -1
+
+// maxAlign is the largest alignment that gcc accepts.
+const maxAlign = 1 << 28
 
 // SymbolAttrs are the attributes that belong to a symbol rather than to one
 // declaration of it: a prototype's apply to the definition as well.
@@ -155,31 +159,66 @@ func (l *lexer) misplaced(a declAttr) {
 	}
 }
 
+// lexPos is a place in the source text.
+type lexPos struct {
+	pos, line int
+	file      string
+}
+
+func (l *lexer) here() lexPos { return lexPos{l.pos, l.line, l.file} }
+
+func (l *lexer) goTo(p lexPos) { l.pos, l.line, l.file = p.pos, p.line, p.file }
+
 // scanAttribute consumes the ((...)) after __attribute__ and records its
 // attributes. Those of a struct or union type are returned as tokens.
 func (l *lexer) scanAttribute() (toks, vals []int) {
+	l.skipSpace()
+	start := l.here()
 	body, ok := l.scanParens()
-	if !ok || !strings.HasPrefix(body, "(") {
+	if !ok || !strings.HasPrefix(body, "(") || !strings.HasSuffix(body, ")") {
 		l.Error("malformed __attribute__")
 		return nil, nil
 	}
-	onType := isStructHead(l.prevTok) && l.prevTok != ATTR_PACKED && l.prevTok != ATTR_ALIGNED ||
-		l.prevTok == int('}') && l.closedStruct ||
-		(l.prevTok == ID || l.prevTok == ATTR_PACKED || l.prevTok == ATTR_ALIGNED) && isStructHead(l.prevTok2) && l.structBodyFollows()
-	for _, item := range splitAttrs(body[1 : len(body)-1]) {
-		name, arg, hasArg := strings.Cut(item, "(")
-		name = strings.TrimSpace(name)
+	onType := isStructHead(l.prevTok) || l.prevTok == int('}') && l.closedStruct ||
+		l.prevTok == ID && isStructHead(l.prevTok2) && l.structBodyFollows()
+	defer l.goTo(l.here())
+	l.goTo(start)
+	for range 2 {
+		l.pos++ // the parentheses, which match
+		l.skipSpace()
+	}
+	for ; l.src[l.pos] != ')'; l.skipSpace() {
+		if l.src[l.pos] == ',' {
+			l.pos++
+			continue
+		}
+		nameStart := l.pos
+		for isLetter(l.src[l.pos]) || isDigit(l.src[l.pos]) {
+			l.pos++
+		}
+		name := l.src[nameStart:l.pos]
+		if name == "" {
+			l.Error("malformed __attribute__")
+			return toks, vals
+		}
 		if n := len(name); n > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
 			name = name[2 : n-2]
 		}
+		l.skipSpace()
+		argPos := l.here()
+		arg, hasArg := l.scanParens()
+		if l.skipSpace(); l.src[l.pos] != ',' && l.src[l.pos] != ')' {
+			l.Error("malformed __attribute__")
+			return toks, vals
+		}
 		a := declAttr{kind: attrKinds[name], name: name, decl: l.frame.commas}
-		arg = strings.TrimSpace(strings.TrimSuffix(arg, ")"))
 		switch a.kind {
 		case 0:
 			continue
 		case attrAligned:
-			if a.num, ok = 16, true; hasArg {
-				a.num, ok = attrInt(arg)
+			if a.num, ok = 16, true; arg != "" {
+				a.num = l.constArg(argPos)
+				ok = a.num >= 0 && a.num <= maxAlign && a.num&(a.num-1) == 0
 			}
 		case attrAlias, attrSection:
 			a.str = attrString(arg)
@@ -195,7 +234,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			ok = !hasArg
 		}
 		if !ok && a.kind == attrAligned {
-			l.Error("argument of attribute 'aligned' is not an integer that is a power of two")
+			l.Error(fmt.Sprintf("argument of attribute 'aligned' is not a power of two up to %d", maxAlign))
 			continue
 		}
 		if !ok {
@@ -238,7 +277,7 @@ func (l *lexer) inDeclarator() bool {
 // structBodyFollows reports whether the next token, past any further
 // attributes, opens a struct or union body.
 func (l *lexer) structBodyFollows() bool {
-	defer func(pos, line int, file string) { l.pos, l.line, l.file = pos, line, file }(l.pos, l.line, l.file)
+	defer l.goTo(l.here())
 	for {
 		l.skipSpace()
 		if !strings.HasPrefix(l.src[l.pos:], "__attribute") {
@@ -274,11 +313,18 @@ func (l *lexer) scanParens() (string, bool) {
 	l.skipSpace()
 	start := l.pos
 	depth := 0
+	if start < len(l.src) && l.src[start] != '(' {
+		return "", false
+	}
 	for ; l.pos < len(l.src); l.pos++ {
 		switch l.src[l.pos] {
 		case '\n':
 			l.line++
-		case '"':
+			for marker := true; marker && strings.HasPrefix(l.src[l.pos+1:], "#"); l.pos-- {
+				l.pos++
+				marker = l.lineMarker()
+			}
+		case '"', '\'':
 			l.pos = stringEnd(l.src, l.pos)
 		case '(':
 			depth++
@@ -298,7 +344,8 @@ func (l *lexer) scanParens() (string, bool) {
 
 // stringEnd returns the index of the quote that closes the literal at s[i].
 func stringEnd(s string, i int) int {
-	for i++; i < len(s) && s[i] != '"'; i++ {
+	quote := s[i]
+	for i++; i < len(s) && s[i] != quote; i++ {
 		if s[i] == '\\' {
 			i++
 		}
@@ -306,26 +353,28 @@ func stringEnd(s string, i int) int {
 	return i
 }
 
-// splitAttrs splits an attribute list at its top-level commas.
-func splitAttrs(s string) []string {
-	var items []string
-	start, depth := 0, 0
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '"':
-			i = stringEnd(s, i)
-		case '(':
-			depth++
-		case ')':
-			depth--
-		case ',':
-			if depth == 0 {
-				items = append(items, strings.TrimSpace(s[start:i]))
-				start = i + 1
-			}
-		}
-	}
-	return append(items, strings.TrimSpace(s[start:]))
+// constArg returns the value of the parenthesised integer constant expression
+// that starts at from and ends here. Like the size in a declarator it is parsed
+// with the declarations so far, by a parser of its own that takes its tokens
+// from the same lexer. An error in it is reported, and the value is 0.
+func (l *lexer) constArg(from lexPos) int {
+	block := l.top()
+	outer, outerBlock := *l, *block
+	l.src = l.src[:l.pos]
+	l.goTo(from)
+	l.pendingToks, l.pendingTokIvals = []int{CONST_ARG}, []int{0}
+	l.frame, l.frames, l.declEnded = declFrame{}, nil, false
+	l.scope.scopes = slices.Clone(l.scope.scopes)
+	l.scope.afterType, l.scope.tagKeyword, l.scope.membersMay, l.scope.declarator = false, 0, false, false
+	l.constVal = 0
+	yyParse(l)
+	inner := *l
+	outerBlock.undo = block.undo
+	*l, *block = outer, outerBlock
+	l.errors, l.firstError = inner.errors, inner.firstError
+	l.anonCount, l.sizeVars, l.scope.tagN = inner.anonCount, inner.sizeVars, inner.scope.tagN
+	l.pending, l.usedFuncNames = inner.pending, inner.usedFuncNames
+	return inner.constVal
 }
 
 // attrString decodes a string argument, "" if it is not one.
@@ -353,12 +402,6 @@ func arraySection(base, arg string, hasArg bool) (string, bool) {
 		return base, err == nil
 	}
 	return fmt.Sprintf("%s.%05d", base, n), err == nil
-}
-
-// attrInt decodes an integer literal argument.
-func attrInt(arg string) (int, bool) {
-	n, err := strconv.ParseInt(strings.TrimRight(arg, "uUlL"), 0, 32)
-	return int(n), err == nil && n > 0 && n&(n-1) == 0
 }
 
 // applyAttrs puts the attributes of the declaration just reduced on its nodes.

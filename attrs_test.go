@@ -107,8 +107,14 @@ func TestAttrErrors(t *testing.T) {
 		"void f(void) { int x __attribute__((weak)); }",
 		"void f(void) { static int x __attribute__((section(\"a\"))); }",
 		"void f(void) { typedef int t __attribute__((section(\"a\"))); }",
-		"int x __attribute__((aligned(sizeof(int))));",
 		"int x __attribute__((aligned(3)));",
+		"int x __attribute__((aligned(-8)));",
+		"int x __attribute__((aligned(1 << 29)));",
+		"int x __attribute__((aligned(8.0)));",
+		"int n; int x __attribute__((aligned(n)));",
+		"int x __attribute__((aligned(int)));",
+		"int x __attribute__((aligned(16, 8)));",
+		"int x __attribute__((aligned(16) weak));",
 		"int x __attribute__((visibility(\"secret\")));",
 		"int x __attribute__((section));",
 		"int x __attribute__((alias(y)));",
@@ -119,6 +125,11 @@ func TestAttrErrors(t *testing.T) {
 		if _, l := parseAttrs(src); l.errors != 1 {
 			t.Errorf("%s: %d errors, want 1 (%s)", src, l.errors, l.firstError)
 		}
+	}
+	// In the source below each token is on a line of its own, for the position.
+	src := "int n, x\n__attribute__\n(\n(\nunused\n,\n# 70 \"b.c\"\naligned\n(\n8\n+\nn\n)\n)\n)\n;\n"
+	if _, l := parseAttrs(src); l.errors != 1 || l.line != 79 {
+		t.Errorf("%s: %d errors, ends on line %d", src, l.errors, l.line)
 	}
 	// An argument that spells an attribute, and types' visibility, are fine.
 	for _, src := range []string{

@@ -30,6 +30,9 @@ func TestAlignasErrors(t *testing.T) {
 		{"void f(_Alignas(8) int x);", "alignment specified for a parameter"},
 		{"struct s { _Alignas(8) int x : 3; };", "alignment specified for a bit-field"},
 		{"int x = sizeof(_Alignas(8) int);", "alignment specified for a type name"},
+		{"int x __attribute__((aligned(sizeof(int))));", ""},
+		{"int x __attribute__((aligned(0))), y __attribute__((aligned()));", ""},
+		{"int x __attribute__((unused,\n aligned(8 + undefd)));", "undefined variable 'undefd'"},
 	} {
 		if got := compileError(t, tt.src); (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s\n\tgot %q, want %q", tt.src, got, tt.want)
