@@ -23,7 +23,6 @@ type lexer struct {
 	typedefs          map[string]*CType // typedef name → full CType (leaf or pointer)
 	shadowedTypedefs  map[string]int    // typedef names shadowed by local vars: name → brace depth when shadowed
 	braceDepth        int               // current {} nesting depth (0 = global scope)
-	typeofExpr        *Node             // scratch: holds typeof(expr) expression until declaration picks it up
 	prevTok           int               // previous token returned (for struct/union tag disambiguation)
 	pendingToks       []int             // tokens queued by scanAttrParens for multi-attr blocks
 	pendingTokSvals   []string          // parallel svals for pendingToks (empty string for tokens without string values)
