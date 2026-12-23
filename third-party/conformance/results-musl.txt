@@ -435,7 +435,7 @@ gcc-torture/20030209-1 PASS
 gcc-torture/20030216-1 COMPILE-FAIL
 gcc-torture/20030218-1 PASS
 gcc-torture/20030221-1 PASS
-gcc-torture/20030222-1 CRASH
+gcc-torture/20030222-1 PASS
 gcc-torture/20030224-2 PASS
 gcc-torture/20030307-1 PASS
 gcc-torture/20030313-1 PASS
@@ -576,7 +576,7 @@ gcc-torture/20060910-1 PASS
 gcc-torture/20060929-1 PASS
 gcc-torture/20060930-1 PASS
 gcc-torture/20060930-2 PASS
-gcc-torture/20061031-1 COMPILE-FAIL
+gcc-torture/20061031-1 PASS
 gcc-torture/20061101-1 PASS
 gcc-torture/20061101-2 PASS
 gcc-torture/20061220-1 SKIP-FEATURE
@@ -1425,7 +1425,7 @@ gcc-torture/pr43236 PASS
 gcc-torture/pr43269 PASS
 gcc-torture/pr43385 PASS
 gcc-torture/pr43438 PASS
-gcc-torture/pr43560 CRASH
+gcc-torture/pr43560 PASS
 gcc-torture/pr43629 PASS
 gcc-torture/pr43784 PASS
 gcc-torture/pr43835 PASS
@@ -1443,7 +1443,7 @@ gcc-torture/pr44942 PASS
 gcc-torture/pr45034 PASS
 gcc-torture/pr45070 PASS
 gcc-torture/pr45262 PASS
-gcc-torture/pr45695 CRASH
+gcc-torture/pr45695 PASS
 gcc-torture/pr46019 PASS
 gcc-torture/pr46309 PASS
 gcc-torture/pr46316 PASS
@@ -1470,7 +1470,7 @@ gcc-torture/pr49123 PASS
 gcc-torture/pr49161 PASS
 gcc-torture/pr49186 PASS
 gcc-torture/pr49218 PASS
-gcc-torture/pr49279 CRASH
+gcc-torture/pr49279 PASS
 gcc-torture/pr49281 PASS
 gcc-torture/pr49390 PASS
 gcc-torture/pr49419 PASS
@@ -1636,12 +1636,12 @@ gcc-torture/pr68911 PASS
 gcc-torture/pr69097-1 PASS
 gcc-torture/pr69097-2 PASS
 gcc-torture/pr69320-1 PASS
-gcc-torture/pr69320-2 COMPILE-FAIL
+gcc-torture/pr69320-2 PASS
 gcc-torture/pr69320-3 PASS
 gcc-torture/pr69320-4 PASS
 gcc-torture/pr69403 PASS
 gcc-torture/pr69447 PASS
-gcc-torture/pr69691 COMPILE-FAIL
+gcc-torture/pr69691 PASS
 gcc-torture/pr70005 PASS
 gcc-torture/pr70127 PASS
 gcc-torture/pr70222-1 PASS
@@ -1769,7 +1769,7 @@ gcc-torture/pr93744-2 PASS
 gcc-torture/pr93744-3 PASS
 gcc-torture/pr93908 PASS
 gcc-torture/pr93945 PASS
-gcc-torture/pr94130 COMPILE-FAIL
+gcc-torture/pr94130 PASS
 gcc-torture/pr94134 PASS
 gcc-torture/pr94412 SKIP-FEATURE
 gcc-torture/pr94524-1 SKIP-FEATURE
@@ -1954,7 +1954,7 @@ tinycc/125_atomic_misc SKIP-REF
 tinycc/126_bound_global PASS
 tinycc/127_asm_goto SKIP-REF
 tinycc/128_run_atexit SKIP-REF
-tinycc/129_scopes LINK-FAIL
+tinycc/129_scopes WRONG-OUTPUT
 tinycc/12_hashdefine PASS
 tinycc/130_large_argument PASS
 tinycc/131_return_struct_in_reg PASS
@@ -1964,7 +1964,7 @@ tinycc/134_double_to_signed PASS
 tinycc/135_func_arg_struct_compare PASS
 tinycc/136_atomic_gcc_style COMPILE-FAIL
 tinycc/137_funcall_struct_args WRONG-EXIT
-tinycc/138_arm64_encoding WRONG-OUTPUT
+tinycc/138_arm64_encoding COMPILE-FAIL
 tinycc/139_arm64_errors SKIP-REF
 tinycc/13_integer_literals COMPILE-FAIL
 tinycc/140_arm64_extasm SKIP-REF
@@ -2046,7 +2046,7 @@ tinycc/81_types PASS
 tinycc/82_attribs_position PASS
 tinycc/83_utf8_in_identifiers COMPILE-FAIL
 tinycc/84_hex-float PASS
-tinycc/85_asm-outside-function LINK-FAIL
+tinycc/85_asm-outside-function COMPILE-FAIL
 tinycc/86_memory-model PASS
 tinycc/87_dead_code PASS
 tinycc/88_codeopt PASS
