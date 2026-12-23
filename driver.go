@@ -31,12 +31,21 @@ type options struct {
 	libPaths      libPathFlags
 	libs          libFlags
 	forceIncludes []string
-	freestanding  bool // -ffreestanding, undone by -fhosted
-	common        bool // -fcommon
-	undef         bool // -undef
-	noLineMarkers bool // -P
-	keepComments  bool // -C
-	macroComments bool // -CC
+	freestanding  bool     // -ffreestanding, undone by -fhosted
+	common        bool     // -fcommon
+	noStdLib      bool     // -nostdlib
+	noStartFiles  bool     // -nostartfiles, -nostdlib
+	noDefaultLibs bool     // -nodefaultlibs, -nostdlib
+	verbose       bool     // -v
+	notes         []string // warnings about options
+	linkerArgs    []string // -Wl, -Xlinker, -z and -e
+	linkerVersion bool     // -Wl,--version
+	mapFile       string   // -Wl,-Map
+	query         string   // -dumpversion and the like
+	undef         bool     // -undef
+	noLineMarkers bool     // -P
+	keepComments  bool     // -C
+	macroComments bool     // -CC
 	deps          depOptions
 }
 
@@ -58,6 +67,16 @@ var valueOptions = []valueOption{
 	{"-MF", func(o *options, v string) error { o.deps.file = v; return nil }},
 	{"-MT", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, v); return nil }},
 	{"-MQ", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, makeQuote(v)); return nil }},
+	{"-Xlinker", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, v); return nil }},
+	{"-Xassembler", func(o *options, v string) error { return assemblerOptions([]string{v}) }},
+	{"-z", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, "-z", v); return nil }},
+	{"-e", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, "-e", v); return nil }},
+	{"-x", func(o *options, v string) error {
+		if v != "c" && v != "none" {
+			return fmt.Errorf("language %s not supported", v)
+		}
+		return nil
+	}},
 	{"-o", func(o *options, v string) error { o.output = v; return nil }},
 	{"-I", func(o *options, v string) error { return o.includePaths.Set(v) }},
 	{"-D", func(o *options, v string) error { return o.defines.Set(v) }},
@@ -101,6 +120,25 @@ next:
 			continue
 		}
 		name := strings.TrimPrefix(arg[1:], "-")
+		if list, ok := strings.CutPrefix(arg, "-Wl,"); ok {
+			o.linkerArgs = append(o.linkerArgs, strings.Split(list, ",")...)
+			continue
+		}
+		if list, ok := strings.CutPrefix(arg, "-Wa,"); ok {
+			if err := assemblerOptions(strings.Split(list, ",")); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if strings.HasPrefix(name, "print-prog-name=") || strings.HasPrefix(name, "print-file-name=") {
+			o.query = name
+			continue
+		}
+		switch name {
+		case "print-multi-os-directory", "print-multi-directory", "print-multiarch", "dumpversion", "dumpfullversion", "dumpmachine", "print-search-dirs", "print-libgcc-file-name":
+			o.query = name
+			continue
+		}
 		if b := flags[name]; b != nil {
 			*b = true
 			continue
@@ -122,11 +160,9 @@ next:
 			}
 			continue
 		}
-		if name == "fcommon" || name == "fno-common" {
-			o.common = name == "fcommon"
-			continue
-		}
-		if isIgnoredFlag(arg) {
+		if handled, err := o.codeOption(arg, name); err != nil {
+			return nil, err
+		} else if handled {
 			continue
 		}
 		for _, v := range valueOptions {
@@ -154,6 +190,13 @@ next:
 	}
 	if o.deps.only || o.deps.onlyUser {
 		warnOpts.inhibit = true // as with GCC, -M implies -w
+	}
+	if err := o.linkerOptions(o.linkerArgs); err != nil {
+		return nil, err
+	}
+	if o.macroComments {
+		o.keepComments = true
+		o.note("-CC: comments in macro definitions are not kept")
 	}
 	return o, o.deps.check()
 }

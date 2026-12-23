@@ -1,0 +1,125 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// linkflags.go: what -Wl, -Xlinker and -z pass to the linker, and -Wa, to the
+// assembler that gaston does not have.
+
+// harmlessLink are linker options with nothing to do in a static executable
+// that has no symbol table, keyed by the option without its dashes.
+var harmlessLink = map[string]string{
+	"static": "everything is static", "Bstatic": "everything is static",
+	"Bdynamic": "only archives are searched", "dn": "everything is static",
+	"as-needed": "there are no shared libraries", "no-as-needed": "there are no shared libraries",
+	"start-group": "archives are searched until nothing more is found",
+	"end-group":   "archives are searched until nothing more is found",
+	"(":           "as --start-group", ")": "as --end-group",
+	"build-id":    "the note identifies the file and does not change the program",
+	"gc-sections": "unused code stays, which only costs space", "no-gc-sections": "as it is",
+	"no-whole-archive": "as it is", "no-undefined": "an undefined symbol is an error already",
+	"strip-all": "there are no symbols", "strip-debug": "there is no debug information",
+	"discard-all": "there are no symbols", "x": "there are no symbols", "s": "there are no symbols",
+	"S": "there is no debug information", "export-dynamic": "there is no dynamic symbol table",
+	"E": "there is no dynamic symbol table", "O0": "no effect on behaviour", "O1": "no effect on behaviour",
+	"O2": "no effect on behaviour", "eh-frame-hdr": "there is no unwind information",
+	"no-eh-frame-hdr": "as it is", "sort-common": "layout only", "warn-common": "diagnostics only",
+}
+
+// harmlessValued are those that take a value.
+var harmlessValued = map[string]string{
+	"hash-style": "for dynamic symbol tables",
+	"rpath":      "for shared libraries", "rpath-link": "for shared libraries",
+	"soname": "for shared libraries", "sort-section": "layout only",
+}
+
+// harmlessZ are -z keywords.
+var harmlessZ = []string{
+	// Relocations of dynamic linking: there are none to protect or to defer.
+	"relro", "norelro", "now", "lazy", "text", "notext", "nocopyreloc", "combreloc", "nocombreloc",
+	// The stack is not executable.
+	"noexecstack",
+	// An undefined symbol is an error already.
+	"defs",
+	// Layout of segments.
+	"separate-code", "noseparate-code",
+}
+
+// linkerOptions checks the arguments meant for the linker.
+func (o *options) linkerOptions(args []string) error {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		name := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
+		name, value, joined := strings.Cut(name, "=")
+		// take returns the value of an option that has one.
+		take := func() (string, error) {
+			if !joined {
+				if i+1 == len(args) {
+					return "", fmt.Errorf("linker option '%s' needs a value", arg)
+				}
+				i++
+				value = args[i]
+			}
+			return value, nil
+		}
+		switch {
+		case name == "version" || name == "v" || name == "V":
+			o.linkerVersion = true
+		case harmlessLink[name] != "":
+		case harmlessValued[name] != "":
+			if _, err := take(); err != nil {
+				return err
+			}
+		case name == "z" || strings.HasPrefix(name, "z") && len(name) > 1 && !joined:
+			keyword := name[1:]
+			if name == "z" {
+				v, err := take()
+				if err != nil {
+					return err
+				}
+				keyword = v
+			} else {
+				keyword, _, _ = strings.Cut(keyword, "=")
+			}
+			if !slices.Contains(harmlessZ, keyword) && !strings.HasPrefix(keyword, "max-page-size") &&
+				!strings.HasPrefix(keyword, "common-page-size") {
+				return fmt.Errorf("-z %s: the linker does not implement it", keyword)
+			}
+		case name == "Map":
+			v, err := take()
+			if err != nil {
+				return err
+			}
+			o.mapFile = v
+		case name == "e" || name == "entry":
+			v, err := take()
+			if err != nil {
+				return err
+			}
+			if v != "_start" {
+				return fmt.Errorf("%s %s: the entry point is always _start", arg, v)
+			}
+		default:
+			return fmt.Errorf("the linker does not implement '%s'", arg)
+		}
+	}
+	return nil
+}
+
+// assemblerOptions checks the arguments of -Wa: there is no assembler, so only
+// those that say nothing about C input pass.
+func assemblerOptions(args []string) error {
+	for _, a := range args {
+		switch a {
+		case "--noexecstack", "--fatal-warnings", "--no-warn", "-W", "--64":
+		default:
+			if !strings.HasPrefix(a, "-march=") && !strings.HasPrefix(a, "-mcpu=") {
+				return fmt.Errorf("-Wa,%s: not supported: there is no assembler", a)
+			}
+		}
+	}
+	return nil
+}

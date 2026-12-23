@@ -58,7 +58,8 @@ construct, so that the rest of it is still checked:
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
 
-`bc` has none: the package is written with K&R definitions.
+`bc` needed none in the end: it is written with K&R definitions, which compile
+since PR #100, and it passes.
 
 ## What the failures are (master after PR #93)
 
@@ -74,9 +75,9 @@ ordinary C each one stops:
 |---|---|---|---|
 | 1 | `atomic-keyword.c` | `_Atomic`, as qualifier or `_Atomic(T)`, is a syntax error | any C11 program with atomics |
 | 2 | `stdatomic-header.c` | fixed by PR #93 (it was: `<stdatomic.h>` is not found under `-nostdinc`, so under `-musl`) | quickjs, which now stops on 1 and 4 |
-| 3 | `knr-definition.c` | a K&R function definition is a syntax error | bc; old C in general |
+| 3 | `knr-definition.c` | fixed by PR #100 (it was: a K&R function definition is a syntax error) | bc, which passes now |
 | 4 | `range-designator.c` | `[a ... b] =` is a syntax error (GNU) | quickjs, past 2 |
-| 5 | `undef-option.c` | `-U NAME` is accepted and defines NAME as empty, so `#ifdef` stays true, with no diagnostic | found while looking for a way past 6 |
+| 5 | `undef-option.c` | fixed by PR #95 (it was: `-U NAME` defines NAME as empty) | found while looking for a way past 6 |
 | 6 | `inline-asm.c` | inline asm with instructions | xxhash |
 | 7 | `clear-cache.c` | no `__clear_cache` | tcc |
 | 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |

@@ -122,8 +122,9 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 			f.commas++
 		}
 	case int(';'):
-		// The parser still has to reduce the declaration.
-		l.declEnded = f.parens == 0
+		// The parser still has to reduce the declaration. The declarations of
+		// the parameters are part of an old-style function definition.
+		l.declEnded = f.parens == 0 && l.old.cur == nil
 	}
 }
 

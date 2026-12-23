@@ -238,7 +238,6 @@ func TestMuslDeclErrors(t *testing.T) {
 		{"long float x;", "invalid combination"},
 		{"signed double x;", "invalid combination"},
 		{"int struct s { int x; } v;", "two or more data types"},
-		{"static x;", "has no type"},
 		{"int f(static int x);", "storage class specified for a parameter"},
 		{"foo_t *g(void);", "syntax error"},
 		// typedefs
@@ -254,6 +253,10 @@ func TestMuslDeclErrors(t *testing.T) {
 func TestMuslDeclAccepted(t *testing.T) {
 	checkAccepted(t, []string{
 		"struct s; struct s v; struct s { int x; };",
+		// A declaration without a type specifier is an int: gcc 13 accepts it
+		// with "warning: type defaults to 'int' in declaration of 'x'", and
+		// rejects it only with -pedantic-errors (TestImplicitInt has the modes).
+		"static x;",
 		"struct s; extern struct s v; int f(struct s); struct s g(void); int h(struct s *p) { return p == 0; }",
 		"int a[]; extern int x[]; int x[3]; int f(void) { return sizeof x; }",
 		"int a[][2] = {{1}, {2}};",

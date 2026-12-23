@@ -23,6 +23,9 @@ import (
 // muslEntry is the program entry point; it is always needed in musl mode.
 const muslEntry = "_start"
 
+// muslStartC is what the _start shim calls; musl's crt1.o defines it.
+const muslStartC = "_start_c"
+
 // muslPrim is one linker-emitted routine.
 type muslPrim struct {
 	name string
@@ -416,9 +419,9 @@ func isUndefRef(sym lnkSym) bool {
 // selectMuslPrims returns, in table order, the routines that objs (or another
 // selected routine) reference and that no object defines. The entry point is
 // always referenced.
-func selectMuslPrims(objs []*objFile) []muslPrim {
+func selectMuslPrims(objs []*objFile, startFiles bool) []muslPrim {
 	defined := make(map[string]bool)
-	work := []string{muslEntry}
+	var work []string
 	for _, obj := range objs {
 		for _, sym := range obj.syms {
 			if isLinkableDef(sym) {
@@ -427,6 +430,11 @@ func selectMuslPrims(objs []*objFile) []muslPrim {
 				work = append(work, sym.name)
 			}
 		}
+	}
+	// The shim is wanted unless there are to be no start files, and then still
+	// for a crt1.o that was named.
+	if startFiles || defined[muslStartC] {
+		work = append(work, muslEntry)
 	}
 	byName := make(map[string]int, len(muslPrims)) // symbol → table index
 	for i, p := range muslPrims {
@@ -464,7 +472,7 @@ var fenvPrims = map[string]bool{
 // selectFenvPrims returns the routines of fenvPrims that objs need.
 func selectFenvPrims(objs []*objFile) []muslPrim {
 	var out []muslPrim
-	for _, p := range selectMuslPrims(objs) {
+	for _, p := range selectMuslPrims(objs, true) {
 		if fenvPrims[p.name] {
 			out = append(out, p)
 		}

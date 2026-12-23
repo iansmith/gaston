@@ -72,6 +72,7 @@ type objFile struct {
 	// of a name are an error, as with GNU ld, except that a user object's wins
 	// over an archive member's with a warning.
 	fromArchive bool
+	archive     string // the archive that such a member is of
 }
 
 // lnkSym is one symbol table entry (simplified).
@@ -544,6 +545,15 @@ type linkOptions struct {
 	// referenced and undefined, and none of the picolibc runtime (_start
 	// calling main, sbrk, POSIX wrappers, setjmp).
 	musl bool
+	// noStdLib (-nostdlib) leaves out the picolibc runtime too; only the
+	// routines that musl mode has for what the objects reference remain.
+	noStdLib bool
+	// noStartFiles leaves out _start: the program has its own.
+	noStartFiles bool
+	// verbose names the archive members as they are pulled.
+	verbose bool
+	// mapFile is where to write the link map (linkmap.go), "" for none.
+	mapFile string
 }
 
 // linkWithObjs links pre-loaded objects (preObjs) together with objects/archives
@@ -560,6 +570,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		members []arMember
 		symMap  map[string]int // symbol name → member index
 		used    []bool         // which members have been pulled in
+		path    string
 	}
 	var archives []archiveState
 
@@ -573,6 +584,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				members: members,
 				symMap:  symMap,
 				used:    make([]bool, len(members)),
+				path:    p,
 			})
 		} else {
 			obj, err := loadObjFile(p)
@@ -585,8 +597,9 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 
 	// ── phase 2: lazy-link archive members ────────────────────────────────
 	// Force-pull symbols referenced by _start helper code that aren't in user objects.
+	runtime := !opts.musl && !opts.noStdLib
 	forceSyms := []string{"__posix_stdio_init"}
-	if opts.musl {
+	if !runtime || opts.noStartFiles {
 		forceSyms = nil
 	}
 	for _, forceSym := range forceSyms {
@@ -601,7 +614,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if err != nil {
 				return fmt.Errorf("link: archive member %s: %w", m.name, err)
 			}
-			pulled.fromArchive = true
+			pulled.fromArchive, pulled.archive = true, archives[ai].path
 			objs = append(objs, pulled)
 		}
 	}
@@ -636,12 +649,14 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				if err != nil {
 					return fmt.Errorf("link: archive member %s: %w", m.name, err)
 				}
-				pulled.fromArchive = true
+				pulled.fromArchive, pulled.archive = true, archives[ai].path
 				objs = append(objs, pulled)
 				// At once, so that nothing it defines is pulled a second time.
 				addDefs(pulled)
 				added = true
-				fmt.Fprintf(os.Stderr, "linker: pulled %s for %s\n", m.name, name)
+				if opts.verbose {
+					fmt.Fprintf(os.Stderr, "linker: pulled %s for %s\n", m.name, name)
+				}
 				break
 			}
 			return nil
@@ -664,18 +679,18 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			}
 		}
 		// _start calls exit, which no user object need reference.
-		if !opts.musl && !defined["exit"] {
+		if runtime && !opts.noStartFiles && !defined["exit"] {
 			if err := pull("exit"); err != nil {
 				return err
 			}
 		}
-		if opts.musl {
-			if !defined[muslEntry] {
+		if !runtime {
+			if !defined[muslEntry] && (!opts.noStartFiles || defined[muslStartC]) {
 				if err := pull(muslEntry); err != nil {
 					return err
 				}
 			}
-			for _, p := range selectMuslPrims(objs) {
+			for _, p := range selectMuslPrims(objs, !opts.noStartFiles) {
 				for _, ref := range p.refs {
 					if defined[ref] {
 						continue
@@ -713,8 +728,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// The out-of-line atomic operations and their flag (lseatomics.go).
 	lseHelpers := selectLSEPrims(objs)
 	lseFlag := lseFlagWanted(objs, lseHelpers)
-	if opts.musl {
-		prims = selectMuslPrims(objs)
+	if !runtime {
+		prims = selectMuslPrims(objs, !opts.noStartFiles)
 		if lseFlag {
 			prims = withLSEInit(prims)
 		}
@@ -899,7 +914,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// The runtime's code precedes that of the objects, which the linker has
 	// only as bytes, so every addrRef is the runtime's.
 	addrs := map[string]uint64{}
-	if !opts.musl {
+	if runtime {
 		// sbrk's current-break pointer sits at the end of BSS.
 		addrs[sbrkGlobalName] = bssBase + totalBss
 		totalBss += 8
@@ -990,7 +1005,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// "'name' (referenced by file)"; any entry fails the link.
 	undefRefs := make(map[string]bool)
 
-	if opts.musl {
+	if !runtime {
 		// Let applyFixups resolve the routines' branches to C functions.
 		for _, p := range prims {
 			for _, ref := range p.refs {
@@ -1007,6 +1022,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		if va, ok := symVA["main"]; ok {
 			wordIdx := int((va - lnkCodeBase) / 4)
 			cb.labels["main"] = wordIdx
+		} else if opts.noStartFiles {
+			cb.labels["main"] = cb.labels["_exit"] // for the unused _start
 		} else {
 			return fmt.Errorf("linker: undefined symbol 'main' (no main function)")
 		}
@@ -1190,6 +1207,12 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		return fmt.Errorf("linker: undefined symbols:\n  %s", strings.Join(list, "\n  "))
 	}
 
+	if opts.mapFile != "" {
+		if err := writeLinkMap(opts.mapFile, objs, symVA, realDef, weakDef); err != nil {
+			return err
+		}
+	}
+
 	// ── write ET_EXEC ELF ─────────────────────────────────────────────────
 	codeFileSz := lnkHdrEnd + totalCodeBytes
 	rodataFileOff := nextPage(lnkHdrEnd + totalCodeBytes)
@@ -1199,9 +1222,9 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	dataFileSz := totalData
 
 	entryVA := uint64(0)
-	if idx, ok := cb.labels["_start"]; ok {
+	if idx, ok := cb.labels["_start"]; ok && !(opts.noStartFiles && runtime) {
 		entryVA = lnkCodeBase + uint64(idx)*4
-	} else if opts.musl {
+	} else {
 		entryVA = symVA[muslEntry] // an input object defines its own _start
 	}
 	if entryVA == 0 {

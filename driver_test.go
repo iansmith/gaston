@@ -5,10 +5,12 @@ package main
 
 import (
 	"bytes"
+	"debug/elf"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -472,6 +474,413 @@ func TestDriverCommon(t *testing.T) {
 			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != tt.ok {
 				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
 			}
+		}
+	}
+}
+
+// A program with its own _start and no library: the system calls are the
+// routines that the linker has, which gcc gets from assembly.
+func TestDriverNoStdlib(t *testing.T) {
+	requireProgRunner(t)
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"start.c": `long __syscall1(long n, long a);
+long __syscall3(long n, long a, long b, long c);
+static int twice(int x) { return 2 * x; }
+void _start(void) {
+    __syscall3(64, 1, (long)"ok\n", 3);
+    __syscall1(93, twice(21));
+}
+`,
+		"sys.c": `#define SYS(...) register long x8 __asm__("x8") = n; register long x0 __asm__("x0") = a; \
+    __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), ##__VA_ARGS__ : "memory"); return x0
+long __syscall1(long n, long a) { SYS(); }
+long __syscall3(long n, long a, long b, long c) {
+    register long x1 __asm__("x1") = b; register long x2 __asm__("x2") = c;
+    SYS("r"(x1), "r"(x2));
+}
+`,
+		// Only the start code is missing: the library is still there.
+		"own.c": `void _exit(int);
+long write(int, const void *, unsigned long);
+void _start(void) { write(1, "own\n", 4); _exit(7); }
+`,
+		"atomic.c": `long __syscall1(long n, long a);
+#define LEAVE(v) __syscall1(93, v)
+extern unsigned char __aarch64_have_lse_atomics;
+static int counter = 40;
+void _start(void) {
+    int old = __atomic_fetch_add(&counter, 2, __ATOMIC_SEQ_CST);
+    LEAVE(counter + (old != 40) + 100 * __aarch64_have_lse_atomics);
+}
+`,
+		"atomic_lib.c": `void _exit(int);
+#define LEAVE(v) _exit(v)
+extern unsigned char __aarch64_have_lse_atomics;
+static int counter = 40;
+void _start(void) {
+    int old = __atomic_fetch_add(&counter, 2, __ATOMIC_SEQ_CST);
+    LEAVE(counter + (old != 40) + 100 * __aarch64_have_lse_atomics);
+}
+`,
+		"libc.c": "int puts(const char *);\nvoid _start(void) { puts(\"x\"); }\n",
+	})
+	run := func(name string) ran {
+		t.Helper()
+		cmd := progCmd(filepath.Join(dir, name))
+		out, err := cmd.Output()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return ran{stdout: string(out), status: cmd.ProcessState.ExitCode()}
+	}
+	for _, args := range []string{"-nostdlib", "-musl -nostdlib", "-musl -nostartfiles"} {
+		if got := runIn(t, dir, bin, append(strings.Fields(args), "-o", "p", "start.c")...); got.status != 0 {
+			t.Errorf("%s: %s", args, got.stderr)
+		} else if r := run("p"); r.stdout != "ok\n" || r.status != 42 {
+			t.Errorf("%s: printed %q, status %d", args, r.stdout, r.status)
+		}
+	}
+	if got := runIn(t, dir, bin, "-nostartfiles", "-o", "own", "own.c"); got.status != 0 {
+		t.Errorf("-nostartfiles: %s", got.stderr)
+	} else if r := run("own"); r.stdout != "own\n" || r.status != 7 {
+		t.Errorf("-nostartfiles: printed %q, status %d", r.stdout, r.status)
+	}
+	for _, args := range []string{"-nostdlib", "-musl -nostdlib"} {
+		got := runIn(t, dir, bin, append(strings.Fields(args), "-o", "l", "libc.c")...)
+		if got.status == 0 || !strings.Contains(got.stderr, "puts") {
+			t.Errorf("%s: a call of puts linked: %d %s", args, got.status, got.stderr)
+		}
+	}
+	// The routines of the atomic operations are the linker's, not the runtime's,
+	// so these links have them too. The flag that selects the LSE instructions
+	// is set by gaston's _start: with the program's own it stays 0, and the
+	// routines use exclusive sequences.
+	for _, args := range []string{"-nostdlib", "-musl -nostdlib", "-musl -nostartfiles", "-nostartfiles"} {
+		src := "atomic.c"
+		if args == "-nostartfiles" {
+			src = "atomic_lib.c" // picolibc's _exit, and no __syscall1
+		}
+		if got := runIn(t, dir, bin, append(strings.Fields(args), "-o", "a", src)...); got.status != 0 {
+			t.Errorf("%s: atomic: %s", args, got.stderr)
+		} else if r := run("a"); r.status != 42 {
+			t.Errorf("%s: atomic: status %d, want 42 (142: the LSE flag is set)", args, r.status)
+		}
+	}
+	if checkGcc() {
+		if got := runIn(t, dir, "gcc", "-nostdlib", "-static", "-ffreestanding", "-o", "g", "start.c", "sys.c"); got.status != 0 {
+			t.Errorf("gcc: %s", got.stderr)
+		} else if r := run("g"); r.stdout != "ok\n" || r.status != 42 {
+			t.Errorf("gcc: printed %q, status %d", r.stdout, r.status)
+		}
+	}
+}
+
+// Every option is obeyed, has nothing to do, is warned about once or is an
+// error: none is swallowed.
+func TestDriverOptions(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": "int main(void) { return 0; }\n"})
+	const (
+		quiet   = iota // accepted, nothing said
+		warns          // accepted with one warning
+		refused        // an error
+	)
+	for _, tt := range []struct {
+		args string
+		want int
+		gcc  bool // gcc also takes it, or also refuses it
+	}{
+		{"-O -O0 -O2 -O3 -Os -Og -Ofast -Oz -pipe -static -no-pie", quiet, true},
+		{"-g -g0 -g3 -ggdb -gdwarf-4", quiet, true},
+		{"-march=armv8-a -march=armv8.2-a+crypto+nofp16 -mcpu=cortex-a72 -mtune=generic", quiet, true},
+		{"-mabi=lp64 -mcmodel=small -mno-outline-atomics -mlittle-endian", quiet, true},
+		{"-fno-pic -fno-pie -ffunction-sections -fdata-sections -fno-stack-protector -fno-builtin-memcpy", quiet, true},
+		{"-fwrapv -fno-strict-aliasing -fomit-frame-pointer -funsigned-char -ffp-contract=off -frounding-math", quiet, true},
+		{"-fvisibility=hidden -fno-unwind-tables -fno-asynchronous-unwind-tables -fdiagnostics-color=never", quiet, true},
+		{"-x c -s -rdynamic -ansi -pthread", quiet, true},
+		{"-Wl,--as-needed -Wl,--build-id -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--gc-sections", quiet, true},
+		{"-Wl,--start-group,--end-group -Wl,-e,_start -z noexecstack -Wl,--hash-style=gnu -Xlinker -s", quiet, true},
+		{"-Wa,--noexecstack", quiet, true},
+		{"-fpic", warns, false},
+		{"-fPIC -fPIC", warns, false},
+		{"-fpie", warns, false},
+		{"-fPIE", warns, false},
+		{"-fstack-protector-strong", warns, false},
+		{"-fstack-usage", warns, false},
+		{"-fno-rtti", warns, true},
+		{"-fprofile-arcs", warns, false},
+		{"--coverage", warns, false},
+		{"-flto", warns, false},
+		{"-fuse-ld=bfd", warns, false},
+		{"-mstrict-align", warns, false},
+		{"-mabi=ilp32", refused, false},
+		{"-march=armv7-a", refused, true},
+		{"-march=armv8-a+frob", refused, true},
+		{"-mcpu=pentium", refused, true},
+		{"-mfpu=neon", refused, true},
+		{"-mgeneral-regs-only", refused, false},
+		{"-fsanitize=address", refused, false},
+		{"-fsigned-char", refused, false},
+		{"-fshort-enums", refused, false},
+		{"-fopenmp", refused, false},
+		{"-frubbish", refused, true},
+		{"-gfoo", refused, true},
+		{"-Ofoo", refused, true},
+		{"-shared", refused, false},
+		{"-x assembler", refused, false},
+		{"-Wl,--wrap=main", refused, false},
+		{"-Wl,--defsym,a=1", refused, false},
+		{"-Wl,-T,x.ld", refused, false},
+		{"-Wl,-e,main", refused, false},
+		{"-Wl,-z,execstack", refused, false},
+		{"-Wl,--frob", refused, true},
+		{"-Wa,-adhln", refused, false},
+		{"--frob", refused, true},
+	} {
+		// Linking, so that the linker's options count for gcc too.
+		args := append(strings.Fields(tt.args), "-o", "prog", "a.c")
+		got := runIn(t, dir, bin, args...)
+		said := strings.Count(got.stderr, "gaston: warning:")
+		switch {
+		case tt.want == refused && got.status == 0:
+			t.Errorf("%q: accepted", tt.args)
+		case tt.want != refused && got.status != 0:
+			t.Errorf("%q: status %d: %s", tt.args, got.status, got.stderr)
+		case tt.want == quiet && got.stderr != "":
+			t.Errorf("%q: said %q", tt.args, got.stderr)
+		case tt.want == warns && said != 1:
+			t.Errorf("%q: %d warnings: %s", tt.args, said, got.stderr)
+		}
+		if tt.want == warns {
+			if got := runIn(t, dir, bin, append([]string{"-w"}, args...)...); got.stderr != "" {
+				t.Errorf("-w %q: said %q", tt.args, got.stderr)
+			}
+		}
+		if checkGcc() && tt.gcc {
+			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != (tt.want != refused) {
+				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
+			}
+		}
+	}
+	// Position independent code is not claimed.
+	got := runIn(t, dir, bin, "-fPIC", "-fpie", "-dM", "-E", "a.c")
+	if strings.Contains(got.stdout, "__PIC__") || strings.Contains(got.stdout, "__PIE__") {
+		t.Error("-fPIC defines __PIC__ or __PIE__")
+	}
+	if got := runIn(t, dir, bin, "-pthread", "-dM", "-E", "a.c"); !strings.Contains(got.stdout, "#define _REENTRANT 1") {
+		t.Error("-pthread does not define _REENTRANT")
+	}
+	// musl installs these empty; all of it is in libc.a.
+	if got := runIn(t, dir, bin, "-musl", "-nostdlib", "-o", "m", "a.c", "-lm", "-lpthread"); strings.Contains(got.stderr, "-lm") ||
+		strings.Contains(got.stderr, "libm") {
+		t.Errorf("-musl -lm: %s", got.stderr)
+	}
+}
+
+func TestDriverIdentity(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": "__GNUC__ __GNUC_MINOR__ __GNUC_PATCHLEVEL__\n"})
+	out := func(args ...string) string {
+		got := runIn(t, dir, bin, args...)
+		if got.status != 0 {
+			t.Errorf("%q: status %d: %s", args, got.status, got.stderr)
+		}
+		return got.stdout
+	}
+	// What Meson runs to find out what compiler this is: it takes a line with
+	// GCC's publisher for GCC, and needs "GNU" from the linker.
+	got := runIn(t, dir, bin, "-cpp", "-x", "c", "-E", "-dM", "-")
+	if got.status != 0 || !strings.Contains(got.stdout, "#define __GNUC__ 4") {
+		t.Errorf("-cpp -x c -E -dM -: status %d: %s", got.status, got.stderr)
+	}
+	banner := out("--version")
+	if !strings.Contains(banner, "Free Software Foundation") || !strings.Contains(banner, "is not GCC") {
+		t.Errorf("--version does not let Meson take gaston for GCC, or claims to be it: %q", banner)
+	}
+	if got := out("-Wl,--version"); !strings.Contains(got, "GNU") {
+		t.Errorf("-Wl,--version: Meson finds no linker in %q", got)
+	}
+	if !strings.HasPrefix(banner, "gaston version ") || strings.Contains(strings.Split(banner, "\n")[0], "GCC") ||
+		strings.Contains(banner, "Copyright") {
+		t.Errorf("--version: %q", banner)
+	}
+	gnuc := strings.ReplaceAll(words(out("-E", "-P", "a.c")), " ", ".")
+	for _, q := range []string{"-dumpversion", "-dumpfullversion"} {
+		if got := words(out(q)); got != gnuc {
+			t.Errorf("%s: %q, __GNUC__ and the rest say %q", q, got, gnuc)
+		}
+	}
+	for _, tt := range []struct{ args, want string }{
+		{"-dumpmachine", "aarch64-linux-gnu"}, {"-musl -dumpmachine", "aarch64-linux-musl"},
+		{"-dumpmachine -musl", "aarch64-linux-musl"},
+	} {
+		if got := words(out(strings.Fields(tt.args)...)); got != tt.want {
+			t.Errorf("%q: %q", tt.args, got)
+		}
+	}
+	for _, tt := range []struct{ args, want string }{
+		{"-print-prog-name=ld", "ld"}, {"-print-file-name=libnone.a", "libnone.a"},
+		{"-L. -print-file-name=a.c", "a.c"}, {"-print-multi-os-directory", "."},
+	} {
+		if got := words(out(strings.Fields(tt.args)...)); got != tt.want {
+			t.Errorf("%q: %q", tt.args, got)
+		}
+	}
+	if got := out("-Wl,--version"); !strings.HasPrefix(got, "gaston ") || strings.Contains(got, "GNU ld (") {
+		t.Errorf("-Wl,--version: %q", got)
+	}
+	// Success says nothing, as with gcc; -v tells what was done.
+	for _, args := range [][]string{{"-c", "-o", "q.o", "a.c"}, {"-v", "-c", "-o", "q.o", "a.c"}} {
+		os.WriteFile(filepath.Join(dir, "a.c"), []byte("int q;\n"), 0o644)
+		got := runIn(t, dir, bin, args...)
+		if got.status != 0 || (got.stderr == "") != (args[0] != "-v") {
+			t.Errorf("%q: status %d, said %q", args, got.status, got.stderr)
+		}
+	}
+}
+
+// Where the output goes without -o, and -c with several files.
+func TestDriverOutputNames(t *testing.T) {
+	bin := driverBin(t)
+	ccs := []string{bin}
+	if checkGcc() {
+		ccs = append(ccs, "gcc")
+	}
+	for _, cc := range ccs {
+		dir := tree(t, map[string]string{
+			"src/main.c": "int f(void);\nint main(void) { return f(); }\n",
+			"src/f.c":    "int f(void) { return 0; }\n",
+		})
+		exists := func(args []string, names ...string) {
+			t.Helper()
+			got := runIn(t, dir, cc, args...)
+			if got.status != 0 {
+				t.Errorf("%s %q: %s", cc, args, got.stderr)
+			}
+			for _, name := range names {
+				if err := os.Remove(filepath.Join(dir, name)); err != nil {
+					t.Errorf("%s %q: %v", cc, args, err)
+				}
+			}
+		}
+		exists([]string{"-c", "src/f.c"}, "f.o")
+		exists([]string{"-c", "src/main.c", "src/f.c"}, "main.o", "f.o")
+		exists([]string{"src/main.c", "src/f.c"}, "a.out")
+		if got := runIn(t, dir, cc, "-c", "-o", "x.o", "src/main.c", "src/f.c"); got.status == 0 {
+			t.Errorf("%s: -o with two files was accepted", cc)
+		}
+	}
+}
+
+// TestDriverForceInclude checks where -include finds its file, against what GCC
+// does: in the working directory, not beside the source, and then along -iquote
+// and -I.
+func TestDriverForceInclude(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"here.h":        "int in_cwd;\n#include \"beside_here.h\"\n",
+		"beside_here.h": "int beside_the_header;\n",
+		"src/here.h":    "int beside_the_source;\n",
+		"src/only.h":    "int only_beside_the_source;\n",
+		"src/a.c":       "#include \"own.h\"\nint a;\n",
+		"src/own.h":     "int own;\n",
+		"inc/there.h":   "int in_I;\n",
+		"q/there.h":     "int in_iquote;\n",
+		"inc/last.h":    "int in_I_too;\n",
+		"src/inc/no.h":  "int no;\n",
+		"src/last.h":    "int beside_again;\n",
+	})
+	for _, args := range [][]string{
+		{"-include", "here.h"},
+		{"-include", "there.h", "-include", "last.h", "-Iinc"},
+		{"-include", "there.h", "-Iinc", "-iquote", "q"},
+		{"-include", "only.h"}, // beside the source only: not found
+		{"-include", "only.h", "-Isrc"},
+	} {
+		args = append(args, "-E", "-P", "src/a.c")
+		got := runIn(t, dir, bin, args...)
+		if checkGcc() {
+			want := runIn(t, dir, "gcc", args...)
+			if (got.status == 0) != (want.status == 0) ||
+				got.status == 0 && words(got.stdout) != words(want.stdout) {
+				t.Errorf("%v: status %d %q, gcc: %d %q", args, got.status, got.stdout, want.status, want.stdout)
+			}
+		}
+		if found := !slices.Contains(args, "only.h") || slices.Contains(args, "-Isrc"); found != (got.status == 0) {
+			t.Errorf("%v: status %d: %s", args, got.status, got.stderr)
+		}
+	}
+	got := runIn(t, dir, bin, "-include", "here.h", "-E", "-P", "src/a.c")
+	want := "int in_cwd; int beside_the_header; int own; int a;"
+	if words(got.stdout) != want {
+		t.Errorf("-include here.h: %q", got.stdout)
+	}
+}
+
+// TestDriverLinkMap checks the map of -Wl,-Map: which file or archive member
+// each symbol came from, at the address the program has it.
+func TestDriverLinkMap(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"main.c": "int twice(int);\nint common_one;\nint main(void) { return twice(21 + common_one); }\n",
+		"lib.c":  "static int two = 2;\nint twice(int x) { return two * x; }\n",
+	})
+	for _, args := range [][]string{
+		{"-c", "lib.c", "main.c"},
+		{"-ar", "-o", "libl.a", "lib.o"},
+	} {
+		if got := runIn(t, dir, bin, args...); got.status != 0 {
+			t.Fatalf("%v: %s", args, got.stderr)
+		}
+	}
+	for _, form := range []string{"-Wl,-Map=p.map", "-Wl,-Map,p.map"} {
+		os.Remove(filepath.Join(dir, "p.map"))
+		if got := runIn(t, dir, bin, "-o", "p", "main.o", "libl.a", form); got.status != 0 {
+			t.Fatalf("%s: %s", form, got.stderr)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "p.map"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		from := map[string]string{}
+		addr := map[string]uint64{}
+		var last uint64
+		for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+			if strings.HasPrefix(line, "#") {
+				continue
+			}
+			f := strings.Fields(line)
+			if len(f) != 4 {
+				t.Fatalf("%s: line %q", form, line)
+			}
+			a, err := strconv.ParseUint(f[0], 0, 64)
+			if err != nil || a < last {
+				t.Errorf("%s: %q: bad address or out of order", form, line)
+			}
+			last, addr[f[2]], from[f[2]] = a, a, f[3]
+		}
+		for name, want := range map[string]string{
+			"main": "main.o", "common_one": "main.o", "twice": "libl.a(lib.o)", "_start": "(linker)",
+		} {
+			if from[name] != want {
+				t.Errorf("%s: %s is from %q, want %q\n%s", form, name, from[name], want, data)
+			}
+		}
+		// A source of the same command is named as the source.
+		if got := runIn(t, dir, bin, "-o", "p2", "main.c", "lib.c", "-Wl,-Map=p2.map"); got.status != 0 {
+			t.Fatalf("sources: %s", got.stderr)
+		} else if m, err := os.ReadFile(filepath.Join(dir, "p2.map")); err != nil || !strings.Contains(string(m), " twice lib.c\n") {
+			t.Errorf("sources: %v\n%s", err, m)
+		}
+		exe, err := elf.Open(filepath.Join(dir, "p"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer exe.Close()
+		if exe.Entry != addr["_start"] {
+			t.Errorf("%s: _start at %#x, the entry point is %#x", form, addr["_start"], exe.Entry)
 		}
 	}
 }

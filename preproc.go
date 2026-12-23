@@ -1448,9 +1448,10 @@ type preprocessor struct {
 	counter      int                    // the next value of __COUNTER__
 	started      time.Time              // for __DATE__ and __TIME__
 	includePaths []string
-	quoteDirs    int // includePaths that are for quoted names only, at its start
-	systemFrom   int // includePaths from here on are system directories
-	afterDirs    int // includePaths that come after the built-in headers, at its end
+	quoteDirs    int       // includePaths that are for quoted names only, at its start
+	systemFrom   int       // includePaths from here on are system directories
+	afterDirs    int       // includePaths that come after the built-in headers, at its end
+	forced       int       // #include lines of -include still to come in the main file
 	deps         []depFile // the files that #include read, for -M
 
 	gccLayout    bool        // Preprocess is to write the text of -E
@@ -1458,7 +1459,7 @@ type preprocessor struct {
 	noMarkers    bool        // -P
 	keepComments bool        // -C
 	pendingOut   []ppPending // markers and comments not yet written
-	noStdInc     bool // -nostdinc: only caller-supplied include paths
+	noStdInc     bool        // -nostdinc: only caller-supplied include paths
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
 	lineMarkers  bool // emit # LINE "FILE" markers, by which the lexer names files and lines
@@ -1471,7 +1472,7 @@ type preprocessor struct {
 	collecting bool        // reading a macro call: names are not expanded
 	seekParen  bool        // looking for the '(' of a macro call
 	lines      int         // number of source lines read so far
-	end        srcPos // of the file read last
+	end        srcPos      // of the file read last
 }
 
 // defaultLibcDir is the gaston standard library header directory, always
@@ -3087,7 +3088,13 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		p.errorAt(line, "#%s: %v", dir, err)
 		return
 	}
-	found, ok := p.findHeader(name, quoted, dir == "include_next")
+	// A file of -include is looked for in the working directory, not beside the
+	// source, and then as any quoted name.
+	forced := p.forced > 0 && len(p.files) == 1
+	if forced {
+		p.forced--
+	}
+	found, ok := p.findHeader(name, quoted, dir == "include_next", forced)
 	if !ok {
 		if what, ok := unsupportedHeaders[name]; ok && !quoted {
 			p.errorAt(line, "#%s <%s>: gaston does not have this compiler header: %s", dir, name, what)
@@ -3148,7 +3155,7 @@ func headerName(arg string) (name string, quoted bool, err error) {
 // findHeader looks for a header: next to the current file if its name is
 // quoted, then in the include paths, then among the built-in headers. With next
 // set (#include_next) it goes on after the include path that has the current file.
-func (p *preprocessor) findHeader(name string, quoted, next bool) (foundFile, bool) {
+func (p *preprocessor) findHeader(name string, quoted, next, fromCwd bool) (foundFile, bool) {
 	try := func(path string, dir int) (foundFile, bool) {
 		info, err := os.Stat(path)
 		return foundFile{name: path, dir: dir, info: info}, err == nil && !info.IsDir()
@@ -3163,7 +3170,11 @@ func (p *preprocessor) findHeader(name string, quoted, next bool) (foundFile, bo
 		first = f.pathDir + 1
 	case quoted:
 		// As in GCC the name is not cleaned: __FILE__ shows it.
-		if found, ok := try(f.path[:strings.LastIndexByte(f.path, '/')+1]+name, besideFile); ok {
+		beside := f.path[:strings.LastIndexByte(f.path, '/')+1]
+		if fromCwd {
+			beside = ""
+		}
+		if found, ok := try(beside+name, besideFile); ok {
 			found.system = f.system
 			return found, true
 		}
@@ -3343,7 +3354,7 @@ func (p *preprocessor) expandCondition(toks []ppTok) ([]ppTok, error) {
 				if err != nil {
 					return out, fmt.Errorf("operator %q: %v", t.text, err)
 				}
-				_, val = p.findHeader(name, quoted, t.text == "__has_include_next")
+				_, val = p.findHeader(name, quoted, t.text == "__has_include_next", false)
 			}
 		}
 		t.kind, t.text = ppNumber, strconv.FormatUint(ifBool(val).bits, 10)

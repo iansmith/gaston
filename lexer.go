@@ -47,6 +47,7 @@ type lexer struct {
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
 	outerPending      [][]*Node // the same for the statements around each open block
 	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
+	old               oldState  // old-style function definitions, see oldc.go
 }
 
 func newLexer(src, file string) *lexer {
