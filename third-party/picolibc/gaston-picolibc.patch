@@ -40430,13 +40430,10 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/strtod.c picolibc-pa
  #endif
  
  	delta = bs = bd = NULL;
-@@ -1317,20 +1315,6 @@
-     union { float f; __uint32_t i; } u;
-     u.f = f;
-     return (u.i & 0x7f800000) == 0;
--}
--
--float
+@@ -1320,26 +1318,11 @@
+ }
+ 
+ float
 -strtof_l (const char *__restrict s00, char **__restrict se, locale_t loc)
 -{
 -  double val = strtod_l (s00, se, loc);
@@ -40448,9 +40445,19 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/strtod.c picolibc-pa
 -    _REENT_ERRNO(_REENT) = ERANGE;
 -#endif
 -  return retval;
- }
- 
- float
+-}
+-
+-float
+ strtof (const char *__restrict s00,
+ 	char **__restrict se)
+ {
+   double val = strtod_l (s00, se, __get_current_locale ());
+-  if (isnan (val))
+-    return signbit (val) ? -nanf ("") : nanf ("");
++  /* The conversion keeps a NaN and its sign; no separate case is needed. */
+   float retval = (float) val;
+ #ifndef NO_ERRNO
+   if ((isinf (retval) && !isinf (val)) || (isdenormf(retval) && !isdenorm(val)))
 diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/strtold.c picolibc-patched/cmd/gaston/picolibc/libc/stdlib/strtold.c
 --- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/strtold.c	2026-04-08 22:31:47
 +++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/strtold.c	2026-04-08 22:31:47
