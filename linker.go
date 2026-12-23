@@ -378,6 +378,8 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 	return obj, nil
 }
 
+const noStdioInit = "__no_stdio_init"
+
 // emitPicolibcRuntime emits the runtime that every non-musl link gets: _start,
 // sbrk, the POSIX syscall wrappers and setjmp/longjmp.
 //
@@ -412,6 +414,9 @@ func emitPicolibcRuntime(setTP bool) *codeBuilder {
 	cb.emit(encADDimm(regX1, regSP, 8))
 	cb.emitBL("main")
 	cb.emitBL("exit")
+	// Stands in for __posix_stdio_init in a link without the archive.
+	cb.defineLabel(noStdioInit)
+	cb.emit(encRET())
 
 	gen.emitSbrkFn()
 	gen.emitPosixSyscalls()
@@ -883,6 +888,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		if va, ok := symVA["__posix_stdio_init"]; ok {
 			wordIdx := int((va - lnkCodeBase) / 4)
 			cb.labels["__posix_stdio_init"] = wordIdx
+		} else {
+			cb.labels["__posix_stdio_init"] = cb.labels[noStdioInit]
 		}
 	}
 
