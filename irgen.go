@@ -1386,6 +1386,24 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 			g.emit(Quad{Op: IRAdd, Dst: dst, Src1: baseAddr, Src2: scaled})
 			return dst
 		}
+		if varNode.Kind == KindArray2D {
+			// &a[i][j] is &a[i*innerDim + j] on the flattened array, so the
+			// element stride stays the one the KindArrayVar case above uses.
+			innerDim := 0
+			if li, ok := g.locals[varNode.Name]; ok {
+				innerDim = li.innerDim
+			} else if gbl, ok := g.globals[varNode.Name]; ok {
+				innerDim = gbl.InnerDim
+			}
+			row := binNode("*", varNode.Children[0], &Node{Kind: KindNum, Type: TypeInt, Val: innerDim})
+			row.Type = TypeInt
+			flat := binNode("+", row, varNode.Children[1])
+			flat.Type = TypeInt
+			elem := *varNode
+			elem.Kind = KindArrayVar
+			elem.Children = []*Node{flat}
+			return g.genExpr(&Node{Kind: KindAddrOf, Type: n.Type, Pointee: n.Pointee, Children: []*Node{&elem}})
+		}
 		if varNode.Kind == KindIndexExpr {
 			// &(ptr[idx]) — compute ptr + idx*elemSize without loading.
 			ptr := g.genExpr(varNode.Children[0])
@@ -1401,6 +1419,30 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 			dst := g.newTemp()
 			g.emit(Quad{Op: IRAdd, Dst: dst, Src1: ptr, Src2: scaled})
 			return dst
+		}
+		switch varNode.Kind {
+		case KindVar:
+			// handled below
+		case KindDeref:
+			// &*p is p (C11 §6.5.3.2p3).
+			return g.genExpr(varNode.Children[0])
+		case KindCompoundLit:
+			lit := g.genExpr(varNode)
+			if varNode.Type == TypeStruct || varNode.Type == TypeIntArray {
+				return lit // already the address of the unnamed object
+			}
+			dst := g.newTemp()
+			g.emit(Quad{Op: IRAddrOf, Dst: dst, Src1: lit})
+			return dst
+		case KindCommaExpr:
+			g.genExpr(varNode.Children[0])
+			return g.genExpr(&Node{Kind: KindAddrOf, Type: n.Type, Pointee: n.Pointee,
+				Children: []*Node{varNode.Children[1]}})
+		default:
+			if varNode.Type != TypeStruct {
+				panic(fmt.Sprintf("irgen: cannot take the address of expression kind %v", varNode.Kind))
+			}
+			return g.genExpr(varNode) // struct values are represented by their address
 		}
 		// &var → get the storage address of the variable (never loads through a pointer slot)
 		src := g.addrOf(varNode.Name)
@@ -1897,6 +1939,9 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 
 	case KindUnary:
 		operand := g.genExpr(n.Children[0])
+		if n.Op == "+" {
+			return operand
+		}
 		dst := g.newTemp()
 		zero := IRAddr{Kind: AddrConst, IVal: 0}
 		if isFPType(n.Children[0].Type) {
@@ -2686,19 +2731,10 @@ func (g *irGen) genCompoundLit(n *Node) IRAddr {
 	name := fmt.Sprintf("#clit%d", g.tempN)
 	g.tempN++
 
-	// For &(struct T){...}: n.Type==TypePtr, n.Pointee.Kind==TypeStruct.
-	// Treat as a struct compound lit but return the pointer value.
-	isPtrToStruct := n.Type == TypePtr && n.Pointee != nil && n.Pointee.Kind == TypeStruct
-
 	isArr := n.Type == TypeIntArray
-	isStruct := n.Type == TypeStruct || isPtrToStruct
-	isPtr := isPtrType(n.Type) && !isPtrToStruct
-
-	// Determine the effective struct tag and synthDecl for genInitList.
+	isStruct := n.Type == TypeStruct
+	isPtr := isPtrType(n.Type)
 	structTag := n.StructTag
-	if isPtrToStruct {
-		structTag = n.Pointee.Tag
-	}
 
 	sz := 1
 	if isStruct {
@@ -2730,15 +2766,9 @@ func (g *irGen) genCompoundLit(n *Node) IRAddr {
 	ptrTmp := g.newTemp()
 	g.emit(Quad{Op: IRGetAddr, Dst: ptrTmp, Src1: baseAddr})
 
-	// Build a synthDecl for genInitList (uses struct tag from the inner type).
-	synthDecl := n
-	if isPtrToStruct {
-		synthDecl = &Node{Kind: KindVarDecl, Type: TypeStruct, StructTag: structTag}
-	}
-
 	// Zero-fill + apply init entries.
 	if len(n.Children) > 0 && n.Children[0].Kind == KindInitList {
-		g.genInitList(n.Children[0], ptrTmp, sz*8, synthDecl)
+		g.genInitList(n.Children[0], ptrTmp, sz*8, n)
 	}
 
 	if isStruct || isArr {

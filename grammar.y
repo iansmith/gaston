@@ -22,6 +22,7 @@ import "fmt"
 	declrs []*Declarator
 	ctyp   *CType
 	fdecl  *FunDeclarator
+	tname  *TypeName
 }
 
 // Literals
@@ -68,20 +69,20 @@ import "fmt"
 %type <node>  statement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt case_item return_stmt break_stmt continue_stmt goto_stmt
 %type <nodes> case_list
 %type <node>  opt_expression
-%type <node>  expression var simple_expression ternary_expression logical_expression comparison_expression bitwise_expression additive_expression term factor call comma_expr_list
+%type <node>  expression comma_expr primary_expr unary_expr cast_expr term additive_expression shift_expression
+%type <node>  relational_expression equality_expression bitand_expression bitxor_expression bitor_expression
+%type <node>  logical_and_expression logical_or_expression ternary_expression
+%type <tname> type_name abstract_declarator abstract_array
+%type <typ>   type_name_base
 %type <nodes> args arg_list
 %type <typ>   type_specifier
-%type <sval>  relop addop mulop bitwiseop
+%type <sval>  assignop member_name
 %type <dspec>  declaration_specifiers
 %type <declr>  gd_declarator gd_init_declarator gd_param_declarator
 %type <declrs> gd_init_declarator_list
 %type <ctyp>   gd_pointer
 %type <fdecl>  gd_fun_declarator
 %type <sval>   local_fun_proto
-
-// Logical operators: || < &&
-%left OROR
-%left ANDAND
 
 // Resolve dangling-else: ELSE binds to the nearest IF.
 %nonassoc LOWER_THAN_ELSE
@@ -694,9 +695,7 @@ statement
 	;
 
 expression_stmt
-	: expression ';' { $$ = &Node{Kind: KindExprStmt, Children: []*Node{$1}} }
-	| comma_expr_list ';'
-		{ $$ = &Node{Kind: KindExprStmt, Children: []*Node{$1}} }
+	: comma_expr ';' { $$ = &Node{Kind: KindExprStmt, Children: []*Node{$1}} }
 	| ';'            { $$ = &Node{Kind: KindExprStmt} }
 	;
 
@@ -708,9 +707,7 @@ selection_stmt
 	;
 
 iteration_stmt
-	: WHILE '(' expression ')' statement
-		{ $$ = &Node{Kind: KindIteration, Children: []*Node{$3, $5}} }
-	| WHILE '(' comma_expr_list ')' statement
+	: WHILE '(' comma_expr ')' statement
 		{ $$ = &Node{Kind: KindIteration, Children: []*Node{$3, $5}} }
 	;
 
@@ -832,474 +829,204 @@ return_stmt
 		{ $$ = &Node{Kind: KindReturn, Children: []*Node{$2}} }
 	;
 
+/* ── Expressions, layered as in C11 §6.5 ─────────────────────────────────
+   "expression" is the assignment-expression (no top-level comma);
+   "comma_expr" is the full expression. */
+primary_expr
+	: ID                  { $$ = &Node{Kind: KindVar, Name: $1} }
+	| NUM                 { $$ = &Node{Kind: KindNum, Val: $1} }
+	| FNUM                { $$ = &Node{Kind: KindFNum, FVal: $1} }
+	| CHAR_LIT            { $$ = &Node{Kind: KindCharLit, Val: $1, Type: TypeInt} }
+	| STRING_LIT          { $$ = &Node{Kind: KindStrLit, Name: $1, Type: TypeCharPtr} }
+	| '(' comma_expr ')'  { $$ = $2 }
+	/* ── Statement expressions (GCC extension) ── */
+	| '(' '{' block_item_list '}' ')'
+		{ $$ = &Node{Kind: KindStmtExpr, Children: $3} }
+	| GENERIC '(' expression ',' generic_assoc_list ')'
+		{ $$ = &Node{Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
+	| VA_ARG '(' expression ',' type_name ')'
+		{ $$ = $5.node(KindVAArg); $$.Children = []*Node{$3} }
+	;
+
 postfix_expr
-	: var
+	: primary_expr
 		{ $$ = $1 }
-	| call
-		{ $$ = $1 }
-	/* Indirect call through var (covers arr[i]() where arr[i] reduces to var first) */
-	| var '(' args ')'
-		{ $$ = &Node{Kind: KindIndirectCall, Children: append([]*Node{$1}, $3...)} }
-	| postfix_expr ARROW ID
+	| postfix_expr '[' comma_expr ']'
+		{ $$ = indexNode($1, $3) }
+	| postfix_expr '(' args ')'
+		{ $$ = callNode($1, $3) }
+	| postfix_expr ARROW member_name
 		{ $$ = &Node{Kind: KindFieldAccess, Op: "->", Name: $3, Children: []*Node{$1}} }
-	| postfix_expr '.' ID
+	| postfix_expr '.' member_name
 		{ $$ = &Node{Kind: KindFieldAccess, Op: ".", Name: $3, Children: []*Node{$1}} }
 	| postfix_expr INC
 		{ $$ = &Node{Kind: KindPostInc, Children: []*Node{$1}} }
 	| postfix_expr DEC
 		{ $$ = &Node{Kind: KindPostDec, Children: []*Node{$1}} }
-	| postfix_expr '[' expression ']'
-		{ $$ = &Node{Kind: KindIndexExpr, Children: []*Node{$1, $3}} }
-	/* Indirect call through array subscript: fp_array[i](args) */
-	| postfix_expr '[' expression ']' '(' args ')'
-		{ callee := &Node{Kind: KindIndexExpr, Children: []*Node{$1, $3}}
-		  $$ = &Node{Kind: KindIndirectCall, Children: append([]*Node{callee}, $6...)} }
-	/* Indirect call through struct field: stream->put(args) */
-	| postfix_expr ARROW ID '(' args ')'
-		{ callee := &Node{Kind: KindFieldAccess, Op: "->", Name: $3, Children: []*Node{$1}}
-		  $$ = &Node{Kind: KindIndirectCall, Children: append([]*Node{callee}, $5...)} }
-	| postfix_expr '.' ID '(' args ')'
-		{ callee := &Node{Kind: KindFieldAccess, Op: ".", Name: $3, Children: []*Node{$1}}
-		  $$ = &Node{Kind: KindIndirectCall, Children: append([]*Node{callee}, $5...)} }
-	/* Parenthesized expression with field access: (expr).field */
-	| '(' expression ')' '.' ID
-		{ $$ = &Node{Kind: KindFieldAccess, Op: ".", Name: $5, Children: []*Node{$2}} }
-	/* Parenthesized expression with arrow: (expr)->field */
-	| '(' expression ')' ARROW ID
-		{ $$ = &Node{Kind: KindFieldAccess, Op: "->", Name: $5, Children: []*Node{$2}} }
-	/* Comma-expression in parens with arrow: (a, b)->field */
-	| '(' comma_expr_list ')' ARROW ID
-		{ $$ = &Node{Kind: KindFieldAccess, Op: "->", Name: $5, Children: []*Node{$2}} }
-	/* Comma-expression in parens with dot: (a, b).field */
-	| '(' comma_expr_list ')' '.' ID
-		{ $$ = &Node{Kind: KindFieldAccess, Op: ".", Name: $5, Children: []*Node{$2}} }
-	/* Indirect call through parenthesized arrow: (expr)->fn(args) */
-	| '(' expression ')' ARROW ID '(' args ')'
-		{ callee := &Node{Kind: KindFieldAccess, Op: "->", Name: $5, Children: []*Node{$2}}
-		  $$ = &Node{Kind: KindIndirectCall, Children: append([]*Node{callee}, $7...)} }
-	| '(' expression ')' '.' ID '(' args ')'
-		{ callee := &Node{Kind: KindFieldAccess, Op: ".", Name: $5, Children: []*Node{$2}}
-		  $$ = &Node{Kind: KindIndirectCall, Children: append([]*Node{callee}, $7...)} }
-	/* Parenthesized expression with subscript: (expr)[idx] */
-	| '(' expression ')' '[' expression ']'
-		{ $$ = &Node{Kind: KindIndexExpr, Children: []*Node{$2, $5}} }
-	/* Post-increment/decrement on parenthesized expression: (x)++, (x)-- */
-	| '(' expression ')' INC
-		{ $$ = &Node{Kind: KindPostInc, Children: []*Node{$2}} }
-	| '(' expression ')' DEC
-		{ $$ = &Node{Kind: KindPostDec, Children: []*Node{$2}} }
-	/* Indirect call through parenthesized expression: (ptr->fn)(args), (fnptr)(args) */
-	| '(' expression ')' '(' args ')'
-		{ $$ = &Node{Kind: KindIndirectCall, Children: append([]*Node{$2}, $5...)} }
-	/* Chained call: f(x)(y) — result of call is a function pointer, call it */
-	| call '(' args ')'
-		{ $$ = &Node{Kind: KindIndirectCall, Children: append([]*Node{$1}, $3...)} }
-	/* String literal subscript: "str"[0] — char at given index */
-	| STRING_LIT '[' expression ']'
-		{ base := &Node{Kind: KindStrLit, Name: $1, Type: TypeCharPtr}
-		  $$ = &Node{Kind: KindIndexExpr, Children: []*Node{base, $3}} }
+	/* ── Compound literals (C99 §6.5.2.5) ── */
+	| '(' type_name ')' '{' init_list '}'
+		{ $$ = compoundLitNode($2, $5) }
+	| '(' type_name ')' '{' init_list ',' '}'
+		{ $$ = compoundLitNode($2, $5) }
+	| '(' type_name ')' '{' '}'
+		{ $$ = compoundLitNode($2, nil) }
 	;
 
-expression
-	: postfix_expr '=' expression
-		{ $$ = &Node{Kind: KindAssign, Children: []*Node{$1, $3}} }
-	| '(' expression ')' '=' expression
-		{ $$ = &Node{Kind: KindAssign, Children: []*Node{$2, $5}} }
-	/* ── Compound assignment with parenthesized LHS: (expr) += rhs ── */
-	| '(' expression ')' PLUSEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "+", Children: []*Node{$2, $5}} }
-	| '(' expression ')' MINUSEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "-", Children: []*Node{$2, $5}} }
-	| '(' expression ')' STAREQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "*", Children: []*Node{$2, $5}} }
-	| '(' expression ')' ANDEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "&", Children: []*Node{$2, $5}} }
-	| '(' expression ')' OREQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "|", Children: []*Node{$2, $5}} }
-	| '(' expression ')' XOREQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "^", Children: []*Node{$2, $5}} }
-	| '(' expression ')' SHLEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "<<", Children: []*Node{$2, $5}} }
-	| '(' expression ')' SHREQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: ">>", Children: []*Node{$2, $5}} }
-	| '(' expression ')' DIVEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "/", Children: []*Node{$2, $5}} }
-	| '(' expression ')' MODEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "%", Children: []*Node{$2, $5}} }
-	| '*' factor '=' expression
-		{ lhs := &Node{Kind: KindDeref, Children: []*Node{$2}}; $$ = &Node{Kind: KindAssign, Children: []*Node{lhs, $4}} }
-	/* ── Compound assignment through pointer: "*eptr += expr" ── */
-	| '*' factor PLUSEQ expression
-		{ lhs := &Node{Kind: KindDeref, Children: []*Node{$2}}; $$ = &Node{Kind: KindCompoundAssign, Op: "+", Children: []*Node{lhs, $4}} }
-	| '*' factor MINUSEQ expression
-		{ lhs := &Node{Kind: KindDeref, Children: []*Node{$2}}; $$ = &Node{Kind: KindCompoundAssign, Op: "-", Children: []*Node{lhs, $4}} }
-	| '*' factor STAREQ expression
-		{ lhs := &Node{Kind: KindDeref, Children: []*Node{$2}}; $$ = &Node{Kind: KindCompoundAssign, Op: "*", Children: []*Node{lhs, $4}} }
-	| '*' factor SHREQ expression
-		{ lhs := &Node{Kind: KindDeref, Children: []*Node{$2}}; $$ = &Node{Kind: KindCompoundAssign, Op: ">>", Children: []*Node{lhs, $4}} }
-	| '*' factor SHLEQ expression
-		{ lhs := &Node{Kind: KindDeref, Children: []*Node{$2}}; $$ = &Node{Kind: KindCompoundAssign, Op: "<<", Children: []*Node{lhs, $4}} }
-	| '*' factor OREQ expression
-		{ lhs := &Node{Kind: KindDeref, Children: []*Node{$2}}; $$ = &Node{Kind: KindCompoundAssign, Op: "|", Children: []*Node{lhs, $4}} }
-	| '*' factor ANDEQ expression
-		{ lhs := &Node{Kind: KindDeref, Children: []*Node{$2}}; $$ = &Node{Kind: KindCompoundAssign, Op: "&", Children: []*Node{lhs, $4}} }
-	| postfix_expr PLUSEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "+", Children: []*Node{$1, $3}} }
-	| postfix_expr MINUSEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "-", Children: []*Node{$1, $3}} }
-	| postfix_expr STAREQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "*", Children: []*Node{$1, $3}} }
-	| postfix_expr DIVEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "/", Children: []*Node{$1, $3}} }
-	| postfix_expr MODEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "%", Children: []*Node{$1, $3}} }
-	| postfix_expr ANDEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "&", Children: []*Node{$1, $3}} }
-	| postfix_expr OREQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "|", Children: []*Node{$1, $3}} }
-	| postfix_expr XOREQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "^", Children: []*Node{$1, $3}} }
-	| postfix_expr SHLEQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: "<<", Children: []*Node{$1, $3}} }
-	| postfix_expr SHREQ expression
-		{ $$ = &Node{Kind: KindCompoundAssign, Op: ">>", Children: []*Node{$1, $3}} }
-	| simple_expression
-		{ $$ = $1 }
+unary_expr
+	: postfix_expr        { $$ = $1 }
+	| INC unary_expr      { $$ = &Node{Kind: KindPreInc, Children: []*Node{$2}} }
+	| DEC unary_expr      { $$ = &Node{Kind: KindPreDec, Children: []*Node{$2}} }
+	| '&' cast_expr       { $$ = &Node{Kind: KindAddrOf, Children: []*Node{$2}} }
+	| '*' cast_expr       { $$ = &Node{Kind: KindDeref, Children: []*Node{$2}} }
+	| '+' cast_expr       { $$ = &Node{Kind: KindUnary, Op: "+", Children: []*Node{$2}} }
+	| '-' cast_expr       { $$ = &Node{Kind: KindUnary, Op: "-", Children: []*Node{$2}} }
+	| '~' cast_expr       { $$ = &Node{Kind: KindUnary, Op: "~", Children: []*Node{$2}} }
+	| '!' cast_expr       { $$ = &Node{Kind: KindUnary, Op: "!", Children: []*Node{$2}} }
+	| ANDAND ID           { $$ = &Node{Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
+	| SIZEOF unary_expr   { $$ = &Node{Kind: KindSizeof, Children: []*Node{$2}} }
+	| SIZEOF '(' type_name ')'
+		{ $$ = $3.node(KindSizeof) }
+	| ALIGNOF unary_expr  { $$ = &Node{Kind: KindAlignof, Children: []*Node{$2}} }
+	| ALIGNOF '(' type_name ')'
+		{ $$ = $3.node(KindAlignof) }
 	;
 
-var
-	: ID
-		{ $$ = &Node{Kind: KindVar, Name: $1} }
-	| ID '[' expression ']' '[' expression ']'
-		{ $$ = &Node{Kind: KindArray2D, Name: $1, Children: []*Node{$3, $6}} }
-	| ID '[' expression ']'
-		{ $$ = &Node{Kind: KindArrayVar, Name: $1, Children: []*Node{$3}} }
-	;
-
-simple_expression
-	: ternary_expression
-		{ $$ = $1 }
-	;
-
-ternary_expression
-	: logical_expression QUESTION ternary_expression ':' ternary_expression
-		{ $$ = &Node{Kind: KindTernary, Children: []*Node{$1, $3, $5}} }
-	| logical_expression
-		{ $$ = $1 }
-	;
-
-logical_expression
-	: logical_expression ANDAND comparison_expression
-		{ $$ = &Node{Kind: KindLogAnd, Children: []*Node{$1, $3}} }
-	| logical_expression OROR comparison_expression
-		{ $$ = &Node{Kind: KindLogOr, Children: []*Node{$1, $3}} }
-	| comparison_expression
-		{ $$ = $1 }
-	;
-
-comparison_expression
-	: bitwise_expression relop bitwise_expression
-		{ $$ = &Node{Kind: KindBinOp, Op: $2, Children: []*Node{$1, $3}} }
-	| bitwise_expression
-		{ $$ = $1 }
-	;
-
-bitwise_expression
-	: bitwise_expression bitwiseop additive_expression
-		{ $$ = &Node{Kind: KindBinOp, Op: $2, Children: []*Node{$1, $3}} }
-	| additive_expression
-		{ $$ = $1 }
-	;
-
-bitwiseop
-	: '&'    { $$ = "&" }
-	| '|'    { $$ = "|" }
-	| '^'    { $$ = "^" }
-	| LSHIFT { $$ = "<<" }
-	| RSHIFT { $$ = ">>" }
-	;
-
-relop
-	: LE   { $$ = "<=" }
-	| '<'  { $$ = "<" }
-	| '>'  { $$ = ">" }
-	| GE   { $$ = ">=" }
-	| EQ   { $$ = "==" }
-	| NE   { $$ = "!=" }
-	;
-
-additive_expression
-	: additive_expression addop term
-		{ $$ = &Node{Kind: KindBinOp, Op: $2, Children: []*Node{$1, $3}} }
-	| term
-		{ $$ = $1 }
-	;
-
-addop
-	: '+' { $$ = "+" }
-	| '-' { $$ = "-" }
+cast_expr
+	: unary_expr          { $$ = $1 }
+	| '(' type_name ')' cast_expr
+		{ $$ = $2.node(KindCast); $$.Children = []*Node{$4} }
 	;
 
 term
-	: term mulop factor
-		{ $$ = &Node{Kind: KindBinOp, Op: $2, Children: []*Node{$1, $3}} }
-	| factor
-		{ $$ = $1 }
+	: cast_expr                              { $$ = $1 }
+	| term '*' cast_expr                     { $$ = binNode("*", $1, $3) }
+	| term '/' cast_expr                     { $$ = binNode("/", $1, $3) }
+	| term '%' cast_expr                     { $$ = binNode("%", $1, $3) }
 	;
 
-mulop
-	: '*' { $$ = "*" }
-	| '/' { $$ = "/" }
-	| '%' { $$ = "%" }
+additive_expression
+	: term                                   { $$ = $1 }
+	| additive_expression '+' term           { $$ = binNode("+", $1, $3) }
+	| additive_expression '-' term           { $$ = binNode("-", $1, $3) }
 	;
 
-factor
-	: '(' expression ')' { $$ = $2 }
-	/* ── C comma operator inside parens: (expr1, expr2, ...) ── */
-	| '(' comma_expr_list ')'
-		{ $$ = $2 }
-	| postfix_expr        { $$ = $1 }
-	| NUM                 { $$ = &Node{Kind: KindNum, Val: $1} }
-	| FNUM                { $$ = &Node{Kind: KindFNum, FVal: $1, Type: TypeDouble} }
-	| CHAR_LIT            { $$ = &Node{Kind: KindCharLit, Val: $1, Type: TypeInt} }
-	| STRING_LIT          { $$ = &Node{Kind: KindStrLit, Name: $1, Type: TypeCharPtr} }
-	| '-' factor          { $$ = &Node{Kind: KindUnary, Op: "-", Children: []*Node{$2}} }
-	| '!' factor          { $$ = &Node{Kind: KindUnary, Op: "!", Children: []*Node{$2}} }
-	| '~' factor          { $$ = &Node{Kind: KindUnary, Op: "~", Children: []*Node{$2}} }
-	| INC factor          { $$ = &Node{Kind: KindPreInc, Children: []*Node{$2}} }
-	| DEC factor          { $$ = &Node{Kind: KindPreDec, Children: []*Node{$2}} }
-	| '&' var             { $$ = &Node{Kind: KindAddrOf, Children: []*Node{$2}} }
-	/* General address-of: covers &postfix_expr chains like &p->f.g, &arr[i], &(*p)->f.g.
-	   The specific '&' postfix_expr ARROW ID / '.' ID / '[' ']' rules below are now
-	   dead code (postfix_expr chains extend as far as possible before this fires), but
-	   kept for documentation. Reduce/reduce conflicts with those rules are resolved in
-	   favour of the postfix_expr rule (earlier in grammar), so the full chain is built
-	   first and this rule wraps it in KindAddrOf. */
-	| '&' postfix_expr    { $$ = &Node{Kind: KindAddrOf, Children: []*Node{$2}} }
-	| ANDAND ID           { $$ = &Node{Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
-	| '&' '(' expression ')' { $$ = &Node{Kind: KindAddrOf, Children: []*Node{$3}} }
-	/* Address-of array element through dereference: &(*p)[idx] — &(expr)[idx] */
-	| '&' '(' expression ')' '[' expression ']'
-		{ idx := &Node{Kind: KindIndexExpr, Children: []*Node{$3, $6}}
-		  $$ = &Node{Kind: KindAddrOf, Children: []*Node{idx}} }
-	/* Address of array subscript on struct member: &g->member[expr] */
-	| '&' postfix_expr '[' expression ']'
-		{ idx := &Node{Kind: KindIndexExpr, Children: []*Node{$2, $4}}
-		  $$ = &Node{Kind: KindAddrOf, Children: []*Node{idx}} }
-	/* Address of struct field: &s.field or &p->field or &(p->field) */
-	| '&' postfix_expr ARROW ID  { fa := &Node{Kind: KindFieldAccess, Op: "->", Name: $4, Children: []*Node{$2}}; $$ = &Node{Kind: KindAddrOf, Children: []*Node{fa}} }
-	| '&' postfix_expr '.' ID    { fa := &Node{Kind: KindFieldAccess, Op: ".", Name: $4, Children: []*Node{$2}}; $$ = &Node{Kind: KindAddrOf, Children: []*Node{fa}} }
-	/* Address of string literal subscript: &"str"[N] → const char* pointer into the string */
-	| '&' STRING_LIT '[' expression ']'
-		{ base := &Node{Kind: KindStrLit, Name: $2, Type: TypeCharPtr}
-		  idx := &Node{Kind: KindIndexExpr, Type: TypeChar, Children: []*Node{base, $4}}
-		  $$ = &Node{Kind: KindAddrOf, Children: []*Node{idx}} }
-	/* NOTE: '&' '(' postfix_expr ARROW ID ')' and '&' '(' postfix_expr '.' ID ')' are
-	   intentionally omitted. They are redundant with '&' '(' expression ')' (rule 979) and
-	   they cause S/R conflicts that prevent '&' '(' expression ')' '.' ID from working. */
-	| '*' factor          { $$ = &Node{Kind: KindDeref, Children: []*Node{$2}} }
-	| SIZEOF '(' type_specifier ')'
-		{ $$ = &Node{Kind: KindSizeof, Type: $3.Kind, StructTag: $3.Tag} }
-	| SIZEOF '(' type_specifier '*' ')'
-		{ $$ = &Node{Kind: KindSizeof, Type: TypePtr} }
-	| SIZEOF '(' CONST type_specifier '*' ')'
-		{ $$ = &Node{Kind: KindSizeof, Type: TypePtr} }
-	| SIZEOF '(' type_specifier '*' '*' ')'
-		{ $$ = &Node{Kind: KindSizeof, Type: TypePtr} }
-	| SIZEOF '(' type_specifier '[' const_int_expr ']' ')'
-		{
-			// sizeof(T[N]): used as a static assertion (C trick). If N <= 0 the assertion
-			// would fire in GCC/clang. Gaston silently accepts negative dimensions here
-			// because (a) gaston can't always evaluate complex const_int_exprs (e.g.
-			// offsetof computations), and (b) the real compiler will catch true failures.
-			dim := $5
-			if dim <= 0 { dim = 1 }
-			$$ = &Node{Kind: KindNum, Val: sizeofType($3) * dim}
-		}
-	| SIZEOF '(' STRUCT ID ')'
-		{ $$ = &Node{Kind: KindSizeof, StructTag: $4} }
-	| SIZEOF '(' STRUCT ID '*' ')'
-		{ $$ = &Node{Kind: KindSizeof, Type: TypePtr} }
-	| SIZEOF '(' UNION ID ')'
-		{ $$ = &Node{Kind: KindSizeof, StructTag: $4} }
-	| SIZEOF '(' expression ')'
-		{ $$ = &Node{Kind: KindSizeof, Children: []*Node{$3}} }
-	| SIZEOF postfix_expr
-		{ $$ = &Node{Kind: KindSizeof, Children: []*Node{$2}} }
-	| SIZEOF '*' factor
-		{ deref := &Node{Kind: KindDeref, Children: []*Node{$3}}; $$ = &Node{Kind: KindSizeof, Children: []*Node{deref}} }
-	| ALIGNOF '(' type_specifier ')'
-		{ $$ = &Node{Kind: KindAlignof, Type: $3.Kind, StructTag: $3.Tag} }
-	| ALIGNOF '(' type_specifier '*' ')'
-		{ $$ = &Node{Kind: KindAlignof, Type: TypePtr} }
-	| ALIGNOF '(' STRUCT ID ')'
-		{ $$ = &Node{Kind: KindAlignof, StructTag: $4} }
-	| ALIGNOF '(' expression ')'
-		{ $$ = &Node{Kind: KindAlignof, Children: []*Node{$3}} }
-	| GENERIC '(' expression ',' generic_assoc_list ')'
-		{ $$ = &Node{Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
-	| VA_ARG '(' expression ',' type_specifier ')'
-		{
-			n := ctNode(KindVAArg, $5, "")
-			n.Children = []*Node{$3}
-			$$ = n
-		}
-	| VA_ARG '(' expression ',' type_specifier '*' ')'
-		{
-			n := &Node{Kind: KindVAArg, Type: TypePtr}
-			n.Pointee = $5
-			n.Children = []*Node{$3}
-			$$ = n
-		}
-	| VA_ARG '(' expression ',' CONST type_specifier '*' ')'
-		{
-			n := &Node{Kind: KindVAArg, Type: TypePtr}
-			n.Pointee = $6
-			n.Children = []*Node{$3}
-			$$ = n
-		}
-	| VA_ARG '(' expression ',' type_specifier '*' '*' ')'
-		{
-			n := &Node{Kind: KindVAArg, Type: TypePtr}
-			n.Pointee = ptrCType($5)
-			n.Children = []*Node{$3}
-			$$ = n
-		}
-	| VA_ARG '(' expression ',' STRUCT ID '*' ')'
-		{
-			n := &Node{Kind: KindVAArg, Type: TypePtr}
-			n.Pointee = structCType($6)
-			n.Children = []*Node{$3}
-			$$ = n
-		}
-	| '(' type_specifier ')' factor
-		{ $$ = castNode($2, $4) }
-	| '(' type_specifier '*' ')' factor
-		{ n := &Node{Kind: KindCast, Type: TypePtr}; n.Pointee = $2; n.Children = []*Node{$5}; $$ = n }
-	| '(' CONST type_specifier '*' ')' factor
-		{ n := &Node{Kind: KindCast, Type: TypePtr}; n.Pointee = $3; n.Children = []*Node{$6}; $$ = n }
-	| '(' type_specifier '*' '*' ')' factor
-		{ n := &Node{Kind: KindCast, Type: TypePtr}; n.Pointee = ptrCType($2); n.Children = []*Node{$6}; $$ = n }
-	| '(' CONST type_specifier '*' '*' ')' factor
-		{ n := &Node{Kind: KindCast, Type: TypePtr}; n.Pointee = ptrCType($3); n.Children = []*Node{$7}; $$ = n }
-	| '(' STRUCT ID '*' ')' factor
-		{ n := &Node{Kind: KindCast, Type: TypePtr}; n.Pointee = structCType($3); n.Children = []*Node{$6}; $$ = n }
-	| '(' STRUCT ID ')' factor
-		{ n := &Node{Kind: KindCast, Type: TypeStruct, StructTag: $3}; n.Children = []*Node{$5}; $$ = n }
-	/* Cast to anonymous struct pointer: (struct { ... }*) expr — register a real struct def */
-	| '(' STRUCT '{' field_list '}' '*' ')' factor
-		{ l := yylex.(*lexer); tag := l.nextAnon()
-		  sd := &Node{Kind: KindStructDef, Name: tag, Children: $4}
-		  l.pendingStructDefs = append(l.pendingStructDefs, sd)
-		  n := &Node{Kind: KindCast, Type: TypePtr}; n.Pointee = structCType(tag); n.Children = []*Node{$8}; $$ = n }
-	| '(' STRUCT '{' field_list '}' ')' factor
-		{ tag := anonStructTag(yylex.(*lexer), $4, false)
-		  n := &Node{Kind: KindCast, Type: TypeStruct, StructTag: tag}; n.Children = []*Node{$7}; $$ = n }
-	/* Cast to anonymous union: (union { ... }) expr — mirrors the anonymous-struct
-	   cast above, registering a real (union) struct def. */
-	| '(' UNION '{' field_list '}' ')' factor
-		{ tag := anonStructTag(yylex.(*lexer), $4, true)
-		  n := &Node{Kind: KindCast, Type: TypeStruct, StructTag: tag}; n.Children = []*Node{$7}; $$ = n }
-	/* Cast to function pointer: (rettype (*)(params)) expr — treated as TypePtr cast */
-	| '(' type_specifier '(' '*' ')' '(' fp_param_types ')' ')' factor
-		{ n := &Node{Kind: KindCast, Type: TypePtr}; n.Pointee = $2; n.Children = []*Node{$10}; $$ = n }
-	| '(' type_specifier '*' '(' '*' ')' '(' fp_param_types ')' ')' factor
-		{ n := &Node{Kind: KindCast, Type: TypePtr}; n.Pointee = ptrCType($2); n.Children = []*Node{$11}; $$ = n }
-	/* removed: '(' '*' postfix_expr ARROW ID ')' '(' args ')' — caused S/R conflict
-	   preventing (*p->field) from parsing. Handled via '(' expression ')' '(' args ')' */
-	/* ── Address-of compound literal: &(struct T){...} — produces TypePtr ── */
-	| '&' '(' STRUCT ID ')' '{' init_list '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypePtr}
-		  n.Pointee = structCType($4)
-		  n.Children = []*Node{{Kind: KindInitList, Children: $7}}
-		  $$ = n }
-	| '&' '(' STRUCT ID ')' '{' init_list ',' '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypePtr}
-		  n.Pointee = structCType($4)
-		  n.Children = []*Node{{Kind: KindInitList, Children: $7}}
-		  $$ = n }
-	| '&' '(' STRUCT ID ')' '{' '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypePtr}
-		  n.Pointee = structCType($4)
-		  n.Children = []*Node{{Kind: KindInitList}}
-		  $$ = n }
-	/* ── Array compound literal: (int[]){...} ── */
-	| '(' type_specifier '[' ']' ')' '{' init_list '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypeIntArray, ElemType: $2.Kind}
-		  n.Children = []*Node{{Kind: KindInitList, Children: $7}}
-		  $$ = n }
-	| '(' type_specifier '[' ']' ')' '{' init_list ',' '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypeIntArray, ElemType: $2.Kind}
-		  n.Children = []*Node{{Kind: KindInitList, Children: $7}}
-		  $$ = n }
-	| '(' type_specifier '[' const_int_expr ']' ')' '{' init_list '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypeIntArray, ElemType: $2.Kind, Val: $4}
-		  n.Children = []*Node{{Kind: KindInitList, Children: $8}}
-		  $$ = n }
-	| '(' type_specifier '[' const_int_expr ']' ')' '{' init_list ',' '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypeIntArray, ElemType: $2.Kind, Val: $4}
-		  n.Children = []*Node{{Kind: KindInitList, Children: $8}}
-		  $$ = n }
-	/* ── Compound literals (C99 §6.5.2.5) ── */
-	| '(' type_specifier ')' '{' init_list '}'
-		{ n := ctNode(KindCompoundLit, $2, "")
-		  n.Children = []*Node{{Kind: KindInitList, Children: $5}}
-		  $$ = n }
-	| '(' type_specifier ')' '{' init_list ',' '}'
-		{ n := ctNode(KindCompoundLit, $2, "")
-		  n.Children = []*Node{{Kind: KindInitList, Children: $5}}
-		  $$ = n }
-	| '(' type_specifier ')' '{' '}'
-		{ n := ctNode(KindCompoundLit, $2, "")
-		  n.Children = []*Node{{Kind: KindInitList}}
-		  $$ = n }
-	| '(' type_specifier '*' ')' '{' init_list '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypePtr}
-		  n.Pointee = $2
-		  n.Children = []*Node{{Kind: KindInitList, Children: $6}}
-		  $$ = n }
-	| '(' type_specifier '*' ')' '{' init_list ',' '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypePtr}
-		  n.Pointee = $2
-		  n.Children = []*Node{{Kind: KindInitList, Children: $6}}
-		  $$ = n }
-	| '(' STRUCT ID ')' '{' init_list '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypeStruct, StructTag: $3}
-		  n.Children = []*Node{{Kind: KindInitList, Children: $6}}
-		  $$ = n }
-	| '(' STRUCT ID ')' '{' init_list ',' '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypeStruct, StructTag: $3}
-		  n.Children = []*Node{{Kind: KindInitList, Children: $6}}
-		  $$ = n }
-	| '(' STRUCT ID ')' '{' '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypeStruct, StructTag: $3}
-		  n.Children = []*Node{{Kind: KindInitList}}
-		  $$ = n }
-	| '(' UNION ID ')' '{' init_list '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypeStruct, StructTag: $3}
-		  n.Children = []*Node{{Kind: KindInitList, Children: $6}}
-		  $$ = n }
-	| '(' UNION ID ')' '{' init_list ',' '}'
-		{ n := &Node{Kind: KindCompoundLit, Type: TypeStruct, StructTag: $3}
-		  n.Children = []*Node{{Kind: KindInitList, Children: $6}}
-		  $$ = n }
-	/* Anonymous struct/union compound literals: ((struct{...}){...}), ((union{...}){...}) —
-	   musl's libm.h bit-twiddling macros: ((union{double f; uint64_t i;}){x}).i */
-	| '(' STRUCT '{' field_list '}' ')' '{' init_list '}'
-		{ tag := anonStructTag(yylex.(*lexer), $4, false); $$ = anonCompoundLit(tag, $8) }
-	| '(' STRUCT '{' field_list '}' ')' '{' init_list ',' '}'
-		{ tag := anonStructTag(yylex.(*lexer), $4, false); $$ = anonCompoundLit(tag, $8) }
-	| '(' STRUCT '{' field_list '}' ')' '{' '}'
-		{ tag := anonStructTag(yylex.(*lexer), $4, false); $$ = anonCompoundLit(tag, nil) }
-	| '(' UNION '{' field_list '}' ')' '{' init_list '}'
-		{ tag := anonStructTag(yylex.(*lexer), $4, true); $$ = anonCompoundLit(tag, $8) }
-	| '(' UNION '{' field_list '}' ')' '{' init_list ',' '}'
-		{ tag := anonStructTag(yylex.(*lexer), $4, true); $$ = anonCompoundLit(tag, $8) }
-	| '(' UNION '{' field_list '}' ')' '{' '}'
-		{ tag := anonStructTag(yylex.(*lexer), $4, true); $$ = anonCompoundLit(tag, nil) }
-	/* ── Statement expressions (GCC extension) ── */
-	| '(' '{' block_item_list '}' ')'
-		{ $$ = &Node{Kind: KindStmtExpr, Children: $3} }
+shift_expression
+	: additive_expression                    { $$ = $1 }
+	| shift_expression LSHIFT additive_expression  { $$ = binNode("<<", $1, $3) }
+	| shift_expression RSHIFT additive_expression  { $$ = binNode(">>", $1, $3) }
+	;
+
+relational_expression
+	: shift_expression                       { $$ = $1 }
+	| relational_expression '<' shift_expression   { $$ = binNode("<", $1, $3) }
+	| relational_expression '>' shift_expression   { $$ = binNode(">", $1, $3) }
+	| relational_expression LE shift_expression    { $$ = binNode("<=", $1, $3) }
+	| relational_expression GE shift_expression    { $$ = binNode(">=", $1, $3) }
+	;
+
+equality_expression
+	: relational_expression                  { $$ = $1 }
+	| equality_expression EQ relational_expression { $$ = binNode("==", $1, $3) }
+	| equality_expression NE relational_expression { $$ = binNode("!=", $1, $3) }
+	;
+
+bitand_expression
+	: equality_expression                    { $$ = $1 }
+	| bitand_expression '&' equality_expression    { $$ = binNode("&", $1, $3) }
+	;
+
+bitxor_expression
+	: bitand_expression                      { $$ = $1 }
+	| bitxor_expression '^' bitand_expression      { $$ = binNode("^", $1, $3) }
+	;
+
+bitor_expression
+	: bitxor_expression                      { $$ = $1 }
+	| bitor_expression '|' bitxor_expression       { $$ = binNode("|", $1, $3) }
+	;
+
+logical_and_expression
+	: bitor_expression                       { $$ = $1 }
+	| logical_and_expression ANDAND bitor_expression
+		{ $$ = &Node{Kind: KindLogAnd, Children: []*Node{$1, $3}} }
+	;
+
+logical_or_expression
+	: logical_and_expression                 { $$ = $1 }
+	| logical_or_expression OROR logical_and_expression
+		{ $$ = &Node{Kind: KindLogOr, Children: []*Node{$1, $3}} }
+	;
+
+ternary_expression
+	: logical_or_expression                  { $$ = $1 }
+	| logical_or_expression QUESTION comma_expr ':' ternary_expression
+		{ $$ = &Node{Kind: KindTernary, Children: []*Node{$1, $3, $5}} }
+	;
+
+expression
+	: ternary_expression                     { $$ = $1 }
+	| unary_expr '=' expression
+		{ $$ = &Node{Kind: KindAssign, Children: []*Node{$1, $3}} }
+	| unary_expr assignop expression
+		{ $$ = &Node{Kind: KindCompoundAssign, Op: $2, Children: []*Node{$1, $3}} }
+	;
+
+assignop
+	: PLUSEQ   { $$ = "+" }
+	| MINUSEQ  { $$ = "-" }
+	| STAREQ   { $$ = "*" }
+	| DIVEQ    { $$ = "/" }
+	| MODEQ    { $$ = "%" }
+	| ANDEQ    { $$ = "&" }
+	| OREQ     { $$ = "|" }
+	| XOREQ    { $$ = "^" }
+	| SHLEQ    { $$ = "<<" }
+	| SHREQ    { $$ = ">>" }
+	;
+
+comma_expr
+	: expression                             { $$ = $1 }
+	| comma_expr ',' expression
+		{ $$ = &Node{Kind: KindCommaExpr, Children: []*Node{$1, $3}} }
+	;
+
+/* ── Type names (C11 §6.7.7): casts, sizeof, compound literals, va_arg ── */
+type_name
+	: type_name_base                         { $$ = &TypeName{Base: $1} }
+	| type_name_base abstract_declarator     { $$ = $2.withBase($1) }
+	;
+
+type_name_base
+	: type_specifier                         { $$ = $1 }
+	| CONST type_specifier                   { $$ = $2 }
+	| type_specifier CONST                   { $$ = $1 }
+	| STRUCT '{' field_list '}'
+		{ $$ = structCType(anonStructTag(yylex.(*lexer), $3, false)) }
+	| UNION '{' field_list '}'
+		{ $$ = structCType(anonStructTag(yylex.(*lexer), $3, true)) }
+	;
+
+abstract_declarator
+	: gd_pointer                             { $$ = &TypeName{Ptr: $1} }
+	| gd_pointer abstract_array              { $$ = $2; $$.Ptr = $1 }
+	| abstract_array                         { $$ = $1 }
+	/* Pointer to function, "T (*)(params)" / "T *(*)(params)": opaque, as elsewhere. */
+	| '(' gd_pointer ')' '(' fp_param_types ')'
+		{ $$ = &TypeName{Outer: $2, IsFunc: true} }
+	| gd_pointer '(' gd_pointer ')' '(' fp_param_types ')'
+		{ $$ = &TypeName{Outer: $3, IsFunc: true} }
+	;
+
+abstract_array
+	: '[' ']'                                { $$ = &TypeName{Dims: []int{0}} }
+	| '[' const_int_expr ']'                 { $$ = &TypeName{Dims: []int{$2}, Sized: true} }
+	| abstract_array '[' const_int_expr ']'  { $$ = $1; $$.Dims = append($$.Dims, $3) }
+	;
+
+/* Member names live in their own namespace: a typedef name is a valid one. */
+member_name
+	: ID        { $$ = $1 }
+	| TYPENAME  { $$ = $1 }
 	;
 
 generic_assoc_list
@@ -1312,18 +1039,6 @@ generic_assoc
 		{ $$ = &Node{Kind: KindGenericAssoc, Type: $1.Kind, StructTag: $1.Tag, Children: []*Node{$3}} }
 	| DEFAULT ':' assign_expr
 		{ $$ = &Node{Kind: KindGenericAssoc, Name: "default", Children: []*Node{$3}} }
-	;
-
-comma_expr_list
-	: comma_expr_list ',' expression
-		{ $$ = &Node{Kind: KindCommaExpr, Children: []*Node{$1, $3}} }
-	| expression ',' expression
-		{ $$ = &Node{Kind: KindCommaExpr, Children: []*Node{$1, $3}} }
-	;
-
-call
-	: ID '(' args ')'
-		{ $$ = &Node{Kind: KindCall, Name: $1, Children: $3} }
 	;
 
 args

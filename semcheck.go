@@ -1112,18 +1112,18 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeInt
 			return TypeInt
 		}
+		if e.innerDim == 0 {
+			// Not a 2D array: p[i][j] through a pointer or an array of
+			// pointers loads p[i] and then subscripts the result.
+			row := &Node{Kind: KindArrayVar, Name: n.Name, Children: []*Node{n.Children[0]}}
+			*n = Node{Kind: KindIndexExpr, Children: []*Node{row, n.Children[1]}, Line: n.Line}
+			return checkExpr(n, st, errs)
+		}
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
-		// Element type of the 2D array (or array-of-pointers: arr[i][j] = (arr[i])[j]).
 		if e.elemType == TypePtr {
-			// Array of pointers: second subscript dereferences the pointer element.
-			if e.elemPointee != nil {
-				n.Type = e.elemPointee.Kind
-				n.StructTag = e.elemPointee.Tag
-				n.Pointee = e.elemPointee.Pointee
-			} else {
-				n.Type = TypeInt
-			}
+			n.Type = TypePtr
+			n.Pointee = e.elemPointee
 		} else if e.elemType != 0 {
 			n.Type = e.elemType
 		} else {
@@ -1424,6 +1424,12 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			} else {
 				size = sizeofKind(t, child.StructTag, st.structDefs)
 			}
+		} else if n.Type == TypeIntArray {
+			// sizeof(T[N])
+			size = sizeofKind(n.ElemType, n.StructTag, st.structDefs) * n.Val
+			if n.Dim2 > 0 {
+				size *= n.Dim2
+			}
 		} else if n.StructTag != "" {
 			// sizeof(struct Tag)
 			sd := st.structDefs[n.StructTag]
@@ -1505,15 +1511,6 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindCompoundLit:
 		// (Type){ init_list } — type already annotated by grammar action.
 		// Reuse checkInitList exactly as for a named local variable.
-		// For &(struct T){...}: n.Type==TypePtr, n.Pointee.Kind==TypeStruct.
-		// Build the synthDecl using the inner struct type for init-list checking.
-		synthType := n.Type
-		synthTag := n.StructTag
-		synthElem := n.ElemType
-		if n.Type == TypePtr && n.Pointee != nil && n.Pointee.Kind == TypeStruct {
-			synthType = TypeStruct
-			synthTag = n.Pointee.Tag
-		}
 		// Infer array size from init list when not explicit.
 		if n.Type == TypeIntArray && n.Val == 0 {
 			if len(n.Children) > 0 && n.Children[0].Kind == KindInitList {
@@ -1525,11 +1522,11 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		synthDecl := &Node{
 			Kind:      KindVarDecl,
-			Type:      synthType,
+			Type:      n.Type,
 			Pointee:   n.Pointee,
-			StructTag: synthTag,
+			StructTag: n.StructTag,
 			Val:       n.Val,
-			ElemType:  synthElem,
+			ElemType:  n.ElemType,
 		}
 		if len(n.Children) > 0 && n.Children[0].Kind == KindInitList {
 			checkInitList(n.Children[0], synthDecl, st, errs)

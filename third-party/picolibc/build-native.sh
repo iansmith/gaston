@@ -56,6 +56,8 @@ fi
 
 rm -rf "$WS"
 mkdir -p "$WS/src" "$WS/picolibc/libc" "$WS/libm" "$WS/bin"
+# A module boundary, so "go build ./..." in the repo never walks this tree.
+printf 'module picolibc-ws\n' > "$WS/go.mod"
 tar xzf "$CACHE" -C "$WS/src"
 SRC="$WS/src/picolibc-$PICOLIBC_VERSION"
 for dir in tinystdio string ctype search misc argz stdlib locale posix signal time include; do
@@ -85,7 +87,10 @@ WRAP
 chmod +x "$WS/bin/go-gastonlibc"
 
 echo "Compiling picolibc with gaston ..."
-(cd "$WS" && "$WS/bin/gastonlibc" -go "$WS/bin/go-gastonlibc" -o "$OUT")
+# gastonlibc writes objects to fixed names under the temp directory; keep them
+# inside this workspace so concurrent rebuilds cannot collide.
+mkdir -p "$WS/tmp"
+(cd "$WS" && TMPDIR="$WS/tmp" "$WS/bin/gastonlibc" -go "$WS/bin/go-gastonlibc" -o "$OUT")
 echo "Archive: $OUT"
 
 if [ "$INSTALL" = 1 ]; then

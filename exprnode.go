@@ -1,0 +1,86 @@
+package main
+
+// AST construction helpers for the expression section of grammar.y.
+
+// TypeName describes a C type-name (C11 §6.7.7) as used by casts, sizeof,
+// _Alignof, compound literals and va_arg: a base type, an optional pointer
+// chain, and optional array dimensions.
+type TypeName struct {
+	Base   *CType
+	Ptr    *CType // gd_pointer chain between the base type and the arrays
+	Dims   []int  // array dimensions, outermost first; empty for a non-array
+	Sized  bool   // false for "T[]": the size comes from the initializer
+	IsFunc bool   // pointer to function: opaque TypeFuncPtr
+	Outer  *CType // for IsFunc: the "(*)", "(**)" chain
+}
+
+func (tn *TypeName) withBase(base *CType) *TypeName {
+	tn.Base = base
+	return tn
+}
+
+// wrapPtrChain applies the pointer chain built by gd_pointer to base.
+func wrapPtrChain(base, chain *CType) *CType {
+	for p := chain; p != nil; p = p.Pointee {
+		base = ptrCType(base)
+	}
+	return base
+}
+
+// elem returns the type with array dimensions stripped.
+func (tn *TypeName) elem() *CType {
+	if tn.IsFunc {
+		// "(*)" is the function pointer itself; each further '*' adds a level.
+		return wrapPtrChain(leafCType(TypeFuncPtr), tn.Outer.Pointee)
+	}
+	return wrapPtrChain(tn.Base, tn.Ptr)
+}
+
+// node returns a node of the given kind carrying the type, in the same field
+// layout a KindVarDecl uses.
+func (tn *TypeName) node(kind NodeKind) *Node {
+	ct := tn.elem()
+	if len(tn.Dims) == 0 {
+		return ctNode(kind, ct, "")
+	}
+	n := &Node{Kind: kind, Type: TypeIntArray, Val: tn.Dims[0], ElemType: ct.Kind,
+		ElemPointee: arrayElemPtee(ct), StructTag: ct.Tag}
+	if len(tn.Dims) > 1 {
+		n.Dim2 = 1
+		for _, d := range tn.Dims[1:] {
+			n.Dim2 *= d
+		}
+	}
+	return n
+}
+
+func binNode(op string, l, r *Node) *Node {
+	return &Node{Kind: KindBinOp, Op: op, Children: []*Node{l, r}}
+}
+
+// indexNode builds base[idx], using the named-array forms when base is a
+// plain variable so that codegen can address its storage directly.
+func indexNode(base, idx *Node) *Node {
+	switch base.Kind {
+	case KindVar:
+		return &Node{Kind: KindArrayVar, Name: base.Name, Children: []*Node{idx}}
+	case KindArrayVar:
+		return &Node{Kind: KindArray2D, Name: base.Name, Children: []*Node{base.Children[0], idx}}
+	}
+	return &Node{Kind: KindIndexExpr, Children: []*Node{base, idx}}
+}
+
+// callNode builds callee(args).
+func callNode(callee *Node, args []*Node) *Node {
+	if callee.Kind == KindVar {
+		return &Node{Kind: KindCall, Name: callee.Name, Children: args}
+	}
+	return &Node{Kind: KindIndirectCall, Children: append([]*Node{callee}, args...)}
+}
+
+// compoundLitNode builds (T){inits}.
+func compoundLitNode(tn *TypeName, inits []*Node) *Node {
+	n := tn.node(KindCompoundLit)
+	n.Children = []*Node{{Kind: KindInitList, Children: inits}}
+	return n
+}
