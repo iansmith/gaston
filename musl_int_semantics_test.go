@@ -13,6 +13,7 @@ import (
 // testdata/<name>.out, which is what gcc 13 produces for the same source on
 // AArch64 Linux (gcc -w -O0).
 var intSemanticsTests = []string{
+	"alias_uninitialized",
 	"builtin_types",
 	"const_convert",
 	"const_int_types",

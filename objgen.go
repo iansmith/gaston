@@ -193,6 +193,10 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		*total = off + uint64(gbl.Size)
 		return off
 	}
+	aliased := make(map[string]bool) // targets of aliases
+	for _, a := range irp.Aliases {
+		aliased[a.Target] = true
+	}
 	for _, gbl := range irp.Globals {
 		if gbl.IsExtern {
 			continue
@@ -223,14 +227,15 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		case len(gbl.InitData) > 0:
 			sl.inData = true
 			sl.dataOff = place(&dataTotal, gbl)
-		case !gbl.IsStatic && !gbl.IsWeak:
+		case !gbl.IsStatic && !gbl.IsWeak && !aliased[gbl.Name]:
 			// Non-static uninitialized global → SHN_COMMON (tentative definition).
 			// The linker merges all COMMON symbols with the same name across TUs,
 			// which is the correct C semantic for file-scope declarations without
 			// initializers (e.g. `int x;` in a header included by multiple .c files).
 			sl.isCommon = true
 		default:
-			// Static or weak uninitialized global → .bss (strong/local definition).
+			// Static, weak or aliased uninitialized global → .bss: the linker
+			// allocates a common symbol, so an alias cannot share its address.
 			sl.bssOff = place(&bssTotal, gbl)
 		}
 		slots = append(slots, sl)
@@ -893,7 +898,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			})
 		} else {
 			// Variable alias: copy the target symbol's section and value.
-			targetIdx, ok := globalSymIdx[a.Target]
+			targetIdx, ok := globalSymIdx[resolveAliasTarget(a.Target)]
 			if ok {
 				target := syms[targetIdx]
 				syms = append(syms, symRec{
