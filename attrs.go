@@ -76,11 +76,12 @@ type SymbolAttrs struct {
 // frame and the matching '}' returns to the enclosing one.
 type declFrame struct {
 	attrs      []declAttr
-	commas     int   // commas so far that separate declarators
-	parens     int   // open parentheses
-	typeof     []int // values of parens at each open typeof
-	typeofEnd  bool  // the last token closed a typeof
-	structBody bool  // this is the body of a struct or union
+	commas     int      // commas so far that separate declarators
+	parens     int      // open parentheses
+	typeof     []int    // values of parens at each open typeof
+	typeofEnd  bool     // the last token closed a typeof
+	structBody bool     // this is the body of a struct or union
+	typedefs   []string // the names this declaration defines, if it is a typedef
 }
 
 // trackDecl updates the declaration position for tok. prev2 and prev are the
@@ -133,6 +134,7 @@ func (l *lexer) endDecl() {
 		l.misplaced(a)
 	}
 	l.frame.attrs = nil
+	l.frame.typedefs = nil
 	l.frame.commas = 0
 	l.declEnded = false
 }
@@ -350,16 +352,21 @@ func attrInt(arg string) (int, bool) {
 
 // applyAttrs puts the attributes of the declaration just reduced on its nodes.
 func (l *lexer) applyAttrs(nodes []*Node) []*Node {
-	attrs := l.frame.attrs
-	l.frame.attrs = nil
+	attrs, typedefs := l.frame.attrs, l.frame.typedefs
+	l.frame.attrs, l.frame.typedefs = nil, nil
 	l.frame.commas = 0
 	defer l.checkThread(nodes)
+	if len(typedefs) > 0 {
+		l.alignTypedefs(typedefs, attrs)
+		return nodes
+	}
 	if len(attrs) == 0 {
 		return nodes
 	}
 	var decls []*Node
 	for _, n := range nodes {
-		if n.Kind == KindVarDecl || n.Kind == KindFunDecl {
+		isSize := strings.HasPrefix(n.Name, sizeVarPrefix) // not a declarator of the program's
+		if (n.Kind == KindVarDecl || n.Kind == KindFunDecl) && !isSize {
 			decls = append(decls, n)
 		}
 	}
@@ -376,6 +383,34 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		}
 	}
 	return nodes
+}
+
+// alignTypedefs applies the attributes of a typedef declaration that defines
+// names. Only "aligned" says something about a type.
+func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
+	aligns := make([]int, len(names))
+	for _, a := range attrs {
+		if a.kind != attrAligned {
+			l.misplaced(a)
+			continue
+		}
+		for i := range aligns {
+			if a.decl == allDeclarators || a.decl == i {
+				aligns[i] = max(aligns[i], a.num)
+			}
+		}
+	}
+	for i, name := range names {
+		if aligns[i] == 0 {
+			continue
+		}
+		ct := *l.typedefs[name]
+		ct.Align = aligns[i]
+		l.typedefs[name] = &ct
+		if l.atFileScope() {
+			l.fileTypedefs[name] = &ct
+		}
+	}
 }
 
 func (l *lexer) applyAttr(n *Node, a declAttr) {

@@ -21,6 +21,7 @@ var muslDeclRunTests = []string{
 	"decl_layout",
 	"decl_vla",
 	"vla_release",
+	"attr_typedef_align",
 }
 
 func TestMuslDeclRun(t *testing.T) {

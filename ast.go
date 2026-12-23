@@ -47,6 +47,7 @@ type CType struct {
 	IsFuncType   bool      // true for function-type typedefs (typedef int f(params)), not pointer-to-function
 	Fn           *FuncType // the signature, when IsFuncType (see functype.go)
 	TypeofExpr   *Node     // the operand, when Kind == TypeTypeof; resolved by semcheck
+	Align        int       // alignment given to a typedef by __attribute__((aligned)), which may be less than the natural one; 0 if none
 	UnsignedEnum bool      // an enum without negative constants; gcc makes its bit-fields unsigned
 }
 

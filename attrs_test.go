@@ -97,12 +97,15 @@ func TestAttrSpellings(t *testing.T) {
 // never dropped.
 func TestAttrErrors(t *testing.T) {
 	for _, src := range []string{
-		"typedef int t __attribute__((aligned(8)));",
+		"typedef int t __attribute__((section(\"a\")));",
+		"_Alignas(8) typedef int t;",
+		"typedef int t __attribute__((aligned(8))); t a[2];",
+		"typedef struct { char c[12]; } t __attribute__((aligned(8))); t a[2];",
 		"struct s { int x __attribute__((weak)); };",
 		"void f(int x __attribute__((aligned(8))));",
 		"void f(void) { int x __attribute__((weak)); }",
 		"void f(void) { static int x __attribute__((section(\"a\"))); }",
-		"void f(void) { typedef int t __attribute__((aligned(8))); }",
+		"void f(void) { typedef int t __attribute__((section(\"a\"))); }",
 		"int x __attribute__((aligned(sizeof(int))));",
 		"int x __attribute__((aligned(3)));",
 		"int x __attribute__((visibility(\"secret\")));",

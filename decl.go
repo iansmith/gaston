@@ -242,6 +242,13 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				l.Error(fmt.Sprintf("%s declared as array of functions", name))
 			} else if why := l.incomplete(ct); why != "" {
 				l.Error(fmt.Sprintf("array %s has elements of incomplete type: %s", name, why))
+			} else if ct.Align > 0 && ct.SizeVar == "" {
+				switch size := sizeofCT(ct, l.sym.structDefs); {
+				case ct.Align > size:
+					l.Error(fmt.Sprintf("array %s has elements that are aligned to more than their size", name))
+				case size%ct.Align != 0:
+					l.Error(fmt.Sprintf("array %s has elements whose size is not a multiple of their alignment", name))
+				}
 			}
 			decays := i == 0 && ctx == inParam
 			if (dv.quals || dv.star && ctx != inParam) && !decays {
@@ -344,10 +351,13 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		if l.atFileScope() {
 			if old := l.fileTypedefs[d.Name]; old != nil && !ctypeEq(old, ct) {
 				l.Error(fmt.Sprintf("conflicting types for typedef '%s'", d.Name))
+			} else if old != nil && old.Align > 0 && ct.Align == 0 {
+				ct = old
 			}
 			l.fileTypedefs[d.Name] = ct
 		}
 		l.registerTypedef(d.Name, ct)
+		l.frame.typedefs = append(l.frame.typedefs, d.Name)
 		return g
 	}
 	if l.atFileScope() {

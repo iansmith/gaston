@@ -986,7 +986,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		} else {
 			ct = typeOf(n)
 		}
-		for ct.Kind == TypeIntArray {
+		for ct.Kind == TypeIntArray && ct.Align == 0 {
 			ct = ct.Pointee
 		}
 		_, align, err := layoutOf(ct, st.structDefs)

@@ -60,6 +60,15 @@ func scalarSize(t TypeKind) (size int, ok bool) {
 // layoutOf returns the size and alignment of ct, or an error if ct is
 // incomplete. void has size 1, as in GNU C, so that void* arithmetic works.
 func layoutOf(ct *CType, defs map[string]*StructDef) (size, align int, err error) {
+	size, align, err = naturalLayout(ct, defs)
+	if ct != nil && ct.Align > 0 {
+		align = ct.Align
+	}
+	return size, align, err
+}
+
+// naturalLayout is layoutOf without the alignment that a typedef gave to ct.
+func naturalLayout(ct *CType, defs map[string]*StructDef) (size, align int, err error) {
 	if ct == nil {
 		return 0, 0, fmt.Errorf("size of unknown type")
 	}
@@ -100,7 +109,7 @@ func sizeofCT(ct *CType, defs map[string]*StructDef) int {
 
 // alignofCT returns the alignment of ct. The bound of an array is irrelevant.
 func alignofCT(ct *CType, defs map[string]*StructDef) int {
-	for ct != nil && ct.Kind == TypeIntArray {
+	for ct != nil && ct.Kind == TypeIntArray && ct.Align == 0 {
 		ct = ct.Pointee
 	}
 	_, align, err := layoutOf(ct, defs)
@@ -161,6 +170,9 @@ func typeOf(n *Node) *CType {
 		}
 		return arrayFromFlat(n.ElemType, n.ElemPointee, n.StructTag, n.Val, n.Dim2)
 	}
+	if n.CT != nil && n.CT.Kind == n.Type {
+		return n.CT
+	}
 	return flatCType(n.Type, n.Pointee, n.StructTag)
 }
 
@@ -185,6 +197,9 @@ func setType(n *Node, ct *CType) TypeKind {
 	n.Type = ct.Kind
 	n.CT, n.Pointee, n.StructTag = nil, nil, ""
 	n.ElemType, n.ElemPointee, n.Dim2 = 0, nil, 0
+	if ct.Align > 0 {
+		n.CT = ct // the flat fields have no alignment
+	}
 	switch ct.Kind {
 	case TypePtr:
 		n.Pointee = ct.Pointee
@@ -234,7 +249,7 @@ func alignUp(n, a int) int {
 }
 
 // buildStructDef lays out a struct or union following AAPCS64: members at
-// their natural alignment, bit-fields packed into containers of their declared
+// the alignment of their types, bit-fields packed into containers of their declared
 // type without straddling one, the size rounded up to the alignment. The types
 // of all members are already in defs.
 func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *StructDef {
@@ -259,12 +274,11 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				continue
 			}
 			unit := size * 8
+			_, align, _ := layoutOf(typeOf(child), defs)
 			if child.BitWidth < 0 { // ":0" closes the container
-				pos, bit = alignUp(bytes(), size), 0
+				pos, bit = alignUp(bytes(), align), 0
 				end = max(end, pos)
-				if size > sd.Align {
-					sd.Align = size
-				}
+				sd.Align = max(sd.Align, align)
 				continue
 			}
 			if child.BitWidth > unit {
@@ -275,6 +289,15 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			if packed {
 				f.ByteOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
+			} else if align != size {
+				// gcc's rule for a type with another alignment: the field may
+				// touch as many aligned units as fit in the type.
+				if start := pos%align*8 + bit; alignUp(start+child.BitWidth, align*8) > size/align*align*8 {
+					pos, bit = alignUp(bytes(), align), 0
+				}
+				f.ByteOffset, f.BitOffset = pos, bit
+				f.IsPackedBits = true
+				sd.Align = max(sd.Align, align)
 			} else {
 				if pos%size*8+bit+child.BitWidth > unit {
 					pos, bit = alignUp(bytes(), size), 0
