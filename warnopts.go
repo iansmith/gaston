@@ -41,6 +41,8 @@ var warningClasses = []struct{ text, class string }{
 	{"are 'void *' and a pointer to another type", "pedantic"},
 	{"conditional expr with only one void side", "pedantic"},
 	{"invalid application of", "pointer-arith"},
+	{"used in arithmetic", "pointer-arith"},
+	{"used in subtraction", "pointer-arith"},
 }
 
 func warningClass(msg string) string {

@@ -842,7 +842,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeInt
 		}
 		checkInteger(n.Children[1], "array subscript", errs)
-		return setType(n, st.pointee(n.Children[0], errs))
+		return setType(n, st.stride(n.Children[0], "arithmetic", errs))
 
 	case KindAssign:
 		rhs := n.Children[1]
@@ -869,14 +869,14 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			st.complexBinOp(n, errs)
 		}
 		if isPtrType(lt) {
-			st.pointee(n.Children[0], errs) // the stride must be known
+			st.stride(n.Children[0], "arithmetic", errs)
 		}
 		n.sameBits(n.Children[0])
 		return setType(n, typeOf(n.Children[0])) // result type matches lhs
 
 	case KindPostInc, KindPostDec, KindPreInc, KindPreDec:
 		if isPtrType(checkExpr(n.Children[0], st, errs)) {
-			st.pointee(n.Children[0], errs) // the stride must be known
+			st.stride(n.Children[0], "arithmetic", errs)
 		}
 		n.sameBits(n.Children[0])
 		what := "increment"
@@ -966,13 +966,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		default:
 			// Pointer arithmetic: pointer ± integer → same pointer type (preserve Pointee).
 			if isPtrType(lt) && !isPtrType(rt) && (n.Op == "+" || n.Op == "-") {
-				st.pointee(n.Children[0], errs) // the stride must be known
+				st.stride(n.Children[0], "arithmetic", errs)
 				return setType(n, lCT)
 			} else if isPtrType(rt) && !isPtrType(lt) && n.Op == "+" {
-				st.pointee(n.Children[1], errs)
+				st.stride(n.Children[1], "arithmetic", errs)
 				return setType(n, rCT)
 			} else if isPtrType(lt) && isPtrType(rt) && n.Op == "-" {
-				st.pointee(n.Children[0], errs)
+				st.stride(n.Children[0], "subtraction", errs)
 				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 				n.Type = TypeLong // ptrdiff_t
 			} else {

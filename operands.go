@@ -155,6 +155,20 @@ func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
 	}
 }
 
+// stride checks the pointer operand p of pointer arithmetic (what) and
+// returns the type it points to, which has a size (C11 6.5.6p2). GNU C counts
+// in bytes for void and for functions, which gcc reports with -Wpointer-arith.
+func (st *symTable) stride(p *Node, what string, errs *[]string) *CType {
+	pointee := st.pointee(p, errs) // reports an incomplete type
+	switch ct := decay(typeOf(p)); {
+	case ct.Kind == TypeFuncPtr || pointee.IsFuncType:
+		st.report(errs, ifPedantic, "pointer to a function used in %s", what)
+	case ct.Pointee != nil && pointee.Kind == TypeVoid && pointee.Enum == "":
+		st.report(errs, ifPedantic, "pointer of type 'void *' used in %s", what)
+	}
+	return pointee
+}
+
 // funcAlign is the alignment that GNU C gives a function: an instruction's.
 const funcAlign = 4
 

@@ -365,6 +365,35 @@ func TestDefinitionAttributes(t *testing.T) {
 	})
 }
 
+// TestPointerArithmetic: arithmetic needs a pointer to a complete object type
+// (C11 6.5.6p2). GNU C counts in bytes for void and for functions; gcc reports
+// it with -Wpointer-arith, which -pedantic turns on.
+func TestPointerArithmetic(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "ip = ip + 1; ip++; --ip; ip -= 2; l = ip - ip; vpp++; vpp = vpp + 1; l = vpp - vpp; i = ip[1] + 1[ip]; cp = (char *)vp + 1;", false},
+		{ok, "int (**gpp)(int) = &fp; gpp++; gpp += 1; l = gpp - gpp; fp = gpp[0];", false},
+		{ifPedantic, "vp = vp + 1;", false},
+		{ifPedantic, "vp = 1 + vp;", false},
+		{ifPedantic, "vp = vp - 1;", false},
+		{ifPedantic, "vp += 1;", false},
+		{ifPedantic, "vp -= 1;", false},
+		{ifPedantic, "vp++;", false},
+		{ifPedantic, "--vp;", false},
+		{ifPedantic, "l = vp - vp;", false},
+		{ifPedantic, "l = (cvp + 2) - cvp;", false},
+		{ifPedantic, "i = &vp[1] == vp;", false},
+		{ifPedantic, "fp = fp + 1;", false},
+		{ifPedantic, "fp += 1;", false},
+		{ifPedantic, "fp++;", false},
+		{ifPedantic, "l = fp - fp;", false},
+		{ifPedantic, "l = (f1 + 1) - f1;", false},
+		{always, "undef++;", false},
+		{always, "undef = undef + 1;", false},
+		{always, "l = undef - undef;", false},
+		{always, "i = fp[1] == fp;", false},
+	})
+}
+
 // TestGenericAssociations: the types of a generic selection are complete
 // object types, no two of them compatible, and one of them or "default"
 // matches (C11 6.5.1.1p2).
