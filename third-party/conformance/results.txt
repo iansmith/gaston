@@ -441,7 +441,7 @@ gcc-torture/20030307-1 PASS
 gcc-torture/20030313-1 PASS
 gcc-torture/20030316-1 PASS
 gcc-torture/20030323-1 PASS
-gcc-torture/20030330-1 LINK-FAIL
+gcc-torture/20030330-1 PASS
 gcc-torture/20030401-1 PASS
 gcc-torture/20030403-1 PASS
 gcc-torture/20030404-1 COMPILE-FAIL
@@ -1997,7 +1997,7 @@ tinycc/20_pointer_comparison PASS
 tinycc/21_char_array PASS
 tinycc/22_floating_point PASS
 tinycc/23_type_coercion PASS
-tinycc/24_math_library CRASH
+tinycc/24_math_library LINK-FAIL
 tinycc/25_quicksort PASS
 tinycc/26_character_constants PASS
 tinycc/27_sizeof PASS

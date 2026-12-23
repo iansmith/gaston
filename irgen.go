@@ -394,6 +394,16 @@ func (g *irGen) genStmt(n *Node) {
 }
 
 func (g *irGen) genIf(n *Node) {
+	if excluded(n.Children[0], condTrue, n.Children[1]) {
+		if len(n.Children) > 2 {
+			g.genStmt(n.Children[2])
+		}
+		return
+	}
+	if len(n.Children) > 2 && excluded(n.Children[0], condFalse, n.Children[2]) {
+		g.genStmt(n.Children[1])
+		return
+	}
 	elseLabel := g.newLabel()
 	endLabel := g.newLabel()
 
@@ -411,6 +421,9 @@ func (g *irGen) genIf(n *Node) {
 }
 
 func (g *irGen) genWhile(n *Node) {
+	if excluded(n.Children[0], condTrue, n.Children[1]) {
+		return
+	}
 	startLabel := g.newLabel()
 	endLabel := g.newLabel()
 
@@ -439,6 +452,11 @@ func (g *irGen) genFor(n *Node) {
 		} else {
 			g.genExpr(n.Children[0])
 		}
+	}
+
+	if excluded(n.Children[1], condTrue, n.Children[2], n.Children[3]) {
+		g.leaveScope(depth)
+		return
 	}
 
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: postLabel, vlas: len(g.vlas)})
@@ -602,6 +620,9 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 		return g.genBinOp(n)
 
 	case KindLogAnd:
+		if excluded(n.Children[0], condTrue, n.Children[1]) {
+			return constAddr(0)
+		}
 		dst := g.newTemp()
 		doneL := g.newLabel()
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 0}})
@@ -614,6 +635,9 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 		return dst
 
 	case KindLogOr:
+		if excluded(n.Children[0], condFalse, n.Children[1]) {
+			return constAddr(1)
+		}
 		dst := g.newTemp()
 		doneL := g.newLabel()
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 1}})

@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -478,23 +479,10 @@ func (cfg *config) runGaston(t testCase, dir string, ref outcome) result {
 	args = append(args, cfg.archive)
 	o := execute(dir, compileTime, cfg.gaston, args...)
 	if o.failed() {
-		return result{t.name, linkFail, firstError(o)}
-	}
-	// The linker only warns about an unresolved symbol and patches in zero.
-	// The archive has some of its own; count those the test objects refer to.
-	var missing []string
-	for _, line := range strings.Split(string(o.stderr), "\n") {
-		if strings.HasPrefix(line, "linker: warning: unresolved symbol ") {
-			for _, obj := range objs {
-				if strings.HasSuffix(line, " in "+obj) {
-					missing = append(missing, strings.Split(line, "'")[1])
-				}
-			}
+		if undef := undefinedSymbols(string(o.stderr), objs); undef != "" {
+			return result{t.name, linkFail, undef}
 		}
-	}
-	if len(missing) > 0 {
-		sort.Strings(missing)
-		return result{t.name, linkFail, "unresolved: " + strings.Join(compact(missing), " ")}
+		return result{t.name, linkFail, firstError(o)}
 	}
 
 	got := cfg.runProgram(dir, bin, t.args)
@@ -558,6 +546,27 @@ func execute(dir string, timeout time.Duration, name string, args ...string) (o 
 // ── reporting helpers ────────────────────────────────────────────────────
 
 // firstError picks the line of a tool's output that best names its failure.
+var undefinedSymbol = regexp.MustCompile(`(?m)^  '(.*)' \(referenced by (.*)\)$`)
+
+// undefinedSymbols names the symbols the linker reported as undefined, each
+// with the file that refers to it unless that is one of the test's objects.
+// It returns "" if the link failed for another reason.
+func undefinedSymbols(stderr string, objs []string) string {
+	var names []string
+	for _, m := range undefinedSymbol.FindAllStringSubmatch(stderr, -1) {
+		name := m[1]
+		if !slices.Contains(objs, m[2]) {
+			name += " (from " + filepath.Base(m[2]) + ")"
+		}
+		names = append(names, name)
+	}
+	if names == nil {
+		return ""
+	}
+	sort.Strings(names)
+	return "undefined: " + strings.Join(slices.Compact(names), " ")
+}
+
 func firstError(o outcome) string {
 	text := string(o.stderr) + string(o.stdout)
 	var fallback string
@@ -602,16 +611,6 @@ func clip(s string) string {
 		s = s[:240] + "..."
 	}
 	return s
-}
-
-func compact(s []string) []string {
-	out := s[:0]
-	for i, v := range s {
-		if i == 0 || v != s[i-1] {
-			out = append(out, v)
-		}
-	}
-	return out
 }
 
 func fileExists(path string) bool {

@@ -64,8 +64,8 @@ GCC-specific helper files and check GCC's builtin expansion.
 - gaston: `-c` with `-nostdinc` against the headers that match the archive (plus
   `libc/`), then `-link`, then run with a 512 MiB stack limit. Only `-D`/`-U`
   from `dg-options` are passed on.
-- `LINK-FAIL` includes a link that succeeded with an unresolved symbol referred
-  to by the test's own object: gaston's linker only warns and patches in zero.
+- `LINK-FAIL`: `details.tsv` names the undefined symbols, and the archive member
+  that refers to one if it is not the test itself.
 - A compiler hang is `COMPILE-FAIL`.
 - `skip-feature.txt` turns a non-PASS into `SKIP-FEATURE`, with a reason per test.
 
