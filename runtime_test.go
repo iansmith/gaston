@@ -33,6 +33,7 @@ func TestRuntime(t *testing.T) {
 		{name: "rt_stdio_order", want: "aBcDeFg\nh\ni"},
 		{name: "rt_abort", signal: syscall.SIGABRT},
 		{name: "rt_files", stdin: "in\n", want: "ok0 -1 2\nin\n"},
+		{name: "rt_fenv", want: "1 2 4 8 16 31\n0 4194304 8388608 12582912\nexact: 0\ninexact: 16\ndivbyzero: 2\ninvalid: 1\noverflow: 20\nunderflow: 24\n0 3fd5555555555555 bfd5555555555555 3eaaaaab\n4194304 3fd5555555555556 bfd5555555555555 3eaaaaab\n8388608 3fd5555555555555 bfd5555555555556 3eaaaaaa\n12582912 3fd5555555555555 bfd5555555555555 3eaaaaaa\n1 12582912\n4\nrestored: 1\n0 0\n4194304 16\nheld: 0\n4194304 18\n"},
 		{name: "rt_fclose_stdout", want: "before\npartial", exit: 42},
 		{name: "rt_exit_flush_files", want: "b\nd\nc\na\natexit\nstdout\n"},
 		{name: "rt_sscanf", want: "3 1.50 7 -2.25 3.5\n4 -3 7 -4 7 -5 7 X 7\n3 -6 -7 4000000000\n1 1 7\n"},

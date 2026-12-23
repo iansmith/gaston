@@ -454,6 +454,24 @@ func selectMuslPrims(objs []*objFile) []muslPrim {
 	return out
 }
 
+// fenvPrims are the routines that the default link mode supplies too: what
+// <fenv.h> needs to reach FPCR and FPSR.
+var fenvPrims = map[string]bool{
+	"fegetround": true, "__fesetround": true, "fetestexcept": true,
+	"feclearexcept": true, "feraiseexcept": true, "fegetenv": true, "fesetenv": true,
+}
+
+// selectFenvPrims returns the routines of fenvPrims that objs need.
+func selectFenvPrims(objs []*objFile) []muslPrim {
+	var out []muslPrim
+	for _, p := range selectMuslPrims(objs) {
+		if fenvPrims[p.name] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // emitMuslPrims emits the routines at the start of the program's code.
 func emitMuslPrims(prims []muslPrim) *codeBuilder {
 	cb := newCodeBuilder(nil, nil, nil, nil)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"maps"
 	"os"
@@ -118,6 +119,11 @@ type libFlags []string
 
 func (f *libFlags) String() string     { return strings.Join(*f, " ") }
 func (f *libFlags) Set(v string) error { *f = append(*f, v); return nil }
+
+// fenvHeader is also installed as the <fenv.h> of the picolibc headers.
+//
+//go:embed libc/fenv.h
+var fenvHeader string
 
 // builtinHeaders provides virtual content for standard headers that gaston
 // implements internally rather than relying on a host system libc.
@@ -743,39 +749,7 @@ int tolower(int c);
 #define noreturn __attribute__((noreturn))
 #endif
 `,
-	"fenv.h": `
-/* gaston built-in <fenv.h> — bare-metal stub.
-   On bare-metal AArch64, floating-point exception control is rarely used.
-   All functions are declared so that picolibc headers parse cleanly;
-   actual rounding-mode and exception state changes are no-ops.          */
-#ifndef _FENV_H
-#define _FENV_H
-typedef int fenv_t;
-typedef int fexcept_t;
-#define FE_DIVBYZERO  0x08
-#define FE_INEXACT    0x10
-#define FE_INVALID    0x01
-#define FE_OVERFLOW   0x04
-#define FE_UNDERFLOW  0x02
-#define FE_ALL_EXCEPT (FE_DIVBYZERO|FE_INEXACT|FE_INVALID|FE_OVERFLOW|FE_UNDERFLOW)
-#define FE_DOWNWARD   0x400
-#define FE_TONEAREST  0
-#define FE_TOWARDZERO 0xC00
-#define FE_UPWARD     0x800
-#define FE_DFL_ENV    ((const fenv_t *)0)
-int feclearexcept(int excepts);
-int feraiseexcept(int excepts);
-int fetestexcept(int excepts);
-int fegetround(void);
-int fesetround(int round);
-int fegetenv(fenv_t *envp);
-int fesetenv(const fenv_t *envp);
-int feholdexcept(fenv_t *envp);
-int feupdateenv(const fenv_t *envp);
-int fegetexceptflag(fexcept_t *flagp, int excepts);
-int fesetexceptflag(const fexcept_t *flagp, int excepts);
-#endif
-`,
+	"fenv.h": fenvHeader,
 	"signal.h": `
 /* gaston built-in <signal.h> */
 #ifndef _SIGNAL_H

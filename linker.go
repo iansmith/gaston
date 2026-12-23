@@ -717,6 +717,10 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		cb = emitMuslPrims(prims)
 	} else {
 		cb = emitPicolibcRuntime(hasThreadLocals(objs))
+		for _, p := range selectFenvPrims(objs) {
+			cb.defineLabel(p.name)
+			p.emit(cb)
+		}
 	}
 
 	// Header: 64 bytes ELF + 4 × 56 bytes phdrs = 288 = 0x120, and one more

@@ -85,7 +85,10 @@ rm -rf "$WS/src"
 # Patch paths have prefix picolibc-pristine/cmd/gaston/ — strip 3 levels.
 (cd "$WS" && patch -s -p3 < "$SCRIPT_DIR/gaston-picolibc.patch")
 
-# gaston's own libc sources always come from the repo.
+# gaston's own libc sources always come from the repo, and its <fenv.h> is the
+# one that both of picolibc's include directories offer.
+cp "$REPO_ROOT/libc/fenv.h" "$WS/picolibc/libc/include/fenv.h"
+cp "$REPO_ROOT/libc/fenv.h" "$WS/libm/include/fenv.h"
 cp -r "$REPO_ROOT/libc" "$WS/libc"
 
 echo "Building gaston and gastonlibc from $REPO_ROOT ..."
