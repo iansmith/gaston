@@ -1058,6 +1058,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return setType(n, last)
 
 	case KindCall:
+		if foldFPBuiltin(n, errs) {
+			return n.Type
+		}
 		// Check if the callee name is a TypeFuncPtr variable (not a direct function).
 		// Also handle pointer-to-function-type (e.g. cmp_t *cmp where cmp_t is a function typedef).
 		if e := st.lookup(n.Name); e != nil && (e.typ == TypeFuncPtr ||

@@ -12,6 +12,7 @@ import (
 // from the same source, and the test repeats that where it can.
 var muslFPTests = []string{
 	"fp_compare",
+	"fp_flags",
 }
 
 func TestMuslFP(t *testing.T) {
@@ -38,4 +39,13 @@ func TestMuslFP(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFPBuiltinErrors(t *testing.T) {
+	checkRejected(t, []rejectedProgram{
+		{"double d = __builtin_inf(1);", "'__builtin_inf' expects 0 args, got 1"},
+		{"double d = __builtin_nan();", "'__builtin_nan' expects 1 args, got 0"},
+		{"double d = __builtin_nan(\"x\");", "not a string literal holding a number"},
+		{"double f(const char *s) { return __builtin_nan(s); }", "not a string literal holding a number"},
+	})
 }

@@ -288,20 +288,20 @@ func (g *irGen) convertToFP(val IRAddr, from, to TypeKind) IRAddr {
 			return val
 		}
 		if val.Kind == AddrFConst {
-			if r := float64(float32(val.FVal)); r != val.FVal {
-				return g.fpConst(r)
+			if r := float64(float32(val.FVal)); r == val.FVal || math.IsNaN(r) {
+				return val
 			}
-			return val
 		}
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFRound, Dst: dst, Src1: val})
 		return dst
 	}
-	if val.Kind == AddrConst {
+	unsigned := from == TypeUnsignedLong || isAddressType(from)
+	if val.Kind == AddrConst && intFitsFP(int64(val.IVal), unsigned, to) {
 		return g.fpConst(intToFPConst(int64(val.IVal), from, to))
 	}
 	op := IRIntToDouble
-	if from == TypeUnsignedLong || isAddressType(from) {
+	if unsigned {
 		op = IRUintToDouble
 	}
 	dst := g.newTemp()
@@ -353,6 +353,12 @@ func (g *irGen) genArith(op string, t TypeKind, l, r IRAddr) IRAddr {
 		return g.gen128Arith(op, t, l, r)
 	}
 	if isFPType(t) {
+		if l.Kind == AddrFConst && r.Kind == AddrFConst && isComparison(op) {
+			if fpCompare(op, l.FVal, r.FVal) {
+				return constAddr(1)
+			}
+			return constAddr(0)
+		}
 		dst := g.newTemp()
 		q := Quad{Op: fpBinOpToIR(op), Dst: dst, Src1: l, Src2: r}
 		if t == TypeFloat && !isComparison(op) {

@@ -1,5 +1,7 @@
 package main
 
+import "math"
+
 // constVal is the value of a constant expression: an integer, a floating
 // value, or an address constant (a symbol or literal plus ival bytes).
 type constVal struct {
@@ -216,6 +218,9 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 			return none, false
 		}
 		a, b := l.fval, r.fval
+		if isComparison(n.Op) {
+			return boolConst(fpCompare(n.Op, a, b))
+		}
 		var v float64
 		switch n.Op {
 		case "+":
@@ -226,20 +231,11 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 			v = a * b
 		case "/":
 			v = a / b
-		case "<":
-			return boolConst(a < b)
-		case "<=":
-			return boolConst(a <= b)
-		case ">":
-			return boolConst(a > b)
-		case ">=":
-			return boolConst(a >= b)
-		case "==":
-			return boolConst(a == b)
-		case "!=":
-			return boolConst(a != b)
 		default:
 			return none, false
+		}
+		if math.IsNaN(v) && !math.IsNaN(a) && !math.IsNaN(b) {
+			v = quietNaN // the sign that the host gives it differs
 		}
 		if t == TypeFloat {
 			v = float64(float32(v))
