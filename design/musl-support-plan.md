@@ -102,33 +102,56 @@ Measured against gcc 13 on linux/arm64. "Merged" means fixed on `master`.
 | `&&`/`||` and the bitwise operators had wrong relative precedence | `musl/m2-front-expr` | Merged (#50) |
 | Inner-block declarations shared the outer variable's storage | `musl/m2-front-expr` | Merged (#51) |
 | Function pointers carried no signature; FP results of calls through them were lost | `musl/m2-int-semantics` | Merged (#52) |
-| Array element stride 8 for every non-char type; `sizeof` of arrays; pointer difference not scaled; loads and stores wider than the object; `float` stored as double | `musl/m2-lp64-layout` | In progress |
-| 32-bit arithmetic does not wrap; no truncation or extension on conversion; int/FP conversions store raw bits; plain `char` signed | `musl/m2-int-semantics` | In progress |
-| Arguments past the eighth dropped; no `__builtin_va_*`; struct pass/return and HFA rules; `float` arguments | `musl/m2-abi` | In progress |
-| Initializers of static and automatic locals lost; file-scope initializers holding function or array addresses store NULL | `musl/m2-front-expr` | In progress |
-| Attribute spellings such as `__weak__` ignored | `musl/m3-arch-2` | In progress |
-| Negative array size accepted; `char *a[2][2]` rejected; struct tags and typedef names not block-scoped | queued | Not started |
+| Initializers of static and automatic locals lost; file-scope initializers holding function or array addresses stored NULL | `musl/m2-front-expr` | Merged (#55) |
+| Labels and `case` inside nested statements; struct tags, typedef names and enumerators not block-scoped; `va_arg` type names | `musl/m2-front-expr` | Merged (#56, #59) |
+| Arguments past the eighth dropped; no `__builtin_va_*`; struct pass/return and HFA rules; `float` arguments | `musl/m2-abi` | Merged (#57) |
+| Constant expressions evaluated ad hoc; no VLAs; nested designators | `musl/m2-front-expr` | Merged (#58) |
+| Array element stride 8 for every non-char type; `sizeof` of arrays; pointer difference not scaled; loads and stores wider than the object; `float` stored as double; bit-field layout | `musl/m2-lp64-layout` | Branch complete in substance, squashed onto master; merges next |
+| 32-bit arithmetic does not wrap; no truncation or extension on conversion; int/FP conversions store raw bits; plain `char` signed | `musl/m2-int-semantics` | Complete on its branch (`009db30`); rebases after layout |
+| Attribute spellings such as `__weak__` ignored; adjacent string literals decoded in three places | `musl/m3-arch-2` | Verified as `pr/m3-arch-2`; merges after layout |
+| Declarator gaps: flexible array members of struct type, multi-declarator members, abstract and array parameter declarators, `(*const x)(void)` lists, specifier multisets, negative array size accepted | `musl/m2-decl` | In progress |
+| Macro parameters substituted inside string literals; false include cycle; `##` expands its operands first | `musl/m2-preproc` | In progress |
+| `__thread` storage class (suspected dropped silently) | `musl/m6-tls` | In progress |
+| No `_exit` in the picolibc archive (`exit`/`abort` crash); `__builtin_abort` and other library builtins emitted as undefined calls | `musl/m2-conformance-runtime` | In progress |
+| Packed structs and struct-level `aligned` ignored; wide string literals stored as bytes; `__func__` empty; string literals with embedded NUL or `\x` escapes wrong; `argc`/`argv` garbage in default mode; 10 struct-by-value cases after #57 | unassigned | Not started; see `third-party/conformance/TRIAGE.md` |
 
-The tracked `third-party/picolibc/output/lib/libgastonc.a` predates these fixes and
-must be rebuilt (`third-party/picolibc/build-native.sh --install`) and committed when
-the layout fix merges.
+The differential corpus (`third-party/conformance/`, E13) is the wider measure:
+619 of 2064 pass on master after #59; `TRIAGE.md` ranks the causes. Implicit `int`
+(310 tests) and K&R parameter lists (37) are not used by musl or libc-test and are
+not scheduled.
+
+The tracked `third-party/picolibc/output/lib/libgastonc.a` must be rebuilt
+(`third-party/picolibc/build-native.sh --install`) and committed whenever a merge
+changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
 Each lane is a branch in a T3 worktree on the dev host; unmerged branches exist only
-there. Merge order matters: layout first, then value semantics and ABI.
+there. Merge order: layout, then `pr/m3-arch-2` (conflicts with layout only in
+`arm64enc.go`, `lexer.go`, `objgen.go` and the generated parser), then value
+semantics (about 45 conflict hunks expected against layout; it changes 8 existing
+test expectations, each to be re-checked against gcc), then declarators,
+preprocessor and the rest in the order they finish. Nothing else merges into
+`irgen.go`, `semcheck.go` or `grammar.y` before layout.
 
-| Branch | Content | Next |
-|--------|---------|------|
-| `musl/m2-lp64-layout` | LP64 memory layout, `-mlong-double-64`; size functions in `layout.go` | then the declarator parse gaps (file list in the M2 brief: `struct T x[];` members, multi-declarator members, `va_arg` types, array parameters, ...) |
-| `musl/m2-front-expr` | initializer planner, then the expression-side parse gaps | |
-| `musl/m2-int-semantics` | central `convert(val, from, to)`, promotions, literal suffixes | then `musl/m2-front-sem`: semcheck rejections and the audit of silently dropped keywords and attributes |
-| `musl/m2-abi` | AAPCS64 calls, varargs, struct pass/return, gcc interop tests | |
-| `musl/m3-arch-2` | E12, attribute spellings, strict-asm baseline, the remaining `.s` routines, link-closure report for hello | |
-| `musl/m2-conformance` | E13 harness, `third-party/conformance/` | rerun after every merge |
+| Branch | Content | State and next |
+|--------|---------|----------------|
+| `musl/m2-lp64-layout` | LP64 memory layout in `layout.go`, exact-width loads and stores, `-mlong-double-64`, 1-byte `_Bool`, `signed char` | 1199 of 1270 musl files on its branch; changes 16 old expectations that gcc disproves, evidence for each required before merge |
+| `pr/m3-arch-2` (from `musl/m3-arch-2`) | E12, attributes in one place, musl built with `-strict-asm`, the remaining `.s` routines checked word for word against GNU as, linker completion for musl | verified, waiting for layout |
+| `musl/m2-int-semantics` | central conversion, 32-bit wraparound, promotions, literal suffixes, unsigned plain `char` | complete, waits to rebase; then `musl/m2-front-sem` (semcheck rejections, audit of silently dropped keywords and attributes) |
+| `musl/m2-decl` | the declarators list | in progress |
+| `musl/m2-preproc` | preprocessor defects; token-level comparison of `gaston -E` with `gcc -E` over musl and libc-test | in progress |
+| `musl/m5-libctest` | `cmd/libctest`: pure mode, hybrid mode (GNU ld, reference objects for what gaston cannot compile), bisect to the miscompiled musl file | in progress |
+| `musl/m6-tls` | `__thread`, `.tdata`/`.tbss`, `PT_TLS`, local-exec code | in progress |
+| `musl/m2-conformance-runtime` | `_exit`, library builtins, `cmd/conformance -diff` | in progress |
 
-Not started: libc-test harness driven by gaston (M5; build rules are in
-`third-party/musl/README.md`), TLS codegen (M6), threads (M7).
+Hello through real musl (M4): both a `write` hello and a `printf` hello ran with
+three musl files edited in scratch copies. From the unedited tree the blockers are
+declarator forms in `__libc_start_main.c` and `exit.c`, pointer difference typing in
+`vfprintf.c`, and `struct T x[];` as a last member (malloc, calloc, atexit); all are
+owned by the declarators and layout lanes.
+
+Not started: threads (M7); the unassigned row of the defect table.
 
 ## Progress log
 
@@ -139,6 +162,7 @@ Not started: libc-test harness driven by gaston (M5; build rules are in
 | 2026-12-23 | M1 | Source selection and driver (#48): 1270 files to build, 12 linker-emitted, 70 deferred. `go build -o build/gaston . && go run ./cmd/muslbuild` |
 | 2026-12-23 | M3 | Overlay arch headers, linker-emitted syscalls/atomics/thread pointer/`_start`, `-musl`, `-strict-asm` (#49). A `write`-only program ran through real `crt1.c` and TLS setup with hand edits; not yet reproducible from the tree |
 | 2026-12-23 | M2 | 1151 of 1270 in-scope files compile (without strict asm). Compiler correctness defects found and partly fixed (#50, #51, #52); see the defect table |
+| 2026-12-23 | M2 | Initializers (#55), statements and scoping (#56, #59), AAPCS64 calls and varargs with gcc interop tests (#57), constant expressions and VLAs (#58), conformance harness and baseline (#60). 1187 of 1270 in-scope files compile on master; 1199 on the layout branch |
 
 ## Mazarin kernel obligations
 
