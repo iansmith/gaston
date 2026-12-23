@@ -39,7 +39,7 @@ package main
 %token <ival> CONST
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
-%token SWITCH CASE DEFAULT
+%token SWITCH CASE DEFAULT AUTO_TYPE
 %token ATTR_PACKED
 %token <ival> ATTR_ALIGNED
 %token ALIGNAS
@@ -198,6 +198,7 @@ specifier
 		{ $$ = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: $3}) }
 	| TYPEOF '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).fixedType($3).CT) }
+	| AUTO_TYPE           { $$ = autoSpecifier }
 	| struct_specifier    { $$ = $1.specifier() }
 	| enum_specifier      { $$ = $1.specifier() }
 	;

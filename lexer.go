@@ -233,6 +233,7 @@ var keywords = map[string]int{
 	"typeof":           TYPEOF,
 	"__typeof":         TYPEOF,
 	"__typeof__":       TYPEOF,
+	"__auto_type":      AUTO_TYPE,
 	"__int128":         INT128,
 	"__int128_t":       INT128,
 	"signed":           SIGNED,

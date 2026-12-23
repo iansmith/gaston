@@ -28,6 +28,7 @@ type DeclSpec struct {
 	enumDef   []*Node // the constants of the enum defined here
 	isTagged  bool    // named is a struct, union or enum specifier
 	isAnon    bool    // named is a struct or union defined here without a tag
+	isAuto    bool    // __auto_type: the type is that of the initializer
 }
 
 // specifier adds one specifier to a DeclSpec.
@@ -71,6 +72,40 @@ func qualifierSpecifier(q qualifiers) specifier {
 
 func typeSpecifier(ct *CType) specifier {
 	return func(ds *DeclSpec) { ds.named = ct; ds.nNamed++ }
+}
+
+// autoSpecifier is __auto_type. Only declare gives it a meaning; BaseType is
+// int for the declarations that it rejects.
+func autoSpecifier(ds *DeclSpec) {
+	ds.named, ds.isAuto = leafCType(TypeInt), true
+	ds.nNamed++
+}
+
+// noAutoType rejects __auto_type where no variable with an initializer is
+// declared.
+func (l *lexer) noAutoType(ds *DeclSpec) {
+	if ds.isAuto {
+		l.Error("'__auto_type' requires an initialized data declaration")
+	}
+}
+
+// autoType returns the type of the variable that d declares with __auto_type:
+// that of its initializer, which semcheck resolves like typeof.
+func (l *lexer) autoType(g *declGroup, d *Declarator) *CType {
+	ds := g.spec
+	switch {
+	case len(g.nodes) > 0:
+		l.Error("'__auto_type' may only be used with a single declarator")
+	case len(d.derivs) > 0:
+		l.Error("'__auto_type' requires a plain identifier as declarator")
+	case ds.IsTypedef || d.Init == nil:
+		l.Error("'__auto_type' requires an initialized data declaration")
+	case d.Init.Kind == KindInitList:
+		l.Error("'__auto_type' requires an initializer that is an expression")
+	default:
+		return qualified(&CType{Kind: TypeTypeof, TypeofExpr: d.Init.clone()}, ds.quals)
+	}
+	return ds.BaseType
 }
 
 func (s *structSpec) specifier() specifier {
@@ -405,6 +440,11 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		ctx = inTypedef
 	}
 	ct, sizes := l.declaredType(ds.BaseType, d, ctx)
+	isAuto := false
+	if ds.isAuto {
+		ct, sizes = l.autoType(g, d), nil
+		isAuto = ct.Kind == TypeTypeof
+	}
 	g.nodes = append(g.nodes, l.noteDecls(sizes)...)
 	attrs := ds.attrs
 	attrs.add(d.attrs)
@@ -456,6 +496,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		n = ctNode(KindVarDecl, ct, d.Name)
 		n.Pos = d.pos
 		n.IsStatic, n.IsExtern, n.IsRegister = ds.IsStatic, ds.IsExtern, ds.automatic == "register"
+		n.AutoType = isAuto
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
 		}
@@ -507,6 +548,7 @@ func (l *lexer) endOfFile() []*Node {
 // funcNode builds the KindFunDecl node of a function declared by d with type ct.
 func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 	l.noAlignas(ds, "a function")
+	l.noAutoType(ds)
 	n := &Node{Pos: d.pos, Kind: KindFunDecl, Name: d.Name, IsStatic: ds.IsStatic, IsExtern: ds.IsExtern}
 	ret := ct.Fn.Ret
 	n.Type, n.StructTag, n.Pointee = ret.Kind, ret.Tag, ret.valuePointee()
@@ -603,6 +645,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 		l.Error("storage class specified for a parameter")
 	}
 	l.noAlignas(ds, "a parameter")
+	l.noAutoType(ds)
 	ct, sizes := l.declaredType(ds.BaseType, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
@@ -613,6 +656,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 // emptyDecl handles a declaration without declarators, which only declares
 // what its specifiers define.
 func (l *lexer) emptyDecl(ds *DeclSpec) {
+	l.noAutoType(ds)
 	if !ds.isTagged {
 		l.Error("declaration declares nothing")
 	}
@@ -623,6 +667,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	if ds.nStorage > 0 || ds.IsInline {
 		l.Error("storage class specified for a member")
 	}
+	l.noAutoType(ds)
 	if decls == nil {
 		if !ds.isAnon {
 			// "struct tag { ... };" only declares the tag.
@@ -781,6 +826,7 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 		l.Error("storage class specified in a type name")
 	}
 	l.noAlignas(ds, "a type name")
+	l.noAutoType(ds)
 	ct, sizes := l.declaredType(ds.BaseType, d, inTypeName)
 	return &TypeName{CT: ct, sizes: sizes}
 }

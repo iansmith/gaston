@@ -1195,6 +1195,20 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	}
 	n.TypeofExpr = nil
 	checkExpr(expr, st, errs)
+	if n.AutoType {
+		// The type of the initializer's value: arrays and functions as
+		// pointers, without the qualifiers of an lvalue.
+		t := unqualified(decay(typeOf(expr)))
+		switch {
+		case expr.BitWidth > 0:
+			*errs = append(*errs, "'__auto_type' used with a bit-field initializer")
+		case t.Kind == TypeVoid:
+			*errs = append(*errs, fmt.Sprintf("variable '%s' declared void", n.Name))
+			t = leafCType(TypeInt)
+		}
+		setDeclType(n, qualified(t, typeOf(n).quals()))
+		return
+	}
 	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFuncName(expr, st) {
 		fn := expr.Pointee.Fn
 		n.Kind, n.IsExtern = KindFunDecl, true
