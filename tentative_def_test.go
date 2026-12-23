@@ -19,9 +19,7 @@ import (
 // stdout.
 func runTentativeProg(t *testing.T, name string, srcs ...string) string {
 	t.Helper()
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker not found in PATH; skipping container tests")
-	}
+	requireProgRunner(t)
 	libPath := buildLibgastonc(t)
 
 	var objs []string
@@ -40,20 +38,14 @@ func runTentativeProg(t *testing.T, name string, srcs ...string) string {
 		t.Fatalf("link: %v", err)
 	}
 
-	cmd := exec.Command("docker", "run", "--rm",
-		"--platform", "linux/arm64",
-		"-i",
-		"-v", binPath+":/prog",
-		"alpine:latest",
-		"/prog",
-	)
+	cmd := progCmd(binPath)
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
-			t.Fatalf("docker run failed (exit %d):\nstdout: %s\nstderr: %s",
+			t.Fatalf("run failed (exit %d):\nstdout: %s\nstderr: %s",
 				ee.ExitCode(), string(out), string(ee.Stderr))
 		}
-		t.Fatalf("docker run: %v", err)
+		t.Fatalf("run: %v", err)
 	}
 	return string(out)
 }

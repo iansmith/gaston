@@ -6,9 +6,43 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// runsNatively reports whether gaston's output (static Linux/AArch64 ELF)
+// can be executed directly on the test host, with no container.
+func runsNatively() bool {
+	return runtime.GOOS == "linux" && runtime.GOARCH == "arm64"
+}
+
+// requireProgRunner skips the test when there is no way to execute a
+// linux/arm64 binary: natively on a linux/arm64 host, otherwise via Docker.
+func requireProgRunner(t *testing.T) {
+	t.Helper()
+	if runsNatively() {
+		return
+	}
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("not a linux/arm64 host and docker not found in PATH; skipping run tests")
+	}
+}
+
+// progCmd returns the command that executes the linked binary at binPath:
+// directly on a linux/arm64 host, otherwise inside an Alpine ARM64 container.
+func progCmd(binPath string) *exec.Cmd {
+	if runsNatively() {
+		return exec.Command(binPath)
+	}
+	return exec.Command("docker", "run", "--rm",
+		"--platform", "linux/arm64",
+		"-i",
+		"-v", binPath+":/prog",
+		"alpine:latest",
+		"/prog",
+	)
+}
 
 // dockerTest describes one end-to-end test: compile a .cm file, run the
 // resulting ARM64 ELF in an Alpine container, check stdout.
@@ -601,9 +635,7 @@ func compileObj(name, outPath string) error {
 // TestSepCompile compiles multiple .cm files to .o, links them, and runs the
 // result in an Alpine ARM64 container.
 func TestSepCompile(t *testing.T) {
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker not found in PATH; skipping container tests")
-	}
+	requireProgRunner(t)
 
 	libPath := buildLibgastonc(t)
 
@@ -626,20 +658,14 @@ func TestSepCompile(t *testing.T) {
 				t.Fatalf("link: %v", err)
 			}
 
-			cmd := exec.Command("docker", "run", "--rm",
-				"--platform", "linux/arm64",
-				"-i",
-				"-v", binPath+":/prog",
-				"alpine:latest",
-				"/prog",
-			)
+			cmd := progCmd(binPath)
 			out, err := cmd.Output()
 			if err != nil {
 				if ee, ok := err.(*exec.ExitError); ok {
-					t.Fatalf("docker run failed (exit %d):\nstdout: %s\nstderr: %s",
+					t.Fatalf("run failed (exit %d):\nstdout: %s\nstderr: %s",
 						ee.ExitCode(), string(out), string(ee.Stderr))
 				}
-				t.Fatalf("docker run: %v", err)
+				t.Fatalf("run: %v", err)
 			}
 
 			got := string(out)
@@ -949,9 +975,7 @@ func TestTinystdioCompile(t *testing.T) {
 // TestLibc compiles programs against libgastonc.a (the gaston standard C library)
 // and runs them in an Alpine ARM64 container.
 func TestLibc(t *testing.T) {
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker not found in PATH; skipping container tests")
-	}
+	requireProgRunner(t)
 
 	libPath := buildLibgastonc(t)
 	includePaths := []string{"libc"}
@@ -975,20 +999,14 @@ func TestLibc(t *testing.T) {
 			}
 
 			// Run in Alpine ARM64 container.
-			cmd := exec.Command("docker", "run", "--rm",
-				"--platform", "linux/arm64",
-				"-i",
-				"-v", binPath+":/prog",
-				"alpine:latest",
-				"/prog",
-			)
+			cmd := progCmd(binPath)
 			out, err := cmd.Output()
 			if err != nil {
 				if ee, ok := err.(*exec.ExitError); ok {
-					t.Fatalf("docker run failed (exit %d):\nstdout: %s\nstderr: %s",
+					t.Fatalf("run failed (exit %d):\nstdout: %s\nstderr: %s",
 						ee.ExitCode(), string(out), string(ee.Stderr))
 				}
-				t.Fatalf("docker run: %v", err)
+				t.Fatalf("run: %v", err)
 			}
 
 			got := string(out)
@@ -1551,9 +1569,7 @@ func TestSignalCompile(t *testing.T) {
 // TestDockerRun compiles each test program, links it with libgastonc.a,
 // and runs it in an Alpine ARM64 container, comparing stdout to the expected string.
 func TestDockerRun(t *testing.T) {
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker not found in PATH; skipping container tests")
-	}
+	requireProgRunner(t)
 
 	libPath := buildLibgastonc(t)
 
@@ -1575,21 +1591,15 @@ func TestDockerRun(t *testing.T) {
 				t.Fatalf("link: %v", err)
 			}
 
-			cmd := exec.Command("docker", "run", "--rm",
-				"--platform", "linux/arm64",
-				"-i",
-				"-v", binPath+":/prog",
-				"alpine:latest",
-				"/prog",
-			)
+			cmd := progCmd(binPath)
 			cmd.Stdin = strings.NewReader(tt.stdin)
 			out, err := cmd.Output()
 			if err != nil {
 				if ee, ok := err.(*exec.ExitError); ok {
-					t.Fatalf("docker run failed (exit %d):\nstdout: %s\nstderr: %s",
+					t.Fatalf("run failed (exit %d):\nstdout: %s\nstderr: %s",
 						ee.ExitCode(), string(out), string(ee.Stderr))
 				}
-				t.Fatalf("docker run: %v", err)
+				t.Fatalf("run: %v", err)
 			}
 
 			got := string(out)
@@ -1604,9 +1614,7 @@ func TestDockerRun(t *testing.T) {
 // links with a test program, and runs in Docker to verify function-pointer-
 // based stdio works end to end.
 func TestTinystdioRun(t *testing.T) {
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker not found in PATH; skipping container tests")
-	}
+	requireProgRunner(t)
 
 	tsdir := "picolibc/libc/tinystdio"
 	if _, err := os.Stat(tsdir); err != nil {
@@ -1668,20 +1676,14 @@ func TestTinystdioRun(t *testing.T) {
 	}
 
 	// Run in Docker.
-	cmd := exec.Command("docker", "run", "--rm",
-		"--platform", "linux/arm64",
-		"-i",
-		"-v", binPath+":/prog",
-		"alpine:latest",
-		"/prog",
-	)
+	cmd := progCmd(binPath)
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
-			t.Fatalf("docker run failed (exit %d):\nstdout: %s\nstderr: %s",
+			t.Fatalf("run failed (exit %d):\nstdout: %s\nstderr: %s",
 				ee.ExitCode(), string(out), string(ee.Stderr))
 		}
-		t.Fatalf("docker run: %v", err)
+		t.Fatalf("run: %v", err)
 	}
 
 	want := "A\nB\nhello\n"
@@ -1694,9 +1696,7 @@ func TestTinystdioRun(t *testing.T) {
 // TestPicolibcRun compiles picolibc test programs with gaston, links them
 // against gaston's libc and picolibc string functions, and runs in Docker.
 func TestPicolibcRun(t *testing.T) {
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker not found in PATH; skipping container tests")
-	}
+	requireProgRunner(t)
 	if _, err := os.Stat("picolibc/libc/string"); err != nil {
 		t.Skipf("picolibc sources not present on host (built in the picolibc container): %v", err)
 	}
@@ -1753,20 +1753,14 @@ func TestPicolibcRun(t *testing.T) {
 				t.Fatalf("link: %v", err)
 			}
 
-			cmd := exec.Command("docker", "run", "--rm",
-				"--platform", "linux/arm64",
-				"-i",
-				"-v", binPath+":/prog",
-				"alpine:latest",
-				"/prog",
-			)
+			cmd := progCmd(binPath)
 			out, err := cmd.Output()
 			if err != nil {
 				if ee, ok := err.(*exec.ExitError); ok {
-					t.Fatalf("docker run failed (exit %d):\nstdout: %s\nstderr: %s",
+					t.Fatalf("run failed (exit %d):\nstdout: %s\nstderr: %s",
 						ee.ExitCode(), string(out), string(ee.Stderr))
 				}
-				t.Fatalf("docker run: %v", err)
+				t.Fatalf("run: %v", err)
 			}
 
 			got := string(out)

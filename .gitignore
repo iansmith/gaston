@@ -9,8 +9,10 @@ build/
 # Container output binaries ARE tracked (they're the project's deliverables)
 !third-party/*/output/**
 
-# Vendored musl source (downloaded locally, not tracked)
+# Vendored musl source and libc-test (downloaded locally, not tracked)
 /musl/
+/libc-test/
+.DS_Store
 
 
 # Scratch markdown notes (not tracked). design/ is for committed docs.
