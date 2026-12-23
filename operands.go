@@ -1,0 +1,119 @@
+package main
+
+import "fmt"
+
+// operands.go: the constraints on the operands of operators that code
+// generation relies on: lvalues where an object is stored to or its address
+// taken, and arithmetic, integer or pointer operands (C11 6.5.2-6.5.16).
+
+// isLvalue reports whether the type-checked expression n designates an object.
+func (st *symTable) isLvalue(n *Node) bool {
+	if isFuncName(n, st) || n.Kind == KindDeref && n.Children[0].Type == TypeFuncPtr {
+		return false // a function
+	}
+	return isLvalueForm(n)
+}
+
+// checkStore checks that n, the left operand of an assignment or the operand of
+// ++ or --, can be stored to. what describes the operation.
+func (st *symTable) checkStore(n *Node, what string, errs *[]string) {
+	operand := what + " operand"
+	if what == "assignment" {
+		operand = "left operand of assignment"
+	}
+	switch {
+	case n.Type == TypeIntArray && isLvalueForm(n) || n.Kind == KindStrLit:
+		*errs = append(*errs, what+" of an expression with array type")
+	case !st.isLvalue(n):
+		*errs = append(*errs, "lvalue required as "+operand)
+	case n.Type == TypeStruct && st.sized(typeOf(n)) != nil:
+		*errs = append(*errs, fmt.Sprintf("%s: %v", operand, st.sized(typeOf(n))))
+	default:
+		st.checkWritable(n, what, errs)
+	}
+}
+
+// checkAddressable checks the operand n of unary &, which is not a function.
+func (st *symTable) checkAddressable(n *Node, errs *[]string) {
+	switch {
+	case n.Kind == KindStrLit:
+	case !st.isLvalue(n):
+		*errs = append(*errs, "lvalue required as unary & operand")
+	case n.Kind == KindFieldAccess && n.BitWidth > 0:
+		*errs = append(*errs, fmt.Sprintf("cannot take the address of bit-field '%s'", n.Name))
+	}
+}
+
+func isIntegerType(t TypeKind) bool {
+	return !isFPType(t) && !isAddressType(t) && t != TypeStruct && t != TypeVoid
+}
+
+// checkOperands checks the operands l and r of the binary operator op. Struct
+// and void operands are left to checkValues.
+func checkOperands(op string, l, r *Node, errs *[]string) {
+	lt, rt := decay(typeOf(l)).Kind, decay(typeOf(r)).Kind
+	for _, t := range []TypeKind{lt, rt} {
+		if t == TypeStruct || t == TypeVoid {
+			return
+		}
+	}
+	lp, rp := isPtrType(lt), isPtrType(rt)
+	ok := true
+	switch op {
+	case "%", "<<", ">>", "&", "|", "^":
+		ok = isIntegerType(lt) && isIntegerType(rt)
+	case "*", "/":
+		ok = !lp && !rp
+	case "+":
+		ok = !(lp && rp) && !(lp && isFPType(rt)) && !(rp && isFPType(lt))
+	case "-":
+		ok = !rp && !(lp && isFPType(rt)) || lp && rp
+	case "<", "<=", ">", ">=", "==", "!=":
+		ok = !(lp && isFPType(rt)) && !(rp && isFPType(lt))
+	}
+	if !ok {
+		*errs = append(*errs, fmt.Sprintf("invalid operands of %s: %s and %s", op, typeClass(lt), typeClass(rt)))
+	}
+}
+
+// checkUnary checks the operand n of the unary operator op.
+func checkUnary(op string, n *Node, errs *[]string) {
+	t := decay(typeOf(n)).Kind
+	if op != "!" && isPtrType(t) || op == "~" && isFPType(t) {
+		*errs = append(*errs, fmt.Sprintf("invalid operand of unary %s: %s", op, typeClass(t)))
+	}
+}
+
+// checkInteger checks that the value of n, described by what, is an integer.
+// Struct and void values are left to checkValues.
+func checkInteger(n *Node, what string, errs *[]string) {
+	if t := decay(typeOf(n)).Kind; isPtrType(t) || isFPType(t) {
+		*errs = append(*errs, fmt.Sprintf("%s is %s, not an integer", what, typeClass(t)))
+	}
+}
+
+// typeClass describes a scalar type in a message.
+func typeClass(t TypeKind) string {
+	switch {
+	case isFPType(t):
+		return "a floating-point value"
+	case isPtrType(t):
+		return "a pointer"
+	}
+	return "an integer"
+}
+
+// checkCast checks a cast of n to the type to.
+func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
+	from := decay(typeOf(n))
+	switch {
+	case to.Kind == TypeStruct && (from.Kind != TypeStruct || from.Tag != to.Tag):
+		if sd := st.structDefs[to.Tag]; sd != nil && sd.IsUnion {
+			*errs = append(*errs, "a cast to a union type is not supported")
+		} else {
+			*errs = append(*errs, "cast to a struct type")
+		}
+	case isPtrType(to.Kind) && isFPType(from.Kind), isFPType(to.Kind) && isPtrType(from.Kind):
+		*errs = append(*errs, fmt.Sprintf("cast of %s to %s", typeClass(from.Kind), typeClass(to.Kind)))
+	}
+}

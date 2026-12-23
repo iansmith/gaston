@@ -82,6 +82,8 @@ func (c *valueChecker) walk(n *Node) {
 		for _, operand := range n.Children {
 			c.scalar(operand, "operand of "+operatorName(n))
 		}
+	case KindIndexExpr:
+		c.scalar(n.Children[1], "array subscript")
 	case KindCast:
 		if n.Type != TypeVoid && n.Type != TypeStruct {
 			c.scalar(n.Children[0], "operand of a cast")

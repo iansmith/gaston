@@ -43,7 +43,7 @@ func (g *irGen) scaleBy(idx IRAddr, pointee *CType) IRAddr {
 func (g *irGen) addLocal(name string, ct *CType, align int) IRAddr {
 	size, natural, err := layoutOf(ct, g.prog.StructDefs)
 	if err != nil {
-		panic(layoutError{fmt.Errorf("local '%s': %v", name, err)})
+		panic(layoutError{err: fmt.Errorf("local '%s': %v", name, err)})
 	}
 	if natural > align {
 		align = natural

@@ -1,6 +1,10 @@
 package main
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"math"
+)
 
 // Object layout for the LP64 / AAPCS64 data model. Everything that needs the
 // size, alignment, stride or access width of a C type asks this file.
@@ -57,6 +61,8 @@ func scalarSize(t TypeKind) (size int, ok bool) {
 	return 0, false
 }
 
+var errTooLarge = errors.New("the type is larger than any object")
+
 // layoutOf returns the size and alignment of ct, or an error if ct is
 // incomplete. void has size 1, as in GNU C, so that void* arithmetic works.
 func layoutOf(ct *CType, defs map[string]*StructDef) (size, align int, err error) {
@@ -90,6 +96,9 @@ func naturalLayout(ct *CType, defs map[string]*StructDef) (size, align int, err 
 		if ct.Len < 0 {
 			return 0, align, fmt.Errorf("array type has no known size")
 		}
+		if size > 0 && ct.Len > math.MaxInt64/size {
+			return 0, align, errTooLarge
+		}
 		return size * ct.Len, align, nil
 	}
 	if s, ok := scalarSize(ct.Kind); ok {
@@ -102,7 +111,7 @@ func naturalLayout(ct *CType, defs map[string]*StructDef) (size, align int, err 
 func sizeofCT(ct *CType, defs map[string]*StructDef) int {
 	size, _, err := layoutOf(ct, defs)
 	if err != nil {
-		panic(layoutError{err})
+		panic(layoutError{err: err})
 	}
 	return size
 }
@@ -114,14 +123,19 @@ func alignofCT(ct *CType, defs map[string]*StructDef) int {
 	}
 	_, align, err := layoutOf(ct, defs)
 	if err != nil {
-		panic(layoutError{err})
+		panic(layoutError{err: err})
 	}
 	return align
 }
 
 // layoutError is the panic value for an error that is found after semcheck, such
-// as the size of an incomplete type.
-type layoutError struct{ error }
+// as the size of an incomplete type. genIR adds the position.
+type layoutError struct {
+	pos srcPos
+	err error
+}
+
+func (e layoutError) Error() string { return e.pos.prefix() + e.err.Error() }
 
 // flatCType returns the type with the given flat description.
 func flatCType(t TypeKind, pointee *CType, tag string) *CType {
@@ -352,6 +366,10 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			sd.Align = align
 		}
 		off := alignUp(bytes(), align)
+		if size > math.MaxInt64-off-max(sd.Align, n.Align)+1 { // the end is aligned, too
+			fail(child.Name, errTooLarge)
+			continue
+		}
 		f.ByteOffset, f.ByteSize = off, size
 		sd.Fields = append(sd.Fields, f)
 		pos, bit = off+size, 0

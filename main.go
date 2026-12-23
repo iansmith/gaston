@@ -247,7 +247,7 @@ func main() {
 			if !ok {
 				panic(r)
 			}
-			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 	}()
