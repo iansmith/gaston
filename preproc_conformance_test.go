@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -521,6 +522,57 @@ SHOW(__STDC_VERSION__) SHOW(__STRICT_ANSI__) SHOW(__STDC_UTF_16__) SHOW(linux) S
 	out, err := newPreprocessorStdInc(nil, []string{"linux=7"}, true).Preprocess("linux\n", "a.c")
 	if err != nil || strings.TrimSpace(out) != "7" {
 		t.Errorf("-std=c99 -Dlinux=7: got %q, %v", out, err)
+	}
+}
+
+// TestPPDumpMacros checks what -dM prints.
+func TestPPDumpMacros(t *testing.T) {
+	const src = `#define ZA(x,...) #x __VA_ARGS__ ## y
+#define ZB( a... ) f( a )
+#define ZC
+#define ZD() - /* c */ 1
+#define ZE (x)
+#define ZF 1
+#define ZG 1
+#undef ZF
+`
+	const want = `#define ZA(x,...) #x __VA_ARGS__ ## y
+#define ZB(a...) f( a )
+#define ZC 
+#define ZD() - 1
+#define ZE (x)
+#define ZG 1
+`
+	pick := func(text string) string {
+		var out []string
+		for line := range strings.Lines(text) {
+			if strings.HasPrefix(line, "#define Z") {
+				out = append(out, line)
+			}
+		}
+		slices.Sort(out)
+		return strings.Join(out, "")
+	}
+	pp := newPreprocessorStdInc(nil, nil, true)
+	if _, err := pp.Preprocess(src, "a.c"); err != nil {
+		t.Fatal(err)
+	}
+	dump := pp.dumpMacros()
+	if got := pick(dump); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if !strings.Contains(dump, "#define __STDC_VERSION__ 201710L\n") || strings.Contains(dump, "__LINE__") {
+		t.Errorf("want __STDC_VERSION__ and no __LINE__ in:\n%s", dump)
+	}
+	if os.Getenv("GASTON_CHECK_GCC") != "" {
+		if out, err := gccPreprocess(src, nil, "-dM", "-"); err != nil || pick(out) != want {
+			t.Errorf("gcc disagrees with the expectation: %v\n%s", err, pick(out))
+		}
+	}
+	// The dump defines the same macros again.
+	again := &preprocessor{defines: make(map[string]*macroDef)}
+	if _, err := again.Preprocess(dump, "dump.h"); err != nil || again.dumpMacros() != dump {
+		t.Errorf("the dump does not reproduce itself: %v", err)
 	}
 }
 

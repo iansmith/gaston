@@ -81,7 +81,7 @@ func comparePPJobs(t *testing.T, tmp string, jobs []gccPPJob, gccArgs ...string)
 		pp.enableStrictAsm()
 	}
 	predef := filepath.Join(tmp, "predef.h")
-	if err := os.WriteFile(predef, []byte(dumpMacros(pp)), 0o644); err != nil {
+	if err := os.WriteFile(predef, []byte(pp.dumpMacros()), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gccArgs = append(gccArgs, "-undef", "-imacros", predef)
@@ -268,43 +268,6 @@ func splitTokens(text string) []string {
 		}
 	}
 	return toks
-}
-
-// dumpMacros returns the macros defined in p as #define directives, except for
-// the dynamic ones, which gcc has as well.
-func dumpMacros(p *preprocessor) string {
-	var out strings.Builder
-	for name, def := range p.defines {
-		if def.dynamic != nil {
-			continue
-		}
-		out.WriteString("#define " + name)
-		if def.params != nil {
-			params := slices.Clone(def.params)
-			if def.variadic {
-				last := &params[len(params)-1]
-				if *last == "__VA_ARGS__" {
-					*last = ""
-				}
-				*last += "..."
-			}
-			out.WriteString("(" + strings.Join(params, ",") + ")")
-		}
-		out.WriteString(" ")
-		for _, tok := range def.body {
-			out.WriteString(tok.ws)
-			if tok.stringify {
-				out.WriteString("#" + def.params[tok.param])
-			} else {
-				out.WriteString(tok.text)
-			}
-			if tok.paste {
-				out.WriteString(" ## ")
-			}
-		}
-		out.WriteString("\n")
-	}
-	return out.String()
 }
 
 // knownPPDifferences reads the list of files that are known to differ.
