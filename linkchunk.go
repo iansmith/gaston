@@ -1,0 +1,146 @@
+// linkchunk.go — layout of custom data sections.
+//
+// Code that collects pointers or tables from several files relies on the
+// linker placing all input sections of one name next to each other, and on
+// symbols that mark where the result starts and ends. The C library finds
+// constructors and destructors this way.
+package main
+
+import (
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// dataChunk is one custom data section of one input object.
+type dataChunk struct {
+	section string
+	data    []byte
+	align   uint64
+	relas   []lnkRela
+	off     uint64 // byte offset within the merged data, set by layoutChunks
+}
+
+// chunkGroup is an output section: all chunks of one name, in order.
+type chunkGroup struct {
+	name       string
+	chunks     []*dataChunk
+	start, end uint64 // byte offsets within the merged data
+}
+
+// chunkOutput returns the output section a section belongs to and its
+// priority there. ".init_array.101" runs before ".init_array.65535", and an
+// entry without a priority after all that have one.
+func chunkOutput(section string) (name string, priority int) {
+	for _, a := range pointerArraySections {
+		suffix, ok := strings.CutPrefix(section, a.name)
+		if ok && suffix == "" {
+			return a.name, math.MaxInt
+		}
+		if n, err := strconv.Atoi(strings.TrimPrefix(suffix, ".")); ok && suffix[0] == '.' && err == nil {
+			return a.name, n
+		}
+	}
+	return section, 0
+}
+
+// layoutChunks places the chunks of all objects after the first size bytes of
+// the merged data and returns the output sections and the new size. Output
+// sections come in order of first appearance; within one, chunks are ordered
+// by priority and then by link order.
+func layoutChunks(objs []*objFile, size uint64) ([]*chunkGroup, uint64) {
+	var groups []*chunkGroup
+	byName := make(map[string]*chunkGroup)
+	for _, obj := range objs {
+		for _, ch := range obj.chunks {
+			name, _ := chunkOutput(ch.section)
+			g := byName[name]
+			if g == nil {
+				g = &chunkGroup{name: name}
+				byName[name] = g
+				groups = append(groups, g)
+			}
+			g.chunks = append(g.chunks, ch)
+		}
+	}
+	for _, g := range groups {
+		slices.SortStableFunc(g.chunks, func(a, b *dataChunk) int {
+			_, pa := chunkOutput(a.section)
+			_, pb := chunkOutput(b.section)
+			switch {
+			case pa < pb:
+				return -1
+			case pa > pb:
+				return 1
+			}
+			return 0
+		})
+		align := uint64(16)
+		for _, ch := range g.chunks {
+			align = max(align, ch.align)
+		}
+		size = alignUp64(size, align)
+		g.start = size
+		for _, ch := range g.chunks {
+			ch.off = alignUp64(size, ch.align)
+			size = ch.off + uint64(len(ch.data))
+		}
+		g.end = size
+	}
+	return groups, size
+}
+
+// boundaryOffset returns the offset within the merged data of a symbol that
+// marks the start or end of an output section: __init_array_start and the
+// like, and __start_NAME and __stop_NAME for a section NAME. The pointer
+// arrays always have boundaries, equal ones if the program has no entries.
+func boundaryOffset(sym string, groups []*chunkGroup) (uint64, bool) {
+	find := func(name string) *chunkGroup {
+		for _, g := range groups {
+			if g.name == name {
+				return g
+			}
+		}
+		return nil
+	}
+	for _, a := range pointerArraySections {
+		which, ok := strings.CutPrefix(sym, "__"+a.name[1:])
+		if !ok || which != "_start" && which != "_end" {
+			continue
+		}
+		g := find(a.name)
+		switch {
+		case g == nil:
+			return 0, true
+		case which == "_start":
+			return g.start, true
+		}
+		return g.end, true
+	}
+	if name, ok := strings.CutPrefix(sym, "__start_"); ok {
+		if g := find(name); g != nil {
+			return g.start, true
+		}
+	}
+	if name, ok := strings.CutPrefix(sym, "__stop_"); ok {
+		if g := find(name); g != nil {
+			return g.end, true
+		}
+	}
+	return 0, false
+}
+
+// alignUp64 rounds v up to a multiple of align, a power of two.
+func alignUp64(v, align uint64) uint64 { return (v + align - 1) &^ (align - 1) }
+
+// padText extends code to a multiple of align bytes with NOPs.
+func padText(text []byte, align uint64) []byte {
+	for len(text)%4 != 0 {
+		text = append(text, 0)
+	}
+	for uint64(len(text))%align != 0 {
+		text = append(text, 0x1f, 0x20, 0x03, 0xd5)
+	}
+	return text
+}

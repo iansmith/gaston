@@ -10,7 +10,7 @@
 //     In musl mode (linkOptions.musl) emit the musl primitives instead.
 //  3. Append each file's .text as raw words to the codeBuilder.
 //  4. Build a global symbol table (VA for every defined symbol).
-//  5. Apply .rela.text relocations (ABS64 and CALL26).
+//  5. Apply relocations (ABS64 and CALL26).
 //  6. Write the final ET_EXEC ELF.
 package main
 
@@ -50,6 +50,14 @@ type objFile struct {
 	syms       []lnkSym
 	relas      []lnkRela // .rela.text entries
 	dataRelas  []lnkRela // .rela.data entries
+	chunks     []*dataChunk
+
+	// Alignments the sections ask for (sh_addralign), 0 if there is no section.
+	textAlign, rodataAlign, dataAlign, bssAlign uint64
+
+	// unsupported describes parts of the file the linker does not handle and
+	// the program may need. Any entry fails a musl link.
+	unsupported []string
 
 	// Set during layout:
 	textBaseWord int    // word offset of this file's .text in the merged codeBuilder
@@ -70,7 +78,8 @@ type lnkSym struct {
 	name    string
 	value   uint64 // byte offset within section (or 0 for SHN_UNDEF)
 	size    uint64
-	secName string // ".text", ".rodata", ".data", ".bss", or "" for undef
+	secName string     // ".text", ".rodata", ".data", ".bss", or "" for undef
+	chunk   *dataChunk // set for a symbol of a custom data section; secName is ".data"
 	binding elf.SymBind
 	typ     elf.SymType
 }
@@ -96,10 +105,13 @@ func isLinkableDef(sym lnkSym) bool {
 		sym.secName != "" && sym.name != ""
 }
 
-// sectionVA computes the linked VA of a symbol defined in one of the four
+// sectionVA computes the linked VA of a symbol defined in one of the
 // storage sections, from its object's placement in the merged layout.
 // ok=false for any other section (COMMON, undefined).
 func sectionVA(obj *objFile, sym lnkSym, codeBase, rodataBase, dataBase, bssBase uint64) (uint64, bool) {
+	if sym.chunk != nil {
+		return dataBase + sym.chunk.off + sym.value, true
+	}
 	switch sym.secName {
 	case ".text":
 		return codeBase + uint64(obj.textBaseWord)*4 + sym.value, true
@@ -182,6 +194,18 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 	if sec := f.Section(".bss"); sec != nil {
 		obj.bssSize = sec.Size
 	}
+	for _, sec := range f.Sections {
+		switch sec.Name {
+		case ".text":
+			obj.textAlign = max(obj.textAlign, sec.Addralign)
+		case ".rodata":
+			obj.rodataAlign = max(obj.rodataAlign, sec.Addralign)
+		case ".data":
+			obj.dataAlign = max(obj.dataAlign, sec.Addralign)
+		case ".bss":
+			obj.bssAlign = max(obj.bssAlign, sec.Addralign)
+		}
+	}
 
 	// Build section name → index map for symbol resolution.
 	secNames := make([]string, len(f.Sections))
@@ -189,15 +213,15 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		secNames[i] = sec.Name
 	}
 
-	// ── fold custom allocatable sections into .text / .data / .bss ────────
-	// gaston emits __attribute__((section("name"))) code and data into their
-	// own sections. The linker's layout model knows only the four standard
-	// sections, so each custom section is folded into the appropriate one at
-	// parse time: its bytes are appended, and its symbols and relocations are
-	// rebased below. Placement semantics (linker scripts) are out of scope.
+	// ── custom allocatable sections ───────────────────────────────────────
+	// Code and zero-initialized sections are folded into .text and .bss: the
+	// bytes are appended, and symbols and relocations rebased below. Data
+	// sections stay separate, because the pieces of one section must end up
+	// next to each other in the output (see layoutChunks).
 	type foldInfo struct {
-		target string // ".text", ".data", or ".bss"
+		target string // ".text" or ".bss"; ".data" for a chunk
 		off    uint64 // byte offset of the folded section within the target
+		chunk  *dataChunk
 	}
 	folds := make(map[uint16]foldInfo)
 	for i, sec := range f.Sections {
@@ -205,17 +229,22 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		case "", ".text", ".rodata", ".data", ".bss":
 			continue
 		}
-		if sec.Type != elf.SHT_PROGBITS && sec.Type != elf.SHT_NOBITS {
+		if sec.Flags&elf.SHF_ALLOC == 0 || sec.Type == elf.SHT_NOTE {
 			continue
 		}
-		if sec.Flags&elf.SHF_ALLOC == 0 {
+		if sec.Flags&elf.SHF_TLS != 0 {
+			obj.unsupported = append(obj.unsupported, "thread-local section "+sec.Name)
+		}
+		switch sec.Type {
+		case elf.SHT_PROGBITS, elf.SHT_NOBITS, elf.SHT_INIT_ARRAY, elf.SHT_FINI_ARRAY, elf.SHT_PREINIT_ARRAY:
+		default:
+			obj.unsupported = append(obj.unsupported, fmt.Sprintf("section %s of type %v", sec.Name, sec.Type))
 			continue
 		}
 		switch {
 		case sec.Flags&elf.SHF_EXECINSTR != 0:
-			for len(obj.textData)%4 != 0 {
-				obj.textData = append(obj.textData, 0)
-			}
+			obj.textAlign = max(obj.textAlign, sec.Addralign)
+			obj.textData = padText(obj.textData, max(sec.Addralign, 4))
 			off := uint64(len(obj.textData))
 			if sec.Type == elf.SHT_PROGBITS {
 				d, err2 := sec.Data()
@@ -224,22 +253,20 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				}
 				obj.textData = append(obj.textData, d...)
 			}
-			folds[uint16(i)] = foldInfo{".text", off}
+			folds[uint16(i)] = foldInfo{target: ".text", off: off}
 		case sec.Type == elf.SHT_NOBITS:
-			off := (obj.bssSize + 15) &^ 15
+			obj.bssAlign = max(obj.bssAlign, sec.Addralign)
+			off := alignUp64(obj.bssSize, max(sec.Addralign, 16))
 			obj.bssSize = off + sec.Size
-			folds[uint16(i)] = foldInfo{".bss", off}
+			folds[uint16(i)] = foldInfo{target: ".bss", off: off}
 		default:
-			for len(obj.dataData)%16 != 0 {
-				obj.dataData = append(obj.dataData, 0)
-			}
-			off := uint64(len(obj.dataData))
 			d, err2 := sec.Data()
 			if err2 != nil {
 				return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
 			}
-			obj.dataData = append(obj.dataData, d...)
-			folds[uint16(i)] = foldInfo{".data", off}
+			ch := &dataChunk{section: sec.Name, data: d, align: max(sec.Addralign, 1)}
+			obj.chunks = append(obj.chunks, ch)
+			folds[uint16(i)] = foldInfo{target: ".data", chunk: ch}
 		}
 	}
 
@@ -278,6 +305,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			typ := elf.SymType(info & 0xF)
 
 			secName := ""
+			var chunk *dataChunk
 			if shndx == uint16(elf.SHN_UNDEF) {
 				secName = ""
 			} else if shndx == uint16(elf.SHN_COMMON) {
@@ -287,6 +315,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				// Symbol in a folded custom section: rebase into the target.
 				secName = fi.target
 				value += fi.off
+				chunk = fi.chunk
 			} else if int(shndx) < len(secNames) {
 				secName = secNames[shndx]
 			}
@@ -296,65 +325,52 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				value:   value,
 				size:    size,
 				secName: secName,
+				chunk:   chunk,
 				binding: binding,
 				typ:     typ,
 			})
 		}
 	}
 
-	// Parse relocation sections. Standard .rela.text/.rela.data feed the two
-	// rela lists directly; relas of folded custom sections are rebased by the
-	// fold offset and routed to the list matching the fold target.
-	parseRelas := func(secName string, base uint64) ([]lnkRela, error) {
-		relaSec := f.Section(secName)
-		if relaSec == nil {
-			return nil, nil
-		}
-		relaData, err2 := relaSec.Data()
-		if err2 != nil {
-			return nil, fmt.Errorf("linker: %s %s: %w", path, secName, err2)
-		}
-		var out []lnkRela
-		numRelas := len(relaData) / 24
-		for i := 0; i < numRelas; i++ {
-			raw := relaData[i*24 : i*24+24]
-			off := binary.LittleEndian.Uint64(raw[0:8])
-			info := binary.LittleEndian.Uint64(raw[8:16])
-			addend := int64(binary.LittleEndian.Uint64(raw[16:24]))
-			out = append(out, lnkRela{
-				offset: base + off,
-				symIdx: uint32(info >> 32),
-				rtype:  uint32(info),
-				addend: addend,
-			})
-		}
-		return out, nil
-	}
-
-	if rs, err2 := parseRelas(".rela.text", 0); err2 != nil {
-		return nil, err2
-	} else {
-		obj.relas = append(obj.relas, rs...)
-	}
-	if rs, err2 := parseRelas(".rela.data", 0); err2 != nil {
-		return nil, err2
-	} else {
-		obj.dataRelas = append(obj.dataRelas, rs...)
-	}
-	for i, sec := range f.Sections {
-		fi, ok := folds[uint16(i)]
-		if !ok {
+	// Relocation sections name the section they patch in sh_info.
+	for _, sec := range f.Sections {
+		if sec.Type != elf.SHT_RELA && sec.Type != elf.SHT_REL {
 			continue
 		}
-		rs, err2 := parseRelas(".rela"+sec.Name, fi.off)
-		if err2 != nil {
-			return nil, err2
+		if int(sec.Info) >= len(f.Sections) || f.Sections[sec.Info].Flags&elf.SHF_ALLOC == 0 {
+			continue // debug information and the like
 		}
-		switch fi.target {
-		case ".text":
-			obj.relas = append(obj.relas, rs...)
-		case ".data":
-			obj.dataRelas = append(obj.dataRelas, rs...)
+		target := f.Sections[sec.Info].Name
+		fi, folded := folds[uint16(sec.Info)]
+		if sec.Type == elf.SHT_REL || !folded && target != ".text" && target != ".data" {
+			if sec.Size > 0 {
+				obj.unsupported = append(obj.unsupported, "relocation section "+sec.Name)
+			}
+			continue
+		}
+		relaData, err2 := sec.Data()
+		if err2 != nil {
+			return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
+		}
+		relas := make([]lnkRela, 0, len(relaData)/24)
+		for ; len(relaData) >= 24; relaData = relaData[24:] {
+			info := binary.LittleEndian.Uint64(relaData[8:])
+			relas = append(relas, lnkRela{
+				offset: fi.off + binary.LittleEndian.Uint64(relaData),
+				symIdx: uint32(info >> 32),
+				rtype:  uint32(info),
+				addend: int64(binary.LittleEndian.Uint64(relaData[16:])),
+			})
+		}
+		switch {
+		case fi.chunk != nil:
+			fi.chunk.relas = relas
+		case target == ".text" || fi.target == ".text":
+			obj.relas = append(obj.relas, relas...)
+		case target == ".data":
+			obj.dataRelas = append(obj.dataRelas, relas...)
+		default:
+			obj.unsupported = append(obj.unsupported, "relocation section "+sec.Name)
 		}
 	}
 
@@ -469,18 +485,20 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 
 	// Repeatedly scan undefined symbols in already-loaded objects; pull in any
 	// archive member that defines one.  Repeat until stable.
-	for {
-		defined := make(map[string]bool)
-		for _, obj := range objs {
-			for _, sym := range obj.syms {
-				// A weak def in a user object PREVENTS pulling an archive
-				// member with a strong def of the same name (see isLinkableDef).
-				if isLinkableDef(sym) {
-					defined[sym.name] = true
-				}
+	defined := make(map[string]bool)
+	addDefs := func(obj *objFile) {
+		for _, sym := range obj.syms {
+			// A weak def in a user object PREVENTS pulling an archive
+			// member with a strong def of the same name (see isLinkableDef).
+			if isLinkableDef(sym) {
+				defined[sym.name] = true
 			}
 		}
-
+	}
+	for _, obj := range objs {
+		addDefs(obj)
+	}
+	for {
 		added := false
 		// pull loads the first unused archive member that defines name.
 		pull := func(name string) error {
@@ -497,6 +515,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				}
 				pulled.fromArchive = true
 				objs = append(objs, pulled)
+				// At once, so that nothing it defines is pulled a second time.
+				addDefs(pulled)
 				added = true
 				fmt.Fprintf(os.Stderr, "linker: pulled %s for %s\n", m.name, name)
 				break
@@ -542,6 +562,14 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 	}
 
+	if opts.musl {
+		for _, obj := range objs {
+			if len(obj.unsupported) > 0 {
+				return fmt.Errorf("linker: %s: unsupported: %s", obj.path, strings.Join(obj.unsupported, ", "))
+			}
+		}
+	}
+
 	// ── emit runtime helper code ───────────────────────────────────────────
 	var cb *codeBuilder
 	var prims []muslPrim
@@ -552,43 +580,44 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		cb = emitPicolibcRuntime()
 	}
 
-	helperWords := len(cb.instrs) // number of words used by runtime helpers
+	// Header: 64 bytes ELF + 4 × 56 bytes phdrs = 288 = 0x120
+	const lnkPhdrs = 4
+	lnkHdrEnd := uint64(64 + lnkPhdrs*56)
+	lnkCodeBase := linkerLoadBase + lnkHdrEnd
 
 	// ── compute layout for merged sections ───────────────────────────────
+	// maxAlign is the strictest alignment of any piece; the base of each
+	// segment is aligned to it, so offsets within a segment can be aligned.
+	maxAlign := pageSize
+	for _, obj := range objs {
+		// Alignment is a property of the address, and the code does not
+		// start on a page boundary.
+		for (lnkCodeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, 4) != 0 {
+			cb.instrs = append(cb.instrs, encNOP())
+		}
+		obj.textBaseWord = len(cb.instrs)
+		text := padText(obj.textData, 4)
+		for i := 0; i < len(text); i += 4 {
+			cb.instrs = append(cb.instrs, binary.LittleEndian.Uint32(text[i:]))
+		}
+	}
+
 	var totalRodata, totalData, totalBss uint64
 	for _, obj := range objs {
-		obj.textBaseWord = helperWords + len(cb.instrs) - helperWords
-		// Append this file's text as words.
-		for i := 0; i+3 < len(obj.textData); i += 4 {
-			w := binary.LittleEndian.Uint32(obj.textData[i:])
-			cb.instrs = append(cb.instrs, w)
-		}
-		obj.textBaseWord = helperWords + int(uint64(obj.textBaseWord)-uint64(helperWords))
-	}
-
-	// Recompute: textBaseWord for file k = helperWords + sum of prev file text words.
-	acc := helperWords
-	for _, obj := range objs {
-		obj.textBaseWord = acc
-		acc += len(obj.textData) / 4
-	}
-
-	// Rebuild cb.instrs with correct per-file bases.
-	cb.instrs = cb.instrs[:helperWords]
-	for _, obj := range objs {
-		for i := 0; i+3 < len(obj.textData); i += 4 {
-			cb.instrs = append(cb.instrs, binary.LittleEndian.Uint32(obj.textData[i:]))
-		}
-	}
-
-	align16 := func(v uint64) uint64 { return (v + 15) &^ 15 }
-	for _, obj := range objs {
-		obj.rodataOff = align16(totalRodata)
+		maxAlign = max(maxAlign, obj.rodataAlign, obj.dataAlign, obj.bssAlign)
+		// 16 is the largest alignment of any C type.
+		obj.rodataOff = alignUp64(totalRodata, max(obj.rodataAlign, 16))
 		totalRodata = obj.rodataOff + uint64(len(obj.rodataData))
-		obj.dataOff = align16(totalData)
+		obj.dataOff = alignUp64(totalData, max(obj.dataAlign, 16))
 		totalData = obj.dataOff + uint64(len(obj.dataData))
-		obj.bssOff = align16(totalBss)
+		obj.bssOff = alignUp64(totalBss, max(obj.bssAlign, 16))
 		totalBss = obj.bssOff + obj.bssSize
+	}
+	chunkGroups, totalData := layoutChunks(objs, totalData)
+	for _, g := range chunkGroups {
+		for _, ch := range g.chunks {
+			maxAlign = max(maxAlign, ch.align)
+		}
 	}
 
 	// ── merge and allocate COMMON (tentative) symbols ─────────────────────
@@ -619,7 +648,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				switch sym.secName {
 				case ".text", ".rodata", ".data", ".bss":
 					if prev, dup := realDef[sym.name]; dup {
-						if !prev.fromArchive && !obj.fromArchive {
+						if opts.musl || !prev.fromArchive && !obj.fromArchive {
 							return fmt.Errorf("linker: duplicate definition of '%s' (in %s and %s)",
 								sym.name, prev.path, obj.path)
 						}
@@ -643,8 +672,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 						ci.size = sym.size
 					}
 					al := sym.value // ELF convention: st_value of a COMMON = alignment
-					if al == 0 || al&(al-1) != 0 || al > 4096 {
-						al = 8 // zero, non-power-of-two, or absurd alignment: use default
+					if al == 0 || al&(al-1) != 0 {
+						al = 8 // zero or not a power of two: use default
 					}
 					if al > ci.align {
 						ci.align = al
@@ -692,21 +721,17 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	commonOff := make(map[string]uint64, len(commons))
 	for _, name := range commonNames {
 		ci := commons[name]
-		totalBss = (totalBss + ci.align - 1) &^ (ci.align - 1)
+		maxAlign = max(maxAlign, ci.align)
+		totalBss = alignUp64(totalBss, ci.align)
 		commonOff[name] = totalBss
 		totalBss += ci.size
 	}
 
 	// ── compute virtual addresses ─────────────────────────────────────────
-	// Header: 64 bytes ELF + 4 × 56 bytes phdrs = 288 = 0x120
-	const lnkPhdrs = 4
-	lnkHdrEnd := uint64(64 + lnkPhdrs*56)
-	lnkCodeBase := linkerLoadBase + lnkHdrEnd
-
 	totalCodeBytes := uint64(len(cb.instrs)) * 4
-	rodataBase := nextPage(lnkCodeBase + totalCodeBytes)
-	dataBase := nextPage(rodataBase + totalRodata)
-	bssBase := nextPage(dataBase + totalData)
+	rodataBase := alignUp64(lnkCodeBase+totalCodeBytes, maxAlign)
+	dataBase := alignUp64(rodataBase+totalRodata, maxAlign)
+	bssBase := alignUp64(dataBase+totalData, maxAlign)
 
 	if !opts.musl {
 		// sbrk's current-break pointer sits at the end of BSS.
@@ -759,6 +784,19 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		symVA[name] = bssBase + off
 	}
 
+	// Section boundary symbols, for programs that refer to one and do not
+	// define it.
+	for _, obj := range objs {
+		for _, sym := range obj.syms {
+			if _, ok := symVA[sym.name]; ok || !isUndefRef(sym) {
+				continue
+			}
+			if off, ok := boundaryOffset(sym.name, chunkGroups); ok {
+				symVA[sym.name] = dataBase + off
+			}
+		}
+	}
+
 	// undefRefs collects unresolved strong references in musl mode, as
 	// "name (referenced by file)"; any entry fails the link.
 	undefRefs := make(map[string]bool)
@@ -794,76 +832,69 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		return fmt.Errorf("linker: fixups: %w", err)
 	}
 
-	// ── apply .rela.text relocations ──────────────────────────────────────
+	// ── assemble merged rodata / data ────────────────────────────────────
+	rodataBytes := make([]byte, totalRodata)
+	dataBytes := make([]byte, totalData)
 	for _, obj := range objs {
-		// Build a per-file symIdx → VA map (includes locals for ABS64 of str lits).
-		fileSymVA := make(map[uint32]uint64)
-		for i, sym := range obj.syms {
-			va := uint64(0)
-			switch sym.secName {
-			case ".text":
-				va = lnkCodeBase + uint64(obj.textBaseWord)*4 + sym.value
-			case ".rodata":
-				va = rodataBase + obj.rodataOff + sym.value
-			case ".data":
-				va = dataBase + obj.dataOff + sym.value
-			case ".bss":
-				va = bssBase + obj.bssOff + sym.value
-			case "COMMON":
-				// Tentative definition: resolve to the merged BSS slot (or a
-				// real definition elsewhere) via the global table. Only GLOBAL
-				// COMMONs are merged; anything else must not alias a global.
-				if sym.binding == elf.STB_GLOBAL {
-					va = symVA[sym.name]
-				}
-			case "":
-				// Undefined: look up in global table.
-				if sym.binding == elf.STB_GLOBAL && sym.name != "" {
-					va = symVA[sym.name]
-				}
-			}
-			va = weakInterposedVA(obj, sym, weakDef, symVA, va)
-			fileSymVA[uint32(i)] = va
+		copy(rodataBytes[obj.rodataOff:], obj.rodataData)
+		copy(dataBytes[obj.dataOff:], obj.dataData)
+		for _, ch := range obj.chunks {
+			copy(dataBytes[ch.off:], ch.data)
 		}
+	}
 
-		for _, rela := range obj.relas {
-			// Word/byte index within merged cb.instrs.
-			byteInFile := rela.offset
-			wordIdx := obj.textBaseWord + int(byteInFile/4)
-
-			symVAval := fileSymVA[rela.symIdx]
-			if symVAval == 0 && rela.symIdx < uint32(len(obj.syms)) {
-				// Try global table by name.
-				symVAval = symVA[obj.syms[rela.symIdx].name]
+	// ── apply relocations ─────────────────────────────────────────────────
+	for _, obj := range objs {
+		// Per-file symbol addresses (includes locals for ABS64 of str lits).
+		fileSymVA := make([]uint64, len(obj.syms))
+		for i, sym := range obj.syms {
+			va, ok := sectionVA(obj, sym, lnkCodeBase, rodataBase, dataBase, bssBase)
+			if !ok && sym.binding == elf.STB_GLOBAL {
+				// Undefined, or a tentative definition, which resolves to the
+				// merged BSS slot or a real definition elsewhere. Only GLOBAL
+				// COMMONs are merged; anything else must not alias a global.
+				va = symVA[sym.name]
 			}
-			if symVAval == 0 && rela.symIdx < uint32(len(obj.syms)) {
-				sym := obj.syms[rela.symIdx]
+			fileSymVA[i] = weakInterposedVA(obj, sym, weakDef, symVA, va)
+		}
+		// resolve returns the address of the symbol a relocation refers to, 0 if
+		// it has none, and records an undefined reference.
+		resolve := func(rela lnkRela, relaSec string) (uint64, error) {
+			if rela.symIdx >= uint32(len(obj.syms)) {
+				return 0, fmt.Errorf("linker: %s: relocation in %s against symbol %d of %d", obj.path, relaSec, rela.symIdx, len(obj.syms))
+			}
+			sym := obj.syms[rela.symIdx]
+			va := fileSymVA[rela.symIdx]
+			if va == 0 {
+				va = symVA[sym.name]
+			}
+			if va == 0 {
 				if opts.musl {
 					if sym.binding != elf.STB_WEAK {
 						undefRefs[fmt.Sprintf("'%s' (referenced by %s)", sym.name, obj.path)] = true
 					}
 				} else if sym.name != "" {
-					fmt.Fprintf(os.Stderr, "linker: warning: unresolved symbol '%s' (rela.text) in %s\n", sym.name, obj.path)
+					fmt.Fprintf(os.Stderr, "linker: warning: unresolved symbol '%s' (%s) in %s\n", sym.name, relaSec, obj.path)
 				}
 			}
+			return va, nil
+		}
 
+		for _, rela := range obj.relas {
+			wordIdx := obj.textBaseWord + int(rela.offset/4)
+			va, err := resolve(rela, "rela.text")
+			if err != nil {
+				return err
+			}
 			switch rela.rtype {
 			case rAArch64Abs64:
 				// Write 64-bit absolute address into the pool entry (2 uint32 words).
-				addr := symVAval + uint64(rela.addend)
+				addr := va + uint64(rela.addend)
 				cb.instrs[wordIdx] = uint32(addr)
 				cb.instrs[wordIdx+1] = uint32(addr >> 32)
-				if (addr == 0 && !opts.musl) || (rela.symIdx < uint32(len(obj.syms)) && obj.syms[rela.symIdx].name == "__malloc_av_") {
-					symName := ""
-					if rela.symIdx < uint32(len(obj.syms)) {
-						symName = obj.syms[rela.symIdx].name
-					}
-					fmt.Fprintf(os.Stderr, "linker: ABS64 %s pool[%d] wordIdx=%d → %#x (sym=%s)\n",
-						obj.path, rela.offset/8, wordIdx, addr, symName)
-				}
 
 			case rAArch64Call26:
-				if opts.musl && symVAval == 0 {
+				if opts.musl && va == 0 {
 					// A call to an undefined weak function branches to the next
 					// instruction (AArch64 ELF ABI).
 					cb.instrs[wordIdx] = encNOP()
@@ -871,10 +902,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				}
 				// Patch BL instruction: offset = (sym_va - instr_va) / 4
 				instrVA := lnkCodeBase + uint64(wordIdx)*4
-				offset := int64(symVAval) - int64(instrVA) + rela.addend
-				wordOff := offset / 4
-				old := cb.instrs[wordIdx]
-				cb.instrs[wordIdx] = (old & 0xFC000000) | (uint32(wordOff) & 0x3FFFFFF)
+				offset := int64(va) - int64(instrVA) + rela.addend
+				if offset < -1<<27 || offset >= 1<<27 {
+					return fmt.Errorf("linker: %s: call to '%s' is out of range (%d bytes)", obj.path, obj.syms[rela.symIdx].name, offset)
+				}
+				cb.instrs[wordIdx] = cb.instrs[wordIdx]&0xFC000000 | uint32(offset/4)&0x3FFFFFF
 
 			default:
 				if opts.musl {
@@ -882,70 +914,34 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				}
 			}
 		}
-	}
 
-	// ── assemble merged rodata / data ────────────────────────────────────
-	rodataBytes := make([]byte, totalRodata)
-	for _, obj := range objs {
-		copy(rodataBytes[obj.rodataOff:], obj.rodataData)
-	}
-	dataBytes := make([]byte, totalData)
-	for _, obj := range objs {
-		copy(dataBytes[obj.dataOff:], obj.dataData)
-	}
-
-	// ── apply .rela.data relocations ─────────────────────────────────────
-	for _, obj := range objs {
-		// Build per-file symIdx → VA map (reuse same logic as .rela.text).
-		fileSymVA := make(map[uint32]uint64)
-		for i, sym := range obj.syms {
-			va := uint64(0)
-			switch sym.secName {
-			case ".text":
-				va = lnkCodeBase + uint64(obj.textBaseWord)*4 + sym.value
-			case ".rodata":
-				va = rodataBase + obj.rodataOff + sym.value
-			case ".data":
-				va = dataBase + obj.dataOff + sym.value
-			case ".bss":
-				va = bssBase + obj.bssOff + sym.value
-			case "COMMON":
-				if sym.binding == elf.STB_GLOBAL {
-					va = symVA[sym.name]
+		// patchData applies the relocations of a data section of size bytes
+		// that starts at off in the merged data.
+		patchData := func(section string, relas []lnkRela, off, size uint64) error {
+			for _, rela := range relas {
+				va, err := resolve(rela, "rela"+section)
+				if err != nil {
+					return err
 				}
-			case "":
-				if sym.binding == elf.STB_GLOBAL && sym.name != "" {
-					va = symVA[sym.name]
-				}
-			}
-			va = weakInterposedVA(obj, sym, weakDef, symVA, va)
-			fileSymVA[uint32(i)] = va
-		}
-
-		for _, rela := range obj.dataRelas {
-			symVAval := fileSymVA[rela.symIdx]
-			if symVAval == 0 && rela.symIdx < uint32(len(obj.syms)) {
-				symVAval = symVA[obj.syms[rela.symIdx].name]
-			}
-			if symVAval == 0 && rela.symIdx < uint32(len(obj.syms)) {
-				sym := obj.syms[rela.symIdx]
-				if opts.musl {
-					if sym.binding != elf.STB_WEAK {
-						undefRefs[fmt.Sprintf("'%s' (referenced by %s)", sym.name, obj.path)] = true
+				if rela.rtype != rAArch64Abs64 {
+					if opts.musl {
+						return fmt.Errorf("linker: %s: unsupported relocation type %d in .rela%s", obj.path, rela.rtype, section)
 					}
-				} else if sym.name != "" {
-					fmt.Fprintf(os.Stderr, "linker: warning: unresolved symbol '%s' (rela.data) in %s\n", sym.name, obj.path)
+					continue
 				}
+				if rela.offset+8 > size {
+					return fmt.Errorf("linker: %s: relocation at offset %d of %s, which has %d bytes", obj.path, rela.offset, section, size)
+				}
+				binary.LittleEndian.PutUint64(dataBytes[off+rela.offset:], va+uint64(rela.addend))
 			}
-
-			if rela.rtype == rAArch64Abs64 {
-				addr := symVAval + uint64(rela.addend)
-				byteOff := obj.dataOff + rela.offset
-				if byteOff+8 <= uint64(len(dataBytes)) {
-					binary.LittleEndian.PutUint64(dataBytes[byteOff:], addr)
-				}
-			} else if opts.musl {
-				return fmt.Errorf("linker: %s: unsupported relocation type %d in .rela.data", obj.path, rela.rtype)
+			return nil
+		}
+		if err := patchData(".data", obj.dataRelas, obj.dataOff, uint64(len(obj.dataData))); err != nil {
+			return err
+		}
+		for _, ch := range obj.chunks {
+			if err := patchData(ch.section, ch.relas, ch.off, uint64(len(ch.data))); err != nil {
+				return err
 			}
 		}
 	}
