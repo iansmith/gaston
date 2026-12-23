@@ -1,4 +1,4 @@
-bc COMPILE-FAIL
+bc PASS
 bearssl PASS
 bzip2 PASS
 cjson PASS
