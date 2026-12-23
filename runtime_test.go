@@ -31,6 +31,15 @@ func TestRuntime(t *testing.T) {
 		{name: "rt_stdio_order", want: "aBcDeFg\nh\ni"},
 		{name: "rt_abort", signal: syscall.SIGABRT},
 		{name: "rt_files", stdin: "ok\n", want: "0 -1 2\nok\n"},
+		{name: "builtin_library", want: "hello there 11\n0 1\nthere\n3 2.0\n"},
+		{name: "builtin_abort", signal: syscall.SIGABRT},
+		{name: "builtin_trap", signal: syscall.SIGTRAP},
+		{name: "builtin_constant_p", want: "1 1 0 0 0\n"},
+		{name: "builtin_choose_expr", want: "10 2.5 8 0\n"},
+		{name: "builtin_prefetch", want: "2\n"},
+		{name: "builtin_return_address", want: "1 1 1\n"},
+		{name: "builtin_parity", want: "1 0 0 1\n"},
+		{name: "builtin_clrsb", want: "31 31 30 30 0\n62 63\n"},
 		{name: "rt_argv", args: []string{"one", "two words"}, want: "one\ntwo words\n", exit: 3},
 	}
 	for _, tt := range tests {

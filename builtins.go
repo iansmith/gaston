@@ -1,0 +1,206 @@
+// builtins.go — the __builtin_* names that gcc gives a meaning and that no
+// other part of the compiler handles: the library builtins, which are the C
+// library function of the same name, and a few with semantics of their own.
+//
+// semcheck.go calls checkBuiltin for every call of a __builtin_ name and
+// irgen.go calls genBuiltin. A name that neither this file nor the compiler's
+// own predeclarations know is a compile error.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+const builtinPrefix = "__builtin_"
+
+// libraryBuiltins maps the name after __builtin_ to the prototype of the
+// library function it stands for, used when the program declares none itself:
+// the result, then the parameters. v void, p void *, s char *, i int, l long,
+// z size_t, f float, d double, e long double, . the variable arguments.
+var libraryBuiltins = map[string]string{
+	"abort": "v", "exit": "vi", "_Exit": "vi",
+
+	"malloc": "pz", "calloc": "pzz", "realloc": "ppz", "free": "vp",
+
+	"memcpy": "pppz", "memmove": "pppz", "memset": "ppiz", "memchr": "ppiz", "memcmp": "ippz",
+	"strlen": "zp", "strdup": "sp",
+	"strcmp": "ipp", "strncmp": "ippz",
+	"strcpy": "spp", "strncpy": "sppz", "strcat": "spp", "strncat": "sppz",
+	"strchr": "spi", "strrchr": "spi", "strstr": "spp",
+
+	"printf": "ip.", "fprintf": "ipp.", "sprintf": "ipp.", "snprintf": "ipzp.",
+	"puts": "ip", "putchar": "ii",
+
+	"abs": "ii", "labs": "ll", "llabs": "ll",
+	"fabs": "dd", "fabsf": "ff", "fabsl": "ee",
+	"copysignf": "fff", "isinff": "if",
+	"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
+}
+
+// builtinSig is the FuncSig that a libraryBuiltins prototype spells.
+func builtinSig(name, proto string) *FuncSig {
+	kind := func(c byte) (TypeKind, *CType) {
+		switch c {
+		case 'p':
+			return TypePtr, leafCType(TypeVoid)
+		case 's':
+			return TypePtr, leafCType(TypeChar)
+		case 'i':
+			return TypeInt, nil
+		case 'l':
+			return TypeLong, nil
+		case 'z':
+			return TypeUnsignedLong, nil
+		case 'f':
+			return TypeFloat, nil
+		case 'd':
+			return TypeDouble, nil
+		case 'e':
+			return longDoubleCType().Kind, nil
+		}
+		return TypeVoid, nil
+	}
+	sig := &FuncSig{Name: name, IsExtern: true}
+	sig.ReturnType, sig.ReturnPointee = kind(proto[0])
+	for i := 1; i < len(proto); i++ {
+		if proto[i] == '.' {
+			sig.IsVariadic = true
+			break
+		}
+		t, pointee := kind(proto[i])
+		sig.Params = append(sig.Params, t)
+		sig.ParamPointees = append(sig.ParamPointees, pointee)
+	}
+	return sig
+}
+
+// registerBuiltins predeclares the builtins that genBuiltin expands, and the
+// ones irgen.go implements that semcheck.go does not predeclare.
+func registerBuiltins(st *symTable) {
+	for name, proto := range map[string]string{
+		"trap": "v", "prefetch": "vp.", "return_address": "pi",
+		"parity": "ii", "parityl": "il", "parityll": "il",
+		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
+		"ffs": "ii", "ffsl": "il", "ffsll": "il", "alloca": "pz",
+	} {
+		st.funcs[builtinPrefix+name] = builtinSig(builtinPrefix+name, proto)
+	}
+}
+
+// checkBuiltin resolves a call of a __builtin_ name. When it reports done, t
+// is the call's type and nothing more is to be checked. Otherwise the call is
+// checked as any other, under the library function's name if it has one.
+func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool) {
+	fail := func(format string, args ...any) (TypeKind, bool) {
+		*errs = append(*errs, fmt.Sprintf(format, args...))
+		n.Type = TypeInt
+		return TypeInt, true
+	}
+	switch n.Name {
+	case builtinPrefix + "constant_p":
+		if len(n.Children) != 1 {
+			return fail("'%s' expects 1 arg", n.Name)
+		}
+		// The argument is not evaluated: only whether it is a constant counts.
+		checkExpr(n.Children[0], st, errs)
+		v, ok := st.evalConst(n.Children[0])
+		answer := 0
+		if ok && (!v.isAddr() || v.lit != nil) {
+			answer = 1
+		}
+		*n = Node{Kind: KindNum, Val: answer, Type: TypeInt, Line: n.Line}
+		return TypeInt, true
+
+	case builtinPrefix + "choose_expr":
+		if len(n.Children) != 3 {
+			return fail("'%s' expects 3 args", n.Name)
+		}
+		checkExpr(n.Children[0], st, errs)
+		v, ok := st.evalConst(n.Children[0])
+		if !ok {
+			return fail("'%s': the first argument is not a constant", n.Name)
+		}
+		chosen := n.Children[2]
+		if v.isTrue() {
+			chosen = n.Children[1]
+		}
+		*n = *chosen
+		return checkExpr(n, st, errs), true
+	}
+
+	name := strings.TrimPrefix(n.Name, builtinPrefix)
+	if proto, ok := libraryBuiltins[name]; ok {
+		n.Name = name
+		if st.funcs[name] == nil {
+			st.funcs[name] = builtinSig(name, proto)
+		}
+		return TypeVoid, false
+	}
+	if st.funcs[n.Name] == nil {
+		return fail("unsupported builtin '%s'", n.Name)
+	}
+	return TypeVoid, false
+}
+
+// genBuiltin generates a call that registerBuiltins predeclared. It reports
+// false for every other call.
+func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
+	name, ok := strings.CutPrefix(n.Name, builtinPrefix)
+	if !ok {
+		return IRAddr{}, false
+	}
+	binary := func(op IROpCode, a, b IRAddr) IRAddr {
+		dst := g.newTemp()
+		g.emit(Quad{Op: op, Dst: dst, Src1: a, Src2: b})
+		return dst
+	}
+	switch name {
+	case "trap":
+		g.emit(Quad{Op: IRTrap})
+		return IRAddr{}, true
+
+	case "prefetch":
+		// A hint: the arguments are evaluated for their side effects.
+		for _, arg := range n.Children {
+			g.genExpr(arg)
+		}
+		return IRAddr{}, true
+
+	case "return_address":
+		// Level 0 only: the link register the prologue saved above the
+		// caller's frame pointer.
+		if level := n.Children[0]; level.Kind != KindNum || level.Val != 0 {
+			return IRAddr{}, false // left as a call, which does not link
+		}
+		fp, dst := g.newTemp(), g.newTemp()
+		g.emit(Quad{Op: IRFrameAddr, Dst: fp})
+		g.emit(Quad{Op: IRFieldLoad, Dst: dst, Src1: fp, Src2: constAddr(8), TypeHint: TypeLong})
+		return dst, true
+
+	case "parity", "parityl", "parityll":
+		hint := TypeUnsignedLong
+		if name == "parity" {
+			hint = TypeUnsignedInt
+		}
+		count := g.newTemp()
+		g.emit(Quad{Op: IRPopcount, Dst: count, Src1: g.genExpr(n.Children[0]), TypeHint: hint})
+		return binary(IRBitAnd, count, constAddr(1)), true
+
+	case "clrsb", "clrsbl", "clrsbll":
+		// The redundant sign bits are the leading zeros, less one, of
+		// x with its sign folded away.
+		x, width, hint := g.genExpr(n.Children[0]), 64, TypeUnsignedLong
+		if name == "clrsb" {
+			width, hint = 32, TypeUnsignedInt
+			ext := g.newTemp()
+			g.emit(Quad{Op: IRSignExtend, Dst: ext, Src1: x, Src2: constAddr(32)})
+			x = ext
+		}
+		folded := binary(IRBitXor, x, binary(IRShr, x, constAddr(width-1)))
+		zeros := g.newTemp()
+		g.emit(Quad{Op: IRCLZ, Dst: zeros, Src1: folded, TypeHint: hint})
+		return binary(IRSub, zeros, constAddr(1)), true
+	}
+	return IRAddr{}, false
+}
