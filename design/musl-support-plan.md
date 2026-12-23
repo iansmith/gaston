@@ -54,7 +54,12 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 
 ## Deferral proposals
 
-None.
+Waiting for the project owner; nothing here is excluded yet
+(`third-party/musl/libc-test-deferred.txt` is empty).
+
+| Tests | Proposal | Evidence |
+|-------|----------|----------|
+| `api/complex`, `api/tgmath`, `functional/tgmath` | Exclude under the existing `_Complex` deferral | All three fail to compile at the first `_Complex` declaration or `1.0fi` literal (`build/libctest/pure/causes.txt`, BUILDFAIL group "N + N )"); nothing else in them fails first |
 
 ---
 
@@ -106,10 +111,10 @@ Measured against gcc 13 on linux/arm64. "Merged" means fixed on `master`.
 | Labels and `case` inside nested statements; struct tags, typedef names and enumerators not block-scoped; `va_arg` type names | `musl/m2-front-expr` | Merged (#56, #59) |
 | Arguments past the eighth dropped; no `__builtin_va_*`; struct pass/return and HFA rules; `float` arguments | `musl/m2-abi` | Merged (#57) |
 | Constant expressions evaluated ad hoc; no VLAs; nested designators | `musl/m2-front-expr` | Merged (#58) |
-| Array element stride 8 for every non-char type; `sizeof` of arrays; pointer difference not scaled; loads and stores wider than the object; `float` stored as double; bit-field layout | `musl/m2-lp64-layout` | Branch complete in substance, squashed onto master; merges next |
-| 32-bit arithmetic does not wrap; no truncation or extension on conversion; int/FP conversions store raw bits; plain `char` signed | `musl/m2-int-semantics` | Complete on its branch (`009db30`); rebases after layout |
-| Attribute spellings such as `__weak__` ignored; adjacent string literals decoded in three places | `musl/m3-arch-2` | Verified as `pr/m3-arch-2`; merges after layout |
-| Declarator gaps: flexible array members of struct type, multi-declarator members, abstract and array parameter declarators, `(*const x)(void)` lists, specifier multisets, negative array size accepted | `musl/m2-decl` | In progress |
+| Array element stride 8 for every non-char type; `sizeof` of arrays; pointer difference not scaled; loads and stores wider than the object; `float` stored as double; bit-field layout | `musl/m2-lp64-layout` | Merged (#62) |
+| 32-bit arithmetic does not wrap; no truncation or extension on conversion; int/FP conversions store raw bits; plain `char` signed | `musl/m2-int-semantics` | Merged (#64) |
+| Attribute spellings such as `__weak__` ignored; adjacent string literals decoded in three places | `musl/m3-arch-2` | Merged (#63) |
+| Declarator gaps: flexible array members of struct type, multi-declarator members, abstract and array parameter declarators, `(*const x)(void)` lists, specifier multisets, negative array size accepted | `musl/m2-decl` | Merged (#66); pointer to a VLA follows |
 | Macro parameters substituted inside string literals; false include cycle; `##` expands its operands first | `musl/m2-preproc` | In progress |
 | `__thread` storage class (suspected dropped silently) | `musl/m6-tls` | In progress |
 | No `_exit` in the picolibc archive (`exit`/`abort` crash); `__builtin_abort` and other library builtins emitted as undefined calls | `musl/m2-conformance-runtime` | In progress |
@@ -126,32 +131,49 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
+State on `master` after PR #67: gaston compiles 1265 of the 1270 in-scope musl
+files, links programs against the result, and **315 of the 407 target libc-test
+tests pass in pure mode** (`go run ./cmd/libctest`; baseline and ranked causes in
+`third-party/musl/gaston/`). The conformance corpus is at 748 of 2064.
+
+The 92 target tests that do not match, by cause and owner:
+
+| Tests | Cause | Owner branch |
+|------:|-------|--------------|
+| 36 | `mallocng/malloc.c` does not compile: `#define NAME \` plus newline loses the body | `musl/m2-preproc` |
+| 8 | `#` applied to an argument holding string literals gives a broken literal | `musl/m2-preproc` |
+| 2 | `gets` undeclared under `-std=c99` (`__STDC_VERSION__`); unknown escape `\i` is an error | `musl/m2-preproc` |
+| about 38 | math tests: `INFINITY`/`NAN` computed by a run-time division raise exception flags; ordered comparisons use `fcmp` where `fcmpe` is required; a few last-digit results (`tgamma`, `erfcl`, `fma`, `fmaf`, `strtod` hex) | `musl/m2-decl` lane, after `lsearch.c` |
+| 2 | `tls_align`, `tls_init` | `musl/m6-tls` |
+| 1 | `pthread_cond_wait-cancel_ignored` | `musl/m6-tls` lane, after TLS |
+| 1 | `lsearch.c`: pointer to a variable length array | `musl/m2-decl` |
+| 3 | `_Complex` | deferral proposal above |
+
 Each lane is a branch in a T3 worktree on the dev host; unmerged branches exist only
-there. Merge order: layout, then `pr/m3-arch-2` (conflicts with layout only in
-`arm64enc.go`, `lexer.go`, `objgen.go` and the generated parser), then value
-semantics (about 45 conflict hunks expected against layout; it changes 8 existing
-test expectations, each to be re-checked against gcc), then declarators,
-preprocessor and the rest in the order they finish. Nothing else merges into
-`irgen.go`, `semcheck.go` or `grammar.y` before layout.
+there. Merges are now small and go in as they are verified; every merge is checked
+with the suite against the tracked and a rebuilt archive, `muslbuild`,
+`cmd/conformance` against `third-party/conformance/results.txt`, and `cmd/libctest`
+against `third-party/musl/gaston/`. The archive and both baselines are refreshed by
+the orchestrator at merge time, not by lanes.
 
-| Branch | Content | State and next |
-|--------|---------|----------------|
-| `musl/m2-lp64-layout` | LP64 memory layout in `layout.go`, exact-width loads and stores, `-mlong-double-64`, 1-byte `_Bool`, `signed char` | 1199 of 1270 musl files on its branch; changes 16 old expectations that gcc disproves, evidence for each required before merge |
-| `pr/m3-arch-2` (from `musl/m3-arch-2`) | E12, attributes in one place, musl built with `-strict-asm`, the remaining `.s` routines checked word for word against GNU as, linker completion for musl | verified, waiting for layout |
-| `musl/m2-int-semantics` | central conversion, 32-bit wraparound, promotions, literal suffixes, unsigned plain `char` | complete, waits to rebase; then `musl/m2-front-sem` (semcheck rejections, audit of silently dropped keywords and attributes) |
-| `musl/m2-decl` | the declarators list | in progress |
-| `musl/m2-preproc` | preprocessor defects; token-level comparison of `gaston -E` with `gcc -E` over musl and libc-test | in progress |
-| `musl/m5-libctest` | `cmd/libctest`: pure mode, hybrid mode (GNU ld, reference objects for what gaston cannot compile), bisect to the miscompiled musl file | in progress |
-| `musl/m6-tls` | `__thread`, `.tdata`/`.tbss`, `PT_TLS`, local-exec code | in progress |
-| `musl/m2-conformance-runtime` | `_exit`, library builtins, `cmd/conformance -diff` | in progress |
+| Branch | Content | State |
+|--------|---------|-------|
+| `musl/m2-preproc` | preprocessor defects above, then macro parameters in string literals, `##`, self-include, `args...`, `__COUNTER__`, comparison with `gcc -E`; then bit-fields of 33 to 63 bits | in progress |
+| `musl/m2-decl` | `lsearch.c`; then floating-point constants and comparisons; then `73_arm64`/`00204`, `aligned` on a typedef | in progress |
+| `musl/m6-tls` | `__thread`, `.tdata`/`.tbss`, `PT_TLS`, local-exec code; then cancellation; then the default-mode undefined-symbol error | in progress |
+| `musl/m2-conformance-runtime` | `_exit`, `argc`/`argv`, `calloc` returning NULL, `sscanf` `%f`, library builtins table, `cmd/conformance -diff` | in progress |
 
-Hello through real musl (M4): both a `write` hello and a `printf` hello ran with
-three musl files edited in scratch copies. From the unedited tree the blockers are
-declarator forms in `__libc_start_main.c` and `exit.c`, pointer difference typing in
-`vfprintf.c`, and `struct T x[];` as a last member (malloc, calloc, atexit); all are
-owned by the declarators and layout lanes.
+Idle lanes with context worth reusing: layout (`layout.go`), calling convention
+(`callconv.go`, `abi.go`), harness (`cmd/libctest`). Not started: an audit of
+keywords, attributes and pragmas that gaston accepts and ignores (`_Alignas` with a
+non-literal argument, `#pragma pack`, `constructor`, asm labels on declarations,
+C99 `inline` linkage); `-pedantic-errors` for the `api/` header checks, which pass
+more easily under gaston than under gcc; a hybrid-mode baseline.
 
-Not started: threads (M7); the unassigned row of the defect table.
+Known gaps not on the path of a failing target test: locals aligned above 16 are
+rejected; implicit `int` and K&R definitions are syntax errors (not used by musl or
+libc-test); `-asm` output is generated but never assembled; `long double` is a
+double in 16 bytes unless `-mlong-double-64`.
 
 ## Progress log
 
@@ -163,6 +185,8 @@ Not started: threads (M7); the unassigned row of the defect table.
 | 2026-12-23 | M3 | Overlay arch headers, linker-emitted syscalls/atomics/thread pointer/`_start`, `-musl`, `-strict-asm` (#49). A `write`-only program ran through real `crt1.c` and TLS setup with hand edits; not yet reproducible from the tree |
 | 2026-12-23 | M2 | 1151 of 1270 in-scope files compile (without strict asm). Compiler correctness defects found and partly fixed (#50, #51, #52); see the defect table |
 | 2026-12-23 | M2 | Initializers (#55), statements and scoping (#56, #59), AAPCS64 calls and varargs with gcc interop tests (#57), constant expressions and VLAs (#58), conformance harness and baseline (#60). 1187 of 1270 in-scope files compile on master; 1199 on the layout branch |
+| 2026-12-23 | M2, M3 | LP64 memory layout (#62), attributes in one place, strict asm for musl, remaining `.s` routines and linker completion (#63), 32-bit value semantics (#64), `-mlong-double-64` in the musl build (#65). 1199 of 1270; conformance 703 |
+| 2026-12-23 | M2, M4, M5 | Declarations rewritten around one specifier list and one declarator, grammar without conflicts (#66): 1265 of 1270, and programs link against gaston-built musl from the unedited tree. libc-test harness (#67): pure mode 315 of 407 target tests, hybrid 303 with 65 not counted for `long double`; conformance 748 |
 
 ## Mazarin kernel obligations
 
