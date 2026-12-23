@@ -13,6 +13,7 @@ import "fmt"
 %union {
 	ival   int
 	fval   float64
+	kind   TypeKind // type of a NUM or FNUM literal
 	sval   string
 	node   *Node
 	nodes  []*Node
@@ -751,8 +752,8 @@ return_stmt
    "comma_expr" is the full expression. */
 primary_expr
 	: ID                  { $$ = &Node{Kind: KindVar, Name: $1} }
-	| NUM                 { $$ = &Node{Kind: KindNum, Val: $1} }
-	| FNUM                { $$ = &Node{Kind: KindFNum, FVal: $1} }
+	| NUM                 { $$ = &Node{Kind: KindNum, Val: $1, Type: $<kind>1} }
+	| FNUM                { $$ = &Node{Kind: KindFNum, FVal: $1, Type: $<kind>1} }
 	| CHAR_LIT            { $$ = &Node{Kind: KindCharLit, Val: $1, Type: TypeInt} }
 	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)) }
 	| '(' comma_expr ')'  { $$ = $2 }

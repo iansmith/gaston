@@ -257,7 +257,7 @@ func (g *irGen) genCompound(n *Node) {
 			}
 			ct := typeOf(child)
 			if child.IsVLA {
-				n := g.coerce(g.genExpr(child.Children[0]), child.Children[0].Type, TypeLong)
+				n := g.genExprAs(child.Children[0], TypeLong)
 				size := g.addLocal(vlaSizeVar(child.Name), leafCType(TypeUnsignedLong), 0)
 				g.emit(Quad{Op: IRCopy, Dst: size, Src1: g.scale(n, g.stride(ct.Pointee))})
 				g.addVLA(child.Name, size)
@@ -269,10 +269,9 @@ func (g *irGen) genCompound(n *Node) {
 			case child.Init != nil && !(ct.Kind == TypeStruct && child.Children[0].Kind != KindInitList):
 				g.genInitPlan(child.Init, g.aggregatePtr(addr))
 			case ct.Kind == TypeStruct:
-				g.storeLVal(lval{ct: ct, base: g.aggregatePtr(addr)}, g.genStructValue(child.Children[0]), TypeStruct)
+				g.storeLVal(lval{ct: ct, base: g.aggregatePtr(addr)}, g.genStructValue(child.Children[0]))
 			default:
-				init := child.Children[0]
-				g.storeLVal(lval{ct: ct, direct: addr}, g.genExpr(init), init.Type)
+				g.storeLVal(lval{ct: ct, direct: addr}, g.genExprAs(child.Children[0], ct.Kind))
 			}
 		} else {
 			g.genStmt(child)
@@ -354,7 +353,7 @@ func (g *irGen) genStmt(n *Node) {
 					Src1: g.genStructValue(n.Children[0]), StructTag: g.fn.ReturnStructTag})
 				return
 			}
-			v := g.coerce(g.genExpr(n.Children[0]), n.Children[0].Type, g.fn.ReturnType)
+			v := g.genExprAs(n.Children[0], g.fn.ReturnType)
 			g.emit(Quad{Op: IRReturn, Src1: v})
 		} else {
 			g.emit(Quad{Op: IRReturn})
@@ -461,7 +460,10 @@ func (g *irGen) genSwitch(n *Node) {
 	endLabel := g.newLabel()
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, isSwitch: true})
 
-	val := g.genExpr(n.Children[0])
+	// The case constants are converted to the promoted type of the controlling
+	// expression (C11 §6.8.4.2p5).
+	ctlType := promotedType(n.Children[0])
+	val := g.genExprAs(n.Children[0], ctlType)
 
 	// Emit the comparison chain, then the body with its labels.
 	defaultLabel := endLabel
@@ -472,8 +474,7 @@ func (g *irGen) genSwitch(n *Node) {
 			defaultLabel = label
 			continue
 		}
-		cmp := g.newTemp()
-		g.emit(Quad{Op: IREq, Dst: cmp, Src1: val, Src2: g.genExpr(c.Children[0])})
+		cmp := g.genArith("==", ctlType, val, g.genExprAs(c.Children[0], ctlType))
 		g.emit(Quad{Op: IRJumpT, Src1: cmp, Extra: label})
 	}
 	g.emitJump(defaultLabel)
@@ -494,9 +495,7 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 		return IRAddr{Kind: AddrConst, IVal: n.Val}
 
 	case KindFNum:
-		label := fmt.Sprintf("fc%d", len(g.prog.FConsts))
-		g.prog.FConsts = append(g.prog.FConsts, IRFConst{Label: label, Value: n.FVal})
-		return IRAddr{Kind: AddrFConst, FVal: n.FVal, Name: label}
+		return g.fpConst(n.FVal)
 
 	case KindStrLit:
 		label := fmt.Sprintf("str%d", len(g.prog.StrLits))
@@ -556,14 +555,7 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 		return g.loadLVal(g.genLVal(n))
 
 	case KindAssign:
-		lhs, rhs := n.Children[0], n.Children[1]
-		var val IRAddr
-		if lhs.Type == TypeStruct {
-			val = g.genStructValue(rhs)
-		} else {
-			val = g.genExpr(rhs)
-		}
-		return g.storeLVal(g.genLVal(lhs), val, rhs.Type)
+		return g.genAssign(n)
 
 	case KindCompoundAssign:
 		return g.genCompoundAssign(n)
@@ -578,38 +570,7 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 		return g.genIncDec(n.Children[0], false, false)
 
 	case KindBinOp:
-		if isFPType(n.Type) || isFPType(n.Children[0].Type) || isFPType(n.Children[1].Type) {
-			return g.genFPBinOp(n)
-		}
-		// 128-bit arithmetic dispatch.
-		if n.Type == TypeInt128 || n.Type == TypeUint128 ||
-			n.Children[0].Type == TypeInt128 || n.Children[0].Type == TypeUint128 ||
-			n.Children[1].Type == TypeInt128 || n.Children[1].Type == TypeUint128 {
-			return g.gen128BinOp(n)
-		}
-		// Pointer arithmetic: scale the integer operand by element size.
-		leftCT, rightCT := decay(typeOf(n.Children[0])), decay(typeOf(n.Children[1]))
-		leftPtr, rightPtr := isPtrType(leftCT.Kind), isPtrType(rightCT.Kind)
-		if leftPtr && !rightPtr && (n.Op == "+" || n.Op == "-") {
-			return g.genPtrArith(n.Children[0], n.Children[1], leftCT.Pointee, n.Op)
-		}
-		if rightPtr && !leftPtr && n.Op == "+" {
-			return g.genPtrArith(n.Children[1], n.Children[0], rightCT.Pointee, "+")
-		}
-		if leftPtr && rightPtr && n.Op == "-" {
-			left := g.genExpr(n.Children[0])
-			diff := g.binTemp(IRSub, left, g.genExpr(n.Children[1]))
-			if size := g.stride(leftCT.Pointee); size > 1 {
-				diff = g.binTemp(IRDiv, diff, constAddr(size))
-			}
-			return diff
-		}
-		left := g.genExpr(n.Children[0])
-		right := g.genExpr(n.Children[1])
-		dst := g.newTemp()
-		op := binOpToIRTyped(n.Op, n.Children[0].Type)
-		g.emit(Quad{Op: op, Dst: dst, Src1: left, Src2: right})
-		return dst
+		return g.genBinOp(n)
 
 	case KindLogAnd:
 		dst := g.newTemp()
@@ -641,71 +602,10 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 		return g.genExpr(n.Children[1])
 
 	case KindTernary:
-		condVal := g.genCond(n.Children[0])
-		thenLbl := g.newLabel()
-		elseLbl := g.newLabel()
-		endLbl := g.newLabel()
-		result := g.newTemp()
-		g.emit(Quad{Op: IRJumpT, Src1: condVal, Extra: thenLbl})
-		g.emitJump(elseLbl)
-		g.emitLabel(thenLbl)
-		thenVal := g.genExpr(n.Children[1])
-		if isFPType(n.Type) {
-			thenVal = g.coerceToFP(thenVal, n.Children[1].Type)
-			g.emit(Quad{Op: IRFCopy, Dst: result, Src1: thenVal})
-		} else {
-			if n.Type == TypeStruct {
-				thenVal = g.aggregatePtr(thenVal)
-			}
-			g.emit(Quad{Op: IRCopy, Dst: result, Src1: thenVal})
-		}
-		g.emitJump(endLbl)
-		g.emitLabel(elseLbl)
-		elseVal := g.genExpr(n.Children[2])
-		if isFPType(n.Type) {
-			elseVal = g.coerceToFP(elseVal, n.Children[2].Type)
-			g.emit(Quad{Op: IRFCopy, Dst: result, Src1: elseVal})
-		} else {
-			if n.Type == TypeStruct {
-				elseVal = g.aggregatePtr(elseVal)
-			}
-			g.emit(Quad{Op: IRCopy, Dst: result, Src1: elseVal})
-		}
-		g.emitLabel(endLbl)
-		return result
+		return g.genTernary(n)
 
 	case KindUnary:
-		operand := g.genExpr(n.Children[0])
-		if n.Op == "+" {
-			return operand
-		}
-		dst := g.newTemp()
-		zero := IRAddr{Kind: AddrConst, IVal: 0}
-		if isFPType(n.Children[0].Type) {
-			switch n.Op {
-			case "-":
-				g.emit(Quad{Op: IRFNeg, Dst: dst, Src1: operand})
-			case "!":
-				// !fp: fp == 0.0
-				zeroFP := g.fpZero()
-				g.emit(Quad{Op: IRFEq, Dst: dst, Src1: operand, Src2: zeroFP})
-			}
-			return dst
-		}
-		switch n.Op {
-		case "-": // 0 - operand
-			if n.Children[0].Type == TypeInt128 || n.Children[0].Type == TypeUint128 {
-				dst128 := g.alloc128Slot()
-				g.emit(Quad{Op: IR128Neg, Dst: dst128, Src1: operand})
-				return dst128
-			}
-			g.emit(Quad{Op: IRSub, Dst: dst, Src1: zero, Src2: operand})
-		case "!": // operand == 0
-			g.emit(Quad{Op: IREq, Dst: dst, Src1: operand, Src2: zero})
-		case "~": // bitwise NOT
-			g.emit(Quad{Op: IRBitNot, Dst: dst, Src1: operand})
-		}
-		return dst
+		return g.genUnary(n)
 
 	case KindCall:
 		return g.genCall(n)
@@ -720,43 +620,7 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 		return g.genVAArg(n)
 
 	case KindCast:
-		src := g.genExpr(n.Children[0])
-		srcType := n.Children[0].Type
-		dstType := n.Type
-		// Same type → identity.
-		if srcType == dstType {
-			return src
-		}
-		if dstType == TypeBool {
-			return g.coerce(src, srcType, dstType)
-		}
-		// → 128-bit widening cast.
-		if dstType == TypeInt128 || dstType == TypeUint128 {
-			return g.widen128(src, srcType, dstType == TypeUint128)
-		}
-		// Narrowing from 128-bit to 64-bit (or smaller).
-		if srcType == TypeInt128 || srcType == TypeUint128 {
-			dst := g.newTemp()
-			g.emit(Quad{Op: IR64From128, Dst: dst, Src1: src})
-			src = dst
-			srcType = TypeLong // treat as 64-bit for further narrowing below
-		}
-		// → double/float: promote via IRIntToDouble.
-		if isFPType(dstType) {
-			return g.coerceToFP(src, srcType)
-		}
-		// double/float → int or ptr: truncate.
-		if isFPType(srcType) {
-			dst := g.newTemp()
-			g.emit(Quad{Op: IRDoubleToInt, Dst: dst, Src1: src})
-			return dst
-		}
-		switch dstType {
-		case TypeChar, TypeSignedChar, TypeUnsignedChar, TypeShort, TypeUnsignedShort:
-			return g.canonical(src, dstType)
-		}
-		// All other casts (int↔unsigned, ptr↔int, ptr↔ptr): identity (all 64-bit).
-		return src
+		return g.genExprAs(n.Children[0], n.Type)
 
 	case KindCompoundLit:
 		return g.genCompoundLit(n)
@@ -813,7 +677,7 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 		typ := decay(typeOf(arg)).Kind
 		if i < len(params) {
 			typ = params[i].Kind
-			val = g.coerce(val, arg.Type, typ)
+			val = g.convert(val, arg.Type, typ)
 		} else if typ == TypeFloat {
 			typ = TypeDouble
 		}
@@ -992,118 +856,83 @@ func (g *irGen) alloc128Slot() IRAddr {
 	return g.addLocal(name, leafCType(TypeInt128), 0)
 }
 
-// widen128 zero-extends or sign-extends a 64-bit value to a 128-bit slot.
-// If srcType is already TypeInt128/TypeUint128, addr is returned unchanged.
-func (g *irGen) widen128(addr IRAddr, srcType TypeKind, unsigned bool) IRAddr {
-	if srcType == TypeInt128 || srcType == TypeUint128 {
+// widen128 converts an integer of type srcType to a 128-bit slot, extending it
+// according to the signedness of srcType.
+func (g *irGen) widen128(addr IRAddr, srcType TypeKind) IRAddr {
+	if is128(srcType) {
 		return addr
 	}
 	slot := g.alloc128Slot()
 	op := IR128FromI64
-	if unsigned || isUnsignedType(srcType) {
+	if srcType == TypeUnsignedLong || isAddressType(srcType) {
 		op = IR128FromU64
 	}
 	g.emit(Quad{Op: op, Dst: slot, Src1: addr})
 	return slot
 }
 
-// gen128BinOp emits IR for a binary operation on 128-bit operands.
-func (g *irGen) gen128BinOp(n *Node) IRAddr {
-	left := g.genExpr(n.Children[0])
-	right := g.genExpr(n.Children[1])
-	return g.gen128Op(n.Op, left, n.Children[0].Type, right, n.Children[1].Type, n.Type)
-}
-
-// gen128Op emits a 128-bit operation on already evaluated operands.
-func (g *irGen) gen128Op(opName string, left IRAddr, leftType TypeKind, right IRAddr, rightType, resultType TypeKind) IRAddr {
-	unsigned := resultType == TypeUint128 || leftType == TypeUint128 || rightType == TypeUint128
-	shiftVal := right
-
-	// Widen 64-bit inputs to 128-bit if needed.
-	left = g.widen128(left, leftType, unsigned)
-	if opName != "<<" && opName != ">>" {
-		right = g.widen128(right, rightType, unsigned)
+// gen128Arith emits "l op r" on operands of 128-bit type t. A shift count is a
+// 64-bit integer.
+func (g *irGen) gen128Arith(op string, t TypeKind, l, r IRAddr) IRAddr {
+	unsigned := t == TypeUint128
+	if op == "/" || op == "%" {
+		return g.divMod128(op, l, r, !unsigned)
 	}
-
-	hint := TypeInt128
-	if unsigned {
-		hint = TypeUint128
-	}
-
-	switch opName {
-	case "/", "%":
-		return g.divMod128(opName, left, right, !unsigned)
+	var irOp IROpCode
+	switch op {
 	case "==":
-		dst := g.newTemp()
-		g.emit(Quad{Op: IR128Eq, Dst: dst, Src1: left, Src2: right})
-		return dst
+		irOp = IR128Eq
 	case "!=":
-		dst := g.newTemp()
-		g.emit(Quad{Op: IR128Ne, Dst: dst, Src1: left, Src2: right})
-		return dst
+		irOp = IR128Ne
 	case "<":
-		dst := g.newTemp()
-		cmpOp := IR128SLt
+		irOp = IR128SLt
 		if unsigned {
-			cmpOp = IR128ULt
+			irOp = IR128ULt
 		}
-		g.emit(Quad{Op: cmpOp, Dst: dst, Src1: left, Src2: right})
-		return dst
 	case "<=":
-		dst := g.newTemp()
-		cmpOp := IR128SLe
+		irOp = IR128SLe
 		if unsigned {
-			cmpOp = IR128ULe
+			irOp = IR128ULe
 		}
-		g.emit(Quad{Op: cmpOp, Dst: dst, Src1: left, Src2: right})
-		return dst
 	case ">":
-		dst := g.newTemp()
-		cmpOp := IR128SGt
+		irOp = IR128SGt
 		if unsigned {
-			cmpOp = IR128UGt
+			irOp = IR128UGt
 		}
-		g.emit(Quad{Op: cmpOp, Dst: dst, Src1: left, Src2: right})
-		return dst
 	case ">=":
-		dst := g.newTemp()
-		cmpOp := IR128SGe
+		irOp = IR128SGe
 		if unsigned {
-			cmpOp = IR128UGe
+			irOp = IR128UGe
 		}
-		g.emit(Quad{Op: cmpOp, Dst: dst, Src1: left, Src2: right})
-		return dst
-	}
-
-	dst := g.alloc128Slot()
-	var op IROpCode
-	switch opName {
 	case "+":
-		op = IR128Add
+		irOp = IR128Add
 	case "-":
-		op = IR128Sub
+		irOp = IR128Sub
 	case "*":
-		op = IR128Mul
+		irOp = IR128Mul
 	case "&":
-		op = IR128And
+		irOp = IR128And
 	case "|":
-		op = IR128Or
+		irOp = IR128Or
 	case "^":
-		op = IR128Xor
+		irOp = IR128Xor
 	case "<<":
-		g.emit(Quad{Op: IR128Shl, Dst: dst, Src1: left, Src2: shiftVal, TypeHint: hint})
-		return dst
+		irOp = IR128Shl
 	case ">>":
+		irOp = IR128AShr
 		if unsigned {
-			g.emit(Quad{Op: IR128LShr, Dst: dst, Src1: left, Src2: shiftVal, TypeHint: hint})
-		} else {
-			g.emit(Quad{Op: IR128AShr, Dst: dst, Src1: left, Src2: shiftVal, TypeHint: hint})
+			irOp = IR128LShr
 		}
-		return dst
 	default:
-		panic("irgen: 128-bit operator " + opName)
+		panic("irgen: operator " + op + " is not supported on __int128")
 	}
-	g.emit(Quad{Op: op, Dst: dst, Src1: left, Src2: right, TypeHint: hint})
+	var dst IRAddr
+	if isComparison(op) {
+		dst = g.newTemp()
+	} else {
+		dst = g.alloc128Slot()
+	}
+	g.emit(Quad{Op: irOp, Dst: dst, Src1: l, Src2: r, TypeHint: t})
 	return dst
 }
 
@@ -1131,8 +960,8 @@ func (g *irGen) divMod128(op string, left, right IRAddr, signed bool) IRAddr {
 			set(v, neg)
 		})
 	}
-	zero := g.widen128(constAddr(0), TypeInt, false)
-	one := g.widen128(constAddr(1), TypeInt, false)
+	zero := g.widen128(constAddr(0), TypeInt)
+	one := g.widen128(constAddr(1), TypeInt)
 	topBit := func(v IRAddr) IRAddr { return g.binTemp(IR128SLt, v, zero) }
 
 	num, den, rem := copyOf(left), copyOf(right), copyOf(zero)
@@ -1149,12 +978,12 @@ func (g *irGen) divMod128(op string, left, right IRAddr, signed bool) IRAddr {
 	loop := g.newLabel()
 	g.emitLabel(loop)
 	carry := topBit(rem)
-	shifted := g.gen128Op("<<", rem, u, constAddr(1), TypeInt, u)
-	set(rem, g.gen128Op("|", shifted, u, topBit(num), TypeUnsignedInt, u))
-	set(num, g.gen128Op("<<", num, u, constAddr(1), TypeInt, u))
-	when(g.binTemp(IRBitOr, carry, g.gen128Op(">=", rem, u, den, u, u)), func() {
-		set(rem, g.gen128Op("-", rem, u, den, u, u))
-		set(num, g.gen128Op("|", num, u, one, u, u))
+	shifted := g.gen128Arith("<<", u, rem, constAddr(1))
+	set(rem, g.gen128Arith("|", u, shifted, g.widen128(topBit(num), TypeInt)))
+	set(num, g.gen128Arith("<<", u, num, constAddr(1)))
+	when(g.binTemp(IRBitOr, carry, g.gen128Arith(">=", u, rem, den)), func() {
+		set(rem, g.gen128Arith("-", u, rem, den))
+		set(num, g.gen128Arith("|", u, num, one))
 	})
 	g.emit(Quad{Op: IRSub, Dst: count, Src1: count, Src2: constAddr(1)})
 	g.emit(Quad{Op: IRJumpT, Src1: count, Extra: loop})
@@ -1270,41 +1099,12 @@ func (g *irGen) genIndirectCall(n *Node) IRAddr {
 	return g.finishCall(Quad{Op: IRFuncPtrCall, Src1: fpVal}, n, slots)
 }
 
-// coerceToFP ensures val is an FP IR address; emits IRIntToDouble if needed.
-func (g *irGen) coerceToFP(val IRAddr, fromType TypeKind) IRAddr {
-	if isFPType(fromType) || val.Kind == AddrFConst {
-		return val
-	}
-	tmp := g.newTemp()
-	g.emit(Quad{Op: IRIntToDouble, Dst: tmp, Src1: val})
-	return tmp
-}
-
-// fpZero returns an IR address for the floating-point constant 0.0.
-func (g *irGen) fpZero() IRAddr {
-	label := fmt.Sprintf("fc%d", len(g.prog.FConsts))
-	g.prog.FConsts = append(g.prog.FConsts, IRFConst{Label: label, Value: 0.0})
-	return IRAddr{Kind: AddrFConst, FVal: 0.0, Name: label}
-}
-
-// genFPBinOp generates IR for a binary operation involving at least one FP operand.
-func (g *irGen) genFPBinOp(n *Node) IRAddr {
-	left := g.genExpr(n.Children[0])
-	left = g.coerceToFP(left, n.Children[0].Type)
-	right := g.genExpr(n.Children[1])
-	right = g.coerceToFP(right, n.Children[1].Type)
-	dst := g.newTemp()
-	op := fpBinOpToIR(n.Op)
-	g.emit(Quad{Op: op, Dst: dst, Src1: left, Src2: right})
-	return dst
-}
-
 // genPtrArith emits IR for pointer ± integer with automatic element-size scaling.
 // ptrExpr is the pointer operand, idxExpr is the integer operand.
 // pointee is the CType that the pointer points to (used to compute element size).
 func (g *irGen) genPtrArith(ptrExpr, idxExpr *Node, pointee *CType, op string) IRAddr {
 	ptrVal := g.genExpr(ptrExpr)
-	idx := g.scale(g.genExpr(idxExpr), g.stride(pointee))
+	idx := g.scale(g.genExprAs(idxExpr, TypeLong), g.stride(pointee))
 	dst := g.newTemp()
 	irOp := IRAdd
 	if op == "-" {
@@ -1402,6 +1202,3 @@ func binOpToIRTyped(op string, leftType TypeKind) IROpCode {
 	}
 	panic("unknown op: " + op)
 }
-
-func binOpToIR(op string) IROpCode { return binOpToIRTyped(op, TypeInt) }
-

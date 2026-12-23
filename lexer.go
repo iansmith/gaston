@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -400,6 +401,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		l.pendingToks = l.pendingToks[1:]
 		if len(l.pendingTokIvals) > 0 {
 			lval.ival = l.pendingTokIvals[0]
+			lval.kind = TypeInt
 			l.pendingTokIvals = l.pendingTokIvals[1:]
 		}
 		l.prevTok2, l.prevTok = l.prevTok, tok
@@ -430,6 +432,66 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		l.sawRegister = false
 	}
 	return tok
+}
+
+// floatLiteral finishes a floating literal whose digits are src[start:end]: it
+// consumes the suffix, which selects the type, and rounds the value to it.
+// Out-of-range values become infinity or zero.
+func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
+	bits := 64
+	lval.kind = TypeDouble
+	if l.pos < len(l.src) {
+		switch l.src[l.pos] {
+		case 'f', 'F':
+			lval.kind = TypeFloat
+			bits = 32
+			l.pos++
+		case 'l', 'L':
+			lval.kind = TypeLongDouble
+			l.pos++
+		}
+	}
+	v, err := strconv.ParseFloat(l.src[start:end], bits)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
+		return 0
+	}
+	lval.fval = v
+	return FNUM
+}
+
+// intLiteral finishes an integer literal whose digits are src[start:end]: it
+// consumes the suffix and determines the type (C11 §6.4.4.1p5).
+func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
+	unsigned, long := false, false
+	for ; l.pos < len(l.src); l.pos++ {
+		c := l.src[l.pos] | 0x20
+		if c == 'u' {
+			unsigned = true
+		} else if c == 'l' {
+			long = true
+		} else {
+			break
+		}
+	}
+	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
+	if err != nil {
+		l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:end]))
+		return 0
+	}
+	decimal := l.src[start] != '0'
+	switch {
+	case !long && !unsigned && v <= math.MaxInt32:
+		lval.kind = TypeInt
+	case !long && (unsigned || !decimal) && v <= math.MaxUint32:
+		lval.kind = TypeUnsignedInt
+	case !unsigned && v <= math.MaxInt64:
+		lval.kind = TypeLong
+	default:
+		lval.kind = TypeUnsignedLong
+	}
+	lval.ival = int(v)
+	return NUM
 }
 
 func (l *lexer) lex(lval *yySymType) int {
@@ -474,16 +536,7 @@ scan:
 			}
 			end = l.pos
 		}
-		if l.pos < len(l.src) && (l.src[l.pos] == 'f' || l.src[l.pos] == 'F' || l.src[l.pos] == 'l' || l.src[l.pos] == 'L') {
-			l.pos++ // consume suffix but exclude from parse
-		}
-		v, err := strconv.ParseFloat(l.src[start:end], 64)
-		if err != nil {
-			l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
-			return 0
-		}
-		lval.fval = v
-		return FNUM
+		return l.floatLiteral(lval, start, end)
 	}
 
 	// Integer literals: decimal, hex (0x/0X), octal (0…).
@@ -515,36 +568,9 @@ scan:
 					}
 				}
 				end := l.pos
-				// optional f/F suffix (treat as float64)
-				if l.pos < len(l.src) && (l.src[l.pos] == 'f' || l.src[l.pos] == 'F') {
-					l.pos++
-				}
-				v, err := strconv.ParseFloat(l.src[start:end], 64)
-				if err != nil {
-					l.Error(fmt.Sprintf("invalid hex float literal: %s", l.src[start:end]))
-					return 0
-				}
-				lval.fval = v
-				return FNUM
+				return l.floatLiteral(lval, start, end)
 			}
-			// Consume and discard any integer suffixes (u, U, l, L).
-			for l.pos < len(l.src) && (l.src[l.pos] == 'u' || l.src[l.pos] == 'U' || l.src[l.pos] == 'l' || l.src[l.pos] == 'L') {
-				l.pos++
-			}
-			// Hex literals are always integers.
-			v, err := strconv.ParseInt(l.src[start:numEnd], 0, 64)
-			if err != nil {
-				// Try unsigned parse for values > int64 max (e.g. 0xFFFFFFFFFFFFFFFF).
-				uv, uerr := strconv.ParseUint(l.src[start:numEnd], 0, 64)
-				if uerr != nil {
-					l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:numEnd]))
-					return 0
-				}
-				lval.ival = int(int64(uv))
-				return NUM
-			}
-			lval.ival = int(v)
-			return NUM
+			return l.intLiteral(lval, start, numEnd)
 		}
 		// Decimal: scan digits first.
 		for l.pos < len(l.src) && isDigit(l.src[l.pos]) {
@@ -572,51 +598,10 @@ scan:
 			}
 			end = l.pos
 		}
-		if l.pos < len(l.src) && (l.src[l.pos] == 'f' || l.src[l.pos] == 'F') {
-			isFloat = true
-			l.pos++ // consume f/F suffix
-		} else if isFloat && l.pos < len(l.src) && (l.src[l.pos] == 'l' || l.src[l.pos] == 'L') {
-			l.pos++ // consume l/L long-double suffix (already a float)
+		if isFloat || l.pos < len(l.src) && (l.src[l.pos] == 'f' || l.src[l.pos] == 'F') {
+			return l.floatLiteral(lval, start, end)
 		}
-		if isFloat {
-			s := l.src[start:end]
-			s = strings.TrimSuffix(s, "f")
-			s = strings.TrimSuffix(s, "F")
-			v, err := strconv.ParseFloat(s, 64)
-			if err != nil {
-				// Overflow (e.g. 1e+512L) → treat as +Inf; sign-flip handled elsewhere.
-				if numErr, ok := err.(*strconv.NumError); ok && numErr.Err == strconv.ErrRange {
-					if strings.HasPrefix(s, "-") {
-						v = math.Inf(-1)
-					} else {
-						v = math.Inf(1)
-					}
-				} else {
-					l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
-					return 0
-				}
-			}
-			lval.fval = v
-			return FNUM
-		}
-		numEnd := l.pos
-		// Consume and discard any integer suffixes (u, U, l, L).
-		for l.pos < len(l.src) && (l.src[l.pos] == 'u' || l.src[l.pos] == 'U' || l.src[l.pos] == 'l' || l.src[l.pos] == 'L') {
-			l.pos++
-		}
-		v, err := strconv.ParseInt(l.src[start:numEnd], 0, 64)
-		if err != nil {
-			// Try parsing as unsigned 64-bit (for values > math.MaxInt64 with 'u' suffix).
-			uv, uerr := strconv.ParseUint(l.src[start:numEnd], 0, 64)
-			if uerr != nil {
-				l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:numEnd]))
-				return 0
-			}
-			lval.ival = int(int64(uv)) // reinterpret bit pattern as signed
-		} else {
-			lval.ival = int(v)
-		}
-		return NUM
+		return l.intLiteral(lval, start, l.pos)
 	}
 
 	// Character literals: 'x' or '\n' etc.

@@ -31,40 +31,28 @@ func (v constVal) isTrue() bool {
 	return v.isAddr() || v.ival != 0
 }
 
-// convert converts v to type t as if by assignment. An address converts only
-// to types that can hold it.
-func (v constVal) convert(t TypeKind) (constVal, bool) {
-	if t == TypeBool {
+// convert converts v from type from to type to as if by assignment, by the same
+// rules as irGen.convert. An address converts only to types that can hold it.
+func (v constVal) convert(from, to TypeKind) (constVal, bool) {
+	switch {
+	case to == TypeStruct || to == TypeVoid:
+		return v, false
+	case to == TypeBool:
 		return boolConst(v.isTrue())
-	}
-	if isFPType(t) {
-		if v.isAddr() {
-			return v, false
-		}
-		f := v.fval
+	case v.isAddr():
+		return v, !isFPType(to) && intBits(to) == 64
+	case isFPType(to):
 		if !v.isFP {
-			f = float64(v.ival)
+			v = constVal{isFP: true, fval: intToFPConst(v.ival, from, to)}
+		} else if to == TypeFloat {
+			v.fval = float64(float32(v.fval))
 		}
-		if t == TypeFloat {
-			f = float64(float32(f))
-		}
-		return constVal{isFP: true, fval: f}, true
+		return v, true
+	case v.isFP:
+		return constVal{ival: fpToIntConst(v.fval, to)}, true
 	}
-	if v.isFP {
-		if t == TypeUnsignedLong && v.fval >= 1<<63 {
-			v = constVal{ival: int64(uint64(v.fval))}
-		} else {
-			v = constVal{ival: int64(v.fval)}
-		}
-	}
-	if v.isAddr() {
-		size, _ := scalarSize(t)
-		return v, size == 8
-	}
-	if size, ok := scalarSize(t); ok && size < 8 {
-		v.ival = int64(extendConst(uint64(v.ival), 0, size*8, isSignedMem(t)))
-	}
-	return v, t != TypeStruct && t != TypeVoid
+	v.ival = canonConst(v.ival, to)
+	return v, true
 }
 
 // evalConst evaluates a type-checked expression as an initializer for an
@@ -86,7 +74,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if n.Type != TypeStruct && n.Init != nil && len(n.Init.Leaves) == 1 {
 			v, ok := st.evalConst(n.Init.Leaves[0].Expr)
 			if ok {
-				return v.convert(n.Type)
+				return v.convert(n.Init.Leaves[0].Expr.Type, n.Type)
 			}
 		}
 
@@ -124,7 +112,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 
 	case KindCast:
 		if v, ok := st.evalConst(n.Children[0]); ok {
-			return v.convert(n.Type)
+			return v.convert(n.Children[0].Type, n.Type)
 		}
 
 	case KindUnary:
@@ -138,23 +126,29 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if v.isAddr() {
 			return v, false
 		}
+		if v, ok = v.convert(n.Children[0].Type, n.Type); !ok || is128(n.Type) {
+			return v, false
+		}
 		switch n.Op {
 		case "+":
 			return v, true
 		case "-":
-			v.fval, v.ival = -v.fval, -v.ival
+			v.fval, v.ival = -v.fval, canonConst(-v.ival, n.Type)
 			return v, true
 		case "~":
-			v.ival = ^v.ival
+			v.ival = canonConst(^v.ival, n.Type)
 			return v, !v.isFP
 		}
 
 	case KindTernary:
 		if c, ok := st.evalConst(n.Children[0]); ok {
+			arm := n.Children[2]
 			if c.isTrue() {
-				return st.evalConst(n.Children[1])
+				arm = n.Children[1]
 			}
-			return st.evalConst(n.Children[2])
+			if v, ok := st.evalConst(arm); ok {
+				return v.convert(arm.Type, n.Type)
+			}
 		}
 
 	case KindLogAnd, KindLogOr:
@@ -194,22 +188,25 @@ func (st *symTable) constStride(n *Node) int64 {
 
 func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 	none := constVal{}
+	ln, rn := n.Children[0], n.Children[1]
 	if l.isFP || r.isFP {
-		l, lok := l.convert(TypeDouble)
-		r, rok := r.convert(TypeDouble)
+		t := binOpKind(n.Op, ln, rn)
+		l, lok := l.convert(ln.Type, t)
+		r, rok := r.convert(rn.Type, t)
 		if !lok || !rok {
 			return none, false
 		}
 		a, b := l.fval, r.fval
+		var v float64
 		switch n.Op {
 		case "+":
-			return constVal{isFP: true, fval: a + b}, true
+			v = a + b
 		case "-":
-			return constVal{isFP: true, fval: a - b}, true
+			v = a - b
 		case "*":
-			return constVal{isFP: true, fval: a * b}, true
+			v = a * b
 		case "/":
-			return constVal{isFP: true, fval: a / b}, true
+			v = a / b
 		case "<":
 			return boolConst(a < b)
 		case "<=":
@@ -222,11 +219,16 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 			return boolConst(a == b)
 		case "!=":
 			return boolConst(a != b)
+		default:
+			return none, false
 		}
-		return none, false
+		if t == TypeFloat {
+			v = float64(float32(v))
+		}
+		return constVal{isFP: true, fval: v}, true
 	}
 
-	ls, rs := st.constStride(n.Children[0]), st.constStride(n.Children[1])
+	ls, rs := st.constStride(ln), st.constStride(rn)
 	switch {
 	case n.Op == "+" && ls != 0 && rs == 0 && !r.isAddr():
 		l.ival += r.ival * ls
@@ -261,76 +263,20 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		}
 	}
 
-	a, b := l.ival, r.ival
-	unsigned := false
-	for _, c := range n.Children {
-		unsigned = unsigned || c.Type == TypeUnsignedLong || isPtrType(c.Type)
+	if isAddressType(ln.Type) || isAddressType(rn.Type) {
+		v, ok := foldInt(n.Op, TypeUnsignedLong, l.ival, r.ival)
+		return constVal{ival: v}, ok
 	}
-	var v int64
-	switch n.Op {
-	case "+":
-		v = a + b
-	case "-":
-		v = a - b
-	case "*":
-		v = a * b
-	case "/", "%":
-		if b == 0 {
-			return none, false
-		}
-		switch {
-		case unsigned && n.Op == "/":
-			v = int64(uint64(a) / uint64(b))
-		case unsigned:
-			v = int64(uint64(a) % uint64(b))
-		case n.Op == "/":
-			v = a / b
-		default:
-			v = a % b
-		}
-	case "<<", ">>":
-		if b < 0 || b > 63 {
-			return none, false
-		}
-		switch {
-		case n.Op == "<<":
-			v = a << uint(b)
-		case n.Children[0].Type == TypeUnsignedLong:
-			v = int64(uint64(a) >> uint(b))
-		default:
-			v = a >> uint(b)
-		}
-	case "&":
-		v = a & b
-	case "|":
-		v = a | b
-	case "^":
-		v = a ^ b
-	case "==":
-		return boolConst(a == b)
-	case "!=":
-		return boolConst(a != b)
-	case "<", "<=", ">", ">=":
-		less, greater := a < b, a > b
-		if unsigned {
-			less, greater = uint64(a) < uint64(b), uint64(a) > uint64(b)
-		}
-		switch n.Op {
-		case "<":
-			return boolConst(less)
-		case "<=":
-			return boolConst(!greater)
-		case ">":
-			return boolConst(greater)
-		}
-		return boolConst(!less)
-	default:
+	t := binOpKind(n.Op, ln, rn)
+	if is128(t) {
 		return none, false
 	}
-	if n.Type == TypeUnsignedInt {
-		v = int64(uint32(v))
+	a, b := canonConst(l.ival, t), r.ival
+	if n.Op != "<<" && n.Op != ">>" {
+		b = canonConst(b, t)
 	}
-	return constVal{ival: v}, true
+	v, ok := foldInt(n.Op, t, a, b)
+	return constVal{ival: v}, ok
 }
 
 // constAddr returns the address of the lvalue n.

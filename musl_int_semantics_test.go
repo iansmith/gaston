@@ -12,7 +12,12 @@ import (
 // testdata/<name>.out, which is what gcc 13 produces for the same source on
 // AArch64 Linux (gcc -w -O0).
 var intSemanticsTests = []string{
+	"const_convert",
+	"fp_convert",
 	"funcptr_signature",
+	"int128_ops",
+	"int_arith",
+	"lvalue_ops",
 	"typeof_types",
 }
 
@@ -52,5 +57,26 @@ func TestIntSemantics(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestValueEncodings checks the encoders of valueenc.go against GNU as.
+func TestValueEncodings(t *testing.T) {
+	for _, tt := range []struct {
+		asm       string
+		got, want uint32
+	}{
+		{"mov w3, w4", encMOVregW(3, 4), 0x2a0403e3},
+		{"fcvtzs w3, d4", encFCVTZSW(3, 4), 0x1e780083},
+		{"fcvtzu w3, d4", encFCVTZUW(3, 4), 0x1e790083},
+		{"fcvtzu x3, d4", encFCVTZUX(3, 4), 0x9e790083},
+		{"scvtf s3, x4", encSCVTFS(3, 4), 0x9e220083},
+		{"ucvtf d3, x4", encUCVTFD(3, 4), 0x9e630083},
+		{"ucvtf s3, x4", encUCVTFS(3, 4), 0x9e230083},
+		{"madd x3, x4, x5, x6", encMADD(3, 4, 5, 6), 0x9b051883},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s: got %#08x, want %#08x", tt.asm, tt.got, tt.want)
+		}
 	}
 }

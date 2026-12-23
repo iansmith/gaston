@@ -36,6 +36,5 @@ func (g *irGen) finishCall(q Quad, n *Node, slots []callArgSlot) IRAddr {
 	}
 	q.Dst = g.callResult(n.Type)
 	g.emit(q)
-	// The ABI leaves the bits of the result register above the type undefined.
-	return g.canonical(q.Dst, n.Type)
+	return q.Dst
 }

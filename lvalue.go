@@ -127,7 +127,7 @@ func (g *irGen) genLVal(n *Node) lval {
 
 	case KindIndexExpr:
 		ptr := g.genExpr(n.Children[0])
-		off := g.scale(g.genExpr(n.Children[1]), g.stride(typeOf(n.Children[0]).Pointee))
+		off := g.scale(g.genExprAs(n.Children[1], TypeLong), g.stride(typeOf(n.Children[0]).Pointee))
 		if off.Kind == AddrConst {
 			return lval{ct: ct, base: ptr, off: off.IVal}
 		}
@@ -220,69 +220,23 @@ func (g *irGen) storeMem(base IRAddr, off int, kind TypeKind, val IRAddr) {
 	g.emit(Quad{Op: op, Dst: base, Src1: val, Src2: constAddr(off), TypeHint: kind})
 }
 
-// storeLVal converts val, an expression of kind from, to the type of the
-// object, stores it, and returns the stored value.
-func (g *irGen) storeLVal(lv lval, val IRAddr, from TypeKind) IRAddr {
+// storeLVal stores val, already converted to the type of the object, and
+// returns the value the object then has.
+func (g *irGen) storeLVal(lv lval, val IRAddr) IRAddr {
 	kind := lv.ct.Kind
-	if kind == TypeStruct {
+	switch {
+	case kind == TypeStruct:
 		dst := g.lvalAddr(lv)
 		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: val, Src2: constAddr(g.sizeof(lv.ct))})
 		return dst
-	}
-	val = g.coerce(val, from, kind)
-	if lv.direct.Kind != AddrNone {
-		switch {
-		case is128(kind):
-			g.emit(Quad{Op: IR128Copy, Dst: lv.direct, Src1: val})
-		case isFPType(kind):
-			g.emit(Quad{Op: IRFCopy, Dst: lv.direct, Src1: val, TypeHint: kind})
-		default:
-			g.emit(Quad{Op: IRCopy, Dst: lv.direct, Src1: val})
-		}
-		return lv.direct
-	}
-	if lv.bf != nil {
+	case lv.direct.Kind != AddrNone:
+		g.emitMove(lv.direct, val, kind)
+	case lv.bf != nil:
 		return g.storeBits(lv, val)
-	}
-	if is128(kind) {
+	case is128(kind):
 		g.emit(Quad{Op: IRStructCopy, Dst: g.addOffset(lv.base, lv.off), Src1: val, Src2: constAddr(16)})
-		return val
-	}
-	g.storeMem(lv.base, lv.off, kind, val)
-	if kind == TypeFloat {
-		return g.loadMem(lv.base, lv.off, kind) // the value rounded to float
-	}
-	return g.canonical(val, kind)
-}
-
-// coerce converts between the register representations of integers (64-bit),
-// floating point (double) and 128-bit integers (address of a slot). It does not
-// narrow integers. Conversion to _Bool tests for a nonzero value.
-func (g *irGen) coerce(val IRAddr, from, to TypeKind) IRAddr {
-	if to == TypeBool {
-		if from == TypeBool {
-			return val
-		}
-		return g.isNonzero(val, from)
-	}
-	unary := func(op IROpCode) {
-		dst := g.newTemp()
-		g.emit(Quad{Op: op, Dst: dst, Src1: val})
-		val = dst
-	}
-	if is128(from) && !is128(to) {
-		unary(IR64From128)
-		from = TypeLong
-	}
-	if isFPType(to) {
-		return g.coerceToFP(val, from)
-	}
-	if isFPType(from) {
-		unary(IRDoubleToInt)
-		from = TypeLong
-	}
-	if is128(to) {
-		return g.widen128(val, from, to == TypeUint128)
+	default:
+		g.storeMem(lv.base, lv.off, kind, val)
 	}
 	return val
 }
@@ -424,92 +378,4 @@ func (g *irGen) zeroMem(base IRAddr, size int) {
 			g.storeMem(base, off, kind, constAddr(0))
 		}
 	}
-}
-
-// genCond evaluates n as a truth value for a conditional jump.
-func (g *irGen) genCond(n *Node) IRAddr {
-	val := g.genExpr(n)
-	if isFPType(n.Type) || is128(n.Type) {
-		return g.isNonzero(val, n.Type)
-	}
-	return val
-}
-
-// isNonzero returns 1 if val, a value of type t, compares unequal to 0, else 0.
-func (g *irGen) isNonzero(val IRAddr, t TypeKind) IRAddr {
-	if isFPType(t) {
-		return g.binTemp(IRFNe, val, g.fpZero())
-	}
-	if is128(t) {
-		return g.binTemp(IR128Ne, val, g.widen128(constAddr(0), TypeInt, false))
-	}
-	return g.binTemp(IRNe, val, constAddr(0))
-}
-
-// arith emits a op b for the operands of a compound assignment or an increment
-// of an object of type ct; from is the type of b. It returns the result and
-// its type.
-func (g *irGen) arith(op string, ct *CType, a, b IRAddr, from TypeKind) (IRAddr, TypeKind) {
-	switch {
-	case isPtrType(ct.Kind):
-		irOp := IRAdd
-		if op == "-" {
-			irOp = IRSub
-		}
-		return g.binTemp(irOp, a, g.scale(b, g.stride(ct.Pointee))), ct.Kind
-	case isFPType(ct.Kind) || isFPType(from):
-		return g.binTemp(fpBinOpToIR(op), g.coerce(a, ct.Kind, TypeDouble), g.coerce(b, from, TypeDouble)), TypeDouble
-	case is128(ct.Kind) || is128(from):
-		kind := TypeInt128
-		if ct.Kind == TypeUint128 || from == TypeUint128 {
-			kind = TypeUint128
-		}
-		return g.gen128Op(op, a, ct.Kind, b, from, kind), kind
-	}
-	kind := ct.Kind
-	if kind == TypeBool {
-		kind = TypeInt // the promoted type: the result need not be 0 or 1
-	}
-	return g.binTemp(binOpToIRTyped(op, kind), a, b), kind
-}
-
-// genCompoundAssign generates lhs op= rhs.
-func (g *irGen) genCompoundAssign(n *Node) IRAddr {
-	rhs, rhsType := constAddr(n.Val), TypeInt
-	if n.Children[1] != nil {
-		rhs, rhsType = g.genExpr(n.Children[1]), n.Children[1].Type
-	}
-	lv := g.genLVal(n.Children[0])
-	val, kind := g.arith(n.Op, lv.ct, g.loadLVal(lv), rhs, rhsType)
-	return g.storeLVal(lv, val, kind)
-}
-
-// genIncDec generates ++/-- on lval; post selects the old value as the result.
-func (g *irGen) genIncDec(target *Node, isIncrement bool, post bool) IRAddr {
-	op := "-"
-	if isIncrement {
-		op = "+"
-	}
-	lv := g.genLVal(target)
-	old := g.loadLVal(lv)
-	if post && lv.direct.Kind != AddrNone {
-		// The value of a named variable is read when it is used; keep a copy.
-		snap := g.newTemp()
-		switch {
-		case is128(lv.ct.Kind):
-			snap = g.alloc128Slot()
-			g.emit(Quad{Op: IR128Copy, Dst: snap, Src1: old})
-		case isFPType(lv.ct.Kind):
-			g.emit(Quad{Op: IRFCopy, Dst: snap, Src1: old})
-		default:
-			g.emit(Quad{Op: IRCopy, Dst: snap, Src1: old})
-		}
-		old = snap
-	}
-	val, kind := g.arith(op, lv.ct, old, constAddr(1), TypeInt)
-	stored := g.storeLVal(lv, val, kind)
-	if post {
-		return old
-	}
-	return stored
 }

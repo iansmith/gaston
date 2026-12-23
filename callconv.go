@@ -8,8 +8,10 @@ package main
 // every value is converted on its way in and out of argument and result
 // registers.
 
-// extend canonicalises rd after a value of type t arrived from code that, per
-// the ABI, may leave the unused high bits of the register undefined.
+// extend makes the low bits of rd a canonical value of integer type t: after
+// an operation whose result may leave the range of t, and when a value arrives
+// from code that, per the ABI, may leave the high bits of the register
+// undefined. It emits nothing for 64-bit types and for TypeVoid (no hint).
 func (g *elfGen) extend(rd int, t TypeKind) {
 	size, ok := scalarSize(t)
 	if !ok || size >= 8 {
@@ -223,6 +225,7 @@ func (g *elfGen) emitCall(q Quad) {
 	case ret.n == 2:
 		g.store128(regX0, regX1, q.Dst)
 	default:
+		g.extend(regX0, q.TypeHint) // the ABI leaves the upper bits undefined
 		g.store(regX0, q.Dst)
 	}
 }

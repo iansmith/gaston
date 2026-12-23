@@ -530,9 +530,9 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 		}
 		v, isConst := st.evalConst(l.Expr)
 		if isConst && l.Bits == nil {
-			v, isConst = v.convert(l.Type)
+			v, isConst = v.convert(l.Expr.Type, l.Type)
 		} else if isConst {
-			v, isConst = v.convert(TypeLong)
+			v, isConst = v.convert(l.Expr.Type, TypeLong)
 		}
 		if !isConst || l.Type == TypeStruct {
 			*errs = append(*errs, fmt.Sprintf("global '%s': initializer must be a constant", name))
@@ -554,7 +554,7 @@ func (g *irGen) genInitPlan(plan *initPlan, base IRAddr) {
 			continue
 		}
 		dst := lval{ct: flatCType(l.Type, nil, l.Tag), base: base, off: l.Off, bf: l.Bits}
-		g.storeLVal(dst, g.genExpr(l.Expr), l.Expr.Type)
+		g.storeLVal(dst, g.genExprAs(l.Expr, l.Type))
 	}
 }
 

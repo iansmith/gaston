@@ -704,6 +704,7 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 		case IRBitNot:
 			g.load(q.Src1, regX0)
 			g.cb.emit(encMVN(regX0, regX0))
+			g.extend(regX0, q.TypeHint)
 			g.store(regX0, q.Dst)
 
 		case IRLt:
@@ -844,76 +845,13 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.cb.emit(encNGC(regX1, regX1))  // X1 = ~hi + carry
 			g.store128(regX0, regX1, q.Dst)
 
-		case IR128Shl:
-			n := q.Src2.IVal
-			g.load128(q.Src1, regX0, regX1) // X0=lo, X1=hi
-			switch {
-			case n == 0:
-				g.store128(regX0, regX1, q.Dst)
-			case n == 64:
-				g.cb.emit(encMOVreg(regX1, regX0)) // hi = lo
-				g.cb.emit(encMOVZ(regX0, 0, 0))    // lo = 0
-				g.store128(regX0, regX1, q.Dst)
-			case n > 0 && n < 64:
-				g.emit128Shl(regX0, regX1, n)
-				g.store128(regX0, regX1, q.Dst)
-			case n > 64 && n < 128:
-				g.cb.emit(encUBFM(regX1, regX0, 64-(n-64), 63-(n-64))) // hi = lo << (n-64)
-				g.cb.emit(encMOVZ(regX0, 0, 0))                         // lo = 0
-				g.store128(regX0, regX1, q.Dst)
-			default: // n >= 128
-				g.cb.emit(encMOVZ(regX0, 0, 0))
-				g.cb.emit(encMOVZ(regX1, 0, 0))
-				g.store128(regX0, regX1, q.Dst)
-			}
+		case IR128Shl, IR128LShr, IR128AShr:
+			g.emit128Shift(q)
 
-		case IR128LShr:
-			n := q.Src2.IVal
-			g.load128(q.Src1, regX0, regX1) // X0=lo, X1=hi
-			switch {
-			case n == 0:
-				g.store128(regX0, regX1, q.Dst)
-			case n == 64:
-				g.cb.emit(encMOVreg(regX0, regX1)) // lo = hi
-				g.cb.emit(encMOVZ(regX1, 0, 0))    // hi = 0
-				g.store128(regX0, regX1, q.Dst)
-			case n > 0 && n < 64:
-				g.emit128LShr(regX0, regX1, n)
-				g.store128(regX0, regX1, q.Dst)
-			case n > 64 && n < 128:
-				g.cb.emit(encUBFM(regX0, regX1, n-64, 63)) // lo = hi >> (n-64)
-				g.cb.emit(encMOVZ(regX1, 0, 0))             // hi = 0
-				g.store128(regX0, regX1, q.Dst)
-			default: // n >= 128
-				g.cb.emit(encMOVZ(regX0, 0, 0))
-				g.cb.emit(encMOVZ(regX1, 0, 0))
-				g.store128(regX0, regX1, q.Dst)
-			}
-
-		case IR128AShr:
-			// Arithmetic right shift: hi half is sign-extended.
-			n := q.Src2.IVal
-			g.load128(q.Src1, regX0, regX1) // X0=lo, X1=hi
-			switch {
-			case n == 0:
-				g.store128(regX0, regX1, q.Dst)
-			case n == 64:
-				g.cb.emit(encMOVreg(regX0, regX1))   // lo = hi
-				g.cb.emit(encASR(regX1, regX1, 63))  // hi = sign bit
-				g.store128(regX0, regX1, q.Dst)
-			case n > 0 && n < 64:
-				// lo = (lo >> n) | (hi << (64-n))
-				// hi = hi >> n  (arithmetic)
-				g.cb.emit(encUBFM(regX0, regX0, n, 63))      // lo = lo >> n (logical)
-				g.cb.emit(encUBFM(regX2, regX1, n, n-1))     // X2 = hi << (64-n)
-				g.cb.emit(encORR(regX0, regX0, regX2))        // lo |= X2
-				g.cb.emit(encASR(regX1, regX1, n))            // hi = hi >> n (arithmetic)
-				g.store128(regX0, regX1, q.Dst)
-			default: // n >= 64
-				g.cb.emit(encASR(regX0, regX1, 63)) // lo = sign bit
-				g.cb.emit(encASR(regX1, regX1, 63)) // hi = sign bit
-				g.store128(regX0, regX1, q.Dst)
-			}
+		case IRI128ToFP, IRU128ToFP:
+			g.emit128ToFP(q)
+		case IRFPTo128:
+			g.emitFPTo128(q)
 
 		case IR128FromU64:
 			// 128-bit zero-extension of a 64-bit value.
@@ -1024,21 +962,25 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.fpLoad(q.Src1, 0)
 			g.fpLoad(q.Src2, 1)
 			g.cb.emit(encFADDD(0, 0, 1))
+			g.fpRound(0, q.TypeHint)
 			g.fpStore(0, q.Dst)
 		case IRFSub:
 			g.fpLoad(q.Src1, 0)
 			g.fpLoad(q.Src2, 1)
 			g.cb.emit(encFSUBD(0, 0, 1))
+			g.fpRound(0, q.TypeHint)
 			g.fpStore(0, q.Dst)
 		case IRFMul:
 			g.fpLoad(q.Src1, 0)
 			g.fpLoad(q.Src2, 1)
 			g.cb.emit(encFMULD(0, 0, 1))
+			g.fpRound(0, q.TypeHint)
 			g.fpStore(0, q.Dst)
 		case IRFDiv:
 			g.fpLoad(q.Src1, 0)
 			g.fpLoad(q.Src2, 1)
 			g.cb.emit(encFDIVD(0, 0, 1))
+			g.fpRound(0, q.TypeHint)
 			g.fpStore(0, q.Dst)
 		case IRFNeg:
 			g.fpLoad(q.Src1, 0)
@@ -1048,9 +990,9 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.fpLoad(q.Src1, 0)
 			g.fpStore(0, q.Dst)
 		case IRFLt:
-			g.emitFPCmpBool(q, condLT)
+			g.emitFPCmpBool(q, condMI) // unlike LT, false when unordered
 		case IRFLe:
-			g.emitFPCmpBool(q, condLE)
+			g.emitFPCmpBool(q, condLS) // unlike LE, false when unordered
 		case IRFGt:
 			g.emitFPCmpBool(q, condGT)
 		case IRFGe:
@@ -1059,14 +1001,19 @@ func (g *elfGen) genFunc(fn *IRFunc) {
 			g.emitFPCmpBool(q, condEQ)
 		case IRFNe:
 			g.emitFPCmpBool(q, condNE)
-		case IRIntToDouble:
+		case IRIntToDouble, IRUintToDouble:
 			g.load(q.Src1, regX0)
-			g.cb.emit(encSCVTFD(0, regX0)) // SCVTF D0, X0
+			g.emitIntToFP(0, regX0, q.Op == IRUintToDouble, q.TypeHint)
 			g.fpStore(0, q.Dst)
 		case IRDoubleToInt:
 			g.fpLoad(q.Src1, 0)
-			g.cb.emit(encFCVTZSD(regX0, 0)) // FCVTZS X0, D0
+			g.emitFPToInt(regX0, 0, q.TypeHint)
 			g.store(regX0, q.Dst)
+		case IRFRound:
+			g.fpLoad(q.Src1, 0)
+			g.fpRound(0, TypeFloat)
+			g.fpStore(0, q.Dst)
+
 		case IRStructCopy:
 			g.aggregateBase(q.Src1, 11)
 			g.aggregateBase(q.Dst, 10)
@@ -1202,6 +1149,7 @@ func (g *elfGen) emitArith(q Quad, enc func(rd, rn, rm int) uint32) {
 	g.load(q.Src1, regX0)
 	g.load(q.Src2, regX1)
 	g.cb.emit(enc(regX0, regX0, regX1))
+	g.extend(regX0, q.TypeHint)
 	g.store(regX0, q.Dst)
 }
 
@@ -1229,38 +1177,6 @@ func (g *elfGen) emitCmpBool(q Quad, cond int) {
 	g.cb.emit(encCMPreg(regX0, regX1))
 	g.cb.emit(encCSET(regX0, cond))
 	g.store(regX0, q.Dst)
-}
-
-// emit128Shl emits a 128-bit logical left shift by constant n (0 < n < 64).
-// On entry: lo=regX0, hi=regX1. On exit: regX0=new lo, regX1=new hi.
-// Uses regX2 as scratch.
-func (g *elfGen) emit128Shl(lo, hi, n int) {
-	// hi = (hi << n) | (lo >> (64-n))
-	// lo = lo << n
-	// LSL hi, hi, #n  = UBFM hi, hi, #(64-n), #(63-n)
-	// LSR X2, lo, #(64-n) = UBFM X2, lo, #(64-n), #63
-	// ORR hi, hi, X2
-	// LSL lo, lo, #n  = UBFM lo, lo, #(64-n), #(63-n)
-	g.cb.emit(encUBFM(hi, hi, 64-n, 63-n))           // hi = hi << n
-	g.cb.emit(encUBFM(regX2, lo, 64-n, 63))          // X2 = lo >> (64-n)
-	g.cb.emit(encORR(hi, hi, regX2))                  // hi |= X2
-	g.cb.emit(encUBFM(lo, lo, 64-n, 63-n))           // lo = lo << n
-}
-
-// emit128LShr emits a 128-bit logical right shift by constant n (0 < n < 64).
-// On entry: lo=regX0, hi=regX1. On exit: regX0=new lo, regX1=new hi.
-// Uses regX2 as scratch.
-func (g *elfGen) emit128LShr(lo, hi, n int) {
-	// lo = (lo >> n) | (hi << (64-n))
-	// hi = hi >> n
-	// LSR lo, lo, #n    = UBFM lo, lo, #n, #63
-	// LSL X2, hi, #(64-n) = UBFM X2, hi, #n, #(n-1)
-	// ORR lo, lo, X2
-	// LSR hi, hi, #n    = UBFM hi, hi, #n, #63
-	g.cb.emit(encUBFM(lo, lo, n, 63))                 // lo = lo >> n
-	g.cb.emit(encUBFM(regX2, hi, n, n-1))             // X2 = hi << (64-n)
-	g.cb.emit(encORR(lo, lo, regX2))                  // lo |= X2
-	g.cb.emit(encUBFM(hi, hi, n, 63))                 // hi = hi >> n
 }
 
 // emit128Cmp emits a branchless 128-bit comparison using SUBS + SBCS.

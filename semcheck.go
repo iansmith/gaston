@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -76,15 +75,15 @@ func newSymTable() *symTable {
 		Params: []TypeKind{TypeCharPtr}, ParamPointees: []*CType{nil}}
 	st.funcs["malloc"] = &FuncSig{Name: "malloc", ReturnType: TypePtr,
 		ReturnPointee: voidPtee, IsExtern: true,
-		Params: []TypeKind{TypeInt}, ParamPointees: []*CType{nil}}
+		Params: []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
 	st.funcs["free"] = &FuncSig{Name: "free", ReturnType: TypeVoid, IsExtern: true,
 		Params: []TypeKind{TypePtr}, ParamPointees: []*CType{voidPtee}}
 	st.funcs["realloc"] = &FuncSig{Name: "realloc", ReturnType: TypePtr,
 		ReturnPointee: voidPtee, IsExtern: true,
-		Params: []TypeKind{TypePtr, TypeInt}, ParamPointees: []*CType{voidPtee, nil}}
+		Params: []TypeKind{TypePtr, TypeUnsignedLong}, ParamPointees: []*CType{voidPtee, nil}}
 	st.funcs["calloc"] = &FuncSig{Name: "calloc", ReturnType: TypePtr,
 		ReturnPointee: voidPtee, IsExtern: true,
-		Params: []TypeKind{TypeInt, TypeInt}, ParamPointees: []*CType{nil, nil}}
+		Params: []TypeKind{TypeUnsignedLong, TypeUnsignedLong}, ParamPointees: []*CType{nil, nil}}
 	st.funcs["print_double"] = &FuncSig{Name: "print_double", ReturnType: TypeVoid, IsExtern: true,
 		Params: []TypeKind{TypeDouble}, ParamPointees: []*CType{nil}}
 	st.funcs["fflush"] = &FuncSig{Name: "fflush", ReturnType: TypeInt, IsExtern: true,
@@ -633,9 +632,13 @@ func (st *symTable) pointee(e *Node, errs *[]string) *CType {
 	return ct.Pointee
 }
 
-// isNullPointerConst reports whether n is 0 or a cast of 0.
+// isNullPointerConst reports whether n is a null pointer constant: an integer
+// constant 0, possibly cast to void*.
 func isNullPointerConst(n *Node) bool {
-	for n.Kind == KindCast {
+	if n.Kind == KindCast && n.Type == TypePtr && ctypeIsVoidPtr(n.Pointee) {
+		n = n.Children[0]
+	}
+	for n.Kind == KindCast && !isFPType(n.Type) && !isPtrType(n.Type) {
 		n = n.Children[0]
 	}
 	return n.Kind == KindNum && n.Val == 0
@@ -647,12 +650,16 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	}
 	switch n.Kind {
 	case KindNum:
-		n.Type = TypeInt
-		return TypeInt
+		if n.Type == TypeVoid {
+			n.Type = TypeInt // built by the compiler, not by a literal token
+		}
+		return n.Type
 
 	case KindFNum:
-		n.Type = TypeDouble
-		return TypeDouble
+		if n.Type == TypeVoid {
+			n.Type = TypeDouble
+		}
+		return n.Type
 
 	case KindCharLit:
 		n.Type = TypeInt // char literals are int-valued
@@ -713,8 +720,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		if e.isConst {
 			n.Kind = KindNum
 			n.Val = e.constVal
-			n.Type = TypeInt
-			return TypeInt
+			n.Type = enumConstType(e.constVal)
+			return n.Type
 		}
 		return setType(n, e.ct)
 
@@ -839,29 +846,30 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindTernary:
 		checkExpr(n.Children[0], st, errs) // condition
-		thenType := checkExpr(n.Children[1], st, errs)
-		elseType := checkExpr(n.Children[2], st, errs)
-		thenCT, elseCT := decay(typeOf(n.Children[1])), decay(typeOf(n.Children[2]))
+		checkExpr(n.Children[1], st, errs)
+		checkExpr(n.Children[2], st, errs)
+		then, els := n.Children[1], n.Children[2]
+		thenType, elseType := then.Type, els.Type
+		thenCT, elseCT := decay(typeOf(then)), decay(typeOf(els))
 		switch {
-		case isPtrType(thenCT.Kind) && !(isNullPointerConst(n.Children[1]) && isPtrType(elseCT.Kind)):
+		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
+			// C11 §6.5.15p6: a null pointer constant takes the type of the
+			// other arm, and void* absorbs any object pointer type.
+			useElse := !isPtrType(thenCT.Kind) || isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
+				isPtrType(elseCT.Kind) && ctypeIsVoidPtr(elseCT.Pointee) && !isNullPointerConst(els)
+			if useElse {
+				return setType(n, elseCT)
+			}
 			return setType(n, thenCT)
-		case isPtrType(elseCT.Kind):
-			return setType(n, elseCT)
 		case thenType == TypeStruct && elseType == TypeStruct:
 			if n.Children[1].StructTag != n.Children[2].StructTag {
 				*errs = append(*errs, "operands of ?: are different struct types")
 			}
 			return setType(n, thenCT)
-		case isFPType(thenType) || isFPType(elseType):
-			n.Type = TypeDouble
-		case thenType == TypeUnsignedLong || elseType == TypeUnsignedLong:
-			n.Type = TypeUnsignedLong
-		case thenType == TypeLong || elseType == TypeLong:
-			n.Type = TypeLong
-		case isUnsignedType(thenType) || isUnsignedType(elseType):
-			n.Type = TypeUnsignedInt
+		case thenType == TypeVoid || elseType == TypeVoid:
+			n.Type = TypeVoid
 		default:
-			n.Type = TypeInt
+			n.Type = arithKind(promotedType(then), promotedType(els))
 		}
 		return n.Type
 
@@ -899,40 +907,18 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			} else if isPtrType(lt) && isPtrType(rt) && n.Op == "-" {
 				st.pointee(n.Children[0], errs)
 				n.Type = TypeLong // ptrdiff_t
-			} else if isFPType(lt) || isFPType(rt) {
-				n.Type = TypeDouble
-			} else if lt == TypeUint128 || rt == TypeUint128 {
-				n.Type = TypeUint128
-			} else if lt == TypeInt128 || rt == TypeInt128 {
-				n.Type = TypeInt128
-			} else if lt == TypeUnsignedLong || rt == TypeUnsignedLong {
-				n.Type = TypeUnsignedLong
-			} else if lt == TypeLong || rt == TypeLong {
-				n.Type = TypeLong
-			} else if isUnsignedType(lt) || isUnsignedType(rt) {
-				n.Type = TypeUnsignedInt
 			} else {
-				n.Type = TypeInt
+				n.Type = binOpKind(n.Op, n.Children[0], n.Children[1])
 			}
 		}
 		return n.Type
 
 	case KindUnary:
-		t := checkExpr(n.Children[0], st, errs)
-		if t == TypeBool {
-			t = TypeInt // promoted
-		}
-		switch n.Op {
-		case "!":
+		checkExpr(n.Children[0], st, errs)
+		if n.Op == "!" {
 			n.Type = TypeInt // logical-not always yields int
-		case "~":
-			n.Type = t // preserve type
-		default: // "-"
-			if isFPType(t) {
-				n.Type = TypeDouble
-			} else {
-				n.Type = t // preserve signedness
-			}
+		} else {
+			n.Type = promotedType(n.Children[0])
 		}
 		return n.Type
 
@@ -961,6 +947,7 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = TypeInt
 			return TypeInt
 		}
+		n.BitWidth, n.UnsignedBits = f.BitWidth, f.UnsignedBits
 		return setType(n, fieldCType(f))
 
 	case KindSizeof:
@@ -987,8 +974,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 			*errs = append(*errs, fmt.Sprintf("sizeof: %v", err))
 		}
 		// Fold to integer literal — irgen never sees KindSizeof.
-		*n = Node{Kind: KindNum, Val: size, Type: TypeInt, Line: n.Line}
-		return TypeInt
+		*n = Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong, Line: n.Line} // size_t
+		return n.Type
 
 	case KindAlignof:
 		var ct *CType
@@ -1005,8 +992,8 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		if err != nil {
 			*errs = append(*errs, fmt.Sprintf("_Alignof: %v", err))
 		}
-		*n = Node{Kind: KindNum, Val: align, Type: TypeInt, Line: n.Line}
-		return TypeInt
+		*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Line: n.Line} // size_t
+		return n.Type
 
 	case KindGeneric:
 		if len(n.Children) == 0 {
@@ -1162,14 +1149,6 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 						*errs = append(*errs, fmt.Sprintf("'%s' arg %d: incompatible pointer types",
 							n.Name, i+1))
 					}
-				} else if isFPType(argType) && !isFPType(paramType) && !paramIsPtr {
-					// Implicit float→int conversion: warn but do not abort.
-					fmt.Fprintf(os.Stderr, "gaston: '%s' arg %d: floating-point passed where integer expected\n",
-						n.Name, i+1)
-				} else if !isFPType(argType) && isFPType(paramType) {
-					// Implicit int→float conversion: warn but do not abort.
-					fmt.Fprintf(os.Stderr, "gaston: '%s' arg %d: integer passed where floating-point expected\n",
-						n.Name, i+1)
 				}
 			}
 		}
@@ -1227,6 +1206,18 @@ func substTypeof(ct, t *CType) *CType {
 	c := *ct
 	c.Pointee = substTypeof(ct.Pointee, t)
 	return &c
+}
+
+// enumConstType returns the type of an enumeration constant: int, or the
+// first wider type that holds the value (GNU C).
+func enumConstType(v int) TypeKind {
+	switch int64(v) {
+	case canonConst(int64(v), TypeInt):
+		return TypeInt
+	case canonConst(int64(v), TypeUnsignedInt):
+		return TypeUnsignedInt
+	}
+	return TypeLong
 }
 
 // isFuncName reports whether n names a function (not a variable).
