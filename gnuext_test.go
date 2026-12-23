@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -148,5 +149,24 @@ func TestObjectSizeType(t *testing.T) {
 		if !strings.Contains(got, "the last argument is not an integer constant between 0 and 3") {
 			t.Errorf("%s\n\tgot %q", call, got)
 		}
+	}
+}
+
+// TestExpectPointerWarns: a pointer as the condition of __builtin_expect is
+// accepted with the warning that gcc 13 gives.
+func TestExpectPointerWarns(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = w
+	got := compileError(t, gnuExtDecls+"int test(void) {\nif (__builtin_expect(ip, 1)) return 1;\nreturn __builtin_expect(iv, 0) != 0;\n}\n")
+	os.Stderr = stderr
+	w.Close()
+	warnings, _ := io.ReadAll(r)
+	want := "test.c:4: warning: passing argument 1 of '__builtin_expect' makes integer from pointer without a cast\n"
+	if got != "" || string(warnings) != want {
+		t.Errorf("error %q, warnings %q, want %q", got, warnings, want)
 	}
 }
