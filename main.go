@@ -196,11 +196,6 @@ func filterArgs(args []string) (filtered []string, versionRequested bool, dumpMa
 		if len(arg) > 2 && arg[0] == '-' && arg[1] != '-' && !gastonLongFlags[arg[1:]] {
 			name := string(arg[1])
 			if valueFlags[name] {
-				if name == "U" {
-					// -UMACRO: pass as -D MACRO= (undefine is not natively supported;
-					// just ignore since gaston's preprocessor doesn't predefine much).
-					continue
-				}
 				filtered = append(filtered, "-"+name, arg[2:])
 				continue
 			}
@@ -217,12 +212,6 @@ func filterArgs(args []string) (filtered []string, versionRequested bool, dumpMa
 				continue
 			}
 			if len(name) == 1 && valueFlags[name] {
-				if name == "U" {
-					if i+1 < len(args) {
-						i++ // consume the macro name, drop both
-					}
-					continue
-				}
 				if i+1 < len(args) {
 					filtered = append(filtered, arg, args[i+1])
 					i++
@@ -315,6 +304,7 @@ func main() {
 	var libs libFlags
 	flag.Var(&includePaths, "I", "add `directory` to the include search path (may be repeated)")
 	flag.Var(&defines, "D", "define preprocessor macro `NAME[=value]` (may be repeated)")
+	flag.Var(undefFlags{&defines}, "U", "undefine preprocessor macro `NAME`, also a predefined one (may be repeated)")
 	flag.Var(&libPaths, "L", "add `directory` to the library search path (may be repeated)")
 	flag.Var(&libs, "l", "link against lib`name` (searches -L paths for libname.a)")
 
@@ -494,9 +484,7 @@ func main() {
 			for _, p := range includePaths {
 				gccArgs = append(gccArgs, "-I", p)
 			}
-			for _, d := range defines {
-				gccArgs = append(gccArgs, "-D", d)
-			}
+			gccArgs = append(gccArgs, macroArgs(defines)...)
 			for _, f := range forceIncludes {
 				gccArgs = append(gccArgs, "-include", f)
 			}
@@ -656,9 +644,7 @@ func main() {
 			for _, p := range includePaths {
 				gccArgs = append(gccArgs, "-I", p)
 			}
-			for _, d := range defines {
-				gccArgs = append(gccArgs, "-D", d)
-			}
+			gccArgs = append(gccArgs, macroArgs(defines)...)
 			gccArgs = append(gccArgs, arg)
 			cmd := exec.Command("gcc", gccArgs...)
 			cmd.Stdout = os.Stdout
