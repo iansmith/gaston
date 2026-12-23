@@ -30,6 +30,7 @@ var muslDeclRunTests = []string{
 	"storage_register",
 	"stmt_scopes",
 	"generic_select",
+	"longlong_type",
 	"decl_bound",
 	"decl_inline",
 	"enum_type",

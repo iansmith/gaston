@@ -168,3 +168,19 @@ func TestGenericAssociations(t *testing.T) {
 		{always, "i = _Generic(sp, struct t *: 1, union u *: 2);", false},
 	})
 }
+
+// TestIntegerSuffixes: C11 6.4.4.1p1.
+func TestIntegerSuffixes(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "ll = 1ull + 1llu + 1LLU + 1uLL + 1Ull + 1LLu + 1lu + 1UL + 1Lu + 1uL + 1u + 1U + 1l + 1L + 1ll + 1LL + 0x1Fll + 017u;", false},
+		{always, "ll = 1lul;", false},
+		{always, "ll = 1lL;", false},
+		{always, "ll = 1Ll;", false},
+		{always, "ll = 1uu;", false},
+		{always, "ll = 1llul;", false},
+		{always, "ll = 1lll;", false},
+		{always, "ll = 1ulu;", false},
+		{always, "ll = 1uLl;", false},
+		{always, "ll = 0x1lLu;", false},
+	})
+}
