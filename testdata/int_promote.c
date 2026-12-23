@@ -7,19 +7,19 @@ void main(void) {
     short s;
     unsigned short us;
 
-    /* signed char overflow: 127+1 wraps to -128 in C */
+    /* plain char is unsigned on AArch64: 127+1 = 128 */
     c = 127;
     c = c + 1;
-    output(c);           /* -128 */
+    output(c);           /* 128 */
 
-    /* signed char negative: stored as 200, promoted to -56 */
+    /* plain char: 200 stays 200 */
     c = 200;
-    output(c);           /* -56 */
+    output(c);           /* 200 */
 
-    /* signed char compound assign: 200++ = -55 */
+    /* plain char: 200++ = 201 */
     c = 200;
     c++;
-    output(c);           /* -55 */
+    output(c);           /* 201 */
 
     /* unsigned char: 200 stays 200 */
     uc = 200;

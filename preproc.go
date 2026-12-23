@@ -196,8 +196,7 @@ typedef unsigned char uint8_t;
 /* gaston built-in <stdbool.h> */
 #ifndef _STDBOOL_H
 #define _STDBOOL_H
-#define _Bool int
-#define bool  int
+#define bool  _Bool
 #define true  1
 #define false 0
 #endif
@@ -1359,7 +1358,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __GNUCLIKE_PRAGMA_DIAGNOSTIC    1
 `
 	var dummy strings.Builder
-	pp.processFile(builtinSrc, "<builtin>", &dummy)
+	pp.processFile(longDoubleMacros(builtinSrc), "<builtin>", &dummy)
 
 	// Apply -D NAME or -D NAME=value defines from the command line.
 	for _, d := range extraDefines {
@@ -2305,7 +2304,36 @@ func (p *preprocessor) builtinHeader(filename string) (string, bool) {
 		return "", false
 	}
 	content, ok := builtinHeaders[filename]
-	return content, ok
+	return longDoubleMacros(content), ok
+}
+
+// longDoubleMacros adapts the macros that describe long double in a built-in
+// header to -mlong-double-64: they get the values of those for double.
+func longDoubleMacros(src string) string {
+	if !useLongDouble64 {
+		return src
+	}
+	double := make(map[string]string)
+	lines := strings.Split(src, "\n")
+	for _, line := range lines {
+		if f := strings.Fields(line); len(f) > 2 && f[0] == "#define" {
+			double[f[1]] = f[2]
+		}
+	}
+	for i, line := range lines {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[0] != "#define" {
+			continue
+		}
+		name := strings.Replace(f[1], "LDBL_", "DBL_", 1)
+		if f[1] == "__SIZEOF_LONG_DOUBLE__" {
+			name = "__SIZEOF_DOUBLE__"
+		}
+		if v, ok := double[name]; ok && name != f[1] {
+			lines[i] = "#define " + f[1] + " " + v
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // hasIncludeSearch returns 1 if the given include argument (e.g. "<stdio.h>"

@@ -14,12 +14,6 @@ type abiType struct {
 	byRef bool // replaced by a pointer to a caller-owned copy
 }
 
-// isQuadLongDouble reports whether long double occupies 16 bytes and a whole Q
-// register. Otherwise it is double in every respect.
-func isQuadLongDouble() bool {
-	return sizeofType(leafCType(TypeLongDouble)) == 16
-}
-
 // abiTypeOf classifies a value of type t; tag names the struct for TypeStruct.
 func abiTypeOf(t TypeKind, tag string, structDefs map[string]*StructDef) abiType {
 	switch t {
@@ -28,9 +22,6 @@ func abiTypeOf(t TypeKind, tag string, structDefs map[string]*StructDef) abiType
 	case TypeDouble:
 		return abiType{fp: true, elem: 8, n: 1, size: 8, align: 8}
 	case TypeLongDouble:
-		if !isQuadLongDouble() {
-			return abiTypeOf(TypeDouble, "", structDefs)
-		}
 		return abiType{fp: true, elem: 16, n: 1, size: 16, align: 16}
 	case TypeInt128, TypeUint128:
 		return abiType{elem: 8, n: 2, size: 16, align: 16}
@@ -50,7 +41,7 @@ func abiStructType(tag string, structDefs map[string]*StructDef) abiType {
 		align = 16
 	}
 	if elem, n, ok := hfaMembers(tag, structDefs); ok && n >= 1 && n <= 4 {
-		if es, _ := fieldSizeAlign(elem, "", structDefs); es*n == size {
+		if es, _ := scalarSize(elem); es*n == size {
 			return abiType{fp: true, elem: es, n: n, size: size, align: align}
 		}
 	}
@@ -76,7 +67,7 @@ func hfaMembers(tag string, structDefs map[string]*StructDef) (elem TypeKind, n 
 		kind, count := f.Type, 1
 		if kind == TypeIntArray {
 			kind = f.ElemType
-			es, _ := fieldSizeAlign(kind, f.StructTag, structDefs)
+			es := sizeofCT(stripArrays(fieldCType(f)), structDefs)
 			if es == 0 {
 				continue
 			}
@@ -125,7 +116,7 @@ func structAlign16(tag string, structDefs map[string]*StructDef) bool {
 			if structAlign16(f.StructTag, structDefs) {
 				return true
 			}
-		} else if _, a := fieldSizeAlign(kind, "", structDefs); a >= 16 && !sd.IsPacked {
+		} else if a, _ := scalarSize(kind); a >= 16 && !sd.IsPacked {
 			return true
 		}
 	}

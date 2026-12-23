@@ -125,14 +125,6 @@ func isExecSection(name string) bool {
 
 // genObjectTo compiles irp to a Linux ARM64 ET_REL ELF, writing to w.
 func genObjectTo(irp *IRProgram, w io.Writer) error {
-	// ── build isGlobalPtr map ──────────────────────────────────────────────
-	isGlobalPtr := make(map[string]bool)
-	for _, gbl := range irp.Globals {
-		if gbl.IsPtr {
-			isGlobalPtr[gbl.Name] = true
-		}
-	}
-
 	// ── partition globals ──────────────────────────────────────────────────
 	// Only locally-defined (non-extern) globals get storage.
 	// Globals with a custom SectionName go into their own section, not .data/.bss.
@@ -149,87 +141,46 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	var dataTotal, bssTotal uint64
 	// customSecData: section name → accumulated bytes for that custom section
 	customSecData := make(map[string][]byte)
-	customSecOffset := make(map[string]uint64) // track current offset per custom section
 
+	secAlign := 8 // of the data sections: enough for every object in them
+	place := func(total *uint64, gbl IRGlobal) uint64 {
+		secAlign = max(secAlign, gbl.Align)
+		off := uint64(alignUp(int(*total), gbl.Align))
+		*total = off + uint64(gbl.Size)
+		return off
+	}
 	for _, gbl := range irp.Globals {
 		if gbl.IsExtern {
 			continue
 		}
 		sl := globalSlot{gbl: gbl}
-		if gbl.SectionName != "" {
+		switch {
+		case gbl.SectionName != "":
 			// Custom-section global — all go into their named section as data.
 			secName := gbl.SectionName
-			sl.customOff = customSecOffset[secName]
-			var sz uint64
-			if gbl.HasInitVal && !gbl.IsArr {
-				// Initialized scalar — write 8 bytes LE.
-				buf := make([]byte, 8)
-				binary.LittleEndian.PutUint64(buf, uint64(gbl.InitVal))
-				customSecData[secName] = append(customSecData[secName], buf...)
-				sz = 8
-			} else if len(gbl.InitData) > 0 {
-				data := make([]byte, len(gbl.InitData))
-				copy(data, gbl.InitData)
-				// Pad to 8-byte boundary.
-				if len(data)%8 != 0 {
-					pad := 8 - len(data)%8
-					data = append(data, make([]byte, pad)...)
-				}
-				customSecData[secName] = append(customSecData[secName], data...)
-				sz = uint64(len(data))
-			} else {
-				// Zero-initialized — still needs space.
-				sz = uint64(gbl.Size) * 8
-				customSecData[secName] = append(customSecData[secName], make([]byte, sz)...)
+			total := uint64(len(customSecData[secName]))
+			sl.customOff = place(&total, gbl)
+			data := append(customSecData[secName], make([]byte, total-uint64(len(customSecData[secName])))...)
+			copy(data[sl.customOff:], gbl.InitData)
+			customSecData[secName] = data
+			if len(gbl.InitRelocs) > 0 {
+				return fmt.Errorf("genObjectFile: global %q in section %q is initialized with an address, which is not supported", gbl.Name, secName)
 			}
-			customSecOffset[secName] = sl.customOff + sz
 			sl.inData = true // custom section is always treated as data-like
 			customSlots = append(customSlots, sl)
 			continue
-		}
-		if gbl.HasInitVal && !gbl.IsArr {
+		case len(gbl.InitData) > 0:
 			sl.inData = true
-			if gbl.Align > 0 {
-				dataTotal = (dataTotal + uint64(gbl.Align) - 1) &^ (uint64(gbl.Align) - 1)
-			}
-			sl.dataOff = dataTotal
-			// Scalar slot is Size words (16-byte types have Size=2), not a
-			// fixed 8 — a following global must not overlap a 128-bit load.
-			slotWords := uint64(gbl.Size)
-			if slotWords == 0 {
-				slotWords = 1
-			}
-			dataTotal += slotWords * 8
-		} else if len(gbl.InitData) > 0 {
-			// Struct/array with init data → .data section.
-			sz := uint64(len(gbl.InitData))
-			// Align to 8 bytes (or requested alignment if larger).
-			alignTo := uint64(8)
-			if gbl.Align > 0 && uint64(gbl.Align) > alignTo {
-				alignTo = uint64(gbl.Align)
-			}
-			if sz%alignTo != 0 {
-				sz = (sz + alignTo - 1) &^ (alignTo - 1)
-			}
-			sl.inData = true
-			if gbl.Align > 0 {
-				dataTotal = (dataTotal + uint64(gbl.Align) - 1) &^ (uint64(gbl.Align) - 1)
-			}
-			sl.dataOff = dataTotal
-			dataTotal += sz
-		} else if !gbl.IsStatic && !gbl.IsWeak {
+			sl.dataOff = place(&dataTotal, gbl)
+		case !gbl.IsStatic && !gbl.IsWeak:
 			// Non-static uninitialized global → SHN_COMMON (tentative definition).
 			// The linker merges all COMMON symbols with the same name across TUs,
 			// which is the correct C semantic for file-scope declarations without
 			// initializers (e.g. `int x;` in a header included by multiple .c files).
 			sl.isCommon = true
-		} else {
+		default:
 			// Static or weak uninitialized global → .bss (strong/local definition).
-			if gbl.Align > 0 {
-				bssTotal = (bssTotal + uint64(gbl.Align) - 1) &^ (uint64(gbl.Align) - 1)
-			}
-			sl.bssOff = bssTotal
-			bssTotal += uint64(gbl.Size) * 8
+			sl.bssOff = place(&bssTotal, gbl)
 		}
 		slots = append(slots, sl)
 	}
@@ -245,18 +196,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	var dataRelocs []dataReloc
 	for _, sl := range slots {
 		if sl.inData {
-			if sl.gbl.HasInitVal && len(sl.gbl.InitData) == 0 {
-				binary.LittleEndian.PutUint64(dataBytes[sl.dataOff:], uint64(sl.gbl.InitVal))
-				if sl.gbl.Size >= 2 {
-					// 16-byte scalar (__int128 / long double): the high word is
-					// the sign extension of the 64-bit initializer.
-					hi := uint64(0)
-					if sl.gbl.InitVal < 0 {
-						hi = ^uint64(0)
-					}
-					binary.LittleEndian.PutUint64(dataBytes[sl.dataOff+8:], hi)
-				}
-			} else if len(sl.gbl.InitData) > 0 {
+			if len(sl.gbl.InitData) > 0 {
 				copy(dataBytes[sl.dataOff:], sl.gbl.InitData)
 				for _, rel := range sl.gbl.InitRelocs {
 					dataRelocs = append(dataRelocs, dataReloc{
@@ -279,6 +219,8 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	var rodataTotal uint64
 	for _, sl := range irp.StrLits {
 		b := append([]byte(sl.Content), 0)
+		align, _ := scalarSize(sl.Elem)
+		rodataTotal = uint64(alignUp(int(rodataTotal), align))
 		rodataList = append(rodataList, rodataEntry{sl.Label, b, rodataTotal})
 		rodataTotal += uint64(len(b))
 	}
@@ -350,7 +292,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	gen := &elfGen{
 		cb:            cb,
 		pendingParams: make([]paramArg, 0, 8),
-		isGlobalPtr:   isGlobalPtr,
+		globalKind:    globalKinds(irp),
 		isObjMode:     true,
 		localFuncs:    localFuncsBySection[""],
 		funcRetType:   funcRetType,
@@ -595,7 +537,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		idx := len(syms)
 		globalSymIdx[sl.gbl.Name] = idx
 		nameIdx := strtab.add(sl.gbl.Name)
-		sz := uint64(sl.gbl.Size) * 8
+		sz := uint64(sl.gbl.Size)
 		if sl.inData {
 			syms = append(syms, symRec{
 				nameIdx: nameIdx,
@@ -675,7 +617,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		idx := len(syms)
 		globalSymIdx[sl.gbl.Name] = idx
 		nameIdx := strtab.add(sl.gbl.Name)
-		sz := uint64(sl.gbl.Size) * 8
+		sz := uint64(sl.gbl.Size)
 		gblBinding := uint8(1) // STB_GLOBAL
 		if sl.gbl.IsWeak {
 			gblBinding = 2 // STB_WEAK
@@ -683,10 +625,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		if sl.isCommon {
 			// Tentative definition → SHN_COMMON.  ELF spec: value = alignment,
 			// size = byte size.  The linker merges same-named COMMON symbols.
-			alignment := uint64(8)
-			if sl.gbl.Align > 0 {
-				alignment = uint64(sl.gbl.Align)
-			}
+			alignment := uint64(sl.gbl.Align)
 			syms = append(syms, symRec{
 				nameIdx: nameIdx,
 				info:    (gblBinding << 4) | 1, // STB_GLOBAL | STT_OBJECT
@@ -727,7 +666,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		idx := len(syms)
 		globalSymIdx[sl.gbl.Name] = idx
 		nameIdx := strtab.add(sl.gbl.Name)
-		sz := uint64(sl.gbl.Size) * 8
+		sz := uint64(sl.gbl.Size)
 		gblBinding := uint8(1)
 		if sl.gbl.IsWeak {
 			gblBinding = 2
@@ -1296,13 +1235,13 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		0, textOff, uint64(len(textBytes)), 0, 0, 4, 0))
 	write(mkShdr(shstrRodata, uint32(elf.SHT_PROGBITS),
 		uint64(elf.SHF_ALLOC),
-		0, rodataOff, rodataTotal, 0, 0, 1, 0))
+		0, rodataOff, rodataTotal, 0, 0, 8, 0))
 	write(mkShdr(shstrData, uint32(elf.SHT_PROGBITS),
 		uint64(elf.SHF_ALLOC|elf.SHF_WRITE),
-		0, dataOff, dataTotal, 0, 0, 8, 0))
+		0, dataOff, dataTotal, 0, 0, uint64(secAlign), 0))
 	write(mkShdr(shstrBss, uint32(elf.SHT_NOBITS),
 		uint64(elf.SHF_ALLOC|elf.SHF_WRITE),
-		0, dataOff+dataTotal, bssTotal, 0, 0, 8, 0))
+		0, dataOff+dataTotal, bssTotal, 0, 0, uint64(secAlign), 0))
 	write(mkShdr(shstrSymtab, uint32(elf.SHT_SYMTAB),
 		0, 0, symtabOff, uint64(len(symtabBytes)),
 		uint32(objSecStrtab), uint32(firstGlobal), 8, 24))
@@ -1342,7 +1281,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			flags = uint64(elf.SHF_ALLOC | elf.SHF_WRITE)
 		}
 		write(mkShdr(secNameOff, uint32(elf.SHT_PROGBITS),
-			flags, 0, customDataOffsets[i], uint64(len(cds.data)), 0, 0, 8, 0))
+			flags, 0, customDataOffsets[i], uint64(len(cds.data)), 0, 0, uint64(secAlign), 0))
 	}
 
 	if werr != nil {

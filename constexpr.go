@@ -34,6 +34,9 @@ func (v constVal) isTrue() bool {
 // convert converts v to type t as if by assignment. An address converts only
 // to types that can hold it.
 func (v constVal) convert(t TypeKind) (constVal, bool) {
+	if t == TypeBool {
+		return boolConst(v.isTrue())
+	}
 	if isFPType(t) {
 		if v.isAddr() {
 			return v, false
@@ -55,22 +58,11 @@ func (v constVal) convert(t TypeKind) (constVal, bool) {
 		}
 	}
 	if v.isAddr() {
-		size, _ := fieldSizeAlign(t, "", nil)
-		return v, size == 8 && t != TypeStruct
+		size, _ := scalarSize(t)
+		return v, size == 8
 	}
-	switch t {
-	case TypeChar:
-		v.ival = int64(int8(v.ival))
-	case TypeUnsignedChar:
-		v.ival = int64(uint8(v.ival))
-	case TypeShort:
-		v.ival = int64(int16(v.ival))
-	case TypeUnsignedShort:
-		v.ival = int64(uint16(v.ival))
-	case TypeInt:
-		v.ival = int64(int32(v.ival))
-	case TypeUnsignedInt:
-		v.ival = int64(uint32(v.ival))
+	if size, ok := scalarSize(t); ok && size < 8 {
+		v.ival = int64(extendConst(uint64(v.ival), 0, size*8, isSignedMem(t)))
 	}
 	return v, t != TypeStruct && t != TypeVoid
 }
@@ -117,9 +109,17 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 	case KindAddrOf:
 		return st.constAddr(n.Children[0])
 
+	case KindIndexExpr:
+		if n.Type == TypeIntArray {
+			return st.constAddr(n)
+		}
+
 	case KindDeref:
 		if n.Type == TypeFuncPtr {
 			return st.evalConst(n.Children[0])
+		}
+		if n.Type == TypeIntArray {
+			return st.constAddr(n)
 		}
 
 	case KindCast:
@@ -184,23 +184,10 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 // constStride returns the scale of integer arithmetic on the pointer or array
 // n, or 0 if n is neither.
 func (st *symTable) constStride(n *Node) int64 {
-	switch {
-	case n.Type == TypeIntArray:
-		elem, tag := n.ElemType, n.StructTag
-		if tag == "" && n.ElemPointee != nil {
-			tag = n.ElemPointee.Tag
-		}
-		stride, _ := initElemLayout(elem, tag, st.structDefs)
-		return int64(stride)
-	case n.Type == TypeCharPtr:
-		return 1
-	case isPtrType(n.Type):
-		if n.Pointee != nil && n.Pointee.Kind == TypeStruct {
-			if sd, ok := st.structDefs[n.Pointee.Tag]; ok {
-				return int64(sd.SizeBytes(st.structDefs))
-			}
-		}
-		return int64(elemSize(n.Pointee))
+	if ct := decay(typeOf(n)); isPtrType(ct.Kind) {
+		var errs []string // reported when the expression was checked
+		size, _, _ := layoutOf(st.pointee(n, &errs), st.structDefs)
+		return int64(size)
 	}
 	return 0
 }
@@ -365,22 +352,6 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 		}
 		return constVal{sym: n.Name}, e.isGlobal && !e.isConst
 
-	case KindArrayVar, KindArray2D:
-		e := st.lookup(n.Name)
-		if e == nil || !e.isGlobal || e.typ != TypeIntArray {
-			return none, false
-		}
-		stride, _ := initElemLayout(e.elemType, e.structTag, st.structDefs)
-		base, inner := constVal{sym: n.Name}, int64(stride)
-		if e.innerDim > 0 {
-			inner *= int64(e.innerDim)
-		}
-		base, ok := index(base, n.Children[0], inner)
-		if ok && n.Kind == KindArray2D {
-			base, ok = index(base, n.Children[1], int64(stride))
-		}
-		return base, ok
-
 	case KindIndexExpr:
 		base, ok := st.evalConst(n.Children[0])
 		if !ok || base.isFP {
@@ -427,12 +398,11 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 
 // constField returns the field selected by a KindFieldAccess node.
 func (st *symTable) constField(n *Node) *StructField {
-	base := n.Children[0]
-	tag := base.StructTag
-	if tag == "" && base.Pointee != nil {
-		tag = base.Pointee.Tag
+	base := typeOf(n.Children[0])
+	if base.Kind != TypeStruct {
+		base = base.Pointee
 	}
-	sd := st.structDefs[tag]
+	sd := st.structDefs[ctypeStructTag(base)]
 	if sd == nil {
 		return nil
 	}

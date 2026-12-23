@@ -1,0 +1,349 @@
+package main
+
+import "fmt"
+
+// Object layout for the LP64 / AAPCS64 data model. Everything that needs the
+// size, alignment, stride or access width of a C type asks this file.
+
+// arrayCType builds the type "array of n elem". n is -1 when the bound is not
+// known ("extern T a[];", flexible array members).
+func arrayCType(elem *CType, n int) *CType {
+	return &CType{Kind: TypeIntArray, Pointee: elem, Len: n}
+}
+
+// useLongDouble64 is set by -mlong-double-64: long double is then exactly
+// double (size, alignment, register class and argument passing).
+var useLongDouble64 bool
+
+// longDoubleCType returns the type denoted by the keywords "long double".
+func longDoubleCType() *CType {
+	if useLongDouble64 {
+		return leafCType(TypeDouble)
+	}
+	return leafCType(TypeLongDouble)
+}
+
+// plainCharSigned is the signedness of a char-typed object in memory. AAPCS64
+// makes plain char unsigned.
+const plainCharSigned = false
+
+// isSignedMem reports whether loading an integer of kind t from memory sign-
+// extends it to 64 bits (otherwise it is zero-extended).
+func isSignedMem(t TypeKind) bool {
+	switch t {
+	case TypeChar:
+		return plainCharSigned
+	case TypeSignedChar, TypeShort, TypeInt, TypeLong, TypeInt128:
+		return true
+	}
+	return false
+}
+
+// scalarSize returns the size, which is also the alignment, of a scalar kind.
+// ok is false for kinds that have no size of their own.
+func scalarSize(t TypeKind) (size int, ok bool) {
+	switch t {
+	case TypeChar, TypeSignedChar, TypeUnsignedChar, TypeBool:
+		return 1, true
+	case TypeShort, TypeUnsignedShort:
+		return 2, true
+	case TypeInt, TypeUnsignedInt, TypeFloat:
+		return 4, true
+	case TypeLong, TypeUnsignedLong, TypeDouble, TypePtr, TypeCharPtr, TypeFuncPtr:
+		return 8, true
+	case TypeInt128, TypeUint128, TypeLongDouble:
+		return 16, true
+	}
+	return 0, false
+}
+
+// layoutOf returns the size and alignment of ct, or an error if ct is
+// incomplete. void has size 1, as in GNU C, so that void* arithmetic works.
+func layoutOf(ct *CType, defs map[string]*StructDef) (size, align int, err error) {
+	if ct == nil {
+		return 0, 0, fmt.Errorf("size of unknown type")
+	}
+	if ct.IsFuncType || ct.Kind == TypeVoid {
+		return 1, 1, nil
+	}
+	switch ct.Kind {
+	case TypeStruct:
+		sd := defs[ct.Tag]
+		if sd == nil {
+			return 0, 0, fmt.Errorf("struct or union '%s' is incomplete", ct.Tag)
+		}
+		return sd.Size, sd.Align, nil
+	case TypeIntArray:
+		size, align, err = layoutOf(ct.Pointee, defs)
+		if err != nil {
+			return 0, 0, err
+		}
+		if ct.Len < 0 {
+			return 0, align, fmt.Errorf("array type has no known size")
+		}
+		return size * ct.Len, align, nil
+	}
+	if s, ok := scalarSize(ct.Kind); ok {
+		return s, s, nil
+	}
+	return 0, 0, fmt.Errorf("type has no size")
+}
+
+// sizeofCT returns the size of a type that is known to be complete.
+func sizeofCT(ct *CType, defs map[string]*StructDef) int {
+	size, _, err := layoutOf(ct, defs)
+	if err != nil {
+		panic(layoutError{err})
+	}
+	return size
+}
+
+// alignofCT returns the alignment of ct. The bound of an array is irrelevant.
+func alignofCT(ct *CType, defs map[string]*StructDef) int {
+	for ct != nil && ct.Kind == TypeIntArray {
+		ct = ct.Pointee
+	}
+	_, align, err := layoutOf(ct, defs)
+	if err != nil {
+		panic(layoutError{err})
+	}
+	return align
+}
+
+// layoutError is the panic value for a size request on an incomplete type that
+// semcheck did not diagnose.
+type layoutError struct{ error }
+
+// flatCType returns the type with the given flat description.
+func flatCType(t TypeKind, pointee *CType, tag string) *CType {
+	switch t {
+	case TypePtr, TypeFuncPtr:
+		return &CType{Kind: t, Pointee: pointee}
+	case TypeCharPtr:
+		return ptrCType(charPtee)
+	case TypeStruct:
+		return structCType(tag)
+	}
+	return leafCType(t)
+}
+
+// elemCType returns an array's innermost element type from the flat fields.
+func elemCType(elem TypeKind, pointee *CType, tag string) *CType {
+	switch elem {
+	case TypeVoid:
+		return leafCType(TypeInt) // element type not recorded
+	case TypeStruct:
+		if tag == "" && pointee != nil {
+			tag = pointee.Tag
+		}
+	}
+	return flatCType(elem, pointee, tag)
+}
+
+// arrayFromFlat returns an array type from the flat fields.
+func arrayFromFlat(elem TypeKind, pointee *CType, tag string, n, dim2 int) *CType {
+	ct := elemCType(elem, pointee, tag)
+	if dim2 > 0 {
+		ct = arrayCType(ct, dim2)
+	}
+	return arrayCType(ct, n)
+}
+
+// typeOf returns the full type of a declaration or of a checked expression.
+func typeOf(n *Node) *CType {
+	if n.Type == TypeIntArray {
+		if n.CT != nil {
+			decl := n.Kind == KindVarDecl || n.Kind == KindParam || n.Kind == KindCompoundLit
+			if decl && n.Val != n.CT.Len {
+				return arrayCType(n.CT.Pointee, n.Val) // bound inferred later
+			}
+			return n.CT
+		}
+		return arrayFromFlat(n.ElemType, n.ElemPointee, n.StructTag, n.Val, n.Dim2)
+	}
+	return flatCType(n.Type, n.Pointee, n.StructTag)
+}
+
+// fieldCType returns the full type of a struct member.
+func fieldCType(f *StructField) *CType {
+	if f.CT != nil {
+		return f.CT
+	}
+	if f.Type == TypeIntArray {
+		n := f.Len
+		if f.IsFlexArray {
+			n = -1
+		}
+		return arrayFromFlat(f.ElemType, f.ElemPointee, f.StructTag, n, f.Dim2)
+	}
+	return flatCType(f.Type, f.Pointee, f.StructTag)
+}
+
+// setType records ct as the type of expression n, including the flat fields.
+// For a pointer to struct, StructTag holds the pointee's tag.
+func setType(n *Node, ct *CType) TypeKind {
+	n.Type = ct.Kind
+	n.CT, n.Pointee, n.StructTag = nil, nil, ""
+	n.ElemType, n.ElemPointee, n.Dim2 = 0, nil, 0
+	switch ct.Kind {
+	case TypePtr:
+		n.Pointee = ct.Pointee
+		n.StructTag = ctypeStructTag(ct.Pointee)
+	case TypeFuncPtr:
+		n.Pointee = ct.valuePointee()
+	case TypeStruct:
+		n.StructTag = ct.Tag
+	case TypeIntArray:
+		n.CT = ct
+		elem := ct.Pointee
+		if elem.Kind == TypeIntArray {
+			n.Dim2 = elem.Len
+		}
+		for elem.Kind == TypeIntArray {
+			elem = elem.Pointee
+		}
+		n.ElemType = elem.Kind
+		n.ElemPointee = arrayElemPtee(elem)
+		n.StructTag = elem.Tag
+	}
+	return ct.Kind
+}
+
+// decay converts an array type to a pointer to its first element.
+func decay(ct *CType) *CType {
+	if ct != nil && ct.Kind == TypeIntArray {
+		return ptrCType(ct.Pointee)
+	}
+	return ct
+}
+
+// stripArrays removes array levels from a pointee, so that a pointer to an
+// array and a pointer to its element can be mixed.
+func stripArrays(ct *CType) *CType {
+	for ct != nil && ct.Kind == TypeIntArray {
+		ct = ct.Pointee
+	}
+	return ct
+}
+
+func alignUp(n, a int) int {
+	if a <= 1 {
+		return n
+	}
+	return (n + a - 1) / a * a
+}
+
+// buildStructDef lays out a struct or union following AAPCS64: members at
+// their natural alignment, bit-fields packed into containers of their declared
+// type without straddling one, the size rounded up to the alignment. Inline
+// member types are registered in defs.
+func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *StructDef {
+	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked, Align: 1}
+	pos, bit := 0, 0 // next free bit: bit 0-7 of byte pos
+	end := 0         // largest end offset
+	bytes := func() int { return pos + (bit+7)/8 }
+	fail := func(name string, err error) {
+		*errs = append(*errs, fmt.Sprintf("member '%s' of '%s': %v", name, n.Name, err))
+	}
+
+	for _, child := range n.Children {
+		if child.Kind == KindStructDef {
+			if inner := buildStructDef(child, errs, defs); inner != nil {
+				defs[child.Name] = inner
+			}
+			continue
+		}
+		if child.Type == TypeStruct && len(child.Children) > 0 {
+			// Member whose struct type is defined inline.
+			def := &Node{Kind: KindStructDef, Name: child.StructTag, Children: child.Children,
+				IsUnion: child.IsUnion, IsPacked: child.IsPacked}
+			if inner := buildStructDef(def, errs, defs); inner != nil {
+				defs[child.StructTag] = inner
+			}
+		}
+		if sd.IsUnion {
+			pos, bit = 0, 0
+		}
+
+		if child.BitWidth != 0 {
+			size, ok := scalarSize(child.Type)
+			if !ok || size > 8 {
+				fail(child.Name, fmt.Errorf("bit-field has a non-integer type"))
+				continue
+			}
+			unit := size * 8
+			if child.BitWidth < 0 { // ":0" closes the container
+				pos, bit = alignUp(bytes(), size), 0
+				end = max(end, pos)
+				if size > sd.Align {
+					sd.Align = size
+				}
+				continue
+			}
+			if child.BitWidth > unit {
+				fail(child.Name, fmt.Errorf("bit-field is wider than its type"))
+				continue
+			}
+			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: child.BitWidth, UnsignedBits: child.UnsignedBits}
+			if sd.IsPacked {
+				f.ByteOffset, f.BitOffset = pos, bit
+				f.IsPackedBits = true
+			} else {
+				if pos%size*8+bit+child.BitWidth > unit {
+					pos, bit = alignUp(bytes(), size), 0
+				}
+				f.ByteOffset, f.BitOffset = pos/size*size, pos%size*8+bit
+				if size > sd.Align {
+					sd.Align = size
+				}
+			}
+			bit += child.BitWidth
+			pos, bit = pos+bit/8, bit%8
+			end = max(end, bytes())
+			if child.Name != "" {
+				sd.Fields = append(sd.Fields, f)
+			}
+			continue
+		}
+
+		f := StructField{
+			Name: child.Name, Type: child.Type, Pointee: child.Pointee,
+			ElemType: child.ElemType, ElemPointee: child.ElemPointee, StructTag: child.StructTag,
+			Dim2: child.Dim2, Align: child.Align, CT: typeOf(child),
+		}
+		if child.Type == TypeIntArray {
+			f.Len = child.Val
+			f.IsFlexArray = child.Val == -1
+		}
+		var size, align int
+		var err error
+		if f.IsFlexArray {
+			_, align, err = layoutOf(fieldCType(&f).Pointee, defs)
+		} else {
+			size, align, err = layoutOf(fieldCType(&f), defs)
+		}
+		if err != nil {
+			fail(child.Name, err)
+			continue
+		}
+		if sd.IsPacked {
+			align = 1
+		}
+		if child.Align > align {
+			align = child.Align
+		}
+		if align > sd.Align {
+			sd.Align = align
+		}
+		off := alignUp(bytes(), align)
+		f.ByteOffset, f.ByteSize = off, size
+		sd.Fields = append(sd.Fields, f)
+		pos, bit = off+size, 0
+		end = max(end, pos)
+	}
+	if n.Align > sd.Align {
+		sd.Align = n.Align
+	}
+	sd.Size = alignUp(end, sd.Align)
+	return sd
+}

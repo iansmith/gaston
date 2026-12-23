@@ -347,6 +347,7 @@ func main() {
 	muslMode := flag.Bool("musl", false, "link against musl: emit musl's _start shim and arch primitives instead of the picolibc runtime")
 	outFlag    := flag.String("o", "", "output file name (used with -c, -link, or -ar)")
 	noStdInc := flag.Bool("nostdinc", false, "search only -I directories: no libc/, built-in or default headers")
+	flag.BoolVar(&useLongDouble64, "mlong-double-64", false, "make long double the same as double (default: 16 bytes)")
 	var includePaths includeFlags
 	var defines defineFlags
 	var libPaths libPathFlags
@@ -370,6 +371,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  -L <dir>          add library search path\n")
 		fmt.Fprintf(os.Stderr, "  -l <name>         link against lib<name>.a\n")
 		fmt.Fprintf(os.Stderr, "  -o <file>         output file name\n")
+		fmt.Fprintf(os.Stderr, "  -mlong-double-64  make long double the same as double\n")
 		fmt.Fprintf(os.Stderr, "  -strict-asm       fail on asm in C source instead of discarding it\n")
 		fmt.Fprintf(os.Stderr, "  -musl             link for musl (_start shim and arch primitives, no picolibc runtime)\n")
 	}

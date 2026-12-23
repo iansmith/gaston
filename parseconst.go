@@ -148,15 +148,15 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 		l.noteFunc(&c)
 		return
 	}
-	e := &symEntry{name: c.Name, typ: c.Type, isGlobal: l.atFileScope(), isConst: c.IsConst, constVal: c.Val,
-		structTag: c.StructTag, pointee: c.Pointee, elemType: c.ElemType, elemPointee: c.ElemPointee}
-	if n.Kind == KindVarDecl {
-		if c.Type == TypeIntArray && c.Val <= 0 && !c.IsVLA && len(n.Children) > 0 {
-			planInit(&c, n.Children[0].clone(), false, l.sym, errs) // completes the bound
-		}
-		e.setArray(&c)
+	if n.Kind == KindVarDecl && c.Type == TypeIntArray && c.Val <= 0 && !c.IsVLA && len(n.Children) > 0 {
+		planInit(&c, n.Children[0].clone(), false, l.sym, errs) // completes the bound
 	}
-	l.note(c.Name, e)
+	ct := symType(&c)
+	if n.Kind == KindParam {
+		ct = decay(ct)
+	}
+	l.note(c.Name, &symEntry{name: c.Name, typ: ct.Kind, ct: ct, isGlobal: l.atFileScope(),
+		isConst: c.IsConst, constVal: c.Val, isVLA: c.IsVLA})
 }
 
 // clone returns a deep copy of the tree. Types are shared: they are not

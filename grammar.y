@@ -291,10 +291,10 @@ type_specifier
 	| SHORT UNSIGNED INT { $$ = leafCType(TypeUnsignedShort) }
 	| FLOAT              { $$ = leafCType(TypeFloat) }
 	| DOUBLE             { $$ = leafCType(TypeDouble) }
-	| LONG DOUBLE        { $$ = leafCType(TypeLongDouble) }
+	| LONG DOUBLE        { $$ = longDoubleCType() }
 	| SIGNED             { $$ = leafCType(TypeInt) }
 	| SIGNED INT         { $$ = leafCType(TypeInt) }
-	| SIGNED CHAR        { $$ = leafCType(TypeChar) }
+	| SIGNED CHAR        { $$ = leafCType(TypeSignedChar) }
 	| SIGNED SHORT       { $$ = leafCType(TypeShort) }
 	| SIGNED SHORT INT   { $$ = leafCType(TypeShort) }
 	| SIGNED LONG        { $$ = leafCType(TypeLong) }
@@ -317,7 +317,7 @@ type_specifier
 	| UNION ID
 		{ $$ = structCType($2) }
 	| ENUM ID
-		{ $$ = leafCType(TypeInt) }
+		{ $$ = &CType{Kind: TypeInt, UnsignedEnum: yylex.(*lexer).unsignedEnums[$2]} }
 	;
 
 
@@ -340,17 +340,17 @@ param
 	: type_specifier ID
 		{ $$ = ctNode(KindParam, $1, $2) }
 	| type_specifier ID '[' param_bound ']' '[' const_int_expr ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $2, ElemType: $1.Kind, StructTag: $1.Tag, Dim2: $7} }
+		{ $$ = ctNode(KindParam, arrayCType(arrayCType($1, $7), 0), $2) }
 	| type_specifier ID '[' param_bound ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $2, ElemType: $1.Kind, StructTag: $1.Tag, Val: $4} }
+		{ $$ = ctNode(KindParam, arrayCType($1, $4), $2) }
 	/* C99 static array parameter: T id[static N] — minimum-length promise;
 	   codegen-identical to a pointer parameter, qualifier accepted and ignored. */
 	| type_specifier ID '[' STATIC param_bound ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $2, ElemType: $1.Kind, StructTag: $1.Tag, Val: $5} }
+		{ $$ = ctNode(KindParam, arrayCType($1, $5), $2) }
 	| type_specifier ID '[' ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $2, ElemType: $1.Kind, StructTag: $1.Tag} }
+		{ $$ = ctNode(KindParam, arrayCType($1, 0), $2) }
 	| type_specifier '*' ID '[' ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $3, ElemType: TypePtr, ElemPointee: $1} }
+		{ $$ = ctNode(KindParam, arrayCType(ptrCType($1), 0), $3) }
 	| type_specifier '*' ID
 		{ n := &Node{Kind: KindParam, Type: TypePtr, Name: $3}; n.Pointee = $1; $$ = n }
 	| type_specifier '*' '*' ID
@@ -390,17 +390,17 @@ param
 	| CONST type_specifier '*' CONST ID
 		{ n := &Node{Kind: KindParam, Type: TypePtr, Name: $5, IsConstTarget: true}; n.Pointee = $2; $$ = n }
 	| CONST type_specifier '*' CONST ID '[' ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $5, ElemType: TypePtr, ElemPointee: $2} }
+		{ $$ = ctNode(KindParam, arrayCType(ptrCType($2), 0), $5) }
 	| CONST type_specifier '*' CONST ID '[' param_bound ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $5, ElemType: TypePtr, ElemPointee: $2, Val: $7} }
+		{ $$ = ctNode(KindParam, arrayCType(ptrCType($2), $7), $5) }
 	| CONST type_specifier '*' CONST
 		{ n := &Node{Kind: KindParam, Type: TypePtr, IsConstTarget: true}; n.Pointee = $2; $$ = n }
 	| type_specifier '*' CONST ID '[' ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $4, ElemType: TypePtr, ElemPointee: $1} }
+		{ $$ = ctNode(KindParam, arrayCType(ptrCType($1), 0), $4) }
 	| type_specifier '*' CONST '[' ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: TypePtr, ElemPointee: $1} }
+		{ $$ = ctNode(KindParam, arrayCType(ptrCType($1), 0), "") }
 	| type_specifier '*' CONST ID '[' param_bound ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $4, ElemType: TypePtr, ElemPointee: $1, Val: $6} }
+		{ $$ = ctNode(KindParam, arrayCType(ptrCType($1), $6), $4) }
 	| type_specifier '*' '*'
 		{ n := &Node{Kind: KindParam, Type: TypePtr, Name: ""}; n.Pointee = ptrCType($1); $$ = n }
 	| type_specifier '*' CONST '*'
@@ -436,7 +436,7 @@ param
 	| LONG        { $$ = &Node{Kind: KindParam, Type: TypeLong,        Name: ""} }
 	| LONG LONG   { $$ = &Node{Kind: KindParam, Type: TypeLong,        Name: ""} }
 	| LONG INT    { $$ = &Node{Kind: KindParam, Type: TypeLong,        Name: ""} }
-	| LONG DOUBLE { $$ = &Node{Kind: KindParam, Type: TypeLongDouble,  Name: ""} }
+	| LONG DOUBLE { $$ = ctNode(KindParam, longDoubleCType(), "") }
 	| SHORT       { $$ = &Node{Kind: KindParam, Type: TypeShort,       Name: ""} }
 	| SHORT INT   { $$ = &Node{Kind: KindParam, Type: TypeShort,       Name: ""} }
 	| FLOAT       { $$ = &Node{Kind: KindParam, Type: TypeFloat,       Name: ""} }
@@ -446,19 +446,17 @@ param
 	| UNSIGNED LONG  { $$ = &Node{Kind: KindParam, Type: TypeUnsignedLong, Name: ""} }
 	| UNSIGNED CHAR  { $$ = &Node{Kind: KindParam, Type: TypeUnsignedChar, Name: ""} }
 	| UNSIGNED SHORT { $$ = &Node{Kind: KindParam, Type: TypeUnsignedShort, Name: ""} }
-	| UNSIGNED SHORT '[' const_int_expr ']' { $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: TypeUnsignedShort, Val: $4} }
-	| UNSIGNED SHORT ID '[' param_bound ']' { $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $3, ElemType: TypeUnsignedShort, Val: $5} }
+	| UNSIGNED SHORT '[' const_int_expr ']' { $$ = ctNode(KindParam, arrayCType(leafCType(TypeUnsignedShort), $4), "") }
+	| UNSIGNED SHORT ID '[' param_bound ']' { $$ = ctNode(KindParam, arrayCType(leafCType(TypeUnsignedShort), $5), $3) }
 	| SIGNED         { $$ = &Node{Kind: KindParam, Type: TypeInt,      Name: ""} }
 	| SIGNED INT     { $$ = &Node{Kind: KindParam, Type: TypeInt,      Name: ""} }
-	| SIGNED CHAR    { $$ = &Node{Kind: KindParam, Type: TypeChar,     Name: ""} }
+	| SIGNED CHAR    { $$ = &Node{Kind: KindParam, Type: TypeSignedChar, Name: ""} }
 	| SIGNED LONG    { $$ = &Node{Kind: KindParam, Type: TypeLong,     Name: ""} }
 	| INT128         { $$ = &Node{Kind: KindParam, Type: TypeInt128,   Name: ""} }
 	| UNSIGNED INT128 { $$ = &Node{Kind: KindParam, Type: TypeUint128, Name: ""} }
 	| TYPENAME {
 			ct := yylex.(*lexer).lookupTypedefCType($1)
-			n := &Node{Kind: KindParam, Type: ct.Kind, Name: "", StructTag: ct.Tag}
-			n.Pointee = ct.valuePointee()
-			$$ = n }
+			$$ = ctNode(KindParam, ct, "") }
 	| type_specifier '(' '*' ID ')' '(' fp_param_types ')'
 		{ $$ = funcPtrNode(KindParam, $4, $1, $7) }
 	| type_specifier '(' '*' ')' '(' fp_param_types ')'
@@ -476,9 +474,9 @@ param
 		{ $$ = funcPtrNode(KindParam, "", ptrCType(structCType($2)), $8) }
 	/* Nameless sized/unsized array parameters: e.g. "unsigned short[3]", "regmatch_t[]" */
 	| type_specifier '[' const_int_expr ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: $1.Kind, StructTag: $1.Tag, Val: $3} }
+		{ $$ = ctNode(KindParam, arrayCType($1, $3), "") }
 	| type_specifier '[' ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: $1.Kind, StructTag: $1.Tag} }
+		{ $$ = ctNode(KindParam, arrayCType($1, 0), "") }
 	/* const-qualified scalar parameters: "const int32_t e" */
 	| CONST type_specifier ID
 		{ $$ = ctNode(KindParam, $2, $3) }
@@ -486,9 +484,9 @@ param
 		{ $$ = ctNode(KindParam, $2, "") }
 	/* const struct array params: "const struct timespec[2]" */
 	| CONST STRUCT ID '[' param_bound ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: TypeStruct, ElemPointee: structCType($3), Val: $5} }
+		{ $$ = ctNode(KindParam, arrayCType(structCType($3), $5), "") }
 	| CONST STRUCT ID ID '[' param_bound ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $4, ElemType: TypeStruct, ElemPointee: structCType($3), Val: $6} }
+		{ $$ = ctNode(KindParam, arrayCType(structCType($3), $6), $4) }
 	/* Bare (nameless) struct/union value parameters: int f(pid_t, int, union sigval); */
 	| STRUCT ID
 		{ $$ = &Node{Kind: KindParam, Type: TypeStruct, Name: "", StructTag: $2} }
@@ -497,11 +495,11 @@ param
 	/* Named struct-typed array parameters, plain and C99 [static N]:
 	   musl's lookup.h __lookup_serv(struct service buf[static MAXSERVS], ...). */
 	| STRUCT ID ID '[' param_bound ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $3, ElemType: TypeStruct, StructTag: $2, Val: $5} }
+		{ $$ = ctNode(KindParam, arrayCType(structCType($2), $5), $3) }
 	| STRUCT ID ID '[' STATIC param_bound ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $3, ElemType: TypeStruct, StructTag: $2, Val: $6} }
+		{ $$ = ctNode(KindParam, arrayCType(structCType($2), $6), $3) }
 	| CONST STRUCT ID ID '[' STATIC param_bound ']'
-		{ $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: $4, ElemType: TypeStruct, StructTag: $3, Val: $7} }
+		{ $$ = ctNode(KindParam, arrayCType(structCType($3), $7), $4) }
 	;
 
 /* Outermost bound of an array parameter. The parameter is a pointer, so the
@@ -549,7 +547,7 @@ block_item_list
 	| block_item_list ENUM '{' enum_list '}' ';'
 		{ $$ = append($1, $4...) }
 	| block_item_list ENUM ID '{' enum_list '}' ';'
-		{ $$ = append($1, $5...) }
+		{ yylex.(*lexer).enumCType($3, $5); $$ = append($1, $5...) }
 	/* Local struct/union type declaration (no variable): struct Foo { ... }; inside a function */
 	| block_item_list struct_declaration
 		{ $$ = append($1, yylex.(*lexer).noteDecls($2)...) }
@@ -768,7 +766,7 @@ primary_expr
 	| NUM                 { $$ = &Node{Kind: KindNum, Val: $1} }
 	| FNUM                { $$ = &Node{Kind: KindFNum, FVal: $1} }
 	| CHAR_LIT            { $$ = &Node{Kind: KindCharLit, Val: $1, Type: TypeInt} }
-	| STRING_LIT          { $$ = &Node{Kind: KindStrLit, Name: $1, Type: TypeCharPtr} }
+	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)) }
 	| '(' comma_expr ')'  { $$ = $2 }
 	/* ── Statement expressions (GCC extension) ── */
 	| '(' '{' block_item_list '}' ')'
@@ -994,9 +992,9 @@ struct_declaration
 	| STRUCT ID '{' field_list '}' ATTR_PACKED ';'
 		{ $$ = []*Node{{Kind: KindStructDef, Name: $2, Children: $4, IsPacked: true}} }
 	| STRUCT ATTR_ALIGNED ID '{' field_list '}' ';'
-		{ $$ = []*Node{{Kind: KindStructDef, Name: $3, Children: $5}} }
+		{ $$ = []*Node{{Kind: KindStructDef, Name: $3, Children: $5, Align: $2}} }
 	| STRUCT ID ATTR_ALIGNED '{' field_list '}' ';'
-		{ $$ = []*Node{{Kind: KindStructDef, Name: $2, Children: $5}} }
+		{ $$ = []*Node{{Kind: KindStructDef, Name: $2, Children: $5, Align: $3}} }
 	;
 
 union_declaration
@@ -1014,7 +1012,7 @@ enum_declaration
 	: ENUM '{' enum_list '}' ';'
 		{ $$ = $3 }
 	| ENUM ID '{' enum_list '}' ';'
-		{ $$ = $4 }
+		{ yylex.(*lexer).enumCType($2, $4); $$ = $4 }
 	;
 
 enum_list
@@ -1190,7 +1188,7 @@ typedef_declaration
 		{
 			tag := yylex.(*lexer).nextAnon()
 			sd := &Node{Kind: KindStructDef, Name: tag, Children: $4}
-			yylex.(*lexer).registerTypedef($6, structCType(tag))
+			yylex.(*lexer).registerTypedef($6, arrayCType(structCType(tag), $8))
 			$$ = []*Node{sd}
 		}
 	| TYPEDEF STRUCT ATTR_PACKED '{' field_list '}' ID ';'
@@ -1318,19 +1316,19 @@ typedef_declaration
 			$$ = []*Node{sd}
 		}
 	| TYPEDEF ENUM ID '{' enum_list '}' ID ';'
-		{ yylex.(*lexer).registerTypedef($7, leafCType(TypeInt)); $$ = $5 }
+		{ yylex.(*lexer).registerTypedef($7, yylex.(*lexer).enumCType($3, $5)); $$ = $5 }
 	| TYPEDEF ENUM '{' enum_list '}' ID ';'
-		{ yylex.(*lexer).registerTypedef($6, leafCType(TypeInt)); $$ = $4 }
+		{ yylex.(*lexer).registerTypedef($6, yylex.(*lexer).enumCType("", $4)); $$ = $4 }
 	/* typedef T Name[N]; — array typedef (e.g. typedef long long __jmp_buf[22]) */
 	| TYPEDEF type_specifier ID '[' const_int_expr ']' ';'
-		{ yylex.(*lexer).registerTypedef($3, ptrCType($2)); $$ = nil }
+		{ yylex.(*lexer).registerTypedef($3, arrayCType($2, $5)); $$ = nil }
 	| TYPEDEF type_specifier TYPENAME '[' const_int_expr ']' ';'
-		{ yylex.(*lexer).registerTypedef($3, ptrCType($2)); $$ = nil }
+		{ yylex.(*lexer).registerTypedef($3, arrayCType($2, $5)); $$ = nil }
 	/* typedef struct Tag Name[N]; — struct array typedef (e.g. typedef struct __jmp_buf_tag jmp_buf[1]) */
 	| TYPEDEF STRUCT ID ID '[' const_int_expr ']' ';'
-		{ yylex.(*lexer).registerTypedef($4, ptrCType(structCType($3))); $$ = nil }
+		{ yylex.(*lexer).registerTypedef($4, arrayCType(structCType($3), $6)); $$ = nil }
 	| TYPEDEF STRUCT ID TYPENAME '[' const_int_expr ']' ';'
-		{ yylex.(*lexer).registerTypedef($4, ptrCType(structCType($3))); $$ = nil }
+		{ yylex.(*lexer).registerTypedef($4, arrayCType(structCType($3), $6)); $$ = nil }
 	;
 
 /* local_fun_proto matches function prototypes inside function bodies.
@@ -1420,16 +1418,16 @@ fp_param_type
 	| CONST type_specifier '*' ID { n := &Node{Kind: KindParam, Type: TypePtr, Name: $4}; n.Pointee = $2; $$ = n }
 	| type_specifier CONST '*'    { n := &Node{Kind: KindParam, Type: TypePtr}; n.Pointee = $1; $$ = n }
 	| type_specifier CONST '*' ID { n := &Node{Kind: KindParam, Type: TypePtr, Name: $4}; n.Pointee = $1; $$ = n }
-	| type_specifier '[' const_int_expr ']' { $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: $1.Kind, StructTag: $1.Tag, Val: $3} }
-	| type_specifier '[' ']'   { $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: $1.Kind, StructTag: $1.Tag} }
+	| type_specifier '[' const_int_expr ']' { $$ = ctNode(KindParam, arrayCType($1, $3), "") }
+	| type_specifier '[' ']'   { $$ = ctNode(KindParam, arrayCType($1, 0), "") }
 	| CONST type_specifier ID  { $$ = ctNode(KindParam, $2, $3) }
 	| CONST type_specifier     { $$ = ctNode(KindParam, $2, "") }
 	| CONST STRUCT ID '*'        { n := &Node{Kind: KindParam, Type: TypePtr}; n.Pointee = structCType($3); $$ = n }
 	| CONST STRUCT ID '*' ID     { n := &Node{Kind: KindParam, Type: TypePtr, Name: $5}; n.Pointee = structCType($3); $$ = n }
 	| CONST STRUCT ID '*' '*'    { n := &Node{Kind: KindParam, Type: TypePtr}; n.Pointee = ptrCType(structCType($3)); $$ = n }
 	| CONST STRUCT ID '*' '*' ID { n := &Node{Kind: KindParam, Type: TypePtr, Name: $6}; n.Pointee = ptrCType(structCType($3)); $$ = n }
-	| CONST STRUCT ID '[' const_int_expr ']' { $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: TypeStruct, ElemPointee: structCType($3), Val: $5} }
-	| CONST STRUCT ID '[' ']'    { $$ = &Node{Kind: KindParam, Type: TypeIntArray, Name: "", ElemType: TypeStruct, ElemPointee: structCType($3)} }
+	| CONST STRUCT ID '[' const_int_expr ']' { $$ = ctNode(KindParam, arrayCType(structCType($3), $5), "") }
+	| CONST STRUCT ID '[' ']'    { $$ = ctNode(KindParam, arrayCType(structCType($3), 0), "") }
 	/* double-pointer params: T **, T **name, const T **, T const **, const T * const * */
 	| type_specifier '*' '*'       { n := &Node{Kind: KindParam, Type: TypePtr}; n.Pointee = ptrCType($1); $$ = n }
 	| type_specifier '*' '*' ID    { n := &Node{Kind: KindParam, Type: TypePtr, Name: $4}; n.Pointee = ptrCType($1); $$ = n }
@@ -1486,24 +1484,24 @@ field
 		{ n := ctNode(KindVarDecl, $2, $3); n.Align = $1; $$ = []*Node{n} }
 	/* _Alignas(N) struct field — scalar array */
 	| ALIGNAS_SPEC type_specifier ID '[' const_int_expr ']' ';'
-		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $3, Val: $5, ElemType: $2.Kind, ElemPointee: arrayElemPtee($2), StructTag: $2.Tag, Align: $1}} }
+		{ $$ = []*Node{alignedNode(ctNode(KindVarDecl, arrayCType($2, $5), $3), $1)} }
 	| type_specifier id_list ';'
 		{ $$ = makeMultiDecl($1, $2) }
 	| type_specifier ID ':' const_int_expr ';'
-		{ n := ctNode(KindVarDecl, $1, $2); n.BitWidth = $4; $$ = []*Node{n} }
+		{ $$ = []*Node{bitFieldNode($1, $2, $4)} }
 	/* Anonymous bit-field: consumes bits (or, zero-width, closes the storage
 	   unit) without declaring a member. Width is a full constant expression —
 	   musl's alltypes.h uses `int :8*(sizeof(T)-sizeof(long))*(A==B);`.
 	   BitWidth == -1 encodes the zero-width form (0 would read as "not a
 	   bit-field" downstream). */
 	| type_specifier ':' const_int_expr ';'
-		{ n := ctNode(KindVarDecl, $1, ""); n.BitWidth = $3; if $3 == 0 { n.BitWidth = -1 }; $$ = []*Node{n} }
+		{ n := bitFieldNode($1, "", $3); if $3 == 0 { n.BitWidth = -1 }; $$ = []*Node{n} }
 	| type_specifier ID '[' const_int_expr ']' ';'
-		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $2, Val: $4, ElemType: $1.Kind, ElemPointee: arrayElemPtee($1), StructTag: $1.Tag}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType($1, $4), $2)} }
 	| type_specifier ID '[' const_int_expr ']' '[' const_int_expr ']' ';'
-		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $2, Val: $4, ElemType: $1.Kind, ElemPointee: arrayElemPtee($1), StructTag: $1.Tag, Dim2: $7}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType(arrayCType($1, $7), $4), $2)} }
 	| type_specifier ID '[' ']' ';'
-		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $2, Val: -1, ElemType: $1.Kind, ElemPointee: arrayElemPtee($1), StructTag: $1.Tag}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType($1, -1), $2)} }
 	| type_specifier '*' ID ';'
 		{ n := &Node{Kind: KindVarDecl, Type: TypePtr, Name: $3}; n.Pointee = $1; $$ = []*Node{n} }
 	| type_specifier '*' ID ',' ptr_id_list ';'
@@ -1511,11 +1509,11 @@ field
 	| type_specifier '*' '*' ID ';'
 		{ n := &Node{Kind: KindVarDecl, Type: TypePtr, Name: $4}; n.Pointee = ptrCType($1); $$ = []*Node{n} }
 	| type_specifier '*' ID '[' const_int_expr ']' ';'
-		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $3, Val: $5, ElemType: TypePtr, ElemPointee: $1}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType(ptrCType($1), $5), $3)} }
 	| type_specifier '*' ID '[' const_int_expr ']' '[' const_int_expr ']' ';'
-		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $3, Val: $5, ElemType: TypePtr, ElemPointee: $1, Dim2: $8}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType(arrayCType(ptrCType($1), $8), $5), $3)} }
 	| STRUCT ID '*' ID '[' const_int_expr ']' ';'
-		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $4, Val: $6, ElemType: TypePtr, ElemPointee: structCType($2)}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType(ptrCType(structCType($2)), $6), $4)} }
 	| CONST type_specifier ID ';'
 		{ $$ = []*Node{ctNode(KindVarDecl, $2, $3)} }
 	| CONST type_specifier '*' ID ';'
@@ -1525,11 +1523,11 @@ field
 	| CONST type_specifier '*' '*' ID ';'
 		{ n := &Node{Kind: KindVarDecl, Type: TypePtr, Name: $5}; n.Pointee = ptrCType($2); $$ = []*Node{n} }
 	| CONST type_specifier '*' ID '[' const_int_expr ']' ';'
-		{ $$ = []*Node{{Kind: KindVarDecl, Type: TypeIntArray, Name: $4, Val: $6, ElemType: TypePtr, ElemPointee: $2}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType(ptrCType($2), $6), $4)} }
 	| CONST type_specifier '*' ID '[' ']' ';'
-		{ $$ = []*Node{{Kind: KindVarDecl, Type: TypeIntArray, Name: $4, Val: -1, ElemType: TypePtr, ElemPointee: $2}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType(ptrCType($2), -1), $4)} }
 	| CONST type_specifier ID '[' const_int_expr ']' ';'
-		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $3, Val: $5, ElemType: $2.Kind, ElemPointee: arrayElemPtee($2), StructTag: $2.Tag}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType($2, $5), $3)} }
 	| type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'
 		{ $$ = []*Node{funcPtrNode(KindVarDecl, $4, $1, $7)} }
 	| type_specifier '*' '(' '*' ID ')' '(' fp_param_types ')' ';'
@@ -1550,7 +1548,7 @@ field
 	| STRUCT ID ID ';'
 		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeStruct, Name: $3, StructTag: $2}} }
 	| STRUCT ID ID '[' const_int_expr ']' ';'
-		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $3, Val: $5, ElemType: TypeStruct, ElemPointee: structCType($2), StructTag: $2}} }
+		{ $$ = []*Node{ctNode(KindVarDecl, arrayCType(structCType($2), $5), $3)} }
 	| UNION ID ID ';'
 		{ $$ = []*Node{&Node{Kind: KindVarDecl, Type: TypeStruct, Name: $3, StructTag: $2}} }
 	| UNION ID '*' ID ';'
@@ -1613,16 +1611,14 @@ field
 		{
 			tag := yylex.(*lexer).nextAnon()
 			sd := &Node{Kind: KindStructDef, Name: tag, Children: $3}
-			f  := &Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $5, Val: $7,
-			            ElemType: TypeStruct, ElemPointee: structCType(tag), StructTag: tag}
+			f  := ctNode(KindVarDecl, arrayCType(structCType(tag), $7), $5)
 			$$ = []*Node{sd, f}
 		}
 	| UNION '{' field_list '}' ID '[' const_int_expr ']' ';'
 		{
 			tag := yylex.(*lexer).nextAnon()
 			sd := &Node{Kind: KindStructDef, Name: tag, Children: $3, IsUnion: true}
-			f  := &Node{Kind: KindVarDecl, Type: TypeIntArray, Name: $5, Val: $7,
-			            ElemType: TypeStruct, ElemPointee: structCType(tag), StructTag: tag}
+			f  := ctNode(KindVarDecl, arrayCType(structCType(tag), $7), $5)
 			$$ = []*Node{sd, f}
 		}
 	| CONST type_specifier '(' '*' ID ')' '(' fp_param_types ')' ';'

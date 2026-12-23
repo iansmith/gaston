@@ -1,0 +1,138 @@
+char *p: fe bad=0
+char p[0]: ef bad=0
+char +=: 31 bad=0
+char --: ff bad=0
+char ++: 01 bad=0
+char bits: 82 bad=0
+char member: fd bad=0
+254 254 1 0
+255
+signed char *p: fe bad=0
+signed char p[0]: ef bad=0
+signed char +=: 31 bad=0
+signed char --: ff bad=0
+signed char ++: 01 bad=0
+signed char bits: 82 bad=0
+signed char member: fd bad=0
+-2 -2 1 1
+-1
+unsigned char *p: fe bad=0
+unsigned char p[0]: ef bad=0
+unsigned char +=: 31 bad=0
+unsigned char --: ff bad=0
+unsigned char ++: 01 bad=0
+unsigned char bits: 82 bad=0
+unsigned char member: fd bad=0
+254 254 1 0
+255
+short *p: fe ff bad=0
+short p[0]: ef cd bad=0
+short +=: 31 01 bad=0
+short --: ff ff bad=0
+short ++: 01 00 bad=0
+short bits: 82 00 bad=0
+short member: fd ff bad=0
+-2 -2 1 1
+-1
+unsigned short *p: fe ff bad=0
+unsigned short p[0]: ef cd bad=0
+unsigned short +=: 31 01 bad=0
+unsigned short --: ff ff bad=0
+unsigned short ++: 01 00 bad=0
+unsigned short bits: 82 00 bad=0
+unsigned short member: fd ff bad=0
+65534 65534 1 0
+65535
+int *p: fe ff ff ff bad=0
+int p[0]: ef cd ab 90 bad=0
+int +=: 31 01 00 00 bad=0
+int --: ff ff ff ff bad=0
+int ++: 01 00 00 00 bad=0
+int bits: 82 00 00 00 bad=0
+int member: fd ff ff ff bad=0
+-2 -2 1 1
+-1
+unsigned *p: fe ff ff ff bad=0
+unsigned p[0]: ef cd ab 90 bad=0
+unsigned +=: 31 01 00 00 bad=0
+unsigned --: ff ff ff ff bad=0
+unsigned ++: 01 00 00 00 bad=0
+unsigned bits: 82 00 00 00 bad=0
+unsigned member: fd ff ff ff bad=0
+4294967294 4294967294 1 0
+4294967295
+long *p: fe ff ff ff ff ff ff ff bad=0
+long p[0]: ef cd ab 90 78 56 34 12 bad=0
+long +=: 31 01 00 00 00 00 00 00 bad=0
+long --: ff ff ff ff ff ff ff ff bad=0
+long ++: 01 00 00 00 00 00 00 00 bad=0
+long bits: 82 00 00 00 00 00 00 00 bad=0
+long member: fd ff ff ff ff ff ff ff bad=0
+-2 -2 1 1
+-1
+unsigned long *p: fe ff ff ff ff ff ff ff bad=0
+unsigned long p[0]: ef cd ab 90 78 56 34 12 bad=0
+unsigned long +=: 31 01 00 00 00 00 00 00 bad=0
+unsigned long --: ff ff ff ff ff ff ff ff bad=0
+unsigned long ++: 01 00 00 00 00 00 00 00 bad=0
+unsigned long bits: 82 00 00 00 00 00 00 00 bad=0
+unsigned long member: fd ff ff ff ff ff ff ff bad=0
+-2 -2 1 0
+-1
+float *p: cd cc 8c 3f bad=0
+float +=: 66 66 06 40 bad=0
+float ++: 66 66 46 40 bad=0
+1 1 24
+double *p: 9a 99 99 99 99 99 f1 3f bad=0
+double +=: cd cc cc cc cc cc 00 40 bad=0
+double ++: cd cc cc cc cc cc 08 40 bad=0
+1 1 24
+copy 1: 01 bad=0
+lit 1: 07 bad=0
+copy 2: 01 02 bad=0
+lit 2: 07 00 bad=0
+copy 3: 01 02 03 bad=0
+lit 3: 07 00 00 bad=0
+copy 4: 01 02 03 04 bad=0
+lit 4: 07 00 00 00 bad=0
+copy 5: 01 02 03 04 05 bad=0
+lit 5: 07 00 00 00 00 bad=0
+copy 6: 01 02 03 04 05 06 bad=0
+lit 6: 07 00 00 00 00 00 bad=0
+copy 7: 01 02 03 04 05 06 07 bad=0
+lit 7: 07 00 00 00 00 00 00 bad=0
+copy 8: 01 02 03 04 05 06 07 08 bad=0
+lit 8: 07 00 00 00 00 00 00 00 bad=0
+copy 9: 01 02 03 04 05 06 07 08 09 bad=0
+lit 9: 07 00 00 00 00 00 00 00 00 bad=0
+copy 11: 01 02 03 04 05 06 07 08 09 0a 0b bad=0
+lit 11: 07 00 00 00 00 00 00 00 00 00 00 bad=0
+copy 12: 01 02 03 04 05 06 07 08 09 0a 0b 0c bad=0
+lit 12: 07 00 00 00 00 00 00 00 00 00 00 00 bad=0
+copy 13: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d bad=0
+lit 13: 07 00 00 00 00 00 00 00 00 00 00 00 00 bad=0
+copy 15: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f bad=0
+lit 15: 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 bad=0
+copy 16: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 bad=0
+lit 16: 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 bad=0
+copy 17: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 bad=0
+lit 17: 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 bad=0
+copy 23: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17 bad=0
+lit 23: 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 bad=0
+copy 24: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17 18 bad=0
+lit 24: 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 bad=0
+copy 31: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f bad=0
+lit 31: 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 bad=0
+copy 33: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f 20 21 bad=0
+lit 33: 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 bad=0
+bool: 01 bad=0
+1 2 3 4.5 5 -6 1
+0 9029 3 1.125 5 125 1
+555555550955555555555555cdab5555
+abcd 55 85 85
+1 77 3
+0 77 3
+-1 -2 0 0 0.1 2 0
+0 1 65535 16 1.875 0.625 127 1
+0 255 0 65535 0
+0

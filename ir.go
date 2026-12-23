@@ -18,8 +18,6 @@ const (
 	IRShl                  // Dst = Src1 << Src2
 	IRShr                  // Dst = Src1 >> Src2 (arithmetic)
 	IRCopy                 // Dst = Src1
-	IRLoad                 // Dst = Src1[Src2]   (array element load)
-	IRStore                // Dst[Src1] = Src2   (array element store)
 	IRGetAddr              // Dst = &Src1        (base address of array)
 	IRLabel                // Extra: label name
 	IRJump                 // goto Extra
@@ -39,14 +37,6 @@ const (
 	IRReturn               // return Src1 (Src1.Kind==AddrNone → void)
 	IREnter                // function entry marker; Extra = name
 	IRStrAddr              // Dst = address of string literal; Extra = label
-	IRDerefLoad            // Dst = *Src1  (load 8 bytes via pointer)
-	IRDerefStore           // *Dst = Src1  (store 8 bytes via pointer)
-	IRFDerefLoad           // Dst = *Src1  (load 8-byte double via pointer; result is FP)
-	IRFDerefStore          // *Dst = Src1  (store 8-byte double via pointer; Src1 is FP)
-	IRDerefCharLoad        // Dst = *(byte*)Src1  (1-byte load via computed pointer; zero-extended)
-	IRDerefCharStore       // *(byte*)Dst = Src1  (1-byte store via computed pointer)
-	IRCharLoad             // Dst = Src1[Src2]  (char* subscript — byte load, no scaling)
-	IRCharStore            // Dst[Src1] = Src2  (char* subscript — byte store, no scaling)
 
 	// Unsigned integer operations (operands treated as unsigned).
 	IRUDiv  // Dst = Src1 / Src2   (unsigned divide)
@@ -87,15 +77,8 @@ const (
 	// Used exclusively by KindAddrOf (&var) in irgen.go.
 	IRAddrOf
 
-	// Variable-length array allocation.
-	// IRVLAAlloc: Dst = alloca(Src1 * 8) — allocate Src1 elements on the stack,
-	// store the base pointer in the frame slot Dst.  The function must use
-	// FP-relative addressing for all static frame slots once any VLA has been
-	// allocated (SP may differ from FP after this point).
-	IRVLAAlloc
-
 	// Integer promotion (C usual arithmetic conversions).
-	// Src2.IVal is the bit width (8 for char, 16 for short).
+	// Src2.IVal is the bit width: 8, 16 or 32.
 	// IRSignExtend: Dst = sign_extend(Src1, Src2.IVal) — signed promotion to 64-bit int
 	// IRZeroExtend: Dst = zero_extend(Src1, Src2.IVal) — unsigned promotion to 64-bit int
 	IRSignExtend
@@ -123,7 +106,7 @@ const (
 
 	// Struct-to-struct copy (struct assignment: x = y).
 	// Dst and Src1 are struct storage (AddrLocal/AddrGlobal) or hold its address.
-	// StructTag names the struct type; exactly its size is copied.
+	// Exactly Src2.IVal bytes are copied.
 	IRStructCopy
 
 	// Bit-manipulation intrinsics — emit inline ARM64 instructions.
@@ -173,7 +156,7 @@ const (
 	IR128FromU64 // Dst (128-bit) = zero_extend(Src1 (uint64)): lo = Src1; hi = 0
 	IR64From128  // Dst (int64/uint64) = Src1_lo  (narrow; hi discarded)
 
-	// alloca() stack allocation — byte-granular (unlike IRVLAAlloc which is word-granular).
+	// Stack allocation for alloca() and variable-length arrays.
 	// Src1 = byte count. Dst = frame slot that receives the allocated pointer.
 	// The function's HasVLA flag is set so FP-relative addressing is used.
 	IRAllocaAlloc
@@ -186,7 +169,7 @@ const (
 	// Overflow-checked arithmetic — __builtin_add_overflow(a, b, *result).
 	// Dst = sum result temp. Src1 = a, Src2 = b.
 	// Extra = name of overflow-flag temp (allocated by irgen, stored here by elfgen).
-	// A subsequent IRDerefStore stores the sum to *ptr.
+	// irgen stores the sum to *ptr.
 	IRAddOverflow
 	IRSubOverflow
 	IRMulOverflow
@@ -259,11 +242,9 @@ type IRGlobal struct {
 	IsStatic    bool   // true for static globals (internal linkage; STB_LOCAL in ELF)
 	IsWeak      bool   // true for __attribute__((weak)) globals
 	SectionName string // non-empty for __attribute__((section("name")))
-	Align       int    // non-zero for _Alignas(N): required alignment in bytes
-	Size       int     // 1 for scalar, N for array[N] or struct (N = numFields)
-	InnerDim   int     // inner dimension for 2D arrays (0 for 1D or non-array)
-	HasInitVal bool
-	InitVal    int    // constant initializer value (only when HasInitVal && !IsArr && InitData==nil)
+	Align       int    // required alignment in bytes
+	Type        TypeKind // declared type: gives the width of loads and stores of a scalar
+	Size        int      // size in bytes
 	InitData   []byte // byte-buffer constant initializer (struct/array init list; nil = zero-filled)
 	InitRelocs []InitReloc // pointer relocations within InitData (string literals, etc.)
 }
@@ -279,17 +260,12 @@ type InitReloc struct {
 // IRLocal describes one local variable in a function (not a parameter).
 type IRLocal struct {
 	Name      string
-	IsArray   bool
-	IsPtr     bool    // true for TypePtr locals
-	IsStruct  bool    // true for TypeStruct locals
-	IsVLA     bool    // true for variable-length array (runtime size; pointer slot in frame)
-	Is128         bool    // true for TypeInt128/TypeUint128 locals (2-slot, 16-byte)
-	IsLongDouble  bool    // true for TypeLongDouble locals (16-byte aligned, 16-byte slot)
-	Pointee   *CType  // non-nil when IsPtr: full pointee type
-	StructTag string  // struct type name (when IsStruct)
-	ArrSize   int      // 1 for scalar, N for int x[N]; for struct: number of fields; 0 for VLA
-	ElemType  TypeKind // element type for arrays (TypeChar → 1 byte, TypeInt → 4 bytes, etc.; 0 → 8 bytes)
-	Align     int      // non-zero for _Alignas(N): required alignment in bytes
+	Type      TypeKind // declared type: gives the width of loads and stores of a scalar
+	StructTag string   // struct type name, when Type is TypeStruct
+	Size      int      // size in bytes
+	Align     int      // required alignment in bytes
+	Inline    bool     // aggregate or 128-bit integer: an operand naming it means its address
+	IsVLA     bool     // the slot holds the address of storage allocated at run time
 }
 
 // IRFunc is the IR for one function.
@@ -313,8 +289,9 @@ type IRFunc struct {
 
 // IRStrLit is one string literal in the rodata section.
 type IRStrLit struct {
-	Label   string // synthetic label (e.g. "str0")
-	Content string // string content (without NUL terminator; NUL is appended at output)
+	Label   string   // synthetic label (e.g. "str0")
+	Content string   // the object's bytes less the last, which is 0 (see scanString)
+	Elem    TypeKind // element type
 }
 
 // IRFConst is one floating-point constant in the literal pool.

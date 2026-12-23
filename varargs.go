@@ -28,20 +28,15 @@ const (
 
 // vaListDef defines the struct behind __builtin_va_list.
 func vaListDef() *StructDef {
-	field := func(name string, off int, t TypeKind) StructField {
-		f := StructField{Name: name, Type: t, ByteOffset: off}
-		if t == TypePtr {
-			f.Pointee = leafCType(TypeVoid)
-		}
-		return f
-	}
-	return &StructDef{Name: vaListTag, Fields: []StructField{
-		field("__stack", vaStack, TypePtr),
-		field("__gr_top", vaGrTop, TypePtr),
-		field("__vr_top", vaVrTop, TypePtr),
-		field("__gr_offs", vaGrOffs, TypeInt),
-		field("__vr_offs", vaVrOffs, TypeInt),
+	ptr := ptrCType(leafCType(TypeVoid))
+	def := &Node{Kind: KindStructDef, Name: vaListTag, Children: []*Node{
+		ctNode(KindVarDecl, ptr, "__stack"),
+		ctNode(KindVarDecl, ptr, "__gr_top"),
+		ctNode(KindVarDecl, ptr, "__vr_top"),
+		ctNode(KindVarDecl, leafCType(TypeInt), "__gr_offs"),
+		ctNode(KindVarDecl, leafCType(TypeInt), "__vr_offs"),
 	}}
+	return buildStructDef(def, nil, nil)
 }
 
 // ── semantic checks ───────────────────────────────────────────────────────────
@@ -95,15 +90,14 @@ func (g *irGen) genVAArg(n *Node) IRAddr {
 		if !isFPType(n.Type) {
 			// ap points at the argument itself: *(T *)ap, ap += 8.
 			p := g.addrOf(ap.Name)
-			result, next := g.newTemp(), g.newTemp()
-			g.emit(Quad{Op: IRDerefLoad, Dst: result, Src1: p})
+			result, next := g.loadMem(p, 0, n.Type), g.newTemp()
 			g.emit(Quad{Op: IRAdd, Dst: next, Src1: p, Src2: IRAddr{Kind: AddrConst, IVal: 8}})
 			g.emit(Quad{Op: IRCopy, Dst: p, Src1: next})
 			return result
 		}
-		return g.emitVAArg(n, g.structPtr(g.rawVAList()))
+		return g.emitVAArg(n, g.aggregatePtr(g.rawVAList()))
 	}
-	return g.emitVAArg(n, g.structPtr(g.genExpr(ap)))
+	return g.emitVAArg(n, g.aggregatePtr(g.genExpr(ap)))
 }
 
 func (g *irGen) emitVAArg(n *Node, list IRAddr) IRAddr {
@@ -125,8 +119,7 @@ func (g *irGen) emitVAArg(n *Node, list IRAddr) IRAddr {
 func (g *irGen) rawVAList() IRAddr {
 	const name = "#va_list"
 	if _, ok := g.locals[name]; !ok {
-		g.fn.Locals = append(g.fn.Locals, IRLocal{Name: name, IsStruct: true, StructTag: vaListTag, ArrSize: 4})
-		g.locals[name] = localInfo{isArray: true, arrSize: 4}
+		g.addLocal(name, structCType(vaListTag), 0)
 	}
 	return IRAddr{Kind: AddrLocal, Name: name}
 }
@@ -136,12 +129,10 @@ func (g *irGen) rawVAList() IRAddr {
 // saveVarargs stores the argument registers that named parameters did not use.
 func (g *elfGen) saveVarargs() {
 	for i := g.fr.named.ngrn; i < 8; i++ {
-		base, imm := g.slot(g.fr.grSave+8*i, 8)
-		g.cb.emit(encSTRuoff(i, base, imm))
+		g.storeMem(TypeLong, i, g.frameBase(), g.fr.grSave+8*i)
 	}
 	for i := g.fr.named.nsrn; i < 8; i++ {
-		base, imm := g.slot(g.fr.vrSave+16*i, 16)
-		g.cb.emit(encSTRQuoff(i, base, imm))
+		g.fpMove(false, 16, i, g.frameBase(), g.fr.vrSave+16*i)
 	}
 }
 
@@ -156,7 +147,7 @@ func (g *elfGen) emitVAStart(q Quad) {
 		{vaGrTop, g.fr.grSave + grSaveBytes},
 		{vaVrTop, g.fr.vrSave + vrSaveBytes},
 	} {
-		g.frameAddr(tmp, p.off)
+		g.addImm(tmp, g.frameBase(), p.off)
 		g.cb.emit(encSTRuoff(tmp, regX9, p.field))
 	}
 	g.cb.emitMOVimm(tmp, int64(-8*(8-named.ngrn)))
@@ -168,7 +159,7 @@ func (g *elfGen) emitVAStart(q Quad) {
 		if named.ngrn == 8 {
 			first = g.fr.frameSize + named.nsaa
 		}
-		g.frameAddr(tmp, first)
+		g.addImm(tmp, g.frameBase(), first)
 		g.store(tmp, q.Dst)
 	}
 }
@@ -234,22 +225,18 @@ func (g *elfGen) emitVAArg(q Quad) {
 
 	switch {
 	case hfa:
-		g.arrayBase(q.Src2, regX10)
+		g.aggregateBase(q.Src2, regX10)
 		g.structRegs(false, t, v, regX10)
 	case q.TypeHint == TypeStruct:
 		if t.byRef {
 			g.cb.emit(encLDRuoff(addr, addr, 0))
 		}
-		g.arrayBase(q.Src2, regX10)
+		g.aggregateBase(q.Src2, regX10)
 		g.copyBlock(regX10, addr, structSize(q.StructTag, g.structDefs))
 	case t.fp:
 		g.fpMove(true, t.elem, v, addr, 0)
 		g.fpFromABI(v, q.TypeHint)
-		if t.elem == 16 {
-			g.fpStoreLD(v, q.Dst)
-		} else {
-			g.fpStore(v, q.Dst)
-		}
+		g.fpStore(v, q.Dst)
 	case t.n == 2:
 		g.cb.emit(encLDRuoff(regX10, addr, 0))
 		g.cb.emit(encLDRuoff(regX12, addr, 8))

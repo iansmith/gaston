@@ -1,0 +1,119 @@
+char: 1 1
+signed char: 1 1
+unsigned char: 1 1
+_Bool: 1 1
+short: 2 2
+unsigned short: 2 2
+int: 4 4
+unsigned: 4 4
+long: 8 8
+unsigned long: 8 8
+long long: 8 8
+float: 4 4
+double: 8 8
+long double: 16 16
+__int128: 16 16
+char *: 8 8
+void *: 8 8
+struct mixed *: 8 8
+int (*)(int): 8 8
+enum color: 4 4
+int[7]: 28 4
+char[7]: 7 1
+char *[7]: 56 8
+short[3][5]: 30 2
+row_t: 12 4
+grid_t: 24 4
+tag_t: 5 1
+withrow: 16 4
+size_t: 8 8
+wchar_t: 4 4
+struct empty_tail: 16 8
+struct mixed: 32 8
+struct f2: 8 4
+struct nest4: 12 4
+struct nest8: 32 8
+struct arrs: 40 8
+struct pk: 15 1
+struct pkin: 20 4
+struct ptrs: 56 8
+struct flex: 4 4
+struct bools: 12 4
+struct i128: 32 16
+struct anon: 32 8
+struct over: 32 16
+struct al: 16 16
+struct al8: 8 8
+struct almax: 16 16
+union un: 8 4
+union un2: 48 8
+struct grid: 36 4
+struct mixed[3]: 96 8
+struct al[3]: 48 16
+struct mixed.b: 2
+struct mixed.c: 4
+struct mixed.d: 8
+struct mixed.e: 12
+struct mixed.f: 16
+struct mixed.g: 24
+struct nest4.q: 8
+struct nest8.t: 8
+struct nest8.d: 24
+struct arrs.b: 4
+struct arrs.c: 12
+struct arrs.d: 24
+struct arrs.e: 32
+struct pk.b: 1
+struct pk.c: 5
+struct pk.d: 7
+struct pkin.p: 1
+struct pkin.b: 16
+struct ptrs.p: 8
+struct ptrs.d: 16
+struct ptrs.f: 24
+struct ptrs.v: 32
+struct flex.tail: 4
+struct bools.b: 1
+struct bools.c: 2
+struct bools.d: 4
+struct bools.e: 8
+struct i128.v: 16
+struct anon.s: 4
+struct anon.i: 8
+struct anon.l: 16
+struct anon.z: 24
+struct over.d: 16
+struct over.e: 17
+struct grid.g: 4
+struct grid.t: 28
+struct grid.last: 34
+withrow.r: 4
+sizeof arr = 96
+sizeof arr[0] = 32
+sizeof *pm = 32
+sizeof pm = 8
+sizeof pm->d = 4
+sizeof arr->e = 1
+sizeof g = 24
+sizeof g[0] = 12
+sizeof g[0][0] = 4
+sizeof s = 6
+sizeof "abc" = 4
+sizeof L"abc" = 16
+sizeof inferred = 28
+sizeof inferred / sizeof inferred[0] = 7
+sizeof fs = 24
+sizeof dbl = 160
+sizeof dbl[1] = 40
+sizeof names = 56
+sizeof *names = 8
+sizeof **names = 1
+sizeof(s[0]) = 1
+sizeof &s[0] = 8
+sizeof 1 = 4
+sizeof 1.0 = 8
+sizeof 'a' = 4
+sizeof((char)1) = 1
+sizeof((long)1) = 8
+sizeof((struct pk *)0)->d = 8
+sizeof((struct grid *)0)->g[1] = 12
