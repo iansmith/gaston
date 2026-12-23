@@ -109,7 +109,7 @@ functional/qsort LINKFAIL
 functional/random PASS
 functional/search_hsearch LINKFAIL
 functional/search_insque PASS
-functional/search_lsearch LINKFAIL
+functional/search_lsearch PASS
 functional/search_tsearch LINKFAIL
 functional/sem_init PASS
 functional/sem_open PASS

@@ -497,7 +497,7 @@ gcc-torture/20040409-2 PASS
 gcc-torture/20040409-2w PASS
 gcc-torture/20040409-3 PASS
 gcc-torture/20040409-3w PASS
-gcc-torture/20040411-1 COMPILE-FAIL
+gcc-torture/20040411-1 PASS
 gcc-torture/20040423-1 COMPILE-FAIL
 gcc-torture/20040520-1 SKIP-FEATURE
 gcc-torture/20040625-1 CRASH
@@ -684,7 +684,7 @@ gcc-torture/20190820-1 LINK-FAIL
 gcc-torture/20190901-1 LINK-FAIL
 gcc-torture/20191023-1 LINK-FAIL
 gcc-torture/20210505-1 PASS
-gcc-torture/20221006-1 COMPILE-FAIL
+gcc-torture/20221006-1 PASS
 gcc-torture/20230630-1 LINK-FAIL
 gcc-torture/20230630-2 SKIP-FEATURE
 gcc-torture/20230630-3 LINK-FAIL
@@ -1271,8 +1271,8 @@ gcc-torture/pr20621-1 PASS
 gcc-torture/pr21173 PASS
 gcc-torture/pr21331 COMPILE-FAIL
 gcc-torture/pr21964-1 CRASH
-gcc-torture/pr22061-1 COMPILE-FAIL
-gcc-torture/pr22061-2 COMPILE-FAIL
+gcc-torture/pr22061-1 CRASH
+gcc-torture/pr22061-2 CRASH
 gcc-torture/pr22061-3 SKIP-FEATURE
 gcc-torture/pr22061-4 SKIP-FEATURE
 gcc-torture/pr22098-1 CRASH
@@ -1988,7 +1988,7 @@ tinycc/158_const_member_assignment SKIP-REF
 tinycc/159_eh_frame_dwarf PASS
 tinycc/15_recursion PASS
 tinycc/160_r_eh_frame SKIP-REF
-tinycc/161_vla COMPILE-FAIL
+tinycc/161_vla PASS
 tinycc/16_nesting PASS
 tinycc/17_enum COMPILE-FAIL
 tinycc/18_include COMPILE-FAIL
