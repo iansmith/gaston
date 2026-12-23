@@ -66,7 +66,7 @@ typedef __builtin_va_list va_list;
 `,
 	"stddef.h": `
 /* gaston built-in <stddef.h> */
-typedef long size_t;
+typedef unsigned long size_t;
 typedef long ptrdiff_t;
 typedef long intptr_t;
 #define NULL 0
@@ -83,7 +83,7 @@ typedef unsigned long uintmax_t;
 typedef long          intptr_t;
 typedef unsigned long uintptr_t;
 typedef long          ssize_t;
-typedef long          size_t;
+typedef unsigned long size_t;
 typedef long          ptrdiff_t;
 typedef unsigned int  uint;
 typedef short         int16_t;
@@ -98,32 +98,34 @@ typedef unsigned char uint8_t;
 #define UINT16_MAX 65535
 #define INT32_MIN  (-2147483647-1)
 #define INT32_MAX  2147483647
-#define UINT32_MAX 4294967295
-#define INT64_MAX  9223372036854775807
-#define INT64_MIN  (-9223372036854775807-1)
-#define UINT64_MAX 18446744073709551615
-#define SIZE_MAX   18446744073709551615
-#define INTPTR_MAX  9223372036854775807
-#define UINTPTR_MAX 18446744073709551615
+#define UINT32_MAX 4294967295U
+#define INT64_MAX  9223372036854775807L
+#define INT64_MIN  (-9223372036854775807L-1)
+#define UINT64_MAX 18446744073709551615UL
+#define SIZE_MAX   18446744073709551615UL
+#define INTPTR_MAX  9223372036854775807L
+#define UINTPTR_MAX 18446744073709551615UL
 `,
 	"limits.h": `
 /* gaston built-in <limits.h> */
 #define CHAR_BIT   8
-#define CHAR_MAX   127
-#define CHAR_MIN   (-128)
+#define SCHAR_MAX  127
+#define SCHAR_MIN  (-128)
+#define CHAR_MAX   255
+#define CHAR_MIN   0
 #define UCHAR_MAX  255
 #define SHRT_MAX   32767
 #define SHRT_MIN   (-32768)
 #define USHRT_MAX  65535
 #define INT_MAX    2147483647
-#define INT_MIN    (-2147483648)
-#define UINT_MAX   4294967295
-#define LONG_MAX   9223372036854775807
-#define LONG_MIN   (-9223372036854775808)
-#define ULONG_MAX  18446744073709551615
-#define LLONG_MAX  9223372036854775807
-#define LLONG_MIN  (-9223372036854775808)
-#define ULLONG_MAX 18446744073709551615
+#define INT_MIN    (-2147483647-1)
+#define UINT_MAX   4294967295U
+#define LONG_MAX   9223372036854775807L
+#define LONG_MIN   (-9223372036854775807L-1)
+#define ULONG_MAX  18446744073709551615UL
+#define LLONG_MAX  9223372036854775807LL
+#define LLONG_MIN  (-9223372036854775807LL-1)
+#define ULLONG_MAX 18446744073709551615ULL
 #define PATH_MAX   4096
 `,
 	"float.h": `
@@ -228,7 +230,7 @@ typedef volatile unsigned short    atomic_ushort;
 typedef volatile int               atomic_bool;
 typedef volatile long              atomic_intptr_t;
 typedef volatile unsigned long     atomic_uintptr_t;
-typedef volatile long              atomic_size_t;
+typedef volatile unsigned long     atomic_size_t;
 typedef volatile long              atomic_ptrdiff_t;
 typedef volatile long              atomic_intmax_t;
 typedef volatile unsigned long     atomic_uintmax_t;
@@ -315,7 +317,7 @@ typedef volatile int atomic_flag;
 /* gaston built-in <string.h> */
 #ifndef _STRING_H
 #define _STRING_H
-typedef long size_t;
+typedef unsigned long size_t;
 void *memcpy(void *dst, const void *src, size_t n);
 void *memmove(void *dst, const void *src, size_t n);
 void *memset(void *s, int c, size_t n);
@@ -343,7 +345,7 @@ size_t strnlen(const char *s, size_t maxlen);
 /* gaston built-in <stdio.h> */
 #ifndef _STDIO_H
 #define _STDIO_H
-typedef long size_t;
+typedef unsigned long size_t;
 typedef struct _IO_FILE FILE;
 extern FILE *stdin;
 extern FILE *stdout;
@@ -371,7 +373,7 @@ size_t fwrite(const void *buf, size_t size, size_t n, FILE *f);
 /* gaston built-in <stdlib.h> */
 #ifndef _STDLIB_H
 #define _STDLIB_H
-typedef long size_t;
+typedef unsigned long size_t;
 void *malloc(size_t size);
 void *calloc(size_t nmemb, size_t size);
 void *realloc(void *ptr, size_t size);
@@ -410,7 +412,7 @@ void  qsort(void *base, size_t nmemb, size_t size,
 #ifndef _UNISTD_H
 #define _UNISTD_H
 typedef long ssize_t;
-typedef long size_t;
+typedef unsigned long size_t;
 typedef int  pid_t;
 typedef unsigned int uid_t;
 typedef unsigned int gid_t;
@@ -636,7 +638,7 @@ size_t strftime(char *s, size_t max, const char *fmt, const struct tm *tm);
 /* gaston built-in <sys/mman.h> */
 #ifndef _SYS_MMAN_H
 #define _SYS_MMAN_H
-typedef long size_t;
+typedef unsigned long size_t;
 typedef long off_t;
 #define PROT_NONE  0x0
 #define PROT_READ  0x1
@@ -803,7 +805,7 @@ int statvfs(const char *path, struct statvfs *buf);
 #ifndef _SYS_TYPES_H
 #define _SYS_TYPES_H
 typedef long ssize_t;
-typedef long size_t;
+typedef unsigned long size_t;
 typedef long off_t;
 typedef int  pid_t;
 typedef unsigned int uid_t;
@@ -1306,13 +1308,13 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
    We also predefine the GCC built-in limit macros that the include_next
    normally supplies (from GCC's compiler-specific limits.h): */
 #define _GCC_LIMITS_H_  1
-/* char limits (AArch64: char is signed by default) */
+/* char limits (AArch64 Linux: plain char is unsigned) */
 #define CHAR_BIT    8
 #define SCHAR_MIN   (-128)
 #define SCHAR_MAX   127
 #define UCHAR_MAX   255
-#define CHAR_MIN    (-128)
-#define CHAR_MAX    127
+#define CHAR_MIN    0
+#define CHAR_MAX    255
 /* short limits */
 #define SHRT_MIN    (-32767-1)
 #define SHRT_MAX    32767
