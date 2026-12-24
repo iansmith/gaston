@@ -381,6 +381,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 		return 0
 	}
 	lval.fval = v
+	l.floatRange(l.src[start:end], v, lval.kind)
 	if imag {
 		return IMAGNUM
 	}

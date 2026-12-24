@@ -1,0 +1,18 @@
+3: floating constant exceeds range of 'double'
+4: floating constant truncated to zero
+6: floating constant exceeds range of 'double'
+6: floating constant truncated to zero
+6: floating constant truncated to zero
+6: floating constant truncated to zero
+7: floating constant exceeds range of 'double'
+8: floating constant exceeds range of 'double'
+9: floating constant exceeds range of 'float'
+9: floating constant truncated to zero
+9: floating constant truncated to zero
+10: floating constant exceeds range of 'double'
+10: floating constant truncated to zero
+10: floating constant exceeds range of 'double'
+10: floating constant exceeds range of 'double'
+10: floating constant exceeds range of 'double'
+10: floating constant truncated to zero
+11: floating constant exceeds range of 'double'
