@@ -51,6 +51,8 @@ type symTable struct {
 	intoBits    int                     // the width of the bit-field that the next checkConversion converts to, or 0
 	overflowed  map[*Node]bool          // the operations on constants that overflow (evalwarn.go)
 	wideShifts  int                     // shifts by the width of the type or more that evalConst has folded (wideShift, constexpr.go)
+	enumTypes   map[string]*CType       // see warnEnumInt (evalwarn.go)
+	oldDef      bool                    // the function being declared is an old-style definition
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	nodiscard   map[string]*nodiscardType // unusedresult.go
@@ -244,6 +246,9 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		if !existing.isConst && !compatible(existing.ct, declared) {
 			return fmt.Errorf("conflicting types for '%s'", n.Name)
 		}
+		if !existing.isConst {
+			st.warnEnumInt(n.Name, existing.ct, declared)
+		}
 		if n.IsStatic && !existing.isStatic {
 			return fmt.Errorf("static declaration of '%s' follows non-static declaration", n.Name)
 		}
@@ -345,6 +350,7 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 			if !compatibleFuncs(existing.typ, sig.typ) {
 				return fmt.Errorf("conflicting types for '%s'", sig.Name)
 			}
+			st.warnEnumInt(sig.Name, &CType{IsFuncType: true, Fn: existing.typ}, &CType{IsFuncType: true, Fn: sig.typ})
 			if existing.NoProto && !sig.NoProto && sig.IsExtern {
 				// The composite type has the prototype.
 				composite := *sig
@@ -538,7 +544,10 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 		sig.ParamPointees = append(sig.ParamPointees, p.Pointee)
 		sig.ParamStructTags = append(sig.ParamStructTags, p.StructTag)
 	}
-	if err := st.declareFunc(sig); err != nil {
+	st.oldDef = n.OldDef
+	err := st.declareFunc(sig)
+	st.oldDef = false
+	if err != nil {
 		*errs = append(*errs, err.Error())
 		return
 	}

@@ -798,7 +798,7 @@ func TestExcessElementsRun(t *testing.T) {
 // checkGccWarnings compiles testdata/<name>.c and requires the warnings that
 // testdata/<name>.warnings has, as warningLines gives them; GASTON_CHECK_GCC=1
 // requires them of gcc too.
-func checkGccWarnings(t *testing.T, name string) {
+func checkGccWarnings(t *testing.T, name string, opts ...string) {
 	t.Helper()
 	data, err := os.ReadFile("testdata/" + name + ".warnings")
 	if err != nil {
@@ -814,7 +814,8 @@ func checkGccWarnings(t *testing.T, name string) {
 		compilers = append(compilers, "gcc")
 	}
 	for _, compiler := range compilers {
-		got := runIn(t, src, compiler, "-c", "-o", filepath.Join(t.TempDir(), "t.o"), name+".c")
+		args := append(append([]string{}, opts...), "-c", "-o", filepath.Join(t.TempDir(), "t.o"), name+".c")
+		got := runIn(t, src, compiler, args...)
 		if got.status != 0 {
 			t.Fatalf("%s: %s", compiler, got.stderr)
 		}

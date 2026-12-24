@@ -232,6 +232,7 @@ func (l *lexer) oldFunctionHead(ds *DeclSpec, d *Declarator) *funcHead {
 	}
 	if o.isOld {
 		l.params = o.names
+		h.node.OldDef = true
 	}
 	o.head = h
 	l.old.cur = o

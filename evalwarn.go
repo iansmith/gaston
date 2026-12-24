@@ -418,7 +418,7 @@ func (st *symTable) gccTypeText(ct *CType, decl string) string {
 		if decl != "" {
 			decl = " " + decl
 		}
-		return "void" + decl
+		return strings.ReplaceAll(strings.Replace("void"+decl, " "+direct, "", 1), direct, "")
 	}
 	quals := ""
 	if ct.Const {
@@ -456,6 +456,9 @@ func (st *symTable) gccTypeText(ct *CType, decl string) string {
 		if ct.Fn != nil {
 			ret = ct.Fn.Ret
 		}
+		if decl == "" {
+			decl = direct
+		}
 		return st.gccTypeText(ret, decl+"("+params+")")
 	case isPtrType(ct.Kind):
 		to := pointeeOf(ct)
@@ -474,6 +477,9 @@ func (st *symTable) gccTypeText(ct *CType, decl string) string {
 			bound = "*"
 		case ct.Len >= 0:
 			bound = strconv.Itoa(ct.Len)
+		}
+		if decl == "" {
+			decl = direct
 		}
 		return st.gccTypeText(ct.Pointee, decl+"["+bound+"]")
 	}
@@ -498,5 +504,71 @@ func (st *symTable) gccTypeText(ct *CType, decl string) string {
 	if decl != "" {
 		name += " " + decl
 	}
-	return name
+	return strings.ReplaceAll(strings.Replace(name, " "+direct, "", 1), direct, "")
+}
+
+// direct marks, while gccTypeText builds a type's text, where the
+// declarator of a function or array type itself begins: GCC has no space in
+// front of it, "int(void)" and "int[3]", and has one in "int (*)(void)".
+const direct = "\x00"
+
+// enumIntMismatch tells whether a and b, which are compatible, differ in
+// that one has an enumerated type where the other has the integer type that
+// the enumeration is compatible with: 0 if they do not, else 1 or 2 for the
+// one of them that has the enumeration where they first differ.
+func enumIntMismatch(a, b *CType) int {
+	switch {
+	case a == nil || b == nil:
+		return 0
+	case a.IsFuncType || b.IsFuncType:
+		f, g := a.Fn, b.Fn
+		if !a.IsFuncType || !b.IsFuncType || f == nil || g == nil {
+			return 0
+		}
+		if which := enumIntMismatch(f.Ret, g.Ret); which != 0 {
+			return which
+		}
+		if f.NoProto || g.NoProto || len(f.Params) != len(g.Params) {
+			return 0
+		}
+		for i := range f.Params {
+			if which := enumIntMismatch(f.Params[i], g.Params[i]); which != 0 {
+				return which
+			}
+		}
+		return 0
+	case isPtrType(a.Kind) && isPtrType(b.Kind):
+		return enumIntMismatch(pointeeOf(a), pointeeOf(b))
+	case a.Kind == TypeIntArray && b.Kind == TypeIntArray:
+		return enumIntMismatch(a.Pointee, b.Pointee)
+	case !isIntegerType(a.Kind) || !isIntegerType(b.Kind) || (a.Enum != "") == (b.Enum != ""):
+		return 0
+	case a.Enum != "":
+		return 1
+	}
+	return 2
+}
+
+// warnEnumInt gives GCC's -Wenum-int-mismatch warning for a declaration of
+// name with the type now, which is compatible with the type was of the
+// declaration before it. GCC compares with the composite type of the
+// earlier declarations, which has the enumeration wherever one of them had
+// it: st.enumTypes keeps the type that stands for it here. It has no
+// warning for an old-style function definition.
+func (st *symTable) warnEnumInt(name string, was, now *CType) {
+	if kept := st.enumTypes[name]; kept != nil {
+		was = kept
+	}
+	which := enumIntMismatch(was, now)
+	if which == 0 || st.oldDef {
+		return
+	}
+	if st.enumTypes == nil {
+		st.enumTypes = make(map[string]*CType)
+	}
+	st.enumTypes[name] = was
+	if which == 2 {
+		st.enumTypes[name] = now
+	}
+	st.warn(fmt.Sprintf("conflicting types for '%s' due to enum/integer mismatch; have '%s'", writtenName(name), st.gccTypeText(now, "")))
 }
