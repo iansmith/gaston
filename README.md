@@ -17,7 +17,7 @@ Download a package from the [releases page](https://github.com/iansmith/gaston/r
 | package | runs on | tested on |
 |---|---|---|
 | `linux-arm64` | arm64 Linux | real arm64 hardware |
-| `linux-x86_64` | AMD64 (x86-64) Linux, as a cross compiler | **an emulator only** (QEMU) |
+| `linux-x86_64` | AMD64 (x86-64) Linux, as a cross compiler | real AMD64 hardware: its output is compared with that on arm64 |
 
 Then unpack it and compile something:
 
@@ -29,7 +29,9 @@ Use `-musl` for Linux programs. [What it does without](#without--musl) is descri
 
 ## What it has been tested on
 
-All the results in this section are from **real hardware on arm64**. On **AMD64 gaston has been run only under an emulator**, never on a real AMD64 machine. There, the compiler was checked by comparing its output with the arm64 compiler's: 4,132 test sources, all of musl, Lua and SQLite came out the same, byte for byte.
+All the results in this section are from **real hardware on arm64**.
+
+On **real AMD64 hardware**, gaston makes the same output, byte for byte: every change is checked by [a workflow](.github/workflows/amd64.yml) that compiles 4,132 test sources, all of musl and 34 of the programs below on both kinds of machine and compares every object, program and message. gaston's own tests run on AMD64 too. The programs that gaston makes are arm64 programs, so an AMD64 machine can run them only in an emulator.
 
 ### Real programs
 
