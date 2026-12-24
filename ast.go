@@ -378,6 +378,7 @@ type Node struct {
 	Infers        bool      // AutoType, declared with auto: see underspec.go
 	Zeroed        bool      // a variable length array with the initializer {}, see vlainit.go
 	Unqual        bool      // the operand of typeof_unqual, see typeofunqual.go
+	Quiet         bool      // a comma operator whose left operand sets a size in the type name of a sizeof: evaluated, but as that operand without GCC's warnings for what is computed (evalwarn.go)
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
 	Cleanup       *Node     // KindVarDecl: the call that __attribute__((cleanup)) asks for when the variable's scope ends; until semcheck a KindVar that names the function (cleanup.go)
 	NamesFunc     bool      // KindVar: the name of a function, not of an object

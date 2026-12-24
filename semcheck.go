@@ -47,6 +47,7 @@ type symTable struct {
 	foldedCall  bool                    // evalConst has computed a call of a library function: see strfold.go
 	constexprs  bool                    // there are constexpr objects (constexpr23.go)
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
+	unevaluated int                     // what is being checked is inside this many operands that are not evaluated (evalwarn.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	nodiscard   map[string]*nodiscardType // unusedresult.go
@@ -1073,6 +1074,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			checkExpr(n.Children[1], st, errs)
 			if !st.nullptrOperands(n.Op, n.Children[0], n.Children[1], errs) {
 				checkOperands(n.Op, n.Children[0], n.Children[1], errs)
+				st.warnDivision(n.Op, n.Children[1])
 				st.complexBinOp(n, errs)
 			}
 		}
@@ -1096,13 +1098,17 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindLogAnd, KindLogOr:
 		checkCond(n.Children[0], st, errs)
-		checkExpr(n.Children[1], st, errs)
+		st.checkArm(n.Children[1], n.Children[0], n.Kind == KindLogAnd, errs)
 		n.Type = TypeInt
 		return TypeInt
 
 	case KindCommaExpr:
 		discarded := st.discarded == n
-		st.checkDiscarded(n, 0, errs)
+		if n.Quiet {
+			st.unevaluatedExpr(n.Children[0], errs)
+		} else {
+			st.checkDiscarded(n, 0, errs)
+		}
 		if discarded {
 			st.checkDiscarded(n, 1, errs)
 		} else {
@@ -1120,9 +1126,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			then.sameBits(n.Children[0])
 			then = n.Children[0]
 		} else {
-			checkExpr(then, st, errs)
+			st.checkArm(then, n.Children[0], true, errs)
 		}
-		checkExpr(els, st, errs)
+		st.checkArm(els, n.Children[0], false, errs)
 		thenType, elseType := then.Type, els.Type
 		thenCT, elseCT := decay(typeOf(then)), decay(typeOf(els))
 		if ct := st.complexTernary(n, errs); ct != nil {
@@ -1179,6 +1185,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return n.Type
 		}
 		checkOperands(n.Op, n.Children[0], n.Children[1], errs)
+		st.warnDivision(n.Op, n.Children[1])
 		if ct := st.complexBinOp(n, errs); ct != nil {
 			return setType(n, ct)
 		}
@@ -1273,7 +1280,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				if child.Kind == KindVar {
 					st.lvalueOnly = child // its size is asked for, not its value
 				}
-				checkExpr(child, st, errs)
+				st.unevaluatedExpr(child, errs)
 				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
 				ct = typeOf(child)
@@ -1320,7 +1327,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if namedObject(child).Kind == KindVar {
 				st.lvalueOnly = child
 			}
-			checkExpr(child, st, errs)
+			st.unevaluatedExpr(child, errs)
 			object = namedObject(child)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
@@ -1376,7 +1383,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeInt
 		}
 		st.lvalueOnly = n.Children[0] // its type is asked for, not its value
-		checkExpr(n.Children[0], st, errs)
+		st.unevaluatedExpr(n.Children[0], errs)
 		st.checkUnevaluated(n.Children[0], errs)
 		matched := st.selectGeneric(n, errs)
 		// The associations that are not selected are expressions all the same.
@@ -1542,7 +1549,8 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		st.keepsArray = true
 		st.unconverted = expr
 	}
-	checkExpr(expr, st, errs)
+	// Not evaluated: for __auto_type this is a copy of the initializer.
+	st.unevaluatedExpr(expr, errs)
 	if n.AutoType {
 		// The type of the initializer's value: arrays and functions as
 		// pointers, without the qualifiers of an lvalue.

@@ -1387,6 +1387,17 @@ func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
 	return e
 }
 
+// sizeofSizes is withSizes for the type name of a sizeof. The bounds are
+// computed, but as a part of that operand: quietly (evalwarn.go).
+func (l *lexer) sizeofSizes(tn *TypeName, e *Node) *Node {
+	n := len(tn.sizes)
+	e = l.withSizes(tn, e)
+	for c := e; n > 0; n, c = n-1, c.Children[1] {
+		c.Quiet = true
+	}
+	return e
+}
+
 // sizedType checks that tn names a type that has a size.
 func (l *lexer) sizedType(tn *TypeName, what string) *TypeName {
 	if tn.CT.Kind == TypeVoid || tn.CT.IsFuncType {

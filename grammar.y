@@ -865,7 +865,7 @@ unary_expr
 	| ANDAND ID           { yylex.(*lexer).gnuC($<pos>1, labelAddress); $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
 	| SIZEOF unary_expr   { yylex.(*lexer).notEvaluated($<ival>1); $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' storage_type_name ')'
-		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizeNode(yylex.(*lexer).plainType($3, "'sizeof'"), KindSizeof)); $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).sizeofSizes($3, yylex.(*lexer).sizeNode(yylex.(*lexer).plainType($3, "'sizeof'"), KindSizeof)); $$.Pos = $<pos>1 }
 	| ALIGNOF unary_expr  { yylex.(*lexer).alignofOperand($<pos>1, $<sval>1, $<ival>1); $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
 	| ALIGNOF '(' storage_type_name ')'
 		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = yylex.(*lexer).sizeNode(yylex.(*lexer).plainType($3, "'_Alignof'"), KindAlignof); $$.Pos = $<pos>1 }

@@ -93,6 +93,7 @@ var warningClasses = []struct{ text, class string }{
 	{"case label value is less than minimum value for type", "switch-outside-range"},
 	{"case label value exceeds maximum value for type", "switch-outside-range"},
 	{"in case label range", "switch-outside-range"},
+	{"division by zero", "div-by-zero"},
 }
 
 func warningClass(msg string) string {
