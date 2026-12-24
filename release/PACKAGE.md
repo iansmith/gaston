@@ -34,4 +34,4 @@ As the compiler of a build system:
 
 More is in the README of the repository, <https://github.com/iansmith/gaston>.
 
-`licenses/` has the licenses of the parts that are not gaston's own: musl, picolibc and newlib, and Go's runtime.
+gaston is under the MIT license, in `LICENSE`. `licenses/` has the licenses of the parts that are not gaston's own: musl, picolibc and newlib, and Go's runtime.

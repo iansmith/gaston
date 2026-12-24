@@ -146,3 +146,7 @@ Stages that do not depend on each other run side by side, up to `-total` jobs at
 | `-refresh` | run nothing: copy the results of the last run over the tracked baselines and print what changed; results of an earlier commit are left alone if a file they depend on differs since, and are named |
 
 The host must be linux/arm64 with Go, gcc and git, and the sources the harnesses use must have been fetched: `third-party/musl/fetch.sh` and `reference.sh`, `third-party/conformance/fetch.sh` and `third-party/programs/fetch.sh`.
+
+## License
+
+gaston is under the [MIT license](LICENSE). The parts of other projects in `third-party/`, and musl, which `fetch.sh` downloads, keep their own licenses.
