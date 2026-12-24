@@ -454,6 +454,9 @@ func (cfg *config) workload(p program, useGaston bool, src, work string, binarie
 			check(os.WriteFile(filepath.Join(work, s.save), o.stdout, 0o644))
 			o.stdout = nil // compared as a file
 		}
+		if s.choice != nil {
+			o.stdout = s.choice.ReplaceAll(o.stdout, []byte("$1"))
+		}
 		r.steps = append(r.steps, o)
 	}
 	for _, name := range p.outputs {
