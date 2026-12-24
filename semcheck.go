@@ -812,6 +812,7 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 			st.leave(outer, errs)
 		}
 		outer := st.enter(c.Pos, errs)
+		st.reportOverflow(from, "case label is not an integer constant expression", errs)
 		from.Pos = c.Pos // GCC tells the place of the label
 		st.warnConversion(&CType{Kind: ctlType.kind, Alt: ctlType.alt}, ctlType.bits, from)
 		st.leave(outer, errs)
@@ -1456,6 +1457,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		resolveTypeof(n, st, errs)
 		if n.Type == TypeVoid {
 			st.checkDiscarded(n, 0, errs)
+		} else if said, werror := len(st.warnings), st.werror; n.Quiet {
+			checkExpr(n.Children[0], st, errs)
+			st.warnings, st.werror = st.warnings[:said], werror
 		} else {
 			checkExpr(n.Children[0], st, errs)
 		}

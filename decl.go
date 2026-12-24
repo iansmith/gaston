@@ -210,8 +210,8 @@ func attrSpecifier(a declAttrs) specifier {
 
 // alignSpecifier is the specifier _Alignas(n).
 func (l *lexer) alignSpecifier(n int) specifier {
-	if l.wide {
-		l.Error("requested alignment is " + wideShiftText) // of the constant just folded
+	if l.lax != "" {
+		l.Error("requested alignment is not an integer constant expression: " + l.lax) // of the constant just folded
 	}
 	if n < 0 || n&(n-1) != 0 {
 		l.Error("requested alignment is not a positive power of 2")
@@ -638,6 +638,13 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			n, isConst := -1, true
 			if dv.bound != nil {
 				if n, isConst = l.tryConstInt(dv.bound); isConst {
+					switch {
+					case !l.overflowed:
+					case l.atFileScope() && ctx != inParam:
+						l.Error(fmt.Sprintf("size of array %s is the result of an operation that overflows", name))
+					case warnOpts.enabled("pedantic"):
+						l.pedantic(constantOverflow)
+					}
 					l.arrayBound(d, n)
 				}
 			}
@@ -737,7 +744,8 @@ const boundVarPrefix = sizeVarPrefix + "bound."
 func (l *lexer) variableArray(elem *CType, bound *Node) (*CType, *Node) {
 	name := fmt.Sprint(sizeVarPrefix, l.sizeVars)
 	l.sizeVars++
-	count := &Node{Kind: KindCast, Op: arraySizeOp, Type: TypeUnsignedLong, Pos: bound.Pos, Children: []*Node{bound}}
+	count := &Node{Kind: KindCast, Op: arraySizeOp, Type: TypeUnsignedLong, Pos: bound.Pos, Children: []*Node{bound},
+		Quiet: l.lax != ""} // tryConstInt has given the warnings of a bound that only GCC folds
 	size := &Node{Kind: KindVarDecl, Type: TypeUnsignedLong, Name: name,
 		Children: []*Node{binNode(bound.Pos, "*", count, ctNode(KindSizeof, elem, ""))}}
 	return &CType{Kind: TypeIntArray, Pointee: elem, Len: -1, SizeVar: name}, size

@@ -13,7 +13,7 @@ import (
 // tryConstInt returns the value of n if it is an integer constant expression.
 func (l *lexer) tryConstInt(n *Node) (int, bool) {
 	v, err := l.foldInt(n)
-	return v, err == "" && !l.wide
+	return v, err == "" && l.lax == ""
 }
 
 // constIntExpr returns the value of n, and reports an error if that is not an
@@ -24,25 +24,37 @@ func (l *lexer) constIntExpr(n *Node) int {
 	switch {
 	case err != "":
 		l.Error("not an integer constant expression: " + err)
-	case l.wide:
-		l.pedantic(wideShiftText)
+	case l.inConstArg: // of an attribute: GCC takes what it folds without a word
+	case l.lax != "":
+		l.pedantic("not an integer constant expression: " + l.lax)
+	case l.overflowed && warnOpts.enabled("pedantic"):
+		l.pedantic(constantOverflow)
 	}
 	return v
 }
 
-// wideShiftText is said, with -pedantic, of an expression that is constant
-// only as GCC folds it: see wideShift.
-const wideShiftText = "not an integer constant expression: a shift by the width of the type or more"
+// The reasons why an expression is constant only as GCC folds it, which it
+// tells with -pedantic: a shift that wideShift folds, and an operation whose
+// result does not fit its type, if a comparison or the like makes another
+// value of that result.
+const (
+	laxShift    = "a shift by the width of the type or more"
+	laxOverflow = "an operation in it overflows"
+)
+
+// constantOverflow is said, with -pedantic, where a constant is needed that is
+// the result of an operation that overflowed.
+const constantOverflow = "overflow in constant expression"
 
 // strictConstInt is constIntExpr where GCC takes a constant expression only:
-// the bound of an array, an alignment.
+// the bound of an array, which tryConstInt has looked at before.
 func (l *lexer) strictConstInt(n *Node) int {
-	v, err := l.foldInt(n)
+	v, err := l.foldAgain(n)
 	switch {
 	case err != "":
 		l.Error("not an integer constant expression: " + err)
-	case l.wide:
-		l.Error(wideShiftText)
+	case l.lax != "":
+		l.Error("not an integer constant expression: " + l.lax)
 	}
 	return v
 }
@@ -50,6 +62,13 @@ func (l *lexer) strictConstInt(n *Node) int {
 // notConstant is what foldInt says of an expression that has a value, but not
 // one that the compiler knows.
 const notConstant = "it depends on a value known only at run time"
+
+// foldAgain is foldInt for an expression whose warnings tryConstInt has given.
+func (l *lexer) foldAgain(n *Node) (int, string) {
+	l.again = true
+	defer func() { l.again = false }()
+	return l.foldInt(n)
+}
 
 // foldInt returns the value of n if it is an integer constant expression,
 // else why it is not one.
@@ -68,7 +87,7 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 	if l.operands.inside() {
 		st.unevaluated--
 	}
-	if err == "" {
+	if err == "" && !l.again {
 		for _, w := range st.warnings[said:] {
 			fmt.Fprintln(os.Stderr, w)
 		}
@@ -77,6 +96,9 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 		}
 	}
 	st.warnings, st.werror, st.pos = st.warnings[:said], werror, pos
+	if err != "" {
+		l.lax = "" // it is not constant for GCC either
+	}
 	return v, err
 }
 
@@ -111,7 +133,7 @@ func (u *unevaluated) token(tok int) {
 func (u *unevaluated) inside() bool { return len(u.open) > 0 || u.closed }
 
 func (l *lexer) foldChecked(n *Node) (int, string) {
-	l.wide = false
+	l.lax, l.overflowed = "", false
 	c := n.clone() // checking rewrites the tree
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
@@ -126,7 +148,13 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 		return 0, "it is a pointer"
 	}
 	v, ok, wide := l.sym.evalStrict(c)
-	l.wide = wide
+	l.overflowed = l.sym.carriesOverflow(c)
+	switch {
+	case wide:
+		l.lax = laxShift
+	case !l.overflowed && l.sym.hasOverflow(c):
+		l.lax = laxOverflow
+	}
 	if ok && v.cplx {
 		return 0, "it is a complex expression"
 	}
@@ -154,10 +182,11 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 const vlaMember = "a variable length array in a structure is a GNU extension that gaston does not support"
 
 // atRunTime reports whether the array bound n is an integer expression that
-// only the running program can evaluate: the bound of a variable length array.
+// only the running program can evaluate, or one that is constant only as GCC
+// folds it: the bound of a variable length array.
 func (l *lexer) atRunTime(n *Node) bool {
-	_, why := l.foldInt(n)
-	return why == notConstant
+	_, why := l.foldAgain(n)
+	return why == notConstant || l.lax != ""
 }
 
 // isVLA reports whether ct is a variable length array, or an array of them.

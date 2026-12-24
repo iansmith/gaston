@@ -969,7 +969,7 @@ func (l *lexer) constArg(from lexPos) int {
 	l.frame, l.frames, l.declEnded = declFrame{}, nil, false
 	l.scope.scopes = slices.Clone(l.scope.scopes)
 	l.scope.afterType, l.scope.tagKeyword, l.scope.membersMay, l.scope.declarator = false, 0, false, false
-	l.constVal = 0
+	l.constVal, l.inConstArg = 0, true
 	yyParse(l)
 	inner := *l
 	outerBlock.undo = block.undo

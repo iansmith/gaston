@@ -378,7 +378,7 @@ type Node struct {
 	Infers        bool      // AutoType, declared with auto: see underspec.go
 	Zeroed        bool      // a variable length array with the initializer {}, see vlainit.go
 	Unqual        bool      // the operand of typeof_unqual, see typeofunqual.go
-	Quiet         bool      // a comma operator whose left operand sets a size in the type name of a sizeof: evaluated, but as that operand without GCC's warnings for what is computed (evalwarn.go)
+	Quiet         bool      // a comma operator whose left operand sets a size in the type name of a sizeof: evaluated, but as that operand without GCC's warnings for what is computed (evalwarn.go); or the bound of a variable length array whose warnings the parser has given
 	ArrayParam    bool      // a parameter that is declared as an array and is a pointer: GCC warns of its sizeof (evalwarn.go)
 	OldDef        bool      // for KindFunDecl: a definition whose declarator has an identifier list or "()"
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
