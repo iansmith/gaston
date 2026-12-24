@@ -140,6 +140,22 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"__typeof__(__typeof__(sv.bf)) x;", "'typeof' applied to a bit-field"},
 		{"__typeof__(+sv.bf) a; __typeof__((0, sv.bf)) b; __typeof__(sv.bf = 1) c; __typeof__(iv ? sv.bf : sv.bf) d; __typeof__(sv.bf++) e; __typeof__(sv.a) g; __typeof__(sv.bf + 0) h;", ""},
 
+		// typeof(expression) in the type of a parameter or of what a function returns
+		{"void g(__typeof__(nonesuch) p);", "undefined variable 'nonesuch'"},
+		{"__typeof__(nonesuch) h(void);", "undefined variable 'nonesuch'"},
+		{"void g(__typeof__(sv.bf) p);", "'typeof' applied to a bit-field"},
+		{"__typeof__(sv.bf) h(void);", "'typeof' applied to a bit-field"},
+		{"__typeof__(f) g(void);", "'g' declared as function returning a function or an array"},
+		{"__typeof__(arr) g(void);", "'g' declared as function returning a function or an array"},
+		{"void g(__typeof__(iv) p); void g(long);", "conflicting types for 'g'"},
+		{"__typeof__(dv) g(void); float g(void);", "conflicting types for 'g'"},
+		{"const __typeof__(iv) *g(void); *g() = 1;", "assignment of read-only location"},
+		{"int (*fp)(__typeof__(sv)); fp(1);", "argument 1: a scalar cannot be converted to a struct or union"},
+		{"void g(__typeof__(iv) p, __typeof__(p) q); void g(int, int); __typeof__(dv) h(void); double h(void); __typeof__(f) *k(void); k()(1);", ""},
+		{"void g(__typeof__(arr) p, __typeof__(f) q); void g(int *, int (*)(int)); int loc; long l(__typeof__(loc) p); _Static_assert(sizeof l(1) == 8, \"\");", ""},
+		{"_Static_assert(sizeof (*(__typeof__(iv) (*)(__typeof__(dv)))0)(1) == 4 && sizeof(__typeof__(dv)(*)(int)) == 8, \"\");", ""},
+		{"struct { __typeof__(iv) (*cb)(__typeof__(dv)); } m; _Static_assert(sizeof m.cb(1) == 4, \"\"); typedef __typeof__(dv) F(__typeof__(iv)); F *fp; _Static_assert(sizeof fp(1) == 8, \"\");", ""},
+
 		// a switch on a 128-bit value
 		{"__int128 w = iv; switch (w) { case 1: case (__int128)1: ; }", "duplicate case value 1"},
 		{"__int128 w = iv; switch (w) { case (__int128)1 << 64: case ((__int128)1 << 65) / 2: ; }", "duplicate case value 18446744073709551616"},
@@ -196,6 +212,42 @@ func TestTypeofMemberLimits(t *testing.T) {
 	} {
 		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); !strings.Contains(got, tt.want) {
 			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
+		}
+	}
+}
+
+// TestTypeofInFunctionTypes: typeof(expression) in the parameters and the
+// return type of function definitions and file-scope declarations. want is the
+// error, "" for valid code; with GASTON_CHECK_GCC set, gcc must agree on which
+// are errors. The last row is the exception, which gcc 13 accepts: the
+// statement expression needs the function it is in while the prototype is
+// parsed.
+func TestTypeofInFunctionTypes(t *testing.T) {
+	rows := []struct{ src, want string }{
+		{"void g(__typeof__(nonesuch) p) { }", "undefined variable 'nonesuch'"},
+		{"void g(int a, __typeof__(a + nonesuch) p) { }", "undefined variable 'nonesuch'"},
+		{"__typeof__(nonesuch) h(void) { }", "undefined variable 'nonesuch'"},
+		{"void g(__typeof__(sv.bf) p) { }", "'typeof' applied to a bit-field"},
+		{"void g(__typeof__(vf()) p) { }", "parameter has type void"},
+		{"extern struct inc inc; void g(__typeof__(inc) p) { }", "parameter 'p' has incomplete type"},
+		{"void g(__typeof__(({ 1; })) p);", "statement expression not allowed at file scope"},
+		{"void g(__typeof__(iv) p) { } void g(long);", "conflicting types for 'g'"},
+		{"const int civ; void g(__typeof__(civ) p) { p = 1; }", "assignment of read-only parameter 'p'"},
+		{"void g(__typeof__(sv) p) { p.nonesuch = 1; }", "struct 's' has no field 'nonesuch'"},
+		{"__typeof__(sv) g(void) { return 1; }", "return value"},
+		{"long g(p) __typeof__(iv) p; { _Static_assert(sizeof p == 4, \"\"); return p; }", ""},
+		{"extern struct inc inc; void g(__typeof__(inc) *p) { } __typeof__(inc) h(void); void k(__typeof__(inc) p);", ""},
+		{"void g(int n, int a[n][n], __typeof__(*a) *b) { _Static_assert(sizeof b == 8, \"\"); } void h(__typeof__(vf()) *p) { }", ""},
+		{"void t(void) { void g(__typeof__(({ 1; })) p); }", "'p': a statement expression in typeof is not supported in the type of a parameter or of a function"},
+	}
+	for i, tt := range rows {
+		src := gnuExtDecls + tt.src + "\n"
+		got := compileError(t, src)
+		if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.src, got, tt.want)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") != "" && i < len(rows)-1 {
+			checkGCCAccepts(t, src, tt.src, tt.want == "")
 		}
 	}
 }

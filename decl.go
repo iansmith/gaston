@@ -329,6 +329,9 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 	if d.Name != "" {
 		name = "'" + d.Name + "'"
 	}
+	if ctx == inParam || slices.ContainsFunc(d.derivs, func(dv derivation) bool { return dv.kind == TypeFuncPtr }) {
+		base = l.typeofNow(base, name)
+	}
 	ct = base
 	for i := len(d.derivs) - 1; i >= 0; i-- {
 		dv := d.derivs[i]
@@ -757,6 +760,33 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		out = append(out, n)
 	}
 	return out
+}
+
+// typeofNow returns base with typeof(expr) replaced by the type of expr, for
+// the declaration of name. The declarations of objects wait for semcheck with
+// that (resolveTypeof); the type of a parameter and the type a function returns
+// are part of a function type, which is built here.
+func (l *lexer) typeofNow(base *CType, name string) *CType {
+	if base.Kind != TypeTypeof {
+		return base
+	}
+	// In "typeof(f) *", typeof(f) is the type of the function f, not of its
+	// address: resolveTypeof gives that for the pointer.
+	n := ctNode(KindCast, ptrCType(base), "")
+	n.TypeofExpr = n.TypeofExpr.clone() // the declarators of one declaration share it
+	var errs []string
+	resolveTypeof(n, l.sym, &errs)
+	for _, e := range errs {
+		if e == stmtExprAtFileScope && !l.atFileScope() {
+			// It needs the function it is in, which is not there yet.
+			e = fmt.Sprintf("%s: a statement expression in typeof is not supported in the type of a parameter or of a function", name)
+		}
+		l.Error(e)
+	}
+	if len(errs) > 0 {
+		return qualified(leafCType(TypeInt), base.quals()) // reported: an int in its place
+	}
+	return typeOf(n).Pointee
 }
 
 // memberTypeof replaces typeof(expr) in the type of member n by the type of
