@@ -52,7 +52,7 @@ inputs are in `workloads/`. The sources are never edited.
 | miniz 3.0.2 | its six examples: zlib streams in memory and from files, the low-level API, a ZIP archive, a PNG |
 | Oniguruma 6.9.9 | the eight test programs of its `make check` (UTF-8, EUC-JP, UTF-16, syntaxes, options, the POSIX API, regex sets, backward search) and its 15 samples; `config.h` is ours |
 | sbase 0.1 | 96 Unix utilities, one binary each (all but `getconf`), in a session of 139 steps: text tools (`sed`, `grep`, `sort`, `join`, `ed`, `tr`, ...), sums, `od`, `uuencode`, `tar`, `find`, `xargs`, and work on a directory tree |
-| LibTomMath 1.3.0 | 39 of its 42 unit tests (the other three take 29 of its 30 seconds; `ltm-32bit-iec559` also runs one of them, `mp_montgomery_reduce`); `time()`, the seed, is ours |
+| LibTomMath 1.3.0 | 39 of its 42 unit tests (the other three take 29 of its 30 seconds; `ltm-iec559` and `ltm-32bit-iec559` also run one of them, `mp_montgomery_reduce`); `time()`, the seed, is ours |
 | oksh 7.5 | the OpenBSD Korn shell on `oksh-run.sh`: expansion, arithmetic, functions, arrays, here documents, pipes, subshells, redirection, traps, signals and jobs, with itself as the only other program; `pconfig.h` is ours |
 | pdpmake 2.0.3 | a POSIX make on three makefiles of ours, 20 runs: the macro assignments and substitutions, inference rules, out-of-date decisions on files with fixed times, `::` rules, includes, conditionals, a recursive call, `-n -q -s -k -i -e`, and errors; commands run under the machine's `/bin/sh` |
 | byacc 20240109 | Berkeley Yacc on the 68 grammars of its test suite (36 are errors it must report), with `-g -r -t -l -P -i -s -p -o -H`; and four of the parsers the package ships as yacc wrote them, on a calculation |
@@ -68,8 +68,9 @@ construct, so that the rest of it is still checked:
 | `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
-| `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))` (reduction 13) |
-| `ltm-32bit-iec559` | `-DMP_32BIT -D__STDC_IEC_559__=1`: `ltm-32bit` runs one test fewer than under gcc, which predefines `__GCC_IEC_559` (reduction 14) |
+| `ltm-iec559` | `-D__STDC_IEC_559__=1`: `ltm` runs one test fewer than under gcc, which predefines `__GCC_IEC_559` (reduction 14) |
+| `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
+| `ltm-32bit-iec559` | `-DMP_32BIT -D__STDC_IEC_559__=1`: `ltm-32bit` with the macro, as `ltm-iec559` |
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 | `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run (reduction 16) |
@@ -94,8 +95,9 @@ readelf (the tests of zstd), and does not need makeinfo.
 ## What the failures are (master after PR #107)
 
 Every entry that avoids a construct passes, except `ltm-32bit` (it stops on
-reduction 14, and `ltm-32bit-iec559` passes), as do zstd, libpng, expat, PCRE2,
-BearSSL, libyaml and QuickJS. One entry gives wrong output: `ltm-32bit`.
+reduction 14, as `ltm` does, and `ltm-iec559` and `ltm-32bit-iec559` pass), as
+do zstd, libpng, expat, PCRE2, BearSSL, libyaml and QuickJS. Two entries give
+wrong output, `ltm` and `ltm-32bit`: each runs one test fewer than under gcc.
 
 Each failure is the first one the program meets, reduced to a file in
 `reductions/`; the file's first comment says what gcc prints and what gaston
@@ -116,8 +118,8 @@ ordinary C each one stops:
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 | 11 | `universal-character-name.c` | `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported" | onig |
 | 12 | `known-condition.c` | fixed on this branch (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
-| 13 | `mode-attribute.c` | `__attribute__((mode(TI)))` and the other integer modes: an error since batch 29 (before: ignored, and the 128-bit product silently had 64 bits) | ltm |
-| 14 | `iec-559-macros.c` | `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined, and `<stdc-predef.h>` is not included first | ltm-32bit: the program leaves a test out |
+| 13 | `mode-attribute.c` | fixed by PR #108 (it was: `__attribute__((mode(TI)))` and the other integer modes are an error; before batch 29 they were ignored, and the 128-bit product silently had 64 bits) | ltm, which compiles now and stops on 14 |
+| 14 | `iec-559-macros.c` | `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined, and `<stdc-predef.h>` is not included first | ltm and ltm-32bit: the program leaves a test out |
 | 15 | `movw-relocation.s` | fixed on this branch (it was: the linker refuses `R_AARCH64_MOVW_UABS_*`, an absolute address in the immediates of MOVZ and MOVK); an object for the assembler, since neither gcc nor gaston writes that from C | tcc-self: every object TinyCC writes |
 | 16 | `long-double-size.c` | `long double` has 8 bytes under `-mlong-double-64`, which the harness passes because the musl that gaston builds is built with it; gcc's has 16 | tcc-self: a tcc built that way refuses every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it cannot compile itself |
 

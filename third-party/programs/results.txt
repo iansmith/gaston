@@ -9,9 +9,10 @@ expat PASS
 jpeg PASS
 libpng PASS
 libyaml PASS
-ltm COMPILE-FAIL
+ltm WRONG-OUTPUT
 ltm-32bit WRONG-OUTPUT
 ltm-32bit-iec559 PASS
+ltm-iec559 PASS
 lua PASS
 lua-switch PASS
 lz4 PASS

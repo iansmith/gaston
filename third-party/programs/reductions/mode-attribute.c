@@ -1,7 +1,8 @@
-/* gcc prints "1 2 4 8 16 8 fffffffffffffffe0000000000000001"; gaston:
-   "attribute 'mode' is not supported, and the program means something else
-   without it" for each of the six typedefs (before batch 29 the attribute was
-   ignored, and the product below lost its upper half without a word). The
+/* gcc prints "1 2 4 8 16 8 fffffffffffffffe0000000000000001", and so does
+   gaston since PR #108. It was: "attribute 'mode' is not supported, and the
+   program means something else without it" for each of the six typedefs
+   (before batch 29 the attribute was ignored, and the product below lost its
+   upper half without a word). The
    modes are the integer widths: QI, HI, SI, DI, TI are 1, 2, 4, 8 and 16
    bytes, word and pointer are 8. Libraries that want a 128-bit product
    without naming __int128 write the TI form. */
