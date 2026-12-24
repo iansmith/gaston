@@ -125,6 +125,9 @@ fetch pdpmake-2.0.3 pdpmake-2.0.3.tar.gz \
 fetch byacc-20240109 byacc-20240109.tgz \
 	f2897779017189f1a94757705ef6f6e15dc9208ef079eea7f28abec577e08446 \
 	https://invisible-mirror.net/archives/byacc/byacc-20240109.tgz
+fetch dash-0.5.12 dash-0.5.12.tar.gz \
+	6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a \
+	http://gondor.apana.org.au/~herbert/dash/files/dash-0.5.12.tar.gz
 # The packages of cmd/buildsys that progtest does not compile. The checksums are
 # of tarballs whose GNU signatures verified against gnu-keyring.gpg.
 fetch sed-4.9 sed-4.9.tar.xz \
