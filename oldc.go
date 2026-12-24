@@ -144,6 +144,9 @@ type oldState struct {
 	longAt   srcPos // where the last "long" is, see longlong90.go
 	noDecl   int    // for how many tokens the ";" at noDeclAt is still the one that attributeOnly reported: 2, 1, 0
 	noDeclAt srcPos
+
+	code     []bool // by depth of block: its last item is a statement, see c90.go
+	forNoted bool   // the note after the first for declaration of C90 is given
 }
 
 // oldFunction is a function definition between its declarator and its body.
