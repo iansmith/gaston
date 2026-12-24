@@ -30,6 +30,7 @@ type DeclSpec struct {
 	enumDef   []*Node // the constants of the enum defined here
 	isTagged  bool    // named is a struct, union or enum specifier
 	isAnon    bool    // named is a struct or union defined here without a tag
+	tagDef    bool    // named is a struct, union or enum defined here
 	isAuto    bool    // __auto_type: the type is that of the initializer
 }
 
@@ -59,6 +60,7 @@ func (a *declAttrs) add(b declAttrs) {
 type structSpec struct {
 	typ    *CType
 	isAnon bool
+	isDef  bool      // a struct or union defined here
 	attrs  declAttrs // written after a tag that is only referred to
 	enum   []*Node   // the constants of an enum defined here
 }
@@ -117,6 +119,7 @@ func (l *lexer) autoType(g *declGroup, d *Declarator) *CType {
 func (s *structSpec) specifier() specifier {
 	return func(ds *DeclSpec) {
 		ds.named, ds.isTagged, ds.isAnon, ds.enumDef = s.typ, true, s.isAnon, s.enum
+		ds.tagDef = s.isDef || s.enum != nil
 		ds.nNamed++
 		ds.attrs.add(s.attrs)
 	}
@@ -823,12 +826,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 // what its specifiers define.
 func (l *lexer) emptyDecl(ds *DeclSpec) {
 	l.noAutoType(ds)
-	switch {
-	case ds.noreturn:
-		l.Error("'_Noreturn' in empty declaration")
-	case !ds.isTagged:
-		l.Error("declaration declares nothing")
-	}
+	l.emptyDeclaration(ds)
 }
 
 // members builds the nodes of one member declaration.
@@ -840,7 +838,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	if decls == nil {
 		if !ds.isAnon {
 			// "struct tag { ... };" only declares the tag.
-			l.emptyDecl(ds)
+			l.emptyMember()
 			return nil
 		}
 		decls = []*Declarator{{}} // its members belong to the enclosing type
@@ -963,7 +961,7 @@ func (l *lexer) bitWidth(d *Declarator, ct *CType) int {
 // defineStruct handles the definition of a struct or union. An empty tag
 // stands for an anonymous one.
 func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members []*Node) *structSpec {
-	spec := &structSpec{isAnon: tag == ""}
+	spec := &structSpec{isAnon: tag == "", isDef: true}
 	if tag == "" {
 		tag = l.nextAnon()
 	} else if l.sym.structDefs[tag] != nil {

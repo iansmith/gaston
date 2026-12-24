@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -40,8 +41,16 @@ func (l *lexer) removedInC99(msg string) {
 func (l *lexer) implicitInt() {
 	what := " in declaration"
 	switch l.prevTok {
-	case ID:
-		what += fmt.Sprintf(" of '%s'", l.lastWord())
+	case ';':
+		return // no declarator: emptyDeclaration reports it
+	case ID, '*', '(':
+		if l.definitionFollows() {
+			l.removedInC99("return type defaults to 'int'")
+			return
+		}
+		if l.prevTok == ID {
+			what += fmt.Sprintf(" of '%s'", l.lastWord())
+		}
 	case ')', ',':
 		what = " in type name"
 	}
@@ -55,6 +64,55 @@ func (l *lexer) lastWord() string {
 		start--
 	}
 	return l.src[start:l.pos]
+}
+
+// definitionFollows reports whether the declarator being read is that of a
+// function definition: it comes before a body, or before the declarations of
+// the parameters of an old-style definition. The parser cannot tell yet, and
+// gcc's words for the missing type differ. The lexer is past the first token
+// of the declarator.
+func (l *lexer) definitionFollows() bool {
+	depth := 0
+	if l.prevTok == '(' {
+		depth = 1
+	}
+	// complete: the declarator ended with a parameter list or an array size.
+	complete := false
+	for i := l.pos; i < len(l.src); {
+		switch c := l.src[i]; {
+		case c == '#' && l.src[i-1] == '\n': // a line marker of the preprocessor
+			i += strings.IndexByte(l.src[i:]+"\n", '\n')
+		case c == ' ' || c == '\t' || c == '\n':
+			i++
+		case c == '(' || c == '[':
+			depth++
+			i++
+		case c == ')' || c == ']':
+			if depth--; depth < 0 {
+				return false
+			}
+			complete = depth == 0
+			i++
+		case depth > 0:
+			i++
+		case c == '*':
+			complete = false
+			i++
+		case isLetter(c):
+			end := i
+			for end < len(l.src) && (isLetter(l.src[end]) || isDigit(l.src[end])) {
+				end++
+			}
+			if word := l.src[i:end]; complete {
+				// A declaration can go on with an attribute or an assembler name.
+				return !strings.HasPrefix(word, "__attribute") && !strings.HasPrefix(word, "__asm") && word != "asm"
+			}
+			i = end // a qualifier, or the name
+		default:
+			return c == '{' && complete
+		}
+	}
+	return false
 }
 
 // noSpecifiers returns the specifiers of the declaration of d, which has none:
@@ -450,3 +508,71 @@ func (l *lexer) charConstant(lval *yySymType) int {
 	}
 	return CHAR_LIT
 }
+
+// ── declarations that declare nothing ────────────────────────────────────────
+
+// emptyDeclaration reports a declaration without declarators as gcc does. One
+// that declares or defines a tag has its use, "struct s;"; in any other the
+// type is useless, which gcc makes a warning and -pedantic-errors an error,
+// and so is a storage class or a qualifier, of which gcc only warns.
+func (l *lexer) emptyDeclaration(ds *DeclSpec) {
+	// said is 1 after an error or what -pedantic-errors makes one, 2 after a warning.
+	said := 0
+	typed := ds.named != nil || len(ds.keywords) > 0
+	storage, qualified := ds.nStorage > 0, ds.quals != 0
+	pedwarn := func(msg string) {
+		l.pedantic(msg)
+		said = 1
+	}
+	switch {
+	case !typed: // int by default
+	case !ds.isTagged:
+		pedwarn("useless type name in empty declaration")
+	case ds.isAnon:
+		pedwarn("unnamed struct/union that defines no instances")
+	case ds.tagDef || !l.tagKnown(ds.named):
+		// It defines the tag, or declares it.
+	case storage:
+		pedwarn("empty declaration with storage class specifier does not redeclare tag")
+	case qualified:
+		pedwarn("empty declaration with type qualifier does not redeclare tag")
+	case ds.named.Kind != TypeStruct:
+		l.pedantic("empty declaration of 'enum' type does not redeclare tag")
+	}
+	if ds.IsInline {
+		l.Error("'inline' in empty declaration")
+		said = 1
+	}
+	if ds.noreturn {
+		l.Error("'_Noreturn' in empty declaration")
+		said = 1
+	}
+	if ds.automatic != "" && l.function == "" {
+		l.Error(fmt.Sprintf("'%s' in file-scope empty declaration", ds.automatic))
+		said = 1
+	}
+	if said == 0 && storage {
+		l.warn("useless storage class specifier in empty declaration")
+		said = 2
+	}
+	if said == 0 && qualified {
+		l.warn("useless type qualifier in empty declaration")
+		said = 2
+	}
+	if said != 1 && !ds.isTagged {
+		l.pedantic("empty declaration")
+	}
+}
+
+// tagKnown reports whether the tag of a struct, union or enum type was defined
+// before. One that was only declared, "struct s;", is not found here.
+func (l *lexer) tagKnown(ct *CType) bool {
+	if ct.Kind == TypeStruct {
+		return l.sym.structDefs[ct.Tag] != nil
+	}
+	return ct.Kind != TypeVoid // see enumRef
+}
+
+// emptyMember reports a member declaration without declarators that is no
+// anonymous struct or union: "struct s { int; };".
+func (l *lexer) emptyMember() { l.pedantic("declaration does not declare anything") }

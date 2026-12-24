@@ -37,6 +37,7 @@ var warningClasses = []struct{ text, class string }{
 	{"'return' with a value", "return-type"},
 	{"ISO C forbids 'return' with expression", "pedantic"},
 	{"obsolete use of designated initializer", "pedantic"},
+	{"empty declaration of 'enum' type", "pedantic"},
 	{"promoted argument", "pedantic"},
 	{"trigraph ??", "trigraphs"},
 	{"multi-character character constant", "multichar"},

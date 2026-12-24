@@ -35,6 +35,7 @@ var oldCPrograms = []string{
 	"assertion",
 	"trigraph",
 	"multichar",
+	"empty_decl",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
@@ -353,7 +354,7 @@ func TestImplicitInt(t *testing.T) {
 		{"static x, *y, z[2];", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
 		{"static f(), g();", "ww.E.", "type defaults to 'int' in declaration of 'f'"},
 		{"extern f(); static g() { return f(); } inline h() { return 1; }", "ww.E.", "type defaults to 'int'"},
-		{"static inline f(void) { return 0; }", "ww.E.", "type defaults to 'int' in declaration of 'f'"},
+		{"static inline f(void) { return 0; }", "ww.E.", "return type defaults to 'int'"},
 		{"typedef T; typedef *P; T v; P q;", "ww.E.", "type defaults to 'int' in declaration of 'T'"},
 		{"void g(void) { register i; i = 0; }", "ww.E.", "type defaults to 'int' in declaration of 'i'"},
 		{"void g(void) { auto i; i = 0; }", "ww.E.", "type defaults to 'int' in declaration of 'i'"},
@@ -432,7 +433,7 @@ func TestReturnForms(t *testing.T) {
 		{`int f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
 		{`int f(int x) { if (x) return; return 1; }`, "ww.E.", "'return' with no value, in function returning non-void"},
 		{`f() { return; }`, "ww.E.", "return type defaults to 'int'"},
-		{`static f(x) { if (x) return; return 1; }`, "ww.E.", "type defaults to 'int' in declaration of 'f'"},
+		{`static f(x) { if (x) return; return 1; }`, "ww.E.", "return type defaults to 'int'"},
 		{`main() { return; }`, "ww.E.", "return type defaults to 'int'"},
 		{`char *f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
 		{`double f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
@@ -544,5 +545,63 @@ func TestMultiCharConstants(t *testing.T) {
 		// what is no constant
 		{"int a = '';", "EEEEE", "empty character constant"},
 		{"#if ''\n#endif\nint x;", "EEEEE", "empty character constant"},
+	})
+}
+
+// TestEmptyDeclarations: a declaration without declarators that declares no
+// tag either. To gcc 13 a useless type is a warning, and an error with
+// -pedantic-errors; a useless storage class or qualifier is only a warning.
+func TestEmptyDeclarations(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{"int;", "wwwEE", "useless type name in empty declaration"},
+		{"typedef int T; T;", "wwwEE", "useless type name in empty declaration"},
+		{"long;\nunsigned;", "wwwEE", "useless type name in empty declaration"},
+		{"static int;", "wwwEE", "useless type name in empty declaration"},
+		{"const int;", "wwwEE", "useless type name in empty declaration"},
+		{"typedef struct s { int a; } S; S;", "wwwEE", "useless type name in empty declaration"},
+		{"void f(void) { int; }", "wwwEE", "useless type name in empty declaration"},
+		{"const;", "wwwEE", "useless type qualifier in empty declaration"},
+		{"static;", "wwwEE", "useless storage class specifier in empty declaration"},
+		{"inline;", "EEEEE", "'inline' in empty declaration"},
+		{"_Noreturn;", "EEEEE", "'_Noreturn' in empty declaration"},
+		// with a tag
+		{"struct s; struct s { int a; }; struct s; union u; enum { A }; enum e { B };", ".....", ""},
+		{"struct { int a; };", "wwwEE", "unnamed struct/union that defines no instances"},
+		{"union { int a; };", "wwwEE", "unnamed struct/union that defines no instances"},
+		{"static struct s { int a; };", "wwwww", "useless storage class specifier in empty declaration"},
+		{"typedef struct s { int a; };", "wwwww", "useless storage class specifier in empty declaration"},
+		{"const struct s { int a; };", "wwwww", "useless type qualifier in empty declaration"},
+		{"static struct s;", "wwwww", "useless storage class specifier in empty declaration"},
+		{"struct s { int a; }; static struct s;", "wwwEE", "empty declaration with storage class specifier does not redeclare tag"},
+		{"struct s { int a; }; const struct s;", "wwwEE", "empty declaration with type qualifier does not redeclare tag"},
+		{"enum e { A }; enum e;", "...EE", "empty declaration of 'enum' type does not redeclare tag"},
+		{"register struct s { int a; };", "EEEEE", "'register' in file-scope empty declaration"},
+		{"void f(void) { register struct s { int a; }; }", "wwwww", "useless storage class specifier in empty declaration"},
+		// as a member; it is no member, as the size shows
+		{"struct s { int a; int; };", "wwwEE", "declaration does not declare anything"},
+		{"struct s { int a; const int; };", "wwwEE", "declaration does not declare anything"},
+		{"struct s { int a; }; struct t { struct s; int d; };\ntypedef char c[sizeof(struct t) == sizeof(int) ? 1 : -1];", "wwwEE", "declaration does not declare anything"},
+		{"struct s { struct t { int a; }; int b; };\ntypedef char c[sizeof(struct s) == sizeof(int) ? 1 : -1];", "wwwEE", "declaration does not declare anything"},
+		{"typedef int T; struct s { int a; T; };", "wwwEE", "declaration does not declare anything"},
+	})
+}
+
+// TestReturnTypeDefaults: in a function definition the missing type is the
+// return type's, to gcc 13, whatever comes before the declarator; in a
+// declaration it is the type of what is declared.
+func TestReturnTypeDefaults(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{"static f() { return 0; }\nint g(void) { return f(); }", "ww.E.", "return type defaults to 'int'"},
+		{"static f(a) int a; { return a; }\nint g(void) { return f(1); }", "ww.E.", "return type defaults to 'int'"},
+		{"const f(void) { return 0; }", "ww.E.", "return type defaults to 'int'"},
+		{"static *f(void) { return 0; }\nint g(void) { return f() == 0; }", "ww.E.", "return type defaults to 'int'"},
+		{"static * const f(a) int a; { return 0; }\nint g(void) { return f(1) == 0; }", "ww.E.", "return type defaults to 'int'"},
+		{"static (*f(void))(void) { return 0; }\nint g(void) { return f() == 0; }", "ww.E.", "return type defaults to 'int'"},
+		{"static\nf(void)\n{ return 0; }\nint g(void) { return f(); }", "ww.E.", "return type defaults to 'int'"},
+		{"static f();\nint g(void) { return f(); }\nstatic int f() { return 1; }", "ww.E.", "type defaults to 'int' in declaration of 'f'"},
+		{"extern f() __attribute__((unused));", "ww.E.", "type defaults to 'int' in declaration of 'f'"},
+		{"extern f(), g();", "ww.E.", "type defaults to 'int' in declaration of 'f'"},
+		{"static x[2] = { 1, 2 };\nint g(void) { return x[0]; }", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
+		{"static (*p)(void);\nint g(void) { return p == 0; }", "ww.E.", "type defaults to 'int' in declaration"},
 	})
 }
