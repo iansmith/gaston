@@ -137,7 +137,7 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #118 (2026-12-24): gaston builds all 1338 in-scope musl files
+State on `master` after PR #119 (2026-12-24): gaston builds all 1338 in-scope musl files
 (1308 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
 unexplained symbol difference from the gcc-built reference (1872 symbols the same,
 65 different as intended), and **all 399 target libc-test tests pass in pure
@@ -154,7 +154,7 @@ measures on the same commit:
 | Real programs | `go run ./cmd/progtest` | 41 of 45 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC and 80 of its test programs compiled by it, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests, jq on its own test files, LibTomCrypt's tests, Mbed TLS's self-tests and TLS connections among them); `brotli`, `xxhash` and `mbedtls` use inline asm, and each passes with a second entry that avoids it; `tcc-self` fails because of the 8-byte `long double` |
 | Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (3,490 passing steps and tests in all; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure without its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 does not compile as shipped (inline asm in `longlong.h`) and with `-DUSE_LONGLONG_H=0` runs its whole `make check` as with musl-gcc but for `stdbuf`, which needs a shared library. Each package's configure answers are compared with the reference's against a second baseline (66 differences, each with its cause). curl 8.24.0 does not compile as shipped (`__asm__ volatile("yield")`) and passes its 79 unit tests with a second entry that configures without `<stdatomic.h>`. Their `config.h` differ from musl-gcc's in three explained ways |
 | What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 69 implemented, 89 ignored with the reason it is harmless, 16 rejected (none in use), 0 wrong |
-| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 2,995 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
+| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 3,161 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
 
 The hybrid differences from pure mode are all explained in
 `third-party/musl/gaston/causes-gcc-*.txt` (`long double` width across the library
@@ -244,6 +244,10 @@ Open defects with an owner:
   variable length array as a member of a structure (11 files of the
   compile-only corpus; the cost is that of the VLA support again, and clang
   refuses it too), a bit-field of a 128-bit type.
+- In the default runtime the system calls that the linker supplies (`read`,
+  `lseek`, `close` and others) return the kernel's `-errno` on failure and leave
+  `errno` alone, so `ftell` on a pipe returns -29; `open` is right. Found by the
+  driver lane, which is fixing it.
 - Inline asm stops five packages as shipped: brotli, xxHash, Mbed TLS, curl (`yield`) and
   coreutils (`longlong.h`). Each has a second entry that avoids it. A template
   is an error by decision (no assembler); a fixed table of single instructions
@@ -316,7 +320,7 @@ themselves (the host is shared), the orchestrator does at merge.
 |--------|---------|-------|
 | `musl/m2-gnu-ext` | In progress: `transparent_union`. Then enumerators above `LONG_MAX`, `_Alignof` of a function, `_FloatN` | in progress |
 | `musl/m2-old-c` | Next: the universal-character-name follow-ups, "declared inside parameter list", the C23 keywords | in progress |
-| `musl/m8-driver-6` | Ready for the next merge: faults of picolibc's own source in the default runtime (`fgets` lost a last line without a newline; `getopt`, `getopt_long`, `fmemopen`, `uselocale`, `ftell` after `ungetc`). Next: `fgetpos`, `fsetpos`, `getline`, `getdelim`, `fgetws` | in progress |
+| `musl/m8-driver-7` | The functions of picolibc's own source that were wrong are fixed (PR #119). In progress: the system calls of the default runtime return `-errno` and do not set `errno` (all but `open`) | in progress |
 | `musl/m8-constraints-3` | Written, in their runs: gcc's default warnings that gaston lacks (division by zero, shift counts, constant overflow, `sizeof` of an array parameter). Then `enum e *` from `int *` as an error | in progress |
 | `musl/m8-programs-3` | OpenSSL is in (PR #117). Next: CPython 3.12 | in progress |
 | `musl/m8-residue` | Written, to be rebased on PR #116: `[[gnu::…]]` and standard `[[…]]` attributes through the attribute machinery, held by a matrix of 3,360 places and attributes against gcc 13 (it found three silent wrong symbols and one wrong layout in the old spelling too). In progress: the places where gaston refuses `__attribute__` and gcc ignores it (138 cells); then a discarded expression that keeps its symbol references, the two `noreturn` warnings | in progress |
@@ -372,6 +376,7 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-24 | M2, M8 | The largest batch of the run, 47 lane commits. A weak function is called through its symbol (a strong definition elsewhere was ignored); the relocatable link, so that BusyBox is built by gaston alone; git 2.45.2 in `cmd/buildsys`. `__has_builtin` and the attribute operators answer what gaston has, and the default archive shrinks by a quarter; packed enums; `__builtin_stack_save`, `__builtin_clear_padding` and three more. Block-scope `extern` visible only in its block; enums incomplete in front of their definition; typedef names against objects and other types. Binary constants, `#pragma weak`/`redefine_extname`/`message`/`GCC poison`/`system_header`, constants as whole preprocessing numbers, `-Wmain`, no `-pedantic-errors` error in a system header. gcc's compile-only torture tests as a third corpus (1,779 of 1,927); csmith option profiles; gcc's `-f`, `-m` and `-W` options audited. Found at the merge: two lanes' changes that together refused every packed enum, a default-runtime function that no longer linked, and a race in the program harness (#116). Conformance 1937 and 1945, libc-test 399, progtest 41 of 45; csmith: 176 more programs equal to gcc |
 | 2026-12-24 | M2, M8 | 25 lane commits. `sizeof` evaluates an operand of variable length array type (it did not: wrong code). Integer constants beyond 64 bits; labels and enumerators named like a typedef; compound literals refused where gcc refuses them; the value of a `const` object and identical string literals in static initializers; attribute argument counts checked; the XSI, BSD and GNU functions of `<math.h>` declared by default. OpenSSL 3.0.15 in `cmd/buildsys` (#117). Conformance 1938 and 1946, compile-only 1,783, libc-test 399; csmith: 180 more programs equal to gcc |
 | 2026-12-24 | M2, M8 | 31 lane commits. A function in a section whose name does not begin with `.text` was left out of the object without a word. `__VA_OPT__`, `__FILE_NAME__`, `__TIMESTAMP__`, `-A`, gcc's C90 and variadic-macro messages; `mode` on an enum, `copy`; the default headers declare the archive's functions that musl's same headers declare; one start for the programs of every harness; no `__noinline` predefine (#118). Conformance unchanged, compile-only 1,785, libc-test 399; csmith: 183 more programs equal to gcc |
+| 2026-12-24 | M8 | The default runtime against musl's behaviour: `fgets` and `gets` lost a last line without a newline; `getopt` and `getopt_long` (ten faults), `fmemopen`, `uselocale`, `ftell` and `fseek` after `ungetc`, all in picolibc's own source; `fgetpos`, `fsetpos`, `getline`, `getdelim` and `fgetws` are new. `testdata/runtime` holds programs whose output is musl-gcc's (#119). The merge's checks run in parallel over copies of the tree (`cmd/buildsys` by package). No measure changes; csmith: 166 more programs equal to gcc |
 
 ## Mazarin kernel obligations
 
