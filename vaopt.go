@@ -1,0 +1,132 @@
+package main
+
+import "strings"
+
+// vaopt.go: __VA_OPT__, which C2X took from C++20 and gcc 13 has in every
+// mode. In the replacement list of a variadic macro "__VA_OPT__(tokens)"
+// stands for the tokens if the call has variable arguments and for nothing if
+// it has none, so that "f(a __VA_OPT__(,) __VA_ARGS__)" has its comma only
+// when something follows it.
+//
+// What gcc 13 does, measured:
+//
+//   - The variable arguments count as none when their macro expansion has no
+//     token: F(EMPTY) is F().
+//   - The tokens are a replacement list of their own: parameters in them are
+//     replaced, expanded unless they are operands of # or ##, and the # and
+//     ## in them are executed. They may not begin or end with ## and may not
+//     have a __VA_OPT__.
+//   - For a ## outside, the whole is one operand as a parameter is: in
+//     "x ## __VA_OPT__(a b) ## y" x is joined to a and b to y, and with no
+//     variable arguments x is joined to y.
+//   - "#__VA_OPT__(tokens)" is the string of what the tokens became, the
+//     empty string with no variable arguments.
+//   - A macro with a named variable parameter, GNU C's "args...", has it too.
+
+// vaOpt parses the "__VA_OPT__(...)" or "#__VA_OPT__(...)" that toks, a part
+// of the replacement list of def, begins with, and puts it at the end of
+// def.body. It returns the number of tokens that it took: none if toks begins
+// with something else or the macro is not variadic, in which the name means
+// nothing. name is the macro's and line the line of its #define.
+func (p *preprocessor) vaOpt(def *macroDef, name string, toks []ppTok, line int) (taken int, ok bool) {
+	isOpt := func(t ppTok) bool { return t.kind == ppIdent && t.text == "__VA_OPT__" }
+	at := 0
+	if len(toks) > 1 && isHash(toks[0]) && isOpt(toks[1]) {
+		at = 1
+	}
+	if !def.variadic || !isOpt(toks[at]) {
+		return 0, true
+	}
+	bad := func(msg string) (int, bool) {
+		p.errorAt(line, "#define %s: %s", name, msg)
+		return 1, false
+	}
+	open, end := at+1, -1
+	if open < len(toks) && !toks[open].is("(") {
+		return bad("__VA_OPT__ must be followed by an open parenthesis")
+	}
+	for i, depth := open, 0; i < len(toks) && end < 0; i++ {
+		switch {
+		case toks[i].is("("):
+			depth++
+		case toks[i].is(")"):
+			if depth--; depth == 0 {
+				end = i
+			}
+		}
+	}
+	if end < 0 {
+		return bad("unterminated __VA_OPT__")
+	}
+	group := bodyTok{ppTok: toks[0], param: -1, stringify: at == 1, opt: []bodyTok{}}
+	for in, i := toks[open+1:end], 0; i < len(in); i++ {
+		t := in[i]
+		switch {
+		case t.is("##") || t.is("%:%:"):
+			if len(group.opt) == 0 || i == len(in)-1 {
+				return bad("'##' cannot appear at either end of __VA_OPT__")
+			}
+			group.opt[len(group.opt)-1].paste = true
+			continue
+		case isOpt(t):
+			return bad("__VA_OPT__ may not appear in a __VA_OPT__")
+		}
+		b := bodyTok{ppTok: t, param: -1}
+		if isHash(t) {
+			if i+1 < len(in) {
+				b.param = def.paramIndex(in[i+1])
+			}
+			if b.param < 0 {
+				return bad("'#' is not followed by a macro parameter")
+			}
+			b.stringify = true
+			i++
+		} else {
+			b.param = def.paramIndex(t)
+		}
+		group.opt = append(group.opt, b)
+	}
+	def.body = append(def.body, group)
+	return end + 1, true
+}
+
+// vaOptTokens returns what the __VA_OPT__ b of def becomes in a call with the
+// arguments args, see substituteWith; pos is the position of its tokens.
+// Nothing is returned for no tokens, which the caller makes a placemarker.
+func (p *preprocessor) vaOptTokens(def *macroDef, name ppTok, args, expanded [][]ppTok, b bodyTok, pos srcPos) []ppTok {
+	variable := len(def.params) - 1
+	if expanded[variable] == nil {
+		expanded[variable] = p.expandList(args[variable])
+	}
+	var toks []ppTok
+	if len(expanded[variable]) > 0 {
+		toks = p.substituteWith(&macroDef{params: def.params, variadic: true, body: b.opt}, name, args, expanded)
+	}
+	if b.stringify {
+		return []ppTok{{kind: ppString, text: stringify(toks), line: name.line, outLine: name.outLine, pos: pos}}
+	}
+	return toks
+}
+
+// vaOptText returns the __VA_OPT__ b of def as -dM writes it.
+func (def *macroDef) vaOptText(b bodyTok) string {
+	var out strings.Builder
+	if b.stringify {
+		out.WriteString("#")
+	}
+	out.WriteString("__VA_OPT__(")
+	for i, tok := range b.opt {
+		if i > 0 && !b.opt[i-1].paste {
+			out.WriteString(tok.ws)
+		}
+		if tok.stringify {
+			out.WriteString("#" + def.params[tok.param])
+		} else {
+			out.WriteString(tok.text)
+		}
+		if tok.paste {
+			out.WriteString(" ## ")
+		}
+	}
+	return out.String() + ")"
+}
