@@ -24,7 +24,9 @@ step exits other than as the list says: such a workload would check nothing.
 ## Programs
 
 The file lists, defines and steps are in `cmd/progtest/programs.go`; our own
-inputs are in `workloads/`. The sources are never edited.
+inputs are in `workloads/`. The sources are never edited. A program whose
+build rules write some of its sources has a `generate` function that does
+what the rules do, into the build's generated directory (`generate.go`).
 
 | Program | Workload |
 |---|---|
@@ -56,6 +58,8 @@ inputs are in `workloads/`. The sources are never edited.
 | oksh 7.5 | the OpenBSD Korn shell on `oksh-run.sh`: expansion, arithmetic, functions, arrays, here documents, pipes, subshells, redirection, traps, signals and jobs, with itself as the only other program; `pconfig.h` is ours |
 | pdpmake 2.0.3 | a POSIX make on three makefiles of ours, 20 runs: the macro assignments and substitutions, inference rules, out-of-date decisions on files with fixed times, `::` rules, includes, conditionals, a recursive call, `-n -q -s -k -i -e`, and errors; commands run under the machine's `/bin/sh` |
 | byacc 20240109 | Berkeley Yacc on the 68 grammars of its test suite (36 are errors it must report), with `-g -r -t -l -P -i -s -p -o -H`; and four of the parsers the package ships as yacc wrote them, on a calculation |
+| dash 0.5.12 | the Debian Almquist shell on `dash-run.sh`: 296 lines of output from the expansions, arithmetic, patterns, control flow, functions, `printf`, `echo` and `test`, here documents, pipes, redirection, variables and command lookup, traps, signals and jobs, with itself as the only other program; and seven runs with options. `config.h` is ours. The tarball has no generated source: the eleven files that `src/Makefile.am` writes are written the same way before each build, by the package's two shell scripts, the preprocessor and its four C programs, which gcc builds for both |
+| dash 0.5.12, its generators | `dash-tools`: `mkinit`, `mknodes`, `mksyntax` and `mksignames`, built by each compiler and run as the build rules run them; the six files they write, which dash is compiled from, must be the same bytes |
 | TinyCC 0.9.27, compiling itself | `tcc-self`: the tcc of each build compiles `tcc.c` and `lib/lib-arm64.c`; the build's own linker and musl make a second tcc of those objects, which compiles `tcc.c` again and 82 programs of tcc's `tests/tests2` (all that its Makefile runs on arm64, but the two that need `tcc -run`); those are linked the same way and run. Every object must be the same bytes in both builds, and every program must print the same. The linking is the harness's: tcc 0.9.27 cannot link the musl that gcc built |
 
 A program that does not build as it is has a second entry that avoids the

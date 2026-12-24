@@ -5,6 +5,8 @@ brotli-no-rbit PASS
 byacc PASS
 bzip2 PASS
 cjson PASS
+dash PASS
+dash-tools PASS
 expat PASS
 jpeg PASS
 libpng PASS
