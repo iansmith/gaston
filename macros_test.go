@@ -341,3 +341,23 @@ func TestNoOptimizeMacros(t *testing.T) {
 		}
 	}
 }
+
+// Under -mstrict-align the macro that offers unaligned access is gone, unlike
+// gcc 13, whose own code then keeps to alignment while gaston's does not.
+func TestStrictAlignMacro(t *testing.T) {
+	bin := driverBin(t)
+	dir := t.TempDir()
+	for _, tt := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, true},
+		{[]string{"-mstrict-align"}, false},
+		{[]string{"-mstrict-align", "-mno-strict-align"}, true},
+	} {
+		got := runIn(t, dir, bin, append(tt.args, "-E", "-dM", "-")...)
+		if _, ok := macroTable(got.stdout)["__ARM_FEATURE_UNALIGNED"]; ok != tt.want {
+			t.Errorf("%v: __ARM_FEATURE_UNALIGNED defined %v, want %v", tt.args, ok, tt.want)
+		}
+	}
+}

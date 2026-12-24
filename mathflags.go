@@ -141,3 +141,16 @@ func floatingMacros() string {
 	define(exceptions, "__EXCEPTIONS", "1")
 	return b.String()
 }
+
+// strictAlign says that the command asks for -mstrict-align.
+var strictAlign bool
+
+// alignMacros takes __ARM_FEATURE_UNALIGNED away under -mstrict-align, so that
+// code which asks takes its aligned path: gaston's code is the same either way.
+// GCC 13 keeps the macro.
+func alignMacros() string {
+	if strictAlign {
+		return "#undef __ARM_FEATURE_UNALIGNED\n"
+	}
+	return ""
+}
