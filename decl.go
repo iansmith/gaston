@@ -168,6 +168,7 @@ func (ds *DeclSpec) with(s specifier) *DeclSpec {
 
 // endSpecifiers determines the type once all specifiers are known.
 func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
+	l.longLongType(ds)
 	switch {
 	case ds.nNamed > 1 || ds.nNamed == 1 && len(ds.keywords) > 0:
 		l.Error("two or more data types in declaration specifiers")

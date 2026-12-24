@@ -140,7 +140,8 @@ type oldState struct {
 	cur  *oldFunction        // the function definition whose body has not begun
 	defs map[string][]*CType // function -> the promoted types of the parameters of its old-style definition
 
-	closing bool // the "}" of a struct is still to come, after the ";" that lexMember gave in its place
+	closing bool   // the "}" of a struct is still to come, after the ";" that lexMember gave in its place
+	longAt  srcPos // where the last "long" is, see longlong90.go
 }
 
 // oldFunction is a function definition between its declarator and its body.
@@ -656,8 +657,11 @@ func (l *lexer) lexMember(lval *yySymType) int {
 		return int('}')
 	}
 	tok := l.lex(lval)
-	if tok == IMAGNUM {
+	switch tok {
+	case IMAGNUM:
 		l.gnuC(l.tokPos, imaginaryConstant)
+	case LONG:
+		l.old.longAt = l.tokPos
 	}
 	if tok == int('}') && l.frame.structBody && l.prevTok != int(';') && l.prevTok != int('{') {
 		l.inlinePedwarn(l.srcPos, "no semicolon at end of struct or union")

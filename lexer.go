@@ -397,6 +397,7 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	}
 	lval.ival = int(v)
 	lval.flag = longLong && (lval.kind == TypeLong || lval.kind == TypeUnsignedLong)
+	l.longLongSuffix(longLong)
 	if imag {
 		return IMAGNUM
 	}
