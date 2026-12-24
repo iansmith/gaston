@@ -156,6 +156,13 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"_Static_assert(sizeof (*(__typeof__(iv) (*)(__typeof__(dv)))0)(1) == 4 && sizeof(__typeof__(dv)(*)(int)) == 8, \"\");", ""},
 		{"struct { __typeof__(iv) (*cb)(__typeof__(dv)); } m; _Static_assert(sizeof m.cb(1) == 4, \"\"); typedef __typeof__(dv) F(__typeof__(iv)); F *fp; _Static_assert(sizeof fp(1) == 8, \"\");", ""},
 
+		// two addresses in a constant expression
+		{"static long d = (long)&iv + (long)&iv;", "initializer must be a constant"},
+		{"static long d = (long)&iv * (long)&iv;", "initializer must be a constant"},
+		{"static long d = (long)&iv << (long)&iv;", "initializer must be a constant"},
+		{"static long d = (long)&arr[1] - (long)&iv;", "initializer must be a constant"},
+		{"static long d = ((long)&iv | (long)&iv) + ((long)&iv ^ (long)&iv) + ((long)&arr[2] - (long)&arr[1]);", ""},
+
 		// a switch on a 128-bit value
 		{"__int128 w = iv; switch (w) { case 1: case (__int128)1: ; }", "duplicate case value 1"},
 		{"__int128 w = iv; switch (w) { case (__int128)1 << 64: case ((__int128)1 << 65) / 2: ; }", "duplicate case value 18446744073709551616"},

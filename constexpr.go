@@ -304,6 +304,14 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 			return boolConst(n.Op == "!=") // an object and a null pointer
 		case !l.sameObject(r):
 			return none, false
+		case n.Op == "-" || isComparison(n.Op):
+			// Two addresses in one object: as their offsets are.
+		case l.ival == r.ival && (n.Op == "&" || n.Op == "|"):
+			return l, true // x & x and x | x are x
+		case l.ival == r.ival && n.Op == "^":
+			// x ^ x is 0
+		default:
+			return none, false // the sum of two addresses, their product...
 		}
 	}
 
