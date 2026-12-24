@@ -4,7 +4,7 @@ state 0
 	declaration_list: .    (4)
 
 	CONST_ARG  shift 3
-	.  reduce 4 (src line 115)
+	.  reduce 4 (src line 116)
 
 	program  goto 1
 	declaration_list  goto 2
@@ -90,13 +90,13 @@ state 3
 state 4
 	declaration_list:  declaration_list external_declaration.    (3)
 
-	.  reduce 3 (src line 112)
+	.  reduce 3 (src line 113)
 
 
 state 5
 	external_declaration:  declaration.    (5)
 
-	.  reduce 5 (src line 119)
+	.  reduce 5 (src line 120)
 
 
 state 6
@@ -105,8 +105,8 @@ state 6
 	old_end: .    (22)
 	old_begin: .    (21)
 
-	'{'  reduce 22 (src line 167)
-	.  reduce 21 (src line 162)
+	'{'  reduce 22 (src line 168)
+	.  reduce 21 (src line 163)
 
 	old_end  goto 62
 	old_declarations  goto 63
@@ -191,7 +191,7 @@ state 9
 state 10
 	external_declaration:  ';'.    (11)
 
-	.  reduce 11 (src line 130)
+	.  reduce 11 (src line 131)
 
 
 state 11
@@ -222,7 +222,7 @@ state 12
 state 13
 	declaration:  static_assert.    (27)
 
-	.  reduce 27 (src line 189)
+	.  reduce 27 (src line 190)
 
 
 state 14
@@ -234,7 +234,7 @@ state 14
 	type_attributes: .    (75)
 
 	ASM_KW  shift 80
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 78
 	asm_label  goto 79
@@ -242,14 +242,14 @@ state 14
 state 15
 	untyped_declarator_list:  init_declarator.    (15)
 
-	.  reduce 15 (src line 142)
+	.  reduce 15 (src line 143)
 
 
 state 16
 	asm_template:  ASM_KW.asm_qualifiers '(' STRING_LIT 
 	asm_qualifiers: .    (185)
 
-	.  reduce 185 (src line 554)
+	.  reduce 185 (src line 555)
 
 	asm_qualifiers  goto 81
 
@@ -287,7 +287,7 @@ state 17
 	AUTO  shift 29
 	NORETURN  shift 31
 	TYPENAME  shift 36
-	.  reduce 38 (src line 221)
+	.  reduce 38 (src line 222)
 
 	type_keyword  goto 35
 	struct_or_union  goto 56
@@ -313,7 +313,7 @@ state 19
 
 	'('  shift 85
 	'['  shift 86
-	.  reduce 98 (src line 339)
+	.  reduce 98 (src line 340)
 
 	array_suffix  goto 84
 
@@ -329,13 +329,13 @@ state 20
 state 21
 	specifier_list:  specifier.    (39)
 
-	.  reduce 39 (src line 226)
+	.  reduce 39 (src line 227)
 
 
 state 22
 	direct_declarator:  ID.    (100)
 
-	.  reduce 100 (src line 344)
+	.  reduce 100 (src line 345)
 
 
 state 23
@@ -355,56 +355,56 @@ state 24
 	pointer:  '*'.qualifiers_opt pointer 
 	qualifiers_opt: .    (110)
 
-	.  reduce 110 (src line 366)
+	.  reduce 110 (src line 367)
 
 	qualifiers_opt  goto 89
 
 state 25
 	specifier:  TYPEDEF.    (41)
 
-	.  reduce 41 (src line 231)
+	.  reduce 41 (src line 232)
 
 
 state 26
 	specifier:  STATIC.    (42)
 
-	.  reduce 42 (src line 233)
+	.  reduce 42 (src line 234)
 
 
 state 27
 	specifier:  EXTERN.    (43)
 
-	.  reduce 43 (src line 234)
+	.  reduce 43 (src line 235)
 
 
 state 28
 	specifier:  REGISTER.    (44)
 
-	.  reduce 44 (src line 235)
+	.  reduce 44 (src line 236)
 
 
 state 29
 	specifier:  AUTO.    (45)
 
-	.  reduce 45 (src line 236)
+	.  reduce 45 (src line 237)
 
 
 state 30
 	specifier:  INLINE_KW.    (46)
 
-	.  reduce 46 (src line 237)
+	.  reduce 46 (src line 238)
 
 
 state 31
 	specifier:  NORETURN.    (47)
 
-	.  reduce 47 (src line 238)
+	.  reduce 47 (src line 239)
 
 
 state 32
 	specifier:  CONST.    (48)
 
-	.  reduce 48 (src line 239)
+	.  reduce 48 (src line 240)
 
 
 state 33
@@ -418,19 +418,19 @@ state 33
 state 34
 	specifier:  type_attribute.    (51)
 
-	.  reduce 51 (src line 244)
+	.  reduce 51 (src line 245)
 
 
 state 35
 	specifier:  type_keyword.    (52)
 
-	.  reduce 52 (src line 245)
+	.  reduce 52 (src line 246)
 
 
 state 36
 	specifier:  TYPENAME.    (53)
 
-	.  reduce 53 (src line 246)
+	.  reduce 53 (src line 247)
 
 
 state 37
@@ -444,7 +444,7 @@ state 37
 state 38
 	specifier:  AUTO_TYPE.    (56)
 
-	.  reduce 56 (src line 251)
+	.  reduce 56 (src line 252)
 
 
 state 39
@@ -457,97 +457,97 @@ state 39
 state 40
 	specifier:  struct_specifier.    (58)
 
-	.  reduce 58 (src line 254)
+	.  reduce 58 (src line 255)
 
 
 state 41
 	specifier:  enum_specifier.    (59)
 
-	.  reduce 59 (src line 255)
+	.  reduce 59 (src line 256)
 
 
 state 42
 	type_attribute:  ATTR_PACKED.    (71)
 
-	.  reduce 71 (src line 274)
+	.  reduce 71 (src line 275)
 
 
 state 43
 	type_attribute:  ATTR_ALIGNED.    (72)
 
-	.  reduce 72 (src line 276)
+	.  reduce 72 (src line 277)
 
 
 state 44
 	type_attribute:  ATTR_MODE.    (73)
 
-	.  reduce 73 (src line 277)
+	.  reduce 73 (src line 278)
 
 
 state 45
 	type_keyword:  VOID.    (60)
 
-	.  reduce 60 (src line 258)
+	.  reduce 60 (src line 259)
 
 
 state 46
 	type_keyword:  CHAR.    (61)
 
-	.  reduce 61 (src line 260)
+	.  reduce 61 (src line 261)
 
 
 state 47
 	type_keyword:  SHORT.    (62)
 
-	.  reduce 62 (src line 261)
+	.  reduce 62 (src line 262)
 
 
 state 48
 	type_keyword:  INT.    (63)
 
-	.  reduce 63 (src line 262)
+	.  reduce 63 (src line 263)
 
 
 state 49
 	type_keyword:  LONG.    (64)
 
-	.  reduce 64 (src line 263)
+	.  reduce 64 (src line 264)
 
 
 state 50
 	type_keyword:  FLOAT.    (65)
 
-	.  reduce 65 (src line 264)
+	.  reduce 65 (src line 265)
 
 
 state 51
 	type_keyword:  DOUBLE.    (66)
 
-	.  reduce 66 (src line 265)
+	.  reduce 66 (src line 266)
 
 
 state 52
 	type_keyword:  SIGNED.    (67)
 
-	.  reduce 67 (src line 266)
+	.  reduce 67 (src line 267)
 
 
 state 53
 	type_keyword:  UNSIGNED.    (68)
 
-	.  reduce 68 (src line 267)
+	.  reduce 68 (src line 268)
 
 
 state 54
 	type_keyword:  INT128.    (69)
 
-	.  reduce 69 (src line 268)
+	.  reduce 69 (src line 269)
 
 
 state 55
 	type_keyword:  COMPLEX.    (70)
 
-	.  reduce 70 (src line 269)
+	.  reduce 70 (src line 270)
 
 
 state 56
@@ -556,7 +556,7 @@ state 56
 	struct_specifier:  struct_or_union.type_attributes '{' member_list '}' type_attributes 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 93
 
@@ -583,13 +583,13 @@ state 58
 state 59
 	struct_or_union:  STRUCT.    (76)
 
-	.  reduce 76 (src line 285)
+	.  reduce 76 (src line 286)
 
 
 state 60
 	struct_or_union:  UNION.    (77)
 
-	.  reduce 77 (src line 287)
+	.  reduce 77 (src line 288)
 
 
 state 61
@@ -651,8 +651,8 @@ state 63
 	old_end: .    (22)
 	old_begin: .    (21)
 
-	'{'  reduce 22 (src line 167)
-	.  reduce 21 (src line 162)
+	'{'  reduce 22 (src line 168)
+	.  reduce 21 (src line 163)
 
 	old_end  goto 140
 	old_begin  goto 141
@@ -708,27 +708,27 @@ state 65
 	external_declaration:  EXTENSION function_head.old_end compound_stmt 
 	old_end: .    (22)
 
-	.  reduce 22 (src line 167)
+	.  reduce 22 (src line 168)
 
 	old_end  goto 145
 
 state 66
 	external_declaration:  EXTENSION ';'.    (12)
 
-	.  reduce 12 (src line 131)
+	.  reduce 12 (src line 132)
 
 
 state 67
 	declaration:  EXTENSION declaration.    (28)
 
-	.  reduce 28 (src line 190)
+	.  reduce 28 (src line 191)
 
 
 state 68
 	function_head:  declarator.type_attributes 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 146
 
@@ -785,7 +785,7 @@ state 69
 state 70
 	external_declaration:  untyped_declarator_list ';'.    (9)
 
-	.  reduce 9 (src line 127)
+	.  reduce 9 (src line 128)
 
 
 state 71
@@ -811,7 +811,7 @@ state 72
 state 73
 	declaration:  init_declarator_list ';'.    (25)
 
-	.  reduce 25 (src line 186)
+	.  reduce 25 (src line 187)
 
 
 state 74
@@ -836,7 +836,7 @@ state 75
 	type_attributes: .    (75)
 
 	ASM_KW  shift 80
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 152
 	asm_label  goto 79
@@ -844,13 +844,13 @@ state 75
 state 76
 	declaration:  declaration_specifiers ';'.    (26)
 
-	.  reduce 26 (src line 188)
+	.  reduce 26 (src line 189)
 
 
 state 77
 	init_declarator_list:  declaration_specifiers init_declarator.    (31)
 
-	.  reduce 31 (src line 202)
+	.  reduce 31 (src line 203)
 
 
 state 78
@@ -862,10 +862,10 @@ state 78
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	';'  reduce 33 (src line 209)
-	','  reduce 33 (src line 209)
+	';'  reduce 33 (src line 210)
+	','  reduce 33 (src line 210)
 	'='  shift 153
-	.  reduce 14 (src line 137)
+	.  reduce 14 (src line 138)
 
 	type_attribute  goto 154
 
@@ -874,7 +874,7 @@ state 79
 	init_declarator:  declarator asm_label.type_attributes '=' initializer 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 155
 
@@ -901,7 +901,7 @@ state 81
 state 82
 	specifier_list:  specifier_list specifier.    (40)
 
-	.  reduce 40 (src line 228)
+	.  reduce 40 (src line 229)
 
 
 state 83
@@ -953,7 +953,7 @@ state 83
 state 84
 	direct_declarator:  direct_declarator array_suffix.    (102)
 
-	.  reduce 102 (src line 347)
+	.  reduce 102 (src line 348)
 
 
 state 85
@@ -962,7 +962,7 @@ state 85
 	prototype: .    (120)
 
 	ID  shift 164
-	.  reduce 120 (src line 389)
+	.  reduce 120 (src line 390)
 
 	identifier_list  goto 163
 	prototype  goto 162
@@ -1029,7 +1029,7 @@ state 87
 
 	'('  shift 85
 	'['  shift 86
-	.  reduce 99 (src line 341)
+	.  reduce 99 (src line 342)
 
 	array_suffix  goto 84
 
@@ -1047,7 +1047,7 @@ state 89
 
 	CONST  shift 176
 	'*'  shift 24
-	.  reduce 107 (src line 359)
+	.  reduce 107 (src line 360)
 
 	pointer  goto 175
 
@@ -1290,13 +1290,13 @@ state 94
 	enum_head:  ENUM ID.'{' 
 
 	'{'  shift 186
-	.  reduce 93 (src line 328)
+	.  reduce 93 (src line 329)
 
 
 state 95
 	enum_head:  ENUM '{'.    (96)
 
-	.  reduce 96 (src line 334)
+	.  reduce 96 (src line 335)
 
 
 state 96
@@ -1312,7 +1312,7 @@ state 96
 state 97
 	enum_list:  enumerator.    (311)
 
-	.  reduce 311 (src line 864)
+	.  reduce 311 (src line 866)
 
 
 state 98
@@ -1320,7 +1320,7 @@ state 98
 	enumerator:  ID.'=' const_int_expr 
 
 	'='  shift 189
-	.  reduce 313 (src line 869)
+	.  reduce 313 (src line 871)
 
 
 state 99
@@ -1333,7 +1333,7 @@ state 99
 state 100
 	const_int_expr:  ternary_expression.    (315)
 
-	.  reduce 315 (src line 875)
+	.  reduce 315 (src line 877)
 
 
 state 101
@@ -1344,7 +1344,7 @@ state 101
 
 	OROR  shift 191
 	QUESTION  shift 192
-	.  reduce 285 (src line 806)
+	.  reduce 285 (src line 807)
 
 
 state 102
@@ -1352,7 +1352,7 @@ state 102
 	logical_or_expression:  logical_and_expression.    (283)
 
 	ANDAND  shift 193
-	.  reduce 283 (src line 800)
+	.  reduce 283 (src line 801)
 
 
 state 103
@@ -1360,7 +1360,7 @@ state 103
 	logical_and_expression:  bitor_expression.    (281)
 
 	'|'  shift 194
-	.  reduce 281 (src line 794)
+	.  reduce 281 (src line 795)
 
 
 state 104
@@ -1368,7 +1368,7 @@ state 104
 	bitor_expression:  bitxor_expression.    (279)
 
 	'^'  shift 195
-	.  reduce 279 (src line 789)
+	.  reduce 279 (src line 790)
 
 
 state 105
@@ -1376,7 +1376,7 @@ state 105
 	bitxor_expression:  bitand_expression.    (277)
 
 	'&'  shift 196
-	.  reduce 277 (src line 784)
+	.  reduce 277 (src line 785)
 
 
 state 106
@@ -1386,7 +1386,7 @@ state 106
 
 	EQ  shift 197
 	NE  shift 198
-	.  reduce 275 (src line 779)
+	.  reduce 275 (src line 780)
 
 
 state 107
@@ -1400,7 +1400,7 @@ state 107
 	GE  shift 202
 	'<'  shift 199
 	'>'  shift 200
-	.  reduce 272 (src line 773)
+	.  reduce 272 (src line 774)
 
 
 state 108
@@ -1410,7 +1410,7 @@ state 108
 
 	LSHIFT  shift 203
 	RSHIFT  shift 204
-	.  reduce 267 (src line 765)
+	.  reduce 267 (src line 766)
 
 
 state 109
@@ -1420,7 +1420,7 @@ state 109
 
 	'+'  shift 205
 	'-'  shift 206
-	.  reduce 264 (src line 759)
+	.  reduce 264 (src line 760)
 
 
 state 110
@@ -1432,19 +1432,19 @@ state 110
 	'*'  shift 207
 	'/'  shift 208
 	'%'  shift 209
-	.  reduce 261 (src line 753)
+	.  reduce 261 (src line 754)
 
 
 state 111
 	term:  cast_expr.    (257)
 
-	.  reduce 257 (src line 746)
+	.  reduce 257 (src line 747)
 
 
 state 112
 	cast_expr:  unary_expr.    (255)
 
-	.  reduce 255 (src line 740)
+	.  reduce 255 (src line 741)
 
 
 state 113
@@ -1554,7 +1554,7 @@ state 114
 	'('  shift 214
 	'['  shift 213
 	'.'  shift 216
-	.  reduce 239 (src line 719)
+	.  reduce 239 (src line 720)
 
 
 state 115
@@ -1961,43 +1961,43 @@ state 127
 state 128
 	postfix_expr:  primary_expr.    (229)
 
-	.  reduce 229 (src line 695)
+	.  reduce 229 (src line 696)
 
 
 state 129
 	primary_expr:  ID.    (218)
 
-	.  reduce 218 (src line 676)
+	.  reduce 218 (src line 677)
 
 
 state 130
 	primary_expr:  NUM.    (219)
 
-	.  reduce 219 (src line 678)
+	.  reduce 219 (src line 679)
 
 
 state 131
 	primary_expr:  FNUM.    (220)
 
-	.  reduce 220 (src line 679)
+	.  reduce 220 (src line 680)
 
 
 state 132
 	primary_expr:  IMAGNUM.    (221)
 
-	.  reduce 221 (src line 680)
+	.  reduce 221 (src line 681)
 
 
 state 133
 	primary_expr:  CHAR_LIT.    (222)
 
-	.  reduce 222 (src line 681)
+	.  reduce 222 (src line 682)
 
 
 state 134
 	primary_expr:  STRING_LIT.    (223)
 
-	.  reduce 223 (src line 682)
+	.  reduce 223 (src line 683)
 
 
 state 135
@@ -2024,14 +2024,14 @@ state 137
 state 138
 	external_declaration:  function_head old_end compound_stmt.    (6)
 
-	.  reduce 6 (src line 121)
+	.  reduce 6 (src line 122)
 
 
 state 139
 	compound_stmt:  '{'.block_item_list '}' 
 	block_item_list: .    (142)
 
-	.  reduce 142 (src line 444)
+	.  reduce 142 (src line 445)
 
 	block_item_list  goto 238
 
@@ -2093,7 +2093,7 @@ state 141
 state 142
 	old_declarations:  old_begin old_declaration.    (17)
 
-	.  reduce 17 (src line 150)
+	.  reduce 17 (src line 151)
 
 
 state 143
@@ -2134,7 +2134,7 @@ state 146
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	.  reduce 14 (src line 137)
+	.  reduce 14 (src line 138)
 
 	type_attribute  goto 154
 
@@ -2156,7 +2156,7 @@ state 147
 state 148
 	untyped_declarator_list:  untyped_declarator_list ',' init_declarator.    (16)
 
-	.  reduce 16 (src line 145)
+	.  reduce 16 (src line 146)
 
 
 state 149
@@ -2167,7 +2167,7 @@ state 149
 	type_attributes: .    (75)
 
 	ASM_KW  shift 80
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 246
 	asm_label  goto 79
@@ -2175,13 +2175,13 @@ state 149
 state 150
 	external_declaration:  asm_template ')' ';'.    (10)
 
-	.  reduce 10 (src line 129)
+	.  reduce 10 (src line 130)
 
 
 state 151
 	init_declarator_list:  init_declarator_list ',' init_declarator.    (32)
 
-	.  reduce 32 (src line 205)
+	.  reduce 32 (src line 206)
 
 
 state 152
@@ -2193,10 +2193,10 @@ state 152
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	';'  reduce 33 (src line 209)
-	','  reduce 33 (src line 209)
+	';'  reduce 33 (src line 210)
+	','  reduce 33 (src line 210)
 	'='  shift 153
-	.  reduce 13 (src line 134)
+	.  reduce 13 (src line 135)
 
 	type_attribute  goto 154
 
@@ -2251,7 +2251,7 @@ state 153
 state 154
 	type_attributes:  type_attributes type_attribute.    (74)
 
-	.  reduce 74 (src line 280)
+	.  reduce 74 (src line 281)
 
 
 state 155
@@ -2263,7 +2263,7 @@ state 155
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
 	'='  shift 251
-	.  reduce 35 (src line 212)
+	.  reduce 35 (src line 213)
 
 	type_attribute  goto 154
 
@@ -2284,19 +2284,19 @@ state 157
 state 158
 	asm_qualifiers:  asm_qualifiers CONST.    (186)
 
-	.  reduce 186 (src line 556)
+	.  reduce 186 (src line 557)
 
 
 state 159
 	asm_qualifiers:  asm_qualifiers INLINE_KW.    (187)
 
-	.  reduce 187 (src line 558)
+	.  reduce 187 (src line 559)
 
 
 state 160
 	asm_qualifiers:  asm_qualifiers GOTO.    (188)
 
-	.  reduce 188 (src line 559)
+	.  reduce 188 (src line 560)
 
 
 state 161
@@ -2342,7 +2342,7 @@ state 162
 	AUTO  shift 29
 	NORETURN  shift 31
 	TYPENAME  shift 36
-	.  reduce 123 (src line 396)
+	.  reduce 123 (src line 397)
 
 	parameters  goto 256
 	parameter_list  goto 257
@@ -2369,13 +2369,13 @@ state 163
 state 164
 	identifier_list:  ID.    (105)
 
-	.  reduce 105 (src line 353)
+	.  reduce 105 (src line 354)
 
 
 state 165
 	array_suffix:  '[' ']'.    (111)
 
-	.  reduce 111 (src line 369)
+	.  reduce 111 (src line 370)
 
 
 state 166
@@ -2474,13 +2474,13 @@ state 168
 state 169
 	array_qualifiers:  array_qualifier.    (117)
 
-	.  reduce 117 (src line 380)
+	.  reduce 117 (src line 381)
 
 
 state 170
 	expression:  ternary_expression.    (288)
 
-	.  reduce 288 (src line 814)
+	.  reduce 288 (src line 816)
 
 
 state 171
@@ -2499,38 +2499,38 @@ state 171
 	SHLEQ  shift 277
 	SHREQ  shift 278
 	'='  shift 267
-	.  reduce 255 (src line 740)
+	.  reduce 255 (src line 741)
 
 	assignop  goto 268
 
 state 172
 	array_qualifier:  STATIC.    (118)
 
-	.  reduce 118 (src line 383)
+	.  reduce 118 (src line 384)
 
 
 state 173
 	array_qualifier:  CONST.    (119)
 
-	.  reduce 119 (src line 385)
+	.  reduce 119 (src line 386)
 
 
 state 174
 	direct_declarator:  '(' declarator ')'.    (101)
 
-	.  reduce 101 (src line 346)
+	.  reduce 101 (src line 347)
 
 
 state 175
 	pointer:  '*' qualifiers_opt pointer.    (108)
 
-	.  reduce 108 (src line 361)
+	.  reduce 108 (src line 362)
 
 
 state 176
 	qualifiers_opt:  qualifiers_opt CONST.    (109)
 
-	.  reduce 109 (src line 364)
+	.  reduce 109 (src line 365)
 
 
 state 177
@@ -2554,7 +2554,7 @@ state 179
 	'('  shift 284
 	'*'  shift 24
 	'['  shift 86
-	.  reduce 129 (src line 413)
+	.  reduce 129 (src line 414)
 
 	array_suffix  goto 285
 	pointer  goto 282
@@ -2580,7 +2580,7 @@ state 181
 state 182
 	comma_expr:  expression.    (301)
 
-	.  reduce 301 (src line 835)
+	.  reduce 301 (src line 837)
 
 
 state 183
@@ -2595,7 +2595,7 @@ state 184
 	struct_specifier:  struct_or_union type_attributes ID.type_attributes '{' member_list '}' type_attributes 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 290
 
@@ -2603,20 +2603,20 @@ state 185
 	struct_specifier:  struct_or_union type_attributes '{'.member_list '}' type_attributes 
 	member_list: .    (82)
 
-	.  reduce 82 (src line 302)
+	.  reduce 82 (src line 303)
 
 	member_list  goto 291
 
 state 186
 	enum_head:  ENUM ID '{'.    (97)
 
-	.  reduce 97 (src line 336)
+	.  reduce 97 (src line 337)
 
 
 state 187
 	enum_specifier:  enum_head enum_list '}'.    (94)
 
-	.  reduce 94 (src line 330)
+	.  reduce 94 (src line 331)
 
 
 state 188
@@ -2677,7 +2677,7 @@ state 189
 state 190
 	program:  CONST_ARG '(' const_int_expr ')'.    (2)
 
-	.  reduce 2 (src line 108)
+	.  reduce 2 (src line 109)
 
 
 state 191
@@ -3396,7 +3396,7 @@ state 211
 	primary_expr:  '(' '{'.block_item_list '}' ')' 
 	block_item_list: .    (142)
 
-	.  reduce 142 (src line 444)
+	.  reduce 142 (src line 445)
 
 	block_item_list  goto 316
 
@@ -3483,7 +3483,7 @@ state 214
 	'-'  shift 120
 	'~'  shift 121
 	'!'  shift 122
-	.  reduce 308 (src line 854)
+	.  reduce 308 (src line 856)
 
 	args  goto 319
 	arg_list  goto 320
@@ -3525,19 +3525,19 @@ state 216
 state 217
 	postfix_expr:  postfix_expr INC.    (234)
 
-	.  reduce 234 (src line 706)
+	.  reduce 234 (src line 707)
 
 
 state 218
 	postfix_expr:  postfix_expr DEC.    (235)
 
-	.  reduce 235 (src line 708)
+	.  reduce 235 (src line 709)
 
 
 state 219
 	unary_expr:  INC unary_expr.    (240)
 
-	.  reduce 240 (src line 721)
+	.  reduce 240 (src line 722)
 
 
 state 220
@@ -3634,67 +3634,67 @@ state 220
 state 221
 	unary_expr:  DEC unary_expr.    (241)
 
-	.  reduce 241 (src line 722)
+	.  reduce 241 (src line 723)
 
 
 state 222
 	unary_expr:  '&' cast_expr.    (242)
 
-	.  reduce 242 (src line 723)
+	.  reduce 242 (src line 724)
 
 
 state 223
 	unary_expr:  '*' cast_expr.    (243)
 
-	.  reduce 243 (src line 724)
+	.  reduce 243 (src line 725)
 
 
 state 224
 	unary_expr:  '+' cast_expr.    (244)
 
-	.  reduce 244 (src line 725)
+	.  reduce 244 (src line 726)
 
 
 state 225
 	unary_expr:  '-' cast_expr.    (245)
 
-	.  reduce 245 (src line 726)
+	.  reduce 245 (src line 727)
 
 
 state 226
 	unary_expr:  '~' cast_expr.    (246)
 
-	.  reduce 246 (src line 727)
+	.  reduce 246 (src line 728)
 
 
 state 227
 	unary_expr:  '!' cast_expr.    (247)
 
-	.  reduce 247 (src line 728)
+	.  reduce 247 (src line 729)
 
 
 state 228
 	unary_expr:  PARTOP cast_expr.    (248)
 
-	.  reduce 248 (src line 729)
+	.  reduce 248 (src line 730)
 
 
 state 229
 	unary_expr:  EXTENSION cast_expr.    (249)
 
-	.  reduce 249 (src line 730)
+	.  reduce 249 (src line 731)
 
 
 state 230
 	unary_expr:  ANDAND ID.    (250)
 
-	.  reduce 250 (src line 731)
+	.  reduce 250 (src line 732)
 
 
 state 231
 	unary_expr:  SIZEOF unary_expr.    (251)
 
-	.  reduce 251 (src line 732)
+	.  reduce 251 (src line 733)
 
 
 state 232
@@ -3792,7 +3792,7 @@ state 232
 state 233
 	unary_expr:  ALIGNOF unary_expr.    (253)
 
-	.  reduce 253 (src line 735)
+	.  reduce 253 (src line 736)
 
 
 state 234
@@ -4148,19 +4148,19 @@ state 238
 state 239
 	external_declaration:  function_head old_declarations old_end compound_stmt.    (8)
 
-	.  reduce 8 (src line 125)
+	.  reduce 8 (src line 126)
 
 
 state 240
 	old_declarations:  old_declarations old_begin old_declaration.    (18)
 
-	.  reduce 18 (src line 152)
+	.  reduce 18 (src line 153)
 
 
 state 241
 	old_declaration:  old_declarator_list ';'.    (19)
 
-	.  reduce 19 (src line 156)
+	.  reduce 19 (src line 157)
 
 
 state 242
@@ -4178,21 +4178,21 @@ state 242
 state 243
 	old_declaration:  declaration_specifiers ';'.    (20)
 
-	.  reduce 20 (src line 158)
+	.  reduce 20 (src line 159)
 
 
 state 244
 	old_declarator_list:  declaration_specifiers declarator.type_attributes 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 366
 
 state 245
 	external_declaration:  EXTENSION function_head old_end compound_stmt.    (7)
 
-	.  reduce 7 (src line 123)
+	.  reduce 7 (src line 124)
 
 
 state 246
@@ -4204,20 +4204,20 @@ state 246
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
 	'='  shift 153
-	.  reduce 33 (src line 209)
+	.  reduce 33 (src line 210)
 
 	type_attribute  goto 154
 
 state 247
 	init_declarator:  declarator type_attributes '=' initializer.    (34)
 
-	.  reduce 34 (src line 211)
+	.  reduce 34 (src line 212)
 
 
 state 248
 	initializer:  assign_expr.    (156)
 
-	.  reduce 156 (src line 488)
+	.  reduce 156 (src line 489)
 
 
 state 249
@@ -4282,7 +4282,7 @@ state 249
 state 250
 	assign_expr:  expression.    (160)
 
-	.  reduce 160 (src line 495)
+	.  reduce 160 (src line 496)
 
 
 state 251
@@ -4343,7 +4343,7 @@ state 252
 state 253
 	asm_template:  ASM_KW asm_qualifiers '(' STRING_LIT.    (184)
 
-	.  reduce 184 (src line 549)
+	.  reduce 184 (src line 550)
 
 
 state 254
@@ -4373,13 +4373,13 @@ state 257
 	parameter_list:  parameter_list.',' parameter 
 
 	','  shift 382
-	.  reduce 121 (src line 393)
+	.  reduce 121 (src line 394)
 
 
 state 258
 	parameter_list:  parameter.    (124)
 
-	.  reduce 124 (src line 399)
+	.  reduce 124 (src line 400)
 
 
 state 259
@@ -4391,7 +4391,7 @@ state 259
 	'('  shift 386
 	'*'  shift 24
 	'['  shift 86
-	.  reduce 128 (src line 409)
+	.  reduce 128 (src line 410)
 
 	array_suffix  goto 285
 	pointer  goto 385
@@ -4403,7 +4403,7 @@ state 259
 state 260
 	direct_declarator:  direct_declarator '(' identifier_list ')'.    (104)
 
-	.  reduce 104 (src line 350)
+	.  reduce 104 (src line 351)
 
 
 state 261
@@ -4416,13 +4416,13 @@ state 261
 state 262
 	array_suffix:  '[' '*' ']'.    (112)
 
-	.  reduce 112 (src line 371)
+	.  reduce 112 (src line 372)
 
 
 state 263
 	array_suffix:  '[' array_qualifiers ']'.    (113)
 
-	.  reduce 113 (src line 372)
+	.  reduce 113 (src line 373)
 
 
 state 264
@@ -4435,13 +4435,13 @@ state 264
 state 265
 	array_qualifiers:  array_qualifiers array_qualifier.    (116)
 
-	.  reduce 116 (src line 378)
+	.  reduce 116 (src line 379)
 
 
 state 266
 	array_suffix:  '[' expression ']'.    (114)
 
-	.  reduce 114 (src line 373)
+	.  reduce 114 (src line 374)
 
 
 state 267
@@ -4537,79 +4537,79 @@ state 268
 state 269
 	assignop:  PLUSEQ.    (291)
 
-	.  reduce 291 (src line 822)
+	.  reduce 291 (src line 824)
 
 
 state 270
 	assignop:  MINUSEQ.    (292)
 
-	.  reduce 292 (src line 824)
+	.  reduce 292 (src line 826)
 
 
 state 271
 	assignop:  STAREQ.    (293)
 
-	.  reduce 293 (src line 825)
+	.  reduce 293 (src line 827)
 
 
 state 272
 	assignop:  DIVEQ.    (294)
 
-	.  reduce 294 (src line 826)
+	.  reduce 294 (src line 828)
 
 
 state 273
 	assignop:  MODEQ.    (295)
 
-	.  reduce 295 (src line 827)
+	.  reduce 295 (src line 829)
 
 
 state 274
 	assignop:  ANDEQ.    (296)
 
-	.  reduce 296 (src line 828)
+	.  reduce 296 (src line 830)
 
 
 state 275
 	assignop:  OREQ.    (297)
 
-	.  reduce 297 (src line 829)
+	.  reduce 297 (src line 831)
 
 
 state 276
 	assignop:  XOREQ.    (298)
 
-	.  reduce 298 (src line 830)
+	.  reduce 298 (src line 832)
 
 
 state 277
 	assignop:  SHLEQ.    (299)
 
-	.  reduce 299 (src line 831)
+	.  reduce 299 (src line 833)
 
 
 state 278
 	assignop:  SHREQ.    (300)
 
-	.  reduce 300 (src line 832)
+	.  reduce 300 (src line 834)
 
 
 state 279
 	specifier:  ALIGNAS '(' const_int_expr ')'.    (49)
 
-	.  reduce 49 (src line 240)
+	.  reduce 49 (src line 241)
 
 
 state 280
 	specifier:  ALIGNAS '(' type_name ')'.    (50)
 
-	.  reduce 50 (src line 242)
+	.  reduce 50 (src line 243)
 
 
 state 281
 	type_name:  declaration_specifiers abstract_declarator.    (130)
 
-	.  reduce 130 (src line 415)
+	.  reduce 130 (src line 416)
 
 
 state 282
@@ -4618,7 +4618,7 @@ state 282
 
 	'('  shift 284
 	'['  shift 86
-	.  reduce 131 (src line 418)
+	.  reduce 131 (src line 419)
 
 	array_suffix  goto 285
 	direct_abstract_declarator  goto 391
@@ -4630,7 +4630,7 @@ state 283
 
 	'('  shift 393
 	'['  shift 86
-	.  reduce 132 (src line 420)
+	.  reduce 132 (src line 421)
 
 	array_suffix  goto 392
 
@@ -4642,7 +4642,7 @@ state 284
 	'('  shift 284
 	'*'  shift 24
 	'['  shift 86
-	.  reduce 120 (src line 389)
+	.  reduce 120 (src line 390)
 
 	array_suffix  goto 285
 	pointer  goto 282
@@ -4653,13 +4653,13 @@ state 284
 state 285
 	direct_abstract_declarator:  array_suffix.    (135)
 
-	.  reduce 135 (src line 426)
+	.  reduce 135 (src line 427)
 
 
 state 286
 	specifier:  TYPEOF '(' comma_expr ')'.    (54)
 
-	.  reduce 54 (src line 247)
+	.  reduce 54 (src line 248)
 
 
 state 287
@@ -4710,13 +4710,13 @@ state 287
 state 288
 	specifier:  TYPEOF '(' type_name ')'.    (55)
 
-	.  reduce 55 (src line 249)
+	.  reduce 55 (src line 250)
 
 
 state 289
 	specifier:  ATOMIC_SPEC '(' type_name ')'.    (57)
 
-	.  reduce 57 (src line 252)
+	.  reduce 57 (src line 253)
 
 
 state 290
@@ -4728,7 +4728,7 @@ state 290
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
 	'{'  shift 397
-	.  reduce 78 (src line 291)
+	.  reduce 78 (src line 292)
 
 	type_attribute  goto 154
 
@@ -4787,19 +4787,19 @@ state 291
 state 292
 	enum_specifier:  enum_head enum_list ',' '}'.    (95)
 
-	.  reduce 95 (src line 331)
+	.  reduce 95 (src line 332)
 
 
 state 293
 	enum_list:  enum_list ',' enumerator.    (312)
 
-	.  reduce 312 (src line 866)
+	.  reduce 312 (src line 868)
 
 
 state 294
 	enumerator:  ID '=' const_int_expr.    (314)
 
-	.  reduce 314 (src line 871)
+	.  reduce 314 (src line 873)
 
 
 state 295
@@ -4807,7 +4807,7 @@ state 295
 	logical_or_expression:  logical_or_expression OROR logical_and_expression.    (284)
 
 	ANDAND  shift 193
-	.  reduce 284 (src line 802)
+	.  reduce 284 (src line 803)
 
 
 state 296
@@ -4868,7 +4868,7 @@ state 298
 	logical_and_expression:  logical_and_expression ANDAND bitor_expression.    (282)
 
 	'|'  shift 194
-	.  reduce 282 (src line 796)
+	.  reduce 282 (src line 797)
 
 
 state 299
@@ -4876,7 +4876,7 @@ state 299
 	bitor_expression:  bitor_expression '|' bitxor_expression.    (280)
 
 	'^'  shift 195
-	.  reduce 280 (src line 791)
+	.  reduce 280 (src line 792)
 
 
 state 300
@@ -4884,7 +4884,7 @@ state 300
 	bitxor_expression:  bitxor_expression '^' bitand_expression.    (278)
 
 	'&'  shift 196
-	.  reduce 278 (src line 786)
+	.  reduce 278 (src line 787)
 
 
 state 301
@@ -4894,7 +4894,7 @@ state 301
 
 	EQ  shift 197
 	NE  shift 198
-	.  reduce 276 (src line 781)
+	.  reduce 276 (src line 782)
 
 
 state 302
@@ -4908,7 +4908,7 @@ state 302
 	GE  shift 202
 	'<'  shift 199
 	'>'  shift 200
-	.  reduce 273 (src line 775)
+	.  reduce 273 (src line 776)
 
 
 state 303
@@ -4922,7 +4922,7 @@ state 303
 	GE  shift 202
 	'<'  shift 199
 	'>'  shift 200
-	.  reduce 274 (src line 776)
+	.  reduce 274 (src line 777)
 
 
 state 304
@@ -4932,7 +4932,7 @@ state 304
 
 	LSHIFT  shift 203
 	RSHIFT  shift 204
-	.  reduce 268 (src line 767)
+	.  reduce 268 (src line 768)
 
 
 state 305
@@ -4942,7 +4942,7 @@ state 305
 
 	LSHIFT  shift 203
 	RSHIFT  shift 204
-	.  reduce 269 (src line 768)
+	.  reduce 269 (src line 769)
 
 
 state 306
@@ -4952,7 +4952,7 @@ state 306
 
 	LSHIFT  shift 203
 	RSHIFT  shift 204
-	.  reduce 270 (src line 769)
+	.  reduce 270 (src line 770)
 
 
 state 307
@@ -4962,7 +4962,7 @@ state 307
 
 	LSHIFT  shift 203
 	RSHIFT  shift 204
-	.  reduce 271 (src line 770)
+	.  reduce 271 (src line 771)
 
 
 state 308
@@ -4972,7 +4972,7 @@ state 308
 
 	'+'  shift 205
 	'-'  shift 206
-	.  reduce 265 (src line 761)
+	.  reduce 265 (src line 762)
 
 
 state 309
@@ -4982,7 +4982,7 @@ state 309
 
 	'+'  shift 205
 	'-'  shift 206
-	.  reduce 266 (src line 762)
+	.  reduce 266 (src line 763)
 
 
 state 310
@@ -4994,7 +4994,7 @@ state 310
 	'*'  shift 207
 	'/'  shift 208
 	'%'  shift 209
-	.  reduce 262 (src line 755)
+	.  reduce 262 (src line 756)
 
 
 state 311
@@ -5006,31 +5006,31 @@ state 311
 	'*'  shift 207
 	'/'  shift 208
 	'%'  shift 209
-	.  reduce 263 (src line 756)
+	.  reduce 263 (src line 757)
 
 
 state 312
 	term:  term '*' cast_expr.    (258)
 
-	.  reduce 258 (src line 748)
+	.  reduce 258 (src line 749)
 
 
 state 313
 	term:  term '/' cast_expr.    (259)
 
-	.  reduce 259 (src line 749)
+	.  reduce 259 (src line 750)
 
 
 state 314
 	term:  term '%' cast_expr.    (260)
 
-	.  reduce 260 (src line 750)
+	.  reduce 260 (src line 751)
 
 
 state 315
 	primary_expr:  '(' comma_expr ')'.    (224)
 
-	.  reduce 224 (src line 683)
+	.  reduce 224 (src line 684)
 
 
 state 316
@@ -5213,37 +5213,37 @@ state 320
 	arg_list:  arg_list.',' expression 
 
 	','  shift 411
-	.  reduce 307 (src line 852)
+	.  reduce 307 (src line 854)
 
 
 state 321
 	arg_list:  expression.    (310)
 
-	.  reduce 310 (src line 860)
+	.  reduce 310 (src line 862)
 
 
 state 322
 	postfix_expr:  postfix_expr ARROW member_name.    (232)
 
-	.  reduce 232 (src line 702)
+	.  reduce 232 (src line 703)
 
 
 state 323
 	member_name:  ID.    (303)
 
-	.  reduce 303 (src line 842)
+	.  reduce 303 (src line 844)
 
 
 state 324
 	member_name:  TYPENAME.    (304)
 
-	.  reduce 304 (src line 844)
+	.  reduce 304 (src line 846)
 
 
 state 325
 	postfix_expr:  postfix_expr '.' member_name.    (233)
 
-	.  reduce 233 (src line 704)
+	.  reduce 233 (src line 705)
 
 
 state 326
@@ -5299,97 +5299,97 @@ state 331
 state 332
 	block_item_list:  block_item_list unlabeled_statement.    (139)
 
-	.  reduce 139 (src line 435)
+	.  reduce 139 (src line 436)
 
 
 state 333
 	block_item_list:  block_item_list label.    (140)
 
-	.  reduce 140 (src line 439)
+	.  reduce 140 (src line 440)
 
 
 state 334
 	block_item_list:  block_item_list declaration.    (141)
 
-	.  reduce 141 (src line 442)
+	.  reduce 141 (src line 443)
 
 
 state 335
 	compound_stmt:  '{' block_item_list '}'.    (161)
 
-	.  reduce 161 (src line 500)
+	.  reduce 161 (src line 501)
 
 
 state 336
 	unlabeled_statement:  expression_stmt.    (167)
 
-	.  reduce 167 (src line 519)
+	.  reduce 167 (src line 520)
 
 
 state 337
 	unlabeled_statement:  compound_stmt.    (168)
 
-	.  reduce 168 (src line 521)
+	.  reduce 168 (src line 522)
 
 
 state 338
 	unlabeled_statement:  selection_stmt.    (169)
 
-	.  reduce 169 (src line 522)
+	.  reduce 169 (src line 523)
 
 
 state 339
 	unlabeled_statement:  iteration_stmt.    (170)
 
-	.  reduce 170 (src line 523)
+	.  reduce 170 (src line 524)
 
 
 state 340
 	unlabeled_statement:  for_stmt.    (171)
 
-	.  reduce 171 (src line 524)
+	.  reduce 171 (src line 525)
 
 
 state 341
 	unlabeled_statement:  do_while_stmt.    (172)
 
-	.  reduce 172 (src line 525)
+	.  reduce 172 (src line 526)
 
 
 state 342
 	unlabeled_statement:  switch_stmt.    (173)
 
-	.  reduce 173 (src line 526)
+	.  reduce 173 (src line 527)
 
 
 state 343
 	unlabeled_statement:  return_stmt.    (174)
 
-	.  reduce 174 (src line 527)
+	.  reduce 174 (src line 528)
 
 
 state 344
 	unlabeled_statement:  break_stmt.    (175)
 
-	.  reduce 175 (src line 528)
+	.  reduce 175 (src line 529)
 
 
 state 345
 	unlabeled_statement:  continue_stmt.    (176)
 
-	.  reduce 176 (src line 529)
+	.  reduce 176 (src line 530)
 
 
 state 346
 	unlabeled_statement:  goto_stmt.    (177)
 
-	.  reduce 177 (src line 530)
+	.  reduce 177 (src line 531)
 
 
 state 347
 	unlabeled_statement:  asm_stmt.    (178)
 
-	.  reduce 178 (src line 531)
+	.  reduce 178 (src line 532)
 
 
 state 348
@@ -5397,7 +5397,7 @@ state 348
 	primary_expr:  ID.    (218)
 
 	':'  shift 418
-	.  reduce 218 (src line 676)
+	.  reduce 218 (src line 677)
 
 
 state 349
@@ -5540,7 +5540,7 @@ state 352
 state 353
 	expression_stmt:  ';'.    (200)
 
-	.  reduce 200 (src line 593)
+	.  reduce 200 (src line 594)
 
 
 state 354
@@ -5737,7 +5737,7 @@ state 364
 	asm_template:  ASM_KW.asm_qualifiers '(' STRING_LIT 
 	asm_qualifiers: .    (185)
 
-	.  reduce 185 (src line 554)
+	.  reduce 185 (src line 555)
 
 	asm_qualifiers  goto 438
 
@@ -5745,7 +5745,7 @@ state 365
 	old_declarator_list:  old_declarator_list ',' declarator.type_attributes 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 439
 
@@ -5756,7 +5756,7 @@ state 366
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	.  reduce 23 (src line 171)
+	.  reduce 23 (src line 172)
 
 	type_attribute  goto 154
 
@@ -5773,19 +5773,19 @@ state 367
 state 368
 	initializer:  '{' '}'.    (159)
 
-	.  reduce 159 (src line 492)
+	.  reduce 159 (src line 493)
 
 
 state 369
 	init_list:  init_entry.    (145)
 
-	.  reduce 145 (src line 455)
+	.  reduce 145 (src line 456)
 
 
 state 370
 	init_entry:  initializer.    (147)
 
-	.  reduce 147 (src line 462)
+	.  reduce 147 (src line 463)
 
 
 state 371
@@ -5852,15 +5852,15 @@ state 372
 state 373
 	designator_list:  designator.    (151)
 
-	.  reduce 151 (src line 475)
+	.  reduce 151 (src line 476)
 
 
 state 374
 	primary_expr:  ID.    (218)
 	member_name:  ID.    (303)
 
-	':'  reduce 303 (src line 842)
-	.  reduce 218 (src line 676)
+	':'  reduce 303 (src line 844)
+	.  reduce 218 (src line 677)
 
 
 state 375
@@ -5921,13 +5921,13 @@ state 376
 state 377
 	init_declarator:  declarator asm_label type_attributes '=' initializer.    (36)
 
-	.  reduce 36 (src line 213)
+	.  reduce 36 (src line 214)
 
 
 state 378
 	asm_label:  ASM_KW '(' STRING_LIT ')'.    (37)
 
-	.  reduce 37 (src line 216)
+	.  reduce 37 (src line 217)
 
 
 state 379
@@ -5940,13 +5940,13 @@ state 379
 state 380
 	static_assert:  STATIC_ASSERT '(' const_int_expr ')' ';'.    (30)
 
-	.  reduce 30 (src line 196)
+	.  reduce 30 (src line 197)
 
 
 state 381
 	direct_declarator:  direct_declarator '(' prototype parameters ')'.    (103)
 
-	.  reduce 103 (src line 348)
+	.  reduce 103 (src line 349)
 
 
 state 382
@@ -6001,14 +6001,14 @@ state 383
 	parameter:  declaration_specifiers declarator.type_attributes 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 451
 
 state 384
 	parameter:  declaration_specifiers abstract_declarator.    (127)
 
-	.  reduce 127 (src line 407)
+	.  reduce 127 (src line 408)
 
 
 state 385
@@ -6019,7 +6019,7 @@ state 385
 	ID  shift 22
 	'('  shift 386
 	'['  shift 86
-	.  reduce 131 (src line 418)
+	.  reduce 131 (src line 419)
 
 	array_suffix  goto 285
 	direct_declarator  goto 87
@@ -6035,7 +6035,7 @@ state 386
 	'('  shift 386
 	'*'  shift 24
 	'['  shift 86
-	.  reduce 120 (src line 389)
+	.  reduce 120 (src line 390)
 
 	array_suffix  goto 285
 	pointer  goto 385
@@ -6048,25 +6048,25 @@ state 386
 state 387
 	identifier_list:  identifier_list ',' ID.    (106)
 
-	.  reduce 106 (src line 355)
+	.  reduce 106 (src line 356)
 
 
 state 388
 	array_suffix:  '[' array_qualifiers expression ']'.    (115)
 
-	.  reduce 115 (src line 374)
+	.  reduce 115 (src line 375)
 
 
 state 389
 	expression:  unary_expr '=' expression.    (289)
 
-	.  reduce 289 (src line 816)
+	.  reduce 289 (src line 818)
 
 
 state 390
 	expression:  unary_expr assignop expression.    (290)
 
-	.  reduce 290 (src line 818)
+	.  reduce 290 (src line 820)
 
 
 state 391
@@ -6076,21 +6076,21 @@ state 391
 
 	'('  shift 393
 	'['  shift 86
-	.  reduce 133 (src line 421)
+	.  reduce 133 (src line 422)
 
 	array_suffix  goto 392
 
 state 392
 	direct_abstract_declarator:  direct_abstract_declarator array_suffix.    (137)
 
-	.  reduce 137 (src line 429)
+	.  reduce 137 (src line 430)
 
 
 state 393
 	direct_abstract_declarator:  direct_abstract_declarator '('.prototype parameters ')' 
 	prototype: .    (120)
 
-	.  reduce 120 (src line 389)
+	.  reduce 120 (src line 390)
 
 	prototype  goto 452
 
@@ -6135,7 +6135,7 @@ state 395
 	AUTO  shift 29
 	NORETURN  shift 31
 	TYPENAME  shift 36
-	.  reduce 123 (src line 396)
+	.  reduce 123 (src line 397)
 
 	parameters  goto 454
 	parameter_list  goto 257
@@ -6153,14 +6153,14 @@ state 395
 state 396
 	comma_expr:  comma_expr ',' expression.    (302)
 
-	.  reduce 302 (src line 837)
+	.  reduce 302 (src line 839)
 
 
 state 397
 	struct_specifier:  struct_or_union type_attributes ID type_attributes '{'.member_list '}' type_attributes 
 	member_list: .    (82)
 
-	.  reduce 82 (src line 302)
+	.  reduce 82 (src line 303)
 
 	member_list  goto 455
 
@@ -6168,14 +6168,14 @@ state 398
 	struct_specifier:  struct_or_union type_attributes '{' member_list '}'.type_attributes 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 456
 
 state 399
 	member_list:  member_list member.    (81)
 
-	.  reduce 81 (src line 300)
+	.  reduce 81 (src line 301)
 
 
 state 400
@@ -6198,7 +6198,7 @@ state 400
 state 401
 	member:  static_assert.    (85)
 
-	.  reduce 85 (src line 310)
+	.  reduce 85 (src line 311)
 
 
 state 402
@@ -6254,7 +6254,7 @@ state 402
 state 403
 	member:  ';'.    (87)
 
-	.  reduce 87 (src line 312)
+	.  reduce 87 (src line 313)
 
 
 state 404
@@ -6304,7 +6304,7 @@ state 404
 state 405
 	ternary_expression:  logical_or_expression QUESTION ':' ternary_expression.    (287)
 
-	.  reduce 287 (src line 810)
+	.  reduce 287 (src line 811)
 
 
 state 406
@@ -6376,19 +6376,19 @@ state 407
 state 408
 	cast_expr:  '(' type_name ')' cast_expr.    (256)
 
-	.  reduce 256 (src line 742)
+	.  reduce 256 (src line 743)
 
 
 state 409
 	postfix_expr:  postfix_expr '[' comma_expr ']'.    (230)
 
-	.  reduce 230 (src line 698)
+	.  reduce 230 (src line 699)
 
 
 state 410
 	postfix_expr:  postfix_expr '(' args ')'.    (231)
 
-	.  reduce 231 (src line 700)
+	.  reduce 231 (src line 701)
 
 
 state 411
@@ -6452,7 +6452,7 @@ state 413
 	unary_expr:  SIZEOF '(' type_name ')'.    (252)
 
 	'{'  shift 407
-	.  reduce 252 (src line 733)
+	.  reduce 252 (src line 734)
 
 
 state 414
@@ -6462,7 +6462,7 @@ state 414
 	unary_expr:  ALIGNOF '(' type_name ')'.    (254)
 
 	'{'  shift 407
-	.  reduce 254 (src line 736)
+	.  reduce 254 (src line 737)
 
 
 state 415
@@ -6609,7 +6609,7 @@ state 417
 state 418
 	label:  ID ':'.    (164)
 
-	.  reduce 164 (src line 512)
+	.  reduce 164 (src line 513)
 
 
 state 419
@@ -6622,13 +6622,13 @@ state 419
 state 420
 	label:  DEFAULT ':'.    (166)
 
-	.  reduce 166 (src line 516)
+	.  reduce 166 (src line 517)
 
 
 state 421
 	expression_stmt:  comma_expr ';'.    (199)
 
-	.  reduce 199 (src line 591)
+	.  reduce 199 (src line 592)
 
 
 state 422
@@ -6783,7 +6783,7 @@ state 424
 	'-'  shift 120
 	'~'  shift 121
 	'!'  shift 122
-	.  reduce 215 (src line 663)
+	.  reduce 215 (src line 664)
 
 	declaration  goto 480
 	for_declaration  goto 478
@@ -6827,13 +6827,13 @@ state 425
 state 426
 	substatement:  statement.    (203)
 
-	.  reduce 203 (src line 607)
+	.  reduce 203 (src line 608)
 
 
 state 427
 	statement:  unlabeled_statement.    (162)
 
-	.  reduce 162 (src line 505)
+	.  reduce 162 (src line 506)
 
 
 state 428
@@ -6961,7 +6961,7 @@ state 429
 state 430
 	return_stmt:  RETURN ';'.    (216)
 
-	.  reduce 216 (src line 666)
+	.  reduce 216 (src line 667)
 
 
 state 431
@@ -6976,13 +6976,13 @@ state 431
 state 432
 	break_stmt:  BREAK ';'.    (212)
 
-	.  reduce 212 (src line 651)
+	.  reduce 212 (src line 652)
 
 
 state 433
 	continue_stmt:  CONTINUE ';'.    (213)
 
-	.  reduce 213 (src line 656)
+	.  reduce 213 (src line 657)
 
 
 state 434
@@ -7053,7 +7053,7 @@ state 437
 
 	STRING_LIT  shift 491
 	'['  shift 492
-	.  reduce 190 (src line 564)
+	.  reduce 190 (src line 565)
 
 	asm_operands  goto 488
 	asm_operand_list  goto 489
@@ -7081,7 +7081,7 @@ state 439
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	.  reduce 24 (src line 174)
+	.  reduce 24 (src line 175)
 
 	type_attribute  goto 154
 
@@ -7145,7 +7145,7 @@ state 440
 state 441
 	initializer:  '{' init_list '}'.    (157)
 
-	.  reduce 157 (src line 490)
+	.  reduce 157 (src line 491)
 
 
 state 442
@@ -7199,13 +7199,13 @@ state 442
 state 443
 	init_entry:  designator_list initializer.    (149)
 
-	.  reduce 149 (src line 469)
+	.  reduce 149 (src line 470)
 
 
 state 444
 	designator_list:  designator_list designator.    (152)
 
-	.  reduce 152 (src line 477)
+	.  reduce 152 (src line 478)
 
 
 state 445
@@ -7259,7 +7259,7 @@ state 445
 state 446
 	designator:  '.' member_name.    (153)
 
-	.  reduce 153 (src line 480)
+	.  reduce 153 (src line 481)
 
 
 state 447
@@ -7281,13 +7281,13 @@ state 448
 state 449
 	parameters:  parameter_list ',' ELLIPSIS.    (122)
 
-	.  reduce 122 (src line 395)
+	.  reduce 122 (src line 396)
 
 
 state 450
 	parameter_list:  parameter_list ',' parameter.    (125)
 
-	.  reduce 125 (src line 401)
+	.  reduce 125 (src line 402)
 
 
 state 451
@@ -7297,7 +7297,7 @@ state 451
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	.  reduce 126 (src line 404)
+	.  reduce 126 (src line 405)
 
 	type_attribute  goto 154
 
@@ -7335,7 +7335,7 @@ state 452
 	AUTO  shift 29
 	NORETURN  shift 31
 	TYPENAME  shift 36
-	.  reduce 123 (src line 396)
+	.  reduce 123 (src line 397)
 
 	parameters  goto 501
 	parameter_list  goto 257
@@ -7353,7 +7353,7 @@ state 452
 state 453
 	direct_abstract_declarator:  '(' abstract_declarator ')'.    (134)
 
-	.  reduce 134 (src line 424)
+	.  reduce 134 (src line 425)
 
 
 state 454
@@ -7422,7 +7422,7 @@ state 456
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	.  reduce 80 (src line 296)
+	.  reduce 80 (src line 297)
 
 	type_attribute  goto 154
 
@@ -7438,13 +7438,13 @@ state 457
 state 458
 	member:  declaration_specifiers ';'.    (84)
 
-	.  reduce 84 (src line 308)
+	.  reduce 84 (src line 309)
 
 
 state 459
 	member_declarator_list:  member_declarator.    (88)
 
-	.  reduce 88 (src line 315)
+	.  reduce 88 (src line 316)
 
 
 state 460
@@ -7453,7 +7453,7 @@ state 460
 	type_attributes: .    (75)
 
 	':'  shift 507
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 506
 
@@ -7505,19 +7505,19 @@ state 461
 state 462
 	member:  EXTENSION member.    (86)
 
-	.  reduce 86 (src line 311)
+	.  reduce 86 (src line 312)
 
 
 state 463
 	ternary_expression:  logical_or_expression QUESTION comma_expr ':' ternary_expression.    (286)
 
-	.  reduce 286 (src line 808)
+	.  reduce 286 (src line 809)
 
 
 state 464
 	primary_expr:  '(' '{' block_item_list '}' ')'.    (225)
 
-	.  reduce 225 (src line 685)
+	.  reduce 225 (src line 686)
 
 
 state 465
@@ -7533,13 +7533,13 @@ state 465
 state 466
 	postfix_expr:  '(' type_name ')' '{' '}'.    (238)
 
-	.  reduce 238 (src line 715)
+	.  reduce 238 (src line 716)
 
 
 state 467
 	arg_list:  arg_list ',' expression.    (309)
 
-	.  reduce 309 (src line 857)
+	.  reduce 309 (src line 859)
 
 
 state 468
@@ -7554,7 +7554,7 @@ state 468
 state 469
 	generic_assoc_list:  generic_assoc.    (305)
 
-	.  reduce 305 (src line 847)
+	.  reduce 305 (src line 849)
 
 
 state 470
@@ -7588,7 +7588,7 @@ state 473
 state 474
 	label:  CASE ternary_expression ':'.    (165)
 
-	.  reduce 165 (src line 514)
+	.  reduce 165 (src line 515)
 
 
 state 475
@@ -7644,7 +7644,7 @@ state 478
 	'-'  shift 120
 	'~'  shift 121
 	'!'  shift 122
-	.  reduce 215 (src line 663)
+	.  reduce 215 (src line 664)
 
 	postfix_expr  goto 114
 	opt_expression  goto 520
@@ -7670,13 +7670,13 @@ state 479
 	comma_expr:  comma_expr.',' expression 
 
 	','  shift 287
-	.  reduce 214 (src line 661)
+	.  reduce 214 (src line 662)
 
 
 state 480
 	for_declaration:  declaration.    (207)
 
-	.  reduce 207 (src line 628)
+	.  reduce 207 (src line 629)
 
 
 state 481
@@ -7689,7 +7689,7 @@ state 481
 state 482
 	statement:  label statement.    (163)
 
-	.  reduce 163 (src line 507)
+	.  reduce 163 (src line 508)
 
 
 state 483
@@ -7704,13 +7704,13 @@ state 483
 state 484
 	return_stmt:  RETURN comma_expr ';'.    (217)
 
-	.  reduce 217 (src line 669)
+	.  reduce 217 (src line 670)
 
 
 state 485
 	goto_stmt:  GOTO ID ';'.    (210)
 
-	.  reduce 210 (src line 644)
+	.  reduce 210 (src line 645)
 
 
 state 486
@@ -7725,7 +7725,7 @@ state 486
 state 487
 	asm_stmt:  asm_template ')' ';'.    (179)
 
-	.  reduce 179 (src line 535)
+	.  reduce 179 (src line 536)
 
 
 state 488
@@ -7743,13 +7743,13 @@ state 489
 	asm_operand_list:  asm_operand_list.',' asm_operand 
 
 	','  shift 526
-	.  reduce 189 (src line 562)
+	.  reduce 189 (src line 563)
 
 
 state 490
 	asm_operand_list:  asm_operand.    (191)
 
-	.  reduce 191 (src line 567)
+	.  reduce 191 (src line 568)
 
 
 state 491
@@ -7769,37 +7769,37 @@ state 492
 state 493
 	asm_stmt:  ASM_KW asm_qualifiers ';'.    (183)
 
-	.  reduce 183 (src line 544)
+	.  reduce 183 (src line 545)
 
 
 state 494
 	init_list:  init_list ',' init_entry.    (146)
 
-	.  reduce 146 (src line 458)
+	.  reduce 146 (src line 459)
 
 
 state 495
 	initializer:  '{' init_list ',' '}'.    (158)
 
-	.  reduce 158 (src line 491)
+	.  reduce 158 (src line 492)
 
 
 state 496
 	init_entry:  designator_list '=' initializer.    (148)
 
-	.  reduce 148 (src line 466)
+	.  reduce 148 (src line 467)
 
 
 state 497
 	init_entry:  member_name ':' initializer.    (150)
 
-	.  reduce 150 (src line 471)
+	.  reduce 150 (src line 472)
 
 
 state 498
 	designator:  '[' const_int_expr ']'.    (154)
 
-	.  reduce 154 (src line 482)
+	.  reduce 154 (src line 483)
 
 
 state 499
@@ -7850,7 +7850,7 @@ state 499
 state 500
 	static_assert:  STATIC_ASSERT '(' const_int_expr ',' STRING_LIT ')' ';'.    (29)
 
-	.  reduce 29 (src line 193)
+	.  reduce 29 (src line 194)
 
 
 state 501
@@ -7863,21 +7863,21 @@ state 501
 state 502
 	direct_abstract_declarator:  '(' prototype parameters ')'.    (136)
 
-	.  reduce 136 (src line 427)
+	.  reduce 136 (src line 428)
 
 
 state 503
 	struct_specifier:  struct_or_union type_attributes ID type_attributes '{' member_list '}'.type_attributes 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 531
 
 state 504
 	member:  declaration_specifiers member_declarator_list ';'.    (83)
 
-	.  reduce 83 (src line 305)
+	.  reduce 83 (src line 306)
 
 
 state 505
@@ -7901,7 +7901,7 @@ state 506
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	.  reduce 90 (src line 322)
+	.  reduce 90 (src line 323)
 
 	type_attribute  goto 154
 
@@ -7953,7 +7953,7 @@ state 507
 state 508
 	member_declarator:  ':' const_int_expr.    (92)
 
-	.  reduce 92 (src line 325)
+	.  reduce 92 (src line 326)
 
 
 state 509
@@ -8016,13 +8016,13 @@ state 509
 state 510
 	postfix_expr:  '(' type_name ')' '{' init_list '}'.    (236)
 
-	.  reduce 236 (src line 711)
+	.  reduce 236 (src line 712)
 
 
 state 511
 	primary_expr:  GENERIC '(' expression ',' generic_assoc_list ')'.    (226)
 
-	.  reduce 226 (src line 687)
+	.  reduce 226 (src line 688)
 
 
 state 512
@@ -8168,13 +8168,13 @@ state 514
 state 515
 	primary_expr:  VA_ARG '(' expression ',' type_name ')'.    (227)
 
-	.  reduce 227 (src line 689)
+	.  reduce 227 (src line 690)
 
 
 state 516
 	primary_expr:  TYPES_COMPATIBLE '(' type_name ',' type_name ')'.    (228)
 
-	.  reduce 228 (src line 691)
+	.  reduce 228 (src line 692)
 
 
 state 517
@@ -8359,7 +8359,7 @@ state 519
 	'-'  shift 120
 	'~'  shift 121
 	'!'  shift 122
-	.  reduce 215 (src line 663)
+	.  reduce 215 (src line 664)
 
 	postfix_expr  goto 114
 	opt_expression  goto 540
@@ -8513,7 +8513,7 @@ state 522
 state 523
 	goto_stmt:  GOTO '*' comma_expr ';'.    (211)
 
-	.  reduce 211 (src line 647)
+	.  reduce 211 (src line 648)
 
 
 state 524
@@ -8530,7 +8530,7 @@ state 525
 
 	STRING_LIT  shift 491
 	'['  shift 492
-	.  reduce 190 (src line 564)
+	.  reduce 190 (src line 565)
 
 	asm_operands  goto 545
 	asm_operand_list  goto 489
@@ -8608,7 +8608,7 @@ state 529
 state 530
 	direct_abstract_declarator:  direct_abstract_declarator '(' prototype parameters ')'.    (138)
 
-	.  reduce 138 (src line 430)
+	.  reduce 138 (src line 431)
 
 
 state 531
@@ -8618,46 +8618,46 @@ state 531
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	.  reduce 79 (src line 294)
+	.  reduce 79 (src line 295)
 
 	type_attribute  goto 154
 
 state 532
 	member_declarator_list:  member_declarator_list ',' member_declarator.    (89)
 
-	.  reduce 89 (src line 317)
+	.  reduce 89 (src line 318)
 
 
 state 533
 	member_declarator:  declarator ':' const_int_expr.type_attributes 
 	type_attributes: .    (75)
 
-	.  reduce 75 (src line 282)
+	.  reduce 75 (src line 283)
 
 	type_attributes  goto 550
 
 state 534
 	postfix_expr:  '(' type_name ')' '{' init_list ',' '}'.    (237)
 
-	.  reduce 237 (src line 713)
+	.  reduce 237 (src line 714)
 
 
 state 535
 	generic_assoc_list:  generic_assoc_list ',' generic_assoc.    (306)
 
-	.  reduce 306 (src line 849)
+	.  reduce 306 (src line 851)
 
 
 state 536
 	generic_assoc:  type_name ':' assign_expr.    (143)
 
-	.  reduce 143 (src line 448)
+	.  reduce 143 (src line 449)
 
 
 state 537
 	generic_assoc:  DEFAULT ':' assign_expr.    (144)
 
-	.  reduce 144 (src line 451)
+	.  reduce 144 (src line 452)
 
 
 state 538
@@ -8665,13 +8665,13 @@ state 538
 	selection_stmt:  IF '(' comma_expr ')' substatement.ELSE substatement 
 
 	ELSE  shift 551
-	.  reduce 201 (src line 596)
+	.  reduce 201 (src line 597)
 
 
 state 539
 	iteration_stmt:  WHILE '(' comma_expr ')' substatement.    (204)
 
-	.  reduce 204 (src line 611)
+	.  reduce 204 (src line 612)
 
 
 state 540
@@ -8708,7 +8708,7 @@ state 541
 	'-'  shift 120
 	'~'  shift 121
 	'!'  shift 122
-	.  reduce 215 (src line 663)
+	.  reduce 215 (src line 664)
 
 	postfix_expr  goto 114
 	opt_expression  goto 553
@@ -8741,13 +8741,13 @@ state 542
 state 543
 	switch_stmt:  SWITCH '(' comma_expr ')' substatement.    (209)
 
-	.  reduce 209 (src line 638)
+	.  reduce 209 (src line 639)
 
 
 state 544
 	asm_stmt:  asm_template ':' asm_operands ')' ';'.    (180)
 
-	.  reduce 180 (src line 538)
+	.  reduce 180 (src line 539)
 
 
 state 545
@@ -8762,7 +8762,7 @@ state 545
 state 546
 	asm_operand_list:  asm_operand_list ',' asm_operand.    (192)
 
-	.  reduce 192 (src line 570)
+	.  reduce 192 (src line 571)
 
 
 state 547
@@ -8784,7 +8784,7 @@ state 548
 state 549
 	designator:  '[' const_int_expr ELLIPSIS const_int_expr ']'.    (155)
 
-	.  reduce 155 (src line 484)
+	.  reduce 155 (src line 485)
 
 
 state 550
@@ -8794,7 +8794,7 @@ state 550
 	ATTR_PACKED  shift 42
 	ATTR_ALIGNED  shift 43
 	ATTR_MODE  shift 44
-	.  reduce 91 (src line 324)
+	.  reduce 91 (src line 325)
 
 	type_attribute  goto 154
 
@@ -8902,7 +8902,7 @@ state 552
 	'-'  shift 120
 	'~'  shift 121
 	'!'  shift 122
-	.  reduce 215 (src line 663)
+	.  reduce 215 (src line 664)
 
 	postfix_expr  goto 114
 	opt_expression  goto 560
@@ -8949,7 +8949,7 @@ state 556
 	asm_clobbers: .    (196)
 
 	STRING_LIT  shift 566
-	.  reduce 196 (src line 583)
+	.  reduce 196 (src line 584)
 
 	asm_clobbers  goto 564
 	asm_clobber_list  goto 565
@@ -8957,7 +8957,7 @@ state 556
 state 557
 	asm_operand:  STRING_LIT '(' comma_expr ')'.    (193)
 
-	.  reduce 193 (src line 574)
+	.  reduce 193 (src line 575)
 
 
 state 558
@@ -8970,7 +8970,7 @@ state 558
 state 559
 	selection_stmt:  IF '(' comma_expr ')' substatement ELSE substatement.    (202)
 
-	.  reduce 202 (src line 600)
+	.  reduce 202 (src line 601)
 
 
 state 560
@@ -9060,13 +9060,13 @@ state 561
 state 562
 	do_while_stmt:  DO substatement WHILE '(' comma_expr ')' ';'.    (208)
 
-	.  reduce 208 (src line 632)
+	.  reduce 208 (src line 633)
 
 
 state 563
 	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ')' ';'.    (181)
 
-	.  reduce 181 (src line 540)
+	.  reduce 181 (src line 541)
 
 
 state 564
@@ -9081,13 +9081,13 @@ state 565
 	asm_clobber_list:  asm_clobber_list.',' STRING_LIT 
 
 	','  shift 571
-	.  reduce 195 (src line 581)
+	.  reduce 195 (src line 582)
 
 
 state 566
 	asm_clobber_list:  STRING_LIT.    (197)
 
-	.  reduce 197 (src line 586)
+	.  reduce 197 (src line 587)
 
 
 state 567
@@ -9216,7 +9216,7 @@ state 568
 state 569
 	for_stmt:  FOR '(' for_declaration opt_expression ';' opt_expression ')' substatement.    (206)
 
-	.  reduce 206 (src line 622)
+	.  reduce 206 (src line 623)
 
 
 state 570
@@ -9245,25 +9245,25 @@ state 572
 state 573
 	for_stmt:  FOR '(' opt_expression ';' opt_expression ';' opt_expression ')' substatement.    (205)
 
-	.  reduce 205 (src line 617)
+	.  reduce 205 (src line 618)
 
 
 state 574
 	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'.    (182)
 
-	.  reduce 182 (src line 542)
+	.  reduce 182 (src line 543)
 
 
 state 575
 	asm_clobber_list:  asm_clobber_list ',' STRING_LIT.    (198)
 
-	.  reduce 198 (src line 588)
+	.  reduce 198 (src line 589)
 
 
 state 576
 	asm_operand:  '[' ID ']' STRING_LIT '(' comma_expr ')'.    (194)
 
-	.  reduce 194 (src line 577)
+	.  reduce 194 (src line 578)
 
 
 109 terminals, 103 nonterminals

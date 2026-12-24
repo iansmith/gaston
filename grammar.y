@@ -104,6 +104,7 @@ package main
 program
 	: declaration_list
 		{ l := yylex.(*lexer)
+		  l.endOfUnit()
 		  l.result = l.finishProgram(append($1, l.endOfFile()...)) }
 	| CONST_ARG '(' const_int_expr ')'  /* an attribute argument: see constArg */
 		{ yylex.(*lexer).constVal = $3 }
@@ -127,7 +128,7 @@ external_declaration
 	| untyped_declarator_list ';'
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs($1.nodes)) }
 	| asm_template ')' ';'     { $$ = nil }
-	| ';'                      { $$ = nil }
+	| ';'                      { yylex.(*lexer).gnuC($<pos>1, fileSemicolon); $$ = nil }
 	| EXTENSION ';'            { $$ = yylex.(*lexer).extended(nil) }
 	;
 
@@ -440,7 +441,7 @@ block_item_list
 		{ $2.Children = append($2.Children, &Node{Pos: $<pos>2, Kind: KindExprStmt})
 		  $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
 	| block_item_list declaration
-		{ $$ = append($1, yylex.(*lexer).withPending($2)...) }
+		{ yylex.(*lexer).afterLabel($1, labelOnDeclaration); $$ = append($1, yylex.(*lexer).withPending($2)...) }
 	| /* empty */
 		{ yylex.(*lexer).beginBlock(); $$ = nil }
 	;
@@ -482,14 +483,14 @@ designator
 	| '[' const_int_expr ']'      { $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "[", Val: $2} }
 	/* GNU: a range of elements that all get the value */
 	| '[' const_int_expr ELLIPSIS const_int_expr ']'
-		{ $$ = yylex.(*lexer).rangeDesignator($<pos>1, $2, $4) }
+		{ yylex.(*lexer).gnuC($<pos>1, rangeDesignator); $$ = yylex.(*lexer).rangeDesignator($<pos>1, $2, $4) }
 	;
 
 initializer
 	: assign_expr                 { $$ = $1 }
 	| '{' init_list '}'           { $$ = &Node{Pos: $<pos>1, Kind: KindInitList, Children: $2} }
 	| '{' init_list ',' '}'       { $$ = &Node{Pos: $<pos>1, Kind: KindInitList, Children: $2} }
-	| '{' '}'                     { $$ = &Node{Pos: $<pos>1, Kind: KindInitList} }
+	| '{' '}'                     { yylex.(*lexer).gnuC($<pos>1, emptyBraces); $$ = &Node{Pos: $<pos>1, Kind: KindInitList} }
 	;
 
 assign_expr
@@ -499,7 +500,7 @@ assign_expr
 
 compound_stmt
 	: '{' block_item_list '}'
-		{ yylex.(*lexer).endBlock(); $$ = &Node{Pos: $<pos>1, Kind: KindCompound, Children: $2} }
+		{ yylex.(*lexer).afterLabel($2, labelAtEnd); yylex.(*lexer).endBlock(); $$ = &Node{Pos: $<pos>1, Kind: KindCompound, Children: $2} }
 	;
 
 statement
@@ -645,7 +646,7 @@ goto_stmt
 	: GOTO ID ';'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGoto, Name: $2} }
 	| GOTO '*' comma_expr ';'
-		{ $$ = &Node{Pos: $<pos>1, Kind: KindIndirectGoto, Children: []*Node{$3}} }
+		{ yylex.(*lexer).gnuC($<pos>1, computedGoto); $$ = &Node{Pos: $<pos>1, Kind: KindIndirectGoto, Children: []*Node{$3}} }
 	;
 
 break_stmt
@@ -683,7 +684,7 @@ primary_expr
 	| '(' comma_expr ')'  { $$ = $2; $$.Parens = $$.Kind == KindVar }
 	/* ── Statement expressions (GCC extension) ── */
 	| '(' '{' block_item_list '}' ')'
-		{ yylex.(*lexer).endBlock(); $$ = &Node{Pos: $<pos>1, Kind: KindStmtExpr, Children: $3} }
+		{ yylex.(*lexer).afterLabel($3, labelAtEnd); yylex.(*lexer).endBlock(); yylex.(*lexer).gnuC($<pos>1, statementExpr); $$ = &Node{Pos: $<pos>1, Kind: KindStmtExpr, Children: $3} }
 	| GENERIC '(' expression ',' generic_assoc_list ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
@@ -713,7 +714,7 @@ postfix_expr
 	| '(' type_name ')' '{' init_list ',' '}'
 		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), $5); $$.Pos = $<pos>1 }
 	| '(' type_name ')' '{' '}'
-		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), nil); $$.Pos = $<pos>1 }
+		{ yylex.(*lexer).gnuC($<pos>4, emptyBraces); $$ = compoundLitNode(yylex.(*lexer).fixedType($2), nil); $$.Pos = $<pos>1 }
 	;
 
 unary_expr
@@ -728,7 +729,7 @@ unary_expr
 	| '!' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "!", Children: []*Node{$2}} }
 	| PARTOP cast_expr    { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: $1, Children: []*Node{$2}} }
 	| EXTENSION cast_expr { $$ = yylex.(*lexer).extended([]*Node{$2})[0] }
-	| ANDAND ID           { $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
+	| ANDAND ID           { yylex.(*lexer).gnuC($<pos>1, labelAddress); $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
 	| SIZEOF unary_expr   { $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
 		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizeNode($3, KindSizeof)); $$.Pos = $<pos>1 }
@@ -808,7 +809,8 @@ ternary_expression
 	| logical_or_expression QUESTION comma_expr ':' ternary_expression
 		{ $$ = &Node{Pos: $<pos>2, Kind: KindTernary, Children: []*Node{$1, $3, $5}} }
 	| logical_or_expression QUESTION ':' ternary_expression
-		{ $$ = &Node{Pos: $<pos>2, Kind: KindTernary, Children: []*Node{$1, {Pos: $<pos>2, Kind: KindCondValue}, $4}} }
+		{ yylex.(*lexer).gnuC($<pos>2, omittedOperand)
+		  $$ = &Node{Pos: $<pos>2, Kind: KindTernary, Children: []*Node{$1, {Pos: $<pos>2, Kind: KindCondValue}, $4}} }
 	;
 
 expression

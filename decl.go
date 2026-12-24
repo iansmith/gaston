@@ -471,7 +471,9 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			}
 			n, isConst := -1, true
 			if dv.bound != nil {
-				n, isConst = l.tryConstInt(dv.bound)
+				if n, isConst = l.tryConstInt(dv.bound); isConst {
+					l.arrayBound(d.Name, n)
+				}
 			}
 			if ctx == inParam && !isConst {
 				l.checkBound(dv.bound, name)
@@ -962,6 +964,7 @@ func (l *lexer) bitWidth(d *Declarator, ct *CType) int {
 // stands for an anonymous one.
 func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members []*Node) *structSpec {
 	spec := &structSpec{isAnon: tag == "", isDef: true}
+	l.namedMembers(isUnion, members)
 	if tag == "" {
 		tag = l.nextAnon()
 	} else if l.sym.structDefs[tag] != nil {
@@ -1028,6 +1031,7 @@ func (l *lexer) enumerator(name string, val int) *Node {
 		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
 	}
 	l.declareName(name, nameEnumConst, false)
+	l.enumValue(val)
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1
 	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}

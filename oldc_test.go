@@ -36,6 +36,7 @@ var oldCPrograms = []string{
 	"trigraph",
 	"multichar",
 	"empty_decl",
+	"gnu_syntax",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by

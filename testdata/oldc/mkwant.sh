@@ -14,4 +14,10 @@ for n in "$@"; do
 	status=0
 	"$tmp/p" > "$n.out" || status=$?
 	echo "exit $status" >> "$n.out"
+	if [ -e "$n.pedantic" ]; then
+		# What a pedantic gcc says of it: "line: text" for each diagnostic.
+		LC_ALL=C gcc -pedantic $flags -fsyntax-only "$n.c" 2>&1 |
+			sed -n -E "s/^$n\\.c:([0-9]+):[0-9]+: (warning|error): (.*)/\\1: \\3/p" |
+			sed -E 's/ \[-W[^]]*\]$//' > "$n.pedantic"
+	fi
 done

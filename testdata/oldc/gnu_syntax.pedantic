@@ -1,0 +1,27 @@
+5: struct has no members
+6: union has no members
+7: struct has no named members
+8: ISO C forbids zero-size array 'd'
+9: ISO C forbids forward references to 'enum' types
+10: ISO C forbids forward references to 'enum' types
+12: ISO C restricts enumerator values to range of 'int' before C2X
+13: ISO C forbids zero-size array 'zero'
+14: ISO C forbids specifying range of elements to initialize
+15: ISO C forbids empty initializer braces before C2X
+16: ISO C does not support '__int128' types
+17: ISO C does not allow extra ';' outside of a function
+20: ISO C does not support '__FUNCTION__' predefined identifier
+21: ISO C does not support '__PRETTY_FUNCTION__' predefined identifier
+25: taking the address of a label is non-standard
+25: taking the address of a label is non-standard
+26: ISO C forbids 'goto *expr;'
+37: a label can only be part of a statement and a declaration is not a statement
+40: label at end of compound statement
+45: label at end of compound statement
+56: ISO C forbids zero-size array
+69: ISO C forbids omitting the middle term of a '?:' expression
+69: ISO C forbids omitting the middle term of a '?:' expression
+70: ISO C forbids braced-groups within expressions
+72: non-ISO-standard escape sequence, '\e'
+72: non-ISO-standard escape sequence, '\E'
+72: unknown escape sequence: '\('

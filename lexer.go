@@ -157,6 +157,7 @@ func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
 // extension), the type is incomplete, which is represented as void.
 func (l *lexer) enumRef(tag string) *structSpec {
 	ct := l.enums[tag]
+	l.enumTag(ct)
 	if ct == nil {
 		ct = &CType{Kind: TypeVoid, Enum: tag}
 		restoreLater(l, l.enums, tag)
@@ -529,6 +530,7 @@ scan:
 		if word == "_Atomic" && l.atomicSpecifierAhead() {
 			return ATOMIC_SPEC
 		}
+		l.gnuWord(word)
 		if tok, ok := keywords[word]; ok {
 			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])

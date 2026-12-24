@@ -3282,6 +3282,7 @@ type ifEval struct {
 	toks   []ppTok
 	err    error    // the first error; it makes the condition false
 	warned []string // warnings of its constants
+	gnu    []string // and what a pedantic GCC rejects in them, see gnuc.go
 }
 
 // evalIf evaluates the condition of a #if or #elif.
@@ -3299,6 +3300,9 @@ func (p *preprocessor) evalIf(dir string, toks []ppTok, line int) bool {
 	v := e.conditional(true)
 	for _, msg := range e.warned {
 		p.warnAt(line, "%s", msg)
+	}
+	for _, msg := range e.gnu {
+		p.pedwarnAt(line, "%s", msg)
 	}
 	if t := e.peek(); t.kind != ppEOF {
 		switch {
@@ -3704,6 +3708,7 @@ func (e *ifEval) char(text string) ifValue {
 		}
 		c := s[1]
 		s = s[2:]
+		e.escape(c)
 		digits := func(max int, base uint32) (v uint32) {
 			for n := 0; n < max && len(s) > 0 && isHexDigit(s[0]) && uint32(hexDigitValue(s[0])) < base; n++ {
 				v = v*base + uint32(hexDigitValue(s[0]))
