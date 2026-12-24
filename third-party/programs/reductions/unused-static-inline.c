@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: "ok"
 /* gcc -O0 links this and prints "ok"; gaston: "linker: undefined symbols:
    'missing'". gcc compiles a static function that is declared inline only if
    something that it compiles refers to it, so a header may define one that

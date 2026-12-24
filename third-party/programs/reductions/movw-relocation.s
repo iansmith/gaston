@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: status 42
 // An object of another compiler that builds an absolute address in a register
 // 16 bits at a time: TinyCC does that for every object and function it names.
 //

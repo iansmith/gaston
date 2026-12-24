@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: "6 9 12"
 /* gcc prints "6 9 12"; gaston: "initializer: type has no size" for each of the
    three compound literals. The type name of a compound literal may contain
    typeof(expression), directly or through a typedef; the same type names are

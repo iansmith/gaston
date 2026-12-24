@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: "42"
 /* gcc prints 42; gaston -nostdinc (as with musl): <stdatomic.h> not found. */
 #include <stdio.h>
 #include <stdatomic.h>

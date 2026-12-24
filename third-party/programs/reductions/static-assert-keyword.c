@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: "7"
 /* Fixed: the keywords of each standard are gcc's (keywords.go). It was:
  * static_assert is a keyword only from C23. Before it, without <assert.h>, it
  * is an ordinary identifier: gcc 13 (-std=c99, c11, gnu17) compiles this and it

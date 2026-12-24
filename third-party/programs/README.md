@@ -153,8 +153,10 @@ with its 128-bit product among them.
 
 Each failure is the first one the program meets, reduced to a file in
 `reductions/`; the file's first comment says what gcc prints and what gaston
-does. Compile them with the flags of `muslsrc.UserFlags`. Ranked by how much
-ordinary C each one stops:
+does. Compile them with the flags of `muslsrc.UserFlags`. The first line of each
+says what to expect of both compilers in a form that `TestReductions`
+(`reductions_test.go`) checks, so one that starts to pass fails the test until
+its line says so. Ranked by how much ordinary C each one stops:
 
 | # | Reduction | What differs | Stops |
 |---|---|---|---|
@@ -165,7 +167,7 @@ ordinary C each one stops:
 | 5 | `undef-option.c` | fixed by PR #95 (it was: `-U NAME` defines NAME as empty) | found while looking for a way past 6 |
 | 6 | `inline-asm.c` | inline asm with instructions | xxhash |
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
-| 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |
+| 8 | `implicit-declaration.c` | fixed (it was: a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not) | pcre2, until `-DHAVE_UNISTD_H=1` |
 | 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 | 11 | `universal-character-name.c` | fixed on this branch (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |

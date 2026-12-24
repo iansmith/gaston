@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: "1 2 4 8 16 8 fffffffffffffffe0000000000000001"
 /* gcc prints "1 2 4 8 16 8 fffffffffffffffe0000000000000001", and so does
    gaston since PR #108. It was: "attribute 'mode' is not supported, and the
    program means something else without it" for each of the six typedefs

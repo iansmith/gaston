@@ -1,3 +1,4 @@
+// gaston: prints "8 53 0"; gcc: "16 113 1"
 // gcc prints "16 113 1". gaston, with the flags of muslsrc.UserFlags, prints
 // "8 53 0": -mlong-double-64 is one of those flags, because the musl that
 // gaston builds is built that way. A program that asks is told the truth, and

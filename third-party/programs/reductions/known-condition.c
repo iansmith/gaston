@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: "3 1"
 /* gcc -O0 links this and prints "3 1"; gaston: "linker: undefined symbols:
    'missing'". gcc folds "x && 0" although it is not a constant expression and
    does not compile what it excludes, so a program can choose among functions
