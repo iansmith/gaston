@@ -45,6 +45,7 @@ var oldCPrograms = []string{
 	"pragma_poison",
 	"gnu_inline_override",
 	"implicit_void",
+	"struct_no_semicolon",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
@@ -671,6 +672,50 @@ func TestImplicitIntKeepsVoid(t *testing.T) {
 					t.Errorf("%s: %q: symbols %s, want %s", filepath.Base(cc), src, got, want)
 				}
 			}
+		}
+	}
+}
+
+// TestNoSemicolonAtEndOfStruct: the last member of a struct or union may go
+// without its ";", with a warning of gcc's that -pedantic-errors makes an
+// error, as -Werror does, and that neither __extension__ nor a macro silences.
+// In a system header it is not given.
+func TestNoSemicolonAtEndOfStruct(t *testing.T) {
+	const missing = "no semicolon at end of struct or union"
+	const nothing = "declaration does not declare anything"
+	for _, tt := range []struct {
+		src  string
+		want []string
+	}{
+		{"struct a { int x };", []string{"1: " + missing}},
+		{"struct b { int x; int y\n};", []string{"2: " + missing}},
+		{"union u { int x; char c[4] };", []string{"1: " + missing}},
+		{"struct c { int x : 3 };", []string{"1: " + missing}},
+		{"struct d { struct { int i } in;\nint z };", []string{"1: " + missing, "2: " + missing}},
+		{"struct e { int x, y };", []string{"1: " + missing}},
+		{"struct f { int x __attribute__((unused)) };", []string{"1: " + missing}},
+		{"struct a { int x; };\nstruct g { int y; struct a };", []string{"2: " + nothing, "2: " + missing}},
+		{"struct j { int x } v1, v2;", []string{"1: " + missing}},
+		{"typedef struct { char *p } T;\nT t;", []string{"1: " + missing}},
+		{"int f(void) { struct loc { long l } s = { 1 };\nreturn (int)sizeof(struct { int q }) + (int)s.l; }", []string{"1: " + missing, "2: " + missing}},
+		{"__extension__ struct a { int x };\nstruct b { __extension__ int y };", []string{"1: " + missing, "2: " + missing}},
+		{"#define M struct m { int z }\nM;", []string{"1: " + missing, "2: note: in expansion of macro 'M'"}},
+		{"struct n { int a <: 2 :> %>;", []string{"1: " + missing}},
+		{"struct k { int x; };\nenum en { A, B };\nint a[] = { 1, 2 };\nstruct s { int x; struct { int y; }; } v = { 1, { 2 } };", nil},
+	} {
+		saidInModes(t, "", tt.src, tt.want)
+	}
+	dir := tree(t, map[string]string{"h.h": "struct before { int x };\n#pragma GCC system_header\nstruct sys { int x };\n", "t.c": "#include \"h.h\"\nstruct sys v;\n"})
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, cc := range compilers {
+		if status, got := inlineSaidOf(t, dir, cc, "t.c"); status != 0 || !slices.Equal(got, []string{"h.h:1 " + missing}) {
+			t.Errorf("%s: a system header: status %d, said %q", filepath.Base(cc), status, got)
+		}
+		if status, _ := inlineSaidOf(t, dir, cc, "t.c", "-pedantic-errors"); status == 0 {
+			t.Errorf("%s -pedantic-errors: the struct before the pragma is accepted", filepath.Base(cc))
 		}
 	}
 }
