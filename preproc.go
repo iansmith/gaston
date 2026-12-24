@@ -812,6 +812,9 @@ void swab(const void *from, void *to, ssize_t n);
 #ifdef _GNU_SOURCE
 extern char **environ;
 #endif
+#ifdef _GASTON_BSD
+void *sbrk(long increment);
+#endif
 #endif
 `,
 	"sched.h": `
@@ -1018,6 +1021,7 @@ int chmod(const char *path, mode_t mode);
 #define O_WRONLY 1
 #define O_RDWR   2
 #define O_CREAT  0100
+#define O_EXCL   0200
 #define O_TRUNC  01000
 #define O_APPEND 02000
 int open(const char *path, int flags, ...);
@@ -1531,6 +1535,8 @@ int sigaddset(sigset_t *set, int signum);
 sighandler_t signal(int signum, sighandler_t handler);
 int raise(int sig);
 #ifdef _GASTON_POSIX
+typedef int pid_t;
+int kill(pid_t pid, int sig);
 void psignal(int sig, const char *message);
 #endif
 #endif

@@ -1,0 +1,19 @@
+read bad -1 EBADF
+read address -1 EFAULT
+write bad -1 EBADF
+write address -1 EFAULT
+write read-only -1 EBADF
+close bad -1 EBADF
+lseek bad -1 EBADF
+lseek pipe -1 ESPIPE
+lseek whence -1 EINVAL
+open missing -1 ENOENT
+open exists -1 EEXIST
+open directory -1 EISDIR
+unlink missing -1 ENOENT
+unlink under a file -1 ENOTDIR
+remove missing -1 ENOENT
+read 1 0
+got 113 0
+close 0 0
+unlink 0 0
