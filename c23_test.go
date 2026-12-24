@@ -98,6 +98,20 @@ var c23Forms = []struct{ src, want string }{
 	{"const int k = 3; int f(void) { typeof(k) m = k; return ++m; }", "EEEE"},
 	{"int typeof_unqual;", "EE.."},
 	{"_Static_assert(sizeof(typeof_unqual(\"seven c\")) == 8, \"\");", "..EE"},
+	{"int f(); int g(void) { return f(1); }", "EE.."},
+	{"int f(); int f(int);", "EE.."},
+	{"int f(int); int f();", "EE.."},
+	{"int (*p)(); void g(void) { p(1); }", "EE.."},
+	{"typedef int T(); T f; int g(void) { return f(1); }", "EE.."},
+	{"int f() { return 0; } int f(void); int (*p)(void) = f;", "...."},
+	{"int f(...); int g(void) { return f() + f(1, 2.0); }", "...."},
+	{"typedef int F(...); int (*p)(...); F *q; void g(void) { p = q; }", "...."},
+	{"int f(..., int);", "EEEE"},
+	{"int f(..., ...);", "EEEE"},
+	{"void f(); void f(...);", "EEEE"},
+	{"void f(void); void f(...);", "EEEE"},
+	{"int f(a) int a; { return a; } int g(void) { return f(1, 2); }", "...."},
+	{"#include <stdarg.h>\nint f(int a, ...) { va_list p; va_start(p); va_end(p); return a; }", "..EE"},
 }
 
 func TestC23Forms(t *testing.T) {

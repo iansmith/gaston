@@ -440,6 +440,7 @@ prototype
 parameters
 	: parameter_list                { $$ = $1 }
 	| parameter_list ',' ELLIPSIS   { $$ = append($1, &Node{Pos: $<pos>3, Kind: KindParam, Type: TypeVoid, Name: "..."}) }
+	| ELLIPSIS                      { yylex.(*lexer).gnuC($<pos>1, onlyEllipsis); $$ = []*Node{{Pos: $<pos>1, Kind: KindParam, Type: TypeVoid, Name: "..."}} }
 	| /* empty */                   { $$ = nil }
 	;
 

@@ -301,6 +301,7 @@ type derivation struct {
 	align  int        // pointer or array: of "* [[gnu::aligned(n)]]", 0 without it (stdattr.go)
 	params []*Node    // function
 	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
+	old    bool       // function: that of an old-style definition, whose names are no longer here
 }
 
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
@@ -517,6 +518,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			}
 			l.namesOnly(dv)
 			ct = funcTypeCType(ct, dv.params)
+			ct.Fn.NoProto = ct.Fn.NoProto || len(dv.names) > 0 || dv.old
 		case TypeIntArray:
 			l.arrayElement(ct)
 			if ct.IsFuncType {
@@ -812,7 +814,7 @@ func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 		return n
 	}
 	params := d.derivs[0].params
-	if len(params) == 1 && params[0].Type == TypeVoid && typeOf(params[0]).Enum == "" {
+	if len(params) == 1 && params[0].Type == TypeVoid && params[0].Name != "..." && typeOf(params[0]).Enum == "" {
 		params = nil // "(void)"
 	}
 	n.Children = append([]*Node(nil), params...)

@@ -94,6 +94,11 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"__extension__ _Bool b;", "......"},
 		{"#include <stdbool.h>\nbool b = true;", "......"},
 	},
+	onlyEllipsis: {
+		{"int f(...);", ".wE.EE"},
+		{"int f(int (*p)(...), int g(...)) { return p(1); }", ".wE.EE"},
+		{"__extension__ int f(...);", "......"},
+	},
 	complexC90: {
 		{"double _Complex c;", ".....E"},
 		{"__complex__ double c;", ".....E"},

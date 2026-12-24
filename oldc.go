@@ -182,7 +182,11 @@ func (l *lexer) oldFunctionHead(ds *DeclSpec, d *Declarator) *funcHead {
 	o := &oldFunction{declared: make(map[string]bool)}
 	if len(d.derivs) > 0 && d.derivs[0].kind == TypeFuncPtr {
 		o.names, d.derivs[0].names = d.derivs[0].names, nil
-		o.isOld = len(d.derivs[0].params) == 0
+		o.isOld = len(d.derivs[0].params) == 0 && (len(o.names) > 0 || !emptyIsVoid())
+		d.derivs[0].old = o.isOld
+	}
+	if o.isOld {
+		l.oldStyle(d)
 	}
 	seen := make(map[string]bool)
 	for _, p := range o.names {

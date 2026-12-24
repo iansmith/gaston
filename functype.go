@@ -19,7 +19,7 @@ type FuncType struct {
 	Ret      *CType
 	Params   []*CType // fixed parameters; array parameters appear as pointers
 	Variadic bool     // declared with a trailing "..."
-	NoProto  bool     // declared as f(): parameter types unknown
+	NoProto  bool     // declared as f(), but in C2X: parameter types unknown
 }
 
 // newFuncType builds a FuncType from a return type and the parameter nodes the
@@ -28,7 +28,7 @@ type FuncType struct {
 func newFuncType(ret *CType, params []*Node) *FuncType {
 	ft := &FuncType{Ret: ret}
 	if len(params) == 0 {
-		ft.NoProto = true
+		ft.NoProto = !emptyIsVoid()
 		return ft
 	}
 	for _, p := range params {

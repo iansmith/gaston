@@ -52,6 +52,7 @@ const (
 	stdAttributes                       // [[a]]: stdattr.go
 	boolC90                             // _Bool, before C99
 	complexC90                          // _Complex, before C99
+	onlyEllipsis                        // int f(...), before C2X
 	nGnuSyntax
 )
 
@@ -110,6 +111,7 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	omittedName:        {says: "ISO C does not support omitting parameter names in function definitions before C2X", until: c2x},
 	stdAttributes:      {says: "ISO C does not support '[[]]' attributes before C2X", until: c2x},
 	boolC90:            {says: "ISO C90 does not support boolean types", until: c99},
+	onlyEllipsis:       {says: "ISO C requires a named argument before '...' before C2X", until: c2x},
 	complexC90:         {says: "ISO C90 does not support complex types", until: c99},
 }
 
