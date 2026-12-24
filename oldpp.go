@@ -185,3 +185,144 @@ func (p *preprocessor) ident(dir string, toks []ppTok, line int) {
 	}
 	p.extraTokens(dir, len(toks) > 1, line)
 }
+
+// ── assertions ───────────────────────────────────────────────────────────────
+
+// An assertion is a predicate with an answer, "machine(vax)": #assert makes it
+// true, #unassert false again, and "#machine(vax)" in a #if tests it, as
+// "#machine" tests whether the predicate has any answer. They are System V's,
+// and gcc keeps them and calls them deprecated. Predicates are no macros:
+// they have a name space of their own, and neither they nor the answers are
+// macro-expanded.
+
+// systemAnswers are the assertions gcc 13 starts with on Linux, all of the
+// predicate "system". On AArch64 it has none for "cpu" and "machine".
+var systemAnswers = []string{"linux", "unix", "posix"}
+
+// answers returns the answers of every predicate that has one.
+func (p *preprocessor) answers() map[string][][]ppTok {
+	if p.asserted == nil {
+		p.asserted = map[string][][]ppTok{}
+		for _, a := range systemAnswers {
+			p.asserted["system"] = append(p.asserted["system"], []ppTok{{kind: ppIdent, text: a}})
+		}
+	}
+	return p.asserted
+}
+
+// deprecated reports the use of an extension that gcc calls deprecated: as an
+// extension where gcc is pedantic, and as deprecated, which -Wno-deprecated
+// silences, where it is not.
+func (p *preprocessor) deprecated(line int, extension, deprecated string) {
+	if warnOpts.enabled("pedantic") {
+		p.pedwarnAt(line, "%s", extension)
+	} else {
+		p.warnAt(line, "%s", deprecated)
+	}
+}
+
+// readAssertion reads "predicate" or "predicate(answer)" in the directive dir.
+// next gives the tokens unexpanded, and ppEOF after the last; unread puts one
+// back. Only a #if may go on after a predicate without an answer, and only
+// #assert needs the answer. The answer ends at the first ")".
+func readAssertion(dir string, next func() ppTok, unread func(ppTok)) (pred string, answer []ppTok, err error) {
+	name := next()
+	switch {
+	case name.kind == ppEOF:
+		return "", nil, fmt.Errorf("assertion without predicate")
+	case name.kind != ppIdent:
+		return "", nil, fmt.Errorf("predicate must be an identifier")
+	}
+	if t := next(); !t.is("(") {
+		if dir == "if" || dir == "unassert" && t.kind == ppEOF {
+			unread(t)
+			return name.text, nil, nil
+		}
+		return "", nil, fmt.Errorf("missing '(' after predicate")
+	}
+	for {
+		t := next()
+		switch {
+		case t.kind == ppEOF:
+			return "", nil, fmt.Errorf("missing ')' to complete answer")
+		case !t.is(")"):
+			answer = append(answer, t)
+		case len(answer) == 0:
+			return "", nil, fmt.Errorf("predicate's answer is empty")
+		default:
+			return name.text, answer, nil
+		}
+	}
+}
+
+// sameAnswer reports whether two answers are one: the same tokens, with white
+// space between the same ones.
+func sameAnswer(a, b []ppTok) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].text != b[i].text || i > 0 && (a[i].ws == "") != (b[i].ws == "") {
+			return false
+		}
+	}
+	return true
+}
+
+// assertion executes #assert and #unassert. An #unassert without an answer
+// takes all the answers of the predicate away.
+func (p *preprocessor) assertion(dir string, toks []ppTok, line int) {
+	p.deprecated(line, "#"+dir+" is a GCC extension", "#"+dir+" is a deprecated GCC extension")
+	i := 0
+	next := func() ppTok {
+		if i == len(toks) {
+			return ppTok{kind: ppEOF}
+		}
+		i++
+		return toks[i-1]
+	}
+	pred, answer, err := readAssertion(dir, next, func(ppTok) {})
+	if err != nil {
+		p.errorAt(line, "%v", err)
+		return
+	}
+	all := p.answers()
+	at := slices.IndexFunc(all[pred], func(a []ppTok) bool { return sameAnswer(a, answer) })
+	switch {
+	case answer == nil:
+		delete(all, pred)
+		return
+	case dir == "unassert" && at >= 0:
+		all[pred] = slices.Delete(all[pred], at, at+1)
+	case dir == "unassert":
+	case at >= 0:
+		p.warnAt(line, "%q re-asserted", pred)
+		return
+	default:
+		all[pred] = append(all[pred], answer)
+	}
+	p.extraTokens(dir, i < len(toks), line)
+}
+
+// assertionTest evaluates the test of an assertion in a #if, of which the #
+// was read; line is the line of that. gcc says nothing about the test in a
+// #elif: it gets there by skipping a group, and still is skipping.
+func (p *preprocessor) assertionTest(line int) (bool, error) {
+	if conds := p.files[len(p.files)-1].conds; conds[len(conds)-1].active {
+		p.deprecated(line, "assertions are a GCC extension", "assertions are a deprecated extension")
+	}
+	saved := p.collecting
+	p.collecting = true // no macro is expanded
+	defer func() { p.collecting = saved }()
+	pred, answer, err := readAssertion("if", p.next, func(t ppTok) {
+		if t.kind != ppEOF {
+			p.pushTokens([]ppTok{t}, nil)
+		}
+	})
+	if err != nil {
+		return false, err
+	}
+	answers := p.answers()[pred]
+	same := func(a []ppTok) bool { return sameAnswer(a, answer) }
+	return len(answers) > 0 && (answer == nil || slices.ContainsFunc(answers, same)), nil
+}

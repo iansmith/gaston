@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -170,6 +171,63 @@ func TestIdent(t *testing.T) {
 		{"#ident <a.c>\nint x;", "EEEEE", "invalid #ident directive"},
 		{"#if 0\n#ident junk\n#sccs\n#endif\nint x;", ".....", ""},
 	})
+}
+
+// TestAssertions: #assert, #unassert and the test of an assertion in a #if.
+// gcc 13 calls them deprecated, and an extension when it is pedantic; the
+// test in a #elif it passes over in silence.
+func TestAssertions(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{"#assert a(b)\nint x;", "wwwEE", "#assert is a deprecated GCC extension"},
+		{"#unassert a(b)\nint x;", "wwwEE", "#unassert is a deprecated GCC extension"},
+		{"#unassert a\nint x;", "wwwEE", "#unassert is a deprecated GCC extension"},
+		{"#if #a(b)\n#endif\nint x;", "wwwEE", "assertions are a deprecated extension"},
+		{"#if #a\n#endif\nint x;", "wwwEE", "assertions are a deprecated extension"},
+		{"#if 0\n#elif #a(b)\n#endif\nint x;", ".....", ""},
+		{"#if 0\n#assert a\n#unassert 3\n#if #a(\n#endif\n#endif\nint x;", ".....", ""},
+		{"#if 0 && #a(b)\n#endif\nint x;", "wwwEE", "assertions are a deprecated extension"},
+		// what the answers are
+		{"#if !#system(linux) || !#system(unix) || !#system(posix) || #cpu || #machine\n#error no\n#endif\nint x;", "wwwEE", "assertions are"},
+		{"#assert a(b c)\n#if !#a(b   c) || #a(bc) || #a(b) || !#a( b c )\n#error no\n#endif\nint x;", "wwwEE", "#assert is"},
+		{"#assert a(b +c)\n#if #a(b+c) || #a(b + c)\n#error no\n#endif\nint x;", "wwwEE", "#assert is"},
+		{"#define b c\n#define a d\n#assert a(b)\n#if #a(c) || #d(b) || !#a(b)\n#error no\n#endif\nint x;", "wwwEE", "#assert is"},
+		{"#assert a(b)\n#assert a(c)\n#unassert a(b)\n#if #a(b) || !#a(c)\n#error no\n#endif\nint x;", "wwwEE", "#assert is"},
+		{"#assert a(b)\n#assert a(c)\n#unassert a\n#if #a(b) || #a(c) || #a\n#error no\n#endif\nint x;", "wwwEE", "#assert is"},
+		{"#assert a(b)\n#if defined a || a\n#error no\n#endif\n#ifdef a\n#error no\n#endif\nint x;", "wwwEE", "#assert is"},
+		// what is wrong with one; gaston names the #if in front of an error in it
+		{"#assert\nint x;", "EEEEE", "assertion without predicate"},
+		{"#unassert\nint x;", "EEEEE", "assertion without predicate"},
+		{"#assert 3(b)\nint x;", "EEEEE", "predicate must be an identifier"},
+		{"#assert a\nint x;", "EEEEE", "missing '(' after predicate"},
+		{"#unassert a junk\nint x;", "EEEEE", "missing '(' after predicate"},
+		{"#assert a(\nint x;", "EEEEE", "missing ')' to complete answer"},
+		{"#assert a()\nint x;", "EEEEE", "predicate's answer is empty"},
+		{"#if #\n#endif\nint x;", "EEEEE", "assertion without predicate"},
+		{"#if #3\n#endif\nint x;", "EEEEE", "predicate must be an identifier"},
+		{"#if #a(b\n#endif\nint x;", "EEEEE", "missing ')' to complete answer"},
+		{"#if #a()\n#endif\nint x;", "EEEEE", "predicate's answer is empty"},
+		{"#if #a b\n#endif\nint x;", "EEEEE", "missing binary operator before token \"b\""},
+	})
+	// The warnings that are not the first of their translation unit.
+	for _, tt := range []struct{ src, want string }{
+		{"#assert a(b) junk\nint x;", "extra tokens at end of #assert directive"},
+		{"#unassert a(b) junk\nint x;", "extra tokens at end of #unassert directive"},
+		{"#assert a(b(c))\nint x;", "extra tokens at end of #assert directive"},
+		{"#assert a(b)\n#assert a(b)\nint x;", `"a" re-asserted`},
+		{"#assert system(linux)\nint x;", `"system" re-asserted`},
+	} {
+		if v, diags := oldCVerdict(t, tt.src, nil); v != 'w' || !strings.Contains(diags, "warning: "+tt.want) {
+			t.Errorf("%s\n\tgot %c %s, want a warning: %s", tt.src, v, diags, tt.want)
+		}
+		if !checkGcc() {
+			continue
+		}
+		cmd := exec.Command("gcc", "-c", "-x", "c", "-o", os.DevNull, "-")
+		cmd.Stdin, cmd.Env = strings.NewReader(tt.src+"\n"), append(os.Environ(), "LC_ALL=C")
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "warning: "+tt.want) {
+			t.Errorf("%s\n\tgcc has %v %s, the test wants a warning: %s", tt.src, err, out, tt.want)
+		}
+	}
 }
 
 // systemHeaderText is a header with what the preprocessor reports in a

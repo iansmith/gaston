@@ -31,6 +31,7 @@ var oldCPrograms = []string{
 	"redefine",
 	"backslash_eof",
 	"ident",
+	"assertion",
 }
 
 func TestOldCPrograms(t *testing.T) {

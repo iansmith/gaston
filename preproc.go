@@ -1436,6 +1436,7 @@ type preprocessor struct {
 	once         []os.FileInfo          // files with #pragma once
 	counter      int                    // the next value of __COUNTER__
 	class        *string                // the class of the warning being reported, if its text does not tell
+	asserted     map[string][][]ppTok   // the answers of the predicates of #assert
 	started      time.Time              // for __DATE__ and __TIME__
 	includePaths []string
 	quoteDirs    int       // includePaths that are for quoted names only, at its start
@@ -2841,6 +2842,9 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 	case "ident", "sccs": // a comment for the object file
 		p.ident(dir, rest, line)
 
+	case "assert", "unassert":
+		p.assertion(dir, rest, line)
+
 	default:
 		if toks[0].kind == ppNumber {
 			p.lineDirective(f, "", toks, line) // # 12 "file.c", as preprocessors write it
@@ -3358,6 +3362,12 @@ func (p *preprocessor) expandCondition(toks []ppTok) ([]ppTok, error) {
 		var val bool
 		op, isHas := hasOperators[t.text]
 		switch {
+		case isHash(t): // the test of an assertion
+			var err error
+			if val, err = p.assertionTest(t.line); err != nil {
+				return out, err
+			}
+
 		case t.kind != ppIdent || t.text != "defined" && !isHas:
 			out = append(out, t)
 			continue
