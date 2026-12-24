@@ -113,6 +113,9 @@ var packages = []pkg{
 			wants: "1267650600228229401496703205376\n3.14159265358979323844\n"},
 	}},
 	gnu("sed", "sed-4.9"),
+	// -P needs libpcre2, which a configure that finds pkg-config looks for
+	// among the host's libraries.
+	gnu("grep", "grep-3.11", "--disable-perl-regexp"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that

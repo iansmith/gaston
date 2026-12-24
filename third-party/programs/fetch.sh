@@ -130,3 +130,6 @@ fetch byacc-20240109 byacc-20240109.tgz \
 fetch sed-4.9 sed-4.9.tar.xz \
 	6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181 \
 	https://ftp.gnu.org/gnu/sed/sed-4.9.tar.xz
+fetch grep-3.11 grep-3.11.tar.xz \
+	1db2aedde89d0dea42b16d9528f894c8d15dae4e190b59aecc78f5a951276eab \
+	https://ftp.gnu.org/gnu/grep/grep-3.11.tar.xz

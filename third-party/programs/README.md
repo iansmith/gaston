@@ -80,7 +80,7 @@ since PR #100, and it passes.
 
 ## Their own build systems
 
-`cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed with their own
+`cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc, GNU sed and grep with their own
 `configure` and `make` and `CC="gaston -musl"`, runs their tests and compares
 with `buildsys.txt`: one line for each step, and one for each test where
 automake names them. It exits 1 on anything worse.
@@ -104,6 +104,8 @@ a package can be compared:
 |---|---|---|---|---|
 | sed | `HAVE_C_STATIC_ASSERT` | 1, "a keyword" | unset, an `<assert.h>` macro | `static_assert` and `alignas` are keywords in every `-std` mode; `reductions/static-assert-keyword.c` |
 | sed | `GL_CFLAG_GNULIB_WARNINGS` | 7 `-Wno-*` options | more `-W` options | gnulib picks them by `__GNUC__`, which is 4.2 by decision; warnings only |
+| grep | the two above | | | |
+| grep | `HAVE_INLINE` | unset | 1 | `__NO_INLINE__`: gaston does not inline, at any `-O`, and says so, as gcc does at `-O0` |
 
 ## What the failures are (master after PR #109)
 
