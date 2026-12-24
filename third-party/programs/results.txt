@@ -5,6 +5,7 @@ brotli-no-rbit PASS
 bzip2 PASS
 cjson PASS
 expat PASS
+jpeg PASS
 libpng PASS
 libyaml PASS
 lua PASS

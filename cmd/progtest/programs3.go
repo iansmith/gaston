@@ -95,6 +95,61 @@ func miniz() program {
 	return p
 }
 
+// jpeg is the Independent JPEG Group's library with its five programs: the
+// package's own test, and more of the options.
+func jpeg() program {
+	lib := prefixed(".", "jaricom jcapimin jcapistd jcarith jccoefct jccolor jcdctmgr jchuff jcinit jcmainct jcmarker "+
+		"jcmaster jcomapi jcparam jcprepct jcsample jctrans jdapimin jdapistd jdarith jdatadst jdatasrc jdcoefct "+
+		"jdcolor jddctmgr jdhuff jdinput jdmainct jdmarker jdmaster jdmerge jdpostct jdsample jdtrans jerror "+
+		"jfdctflt jfdctfst jfdctint jidctflt jidctfst jidctint jquant1 jquant2 jutils jmemmgr jmemnobs")
+	bin := func(name, files string) binary { return binary{name, append(prefixed(".", name+" "+files), lib...)} }
+	p := program{
+		name: "jpeg", dir: "jpeg-9f", incs: []string{"gen", "."},
+		gen: map[string]string{"jconfig.h": "jconfig.txt"},
+		bins: []binary{
+			bin("cjpeg", "rdppm rdgif rdtarga rdrle rdbmp rdswitch cdjpeg"),
+			bin("djpeg", "wrppm wrgif wrtarga wrrle wrbmp rdcolmap cdjpeg"),
+			bin("jpegtran", "rdswitch cdjpeg transupp"),
+			{"rdjpgcom", []string{"rdjpgcom.c"}}, {"wrjpgcom", []string{"wrjpgcom.c"}},
+		},
+		setup: func(src, _, work string) error { return copyFiles(filepath.Join(src, "test*"), work) },
+	}
+	out := func(file string, s step) {
+		p.steps = append(p.steps, s)
+		p.outputs = append(p.outputs, file)
+	}
+	// The package's "make check".
+	out("testout.ppm", run("djpeg", "-dct", "int", "-ppm", "-outfile", "testout.ppm", "testorig.jpg"))
+	out("testout.gif", run("djpeg", "-dct", "int", "-gif", "-outfile", "testout.gif", "testorig.jpg"))
+	out("testout.bmp", run("djpeg", "-dct", "int", "-bmp", "-colors", "256", "-outfile", "testout.bmp", "testorig.jpg"))
+	out("testout.jpg", run("cjpeg", "-dct", "int", "-outfile", "testout.jpg", "testimg.ppm"))
+	out("testoutp.ppm", run("djpeg", "-dct", "int", "-ppm", "-outfile", "testoutp.ppm", "testprog.jpg"))
+	out("testoutp.jpg", run("cjpeg", "-dct", "int", "-progressive", "-opt", "-outfile", "testoutp.jpg", "testimg.ppm"))
+	out("testoutt.jpg", run("jpegtran", "-outfile", "testoutt.jpg", "testprog.jpg"))
+	// The floating-point and the fast transforms, arithmetic coding, scaling,
+	// quantization to a colormap, the lossless transformations.
+	out("float.jpg", run("cjpeg", "-dct", "float", "-quality", "83", "-outfile", "float.jpg", "testimg.ppm"))
+	out("float.ppm", run("djpeg", "-dct", "float", "-outfile", "float.ppm", "float.jpg"))
+	out("fast.jpg", run("cjpeg", "-dct", "fast", "-quality", "40", "-smooth", "20", "-outfile", "fast.jpg", "testimg.bmp"))
+	out("fast.tga", run("djpeg", "-dct", "fast", "-targa", "-nosmooth", "-outfile", "fast.tga", "fast.jpg"))
+	out("arith.jpg", run("cjpeg", "-arithmetic", "-grayscale", "-outfile", "arith.jpg", "testimg.gif"))
+	out("arith.pgm", run("djpeg", "-outfile", "arith.pgm", "arith.jpg"))
+	out("half.ppm", run("djpeg", "-scale", "1/2", "-outfile", "half.ppm", "testorig.jpg"))
+	out("big.bmp", run("djpeg", "-scale", "11/8", "-bmp", "-outfile", "big.bmp", "testorig.jpg"))
+	out("map16.gif", run("djpeg", "-colors", "16", "-dither", "ordered", "-gif", "-outfile", "map16.gif", "testorig.jpg"))
+	out("map64.bmp", run("djpeg", "-colors", "64", "-dither", "fs", "-onepass", "-bmp", "-outfile", "map64.bmp", "testorig.jpg"))
+	out("rot.jpg", run("jpegtran", "-rotate", "90", "-trim", "-outfile", "rot.jpg", "testorig.jpg"))
+	out("flip.jpg", run("jpegtran", "-flip", "horizontal", "-progressive", "-outfile", "flip.jpg", "testimg.jpg"))
+	out("crop.jpg", run("jpegtran", "-crop", "100x80+16+16", "-arithmetic", "-outfile", "crop.jpg", "testorig.jpg"))
+	out("com.jpg", run("wrjpgcom", "-comment", "a comment of the test", "testorig.jpg").to("com.jpg"))
+	p.steps = append(p.steps,
+		run("rdjpgcom", "-verbose", "com.jpg"),
+		run("djpeg", "-verbose", "-verbose", "-outfile", "v.ppm", "testprog.jpg"),
+		run("djpeg", "-outfile", "bad.ppm", "testimg.ppm").failing(),
+		run("cjpeg", "-outfile", "bad.jpg", "no-such-file.ppm").failing())
+	return p
+}
+
 func programs3() []program {
-	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz()}
+	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg()}
 }
