@@ -58,6 +58,8 @@ var warningClasses = []struct{ text, class string }{
 	{"conflicting types for built-in function", "builtin-declaration-mismatch"},
 	{"initialization of a flexible array member", "pedantic"},
 	{"ordered comparison of pointer with integer zero", "extra"},
+	{"attribute ignored", "attributes"},
+	{"attribute does not apply to types", "attributes"},
 }
 
 func warningClass(msg string) string {

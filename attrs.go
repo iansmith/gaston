@@ -253,8 +253,30 @@ func (l *lexer) endDecl() {
 	l.declEnded = false
 }
 
+// functionOnly reports whether an attribute of the kind k says something about
+// a function and nothing else. gcc ignores it on anything else, with a warning.
+func functionOnly(k attrKind) bool {
+	return k == attrConstructor || k == attrDestructor || k == attrGNUInline || k == attrReturnsTwice
+}
+
+// ignored reports the attribute a of a function on a variable, a member, a
+// parameter or a typedef name, which is declared as if a were not there.
+func (l *lexer) ignored(a declAttr) {
+	l.warn("'" + a.name + "' attribute ignored")
+}
+
+// notOnType reports the attribute a of a function on a type, which gcc
+// ignores too.
+func (l *lexer) notOnType(a declAttr) {
+	l.warn("'" + a.name + "' attribute does not apply to types")
+}
+
 // misplaced reports an attribute that applies to nothing.
 func (l *lexer) misplaced(a declAttr) {
+	if functionOnly(a.kind) { // the declaration has a type and no declarator
+		l.notOnType(a)
+		return
+	}
 	switch a.kind {
 	case attrVisibility: // meaningful on types too, and harmless
 	case attrThread:
@@ -370,8 +392,13 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			toks, vals = append(toks, ATTR_PACKED), append(vals, 0)
 		case a.kind == attrAligned && onType:
 			toks, vals = append(toks, ATTR_ALIGNED), append(vals, a.num)
+		case functionOnly(a.kind) && (onType || onEnum):
+			l.notOnType(a)
 		case l.frame.parens > 0:
-			if a.kind != attrVisibility {
+			switch {
+			case functionOnly(a.kind):
+				l.ignored(a)
+			case a.kind != attrVisibility:
 				l.Error("attribute '" + name + "' is not supported here")
 			}
 		default:
@@ -571,6 +598,10 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 	aligns := make([]int, len(names))
 	for _, a := range attrs {
+		if functionOnly(a.kind) {
+			l.ignored(a)
+			continue
+		}
 		if a.kind != attrAligned {
 			l.misplaced(a)
 			continue
@@ -603,6 +634,10 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		l.applyThread(n, a.name)
 		return
 	}
+	if functionOnly(a.kind) && n.Kind != KindFunDecl {
+		l.ignored(a)
+		return
+	}
 	// The rest describe a symbol, which a member or an automatic variable
 	// does not have.
 	if len(l.frames) > 0 && !n.IsExtern {
@@ -613,11 +648,6 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	}
 	if a.kind == attrAlias {
 		n.AliasTarget = a.str
-		return
-	}
-	onFunction := a.kind == attrConstructor || a.kind == attrDestructor || a.kind == attrGNUInline || a.kind == attrReturnsTwice
-	if onFunction && n.Kind != KindFunDecl {
-		l.Error(fmt.Sprintf("attribute '%s' on '%s', which is not a function", a.name, n.Name))
 		return
 	}
 	s := l.symAttrs[n.Name]
