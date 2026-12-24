@@ -521,6 +521,7 @@ var stdAttrWarningRows = []struct {
 	{"[[nodiscard]] int v;", []string{"'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},
 	{"[[nodiscard]] void f(void);", []string{"'nodiscard' attribute applied to 'f' with void return type"}},
 	{"[[nodiscard]] int f(void);", nil},
+	{`[[nodiscard("")]] int f(void); [[deprecated(L"x")]] int g(void); [[nodiscard(u8"x")]] int h(void);`, nil},
 	{"[[nodiscard]] typedef int t;", []string{"'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},
 	{"struct s { int m [[nodiscard]]; };", []string{"'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},
 	{"void f(int p [[nodiscard]]);", []string{"'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},

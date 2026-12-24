@@ -207,7 +207,7 @@ func (l *lexer) standardAttr(name, arg string, hasArg bool) (stdAttr, bool) {
 			return a, false
 		}
 	case name == "deprecated" || name == "nodiscard":
-		if hasArg && attrString(arg) == "" {
+		if _, ok := attrString(arg); hasArg && !ok {
 			l.Error("the argument of attribute '" + name + "' is not a string literal")
 			return a, false
 		}
