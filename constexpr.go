@@ -555,8 +555,10 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 		return constVal{lit: n}, true
 
 	case KindCompoundLit:
-		// At file scope a compound literal has static storage duration.
-		if n.Init == nil {
+		// At file scope a compound literal has static storage duration; in a
+		// function it is an automatic object, also in the initializer of a
+		// static one (C11 6.5.2.5p5).
+		if n.Init == nil || st.locals != nil {
 			return none, false
 		}
 		var errs []string
