@@ -155,7 +155,7 @@ func (r *scopeResolver) node(n *Node) {
 		return
 	}
 	switch n.Kind {
-	case KindStructDef:
+	case KindStructDef, KindEnumDef:
 		return // members are not in scope
 	case KindFunDecl:
 		r.link(n.Name) // block-scope prototype
