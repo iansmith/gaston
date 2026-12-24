@@ -54400,3 +54400,49 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-
                          goto bail;
  		}
  
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/conv_flt.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/conv_flt.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/conv_flt.c	2026-12-24 14:56:55.135457167 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/conv_flt.c	2026-12-24 14:56:55.151845873 +0000
+@@ -489,6 +489,11 @@
+     if (flags & FL_MINUS)
+ 	flt = -flt;
+     if (addr) {
++#if defined(SCANF_LONGLONG) && !defined(STRTOD) && !defined(STRTOF) && !defined(STRTOLD)
++	if (flags & FL_LONGLONG)
++	    *((long double *) addr) = (double) flt;
++	else
++#endif
+ 	if (CHECK_LONG())
+ 	    *((double *) addr) = (double) flt;
+ 	else if (CHECK_LONG_LONG())
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c	2026-12-24 14:56:55.122456817 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/vfprintf.c	2026-12-24 14:56:55.151530917 +0000
+@@ -67,7 +67,10 @@
+ 
+ #else
+ 
+-#define PRINTF_FLOAT_ARG(ap) va_arg(ap, double)
++/* %Lf sets the flags of "ll".  A long double takes 16 bytes of its own on the
++ * stack, so it must be fetched as one. */
++#define PRINTF_FLOAT_ARG(ap) \
++    ((flags & FL_LONG) && (flags & FL_REPD_TYPE) ? (double) va_arg(ap, long double) : va_arg(ap, double))
+ typedef double printf_float_t;
+ typedef int64_t printf_float_int_t;
+ #define ASUINT(a) asuint64(a)
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfscanf.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/vfscanf.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfscanf.c	2026-12-24 14:56:55.128456979 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/vfscanf.c	2026-12-24 14:56:55.151731015 +0000
+@@ -492,6 +492,12 @@
+             }
+ 
+ 	    switch (c) {
++#ifdef SCANF_LONGLONG
++	      case 'L':
++		flags |= FL_LONG | FL_LONGLONG;
++		c = *fmt++;
++		break;
++#endif
+ 	      case 'h':
+                 flags |= FL_SHORT;
+ 		c = *fmt++;
