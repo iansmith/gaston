@@ -562,7 +562,10 @@ long double _Complex clog10l(long double _Complex z);
 #else
 # define assert(expr) ((expr) ? (void)0 : __builtin_abort())
 #endif
+/* A keyword from C23; before C11 a program's own name, as with glibc and musl. */
+#if __STDC_VERSION__ >= 201112L
 #define static_assert _Static_assert
+#endif
 `,
 	"string.h": `
 /* gaston built-in <string.h> */
