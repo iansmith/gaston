@@ -87,6 +87,9 @@ char *gets(char *s);
 #endif
 #ifdef _GASTON_POSIX
 typedef long off_t;
+typedef long ssize_t;
+ssize_t getdelim(char **line, size_t *size, int delim, FILE *stream);
+ssize_t getline(char **line, size_t *size, FILE *stream);
 FILE *fmemopen(void *buf, size_t size, const char *mode);
 FILE *fdopen(int fd, const char *mode);
 int fileno(FILE *stream);
