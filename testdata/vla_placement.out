@@ -1,0 +1,24 @@
+4 8 12 | for body
+L2 8 L3 12 L4 16 | while body
+L1 4 L2 8 | do body
+L2 8 | else
+L3 12 | then
+| not taken
+L1 L2 L3 12 | nested
+L1 4 L3 12 | switch
+L0 0 L1 4 L2 8 | label
+L5 20 L6 24 | label in a block
+L1 b1 b2 | condition
+L3 i3 i15 | step
+3 4 | name of the first clause
+L3 3 12 4 12 | first clause
+L1 g1 g2 g3 g4 | no first clause
+L1 L1 L1 0,4 L1 L3 2,12 | nested
+L4 | condition of do
+3 12 | name of the same declaration
+L2 L3 1 8 2 12 | one after the other
+L2 L3 L4 8 16 | bound before initializer
+L5 20 | specifiers first
+L1 4 L2 d8 | case in a substatement
+L2 8 L3 d12 | case in a substatement
+L4 d16 | case in a substatement

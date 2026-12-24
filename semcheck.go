@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -1507,6 +1508,25 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 const stmtExprAtFileScope = "statement expression not allowed at file scope"
 
+// evaluatedTypeof is the error for "typeof(p++)" where p points to a variable
+// length array: such an operand is evaluated (C23 6.7.3.6p4, as in gcc), and
+// here only the type of an operand is used.
+const evaluatedTypeof = "typeof of an expression with side effects is not supported where its type has a variable length array"
+
+// hasEffect reports whether the checked expression n does more than give a
+// value. The size of an array in a cast, which the cast sets, counts.
+func hasEffect(n *Node) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Kind {
+	case KindAssign, KindCompoundAssign, KindPostInc, KindPostDec, KindPreInc, KindPreDec,
+		KindCall, KindFuncPtrCall, KindIndirectCall, KindVAArg, KindStmtExpr:
+		return true
+	}
+	return slices.ContainsFunc(n.Children, hasEffect)
+}
+
 // resolveTypeof replaces typeof(expr) in the type of a declaration or cast node
 // by the type of expr. Declaring something with the type of a function
 // ("extern __typeof(f) g;") declares a function, so such a node becomes an
@@ -1543,6 +1563,9 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		return
 	}
 	st.checkUnevaluated(expr, errs)
+	if variablyModified(typeOf(expr)) && hasEffect(expr) {
+		*errs = append(*errs, evaluatedTypeof)
+	}
 	if expr.Kind == KindFieldAccess && expr.BitWidth != 0 {
 		// A bit-field has no type that an object could be declared with.
 		*errs = append(*errs, "'typeof' applied to a bit-field")
