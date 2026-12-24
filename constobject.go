@@ -215,9 +215,10 @@ func (plan *initPlan) valueAt(off int, ct *CType, f *StructField, st *symTable) 
 		return none, false
 	case l.IsStr:
 		// A character of the string that initializes a char array. gcc reads
-		// the characters of the literal, not the zeros after them.
-		if i := off - at; f == nil && size == 1 && i < len(l.Expr.Name) && isByteStr(l.Expr) {
-			return constVal{ival: canonConst(int64(l.Expr.Name[i]), ct.Kind)}, true
+		// the characters of the literal with its terminating zero, not the
+		// zeros after them.
+		if i := off - at; f == nil && size == 1 && i <= len(l.Expr.Name) && isByteStr(l.Expr) {
+			return constVal{ival: canonConst(int64((l.Expr.Name + "\x00")[i]), ct.Kind)}, true
 		}
 		return none, false
 	case l.Const == nil || at != off:

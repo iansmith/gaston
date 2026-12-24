@@ -151,9 +151,10 @@ func (st *symTable) constChars(v constVal) ([]byte, bool) {
 			return nil, false
 		}
 		all = append([]byte(v.lit.Name), 0)
-	case v.sym != "" && !slices.Contains(funcNames, writtenName(v.sym)):
-		e := st.lookup(v.sym)
-		if e == nil || !e.isGlobal && !e.isStatic || elemQuals(e.ct)&qualConst == 0 || elemQuals(e.ct)&qualVolatile != 0 {
+	case v.sym != "":
+		// gcc reads no static object of a block here, __func__ included.
+		e := st.globals[v.sym]
+		if e == nil || st.locals[v.sym] != nil || !e.isGlobal || elemQuals(e.ct)&qualConst == 0 || elemQuals(e.ct)&qualVolatile != 0 {
 			return nil, false
 		}
 		plan := st.constPlan(e)

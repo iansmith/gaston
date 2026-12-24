@@ -1055,6 +1055,7 @@ func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
 	}
 	body.Children = append(append(l.takeSizeVars(), h.sizes...), body.Children...)
 	h.node.Children = append(h.node.Children, body)
+	defer func() { l.function = "" }()
 	return l.inlineDeclared(h.node)
 }
 

@@ -337,6 +337,7 @@ func (n *Node) clone() *Node {
 // meant.
 func (l *lexer) nameNode(name string) *Node {
 	l.usesName(name)
+	l.fileFuncName(name)
 	if e := l.sym.globals[name]; e != nil && e.isConst {
 		if is128(e.typ) {
 			n := &Node{Kind: KindCast, Type: e.typ, Children: []*Node{{Kind: KindNum, Val: e.constVal, Type: e.constKind}}}
