@@ -94,6 +94,12 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"__extension__ _Bool b;", "......"},
 		{"#include <stdbool.h>\nbool b = true;", "......"},
 	},
+	fixedBase: {
+		{"enum e : short { A };", ".wE.EE"},
+		{"enum e : long;", ".wE.EE"},
+		{"struct s { enum : char { A } x; enum { B } : 3; };", ".wE.EE"},
+		{"__extension__ enum e : short { A };", "......"},
+	},
 	onlyEllipsis: {
 		{"int f(...);", ".wE.EE"},
 		{"int f(int (*p)(...), int g(...)) { return p(1); }", ".wE.EE"},

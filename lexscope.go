@@ -35,6 +35,8 @@ type scopeTracker struct {
 	tagAt      srcPos      // where that keyword is
 	membersMay bool        // the braces of a struct, union or enum may follow
 	enumNext   bool        // those of an enum, if any
+	enumBase   *lexScope   // where the underlying type of an enum is being read, with
+	baseParens int         // as many open parentheses: see enum23.go
 	labels     bool        // in "__label__ a, b;"
 	params     []string    // typedef names redeclared as parameters of the function being declared
 	declarator bool        // inside the parentheses of "T (*name)"
@@ -262,6 +264,13 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	case DO:
 		l.beginSubstatement()
 		return tok
+	case ':':
+		if membersMay && t.enumNext {
+			if tok = l.enumColon(); tok == ENUM_COLON && tagKeyword != 0 {
+				l.declaresTag(ENUM, "", t.tagAt)
+			}
+		}
+		return tok
 	case ',':
 		t.afterType = top.inDecl && top.parens == 0
 		return tok
@@ -269,6 +278,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		t.labels = true
 		return tok
 	case ';':
+		t.enumBase = nil
 		top.inDecl, t.labels = false, false
 		if top.header && top.parens == 0 {
 			top.clause++
@@ -286,6 +296,9 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	case '{':
 		if tagKeyword != 0 {
 			l.declaresTag(tagKeyword, "", t.tagAt)
+		}
+		if t.enumBase == top && t.baseParens == top.parens {
+			membersMay, t.enumNext, t.enumBase = true, true, nil
 		}
 		s := &lexScope{aggregate: membersMay, enum: membersMay && t.enumNext, tags: make(map[string]string)}
 		t.scopes = append(t.scopes, s)

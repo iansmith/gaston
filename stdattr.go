@@ -58,6 +58,7 @@ type stdAttr struct {
 type enumHead struct {
 	spec  *structSpec
 	attrs declAttrs
+	lost  bool // an enum with an underlying type had attributes in front of the tag
 }
 
 // stdEnumHead is the head of "enum [[a]] tag {", where old are the attributes
