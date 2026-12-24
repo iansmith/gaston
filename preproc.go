@@ -4392,11 +4392,11 @@ func (p *preprocessor) evalIf(dir string, toks []ppTok, line int) bool {
 	}
 	e := &ifEval{toks: toks}
 	v := e.conditional(true)
-	for _, msg := range e.warned {
-		p.warnAt(line, "%s", msg)
-	}
 	for _, msg := range e.gnu {
 		p.pedwarnAt(line, "%s", msg)
+	}
+	for _, msg := range e.warned {
+		p.warnAt(line, "%s", msg)
 	}
 	p.binaryConstants(e.base2, line)
 	if t := e.peek(); t.kind != ppEOF {
@@ -4831,21 +4831,11 @@ func (e *ifEval) char(text string) ifValue {
 		c := s[1]
 		s = s[2:]
 		e.escape(c)
-		digits := func(max int, base uint32) (v uint32) {
-			for n := 0; n < max && len(s) > 0 && isHexDigit(s[0]) && uint32(hexDigitValue(s[0])) < base; n++ {
-				v = v*base + uint32(hexDigitValue(s[0]))
-				s = s[1:]
-			}
-			return v
-		}
 		var v uint32
 		if i := strings.IndexByte(`abtnvfreE`, c); i >= 0 {
 			v = uint32("\a\b\t\n\v\f\r\x1b\x1b"[i])
-		} else if c >= '0' && c <= '7' {
-			s = string(c) + s
-			v = digits(3, 8)
-		} else if c == 'x' {
-			v = digits(len(s), 16)
+		} else if c >= '0' && c <= '7' || c == 'x' {
+			v, s = e.numeric(prefix, string(c)+s)
 		} else if c == 'u' || c == 'U' {
 			// A universal character name: the elements of its encoding.
 			name := "\\" + string(c) + s

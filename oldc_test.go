@@ -18,6 +18,7 @@ import (
 // oldCPrograms are the programs of testdata/oldc, each with the output and the
 // exit status that gcc's build of it has.
 var oldCPrograms = []string{
+	"escape_range",
 	"knr_define",
 	"knr_promote",
 	"knr_proto",

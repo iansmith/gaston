@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/binary"
-	"fmt"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -38,6 +37,7 @@ func (l *lexer) scanString(lval *yySymType, elem TypeKind) int {
 			elem = e
 		}
 	}
+	l.sayEscapes(elem, true)
 	if elem == TypeChar {
 		lval.sval = string(narrowChars(chars))
 		lval.ival = int(elem)
@@ -95,29 +95,20 @@ func (l *lexer) scanEscape() (strChar, bool) {
 	ch := l.src[l.pos]
 	l.pos++
 	if val, ok := simpleEscapes[ch]; ok {
-		l.gnuEscapeChar(ch)
+		if _, gnu := gnuEscapes[ch]; gnu {
+			l.later(func(TypeKind) { l.gnuEscapeChar(ch) })
+		}
 		return strChar{val: val, escaped: true}, true
 	}
-	val := 0
 	switch {
-	case ch == 'x':
-		for ; l.pos < len(l.src) && isHexDigit(l.src[l.pos]); l.pos++ {
-			val = val*16 + hexVal(l.src[l.pos])
-		}
-	case ch >= '0' && ch <= '7':
+	case ch == 'x' || ch >= '0' && ch <= '7':
 		l.pos--
-		for n := 0; n < 3 && l.pos < len(l.src) && l.src[l.pos] >= '0' && l.src[l.pos] <= '7'; n++ {
-			val = val*8 + int(l.src[l.pos]-'0')
-			l.pos++
-		}
+		return l.scanNumericEscape(), true
 	case ch == 'u' || ch == 'U':
 		return l.scanUCN()
-	default:
-		// As in GCC, the character stands for itself.
-		l.pedanticWhereUsed(fmt.Sprintf("unknown escape sequence: '\\%c'", ch))
-		val = int(ch)
 	}
-	return strChar{val: val, escaped: true}, true
+	l.unknownEscape(ch)
+	return strChar{val: int(ch), escaped: true}, true
 }
 
 // scanUCN reads a universal character name whose backslash and letter have
@@ -138,7 +129,7 @@ func (l *lexer) scanUCN() (strChar, bool) {
 		l.Error(name + " is not a valid universal character")
 		return strChar{}, false
 	case v > utf8.MaxRune:
-		l.pedanticWhereUsed(name + " is outside the UCS codespace")
+		l.later(func(TypeKind) { l.pedanticWhereUsed(name + " is outside the UCS codespace") })
 	}
 	return strChar{val: int(v), ucn: true}, true
 }
