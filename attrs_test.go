@@ -1018,6 +1018,74 @@ static int w_static __attribute__((copy(v_weak), used)) = 3;
 	}
 }
 
+// TestSectionConflict: a symbol has one section. Two different ones in one
+// declaration are gcc's error; if another declaration gave it one, that one
+// stays and the new one is ignored with gcc's warning (the last one won here
+// before, in silence). Each row is a program, the section that 'g' is in, and
+// the warning or, after "error: ", the error. GASTON_CHECK_GCC asks gcc for
+// all three.
+func TestSectionConflict(t *testing.T) {
+	bin := driverBin(t)
+	const ignored = `ignoring attribute 'section ("b")' because it conflicts with previous 'section ("a")'`
+	const conflict = "error: section of 'g' conflicts with previous declaration"
+	for _, tt := range []struct{ src, section, says string }{
+		{`void g(void) __attribute__((section("a"))); void g(void) __attribute__((section("b"))); void g(void) {}`, "a", ignored},
+		{`extern int g __attribute__((section("a"))); int g __attribute__((section("b"))) = 1;`, "a", ignored},
+		{`int g __attribute__((section("a"))); int g __attribute__((section("b"))) = 1;`, "a", ignored},
+		{`static int g __attribute__((section("a"))); static int g __attribute__((section("b"))) = 1; int *p = &g;`, "a", ignored},
+		{`void g(void) __attribute__((section("a"))); void h(void) { void g(void) __attribute__((section("b"))); } void g(void) {}`, "a", ignored},
+		{`void g(void) __attribute__((section("a"), section("b"))); void g(void) {}`, "", conflict},
+		{`void g(void) __attribute__((section("a"))) __attribute__((section("b"))); void g(void) {}`, "", conflict},
+		{`int g __attribute__((section("a"), section("b"))) = 1;`, "", conflict},
+		{`__attribute__((section("a"))) int g __attribute__((section("b"))) = 1;`, "", conflict},
+		{`void g(void) __attribute__((section("a"))); void g(void) __attribute__((section("a"), section("b")));`, "", conflict},
+		// through a copy
+		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((section("b"), copy(f)));`, "", conflict},
+		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((copy(f), section("b")));`, "", conflict},
+		// gcc takes a copied section in place of the one another declaration gave, and says nothing.
+		{`void f(void) __attribute__((section("b"))); void g(void) __attribute__((section("a"))); void g(void) __attribute__((copy(f))); void g(void) {}`, "b", ""},
+		{`int v __attribute__((section("b"))) = 1; extern int g __attribute__((section("a"))); extern int g __attribute__((copy(v))); int g = 2;`, "b", ""},
+		// no conflict
+		{`void g(void) __attribute__((section("a"))); void g(void) __attribute__((section("a"))); void g(void) {}`, "a", ""},
+		{`void g(void) __attribute__((section("a"), section("a"))); void g(void) {}`, "a", ""},
+		{`int g __attribute__((section("a"))); int g __attribute__((section("a"))) = 1;`, "a", ""},
+		{`void g(void) {} void g(void) __attribute__((section("b")));`, "b", ""},
+		{`int g = 1; extern int g __attribute__((section("b")));`, "b", ""},
+		{`void k(void) __attribute__((section("b"))), g(void) __attribute__((section("a"))); void g(void) {} void k(void) {}`, "a", ""},
+		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((section("a"), copy(f))); void g(void) {}`, "a", ""},
+	} {
+		dir := tree(t, map[string]string{"a.c": tt.src + "\n"})
+		for _, cc := range []string{bin, "gcc"} {
+			if cc == "gcc" && !checkGcc() {
+				continue
+			}
+			obj := filepath.Join(dir, filepath.Base(cc)+".o")
+			r := runIn(t, dir, cc, "-c", "-o", obj, "a.c")
+			says, isError := strings.CutPrefix(tt.says, "error: ")
+			if (r.status != 0) != isError || !strings.Contains(r.stderr, says) || says == "" && r.stderr != "" {
+				t.Errorf("%s: %s\n\texit %d, %q, want %q", cc, tt.src, r.status, r.stderr, tt.says)
+			}
+			if isError || r.status != 0 {
+				continue
+			}
+			f, err := elf.Open(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			syms, err := f.Symbols()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sym := range syms {
+				if sym.Name == "g" && f.Sections[sym.Section].Name != tt.section {
+					t.Errorf("%s: %s\n\t'g' is in %s, want %s", cc, tt.src, f.Sections[sym.Section].Name, tt.section)
+				}
+			}
+			f.Close()
+		}
+	}
+}
+
 // TestIgnoredAttributeOptions: the warning of an ignored attribute is gcc's
 // -Wattributes, and the one of an ignored asm label has no name: -w and
 // -Werror are all that change it. With GASTON_CHECK_GCC gcc must agree on

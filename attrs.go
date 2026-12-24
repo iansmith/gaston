@@ -295,6 +295,7 @@ type declAttr struct {
 	decl int    // index of the declarator it follows, or allDeclarators
 	spec bool   // it is on a struct, union or enum specifier, not among the specifiers of the declaration
 	std  bool   // written in brackets, [[gnu::name]]: stdattr.go
+	copy bool   // it is here through a copy attribute
 }
 
 const allDeclarators = -1
@@ -1131,7 +1132,21 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrWeak:
 		s.Weak = true
 	case attrSection:
-		s.Section = a.str
+		// Two sections in one declaration are gcc's error; one that another
+		// declaration gave the symbol stays, with gcc's warning, unless the
+		// new one is copied, which gcc takes without a word.
+		switch written := l.sectionIn[n]; {
+		case written != "" && written != a.str:
+			l.Error(fmt.Sprintf("section of '%s' conflicts with previous declaration", n.Name))
+		case s.Section != "" && s.Section != a.str && !a.copy:
+			l.warn(fmt.Sprintf("ignoring attribute 'section (\"%s\")' because it conflicts with previous 'section (\"%s\")'", a.str, s.Section))
+		default:
+			s.Section = a.str
+		}
+		if l.sectionIn == nil {
+			l.sectionIn = make(map[*Node]string)
+		}
+		l.sectionIn[n] = a.str
 	case attrConstructor, attrDestructor:
 		// gcc: "constructor priorities must be integers from 0 to 65535 inclusive"
 		if a.bad {

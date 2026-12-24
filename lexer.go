@@ -55,6 +55,7 @@ type lexer struct {
 	afterStar         bool              // the last token was the "*" of a declarator, or a qualifier behind it
 	symAttrs          map[string]*SymbolAttrs
 	copied            map[string][]declAttr // the attributes that a copy attribute takes, by name: copyattr.go
+	sectionIn         map[*Node]string      // the section that a declaration names, see applyAttr
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
 	asmLabels         map[string]string // symbol name of each declaration with an asm label
