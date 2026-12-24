@@ -321,7 +321,6 @@ func buildGroups() []sourceGroup {
 			defines: []string{"__SVID_VISIBLE=1", "__POSIX_VISIBLE=1", "__XSI_VISIBLE=1"},
 			skip: map[string]bool{
 				"engine.c":  true, // template file
-				"regexec.c": true, // regmatch_t array param mismatch
 			},
 		},
 		{

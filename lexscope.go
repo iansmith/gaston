@@ -23,6 +23,7 @@ type lexScope struct {
 	names     map[string]named  // ordinary identifiers declared here: see names.go
 	types     map[string]*CType // the typedef names among them, in a block, with their types
 	undo      []func()          // restores what declarations in this scope replaced
+	newTags   []paramTag        // the types with and without tags declared here: see paramtag.go
 }
 
 // scopeTracker is the lexer's view of the declaration context.
@@ -31,6 +32,7 @@ type scopeTracker struct {
 	afterType  bool        // a type specifier just ended: an identifier here is being declared
 	tagKeyword int         // STRUCT, UNION or ENUM whose tag may follow
 	tagFirst   bool        // that keyword begins the statement
+	tagAt      srcPos      // where that keyword is
 	membersMay bool        // the braces of a struct, union or enum may follow
 	enumNext   bool        // those of an enum, if any
 	labels     bool        // in "__label__ a, b;"
@@ -190,6 +192,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	switch tok {
 	case STRUCT, UNION, ENUM:
 		t.tagKeyword, t.tagFirst, t.membersMay, t.enumNext = tok, atStart, true, tok == ENUM
+		t.tagAt = l.tokPos
 	case ALIGNAS:
 		top.inDecl = top.inDecl || atStart
 		t.alignas = append(t.alignas, openAlignas{top, top.parens, afterType})
@@ -197,12 +200,14 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	case ATTR_PACKED, ATTR_ALIGNED:
 		t.afterType, t.tagKeyword, t.membersMay = afterType, tagKeyword, membersMay
 		return tok
-	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128, COMPLEX, AUTO_TYPE:
+	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128, COMPLEX, BOOL, AUTO_TYPE:
 		t.afterType = true
 	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF, REGISTER, AUTO:
 		t.afterType = afterType
 	case TYPEOF:
-		// Its operand follows; with it, it is a type specifier.
+		// Its operand follows; with it, it is a type specifier, after which a
+		// typedef name is the name that is declared.
+		t.alignas = append(t.alignas, openAlignas{top, top.parens, true})
 	case '*':
 		t.afterType, t.declarator = afterType, declarator
 		return tok
@@ -279,6 +284,9 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		return tok
 
 	case '{':
+		if tagKeyword != 0 {
+			l.declaresTag(tagKeyword, "", t.tagAt)
+		}
 		s := &lexScope{aggregate: membersMay, enum: membersMay && t.enumNext, tags: make(map[string]string)}
 		t.scopes = append(t.scopes, s)
 		if !s.aggregate && len(t.scopes) == 2 {

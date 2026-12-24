@@ -39,6 +39,7 @@ package main
 // Keywords
 %token <ival> CONST
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
+%token BOOL NULLPTR
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE
@@ -264,9 +265,9 @@ specifier
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
 	| TYPEOF '(' comma_expr ')'
-		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: $3}) }
+		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = typeofOperand($3, $<flag>1) }
 	| TYPEOF '(' type_name ')'
-		{ $$ = typeSpecifier(yylex.(*lexer).fixedType($3).CT) }
+		{ $$ = typeofName(yylex.(*lexer).fixedType($3).CT, $<flag>1) }
 	| AUTO_TYPE           { $$ = autoSpecifier }
 	| ATOMIC_SPEC '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).atomicType(yylex.(*lexer).fixedType($3).CT)) }
@@ -286,6 +287,7 @@ type_keyword
 	| UNSIGNED  { $$ = UNSIGNED }
 	| INT128    { $$ = INT128 }
 	| COMPLEX   { $$ = COMPLEX }
+	| BOOL      { $$ = BOOL }
 	;
 
 /* The lexer collects all other attributes, and "aligned" away from a struct or
@@ -438,6 +440,7 @@ prototype
 parameters
 	: parameter_list                { $$ = $1 }
 	| parameter_list ',' ELLIPSIS   { $$ = append($1, &Node{Pos: $<pos>3, Kind: KindParam, Type: TypeVoid, Name: "..."}) }
+	| ELLIPSIS                      { yylex.(*lexer).gnuC($<pos>1, onlyEllipsis); $$ = []*Node{{Pos: $<pos>1, Kind: KindParam, Type: TypeVoid, Name: "..."}} }
 	| /* empty */                   { $$ = nil }
 	;
 
@@ -750,6 +753,7 @@ return_stmt
    "comma_expr" is the full expression. */
 primary_expr
 	: ID                  { yylex.(*lexer).inlineUse($1, $<pos>1); $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
+	| NULLPTR             { $$ = nullptrNode($<pos>1) }
 	| NUM                 { $$ = numNode($1, $<kind>1, $<flag>1); $$.Pos = $<pos>1 }
 	| FNUM                { $$ = fnumNode($<pos>1, $1, $<kind>1) }
 	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<ival>1, $<kind>1, $<flag>1) }

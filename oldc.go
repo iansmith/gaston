@@ -147,6 +147,8 @@ type oldState struct {
 
 	code     []bool // by depth of block: its last item is a statement, see c90.go
 	forNoted bool   // the note after the first for declaration of C90 is given
+
+	escapeSays []func(elem TypeKind) // messages about the literal being scanned, see escrange.go
 }
 
 // oldFunction is a function definition between its declarator and its body.
@@ -180,7 +182,11 @@ func (l *lexer) oldFunctionHead(ds *DeclSpec, d *Declarator) *funcHead {
 	o := &oldFunction{declared: make(map[string]bool)}
 	if len(d.derivs) > 0 && d.derivs[0].kind == TypeFuncPtr {
 		o.names, d.derivs[0].names = d.derivs[0].names, nil
-		o.isOld = len(d.derivs[0].params) == 0
+		o.isOld = len(d.derivs[0].params) == 0 && (len(o.names) > 0 || !emptyIsVoid())
+		d.derivs[0].old = o.isOld
+	}
+	if o.isOld {
+		l.oldStyle(d)
 	}
 	seen := make(map[string]bool)
 	for _, p := range o.names {
@@ -526,6 +532,7 @@ func (l *lexer) charConstant(lval *yySymType) int {
 			l.pos++
 		}
 	}
+	l.sayEscapes(elem, false)
 	if len(chars) == 0 {
 		l.Error("empty character constant")
 		return 0
@@ -554,6 +561,8 @@ func (l *lexer) charConstant(lval *yySymType) int {
 			v = v<<8 | uint32(c)&0xff
 		}
 		lval.ival = int(int32(v))
+	} else {
+		lval.ival &= 0xff
 	}
 	return CHAR_LIT
 }

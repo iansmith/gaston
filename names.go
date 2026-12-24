@@ -18,6 +18,17 @@ const (
 	nameParam
 )
 
+// predefinedType reports whether name is a type that GCC knows without a
+// declaration. No object or function with linkage can have that name; the
+// program may make it another type at file scope, as gcc lets it.
+func predefinedType(name string) bool {
+	switch name {
+	case "__int128_t", "__uint128_t", "__builtin_va_list", "nullptr_t":
+		return true
+	}
+	return false
+}
+
 // declareName records that name is declared as kind in the innermost scope,
 // and reports a declaration of another kind there. linked: the declaration
 // refers to an object or function with linkage.
@@ -34,6 +45,8 @@ func (l *lexer) declareIn(s *lexScope, name string, kind named, linked bool) {
 	}
 	prev := s.names[name]
 	switch {
+	case prev == 0 && kind == nameOther && (linked || s == l.scope.scopes[0]) && predefinedType(name):
+		l.Error(fmt.Sprintf("'%s' redeclared as different kind of symbol", name))
 	case prev == 0:
 		if s.names == nil {
 			s.names = make(map[string]named)

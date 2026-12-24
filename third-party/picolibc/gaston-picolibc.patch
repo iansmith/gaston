@@ -54446,3 +54446,44 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/vfscanf.c picolib
  	      case 'h':
                  flags |= FL_SHORT;
  		c = *fmt++;
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/getopt.c picolibc-patched/cmd/gaston/picolibc/libc/stdlib/getopt.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/getopt.c	2026-12-24 15:02:50.930175723 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/getopt.c	2026-12-24 15:05:17.521738750 +0000
+@@ -115,6 +115,8 @@
+ int optind = 1;
+ int opterr = 1;
+ int optopt = '?';
++/* BSD's: nonzero starts the scan over, as optind = 0 does. */
++int optreset = 0;
+ 
+ /* static variables */
+ static int optwhere = 1;
+@@ -168,6 +170,11 @@
+   data->optwhere = optwhere;
+   data->permute_from = permute_from;
+   data->num_nonopts = num_nonopts;
++  if (optreset)
++    {
++      optreset = 0;
++      data->optind = 0;
++    }
+ }
+ 
+ /* write_globals: write the values into the globals from a getopt_data
+@@ -295,9 +302,15 @@
+   /* we've got an option, so parse it */
+ 
+   /* first, is it a long option? */
++  /* getopt_long_only takes a long option after one '-' too, unless it is a
++     lone letter which is a short option. */
+   if (longopts != 0
+       && (memcmp (argv[data->optind], "--", 2) == 0
+-	  || (only && argv[data->optind][0] == '+')) && data->optwhere == 1)
++	  || (only && argv[data->optind][0] == '+')
++	  || (only && argv[data->optind][0] == '-'
++	      && (argv[data->optind][2] != '\0' || shortopts == 0
++		  || strchr (shortopts, argv[data->optind][1]) == 0)))
++      && data->optwhere == 1)
+     {
+       /* handle long options */
+       if (memcmp (argv[data->optind], "--", 2) == 0)

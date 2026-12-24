@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -142,6 +143,61 @@ func TestAttrPointerVisibility(t *testing.T) {
 	prog, l := parseAttrs(`extern int * __attribute__((weak)) __attribute__((visibility("hidden"))) sym(int);`)
 	if l.errors > 0 || !prog.Children[0].IsWeak {
 		t.Errorf("weak behind the * and in front of a visibility: not applied (%s)", l.firstError)
+	}
+}
+
+// TestAttrVisibilityValue: gcc looks at the argument of a visibility where the
+// attribute counts, for a function or an object with linkage. Elsewhere the
+// attribute is ignored with the warning for that place, whatever it says.
+func TestAttrVisibilityValue(t *testing.T) {
+	const (
+		notString = "error: visibility argument not a string"
+		notOne    = "error: attribute 'visibility' argument must be one of 'default', 'hidden', 'protected', or 'internal'"
+		ignored   = "warning: 'visibility' attribute ignored"
+		pointer   = "warning: 'visibility' attribute ignored on non-class types"
+	)
+	files, want := map[string]string{}, map[string]string{}
+	for i, tt := range []struct{ src, want string }{
+		{`int a __attribute__((visibility(L"hidden"))), b __attribute__((visibility(u8"hidden\0x")));`, ""},
+		{`int __attribute__((visibility("bogus"))) a;`, notOne},
+		{`int a __attribute__((visibility(""))); `, notOne},
+		{`int a __attribute__((visibility(3)));`, notString},
+		{`[[gnu::visibility("bogus")]] int a;`, notOne},
+		{`[[gnu::visibility(3)]] int a;`, notString},
+		{`void f(void) { extern int a __attribute__((visibility("bogus"))); }`, notOne},
+		{`int f(void) __attribute__((visibility("bogus")));`, notOne},
+		{`static int f(void); int f(void) __attribute__((visibility("bogus")));`, notOne},
+		{`static int a __attribute__((visibility("bogus")));`, ignored},
+		{`static int a __attribute__((visibility("hidden")));`, ignored},
+		{`static int f(void) __attribute__((visibility("bogus")));`, ignored},
+		{`typedef int a __attribute__((visibility("bogus")));`, ignored},
+		{`struct s { int a __attribute__((visibility("bogus"))); };`, ignored},
+		{`void f(void) { int a __attribute__((visibility("bogus"))); }`, ignored},
+		{`void f(void) { static int a __attribute__((visibility(3))); }`, ignored},
+		{`void f([[gnu::visibility("bogus")]] int p);`, ignored},
+		{`int * [[gnu::visibility("bogus")]] z;`, pointer},
+		{`int * [[gnu::visibility(3)]] z;`, pointer},
+		{`int * __attribute__((visibility("bogus"))) f(void);`, pointer},
+	} {
+		name := fmt.Sprintf("v%d.c", i)
+		files[name], want[name] = tt.src+"\n", tt.want
+	}
+	dir := tree(t, files)
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for name, src := range files {
+		for _, cc := range compilers {
+			r := runIn(t, dir, cc, "-c", "-o", os.DevNull, name)
+			text := strings.NewReplacer("‘", "'", "’", "'").Replace(r.stderr)
+			isError := strings.HasPrefix(want[name], "error: ")
+			message := strings.TrimPrefix(want[name], "error: ")
+			if (r.status != 0) != isError || want[name] == "" && text != "" ||
+				!regexp.MustCompile("(?m)"+regexp.QuoteMeta(message)+`( \[|$)`).MatchString(text) {
+				t.Errorf("%s: %s: exit %d, want %q\n%s", filepath.Base(cc), strings.TrimSpace(src), r.status, want[name], text)
+			}
+		}
 	}
 }
 
@@ -602,7 +658,6 @@ func TestEnumMode(t *testing.T) {
 		"enum e { A } __attribute__((mode(QI))) f(void); _Static_assert(sizeof f() == 1, \"\");",
 		"struct s { enum e { A } __attribute__((mode(QI))) m; }; _Static_assert(sizeof(struct s) == 1, \"\");" + is("enum e", 1, false),
 		"struct s { enum __attribute__((mode(HI))) { A, B } v; char c; }; _Static_assert(sizeof(struct s) == 4, \"\");",
-		"void f(enum e { A } __attribute__((mode(QI))) p) { _Static_assert(sizeof p == 1, \"\"); }",
 		"void f(void) { enum e { A } __attribute__((mode(QI))) v; _Static_assert(sizeof v == 1 && sizeof(enum e) == 1, \"\"); }",
 		"int x = sizeof(enum { A } __attribute__((mode(QI)))); _Static_assert(sizeof(enum { B } __attribute__((mode(HI)))) == 2, \"\");",
 		// The enum was referred to before: its qualified versions are complete too.
@@ -652,6 +707,11 @@ func TestEnumMode(t *testing.T) {
 		if err, warnings := compileWarnings(t, src+"\n"); err != "" || warnings != "" {
 			t.Errorf("%s\n\tgot error %q, warnings %q", src, err, warnings)
 		}
+	}
+	// In a parameter list, where gcc gives this warning.
+	const hidden = "test.c:1: warning: 'enum e' declared inside parameter list will not be visible outside of this definition or declaration\n"
+	if err, warnings := compileWarnings(t, `void f(enum e { A } __attribute__((mode(QI))) p) { _Static_assert(sizeof p == 1, ""); }`+"\n"); err != "" || warnings != hidden {
+		t.Errorf("enum in a parameter list: got error %q, warnings %q", err, warnings)
 	}
 	// gcc refuses each of these too; where the texts differ, gcc's is the comment.
 	refused := []struct{ src, want string }{
@@ -1010,6 +1070,74 @@ static int w_static __attribute__((copy(v_weak), used)) = 3;
 		}
 		if (r.status == 0) != (want == "accepted") || r.status != 0 && !strings.Contains(r.stderr, want) {
 			t.Errorf("gcc: %s\n\texit %d, want %q\n%s", tt.src, r.status, want, r.stderr)
+		}
+	}
+}
+
+// TestSectionConflict: a symbol has one section. Two different ones in one
+// declaration are gcc's error; if another declaration gave it one, that one
+// stays and the new one is ignored with gcc's warning (the last one won here
+// before, in silence). Each row is a program, the section that 'g' is in, and
+// the warning or, after "error: ", the error. GASTON_CHECK_GCC asks gcc for
+// all three.
+func TestSectionConflict(t *testing.T) {
+	bin := driverBin(t)
+	const ignored = `ignoring attribute 'section ("b")' because it conflicts with previous 'section ("a")'`
+	const conflict = "error: section of 'g' conflicts with previous declaration"
+	for _, tt := range []struct{ src, section, says string }{
+		{`void g(void) __attribute__((section("a"))); void g(void) __attribute__((section("b"))); void g(void) {}`, "a", ignored},
+		{`extern int g __attribute__((section("a"))); int g __attribute__((section("b"))) = 1;`, "a", ignored},
+		{`int g __attribute__((section("a"))); int g __attribute__((section("b"))) = 1;`, "a", ignored},
+		{`static int g __attribute__((section("a"))); static int g __attribute__((section("b"))) = 1; int *p = &g;`, "a", ignored},
+		{`void g(void) __attribute__((section("a"))); void h(void) { void g(void) __attribute__((section("b"))); } void g(void) {}`, "a", ignored},
+		{`void g(void) __attribute__((section("a"), section("b"))); void g(void) {}`, "", conflict},
+		{`void g(void) __attribute__((section("a"))) __attribute__((section("b"))); void g(void) {}`, "", conflict},
+		{`int g __attribute__((section("a"), section("b"))) = 1;`, "", conflict},
+		{`__attribute__((section("a"))) int g __attribute__((section("b"))) = 1;`, "", conflict},
+		{`void g(void) __attribute__((section("a"))); void g(void) __attribute__((section("a"), section("b")));`, "", conflict},
+		// through a copy
+		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((section("b"), copy(f)));`, "", conflict},
+		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((copy(f), section("b")));`, "", conflict},
+		// gcc takes a copied section in place of the one another declaration gave, and says nothing.
+		{`void f(void) __attribute__((section("b"))); void g(void) __attribute__((section("a"))); void g(void) __attribute__((copy(f))); void g(void) {}`, "b", ""},
+		{`int v __attribute__((section("b"))) = 1; extern int g __attribute__((section("a"))); extern int g __attribute__((copy(v))); int g = 2;`, "b", ""},
+		// no conflict
+		{`void g(void) __attribute__((section("a"))); void g(void) __attribute__((section("a"))); void g(void) {}`, "a", ""},
+		{`void g(void) __attribute__((section("a"), section("a"))); void g(void) {}`, "a", ""},
+		{`int g __attribute__((section("a"))); int g __attribute__((section("a"))) = 1;`, "a", ""},
+		{`void g(void) {} void g(void) __attribute__((section("b")));`, "b", ""},
+		{`int g = 1; extern int g __attribute__((section("b")));`, "b", ""},
+		{`void k(void) __attribute__((section("b"))), g(void) __attribute__((section("a"))); void g(void) {} void k(void) {}`, "a", ""},
+		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((section("a"), copy(f))); void g(void) {}`, "a", ""},
+	} {
+		dir := tree(t, map[string]string{"a.c": tt.src + "\n"})
+		for _, cc := range []string{bin, "gcc"} {
+			if cc == "gcc" && !checkGcc() {
+				continue
+			}
+			obj := filepath.Join(dir, filepath.Base(cc)+".o")
+			r := runIn(t, dir, cc, "-c", "-o", obj, "a.c")
+			says, isError := strings.CutPrefix(tt.says, "error: ")
+			if (r.status != 0) != isError || !strings.Contains(r.stderr, says) || says == "" && r.stderr != "" {
+				t.Errorf("%s: %s\n\texit %d, %q, want %q", cc, tt.src, r.status, r.stderr, tt.says)
+			}
+			if isError || r.status != 0 {
+				continue
+			}
+			f, err := elf.Open(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			syms, err := f.Symbols()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sym := range syms {
+				if sym.Name == "g" && f.Sections[sym.Section].Name != tt.section {
+					t.Errorf("%s: %s\n\t'g' is in %s, want %s", cc, tt.src, f.Sections[sym.Section].Name, tt.section)
+				}
+			}
+			f.Close()
 		}
 	}
 }

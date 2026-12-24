@@ -568,9 +568,11 @@ long double _Complex clog10l(long double _Complex z);
 /* gaston built-in <stdbool.h> */
 #ifndef _STDBOOL_H
 #define _STDBOOL_H
+#if !defined __STDC_VERSION__ || __STDC_VERSION__ <= 201710L
 #define bool  _Bool
 #define true  1
 #define false 0
+#endif
 #define __bool_true_false_are_defined 1
 #endif
 `,
@@ -634,6 +636,7 @@ void *memmem(const void *haystack, size_t haystacklen, const void *needle, size_
 void *memccpy(void *dst, const void *src, int c, size_t n);
 #endif
 #ifdef _GASTON_BSD
+#include <strings.h> /* as musl's <string.h> does */
 char *strsep(char **stringp, const char *delim);
 size_t strlcat(char *dst, const char *src, size_t size);
 size_t strlcpy(char *dst, const char *src, size_t size);
@@ -2299,6 +2302,137 @@ int statvfs(const char *path, struct statvfs *buf);
 #include "time.h"
 #endif
 `,
+	"regex.h": `
+/* gaston built-in <regex.h>.  The layouts and values are the archive's, which
+ * is BSD's engine: REG_NEWLINE and REG_NOSUB are not musl's numbers. */
+#ifndef _REGEX_H
+#define _REGEX_H
+typedef unsigned long size_t;
+typedef long regoff_t;
+typedef struct {
+    int re_magic;
+    size_t re_nsub;
+    const char *re_endp;
+    struct re_guts *re_g;
+} regex_t;
+typedef struct {
+    regoff_t rm_so;
+    regoff_t rm_eo;
+} regmatch_t;
+#define REG_EXTENDED 1
+#define REG_ICASE    2
+#define REG_NOSUB    4
+#define REG_NEWLINE  8
+#define REG_NOTBOL   1
+#define REG_NOTEOL   2
+#define REG_STARTEND 4
+#define REG_OK        0
+#define REG_NOMATCH   1
+#define REG_BADPAT    2
+#define REG_ECOLLATE  3
+#define REG_ECTYPE    4
+#define REG_EESCAPE   5
+#define REG_ESUBREG   6
+#define REG_EBRACK    7
+#define REG_EPAREN    8
+#define REG_EBRACE    9
+#define REG_BADBR    10
+#define REG_ERANGE   11
+#define REG_ESPACE   12
+#define REG_BADRPT   13
+#define REG_ENOSYS   -1
+int regcomp(regex_t *preg, const char *pattern, int cflags);
+int regexec(const regex_t *preg, const char *string, size_t nmatch, regmatch_t pmatch[], int eflags);
+void regfree(regex_t *preg);
+size_t regerror(int code, const regex_t *preg, char *buf, size_t size);
+#endif
+`,
+	"search.h": `
+/* gaston built-in <search.h> */
+#ifndef _SEARCH_H
+#define _SEARCH_H
+` + gastonFeatures + `typedef unsigned long size_t;
+typedef enum { FIND, ENTER } ACTION;
+typedef enum { preorder, postorder, endorder, leaf } VISIT;
+typedef struct entry {
+    char *key;
+    void *data;
+} ENTRY;
+int hcreate(size_t n);
+void hdestroy(void);
+ENTRY *hsearch(ENTRY item, ACTION action);
+#ifdef _GNU_SOURCE
+struct hsearch_data {
+    struct internal_head *htable;
+    size_t htablesize;
+};
+int hcreate_r(size_t n, struct hsearch_data *table);
+void hdestroy_r(struct hsearch_data *table);
+int hsearch_r(ENTRY item, ACTION action, ENTRY **found, struct hsearch_data *table);
+#endif
+void insque(void *element, void *after);
+void remque(void *element);
+void *lsearch(const void *key, void *base, size_t *n, size_t width, int (*compare)(const void *, const void *));
+void *lfind(const void *key, const void *base, size_t *n, size_t width, int (*compare)(const void *, const void *));
+void *tdelete(const void *key, void **root, int (*compare)(const void *, const void *));
+void *tfind(const void *key, void *const *root, int (*compare)(const void *, const void *));
+void *tsearch(const void *key, void **root, int (*compare)(const void *, const void *));
+void twalk(const void *root, void (*action)(const void *, VISIT, int));
+#ifdef _GNU_SOURCE
+struct qelem {
+    struct qelem *q_forw, *q_back;
+    char q_data[1];
+};
+void tdestroy(void *root, void (*release)(void *));
+#endif
+#endif
+`,
+	"getopt.h": `
+/* gaston built-in <getopt.h> */
+#ifndef _GETOPT_H
+#define _GETOPT_H
+struct option {
+    const char *name;
+    int has_arg;
+    int *flag;
+    int val;
+};
+#define no_argument       0
+#define required_argument 1
+#define optional_argument 2
+extern char *optarg;
+extern int optind, opterr, optopt, optreset;
+int getopt(int argc, char *const argv[], const char *optstring);
+int getopt_long(int argc, char *const *argv, const char *optstring, const struct option *longopts, int *longindex);
+int getopt_long_only(int argc, char *const *argv, const char *optstring, const struct option *longopts, int *longindex);
+#endif
+`,
+	"strings.h": `
+/* gaston built-in <strings.h> */
+#ifndef _STRINGS_H
+#define _STRINGS_H
+` + gastonFeatures + `typedef unsigned long size_t;
+typedef struct __locale_t *locale_t;
+#if defined(_GASTON_BSD) || defined(_POSIX_SOURCE) \
+ || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE+0 < 200809L) \
+ || (defined(_XOPEN_SOURCE) && _XOPEN_SOURCE+0 < 700)
+int bcmp(const void *a, const void *b, size_t n);
+void bcopy(const void *from, void *to, size_t n);
+void bzero(void *to, size_t n);
+char *index(const char *s, int c);
+char *rindex(const char *s, int c);
+#endif
+#ifdef _GASTON_XOPEN
+int ffs(int i);
+int ffsl(long i);
+int ffsll(long long i);
+#endif
+int strcasecmp(const char *a, const char *b);
+int strncasecmp(const char *a, const char *b, size_t n);
+int strcasecmp_l(const char *a, const char *b, locale_t loc);
+int strncasecmp_l(const char *a, const char *b, size_t n, locale_t loc);
+#endif
+`,
 	"sys/types.h": `
 /* gaston built-in <sys/types.h> */
 #ifndef _SYS_TYPES_H
@@ -2319,6 +2453,7 @@ typedef unsigned int mode_t;
 // preprocessor is a C preprocessor. Tokens are read one by one through next:
 // from the macro expansions in progress first, then from the innermost file.
 type preprocessor struct {
+	dollarSeen   bool // the file has had a "$" in a name, see identopts.go
 	defines      map[string]*macroDef
 	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
 	pack         packState              // #pragma pack
@@ -3197,6 +3332,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 	f.pos = i
 	p.lines += f.line - first
 	p.variableNames(f, toks)
+	p.dollars(f, toks)
 	return toks
 }
 
@@ -3289,22 +3425,10 @@ func scanPPToken(s string, i int) (ppKind, int) {
 		return ppOther, len(s)
 	}
 
-	identChar := func(b byte) bool { return isLetter(b) || isDigit(b) || b == '$' || b >= 0x80 }
 	j := i + 1
 	switch {
 	case isDigit(c) || c == '.' && isDigit(next(i+1)):
-		for j < len(s) {
-			if (s[j] == '+' || s[j] == '-') && strings.IndexByte("eEpP", s[j-1]) >= 0 || s[j] == '.' || identChar(s[j]) {
-				j++
-				continue
-			}
-			if _, n := ucnAt(s, j); n > 0 {
-				j += n
-				continue
-			}
-			break
-		}
-		return ppNumber, j
+		return ppNumber, ppNumberEnd(s, i)
 	case identCharLen(s, i) > 0:
 		// With universal character names (ucn.go).
 		for j = i; j < len(s) && identCharLen(s, j) > 0; j += identCharLen(s, j) {
@@ -3318,6 +3442,9 @@ func scanPPToken(s string, i int) (ppKind, int) {
 	}
 	if strings.IndexByte("[](){}.&*+-~!/%<>^|?:;=,#", c) >= 0 {
 		return ppPunct, j
+	}
+	for c >= 0xc0 && j < len(s) && s[j]&0xc0 == 0x80 {
+		j++ // of a character that is no letter
 	}
 	return ppOther, j
 }
@@ -3953,6 +4080,8 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 		if toks, ok = p.defineParams(def, name, toks[1:], line); !ok {
 			return
 		}
+	} else {
+		p.macroSpace(toks, line)
 	}
 
 	def.written = toks
@@ -4260,11 +4389,11 @@ func (p *preprocessor) evalIf(dir string, toks []ppTok, line int) bool {
 	}
 	e := &ifEval{toks: toks}
 	v := e.conditional(true)
-	for _, msg := range e.warned {
-		p.warnAt(line, "%s", msg)
-	}
 	for _, msg := range e.gnu {
 		p.pedwarnAt(line, "%s", msg)
+	}
+	for _, msg := range e.warned {
+		p.warnAt(line, "%s", msg)
 	}
 	p.binaryConstants(e.base2, line)
 	if t := e.peek(); t.kind != ppEOF {
@@ -4533,7 +4662,7 @@ func (e *ifEval) unary(live bool) ifValue {
 	case t.kind == ppChar:
 		return e.char(t.text)
 	case t.kind == ppIdent:
-		return ifValue{} // not a macro
+		return ifBool(t.text == "true" && cStd.reserves("true")) // else no macro
 	}
 	e.fail("token %q is not valid in preprocessor expressions", t.text)
 	return ifValue{}
@@ -4620,6 +4749,11 @@ func (e *ifEval) apply(op string, a, b ifValue, live bool) ifValue {
 
 // number evaluates an integer constant.
 func (e *ifEval) number(text string) ifValue {
+	text, msg := joinDigits(text)
+	if msg != "" {
+		e.fail("%s", msg)
+		return ifValue{}
+	}
 	digits, base := text, uint64(10)
 	switch lower := strings.ToLower(text); {
 	case strings.HasPrefix(lower, "0x") && len(text) > 2 && isHexDigit(text[2]):
@@ -4699,21 +4833,11 @@ func (e *ifEval) char(text string) ifValue {
 		c := s[1]
 		s = s[2:]
 		e.escape(c)
-		digits := func(max int, base uint32) (v uint32) {
-			for n := 0; n < max && len(s) > 0 && isHexDigit(s[0]) && uint32(hexDigitValue(s[0])) < base; n++ {
-				v = v*base + uint32(hexDigitValue(s[0]))
-				s = s[1:]
-			}
-			return v
-		}
 		var v uint32
 		if i := strings.IndexByte(`abtnvfreE`, c); i >= 0 {
 			v = uint32("\a\b\t\n\v\f\r\x1b\x1b"[i])
-		} else if c >= '0' && c <= '7' {
-			s = string(c) + s
-			v = digits(3, 8)
-		} else if c == 'x' {
-			v = digits(len(s), 16)
+		} else if c >= '0' && c <= '7' || c == 'x' {
+			v, s = e.numeric(prefix, string(c)+s)
 		} else if c == 'u' || c == 'U' {
 			// A universal character name: the elements of its encoding.
 			name := "\\" + string(c) + s
@@ -4723,6 +4847,9 @@ func (e *ifEval) char(text string) ifValue {
 				return ifValue{}
 			}
 			s = s[len(name)-2:]
+			if !extendedIdentifiers() {
+				e.warned = append(e.warned, ucnNotC90)
+			}
 			if v > utf8.MaxRune {
 				e.gnu = append(e.gnu, name+" is outside the UCS codespace")
 				if prefix == "u" {

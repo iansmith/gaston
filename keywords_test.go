@@ -12,7 +12,6 @@ var gastonTakesAsName = map[string]string{}
 
 func init() {
 	for reason, words := range map[string]string{
-		"_Bool is a type name that gaston declares itself, and a declaration may redeclare a type name": "_Bool",
 		"a type that gaston does not have; glibc-like headers may typedef the name for a compiler " +
 			"that says it is GCC 4.2": "_Float16 _Float32 _Float64 _Float128 _Float32x _Float64x",
 		"decimal types, which gaston does not have":                                   "_Decimal32 _Decimal64 _Decimal128",
@@ -100,7 +99,7 @@ func TestKeywordsAndHeaders(t *testing.T) {
 		{"c89", "__typeof__(1) x; __inline__ static int f(int *__restrict__ p) { return *p; }\nint main(void) { return f(&x); }", true},
 		{"c99", "static inline int f(int *restrict p) { return *p; }\nint main(void) { int x = 0; return f(&x); }", true},
 		{"c2x", "#include <stdbool.h>\nbool b = true; int main(void) { return !b; }", true},
-		{"c2x", "int *p = nullptr; int main(void) { return 0; }", false},
+		{"c2x", "int *p = nullptr; int main(void) { return p != nullptr; }", true},
 	} {
 		if got := compilesIn(t, c.std, c.src); got != c.ok {
 			t.Errorf("-std=%s: compiles: %v, want %v\n%s", c.std, got, c.ok, c.src)

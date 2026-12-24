@@ -17,6 +17,7 @@ func (l *lexer) endProto(named bool) {
 	t := &l.scope
 	p := t.protos[len(t.protos)-1]
 	t.protos = t.protos[:len(t.protos)-1]
+	l.paramTags(p)
 	for i := len(p.undo) - 1; i >= 0; i-- {
 		p.undo[i]()
 	}

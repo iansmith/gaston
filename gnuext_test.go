@@ -615,7 +615,7 @@ func TestBuiltinPrototypes(t *testing.T) {
 	const decls = "const char *cs; const void *cv; const int *ci; const unsigned char *cu; char buf[8], *s; void *v; int *ip;\n"
 	for _, tt := range []struct{ stmt, err, warning string }{
 		{"__builtin_memcpy(buf, cv, 1); __builtin_memmove(buf, cs, 1); __builtin_memcmp(cv, ci, 1); __builtin_memchr(cu, 1, 1);", "", ""},
-		{"__builtin_strlen(cs); __builtin_strcmp(cs, cs); __builtin_strncmp(cs, cs, 1); __builtin_strdup(cs);", "", ""},
+		{"__builtin_strlen(cs); __builtin_strcmp(cs, cs); __builtin_strncmp(cs, cs, 1); s = __builtin_strdup(cs);", "", ""},
 		{"__builtin_strcpy(buf, cs); __builtin_strncpy(buf, cs, 1); __builtin_strcat(buf, cs); __builtin_strncat(v, cs, 1);", "", ""},
 		{"s = __builtin_strchr(cs, 1); s = __builtin_strrchr(cs, 1); s = __builtin_strstr(cs, cs); v = __builtin_memchr(cv, 1, 1);", "", ""},
 		{"__builtin_puts(cs); __builtin_printf(cs, cs); __builtin_fprintf(v, cs); __builtin_sprintf(buf, cs); __builtin_snprintf(buf, 8, cs);", "", ""},

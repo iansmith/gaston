@@ -53,6 +53,7 @@ type declAttrs struct {
 	ofEnum       bool       // packed stands behind enum or behind the body of one: the type's, not what is declared with it
 	afterKeyword bool       // from "struct [[a]]": see stdTagOnly
 	late         []declAttr // in brackets, of a parameter: see stdParam
+	nodiscard    *string    // the reason, "" for none: of a struct, union or enum, see unusedresult.go
 	tagVis       bool       // "[[gnu::visibility(v)]]" behind struct, union or enum: see tagVisibility
 }
 
@@ -66,6 +67,9 @@ func (a *declAttrs) add(b declAttrs) {
 	a.packed = a.packed || b.packed
 	a.ofEnum = a.ofEnum || b.ofEnum
 	a.late = append(a.late, b.late...)
+	if b.nodiscard != nil {
+		a.nodiscard = b.nodiscard
+	}
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
 }
@@ -235,7 +239,7 @@ func arithmeticType(count map[int]int) *CType {
 			return nil
 		}
 		switch tok {
-		case VOID, CHAR, SHORT, INT, FLOAT, DOUBLE, INT128:
+		case VOID, CHAR, SHORT, INT, FLOAT, DOUBLE, INT128, BOOL:
 			if tok == INT && count[SHORT] > 0 {
 				continue // "short int"
 			}
@@ -282,6 +286,8 @@ func arithmeticType(count map[int]int) *CType {
 	switch base {
 	case VOID:
 		return leafCType(TypeVoid)
+	case BOOL:
+		return leafCType(TypeBool)
 	case FLOAT:
 		return leafCType(TypeFloat)
 	}
@@ -299,6 +305,7 @@ type derivation struct {
 	align  int        // pointer or array: of "* [[gnu::aligned(n)]]", 0 without it (stdattr.go)
 	params []*Node    // function
 	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
+	old    bool       // function: that of an old-style definition, whose names are no longer here
 }
 
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
@@ -515,6 +522,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			}
 			l.namesOnly(dv)
 			ct = funcTypeCType(ct, dv.params)
+			ct.Fn.NoProto = ct.Fn.NoProto || len(dv.names) > 0 || dv.old
 		case TypeIntArray:
 			l.arrayElement(ct)
 			if ct.IsFuncType {
@@ -748,6 +756,8 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 			l.Error(fmt.Sprintf("size of static array '%s' is not constant", d.Name))
 		case ds.IsExtern && variablyModified(ct): // from typeof
 			l.Error(fmt.Sprintf("object '%s' with variably modified type must have no linkage", d.Name))
+		case ct.SizeVar != "" && emptyInit(n):
+			n.Children, n.Zeroed = nil, true
 		case d.Init != nil && ct.SizeVar != "":
 			l.Error(fmt.Sprintf("variable length array '%s' cannot be initialized", d.Name))
 		}
@@ -810,7 +820,7 @@ func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 		return n
 	}
 	params := d.derivs[0].params
-	if len(params) == 1 && params[0].Type == TypeVoid && typeOf(params[0]).Enum == "" {
+	if len(params) == 1 && params[0].Type == TypeVoid && params[0].Name != "..." && typeOf(params[0]).Enum == "" {
 		params = nil // "(void)"
 	}
 	n.Children = append([]*Node(nil), params...)
@@ -940,7 +950,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	l.inlineParam(ds, d)
 	ct, sizes := l.declared(ds, d, inParam)
 	l.stdParam(ct, d.Name, append(ds.attrs.late, d.attrs.late...))
-	n := ctNode(KindParam, ct, d.Name)
+	n := ctNode(KindParam, l.unusedParam(ct), d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
 	if n.Pos.line == 0 {
 		n.Pos = l.srcPos // no name: where the parameter ends
@@ -1159,6 +1169,11 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 		l.Error(fmt.Sprintf("redefinition of struct or union '%s'", writtenTag(tag)))
 	}
 	spec.typ = structCType(tag)
+	keyword := "struct"
+	if isUnion {
+		keyword = "union"
+	}
+	l.nodiscardTag(keyword, tag, attrs)
 	seen := make(map[string]bool)
 	for i, m := range members {
 		l.memberNames(m, func(name string) {

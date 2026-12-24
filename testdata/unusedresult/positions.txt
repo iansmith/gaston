@@ -1,0 +1,167 @@
+# The warnings of -Wunused-result that gcc 13 gives for an expression, where @
+# is a call of: wur() with warn_unused_result, nod() with nodiscard, typ() whose
+# return type has nodiscard, all() with all three. w is a warning of
+# warn_unused_result, n of nodiscard for the function, t for the type.
+@;                                w   n   t   nw
+(@);                              w   n   t   nw
+(void)@;                          w   -   -   w
+(void)(@);                        w   -   -   w
+(void)(void)@;                    w   -   -   w
+(int)@;                           w   n   -   w
+(long)@;                          w   -   -   w
+(void)(int)@;                     w   -   -   w
+(void)(long)@;                    w   -   -   w
+(int)(void*)@;                    w   n   -   w
+@,x=1;                            w   n   t   nw
+x=1,@;                            w   n   t   nw
+(void)(@,1);                      w   n   t   nw
+(void)(1,@);                      w   -   -   w
+x=(@,2);                          w   n   t   nw
+x=(2,@);                          -   -   -   -
+return @;                         -   -   -   -
+x?@:0;                            -   -   -   -
+x?@:@;                            -   -   -   -
+(void)(x?@:0);                    w   -   -   w
+x=x?@:0;                          -   -   -   -
+x&&@;                             -   -   -   -
+x||@;                             -   -   -   -
+if(x)@;                           w   n   t   nw
+if(x);else @;                     w   n   t   nw
+if(@);                            -   -   -   -
+while(@);                         -   -   -   -
+for(@;0;);                        w   n   t   nw
+for(;0;@);                        w   n   t   nw
+for(;x;@);                        w   n   t   nw
+for(;@;);                         -   -   -   -
+do @;while(0);                    w   n   t   nw
+switch(@){}                       -   -   -   -
+({@;});                           w   n   t   nw
+x=({@;});                         -   -   -   -
+(void)({@;});                     w   -   -   w
+({@;0;});                         w   n   t   nw
+({x;@;}),1;                       -   -   -   -
+@+1;                              -   -   -   -
+-@;                               -   -   -   -
+!@;                               -   -   -   -
+(void)!@;                         -   -   -   -
+~@;                               -   -   -   -
+x=@;                              -   -   -   -
+int y=@;                          -   -   -   -
+sizeof(@);                        -   -   -   -
+(void)sizeof(@);                  -   -   -   -
+__typeof__(@) z;                  -   -   -   -
+if(0)@;                           w   n   t   nw
+while(0)@;                        w   n   t   nw
+return;@;                         w   n   t   nw
+L:@;                              w   n   t   nw
+x+=@;                             -   -   -   -
+@==1;                             -   -   -   -
+(1?@:0);                          w   n   -   w
+0?@:0;                            -   -   -   -
+1?@:0;                            w   n   -   w
+0&&@;                             -   -   -   -
+1&&@;                             -   -   -   -
+__builtin_expect(@,1);            -   -   -   -
+1,@;                              w   n   t   nw
+{@;}                              w   n   t   nw
+switch(x){case 1:@;}              w   n   t   nw
+__extension__ @;                  w   n   t   nw
+(volatile int)@;                  w   n   -   w
+(unsigned)@;                      w   -   -   w
+(char)@;                          w   -   -   w
+(_Bool)@;                         -   -   -   -
+(void)(_Bool)@;                   -   -   -   -
+(double)@;                        -   -   -   -
+(float)@;                         -   -   -   -
+(void)(double)@;                  -   -   -   -
+(enum E)@;                        w   -   t   nw
+(enum F)@;                        w   -   -   w
+(void*)(long)@;                   w   -   -   w
+(short)@;                         w   -   -   w
+(int)(int)@;                      w   n   -   w
+(int)(long)@;                     w   n   -   w
+x?(void)@:(void)0;                w   -   -   w
+(void)(x&&@);                     -   -   -   -
+(void)(x?@:@);                    ww  -   -   ww
+(void)(x?(@,1):0);                w   n   t   nw
+(void)(x?1:(x?@:0));              w   -   -   w
+x?(@,1):0;                        w   n   t   nw
+sizeof((@,1));                    -   n   t   n
+__typeof__((@,1)) q;              -   n   t   n
+({x=1;({@;});});                  -   -   -   -
+({({@;});x;});                    w   n   t   nw
+x=({@;1;});                       w   n   t   nw
+if(({@;1;}));                     w   n   t   nw
+1?@:@;                            w   n   -   w
+(1?@:@);                          w   n   -   w
+0?1:@;                            w   n   -   w
+(void)(1?@:0);                    w   -   -   w
+if(1)@;else @;                    ww  nn  tt  nnww
+__builtin_choose_expr(1,@,0);     w   n   t   nw
+_Generic(1,int:@);                w   n   t   nw
+_Generic(1,int:@),1;              w   n   t   nw
+x=(1,@,2);                        w   n   t   nw
+x=((void)@,2);                    w   -   -   w
+for(int i=(@,0);i;i++);           w   n   t   nw
+int a[2]={(@,1)};                 w   n   t   nw
+int a[(@,2)];                     w   n   t   nw
+f3((@,1));                        w   n   t   nw
+*(&x+(@,1));                      w   n   t   nw
+if(@,1);                          w   n   t   nw
+while(@,0);                       w   n   t   nw
+return @,1;                       w   n   t   nw
+(@,@);                            ww  nn  tt  nnww
+(void)(@,@);                      ww  n   t   nww
+((@));                            w   n   t   nw
+__extension__(@);                 w   n   t   nw
+__real__ @;                       w   n   t   nw
+*&*&x,@;                          w   n   t   nw
+(x=1)?@:0;                        -   -   -   -
+!!@;                              -   -   -   -
++@;                               w   n   -   w
+(void)+@;                         w   -   -   w
+(const int)@;                     w   n   -   w
+&*({@;&x;});                      w   n   t   nw
+({x=1;@;});                       -   -   -   -
+({int a;@;});                     -   -   -   -
+({int a=1;@;}),1;                 -   -   -   -
+(void)({x=1;@;});                 -   -   -   -
+(void)({int a;@;});               -   -   -   -
+({;@;});                          w   n   t   nw
+({@;;});                          w   n   t   nw
+({{@;}});                         w   n   t   nw
+({if(x)@;});                      w   n   t   nw
+({@;@;});                         w   n   t   nw
+({L:@;});                         -   -   -   -
+x=({x=1;@;});                     -   -   -   -
+({(void)0;@;});                   -   -   -   -
+({({@;});});                      w   n   t   nw
+({x=1;1,@;});                     -   -   -   -
+({x=1;@,1;});                     w   n   t   nw
+(int)(unsigned)@;                 w   n   -   w
+(int)(unsigned long)@;            w   n   -   w
+(int)(double)@;                   -   -   -   -
+(int)(float)@;                    -   -   -   -
+(unsigned)(long)@;                w   -   -   w
+(int)(char)@;                     w   -   -   w
+(int)(short)@;                    w   -   -   w
+(int)(long)(void*)@;              w   n   -   w
+(int)(_Bool)@;                    -   -   -   -
+(int)(enum F)@;                   w   n   -   w
+(enum F)(long)@;                  w   -   -   w
+(enum E)(long)@;                  w   -   t   nw
+(enum E)(int)@;                   w   -   t   nw
+(enum E)(unsigned)@;              w   -   t   nw
+(int)(long)(int)@;                w   n   -   w
+(int)(long)(short)@;              w   -   -   w
+(int)(void*)(long)@;              w   n   -   w
+(int)(const int)(unsigned)@;      w   n   -   w
+(int)(volatile long)@;            w   n   -   w
+(int)(unsigned long)(unsigned)@;  w   n   -   w
+(int)(long)(unsigned)@;           w   n   -   w
+(int)(unsigned)(long)@;           w   n   -   w
+(int)(long)@,1;                   w   n   -   w
+(void)(int)(long)@;               w   -   -   w
+(int)(long)(x,@);                 w   n   -   w
+(int)(long)(x?@:0);               -   -   -   -
++(int)(long)@;                    w   n   -   w

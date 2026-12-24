@@ -9,6 +9,7 @@
 //
 //	go run ./cmd/buildsys              # exit 1 if anything is worse than the baseline
 //	go run ./cmd/buildsys -run zstd     # -timeout 30m: the limit of one package
+//	go run ./cmd/buildsys -shards 4 -j 3   # four packages at a time
 //	go run ./cmd/buildsys -sysroot build/musl-sysroot
 //	go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
 //	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
@@ -27,17 +28,20 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -240,6 +244,7 @@ type result struct{ pkg, step, class string }
 func (r result) key() string { return r.pkg + " " + r.step }
 
 type config struct {
+	ctx           context.Context // ends when the run is interrupted; nil for never
 	root, dir, cc string
 	jobs          int
 	timeout       time.Duration
@@ -247,7 +252,8 @@ type config struct {
 
 func main() {
 	var (
-		jobs    = flag.Int("j", 2, "the -j of make")
+		jobs    = flag.Int("j", 2, "the -j of each package's make")
+		shards  = flag.Int("shards", 1, "packages to build at the same time, each with its own -j; the results are those of one at a time")
 		runExpr = flag.String("run", "", "only packages whose name matches this regexp, and those they need")
 		sysroot = flag.String("sysroot", "", "an installed sysroot of gaston -musl (default: make one with cmd/muslbuild)")
 		cc      = flag.String("cc", "", "build with this compiler, not with gaston: the reference")
@@ -294,30 +300,33 @@ func main() {
 		fatalf("%v", err)
 	}
 
-	cfg := &config{root: root, dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
-	check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
+	// A step runs in a process group of its own, so an interrupt has to be
+	// passed on.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, abort = context.WithCancel(ctx)
+	cfg := &config{ctx: ctx, root: root, dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
 	// The packages are copied here, and some carry Go files (git's contrib/): a
 	// go.mod of its own keeps them out of gaston's module and so out of "./...".
+	check(os.MkdirAll(cfg.dir, 0o755))
 	check(os.WriteFile(filepath.Join(cfg.dir, "go.mod"), []byte("module buildsys-work\n"), 0o644))
-	// One run at a time: the packages are built in fixed directories.
+	cfg.cc = filepath.Join(cfg.dir, "gaston") + " -musl"
+	if *cc != "" {
+		cfg.cc = *cc
+		cfg.dir = filepath.Join(cfg.dir, "ref")
+	}
+	check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
+	// One run at a time in a directory: the packages are built in fixed places.
+	// The reference has a directory and so a lock of its own.
 	lock, err := os.OpenFile(filepath.Join(cfg.dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	check(err)
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		fatalf("another run is using %s: %v", cfg.dir, err)
 	}
-	if *cc != "" {
-		cfg.cc = *cc
-		cfg.dir = filepath.Join(cfg.dir, "ref")
-		check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
-	} else {
-		gaston := filepath.Join(cfg.dir, "gaston")
-		cfg.cc = gaston + " -musl"
-	}
 	if *cc == "" && !*nobuild {
 		gaston := filepath.Join(cfg.dir, "gaston")
 		mustRun(root, "go", "build", "-o", gaston, ".")
-		cfg.cc = gaston + " -musl"
 		if *sysroot == "" {
 			// Where gaston looks for it: beside itself.
 			mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", gaston, "-out", filepath.Join(cfg.dir, "musl"),
@@ -337,19 +346,29 @@ func main() {
 	var differ []difference
 	compared := map[string]bool{}
 	configWorse := 0
-	for _, p := range selected {
+	type built struct {
+		results []result
+		took    time.Duration
+	}
+	inShards(selected, *shards, func(p pkg) built {
+		if *nobuild {
+			return built{}
+		}
+		start := time.Now()
+		if *only && !needed(selected, p.name) {
+			p.steps = throughConfigure(p.steps)
+		}
+		return built{cfg.build(filepath.Join(root, sources, p.dir), p), time.Since(start)}
+	}, func(p pkg, b built) {
+		if ctx.Err() != nil {
+			fatalf("interrupted")
+		}
 		if !*nobuild {
-			start := time.Now()
-			build := p
-			if *only && !needed(selected, p.name) {
-				build.steps = throughConfigure(p.steps)
-			}
-			rs := cfg.build(filepath.Join(root, sources, p.dir), build)
-			for _, r := range rs {
+			for _, r := range b.results {
 				fmt.Printf("%s %s\n", r.key(), r.class)
 			}
-			fmt.Printf("(%s: %s)\n", p.name, wholeSeconds(time.Since(start)))
-			results = append(results, rs...)
+			fmt.Printf("(%s: %s)\n", p.name, wholeSeconds(b.took))
+			results = append(results, b.results...)
 		}
 		got, err := cfg.answers(p)
 		check(err)
@@ -377,7 +396,7 @@ func main() {
 				differ = append(differ, differences(p.name, got, want)...)
 			}
 		}
-	}
+	})
 	if *cc == "" {
 		check(os.WriteFile(filepath.Join(cfg.dir, "config.txt"), []byte(formatDifferences(differ, causes)), 0o644))
 		configWorse += compareConfig(os.Stdout, trackedConfig, differ, compared)
@@ -452,7 +471,7 @@ func (cfg *config) build(src string, p pkg) []result {
 		"{zlib}", filepath.Join(cfg.dir, "zlib")).Replace
 	var results []result
 	broken := false
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.timeout)
+	ctx, cancel := context.WithTimeout(cmp.Or(cfg.ctx, context.Background()), cfg.timeout)
 	defer cancel()
 	for _, s := range p.steps {
 		if broken {
@@ -506,6 +525,7 @@ func execute(ctx context.Context, dir, log string, env, argv []string, stdin str
 	if strings.Contains(name, "/") {
 		name = filepath.Join(dir, name)
 	}
+	stepsRunning.Add(1)
 	_, err = rundir.Run(func() *exec.Cmd {
 		cmd := exec.CommandContext(ctx, name, argv[1:]...)
 		cmd.Dir = dir
@@ -518,6 +538,7 @@ func execute(ctx context.Context, dir, log string, env, argv []string, stdin str
 		cmd.WaitDelay = time.Second
 		return cmd
 	})
+	stepsRunning.Add(-1)
 	if rundir.CannotStart(err) {
 		fatalf("cannot start %s in %s: %v", name, dir, err)
 	}
@@ -674,7 +695,18 @@ func check(err error) {
 	}
 }
 
+// abort kills the steps that run, of which there are stepsRunning.
+var (
+	abort        = func() {}
+	stepsRunning atomic.Int32
+)
+
 func fatalf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "buildsys: "+format+"\n", args...)
+	// Those of the other shards would go on without this process.
+	abort()
+	for i := 0; i < 50 && stepsRunning.Load() > 0; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
 	os.Exit(2)
 }

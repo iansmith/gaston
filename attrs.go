@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -291,10 +292,11 @@ type declAttr struct {
 	name string // the spelling without underscores
 	str  string // alias, visibility; section also for constructor and destructor
 	num  int    // aligned
-	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only
+	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only; visibility: no string
 	decl int    // index of the declarator it follows, or allDeclarators
 	spec bool   // it is on a struct, union or enum specifier, not among the specifiers of the declaration
 	std  bool   // written in brackets, [[gnu::name]]: stdattr.go
+	copy bool   // it is here through a copy attribute
 }
 
 const allDeclarators = -1
@@ -614,11 +616,14 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 			ok = a.num >= 0 && a.num <= maxAlign && a.num&(a.num-1) == 0
 		}
 	case attrAlias, attrSection:
-		a.str = attrString(arg)
+		a.str, _ = attrString(arg)
+		a.str, _, _ = strings.Cut(a.str, "\x00")
 		ok = a.str != ""
 	case attrVisibility:
-		a.str = attrString(arg)
-		_, ok = visibilities[a.str]
+		// Judged where the attribute counts, as the priorities below.
+		a.str, ok = attrString(arg)
+		a.str, _, _ = strings.Cut(a.str, "\x00")
+		a.bad, ok = !ok, true
 	case attrCleanup:
 		if a.str, ok = l.cleanupArg(arg, hasArg); !ok {
 			return a, false
@@ -692,6 +697,8 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 		switch {
 		case functionOnly(a.kind):
 			l.ignored(a)
+		case a.name == "warn_unused_result":
+			l.unusedParams = append(l.unusedParams, len(l.scope.protos))
 		case a.kind == attrNoReturn || a.kind == attrReturns: // noreturn.go
 		case a.kind != attrVisibility && a.kind != attrUsed && a.kind != attrAlwaysInline:
 			l.Error("attribute '" + a.name + "' is not supported here")
@@ -915,19 +922,23 @@ func (l *lexer) constArg(from lexPos) int {
 	return inner.constVal
 }
 
-// attrString decodes a string argument, "" if it is not one.
-func attrString(arg string) string {
+// attrString decodes a string argument and reports whether it is one. An
+// encoding prefix says nothing, as in gcc: L"hidden" is "hidden".
+func attrString(arg string) (string, bool) {
+	arg = stringPrefix.ReplaceAllString(arg, `"`)
 	l := newLexer(arg, "")
 	if arg == "" || arg[0] != '"' {
-		return ""
+		return "", false
 	}
 	var v yySymType
 	l.lex(&v)
 	if l.skipSpace(); l.pos != len(arg) {
-		return ""
+		return "", false
 	}
-	return v.sval
+	return v.sval, true
 }
+
+var stringPrefix = regexp.MustCompile(`^(u8|[uUL])"`)
 
 // arraySection returns the section for the pointer to a constructor or
 // destructor. The linker orders the sections by the priority in the name.
@@ -1023,6 +1034,14 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 			}
 			continue
 		}
+		if a.name == "warn_unused_result" {
+			for i, name := range names {
+				if ct := typeWarnUnused(l.typedefs[name]); ct != nil && (a.decl == allDeclarators || a.decl == i) {
+					l.changeTypedef(name, ct)
+				}
+			}
+			continue
+		}
 		if a.kind != attrAligned {
 			l.misplaced(a, false)
 			continue
@@ -1039,10 +1058,15 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 		}
 		ct := *l.typedefs[name]
 		ct.Align = aligns[i]
-		l.typedefs[name] = &ct
-		if l.atFileScope() {
-			l.fileTypedefs[name] = &ct
-		}
+		l.changeTypedef(name, &ct)
+	}
+}
+
+// changeTypedef gives the typedef name that was just declared another type.
+func (l *lexer) changeTypedef(name string, ct *CType) {
+	l.typedefs[name] = ct
+	if l.atFileScope() {
+		l.fileTypedefs[name] = ct
 	}
 }
 
@@ -1054,6 +1078,11 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	l.copyable(n, a)
 	switch a.kind {
 	case attrStandard:
+		if a.name == "nodiscard" && n.Fn != nil {
+			fn := *n.Fn
+			fn.Nodiscard = &a.str
+			n.Fn = &fn
+		}
 		return
 	case attrCopy:
 		l.applyCopy(n, a)
@@ -1076,6 +1105,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 			return
 		}
 	case attrNoReturn, attrReturns:
+		if a.name == "warn_unused_result" {
+			l.warnUnused(n)
+		}
 		l.applyReturning(n, a)
 		return
 	}
@@ -1102,6 +1134,10 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		if a.kind != attrVisibility {
 			l.Error(fmt.Sprintf("attribute '%s' on '%s', which is not a global symbol", a.name, n.Name))
 		}
+		return
+	}
+	if a.kind == attrVisibility && n.IsStatic {
+		l.ignored(a)
 		return
 	}
 	if a.kind == attrAlias {
@@ -1131,7 +1167,21 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrWeak:
 		s.Weak = true
 	case attrSection:
-		s.Section = a.str
+		// Two sections in one declaration are gcc's error; one that another
+		// declaration gave the symbol stays, with gcc's warning, unless the
+		// new one is copied, which gcc takes without a word.
+		switch written := l.sectionIn[n]; {
+		case written != "" && written != a.str:
+			l.Error(fmt.Sprintf("section of '%s' conflicts with previous declaration", n.Name))
+		case s.Section != "" && s.Section != a.str && !a.copy:
+			l.warn(fmt.Sprintf("ignoring attribute 'section (\"%s\")' because it conflicts with previous 'section (\"%s\")'", a.str, s.Section))
+		default:
+			s.Section = a.str
+		}
+		if l.sectionIn == nil {
+			l.sectionIn = make(map[*Node]string)
+		}
+		l.sectionIn[n] = a.str
 	case attrConstructor, attrDestructor:
 		// gcc: "constructor priorities must be integers from 0 to 65535 inclusive"
 		if a.bad {
@@ -1158,7 +1208,13 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrAlwaysInline:
 		s.AlwaysInline = true
 	case attrVisibility:
-		if !s.hasVis {
+		if _, ok := visibilities[a.str]; !ok {
+			msg := "attribute 'visibility' argument must be one of 'default', 'hidden', 'protected', or 'internal'"
+			if a.bad {
+				msg = "visibility argument not a string"
+			}
+			l.Error(msg)
+		} else if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true
 		} else if s.Visibility != visibilities[a.str] {
 			l.warn("redeclaration of '" + n.Name + "' with different visibility (old visibility preserved)")
@@ -1193,6 +1249,6 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 		}
 	}
 	l.funcLinkage(decls)
-	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels,
+	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels, Nodiscard: l.nodiscard,
 		ForwardEnums: l.forwardEnums}
 }

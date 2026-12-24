@@ -42,6 +42,8 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	std               []*stdSpec        // the values of the STD_ATTR tokens: stdattr.go
 	tagAligns         map[string]int    // see stdTagOnly
+	nodiscard         map[string]*nodiscardType // see unusedresult.go
+	unusedParams      []int             // the attributes of parameters that are not built: see unusedParam
 	attrEnd           int               // where the last __attribute__((...)) ends in src
 	closedStruct      bool              // the last '}' closed a struct or union body
 	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
@@ -55,6 +57,7 @@ type lexer struct {
 	afterStar         bool              // the last token was the "*" of a declarator, or a qualifier behind it
 	symAttrs          map[string]*SymbolAttrs
 	copied            map[string][]declAttr // the attributes that a copy attribute takes, by name: copyattr.go
+	sectionIn         map[*Node]string      // the section that a declaration names, see applyAttr
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
 	asmLabels         map[string]string // symbol name of each declaration with an asm label
@@ -89,12 +92,11 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 		asmLabels:     make(map[string]string),
 	}
 	l.sym.implicit.lex = l
-	// _Bool needs no keyword of its own: it is a type name like any other.
-	l.typedefs["_Bool"] = leafCType(TypeBool)
 	// The names that GCC too knows without a declaration.
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)
 	l.typedefs["__builtin_va_list"] = structCType("__va_list")
+	l.typedefs["nullptr_t"] = nullptrType()
 	return l
 }
 
@@ -128,6 +130,7 @@ func (l *lexer) lineMarker() bool {
 func (l *lexer) registerTypedef(name string, ct *CType) {
 	restoreLater(l, l.typedefs, name)
 	l.typedefs[name] = ct
+	l.nameNodiscard(name, ct)
 }
 
 // lookupTypedefCType returns the full *CType registered for a typedef name.
@@ -181,6 +184,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		restoreLater(l, l.enums, tag)
 		l.enums[tag] = ct
 	}
+	l.nodiscardTag("enum", "enum "+name, head.attrs)
 	return &structSpec{typ: ct, enum: constants, attrs: declAttrs{enumMode: head.attrs.enumMode}}
 }
 
@@ -270,10 +274,13 @@ var keywords = map[string]int{
 	"_Alignas":         ALIGNAS,
 	"alignas":          ALIGNAS,
 	"typeof":           TYPEOF,
+	"typeof_unqual":    TYPEOF, // C2X
 	"__typeof":         TYPEOF,
 	"__typeof__":       TYPEOF,
 	"__auto_type":      AUTO_TYPE,
 	"__label__":        LOCAL_LABEL,
+	"_Bool":            BOOL,
+	"bool":             BOOL, // C2X
 	"__int128":         INT128,
 	"__int128_t":       INT128,
 	"signed":           SIGNED,
@@ -436,6 +443,10 @@ scan:
 	l.tokPos = l.srcPos
 	c := l.src[l.pos]
 
+	if tok, ok := l.separatedNumber(lval); ok {
+		return tok
+	}
+
 	// Float literal starting with '.': e.g. .5, .25e-3
 	if c == '.' && l.pos+1 < len(l.src) && isDigit(l.src[l.pos+1]) {
 		start := l.pos
@@ -560,6 +571,12 @@ scan:
 		if tok := l.complexWord(word, lval); tok != 0 {
 			return tok
 		}
+		if word == "nullptr" {
+			return NULLPTR
+		}
+		if word == "true" || word == "false" {
+			return boolConstant(word, lval)
+		}
 		if word == "__thread" || word == "_Thread_local" || word == "thread_local" {
 			l.threadSpecifier(word)
 			return l.lex(lval)
@@ -588,6 +605,7 @@ scan:
 			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])
 			l.operandMark(tok, lval)
+			lval.flag = word == "typeof_unqual"
 			return tok
 		}
 		lval.sval = word
@@ -720,6 +738,9 @@ scan:
 		}
 		return int(c)
 	default:
+		if l.stray(c) {
+			return l.lex(lval)
+		}
 		return int(c)
 	}
 }

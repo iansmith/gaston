@@ -47,6 +47,7 @@ type symTable struct {
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
+	nodiscard   map[string]*nodiscardType // unusedresult.go
 	discarded   *Node                   // the expression being checked whose value is not used: see checkDiscarded
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
 	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
@@ -314,6 +315,7 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 	if st.globals[sig.Name] != nil {
 		return fmt.Errorf("'%s' redeclared as a different kind of symbol", sig.Name)
 	}
+	defer st.inheritUnused(st.unusedBefore(sig.Name), sig)
 	st.declareAtomicName(sig)
 	st.declareLibraryName(sig)
 	if err := st.declaring(sig, st.errs); err != nil {
@@ -394,7 +396,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
 	var errs []string
 	st.errs = &errs
-	st.symAttrs = prog.SymAttrs
+	st.symAttrs, st.nodiscard = prog.SymAttrs, prog.Nodiscard
 	resolveBlockScopes(prog, st, &errs)
 	defer st.forward.forget(prog.ForwardEnums)()
 
@@ -535,6 +537,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer st.endBlock(len(st.implicit.open))
 	checkCompound(body, st, n, errs)
 	checkJumps(body, st, errs)
+	st.warnNodiscard(body)
 }
 
 func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
@@ -752,7 +755,7 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	fold := func(c *Node, i int) (b caseBound, text string, ok bool) {
 		from := c.Children[i]
 		v, ok := st.evalConst(from)
-		if !ok || v.isFP || v.cplx || v.isAddr() {
+		if !ok || v.isFP || v.cplx || v.isAddr() || isPtrType(decay(typeOf(from)).Kind) {
 			st.errorAt(c, errs, "case label is not an integer constant expression")
 			return b, "", false
 		}
@@ -828,6 +831,9 @@ func (st *symTable) pointee(e *Node, errs *[]string) *CType {
 // isNullPointerConst reports whether n is a null pointer constant: an integer
 // constant expression with the value 0, possibly cast to void* (C11 6.3.2.3p3).
 func (st *symTable) isNullPointerConst(n *Node) bool {
+	if isNullptrT(typeOf(n)) {
+		return true
+	}
 	if n.Kind == KindCast && n.Type == TypePtr && ctypeIsVoidPtr(n.Pointee) && n.Pointee.quals() == 0 {
 		n = n.Children[0]
 	}
@@ -924,6 +930,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindDeref:
 		lvalueOnly := st.lvalueOnly == n
 		t := checkExpr(n.Children[0], st, errs)
+		if checkNullptrOperand(n.Children[0], "dereference", errs) {
+			n.Type = TypeInt
+			return TypeInt
+		}
 		if t == TypeFuncPtr {
 			// Dereferencing a function pointer is a no-op in C: (*fnptr)(args) == fnptr(args).
 			n.Type = TypeFuncPtr
@@ -954,7 +964,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if e == nil {
 			// Not a variable — check if it's a function name used as a value (func ptr assignment).
 			if fn := st.functionNamed(n, errs); fn != nil {
-				n.Type = TypeFuncPtr
+				n.Type, n.NamesFunc = TypeFuncPtr, true
 				n.Pointee = &CType{Kind: TypeFuncPtr, IsFuncType: true, Fn: fn}
 				return TypeFuncPtr
 			}
@@ -1038,8 +1048,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		st.checkStore(n.Children[0], "assignment", errs)
 		if n.Children[1] != nil {
 			checkExpr(n.Children[1], st, errs)
-			checkOperands(n.Op, n.Children[0], n.Children[1], errs)
-			st.complexBinOp(n, errs)
+			if !st.nullptrOperands(n.Op, n.Children[0], n.Children[1], errs) {
+				checkOperands(n.Op, n.Children[0], n.Children[1], errs)
+				st.complexBinOp(n, errs)
+			}
 		}
 		if isPtrType(lt) {
 			st.stride(n.Children[0], "arithmetic", errs)
@@ -1100,11 +1112,16 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			}
 			n.Type = TypeVoid
 		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
-			st.checkPointerOperands("?:", then, els, errs)
+			if !st.nullptrOperands("?:", then, els, errs) {
+				st.checkPointerOperands("?:", then, els, errs)
+			}
 			// C11 §6.5.15p6: a null pointer constant takes the type of the
 			// other arm, and void* absorbs any object pointer type.
 			useElse := !isPtrType(thenCT.Kind) || st.isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
 				isPtrType(elseCT.Kind) && ctypeIsVoidPtr(elseCT.Pointee) && !st.isNullPointerConst(els)
+			if isNullptrT(thenCT) != isNullptrT(elseCT) {
+				useElse = isNullptrT(thenCT)
+			}
 			ct, other := thenCT, elseCT
 			if useElse {
 				ct, other = elseCT, thenCT
@@ -1127,6 +1144,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindBinOp:
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
+		if st.nullptrOperands(n.Op, n.Children[0], n.Children[1], errs) {
+			n.Type = TypeInt
+			return n.Type
+		}
 		checkOperands(n.Op, n.Children[0], n.Children[1], errs)
 		if ct := st.complexBinOp(n, errs); ct != nil {
 			return setType(n, ct)
@@ -1433,10 +1454,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			sig = st.implicitFunc(n, errs)
 		}
 		shown := sourceName(n.Name)
+		called, declared := n.Name, sig
 		if st.miscountsBuiltin(n, sig) {
 			// A call of the function, whatever it is.
 		} else if b := st.inlineBuiltin(n.Name, sig); b != nil {
-			n.Name = b.Name // an operation, not a call: absbuiltin.go
+			n.CalledAs, n.Name = n.Name, b.Name // an operation, not a call: absbuiltin.go
 			if sig.typ == nil || compatibleFuncs(sig.typ, b.typ) {
 				sig = b
 			}
@@ -1450,7 +1472,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		case "__builtin_va_start", "__builtin_va_end", "__builtin_va_copy":
 			checkVABuiltin(n, st, errs)
 		}
-		return st.setCallType(n, sig.funcType(), errs)
+		return st.setCallType(n, st.calleeUnused(called, declared, sig.funcType()), errs)
 
 	case KindIndirectCall:
 		// Children[0] is the callee expression; rest are arguments.
@@ -1508,9 +1530,10 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	}
 	isFunc := st.designatesFunction(expr) && expr.Pointee != nil && expr.Pointee.Fn != nil
 	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFunc {
-		fn := expr.Pointee.Fn
+		fn := *expr.Pointee.Fn
+		fn.Nodiscard = nil // of that function, not of its type
 		n.Kind, n.IsExtern = KindFunDecl, true
-		n.Type, n.StructTag, n.Pointee, n.Fn = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee, fn
+		n.Type, n.StructTag, n.Pointee, n.Fn = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee, &fn
 		n.Children, n.NoProto = fn.paramNodes(), fn.NoProto
 		return
 	}
@@ -1524,6 +1547,12 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		}
 	}
 	t := typeOf(expr)
+	if isStrLit(expr) {
+		t = strLitType(expr.Name, strElem(expr)) // an array, not the pointer it becomes
+	}
+	if expr.Unqual {
+		t = typeofUnqual(t)
+	}
 	elem := typeOf(n)
 	for elem.Kind == TypeIntArray && elem.Pointee != nil {
 		elem = elem.Pointee

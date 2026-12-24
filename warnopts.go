@@ -84,6 +84,7 @@ var warningClasses = []struct{ text, class string }{
 	{"attribute can only be applied to", "attributes"},
 	{"with void return type", "attributes"},
 	{"function might not be inlinable", "attributes"},
+	{"ignoring return value of", "unused-result"},
 	{"attribute not followed by ';'", "attributes"},
 	{"type attributes ignored after type is already defined", "attributes"},
 	{"ignoring attributes applied to", "attributes"},

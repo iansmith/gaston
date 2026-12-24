@@ -315,7 +315,7 @@ func TestRunAndRefresh(t *testing.T) {
 		{name: "four", commands: [][]string{{"ok"}}, timeout: time.Minute, judge: judgeExit("fine")},
 	}
 	var out strings.Builder
-	ok, err := run(context.Background(), &out, root, stages, do)
+	ok, err := run(context.Background(), &out, root, stages, 1, do)
 	if err != nil || ok {
 		t.Fatalf("run: ok=%v %v\n%s", ok, err, out.String())
 	}

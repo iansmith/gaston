@@ -98,7 +98,12 @@ suite or BusyBox's testsuite reports, and one for each script of git's and each 
 anything worse.
 
     go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
+    go run ./cmd/buildsys -shards 4 -j 2   # four packages at a time, each with make -j 2
     go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
+
+`-shards` changes how long a run takes and nothing else: there is one gaston and
+one sysroot, a package starts when the one it needs is done, and the results are
+printed, written and compared in the order of the list.
 
 The builds are in `build/buildsys/<package>`, their output in
 `build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
@@ -242,9 +247,9 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
   no code: members of packed structures are read and written unaligned, and
   structures and unions are copied several bytes at a time whatever their
   alignment. It does undefine `__ARM_FEATURE_UNALIGNED`, which GCC 13 keeps.
-- The linker has no workaround for erratum 843419 of some Cortex-A53
-  revisions, which the host's GCC asks its linker for by default, nor gaston one
-  for erratum 835769. `-mfix-cortex-a53-835769` and `-843419` warn.
+- gaston has no workaround for erratum 835769 of some Cortex-A53 revisions, and
+  `-mfix-cortex-a53-835769` warns; the host's GCC has it off by default too. (For
+  erratum 843419 the linker has one, on by default as in the host's GCC.)
 - `-Werror=name` cannot fire for a warning that gaston does not give. Of those
   GCC gives by default: `div-by-zero`, `shift-count-overflow`, `overflow`,
   `sizeof-array-argument`, `format`, `return-local-addr` and
@@ -271,7 +276,7 @@ class but that and `SAME` makes the exit status 1. gaston is given
 13 warns about and gaston otherwise refuses. Without csmith the command says
 that it checked nothing and exits with status 0.
 
-## What the failures are (master after PR #120)
+## What the failures are (master after PR #121)
 
 42 of the 47 entries pass. `brotli`, `xxhash` and `mbedtls` (inline asm, reduction 6) and
 `stb` (`<arm_neon.h>`, reduction 9) do not compile, and each has a second entry that avoids

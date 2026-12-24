@@ -1,5 +1,5 @@
 # Functions that musl's headers declare and the default runtime does not have:
-# "header function", 789 of 1499. A program that calls one does not link without
+# "header function", 784 of 1499. A program that calls one does not link without
 # -musl. Made by default_missing_test.go, which says how; do not edit.
 aio.h aio_cancel
 aio.h aio_error
@@ -298,7 +298,6 @@ pwd.h getpwuid
 pwd.h getpwuid_r
 pwd.h putpwent
 pwd.h setpwent
-regex.h regexec
 resolv.h __res_state
 resolv.h dn_comp
 resolv.h dn_expand
@@ -324,10 +323,6 @@ sched.h sched_setscheduler
 sched.h sched_yield
 sched.h setns
 sched.h unshare
-search.h insque
-search.h lfind
-search.h lsearch
-search.h remque
 semaphore.h sem_close
 semaphore.h sem_destroy
 semaphore.h sem_getvalue

@@ -356,6 +356,7 @@ type Node struct {
 	Parens        bool      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
+	Nodiscard     map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)
 	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)
 	AsmLabels     map[string]string       // KindProgram only: symbol names given by asm labels, by source name
 	Align         int       // non-zero for _Alignas(N): required alignment in bytes
@@ -370,8 +371,12 @@ type Node struct {
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
 	AutoType      bool      // KindVarDecl declared with __auto_type: TypeofExpr is a copy of its initializer
 	Extension     bool      // the operand of __extension__, or a declaration after it: no pedantic diagnostics
+	Zeroed        bool      // a variable length array with the initializer {}, see vlainit.go
+	Unqual        bool      // the operand of typeof_unqual, see typeofunqual.go
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
 	Cleanup       *Node     // KindVarDecl: the call that __attribute__((cleanup)) asks for when the variable's scope ends; until semcheck a KindVar that names the function (cleanup.go)
+	NamesFunc     bool      // KindVar: the name of a function, not of an object
+	CalledAs      string    // KindCall of a builtin: the library function that the program called, "" if it wrote the builtin
 	Unbound       bool      // KindVarDecl, KindCompoundLit: an array written without a bound, which its initializer tells: Val is 0 until planInit has seen it
 }
 

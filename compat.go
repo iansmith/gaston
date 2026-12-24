@@ -181,11 +181,14 @@ func (st *symTable) checkConversion(to *CType, from *Node, what string, errs *[]
 	switch {
 	case val.Kind == TypeVoid || to.Kind == TypeVoid || val.Kind == TypeStruct || to.Kind == TypeStruct:
 		// checkValues reports these.
+	case st.nullptrConversion(to, val, from, what, errs):
 	case toPtr && fromPtr:
 		st.checkPointers(to, val, from, what, errs)
 	case toPtr:
 		if isFPType(val.Kind) {
 			st.report(errs, always, "%s of a floating-point value to pointer type", what)
+		} else if val.Kind == TypeBool { // also of the constant (_Bool)0
+			st.report(errs, always, "%s of a _Bool to pointer type", what)
 		} else if !st.isNullPointerConst(from) {
 			st.report(errs, unlessLoose, "%s of non-pointer to pointer type", what)
 		}

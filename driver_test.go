@@ -270,6 +270,8 @@ func TestDriverWarnings(t *testing.T) {
 		"pack":     {"pragmas", "#pragma pack(3)\nint x;\n"},
 		"cleanup":  {"attributes", "void f(int *p);\nint g __attribute__((cleanup(f)));\n"},
 		"conflict": {"attributes", "__attribute__((const, noreturn)) int f(int);\n"},
+		"nodisc":   {"unused-result", "[[nodiscard]] int f(void); void g(void) { f(); }\n"},
+		"unused":   {"unused-result", "__attribute__((warn_unused_result)) int f(void); void g(void) { f(); }\n"},
 	}
 	// These are errors without any option, as with gcc 14 and unlike gcc 13.
 	// The call of an undeclared function is gcc 13's warning: see
@@ -642,7 +644,10 @@ func TestDriverOptions(t *testing.T) {
 		{"-fuse-ld=bfd", warns, false},
 		{"-mstrict-align", warns, false},
 		{"-mfix-cortex-a53-835769", warns, false},
-		{"-mfix-cortex-a53-843419", warns, false},
+		{"-mfix-cortex-a53-843419 -Wl,--fix-cortex-a53-843419 -Wl,--fix-cortex-a53-843419=full", quiet, true},
+		{"-Wl,--fix-cortex-a53-843419=adr", quiet, true},
+		{"-Wl,--fix-cortex-a53-843419=adrp", quiet, true},
+		{"-Wl,--fix-cortex-a53-843419=frob", refused, false}, // ld says that it is an error, and links
 		{"-mno-fix-cortex-a53-835769 -mno-fix-cortex-a53-843419 -mno-strict-align", quiet, true},
 		{"-static-pie", refused, false},
 		{"-mabi=ilp32", refused, false},
