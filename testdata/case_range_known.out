@@ -1,0 +1,19 @@
+5: 4 ... 9
+0: default
+9: 1 ... 9
+10: 10 ... 20
+-5: -10 ... -1
+0xfffffff0u: upper half
+-1: -3 ... -1
+0x100000005L: 33 bits
+-1UL: upper half
+-1L: negative
+200: 128 ... 255
+2: 1 ... 3
+2: 7
+4: 4 ... 4
+7: 5 ... 9
+3: 1 ... 5, inside if
+x: a ... z
+x: a ... z
+long 1

@@ -155,7 +155,7 @@ const (
 	KindAsmTies      // asm("" : "=r"(out) : "0"(in)): Children: [out, in, out, in, ...]
 	KindDoWhile      // do body while (cond); — Children: [body, cond]
 	KindSwitch       // switch (expr) body — Children: [expr, body]
-	KindCase         // case expr: stmt — Children: [expr, stmt]; default: stmt — Val=-1, Children: [stmt]
+	KindCase         // case expr: stmt — Children: [expr, stmt]; default: stmt — Val=-1, Children: [stmt]; case low ... high: stmt — Val=caseRange, Children: [low, high, stmt]
 	KindReturn       // return [expr];
 	KindBreak        // break;
 	KindContinue     // continue;

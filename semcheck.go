@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -646,10 +647,11 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 		checkCases(n, st, errs)
 		st.decideSwitch(n)
 	case KindCase:
-		// Children: [value, stmt], or [stmt] for default (Val == -1). The
-		// value is folded by checkCases, called for the enclosing switch.
-		if n.Val != -1 {
-			checkExpr(n.Children[0], st, errs)
+		// Children: [value, stmt], [low, high, stmt] for a range (Val ==
+		// caseRange), or [stmt] for default (Val == -1). The values are
+		// folded by checkCases, called for the enclosing switch.
+		for _, value := range n.Children[:len(n.Children)-1] {
+			checkExpr(value, st, errs)
 		}
 		checkStmt(n.Children[len(n.Children)-1], st, fn, errs)
 	case KindBreak, KindContinue, KindGoto:
@@ -705,11 +707,38 @@ func switchCases(body *Node) []*Node {
 
 // checkCases folds the case values of a type-checked switch, converted to the
 // promoted type of its controlling expression, and rejects values that are not
-// constant and labels that occur twice.
+// constant and labels that occur twice or overlap (caserange.go).
 func checkCases(sw *Node, st *symTable, errs *[]string) {
 	ctlType := promoted(sw.Children[0])
-	seen := make(map[int]bool)
-	seen128 := make(map[[2]int64]bool)
+	table := caseTable{unsigned: isUnsignedType(ctlType.kind)}
+	// fold makes child i of the label c its constant in the controlling
+	// type, and returns it with the text of the value for a message.
+	fold := func(c *Node, i int) (b caseBound, text string, ok bool) {
+		from := c.Children[i]
+		v, ok := st.evalConst(from)
+		if !ok || v.isFP || v.cplx || v.isAddr() {
+			st.errorAt(c, errs, "case label is not an integer constant expression")
+			return b, "", false
+		}
+		if is128(ctlType.kind) {
+			// The constant in 64 bits where it has room there, for irgen to
+			// widen; the expression itself where it has not.
+			v, _ = v.convert(from.Type, ctlType.kind)
+			switch {
+			case v.hi == v.ival>>63:
+				c.Children[i] = &Node{Kind: KindNum, Type: TypeLong, Val: int(v.ival)}
+			case v.hi == 0:
+				c.Children[i] = &Node{Kind: KindNum, Type: TypeUnsignedLong, Val: int(v.ival)}
+			}
+			return caseBound{v.hi, uint64(v.ival)}, intValue(v, ctlType.kind).String(), true
+		}
+		val := ctlType.constant(v.ival)
+		c.Children[i] = &Node{Kind: KindNum, Type: ctlType.kind, Val: int(val)}
+		if b.lo = uint64(val); !table.unsigned {
+			b.hi = val >> 63
+		}
+		return b, strconv.Itoa(int(val)), true
+	}
 	hasDefault := false
 	for _, c := range switchCases(sw.Children[1]) {
 		if c.Val == -1 {
@@ -719,36 +748,23 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 			hasDefault = true
 			continue
 		}
-		v, ok := st.evalConst(c.Children[0])
-		if !ok || v.isFP || v.cplx || v.isAddr() {
-			st.errorAt(c, errs, "case label is not an integer constant expression")
-			continue
+		low, text, ok := fold(c, 0)
+		e := caseEntry{low: low, high: low, node: c}
+		if c.Val == caseRange {
+			var okHigh bool
+			e.high, _, okHigh = fold(c, 1)
+			ok = ok && okHigh
+			e.ranged = ok && st.checkCaseRange(c, low.cmp(e.high, table.unsigned), errs)
 		}
-		if is128(ctlType.kind) {
-			// The constant in 64 bits where it has room there, for irgen to
-			// widen; the expression itself where it has not.
-			from := c.Children[0].Type
-			v, _ = v.convert(from, ctlType.kind)
-			if key := [2]int64{v.ival, v.hi}; seen128[key] {
-				st.errorAt(c, errs, "duplicate case value %s", intValue(v, ctlType.kind))
-			} else {
-				seen128[key] = true
-			}
-			switch {
-			case v.hi == v.ival>>63:
-				c.Children[0] = &Node{Kind: KindNum, Type: TypeLong, Val: int(v.ival)}
-			case v.hi == 0:
-				c.Children[0] = &Node{Kind: KindNum, Type: TypeUnsignedLong, Val: int(v.ival)}
-			}
-			continue
+		switch {
+		case !ok || table.add(e):
+		case e.ranged:
+			st.errorAt(c, errs, "duplicate (or overlapping) case value")
+		default:
+			st.errorAt(c, errs, "duplicate case value %s", text)
 		}
-		val := int(ctlType.constant(v.ival))
-		if seen[val] {
-			st.errorAt(c, errs, "duplicate case value %d", val)
-		}
-		seen[val] = true
-		c.Children[0] = &Node{Kind: KindNum, Type: ctlType.kind, Val: val}
 	}
+	st.checkCaseBounds(sw.Children[0], table, errs)
 }
 
 // sized returns an error if the size of ct is not known, even at run time.
