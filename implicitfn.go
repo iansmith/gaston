@@ -197,8 +197,10 @@ func (st *symTable) declaring(sig *FuncSig, errs *[]string) error {
 			delete(st.funcs, sig.Name) // what a call in this block declared
 		}
 		switch {
-		case old.sig.Predeclared:
-			// gcc warns if the type is not the one it knows, and takes the program's.
+		case old.sig.Predeclared, old.implicit && !old.declared && plainBuiltin(sig.Name):
+			// What the call declared was gcc's built-in function: gcc warns
+			// if the type is not the one it knows (declareLibraryName), and
+			// takes the program's.
 		case sig.IsStatic && !old.sig.IsStatic:
 			return fmt.Errorf("static declaration of '%s' follows non-static declaration", sig.Name)
 		case old.declared && !compatibleFuncs(old.sig.typ, sig.typ):

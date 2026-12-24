@@ -33,6 +33,8 @@ var intSemanticsTests = []string{
 	"local_label",
 	"builtin_address",
 	"builtin_abs_types",
+	"builtin_static_forward",
+	"builtin_old_definition", // an old-style definition discards the built-in function, unless the name was declared before
 	"builtin_expect",
 	"builtin_expect_pointer",
 	"builtin_library_calls",
