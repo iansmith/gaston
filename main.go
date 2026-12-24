@@ -327,6 +327,9 @@ func main() {
 				for _, f := range forceIncludes {
 					gccArgs = append(gccArgs, "-include", f)
 				}
+				if ext == ".S" { // .s is not preprocessed: GCC writes no rule
+					gccArgs = append(gccArgs, opts.deps.assemblerArgs(infile, opts.output, opts.output, false)...)
+				}
 				gccArgs = append(gccArgs, infile)
 				cmd := exec.Command("gcc", gccArgs...)
 				cmd.Stdout = os.Stdout
@@ -492,6 +495,9 @@ func main() {
 			}
 			gccArgs = append(gccArgs, search.args()...)
 			gccArgs = append(gccArgs, macroArgs(defines)...)
+			if ext == ".S" {
+				gccArgs = append(gccArgs, opts.deps.assemblerArgs(arg, opts.output, opts.output, true)...)
+			}
 			gccArgs = append(gccArgs, arg)
 			cmd := exec.Command("gcc", gccArgs...)
 			cmd.Stdout = os.Stdout

@@ -1025,3 +1025,38 @@ __thread long tl;
 		t.Errorf("alias f2: size %d, f has %d", sizes["f2"], sizes["f"])
 	}
 }
+
+// TestDriverAssemblyDependencies checks the rules of -MD on assembly files,
+// which libtool's rules for them need, against GCC's.
+func TestDriverAssemblyDependencies(t *testing.T) {
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("gaston assembles with gcc, which is not found")
+	}
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"s.S": "#include \"h.h\"\n.text\n.globl f\nf: ret\n",
+		"h.h": "",
+		"t.s": ".text\n.globl g\ng: ret\n",
+		"m.c": "int main(void) { return 0; }\n",
+	})
+	for _, tt := range []struct{ args, file, want string }{
+		{"-MMD -c s.S", "s.d", "s.o: s.S h.h"},
+		{"-MMD -c -o out.lo s.S", "out.d", "out.lo: s.S h.h"},
+		{"-MMD -MF d.d -MT tt -MP -c s.S", "d.d", "tt: s.S h.h h.h:"},
+		{"-MMD -MF d.d -MQ a$b -c s.S", "d.d", "a$$b: s.S h.h"},
+		{"-MMD -o p m.c s.S", "p.d", "p: s.S h.h"},
+		{"-Wp,-MMD,w.d -c s.S", "w.d", "s.o: s.S h.h"},
+		{"-MD -c t.s", "t.d", ""}, // not preprocessed: no rule
+	} {
+		os.Remove(filepath.Join(dir, tt.file))
+		if got := runIn(t, dir, bin, strings.Fields(tt.args)...); got.status != 0 {
+			t.Errorf("%s: %s", tt.args, got.stderr)
+			continue
+		}
+		data, _ := os.ReadFile(filepath.Join(dir, tt.file))
+		// When linking the C file has its rule before this one.
+		if got := words(string(data)); got != tt.want && !(strings.Contains(tt.args, "m.c") && strings.HasSuffix(got, tt.want)) {
+			t.Errorf("%s: %s holds %q, want %q", tt.args, tt.file, got, tt.want)
+		}
+	}
+}

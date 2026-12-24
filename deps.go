@@ -109,6 +109,36 @@ func (d *depOptions) rule(source, object string, deps []depFile) string {
 	return b.String()
 }
 
+// assemblerArgs are the options with which GCC, which assembles gaston's .S
+// files, writes the -MD rule that add writes for a C source.
+func (d *depOptions) assemblerArgs(source, object, output string, linking bool) []string {
+	if !d.side && !d.sideUser {
+		return nil
+	}
+	kind := "-MD"
+	if !d.side {
+		kind = "-MMD"
+	}
+	targets := d.targets
+	switch {
+	case len(targets) > 0:
+	case object != "" && !d.targetFromSource:
+		targets = []string{makeQuote(object)}
+	default:
+		targets = []string{makeQuote(objectName(source))}
+	}
+	// Without -MT GCC would name the file it was told to write, which when
+	// linking is a temporary one.
+	args := []string{kind, "-MF", d.sideFile(source, output, linking)}
+	for _, t := range targets {
+		args = append(args, "-MT", t)
+	}
+	if d.phony {
+		args = append(args, "-MP")
+	}
+	return args
+}
+
 // sideFile is the file that -MD writes for source.
 func (d *depOptions) sideFile(source, output string, linking bool) string {
 	switch {
