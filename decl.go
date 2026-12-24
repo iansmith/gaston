@@ -305,6 +305,12 @@ func (l *lexer) funcDeriv(params []*Node) derivation {
 			l.Error("parameter has type void")
 		}
 	}
+	if len(params) == 1 && params[0].Type == TypeVoid && params[0].Name == "" {
+		// "(void)" for no parameters is the type void itself (C11 6.7.6.3p10).
+		if p := params[0]; p.IsRegister || typeOf(p).Enum == "" && typeOf(p).quals() != 0 {
+			l.Error("'void' as only parameter may not be qualified")
+		}
+	}
 	return derivation{kind: TypeFuncPtr, params: params}
 }
 

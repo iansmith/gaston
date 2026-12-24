@@ -1017,3 +1017,24 @@ func TestAddressIdentities(t *testing.T) {
 func TestAddressIdentitiesRun(t *testing.T) {
 	checkGccProgram(t, "testdata/addr_const_identity.want", "testdata/addr_const_identity.c")
 }
+
+// TestVoidParameter: "(void)" says that a function has no parameters only as
+// the type void itself, unnamed and alone (C11 6.7.6.3p10): with a qualifier
+// or "register" gcc has "'void' as only parameter may not be qualified".
+func TestVoidParameter(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void xf(void); typedef void XV; void xg(XV); void xh(void (void)); void xk(const void *); void xm(XV) { }", true},
+		{always, "void xf(const void);", true},
+		{always, "void xf(volatile void);", true},
+		{always, "void xf(register void);", true},
+		{always, "void xf(_Atomic void);", true},
+		{always, "typedef const void XCV; void xf(XCV);", true},
+		{always, "typedef void XV; void xf(const XV) { }", true},
+		{always, "void (*xp)(const void);", true},
+		{always, "i = sizeof(void (*)(volatile void));", false},
+		{always, "void xf(void x) { }", true},
+		{always, "void xf(void, int);", true},
+		{always, "void xf(int, void);", true},
+		{always, "void xf(void, ...);", true},
+	})
+}
