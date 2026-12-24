@@ -98,7 +98,12 @@ suite or BusyBox's testsuite reports, and one for each script of git's and each 
 anything worse.
 
     go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
+    go run ./cmd/buildsys -shards 4 -j 2   # four packages at a time, each with make -j 2
     go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
+
+`-shards` changes how long a run takes and nothing else: there is one gaston and
+one sysroot, a package starts when the one it needs is done, and the results are
+printed, written and compared in the order of the list.
 
 The builds are in `build/buildsys/<package>`, their output in
 `build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
