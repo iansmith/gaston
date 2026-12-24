@@ -1,0 +1,31 @@
+2 2 1 [a/]
+1 1 1 [/]
+4 4 1 [last]
+end -1 eof 1 err 0
+2 2 1 [a/]
+end -1 eof 1 err 0
+end -1 eof 1 err 0
+4 4 1 [k=v;]
+4 4 1 [x/y;]
+end -1 eof 1 err 0
+4 1 1 [n.m/]
+1 1 1 [z]
+end -1 eof 1 err 0
+2 2 1 [ÿþ]
+1 1 1 [ÿ]
+end -1 eof 1 err 0
+5000 5000 1 [bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
+end -1 eof 1 err 0
+126 126 1 [bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
+end -1 eof 1 err 0
+127 127 1 [bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
+end -1 eof 1 err 0
+128 128 1 [bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
+end -1 eof 1 err 0
+129 129 1 [bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
+end -1 eof 1 err 0
+stdin 4 [abc
+] 1
+3 3 1 [def]
+end -1 eof 1 err 0
+null -1 1
