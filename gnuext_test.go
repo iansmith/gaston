@@ -263,6 +263,19 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"struct inc; struct inc *ip2; int (*pa)[]; void vf2(); __typeof__(*pa) *pb = pa; __typeof__(**pa) k = 1; __typeof__(*pa) x = { 1, 2 }; _Static_assert(sizeof x == 8, \"\");", ""},
 		{"struct inc; struct inc *ip2; int (*pa)[]; void vf2(); static __typeof__(*pa) x;", "local 'x': array type has no known size"},
 
+		// attributes in the declaration of a for statement
+		{"for (int a __attribute__((aligned(16))) = 0, b = 1; a < b; a++) { _Static_assert(_Alignof(a) == 16 && _Alignof(b) == 4, \"\"); }", ""},
+		{"for (__attribute__((aligned(16))) int a = 0, b = 1; a < b; a++) { _Static_assert(_Alignof(a) == 16 && _Alignof(b) == 16, \"\"); }", ""},
+		{"for (int a __attribute__((unused, aligned(8))) __attribute__((deprecated)) = (1, 2), b = (3); a < b; a++) { _Static_assert(_Alignof(a) == 8 && _Alignof(b) == 4, \"\"); }", ""},
+		{"for (int a = 0; a < 1; a++) ; for (int a __attribute__((aligned(8))) = 0; a < 1; a++) { _Static_assert(_Alignof(a) == 8, \"\"); }", ""},
+		{"for (int a = ({ int t __attribute__((aligned(16))) = 1, u = 2; _Static_assert(_Alignof(u) == 4, \"\"); t + u; }), b __attribute__((aligned(8))) = 0; a < b; ) { _Static_assert(_Alignof(a) == 4 && _Alignof(b) == 8, \"\"); }", ""},
+		{"int i = 0, j = 0; for (;; i++, j++) { break; } int x __attribute__((aligned(16))), y; _Static_assert(_Alignof(x) == 16 && _Alignof(y) == 4, \"\");", ""},
+		{"int i, j; for (i = 0, j = 1; i < j; i++, j--) ; int x, y __attribute__((aligned(16))); _Static_assert(_Alignof(x) == 4 && _Alignof(y) == 16, \"\");", ""},
+		{"for (int a __attribute__((aligned(3))) = 0; a; ) ;", "argument of attribute 'aligned' is not a power of two"},
+		{"for (int a __attribute__((weak)) = 0; a; ) ;", "attribute 'weak' on 'a', which is not a global symbol"},
+		{"for (int a __attribute__((alias(\"iv\"))) = 0; a; ) ;", "attribute 'alias' on 'a'"},
+		{"for (int a = 0; a < f(1 __attribute__((aligned(8)))); a++) ;", "attribute 'aligned' is not supported here"},
+
 		// an address in a bit-field of a static object
 		{"static struct { int a : 3; long x : 40; int y; } e = { 1, (long)&iv, 5 };", "initializer element is not computable at load time: an address in the bit-field 'x'"},
 		{"static struct { long x : 63; } e = { (long)&iv };", "not computable at load time"},

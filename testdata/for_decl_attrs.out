@@ -1,0 +1,11 @@
+after a declarator: 16 1, 4 2
+after a declarator: 16 1, 4 2
+specifiers: 32 1, 32 1, xy
+second declarator: 4 8 1
+parentheses: 4 16 5
+member: 16 3
+packed: 5 3
+mode: 8 1099511627776
+nested: 4 8
+in the body: 16 4
+after the statement: 16 4 4 16
