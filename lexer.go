@@ -20,6 +20,7 @@ type lexer struct {
 	result            *Node             // set by the top-level grammar action
 	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
 	constVal          int               // value of a CONST_ARG, see constArg
+	folded            *Node             // the checked tree of the last constant expression: shiftWarnings
 	enumNext          enumValue         // what the next enumeration constant without "=" is
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last

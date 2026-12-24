@@ -22,6 +22,7 @@ func (l *lexer) constIntExpr(n *Node) int {
 // bits the type of 64 that has the value.
 func (l *lexer) constIntTyped(n *Node) (int, TypeKind) {
 	v, t, err := l.foldIntTyped(n)
+	l.shiftWarnings()
 	if err != "" {
 		l.Error("not an integer constant expression: " + err)
 		t = TypeInt
@@ -40,11 +41,13 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 
 func (l *lexer) foldIntTyped(n *Node) (int, TypeKind, string) {
 	c := n.clone() // checking rewrites the tree
+	l.folded = nil
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
 	if len(errs) > 0 {
 		return 0, TypeInt, errs[0]
 	}
+	l.folded = c
 	if isFPType(t) {
 		return 0, TypeInt, "it is a floating-point expression"
 	}

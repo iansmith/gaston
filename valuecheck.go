@@ -13,6 +13,11 @@ type valueChecker struct {
 func checkValues(prog *Node, st *symTable, errs *[]string) {
 	c := &valueChecker{st: st, errs: errs}
 	for _, d := range prog.Children {
+		if d.Kind == KindFunDecl && !d.IsExtern || d.Kind == KindVarDecl {
+			for _, child := range d.Children {
+				st.checkShifts(child, errs, st.warn)
+			}
+		}
 		if d.Kind == KindFunDecl && !d.IsExtern {
 			c.fn = d
 			c.walk(d.Children[len(d.Children)-1])

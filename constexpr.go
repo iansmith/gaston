@@ -1,6 +1,8 @@
 package main
 
 import (
+	"math"
+	"math/big"
 	"slices"
 	"strings"
 )
@@ -526,11 +528,19 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		if l.isAddr() || r.isAddr() {
 			return none, false
 		}
+		if (n.Op == "<<" || n.Op == ">>") && intValue(r, rn.Type).Cmp(big.NewInt(int64(intBits(t)))) >= 0 {
+			st.wideShift = true
+		}
 		return foldBinOp128(n.Op, t, l, r, ln.Type, rn.Type)
 	}
 	a, b := canonConst(l.ival, t), r.ival
 	if n.Op != "<<" && n.Op != ">>" {
 		b = canonConst(b, t)
+	} else {
+		if b < 0 && rn.Type == TypeUnsignedLong {
+			b = math.MaxInt64 // a count above LONG_MAX
+		}
+		st.wideShift = st.wideShift || b >= int64(intBits(t))
 	}
 	v, ok := foldInt(n.Op, t, a, b)
 	return constVal{ival: v}, ok

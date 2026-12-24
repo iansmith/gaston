@@ -53,6 +53,7 @@ type symTable struct {
 	extension   int                     // what is being checked is inside this many __extension__
 	objSizes    []objSizeCall           // the calls of __builtin_object_size, see objsize.go
 	symAttrs    map[string]*SymbolAttrs // the program's, by symbol name
+	wideShift    bool                   // evalConst has folded a shift by the width of the type or more
 	alignedFuncs map[string][]*Node     // declarations of functions, by name: see alignHere
 }
 
@@ -764,6 +765,7 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	// type, and returns it with the text of the value for a message.
 	fold := func(c *Node, i int) (b caseBound, text string, ok bool) {
 		from := c.Children[i]
+		st.checkShifts(from, errs, st.warn)
 		v, ok := st.evalConst(from)
 		if !ok || v.isFP || v.cplx || v.isAddr() {
 			st.errorAt(c, errs, "case label is not an integer constant expression")

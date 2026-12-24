@@ -224,7 +224,7 @@ func intToFPConst(v int64, t, to TypeKind) float64 {
 }
 
 // foldInt computes "a op b" on canonical operands of type t. ok is false when
-// the operation must be left to run time (division by zero, wide shifts).
+// the operation must be left to run time (division by zero, a negative shift count).
 func foldInt(op string, t TypeKind, a, b int64) (v int64, ok bool) {
 	b2i := func(c bool) (int64, bool) {
 		if c {
@@ -261,10 +261,10 @@ func foldInt(op string, t TypeKind, a, b int64) (v int64, ok bool) {
 	case "^":
 		v = a ^ b
 	case "<<", ">>":
-		if b < 0 || b >= int64(intBits(t)) {
+		if b < 0 {
 			return 0, false
 		}
-		switch {
+		switch { // Go shifts by the width or more as gcc folds it: see shiftcount.go
 		case op == "<<":
 			v = a << uint(b)
 		case unsigned:

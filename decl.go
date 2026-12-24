@@ -535,7 +535,10 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			}
 			n, isConst := -1, true
 			if dv.bound != nil {
-				if n, isConst = l.tryConstInt(dv.bound); isConst {
+				l.sym.wideShift = false
+				n, isConst = l.tryConstInt(dv.bound)
+				if isConst = isConst && !l.sym.wideShift; isConst {
+					l.shiftWarnings()
 					l.arrayBound(d, n)
 				}
 			}
@@ -583,7 +586,11 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				l.Error(vlaMember)
 				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam:
-				ct = arrayCType(ct, l.constIntExpr(dv.bound)) // reports the error
+				size := l.constIntExpr(dv.bound) // reports the error
+				if l.sym.wideShift {
+					l.Error("not an integer constant expression: it shifts by the width of the type or more")
+				}
+				ct = arrayCType(ct, size)
 			default:
 				var size *Node
 				ct, size = l.variableArray(ct, dv.bound)
