@@ -588,7 +588,7 @@ long double _Complex clog10l(long double _Complex z);
 /* gaston built-in <string.h> */
 #ifndef _STRING_H
 #define _STRING_H
-typedef unsigned long size_t;
+` + gastonFeatures + `typedef unsigned long size_t;
 void *memcpy(void *dst, const void *src, size_t n);
 void *memmove(void *dst, const void *src, size_t n);
 void *memset(void *s, int c, size_t n);
@@ -614,6 +614,34 @@ size_t strnlen(const char *s, size_t maxlen);
 int    strcoll(const char *s1, const char *s2);
 size_t strxfrm(char *dst, const char *src, size_t n);
 char  *strpbrk(const char *s, const char *accept);
+#ifdef _GASTON_POSIX
+typedef struct __locale_t *locale_t;
+char *stpcpy(char *dst, const char *src);
+char *stpncpy(char *dst, const char *src, size_t n);
+char *strdup(const char *s);
+char *strndup(const char *s, size_t n);
+char *strsignal(int sig);
+char *strerror_l(int errnum, locale_t loc);
+int strcoll_l(const char *s1, const char *s2, locale_t loc);
+size_t strxfrm_l(char *dst, const char *src, size_t n, locale_t loc);
+void *memmem(const void *haystack, size_t haystacklen, const void *needle, size_t needlelen);
+#endif
+#ifdef _GASTON_XOPEN
+void *memccpy(void *dst, const void *src, int c, size_t n);
+#endif
+#ifdef _GASTON_BSD
+char *strsep(char **stringp, const char *delim);
+size_t strlcat(char *dst, const char *src, size_t size);
+size_t strlcpy(char *dst, const char *src, size_t size);
+void explicit_bzero(void *s, size_t n);
+#endif
+#ifdef _GNU_SOURCE
+int strverscmp(const char *s1, const char *s2);
+char *strchrnul(const char *s, int c);
+char *strcasestr(const char *haystack, const char *needle);
+void *memrchr(const void *s, int c, size_t n);
+void *mempcpy(void *dst, const void *src, size_t n);
+#endif
 #endif
 `,
 	"stdio.h":  stdioHeader,

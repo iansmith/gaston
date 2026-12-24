@@ -20,25 +20,6 @@ gets
 # musl's <stdlib.h>:
 
 # musl's <string.h>:
-explicit_bzero
-memccpy
-memmem
-mempcpy
-memrchr
-stpcpy
-stpncpy
-strcasestr
-strchrnul
-strcoll_l
-strdup
-strerror_l
-strlcat
-strlcpy
-strndup
-strsep
-strsignal
-strverscmp
-strxfrm_l
 
 # musl's <time.h>:
 asctime_r
