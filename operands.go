@@ -111,6 +111,40 @@ func checkNotBitField(n *Node, op string, errs *[]string) {
 	}
 }
 
+// objectAlign returns GNU C's __alignof__ of the expression n, whose type has
+// the alignment natural. For a variable or a member it is the alignment of
+// that object, as its declaration has it (_Alignas, the aligned and packed
+// attributes); for any other expression, that of its type.
+func (st *symTable) objectAlign(n *Node, natural int) int {
+	switch n.Kind {
+	case KindVar:
+		if e := st.lookup(n.Name); e != nil && e.declaredAlign() > 0 {
+			return e.declaredAlign()
+		}
+	case KindDeref:
+		if p := n.Children[0]; p.Kind == KindAddrOf {
+			return st.objectAlign(p.Children[0], natural) // *&x is x
+		}
+	case KindFieldAccess:
+		base := typeOf(n.Children[0])
+		if n.Op == "->" {
+			base = decay(base).Pointee
+		}
+		if base == nil || base.Kind != TypeStruct {
+			break
+		}
+		if sd := st.structDefs[base.Tag]; sd != nil {
+			if f := sd.FindFieldDeep(n.Name, st.structDefs); f != nil {
+				if f.IsPacked {
+					return max(f.Align, 1)
+				}
+				return max(f.Align, natural) // aligned only raises it
+			}
+		}
+	}
+	return natural
+}
+
 // checkMemberOperand checks that the left operand of the member operator op,
 // "." or "->", whose type is ct, is a structure for "." and a pointer for "->"
 // (C11 6.5.2.3p1-2). That it is or points to a structure is checked later.
