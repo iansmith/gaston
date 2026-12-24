@@ -526,14 +526,16 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		return constVal{ival: v}, ok
 	}
 	t := binOpType(n.Op, ln, rn).kind
+	countType := rn.Type
 	if isWideShift(n.Op, t, r, rn.Type) {
 		st.wideShifts++
+		r, countType = constVal{ival: wideCount(t, r, rn.Type).Int64()}, TypeLong
 	}
 	if is128(t) || is128(rn.Type) && (n.Op == "<<" || n.Op == ">>") {
 		if l.isAddr() || r.isAddr() {
 			return none, false
 		}
-		return foldBinOp128(n.Op, t, l, r, ln.Type, rn.Type)
+		return foldBinOp128(n.Op, t, l, r, ln.Type, countType)
 	}
 	a, b := canonConst(l.ival, t), r.ival
 	if n.Op != "<<" && n.Op != ">>" {
@@ -637,8 +639,9 @@ func (st *symTable) constField(n *Node) *StructField {
 // as the bound of an array. symTable.wideShifts counts them as evalConst
 // meets them, for those places to tell.
 //
-// A count of 2^31 or more is left alone, as a negative one is: what GCC
-// makes of it depends on the types of both operands (wideShiftLimit).
+// GCC first cuts a count off to the width of the type (wideCount). One that is
+// 2^31 or more then is left alone, as a negative one is: what GCC makes of it
+// depends on the types of both operands (wideShiftLimit).
 func wideShift(op string, negative bool) int64 {
 	if op == ">>" && negative {
 		return -1
@@ -662,8 +665,14 @@ func isWideShift(op string, t TypeKind, count constVal, countType TypeKind) bool
 	if op != "<<" && op != ">>" || count.isAddr() || count.isFP {
 		return false
 	}
+	return intValue(count, countType).Cmp(big.NewInt(int64(intBits(t)))) >= 0 && wideCount(t, count, countType).Cmp(big.NewInt(wideShiftLimit)) < 0
+}
+
+// wideCount returns the count that GCC shifts a constant of the type t by:
+// "1 << 0x100000001" is 2.
+func wideCount(t TypeKind, count constVal, countType TypeKind) *big.Int {
 	c := intValue(count, countType)
-	return c.Cmp(big.NewInt(int64(intBits(t)))) >= 0 && c.Cmp(big.NewInt(wideShiftLimit)) < 0
+	return c.And(c, new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(intBits(t))), big.NewInt(1)))
 }
 
 // shownWideShift reports whether GCC, with -pedantic, says of the constant

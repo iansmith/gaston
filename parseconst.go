@@ -16,8 +16,9 @@ func (l *lexer) tryConstInt(n *Node) (int, bool) {
 	return v, err == "" && l.lax == ""
 }
 
-// constIntExpr returns the value of n, and reports an error if that is not an
-// integer constant expression.
+// constIntExpr returns the value of n, and reports an error if that is not a
+// constant. l.loose tells of one that is no integer constant expression, which
+// is for the place of n to report: see looseConst.
 func (l *lexer) constIntExpr(n *Node) int {
 	v, err := l.foldInt(n)
 	l.fixed.kind = l.folded
@@ -25,21 +26,25 @@ func (l *lexer) constIntExpr(n *Node) int {
 	case err != "":
 		l.Error("not an integer constant expression: " + err)
 	case l.inConstArg: // of an attribute: GCC takes what it folds without a word
-	case l.lax != "":
-		l.pedantic("not an integer constant expression: " + l.lax)
-	case l.overflowed && warnOpts.enabled("pedantic"):
-		l.pedantic(constantOverflow)
+	default:
+		l.loose = l.loose || l.lax != ""
+		if l.overflowed && warnOpts.enabled("pedantic") {
+			l.pedantic(constantOverflow)
+		}
 	}
 	return v
 }
 
 // The reasons why an expression is constant only as GCC folds it, which it
-// tells with -pedantic: a shift that wideShift folds, and an operation whose
+// tells with -pedantic: a shift that wideShift folds, an operation whose
 // result does not fit its type, if a comparison or the like makes another
-// value of that result.
+// value of that result, a call of a library function, and an operand that no
+// integer constant expression has (strictIntConst).
 const (
 	laxShift    = "a shift by the width of the type or more"
 	laxOverflow = "an operation in it overflows"
+	laxCall     = "it calls a library function"
+	laxOperand  = "it has an operand of another type"
 )
 
 // constantOverflow is said, with -pedantic, where a constant is needed that is
@@ -47,12 +52,15 @@ const (
 const constantOverflow = "overflow in constant expression"
 
 // strictConstInt is constIntExpr where GCC takes a constant expression only:
-// the bound of an array, which tryConstInt has looked at before.
-func (l *lexer) strictConstInt(n *Node) int {
+// the bound of the array of the given name, which tryConstInt has looked at
+// before.
+func (l *lexer) strictConstInt(n *Node, name string) int {
 	v, err := l.foldAgain(n)
 	switch {
 	case err != "":
 		l.Error("not an integer constant expression: " + err)
+	case l.lax != "" && l.atFileScope() && name != "":
+		l.Error(variableSize + name + "' at file scope")
 	case l.lax != "":
 		l.Error("not an integer constant expression: " + l.lax)
 	}
@@ -147,13 +155,20 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	if isPtrType(decay(typeOf(c)).Kind) {
 		return 0, "it is a pointer"
 	}
+	defer func(old bool) { l.sym.foldMore = old }(l.sym.foldMore)
+	l.sym.foldMore, l.sym.foldedCall = true, false
 	v, ok, wide := l.sym.evalStrict(c)
+	called := l.sym.foldedCall
 	l.overflowed = l.sym.carriesOverflow(c)
 	switch {
 	case wide:
 		l.lax = laxShift
 	case !l.overflowed && l.sym.hasOverflow(c):
 		l.lax = laxOverflow
+	case called:
+		l.lax = laxCall
+	case !strictIntConst(c):
+		l.lax = laxOperand
 	}
 	if ok && v.cplx {
 		return 0, "it is a complex expression"

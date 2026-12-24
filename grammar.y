@@ -359,8 +359,8 @@ member_declarator_list
    "int :8*(sizeof(T)-sizeof(long))*(A==B);". */
 member_declarator
 	: declarator type_attributes                     { $$ = $1; $$.attrs.add($2) }
-	| declarator ':' const_int_expr type_attributes  { w := $3; $$ = $1; $$.width = &w; $$.attrs.add($4) }
-	| ':' const_int_expr                        { w := $2; $$ = &Declarator{width: &w} }
+	| declarator ':' const_int_expr type_attributes  { w := $3; $$ = $1; yylex.(*lexer).looseConst("bit-field '" + $1.Name + "' width not an integer constant expression"); $$.width = &w; $$.attrs.add($4) }
+	| ':' const_int_expr                        { w := $2; yylex.(*lexer).looseConst("bit-field '<anonymous>' width not an integer constant expression"); $$ = &Declarator{width: &w} }
 	;
 
 /* "packed" between "enum" and the tag or the brace belongs to the type that is
@@ -585,10 +585,10 @@ designator_list
 
 designator
 	: '.' member_name             { $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: ".", Name: $2} }
-	| '[' const_int_expr ']'      { $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "[", Val: $2} }
+	| '[' const_int_expr ']'      { yylex.(*lexer).looseConst(looseIndex); $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "[", Val: $2} }
 	/* GNU: a range of elements that all get the value */
 	| '[' const_int_expr ELLIPSIS const_int_expr ']'
-		{ yylex.(*lexer).gnuC($<pos>1, rangeDesignator); $$ = yylex.(*lexer).rangeDesignator($<pos>1, $2, $4) }
+		{ yylex.(*lexer).looseConst(looseIndex); yylex.(*lexer).gnuC($<pos>1, rangeDesignator); $$ = yylex.(*lexer).rangeDesignator($<pos>1, $2, $4) }
 	;
 
 initializer

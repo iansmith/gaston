@@ -225,8 +225,9 @@ func attrSpecifier(a declAttrs) specifier {
 
 // alignSpecifier is the specifier _Alignas(n).
 func (l *lexer) alignSpecifier(n int) specifier {
-	if l.lax != "" {
-		l.Error("requested alignment is not an integer constant expression: " + l.lax) // of the constant just folded
+	if l.loose {
+		l.loose = false
+		l.Error("requested alignment is not an integer constant")
 	}
 	if n < 0 || n&(n-1) != 0 {
 		l.Error("requested alignment is not a positive power of 2")
@@ -652,7 +653,14 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			}
 			n, isConst := -1, true
 			if dv.bound != nil {
-				if n, isConst = l.tryConstInt(dv.bound); isConst {
+				n, isConst = l.tryConstInt(dv.bound)
+				if l.lax == laxOperand && (ctx == inMember || l.atFileScope() && (ctx == inVariable || ctx == inTypedef)) {
+					// In a function gcc has an array of variable length here.
+					if isConst = true; l.atFileScope() {
+						l.pedantic(variableSize + d.Name + "' at file scope")
+					}
+				}
+				if isConst {
 					switch {
 					case !l.overflowed:
 					case l.atFileScope() && ctx != inParam:
@@ -710,7 +718,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				l.Error(vlaMember)
 				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam && !inList:
-				ct = arrayCType(ct, l.strictConstInt(dv.bound)) // reports the error
+				ct = arrayCType(ct, l.strictConstInt(dv.bound, d.Name)) // reports the error
 			default:
 				var size *Node
 				ct, size = l.variableArray(ct, dv.bound)
@@ -1396,6 +1404,7 @@ func (l *lexer) enumerator(name string, val enumValue, given bool) *Node {
 	if _, isTypedef := l.typedefs[name]; isTypedef && l.inner() != l.scope.scopes[0] {
 		l.shadowTypedef(name) // of an enclosing scope: see lexer.identifier
 	}
+	l.looseConst("enumerator value for '" + name + "' is not an integer constant expression")
 	base := l.constantBase()
 	if base != nil {
 		if val.isTooLarge() {
@@ -1548,6 +1557,7 @@ func (l *lexer) sizedType(tn *TypeName, what string) *TypeName {
 
 // staticAssert checks a _Static_assert declaration.
 func (l *lexer) staticAssert(ok int, msg string) {
+	l.looseConst("expression in static assertion is not an integer constant expression")
 	if ok == 0 {
 		if msg != "" {
 			msg = ": " + msg

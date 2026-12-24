@@ -46,6 +46,7 @@ type symTable struct {
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
 	foldedCall  bool                    // evalConst has computed a call of a library function: see strfold.go
 	constexprs  bool                    // there are constexpr objects (constexpr23.go)
+	foldMore    bool                    // evalConst computes for the place of an integer constant: see intconst.go
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	unevaluated int                     // what is being checked is inside this many operands that are not evaluated (evalwarn.go)
 	intoBits    int                     // the width of the bit-field that the next checkConversion converts to, or 0
@@ -802,18 +803,16 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	// type, and returns it with the text of the value for a message.
 	fold := func(c *Node, i int) (b caseBound, text string, ok bool) {
 		from := c.Children[i]
+		const loose = "case label is not an integer constant expression"
+		st.foldMore, st.foldedCall = true, false
 		v, ok, wide := st.evalStrict(from)
+		st.foldMore = false
 		if !ok || v.isFP || v.cplx || v.isAddr() || isPtrType(decay(typeOf(from)).Kind) {
-			st.errorAt(c, errs, "case label is not an integer constant expression")
+			st.errorAt(c, errs, loose)
 			return b, "", false
 		}
-		if wide {
-			outer := st.enter(c.Pos, errs)
-			st.report(errs, ifPedantic, "case label is not an integer constant expression: a shift by the width of the type or more")
-			st.leave(outer, errs)
-		}
 		outer := st.enter(c.Pos, errs)
-		st.reportOverflow(from, "case label is not an integer constant expression", errs)
+		st.reportLoose(from, wide || st.foldedCall || !strictIntConst(from), loose, errs)
 		from.Pos = c.Pos // GCC tells the place of the label
 		st.warnConversion(&CType{Kind: ctlType.kind, Alt: ctlType.alt}, ctlType.bits, from)
 		st.leave(outer, errs)

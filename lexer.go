@@ -20,6 +20,7 @@ type lexer struct {
 	result            *Node             // set by the top-level grammar action
 	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
 	constVal          int               // value of a CONST_ARG, see constArg
+	loose             bool                // an integer constant has been read that is no integer constant expression: see looseConst
 	inConstArg        bool              // constArg is running
 	enumNext          enumValue         // of the next enumeration constant without "="
 	enumBits          map[string]int    // by CType.Enum, the bits that the values of the enum need

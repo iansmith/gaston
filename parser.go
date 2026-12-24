@@ -1996,6 +1996,7 @@ yydefault:
 		{
 			w := yyDollar[3].ival
 			yyVAL.declr = yyDollar[1].declr
+			yylex.(*lexer).looseConst("bit-field '" + yyDollar[1].declr.Name + "' width not an integer constant expression")
 			yyVAL.declr.width = &w
 			yyVAL.declr.attrs.add(yyDollar[4].attrs)
 		}
@@ -2004,6 +2005,7 @@ yydefault:
 //line grammar.y:363
 		{
 			w := yyDollar[2].ival
+			yylex.(*lexer).looseConst("bit-field '<anonymous>' width not an integer constant expression")
 			yyVAL.declr = &Declarator{width: &w}
 		}
 	case 107:
@@ -2532,12 +2534,14 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:588
 		{
+			yylex.(*lexer).looseConst(looseIndex)
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindInitEntry, Op: "[", Val: yyDollar[2].ival}
 		}
 	case 192:
 		yyDollar = yyS[yypt-5 : yypt+1]
 //line grammar.y:591
 		{
+			yylex.(*lexer).looseConst(looseIndex)
 			yylex.(*lexer).gnuC(yyDollar[1].pos, rangeDesignator)
 			yyVAL.node = yylex.(*lexer).rangeDesignator(yyDollar[1].pos, yyDollar[2].ival, yyDollar[4].ival)
 		}
