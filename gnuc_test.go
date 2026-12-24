@@ -180,6 +180,19 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"#if 0 && 0b1\n#endif\nint x;", ".wE.EE"}, // evaluated or not
 		{"#define BITS 0b11\n#if BITS\nint x;\n#endif", ".wE.EE"},
 	},
+	imaginaryConstant: {
+		{"double _Complex z = 1.0i;", ".wEEEE"},
+		{"float _Complex y = 2.0fj + 1i;\nlong double _Complex w = 3.0iL + 4jUL;", ".wEEEE"},
+		{"#define IM 6.0i\ndouble _Complex u = IM;", ".wEEEE"},
+		{"__extension__ double _Complex v = 5.0i;", "......"},
+	},
+	omittedName: {
+		{"int f(int) { return 0; }", ".wE.EE"},
+		{"int g(int a, char *) { return a; }\nint k(int (*)(int), int [2], ...) { return 0; }", ".wE.EE"},
+		{"typedef int T;\nint m(T, int b) { return b; }", ".wE.EE"},
+		{"void h(void) { }\nint d(int, char *);\nint n(int a) { int (*p)(int) = n; return p ? a : 0; }", "......"},
+		{"__extension__ int e(int) { return 0; }", "......"},
+	},
 }
 
 // flexible declares a struct that ends in a flexible array member.

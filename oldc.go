@@ -656,6 +656,9 @@ func (l *lexer) lexMember(lval *yySymType) int {
 		return int('}')
 	}
 	tok := l.lex(lval)
+	if tok == IMAGNUM {
+		l.gnuC(l.tokPos, imaginaryConstant)
+	}
 	if tok == int('}') && l.frame.structBody && l.prevTok != int(';') && l.prevTok != int('{') {
 		l.inlinePedwarn(l.srcPos, "no semicolon at end of struct or union")
 		l.old.closing = true

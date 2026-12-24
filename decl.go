@@ -794,6 +794,7 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		d.derivs = []derivation{l.funcDeriv(nil)}
 	}
 	l.mainDefinition(ds, d, ct)
+	l.unnamedParams(d)
 	if ret := ct.Fn.Ret; ret.Kind != TypeVoid || ret.Enum != "" {
 		if why := l.incomplete(ret); why != "" {
 			l.Error(fmt.Sprintf("function '%s' returns an incomplete type: %s", d.Name, why))
@@ -878,6 +879,9 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	ct, sizes := l.declared(ds, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
+	if n.Pos.line == 0 {
+		n.Pos = l.srcPos // no name: where the parameter ends
+	}
 	n.Children = sizes // for beginFunction; unused in a prototype
 	if d.Name != "" {
 		// In scope in the rest of the parameter list (see prototype.go).
