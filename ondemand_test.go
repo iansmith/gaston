@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -108,5 +109,71 @@ func TestOnDemandAttributesElsewhere(t *testing.T) {
 		if _, l := parseAttrs(src); l.errors == 0 {
 			t.Errorf("%s: accepted", src)
 		}
+	}
+}
+
+// TestOnDemandErrors: a function that is not compiled is still checked. Every
+// constraint that gcc 13 diagnoses in an unused static inline function is
+// reported before code generation, so it is reported there too; the forms
+// here are the ones whose message code generation also has (layoutError), and
+// the rest of what a body can get wrong. What does go unreported is an error
+// that only code generation has, and those are all of the kind "gaston does
+// not provide this", which gcc accepts: an _Atomic object that needs
+// libatomic's locks.
+func TestOnDemandErrors(t *testing.T) {
+	var rejected []rejectedProgram
+	for _, p := range []rejectedProgram{
+		{"struct s; STORAGE void f(void) { struct s x; }", "variable 'x' has incomplete type"},
+		{"struct s; STORAGE void f(void) { static struct s x; }", "variable 'x' has incomplete type"},
+		{"struct s; STORAGE void f(void) { struct s a[3]; }", "elements of incomplete type"},
+		{"struct s; STORAGE void f(int n) { struct s a[n]; }", "elements of incomplete type"},
+		{"STORAGE void f(void) { int a[]; }", ""},
+		{"STORAGE void f(void) { void v; }", ""},
+		{"struct s; STORAGE int f(void) { return sizeof(struct s); }", "sizeof of an incomplete type"},
+		{"struct s; STORAGE int f(void) { return _Alignof(struct s); }", ""},
+		{"extern int a[]; STORAGE int f(void) { return sizeof a; }", ""},
+		{"struct s; STORAGE void f(struct s *p) { p++; }", ""},
+		{"struct s; STORAGE void *f(struct s *p) { return p + 1; }", ""},
+		{"struct s; STORAGE long f(struct s *p, struct s *q) { return p - q; }", ""},
+		{"struct s; STORAGE void f(struct s *p, struct s *q) { *p = *q; }", ""},
+		{"struct s; STORAGE void f(struct s *p) { struct s x = *p; }", ""},
+		{"struct s; struct s g(void); STORAGE void f(void) { g(); }", ""},
+		{"struct s; STORAGE void f(struct s x) { }", ""},
+		{"struct s; STORAGE struct s f(void) { }", ""},
+		{"struct s; STORAGE void f(void) { (void)(struct s){0}; }", ""},
+		{"struct t { int a; }; STORAGE void f(void) { struct t x; x = 5; }", "assignment of a non-struct value to a struct"},
+		{"struct t { int a; }; STORAGE void f(void) { struct t x = 5; }", "cannot have a scalar initializer"},
+		{"struct t { int a; }; STORAGE struct t f(void) { return 5; }", ""},
+		{"struct t { int a; }; void g(struct t); STORAGE void f(void) { g(5); }", ""},
+		{"struct t { int a; }; STORAGE int f(struct t *p) { return p->b; }", ""},
+		{"struct t { const int a; }; STORAGE void f(struct t *p, struct t *q) { *p = *q; }", ""},
+		{"STORAGE void f(void) { break; }", "break statement not within loop or switch"},
+		{"STORAGE void f(void) { continue; }", ""},
+		{"STORAGE void f(void) { goto nowhere; }", ""},
+		{"STORAGE void f(int c) { switch (c) { case 1: case 1: ; } }", ""},
+		{"STORAGE void f(int a) { (a + 1) = 2; }", ""},
+		{"STORAGE void f(void) { const int c = 1; c = 2; }", ""},
+		{"STORAGE int f(void) { return undeclared; }", ""},
+		{"STORAGE void f(int n) { static int a[n]; }", "is not constant"},
+		{"STORAGE void f(void) { __asm__(\"nop\"); }", ""},
+	} {
+		for _, storage := range []string{"static", "static inline", "static __attribute__((always_inline))"} {
+			rejected = append(rejected, rejectedProgram{strings.Replace(p.src, "STORAGE", storage, 1), p.want})
+		}
+	}
+	checkRejected(t, rejected)
+
+	const libatomic = "struct big { long a[4]; }; STORAGE void f(_Atomic struct big *p, struct big v) { *p = v; }"
+	const want = "needs the locks of libatomic"
+	if got := compileErrorAll(t, strings.Replace(libatomic, "STORAGE", "static", 1)); !strings.Contains(got, want) {
+		t.Errorf("static: got %q, want %q", got, want)
+	}
+	inline := strings.Replace(libatomic, "STORAGE", "static inline", 1)
+	if got := compileErrorAll(t, inline); got != "" {
+		t.Errorf("static inline, unused: %s", got)
+	}
+	// A use brings the error back.
+	if got := compileErrorAll(t, inline+" void g(_Atomic struct big *p, struct big v) { f(p, v); }"); !strings.Contains(got, want) {
+		t.Errorf("static inline, used: got %q, want %q", got, want)
 	}
 }
