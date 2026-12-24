@@ -89,6 +89,14 @@ long double truncl(long double x) { return trunc((double)x); }
 long double atan2l(long double x, long double y) { return atan2((double)x, (double)y); }
 long double hypotl(long double x, long double y) { return hypot((double)x, (double)y); }
 long double powl(long double x, long double y) { return pow((double)x, (double)y); }
+
+/* picolibc's own files call these three by a second name where the compiler
+ * has the alias attribute (__strong_reference in its math_config.h), and its
+ * exp10l and pow10l call _powl. The names are defined beside its powl, sinl and
+ * cosl, which this file stands in for. */
+long double _powl(long double x, long double y) __attribute__((alias("powl")));
+long double _sinl(long double x) __attribute__((alias("sinl")));
+long double _cosl(long double x) __attribute__((alias("cosl")));
 long double fmodl(long double x, long double y) { return fmod((double)x, (double)y); }
 long double remainderl(long double x, long double y) { return remainder((double)x, (double)y); }
 long double nextafterl(long double x, long double y) { return nextafter((double)x, (double)y); }
