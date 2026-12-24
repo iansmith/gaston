@@ -313,12 +313,17 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	// localFuncsBySection[secName] = set of function names defined in that section.
 	// "" means the default .text section.
 	// Cross-section calls must use emitBLextern so the linker resolves them.
+	// So must the call of a weak function: the definition here is the one
+	// called only if no other file has a strong one, which the linker knows.
 	localFuncsBySection := make(map[string]map[string]bool)
 	localFuncsBySection[""] = make(map[string]bool)
 	for _, fn := range irp.Funcs {
 		sec := fn.SectionName
 		if _, ok := localFuncsBySection[sec]; !ok {
 			localFuncsBySection[sec] = make(map[string]bool)
+		}
+		if !fn.IsStatic && (fn.IsWeak || irp.SymAttrs[fn.Name] != nil && irp.SymAttrs[fn.Name].Weak) {
+			continue
 		}
 		localFuncsBySection[sec][fn.Name] = true
 	}
