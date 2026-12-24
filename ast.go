@@ -333,6 +333,8 @@ type Node struct {
 	Pos           srcPos
 	IsConst       bool      // true for the KindVarDecl of an enumeration constant
 	IsExtern      bool      // true for extern declarations (var or fun)
+	BlockLinked   bool      // KindVarDecl: declared "extern" in a block and moved to file scope, where its name is not in scope; a use: the name refers to such a declaration (blockscope.go)
+	NoPrior       bool      // such a KindVarDecl whose block sees no declaration with linkage, because one without hides the file scope: its linkage is external (C11 6.2.2p4)
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
 	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
