@@ -106,7 +106,7 @@ func TestCaseRanges(t *testing.T) {
 		{"int", "case 1 ... 2, 3: return 1;", "syntax error", nil},
 		{"int", "case 1 ... 2 ... 3: return 1;", "syntax error", nil},
 		// "1...3" is one preprocessing number
-		{"int", "case 1...3: return 1;", "syntax error", nil},
+		{"int", "case 1...3: return 1;", "too many decimal points in number", nil},
 	} {
 		src := "int f(void) {\n" + tt.ctl + " x = 0;\nswitch (x) { " + tt.body + " }\nreturn 0; }\n"
 		err, warnings := compileWarnings(t, src)
@@ -114,7 +114,7 @@ func TestCaseRanges(t *testing.T) {
 		for _, w := range tt.warnings {
 			want.WriteString("test.c:3: " + w + "\n")
 		}
-		if tt.err == "syntax error" { // the parser prints it too
+		if tt.err == "syntax error" || tt.err == "too many decimal points in number" { // the parser and the lexer print theirs too
 			warnings = ""
 		}
 		if tt.err == "" && err != "" || !strings.Contains(err, tt.err) || warnings != want.String() {

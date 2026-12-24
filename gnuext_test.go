@@ -235,7 +235,7 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"int a[4] = { [0 ... 1.5] = 1 };", "not an integer constant expression"},
 		{"int a[4] = { [0 ... ] = 1 };", "syntax error"},
 		{"int a[4] = { [ ... 2] = 1 };", "syntax error"},
-		{"int a[4] = { [0...2] = 1 };", "syntax error"}, // "0...2" is one preprocessing number
+		{"int a[4] = { [0...2] = 1 };", "too many decimal points in number"}, // "0...2" is one preprocessing number
 		{"struct s s2 = { [0 ... 1] = 1 };", "index designator '[0]' used in struct initializer"},
 		{"int a[4] = { [0 ... 2][0] = 5 };", "designator in initializer for a scalar"},
 		{"struct s a[2] = { [0 ... 1].nonesuch = 5 };", "struct has no field 'nonesuch'"},

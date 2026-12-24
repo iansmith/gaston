@@ -22,7 +22,6 @@ func TestBinaryConstantErrors(t *testing.T) {
 	const form = "binary constants are"
 	for _, tt := range []struct {
 		number, want string
-		ifOnly       bool // in the program it is a syntax error still
 	}{
 		{number: "0b102", want: `invalid digit "2" in binary constant`},
 		{number: "0B139", want: `invalid digit "9" in binary constant`}, // the largest
@@ -33,15 +32,11 @@ func TestBinaryConstantErrors(t *testing.T) {
 		{number: "0B1E+2", want: `invalid prefix "0b" for floating constant`},
 		{number: "0b1uu", want: `invalid suffix "uu" on integer constant`},
 		{number: "0b1lul", want: `invalid suffix "lul" on integer constant`},
-		{number: "0b1p2", want: `invalid suffix "p2" on integer constant`, ifOnly: true},
-		{number: "0b2", want: `invalid suffix "b2" on integer constant`, ifOnly: true},
-		{number: "0b", want: `invalid suffix "b" on integer constant`, ifOnly: true},
+		{number: "0b1p2", want: `invalid suffix "p2" on integer constant`},
+		{number: "0b2", want: `invalid suffix "b2" on integer constant`},
+		{number: "0b", want: `invalid suffix "b" on integer constant`},
 	} {
-		sources := []string{"#if " + tt.number + "\n#endif\nint x;"}
-		if !tt.ifOnly {
-			sources = append(sources, "int x = "+tt.number+";")
-		}
-		for _, src := range sources {
+		for _, src := range []string{"#if " + tt.number + "\n#endif\nint x;", "int x = " + tt.number + ";"} {
 			for _, cc := range binaryCompilers(t) {
 				got, said := gnuCompile(t, cc, src, []string{"-pedantic"})
 				if got != 'E' || !strings.Contains(said, tt.want) || strings.Contains(said, form) {
