@@ -1602,6 +1602,67 @@ func TestTypeofFunctionArray(t *testing.T) {
 	checkGccProgram(t, "testdata/typeof_func_array.want", "testdata/typeof_func_array.c")
 }
 
+// TestConstObjectInit: GNU C reads the value of a const object in the
+// initializer of a static one (constobject.go): the object is const, not
+// volatile, and has a constant initializer; a member or an element is read if
+// the initializer names it. gcc has "initializer element is not constant"
+// for everything else, and no constant in the other places that need one.
+func TestConstObjectInit(t *testing.T) {
+	const sv = "struct xs { int xa; int xb[2]; struct { int xc; } xin; unsigned xu : 3; }; const struct xs xv = {1, {2, 3}, {4}, 5}; "
+	checkSeverities(t, []sevTest{
+		{ok, "const int xy = 1; int xx = xy; static const int xs = 2; int xz = xs + xy; void xf(void) { static const int xk = 3; static int xl = xk + xy; }", true},
+		{ok, "const char xa = 0x42; const double xb = (double)xa; const double xc = xa; double xd = 1 + (double)xa; double xj[] = {(double)xa, xa, 1 + xa};", true},
+		{ok, "const int xa = 1.5; const _Bool xb = 5; const unsigned char xc = 44; const float xf = 1.5; typedef const int XC; XC xd = 2; int xx[] = {xa, xb, xc, xd, xf > 1, -xf};", true},
+		{ok, "const int xa = 3; const int xb = xa * xa; const int xc = xb - xa; int xx = xc ? xb : xa; int xy = xa && xb; int xz = !xa + ~xb + (xa << 2) + (xa > xb);", true},
+		{ok, "int xo[4]; int *const xcp = &xo[1]; int *xq = xcp; int *xr = xcp + 2; const char *const xs = \"abc\"; const char *xt = xs; int xn = xs == xs; int xm = xs != 0;", true},
+		{ok, "int xg(void); int (*const xfp)(void) = xg; int (*xfq)(void) = xfp; const int xy = 1; int xx = *&xy; int *xp = (int *)xy;", true},
+		{ok, sv + "int xx[] = {xv.xa, xv.xb[1], xv.xin.xc, xv.xu, (&xv)->xa, (*&xv).xb[0]};", true},
+		{ok, "const int xa[4] = {1, 2, [3] = 4}; const int xg[2][2] = {{1, 2}, {3, 4}}; const char xs[] = \"abc\"; const int xi = 1; int xx[] = {xa[0], 1[xa], xa[3], xg[1][0], xs[1], xa[xi], xa[1] + xa[0]};", true},
+		{ifPedantic, "const int xa[6] = {[1 ... 4] = 7}; int xx = xa[2];", true},
+		{ifPedantic, "struct xs { int xa; int xf[]; }; const struct xs xv = {1, {2, 3}}; int xy = xv.xf[1];", true},
+		{ifPedantic, sv + "struct xs xr[3] = {[0 ... 2] = xv};", true},
+		{ok, sv + "struct xs xw = xv; struct xs xu[2] = {xv, [1] = xv}; const struct xs xc = xv; int xx = xc.xb[1];", true},
+		{ok, "struct xs { int xa; }; struct xt { struct xs xin; int xb; }; const struct xt xv = {{1}, 2}; struct xs xw = xv.xin; struct xt xu = {xv.xin, xv.xb}; const struct xs xe[2] = {{1}, {2}}; struct xs xf = xe[1];", true},
+		{ok, "union xu { int xa; float xf; }; const union xu xv = {1}; int xx = xv.xa; const union xu xw = {.xf = 1}; float xg = xw.xf;", true},
+		{ok, "const struct { volatile int xa; int xb; } xv = {1, 2}; int xx = xv.xa + xv.xb;", true},
+		{ok, "extern const int xy; const int xy = 1; int xx = xy; const int xz = 2; extern const int xz; int xw = xz; _Thread_local const int xt = 1; int xu = xt;", true},
+		{ok, "void xf(void) { const int xk = 1; static int xz = xk; const int *xp = &xk; { static int xw[] = {xk, xk + 1}; } (void)xp; }", true},
+		{ok, "void xf(void) { const struct { int xa; } xk = {1}; const int xa[2] = {1, 2}; register const int xr = 1; static int xz = xk.xa, xw = xa[1], xv = xr; }", true},
+		{always, "const int xy; int xx = xy;", true},
+		{always, "extern const int xy; int xx = xy;", true},
+		{always, "const volatile int xy = 1; int xx = xy;", true},
+		{always, "int xy = 1; int xx = xy;", true},
+		{always, "static const int xy; int xx = xy; static const int xy = 1;", true},
+		{always, "const int xy = 1; const int *const xp = &xy; int xx = *xp;", true},
+		{always, "const int xa[2] = {1, 2}; const int *const xp = xa; int xx = xp[1];", true},
+		{always, "const int xa[2] = {1, 2}; int xx = *xa;", true},
+		{always, "const int xa[2] = {1, 2}; int xx = *(xa + 1);", true},
+		{always, "const int xy = 1; int xx = *(int *)&xy;", true},
+		{always, sv + "const struct xs *const xp = &xv; int xx = xp->xa;", true},
+		{always, "const struct { int xa; int xb; } xv = {1}; int xx = xv.xb;", true},
+		{always, "const int xa[4] = {1}; int xx = xa[3];", true},
+		{always, "const int xa[2] = {1, 2}; int xx = xa[2];", true},
+		{always, "const int xa[2] = {1, 2}; int xx = xa[-1];", true},
+		{always, "const char xs[4] = \"ab\"; char xc = xs[3];", true},
+		{always, "const struct xs { int xa; } xv; int xx = xv.xa;", true},
+		{always, "struct xs { const int xa; int xb; }; struct xs xv = {1, 2}; int xx = xv.xa;", true},
+		{always, "union xu { int xa; float xf; }; const union xu xv = {1}; float xg = xv.xf;", true},
+		{always, "union xu { int xa; float xf; }; const union xu xv = {.xf = 1}; int xx = xv.xa;", true},
+		{always, "const int xy = 1; int xx = (xy, 2);", true},
+		{always, "const int xy = 0; int xx = 1 / xy;", true},
+		{always, "void xf(int xn) { const int xk = xn; static int xz = xk; }", true},
+		{always, "void xf(void) { const int xk = 1; int xj = xk; static int xz = xj; }", true},
+		{always, "void xf(const int xk) { static int xz = xk; }", true},
+		{always, "void xf(void) { const int xk = 1; static const int *xp = &xk; }", true},
+		{always, "const int xy = 2; int xa[xy];", true},
+		{always, "const int xy = 2; enum { XA1 = xy };", true},
+		{always, "const int xy = 2; struct xs { int xa : xy; };", true},
+		{always, "const int xy = 2; _Static_assert(xy == 2, \"\");", true},
+		{always, "const int xy = 2; void xf(int xc) { switch (xc) { case xy: ; } }", true},
+	})
+	checkGccProgram(t, "testdata/const_object_init.want", "testdata/const_object_init.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
