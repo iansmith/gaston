@@ -617,6 +617,12 @@ func TestDriverOptions(t *testing.T) {
 		{"-fvisibility=hidden -fno-unwind-tables -fno-asynchronous-unwind-tables -fdiagnostics-color=never", quiet, true},
 		{"-x c -s -rdynamic -ansi -pthread", quiet, true},
 		{"-fno-guess-branch-probability -fguess-branch-probability -static-libgcc", quiet, true},
+		// Names of gcc's own lists of optimization and dump options.
+		{"-fno-early-inlining -ftracer -fsave-optimization-record -ftree-parallelize-loops=2 -fira-algorithm=priority", quiet, true},
+		{"-fdump-tree-optimized -fdump-tree-ssa -fdump-rtl-reload -ffloat-store -funswitch-loops -fno-code-hoisting", quiet, true},
+		{"-fno-short-enums -fno-short-wchar -fno-pack-struct -fno-wrapv -fno-single-precision-constant -fsigned-bitfields", quiet, true},
+		{"-ftrivial-auto-var-init=zero", warns, false},
+		{"-fharden-compares", warns, false},
 		{"-Wl,--as-needed -Wl,--build-id -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--gc-sections", quiet, true},
 		{"-Wl,--start-group,--end-group -Wl,-e,_start -z noexecstack -Wl,--hash-style=gnu -Xlinker -s", quiet, true},
 		{"-Wa,--noexecstack", quiet, true},
@@ -643,6 +649,14 @@ func TestDriverOptions(t *testing.T) {
 		{"-fshort-enums", refused, false},
 		{"-fopenmp", refused, false},
 		{"-frubbish", refused, true},
+		{"-ftree-rubbish", refused, true},
+		{"-fno-tree-parallelize-loops", refused, true},
+		{"-ftree-vrp=1", refused, true},
+		{"-fdump-tree-rubbish", refused, true},
+		{"-fsingle-precision-constant", refused, false},
+		{"-funsigned-bitfields", refused, false},
+		{"-fno-unsigned-char", refused, false},
+		{"-ftrapv", refused, false},
 		{"-gfoo", refused, true},
 		{"-Ofoo", refused, true},
 		{"-shared", refused, false},
@@ -679,6 +693,17 @@ func TestDriverOptions(t *testing.T) {
 			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != (tt.want != refused) {
 				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
 			}
+		}
+	}
+	// A mistake is one line, as with gcc: configure logs one for each probe.
+	for _, args := range [][]string{{"-frobnicate", "a.c"}, {"-shared", "a.c"}, {"-preprocess", "a.c", "a.c"}} {
+		if got := runIn(t, dir, bin, args...); got.status == 0 || strings.Count(got.stderr, "\n") != 1 {
+			t.Errorf("%v: status %d, said %q", args, got.status, got.stderr)
+		}
+	}
+	for _, args := range [][]string{nil, {"-c"}} {
+		if got := runIn(t, dir, bin, args...); got.status == 0 || !strings.HasPrefix(got.stderr, "usage:") {
+			t.Errorf("%v, with no input: status %d, said %q", args, got.status, got.stderr)
 		}
 	}
 	// Position independent code is not claimed.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"regexp"
 	"slices"
@@ -34,8 +35,8 @@ var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
 	// There is no position independent code to turn off, and no PLT.
 	`no-pic`, `no-PIC`, `no-pie`, `no-PIE`, `(no-)?plt`, `(no-)?semantic-interposition`,
 	`visibility=.*`, `(no-)?section-anchors`,
-	// Optimizations, which gaston does not make, or permissions it does not use.
-	`(no-)?(inline|unroll|peel|prefetch|jump-tables|reorder|schedule|move-loop|tree-|ipa-)[a-z0-9-]*(=.*)?`,
+	// Optimizations, which gaston does not make, or permissions it does not
+	// use. Most are named in gccOptimizerOptions.
 	`(no-)?omit-frame-pointer`, `(no-)?optimize-sibling-calls`, `(no-)?align-(functions|loops|jumps|labels)(=.*)?`,
 	`(no-)?strict-aliasing`, `(no-)?strict-overflow`, `wrapv`, `(no-)?delete-null-pointer-checks`,
 	`(no-)?guess-branch-probability`,
@@ -52,8 +53,8 @@ var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
 	`no-trapv`, `cf-protection=none`,
 	// Unwind tables serve debuggers and C++ exceptions.
 	`(no-)?(asynchronous-)?unwind-tables`, `(no-)?ident`,
-	// char is unsigned already.
-	`unsigned-char`, `no-signed-char`,
+	// char is unsigned already, and a plain bit-field is signed.
+	`unsigned-char`, `no-signed-char`, `signed-bitfields`, `no-unsigned-bitfields`,
 	// The form of diagnostics.
 	`(no-)?diagnostics-.*`, `message-length=.*`, `max-errors=.*`, `(no-)?show-column`,
 }, "|") + `)$`)
@@ -65,7 +66,10 @@ var ignoredF = []struct{ pattern, why string }{
 	{`profile|test-coverage|coverage|branch-probabilities`, "no instrumentation for profiles or coverage"},
 	{`lto|use-linker-plugin|whole-program|fat-lto-objects`, "objects are ordinary ones, which a later link takes"},
 	{`use-ld=`, "gaston links with its own linker"},
-	{`exceptions`, "no unwind information"},
+	{`exceptions|non-call-exceptions|handle-exceptions`, "no unwind information"},
+	{`trivial-auto-var-init=`, "variables are not initialized for you"},
+	{`harden-`, "no hardening"},
+	{`patchable-function-entry=`, "functions have no space to patch"},
 	{`(no-)?rtti`, "an option of C++"},
 	{`analyzer`, "there is no analyzer"},
 }
@@ -73,10 +77,38 @@ var ignoredF = []struct{ pattern, why string }{
 // refusedF are the -f options that change what a program does.
 var refusedF = []struct{ pattern, why string }{
 	{`sanitize`, "there are no sanitizers"},
-	{`signed-char`, "char is unsigned"},
+	{`signed-char|no-unsigned-char`, "char is unsigned"},
+	{`unsigned-bitfields|no-signed-bitfields`, "a plain bit-field is signed"},
+	{`single-precision-constant`, "an unsuffixed constant is a double"},
 	{`short-(enums|wchar)|pack-struct`, "the ABI cannot be changed"},
 	{`open(mp|acc)`, "OpenMP and OpenACC are not supported"},
 	{`trapv`, "overflow does not trap"},
+}
+
+// The spellings gcc 13.3 takes of its optimization and dump options, one a
+// line; a name ending in "=" takes a value. gaston does not optimize and
+// writes no dumps, so there is nothing to do for one. Those that change what a
+// program does are refused above, which is looked at first.
+//
+//go:embed testdata/gccopts/f.txt
+var gccFOptionList string
+
+var gccFOptions = func() map[string]bool {
+	m := map[string]bool{}
+	for _, line := range strings.Split(gccFOptionList, "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			m[line] = true
+		}
+	}
+	return m
+}()
+
+// optimizerOption reports whether a -f option, without the f, is one of them.
+func optimizerOption(rest string) bool {
+	if name, _, valued := strings.Cut(rest, "="); valued {
+		return gccFOptions[name+"="]
+	}
+	return gccFOptions[rest]
 }
 
 // codeOption handles an option about code or linking; arg is as written and
@@ -150,7 +182,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 					return true, nil
 				}
 			}
-			return false, nil
+			return optimizerOption(rest), nil
 		default:
 			return false, nil
 		}

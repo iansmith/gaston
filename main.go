@@ -51,8 +51,9 @@ var (
 	defaultLibs     = "" // e.g. "gastonc"
 )
 
-// usage is printed to standard error after a mistake and to standard output
-// for --help, where configure scripts read it: curl's looks for fvisibility=.
+// usage is printed to standard error for a command with no input, which after
+// any other mistake would bury the message, and to standard output for
+// --help, where configure scripts read it: curl's looks for fvisibility=.
 func usage(w io.Writer) {
 	fmt.Fprint(w, `usage:
   gaston [flags] file.c [file2.c ...] [lib.a]  — compile + link to ELF
@@ -114,7 +115,6 @@ func main() {
 	opts, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gaston: error: %v\n", err)
-		usage(os.Stderr)
 		os.Exit(1)
 	}
 	if opts.help {
@@ -339,8 +339,12 @@ func main() {
 	// ── single-file modes: -c, -preprocess, -asm ─────────────────────────
 	if opts.compileOnly || opts.preprocFile || opts.asmMode || opts.syntaxOnly {
 		several := opts.compileOnly || opts.syntaxOnly
-		if len(opts.inputs) == 0 || len(opts.inputs) > 1 && !several {
+		if len(opts.inputs) == 0 {
 			usage(os.Stderr)
+			os.Exit(1)
+		}
+		if len(opts.inputs) > 1 && !several {
+			fmt.Fprintln(os.Stderr, "gaston: error: one input file at a time with -preprocess and -asm")
 			os.Exit(1)
 		}
 		if len(opts.inputs) > 1 && opts.output != "" && !opts.syntaxOnly {
