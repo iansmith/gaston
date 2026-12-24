@@ -46,6 +46,7 @@ type declAttrs struct {
 	alignas int
 	mode    int // index into machineModes plus one, 0 without the attribute
 
+	ofEnum       bool // packed stands behind enum or behind the body of one: the type's, not what is declared with it
 	afterKeyword bool // from "struct [[a]]": see stdTagOnly
 }
 
@@ -54,6 +55,7 @@ func (a *declAttrs) add(b declAttrs) {
 		a.mode = b.mode // the last one counts
 	}
 	a.packed = a.packed || b.packed
+	a.ofEnum = a.ofEnum || b.ofEnum
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
 }
@@ -187,7 +189,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		}
 		ds.BaseType = ct
 	}
-	if ds.enumDef != nil && ds.attrs.packed {
+	if ds.enumDef != nil && ds.attrs.packed && ds.attrs.ofEnum {
 		ds.named.Kind = enumKind(ds.enumDef, true)
 	}
 	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof {
