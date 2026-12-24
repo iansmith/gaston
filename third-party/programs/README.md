@@ -122,14 +122,13 @@ it needs of the host: the kernel's headers, which no sysroot of musl has (links
 to `/usr/include/linux`, `asm-generic`, `mtd` and the architecture's `asm`,
 without the rest of `/usr/include`), and a bzip2 written with Python where the
 host has none (the build packs its help texts with it). `busybox` is
-`make CC="gaston -musl"` and stops at Kbuild's first `$(LD) -r` (reduction 18).
-`busybox-ld` adds `LD="gcc -nostdlib"`, so the host's gcc makes that one object,
-`applets/built-in.o` out of `applets.o`; the 568 compiles, the six links of
-`scripts/trylink` and the program are gaston's, and the host's strip writes the
-`busybox` that is run. Kbuild asks about 30 options with `-S -o /dev/null`
-(reduction 19): gaston's build has 28 of them, `-std=gnu99`, `-Oz` and
-`-funsigned-char` among them, and not `-static-libgcc` and
-`-fno-guess-branch-probability`, which gaston does not know. The test step is BusyBox's `testsuite/runtest` on the 401 applets: 934
+`make CC="gaston -musl"`: the 568 compiles, Kbuild's `$(LD) -r` (LD is
+`$(CC) -nostdlib`; it makes `applets/built-in.o` out of `applets.o`, reduction
+18), the six links of `scripts/trylink` and the program are gaston's, and the
+host's strip writes the `busybox` that is run. The host's gcc compiles only the
+tools that the build runs (HOSTCC). Kbuild asks about 30 options with
+`-S -o /dev/null` (reduction 19), `-std=gnu99`, `-Oz` and `-funsigned-char`
+among them, and gaston's build has them all. The test step is BusyBox's `testsuite/runtest` on the 401 applets: 934
 tests, of which 901 pass, 13 fail and 20 are skipped, the same ones with
 gaston's build and with musl-gcc's (the 13: no bzip2 or zip on the host, no
 CAP_SYS_NICE, and eight that fail for both). The names in `buildsys.txt` are the
@@ -256,9 +255,9 @@ ordinary C each one stops:
 | 17 | `unused-static-inline.c` | fixed by PR #112 (it was: a static function that is declared inline is compiled although nothing refers to it, so what it calls has to exist; gcc compiles it only if something compiled refers to it, at -O0 too) | dash-tools: `mksyntax.c` includes `parser.h`, whose inline functions call into the parser; any file that includes a header for part of what it defines |
 | 18 | `relocatable-link.sh` | fixed on this branch (it was: `-r` is refused, "not supported: the linker makes executables only"); `relink.go` links objects into one object, held to GNU ld's `-r` by `TestRelocatableAgainstLd` | busybox: Kbuild links the objects of a directory into `built-in.o` with `$(LD) -r`, and LD is `$(CC) -nostdlib` |
 | 19 | `cc-option-probe.sh` | fixed on this branch (it was: `-S` is an unrecognized option, so Kbuild's `cc-option`, which compiles nothing with `-S -o /dev/null -xc /dev/null`, hears "no" about every option); `-S` with the output thrown away is a whole compile that writes nothing, and with another output an error | no build, and that is the harm: BusyBox was built without the 30 options that its `Makefile.flags` asks about, `-std=gnu99` and `-funsigned-char` among them, and nothing said so |
-| 20 | `TestArchiveUnderAnyName` | fixed on this branch (it was: an archive whose name ends in `.o` is read as an object, "open archival/built-in.o: EOF"; Kbuild's `built-in.o` of a directory without objects is an archive with no members) | busybox-ld, at its link |
-| 21 | `TestLinkVerbose` | fixed on this branch (it was: "the linker does not implement '--verbose'") | busybox-ld: the last link of `scripts/trylink` has `-Wl,--verbose` |
-| 22 | `TestExecutableSections` | fixed on this branch (it was: an executable has no section headers, and GNU strip answers "the input file has no sections") | busybox-ld, and any build that strips what it installs |
+| 20 | `TestArchiveUnderAnyName` | fixed on this branch (it was: an archive whose name ends in `.o` is read as an object, "open archival/built-in.o: EOF"; Kbuild's `built-in.o` of a directory without objects is an archive with no members) | busybox, at its link |
+| 21 | `TestLinkVerbose` | fixed on this branch (it was: "the linker does not implement '--verbose'") | busybox: the last link of `scripts/trylink` has `-Wl,--verbose` |
+| 22 | `TestExecutableSections` | fixed on this branch (it was: an executable has no section headers, and GNU strip answers "the input file has no sections") | busybox, and any build that strips what it installs |
 | 23 | `weak-call.sh` | fixed on this branch (it was: a call of a weak function in the file that defines it is bound to that definition with no relocation, so a strong definition in another file is not the one called; through a pointer it was) | none: found while testing `-r` against GNU ld (musl's `weak_alias` is an alias, and those calls were relocated) |
 
 ### Known differences that stop no program
