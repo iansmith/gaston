@@ -355,12 +355,22 @@ func TestStructAndVoidValues(t *testing.T) {
 }
 
 // TestImplicitFunctionDeclaration: C99 removed it. gcc -std=c99 -pedantic-errors
-// rejects these too.
+// rejects these; without -pedantic-errors gcc 13 declares the function, with a
+// warning (TestImplicitFunctions has every mode).
 func TestImplicitFunctionDeclaration(t *testing.T) {
-	checkRejected(t, []rejectedProgram{
+	undeclared := []rejectedProgram{
 		{"int g(void) { return undeclared(3); }", "implicit declaration of function 'undeclared'"},
 		{"int g(void) { return later(); } int later(void) { return 1; }", "implicit declaration of function 'later'"},
-	})
+	}
+	pedanticErrors = true
+	checkRejected(t, undeclared)
+	pedanticErrors = false
+	for _, p := range undeclared {
+		diags, err := quietly(t, func() error { return compileSource(t, p.src) })
+		if err != nil || !strings.Contains(diags, "warning: "+p.want) {
+			t.Errorf("%s\ngot  %s%v\nwant a warning: %s", p.src, diags, err, p.want)
+		}
+	}
 	checkAccepted(t, []string{
 		"int later(); int g(void) { return later(3); }",
 		"int g(void) { int later(int); return later(3); }",

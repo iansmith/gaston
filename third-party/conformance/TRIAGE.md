@@ -9,14 +9,14 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 218 | 1582 | 102 | 1902 | 779 |
+| PASS | 218 | 1580 | 103 | 1901 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
-| SKIP-FEATURE | 0 | 65 | 0 | 65 | 91 |
-| COMPILE-FAIL | 2 | 34 | 21 | 57 | 444 |
+| SKIP-FEATURE | 0 | 69 | 0 | 69 | 91 |
+| COMPILE-FAIL | 2 | 32 | 21 | 55 | 444 |
 | LINK-FAIL | 0 | 3 | 1 | 4 | 381 |
 | CRASH | 0 | 4 | 0 | 4 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
-| WRONG-OUTPUT | 0 | 1 | 2 | 3 | 9 |
+| WRONG-OUTPUT | 0 | 1 | 1 | 2 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
 
 K&R definitions and implicit `int` compile since PR #100, and a call of an
@@ -31,7 +31,17 @@ evaluated) passes since PR #101. Newly visible: `loop-2f` and `loop-2g` need
 the 7 that use `_Complex` integer types, a GNU extension, since PR #102
 (`20041124-1`, `20041201-1`, `20050121-1`, `complex-6`, `pr104604`, `pr38151`,
 `pr56837`), and the 5 that stopped on implicit `int` since PR #100.
-`20020411-1` needs `__builtin_conjf` and is a COMPILE-FAIL.
+`20020411-1` (`__builtin_conjf`) passes since PR #104: all 24 pass.
+
+PR #104 also made the attributes that change what a declaration means and that
+gaston does not implement an error instead of ignoring them (`vector_size`,
+`mode`, `scalar_storage_order`, `transparent_union`, `ms_struct`, `cleanup`).
+Ten tests had passed with the attribute ignored and do not now: six use `mode`
+(`20020108-1`, `20050107-1`, `20050119-1`, `20050119-2`, `cbrt`, `zerolen-2`;
+COMPILE-FAIL until `mode` is implemented), four are on the skip list for vectors
+or `scalar_storage_order` (`20060420-1`, `pr86659-1`, `pr86659-2`, `pr87623`).
+`tinycc/101_cleanup` goes from WRONG-OUTPUT to COMPILE-FAIL. Nine tests pass
+that did not: old designators, `return;` forms, the complex builtin.
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
 a wrong result from `main` was not visible.

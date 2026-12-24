@@ -397,11 +397,12 @@ func (st *symTable) complexUnary(n *Node, errs *[]string) (t TypeKind, done bool
 	}
 	switch {
 	case isComplexCT(ct):
-		// A member of the struct, and an lvalue if the operand is one. A part
-		// of an atomic object is not atomic, as in gcc.
-		part := qualified(complexPart(ct.Tag), ct.quals()&^qualAtomic)
+		// A member of the struct, and an lvalue if the operand is one. Its
+		// type has none of the operand's qualifiers, as in gcc: &__imag__ z
+		// of a const float _Complex z is a float *. A store into a part of a
+		// const object is still one into a read-only location (checkWritable).
 		*n = Node{Kind: KindFieldAccess, Op: ".", Name: n.Op, Pos: n.Pos, Children: []*Node{e}}
-		return setType(n, part), true
+		return setType(n, complexPart(ct.Tag)), true
 	case !isArithCT(ct):
 		*errs = append(*errs, fmt.Sprintf("invalid operand of %s: %s", n.Op, complexTypeName(ct)))
 		n.Type = TypeInt
@@ -422,6 +423,15 @@ func (st *symTable) complexUnary(n *Node, errs *[]string) (t TypeKind, done bool
 	}
 	*n = Node{Kind: KindCommaExpr, Pos: n.Pos, Children: []*Node{e, zero}}
 	return setType(n, unqualified(ct)), true
+}
+
+// complexPartOf returns the complex operand of n if n is "__real__ z" or
+// "__imag__ z" as complexUnary left it, else nil.
+func complexPartOf(n *Node) *Node {
+	if n.Kind == KindFieldAccess && n.Op == "." && (n.Name == realMember || n.Name == imagMember) && isComplex(n.Children[0]) {
+		return n.Children[0]
+	}
+	return nil
 }
 
 // complexBinOp returns the type of the binary operation n, whose operands
@@ -466,7 +476,8 @@ func (st *symTable) complexTernary(n *Node, errs *[]string) *CType {
 		// gcc folds a constant condition away: see partLattices.
 		if c := n.Children[0]; c.Kind != KindNum && isIntegerType(c.Type) && !is128(c.Type) {
 			if v, ok := st.evalConst(c); ok && !v.isFP && !v.cplx && !v.isAddr() {
-				num := &Node{Pos: c.Pos, Kind: KindNum, Val: int(v.ival)}
+				// Cond says which arm is not compiled (deadcode.go).
+				num := &Node{Pos: c.Pos, Kind: KindNum, Val: int(v.ival), Cond: c.Cond}
 				setType(num, unqualified(typeOf(c)))
 				n.Children[0] = num
 			}

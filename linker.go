@@ -751,10 +751,10 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		p.emit(cb)
 	}
 
-	// Header: 64 bytes ELF + 4 × 56 bytes phdrs = 288 = 0x120, and one more
+	// Header: 64 bytes ELF + 5 × 56 bytes phdrs = 344 = 0x158, and one more
 	// phdr for a TLS segment. The first PT_LOAD covers them: the C library
 	// reads the program headers through AT_PHDR.
-	lnkPhdrs := 4
+	lnkPhdrs := 5
 	useTLS := hasThreadLocals(objs)
 	if useTLS {
 		lnkPhdrs++
@@ -1338,6 +1338,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		Memsz:  totalBss,
 		Align:  pageSize,
 	})
+
+	// PT_GNU_STACK: the stack is never executable. An object that needs one
+	// that is has been refused, and one without .note.GNU-stack asks for
+	// nothing, as with GNU ld on AArch64.
+	write(elf.Prog64{Type: uint32(elf.PT_GNU_STACK), Flags: uint32(elf.PF_R | elf.PF_W), Align: 16})
 
 	// Code section (helper + user).
 	write(cb.instrs)

@@ -260,7 +260,9 @@ func TestDriverWarnings(t *testing.T) {
 		"builtin":  {"builtin-declaration-mismatch", "int __sync_fetch_and_add(int *, int);\n"},
 	}
 	// These are errors without any option, as with gcc 14 and unlike gcc 13.
-	errorByDefault := map[string]bool{"incompat": true, "intconv": true, "implicit": true}
+	// The call of an undeclared function is gcc 13's warning: see
+	// TestOldCOptions.
+	errorByDefault := map[string]bool{"incompat": true, "intconv": true}
 	files := map[string]string{}
 	for name, s := range sources {
 		files[name+".c"] = s.src
@@ -1021,5 +1023,103 @@ __thread long tl;
 	}
 	if sizes["f2"] != sizes["f"] {
 		t.Errorf("alias f2: size %d, f has %d", sizes["f2"], sizes["f"])
+	}
+}
+
+// TestDriverAssemblyDependencies checks the rules of -MD on assembly files,
+// which libtool's rules for them need, against GCC's.
+func TestDriverAssemblyDependencies(t *testing.T) {
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("gaston assembles with gcc, which is not found")
+	}
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"s.S": "#include \"h.h\"\n.text\n.globl f\nf: ret\n",
+		"h.h": "",
+		"t.s": ".text\n.globl g\ng: ret\n",
+		"m.c": "int main(void) { return 0; }\n",
+	})
+	for _, tt := range []struct{ args, file, want string }{
+		{"-MMD -c s.S", "s.d", "s.o: s.S h.h"},
+		{"-MMD -c -o out.lo s.S", "out.d", "out.lo: s.S h.h"},
+		{"-MMD -MF d.d -MT tt -MP -c s.S", "d.d", "tt: s.S h.h h.h:"},
+		{"-MMD -MF d.d -MQ a$b -c s.S", "d.d", "a$$b: s.S h.h"},
+		{"-MMD -o p m.c s.S", "p.d", "p: s.S h.h"},
+		{"-Wp,-MMD,w.d -c s.S", "w.d", "s.o: s.S h.h"},
+		{"-MD -c t.s", "t.d", ""}, // not preprocessed: no rule
+	} {
+		os.Remove(filepath.Join(dir, tt.file))
+		if got := runIn(t, dir, bin, strings.Fields(tt.args)...); got.status != 0 {
+			t.Errorf("%s: %s", tt.args, got.stderr)
+			continue
+		}
+		data, _ := os.ReadFile(filepath.Join(dir, tt.file))
+		// When linking the C file has its rule before this one.
+		if got := words(string(data)); got != tt.want && !(strings.Contains(tt.args, "m.c") && strings.HasSuffix(got, tt.want)) {
+			t.Errorf("%s: %s holds %q, want %q", tt.args, tt.file, got, tt.want)
+		}
+	}
+}
+
+// TestDriverStandardInput checks that -x c makes "-", or a file of any name, a
+// C source in every mode, as configure's probes use it.
+func TestDriverStandardInput(t *testing.T) {
+	requireProgRunner(t)
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"h.h": "#define V 7\n", "prog.txt": "int main(void) { return 0; }\n"})
+	const src = "#include \"h.h\"\nint main(void) { return V; }\n"
+	compile := func(args, src string) ran {
+		t.Helper()
+		var out, diag strings.Builder
+		cmd := exec.Command(bin, strings.Fields(args)...)
+		cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = dir, strings.NewReader(src), &out, &diag
+		err := cmd.Run()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			t.Fatal(err)
+		}
+		return ran{stdout: out.String(), stderr: diag.String(), status: cmd.ProcessState.ExitCode()}
+	}
+	for _, tt := range []struct{ args, makes string }{
+		{"-x c -", "a.out"},
+		{"-x c - -o p", "p"},
+		{"-xc - -o p2", "p2"},
+		{"-x c -c -", "-.o"},
+		{"-x c -c - -o o.o", "o.o"},
+		{"-x c -fsyntax-only -", ""},
+		{"-x c prog.txt -o p3", "p3"},
+		{"-fsyntax-only -x c prog.txt", ""},
+	} {
+		before, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := compile(tt.args, src); got.status != 0 {
+			t.Errorf("%s: %s", tt.args, got.stderr)
+			continue
+		}
+		after, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made := len(after) - len(before)
+		if tt.makes == "" && made != 0 {
+			t.Errorf("%s: made %d files", tt.args, made)
+		} else if tt.makes != "" {
+			if _, err := os.Stat(filepath.Join(dir, tt.makes)); err != nil {
+				t.Errorf("%s: %v", tt.args, err)
+			}
+		}
+	}
+	cmd := progCmd(filepath.Join(dir, "p"))
+	if err := cmd.Run(); cmd.ProcessState.ExitCode() != 7 {
+		t.Errorf("the program from standard input: %v", err)
+	}
+	if got := compile("-x c -fsyntax-only -", "int main(void) { return 0 }\n"); got.status == 0 ||
+		!strings.Contains(got.stderr, "<stdin>:1:") {
+		t.Errorf("a syntax error: status %d: %s", got.status, got.stderr)
+	}
+	if got := compile("-", src); got.status == 0 || !strings.Contains(got.stderr, "-E or -x required") {
+		t.Errorf("- without -x: status %d: %s", got.status, got.stderr)
 	}
 }

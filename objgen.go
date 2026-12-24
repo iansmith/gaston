@@ -461,7 +461,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		customDataList = append(customDataList, cds)
 	}
 
-	totalSections := int(nextSecIdx)
+	// The last section is .note.GNU-stack: without it GNU ld may give a
+	// program that has this object a stack it can execute.
+	totalSections := int(nextSecIdx) + 1
 
 	// ── build dynamic shstrtab ─────────────────────────────────────────────
 	// Start with the fixed bytes, then append custom section names.
@@ -1189,6 +1191,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	//   .shstrtab data
 	//   Section header table (totalSections × 64 bytes)
 
+	noteName := uint32(len(dynShstrtab))
+	dynShstrtab = append(dynShstrtab, ".note.GNU-stack\x00"...)
+
 	const elfHdr = 64
 	const shdrSize = 64
 	shdrTableSize := totalSections * shdrSize
@@ -1401,6 +1406,8 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 				uint32(objSecSymtab), uint32(cds.secIdx), 8, 24))
 		}
 	}
+
+	write(mkShdr(noteName, uint32(elf.SHT_PROGBITS), 0, 0, shstrtabOff, 0, 0, 0, 1, 0))
 
 	if werr != nil {
 		return fmt.Errorf("genObjectTo: write: %w", werr)

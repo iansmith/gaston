@@ -37,10 +37,18 @@ func TestUndeclaredNames(t *testing.T) {
 	}
 	for _, call := range []string{"input()", "output(1)", "print_char(1)", "print_string(\"\")", "print_double(1)",
 		"malloc(1)", "free(0)", "realloc(0, 1)", "calloc(1, 1)", "fflush(0)", "alloca(1)"} {
-		// Not compared with gcc: version 13 only warns.
-		if msg := compileError(t, "void f(void) { "+call+"; }"); !strings.Contains(msg, "implicit declaration") {
-			t.Errorf("%s: got %q", call, msg)
+		// The call declares the function, as in gcc 13, which warns too; both
+		// reject it with -pedantic-errors (TestImplicitFunctions).
+		src := "void f(void) { " + call + "; }"
+		diags, err := quietly(t, func() error { return compileSource(t, src) })
+		if err != nil || !strings.Contains(diags, "warning: implicit declaration") {
+			t.Errorf("%s: got %q, %v", call, diags, err)
 		}
+		pedanticErrors = true
+		if msg := compileError(t, src); !strings.Contains(msg, "implicit declaration") {
+			t.Errorf("%s with -pedantic-errors: got %q", call, msg)
+		}
+		pedanticErrors = false
 	}
 }
 

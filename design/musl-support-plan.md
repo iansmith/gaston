@@ -137,7 +137,7 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #103 (2026-12-24): gaston builds all 1338 in-scope musl files
+State on `master` after PR #104 (2026-12-24): gaston builds all 1338 in-scope musl files
 (1308 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
 unexplained symbol difference from the gcc-built reference (1872 symbols the same,
 65 different as intended), and **all 399 target libc-test tests pass in pure
@@ -146,10 +146,10 @@ measures on the same commit:
 
 | Measure | Command | Result |
 |---------|---------|--------|
-| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1902 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1912 of 2064 |
+| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1901 of 2064 |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1911 of 2064 |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 346 pass |
-| gaston-compiled tests, gcc-built musl | same run | 342 counted, none failing |
+| gaston-compiled tests, gcc-built musl | same run | 343 counted, none failing |
 | Real programs | `go run ./cmd/progtest` | 21 of 23 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC among them); `quickjs` compiles and overflows its own 256 KB stack limit (frames are about 26 times gcc's), `xxhash` uses inline asm |
 
 The hybrid differences from pure mode are all explained in
@@ -174,11 +174,15 @@ Open defects with an owner:
   `musl/m8-residue`.
 - The address of a `__builtin_` library name is an error; `__int128` operators are not folded
   in constant expressions.
-- Implicit function declarations follow an older rule than gcc 13's (being
-  redone); `return;` in a function that returns a value.
-- Complex builtins (`__builtin_conjf` and the rest); `const`/`volatile` on
-  `__real__`/`__imag__`; the default runtime has no `<complex.h>` functions and no
-  `<tgmath.h>` (musl has both).
+- `__attribute__((mode(...)))` is an error (it was ignored, wrongly); six corpus
+  tests wait for it. `vector_size`, `scalar_storage_order`, `transparent_union`,
+  `ms_struct` and `cleanup` are errors too, with no implementation planned except
+  `cleanup`.
+- Preprocessor diagnostics gcc gives and gaston does not (extra tokens after
+  directives, macro redefinition, `#ident`, `#assert`), multi-character constants.
+- `gaston -musl` needs a wrapper that adds the include directories, `crt1.o` and
+  the library; the default runtime's headers are found relative to the current
+  directory. A sysroot found from the executable is in progress.
 - Accepted where gcc rejects: a block-scope `extern` that stays visible in later
   functions; a call of something that is not a function (`g()(2)`); `_Bool b = 2i;`
   at file scope.
@@ -186,6 +190,13 @@ Open defects with an owner:
   `-w` does not silence the errors that gcc 14 made errors.
 
 Known differences from gcc with no owner yet:
+
+- `long double` in the default runtime is a double in 16 bytes, while the
+  predefined `__LDBL_*__` macros give binary128's values, three `<float.h>`
+  disagree, `frexpl` and `nexttoward*` are missing and tinystdio's `printf` reads
+  a `long double` passed on the stack as 8 bytes. The owner chooses between making
+  everything say "double" and real binary128 (deferred).
+- `gaston -c foo.S` hands the file to the host's gcc (older than this plan).
 
 - A `_Complex` integer operation with a bit-field operand of 33 to 63 bits is
   rejected (gcc accepts it).
@@ -237,6 +248,7 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-23 | M8, M9 | Ten more real programs with reductions (#94). Incompatible pointer types are errors, statement and prototype scopes, `-U`, `_Generic` by compatible type, `long long` (#95, #96). `_Complex`: types, AAPCS64 passing checked against gcc both ways, arithmetic with Annex G multiply and divide, `src/complex/` built, `<tgmath.h>` (#97). **libc-test 399 of 399: finish line met.** Conformance 1516 and 1524; progtest 19 of 23 |
 | 2026-12-24 | M6, M8, M9 | Atomic operations call the `__aarch64_*` helpers, which the linker emits (#98). GNU extensions and the gcc-style driver: option parser, `-ffreestanding`, `-isystem`, `-M*`, `-Werror*`, `-E` markers, `-nostdlib`, `-print-*`, `-include`, link map (#99, #100). K&R definitions and implicit `int` (#100): conformance 1521 to 1892, GNU bc passes. Constraint checks on unevaluated operands, parameter bounds, redeclarations (#101). `_Atomic` as qualifier and specifier, `_Complex` integer types, `__clear_cache`, gcc 13's warning defaults, function symbol sizes (#102): TinyCC passes. libc-test 399 of 399 throughout; conformance 1901 and 1911; progtest 21 of 23 |
 | 2026-12-24 | M8 | GNU range designators; comparing distinct pointer types is gcc's warning; what is called must be a function; flexible array members initialized in static objects only; no jump into a variably modified typedef's scope or a statement expression; `-pedantic-errors` obeys `-w` and `-Wno-name` (#103). csmith (random programs) added as a check by the orchestrator: 171 programs equal to gcc, none wrong. QuickJS compiles and fails on stack use. Conformance 1902 and 1912 |
+| 2026-12-24 | M2, M8, M9 | Implicit function declarations by gcc 13's rule with its options, `return` forms, pre-C99 designators, `#endif` labels; complex builtins, `<complex.h>` functions and `<tgmath.h>` in the default runtime; `PT_GNU_STACK` and `.note.GNU-stack`, standard input as a source, dependency rules for `.S`; unimplemented attributes that change meaning are errors (#104). Conformance 1901 and 1911: nine new passes, ten that had passed with an attribute ignored do not |
 
 ## Mazarin kernel obligations
 

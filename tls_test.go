@@ -324,7 +324,7 @@ func checkTLSHeader(t *testing.T, f *elf.File) elf.ProgHeader {
 		switch p.Type {
 		case elf.PT_TLS:
 			tls = append(tls, p.ProgHeader)
-		case elf.PT_LOAD:
+		case elf.PT_LOAD, elf.PT_GNU_STACK:
 		default:
 			t.Errorf("unexpected program header %v", p.Type)
 		}

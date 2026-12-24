@@ -21,11 +21,14 @@ import "fmt"
 // A prototype that is in scope at the definition replaces the promoted types:
 // then the callers pass what the prototype says.
 
-// removedInC99 reports the use of something that C99 removed: nothing in C90,
-// an error with -pedantic-errors, else a warning.
+// removedInC99 reports the use of something that C99 removed: nothing in C90
+// unless an option asks, an error with -pedantic-errors, else a warning.
 func (l *lexer) removedInC99(msg string) {
-	if cStd.version >= "199901L" {
-		l.pedantic(msg)
+	switch removedInC99(msg) {
+	case 'E':
+		l.Error(msg)
+	case 'w':
+		l.warn(msg)
 	}
 }
 
@@ -244,8 +247,8 @@ func (l *lexer) endOldParams() {
 			case compatible(declared, want):
 				// GCC takes the parameter as the prototype says, and says
 				// nothing if the function is static.
-				if k := l.linkage[n.Name]; pedanticErrors && (k == nil || !k.internal) {
-					l.Error(fmt.Sprintf("promoted argument '%s' doesn't match prototype", p.Name))
+				if k := l.linkage[n.Name]; k == nil || !k.internal {
+					l.pedantic(fmt.Sprintf("promoted argument '%s' doesn't match prototype", p.Name))
 				}
 				passed = declared
 			default:
@@ -329,4 +332,53 @@ func (l *lexer) protoAfterOldDef(name string, ct *CType) {
 		}
 	}
 	l.warn(fmt.Sprintf("prototype for '%s' follows non-prototype definition", name))
+}
+
+// valueFromVoid reports "return e;" in a function that returns void, where e
+// has type t. C90 and C99 forbid it (C90 6.6.6.4, C99 6.8.6.4p1); gcc evaluates
+// e and returns, with a warning that -pedantic-errors makes an error; if e is
+// void itself it says so with -pedantic only. "return;" in a function that returns a
+// value, which only C99 forbids, is reported where it is checked.
+func (st *symTable) valueFromVoid(t TypeKind, errs *[]string) {
+	if t != TypeVoid {
+		st.report(errs, ifPedantic, "'return' with a value, in function returning void")
+	} else {
+		st.report(errs, ifPedantic, "ISO C forbids 'return' with expression, in function returning void")
+	}
+}
+
+// oldIndex checks the designation of "[index] value", the form without "="
+// that GNU C had before C99 and gcc still takes for one array index. gcc says
+// nothing about it unless asked to be pedantic.
+func (l *lexer) oldIndex(designators []*Node) []*Node {
+	if len(designators) != 1 || designators[0].Op != "[" {
+		l.Error("expected '=' before the initializer")
+	} else {
+		l.pedantic("obsolete use of designated initializer without '='")
+	}
+	return designators
+}
+
+// oldMember is the designation of "member: value", GNU C's form of
+// ".member = value" before C99.
+func (l *lexer) oldMember(pos srcPos, name string) []*Node {
+	l.pedantic("obsolete use of designated initializer with ':'")
+	return []*Node{{Pos: pos, Kind: KindInitEntry, Op: ".", Name: name}}
+}
+
+// endifLabel reports the tokens rest after the #else or #endif of a
+// conditional of f. Old programs name the condition there ("#endif DEBUG"),
+// which C90 does not allow either; gcc ignores them with a warning that
+// -pedantic-errors makes an error, unless the conditional is in a group that
+// is skipped.
+func (p *preprocessor) endifLabel(f *ppFile, dir string, rest []ppTok, line int) {
+	if len(rest) == 0 || len(f.conds) < 2 || !f.conds[len(f.conds)-2].active {
+		return
+	}
+	const msg = "extra tokens at end of #%s directive"
+	if pedanticErrors && warnOpts.pedanticError(warningClass(fmt.Sprintf(msg, dir))) {
+		p.errorAt(line, msg, dir)
+	} else {
+		p.warnAt(line, msg, dir)
+	}
 }

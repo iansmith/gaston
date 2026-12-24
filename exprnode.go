@@ -47,7 +47,7 @@ func indexNode(pos srcPos, base, idx *Node) *Node {
 // callNode builds callee(args).
 func callNode(callee *Node, args []*Node) *Node {
 	if callee.Kind == KindVar {
-		return &Node{Pos: callee.Pos, Kind: KindCall, Name: callee.Name, Children: args}
+		return &Node{Pos: callee.Pos, Kind: KindCall, Name: callee.Name, Parens: callee.Parens, Children: args}
 	}
 	return &Node{Pos: callee.Pos, Kind: KindIndirectCall, Children: append([]*Node{callee}, args...)}
 }

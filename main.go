@@ -62,7 +62,7 @@ func usage() {
 flags:
   -I <dir>          add include search path
   -nostdinc         search only -I directories for headers
-  -fpermissive      accept calls of undeclared functions (C89)
+  -fpermissive      accept conversions between incompatible pointers or pointers and integers, with a warning
   -fgnu89-inline    give inline the meaning it has in GNU C90
   -D NAME[=val]     define preprocessor macro
   -U NAME           undefine preprocessor macro
@@ -185,11 +185,11 @@ func main() {
 	if opts.deps.only || opts.deps.onlyUser {
 		var rules strings.Builder
 		for _, source := range opts.inputs {
-			rawSrc, err := os.ReadFile(source)
+			name, rawSrc, err := readSource(source)
 			if err == nil {
 				pp := newPP()
-				if _, err = pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), source); err == nil {
-					rules.WriteString(opts.deps.rule(source, "", pp.deps))
+				if _, err = pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), name); err == nil {
+					rules.WriteString(opts.deps.rule(name, "", pp.deps))
 				}
 			}
 			if err != nil {
@@ -297,17 +297,18 @@ func main() {
 	}
 
 	// ── single-file modes: -c, -preprocess, -asm ─────────────────────────
-	if opts.compileOnly || opts.preprocFile || opts.asmMode {
-		if len(opts.inputs) == 0 || len(opts.inputs) > 1 && !opts.compileOnly {
+	if opts.compileOnly || opts.preprocFile || opts.asmMode || opts.syntaxOnly {
+		several := opts.compileOnly || opts.syntaxOnly
+		if len(opts.inputs) == 0 || len(opts.inputs) > 1 && !several {
 			usage()
 			os.Exit(1)
 		}
-		if len(opts.inputs) > 1 && opts.output != "" {
+		if len(opts.inputs) > 1 && opts.output != "" && !opts.syntaxOnly {
 			fmt.Fprintln(os.Stderr, "gaston: error: cannot specify '-o' with '-c' and several files")
 			os.Exit(1)
 		}
 		single := func(infile string) {
-			ext := filepath.Ext(infile)
+			ext := opts.inputExt(infile)
 			base := strings.TrimSuffix(filepath.Base(infile), ext)
 			dir := filepath.Dir(infile)
 
@@ -327,6 +328,9 @@ func main() {
 				for _, f := range forceIncludes {
 					gccArgs = append(gccArgs, "-include", f)
 				}
+				if ext == ".S" { // .s is not preprocessed: GCC writes no rule
+					gccArgs = append(gccArgs, opts.deps.assemblerArgs(infile, opts.output, opts.output, false)...)
+				}
 				gccArgs = append(gccArgs, infile)
 				cmd := exec.Command("gcc", gccArgs...)
 				cmd.Stdout = os.Stdout
@@ -339,19 +343,19 @@ func main() {
 				return
 			}
 
-			rawSrc, err := os.ReadFile(infile)
+			name, rawSrc, err := readSource(infile)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
 			pp := newPP()
-			src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), infile)
+			src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), name)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
 
-			deps.add(infile, opts.output, opts.output, false, pp)
+			deps.add(name, opts.output, opts.output, false, pp)
 
 			if opts.preprocFile {
 				outFile := filepath.Join(dir, base+".pre.c")
@@ -363,7 +367,7 @@ func main() {
 				return
 			}
 
-			lex := newLexer(src, infile)
+			lex := newLexer(src, name)
 			yyParse(lex)
 			if lex.errors > 0 {
 				fmt.Fprintf(os.Stderr, "gaston: %d error(s), aborting\n", lex.errors)
@@ -376,6 +380,9 @@ func main() {
 			if err := semCheck(lex.result, false); err != nil {
 				fmt.Fprintf(os.Stderr, "%v\n", err)
 				os.Exit(1)
+			}
+			if opts.syntaxOnly {
+				return
 			}
 			irp := genIR(lex.result)
 
@@ -413,7 +420,7 @@ func main() {
 			return
 		}
 		for _, infile := range opts.inputs {
-			if ext := filepath.Ext(infile); opts.compileOnly && (ext == ".o" || ext == ".a") {
+			if ext := opts.inputExt(infile); several && (ext == ".o" || ext == ".a") {
 				if !warnOpts.inhibit {
 					fmt.Fprintf(os.Stderr, "gaston: warning: %s: linker input file unused because linking not done\n", infile)
 				}
@@ -437,29 +444,29 @@ func main() {
 	var archivePaths []string
 
 	for _, arg := range opts.inputs {
-		ext := filepath.Ext(arg)
+		ext := opts.inputExt(arg)
 		switch ext {
 		case ".c":
-			rawSrc, err := os.ReadFile(arg)
+			name, rawSrc, err := readSource(arg)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
 			pp := newPP()
-			src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), arg)
+			src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), name)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
-			deps.add(arg, opts.output, opts.output, true, pp)
-			lex := newLexer(src, arg)
+			deps.add(name, opts.output, opts.output, true, pp)
+			lex := newLexer(src, name)
 			yyParse(lex)
 			if lex.errors > 0 {
-				fmt.Fprintf(os.Stderr, "gaston: %d error(s) in %s\n", lex.errors, arg)
+				fmt.Fprintf(os.Stderr, "gaston: %d error(s) in %s\n", lex.errors, name)
 				os.Exit(1)
 			}
 			if lex.result == nil {
-				fmt.Fprintf(os.Stderr, "gaston: empty program: %s\n", arg)
+				fmt.Fprintf(os.Stderr, "gaston: empty program: %s\n", name)
 				os.Exit(1)
 			}
 			if err := semCheck(lex.result, false); err != nil {
@@ -472,7 +479,7 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
-			obj, err := loadObjFromBytes(arg, objData)
+			obj, err := loadObjFromBytes(name, objData)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
@@ -492,6 +499,9 @@ func main() {
 			}
 			gccArgs = append(gccArgs, search.args()...)
 			gccArgs = append(gccArgs, macroArgs(defines)...)
+			if ext == ".S" {
+				gccArgs = append(gccArgs, opts.deps.assemblerArgs(arg, opts.output, opts.output, true)...)
+			}
 			gccArgs = append(gccArgs, arg)
 			cmd := exec.Command("gcc", gccArgs...)
 			cmd.Stdout = os.Stdout

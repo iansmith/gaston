@@ -368,6 +368,19 @@ func buildGroups() []sourceGroup {
 			},
 		},
 		{
+			// <complex.h>: the functions, with their float and long double forms.
+			name: "libm-complex",
+			dir:  "libm/complex",
+			includes: []string{
+				"libm/complex",
+				"libm/common",
+				"libm/include",
+				"picolibc/libc/include",
+			},
+			// Upstream's <sys/cdefs.h> defines it; the curated one does not.
+			defines: []string{"__RCSID(s)=struct __hack"},
+		},
+		{
 			// The long double error helpers that math_config.h refers to.
 			name: "libm-ld",
 			dir:  "libm/ld",

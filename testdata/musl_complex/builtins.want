@@ -1,0 +1,32 @@
+__builtin_cabs(a)                    3ff752e50db3a3a2
+__builtin_cabsf(af)                  3ff752e500000000
+__builtin_carg(a)                    bff07c6c6947a6a8
+__builtin_cargf(af)                  bff07c6c60000000
+__builtin_creal(a)                   3fe8000000000000
+__builtin_cimag(a)                   bff4000000000000
+__builtin_conj(a)                    3fe8000000000000 3ff4000000000000
+__builtin_cacos(a)                   3ff1e15cced3f1ad 3ff21e48c8df1875
+__builtin_cacosh(a)                  3ff21e48c8df1875 bff1e15cced3f1ad
+__builtin_casin(a)                   3fdd027a15c0edab bff21e48c8df1875
+__builtin_casinh(a)                  3ff081eb4b421590 bfed2cf5c7c70f0c
+__builtin_catan(a)                   3ff1b6e192ebbe44 bfe193ea7aad030b
+__builtin_catanh(a)                  3fd0bc49861276d9 bfefe5fdcebfcb88
+__builtin_ccos(a)                    3ff61b9a123b0d17 3ff1788bbbdb89e7
+__builtin_ccosh(a)                   3fda20a5893ccf48 bfe8f8c1f8fca83e
+__builtin_cexp(a)                    3fe55c777da89753 c000126ed49cf6c7
+__builtin_clog(a)                    3fd81ee60afb501a bff07c6c6947a6a8
+__builtin_cproj(a)                   3fe8000000000000 bff4000000000000
+__builtin_csin(a)                    3ff498770cd39c9a bff2c0f29932c3a4
+__builtin_csinh(a)                   3fd0984972145f5f bff3a87cacbb996f
+__builtin_csqrt(a)                   3ff0cf78272ed4f6 bfe3092a773ccfbd
+__builtin_ctan(a)                    3fc495597ab9e42e bfef362d105db47f
+__builtin_ctanh(a)                   3ff5f6335b1af42b bfd8b0e181d8d5bb
+__builtin_cpow(a, b)                 bfe36914bd5420e8 3fcec292719118a4
+__builtin_cacosf(af)                 3f8f0ae7 3f90f246
+__builtin_cexpf(af)                  3f2ae3bd c0009377
+__builtin_clogf(af)                  3ec0f72f bf83e363
+__builtin_csqrtf(af)                 3f867bc1 bf184954
+__builtin_cpowf(af, af)              3df0a728 beb16f5d
+__builtin_cprojf(af)                 3f400000 bfa00000
+__builtin_cexp(__builtin_clog(b))    c004000000000000 3fdffffffffffff7
+__builtin_csqrt(__builtin_conj(b)) * __builtin_cabs(b) 3fd9ac24a75c8ec4 c01034433c3ea179

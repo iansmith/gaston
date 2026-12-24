@@ -23,6 +23,10 @@ var oldCPrograms = []string{
 	"knr_main",
 	"noproto_call",
 	"implicit_int",
+	"implicit_func",
+	"return_form",
+	"old_init",
+	"endif_label",
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -400,4 +404,98 @@ func TestImplicitInt(t *testing.T) {
 		{"int g(void) { static f(); return f(); }", "EEEEE", "invalid storage class for function 'f'"},
 		{"void g(void) { register i; int *p = &i; }", "EEEEE", "address of register variable 'i'"},
 	})
+}
+
+// TestReturnForms: "return;" in a function that returns a value, which C99
+// removed, and "return e;" in one that returns void, which no standard has:
+// gcc 13 compiles both, with a warning.
+func TestReturnForms(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{`int f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`int f(int x) { if (x) return; return 1; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`f() { return; }`, "ww.E.", "return type defaults to 'int'"},
+		{`static f(x) { if (x) return; return 1; }`, "ww.E.", "type defaults to 'int' in declaration of 'f'"},
+		{`main() { return; }`, "ww.E.", "return type defaults to 'int'"},
+		{`char *f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`double f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`struct s { int a; } f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`void f(void) { return 1; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(int x) { return x + 1; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(void) { return (void)0; }`, "...EE", "ISO C forbids 'return' with expression, in function returning void"},
+		{`void g(void); void f(void) { return g(); }`, "...EE", "ISO C forbids 'return' with expression, in function returning void"},
+		{`void f(void) { return "a"; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`struct s { int a; } v; void f(void) { return v; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(void) { return; }`, ".....", ""},
+		{`int f(void) { }`, ".....", ""},
+		{`int g(void); int f(void) { return (void)g(); }`, "EEEEE", "in function 'f': return value: void cannot be converted to a scalar"},
+		{`void g(void); int f(void) { return g(); }`, "EEEEE", "in function 'f': return value: void cannot be converted to a scalar"},
+		{`void f(x) { return x; }`, "wwwEE", "type of 'x' defaults to 'int'"},
+		{`int f(int x) { switch (x) { case 1: return; default: return 2; } }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`void f(void) { return 1, 2; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(int *p) { return *p = 1; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`void f(void) { return (void)1, (void)2; }`, "...EE", "ISO C forbids 'return' with expression, in function returning void"},
+		{`typedef void V; V f(void) { return 1; }`, "wwwEE", "'return' with a value, in function returning void"},
+		{`typedef int I; I f(void) { return; }`, "ww.E.", "'return' with no value, in function returning non-void"},
+		{`void f(void) { for (;;) return; }`, ".....", ""},
+		{`int f(int x) { return x; }`, ".....", ""},
+	})
+}
+
+// TestOldDesignators: "member: value" and "[index] value", the designated
+// initializers of GNU C before C99. gcc 13 takes them without a word, and
+// rejects them with -pedantic-errors.
+func TestOldDesignators(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{`struct s { int a, b; } v = { a: 1, b: 2 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { b: 2 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a; struct { int x, y; } in; } v = { in: { y: 3 } };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`union u { double d; int i[2]; } v = { d: -0.25 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`int a[3] = { [1] 5 };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`int a[4] = { [1 ... 2] 5 };`, "...EE", "obsolete use of designated initializer without '='"}, // with GNU C's range
+		{`int a[3] = { [0] 1, [2] 3 };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`struct s { int a[3]; int c[3]; } v = { c: {1, 2, 3} };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { .a 1 };`, "EEEEE", "expected '=' before the initializer"},
+		{`struct s { int a[2]; } v = { .a[0] 1 };`, "EEEEE", "expected '=' before the initializer"},
+		{`int a[2][2] = { [0][1] 5 };`, "EEEEE", "expected '=' before the initializer"},
+		{`int a[2][2] = { [0] {1, 2} };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`struct s { int a, b; }; int f(void) { struct s v = { a: 1, b: 2 }; return v.a; }`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; }; int f(void) { return ((struct s){ b: 0, a: 4 }).a; }`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { a: 1, .b = 2 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { c: 1 };`, "EEEEE", "struct has no field 'c'"},
+		{`struct s { int a, b; } v = { a : };`, "EEEEE", "syntax error"},
+		{`typedef int T; struct s { int T; } v = { T: 1 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`struct s { int a, b; } v = { a: 1, 2 };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`int a[3] = { [1] 5, 6 };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`char *n[] = { [1] "one", [0] "zero" };`, "...EE", "obsolete use of designated initializer without '='"},
+		{`struct s { int a; } v[2] = { [1] { a: 2 } };`, "...EE", "obsolete use of designated initializer with ':'"},
+		{`int f(int n) { int a[] = { [2] n }; return a[2]; }`, "...EE", "obsolete use of designated initializer without '='"},
+		{`int a[2] = { [5] 1 };`, "EEEEE", "array index 5 out of bounds (size 2)"},
+		{`struct s { int a, b; } v = { a = 1 };`, "EEEEE", "undefined variable 'a'"},
+	})
+}
+
+// TestEndifLabels: tokens after #else and #endif, with which old programs
+// name the condition. gcc 13 ignores them with a warning in every mode, and
+// rejects them with -pedantic-errors, unless the group around is skipped.
+func TestEndifLabels(t *testing.T) {
+	const msg = "extra tokens at end of #endif directive"
+	checkOldC(t, []oldCCase{
+		{"#ifdef A\n#endif A\nint x;", "wwwEE", msg},
+		{"#ifndef A\n#define A\n#endif /* A */ A\nint x;", "wwwEE", msg},
+		{"#if 1\n#endif !A\nint x;", "wwwEE", msg},
+		{"#if 1\n#endif \"a\"\nint x;", "wwwEE", msg},
+		{"#ifdef A\n#else A\n#endif\nint x;", "wwwEE", "extra tokens at end of #else directive"},
+		{"#if 0\nint y;\n#else not 0\nint x;\n#endif", "wwwEE", "extra tokens at end of #else directive"},
+		{"#if 0\n#else\n#ifdef A\n#else A\n#endif A\n#endif\nint x;", "wwwEE", "extra tokens at end of #else directive"},
+		// nothing but comments, or a group that is skipped
+		{"#ifdef A\n#else /* A */\n#endif /* A */ /* B */\nint x;", ".....", ""},
+		{"#if 0\n#ifdef A\n#else A\n#endif A\n#endif\nint x;", ".....", ""},
+		{"#if 1\n#else\n#if 1\n#else B\n#endif B\n#endif\nint x;", ".....", ""},
+	})
+	// The tokens are ignored: the groups are chosen as without them.
+	got, diags := ppFiles(t, map[string]string{"a.c": "#define A 1\n#ifdef A junk\na\n#else junk\nb\n#endif junk\n#undef A junk\nA\n"})
+	want := "a.c:4: warning: extra tokens at end of #else directive\na.c:6: warning: extra tokens at end of #endif directive\n"
+	if got != "a A" || diags != want {
+		t.Errorf("got %q and\n%swant \"a A\" and\n%s", got, diags, want)
+	}
 }

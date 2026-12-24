@@ -457,6 +457,11 @@ init_entry
 	/* C99 designation: any mix of ".member" and "[index]", e.g. ".u.s[1] = x" */
 	| designator_list '=' initializer
 		{ $$ = designatedEntry($1, $3) }
+	/* The forms that GNU C had before C99: "[index] x" and "member: x" (oldc.go) */
+	| designator_list initializer
+		{ $$ = designatedEntry(yylex.(*lexer).oldIndex($1), $2) }
+	| member_name ':' initializer
+		{ $$ = designatedEntry(yylex.(*lexer).oldMember($<pos>1, $1), $3) }
 	;
 
 designator_list
@@ -667,7 +672,7 @@ primary_expr
 	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<ival>1, $<kind>1, $<flag>1) }
 	| CHAR_LIT            { $$ = &Node{Pos: $<pos>1, Kind: KindCharLit, Val: $1, Type: TypeInt} }
 	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)); $$.Pos = $<pos>1 }
-	| '(' comma_expr ')'  { $$ = $2 }
+	| '(' comma_expr ')'  { $$ = $2; $$.Parens = $$.Kind == KindVar }
 	/* ── Statement expressions (GCC extension) ── */
 	| '(' '{' block_item_list '}' ')'
 		{ yylex.(*lexer).endBlock(); $$ = &Node{Pos: $<pos>1, Kind: KindStmtExpr, Children: $3} }

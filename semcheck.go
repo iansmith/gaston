@@ -12,6 +12,7 @@ type FuncSig struct {
 	ReturnType      TypeKind
 	ReturnPointee   *CType // non-nil when ReturnType == TypePtr
 	ReturnStructTag string // non-empty when ReturnType == TypeStruct: the struct type name
+	ReturnAlt       bool   // the result is the other type of that representation: see CType.Alt
 	Params          []TypeKind
 	ParamPointees   []*CType  // per-param pointee CType (nil for non-pointer params); len == len(Params)
 	ParamStructTags []string  // per-param struct tag ("" for non-struct params)
@@ -38,6 +39,7 @@ type symTable struct {
 	located     int                   // the number of messages in it that have a position
 	pos         srcPos                // of what is being checked
 	noAddrs     bool                  // evalConst treats addresses as not constant (checkCond)
+	implicit    implicitFuncs         // the functions that calls declared, see implicitfn.go
 }
 
 type symEntry struct {
@@ -185,7 +187,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	hasInit := len(n.Children) > 0
 	ct := typeOf(n)
 	defined := hasInit && !n.IsExtern
-	if st.funcs[n.Name] != nil && st.funcs[n.Name].typ != nil {
+	if st.funcs[n.Name] != nil && st.funcs[n.Name].typ != nil || st.implicitlyDeclared(n.Name) {
 		return fmt.Errorf("'%s' redeclared as a different kind of symbol", n.Name)
 	}
 	if existing, ok := st.globals[n.Name]; ok {
@@ -257,6 +259,9 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 		return fmt.Errorf("'%s' redeclared as a different kind of symbol", sig.Name)
 	}
 	st.declareAtomicName(sig)
+	if err := st.declaring(sig, st.errs); err != nil {
+		return err
+	}
 	if existing, ok := st.funcs[sig.Name]; ok {
 		if existing.Predeclared && !strings.HasPrefix(sig.Name, builtinPrefix) {
 			st.funcs[sig.Name] = sig
@@ -310,8 +315,8 @@ func (st *symTable) lookup(name string) *symEntry {
 	return st.globals[name]
 }
 
-// permissive accepts calls of undeclared functions, which C99 removed, as calls
-// of "extern int f()". Set by -fpermissive, after the gcc option.
+// permissive makes warnings of some errors: see unlessLoose in compat.go. Set
+// by -fpermissive, after the gcc option.
 var permissive bool
 
 // noStdInc is -nostdinc. A program compiled so has a library of its own: none of
@@ -400,6 +405,9 @@ func semCheck(prog *Node, requireMain bool) error {
 
 func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer st.leave(st.enter(n.Pos, errs), errs)
+	if st.standsForCall(n) {
+		return
+	}
 	if n.IsExtern {
 		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto, typ: n.Fn}
 		for _, p := range n.Children {
@@ -451,6 +459,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	body := n.Children[len(n.Children)-1]
 	st.currentFunc = n
 	defer func() { st.currentFunc = nil }()
+	defer st.endBlock(len(st.implicit.open))
 	checkCompound(body, st, n, errs)
 	checkJumps(body, st, errs)
 }
@@ -512,7 +521,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 						child.Init = planInit(child, init, false, st, errs)
 						e.ct = typeOf(child)
 					default:
-						child.Children[0] = scalarInit(init, errs)
+						child.Children[0] = scalarInit(init, st, errs)
 						checkExpr(child.Children[0], st, errs)
 						st.convertComplex(&child.Children[0], typeOf(child), "initialization", errs)
 						st.checkConversion(typeOf(child), child.Children[0], "initialization", errs)
@@ -537,6 +546,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			checkExpr(n.Children[0], st, errs)
 		}
 	case KindCompound:
+		defer st.endBlock(len(st.implicit.open))
 		checkCompound(n, st, fn, errs)
 	case KindSelection:
 		checkCond(n.Children[0], st, errs)
@@ -596,13 +606,10 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	case KindReturn:
 		if fn.Type == TypeVoid && len(n.Children) > 0 {
 			// Allow "return void_expr;" (GCC extension: return from void func with void call).
-			retType := checkExpr(n.Children[0], st, errs)
-			if retType != TypeVoid {
-				*errs = append(*errs, fmt.Sprintf("void function '%s' cannot return a value", fn.Name))
-			}
+			st.valueFromVoid(checkExpr(n.Children[0], st, errs), errs)
 		} else {
 			if fn.Type != TypeVoid && len(n.Children) == 0 {
-				*errs = append(*errs, fmt.Sprintf("non-void function '%s' missing return value", fn.Name))
+				st.removedInC99(errs, "'return' with no value, in function returning non-void")
 			}
 			if len(n.Children) > 0 {
 				checkExpr(n.Children[0], st, errs)
@@ -1141,6 +1148,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeVoid
 		}
 		fn := st.currentFunc
+		defer st.endBlock(len(st.implicit.open))
 		// Check the body in order, noting the type of the last expression.
 		last := leafCType(TypeVoid)
 		for _, child := range n.Children {
@@ -1183,15 +1191,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		sig := st.funcs[n.Name]
 		if sig == nil {
-			if permissive || warnOpts.lenient("implicit-function-declaration") {
-				st.warn(fmt.Sprintf("implicit declaration of function '%s'", n.Name))
-			} else {
-				*errs = append(*errs, fmt.Sprintf("implicit declaration of function '%s'", n.Name))
-				n.Type = TypeInt
-				return TypeInt
-			}
-			sig = &FuncSig{Name: n.Name, ReturnType: TypeInt, IsExtern: true, IsVariadic: true, NoProto: true}
-			st.funcs[n.Name] = sig
+			sig = st.implicitFunc(n, errs)
 		}
 		for _, arg := range n.Children {
 			checkExpr(arg, st, errs)
@@ -1263,6 +1263,19 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 
 // checkWritable reports a store, described by what, into the read-only lvalue n.
 func (st *symTable) checkWritable(n *Node, what string, errs *[]string) {
+	// A part of a complex object has no qualifiers of its own; the object's
+	// decide. gcc 13 only warns here, "assignment of read-only location
+	// '__real__ z'", and stores; a store into a const object is an error in
+	// gaston wherever it is seen, "*&__real__ z = 1" included, which gcc
+	// folds; through a pointer that &__real__ z was stored in, nobody sees it.
+	part := n
+	for part.Kind == KindDeref && part.Children[0].Kind == KindAddrOf {
+		part = part.Children[0].Children[0]
+	}
+	if z := complexPartOf(part); z != nil && isLvalueForm(part) && z.ReadOnly {
+		*errs = append(*errs, what+" of read-only location")
+		return
+	}
 	if !isLvalueForm(n) || !n.ReadOnly && !st.hasConstMember(typeOf(n)) {
 		return
 	}

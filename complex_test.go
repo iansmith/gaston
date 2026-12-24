@@ -12,18 +12,21 @@ import (
 // complexTests are the programs of testdata/complex. gcc wrote <name>.want from
 // the same source (mkwant.sh), and the test repeats that where it can.
 var complexTests = []string{
-	"types",    // spellings, sizes, layout, the types of expressions
-	"ops",      // parts, conversions, operators and assignments
-	"static",   // initializers of static objects
-	"arith",    // + - * / == over zeros, infinities and NaNs in each part
-	"nanorder", // the order of the operands of a real and a complex one
-	"header",   // <complex.h> of the default runtime: I, CMPLX and no functions
+	"types",     // spellings, sizes, layout, the types of expressions
+	"ops",       // parts, conversions, operators and assignments
+	"static",    // initializers of static objects
+	"arith",     // + - * / == over zeros, infinities and NaNs in each part
+	"nanorder",  // the order of the operands of a real and a complex one
+	"header",    // <complex.h> of the default runtime: I, CMPLX
+	"partquals", // parts without the object's qualifiers; excess initializers; addresses of parts
 
 	// Integer parts (GNU C): see complexint.go.
 	"int",       // spellings, sizes, the types of expressions, conversions, operators
 	"intarith",  // + - * / == over values that wrap, in each of the thirteen part types
 	"intdiv",    // the divisors that gcc knows to have no real part
 	"intstatic", // initializers of static objects
+	"intatomic", // _Atomic ones: compound assignments
+	"deadarm",   // a conditional expression with a constant condition compiles one arm
 }
 
 func TestComplex(t *testing.T) {
