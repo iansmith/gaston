@@ -367,13 +367,13 @@ enum_specifier
 /* "enum [[a]] e {": the type's, like the attributes that follow. */
 enum_head
 	: ENUM type_attributes '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{spec: &structSpec{typ: &CType{}, attrs: $2}} }
+		{ yylex.(*lexer).enumNext = enumValue{typ: TypeInt}; $$ = enumHead{spec: &structSpec{typ: &CType{}, attrs: $2}} }
 	| ENUM type_attributes ID '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{spec: &structSpec{typ: &CType{Enum: $3}, attrs: $2}} }
+		{ yylex.(*lexer).enumNext = enumValue{typ: TypeInt}; $$ = enumHead{spec: &structSpec{typ: &CType{Enum: $3}, attrs: $2}} }
 	| ENUM STD_ATTR type_attributes '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead("", $3, yylex.(*lexer).stdEnum($2, true)) }
+		{ yylex.(*lexer).enumNext = enumValue{typ: TypeInt}; $$ = stdEnumHead("", $3, yylex.(*lexer).stdEnum($2, true)) }
 	| ENUM STD_ATTR type_attributes ID '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead($4, $3, yylex.(*lexer).stdTagDefined($4, yylex.(*lexer).stdEnum($2, true))) }
+		{ yylex.(*lexer).enumNext = enumValue{typ: TypeInt}; $$ = stdEnumHead($4, $3, yylex.(*lexer).stdTagDefined($4, yylex.(*lexer).stdEnum($2, true))) }
 	;
 
 declarator
@@ -949,11 +949,11 @@ enum_list
 	;
 
 enumerator
-	: ID                    { $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal) }
-	| ID '=' const_int_expr { $$ = yylex.(*lexer).enumerator($1, $3) }
+	: ID                    { $$ = yylex.(*lexer).enumerator($1, nil) }
+	| ID '=' ternary_expression { $$ = yylex.(*lexer).enumerator($1, $3) }
 	| ID STD_ATTR
-		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal) }
-	| ID STD_ATTR '=' const_int_expr
+		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, nil) }
+	| ID STD_ATTR '=' ternary_expression
 		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, $4) }
 	;
 

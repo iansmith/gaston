@@ -1529,9 +1529,9 @@ state 108
 
 state 109
 	enumerator:  ID.    (340)
-	enumerator:  ID.'=' const_int_expr 
+	enumerator:  ID.'=' ternary_expression 
 	enumerator:  ID.STD_ATTR 
-	enumerator:  ID.STD_ATTR '=' const_int_expr 
+	enumerator:  ID.STD_ATTR '=' ternary_expression 
 
 	STD_ATTR  shift 207
 	'='  shift 206
@@ -2933,7 +2933,7 @@ state 205
 	enumerator  goto 318
 
 state 206
-	enumerator:  ID '='.const_int_expr 
+	enumerator:  ID '='.ternary_expression 
 
 	NUM  shift 142
 	CHAR_LIT  shift 145
@@ -2961,7 +2961,6 @@ state 206
 	'!'  shift 133
 	.  error
 
-	const_int_expr  goto 319
 	postfix_expr  goto 125
 	primary_expr  goto 139
 	unary_expr  goto 123
@@ -2976,11 +2975,11 @@ state 206
 	bitor_expression  goto 114
 	logical_and_expression  goto 113
 	logical_or_expression  goto 112
-	ternary_expression  goto 111
+	ternary_expression  goto 319
 
 state 207
 	enumerator:  ID STD_ATTR.    (342)
-	enumerator:  ID STD_ATTR.'=' const_int_expr 
+	enumerator:  ID STD_ATTR.'=' ternary_expression 
 
 	'='  shift 320
 	.  reduce 342 (src line 954)
@@ -5250,13 +5249,13 @@ state 318
 
 
 state 319
-	enumerator:  ID '=' const_int_expr.    (341)
+	enumerator:  ID '=' ternary_expression.    (341)
 
 	.  reduce 341 (src line 953)
 
 
 state 320
-	enumerator:  ID STD_ATTR '='.const_int_expr 
+	enumerator:  ID STD_ATTR '='.ternary_expression 
 
 	NUM  shift 142
 	CHAR_LIT  shift 145
@@ -5284,7 +5283,6 @@ state 320
 	'!'  shift 133
 	.  error
 
-	const_int_expr  goto 435
 	postfix_expr  goto 125
 	primary_expr  goto 139
 	unary_expr  goto 123
@@ -5299,7 +5297,7 @@ state 320
 	bitor_expression  goto 114
 	logical_and_expression  goto 113
 	logical_or_expression  goto 112
-	ternary_expression  goto 111
+	ternary_expression  goto 435
 
 state 321
 	logical_and_expression:  logical_and_expression.ANDAND bitor_expression 
@@ -6941,7 +6939,7 @@ state 434
 
 
 state 435
-	enumerator:  ID STD_ATTR '=' const_int_expr.    (343)
+	enumerator:  ID STD_ATTR '=' ternary_expression.    (343)
 
 	.  reduce 343 (src line 956)
 
@@ -10247,11 +10245,11 @@ state 623
 345 grammar rules, 624/16000 states
 0 shift/reduce, 0 reduce/reduce conflicts reported
 207 working sets used
-memory: parser 2496/240000
+memory: parser 2471/240000
 423 extra closures
 4096 shift entries, 8 exceptions
-411 goto entries
+409 goto entries
 1619 entries saved by goto default
-Optimizer space used: output 3544/240000
-3544 table entries, 1500 zero
+Optimizer space used: output 3562/240000
+3562 table entries, 1520 zero
 maximum spread: 114, maximum offset: 615

@@ -498,7 +498,9 @@ func TestInt128ConstantLimits(t *testing.T) {
 	for _, tt := range []struct{ stmt, want string }{
 		{"ip = (__int128)1 << 64;", "assignment of non-pointer to pointer type"},
 		{"enum { E = (__int128)1 << 70 };", "not an integer constant expression: its value does not fit in 64 bits"},
-		{"enum { E = (unsigned __int128)1 << 63, F = -((__int128)1 << 63) };", ""},
+		{"enum { E = (unsigned __int128)1 << 63 };", ""},
+		{"enum { F = -((__int128)1 << 63) };", ""},
+		{"enum { E = (unsigned __int128)1 << 63, F = -((__int128)1 << 63) };", "the values of the enumeration need a 128-bit type"},
 	} {
 		got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n")
 		if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
