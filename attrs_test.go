@@ -3,6 +3,7 @@ package main
 import (
 	"debug/elf"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -383,11 +384,11 @@ func TestFunctionAttrIgnored(t *testing.T) {
 		t.Errorf("%d errors, attributes of v %+v, asm labels %v", l.errors, l.symAttrs["v"], prog.AsmLabels)
 	}
 
-	// What is still an error: gcc accepts the first two (a static variable
-	// in a function gets the label, "x19" is a register) and rejects the last
-	// ("constructor priorities must be integers from 0 to 65535 inclusive").
+	// What is still an error: gcc accepts the first ("x19" is a register, and
+	// the variable is that register: known difference, gaston has no register
+	// variables) and rejects the other ("constructor priorities must be
+	// integers from 0 to 65535 inclusive").
 	for _, tt := range []struct{ src, want string }{
-		{"int f(void) { static int x __asm__(\"foo\") = 1; return x; }", "asm label on 'x', which is not a global symbol, is not supported"},
 		{"int f(void) { register int x __asm__(\"x19\") = 1; return x; }", "register variable bound with __asm__ is not supported"},
 		{"void f(void) __attribute__((constructor(65536)));", "bad argument of attribute 'constructor'"},
 	} {
@@ -427,6 +428,105 @@ func TestIgnoredAttributeOptions(t *testing.T) {
 		if checkGcc() {
 			if gcc := runIn(t, dir, "gcc", args...); (gcc.status != 0) != tt.fails || strings.Contains(gcc.stderr, "warning:") != tt.warning {
 				t.Errorf("%s %q: gcc: status %d, want failure %v, warning %v\n%s", tt.file, tt.opts, gcc.status, tt.fails, tt.warning, gcc.stderr)
+			}
+		}
+	}
+}
+
+// localObjects lists the variables with internal linkage that the object obj
+// defines, each with its section.
+func localObjects(t *testing.T, obj string) []string {
+	t.Helper()
+	f, err := elf.Open(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	syms, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, s := range syms {
+		typ := elf.ST_TYPE(s.Info)
+		if elf.ST_BIND(s.Info) != elf.STB_LOCAL || typ != elf.STT_OBJECT && typ != elf.STT_TLS || int(s.Section) >= len(f.Sections) ||
+			strings.HasPrefix(s.Name, "$") { // a mapping symbol
+			continue
+		}
+		out = append(out, s.Name+" "+f.Sections[s.Section].Name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// TestStaticLocalAsmLabel: an asm label on a static variable of a function
+// names its symbol, which is a local one in the section of the variable, as
+// in gcc's object. Two definitions of one symbol are an error: gcc leaves that
+// to the assembler ("symbol `sx' is already defined"). A label on a typedef
+// names nothing.
+func TestStaticLocalAsmLabel(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"int f(void) { static int x __asm__(\"sx\"); return ++x; }", "sx .bss"},
+		{"int f(void) { static int x __asm__(\"sx\") = 3; return ++x; }\nextern int sx;\nint g(void) { return sx; }", "sx .data"},
+		{"int f(void) { static int x __asm__(\"sx\"); { static int x __asm__(\"sy\") = 3; x++; } return ++x; }", "sx .bss, sy .data"},
+		{"int f(void) { static int x __asm__(\"sx\"), y __asm__(\"sy\"); return ++x + ++y; }", "sx .bss, sy .bss"},
+		{"int f(void) { static const char s[] __asm__(\"str\") = \"abc\"; return s[0]; }", "str .rodata"},
+		{"int f(void) { static __thread int t __asm__(\"tls\") = 1; return ++t; }", "tls .tdata"},
+		{"int f(void) { static int x __asm__(\"sx\"); return ++x; }\nint g(void) { static int x __asm__(\"sy\"); return ++x; }", "sx .bss, sy .bss"},
+		{"static inline int f(void) { static int x __asm__(\"sx\"); return ++x; }\nint g(void) { return f(); }", "sx .bss"},
+		{"typedef int T __asm__(\"t\");\nstatic T v __asm__(\"tv\");\nint f(void) { typedef T U __asm__(\"\"); static U w __asm__(\"tw\") = 1; return v + w; }", "tv .bss, tw .data"},
+		// one symbol defined twice
+		{"int f(void) { static int x __asm__(\"sx\"); return ++x; }\nint g(void) { static int y __asm__(\"sx\"); return ++y; }", "test.c:2: asm label: 'sx' is defined twice"},
+		{"int f(void) { static int x __asm__(\"sx\"); return ++x; }\nint sx;", "test.c:1: asm label: 'sx' is defined twice"},
+		{"int f(void) { static int x __asm__(\"f\"); return ++x; }", "test.c:1: asm label: 'f' is defined twice"},
+		{"int x __asm__(\"f\") = 1;\nint f(void) { return x; }", "test.c:2: asm label: 'f' is defined twice"},
+		{"int g(void) __asm__(\"v\");\nint v = 1;\nint g(void) { return v; }", "test.c:3: asm label: 'v' is defined twice"},
+		{"int f(void) { static int x __asm__(\"\"); return ++x; }", "test.c:1: asm label of 'x' is empty"},
+	} {
+		isError := strings.HasPrefix(tt.want, "test.c:")
+		dir := t.TempDir()
+		srcFile, obj := filepath.Join(dir, "test.c"), filepath.Join(dir, "test.o")
+		if err := os.WriteFile(srcFile, []byte(tt.src+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		stderr, err := quietly(t, func() (err error) {
+			defer func() { // the code generator reports with a panic
+				r := recover()
+				if late, ok := r.(layoutError); ok {
+					err = late
+				} else if r != nil {
+					panic(r)
+				}
+			}()
+			return compileObjPath(srcFile, obj, nil)
+		})
+		switch {
+		case isError:
+			// the file is test.c in a directory of its own
+			if said := fmt.Sprint(stderr, err); err == nil || !strings.Contains(said, "/"+tt.want) {
+				t.Errorf("%s\n\tgot error %q, want %q", tt.src, said, tt.want)
+			}
+		case err != nil:
+			t.Errorf("%s: %v\n%s", tt.src, err, stderr)
+		default:
+			if got := strings.Join(localObjects(t, obj), ", "); got != tt.want {
+				t.Errorf("%s\n\tgot  %s\n\twant %s", tt.src, got, tt.want)
+			}
+		}
+		if !checkGcc() {
+			continue
+		}
+		ref := filepath.Join(dir, "gcc.o")
+		out, err := exec.Command("gcc", "-w", "-O0", "-c", "-o", ref, srcFile).CombinedOutput()
+		switch {
+		case isError && err == nil:
+			t.Errorf("%s\n\tgcc accepts it", tt.src)
+		case isError:
+		case err != nil:
+			t.Errorf("%s\n\tgcc: %v\n%s", tt.src, err, out)
+		default:
+			if got := strings.Join(localObjects(t, ref), ", "); got != tt.want {
+				t.Errorf("%s\n\tgcc  %s\n\twant %s", tt.src, got, tt.want)
 			}
 		}
 	}

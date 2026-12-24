@@ -623,9 +623,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
 		l.declareName(d.Name, nameTypedef, false)
-		if d.label != nil {
-			l.Error(fmt.Sprintf("asm label on typedef '%s'", d.Name))
-		}
+		// An asm label (d.label) names nothing here: gcc takes it without a word.
 		if d.Init != nil {
 			l.Error(fmt.Sprintf("typedef '%s' is initialized", d.Name))
 		}
