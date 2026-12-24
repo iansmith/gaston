@@ -111,6 +111,14 @@ func checkNotBitField(n *Node, op string, errs *[]string) {
 	}
 }
 
+// namedObject returns the operand that n is as gcc reads it: "*&x" is x.
+func namedObject(n *Node) *Node {
+	for n.Kind == KindDeref && n.Children[0].Kind == KindAddrOf {
+		n = n.Children[0].Children[0]
+	}
+	return n
+}
+
 // objectAlign returns GNU C's __alignof__ of the expression n, whose type has
 // the alignment natural. For a variable or a member it is the alignment of
 // that object, as its declaration has it (_Alignas, the aligned and packed
