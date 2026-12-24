@@ -513,6 +513,8 @@ label
 	: ID ':'              { $$ = &Node{Pos: $<pos>1, Kind: KindLabel, Name: $1} }
 	| CASE ternary_expression ':'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindCase, Children: []*Node{$2}} }
+	| CASE ternary_expression ELLIPSIS ternary_expression ':'
+		{ yylex.(*lexer).gnuC($<pos>1, rangeCase); $$ = &Node{Pos: $<pos>1, Kind: KindCase, Val: caseRange, Children: []*Node{$2, $4}} }
 	| DEFAULT ':'         { $$ = &Node{Pos: $<pos>1, Kind: KindCase, Val: -1} }
 	;
 

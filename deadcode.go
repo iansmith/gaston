@@ -268,9 +268,9 @@ func (st *symTable) decideSwitch(sw *Node) {
 		switch {
 		case c.Val == -1:
 			deflt = c
-		case c.Children[0].Kind != KindNum:
+		case c.Children[0].Kind != KindNum || c.Val == caseRange && c.Children[1].Kind != KindNum:
 			return // a case that checkCases refused
-		case c.Children[0].Val == want:
+		case caseSelects(c, want, isUnsignedType(ctlType.kind)):
 			selected = c
 		}
 	}
