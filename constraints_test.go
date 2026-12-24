@@ -689,3 +689,22 @@ func TestArrayStatic(t *testing.T) {
 		{always, "int a[static 3];", true},
 	})
 }
+
+// TestArrayStar: "[*]" stands in a declaration that is not a definition only
+// (C11 6.7.6.2p4); a prototype inside the definition's parameters is one.
+func TestArrayStar(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void g(int a[*]); void h(int n, int a[n][*]); int k(int a[*]), m(int b);", true},
+		{ok, "void g(int a[*]); void g(int a[]) { }", true},
+		{ok, "void g(void (*h)(int a[*])) { }", true},
+		{ok, "int (*g(int a))(int b[*]) { return 0; }", true},
+		{ok, "void g(int a[sizeof(int (*)(int b[*]))]) { }", true},
+		{ok, "void g(void) { void h(int a[*]); int k = sizeof(int (*)(int a[*])); (void)k; }", true},
+		{always, "void g(int a[*]) { }", true},
+		{always, "void g(int a[3][*]) { }", true},
+		{always, "void g(int (*a)[*]) { }", true},
+		{always, "void g(int n, int a[*]) { }", true},
+		{always, "void g(a) int a[*]; { }", true},
+		{always, "int (*g(int a[*]))(int b) { return 0; }", true},
+	})
+}

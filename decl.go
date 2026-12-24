@@ -466,6 +466,9 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				}
 			}
 			decays := i == 0 && ctx == inParam
+			if protos := l.scope.protos; dv.star && ctx == inParam && len(protos) > 0 {
+				protos[len(protos)-1].star = true // no function definition has it: see beginBody
+			}
 			if (dv.inside || dv.star && ctx != inParam) && !decays {
 				l.Error("'static', a qualifier or '*' in an array bound outside a parameter")
 			}
