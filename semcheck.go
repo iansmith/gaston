@@ -65,6 +65,7 @@ type symTable struct {
 	extension   int                     // what is being checked is inside this many __extension__
 	objSizes    []objSizeCall           // the calls of __builtin_object_size, see objsize.go
 	symAttrs    map[string]*SymbolAttrs // the program's, by symbol name
+	alignedFuncs map[string][]*Node     // declarations of functions, by name: see alignHere
 }
 
 type symEntry struct {
@@ -517,6 +518,9 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer st.leave(st.enter(n.Pos, errs), errs)
 	if st.standsForCall(n) {
 		return
+	}
+	if n.Align > 0 {
+		st.noteAligned(n)
 	}
 	if n.IsExtern {
 		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto, typ: n.Fn,
@@ -1320,6 +1324,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindSizeof:
 		resolveTypeof(n, st, errs)
+		if n.Kind == KindNum {
+			return n.Type // of a function type
+		}
 		var ct *CType
 		if len(n.Children) > 0 {
 			child := n.Children[0]
@@ -1369,6 +1376,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindAlignof:
 		fromTypeof := n.TypeofExpr != nil
 		resolveTypeof(n, st, errs)
+		if n.Kind == KindNum {
+			return n.Type // of a function type
+		}
 		var ct *CType
 		var object *Node
 		if len(n.Children) > 0 {
@@ -1394,7 +1404,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 					f = f.Children[0] // "*f" is the function f again
 				}
 				if isFuncName(f, st) {
-					align = funcAlignOf(st.symAttrs, f.Name)
+					align = st.alignHere(f.Name)
 				}
 				*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Pos: n.Pos}
 				return n.Type
@@ -1646,6 +1656,14 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 			st.errorAt(n, errs, "compound literal has function type")
 		case KindCast:
 			st.errorAt(n, errs, "cast specifies a function type")
+		case KindSizeof, KindAlignof:
+			op, size := "sizeof", 1
+			if n.Kind == KindAlignof {
+				op, size = "_Alignof", funcAlign
+			}
+			st.report(errs, ifPedantic, "invalid application of '%s' to a function type", op)
+			*n = Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong, Pos: n.Pos}
+			return
 		}
 	}
 	t := typeOf(expr)
