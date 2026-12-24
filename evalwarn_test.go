@@ -12,18 +12,19 @@ import (
 // lines have gcc's warnings or none, so that the places where gcc is silent
 // are tested with those where it is not, and a class that the options act on.
 
+// classOutcome is what a compiler does with a program that has one warning
+// of a class, under some options: silent, printed or an error (s, p, e).
+type classOutcome struct {
+	opts string
+	want byte
+}
+
 // checkWarningClass compiles src, which has one warning of the class that is
 // on by default and whose text is given, with the options that act on a
-// class. The outcomes are gcc 13's: silent, printed or an error (s, p, e).
-// GASTON_CHECK_GCC=1 asks gcc again.
+// class. The outcomes are gcc 13's. GASTON_CHECK_GCC=1 asks gcc again.
 func checkWarningClass(t *testing.T, class, text, src string) {
 	t.Helper()
-	bin := driverBin(t)
-	dir := tree(t, map[string]string{"a.c": src})
-	for _, tt := range []struct {
-		opts string
-		want byte
-	}{
+	checkClassOutcomes(t, class, text, src, []classOutcome{
 		{"", 'p'}, {"-Wall -Wextra -pedantic", 'p'}, {"-pedantic-errors", 'p'},
 		{"-w", 's'}, {"-w -Werror", 's'}, {"-Werror -w", 's'},
 		{"-Werror", 'e'}, {"-Wall -Werror", 'e'}, {"-Werror -Wno-error", 'p'},
@@ -34,7 +35,34 @@ func checkWarningClass(t *testing.T, class, text, src string) {
 		{"-Wno-error=" + class + " -Werror", 'p'}, {"-Werror -Wno-error=" + class, 'p'},
 		{"-Werror=" + class + " -Wno-error=" + class, 'p'}, {"-Wno-error=" + class + " -Werror=" + class, 'e'},
 		{"-Wno-error=" + class, 'p'},
-	} {
+	})
+}
+
+// checkWallWarningClass is checkWarningClass for a class that is off by
+// default and that -Wall turns on, and no other group of warnings.
+func checkWallWarningClass(t *testing.T, class, text, src string) {
+	t.Helper()
+	checkClassOutcomes(t, class, text, src, []classOutcome{
+		{"", 's'}, {"-Wextra", 's'}, {"-pedantic", 's'}, {"-pedantic-errors", 's'}, {"-Werror", 's'},
+		{"-Wall", 'p'}, {"-Wall -Wextra -pedantic", 'p'}, {"-W" + class, 'p'},
+		{"-Wall -w", 's'}, {"-w -W" + class, 's'},
+		{"-Wall -Wno-" + class, 's'}, {"-Wno-" + class + " -Wall", 's'},
+		{"-W" + class + " -Wno-" + class, 's'}, {"-Wno-" + class + " -W" + class, 'p'},
+		{"-Wall -Werror", 'e'}, {"-Werror -Wall", 'e'}, {"-W" + class + " -Werror", 'e'},
+		{"-Wall -Werror -Wno-error", 'p'}, {"-Wall -Werror -Wno-" + class, 's'},
+		{"-Werror=" + class, 'e'}, {"-Wall -Werror=" + class, 'e'}, {"-Werror=" + class + " -w", 's'},
+		{"-Werror=" + class + " -Wno-" + class, 's'}, {"-Wno-" + class + " -Werror=" + class, 'e'},
+		{"-Wno-error=" + class, 's'}, {"-Wall -Wno-error=" + class, 'p'},
+		{"-Wall -Werror -Wno-error=" + class, 'p'}, {"-Wall -Wno-error=" + class + " -Werror", 'p'},
+		{"-Werror=" + class + " -Wno-error=" + class, 'p'}, {"-Wno-error=" + class + " -Werror=" + class, 'e'},
+	})
+}
+
+func checkClassOutcomes(t *testing.T, class, text, src string, rows []classOutcome) {
+	t.Helper()
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": src})
+	for _, tt := range rows {
 		args := append(strings.Fields(tt.opts), "-c", "-o", os.DevNull, "a.c")
 		outcome := func(cc string) (byte, string) {
 			got := runIn(t, dir, cc, args...)
@@ -415,6 +443,43 @@ func TestParseTimeWarnings(t *testing.T) {
 	} {
 		if _, warnings := compileWarnings(t, src); strings.Count(warnings, "warning:") != 1 {
 			t.Errorf("%s: warnings %q, want one", src, warnings)
+		}
+	}
+}
+
+// TestEnumIntMismatchWarning: -Wenum-int-mismatch, which -Wall has. An
+// enumerated type is compatible with one integer type, which gcc chooses by
+// the values of the enumerators (C11 6.7.2.2p4), so that a declaration with
+// the one and a declaration with the other of the same object or function
+// are no constraint violation; gcc 13 warns because another implementation
+// may choose differently. testdata/warn_enum_int.c has the cases, with the
+// places where gcc says nothing.
+func TestEnumIntMismatchWarning(t *testing.T) {
+	checkGccWarnings(t, "warn_enum_int", "-Wall")
+	checkWallWarningClass(t, "enum-int-mismatch",
+		"conflicting types for 'x' due to enum/integer mismatch; have 'unsigned int'",
+		"enum e { A };\nextern enum e x;\nextern unsigned x;\n")
+	// Nothing for the declarations of a system header, and the warning where
+	// the later declaration is the user's.
+	dir := tree(t, map[string]string{
+		"sys/s.h": "enum e { A };\nextern enum e x, y;\nextern unsigned x;\n",
+		"a.c":     "#include <s.h>\nextern unsigned y;\n",
+	})
+	want := "a.c:2: conflicting types for 'y' due to enum/integer mismatch; have 'unsigned int'"
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, compiler := range compilers {
+		got := runIn(t, dir, compiler, "-Wall", "-isystem", "sys", "-c", "-o", os.DevNull, "a.c")
+		var warns []string
+		for _, name := range []string{"a.c", "s.h", "sys/s.h"} {
+			for _, w := range warningLines(got.stderr, name) {
+				warns = append(warns, name+":"+w)
+			}
+		}
+		if got.status != 0 || strings.Join(warns, "\n") != want {
+			t.Errorf("%s: status %d, warnings %q, want %q\n%s", compiler, got.status, warns, want, got.stderr)
 		}
 	}
 }

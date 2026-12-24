@@ -62,6 +62,7 @@ var warningClasses = []struct{ text, class string }{
 	{"of pointer to non-pointer type", "int-conversion"},
 	{"pointer/integer type mismatch", "int-conversion"},
 	{"differ in signedness", "pointer-sign"},
+	{"due to enum/integer mismatch", "enum-int-mismatch"},
 	// Adding a qualifier, which ISO C forbids too; losing one is below.
 	{"pointer to an array with other qualifiers", "pedantic"},
 	{"qualifier from pointer target type", "discarded-qualifiers"},
@@ -175,10 +176,11 @@ func (w *warningOptions) parse(opt string) error {
 // they concern the warnings that gaston has. -Wextra adds one, which is its
 // own. Every other class is on.
 var offByDefault = map[string][]string{
-	"pointer-sign":  {"all", "pedantic"},
-	"pointer-arith": {"pedantic"},
-	"pedantic":      nil,
-	"extra":         {"pedantic"},
+	"pointer-sign":      {"all", "pedantic"},
+	"enum-int-mismatch": {"all"},
+	"pointer-arith":     {"pedantic"},
+	"pedantic":          nil,
+	"extra":             {"pedantic"},
 }
 
 // enabled reports whether the options ask for the warnings of class. What
