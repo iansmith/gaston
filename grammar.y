@@ -272,7 +272,7 @@ specifier
 
 /* Those that the underlying type of an enum may have. */
 base_specifier
-	: CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
+	: CONST               { $$ = yylex.(*lexer).qualifier($<pos>1, $<sval>1, qualifiers($1)) }
 	| type_attribute      { $$ = attrSpecifier($1) }
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
@@ -370,7 +370,7 @@ enum_specifier
 	| ENUM STD_ATTR type_attributes ID
 		{ $$ = yylex.(*lexer).stdTagOnly(yylex.(*lexer).enumRef($4), yylex.(*lexer).stdEnum($2, false)) }
 	| enum_head enum_list '}'      { $$ = yylex.(*lexer).enumSpec($1.spec, $2); $$.attrs.add($1.attrs) }
-	| enum_head enum_list ',' '}'  { $$ = yylex.(*lexer).enumSpec($1.spec, $2); $$.attrs.add($1.attrs) }
+	| enum_head enum_list ',' '}'  { yylex.(*lexer).gnuC($<pos>3, enumComma); $$ = yylex.(*lexer).enumSpec($1.spec, $2); $$.attrs.add($1.attrs) }
 	;
 
 /* "enum [[a]] e {": the type's, like the attributes that follow. */
@@ -444,21 +444,22 @@ pointer
 	;
 
 qualifiers_opt
-	: qualifiers_opt CONST              { $$ = $1 | $2 }
+	: qualifiers_opt CONST
+		{ $$ = int(yylex.(*lexer).addQualifier($<pos>2, $<sval>2, qualifiers($1), qualifiers($2))) }
 	| /* empty */                  { $$ = 0 }
 	;
 
 array_suffix
 	: '[' ']'                                { $$ = derivation{kind: TypeIntArray} }
-	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, star: true} }
-	| '[' array_qualifiers ']'               { $$ = yylex.(*lexer).qualifiedArray($2, nil) }
+	| '[' '*' ']'                            { yylex.(*lexer).gnuC($<pos>1, starC90); $$ = derivation{kind: TypeIntArray, star: true} }
+	| '[' array_qualifiers ']'               { $$ = yylex.(*lexer).qualifiedArray($<pos>1, $2, nil) }
+	| '[' array_qualifiers '*' ']'           { $$ = yylex.(*lexer).qualifiedStar($<pos>1, $2) }
 	| '[' expression ']'                     { $$ = derivation{kind: TypeIntArray, bound: $2} }
-	| '[' array_qualifiers expression ']'    { $$ = yylex.(*lexer).qualifiedArray($2, $3) }
-	| '[' array_qualifiers '*' ']'           { $$ = yylex.(*lexer).qualifiedStar($2) }
+	| '[' array_qualifiers expression ']'    { $$ = yylex.(*lexer).qualifiedArray($<pos>1, $2, $3) }
 	;
 
 array_qualifiers
-	: array_qualifiers array_qualifier       { $$ = yylex.(*lexer).arrayQualifiers($1, $2) }
+	: array_qualifiers array_qualifier       { $$ = yylex.(*lexer).arrayQualifiers($<pos>2, $<sval>2, $1, $2) }
 	| array_qualifier                        { $$ = $1 }
 	;
 
@@ -570,7 +571,7 @@ init_entry
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "", Children: []*Node{$1}} }
 	/* C99 designation: any mix of ".member" and "[index]", e.g. ".u.s[1] = x" */
 	| designator_list '=' initializer
-		{ $$ = designatedEntry($1, $3) }
+		{ yylex.(*lexer).gnuC($1[0].Pos, designatorC90); $$ = designatedEntry($1, $3) }
 	/* The forms that GNU C had before C99: "[index] x" and "member: x" (oldc.go) */
 	| designator_list initializer
 		{ $$ = designatedEntry(yylex.(*lexer).oldIndex($1), $2) }

@@ -54,6 +54,15 @@ const (
 	complexC90                          // _Complex, before C99
 	complexInteger                      // _Complex int
 	plainComplex                        // _Complex for _Complex double
+	flexibleC90                         // int a[]; as the last member
+	arrayWordsC90                       // int a[static const 2] in a parameter
+	starC90                             // int a[*] in a parameter
+	enumComma                           // a comma behind the last enumerator
+	unnamedMember                       // struct { ... }; as a member
+	typedefAgain                        // a typedef name declared twice for one type
+	duplicateWord                       // const const
+	duplicateQual                       // const T, with T const
+	designatorC90                       // .a = and [1] = in an initializer
 	fixedBase                           // enum e : short, before C2X
 	onlyEllipsis                        // int f(...), before C2X
 	literalStorage                      // (static int){1}, before C2X
@@ -123,6 +132,15 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	complexC90:         {says: "ISO C90 does not support complex types", until: c99},
 	complexInteger:     {says: "ISO C does not support complex integer types"},
 	plainComplex:       {says: "ISO C does not support plain 'complex' meaning 'double complex'"},
+	flexibleC90:        {says: "ISO C90 does not support flexible array members", until: c99},
+	arrayWordsC90:      {says: "ISO C90 does not support 'static' or type qualifiers in parameter array declarators", until: c99},
+	starC90:            {says: "ISO C90 does not support '[*]' array declarators", until: c99},
+	enumComma:          {says: "comma at end of enumerator list", until: c99},
+	unnamedMember:      {says: "ISO C%s doesn't support unnamed structs/unions", until: c11},
+	typedefAgain:       {says: "redefinition of typedef '%s'", until: c11},
+	duplicateWord:      {says: "duplicate '%s' declaration specifier", until: c99},
+	duplicateQual:      {says: "duplicate '%s'", until: c99},
+	designatorC90:      {says: "ISO C90 forbids specifying subobject to initialize", until: c99},
 }
 
 // gnuWords are the words that are a form by themselves.
@@ -223,10 +241,10 @@ func (l *lexer) gnuC(pos srcPos, form gnuSyntax, args ...any) {
 
 // gnuWord is called with every word of the source that is no macro, before
 // the lexer knows what the word is. It notes in lval the spelling of an
-// alignment operator that is ISO C's, for alignofExpr.
+// alignment operator that is ISO C's, for alignofExpr, and of a qualifier.
 func (l *lexer) gnuWord(word string, lval *yySymType) {
 	lval.sval = ""
-	if isoAlignof[word] {
+	if isoAlignof[word] || qualifierWords[word] != 0 {
 		lval.sval = word
 	}
 	switch form, ok := gnuWords[word]; {
@@ -252,6 +270,43 @@ func (l *lexer) complexSpecifier(ds *DeclSpec, ct *CType) {
 		l.gnuC(l.complexAt, plainComplex)
 	case !isFPType(complexPart(ct.Tag).Kind):
 		l.gnuC(l.complexAt, complexInteger)
+	}
+}
+
+// typedefDeclaredAt is called with every typedef name; again: this scope has it
+// for the same type already. GCC says nothing if either declaration is a
+// system header's.
+func (l *lexer) typedefDeclaredAt(name string, pos srcPos, again bool) {
+	if was := l.typedefAt[name]; again && !inSystemHeader(was.file, was.line) {
+		l.gnuC(pos, typedefAgain, name)
+	}
+	if l.typedefAt == nil {
+		l.typedefAt = make(map[string]srcPos)
+	}
+	l.typedefAt[name] = pos
+}
+
+// qualifier is the specifier that the qualifier word at pos, which means q, is.
+func (l *lexer) qualifier(pos srcPos, word string, q qualifiers) specifier {
+	return func(ds *DeclSpec) { ds.quals = l.addQualifier(pos, word, ds.quals, q) }
+}
+
+// addQualifier returns the qualifiers list, of a declaration, a pointer or an
+// array parameter, with the word at pos added.
+func (l *lexer) addQualifier(pos srcPos, word string, list, q qualifiers) qualifiers {
+	if list&q != 0 {
+		l.gnuC(pos, duplicateWord, word)
+	}
+	return list | q
+}
+
+// duplicateQuals is called with every declarator: the qualifiers that its
+// specifiers name and the type among them has as well.
+func (l *lexer) duplicateQuals(ds *DeclSpec, d *Declarator) {
+	for i, name := range qualifierNames {
+		if ds.named != nil && ds.quals&elemQuals(ds.named)&(1<<i) != 0 {
+			l.gnuC(d.pos, duplicateQual, name)
+		}
 	}
 }
 

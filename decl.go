@@ -111,10 +111,6 @@ func keywordSpecifier(tok int) specifier {
 	}
 }
 
-func qualifierSpecifier(q qualifiers) specifier {
-	return func(ds *DeclSpec) { ds.quals |= q }
-}
-
 func typeSpecifier(ct *CType) specifier {
 	return func(ds *DeclSpec) { ds.named = ct; ds.nNamed++ }
 }
@@ -464,6 +460,7 @@ func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CTyp
 		ds.sizes = nil
 		defer func() { sizes = append(before, sizes...) }()
 	}
+	l.duplicateQuals(ds, d)
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 	if attrs.packed && !attrs.ofEnum && (ctx == inVariable || ctx == inParam || ctx == inTypedef) {
@@ -848,6 +845,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		case old.Align > 0 && ct.Align == 0:
 			ct = old
 		}
+		l.typedefDeclaredAt(d.Name, d.pos, old != nil && sameType(old, ct))
 		l.typedefDeclared(d.Name, ct)
 		l.registerTypedef(d.Name, ct)
 		l.frame.typedefs = append(l.frame.typedefs, d.Name)
@@ -1122,32 +1120,48 @@ func (l *lexer) emptyDecl(ds *DeclSpec) {
 }
 
 // arrayStatic marks "static" among what stands between the brackets of an
-// array parameter before its size (C11 6.7.6.3p7); the other bits there are
-// qualifiers.
-const arrayStatic = 1 << 16
+// array parameter before its size (C11 6.7.6.3p7), arrayStaticLast that it is
+// behind qualifiers; the other bits there are qualifiers.
+const (
+	arrayStatic     = 1 << 16
+	arrayStaticLast = 1 << 17
+	arrayQuals      = arrayStatic - 1
+)
 
-// arrayQualifiers adds q to the list of such words.
-func (l *lexer) arrayQualifiers(list, q int) int {
-	if list&q&arrayStatic != 0 {
+// arrayQualifiers adds q, written as word at pos, to the list of such words.
+// Qualifiers may stand on one side of "static" only.
+func (l *lexer) arrayQualifiers(pos srcPos, word string, list, q int) int {
+	switch {
+	case list&q&arrayStatic != 0:
 		l.Error("'static' twice in an array declarator")
+	case list&arrayStaticLast != 0:
+		l.Error(fmt.Sprintf("expected expression before '%s'", word))
+	case q == arrayStatic:
+		return list | arrayStatic | arrayStaticLast
 	}
-	return list | q
+	return list&^arrayQuals | int(l.addQualifier(pos, word, qualifiers(list&arrayQuals), qualifiers(q&arrayQuals))) | q
 }
 
 // qualifiedArray is the array derivation with words before the bound, which
 // is nil if there is none: "static" says that the argument has at least so
 // many elements, and needs the number.
-func (l *lexer) qualifiedArray(words int, bound *Node) derivation {
+func (l *lexer) qualifiedArray(pos srcPos, words int, bound *Node) derivation {
+	l.gnuC(pos, arrayWordsC90)
 	if words&arrayStatic != 0 && bound == nil {
 		l.Error("'static' in an array declarator without the size of the array")
 	}
-	return derivation{kind: TypeIntArray, bound: bound, inside: true, quals: qualifiers(words &^ arrayStatic)}
+	return derivation{kind: TypeIntArray, bound: bound, inside: true, quals: qualifiers(words & arrayQuals)}
 }
 
 // qualifiedStar is the array derivation "[const *]": qualifiers, but not
 // "static", may stand before the star.
-func (l *lexer) qualifiedStar(words int) derivation {
-	dv := l.qualifiedArray(words, nil)
+func (l *lexer) qualifiedStar(pos srcPos, words int) derivation {
+	if words&arrayStatic != 0 {
+		l.Error("'static' may not be used with an unspecified variable length array size")
+		words &^= arrayStatic
+	}
+	dv := l.qualifiedArray(pos, words, nil)
+	l.gnuC(pos, starC90)
 	dv.star = true
 	return dv
 }
@@ -1169,6 +1183,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 			l.emptyMember()
 			return nil
 		}
+		l.gnuC(srcPos{}, unnamedMember, cStd.year())
 		decls = []*Declarator{{}} // its members belong to the enclosing type
 	}
 	var out []*Node
@@ -1185,6 +1200,9 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 			for _, size := range sizes {
 				l.addPending(size)
 			}
+		}
+		if ct.Kind == TypeIntArray && ct.Len < 0 {
+			l.gnuC(d.pos, flexibleC90)
 		}
 		attrs := ds.attrs
 		attrs.add(d.attrs)

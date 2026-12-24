@@ -35,6 +35,7 @@ type lexer struct {
 	inline            inlineState       // the functions declared inline, see inlinefn.go
 	pragmas           symbolPragmas     // #pragma weak and redefine_extname, see pragmasym.go
 	usedFuncNames     []string          // the funcNames it uses
+	typedefAt         map[string]srcPos // where each typedef name was declared last
 	complexAt         srcPos            // the last _Complex, for complexSpecifier
 	fileFuncs         map[string]*Node  // the funcNames used outside of functions, see fileFuncName
 	enums             map[string]*CType // enum tag -> type
