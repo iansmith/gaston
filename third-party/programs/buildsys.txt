@@ -1352,3 +1352,6 @@ tar check:autotest-241 SKIP
 tar check:autotest-242 SKIP
 tar check:autotest-243 SKIP
 tar check:autotest-244 SKIP
+ncurses configure PASS
+ncurses make PASS
+ncurses run PASS

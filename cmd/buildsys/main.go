@@ -123,6 +123,15 @@ var packages = []pkg{
 	gnu("gzip", "gzip-1.13"),
 	gnu("xz", "xz-5.4.7", "--disable-shared"),
 	gnu("tar", "tar-1.35"),
+	{name: "ncurses", dir: "ncurses-6.4", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--without-shared", "--without-debug",
+			"--without-cxx", "--without-cxx-binding", "--without-ada", "--without-manpages"}},
+		// The programs of test/ are built too. They are interactive.
+		{name: "make", argv: []string{"make", "{j}"}},
+		// What runs without a terminal: compile an entry and read it back.
+		{name: "run", argv: []string{"sh", "-c", "progs/tic -o db -e vt100 misc/terminfo.src && " +
+			"TERMINFO=db progs/tput -T vt100 cols"}, wants: "80\n"},
+	}},
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
