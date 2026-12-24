@@ -41,6 +41,7 @@ type symTable struct {
 	pos         srcPos                  // of what is being checked
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
+	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
 	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
 	extension   int                     // what is being checked is inside this many __extension__
@@ -895,9 +896,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		e := st.lookup(n.Name)
 		if e == nil {
 			// Not a variable — check if it's a function name used as a value (func ptr assignment).
-			if sig, ok := st.funcs[n.Name]; ok {
+			if fn := st.functionNamed(n, errs); fn != nil {
 				n.Type = TypeFuncPtr
-				n.Pointee = &CType{Kind: TypeFuncPtr, IsFuncType: true, Fn: sig.funcType()}
+				n.Pointee = &CType{Kind: TypeFuncPtr, IsFuncType: true, Fn: fn}
 				return TypeFuncPtr
 			}
 			*errs = append(*errs, fmt.Sprintf("undefined variable '%s'", n.Name))
@@ -1147,6 +1148,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child))
 			} else {
 				st.keepsArray = true
+				st.unconverted = child
 				checkExpr(child, st, errs)
 				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
@@ -1180,6 +1182,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			child := n.Children[0]
 			object = child
 			st.keepsArray = true
+			st.unconverted = child
 			checkExpr(child, st, errs)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
@@ -1369,6 +1372,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	if !n.AutoType {
 		st.lvalueOnly = expr
 		st.keepsArray = true
+		st.unconverted = expr
 	}
 	checkExpr(expr, st, errs)
 	if n.AutoType {
