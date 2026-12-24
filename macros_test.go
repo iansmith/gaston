@@ -324,3 +324,20 @@ func TestMathOptionMacros(t *testing.T) {
 		t.Errorf("only %d cases", cases)
 	}
 }
+
+// A known difference that stays (third-party/programs/README.md): no -O level
+// says the code is optimized. Code under #ifdef __OPTIMIZE__ relies on calls
+// being removed that gaston keeps, so defining it would break the link.
+func TestNoOptimizeMacros(t *testing.T) {
+	bin := driverBin(t)
+	dir := t.TempDir()
+	for _, level := range []string{"-O", "-O1", "-O2", "-O3", "-Os", "-Oz", "-Og", "-Ofast"} {
+		got := runIn(t, dir, bin, level, "-E", "-dM", "-")
+		m := macroTable(got.stdout)
+		_, optimize := m["__OPTIMIZE__"]
+		_, size := m["__OPTIMIZE_SIZE__"]
+		if _, noInline := m["__NO_INLINE__"]; got.status != 0 || optimize || size || !noInline {
+			t.Errorf("%s: __OPTIMIZE__ %v, __OPTIMIZE_SIZE__ %v, __NO_INLINE__ %v, status %d", level, optimize, size, noInline, got.status)
+		}
+	}
+}
