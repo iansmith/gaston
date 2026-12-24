@@ -418,6 +418,7 @@ type StructDef struct {
 	Align    int  // alignment in bytes
 	IsUnion  bool // true when this is a union (all fields at offset 0)
 	IsPacked bool // true when declared with __attribute__((packed)): no alignment padding
+	Variable bool // a member has a variably modified type, and so has the struct
 }
 
 // SizeBytes returns the total byte size of the struct, including tail padding.

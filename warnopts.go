@@ -48,6 +48,7 @@ var warningClasses = []struct{ text, class string }{
 	{"'return' with no value", "return-type"},
 	{"'return' with a value", "return-type"},
 	{"ISO C forbids 'return' with expression", "pedantic"},
+	{"cannot have a variably modified type", "pedantic"},
 	{"obsolete use of designated initializer", "pedantic"},
 	{"empty declaration of 'enum' type", "pedantic"},
 	{"promoted argument", "pedantic"},

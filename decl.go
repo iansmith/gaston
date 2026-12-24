@@ -743,7 +743,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 
-	if ct.IsFuncType && !ds.IsTypedef && ds.BaseType.Kind != TypeTypeof && variablyModified(ct.Fn.Ret) {
+	if ct.IsFuncType && !ds.IsTypedef && ds.BaseType.Kind != TypeTypeof && variablyModified(ct.Fn.Ret, l.sym.structDefs) {
 		// With typeof(&a) before it gcc takes it.
 		l.Error(fmt.Sprintf("function '%s' has a variably modified type", d.Name))
 	}
@@ -766,7 +766,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 			l.Error(fmt.Sprintf("conflicting types for typedef '%s'", d.Name))
 		case !sameType(old, ct):
 			l.Error(fmt.Sprintf("redefinition of typedef '%s' with different type", d.Name))
-		case variablyModified(ct):
+		case variablyModified(ct, l.sym.structDefs):
 			l.Error(fmt.Sprintf("redefinition of typedef '%s' with variably modified type", d.Name))
 		case old.Align > 0 && ct.Align == 0:
 			ct = old
@@ -814,7 +814,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		switch {
 		case ds.IsExtern && len(sizes) > 0 || ds.IsStatic && ct.SizeVar != "":
 			l.Error(fmt.Sprintf("size of static array '%s' is not constant", d.Name))
-		case ds.IsExtern && variablyModified(ct): // from typeof
+		case ds.IsExtern && variablyModified(ct, l.sym.structDefs): // from typeof
 			l.Error(fmt.Sprintf("object '%s' with variably modified type must have no linkage", d.Name))
 		case ct.SizeVar != "" && emptyInit(n):
 			n.Children, n.Zeroed = nil, true
@@ -1111,8 +1111,14 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		attrs.add(d.attrs)
 		n := ctNode(KindVarDecl, ct, d.Name)
 		n.Pos = d.pos
+		// gcc has the type of "&a" for a variable length array a pass for one
+		// that is not variably modified.
+		ofAddress := n.TypeofExpr != nil && n.TypeofExpr.Kind == KindAddrOf
 		if n.TypeofExpr != nil {
 			ct = l.memberTypeof(n)
+		}
+		if variablyModified(ct, l.sym.structDefs) && !(len(d.derivs) == 0 && ofAddress) {
+			l.pedantic("a member of a structure or union cannot have a variably modified type")
 		}
 		n.IsPacked, n.Align = attrs.packed && !unnamed, attrs.align
 		if d.width != nil {
@@ -1197,7 +1203,7 @@ func (l *lexer) memberTypeof(n *Node) *CType {
 	switch ct := typeOf(n); {
 	case n.Kind == KindFunDecl:
 		l.Error(fmt.Sprintf("member '%s' declared as a function", n.Name))
-	case variablyModified(ct):
+	case isVLA(ct):
 		l.Error(fmt.Sprintf("member '%s' has a variably modified type", n.Name))
 	case len(errs) == 0:
 		return ct

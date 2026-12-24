@@ -105,3 +105,25 @@ func TestSizeofPointerToVariableArray(t *testing.T) {
 	})
 	checkGccProgram(t, "testdata/vla_sizeof.want", "testdata/vla_sizeof.c")
 }
+
+// TestVariablyModifiedMember: a member may point to a variable length array,
+// also where typeof says so, which gaston refused; -pedantic reports it (C11
+// 6.7.2.1p9). A struct with such a member is variably modified itself.
+func TestVariablyModifiedMember(t *testing.T) {
+	const member = "struct xs { int (*p)[i]; };"
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "struct { int (*p)[i]; } xa; (void)xa;", false},
+		{ifPedantic, "int (*xp)[i]; struct { __typeof__(xp) p; } xa; (void)xa;", false},
+		{ifPedantic, "int xa[i]; union { __typeof__(xa) *p; int k; } xb; (void)xb;", false},
+		{ifPedantic, "struct { int (*(*p)(void))[i]; } xa; (void)xa;", false},
+		{ok, "int xa[i]; struct { __typeof__(&xa) p; } xb; (void)xb;", false},
+		{ok, "int xa[i]; struct { __typeof__(xa[0]) p; } xb; (void)xb;", false},
+		{ok, "struct { int (*p)(int (*)[i]); } xa; (void)xa;", false},
+		{always, member + " struct xs xf(void);", false},
+		{always, member + " extern struct xs *xa;", false},
+		{always, member + " goto xl; struct xs xa; (void)xa; xl:;", false},
+		{always, member + " goto xl; struct xs *xa; (void)xa; xl:;", false},
+		{always, "goto xl; int (*(*xa)(void))[i]; (void)xa; xl:;", false},
+	})
+	checkGccProgram(t, "testdata/vla_member.want", "testdata/vla_member.c")
+}
