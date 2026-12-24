@@ -268,6 +268,7 @@ var keywords = map[string]int{
 	"_Alignas":         ALIGNAS,
 	"alignas":          ALIGNAS,
 	"typeof":           TYPEOF,
+	"typeof_unqual":    TYPEOF, // C2X
 	"__typeof":         TYPEOF,
 	"__typeof__":       TYPEOF,
 	"__auto_type":      AUTO_TYPE,
@@ -595,6 +596,7 @@ scan:
 			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])
 			l.operandMark(tok, lval)
+			lval.flag = word == "typeof_unqual"
 			return tok
 		}
 		lval.sval = word

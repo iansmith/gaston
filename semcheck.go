@@ -1524,6 +1524,9 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		}
 	}
 	t := typeOf(expr)
+	if expr.Unqual {
+		t = typeofUnqual(t)
+	}
 	elem := typeOf(n)
 	for elem.Kind == TypeIntArray && elem.Pointee != nil {
 		elem = elem.Pointee

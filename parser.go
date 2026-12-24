@@ -1661,13 +1661,13 @@ yydefault:
 //line grammar.y:268
 		{
 			yylex.(*lexer).notEvaluated(yyDollar[1].ival)
-			yyVAL.spec = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: yyDollar[3].node})
+			yyVAL.spec = typeofOperand(yyDollar[3].node, yyDollar[1].flag)
 		}
 	case 60:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:270
 		{
-			yyVAL.spec = typeSpecifier(yylex.(*lexer).fixedType(yyDollar[3].tname).CT)
+			yyVAL.spec = typeofName(yylex.(*lexer).fixedType(yyDollar[3].tname).CT, yyDollar[1].flag)
 		}
 	case 61:
 		yyDollar = yyS[yypt-1 : yypt+1]

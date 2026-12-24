@@ -88,6 +88,15 @@ var c23Forms = []struct{ src, want string }{
 	{"#if 1'0 != 10\n#error\n#endif\nint i;", "..EE"},
 	{"#if 1''0\n#endif\nint i;", "EEEE"},
 	{"#define S(x) #x\nconst char *p = S(1'0);", "..EE"},
+	{"#define IS(e, T) _Static_assert(_Generic(&(typeof_unqual(e)){0}, T *: 1, default: 0))\n" +
+		"const volatile int ci = 1; const int *const cp = 0; _Atomic int at; const struct s { const int m; } cs = {1}; typedef const int CI;\n" +
+		"IS(ci, int); IS(cp, const int *); IS(at, int); IS(cs, struct s); IS(cs.m, int); IS(CI, int); IS(const _Atomic long, long); IS(int *const, int *);", "..EE"},
+	// The elements of an array keep their qualifiers in gcc 13.
+	{"const int a[3]; _Static_assert(_Generic((typeof_unqual(a) *)0, const int (*)[3]: 1, int (*)[3]: 0));", "..EE"},
+	{"int f(void); _Static_assert(_Generic((typeof_unqual(f) *)0, int (*)(void): 1));", "..EE"},
+	{"const int k = 3; int f(void) { typeof_unqual(k) m = k; return ++m; }", "..EE"},
+	{"const int k = 3; int f(void) { typeof(k) m = k; return ++m; }", "EEEE"},
+	{"int typeof_unqual;", "EE.."},
 }
 
 func TestC23Forms(t *testing.T) {
