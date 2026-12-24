@@ -861,3 +861,10 @@ func TestStringTooLongRun(t *testing.T) {
 	checkGccProgram(t, "testdata/init_string_long.want", "testdata/init_string_long.c")
 	checkGccWarnings(t, "init_string_long")
 }
+
+// TestCompoundLiteralBound: an array whose initializer is a compound literal
+// has its elements, which may be none; testdata/array_no_elements.c has the
+// other ways to an array without elements too.
+func TestCompoundLiteralBound(t *testing.T) {
+	checkGccProgram(t, "testdata/array_no_elements.want", "testdata/array_no_elements.c")
+}

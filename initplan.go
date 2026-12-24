@@ -197,15 +197,16 @@ func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]stri
 		}
 	case t.isAggregate():
 		c := &initCursor{list: []*Node{{Kind: KindInitEntry, Children: []*Node{init}}}}
-		if !p.whole(t, 0, init, c) && len(*errs) == nerr {
+		taken := p.whole(t, 0, init, c)
+		if !taken && len(*errs) == nerr {
 			what := "struct"
 			if t.kind == TypeIntArray {
 				what = "array"
 			}
 			p.errorf("%s '%s' cannot have a scalar initializer", what, decl.Name)
 		}
-		if t.count < 0 && len(p.leaves) > 0 {
-			t.count = p.end // characters of a string
+		if t.count < 0 && taken {
+			t.count = p.end // characters of a string, or a compound literal, which may have no elements
 			if size := p.sizeOf(initTypeOf(t.ct.Pointee)); size > 1 {
 				t.count = (p.end + size - 1) / size
 			}
