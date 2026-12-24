@@ -36,6 +36,7 @@ var stdAttrColumns = []struct {
 	{"gnu_inline", "gnu_inline", false},
 	{"returns_twice", "returns_twice", false},
 	{"no_instrument_function", "no_instrument_function", false},
+	{"copy", "copy(cv)", false},
 	{"unused", "unused", false},
 	{"vector_size", "vector_size(16)", false},
 	{"[[deprecated]]", "deprecated", true},
@@ -47,7 +48,7 @@ var stdAttrColumns = []struct {
 }
 
 // stdAttrPrelude is what the sources of TestStdAttributes begin with.
-const stdAttrPrelude = "void cl(int *p);\nint target = 3; void undef(void); void use(void *);\n"
+const stdAttrPrelude = "void cl(int *p); extern int cv __attribute__((aligned(64)));\nint target = 3; void undef(void); void use(void *);\n"
 
 // stdAttrPositions are the places of TestStdAttributes: where the attribute
 // stands is marked @. What the attribute changes there shows in the object
