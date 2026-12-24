@@ -20,6 +20,7 @@ type lexScope struct {
 	tags      map[string]string // struct and union tags declared here -> unique tag
 	tagKinds  map[string]*tag   // all tags declared here: see tagkind.go
 	names     map[string]named  // ordinary identifiers declared here: see names.go
+	types     map[string]*CType // the typedef names among them, in a block, with their types
 	undo      []func()          // restores what declarations in this scope replaced
 }
 
