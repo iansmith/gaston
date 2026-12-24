@@ -51,6 +51,7 @@ inputs are in `workloads/`. The sources are never edited.
 | lz4 1.10.0 | the command line tool: levels, block modes, four threads, the legacy format; `frametest` and `fuzzer` with a fixed seed |
 | miniz 3.0.2 | its six examples: zlib streams in memory and from files, the low-level API, a ZIP archive, a PNG |
 | Oniguruma 6.9.9 | the eight test programs of its `make check` (UTF-8, EUC-JP, UTF-16, syntaxes, options, the POSIX API, regex sets, backward search) and its 15 samples; `config.h` is ours |
+| sbase 0.1 | 96 Unix utilities, one binary each (all but `getconf`), in a session of 139 steps: text tools (`sed`, `grep`, `sort`, `join`, `ed`, `tr`, ...), sums, `od`, `uuencode`, `tar`, `find`, `xargs`, and work on a directory tree |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:

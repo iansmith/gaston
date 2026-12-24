@@ -20,6 +20,7 @@ pcre2 PASS
 pigz PASS
 quickjs PASS
 quickjs-emscripten-stub PASS
+sbase PASS
 sqlite PASS
 sqlite-no-barrier PASS
 tcc PASS

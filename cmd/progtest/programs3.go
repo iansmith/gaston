@@ -182,5 +182,5 @@ func onig(name string, skip ...string) program {
 
 func programs3() []program {
 	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
-		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back")}
+		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase()}
 }
