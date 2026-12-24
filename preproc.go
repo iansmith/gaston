@@ -3279,8 +3279,9 @@ func ifBool(b bool) ifValue {
 
 // ifEval parses and evaluates one #if expression.
 type ifEval struct {
-	toks []ppTok
-	err  error // the first error; it makes the condition false
+	toks   []ppTok
+	err    error    // the first error; it makes the condition false
+	warned []string // warnings of its constants
 }
 
 // evalIf evaluates the condition of a #if or #elif.
@@ -3296,6 +3297,9 @@ func (p *preprocessor) evalIf(dir string, toks []ppTok, line int) bool {
 	}
 	e := &ifEval{toks: toks}
 	v := e.conditional(true)
+	for _, msg := range e.warned {
+		p.warnAt(line, "%s", msg)
+	}
 	if t := e.peek(); t.kind != ppEOF {
 		switch {
 		case t.is(")"):
@@ -3723,6 +3727,9 @@ func (e *ifEval) char(text string) ifValue {
 			v = uint32(c) // \\ \' \" \? and, with a warning in GCC, any other
 		}
 		chars = append(chars, v)
+	}
+	if msg := charConstantWarning(prefix != "", len(chars)); msg != "" {
+		e.warned = append(e.warned, msg)
 	}
 	last := chars[len(chars)-1]
 	switch {

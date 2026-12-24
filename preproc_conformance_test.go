@@ -364,7 +364,12 @@ func TestPPIfExpressions(t *testing.T) {
 	for _, expr := range trueExprs {
 		src := defs + "#if " + expr + "\nyes\n#else\nno\n#endif"
 		got, diags := ppFiles(t, map[string]string{"a.c": src})
-		if got != "yes" || diags != "" {
+		// gcc warns of a constant of several characters: TestMultiCharConstants.
+		wantDiags := ""
+		if expr == "'ab' == 24930" || expr == "'\\377aaa' < 0" {
+			wantDiags = "a.c:5: warning: multi-character character constant"
+		}
+		if got != "yes" || strings.TrimSpace(diags) != wantDiags {
 			t.Errorf("#if %s: got %q, want yes; diagnostics: %s", expr, got, diags)
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {

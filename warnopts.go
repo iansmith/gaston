@@ -39,6 +39,7 @@ var warningClasses = []struct{ text, class string }{
 	{"obsolete use of designated initializer", "pedantic"},
 	{"promoted argument", "pedantic"},
 	{"trigraph ??", "trigraphs"},
+	{"multi-character character constant", "multichar"},
 	{"deprecated GCC extension", "deprecated"},
 	{"are a deprecated extension", "deprecated"},
 	{"extra tokens at end of #else", "endif-labels"},

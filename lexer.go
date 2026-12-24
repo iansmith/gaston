@@ -480,29 +480,7 @@ scan:
 
 	// Character literals: 'x' or '\n' etc.
 	if c == '\'' {
-		l.pos++ // consume opening quote
-		if l.pos >= len(l.src) {
-			l.Error("unterminated character literal")
-			return 0
-		}
-		var val int
-		if l.src[l.pos] == '\\' {
-			l.pos++
-			var ok bool
-			if val, ok = l.scanEscape(); !ok {
-				return 0
-			}
-		} else {
-			val = int(l.src[l.pos])
-			l.pos++
-		}
-		if l.pos >= len(l.src) || l.src[l.pos] != '\'' {
-			l.Error("unterminated character literal")
-			return 0
-		}
-		l.pos++ // consume closing quote
-		lval.ival = val
-		return CHAR_LIT
+		return l.charConstant(lval)
 	}
 
 	if c == '"' {

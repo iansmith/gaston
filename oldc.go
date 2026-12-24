@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"unicode/utf8"
+)
 
 // oldc.go — what C90 allowed and C99 removed or made obsolescent, which GCC 13
 // still compiles in its default mode. The diagnostics, and whether each is a
@@ -376,4 +379,74 @@ func (p *preprocessor) endifLabel(f *ppFile, dir string, rest []ppTok, line int)
 		return
 	}
 	p.extraTokens(dir, true, line)
+}
+
+// ── character constants of more than one character ───────────────────────────
+
+// A constant like 'ab' was the way to write a tag of a few bytes; its value
+// is the implementation's. gcc's is an int with eight bits of each character,
+// the last one lowest, and of the last four if there are more, which it calls
+// too long. With an encoding prefix the value is the last character's, and
+// more than one is too long as well.
+
+// charConstantWarning returns gcc's warning of a character constant of n
+// characters, or "" if it has none.
+func charConstantWarning(prefixed bool, n int) string {
+	switch {
+	case n > 4 || prefixed && n > 1:
+		return "character constant too long for its type"
+	case n > 1:
+		return "multi-character character constant"
+	}
+	return ""
+}
+
+// charConstant reads a character constant, at its opening quote.
+func (l *lexer) charConstant(lval *yySymType) int {
+	prefixed := l.pos > 0 && isLetter(l.src[l.pos-1]) // L, u, U or u8, see lex
+	l.pos++
+	var chars []int
+	for {
+		if l.pos >= len(l.src) || l.src[l.pos] == '\n' {
+			l.Error("unterminated character literal")
+			return 0
+		}
+		c := l.src[l.pos]
+		if c == '\'' {
+			l.pos++
+			break
+		}
+		switch {
+		case c == '\\':
+			l.pos++
+			val, ok := l.scanEscape()
+			if !ok {
+				return 0
+			}
+			chars = append(chars, val)
+		case prefixed:
+			r, size := utf8.DecodeRuneInString(l.src[l.pos:])
+			chars = append(chars, int(r))
+			l.pos += size
+		default:
+			chars = append(chars, int(c))
+			l.pos++
+		}
+	}
+	if len(chars) == 0 {
+		l.Error("empty character constant")
+		return 0
+	}
+	if msg := charConstantWarning(prefixed, len(chars)); msg != "" {
+		l.warn(msg)
+	}
+	lval.ival = chars[len(chars)-1]
+	if !prefixed && len(chars) > 1 {
+		var v uint32
+		for _, c := range chars {
+			v = v<<8 | uint32(c)&0xff
+		}
+		lval.ival = int(int32(v))
+	}
+	return CHAR_LIT
 }

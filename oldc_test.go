@@ -34,6 +34,7 @@ var oldCPrograms = []string{
 	"ident",
 	"assertion",
 	"trigraph",
+	"multichar",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
@@ -515,4 +516,33 @@ func TestEndifLabels(t *testing.T) {
 	if got != "a A" || diags != want {
 		t.Errorf("got %q and\n%swant \"a A\" and\n%s", got, diags, want)
 	}
+}
+
+// TestMultiCharConstants: 'ab' is an int with eight bits of each character,
+// and gcc 13 warns of it with -Wmultichar, which is on. More than four
+// characters, or more than one after an encoding prefix, are too long, a
+// warning that has no name. Neither is of ISO C's concern.
+func TestMultiCharConstants(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{"int a = 'ab';", "wwwww", "multi-character character constant"},
+		{"int a = 'abcd';", "wwwww", "multi-character character constant"},
+		{"int a = '\\0a';", "wwwww", "multi-character character constant"},
+		{"int a = 'abcde';", "wwwww", "character constant too long for its type"},
+		{"int a = L'ab';", "wwwww", "character constant too long for its type"},
+		{"#if 'ab'\n#endif\nint x;", "wwwww", "multi-character character constant"},
+		{"#if 'abcde' || L'ab'\n#endif\nint x;", "wwwww", "character constant too long for its type"},
+		{"#if 0 && 'ab'\n#endif\nint x;", "wwwww", "multi-character character constant"},
+		// not where no value is asked for
+		{"#if 1\n#elif 'ab'\nint a = 'ab';\n#endif\n#define M 'ab'\n#define S(x) #x\nchar *s = S('ab');", ".....", ""},
+		{"int a = 'a', b = L'a', c = '\\'', d = '\\377', e = '\"';", ".....", ""},
+		// the values: an array of -1 elements is an error
+		{"typedef char t['ab' == 24930 && 'abcd' == 1633837924 && 'a\\0' == 24832 ? 1 : -1];", "wwwww", "multi-character"},
+		{"typedef char t['\\377\\377' == 65535 && '\\377\\377\\377\\377' == -1 && '\\200abc' < 0 ? 1 : -1];", "wwwww", "multi-character"},
+		{"typedef char t['abcdef' == 1667523942 && L'ab' == 'b' && sizeof 'ab' == sizeof(int) ? 1 : -1];", "wwwww", "character constant too long"},
+		{"#if 'ab' != 24930 || '\\377\\377\\377\\377' != -1 || 'abcdef' != 1667523942 || L'ab' != 'b'\n#error no\n#endif\nint x;", "wwwww", "multi-character"},
+		{"typedef char t['ab' == 24931 ? 1 : -1];", "EEEEE", "multi-character"},
+		// what is no constant
+		{"int a = '';", "EEEEE", "empty character constant"},
+		{"#if ''\n#endif\nint x;", "EEEEE", "empty character constant"},
+	})
 }
