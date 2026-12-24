@@ -1576,5 +1576,10 @@ func (st *symTable) setCallType(n *Node, fn *FuncType, errs *[]string) TypeKind 
 			*errs = append(*errs, fmt.Sprintf("result of a function call: %v", err))
 		}
 	}
+	for i, p := range fn.Params {
+		if p.Kind == TypeVoid && p.Enum != "" {
+			*errs = append(*errs, fmt.Sprintf("type of formal parameter %d is incomplete", i+1))
+		}
+	}
 	return setType(n, fn.Ret)
 }
