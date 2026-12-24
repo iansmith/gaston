@@ -1214,3 +1214,41 @@ func TestParameterBoundNames(t *testing.T) {
 		{always, "void xf(xn, xa) int xn; int xa[xq]; { }", true},
 	})
 }
+
+// TestBlockExternScope: an identifier that a block declares "extern" is in
+// scope in that block (C11 6.2.1p4); after it gcc has "'xx' undeclared". The
+// declaration takes the linkage of a declaration of the file that is visible
+// (6.2.2p4); where a local hides that one, the linkage is external, and with
+// a static object of the file gcc has "variable previously declared 'static'
+// redeclared 'extern'".
+func TestBlockExternScope(t *testing.T) {
+	const decl = "void xf(void) { extern int xx, xa[3], xb[2][2]; xx = xa[1] + xb[1][1]; { xx++; } } "
+	checkSeverities(t, []sevTest{
+		{ok, decl + "void xg(void) { extern int xx; xx = 1; } int xx; int xh(void) { return xx; }", true},
+		{ok, "int xx; " + decl + "int xh(void) { return xx + sizeof xx; } int *xp = &xx;", true},
+		{ok, "static int xx; void xf(void) { extern int xx; xx = 1; { extern int xx; xx = 2; } }", true},
+		{ok, "int xx; void xf(void) { int xx; { extern int xx; xx = 1; } }", true},
+		{ok, decl + "void xg(void) { int xx = 1; (void)xx; }", true},
+		{always, decl + "int xh(void) { return xx; }", true},
+		{always, decl + "int xh(void) { return xa[1]; }", true},
+		{always, decl + "int xh(void) { return xb[1][1]; }", true},
+		{always, decl + "int xh(void) { return sizeof xx; }", true},
+		{always, decl + "int *xh(void) { return &xx; }", true},
+		{always, decl + "int *xp = &xx;", true},
+		{always, decl + "__typeof__(xx) xy;", true},
+		{always, "void xf(void) { { extern int xx; } xx = 1; }", true},
+		{always, "void xf(void) { for (;;) { extern int xx; } xx = 1; }", true},
+		{always, "void xf(int xn) { { extern int xx; xx = xn; } { xx = 2; } }", true},
+		{always, "void xf(int xn) { if (xn) { extern int xx; xx = xn; } else { extern long xx; } }", true},
+		{always, "static int xx; void xf(void) { int xx; { extern int xx; } }", true},
+		{always, "static int xx; void xf(int xx) { { extern int xx; } }", true},
+		{always, "static int xx; void xf(void) { extern int xx; { int xx; { extern int xx; } } }", true},
+		{always, "void xf(void) { int xx; { extern int xx; } } static int xx;", true},
+	})
+}
+
+// TestBlockExternScopeRun: testdata/block_extern_scope.c prints what gcc's
+// program prints.
+func TestBlockExternScopeRun(t *testing.T) {
+	checkGccProgram(t, "testdata/block_extern_scope.want", "testdata/block_extern_scope.c")
+}
