@@ -732,6 +732,7 @@ unsigned short *seed48(unsigned short seed16v[3]);
 void lcong48(unsigned short param[7]);
 #endif
 #ifdef _GASTON_BSD
+int clearenv(void);
 char *mktemp(char *tmpl);
 int mkstemps(char *tmpl, int suffixlen);
 int mkostemps(char *tmpl, int suffixlen, int flags);

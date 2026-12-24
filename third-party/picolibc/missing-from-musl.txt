@@ -1,5 +1,5 @@
 # Functions that musl's headers declare and the default runtime does not have:
-# "header function", 790 of 1499. A program that calls one does not link without
+# "header function", 789 of 1499. A program that calls one does not link without
 # -musl. Made by default_missing_test.go, which says how; do not edit.
 aio.h aio_cancel
 aio.h aio_error
@@ -450,7 +450,6 @@ stdio_ext.h __fwritable
 stdio_ext.h __fwriting
 stdio_ext.h _flushlbf
 stdlib.h __ctype_get_mb_cur_max
-stdlib.h clearenv
 stdlib.h getloadavg
 stdlib.h grantpt
 stdlib.h initstate
