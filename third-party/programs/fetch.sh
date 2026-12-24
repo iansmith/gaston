@@ -139,3 +139,6 @@ fetch make-4.4.1 make-4.4.1.tar.gz \
 fetch diffutils-3.10 diffutils-3.10.tar.xz \
 	90e5e93cc724e4ebe12ede80df1634063c7a855692685919bfe60b556c9bd09e \
 	https://ftp.gnu.org/gnu/diffutils/diffutils-3.10.tar.xz
+fetch gzip-1.13 gzip-1.13.tar.xz \
+	7454eb6935db17c6655576c2e1b0fabefd38b4d0936e0f87f48cd062ce91a057 \
+	https://ftp.gnu.org/gnu/gzip/gzip-1.13.tar.xz

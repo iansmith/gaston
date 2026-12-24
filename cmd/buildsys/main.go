@@ -120,6 +120,7 @@ var packages = []pkg{
 	// library of the host's.
 	gnu("make", "make-4.4.1", "--disable-load", "--without-guile"),
 	gnu("diffutils", "diffutils-3.10"),
+	gnu("gzip", "gzip-1.13"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that

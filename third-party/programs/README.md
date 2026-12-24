@@ -78,8 +78,8 @@ since PR #100, and it passes.
 
 ## Their own build systems
 
-`cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make
-and diffutils with their own `configure` and `make` and `CC="gaston -musl"`,
+`cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
+diffutils and gzip with their own `configure` and `make` and `CC="gaston -musl"`,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
 one for each test that automake's or GNU make's test driver names. It exits 1 on
 anything worse.
@@ -110,6 +110,7 @@ a package can be compared:
 | grep | `HAVE_INLINE` | unset | 1 | `__NO_INLINE__`: gaston does not inline, at any `-O`, and says so, as gcc does at `-O0` |
 | make | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
 | diffutils | the two of grep | | | |
+| gzip | `HAVE_SAME_LONG_DOUBLE_AS_DOUBLE`, `LDBL_EXPBIT0_*` | 1, word 1 bit 20 | unset, word 3 bit 16 | `long double` is `double` under `-musl`, as the sysroot is built |
 
 ## What the failures are (master after PR #110)
 
