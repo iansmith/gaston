@@ -1,0 +1,39 @@
+u1 = ffffffffffffffff ffffffffffffffff 
+u2 = 0000000000000000 ffffffffffffffff 
+u3 = ffffffffffffffff ffffffffffffffff 
+u4 = 0000000000000000 00000000000000c8 
+u5 = ffffffffffffffff ffffffffffffffc8 
+u6 = 0000000000000000 00000000ffffffff 
+u7 = ffffffffffffffff ffffffff80000000 
+u8 = ffffffffffffffff fffffffffffffffd 
+u9 = 0000000c9f2c9cd0 4675000000000000 
+u10 = 0000000000000000 0000000000000000 
+u11 = ffc99e0000000000 0000000000000000 
+s1 = 0000000000000000 ffffffffffffffff 
+s2 = ffffffffffffffff fffffffffffffffb 
+s3 = 0000000000000000 8000000000000000 
+s4 = ffffffffffffffff 8000000000000000 
+s5 = 0000000000000000 00000000000000ff 
+s6 = ffffffffffffffff ffffffffffffffff 
+s7 = fffffff360d3632f b98b000000000000 
+s8 = 7fe4cf1e337eb400 0000000000000000 
+s9 = 0000000000000000 000000000000ffff 
+s10 = ffffffffffffffff fffffffffffffff9 
+s11 = 0000000000000000 00000000ffffffff 
+s12 = ffffffffffffffff ffffffffffffffff 
+-1
+-1
+4294967295
+-1
+1
+1
+1
+1
+1
+st.a = ffffffffffffffff fffffffffffffffe 
+st.b = ffffffffffffffff fffffffffffffffd 
+-4
+arr[0] = ffffffffffffffff ffffffffffffffff 
+arr[1] = 0000000000000000 0000000000000000 
+arr[2] = 0000000000000000 ffffffffffffffff 
+inner() = ffffffffffffffff fffffffffffffff7 

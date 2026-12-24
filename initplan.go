@@ -661,9 +661,7 @@ func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan) {
 			put(l.Off, 8, math.Float64bits(v.fval))
 		case size == 16:
 			put(l.Off, 8, uint64(v.ival))
-			if l.Type == TypeInt128 {
-				put(l.Off+8, 8, uint64(v.ival>>63))
-			}
+			put(l.Off+8, 8, uint64(v.hi))
 		default:
 			put(l.Off, size, uint64(v.ival))
 		}
