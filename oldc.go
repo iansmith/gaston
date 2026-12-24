@@ -375,10 +375,5 @@ func (p *preprocessor) endifLabel(f *ppFile, dir string, rest []ppTok, line int)
 	if len(rest) == 0 || len(f.conds) < 2 || !f.conds[len(f.conds)-2].active {
 		return
 	}
-	const msg = "extra tokens at end of #%s directive"
-	if pedanticErrors && warnOpts.pedanticError(warningClass(fmt.Sprintf(msg, dir))) {
-		p.errorAt(line, msg, dir)
-	} else {
-		p.warnAt(line, msg, dir)
-	}
+	p.extraTokens(dir, true, line)
 }

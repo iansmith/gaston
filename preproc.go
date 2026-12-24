@@ -2814,6 +2814,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 
 	case "undef":
 		if name, ok := p.macroName(dir, rest, line); ok {
+			p.extraTokens(dir, len(rest) > 1, line)
 			delete(p.defines, name)
 		}
 
@@ -2849,6 +2850,7 @@ func (p *preprocessor) condition(dir string, toks []ppTok, line int) bool {
 		return p.evalIf(dir, toks, line)
 	}
 	name, ok := p.macroName(dir, toks, line)
+	p.extraTokens(dir, ok && len(toks) > 1, line)
 	return ok && p.isDefined(name) == strings.HasSuffix(dir, "ifdef")
 }
 
@@ -2890,6 +2892,7 @@ func (p *preprocessor) lineDirective(f *ppFile, dir string, toks []ppTok, line i
 		}
 		name = unescapeString(text[1 : len(text)-1])
 	}
+	p.extraTokens(dir, dir == "line" && len(toks) > 2, line)
 	f.line, f.name = int(n), name
 }
 
@@ -3124,6 +3127,7 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		p.errorAt(line, "#%s: %v", dir, err)
 		return
 	}
+	p.extraTokens(dir, p.afterHeader(toks, arg[len(name)+2:]), line)
 	// A file of -include is looked for in the working directory, not beside the
 	// source, and then as any quoted name.
 	forced := p.forced > 0 && len(p.files) == 1

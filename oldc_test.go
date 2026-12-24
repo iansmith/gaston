@@ -27,6 +27,7 @@ var oldCPrograms = []string{
 	"return_form",
 	"old_init",
 	"endif_label",
+	"extra_tokens",
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -493,7 +494,7 @@ func TestEndifLabels(t *testing.T) {
 		{"#if 1\n#else\n#if 1\n#else B\n#endif B\n#endif\nint x;", ".....", ""},
 	})
 	// The tokens are ignored: the groups are chosen as without them.
-	got, diags := ppFiles(t, map[string]string{"a.c": "#define A 1\n#ifdef A junk\na\n#else junk\nb\n#endif junk\n#undef A junk\nA\n"})
+	got, diags := ppFiles(t, map[string]string{"a.c": "#define A 1\n#ifdef A\na\n#else junk\nb\n#endif junk\n#undef A\nA\n"})
 	want := "a.c:4: warning: extra tokens at end of #else directive\na.c:6: warning: extra tokens at end of #endif directive\n"
 	if got != "a A" || diags != want {
 		t.Errorf("got %q and\n%swant \"a A\" and\n%s", got, diags, want)

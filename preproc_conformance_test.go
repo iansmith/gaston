@@ -426,8 +426,8 @@ func TestPPConditionals(t *testing.T) {
 		{"empty_first_line", "#define F(x) \\\n\\\n  x + \\\n  x\nF(1)\n", "1 + 1"},
 		{"comments", "/* a\n*/ # /* b */ define /* c\n */ A /* d */ 1 // e\nA\n", "1"},
 		{"comment_spans_directive", "#define A 1 /* x\n#define A 2\n*/ + 3\nA\n", "1 + 3"},
-		// after #else and #endif gcc warns about them: TestEndifLabels
-		{"extra_tokens", "#define A 1\n#ifdef A junk\na\n#else\n#endif\n#undef A junk\nA\n", "a A"},
+		// extra_tokens: gcc warns about them, so the case is in TestEndifLabels
+		// and TestExtraTokens, with its warnings.
 		{"digraph_hash", "%:define A(x) %:x %:%: _y\n", ""},
 		{"from_macro", "#define H # define X 1\nH\nX\n", "# define X 1 X"},
 	})
