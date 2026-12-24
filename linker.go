@@ -1232,6 +1232,17 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	dataFileOff := nextPage(rodataFileOff + totalRodata)
 	dataFileSz := totalData
 
+	// The section headers follow the data (execsections.go).
+	layout := execLayout{
+		codeBase: lnkCodeBase, codeOff: lnkHdrEnd, codeSize: totalCodeBytes,
+		rodataBase: rodataBase, rodataOff: rodataFileOff, rodataSize: totalRodata,
+		dataBase: dataBase, dataOff: dataFileOff, dataSize: totalData,
+		bssBase: bssBase, bssSize: totalBss,
+		tls: useTLS, tlsStart: tls.start, tlsFile: tls.fileSize, tlsMem: tls.memSize,
+		tlsAlign: tls.align, tlsInPlace: !opts.musl,
+	}
+	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), dataFileOff+totalData)
+
 	entryVA := uint64(0)
 	if idx, ok := cb.labels["_start"]; ok && !(opts.noStartFiles && runtime) {
 		entryVA = lnkCodeBase + uint64(idx)*4
@@ -1284,10 +1295,13 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		Version:   uint32(elf.EV_CURRENT),
 		Entry:     entryVA,
 		Phoff:     64,
-		Shoff:     0,
+		Shoff:     shoff,
 		Ehsize:    64,
 		Phentsize: 56,
 		Phnum:     uint16(lnkPhdrs),
+		Shentsize: 64,
+		Shnum:     shnum,
+		Shstrndx:  shstrndx,
 	})
 
 	if useTLS {
@@ -1365,6 +1379,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	dataEnd := rodataFileOff + totalRodata
 	pad(dataFileOff - dataEnd)
 	writeB(dataBytes)
+	writeB(shTable)
 
 	if err != nil {
 		return fmt.Errorf("linker: write: %w", err)
