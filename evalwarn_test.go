@@ -1,0 +1,117 @@
+package main
+
+import (
+	"os"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// The warnings that gcc 13 gives without being asked for what an expression
+// would compute (evalwarn.go). Each has a file testdata/warn_<name>.c whose
+// lines have gcc's warnings or none, so that the places where gcc is silent
+// are tested with those where it is not, and a class that the options act on.
+
+// checkWarningClass compiles src, which has one warning of the class that is
+// on by default and whose text is given, with the options that act on a
+// class. The outcomes are gcc 13's: silent, printed or an error (s, p, e).
+// GASTON_CHECK_GCC=1 asks gcc again.
+func checkWarningClass(t *testing.T, class, text, src string) {
+	t.Helper()
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": src})
+	for _, tt := range []struct {
+		opts string
+		want byte
+	}{
+		{"", 'p'}, {"-Wall -Wextra -pedantic", 'p'}, {"-pedantic-errors", 'p'},
+		{"-w", 's'}, {"-w -Werror", 's'}, {"-Werror -w", 's'},
+		{"-Werror", 'e'}, {"-Wall -Werror", 'e'}, {"-Werror -Wno-error", 'p'},
+		{"-Wno-" + class, 's'}, {"-Wno-" + class + " -Werror", 's'}, {"-Werror -Wno-" + class, 's'},
+		{"-Wno-" + class + " -W" + class, 'p'}, {"-W" + class + " -Wno-" + class, 's'},
+		{"-Werror=" + class, 'e'}, {"-Werror=" + class + " -w", 's'},
+		{"-Wno-" + class + " -Werror=" + class, 'e'}, {"-Werror=" + class + " -Wno-" + class, 's'},
+		{"-Wno-error=" + class + " -Werror", 'p'}, {"-Werror -Wno-error=" + class, 'p'},
+		{"-Werror=" + class + " -Wno-error=" + class, 'p'}, {"-Wno-error=" + class + " -Werror=" + class, 'e'},
+		{"-Wno-error=" + class, 'p'},
+	} {
+		args := append(strings.Fields(tt.opts), "-c", "-o", os.DevNull, "a.c")
+		outcome := func(cc string) (byte, string) {
+			got := runIn(t, dir, cc, args...)
+			switch {
+			case got.status != 0:
+				return 'e', got.stderr
+			case strings.Contains(got.stderr, "warning:"):
+				return 'p', got.stderr
+			}
+			return 's', got.stderr
+		}
+		got, said := outcome(bin)
+		if got != tt.want {
+			t.Errorf("%s %q: outcome %c, want %c\n%s", class, tt.opts, got, tt.want, said)
+			continue
+		}
+		wantText := map[byte]string{'p': "warning: " + text, 'e': "error: " + text + " [-Werror=" + class + "]"}[got]
+		if !strings.Contains(said, wantText) {
+			t.Errorf("%s %q: no %q in\n%s", class, tt.opts, wantText, said)
+		}
+		if checkGcc() {
+			if gcc, said := outcome("gcc"); gcc != tt.want {
+				t.Errorf("%s %q: gcc's outcome is %c, the test wants %c\n%s", class, tt.opts, gcc, tt.want, said)
+			}
+		}
+	}
+}
+
+// checkWarningsIn compiles a.c of files, which has headers in sys, a system
+// directory, and in usr, and requires the warnings want: "file:line: text"
+// with what warningLines leaves of a line. GASTON_CHECK_GCC=1 requires them
+// of gcc too.
+func checkWarningsIn(t *testing.T, files map[string]string, want []string) {
+	t.Helper()
+	dir := tree(t, files)
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, compiler := range compilers {
+		got := runIn(t, dir, compiler, "-isystem", "sys", "-Iusr", "-c", "-o", os.DevNull, "a.c")
+		if got.status != 0 {
+			t.Fatalf("%s: %s", compiler, got.stderr)
+		}
+		var warns []string
+		for name := range files {
+			for _, w := range warningLines(got.stderr, name) {
+				warns = append(warns, name+":"+w)
+			}
+		}
+		sort.Strings(warns)
+		if strings.Join(warns, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%s: warnings\n%s\nwant\n%s", compiler, strings.Join(warns, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
+// TestDivByZeroWarning: "division by zero" where the divisor of / or % is an
+// integer constant zero, as gcc 13 has it: 145 warnings in the 311 lines of
+// testdata/warn_div_zero.c, and none for a division in an operand that is not
+// evaluated or that a constant condition excludes. A macro of a system header
+// is silent, one of another header warns where it is defined.
+func TestDivByZeroWarning(t *testing.T) {
+	checkGccWarnings(t, "warn_div_zero")
+	checkWarningClass(t, "div-by-zero", "division by zero", "int f(int x) { return x / 0; }\n")
+	header := "#define DIV(a, b) ((a) / (b))\n#define ZERO 0\n#define DIVZ(a) ((a) / 0)\n#define ARG(e) (e)\n" +
+		"static inline int fn(int a) { return a / 0; }\n"
+	checkWarningsIn(t, map[string]string{
+		"sys/s.h": strings.NewReplacer("DIV", "SDIV", "ZERO", "SZERO", "ARG", "SARG", "fn", "sfn").Replace(header),
+		"usr/u.h": strings.NewReplacer("DIV", "UDIV", "ZERO", "UZERO", "ARG", "UARG", "fn", "ufn").Replace(header),
+		"a.c": "#include <s.h>\n#include \"u.h\"\nint x, y;\nvoid g(void)\n{\n" +
+			"\ty = SDIV(x, 0);\n\ty = SDIV(x, SZERO);\n\ty = SDIVZ(x);\n\ty = x / SZERO;\n\ty = SARG(x / 0);\n" +
+			"\ty = SARG(x / SZERO);\n\ty = UDIV(x, 0);\n\ty = UDIV(x, SZERO);\n\ty = UDIVZ(x);\n\ty = SDIV(x, UZERO);\n" +
+			"\ty = UARG(SDIV(x, 0));\n\ty = SARG(UDIV(x, 0));\n\ty = SARG(SDIVZ(x));\n}\n",
+	}, []string{
+		"a.c:10: division by zero", "a.c:11: division by zero", "a.c:9: division by zero",
+		"usr/u.h:1: division by zero", "usr/u.h:1: division by zero", "usr/u.h:1: division by zero",
+		"usr/u.h:3: division by zero", "usr/u.h:5: division by zero",
+	})
+}
