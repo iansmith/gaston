@@ -55,8 +55,8 @@ type CType struct {
 	Atomic       bool      // and _Atomic, which makes another type of it (atomictype.go)
 	Alt          bool      // the other type with this representation: long long (Kind is TypeLong or TypeUnsignedLong), or long double as TypeDouble
 	// An enum that is referred to before it is defined (GNU C) is void until
-	// then, and so are the qualified versions of it, which are listed here
-	// (see enumSpec) to be completed with it.
+	// then, and so are the copies of it, which are listed here to be completed
+	// with it (see enumforward.go).
 	variants *[]*CType
 }
 
@@ -252,6 +252,9 @@ const (
 	// If Name == "default": the default association (Type == TypeVoid).
 	// Otherwise: Type/StructTag = the type to match; Children[0] = the value expression.
 	KindGenericAssoc
+	// KindEnumDef: the end of the definition of an enum that was referred to
+	// before; CT is its type. See enumforward.go.
+	KindEnumDef
 
 	// TODO: struct return by value (on the stack).
 	// Currently all structs must be passed/returned by pointer (printf.cm works
@@ -351,6 +354,7 @@ type Node struct {
 	Parens        bool      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
+	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)
 	AsmLabels     map[string]string       // KindProgram only: symbol names given by asm labels, by source name
 	Align         int       // non-zero for _Alignas(N): required alignment in bytes
 	ElemType      TypeKind  // for TypeIntArray: element type; TypePtr when array-of-pointers

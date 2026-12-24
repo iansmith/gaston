@@ -40,6 +40,7 @@ type symTable struct {
 	werror      bool                    // one of them is an error
 	arrayQuals  bool                    // the qualifiers being checked are an array's
 	errs        *[]string               // the list of semCheck, see srcpos.go
+	forward     forwardEnums            // the enums referred to before their definition (enumforward.go)
 	located     int                     // the number of messages in it that have a position
 	pos         srcPos                  // of what is being checked
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
@@ -202,21 +203,12 @@ func (st *symTable) declareGlobal(name string, typ TypeKind, structTag ...string
 	return nil
 }
 
-// completeEnum gives the declaration n its type again if that is an enum which
-// was referred to before it was defined (GNU C) and was void, incomplete, when
-// n was parsed: no object has type void.
-func completeEnum(n *Node) {
-	if n.Type == TypeVoid && n.CT != nil && n.CT.Kind != TypeVoid && n.CT.Enum != "" {
-		setDeclType(n, n.CT)
-	}
-}
-
 func (st *symTable) declareGlobalFull(n *Node) error {
 	if !n.IsStatic {
 		st.declareLibraryObject(n)
 	}
 	hasInit := len(n.Children) > 0
-	completeEnum(n)
+	st.forward.declared(n)
 	ct := typeOf(n)
 	defined := hasInit && !n.IsExtern
 	if st.funcs[n.Name] != nil && st.funcs[n.Name].typ != nil || st.implicitlyDeclared(n.Name) {
@@ -395,6 +387,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	st.errs = &errs
 	st.symAttrs = prog.SymAttrs
 	resolveBlockScopes(prog, st, &errs)
+	defer st.forward.forget(prog.ForwardEnums)()
 
 	for _, decl := range prog.Children {
 		outer := st.enter(decl.Pos, &errs)
@@ -403,6 +396,8 @@ func semCheck(prog *Node, requireMain bool) error {
 			st.extension = 1
 		}
 		switch decl.Kind {
+		case KindEnumDef:
+			st.defineEnum(decl.CT)
 		case KindStructDef:
 			sd := buildStructDef(decl, &errs, st.structDefs)
 			if sd != nil {
@@ -541,6 +536,8 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 			st.extension++
 		}
 		switch child.Kind {
+		case KindEnumDef:
+			st.defineEnum(child.CT)
 		case KindStructDef:
 			// Inline struct/union defined inside a function body (e.g. "union { float f; uint32_t i; } u;")
 			sd := buildStructDef(child, errs, st.structDefs)
@@ -704,7 +701,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 				}
 			}
 		}
-	case KindVarDecl, KindFunDecl, KindStructDef:
+	case KindVarDecl, KindFunDecl, KindStructDef, KindEnumDef:
 		// C99 declaration inside a switch case (or other statement position).
 		checkCompound(&Node{Kind: KindCompound, Children: []*Node{n}}, st, fn, errs)
 	}

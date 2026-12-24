@@ -186,7 +186,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		ds.BaseType = ct
 	}
 	if ds.enumDef != nil && ds.attrs.packed {
-		ds.named.Kind = enumKind(ds.enumDef, true)
+		ds.named.setEnumKind(enumKind(ds.enumDef, true))
 	}
 	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof {
 		l.Error("invalid use of 'restrict'")

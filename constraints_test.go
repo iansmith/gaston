@@ -1076,6 +1076,75 @@ func TestIncompleteEnum(t *testing.T) {
 	})
 }
 
+// TestForwardEnumPosition: an enum that is referred to before its definition
+// is incomplete up to the definition, and what uses its size or a value of it
+// in front of that is refused as if the definition never came: gcc "invalid
+// use of undefined type 'enum xie'", "'xeo' has an incomplete type 'enum
+// xie'", "invalid application of 'sizeof' to incomplete type". The statement
+// or declaration that holds the definition sees the type complete, and so
+// does all that follows in the scope.
+func TestForwardEnumPosition(t *testing.T) {
+	const decls = "enum xie *xep, *xep2; extern enum xie xeo; enum xie xfe(void); void xg(enum xie); "
+	const def = " enum xie { XA, XB };"
+	const use = " int xh(void) { return *xep + xeo; }"
+	const block = "void xf(void) { enum xie *xq = 0; extern enum xie xeo; "
+	checkSeverities(t, []sevTest{
+		{ifPedantic, decls + "void xf(void) { &xeo; (void)(xep < xep2); xep = &xeo; }" + def + " int xh(void) { xg(xfe()); return *xep + xeo + sizeof xeo; }", true},
+		{ifPedantic, decls + "int xa[sizeof(enum xie { XA, XB })];" + use, true},
+		{ifPedantic, decls + "int xa = (int)sizeof(enum xie { XA, XB });" + use, true},
+		{ifPedantic, decls + "enum xie { XA, XB } xf2(void);" + use, true},
+		{ifPedantic, decls + "enum xie { XA, XB } xf2(void) { return *xep; }" + use, true},
+		{ifPedantic, decls + "_Static_assert(sizeof(enum xie { XA, XB }) == 4, \"\");" + use, true},
+		{ifPedantic, decls + "__typeof__(enum xie { XA, XB }) xv;" + use, true},
+		{ifPedantic, decls + "struct xs { struct { enum xie { XA, XB } xm; } xi; int xa[sizeof(enum xie)]; };" + use, true},
+		{ifPedantic, decls + "enum { XZ = sizeof(enum xie { XA, XB }) };" + use, true},
+		{ifPedantic, decls + "typedef enum xie { XA, XB } XT; XT xeo; int xh(void) { return xeo + *xep; }", true},
+		{ifPedantic, decls + "enum xie { XA, XB } xv2; enum xie xeo = XB; int xh(void) { return xeo; }", true},
+		{ifPedantic, decls + "enum xie { XA, XB } __attribute__((packed));" + use + " int xs[sizeof(enum xie) == 1 ? 1 : -1];", true},
+		{ifPedantic, "void xf(void) { enum xie *xq; enum xie { XA }; (void)*xq; }", true},
+		{ifPedantic, block + "(void)sizeof(enum xie { XA }); (void)*xq; (void)xeo; }", true},
+		{ifPedantic, block + "(void)(*xq + sizeof(enum xie { XA })); }", true},
+		{ifPedantic, block + "return (void)(sizeof(enum xie { XA }) + *xq); }", true},
+		{ifPedantic, block + "xl: (void)sizeof(enum xie { XA }); (void)*xq; goto xl; }", true},
+		{ifPedantic, block + "int xa[sizeof(enum xie { XA })]; (void)*xq; (void)xa; }", true},
+		{ifPedantic, block + "struct xs { enum xie { XA } xm; } xv; (void)*xq; (void)xv; (void)xeo; }", true},
+		{ifPedantic, block + "typedef enum xie { XA } XT; XT xv = *xq; (void)xv; }", true},
+		{ifPedantic, block + "static enum xie { XA } xv; (void)*xq; (void)xv; }", true},
+		{always, decls + "void xf(void) { (void)*xep; }" + def, true},
+		{always, decls + "void xf(void) { xep++; }" + def, true},
+		{always, decls + "void xf(void) { (void)(xep - xep2); }" + def, true},
+		{always, decls + "void xf(void) { (void)xep[0]; }" + def, true},
+		{always, decls + "void xf(void) { (void)xeo; }" + def, true},
+		{always, decls + "int xf(void) { return sizeof xeo; }" + def, true},
+		{always, decls + "int xf(void) { return sizeof *xep; }" + def, true},
+		{always, decls + "int xf(void) { return sizeof(enum xie); }" + def, true},
+		{always, decls + "void xf(void) { (void)xfe(); }" + def, true},
+		{always, decls + "void xf(void) { (void)(enum xie)1; }" + def, true},
+		{always, decls + "void xf(void) { (void)*xep; enum xie { XA }; }", true},
+		{always, decls + "void xk(enum xie { XA, XB } xv);" + use, true},
+		{always, decls + "void xk(int xa[sizeof(enum xie { XA, XB })]);" + use, true},
+		{always, decls + "int xk(xa) enum xie { XA, XB } xa; { return *xep; }", true},
+		{always, decls + "int xh(void) { return *xep + (int)sizeof(enum xie { XA, XB }); }", true},
+		{always, "void xf(void) { enum xie *xq; (void)*xq; enum xie { XA }; }", true},
+		{always, block + "(void)*xq; __extension__ enum xie { XA }; (void)*xq; }", true},
+		{always, block + "if (sizeof(enum xie { XA })) (void)*xq; }", true},
+		{always, block + "if (1) (void)sizeof(enum xie { XA }); (void)*xq; }", true},
+		{always, block + "switch (0) case 0: (void)sizeof(enum xie { XA }); (void)*xq; }", true},
+		{always, block + "switch (0) { case 0: ; enum xie { XA } xv; (void)*xq; (void)xv; } }", true},
+		{always, block + "do (void)0; while (sizeof(enum xie { XA }) == 0); (void)*xq; }", true},
+		{always, block + "while (sizeof(enum xie { XA }) == 0) (void)*xq; }", true},
+		{always, block + "for (; sizeof(enum xie { XA }) == 0;) ; (void)*xq; }", true},
+		{always, block + "(void)({ enum xie { XA } xv = XA; xv; }); (void)*xq; }", true},
+		{always, block + "{ (void)sizeof(enum xie { XA }); } (void)*xq; }", true},
+	})
+}
+
+// TestForwardEnumPositionRun: the definition may stand wherever a type is
+// written, and the program then runs with the complete type.
+func TestForwardEnumPositionRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_forward_position.want", "testdata/enum_forward_position.c")
+}
+
 // TestEnumScope: the definition of an enum in a scope that has not declared
 // its tag is a new type (C11 6.7.2.3p4-5): one that an enclosing scope refers
 // to stays incomplete, gcc "invalid use of undefined type 'enum xie'", and a

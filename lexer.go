@@ -56,6 +56,7 @@ type lexer struct {
 	labelBlocks       int        // the number of blocks that declared some
 	localLabelsAt     srcPos     // where the last such declaration ends
 	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
+	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
 }
 
@@ -151,11 +152,8 @@ func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
 		ct = &CType{Enum: name}
 	}
 	ct.Kind = enumKind(constants, false)
-	if ct.variants != nil { // the forward reference is complete, and so are its qualified versions
-		for _, v := range *ct.variants {
-			v.Kind, v.variants = ct.Kind, nil
-		}
-		ct.variants = nil
+	if ct.variants != nil {
+		l.completeForward(ct)
 	}
 	// The constants are int if all of them fit, else they have the enum's type.
 	kind := ct.Kind

@@ -354,7 +354,7 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 			g.prog.StructDefs[sd.Name] = sd
 			return
 		}
-		if child.Kind == KindFunDecl {
+		if child.Kind == KindFunDecl || child.Kind == KindEnumDef {
 			// Local function prototype — no codegen needed.
 			return
 		}
@@ -495,7 +495,7 @@ func (g *irGen) genStmt(n *Node) {
 		} else {
 			g.emitReturn(Quad{Op: IRReturn})
 		}
-	case KindVarDecl, KindStructDef, KindFunDecl:
+	case KindVarDecl, KindStructDef, KindFunDecl, KindEnumDef:
 		// C99 declarations in statement position (e.g. inside switch cases).
 		// Wrap in a synthetic compound and delegate to genCompound.
 		synth := &Node{Kind: KindCompound, Children: []*Node{n}}
