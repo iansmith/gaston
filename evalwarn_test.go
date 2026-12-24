@@ -354,3 +354,67 @@ func TestSizeofArrayArgumentWarning(t *testing.T) {
 		}
 	}
 }
+
+// TestParseTimeWarnings: a constant expression that the parser folds has the
+// warnings of any other expression, as in gcc 13: an enumerator, a bit-field
+// width, the condition of _Static_assert, a constant array bound, the index
+// of a designator, an alignment. testdata/warn_parse_time.c has 33 of them in
+// 66 lines, of -Woverflow and -Wsizeof-array-argument. In the operand of
+// sizeof, _Alignof and typeof gcc warns of nothing that is computed, and
+// still of the sizeof of an array parameter. The parser's warnings come
+// before those of the rest of the program, so the order is not gcc's when
+// there are both.
+func TestParseTimeWarnings(t *testing.T) {
+	checkGccWarnings(t, "warn_parse_time")
+	checkWarningClass(t, "overflow", "integer overflow in expression of type 'int' results in '-2147483648'",
+		"void f(int a[(2147483647 + 1 < 0) + 1]);\n")
+	checkWarningClass(t, "sizeof-array-argument", "'sizeof' on array function parameter 'a' will return size of 'char *'",
+		"int f(char a[]) { char b[sizeof(a)]; return sizeof(b); }\n")
+	checkWarningsIn(t, map[string]string{
+		"sys/s.h": "#define SMAX 2147483647\n" +
+			"#define SNEXT(a) ((a) + 1)\n" +
+			"#define SENUM(n) enum { n = 2147483647 + 1 }\n" +
+			"#define SARG(e) e\n" +
+			"enum { S1 = 2147483647 + 1 };\n",
+		"usr/u.h": "#define UMAX 2147483647\n" +
+			"#define UNEXT(a) ((a) + 1)\n" +
+			"#define UENUM(n) enum { n = 2147483647 + 1 }\n" +
+			"#define UARG(e) e\n" +
+			"enum { U1 = 2147483647 + 1 };\n",
+		"a.c": "#include <s.h>\n" +
+			"#include \"u.h\"\n" +
+			"enum { A1 = SMAX + 1 };\n" +
+			"enum { A2 = SNEXT(2147483647) };\n" +
+			"enum { A3 = SNEXT(SMAX) };\n" +
+			"SENUM(A4);\n" +
+			"SARG(enum { A5 = 2147483647 + 1 });\n" +
+			"enum { A6 = UMAX + 1 };\n" +
+			"enum { A7 = UNEXT(2147483647) };\n" +
+			"enum { A8 = UNEXT(SMAX) };\n" +
+			"UENUM(A9);\n" +
+			"UARG(enum { A10 = 2147483647 + 1 });\n" +
+			"struct s { int m : SNEXT(UMAX) < 0 ? 2 : 3; };\n" +
+			"_Static_assert(UNEXT(UMAX) < 0, \"wraps\");\n",
+	}, []string{
+		"a.c:12: integer overflow in expression of type 'int' results in '-2147483648'",
+		"a.c:3: integer overflow in expression of type 'int' results in '-2147483648'",
+		"a.c:7: integer overflow in expression of type 'int' results in '-2147483648'",
+		"a.c:8: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:2: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:2: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:2: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:3: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:5: integer overflow in expression of type 'int' results in '-2147483648'",
+	})
+	// Not folded by the parser, and so not told twice: the bound of a
+	// variable length array, a case label.
+	for _, src := range []string{
+		"int x; void f(void) { int b[x + (2147483647 + 1 < 0)]; (void)b; }",
+		"int x, y; void f(void) { switch (x) { case 2147483647 + 1 < 0: y = 1; } }",
+		"int y; void f(char a[]) { char c[sizeof(a) + y]; (void)c; }",
+	} {
+		if _, warnings := compileWarnings(t, src); strings.Count(warnings, "warning:") != 1 {
+			t.Errorf("%s: warnings %q, want one", src, warnings)
+		}
+	}
+}
