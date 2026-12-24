@@ -16,6 +16,17 @@ struct narrow { int a : 3; long x : 40; int y; };
 static struct narrow zero = { 1, 0, 5 }, number = { 2, 0xffffffffffL, 6 };
 static struct { _Bool set : 1; int k : 4; } truth = { &g, 5 };  /* an address is not null */
 
+/* A 64-bit bit-field of a packed struct starts at a byte as well, and gaston
+   has the linker fill it in. gcc 13 does not ("invalid initial value for
+   member 'x'"): for the expected output it stores the address at run time. */
+#ifdef __GASTON__
+#define ADDR(a) (long)(a)
+#else
+#define ADDR(a) 0
+#endif
+static struct { char c; long x : 64; int y; } __attribute__((packed)) packed = { 7, ADDR(&g), 9 };
+static struct { int a, b; char c; long x : 64; char d; } __attribute__((packed)) packed2 = { 1, 2, 3, ADDR(arr + 1), 4 };
+
 int main(void)
 {
 	printf("w64: %d %d %d\n", w64.a, w64.x == (long)&arr[2], w64.y);
@@ -25,6 +36,12 @@ int main(void)
 	printf("union: %d, nested: %d %c\n", un.x == (long)&g, nested.in.x == (long)arr, nested.c);
 	printf("narrow: %d %ld %d, %d %ld %d\n", zero.a, (long)zero.x, zero.y, number.a, (long)number.x, number.y);
 	printf("truth: %d %d\n", truth.set, truth.k);
+#ifndef __GASTON__
+	packed.x = (long)&g;
+	packed2.x = (long)(arr + 1);
+#endif
+	printf("packed: %d %d %d %d, %d %d %d %d %d %d\n", (int)sizeof packed, packed.c, packed.x == (long)&g, packed.y,
+		(int)sizeof packed2, packed2.a, packed2.b, packed2.c, packed2.x == (long)(arr + 1), packed2.d);
 
 	struct narrow a = { 1, (long)&g, 5 };
 	printf("automatic: %d %d %d\n", a.a, a.x == ((long)&g << 24 >> 24), a.y);

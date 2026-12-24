@@ -11,7 +11,9 @@
 //	go run ./cmd/progtest -run 'lua|zlib'
 //
 // Every run works in a directory of its own, build/progtest/run.*, where it
-// stays until the next run has finished; build/progtest/last names it. See
+// stays until the next run has finished; build/progtest/last names it. A run
+// that does not finish leaves "last" as it was, so -no-build refuses a "last"
+// whose compiler was built from other sources than the tree has now. See
 // third-party/programs/README.md.
 package main
 
@@ -132,9 +134,17 @@ func main() {
 		tracked = readResults(filepath.Join(root, suiteDir, "results.txt"))
 	}
 
+	// A run that stops early, by a failure or a panic, publishes nothing, so
+	// "last" may be older than the tree: -no-build takes it only if its
+	// compiler was built from the sources as they are now.
+	stamp, err := sourceStamp(root)
+	check(err)
 	if *noBuild {
+		if err := reusable(last, stamp); err != nil {
+			fatalf("-no-build: %v; run once without -no-build", err)
+		}
 		check(os.MkdirAll(cfg.musl, 0o755))
-		for _, name := range []string{"gaston", "musl/crt1.o", "musl/libmusl.a"} {
+		for _, name := range []string{"gaston", "musl/crt1.o", "musl/libmusl.a", stampFile} {
 			data, err := os.ReadFile(filepath.Join(last, name))
 			check(err)
 			check(os.WriteFile(filepath.Join(dir, name), data, 0o755))
@@ -142,6 +152,11 @@ func main() {
 	} else {
 		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
 		mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", cfg.musl, "-j", strconv.Itoa(max(*jobs, 1)))
+		// Written last, and only if the sources are still those read above.
+		if after, err := sourceStamp(root); err != nil || after != stamp {
+			fatalf("the compiler's sources changed while they were built (%v)", err)
+		}
+		check(writeStamp(dir, stamp, revision(root), time.Now()))
 	}
 
 	start := time.Now()
@@ -195,8 +210,8 @@ func (cfg *config) test(p program) result {
 	}
 	// The reference runs twice: a workload whose output varies tests
 	// nothing.
-	want := cfg.workload(p, src, ref.work)
-	again := cfg.workload(p, src, filepath.Join(base, "ref-again", "work"), ref.work)
+	want := cfg.workload(p, false, src, ref.work)
+	again := cfg.workload(p, false, src, filepath.Join(base, "ref-again", "work"), ref.work)
 	if d := differences(p, want, again); len(d) > 0 {
 		fatalf("%s: two runs of the gcc build differ: %s", p.name, strings.Join(d[0:1], ""))
 	}
@@ -213,7 +228,7 @@ func (cfg *config) test(p program) result {
 	if len(g.failures) > 0 {
 		return result{p.name, g.class, g.failures}
 	}
-	got := cfg.workload(p, src, g.work)
+	got := cfg.workload(p, true, src, g.work)
 	r := result{name: p.name, class: pass}
 	for i, o := range got.steps {
 		class := ""
@@ -222,6 +237,8 @@ func (cfg *config) test(p program) result {
 			class = timedOut
 		case o.signal != 0 || o.startErr != nil:
 			class = crash
+		case p.steps[i].links && o.exit != 0:
+			class = linkFail
 		}
 		if d := stepDifference(want.steps[i], o); d != "" || class != "" {
 			if class == "" {
@@ -357,22 +374,25 @@ func (cfg *config) build(p program, src, dir string, useGaston bool) built {
 		for _, s := range linked[bin.name] {
 			objs = append(objs, object(s))
 		}
-		out := filepath.Join(b.work, bin.name)
-		var o outcome
-		if useGaston {
-			args := []string{"-musl", "-link", "-o", out, filepath.Join(cfg.musl, "crt1.o")}
-			args = append(append(args, objs...), filepath.Join(cfg.musl, "libmusl.a"))
-			o = execute(objDir, cfg.compile, "", cfg.gaston, args...)
-		} else {
-			args := append(slices.Clone(refFlags), "-o", out)
-			args = append(append(args, objs...), "-lm", "-pthread")
-			o = execute(objDir, cfg.compile, "", cfg.refCC, args...)
-		}
+		o := cfg.link(useGaston, objDir, filepath.Join(b.work, bin.name), objs)
 		if o.failed() {
 			fail(linkFail, bin.name+": "+firstError(o))
 		}
 	}
 	return b
+}
+
+// link makes a static binary of objects with the linker and the C library of
+// one of the two builds.
+func (cfg *config) link(useGaston bool, dir, out string, objs []string) outcome {
+	if useGaston {
+		args := []string{"-musl", "-link", "-o", out, filepath.Join(cfg.musl, "crt1.o")}
+		args = append(append(args, objs...), filepath.Join(cfg.musl, "libmusl.a"))
+		return execute(dir, cfg.compile, "", cfg.gaston, args...)
+	}
+	args := append(slices.Clone(refFlags), "-o", out)
+	args = append(append(args, objs...), "-lm", "-pthread")
+	return execute(dir, cfg.compile, "", cfg.refCC, args...)
 }
 
 // ran is what a workload did.
@@ -382,8 +402,8 @@ type ran struct {
 }
 
 // workload sets up work and runs the steps in it. With binaries, work is new
-// and gets a copy of those.
-func (cfg *config) workload(p program, src, work string, binaries ...string) ran {
+// and gets a copy of those. useGaston says whose linker a step that links has.
+func (cfg *config) workload(p program, useGaston bool, src, work string, binaries ...string) ran {
 	check(os.MkdirAll(work, 0o755))
 	for _, from := range binaries {
 		for _, bin := range p.bins {
@@ -392,14 +412,21 @@ func (cfg *config) workload(p program, src, work string, binaries ...string) ran
 			check(os.WriteFile(filepath.Join(work, bin.name), data, 0o755))
 		}
 	}
-	check(p.setup(src, filepath.Join(cfg.root, suiteDir, "workloads"), work))
+	if p.setup != nil {
+		check(p.setup(src, filepath.Join(cfg.root, suiteDir, "workloads"), work))
+	}
 	r := ran{files: map[string][]byte{}}
 	for _, s := range p.steps {
 		var stdin string
 		if s.stdin != "" {
 			stdin = filepath.Join(work, s.stdin)
 		}
-		o := execute(work, cfg.timeout, stdin, s.argv[0], s.argv[1:]...)
+		var o outcome
+		if s.links {
+			o = cfg.link(useGaston, work, s.argv[1], s.argv[2:])
+		} else {
+			o = execute(work, cfg.timeout, stdin, s.argv[0], s.argv[1:]...)
+		}
 		if s.save != "" {
 			check(os.WriteFile(filepath.Join(work, s.save), o.stdout, 0o644))
 			o.stdout = nil // compared as a file

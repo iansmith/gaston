@@ -27,6 +27,7 @@ type step struct {
 	stdin string   // file of the work directory
 	save  string   // file of the work directory that gets the standard output
 	fails bool     // the gcc build is meant to exit with a nonzero status
+	links bool     // not a binary: argv is "link", the binary to make and its objects
 }
 
 type program struct {
@@ -47,6 +48,13 @@ type program struct {
 
 // run is a step that runs one binary of the program.
 func run(bin string, args ...string) step { return step{argv: append([]string{"./" + bin}, args...)} }
+
+// linked is a step that makes a binary in the work directory of objects that
+// earlier steps wrote there, with the linker and the C library of the build
+// that is running: gcc's and its musl, or gaston's.
+func linked(bin string, objs ...string) step {
+	return step{argv: append([]string{"link", bin}, objs...), links: true}
+}
 
 func (s step) from(file string) step { s.stdin = file; return s }
 func (s step) to(file string) step   { s.save = file; return s }

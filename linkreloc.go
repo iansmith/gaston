@@ -9,6 +9,10 @@
 //     the symbol within 4 GiB of the code, like all other data gcc refers to.
 //   - The initial-exec model of thread-local storage, which loads the offset from
 //     the thread pointer from the GOT, becomes the local-exec model, as in GNU ld.
+//
+// A third group is what neither emits but other compilers do: an absolute
+// address built 16 bits at a time by MOVZ and MOVK, which is all that TinyCC
+// uses for the address of an object.
 package main
 
 import "fmt"
@@ -16,6 +20,13 @@ import "fmt"
 // The names are elf.R_AARCH64's.
 const (
 	rAArch64Prel32           = 261 // R_AARCH64_PREL32
+	rAArch64MovwUabsG0       = 263 // R_AARCH64_MOVW_UABS_G0
+	rAArch64MovwUabsG0NC     = 264 // R_AARCH64_MOVW_UABS_G0_NC
+	rAArch64MovwUabsG1       = 265 // R_AARCH64_MOVW_UABS_G1
+	rAArch64MovwUabsG1NC     = 266 // R_AARCH64_MOVW_UABS_G1_NC
+	rAArch64MovwUabsG2       = 267 // R_AARCH64_MOVW_UABS_G2
+	rAArch64MovwUabsG2NC     = 268 // R_AARCH64_MOVW_UABS_G2_NC
+	rAArch64MovwUabsG3       = 269 // R_AARCH64_MOVW_UABS_G3
 	rAArch64AdrPrelPgHi21    = 275 // R_AARCH64_ADR_PREL_PG_HI21
 	rAArch64AdrPrelPgHi21NC  = 276 // R_AARCH64_ADR_PREL_PG_HI21_NC
 	rAArch64AddAbsLo12NC     = 277 // R_AARCH64_ADD_ABS_LO12_NC
@@ -43,6 +54,12 @@ func isTPRel(rtype uint32) bool {
 	return false
 }
 
+// isMovwUabs reports whether a relocation puts 16 bits of an absolute address
+// into a MOVZ or a MOVK.
+func isMovwUabs(rtype uint32) bool {
+	return rtype >= rAArch64MovwUabsG0 && rtype <= rAArch64MovwUabsG3
+}
+
 // isInsnReloc reports whether relocInsn applies relocations of a type.
 func isInsnReloc(rtype uint32) bool {
 	switch rtype {
@@ -53,7 +70,7 @@ func isInsnReloc(rtype uint32) bool {
 		rAArch64AdrGotPage, rAArch64Ld64GotLo12NC:
 		return true
 	}
-	return isTPRel(rtype)
+	return isMovwUabs(rtype) || isTPRel(rtype)
 }
 
 // relocInsn applies a relocation to the instruction insn at the address place.
@@ -84,6 +101,21 @@ func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
 			return 0, fmt.Errorf("the address %#x of a %d-byte access is not aligned", target, 1<<scale)
 		}
 		return insn&^(0xfff<<10) | uint32(target&0xfff)>>scale<<10, nil
+	}
+
+	if isMovwUabs(rtype) {
+		if err := expect(0x5f800000, 0x52800000, "MOVZ or MOVK"); err != nil {
+			return 0, err
+		}
+		// The types come in pairs for the 16 bits of group 0 to 3: the first of
+		// a pair is for the instruction that sets the highest bits, and has
+		// nothing above its group to lose. Group 3 needs no such check.
+		group := (rtype - rAArch64MovwUabsG0) / 2
+		checked := (rtype-rAArch64MovwUabsG0)%2 == 0 && group < 3
+		if checked && target>>(16*(group+1)) != 0 {
+			return 0, fmt.Errorf("the address %#x does not fit in the %d bits of %s", target, 16*(group+1), relocName(rtype))
+		}
+		return insn&^(0xffff<<5) | uint32(target>>(16*group)&0xffff)<<5, nil
 	}
 
 	switch rtype {

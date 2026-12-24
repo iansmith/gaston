@@ -125,6 +125,15 @@ if [ "$INSTALL" = 1 ]; then
     echo "Installed into $DEST"
 fi
 
+# The headers that the archive was compiled with, for the test that compares
+# gaston's default headers with them (headers_archive_test.go).
+TREE="$REPO_ROOT/build/picolibc-tree"
+rm -rf "$TREE"
+for dir in libm/include picolibc/libc/include picolibc/libc/tinystdio; do
+    mkdir -p "$TREE/$dir"
+    cp -r "$WS/$dir/." "$TREE/$dir/"
+done
+
 if [ -n "$KEEP" ]; then
     mkdir -p "$(dirname "$KEEP")"
     mv "$WS" "$KEEP"

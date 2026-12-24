@@ -1,7 +1,11 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 )
 
 // The third set of programs: more codecs, parsers, utilities and arithmetic,
@@ -150,6 +154,169 @@ func jpeg() program {
 	return p
 }
 
+// onig is Oniguruma with the test programs of its "make check" and its
+// samples, but for the tests in skip. config.h is ours: the package's comes
+// out of configure.
+func onig(name string, skip ...string) program {
+	lib := prefixed("src", "regparse regcomp regexec regenc regerror regext regsyntax regtrav regversion st reggnu "+
+		"regposix regposerr unicode unicode_unfold_key unicode_fold1_key unicode_fold2_key unicode_fold3_key "+
+		"ascii utf8 utf16_be utf16_le utf32_be utf32_le euc_jp euc_jp_prop sjis sjis_prop iso8859_1 iso8859_2 "+
+		"iso8859_3 iso8859_4 iso8859_5 iso8859_6 iso8859_7 iso8859_8 iso8859_9 iso8859_10 iso8859_11 iso8859_13 "+
+		"iso8859_14 iso8859_15 iso8859_16 euc_tw euc_kr big5 gb18030 koi8_r cp1251 onig_init")
+	p := program{
+		name: name, dir: "onig-6.9.9", cflags: []string{"-DUSE_POSIX_API"}, incs: []string{"gen", "src"},
+		gen:   map[string]string{"config.h": "ours/onig-config.h"},
+		setup: func(_, _, _ string) error { return nil },
+	}
+	for _, t := range []string{"test_utf8", "test_syntax", "test_options", "testc", "testp", "testu", "test_regset", "test_back"} {
+		if slices.Contains(skip, t) {
+			continue
+		}
+		p.bins = append(p.bins, binary{t, append([]string{"test/" + t + ".c"}, lib...)})
+		p.steps = append(p.steps, run(t))
+	}
+	for _, t := range []string{"simple", "names", "listcap", "sql", "syntax", "encode", "callout", "regset", "scan",
+		"user_property", "count", "echo", "bug_fix", "callback_each_match", "posix"} {
+		p.bins = append(p.bins, binary{"sample_" + t, append([]string{"sample/" + t + ".c"}, lib...)})
+		p.steps = append(p.steps, run("sample_"+t))
+	}
+	return p
+}
+
+// ltm is LibTomMath with its unit tests, but for the three that take longest
+// (mp_root_n, mp_prime_is_prime, mp_montgomery_reduce: 29 of 30 seconds);
+// heavy adds mp_montgomery_reduce. The tests seed their generator from
+// time(), which is ours here.
+func ltm(name string, heavy bool, cflags ...string) program {
+	p := program{
+		name: name, dir: "libtommath-1.3.0", cflags: cflags, incs: []string{"."},
+		bins:  []binary{{"test", []string{"*.c", "demo/test.c", "demo/shared.c", "ours/fixed-time.c"}}},
+		setup: func(_, _, _ string) error { return nil },
+		steps: []step{run("test", strings.Fields("feature_detection trivial_stuff mp_get_set_i32 mp_get_set_i64 mp_and "+
+			"mp_cnt_lsb mp_complement mp_decr s_mp_div_3 mp_dr_reduce mp_pack_unpack mp_fread_fwrite mp_get_u32 "+
+			"mp_get_u64 mp_get_ul mp_log_n mp_incr mp_invmod mp_is_square mp_kronecker mp_or mp_prime_next_prime "+
+			"mp_prime_rand mp_rand mp_read_radix mp_read_write_ubin mp_read_write_sbin mp_reduce_2k mp_reduce_2k_l "+
+			"mp_set_double mp_signed_rsh mp_sqrt mp_sqrtmod_prime mp_xor s_mp_balance_mul s_mp_karatsuba_mul "+
+			"s_mp_karatsuba_sqr s_mp_toom_mul s_mp_toom_sqr")...)},
+	}
+	if heavy {
+		p.steps = append(p.steps, run("test", "mp_montgomery_reduce"))
+	}
+	return p
+}
+
+// oksh is the portable OpenBSD Korn shell with a script of ours. pconfig.h is
+// ours: the package's comes out of configure.
+func oksh() program {
+	return program{
+		name: "oksh", dir: "oksh-7.5", cflags: []string{"-DEMACS", "-DVI", "-D_GNU_SOURCE"}, incs: []string{"gen", "."},
+		gen: map[string]string{"pconfig.h": "ours/oksh-pconfig.h"},
+		bins: []binary{{"oksh", prefixed(".", "alloc asprintf c_ksh c_sh c_test c_ulimit edit emacs eval exec expr "+
+			"history io jobs lex mail main misc path shf syn table trap tree tty var version vi confstr reallocarray "+
+			"siglist signame strlcat strlcpy strtonum unvis vis issetugid")}},
+		setup: func(_, workloads, work string) error { return copyFiles(filepath.Join(workloads, "oksh-run.sh"), work) },
+		steps: []step{
+			run("oksh", "oksh-run.sh", "./oksh").failing(),
+			run("oksh", "-c", `echo "$0: $*"; echo "flags $-"; set -o vi; set -o | while read a b c; do echo "$a $b"; done`, "name", "x", "y"),
+			run("oksh", "-n", "oksh-run.sh"),
+			run("oksh", "-c", "if then fi").failing(),
+			run("oksh", "-s", "./oksh").from("oksh-run.sh").failing(),
+		},
+		outputs: []string{"sh.out", "sh.fd"},
+	}
+}
+
+// pdpmake is a POSIX make with makefiles of ours. Its commands run under the
+// machine's /bin/sh, in both builds. Which file is newer is fixed by the
+// setup: every source is from the past, and what make builds is from now.
+func pdpmake() program {
+	mk := func(file string, args ...string) step {
+		return run("make", append([]string{"-f", "pdpmake/" + file + ".mk"}, args...)...)
+	}
+	return program{
+		name: "pdpmake", dir: "pdpmake-2.0.3",
+		bins: []binary{{"make", []string{"*.c"}}},
+		setup: func(_, workloads, work string) error {
+			if err := copyTree(filepath.Join(workloads, "pdpmake"), work); err != nil {
+				return err
+			}
+			for _, f := range []struct {
+				name string
+				year int
+			}{{"one.src", 2020}, {"two.src", 2020}, {"extra.src", 2020}, {"stale.src", 2020}, {"stale.out", 2019},
+				{"old.src", 2018}, {"old.mid", 2018}, {"old.out", 2019}} {
+				path, when := filepath.Join(work, f.name), time.Date(f.year, 1, 1, 0, 0, 0, 0, time.UTC)
+				if err := os.WriteFile(path, []byte(f.name+" from the setup\n"), 0o644); err != nil {
+					return err
+				}
+				if err := os.Chtimes(path, when, when); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		steps: []step{
+			mk("macros", "CMD=given"), mk("macros", "-e"),
+			mk("rules"), mk("rules"), mk("rules", "-q", "joined.txt"), mk("rules", "-n", "clean"), mk("rules", "clean"),
+			mk("rules", "-q", "joined.txt").failing(), mk("rules", "-n", "one.out"), mk("rules", "joined.txt"),
+			mk("rules", "nosuchtarget").failing(),
+			mk("more"), mk("more", "MODE=fast", "sub"), mk("more", "-n", "prefixes"), mk("more", "-s", "prefixes"),
+			mk("more", "after", "other").failing(), mk("more", "-k", "after", "other").failing(), mk("more", "-i", "after"),
+			mk("bad").failing(), mk("nosuch").failing(),
+		},
+		outputs: []string{"joined.txt", "stale.out", "old.out", "one.mid"},
+	}
+}
+
+// byacc is Berkeley Yacc on the 68 grammars of its test suite, 36 of which it
+// is meant to refuse, and four parsers that the package ships as yacc wrote
+// them, on a calculation.
+func byacc() program {
+	p := program{
+		name: "byacc", dir: "byacc-20240109",
+		cflags: []string{"-DYYPATCH=20240109", "-DHAVE_MKSTEMP=1", "-DHAVE_GETOPT=1", "-DHAVE_FCNTL_H=1", "-DHAVE_UNISTD_H=1",
+			"-DHAVE_STDLIB_H=1", "-DHAVE_VSNPRINTF=1", "-DHAVE_INTTYPES_H=1"},
+		bins: []binary{
+			{"yacc", prefixed(".", "closure error graph lalr lr0 main mkpar mstring output reader yaccpar symtab verbose warshall")},
+			{"calc", []string{"test/yacc/calc.tab.c"}}, {"calc3", []string{"test/yacc/calc3.tab.c"}},
+			{"pure_calc", []string{"test/yacc/pure_calc.tab.c"}},
+			{"code_calc", []string{"test/yacc/code_calc.code.c", "test/yacc/code_calc.tab.c"}},
+		},
+		setup: func(src, _, work string) error {
+			if err := copyFiles(filepath.Join(src, "test", "*.y"), filepath.Join(work, "test")); err != nil {
+				return err
+			}
+			sums := "a = 10\nb = a * 3 + 4\nb % 7\n(a + b) / 2\n-a\na & 6\na | 5\n017 + 1\nc = b * b * b\nc - 1\n) oops\nc / a\n"
+			return os.WriteFile(filepath.Join(work, "calc.in"), []byte(sums), 0o644)
+		},
+	}
+	for _, g := range strings.Fields("calc calc1 calc2 calc3 calc_code_all calc_code_default calc_code_imports " +
+		"calc_code_provides calc_code_requires calc_code_top code_calc code_debug code_error empty err_syntax10 " +
+		"err_syntax11 err_syntax12 err_syntax18 err_syntax20 error expr.oxout grammar inherit0 inherit1 ok_syntax1 " +
+		"pure_calc pure_error quote_calc quote_calc2 quote_calc3 quote_calc4 varsyntax_calc1") {
+		p.steps = append(p.steps, run("yacc", "-v", "-d", "-b", g, "test/"+g+".y"))
+		p.outputs = append(p.outputs, g+".tab.c", g+".tab.h", g+".output")
+	}
+	for _, g := range strings.Fields("btyacc_calc1 btyacc_demo btyacc_destroy1 btyacc_destroy2 btyacc_destroy3 " +
+		"err_inherit1 err_inherit2 err_inherit3 err_inherit4 err_inherit5 err_syntax1 err_syntax13 err_syntax14 " +
+		"err_syntax15 err_syntax16 err_syntax17 err_syntax19 err_syntax2 err_syntax21 err_syntax22 err_syntax23 " +
+		"err_syntax24 err_syntax25 err_syntax26 err_syntax27 err_syntax3 err_syntax4 err_syntax5 err_syntax6 " +
+		"err_syntax7 err_syntax7a err_syntax7b err_syntax8 err_syntax8a err_syntax9 inherit2") {
+		p.steps = append(p.steps, run("yacc", "-v", "-d", "-b", "bad", "test/"+g+".y").failing())
+	}
+	p.steps = append(p.steps,
+		run("yacc", "-g", "-r", "-t", "-l", "-P", "-i", "-s", "-b", "opt", "test/grammar.y"),
+		run("yacc", "-p", "zz", "-o", "named.c", "-H", "named.h", "test/quote_calc3.y"),
+		run("yacc", "-V"),
+		run("calc").from("calc.in"), run("calc3").from("calc.in"), run("pure_calc").from("calc.in"),
+		run("code_calc").from("calc.in"))
+	p.outputs = append(p.outputs, "opt.code.c", "opt.dot", "opt.tab.c", "opt.tab.i", "named.c", "named.h")
+	return p
+}
+
 func programs3() []program {
-	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg()}
+	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
+		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase(),
+		ltm("ltm", false), ltm("ltm-iec559", true, "-D__STDC_IEC_559__=1"), ltm("ltm-32bit", false, "-DMP_32BIT"),
+		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1"), oksh(), pdpmake(), byacc(), tccSelf(), tccTests2()}
 }

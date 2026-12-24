@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Every program is listed once, its steps run binaries it builds, and its
+// Every program is listed once, its steps run binaries it builds or links, and its
 // compared files are ones that a step or the program names.
 func TestProgramList(t *testing.T) {
 	seen := map[string]bool{}
@@ -22,6 +22,15 @@ func TestProgramList(t *testing.T) {
 			bins["./"+b.name] = true
 		}
 		for i, s := range p.steps {
+			if s.links {
+				// A step that links makes a binary for the steps after it.
+				if len(s.argv) < 3 {
+					t.Errorf("%s step %d links nothing", p.name, i+1)
+					continue
+				}
+				bins["./"+s.argv[1]] = true
+				continue
+			}
 			if !bins[s.argv[0]] {
 				t.Errorf("%s step %d runs %s, which it does not build", p.name, i+1, s.argv[0])
 			}

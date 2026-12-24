@@ -148,6 +148,12 @@ var limitsHeader string
 //go:embed libc/stdio.h
 var stdioHeader string
 
+//go:embed libc/wchar.h
+var wcharHeader string
+
+//go:embed libc/wctype.h
+var wctypeHeader string
+
 // stdatomicHeader is the compiler's own <stdatomic.h>. A program for musl,
 // compiled with -nostdinc, finds the same file on its include path
 // (muslsrc.UserIncludeDirs).
@@ -222,85 +228,88 @@ intmax_t  imaxabs(intmax_t j);
 imaxdiv_t imaxdiv(intmax_t numer, intmax_t denom);
 intmax_t  strtoimax(const char *s, char **end, int base);
 uintmax_t strtoumax(const char *s, char **end, int base);
-#define PRId8 "d"
-#define PRId16 "d"
+typedef unsigned int wchar_t;
+intmax_t  wcstoimax(const wchar_t *s, wchar_t **end, int base);
+uintmax_t wcstoumax(const wchar_t *s, wchar_t **end, int base);
+#define PRId8 "hhd"
+#define PRId16 "hd"
 #define PRId32 "d"
 #define PRId64 "ld"
-#define PRIdLEAST8 "d"
-#define PRIdLEAST16 "d"
+#define PRIdLEAST8 "hhd"
+#define PRIdLEAST16 "hd"
 #define PRIdLEAST32 "d"
 #define PRIdLEAST64 "ld"
-#define PRIdFAST8 "d"
+#define PRIdFAST8 "hhd"
 #define PRIdFAST16 "ld"
 #define PRIdFAST32 "ld"
 #define PRIdFAST64 "ld"
 #define PRIdMAX "ld"
 #define PRIdPTR "ld"
-#define PRIi8 "i"
-#define PRIi16 "i"
+#define PRIi8 "hhi"
+#define PRIi16 "hi"
 #define PRIi32 "i"
 #define PRIi64 "li"
-#define PRIiLEAST8 "i"
-#define PRIiLEAST16 "i"
+#define PRIiLEAST8 "hhi"
+#define PRIiLEAST16 "hi"
 #define PRIiLEAST32 "i"
 #define PRIiLEAST64 "li"
-#define PRIiFAST8 "i"
+#define PRIiFAST8 "hhi"
 #define PRIiFAST16 "li"
 #define PRIiFAST32 "li"
 #define PRIiFAST64 "li"
 #define PRIiMAX "li"
 #define PRIiPTR "li"
-#define PRIo8 "o"
-#define PRIo16 "o"
+#define PRIo8 "hho"
+#define PRIo16 "ho"
 #define PRIo32 "o"
 #define PRIo64 "lo"
-#define PRIoLEAST8 "o"
-#define PRIoLEAST16 "o"
+#define PRIoLEAST8 "hho"
+#define PRIoLEAST16 "ho"
 #define PRIoLEAST32 "o"
 #define PRIoLEAST64 "lo"
-#define PRIoFAST8 "o"
+#define PRIoFAST8 "hho"
 #define PRIoFAST16 "lo"
 #define PRIoFAST32 "lo"
 #define PRIoFAST64 "lo"
 #define PRIoMAX "lo"
 #define PRIoPTR "lo"
-#define PRIu8 "u"
-#define PRIu16 "u"
+#define PRIu8 "hhu"
+#define PRIu16 "hu"
 #define PRIu32 "u"
 #define PRIu64 "lu"
-#define PRIuLEAST8 "u"
-#define PRIuLEAST16 "u"
+#define PRIuLEAST8 "hhu"
+#define PRIuLEAST16 "hu"
 #define PRIuLEAST32 "u"
 #define PRIuLEAST64 "lu"
-#define PRIuFAST8 "u"
+#define PRIuFAST8 "hhu"
 #define PRIuFAST16 "lu"
 #define PRIuFAST32 "lu"
 #define PRIuFAST64 "lu"
 #define PRIuMAX "lu"
 #define PRIuPTR "lu"
-#define PRIx8 "x"
-#define PRIx16 "x"
+#define PRIx8 "hhx"
+#define PRIx16 "hx"
 #define PRIx32 "x"
 #define PRIx64 "lx"
-#define PRIxLEAST8 "x"
-#define PRIxLEAST16 "x"
+#define PRIxLEAST8 "hhx"
+#define PRIxLEAST16 "hx"
 #define PRIxLEAST32 "x"
 #define PRIxLEAST64 "lx"
-#define PRIxFAST8 "x"
+#define PRIxFAST8 "hhx"
 #define PRIxFAST16 "lx"
 #define PRIxFAST32 "lx"
 #define PRIxFAST64 "lx"
 #define PRIxMAX "lx"
 #define PRIxPTR "lx"
-#define PRIX8 "X"
-#define PRIX16 "X"
+#define PRIX8 "hhX"
+#define PRIX16 "hX"
 #define PRIX32 "X"
 #define PRIX64 "lX"
-#define PRIXLEAST8 "X"
-#define PRIXLEAST16 "X"
+#define PRIXLEAST8 "hhX"
+#define PRIXLEAST16 "hX"
 #define PRIXLEAST32 "X"
 #define PRIXLEAST64 "lX"
-#define PRIXFAST8 "X"
+#define PRIXFAST8 "hhX"
 #define PRIXFAST16 "lX"
 #define PRIXFAST32 "lX"
 #define PRIXFAST64 "lX"
@@ -432,6 +441,7 @@ struct lconv {
 #define LC_MONETARY 3
 #define LC_NUMERIC  4
 #define LC_TIME     5
+#define LC_MESSAGES 6
 char *setlocale(int category, const char *locale);
 struct lconv *localeconv(void);
 #endif
@@ -585,7 +595,9 @@ size_t strxfrm(char *dst, const char *src, size_t n);
 char  *strpbrk(const char *s, const char *accept);
 #endif
 `,
-	"stdio.h": stdioHeader,
+	"stdio.h":  stdioHeader,
+	"wchar.h":  wcharHeader,
+	"wctype.h": wctypeHeader,
 	"stdlib.h": `
 /* gaston built-in <stdlib.h> */
 #ifndef _STDLIB_H
@@ -620,7 +632,8 @@ typedef struct { int quot; int rem; } div_t;
 typedef struct { long quot; long rem; } ldiv_t;
 typedef struct { long long quot; long long rem; } lldiv_t;
 #define NULL 0
-#define MB_CUR_MAX 1
+size_t __locale_mb_cur_max(void);
+#define MB_CUR_MAX __locale_mb_cur_max()
 long long atoll(const char *s);
 float strtof(const char *s, char **end);
 long double strtold(const char *s, char **end);
@@ -1506,6 +1519,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __GNUC_PATCHLEVEL__     1
 #define __GNUC_STDC_INLINE__    1
 #define __GXX_ABI_VERSION       1002
+#define __VERSION__             "4.2.1 compatible gaston"
 
 /* ── standard C ─────────────────────────────────────────────────────── */
 #define __STDC__                1
@@ -1519,10 +1533,18 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __AARCH64EL__           1
 #define __ARM_64BIT_STATE       1
 #define __ARM_ARCH              8
+#define __ARM_ARCH_8A           1
 #define __ARM_ARCH_ISA_A64      1
-#define __ARM_ARCH_PROFILE      'A'
+#define __ARM_ARCH_PROFILE      65
 #define __ARM_PCS_AAPCS64       1
 #define __ARM_SIZEOF_WCHAR_T    4
+#define __ARM_SIZEOF_MINIMAL_ENUM 4
+/* The largest alignments that are kept, as powers of two. */
+#define __ARM_ALIGN_MAX_PWR     28
+#define __ARM_ALIGN_MAX_STACK_PWR 16
+/* Hardware single (4) and double (8). GCC also says half (2): gaston has no
+   __fp16. */
+#define __ARM_FP                12
 #define __linux__               1
 #define __linux                 1
 #define linux                   1
@@ -1559,11 +1581,11 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 
 /* ── integer type names ──────────────────────────────────────────────── */
 #define __INT8_TYPE__           signed char
-#define __INT16_TYPE__          short
+#define __INT16_TYPE__          short int
 #define __INT32_TYPE__          int
 #define __INT64_TYPE__          long int
 #define __UINT8_TYPE__          unsigned char
-#define __UINT16_TYPE__         unsigned short
+#define __UINT16_TYPE__         short unsigned int
 #define __UINT32_TYPE__         unsigned int
 #define __UINT64_TYPE__         long unsigned int
 #define __INT_FAST8_TYPE__      signed char
@@ -1571,7 +1593,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __INT_FAST32_TYPE__     long int
 #define __INT_FAST64_TYPE__     long int
 #define __INT_LEAST8_TYPE__     signed char
-#define __INT_LEAST16_TYPE__    short
+#define __INT_LEAST16_TYPE__    short int
 #define __INT_LEAST32_TYPE__    int
 #define __INT_LEAST64_TYPE__    long int
 #define __UINT_FAST8_TYPE__     unsigned char
@@ -1579,7 +1601,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __UINT_FAST32_TYPE__    long unsigned int
 #define __UINT_FAST64_TYPE__    long unsigned int
 #define __UINT_LEAST8_TYPE__    unsigned char
-#define __UINT_LEAST16_TYPE__   unsigned short
+#define __UINT_LEAST16_TYPE__   short unsigned int
 #define __UINT_LEAST32_TYPE__   unsigned int
 #define __UINT_LEAST64_TYPE__   long unsigned int
 #define __INTMAX_TYPE__         long int
@@ -1591,54 +1613,56 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __WCHAR_TYPE__          unsigned int
 #define __WINT_TYPE__           unsigned int
 #define __SIG_ATOMIC_TYPE__     int
-#define __CHAR16_TYPE__         unsigned short
+#define __CHAR16_TYPE__         short unsigned int
 #define __CHAR32_TYPE__         unsigned int
 
 /* ── integer limits ──────────────────────────────────────────────────── */
-#define __SCHAR_MAX__           127
-#define __SHRT_MAX__            32767
-#define __INT_MAX__             2147483647
-#define __LONG_MAX__            9223372036854775807L
-#define __LONG_LONG_MAX__       9223372036854775807LL
-#define __WCHAR_MAX__           4294967295U
-#define __WINT_MAX__            4294967295U
+#define __SCHAR_MAX__           0x7f
+#define __SHRT_MAX__            0x7fff
+#define __INT_MAX__             0x7fffffff
+#define __LONG_MAX__            0x7fffffffffffffffL
+#define __LONG_LONG_MAX__       0x7fffffffffffffffLL
+#define __WCHAR_MAX__           0xffffffffU
+#define __WINT_MAX__            0xffffffffU
 #define __WINT_MIN__            0U
 #define __WCHAR_MIN__           0U
 #define __SIG_ATOMIC_MIN__      (-__SIG_ATOMIC_MAX__ - 1)
-#define __SIZE_MAX__            18446744073709551615UL
-#define __PTRDIFF_MAX__         9223372036854775807L
-#define __INTMAX_MAX__          9223372036854775807L
-#define __UINTMAX_MAX__         18446744073709551615UL
-#define __INTPTR_MAX__          9223372036854775807L
-#define __UINTPTR_MAX__         18446744073709551615UL
-#define __INT8_MAX__            127
-#define __INT16_MAX__           32767
-#define __INT32_MAX__           2147483647
-#define __INT64_MAX__           9223372036854775807L
-#define __UINT8_MAX__           255
-#define __UINT16_MAX__          65535
-#define __UINT32_MAX__          4294967295U
-#define __UINT64_MAX__          18446744073709551615UL
-#define __INT_FAST8_MAX__       127
-#define __INT_FAST16_MAX__      9223372036854775807L
-#define __INT_FAST32_MAX__      9223372036854775807L
-#define __INT_FAST64_MAX__      9223372036854775807L
-#define __INT_LEAST8_MAX__      127
-#define __INT_LEAST16_MAX__     32767
-#define __INT_LEAST32_MAX__     2147483647
-#define __INT_LEAST64_MAX__     9223372036854775807L
-#define __UINT_FAST8_MAX__      255
-#define __UINT_FAST16_MAX__     18446744073709551615UL
-#define __UINT_FAST32_MAX__     18446744073709551615UL
-#define __UINT_FAST64_MAX__     18446744073709551615UL
-#define __UINT_LEAST8_MAX__     255
-#define __UINT_LEAST16_MAX__    65535
-#define __UINT_LEAST32_MAX__    4294967295U
-#define __UINT_LEAST64_MAX__    18446744073709551615UL
-#define __SIG_ATOMIC_MAX__      2147483647
+#define __SIZE_MAX__            0xffffffffffffffffUL
+#define __PTRDIFF_MAX__         0x7fffffffffffffffL
+#define __INTMAX_MAX__          0x7fffffffffffffffL
+#define __UINTMAX_MAX__         0xffffffffffffffffUL
+#define __INTPTR_MAX__          0x7fffffffffffffffL
+#define __UINTPTR_MAX__         0xffffffffffffffffUL
+#define __INT8_MAX__            0x7f
+#define __INT16_MAX__           0x7fff
+#define __INT32_MAX__           0x7fffffff
+#define __INT64_MAX__           0x7fffffffffffffffL
+#define __UINT8_MAX__           0xff
+#define __UINT16_MAX__          0xffff
+#define __UINT32_MAX__          0xffffffffU
+#define __UINT64_MAX__          0xffffffffffffffffUL
+#define __INT_FAST8_MAX__       0x7f
+#define __INT_FAST16_MAX__      0x7fffffffffffffffL
+#define __INT_FAST32_MAX__      0x7fffffffffffffffL
+#define __INT_FAST64_MAX__      0x7fffffffffffffffL
+#define __INT_LEAST8_MAX__      0x7f
+#define __INT_LEAST16_MAX__     0x7fff
+#define __INT_LEAST32_MAX__     0x7fffffff
+#define __INT_LEAST64_MAX__     0x7fffffffffffffffL
+#define __UINT_FAST8_MAX__      0xff
+#define __UINT_FAST16_MAX__     0xffffffffffffffffUL
+#define __UINT_FAST32_MAX__     0xffffffffffffffffUL
+#define __UINT_FAST64_MAX__     0xffffffffffffffffUL
+#define __UINT_LEAST8_MAX__     0xff
+#define __UINT_LEAST16_MAX__    0xffff
+#define __UINT_LEAST32_MAX__    0xffffffffU
+#define __UINT_LEAST64_MAX__    0xffffffffffffffffUL
+#define __SIG_ATOMIC_MAX__      0x7fffffff
 #define __INT_WIDTH__           32
 #define __LONG_WIDTH__          64
 #define __LLONG_WIDTH__         64
+#define __LONG_LONG_WIDTH__     64
+#define __SCHAR_WIDTH__         8
 #define __SHRT_WIDTH__          16
 #define __BOOL_WIDTH__          1
 #define __WCHAR_WIDTH__         32
@@ -1776,14 +1800,16 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __FLT_MAX_EXP__         128
 #define __FLT_MIN_10_EXP__      (-37)
 #define __FLT_MAX_10_EXP__      38
-#define __FLT_MAX__             3.40282347e+38F
-#define __FLT_MIN__             1.17549435e-38F
-#define __FLT_EPSILON__         1.19209290e-7F
-#define __FLT_DENORM_MIN__      1.40129846e-45F
+#define __FLT_MAX__             3.40282346638528859811704183484516925e+38F
+#define __FLT_MIN__             1.17549435082228750796873653722224568e-38F
+#define __FLT_EPSILON__         1.19209289550781250000000000000000000e-7F
+#define __FLT_DENORM_MIN__      1.40129846432481707092372958328991613e-45F
 #define __FLT_HAS_DENORM__      1
 #define __FLT_HAS_INFINITY__    1
 #define __FLT_HAS_QUIET_NAN__   1
 #define __FLT_DECIMAL_DIG__     9
+#define __FLT_NORM_MAX__        3.40282346638528859811704183484516925e+38F
+#define __FLT_IS_IEC_60559__    1
 #define __DBL_MANT_DIG__        53
 #define __DBL_DIG__             15
 #define __DBL_MIN_EXP__         (-1021)
@@ -1798,6 +1824,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __DBL_HAS_INFINITY__    1
 #define __DBL_HAS_QUIET_NAN__   1
 #define __DBL_DECIMAL_DIG__     17
+#define __DBL_NORM_MAX__        1.7976931348623157e+308
+#define __DBL_IS_IEC_60559__    1
 /* long double is 128-bit quad (AArch64 binary128); arithmetic uses low 64 bits as double */
 #define __LDBL_MANT_DIG__       113
 #define __LDBL_DIG__            33
@@ -1813,16 +1841,24 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __LDBL_HAS_INFINITY__   1
 #define __LDBL_HAS_QUIET_NAN__  1
 #define __LDBL_DECIMAL_DIG__    36
+#define __LDBL_NORM_MAX__       1.18973149535723176508575932662800702e+4932L
 #define __DECIMAL_DIG__         17
 #define __FP_FAST_FMA           1
 #define __FP_FAST_FMAF          1
 #define __FINITE_MATH_ONLY__    0
+/* float and double arithmetic is IEC 60559's, in their own precision. */
+#define __FLT_EVAL_METHOD__     0
+#define __FLT_EVAL_METHOD_C99__ 0
+#define __FLT_EVAL_METHOD_TS_18661_3__ 0
+#define __GCC_IEC_559           2
+#define __GCC_IEC_559_COMPLEX   2
 
 /* ── endianness ──────────────────────────────────────────────────────── */
 #define __ORDER_LITTLE_ENDIAN__ 1234
 #define __ORDER_BIG_ENDIAN__    4321
 #define __ORDER_PDP_ENDIAN__    3412
 #define __BYTE_ORDER__          __ORDER_LITTLE_ENDIAN__
+#define __FLOAT_WORD_ORDER__    __ORDER_LITTLE_ENDIAN__
 #define __LITTLE_ENDIAN__       1
 
 /* ── GCC atomic lock-free guarantees ────────────────────────────────── */
@@ -1850,6 +1886,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __ATOMIC_SEQ_CST        5
 
 #define __USER_LABEL_PREFIX__
+#define __REGISTER_PREFIX__
 
 /* ── Neutralise GCC-specific declaration attributes / extensions ─────── */
 /* __attribute__((...)) is parsed directly by the lexer; only the         */
@@ -1899,6 +1936,10 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.process(longDoubleMacros(builtinSrc), "<builtin>")
+	if useLongDouble64 {
+		// Not of binary128, whose arithmetic is double's.
+		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", "<builtin>")
+	}
 	pp.process(cStd.macros(), "<builtin>")
 
 	// Apply the -D and -U options of the command line, in their order.

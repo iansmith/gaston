@@ -107,3 +107,21 @@ fetch miniz-3.0.2 miniz-3.0.2.tar.gz \
 fetch jpeg-9f jpegsrc.v9f.tar.gz \
 	04705c110cb2469caa79fb71fba3d7bf834914706e9641a4589485c1f832565b \
 	https://www.ijg.org/files/jpegsrc.v9f.tar.gz
+fetch onig-6.9.9 onig-6.9.9.tar.gz \
+	60162bd3b9fc6f4886d4c7a07925ffd374167732f55dce8c491bfd9cd818a6cf \
+	https://github.com/kkos/oniguruma/releases/download/v6.9.9/onig-6.9.9.tar.gz
+fetch sbase-0.1 sbase-0.1.tar.gz \
+	86f6bb67bcc7df3ba7a3f11da72eaeb2cf58c23e9a35a7dbcd316395d934c634 \
+	https://dl.suckless.org/sbase/sbase-0.1.tar.gz
+fetch libtommath-1.3.0 ltm-1.3.0.tar.xz \
+	296272d93435991308eb73607600c034b558807a07e829e751142e65ccfa9d08 \
+	https://github.com/libtom/libtommath/releases/download/v1.3.0/ltm-1.3.0.tar.xz
+fetch oksh-7.5 oksh-7.5.tar.gz \
+	40b895c3f8e9311bfe2b230e9b3786712550ef488ced33bfd7cd3f89fceeed5d \
+	https://github.com/ibara/oksh/releases/download/oksh-7.5/oksh-7.5.tar.gz
+fetch pdpmake-2.0.3 pdpmake-2.0.3.tar.gz \
+	92fe09b614ebe94de25154b383cc136b07f75e26d5e2febf27a343c4b8fa18ad \
+	https://github.com/rmyorston/pdpmake/archive/refs/tags/2.0.3.tar.gz
+fetch byacc-20240109 byacc-20240109.tgz \
+	f2897779017189f1a94757705ef6f6e15dc9208ef079eea7f28abec577e08446 \
+	https://invisible-mirror.net/archives/byacc/byacc-20240109.tgz

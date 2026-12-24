@@ -44,7 +44,7 @@ libpng check:tests/pngvalid-transform PASS
 pcre2 configure PASS
 pcre2 make PASS
 pcre2 check FAIL  # the test below
-pcre2 check:RunGrepTest FAIL@150  # musl's setlocale accepts any locale name, so badlocale is not rejected
+pcre2 check:RunGrepTest FAIL@150  # musl's setlocale accepts any locale name, so badlocale is not rejected; the same test fails with CC=musl-gcc
 pcre2 check:RunTest PASS
 pcre2 check:pcre2posix_test PASS
 bc configure PASS
