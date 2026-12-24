@@ -65,6 +65,7 @@ what the rules do, into the build's generated directory (`generate.go`).
 | LibTomCrypt 1.18.2 | the library with LibTomMath 1.3.0 as its arithmetic, 592 files. `ltc-run.c`, ours, prints 777 lines that must be the same bytes: every hash on seven lengths with HMAC, PBKDF2 and HKDF; every block cipher in ECB, CBC, CTR, CFB and OFB with OMAC, PMAC, XCBC and F9, and GCM, CCM, EAX, OCB3 and XTS for those of 16 bytes; the stream ciphers, Poly1305, the BLAKE2 MACs and ChaCha20-Poly1305; every generator but the system's; base64, CRC-32, Adler-32, DER and big-number arithmetic; and RSA of 512 to 1536 bits, ECC on four curves, DSA and Diffie-Hellman with keys from a generator that is seeded with fixed bytes (keys, signatures, ciphertexts and shared secrets). And the package's `test`, one test function to a run, 18 of its 21 (not `dh_test` and `ecc_tests`, 164 of its 188 seconds under gcc; `katja_test` does nothing): they check themselves, take their keys from `/dev/urandom` and print times and the compiler's name, so only their exit status and standard error are compared |
 | Mbed TLS 3.6.2 | the library as its Makefiles build it, 113 files, with the self-tests of the library (30 suites). The default configuration has inline asm for AArch64 in its constant-time code and its multiplication, so `mbedtls` does not compile (reduction 6); `mbedtls-no-asm` does, and runs 111 steps: the self-tests; `mbedtls-handshake.c`, ours, in which a client and a server of the library in one process make 14 connections of TLS 1.2 and 1.3 (ECDHE, DHE, RSA and PSK key exchange, six ciphers, five groups, a second ClientHello, client certificates, ALPN), send 57,388 bytes both ways and close, and 9 connections that must fail, with the errors and the verification flags; and 28 programs of the package on its test certificates, keys, requests and revocation lists: they parse and write keys (encrypted ones too), sign and verify with RSA and ECDSA, make certificate requests and certificates and verify the chains, encrypt and decrypt files with seven ciphers, and run the examples of the PSA interface. The 27 files they write are compared |
 | TinyCC 0.9.27, compiling itself | `tcc-self`: the tcc of each build compiles `tcc.c` and `lib/lib-arm64.c`; the build's own linker and musl make a second tcc of those objects, which compiles `tcc.c` again and 82 programs of tcc's `tests/tests2` (all that its Makefile runs on arm64, but the two that need `tcc -run`); those are linked the same way and run. Every object must be the same bytes in both builds, and every program must print the same. The linking is the harness's: tcc 0.9.27 cannot link the musl that gcc built |
+| stb (commit 2186693) | our `stb-run.c`: `stb_image` on 17 PNG, JPEG, BMP, GIF and PPM files, `stb_image_write` in five formats, and `stb_perlin`, `stb_rect_pack`, `stb_ds`, `stb_c_lexer`, `stb_divide`, `stb_dxt`, `stb_hexwave`. The package has a file `.NO_AI`: it is test input here and nothing of this work goes to that project, no issue, patch, report or comment |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:
@@ -80,6 +81,7 @@ construct, so that the rest of it is still checked:
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11, fixed: `onig` has them) |
 | `mbedtls-no-asm` | a user configuration file, the package's own switch (`MBEDTLS_USER_CONFIG_FILE`), that takes out `MBEDTLS_HAVE_ASM` (inline asm, reduction 6) and `MBEDTLS_AESCE_C` (AES through `<arm_neon.h>`, reduction 9; gaston does not define `__ARM_NEON`, so the package leaves that code out by itself under gaston, and the self-test would say "using AESCE" in the gcc build alone) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
+| `stb-no-simd` | `-DSTBI_NO_SIMD`, the package's own switch: `stb_image.h` includes `<arm_neon.h>` on any AArch64 (reduction 9) |
 | `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run (reduction 16) |
 
 `bc` needed none in the end: it is written with K&R definitions, which compile
@@ -269,10 +271,11 @@ class but that and `SAME` makes the exit status 1. gaston is given
 13 warns about and gaston otherwise refuses. Without csmith the command says
 that it checked nothing and exits with status 0.
 
-## What the failures are (master after PR #119)
+## What the failures are (master after PR #120)
 
-41 of the 45 entries pass. `brotli`, `xxhash` and `mbedtls` (inline asm, reduction 6) do
-not compile, and each has a second entry that avoids the construct and passes.
+42 of the 47 entries pass. `brotli`, `xxhash` and `mbedtls` (inline asm, reduction 6) and
+`stb` (`<arm_neon.h>`, reduction 9) do not compile, and each has a second entry that avoids
+the construct and passes.
 `onig` passes since universal character names exist (reduction 11).
 `tcc-self` gives wrong output (reduction 16). Every other program passes as its authors wrote it, LibTomMath
 with its 128-bit product among them.
@@ -298,7 +301,7 @@ ordinary C each one stops:
 | 6 | `inline-asm.c` | inline asm with instructions | xxhash, brotli, mbedtls |
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
 | 8 | `implicit-declaration.c` | fixed by PR #109 (it was: a call to an undeclared function is an error; gcc 13 accepts it with a warning, gcc 14 does not) | pcre2, until `-DHAVE_UNISTD_H=1` |
-| 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
+| 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | stb, and any program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 | 11 | `universal-character-name.c` | fixed by PR #112 (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
 | 12 | `known-condition.c` | fixed by PR #109 (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |

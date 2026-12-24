@@ -290,6 +290,11 @@ func buildGroups() []sourceGroup {
 				"pico-atexit.c":     true,
 				"pico-onexit.c":     true,
 				"pico-cxa-atexit.c": true,
+				// libc/setenv.c and putenv.c define these: picolibc's
+				// reallocate an array they did not allocate, fault on a null
+				// environ and copy what putenv is given.
+				"setenv.c": true,
+				"putenv.c": true,
 				// tinystdio's ecvt, fcvt and gcvt are the ones in use.
 				"efgcvt.c": true,
 			},

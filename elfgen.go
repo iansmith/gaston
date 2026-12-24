@@ -1356,6 +1356,7 @@ const sbrkGlobalName = "sbrk_cur_brk"
 func (g *elfGen) emitSbrkFn() {
 	cb := g.cb
 	cb.defineLabel("sbrk")
+	cb.defineLabel("__sys_sbrk")
 
 	// Prologue.
 	cb.emit(encSUBimm(regSP, regSP, 48))
@@ -1419,7 +1420,10 @@ func (g *elfGen) emitSbrkFn() {
 // emitPosixSyscalls emits thin wrappers for the POSIX syscalls that picolibc
 // needs: read, write, open, close, lseek, the process calls _exit, getpid and
 // kill, and the raw openat and unlinkat that libc/open.c and libc/unlink.c
-// turn into the errno-setting functions.  Each is a leaf function that loads
+// turn into the errno-setting functions.  read, write, close, lseek and kill
+// also answer to __sys_ names: libc/read.c and its siblings define the
+// errno-setting functions over those, and take the plain names' place in a link
+// with libgastonc.a.  Each is a leaf function that loads
 // the syscall number into X8 and executes SVC #0.  Arguments are already in
 // X0-X2 per the AAPCS64 calling convention, matching the Linux syscall ABI.
 func (g *elfGen) emitPosixSyscalls() {
@@ -1427,12 +1431,14 @@ func (g *elfGen) emitPosixSyscalls() {
 
 	// ssize_t read(int fd, void *buf, size_t count)  — syscall 63
 	cb.defineLabel("read")
+	cb.defineLabel("__sys_read")
 	cb.emitMOVimm(regX8, 63)
 	cb.emit(encSVC(0))
 	cb.emit(encRET())
 
 	// ssize_t write(int fd, const void *buf, size_t count)  — syscall 64
 	cb.defineLabel("write")
+	cb.defineLabel("__sys_write")
 	cb.emitMOVimm(regX8, 64)
 	cb.emit(encSVC(0))
 	cb.emit(encRET())
@@ -1454,12 +1460,14 @@ func (g *elfGen) emitPosixSyscalls() {
 
 	// int close(int fd)  — syscall 57
 	cb.defineLabel("close")
+	cb.defineLabel("__sys_close")
 	cb.emitMOVimm(regX8, 57)
 	cb.emit(encSVC(0))
 	cb.emit(encRET())
 
 	// off_t lseek(int fd, off_t offset, int whence)  — syscall 62
 	cb.defineLabel("lseek")
+	cb.defineLabel("__sys_lseek")
 	cb.emitMOVimm(regX8, 62)
 	cb.emit(encSVC(0))
 	cb.emit(encRET())
@@ -1468,6 +1476,16 @@ func (g *elfGen) emitPosixSyscalls() {
 	cb.defineLabel("_exit")
 	cb.emitMOVimm(regX8, 94)
 	cb.emit(encSVC(0))
+
+	// long __sys_call(long number, long a, b, c, d, e, f) — any other call, for
+	// the wrappers in libc/.
+	cb.defineLabel("__sys_call")
+	cb.emit(encMOVreg(regX8, regX0))
+	for r := regX0; r < regX0+6; r++ {
+		cb.emit(encMOVreg(r, r+1))
+	}
+	cb.emit(encSVC(0))
+	cb.emit(encRET())
 
 	for _, sc := range []struct {
 		name string
@@ -1480,6 +1498,9 @@ func (g *elfGen) emitPosixSyscalls() {
 		{"__sys_ioctl", 29},
 	} {
 		cb.defineLabel(sc.name)
+		if sc.name == "kill" {
+			cb.defineLabel("__sys_kill")
+		}
 		cb.emitMOVimm(regX8, sc.num)
 		cb.emit(encSVC(0))
 		cb.emit(encRET())

@@ -40,6 +40,9 @@ type lexer struct {
 	frame             declFrame         // position in the current declaration (attrs.go)
 	frames            []declFrame       // enclosing declarations, one per open '{'
 	declEnded         bool              // the last token ended a declaration
+	std               []*stdSpec        // the values of the STD_ATTR tokens: stdattr.go
+	tagAligns         map[string]int    // see stdTagOnly
+	attrEnd           int               // where the last __attribute__((...)) ends in src
 	closedStruct      bool              // the last '}' closed a struct or union body
 	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
@@ -48,6 +51,8 @@ type lexer struct {
 	closedEnum        bool              // the last '}' closed the list of an enum
 	attrOnEnum        bool              // the last __attribute__ stood where it is that of an enumerated type
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
+	attrForType       bool              // and whether those attributes are next to the body of a struct, union or enum
+	afterStar         bool              // the last token was the "*" of a declarator, or a qualifier behind it
 	symAttrs          map[string]*SymbolAttrs
 	copied            map[string][]declAttr // the attributes that a copy attribute takes, by name: copyattr.go
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
@@ -709,12 +714,9 @@ scan:
 	case '?':
 		return QUESTION
 	case '[':
-		// C23 [[attribute]] syntax: the entire [[...]] block is consumed
-		// here, and only noreturn in it says something (noreturn.go).
-		if l.pos < len(l.src) && l.src[l.pos] == '[' {
-			l.pos++ // consume second '['
-			l.stdAttrs()
-			return l.lex(lval) // re-enter to get the next real token
+		// "[[": attributes in the syntax of C23, one token (stdattr.go).
+		if l.stdSecond() {
+			return l.stdAttrs(lval)
 		}
 		return int(c)
 	default:

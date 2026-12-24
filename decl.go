@@ -31,6 +31,7 @@ type DeclSpec struct {
 	isTagged  bool    // named is a struct, union or enum specifier
 	isAnon    bool    // named is a struct or union defined here without a tag
 	tagDef    bool    // named is a struct, union or enum defined here
+	stdPrefix bool    // "[[a]]" stands in front of the specifiers (stdDecl)
 	isAuto    bool    // __auto_type: the type is that of the initializer
 }
 
@@ -48,6 +49,11 @@ type declAttrs struct {
 	// enumMode is the mode of the enumerated type that is defined here: the
 	// last one, or the first that no enumerated type can have.
 	enumMode int
+
+	ofEnum       bool       // packed stands behind enum or behind the body of one: the type's, not what is declared with it
+	afterKeyword bool       // from "struct [[a]]": see stdTagOnly
+	late         []declAttr // in brackets, of a parameter: see stdParam
+	tagVis       bool       // "[[gnu::visibility(v)]]" behind struct, union or enum: see tagVisibility
 }
 
 func (a *declAttrs) add(b declAttrs) {
@@ -58,6 +64,8 @@ func (a *declAttrs) add(b declAttrs) {
 		a.enumMode = b.enumMode
 	}
 	a.packed = a.packed || b.packed
+	a.ofEnum = a.ofEnum || b.ofEnum
+	a.late = append(a.late, b.late...)
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
 }
@@ -196,7 +204,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 	case ds.enumDef == nil:
 	case ds.attrs.enumMode != 0: // also if it is packed
 		l.enumInMode(ds.named, ds.enumDef, machineModes[ds.attrs.enumMode-1])
-	case ds.attrs.packed:
+	case ds.attrs.packed && ds.attrs.ofEnum:
 		ds.named.setEnumKind(enumKind(ds.enumDef, true))
 	}
 	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof {
@@ -288,6 +296,7 @@ type derivation struct {
 	inside bool       // array: "[static n]" or "[const n]"
 	quals  qualifiers // pointer, or array parameter as a pointer: "* const", "[const n]"
 	star   bool       // array: "[*]"
+	align  int        // pointer or array: of "* [[gnu::aligned(n)]]", 0 without it (stdattr.go)
 	params []*Node    // function
 	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
 }
@@ -295,17 +304,19 @@ type derivation struct {
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
 // with its derivations, the one applied to the name first.
 type Declarator struct {
-	pos    srcPos
-	Name   string
-	derivs []derivation
-	attrs  declAttrs
-	Init   *Node // initializer
-	width  *int  // bit-field width
-	label  *asmLabel
+	pos     srcPos
+	Name    string
+	derivs  []derivation
+	attrs   declAttrs
+	Init    *Node // initializer
+	width   *int  // bit-field width
+	label   *asmLabel
+	grouped bool // "(declarator)" with nothing behind it yet (stdattr.go)
 }
 
 func (d *Declarator) derive(dv ...derivation) *Declarator {
 	d.derivs = append(d.derivs, dv...)
+	d.grouped = false
 	return d
 }
 
@@ -350,6 +361,9 @@ func pointerTo(ct *CType) *CType {
 func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CType, sizes []*Node) {
 	attrs := ds.attrs
 	attrs.add(d.attrs)
+	if attrs.packed && !attrs.ofEnum && (ctx == inVariable || ctx == inParam || ctx == inTypedef) {
+		l.warn("'packed' attribute ignored") // gcc: it is for a member and for a type
+	}
 	name := "type name"
 	if d.Name != "" {
 		name = "'" + d.Name + "'"
@@ -494,7 +508,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			if dv.quals&qualRestrict != 0 && ct.IsFuncType {
 				l.Error("invalid use of 'restrict'")
 			}
-			ct = qualified(pointerTo(ct), dv.quals)
+			ct = alignedType(qualified(pointerTo(ct), dv.quals), dv.align)
 		case TypeFuncPtr:
 			if ct.IsFuncType || ct.Kind == TypeIntArray {
 				l.Error(fmt.Sprintf("%s declared as function returning a function or an array", name))
@@ -578,6 +592,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				ct, size = l.variableArray(ct, dv.bound)
 				sizes = append(sizes, size)
 			}
+			ct = alignedType(ct, dv.align)
 		}
 	}
 	if ctx == inParam && ct.IsFuncType {
@@ -783,7 +798,7 @@ func (l *lexer) endOfFile() []*Node {
 func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 	l.noAlignas(ds, "a function")
 	l.noAutoType(ds)
-	n := &Node{Pos: d.pos, Kind: KindFunDecl, Name: d.Name, IsStatic: ds.IsStatic, IsExtern: ds.IsExtern}
+	n := &Node{Pos: d.pos, Kind: KindFunDecl, Name: d.Name, IsStatic: ds.IsStatic, IsExtern: ds.IsExtern, IsInline: ds.IsInline}
 	ret := ct.Fn.Ret
 	n.Type, n.StructTag, n.Pointee = ret.Kind, ret.Tag, ret.valuePointee()
 	n.NoProto, n.Fn = ct.Fn.NoProto, ct.Fn
@@ -924,6 +939,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	}
 	l.inlineParam(ds, d)
 	ct, sizes := l.declared(ds, d, inParam)
+	l.stdParam(ct, d.Name, append(ds.attrs.late, d.attrs.late...))
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
 	if n.Pos.line == 0 {
@@ -942,6 +958,9 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 // emptyDecl handles a declaration without declarators, which only declares
 // what its specifiers define.
 func (l *lexer) emptyDecl(ds *DeclSpec) {
+	if ds.stdPrefix {
+		l.warn("empty declaration") // gcc, of "[[a]] struct s { ... };"
+	}
 	l.noAutoType(ds)
 	l.emptyDeclaration(ds)
 	l.nothingDeclared()

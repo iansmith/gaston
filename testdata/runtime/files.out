@@ -1,0 +1,65 @@
+umask 2
+umask 22
+mkdir 0 0
+mkdir again -1 17
+stat d reg 0 dir 1 lnk 0 fifo 0 mode 755 size 0 links 0
+chdir 0 0
+getcwd 1 ends /d
+getcwd null 1
+getcwd short -1 34
+getcwd none -1 22
+fstat reg 1 dir 0 lnk 0 fifo 0 mode 644 size 12 links 1
+mine 1 1 block 1
+times 1 1
+fsync 0 0
+fdatasync 0 0
+ftruncate 0 0
+fchmod 0 0
+fchown 0 0
+futimens 0 0
+set times 1000 2000 2
+pwrite 1 0
+pread 4 0
+read ello
+offset 12
+truncate 0 0
+chmod 0 0
+stat f reg 1 dir 0 lnk 0 fifo 0 mode 604 size 8 links 1
+utimensat 0 0
+chown 0 0
+link 0 0
+linkat 0 0
+symlink 0 0
+symlinkat 0 0
+lchown 0 0
+fchownat 0 0
+stat soft reg 1 dir 0 lnk 0 fifo 0 mode 604 size 8 links 3
+same file 1
+lstat soft reg 0 dir 0 lnk 1 fifo 0 mode 777 size 0 links 0
+fstatat reg 0 dir 0 lnk 1 fifo 0 mode 777 size 0 links 0
+stat dangling -1 2
+readlink 7 0
+to nowhere
+readlinkat 1 0
+readlink file -1 22
+access 0 0
+access x -1 13
+access absent -1 2
+faccessat 0 0
+faccessat eaccess 0 0
+rename 0 0
+renameat 0 0
+rename absent -1 2
+mkfifo 0 0
+mkfifoat 0 0
+mknod 0 0
+mknodat 0 0
+stat pipe reg 0 dir 0 lnk 0 fifo 1 mode 600 size 0 links 0
+stat node2 reg 1 dir 0 lnk 0 fifo 0 mode 600 size 0 links 1
+mkdirat 0 0
+rmdir full -1 39
+unlinkat dir 0 0
+fchdir absent -1 9
+fchdir 0 0
+rmdir 0 0
+stat gone -1 2

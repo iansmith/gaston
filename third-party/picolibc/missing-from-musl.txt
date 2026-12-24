@@ -1,5 +1,5 @@
 # Functions that musl's headers declare and the default runtime does not have:
-# "header function", 855 of 1499. A program that calls one does not link without
+# "header function", 789 of 1499. A program that calls one does not link without
 # -musl. Made by default_missing_test.go, which says how; do not edit.
 aio.h aio_cancel
 aio.h aio_error
@@ -61,13 +61,10 @@ err.h vwarnx
 err.h warn
 err.h warnx
 errno.h __errno_location
-fcntl.h creat
 fcntl.h fallocate
-fcntl.h fcntl
 fcntl.h lockf
 fcntl.h name_to_handle_at
 fcntl.h open_by_handle_at
-fcntl.h openat
 fcntl.h posix_fadvise
 fcntl.h posix_fallocate
 fcntl.h readahead
@@ -435,8 +432,6 @@ stdio.h popen
 stdio.h putc_unlocked
 stdio.h putchar_unlocked
 stdio.h putw
-stdio.h rename
-stdio.h renameat
 stdio.h tempnam
 stdio.h tmpfile
 stdio.h vdprintf
@@ -455,7 +450,6 @@ stdio_ext.h __fwritable
 stdio_ext.h __fwriting
 stdio_ext.h _flushlbf
 stdlib.h __ctype_get_mb_cur_max
-stdlib.h clearenv
 stdlib.h getloadavg
 stdlib.h grantpt
 stdlib.h initstate
@@ -564,24 +558,9 @@ sys/socket.h shutdown
 sys/socket.h sockatmark
 sys/socket.h socket
 sys/socket.h socketpair
-sys/stat.h chmod
-sys/stat.h fchmod
 sys/stat.h fchmodat
-sys/stat.h fstat
-sys/stat.h fstatat
-sys/stat.h futimens
 sys/stat.h lchmod
-sys/stat.h lstat
-sys/stat.h mkdir
-sys/stat.h mkdirat
-sys/stat.h mkfifo
-sys/stat.h mkfifoat
-sys/stat.h mknod
-sys/stat.h mknodat
-sys/stat.h stat
 sys/stat.h statx
-sys/stat.h umask
-sys/stat.h utimensat
 sys/statfs.h fstatfs
 sys/statfs.h statfs
 sys/statvfs.h fstatvfs
@@ -700,18 +679,11 @@ uchar.h mbrtoc16
 uchar.h mbrtoc32
 ulimit.h ulimit
 unistd.h _Fork
-unistd.h access
-unistd.h alarm
 unistd.h brk
-unistd.h chdir
-unistd.h chown
 unistd.h chroot
 unistd.h confstr
 unistd.h copy_file_range
 unistd.h daemon
-unistd.h dup
-unistd.h dup2
-unistd.h dup3
 unistd.h eaccess
 unistd.h encrypt
 unistd.h endusershell
@@ -723,85 +695,47 @@ unistd.h execv
 unistd.h execve
 unistd.h execvp
 unistd.h execvpe
-unistd.h faccessat
-unistd.h fchdir
-unistd.h fchown
-unistd.h fchownat
-unistd.h fdatasync
 unistd.h fexecve
 unistd.h fork
 unistd.h fpathconf
-unistd.h fsync
-unistd.h ftruncate
 unistd.h get_current_dir_name
-unistd.h getcwd
 unistd.h getdomainname
 unistd.h getdtablesize
-unistd.h getegid
 unistd.h getentropy
-unistd.h geteuid
-unistd.h getgid
 unistd.h getgroups
 unistd.h gethostid
-unistd.h gethostname
 unistd.h getlogin
 unistd.h getlogin_r
 unistd.h getpagesize
 unistd.h getpass
-unistd.h getpgid
-unistd.h getpgrp
-unistd.h getppid
 unistd.h getresgid
 unistd.h getresuid
-unistd.h getsid
 unistd.h gettid
-unistd.h getuid
 unistd.h getusershell
-unistd.h isatty
 unistd.h issetugid
-unistd.h lchown
-unistd.h link
-unistd.h linkat
 unistd.h nice
 unistd.h pathconf
-unistd.h pause
-unistd.h pipe
-unistd.h pipe2
 unistd.h posix_close
-unistd.h pread
-unistd.h pwrite
-unistd.h readlink
-unistd.h readlinkat
-unistd.h rmdir
 unistd.h setdomainname
 unistd.h setegid
 unistd.h seteuid
 unistd.h setgid
 unistd.h sethostname
-unistd.h setpgid
 unistd.h setpgrp
 unistd.h setregid
 unistd.h setresgid
 unistd.h setresuid
 unistd.h setreuid
-unistd.h setsid
 unistd.h setuid
 unistd.h setusershell
-unistd.h sleep
-unistd.h symlink
-unistd.h symlinkat
-unistd.h sync
 unistd.h syncfs
 unistd.h syscall
 unistd.h sysconf
 unistd.h tcgetpgrp
 unistd.h tcsetpgrp
-unistd.h truncate
 unistd.h ttyname
 unistd.h ttyname_r
 unistd.h ualarm
-unistd.h unlinkat
-unistd.h usleep
 unistd.h vfork
 unistd.h vhangup
 utime.h utime
@@ -858,8 +792,8 @@ wordexp.h wordexp
 wordexp.h wordfree
 # Defined by the archive, 7 more do not link either, because of what follows the
 # colon, which nothing defines.
-ftw.h ftw: access closedir lstat opendir readdir stat
-ftw.h nftw: access closedir lstat opendir readdir stat
+ftw.h ftw: closedir opendir readdir
+ftw.h nftw: closedir opendir readdir
 stdlib.h system: execve fork wait
 time.h clock: times
 time.h time: gettimeofday
