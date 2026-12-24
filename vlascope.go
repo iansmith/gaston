@@ -129,9 +129,9 @@ func checkJumps(body *Node, st *symTable, errs *[]string) {
 	for _, j := range c.gotos {
 		to, defined := c.labels[j.stmt.Name]
 		if !defined {
-			st.errorAt(j.stmt, errs, "label '%s' is not defined", j.stmt.Name)
+			st.errorAt(j.stmt, errs, "label %s is not defined", sourceName(j.stmt.Name))
 		} else if why := jumpsInto(j.scope, to); why != "" && j.stmt.Kind == KindGoto {
-			st.errorAt(j.stmt, errs, "goto '%s' %s", j.stmt.Name, why)
+			st.errorAt(j.stmt, errs, "goto %s %s", sourceName(j.stmt.Name), why)
 		}
 	}
 }
@@ -148,7 +148,7 @@ func (c *jumpChecker) walk(n *Node, inSwitch int) {
 		c.gotos = append(c.gotos, scopedGoto{n, slices.Clone(c.scope)})
 	case KindLabel:
 		if _, dup := c.labels[n.Name]; dup {
-			c.st.errorAt(n, c.errs, "duplicate label '%s'", n.Name)
+			c.st.errorAt(n, c.errs, "duplicate label %s", sourceName(n.Name))
 		}
 		c.labels[n.Name] = slices.Clone(c.scope)
 	case KindStmtExpr:

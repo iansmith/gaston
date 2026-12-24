@@ -29,6 +29,7 @@ var intSemanticsTests = []string{
 	"case_range",
 	"case_range_scopes",
 	"case_range_known",
+	"local_label",
 	"builtin_address",
 	"builtin_abs_types",
 	"builtin_expect",
