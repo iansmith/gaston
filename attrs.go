@@ -849,10 +849,8 @@ func (l *lexer) misplacedAttribute() bool {
 // begin.
 func (l *lexer) attrWords() (name string, argPos lexPos, arg string, hasArg bool) {
 	nameStart := l.pos
-	for isLetter(l.src[l.pos]) || isDigit(l.src[l.pos]) {
-		l.pos++
-	}
-	name = l.src[nameStart:l.pos]
+	l.pos += identLen(l.src, l.pos)
+	name = identSpelling(l.src[nameStart:l.pos])
 	if n := len(name); n > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
 		name = name[2 : n-2]
 	}

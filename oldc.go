@@ -80,10 +80,10 @@ func (l *lexer) declaratorName() string {
 // lastWord returns the identifier that the lexer read last.
 func (l *lexer) lastWord() string {
 	start := l.pos
-	for start > 0 && (isLetter(l.src[start-1]) || isDigit(l.src[start-1])) {
+	for start > 0 && (isLetter(l.src[start-1]) || strings.IndexByte("0123456789$\\", l.src[start-1]) >= 0 || l.src[start-1] >= 0x80) {
 		start--
 	}
-	return l.src[start:l.pos]
+	return identSpelling(l.src[start:l.pos])
 }
 
 // definitionFollows reports whether the declarator being read is that of a

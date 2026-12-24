@@ -148,6 +148,28 @@ func identCharLen(s string, i int) int {
 	return 0
 }
 
+// identLen is the length of the identifier or number at s[i:], or 0.
+func identLen(s string, i int) int {
+	start := i
+	for i < len(s) {
+		n := identCharLen(s, i)
+		if n == 0 {
+			break
+		}
+		i += n
+	}
+	return i - start
+}
+
+// identifierIn returns the identifier that s is, in its one spelling. ok is
+// false if s is something else.
+func identifierIn(s string) (name string, ok bool) {
+	if s == "" || isDigit(s[0]) || identLen(s, 0) != len(s) {
+		return "", false
+	}
+	return identSpelling(s), true
+}
+
 // identSpelling gives an identifier its one spelling: a universal character
 // name that an identifier may have becomes the character, in UTF-8. Any other
 // one stays, for the lexer to refuse.
@@ -181,13 +203,7 @@ func ucnSpelling(r rune) string {
 // its spelling. What it may not have is an error, in gcc's words.
 func (l *lexer) scanIdentifier() string {
 	start := l.pos
-	for l.pos < len(l.src) {
-		n := identCharLen(l.src, l.pos)
-		if n == 0 {
-			break
-		}
-		l.pos += n
-	}
+	l.pos += identLen(l.src, l.pos)
 	word := l.src[start:l.pos]
 	plain := true
 	for i := 0; i < len(word) && plain; i++ {

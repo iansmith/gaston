@@ -43,9 +43,9 @@ func (l *lexer) copyArg(arg string) (name string, of int) {
 	for strings.HasPrefix(name, "(") && strings.HasSuffix(name, ")") {
 		name = strings.TrimSpace(name[1 : len(name)-1])
 	}
-	isName := name != "" && !isDigit(name[0])
-	for i := 0; i < len(name); i++ {
-		isName = isName && (isLetter(name[i]) || isDigit(name[i]))
+	spelled, isName := identifierIn(name)
+	if isName {
+		name = spelled
 	}
 	constant := "'copy' attribute argument cannot be a constant arithmetic expression"
 	switch e := l.sym.globals[name]; {

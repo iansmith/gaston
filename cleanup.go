@@ -31,17 +31,14 @@ const cleanupIgnored = "'cleanup' attribute ignored"
 // cleanupArg returns the function that the argument of a cleanup attribute
 // names. It reports what is wrong with another argument.
 func (l *lexer) cleanupArg(arg string, hasArg bool) (string, bool) {
-	isName := arg != "" && !isDigit(arg[0])
-	for i := 0; i < len(arg); i++ {
-		isName = isName && (isLetter(arg[i]) || isDigit(arg[i]))
-	}
+	name, isName := identifierIn(arg)
 	switch {
 	case !hasArg || arg == "" || strings.Contains(arg, ","):
 		l.Error("wrong number of arguments specified for 'cleanup' attribute")
 	case !isName:
 		l.Error("cleanup argument not an identifier")
 	default:
-		return arg, true
+		return name, true
 	}
 	return "", false
 }
