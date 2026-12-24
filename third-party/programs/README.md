@@ -61,6 +61,9 @@ what the rules do, into the build's generated directory (`generate.go`).
 | dash 0.5.12 | the Debian Almquist shell on `dash-run.sh`: 296 lines of output from the expansions, arithmetic, patterns, control flow, functions, `printf`, `echo` and `test`, here documents, pipes, redirection, variables and command lookup, traps, signals and jobs, with itself as the only other program; and seven runs with options. `config.h` is ours. The tarball has no generated source: the eleven files that `src/Makefile.am` writes are written the same way before each build, by the package's two shell scripts, the preprocessor and its four C programs, which gcc builds for both |
 | dash 0.5.12, its generators | `dash-tools`: `mkinit`, `mknodes`, `mksyntax` and `mksignames`, built by each compiler and run as the build rules run them; the six files they write, which dash is compiled from, must be the same bytes |
 | bmake 20230723 | the make of NetBSD on the 384 unit tests of its package that run on this machine, as its `make test` runs them: `bmake-tests.mk`, ours, starts the package's `unit-tests/Makefile` with the make under test, which runs every test in a make of its own and filters directories, process numbers and times out of the output; all of that output is compared, and which tests fail (one, in both builds). The commands run under the machine's `/bin/sh`, `sed`, `awk` and `diff`. `config.h` is ours |
+| jq 1.7.1 | jq with the Oniguruma 6.9.8 of its tarball on the six test files of its `make check` (738 tests: the language, regular expressions, base64, the manual's examples; two of the manual's fail in both builds, which want `PAGER` in the environment); on `jq-run.jq`, ours: 379 lines from every function of libm that jq has at 17 digits, the reading and printing of numbers (decNumber for the long ones), strings, formats and regular expressions, dates through `strptime`, `strftime`, `mktime` and `gmtime`, paths and updates, sorting and grouping, recursion and loops of 200,000 steps; and 39 runs with the options, inputs and errors of the command line. jq's configure writes no `config.h`: the 89 `-D` options are what it answers with musl. Oniguruma's `config.h` is ours. `builtin.inc` and `config_opts.inc` are written with the `sed` commands of `Makefile.am` before each build |
+| LibTomCrypt 1.18.2 | the library with LibTomMath 1.3.0 as its arithmetic, 592 files. `ltc-run.c`, ours, prints 777 lines that must be the same bytes: every hash on seven lengths with HMAC, PBKDF2 and HKDF; every block cipher in ECB, CBC, CTR, CFB and OFB with OMAC, PMAC, XCBC and F9, and GCM, CCM, EAX, OCB3 and XTS for those of 16 bytes; the stream ciphers, Poly1305, the BLAKE2 MACs and ChaCha20-Poly1305; every generator but the system's; base64, CRC-32, Adler-32, DER and big-number arithmetic; and RSA of 512 to 1536 bits, ECC on four curves, DSA and Diffie-Hellman with keys from a generator that is seeded with fixed bytes (keys, signatures, ciphertexts and shared secrets). And the package's `test`, one test function to a run, 18 of its 21 (not `dh_test` and `ecc_tests`, 164 of its 188 seconds under gcc; `katja_test` does nothing): they check themselves, take their keys from `/dev/urandom` and print times and the compiler's name, so only their exit status and standard error are compared |
+| Mbed TLS 3.6.2 | the library as its Makefiles build it, 113 files, with the self-tests of the library (30 suites). The default configuration has inline asm for AArch64 in its constant-time code and its multiplication, so `mbedtls` does not compile (reduction 6); `mbedtls-no-asm` does, and runs 111 steps: the self-tests; `mbedtls-handshake.c`, ours, in which a client and a server of the library in one process make 14 connections of TLS 1.2 and 1.3 (ECDHE, DHE, RSA and PSK key exchange, six ciphers, five groups, a second ClientHello, client certificates, ALPN), send 57,388 bytes both ways and close, and 9 connections that must fail, with the errors and the verification flags; and 28 programs of the package on its test certificates, keys, requests and revocation lists: they parse and write keys (encrypted ones too), sign and verify with RSA and ECDSA, make certificate requests and certificates and verify the chains, encrypt and decrypt files with seven ciphers, and run the examples of the PSA interface. The 27 files they write are compared |
 | TinyCC 0.9.27, compiling itself | `tcc-self`: the tcc of each build compiles `tcc.c` and `lib/lib-arm64.c`; the build's own linker and musl make a second tcc of those objects, which compiles `tcc.c` again and 82 programs of tcc's `tests/tests2` (all that its Makefile runs on arm64, but the two that need `tcc -run`); those are linked the same way and run. Every object must be the same bytes in both builds, and every program must print the same. The linking is the harness's: tcc 0.9.27 cannot link the musl that gcc built |
 
 A program that does not build as it is has a second entry that avoids the
@@ -75,6 +78,7 @@ construct, so that the rest of it is still checked:
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
 | `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11, fixed: `onig` has them) |
+| `mbedtls-no-asm` | a user configuration file, the package's own switch (`MBEDTLS_USER_CONFIG_FILE`), that takes out `MBEDTLS_HAVE_ASM` (inline asm, reduction 6) and `MBEDTLS_AESCE_C` (AES through `<arm_neon.h>`, reduction 9; gaston does not define `__ARM_NEON`, so the package leaves that code out by itself under gaston, and the self-test would say "using AESCE" in the gcc build alone) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 | `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run (reduction 16) |
 
@@ -85,9 +89,10 @@ since PR #100, and it passes.
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
 diffutils, gzip, xz, tar, ncurses, expat, SQLite, curl and coreutils with their own `configure` and `make` and `CC="gaston -musl"`,
+and BusyBox with its Kbuild,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
-one for each test that automake's or GNU make's test driver or an Autotest
-suite reports. It exits 1 on
+one for each test that automake's or GNU make's test driver, an Autotest
+suite or BusyBox's testsuite reports. It exits 1 on
 anything worse.
 
     go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
@@ -96,7 +101,8 @@ anything worse.
 The builds are in `build/buildsys/<package>`, their output in
 `build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
 readelf (the tests of zstd) and perl (those of GNU make), and does not need
-makeinfo.
+makeinfo. BusyBox needs awk, strip and the kernel's headers in `/usr/include`
+besides, and python3 where there is no bzip2.
 
 expat's `runtests_cxx` is covered by neither compiler: the host has no C++
 compiler, and a preset configure variable says there is one so that `runtests`
@@ -108,6 +114,29 @@ integrity checks) and must print `buildsys-sqlite.out`, the musl-gcc build's
 279 lines, byte for byte. `quote()` of a REAL is left out: it writes more than 17
 digits one way or another as `long double` is wider than `double` or not.
 `sqlite3.c` (257,679 lines) takes gaston 1.6 s and `musl-gcc -O0` 4.0 s.
+
+BusyBox 1.36.1 is `make defconfig` without `tc`, whose source needs the CBQ
+declarations that the kernel's headers have not had since 6.8 and compiles with
+neither compiler. `workloads/buildsys-busybox-config.sh` gives the build what
+it needs of the host: the kernel's headers, which no sysroot of musl has (links
+to `/usr/include/linux`, `asm-generic`, `mtd` and the architecture's `asm`,
+without the rest of `/usr/include`), and a bzip2 written with Python where the
+host has none (the build packs its help texts with it). `busybox` is
+`make CC="gaston -musl"` and stops at Kbuild's first `$(LD) -r` (reduction 18).
+`busybox-ld` adds `LD="gcc -nostdlib"`, so the host's gcc makes that one object,
+`applets/built-in.o` out of `applets.o`; the 568 compiles, the six links of
+`scripts/trylink` and the program are gaston's, and the host's strip writes the
+`busybox` that is run. Kbuild asks about 30 options with `-S -o /dev/null`
+(reduction 19): gaston's build has 28 of them, `-std=gnu99`, `-Oz` and
+`-funsigned-char` among them, and not `-static-libgcc` and
+`-fno-guess-branch-probability`, which gaston does not know. The test step is BusyBox's `testsuite/runtest` on the 401 applets: 934
+tests, of which 901 pass, 13 fail and 20 are skipped, the same ones with
+gaston's build and with musl-gcc's (the 13: no bzip2 or zip on the host, no
+CAP_SYS_NICE, and eight that fail for both). The names in `buildsys.txt` are the
+testsuite's with `_` for what is not a word, and `~2` on one that is used twice
+(`workloads/buildsys-busybox-test.sh`). Compiling and linking take gaston 36 s
+and `musl-gcc -Oz` 30 s at `-j 2`; the testsuite takes 2 min 29 s on gaston's
+program (3.6 MB) and 38 s on musl-gcc's (1.3 MB).
 
 The reference for a failure is the same run with another compiler, in
 `build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of
@@ -134,9 +163,11 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
 
 ### Known differences that stay
 
-- `-S` is refused. The text of `-asm` is never assembled, so offering it to build
-  systems would be a claim that nothing checks. gzip's probe for an underscore
-  before symbols fails and still answers right.
+- `-S` writes no assembly. The text of `-asm` is never assembled, so offering it
+  to build systems would be a claim that nothing checks. `-S -o /dev/null`
+  compiles and writes nothing, which is what Kbuild's `cc-option` needs; with a
+  real output it is an error, so gzip's probe for an underscore before symbols
+  fails and still answers right.
 - `$CC -v` says "GCC ... is not GCC". zlib's configure looks for `gcc` in lower
   case, does not find it, and builds with `-O` and without `HAVE_HIDDEN`. No
   result changes.
@@ -165,9 +196,9 @@ class but that and `SAME` makes the exit status 1. gaston is given
 13 warns about and gaston otherwise refuses. Without csmith the command says
 that it checked nothing and exits with status 0.
 
-## What the failures are (master after PR #112)
+## What the failures are (master after PR #115)
 
-38 of the 41 entries pass. `brotli` and `xxhash` (inline asm, reduction 6) do
+41 of the 45 entries pass. `brotli`, `xxhash` and `mbedtls` (inline asm, reduction 6) do
 not compile, and each has a second entry that avoids the construct and passes.
 `onig` passes since universal character names exist (reduction 11).
 `tcc-self` gives wrong output (reduction 16). Every other program passes as its authors wrote it, LibTomMath
@@ -178,7 +209,11 @@ Each failure is the first one the program meets, reduced to a file in
 does. Compile them with the flags of `muslsrc.UserFlags`. The first line of each
 says what to expect of both compilers in a form that `TestReductions`
 (`reductions_test.go`) checks, so one that starts to pass fails the test until
-its line says so. Ranked by how much ordinary C each one stops:
+its line says so. Those that are about a command line and not about a program
+are scripts, run in an empty directory with `CC` set, and their first line is
+held the same way (`TestReductionScripts`); those of the linker that are fixed
+are tests of the compiler's own package and are named by their test. Ranked by how much
+ordinary C each one stops:
 
 | # | Reduction | What differs | Stops |
 |---|---|---|---|
@@ -187,18 +222,23 @@ its line says so. Ranked by how much ordinary C each one stops:
 | 3 | `knr-definition.c` | fixed by PR #100 (it was: a K&R function definition is a syntax error) | bc, which passes now |
 | 4 | `range-designator.c` | fixed by PR #103 (it was: `[a ... b] =` is a syntax error (GNU)) | quickjs, which compiles now |
 | 5 | `undef-option.c` | fixed by PR #95 (it was: `-U NAME` defines NAME as empty) | found while looking for a way past 6 |
-| 6 | `inline-asm.c` | inline asm with instructions | xxhash |
+| 6 | `inline-asm.c` | inline asm with instructions | xxhash, brotli, mbedtls |
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
-| 8 | `implicit-declaration.c` | fixed (it was: a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not) | pcre2, until `-DHAVE_UNISTD_H=1` |
+| 8 | `implicit-declaration.c` | fixed by PR #109 (it was: a call to an undeclared function is an error; gcc 13 accepts it with a warning, gcc 14 does not) | pcre2, until `-DHAVE_UNISTD_H=1` |
 | 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
-| 11 | `universal-character-name.c` | fixed on this branch (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
+| 11 | `universal-character-name.c` | fixed by PR #112 (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
 | 12 | `known-condition.c` | fixed by PR #109 (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
 | 13 | `mode-attribute.c` | fixed by PR #108 (it was: `__attribute__((mode(TI)))` and the other integer modes are an error; before batch 29 they were ignored, and the 128-bit product silently had 64 bits) | ltm |
 | 14 | `iec-559-macros.c` | fixed by PR #109 for the names gcc itself predefines (it was: `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined); `<stdc-predef.h>` is glibc's and is not included, as under musl-gcc | ltm and ltm-32bit, which pass now |
 | 15 | `movw-relocation.s` | fixed by PR #109 (it was: the linker refuses `R_AARCH64_MOVW_UABS_*`, an absolute address in the immediates of MOVZ and MOVK); an object for the assembler, since neither gcc nor gaston writes that from C | tcc-self: every object TinyCC writes |
 | 16 | `long-double-size.c` | `long double` has 8 bytes under `-mlong-double-64`, which the harness passes because the musl that gaston builds is built with it; gcc's has 16 | tcc-self: a tcc built that way refuses every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it cannot compile itself |
-| 17 | `unused-static-inline.c` | fixed on this branch (it was: a static function that is declared inline is compiled although nothing refers to it, so what it calls has to exist; gcc compiles it only if something compiled refers to it, at -O0 too) | dash-tools: `mksyntax.c` includes `parser.h`, whose inline functions call into the parser; any file that includes a header for part of what it defines |
+| 17 | `unused-static-inline.c` | fixed by PR #112 (it was: a static function that is declared inline is compiled although nothing refers to it, so what it calls has to exist; gcc compiles it only if something compiled refers to it, at -O0 too) | dash-tools: `mksyntax.c` includes `parser.h`, whose inline functions call into the parser; any file that includes a header for part of what it defines |
+| 18 | `relocatable-link.sh` | `-r` is refused: "not supported: the linker makes executables only" | busybox: Kbuild links the objects of a directory into `built-in.o` with `$(LD) -r`, and LD is `$(CC) -nostdlib`. `busybox-ld` gives that one link to the host's gcc |
+| 19 | `cc-option-probe.sh` | fixed on this branch (it was: `-S` is an unrecognized option, so Kbuild's `cc-option`, which compiles nothing with `-S -o /dev/null -xc /dev/null`, hears "no" about every option); `-S` with the output thrown away is a whole compile that writes nothing, and with another output an error | no build, and that is the harm: BusyBox was built without the 30 options that its `Makefile.flags` asks about, `-std=gnu99` and `-funsigned-char` among them, and nothing said so |
+| 20 | `TestArchiveUnderAnyName` | fixed on this branch (it was: an archive whose name ends in `.o` is read as an object, "open archival/built-in.o: EOF"; Kbuild's `built-in.o` of a directory without objects is an archive with no members) | busybox-ld, at its link |
+| 21 | `TestLinkVerbose` | fixed on this branch (it was: "the linker does not implement '--verbose'") | busybox-ld: the last link of `scripts/trylink` has `-Wl,--verbose` |
+| 22 | `TestExecutableSections` | fixed on this branch (it was: an executable has no section headers, and GNU strip answers "the input file has no sections") | busybox-ld, and any build that strips what it installs |
 
 ### Known differences that stop no program
 

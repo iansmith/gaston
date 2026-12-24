@@ -315,5 +315,6 @@ func programs3() []program {
 	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
 		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase(),
 		ltm("ltm"), ltm("ltm-32bit", "-DMP_32BIT"), oksh(), pdpmake(), byacc(), tccSelf(), tccTests2(),
-		dash(), dashTools(), bmake()}
+		dash(), dashTools(), bmake(), jq(), ltc(), mbedtls("mbedtls", false),
+		mbedtls("mbedtls-no-asm", true)}
 }

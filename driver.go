@@ -21,6 +21,7 @@ type options struct {
 	asC           map[string]bool // the inputs that -x c says are C
 	syntaxOnly    bool            // -fsyntax-only
 	compileOnly   bool            // -c
+	assemblyOnly  bool            // -S, which only -o /dev/null goes with
 	preprocStdout bool            // -E
 	preprocFile   bool            // -preprocess
 	asmMode       bool            // -asm
@@ -49,6 +50,7 @@ type options struct {
 	notes         []string // warnings about options
 	linkerArgs    []string // -Wl, -Xlinker, -z and -e
 	linkerVersion bool     // -Wl,--version
+	linkVerbose   bool     // -Wl,--verbose
 	mapFile       string   // -Wl,-Map
 	query         string   // -dumpversion and the like
 	undef         bool     // -undef
@@ -100,7 +102,7 @@ func parseArgs(args []string) (*options, error) {
 	o := &options{}
 	// gaston's own modes and settings.
 	flags := map[string]*bool{
-		"c": &o.compileOnly, "E": &o.preprocStdout, "preprocess": &o.preprocFile,
+		"c": &o.compileOnly, "S": &o.assemblyOnly, "E": &o.preprocStdout, "preprocess": &o.preprocFile,
 		"asm": &o.asmMode, "link": &o.linkMode, "ar": &o.arMode, "musl": &o.musl,
 		"nostdinc": &noStdInc, "fpermissive": &permissive, "pedantic-errors": &pedanticErrors,
 		"fgnu89-inline": &gnu89Inline, "mlong-double-64": &useLongDouble64,
@@ -254,11 +256,53 @@ next:
 	if err := o.linkerOptions(o.linkerArgs); err != nil {
 		return nil, err
 	}
+	if err := o.assemblyProbe(); err != nil {
+		return nil, err
+	}
 	if o.macroComments {
 		o.keepComments = true
 		o.note("-CC: comments in macro definitions are not kept")
 	}
 	return o, o.deps.check()
+}
+
+// assemblyProbe is what -S comes to. gaston writes object files; the assembly
+// text that it can print (-asm) is not read by an assembler, so nothing checks
+// it and no build can use it. But a build system asks whether the compiler
+// takes an option by compiling to assembly that it throws away, as Kbuild's
+// cc-option does:
+//
+//	$(CC) $(CFLAGS) -fno-builtin-strlen -S -o /dev/null -xc /dev/null
+//
+// and to refuse that says no to every option, so that the program is built
+// without the ones its authors chose, -funsigned-char and -std=gnu99 among
+// them. So -S with the output thrown away is a whole compile, to an object
+// that is thrown away as well: its exit status says whether the options and
+// the source are taken. With any other output it is an error. As with GCC,
+// -E comes first and -c makes no difference.
+func (o *options) assemblyProbe() error {
+	if !o.assemblyOnly || o.preprocStdout || o.deps.only || o.deps.onlyUser {
+		return nil
+	}
+	if !isDevNull(o.output) {
+		return errors.New("-S: not supported: gaston writes object files, and its assembly text is not checked by an assembler; " +
+			"use -c (-S -o " + os.DevNull + " compiles and writes nothing, for probes of options)")
+	}
+	o.compileOnly = true
+	return nil
+}
+
+// isDevNull reports whether an output is the null device, by any name.
+func isDevNull(path string) bool {
+	if path == os.DevNull {
+		return true
+	}
+	null, err := os.Stat(os.DevNull)
+	if err != nil || path == "" {
+		return false
+	}
+	out, err := os.Stat(path)
+	return err == nil && os.SameFile(null, out)
 }
 
 // preprocessorOptions turns the items of -Wp, into arguments. Unlike the

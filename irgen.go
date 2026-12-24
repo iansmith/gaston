@@ -310,8 +310,10 @@ func (g *irGen) genFunc(n *Node) {
 	g.cleanup = cleanupState{atLabel: map[string][]liveCleanup{}}
 	g.genCompound(body)
 
-	// Implicit void return at end of function.
-	g.emitReturn(Quad{Op: IRReturn})
+	// Implicit void return at end of function, if something reaches it.
+	if g.ends(body, true) {
+		g.emitReturn(Quad{Op: IRReturn})
+	}
 	g.genGotoPads()
 	g.resolveGotos()
 	g.prog.Funcs = append(g.prog.Funcs, g.fn)
@@ -333,7 +335,7 @@ func (g *irGen) genCompound(n *Node) {
 			g.genBlockItem(child, false)
 		}
 		if reached || enters {
-			reached = ends(child, reached)
+			reached = g.ends(child, reached)
 		}
 	}
 }
@@ -508,10 +510,17 @@ func (g *irGen) genIf(n *Node) {
 	}
 	elseLabel := g.newLabel()
 	endLabel := g.newLabel()
-	if entry, dead := g.takeDead(n); dead {
+	entry, dead := g.takeDead(n)
+	if !dead && g.neverReturns(cond) {
+		g.genExpr(cond)
+		dead = true
+	}
+	if dead {
 		// Neither the condition nor the start of an arm is reached.
 		g.genDead(then, entry.noCases)
-		g.emitJump(endLabel)
+		if g.ends(then, false) {
+			g.emitJump(endLabel)
+		}
 		g.genDead(els, entry.noCases)
 		g.emitLabel(endLabel)
 		return
@@ -546,7 +555,10 @@ func (g *irGen) genIf(n *Node) {
 		g.emitLabel(elseLabel)
 		return
 	}
-	g.emitJump(endLabel)
+	// The jump past the other arm, if something reaches it.
+	if g.ends(then, known != condFalse) {
+		g.emitJump(endLabel)
+	}
 	g.emitLabel(elseLabel)
 	if known == condTrue {
 		g.genDead(els, false)
@@ -560,7 +572,9 @@ func (g *irGen) genWhile(n *Node) {
 	cond, body := n.Children[0], n.Children[1]
 	entry, dead := g.takeDead(n)
 	if excluded(cond, condTrue, body) {
-		g.genDecided(cond)
+		if !dead {
+			g.genDecided(cond)
+		}
 		return
 	}
 	startLabel := g.newLabel()
@@ -568,10 +582,9 @@ func (g *irGen) genWhile(n *Node) {
 
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: startLabel, vlas: len(g.vlas), cleanups: len(g.cleanup.live)})
 	g.emitLabel(startLabel)
-	if dead && !loopsBack(body) {
+	if dead && !g.loopsBack(body) {
 		g.genDead(body, entry.noCases) // nothing reaches the condition
-	} else {
-		g.genLoopBody(cond, body, endLabel)
+	} else if g.genLoopBody(cond, body, endLabel) {
 		g.emitJump(startLabel)
 	}
 	g.emitLabel(endLabel)
@@ -598,15 +611,18 @@ func (g *irGen) genFor(n *Node) {
 		}
 		g.genCompound(init)
 	}
+	dead = dead || g.forInitNeverReturns(n)
 
 	if excluded(n.Children[1], condTrue, n.Children[2], n.Children[3]) {
-		g.genDecided(n.Children[1])
+		if !dead {
+			g.genDecided(n.Children[1])
+		}
 		g.leaveScope(depth)
 		return
 	}
 
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: postLabel, vlas: len(g.vlas), cleanups: len(g.cleanup.live)})
-	if dead && !loopsBack(n.Children[3]) {
+	if dead && !g.loopsBack(n.Children[3]) {
 		// Nothing reaches the condition or what follows the body.
 		g.genDead(n.Children[3], entry.noCases)
 		g.emitLabel(endLabel)
@@ -617,19 +633,18 @@ func (g *irGen) genFor(n *Node) {
 	g.emitLabel(condLabel)
 
 	// cond (nil = loop forever), body
-	g.genLoopBody(n.Children[1], n.Children[3], endLabel)
+	back := g.genLoopBody(n.Children[1], n.Children[3], endLabel)
 
 	// post — may be a compound (comma-post) or a plain expression
-	g.emitLabel(postLabel)
-	if n.Children[2] != nil {
-		if n.Children[2].Kind == KindCompound {
-			g.genStmt(n.Children[2])
-		} else {
-			g.genExpr(n.Children[2])
+	if post := n.Children[2]; back {
+		g.emitLabel(postLabel)
+		if post != nil && post.Kind == KindCompound {
+			g.genStmt(post)
+		} else if post != nil {
+			g.genExpr(post)
 		}
+		g.emitJump(condLabel)
 	}
-
-	g.emitJump(condLabel)
 	g.emitLabel(endLabel)
 	g.loopStack = g.loopStack[:len(g.loopStack)-1]
 	g.leaveScope(depth)
@@ -643,9 +658,9 @@ func (g *irGen) genDoWhile(n *Node) {
 
 	// Where nothing reaches the start of the statement, it is the condition
 	// that leads to the start of the body, if something reaches that and it
-	// is not known to be false.
+	// is not known to be false. back: something reaches the condition.
 	entry, dead := g.takeDead(n)
-	back := loopsBack(body)
+	back := g.ends(body, !dead) || hasJump(body, KindContinue)
 	known := cond.Cond.value()
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: contLabel, vlas: len(g.vlas), cleanups: len(g.cleanup.live)})
 	g.emitLabel(startLabel)
@@ -656,7 +671,7 @@ func (g *irGen) genDoWhile(n *Node) {
 	}
 	g.emitLabel(contLabel)
 	switch {
-	case dead && !back:
+	case !back:
 	case dead && known == condFalse:
 		g.genDecided(cond)
 	default:
@@ -672,7 +687,12 @@ func (g *irGen) genSwitch(n *Node) {
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, isSwitch: true, vlas: len(g.vlas), cleanups: len(g.cleanup.live)})
 
 	cases := switchCases(n.Children[1])
-	if _, dead := g.takeDead(n); dead {
+	_, dead := g.takeDead(n)
+	if !dead && g.neverReturns(n.Children[0]) {
+		g.genExpr(n.Children[0])
+		dead = true
+	}
+	if dead {
 		// The dispatch is not reached, so no case label is.
 		for _, c := range cases {
 			g.caseLabels[c] = g.newLabel()

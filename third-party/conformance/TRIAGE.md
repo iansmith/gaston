@@ -78,6 +78,8 @@ destructors.
 PR #114: `pr86714` passes (a string literal too long for its array is cut
 with gcc's warning, where it was an error).
 
+PR #115: no change in either mode.
+
 Three run-time results are explained and are not defects of the compiler:
 
 - `tinycc/137_funcall_struct_args` (WRONG-EXIT, 0 where gcc's binary exits 26):

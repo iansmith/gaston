@@ -131,6 +131,19 @@ fetch dash-0.5.12 dash-0.5.12.tar.gz \
 fetch bmake bmake-20230723.tar.gz \
 	c42a0d951ba23f7665331309fbbe21edc01136a23cb9416850b4315be5fb5904 \
 	http://distcache.freebsd.org/ports-distfiles/bmake-20230723.tar.gz
+fetch jq-1.7.1 jq-1.7.1.tar.gz \
+	478c9ca129fd2e3443fe27314b455e211e0d8c60bc8ff7df703873deeee580c2 \
+	https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-1.7.1.tar.gz
+fetch libtomcrypt-1.18.2 crypt-1.18.2.tar.xz \
+	96ad4c3b8336050993c5bc2cf6c057484f2b0f9f763448151567fbab5e767b84 \
+	https://github.com/libtom/libtomcrypt/releases/download/v1.18.2/crypt-1.18.2.tar.xz
+fetch mbedtls-3.6.2 mbedtls-3.6.2.tar.bz2 \
+	8b54fb9bcf4d5a7078028e0520acddefb7900b3e66fec7f7175bb5b7d85ccdca \
+	https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.2/mbedtls-3.6.2.tar.bz2
+# BusyBox is built by cmd/buildsys, with its own Makefile.
+fetch busybox-1.36.1 busybox-1.36.1.tar.bz2 \
+	b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314 \
+	https://busybox.net/downloads/busybox-1.36.1.tar.bz2
 # The packages of cmd/buildsys that progtest does not compile. The checksums are
 # of tarballs whose GNU signatures verified against gnu-keyring.gpg.
 fetch sed-4.9 sed-4.9.tar.xz \

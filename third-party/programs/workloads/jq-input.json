@@ -1,0 +1,8 @@
+[
+  {"name": "alpha", "n": 1, "tags": ["x", "y"], "ratio": 0.1, "big": 100000000000000000000000000000000000001,
+   "nested": {"z": null, "a": [true, false], "m": {"deep": [[[[1]]]]}}},
+  {"name": "beta, \"quoted\"", "n": -2.50, "tags": [], "ratio": 1e-7, "big": 1.000000000000000000000000000000000001,
+   "nested": {"b": "été 日本語 😀", "a": "tab\there", "c": "\u00e9\ud83d\ude00\u0001"}},
+  {"name": "gamma", "n": 3e2, "tags": ["z"], "ratio": 12345678901234567890, "big": 1E+400, "nested": {}},
+  {"name": "", "n": 0, "tags": ["a", "b", "c", "d"], "ratio": -0.0, "big": 0.1e-2, "nested": []}
+]

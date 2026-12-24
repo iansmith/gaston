@@ -269,6 +269,7 @@ func TestDriverWarnings(t *testing.T) {
 		"builtin":  {"builtin-declaration-mismatch", "int __sync_fetch_and_add(int *, int);\n"},
 		"pack":     {"pragmas", "#pragma pack(3)\nint x;\n"},
 		"cleanup":  {"attributes", "void f(int *p);\nint g __attribute__((cleanup(f)));\n"},
+		"conflict": {"attributes", "__attribute__((const, noreturn)) int f(int);\n"},
 	}
 	// These are errors without any option, as with gcc 14 and unlike gcc 13.
 	// The call of an undeclared function is gcc 13's warning: see
@@ -615,6 +616,7 @@ func TestDriverOptions(t *testing.T) {
 		{"-fwrapv -fno-strict-aliasing -fomit-frame-pointer -funsigned-char -ffp-contract=off -frounding-math", quiet, true},
 		{"-fvisibility=hidden -fno-unwind-tables -fno-asynchronous-unwind-tables -fdiagnostics-color=never", quiet, true},
 		{"-x c -s -rdynamic -ansi -pthread", quiet, true},
+		{"-fno-guess-branch-probability -fguess-branch-probability -static-libgcc", quiet, true},
 		{"-Wl,--as-needed -Wl,--build-id -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--gc-sections", quiet, true},
 		{"-Wl,--start-group,--end-group -Wl,-e,_start -z noexecstack -Wl,--hash-style=gnu -Xlinker -s", quiet, true},
 		{"-Wa,--noexecstack", quiet, true},

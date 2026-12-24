@@ -10,13 +10,17 @@ dash PASS
 dash-tools PASS
 expat PASS
 jpeg PASS
+jq PASS
 libpng PASS
 libyaml PASS
+ltc PASS
 ltm PASS
 ltm-32bit PASS
 lua PASS
 lua-switch PASS
 lz4 PASS
+mbedtls COMPILE-FAIL
+mbedtls-no-asm PASS
 miniz PASS
 monocypher PASS
 mujs PASS

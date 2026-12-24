@@ -537,7 +537,8 @@ func emitPicolibcRuntime(setTP, lseFlag bool) *codeBuilder {
 }
 
 // link reads the object and archive files at inputpaths, links them, and
-// writes ET_EXEC to outpath.  Files ending in ".a" are treated as ar archives
+// writes ET_EXEC to outpath.  Files ending in ".a", and those that begin as an
+// ar archive does whatever their name, are treated as ar archives
 // and their members are lazy-linked (only included when they resolve an
 // otherwise-undefined symbol).
 func link(outpath string, inputpaths []string) error {
@@ -581,7 +582,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	var archives []archiveState
 
 	for _, p := range inputpaths {
-		if strings.HasSuffix(p, ".a") {
+		if strings.HasSuffix(p, ".a") || isArchiveFile(p) {
 			members, symMap, err := archiveRead(p)
 			if err != nil {
 				return err
@@ -1231,6 +1232,17 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	dataFileOff := nextPage(rodataFileOff + totalRodata)
 	dataFileSz := totalData
 
+	// The section headers follow the data (execsections.go).
+	layout := execLayout{
+		codeBase: lnkCodeBase, codeOff: lnkHdrEnd, codeSize: totalCodeBytes,
+		rodataBase: rodataBase, rodataOff: rodataFileOff, rodataSize: totalRodata,
+		dataBase: dataBase, dataOff: dataFileOff, dataSize: totalData,
+		bssBase: bssBase, bssSize: totalBss,
+		tls: useTLS, tlsStart: tls.start, tlsFile: tls.fileSize, tlsMem: tls.memSize,
+		tlsAlign: tls.align, tlsInPlace: !opts.musl,
+	}
+	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), dataFileOff+totalData)
+
 	entryVA := uint64(0)
 	if idx, ok := cb.labels["_start"]; ok && !(opts.noStartFiles && runtime) {
 		entryVA = lnkCodeBase + uint64(idx)*4
@@ -1283,10 +1295,13 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		Version:   uint32(elf.EV_CURRENT),
 		Entry:     entryVA,
 		Phoff:     64,
-		Shoff:     0,
+		Shoff:     shoff,
 		Ehsize:    64,
 		Phentsize: 56,
 		Phnum:     uint16(lnkPhdrs),
+		Shentsize: 64,
+		Shnum:     shnum,
+		Shstrndx:  shstrndx,
 	})
 
 	if useTLS {
@@ -1364,6 +1379,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	dataEnd := rodataFileOff + totalRodata
 	pad(dataFileOff - dataEnd)
 	writeB(dataBytes)
+	writeB(shTable)
 
 	if err != nil {
 		return fmt.Errorf("linker: write: %w", err)

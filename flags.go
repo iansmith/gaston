@@ -38,6 +38,7 @@ var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
 	`(no-)?(inline|unroll|peel|prefetch|jump-tables|reorder|schedule|move-loop|tree-|ipa-)[a-z0-9-]*(=.*)?`,
 	`(no-)?omit-frame-pointer`, `(no-)?optimize-sibling-calls`, `(no-)?align-(functions|loops|jumps|labels)(=.*)?`,
 	`(no-)?strict-aliasing`, `(no-)?strict-overflow`, `wrapv`, `(no-)?delete-null-pointer-checks`,
+	`(no-)?guess-branch-probability`,
 	`(no-)?merge(-all)?-constants`, `(no-)?builtin(-.*)?`, `strict-flex-arrays(=.*)?`,
 	`(no-)?(fast-math|unsafe-math-optimizations|finite-math-only|signed-zeros|trapping-math|math-errno|associative-math|reciprocal-math)`,
 	// Floating point is computed as written: nothing is contracted or folded
@@ -85,9 +86,10 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		return true, fmt.Errorf("%s: not supported: %s", arg, why)
 	}
 	switch name {
-	case "pipe", "static", "no-pie", "s", "rdynamic", "cpp":
+	case "pipe", "static", "no-pie", "s", "rdynamic", "cpp", "static-libgcc":
 		// Static, without symbols or a dynamic symbol table, as it is. -cpp
-		// asks for preprocessing, which every C file gets.
+		// asks for preprocessing, which every C file gets. There is no libgcc
+		// to take a static one of: what gcc has there the linker supplies.
 	case "pie":
 		o.ignored(arg, "the executable is static and not position independent")
 	case "shared":

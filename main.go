@@ -71,6 +71,8 @@ flags:
   -L <dir>          add library search path
   -l <name>         link against lib<name>.a
   -o <file>         output file name
+  -S -o /dev/null   compile and write nothing: how build systems ask whether an
+                    option is taken. -S with another output is an error
   -mlong-double-64  make long double the same as double
   -fvisibility=<v>  accepted: a static executable exports no symbols
   -Wno-default-runtime-wide-format
@@ -146,7 +148,7 @@ func main() {
 		}
 	}
 	fcommon = opts.common
-	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose, mapFile: opts.mapFile}
+	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose || opts.linkVerbose, mapFile: opts.mapFile}
 	// wrote says what was made, with -v.
 	wrote := func(verb, file string) {
 		if opts.verbose {
@@ -560,6 +562,10 @@ func main() {
 			obj.path = arg // not the temporary file, in the map and in messages
 			objs = append(objs, obj)
 		case ".o":
+			if isArchiveFile(arg) {
+				archivePaths = append(archivePaths, arg)
+				continue
+			}
 			obj, err := loadObjFile(arg)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
