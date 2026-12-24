@@ -38,6 +38,7 @@ type DeclSpec struct {
 	autos      int     // how often "auto" was specified
 	constexprs int     // how often "constexpr" was: see constexpr23.go
 	thread     string  // _Thread_local, if specified inside parentheses
+	sizes      []*Node // of the variable length arrays in typeof(type)
 	newTag     string  // "'struct s' defined" or declared, by these specifiers
 }
 
@@ -385,6 +386,11 @@ func pointerTo(ct *CType) *CType {
 // to the declared name, like declaredType, in the machine mode that the
 // attribute "mode" names, if they have it.
 func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CType, sizes []*Node) {
+	if len(ds.sizes) > 0 { // from typeof(int[n]): evaluated once
+		before := ds.sizes
+		ds.sizes = nil
+		defer func() { sizes = append(before, sizes...) }()
+	}
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 	if attrs.packed && !attrs.ofEnum && (ctx == inVariable || ctx == inParam || ctx == inTypedef) {
@@ -612,7 +618,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				// In a parameter list; at file scope gcc has an error as well.
 				l.Error(vlaMember)
 				ct = arrayCType(ct, 1)
-			case ctx == inMember || l.atFileScope() && ctx != inParam:
+			case ctx == inMember || l.atFileScope() && ctx != inParam && (ctx != inTypeName || len(l.scope.protos) == 0):
 				ct = arrayCType(ct, l.constIntExpr(dv.bound)) // reports the error
 			default:
 				var size *Node
@@ -1328,6 +1334,12 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 // variable length arrays in tn first. Their variables are declared in front of
 // the statement, but are set each time e is evaluated.
 func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
+	if len(tn.sizes) > 0 && l.atFileScope() {
+		// In a parameter list, which has no statement: only typeof puts the
+		// sizes somewhere else.
+		l.Error("not an integer constant expression: " + notConstant)
+		return e
+	}
 	for i := len(tn.sizes) - 1; i >= 0; i-- {
 		size := tn.sizes[i]
 		set := &Node{Kind: KindAssign, Children: []*Node{{Kind: KindVar, Name: size.Name}, size.Children[0]}}

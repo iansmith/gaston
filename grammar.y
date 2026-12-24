@@ -279,7 +279,7 @@ base_specifier
 	| TYPEOF '(' comma_expr ')'
 		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = typeofOperand($3, $<flag>1) }
 	| TYPEOF '(' type_name ')'
-		{ $$ = typeofName(yylex.(*lexer).fixedType($3).CT, $<flag>1) }
+		{ $$ = typeofName($3, $<flag>1) }
 	| ATOMIC_SPEC '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).atomicType(yylex.(*lexer).fixedType($3).CT)) }
 	;
@@ -805,7 +805,7 @@ primary_expr
 	| GENERIC '(' expression ',' generic_assoc_list ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
-		{ $$ = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType($5), "va_arg").node(KindVAArg); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).vaArg($<pos>1, $3, $5) }
 	| TYPES_COMPATIBLE '(' type_name ',' type_name ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindTypesCompatible, Children: []*Node{$3.operand(), $5.operand()}} }
 	| OFFSETOF '(' offsetof_member ')'

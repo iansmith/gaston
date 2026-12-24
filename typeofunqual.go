@@ -11,12 +11,28 @@ func typeofOperand(expr *Node, unqual bool) specifier {
 	return typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: expr})
 }
 
-// typeofName is the same with a type name.
-func typeofName(ct *CType, unqual bool) specifier {
+// typeofName is the same with a type name. The sizes of the variable length
+// arrays in it belong to the declaration, whose first declarator has them.
+func typeofName(tn *TypeName, unqual bool) specifier {
+	ct := tn.CT
 	if unqual {
 		ct = typeofUnqual(ct)
 	}
-	return typeSpecifier(ct)
+	set := typeSpecifier(ct)
+	return func(ds *DeclSpec) {
+		set(ds)
+		ds.sizes = append(ds.sizes, tn.sizes...)
+	}
+}
+
+// vaArg is va_arg(list, type).
+func (l *lexer) vaArg(pos srcPos, list *Node, tn *TypeName) *Node {
+	if isVLA(tn.CT) {
+		l.fixedType(tn)
+	}
+	n := l.sizedType(tn, "va_arg").node(KindVAArg)
+	n.Pos, n.Children = pos, []*Node{list}
+	return l.withSizes(tn, n)
 }
 
 func typeofUnqual(ct *CType) *CType {

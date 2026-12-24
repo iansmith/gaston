@@ -1734,7 +1734,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:282
 		{
-			yyVAL.spec = typeofName(yylex.(*lexer).fixedType(yyDollar[3].tname).CT, yyDollar[1].flag)
+			yyVAL.spec = typeofName(yyDollar[3].tname, yyDollar[1].flag)
 		}
 	case 68:
 		yyDollar = yyS[yypt-4 : yypt+1]
@@ -2992,9 +2992,7 @@ yydefault:
 		yyDollar = yyS[yypt-6 : yypt+1]
 //line grammar.y:808
 		{
-			yyVAL.node = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType(yyDollar[5].tname), "va_arg").node(KindVAArg)
-			yyVAL.node.Children = []*Node{yyDollar[3].node}
-			yyVAL.node.Pos = yyDollar[1].pos
+			yyVAL.node = yylex.(*lexer).vaArg(yyDollar[1].pos, yyDollar[3].node, yyDollar[5].tname)
 		}
 	case 269:
 		yyDollar = yyS[yypt-6 : yypt+1]
