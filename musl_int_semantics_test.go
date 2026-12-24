@@ -26,6 +26,8 @@ var intSemanticsTests = []string{
 	"builtin_bits_const",
 	"builtin_const_args",
 	"builtin_constant_p_table",
+	"case_range",
+	"case_range_scopes",
 	"builtin_address",
 	"builtin_expect",
 	"builtin_expect_pointer",
