@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,6 +113,106 @@ func TestVaOpt(t *testing.T) {
 		for _, cc := range compilers {
 			if r := runIn(t, dir, cc, "-E", "-P", "-o", os.DevNull, "t.c"); r.status == 0 || !strings.Contains(r.stderr, tt.want) || strings.Count(r.stderr, "t.c:") < 1 {
 				t.Errorf("%s: %s: status %d, want %q:\n%s", filepath.Base(cc), tt.def, r.status, tt.want, r.stderr)
+			}
+		}
+	}
+}
+
+// TestVariableNames: __VA_ARGS__ and __VA_OPT__ outside the replacement list
+// of a macro with "...". gcc 13 takes them as identifiers and says that they
+// can only appear there: a warning, an error with -pedantic-errors or -Werror.
+// Pedantic in a strict mode before C2X it says of every __VA_OPT__, the right
+// ones too, that it is not available. Not in a system header nor in skipped
+// lines. gaston said nothing.
+func TestVariableNames(t *testing.T) {
+	src := strings.Join([]string{
+		"#define H(x) __VA_OPT__(x) __VA_ARGS__",
+		"#define I __VA_OPT__(x) __VA_ARGS__",
+		"int __VA_OPT__;",
+		"#ifdef __VA_OPT__",
+		"#endif",
+		"#define __VA_OPT__ 1",
+		"#undef __VA_OPT__",
+		"#define R(__VA_OPT__) 1",
+		"#define S(x...) __VA_OPT__(x) __VA_ARGS__",
+		"#define __VA_ARGS__ 2",
+		"#undef __VA_ARGS__",
+		"#define T(__VA_ARGS__) 1",
+		"#if 0",
+		"int __VA_ARGS__ = __VA_OPT__;",
+		"#define U __VA_ARGS__",
+		"#endif",
+		"#if defined(__VA_OPT__) || __VA_ARGS__",
+		"#endif",
+		"#define OK(a, ...) a __VA_OPT__(a) __VA_ARGS__ ... __VA_ARGS__",
+		"#define V ... __VA_ARGS__",
+		"#define W(a) ... __VA_ARGS__",
+		"#include <vs.h>",
+		"int x = OK(1,",
+		" __VA_ARGS__);",
+	}, "\n") + "\n"
+	dir := tree(t, map[string]string{"t.c": src,
+		"sys/vs.h": "#define SYS(x) __VA_ARGS__ __VA_OPT__\nint __VA_ARGS__;\n#define SV(...) __VA_OPT__(1)\n"})
+	const (
+		args  = "__VA_ARGS__ can only appear in the expansion of a C99 variadic macro"
+		opt   = "__VA_OPT__ can only appear in the expansion of a C++20 variadic macro"
+		notC  = "__VA_OPT__ is not available until C2X"
+		right = "right" // a __VA_OPT__ where it belongs
+	)
+	uses := []struct {
+		line int
+		what string
+	}{
+		{1, opt}, {1, args}, {2, opt}, {2, args}, {3, opt}, {4, opt}, {6, opt}, {7, opt}, {8, opt}, {9, opt}, {9, args}, {10, args},
+		{11, args}, {12, args}, {17, opt}, {17, args}, {19, right}, {20, args}, {21, args}, {24, args},
+	}
+	said := func(beforeC2X bool) (out []string) {
+		for _, u := range uses {
+			what := u.what
+			if beforeC2X && what != args {
+				what = notC
+			}
+			if what != right {
+				out = append(out, fmt.Sprintf("t.c:%d: %s", u.line, what))
+			}
+		}
+		return out
+	}
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, tt := range []struct {
+		opts  string
+		want  []string
+		fails bool
+	}{
+		{"", said(false), false},
+		{"-pedantic", said(false), false},
+		{"-std=c99", said(false), false},
+		{"-std=c11 -Wall -Wextra", said(false), false},
+		{"-std=gnu99 -pedantic", said(false), false},
+		{"-std=c2x -pedantic", said(false), false},
+		{"-std=c99 -pedantic", said(true), false},
+		{"-std=c89 -Wpedantic", said(true), false},
+		{"-std=c17 -pedantic -Wno-pedantic", said(false), false},
+		{"-pedantic-errors", said(false), true},
+		{"-Werror", said(false), true},
+		{"-std=c89 -pedantic-errors", said(true), true},
+		{"-w", nil, false},
+		{"-std=c99 -pedantic-errors -w", nil, false},
+	} {
+		for _, cc := range compilers {
+			r := runIn(t, dir, cc, append(strings.Fields(tt.opts), "-isystem", "sys", "-E", "-P", "-o", os.DevNull, "t.c")...)
+			var got []string
+			for _, line := range saidOf(r.stderr) {
+				if strings.Contains(line, "__VA_") {
+					got = append(got, line)
+				}
+			}
+			if !slices.Equal(got, tt.want) || (r.status != 0) != tt.fails {
+				t.Errorf("%s %s: status %d, said\n\t%s\nwant\n\t%s", filepath.Base(cc), tt.opts, r.status,
+					strings.Join(got, "\n\t"), strings.Join(tt.want, "\n\t"))
 			}
 		}
 	}
