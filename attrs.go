@@ -1089,7 +1089,7 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		return
 	case attrAligned:
 		n.Align = max(n.Align, a.num)
-		if n.Kind == KindFunDecl {
+		if l.declaresFunction(n) {
 			l.alignFunc(n.Name, a.num)
 		}
 		return
@@ -1101,7 +1101,7 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		return
 	case attrUsed, attrAlwaysInline:
 		// On anything but a function of the file they change nothing here.
-		if n.Kind != KindFunDecl || len(l.frames) > 0 {
+		if len(l.frames) > 0 || !l.declaresFunction(n) {
 			return
 		}
 	case attrNoReturn, attrReturns:
@@ -1111,7 +1111,7 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		l.applyReturning(n, a)
 		return
 	}
-	if functionOnly(a.kind) && n.Kind != KindFunDecl {
+	if functionOnly(a.kind) && !l.declaresFunction(n) {
 		l.ignored(a)
 		return
 	}
@@ -1153,7 +1153,7 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		}
 		return
 	}
-	if a.kind == attrNoInstrument && n.Kind != KindFunDecl {
+	if a.kind == attrNoInstrument && !l.declaresFunction(n) {
 		// To gcc this one "applies only to functions", which is an error.
 		l.Error(fmt.Sprintf("attribute '%s' on '%s', which is not a function", a.name, n.Name))
 		return

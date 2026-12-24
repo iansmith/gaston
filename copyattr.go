@@ -98,7 +98,7 @@ func (l *lexer) hideCopyable(name string) {
 // attribute recorded for the name it gives, in the order of the program.
 func (l *lexer) applyCopy(n *Node, a declAttr) {
 	switch {
-	case (n.Kind == KindFunDecl) != (a.num == copyOfFunc) && !l.frame.structBody: // a member is of neither kind
+	case !l.frame.structBody && l.declaresFunction(n) != (a.num == copyOfFunc): // a member is of neither kind
 		l.warn("'copy' attribute ignored on a declaration of a different kind than referenced symbol")
 	case n.Name == a.str:
 		l.warn("'copy' attribute ignored on a redeclaration of the referenced symbol")
