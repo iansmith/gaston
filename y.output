@@ -64,6 +64,7 @@ state 2
 	external_declaration  goto 4
 	type_keyword  goto 35
 	struct_or_union  goto 57
+	asm_template  goto 9
 	specifier  goto 21
 	struct_specifier  goto 40
 	enum_specifier  goto 41
@@ -78,7 +79,6 @@ state 2
 	init_declarator_list  goto 11
 	untyped_declarator_list  goto 8
 	function_head  goto 6
-	asm_template  goto 9
 	static_assert  goto 13
 
 state 3
@@ -4173,6 +4173,7 @@ state 239
 	logical_and_expression  goto 102
 	logical_or_expression  goto 101
 	ternary_expression  goto 170
+	asm_template  goto 366
 	specifier  goto 21
 	struct_specifier  goto 40
 	enum_specifier  goto 41
@@ -4181,7 +4182,6 @@ state 239
 	specifier_list  goto 17
 	declaration_specifiers  goto 147
 	init_declarator_list  goto 11
-	asm_template  goto 366
 	static_assert  goto 13
 
 state 240
@@ -5201,6 +5201,7 @@ state 319
 	logical_and_expression  goto 102
 	logical_or_expression  goto 101
 	ternary_expression  goto 170
+	asm_template  goto 366
 	specifier  goto 21
 	struct_specifier  goto 40
 	enum_specifier  goto 41
@@ -5209,7 +5210,6 @@ state 319
 	specifier_list  goto 17
 	declaration_specifiers  goto 147
 	init_declarator_list  goto 11
-	asm_template  goto 366
 	static_assert  goto 13
 
 state 320
@@ -9447,7 +9447,7 @@ state 588
 322 grammar rules, 589/16000 states
 0 shift/reduce, 0 reduce/reduce conflicts reported
 204 working sets used
-memory: parser 2394/240000
+memory: parser 2378/240000
 396 extra closures
 3686 shift entries, 8 exceptions
 381 goto entries

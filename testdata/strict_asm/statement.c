@@ -7,8 +7,8 @@ int f(int x)
 			"add %w0, %w0, #1 ; (\")"
 			: "+r"(x) : : "cc");
 	}
-	asm("nop");
-	__asm__ __volatile__ __inline__ ("no" "p" :
+	asm("brk 0");
+	__asm__ __volatile__ __inline__ ("br" "k 0" :
 		"=r"(x) : "r"(')'), "r"(")") : "cc");
 	return x;
 }

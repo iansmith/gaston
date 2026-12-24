@@ -156,6 +156,7 @@ const (
 	KindSelection    // if (cond) then [else alt]
 	KindIteration    // while (cond) body
 	KindFor          // for (init; cond; post) body — Children: [init|nil, cond|nil, post|nil, body]
+	KindAsm          // asm statement with instructions (asmstmt.go): Children = operands, Asm = the rest
 	KindAsmTies      // asm("" : "=r"(out) : "0"(in)): Children: [out, in, out, in, ...]
 	KindDoWhile      // do body while (cond); — Children: [body, cond]
 	KindSwitch       // switch (expr) body — Children: [expr, body]
@@ -342,6 +343,7 @@ type Node struct {
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
 	Transparent   bool      // KindStructDef: a union with __attribute__((transparent_union)) in effect (transparentunion.go)
 	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
+	Asm           *asmStmt  // KindAsm
 	Fn            *FuncType // KindFunDecl: the signature
 	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
 	OnDemand      bool      // KindFunDecl: a definition that is compiled only if something refers to it (ondemand.go)
