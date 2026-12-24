@@ -43,6 +43,7 @@ type irGen struct {
 	gotos           []userGoto
 	cleanup         cleanupState // cleanup.go
 	staticLits      map[*Node]string  // compound literals with static storage → global name
+	staticStrs      map[IRStrLit]string // string literals in static initializers, without Label → label
 	complexHelpers  map[string]bool   // routines of complexrt.go that the program calls
 	lattices        partLattices      // of the current function: see localLattices
 	lives           slotLives         // of the temporaries in the frame (frameshare.go)

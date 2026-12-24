@@ -23,6 +23,9 @@ import "slices"
 // constObjectValue returns the value of the lvalue n, if gcc reads it in the
 // initializer of a static object.
 func (st *symTable) constObjectValue(n *Node) (constVal, bool) {
+	if v, ok := st.stringElement(n); ok {
+		return v, true
+	}
 	switch n.Kind {
 	case KindVar, KindFieldAccess, KindIndexExpr, KindDeref:
 	default:
@@ -36,6 +39,29 @@ func (st *symTable) constObjectValue(n *Node) (constVal, bool) {
 		return constVal{}, false
 	}
 	return plan.valueAt(off, typeOf(n), f, st)
+}
+
+// stringElement returns the value of n if it is a character of a string
+// literal, "abc"[1]: gcc reads it in the initializer of a static object, with
+// the terminating zero, as it reads an element of a const array. It does not
+// read "*"abc"", nor a wide string.
+func (st *symTable) stringElement(n *Node) (constVal, bool) {
+	if n.Kind != KindIndexExpr {
+		return constVal{}, false
+	}
+	s := namedObject(n.Children[0])
+	if !isStrLit(s) || strElem(s) != TypeChar {
+		return constVal{}, false
+	}
+	i, isConst := st.evalConst(n.Children[1])
+	if !isConst || i.isFP || i.cplx || i.isAddr() || i.ival < 0 || i.ival > int64(len(s.Name)) {
+		return constVal{}, false
+	}
+	c := byte(0)
+	if i.ival < int64(len(s.Name)) {
+		c = s.Name[i.ival]
+	}
+	return constVal{ival: canonConst(int64(c), n.Type)}, true
 }
 
 // constPart finds the object that the lvalue n is a part of, if the object is
