@@ -1488,12 +1488,7 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 // variable length arrays in tn first. Their variables are declared in front of
 // the statement, but are set each time e is evaluated.
 func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
-	if len(tn.sizes) > 0 && l.atFileScope() {
-		// In a parameter list, which has no statement: only typeof puts the
-		// sizes somewhere else.
-		l.Error("not an integer constant expression: " + notConstant)
-		return e
-	}
+
 	for i := len(tn.sizes) - 1; i >= 0; i-- {
 		size := tn.sizes[i]
 		set := &Node{Kind: KindAssign, Children: []*Node{{Kind: KindVar, Name: size.Name}, size.Children[0]}}
