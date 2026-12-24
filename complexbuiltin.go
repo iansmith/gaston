@@ -13,8 +13,8 @@ import (
 //     converted to the complex type of the form.
 //   - __builtin_carg is atan2 of the imaginary and the real part. It becomes a
 //     call of a routine of complexrt.go that calls atan2.
-//   - Every other one is the library function of its name: the rows of
-//     libraryBuiltins with F, D and E in them.
+//   - Every other one is the library function of its name: the complex
+//     functions of libraryMathDecls.
 //
 // gcc computes a call with constant arguments itself (with MPC) where it can;
 // here such a call is a call, and no constant.
