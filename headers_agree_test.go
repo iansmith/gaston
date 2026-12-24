@@ -32,9 +32,9 @@ func TestHeaderFormsDeclareTheSame(t *testing.T) {
 					t.Fatalf("<%s> %v: %s", name, args, got.stderr)
 				}
 				for _, line := range strings.Split(got.stdout, "\n") {
-					// Include guards, and what is said of long double.
+					// Include guards.
 					if f := strings.Fields(line); len(f) == 0 || f[0] == "#define" &&
-						(strings.Contains(f[1], "GASTON") || strings.HasSuffix(f[1], "_H") || name == "float.h" && strings.HasPrefix(f[1], "LDBL_")) {
+						(strings.Contains(f[1], "GASTON") || strings.HasSuffix(f[1], "_H")) {
 						continue
 					}
 					keep = append(keep, strings.Join(strings.Fields(line), " "))
@@ -114,8 +114,8 @@ int main(void) {
 }
 
 // TestHeadersAgainstGCC measures both forms against GCC's headers. What they
-// say of long double is not compared: what it should be is not decided. Both
-// forms say that it is as GCC has it (built in) or as double (libc/).
+// say of long double is not compared: it has double's precision here, and
+// binary128's in GCC.
 func TestHeadersAgainstGCC(t *testing.T) {
 	requireProgRunner(t)
 	gcc, err := exec.LookPath("gcc")

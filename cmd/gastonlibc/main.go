@@ -185,6 +185,7 @@ func buildGroups() []sourceGroup {
 				"strtod.c":   true,
 				"strtof.c":   true,
 				"strtod_l.c": true,
+				"strtold.c":  true, // libc/strtold.c
 				// libc/printf.c and libc/sscanf.c define these.
 				"printf.c":   true,
 				"fprintf.c":  true,
@@ -369,6 +370,11 @@ func buildGroups() []sourceGroup {
 			skip: map[string]bool{
 				"s_log2.c": true, // only #includes log2.c
 				"sf_fma.c": true, // libc/fma.c defines fmaf
+				// long double is double here, so the double functions' files
+				// define these names too.
+				"copysignl.c": true,
+				"exp10l.c":    true,
+				"scalbnl.c":   true,
 			},
 		},
 		{
