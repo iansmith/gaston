@@ -21,10 +21,18 @@ trap 'rm -rf "$TMP"' EXIT
 fetch() {
 	dir=$1 tarball=$DL/$2 sum=$3 url=$4
 	if ! echo "$sum  $tarball" | sha256sum -c - >/dev/null 2>&1; then
-		curl -fsSL --connect-timeout 20 -o "$TMP/dl" "$url" ||
-			curl -4 -fsSL --connect-timeout 20 -o "$TMP/dl" "$url" ||
-			die "cannot download $url"
-		echo "$sum  $TMP/dl" | sha256sum -c - >/dev/null 2>&1 || die "checksum mismatch for $url"
+		# Some sites do not answer at times, or send something else.
+		for wait in 5 20 60 0; do
+			why="cannot download $url"
+			if curl -fsSL --connect-timeout 20 -o "$TMP/dl" "$url" ||
+				curl -4 -fsSL --connect-timeout 20 -o "$TMP/dl" "$url"; then
+				why="checksum mismatch for $url, $(wc -c < "$TMP/dl") bytes"
+				echo "$sum  $TMP/dl" | sha256sum -c - >/dev/null 2>&1 && break
+			fi
+			[ $wait -gt 0 ] || die "$why"
+			echo "fetch.sh: $why; trying again" >&2
+			sleep $wait
+		done
 		mv "$TMP/dl" "$tarball"
 	fi
 	if [ -e "$SRC/$dir" ]; then

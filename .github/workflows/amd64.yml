@@ -1,0 +1,116 @@
+# gaston on real AMD64 hardware: it must make the same bytes there as on arm64.
+#
+# "output" builds gaston on both machines and has it compile the conformance
+# corpora, musl and the programs of cmd/progtest; "same" compares the digests
+# of all objects, programs and messages. "tests" runs the tests of gaston on
+# AMD64, where an emulator runs the arm64 programs that they compile.
+name: AMD64
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amd64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  output:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        part: [corpus, programs]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Machine
+        run: uname -m; lscpu | grep 'Model name'; go version
+      - name: Sources by checksum
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/dl
+            !build/dl/musl-1.2.5.tar.gz
+            third-party/conformance/corpus
+          key: ${{ matrix.part }}-${{ hashFiles('third-party/*/fetch.sh') }}
+          restore-keys: ${{ matrix.part }}-
+      - name: musl by checksum
+        uses: actions/cache@v6
+        with:
+          path: build/dl/musl-1.2.5.tar.gz
+          key: musl-${{ hashFiles('third-party/musl/fetch.sh') }}
+      - run: third-party/musl/fetch.sh
+      - if: matrix.part == 'corpus'
+        run: |
+          third-party/conformance/fetch.sh
+          go run ./cmd/hostcheck -o out.txt
+      - if: matrix.part == 'programs'
+        run: |
+          third-party/programs/fetch.sh
+          go run ./cmd/progtest -objects out.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.part }}-${{ matrix.os }}
+          path: out.txt
+
+  same:
+    needs: output
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        # At least so many lines, so that an empty list is no success.
+        include:
+          - { part: corpus, least: 9000 }
+          - { part: programs, least: 1500 }
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ matrix.part }}-*
+      - run: |
+          a=${{ matrix.part }}-ubuntu-24.04/out.txt b=${{ matrix.part }}-ubuntu-24.04-arm/out.txt
+          wc -l "$a" "$b"
+          [ "$(wc -l < "$a")" -ge ${{ matrix.least }} ]
+          diff "$a" "$b" && echo "the same on AMD64 and arm64"
+
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # The tests run the arm64 programs that they compile, which needs the
+      # emulator, and compare with gcc for arm64, which they call "gcc".
+      - name: An emulator, and gcc for arm64
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy qemu-user-static binfmt-support gcc-aarch64-linux-gnu
+          mkdir "$RUNNER_TEMP/bin"
+          for t in gcc cpp as ld ar nm strip objcopy objdump readelf; do
+            ln -s "/usr/bin/aarch64-linux-gnu-$t" "$RUNNER_TEMP/bin/$t"
+          done
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "QEMU_LD_PREFIX=/usr/aarch64-linux-gnu" >> "$GITHUB_ENV"
+          echo "CGO_ENABLED=0" >> "$GITHUB_ENV"
+          uname -m; ls /proc/sys/fs/binfmt_misc
+      - name: musl by checksum
+        uses: actions/cache@v6
+        with:
+          path: build/dl/musl-1.2.5.tar.gz
+          key: musl-${{ hashFiles('third-party/musl/fetch.sh') }}
+      - run: third-party/musl/fetch.sh
+      - run: go vet ./...
+      - run: go test -timeout 40m ./...

@@ -146,6 +146,9 @@ func TestMuslArchAsmRoutines(t *testing.T) {
 	requireProgRunner(t)
 	for _, name := range []string{"setjmp", "sigsetjmp", "signal", "process", "syscall_cp"} {
 		t.Run(name, func(t *testing.T) {
+			if name == "process" {
+				skipEmulated(t, "vfork is a fork, which shares no memory")
+			}
 			bin := filepath.Join(t.TempDir(), "prog")
 			inputs := []string{compileMuslArch(t, name)}
 			if err := linkWithOptions(bin, []*objFile{savedRegsObj()}, inputs, linkOptions{musl: true}); err != nil {
