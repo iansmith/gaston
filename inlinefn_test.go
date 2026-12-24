@@ -117,7 +117,7 @@ func inlineSaid(t *testing.T, dir, cc, file string, opts ...string) (int, []stri
 	r := runIn(t, dir, cc, append(opts, "-c", "-o", os.DevNull, file)...)
 	var lines []string
 	for _, line := range strings.Split(r.stderr, "\n") {
-		if m := diagnostic.FindStringSubmatch(line); m != nil {
+		if m := diagnostic.FindStringSubmatch(line); m != nil && !strings.HasPrefix(m[2], "note: previous ") { // gcc's note points at the other declaration
 			lines = append(lines, fmt.Sprintf("%s: %s", m[1], m[2]))
 		}
 	}
