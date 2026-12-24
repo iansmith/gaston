@@ -105,6 +105,7 @@ func (st *symTable) warningClass(msg string) string {
 
 // parse reads a -W option, without its dash.
 func (w *warningOptions) parse(opt string) error {
+	opt = commentsOption(opt)
 	if w.on == nil {
 		w.on, w.asError = map[string]bool{}, map[string]bool{}
 	}

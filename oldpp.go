@@ -163,7 +163,7 @@ func (p *preprocessor) endsInSplice(f *ppFile, complete bool) {
 		return
 	}
 	if !complete {
-		f.splices = f.splices[:n-1]
+		f.splices, f.spaced = f.splices[:n-1], f.spaced[:n-1]
 		f.src += "\\\n"
 		return
 	}

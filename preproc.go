@@ -95,6 +95,7 @@ type ppFile struct {
 	system   bool   // a system header
 	src      string // text with line splices removed
 	splices  []int  // offsets in src where a backslash-newline was removed
+	spaced   []bool // for each of splices: white space came between the two
 	pos      int    // offset of the next line in src
 	line     int    // its line number
 	conds    []condFrame
@@ -2359,6 +2360,7 @@ func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 		if strings.HasSuffix(line, "\\") {
 			text.WriteString(line[:len(line)-1])
 			f.splices = append(f.splices, text.Len())
+			f.spaced = append(f.spaced, len(line) < nl)
 		} else {
 			text.WriteString(src[:nl+1])
 		}
@@ -2407,6 +2409,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 	comment := false
 	countSplices := func() {
 		for len(f.splices) > 0 && f.splices[0] <= i {
+			p.spliced(f)
 			f.splices = f.splices[1:]
 			f.line++
 		}
@@ -2419,8 +2422,9 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 			continue
 		case strings.HasPrefix(src[i:], "//"):
 			end := i + strings.IndexByte(src[i:], '\n')
+			countSplices()
+			p.lineComment(f, i, end)
 			if p.keepComments {
-				countSplices()
 				toks = append(toks, p.commentToken(f, src[i:end], f.line, first))
 				ws = end
 			}
@@ -2439,6 +2443,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 				continue
 			}
 			end += i + 4
+			p.blockComment(f, i, end)
 			f.line += strings.Count(src[i:end], "\n")
 			if p.keepComments {
 				toks = append(toks, p.commentToken(f, src[i:end], start, first))
