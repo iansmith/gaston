@@ -166,7 +166,8 @@ which anybody can run (the README says how; `-refresh` then takes the results as
 the baselines). Its stages: `go generate .` leaving the tree
 clean; build, vet and the suite against a rebuilt archive; `muslbuild` with its
 symbol comparison; `cmd/conformance` in both modes against
-`third-party/conformance/results.txt` and `results-musl.txt`; `cmd/libctest` pure
+`third-party/conformance/results.txt` and `results-musl.txt`, and its
+compile-only suite against `results-compile.txt`; `cmd/libctest` pure
 and hybrid against `third-party/musl/gaston/`; `cmd/progtest` against
 `third-party/programs/results.txt`; `cmd/constructs`. `cmd/buildsys` and
 `cmd/randprog` run when asked for (`-buildsys`, `-randprog A-B`). The archive and

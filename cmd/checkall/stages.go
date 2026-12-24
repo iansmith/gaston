@@ -92,6 +92,7 @@ func plan(o options) ([]stage, error) {
 			commands: [][]string{gaston, harness("muslbuild")}},
 		conformance("conformance", ""),
 		conformance("conformance-musl", "-musl", "-libc", "musl"),
+		conformance("conformance-compile", "-compile", "-compile"),
 		libctest("libctest-pure", "pure", 1, [2]string{"pure", ""}),
 		libctest("libctest-hybrid", "hybrid", 2,
 			[2]string{"gcc-libc", "-gcc-libc"}, [2]string{"gcc-tests", "-gcc-tests"}),

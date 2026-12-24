@@ -72,3 +72,25 @@ gcc-torture/simd-2 GCC vector extension (vector_size); unused by musl and libc-t
 gcc-torture/simd-4 GCC vector extension (vector_size); unused by musl and libc-test
 gcc-torture/simd-5 GCC vector extension (vector_size); unused by musl and libc-test
 gcc-torture/simd-6 GCC vector extension (vector_size); unused by musl and libc-test
+gcc-compile/20010226-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20010903-2 GNU nested function; unused by musl and libc-test
+gcc-compile/20011023-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20020309-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20021204-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20030418-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20030716-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20031011-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20040310-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20040317-3 GNU nested function; unused by musl and libc-test
+gcc-compile/20040323-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20050119-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20050122-2 GNU nested function; unused by musl and libc-test
+gcc-compile/920415-1 GNU nested function; unused by musl and libc-test
+gcc-compile/930506-2 GNU nested function; unused by musl and libc-test
+gcc-compile/951116-1 GNU nested function; unused by musl and libc-test
+gcc-compile/nested-2 GNU nested function; unused by musl and libc-test
+gcc-compile/nested-3 GNU nested function; unused by musl and libc-test
+gcc-compile/pr21728 GNU nested function; unused by musl and libc-test
+gcc-compile/pr27889 GNU nested function; unused by musl and libc-test
+gcc-compile/pr35006 GNU nested function; unused by musl and libc-test
+gcc-compile/pr99324 GNU nested function; unused by musl and libc-test
