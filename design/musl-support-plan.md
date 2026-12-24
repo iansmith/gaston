@@ -280,8 +280,15 @@ themselves (the host is shared), the orchestrator does at merge.
 | `musl/m8-programs-3` | jq, libtomcrypt, mbedTLS, BusyBox | in progress |
 | `musl/m8-residue` | Code after a call of a `noreturn` function; then the rest of the corpus residue | in progress |
 
-Not started: default-runtime header gaps (`tgmath.h`, `threads.h`, `uchar.h`, `wchar.h`,
-`wctype.h`, `%ls`); TLS descriptor relocations in the linker.
+Not started: TLS descriptor relocations in the linker.
+
+Default-runtime gaps that need new archive sources, each held by a test in
+`headers_gaps_test.go`: no threads (so no `<threads.h>`, and
+`__STDC_NO_THREADS__` is defined); no `mbrtoc16`, `c16rtomb`, `mbrtoc32` or
+`c32rtomb` (so no `<uchar.h>`; `u""` and `U""` literals do compile); `printf` has
+no wide characters (`%ls` prints the first character, `%S` and `%C` are not
+known); `setlocale` has no `C.UTF-8`. `<tgmath.h>`, `<wchar.h>` and `<wctype.h>`
+are there. musl has all of these: use `-musl`.
 
 Known gaps not on the path of a failing target test: inline asm with a non-empty template is an error by design (no assembler);
 `-asm` output is generated but never assembled; `long double` is a double in 16

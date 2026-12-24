@@ -101,6 +101,7 @@ var muslDiffers = map[string][2]string{
 
 // gastonOnly are names that gcc does not define.
 var gastonOnly = map[string]string{
+	"__STDC_NO_THREADS__":          "the default runtime has no threads; not defined with -musl",
 	"__GASTON__":                   "names the compiler",
 	"__INT*_FMT*":                  "clang's, for <inttypes.h>",
 	"__UINT*_FMT*":                 "clang's, for <inttypes.h>",
