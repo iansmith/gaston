@@ -95,6 +95,7 @@ var valueOptions = []valueOption{
 	{"-I", func(o *options, v string) error { return o.includePaths.Set(v) }},
 	{"-D", func(o *options, v string) error { return o.defines.Set(v) }},
 	{"-U", func(o *options, v string) error { return undefFlags{&o.defines}.Set(v) }},
+	{"-A", func(o *options, v string) error { return assertFlags{&o.defines}.Set(v) }},
 	{"-L", func(o *options, v string) error { return o.libPaths.Set(v) }},
 	{"-l", func(o *options, v string) error { return o.libs.Set(v) }},
 }
