@@ -267,7 +267,7 @@ specifier
 	| TYPEOF '(' comma_expr ')'
 		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = typeofOperand($3, $<flag>1) }
 	| TYPEOF '(' type_name ')'
-		{ $$ = typeofName(yylex.(*lexer).fixedType($3).CT, $<flag>1) }
+		{ $$ = typeofName($3, $<flag>1) }
 	| AUTO_TYPE           { $$ = autoSpecifier }
 	| ATOMIC_SPEC '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).atomicType(yylex.(*lexer).fixedType($3).CT)) }

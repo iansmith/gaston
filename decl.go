@@ -33,6 +33,7 @@ type DeclSpec struct {
 	tagDef    bool    // named is a struct, union or enum defined here
 	stdPrefix bool    // "[[a]]" stands in front of the specifiers (stdDecl)
 	isAuto    bool    // __auto_type: the type is that of the initializer
+	sizes     []*Node // those of named, if that is typeof(type name): see declaredType
 }
 
 // specifier adds one specifier to a DeclSpec.
@@ -369,6 +370,10 @@ func pointerTo(ct *CType) *CType {
 // to the declared name, like declaredType, in the machine mode that the
 // attribute "mode" names, if they have it.
 func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CType, sizes []*Node) {
+	if own := ds.sizes; own != nil {
+		ds.sizes = nil
+		defer func() { sizes = append(own, sizes...) }()
+	}
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 	if attrs.packed && !attrs.ofEnum && (ctx == inVariable || ctx == inParam || ctx == inTypedef) {

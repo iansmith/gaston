@@ -1,0 +1,9 @@
+vars 5711, calls 1
+types 53, calls 2
+casts 2079, calls 5
+members 5424, calls 6
+loops 70
+row 17, calls 7
+flat 6, calls 8
+sized 17, twice 20, old 16
+proto 63

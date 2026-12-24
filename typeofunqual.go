@@ -11,12 +11,17 @@ func typeofOperand(expr *Node, unqual bool) specifier {
 	return typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: expr})
 }
 
-// typeofName is the same with a type name.
-func typeofName(ct *CType, unqual bool) specifier {
+// typeofName is the same with a type name. The sizes of variable length arrays
+// in it are computed once, by the first declarator.
+func typeofName(tn *TypeName, unqual bool) specifier {
+	ct := tn.CT
 	if unqual {
 		ct = typeofUnqual(ct)
 	}
-	return typeSpecifier(ct)
+	return func(ds *DeclSpec) {
+		typeSpecifier(ct)(ds)
+		ds.sizes = tn.sizes
+	}
 }
 
 func typeofUnqual(ct *CType) *CType {

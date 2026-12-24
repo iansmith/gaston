@@ -1655,7 +1655,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:270
 		{
-			yyVAL.spec = typeofName(yylex.(*lexer).fixedType(yyDollar[3].tname).CT, yyDollar[1].flag)
+			yyVAL.spec = typeofName(yyDollar[3].tname, yyDollar[1].flag)
 		}
 	case 61:
 		yyDollar = yyS[yypt-1 : yypt+1]
