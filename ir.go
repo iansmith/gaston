@@ -346,9 +346,9 @@ type IRFConst struct {
 // The alias symbol will be emitted in the ELF object with the same value
 // and section as the target, rather than as an undefined (SHN_UNDEF) reference.
 type IRAlias struct {
-	Name   string // the alias symbol name
-	Target string // the target symbol name (must be defined in the same translation unit)
-	IsFunc bool   // true for function aliases, false for variable aliases
+	Name     string // the alias symbol name
+	Target   string // the target symbol name (must be defined in the same translation unit)
+	IsStatic bool
 }
 
 type IRProgram struct {

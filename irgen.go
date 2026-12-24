@@ -162,20 +162,27 @@ func genIR(prog *Node) *IRProgram {
 		}
 	}
 
+	aliases := aliasNodes(prog)
+	if pos, err := checkAliases(prog, aliases); err != nil {
+		g.pos = pos
+		panic(layoutError{err: err})
+	}
+
 	g.globalLattices = globalLattices(prog)
+	for name := range aliases {
+		delete(g.globalLattices, name)
+	}
 
 	// Second pass: register global variable declarations.
 	for _, decl := range prog.Children {
 		if decl.Kind == KindVarDecl && !decl.IsConst {
 			// Variable alias: register as extern for codegen but record the alias target
 			// so objgen can emit a defined symbol instead of an SHN_UNDEF reference.
-			// TypeFuncPtr means the alias target is a function (e.g. __typeof(free)).
-			if decl.AliasTarget != "" {
-				g.prog.Aliases = append(g.prog.Aliases, IRAlias{
-					Name:   decl.Name,
-					Target: decl.AliasTarget,
-					IsFunc: decl.Type == TypeFuncPtr,
-				})
+			if alias := aliases[decl.Name]; alias != nil {
+				if alias != decl {
+					continue // what it declares or defines too: see alias.go
+				}
+				g.prog.Aliases = append(g.prog.Aliases, IRAlias{Name: decl.Name, Target: decl.AliasTarget, IsStatic: decl.IsStatic})
 				// Register as extern so code can reference it via pool/reloc.
 				gbl := &IRGlobal{Name: decl.Name, IsExtern: true, IsThread: decl.IsThread, Type: decl.Type, Size: 8, Align: 8}
 				g.prog.Globals = append(g.prog.Globals, *gbl)
@@ -191,12 +198,8 @@ func genIR(prog *Node) *IRProgram {
 		if decl.Kind == KindFunDecl {
 			g.funcNames[decl.Name] = true
 			// Function alias: record for ELF symbol emission.
-			if decl.AliasTarget != "" {
-				g.prog.Aliases = append(g.prog.Aliases, IRAlias{
-					Name:   decl.Name,
-					Target: decl.AliasTarget,
-					IsFunc: true,
-				})
+			if decl.AliasTarget != "" && aliases[decl.Name] == decl {
+				g.prog.Aliases = append(g.prog.Aliases, IRAlias{Name: decl.Name, Target: decl.AliasTarget, IsStatic: decl.IsStatic})
 			}
 		}
 	}
