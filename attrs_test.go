@@ -673,6 +673,90 @@ func TestEnumMode(t *testing.T) {
 	}
 }
 
+// TestFunctionSection: a function is in the section that its attribute
+// names, and the section holds code because a function is in it: its name
+// need not begin with ".text" (such a function was left out of the object).
+// Each function's symbol is in its section, as in gcc's object
+// (GASTON_CHECK_GCC). testdata/func_section.c runs such functions. The
+// sections that gaston's objects are in are no place for a function, which is
+// an error here (gcc lets the assembler decide).
+func TestFunctionSection(t *testing.T) {
+	bin := driverBin(t)
+	const src = `__attribute__((section("mysec"))) int g(int x) { return x + 1; }
+__attribute__((section(".init.text"))) int h(int x) { return x + 2; }
+__attribute__((section(".text.hot"))) int k(int x) { return x + 3; }
+static int s(int x) __attribute__((section("mysec"), used));
+static int s(int x) { return g(x) * 2; }
+int late(int x);
+int late(int x) __attribute__((section(".exit.text")));
+int late(int x) { return h(x) - k(x); }
+__attribute__((section("weaksec"), weak)) int w(void) { return 5; }
+int plain(void) { return w(); }
+`
+	want := map[string]string{"g": "mysec", "h": ".init.text", "k": ".text.hot", "s": "mysec", "late": ".exit.text", "w": "weaksec", "plain": ".text"}
+	dir := tree(t, map[string]string{"a.c": src})
+	for _, cc := range []string{bin, "gcc"} {
+		if cc == "gcc" && !checkGcc() {
+			continue
+		}
+		obj := filepath.Join(dir, filepath.Base(cc)+".o")
+		if r := runIn(t, dir, cc, "-c", "-o", obj, "a.c"); r.status != 0 || r.stderr != "" {
+			t.Fatalf("%s: exit %d\n%s", cc, r.status, r.stderr)
+		}
+		f, err := elf.Open(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		syms, err := f.Symbols()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]string)
+		for _, sym := range syms {
+			if _, ok := want[sym.Name]; !ok || elf.ST_TYPE(sym.Info) != elf.STT_FUNC {
+				continue
+			}
+			sec := f.Sections[sym.Section]
+			got[sym.Name] = sec.Name
+			if sec.Type != elf.SHT_PROGBITS || sec.Flags != elf.SHF_ALLOC|elf.SHF_EXECINSTR {
+				t.Errorf("%s: section %s of '%s' has type %v and flags %v", cc, sec.Name, sym.Name, sec.Type, sec.Flags)
+			}
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: functions are in\n\t%v, want\n\t%v", cc, got, want)
+		}
+	}
+	for _, tt := range []struct{ src, says string }{
+		{`void f(void) __attribute__((section(".data"))); void f(void) {}`, `section ".data" holds objects; function 'f' cannot be placed in it`},
+		{`__attribute__((section(".bss"))) void f(void) {}`, `section ".bss" holds objects; function 'f' cannot be placed in it`},
+		{`__attribute__((section(".rodata"))) void f(void) {}`, `section ".rodata" holds objects; function 'f' cannot be placed in it`},
+		{`__attribute__((section(".tdata"))) void f(void) {}`, `section ".tdata" holds objects; function 'f' cannot be placed in it`},
+		{`__attribute__((section(".tbss"))) void f(void) {}`, `section ".tbss" holds objects; function 'f' cannot be placed in it`},
+		{`__attribute__((section(".init_array"))) void f(void) {}`, `section ".init_array" holds objects; function 'f' cannot be placed in it`},
+		{`__attribute__((section(".fini_array.00100"))) void f(void) {}`, `section ".fini_array.00100" holds objects; function 'f' cannot be placed in it`},
+		// gcc: 'f' causes a section type conflict with 'v'
+		{`int v __attribute__((section("s"))) = 1; __attribute__((section("s"))) void f(void) {}`, `section "s" holds functions; variable 'v' cannot be placed in it`},
+		{`__attribute__((section("s"))) void f(void) {} int v __attribute__((section("s"))) = 1;`, `section "s" holds functions; variable 'v' cannot be placed in it`},
+		// A declaration puts nothing in a section.
+		{`extern int v __attribute__((section("s"))); __attribute__((section("s"))) void f(void) {} int g(void) { return v; }`, ""},
+		{`int v __attribute__((section("s"))) = 1; void f(void) __attribute__((section("s")));`, ""},
+		{`__attribute__((section(".text"))) void f(void) {} void g(void) {}`, ""},
+	} {
+		dir := tree(t, map[string]string{"a.c": tt.src + "\n"})
+		got := runIn(t, dir, bin, "-c", "-o", os.DevNull, "a.c")
+		if (got.status != 0) != (tt.says != "") || !strings.Contains(got.stderr, tt.says) || tt.says == "" && got.stderr != "" {
+			t.Errorf("%s\n\texit %d, %q, want %q", tt.src, got.status, got.stderr, tt.says)
+		}
+		if checkGcc() && !strings.Contains(tt.says, "holds objects") {
+			r := runIn(t, dir, "gcc", "-c", "-o", os.DevNull, "a.c")
+			if (r.status != 0) != (tt.says != "") {
+				t.Errorf("gcc: %s\n\texit %d\n%s", tt.src, r.status, r.stderr)
+			}
+		}
+	}
+}
+
 // TestIgnoredAttributeOptions: the warning of an ignored attribute is gcc's
 // -Wattributes, and the one of an ignored asm label has no name: -w and
 // -Werror are all that change it. With GASTON_CHECK_GCC gcc must agree on
