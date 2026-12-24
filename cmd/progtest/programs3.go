@@ -318,5 +318,5 @@ func programs3() []program {
 	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
 		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase(),
 		ltm("ltm", false), ltm("ltm-32bit", false, "-DMP_32BIT"),
-		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1"), oksh(), pdpmake(), byacc()}
+		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1"), oksh(), pdpmake(), byacc(), tccSelf(), tccTests2()}
 }

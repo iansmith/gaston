@@ -31,6 +31,8 @@ sqlite PASS
 sqlite-no-barrier PASS
 tcc PASS
 tcc-no-clear-cache PASS
+tcc-self WRONG-OUTPUT
+tcc-tests2 PASS
 xxhash COMPILE-FAIL
 xxhash-no-xxh3 PASS
 zlib PASS
