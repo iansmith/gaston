@@ -43,6 +43,7 @@ jobs:
             !build/dl/musl-1.2.5.tar.gz
             third-party/conformance/corpus
           key: ${{ matrix.part }}-${{ hashFiles('third-party/*/fetch.sh') }}
+          restore-keys: ${{ matrix.part }}-
       - name: musl by checksum
         uses: actions/cache@v6
         with:
