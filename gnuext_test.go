@@ -163,6 +163,24 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"static long d = (long)&arr[1] - (long)&iv;", "initializer must be a constant"},
 		{"static long d = ((long)&iv | (long)&iv) + ((long)&iv ^ (long)&iv) + ((long)&arr[2] - (long)&arr[1]);", ""},
 
+		// the distance between two labels
+		{"static long d = (&&a - &&b) * 2; a: b: ;", "initializer must be a constant"},
+		{"static long d = (&&a - &&b) >> 2; a: b: ;", "initializer must be a constant"},
+		{"static long d = ~(&&a - &&b); a: b: ;", "initializer must be a constant"},
+		{"static int d = &&a - &&b < 0; a: b: ;", "initializer must be a constant"},
+		{"static int d = &&a < &&b; a: b: ;", "initializer must be a constant"},
+		{"static long d = &&a - &&b == 4; a: b: ;", "initializer must be a constant"},
+		{"static long d = (int *)&&a - (int *)&&b; a: b: ;", "initializer must be a constant"},
+		{"static long d = (&&b - &&a) + (&&b - &&a); a: b: ;", "initializer must be a constant"},
+		{"static double d = &&a - &&b; a: b: ;", "initializer must be a constant"},
+		{"static _Bool d = &&a - &&b; a: b: ;", "initializer must be a constant"},
+		{"static __int128 d = &&a - &&b; a: b: ;", "initializer must be a constant"},
+		{"static void *d = (void *)(&&a - &&b); a: b: ;", "initializer must be a constant"},
+		{"static long d = &&a - (void *)f; a: ;", "initializer must be a constant"},
+		{"static int d = (int)(long)&&a; a: ;", "initializer must be a constant"},
+		{"static int d[] = { &&a - &&b, &&b - &&a, &&a - &&a }; static char c = &&a - &&b; static long l = (&&a - &&b) + (&&b - &&a) + 1, m = -(&&a - &&b); a: b: ;", ""},
+		{"static int d = &&a - &&b ? 1 : 2, e = &&a != &&b, g = !(&&a - &&b); static void *p = &&a + (&&b - &&a); a: b: ;", ""},
+
 		// a switch on a 128-bit value
 		{"__int128 w = iv; switch (w) { case 1: case (__int128)1: ; }", "duplicate case value 1"},
 		{"__int128 w = iv; switch (w) { case (__int128)1 << 64: case ((__int128)1 << 65) / 2: ; }", "duplicate case value 18446744073709551616"},
@@ -255,6 +273,29 @@ func TestTypeofInFunctionTypes(t *testing.T) {
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" && i < len(rows)-1 {
 			checkGCCAccepts(t, src, tt.src, tt.want == "")
+		}
+	}
+}
+
+// TestLabelDistanceLimits: constants with the distance between two labels
+// that gcc 13 accepts and gaston does not. In the first three gcc drops the
+// conversion: it stores the distance itself where C has the distance narrowed
+// and widened again. The others need more than two labels, or a label and an
+// object. The last one gcc rejects too, but only when it writes the object
+// ("invalid initial value for member 'x'"), which the comparison with gcc in
+// TestGNUExtensionErrors does not reach.
+func TestLabelDistanceLimits(t *testing.T) {
+	for _, stmt := range []string{
+		"static long d = (long)(signed char)(&&a - &&b); a: b: ;",
+		"static long d = (int)(&&a - &&b); a: b: ;",
+		"static unsigned long d = (unsigned)(&&a - &&b); a: b: ;",
+		"static long d = (long)&&a + (long)&&b - (long)&&b; a: b: ;",
+		"static long d = &&a - &&b + (long)&iv; a: b: ;",
+		"static long d = &&a - (void *)0; a: ;",
+		"static struct { int x : 20; } d = { &&a - &&b }; a: b: ;",
+	} {
+		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+stmt+"\n}\n"); !strings.Contains(got, "initializer must be a constant") {
+			t.Errorf("%s\n\tgot %q", stmt, got)
 		}
 	}
 }

@@ -60,6 +60,7 @@ var intSemanticsTests = []string{
 	"typeof_bitfield",
 	"typeof_param",
 	"addr_const_ops",
+	"label_diff",
 	"typeof_types",
 	"ushort_param",
 	"wide_bitfields",

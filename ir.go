@@ -278,6 +278,10 @@ type InitReloc struct {
 	Label   string // label whose address should be stored (e.g. "str0")
 	Addend  int64  // constant addend (e.g. for &arr[i] - N)
 	Code    string // if not "", store the address of this IR label in the function Label
+	// If not "", an IR label in the function Label, as Code is: what is
+	// stored, in Size bytes, is the distance from Minus to Code plus Addend.
+	Minus string
+	Size  int
 }
 
 // IRLocal describes one local variable in a function (not a parameter).
