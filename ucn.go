@@ -71,7 +71,7 @@ func ucnChecked(s string) (v uint32, name, msg string) {
 // elements of 16 bits if it does not fit in one, and else itself.
 func charElements(prefix string, v uint32) []uint32 {
 	switch {
-	case prefix == "":
+	case prefix == "" || prefix == "u8":
 		var out []uint32
 		for _, b := range appendUTF8(nil, v) {
 			out = append(out, uint32(b))
