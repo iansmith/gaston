@@ -28,6 +28,10 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"int a[4] = { [1 ... 2] = 5 };", ".wEEE"},
 		{"struct s { int a[4]; } v = { .a[1 ... 2] = 3 };", ".wEEE"},
 	},
+	rangeCase: {
+		{"int f(int x) { switch (x) { case 1 ... 3: return 1; } return 0; }", ".wEEE"},
+		{"int f(int x) { switch (x) { case 2 ... 2: return 1; case 'a' ... 'z': return 2; } return 0; }", ".wEEE"},
+	},
 	omittedOperand: {
 		{"int f(int x) { return x ?: 2; }", ".wEEE"},
 		{"int f(int x) { return x ? : 2; }", ".wEEE"},
