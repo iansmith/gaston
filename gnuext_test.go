@@ -676,3 +676,61 @@ func TestBuiltinOwnPrototype(t *testing.T) {
 		t.Errorf("got error %q, warnings %q\n\twant warnings %q", err, warnings, want)
 	}
 }
+
+// TestBuiltinAddress: the __builtin_ name of a library function may be used
+// where it is not called, and has the type that gcc gives the function; the
+// other built-in functions may only be called. gcc 13 on this host accepts the
+// first group without a diagnostic and says for the others what is here: its
+// "built-in function '__builtin_expect' must be directly called" and "lvalue
+// required" are errors, "initialization of 'char * (*)(char *, const char *)'
+// from pointer to '__builtin_memcpy' with incompatible type" is a warning
+// there and an error in gcc 14.
+func TestBuiltinAddress(t *testing.T) {
+	for _, tt := range []struct{ src, err string }{
+		{"void (*p)(void *, void *) = __builtin___clear_cache;", ""},
+		{"void *(*p)(void *, const void *, unsigned long) = __builtin_memcpy; void *q = __builtin_memcpy, *r = &__builtin_memcpy;", ""},
+		{"int (*p)(int) = &__builtin_abs; double (*q)(double) = __builtin_fabs; int (*r)(int) = __builtin_ffs;", ""},
+		{"void *(*p)(unsigned long) = __builtin_malloc; void *(*q)(unsigned long) = __builtin_alloca;", ""},
+		{"_Complex double (*p)(_Complex double) = __builtin_cexp; double (*q)(const char *) = __builtin_nan;", ""},
+		{"void (*p)(void) = __builtin_abort; int (*q)(const char *, ...) = __builtin_printf; void (*r)(int) = __builtin_exit;", ""},
+		{"int (*p)() = __builtin_isnan; int (*q)(double) = __builtin_isnan;", ""},
+		{"double (*p)(double, double) = __builtin_copysign; double (*q)(double, double, double) = __builtin_fma;", ""},
+		{"double abs(double); int (*p)(int) = __builtin_abs;", ""},
+		{"int n = sizeof(__builtin_memcpy) + _Alignof(__builtin_memcpy); __typeof__(__builtin_memcpy) *p;", ""},
+		{"__typeof__(__builtin_strlen) mylen; unsigned long (*p)(const char *) = mylen;", ""},
+		{"int n = __builtin_memcpy == 0, m = __builtin_memcpy != __builtin_memmove; long l = (long)__builtin_memcpy;", ""},
+		{"static void *tab[] = { __builtin_memcpy, __builtin_strlen, &__builtin_abort };", ""},
+		{"struct { double (*f)(double); } s = { __builtin_sqrt };\nvoid f(void) { static double (*g)(double) = __builtin_fabs; }", ""},
+		{"int f(char *p, char *q) { return (__builtin_strcmp)(p, q) + (*__builtin_strcmp)(p, q) + (&__builtin_strcmp)(p, q) + (**&__builtin_strcmp)(p, q); }", ""},
+		{"int n = _Generic(__builtin_strlen, unsigned long (*)(const char *): 1) + _Generic(__builtin_fabs, double (*)(double): 1);", ""},
+		{"void f(void) { int __builtin_memcpy = 1; }\nvoid g(int __builtin_strlen) { }", ""},
+		// a built-in function that is no library function, where it is not converted to a pointer
+		{"int n = sizeof(__builtin_expect) + sizeof __builtin_clz + _Alignof(__builtin_expect) + __alignof__(__builtin_trap);", ""},
+		{"__typeof__(__builtin_expect) *p; __typeof__(__builtin_clz) myclz;", ""},
+		{"int f(void) { return (__builtin_expect)(1, 1); }", ""},
+
+		{"long (*p)(long, long) = __builtin_expect;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
+		{"int (*p)(unsigned) = __builtin_clz;", "test.c:1: built-in function '__builtin_clz' must be directly called"},
+		{"void (*p)(void) = __builtin_trap;", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void *p = __builtin_va_start;", "test.c:1: built-in function '__builtin_va_start' must be directly called"},
+		{"void *p = __builtin_unreachable;", "test.c:1: built-in function '__builtin_unreachable' must be directly called"},
+		{"void *p = &__builtin_expect;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
+		{"__typeof__(&__builtin_expect) p;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
+		{"int f(void) { return __builtin_expect ? 1 : 2; }", "test.c:1: built-in function '__builtin_expect' must be directly called"},
+		{"char *(*p)(char *, const char *) = __builtin_memcpy;", "test.c:1: initialization of incompatible pointer types"},
+		{"int (*p)(double) = __builtin_abs;", "test.c:1: initialization of incompatible pointer types"},
+		{"double abs(double); double (*p)(double) = __builtin_abs;", "test.c:1: initialization of incompatible pointer types"},
+		{"int (*p)(int) = __builtin_exit;", "test.c:1: initialization of incompatible pointer types"},
+		{"void f(void) { __builtin_memcpy = 0; }", "test.c:1: lvalue required as left operand of assignment"},
+		{"void f(void) { __builtin_memcpy++; }", "test.c:1: lvalue required as increment operand"},
+		// gcc: "'__builtin_foo' undeclared", and "must be directly called" for the two after it
+		{"void *p = __builtin_foo;", "test.c:1: undefined variable '__builtin_foo'"},
+		{"double (*p)(void) = __builtin_inf;", "test.c:1: undefined variable '__builtin_inf'"},
+		{"void *p = __builtin_object_size;", "test.c:1: undefined variable '__builtin_object_size'"},
+	} {
+		err, warnings := compileWarnings(t, tt.src+"\n")
+		if first, _, _ := strings.Cut(err, "\n"); first != tt.err || warnings != "" {
+			t.Errorf("%s\n\tgot error %q, warnings %q\n\twant error %q", tt.src, err, warnings, tt.err)
+		}
+	}
+}

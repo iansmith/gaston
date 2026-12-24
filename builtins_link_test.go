@@ -349,3 +349,33 @@ func TestBuiltinAsmLabels(t *testing.T) {
 		}
 	}
 }
+
+// TestBuiltinAddressSymbols: the address of a library function taken by its
+// __builtin_ name is the address of the function, also for one whose calls are
+// expanded in line, and of what an asm label names it. The operand of sizeof,
+// _Alignof and typeof refers to nothing. The symbols are the ones in the
+// objects of gcc 13 -O0 on this host.
+func TestBuiltinAddressSymbols(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"void *g = __builtin_memcpy;", "memcpy"},
+		{"void *g = &__builtin_strlen;", "strlen"},
+		{"void (*g)(void *, void *) = __builtin___clear_cache;", "__clear_cache"},
+		{"double (*g)(double) = __builtin_fabs;", "fabs"},
+		{"void *g[] = { __builtin_alloca, __builtin_ffs, __builtin_abs, __builtin_copysign, __builtin_fma, __builtin_nan };", "abs alloca copysign ffs fma nan"},
+		{`void *memcpy(void *, const void *, unsigned long) __asm__("my_memcpy"); void *g = __builtin_memcpy;`, "my_memcpy"},
+		{`char *memcpy(char *, const char *, unsigned long) __asm__("my_memcpy"); void *g = __builtin_memcpy;`, "memcpy"},
+		{`double fabs(double) __asm__("my_fabs"); void *g = __builtin_fabs;`, "my_fabs"},
+		{"void *f(void) { return __builtin_malloc; }", "malloc"},
+		{"int f(char *p) { return (*__builtin_strlen)(p) + (&__builtin_puts)(p); }", "puts strlen"},
+		{"int f(void) { return sizeof(__builtin_memcpy) + _Alignof(__builtin_strlen); }", ""},
+		{"void f(void) { __typeof__(__builtin_memcpy) *p; __typeof__(&__builtin_strlen) q; }", ""},
+		{`static void *copy(void *a, const void *b, unsigned long n) __asm__("memcpy"); void *g = __builtin_memcpy;` +
+			" static void *copy(void *a, const void *b, unsigned long n) { return a; }", ""},
+	} {
+		got := undefinedIn(t, tt.src, tt.src+"\n")
+		slices.Sort(got)
+		if strings.Join(got, " ") != tt.want {
+			t.Errorf("%s\n\trefers to %v, want %s", tt.src, got, tt.want)
+		}
+	}
+}

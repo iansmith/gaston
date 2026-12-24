@@ -252,11 +252,40 @@ func (st *symTable) knownBuiltin(name string) bool {
 	sig := libraryBuiltin(symbol)
 	sig.Name = name
 	st.funcs[name] = sig
+	st.usesLibrary(name, symbol)
+	return true
+}
+
+// usesLibrary records that the program uses the library function symbol by
+// its __builtin_ name.
+func (st *symTable) usesLibrary(name, symbol string) {
 	if st.library == nil {
 		st.library = make(map[string]string)
 	}
 	st.library[name] = symbol
-	return true
+}
+
+// functionNamed returns the type of the function that the name n designates
+// where it is not called, nil if it names no function. The __builtin_ name of
+// a library function is that function there too, with gcc's type for it: its
+// address is the address of the function, also when a call of it is expanded
+// in line. The other built-in functions have no address, and gcc says so
+// where one would become a pointer: everywhere but in the operand of sizeof,
+// _Alignof and typeof.
+func (st *symTable) functionNamed(n *Node, errs *[]string) *FuncType {
+	if symbol, ok := librarySymbol(n.Name); ok {
+		st.knownBuiltin(n.Name)
+		st.usesLibrary(n.Name, symbol)
+		return libraryBuiltin(symbol).typ
+	}
+	sig := st.funcs[n.Name]
+	if sig == nil {
+		return nil
+	}
+	if sig.Predeclared && strings.HasPrefix(n.Name, builtinPrefix) && st.unconverted != n {
+		*errs = append(*errs, fmt.Sprintf("built-in function '%s' must be directly called", n.Name))
+	}
+	return sig.funcType()
 }
 
 // nameLibraryBuiltins gives the library functions that the program prog uses
@@ -265,7 +294,8 @@ func (st *symTable) knownBuiltin(name string) bool {
 // that function if it declares gcc's (declaresBuiltin).
 func (st *symTable) nameLibraryBuiltins(prog *Node) {
 	for name, symbol := range st.library {
-		if decl := st.funcs[symbol]; decl != nil && decl.typ != nil && declaresBuiltin(decl.typ, st.funcs[name].typ) {
+		builtin := libraryBuiltin(symbol).typ
+		if decl := st.funcs[symbol]; decl != nil && decl.typ != nil && declaresBuiltin(decl.typ, builtin) {
 			if label := prog.AsmLabels[symbol]; label != "" {
 				symbol = label
 			}
