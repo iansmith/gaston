@@ -221,6 +221,22 @@ var builtinHeaders = map[string]string{
 #define FLT_TRUE_MIN     1.40129846e-45F
 #define DBL_TRUE_MIN     4.9406564584124654e-324
 #define LDBL_TRUE_MIN    6.47517511943802511092443895822764655e-4966L
+#if defined __STDC_VERSION__ && __STDC_VERSION__ > 201710L
+#define FLT_NORM_MAX     __FLT_NORM_MAX__
+#define DBL_NORM_MAX     __DBL_NORM_MAX__
+#define LDBL_NORM_MAX    __LDBL_NORM_MAX__
+#define FLT_IS_IEC_60559  1
+#define DBL_IS_IEC_60559  1
+#define LDBL_IS_IEC_60559 1
+#undef INFINITY
+#define INFINITY         (__builtin_inff())
+#undef NAN
+#define NAN              (__builtin_nanf(""))
+#define FLT_SNAN         (__builtin_nansf(""))
+#define DBL_SNAN         (__builtin_nans(""))
+#define LDBL_SNAN        (__builtin_nansl(""))
+#define __STDC_VERSION_FLOAT_H__ 202311L
+#endif
 #endif /* _FLOAT_H */
 `,
 	"inttypes.h": `
@@ -556,12 +572,12 @@ long double _Complex clog10l(long double _Complex z);
 /* gaston built-in <stdalign.h> */
 #ifndef _STDALIGN_H
 #define _STDALIGN_H
-/* alignof/alignas: delegate to gaston's native _Alignof/_Alignas keywords */
-#define alignof(x)     _Alignof(x)
-#define __alignof__(x) _Alignof(x)
-#define alignas(n)     _Alignas(n)
+#if !defined __STDC_VERSION__ || __STDC_VERSION__ <= 201710L
+#define alignas _Alignas
+#define alignof _Alignof
 #define __alignas_is_defined 1
 #define __alignof_is_defined 1
+#endif
 #endif
 `,
 	"stdbool.h": `
@@ -585,8 +601,8 @@ long double _Complex clog10l(long double _Complex z);
 #else
 # define assert(expr) ((expr) ? (void)0 : __builtin_abort())
 #endif
-/* A keyword from C23; before C11 a program's own name, as with glibc and musl. */
-#if __STDC_VERSION__ >= 201112L
+/* A keyword in C23; before C11 a program's own name, as with glibc and musl. */
+#if __STDC_VERSION__ >= 201112L && __STDC_VERSION__ <= 201710L
 #define static_assert _Static_assert
 #endif
 `,

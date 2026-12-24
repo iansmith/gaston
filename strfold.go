@@ -147,7 +147,7 @@ func (st *symTable) constChars(v constVal) ([]byte, bool) {
 	var all []byte
 	switch {
 	case v.lit != nil:
-		if !isStrLit(v.lit) || strElem(v.lit) != TypeChar && strElem(v.lit) != TypeUnsignedChar {
+		if !isByteStr(v.lit) {
 			return nil, false
 		}
 		all = append([]byte(v.lit.Name), 0)
@@ -183,7 +183,7 @@ func (plan *initPlan) chars(ct *CType, st *symTable) []byte {
 		lo, hi := l.bits(st)
 		off, n := lo/8, (hi-lo)/8
 		switch {
-		case l.IsStr && strElem(l.Expr) == TypeChar && l.Count == 0:
+		case l.IsStr && isByteStr(l.Expr) && l.Count == 0:
 			clear(all[off : off+n])
 			copy(all[off:off+n], l.Expr.Name)
 		case n == 1 && l.Bits == nil && l.Count == 0 && l.Const != nil:

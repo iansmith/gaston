@@ -54,7 +54,7 @@ func (l *lexer) castName(tn *TypeName, e *Node) *TypeName {
 			tn.unproto = 0
 		}
 	}
-	return l.plainType(tn, "a cast")
+	return l.plainType(tn, "cast")
 }
 
 // strictDefinition is called with the declarator of a function definition
