@@ -41,6 +41,7 @@ type lexer struct {
 	frames            []declFrame       // enclosing declarations, one per open '{'
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
+	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)

@@ -264,10 +264,19 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 	f := &l.frame
 	f.typeofEnd = false
 	switch tok {
+	case STRUCT, UNION, ENUM:
+		l.tagKeyword = tok
 	case int('{'):
 		l.frames = append(l.frames, l.frame)
-		l.frame = declFrame{structBody: isStructHead(prev) || prev == ID && isStructHead(prev2),
-			enumBody: prev == ENUM || prev == ID && prev2 == ENUM}
+		// An attribute between the keyword and the tag or the brace stands
+		// after "enum" as well as after "struct" and "union": the keyword says
+		// which body this is.
+		structBody := isStructHead(prev) || prev == ID && isStructHead(prev2)
+		enumBody := prev == ENUM || prev == ID && prev2 == ENUM
+		if structBody && l.tagKeyword == ENUM {
+			structBody, enumBody = false, true
+		}
+		l.frame = declFrame{structBody: structBody, enumBody: enumBody}
 	case int('}'):
 		l.endDecl()
 		l.closedStruct, l.closedEnum = f.structBody, f.enumBody
