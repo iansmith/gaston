@@ -183,6 +183,7 @@ type oldFunction struct {
 	declared map[string]bool // parameters that have a declaration
 	scope    *lexScope       // what the declarations of the parameters declare, see prototype.go
 	proto    *FuncType       // the prototype in scope, nil if there is none
+	builtin  *FuncType       // the type of the library builtin that the name was before, if the results agree
 
 	functionAttrs int // the number of attributes in lexer.frame.attrs that are the function's: see oldParamAttrs
 	declarators   int // how many the current declaration of parameters has had
@@ -226,7 +227,11 @@ func (l *lexer) oldFunctionHead(ds *DeclSpec, d *Declarator) *funcHead {
 	if sig := l.sym.funcs[d.Name]; sig != nil && sig.typ != nil && !sig.typ.NoProto {
 		before = sig.typ
 	}
+	builtin := l.builtinPrototype(d.Name, ds.IsStatic)
 	h := l.beginFunction(ds, d)
+	if fn := h.node.Fn; o.isOld && before == nil && builtin != nil && compatible(orVoid(builtin.Ret), orVoid(fn.Ret)) {
+		o.builtin = builtin
+	}
 	if fn := h.node.Fn; o.isOld && before != nil && compatible(orVoid(before.Ret), orVoid(fn.Ret)) {
 		o.proto = before
 	}
@@ -237,6 +242,43 @@ func (l *lexer) oldFunctionHead(ds *DeclSpec, d *Declarator) *funcHead {
 	o.head = h
 	l.old.cur = o
 	return h
+}
+
+// builtinPrototype returns the type of gcc's library builtin if that is what
+// the name means where its definition begins, else nil. isStatic says that the
+// definition has internal linkage: it is another function then.
+func (l *lexer) builtinPrototype(name string, isStatic bool) *FuncType {
+	sig := l.sym.funcs[name]
+	if isStatic || sig != nil && sig.IsStatic || !plainBuiltin(name) || l.sym.replaced[name] {
+		return nil
+	}
+	if n := libraryBuiltins()[name]; n != nil {
+		return n.Fn
+	}
+	return nil
+}
+
+// matchBuiltin compares the parameters of an old-style definition, of the
+// types that they have and that callers pass, with those of the library
+// builtin of the name. As in gcc, that takes nothing but a warning: the
+// function is defined as it is written.
+func (l *lexer) matchBuiltin(o *oldFunction, passed []*CType) {
+	want := o.builtin.Params
+	for i, p := range o.names {
+		if i == len(want) {
+			break
+		}
+		if want := inFuncType(want[i]); compatible(passed[i], want) {
+			continue
+		} else if compatible(inFuncType(paramCType(p)), want) {
+			l.at(p.Pos, func() { l.pedantic(fmt.Sprintf("promoted argument '%s' doesn't match built-in prototype", p.Name)) })
+		} else {
+			l.at(p.Pos, func() { l.warn(fmt.Sprintf("argument '%s' doesn't match built-in prototype", p.Name)) })
+		}
+	}
+	if len(o.names) != len(want) {
+		l.at(o.head.node.Pos, func() { l.warn("number of arguments doesn't match built-in prototype") })
+	}
 }
 
 // oldParam declares a parameter of the function definition being parsed.
@@ -338,6 +380,9 @@ func (l *lexer) endOldParams() {
 		sizes = append(sizes, l.noteDecls(p.Children)...)
 		p.Children = nil
 		promoted = append(promoted, promotedArg(paramCType(p)))
+	}
+	if o.builtin != nil {
+		l.matchBuiltin(o, promoted)
 	}
 	if o.proto != nil && len(o.proto.Params) != len(o.names) {
 		l.Error("number of arguments doesn't match prototype")
