@@ -1,10 +1,73 @@
 # gaston
 
-gaston compiles C for Linux on AArch64 and links static executables itself. With `-musl` it compiles and links against [musl](https://musl.libc.org) 1.2.5, built by gaston.
+**gaston is a C compiler that works like gcc.** It takes gcc's command-line options, understands the GNU extensions to C, and aims to give the same warnings and errors as GCC 13, so that most programs build with it by setting `CC`. It has its own preprocessor, compiler and linker, written in Go. It is not GCC, and is not connected with the GNU project or the Free Software Foundation.
 
-You need a linux/arm64 host with Go, `curl`, `git`, `make` and `ar`. Every block of commands below is run from the root of the gaston repository.
+- **It makes programs for 64-bit ARM Linux (AArch64, arm64) only.** There is no x86 code generator.
+- **Its programs are static executables.** They need no library where they run.
+- **It comes with a C library.** With `-musl` it compiles and links against [musl](https://musl.libc.org) 1.2.5, which is itself built by gaston.
+- **It does not optimize.** `-O2` is accepted and changes nothing. On zlib, its code took about twice the time of `gcc -O0`'s.
 
-## Build the compiler and the library
+gaston is written by a person working with an AI. See [How gaston is made](#how-gaston-is-made).
+
+## Install
+
+Download a package from the [releases page](https://github.com/iansmith/gaston/releases). Both packages make arm64 programs; they differ in the machine the compiler runs on:
+
+| package | runs on | tested on |
+|---|---|---|
+| `linux-arm64` | arm64 Linux | real arm64 hardware |
+| `linux-x86_64` | AMD64 (x86-64) Linux, as a cross compiler | **an emulator only** (QEMU) |
+
+Then unpack it and compile something:
+
+    tar xzf gaston-v1.0.0-linux-arm64.tar.gz
+    gaston-v1.0.0-linux-arm64/bin/gaston -musl hello.c -o hello
+    ./hello
+
+Use `-musl` for Linux programs. [What it does without](#without--musl) is described below.
+
+## What it has been tested on
+
+All the results in this section are from **real hardware on arm64**. On **AMD64 gaston has been run only under an emulator**, never on a real AMD64 machine. There, the compiler was checked by comparing its output with the arm64 compiler's: 4,132 test sources, all of musl, Lua and SQLite came out the same, byte for byte.
+
+### Real programs
+
+gaston builds these 47 programs and libraries, and we run tests on every one:
+
+| kind | programs |
+|---|---|
+| Large | OpenSSL, git, BusyBox, SQLite, curl\*, GNU coreutils\* |
+| Languages | Lua, QuickJS, MuJS, jq, TinyCC, bc, byacc |
+| Shells and make | dash, oksh, GNU make, bmake, pdpmake |
+| Unix tools | sed, grep, tar, gzip, diffutils, sbase |
+| Compression | zlib, zstd, bzip2, xz, lz4, brotli\*, pigz, miniz |
+| Cryptography and maths | Mbed TLS\*, BearSSL, LibTomCrypt, LibTomMath, Monocypher, xxHash\* |
+| Text, data, images, terminal | expat, PCRE2, Oniguruma, cJSON, libyaml, libpng, JPEG (IJG), stb\*, ncurses |
+
+\* Does not compile as shipped, because it uses inline assembly or ARM SIMD intrinsics. It is built with that part switched off.
+
+- **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte, with one exception: TinyCC compiled by itself gives a different result, because `long double` has another size.
+- **Their own build systems and tests:** 20 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 3,951 recorded results, 3,490 pass, 433 are skipped and 23 fail. Two of the 23 are curl and coreutils as shipped, which do not compile; the other 21 fail when gcc builds the program too. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For git and OpenSSL we run part of the test suite: 298 of 1,007 scripts and 107 of 256 recipes.
+
+### Compiler and library tests
+
+| tests | result |
+|---|---|
+| musl's own test suite, libc-test | all 399 tests in scope pass |
+| Execution tests of GCC, c-testsuite and TinyCC | 1,946 pass with `-musl`, 21 fail, 97 are skipped |
+| Random programs made by csmith | 3,698 give the same output as with gcc, none differs |
+
+These tests are good evidence, not proof, that gaston compiles a given program correctly. If you find one that it does not, please [open an issue](https://github.com/iansmith/gaston/issues). How the tests work is in [`third-party/programs`](third-party/programs/README.md) and [`third-party/conformance`](third-party/conformance/README.md).
+
+## How gaston is made
+
+gaston is built in collaboration with **Claude, an AI** made by Anthropic. Claude wrote most of the code, the tests and the documentation. Ian Smith directs the work: what gaston should do, what is in scope and what is left out.
+
+You can check this in the [commit history](https://github.com/iansmith/gaston/commits/master). Commits made with Claude name it in a `Co-Authored-By` line: 832 of the first 933 do. The human decisions are recorded as well: the [plan for musl support](design/musl-support-plan.md) has a decision log and a list of the owner's decisions, and its history shows when each was made.
+
+## Build it from source
+
+You need a linux/arm64 host with Go, `curl`, `git`, `make` and `ar`. Every block of commands from here on is run from the root of the gaston repository.
 
 ```sh
 go build -o build/gaston .
@@ -102,6 +165,7 @@ Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does 
 
 ## What does not work
 
+- **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 4.2.1, as clang does, so a program that requires a newer GCC by its version may refuse gaston or take a fallback.
 - **Inline assembly.** An `asm` statement with a non-empty template is an error: gaston has no assembler. Many programs have a C fallback which a configure option or a macro selects. `.s` and `.S` files are passed to the host's `gcc`.
 - **Shared libraries.** `-shared` is an error. `-fPIC` and `-fpie` give a warning and static, position-dependent code. There is no `dlopen` of libraries.
 - **`long double`** is the same as `double` under `-musl` (`sizeof` 8, `-mlong-double-64`), and the library is built so. An object that gcc built with its 16-byte `long double` disagrees with it wherever one is passed.
