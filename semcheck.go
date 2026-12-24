@@ -44,6 +44,7 @@ type symTable struct {
 	located     int                     // the number of messages in it that have a position
 	pos         srcPos                  // of what is being checked
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
+	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
@@ -78,6 +79,10 @@ type symEntry struct {
 	// The size of the object if its initializer gives a flexible array member
 	// elements, which the type does not count; else at most that of the type.
 	initSize int
+	// The folded initializer of a static object, and the declaration of an
+	// automatic one that has an initializer: see constobject.go.
+	init     *initPlan
+	autoInit *Node
 }
 
 // declaredAlign returns the alignment that the declarations of e ask for, 0 if
@@ -246,7 +251,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	e.blockOnly = n.BlockLinked
 	if earlier := st.globals[n.Name]; earlier != nil {
 		e.align = max(e.align, earlier.declaredAlign())
-		e.initSize = earlier.initSize
+		e.initSize, e.init = earlier.initSize, earlier.init
 		e.blockOnly = e.blockOnly && earlier.blockOnly
 	}
 	st.globals[n.Name] = e
@@ -433,7 +438,7 @@ func semCheck(prog *Node, requireMain bool) error {
 					e := st.globals[decl.Name]
 					if len(decl.Children) > 0 {
 						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
-						e.initSize = decl.Init.Size
+						e.initSize, e.init = decl.Init.Size, decl.Init
 						if e.ct = typeOf(decl); !compatible(was, e.ct) { // the initializer may complete the type
 							errs = append(errs, fmt.Sprintf("conflicting types for '%s'", decl.Name))
 						}
@@ -570,7 +575,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				}
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
-					e.ct, e.initSize = typeOf(child), child.Init.Size
+					e.ct, e.initSize, e.init = typeOf(child), child.Init.Size, child.Init
 				} else if err := st.sized(typeOf(child)); err != nil && child.Type == TypeIntArray {
 					// From typeof: written out, the parser reports it.
 					*errs = append(*errs, fmt.Sprintf("local '%s': %v", child.Name, err))
@@ -606,6 +611,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 						st.convertComplex(&child.Children[0], typeOf(child), "initialization", errs)
 						st.checkConversion(typeOf(child), child.Children[0], "initialization", errs)
 					}
+					e.autoInit = child
 				}
 			}
 		default:

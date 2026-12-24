@@ -149,6 +149,11 @@ func (v constVal) convert(from, to TypeKind) (constVal, bool) {
 // object with static storage duration (C11 6.6p7-9). The second result is
 // false if the expression is not constant.
 func (st *symTable) evalConst(n *Node) (constVal, bool) {
+	if st.constObjects {
+		if v, ok := st.constObjectValue(n); ok {
+			return v, true
+		}
+	}
 	if v, ok, done := st.evalComplexConst(n); done {
 		return v, ok
 	}
