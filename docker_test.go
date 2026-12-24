@@ -12,9 +12,14 @@ import (
 )
 
 // runsNatively reports whether gaston's output (static Linux/AArch64 ELF)
-// can be executed directly on the test host, with no container.
+// can be executed directly on the test host, with no container: an arm64
+// host, or one whose kernel hands such programs to QEMU.
 func runsNatively() bool {
-	return runtime.GOOS == "linux" && runtime.GOARCH == "arm64"
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	_, err := os.Stat("/proc/sys/fs/binfmt_misc/qemu-aarch64")
+	return runtime.GOARCH == "arm64" || err == nil
 }
 
 // requireProgRunner skips the test when there is no way to execute a

@@ -91,11 +91,20 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: An emulator for the programs that the tests compile
+      # The tests run the arm64 programs that they compile, which needs the
+      # emulator, and compare with gcc for arm64, which they call "gcc".
+      - name: An emulator, and gcc for arm64
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy qemu-user-static binfmt-support
-          uname -m
+          sudo apt-get install -qy qemu-user-static binfmt-support gcc-aarch64-linux-gnu
+          mkdir "$RUNNER_TEMP/bin"
+          for t in gcc cpp as ld ar nm strip objcopy objdump readelf; do
+            ln -s "/usr/bin/aarch64-linux-gnu-$t" "$RUNNER_TEMP/bin/$t"
+          done
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "QEMU_LD_PREFIX=/usr/aarch64-linux-gnu" >> "$GITHUB_ENV"
+          echo "CGO_ENABLED=0" >> "$GITHUB_ENV"
+          uname -m; ls /proc/sys/fs/binfmt_misc
       - name: musl by checksum
         uses: actions/cache@v6
         with:
