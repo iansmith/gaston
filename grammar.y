@@ -361,7 +361,7 @@ enum_head
 	: ENUM '{'                     { yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{} }
 	| ENUM ID '{'                  { yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{tag: $2} }
 	| ENUM STD_ATTR '{'            { yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{attrs: yylex.(*lexer).stdEnum($2, true)} }
-	| ENUM STD_ATTR ID '{'         { yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{tag: $3, attrs: yylex.(*lexer).stdEnum($2, true)} }
+	| ENUM STD_ATTR ID '{'         { yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{tag: $3, attrs: yylex.(*lexer).stdTagDefined($3, yylex.(*lexer).stdEnum($2, true))} }
 	;
 
 declarator
