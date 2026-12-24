@@ -525,9 +525,13 @@ func TestHasAttributeClaims(t *testing.T) {
 		if hasAttribute("__has_attribute", "", name) == 0 {
 			t.Errorf("__has_attribute(%s) is 0", name)
 		}
+		function := "void f(void)"
+		if returnsAttrs[name] { // the most of them say something about a pointer that is returned
+			function = "void *f(int)"
+		}
 		src := attributeUses[name]
 		if src == "" {
-			src = "void f(void) __attribute__((" + withAttrArgs(name) + "));"
+			src = function + " __attribute__((" + withAttrArgs(name) + "));"
 		}
 		if err, warnings := compileWarnings(t, src+"\n"); err != "" || strings.Contains(warnings, "ignored") {
 			t.Errorf("%s\n\terror %q, warnings %q", src, err, warnings)
@@ -538,7 +542,7 @@ func TestHasAttributeClaims(t *testing.T) {
 			t.Errorf("__has_c_attribute(gnu::%s) is 0", name)
 		}
 		if attributeUses[name] == "" && standardAttributes[name] == 0 {
-			src = "[[gnu::" + withAttrArgs(name) + "]] void f(void);"
+			src = "[[gnu::" + withAttrArgs(name) + "]] " + function + ";"
 			if err, warnings := compileWarnings(t, src+"\n"); err != "" || strings.Contains(warnings, "ignored") {
 				t.Errorf("%s\n\terror %q, warnings %q", src, err, warnings)
 			}
