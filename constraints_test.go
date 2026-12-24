@@ -1703,6 +1703,14 @@ func TestStringLiteralInit(t *testing.T) {
 	checkGccProgram(t, "testdata/string_literal_init.want", "testdata/string_literal_init.c")
 }
 
+// TestSizeofVLAOperand: sizeof evaluates an operand of variable length array
+// type (C11 6.5.3.4p2), so that a cast or a call in it happens and the size
+// is that of the type the operand has then; testdata/sizeof_vla_operand.c
+// prints what gcc's program prints.
+func TestSizeofVLAOperand(t *testing.T) {
+	checkGccProgram(t, "testdata/sizeof_vla_operand.want", "testdata/sizeof_vla_operand.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.

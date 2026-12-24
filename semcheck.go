@@ -1232,7 +1232,17 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			ct = typeOf(n)
 		}
 		if ct.SizeVar != "" {
-			*n = Node{Kind: KindVar, Name: ct.SizeVar, Pos: n.Pos}
+			size := &Node{Kind: KindVar, Name: ct.SizeVar, Pos: n.Pos}
+			if len(n.Children) > 0 && n.Children[0].Kind != KindVar {
+				// An operand of variable length array type is evaluated
+				// (C11 6.5.3.4p2): "sizeof(*(char (*)[f()])p)" calls f, and
+				// the cast sets the size that is asked for. The operand is
+				// checked; an array is no value, so nothing is loaded.
+				*n = Node{Kind: KindCommaExpr, Pos: n.Pos, Children: []*Node{n.Children[0], size}}
+				checkExpr(size, st, errs)
+				return setType(n, typeOf(size))
+			}
+			*n = *size
 			return checkExpr(n, st, errs)
 		}
 		size, _, err := layoutOf(ct, st.structDefs)
