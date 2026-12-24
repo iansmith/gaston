@@ -39,6 +39,20 @@ var muslHeaders = []muslHeader{
 		},
 		types: "off_t pid_t mode_t",
 	},
+	{
+		name:  "unistd.h",
+		types: "size_t ssize_t off_t pid_t uid_t gid_t intptr_t useconds_t",
+	},
+	{
+		name: "sys/stat.h",
+		structs: []struct{ guard, name, fields string }{
+			{"", "stat", "st_dev st_ino st_mode st_nlink st_uid st_gid st_rdev st_size st_blksize st_blocks st_atim st_mtim st_ctim st_atime st_mtime st_ctime"},
+			{"", "timespec", "tv_sec tv_nsec"},
+			{"_GNU_SOURCE", "statx", "stx_mask stx_blksize stx_attributes stx_nlink stx_uid stx_gid stx_mode stx_ino stx_size stx_blocks stx_attributes_mask stx_atime stx_btime stx_ctime stx_mtime stx_rdev_major stx_rdev_minor stx_dev_major stx_dev_minor"},
+			{"_GNU_SOURCE", "statx_timestamp", "tv_sec tv_nsec"},
+		},
+		types: "dev_t ino_t mode_t nlink_t uid_t gid_t off_t time_t blksize_t blkcnt_t",
+	},
 }
 
 // TestDefaultHeadersAsMusl builds a program which prints each macro that either

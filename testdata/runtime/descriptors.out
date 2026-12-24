@@ -1,0 +1,22 @@
+pipe 0 0
+write 7 0
+read 7 0
+got through
+isatty pipe 0 0
+isatty closed 0 0
+pread pipe -1 29
+pipe2 0 0
+cloexec 1 nonblock 1
+read empty -1 11
+dup 1
+dup2 50 0
+dup2 same 50 0
+dup2 closed same -1 9
+dup2 closed -1 9
+dup3 51 0
+cloexec 0 1
+dup3 same -1 22
+read all 6 0
+got abcdef
+end 0 0
+dup closed -1 9
