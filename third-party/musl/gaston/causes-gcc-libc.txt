@@ -1,10 +1,10 @@
-measured on: master ee8d652b21fcb2d3d5cd8a66be6b8838478d4751
+measured on: master a0a045efe0af760a08aa46a54a53d92f007d9f33
 mode: gcc-libc, runner: the reference's gcc-built runtest
 musl: 1308 of 1308 files compile
 target tests (PASS in the gcc reference, less deferred): 399
-matching the target: 342
+matching the target: 343
   of which compile-only header checks: 77
-not counted, a long double crosses between the compilers: 57 (2 of them pass)
+not counted, a long double crosses between the compilers: 56 (1 of them pass)
 mismatches:
 all 419 tests: PASS 348 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
 
@@ -22,8 +22,7 @@ all 419 tests: PASS 348 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
 
 == output of the tests that ran and did not pass
 
-== not counted: target tests that pass a long double between the compilers (57)
-  functional/tgmath PASS: cpowl csqrtl
+== not counted: target tests that pass a long double between the compilers (56)
   math/acosl FAIL: acosl format %La
   math/asinl FAIL: asinl format %La
   math/atan2l FAIL: atan2l format %La
