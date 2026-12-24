@@ -188,6 +188,9 @@ var stdAttrPositions = []struct{ id, src string }{
 	{"F18", "void (f) @ (void); void f(void) {} void g(void) { f(); undef(); }"},
 	{"F19", "void (*fp(void) @)(int); void g(void) { fp(); undef(); }"},
 	{"F20", "void f() @; void f() {} void g(void) { f(); undef(); }"},
+	{"T14", "@ enum e { A, B } x; unsigned long sz = sizeof x, se = sizeof(enum e);"},
+	{"T15", "@ struct s { char c; int i; } x; unsigned long sz = sizeof x, ss = sizeof(struct s), al = __alignof__(x), as = _Alignof(struct s);"},
+	{"T16", "enum e { A, B } x @; unsigned long sz = sizeof x, se = sizeof(enum e);"},
 	{"N10", "unsigned long sz = sizeof(int (*) @), al = _Alignof(int (*) @);"},
 	{"N11", "unsigned long sz = sizeof(int (*)[3] @), al = _Alignof(int (*)[3] @);"},
 }
@@ -372,7 +375,7 @@ func stdAttrText(rows [][]stdAttrCell) string {
 // semicolons.
 var stdAttrDiffers = map[string]string{
 	"vector_size is one of the attributes that gaston refuses wherever they stand (attrs.go); gcc makes a vector type of it or ignores it": `
-		vector_size: V5 V5b V5d V6 V6b V14 B8 T5 T6 T7 T7b T7c T8 T9f T11b T11c T11d T12 T13 P1 P2 P3 P4 P5 P6 P8
+		vector_size: V5 V5b V5d V6 V6b V14 B8 T5 T6 T7 T7b T7c T8 T9f T11b T11c T11d T12 T13 T14 T16 P1 P2 P3 P4 P5 P6 P8
 			S1 S2 S3 S4 S5 S6 S7 S9 S12 N1 N2 N6 N7 N8 N11`,
 	"weak and alias for a member, a typedef name or a parameter, which have no symbol: an error (TestAttrErrors); gcc ignores them with a warning": `
 		weak: T5 T6 T7b T7c T10 T10d T10f T10h T12 T13 P1 P3 P4 P9;

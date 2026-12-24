@@ -41,8 +41,7 @@ package main
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
-%token ATTR_PACKED
-%token <ival> ATTR_ALIGNED ATTR_MODE
+%token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE
 %token <ival> STD_ATTR
 %token ALIGNAS
 %token CONST_ARG
@@ -292,7 +291,7 @@ type_keyword
 /* The lexer collects all other attributes, and "aligned" away from a struct or
    union body: see attrs.go. */
 type_attribute
-	: ATTR_PACKED         { $$ = declAttrs{packed: true} }
+	: ATTR_PACKED         { $$ = declAttrs{packed: true, ofEnum: $1 != 0} }
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
 	| ATTR_MODE           { $$ = modeAttr($1) }
 	;
