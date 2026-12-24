@@ -27,23 +27,18 @@ picolibc has UTF-8 behind `_MB_CAPABLE`, which the build does not set. It has no
 declares them, and a call does not link. `headers_gaps_test.go` pins each of
 these.
 
-## Known limit: functions the archive uses and nothing defines
+## What the default runtime does not have
 
-A program that needs one of these library functions does not link in the default
-mode, because an undefined symbol is an error. Link it against musl (`-musl`).
+[`missing-from-musl.txt`](missing-from-musl.txt) lists every function that musl's
+headers declare and a program cannot call in the default mode, by header: those
+that nothing defines, and those the archive defines that do not link because
+they use one of the first kind. Link such a program against musl (`-musl`).
+`default_missing_test.go` makes the file and fails when it no longer matches the
+archive.
 
-| archive member (source) | defines | undefined |
-|---|---|---|
-| `search/hash.c` | `__hash_open` | `fstat`, `stat` |
-| `search/hash_page.c` | `__add_ovflpage` and others | `sigprocmask` |
-| `stdlib/arc4random.c` | `arc4random`, `arc4random_buf` | `getentropy` |
-| `stdlib/rpmatch.c` | `rpmatch` | `regexec` |
-| `stdlib/system.c` | `system` | `execve`, `fork`, `wait` |
-| `posix/nftw.c` | `nftw` | `access`, `closedir`, `lstat`, `opendir`, `readdir`, `stat` |
-| `time/clock.c` | `clock` | `times` |
-| `time/time.c` | `time` | `gettimeofday` |
-| `time/wcsftime.c` | `wcsftime`, `wcsftime_l` | `swprintf` |
-| `libm/common/exp10l.c` | `exp10l`, `pow10l` | `powl` |
+Of what musl does not declare, `arc4random` and its forms (they need
+`getentropy`), `rpmatch` (`regexec`) and the `__hash_open` database (`stat`,
+`sigprocmask`) do not link either.
 
 ## Complex numbers
 
