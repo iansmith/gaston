@@ -5,6 +5,7 @@ ranged: 1 1 1
 union: 1, nested: 1 c
 narrow: 1 0 5, 2 -1 6
 truth: 1 5
+packed: 13 7 1 9, 18 1 2 3 1 4
 automatic: 1 1 5
 assigned: 1 1 5
 label: 1 9
