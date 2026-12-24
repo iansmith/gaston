@@ -30,15 +30,6 @@ func onDemand(n *Node, declaredInline bool, s *SymbolAttrs) bool {
 	return declaredInline || s != nil && s.AlwaysInline
 }
 
-// namesFunction reports whether the expression n is the name of a function and
-// no more: as a statement, "(void)f;" is no reference to f.
-func (g *irGen) namesFunction(n *Node) bool {
-	for n.Kind == KindCast && n.Type == TypeVoid || n.Kind == KindAddrOf {
-		n = n.Children[0]
-	}
-	return n.Kind == KindVar && g.isFuncName(n)
-}
-
 // A demand is the state of the on-demand functions of a translation unit.
 type demand struct {
 	waiting map[string]*Node // not referred to so far

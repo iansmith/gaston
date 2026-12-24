@@ -75,20 +75,26 @@ func (l *lexer) intValue(text string) (v uint64, ok bool) {
 	return v, true
 }
 
-// unsignedConstant reports a decimal constant without "u" that 64 bits hold
-// and long does not, and returns its type. In C90 that is unsigned long. From
+// unsignedConstant reports a decimal constant without "u" that long does not
+// hold, and returns its type. One that 64 bits do not hold either has the type
+// that the low 64 bits have, but its message is that it is too large. In C90 that is unsigned long. From
 // C99 on such a constant is signed, and GCC gives it the next signed type that
 // it has, __int128: "-9223372036854775808" is negative there. An imaginary
 // constant keeps the parts that gaston has for it.
-func (l *lexer) unsignedConstant(imaginary bool) TypeKind {
+func (l *lexer) unsignedConstant(text string, imaginary bool) TypeKind {
+	_, fits := wrappedConstant(text)
 	if cStd.version >= "199901L" {
-		l.pedanticWhereUsed(constantUnsigned)
+		if fits {
+			l.pedanticWhereUsed(constantUnsigned)
+		}
 		if imaginary {
 			return TypeUnsignedLong
 		}
 		return TypeInt128
 	}
-	l.plainWarningWhereUsed(constantUnsigned)
+	if fits {
+		l.plainWarningWhereUsed(constantUnsigned)
+	}
 	l.plainWarningWhereUsed(constantUnsigned0)
 	return TypeUnsignedLong
 }
@@ -98,6 +104,27 @@ func (l *lexer) unsignedConstant(imaginary bool) TypeKind {
 // from C99 on.
 func wideConstant(v int) *Node {
 	return &Node{Kind: KindCast, Type: TypeInt128, Children: []*Node{{Kind: KindNum, Val: v, Type: TypeUnsignedLong}}}
+}
+
+// floatRange gives GCC's warning for the floating constant text of the type
+// kind whose value v is infinite, or zero with a digit in text that is not.
+// gaston's long double has 16 bytes and the range of double unless
+// -mlong-double-64 makes it a double, so that nothing is said of one.
+func (l *lexer) floatRange(text string, v float64, kind TypeKind) {
+	if kind == TypeLongDouble && !useLongDouble64 {
+		return
+	}
+	exponent, text := "e", strings.ToLower(text)
+	if rest, hex := strings.CutPrefix(text, "0x"); hex {
+		exponent, text = "p", rest
+	}
+	digits, _, _ := strings.Cut(text, exponent)
+	switch {
+	case math.IsInf(v, 0):
+		l.plainWarningWhereUsed("floating constant exceeds range of '" + gccArithName(leafCType(kind), 0) + "'")
+	case v == 0 && strings.Trim(digits, "0.") != "":
+		l.plainWarningWhereUsed("floating constant truncated to zero")
+	}
 }
 
 // plainWarningWhereUsed is pedanticWhereUsed for what is a warning with

@@ -48,6 +48,7 @@ var warningClasses = []struct{ text, class string }{
 	{"'return' with no value", "return-type"},
 	{"'return' with a value", "return-type"},
 	{"ISO C forbids 'return' with expression", "pedantic"},
+	{"cannot have a variably modified type", "pedantic"},
 	{"obsolete use of designated initializer", "pedantic"},
 	{"empty declaration of 'enum' type", "pedantic"},
 	{"promoted argument", "pedantic"},
@@ -63,8 +64,7 @@ var warningClasses = []struct{ text, class string }{
 	{"of pointer to non-pointer type", "int-conversion"},
 	{"pointer/integer type mismatch", "int-conversion"},
 	{"differ in signedness", "pointer-sign"},
-	// Adding a qualifier, which ISO C forbids too; losing one is below.
-	{"pointer to an array with other qualifiers", "pedantic"},
+	{"due to enum/integer mismatch", "enum-int-mismatch"},
 	{"qualifier from pointer target type", "discarded-qualifiers"},
 	{"function pointer and 'void *'", "pedantic"},
 	{"are 'void *' and a pointer to another type", "pedantic"},
@@ -77,6 +77,8 @@ var warningClasses = []struct{ text, class string }{
 	{"declared as non-function", "builtin-declaration-mismatch"},
 	{"initialization of a flexible array member", "pedantic"},
 	{"initializer element is not constant", "pedantic"},
+	{"a shift by the width of the type or more", "pedantic"},
+	{"an operation in it overflows", "pedantic"},
 	{"ordered comparison of pointer with integer zero", "extra"},
 	{"' attribute ignored", "attributes"},
 	{"ignoring attribute '", "attributes"},
@@ -89,9 +91,22 @@ var warningClasses = []struct{ text, class string }{
 	{"attribute not followed by ';'", "attributes"},
 	{"type attributes ignored after type is already defined", "attributes"},
 	{"ignoring attributes applied to", "attributes"},
+	{parameterBrackets, "attributes"},
+	{nullStatement, "attributes"},
+	{attrsOfLabel, "attributes"},
 	{"case label value is less than minimum value for type", "switch-outside-range"},
 	{"case label value exceeds maximum value for type", "switch-outside-range"},
 	{"in case label range", "switch-outside-range"},
+	{"division by zero", "div-by-zero"},
+	{"shift count is negative", "shift-count-negative"},
+	{"shift count >= width of type", "shift-count-overflow"},
+	{"conversion from '", "overflow"},
+	{"integer overflow in expression", "overflow"},
+	{"floating constant exceeds range", "overflow"},
+	{"floating constant truncated to zero", "overflow"},
+	{"overflow in constant expression", "overflow"},
+	{"function returns address of", "return-local-addr"},
+	{"'sizeof' on array function parameter", "sizeof-array-argument"},
 }
 
 func warningClass(msg string) string {
@@ -169,10 +184,11 @@ func (w *warningOptions) parse(opt string) error {
 // they concern the warnings that gaston has. -Wextra adds one, which is its
 // own. Every other class is on.
 var offByDefault = map[string][]string{
-	"pointer-sign":  {"all", "pedantic"},
-	"pointer-arith": {"pedantic"},
-	"pedantic":      nil,
-	"extra":         {"pedantic"},
+	"pointer-sign":      {"all", "pedantic"},
+	"enum-int-mismatch": {"all"},
+	"pointer-arith":     {"pedantic"},
+	"pedantic":          nil,
+	"extra":             {"pedantic"},
 }
 
 // enabled reports whether the options ask for the warnings of class. What
@@ -218,7 +234,9 @@ func (w *warningOptions) pedanticError(class string) bool {
 	case "pointer-sign":
 		return true // GCC 13 keeps it an error after -Wno-error=pointer-sign
 	case "discarded-array-qualifiers":
-		return false // its error is that of the pedantic message beside it
+		if cStd.version < c2x {
+			return false // its error is that of the pedantic message beside it
+		}
 	}
 	isError, set := w.forced(class)
 	return !set || isError

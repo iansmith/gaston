@@ -176,6 +176,8 @@ func (st *symTable) report(errs *[]string, sev severity, format string, args ...
 // names the operation in messages: "assignment", "initialization", ... Values
 // of struct type and void are left to checkValues.
 func (st *symTable) checkConversion(to *CType, from *Node, what string, errs *[]string) {
+	st.warnConversion(to, st.intoBits, from)
+	st.intoBits = 0
 	to, val := unqualified(to), unqualified(decay(typeOf(from)))
 	toPtr, fromPtr := isPtrType(to.Kind), isPtrType(val.Kind)
 	switch {
@@ -207,7 +209,7 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 		return
 	}
 	lost := elemQuals(vp) &^ elemQuals(tp) &^ (qualRestrict | qualAtomic)
-	st.arrayQuals = tp.Kind == TypeIntArray
+	st.arrayQuals = vp.Kind == TypeIntArray
 	defer func() { st.arrayQuals = false }()
 	isVoid := func(ct *CType) bool { return ct.Kind == TypeVoid && ct.Enum == "" }
 	switch {
@@ -221,10 +223,12 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 		st.report(errs, unlessLoose, "%s of incompatible pointer types: one target is _Atomic", what)
 		return
 	case compatible(unqualified(tp), unqualified(vp)):
-		if tp.Kind == TypeIntArray && elemQuals(tp) != elemQuals(vp) {
-			st.report(errs, ifPedantic, "%s of a pointer to an array with other qualifiers", what)
-		}
+		st.checkArrayQuals(tp, vp, errs)
 	case sameButSign(tp, vp):
+		if tp.Enum != "" || vp.Enum != "" {
+			st.report(errs, enumOtherSign, "%s of incompatible pointer types", what)
+			return
+		}
 		st.report(errs, ifPedantic, "%s of pointers that differ in signedness", what)
 	default:
 		st.report(errs, unlessLoose, "%s of incompatible pointer types", what)
@@ -238,8 +242,17 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 	}
 }
 
+// enumOtherSign is the severity of a conversion between a pointer to an
+// enumerated type and a pointer to the integer type of its size that has
+// the other signedness, "enum e *" from "int *" where enum e is compatible
+// with unsigned int. To GCC the two differ as any two types do, not in
+// signedness (-Wincompatible-pointer-types, not -Wpointer-sign): an error
+// since GCC 14, as here, and in GCC 13 a warning, which is ifPedantic.
+const enumOtherSign = unlessLoose
+
 // sameButSign reports whether a and b are the signed and the unsigned version
-// of an integer type; for char, any two of the three.
+// of an integer type; for char, any two of the three. An enumerated type
+// counts as the integer type of its size that is not compatible with it.
 func sameButSign(a, b *CType) bool {
 	isInt := func(ct *CType) bool {
 		_, scalar := scalarSize(ct.Kind)
@@ -283,11 +296,14 @@ func (st *symTable) checkPointerOperands(op string, l, r *Node, errs *[]string) 
 	isVoid := func(ct *CType) bool { return ct.Kind == TypeVoid && ct.Enum == "" && !ct.IsFuncType }
 	switch {
 	case compatible(unqualified(lv), unqualified(rv)):
+		st.checkArrayQuals(lv, rv, errs)
 	case op == "-":
 		st.report(errs, always, "invalid operands of -: pointers to incompatible types")
 	case equality && (isVoid(lv) || isVoid(rv)):
 		if lv.IsFuncType || rv.IsFuncType {
 			st.report(errs, ifPedantic, "operands of %s are 'void *' and a pointer to another type", op)
+		} else if op == "?:" {
+			st.checkArrayAndVoid(lv, rv, errs)
 		}
 	case op == "?:":
 		st.report(errs, unlessLoose, "pointer type mismatch in conditional expression")

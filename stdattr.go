@@ -222,13 +222,17 @@ func (l *lexer) standardAttr(name, arg string, hasArg bool) (stdAttr, bool) {
 	return a, true
 }
 
-// inParams reports whether the parser is inside a parameter list.
-func (l *lexer) inParams() bool { return len(l.scope.protos) > 0 }
+// inParams reports whether the parser is inside a parameter list, and not in
+// the braces of a struct or an expression in it.
+func (l *lexer) inParams() bool {
+	p := l.scope.protos
+	return len(p) > 0 && p[len(p)-1].depth == len(l.scope.scopes)
+}
 
-// alignedType returns ct aligned to at least n bytes: another type, as a
-// typedef name with the attribute "aligned" is.
+// alignedType returns ct aligned to n bytes, ct itself if n is 0: another
+// type, as a typedef name with the attribute "aligned" is.
 func alignedType(ct *CType, n int) *CType {
-	if n <= ct.Align {
+	if n == 0 || n == ct.Align {
 		return ct
 	}
 	out := *ct
@@ -276,13 +280,13 @@ func (l *lexer) stdDeclared(a stdAttr, spec *stdSpec, attrs *declAttrs, all bool
 		l.ignored(a.declAttr)
 	case a.kind == attrStandard && a.name != "nodiscard":
 		// deprecated and maybe_unused: of any declaration.
-	case l.inParams() && (a.kind == attrNoReturn || a.kind == attrStandard || parameterIgnores(a.kind)):
+	case l.inParams():
 		attrs.late = append(attrs.late, a.declAttr)
 	default:
 		if !all {
 			a.decl = spec.commas
 		}
-		l.place(a.declAttr, attrPlace{param: l.inParams(), all: all})
+		l.place(a.declAttr, attrPlace{all: all})
 	}
 }
 
@@ -301,29 +305,6 @@ func (l *lexer) stdCopies(attrs []stdAttr) []stdAttr {
 		}
 	}
 	return out
-}
-
-// stdParam gives gcc's warnings for the attributes in brackets of a
-// parameter of the type ct that say nothing about one.
-func (l *lexer) stdParam(ct *CType, name string, late []declAttr) {
-	for _, a := range late {
-		msg := standardWarning(a, false, false, name)
-		switch {
-		case a.kind == attrNoReturn:
-			msg = l.returnsWarning(ct, a)
-		case parameterIgnores(a.kind):
-			msg = "'" + a.name + "' attribute ignored"
-		}
-		if msg != "" {
-			l.warn(msg)
-		}
-	}
-}
-
-// parameterIgnores reports whether an attribute of the kind k, which gaston
-// acts on elsewhere, is ignored by gcc on a parameter with a warning.
-func parameterIgnores(k attrKind) bool {
-	return k == attrVisibility || k == attrUsed || k == attrAlwaysInline
 }
 
 // stdType is called for "specifiers [[a]]": the attributes are those of the
@@ -427,14 +408,8 @@ func (l *lexer) stdPointer(dv derivation, h int) derivation {
 		case 0, attrCopy:
 		case attrStandard:
 			l.ignored(a.declAttr)
-		case attrAligned:
-			dv.align = max(dv.align, a.num)
-		case attrMode:
-			if m := machineModes[a.num-1]; m.class != modeInt || m.size != 8 {
-				l.Error("invalid pointer mode '" + m.name + "'")
-			}
-		case attrPacked:
-			l.ignored(a.declAttr)
+		case attrAligned, attrMode, attrPacked:
+			l.pointerAttr(&dv, a.declAttr)
 		case attrVisibility:
 			l.warn(visibilityOfType)
 		default:
@@ -459,7 +434,7 @@ func (l *lexer) stdDerived(d *Declarator, h int) *Declarator {
 			l.ignored(a.declAttr)
 		case attrAligned:
 			if dv.kind == TypeIntArray {
-				dv.align = max(dv.align, a.num)
+				dv.align = a.num
 			}
 		case attrMode:
 			l.Error("mode '" + machineModes[a.num-1].name + "' applied to inappropriate type")
@@ -486,7 +461,7 @@ func (l *lexer) stdTag(h int) declAttrs {
 		case attrPacked:
 			out.packed = true
 		case attrAligned:
-			out.align = max(out.align, a.num)
+			out.align = a.num
 		case attrMode:
 			out.mode = a.num
 		default:
@@ -520,13 +495,16 @@ func (l *lexer) tagVisibility(attrs declAttrs) {
 // stdEnum is called for "enum [[a]]", which defines the type or not.
 func (l *lexer) stdEnum(h int, defines bool) declAttrs {
 	out := declAttrs{afterKeyword: true}
+	var first attrKind
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0, attrCopy, attrAligned: // gcc does nothing with an alignment here
+		case 0, attrCopy:
 		case attrVisibility, attrStandard:
 			l.stdOnTag(a, &out)
-		case attrPacked:
-			out.packed, out.ofEnum = true, true
+		case attrPacked, attrAligned: // gcc does nothing with an alignment here
+			if !l.enumConflict(a.kind, &first) && a.kind == attrPacked {
+				out.packed, out.ofEnum = true, true
+			}
 		case attrMode:
 			if defines {
 				out.add(modeAttr(a.num | enumMode))
@@ -571,7 +549,7 @@ func (l *lexer) stdTagOnly(spec *structSpec, attrs declAttrs) *structSpec {
 		if l.tagAligns == nil {
 			l.tagAligns = make(map[string]int)
 		}
-		l.tagAligns[tag] = max(l.tagAligns[tag], attrs.align)
+		l.tagAligns[tag] = attrs.align
 	}
 	return spec
 }
@@ -581,7 +559,9 @@ func (l *lexer) stdTagOnly(spec *structSpec, attrs declAttrs) *structSpec {
 // counts.
 func (l *lexer) stdTagDefined(tag string, attrs declAttrs) declAttrs {
 	l.tagVisibility(attrs)
-	attrs.align = max(attrs.align, l.tagAligns[tag])
+	if attrs.align == 0 {
+		attrs.align = l.tagAligns[tag]
+	}
 	return attrs
 }
 

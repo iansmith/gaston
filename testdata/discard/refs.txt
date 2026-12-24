@@ -1,0 +1,405 @@
+# TestDiscardRefs: what an expression whose value nothing uses leaves undefined
+# in the object file, as gcc 13 has it at -O0 (-fno-stack-protector).
+# "STATEMENTS -> SYMBOLS": the statements are in a function
+#	int use(int a, int b) { int loc; int *lp = &loc; STATEMENTS return 0; }
+# and "@SOURCE" is the whole file, both after these declarations, the lines
+# that begin with ">".
+>extern int x; extern int v[4]; extern int f(void); extern int h(int); extern struct s {int a; int b[3];} st; extern double dv; extern volatile int vol;
+>extern volatile struct s vst; extern _Thread_local int tl; extern int *p; extern struct s *sp; extern char c; extern _Complex double cx; extern volatile int *vp; extern int g(void); extern void vf(void); extern struct s sf(void); extern volatile int va[4]; extern unsigned bfd; extern struct bf {int m:3;} bf; extern volatile struct bf vbf; extern int inc[]; typedef struct s S; extern struct inco io;
+(void)&x; ->
+(void)f; ->
+&x; ->
+f; ->
+*f; ->
+&f; ->
+x; ->
+(void)x; ->
+v; ->
+(void)v; ->
+v[1]; ->
+v[a]; ->
+&v[1]; ->
+&v[a]; ->
+v+1; ->
+*v; ->
+*&x; ->
+st; ->
+st.a; ->
+&st.a; ->
+st.b; ->
+st.b[1]; ->
+sp->a; ->
+&sp->a; ->
+sp->b; ->
+*sp; ->
+*p; ->
+&*p; ->
+p; ->
+p+1; ->
+p[a]; ->
+vol; -> vol
+(void)vol; -> vol
+&vol; ->
+vst; ->
+vst.a; -> vst
+vst.b; ->
+&vst.a; ->
+*vp; -> vp
+vp; ->
+vp[1]; -> vp
+&vp[1]; ->
+va; ->
+va[1]; -> va
+va[a]; -> va
+&va[1]; ->
+tl; ->
+&tl; ->
+dv; ->
+dv+1; ->
+(int)dv; ->
+-dv; ->
+x+1; ->
+x+f(); -> f
+x+vol; -> vol
+x/a; ->
+a/x; ->
+a/0; ->
+a+(x,b); ->
+x,a; ->
+a,x; ->
+x,f(); -> f
+f(),x; -> f
+(x,vol); -> vol
+x==1; ->
+&x==0; ->
+&x==lp; ->
+f==0; ->
+x&&a; -> x
+a&&x; -> x
+a&&f(); -> f
+x&&f(); -> f x
+0&&f(); ->
+0&&x; ->
+1&&x; ->
+1||f(); ->
+a||x; -> x
+x||f(); -> f x
+a?x:b; ->
+a?x:f(); -> f
+x?a:b; -> x
+x?f():b; -> f x
+a?(void)x:(void)f(); -> f
+0?x:f(); -> f
+1?x:f(); ->
+1?f():x; -> f
+!x; ->
+!f; ->
+!&x; ->
+~x; ->
+-x; ->
+(long)&x; ->
+(char)x; ->
+(void)(char)x; ->
+(void)(long)&x; ->
+sizeof x; ->
+sizeof(x+f()); ->
+cx; ->
+__real__ cx; ->
+__real__ cx + 1; ->
+(S){x,a}; -> x
+(int[]){x,f()}; -> f x
+(S){.a=vol}; -> vol
+&(S){x}; -> x
+bf.m; ->
+vbf.m; -> vbf
+bfd; ->
+inc; ->
+inc[2]; ->
+&io; ->
+({x;}); ->
+({x;a;}); ->
+({&x;}); ->
+({f;}); ->
+(void)({x;}); ->
+(void)({int q = x; q;}); -> x
+({f();}); -> f
+__builtin_expect(x,1); ->
+__builtin_expect(f(),1); -> f
+__builtin_expect(&x==0,1); ->
+__builtin_constant_p(x); ->
+__builtin_abs(x); ->
+__builtin_bswap32(x); ->
+__builtin_popcount(x); ->
+__builtin_choose_expr(1,x,vol); ->
+_Generic(a,int:x,default:vol); ->
+_Generic(x,int:a,default:vol); ->
+"abc"; ->
+"abc"[a]; ->
+&&lab; lab:; ->
+h; ->
+h(x); -> h x
+(void)h(x); -> h x
+sf(); -> sf
+sf().a; -> sf
+sf().b; -> sf
+sf().b[x]; -> sf
+if(0)f(); ->
+if(0)x; ->
+while(0)f(); ->
+for(x;0;x){} ->
+for(x;a;v[1]){} ->
+for(&x;a;&x)break; ->
+for(f;a;)break; ->
+for(;x;)break; -> x
+switch(a){x;} ->
+switch(x){} ->
+switch(vol){} -> vol
+switch(f()){} -> f
+do{}while(x); -> x
+do{x;}while(0); ->
+return 0; x; ->
+return 0; f(); ->
+return 0; vol; ->
+goto e; f(); e:; ->
+goto e; vol; e:; ->
+for(;;){} f(); ->
+__attribute__((unused)) int q = x; -> x
+int q = (x, 1); ->
+int q = (&x, 1); ->
+int q = (f, 1); ->
+static int *q = &x; -> x
+static int (*q)(void) = f; -> f
+int *q = &x; -> x
+b = 0 && f(); ->
+b = 0 * f(); -> f
+b = sizeof f(); ->
+b = 0 ? x : 1; ->
+b = 1 ? 2 : f(); ->
+b = (x, a); ->
+b = (&x, a); ->
+b = (f, a); ->
+b = (v[1], a); ->
+b = &st.b[0] == 0; -> st
+b = dv == dv; -> dv
+b = dv * 0; -> dv
+if(0 && f()) a = 1; ->
+if(1 || f()) a = 1; ->
+if(0){a=f();}else a=1; ->
+if(1)a=1;else a=f(); ->
+while(1){break;} a=f(); -> f
+@int cf(int) __attribute__((const)); int use(void) { (void)(cf(x)+1); return 0; } -> cf x
+@int abs(int); int use(void) { abs(x); return 0; } ->
+@double sqrt(double); int use(void) { sqrt(dv); return 0; } -> dv sqrt
+@double fabs(double); int use(void) { fabs(dv); return 0; } ->
+@void *malloc(unsigned long); int use(void) { malloc(4); return 0; } -> malloc
+@extern _Atomic int at; int use(void) { at; return 0; } -> at
+@extern _Atomic int at; int use(void) { (void)at; return 0; } -> at
+@extern _Atomic int at; int use(void) { &at; return 0; } ->
+@extern _Atomic int *at; int use(void) { *at; return 0; } -> at
+@extern _Atomic int at; int use(void) { at+1; return 0; } -> at
+@extern volatile _Complex double vc; int use(void) { vc; return 0; } -> vc
+@extern volatile _Complex double vc; int use(void) { __real__ vc; return 0; } -> vc
+@extern volatile struct s *vsp; int use(void) { vsp->a; return 0; } -> vsp
+@extern volatile struct s *vsp; int use(void) { vsp->b[1]; return 0; } -> vsp
+@extern volatile struct s *vsp; int use(void) { vsp->b; return 0; } ->
+@extern volatile struct s *vsp; int use(void) { *vsp; return 0; } ->
+@extern volatile struct s *vsp; int use(void) { (void)*vsp; return 0; } ->
+@extern volatile struct s *vsp; int use(void) { &vsp->a; return 0; } ->
+@extern volatile struct s vv[3]; int use(void) { vv[1].a; vv[x].a; return 0; } -> vv x
+@extern volatile struct s vv[3]; int use(void) { vv[1]; return 0; } ->
+@extern struct {volatile int k; int l;} vm; int use(void) { vm.k; return 0; } -> vm
+@extern struct {volatile int k; int l;} vm; int use(void) { vm.l; return 0; } ->
+@extern struct {volatile int k; int l;} vm; int use(void) { vm; return 0; } ->
+@extern volatile int w2[2][2]; int use(void) { w2[1][x]; return 0; } -> w2 x
+@extern volatile int w2[2][2]; int use(void) { w2[1]; return 0; } ->
+@extern volatile int w2[2][2]; int use(void) { *w2; **w2; return 0; } -> w2
+@typedef volatile int VI; extern VI ty; int use(void) { ty; return 0; } -> ty
+@typedef volatile int VI; extern VI ty[3]; int use(void) { ty[1]; return 0; } -> ty
+@int use(void) { *(volatile int*)&x; return 0; } -> x
+@int use(void) { (void)*(volatile int*)&x; return 0; } -> x
+@int use(void) { (volatile int)x; return 0; } ->
+@int use(void) { *(volatile char*)p; return 0; } -> p
+@int use(void) { ((struct s volatile*)p)->a; return 0; } -> p
+@int use(int a) { &v[f()]; return 0; } -> f
+@int use(int a) { &v[a=x]; return 0; } -> x
+@int use(int a) { v[a++]; return 0; } ->
+@int use(int a) { &v[vol]; return 0; } -> vol
+@int use(int a) { (a=1)+x; return 0; } ->
+@int use(int a) { (a=x)+x; return 0; } -> x
+@int use(int a) { x = 1; return 0; } -> x
+@int use(int a) { x++; return 0; } -> x
+@int use(int a) { x += a; return 0; } -> x
+@int use(int a) { *sp = st; return 0; } -> sp st
+@int use(int a) { x ?: a; return 0; } -> x
+@int use(int a) { x ?: f(); return 0; } -> f x
+@int use(int a) { a ?: x; return 0; } ->
+@int use(int a) { f() ?: x; return 0; } -> f
+@int use(int a) { a ? st : *sp; return 0; } -> sp st
+@int use(int a) { (a ? st : *sp).a; return 0; } -> sp st
+@int use(int a) { (a ? sf() : *sp).a; return 0; } -> sf sp
+@int use(int a) { (void)(a && x); return 0; } -> x
+@int use(int a) { (a && x) + 1; return 0; } -> x
+@int use(int a) { !(a && x); return 0; } -> x
+@int use(int a) { (a ? x : f()) + 1; return 0; } -> f
+@int use(int a) { a && (void*)0; return 0; } ->
+@int use(int a) { int n = 3; int w[n]; w; w[x]; sizeof w; sizeof(int[f()]); return 0; } -> f
+@int use(int a) { (int(*)[x])p; return 0; } -> x
+@int use(int a) { ({ int q = x; q + *p; }); return 0; } -> x
+@int use(int a) { ({ int q = 1; q + x; }) + 1; return 0; } ->
+@int use(int a) { ({ st; }).a; return 0; } ->
+@int use(int a) { ({ if (a) x; }); return 0; } ->
+@void use(int a) { return (void)x; } ->
+@void use(int a) { return (void)&x; } ->
+@int use(int a) { __builtin_trap; return 0; } ->
+@int use(int a, ...) { __builtin_va_list ap; __builtin_va_start(ap,a); __builtin_va_arg(ap,int); (void)__builtin_va_arg(ap,int); __builtin_va_end(ap); return 0; } ->
+@int use(int a) { __builtin_clz(x); __builtin_ctz(x); __builtin_parity(x); __builtin_ffs(x); __builtin_popcountll(x); __builtin_bswap64(x);  __builtin_clzl(x); return 0; } ->
+@int use(int a) { __builtin_isnan(dv); __builtin_signbit(dv); __builtin_fabs(dv);  __builtin_isinf(dv); __builtin_huge_val(); __builtin_copysign(dv,dv); return 0; } -> dv
+@int use(int a) { __builtin_object_size(p,0); return 0; } ->
+@int use(int a) { __builtin_add_overflow_p(x,1,1); return 0; } -> x
+@int use(int a) { __builtin_isless(dv,dv); return 0; } ->
+@int use(int a) { __builtin_frame_address(0); __builtin_return_address(0); return 0; } ->
+@int use(int a) { __atomic_load_n(&x,0); return 0; } -> x
+@int use(int a) { __builtin_prefetch(&x); return 0; } -> x
+@int use(int a) { __builtin_alloca(x); return 0; } -> x
+@int use(int a) { __builtin_assume_aligned(p,8); return 0; } ->
+@int use(int a) { __builtin_expect(a && x, 1); return 0; } -> x
+@int use(int a) { __builtin_complex(dv,1.0); return 0; } ->
+@int use(int a) { for (;a;p[a],a--); return 0; } ->
+@int use(int a) { for (int i=0;i<a;i++,x); return 0; } ->
+@int use(int a) { switch((x,1)){case 1: a=2;} return a; } ->
+@int use(int a) { if ((x,1)) a=2; return a; } ->
+@int use(int a) { if (a&&0&&x) a=2; return a; } ->
+@int use(int a) { if ((&x,a)) a=2; return a; } ->
+@int use(int a) { a = (v[1],&st,2); return a; } ->
+@int use(int a) { *&vol; return a; } -> vol
+@int use(int a) { (&st)->a; (*&vst).a; return a; } -> vst
+@int use(int a) { x/0; x%a; 1.0/dv; return a; } ->
+@int use(int a) { "abc"[x]; x["abc"]; return a; } ->
+@int use(int a) { (void*)f; (long)f; (int(*)(int))f; **f; return a; } ->
+@int use(int a) { extern int zz; zz; &zz; return a; } ->
+@int use(int a) { static int zz; zz; &zz; return a; } ->
+@static int zf(void) {return f();} int use(int a) { zf; return a; } -> f
+@static inline int zf(void) {return f();} int use(int a) { *zf; &zf; (long)zf; return a; } ->
+@static int zz; int use(int a) { zz; &zz; return a; } ->
+@int use(int a) { __extension__ x; __extension__ (&x); return a; } ->
+__builtin_clz(x); ->
+__builtin_ctz(x); ->
+__builtin_parity(x); ->
+__builtin_ffs(x); ->
+__builtin_popcountll(x); ->
+__builtin_bswap64(x); ->
+__builtin_bswap16(x); ->
+__builtin_clzl(x); ->
+__builtin_clrsb(x); ->
+__builtin_isnan(dv); ->
+__builtin_signbit(dv); ->
+__builtin_fabs(dv); ->
+__builtin_fabsf(dv); ->
+__builtin_isinf(dv); -> dv
+__builtin_isinf_sign(dv); -> dv
+__builtin_isfinite(dv); -> dv
+__builtin_isnormal(dv); -> dv
+__builtin_fpclassify(0,1,2,3,4,dv); -> dv
+__builtin_copysign(dv,dv); ->
+__builtin_labs(x); ->
+__builtin_llabs(x); ->
+__builtin_isless(dv,dv); ->
+__builtin_isunordered(dv,dv); ->
+__builtin_islessgreater(dv,dv); ->
+__builtin_fma(dv,dv,dv); ->
+__builtin_complex(dv,1.0); ->
+__builtin_expect(x,vol); -> vol
+__builtin_expect_with_probability(x,1,0.5); ->
+__builtin_nan(""); ->
+__builtin_conj(cx); ->
+__builtin_creal(cx); ->
+__builtin_cimag(cx); ->
+__builtin_return_address(0); ->
+__builtin_extract_return_addr(p); ->
+__builtin_add_overflow_p(x,1,1); -> x
+__builtin_constant_p(f()); ->
+__builtin_object_size(p+x,0); ->
+__builtin_popcount(f()); -> f
+__builtin_abs(vol); -> vol
+~cx; ->
+cx+1; ->
+cx==cx; ->
+(void)(cx*cx); ->
+(double)cx; ->
+(_Complex float)cx; ->
+-cx; ->
+a ? cx : cx; ->
+(a ? cx : 1.0) + 1; ->
+__real__ (a ? cx : cx); ->
+f() ? sf() : st; -> f sf st
+@extern volatile _Complex double vc; int use(void) { __imag__ vc + 1; return 0; } -> vc
+@extern volatile _Complex double vc; int use(void) { vc+1; return 0; } -> vc
+@extern volatile _Complex double vc; int use(void) { &vc; &__real__ vc; return 0; } ->
+@extern volatile _Complex double *vc; int use(void) { *vc; return 0; } -> vc
+@extern volatile __int128 vi; int use(void) { vi; return 0; } -> vi
+@extern volatile long double vl; int use(void) { vl; vl+1; return 0; } -> vl
+@extern volatile float vl; int use(void) { (void)vl; return 0; } -> vl
+@int use(int a) { int n=a; int (*q)[n]; q[f()]; (void)q; return 0; } -> f
+@int use(int a) { ({ a = 1; f(); a; }), x; return a; } -> f
+@void use(int a) { a ? vf() : (void)x; } -> vf
+@void use(int a) { a ? vf() : vf(); a && f(); } -> f vf
+@int use(int a) { return a ? ({ x; 1; }) : ({ (void)&x; 2; }); } ->
+@int use(int a) { return (sf(), sf()).a; } -> sf
+@int use(int a) { (sf(), st); return 0; } -> sf
+@int use(int a) { sp->b[f()]; sp[x].b[f()]; return 0; } -> f
+@int use(int a) { ((int (*)(void))p)(); return 0; } -> p
+@int use(int a) { extern int (*fp)(void); fp; *fp; fp(); (*fp)(); return 0; } -> fp
+@int use(int a) { extern int (*fq)(void); fq; *fq; return 0; } ->
+@int use(int a) { (union {int i; float f;})f(); return 0; } -> f
+@struct inn { struct {volatile int q;} i; }; extern struct inn in; int use(int a) { in.i.q; in.i; return 0; } -> in
+@extern volatile struct {struct {int q;} i; int z[2]; int bi:3; } in; int use(int a) { in.i.q; return 0; } -> in
+@extern volatile struct {struct {int q;} i; int z[2]; int bi:3; } in; int use(int a) { in.z[1]; return 0; } -> in
+@extern volatile struct {struct {int q;} i; int z[2]; int bi:3; } in; int use(int a) { in.bi; return 0; } -> in
+@extern volatile struct {struct {int q;} i; int z[2]; int bi:3; } in; int use(int a) { (void)in.z[x]; return 0; } -> in x
+@extern volatile struct {struct {int q;} i; int z[2]; int bi:3; } in; int use(int a) { in.i; return 0; } -> in
+@extern volatile union {int q; float r;} vu; int use(int a) { vu.r; return 0; } -> vu
+@extern volatile union {int q; float r;} vu; int use(int a) { vu; return 0; } -> vu
+@extern int *volatile pv; int use(int a) { *pv; return 0; } -> pv
+@extern int *volatile pv; int use(int a) { &*pv; return 0; } -> pv
+@extern int *volatile pv; int use(int a) { &pv[2]; return 0; } -> pv
+@extern volatile _Bool vb; int use(int a) { vb; !vb; return 0; } -> vb
+@extern volatile enum {E1} ve; int use(int a) { ve; return 0; } -> ve
+@extern volatile int *const vcp; int use(int a) { vcp[a]; return 0; } -> vcp
+@extern struct s *volatile *vv; int use(int a) { (*vv)->a; return 0; } -> vv
+@extern struct s *volatile *vv; int use(int a) { &(*vv)->b[1]; return 0; } -> vv
+@extern volatile struct {int a,b;} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {int a,b,c;} q; int use(void) { q; return 0; } ->
+@extern volatile struct {int a,b,c,d;} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {int a[2];} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {int a[4];} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {int a[8];} q; int use(void) { q; return 0; } ->
+@extern volatile struct {int a; char c[3]; char d;} q; int use(void) { q; return 0; } ->
+@extern volatile struct {char c; } q; int use(void) { q; return 0; } -> q
+@extern volatile struct {char c[3]; } q; int use(void) { q; return 0; } ->
+@extern volatile struct {double d; } q; int use(void) { q; return 0; } -> q
+@extern volatile struct {double d,e; } q; int use(void) { q; return 0; } -> q
+@extern volatile struct {float d,e; } q; int use(void) { q; return 0; } -> q
+@extern volatile struct {float d,e,f,g; } q; int use(void) { q; return 0; } -> q
+@extern volatile struct {long double d; } q; int use(void) { q; return 0; } -> q
+@extern volatile struct {__int128 d; } q; int use(void) { q; return 0; } -> q
+@extern volatile struct {int b:3; int c:20; int d:20;} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {} q; int use(void) { q; return 0; } ->
+@extern volatile struct {int a; struct{}e;} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {int a; struct{short x,y;}e;} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {short a; struct{char x,y,z;}e; char f;} q; int use(void) { q; return 0; } ->
+@extern volatile struct {long a; long f[];} q; int use(void) { q; return 0; } ->
+@extern volatile struct {long a; long f[0];} q; int use(void) { q; return 0; } -> q
+@extern volatile struct __attribute__((packed)) {int a; short b; char c; char d;} q; int use(void) { q; return 0; } -> q
+@extern volatile struct __attribute__((packed)) {char a; int b; char c[3];} q; int use(void) { q; return 0; } ->
+@extern volatile union {int a; char b[4];} q; int use(void) { q; return 0; } -> q
+@extern volatile union {int a; char b[3];} q; int use(void) { q; return 0; } ->
+@extern volatile union {int a; char b[8];} q; int use(void) { q; return 0; } -> q
+@extern volatile union {double a; int b;} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {_Complex double z;} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {_Complex float z;} q; int use(void) { q; return 0; } -> q
+@extern volatile struct {int a,b;} *q; int use(void) { *q; (void)*q; return 0; } -> q
+@extern volatile struct {int a,b;} q[2]; int use(void) { q[1]; return 0; } -> q
+@extern volatile struct {int a,b;} q; int use(void) { (void)q; return 0; } -> q
+@extern volatile struct {int a,b;} q; int use(int a) { a,q; return 0; } -> q
+@extern volatile struct {int a,b;} q; int use(int a) { q,a; return 0; } -> q
+@extern _Atomic _Complex float as; int use(int a) { (void)as; return 0; } -> as

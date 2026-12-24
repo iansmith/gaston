@@ -1,0 +1,35 @@
+_Noreturn void f(void) { while ((int){}) ; } -> end
+_Noreturn void f(void) { while ((static int){1}) ; } ->
+_Noreturn void f(void) { while ((static const int){1}) ; } ->
+_Noreturn void f(void) { while ((constexpr int){1}) ; } ->
+_Noreturn void f(void) { constexpr int k = 1; while (k) ; } ->
+constexpr int k = 1; _Noreturn void f(void) { while (k) ; } ->
+constexpr int k[2] = {1, 0}; _Noreturn void f(void) { while (k[0]) ; } -> end
+constexpr int k[2] = {1, 0}; _Noreturn void f(void) { while (k[1]) ; } -> end
+constexpr int k[2] = {1, 0}; _Noreturn void f(int i) { while (k[i]) ; } -> end
+struct s { int a, b; }; constexpr struct s k = {1, 0}; _Noreturn void f(void) { while (k.a) ; } ->
+constexpr int k = 0; _Noreturn void f(void) { while (k) ; } -> end
+_Noreturn void f(void) { constexpr int k = 1; while (&k) ; } ->
+_Noreturn void f(void) { constexpr int k = 1; int i = 0; while (i | k) ; } ->
+_Noreturn void f(void) { static constexpr int k = 1; while (k == 1) ; } ->
+_Noreturn void f(void) { constexpr double k = 1.5; while (k) ; } ->
+_Noreturn void f(void) { constexpr double k = 1.5; while (k > 1) ; } ->
+_Noreturn void f(void) { while (nullptr) ; } -> end
+_Noreturn void f(void) { while (!nullptr) ; } ->
+_Noreturn void f(void) { while (nullptr == nullptr) ; } ->
+_Noreturn void f(void) { nullptr_t p = 0; while (!p) ; } ->
+int g; _Noreturn void f(void) { while (&g != nullptr) ; } ->
+struct s { int a, b; }; _Noreturn void f(void) { while (__builtin_offsetof(struct s, b)) ; } ->
+struct s { int a, b; }; _Noreturn void f(void) { while (__builtin_offsetof(struct s, a)) ; } -> end
+struct s { int a[9], b; }; _Noreturn void f(int i) { while (__builtin_offsetof(struct s, a[i])) ; } -> end
+struct s { int a[9], b; }; _Noreturn void f(int i) { while (__builtin_offsetof(struct s, a[i]) | 1) ; } ->
+enum e : unsigned char { A = 1 }; _Noreturn void f(enum e x) { while (x < 256) ; } ->
+enum e : unsigned char { A = 1 }; _Noreturn void f(void) { while (A) ; } ->
+_Noreturn void f(void) { auto p = &fi; while (p) ; } -> end
+_Noreturn void f(void) { auto p = &ab; p(); } ->
+_Noreturn void f(void) { auto p = 1; while (p) ; } -> end
+_Noreturn void f(void) { constexpr auto p = 1; while (p) ; } ->
+_Noreturn void f(void) { while (true) ; } ->
+_Noreturn void f(void) { while (false) ; } -> end
+_Noreturn void f(void) { constexpr int k = 1; switch (k) { case 1: ab(); } } ->
+_Noreturn void f(void) { constexpr int k = 0; if (!k) ab(); } ->

@@ -15,9 +15,11 @@ import (
 // with _Noreturn, on any declaration of the function in the file: one after
 // the call, or one in a block, counts as well.
 //
-// Only a call of the function by its name is such a call. One through a
-// pointer whose type has the attribute returns as far as gaston knows, and so
-// does one of a function declared with a typedef name that has it.
+// Such a call is one of the function by its name or by an expression that
+// gives its address, and one through a pointer that is declared with GNU's
+// attribute, which is part of the pointer's type then. gcc ignores the
+// attribute on the typedef name of a function type. The address of a function
+// declared so has such a type too, which __auto_type and typeof give to others.
 //
 // A function that is declared so and returns all the same returns into the
 // code that happens to follow the call, as under gcc.
@@ -59,12 +61,12 @@ func returningLast(attrs []declAttr) []declAttr {
 
 // applyReturning records the attribute noreturn of the declaration n, or one
 // that it conflicts with. On something other than a function, such as a
-// pointer to one, they say nothing about a symbol. What typeof declares at
-// file scope or as extern may be a function (resolveTypeof); if it is an
-// object, no call by its name asks.
+// pointer to one, they say nothing about a symbol.
 func (l *lexer) applyReturning(n *Node, a declAttr) {
-	byTypeof := n.Kind == KindVarDecl && n.TypeofExpr != nil && (len(l.frames) == 0 || n.IsExtern)
-	if n.Kind != KindFunDecl && !byTypeof {
+	if !l.declaresFunction(n) {
+		if ct := typeNoReturn(typeOf(n)); ct != nil && n.TypeofExpr == nil && a.kind == attrNoReturn && a.num != standardSyntax {
+			setDeclType(n, ct)
+		}
 		return
 	}
 	switch s := l.symbolAttrs(n.Name); {
@@ -101,16 +103,95 @@ func (l *lexer) noReturn(name string) { l.symbolAttrs(name).NoReturn = true }
 // noReturn reports whether a declaration of the function name says that it
 // does not return, or gcc knows that of the name itself.
 func (g *irGen) noReturn(name string) bool {
-	if a := g.prog.SymAttrs[name]; a != nil && a.NoReturn {
+	return noReturnName(name, g.prog.SymAttrs, g.ownReturns)
+}
+
+// noReturnName is noReturn with the attributes of the names and those of the
+// library's that are the program's own (ownReturns).
+func noReturnName(name string, attrs map[string]*SymbolAttrs, own map[string]bool) bool {
+	if a := attrs[name]; a != nil && a.NoReturn {
 		return true
 	}
-	switch strings.TrimPrefix(name, builtinPrefix) {
+	switch name, builtin := strings.CutPrefix(name, builtinPrefix); name {
 	case "unreachable", "trap", "longjmp":
-		return strings.HasPrefix(name, builtinPrefix)
+		return builtin
 	case "abort", "exit", "_Exit", "_exit":
-		return true
+		return builtin || own != nil && !own[name] && plainBuiltin(name)
 	}
 	return false
+}
+
+// callEnds reports whether the call n does not return: a call of a function
+// that is declared so, by its name or by an expression that gives its address,
+// or one through a pointer whose type says it.
+func (g *irGen) callEnds(n *Node) bool {
+	switch {
+	case n.Kind == KindCall:
+		return g.noReturn(n.Name)
+	case n.Callee != nil && n.Callee.NoReturn:
+		return true
+	}
+	return n.Kind == KindIndirectCall && len(n.Children) > 0 && g.givesNoReturn(n.Children[0])
+}
+
+// givesNoReturn reports whether every value of the expression n is the address
+// of a function that does not return.
+func (g *irGen) givesNoReturn(n *Node) bool {
+	return onlyGives(n, func(n *Node) bool { return g.isFuncName(n) && g.noReturn(n.Name) })
+}
+
+// onlyGives reports whether every value of the expression n is the address of
+// a function that is accepts.
+func onlyGives(n *Node, is func(*Node) bool) bool {
+	switch n.Kind {
+	case KindVar:
+		return is(n)
+	case KindAddrOf, KindDeref, KindCast:
+		return onlyGives(n.Children[0], is)
+	case KindCommaExpr:
+		return onlyGives(n.Children[1], is)
+	case KindTernary:
+		return onlyGives(n.Children[1], is) && onlyGives(n.Children[2], is)
+	}
+	return false
+}
+
+// addressType returns ct, the type that typeof or __auto_type takes from the
+// expression n, with the attribute noreturn if n is the address of a function
+// that is declared so. The type of the function itself does not have it, but
+// that of what its address points to does, "*&abort".
+func (st *symTable) addressType(n *Node, ct *CType) *CType {
+	attrs := st.symAttrs
+	if attrs == nil {
+		attrs = st.parsedAttrs
+	}
+	named := func(n *Node) bool { return isFuncName(n, st) && noReturnName(n.Name, attrs, st.ownReturns) }
+	if n.Kind == KindCast || !onlyGives(n, named) { // a cast names the type
+		return ct
+	}
+	if ct.IsFuncType && n.Kind == KindDeref && ct.Fn != nil {
+		out, fn := *ct, *ct.Fn
+		fn.NoReturn = true
+		out.Fn = &fn
+		return &out
+	}
+	if t := typeNoReturn(ct); t != nil {
+		return t
+	}
+	return ct
+}
+
+// typeNoReturn returns ct, the type of a pointer to a function, with the
+// attribute noreturn, and nil if it is another type. A function type does not
+// have it: gcc ignores it there.
+func typeNoReturn(ct *CType) *CType {
+	if ct == nil || ct.Kind != TypeFuncPtr || ct.Pointee == nil || ct.Pointee.Fn == nil {
+		return nil
+	}
+	out, to, fn := *ct, *ct.Pointee, *ct.Pointee.Fn
+	fn.NoReturn = true
+	to.Fn, out.Pointee = &fn, &to
+	return &out
 }
 
 // neverReturns reports whether the evaluation of the expression n never
@@ -122,8 +203,8 @@ func (g *irGen) neverReturns(n *Node) bool {
 		return false
 	}
 	switch n.Kind {
-	case KindCall:
-		if g.noReturn(n.Name) {
+	case KindCall, KindFuncPtrCall, KindIndirectCall:
+		if g.callEnds(n) {
 			return true
 		}
 		// A builtin need not evaluate its arguments.
@@ -150,7 +231,7 @@ func (g *irGen) neverReturns(n *Node) bool {
 		return g.neverReturns(then) && g.neverReturns(els)
 	case KindCommaExpr, KindAssign, KindCompoundAssign, KindBinOp, KindUnary, KindCast,
 		KindDeref, KindAddrOf, KindFieldAccess, KindIndexExpr, KindArrayVar, KindArray2D,
-		KindPostInc, KindPostDec, KindPreInc, KindPreDec, KindFuncPtrCall, KindIndirectCall:
+		KindPostInc, KindPostDec, KindPreInc, KindPreDec:
 		// Every operand is evaluated.
 		return g.anyNeverReturns(n.Children)
 	}

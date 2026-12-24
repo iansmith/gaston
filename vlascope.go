@@ -191,7 +191,7 @@ func (c *jumpChecker) walk(n *Node, inSwitch int) {
 		// a variable of that type: a typedef declares nothing else. That of
 		// a type name in an expression is set where it is used (withSizes).
 		isSize := strings.HasPrefix(n.Name, sizeVarPrefix) && len(n.Children) > 0
-		if variablyModified(typeOf(n)) || isSize {
+		if variablyModified(typeOf(n), c.st.structDefs) || isSize {
 			c.scope = append(c.scope, n)
 		}
 	case KindCompound, KindStmtExpr, KindFor:
@@ -199,12 +199,19 @@ func (c *jumpChecker) walk(n *Node, inSwitch int) {
 	}
 }
 
-// variablyModified reports whether ct is or points to a variable length array.
-func variablyModified(ct *CType) bool {
-	for ; ct != nil; ct = ct.Pointee {
-		if ct.SizeVar != "" {
-			return true
+// variablyModified reports whether ct has a variable length array in it: is
+// one or points to one, or to a function that returns such a pointer, or to a
+// struct or union with such a member.
+func variablyModified(ct *CType, defs map[string]*StructDef) bool {
+	for ct != nil && ct.SizeVar == "" {
+		switch {
+		case ct.Kind == TypeStruct:
+			return defs[ct.Tag] != nil && defs[ct.Tag].Variable
+		case ct.Pointee == nil && ct.Fn != nil:
+			ct = ct.Fn.Ret
+		default:
+			ct = ct.Pointee
 		}
 	}
-	return false
+	return ct != nil
 }
