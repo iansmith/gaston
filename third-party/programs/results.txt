@@ -13,6 +13,7 @@ jpeg PASS
 jq PASS
 libpng PASS
 libyaml PASS
+ltc PASS
 ltm PASS
 ltm-32bit PASS
 lua PASS
