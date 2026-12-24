@@ -158,7 +158,7 @@ const (
 // report adds an error to errs, or a warning, as sev says.
 func (st *symTable) report(errs *[]string, sev severity, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
-	if sev == unlessLoose && (permissive || warnOpts.lenient(st.warningClass(msg))) || sev == ifPedantic && !pedanticErrors {
+	if sev == unlessLoose && (permissive || warnOpts.lenient(st.warningClass(msg))) || sev == ifPedantic && !(pedanticErrors && warnOpts.pedanticError(st.warningClass(msg))) {
 		st.warn(msg)
 		return
 	}
