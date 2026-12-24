@@ -2698,6 +2698,7 @@ yydefault:
 		{
 			yyVAL.node = compoundLitNode(yylex.(*lexer).literalType(yyDollar[2].tname), yyDollar[5].nodes)
 			yyVAL.node.Pos = yyDollar[1].pos
+			yyVAL.node = yylex.(*lexer).literalSizes(yyDollar[2].tname, yyVAL.node)
 		}
 	case 242:
 		yyDollar = yyS[yypt-7 : yypt+1]
@@ -2705,6 +2706,7 @@ yydefault:
 		{
 			yyVAL.node = compoundLitNode(yylex.(*lexer).literalType(yyDollar[2].tname), yyDollar[5].nodes)
 			yyVAL.node.Pos = yyDollar[1].pos
+			yyVAL.node = yylex.(*lexer).literalSizes(yyDollar[2].tname, yyVAL.node)
 		}
 	case 243:
 		yyDollar = yyS[yypt-5 : yypt+1]
@@ -2713,6 +2715,7 @@ yydefault:
 			yylex.(*lexer).gnuC(yyDollar[4].pos, emptyBraces)
 			yyVAL.node = compoundLitNode(yylex.(*lexer).literalType(yyDollar[2].tname), nil)
 			yyVAL.node.Pos = yyDollar[1].pos
+			yyVAL.node = yylex.(*lexer).literalSizes(yyDollar[2].tname, yyVAL.node)
 		}
 	case 244:
 		yyDollar = yyS[yypt-1 : yypt+1]

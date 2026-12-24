@@ -1755,6 +1755,35 @@ func TestVLAUnknownBound(t *testing.T) {
 	checkGccProgram(t, "testdata/vla_unknown_bound.want", "testdata/vla_unknown_bound.c")
 }
 
+// TestVLAPointerLiteral: a compound literal may have the type of a pointer to
+// a variable length array; with a variable length array type itself gcc has
+// "compound literal has variable size".
+func TestVLAPointerLiteral(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void xf(void) { unsigned xn = 10; typedef double XT[xn]; (void)(double (*)[xn])((unsigned char (*)[sizeof (XT)]){ 0 }); }", true},
+		{ok, "void xf(int xn) { (void)(int (*)[xn]){0}; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; int (*xp)[xn] = (int (*)[xn]){xa}; (void)xp; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; int (**xpp)[xn] = &(int (*)[xn]){xa}; (void)xpp; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; (int (*)[xn]){xa} = xa; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; (void)sizeof((int (*)[xn]){xa}); (void)sizeof(*(int (*)[xn]){xa}); }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; (void)((int (*)[xn]){xa})[1][0]; (void)((int (*)[xn]){xa} + 1); }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; (void)(int (*[2])[xn]){xa, xa}; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; int (*(*xq)[2])[xn] = &(int (*[2])[xn]){xa, xa}; (void)xq; }", true},
+		{ok, "void xf(int xn) { (void)(int (*)[][xn]){0}; }", true},
+		{ok, "void xf(int xn) { typedef int XT[xn]; (void)(XT *){0}; (void)(XT **){0}; }", true},
+		{ok, "void xf(int xn) { (void)(char (*)[xn++]){0}; }", true},
+		{ok, "void xf(int xn) { for (int xi = 0; xi < 2; xi++) (void)(char (*)[xn + xi]){0}; }", true},
+		{ok, "int xg(int xn, char (*xp)[xn]); int xh(int xn, char *xb) { return xg(xn, (char (*)[xn]){(void *)xb}); }", true},
+		{always, "void xf(int xn) { (void)(int[xn]){0}; }", true},
+		{always, "void xf(int xn) { (void)(int[xn]){}; }", true},
+		{always, "void xf(int xn) { (void)(int[2][xn]){0}; }", true},
+		{always, "void xf(int xn) { (void)(int[xn][2]){0}; }", true},
+		{always, "int xn; int (*xp)[xn] = (int (*)[xn]){0};", true},
+		{always, "void xf(int xn) { typedef int XT[xn]; (void)(XT){0}; }", true},
+	})
+	checkGccProgram(t, "testdata/vla_pointer_literal.want", "testdata/vla_pointer_literal.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
