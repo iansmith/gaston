@@ -20,6 +20,8 @@ quickjs WRONG-OUTPUT
 quickjs-emscripten-stub PASS
 sqlite PASS
 sqlite-no-barrier PASS
+stb COMPILE-FAIL
+stb-no-simd COMPILE-FAIL
 tcc PASS
 tcc-no-clear-cache PASS
 xxhash COMPILE-FAIL

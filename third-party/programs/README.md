@@ -50,6 +50,7 @@ inputs are in `workloads/`. The sources are never edited.
 | brotli 1.1.0 | the command line tool: qualities 0 to 11, windows of 16 to 26 bits, files and pipes |
 | lz4 1.10.0 | the command line tool: levels, block modes, four threads, the legacy format; `frametest` and `fuzzer` with a fixed seed |
 | miniz 3.0.2 | its six examples: zlib streams in memory and from files, the low-level API, a ZIP archive, a PNG |
+| stb (commit 2186693) | our `stb-run.c`: `stb_image` on 15 PNG, JPEG, BMP, GIF and PPM files, `stb_image_write` in five formats, and `stb_perlin`, `stb_rect_pack`, `stb_ds`, `stb_c_lexer`, `stb_divide`, `stb_dxt`, `stb_hexwave` |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:
@@ -61,6 +62,7 @@ construct, so that the rest of it is still checked:
 | `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
+| `stb-no-simd` | `-DSTBI_NO_SIMD`: `stb_image.h` includes `<arm_neon.h>` on any AArch64 (reduction 9); it then stops on reduction 10 |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 
 `bc` needed none in the end: it is written with K&R definitions, which compile
@@ -68,7 +70,8 @@ since PR #100, and it passes.
 
 ## What the failures are (master after PR #103)
 
-Every entry that avoids a construct passes, as do zstd, libpng, expat, PCRE2,
+Every entry that avoids a construct passes, except `stb-no-simd` (reduction
+10), as do zstd, libpng, expat, PCRE2,
 BearSSL and libyaml. One program gives wrong output: `quickjs`, below.
 
 Each failure is the first one the program meets, reduced to a file in
