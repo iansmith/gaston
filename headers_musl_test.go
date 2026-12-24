@@ -27,6 +27,8 @@ type muslHeader struct {
 	// any mode.
 	structs []struct{ guard, name, fields string }
 	types   string
+	// The macros whose value is the archive's, where that is not musl's.
+	archive map[string]string
 }
 
 var muslHeaders = []muslHeader{
@@ -53,6 +55,28 @@ var muslHeaders = []muslHeader{
 		},
 		types: "dev_t ino_t mode_t nlink_t uid_t gid_t off_t time_t blksize_t blkcnt_t",
 	},
+	{
+		name:  "regex.h",
+		types: "regoff_t size_t",
+		// The engine of the archive is BSD's (abiProbes compares its layouts).
+		archive: map[string]string{"REG_NOSUB": "4", "REG_NEWLINE": "8", "REG_STARTEND": "4"},
+	},
+	{
+		name: "search.h",
+		structs: []struct{ guard, name, fields string }{
+			{"", "entry", "key data"},
+			{"_GNU_SOURCE", "hsearch_data", ""},
+			{"_GNU_SOURCE", "qelem", "q_forw q_back q_data"},
+		},
+		types: "ACTION VISIT size_t",
+	},
+	{
+		name: "getopt.h",
+		structs: []struct{ guard, name, fields string }{
+			{"", "option", "name has_arg flag val"},
+		},
+	},
+	{name: "strings.h", types: "size_t"},
 }
 
 // TestDefaultHeadersAsMusl builds a program which prints each macro that either
@@ -177,6 +201,11 @@ func TestDefaultHeadersAsMusl(t *testing.T) {
 				continue
 			}
 			for i := range want {
+				name, _, _ := strings.Cut(want[i], " ")
+				name = strings.TrimSuffix(name, ":")
+				if v, ok := h.archive[name]; ok {
+					want[i] = name + " " + v
+				}
 				if got[i] != want[i] {
 					t.Errorf("<%s> %v: %s; musl: %s", h.name, mode, got[i], want[i])
 				}

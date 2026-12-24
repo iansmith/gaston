@@ -634,6 +634,7 @@ void *memmem(const void *haystack, size_t haystacklen, const void *needle, size_
 void *memccpy(void *dst, const void *src, int c, size_t n);
 #endif
 #ifdef _GASTON_BSD
+#include <strings.h> /* as musl's <string.h> does */
 char *strsep(char **stringp, const char *delim);
 size_t strlcat(char *dst, const char *src, size_t size);
 size_t strlcpy(char *dst, const char *src, size_t size);
@@ -2297,6 +2298,137 @@ int statvfs(const char *path, struct statvfs *buf);
 #ifndef _SYS_TIME_H
 #define _SYS_TIME_H
 #include "time.h"
+#endif
+`,
+	"regex.h": `
+/* gaston built-in <regex.h>.  The layouts and values are the archive's, which
+ * is BSD's engine: REG_NEWLINE and REG_NOSUB are not musl's numbers. */
+#ifndef _REGEX_H
+#define _REGEX_H
+typedef unsigned long size_t;
+typedef long regoff_t;
+typedef struct {
+    int re_magic;
+    size_t re_nsub;
+    const char *re_endp;
+    struct re_guts *re_g;
+} regex_t;
+typedef struct {
+    regoff_t rm_so;
+    regoff_t rm_eo;
+} regmatch_t;
+#define REG_EXTENDED 1
+#define REG_ICASE    2
+#define REG_NOSUB    4
+#define REG_NEWLINE  8
+#define REG_NOTBOL   1
+#define REG_NOTEOL   2
+#define REG_STARTEND 4
+#define REG_OK        0
+#define REG_NOMATCH   1
+#define REG_BADPAT    2
+#define REG_ECOLLATE  3
+#define REG_ECTYPE    4
+#define REG_EESCAPE   5
+#define REG_ESUBREG   6
+#define REG_EBRACK    7
+#define REG_EPAREN    8
+#define REG_EBRACE    9
+#define REG_BADBR    10
+#define REG_ERANGE   11
+#define REG_ESPACE   12
+#define REG_BADRPT   13
+#define REG_ENOSYS   -1
+int regcomp(regex_t *preg, const char *pattern, int cflags);
+int regexec(const regex_t *preg, const char *string, size_t nmatch, regmatch_t pmatch[], int eflags);
+void regfree(regex_t *preg);
+size_t regerror(int code, const regex_t *preg, char *buf, size_t size);
+#endif
+`,
+	"search.h": `
+/* gaston built-in <search.h> */
+#ifndef _SEARCH_H
+#define _SEARCH_H
+` + gastonFeatures + `typedef unsigned long size_t;
+typedef enum { FIND, ENTER } ACTION;
+typedef enum { preorder, postorder, endorder, leaf } VISIT;
+typedef struct entry {
+    char *key;
+    void *data;
+} ENTRY;
+int hcreate(size_t n);
+void hdestroy(void);
+ENTRY *hsearch(ENTRY item, ACTION action);
+#ifdef _GNU_SOURCE
+struct hsearch_data {
+    struct internal_head *htable;
+    size_t htablesize;
+};
+int hcreate_r(size_t n, struct hsearch_data *table);
+void hdestroy_r(struct hsearch_data *table);
+int hsearch_r(ENTRY item, ACTION action, ENTRY **found, struct hsearch_data *table);
+#endif
+void insque(void *element, void *after);
+void remque(void *element);
+void *lsearch(const void *key, void *base, size_t *n, size_t width, int (*compare)(const void *, const void *));
+void *lfind(const void *key, const void *base, size_t *n, size_t width, int (*compare)(const void *, const void *));
+void *tdelete(const void *key, void **root, int (*compare)(const void *, const void *));
+void *tfind(const void *key, void *const *root, int (*compare)(const void *, const void *));
+void *tsearch(const void *key, void **root, int (*compare)(const void *, const void *));
+void twalk(const void *root, void (*action)(const void *, VISIT, int));
+#ifdef _GNU_SOURCE
+struct qelem {
+    struct qelem *q_forw, *q_back;
+    char q_data[1];
+};
+void tdestroy(void *root, void (*release)(void *));
+#endif
+#endif
+`,
+	"getopt.h": `
+/* gaston built-in <getopt.h> */
+#ifndef _GETOPT_H
+#define _GETOPT_H
+struct option {
+    const char *name;
+    int has_arg;
+    int *flag;
+    int val;
+};
+#define no_argument       0
+#define required_argument 1
+#define optional_argument 2
+extern char *optarg;
+extern int optind, opterr, optopt, optreset;
+int getopt(int argc, char *const argv[], const char *optstring);
+int getopt_long(int argc, char *const *argv, const char *optstring, const struct option *longopts, int *longindex);
+int getopt_long_only(int argc, char *const *argv, const char *optstring, const struct option *longopts, int *longindex);
+#endif
+`,
+	"strings.h": `
+/* gaston built-in <strings.h> */
+#ifndef _STRINGS_H
+#define _STRINGS_H
+` + gastonFeatures + `typedef unsigned long size_t;
+typedef struct __locale_t *locale_t;
+#if defined(_GASTON_BSD) || defined(_POSIX_SOURCE) \
+ || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE+0 < 200809L) \
+ || (defined(_XOPEN_SOURCE) && _XOPEN_SOURCE+0 < 700)
+int bcmp(const void *a, const void *b, size_t n);
+void bcopy(const void *from, void *to, size_t n);
+void bzero(void *to, size_t n);
+char *index(const char *s, int c);
+char *rindex(const char *s, int c);
+#endif
+#ifdef _GASTON_XOPEN
+int ffs(int i);
+int ffsl(long i);
+int ffsll(long long i);
+#endif
+int strcasecmp(const char *a, const char *b);
+int strncasecmp(const char *a, const char *b, size_t n);
+int strcasecmp_l(const char *a, const char *b, locale_t loc);
+int strncasecmp_l(const char *a, const char *b, size_t n, locale_t loc);
 #endif
 `,
 	"sys/types.h": `

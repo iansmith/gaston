@@ -1,0 +1,12 @@
+case 0 -1 1
+ncase 0 -1
+locale 0 0
+ffs 0 1 4 32
+ffsl 41 ffsll 64
+index 1 rindex 4
+bcmp 0 1
+bcopy axyzbc
+bzero ax 2
+97:-:-1:0 0:-:0:7 111:x:1:7 108:-:2:7 98:val:2:7 108:3:2:7 rest file -z
+97:-:2:7 0:-:0:7 111:x:1:7 108:-:2:7 98:val:2:7 108:3:2:7 rest file -z
+0:-:7 111:y:7 97:-:7 108:2:7 97:-:7 97:-:7 
