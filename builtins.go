@@ -228,6 +228,109 @@ func theLibraryTable() *libraryTable {
 // of libraryDecls.
 func libraryBuiltins() map[string]*Node { return theLibraryTable().decls }
 
+// librarySymbol returns the library function that the built-in function
+// name, a __builtin_ name, is: its symbol.
+func librarySymbol(name string) (symbol string, ok bool) {
+	symbol, ok = strings.CutPrefix(name, builtinPrefix)
+	return symbol, ok && libraryBuiltins()[symbol] != nil
+}
+
+// knownBuiltin reports whether name, a __builtin_ name, is a function in
+// st.funcs: one that is predeclared there, which genBuiltin or irgen.go
+// expands, or a library function, which it declares now. Such a function has
+// gcc's prototype and a declaration of its own, whatever the program declares
+// under the name of the library function; the code generator calls it by that
+// name (nameLibraryBuiltins).
+func (st *symTable) knownBuiltin(name string) bool {
+	if st.funcs[name] != nil {
+		return true
+	}
+	symbol, ok := librarySymbol(name)
+	if !ok {
+		return false
+	}
+	sig := libraryBuiltin(symbol)
+	sig.Name = name
+	st.funcs[name] = sig
+	if st.library == nil {
+		st.library = make(map[string]string)
+	}
+	st.library[name] = symbol
+	return true
+}
+
+// nameLibraryBuiltins gives the library functions that the program prog uses
+// under their __builtin_ names their symbols, as an asm label would: the name
+// of the library function, or the asm label of the program's declaration of
+// that function if it declares gcc's (declaresBuiltin).
+func (st *symTable) nameLibraryBuiltins(prog *Node) {
+	for name, symbol := range st.library {
+		if decl := st.funcs[symbol]; decl != nil && decl.typ != nil && declaresBuiltin(decl.typ, st.funcs[name].typ) {
+			if label := prog.AsmLabels[symbol]; label != "" {
+				symbol = label
+			}
+		}
+		if prog.AsmLabels == nil {
+			prog.AsmLabels = make(map[string]string)
+		}
+		prog.AsmLabels[name] = symbol
+	}
+}
+
+// declaresBuiltin reports whether a declaration of the type decl, of the name
+// of a library function that gcc has built in with the type builtin, declares
+// that function to gcc, rather than another one in its place. The types are
+// compatible, or they differ as gcc's match_builtin_function_types lets them:
+// the result and each parameter have the representation of the built-in
+// function's ("long" for "unsigned long", a pointer for a pointer), and a
+// parameter that is a pointer points to the same type but for its qualifiers,
+// or to a structure where the built-in function has "void *". That last is
+// gcc's rule for the FILE * and struct tm * parameters, which it shows as
+// "void *"; here it holds for every "void *" parameter.
+func declaresBuiltin(decl, builtin *FuncType) bool {
+	if compatibleFuncs(decl, builtin) {
+		return true
+	}
+	if decl.NoProto || decl.Variadic != builtin.Variadic || len(decl.Params) != len(builtin.Params) ||
+		!sameRepresentation(orVoid(decl.Ret), orVoid(builtin.Ret)) {
+		return false
+	}
+	for i, p := range builtin.Params {
+		d := decl.Params[i]
+		switch {
+		case compatible(inFuncType(d), inFuncType(p)):
+		case !sameRepresentation(d, p):
+			return false
+		case isPtrType(p.Kind):
+			to, want := pointeeOf(d), pointeeOf(p)
+			if to == nil || want == nil {
+				return false
+			}
+			if !compatible(unqualified(to), unqualified(want)) && !(want.Kind == TypeVoid && to.Kind == TypeStruct) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// sameRepresentation reports whether a and b are both pointers, or both
+// integers or both floating types of one size, or the same type otherwise.
+func sameRepresentation(a, b *CType) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if isPtrType(a.Kind) != isPtrType(b.Kind) || isFPType(a.Kind) != isFPType(b.Kind) {
+		return false
+	}
+	sa, oka := scalarSize(a.Kind)
+	sb, okb := scalarSize(b.Kind)
+	if oka && okb {
+		return sa == sb
+	}
+	return a.Kind == b.Kind && a.Tag == b.Tag
+}
+
 // plainBuiltin reports whether gcc knows the library function name as a
 // built-in function under its own name with the standard in use: all of
 // libraryDecls, but with a strict standard (-std=c99) those of that standard
@@ -659,18 +762,10 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		n.Children[0] = &Node{Kind: KindNum, Val: int(v.ival), Type: TypeInt, Pos: n.Pos}
 	}
 
-	if st.funcs[n.Name] != nil {
-		return TypeVoid, false // predeclared: genBuiltin or irgen.go expands it
+	if !st.knownBuiltin(n.Name) {
+		return fail("unsupported builtin '%s'", n.Name)
 	}
-	name := strings.TrimPrefix(n.Name, builtinPrefix)
-	if sig := libraryBuiltin(name); sig != nil {
-		n.Name = name
-		if st.funcs[name] == nil {
-			st.funcs[name] = sig
-		}
-		return TypeVoid, false
-	}
-	return fail("unsupported builtin '%s'", n.Name)
+	return TypeVoid, false
 }
 
 // genBuiltin generates a call that registerBuiltins predeclared. It reports
