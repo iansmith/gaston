@@ -228,7 +228,7 @@ func (w *warningOptions) lenient(class string) bool {
 func (w *warningOptions) diagnostic(class, file, prefix, msg, tail string) (line string, isError bool) {
 	show, isError := w.decide(class)
 	switch {
-	case !show || systemHeaders[file]:
+	case !show || systemDiagnostic(file, prefix):
 		return "", false
 	case !isError:
 		return prefix + "warning: " + msg + tail, false

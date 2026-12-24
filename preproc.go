@@ -1438,6 +1438,7 @@ type preprocessor struct {
 	pack         packState              // #pragma pack
 	vis          visState               // #pragma GCC visibility
 	once         []os.FileInfo          // files with #pragma once
+	poisoned     map[string]bool        // the identifiers of #pragma GCC poison
 	counter      int                    // the next value of __COUNTER__
 	class        *string                // the class of the warning being reported, if its text does not tell
 	asserted     map[string][][]ppTok   // the answers of the predicates of #assert
@@ -2513,12 +2514,14 @@ func (p *preprocessor) baseToken() ppTok {
 				f.lookedAt = toks
 				return ppTok{kind: ppEOF}
 			}
+			p.usesPoisoned(f, toks[1:], true)
 			p.directive(f, toks[1:], toks[0].line)
 			continue
 		}
 		if !f.conds[len(f.conds)-1].active {
 			continue
 		}
+		p.usesPoisoned(f, toks, false)
 		if toks[0].ws == "" && p.collecting {
 			toks[0].ws = " " // the line end
 		}
@@ -2972,6 +2975,7 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 	p.compilerPragma(toks)
 	switch name := toks[0].text; name {
 	case "once":
+		p.onceInMain(line)
 		if info, err := os.Stat(f.path); err == nil {
 			p.once = append(p.once, info)
 		}
@@ -2997,8 +3001,8 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 		p.pushed[macro] = saved[:len(saved)-1]
 
 	case "GCC":
-		if len(toks) > 1 && toks[1].text == "error" {
-			p.errorAt(line, "#pragma GCC error %s", spell(toks[2:]))
+		if len(toks) > 1 && p.pragmaGCC(f, toks[1].text, toks[2:], line) {
+			return nil
 		}
 		if len(toks) > 1 && toks[1].text == "visibility" {
 			return p.pragmaVisibility(toks[1], toks[2:], line)

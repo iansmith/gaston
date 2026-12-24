@@ -110,7 +110,7 @@ func (p *preprocessor) binaryConstants(at []srcPos, line int) {
 			pos = srcPos{file: p.files[len(p.files)-1].name, line: line}
 		}
 		switch {
-		case systemHeaders[pos.file], strings.HasPrefix(pos.file, "<"):
+		case inSystemHeader(pos.file, pos.line), strings.HasPrefix(pos.file, "<"):
 		case pedanticErrors && warnOpts.pedanticError(class):
 			p.errorf(pos.file, pos.line, "%s%s", msg, pos.usedIn())
 		default:

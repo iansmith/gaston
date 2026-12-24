@@ -153,7 +153,7 @@ func TestAttributeNameOptions(t *testing.T) {
 // a program does are dropped without a word.
 func TestPragmasDropped(t *testing.T) {
 	_, diags := ppFiles(t, map[string]string{"a.c": "#pragma GCC diagnostic push\n#pragma GCC optimize(\"O2\")\n#pragma GCC poison nothing\n" +
-		"#pragma GCC system_header\n#pragma STDC FENV_ACCESS ON\n#pragma STDC FP_CONTRACT OFF\n#pragma omp parallel\nint v;\n"})
+		"#pragma STDC FENV_ACCESS ON\n#pragma STDC FP_CONTRACT OFF\n#pragma omp parallel\nint v;\n"})
 	if diags != "" {
 		t.Errorf("got %s, want nothing", diags)
 	}

@@ -102,7 +102,7 @@ func (l *lexer) staticUnit(decls []*Node) {
 // reportAnywhere reports msg at pos as GCC reports what it finds when the file
 // ends: a warning, an error with -pedantic-errors, in a system header too.
 func (l *lexer) reportAnywhere(pos srcPos, msg string) {
-	if !systemHeaders[pos.file] {
+	if !inSystemHeader(pos.file, pos.line) {
 		l.inlinePedwarn(pos, msg)
 		return
 	}
