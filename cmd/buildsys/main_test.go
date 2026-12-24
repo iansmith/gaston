@@ -23,6 +23,13 @@ func TestResults(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("testResults = %v, want %v", got, want)
 	}
+	// Autotest.
+	got = testResults("  2: decompressing from stdin      ok\n 18: compress: bzip2      skipped (testsuite.at:243)\n" +
+		"101: a b   FAILED (x.at:7)\n102: c     expected failure (y.at:9)\n217 tests were successful.\n")
+	want = [][2]string{{"autotest-002", "PASS"}, {"autotest-018", "SKIP"}, {"autotest-101", "FAIL"}, {"autotest-102", "XFAIL"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("testResults = %v, want %v", got, want)
+	}
 	log := "Test 1: a\nTest 8: b\nSegmentation fault\n"
 	if first, last := failedAt(log, false), failedAt(log, true); first != "@1" || last != "@8" {
 		t.Errorf("failedAt = %q and %q", first, last)

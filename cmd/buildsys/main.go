@@ -122,6 +122,7 @@ var packages = []pkg{
 	gnu("diffutils", "diffutils-3.10"),
 	gnu("gzip", "gzip-1.13"),
 	gnu("xz", "xz-5.4.7", "--disable-shared"),
+	gnu("tar", "tar-1.35"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
@@ -336,8 +337,14 @@ var categoryLine = regexp.MustCompile(`(?m)^([\w.+-]+/[\w.+-]+) \.{3,} (ok|FAILE
 
 var categoryClass = map[string]string{"ok": pass, "FAILED": failed, "N/A": "SKIP"}
 
-// testResults are the tests that automake's test driver or GNU make's reports,
-// by name.
+// autotestLine is how an Autotest suite, such as GNU tar's, reports a test. The
+// descriptions repeat, so a test is known by its number.
+var autotestLine = regexp.MustCompile(`(?m)^ *(\d+): .* (ok|FAILED \([^)]*\)|skipped \([^)]*\)|expected failure \([^)]*\)|UNEXPECTED PASS)$`)
+
+var autotestClass = map[string]string{"ok": pass, "FAILED": failed, "skipped": "SKIP", "expected": "XFAIL", "UNEXPECTED": "XPASS"}
+
+// testResults are the tests that automake's test driver, GNU make's or an
+// Autotest suite reports, by name.
 func testResults(output string) [][2]string {
 	var out [][2]string
 	for _, m := range testLine.FindAllStringSubmatch(output, -1) {
@@ -345,6 +352,11 @@ func testResults(output string) [][2]string {
 	}
 	for _, m := range categoryLine.FindAllStringSubmatch(output, -1) {
 		out = append(out, [2]string{m[1], categoryClass[m[2]]})
+	}
+	for _, m := range autotestLine.FindAllStringSubmatch(output, -1) {
+		number, _ := strconv.Atoi(m[1])
+		word, _, _ := strings.Cut(m[2], " ")
+		out = append(out, [2]string{fmt.Sprintf("autotest-%03d", number), autotestClass[word]})
 	}
 	slices.SortFunc(out, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
 	return out
