@@ -981,3 +981,39 @@ func TestWeakAddressConstant(t *testing.T) {
 func TestWeakAddressConstantRun(t *testing.T) {
 	checkGccProgram(t, "testdata/weak_addr_const.want", "testdata/weak_addr_const.c")
 }
+
+// TestAddressIdentities: gcc folds an operation on an address held in an
+// integer where the operation leaves the address as it is ("x * 1", "x | 0")
+// or the other operand decides alone ("x * 0"), and it knows that an address
+// inside an object is not null. The rest stays no constant.
+func TestAddressIdentities(t *testing.T) {
+	const decls = "int xg, xh[4]; double _Complex xz; struct xs { int a, b; } xv; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "long xa = (long)&xg * 1, xb = 1 * (long)&xg, xc = (long)&xg | 0, xd = (long)&xg ^ 0, xe = (long)&xg & -1;", true},
+		{ok, decls + "long xa = (long)&xg / 1, xb = (long)&xg << 0, xc = (long)&xg >> 0, xd = +(long)&xg, xe = (long)&xg % 1;", true},
+		{ok, decls + "long xa = (long)&xg * 0, xb = 0 & (long)&xg, xc = -1 | (long)&xg, xd = 0 / (long)&xg, xe = 0 << (long)&xg;", true},
+		{ok, decls + "int *xp = (int *)((long)&xg * 1); long xa = (long)&xg * 1 + 4, xb = (long)&xg + 0 * (long)&xh; unsigned long xc = (unsigned long)&xg * 1u;", true},
+		{ok, decls + "int xa = &__real__ xz == 0, xb = &__imag__ xz != 0, xc = &xv.b == 0, xd = &xh[1] != 0, xe = 0 == &xv.b;", true},
+		{ok, decls + "int xa = \"abc\" + 1 == 0, xb = (long)&xh[1] == 0, xc = (long)&xg + 4 == 4, xd = ((long)&xg | 0) == 0;", true},
+		{ok, "static int xg, xh[4]; static long xa = (long)&xg * 1; static int xb = &xh[1] != 0; (void)xa; (void)xb;", false},
+		{ifPedantic, "static int xa = &&xl - &&xm == 0, xb = &&xl - &&xm + 4 == 4, xc = 0 != &&xl - &&xm, xd = (&&xl - &&xm) * 1 == 0; xl: xm: (void)(xa + xb + xc + xd);", false},
+		{always, "static int xa = &&xl - &&xm == 4; xl: xm: (void)xa;", false},
+		{always, decls + "long xa = (long)&xg * 2;", true},
+		{always, decls + "long xa = (long)&xg / 2;", true},
+		{always, decls + "long xa = (long)&xg | 1;", true},
+		{always, decls + "long xa = (long)&xg << 1;", true},
+		{always, decls + "long xa = 1 << (long)&xg;", true},
+		{always, decls + "long xa = 1 / (long)&xg;", true},
+		{always, decls + "long xa = -(long)&xg;", true},
+		{always, decls + "long xa = ~(long)&xg;", true},
+		{always, decls + "long xa = (long)&xg * 1 * 2;", true},
+		{always, decls + "int xa = (long)&xg == 4;", true},
+		{always, decls + "double *xp = &__imag__ xz;", true},
+	})
+}
+
+// TestAddressIdentitiesRun: the constants of testdata/addr_const_identity.c
+// are the addresses and numbers that gcc's program has.
+func TestAddressIdentitiesRun(t *testing.T) {
+	checkGccProgram(t, "testdata/addr_const_identity.want", "testdata/addr_const_identity.c")
+}

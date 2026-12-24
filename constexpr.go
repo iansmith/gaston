@@ -222,6 +222,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			}
 			return boolConst(!v.isTrue())
 		}
+		if v.isAddr() && n.Op == "+" {
+			return v.convert(n.Children[0].Type, n.Type) // an address held in an integer
+		}
 		if v.isAddr() && (v.minus == "" || n.Op == "~") {
 			return v, false
 		}
@@ -299,6 +302,85 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if lok && rok {
 			return st.constBinOp(n, l, r)
 		}
+		if (n.Op == "==" || n.Op == "!=") && (lok && st.partVersusNull(n.Children[1], l) || rok && st.partVersusNull(n.Children[0], r)) {
+			return boolConst(n.Op == "!=")
+		}
+	}
+	return constVal{}, false
+}
+
+// partVersusNull reports whether n is the address of a part of a complex
+// object with static storage and null a null pointer constant. Such an
+// address is no address constant for gcc, and so none here (see constAddr),
+// but it is not null: gcc folds "&__imag__ z == 0".
+func (st *symTable) partVersusNull(n *Node, null constVal) bool {
+	if null.isAddr() || null.isFP || null.cplx || null.ival != 0 || n.Kind != KindAddrOf {
+		return false
+	}
+	z := complexPartOf(n.Children[0])
+	if z == nil {
+		return false
+	}
+	v, ok := st.constAddr(z)
+	return ok && !v.weak && v.minus == ""
+}
+
+// extent returns the size of the object whose address v has, 0 if it is not
+// known.
+func (st *symTable) extent(v constVal) int64 {
+	var ct *CType
+	switch {
+	case v.lit != nil:
+		ct = typeOf(v.lit)
+	case v.sym != "":
+		if e := st.lookup(v.sym); e != nil {
+			ct = e.ct
+		}
+	}
+	if ct == nil {
+		return 0
+	}
+	size, _, err := layoutOf(ct, st.structDefs)
+	if err != nil {
+		return 0
+	}
+	return int64(size)
+}
+
+// apart reports whether the address a and the integer c are known to differ:
+// a, less c, points into its object or just past it, where no null pointer
+// is. So "&h[1] != 0", "&s.b == 0" and "(long)&g + 4 == 4" are constants, as
+// in gcc; an address that may be null, or one outside its object, is not
+// known to differ from anything. The distance between two labels is not 0,
+// since gcc takes distinct labels for distinct addresses.
+func (st *symTable) apart(a, c constVal) bool {
+	if a.weak {
+		return false
+	}
+	off := a.ival - c.ival
+	if a.minus != "" {
+		return off == 0
+	}
+	return off == 0 || off > 0 && off <= st.extent(a)
+}
+
+// addrWithInt returns what gcc folds "x op c" to (or "c op x" if !addrLeft),
+// where x is an address held in an integer and c an integer: x where the
+// operation leaves its operand as it is, a number where c alone decides.
+func addrWithInt(op string, x constVal, c int64, addrLeft bool) (constVal, bool) {
+	switch {
+	case op == "*" && c == 1, op == "|" && c == 0, op == "^" && c == 0, op == "&" && c == -1:
+		return x, true
+	case addrLeft && (op == "/" && c == 1 || op == "<<" && c == 0 || op == ">>" && c == 0):
+		return x, true
+	case op == "*" && c == 0, op == "&" && c == 0:
+		return intConst(0)
+	case op == "|" && c == -1:
+		return intConst(-1)
+	case addrLeft && op == "%" && c == 1:
+		return intConst(0)
+	case !addrLeft && c == 0 && (op == "/" || op == "%" || op == "<<" || op == ">>"):
+		return intConst(0)
 	}
 	return constVal{}, false
 }
@@ -378,8 +460,13 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 			return boolConst(n.Op == "!=") // distinct labels, which gcc takes for distinct addresses
 		case l.sym != "" && r.sym != "" && l.sym != r.sym && (n.Op == "==" || n.Op == "!="):
 			return boolConst(n.Op == "!=") // distinct objects
-		case l.isAddr() != r.isAddr() && l.ival == 0 && r.ival == 0 && (n.Op == "==" || n.Op == "!=") && !l.weak && !r.weak:
+		case l.isAddr() && !r.isAddr() && (n.Op == "==" || n.Op == "!=") && st.apart(l, r),
+			r.isAddr() && !l.isAddr() && (n.Op == "==" || n.Op == "!=") && st.apart(r, l):
 			return boolConst(n.Op == "!=") // an object and a null pointer
+		case l.isAddr() && !r.isAddr() && ls == 0 && rs == 0:
+			return addrWithInt(n.Op, l, r.ival, true)
+		case r.isAddr() && !l.isAddr() && ls == 0 && rs == 0:
+			return addrWithInt(n.Op, r, l.ival, false)
 		case !l.sameObject(r):
 			return none, false
 		case n.Op == "-" || isComparison(n.Op):
