@@ -264,6 +264,7 @@ type IRGlobal struct {
 	IsWeak      bool   // true for __attribute__((weak)) globals
 	IsThread    bool   // thread-local: storage is a template in .tdata or .tbss
 	SectionName string // non-empty for __attribute__((section("name")))
+	ReadOnly    bool   // const-qualified: in a section that is not writable (rodata.go)
 	Align       int    // required alignment in bytes
 	Type        TypeKind // declared type: gives the width of loads and stores of a scalar
 	Size        int      // size in bytes

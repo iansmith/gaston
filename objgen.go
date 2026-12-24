@@ -6,7 +6,7 @@
 //
 //	[0] NULL
 //	[1] .text      — machine code (default functions)
-//	[2] .rodata    — NUL-terminated string literals (default)
+//	[2] .rodata    — string literals and const objects (rodata.go)
 //	[3] .data      — initialized global scalars (default)
 //	[4] .bss       — uninitialized globals (SHT_NOBITS, default)
 //	[5] .symtab    — symbol table
@@ -20,7 +20,8 @@
 //	Each unique custom exec section gets two indices: the section itself,
 //	then its .rela.<name> companion.
 //	Each unique custom data/rodata section gets one index, and a second one
-//	for its .rela.<name> companion if its data holds addresses.
+//	for its .rela.<name> companion if its data holds addresses. After them
+//	comes .rela.rodata, if a const object holds an address.
 //
 // Symbol naming:
 //
@@ -172,6 +173,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	type globalSlot struct {
 		gbl       IRGlobal
 		inData    bool   // initialized scalar → .data; else → .bss
+		inRodata  bool   // const → .rodata, at dataOff there (rodata.go)
 		isCommon  bool   // true for non-static uninitialized globals (SHN_COMMON; linker merges)
 		dataOff   uint64 // byte offset within .data
 		bssOff    uint64 // byte offset within .bss
@@ -183,6 +185,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	// customSecData: section name → accumulated bytes for that custom section
 	customSecData := make(map[string][]byte)
 	customSecAlign := make(map[string]uint64)
+	customSecReadOnly := make(map[string]bool) // every object in it is const
 
 	// dataReloc is an address stored in initialized data.
 	type dataReloc struct {
@@ -200,6 +203,24 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			dataRelocs = append(dataRelocs, dataReloc{section, off + uint64(rel.ByteOff), rel.Label, rel.Addend, rel.Code, rel.Minus, rel.Size})
 		}
 	}
+
+	// ── .rodata layout ────────────────────────────────────────────────────
+	// The string literals, then the const objects.
+	type rodataEntry struct {
+		label  string
+		bytes  []byte
+		offset uint64
+	}
+	var rodataList []rodataEntry
+	var rodataTotal uint64
+	for _, sl := range irp.StrLits {
+		b := append([]byte(sl.Content), 0)
+		align, _ := scalarSize(sl.Elem)
+		rodataTotal = uint64(alignUp(int(rodataTotal), align))
+		rodataList = append(rodataList, rodataEntry{sl.Label, b, rodataTotal})
+		rodataTotal += uint64(len(b))
+	}
+	rodataAlign := 8
 
 	secAlign := 8 // of the data sections: enough for every object in them
 	place := func(total *uint64, gbl IRGlobal) uint64 {
@@ -223,11 +244,22 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			}
 		}
 		sl := globalSlot{gbl: gbl}
+		common := fcommon && gbl.SectionName == "" && len(gbl.InitData) == 0 && !gbl.IsStatic && !gbl.IsWeak && !aliased[gbl.Name]
 		switch {
+		case gbl.SectionName == stdRodata, gbl.SectionName == "" && gbl.ReadOnly && !common:
+			// Initialized or not: no object here is in .bss.
+			sl.inRodata = true
+			rodataAlign = max(rodataAlign, gbl.Align)
+			sl.dataOff = uint64(alignUp(int(rodataTotal), gbl.Align))
+			rodataTotal = sl.dataOff + uint64(gbl.Size)
+			addDataRelocs(stdRodata, sl.dataOff, gbl.InitRelocs)
 		case gbl.SectionName != "":
 			// Custom-section global — all go into their named section as data.
 			secName := gbl.SectionName
 			customSecAlign[secName] = max(customSecAlign[secName], uint64(gbl.Align))
+			if _, seen := customSecData[secName]; !seen || !gbl.ReadOnly {
+				customSecReadOnly[secName] = gbl.ReadOnly
+			}
 			data := customSecData[secName]
 			sl.customOff = uint64(alignUp(len(data), gbl.Align))
 			data = append(data, make([]byte, int(sl.customOff)+gbl.Size-len(data))...)
@@ -240,7 +272,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		case len(gbl.InitData) > 0:
 			sl.inData = true
 			sl.dataOff = place(&dataTotal, gbl)
-		case fcommon && !gbl.IsStatic && !gbl.IsWeak && !aliased[gbl.Name]:
+		case common:
 			// Non-static uninitialized global → SHN_COMMON (tentative definition).
 			// The linker merges all COMMON symbols with the same name across TUs,
 			// which is the correct C semantic for file-scope declarations without
@@ -267,24 +299,14 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		}
 	}
 
-	// ── .rodata layout ────────────────────────────────────────────────────
-	type rodataEntry struct {
-		label  string
-		bytes  []byte
-		offset uint64
-	}
-	var rodataList []rodataEntry
-	var rodataTotal uint64
-	for _, sl := range irp.StrLits {
-		b := append([]byte(sl.Content), 0)
-		align, _ := scalarSize(sl.Elem)
-		rodataTotal = uint64(alignUp(int(rodataTotal), align))
-		rodataList = append(rodataList, rodataEntry{sl.Label, b, rodataTotal})
-		rodataTotal += uint64(len(b))
-	}
 	rodataBytes := make([]byte, rodataTotal)
 	for _, re := range rodataList {
 		copy(rodataBytes[re.offset:], re.bytes)
+	}
+	for _, sl := range slots {
+		if sl.inRodata {
+			copy(rodataBytes[sl.dataOff:], sl.gbl.InitData)
+		}
 	}
 
 	// ── set of locally-defined function names (per section) ──────────────────
@@ -465,6 +487,13 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		customDataList = append(customDataList, cds)
 	}
 
+	// .rela.rodata, if a const object holds an address.
+	var rodataRelaIdx uint16
+	if hasRelocs[stdRodata] {
+		rodataRelaIdx = nextSecIdx
+		nextSecIdx++
+	}
+
 	// The last section is .note.GNU-stack: without it GNU ld may give a
 	// program that has this object a stack it can execute.
 	totalSections := int(nextSecIdx) + 1
@@ -578,6 +607,17 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		})
 	}
 
+	// slotSection is where a variable of the standard sections lies.
+	slotSection := func(sl globalSlot) (shndx uint16, value uint64) {
+		switch {
+		case sl.inRodata:
+			return objSecRodata, sl.dataOff
+		case sl.inData:
+			return objSecData, sl.dataOff
+		}
+		return objSecBss, sl.bssOff
+	}
+
 	// Pass 1b: static variables as STB_LOCAL.
 	globalSymIdx := make(map[string]int) // C-minus name → symtab index
 	for _, sl := range slots {
@@ -587,24 +627,14 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		idx := len(syms)
 		globalSymIdx[sl.gbl.Name] = idx
 		nameIdx := strtab.add(sl.gbl.Name)
-		sz := uint64(sl.gbl.Size)
-		if sl.inData {
-			syms = append(syms, symRec{
-				nameIdx: nameIdx,
-				info:    (0 << 4) | 1, // STB_LOCAL | STT_OBJECT
-				shndx:   objSecData,
-				value:   sl.dataOff,
-				size:    sz,
-			})
-		} else {
-			syms = append(syms, symRec{
-				nameIdx: nameIdx,
-				info:    (0 << 4) | 1, // STB_LOCAL | STT_OBJECT
-				shndx:   objSecBss,
-				value:   sl.bssOff,
-				size:    sz,
-			})
-		}
+		shndx, value := slotSection(sl)
+		syms = append(syms, symRec{
+			nameIdx: nameIdx,
+			info:    (0 << 4) | 1, // STB_LOCAL | STT_OBJECT
+			shndx:   shndx,
+			value:   value,
+			size:    uint64(sl.gbl.Size),
+		})
 	}
 
 	// Symbols of custom-section functions and variables: the static ones here,
@@ -719,20 +749,13 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 				value:   alignment,
 				size:    sz,
 			})
-		} else if sl.inData {
-			syms = append(syms, symRec{
-				nameIdx: nameIdx,
-				info:    (gblBinding << 4) | 1, // STB_{GLOBAL,WEAK} | STT_OBJECT
-				shndx:   objSecData,
-				value:   sl.dataOff,
-				size:    sz,
-			})
 		} else {
+			shndx, value := slotSection(sl)
 			syms = append(syms, symRec{
 				nameIdx: nameIdx,
 				info:    (gblBinding << 4) | 1, // STB_{GLOBAL,WEAK} | STT_OBJECT
-				shndx:   objSecBss,
-				value:   sl.bssOff,
+				shndx:   shndx,
+				value:   value,
 				size:    sz,
 			})
 		}
@@ -1113,7 +1136,11 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 					return fmt.Errorf("genObjectFile: no code for label %q", from)
 				}
 				data := dataBytes
-				if dr.section != "" {
+				switch dr.section {
+				case "":
+				case stdRodata:
+					data = rodataBytes
+				default:
 					data = customDataByName[dr.section].data
 				}
 				distance := (int64(word)-int64(other))*4 + dr.addend
@@ -1151,6 +1178,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		return bs
 	}
 	relaDataBytes := serialiseRelas(relaRecs[""])
+	relaRodataBytes := serialiseRelas(relaRecs[stdRodata])
 	for _, cds := range customDataList {
 		cds.rela = serialiseRelas(relaRecs[cds.name])
 	}
@@ -1213,9 +1241,12 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	//   custom exec section data (in order)
 	//   custom rela data (in order, paired with exec sections)
 	//   custom data section data (in order, each followed by its rela data)
+	//   .rela.rodata data
 	//   .shstrtab data
 	//   Section header table (totalSections × 64 bytes)
 
+	relaRodataName := uint32(len(dynShstrtab))
+	dynShstrtab = append(dynShstrtab, ".rela"+stdRodata+"\x00"...)
 	noteName := uint32(len(dynShstrtab))
 	dynShstrtab = append(dynShstrtab, ".note.GNU-stack\x00"...)
 
@@ -1267,6 +1298,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		}
 		off += uint64(len(cds.data) + len(cds.rela))
 	}
+
+	relaRodataOff := off
+	off += uint64(len(relaRodataBytes))
 
 	shstrtabOff := off
 	off += uint64(len(dynShstrtab))
@@ -1342,6 +1376,8 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		writeBytes(cds.rela)
 	}
 
+	writeBytes(relaRodataBytes)
+
 	// shstrtab.
 	writeBytes(dynShstrtab)
 
@@ -1375,7 +1411,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		0, textOff, uint64(len(textBytes)), 0, 0, sectionAlign(defaultFuncs), 0))
 	write(mkShdr(shstrRodata, uint32(elf.SHT_PROGBITS),
 		uint64(elf.SHF_ALLOC),
-		0, rodataOff, rodataTotal, 0, 0, 8, 0))
+		0, rodataOff, rodataTotal, 0, 0, uint64(rodataAlign), 0))
 	write(mkShdr(shstrData, uint32(elf.SHT_PROGBITS),
 		uint64(elf.SHF_ALLOC|elf.SHF_WRITE),
 		0, dataOff, dataTotal, 0, 0, uint64(secAlign), 0))
@@ -1413,16 +1449,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	// Custom data section headers.
 	for i, cds := range customDataList {
 		secNameOff := customShstrOff[cds.name]
-		// Determine flags: if the section name starts with ".rodata", it's read-only alloc.
-		var flags uint64
-		if len(cds.name) >= 7 && cds.name[:7] == ".rodata" {
-			flags = uint64(elf.SHF_ALLOC)
-		} else {
-			flags = uint64(elf.SHF_ALLOC | elf.SHF_WRITE)
-		}
-		if cds.name == ".tdata" || cds.name == ".tbss" {
-			flags |= uint64(elf.SHF_TLS)
-		}
+		flags := dataSectionFlags(cds.name, customSecReadOnly[cds.name])
 		write(mkShdr(secNameOff, uint32(dataSectionType(cds.name)),
 			flags, 0, customDataOffsets[i], uint64(len(cds.data)), 0, 0, customSecAlign[cds.name], 0))
 		if cds.relaIdx != 0 {
@@ -1430,6 +1457,12 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 				0, 0, customDataOffsets[i]+uint64(len(cds.data)), uint64(len(cds.rela)),
 				uint32(objSecSymtab), uint32(cds.secIdx), 8, 24))
 		}
+	}
+
+	if rodataRelaIdx != 0 {
+		write(mkShdr(relaRodataName, uint32(elf.SHT_RELA),
+			0, 0, relaRodataOff, uint64(len(relaRodataBytes)),
+			uint32(objSecSymtab), uint32(objSecRodata), 8, 24))
 	}
 
 	write(mkShdr(noteName, uint32(elf.SHT_PROGBITS), 0, 0, shstrtabOff, 0, 0, 0, 1, 0))
