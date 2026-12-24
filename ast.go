@@ -379,6 +379,7 @@ type StructField struct {
 	IsFlexArray  bool     // true for flexible array members (last field, no size)
 	Dim2         int      // non-zero for 2D array fields: size of second (inner) dimension
 	Align        int      // explicit _Alignas(N) on the member (0 = natural alignment)
+	IsPacked     bool     // packed, or a member of a packed struct: not aligned as its type is
 }
 
 // StructDef describes one named struct or union type and its fields.
