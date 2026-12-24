@@ -276,7 +276,7 @@ type_keyword
 type_attribute
 	: ATTR_PACKED         { $$ = declAttrs{packed: true} }
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
-	| ATTR_MODE           { $$ = declAttrs{mode: $1} }
+	| ATTR_MODE           { $$ = modeAttr($1) }
 	;
 
 type_attributes

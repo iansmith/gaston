@@ -1649,7 +1649,7 @@ yydefault:
 		yyDollar = yyS[yypt-1 : yypt+1]
 //line grammar.y:279
 		{
-			yyVAL.attrs = declAttrs{mode: yyDollar[1].ival}
+			yyVAL.attrs = modeAttr(yyDollar[1].ival)
 		}
 	case 74:
 		yyDollar = yyS[yypt-2 : yypt+1]

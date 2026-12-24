@@ -390,19 +390,16 @@ func TestBitFieldAddressUnaligned(t *testing.T) {
 }
 
 // TestModeAttributeLimits: gcc 13 accepts each of these. A mode that gaston
-// has no type for, the mode of an enumerated type's own definition (gcc gives
-// the enum that width), a bit-field wider than the mode's type, __auto_type in
+// has no type for, a bit-field wider than the mode's type, __auto_type in
 // a mode, and an argument that is not a name (gcc warns and ignores the
-// attribute) are errors here rather than a type of another width.
+// attribute) are errors here rather than a type of another width. (The mode
+// of an enumerated type's own definition: TestEnumMode.)
 func TestModeAttributeLimits(t *testing.T) {
 	for _, tt := range []struct{ src, want string }{
 		{"float x __attribute__((mode(HF)));", "machine mode 'HF' is not supported"},
 		{"_Complex float x __attribute__((mode(HC)));", "machine mode 'HC' is not supported"},
 		{"float x __attribute__((mode(SD)));", "machine mode 'SD' is not supported"},
 		{"int x __attribute__((mode(V4SI)));", "machine mode 'V4SI' is not supported: gaston has no vector types"},
-		{"enum e { A } __attribute__((mode(QI)));", "attribute 'mode' on the definition of an enumerated type is not supported"},
-		{"enum __attribute__((mode(QI))) e { A };", "attribute 'mode' on the definition of an enumerated type is not supported"},
-		{"enum e { A } __attribute__((mode(QI))) x;", "attribute 'mode' on the definition of an enumerated type is not supported"},
 		{"struct s { int __attribute__((mode(QI))) m : 20; };", "width of bit-field 'm' exceeds its type"},
 		{"struct s { int m : 9 __attribute__((mode(QI))); };", "width of bit-field 'm' exceeds its type"},
 		{"struct s { int __attribute__((mode(TI))) m : 20; };", "member 'm' of 's': bit-field has a non-integer type"},

@@ -512,6 +512,167 @@ func TestPackedEnum(t *testing.T) {
 	}
 }
 
+// TestEnumMode: the attribute "mode" where it is that of an enumerated type,
+// after "enum" or after the list of the constants, gives the type itself the
+// integer type of the mode, as gcc does: unsigned unless a constant is
+// negative. The constants keep their types. The last mode counts, and it
+// counts more than "packed". On a tag that is only referred to gcc ignores
+// it and says nothing. With GASTON_CHECK_GCC gcc is asked to compile the same
+// text and must agree.
+func TestEnumMode(t *testing.T) {
+	is := func(typ string, size int, signed bool) string {
+		sign := ">"
+		if signed {
+			sign = "<"
+		}
+		return fmt.Sprintf(" _Static_assert(sizeof(%[1]s) == %[2]d && _Alignof(%[1]s) == %[2]d && (%[1]s)-1 %[3]s 0, \"\");", typ, size, sign)
+	}
+	accepted := []string{
+		"enum e { A } __attribute__((mode(QI)));" + is("enum e", 1, false),
+		"enum e { A } __attribute__((mode(HI)));" + is("enum e", 2, false),
+		"enum e { A } __attribute__((mode(SI)));" + is("enum e", 4, false),
+		"enum e { A } __attribute__((mode(DI)));" + is("enum e", 8, false),
+		"enum e { A } __attribute__((mode(TI)));" + is("enum e", 16, false),
+		"enum e { A = -1 } __attribute__((mode(TI)));" + is("enum e", 16, true),
+		"enum e { A } __attribute__((mode(byte)));" + is("enum e", 1, false),
+		"enum e { A } __attribute__((mode(word)));" + is("enum e", 8, false),
+		"enum e { A } __attribute__((mode(pointer)));" + is("enum e", 8, false),
+		"enum e { A } __attribute__((mode(libgcc_cmp_return)));" + is("enum e", 4, false),
+		"enum e { A } __attribute__((__mode__(__QI__)));" + is("enum e", 1, false),
+		"enum e { A = -1 } __attribute__((mode(QI)));" + is("enum e", 1, true),
+		"enum e { A = -1 } __attribute__((mode(DI)));" + is("enum e", 8, true),
+		// what fits
+		"enum e { A = 255 } __attribute__((mode(QI)));" + is("enum e", 1, false),
+		"enum e { A = -128, B = 127 } __attribute__((mode(QI)));" + is("enum e", 1, true),
+		"enum e { A = 65535 } __attribute__((mode(HI)));" + is("enum e", 2, false),
+		"enum e { A = -32768 } __attribute__((mode(HI)));" + is("enum e", 2, true),
+		"enum e { A = 0xffffffff } __attribute__((mode(SI)));" + is("enum e", 4, false),
+		"enum e { A = 0x100000000 } __attribute__((mode(DI)));" + is("enum e", 8, false),
+		// before the tag, without a tag, and where a type can be defined
+		"enum __attribute__((mode(HI))) e { A };" + is("enum e", 2, false),
+		"enum __attribute__((mode(QI))) { A, B } v;" + is("__typeof__(v)", 1, false),
+		"typedef enum { A, B } __attribute__((__mode__(__QI__))) T; T v;" + is("T", 1, false),
+		"enum e { A } __attribute__((mode(QI))) v, w; _Static_assert(sizeof v == 1 && sizeof w == 1, \"\");" + is("enum e", 1, false),
+		"enum e { A } __attribute__((mode(QI))) *p; _Static_assert(sizeof *p == 1, \"\");" + is("enum e", 1, false),
+		"enum e { A } __attribute__((mode(QI))) f(void); _Static_assert(sizeof f() == 1, \"\");",
+		"struct s { enum e { A } __attribute__((mode(QI))) m; }; _Static_assert(sizeof(struct s) == 1, \"\");" + is("enum e", 1, false),
+		"struct s { enum __attribute__((mode(HI))) { A, B } v; char c; }; _Static_assert(sizeof(struct s) == 4, \"\");",
+		"void f(enum e { A } __attribute__((mode(QI))) p) { _Static_assert(sizeof p == 1, \"\"); }",
+		"void f(void) { enum e { A } __attribute__((mode(QI))) v; _Static_assert(sizeof v == 1 && sizeof(enum e) == 1, \"\"); }",
+		"int x = sizeof(enum { A } __attribute__((mode(QI)))); _Static_assert(sizeof(enum { B } __attribute__((mode(HI)))) == 2, \"\");",
+		// The enum was referred to before: its qualified versions are complete too.
+		"enum e; const enum e *p; enum e { A } __attribute__((mode(QI))); _Static_assert(sizeof *p == 1, \"\");",
+		// The last mode counts, with other attributes between, and "packed" does not.
+		"enum e { A } __attribute__((mode(HI))) __attribute__((mode(QI)));" + is("enum e", 1, false),
+		"enum e { A } __attribute__((mode(HI), mode(QI)));" + is("enum e", 1, false),
+		"enum __attribute__((mode(HI))) e { A } __attribute__((mode(QI)));" + is("enum e", 1, false),
+		"enum e { A = 300 } __attribute__((mode(QI), mode(HI)));" + is("enum e", 2, false),
+		"enum __attribute__((mode(QI))) e { A = 300 } __attribute__((mode(HI)));" + is("enum e", 2, false),
+		"enum e { A } __attribute__((mode(HI), packed));" + is("enum e", 2, false),
+		"enum e { A } __attribute__((packed, mode(SI)));" + is("enum e", 4, false),
+		"enum e { A } __attribute__((packed)) __attribute__((mode(HI)));" + is("enum e", 2, false),
+		"enum __attribute__((packed)) __attribute__((mode(HI))) e { A };" + is("enum e", 2, false),
+		"enum __attribute__((mode(HI))) e { A } __attribute__((packed));" + is("enum e", 2, false),
+		"enum __attribute__((packed)) e { A } __attribute__((mode(HI)));" + is("enum e", 2, false),
+		"enum e { A } __attribute__((unused)) __attribute__((mode(QI)));" + is("enum e", 1, false),
+		"enum e { A } __attribute__((mode(QI))) __attribute__((unused)) __attribute__((packed));" + is("enum e", 1, false),
+		// The constants are int, or what the value needs.
+		"enum e { A } __attribute__((mode(QI))); _Static_assert(sizeof(A) == 4 && sizeof(+(enum e)A) == 4, \"\");",
+		"enum e { A } __attribute__((mode(DI))); _Static_assert(sizeof(A) == 4, \"\");",
+		"enum e { A = 0x100000000 } __attribute__((mode(DI))); _Static_assert(sizeof(A) == 8, \"\");",
+		// A member, bit-fields as wide as the type, and the types it is compatible with.
+		"enum e { A } __attribute__((mode(HI))); struct s { char c; enum e v; char d; }; _Static_assert(sizeof(struct s) == 6, \"\");",
+		"enum e { A, B } __attribute__((mode(QI))); struct s { enum e a : 1; enum e b : 7; enum e c : 8; }; _Static_assert(sizeof(struct s) == 2, \"\");",
+		"enum e { A } __attribute__((mode(QI))) v; unsigned char *p = &v; _Static_assert(_Generic(v, unsigned char: 1, default: 0), \"\");",
+		"enum e { A = -1 } __attribute__((mode(QI))) v; signed char *p = &v; _Static_assert(_Generic(v, signed char: 1, default: 0), \"\");",
+		"enum e { A } __attribute__((mode(HI))) v; unsigned short *p = &v;",
+		"enum e { A } __attribute__((mode(word))) v; unsigned long *p = &v; _Static_assert(_Generic(v, unsigned long: 1, default: 0), \"\");",
+		"enum e { A = -1 } __attribute__((mode(DI))) v; long *p = &v; _Static_assert(_Generic(v, long: 1, default: 0), \"\");",
+		"enum e { A } __attribute__((mode(QI))); enum e f(void); unsigned char f(void) { return 0; }",
+		"enum e { A } __attribute__((mode(DI))); enum e f(void); unsigned long f(void) { return 0; }",
+		// The mode of what is declared is another matter: the enum keeps its type.
+		"enum e { A } v __attribute__((mode(QI))); _Static_assert(sizeof v == 1, \"\");" + is("enum e", 4, false),
+		"enum e { A }; enum e __attribute__((mode(QI))) v; _Static_assert(sizeof v == 1, \"\");" + is("enum e", 4, false),
+		"__attribute__((mode(QI))) enum e { A } v; _Static_assert(sizeof v == 1, \"\");" + is("enum e", 4, false),
+		"enum e { A } const __attribute__((mode(QI))) v; _Static_assert(sizeof v == 1, \"\");" + is("enum e", 4, false),
+		"typedef enum e { A } T __attribute__((mode(QI)));" + is("T", 1, false) + is("enum e", 4, false),
+		"enum e { A } __attribute__((mode(QI))); enum e v __attribute__((mode(HI))); _Static_assert(sizeof v == 2, \"\");" + is("enum e", 1, false),
+		"enum e { A } __attribute__((mode(QI))) v __attribute__((mode(HI))); _Static_assert(sizeof v == 2, \"\");" + is("enum e", 1, false),
+		// On a tag that is referred to it changes nothing, whatever the mode.
+		"enum e { A }; enum __attribute__((mode(QI))) e v; _Static_assert(sizeof v == 4, \"\");" + is("enum e", 4, false),
+		"enum __attribute__((mode(QI))) e; enum e { A };" + is("enum e", 4, false),
+		"enum e { A }; enum __attribute__((mode(SF))) e v; _Static_assert(sizeof v == 4, \"\");",
+	}
+	for _, src := range accepted {
+		if err, warnings := compileWarnings(t, src+"\n"); err != "" || warnings != "" {
+			t.Errorf("%s\n\tgot error %q, warnings %q", src, err, warnings)
+		}
+	}
+	// gcc refuses each of these too; where the texts differ, gcc's is the comment.
+	refused := []struct{ src, want string }{
+		{"enum e { A = 256 } __attribute__((mode(QI)));", "specified mode too small for enumerated values"},
+		{"enum e { A = -129 } __attribute__((mode(QI)));", "specified mode too small for enumerated values"},
+		{"enum e { A = -1, B = 128 } __attribute__((mode(QI)));", "specified mode too small for enumerated values"},
+		{"enum e { A = -1, B = 255 } __attribute__((mode(QI)));", "specified mode too small for enumerated values"},
+		{"enum e { A = 65536 } __attribute__((mode(HI)));", "specified mode too small for enumerated values"},
+		{"enum e { A = 0x100000000 } __attribute__((mode(SI)));", "specified mode too small for enumerated values"},
+		{"enum e { A = -1, B = 0x80000000 } __attribute__((mode(SI)));", "specified mode too small for enumerated values"},
+		{"enum __attribute__((mode(QI))) e { A = 300 };", "specified mode too small for enumerated values"},
+		{"enum e { A = 300 } __attribute__((mode(HI), mode(QI)));", "specified mode too small for enumerated values"},
+		{"enum e { A } __attribute__((mode(SF)));", "cannot use mode 'SF' for enumerated types"},
+		{"enum e { A } __attribute__((mode(DF)));", "cannot use mode 'DF' for enumerated types"},
+		{"enum e { A } __attribute__((mode(TF)));", "cannot use mode 'TF' for enumerated types"},
+		{"enum e { A } __attribute__((mode(CSI)));", "cannot use mode 'CSI' for enumerated types"},
+		{"enum e { A } __attribute__((mode(DC)));", "cannot use mode 'DC' for enumerated types"},
+		{"enum e { A } __attribute__((mode(SF), mode(QI)));", "cannot use mode 'SF' for enumerated types"},
+		{"enum e { A } __attribute__((mode(QI), mode(SF)));", "cannot use mode 'SF' for enumerated types"},
+		{"enum __attribute__((mode(SF))) e { A } __attribute__((mode(HI)));", "cannot use mode 'SF' for enumerated types"},
+		{"enum e { A } __attribute__((mode(XX)));", "unknown machine mode 'XX'"},
+		{"enum e { A } __attribute__((mode(BI)));", "unable to emulate 'BI'"},
+		{"enum e { A } __attribute__((mode(HF)));", "machine mode 'HF' is not supported"}, // cannot use mode 'HF' for enumerated types
+		{"enum e { A } __attribute__((mode));", "wrong number of arguments specified for 'mode' attribute"},
+		{"enum e { A } __attribute__((mode(QI, HI)));", "wrong number of arguments specified for 'mode' attribute"},
+		{"enum e { A } __attribute__((mode(QI))); struct s { enum e v : 9; };", "width of bit-field 'v' exceeds its type"},
+		{"enum e { A } __attribute__((mode(QI))); enum e { B };", "redefinition of 'enum e'"},
+		{"enum e { A } __attribute__((mode(DI))); enum e f(void); unsigned long long f(void) { return 0; }", "conflicting types for 'f'"},
+		{"enum e { A } __attribute__((mode(QI))); enum e f(void); unsigned f(void) { return 0; }", "conflicting types for 'f'"},
+		{"enum e { A } __attribute__((mode(QI))); _Static_assert(sizeof(enum e) == 4, \"four\");", "four"},
+		{"enum e { A } const __attribute__((mode(QI))) v; _Static_assert(sizeof(enum e) == 1, \"one\");", "one"},
+		{"enum e { A }; enum __attribute__((mode(QI))) e v; _Static_assert(sizeof v == 1, \"one\");", "one"},
+	}
+	for _, tt := range refused {
+		if err, _ := compileWarnings(t, tt.src+"\n"); !strings.Contains(err, tt.want) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	files := make(map[string]string)
+	for i, src := range accepted {
+		files[fmt.Sprintf("a%d.c", i)] = src + "\n"
+	}
+	for i, tt := range refused {
+		files[fmt.Sprintf("r%d.c", i)] = tt.src + "\n"
+	}
+	dir := tree(t, files)
+	for i, src := range accepted {
+		// gcc warns of an enum that is declared in a parameter list; gaston does not.
+		r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("a%d.c", i))
+		if r.status != 0 || r.stderr != "" && !strings.Contains(r.stderr, "declared inside parameter list") {
+			t.Errorf("gcc: %s\n%s", src, r.stderr)
+		}
+	}
+	for i, tt := range refused {
+		if r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("r%d.c", i)); r.status == 0 {
+			t.Errorf("gcc accepts: %s\n%s", tt.src, r.stderr)
+		} else if !strings.Contains(tt.want, "is not supported") && !strings.Contains(tt.want, "redefinition") &&
+			!strings.Contains(tt.want, "width of bit-field") && !strings.Contains(r.stderr, tt.want) {
+			t.Errorf("gcc: %s\n\twant %q\n%s", tt.src, tt.want, r.stderr)
+		}
+	}
+}
+
 // TestIgnoredAttributeOptions: the warning of an ignored attribute is gcc's
 // -Wattributes, and the one of an ignored asm label has no name: -w and
 // -Werror are all that change it. With GASTON_CHECK_GCC gcc must agree on
