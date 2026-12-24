@@ -1133,6 +1133,12 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 			}
 			v, isConst = v.convert(l.Expr.Type, to)
 			isConst = isConst && v.minus == ""
+			if isConst && (v.isAddr() || v.code != "") && (l.Bits.BitWidth != 64 || l.Bits.BitOffset != 0) {
+				// The linker fills in 64 bits at a byte: no less, nowhere else.
+				st.errorAt(l.Expr, errs, "global '%s': initializer element is not computable at load time: "+
+					"an address in the bit-field '%s'", name, l.Bits.Name)
+				return false
+			}
 		}
 		if e := st.lookup(v.sym); v.lit == nil && v.sym != "" && e != nil && e.isThread {
 			st.errorAt(l.Expr, errs, "global '%s': the address of thread-local '%s' is not a constant", name, v.sym)
