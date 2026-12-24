@@ -322,6 +322,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if v, ok := st.evalStringBuiltin(n); ok {
 			return v, true
 		}
+		if v, ok := st.evalMathBuiltin(n); ok {
+			return v, true
+		}
 		if _, ok := quietCompares[n.Name]; ok && len(n.Children) == 2 {
 			x, xok := st.evalConst(n.Children[0])
 			y, yok := st.evalConst(n.Children[1])
