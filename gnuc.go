@@ -49,6 +49,7 @@ const (
 	binaryConstant                      // 0b101, see binconst.go
 	imaginaryConstant                   // 1.0i
 	omittedName                         // int f(int) { return 0; }
+	stdAttributes                       // [[a]]: stdattr.go
 	nGnuSyntax
 )
 
@@ -105,6 +106,7 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	binaryConstant:     {says: "binary constants are a C2X feature or GCC extension", until: c2x, cpp: true, token: true},
 	imaginaryConstant:  {says: "imaginary constants are a GCC extension", cpp: true, token: true},
 	omittedName:        {says: "ISO C does not support omitting parameter names in function definitions before C2X", until: c2x},
+	stdAttributes:      {says: "ISO C does not support '[[]]' attributes before C2X", until: c2x},
 }
 
 // gnuWords are the words that are a form by themselves.

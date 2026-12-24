@@ -18,6 +18,7 @@ package main
 	spec   specifier
 	sspec  *structSpec
 	attrs  declAttrs
+	ehead  enumHead
 	dspec  *DeclSpec
 	deriv  derivation
 	derivs []derivation
@@ -42,6 +43,7 @@ package main
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
 %token ATTR_PACKED
 %token <ival> ATTR_ALIGNED ATTR_MODE
+%token <ival> STD_ATTR
 %token ALIGNAS
 %token CONST_ARG
 %token ATOMIC_SPEC
@@ -72,17 +74,18 @@ package main
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
 %type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc
 %type <node>  init_entry assign_expr initializer designator
-%type <node>  statement substatement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement label return_stmt break_stmt continue_stmt goto_stmt
+%type <node>  statement substatement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement other_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
 %type <node>  expression comma_expr primary_expr unary_expr cast_expr term additive_expression shift_expression
 %type <node>  relational_expression equality_expression bitand_expression bitxor_expression bitor_expression
 %type <node>  logical_and_expression logical_or_expression ternary_expression
 %type <tname> type_name
 %type <sval>  assignop member_name
+%type <ehead> enum_head
 %type <spec>   specifier
-%type <sspec>  struct_specifier enum_specifier enum_head
-%type <attrs>  type_attribute type_attributes
-%type <dspec>  specifier_list declaration_specifiers old_declarator_list
+%type <sspec>  struct_specifier enum_specifier
+%type <attrs>  type_attribute type_attributes tag_attributes
+%type <dspec>  specifier_list declaration_specifiers type_specifiers old_declarator_list
 %type <deriv>  array_suffix
 %type <derivs> pointer
 %type <declr>  declarator direct_declarator init_declarator member_declarator abstract_declarator direct_abstract_declarator
@@ -135,9 +138,9 @@ external_declaration
 
 function_head
 	: declaration_specifiers declarator type_attributes %prec BELOW_ATTR
-		{ $2.attrs = $3; $$ = yylex.(*lexer).oldFunctionHead($1, $2) }
+		{ $2.attrs.add($3); $$ = yylex.(*lexer).oldFunctionHead($1, $2) }
 	| declarator type_attributes %prec BELOW_ATTR
-		{ $1.attrs = $2; $$ = yylex.(*lexer).oldFunctionHead(yylex.(*lexer).noSpecifiers($1, true), $1) }
+		{ $1.attrs.add($2); $$ = yylex.(*lexer).oldFunctionHead(yylex.(*lexer).noSpecifiers($1, true), $1) }
 	;
 
 /* Without declaration specifiers, which only file scope allows: an int. */
@@ -157,7 +160,7 @@ old_declarations
 /* Reduced right after the semicolon, before the lexer reads on. */
 old_declaration
 	: old_declarator_list ';'        { yylex.(*lexer).endOldDecl() }
-	| declaration_specifiers ';'     { yylex.(*lexer).oldEmptyDecl(); yylex.(*lexer).endOldDecl() }
+	| type_specifiers ';'            { yylex.(*lexer).oldEmptyDecl(); yylex.(*lexer).endOldDecl() }
 	;
 
 /* Reduced when a declaration of parameters follows. */
@@ -171,10 +174,10 @@ old_end
 	;
 
 old_declarator_list
-	: declaration_specifiers declarator type_attributes
-		{ $2.attrs = $3; $$ = $1; yylex.(*lexer).oldParam($1, $2) }
+	: type_specifiers declarator type_attributes
+		{ $2.attrs.add($3); $$ = $1; yylex.(*lexer).oldParam($1, $2) }
 	| old_declarator_list ',' declarator type_attributes
-		{ $3.attrs = $4; $$ = $1; yylex.(*lexer).oldParam($1, $3) }
+		{ $3.attrs.add($4); $$ = $1; yylex.(*lexer).oldParam($1, $3) }
 	;
 
 /* ── Declarations (C11 6.7) ─────────────────────────────────────────────────
@@ -190,6 +193,7 @@ declaration
 	| declaration_specifiers ';'     { yylex.(*lexer).emptyDecl($1); $$ = nil }
 	| static_assert                  { $$ = nil }
 	| EXTENSION declaration          { $$ = yylex.(*lexer).extended($2) }
+	| STD_ATTR ';'                   { yylex.(*lexer).stdAlone($1); $$ = nil }
 	;
 
 static_assert
@@ -209,10 +213,10 @@ init_declarator_list
 	;
 
 init_declarator
-	: declarator type_attributes                            { $$ = $1; $$.attrs = $2 }
-	| declarator type_attributes '=' initializer            { $$ = $1; $$.attrs = $2; $$.Init = $4 }
-	| declarator asm_label type_attributes                  { $$ = $1; $$.label = $2; $$.attrs = $3 }
-	| declarator asm_label type_attributes '=' initializer  { $$ = $1; $$.label = $2; $$.attrs = $3; $$.Init = $5 }
+	: declarator type_attributes                            { $$ = $1; $$.attrs.add($2) }
+	| declarator type_attributes '=' initializer            { $$ = $1; $$.attrs.add($2); $$.Init = $4 }
+	| declarator asm_label type_attributes                  { $$ = $1; $$.label = $2; $$.attrs.add($3) }
+	| declarator asm_label type_attributes '=' initializer  { $$ = $1; $$.label = $2; $$.attrs.add($3); $$.Init = $5 }
 	;
 
 asm_label
@@ -220,8 +224,22 @@ asm_label
 		{ $$ = &asmLabel{$3, yylex.(*lexer).sawRegister} }
 	;
 
+/* "[[a]]" (STD_ATTR, see stdattr.go) in front of the specifiers is for what is
+   declared, at their end for the type. */
 declaration_specifiers
+	: type_specifiers            { $$ = $1 }
+	| STD_ATTR specifier_list
+		{ $$ = yylex.(*lexer).endSpecifiers(yylex.(*lexer).stdDecl($1, $2)) }
+	| STD_ATTR specifier_list STD_ATTR
+		{ $$ = yylex.(*lexer).stdType(yylex.(*lexer).endSpecifiers(yylex.(*lexer).stdDecl($1, $2)), $3) }
+	;
+
+/* The specifiers of a type name, which has nothing an attribute in front
+   could be for, and of the parameters of an old-style definition. */
+type_specifiers
 	: specifier_list             { $$ = yylex.(*lexer).endSpecifiers($1) }
+	| specifier_list STD_ATTR
+		{ $$ = yylex.(*lexer).stdType(yylex.(*lexer).endSpecifiers($1), $2) }
 	;
 
 /* Any order: which combinations are valid is decided by endSpecifiers. */
@@ -291,12 +309,18 @@ struct_or_union
 
 /* An attribute right after the tag or the closing brace belongs to the type. */
 struct_specifier
-	: struct_or_union type_attributes ID type_attributes %prec BELOW_ATTR
-		{ $$ = &structSpec{typ: structCType($3), attrs: $4} }
-	| struct_or_union type_attributes ID type_attributes '{' member_list '}' type_attributes %prec BELOW_ATTR
-		{ $2.add($4); $2.add($8); $$ = yylex.(*lexer).defineStruct($1 == 1, $3, $2, $6) }
-	| struct_or_union type_attributes '{' member_list '}' type_attributes %prec BELOW_ATTR
+	: struct_or_union tag_attributes ID type_attributes %prec BELOW_ATTR
+		{ $$ = yylex.(*lexer).stdTagOnly(&structSpec{typ: structCType($3), attrs: $4}, $2) }
+	| struct_or_union tag_attributes ID type_attributes '{' member_list '}' type_attributes %prec BELOW_ATTR
+		{ $2.add($4); $2.add($8); $$ = yylex.(*lexer).defineStruct($1 == 1, $3, yylex.(*lexer).stdTagDefined($3, $2), $6) }
+	| struct_or_union tag_attributes '{' member_list '}' type_attributes %prec BELOW_ATTR
 		{ $2.add($6); $$ = yylex.(*lexer).defineStruct($1 == 1, "", $2, $4) }
+	;
+
+/* "struct [[a]] s": the type's, like the attributes that follow. */
+tag_attributes
+	: type_attributes           { $$ = $1 }
+	| STD_ATTR type_attributes  { $$ = yylex.(*lexer).stdTag($1); $$.add($2) }
 	;
 
 member_list
@@ -322,8 +346,8 @@ member_declarator_list
 /* The width is a constant expression: musl's alltypes.h has
    "int :8*(sizeof(T)-sizeof(long))*(A==B);". */
 member_declarator
-	: declarator type_attributes                     { $$ = $1; $$.attrs = $2 }
-	| declarator ':' const_int_expr type_attributes  { w := $3; $$ = $1; $$.width = &w; $$.attrs = $4 }
+	: declarator type_attributes                     { $$ = $1; $$.attrs.add($2) }
+	| declarator ':' const_int_expr type_attributes  { w := $3; $$ = $1; $$.width = &w; $$.attrs.add($4) }
 	| ':' const_int_expr                        { w := $2; $$ = &Declarator{width: &w} }
 	;
 
@@ -331,13 +355,22 @@ member_declarator
    defined; gcc says nothing of it before a tag that is only referred to. */
 enum_specifier
 	: ENUM type_attributes ID      { $$ = yylex.(*lexer).enumRef($3) }
-	| enum_head enum_list '}'      { $$ = yylex.(*lexer).enumSpec($1, $2) }
-	| enum_head enum_list ',' '}'  { $$ = yylex.(*lexer).enumSpec($1, $2) }
+	| ENUM STD_ATTR type_attributes ID
+		{ $$ = yylex.(*lexer).stdTagOnly(yylex.(*lexer).enumRef($4), yylex.(*lexer).stdEnum($2, false)) }
+	| enum_head enum_list '}'      { $$ = yylex.(*lexer).enumSpec($1.spec, $2); $$.attrs.add($1.attrs) }
+	| enum_head enum_list ',' '}'  { $$ = yylex.(*lexer).enumSpec($1.spec, $2); $$.attrs.add($1.attrs) }
 	;
 
+/* "enum [[a]] e {": the type's, like the attributes that follow. */
 enum_head
-	: ENUM type_attributes '{'     { yylex.(*lexer).enumAutoVal = 0; $$ = &structSpec{typ: &CType{}, attrs: $2} }
-	| ENUM type_attributes ID '{'  { yylex.(*lexer).enumAutoVal = 0; $$ = &structSpec{typ: &CType{Enum: $3}, attrs: $2} }
+	: ENUM type_attributes '{'
+		{ yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{spec: &structSpec{typ: &CType{}, attrs: $2}} }
+	| ENUM type_attributes ID '{'
+		{ yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{spec: &structSpec{typ: &CType{Enum: $3}, attrs: $2}} }
+	| ENUM STD_ATTR type_attributes '{'
+		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead("", $3, yylex.(*lexer).stdEnum($2, true)) }
+	| ENUM STD_ATTR type_attributes ID '{'
+		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead($4, $3, yylex.(*lexer).stdEnum($2, true)) }
 	;
 
 declarator
@@ -347,11 +380,16 @@ declarator
 
 direct_declarator
 	: ID                                     { $$ = &Declarator{pos: $<pos>1, Name: $1} }
-	| '(' declarator ')'                     { $$ = $2 }
+	| '(' declarator ')'                     { $$ = $2; $$.grouped = true }
 	| direct_declarator array_suffix         { $$ = $1.derive($2) }
 	| direct_declarator '(' prototype parameters ')'
 		{ $$ = $1.derive(yylex.(*lexer).funcDeriv($4)); yylex.(*lexer).endProto(true) }
 	| direct_declarator '(' identifier_list ')'  { $$ = $1.derive(derivation{kind: TypeFuncPtr, names: $3}) }
+	/* "[[a]]" after the name is for what is declared, after an array or a
+	   function declarator for that type: stdattr.go. It is a rule of its
+	   own, so that the declarator in front of it is reduced as soon as
+	   without it: the lexer follows the parser (endProto). */
+	| direct_declarator STD_ATTR             { $$ = yylex.(*lexer).stdDeclarator($1, $2) }
 	;
 
 identifier_list
@@ -363,6 +401,11 @@ identifier_list
 pointer
 	: '*' qualifiers_opt                { $$ = []derivation{{kind: TypePtr, quals: qualifiers($2)}} }
 	| '*' qualifiers_opt pointer        { $$ = append($3, derivation{kind: TypePtr, quals: qualifiers($2)}) }
+	/* "* [[a]]": the pointer type's */
+	| '*' STD_ATTR qualifiers_opt
+		{ $$ = []derivation{yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers($3)}, $2)} }
+	| '*' STD_ATTR qualifiers_opt pointer
+		{ $$ = append($4, yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers($3)}, $2)) }
 	;
 
 qualifiers_opt
@@ -406,7 +449,7 @@ parameter_list
 
 parameter
 	: declaration_specifiers declarator type_attributes
-		{ $2.attrs = $3; $$ = yylex.(*lexer).param($1, $2) }
+		{ $2.attrs.add($3); $$ = yylex.(*lexer).param($1, $2) }
 	| declaration_specifiers abstract_declarator
 		{ $$ = yylex.(*lexer).param($1, $2) }
 	| declaration_specifiers
@@ -414,8 +457,8 @@ parameter
 	;
 
 type_name
-	: declaration_specifiers                      { $$ = yylex.(*lexer).typeName($1, &Declarator{}) }
-	| declaration_specifiers abstract_declarator  { $$ = yylex.(*lexer).typeName($1, $2) }
+	: type_specifiers                      { $$ = yylex.(*lexer).typeName($1, &Declarator{}) }
+	| type_specifiers abstract_declarator  { $$ = yylex.(*lexer).typeName($1, $2) }
 	;
 
 abstract_declarator
@@ -425,13 +468,14 @@ abstract_declarator
 	;
 
 direct_abstract_declarator
-	: '(' abstract_declarator ')'                    { $$ = $2 }
+	: '(' abstract_declarator ')'                    { $$ = $2; $$.grouped = true }
 	| array_suffix                                   { $$ = (&Declarator{}).derive($1) }
 	| '(' prototype parameters ')'
 		{ $$ = (&Declarator{}).derive(yylex.(*lexer).funcDeriv($3)); yylex.(*lexer).endProto(false) }
 	| direct_abstract_declarator array_suffix        { $$ = $1.derive($2) }
 	| direct_abstract_declarator '(' prototype parameters ')'
 		{ $$ = $1.derive(yylex.(*lexer).funcDeriv($4)); yylex.(*lexer).endProto(false) }
+	| direct_abstract_declarator STD_ATTR            { $$ = yylex.(*lexer).stdDeclarator($1, $2) }
 	;
 
 /* C99-style block: declarations and statements may be freely mixed. */
@@ -535,11 +579,22 @@ label
 	| CASE ternary_expression ELLIPSIS ternary_expression ':'
 		{ yylex.(*lexer).gnuC($<pos>1, rangeCase); $$ = &Node{Pos: $<pos>1, Kind: KindCase, Val: caseRange, Children: []*Node{$2, $4}} }
 	| DEFAULT ':'         { $$ = &Node{Pos: $<pos>1, Kind: KindCase, Val: -1} }
+	| STD_ATTR label      { yylex.(*lexer).stdLabel($1, $2); $$ = $2 }
 	;
 
+/* "[[a]]" begins any statement but the null statement: "[[a]];" is a
+   declaration. */
 unlabeled_statement
 	: expression_stmt { $$ = $1 }
-	| compound_stmt   { $$ = $1 }
+	| other_statement { $$ = $1 }
+	| STD_ATTR comma_expr ';'
+		{ yylex.(*lexer).stdStatement($1); $$ = &Node{Pos: $<pos>2, Kind: KindExprStmt, Children: []*Node{$2}} }
+	| STD_ATTR other_statement
+		{ yylex.(*lexer).stdStatement($1); $$ = $2 }
+	;
+
+other_statement
+	: compound_stmt   { $$ = $1 }
 	| selection_stmt  { $$ = $1 }
 	| iteration_stmt  { $$ = $1 }
 	| for_stmt        { $$ = $1 }
@@ -891,6 +946,10 @@ enum_list
 enumerator
 	: ID                    { $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal) }
 	| ID '=' const_int_expr { $$ = yylex.(*lexer).enumerator($1, $3) }
+	| ID STD_ATTR
+		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal) }
+	| ID STD_ATTR '=' const_int_expr
+		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, $4) }
 	;
 
 /* Integer constant expression, folded here with the declarations seen so far. */

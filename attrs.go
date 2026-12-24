@@ -36,8 +36,9 @@ const (
 	attrAlwaysInline
 	attrNoReturn
 	attrReturns // not one attribute but those that noreturn conflicts with: noreturn.go
-	attrThread // not an attribute but a storage class: __thread, _Thread_local
+	attrThread  // not an attribute but a storage class: __thread, _Thread_local
 	attrCopy    // the attributes of another declaration: copyattr.go
+	attrMode    // mode: num is the index into machineModes plus one
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -292,6 +293,7 @@ type declAttr struct {
 	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only
 	decl int    // index of the declarator it follows, or allDeclarators
 	spec bool   // it is on a struct, union or enum specifier, not among the specifiers of the declaration
+	std  bool   // written in brackets, [[gnu::name]]: stdattr.go
 }
 
 const allDeclarators = -1
@@ -410,7 +412,7 @@ func isAttrToken(tok int) bool { return tok == ATTR_PACKED || tok == ATTR_ALIGNE
 // was not applied to anything.
 func (l *lexer) endDecl() {
 	for _, a := range l.frame.attrs {
-		l.misplaced(a, false)
+		l.unplaced(a, false)
 	}
 	l.frame.attrs = nil
 	l.frame.typedefs = nil
@@ -422,6 +424,13 @@ func (l *lexer) endDecl() {
 // a function and nothing else. gcc ignores it on anything else, with a warning.
 func functionOnly(k attrKind) bool {
 	return k == attrConstructor || k == attrDestructor || k == attrGNUInline || k == attrReturnsTwice
+}
+
+// symbolOnly reports whether an attribute of the kind k says something about
+// the symbol of a variable or a function. Next to the body of a struct, union
+// or enum it is for the type, as in gcc, and not for what is declared with it.
+func symbolOnly(k attrKind) bool {
+	return k == attrSection || k == attrWeak || k == attrAlias
 }
 
 // ignored reports the attribute a of a function on a variable, a member, a
@@ -446,10 +455,21 @@ func (l *lexer) nothingDeclared() {
 		if a.spec {
 			kept = append(kept, a)
 		} else {
-			l.misplaced(a, true)
+			l.unplaced(a, true)
 		}
 	}
 	l.frame.attrs = kept
+}
+
+// unplaced reports an attribute of a declaration that declares nothing; empty
+// says that it is among the specifiers of a declaration without a declarator.
+// In brackets it is "[[a]] struct s { ... };", which gcc ignores.
+func (l *lexer) unplaced(a declAttr, empty bool) {
+	if a.std {
+		l.ignored(a)
+		return
+	}
+	l.misplaced(a, empty)
 }
 
 // misplaced reports an attribute that applies to nothing. empty says that it
@@ -488,6 +508,117 @@ func (l *lexer) here() lexPos { return lexPos{l.pos, l.srcPos, l.vis} }
 
 func (l *lexer) goTo(p lexPos) { l.pos, l.srcPos, l.vis = p.pos, p.srcPos, p.vis }
 
+// attribute checks the attribute name and its argument, if it has one, and
+// returns it as it is to be applied. ok is false if it says nothing or cannot
+// be done, which has been reported. argPos is where arg begins in the source.
+// Both ways of writing an attribute end here: __attribute__((name)), and
+// [[gnu::name]] (stdattr.go).
+func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (a declAttr, ok bool) {
+	a = declAttr{kind: attrKinds[name], name: name}
+	if !l.argCount(name, arg) {
+		return a, false
+	}
+	if name == "mode" {
+		a.kind, a.num = attrMode, l.modeArg(arg)
+		return a, a.num != 0 // else reported
+	}
+	switch a.kind {
+	case 0:
+		switch {
+		case unsupportedAttrs[name]:
+			l.Error("attribute '" + name + "' is not supported, and the program means something else without it")
+		case !ignoredAttrs[name]:
+			l.warn("'" + name + "' attribute directive ignored")
+		}
+		if !returnsAttrs[name] {
+			return a, false
+		}
+		a.kind, ok = attrReturns, true
+	case attrAligned:
+		if a.num, ok = 16, true; arg != "" {
+			a.num = l.constArg(argPos)
+			ok = a.num >= 0 && a.num <= maxAlign && a.num&(a.num-1) == 0
+		}
+	case attrAlias, attrSection:
+		a.str = attrString(arg)
+		ok = a.str != ""
+	case attrVisibility:
+		a.str = attrString(arg)
+		_, ok = visibilities[a.str]
+	case attrCleanup:
+		if a.str, ok = l.cleanupArg(arg, hasArg); !ok {
+			return a, false
+		}
+	case attrCopy:
+		if a.str, a.num = l.copyArg(arg); a.num == 0 {
+			return a, false
+		}
+		ok = true
+	case attrConstructor:
+		a.str, ok = l.arraySection(".init_array", arg, argPos, hasArg)
+		a.bad, ok = !ok, true
+	case attrDestructor:
+		a.str, ok = l.arraySection(".fini_array", arg, argPos, hasArg)
+		a.bad, ok = !ok, true
+	default:
+		ok = arg == "" // none, or "()"
+	}
+	if !ok && a.kind == attrAligned {
+		l.Error(fmt.Sprintf("argument of attribute 'aligned' is not a power of two up to %d", maxAlign))
+		return a, false
+	}
+	if !ok {
+		l.Error("bad argument of attribute '" + name + "'")
+	}
+	return a, ok
+}
+
+// attrPlace is where in a declaration an attribute stands.
+type attrPlace struct {
+	onType, onEnum bool // next to the body of a struct or union, of an enum
+	forType        bool // and nowhere else: onType is also set behind "packed" in a declarator
+	param          bool // in a parameter list
+	all            bool // before the first declarator: it is for all of them
+}
+
+// place puts the attribute a where it belongs: one of a struct or union
+// type, and "packed" and "mode" anywhere, is a token for the parser, which
+// place returns; the others wait for the declaration they are part of.
+func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
+	switch {
+	case a.kind == attrMode && at.onEnum:
+		return ATTR_MODE, a.num | enumMode
+	case a.kind == attrMode:
+		return ATTR_MODE, a.num
+	case a.kind == attrPacked:
+		return ATTR_PACKED, 0
+	case a.kind == attrAligned && at.onType:
+		return ATTR_ALIGNED, a.num
+	case at.param && a.kind == attrCleanup:
+		l.warn(cleanupIgnored) // a parameter
+	case (functionOnly(a.kind) || a.kind == attrNoInstrument) && (at.onType || at.onEnum):
+		l.notOnType(a)
+	case symbolOnly(a.kind) && at.forType:
+		l.notOnType(a)
+	case a.kind == attrVisibility && at.forType:
+		// The visibility of a type, which says nothing in C.
+	case at.param:
+		switch {
+		case functionOnly(a.kind):
+			l.ignored(a)
+		case a.kind == attrNoReturn || a.kind == attrReturns: // noreturn.go
+		case a.kind != attrVisibility && a.kind != attrUsed && a.kind != attrAlwaysInline:
+			l.Error("attribute '" + a.name + "' is not supported here")
+		}
+	default:
+		if at.all {
+			a.decl = allDeclarators
+		}
+		l.frame.attrs = append(l.frame.attrs, a)
+	}
+	return 0, 0
+}
+
 // scanAttribute consumes the ((...)) after __attribute__ and records its
 // attributes. Those of a struct or union type are returned as tokens.
 func (l *lexer) scanAttribute() (toks, vals []int) {
@@ -498,6 +629,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		l.Error("malformed __attribute__")
 		return nil, nil
 	}
+	l.attrEnd = l.pos
 	onType := isStructHead(l.prevTok) || l.prevTok == int('}') && l.closedStruct ||
 		l.prevTok == ID && isStructHead(l.prevTok2) && l.structBodyFollows()
 	// gcc gives the mode of an enum definition to the enumerated type itself.
@@ -507,6 +639,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		onEnum = l.attrOnEnum // one more attribute in the same place
 	} else {
 		l.attrInDeclarator = l.inDeclarator()
+		l.attrForType = onType || onEnum
 	}
 	l.attrOnEnum = onEnum
 	defer l.goTo(l.here())
@@ -520,110 +653,20 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			l.pos++
 			continue
 		}
-		nameStart := l.pos
-		for isLetter(l.src[l.pos]) || isDigit(l.src[l.pos]) {
-			l.pos++
-		}
-		name := l.src[nameStart:l.pos]
-		if name == "" {
+		name, argPos, arg, hasArg := l.attrWords()
+		if l.skipSpace(); name == "" || l.src[l.pos] != ',' && l.src[l.pos] != ')' {
 			l.Error("malformed __attribute__")
 			return toks, vals
 		}
-		if n := len(name); n > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
-			name = name[2 : n-2]
-		}
-		l.skipSpace()
-		argPos := l.here()
-		arg, hasArg := l.scanParens()
-		if l.skipSpace(); l.src[l.pos] != ',' && l.src[l.pos] != ')' {
-			l.Error("malformed __attribute__")
-			return toks, vals
-		}
-		if !l.argCount(name, arg) {
-			continue
-		}
-		a := declAttr{kind: attrKinds[name], name: name, decl: l.frame.commas, spec: onType || onEnum}
-		if name == "mode" {
-			switch mode := l.modeArg(arg); {
-			case mode == 0: // reported
-			case onEnum:
-				toks, vals = append(toks, ATTR_MODE), append(vals, mode|enumMode)
-			default:
-				toks, vals = append(toks, ATTR_MODE), append(vals, mode)
-			}
-			continue
-		}
-		switch a.kind {
-		case 0:
-			switch {
-			case unsupportedAttrs[name]:
-				l.Error("attribute '" + name + "' is not supported, and the program means something else without it")
-			case !ignoredAttrs[name]:
-				l.warn("'" + name + "' attribute directive ignored")
-			}
-			if !returnsAttrs[name] {
-				continue
-			}
-			a.kind, ok = attrReturns, true
-		case attrAligned:
-			if a.num, ok = 16, true; arg != "" {
-				a.num = l.constArg(argPos)
-				ok = a.num >= 0 && a.num <= maxAlign && a.num&(a.num-1) == 0
-			}
-		case attrAlias, attrSection:
-			a.str = attrString(arg)
-			ok = a.str != ""
-		case attrVisibility:
-			a.str = attrString(arg)
-			_, ok = visibilities[a.str]
-		case attrCleanup:
-			if a.str, ok = l.cleanupArg(arg, hasArg); !ok {
-				continue
-			}
-		case attrCopy:
-			if a.str, a.num = l.copyArg(arg); a.num == 0 {
-				continue
-			}
-			ok = true
-		case attrConstructor:
-			a.str, ok = l.arraySection(".init_array", arg, argPos, hasArg)
-			a.bad, ok = !ok, true
-		case attrDestructor:
-			a.str, ok = l.arraySection(".fini_array", arg, argPos, hasArg)
-			a.bad, ok = !ok, true
-		default:
-			ok = arg == "" // none, or "()"
-		}
-		if !ok && a.kind == attrAligned {
-			l.Error(fmt.Sprintf("argument of attribute 'aligned' is not a power of two up to %d", maxAlign))
-			continue
-		}
+		a, ok := l.attribute(name, argPos, arg, hasArg)
 		if !ok {
-			l.Error("bad argument of attribute '" + name + "'")
 			continue
 		}
-		switch {
-		case a.kind == attrPacked:
-			toks, vals = append(toks, ATTR_PACKED), append(vals, 0)
-		case a.kind == attrAligned && onType:
-			toks, vals = append(toks, ATTR_ALIGNED), append(vals, a.num)
-		case l.frame.parens > 0 && a.kind == attrCleanup:
-			l.warn(cleanupIgnored) // a parameter
-		case (functionOnly(a.kind) || a.kind == attrNoInstrument) && (onType || onEnum):
-			l.notOnType(a)
-		case l.frame.parens > 0:
-			switch {
-			case functionOnly(a.kind):
-				l.ignored(a)
-			case a.kind == attrNoReturn || a.kind == attrReturns: // noreturn.go
-			case a.kind != attrVisibility && a.kind != attrUsed && a.kind != attrAlwaysInline:
-				l.Error("attribute '" + name + "' is not supported here")
-			}
-		default:
-			if l.frame.commas == 0 && !l.inDeclarator() && !l.frame.width {
-				a.decl = allDeclarators
-			}
-			l.frame.attrs = append(l.frame.attrs, a)
+		a.decl, a.spec = l.frame.commas, onType || onEnum
+		at := attrPlace{onType: onType, onEnum: onEnum, forType: l.attrForType, param: l.frame.parens > 0,
+			all: l.frame.commas == 0 && !l.inDeclarator() && !l.frame.width}
+		if tok, val := l.place(a, at); tok != 0 {
+			toks, vals = append(toks, tok), append(vals, val)
 		}
 	}
 	return toks, vals
@@ -646,6 +689,24 @@ func (l *lexer) misplacedAttribute() bool {
 			l.prevTok2 != ENUM && !isStructHead(l.prevTok2)
 	}
 	return false
+}
+
+// attrWords reads one attribute of a list: its name, without the underscores
+// around it, and its arguments, if it has some, with the place where they
+// begin.
+func (l *lexer) attrWords() (name string, argPos lexPos, arg string, hasArg bool) {
+	nameStart := l.pos
+	for isLetter(l.src[l.pos]) || isDigit(l.src[l.pos]) {
+		l.pos++
+	}
+	name = l.src[nameStart:l.pos]
+	if n := len(name); n > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
+		name = name[2 : n-2]
+	}
+	l.skipSpace()
+	argPos = l.here()
+	arg, hasArg = l.scanParens()
+	return name, argPos, arg, hasArg
 }
 
 // inDeclarator reports whether the last token belongs to a declarator, not to
@@ -828,7 +889,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 			targets = decls[a.decl : a.decl+1]
 		}
 		if len(targets) == 0 {
-			l.misplaced(a, false)
+			l.unplaced(a, false)
 		}
 		for _, n := range targets {
 			l.applyAttr(n, a)
@@ -901,11 +962,21 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		l.ignored(a)
 		return
 	}
+	// An inline function is not weak, says gcc, and nothing more of it,
+	// though it be static.
+	if a.kind == attrWeak && n.IsInline {
+		l.warn(fmt.Sprintf("inline function '%s' declared weak", n.Name))
+		return
+	}
 	if a.kind == attrWeak && !l.frame.structBody && l.notPublic(n) {
 		return
 	}
 	// The rest describe a symbol, which a member or an automatic variable
-	// does not have.
+	// does not have. Nor has gcc a section for a name that a block declares.
+	if a.kind == attrSection && len(l.frames) > 0 && !l.frame.structBody && n.IsExtern && n.Kind == KindVarDecl {
+		l.Error("section attribute cannot be specified for local variables")
+		return
+	}
 	if len(l.frames) > 0 && !n.IsExtern {
 		if a.kind != attrVisibility {
 			l.Error(fmt.Sprintf("attribute '%s' on '%s', which is not a global symbol", a.name, n.Name))
@@ -913,7 +984,16 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		return
 	}
 	if a.kind == attrAlias {
-		n.AliasTarget = a.str
+		switch {
+		case n.Kind == KindVarDecl && (len(n.Children) > 0 || !n.IsExtern && !n.IsStatic):
+			l.Error(fmt.Sprintf("'%s' defined both normally and as 'alias' attribute", n.Name))
+		case n.Kind == KindFunDecl && !n.IsExtern:
+			l.warn("'alias' attribute ignored because function is defined")
+		case len(l.frames) > 0:
+			l.ignored(a) // declared in a block
+		default:
+			n.AliasTarget = a.str
+		}
 		return
 	}
 	if a.kind == attrNoInstrument && n.Kind != KindFunDecl {
