@@ -9,10 +9,10 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 218 | 1606 | 113 | 1937 | 779 |
+| PASS | 219 | 1606 | 113 | 1938 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 69 | 0 | 69 | 91 |
-| COMPILE-FAIL | 2 | 11 | 13 | 26 | 444 |
+| COMPILE-FAIL | 1 | 11 | 13 | 25 | 444 |
 | LINK-FAIL | 0 | 0 | 0 | 0 | 381 |
 | CRASH | 0 | 2 | 0 | 2 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
@@ -81,6 +81,9 @@ with gcc's warning, where it was an error).
 PR #115: no change in either mode.
 
 PR #116: `tinycc/13_integer_literals` passes in both modes (binary constants).
+
+PR #117: `c-testsuite/00129` passes in both modes (a label with the name of a
+typedef).
 
 Three run-time results are explained and are not defects of the compiler:
 
@@ -267,12 +270,12 @@ open.
 
 ## The compile-only suite (`results-compile.txt`)
 
-1,927 files of `gcc.c-torture/compile`, measured on master after PR #116,
+1,927 files of `gcc.c-torture/compile`, measured on master after PR #117,
 reference gcc 13.3:
 
 | PASS | SKIP-REF | SKIP-FEATURE | COMPILE-FAIL |
 |---:|---:|---:|---:|
-| 1779 | 29 | 104 | 15 |
+| 1783 | 29 | 104 | 11 |
 
 SKIP-FEATURE: 45 use `vector_size`, 22 nested functions (listed in
 `skip-feature.txt`), 24 fall under the decision on inline asm (11 `asm goto`,
@@ -287,10 +290,7 @@ The failures, by cause:
 |--:|---|---|
 | 5 | `transparent_union` (GNU-extensions lane, in progress) | `960201-1`, `pr34334`, `pr34885`, `pr46866`, `pr91001` |
 | 2 | unsupported builtins that stay refused: `__builtin_apply`, `__builtin_va_arg_pack` | `930623-1`, `pr37669` |
-| 2 | a static initializer gcc folds and gaston does not: a difference of two addresses in one string, the value of a `const` object (constraints lane, written, in the next merge) | `20001116-1`, `pr83222` |
 | 1 | `__attribute__((mode))` on an enumerated type (GNU-extensions lane, in progress) | `20040901-1` |
 | 1 | `__attribute__((copy))` (GNU-extensions lane, in progress) | `20190827-1` |
 | 1 | a `__uint128_t` bit-field of 124 bits (stays refused) | `bitfield-1` |
-| 1 | `sizeof` of a variably modified typedef inside a compound literal's type (constraints lane, written) | `pr54552-1` |
-| 1 | a pointer to an unsized array of variable arrays, `int (*)[][n]` (constraints lane, written) | `pr94621` |
 | 1 | `-fpack-struct`, which the driver refuses | `pr67106` |
