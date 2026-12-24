@@ -33,6 +33,7 @@ type irGen struct {
 	condValues      map[*Node]IRAddr // the value of x in "x ?: y", by its KindCondValue
 	staticLocals    map[string]string // local name → mangled global name
 	caseLabels      map[*Node]string  // KindCase node → label of its statement
+	switchEntry     switchEntry       // the block that is the body of the switch being compiled (deadcode.go)
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
 	labelVLAs       map[string][]IRAddr // user label → vlas there
 	gotos           []userGoto
@@ -307,8 +308,21 @@ func (g *irGen) genFunc(n *Node) {
 }
 
 func (g *irGen) genCompound(n *Node) {
+	// A statement that nothing reaches is left out (deadcode.go).
+	var entry switchEntry
+	reached := true
+	if n == g.switchEntry.body {
+		entry, reached = g.switchEntry, false
+	}
 	for _, child := range n.Children {
+		enters := !reached && entry.enters(child)
+		if !reached && !enters && isStatement(child) {
+			continue
+		}
 		g.genBlockItem(child)
+		if reached || enters {
+			reached = completes(child)
+		}
 	}
 }
 
@@ -584,6 +598,28 @@ func (g *irGen) genSwitch(n *Node) {
 	endLabel := g.newLabel()
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, isSwitch: true, vlas: len(g.vlas), cleanups: len(g.cleanup.live)})
 
+	cases := switchCases(n.Children[1])
+	if selected, ok := knownDispatch(n, cases); ok {
+		// The value is the same in every execution (decideSwitch): no
+		// comparisons, and the body without what the label does not reach.
+		if n.Cond.evaluated() {
+			g.genExpr(n.Children[0])
+		}
+		target := endLabel
+		for _, c := range cases {
+			g.caseLabels[c] = g.newLabel()
+			if c == selected {
+				target = g.caseLabels[c]
+			}
+		}
+		g.emitJump(target)
+		g.switchEntry = switchEntry{body: n.Children[1], known: true, selected: selected}
+		g.genStmt(n.Children[1])
+		g.emitLabel(endLabel)
+		g.loopStack = g.loopStack[:len(g.loopStack)-1]
+		return
+	}
+
 	// The case constants already have this type (checkCases), or convert to
 	// it where it has 128 bits.
 	ctlType := promotedType(n.Children[0])
@@ -591,7 +627,7 @@ func (g *irGen) genSwitch(n *Node) {
 
 	// Emit the comparison chain, then the body with its labels.
 	defaultLabel := endLabel
-	for _, c := range switchCases(n.Children[1]) {
+	for _, c := range cases {
 		label := g.newLabel()
 		g.caseLabels[c] = label
 		if c.Val == -1 {
@@ -602,6 +638,7 @@ func (g *irGen) genSwitch(n *Node) {
 		g.emit(Quad{Op: IRJumpT, Src1: cmp, Extra: label})
 	}
 	g.emitJump(defaultLabel)
+	g.switchEntry = switchEntry{body: n.Children[1]}
 	g.genStmt(n.Children[1])
 
 	g.emitLabel(endLabel)

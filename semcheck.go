@@ -628,13 +628,14 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 		checkAsmTies(n, st, errs)
 	case KindDoWhile:
 		checkStmt(n.Children[0], st, fn, errs)
-		checkExpr(n.Children[1], st, errs)
+		checkCond(n.Children[1], st, errs)
 	case KindSwitch:
 		// Children: [expr, body]
 		checkExpr(n.Children[0], st, errs)
 		checkInteger(n.Children[0], "switch quantity", errs)
 		checkStmt(n.Children[1], st, fn, errs)
 		checkCases(n, st, errs)
+		st.decideSwitch(n)
 	case KindCase:
 		// Children: [value, stmt], or [stmt] for default (Val == -1). The
 		// value is folded by checkCases, called for the enclosing switch.

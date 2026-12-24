@@ -3,7 +3,7 @@
    does not compile what it excludes, so a program can choose among functions
    that exist on one system only with "if (err != OK && HAS_THIS) err = this();"
    where HAS_THIS is 0 or 1. Fixed by the commit that adds this file
-   (deadcode.go); "switch (x && 0)" is still compiled. */
+   (deadcode.go), and for "switch (x && 0)" by the one after it. */
 #include <stdio.h>
 #define HAS_THIS (sizeof("") == 2) /* 0 */
 int missing(void);
