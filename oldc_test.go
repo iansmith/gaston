@@ -742,6 +742,10 @@ func TestNoSemicolonAtEndOfStruct(t *testing.T) {
 		{"#define M struct m { int z }\nM;", []string{"1: " + missing, "2: note: in expansion of macro 'M'"}},
 		{"struct n { int a <: 2 :> %>;", []string{"1: " + missing}},
 		{"struct k { int x; };\nenum en { A, B };\nint a[] = { 1, 2 };\nstruct s { int x; struct { int y; }; } v = { 1, { 2 } };", nil},
+		// The "}" of an enum with attributes, which is no struct's.
+		{"enum __attribute__((packed)) e { A, B };\nenum __attribute__((packed)) e2 { A2, B2 } v;\ntypedef enum __attribute__((packed)) { C, D } T;\nT t = D;", nil},
+		{"struct s { enum __attribute__((packed)) { X, Y } f; int g };", []string{"1: " + missing}},
+		{"struct t { int g;\nenum __attribute__((packed)) en { P, Q } f\n};\nenum __attribute__((packed)) en w = Q;", []string{"3: " + missing}},
 	} {
 		saidInModes(t, "", tt.src, tt.want)
 	}
