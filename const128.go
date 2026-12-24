@@ -31,11 +31,12 @@ func int128Value(lo, hi int64, t TypeKind) *big.Int {
 // int128ToFPConst converts the 128-bit integer hi:lo of type t to the floating
 // type to, rounding to nearest.
 func int128ToFPConst(lo, hi int64, t, to TypeKind) float64 {
-	prec := uint(53)
+	x := new(big.Float).SetInt(int128Value(lo, hi, t)) // exact
 	if to == TypeFloat {
-		prec = 24
+		f, _ := x.Float32() // to nearest, and to infinity beyond the range of float
+		return float64(f)
 	}
-	f, _ := new(big.Float).SetPrec(prec).SetMode(big.ToNearestEven).SetInt(int128Value(lo, hi, t)).Float64()
+	f, _ := x.Float64()
 	return f
 }
 

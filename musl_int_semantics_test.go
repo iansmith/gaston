@@ -41,6 +41,7 @@ var intSemanticsTests = []string{
 	"func_name",
 	"funcptr_signature",
 	"int128_const",
+	"int128_const_float",
 	"int128_ops",
 	"int_arith",
 	"label_table",
