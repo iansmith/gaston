@@ -89,9 +89,10 @@ since PR #100, and it passes.
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
 diffutils, gzip, xz, tar, ncurses, expat, SQLite, curl and coreutils with their own `configure` and `make` and `CC="gaston -musl"`,
+and BusyBox with its Kbuild,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
-one for each test that automake's or GNU make's test driver or an Autotest
-suite reports. It exits 1 on
+one for each test that automake's or GNU make's test driver, an Autotest
+suite or BusyBox's testsuite reports. It exits 1 on
 anything worse.
 
     go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
@@ -100,7 +101,8 @@ anything worse.
 The builds are in `build/buildsys/<package>`, their output in
 `build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
 readelf (the tests of zstd) and perl (those of GNU make), and does not need
-makeinfo.
+makeinfo. BusyBox needs awk, strip and the kernel's headers in `/usr/include`
+besides, and python3 where there is no bzip2.
 
 expat's `runtests_cxx` is covered by neither compiler: the host has no C++
 compiler, and a preset configure variable says there is one so that `runtests`
@@ -112,6 +114,28 @@ integrity checks) and must print `buildsys-sqlite.out`, the musl-gcc build's
 279 lines, byte for byte. `quote()` of a REAL is left out: it writes more than 17
 digits one way or another as `long double` is wider than `double` or not.
 `sqlite3.c` (257,679 lines) takes gaston 1.6 s and `musl-gcc -O0` 4.0 s.
+
+BusyBox 1.36.1 is `make defconfig` without `tc`, whose source needs the CBQ
+declarations that the kernel's headers have not had since 6.8 and compiles with
+neither compiler. `workloads/buildsys-busybox-config.sh` gives the build what
+it needs of the host: the kernel's headers, which no sysroot of musl has (links
+to `/usr/include/linux`, `asm-generic`, `mtd` and the architecture's `asm`,
+without the rest of `/usr/include`), and a bzip2 written with Python where the
+host has none (the build packs its help texts with it). `busybox` is
+`make CC="gaston -musl"` and stops at Kbuild's first `$(LD) -r` (reduction 18).
+`busybox-ld` adds `LD="gcc -nostdlib"`, so the host's gcc makes that one object,
+`applets/built-in.o` out of `applets.o`; the 568 compiles, the six links of
+`scripts/trylink` and the program are gaston's, and the host's strip writes the
+`busybox` that is run. Kbuild's probes take no option for gaston (reduction
+19), so its build has none of `-std=gnu99`, `-Oz`, `-funsigned-char` and the
+rest. The test step is BusyBox's `testsuite/runtest` on the 401 applets: 934
+tests, of which 901 pass, 13 fail and 20 are skipped, the same ones with
+gaston's build and with musl-gcc's (the 13: no bzip2 or zip on the host, no
+CAP_SYS_NICE, and eight that fail for both). The names in `buildsys.txt` are the
+testsuite's with `_` for what is not a word, and `~2` on one that is used twice
+(`workloads/buildsys-busybox-test.sh`). Compiling and linking take gaston 36 s
+and `musl-gcc -Oz` 30 s at `-j 2`; the testsuite takes 2 min 29 s on gaston's
+program (3.6 MB) and 38 s on musl-gcc's (1.3 MB).
 
 The reference for a failure is the same run with another compiler, in
 `build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of
@@ -182,7 +206,10 @@ Each failure is the first one the program meets, reduced to a file in
 does. Compile them with the flags of `muslsrc.UserFlags`. The first line of each
 says what to expect of both compilers in a form that `TestReductions`
 (`reductions_test.go`) checks, so one that starts to pass fails the test until
-its line says so. Ranked by how much ordinary C each one stops:
+its line says so. Those that are about a command line and not about a program
+are scripts, run with `CC` set; those of the linker that are fixed are tests of
+the compiler's own package and are named by their test. Ranked by how much
+ordinary C each one stops:
 
 | # | Reduction | What differs | Stops |
 |---|---|---|---|
@@ -196,13 +223,18 @@ its line says so. Ranked by how much ordinary C each one stops:
 | 8 | `implicit-declaration.c` | fixed (it was: a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not) | pcre2, until `-DHAVE_UNISTD_H=1` |
 | 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
-| 11 | `universal-character-name.c` | fixed on this branch (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
+| 11 | `universal-character-name.c` | fixed by PR #112 (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
 | 12 | `known-condition.c` | fixed by PR #109 (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
 | 13 | `mode-attribute.c` | fixed by PR #108 (it was: `__attribute__((mode(TI)))` and the other integer modes are an error; before batch 29 they were ignored, and the 128-bit product silently had 64 bits) | ltm |
 | 14 | `iec-559-macros.c` | fixed by PR #109 for the names gcc itself predefines (it was: `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined); `<stdc-predef.h>` is glibc's and is not included, as under musl-gcc | ltm and ltm-32bit, which pass now |
 | 15 | `movw-relocation.s` | fixed by PR #109 (it was: the linker refuses `R_AARCH64_MOVW_UABS_*`, an absolute address in the immediates of MOVZ and MOVK); an object for the assembler, since neither gcc nor gaston writes that from C | tcc-self: every object TinyCC writes |
 | 16 | `long-double-size.c` | `long double` has 8 bytes under `-mlong-double-64`, which the harness passes because the musl that gaston builds is built with it; gcc's has 16 | tcc-self: a tcc built that way refuses every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it cannot compile itself |
-| 17 | `unused-static-inline.c` | fixed on this branch (it was: a static function that is declared inline is compiled although nothing refers to it, so what it calls has to exist; gcc compiles it only if something compiled refers to it, at -O0 too) | dash-tools: `mksyntax.c` includes `parser.h`, whose inline functions call into the parser; any file that includes a header for part of what it defines |
+| 17 | `unused-static-inline.c` | fixed by PR #112 (it was: a static function that is declared inline is compiled although nothing refers to it, so what it calls has to exist; gcc compiles it only if something compiled refers to it, at -O0 too) | dash-tools: `mksyntax.c` includes `parser.h`, whose inline functions call into the parser; any file that includes a header for part of what it defines |
+| 18 | `relocatable-link.sh` | `-r` is refused: "not supported: the linker makes executables only" | busybox: Kbuild links the objects of a directory into `built-in.o` with `$(LD) -r`, and LD is `$(CC) -nostdlib`. `busybox-ld` gives that one link to the host's gcc |
+| 19 | `cc-option-probe.sh` | `-S` is an unrecognized option, so Kbuild's `cc-option`, which compiles nothing with `-S -o /dev/null -xc /dev/null`, hears "no" about every option | no program: BusyBox is built without the 30 options that its `Makefile.flags` asks about, `-std=gnu99` and `-funsigned-char` among them, and passes its tests |
+| 20 | `TestArchiveUnderAnyName` | fixed on this branch (it was: an archive whose name ends in `.o` is read as an object, "open archival/built-in.o: EOF"; Kbuild's `built-in.o` of a directory without objects is an archive with no members) | busybox-ld, at its link |
+| 21 | `TestLinkVerbose` | fixed on this branch (it was: "the linker does not implement '--verbose'") | busybox-ld: the last link of `scripts/trylink` has `-Wl,--verbose` |
+| 22 | `TestExecutableSections` | fixed on this branch (it was: an executable has no section headers, and GNU strip answers "the input file has no sections") | busybox-ld, and any build that strips what it installs |
 
 ### Known differences that stop no program
 
