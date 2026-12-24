@@ -258,6 +258,12 @@ func (l *lexer) stdDecl(h int, ds *DeclSpec) *DeclSpec {
 // parameter is known when the parameter's type is (stdParam): it waits in
 // attrs.
 func (l *lexer) stdDeclared(a stdAttr, spec *stdSpec, attrs *declAttrs, all bool) {
+	if a.kind == attrCopy && l.inParams() {
+		for _, b := range l.stdCopies([]stdAttr{a}) {
+			l.stdDeclared(b, spec, attrs, all)
+		}
+		return
+	}
 	switch {
 	case a.kind == attrStandard && a.name == "fallthrough":
 		if all {
@@ -274,6 +280,23 @@ func (l *lexer) stdDeclared(a stdAttr, spec *stdSpec, attrs *declAttrs, all bool
 		}
 		l.place(a.declAttr, attrPlace{param: l.inParams(), all: all})
 	}
+}
+
+// stdCopies returns attrs with each copy attribute replaced by what it
+// copies, for a place where that is judged at once and not by applyAttr.
+func (l *lexer) stdCopies(attrs []stdAttr) []stdAttr {
+	var out []stdAttr
+	for _, a := range attrs {
+		if a.kind != attrCopy {
+			out = append(out, a)
+			continue
+		}
+		for _, b := range l.withCopies([]declAttr{a.declAttr}) {
+			b.std = true
+			out = append(out, stdAttr{declAttr: b})
+		}
+	}
+	return out
 }
 
 // stdParam gives gcc's warnings for the attributes in brackets of a
@@ -326,7 +349,7 @@ func (l *lexer) stdType(ds *DeclSpec, h int) *DeclSpec {
 			defined = ""
 		}
 		switch a.kind {
-		case 0:
+		case 0, attrCopy:
 		case attrStandard:
 			l.ignored(a.declAttr)
 		case attrAligned:
@@ -397,7 +420,7 @@ func (l *lexer) stdDeclarator(d *Declarator, h int) *Declarator {
 func (l *lexer) stdPointer(dv derivation, h int) derivation {
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0:
+		case 0, attrCopy:
 		case attrStandard:
 			l.ignored(a.declAttr)
 		case attrAligned:
@@ -427,7 +450,7 @@ func (l *lexer) stdDerived(d *Declarator, h int) *Declarator {
 	}
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0:
+		case 0, attrCopy:
 		case attrStandard:
 			l.ignored(a.declAttr)
 		case attrAligned:
@@ -453,7 +476,7 @@ func (l *lexer) stdTag(h int) declAttrs {
 	out := declAttrs{afterKeyword: true}
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0:
+		case 0, attrCopy:
 		case attrVisibility, attrStandard:
 			l.stdOnTag(a, &out)
 		case attrPacked:
@@ -493,7 +516,7 @@ func (l *lexer) stdEnum(h int, defines bool) declAttrs {
 	out := declAttrs{afterKeyword: true}
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0, attrAligned: // gcc does nothing with an alignment here
+		case 0, attrCopy, attrAligned: // gcc does nothing with an alignment here
 		case attrVisibility, attrStandard:
 			l.stdOnTag(a, &out)
 		case attrPacked:
@@ -553,7 +576,7 @@ func (l *lexer) stdTagDefined(tag string, attrs declAttrs) declAttrs {
 
 // stdEnumerator is called for "name [[a]]" in the list of an enum.
 func (l *lexer) stdEnumerator(name string, h int) {
-	for _, a := range l.std[h].attrs {
+	for _, a := range l.stdCopies(l.std[h].attrs) {
 		switch a.kind {
 		case 0, attrMode:
 		case attrStandard:
@@ -586,7 +609,7 @@ func (l *lexer) stdLabel(h int, label *Node) {
 	if label.Kind == KindCase {
 		name = "a case label"
 	}
-	for _, a := range l.std[h].attrs {
+	for _, a := range l.stdCopies(l.std[h].attrs) {
 		switch a.kind {
 		case 0:
 		case attrStandard:

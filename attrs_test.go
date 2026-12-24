@@ -935,6 +935,13 @@ static int w_static __attribute__((copy(v_weak), used)) = 3;
 		{"void f(void) __attribute__((constructor)); void g(void) __attribute__((copy(f))); static void k(void) __attribute__((copy(f))); void g(void) {} static void k(void) {}", ""},
 		{"int printf(const char *, ...); int w(const char *, ...) __attribute__((copy(printf)));", ""},
 		{"void f(void) __attribute__((constructor)); typedef void T(void) __attribute__((copy(f)));", "'constructor' attribute ignored"},
+		// a parameter, a member, and a type, which gets nothing from a variable
+		{"void f(int v __attribute__((unused)), int w __attribute__((copy(v))));", ""},
+		{"void f(void) __attribute__((constructor)); void g(int p __attribute__((copy(f))));", "'constructor' attribute ignored"},
+		{"void f(void) __attribute__((constructor)); struct s { int m __attribute__((copy(f))); };", "'constructor' attribute ignored"},
+		{"int v __attribute__((aligned(64))); struct t { int a; } __attribute__((copy(v))); _Static_assert(_Alignof(struct t) == 4, \"\");", ""},
+		{"int v __attribute__((aligned(64))); struct __attribute__((copy(v))) t { int a; }; _Static_assert(_Alignof(struct t) == 4, \"\");", ""},
+		{"int v __attribute__((aligned(64))); int * __attribute__((copy(v))) p; _Static_assert(__alignof__(p) == 8, \"\");", ""},
 		// another kind, and itself
 		{"void f(void); int v __attribute__((copy(f)));", differentKind},
 		{"int v; void f(void) __attribute__((copy(v)));", differentKind},
@@ -970,10 +977,7 @@ static int w_static __attribute__((copy(v_weak), used)) = 3;
 		{"int v __attribute__((aligned(64))); int w __attribute__((copy(*&v)));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
 		{"void f(void) __attribute__((section(\"a\"))); void g(void) __attribute__((copy(&f)));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
 		{"void f(void) __attribute__((section(\"a\"))); void g(void) __attribute__((copy(*f)));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
-		// gcc copies to a parameter, and nothing from a variable to a type.
-		{"void f(int v __attribute__((unused)), int w __attribute__((copy(v))));", "attribute 'copy' is not supported here", "accepted"},
-		{"int v __attribute__((aligned(64))); void f(int p __attribute__((copy(v))));", "attribute 'copy' is not supported here", "alignment may not be specified for 'p'"},
-		{"int v __attribute__((aligned(64))); struct t { int a; } __attribute__((copy(v)));", "attribute 'copy' is not supported here", "accepted"},
+		{"int v __attribute__((aligned(64))); void f(int p __attribute__((copy(v))));", "attribute 'aligned' is not supported here", "alignment may not be specified for 'p'"},
 	}
 	for _, tt := range refused {
 		if err, _ := compileWarnings(t, tt.src+"\n"); !strings.Contains(err, tt.want) {

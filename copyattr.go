@@ -19,11 +19,10 @@ import (
 // the same errors and warnings: a section cannot be given to an automatic
 // variable, a constructor is ignored on a variable, and so on.
 //
-// Limits, each an error: the argument is the name of a function or a
+// A limit, an error: the argument is the name of a function or a
 // variable, in parentheses or not (gcc takes any expression and copies from
-// the declaration it refers to), and the attribute stands on a function, a
-// variable or a typedef name, not on a parameter or on a struct, union or
-// enum specifier (where gcc copies nothing from a variable).
+// the declaration it refers to). Where an attribute is that of a type, "copy"
+// of a function or a variable copies nothing, in gcc too.
 
 var copiedKinds = map[attrKind]bool{
 	attrAligned: true, attrSection: true, attrConstructor: true, attrDestructor: true,
@@ -99,7 +98,7 @@ func (l *lexer) hideCopyable(name string) {
 // attribute recorded for the name it gives, in the order of the program.
 func (l *lexer) applyCopy(n *Node, a declAttr) {
 	switch {
-	case (n.Kind == KindFunDecl) != (a.num == copyOfFunc):
+	case (n.Kind == KindFunDecl) != (a.num == copyOfFunc) && !l.frame.structBody: // a member is of neither kind
 		l.warn("'copy' attribute ignored on a declaration of a different kind than referenced symbol")
 	case n.Name == a.str:
 		l.warn("'copy' attribute ignored on a redeclaration of the referenced symbol")

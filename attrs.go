@@ -661,6 +661,12 @@ type attrPlace struct {
 // place returns; the others wait for the declaration they are part of.
 func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 	switch {
+	case a.kind == attrCopy && (at.forType || at.pointer):
+		// The attributes of a function or a variable say nothing about a type.
+	case a.kind == attrCopy && at.param:
+		for _, b := range l.withCopies([]declAttr{a}) {
+			l.place(b, at) // none is a token
+		}
 	case a.kind == attrMode && at.onEnum:
 		return ATTR_MODE, a.num | enumMode
 	case a.kind == attrMode:
