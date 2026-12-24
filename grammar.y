@@ -369,7 +369,7 @@ enum_head
 	| ENUM STD_ATTR type_attributes '{'
 		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead("", $3, yylex.(*lexer).stdEnum($2, true)) }
 	| ENUM STD_ATTR type_attributes ID '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead($4, $3, yylex.(*lexer).stdEnum($2, true)) }
+		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead($4, $3, yylex.(*lexer).stdTagDefined($4, yylex.(*lexer).stdEnum($2, true))) }
 	;
 
 declarator

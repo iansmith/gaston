@@ -1928,7 +1928,7 @@ yydefault:
 //line grammar.y:372
 		{
 			yylex.(*lexer).enumAutoVal = 0
-			yyVAL.ehead = stdEnumHead(yyDollar[4].sval, yyDollar[3].attrs, yylex.(*lexer).stdEnum(yyDollar[2].ival, true))
+			yyVAL.ehead = stdEnumHead(yyDollar[4].sval, yyDollar[3].attrs, yylex.(*lexer).stdTagDefined(yyDollar[4].sval, yylex.(*lexer).stdEnum(yyDollar[2].ival, true)))
 		}
 	case 108:
 		yyDollar = yyS[yypt-1 : yypt+1]
