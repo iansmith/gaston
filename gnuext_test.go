@@ -710,6 +710,20 @@ func TestBuiltinAddress(t *testing.T) {
 		{"int n = sizeof(__builtin_expect) + sizeof __builtin_clz + _Alignof(__builtin_expect) + __alignof__(__builtin_trap);", ""},
 		{"__typeof__(__builtin_expect) *p; __typeof__(__builtin_clz) myclz;", ""},
 		{"int f(void) { return (__builtin_expect)(1, 1); }", ""},
+		// nor where the value is not used: gcc 13 accepts all of these
+		{"void f(void) { (void)__builtin_trap; __builtin_trap; (__builtin_trap); (void)(__builtin_expect); (void)(void)__builtin_unreachable; }", ""},
+		{"int f(void) { for (__builtin_trap; ; __builtin_trap) break; return (__builtin_trap, 0); }", ""},
+		{"void f(void) { (void)(0, __builtin_trap); (void)*__builtin_trap; ({ __builtin_trap; }); (void)({ __builtin_trap; }); }", ""},
+		{"void f(void) { (void)__builtin_va_start; __builtin_prefetch; __builtin_trap, __builtin_trap; (void)__builtin_frame_address; }", ""},
+		{"int f(void) { int __builtin_trap = 1; (void)__builtin_trap; return __builtin_trap + ({ __builtin_unreachable; 1; }); }", ""},
+		// but it is used here: gcc's error too
+		{"void f(void) { (void)&__builtin_trap; }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void f(void) { (void)(long)__builtin_trap; }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"int f(void) { if (__builtin_trap) return 1; return 0; }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"int f(void) { return !__builtin_trap; }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void f(void) { (void)(1 ? 0 : __builtin_trap); }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void g(void (*)(void)); void f(void) { g(__builtin_trap); }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void f(void) { void (*p)(void) = ({ __builtin_trap; }); }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
 
 		{"long (*p)(long, long) = __builtin_expect;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
 		{"int (*p)(unsigned) = __builtin_clz;", "test.c:1: built-in function '__builtin_clz' must be directly called"},
