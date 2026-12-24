@@ -2491,6 +2491,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 	f.line++
 	f.pos = i
 	p.lines += f.line - first
+	p.variableNames(f, toks)
 	return toks
 }
 
