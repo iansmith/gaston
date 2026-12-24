@@ -1495,6 +1495,15 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		n.Children, n.NoProto = fn.paramNodes(), fn.NoProto
 		return
 	}
+	if n.Type == TypeTypeof && isFunc {
+		// The type name is "typeof(f)": written out, the parser reports it.
+		switch n.Kind {
+		case KindCompoundLit:
+			st.errorAt(n, errs, "compound literal has function type")
+		case KindCast:
+			st.errorAt(n, errs, "cast specifies a function type")
+		}
+	}
 	t := typeOf(expr)
 	if n.Type != TypeTypeof && n.Type != TypeIntArray && isFunc {
 		t = expr.Pointee // "typeof(f) *p" points to the function type itself
