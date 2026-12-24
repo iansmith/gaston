@@ -794,8 +794,10 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 			}
 			seen[name] = true
 		})
-		if m.Type == TypeIntArray && m.Val < 0 && !isUnion {
+		if m.Type == TypeIntArray && m.Val < 0 {
 			switch {
+			case isUnion:
+				l.Error(fmt.Sprintf("flexible array member '%s' in a union", m.Name))
 			case i != len(members)-1:
 				l.Error(fmt.Sprintf("flexible array member '%s' is not at the end of the struct", m.Name))
 			case i == 0:

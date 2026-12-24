@@ -46,6 +46,7 @@ var warningClasses = []struct{ text, class string }{
 	{"used in arithmetic", "pointer-arith"},
 	{"used in subtraction", "pointer-arith"},
 	{"conflicting types for built-in function", "builtin-declaration-mismatch"},
+	{"initialization of a flexible array member", "pedantic"},
 }
 
 func warningClass(msg string) string {

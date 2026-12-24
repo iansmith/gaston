@@ -473,3 +473,46 @@ func TestCalledObject(t *testing.T) {
 		{always, "int par(int x) { return x(); }", true},
 	})
 }
+
+// TestFlexibleArrayInit: a flexible array member is initialized, as an
+// extension, in an object of static storage duration that is not part of
+// another; a union has none.
+func TestFlexibleArrayInit(t *testing.T) {
+	const fs = "struct fs { int n; int a[]; }; struct fc { int n; char a[]; };\n" +
+		"__extension__ struct in { int k; struct fs s; }; __extension__ union w { int k; struct fs s; };\n"
+	checkSeverities(t, []sevTest{
+		{ok, fs + "struct fs v = { 1 }; int f(void) { struct fs v = { 1 }, w = v; static struct fs x = { .n = 2 }; return v.n + w.n + x.n; }", true},
+		{ok, fs + "__extension__ struct in v = { 1, { 2 } }; __extension__ struct fs arr[2] = { { 1 }, { 3 } };", true},
+		{ok, fs + "__extension__ struct in v = { 1, { 2, { } } }; __extension__ struct fs arr[2] = { { 1, { } }, { 3, { } } };", true},
+		{ok, fs + "__extension__ struct ic { int k; struct fc s; int z; } v = { 1, { 2, \"abc\" }, 3 }, w = { .s.a = \"abc\" }, x = { 1, { 2, { \"abc\" } } };", true},
+		{ok, fs + "__extension__ union uc { struct fc s; char room[40]; } v = { { 2, \"abc\" } }, w = { 2, \"abc\" };", true},
+		{ifPedantic, fs + "struct fs v = { 1, { 2, 3 } };", true},
+		{ifPedantic, fs + "struct fs v = { 1, 2, 3 };", true},
+		{ifPedantic, fs + "struct fs v = { .a[5] = 2 };", true},
+		{ifPedantic, fs + "struct fc v = { 1, \"ab\" };", true},
+		{ifPedantic, fs + "int f(void) { static struct fs v = { 1, { 2, 3 } }; return v.n; }", true},
+		{ifPedantic, fs + "struct fs *p = &(struct fs){ 1, { 2, 3 } };", true},
+		{always, fs + "int f(void) { struct fs v = { 1, { 2, 3 } }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs v = { 1, 2 }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs v = { 1, { } }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs v = { .a = { 1 } }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs v = { .a[0] = 1 }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fc v = { 1, \"ab\" }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fc v = { 1, \"\" }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs *p = &(struct fs){ 1, { 2, 3 } }; return p->n; }", true},
+		{always, fs + "int f(void) { static struct fs *p = &(struct fs){ 1, { 2, 3 } }; return p->n; }", true},
+		{always, fs + "__extension__ struct in v = { 1, { 2, { 3 } } };", true},
+		{always, fs + "__extension__ struct in v = { 1, 2, 3 };", true},
+		{always, fs + "__extension__ struct fs arr[2] = { { 1, { 2 } }, { 3 } };", true},
+		{always, fs + "union w v = { .s = { 2, { 3 } } };", true},
+		{always, fs + "int f(void) { __extension__ struct in v = { 1, { 2, { 3 } } }; return v.k; }", true},
+		{always, fs + "__extension__ struct in v = { .s.a[1] = 1 };", true},
+		{always, fs + "__extension__ struct in v = { .s.a = { 1 } };", true},
+		{always, fs + "__extension__ struct fc arr[2] = { { 1, \"abc\" }, { 2 } };", true},
+		{always, fs + "__extension__ struct ic { int k; struct fc s; } arr[2] = { { 1, { 2, \"abc\" } } };", true},
+		{always, fs + "__extension__ struct ic { int k; struct fc s; } v = { 1, { 2, { 'a' } } };", true},
+		{always, fs + "int f(void) { __extension__ struct fs arr[2] = { { 1, { } }, { 2, { } } }; return arr[0].n; }", true},
+		{always, fs + "int f(void) { __extension__ union uc { struct fc s; char room[40]; } v = { { 2, \"abc\" } }; return v.s.n; }", true},
+		{always, "union fu { int n; int a[]; };", true},
+	})
+}

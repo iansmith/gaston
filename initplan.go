@@ -96,6 +96,9 @@ type initPlanner struct {
 	errs     *[]string
 	entry    *Node // the initializer or list entry being applied
 	isStatic bool
+	top      initType // the type of the object
+	elems    int      // array elements around the subobject being initialized
+	flexible bool     // the initialization of a flexible array member was reported
 
 	leaves  []initLeaf
 	scalars map[[2]int]int   // (offset, bit offset) -> index of the leaf there
@@ -164,6 +167,7 @@ func planInit(decl, init *Node, isStatic bool, st *symTable, errs *[]string) *in
 	if t.kind == TypeIntArray && t.count <= 0 {
 		t.count = -1 // completed by the initializer
 	}
+	p.top = t
 	nerr := len(*errs)
 
 	size := 0
@@ -659,7 +663,47 @@ func (p *initPlanner) members(t initType, off int, c *initCursor, braces bool, s
 // member initializes subobject idx of t from the next value in c.
 func (p *initPlanner) member(t initType, off, idx int, c *initCursor) {
 	mt, moff, f := p.locate(t, off, idx)
+	p.flexibleMember(t, mt, off, f, c.peek().Children[0])
+	if t.kind == TypeIntArray {
+		p.elems++
+		defer func() { p.elems-- }()
+	}
 	p.value(mt, moff, f, c)
+}
+
+// flexibleMember checks the initializer v of member f, of type mt, of the
+// struct of type t at off, if f is a flexible array member. Only an object
+// that is allocated once can be made longer by its initializer, which is an
+// extension, and gcc takes no values for the member of a struct in another
+// object.
+func (p *initPlanner) flexibleMember(t, mt initType, off int, f *StructField, v *Node) {
+	if f == nil || !f.IsFlexArray {
+		return
+	}
+	isString := func(v *Node) bool { return v.Kind == KindStrLit && mt.takesString(v) }
+	nested := off != 0 || p.top.kind != TypeStruct || p.top.tag != t.tag
+	switch {
+	case !p.isStatic && p.st.locals != nil: // a compound literal outside a function is static
+		p.errorf("non-static initialization of a flexible array member")
+	case v.Kind == KindInitList && len(v.Children) == 0:
+	case isString(v) || v.Kind == KindInitList && len(v.Children) == 1 && v.Children[0].Op == "" && isString(v.Children[0].Children[0]):
+		if p.elems > 0 {
+			p.errorf("initialization of flexible array member in a nested context")
+		} else if !nested {
+			p.pedanticFlexible()
+		}
+	case nested:
+		p.errorf("initialization of flexible array member in a nested context")
+	default:
+		p.pedanticFlexible()
+	}
+}
+
+func (p *initPlanner) pedanticFlexible() {
+	if !p.flexible {
+		p.flexible = true
+		p.st.report(p.errs, ifPedantic, "initialization of a flexible array member")
+	}
 }
 
 // locate returns type and offset of subobject idx of t.
@@ -993,6 +1037,11 @@ func (p *initPlanner) selected(t initType, off, idx int, e *Node, through bool, 
 	next := e.Children[0]
 	if through {
 		next = e
+	}
+	p.flexibleMember(t, mt, off, f, next)
+	if t.kind == TypeIntArray {
+		p.elems++
+		defer func() { p.elems-- }()
 	}
 	if next.Kind == KindInitEntry {
 		if !mt.isAggregate() {
