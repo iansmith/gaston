@@ -552,16 +552,16 @@ scan:
 	}
 
 	if c == '"' {
-		return l.scanString(lval, TypeChar)
+		return l.scanString(lval, "")
 	}
 
 	// Identifiers and keywords.
 	if identCharLen(l.src, l.pos) > 0 {
 		word := l.scanIdentifier() // with universal character names (ucn.go)
-		if elem, ok := literalPrefixes[word]; ok && l.pos < len(l.src) && encodingPrefix(word, l.src[l.pos]) {
+		if _, ok := literalPrefixes[word]; ok && l.pos < len(l.src) && encodingPrefix(word, l.src[l.pos]) {
 			switch l.src[l.pos] {
 			case '"':
-				return l.scanString(lval, elem)
+				return l.scanString(lval, word)
 			case '\'':
 				return l.scanTok(lval) // charConstant, which looks at the prefix
 			}

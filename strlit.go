@@ -15,30 +15,42 @@ var literalPrefixes = map[string]TypeKind{
 	"u8": TypeChar,
 }
 
+// literalElem returns the type of the elements of a string literal with the
+// prefix, "" for none. In C2X, UTF-8 characters have a type of their own.
+func literalElem(prefix string) TypeKind {
+	switch {
+	case prefix == "":
+		return TypeChar
+	case prefix == "u8" && cStd.version >= c2x:
+		return TypeUnsignedChar
+	}
+	return literalPrefixes[prefix]
+}
+
 // scanString scans a string literal and the ones adjacent to it, starting at
-// the opening quote; elem is the element type its prefix gives. The token's
+// the opening quote; prefix is what is before that. The token's
 // value is the object's bytes without the last one, which is always 0, and its
 // ival the element type.
-func (l *lexer) scanString(lval *yySymType, elem TypeKind) int {
+func (l *lexer) scanString(lval *yySymType, prefix string) int {
 	var chars []strChar
 	for {
 		var ok bool
 		if chars, ok = l.scanStringBody(chars); !ok {
 			return 0
 		}
-		prefix, found := l.nextString()
+		next, found := l.nextString()
 		if !found {
 			break
 		}
-		if e := literalPrefixes[prefix]; prefix != "" && e != TypeChar {
-			if elem != TypeChar && elem != e {
-				l.Error("concatenation of string literals of different types")
-			}
-			elem = e
+		if prefix != "" && next != "" && next != prefix {
+			l.Error("unsupported non-standard concatenation of string literals")
+		} else if next != "" {
+			prefix = next
 		}
 	}
+	elem := literalElem(prefix)
 	l.sayEscapes(elem, true)
-	if elem == TypeChar {
+	if size, _ := scalarSize(elem); size == 1 {
 		lval.sval = string(narrowChars(chars))
 		lval.ival = int(elem)
 		return STRING_LIT
@@ -243,6 +255,15 @@ func strLitNode(content string, elem TypeKind) *Node {
 func strLitType(content string, elem TypeKind) *CType {
 	size, _ := scalarSize(elem)
 	return arrayCType(leafCType(elem), (len(content)+1)/size)
+}
+
+// isByteStr reports whether n is a string literal that is no wide one.
+func isByteStr(n *Node) bool {
+	if !isStrLit(n) {
+		return false
+	}
+	size, _ := scalarSize(strElem(n))
+	return size == 1
 }
 
 // strElem returns the element type of the string literal n.

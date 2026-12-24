@@ -65,7 +65,13 @@ typedef _Atomic __UINTMAX_TYPE__   atomic_uintmax_t;
 #define ATOMIC_LLONG_LOCK_FREE    __GCC_ATOMIC_LLONG_LOCK_FREE
 #define ATOMIC_POINTER_LOCK_FREE  __GCC_ATOMIC_POINTER_LOCK_FREE
 
+#if defined __STDC_VERSION__ && __STDC_VERSION__ > 201710L
+typedef _Atomic __CHAR8_TYPE__     atomic_char8_t;
+#define ATOMIC_CHAR8_T_LOCK_FREE  __GCC_ATOMIC_CHAR8_T_LOCK_FREE
+#define __STDC_VERSION_STDATOMIC_H__ 202311L
+#else
 #define ATOMIC_VAR_INIT(value) (value)
+#endif
 #define kill_dependency(y) (y)
 #define atomic_is_lock_free(obj) __atomic_is_lock_free(sizeof(*(obj)), (obj))
 

@@ -69,6 +69,9 @@ func (s cStandard) macros() string {
 	if s.strict {
 		out.WriteString("#define __STRICT_ANSI__ 1\n#undef linux\n#undef unix\n")
 	}
+	if s.version >= c2x {
+		out.WriteString("#define __CHAR8_TYPE__ unsigned char\n#define __GCC_ATOMIC_CHAR8_T_LOCK_FREE 2\n")
+	}
 	// uchar.h and its literals came with C11; GNU C99 has them as well.
 	if s.version < "199901L" || s.strict && s.version < "201112L" {
 		out.WriteString("#undef __STDC_UTF_16__\n#undef __STDC_UTF_32__\n")
