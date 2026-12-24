@@ -58,6 +58,7 @@ var intSemanticsTests = []string{
 	"range_designator_override",
 	"typeof_member",
 	"typeof_bitfield",
+	"typeof_param",
 	"typeof_types",
 	"ushort_param",
 	"wide_bitfields",
