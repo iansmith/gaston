@@ -53844,3 +53844,61 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/tmpnam.c picolibc
  
  /* No requirement for re-entrancy for this variable */
  static char _tmpnam[L_tmpnam];
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fgetc.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/fgetc.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fgetc.c	2026-12-24 13:53:46.205522692 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/fgetc.c	2026-12-24 13:53:46.222513249 +0000
+@@ -45,6 +45,11 @@
+ 	if ((unget = __atomic_exchange_ungetc(&stream->unget, 0)) != 0)
+ 		return (unsigned char) unget;
+ 
++	/* The end of a file stays until clearerr, a seek or ungetc (C11
++	   7.21.7.1). */
++	if (stream->flags & __SEOF)
++		return EOF;
++
+ 	rv = stream->get(stream);
+ 	if (rv < 0) {
+ 		/* if != _FDEV_ERR, assume it's _FDEV_EOF */
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fgets.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/fgets.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fgets.c	2026-12-24 13:53:46.200361436 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/fgets.c	2026-12-24 13:53:46.222324880 +0000
+@@ -43,8 +43,13 @@
+ 
+ 	size--;
+ 	for (c = 0, cp = str; c != '\n' && size > 0; size--, cp++) {
+-		if ((c = getc(stream)) == EOF)
+-			return NULL;
++		if ((c = getc(stream)) == EOF) {
++			/* The end of the file ends a last line that has no
++			   newline; after an error there is no line. */
++			if (cp == str || !(stream->flags & __SEOF))
++				return NULL;
++			break;
++		}
+ 		*cp = (char)c;
+ 	}
+ 	*cp = '\0';
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/gets.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/gets.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/gets.c	2026-12-24 13:53:46.202987238 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/gets.c	2026-12-24 13:53:46.222444555 +0000
+@@ -41,12 +41,16 @@
+ 	if ((stdin->flags & __SRD) == 0)
+ 		return NULL;
+ 
+-	for (c = 0, cp = str; c != '\n'; cp++) {
+-		if ((c = getchar()) == EOF)
+-			return NULL;
++	for (cp = str; (c = getchar()) != '\n'; cp++) {
++		if (c == EOF) {
++			/* As in fgets. */
++			if (cp == str || !(stdin->flags & __SEOF))
++				return NULL;
++			break;
++		}
+ 		*cp = (char)c;
+ 	}
+-	*--cp = '\0';
++	*cp = '\0';
+ 
+ 	return str;
+ }
