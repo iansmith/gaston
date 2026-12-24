@@ -196,9 +196,9 @@ class but that and `SAME` makes the exit status 1. gaston is given
 13 warns about and gaston otherwise refuses. Without csmith the command says
 that it checked nothing and exits with status 0.
 
-## What the failures are (master after PR #112)
+## What the failures are (master after PR #115)
 
-38 of the 41 entries pass. `brotli` and `xxhash` (inline asm, reduction 6) do
+41 of the 45 entries pass. `brotli`, `xxhash` and `mbedtls` (inline asm, reduction 6) do
 not compile, and each has a second entry that avoids the construct and passes.
 `onig` passes since universal character names exist (reduction 11).
 `tcc-self` gives wrong output (reduction 16). Every other program passes as its authors wrote it, LibTomMath
