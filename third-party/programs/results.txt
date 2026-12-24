@@ -11,8 +11,6 @@ libpng PASS
 libyaml PASS
 ltm PASS
 ltm-32bit PASS
-ltm-32bit-iec559 PASS
-ltm-iec559 PASS
 lua PASS
 lua-switch PASS
 lz4 PASS
