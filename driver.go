@@ -180,6 +180,19 @@ next:
 			o.sysroot = args[i]
 			continue
 		}
+		if param, ok := strings.CutPrefix(arg, "--param="); ok || arg == "--param" {
+			if !ok {
+				if i+1 == len(args) {
+					return nil, fmt.Errorf("missing argument to '%s'", arg)
+				}
+				i++
+				param = args[i]
+			}
+			if err := checkParam(param); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if std, ok := strings.CutPrefix(name, "std="); ok {
 			var err error
 			if cStd, err = parseCStandard(std); err != nil {
