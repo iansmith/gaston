@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 )
@@ -470,4 +471,27 @@ func (p *preprocessor) reportTrigraphs(src string, replacing bool) {
 			state = slash
 		}
 	}
+}
+
+// fileName is the value of __FILE_NAME__: the name of the file being read, as
+// __FILE__ has it, without its directories.
+func fileName(p *preprocessor) string {
+	name := p.files[len(p.files)-1].name
+	return name[strings.LastIndexByte(name, '/')+1:]
+}
+
+// fileTimestamp is the value of __TIMESTAMP__: when the file being read was
+// last changed, in the local time and as asctime writes it. #line does not
+// change the file, and SOURCE_DATE_EPOCH is not asked, as in GCC. Text that
+// is no file has the time of the compilation.
+func fileTimestamp(p *preprocessor) string {
+	changed := p.started
+	if path := p.files[len(p.files)-1].path; path != "" {
+		info, err := os.Stat(path)
+		if err != nil {
+			return "??? ??? ?? ??:??:?? ????"
+		}
+		changed = info.ModTime()
+	}
+	return changed.Local().Format("Mon Jan _2 15:04:05 2006")
 }
