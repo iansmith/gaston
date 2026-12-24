@@ -268,9 +268,55 @@ func pdpmake() program {
 	}
 }
 
+// byacc is Berkeley Yacc on the 68 grammars of its test suite, 36 of which it
+// is meant to refuse, and four parsers that the package ships as yacc wrote
+// them, on a calculation.
+func byacc() program {
+	p := program{
+		name: "byacc", dir: "byacc-20240109",
+		cflags: []string{"-DYYPATCH=20240109", "-DHAVE_MKSTEMP=1", "-DHAVE_GETOPT=1", "-DHAVE_FCNTL_H=1", "-DHAVE_UNISTD_H=1",
+			"-DHAVE_STDLIB_H=1", "-DHAVE_VSNPRINTF=1", "-DHAVE_INTTYPES_H=1"},
+		bins: []binary{
+			{"yacc", prefixed(".", "closure error graph lalr lr0 main mkpar mstring output reader yaccpar symtab verbose warshall")},
+			{"calc", []string{"test/yacc/calc.tab.c"}}, {"calc3", []string{"test/yacc/calc3.tab.c"}},
+			{"pure_calc", []string{"test/yacc/pure_calc.tab.c"}},
+			{"code_calc", []string{"test/yacc/code_calc.code.c", "test/yacc/code_calc.tab.c"}},
+		},
+		setup: func(src, _, work string) error {
+			if err := copyFiles(filepath.Join(src, "test", "*.y"), filepath.Join(work, "test")); err != nil {
+				return err
+			}
+			sums := "a = 10\nb = a * 3 + 4\nb % 7\n(a + b) / 2\n-a\na & 6\na | 5\n017 + 1\nc = b * b * b\nc - 1\n) oops\nc / a\n"
+			return os.WriteFile(filepath.Join(work, "calc.in"), []byte(sums), 0o644)
+		},
+	}
+	for _, g := range strings.Fields("calc calc1 calc2 calc3 calc_code_all calc_code_default calc_code_imports " +
+		"calc_code_provides calc_code_requires calc_code_top code_calc code_debug code_error empty err_syntax10 " +
+		"err_syntax11 err_syntax12 err_syntax18 err_syntax20 error expr.oxout grammar inherit0 inherit1 ok_syntax1 " +
+		"pure_calc pure_error quote_calc quote_calc2 quote_calc3 quote_calc4 varsyntax_calc1") {
+		p.steps = append(p.steps, run("yacc", "-v", "-d", "-b", g, "test/"+g+".y"))
+		p.outputs = append(p.outputs, g+".tab.c", g+".tab.h", g+".output")
+	}
+	for _, g := range strings.Fields("btyacc_calc1 btyacc_demo btyacc_destroy1 btyacc_destroy2 btyacc_destroy3 " +
+		"err_inherit1 err_inherit2 err_inherit3 err_inherit4 err_inherit5 err_syntax1 err_syntax13 err_syntax14 " +
+		"err_syntax15 err_syntax16 err_syntax17 err_syntax19 err_syntax2 err_syntax21 err_syntax22 err_syntax23 " +
+		"err_syntax24 err_syntax25 err_syntax26 err_syntax27 err_syntax3 err_syntax4 err_syntax5 err_syntax6 " +
+		"err_syntax7 err_syntax7a err_syntax7b err_syntax8 err_syntax8a err_syntax9 inherit2") {
+		p.steps = append(p.steps, run("yacc", "-v", "-d", "-b", "bad", "test/"+g+".y").failing())
+	}
+	p.steps = append(p.steps,
+		run("yacc", "-g", "-r", "-t", "-l", "-P", "-i", "-s", "-b", "opt", "test/grammar.y"),
+		run("yacc", "-p", "zz", "-o", "named.c", "-H", "named.h", "test/quote_calc3.y"),
+		run("yacc", "-V"),
+		run("calc").from("calc.in"), run("calc3").from("calc.in"), run("pure_calc").from("calc.in"),
+		run("code_calc").from("calc.in"))
+	p.outputs = append(p.outputs, "opt.code.c", "opt.dot", "opt.tab.c", "opt.tab.i", "named.c", "named.h")
+	return p
+}
+
 func programs3() []program {
 	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
 		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase(),
 		ltm("ltm", false), ltm("ltm-32bit", false, "-DMP_32BIT"),
-		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1"), oksh(), pdpmake()}
+		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1"), oksh(), pdpmake(), byacc()}
 }

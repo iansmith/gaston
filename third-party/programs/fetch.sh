@@ -122,3 +122,6 @@ fetch oksh-7.5 oksh-7.5.tar.gz \
 fetch pdpmake-2.0.3 pdpmake-2.0.3.tar.gz \
 	92fe09b614ebe94de25154b383cc136b07f75e26d5e2febf27a343c4b8fa18ad \
 	https://github.com/rmyorston/pdpmake/archive/refs/tags/2.0.3.tar.gz
+fetch byacc-20240109 byacc-20240109.tgz \
+	f2897779017189f1a94757705ef6f6e15dc9208ef079eea7f28abec577e08446 \
+	https://invisible-mirror.net/archives/byacc/byacc-20240109.tgz
