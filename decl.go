@@ -1142,6 +1142,9 @@ func (l *lexer) enumerator(name string, val int) *Node {
 		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
 	}
 	l.declareName(name, nameEnumConst, false)
+	if _, isTypedef := l.typedefs[name]; isTypedef && l.inner() != l.scope.scopes[0] {
+		l.shadowTypedef(name) // of an enclosing scope: see lexer.identifier
+	}
 	l.enumValue(val)
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1
