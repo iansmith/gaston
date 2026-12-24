@@ -11,57 +11,288 @@ import (
 	"fmt"
 	"math/big"
 	"math/bits"
+	"regexp"
 	"strings"
+	"sync"
 )
 
 const builtinPrefix = "__builtin_"
 
-// libraryBuiltins maps the name after __builtin_ to the prototype of the
-// library function it stands for, used when the program declares none itself:
-// the result, then the parameters. v void, p void *, s char *, P and S the
-// same to const, i int, l long, z size_t, f float, d double, e long double,
-// F D E the complex types of these three, . the variable arguments.
-var libraryBuiltins = map[string]string{
-	"abort": "v", "exit": "vi", "_Exit": "vi",
-
-	"malloc": "pz", "calloc": "pzz", "realloc": "ppz", "free": "vp",
-
-	"memcpy": "ppPz", "memmove": "ppPz", "memset": "ppiz", "memchr": "pPiz", "memcmp": "iPPz",
-	"strlen": "zS", "strdup": "sS",
-	"strcmp": "iSS", "strncmp": "iSSz",
-	"strcpy": "ssS", "strncpy": "ssSz", "strcat": "ssS", "strncat": "ssSz",
-	"strchr": "sSi", "strrchr": "sSi", "strstr": "sSS",
-
-	"printf": "iS.", "fprintf": "ipS.", "sprintf": "isS.", "snprintf": "iszS.",
-	"puts": "iS", "putchar": "ii",
-
-	"copysignf": "fff",
-
-	// libgcc's, and the linker's own here (clearcache.go).
-	"__clear_cache": "vpp",
-
-	// <complex.h>. conj, creal, cimag and carg are in complexbuiltin.go.
-	"cabs": "dD", "cabsf": "fF", "cabsl": "eE",
-	"cacos": "DD", "cacosf": "FF", "cacosl": "EE",
-	"cacosh": "DD", "cacoshf": "FF", "cacoshl": "EE",
-	"casin": "DD", "casinf": "FF", "casinl": "EE",
-	"casinh": "DD", "casinhf": "FF", "casinhl": "EE",
-	"catan": "DD", "catanf": "FF", "catanl": "EE",
-	"catanh": "DD", "catanhf": "FF", "catanhl": "EE",
-	"ccos": "DD", "ccosf": "FF", "ccosl": "EE",
-	"ccosh": "DD", "ccoshf": "FF", "ccoshl": "EE",
-	"cexp": "DD", "cexpf": "FF", "cexpl": "EE",
-	"clog": "DD", "clogf": "FF", "clogl": "EE",
-	"cpow": "DDD", "cpowf": "FFF", "cpowl": "EEE",
-	"cproj": "DD", "cprojf": "FF", "cprojl": "EE",
-	"csin": "DD", "csinf": "FF", "csinl": "EE",
-	"csinh": "DD", "csinhf": "FF", "csinhl": "EE",
-	"csqrt": "DD", "csqrtf": "FF", "csqrtl": "EE",
-	"ctan": "DD", "ctanf": "FF", "ctanl": "EE",
-	"ctanh": "DD", "ctanhf": "FF", "ctanhl": "EE",
+// libraryDecls declares the library functions that gcc 13 has as built-in
+// functions, with the types gcc gives them: FILE *, struct tm * and the
+// floating-point environment are void *. The program may call each as
+// __builtin_NAME, which is the library function NAME with this prototype,
+// whatever the program declares; and a call of NAME that no declaration is in
+// scope for has this type where gcc gives it (implicitfn.go).
+//
+// They are in the order of the standards that have them: std is the first of
+// the options -std=c89, iso9899:199409, c99, c11 and c2x with which gcc knows
+// the functions under their own names, "gnu" for those that it knows so only
+// when the standard is not a strict one (-std=gnu17, the default).
+//
+// math declares the functions that are three functions each: "T f(T)" is
+// "double f(double)", "float ff(float)" and "long double fl(long double)".
+//
+// The list is gcc's, measured on this host: testdata/gcc13_library_builtins.txt
+// has it as gcc prints it and says how it was made, and TestLibraryBuiltinList
+// holds this table to it. The versions of the functions of <math.h> for the
+// _FloatN and _DecimalN types are not here: gaston has no such types.
+var libraryDecls = []struct{ std, decls, math string }{
+	{"c89", `
+void abort(void), exit(int), free(void *);
+void *calloc(unsigned long, unsigned long), *malloc(unsigned long);
+void *memchr(const void *, int, unsigned long), *memcpy(void *, const void *, unsigned long);
+void *memmove(void *, const void *, unsigned long), *memset(void *, int, unsigned long);
+void *realloc(void *, unsigned long);
+char *strcat(char *, const char *), *strchr(const char *, int), *strcpy(char *, const char *);
+char *strncat(char *, const char *, unsigned long), *strncpy(char *, const char *, unsigned long);
+char *strpbrk(const char *, const char *), *strrchr(const char *, int), *strstr(const char *, const char *);
+double acos(double), asin(double), atan(double), atan2(double, double), ceil(double), cos(double);
+double cosh(double), exp(double), fabs(double), floor(double), fmod(double, double), frexp(double, int *);
+double ldexp(double, int), log(double), log10(double), modf(double, double *), pow(double, double);
+double sin(double), sinh(double), sqrt(double), tan(double), tanh(double);
+int abs(int), fprintf(void *, const char *, ...), fputc(int, void *), fputs(const char *, void *);
+int fscanf(void *, const char *, ...), isalnum(int), isalpha(int), iscntrl(int), isdigit(int), isgraph(int);
+int islower(int), isprint(int), ispunct(int), isspace(int), isupper(int), isxdigit(int);
+int memcmp(const void *, const void *, unsigned long), printf(const char *, ...), putc(int, void *);
+int putchar(int), puts(const char *), scanf(const char *, ...), sprintf(char *, const char *, ...);
+int sscanf(const char *, const char *, ...), strcmp(const char *, const char *);
+int strncmp(const char *, const char *, unsigned long), tolower(int), toupper(int);
+int vfprintf(void *, const char *, __builtin_va_list), vprintf(const char *, __builtin_va_list);
+int vsprintf(char *, const char *, __builtin_va_list);
+long labs(long);
+unsigned long fwrite(const void *, unsigned long, unsigned long, void *);
+unsigned long strcspn(const char *, const char *);
+unsigned long strftime(char *, unsigned long, const char *, const void *), strlen(const char *);
+unsigned long strspn(const char *, const char *);
+`, `
+`},
+	{"iso9899:199409", `
+int iswalnum(unsigned), iswalpha(unsigned), iswcntrl(unsigned), iswdigit(unsigned), iswgraph(unsigned);
+int iswlower(unsigned), iswprint(unsigned), iswpunct(unsigned), iswspace(unsigned), iswupper(unsigned);
+int iswxdigit(unsigned);
+unsigned towlower(unsigned), towupper(unsigned);
+`, `
+`},
+	{"c99", `
+void _Exit(int);
+double nexttoward(double, long double);
+float acosf(float), asinf(float), atan2f(float, float), atanf(float), ceilf(float), cosf(float);
+float coshf(float), expf(float), fabsf(float), floorf(float), fmodf(float, float), frexpf(float, int *);
+float ldexpf(float, int), log10f(float), logf(float), modff(float, float *), nexttowardf(float, long double);
+float powf(float, float), sinf(float), sinhf(float), sqrtf(float), tanf(float), tanhf(float);
+int feclearexcept(int), fegetenv(void *), fegetexceptflag(void *, int), fegetround(void);
+int feholdexcept(void *), feraiseexcept(int), fesetenv(const void *), fesetexceptflag(const void *, int);
+int fesetround(int), fetestexcept(int), feupdateenv(const void *), isblank(int), isinf(), isnan();
+int iswblank(unsigned), snprintf(char *, unsigned long, const char *, ...);
+int vfscanf(void *, const char *, __builtin_va_list), vscanf(const char *, __builtin_va_list);
+int vsnprintf(char *, unsigned long, const char *, __builtin_va_list);
+int vsscanf(const char *, const char *, __builtin_va_list);
+long imaxabs(long);
+long double acosl(long double), asinl(long double), atan2l(long double, long double), atanl(long double);
+long double ceill(long double), coshl(long double), cosl(long double), expl(long double), fabsl(long double);
+long double floorl(long double), fmodl(long double, long double), frexpl(long double, int *);
+long double ldexpl(long double, int), log10l(long double), logl(long double);
+long double modfl(long double, long double *), nexttowardl(long double, long double);
+long double powl(long double, long double), sinhl(long double), sinl(long double), sqrtl(long double);
+long double tanhl(long double), tanl(long double);
+long long llabs(long long);
+`, `
+T acosh(T), asinh(T), atanh(T), cabs(_Complex T), carg(_Complex T), cbrt(T), cimag(_Complex T);
+T copysign(T, T), creal(_Complex T), erf(T), erfc(T), exp2(T), expm1(T), fdim(T, T), fma(T, T, T);
+T fmax(T, T), fmin(T, T), hypot(T, T), lgamma(T), log1p(T), log2(T), logb(T), nan(const char *);
+T nearbyint(T), nextafter(T, T), remainder(T, T), remquo(T, T, int *), rint(T), round(T), scalbln(T, long);
+T scalbn(T, int), tgamma(T), trunc(T);
+int ilogb(T);
+long lrint(T), lround(T);
+long long llrint(T), llround(T);
+_Complex T cacos(_Complex T), cacosh(_Complex T), casin(_Complex T), casinh(_Complex T), catan(_Complex T);
+_Complex T catanh(_Complex T), ccos(_Complex T), ccosh(_Complex T), cexp(_Complex T), clog(_Complex T);
+_Complex T conj(_Complex T), cpow(_Complex T, _Complex T), cproj(_Complex T), csin(_Complex T);
+_Complex T csinh(_Complex T), csqrt(_Complex T), ctan(_Complex T), ctanh(_Complex T);
+`},
+	{"c11", `
+void *aligned_alloc(unsigned long, unsigned long);
+`, `
+`},
+	{"c2x", `
+char *strdup(const char *), *strndup(const char *, unsigned long);
+`, `
+T exp10(T), roundeven(T);
+`},
+	{"gnu", `
+void __clear_cache(void *, void *), _exit(int), bcopy(const void *, void *, unsigned long);
+void bzero(void *, unsigned long);
+void *__memcpy_chk(void *, const void *, unsigned long, unsigned long);
+void *__memmove_chk(void *, const void *, unsigned long, unsigned long);
+void *__mempcpy_chk(void *, const void *, unsigned long, unsigned long);
+void *__memset_chk(void *, int, unsigned long, unsigned long), *alloca(unsigned long);
+void *mempcpy(void *, const void *, unsigned long);
+char *__stpcpy_chk(char *, const char *, unsigned long);
+char *__stpncpy_chk(char *, const char *, unsigned long, unsigned long);
+char *__strcat_chk(char *, const char *, unsigned long), *__strcpy_chk(char *, const char *, unsigned long);
+char *__strncat_chk(char *, const char *, unsigned long, unsigned long);
+char *__strncpy_chk(char *, const char *, unsigned long, unsigned long);
+char *dcgettext(const char *, const char *, int), *dgettext(const char *, const char *);
+char *gettext(const char *), *index(const char *, int), *rindex(const char *, int);
+char *stpcpy(char *, const char *), *stpncpy(char *, const char *, unsigned long);
+double gamma_r(double, int *), lgamma_r(double, int *);
+float gammaf_r(float, int *), lgammaf_r(float, int *);
+int __fprintf_chk(void *, int, const char *, ...), __printf_chk(int, const char *, ...);
+int __snprintf_chk(char *, unsigned long, int, unsigned long, const char *, ...);
+int __sprintf_chk(char *, int, unsigned long, const char *, ...);
+int __vfprintf_chk(void *, int, const char *, __builtin_va_list);
+int __vprintf_chk(int, const char *, __builtin_va_list);
+int __vsnprintf_chk(char *, unsigned long, int, unsigned long, const char *, __builtin_va_list);
+int __vsprintf_chk(char *, int, unsigned long, const char *, __builtin_va_list);
+int bcmp(const void *, const void *, unsigned long), execl(const char *, const char *, ...);
+int execle(const char *, const char *, ...), execlp(const char *, const char *, ...);
+int execv(const char *, char *const *), execve(const char *, char *const *, char *const *);
+int execvp(const char *, char *const *), ffs(int), ffsimax(long), ffsl(long), ffsll(long long), fork(void);
+int fprintf_unlocked(void *, const char *, ...), fputc_unlocked(int, void *);
+int fputs_unlocked(const char *, void *), isascii(int), isinff(float), isinfl(long double), isnanf(float);
+int isnanl(long double), posix_memalign(void **, unsigned long, unsigned long);
+int printf_unlocked(const char *, ...), putc_unlocked(int, void *), putchar_unlocked(int);
+int puts_unlocked(const char *), signbit(), signbitf(float), signbitl(long double);
+int strcasecmp(const char *, const char *), strncasecmp(const char *, const char *, unsigned long);
+int toascii(int);
+long strfmon(char *, unsigned long, const char *, ...);
+long double gammal_r(long double, int *), lgammal_r(long double, int *);
+unsigned long fwrite_unlocked(const void *, unsigned long, unsigned long, void *);
+unsigned long strnlen(const char *, unsigned long);
+`, `
+void sincos(T, T *, T *);
+T drem(T, T), gamma(T), j0(T), j1(T), jn(int, T), pow10(T), scalb(T, T), significand(T), y0(T), y1(T);
+T yn(int, T);
+int finite(T);
+_Complex T clog10(_Complex T);
+`},
 }
 
-// builtinSig is the FuncSig that a libraryBuiltins prototype spells.
+var (
+	mathVersions  = []struct{ typ, suffix string }{{"double", ""}, {"float", "f"}, {"long double", "l"}}
+	declaredName  = regexp.MustCompile(`(\w+)\(`)
+	typeParameter = regexp.MustCompile(`\bT\b`)
+)
+
+// libraryBuiltinSource is the C source of the declarations of libraryDecls
+// for the standard std, of all of them if std is "".
+func libraryBuiltinSource(std string) string {
+	src := ""
+	for _, d := range libraryDecls {
+		if std != "" && d.std != std {
+			continue
+		}
+		src += d.decls
+		for _, v := range mathVersions {
+			decls := declaredName.ReplaceAllString(d.math, "${1}"+v.suffix+"(")
+			src += typeParameter.ReplaceAllString(decls, v.typ)
+		}
+	}
+	return src
+}
+
+// libraryTable is libraryDecls parsed: the function declaration of each name,
+// and the standard that has the function.
+type libraryTable struct {
+	once  sync.Once
+	decls map[string]*Node
+	std   map[string]string
+}
+
+// libraryTables are the tables for long double as it is and as it is with
+// -mlong-double-64.
+var libraryTables [2]libraryTable
+
+func theLibraryTable() *libraryTable {
+	table := &libraryTables[0]
+	if useLongDouble64 {
+		table = &libraryTables[1]
+	}
+	table.once.Do(func() {
+		table.decls, table.std = make(map[string]*Node), make(map[string]string)
+		for _, d := range libraryDecls {
+			decls, err := parseFuncDecls(libraryBuiltinSource(d.std))
+			if err != nil {
+				panic("builtins.go: the declarations of the library functions: " + err.Error())
+			}
+			for name, decl := range decls {
+				table.decls[name], table.std[name] = decl, d.std
+			}
+		}
+	})
+	return table
+}
+
+// libraryBuiltins returns the function declaration of each library function
+// of libraryDecls.
+func libraryBuiltins() map[string]*Node { return theLibraryTable().decls }
+
+// plainBuiltin reports whether gcc knows the library function name as a
+// built-in function under its own name with the standard in use: all of
+// libraryDecls, but with a strict standard (-std=c99) those of that standard
+// only. Under its __builtin_ name it knows each with any standard.
+func plainBuiltin(name string) bool {
+	std, ok := theLibraryTable().std[name]
+	if !ok || !cStd.strict {
+		return ok
+	}
+	first, err := parseCStandard(std)
+	return err == nil && first.version <= cStd.version
+}
+
+// parseFuncDecls parses src, which declares functions and nothing else, and
+// returns the declaration of each name.
+func parseFuncDecls(src string) (map[string]*Node, error) {
+	// The declarations are what they are in every mode of the compiler.
+	defer func(std cStandard, strict bool) { cStd, pedanticErrors = std, strict }(cStd, pedanticErrors)
+	cStd, pedanticErrors = gnu17, false
+	lex := newLexer(src, "<built-in>")
+	yyParse(lex)
+	if lex.errors > 0 || lex.result == nil {
+		return nil, fmt.Errorf("they do not parse: %s", lex.firstError)
+	}
+	decls := make(map[string]*Node)
+	for _, d := range lex.result.Children {
+		if d.Kind != KindFunDecl {
+			return nil, fmt.Errorf("not a function declaration: %s", d.Name)
+		}
+		for _, p := range d.Children {
+			if p.Name != "..." {
+				setDeclType(p, decay(typeOf(p)))
+			}
+		}
+		decls[d.Name] = d
+	}
+	return decls, nil
+}
+
+// libraryBuiltin returns the signature that gcc gives the library function
+// name, or nil if it is not one of gcc's built-in functions.
+func libraryBuiltin(name string) *FuncSig {
+	d := libraryBuiltins()[name]
+	if d == nil {
+		return nil
+	}
+	sig := &FuncSig{Name: name, ReturnType: d.Type, ReturnPointee: d.Pointee, ReturnStructTag: d.StructTag,
+		IsExtern: true, Predeclared: true, NoProto: d.NoProto, typ: d.Fn}
+	for _, p := range d.Children {
+		if p.Name == "..." {
+			sig.IsVariadic = true
+			continue
+		}
+		sig.Params = append(sig.Params, p.Type)
+		sig.ParamPointees = append(sig.ParamPointees, p.Pointee)
+		sig.ParamStructTags = append(sig.ParamStructTags, p.StructTag)
+	}
+	return sig
+}
+
+// builtinSig is the FuncSig that proto spells for the builtins that are
+// predeclared here: the result, then the parameters. v void, p void *, s
+// char *, P and S the same to const, i int, l long, z size_t, f float, d
+// double, e long double, F D E the complex types of these three, . the
+// variable arguments.
 func builtinSig(name, proto string) *FuncSig {
 	// The type of a letter: its kind, with what it points to or its tag.
 	kind := func(c byte) (TypeKind, *CType, string) {
@@ -428,18 +659,18 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		n.Children[0] = &Node{Kind: KindNum, Val: int(v.ival), Type: TypeInt, Pos: n.Pos}
 	}
 
+	if st.funcs[n.Name] != nil {
+		return TypeVoid, false // predeclared: genBuiltin or irgen.go expands it
+	}
 	name := strings.TrimPrefix(n.Name, builtinPrefix)
-	if proto, ok := libraryBuiltins[name]; ok {
+	if sig := libraryBuiltin(name); sig != nil {
 		n.Name = name
 		if st.funcs[name] == nil {
-			st.funcs[name] = builtinSig(name, proto)
+			st.funcs[name] = sig
 		}
 		return TypeVoid, false
 	}
-	if st.funcs[n.Name] == nil {
-		return fail("unsupported builtin '%s'", n.Name)
-	}
-	return TypeVoid, false
+	return fail("unsupported builtin '%s'", n.Name)
 }
 
 // genBuiltin generates a call that registerBuiltins predeclared. It reports
