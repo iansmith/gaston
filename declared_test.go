@@ -15,7 +15,7 @@ import (
 var (
 	guardLine    = regexp.MustCompile(`^#\s*(if|ifdef|ifndef|endif|else|elif)\b(.*)`)
 	guardByMacro = regexp.MustCompile(`_GASTON_(BSD|XOPEN|POSIX)\b|_GNU_SOURCE`)
-	declLine = regexp.MustCompile(`^(?:[\w*]+[\s*]+)+\(?\*?(\w+)\s*[(;]`)
+	declLine     = regexp.MustCompile(`^(?:[\w*]+[\s*]+)+\(?\*?(\w+)\s*[(;]`)
 )
 
 // guardedNames returns the names that a built-in header declares under a feature
