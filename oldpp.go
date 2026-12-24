@@ -14,7 +14,7 @@ import (
 // -pedantic-errors, about a line of the file being read. Like a warning it is
 // not given in a system header.
 func (p *preprocessor) pedwarnAt(line int, format string, args ...any) {
-	system := systemHeaders[p.files[len(p.files)-1].name]
+	system := inSystemHeader(p.files[len(p.files)-1].name, line)
 	if !system && pedanticErrors && warnOpts.pedanticError(p.classOf(fmt.Sprintf(format, args...))) {
 		p.errorAt(line, format, args...)
 	} else {

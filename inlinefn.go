@@ -211,7 +211,7 @@ func (l *lexer) inlinePedwarn(pos srcPos, msg string) {
 	if pos.file == "" {
 		pos = l.srcPos
 	}
-	if !systemHeaders[pos.file] {
+	if !inSystemHeader(pos.file, pos.line) {
 		defer func(at srcPos) { l.srcPos = at }(l.srcPos)
 		l.srcPos = pos
 		l.pedantic(msg)

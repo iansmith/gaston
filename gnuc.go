@@ -176,7 +176,7 @@ func (l *lexer) gnuC(pos srcPos, form gnuSyntax, args ...any) {
 		pos = pos.call.pos
 	}
 	switch {
-	case systemHeaders[pos.file], l.scope.extension > 0:
+	case inSystemHeader(pos.file, pos.line), l.scope.extension > 0:
 		return
 	case strings.HasPrefix(pos.file, "<"):
 		return // the compiler's own text

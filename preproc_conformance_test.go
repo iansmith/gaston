@@ -607,7 +607,7 @@ func TestPPPragma(t *testing.T) {
 	})
 	ppErrors(t, []ppError{
 		{"operator_syntax", "_Pragma(once)\n", "a.c:1: _Pragma takes a parenthesized string literal"},
-		{"error", "#pragma GCC error \"stop\"\n", "a.c:1: #pragma GCC error \"stop\""},
+		{"error", "#pragma GCC error \"stop\"\n", "a.c:1: stop"}, // gcc: "error: stop"
 	})
 	// gcc implements this one; without it the program would mean something
 	// else. (#pragma pack is implemented: pragmapack.go.)

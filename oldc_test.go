@@ -42,6 +42,7 @@ var oldCPrograms = []string{
 	"static_undefined",
 	"pragma_symbol",
 	"main_forms",
+	"pragma_poison",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
