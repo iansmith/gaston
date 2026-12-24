@@ -276,7 +276,7 @@ class but that and `SAME` makes the exit status 1. gaston is given
 13 warns about and gaston otherwise refuses. Without csmith the command says
 that it checked nothing and exits with status 0.
 
-## What the failures are (master after PR #120)
+## What the failures are (master after PR #121)
 
 42 of the 47 entries pass. `brotli`, `xxhash` and `mbedtls` (inline asm, reduction 6) and
 `stb` (`<arm_neon.h>`, reduction 9) do not compile, and each has a second entry that avoids

@@ -85,7 +85,7 @@ PR #116: `tinycc/13_integer_literals` passes in both modes (binary constants).
 PR #117: `c-testsuite/00129` passes in both modes (a label with the name of a
 typedef).
 
-PR #118 to #120: no change in either mode.
+PR #118 to #121: no change in either mode.
 
 Three run-time results are explained and are not defects of the compiler:
 
@@ -272,7 +272,7 @@ open.
 
 ## The compile-only suite (`results-compile.txt`)
 
-1,927 files of `gcc.c-torture/compile`, measured on master after PR #120,
+1,927 files of `gcc.c-torture/compile`, measured on master after PR #121,
 reference gcc 13.3:
 
 | PASS | SKIP-REF | SKIP-FEATURE | COMPILE-FAIL |
