@@ -868,3 +868,33 @@ func TestStringTooLongRun(t *testing.T) {
 func TestCompoundLiteralBound(t *testing.T) {
 	checkGccProgram(t, "testdata/array_no_elements.want", "testdata/array_no_elements.c")
 }
+
+// TestVoidInitializer: a void expression is no value for a member of an
+// aggregate either (C11 6.3.2.2): gcc's "void value not ignored as it ought
+// to be". A value that is dropped as excess is not looked at for this.
+func TestVoidInitializer(t *testing.T) {
+	const decls = "void xvf(void); struct xs { int a; double d; int *p; struct xin { int x; } in; int bf : 3; }; union xu { int a; double d; }; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "int xa[2] = {f1(1), 1}; struct xs xv = {.a = f0()}; (void)xa; (void)xv;", false},
+		{always, decls + "int xa[2] = {xvf(), 1};", false},
+		{always, decls + "struct xs xv = {.a = xvf()};", false},
+		{always, decls + "struct xs xv = {1, xvf()};", false},
+		{always, decls + "struct xs xv = {1, 2, xvf()};", false},
+		{always, decls + "struct xs xv = {1, 2, 0, xvf()};", false},
+		{always, decls + "struct xs xv = {1, 2, 0, {xvf()}};", false},
+		{always, decls + "struct xs xv = {.bf = xvf()};", false},
+		{always, decls + "union xu xv = {xvf()};", false},
+		{always, decls + "double xa[1] = {(void)0};", false},
+		{always, decls + "int *xa[1] = {xvf()};", false},
+		{always, decls + "struct xs xa[1] = {xvf()};", false},
+		{always, decls + "_Bool xa[1] = {xvf()};", false},
+		{always, decls + "int xa[1] = {[0] = xvf()};", false},
+		{always, decls + "int xa[2] = {[0 ... 1] = xvf()};", false},
+		{always, decls + "i = (struct xs){xvf()}.a;", false},
+		{always, decls + "static int xa[1] = {xvf()};", false},
+		{always, decls + "int xk = {xvf()};", false},
+		{always, "int xa[1] = {(void)0};", true},
+		{always, "struct xs { int a; } xv = {(void)0};", true},
+		{ifPedantic, decls + "int xa[1] = {1, (void)0}; (void)xa;", false},
+	})
+}

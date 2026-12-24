@@ -575,6 +575,12 @@ func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
 	}
 	v = scalarInit(v, p.st, errs)
 	p.check(v)
+	if v.Type == TypeVoid {
+		// checkValues, which reports this elsewhere, does not look into the
+		// initializer of an aggregate.
+		p.errorf("void value not ignored as it ought to be")
+		return
+	}
 	if v.Type == TypeStruct && !isComplex(v) {
 		p.errorf("scalar initialized from a struct")
 		return
