@@ -537,7 +537,8 @@ func emitPicolibcRuntime(setTP, lseFlag bool) *codeBuilder {
 }
 
 // link reads the object and archive files at inputpaths, links them, and
-// writes ET_EXEC to outpath.  Files ending in ".a" are treated as ar archives
+// writes ET_EXEC to outpath.  Files ending in ".a", and those that begin as an
+// ar archive does whatever their name, are treated as ar archives
 // and their members are lazy-linked (only included when they resolve an
 // otherwise-undefined symbol).
 func link(outpath string, inputpaths []string) error {
@@ -581,7 +582,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	var archives []archiveState
 
 	for _, p := range inputpaths {
-		if strings.HasSuffix(p, ".a") {
+		if strings.HasSuffix(p, ".a") || isArchiveFile(p) {
 			members, symMap, err := archiveRead(p)
 			if err != nil {
 				return err

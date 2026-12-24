@@ -560,6 +560,10 @@ func main() {
 			obj.path = arg // not the temporary file, in the map and in messages
 			objs = append(objs, obj)
 		case ".o":
+			if isArchiveFile(arg) {
+				archivePaths = append(archivePaths, arg)
+				continue
+			}
 			obj, err := loadObjFile(arg)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
