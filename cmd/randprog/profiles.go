@@ -15,6 +15,8 @@ type profile struct {
 	// probs changes some of csmith's probabilities, in the format of
 	// --dump-default-probabilities; what it leaves out keeps its default.
 	probs string
+	// cflags go to both compilers.
+	cflags []string
 }
 
 var profiles = map[string]profile{
@@ -38,7 +40,10 @@ var profiles = map[string]profile{
 			"access_once_var_prob=50\n"},
 	"builtins": {doc: "inline functions and calls of builtins",
 		args: []string{"--inline-function", "--inline-function-prob", "80",
-			"--builtins", "--builtin-function-prob", "40"}},
+			"--builtins", "--builtin-function-prob", "40"},
+		// csmith takes all its builtins for x86's, and one of them is: the
+		// rest cannot be asked for without it.
+		cflags: []string{"-D__builtin_ia32_crc32qi(c,v)=((unsigned)(c)*31u+(unsigned char)(v))"}},
 }
 
 func profileHelp() string {

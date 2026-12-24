@@ -358,6 +358,7 @@ func main() {
 		cfg.csmithFlags[1] = "--packed-struct"
 	}
 	cfg.csmithFlags = append(cfg.csmithFlags, chosen.args...)
+	cfg.headers = append(cfg.headers, chosen.cflags...)
 	if chosen.probs != "" {
 		file := filepath.Join(dir, "probabilities.txt")
 		if err := os.WriteFile(file, []byte(chosen.probs), 0o644); err != nil {
