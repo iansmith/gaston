@@ -183,6 +183,9 @@ func (l *lexer) applyAsmLabel(n *Node, label *asmLabel) {
 	case label == nil:
 	case label.register && n.Kind == KindVarDecl:
 		l.Error("register variable bound with __asm__ is not supported")
+	case n.Kind == KindVarDecl && !n.IsExtern && !n.IsStatic && !l.atFileScope():
+		// An automatic variable has no symbol to name: gcc ignores the label.
+		l.warn(fmt.Sprintf("ignoring 'asm' specifier for non-static local variable '%s'", n.Name))
 	case label.name == "":
 		l.Error(fmt.Sprintf("asm label of '%s' is empty", n.Name))
 	case n.Kind == KindVarDecl && !n.IsExtern && !l.atFileScope():
