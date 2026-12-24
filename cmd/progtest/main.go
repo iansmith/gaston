@@ -567,6 +567,11 @@ func execute(dir string, limit time.Duration, stdin, name string, args ...string
 }
 
 func executeOnce(dir string, limit time.Duration, stdin, name string, args ...string) (o outcome) {
+	// Here too, for the tests of this command: a crash that waits for a core
+	// dump can outlive its limit.
+	if err := rundir.NoCoreDumps(); err != nil {
+		return outcome{startErr: err}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)

@@ -58,7 +58,9 @@ func fakes(t *testing.T) *config {
 	}
 	return &config{
 		csmith: write("csmith", fakeCsmith), ref: write("cc", fakeRef), gaston: write("gaston", fakeGaston),
-		lib: dir, compile: time.Minute, refRun: 2 * time.Second, ourRun: 2 * time.Second,
+		// Only what is about a limit has a short one: a loaded host must not
+		// turn another verdict into a timeout.
+		lib: dir, compile: time.Minute, refRun: time.Minute, ourRun: time.Minute,
 	}
 }
 
@@ -77,7 +79,15 @@ func TestClassification(t *testing.T) {
 		10: {exitDiffers, "gaston: signal segmentation fault, reference: status 0"},
 		11: {same, ""},
 	} {
-		v := cfg.check(t.TempDir(), seed)
+		// The programs of seeds 2 and 7 never end.
+		one := *cfg
+		switch seed {
+		case 2:
+			one.refRun = time.Second
+		case 7:
+			one.ourRun = time.Second
+		}
+		v := one.check(t.TempDir(), seed)
 		if v.class != want.class || v.detail != want.detail {
 			t.Errorf("seed %d: %s %q, want %s %q", seed, v.class, v.detail, want.class, want.detail)
 		}
@@ -90,6 +100,8 @@ func TestClassification(t *testing.T) {
 
 func TestSeeds(t *testing.T) {
 	cfg := fakes(t)
+	// For seed 2, which never ends; seeds 1 and 3 have to finish within it.
+	cfg.refRun = 10 * time.Second
 	for _, keep := range []bool{false, true} {
 		dir := t.TempDir()
 		var out strings.Builder
