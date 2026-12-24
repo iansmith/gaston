@@ -137,6 +137,9 @@ fetch jq-1.7.1 jq-1.7.1.tar.gz \
 fetch libtomcrypt-1.18.2 crypt-1.18.2.tar.xz \
 	96ad4c3b8336050993c5bc2cf6c057484f2b0f9f763448151567fbab5e767b84 \
 	https://github.com/libtom/libtomcrypt/releases/download/v1.18.2/crypt-1.18.2.tar.xz
+fetch mbedtls-3.6.2 mbedtls-3.6.2.tar.bz2 \
+	8b54fb9bcf4d5a7078028e0520acddefb7900b3e66fec7f7175bb5b7d85ccdca \
+	https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.2/mbedtls-3.6.2.tar.bz2
 # The packages of cmd/buildsys that progtest does not compile. The checksums are
 # of tarballs whose GNU signatures verified against gnu-keyring.gpg.
 fetch sed-4.9 sed-4.9.tar.xz \
