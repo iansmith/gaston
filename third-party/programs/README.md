@@ -46,6 +46,7 @@ inputs are in `workloads/`. The sources are never edited.
 | BearSSL 0.6 | the self-tests of `test_crypto.c` |
 | libyaml 0.2.5 | the package's test programs on `doc.yaml` |
 | GNU bc 1.07.1 | `bc -l` on `script.bc` |
+| brotli 1.1.0 | the command line tool: qualities 0 to 11, windows of 16 to 26 bits, files and pipes |
 | lz4 1.10.0 | the command line tool: levels, block modes, four threads, the legacy format; `frametest` and `fuzzer` with a fixed seed |
 
 A program that does not build as it is has a second entry that avoids the
@@ -58,6 +59,7 @@ construct, so that the rest of it is still checked:
 | `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
+| `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 
 `bc` needed none in the end: it is written with K&R definitions, which compile
 since PR #100, and it passes.
