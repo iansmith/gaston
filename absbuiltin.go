@@ -19,6 +19,15 @@
 //
 // What a pointer to one of them calls is the library's function, or the
 // program's.
+//
+// The table of gcc's library builtins (libraryDecls in builtins.go) has their
+// types and standards, and its rules decide the three conditions: plainBuiltin
+// the first two, declaresBuiltin the third. So a declaration that differs from
+// the library's only as gcc lets one differ, "long long labs(long long)" or
+// "unsigned abs(unsigned)", is the operation too, in the types of the
+// declaration: the argument is converted to its parameter, and the absolute
+// value is that of the type of its result, which for an unsigned type is the
+// value itself.
 package main
 
 import (
@@ -49,70 +58,66 @@ func builtinOption(name string) bool {
 	return true
 }
 
-// absFunc is one absolute value function: the type of its argument and result,
-// and whether C99 introduced it.
-type absFunc struct {
-	ct  func() *CType
-	c99 bool
+// absFuncs are the absolute value functions.
+var absFuncs = map[string]bool{
+	"abs": true, "labs": true, "llabs": true, "imaxabs": true,
+	"fabs": true, "fabsf": true, "fabsl": true,
 }
 
-func plainType(kind TypeKind, alt bool) func() *CType {
-	return func() *CType { return &CType{Kind: kind, Alt: alt} }
-}
-
-var absFuncs = map[string]absFunc{
-	"abs":     {plainType(TypeInt, false), false},
-	"labs":    {plainType(TypeLong, false), false},
-	"llabs":   {plainType(TypeLong, true), true},
-	"imaxabs": {plainType(TypeLong, false), true}, // intmax_t is long
-	"fabs":    {plainType(TypeDouble, false), false},
-	"fabsf":   {plainType(TypeFloat, false), true},
-	"fabsl":   {longDoubleCType, true},
-}
-
-// registerAbsBuiltins predeclares __builtin_abs and the others.
+// registerAbsBuiltins predeclares __builtin_abs and the others, with the
+// types of the library functions.
 func registerAbsBuiltins(st *symTable) {
-	for name, f := range absFuncs {
-		ct := f.ct()
-		st.funcs[builtinPrefix+name] = &FuncSig{Name: builtinPrefix + name, IsExtern: true,
-			ReturnType: ct.Kind, ReturnAlt: ct.Alt,
-			Params: []TypeKind{ct.Kind}, ParamPointees: []*CType{nil}, ParamStructTags: []string{""},
-			typ: &FuncType{Ret: ct, Params: []*CType{ct}}}
+	for name := range absFuncs {
+		sig := libraryBuiltin(name)
+		sig.Name, sig.Predeclared = builtinPrefix+name, false
+		st.funcs[sig.Name] = sig
 	}
 }
 
 // absBuiltin returns the builtin that a call of the function name, which is
 // sig in this scope, stands for: nil if the call is an ordinary one.
 func (st *symTable) absBuiltin(name string, sig *FuncSig) *FuncSig {
-	f, ok := absFuncs[name]
-	if !ok || noBuiltin || noBuiltinNames[name] || f.c99 && cStd.strict && cStd.version < "199901L" {
+	if !absFuncs[name] || !plainBuiltin(name) {
 		return nil
 	}
 	builtin := st.funcs[builtinPrefix+name]
-	if sig.IsStatic || sig.typ != nil && !compatibleFuncs(sig.typ, builtin.typ) {
+	if sig.IsStatic || sig.typ != nil && !declaresBuiltin(sig.typ, builtin.typ) {
 		return nil
 	}
 	return builtin
 }
 
+// absTypes returns the types of the parameter and the result of the call n of
+// the builtin name, without its prefix: those of the declaration that the
+// call is checked against (see absBuiltin).
+func absTypes(name string, n *Node) (param, result TypeKind) {
+	fn := n.Callee
+	if fn == nil || len(fn.Params) != 1 || fn.Ret == nil {
+		fn = libraryBuiltin(name).typ
+	}
+	return fn.Params[0].Kind, fn.Ret.Kind
+}
+
 // evalAbs folds the builtin name, without its prefix, of a constant: gcc
 // takes "int g = abs(-5);" at file scope, and such a call as a case label.
 func (st *symTable) evalAbs(name string, n *Node) (constVal, bool) {
-	f, ok := absFuncs[name]
-	if !ok || len(n.Children) != 1 {
+	if !absFuncs[name] || len(n.Children) != 1 {
 		return constVal{}, false
 	}
 	v, ok := st.evalConst(n.Children[0])
 	if !ok || v.isAddr() || v.cplx {
 		return constVal{}, false
 	}
-	kind := f.ct().Kind
-	if v, ok = v.convert(n.Children[0].Type, kind); !ok {
+	param, kind := absTypes(name, n)
+	if v, ok = v.convert(n.Children[0].Type, param); !ok {
+		return constVal{}, false
+	}
+	if v, ok = v.convert(param, kind); !ok {
 		return constVal{}, false
 	}
 	if v.isFP {
 		v.fval = math.Abs(v.fval)
-	} else if v.ival < 0 {
+	} else if v.ival < 0 && !isUnsignedType(kind) {
 		v.ival = canonConst(-v.ival, kind)
 	}
 	return v, true
@@ -121,15 +126,17 @@ func (st *symTable) evalAbs(name string, n *Node) (constVal, bool) {
 // genAbs generates the absolute value of the argument of the builtin name,
 // without its prefix. It reports false if name is not one of them.
 func (g *irGen) genAbs(n *Node, name string) (IRAddr, bool) {
-	f, ok := absFuncs[name]
-	if !ok {
+	if !absFuncs[name] {
 		return IRAddr{}, false
 	}
-	x, dst := g.builtinArg(n, 0), g.newTemp()
-	ct := f.ct()
-	if isFPType(ct.Kind) {
+	param, kind := absTypes(name, n)
+	x, dst := g.convert(g.builtinArg(n, 0), param, kind), g.newTemp()
+	if isFPType(kind) {
 		g.emit(Quad{Op: IRFAbs, Dst: dst, Src1: x})
 		return dst, true
+	}
+	if isUnsignedType(kind) {
+		return x, true
 	}
 	// With s the sign of x in every bit, (x ^ s) - s: x when s is 0, and
 	// ~x + 1 when it is -1. The most negative value stays what it is, as with
@@ -137,6 +144,6 @@ func (g *irGen) genAbs(n *Node, name string) (IRAddr, bool) {
 	sign, flipped := g.newTemp(), g.newTemp()
 	g.emit(Quad{Op: IRShr, Dst: sign, Src1: x, Src2: constAddr(63)})
 	g.emit(Quad{Op: IRBitXor, Dst: flipped, Src1: x, Src2: sign})
-	g.emit(Quad{Op: IRSub, Dst: dst, Src1: flipped, Src2: sign, TypeHint: ct.Kind})
+	g.emit(Quad{Op: IRSub, Dst: dst, Src1: flipped, Src2: sign, TypeHint: kind})
 	return dst, true
 }

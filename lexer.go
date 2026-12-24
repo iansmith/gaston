@@ -55,14 +55,17 @@ type lexer struct {
 	old               oldState  // old-style function definitions, see oldc.go
 }
 
-func newLexer(src, file string) *lexer {
+func newLexer(src, file string) *lexer { return newLexerWith(src, file, newSymTable()) }
+
+// newLexerWith returns a lexer of src whose symbol table is sym.
+func newLexerWith(src, file string, sym *symTable) *lexer {
 	l := &lexer{
 		src:      src,
 		pos:      0,
 		srcPos:   srcPos{file: file, line: 1},
 		typedefs: make(map[string]*CType),
 		scope:    newScopeTracker(),
-		sym:      newSymTable(),
+		sym:      sym,
 
 		enums:         make(map[string]*CType),
 		threadLocal:   make(map[string]bool),

@@ -250,3 +250,53 @@ func compileSource(t *testing.T, src string) error {
 	}
 	return compileObjPath(dir+"/t.c", dir+"/t.o", nil)
 }
+
+// TestImplicitNoBuiltin: with -fno-builtin, -ffreestanding or -fno-builtin-NAME
+// gcc has no built-in function NAME, so a call that declares NAME declares
+// "int NAME()" and there is one warning, not two. __builtin_NAME is what it
+// is with any option. GASTON_CHECK_GCC=1 compares the warnings with gcc's.
+func TestImplicitNoBuiltin(t *testing.T) {
+	defer func(off bool, names map[string]bool) { noBuiltin, noBuiltinNames = off, names }(noBuiltin, noBuiltinNames)
+	const implicit, incompatible = "implicit declaration of function", "incompatible implicit declaration of built-in function"
+	for _, tt := range []struct {
+		options, src string
+		warnings     int // 1: the implicit declaration; 2: and that it is not the built-in function's
+	}{
+		{"", `int f(void) { return _Generic(strlen("a"), unsigned long: 1); }`, 2},
+		{"-fno-builtin", `int f(void) { return _Generic(strlen("a"), int: 1); }`, 1},
+		{"-ffreestanding", `int f(void) { return _Generic(strlen("a"), int: 1); }`, 1},
+		{"-fno-builtin-strlen", `int f(void) { return _Generic(strlen("a"), int: 1); }`, 1},
+		{"-fno-builtin-strlen", `int f(void) { return _Generic(sqrt(2), double: 1); }`, 2},
+		{"-fno-builtin -fbuiltin", `int f(void) { return _Generic(strlen("a"), unsigned long: 1); }`, 2},
+		{"-fno-builtin", `int f(void) { return _Generic(sqrt(2), int: 1) + _Generic(fabs(2), int: 1) + _Generic(llabs(2), int: 1); }`, 3},
+		{"-fno-builtin", `int f(void) { return _Generic(__builtin_strlen("a"), unsigned long: 1) + _Generic(__builtin_fabs(2), double: 1); }`, 0},
+	} {
+		noBuiltin, noBuiltinNames = false, map[string]bool{}
+		for _, o := range strings.Fields(tt.options) {
+			if !builtinOption(o[1:]) {
+				t.Fatalf("%s is not an option about builtins", o)
+			}
+		}
+		count := func(out string) int {
+			n := strings.Count(out, implicit)
+			if strings.Contains(out, incompatible) {
+				n++ // gcc says it once for each call, gaston once
+			}
+			return n
+		}
+		what := strings.TrimSpace(tt.options + " " + tt.src)
+		errText, warnings := compileWarnings(t, tt.src)
+		if errText != "" || count(warnings) != tt.warnings {
+			t.Errorf("%s: %q\n%s\twant %d warnings", what, errText, warnings, tt.warnings)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") == "" {
+			continue
+		}
+		cmd := exec.Command("gcc", append(strings.Fields(tt.options), "-fsyntax-only", "-x", "c", "-")...)
+		cmd.Stdin = strings.NewReader(tt.src)
+		out, err := cmd.CombinedOutput()
+		if err != nil || count(string(out)) != tt.warnings {
+			t.Errorf("gcc %s: %v\n%s\tthe test expects %d warnings", what, err, out, tt.warnings)
+		}
+	}
+}
