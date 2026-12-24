@@ -1,5 +1,6 @@
 bc PASS
 bearssl PASS
+bmake PASS
 brotli COMPILE-FAIL
 brotli-no-rbit PASS
 byacc PASS

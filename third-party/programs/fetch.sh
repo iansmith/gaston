@@ -128,6 +128,9 @@ fetch byacc-20240109 byacc-20240109.tgz \
 fetch dash-0.5.12 dash-0.5.12.tar.gz \
 	6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a \
 	http://gondor.apana.org.au/~herbert/dash/files/dash-0.5.12.tar.gz
+fetch bmake bmake-20230723.tar.gz \
+	c42a0d951ba23f7665331309fbbe21edc01136a23cb9416850b4315be5fb5904 \
+	http://distcache.freebsd.org/ports-distfiles/bmake-20230723.tar.gz
 # The packages of cmd/buildsys that progtest does not compile. The checksums are
 # of tarballs whose GNU signatures verified against gnu-keyring.gpg.
 fetch sed-4.9 sed-4.9.tar.xz \
