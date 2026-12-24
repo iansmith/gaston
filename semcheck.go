@@ -42,6 +42,7 @@ type symTable struct {
 	lvalueOnly  *Node                 // the operand of & or typeof being checked: no access to its object
 	implicit    implicitFuncs         // the functions that calls declared, see implicitfn.go
 	extension   int                   // what is being checked is inside this many __extension__
+	objSizes    []objSizeCall         // the calls of __builtin_object_size, see objsize.go
 }
 
 type symEntry struct {
@@ -63,6 +64,9 @@ type symEntry struct {
 	// the entry has the node.
 	align int
 	decl  *Node
+	// The size of the object if its initializer gives a flexible array member
+	// elements, which the type does not count; else at most that of the type.
+	initSize int
 }
 
 // declaredAlign returns the alignment that the declarations of e ask for, 0 if
@@ -235,6 +239,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		ct: ct, align: n.Align}
 	if earlier := st.globals[n.Name]; earlier != nil {
 		e.align = max(e.align, earlier.declaredAlign())
+		e.initSize = earlier.initSize
 	}
 	st.globals[n.Name] = e
 	return nil
@@ -397,6 +402,7 @@ func semCheck(prog *Node, requireMain bool) error {
 					e := st.globals[decl.Name]
 					if len(decl.Children) > 0 {
 						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
+						e.initSize = decl.Init.Size
 						if e.ct = typeOf(decl); !compatible(was, e.ct) { // the initializer may complete the type
 							errs = append(errs, fmt.Sprintf("conflicting types for '%s'", decl.Name))
 						}
@@ -408,6 +414,7 @@ func semCheck(prog *Node, requireMain bool) error {
 		}
 		st.leave(outer, &errs)
 	}
+	st.answerObjectSizes()
 	if requireMain && st.funcs["main"] == nil {
 		errs = append(errs, "no 'main' function defined")
 	}
@@ -524,7 +531,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				st.locals[child.Name] = e
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
-					e.ct = typeOf(child)
+					e.ct, e.initSize = typeOf(child), child.Init.Size
 				} else if err := st.sized(typeOf(child)); err != nil && child.Type == TypeIntArray {
 					// From typeof: written out, the parser reports it.
 					*errs = append(*errs, fmt.Sprintf("local '%s': %v", child.Name, err))
