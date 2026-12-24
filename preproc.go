@@ -2839,6 +2839,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		p.base = append(p.base, p.pragma(rest, line)...) // the line is at its end
 
 	case "ident", "sccs": // a comment for the object file
+		p.ident(dir, rest, line)
 
 	default:
 		if toks[0].kind == ppNumber {

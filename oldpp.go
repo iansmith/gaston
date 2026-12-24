@@ -161,3 +161,27 @@ func (p *preprocessor) endsInSplice(f *ppFile, complete bool) {
 	f.src += "\n"
 	p.pedwarnAt(line, "backslash-newline at end of file")
 }
+
+// extension reports the use of something that is GNU C's and not C's, which
+// gcc's preprocessor says only when it is pedantic. The message has no -W name
+// of its own: -Werror=pedantic and -Wno-error=pedantic do not act on it.
+func (p *preprocessor) extension(line int, format string, args ...any) {
+	if warnOpts.enabled("pedantic") {
+		p.pedwarnAt(line, format, args...)
+	}
+}
+
+// ident checks #ident and #sccs, which give the object file a comment that
+// gaston does not write. The operand is one string literal, after macro
+// expansion.
+func (p *preprocessor) ident(dir string, toks []ppTok, line int) {
+	p.extension(line, "#%s is a GCC extension", dir)
+	plain := len(toks) > 0 && toks[0].kind == ppString
+	if !plain {
+		toks = p.expandList(toks)
+	}
+	if len(toks) == 0 || toks[0].kind != ppString || toks[0].text[0] != '"' {
+		p.errorAt(line, "invalid #%s directive", dir)
+	}
+	p.extraTokens(dir, len(toks) > 1, line)
+}

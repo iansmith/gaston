@@ -153,6 +153,25 @@ func TestBackslashAtEnd(t *testing.T) {
 	}
 }
 
+// TestIdent: #ident and #sccs, the version strings of old sources. gcc 13
+// takes them silently, says that they are an extension when it is pedantic,
+// and wants one string literal.
+func TestIdent(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{"#ident \"v1\"\nint x;", "...EE", "#ident is a GCC extension"},
+		{"#sccs \"@(#)a.c 1.2\"\nint x;", "...EE", "#sccs is a GCC extension"},
+		{"#define V \"v2\"\n#ident V\nint x;", "...EE", "#ident is a GCC extension"},
+		{"#ident \"v1\" junk\nint x;", "wwwEE", "extra tokens at end of #ident directive"},
+		{"#ident \"a\" \"b\"\nint x;", "wwwEE", "extra tokens at end of #ident directive"},
+		{"#ident v1\nint x;", "EEEEE", "invalid #ident directive"},
+		{"#ident\nint x;", "EEEEE", "invalid #ident directive"},
+		{"#sccs 'a'\nint x;", "EEEEE", "invalid #sccs directive"},
+		{"#ident L\"w\"\nint x;", "EEEEE", "invalid #ident directive"},
+		{"#ident <a.c>\nint x;", "EEEEE", "invalid #ident directive"},
+		{"#if 0\n#ident junk\n#sccs\n#endif\nint x;", ".....", ""},
+	})
+}
+
 // systemHeaderText is a header with what the preprocessor reports in a
 // program's own files.
 const systemHeaderText = "#ifdef A junk\n#else junk\n#endif junk\n#undef A junk\n#define B 1\n#define B 2\n#define __FILE__ \"s\"\n#undef __LINE__\n"
