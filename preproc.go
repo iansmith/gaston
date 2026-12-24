@@ -1396,7 +1396,7 @@ int toascii(int c);
 /* gaston built-in <signal.h> */
 #ifndef _SIGNAL_H
 #define _SIGNAL_H
-typedef int sig_atomic_t;
+` + gastonFeatures + `typedef int sig_atomic_t;
 typedef void (*sighandler_t)(int);
 typedef unsigned long sigset_t;
 struct sigaction {
@@ -1431,6 +1431,9 @@ int sigfillset(sigset_t *set);
 int sigaddset(sigset_t *set, int signum);
 sighandler_t signal(int signum, sighandler_t handler);
 int raise(int sig);
+#ifdef _GASTON_POSIX
+void psignal(int sig, const char *message);
+#endif
 #endif
 `,
 	"poll.h": `
