@@ -40,8 +40,14 @@ jobs:
         with:
           path: |
             build/dl
+            !build/dl/musl-1.2.5.tar.gz
             third-party/conformance/corpus
           key: ${{ matrix.part }}-${{ hashFiles('third-party/*/fetch.sh') }}
+      - name: musl by checksum
+        uses: actions/cache@v6
+        with:
+          path: build/dl/musl-1.2.5.tar.gz
+          key: musl-${{ hashFiles('third-party/musl/fetch.sh') }}
       - run: third-party/musl/fetch.sh
       - if: matrix.part == 'corpus'
         run: |
@@ -90,6 +96,11 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -qy qemu-user-static binfmt-support
           uname -m
+      - name: musl by checksum
+        uses: actions/cache@v6
+        with:
+          path: build/dl/musl-1.2.5.tar.gz
+          key: musl-${{ hashFiles('third-party/musl/fetch.sh') }}
       - run: third-party/musl/fetch.sh
       - run: go vet ./...
       - run: go test -timeout 40m ./...

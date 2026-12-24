@@ -7,6 +7,8 @@ set -eu
 
 MUSL_VERSION=1.2.5
 MUSL_URL=https://musl.libc.org/releases/musl-$MUSL_VERSION.tar.gz
+# The checksum below holds for it too.
+MUSL_MIRROR=https://sources.buildroot.net/musl/musl-$MUSL_VERSION.tar.gz
 MUSL_SHA256=a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
 LIBCTEST_URL=https://repo.or.cz/libc-test.git
 LIBCTEST_COMMIT=63e36e934e8f2bedf645303a90b64098e2af6c8f
@@ -26,6 +28,7 @@ if ! sum_ok "$TARBALL"; then
 	# hosts, hence the IPv4 retry.
 	curl -fsSL --connect-timeout 20 -o "$TMP/musl.tar.gz" "$MUSL_URL" ||
 		curl -4 -fsSL --connect-timeout 20 -o "$TMP/musl.tar.gz" "$MUSL_URL" ||
+		curl -fsSL --connect-timeout 20 -o "$TMP/musl.tar.gz" "$MUSL_MIRROR" ||
 		die "cannot download $MUSL_URL"
 	sum_ok "$TMP/musl.tar.gz" || die "checksum mismatch for $MUSL_URL"
 	mv "$TMP/musl.tar.gz" "$TARBALL"
