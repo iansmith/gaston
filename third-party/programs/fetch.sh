@@ -116,3 +116,6 @@ fetch sbase-0.1 sbase-0.1.tar.gz \
 fetch libtommath-1.3.0 ltm-1.3.0.tar.xz \
 	296272d93435991308eb73607600c034b558807a07e829e751142e65ccfa9d08 \
 	https://github.com/libtom/libtommath/releases/download/v1.3.0/ltm-1.3.0.tar.xz
+fetch oksh-7.5 oksh-7.5.tar.gz \
+	40b895c3f8e9311bfe2b230e9b3786712550ef488ced33bfd7cd3f89fceeed5d \
+	https://github.com/ibara/oksh/releases/download/oksh-7.5/oksh-7.5.tar.gz

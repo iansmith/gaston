@@ -53,6 +53,7 @@ inputs are in `workloads/`. The sources are never edited.
 | Oniguruma 6.9.9 | the eight test programs of its `make check` (UTF-8, EUC-JP, UTF-16, syntaxes, options, the POSIX API, regex sets, backward search) and its 15 samples; `config.h` is ours |
 | sbase 0.1 | 96 Unix utilities, one binary each (all but `getconf`), in a session of 139 steps: text tools (`sed`, `grep`, `sort`, `join`, `ed`, `tr`, ...), sums, `od`, `uuencode`, `tar`, `find`, `xargs`, and work on a directory tree |
 | LibTomMath 1.3.0 | 39 of its 42 unit tests (the other three take 29 of its 30 seconds; `ltm-32bit-iec559` also runs one of them, `mp_montgomery_reduce`); `time()`, the seed, is ours |
+| oksh 7.5 | the OpenBSD Korn shell on `oksh-run.sh`: expansion, arithmetic, functions, arrays, here documents, pipes, subshells, redirection, traps, signals and jobs, with itself as the only other program; `pconfig.h` is ours |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:

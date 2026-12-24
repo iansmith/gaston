@@ -17,6 +17,7 @@ lz4 PASS
 miniz PASS
 monocypher PASS
 mujs PASS
+oksh PASS
 onig COMPILE-FAIL
 onig-no-ucn PASS
 pcre2 PASS
