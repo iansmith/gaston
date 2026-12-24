@@ -169,7 +169,7 @@ func (g *irGen) genLVal(n *Node) lval {
 		return lv
 
 	case KindCommaExpr:
-		g.genExpr(n.Children[0])
+		g.genDiscard(n.Children[0])
 		return g.genLVal(n.Children[1])
 
 	case KindCompoundLit:
