@@ -1046,7 +1046,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRBswap, Dst: dst, Src1: g.builtinArg(n, 0), TypeHint: n.Callee.Params[0].Kind})
 		return dst
-	case "alloca", "__builtin_alloca":
+	case "__builtin_alloca":
 		// alloca(size): allocate size bytes on the stack.
 		arg := g.builtinArg(n, 0)
 		slotName := fmt.Sprintf("#alloca%d", g.tempN)

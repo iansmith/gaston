@@ -5,23 +5,54 @@
 the tracked `output/`. The linker adds the startup code and the system calls that
 programs need most (`emitPicolibcRuntime`).
 
-## Known limit: functions the archive uses and nothing defines
+## WIDE STRINGS GIVE WRONG OUTPUT, WITHOUT AN ERROR
 
-A program that needs one of these library functions does not link in the default
-mode, because an undefined symbol is an error. Link it against musl (`-musl`).
+**In the default mode `printf` and `scanf` do not know the `l` of `%ls` and
+`%lc`.** The program compiles, links, runs and prints or reads the wrong thing.
+Link a program that uses wide characters against musl (`-musl`).
 
-| archive member (source) | defines | undefined |
-|---|---|---|
-| `search/hash.c` | `__hash_open` | `fstat`, `stat` |
-| `search/hash_page.c` | `__add_ovflpage` and others | `sigprocmask` |
-| `stdlib/arc4random.c` | `arc4random`, `arc4random_buf` | `getentropy` |
-| `stdlib/rpmatch.c` | `rpmatch` | `regexec` |
-| `stdlib/system.c` | `system` | `execve`, `fork`, `wait` |
-| `posix/nftw.c` | `nftw` | `access`, `closedir`, `lstat`, `opendir`, `readdir`, `stat` |
-| `time/clock.c` | `clock` | `times` |
-| `time/time.c` | `time` | `gettimeofday` |
-| `time/wcsftime.c` | `wcsftime`, `wcsftime_l` | `swprintf` |
-| `libm/common/exp10l.c` | `exp10l`, `pow10l` | `powl` |
+- `printf("%ls", L"wide")` prints `w`: the bytes of the wide string are read as
+  a narrow one, up to the first zero byte.
+- `%lc` writes the low byte of the character, also where musl would fail.
+- `%S` and `%C` are printed as they stand.
+- `scanf("%ls", w)` stores the bytes of the input into `w`, so that "abc"
+  becomes the single element `0x636261`.
+
+Where the format is a string literal the compiler warns
+(`-Wdefault-runtime-wide-format`, on unless `-w` or `-Wno-` says otherwise); a
+format that is made at run time gets no word.
+
+picolibc 1.8.6 has none of this in its narrow `printf` and `scanf`: there is no
+macro to set. Its wide streams are not in the archive either. Putting back the
+sources that `gaston-picolibc.patch` removes was tried, and none of them is fit:
+
+- `wprintf`, `swprintf` and the rest of the printing: the patch's `vfprintf.c`
+  has no wide mode, so `vfwprintf.c` compiles to a second `vfprintf`.
+- `wscanf` and the rest: the patched `vfscanf.c` and `conv_flt.c` do not compile
+  with it, with gcc either.
+- `fgetwc`, `getwchar`, `fgetws`: they read four bytes of input as one
+  character, so "abcd" is the single `0x64636261`.
+- `fputwc`, `putwchar`, `fputws`: ASCII is right, any other character is written
+  as its low byte where musl reports an error.
+
+`setlocale(LC_ALL, "C.UTF-8")` returns a null pointer:
+picolibc has UTF-8 behind `_MB_CAPABLE`, which the build does not set:
+setting it would change `mbtowc`, `wctomb` and `<ctype.h>` for every program. It has no
+`mbrtoc16`, `c16rtomb`, `mbrtoc32` or `c32rtomb` at all, and so no `<uchar.h>`.
+`headers_gaps_test.go` pins each of these.
+
+## What the default runtime does not have
+
+[`missing-from-musl.txt`](missing-from-musl.txt) lists every function that musl's
+headers declare and a program cannot call in the default mode, by header: those
+that nothing defines, and those the archive defines that do not link because
+they use one of the first kind. Link such a program against musl (`-musl`).
+`default_missing_test.go` makes the file and fails when it no longer matches the
+archive.
+
+Of what musl does not declare, `arc4random` and its forms (they need
+`getentropy`), `rpmatch` (`regexec`) and the `__hash_open` database (`stat`,
+`sigprocmask`) do not link either.
 
 ## Complex numbers
 

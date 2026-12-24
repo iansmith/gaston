@@ -32,6 +32,8 @@ type symTable struct {
 	locals      map[string]*symEntry // nil when not inside a function
 	funcs       map[string]*FuncSig
 	library     map[string]string       // the library functions used by a __builtin_ name, by that name: see knownBuiltin
+	isLibrary   bool                    // what is declared are gcc's library builtins themselves (parseFuncDecls)
+	replaced    map[string]bool         // the library builtins that a declaration of another type or kind has replaced: builtindecl.go
 	structDefs  map[string]*StructDef   // registered struct types
 	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string                // reported by semCheck
@@ -96,7 +98,6 @@ func emptySymTable() *symTable {
 }
 
 func newSymTable() *symTable {
-	voidPtee := leafCType(TypeVoid) // pointee for void*
 	st := emptySymTable()
 	// Standard C library functions — provided by libgastonc.a at link time.
 	st.funcs["input"] = &FuncSig{Name: "input", ReturnType: TypeInt, IsExtern: true}
@@ -106,21 +107,8 @@ func newSymTable() *symTable {
 		Params: []TypeKind{TypeInt}, ParamPointees: []*CType{nil}}
 	st.funcs["print_string"] = &FuncSig{Name: "print_string", ReturnType: TypeVoid, IsExtern: true,
 		Params: []TypeKind{TypeCharPtr}, ParamPointees: []*CType{nil}}
-	st.funcs["malloc"] = &FuncSig{Name: "malloc", ReturnType: TypePtr,
-		ReturnPointee: voidPtee, IsExtern: true,
-		Params: []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
-	st.funcs["free"] = &FuncSig{Name: "free", ReturnType: TypeVoid, IsExtern: true,
-		Params: []TypeKind{TypePtr}, ParamPointees: []*CType{voidPtee}}
-	st.funcs["realloc"] = &FuncSig{Name: "realloc", ReturnType: TypePtr,
-		ReturnPointee: voidPtee, IsExtern: true,
-		Params: []TypeKind{TypePtr, TypeUnsignedLong}, ParamPointees: []*CType{voidPtee, nil}}
-	st.funcs["calloc"] = &FuncSig{Name: "calloc", ReturnType: TypePtr,
-		ReturnPointee: voidPtee, IsExtern: true,
-		Params: []TypeKind{TypeUnsignedLong, TypeUnsignedLong}, ParamPointees: []*CType{nil, nil}}
 	st.funcs["print_double"] = &FuncSig{Name: "print_double", ReturnType: TypeVoid, IsExtern: true,
 		Params: []TypeKind{TypeDouble}, ParamPointees: []*CType{nil}}
-	st.funcs["fflush"] = &FuncSig{Name: "fflush", ReturnType: TypeInt, IsExtern: true,
-		Params: []TypeKind{TypePtr}, ParamPointees: []*CType{voidPtee}}
 	for _, name := range []string{"__builtin_va_start", "__builtin_va_end", "__builtin_va_copy"} {
 		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypeVoid, IsExtern: true, IsVariadic: true}
 	}
@@ -158,11 +146,9 @@ func newSymTable() *symTable {
 	st.funcs["__builtin_bswap64"] = &FuncSig{Name: "__builtin_bswap64", ReturnType: TypeUnsignedLong,
 		Params: []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
 	// alloca(size_t): allocate bytes on the stack; returns void*.
-	for _, name := range []string{"alloca", "__builtin_alloca"} {
-		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypePtr,
-			ReturnPointee: leafCType(TypeVoid),
-			Params:        []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
-	}
+	st.funcs["__builtin_alloca"] = &FuncSig{Name: "__builtin_alloca", ReturnType: TypePtr,
+		ReturnPointee: leafCType(TypeVoid),
+		Params:        []TypeKind{TypeUnsignedLong}, ParamPointees: []*CType{nil}}
 	// __builtin_frame_address(N) — returns frame pointer of Nth calling frame as void*.
 	// Restrict to N=0 (current frame's FP) for simplicity.
 	st.funcs["__builtin_frame_address"] = &FuncSig{Name: "__builtin_frame_address", ReturnType: TypePtr,
@@ -186,8 +172,7 @@ func newSymTable() *symTable {
 		}
 	}
 	if noStdInc {
-		for _, name := range []string{"input", "output", "print_char", "print_string", "print_double",
-			"malloc", "free", "realloc", "calloc", "fflush", "alloca"} {
+		for _, name := range []string{"input", "output", "print_char", "print_string", "print_double"} {
 			delete(st.funcs, name)
 		}
 	}
@@ -214,8 +199,21 @@ func (st *symTable) declareGlobal(name string, typ TypeKind, structTag ...string
 	return nil
 }
 
+// completeEnum gives the declaration n its type again if that is an enum which
+// was referred to before it was defined (GNU C) and was void, incomplete, when
+// n was parsed: no object has type void.
+func completeEnum(n *Node) {
+	if n.Type == TypeVoid && n.CT != nil && n.CT.Kind != TypeVoid && n.CT.Enum != "" {
+		setDeclType(n, n.CT)
+	}
+}
+
 func (st *symTable) declareGlobalFull(n *Node) error {
+	if !n.IsStatic {
+		st.declareLibraryObject(n)
+	}
 	hasInit := len(n.Children) > 0
+	completeEnum(n)
 	ct := typeOf(n)
 	defined := hasInit && !n.IsExtern
 	if st.funcs[n.Name] != nil && st.funcs[n.Name].typ != nil || st.implicitlyDeclared(n.Name) {
@@ -280,6 +278,9 @@ func (st *symTable) declareLocal(name string, typ TypeKind, isParam bool, struct
 }
 
 func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
+	if n.IsExtern && !isParam {
+		st.declareLibraryObject(n)
+	}
 	if _, ok := st.locals[n.Name]; ok {
 		// Allow re-declaration in inner blocks (C99 block scope); just update the entry.
 	}
@@ -294,6 +295,7 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 		return fmt.Errorf("'%s' redeclared as a different kind of symbol", sig.Name)
 	}
 	st.declareAtomicName(sig)
+	st.declareLibraryName(sig)
 	if err := st.declaring(sig, st.errs); err != nil {
 		return err
 	}
@@ -301,6 +303,9 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 		if existing.Predeclared && !strings.HasPrefix(sig.Name, builtinPrefix) {
 			st.funcs[sig.Name] = sig
 			return nil
+		}
+		if existing.IsStatic {
+			sig.IsStatic = true // the linkage of the first declaration (C11 6.2.2p5)
 		}
 		if existing.typ != nil && sig.typ != nil {
 			if !compatibleFuncs(existing.typ, sig.typ) {
@@ -453,7 +458,8 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 		return
 	}
 	if n.IsExtern {
-		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto, typ: n.Fn}
+		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto, typ: n.Fn,
+			IsStatic: n.IsStatic}
 		for _, p := range n.Children {
 			if p.Name == "..." {
 				sig.IsVariadic = true
@@ -932,6 +938,14 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = e.typ
 			return n.Type
 		}
+		// The value of an object is not taken where only its address or its
+		// type is asked for; elsewhere its type has to be complete, unless it
+		// is an array, which is used as a pointer (C11 6.3.2.1p2).
+		if (e.ct.Kind == TypeStruct || e.ct.Kind == TypeVoid) && st.lvalueOnly != n {
+			if err := st.sized(e.ct); err != nil {
+				*errs = append(*errs, fmt.Sprintf("'%s' has an incomplete type: %v", n.Name, err))
+			}
+		}
 		return setType(n, e.ct)
 
 	case KindArrayVar:
@@ -1170,6 +1184,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			} else {
 				st.keepsArray = true
 				st.unconverted = child
+				if child.Kind == KindVar {
+					st.lvalueOnly = child // its size is asked for, not its value
+				}
 				checkExpr(child, st, errs)
 				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
@@ -1204,6 +1221,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			object = child
 			st.keepsArray = true
 			st.unconverted = child
+			if child.Kind == KindVar {
+				st.lvalueOnly = child
+			}
 			checkExpr(child, st, errs)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
@@ -1236,6 +1256,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			ct = ct.Pointee
 		}
 		_, align, err := layoutOf(ct, st.structDefs)
+		if err != nil && object != nil && object.Kind == KindVar && ct.Kind != TypeIntArray {
+			// As in gcc, a declared object has an alignment before its type is
+			// complete: 1, or for an enum that of unsigned int, which the
+			// alignment that its declarations ask for may raise.
+			align, err = 1, nil
+			if ct.Kind == TypeVoid {
+				_, align, _ = layoutOf(leafCType(TypeUnsignedInt), st.structDefs)
+			}
+		}
 		if err != nil {
 			*errs = append(*errs, fmt.Sprintf("_Alignof: %v", err))
 		}
@@ -1249,6 +1278,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if len(n.Children) == 0 {
 			return TypeInt
 		}
+		st.lvalueOnly = n.Children[0] // its type is asked for, not its value
 		checkExpr(n.Children[0], st, errs)
 		st.checkUnevaluated(n.Children[0], errs)
 		matched := st.selectGeneric(n, errs)
@@ -1348,7 +1378,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			sig = st.implicitFunc(n, errs)
 		}
 		shown := sourceName(n.Name)
-		if b := st.absBuiltin(n.Name, sig); b != nil {
+		if st.miscountsBuiltin(n, sig) {
+			// A call of the function, whatever it is.
+		} else if b := st.inlineBuiltin(n.Name, sig); b != nil {
 			n.Name = b.Name // an operation, not a call: absbuiltin.go
 			if sig.typ == nil || compatibleFuncs(sig.typ, b.typ) {
 				sig = b
@@ -1358,6 +1390,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			checkExpr(arg, st, errs)
 		}
 		st.checkCall(n, shown, sig.funcType(), sig, errs)
+		st.checkWideFormat(n, sig)
 		switch n.Name {
 		case "__builtin_va_start", "__builtin_va_end", "__builtin_va_copy":
 			checkVABuiltin(n, st, errs)
@@ -1522,7 +1555,7 @@ func (st *symTable) setCallType(n *Node, fn *FuncType, errs *[]string) TypeKind 
 		n.Type = TypeLong
 		return n.Type
 	}
-	if fn.Ret.Kind == TypeStruct {
+	if fn.Ret.Kind == TypeStruct || fn.Ret.Kind == TypeVoid {
 		if err := st.sized(fn.Ret); err != nil {
 			*errs = append(*errs, fmt.Sprintf("result of a function call: %v", err))
 		}

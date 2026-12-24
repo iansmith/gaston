@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 // constraints_test.go: constraint violations that gaston used to accept. Each
 // test is a table for checkSeverities, which GASTON_CHECK_GCC=1 compares with
@@ -725,5 +730,487 @@ func TestScalarExcess(t *testing.T) {
 		{ifPedantic, "double _Complex z = {1.0, 2.0};", true},
 		{ifPedantic, "int x = {1, &x};", true},
 		{always, "int x = {1, nosuch};", true},
+	})
+}
+
+// TestExcessElements: an initializer with more values than the object has
+// members (C11 6.7.9p2). gcc drops each with a warning that -pedantic-errors
+// makes an error. The values dropped must still be expressions, and a struct
+// or union takes none in braces.
+func TestExcessElements(t *testing.T) {
+	const types = "struct xs { int a, b; }; union xu { int a; char c; }; struct xn { struct xs in; int k; }; "
+	checkSeverities(t, []sevTest{
+		{ok, "int a[2] = {1, 2}; int m[2][2] = {1, 2, 3, 4}; int n[2][2] = {{1}, 2, 3};", true},
+		{ok, types + "struct xs v = {1, 2}; struct xn n = {1, 2, 3}; struct xn o = {{1}, 3}; union xu xv = {1};", true},
+		{ifPedantic, "int a[2] = {1, 2, 3};", true},
+		{ifPedantic, "int a[2] = {1, 2, 3}; (void)a;", false},
+		{ifPedantic, "static int a[2] = {1, 2, 3}; (void)a;", false},
+		{ifPedantic, "ip = (int[1]){1, 2};", false},
+		{ifPedantic, "int a[2] = {[1] = 1, 2, [0] = 7};", true},
+		{ifPedantic, "int a[2][2] = {{1, 2, 3}};", true},
+		{ifPedantic, "int a[2][2] = {{1}, {2}, {3}};", true},
+		{ifPedantic, "int a[1] = {1, {2, 3}};", true},
+		{ifPedantic, "int a[1] = {1, f1(1)};", true},
+		{ifPedantic, "int a[1] = {1, \"s\"};", true},
+		{ifPedantic, "char *a[1] = {\"a\", \"b\"};", true},
+		{ifPedantic, "int z[0] = {1};", true},
+		{ifPedantic, types + "struct xs v = {1, 2, 3};", true},
+		{ifPedantic, types + "struct xs v = {.b = 1, 2, .a = 9};", true},
+		{ifPedantic, types + "struct xs v = {1, 2, 3}; (void)v;", false},
+		{ifPedantic, types + "struct xn n = {{1, 2, 3}, 4};", true},
+		{ifPedantic, types + "struct xn n = {1, 2, 3, 4};", true},
+		{ifPedantic, types + "struct xs v[1] = {{1, 2}, {3, 4}};", true},
+		{ifPedantic, types + "union xu xv = {1, 2};", true},
+		{ifPedantic, types + "union xu xv = {.c = 1, 2};", true},
+		{ifPedantic, "struct xe {}; struct xw { int a; struct xe e; int b; } w = {1, 2, 3};", true},
+		{ifPedantic, "struct xz { int a; int z[0]; int b; } w = {1, 2, 3};", true},
+		{always, "int a[2] = {1, 2, nosuch};", true},
+		{always, "int a[2] = {1, 2, [5] = 3};", true},
+		{always, "int a[1] = {1, .x = 2};", true},
+		{always, types + "struct xs v = {1, 2, {3}};", true},
+		{always, types + "struct xs v = {1, 2, [0] = 3};", true},
+		{always, types + "union xu xv = {1, {2}};", true},
+		{always, "struct xe {} e = {{}};", true},
+	})
+}
+
+// TestExcessElementsRun: what the initializers of testdata/init_excess.c leave
+// in their objects is what gcc's program prints, and the warnings are gcc's,
+// one for each value dropped.
+func TestExcessElementsRun(t *testing.T) {
+	checkGccProgram(t, "testdata/init_excess.want", "testdata/init_excess.c")
+	checkGccWarnings(t, "init_excess")
+}
+
+// checkGccWarnings compiles testdata/<name>.c and requires the warnings that
+// testdata/<name>.warnings has, as warningLines gives them; GASTON_CHECK_GCC=1
+// requires them of gcc too.
+func checkGccWarnings(t *testing.T, name string) {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + name + ".warnings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSpace(string(data))
+	src, err := filepath.Abs("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, compiler := range compilers {
+		got := runIn(t, src, compiler, "-c", "-o", filepath.Join(t.TempDir(), "t.o"), name+".c")
+		if got.status != 0 {
+			t.Fatalf("%s: %s", compiler, got.stderr)
+		}
+		if warns := strings.Join(warningLines(got.stderr, name+".c"), "\n"); warns != want {
+			t.Errorf("%s: warnings\n%s", compiler, firstDifference(warns, want))
+		}
+	}
+}
+
+// TestStringElementType: a character string literal initializes an array of
+// char, signed char or unsigned char, and a wide one an array of the type of
+// its own elements, which is unsigned for all three kinds on AArch64
+// (C11 6.7.9p14 and p15).
+func TestStringElementType(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "char xa[] = \"ab\"; signed char xb[] = \"ab\"; unsigned char xc[3] = \"ab\"; const char xd[] = u8\"ab\";", true},
+		{ok, "unsigned xa[] = L\"ab\"; unsigned xb[] = U\"ab\"; unsigned short xc[] = u\"ab\"; const unsigned xd[3] = L\"ab\";", true},
+		{ok, "typedef unsigned W; W xa[] = L\"ab\"; enum xe { A } xb[] = L\"ab\";", true},
+		{ok, "struct xs { unsigned xw[3]; char xc[2]; } xv = {L\"ab\", \"c\"}; unsigned xa[2][3] = {L\"ab\", {L\"cd\"}};", true},
+		{ok, "unsigned xa[] = L\"ab\"; char xb[] = \"ab\"; (void)xa; (void)xb;", false},
+		{always, "int xa[] = L\"ab\";", true},
+		{always, "int xa[3] = U\"ab\";", true},
+		{always, "short xa[] = u\"ab\";", true},
+		{always, "unsigned xa[] = u\"ab\";", true},
+		{always, "unsigned short xa[] = L\"ab\";", true},
+		{always, "_Bool xa[] = \"ab\";", true},
+		{always, "enum xe { A = -1 } xa[] = L\"ab\";", true},
+		{always, "char xa[] = L\"ab\";", true},
+		{always, "unsigned xa[] = \"ab\";", true},
+		{always, "struct xs { int xw[3]; } xv = {L\"ab\"};", true},
+		{always, "int xa[] = L\"ab\"; (void)xa;", false},
+	})
+}
+
+// TestStringTooLong: a string literal with more characters than the array
+// has elements, not counting its terminating zero (C11 6.7.9p2). gcc cuts it
+// with a warning that -pedantic-errors makes an error.
+func TestStringTooLong(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "char xs[3] = \"abc\"; char xt[4] = \"abc\"; unsigned xw[2] = L\"ab\"; char xm[2][2] = {\"ab\", \"cd\"};", true},
+		{ifPedantic, "char xs[2] = \"abc\";", true},
+		{ifPedantic, "char xs[2] = {\"abc\"};", true},
+		{ifPedantic, "char xs[2] = \"abc\"; (void)xs;", false},
+		{ifPedantic, "static char xs[2] = \"abc\"; (void)xs;", false},
+		{ifPedantic, "cp = (char[2]){\"abc\"};", false},
+		{ifPedantic, "unsigned char xs[1] = \"ab\"; signed char xt[1] = \"ab\";", true},
+		{ifPedantic, "unsigned short xw[2] = u\"abc\"; unsigned xv[1] = U\"ab\";", true},
+		{ifPedantic, "char xs[2][2] = {\"abc\", \"de\"};", true},
+		{ifPedantic, "struct xt { char n[2]; int k; } xv = {\"xyz\", 5};", true},
+	})
+}
+
+// TestStringTooLongRun: the arrays of testdata/init_string_long.c hold the
+// characters that fit, as gcc's do, and each warning names the type of the
+// elements as gcc names it.
+func TestStringTooLongRun(t *testing.T) {
+	checkGccProgram(t, "testdata/init_string_long.want", "testdata/init_string_long.c")
+	checkGccWarnings(t, "init_string_long")
+}
+
+// TestCompoundLiteralBound: an array whose initializer is a compound literal
+// has its elements, which may be none; testdata/array_no_elements.c has the
+// other ways to an array without elements too.
+func TestCompoundLiteralBound(t *testing.T) {
+	checkGccProgram(t, "testdata/array_no_elements.want", "testdata/array_no_elements.c")
+}
+
+// TestVoidInitializer: a void expression is no value for a member of an
+// aggregate either (C11 6.3.2.2): gcc's "void value not ignored as it ought
+// to be". A value that is dropped as excess is not looked at for this.
+func TestVoidInitializer(t *testing.T) {
+	const decls = "void xvf(void); struct xs { int a; double d; int *p; struct xin { int x; } in; int bf : 3; }; union xu { int a; double d; }; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "int xa[2] = {f1(1), 1}; struct xs xv = {.a = f0()}; (void)xa; (void)xv;", false},
+		{always, decls + "int xa[2] = {xvf(), 1};", false},
+		{always, decls + "struct xs xv = {.a = xvf()};", false},
+		{always, decls + "struct xs xv = {1, xvf()};", false},
+		{always, decls + "struct xs xv = {1, 2, xvf()};", false},
+		{always, decls + "struct xs xv = {1, 2, 0, xvf()};", false},
+		{always, decls + "struct xs xv = {1, 2, 0, {xvf()}};", false},
+		{always, decls + "struct xs xv = {.bf = xvf()};", false},
+		{always, decls + "union xu xv = {xvf()};", false},
+		{always, decls + "double xa[1] = {(void)0};", false},
+		{always, decls + "int *xa[1] = {xvf()};", false},
+		{always, decls + "struct xs xa[1] = {xvf()};", false},
+		{always, decls + "_Bool xa[1] = {xvf()};", false},
+		{always, decls + "int xa[1] = {[0] = xvf()};", false},
+		{always, decls + "int xa[2] = {[0 ... 1] = xvf()};", false},
+		{always, decls + "i = (struct xs){xvf()}.a;", false},
+		{always, decls + "static int xa[1] = {xvf()};", false},
+		{always, decls + "int xk = {xvf()};", false},
+		{always, "int xa[1] = {(void)0};", true},
+		{always, "struct xs { int a; } xv = {(void)0};", true},
+		{ifPedantic, decls + "int xa[1] = {1, (void)0}; (void)xa;", false},
+	})
+}
+
+// TestInitDataLimit: an initializer cannot make its object larger than any
+// object is, and an object with static storage takes at most 4 GiB of
+// initialized data: gaston says so where it used to fail on the allocation of
+// the bytes ("makeslice: len out of range", an index out of range, or all the
+// memory of the machine). gcc 13 has the type's limit only where the bound is
+// written; of an object that its initializer makes larger it warns at most
+// (-Wlarger-than=) and then writes the bytes, so there is no gcc column here.
+func TestInitDataLimit(t *testing.T) {
+	const large, data = "larger than any object", "bytes of initialized data"
+	for _, c := range []struct{ src, want string }{
+		{"static int a[] = { [0x1ffffffffffffffe] = 1 };", data},
+		{"static int a[] = { [0x1fffffffffffffff] = 1 };", large},
+		{"static char a[] = { [0x7ffffffffffffffe] = 1 };", data},
+		{"static char a[] = { [0x7fffffffffffffff] = 1 };", large},
+		{"int a[] = { [0x4000000000000000] = 1, 2 };", large},
+		{"int a[] = { [0x1ffffffffffffffe] = 1, 2 };", large},
+		{"int a[] = { [0x100000000] = 1 };", data},
+		{"int a[] = { [0x7fffffff ... 0x100000000] = 1 };", data},
+		{"char a[0x100000001] = { 1 };", data},
+		{"char a[0x7fffffffffffffff] = \"x\";", data},
+		{"char a[][0x80000000] = { \"a\", \"b\", \"c\" };", data},
+		{"struct s { char a[0x100000000]; int b; } x = { .b = 1 };", data},
+		{"struct s { int n; char t[]; } x = { 1, { [0x100000000] = 1 } };", data},
+		{"struct s { int n; char t[]; } x = { 1, { [0x7ffffffffffffffa] = 1 } };", data},
+		{"struct s { int n; char t[]; } x = { 1, { [0x7ffffffffffffffb] = 1 } };", large},
+		{"struct s { int n; char t[]; } x = { 1, { [0x7ffffffffffffffa] = 1, 2 } };", large},
+		{"void f(void) { static int a[] = { [0x100000000] = 1 }; }", data},
+		{"void f(void) { char a[] = { [0x7fffffffffffffff] = 1 }; }", large},
+		{"int *p = (int[]){ [0x100000000] = 1 };", data},
+		// Nothing is written for these.
+		{"unsigned long n = sizeof (char[]){ [0x7ffffffffffffffe] = 1 };", ""},
+		{"char a[0x7fffffffffffffff]; extern int b[0x1fffffffffffffff];", ""},
+		{"int a[] = { [0x10000] = 1 }; char b[0x100000] = \"x\"; struct s { int n; char t[]; } x = { 1, { [0x1000] = 1 } };", ""},
+	} {
+		msg := compileErrorAll(t, c.src)
+		if c.want == "" && msg != "" || c.want != "" && !strings.Contains(msg, c.want) {
+			t.Errorf("%s\n\t%q, want %q", c.src, msg, c.want)
+		}
+	}
+}
+
+// TestWeakAddressConstant: the address of a weak symbol that no declaration
+// so far defines is a constant, and whether it is null is not: the linker
+// makes it null if nothing defines the symbol. gcc refuses an initializer
+// that needs to know, "initializer element is not constant"; gaston stored
+// what holds for a symbol that is defined.
+func TestWeakAddressConstant(t *testing.T) {
+	const weak = "extern int xw __attribute__((weak)); void xwf(void) __attribute__((weak)); " +
+		"int xwd __attribute__((weak)) = 1; void xwfd(void) __attribute__((weak)); void xwfd(void) {} "
+	checkSeverities(t, []sevTest{
+		{ok, weak + "_Bool xb = &xwd; int xn = &xwd == 0, xm = xwfd == 0, xk = !&xwd;", true},
+		{ok, weak + "int xn = &xw == &i, xm = &xw == &xw; long xk = &xw - &xw, xq = (long)&xw + 4; int *xp = &xw; void (*xf)(void) = xwf;", true},
+		{ok, weak + "int xn = &xw || 1, xm = &xw && 0, xk = 1 || &xw, xj = 0 && &xw, xh = 1 ? 2 : &xw == 0, xg = sizeof(&xw == 0);", true},
+		{always, weak + "int xn = &xw == 0;", true},
+		{always, weak + "int xn = &xw != 0;", true},
+		{always, weak + "int xn = 0 == &xw;", true},
+		{always, weak + "int xn = xwf == 0;", true},
+		{always, weak + "int xn = !&xw;", true},
+		{always, weak + "int xn = !xwf;", true},
+		{always, weak + "int xn = &xw ? 1 : 2;", true},
+		{always, weak + "int xn = &xw && 1;", true},
+		{always, weak + "int xn = &xw || 0;", true},
+		{always, weak + "int xn = 1 && xwf;", true},
+		{always, weak + "int xn = 0 || &xw;", true},
+		{always, weak + "int xn = (long)&xw == 0;", true},
+		{always, weak + "int xn = (_Bool)&xw;", true},
+		{always, weak + "static _Bool xb = &xw;", true},
+		{always, weak + "static _Bool xb = xwf;", true},
+		{always, weak + "struct xs { _Bool b : 1; } xv = { &xw };", true},
+		{always, weak + "double xd = (double)(&xw != 0);", true},
+		{always, weak + "int xn = &xw == (int *)0 ? 1 : 2;", true},
+		{always, "extern int xw __attribute__((weak)); static int xn = &xw == 0;", false},
+		{ok, "extern int xw __attribute__((weak)); int xn = &xw == 0; _Bool xb = &xw; (void)xn; (void)xb;", false},
+	})
+}
+
+// TestWeakAddressConstantRun: the constants that remain with weak symbols
+// have gcc's values, and the tests that are no constants give at run time
+// what they give in gcc's program, where nothing defines the symbols.
+func TestWeakAddressConstantRun(t *testing.T) {
+	checkGccProgram(t, "testdata/weak_addr_const.want", "testdata/weak_addr_const.c")
+}
+
+// TestAddressIdentities: gcc folds an operation on an address held in an
+// integer where the operation leaves the address as it is ("x * 1", "x | 0")
+// or the other operand decides alone ("x * 0"), and it knows that an address
+// inside an object is not null. The rest stays no constant.
+func TestAddressIdentities(t *testing.T) {
+	const decls = "int xg, xh[4]; double _Complex xz; struct xs { int a, b; } xv; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "long xa = (long)&xg * 1, xb = 1 * (long)&xg, xc = (long)&xg | 0, xd = (long)&xg ^ 0, xe = (long)&xg & -1;", true},
+		{ok, decls + "long xa = (long)&xg / 1, xb = (long)&xg << 0, xc = (long)&xg >> 0, xd = +(long)&xg, xe = (long)&xg % 1;", true},
+		{ok, decls + "long xa = (long)&xg * 0, xb = 0 & (long)&xg, xc = -1 | (long)&xg, xd = 0 / (long)&xg, xe = 0 << (long)&xg;", true},
+		{ok, decls + "int *xp = (int *)((long)&xg * 1); long xa = (long)&xg * 1 + 4, xb = (long)&xg + 0 * (long)&xh; unsigned long xc = (unsigned long)&xg * 1u;", true},
+		{ok, decls + "int xa = &__real__ xz == 0, xb = &__imag__ xz != 0, xc = &xv.b == 0, xd = &xh[1] != 0, xe = 0 == &xv.b;", true},
+		{ok, decls + "int xa = \"abc\" + 1 == 0, xb = (long)&xh[1] == 0, xc = (long)&xg + 4 == 4, xd = ((long)&xg | 0) == 0;", true},
+		{ok, "static int xg, xh[4]; static long xa = (long)&xg * 1; static int xb = &xh[1] != 0; (void)xa; (void)xb;", false},
+		{ifPedantic, "static int xa = &&xl - &&xm == 0, xb = &&xl - &&xm + 4 == 4, xc = 0 != &&xl - &&xm, xd = (&&xl - &&xm) * 1 == 0; xl: xm: (void)(xa + xb + xc + xd);", false},
+		{always, "static int xa = &&xl - &&xm == 4; xl: xm: (void)xa;", false},
+		{always, decls + "long xa = (long)&xg * 2;", true},
+		{always, decls + "long xa = (long)&xg / 2;", true},
+		{always, decls + "long xa = (long)&xg | 1;", true},
+		{always, decls + "long xa = (long)&xg << 1;", true},
+		{always, decls + "long xa = 1 << (long)&xg;", true},
+		{always, decls + "long xa = 1 / (long)&xg;", true},
+		{always, decls + "long xa = -(long)&xg;", true},
+		{always, decls + "long xa = ~(long)&xg;", true},
+		{always, decls + "long xa = (long)&xg * 1 * 2;", true},
+		{always, decls + "int xa = (long)&xg == 4;", true},
+		{always, decls + "double *xp = &__imag__ xz;", true},
+	})
+}
+
+// TestAddressIdentitiesRun: the constants of testdata/addr_const_identity.c
+// are the addresses and numbers that gcc's program has.
+func TestAddressIdentitiesRun(t *testing.T) {
+	checkGccProgram(t, "testdata/addr_const_identity.want", "testdata/addr_const_identity.c")
+}
+
+// TestVoidParameter: "(void)" says that a function has no parameters only as
+// the type void itself, unnamed and alone (C11 6.7.6.3p10): with a qualifier
+// or "register" gcc has "'void' as only parameter may not be qualified".
+func TestVoidParameter(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void xf(void); typedef void XV; void xg(XV); void xh(void (void)); void xk(const void *); void xm(XV) { }", true},
+		{always, "void xf(const void);", true},
+		{always, "void xf(volatile void);", true},
+		{always, "void xf(register void);", true},
+		{always, "void xf(_Atomic void);", true},
+		{always, "typedef const void XCV; void xf(XCV);", true},
+		{always, "typedef void XV; void xf(const XV) { }", true},
+		{always, "void (*xp)(const void);", true},
+		{always, "i = sizeof(void (*)(volatile void));", false},
+		{always, "void xf(void x) { }", true},
+		{always, "void xf(void, int);", true},
+		{always, "void xf(int, void);", true},
+		{always, "void xf(void, ...);", true},
+	})
+}
+
+// TestForwardEnumRun: an enum defined after it was referred to (GNU C)
+// completes what was declared with it; testdata/enum_forward.c prints what
+// gcc's program prints.
+func TestForwardEnumRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_forward.want", "testdata/enum_forward.c")
+}
+
+// TestIncompleteEnum: an enum that is referred to and never defined has no
+// size and no values: gcc has "invalid use of undefined type 'enum xie'",
+// "invalid application of 'sizeof' to incomplete type", "conversion to
+// incomplete type". Its address and pointers to it are fine. The reference
+// itself is GNU C, which -pedantic-errors rejects.
+func TestIncompleteEnum(t *testing.T) {
+	const decls = "enum xie *xep, *xep2; extern enum xie xeo; enum xie xfe(void); void xg(enum xie); "
+	checkSeverities(t, []sevTest{
+		{ifPedantic, decls + "__typeof__(*xep) *xq; void xf(void) { &*xep; &xeo; (void)(xep < xep2); xep = xep2; xq = &xeo; }", true},
+		{ifPedantic, decls + "enum xie { XA, XB }; int xf(void) { xg(xfe()); return *xep + xeo + sizeof xeo + sizeof(enum xie) + (xep - xep2) + xep[1] + (enum xie)1; }", true},
+		{always, decls + "void xf(void) { *xep; }", true},
+		{always, decls + "void xf(void) { (void)*xep; }", true},
+		{always, decls + "void xf(void) { xep + 1; }", true},
+		{always, decls + "void xf(void) { 1 + xep; }", true},
+		{always, decls + "void xf(void) { xep++; }", true},
+		{always, decls + "void xf(void) { --xep; }", true},
+		{always, decls + "void xf(void) { xep += 1; }", true},
+		{always, decls + "void xf(void) { xep - xep2; }", true},
+		{always, decls + "void xf(void) { xep[1]; }", true},
+		{always, decls + "void xf(void) { &xep[1]; }", true},
+		{always, decls + "void xf(void) { sizeof xeo; }", true},
+		{always, decls + "void xf(void) { sizeof *xep; }", true},
+		{always, decls + "void xf(void) { sizeof(enum xie); }", true},
+		{always, decls + "void xf(void) { _Alignof(enum xie); }", true},
+		{always, decls + "void xf(void) { (enum xie)1; }", true},
+		{always, decls + "void xf(void) { xfe(); }", true},
+		{always, decls + "void xf(void) { (void)xfe(); }", true},
+	})
+}
+
+// TestIncompleteObject: an object whose type is incomplete has no value
+// (C11 6.3.2.1p2), gcc: "'xobj' has an incomplete type 'struct xinc'". Its
+// address and its type may be asked for, and an array of unknown size is used
+// as a pointer.
+func TestIncompleteObject(t *testing.T) {
+	const decls = "extern struct xinc xobj, *xop; extern union xuinc xuo; extern int xia[]; "
+	const enum = "extern enum xie xeo; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "void xf(void) { &xobj; &*xop; (void)&xuo; xia; (void)xia; (void)sizeof &xobj; xop = &xobj; &(xobj); }", true},
+		{ok, decls + "__typeof__(xobj) *xq; __typeof__((xobj)) *xr; int xf(void) { return _Generic(xobj, default: 1) + _Generic(*xop, default: 1) + __builtin_types_compatible_p(__typeof__(xobj), int); }", true},
+		{ok, decls + "struct xinc { int x; }; union xuinc { int y; }; void xf(void) { xobj; (void)xuo; xobj, 1; }", true},
+		{always, decls + "void xf(void) { xobj; }", true},
+		{always, decls + "void xf(void) { xobj; } struct xinc { int x; };", true},
+		{always, decls + "void xf(void) { (void)xobj; }", true},
+		{always, decls + "void xf(void) { xuo; }", true},
+		{always, decls + "void xf(void) { (void)xuo; }", true},
+		{always, decls + "void xf(void) { xobj, 1; }", true},
+		{always, decls + "void xf(void) { 1, xobj; }", true},
+		{always, decls + "void xf(void) { (1, xobj); }", true},
+		{always, decls + "void xf(void) { 1 ? xobj : xobj; }", true},
+		{always, decls + "void xf(void) { for (xobj;;) ; }", true},
+		{always, decls + "void xf(void) { if (1) xuo; }", true},
+		{always, decls + "void xf(void) { __extension__ xobj; }", true},
+		{always, decls + "void xf(void) { (xobj); }", true},
+		{always, decls + "void xf(void) { ({ xobj; }); }", true},
+		{always, decls + "void xf(void) { __builtin_constant_p(xobj); }", true},
+		{always, decls + "void xf(void) { *&xobj; }", true},
+		{always, "void xf(void) { extern struct xinc2 xlo; xlo; }", true},
+		{always, enum + "void xf(void) { xeo; }", true},
+		{always, enum + "void xf(void) { (void)xeo; }", true},
+		{always, enum + "void xf(void) { xeo, 1; }", true},
+		{always, enum + "void xf(void) { 1 ? xeo : xeo; }", true},
+		{always, enum + "void xf(void) { int x = xeo; }", true},
+		{always, enum + "void xf(void) { while (xeo) ; }", true},
+		{always, enum + "void xf(void) { switch (xeo) { } }", true},
+		{always, "extern const enum xie xceo; int xf(void) { return xceo; }", true},
+	})
+}
+
+// TestAlignofIncompleteRun: _Alignof of a declared object of incomplete type
+// is what gcc has (testdata/alignof_incomplete.c); of the type, or of an
+// object that is only pointed to, it is an error. (The rows have __alignof__
+// because "_Alignof (expression)" is not ISO C.)
+func TestAlignofIncompleteRun(t *testing.T) {
+	const decls = "extern struct xinc xobj, *xop; extern union xuinc xuo; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "int xn = __alignof__(xobj) + __alignof__(xuo) + __alignof__((xobj));", true},
+		{ifPedantic, "extern enum xie xeo; int xn = __alignof__(xeo);", true},
+		{always, decls + "int xn = __alignof__(*xop);", true},
+		{always, decls + "int xn = _Alignof(struct xinc);", true},
+		{always, decls + "int xn = __alignof__(union xuinc);", true},
+		{always, decls + "int xn = sizeof xobj;", true},
+		{always, decls + "int xn = sizeof(xuo);", true},
+	})
+	checkGccProgram(t, "testdata/alignof_incomplete.want", "testdata/alignof_incomplete.c")
+}
+
+// TestExternTypeofLocal: a block-scope "extern" declaration may take its type
+// with typeof from what the function declares; the declaration is of the
+// file-scope object, with which its type has to agree.
+func TestExternTypeofLocal(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int xloc; extern __typeof__(xloc) i; extern __typeof__(&xloc) ip; extern __typeof__(xloc + 1L) l; { char xloc; extern __typeof__(xloc) *cp; }", false},
+		{ok, "void xf(int xpar) { extern __typeof__(xpar) i; static long xs; extern __typeof__(xs) l; typedef __typeof__(xpar) XT; extern XT xnew; xnew = i; }", true},
+		{ok, "void xf(void) { int xloc; extern __typeof__(xloc) xnew; } int xnew = 1;", true},
+		{always, "int xloc; extern __typeof__(xloc) l;", false},
+		{always, "void xf(void) { int xloc; extern __typeof__(xloc) xnew; } long xnew;", true},
+		{always, "extern __typeof__(xnosuch) xnew;", false},
+		{always, "int xloc; extern __typeof__(xloc) xnew = 1;", false},
+		{always, "int xloc; extern const __typeof__(xloc) xnew; xnew = 1;", false},
+		{always, "int xv[i]; extern __typeof__(xv) xnew;", false},
+		{always, "int xv[i]; extern __typeof__(xv) *xnew;", false},
+	})
+}
+
+// TestExternTypeofLocalRun: testdata/extern_typeof_local.c prints what gcc's
+// program prints.
+func TestExternTypeofLocalRun(t *testing.T) {
+	checkGccProgram(t, "testdata/extern_typeof_local.want", "testdata/extern_typeof_local.c")
+}
+
+// TestMisplacedAttribute: an attribute begins a declaration or a statement or
+// follows a specifier or a declarator. After an initializer or inside an
+// expression gcc has a syntax error ("expected ';' before '__attribute__'").
+func TestMisplacedAttribute(t *testing.T) {
+	const u = "__attribute__((unused))"
+	checkSeverities(t, []sevTest{
+		{ok, "int xk " + u + " = 0, xj " + u + "; static int xs " + u + " = 1; for (int xm " + u + " = 0; xm < 1; xm++) ; for (" + u + " int xm = 0; xm < 1; xm++) ;", false},
+		{ok, "int *xp = (int " + u + " *)0; struct s *xq = (struct s " + u + " *)vp; I *xr = (I " + u + " *)vp; l = sizeof(struct { char c; int i; } __attribute__((packed))); l = sizeof(int " + u + ");", false},
+		{ok, "void (*xp)(int xa " + u + ") = (void (*)(int xa " + u + "))fp; (void)xp;", false},
+		{ifPedantic, "i = ({ int xj " + u + " = 1; xj; }) + 1;", false},
+		{ok, "xl: " + u + " i++; goto xl;", false},
+		{ok, "i++; " + u + " int xk; i = 1; switch (i) { case 1: i = 2; __attribute__((fallthrough)); case 2: break; }", false},
+		{ok, "struct xs { int a : 3 " + u + "; int b " + u + ", c[2] " + u + "; } " + u + "; enum xe { XA " + u + " = 1, XB } " + u + "; int xg(int a " + u + ", int b) " + u + "; int xa[3] " + u + "; char xc[] " + u + " = \"abc\";", true},
+		{ok, "int xg(a, b) int a " + u + "; int b; { return b; } " + u + " static int xv; " + u + " int xh(void) { return 2; }", true},
+		{always, "int xk = 0 " + u + ";", false},
+		{always, "int xk = 0 " + u + ";", true},
+		{always, "int xk = 0, xj = 1 " + u + ";", false},
+		{always, "for (int xk = 0 " + u + "; xk < 1; xk++) ;", false},
+		{always, "char xc[] = \"abc\" " + u + ";", true},
+		{always, "int xk = (0 " + u + ");", false},
+		{always, "struct s xv = { 1 " + u + " };", true},
+		{always, "i " + u + ";", false},
+		{always, "i " + u + " = 1;", false},
+		{always, "i = 1 " + u + ";", false},
+		{always, "i++ " + u + ";", false},
+		{always, "if (i " + u + ") ;", false},
+		{always, "f1(i " + u + ");", false},
+		{always, "1 " + u + ";", false},
+		{always, "int xf(void) { return 1 " + u + "; }", true},
+		{always, "void xf(void) { return " + u + "; }", true},
+	})
+}
+
+// TestParameterBoundNames: the bound of an array parameter is an expression
+// like any other, also in a declaration that is no definition, where nothing
+// evaluates it: gcc has "'xm' undeclared here (not in a function)".
+func TestParameterBoundNames(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void xf(int xn, int xa[xn], int xb[xn * 2], int xc[sizeof xa], int xd[static xn + 1], int xe[xn][xn], int (*xg)[xn], int xh[*]);", true},
+		{ok, "enum { XE = 3 }; void xf(int xa[i], int xb[XE + i], int xc[f0()], int xd[sizeof(struct { int x; }) + i], int xe[sp->a]);", true},
+		{ok, "void xg(int xn, int xa[xn], int xb[i + 1]); extern void xh(int xm, int xc[xm]);", false},
+		{ok, "typedef void XF(int xn, int xa[xn]); XF *xp; void xg(void (*xq)(int xn, int xa[xn + 1]));", true},
+		{ok, "void xf(xn, xa) int xn; int xa[xn]; { }", true},
+		{ok, "int xf(int xn, int (*xa)[xn], int (*xb)[sizeof *xa], int xc[sizeof *xa / sizeof **xa + xn]);", true},
+		{always, "void xf(int xa[xnosuch]);", true},
+		{always, "void xf(int xn, int xa[xm]);", true},
+		{always, "void xf(int xn, int xa[xn + xnosuch]) { }", true},
+		{always, "void xf(int xa[xb], int xb);", true},
+		{always, "void xf(int xn, void xg(int xa[xn], int xb[xm]));", true},
+		{always, "void xg(int xa[xnosuch]);", false},
+		{always, "void xf(int xa[1.5 + xnosuch]);", true},
+		{always, "void xg(void (*xq)(int xn, int xa[xn + xnope]));", true},
+		{always, "void xf(int xn, int xa[xn == 0 ? xnosuch : 1]);", true},
+		{always, "void xf(int xa[sp->xnosuch]);", true},
+		{always, "void xf(xn, xa) int xn; int xa[xq]; { }", true},
 	})
 }

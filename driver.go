@@ -237,6 +237,13 @@ next:
 		}
 		return nil, fmt.Errorf("unrecognized command-line option '%s'", arg)
 	}
+	if !o.musl && !noStdInc {
+		// The default runtime has no threads, and so no <threads.h>: C11 lets
+		// an implementation without them say so. musl has them, with -musl or
+		// named by -nostdinc and -I. Ahead of -D and -U, which can change it.
+		o.defines = append(defineFlags{"__STDC_NO_THREADS__=1"}, o.defines...)
+	}
+	warnWideFormats = !o.musl && !noStdInc && !o.freestanding
 	if o.deps.only || o.deps.onlyUser {
 		warnOpts.inhibit = true // as with GCC, -M implies -w
 	}

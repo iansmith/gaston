@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"gaston/internal/rundir"
 )
 
 // stackKiB is the stack limit runtest gives a test.
@@ -67,6 +69,9 @@ func classify(e execution, output []byte, viaRuntest bool) outcome {
 
 // run executes exe in a fresh empty directory and writes its output to log.
 func (r *runner) run(exe, log string) (outcome, error) {
+	if err := rundir.NoCoreDumps(); err != nil {
+		return outcome{}, err
+	}
 	dir, err := os.MkdirTemp(r.scratch, "t")
 	if err != nil {
 		return outcome{}, err

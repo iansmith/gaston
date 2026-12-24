@@ -662,7 +662,9 @@ func TestBuiltinOwnPrototype(t *testing.T) {
 		{"double fabs(int, int);", "buf[0] = __builtin_fabs(1.5) + fabs(1, 2);", ""},
 	} {
 		err, warnings := compileWarnings(t, decls+" "+tt.decl+"\nvoid test(void) {\n"+tt.stmt+"\n}\n")
-		if err != tt.err || warnings != "" {
+		// Each declaration is of another type than the built-in function's,
+		// which is said once.
+		if err != tt.err || builtinConflicts(warnings) != 1 {
 			t.Errorf("%s %s\n\tgot error %q, warnings %q\n\twant error %q", tt.decl, tt.stmt, err, warnings, tt.err)
 		}
 	}
@@ -729,8 +731,19 @@ func TestBuiltinAddress(t *testing.T) {
 		{"void *p = __builtin_object_size;", "test.c:1: undefined variable '__builtin_object_size'"},
 	} {
 		err, warnings := compileWarnings(t, tt.src+"\n")
-		if first, _, _ := strings.Cut(err, "\n"); first != tt.err || warnings != "" {
+		if first, _, _ := strings.Cut(err, "\n"); first != tt.err || builtinConflicts(warnings) != strings.Count(tt.src, "double abs(double);") {
 			t.Errorf("%s\n\tgot error %q, warnings %q\n\twant error %q", tt.src, err, warnings, tt.err)
 		}
 	}
+}
+
+// builtinConflicts returns the number of warnings in the compiler's output
+// warnings if each is "conflicting types for built-in function", -1 if there
+// is another.
+func builtinConflicts(warnings string) int {
+	n := strings.Count(warnings, ": warning: conflicting types for built-in function '")
+	if n != strings.Count(warnings, "\n") {
+		return -1
+	}
+	return n
 }

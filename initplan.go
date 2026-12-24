@@ -74,12 +74,14 @@ func (t initType) isAggregate() bool {
 }
 
 // takesString reports whether the string literal v can initialize t: an array
-// of integers as wide as the elements of v.
+// of a character type for a character string, and for a wide one an array of
+// the type its elements have (C11 6.7.9p14 and p15).
 func (t initType) takesString(v *Node) bool {
-	kind := t.elemKind()
-	size, _ := scalarSize(kind)
-	want, _ := scalarSize(strElem(v))
-	return size == want && !isFPType(kind) && !isPtrType(kind)
+	kind, want := t.elemKind(), strElem(v)
+	if size, _ := scalarSize(want); size == 1 {
+		return kind == TypeChar || kind == TypeSignedChar || kind == TypeUnsignedChar
+	}
+	return kind == want
 }
 
 // elemKind returns the kind of an array's elements, TypeVoid if t is no array.
@@ -88,6 +90,25 @@ func (t initType) elemKind() TypeKind {
 		return TypeVoid
 	}
 	return t.ct.Pointee.Kind
+}
+
+// charTypeNames has gcc's names for the types of the elements of an array that
+// a string literal can initialize.
+var charTypeNames = map[TypeKind]string{
+	TypeChar: "char", TypeSignedChar: "signed char", TypeUnsignedChar: "unsigned char",
+	TypeUnsignedShort: "short unsigned int", TypeUnsignedInt: "unsigned int",
+}
+
+// maxInitData is the size up to which an object with static storage can have
+// an initializer. Its bytes are written to the object file, and the code that
+// gaston and gcc generate by default (the small code model) reaches no
+// farther than 4 GiB from where it is: no program can hold a larger one.
+// Without an initializer the object is a size in .bss, which the linker
+// judges.
+const maxInitData = 1 << 32
+
+func errInitData(size int) error {
+	return fmt.Errorf("%d bytes of initialized data for one object: the limit is 4 GiB, the reach of the small code model", size)
 }
 
 // initPlanner walks an initializer list against a type.
@@ -99,6 +120,7 @@ type initPlanner struct {
 	top      initType // the type of the object
 	elems    int      // array elements around the subobject being initialized
 	flexible bool     // the initialization of a flexible array member was reported
+	large    bool     // tooLarge has reported
 
 	leaves  []initLeaf
 	scalars map[[2]int]int   // (offset, bit offset) -> index of the leaf there
@@ -188,15 +210,16 @@ func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]stri
 		}
 	case t.isAggregate():
 		c := &initCursor{list: []*Node{{Kind: KindInitEntry, Children: []*Node{init}}}}
-		if !p.whole(t, 0, init, c) && len(*errs) == nerr {
+		taken := p.whole(t, 0, init, c)
+		if !taken && len(*errs) == nerr {
 			what := "struct"
 			if t.kind == TypeIntArray {
 				what = "array"
 			}
 			p.errorf("%s '%s' cannot have a scalar initializer", what, decl.Name)
 		}
-		if t.count < 0 && len(p.leaves) > 0 {
-			t.count = p.end // characters of a string
+		if t.count < 0 && taken {
+			t.count = p.end // characters of a string, or a compound literal, which may have no elements
 			if size := p.sizeOf(initTypeOf(t.ct.Pointee)); size > 1 {
 				t.count = (p.end + size - 1) / size
 			}
@@ -221,6 +244,10 @@ func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]stri
 	if p.end > size {
 		size = p.end // flexible array member
 	}
+	if isStatic && size > maxInitData {
+		p.entry, p.repeat = init, false
+		p.errorf("initializer: %v", errInitData(size))
+	}
 	plan := &initPlan{Size: size}
 	for _, l := range p.leaves {
 		if l.Expr != nil {
@@ -241,6 +268,38 @@ func (p *initPlanner) errorf(format string, args ...any) {
 		return
 	}
 	p.st.errorAt(p.entry, p.errs, format, args...)
+}
+
+// pedwarn reports what gcc warns of and takes for an error only with
+// -pedantic-errors.
+func (p *initPlanner) pedwarn(format string, args ...any) {
+	if p.repeat {
+		return
+	}
+	outer := p.st.enter(p.entry.Pos, p.errs)
+	p.st.report(p.errs, ifPedantic, format, args...)
+	p.st.leave(outer, p.errs)
+}
+
+// excess drops the next value in c, for which the object of type t has no
+// member left: it is checked and not evaluated, as in gcc. Only an array takes
+// excess values in braces, for which gcc knows the type they would have.
+func (p *initPlanner) excess(t initType, c *initCursor) {
+	e := c.peek()
+	what := "array"
+	if t.kind == TypeStruct {
+		if what = "struct"; p.isUnion(t) {
+			what = "union"
+		}
+		if e.Children[0].Kind == KindInitList {
+			p.errorf("extra brace group at end of initializer")
+		}
+	}
+	if !p.repeat {
+		checkExcessInit(e, p.st, p.errs)
+	}
+	p.pedwarn("excess elements in %s initializer", what)
+	c.pos++
 }
 
 func (p *initPlanner) check(n *Node) {
@@ -480,10 +539,23 @@ func (p *initPlanner) sizeOf(t initType) int {
 		ct = arrayCType(ct.Pointee, t.count)
 	}
 	size, _, err := layoutOf(ct, p.st.structDefs)
-	if err != nil {
+	if err == errTooLarge {
+		p.tooLarge()
+	} else if err != nil {
 		p.errorf("initializer: %v", err)
 	}
 	return size
+}
+
+// tooLarge reports, once, an initializer that makes its object larger than
+// any object can be.
+func (p *initPlanner) tooLarge() {
+	if !p.large {
+		outer := p.repeat
+		p.large, p.repeat = true, false
+		p.errorf("initializer: %v", errTooLarge)
+		p.repeat = outer
+	}
 }
 
 // scalarInit strips the optional braces from the initializer of a scalar. The
@@ -533,6 +605,12 @@ func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
 	}
 	v = scalarInit(v, p.st, errs)
 	p.check(v)
+	if v.Type == TypeVoid {
+		// checkValues, which reports this elsewhere, does not look into the
+		// initializer of an aggregate.
+		p.errorf("void value not ignored as it ought to be")
+		return
+	}
 	if v.Type == TypeStruct && !isComplex(v) {
 		p.errorf("scalar initialized from a struct")
 		return
@@ -573,7 +651,7 @@ func (p *initPlanner) whole(t initType, off int, v *Node, c *initCursor) bool {
 			char, _ := scalarSize(t.elemKind())
 			room := t.count * char
 			if n-char > room {
-				p.errorf("initializer string is too long for an array of %d characters", t.count)
+				p.pedwarn("initializer-string for array of '%s' is too long", charTypeNames[t.elemKind()])
 			}
 			n = min(n, room)
 			p.drop(off, room)
@@ -678,9 +756,8 @@ func (p *initPlanner) members(t initType, off int, c *initCursor, braces bool, s
 				if !braces {
 					return highest
 				}
-				p.errorf("too many initializer elements for %s", map[bool]string{true: "struct", false: "array"}[sd != nil])
-				c.pos = len(c.list)
-				return highest
+				p.excess(t, c) // what follows may have a designator
+				continue
 			}
 			p.member(t, off, idx, c)
 		}
@@ -740,7 +817,14 @@ func (p *initPlanner) locate(t initType, off, idx int) (initType, int, *StructFi
 	defs := p.st.structDefs
 	if t.kind == TypeIntArray {
 		et := initTypeOf(t.ct.Pointee)
-		return et, off + idx*p.sizeOf(et), nil
+		size := p.sizeOf(et)
+		if size > 0 && idx > (math.MaxInt64-off)/size-1 {
+			// The element would end beyond the largest object there is; an
+			// array without a bound, or a flexible array member, gets here.
+			p.tooLarge()
+			idx = 0
+		}
+		return et, off + idx*size, nil
 	}
 	sd := defs[t.tag]
 	f := &sd.Fields[idx]
@@ -776,8 +860,7 @@ func (p *initPlanner) value(t initType, off int, f *StructField, c *initCursor) 
 		before := c.pos
 		p.members(t, off, c, false, 0)
 		if c.pos == before {
-			p.errorf("initializer for an object without members")
-			c.pos++
+			p.excess(t, c) // an object without members
 		}
 	}
 }
@@ -863,7 +946,10 @@ func (p *initPlanner) rangeOf(t initType, off int, e *Node, c *initCursor) int {
 		if last+1 <= 0 {
 			err = errTooLarge
 		}
-		if err != nil {
+		if err == errTooLarge {
+			p.tooLarge()
+			return -1
+		} else if err != nil {
 			p.errorf("initializer: %v", err)
 			return -1
 		}
@@ -1260,6 +1346,9 @@ func putBits(buf []byte, f *StructField, v uint64) {
 
 // genInitData lays a folded plan out as the initial contents of gbl.
 func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan) {
+	if size := max(plan.Size, gbl.Size); size > maxInitData {
+		panic(layoutError{err: errInitData(size)}) // a compound literal: planInit reports the others
+	}
 	buf := make([]byte, max(plan.Size, gbl.Size))
 	put := func(off, size int, v uint64) {
 		for i := 0; i < size; i++ {

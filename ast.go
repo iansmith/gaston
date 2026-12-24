@@ -54,6 +54,10 @@ type CType struct {
 	Restrict     bool      // and restrict
 	Atomic       bool      // and _Atomic, which makes another type of it (atomictype.go)
 	Alt          bool      // the other type with this representation: long long (Kind is TypeLong or TypeUnsignedLong), or long double as TypeDouble
+	// An enum that is referred to before it is defined (GNU C) is void until
+	// then, and so are the qualified versions of it, which are listed here
+	// (see enumSpec) to be completed with it.
+	variants *[]*CType
 }
 
 // leafCType builds a CType for a non-pointer (leaf) type.

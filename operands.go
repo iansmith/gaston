@@ -178,6 +178,8 @@ func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
 	switch {
 	case to.Kind == TypeIntArray:
 		*errs = append(*errs, "cast specifies an array type")
+	case to.Kind == TypeVoid && to.Enum != "":
+		*errs = append(*errs, "conversion to incomplete type")
 	case to.Kind == TypeStruct && (from.Kind != TypeStruct || from.Tag != to.Tag):
 		if sd := st.structDefs[to.Tag]; sd != nil && sd.IsUnion {
 			*errs = append(*errs, "cast to union type from type not present in union")

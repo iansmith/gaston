@@ -46,7 +46,6 @@ func TestClassify(t *testing.T) {
 // TestRunDirect runs shell scripts in the place of test programs.
 func TestRunDirect(t *testing.T) {
 	dir := t.TempDir()
-	r := &runner{timeout: time.Second, scratch: dir}
 	for _, tt := range []struct {
 		name, script string
 		want         Status
@@ -58,7 +57,15 @@ func TestRunDirect(t *testing.T) {
 		{"stack", `test "$(ulimit -s)" = 100`, Pass},
 		{"empty directory", `test -z "$(ls -A)" && test "$HOME" = "$PWD"`, Pass},
 		{"straggler", "sleep 20 & exit 0", Pass},
+		// What keeps the crash above from waiting for a core dump.
+		{"no core dump", `grep -q '^Max core file size  *1 ' /proc/self/limits`, Pass},
 	} {
+		// Only the case that is about the limit has a short one: a loaded
+		// host must not turn another verdict into TIMEOUT.
+		r := &runner{timeout: time.Minute, scratch: dir}
+		if tt.want == Timeout {
+			r.timeout = time.Second
+		}
 		exe := filepath.Join(dir, tt.name+".sh")
 		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+tt.script+"\n"), 0o755); err != nil {
 			t.Fatal(err)

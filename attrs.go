@@ -493,6 +493,25 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 	return toks, vals
 }
 
+// misplacedAttribute reports whether no attribute can begin after the last
+// token, where gcc has a syntax error ("expected ';' before '__attribute__'").
+// An attribute begins a declaration or a statement or follows a specifier or
+// a declarator. It does not follow a constant, a string, "++", "=" or
+// "return", nor, in a statement that is no declaration, a name that is no tag.
+func (l *lexer) misplacedAttribute() bool {
+	top := l.top()
+	switch l.prevTok {
+	case NUM, FNUM, IMAGNUM, CHAR_LIT:
+		return !top.aggregate // there, the width of a bit-field
+	case STRING_LIT, INC, DEC, RETURN, int('='):
+		return true
+	case ID:
+		return len(l.scope.scopes) > 1 && !top.aggregate && !top.inDecl && len(l.scope.protos) == 0 &&
+			l.prevTok2 != ENUM && !isStructHead(l.prevTok2)
+	}
+	return false
+}
+
 // inDeclarator reports whether the last token belongs to a declarator, not to
 // the specifiers before the first one.
 func (l *lexer) inDeclarator() bool {

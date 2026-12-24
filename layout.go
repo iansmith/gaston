@@ -81,6 +81,9 @@ func naturalLayout(ct *CType, defs map[string]*StructDef) (size, align int, err 
 	if ct == nil {
 		return 0, 0, fmt.Errorf("size of unknown type")
 	}
+	if ct.Kind == TypeVoid && ct.Enum != "" && !ct.IsFuncType {
+		return 0, 0, fmt.Errorf("enum '%s' is incomplete", ct.Enum)
+	}
 	if ct.IsFuncType || ct.Kind == TypeVoid {
 		return 1, 1, nil
 	}

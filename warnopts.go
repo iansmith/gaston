@@ -23,9 +23,16 @@ var warnOpts warningOptions
 // systemHeaders are the files whose warnings are not shown, as with GCC.
 var systemHeaders = map[string]bool{}
 
+// gastonWarnings are the names of warnings that GCC does not have.
+//
+//   - default-runtime-wide-format: a printf or scanf of the default runtime
+//     whose format asks for wide characters (wideformat.go).
+const gastonWarnings = "default-runtime-wide-format"
+
 // warningClasses names the warnings by a part of their text. A warning that is
 // not here has no name in GCC either: only -w and -Werror change it.
 var warningClasses = []struct{ text, class string }{
+	{"does not convert wide characters", "default-runtime-wide-format"},
 	{"#warning", "cpp"},
 	{"invalid #pragma", "pragmas"},
 	{"#pragma pack", "pragmas"},
@@ -65,6 +72,8 @@ var warningClasses = []struct{ text, class string }{
 	{"used in arithmetic", "pointer-arith"},
 	{"used in subtraction", "pointer-arith"},
 	{"conflicting types for built-in function", "builtin-declaration-mismatch"},
+	{"arguments to built-in function", "builtin-declaration-mismatch"},
+	{"declared as non-function", "builtin-declaration-mismatch"},
 	{"initialization of a flexible array member", "pedantic"},
 	{"ordered comparison of pointer with integer zero", "extra"},
 	{"' attribute ignored", "attributes"},
@@ -99,7 +108,7 @@ func (w *warningOptions) parse(opt string) error {
 	}
 	known := func(name string) bool {
 		name, _, _ = strings.Cut(name, "=")
-		return slices.Contains(strings.Fields(gccWarnings), name)
+		return slices.Contains(strings.Fields(gccWarnings+" "+gastonWarnings), name)
 	}
 	switch {
 	case opt == "w":

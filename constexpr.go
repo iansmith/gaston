@@ -26,6 +26,10 @@ type constVal struct {
 	// of code: the value is the distance between two labels (plus ival),
 	// which the object writer knows. See labelTerms.
 	minus string
+	// weak is set for the address of a symbol that is declared weak and not
+	// defined so far: the address is a constant, which the linker makes null
+	// if nothing defines the symbol, so whether it is null is not known.
+	weak bool
 }
 
 func (v constVal) isAddr() bool { return v.sym != "" || v.lit != nil || v.code != "" }
@@ -84,6 +88,19 @@ func (v constVal) isTrue() bool {
 	return v.isAddr() || v.ival != 0 || v.iimag != 0 || v.hi != 0 || v.ihi != 0
 }
 
+// maybeNull reports whether the address of the object or function name may be
+// null: the symbol is weak, and no declaration so far defines it.
+func (st *symTable) maybeNull(name string) bool {
+	if a := st.symAttrs[name]; a == nil || !a.Weak {
+		return false
+	}
+	if e := st.lookup(name); e != nil {
+		return e.isExtern
+	}
+	f := st.funcs[name]
+	return f != nil && f.IsExtern
+}
+
 // convert converts v from type from to type to as if by assignment, by the same
 // rules as irGen.convert. An address converts only to types that can hold it.
 func (v constVal) convert(from, to TypeKind) (constVal, bool) {
@@ -97,6 +114,9 @@ func (v constVal) convert(from, to TypeKind) (constVal, bool) {
 		toSize, _ := scalarSize(to)
 		return v, isIntegerType(to) && to != TypeBool && toSize <= min(fromSize, 8)
 	case to == TypeBool:
+		if v.weak {
+			return v, false
+		}
 		return boolConst(v.isTrue())
 	case v.isAddr():
 		return v, !isFPType(to) && intBits(to) == 64
@@ -159,7 +179,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			return st.constAddr(n)
 		}
 		if st.lookup(n.Name) == nil && st.funcs[n.Name] != nil {
-			return constVal{sym: n.Name}, !st.noAddrs
+			return constVal{sym: n.Name, weak: st.maybeNull(n.Name)}, !st.noAddrs
 		}
 
 	case KindFieldAccess:
@@ -197,7 +217,13 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			return v, false
 		}
 		if n.Op == "!" {
+			if v.weak {
+				return v, false
+			}
 			return boolConst(!v.isTrue())
+		}
+		if v.isAddr() && n.Op == "+" {
+			return v.convert(n.Children[0].Type, n.Type) // an address held in an integer
 		}
 		if v.isAddr() && (v.minus == "" || n.Op == "~") {
 			return v, false
@@ -221,7 +247,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		}
 
 	case KindTernary:
-		if c, ok := st.evalConst(n.Children[0]); ok {
+		if c, ok := st.evalConst(n.Children[0]); ok && !c.weak {
 			arm := n.Children[2]
 			if c.isTrue() {
 				arm = n.Children[1]
@@ -239,14 +265,17 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if !ok {
 			return l, false
 		}
-		if l.isTrue() == (n.Kind == KindLogOr) {
+		if !l.weak && l.isTrue() == (n.Kind == KindLogOr) {
 			return boolConst(l.isTrue())
 		}
 		r, ok := st.evalConst(n.Children[1])
-		if !ok {
+		if !ok || r.weak {
 			return r, false
 		}
-		return boolConst(r.isTrue())
+		// What a weak address on the left is does not matter in "x || 1" and
+		// "x && 0", which gcc folds too.
+		v, _ := boolConst(r.isTrue())
+		return v, !l.weak || r.isTrue() == (n.Kind == KindLogOr)
 
 	case KindCall:
 		if b, ok := classifyBuiltins()[n.Name]; ok {
@@ -273,6 +302,85 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if lok && rok {
 			return st.constBinOp(n, l, r)
 		}
+		if (n.Op == "==" || n.Op == "!=") && (lok && st.partVersusNull(n.Children[1], l) || rok && st.partVersusNull(n.Children[0], r)) {
+			return boolConst(n.Op == "!=")
+		}
+	}
+	return constVal{}, false
+}
+
+// partVersusNull reports whether n is the address of a part of a complex
+// object with static storage and null a null pointer constant. Such an
+// address is no address constant for gcc, and so none here (see constAddr),
+// but it is not null: gcc folds "&__imag__ z == 0".
+func (st *symTable) partVersusNull(n *Node, null constVal) bool {
+	if null.isAddr() || null.isFP || null.cplx || null.ival != 0 || n.Kind != KindAddrOf {
+		return false
+	}
+	z := complexPartOf(n.Children[0])
+	if z == nil {
+		return false
+	}
+	v, ok := st.constAddr(z)
+	return ok && !v.weak && v.minus == ""
+}
+
+// extent returns the size of the object whose address v has, 0 if it is not
+// known.
+func (st *symTable) extent(v constVal) int64 {
+	var ct *CType
+	switch {
+	case v.lit != nil:
+		ct = typeOf(v.lit)
+	case v.sym != "":
+		if e := st.lookup(v.sym); e != nil {
+			ct = e.ct
+		}
+	}
+	if ct == nil {
+		return 0
+	}
+	size, _, err := layoutOf(ct, st.structDefs)
+	if err != nil {
+		return 0
+	}
+	return int64(size)
+}
+
+// apart reports whether the address a and the integer c are known to differ:
+// a, less c, points into its object or just past it, where no null pointer
+// is. So "&h[1] != 0", "&s.b == 0" and "(long)&g + 4 == 4" are constants, as
+// in gcc; an address that may be null, or one outside its object, is not
+// known to differ from anything. The distance between two labels is not 0,
+// since gcc takes distinct labels for distinct addresses.
+func (st *symTable) apart(a, c constVal) bool {
+	if a.weak {
+		return false
+	}
+	off := a.ival - c.ival
+	if a.minus != "" {
+		return off == 0
+	}
+	return off == 0 || off > 0 && off <= st.extent(a)
+}
+
+// addrWithInt returns what gcc folds "x op c" to (or "c op x" if !addrLeft),
+// where x is an address held in an integer and c an integer: x where the
+// operation leaves its operand as it is, a number where c alone decides.
+func addrWithInt(op string, x constVal, c int64, addrLeft bool) (constVal, bool) {
+	switch {
+	case op == "*" && c == 1, op == "|" && c == 0, op == "^" && c == 0, op == "&" && c == -1:
+		return x, true
+	case addrLeft && (op == "/" && c == 1 || op == "<<" && c == 0 || op == ">>" && c == 0):
+		return x, true
+	case op == "*" && c == 0, op == "&" && c == 0:
+		return intConst(0)
+	case op == "|" && c == -1:
+		return intConst(-1)
+	case addrLeft && op == "%" && c == 1:
+		return intConst(0)
+	case !addrLeft && c == 0 && (op == "/" || op == "%" || op == "<<" || op == ">>"):
+		return intConst(0)
 	}
 	return constVal{}, false
 }
@@ -352,8 +460,13 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 			return boolConst(n.Op == "!=") // distinct labels, which gcc takes for distinct addresses
 		case l.sym != "" && r.sym != "" && l.sym != r.sym && (n.Op == "==" || n.Op == "!="):
 			return boolConst(n.Op == "!=") // distinct objects
-		case l.isAddr() != r.isAddr() && l.ival == 0 && r.ival == 0 && (n.Op == "==" || n.Op == "!="):
+		case l.isAddr() && !r.isAddr() && (n.Op == "==" || n.Op == "!=") && st.apart(l, r),
+			r.isAddr() && !l.isAddr() && (n.Op == "==" || n.Op == "!=") && st.apart(r, l):
 			return boolConst(n.Op == "!=") // an object and a null pointer
+		case l.isAddr() && !r.isAddr() && ls == 0 && rs == 0:
+			return addrWithInt(n.Op, l, r.ival, true)
+		case r.isAddr() && !l.isAddr() && ls == 0 && rs == 0:
+			return addrWithInt(n.Op, r, l.ival, false)
 		case !l.sameObject(r):
 			return none, false
 		case n.Op == "-" || isComparison(n.Op):
@@ -403,10 +516,11 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 	switch n.Kind {
 	case KindVar:
 		e := st.lookup(n.Name)
+		v := constVal{sym: n.Name, weak: st.maybeNull(n.Name)}
 		if e == nil {
-			return constVal{sym: n.Name}, st.funcs[n.Name] != nil
+			return v, st.funcs[n.Name] != nil
 		}
-		return constVal{sym: n.Name}, e.isGlobal && !e.isConst
+		return v, e.isGlobal && !e.isConst
 
 	case KindIndexExpr:
 		base, ok := st.evalConst(n.Children[0])
