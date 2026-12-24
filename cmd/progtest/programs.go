@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,10 @@ type step struct {
 	save  string   // file of the work directory that gets the standard output
 	fails bool     // the gcc build is meant to exit with a nonzero status
 	links bool     // not a binary: argv is "link", the binary to make and its objects
+	// choice matches a line of the standard output that names the implementation
+	// which the program chose by what the compiler has. Of it only what the
+	// parentheses match is compared.
+	choice *regexp.Regexp
 }
 
 type program struct {
@@ -62,6 +67,10 @@ func linked(bin string, objs ...string) step {
 func (s step) from(file string) step { s.stdin = file; return s }
 func (s step) to(file string) step   { s.save = file; return s }
 func (s step) failing() step         { s.fails = true; return s }
+func (s step) choosing(line string) step {
+	s.choice = regexp.MustCompile("(?m)^" + line + "$")
+	return s
+}
 
 // prefixed lists dir/name.c for each name.
 func prefixed(dir, names string) []string {
