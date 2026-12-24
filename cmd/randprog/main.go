@@ -103,6 +103,11 @@ func (r ran) status() string {
 // run runs a command in dir, in a process group of its own, which is killed at
 // the limit.
 func run(dir string, limit time.Duration, env []string, name string, args ...string) (r ran) {
+	// Here too, for the tests of this command: a crash that waits for a core
+	// dump can outlive its limit.
+	if err := rundir.NoCoreDumps(); err != nil {
+		return ran{err: err}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)

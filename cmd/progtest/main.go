@@ -553,6 +553,11 @@ func (c *capped) Write(p []byte) (int, error) {
 // execute runs a program in dir, in a process group of its own, with the file
 // stdin, if any, as its standard input.
 func execute(dir string, limit time.Duration, stdin, name string, args ...string) (o outcome) {
+	// Here too, for the tests of this command: a crash that waits for a core
+	// dump can outlive its limit.
+	if err := rundir.NoCoreDumps(); err != nil {
+		return outcome{startErr: err}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
