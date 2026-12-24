@@ -54152,3 +54152,163 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/getopt.c picolibc-pa
  	      fputs ("'\n", stderr);
  	    }
  	  data->optind++;
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fmemopen.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/fmemopen.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fmemopen.c	2026-12-24 14:01:26.212925892 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/fmemopen.c	2026-12-24 14:01:26.230606743 +0000
+@@ -36,14 +36,18 @@
+ #include "stdio_private.h"
+ #include <stdlib.h>
+ #include <fcntl.h>
++#include <errno.h>
++#include <string.h>
+ #include <unistd.h>
+ 
+ #define __MALL          0x01
++#define __MAPPEND       0x02
+ 
+ struct __file_mem {
+         struct __file_ext xfile;
+         char    *buf;
+         size_t  size;
++        size_t  len;    /* where the text ends: POSIX's "current size" */
+         size_t  pos;
+         uint8_t mflags;
+ };
+@@ -51,52 +55,64 @@
+ static int __fmem_put(char c, FILE *f)
+ {
+         struct __file_mem *mf = (struct __file_mem *) f;
+-        if ((f->flags & __SWR) && mf->pos < mf->size) {
+-                mf->buf[mf->pos++] = c;
+-                return (unsigned char) c;
++        if (mf->mflags & __MAPPEND)
++                mf->pos = mf->len;
++        if (!(f->flags & __SWR) || mf->pos >= mf->size) {
++                f->flags |= __SERR;
++                return _FDEV_ERR;
+         }
+-        return _FDEV_ERR;
++        mf->buf[mf->pos++] = c;
++        if (mf->pos > mf->len) {
++                /* A null byte follows the text; where there is no room, a
++                   stream that cannot be read gives up its last byte. */
++                mf->len = mf->pos;
++                if (mf->len < mf->size)
++                        mf->buf[mf->len] = '\0';
++                else if (!(f->flags & __SRD))
++                        mf->buf[mf->size - 1] = '\0';
++        }
++        return (unsigned char) c;
+ }
+ 
+ static int __fmem_get(FILE *f)
+ {
+         struct __file_mem *mf = (struct __file_mem *) f;
+-        int c;
+-        if ((f->flags & __SRD) && mf->pos < mf->size) {
+-                c = (unsigned char) mf->buf[mf->pos++];
+-                if (c == '\0')
+-                        c = _FDEV_EOF;
+-        } else
+-                c = _FDEV_ERR;
+-        return c;
++        if (mf->pos >= mf->len)
++                return _FDEV_EOF;
++        return (unsigned char) mf->buf[mf->pos++];
+ }
+ 
+ static int __fmem_flush(FILE *f)
+ {
+-        struct __file_mem *mf = (struct __file_mem *) f;
+-        if ((f->flags & __SWR) && mf->pos < mf->size)
+-                mf->buf[mf->pos] = '\0';
++        (void) f;
+         return 0;
+ }
+ 
+ static off_t __fmem_seek(FILE *f, off_t pos, int whence)
+ {
+         struct __file_mem *mf = (struct __file_mem *) f;
++        off_t base;
+ 
+         switch (whence) {
+         case SEEK_SET:
++                base = 0;
+                 break;
+         case SEEK_CUR:
+-                pos += mf->pos;
++                base = mf->pos;
+                 break;
+         case SEEK_END:
+-                pos += mf->size;
++                base = mf->len;
+                 break;
++        default:
++                errno = EINVAL;
++                return -1;
++        }
++        if (pos < -base || pos > (off_t) mf->size - base) {
++                errno = EINVAL;
++                return -1;
+         }
+-        if (pos < 0 || mf->size < (size_t) pos)
+-                return EOF;
+-        mf->pos = pos;
+-        return pos;
++        mf->pos = base + pos;
++        return mf->pos;
+ }
+ 
+ static int __fmem_close(FILE *f)
+@@ -105,8 +121,6 @@
+ 
+         if (mf->mflags & __MALL)
+                 free (mf->buf);
+-        else
+-                __fmem_flush(f);
+         free(f);
+         return 0;
+ }
+@@ -118,6 +132,7 @@
+         uint8_t mflags = 0;
+ 	int open_flags;
+ 	struct __file_mem *mf;
++	size_t len = 0;
+ 
+ 	stdio_flags = __posix_sflags(mode, &open_flags);
+ 	if (stdio_flags == 0)
+@@ -130,7 +145,7 @@
+ 		return NULL;
+ 
+         if (buf == NULL) {
+-                buf = malloc(size);
++                buf = calloc(1, size ? size : 1);
+                 if (!buf) {
+                         free(mf);
+                         return NULL;
+@@ -138,12 +153,24 @@
+                 mflags |= __MALL;
+         }
+ 
++        /* "r" reads the whole buffer, "a" goes on after the string in it and
++           "w" starts with none. */
++        if (mode[0] == 'r') {
++                len = size;
++        } else if (mode[0] == 'a') {
++                len = strnlen(buf, size);
++                mflags |= __MAPPEND;
++        } else if ((stdio_flags & __SRD) && size) {
++                *(char *) buf = '\0';
++        }
++
+         *mf = (struct __file_mem) {
+                 .xfile = FDEV_SETUP_EXT(__fmem_put, __fmem_get, __fmem_flush, __fmem_close,
+                                         __fmem_seek, NULL, stdio_flags),
+                 .buf = buf,
+                 .size = size,
+-                .pos = 0,
++                .len = len,
++                .pos = (mflags & __MAPPEND) ? len : 0,
+                 .mflags = mflags,
+         };
+ 
