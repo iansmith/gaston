@@ -39,6 +39,8 @@ type lexer struct {
 	frames            []declFrame       // enclosing declarations, one per open '{'
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
+	closedEnum        bool              // the last '}' closed the list of an enum
+	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	symAttrs          map[string]*SymbolAttrs
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
