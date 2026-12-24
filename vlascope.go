@@ -77,10 +77,11 @@ func (g *irGen) resolveGotos() {
 // ── semantic check ────────────────────────────────────────────────────────────
 
 // jumpChecker finds labels, break and continue statements that are out of place,
-// jumps to labels that do not exist, and jumps into the scope of a variable with a variable length
-// array in its type (C11 6.8.6.1p1, 6.8.4.2p2), whose size would not be set.
+// jumps to labels that do not exist, jumps into the scope of a variable with a variable length
+// array in its type (C11 6.8.6.1p1, 6.8.4.2p2), whose size would not be set,
+// and jumps into a statement expression, which has no value to arrive with.
 type jumpChecker struct {
-	scope  []*Node // such declarations in scope, oldest first
+	scope  []*Node // such declarations in scope and open statement expressions, oldest first
 	labels map[string][]*Node
 	gotos  []scopedGoto // and uses of a label's address
 
@@ -94,6 +95,21 @@ type scopedGoto struct {
 	scope []*Node
 }
 
+// jumpsInto says what is wrong with a jump from a place with the scope from
+// to one with the scope to, "" if nothing is.
+func jumpsInto(from, to []*Node) string {
+	for i, n := range to {
+		switch {
+		case i < len(from) && from[i] == n:
+		case n.Kind == KindStmtExpr:
+			return "jumps into a statement expression"
+		default:
+			return "jumps into the scope of a variable length array"
+		}
+	}
+	return ""
+}
+
 func checkJumps(body *Node, st *symTable, errs *[]string) {
 	c := &jumpChecker{labels: map[string][]*Node{}, st: st, errs: errs}
 	c.walk(body, 0)
@@ -101,8 +117,8 @@ func checkJumps(body *Node, st *symTable, errs *[]string) {
 		to, defined := c.labels[j.stmt.Name]
 		if !defined {
 			st.errorAt(j.stmt, errs, "label '%s' is not defined", j.stmt.Name)
-		} else if j.stmt.Kind == KindGoto && (len(to) > len(j.scope) || !slices.Equal(to, j.scope[:len(to)])) {
-			st.errorAt(j.stmt, errs, "goto '%s' jumps into the scope of a variable length array", j.stmt.Name)
+		} else if why := jumpsInto(j.scope, to); why != "" && j.stmt.Kind == KindGoto {
+			st.errorAt(j.stmt, errs, "goto '%s' %s", j.stmt.Name, why)
 		}
 	}
 }
@@ -122,6 +138,8 @@ func (c *jumpChecker) walk(n *Node, inSwitch int) {
 			c.st.errorAt(n, c.errs, "duplicate label '%s'", n.Name)
 		}
 		c.labels[n.Name] = slices.Clone(c.scope)
+	case KindStmtExpr:
+		c.scope = append(c.scope, n)
 	case KindSwitch:
 		inSwitch = depth
 		c.switches++
@@ -140,8 +158,8 @@ func (c *jumpChecker) walk(n *Node, inSwitch int) {
 	case KindCase:
 		if c.switches == 0 {
 			c.st.errorAt(n, c.errs, "case or default label not within a switch statement")
-		} else if depth > inSwitch {
-			c.st.errorAt(n, c.errs, "switch jumps into the scope of a variable length array")
+		} else if why := jumpsInto(c.scope[:inSwitch], c.scope); why != "" {
+			c.st.errorAt(n, c.errs, "switch %s", why)
 		}
 	}
 	for i, child := range n.Children {

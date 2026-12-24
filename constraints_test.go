@@ -540,3 +540,25 @@ func TestJumpIntoTypedefScope(t *testing.T) {
 		{always, "int f(int n) { switch (n) { typedef int T[n]; default: return 1; } return 0; }", true},
 	})
 }
+
+// TestJumpIntoStatementExpression: gcc lets a jump leave a statement
+// expression, not enter one.
+func TestJumpIntoStatementExpression(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int f(int n) { return __extension__ ({ goto l; l: 1; }) + __extension__ ({ m: if (n--) goto m; 1; }); }", true},
+		{ok, "int f(int n) { int x = __extension__ ({ goto l; 1; }); l: return x; }", true},
+		{ok, "int f(int n) { l: return __extension__ ({ if (n--) goto l; 1; }); }", true},
+		{ok, "int f(int n) { return __extension__ ({ int y = ({ if (n--) goto m; 1; }); m: y; }); }", true},
+		{ok, "int f(int n) { return __extension__ ({ switch (n) { case 1: n++; default: n--; } n; }); }", true},
+		{ok, "int f(int n) { switch (n) { case 1: return __extension__ ({ switch (n) { case 2: n++; } n; }); } return 0; }", true},
+		{ok, "int f(int n) { __extension__ void *p = &&l; (void)p; return __extension__ ({ l: 1; }); }", true},
+		{always, "int f(int n) { goto l; return ({ l: 1; }); }", true},
+		{always, "int f(int n) { if (n) return ({ l: 1; }); goto l; }", true},
+		{always, "int f(int n) { return ({ int y = ({ m: 1; }); if (n--) goto m; y; }); }", true},
+		{always, "int f(int n) { goto l; n = sizeof(char[({ l: 2; })]); return n; }", true},
+		{always, "int f(int n) { goto l; for (int i = ({ l: 1; }); i; i--) ; return 0; }", true},
+		{always, "int f(int n) { switch (n) { case 1: return ({ case 2: 1; }); } return 0; }", true},
+		{always, "int f(int n) { switch (n) { case 1: return ({ default: 1; }); } return 0; }", true},
+		{always, "int f(int n) { switch (n) { case 1: return ({ int y = ({ case 2: 1; }); y; }); } return 0; }", true},
+	})
+}
