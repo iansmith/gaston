@@ -94,10 +94,24 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"__extension__ _Bool b;", "......"},
 		{"#include <stdbool.h>\nbool b = true;", "......"},
 	},
+	fixedBase: {
+		{"enum e : short { A };", ".wE.EE"},
+		{"enum e : long;", ".wE.EE"},
+		{"struct s { enum : char { A } x; enum { B } : 3; };", ".wE.EE"},
+		{"__extension__ enum e : short { A };", "......"},
+	},
 	onlyEllipsis: {
 		{"int f(...);", ".wE.EE"},
 		{"int f(int (*p)(...), int g(...)) { return p(1); }", ".wE.EE"},
 		{"__extension__ int f(...);", "......"},
+	},
+	literalStorage: {
+		{"int *p = (static int[]){1, 2};", ".wE.Ee"},
+		{"int f(void) { return (register const int){1}; }", ".wE.Ee"},
+	},
+	compoundLiteral: {
+		{"int *f(void) { return (int[]){1, 2}; }", ".....E"},
+		{"int f(void) { return (int){1}; }", ".....E"},
 	},
 	complexC90: {
 		{"double _Complex c;", ".....E"},
@@ -283,7 +297,7 @@ func TestGnuSyntax(t *testing.T) {
 	if checkGcc() {
 		compilers = append(compilers, "gcc")
 	}
-	check := func(form gnuSyntax, src, want string) {
+	check := func(t *testing.T, form gnuSyntax, src, want string) {
 		t.Helper()
 		if len(want) != len(gnuModes) {
 			t.Fatalf("%s: %d verdicts for %d modes", src, len(want), len(gnuModes))
@@ -314,9 +328,12 @@ func TestGnuSyntax(t *testing.T) {
 		if gnuForms[form].says == "" || len(gnuCases[form]) == 0 {
 			t.Errorf("form %d: no message or no case", form)
 		}
-		for _, tt := range gnuCases[form] {
-			check(form, tt.src, tt.want)
-		}
+		t.Run(gnuForms[form].says, func(t *testing.T) {
+			t.Parallel()
+			for _, tt := range gnuCases[form] {
+				check(t, form, tt.src, tt.want)
+			}
+		})
 	}
 	for _, src := range gnuQuiet {
 		for _, cc := range compilers {

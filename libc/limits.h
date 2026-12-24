@@ -23,4 +23,24 @@
 #define ULLONG_MAX 18446744073709551615ULL
 #define PATH_MAX   4096
 
+/* C23 */
+#if defined __STDC_WANT_IEC_60559_BFP_EXT__ || defined __STDC_VERSION__ && __STDC_VERSION__ > 201710L
+#define CHAR_WIDTH   __SCHAR_WIDTH__
+#define SCHAR_WIDTH  __SCHAR_WIDTH__
+#define UCHAR_WIDTH  __SCHAR_WIDTH__
+#define SHRT_WIDTH   __SHRT_WIDTH__
+#define USHRT_WIDTH  __SHRT_WIDTH__
+#define INT_WIDTH    __INT_WIDTH__
+#define UINT_WIDTH   __INT_WIDTH__
+#define LONG_WIDTH   __LONG_WIDTH__
+#define ULONG_WIDTH  __LONG_WIDTH__
+#define LLONG_WIDTH  __LONG_LONG_WIDTH__
+#define ULLONG_WIDTH __LONG_LONG_WIDTH__
+#endif
+#if defined __STDC_VERSION__ && __STDC_VERSION__ > 201710L
+#define BOOL_MAX     1
+#define BOOL_WIDTH   1
+#define __STDC_VERSION_LIMITS_H__ 202311L
+#endif
+
 #endif /* GASTON_LIMITS_H */

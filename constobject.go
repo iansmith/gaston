@@ -50,7 +50,7 @@ func (st *symTable) stringElement(n *Node) (constVal, bool) {
 		return constVal{}, false
 	}
 	s := namedObject(n.Children[0])
-	if !isStrLit(s) || strElem(s) != TypeChar {
+	if !isByteStr(s) {
 		return constVal{}, false
 	}
 	i, isConst := st.evalConst(n.Children[1])
@@ -79,6 +79,9 @@ func (st *symTable) constPart(n *Node) (plan *initPlan, off int, f *StructField,
 		}
 		plan = st.constPlan(e)
 		return plan, 0, nil, plan != nil
+
+	case KindCompoundLit:
+		return n.Init, 0, nil, n.Constexpr && n.Init != nil
 
 	case KindFieldAccess:
 		base := n.Children[0]
@@ -133,6 +136,9 @@ func (st *symTable) constPart(n *Node) (plan *initPlan, off int, f *StructField,
 // (gcc reads "const int k = 1;" of a block too) the initializer is folded
 // here, on a copy, if it can be: the object itself is initialized by code.
 func (st *symTable) constPlan(e *symEntry) *initPlan {
+	if e.init == nil && e.autoInit == nil {
+		st.planAhead(e) // while parsing
+	}
 	if e.init != nil || e.autoInit == nil {
 		return e.init
 	}
@@ -210,7 +216,7 @@ func (plan *initPlan) valueAt(off int, ct *CType, f *StructField, st *symTable) 
 	case l.IsStr:
 		// A character of the string that initializes a char array. gcc reads
 		// the characters of the literal, not the zeros after them.
-		if i := off - at; f == nil && size == 1 && i < len(l.Expr.Name) && strElem(l.Expr) == TypeChar {
+		if i := off - at; f == nil && size == 1 && i < len(l.Expr.Name) && isByteStr(l.Expr) {
 			return constVal{ival: canonConst(int64(l.Expr.Name[i]), ct.Kind)}, true
 		}
 		return none, false

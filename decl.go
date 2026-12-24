@@ -14,25 +14,32 @@ import (
 // DeclSpec holds declaration specifiers: a storage class, qualifiers,
 // attributes and a type, in any order.
 type DeclSpec struct {
-	BaseType  *CType // set by endSpecifiers
-	IsTypedef bool
-	IsStatic  bool
-	IsExtern  bool
-	automatic string // "register" or "auto", if specified
-	nStorage  int    // the number of storage-class specifiers
-	IsInline  bool
-	noreturn  bool
-	quals     qualifiers
-	attrs     declAttrs
-	keywords  map[int]int // how often each arithmetic type keyword occurs
-	named     *CType      // struct, enum, typedef name or typeof
-	nNamed    int
-	enumDef   []*Node // the constants of the enum defined here
-	isTagged  bool    // named is a struct, union or enum specifier
-	isAnon    bool    // named is a struct or union defined here without a tag
-	tagDef    bool    // named is a struct, union or enum defined here
-	stdPrefix bool    // "[[a]]" stands in front of the specifiers (stdDecl)
-	isAuto    bool    // __auto_type: the type is that of the initializer
+	BaseType   *CType // set by endSpecifiers
+	IsTypedef  bool
+	IsStatic   bool
+	IsExtern   bool
+	automatic  string // "register" or "auto", if specified
+	nStorage   int    // the number of storage-class specifiers
+	IsInline   bool
+	noreturn   bool
+	quals      qualifiers
+	attrs      declAttrs
+	keywords   map[int]int // how often each arithmetic type keyword occurs
+	named      *CType      // struct, enum, typedef name or typeof
+	nNamed     int
+	enumDef    []*Node // the constants of the enum defined here
+	isTagged   bool    // named is a struct, union or enum specifier
+	isAnon     bool    // named is a struct or union defined here without a tag
+	tagDef     bool    // named is a struct, union or enum defined here
+	stdPrefix  bool    // "[[a]]" stands in front of the specifiers (stdDecl)
+	fixedEnum  bool    // named is an enum with an underlying type
+	isAuto     bool    // __auto_type, or auto in C2X: the type is that of the initializer
+	autoWord   string  // which of them
+	autos      int     // how often "auto" was specified
+	constexprs int     // how often "constexpr" was: see constexpr23.go
+	thread     string  // _Thread_local, if specified inside parentheses
+	sizes      []*Node // of the variable length arrays in typeof(type)
+	newTag     string  // "'struct s' defined" or declared, by these specifiers
 }
 
 // specifier adds one specifier to a DeclSpec.
@@ -81,6 +88,8 @@ type structSpec struct {
 	isDef  bool      // a struct or union defined here
 	attrs  declAttrs // written after a tag that is only referred to
 	enum   []*Node   // the constants of an enum defined here
+	fixed  bool      // an enum with an underlying type: see enum23.go
+	newTag string    // see declaredTag
 }
 
 func keywordSpecifier(tok int) specifier {
@@ -103,7 +112,7 @@ func typeSpecifier(ct *CType) specifier {
 // autoSpecifier is __auto_type. Only declare gives it a meaning; BaseType is
 // int for the declarations that it rejects.
 func autoSpecifier(ds *DeclSpec) {
-	ds.named, ds.isAuto = leafCType(TypeInt), true
+	ds.named, ds.isAuto, ds.autoWord = leafCType(TypeInt), true, "__auto_type"
 	ds.nNamed++
 }
 
@@ -111,7 +120,7 @@ func autoSpecifier(ds *DeclSpec) {
 // declared.
 func (l *lexer) noAutoType(ds *DeclSpec) {
 	if ds.isAuto {
-		l.Error("'__auto_type' requires an initialized data declaration")
+		l.Error("'" + ds.autoWord + "' requires an initialized data declaration")
 	}
 }
 
@@ -119,15 +128,16 @@ func (l *lexer) noAutoType(ds *DeclSpec) {
 // that of its initializer, which semcheck resolves like typeof.
 func (l *lexer) autoType(g *declGroup, d *Declarator) *CType {
 	ds := g.spec
+	l.checkUnderspecified(ds, d)
 	switch {
 	case len(g.nodes) > 0:
-		l.Error("'__auto_type' may only be used with a single declarator")
+		l.Error("'" + ds.autoWord + "' may only be used with a single declarator")
 	case len(d.derivs) > 0:
-		l.Error("'__auto_type' requires a plain identifier as declarator")
+		l.Error("'" + ds.autoWord + "' requires a plain identifier as declarator")
 	case ds.IsTypedef || d.Init == nil:
-		l.Error("'__auto_type' requires an initialized data declaration")
+		l.Error("'" + ds.autoWord + "' requires an initialized data declaration")
 	case d.Init.Kind == KindInitList:
-		l.Error("'__auto_type' requires an initializer that is an expression")
+		l.Error("'" + ds.autoWord + "' requires an initializer that is an expression")
 	default:
 		return qualified(&CType{Kind: TypeTypeof, TypeofExpr: d.Init.clone()}, ds.quals)
 	}
@@ -138,6 +148,7 @@ func (s *structSpec) specifier() specifier {
 	return func(ds *DeclSpec) {
 		ds.named, ds.isTagged, ds.isAnon, ds.enumDef = s.typ, true, s.isAnon, s.enum
 		ds.tagDef = s.isDef || s.enum != nil
+		ds.fixedEnum = s.fixed
 		ds.nNamed++
 		ds.attrs.add(s.attrs)
 	}
@@ -193,6 +204,8 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		ds.BaseType = ds.named
 	case ds.nNamed == 1:
 		ds.BaseType = ds.named
+	case len(ds.keywords) == 0 && ds.inferType():
+		ds.BaseType = ds.named
 	case len(ds.keywords) == 0:
 		l.implicitInt()
 		ds.BaseType = leafCType(TypeInt)
@@ -206,12 +219,16 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 	}
 	switch {
 	case ds.enumDef == nil:
+	case ds.fixedEnum:
+		if ds.attrs.packed || ds.attrs.enumMode != 0 {
+			l.ignoredEnumAttrs()
+		}
 	case ds.attrs.enumMode != 0: // also if it is packed
 		l.enumInMode(ds.named, ds.enumDef, machineModes[ds.attrs.enumMode-1])
 	case ds.attrs.packed && ds.attrs.ofEnum:
 		ds.named.setEnumKind(enumKind(ds.enumDef, true))
 	}
-	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof {
+	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof && ds.autoWord != "auto" {
 		l.Error("invalid use of 'restrict'")
 		ds.quals &^= qualRestrict
 	}
@@ -222,6 +239,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 	if ds.nStorage > 1 {
 		l.Error("multiple storage classes in declaration specifiers")
 	}
+	l.checkConstexprSpecifiers(ds)
 	return ds
 }
 
@@ -306,6 +324,7 @@ type derivation struct {
 	params []*Node    // function
 	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
 	old    bool       // function: that of an old-style definition, whose names are no longer here
+	empty  bool       // function: "()", in a mode where that is no prototype
 }
 
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
@@ -318,7 +337,9 @@ type Declarator struct {
 	Init    *Node // initializer
 	width   *int  // bit-field width
 	label   *asmLabel
-	grouped bool // "(declarator)" with nothing behind it yet (stdattr.go)
+	grouped bool      // "(declarator)" with nothing behind it yet (stdattr.go)
+	seq     int       // see underspec.go
+	as      *symEntry // what the name was before
 }
 
 func (d *Declarator) derive(dv ...derivation) *Declarator {
@@ -340,7 +361,7 @@ func (l *lexer) funcDeriv(params []*Node) derivation {
 			l.Error("'void' as only parameter may not be qualified")
 		}
 	}
-	return derivation{kind: TypeFuncPtr, params: params}
+	return derivation{kind: TypeFuncPtr, params: params, empty: len(params) == 0 && !emptyIsVoid()}
 }
 
 // declContext is what a declarator is part of.
@@ -366,6 +387,11 @@ func pointerTo(ct *CType) *CType {
 // to the declared name, like declaredType, in the machine mode that the
 // attribute "mode" names, if they have it.
 func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CType, sizes []*Node) {
+	if len(ds.sizes) > 0 { // from typeof(int[n]): evaluated once
+		before := ds.sizes
+		ds.sizes = nil
+		defer func() { sizes = append(before, sizes...) }()
+	}
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 	if attrs.packed && !attrs.ofEnum && (ctx == inVariable || ctx == inParam || ctx == inTypedef) {
@@ -521,6 +547,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				l.Error(fmt.Sprintf("%s declared as function returning a function or an array", name))
 			}
 			l.namesOnly(dv)
+			l.strictDeclarator(dv)
 			ct = funcTypeCType(ct, dv.params)
 			ct.Fn.NoProto = ct.Fn.NoProto || len(dv.names) > 0 || dv.old
 		case TypeIntArray:
@@ -593,7 +620,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				// In a parameter list; at file scope gcc has an error as well.
 				l.Error(vlaMember)
 				ct = arrayCType(ct, 1)
-			case ctx == inMember || l.atFileScope() && ctx != inParam:
+			case ctx == inMember || l.atFileScope() && ctx != inParam && (ctx != inTypeName || len(l.scope.protos) == 0):
 				ct = arrayCType(ct, l.constIntExpr(dv.bound)) // reports the error
 			default:
 				var size *Node
@@ -681,11 +708,14 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		ctx = inTypedef
 	}
 	ct, sizes := l.declared(ds, d, ctx)
-	isAuto := false
+	isAuto, infers := false, false
 	if ds.isAuto {
 		ct, sizes = l.autoType(g, d), nil
 		isAuto = ct.Kind == TypeTypeof
+		infers = isAuto && ds.autoWord == "auto"
 	}
+	ct = l.constexprType(g, d, ct)
+	l.noThread(ds)
 	g.nodes = append(g.nodes, l.noteDecls(sizes)...)
 	attrs := ds.attrs
 	attrs.add(d.attrs)
@@ -744,7 +774,10 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		n.Unbound = unbound
 		n.Pos = d.pos
 		n.IsStatic, n.IsExtern, n.IsRegister = ds.IsStatic, ds.IsExtern, ds.automatic == "register"
-		n.AutoType = isAuto
+		n.AutoType, n.Infers = isAuto, infers
+		if n.Constexpr = ds.constexprs > 0; n.Constexpr && l.atFileScope() {
+			n.IsStatic = true
+		}
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
 			if ds.IsExtern {
@@ -851,9 +884,11 @@ type funcHead struct {
 
 // beginFunction starts a function definition.
 func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
+	l.strictDefinition(d)
 	ct, _ := l.declared(ds, d, inVariable)
 	ct = l.keepsVoid(ds, d, ct)
 	l.checkDefinitionStorage(ds)
+	l.noConstexprFunction(ds)
 	l.noreturnFunction(ds, d, ct)
 	l.inlineDefinition(ds, d)
 	if !ct.IsFuncType || len(d.derivs) == 0 || ds.IsTypedef {
@@ -939,9 +974,10 @@ func (l *lexer) funcNameDecl(name string) *Node {
 
 // param builds the node of a function parameter.
 func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
-	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.automatic == "auto" {
+	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.automatic == "auto" || ds.constexprs > 0 {
 		l.Error("storage class specified for a parameter")
 	}
+	l.noThread(ds)
 	l.noAlignas(ds, "a parameter")
 	l.noAutoType(ds)
 	if ds.noreturn {
@@ -1001,7 +1037,7 @@ func (l *lexer) qualifiedArray(words int, bound *Node) derivation {
 
 // members builds the nodes of one member declaration.
 func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
-	if ds.nStorage > 0 || ds.IsInline || ds.noreturn {
+	if ds.hasStorage() || ds.IsInline || ds.noreturn {
 		l.Error("storage class specified for a member")
 	}
 	l.noAutoType(ds)
@@ -1229,7 +1265,8 @@ func (l *lexer) fieldNames(tag string, f func(string)) {
 // enumerator declares an enumeration constant. In a function its uses are
 // replaced by its value as they are read (see nameNode), so that the
 // declaration, whose scope may be a statement, is not passed on.
-func (l *lexer) enumerator(name string, val int) *Node {
+// given: the value was written.
+func (l *lexer) enumerator(name string, val int, given bool) *Node {
 	if l.inForInit() {
 		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
 	}
@@ -1237,10 +1274,17 @@ func (l *lexer) enumerator(name string, val int) *Node {
 	if _, isTypedef := l.typedefs[name]; isTypedef && l.inner() != l.scope.scopes[0] {
 		l.shadowTypedef(name) // of an enclosing scope: see lexer.identifier
 	}
-	l.enumValue(val)
-	l.registerEnumConst(name, val)
+	base := l.constantBase()
+	if base != nil {
+		l.checkFixedValue(base, val, given)
+	} else {
+		l.enumValue(val)
+		base = leafCType(TypeInt)
+	}
+	l.registerEnumConst(name, val, base)
 	l.enumAutoVal = val + 1
-	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}
+	n := &Node{Kind: KindVarDecl, Name: name, Val: val, IsConst: true}
+	setType(n, base)
 	if l.inner() == l.scope.scopes[0] {
 		l.pending = append(l.pending, n)
 	}
@@ -1279,19 +1323,28 @@ func (l *lexer) endBlock(items []*Node) {
 
 // typeName builds a type name from its parts.
 func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
-	if ds.nStorage > 0 || ds.IsInline || ds.noreturn {
+	if ds.IsInline || ds.noreturn {
 		l.Error("storage class specified in a type name")
 	}
+	storage := l.storageOfLiteral(ds)
 	l.noAlignas(ds, "a type name")
 	l.noAutoType(ds)
+	l.inTypeName, l.unproto = true, 0
 	ct, sizes := l.declared(ds, d, inTypeName)
-	return &TypeName{CT: ct, sizes: sizes}
+	l.inTypeName = false
+	return &TypeName{CT: ct, sizes: sizes, storage: storage, unproto: l.unproto}
 }
 
 // withSizes makes e, an expression that uses tn, compute the sizes of the
 // variable length arrays in tn first. Their variables are declared in front of
 // the statement, but are set each time e is evaluated.
 func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
+	if len(tn.sizes) > 0 && l.atFileScope() {
+		// In a parameter list, which has no statement: only typeof puts the
+		// sizes somewhere else.
+		l.Error("not an integer constant expression: " + notConstant)
+		return e
+	}
 	for i := len(tn.sizes) - 1; i >= 0; i-- {
 		size := tn.sizes[i]
 		set := &Node{Kind: KindAssign, Children: []*Node{{Kind: KindVar, Name: size.Name}, size.Children[0]}}

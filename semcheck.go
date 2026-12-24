@@ -44,6 +44,8 @@ type symTable struct {
 	located     int                     // the number of messages in it that have a position
 	pos         srcPos                  // of what is being checked
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
+	foldedCall  bool                    // evalConst has computed a call of a library function: see strfold.go
+	constexprs  bool                    // there are constexpr objects (constexpr23.go)
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
@@ -83,8 +85,10 @@ type symEntry struct {
 	initSize int
 	// The folded initializer of a static object, and the declaration of an
 	// automatic one that has an initializer: see constobject.go.
-	init     *initPlan
-	autoInit *Node
+	init      *initPlan
+	autoInit  *Node
+	planned   bool // see planAhead
+	constexpr bool // its value is a constant: see constexpr23.go
 }
 
 // declaredAlign returns the alignment that the declarations of e ask for, 0 if
@@ -445,6 +449,7 @@ func semCheck(prog *Node, requireMain bool) error {
 					if len(decl.Children) > 0 {
 						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
 						e.initSize, e.init = decl.Init.Size, decl.Init
+						st.constexprEntry(e, decl, &errs)
 						if e.ct = typeOf(decl); !compatible(was, e.ct) { // the initializer may complete the type
 							errs = append(errs, fmt.Sprintf("conflicting types for '%s'", decl.Name))
 						}
@@ -583,6 +588,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
 					e.ct, e.initSize, e.init = typeOf(child), child.Init.Size, child.Init
+					st.constexprEntry(e, child, errs)
 				} else if err := st.sized(typeOf(child)); err != nil && child.Type == TypeIntArray {
 					// From typeof: written out, the parser reports it.
 					*errs = append(*errs, fmt.Sprintf("local '%s': %v", child.Name, err))
@@ -610,7 +616,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					init := child.Children[0]
 					switch {
 					case child.Type == TypeIntArray || child.Type == TypeStruct && !isComplex(child):
-						child.Init = planInit(child, init, false, st, errs)
+						child.Init = planInit(child, init, child.Constexpr, st, errs)
 						e.ct = typeOf(child)
 					default:
 						child.Children[0] = scalarInit(init, st, errs)
@@ -619,6 +625,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 						st.checkConversion(typeOf(child), child.Children[0], "initialization", errs)
 					}
 					e.autoInit = child
+					st.constexprEntry(e, child, errs)
 				}
 			}
 		default:
@@ -856,6 +863,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		st.extension++
 	}
 	t := exprType(n, st, errs)
+	if st.constexprs {
+		st.foldConstexprRead(n)
+	}
 	if n.Extension {
 		st.extension--
 	}
@@ -1371,6 +1381,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		return n.Type
 
 	case KindCast:
+		if n.Op == offsetofOp {
+			return st.checkOffsetof(n, errs)
+		}
 		// (type)expr — target type already set by the grammar action.
 		resolveTypeof(n, st, errs)
 		if n.Type == TypeVoid {
@@ -1392,7 +1405,8 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// type name may hold typeof(expression), as a cast's may.
 		resolveTypeof(n, st, errs)
 		if n.Init == nil && len(n.Children) > 0 {
-			n.Init = planInit(n, n.Children[0], false, st, errs)
+			st.constexprs = st.constexprs || n.Constexpr
+			n.Init = planInit(n, n.Children[0], n.IsStatic || n.Constexpr, st, errs)
 		}
 		return n.Type
 
@@ -1514,13 +1528,18 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		// pointers, without the qualifiers of an lvalue.
 		t := unqualified(decay(typeOf(expr)))
 		switch {
-		case expr.BitWidth > 0:
+		case expr.BitWidth > 0 && !n.Infers:
 			*errs = append(*errs, "'__auto_type' used with a bit-field initializer")
 		case t.Kind == TypeVoid:
 			*errs = append(*errs, fmt.Sprintf("variable '%s' declared void", n.Name))
 			t = leafCType(TypeInt)
 		}
-		setDeclType(n, qualified(t, typeOf(n).quals()))
+		q := typeOf(n).quals()
+		if q&qualRestrict != 0 && !isPtrType(t.Kind) {
+			*errs = append(*errs, "invalid use of 'restrict'")
+			q &^= qualRestrict
+		}
+		setDeclType(n, qualified(t, q))
 		return
 	}
 	st.checkUnevaluated(expr, errs)

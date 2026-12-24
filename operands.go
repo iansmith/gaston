@@ -296,8 +296,12 @@ func (l *lexer) sizeNode(tn *TypeName, kind NodeKind) *Node {
 // literalType checks the type name of a compound literal, which names an
 // object type or an array of unknown size (C11 6.5.2.5p1).
 func (l *lexer) literalType(tn *TypeName) *TypeName {
+	l.strictHere(tn.unproto)
 	if tn.CT.IsFuncType {
 		l.Error("compound literal has function type")
+	}
+	if tn.storage != nil && tn.storage.constexpr {
+		tn.CT = qualified(tn.CT, qualConst)
 	}
 	for ct := tn.CT; ct.Kind == TypeIntArray && ct.Pointee != nil; ct = ct.Pointee {
 		if ct.SizeVar != "" {
@@ -314,6 +318,7 @@ func (l *lexer) literalType(tn *TypeName) *TypeName {
 // for a cast. A compound literal is an lvalue, and "(sizes, lit)" would be
 // none: it becomes "*(sizes, &lit)".
 func (l *lexer) literalSizes(tn *TypeName, lit *Node) *Node {
+	l.storeLiteral(tn, lit)
 	if len(tn.sizes) == 0 {
 		return lit
 	}

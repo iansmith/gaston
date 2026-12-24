@@ -335,6 +335,9 @@ func partUnsigned(t TypeKind) bool {
 	return isUnsignedType(t) || t == TypeChar && !plainCharSigned
 }
 
+// implicitCast is the Op of the cast that convertComplex makes.
+const implicitCast = "implicit"
+
 // convertComplex converts the checked expression *e as if by assignment to
 // the type to, if one of the two types is complex: *e becomes a cast, which is
 // also returned. An expression of any other type, or of the type to itself, is
@@ -355,7 +358,7 @@ func (st *symTable) convertComplex(e **Node, to *CType, what string, errs *[]str
 		*errs = append(*errs, fmt.Sprintf("%s: a complex value cannot be converted to %s", what, complexTypeName(to)))
 		return *e
 	}
-	c := &Node{Kind: KindCast, Pos: (*e).Pos, Children: []*Node{*e}}
+	c := &Node{Kind: KindCast, Op: implicitCast, Pos: (*e).Pos, Children: []*Node{*e}}
 	setType(c, unqualified(to))
 	st.constComplexInt(c)
 	*e = c

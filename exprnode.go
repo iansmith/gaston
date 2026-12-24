@@ -5,8 +5,10 @@ package main
 // TypeName is a C type-name (C11 §6.7.7) as used by casts, sizeof, _Alignof,
 // compound literals and va_arg.
 type TypeName struct {
-	CT    *CType
-	sizes []*Node // see declaredType and withSizes
+	CT      *CType
+	sizes   []*Node       // see declaredType and withSizes
+	storage *literalClass // of a compound literal: see constexpr23.go
+	unproto int           // how often it has "()" that is no prototype: strictproto.go
 }
 
 // node returns a node of the given kind carrying the type, in the same field

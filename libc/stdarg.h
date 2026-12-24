@@ -8,6 +8,7 @@ typedef __builtin_va_list va_list;
 typedef __builtin_va_list __gnuc_va_list; /* GCC's name, which C libraries use */
 #if defined __STDC_VERSION__ && __STDC_VERSION__ > 201710L
 #define va_start(ap, ...)   __builtin_va_start(ap, 0)
+#define __STDC_VERSION_STDARG_H__ 202311L
 #else
 #define va_start(ap, last)  __builtin_va_start(ap, last)
 #endif

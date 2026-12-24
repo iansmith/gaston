@@ -15,6 +15,7 @@ func (l *lexer) tryConstInt(n *Node) (int, bool) {
 // integer constant expression.
 func (l *lexer) constIntExpr(n *Node) int {
 	v, err := l.foldInt(n)
+	l.fixed.kind = l.foldedKind
 	if err != "" {
 		l.Error("not an integer constant expression: " + err)
 	}
@@ -29,6 +30,7 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 	c := n.clone() // checking rewrites the tree
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
+	l.foldedKind = t
 	if len(errs) > 0 {
 		return 0, errs[0]
 	}
@@ -147,7 +149,13 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 	}
 	was := l.sym.globals[c.Name]
 	bound := l.atFileScope() && was != nil && was.typ == TypeIntArray && was.ct.Len > 0 // by an earlier declaration
-	if n.Kind == KindVarDecl && c.Unbound && len(n.Children) > 0 && !bound {
+	if n.Constexpr && len(n.Children) > 0 && c.Kind == KindVarDecl {
+		l.sym.constexprs = true
+		if bound {
+			c.Unbound = false
+		}
+		c.Init = planInit(&c, n.Children[0].clone(), true, l.sym, errs)
+	} else if n.Kind == KindVarDecl && c.Unbound && len(n.Children) > 0 && !bound {
 		planInit(&c, n.Children[0].clone(), false, l.sym, errs) // completes the bound
 	}
 	ct := typeOf(&c)
@@ -164,6 +172,7 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 		e.isStatic = was.isStatic     // and its linkage (externInit)
 	}
 	e.isStatic = e.isStatic || n.IsStatic
+	e.constexpr, e.init = n.Constexpr, c.Init
 	l.note(c.Name, e)
 }
 
@@ -187,8 +196,13 @@ func (n *Node) clone() *Node {
 // one declared later in the block, or in a statement that has ended, is not
 // meant.
 func (l *lexer) nameNode(name string) *Node {
+	l.usesName(name)
 	if e := l.sym.globals[name]; e != nil && e.isConst {
-		return &Node{Kind: KindNum, Val: e.constVal, Type: e.typ}
+		n := &Node{Kind: KindNum, Val: e.constVal, Type: e.typ}
+		if e.ct != nil && e.ct.Alt {
+			n.CT = e.ct
+		}
+		return n
 	}
 	return &Node{Kind: KindVar, Name: name}
 }

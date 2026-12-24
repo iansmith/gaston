@@ -35,6 +35,11 @@ var tagWords = map[int]string{STRUCT: "struct", UNION: "union", ENUM: "enum"}
 // at pos after keyword, if a parameter list is the innermost scope and GCC
 // speaks of the type.
 func (l *lexer) declaresTag(keyword int, name string, pos srcPos) {
+	how := "declared"
+	if name == "" || l.structBodyFollows() {
+		how = "defined"
+	}
+	l.usesTag(keyword, name, how)
 	protos := l.scope.protos
 	if len(protos) == 0 || l.inner() != protos[len(protos)-1] || keyword == UNION && name == "" {
 		return

@@ -8,8 +8,9 @@ import (
 // constVal is the value of a constant expression: an integer, a floating
 // value, or an address constant (a symbol, literal or label plus ival bytes).
 type constVal struct {
-	isFP bool
-	fval float64
+	isFP    bool
+	fval    float64
+	rounded bool // fval is not all of a long double: see roundsLongDouble
 	// A complex value has cplx set. With floating parts it has isFP too, its
 	// real part in fval and its imaginary part in imag; with integer parts the
 	// real part is in ival and the imaginary part in iimag.
@@ -158,6 +159,7 @@ func (v constVal) convert(from, to TypeKind) (constVal, bool) {
 		} else if to == TypeFloat {
 			v.fval = float64(float32(v.fval))
 		}
+		v.rounded = v.rounded && to == TypeLongDouble
 		return v, true
 	case v.isFP && is128(to):
 		lo, hi := fpToInt128Const(v.fval, to)
@@ -184,6 +186,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			return v, true
 		}
 	}
+	if v, ok := st.constexprValue(n); ok {
+		return v, true
+	}
 	if v, ok, done := st.evalComplexConst(n); done {
 		return v, ok
 	}
@@ -191,7 +196,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 	case KindNum, KindCharLit:
 		return intConst(int64(n.Val))
 	case KindFNum:
-		return constVal{isFP: true, fval: n.FVal}, true
+		return constVal{isFP: true, fval: n.FVal, rounded: n.Rounded}, true
 	case KindStrLit:
 		return constVal{lit: n}, !st.noAddrs
 
@@ -202,7 +207,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if n.Type == TypeIntArray {
 			return st.constAddr(n)
 		}
-		if n.Type != TypeStruct && n.Init != nil && len(n.Init.Leaves) == 1 {
+		if st.constObjects && n.Type != TypeStruct && n.Init != nil && len(n.Init.Leaves) == 1 {
 			v, ok := st.evalConst(n.Init.Leaves[0].Expr)
 			if ok {
 				return v.convert(n.Init.Leaves[0].Expr.Type, n.Type)
@@ -317,6 +322,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			return st.evalClassify(b, n)
 		}
 		if v, ok := st.evalBuiltin(n); ok {
+			return v, true
+		}
+		if v, ok := st.evalStringBuiltin(n); ok {
 			return v, true
 		}
 		if _, ok := quietCompares[n.Name]; ok && len(n.Children) == 2 {
@@ -453,7 +461,8 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		}
 		switch n.Op {
 		case "+", "-", "*", "/":
-			return constVal{isFP: true, fval: foldFP(n.Op, t, a, b)}, true
+			v := foldFP(n.Op, t, a, b)
+			return constVal{isFP: true, fval: v, rounded: t == TypeLongDouble && roundedOp(n.Op, l, r, v)}, true
 		}
 		return none, false
 	}
@@ -595,7 +604,7 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 		// At file scope a compound literal has static storage duration; in a
 		// function it is an automatic object, also in the initializer of a
 		// static one (C11 6.5.2.5p5).
-		if n.Init == nil || st.locals != nil {
+		if n.Init == nil || st.locals != nil && !n.IsStatic || n.IsThread {
 			return none, false
 		}
 		var errs []string

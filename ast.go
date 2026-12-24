@@ -349,6 +349,9 @@ type Node struct {
 	IsStatic      bool      // true for static storage class (local: persistent, global: internal linkage)
 	IsWeak        bool      // true for __attribute__((weak)) functions/globals
 	IsThread      bool      // KindVarDecl: __thread or _Thread_local
+	Constexpr     bool      // KindVarDecl, KindCompoundLit: declared constexpr, see constexpr23.go
+	Folded        *Node     // an lvalue that reads a constexpr object: its value
+	Rounded       bool      // KindFNum: a long double constant that no double is equal to
 	IsRegister    bool      // KindVarDecl, KindParam: declared "register", so without an address
 	AliasTarget   string    // non-empty for __attribute__((alias("target"))): the target symbol name
 	AsmLabel      string    // KindVarDecl of a static local: the name that an asm label gives its symbol
@@ -371,6 +374,7 @@ type Node struct {
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
 	AutoType      bool      // KindVarDecl declared with __auto_type: TypeofExpr is a copy of its initializer
 	Extension     bool      // the operand of __extension__, or a declaration after it: no pedantic diagnostics
+	Infers        bool      // AutoType, declared with auto: see underspec.go
 	Zeroed        bool      // a variable length array with the initializer {}, see vlainit.go
 	Unqual        bool      // the operand of typeof_unqual, see typeofunqual.go
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)

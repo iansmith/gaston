@@ -68,6 +68,11 @@ type lexer struct {
 	labelBlocks       int        // the number of blocks that declared some
 	localLabelsAt     srcPos     // where the last such declaration ends
 	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
+	fixed             fixedEnums
+	under             underspecified
+	inTypeName        bool // the declarator of a type name is being looked at: see strictproto.go
+	unproto           int  // how often it had "()"
+	foldedKind        TypeKind  // of the expression that foldInt was called for last
 	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
 }
@@ -148,6 +153,9 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 // enumSpec ends the definition of an enum with the given constants and records
 // its type under its tag, if it has one.
 func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
+	if l.closeEnum(head, constants) {
+		return &structSpec{typ: head.typ, enum: constants, fixed: true}
+	}
 	tag, packed := head.typ.Enum, head.attrs.packed
 	name := tag
 	if name == "" {
@@ -222,9 +230,9 @@ func enumKind(constants []*Node, packed bool) TypeKind {
 	return TypeLong
 }
 
-// registerEnumConst records an enumeration constant's value.
-func (l *lexer) registerEnumConst(name string, val int) {
-	l.note(name, &symEntry{name: name, typ: TypeInt, ct: leafCType(TypeInt), isConst: true, constVal: val, isGlobal: l.atFileScope()})
+// registerEnumConst records an enumeration constant's value and type.
+func (l *lexer) registerEnumConst(name string, val int, ct *CType) {
+	l.note(name, &symEntry{name: name, typ: ct.Kind, ct: ct, isConst: true, constVal: val, isGlobal: l.atFileScope()})
 }
 
 // keywords maps reserved words to their goyacc token constants.
@@ -252,6 +260,7 @@ var keywords = map[string]int{
 	"char":             CHAR,
 	"extern":           EXTERN,
 	"register":         REGISTER,
+	"constexpr":        CONSTEXPR,
 	"auto":             AUTO,
 	"long":             LONG,
 	"unsigned":         UNSIGNED,
@@ -271,6 +280,7 @@ var keywords = map[string]int{
 	"va_arg":           VA_ARG,
 	"__builtin_va_arg": VA_ARG,
 	"__builtin_types_compatible_p": TYPES_COMPATIBLE,
+	"__builtin_offsetof": OFFSETOF,
 	"_Alignas":         ALIGNAS,
 	"alignas":          ALIGNAS,
 	"typeof":           TYPEOF,
@@ -375,7 +385,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
 		return 0
 	}
-	lval.fval = v
+	lval.fval, lval.flag = v, lval.kind == TypeLongDouble && roundsLongDouble(l.src[start:end], v)
 	if imag {
 		return IMAGNUM
 	}
@@ -542,16 +552,16 @@ scan:
 	}
 
 	if c == '"' {
-		return l.scanString(lval, TypeChar)
+		return l.scanString(lval, "")
 	}
 
 	// Identifiers and keywords.
 	if identCharLen(l.src, l.pos) > 0 {
 		word := l.scanIdentifier() // with universal character names (ucn.go)
-		if elem, ok := literalPrefixes[word]; ok && l.pos < len(l.src) && encodingPrefix(word, l.src[l.pos]) {
+		if _, ok := literalPrefixes[word]; ok && l.pos < len(l.src) && encodingPrefix(word, l.src[l.pos]) {
 			switch l.src[l.pos] {
 			case '"':
-				return l.scanString(lval, elem)
+				return l.scanString(lval, word)
 			case '\'':
 				return l.scanTok(lval) // charConstant, which looks at the prefix
 			}
@@ -559,9 +569,6 @@ scan:
 		if !cStd.reserves(word) {
 			lval.sval = word
 			return ID
-		}
-		if missingKeywords[word] {
-			l.Error("'" + word + "' is a keyword of C23 that gaston does not support")
 		}
 		l.gnuWord(word, lval)
 		if word == "__extension__" {
@@ -578,6 +585,10 @@ scan:
 			return boolConstant(word, lval)
 		}
 		if word == "__thread" || word == "_Thread_local" || word == "thread_local" {
+			if l.frame.parens > 0 && !l.frame.structBody {
+				lval.sval = word
+				return THREAD
+			}
 			l.threadSpecifier(word)
 			return l.lex(lval)
 		}

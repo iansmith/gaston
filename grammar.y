@@ -39,9 +39,9 @@ package main
 // Keywords
 %token <ival> CONST
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
-%token BOOL NULLPTR
+%token BOOL NULLPTR ENUM_COLON
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
-%token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
+%token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE OFFSETOF
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE
 %token <ival> STD_ATTR
 %token ALIGNAS
@@ -53,7 +53,8 @@ package main
 %token <fval> IMAGNUM
 %token STATIC_ASSERT
 %token ASM_KW
-%token INLINE_KW REGISTER AUTO
+%token INLINE_KW REGISTER AUTO CONSTEXPR
+%token <sval> THREAD
 %token NORETURN EXTENSION
 %token <sval> TYPENAME
 
@@ -72,20 +73,20 @@ package main
 %type <nodes> member member_list parameters parameter_list identifier_list
 %type <nodes> asm_operands asm_operand_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
-%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc
+%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member
 %type <node>  init_entry assign_expr initializer designator
 %type <node>  statement substatement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement other_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
 %type <node>  expression comma_expr primary_expr unary_expr cast_expr term additive_expression shift_expression
 %type <node>  relational_expression equality_expression bitand_expression bitxor_expression bitor_expression
 %type <node>  logical_and_expression logical_or_expression ternary_expression
-%type <tname> type_name
+%type <tname> type_name storage_type_name
 %type <sval>  assignop member_name
-%type <ehead> enum_head
-%type <spec>   specifier
+%type <ehead> enum_head fixed_enum
+%type <spec>   specifier base_specifier
 %type <sspec>  struct_specifier enum_specifier
 %type <attrs>  type_attribute type_attributes tag_attributes
-%type <dspec>  specifier_list declaration_specifiers type_specifiers old_declarator_list
+%type <dspec>  enum_base enum_base_specifiers specifier_list declaration_specifiers type_specifiers old_declarator_list
 %type <deriv>  array_suffix
 %type <derivs> pointer
 %type <declr>  declarator direct_declarator init_declarator member_declarator abstract_declarator direct_abstract_declarator
@@ -191,6 +192,7 @@ old_declarator_list
 declaration
 	: init_declarator_list ';'       { $$ = yylex.(*lexer).applyAttrs($1.nodes) }
 	| declaration_specifiers ';'     { yylex.(*lexer).emptyDecl($1); $$ = nil }
+	| fixed_enum ';'                 { yylex.(*lexer).fixedEnumDecl($1); $$ = nil }
 	| static_assert                  { $$ = nil }
 	| EXTENSION declaration          { $$ = yylex.(*lexer).extended($2) }
 	| STD_ATTR ';'                   { yylex.(*lexer).stdAlone($1); $$ = nil }
@@ -254,25 +256,32 @@ specifier
 	| EXTERN              { $$ = storageSpecifier(EXTERN) }
 	| REGISTER            { $$ = storageSpecifier(REGISTER) }
 	| AUTO                { $$ = storageSpecifier(AUTO) }
+	| CONSTEXPR           { $$ = constexprSpecifier }
+	| THREAD              { $$ = threadInParens($1) }
 	| INLINE_KW           { $$ = func(ds *DeclSpec) { ds.IsInline = true } }
 	| NORETURN            { $$ = func(ds *DeclSpec) { ds.noreturn = true } }
-	| CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
 	| ALIGNAS '(' const_int_expr ')'
 		{ $$ = yylex.(*lexer).alignSpecifier($3) }
 	| ALIGNAS '(' type_name ')'
 		{ $$ = yylex.(*lexer).alignSpecifier(yylex.(*lexer).alignOf($3, "_Alignas")) }
+	| base_specifier      { $$ = $1 }
+	| AUTO_TYPE           { $$ = autoSpecifier }
+	| struct_specifier    { $$ = yylex.(*lexer).tagSpecifier($1) }
+	| enum_specifier      { $$ = yylex.(*lexer).tagSpecifier($1) }
+	;
+
+/* Those that the underlying type of an enum may have. */
+base_specifier
+	: CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
 	| type_attribute      { $$ = attrSpecifier($1) }
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
 	| TYPEOF '(' comma_expr ')'
 		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = typeofOperand($3, $<flag>1) }
 	| TYPEOF '(' type_name ')'
-		{ $$ = typeofName(yylex.(*lexer).fixedType($3).CT, $<flag>1) }
-	| AUTO_TYPE           { $$ = autoSpecifier }
+		{ $$ = typeofName($3, $<flag>1) }
 	| ATOMIC_SPEC '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).atomicType(yylex.(*lexer).fixedType($3).CT)) }
-	| struct_specifier    { $$ = $1.specifier() }
-	| enum_specifier      { $$ = $1.specifier() }
 	;
 
 type_keyword
@@ -311,7 +320,7 @@ struct_or_union
 /* An attribute right after the tag or the closing brace belongs to the type. */
 struct_specifier
 	: struct_or_union tag_attributes ID type_attributes %prec BELOW_ATTR
-		{ $$ = yylex.(*lexer).stdTagOnly(&structSpec{typ: structCType($3), attrs: $4}, $2) }
+		{ $$ = yylex.(*lexer).stdTagOnly(yylex.(*lexer).declaredTag(&structSpec{typ: structCType($3), attrs: $4}), $2) }
 	| struct_or_union tag_attributes ID type_attributes '{' member_list '}' type_attributes %prec BELOW_ATTR
 		{ $2.add($4); $2.add($8); $$ = yylex.(*lexer).defineStruct($1 == 1, $3, yylex.(*lexer).stdTagDefined($3, $2), $6) }
 	| struct_or_union tag_attributes '{' member_list '}' type_attributes %prec BELOW_ATTR
@@ -332,6 +341,7 @@ member_list
 member
 	: declaration_specifiers member_declarator_list ';'
 		{ $$ = yylex.(*lexer).applyAttrs(yylex.(*lexer).members($1, $2)) }
+	| fixed_enum ';'      { yylex.(*lexer).emptyMember(); $$ = nil }
 	| declaration_specifiers ';'
 		{ $$ = yylex.(*lexer).applyAttrs(yylex.(*lexer).members($1, nil)) }
 	| static_assert       { $$ = nil }
@@ -365,13 +375,36 @@ enum_specifier
 /* "enum [[a]] e {": the type's, like the attributes that follow. */
 enum_head
 	: ENUM type_attributes '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{spec: &structSpec{typ: &CType{}, attrs: $2}} }
+		{ $$ = yylex.(*lexer).openHead(enumHead{spec: &structSpec{typ: &CType{}, attrs: $2}}) }
 	| ENUM type_attributes ID '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{spec: &structSpec{typ: &CType{Enum: $3}, attrs: $2}} }
+		{ $$ = yylex.(*lexer).openHead(enumHead{spec: &structSpec{typ: &CType{Enum: $3}, attrs: $2}}) }
 	| ENUM STD_ATTR type_attributes '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead("", $3, yylex.(*lexer).stdEnum($2, true)) }
+		{ $$ = yylex.(*lexer).openHead(stdEnumHead("", $3, yylex.(*lexer).stdEnum($2, true))) }
 	| ENUM STD_ATTR type_attributes ID '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead($4, $3, yylex.(*lexer).stdTagDefined($4, yylex.(*lexer).stdEnum($2, true))) }
+		{ $$ = yylex.(*lexer).openHead(stdEnumHead($4, $3, yylex.(*lexer).stdTagDefined($4, yylex.(*lexer).stdEnum($2, true)))) }
+	| fixed_enum '{'
+		{ $$ = yylex.(*lexer).openHead(yylex.(*lexer).fixedEnumBody($1)) }
+	;
+
+fixed_enum
+	: ENUM type_attributes ENUM_COLON enum_base
+		{ $$ = yylex.(*lexer).fixedEnum($<pos>1, noStdAttrs, $2, "", $4) }
+	| ENUM type_attributes ID ENUM_COLON enum_base
+		{ $$ = yylex.(*lexer).fixedEnum($<pos>1, noStdAttrs, $2, $3, $5) }
+	| ENUM STD_ATTR type_attributes ENUM_COLON enum_base
+		{ $$ = yylex.(*lexer).fixedEnum($<pos>1, $2, $3, "", $5) }
+	| ENUM STD_ATTR type_attributes ID ENUM_COLON enum_base
+		{ $$ = yylex.(*lexer).fixedEnum($<pos>1, $2, $3, $4, $6) }
+	;
+
+enum_base
+	: enum_base_specifiers           { $$ = $1 }
+	| enum_base_specifiers STD_ATTR  { yylex.(*lexer).stdIgnored($2); $$ = $1 }
+	;
+
+enum_base_specifiers
+	: base_specifier                       { $$ = new(DeclSpec).with($1) }
+	| enum_base_specifiers base_specifier  { $$ = $1.with($2) }
 	;
 
 declarator
@@ -380,7 +413,7 @@ declarator
 	;
 
 direct_declarator
-	: ID                                     { $$ = &Declarator{pos: $<pos>1, Name: $1} }
+	: ID                                     { $$ = yylex.(*lexer).declarator($<pos>1, $1) }
 	| '(' declarator ')'                     { $$ = $2; $$.grouped = true }
 	| direct_declarator array_suffix         { $$ = $1.derive($2) }
 	| direct_declarator '(' prototype parameters ')'
@@ -459,6 +492,12 @@ parameter
 	;
 
 type_name
+	: storage_type_name                    { $$ = yylex.(*lexer).plainType($1, "a type name") }
+	;
+
+/* That of a compound literal may have a storage class. Until the brace it can
+   be that of a cast, or the operand of sizeof. */
+storage_type_name
 	: type_specifiers                      { $$ = yylex.(*lexer).typeName($1, &Declarator{}) }
 	| type_specifiers abstract_declarator  { $$ = yylex.(*lexer).typeName($1, $2) }
 	;
@@ -755,7 +794,7 @@ primary_expr
 	: ID                  { yylex.(*lexer).inlineUse($1, $<pos>1); $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
 	| NULLPTR             { $$ = nullptrNode($<pos>1) }
 	| NUM                 { $$ = numNode($1, $<kind>1, $<flag>1); $$.Pos = $<pos>1 }
-	| FNUM                { $$ = fnumNode($<pos>1, $1, $<kind>1) }
+	| FNUM                { $$ = fnumNode($<pos>1, $1, $<kind>1); $$.Rounded = $<flag>1 }
 	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<ival>1, $<kind>1, $<flag>1) }
 	| CHAR_LIT            { $$ = &Node{Pos: $<pos>1, Kind: KindCharLit, Val: $1, Type: TypeInt} }
 	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)); $$.Pos = $<pos>1 }
@@ -766,9 +805,23 @@ primary_expr
 	| GENERIC '(' expression ',' generic_assoc_list ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
-		{ $$ = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType($5), "va_arg").node(KindVAArg); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).vaArg($<pos>1, $3, $5) }
 	| TYPES_COMPATIBLE '(' type_name ',' type_name ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindTypesCompatible, Children: []*Node{$3.operand(), $5.operand()}} }
+	| OFFSETOF '(' offsetof_member ')'
+		{ $$ = offsetofNode($<pos>1, $3) }
+	;
+
+/* The type is part of it, so that the member is built around it. */
+offsetof_member
+	: type_name ',' member_name
+		{ $$ = memberNode($<pos>3, yylex.(*lexer).offsetofBase($<pos>1, $1), $3) }
+	| offsetof_member '.' member_name
+		{ $$ = memberNode($<pos>2, $1, $3) }
+	| offsetof_member ARROW member_name /* of the first element of an array */
+		{ $$ = memberNode($<pos>2, indexNode($<pos>2, $1, &Node{Pos: $<pos>2, Kind: KindNum, Type: TypeInt}), $3) }
+	| offsetof_member '[' comma_expr ']'
+		{ $$ = indexNode($<pos>2, $1, $3) }
 	;
 
 postfix_expr
@@ -787,11 +840,11 @@ postfix_expr
 	| postfix_expr DEC
 		{ $$ = &Node{Pos: $<pos>2, Kind: KindPostDec, Children: []*Node{$1}} }
 	/* ── Compound literals (C99 §6.5.2.5) ── */
-	| '(' type_name ')' '{' init_list '}'
+	| '(' storage_type_name ')' '{' init_list '}'
 		{ $$ = compoundLitNode(yylex.(*lexer).literalType($2), $5); $$.Pos = $<pos>1; $$ = yylex.(*lexer).literalSizes($2, $$) }
-	| '(' type_name ')' '{' init_list ',' '}'
+	| '(' storage_type_name ')' '{' init_list ',' '}'
 		{ $$ = compoundLitNode(yylex.(*lexer).literalType($2), $5); $$.Pos = $<pos>1; $$ = yylex.(*lexer).literalSizes($2, $$) }
-	| '(' type_name ')' '{' '}'
+	| '(' storage_type_name ')' '{' '}'
 		{ yylex.(*lexer).gnuC($<pos>4, emptyBraces); $$ = compoundLitNode(yylex.(*lexer).literalType($2), nil); $$.Pos = $<pos>1; $$ = yylex.(*lexer).literalSizes($2, $$) }
 	;
 
@@ -809,17 +862,17 @@ unary_expr
 	| EXTENSION cast_expr { $$ = yylex.(*lexer).extended([]*Node{$2})[0] }
 	| ANDAND ID           { yylex.(*lexer).gnuC($<pos>1, labelAddress); $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
 	| SIZEOF unary_expr   { yylex.(*lexer).notEvaluated($<ival>1); $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
-	| SIZEOF '(' type_name ')'
-		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizeNode($3, KindSizeof)); $$.Pos = $<pos>1 }
+	| SIZEOF '(' storage_type_name ')'
+		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizeNode(yylex.(*lexer).plainType($3, "'sizeof'"), KindSizeof)); $$.Pos = $<pos>1 }
 	| ALIGNOF unary_expr  { yylex.(*lexer).alignofOperand($<pos>1, $<sval>1, $<ival>1); $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
-	| ALIGNOF '(' type_name ')'
-		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = yylex.(*lexer).sizeNode($3, KindAlignof); $$.Pos = $<pos>1 }
+	| ALIGNOF '(' storage_type_name ')'
+		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = yylex.(*lexer).sizeNode(yylex.(*lexer).plainType($3, "'_Alignof'"), KindAlignof); $$.Pos = $<pos>1 }
 	;
 
 cast_expr
 	: unary_expr          { $$ = $1 }
-	| '(' type_name ')' cast_expr
-		{ $$ = yylex.(*lexer).castType($2).node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$); $$.Pos = $<pos>1 }
+	| '(' storage_type_name ')' cast_expr
+		{ $$ = yylex.(*lexer).castType(yylex.(*lexer).castName($2, $4)).node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$); $$.Pos = $<pos>1 }
 	;
 
 term
@@ -947,12 +1000,12 @@ enum_list
 	;
 
 enumerator
-	: ID                    { $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal) }
-	| ID '=' const_int_expr { $$ = yylex.(*lexer).enumerator($1, $3) }
+	: ID                    { $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal, false) }
+	| ID '=' const_int_expr { $$ = yylex.(*lexer).enumerator($1, $3, true) }
 	| ID STD_ATTR
-		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal) }
+		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal, false) }
 	| ID STD_ATTR '=' const_int_expr
-		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, $4) }
+		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, $4, true) }
 	;
 
 /* Integer constant expression, folded here with the declarations seen so far. */
