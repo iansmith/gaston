@@ -30,8 +30,8 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"struct s { int a[4]; } v = { .a[1 ... 2] = 3 };", ".wEEEE"},
 	},
 	rangeCase: {
-		{"int f(int x) { switch (x) { case 1 ... 3: return 1; } return 0; }", ".wEEE"},
-		{"int f(int x) { switch (x) { case 2 ... 2: return 1; case 'a' ... 'z': return 2; } return 0; }", ".wEEE"},
+		{"int f(int x) { switch (x) { case 1 ... 3: return 1; } return 0; }", ".wEEEE"},
+		{"int f(int x) { switch (x) { case 2 ... 2: return 1; case 'a' ... 'z': return 2; } return 0; }", ".wEEEE"},
 	},
 	omittedOperand: {
 		{"int f(int x) { return x ?: 2; }", ".wEEEE"},
@@ -68,8 +68,8 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"int f(void) { goto l; l: typedef int T; return sizeof(T); }", ".wE.EE"},
 	},
 	labelDeclaration: {
-		{"void f(void) { __label__ a; goto a; a:; }", ".wEEE"},
-		{"int f(int x) { __label__ a, b; __label__ c; if (x) goto a; goto b; a: return 1; b: goto c; c: return ({ __label__ d; goto d; d: 2; }); }", ".wEEE"},
+		{"void f(void) { __label__ a; goto a; a:; }", ".wEEEE"},
+		{"int f(int x) { __label__ a, b; __label__ c; if (x) goto a; goto b; a: return 1; b: goto c; c: return ({ __label__ d; goto d; d: 2; }); }", ".wEEEE"},
 	},
 	emptyUnit: {
 		{"", ".wEEEE"},
