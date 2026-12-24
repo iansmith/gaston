@@ -760,11 +760,11 @@ int e;
 struct s
 #include "body.h"
 s = { 1 };
-struct p
+struct
 #line 20
 __attribute__((packed))
 #line 30
-{ char c; int i; };
+p { char c; int i; };
 _Static_assert(sizeof(struct p) == 5, "packed");
 char text[] = "a"
 #include "text.h"

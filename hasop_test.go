@@ -499,6 +499,7 @@ var attributeUses = map[string]string{
 	"always_inline":          "static inline __attribute__((always_inline)) int f(void) { return 1; }",
 	"mode":                   "int v __attribute__((mode(DI)));",
 
+	"assume":       "void f(int c) { __attribute__((assume(c > 0))); }",
 	"deprecated":   "[[deprecated]] int f(void);",
 	"fallthrough":  "int f(int a) { switch (a) { case 0: a++; __attribute__((fallthrough)); case 1: a++; [[fallthrough]]; case 2: a++; } return a; }",
 	"maybe_unused": "void f(void) { [[maybe_unused]] int v; }",

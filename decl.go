@@ -52,7 +52,7 @@ type declAttrs struct {
 
 	ofEnum       bool       // packed stands behind enum or behind the body of one: the type's, not what is declared with it
 	afterKeyword bool       // from "struct [[a]]": see stdTagOnly
-	late         []declAttr // in brackets, of a parameter: see stdParam
+	late         []declAttr // of a parameter: see paramType
 	nodiscard    *string    // the reason, "" for none: of a struct, union or enum, see unusedresult.go
 	tagVis       bool       // "[[gnu::visibility(v)]]" behind struct, union or enum: see tagVisibility
 }
@@ -72,6 +72,16 @@ func (a *declAttrs) add(b declAttrs) {
 	}
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
+}
+
+// addType is add for the attributes of a type, where the last "aligned"
+// counts; of those of a variable or a member it is the strictest.
+func (a *declAttrs) addType(b declAttrs) {
+	align := a.align
+	a.add(b)
+	if a.align = b.align; b.align == 0 {
+		a.align = align
+	}
 }
 
 // structSpec is a struct, union or enum specifier.
@@ -302,7 +312,8 @@ type derivation struct {
 	inside bool       // array: "[static n]" or "[const n]"
 	quals  qualifiers // pointer, or array parameter as a pointer: "* const", "[const n]"
 	star   bool       // array: "[*]"
-	align  int        // pointer or array: of "* [[gnu::aligned(n)]]", 0 without it (stdattr.go)
+	align  int        // pointer or array: of "* __attribute__((aligned(n)))", 0 without it (attrtype.go)
+	packed bool       // pointer: "packed" stands behind the "*", where it says nothing
 	params []*Node    // function
 	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
 	old    bool       // function: that of an old-style definition, whose names are no longer here
@@ -315,8 +326,9 @@ type Declarator struct {
 	Name    string
 	derivs  []derivation
 	attrs   declAttrs
-	Init    *Node // initializer
-	width   *int  // bit-field width
+	Init    *Node       // initializer
+	groups  []typeGroup // the attributes of types in its parentheses (attrplace.go)
+	width   *int        // bit-field width
 	label   *asmLabel
 	grouped bool // "(declarator)" with nothing behind it yet (stdattr.go)
 }
@@ -510,10 +522,14 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 	ct = base
 	for i := len(d.derivs) - 1; i >= 0; i-- {
 		dv := d.derivs[i]
+		ct = l.groupType(d, i+1, ct, name)
 		switch dv.kind {
 		case TypePtr:
 			if dv.quals&qualRestrict != 0 && ct.IsFuncType {
 				l.Error("invalid use of 'restrict'")
+			}
+			if dv.packed {
+				l.packedIgnored(pointerTo(l.typeofNow(ct, name)))
 			}
 			ct = alignedType(qualified(pointerTo(ct), dv.quals), dv.align)
 		case TypeFuncPtr:
@@ -603,6 +619,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			ct = alignedType(ct, dv.align)
 		}
 	}
+	ct = l.groupType(d, 0, ct, name)
 	if ctx == inParam && ct.IsFuncType {
 		ct = pointerTo(ct)
 	}
@@ -944,13 +961,13 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	}
 	l.noAlignas(ds, "a parameter")
 	l.noAutoType(ds)
+	l.paramAttrs(ds)
 	if ds.noreturn {
 		l.pedantic(fmt.Sprintf("parameter '%s' declared '_Noreturn'", d.Name))
 	}
 	l.inlineParam(ds, d)
 	ct, sizes := l.declared(ds, d, inParam)
-	l.stdParam(ct, d.Name, append(ds.attrs.late, d.attrs.late...))
-	n := ctNode(KindParam, l.unusedParam(ct), d.Name)
+	n := ctNode(KindParam, l.paramType(ct, d.Name, append(ds.attrs.late, d.attrs.late...)), d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
 	if n.Pos.line == 0 {
 		n.Pos = l.srcPos // no name: where the parameter ends
@@ -1056,6 +1073,9 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 			l.Error(fmt.Sprintf("member '%s' has incomplete type: %s", d.Name, why))
 		} else {
 			l.checkAlignas(d.Name, ct, attrs)
+			if n.IsPacked {
+				l.packedField(ct)
+			}
 		}
 		out = append(out, n)
 	}
@@ -1284,7 +1304,9 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 	}
 	l.noAlignas(ds, "a type name")
 	l.noAutoType(ds)
+	attrs := l.innerAttrs()
 	ct, sizes := l.declared(ds, d, inTypeName)
+	ct = l.typeNameAttrs(ds, ct, attrs)
 	return &TypeName{CT: ct, sizes: sizes}
 }
 
