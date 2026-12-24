@@ -1,0 +1,131 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The fake compilers make shell scripts for programs. The "source" that the
+// fake csmith writes is the seed, which decides what each of them does.
+const (
+	fakeCsmith = `#!/bin/sh
+[ "$2" = 9 ] && { echo "out of memory"; exit 1; }
+for last; do :; done
+echo "$2" > "$last"
+`
+	fakeRef = `#!/bin/sh
+s=$(cat p.c)
+[ "$s" = 8 ] && { echo "p.c:1: warning: w"; echo "p.c:2: error: ref"; exit 1; }
+body='echo checksum = 1'
+[ "$s" = 2 ] && body='exec sleep 60'
+printf '#!/bin/sh\n%s\n' "$body" > ref
+chmod +x ref
+`
+	fakeGaston = `#!/bin/sh
+if [ "$1" = -musl ]; then
+	[ "$(cat p.o)" = 4 ] && { echo "linker: undefined symbols"; exit 1; }
+	case "$(cat p.o)" in
+	5) body='echo checksum = 1; exit 3';;
+	6) body='echo checksum = 2';;
+	7) body='exec sleep 60';;
+	10) body='kill -SEGV $$';;
+	*) body='echo checksum = 1';;
+	esac
+	printf '#!/bin/sh\n%s\n' "$body" > gaston
+	chmod +x gaston
+	exit 0
+fi
+[ "$(cat p.c)" = 3 ] && { echo "p.c:1: warning: w"; echo "p.c:2: no such thing"; exit 1; }
+[ "$(cat p.c)" = 11 ] && [ "$GASTON_FRAMECHECK" = 1 ] && { echo "framecheck: shared"; exit 1; }
+cp p.c p.o
+`
+)
+
+func fakes(t *testing.T) *config {
+	t.Helper()
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	return &config{
+		csmith: write("csmith", fakeCsmith), ref: write("cc", fakeRef), gaston: write("gaston", fakeGaston),
+		lib: dir, compile: time.Minute, refRun: 2 * time.Second, ourRun: 2 * time.Second,
+	}
+}
+
+func TestClassification(t *testing.T) {
+	cfg := fakes(t)
+	for seed, want := range map[int]struct{ class, detail string }{
+		1:  {same, ""},
+		2:  {refTimeout, ""},
+		3:  {compileFail, "p.c:2: no such thing"},
+		4:  {linkFail, "linker: undefined symbols"},
+		5:  {exitDiffers, "gaston: status 3, reference: status 0"},
+		6:  {outDiffers, `gaston: "checksum = 2", reference: "checksum = 1"`},
+		7:  {exitDiffers, "gaston: timeout, reference: status 0"},
+		8:  {refFail, "p.c:2: error: ref"},
+		9:  {genFail, "out of memory"},
+		10: {exitDiffers, "gaston: signal segmentation fault, reference: status 0"},
+		11: {same, ""},
+	} {
+		v := cfg.check(t.TempDir(), seed)
+		if v.class != want.class || v.detail != want.detail {
+			t.Errorf("seed %d: %s %q, want %s %q", seed, v.class, v.detail, want.class, want.detail)
+		}
+	}
+	cfg.framecheck = true
+	if v := cfg.check(t.TempDir(), 11); v.class != compileFail {
+		t.Errorf("-framecheck: %s %s", v.class, v.detail)
+	}
+}
+
+func TestSeeds(t *testing.T) {
+	cfg := fakes(t)
+	for _, keep := range []bool{false, true} {
+		dir := t.TempDir()
+		var out strings.Builder
+		counts, failed, err := cfg.seeds(&out, dir, 1, 3, 2, keep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := summary(counts); got != "3 seeds: 1 SAME, 1 REF-TIMEOUT, 1 COMPILE-FAIL" || failed != 1 {
+			t.Errorf("%s, %d failed", got, failed)
+		}
+		if !strings.Contains(out.String(), "3 COMPILE-FAIL") || strings.Contains(out.String(), "SAME") {
+			t.Errorf("printed %q", out.String())
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kept []string
+		for _, e := range entries {
+			kept = append(kept, e.Name())
+		}
+		if want := map[bool][]string{true: {"seed-3"}}[keep]; !slices.Equal(kept, want) {
+			t.Errorf("keep %v: %v", keep, kept)
+		}
+	}
+}
+
+func TestParseSeeds(t *testing.T) {
+	if a, b, err := parseSeeds("3-7"); a != 3 || b != 7 || err != nil {
+		t.Error(a, b, err)
+	}
+	if a, b, err := parseSeeds("5"); a != 5 || b != 5 || err != nil {
+		t.Error(a, b, err)
+	}
+	for _, s := range []string{"", "7-3", "-1", "a-b", "1-"} {
+		if _, _, err := parseSeeds(s); err == nil {
+			t.Errorf("accepted %q", s)
+		}
+	}
+}
