@@ -59,6 +59,9 @@ type step struct {
 	// wants, when not empty, must be in the output: the step has no tests of
 	// its own that would fail.
 	stdin, wants string
+	// Files of third-party/programs/workloads: the step's input, and what its
+	// output must be, byte for byte.
+	input, output string
 }
 
 type pkg struct {
@@ -161,13 +164,7 @@ var packages = []pkg{
 		{name: "make", argv: []string{"make", "{j}"}},
 		// The amalgamation has no tests.
 		{name: "run", argv: []string{"./sqlite3", ":memory:"},
-			stdin: "create table t(a integer primary key, b real, c text);\n" +
-				"with recursive n(i) as (select 1 union all select i+1 from n where i<1000) " +
-				"insert into t select i, i/8.0, printf('%04d',i) from n;\n" +
-				"create index tc on t(c);\nselect count(*), sum(a), sum(b), max(c) from t;\n" +
-				"select group_concat(c, ',') from (select c from t where c like '099%' order by c desc limit 3);\n" +
-				"pragma integrity_check;\n",
-			wants: "1000|500500|62562.5|1000\n0999,0998,0997\nok\n"},
+			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},
 	}},
 	curl("curl"),
 	// lib/easy_lock.h waits with inline asm where it has <stdatomic.h>. Without
@@ -182,9 +179,9 @@ type result struct{ pkg, step, class string }
 func (r result) key() string { return r.pkg + " " + r.step }
 
 type config struct {
-	dir, cc string
-	jobs    int
-	timeout time.Duration
+	root, dir, cc string
+	jobs          int
+	timeout       time.Duration
 }
 
 func main() {
@@ -230,7 +227,7 @@ func main() {
 		fatalf("%v", err)
 	}
 
-	cfg := &config{dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
+	cfg := &config{root: root, dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
 	check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
 	// One run at a time: the packages are built in fixed directories.
 	lock, err := os.OpenFile(filepath.Join(cfg.dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
@@ -329,8 +326,12 @@ func (cfg *config) build(src string, p pkg) []result {
 		for _, a := range s.argv {
 			argv = append(argv, expand(a))
 		}
-		class, output := execute(ctx, work, log, env, argv, s.stdin)
-		if class == pass && !strings.Contains(output, s.wants) {
+		stdin := s.stdin
+		if s.input != "" {
+			stdin = cfg.workload(s.input)
+		}
+		class, output := execute(ctx, work, log, env, argv, stdin)
+		if class == pass && (!strings.Contains(output, s.wants) || s.output != "" && output != cfg.workload(s.output)) {
 			class = failed
 		}
 		results = append(results, result{p.name, s.name, class})
@@ -345,6 +346,13 @@ func (cfg *config) build(src string, p pkg) []result {
 		broken = class != pass
 	}
 	return results
+}
+
+// workload reads a file of third-party/programs/workloads.
+func (cfg *config) workload(name string) string {
+	data, err := os.ReadFile(filepath.Join(cfg.root, "third-party/programs/workloads", name))
+	check(err)
+	return string(data)
 }
 
 // execute runs a step in dir, in a process group of its own, and writes what it

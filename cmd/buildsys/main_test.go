@@ -97,3 +97,28 @@ func TestWholeSeconds(t *testing.T) {
 		}
 	}
 }
+
+// A step with an output file passes on exactly that output.
+func TestStepOutput(t *testing.T) {
+	root := t.TempDir()
+	workloads := filepath.Join(root, "third-party/programs/workloads")
+	if err := os.MkdirAll(workloads, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"in": "a\nb\n", "same": "a\nb\n", "part": "a\n"} {
+		if err := os.WriteFile(filepath.Join(workloads, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &config{root: root, dir: t.TempDir(), timeout: time.Minute}
+	if err := os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for output, class := range map[string]string{"same": pass, "part": failed} {
+		got := cfg.build(t.TempDir(), pkg{name: output, steps: []step{
+			{name: "run", argv: []string{"sh", "-c", "cat"}, input: "in", output: output}}})
+		if len(got) != 1 || got[0].class != class {
+			t.Errorf("%s: %v, want %s", output, got, class)
+		}
+	}
+}

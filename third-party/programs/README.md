@@ -102,6 +102,13 @@ expat's `runtests_cxx` is covered by neither compiler: the host has no C++
 compiler, and a preset configure variable says there is one so that `runtests`
 is built.
 
+SQLite has no tests either. Its run step answers `workloads/buildsys-sqlite.sql`
+(joins, grouping, window functions, recursive queries, REALs, transactions,
+integrity checks) and must print `buildsys-sqlite.out`, the musl-gcc build's
+279 lines, byte for byte. `quote()` of a REAL is left out: it writes more than 17
+digits one way or another as `long double` is wider than `double` or not.
+`sqlite3.c` (257,679 lines) takes gaston 1.6 s and `musl-gcc -O0` 4.0 s.
+
 The reference for a failure is the same run with another compiler, in
 `build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of
 a package can be compared:
