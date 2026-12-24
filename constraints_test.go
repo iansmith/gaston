@@ -1322,6 +1322,25 @@ func TestAlignofIncompleteRun(t *testing.T) {
 	checkGccProgram(t, "testdata/alignof_incomplete.want", "testdata/alignof_incomplete.c")
 }
 
+// TestExternTypeofStatementExpr: the typeof of a block-scope "extern" may have
+// a statement expression, whose declarations are its own; the declared type
+// has to agree with the object's other declarations as ever.
+func TestExternTypeofStatementExpr(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "void xf(int xn) { extern __typeof__(({ int xz = xn; xz; })) xx, *xy; extern __typeof__(({ long xz = xn; &xz; })) xw; xx = *xy + *xw; }", true},
+		{ifPedantic, "void xf(int xn) { extern __typeof__(({ xn; })) xx; xx = 1; } int xx = 2;", true},
+		{ifPedantic, "void xf(int xn) { extern __typeof__(({ int xz = xn; xz; })) xx; int xz = 1; xx = xz; }", true},
+		{ifPedantic, "void xf(int xn) { extern __typeof__(({ static long xs; xs; })) xx; extern long xx; }", true},
+		{ifPedantic, "int xf(int xn) { extern __typeof__(({ (char)xn; })) xx; return sizeof xx; }", true},
+		{always, "void xf(int xn) { extern __typeof__(({ xundeclared; })) xx; }", true},
+		{always, "void xf(int xn) { extern __typeof__(({ char xc = 0; xc; })) xx; extern long xx; }", true},
+		{always, "int xf(int xn) { extern __typeof__(({ enum { XA = 5 }; xn; })) xx; return XA; }", true},
+		{always, "void xf(int xn) { extern __typeof__(({ extern int xin; xin; })) xx; } int xk(void) { return xin; }", true},
+		{always, "void xf(int xn) { extern __typeof__(({ int xz = xn; xz; })) xx; (void)xz; }", true},
+	})
+	checkGccProgram(t, "testdata/extern_typeof_stmtexpr.want", "testdata/extern_typeof_stmtexpr.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
