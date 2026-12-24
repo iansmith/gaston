@@ -38,6 +38,7 @@ var warningClasses = []struct{ text, class string }{
 	{"ISO C forbids 'return' with expression", "pedantic"},
 	{"obsolete use of designated initializer", "pedantic"},
 	{"promoted argument", "pedantic"},
+	{"trigraph ??", "trigraphs"},
 	{"deprecated GCC extension", "deprecated"},
 	{"are a deprecated extension", "deprecated"},
 	{"extra tokens at end of #else", "endif-labels"},

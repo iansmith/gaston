@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -226,6 +227,80 @@ func TestAssertions(t *testing.T) {
 		cmd.Stdin, cmd.Env = strings.NewReader(tt.src+"\n"), append(os.Environ(), "LC_ALL=C")
 		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "warning: "+tt.want) {
 			t.Errorf("%s\n\tgcc has %v %s, the test wants a warning: %s", tt.src, err, out, tt.want)
+		}
+	}
+}
+
+// trigraphsIn lists the trigraphs that the diagnostics name, each as its line,
+// the trigraph, and "i" for ignored or "c" for converted.
+func trigraphsIn(diags string) string {
+	re := regexp.MustCompile(`:(\d+):.* trigraph (\?\?.) (i|c)`)
+	var found []string
+	for _, m := range re.FindAllStringSubmatch(diags, -1) {
+		found = append(found, m[1]+m[2]+m[3])
+	}
+	return strings.Join(found, " ")
+}
+
+// TestTrigraphs: gcc 13 replaces trigraphs in ISO C and with -trigraphs. It
+// warns of each one that it leaves alone, and with -Wtrigraphs or -Wall of
+// each one that it replaces; in a comment only of a ??/ that ends its line.
+func TestTrigraphs(t *testing.T) {
+	bin := driverBin(t)
+	const (
+		// two bytes if the trigraph was replaced, four if not
+		replaced = "typedef char t[sizeof \"??=\" == 2 ? 1 : -1];\n"
+		ignored  = "typedef char t[sizeof \"??=\" == 4 ? 1 : -1];\n"
+		inCode   = "char a[] = \"??( ??/??/ ??? ??x\"; // ??)\nchar *b = \"??'\";\n#if 0\n??< /* ??> */ don't ??-\n#endif\n"
+		// If ??/ is a backslash the first comment ends with the / of line 2,
+		// and the one of line 3 goes on to the end.
+		inComment = "/* ??= ??/ ??( *??/\n/ int x; /* ??! */\n// ??/  \nint y; /\\\n* ??- */\n"
+	)
+	dir := tree(t, map[string]string{"replaced.c": replaced, "ignored.c": ignored, "code.c": inCode, "comment.c": inComment})
+	for _, tt := range []struct {
+		file, options string
+		status        int
+		want          string
+	}{
+		// where they are replaced
+		{"ignored.c", "", 0, "1??=i"},
+		{"replaced.c", "-w", 1, ""},
+		{"replaced.c", "-trigraphs", 0, ""},
+		{"ignored.c", "-trigraphs", 1, ""},
+		{"replaced.c", "-std=c99", 0, ""},
+		{"replaced.c", "-ansi", 0, ""},
+		{"replaced.c", "-std=c11 -pedantic-errors", 0, ""},
+		{"ignored.c", "-std=gnu89 -pedantic-errors", 0, "1??=i"},
+		{"replaced.c", "-std=gnu99 -trigraphs", 0, ""},
+		{"replaced.c", "-Wp,-trigraphs", 0, ""},
+		// when gcc says so
+		{"ignored.c", "-Wno-trigraphs", 0, ""},
+		{"ignored.c", "-Wall -Wno-trigraphs", 0, ""},
+		{"ignored.c", "-Wno-trigraphs -Wall", 0, ""},
+		{"ignored.c", "-Werror=trigraphs", 1, "1??=i"},
+		{"ignored.c", "-Werror -Wno-error=trigraphs", 0, "1??=i"},
+		{"replaced.c", "-trigraphs -Wtrigraphs", 0, "1??=c"},
+		{"replaced.c", "-trigraphs -Wall", 0, "1??=c"},
+		{"replaced.c", "-std=c99 -Wall", 0, "1??=c"},
+		{"replaced.c", "-std=c99 -Wextra", 0, ""},
+		{"replaced.c", "-std=c99 -Wall -Wno-trigraphs", 0, ""},
+		{"replaced.c", "-std=c99 -Werror=trigraphs", 1, "1??=c"},
+		// which ones
+		{"code.c", "", 0, "1??(i 1??/i 1??/i 2??'i 4??<i 4??-i"},
+		{"code.c", "-Wtrigraphs -trigraphs", 0, "1??(c 1??/c 1??/c 2??'c 4??<c 4??-c"},
+		{"comment.c", "", 0, "1??/i 3??/i"},
+		{"comment.c", "-std=c99 -Wtrigraphs", 0, "1??/c 3??/c"},
+	} {
+		args := append(strings.Fields(tt.options), "-c", "-o", os.DevNull, tt.file)
+		r := runIn(t, dir, bin, args...)
+		if got := trigraphsIn(r.stderr); got != tt.want || r.status != tt.status {
+			t.Errorf("%s %s: got %q and status %d, want %q and status %d\n%s", tt.file, tt.options, got, r.status, tt.want, tt.status, r.stderr)
+		}
+		if checkGcc() {
+			r := runIn(t, dir, "gcc", args...)
+			if got := trigraphsIn(r.stderr); got != tt.want || r.status != tt.status {
+				t.Errorf("%s %s: gcc has %q and status %d, the test wants %q and status %d", tt.file, tt.options, got, r.status, tt.want, tt.status)
+			}
 		}
 	}
 }

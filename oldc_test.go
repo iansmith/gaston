@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,13 @@ var oldCPrograms = []string{
 	"backslash_eof",
 	"ident",
 	"assertion",
+	"trigraph",
+}
+
+// oldCProgramOptions are the options that some of them are compiled with, by
+// gaston and by gcc.
+var oldCProgramOptions = map[string][]string{
+	"trigraph": {"-trigraphs"},
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -49,7 +57,11 @@ func TestOldCPrograms(t *testing.T) {
 				t.Fatal(err)
 			}
 			obj, bin := filepath.Join(dir, name+".o"), filepath.Join(dir, name)
-			if _, err := quietly(t, func() error { return compileObjPath(src, obj, nil) }); err != nil {
+			opts := oldCProgramOptions[name]
+			trigraphsOption = slices.Contains(opts, "-trigraphs")
+			_, err = quietly(t, func() error { return compileObjPath(src, obj, nil) })
+			trigraphsOption = false
+			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}
 			if err := link(bin, []string{obj, lib}); err != nil {
@@ -60,7 +72,7 @@ func TestOldCPrograms(t *testing.T) {
 			}
 			if os.Getenv("GASTON_CHECK_GCC") != "" && runsNatively() {
 				ref := filepath.Join(dir, name+".gcc")
-				if out, err := exec.Command("gcc", "-w", "-o", ref, src).CombinedOutput(); err != nil {
+				if out, err := exec.Command("gcc", append(opts, "-w", "-o", ref, src)...).CombinedOutput(); err != nil {
 					t.Fatalf("gcc: %v\n%s", err, out)
 				}
 				if got := outputAndStatus(t, exec.Command(ref)); got != string(want) {

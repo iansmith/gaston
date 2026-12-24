@@ -2136,9 +2136,7 @@ func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 	if len(src) > 0 && !complete {
 		src += "\n"
 	}
-	if cStd.strict {
-		src = trigraphs.Replace(src)
-	}
+	src = p.replaceTrigraphs(f, src)
 	// Remove line splices. GCC allows white space after the backslash.
 	var text strings.Builder
 	for {

@@ -326,3 +326,133 @@ func (p *preprocessor) assertionTest(line int) (bool, error) {
 	same := func(a []ppTok) bool { return sameAnswer(a, answer) }
 	return len(answers) > 0 && (answer == nil || slices.ContainsFunc(answers, same)), nil
 }
+
+// ── trigraphs ────────────────────────────────────────────────────────────────
+
+// trigraphsOption is -trigraphs: the trigraphs are replaced in GNU C too.
+var trigraphsOption bool
+
+// replaceTrigraphs returns the text of f with its trigraphs replaced where gcc
+// replaces them, in ISO C and with -trigraphs, and reports them as gcc does:
+// each one that it leaves alone, unless -Wno-trigraphs, and each one that it
+// replaces if -Wtrigraphs or -Wall ask. In a comment only a ??/ that ends its
+// line counts, as it changes where the comment ends.
+func (p *preprocessor) replaceTrigraphs(f *ppFile, src string) string {
+	if !strings.Contains(src, "??") {
+		return src
+	}
+	replacing := cStd.strict || trigraphsOption
+	report := warnOpts.enabled("trigraphs")
+	if replacing {
+		report = warnOpts.asked("trigraphs")
+	}
+	if report {
+		p.files = append(p.files, f) // the file of the warnings
+		p.reportTrigraphs(src, replacing)
+		p.files = p.files[:len(p.files)-1]
+	}
+	if replacing {
+		return trigraphs.Replace(src)
+	}
+	return src
+}
+
+// trigraphChars are the third characters of the trigraphs and, at the same
+// place, what each trigraph stands for.
+const trigraphChars, trigraphValues = `=(/)'<!>-`, `#[\]^{|}~`
+
+// reportTrigraphs reads src as far as needed to tell the comments from the
+// rest: string literals and character constants, which end with their line
+// at the latest, and backslashes that join two lines, wherever they are.
+func (p *preprocessor) reportTrigraphs(src string, replacing bool) {
+	const (
+		code         = iota
+		slash        // after a / in code
+		lineComment  // after //
+		blockComment // after /*
+		star         // after a * in a block comment
+	)
+	// endsLine: only white space is left on the line from i on.
+	endsLine := func(i int) bool {
+		rest := strings.TrimLeft(src[i:], " \t\f\v")
+		return rest == "" || rest[0] == '\n'
+	}
+	state, line, i := code, 1, 0
+	// read returns the next character, and 0 at the end: what a trigraph
+	// stands for where they are replaced, and never a backslash that joins
+	// two lines.
+	read := func() byte {
+		for i < len(src) {
+			c, n := src[i], 1
+			if c == '?' && i+2 < len(src) && src[i+1] == '?' {
+				if t := strings.IndexByte(trigraphChars, src[i+2]); t >= 0 {
+					if state <= slash || src[i+2] == '/' && endsLine(i+3) {
+						if replacing {
+							p.warnAt(line, "trigraph ??%c converted to %c", src[i+2], trigraphValues[t])
+						} else {
+							p.warnAt(line, "trigraph ??%c ignored, use -trigraphs to enable", src[i+2])
+						}
+					}
+					if replacing {
+						c, n = trigraphValues[t], 3
+					}
+				}
+			}
+			i += n
+			if c == '\n' || c == '\\' && endsLine(i) {
+				line++
+			}
+			if c != '\\' || !endsLine(i) || i == len(src) {
+				return c
+			}
+			i += strings.IndexByte(src[i:], '\n') + 1
+		}
+		return 0
+	}
+	var quote byte // of the literal being read, in code
+	escaped := false
+	for c := read(); c != 0; c = read() {
+		if state == slash {
+			switch c {
+			case '/':
+				state = lineComment
+			case '*':
+				state = blockComment
+			default:
+				state = code
+			}
+			if state != code {
+				continue
+			}
+		}
+		switch {
+		case escaped:
+			escaped = false
+		case state == lineComment:
+			if c == '\n' {
+				state = code
+			}
+		case state == blockComment:
+			if c == '*' {
+				state = star
+			}
+		case state == star:
+			switch c {
+			case '/':
+				state = code
+			case '*':
+			default:
+				state = blockComment
+			}
+		case quote != 0:
+			escaped = c == '\\'
+			if c == quote || c == '\n' {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '/':
+			state = slash
+		}
+	}
+}

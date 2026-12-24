@@ -503,7 +503,12 @@ SHOW(__STDC_VERSION__) SHOW(__STRICT_ANSI__) SHOW(__STDC_UTF_16__) SHOW(linux) S
 		}
 		cStd = std
 		got, diags := ppFiles(t, map[string]string{"a.c": src})
-		if ppTokens(got) != ppTokens(tt.want) || diags != "" {
+		// GNU C leaves the trigraph alone, and gcc says so: see TestTrigraphs.
+		wantDiags := ""
+		if strings.HasPrefix(tt.std, "gnu") {
+			wantDiags = "a.c:4: warning: trigraph ??= ignored, use -trigraphs to enable"
+		}
+		if ppTokens(got) != ppTokens(tt.want) || strings.TrimSpace(diags) != wantDiags {
 			t.Errorf("-std=%s\n got: %s\nwant: %s\ndiagnostics: %s", tt.std, got, tt.want, diags)
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
