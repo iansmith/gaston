@@ -20,6 +20,7 @@ type macroDef struct {
 	params   []string // nil = object-like; non-nil (possibly empty) = function-like
 	variadic bool     // the last parameter takes all remaining arguments
 	body     []bodyTok
+	written  []ppTok                               // the replacement list as written, see sameDefinition
 	dynamic  func(p *preprocessor, at ppTok) ppTok // set for __LINE__ and the like
 	disabled bool                                  // its expansion is being rescanned
 }
@@ -1434,6 +1435,7 @@ type preprocessor struct {
 	pack         packState              // #pragma pack
 	once         []os.FileInfo          // files with #pragma once
 	counter      int                    // the next value of __COUNTER__
+	class        *string                // the class of the warning being reported, if its text does not tell
 	started      time.Time              // for __DATE__ and __TIME__
 	includePaths []string
 	quoteDirs    int       // includePaths that are for quoted names only, at its start
@@ -1935,12 +1937,12 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__TIME__"] = text(func(p *preprocessor) string { return p.started.Format("15:04:05") })
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
-	pp.process(longDoubleMacros(builtinSrc), "<builtin>")
+	pp.process(longDoubleMacros(builtinSrc), predefined)
 	if useLongDouble64 {
 		// Not of binary128, whose arithmetic is double's.
-		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", "<builtin>")
+		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", predefined)
 	}
-	pp.process(cStd.macros(), "<builtin>")
+	pp.process(cStd.macros(), predefined)
 
 	// Apply the -D and -U options of the command line, in their order.
 	for _, d := range extraDefines {
@@ -2036,7 +2038,7 @@ func (p *preprocessor) errorAt(line int, format string, args ...any) {
 func (p *preprocessor) warnAt(line int, format string, args ...any) {
 	name := p.files[len(p.files)-1].name
 	msg := fmt.Sprintf(format, args...)
-	file, class := name, warningClass(msg)
+	file, class := name, p.classOf(msg)
 	if class == "cpp" {
 		file = "" // GCC shows #warning in a system header too
 	}
@@ -2815,6 +2817,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 	case "undef":
 		if name, ok := p.macroName(dir, rest, line); ok {
 			p.extraTokens(dir, len(rest) > 1, line)
+			p.undefining(name, line)
 			delete(p.defines, name)
 		}
 
@@ -2991,6 +2994,7 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 		}
 	}
 
+	def.written = toks
 	for i := 0; i < len(toks); i++ {
 		t := toks[i]
 		if t.is("##") || t.is("%:%:") {
@@ -3021,6 +3025,7 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 		}
 		def.body = append(def.body, b)
 	}
+	p.redefining(name, def, line)
 	p.defines[name] = def
 }
 

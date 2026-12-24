@@ -50,9 +50,66 @@ func TestExtraTokens(t *testing.T) {
 	}
 }
 
+// TestMacroRedefinition: a #define that changes a macro, and the macros that
+// are the preprocessor's own. gcc 13 takes the new definition with a warning
+// in every mode and rejects it with -pedantic-errors; the #undef of one of
+// its own is a warning with -pedantic-errors too.
+func TestMacroRedefinition(t *testing.T) {
+	checkOldC(t, []oldCCase{
+		{"#define A 1\n#define A 2\nint x[A];", "wwwEE", `"A" redefined`},
+		{"#define A 1+2\n#define A 1 + 2\nint x;", "wwwEE", `"A" redefined`},
+		{"#define A (1)\n#define A ( 1 )\nint x;", "wwwEE", `"A" redefined`},
+		{"#define A a ## b\n#define A a##b\nint x;", "wwwEE", `"A" redefined`},
+		{"#define A a ## b\n#define A a## b\nint x;", "wwwEE", `"A" redefined`},
+		{"#define A\n#define A 1\nint x;", "wwwEE", `"A" redefined`},
+		{"#define A \"a\" \"b\"\n#define A \"a\"\"b\"\nint x;", "wwwEE", `"A" redefined`},
+		{"#define F(x) x\n#define F(y) y\nint x;", "wwwEE", `"F" redefined`},
+		{"#define F(x) x\n#define F 1\nint x;", "wwwEE", `"F" redefined`},
+		{"#define F(x, y) x\n#define F(x, ...) x\nint x;", "wwwEE", `"F" redefined`},
+		{"#define F(x, ...) x\n#define F(x, a...) x\nint x;", "wwwEE", `"F" redefined`},
+		{"#define F(x) #x\n#define F(x) # x\nint x;", "wwwEE", `"F" redefined`},
+		{"#define A 1\n#define A 2\n#define A 3\nint x;", "wwwEE", `"A" redefined`},
+		// the same definition again: only the amount of white space differs
+		{"#define A 1 +  2\n#define A 1 + 2 /* c */\n#define A 1 /* c */ + 2\nint x;", ".....", ""},
+		{"#define F(x,y) x\n#define F( x, y ) x\n#define F(x, y)  x\nint x;", ".....", ""},
+		{"#define A\n#define A\n#define A /* nothing */\nint x;", ".....", ""},
+		{"#define A 1\n#undef A\n#define A 2\nint x;", ".....", ""},
+		// the macros that the preprocessor computes
+		{"#define __FILE__ \"x.c\"\nint x;", "wwwEE", `"__FILE__" redefined`},
+		{"#define __TIME__ \"now\"\nint x;", "wwwEE", `"__TIME__" redefined`},
+		{"#undef __FILE__\nint x;", "wwwww", `undefining "__FILE__"`},
+		{"#undef __DATE__\n#define __DATE__ \"today\"\nint x;", "wwwww", `undefining "__DATE__"`},
+		{"#define __FILE__ \"x.c\"\n#undef __FILE__\n#undef __FILE__\nint x;", "wwwEE", `"__FILE__" redefined`},
+		// the names that gcc guards: any definition counts, and #undef
+		{"#define __STDC__ 1\nint x;", "wwwEE", `"__STDC__" redefined`},
+		{"#define __LINE__ 5\nint x;", "wwwEE", `"__LINE__" redefined`},
+		{"#define __COUNTER__ 5\nint x;", "wwwEE", `"__COUNTER__" redefined`},
+		{"#define __has_include(x) 0\nint x;", "wwwEE", `"__has_include" redefined`},
+		{"#undef __LINE__\n#undef __LINE__\nint x;", "wwwww", `undefining "__LINE__"`},
+		{"#undef __STDC_VERSION__\nint x;", "ww.w.", `undefining "__STDC_VERSION__"`}, // C90 has none
+		{"#undef __has_include\nint x;", "wwwww", `undefining "__has_include"`},
+		// the target's macros are ordinary ones
+		{"#define __aarch64__ 1\n#undef __aarch64__\n#undef __linux__\nint x;", ".....", ""},
+		{"#define __aarch64__ 2\nint x;", "wwwEE", `"__aarch64__" redefined`},
+		// nothing in a group that is skipped
+		{"#define A 1\n#if 0\n#define A 2\n#undef __FILE__\n#endif\nint x;", ".....", ""},
+	})
+	// The last definition is the macro, and each line is reported once.
+	got, diags := ppFiles(t, map[string]string{
+		"a.c": "#define A 1\n#define A 2\nA\n#define F(x) x\n#define F(x) x x\nF(a)\n#define __FILE__ \"f\"\n__FILE__\n#undef __LINE__\n__LINE__\n" +
+			"#undef __LINE__\n#undef __FILE__\n#include \"b.h\"\nA\n",
+		"b.h": "#define A 3\n",
+	})
+	want := "a.c:2: warning: \"A\" redefined\na.c:5: warning: \"F\" redefined\na.c:7: warning: \"__FILE__\" redefined\n" +
+		"a.c:9: warning: undefining \"__LINE__\"\nb.h:1: warning: \"A\" redefined\n"
+	if got != `2 a a "f" __LINE__ 3` || diags != want {
+		t.Errorf("got %q and\n%swant\n%s", got, diags, want)
+	}
+}
+
 // systemHeaderText is a header with what the preprocessor reports in a
 // program's own files.
-const systemHeaderText = "#ifdef A junk\n#else junk\n#endif junk\n#undef A junk\n"
+const systemHeaderText = "#ifdef A junk\n#else junk\n#endif junk\n#undef A junk\n#define B 1\n#define B 2\n#define __FILE__ \"s\"\n#undef __LINE__\n"
 
 // TestSystemHeaderDirectives: none of it is reported in a system header, as
 // with gcc, whatever the options; in the same header found with -I it is.

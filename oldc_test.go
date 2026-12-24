@@ -28,6 +28,7 @@ var oldCPrograms = []string{
 	"old_init",
 	"endif_label",
 	"extra_tokens",
+	"redefine",
 }
 
 func TestOldCPrograms(t *testing.T) {
