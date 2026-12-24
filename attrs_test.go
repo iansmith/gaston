@@ -137,7 +137,7 @@ func TestAttrErrors(t *testing.T) {
 		"struct s { int x __attribute__((weak)); };",
 		"void f(int x __attribute__((aligned(8))));",
 		"void f(void) { int x __attribute__((weak)); }",
-		"void f(void) { static int x __attribute__((section(\"a\"))); }",
+		"void f(void) { register int x __attribute__((section(\"a\"))); }",
 		"void f(void) { typedef int t __attribute__((section(\"a\"))); }",
 		"int x __attribute__((aligned(3)));",
 		"int x __attribute__((aligned(-8)));",
@@ -980,6 +980,7 @@ func TestSectionConflict(t *testing.T) {
 		{`int g __attribute__((section("a"), section("b"))) = 1;`, "", conflict},
 		{`__attribute__((section("a"))) int g __attribute__((section("b"))) = 1;`, "", conflict},
 		{`void g(void) __attribute__((section("a"))); void g(void) __attribute__((section("a"), section("b")));`, "", conflict},
+		{`void f(void) { static int g __attribute__((section("a"), section("b"))); }`, "", conflict},
 		// through a copy
 		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((section("b"), copy(f)));`, "", conflict},
 		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((copy(f), section("b")));`, "", conflict},
@@ -1025,6 +1026,12 @@ func TestSectionConflict(t *testing.T) {
 			f.Close()
 		}
 	}
+}
+
+// TestStaticLocalSection: the attribute section on a static object of a block.
+// On an automatic one it is an error, as in gcc.
+func TestStaticLocalSection(t *testing.T) {
+	sameAsGcc(t, "testdata/static_local_section.c")
 }
 
 // TestEnumAligned: "aligned" after "enum" or after the list of the constants
