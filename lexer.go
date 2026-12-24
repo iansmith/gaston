@@ -45,6 +45,7 @@ type lexer struct {
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
 	closedEnum        bool              // the last '}' closed the list of an enum
+	attrOnEnum        bool              // the last __attribute__ stood where it is that of an enumerated type
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	symAttrs          map[string]*SymbolAttrs
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
@@ -162,7 +163,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		restoreLater(l, l.enums, tag)
 		l.enums[tag] = ct
 	}
-	return &structSpec{typ: ct, enum: constants}
+	return &structSpec{typ: ct, enum: constants, attrs: declAttrs{enumMode: head.attrs.enumMode}}
 }
 
 // setEnumKind gives the enum ct its integer type. If it was referred to before
