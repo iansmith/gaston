@@ -1109,7 +1109,7 @@ long double nanl(const char *tag);
 #define FP_FAST_FMAF 1
 #define MATH_ERRNO     1
 #define MATH_ERREXCEPT 2
-#define math_errhandling MATH_ERRNO
+#define math_errhandling (MATH_ERRNO | MATH_ERREXCEPT)
 #define fpclassify(x) __builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, x)
 #define isfinite(x)   __builtin_isfinite(x)
 #define isinf(x)      __builtin_isinf_sign(x)
@@ -1519,6 +1519,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __GNUC_PATCHLEVEL__     1
 #define __GNUC_STDC_INLINE__    1
 #define __GXX_ABI_VERSION       1002
+#define __VERSION__             "4.2.1 compatible gaston"
 
 /* ── standard C ─────────────────────────────────────────────────────── */
 #define __STDC__                1
@@ -1532,10 +1533,18 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __AARCH64EL__           1
 #define __ARM_64BIT_STATE       1
 #define __ARM_ARCH              8
+#define __ARM_ARCH_8A           1
 #define __ARM_ARCH_ISA_A64      1
-#define __ARM_ARCH_PROFILE      'A'
+#define __ARM_ARCH_PROFILE      65
 #define __ARM_PCS_AAPCS64       1
 #define __ARM_SIZEOF_WCHAR_T    4
+#define __ARM_SIZEOF_MINIMAL_ENUM 4
+/* The largest alignments that are kept, as powers of two. */
+#define __ARM_ALIGN_MAX_PWR     28
+#define __ARM_ALIGN_MAX_STACK_PWR 16
+/* Hardware single (4) and double (8). GCC also says half (2): gaston has no
+   __fp16. */
+#define __ARM_FP                12
 #define __linux__               1
 #define __linux                 1
 #define linux                   1
@@ -1572,11 +1581,11 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 
 /* ── integer type names ──────────────────────────────────────────────── */
 #define __INT8_TYPE__           signed char
-#define __INT16_TYPE__          short
+#define __INT16_TYPE__          short int
 #define __INT32_TYPE__          int
 #define __INT64_TYPE__          long int
 #define __UINT8_TYPE__          unsigned char
-#define __UINT16_TYPE__         unsigned short
+#define __UINT16_TYPE__         short unsigned int
 #define __UINT32_TYPE__         unsigned int
 #define __UINT64_TYPE__         long unsigned int
 #define __INT_FAST8_TYPE__      signed char
@@ -1584,7 +1593,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __INT_FAST32_TYPE__     long int
 #define __INT_FAST64_TYPE__     long int
 #define __INT_LEAST8_TYPE__     signed char
-#define __INT_LEAST16_TYPE__    short
+#define __INT_LEAST16_TYPE__    short int
 #define __INT_LEAST32_TYPE__    int
 #define __INT_LEAST64_TYPE__    long int
 #define __UINT_FAST8_TYPE__     unsigned char
@@ -1592,7 +1601,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __UINT_FAST32_TYPE__    long unsigned int
 #define __UINT_FAST64_TYPE__    long unsigned int
 #define __UINT_LEAST8_TYPE__    unsigned char
-#define __UINT_LEAST16_TYPE__   unsigned short
+#define __UINT_LEAST16_TYPE__   short unsigned int
 #define __UINT_LEAST32_TYPE__   unsigned int
 #define __UINT_LEAST64_TYPE__   long unsigned int
 #define __INTMAX_TYPE__         long int
@@ -1604,54 +1613,56 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __WCHAR_TYPE__          unsigned int
 #define __WINT_TYPE__           unsigned int
 #define __SIG_ATOMIC_TYPE__     int
-#define __CHAR16_TYPE__         unsigned short
+#define __CHAR16_TYPE__         short unsigned int
 #define __CHAR32_TYPE__         unsigned int
 
 /* ── integer limits ──────────────────────────────────────────────────── */
-#define __SCHAR_MAX__           127
-#define __SHRT_MAX__            32767
-#define __INT_MAX__             2147483647
-#define __LONG_MAX__            9223372036854775807L
-#define __LONG_LONG_MAX__       9223372036854775807LL
-#define __WCHAR_MAX__           4294967295U
-#define __WINT_MAX__            4294967295U
+#define __SCHAR_MAX__           0x7f
+#define __SHRT_MAX__            0x7fff
+#define __INT_MAX__             0x7fffffff
+#define __LONG_MAX__            0x7fffffffffffffffL
+#define __LONG_LONG_MAX__       0x7fffffffffffffffLL
+#define __WCHAR_MAX__           0xffffffffU
+#define __WINT_MAX__            0xffffffffU
 #define __WINT_MIN__            0U
 #define __WCHAR_MIN__           0U
 #define __SIG_ATOMIC_MIN__      (-__SIG_ATOMIC_MAX__ - 1)
-#define __SIZE_MAX__            18446744073709551615UL
-#define __PTRDIFF_MAX__         9223372036854775807L
-#define __INTMAX_MAX__          9223372036854775807L
-#define __UINTMAX_MAX__         18446744073709551615UL
-#define __INTPTR_MAX__          9223372036854775807L
-#define __UINTPTR_MAX__         18446744073709551615UL
-#define __INT8_MAX__            127
-#define __INT16_MAX__           32767
-#define __INT32_MAX__           2147483647
-#define __INT64_MAX__           9223372036854775807L
-#define __UINT8_MAX__           255
-#define __UINT16_MAX__          65535
-#define __UINT32_MAX__          4294967295U
-#define __UINT64_MAX__          18446744073709551615UL
-#define __INT_FAST8_MAX__       127
-#define __INT_FAST16_MAX__      9223372036854775807L
-#define __INT_FAST32_MAX__      9223372036854775807L
-#define __INT_FAST64_MAX__      9223372036854775807L
-#define __INT_LEAST8_MAX__      127
-#define __INT_LEAST16_MAX__     32767
-#define __INT_LEAST32_MAX__     2147483647
-#define __INT_LEAST64_MAX__     9223372036854775807L
-#define __UINT_FAST8_MAX__      255
-#define __UINT_FAST16_MAX__     18446744073709551615UL
-#define __UINT_FAST32_MAX__     18446744073709551615UL
-#define __UINT_FAST64_MAX__     18446744073709551615UL
-#define __UINT_LEAST8_MAX__     255
-#define __UINT_LEAST16_MAX__    65535
-#define __UINT_LEAST32_MAX__    4294967295U
-#define __UINT_LEAST64_MAX__    18446744073709551615UL
-#define __SIG_ATOMIC_MAX__      2147483647
+#define __SIZE_MAX__            0xffffffffffffffffUL
+#define __PTRDIFF_MAX__         0x7fffffffffffffffL
+#define __INTMAX_MAX__          0x7fffffffffffffffL
+#define __UINTMAX_MAX__         0xffffffffffffffffUL
+#define __INTPTR_MAX__          0x7fffffffffffffffL
+#define __UINTPTR_MAX__         0xffffffffffffffffUL
+#define __INT8_MAX__            0x7f
+#define __INT16_MAX__           0x7fff
+#define __INT32_MAX__           0x7fffffff
+#define __INT64_MAX__           0x7fffffffffffffffL
+#define __UINT8_MAX__           0xff
+#define __UINT16_MAX__          0xffff
+#define __UINT32_MAX__          0xffffffffU
+#define __UINT64_MAX__          0xffffffffffffffffUL
+#define __INT_FAST8_MAX__       0x7f
+#define __INT_FAST16_MAX__      0x7fffffffffffffffL
+#define __INT_FAST32_MAX__      0x7fffffffffffffffL
+#define __INT_FAST64_MAX__      0x7fffffffffffffffL
+#define __INT_LEAST8_MAX__      0x7f
+#define __INT_LEAST16_MAX__     0x7fff
+#define __INT_LEAST32_MAX__     0x7fffffff
+#define __INT_LEAST64_MAX__     0x7fffffffffffffffL
+#define __UINT_FAST8_MAX__      0xff
+#define __UINT_FAST16_MAX__     0xffffffffffffffffUL
+#define __UINT_FAST32_MAX__     0xffffffffffffffffUL
+#define __UINT_FAST64_MAX__     0xffffffffffffffffUL
+#define __UINT_LEAST8_MAX__     0xff
+#define __UINT_LEAST16_MAX__    0xffff
+#define __UINT_LEAST32_MAX__    0xffffffffU
+#define __UINT_LEAST64_MAX__    0xffffffffffffffffUL
+#define __SIG_ATOMIC_MAX__      0x7fffffff
 #define __INT_WIDTH__           32
 #define __LONG_WIDTH__          64
 #define __LLONG_WIDTH__         64
+#define __LONG_LONG_WIDTH__     64
+#define __SCHAR_WIDTH__         8
 #define __SHRT_WIDTH__          16
 #define __BOOL_WIDTH__          1
 #define __WCHAR_WIDTH__         32
@@ -1789,14 +1800,16 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __FLT_MAX_EXP__         128
 #define __FLT_MIN_10_EXP__      (-37)
 #define __FLT_MAX_10_EXP__      38
-#define __FLT_MAX__             3.40282347e+38F
-#define __FLT_MIN__             1.17549435e-38F
-#define __FLT_EPSILON__         1.19209290e-7F
-#define __FLT_DENORM_MIN__      1.40129846e-45F
+#define __FLT_MAX__             3.40282346638528859811704183484516925e+38F
+#define __FLT_MIN__             1.17549435082228750796873653722224568e-38F
+#define __FLT_EPSILON__         1.19209289550781250000000000000000000e-7F
+#define __FLT_DENORM_MIN__      1.40129846432481707092372958328991613e-45F
 #define __FLT_HAS_DENORM__      1
 #define __FLT_HAS_INFINITY__    1
 #define __FLT_HAS_QUIET_NAN__   1
 #define __FLT_DECIMAL_DIG__     9
+#define __FLT_NORM_MAX__        3.40282346638528859811704183484516925e+38F
+#define __FLT_IS_IEC_60559__    1
 #define __DBL_MANT_DIG__        53
 #define __DBL_DIG__             15
 #define __DBL_MIN_EXP__         (-1021)
@@ -1811,6 +1824,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __DBL_HAS_INFINITY__    1
 #define __DBL_HAS_QUIET_NAN__   1
 #define __DBL_DECIMAL_DIG__     17
+#define __DBL_NORM_MAX__        1.7976931348623157e+308
+#define __DBL_IS_IEC_60559__    1
 /* long double is 128-bit quad (AArch64 binary128); arithmetic uses low 64 bits as double */
 #define __LDBL_MANT_DIG__       113
 #define __LDBL_DIG__            33
@@ -1826,16 +1841,24 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __LDBL_HAS_INFINITY__   1
 #define __LDBL_HAS_QUIET_NAN__  1
 #define __LDBL_DECIMAL_DIG__    36
+#define __LDBL_NORM_MAX__       1.18973149535723176508575932662800702e+4932L
 #define __DECIMAL_DIG__         17
 #define __FP_FAST_FMA           1
 #define __FP_FAST_FMAF          1
 #define __FINITE_MATH_ONLY__    0
+/* float and double arithmetic is IEC 60559's, in their own precision. */
+#define __FLT_EVAL_METHOD__     0
+#define __FLT_EVAL_METHOD_C99__ 0
+#define __FLT_EVAL_METHOD_TS_18661_3__ 0
+#define __GCC_IEC_559           2
+#define __GCC_IEC_559_COMPLEX   2
 
 /* ── endianness ──────────────────────────────────────────────────────── */
 #define __ORDER_LITTLE_ENDIAN__ 1234
 #define __ORDER_BIG_ENDIAN__    4321
 #define __ORDER_PDP_ENDIAN__    3412
 #define __BYTE_ORDER__          __ORDER_LITTLE_ENDIAN__
+#define __FLOAT_WORD_ORDER__    __ORDER_LITTLE_ENDIAN__
 #define __LITTLE_ENDIAN__       1
 
 /* ── GCC atomic lock-free guarantees ────────────────────────────────── */
@@ -1863,6 +1886,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __ATOMIC_SEQ_CST        5
 
 #define __USER_LABEL_PREFIX__
+#define __REGISTER_PREFIX__
 
 /* ── Neutralise GCC-specific declaration attributes / extensions ─────── */
 /* __attribute__((...)) is parsed directly by the lexer; only the         */
@@ -1912,6 +1936,10 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.process(longDoubleMacros(builtinSrc), "<builtin>")
+	if useLongDouble64 {
+		// Not of binary128, whose arithmetic is double's.
+		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", "<builtin>")
+	}
 	pp.process(cStd.macros(), "<builtin>")
 
 	// Apply the -D and -U options of the command line, in their order.

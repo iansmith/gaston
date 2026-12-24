@@ -97,6 +97,8 @@ func (o *options) useSysroot() (muslAdditions, error) {
 	wantCRT := linking && !o.noStdLib && !o.noStartFiles && !given(crtNames)
 	wantLibc := linking && !o.noStdLib && !o.noDefaultLibs && !given(libcNames)
 
+	// musl's long double on gaston, with or without a sysroot.
+	useLongDouble64 = true
 	dir, looked := findSysroot(o.sysroot)
 	if dir == "" {
 		// A command for a program or object that stands on its own, with
@@ -109,7 +111,6 @@ func (o *options) useSysroot() (muslAdditions, error) {
 		}
 		return add, nil
 	}
-	useLongDouble64 = true
 	lib := filepath.Join(dir, muslsrc.SysrootLib)
 	add.libPath = lib
 	if wantIncludes {
