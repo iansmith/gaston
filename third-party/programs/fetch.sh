@@ -95,3 +95,6 @@ fetch yaml-0.2.5 yaml-0.2.5.tar.gz \
 fetch bc-1.07.1 bc-1.07.1.tar.gz \
 	62adfca89b0a1c0164c2cdca59ca210c1d44c3ffc46daf9931cf4942664cb02a \
 	https://ftp.gnu.org/gnu/bc/bc-1.07.1.tar.gz
+fetch lz4-1.10.0 lz4-1.10.0.tar.gz \
+	537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b \
+	https://github.com/lz4/lz4/releases/download/v1.10.0/lz4-1.10.0.tar.gz

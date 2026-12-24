@@ -122,6 +122,10 @@ const (
 // A program that does not build as it is has a second entry that avoids the
 // construct, so that the rest of it is still checked.
 func programs() []program {
+	return append(programs12(), programs3()...)
+}
+
+func programs12() []program {
 	return []program{
 		lua(), lua().with("lua-switch", "-DLUA_USE_JUMPTABLE=0"),
 		sqlite(), sqlite().with("sqlite-no-barrier", "-DSQLITE_MEMORY_BARRIER=0"),

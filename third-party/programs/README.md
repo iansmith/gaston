@@ -46,6 +46,7 @@ inputs are in `workloads/`. The sources are never edited.
 | BearSSL 0.6 | the self-tests of `test_crypto.c` |
 | libyaml 0.2.5 | the package's test programs on `doc.yaml` |
 | GNU bc 1.07.1 | `bc -l` on `script.bc` |
+| lz4 1.10.0 | the command line tool: levels, block modes, four threads, the legacy format; `frametest` and `fuzzer` with a fixed seed |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:
