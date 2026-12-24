@@ -240,6 +240,7 @@ ordinary C each one stops:
 | 20 | `TestArchiveUnderAnyName` | fixed on this branch (it was: an archive whose name ends in `.o` is read as an object, "open archival/built-in.o: EOF"; Kbuild's `built-in.o` of a directory without objects is an archive with no members) | busybox-ld, at its link |
 | 21 | `TestLinkVerbose` | fixed on this branch (it was: "the linker does not implement '--verbose'") | busybox-ld: the last link of `scripts/trylink` has `-Wl,--verbose` |
 | 22 | `TestExecutableSections` | fixed on this branch (it was: an executable has no section headers, and GNU strip answers "the input file has no sections") | busybox-ld, and any build that strips what it installs |
+| 23 | `weak-call.sh` | fixed on this branch (it was: a call of a weak function in the file that defines it is bound to that definition with no relocation, so a strong definition in another file is not the one called; through a pointer it was) | none: found while testing `-r` against GNU ld (musl's `weak_alias` is an alias, and those calls were relocated) |
 
 ### Known differences that stop no program
 
