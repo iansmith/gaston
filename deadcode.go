@@ -381,6 +381,15 @@ func ends(n *Node, start bool) bool {
 	case KindFor:
 		// Children: [init, cond, post, body]
 		return loopEnds(n.Children[1], n.Children[3], start)
+	case KindSwitch:
+		// Children: [expr, body]. The statement is left by break, by a
+		// dispatch that selects nothing, and at the end of the body, which
+		// only labels lead into.
+		body, selects := n.Children[1], false
+		for _, c := range switchCases(body) {
+			selects = selects || c.Val == -1
+		}
+		return hasJump(body, KindBreak) || start && !selects || ends(body, false)
 	case KindDoWhile:
 		// Children: [body, cond]. The loop is left by break, or after the
 		// condition, which the end of the body and continue lead to.
@@ -517,19 +526,25 @@ func (g *irGen) genDead(n *Node, noCases bool) {
 // genLoopBody compiles the test of the condition of a while or for statement,
 // which leaves the loop for end, and the body. Where the condition is known
 // to be false and the loop is compiled for a label in the body, there is no
-// test, and the body is compiled from the label on.
-func (g *irGen) genLoopBody(cond, body *Node, end string) {
+// test, and the body is compiled from the label on. It reports whether
+// something reaches what follows the body in the loop: its end does, or a
+// continue statement.
+func (g *irGen) genLoopBody(cond, body *Node, end string) (back bool) {
+	start := false // something reaches the start of the body
 	switch {
 	case cond == nil:
+		start = true
 		g.genStmt(body)
 	case cond.Cond.value() == condFalse:
 		g.genDecided(cond)
 		g.emitJump(end)
 		g.genDead(body, false)
 	default:
+		start = true
 		g.emit(Quad{Op: IRJumpF, Src1: g.genCond(cond), Extra: end})
 		g.genStmt(body)
 	}
+	return ends(body, start) || hasJump(body, KindContinue)
 }
 
 // knownDispatch returns the label that the switch n goes to, if that is known

@@ -49,3 +49,13 @@ func TestUnreachedStatements(t *testing.T) {
 func TestUnreachedEntry(t *testing.T) {
 	checkGccProgram(t, "testdata/unreached_entry.want", "testdata/unreached_entry.c")
 }
+
+// TestUnreachedLoopParts: the third expression of a for statement and the
+// condition of a do statement are compiled only if the body ends or continues,
+// a switch statement whose every label leads to a return does not end, and the
+// condition of a loop that nothing reaches is not compiled although its
+// operands would have to be evaluated. The file calls a function that does not
+// exist in each such place, and gcc links it too.
+func TestUnreachedLoopParts(t *testing.T) {
+	checkGccProgram(t, "testdata/unreached_loop.want", "testdata/unreached_loop.c")
+}
