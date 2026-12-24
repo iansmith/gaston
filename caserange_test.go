@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +23,9 @@ func TestCaseRanges(t *testing.T) {
 		below   = "warning: case label value is less than minimum value for type"
 		notInt  = "case label is not an integer constant expression"
 	)
+	changes := func(how, to string, from, value int) string {
+		return fmt.Sprintf("warning: %s conversion from 'long long int' to '%s' changes value from '%d' to '%d'", how, to, from, value)
+	}
 	for _, tt := range []struct {
 		ctl, body string
 		err       string
@@ -41,7 +45,7 @@ func TestCaseRanges(t *testing.T) {
 
 		// both bounds in the type of the controlling expression
 		{"int", "case 0xfffffff0u ... 0xffffffffu: return 1;", "", nil},
-		{"int", "case -5 ... 0x100000000LL: return 1;", "", nil},
+		{"int", "case -5 ... 0x100000000LL: return 1;", "", []string{changes("overflow in", "int", 4294967296, 0)}},
 		{"unsigned", "case 0 ... -1: return 1;", "", nil},
 		{"unsigned long long", "case 0 ... 0xffffffffffffffffULL: return 1;", "", nil},
 		{"long long", "case -0x7fffffffffffffffLL - 1 ... 0x7fffffffffffffffLL: return 1;", "", nil},
@@ -58,7 +62,8 @@ func TestCaseRanges(t *testing.T) {
 		{"unsigned", "case -1 ... 1: return 1;", "", []string{empty}},
 		{"unsigned", "case 5u ... 3u: return 1; default: return 0;", "", []string{empty}},
 		{"long", "case 1 ... 3: return 1; case 0x7fffffffffffffffL ... 0x8000000000000000UL: return 2;", "", []string{empty}},
-		{"enum { A, B, C }", "case -1 ... 1: return 1; case 0x100000000LL ... 0x100000005LL: return 2;", "", []string{empty}},
+		{"enum { A, B, C }", "case -1 ... 1: return 1; case 0x100000000LL ... 0x100000005LL: return 2;", "",
+			[]string{empty, changes("unsigned", "unsigned int", 4294967296, 0), changes("unsigned", "unsigned int", 4294967301, 5)}},
 		// it takes part in gcc's test for duplicates with the bounds it has
 		{"int", "case 5 ... 1: return 1; case 1: return 2;", "", []string{empty}},
 		{"int", "case 5 ... 1: return 1; case 6 ... 8: return 2;", "", []string{empty}},
@@ -73,7 +78,8 @@ func TestCaseRanges(t *testing.T) {
 		{"int", "case 2: return 1; case 2 ... 2: return 2;", "duplicate case value 2", nil},
 		{"int", "case 2 ... 2: return 1; case 2: return 2;", "duplicate case value 2", nil},
 		{"int", "case 1 ... 5: return 1; case 3 ... 3: return 2;", "duplicate case value 3", nil},
-		{"int", "case 0x100000001LL ... 0x100000003LL: return 1; case 2: return 2;", "duplicate case value 2", nil},
+		{"int", "case 0x100000001LL ... 0x100000003LL: return 1; case 2: return 2;", "duplicate case value 2",
+			[]string{changes("overflow in", "int", 4294967297, 1), changes("overflow in", "int", 4294967299, 3)}},
 		{"int", "case 1 ... 3: return 1; case 2 ... 5: return 2;", overlap, nil},
 		{"int", "case 3: return 2; case 1 ... 3: return 1;", overlap, nil},
 		{"int", "case 4: return 1; case 1 ... 5: return 2;", overlap, nil},

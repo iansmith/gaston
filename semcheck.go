@@ -784,7 +784,8 @@ func switchCases(body *Node) []*Node {
 }
 
 // checkCases folds the case values of a type-checked switch, converted to the
-// promoted type of its controlling expression, and rejects values that are not
+// promoted type of its controlling expression (as if by assignment, says
+// GCC's warning), and rejects values that are not
 // constant and labels that occur twice or overlap (caserange.go).
 func checkCases(sw *Node, st *symTable, errs *[]string) {
 	ctlType := promoted(sw.Children[0])
@@ -803,6 +804,10 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 			st.report(errs, ifPedantic, "case label is not an integer constant expression: a shift by the width of the type or more")
 			st.leave(outer, errs)
 		}
+		outer := st.enter(c.Pos, errs)
+		from.Pos = c.Pos // GCC tells the place of the label
+		st.warnConversion(&CType{Kind: ctlType.kind, Alt: ctlType.alt}, ctlType.bits, from)
+		st.leave(outer, errs)
 		if is128(ctlType.kind) {
 			// The constant in 64 bits where it has room there, for irgen to
 			// widen; the expression itself where it has not.
