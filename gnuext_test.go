@@ -114,6 +114,15 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"static __int128 v = ((__int128)1 << 64 | 2) * -3, w = ~(unsigned __int128)0 / 3 > 5 ? -(__int128)1 : 0;", ""},
 		{"_Static_assert((unsigned __int128)-1 > 0 && -(__int128)1 < 0 && (__int128)-1 >> 100 == -1 && (unsigned __int128)-1 >> 127 == 1, \"\");", ""},
 
+		// a switch on a 128-bit value
+		{"__int128 w = iv; switch (w) { case 1: case (__int128)1: ; }", "duplicate case value 1"},
+		{"__int128 w = iv; switch (w) { case (__int128)1 << 64: case ((__int128)1 << 65) / 2: ; }", "duplicate case value 18446744073709551616"},
+		{"__int128 w = iv; switch (w) { case 0xffffffffffffffffUL: case -1L: case -1: ; }", "duplicate case value -1"},
+		{"unsigned __int128 w = iv; switch (w) { case -1: case ~(unsigned __int128)0: ; }", "duplicate case value 340282366920938463463374607431768211455"},
+		{"__int128 w = iv; switch (w) { case iv: ; }", "case label is not an integer constant expression"},
+		{"switch (iv) { case (__int128)1 << 32: case ((__int128)1 << 64) + ((__int128)1 << 32): ; }", "duplicate case value 0"},
+		{"unsigned __int128 w = iv; switch (w) { case -1: case 0xffffffffffffffffUL: case (__int128)1 << 64: case 1: ; }", ""},
+
 		// [first ... last] = value
 		{"int a[4] = { [2 ... 1] = 1 };", "empty index range in initializer"},
 		{"int a[] = { [3 ... 1] = 1 };", "empty index range in initializer"},

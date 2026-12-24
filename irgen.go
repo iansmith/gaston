@@ -569,7 +569,8 @@ func (g *irGen) genSwitch(n *Node) {
 	endLabel := g.newLabel()
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, isSwitch: true, vlas: len(g.vlas)})
 
-	// The case constants already have this type (checkCases).
+	// The case constants already have this type (checkCases), or convert to
+	// it where it has 128 bits.
 	ctlType := promotedType(n.Children[0])
 	val := g.genExprAs(n.Children[0], ctlType) // canonical also for a wide bit-field
 
@@ -582,7 +583,7 @@ func (g *irGen) genSwitch(n *Node) {
 			defaultLabel = label
 			continue
 		}
-		cmp := g.genArith("==", ctlType, val, g.genExpr(c.Children[0]))
+		cmp := g.genArith("==", ctlType, val, g.genExprAs(c.Children[0], ctlType))
 		g.emit(Quad{Op: IRJumpT, Src1: cmp, Extra: label})
 	}
 	g.emitJump(defaultLabel)

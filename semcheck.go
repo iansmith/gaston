@@ -661,6 +661,7 @@ func switchCases(body *Node) []*Node {
 func checkCases(sw *Node, st *symTable, errs *[]string) {
 	ctlType := promoted(sw.Children[0])
 	seen := make(map[int]bool)
+	seen128 := make(map[[2]int64]bool)
 	hasDefault := false
 	for _, c := range switchCases(sw.Children[1]) {
 		if c.Val == -1 {
@@ -673,6 +674,24 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 		v, ok := st.evalConst(c.Children[0])
 		if !ok || v.isFP || v.cplx || v.isAddr() {
 			st.errorAt(c, errs, "case label is not an integer constant expression")
+			continue
+		}
+		if is128(ctlType.kind) {
+			// The constant in 64 bits where it has room there, for irgen to
+			// widen; the expression itself where it has not.
+			from := c.Children[0].Type
+			v, _ = v.convert(from, ctlType.kind)
+			if key := [2]int64{v.ival, v.hi}; seen128[key] {
+				st.errorAt(c, errs, "duplicate case value %s", intValue(v, ctlType.kind))
+			} else {
+				seen128[key] = true
+			}
+			switch {
+			case v.hi == v.ival>>63:
+				c.Children[0] = &Node{Kind: KindNum, Type: TypeLong, Val: int(v.ival)}
+			case v.hi == 0:
+				c.Children[0] = &Node{Kind: KindNum, Type: TypeUnsignedLong, Val: int(v.ival)}
+			}
 			continue
 		}
 		val := int(ctlType.constant(v.ival))
