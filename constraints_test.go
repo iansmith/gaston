@@ -1360,6 +1360,37 @@ func TestStaticVLATypeof(t *testing.T) {
 	})
 }
 
+// TestTypedefOrdinaryName: a typedef name is an ordinary identifier, so a
+// scope that declares it has no object, function or enumerator of that name
+// and the other way round (C11 6.7p3): gcc "'XT' redeclared as different kind
+// of symbol". Another scope may declare the name as it likes, and tags,
+// members and labels have name spaces of their own.
+func TestTypedefOrdinaryName(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "typedef int XT; void xf(void) { XT XT = 1; (void)XT; } void xg(XT XT) { (void)XT; } struct xs { XT XT; };", true},
+		{ok, "typedef struct XT XT; struct XT { int xa; }; XT xv; int XU; struct XU { int xa; };", true},
+		{ok, "int XT; int xf(void) { typedef int XT; XT xv = 1; return xv; } typedef int XU; void xg(void) { int XU; { typedef long XU; XU xx = 1; (void)xx; } XU = 1; }", true},
+		{ok, "typedef int XT, XU; void xf(void) { for (int XT = 0; XT < 1; XT++) ; { extern int XT; XT = 1; } { int XU(void); XU(); } }", true},
+		{ok, "typedef int XT; typedef int XT; void xf(void) { typedef XT XT; XT xv = 1; (void)xv; }", true},
+		{always, "int XT; typedef int XT;", true},
+		{always, "typedef int XT; int XT;", true},
+		{always, "extern int XT; typedef int XT;", true},
+		{always, "int XT(void); typedef int XT;", true},
+		{always, "typedef int XT; int XT(void);", true},
+		{always, "void XT(void) { } typedef int XT;", true},
+		{always, "enum { XT }; typedef int XT;", true},
+		{always, "void xf(void) { int XT; typedef int XT; }", true},
+		{always, "void xf(void) { typedef int XT; int XT; }", true},
+		{always, "void xf(void) { static int XT; typedef int XT; }", true},
+		{always, "void xf(void) { extern int XT; typedef int XT; }", true},
+		{always, "void xf(void) { typedef int XT; extern int XT; }", true},
+		{always, "void xf(void) { int XT(void); typedef int XT; }", true},
+		{always, "void xf(void) { typedef int XT; int XT(void); }", true},
+		{always, "void xf(void) { enum { XT }; typedef int XT; }", true},
+		{always, "void xf(int XT) { typedef int XT; }", true},
+	})
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
