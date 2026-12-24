@@ -3713,21 +3713,24 @@ func (e *ifEval) number(text string) ifValue {
 		base = 8
 	}
 	var v ifValue
-	i := 0
+	i, fits := 0, true
 	for ; i < len(digits) && (isDigit(digits[i]) || base == 16 && isHexDigit(digits[i])); i++ {
 		d := uint64(hexDigitValue(digits[i]))
 		if d >= base && !strings.ContainsAny(digits, ".eE") {
 			e.fail("invalid digit \"%d\" in constant %s", d, text)
 			return v
 		}
-		v.bits = v.bits*base + d // GCC only warns about a constant beyond 64 bits
+		fits = fits && holdsDigit(v.bits, base, d) // GCC only warns about a constant beyond 64 bits
+		v.bits = v.bits*base + d
 	}
 	suffix := digits[i:]
 	switch strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(suffix, "LL", "l"), "ll", "l"), "L", "l") {
 	case "", "l":
-		v.unsigned = int64(v.bits) < 0
+		v.unsigned = fits && int64(v.bits) < 0
+		e.largeConstant(v.bits, fits, base == 10, false)
 	case "u", "U", "ul", "Ul", "lu", "lU":
 		v.unsigned = true
+		e.largeConstant(v.bits, fits, base == 10, true)
 	default:
 		if base != 2 && strings.IndexByte(".eEpP", suffix[0]) >= 0 {
 			e.fail("floating constant %s in preprocessor expression", text)

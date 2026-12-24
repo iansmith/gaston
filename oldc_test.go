@@ -46,6 +46,7 @@ var oldCPrograms = []string{
 	"gnu_inline_override",
 	"implicit_void",
 	"struct_no_semicolon",
+	"big_constant",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by

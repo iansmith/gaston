@@ -377,9 +377,8 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	if tok := l.wrongNumber(lval, start, end, "integer"); tok != 0 {
 		return tok
 	}
-	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
-	if err != nil {
-		l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:end]))
+	v, ok := l.intValue(l.src[start:end])
+	if !ok {
 		return 0
 	}
 	decimal := l.src[start] != '0'
@@ -392,6 +391,9 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 		lval.kind = TypeLong
 	default:
 		lval.kind = TypeUnsignedLong
+		if decimal && !unsigned {
+			l.unsignedConstant()
+		}
 	}
 	lval.ival = int(v)
 	lval.flag = longLong && (lval.kind == TypeLong || lval.kind == TypeUnsignedLong)
