@@ -16,7 +16,8 @@ import (
 
 // The results that -refresh may copy are listed in this file: those of stages
 // that ran to their end, each with the commit and the contents it had then, so
-// that nothing older or half written becomes a baseline.
+// that nothing half written, and nothing of a commit whose difference could
+// change it, becomes a baseline.
 const manifestPath = "build/checkall/results.json"
 
 type entry struct{ From, To, Commit, Hash string }
@@ -106,16 +107,33 @@ func refreshBaselines(w io.Writer, root, commit string) error {
 		return errors.New("there are no results to take: run the checks first")
 	}
 	for _, e := range m {
+		var changed []string
+		if e.Commit != commit {
+			changed, err = changedInputs(root, e.Commit, commit, e.To)
+			switch {
+			case err != nil:
+				fmt.Fprintf(w, "%s: left alone, its results are of commit %.10s: %v\n", e.To, e.Commit, err)
+				continue
+			case len(changed) > 0:
+				more := ""
+				if len(changed) > 1 {
+					more = fmt.Sprintf(" and %d more", len(changed)-1)
+				}
+				fmt.Fprintf(w, "%s: left alone, %s%s changed between %.10s, the commit of its results, and %.10s\n",
+					e.To, changed[0], more, e.Commit, commit)
+				continue
+			}
+		}
 		data, err := os.ReadFile(filepath.Join(root, e.From))
 		switch {
-		case e.Commit != commit:
-			fmt.Fprintf(w, "%s: left alone, its results are of commit %.10s\n", e.To, e.Commit)
-			continue
 		case errors.Is(err, fs.ErrNotExist) || err == nil && hash(data) != e.Hash:
 			fmt.Fprintf(w, "%s: left alone, %s has changed since its run\n", e.To, e.From)
 			continue
 		case err != nil:
 			return err
+		}
+		if e.Commit != commit {
+			fmt.Fprintf(w, "%s: results of commit %.10s taken at %.10s, nothing they depend on differs\n", e.To, e.Commit, commit)
 		}
 		to := filepath.Join(root, e.To)
 		old, err := os.ReadFile(to)
