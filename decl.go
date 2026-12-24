@@ -641,6 +641,9 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		n.AutoType = isAuto
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
+			if ds.IsExtern {
+				l.externInit(n)
+			}
 		}
 		switch {
 		case ds.IsExtern && len(sizes) > 0 || ds.IsStatic && ct.SizeVar != "":

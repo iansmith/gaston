@@ -129,7 +129,9 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 		isConst: c.IsConst, constVal: c.Val, decl: n}
 	if was != nil && l.atFileScope() {
 		e.align = was.declaredAlign() // of an earlier declaration of the object
+		e.isStatic = was.isStatic     // and its linkage (externInit)
 	}
+	e.isStatic = e.isStatic || n.IsStatic
 	l.note(c.Name, e)
 }
 
