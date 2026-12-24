@@ -742,11 +742,27 @@ func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 		return n
 	}
 	params := d.derivs[0].params
-	if len(params) == 1 && params[0].Type == TypeVoid {
+	if len(params) == 1 && params[0].Type == TypeVoid && typeOf(params[0]).Enum == "" {
 		params = nil // "(void)"
 	}
 	n.Children = append([]*Node(nil), params...)
 	return n
+}
+
+// incompleteParam returns why the parameter p of a function definition cannot
+// have its type, or "". An enum that the parameter list defines after p
+// referred to it is complete here, and p gets that type.
+func (l *lexer) incompleteParam(p *Node) string {
+	switch {
+	case p.Type == TypeStruct:
+		return l.incomplete(structCType(p.StructTag))
+	case p.Type == TypeVoid && p.CT != nil && p.CT.Enum != "":
+		if why := l.incomplete(p.CT); why != "" {
+			return why
+		}
+		setDeclType(p, p.CT)
+	}
+	return ""
 }
 
 // funcHead is a function definition up to its body.
@@ -766,17 +782,15 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		ct = funcTypeCType(leafCType(TypeInt), nil)
 		d.derivs = []derivation{l.funcDeriv(nil)}
 	}
-	if ret := ct.Fn.Ret; ret.Kind != TypeVoid {
+	if ret := ct.Fn.Ret; ret.Kind != TypeVoid || ret.Enum != "" {
 		if why := l.incomplete(ret); why != "" {
 			l.Error(fmt.Sprintf("function '%s' returns an incomplete type: %s", d.Name, why))
 		}
 	}
 	n := l.funcNode(ds, d, ct)
 	for _, p := range n.Children {
-		if p.Type == TypeStruct {
-			if why := l.incomplete(structCType(p.StructTag)); why != "" {
-				l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why))
-			}
+		if why := l.incompleteParam(p); why != "" {
+			l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why))
 		}
 	}
 	l.noteLinkage(ds, d.Name)

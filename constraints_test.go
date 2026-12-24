@@ -1167,6 +1167,33 @@ func TestIncompleteParameter(t *testing.T) {
 	})
 }
 
+// TestIncompleteEnumDefinition: a function definition cannot have a parameter
+// or a result of an enum type that is not defined: gcc "parameter 1 ('xa')
+// has incomplete type", "return type is an incomplete type". The definition
+// of the enum in the body comes too late; one later in the parameter list
+// does not.
+func TestIncompleteEnumDefinition(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "enum xie; void xg(enum xie); enum xie *xk(enum xie *xa, enum xie (*xb)(enum xie)) { (void)xb; return xa; }", true},
+		{ifPedantic, "enum xie; void xg(enum xie xa); enum xie { XA }; void xg(enum xie xa) { (void)xa; } void xh(void) { xg(XA); }", true},
+		{ifPedantic, "enum xie; void xg(void) { void xk(enum xie xa); }", true},
+		{always, "enum xie; void xg(enum xie xa) { }", true},
+		{always, "void xg(enum xie xa) { }", true},
+		{always, "enum xie; void xg(enum xie) { }", true},
+		{always, "enum xie; void xg(int xb, const enum xie xa) { }", true},
+		{always, "enum xie; void xg(enum xie xa) { enum xie { XA }; }", true},
+		{always, "enum xie; void xg(xa) enum xie xa; { }", true},
+		{always, "enum xie; enum xie xg(void) { }", true},
+		{always, "enum xie; const enum xie xg(void) { }", true},
+	})
+}
+
+// TestEnumParameterRun: parameters of an enum type that is defined after the
+// prototype, or later in the same parameter list.
+func TestEnumParameterRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_param.want", "testdata/enum_param.c")
+}
+
 // TestEnumScope: the definition of an enum in a scope that has not declared
 // its tag is a new type (C11 6.7.2.3p4-5): one that an enclosing scope refers
 // to stays incomplete, gcc "invalid use of undefined type 'enum xie'", and a
