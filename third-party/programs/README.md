@@ -87,6 +87,7 @@ ordinary C each one stops:
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
 | 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |
 | 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
+| 10 | `typeof-literal.c` | a compound literal whose type name has `typeof(expression)` in it: "type has no size" | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 
 `sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
 PR #92 (the `__sync_*` and `__atomic_*` builtins).
