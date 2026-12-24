@@ -61,6 +61,9 @@ follows an `exit(0)` that is always reached, and what nothing reaches is not
 compiled, as with gcc -O0. `eeprof-1` passes with `-finstrument-functions`,
 which the harness does not pass.
 
+PR #111 (const objects in `.rodata`, keywords per `-std` mode): no result
+changes in either mode (1922 and 1931).
+
 Three run-time results are explained and are not defects of the compiler:
 
 - `tinycc/137_funcall_struct_args` (WRONG-EXIT, 0 where gcc's binary exits 26):

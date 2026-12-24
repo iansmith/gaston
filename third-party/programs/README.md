@@ -118,7 +118,7 @@ reference is a script that runs `musl-gcc -static "$@"`.
 | xz | `lt_cv_prog_compiler_pic_works` | no | yes | libtool sees the warning that `-fPIC` is not supported; only shared libraries need it |
 | tar | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
 
-## What the failures are (master after PR #110)
+## What the failures are (master after PR #111)
 
 34 of the 38 entries pass. `brotli`, `xxhash` (inline asm, reduction 6) and
 `onig` (universal character names, 11) do not compile, and each has a second
