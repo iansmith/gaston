@@ -530,7 +530,7 @@ scan:
 	// Identifiers and keywords.
 	if identCharLen(l.src, l.pos) > 0 {
 		word := l.scanIdentifier() // with universal character names (ucn.go)
-		if elem, ok := literalPrefixes[word]; ok && l.pos < len(l.src) {
+		if elem, ok := literalPrefixes[word]; ok && l.pos < len(l.src) && encodingPrefix(word, l.src[l.pos]) {
 			switch l.src[l.pos] {
 			case '"':
 				return l.scanString(lval, elem)

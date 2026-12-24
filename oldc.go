@@ -468,7 +468,8 @@ func charConstantWarning(prefixed bool, n int) string {
 // the highest place, and a universal character name is the bytes of its UTF-8
 // form. With L, u or U it has the type of the prefix and the value of its last
 // element, where a character is one element, or two of 16 bits if it does not
-// fit in one.
+// fit in one. With u8, C2X's, it is an unsigned char and one byte of UTF-8:
+// gcc refuses what takes more.
 func (l *lexer) charConstant(lval *yySymType) int {
 	elem, prefixed := l.charPrefix()
 	l.pos++
@@ -478,6 +479,10 @@ func (l *lexer) charConstant(lval *yySymType) int {
 	character := func(r rune) {
 		if hi, lo := utf16.EncodeRune(r); elem == TypeUnsignedShort && r > 0xffff {
 			chars = append(chars, int(hi), int(lo))
+		} else if elem == TypeChar {
+			for _, b := range appendUTF8(nil, uint32(r)) {
+				chars = append(chars, int(b))
+			}
 		} else {
 			chars = append(chars, int(r))
 		}
@@ -522,10 +527,17 @@ func (l *lexer) charConstant(lval *yySymType) int {
 		l.Error("empty character constant")
 		return 0
 	}
-	if msg := charConstantWarning(prefixed, len(chars)); msg != "" {
+	if msg := charConstantWarning(prefixed, len(chars)); msg != "" && elem == TypeChar && prefixed {
+		l.Error(msg)
+		return 0
+	} else if msg != "" {
 		l.warn(msg)
 	}
 	lval.ival = chars[len(chars)-1]
+	if prefixed && elem == TypeChar {
+		lval.ival, lval.kind, lval.flag = lval.ival&0xff, TypeUnsignedChar, false
+		return NUM
+	}
 	if prefixed {
 		if lval.ival &= 0xffffffff; elem == TypeUnsignedShort {
 			lval.ival &= 0xffff
@@ -544,16 +556,16 @@ func (l *lexer) charConstant(lval *yySymType) int {
 }
 
 // charPrefix returns the element type that the prefix of the character
-// constant at the opening quote gives it: L, u or U, the whole word before the
-// quote. With u8, which C17 does not have for a character, or none, the
-// constant has no prefix.
+// constant at the opening quote gives it: L, u, U or, in C2X, u8, the whole
+// word before the quote. Without one, and where the standard in use does not
+// have the prefix (prefixes.go), the constant has no prefix.
 func (l *lexer) charPrefix() (elem TypeKind, prefixed bool) {
 	start := l.pos
 	for start > 0 && (isLetter(l.src[start-1]) || isDigit(l.src[start-1])) {
 		start--
 	}
 	elem, prefixed = literalPrefixes[l.src[start:l.pos]]
-	return elem, prefixed && elem != TypeChar
+	return elem, prefixed && encodingPrefix(l.src[start:l.pos], '\'')
 }
 
 // ── declarations that declare nothing ────────────────────────────────────────

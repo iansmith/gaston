@@ -2566,13 +2566,7 @@ func scanPPToken(s string, i int) (ppKind, int) {
 		return 0
 	}
 	// A string literal or character constant, with its encoding prefix.
-	q := i
-	switch {
-	case strings.HasPrefix(s[i:], `u8"`):
-		q = i + 2
-	case (c == 'L' || c == 'u' || c == 'U') && (next(i+1) == '"' || next(i+1) == '\''):
-		q = i + 1
-	}
+	q := i + prefixLen(s, i)
 	if quote := s[q]; quote == '"' || quote == '\'' {
 		for j := q + 1; j < len(s) && s[j] != '\n'; j++ {
 			if s[j] == '\\' {
@@ -2614,7 +2608,7 @@ func scanPPToken(s string, i int) (ppKind, int) {
 		return ppIdent, j
 	}
 	for _, op := range punctuators {
-		if strings.HasPrefix(s[i:], op) {
+		if strings.HasPrefix(s[i:], op) && !noDigraph(op) {
 			return ppPunct, i + len(op)
 		}
 	}
@@ -4039,13 +4033,18 @@ func (e *ifEval) char(text string) ifValue {
 		}
 		chars = append(chars, v)
 	}
-	if msg := charConstantWarning(prefix != "", len(chars)); msg != "" {
+	if msg := charConstantWarning(prefix != "", len(chars)); msg != "" && prefix == "u8" {
+		e.fail("%s", msg) // C2X's u8'a' is one byte
+		return ifValue{}
+	} else if msg != "" {
 		e.warned = append(e.warned, msg)
 	}
 	last := chars[len(chars)-1]
 	switch {
 	case prefix == "u":
 		return ifValue{uint64(last & 0xffff), true}
+	case prefix == "u8":
+		return ifValue{uint64(last & 0xff), true}
 	case prefix != "":
 		return ifValue{uint64(last), true}
 	case len(chars) == 1:
