@@ -110,3 +110,6 @@ fetch jpeg-9f jpegsrc.v9f.tar.gz \
 fetch onig-6.9.9 onig-6.9.9.tar.gz \
 	60162bd3b9fc6f4886d4c7a07925ffd374167732f55dce8c491bfd9cd818a6cf \
 	https://github.com/kkos/oniguruma/releases/download/v6.9.9/onig-6.9.9.tar.gz
+fetch sbase-0.1 sbase-0.1.tar.gz \
+	86f6bb67bcc7df3ba7a3f11da72eaeb2cf58c23e9a35a7dbcd316395d934c634 \
+	https://dl.suckless.org/sbase/sbase-0.1.tar.gz
