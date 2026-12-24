@@ -74,11 +74,18 @@ func (st *symTable) constantTruth(n *Node) (truth, known bool) {
 // of an integer type that folds to zero. A comma operator and a compound
 // literal do not fold there, and neither does the value of a const object.
 func (st *symTable) zeroConstant(n *Node) bool {
+	v, ok := st.foldedInteger(n)
+	return ok && v.ival == 0 && v.hi == 0
+}
+
+// foldedInteger returns the value of n, an operand that has been checked, if
+// it is an integer constant as GCC's warnings see one.
+func (st *symTable) foldedInteger(n *Node) (constVal, bool) {
 	if !isIntegerType(decay(typeOf(n)).Kind) || isComplex(n) || !foldsInGCC(n) {
-		return false
+		return constVal{}, false
 	}
 	v, ok := st.evalConst(n)
-	return ok && !v.isAddr() && !v.isFP && !v.cplx && v.ival == 0 && v.hi == 0
+	return v, ok && !v.isAddr() && !v.isFP && !v.cplx
 }
 
 func foldsInGCC(n *Node) bool {
@@ -102,5 +109,33 @@ func foldsInGCC(n *Node) bool {
 func (st *symTable) warnDivision(op string, divisor *Node) {
 	if st.unevaluated == 0 && (op == "/" || op == "%") && st.zeroConstant(divisor) {
 		st.warn("division by zero")
+	}
+}
+
+// warnShift gives GCC's warnings for a shift whose count is an integer
+// constant that is negative or not less than the width of the left operand
+// after the integer promotions. A bit-field of more than 32 bits has its own
+// width there.
+func (st *symTable) warnShift(op string, left, count *Node) {
+	if st.unevaluated != 0 || op != "<<" && op != ">>" || !isIntegerType(decay(typeOf(left)).Kind) || isComplex(left) {
+		return
+	}
+	v, ok := st.foldedInteger(count)
+	if !ok {
+		return
+	}
+	which := map[string]string{"<<": "left", ">>": "right"}[op]
+	t := promoted(left)
+	width := t.bits
+	if width == 0 {
+		width = intBits(t.kind)
+	}
+	kind := decay(typeOf(count)).Kind
+	wide := intBits(kind) > 64
+	switch {
+	case !isUnsignedType(kind) && (wide && v.hi < 0 || !wide && v.ival < 0):
+		st.warn(which + " shift count is negative")
+	case wide && v.hi != 0 || uint64(v.ival) >= uint64(width):
+		st.warn(which + " shift count >= width of type")
 	}
 }

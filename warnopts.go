@@ -94,6 +94,8 @@ var warningClasses = []struct{ text, class string }{
 	{"case label value exceeds maximum value for type", "switch-outside-range"},
 	{"in case label range", "switch-outside-range"},
 	{"division by zero", "div-by-zero"},
+	{"shift count is negative", "shift-count-negative"},
+	{"shift count >= width of type", "shift-count-overflow"},
 }
 
 func warningClass(msg string) string {

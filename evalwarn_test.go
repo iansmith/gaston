@@ -115,3 +115,31 @@ func TestDivByZeroWarning(t *testing.T) {
 		"usr/u.h:3: division by zero", "usr/u.h:5: division by zero",
 	})
 }
+
+// TestShiftCountWarning: "left shift count >= width of type" and "right shift
+// count is negative", with left and right exchanged, where the count is an
+// integer constant, as gcc 13 has them: 110 warnings in the 181 lines of
+// testdata/warn_shift_count.c. The width is that of the promoted left
+// operand, for a bit-field of more than 32 bits its own; the places without a
+// warning are those of TestDivByZeroWarning.
+func TestShiftCountWarning(t *testing.T) {
+	checkGccWarnings(t, "warn_shift_count")
+	checkWarningClass(t, "shift-count-overflow", "left shift count >= width of type", "int f(int x) { return x << 32; }\n")
+	checkWarningClass(t, "shift-count-overflow", "right shift count >= width of type", "long f(long x) { return x >>= 64; }\n")
+	checkWarningClass(t, "shift-count-negative", "left shift count is negative", "int f(int x) { return x <<= -1; }\n")
+	checkWarningClass(t, "shift-count-negative", "right shift count is negative", "int f(int x) { return x >> -1; }\n")
+	header := "#define SHL(a, b) ((a) << (b))\n#define WIDTH 32\n#define SHRW(a) ((a) >> 32)\n#define ARG(e) (e)\n" +
+		"static inline int fn(int a) { return a << -1; }\n"
+	checkWarningsIn(t, map[string]string{
+		"sys/s.h": strings.NewReplacer("SHL", "SSHL", "WIDTH", "SWIDTH", "SHRW", "SSHRW", "ARG", "SARG", "fn", "sfn").Replace(header),
+		"usr/u.h": strings.NewReplacer("SHL", "USHL", "WIDTH", "UWIDTH", "SHRW", "USHRW", "ARG", "UARG", "fn", "ufn").Replace(header),
+		"a.c": "#include <s.h>\n#include \"u.h\"\nint x, y;\nvoid g(void)\n{\n" +
+			"\ty = SSHL(x, 32);\n\ty = SSHL(x, SWIDTH);\n\ty = SSHRW(x);\n\ty = x << SWIDTH;\n\ty = SARG(x << 32);\n" +
+			"\ty = SARG(x >> SWIDTH);\n\ty = USHL(x, 32);\n\ty = USHL(x, SWIDTH);\n\ty = USHRW(x);\n\ty = SSHL(x, UWIDTH);\n" +
+			"\ty = UARG(SSHL(x, 32));\n\ty = SARG(USHL(x, 32));\n\ty = SARG(SSHRW(x));\n}\n",
+	}, []string{
+		"a.c:10: left shift count >= width of type", "a.c:11: right shift count >= width of type", "a.c:9: left shift count >= width of type",
+		"usr/u.h:1: left shift count >= width of type", "usr/u.h:1: left shift count >= width of type", "usr/u.h:1: left shift count >= width of type",
+		"usr/u.h:3: right shift count >= width of type", "usr/u.h:5: left shift count is negative",
+	})
+}
