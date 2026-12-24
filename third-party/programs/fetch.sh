@@ -202,3 +202,7 @@ fetch coreutils-9.5 coreutils-9.5.tar.xz \
 fetch Python-3.12.7 Python-3.12.7.tar.xz \
 	24887b92e2afd4a2ac602419ad4b596372f67ac9b077190f459aba390faf5550 \
 	https://www.python.org/ftp/python/3.12.7/Python-3.12.7.tar.xz
+# Perl, built by cmd/buildsys. The sum is cpan.org's (the URL with .sha256.txt).
+fetch perl-5.38.4 perl-5.38.4.tar.xz \
+	f6777e856b22460e8091f9524593e93299f421cc23dbd408d3f5ed3328d357a7 \
+	https://www.cpan.org/src/5.0/perl-5.38.4.tar.xz

@@ -141,6 +141,15 @@ func pythonPackage() pkg {
 	}}
 }
 
+// perl builds Perl as a static program with its extensions built in, and runs
+// a slice of its test suite.
+func perlPackage() pkg {
+	return pkg{name: "perl", dir: "perl-5.38.4", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"sh", "-s"}, input: "buildsys-perl-config.sh"},
+		{name: "make", argv: []string{"make", "{j}"}},
+	}}
+}
+
 // curl builds curl and runs its unit tests, which need no server. They are
 // built with --enable-debug only. The options without a library keep configure
 // from finding the host's.
@@ -248,6 +257,7 @@ var packages = []pkg{
 	gitPackage(),
 	opensslPackage(),
 	pythonPackage(),
+	perlPackage(),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
