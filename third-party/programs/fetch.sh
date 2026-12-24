@@ -156,6 +156,7 @@ fetch xz-5.4.7 xz-5.4.7.tar.xz \
 fetch tar-1.35 tar-1.35.tar.xz \
 	4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16 \
 	https://ftp.gnu.org/gnu/tar/tar-1.35.tar.xz
+# Its GNU signature is good, made with a key that has expired since.
 fetch ncurses-6.4 ncurses-6.4.tar.gz \
 	6931283d9ac87c5073f30b6290c4c75f21632bb4fc3603ac8100812bed248159 \
 	https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz

@@ -98,6 +98,10 @@ The builds are in `build/buildsys/<package>`, their output in
 readelf (the tests of zstd) and perl (those of GNU make), and does not need
 makeinfo.
 
+expat's `runtests_cxx` is covered by neither compiler: the host has no C++
+compiler, and a preset configure variable says there is one so that `runtests`
+is built.
+
 The reference for a failure is the same run with another compiler, in
 `build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of
 a package can be compared:
