@@ -1,32 +1,68 @@
-/* stdio.h — gaston C standard I/O declarations */
-#ifndef GASTON_STDIO_H
-#define GASTON_STDIO_H
-
-/* putchar: write one character to stdout; returns c */
-extern int putchar(int c);
-
-/* puts: write string s followed by a newline; returns 0 */
-extern int puts(char* s);
-
-/* printf: formatted output to stdout. Returns 0. */
-extern int printf(char* fmt, ...);
-
-/* sprintf: format into null-terminated buffer buf (no size limit).
-   Returns number of characters written, not counting the null byte. */
-extern int sprintf(char* buf, char* fmt, ...);
-
-/* snprintf: format into buf writing at most n-1 chars plus a null byte.
-   Returns number of characters written, not counting the null byte. */
-extern int snprintf(char* buf, long n, char* fmt, ...);
-
-/* fflush: flush buffered output for the given stream.
-   Calls fdatasync on the underlying fd to flush the shepherd's line buffer.
-   Returns 0 on success, -1 on error. */
-extern int fflush(void* stream);
-
-/* sscanf: scan formatted input from string str according to fmt.
-   Supported conversions: %d (long decimal into long*), %s (word into char*),
-   %c (single char into long*).  Returns number of items successfully read. */
-extern int sscanf(char* str, char* fmt, ...);
-
-#endif /* GASTON_STDIO_H */
+/* stdio.h — gaston's <stdio.h>, both as libc/stdio.h and as the built-in header. */
+#ifndef _STDIO_H
+#define _STDIO_H
+typedef unsigned long size_t;
+typedef struct _IO_FILE FILE;
+extern FILE *stdin;
+extern FILE *stdout;
+extern FILE *stderr;
+#define EOF (-1)
+int printf(const char *fmt, ...);
+int fprintf(FILE *stream, const char *fmt, ...);
+int sprintf(char *buf, const char *fmt, ...);
+int snprintf(char *buf, size_t n, const char *fmt, ...);
+int vprintf(const char *fmt, __builtin_va_list ap);
+int vfprintf(FILE *stream, const char *fmt, __builtin_va_list ap);
+int vsnprintf(char *buf, size_t n, const char *fmt, __builtin_va_list ap);
+int puts(const char *s);
+int fputs(const char *s, FILE *stream);
+int fputc(int c, FILE *stream);
+int putchar(int c);
+int fflush(FILE *stream);
+FILE *fopen(const char *path, const char *mode);
+int fclose(FILE *f);
+size_t fread(void *buf, size_t size, size_t n, FILE *f);
+size_t fwrite(const void *buf, size_t size, size_t n, FILE *f);
+typedef long fpos_t;
+#define NULL 0
+#define _IOFBF 0
+#define _IOLBF 1
+#define _IONBF 2
+#define BUFSIZ 1024
+#define FOPEN_MAX 16
+#define FILENAME_MAX 4096
+#define L_tmpnam 8
+#define TMP_MAX 238328
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+int   remove(const char *path);
+int   rename(const char *from, const char *to);
+FILE *tmpfile(void);
+char *tmpnam(char *s);
+FILE *freopen(const char *path, const char *mode, FILE *stream);
+void  setbuf(FILE *stream, char *buf);
+int   setvbuf(FILE *stream, char *buf, int mode, size_t size);
+int   fscanf(FILE *stream, const char *fmt, ...);
+int   scanf(const char *fmt, ...);
+int   sscanf(const char *s, const char *fmt, ...);
+int   vfscanf(FILE *stream, const char *fmt, __builtin_va_list ap);
+int   vscanf(const char *fmt, __builtin_va_list ap);
+int   vsscanf(const char *s, const char *fmt, __builtin_va_list ap);
+int   vsprintf(char *buf, const char *fmt, __builtin_va_list ap);
+int   fgetc(FILE *stream);
+char *fgets(char *s, int n, FILE *stream);
+int   getc(FILE *stream);
+int   getchar(void);
+int   putc(int c, FILE *stream);
+int   ungetc(int c, FILE *stream);
+int   fgetpos(FILE *stream, fpos_t *pos);
+int   fsetpos(FILE *stream, const fpos_t *pos);
+int   fseek(FILE *stream, long offset, int whence);
+long  ftell(FILE *stream);
+void  rewind(FILE *stream);
+void  clearerr(FILE *stream);
+int   feof(FILE *stream);
+int   ferror(FILE *stream);
+void  perror(const char *s);
+#endif

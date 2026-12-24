@@ -160,9 +160,18 @@ func (c *initCursor) peek() *Node {
 // planInit type-checks init as the initializer of the object declared by decl
 // and returns its plan. An unknown array bound in decl is filled in.
 func planInit(decl, init *Node, isStatic bool, st *symTable, errs *[]string) *initPlan {
+	return planInitChecked(decl, init, isStatic, st, errs)
+}
+
+// planInitChecked is planInit where the expressions in checked are
+// type-checked already.
+func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]string, checked ...*Node) *initPlan {
 	p := &initPlanner{st: st, errs: errs, entry: init, isStatic: isStatic,
 		scalars: make(map[[2]int]int), structs: make(map[int]int), picked: make(map[unionKey]int), checked: make(map[*Node]bool),
 		casts: make(map[*Node]*Node), pickedAt: make(map[unionKey]int)}
+	for _, n := range checked {
+		p.checked[n] = true
+	}
 	t := initTypeOf(typeOf(decl))
 	if t.kind == TypeIntArray && t.count <= 0 {
 		t.count = -1 // completed by the initializer
@@ -1118,7 +1127,18 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 		if isConst && l.Bits == nil {
 			v, isConst = v.convert(l.Expr.Type, l.Type)
 		} else if isConst {
-			v, isConst = v.convert(l.Expr.Type, TypeLong)
+			to := TypeLong // putBits keeps the bits of the field
+			if l.Type == TypeBool {
+				to = TypeBool // which a value becomes by comparing it with 0
+			}
+			v, isConst = v.convert(l.Expr.Type, to)
+			isConst = isConst && v.minus == ""
+			if isConst && (v.isAddr() || v.code != "") && (l.Bits.BitWidth != 64 || l.Bits.BitOffset != 0) {
+				// The linker fills in 64 bits at a byte: no less, nowhere else.
+				st.errorAt(l.Expr, errs, "global '%s': initializer element is not computable at load time: "+
+					"an address in the bit-field '%s'", name, l.Bits.Name)
+				return false
+			}
 		}
 		if e := st.lookup(v.sym); v.lit == nil && v.sym != "" && e != nil && e.isThread {
 			st.errorAt(l.Expr, errs, "global '%s': the address of thread-local '%s' is not a constant", name, v.sym)
@@ -1267,6 +1287,9 @@ func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan) {
 		size, _ := scalarSize(l.Type)
 		for i, off := 0, l.Off; i < max(l.Count, 1); i, off = i+1, off+l.Stride {
 			switch {
+			case v.minus != "":
+				gbl.InitRelocs = append(gbl.InitRelocs, InitReloc{ByteOff: off, Label: g.currentFuncName,
+					Code: "user_" + v.code, Minus: "user_" + v.minus, Size: size, Addend: v.ival})
 			case v.code != "":
 				gbl.InitRelocs = append(gbl.InitRelocs,
 					InitReloc{ByteOff: off, Label: g.currentFuncName, Code: "user_" + v.code, Addend: v.ival})

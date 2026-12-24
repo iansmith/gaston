@@ -95,6 +95,32 @@ func TestAttrSpellings(t *testing.T) {
 	}
 }
 
+// TestAttrAfterTypeAttribute: "packed", a struct's "aligned" and "mode" reach
+// the grammar as tokens. An attribute after one of them belongs to what the
+// token followed: the one declarator, or the specifiers and so all of them.
+func TestAttrAfterTypeAttribute(t *testing.T) {
+	for _, tt := range []struct {
+		src        string
+		weak, both bool // the first declarator is weak, the second as well
+	}{
+		{"int first __attribute__((packed)) __attribute__((weak)), second;", true, false},
+		{"int first __attribute__((mode(QI))) __attribute__((weak)), second;", true, false},
+		{"int first __attribute__((mode(QI))) __attribute__((unused)) __attribute__((weak)), second;", true, false},
+		{"int __attribute__((mode(QI))) __attribute__((weak)) first, second;", true, true},
+		{"int first, second __attribute__((mode(QI))) __attribute__((weak));", false, false},
+	} {
+		prog, l := parseAttrs(tt.src)
+		if l.errors > 0 || len(prog.Children) != 2 {
+			t.Errorf("%s: %s", tt.src, l.firstError)
+			continue
+		}
+		first, second := prog.Children[0], prog.Children[1]
+		if first.IsWeak != tt.weak || second.IsWeak != (tt.both || !tt.weak) {
+			t.Errorf("%s: weak %v and %v", tt.src, first.IsWeak, second.IsWeak)
+		}
+	}
+}
+
 // TestAttrErrors: a recognised attribute that cannot be honoured is an error,
 // never dropped.
 func TestAttrErrors(t *testing.T) {
@@ -127,7 +153,7 @@ func TestAttrErrors(t *testing.T) {
 		// Not implemented, and not to be ignored: unsupportedAttrs.
 		"typedef int v4 __attribute__((vector_size(16)));",
 		"typedef int v4 __attribute__((__vector_size__(16)));",
-		"typedef int di __attribute__((mode(DI)));",
+		"typedef int v4 __attribute__((mode(V4SI)));",
 		"struct s { int a; } __attribute__((scalar_storage_order(\"big-endian\")));",
 		"union u { int *p; long *q; } __attribute__((transparent_union));",
 		"void g(int *); void f(void) { int x __attribute__((cleanup(g))); }",

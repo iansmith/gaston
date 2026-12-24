@@ -1,9 +1,9 @@
-/* limits.h — gaston integer limit constants */
+/* limits.h — gaston's <limits.h>, both as libc/limits.h and as the built-in header. */
 #ifndef GASTON_LIMITS_H
 #define GASTON_LIMITS_H
 
 #define CHAR_BIT   8
-#define MB_LEN_MAX 1
+#define MB_LEN_MAX 16 /* as glibc: at least what any library here needs */
 #define SCHAR_MAX  127
 #define SCHAR_MIN  (-128)
 #define CHAR_MAX   255
@@ -21,5 +21,6 @@
 #define LLONG_MAX  9223372036854775807LL
 #define LLONG_MIN  (-9223372036854775807LL-1)
 #define ULLONG_MAX 18446744073709551615ULL
+#define PATH_MAX   4096
 
 #endif /* GASTON_LIMITS_H */

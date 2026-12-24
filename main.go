@@ -75,6 +75,8 @@ flags:
   --sysroot <dir>   the sysroot of -musl (or $GASTON_SYSROOT), as written by
                     'go run ./cmd/muslbuild -install <dir>'; without -musl, the
                     directory of libc/ and libgastonc.a (or $GASTON_RUNTIME)
+
+.S and .s files are not assembled by gaston: they are passed to the host's gcc.
 `)
 }
 

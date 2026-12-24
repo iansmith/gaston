@@ -56,6 +56,21 @@ type symEntry struct {
 	isThread  bool // thread-local: the address is not a constant
 	register  bool // declared "register": it has no address
 	constVal  int
+	// The alignment that the declarations give the object (_Alignas, the
+	// aligned attribute), 0 if none: see declaredAlign. While parsing, the
+	// attributes of a declaration are put on its node after it is noted, so
+	// the entry has the node.
+	align int
+	decl  *Node
+}
+
+// declaredAlign returns the alignment that the declarations of e ask for, 0 if
+// none does.
+func (e *symEntry) declaredAlign() int {
+	if e.decl != nil {
+		return max(e.align, e.decl.Align)
+	}
+	return e.align
 }
 
 // charPtee is the canonical CType for a char pointee (shared singleton).
@@ -216,7 +231,10 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern, isStatic: n.IsStatic || st.globals[n.Name] != nil && st.globals[n.Name].isStatic,
 		isDefined: defined, isThread: n.IsThread,
-		ct: ct}
+		ct: ct, align: n.Align}
+	if earlier := st.globals[n.Name]; earlier != nil {
+		e.align = max(e.align, earlier.declaredAlign())
+	}
 	st.globals[n.Name] = e
 	return nil
 }
@@ -250,7 +268,7 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 		// Allow re-declaration in inner blocks (C99 block scope); just update the entry.
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam, register: n.IsRegister,
-		ct: typeOf(n)}
+		ct: typeOf(n), align: n.Align}
 	st.locals[n.Name] = e
 	return nil
 }
@@ -501,7 +519,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				// Static local: a global for type-checking purposes, visible
 				// under its (unique) local name. irgen allocates it.
 				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true, isThread: child.IsThread,
-					ct: typeOf(child)}
+					ct: typeOf(child), align: child.Align}
 				st.locals[child.Name] = e
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
@@ -661,6 +679,7 @@ func switchCases(body *Node) []*Node {
 func checkCases(sw *Node, st *symTable, errs *[]string) {
 	ctlType := promoted(sw.Children[0])
 	seen := make(map[int]bool)
+	seen128 := make(map[[2]int64]bool)
 	hasDefault := false
 	for _, c := range switchCases(sw.Children[1]) {
 		if c.Val == -1 {
@@ -673,6 +692,24 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 		v, ok := st.evalConst(c.Children[0])
 		if !ok || v.isFP || v.cplx || v.isAddr() {
 			st.errorAt(c, errs, "case label is not an integer constant expression")
+			continue
+		}
+		if is128(ctlType.kind) {
+			// The constant in 64 bits where it has room there, for irgen to
+			// widen; the expression itself where it has not.
+			from := c.Children[0].Type
+			v, _ = v.convert(from, ctlType.kind)
+			if key := [2]int64{v.ival, v.hi}; seen128[key] {
+				st.errorAt(c, errs, "duplicate case value %s", intValue(v, ctlType.kind))
+			} else {
+				seen128[key] = true
+			}
+			switch {
+			case v.hi == v.ival>>63:
+				c.Children[0] = &Node{Kind: KindNum, Type: TypeLong, Val: int(v.ival)}
+			case v.hi == 0:
+				c.Children[0] = &Node{Kind: KindNum, Type: TypeUnsignedLong, Val: int(v.ival)}
+			}
 			continue
 		}
 		val := int(ctlType.constant(v.ival))
@@ -716,7 +753,7 @@ func (st *symTable) isNullPointerConst(n *Node) bool {
 		return false
 	}
 	v, ok := st.evalConst(n)
-	return ok && !v.isAddr() && v.ival == 0
+	return ok && !v.isAddr() && v.ival == 0 && v.hi == 0
 }
 
 // checkExpr determines the type of an expression.
@@ -1090,12 +1127,18 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindAlignof:
 		resolveTypeof(n, st, errs)
 		var ct *CType
+		var object *Node
 		if len(n.Children) > 0 {
-			checkExpr(n.Children[0], st, errs)
-			st.checkUnevaluated(n.Children[0], errs)
-			checkNotBitField(n.Children[0], "_Alignof", errs)
-			ct = typeOf(n.Children[0])
-			if st.unsizedOperand("_Alignof", n.Children[0], errs) {
+			child := n.Children[0]
+			object = child
+			checkExpr(child, st, errs)
+			st.checkUnevaluated(child, errs)
+			checkNotBitField(child, "_Alignof", errs)
+			ct = typeOf(child)
+			if child.Kind == KindStrLit {
+				ct = strLitType(child.Name, strElem(child)) // an array, not the pointer it becomes
+			}
+			if st.unsizedOperand("_Alignof", child, errs) {
 				*n = Node{Kind: KindNum, Val: funcAlign, Type: TypeUnsignedLong, Pos: n.Pos}
 				return n.Type
 			}
@@ -1108,6 +1151,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		_, align, err := layoutOf(ct, st.structDefs)
 		if err != nil {
 			*errs = append(*errs, fmt.Sprintf("_Alignof: %v", err))
+		}
+		if object != nil {
+			align = st.objectAlign(object, align)
 		}
 		*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Pos: n.Pos} // size_t
 		return n.Type
@@ -1147,6 +1193,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if n.Op == arraySizeOp {
 			checkInteger(n.Children[0], "size of array", errs)
 		}
+		if st.unionCast(n, errs) {
+			return n.Type
+		}
 		st.checkCast(n.Children[0], typeOf(n), errs)
 		return setType(n, typeOf(n))
 
@@ -1162,7 +1211,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindStmtExpr:
 		// ({ local_decls... stmts... }) — GCC statement expression.
 		if st.locals == nil {
-			*errs = append(*errs, "statement expression not allowed at file scope")
+			*errs = append(*errs, stmtExprAtFileScope)
 			return TypeVoid
 		}
 		fn := st.currentFunc
@@ -1238,6 +1287,8 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	return TypeVoid
 }
 
+const stmtExprAtFileScope = "statement expression not allowed at file scope"
+
 // resolveTypeof replaces typeof(expr) in the type of a declaration or cast node
 // by the type of expr. Declaring something with the type of a function
 // ("extern __typeof(f) g;") declares a function, so such a node becomes an
@@ -1264,6 +1315,10 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		return
 	}
 	st.checkUnevaluated(expr, errs)
+	if expr.Kind == KindFieldAccess && expr.BitWidth != 0 {
+		// A bit-field has no type that an object could be declared with.
+		*errs = append(*errs, "'typeof' applied to a bit-field")
+	}
 	isFunc := st.designatesFunction(expr) && expr.Pointee != nil && expr.Pointee.Fn != nil
 	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFunc {
 		fn := expr.Pointee.Fn

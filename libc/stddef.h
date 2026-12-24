@@ -1,4 +1,4 @@
-/* stddef.h — gaston common type definitions */
+/* stddef.h — gaston's <stddef.h>, both as libc/stddef.h and as the built-in header. */
 #ifndef GASTON_STDDEF_H
 #define GASTON_STDDEF_H
 
@@ -7,6 +7,7 @@ typedef long            ptrdiff_t;
 typedef unsigned int    wchar_t;
 #define NULL 0
 #define offsetof(type, member) __builtin_offsetof(type, member)
+typedef struct { long long __ll; long double __ld; } max_align_t;
 
 #endif /* GASTON_STDDEF_H */
 

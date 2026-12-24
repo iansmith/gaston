@@ -1,0 +1,58 @@
+package main
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestResults(t *testing.T) {
+	got := testResults("make: Entering\nPASS: tests/b\nFAIL: RunTest\n# FAIL:  1\nSKIP: a\n")
+	want := [][2]string{{"RunTest", "FAIL"}, {"a", "SKIP"}, {"tests/b", "PASS"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("testResults = %v, want %v", got, want)
+	}
+	log := "Test 1: a\nTest 8: b\nSegmentation fault\n"
+	if first, last := failedAt(log, false), failedAt(log, true); first != "@1" || last != "@8" {
+		t.Errorf("failedAt = %q and %q", first, last)
+	}
+}
+
+func TestCompare(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "base")
+	if err := os.WriteFile(path, []byte("# about\na make PASS\na check FAIL@8  # frame size\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tracked, comments, err := readBaseline(path)
+	if err != nil || comments["a check"] != "frame size" {
+		t.Fatalf("readBaseline: %v, %v", comments, err)
+	}
+	for _, c := range []struct {
+		results []result
+		worse   int
+	}{
+		{[]result{{"a", "make", pass}, {"a", "check", "FAIL@8"}}, 0},
+		{[]result{{"a", "make", pass}, {"a", "check", pass}}, 0},
+		{[]result{{"a", "make", pass}, {"a", "check", "FAIL@3"}}, 1},
+		{[]result{{"a", "make", failed}, {"a", "check", notRun}}, 2},
+		{[]result{{"a", "make", pass}}, 1},
+		{[]result{{"a", "make", pass}, {"a", "check", "FAIL@8"}, {"a", "new", failed}}, 1},
+	} {
+		if worse := compare(io.Discard, tracked, c.results, true); worse != c.worse {
+			t.Errorf("%v: %d worse, want %d", c.results, worse, c.worse)
+		}
+	}
+	want := "a check FAIL@8  # frame size\n"
+	if got := format([]result{{"a", "check", "FAIL@8"}}, comments); got[len(got)-len(want):] != want {
+		t.Errorf("format = %q", got)
+	}
+}
+
+func TestSelectPackages(t *testing.T) {
+	got, err := selectPackages("libpng")
+	if err != nil || len(got) != 2 || got[0].name != "zlib" || got[1].name != "libpng" {
+		t.Errorf("selectPackages(libpng) = %v, %v", got, err)
+	}
+}

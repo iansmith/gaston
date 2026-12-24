@@ -38,6 +38,9 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 	if !ok || v.isFP || v.isAddr() {
 		return 0, "it depends on a value known only at run time"
 	}
+	if !fits64(v, t) {
+		return 0, "its value does not fit in 64 bits"
+	}
 	return int(v.ival), ""
 }
 
@@ -122,8 +125,12 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 	if n.Kind == KindParam {
 		ct = decay(ct)
 	}
-	l.note(c.Name, &symEntry{name: c.Name, typ: ct.Kind, ct: ct, isGlobal: l.inner() == l.scope.scopes[0],
-		isConst: c.IsConst, constVal: c.Val})
+	e := &symEntry{name: c.Name, typ: ct.Kind, ct: ct, isGlobal: l.inner() == l.scope.scopes[0],
+		isConst: c.IsConst, constVal: c.Val, decl: n}
+	if was != nil && l.atFileScope() {
+		e.align = was.declaredAlign() // of an earlier declaration of the object
+	}
+	l.note(c.Name, e)
 }
 
 // clone returns a deep copy of the tree. Types are shared: they are not

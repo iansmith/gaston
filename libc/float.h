@@ -21,9 +21,9 @@
 #define FLT_MAX_EXP     128
 #define FLT_MIN_10_EXP  (-37)
 #define FLT_MAX_10_EXP  38
-#define FLT_MAX         3.4028235e+38
-#define FLT_MIN         1.1754944e-38
-#define FLT_EPSILON     1.1920929e-07
+#define FLT_MAX         3.4028235e+38F
+#define FLT_MIN         1.1754944e-38F
+#define FLT_EPSILON     1.1920929e-07F
 #define FLT_DECIMAL_DIG 9
 
 /* long double == double on gaston (64-bit IEEE 754).
@@ -44,5 +44,11 @@
 #define FLT_ROUNDS       1
 #define FLT_EVAL_METHOD  0
 #define DECIMAL_DIG      17
+#define FLT_HAS_SUBNORM  1
+#define DBL_HAS_SUBNORM  1
+#define LDBL_HAS_SUBNORM 1
+#define FLT_TRUE_MIN     1.40129846e-45F
+#define DBL_TRUE_MIN     4.9406564584124654e-324
+#define LDBL_TRUE_MIN    4.9406564584124654e-324
 
 #endif /* GASTON_FLOAT_H */
