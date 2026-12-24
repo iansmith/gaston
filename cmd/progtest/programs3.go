@@ -1,9 +1,11 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // The third set of programs: more codecs, parsers, utilities and arithmetic,
@@ -224,9 +226,51 @@ func oksh() program {
 	}
 }
 
+// pdpmake is a POSIX make with makefiles of ours. Its commands run under the
+// machine's /bin/sh, in both builds. Which file is newer is fixed by the
+// setup: every source is from the past, and what make builds is from now.
+func pdpmake() program {
+	mk := func(file string, args ...string) step {
+		return run("make", append([]string{"-f", "pdpmake/" + file + ".mk"}, args...)...)
+	}
+	return program{
+		name: "pdpmake", dir: "pdpmake-2.0.3",
+		bins: []binary{{"make", []string{"*.c"}}},
+		setup: func(_, workloads, work string) error {
+			if err := copyTree(filepath.Join(workloads, "pdpmake"), work); err != nil {
+				return err
+			}
+			for _, f := range []struct {
+				name string
+				year int
+			}{{"one.src", 2020}, {"two.src", 2020}, {"extra.src", 2020}, {"stale.src", 2020}, {"stale.out", 2019},
+				{"old.src", 2018}, {"old.mid", 2018}, {"old.out", 2019}} {
+				path, when := filepath.Join(work, f.name), time.Date(f.year, 1, 1, 0, 0, 0, 0, time.UTC)
+				if err := os.WriteFile(path, []byte(f.name+" from the setup\n"), 0o644); err != nil {
+					return err
+				}
+				if err := os.Chtimes(path, when, when); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		steps: []step{
+			mk("macros", "CMD=given"), mk("macros", "-e"),
+			mk("rules"), mk("rules"), mk("rules", "-q", "joined.txt"), mk("rules", "-n", "clean"), mk("rules", "clean"),
+			mk("rules", "-q", "joined.txt").failing(), mk("rules", "-n", "one.out"), mk("rules", "joined.txt"),
+			mk("rules", "nosuchtarget").failing(),
+			mk("more"), mk("more", "MODE=fast", "sub"), mk("more", "-n", "prefixes"), mk("more", "-s", "prefixes"),
+			mk("more", "after", "other").failing(), mk("more", "-k", "after", "other").failing(), mk("more", "-i", "after"),
+			mk("bad").failing(), mk("nosuch").failing(),
+		},
+		outputs: []string{"joined.txt", "stale.out", "old.out", "one.mid"},
+	}
+}
+
 func programs3() []program {
 	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
 		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase(),
 		ltm("ltm", false), ltm("ltm-32bit", false, "-DMP_32BIT"),
-		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1"), oksh()}
+		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1"), oksh(), pdpmake()}
 }
