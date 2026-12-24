@@ -22,3 +22,24 @@ func TestVLAEmptyInitializer(t *testing.T) {
 	})
 	checkGccProgram(t, "testdata/vla_empty_init.want", "testdata/vla_empty_init.c")
 }
+
+// TestSizesInParameterLists: the bound of an array type in a parameter list
+// may have the size of a variable length array in it, as in
+// "int (*a)[sizeof(char[n])]". gaston refused that at file scope.
+func TestSizesInParameterLists(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int xf(int n, int a[sizeof(int[n])]);", true},
+		{ok, "int xf(int n, int (*a)[sizeof(int (*)[n])]);", true},
+		{ok, "int xf(int n, int (*a)[(*(int (*)[n])0)[0]]);", true},
+		{ok, "int xg; int xf(int (*a)[sizeof(char[xg])]) { return sizeof *a; }", true},
+		{ok, "int (*xf)(int n, int a[sizeof(int[n])]);", true},
+		{ok, "typedef int xf(int n, int a[sizeof(int[n])]);", true},
+		{always, "int xf(int n, int a[sizeof(int[unknown])]);", true},
+		{always, "int xf(int a[sizeof(int[later])], int later);", true},
+		{always, "int xf(int n, int a[sizeof(int[n * 1.5])]) { return 0; }", true},
+		{always, "int xf(int n, int a[sizeof(int[-1])]);", true},
+		{always, "int xg; int xa[sizeof(int[xg])];", true},
+		{always, "int xg; enum { XE = sizeof(int[xg]) };", true},
+	})
+	checkGccProgram(t, "testdata/vla_param_sizes.want", "testdata/vla_param_sizes.c")
+}
