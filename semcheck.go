@@ -56,6 +56,21 @@ type symEntry struct {
 	isThread  bool // thread-local: the address is not a constant
 	register  bool // declared "register": it has no address
 	constVal  int
+	// The alignment that the declarations give the object (_Alignas, the
+	// aligned attribute), 0 if none: see declaredAlign. While parsing, the
+	// attributes of a declaration are put on its node after it is noted, so
+	// the entry has the node.
+	align int
+	decl  *Node
+}
+
+// declaredAlign returns the alignment that the declarations of e ask for, 0 if
+// none does.
+func (e *symEntry) declaredAlign() int {
+	if e.decl != nil {
+		return max(e.align, e.decl.Align)
+	}
+	return e.align
 }
 
 // charPtee is the canonical CType for a char pointee (shared singleton).
@@ -216,7 +231,10 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern, isStatic: n.IsStatic || st.globals[n.Name] != nil && st.globals[n.Name].isStatic,
 		isDefined: defined, isThread: n.IsThread,
-		ct: ct}
+		ct: ct, align: n.Align}
+	if earlier := st.globals[n.Name]; earlier != nil {
+		e.align = max(e.align, earlier.declaredAlign())
+	}
 	st.globals[n.Name] = e
 	return nil
 }
@@ -250,7 +268,7 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 		// Allow re-declaration in inner blocks (C99 block scope); just update the entry.
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam, register: n.IsRegister,
-		ct: typeOf(n)}
+		ct: typeOf(n), align: n.Align}
 	st.locals[n.Name] = e
 	return nil
 }
@@ -501,7 +519,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				// Static local: a global for type-checking purposes, visible
 				// under its (unique) local name. irgen allocates it.
 				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true, isThread: child.IsThread,
-					ct: typeOf(child)}
+					ct: typeOf(child), align: child.Align}
 				st.locals[child.Name] = e
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
@@ -1109,12 +1127,18 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindAlignof:
 		resolveTypeof(n, st, errs)
 		var ct *CType
+		var object *Node
 		if len(n.Children) > 0 {
-			checkExpr(n.Children[0], st, errs)
-			st.checkUnevaluated(n.Children[0], errs)
-			checkNotBitField(n.Children[0], "_Alignof", errs)
-			ct = typeOf(n.Children[0])
-			if st.unsizedOperand("_Alignof", n.Children[0], errs) {
+			child := n.Children[0]
+			object = child
+			checkExpr(child, st, errs)
+			st.checkUnevaluated(child, errs)
+			checkNotBitField(child, "_Alignof", errs)
+			ct = typeOf(child)
+			if child.Kind == KindStrLit {
+				ct = strLitType(child.Name, strElem(child)) // an array, not the pointer it becomes
+			}
+			if st.unsizedOperand("_Alignof", child, errs) {
 				*n = Node{Kind: KindNum, Val: funcAlign, Type: TypeUnsignedLong, Pos: n.Pos}
 				return n.Type
 			}
@@ -1127,6 +1151,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		_, align, err := layoutOf(ct, st.structDefs)
 		if err != nil {
 			*errs = append(*errs, fmt.Sprintf("_Alignof: %v", err))
+		}
+		if object != nil {
+			align = st.objectAlign(object, align)
 		}
 		*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Pos: n.Pos} // size_t
 		return n.Type
