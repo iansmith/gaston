@@ -602,7 +602,6 @@ func TestEnumMode(t *testing.T) {
 		"enum e { A } __attribute__((mode(QI))) f(void); _Static_assert(sizeof f() == 1, \"\");",
 		"struct s { enum e { A } __attribute__((mode(QI))) m; }; _Static_assert(sizeof(struct s) == 1, \"\");" + is("enum e", 1, false),
 		"struct s { enum __attribute__((mode(HI))) { A, B } v; char c; }; _Static_assert(sizeof(struct s) == 4, \"\");",
-		"void f(enum e { A } __attribute__((mode(QI))) p) { _Static_assert(sizeof p == 1, \"\"); }",
 		"void f(void) { enum e { A } __attribute__((mode(QI))) v; _Static_assert(sizeof v == 1 && sizeof(enum e) == 1, \"\"); }",
 		"int x = sizeof(enum { A } __attribute__((mode(QI)))); _Static_assert(sizeof(enum { B } __attribute__((mode(HI)))) == 2, \"\");",
 		// The enum was referred to before: its qualified versions are complete too.
@@ -652,6 +651,11 @@ func TestEnumMode(t *testing.T) {
 		if err, warnings := compileWarnings(t, src+"\n"); err != "" || warnings != "" {
 			t.Errorf("%s\n\tgot error %q, warnings %q", src, err, warnings)
 		}
+	}
+	// In a parameter list, where gcc gives this warning.
+	const hidden = "test.c:1: warning: 'enum e' declared inside parameter list will not be visible outside of this definition or declaration\n"
+	if err, warnings := compileWarnings(t, `void f(enum e { A } __attribute__((mode(QI))) p) { _Static_assert(sizeof p == 1, ""); }`+"\n"); err != "" || warnings != hidden {
+		t.Errorf("enum in a parameter list: got error %q, warnings %q", err, warnings)
 	}
 	// gcc refuses each of these too; where the texts differ, gcc's is the comment.
 	refused := []struct{ src, want string }{

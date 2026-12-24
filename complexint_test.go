@@ -7,7 +7,7 @@ import "testing"
 // error for it.
 func TestComplexIntErrors(t *testing.T) {
 	checkRejected(t, []rejectedProgram{
-		{"_Complex _Bool x;", "syntax error"},
+		{"_Complex _Bool x;", "invalid combination of type specifiers"},
 		{"enum e { A }; _Complex enum e x;", "two or more data types"},
 		{"typedef int T; T _Complex x;", "two or more data types"},
 		{"struct s { _Complex int z : 3; };", "bit-field 'z' has invalid type"},
