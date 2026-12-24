@@ -34,7 +34,7 @@ func (d searchDirs) args() []string {
 // which newPreprocessorStdInc adds, stays behind the -isystem ones.
 func (p *preprocessor) setSearch(d searchDirs) {
 	system := slices.Clone(d.system)
-	if !p.noStdInc && !slices.Contains(d.user, defaultLibcDir) {
+	if !p.noStdInc && defaultLibcDir != "" && !slices.Contains(d.user, defaultLibcDir) {
 		system = append(system, defaultLibcDir)
 	}
 	// As in GCC a -I directory that is also a system one is searched where

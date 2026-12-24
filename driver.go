@@ -16,6 +16,7 @@ import (
 
 // options is what the command line asks for.
 type options struct {
+	sysroot       string          // --sysroot
 	language      string          // of -x, for the inputs that follow
 	asC           map[string]bool // the inputs that -x c says are C
 	syntaxOnly    bool            // -fsyntax-only
@@ -163,6 +164,18 @@ next:
 				}
 				warnOpts.strictly()
 			}
+			continue
+		}
+		if dir, ok := strings.CutPrefix(arg, "--sysroot="); ok {
+			o.sysroot = dir
+			continue
+		}
+		if arg == "--sysroot" {
+			if i+1 == len(args) {
+				return nil, fmt.Errorf("missing argument to '%s'", arg)
+			}
+			i++
+			o.sysroot = args[i]
 			continue
 		}
 		if std, ok := strings.CutPrefix(name, "std="); ok {

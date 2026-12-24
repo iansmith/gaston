@@ -71,7 +71,10 @@ flags:
   -o <file>         output file name
   -mlong-double-64  make long double the same as double
   -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)
-  -musl             link for musl (_start shim and arch primitives, no picolibc runtime)
+  -musl             compile and link for musl, from the sysroot beside gaston
+  --sysroot <dir>   the sysroot of -musl (or $GASTON_SYSROOT), as written by
+                    'go run ./cmd/muslbuild -install <dir>'; without -musl, the
+                    directory of libc/ and libgastonc.a (or $GASTON_RUNTIME)
 `)
 }
 
@@ -165,6 +168,22 @@ func main() {
 		}
 	}
 
+	var musl muslAdditions
+	var runtimeLib, linkHint string
+	if !opts.musl {
+		runtimeLib, linkHint = opts.useRuntime()
+	} else {
+		var err error
+		if musl, err = opts.useSysroot(); err != nil {
+			fmt.Fprintf(os.Stderr, "gaston: error: %v\n", err)
+			os.Exit(1)
+		}
+		search.system = append(search.system, musl.includes...)
+		if musl.libPath != "" {
+			libPaths = append(libPaths, musl.libPath)
+		}
+	}
+
 	if opts.undef {
 		defines = append(undefineTarget(), defines...)
 	}
@@ -250,6 +269,12 @@ func main() {
 				os.Exit(1)
 			}
 			inputs = append(inputs, path)
+		}
+		if musl.crt != "" {
+			inputs = append([]string{musl.crt}, inputs...)
+		}
+		if musl.libc != "" {
+			inputs = append(inputs, musl.libc)
 		}
 		if err := linkWithOptions(outFile, nil, inputs, linking); err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -443,7 +468,11 @@ func main() {
 	var objs []*objFile
 	var archivePaths []string
 
-	for _, arg := range opts.inputs {
+	inputs := opts.inputs
+	if musl.crt != "" {
+		inputs = append([]string{musl.crt}, inputs...)
+	}
+	for _, arg := range inputs {
 		ext := opts.inputExt(arg)
 		switch ext {
 		case ".c":
@@ -544,6 +573,12 @@ func main() {
 		}
 		archivePaths = append(archivePaths, path)
 	}
+	if musl.libc != "" {
+		archivePaths = append(archivePaths, musl.libc)
+	}
+	if runtimeLib != "" {
+		archivePaths = append(archivePaths, runtimeLib)
+	}
 
 	outFile := opts.output
 	if outFile == "" {
@@ -552,6 +587,9 @@ func main() {
 
 	if err := linkWithOptions(outFile, objs, archivePaths, linking); err != nil {
 		fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+		if linkHint != "" && strings.Contains(err.Error(), "undefined symbol") {
+			fmt.Fprintf(os.Stderr, "gaston: %s\n", linkHint)
+		}
 		os.Exit(1)
 	}
 	wrote("wrote", outFile)
