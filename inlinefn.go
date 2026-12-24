@@ -32,6 +32,10 @@ type inlineState struct {
 	current *inlineFunc     // the definition whose body is being read, if it may be an inline definition
 	statics []inlineStatic  // in such bodies
 	static  staticFuncs     // staticfn.go
+
+	gnuDefined map[string]srcPos // the functions with a GNU "extern inline" definition that stands, and where it is
+	overridden []srcPos          // those of such definitions that a static declaration overrode: inlinegnu.go
+	defining   bool              // inlineFunction is called with a definition
 }
 
 // inlineFunc is a function with a declaration that says inline.
@@ -79,6 +83,9 @@ func (l *lexer) inlineDeclares(ds *DeclSpec, d *Declarator, ct *CType) {
 // declares the function of that name that the file has. It returns what is
 // known of the function if a declaration of it says inline.
 func (l *lexer) inlineFunction(ds *DeclSpec, d *Declarator, ofFile bool) *inlineFunc {
+	if ofFile {
+		l.inlineOverride(ds, d, l.inline.defining)
+	}
 	fn, k := l.inline.funcs[d.Name], l.linkage[d.Name]
 	if fn != nil && ofFile && ds.IsStatic && !l.inline.defined[d.Name] && k != nil && !k.internal && !k.external && !l.gnuInline(d.Name) {
 		fn.replaced = true
@@ -122,7 +129,9 @@ func (l *lexer) inlineDefinition(ds *DeclSpec, d *Declarator) {
 	if l.inline.defined == nil {
 		l.inline.defined = make(map[string]bool)
 	}
+	l.inline.defining = true
 	fn := l.inlineFunction(ds, d, true)
+	l.inline.defining = false
 	l.inline.defined[d.Name] = true
 	if fn == nil {
 		return // no declaration of it says inline
@@ -184,6 +193,7 @@ func (l *lexer) gnuInline(name string) bool {
 // inlineUnit is called at the end of the translation unit with its
 // declarations.
 func (l *lexer) inlineUnit(decls []*Node) {
+	l.inlineOverridden(decls)
 	defer l.staticUnit(decls)
 	for _, st := range l.inline.statics {
 		fn := l.inline.funcs[st.fn]

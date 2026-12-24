@@ -348,7 +348,7 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 		}
 		// GNU C90 "extern inline" is a definition only for inlining, which the
 		// real one may follow.
-		if existing.InlineOnly {
+		if existing.InlineOnly && !sig.InlineOnly {
 			st.funcs[sig.Name] = sig
 			return nil
 		}

@@ -43,12 +43,14 @@ var oldCPrograms = []string{
 	"pragma_symbol",
 	"main_forms",
 	"pragma_poison",
+	"gnu_inline_override",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
 // gaston and by gcc.
 var oldCProgramOptions = map[string][]string{
-	"trigraph": {"-trigraphs"},
+	"trigraph":            {"-trigraphs"},
+	"gnu_inline_override": {"-fgnu89-inline"},
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -67,9 +69,9 @@ func TestOldCPrograms(t *testing.T) {
 			}
 			obj, bin := filepath.Join(dir, name+".o"), filepath.Join(dir, name)
 			opts := oldCProgramOptions[name]
-			trigraphsOption = slices.Contains(opts, "-trigraphs")
+			trigraphsOption, gnu89Inline = slices.Contains(opts, "-trigraphs"), slices.Contains(opts, "-fgnu89-inline")
 			_, err = quietly(t, func() error { return compileObjPath(src, obj, nil) })
-			trigraphsOption = false
+			trigraphsOption, gnu89Inline = false, false
 			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}

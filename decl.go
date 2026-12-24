@@ -840,7 +840,7 @@ func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
 	}
 	body.Children = append(h.sizes, body.Children...)
 	h.node.Children = append(h.node.Children, body)
-	return []*Node{h.node}
+	return l.inlineDeclared(h.node)
 }
 
 // funcNames are the names that every function declares as if its body started
