@@ -352,6 +352,9 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 		}
 	}
 	imag = l.imaginarySuffixAgain(imag, end, "floating")
+	if tok := l.wrongNumber(lval, start, end, "floating"); tok != 0 {
+		return tok
+	}
 	v, err := strconv.ParseFloat(l.src[start:end], bits)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
@@ -370,6 +373,9 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	imag := l.imaginarySuffix()
 	unsigned, long, longLong := l.intSuffix()
 	imag = l.imaginarySuffixAgain(imag, end, "integer")
+	if tok := l.wrongNumber(lval, start, end, "integer"); tok != 0 {
+		return tok
+	}
 	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
 	if err != nil {
 		l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:end]))
@@ -446,7 +452,7 @@ scan:
 			return tok
 		}
 		start := l.pos
-		if c == '0' && l.pos+1 < len(l.src) && (l.src[l.pos+1] == 'x' || l.src[l.pos+1] == 'X') {
+		if hexPrefix(l.src[l.pos:]) {
 			l.pos += 2 // skip 0x
 			for l.pos < len(l.src) && isHexDigit(l.src[l.pos]) {
 				l.pos++
