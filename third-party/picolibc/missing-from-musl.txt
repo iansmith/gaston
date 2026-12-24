@@ -1,5 +1,5 @@
 # Functions that musl's headers declare and the default runtime does not have:
-# "header function", 860 of 1499. A program that calls one does not link without
+# "header function", 855 of 1499. A program that calls one does not link without
 # -musl. Made by default_missing_test.go, which says how; do not edit.
 aio.h aio_cancel
 aio.h aio_error
@@ -416,7 +416,6 @@ stdio.h ferror_unlocked
 stdio.h fflush_unlocked
 stdio.h fgetc_unlocked
 stdio.h fgetln
-stdio.h fgetpos
 stdio.h fgets_unlocked
 stdio.h fileno_unlocked
 stdio.h flockfile
@@ -424,14 +423,11 @@ stdio.h fopencookie
 stdio.h fputc_unlocked
 stdio.h fputs_unlocked
 stdio.h fread_unlocked
-stdio.h fsetpos
 stdio.h ftrylockfile
 stdio.h funlockfile
 stdio.h fwrite_unlocked
 stdio.h getc_unlocked
 stdio.h getchar_unlocked
-stdio.h getdelim
-stdio.h getline
 stdio.h getw
 stdio.h open_memstream
 stdio.h pclose
@@ -828,7 +824,6 @@ utmpx.h updwtmpx
 utmpx.h utmpxname
 wchar.h fgetwc
 wchar.h fgetwc_unlocked
-wchar.h fgetws
 wchar.h fgetws_unlocked
 wchar.h fputwc
 wchar.h fputwc_unlocked

@@ -1,0 +1,34 @@
+line [a
+] eof 0 err 0
+line [last] eof 1 err 0
+line null eof 1 err 0
+left [keep]
+line [a
+] eof 0 err 0
+line null eof 1 err 0
+left [keep]
+line null eof 1 err 0
+left [keep]
+line [abc] eof 0 err 0
+line [def] eof 0 err 0
+line null eof 1 err 0
+left [keep]
+line [abc] eof 0 err 0
+line null eof 1 err 0
+left [keep]
+line [] eof 0 err 0
+line [] eof 0 err 0
+line [] eof 0 err 0
+line [] eof 0 err 0
+line [] eof 0 err 0
+line [] eof 0 err 0
+line [] eof 0 err 0
+line [] eof 0 err 0
+ungetc [z]
+fread 2 eof 0
+fread 0 eof 1
+end 97 -1 -1 eof 1 cleared 98
+stdin [one
+]
+stdin [two]
+stdin null

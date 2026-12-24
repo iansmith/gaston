@@ -1,0 +1,48 @@
+== r at 0
+open ab.cd###
+read ab.cd### eof 1 err 0
+read ab.cd### eof 1 err 0
+seek end 0 at 8
+== r+ at 0
+open ab.cd###
+read ab.cd### eof 1 err 0
+read ab.cd### eof 1 err 0
+seek end 0 at 8
+== rb at 0
+open ab.cd###
+read ab.cd### eof 1 err 0
+read ab.cd### eof 1 err 0
+seek end 0 at 8
+== w at 0
+open ab.cd###
+seek end 0 at 0
+== w+ at 0
+open .b.cd###
+read  eof 1 err 0
+read  eof 1 err 0
+seek end 0 at 0
+== a at 2
+open ab.cd###
+seek end 0 at 2
+== a+ at 2
+open ab.cd###
+read  eof 1 err 0
+read ab eof 1 err 0
+seek end 0 at 2
+put 1 at 2
+w xy.cd###
+over zy.cd###
+seek end 0 at 2
+past -1
+before -1
+to size 0 at 8
+closed zy.cd###
+wrote 4 at 4
+full 123.d###
+at 3
+append abe.d###
+read abe eof 1 err 0
+read own text eof 1 err 0
+write on r -1
+read on w -1
+mode q 1 1

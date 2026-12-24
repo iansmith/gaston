@@ -1,6 +1,6 @@
 /* wchar.h — gaston's <wchar.h>, both as libc/wchar.h and as the built-in
  * header. The types are those libgastonc.a was compiled with. It declares the
- * functions that the archive has: there are no wide streams. */
+ * functions that the archive has: of the wide streams only fgetws. */
 #ifndef _WCHAR_H
 #define _WCHAR_H
 
@@ -18,6 +18,7 @@ typedef struct {
     } __value;
 } mbstate_t;
 struct tm;
+typedef struct _IO_FILE FILE;
 
 #define NULL 0
 #define WEOF ((wint_t)-1)
@@ -32,6 +33,7 @@ size_t mbrtowc(wchar_t *pwc, const char *s, size_t n, mbstate_t *ps);
 size_t wcrtomb(char *s, wchar_t wc, mbstate_t *ps);
 size_t mbsrtowcs(wchar_t *dst, const char **src, size_t len, mbstate_t *ps);
 size_t wcsrtombs(char *dst, const wchar_t **src, size_t len, mbstate_t *ps);
+wchar_t *fgetws(wchar_t *s, int size, FILE *stream);
 
 double             wcstod(const wchar_t *s, wchar_t **end);
 float              wcstof(const wchar_t *s, wchar_t **end);

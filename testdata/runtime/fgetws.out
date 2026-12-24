@@ -1,0 +1,14 @@
+5 [abcd/] eof 0 err 0
+1 [/] eof 0 err 0
+4 [last] eof 1 err 0
+null eof 1 err 0
+2 [a/] eof 0 err 0
+null eof 1 err 0
+null eof 1 err 0
+3 [abc] eof 0 err 0
+3 [def] eof 0 err 0
+1 [g] eof 1 err 0
+null eof 1 err 0
+4 [one/] eof 0 err 0
+3 [two] eof 1 err 0
+null eof 1 err 0

@@ -74,7 +74,7 @@ func TestDefaultRuntimeHasNoUchar(t *testing.T) {
 // The wide streams are not in the archive, and setlocale knows no UTF-8.
 func TestDefaultRuntimeHasNoWideStreams(t *testing.T) {
 	defined := archiveFunctions(t)
-	for _, name := range []string{"wprintf", "fwprintf", "swprintf", "vswprintf", "wscanf", "swscanf", "fgetwc", "fputwc", "fgetws", "fputws"} {
+	for _, name := range []string{"wprintf", "fwprintf", "swprintf", "vswprintf", "wscanf", "swscanf", "fgetwc", "fputwc", "fputws"} {
 		if defined[name] {
 			t.Errorf("the archive has %s now: <wchar.h> and third-party/picolibc/README.md say it has not", name)
 		}

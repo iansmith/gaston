@@ -269,7 +269,7 @@ class but that and `SAME` makes the exit status 1. gaston is given
 13 warns about and gaston otherwise refuses. Without csmith the command says
 that it checked nothing and exits with status 0.
 
-## What the failures are (master after PR #118)
+## What the failures are (master after PR #119)
 
 41 of the 45 entries pass. `brotli`, `xxhash` and `mbedtls` (inline asm, reduction 6) do
 not compile, and each has a second entry that avoids the construct and passes.
