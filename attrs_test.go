@@ -35,6 +35,8 @@ func TestAttrSpellings(t *testing.T) {
 		"returns_twice":          {"", func(n *Node, s *SymbolAttrs) bool { return s.ReturnsTwice }},
 		"no_instrument_function": {"", func(n *Node, s *SymbolAttrs) bool { return s.NoInstrument }},
 		"destructor":             {"(0x10)", func(n *Node, s *SymbolAttrs) bool { return s.FiniArray == ".fini_array.00016" }},
+		"used":                   {"", func(n *Node, s *SymbolAttrs) bool { return s.Used }},
+		"always_inline":          {"", func(n *Node, s *SymbolAttrs) bool { return s.AlwaysInline }},
 	}
 	decls := []string{
 		"%s extern int sym;", "extern %s int sym;", "extern int %s sym;", "extern int sym %s;",
@@ -57,8 +59,8 @@ func TestAttrSpellings(t *testing.T) {
 			} {
 				attr := fmt.Sprintf(form, spelling+tt.arg)
 				for _, decl := range decls {
-					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice" || name == "no_instrument_function") && !strings.Contains(decl, "sym(int)") {
-						continue // for functions only
+					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice" || name == "no_instrument_function" || name == "used") && !strings.Contains(decl, "sym(int)") {
+						continue // for functions only, or recorded for those only
 					}
 					src := "int sym0;\n" + fmt.Sprintf(decl, attr)
 					prog, l := parseAttrs(src)

@@ -51,6 +51,7 @@ func mergeGlobals(globals []IRGlobal) []IRGlobal {
 type linkage struct {
 	internal bool // one is static
 	external bool // one is not inline, or is extern
+	inline   bool // one is inline
 }
 
 // noteLinkage records the specifiers of a file-scope declaration of the function
@@ -66,6 +67,7 @@ func (l *lexer) noteLinkage(ds *DeclSpec, name string) {
 	}
 	k.internal = k.internal || ds.IsStatic
 	k.external = k.external || !ds.IsInline || ds.IsExtern
+	k.inline = k.inline || ds.IsInline
 }
 
 // funcLinkage gives every declaration of a function the linkage that they have
@@ -88,6 +90,7 @@ func (l *lexer) funcLinkage(decls []*Node) {
 			continue
 		}
 		s := l.symAttrs[n.Name]
+		n.OnDemand = onDemand(n, k.inline, s)
 		gnu := cStd.gnuInline() || s != nil && s.GNUInline
 		switch {
 		case n.IsStatic:
