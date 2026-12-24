@@ -18,7 +18,7 @@ import (
 // oldCPrograms are the programs of testdata/oldc, each with the output and the
 // exit status that gcc's build of it has.
 var oldCPrograms = []string{
-	"typeof_string",
+	"typeof_names", "typeof_string",
 	"escape_range",
 	"dollar_ucn",
 	"knr_define",

@@ -205,7 +205,9 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF, REGISTER, AUTO:
 		t.afterType = afterType
 	case TYPEOF:
-		// Its operand follows; with it, it is a type specifier.
+		// Its operand follows; with it, it is a type specifier, after which a
+		// typedef name is the name that is declared.
+		t.alignas = append(t.alignas, openAlignas{top, top.parens, true})
 	case '*':
 		t.afterType, t.declarator = afterType, declarator
 		return tok
