@@ -37,6 +37,8 @@ type irGen struct {
 	gotos           []userGoto
 	staticLits      map[*Node]string  // compound literals with static storage → global name
 	complexHelpers  map[string]bool   // routines of complexrt.go that the program calls
+	lattices        partLattices      // of the current function: see localLattices
+	globalLattices  partLattices
 }
 
 // localInfo tracks what we know about a local name during IR gen.
@@ -150,6 +152,8 @@ func genIR(prog *Node) *IRProgram {
 		}
 	}
 
+	g.globalLattices = globalLattices(prog)
+
 	// Second pass: register global variable declarations.
 	for _, decl := range prog.Children {
 		if decl.Kind == KindVarDecl && !decl.IsConst {
@@ -250,6 +254,7 @@ func (g *irGen) genFunc(n *Node) {
 	g.locals = make(map[string]localInfo)
 	g.currentFuncName = n.Name
 	g.staticLocals = make(map[string]string)
+	g.lattices = localLattices(n, g.globalLattices)
 
 	// A struct returned in memory: the caller passes the destination address in
 	// X8, which any inner call clobbers, so it is saved in the frame on entry.

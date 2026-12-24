@@ -661,7 +661,7 @@ primary_expr
 	: ID                  { $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
 	| NUM                 { $$ = numNode($1, $<kind>1, $<flag>1); $$.Pos = $<pos>1 }
 	| FNUM                { $$ = fnumNode($<pos>1, $1, $<kind>1) }
-	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<kind>1) }
+	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<ival>1, $<kind>1, $<flag>1) }
 	| CHAR_LIT            { $$ = &Node{Pos: $<pos>1, Kind: KindCharLit, Val: $1, Type: TypeInt} }
 	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)); $$.Pos = $<pos>1 }
 	| '(' comma_expr ')'  { $$ = $2 }

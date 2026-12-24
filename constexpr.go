@@ -5,14 +5,17 @@ package main
 type constVal struct {
 	isFP bool
 	fval float64
-	// A complex value has isFP and cplx set, its real part in fval and its
-	// imaginary part in imag.
-	cplx bool
-	imag float64
+	// A complex value has cplx set. With floating parts it has isFP too, its
+	// real part in fval and its imaginary part in imag; with integer parts the
+	// real part is in ival and the imaginary part in iimag.
+	cplx  bool
+	imag  float64
+	iimag int64
 
 	ival int64 // integer value, or addend of an address
-	// The upper half of ival where the type has 128 bits: see const128.go.
-	hi int64
+	// The upper halves of ival and iimag where the type has 128 bits: see
+	// const128.go.
+	hi, ihi int64
 
 	sym  string // object or function, as named in the source after scoping
 	lit  *Node  // KindStrLit or KindCompoundLit whose address is taken
@@ -39,7 +42,7 @@ func (v constVal) isTrue() bool {
 	if v.isFP {
 		return v.fval != 0 || v.imag != 0
 	}
-	return v.isAddr() || v.ival != 0 || v.hi != 0
+	return v.isAddr() || v.ival != 0 || v.iimag != 0 || v.hi != 0 || v.ihi != 0
 }
 
 // convert converts v from type from to type to as if by assignment, by the same

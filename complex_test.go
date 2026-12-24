@@ -18,6 +18,12 @@ var complexTests = []string{
 	"arith",    // + - * / == over zeros, infinities and NaNs in each part
 	"nanorder", // the order of the operands of a real and a complex one
 	"header",   // <complex.h> of the default runtime: I, CMPLX and no functions
+
+	// Integer parts (GNU C): see complexint.go.
+	"int",       // spellings, sizes, the types of expressions, conversions, operators
+	"intarith",  // + - * / == over values that wrap, in each of the thirteen part types
+	"intdiv",    // the divisors that gcc knows to have no real part
+	"intstatic", // initializers of static objects
 }
 
 func TestComplex(t *testing.T) {
@@ -176,11 +182,6 @@ func TestComplexErrors(t *testing.T) {
 	checkRejected(t, []rejectedProgram{
 		{"_Imaginary double x;", "_Imaginary types are not supported"},
 		{"double _Imaginary x;", "_Imaginary types are not supported"},
-		{"int _Complex x;", "_Complex integer types are not supported"},
-		{"unsigned _Complex x;", "_Complex integer types are not supported"},
-		{"_Complex char x;", "_Complex integer types are not supported"},
-		{"int a = sizeof 2i;", "imaginary integer constant"},
-		{"int a = sizeof 2jL;", "imaginary integer constant"},
 		{"_Complex float _Complex z;", "invalid combination of type specifiers"},
 		{"_Complex void v;", "invalid combination of type specifiers"},
 		{"typedef double D; D _Complex z;", "two or more data types"},

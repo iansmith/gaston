@@ -654,7 +654,7 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 			continue
 		}
 		v, ok := st.evalConst(c.Children[0])
-		if !ok || v.isFP || v.isAddr() {
+		if !ok || v.isFP || v.cplx || v.isAddr() {
 			st.errorAt(c, errs, "case label is not an integer constant expression")
 			continue
 		}

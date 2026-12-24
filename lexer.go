@@ -331,7 +331,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			l.pos++
 		}
 	}
-	imag = l.imaginarySuffix() || imag
+	imag = l.imaginarySuffixAgain(imag, end, "floating")
 	v, err := strconv.ParseFloat(l.src[start:end], bits)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
@@ -349,9 +349,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	imag := l.imaginarySuffix()
 	unsigned, long, longLong := l.intSuffix()
-	if l.imaginarySuffix() || imag {
-		l.Error("imaginary integer constant: _Complex integer types are not supported")
-	}
+	imag = l.imaginarySuffixAgain(imag, end, "integer")
 	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
 	if err != nil {
 		l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:end]))
@@ -370,6 +368,9 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	}
 	lval.ival = int(v)
 	lval.flag = longLong && (lval.kind == TypeLong || lval.kind == TypeUnsignedLong)
+	if imag {
+		return IMAGNUM
+	}
 	return NUM
 }
 
