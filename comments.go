@@ -14,6 +14,7 @@ const (
 	spacedSplice     = "backslash and newline separated by space"
 	multiLineComment = "multi-line comment"
 	commentInComment = `"/*" within comment`
+	slashesNotC90    = "C++ style comments are not allowed in ISO C90"
 )
 
 func init() {
@@ -88,4 +89,48 @@ func (p *preprocessor) inComment(f *ppFile, end int) int {
 		n++
 	}
 	return n
+}
+
+// lineCommentAt reports whether the "//" at offset at of f.src, which the
+// tokens toks precede on its line, begins a comment. It does from C99 on, and
+// in GNU C90, where gcc says once in each file that it is not C90's when it is
+// pedantic. With -std=c89 gcc 13 makes an error of that, once in each file,
+// and then reads a comment; but where a program of C90 may well have two
+// division signs it reads them: before a "*", which begins the comment of
+// "a //* b */ c", in a directive, and in the lines that #if skips. A system
+// header has its comments in every mode.
+func (p *preprocessor) lineCommentAt(f *ppFile, toks []ppTok, at int) bool {
+	if cStd.version >= "199901L" {
+		return true
+	}
+	line := f.line
+	for _, splice := range f.splices {
+		if splice <= at {
+			line++
+		}
+	}
+	if inSystemHeader(f.name, line) || strings.HasPrefix(f.name, "<") {
+		return true
+	}
+	const once = "note: (this will be reported only once per input file)"
+	if !cStd.strict {
+		// As in extension, the message has no -W name of its own.
+		if show, _ := warnOpts.decide("pedantic"); show && !f.slashes {
+			f.slashes = true
+			p.pedwarnAt(line, slashesNotC90)
+			p.report(f.name, line, once)
+		}
+		return true
+	}
+	toks = withoutDirectiveComments(slices.Clone(toks))
+	directive := len(toks) > 0 && toks[0].text == "#"
+	if directive || strings.HasPrefix(f.src[at:], "//*") || !f.conds[len(f.conds)-1].active {
+		return false
+	}
+	if !f.slashes {
+		f.slashes = true
+		p.errorf(f.name, line, slashesNotC90)
+		p.report(f.name, line, once)
+	}
+	return true
 }
