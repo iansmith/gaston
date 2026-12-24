@@ -72,6 +72,9 @@ func TestAttrSpellings(t *testing.T) {
 						// TestAttrPointerType.
 						decl = strings.Replace(decl, "*%s", "%s *", 1)
 					}
+					if name == "gnu_inline" {
+						decl = "inline " + decl // ignored in a declaration that does not say so: TestGNUInlineDeclarations
+					}
 					src := "int sym0;\n" + fmt.Sprintf(decl, attr)
 					prog, l := parseAttrs(src)
 					if l.errors > 0 {

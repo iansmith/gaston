@@ -52,6 +52,7 @@ type linkage struct {
 	internal bool // one is static
 	external bool // one is not inline, or is extern
 	inline   bool // one is inline
+	gnu      gnuLinkage
 }
 
 // noteLinkage records the specifiers of a file-scope declaration of the function
@@ -65,8 +66,10 @@ func (l *lexer) noteLinkage(ds *DeclSpec, name string) {
 	if ds.IsStatic && k.external && !k.internal {
 		l.Error(fmt.Sprintf("static declaration of '%s' follows non-static declaration", name))
 	}
+	gnu := l.gnuInlineHere(ds, name)
+	l.noteGNUInline(k, ds, name, gnu)
 	k.internal = k.internal || ds.IsStatic
-	k.external = k.external || !ds.IsInline || ds.IsExtern != l.gnuInlineHere(name) // in GNU C90 "extern inline" is the one that is not
+	k.external = k.external || !ds.IsInline || ds.IsExtern != gnu // in GNU C90 "extern inline" is the one that is not
 	k.inline = k.inline || ds.IsInline
 }
 
@@ -74,12 +77,19 @@ func (l *lexer) noteLinkage(ds *DeclSpec, name string) {
 // together, and finds the inline definitions that do not define the function
 // outside this file. In C99 that is a definition whose declarations are all
 // inline and not extern (C11 6.7.4p7). In GNU C90, and with the attribute
-// gnu_inline, it is one that is itself "extern inline".
+// gnu_inline, it is one that is itself "extern inline", if no declaration is
+// inline without extern, or one that another definition follows (inlinegnu.go).
 //
 // As in GCC with optimization, the file's calls of such a function run a local
 // copy of the definition (inlineCopy), and its address is that of the external
 // definition, which some other file must have.
 func (l *lexer) funcLinkage(decls []*Node) {
+	everyFile := make(map[string]bool) // functions with a definition that is not "extern inline"
+	for _, n := range decls {
+		if n.Kind == KindFunDecl && !n.IsExtern && !n.InlineOnly {
+			everyFile[n.Name] = true
+		}
+	}
 	for _, n := range decls {
 		k := l.linkage[n.Name]
 		if n.Kind != KindFunDecl || k == nil {
@@ -97,6 +107,8 @@ func (l *lexer) funcLinkage(decls []*Node) {
 			n.InlineOnly = false
 		case !gnu:
 			n.InlineOnly = !k.external
+		case k.gnu.external && !everyFile[n.Name]:
+			n.InlineOnly = false
 		}
 	}
 }

@@ -1271,9 +1271,8 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		}
 	case attrGNUInline:
 		if !n.IsInline {
-			// gcc's warning. The attribute is kept all the same, for a later
-			// declaration of the function that says inline: TestAttrSpellings.
 			l.ignored(a)
+			return
 		}
 		s.GNUInline = true
 	case attrReturnsTwice:

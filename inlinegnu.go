@@ -42,7 +42,7 @@ func (l *lexer) inlineOverride(ds *DeclSpec, d *Declarator, defines bool) {
 	case stands && defines:
 		delete(in.gnuDefined, d.Name) // the definition for every file, or a redefinition
 	}
-	if k := l.linkage[d.Name]; defines && ds.IsInline && ds.IsExtern && !ds.IsStatic && (k == nil || !k.internal) && l.gnuInlineHere(d.Name) && !stands {
+	if k := l.linkage[d.Name]; defines && ds.IsInline && ds.IsExtern && !ds.IsStatic && (k == nil || !k.internal) && l.gnuInlineHere(ds, d.Name) && !stands {
 		if in.gnuDefined == nil {
 			in.gnuDefined = make(map[string]srcPos)
 		}
@@ -56,12 +56,51 @@ func (l *lexer) inlineOverride(ds *DeclSpec, d *Declarator, defines bool) {
 // which is applied when the declaration is complete. The attributes of a
 // definition are those of the frame around its body if the brace has been
 // read.
-func (l *lexer) gnuInlineHere(name string) bool {
+//
+// The attribute says something in a declaration that says inline, and is
+// ignored in any other: "__attribute__((gnu_inline)) int f(void) { ... }"
+// defines an ordinary function, and does not change a later inline of f.
+func (l *lexer) gnuInlineHere(ds *DeclSpec, name string) bool {
+	return l.gnuInline(name) || ds.IsInline && l.hasPending(attrGNUInline)
+}
+
+// hasPending reports whether the declaration that is being read has an
+// attribute of the kind k that has not been applied yet.
+func (l *lexer) hasPending(k attrKind) bool {
 	pending := l.frame.attrs
 	if n := len(l.frames); len(pending) == 0 && n > 0 && l.inline.defining {
 		pending = l.frames[n-1].attrs
 	}
-	return l.gnuInline(name) || slices.ContainsFunc(pending, func(a declAttr) bool { return a.kind == attrGNUInline })
+	return slices.ContainsFunc(pending, func(a declAttr) bool { return a.kind == k })
+}
+
+// gnuLinkage is what the inline declarations of a function in the file say
+// about the attribute gnu_inline.
+type gnuLinkage struct {
+	with, without bool // one has it, one has it not
+	external      bool // one makes the definition, where inline is that of GNU C90, one for every file
+}
+
+// noteGNUInline is called with every declaration of a function of the file;
+// gnu: inline has the meaning of GNU C90 in it. In gcc either all that say
+// inline have the attribute, or none.
+func (l *lexer) noteGNUInline(k *linkage, ds *DeclSpec, name string, gnu bool) {
+	if !ds.IsInline {
+		return
+	}
+	g := &k.gnu
+	if ds.IsStatic && !k.internal {
+		*g = gnuLinkage{} // another function: inlineOverride
+	}
+	if !l.hasPending(attrCopy) {
+		has := l.hasPending(attrGNUInline)
+		if has && g.without || !has && g.with {
+			l.Error("'gnu_inline' attribute present on '" + name + "' but not here")
+			*g = gnuLinkage{}
+		}
+		g.with, g.without = g.with || has, g.without || !has
+	}
+	g.external = g.external || gnu && !ds.IsExtern
 }
 
 // inlineDeclared is called with a function definition n when its body has
