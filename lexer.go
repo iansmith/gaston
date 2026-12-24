@@ -40,6 +40,8 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
+
+	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
 	closedEnum        bool              // the last '}' closed the list of an enum
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	symAttrs          map[string]*SymbolAttrs
@@ -289,6 +291,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		l.prevTok2, l.prevTok = l.prevTok, tok
 		return tok
 	}
+	l.visBefore = l.vis
 	tok := l.lex(lval)
 	if transparent(tok) {
 		return tok
@@ -382,7 +385,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
-		case c == '#' && (l.lineMarker() || l.packPragma()):
+		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma()):
 		default:
 			goto scan
 		}

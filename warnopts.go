@@ -29,6 +29,7 @@ var warningClasses = []struct{ text, class string }{
 	{"#warning", "cpp"},
 	{"invalid #pragma", "pragmas"},
 	{"#pragma pack", "pragmas"},
+	{"#pragma GCC visibility", "pragmas"},
 	{"alignment must be a small power of two", "pragmas"},
 	{"attribute directive ignored", "attributes"},
 	{"implicit declaration of function", "implicit-function-declaration"},

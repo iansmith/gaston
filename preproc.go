@@ -1433,6 +1433,7 @@ type preprocessor struct {
 	defines      map[string]*macroDef
 	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
 	pack         packState              // #pragma pack
+	vis          visState               // #pragma GCC visibility
 	once         []os.FileInfo          // files with #pragma once
 	counter      int                    // the next value of __COUNTER__
 	class        *string                // the class of the warning being reported, if its text does not tell
@@ -2972,6 +2973,9 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 	case "GCC":
 		if len(toks) > 1 && toks[1].text == "error" {
 			p.errorAt(line, "#pragma GCC error %s", spell(toks[2:]))
+		}
+		if len(toks) > 1 && toks[1].text == "visibility" {
+			return p.pragmaVisibility(toks[1], toks[2:], line)
 		}
 
 	case "pack":

@@ -1,0 +1,6 @@
+calloc STB_GLOBAL STV_DEFAULT undefined
+dup STB_GLOBAL STV_HIDDEN defined
+malloc STB_GLOBAL STV_DEFAULT undefined
+strcpy STB_GLOBAL STV_DEFAULT undefined
+strlen STB_GLOBAL STV_DEFAULT undefined
+zero STB_GLOBAL STV_DEFAULT defined

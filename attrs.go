@@ -331,11 +331,12 @@ func (l *lexer) misplaced(a declAttr) {
 type lexPos struct {
 	pos int
 	srcPos
+	vis int // see lexer.vis
 }
 
-func (l *lexer) here() lexPos { return lexPos{l.pos, l.srcPos} }
+func (l *lexer) here() lexPos { return lexPos{l.pos, l.srcPos, l.vis} }
 
-func (l *lexer) goTo(p lexPos) { l.pos, l.srcPos = p.pos, p.srcPos }
+func (l *lexer) goTo(p lexPos) { l.pos, l.srcPos, l.vis = p.pos, p.srcPos, p.vis }
 
 // scanAttribute consumes the ((...)) after __attribute__ and records its
 // attributes. Those of a struct or union type are returned as tokens.
@@ -613,7 +614,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		l.alignTypedefs(typedefs, attrs)
 		return nodes
 	}
-	if len(attrs) == 0 {
+	if len(attrs) == 0 && l.vis == noVisibility && l.visBefore == noVisibility {
 		return nodes
 	}
 	var decls []*Node
@@ -635,6 +636,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 			l.applyAttr(n, a)
 		}
 	}
+	l.pragmaVisibility(decls)
 	return nodes
 }
 
@@ -722,6 +724,8 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrVisibility:
 		if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true
+		} else if s.Visibility != visibilities[a.str] {
+			l.warn("redeclaration of '" + n.Name + "' with different visibility (old visibility preserved)")
 		}
 	}
 }
