@@ -16,15 +16,6 @@ gets
 # musl's <signal.h>:
 
 # musl's <stdio.h>:
-asprintf
-fdopen
-fileno
-fmemopen
-fseeko
-ftello
-setbuffer
-setlinebuf
-vasprintf
 
 # musl's <stdlib.h>:
 a64l
