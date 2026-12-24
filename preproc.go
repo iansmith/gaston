@@ -2148,6 +2148,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__TIME__"] = text(func(p *preprocessor) string { return p.started.Format("15:04:05") })
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
+	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
 	if useLongDouble64 {
 		// Not of binary128, whose arithmetic is double's.

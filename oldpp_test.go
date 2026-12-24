@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The tests of oldpp.go, in the manner of oldc_test.go: what gcc 13 does is in
@@ -335,6 +336,31 @@ func TestSystemHeaderDirectives(t *testing.T) {
 			if (got.status == 0) != tt.ok || said == tt.silent {
 				t.Errorf("%s %s: status %d, want ok %v and silent %v:\n%s", filepath.Base(cc), tt.opts, got.status, tt.ok, tt.silent, got.stderr)
 			}
+		}
+	}
+}
+
+// TestFileNameAndTimestamp: __FILE_NAME__ is __FILE__ without its
+// directories, and __TIMESTAMP__ the time the file being read was last
+// changed, in local time: of the header in a header, and after a #line still
+// of the file itself. gcc 13 has both.
+func TestFileNameAndTimestamp(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"sub/h.h": "h: __FILE_NAME__ __FILE__ __TIMESTAMP__\n",
+		"t.c": "#include \"sub/h.h\"\nc: __FILE_NAME__ __TIMESTAMP__\n#line 7 \"x/y/z.c\"\nl: __FILE_NAME__ __FILE__ __TIMESTAMP__ __LINE__\n" +
+			"#ifdef __TIMESTAMP__\n#ifdef __FILE_NAME__\ndefined\n#endif\n#endif\n",
+	})
+	source, header := time.Date(2001, 2, 3, 4, 5, 6, 0, time.Local), time.Date(1999, 12, 31, 23, 59, 58, 0, time.Local)
+	for name, at := range map[string]time.Time{"t.c": source, "sub/h.h": header} {
+		if err := os.Chtimes(filepath.Join(dir, name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "h: \"h.h\" \"sub/h.h\" \"Fri Dec 31 23:59:58 1999\"\nc: \"t.c\" \"Sat Feb  3 04:05:06 2001\"\n" +
+		"l: \"z.c\" \"x/y/z.c\" \"Sat Feb  3 04:05:06 2001\" 7\ndefined\n"
+	for _, cc := range cppCompilers(t) {
+		if r := runIn(t, dir, cc, "-E", "-P", "t.c"); r.status != 0 || r.stdout != want || r.stderr != "" {
+			t.Errorf("%s: status %d\n%s%s", filepath.Base(cc), r.status, r.stdout, r.stderr)
 		}
 	}
 }
