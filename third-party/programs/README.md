@@ -46,6 +46,7 @@ inputs are in `workloads/`. The sources are never edited.
 | BearSSL 0.6 | the self-tests of `test_crypto.c` |
 | libyaml 0.2.5 | the package's test programs on `doc.yaml` |
 | GNU bc 1.07.1 | `bc -l` on `script.bc` |
+| IJG JPEG 9f | `cjpeg`, `djpeg`, `jpegtran`, `rdjpgcom`, `wrjpgcom`: the package's `make check`, and the float and fast transforms, arithmetic coding, scaling, colormaps, lossless transformations |
 | brotli 1.1.0 | the command line tool: qualities 0 to 11, windows of 16 to 26 bits, files and pipes |
 | lz4 1.10.0 | the command line tool: levels, block modes, four threads, the legacy format; `frametest` and `fuzzer` with a fixed seed |
 | miniz 3.0.2 | its six examples: zlib streams in memory and from files, the low-level API, a ZIP archive, a PNG |
