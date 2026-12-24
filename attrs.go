@@ -275,6 +275,7 @@ type declAttr struct {
 	num  int    // aligned
 	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only
 	decl int    // index of the declarator it follows, or allDeclarators
+	spec bool   // it is on a struct, union or enum specifier, not among the specifiers of the declaration
 }
 
 const allDeclarators = -1
@@ -393,7 +394,7 @@ func isAttrToken(tok int) bool { return tok == ATTR_PACKED || tok == ATTR_ALIGNE
 // was not applied to anything.
 func (l *lexer) endDecl() {
 	for _, a := range l.frame.attrs {
-		l.misplaced(a)
+		l.misplaced(a, false)
 	}
 	l.frame.attrs = nil
 	l.frame.typedefs = nil
@@ -419,8 +420,25 @@ func (l *lexer) notOnType(a declAttr) {
 	l.warn("'" + a.name + "' attribute does not apply to types")
 }
 
-// misplaced reports an attribute that applies to nothing.
-func (l *lexer) misplaced(a declAttr) {
+// nothingDeclared is called for a declaration without a declarator. The
+// attributes among its specifiers say nothing then, of an unnamed struct or
+// union member either. One on a struct, union or enum specifier would say
+// something about the type, and stays to be reported.
+func (l *lexer) nothingDeclared() {
+	kept := l.frame.attrs[:0]
+	for _, a := range l.frame.attrs {
+		if a.spec {
+			kept = append(kept, a)
+		} else {
+			l.misplaced(a, true)
+		}
+	}
+	l.frame.attrs = kept
+}
+
+// misplaced reports an attribute that applies to nothing. empty says that it
+// is among the specifiers of a declaration without a declarator.
+func (l *lexer) misplaced(a declAttr, empty bool) {
 	if functionOnly(a.kind) { // the declaration has a type and no declarator
 		l.notOnType(a)
 		return
@@ -434,7 +452,12 @@ func (l *lexer) misplaced(a declAttr) {
 	case attrThread:
 		l.Error("'" + a.name + "' on something other than a variable")
 	default:
-		l.Error("attribute '" + a.name + "' is not supported here")
+		// Among the specifiers of a declaration that declares nothing it
+		// says nothing, to gcc either, which has only its warning for such
+		// a declaration.
+		if !empty {
+			l.Error("attribute '" + a.name + "' is not supported here")
+		}
 	}
 }
 
@@ -500,7 +523,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		if !l.argCount(name, arg) {
 			continue
 		}
-		a := declAttr{kind: attrKinds[name], name: name, decl: l.frame.commas}
+		a := declAttr{kind: attrKinds[name], name: name, decl: l.frame.commas, spec: onType || onEnum}
 		if name == "mode" {
 			switch mode := l.modeArg(arg); {
 			case mode == 0: // reported
@@ -781,7 +804,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 			targets = decls[a.decl : a.decl+1]
 		}
 		if len(targets) == 0 {
-			l.misplaced(a)
+			l.misplaced(a, false)
 		}
 		for _, n := range targets {
 			l.applyAttr(n, a)
@@ -801,7 +824,7 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 			continue
 		}
 		if a.kind != attrAligned {
-			l.misplaced(a)
+			l.misplaced(a, false)
 			continue
 		}
 		for i := range aligns {

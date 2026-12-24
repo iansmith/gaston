@@ -902,6 +902,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 func (l *lexer) emptyDecl(ds *DeclSpec) {
 	l.noAutoType(ds)
 	l.emptyDeclaration(ds)
+	l.nothingDeclared()
 }
 
 // arrayStatic marks "static" among what stands between the brackets of an
@@ -933,7 +934,12 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		l.Error("storage class specified for a member")
 	}
 	l.noAutoType(ds)
+	// An unnamed struct or union member has no declarator, so "packed" and
+	// the attributes of attrs.go among the specifiers say nothing of it, as
+	// in gcc: only its type's own count.
+	unnamed := decls == nil
 	if decls == nil {
+		l.nothingDeclared()
 		if !ds.isAnon {
 			// "struct tag { ... };" only declares the tag.
 			l.emptyMember()
@@ -957,7 +963,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		if n.TypeofExpr != nil {
 			ct = l.memberTypeof(n)
 		}
-		n.IsPacked, n.Align = attrs.packed, attrs.align
+		n.IsPacked, n.Align = attrs.packed && !unnamed, attrs.align
 		if d.width != nil {
 			l.noAlignas(ds, "a bit-field")
 			// gcc has the type as written limit the width, not the mode.

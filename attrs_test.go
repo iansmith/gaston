@@ -743,3 +743,62 @@ func TestAttributeArity(t *testing.T) {
 		}
 	}
 }
+
+// TestAttributeDeclaresNothing: an attribute among the specifiers of a
+// declaration that declares nothing says nothing: gcc has its warning for
+// the declaration, where it has one, and no error. (On the struct, union or
+// enum specifier itself an attribute is about the type: TestPackedEnum and
+// TestAttrErrors.) GASTON_CHECK_GCC asks gcc.
+func TestAttributeDeclaresNothing(t *testing.T) {
+	const useless = "warning: useless type name in empty declaration"
+	tests := []struct{ src, warning string }{
+		{"__attribute__((aligned(8))) int;", useless},
+		{"int __attribute__((aligned(8)));", useless},
+		{"__attribute__((weak)) int;", useless},
+		{"__attribute__((section(\"x\"))) int;", useless},
+		{"__attribute__((no_instrument_function)) int;", useless},
+		{"typedef int T; __attribute__((aligned(8))) T;", useless},
+		{"void f(void) { __attribute__((aligned(8))) int; }", useless},
+		{"struct s { __attribute__((aligned(8))) int; };", "warning: declaration does not declare anything"},
+		// The attribute is not the type's: its alignment and size stay.
+		{"__attribute__((aligned(8))) struct s { char c; }; _Static_assert(_Alignof(struct s) == 1, \"\");", ""},
+		{"__attribute__((aligned(8))) union u { char c; }; _Static_assert(_Alignof(union u) == 1, \"\");", ""},
+		{"__attribute__((aligned(8))) enum e { A }; _Static_assert(_Alignof(enum e) == 4, \"\");", ""},
+		{"__attribute__((aligned(8))) struct t;", ""},
+		{"__attribute__((weak)) struct s { char c; };", ""},
+		{"__attribute__((section(\"x\"))) struct s { char c; };", ""},
+		{"__attribute__((alias(\"x\"))) struct s;", ""},
+		{"void f(void) { __attribute__((aligned(8))) struct s { char c; }; _Static_assert(_Alignof(struct s) == 1, \"\"); }", ""},
+		// An unnamed member has no declarator either; after its brace the
+		// attribute is the type's.
+		{"struct s { char c; __attribute__((aligned(16))) struct { int a; }; }; _Static_assert(_Alignof(struct s) == 4 && sizeof(struct s) == 8, \"\");", ""},
+		{"struct s { char c; __attribute__((aligned(16))) union { int a; }; }; _Static_assert(_Alignof(struct s) == 4 && sizeof(struct s) == 8, \"\");", ""},
+		{"struct s { char c; struct { int a; } __attribute__((aligned(16))); }; _Static_assert(_Alignof(struct s) == 16 && sizeof(struct s) == 32, \"\");", ""},
+		{"struct s { char c; __attribute__((packed)) struct { int a; }; }; _Static_assert(_Alignof(struct s) == 4 && sizeof(struct s) == 8, \"\");", ""},
+		{"struct s { char c; __attribute__((packed)) union { int a; long b; }; }; _Static_assert(_Alignof(struct s) == 8 && sizeof(struct s) == 16, \"\");", ""},
+		{"struct s { char c; __attribute__((packed, aligned(2))) struct { int a; }; }; _Static_assert(_Alignof(struct s) == 4 && sizeof(struct s) == 8, \"\");", ""},
+		{"struct s { char c; struct { int a; } __attribute__((packed)); }; _Static_assert(_Alignof(struct s) == 1 && sizeof(struct s) == 5, \"\");", ""},
+		{"struct s { char c; struct __attribute__((packed)) { int a; }; }; _Static_assert(_Alignof(struct s) == 1 && sizeof(struct s) == 5, \"\");", ""},
+		{"struct s { char c; __attribute__((packed)) struct { int a; } m; }; _Static_assert(_Alignof(struct s) == 1 && sizeof(struct s) == 5, \"\");", ""},
+		{"struct __attribute__((packed)) s { char c; struct { int a; }; }; _Static_assert(_Alignof(struct s) == 1 && sizeof(struct s) == 5, \"\");", ""},
+		{"struct s { char c; _Alignas(16) struct { int a; }; }; _Static_assert(_Alignof(struct s) == 16 && sizeof(struct s) == 32, \"\");", ""},
+	}
+	files := make(map[string]string)
+	for i, tt := range tests {
+		files[fmt.Sprintf("r%d.c", i)] = tt.src + "\n"
+		err, warnings := compileWarnings(t, tt.src+"\n")
+		if err != "" || tt.warning == "" && warnings != "" || !strings.Contains(warnings, tt.warning) || strings.Count(warnings, "\n") > 1 {
+			t.Errorf("%s\n\tgot error %q, warnings %q, want the warning %q", tt.src, err, warnings, tt.warning)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	dir := tree(t, files)
+	for i, tt := range tests {
+		r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("r%d.c", i))
+		if r.status != 0 || tt.warning == "" && r.stderr != "" || !strings.Contains(r.stderr, tt.warning) || strings.Count(r.stderr, "warning:") > 1 {
+			t.Errorf("gcc: %s\n\texit %d, want the warning %q\n%s", tt.src, r.status, tt.warning, r.stderr)
+		}
+	}
+}
