@@ -628,7 +628,8 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		}
 	}
 	l.noteLinkage(ds, d.Name)
-	l.declareIn(l.scope.scopes[0], d.Name, nameOther, true) // the body may have begun
+	// The body may have begun: the name belongs to the scope of the file.
+	l.declareIn(l.scope.scopes[0], d.Name, nameOther, true)
 	n.InlineOnly = ds.IsExtern && ds.IsInline // in GNU C90, see funcLinkage
 	h := &funcHead{node: n}
 	// As in gcc, the sizes of the parameters' types come first, then the
