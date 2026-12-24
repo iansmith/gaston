@@ -575,6 +575,9 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 		default:
 			checkStmt(child, st, fn, errs)
 		}
+		if child.Kind == KindVarDecl {
+			st.checkCleanup(child, errs)
+		}
 		st.extension = extension
 		st.leave(outer, errs)
 	}

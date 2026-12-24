@@ -147,6 +147,7 @@ func (r *scopeResolver) node(n *Node) {
 		if !n.AutoType {
 			r.nodes(n.Children)
 		}
+		r.node(n.Cleanup) // the function's name, which a variable may hide
 		return
 	case KindCompound, KindStmtExpr:
 		r.push()

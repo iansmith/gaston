@@ -31,6 +31,7 @@ const (
 	attrGNUInline
 	attrReturnsTwice
 	attrNoInstrument
+	attrCleanup
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
@@ -51,6 +52,7 @@ var attrKinds = map[string]attrKind{
 	"returns_twice": attrReturnsTwice,
 
 	"no_instrument_function": attrNoInstrument,
+	"cleanup":                attrCleanup,
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -60,7 +62,6 @@ var unsupportedAttrs = map[string]bool{
 	"vector_size":          true, // the type becomes a vector
 	"scalar_storage_order": true, // the members get another byte order
 	"transparent_union":    true, // another way of passing the argument
-	"cleanup":              true, // a call when the variable leaves its scope
 }
 
 // A machineMode is an argument of the attribute "mode", which gives the
@@ -262,6 +263,8 @@ func (l *lexer) endDecl() {
 func (l *lexer) misplaced(a declAttr) {
 	switch a.kind {
 	case attrVisibility: // meaningful on types too, and harmless
+	case attrCleanup:
+		l.warn(cleanupIgnored)
 	case attrThread:
 		l.Error("'" + a.name + "' on something other than a variable")
 	default:
@@ -355,6 +358,10 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		case attrVisibility:
 			a.str = attrString(arg)
 			_, ok = visibilities[a.str]
+		case attrCleanup:
+			if a.str, ok = l.cleanupArg(arg, hasArg); !ok {
+				continue
+			}
 		case attrConstructor:
 			a.str, ok = l.arraySection(".init_array", argPos, hasArg)
 		case attrDestructor:
@@ -375,6 +382,8 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			toks, vals = append(toks, ATTR_PACKED), append(vals, 0)
 		case a.kind == attrAligned && onType:
 			toks, vals = append(toks, ATTR_ALIGNED), append(vals, a.num)
+		case l.frame.parens > 0 && a.kind == attrCleanup:
+			l.warn(cleanupIgnored) // a parameter
 		case l.frame.parens > 0:
 			if a.kind != attrVisibility {
 				l.Error("attribute '" + name + "' is not supported here")
@@ -609,6 +618,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		return
 	case attrThread:
 		l.applyThread(n, a.name)
+		return
+	case attrCleanup:
+		l.applyCleanup(n, a)
 		return
 	}
 	// The rest describe a symbol, which a member or an automatic variable

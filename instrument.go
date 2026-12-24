@@ -79,19 +79,14 @@ func (g *irGen) profileCall(hook string) {
 	g.emit(Quad{Op: IRCall, Extra: hook, Src1: constAddr(2), Dst: g.newTemp(), TypeHint: TypeVoid})
 }
 
-// emitReturn emits the return q of the function, after the call of the exit
-// hook if there is one. The value is the one the function had computed before
-// that call.
+// emitReturn emits the return q of the function, after the cleanups of the
+// variables in scope (cleanup.go) and then the call of the exit hook, if
+// there are any. The value is the one the function had computed before them.
 func (g *irGen) emitReturn(q Quad) {
-	if g.fn.Instrumented && q.TypeHint != TypeStruct && (q.Src1.Kind == AddrLocal || q.Src1.Kind == AddrGlobal) && !is128(g.fn.ReturnType) {
-		op := IRCopy
-		if isFPType(g.fn.ReturnType) {
-			op = IRFCopy
-		}
-		held := g.newTemp()
-		g.emit(Quad{Op: op, Dst: held, Src1: q.Src1})
-		q.Src1 = held
+	if (g.fn.Instrumented || len(g.cleanup.live) > 0) && q.Src1.Kind != AddrNone {
+		q.Src1 = g.holdValue(q.Src1, &CType{Kind: g.fn.ReturnType, Tag: g.fn.ReturnStructTag})
 	}
+	g.runCleanups(0)
 	g.profileCall("__cyg_profile_func_exit")
 	g.emit(q)
 }
