@@ -221,6 +221,10 @@ cortex-a715 cortex-x2 cortex-x3 neoverse-n2 cobalt-100 neoverse-v2 grace demeter
 generic native`
 )
 
+// needsFPRegisters refuses what keeps a program off the floating-point and
+// SIMD registers: gaston saves them in every variadic function.
+const needsFPRegisters = "not supported: gaston uses the floating-point registers"
+
 var harmlessM = regexp.MustCompile(`^(little-endian|cmodel=(tiny|small|large)|branch-protection=none|` +
 	`(no-)?outline-atomics|(no-)?pc-relative-literal-loads|(no-)?fix-cortex-a53-(835769|843419)|` +
 	`(no-)?omit-leaf-frame-pointer|no-strict-align|abi=lp64)$`)
@@ -240,14 +244,26 @@ func (o *options) machineOption(arg, rest string) error {
 		if !slices.Contains(strings.Fields(list), parts[0]) || name == "tune" && len(parts) > 1 {
 			return fmt.Errorf("unknown value '%s' for '-m%s'", value, name)
 		}
+		noFP := false
 		for _, ext := range parts[1:] {
 			if !slices.Contains(strings.Fields(gccExtensions), strings.TrimPrefix(ext, "no")) {
 				return fmt.Errorf("invalid feature modifier '%s' in '%s'", ext, arg)
 			}
+			switch ext {
+			case "nofp":
+				noFP = true
+			case "fp", "simd":
+				noFP = false
+			}
+		}
+		if noFP {
+			return fmt.Errorf("%s: %s", arg, needsFPRegisters)
 		}
 		return nil
 	}
 	switch {
+	case rest == "general-regs-only":
+		return fmt.Errorf("%s: %s", arg, needsFPRegisters)
 	case rest == "long-double-128":
 		useLongDouble64 = false
 	case name == "branch-protection" || name == "tls-dialect" || rest == "strict-align":

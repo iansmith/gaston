@@ -327,6 +327,8 @@ func TestDriverWarningNames(t *testing.T) {
 	}{
 		{"-Wfoo", false}, {"-Werror=foo", false}, {"-Wno-error=foo", false},
 		{"-Wno-foo", true}, {"-Wall -Wextra -Wshadow -Wstrict-prototypes -W -pedantic", true},
+		{"-Wall=1", false}, {"-Werror=all=1", false}, {"-Wno-format=2", false},
+		{"-Wformat=2 -Werror=format=2 -Wshadow=local -Wlarger-than-100 -Wno-foo=1", true},
 		{"-Wimplicit-fallthrough=3 -Wformat=2", true},
 		{"-Werror -isystem sys", true}, {"-Werror -Isys", false},
 		{"-Werror -DNOISY -isystem sys", false},
@@ -645,6 +647,9 @@ func TestDriverOptions(t *testing.T) {
 		{"-mcpu=pentium", refused, true},
 		{"-mfpu=neon", refused, true},
 		{"-mgeneral-regs-only", refused, false},
+		{"-march=armv8-a+nofp", refused, false},
+		{"-mcpu=cortex-a53+nofp", refused, false},
+		{"-march=armv8-a+nofp+simd -mcpu=cortex-a53+nosimd", quiet, true},
 		{"-fsanitize=address", refused, false},
 		{"-fsigned-char", refused, false},
 		{"-fshort-enums", refused, false},
