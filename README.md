@@ -1,7 +1,8 @@
 # gaston
 
-**gaston is a C compiler that works like gcc.** It takes gcc's command-line options, understands the GNU extensions to C, and aims to give the same warnings and errors as GCC 13, so that most programs build with it by setting `CC`. It has its own preprocessor, compiler and linker, written in Go. It is not GCC, and is not connected with the GNU project or the Free Software Foundation.
+**gaston is a C compiler that works like gcc.** It takes gcc's command-line options, understands the GNU extensions to C, and aims to give the same warnings and errors as GCC 13, so that most programs build with it by setting `CC`. It is not GCC, and is not connected with the GNU project or the Free Software Foundation.
 
+- **It is one standalone program, written in Go.** `gcc` is a driver that launches other programs: a compiler, an assembler and a linker. gaston preprocesses, compiles and links in a single process, and writes machine code directly, so it needs no separate preprocessor, compiler, assembler or linker on the machine. The one exception is a program's own assembly files, `.s` and `.S`, which it passes to the host's `gcc`.
 - **It makes programs for 64-bit ARM Linux (AArch64, arm64) only.** There is no x86 code generator.
 - **Its programs are static executables.** They need no library where they run.
 - **It comes with a C library.** With `-musl` it compiles and links against [musl](https://musl.libc.org) 1.2.5, which is itself built by gaston.
