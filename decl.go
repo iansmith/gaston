@@ -1056,6 +1056,8 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	proto := *n
 	proto.IsExtern = true
 	l.noteFunc(&proto)
+	l.alignHead(n)
+	l.sym.noteAligned(n)
 	l.params = n.Children
 	l.function, l.usedFuncNames = n.Name, nil
 	return h
