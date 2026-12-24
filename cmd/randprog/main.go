@@ -1,0 +1,367 @@
+// Command randprog compiles random programs of csmith with the reference
+// compiler and with gaston against a musl that gaston built, runs both and
+// compares. A seed names a program, so a difference can be made again.
+//
+// Run it from the repository root, after third-party/musl/fetch.sh and
+// third-party/musl/reference.sh, on a host with csmith 2.3.0:
+//
+//	go run ./cmd/randprog -seeds 1-200          # exit 1 if a seed differs
+//	go run ./cmd/randprog -seeds 57 -keep       # keep the files of a difference
+//	go run ./cmd/randprog -framecheck           # with gaston's check of stack sharing
+//	go run ./cmd/randprog -float=false -packed=false
+//
+// Each seed gets one class:
+//
+//	SAME          the same output and exit status
+//	REF-TIMEOUT   the reference's program runs over 10 seconds; not compared
+//	COMPILE-FAIL  gaston does not compile it
+//	LINK-FAIL     gaston does not link it
+//	EXIT          another exit status, a signal or no end within a minute
+//	OUTPUT        another output
+//	GEN-FAIL      csmith failed
+//	REF-FAIL      the reference does not compile it
+//
+// Without csmith the command says so and exits with status 0.
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"gaston/internal/muslsrc"
+)
+
+const (
+	same        = "SAME"
+	refTimeout  = "REF-TIMEOUT"
+	compileFail = "COMPILE-FAIL"
+	linkFail    = "LINK-FAIL"
+	exitDiffers = "EXIT"
+	outDiffers  = "OUTPUT"
+	genFail     = "GEN-FAIL"
+	refFail     = "REF-FAIL"
+)
+
+var classes = []string{same, refTimeout, compileFail, linkFail, exitDiffers, outDiffers, genFail, refFail}
+
+// config is what the two builds of a seed are made with.
+type config struct {
+	csmith, ref, gaston     string
+	lib                     string   // the directory of crt1.o and libmusl.a
+	headers                 []string // of csmith, for both compilers
+	gastonFlags             []string
+	csmithFlags             []string
+	framecheck              bool
+	compile, refRun, ourRun time.Duration
+}
+
+type verdict struct {
+	seed          int
+	class, detail string
+}
+
+// passed reports whether a seed is no reason to fail.
+func (v verdict) passed() bool { return v.class == same || v.class == refTimeout }
+
+type ran struct {
+	out     []byte // standard output and error
+	exit    int
+	signal  syscall.Signal
+	timeout bool
+	err     error // it did not start
+}
+
+func (r ran) failed() bool { return r.exit != 0 || r.signal != 0 || r.timeout || r.err != nil }
+
+func (r ran) status() string {
+	switch {
+	case r.timeout:
+		return "timeout"
+	case r.err != nil:
+		return r.err.Error()
+	case r.signal != 0:
+		return "signal " + r.signal.String()
+	}
+	return "status " + strconv.Itoa(r.exit)
+}
+
+// run runs a command in dir, in a process group of its own, which is killed at
+// the limit.
+func run(dir string, limit time.Duration, env []string, name string, args ...string) (r ran) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	r.out = out.Bytes()
+	var exit *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		r.timeout = true
+	case errors.As(err, &exit):
+		if ws := exit.Sys().(syscall.WaitStatus); ws.Signaled() {
+			r.signal = ws.Signal()
+		} else {
+			r.exit = ws.ExitStatus()
+		}
+	case err != nil:
+		r.err = err
+	}
+	return r
+}
+
+// message is the first line of a compiler's output that is not a warning.
+func message(r ran) string {
+	for _, line := range strings.Split(string(r.out), "\n") {
+		if line != "" && !strings.Contains(line, "warning") {
+			return clip(line)
+		}
+	}
+	return r.status()
+}
+
+func clip(s string) string {
+	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")
+	if len(s) > 160 {
+		s = s[:160] + "..."
+	}
+	return s
+}
+
+// check builds the program of one seed with both compilers in dir and runs
+// both.
+func (cfg *config) check(dir string, seed int) verdict {
+	v := func(class, detail string) verdict { return verdict{seed, class, detail} }
+	gen := append([]string{"--seed", strconv.Itoa(seed)}, cfg.csmithFlags...)
+	if r := run(dir, cfg.compile, nil, cfg.csmith, append(gen, "-o", "p.c")...); r.failed() {
+		return v(genFail, message(r))
+	}
+	if r := run(dir, cfg.compile, nil, cfg.ref, append(append([]string{"-static", "-O0", "-w"}, cfg.headers...), "-o", "ref", "p.c")...); r.failed() {
+		return v(refFail, message(r))
+	}
+	want := run(dir, cfg.refRun, nil, filepath.Join(dir, "ref"))
+	if want.timeout {
+		return v(refTimeout, "")
+	}
+	var env []string
+	if cfg.framecheck {
+		env = []string{"GASTON_FRAMECHECK=1"}
+	}
+	args := append(append(append([]string(nil), cfg.gastonFlags...), "-w"), cfg.headers...)
+	if r := run(dir, cfg.compile, env, cfg.gaston, append(args, "-c", "-o", "p.o", "p.c")...); r.failed() {
+		return v(compileFail, message(r))
+	}
+	if r := run(dir, cfg.compile, nil, cfg.gaston, "-musl", "-link", "-o", "gaston",
+		filepath.Join(cfg.lib, "crt1.o"), "p.o", filepath.Join(cfg.lib, "libmusl.a")); r.failed() {
+		return v(linkFail, message(r))
+	}
+	got := run(dir, cfg.ourRun, nil, filepath.Join(dir, "gaston"))
+	switch {
+	case got.status() != want.status():
+		return v(exitDiffers, fmt.Sprintf("gaston: %s, reference: %s", got.status(), want.status()))
+	case !bytes.Equal(got.out, want.out):
+		return v(outDiffers, fmt.Sprintf("gaston: %q, reference: %q", clip(string(got.out)), clip(string(want.out))))
+	}
+	return v(same, "")
+}
+
+// seeds is the result of all of them: every seed in its own directory below
+// dir, which is removed again unless keep holds it for a difference.
+func (cfg *config) seeds(out io.Writer, dir string, first, last, jobs int, keep bool) (counts map[string]int, failed int, err error) {
+	counts = map[string]int{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	work := make(chan int)
+	for range max(jobs, 1) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for seed := range work {
+				d := filepath.Join(dir, "seed-"+strconv.Itoa(seed))
+				var v verdict
+				e := os.MkdirAll(d, 0o755)
+				if e == nil {
+					v = cfg.check(d, seed)
+					if v.passed() || !keep {
+						e = os.RemoveAll(d)
+					}
+				}
+				mu.Lock()
+				if e != nil {
+					err = e
+				} else {
+					counts[v.class]++
+					if v.class != same {
+						fmt.Fprintln(out, strings.TrimSpace(fmt.Sprintf("%d %s %s", v.seed, v.class, v.detail)))
+					}
+					if !v.passed() {
+						failed++
+					}
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	for seed := first; seed <= last; seed++ {
+		work <- seed
+	}
+	close(work)
+	wg.Wait()
+	return counts, failed, err
+}
+
+func parseSeeds(s string) (first, last int, err error) {
+	a, b, ranged := strings.Cut(s, "-")
+	if !ranged {
+		b = a
+	}
+	if first, err = strconv.Atoi(a); err == nil {
+		last, err = strconv.Atoi(b)
+	}
+	if err != nil || first < 0 || last < first {
+		return 0, 0, fmt.Errorf("-seeds %q: want N or A-B", s)
+	}
+	return first, last, nil
+}
+
+func summary(counts map[string]int) string {
+	var parts []string
+	total := 0
+	for _, c := range classes {
+		if n := counts[c]; n > 0 {
+			total += n
+			parts = append(parts, fmt.Sprintf("%d %s", n, c))
+		}
+	}
+	return fmt.Sprintf("%d seeds: %s", total, strings.Join(parts, ", "))
+}
+
+func fatalf(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "randprog: "+format+"\n", args...)
+	os.Exit(2)
+}
+
+func mustRun(dir, name string, args ...string) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+}
+
+func main() {
+	var (
+		seeds      = flag.String("seeds", "1-40", "the `range` of csmith seeds, A-B or one")
+		jobs       = flag.Int("j", 2, "programs checked at a time")
+		float      = flag.Bool("float", true, "generate floating point")
+		packed     = flag.Bool("packed", true, "generate packed structs")
+		framecheck = flag.Bool("framecheck", false, "compile with GASTON_FRAMECHECK=1")
+		keep       = flag.Bool("keep", false, "keep the files of every seed that fails, and print where")
+		ref        = flag.String("cc", "build/musl-ref/sysroot/bin/musl-gcc", "the reference compiler")
+		headers    = flag.String("headers", "/usr/include/csmith", "csmith's `directory` of headers")
+	)
+	flag.Parse()
+	first, last, err := parseSeeds(*seeds)
+	if err != nil {
+		fatalf("%v", err)
+	}
+	if flag.NArg() > 0 {
+		fatalf("unexpected argument %q", flag.Arg(0))
+	}
+	csmith, err := exec.LookPath("csmith")
+	if err != nil {
+		fmt.Println("randprog: skipped: csmith is not installed, so no program was checked")
+		return
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
+		fatalf("the programs run on linux/arm64 only")
+	}
+
+	root, err := os.Getwd()
+	if err != nil {
+		fatalf("%v", err)
+	}
+	refPath, err := filepath.Abs(*ref)
+	if err == nil {
+		_, err = os.Stat(refPath)
+	}
+	if err != nil {
+		fatalf("no reference compiler (third-party/musl/reference.sh makes it): %v", err)
+	}
+	musl := filepath.Join(root, "musl")
+	if _, err := os.Stat(filepath.Join(musl, "src")); err != nil {
+		fatalf("no musl sources (third-party/musl/fetch.sh): %v", err)
+	}
+	base := filepath.Join(root, "build", "randprog")
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		fatalf("%v", err)
+	}
+	// A run has its own compiler and library, so that two runs, or a change to
+	// the sources while one is going on, do not disturb each other.
+	dir, err := os.MkdirTemp(base, "run-")
+	if err != nil {
+		fatalf("%v", err)
+	}
+	// csmith writes platform.info where it runs.
+	look := exec.Command(csmith, "--version")
+	look.Dir = dir
+	if version, err := look.Output(); err != nil || !bytes.Contains(version, []byte("csmith 2.3.0")) {
+		line, _, _ := strings.Cut(string(version), "\n")
+		fmt.Printf("randprog: note: %q is not csmith 2.3.0, so a seed names another program than elsewhere\n", line)
+	}
+	cfg := &config{
+		csmith: csmith, ref: refPath,
+		gaston: filepath.Join(dir, "gaston"), lib: filepath.Join(dir, "musl"),
+		headers: []string{"-I", *headers},
+		// csmith passes and assigns pointers of the wrong type, which gcc 13
+		// warns about and gaston refuses without -fpermissive.
+		gastonFlags: append([]string{"-fpermissive"}, muslsrc.UserFlags(musl, filepath.Join(root, "third-party", "musl", "overlay"))...),
+		framecheck:  *framecheck,
+		compile:     5 * time.Minute, refRun: 10 * time.Second, ourRun: time.Minute,
+	}
+	cfg.csmithFlags = []string{"--no-float", "--no-packed-struct"}
+	if *float {
+		cfg.csmithFlags[0] = "--float"
+	}
+	if *packed {
+		cfg.csmithFlags[1] = "--packed-struct"
+	}
+	mustRun(root, "go", "build", "-o", cfg.gaston, ".")
+	mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", cfg.lib, "-j", strconv.Itoa(max(*jobs, 1)))
+
+	start := time.Now()
+	counts, failed, err := cfg.seeds(os.Stdout, dir, first, last, *jobs, *keep)
+	if err != nil {
+		fatalf("%v", err)
+	}
+	fmt.Printf("%s (%s)\n", summary(counts), time.Since(start).Round(time.Second))
+	if failed > 0 && *keep {
+		fmt.Printf("kept: %s\n", dir)
+	} else if err := os.RemoveAll(dir); err != nil {
+		fatalf("%v", err)
+	}
+	if failed > 0 {
+		os.Exit(1)
+	}
+}

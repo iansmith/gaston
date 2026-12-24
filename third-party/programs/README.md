@@ -146,6 +146,25 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
   is not checked: `--param=ssp-buffer-size=0`, which gcc refuses as out of
   range, passes.
 
+## Random programs
+
+`cmd/randprog` compiles programs of csmith 2.3.0 with the reference and with
+gaston against a musl that gaston built, runs both and compares output and exit
+status. A seed names a program.
+
+```
+go run ./cmd/randprog -seeds 1-200 -j 3     # floating point and packed structs
+go run ./cmd/randprog -seeds 57 -keep       # keep the files of a difference
+go run ./cmd/randprog -framecheck           # with GASTON_FRAMECHECK=1
+```
+
+`-float=false` and `-packed=false` leave those out. A seed whose program the
+reference builds runs over 10 seconds is `REF-TIMEOUT` and is not counted; any
+class but that and `SAME` makes the exit status 1. gaston is given
+`-fpermissive`: csmith assigns and passes pointers of the wrong type, which gcc
+13 warns about and gaston otherwise refuses. Without csmith the command says
+that it checked nothing and exits with status 0.
+
 ## What the failures are (master after PR #112)
 
 38 of the 41 entries pass. `brotli` and `xxhash` (inline asm, reduction 6) do
