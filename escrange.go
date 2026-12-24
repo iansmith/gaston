@@ -114,5 +114,9 @@ func (e *ifEval) numeric(prefix, s string) (v uint32, rest string) {
 // unknownEscape reports an escape sequence that is none: as in GCC, the
 // character stands for itself.
 func (l *lexer) unknownEscape(c byte) {
-	l.later(func(TypeKind) { l.pedanticWhereUsed(fmt.Sprintf("unknown escape sequence: '\\%c'", c)) })
+	spelled := string(rune(c))
+	if c <= ' ' || c >= 0x7f {
+		spelled = fmt.Sprintf("%03o", c)
+	}
+	l.later(func(TypeKind) { l.pedanticWhereUsed(fmt.Sprintf("unknown escape sequence: '\\%s'", spelled)) })
 }
