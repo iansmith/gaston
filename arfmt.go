@@ -34,6 +34,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -194,6 +195,20 @@ func archiveCreate(outpath string, objpaths []string) error {
 		return fmt.Errorf("archive: %w", err)
 	}
 	return nil
+}
+
+// isArchiveFile reports whether the file at path begins as an ar archive does.
+// The name does not say: Kbuild's built-in.o of a directory that has no objects
+// is an archive without members, and GNU ld takes an archive under any name.
+func isArchiveFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	magic := make([]byte, len(arFileMagic))
+	_, err = io.ReadFull(f, magic)
+	return err == nil && string(magic) == arFileMagic
 }
 
 // archiveRead parses a GNU ar archive and returns its members together with
