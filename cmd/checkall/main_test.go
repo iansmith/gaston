@@ -1,0 +1,284 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func stageNames(t *testing.T, o options, ran bool) []string {
+	t.Helper()
+	stages, err := plan(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range stages {
+		if !ran || !s.skipped {
+			names = append(names, s.name)
+		}
+	}
+	return names
+}
+
+func TestPlanOrder(t *testing.T) {
+	want := "generate vet archive test muslbuild conformance conformance-musl " +
+		"libctest-pure libctest-hybrid progtest constructs"
+	if got := strings.Join(stageNames(t, options{}, true), " "); got != want {
+		t.Errorf("stages: %s\nwant:   %s", got, want)
+	}
+	got := stageNames(t, options{buildsys: true, randprog: "1-9"}, true)
+	if tail := strings.Join(got[len(got)-2:], " "); tail != "buildsys randprog" {
+		t.Errorf("the optional stages: %s", tail)
+	}
+	if got := stageNames(t, options{only: "progtest,vet"}, true); !slices.Equal(got, []string{"vet", "progtest"}) {
+		t.Errorf("-only: %v", got)
+	}
+	if got := stageNames(t, options{skip: "test, progtest"}, true); slices.Contains(got, "test") || len(got) != 9 {
+		t.Errorf("-skip: %v", got)
+	}
+	for _, o := range []options{{only: "nothing"}, {skip: "buildsys"}} {
+		if _, err := plan(o); err == nil {
+			t.Errorf("%+v: no error for a stage that is not there", o)
+		}
+	}
+}
+
+func TestPlanCommands(t *testing.T) {
+	stages, err := plan(options{jobs: 3, install: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := ""
+	tracked := 0
+	for _, s := range stages {
+		for _, c := range s.commands {
+			all += strings.Join(c, " ") + "\n"
+		}
+		for _, r := range s.results {
+			tracked++
+			if _, err := os.Stat("../../" + r.to); err != nil {
+				t.Errorf("%s: baseline %s: %v", s.name, r.to, err)
+			}
+		}
+	}
+	// conformance twice, three libctest modes of two files each, progtest.
+	if tracked != 9 {
+		t.Errorf("%d baselines, want 9", tracked)
+	}
+	for _, want := range []string{
+		"build-native.sh --install\n", "go test -count=1 -p 3 ./...\n",
+		"./cmd/conformance -j 3 -libc musl -diff\n", "./cmd/libctest -j 3 -mode hybrid\n",
+		"./cmd/progtest -j 3 -diff\n",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no command ends %q in\n%s", want, all)
+		}
+	}
+}
+
+// The outputs are cut from those of real runs.
+const (
+	conformanceOut = `class            c-testsuite   gcc-torture        tinycc
+PASS                     218          1605           112
+2064 tests in 20s
+results: /r/build/conformance/results.txt
+
+changed, neither way: 0
+
+better: 2
+  gcc-torture/930406-1: COMPILE-FAIL -> PASS
+  gcc-torture/980526-1: COMPILE-FAIL -> PASS
+
+worse: 0
+`
+	hybridOut = `mode: gcc-tests, runner: the reference's gcc-built runtest
+matching the target: 346
+mismatches:
+
+against the tracked baseline: 0 better, 0 worse, 0 otherwise changed
+mode: gcc-libc, runner: the reference's gcc-built runtest
+matching the target: 343
+
+against the tracked baseline: 1 better, 0 worse, 0 otherwise changed
+  better  math/fabsl FAIL -> PASS
+`
+	muslbuildOut = `compiled 1308 of 1308 files, 0 failed
+archive: /r/build/libmusl.a
+symbols: 1872 of the reference's 1937 are the same, 65 differ as intended, 0 finding(s)
+`
+	progtestOut     = "zstd PASS\n41 programs in 9m0s\nagainst results.txt: 0 worse\n"
+	constructsOut   = "1745 sources, 174 constructs of which 42 used: 67 implemented, 90 ignored, 17 rejected, 0 wrong, 0 undecided\n"
+	testOut         = "?   \tgaston/cmd/conformance\t[no test files]\nok  \tgaston/cmd/buildsys\t0.205s\nok  \tgaston\t148.566s\n"
+	testFailOut     = "--- FAIL: TestGnuSyntax (0.09s)\nFAIL\tgaston\t148.566s\nok  \tgaston/cmd/buildsys\t0.205s\nFAIL\n"
+	archiveOut      = "wrote /r/build/picolibc-ws.x/libgastonc.a (761 objects)\nArchive: /r/build/libgastonc.a\n"
+	randprogSkipped = "randprog: skipped: csmith is not installed, so no program was checked\n"
+)
+
+func TestJudge(t *testing.T) {
+	exit := errors.New("exit status 1")
+	for _, c := range []struct {
+		name    string
+		judge   func(string, error) verdict
+		out     string
+		err     error
+		ok      bool
+		summary string
+		detail  string
+	}{
+		{"conformance", judgeConformance, conformanceOut, nil, true, "2 better, 0 worse", ""},
+		{"conformance worse", judgeConformance,
+			strings.Replace(conformanceOut, "worse: 0", "worse: 1\n  tinycc/1: PASS -> CRASH", 1), exit,
+			false, "1 worse", "tinycc/1: PASS -> CRASH"},
+		{"conformance died", judgeConformance, "conformance: no tests\n", exit, false, "no verdict", ""},
+		{"hybrid", judgeLibctest(2), hybridOut, nil, true, "1 better, 0 worse", "math/fabsl"},
+		{"hybrid, one mode", judgeLibctest(2), strings.SplitAfter(hybridOut, "otherwise changed\n")[0], exit,
+			false, "no verdict", ""},
+		{"libctest worse", judgeLibctest(1),
+			"against the tracked baseline: 0 better, 1 worse, 0 otherwise changed\n  worse   api/x PASS -> FAIL\n", exit,
+			false, "1 worse", "api/x"},
+		{"libctest test gone", judgeLibctest(1),
+			"against the tracked baseline: 0 better, 0 worse, 1 otherwise changed\n  changed api/x PASS -> (absent)\n", nil,
+			false, "1 otherwise", "api/x"},
+		{"muslbuild", judgeMuslbuild, muslbuildOut, nil, true, "1308 of 1308", ""},
+		{"muslbuild finding", judgeMuslbuild,
+			strings.Replace(muslbuildOut, "0 finding(s)", "1 finding(s)\n  FINDING: foo is missing", 1), exit,
+			false, "1 symbol findings", "foo is missing"},
+		{"muslbuild file fails", judgeMuslbuild, "compiled 1307 of 1308 files, 1 failed\n", exit, false, "1307 of 1308", ""},
+		{"progtest", judgeWorseCount("against results.txt"), progtestOut, nil, true, "0 better, 0 worse", ""},
+		{"progtest worse", judgeWorseCount("against results.txt"),
+			"worse: lua: PASS -> CRASH\nagainst results.txt: 1 worse\n", exit, false, "1 worse", "worse: lua"},
+		{"constructs", judgeConstructs, constructsOut, nil, true, "1745 sources", ""},
+		{"constructs stale", judgeConstructs, "cmd/constructs/constructs.md is out of date: run with -update\n" + constructsOut,
+			exit, false, "1745 sources", "out of date"},
+		{"test", judgeTest, testOut, nil, true, "2 packages pass", ""},
+		{"test fails", judgeTest, testFailOut, exit, false, "tests fail", "TestGnuSyntax"},
+		{"archive", judgeArchive, archiveOut, nil, true, "761 objects", ""},
+		{"archive fails", judgeArchive, "cc: x.c: error\n", exit, false, "failed", "x.c"},
+		{"randprog absent", judgeRandprog, randprogSkipped, nil, true, "not installed", ""},
+	} {
+		v := c.judge(c.out, c.err)
+		detail := strings.Join(v.detail, "\n")
+		if v.ok != c.ok || !strings.Contains(v.summary, c.summary) || !strings.Contains(detail, c.detail) {
+			t.Errorf("%s: ok=%v %q %q, want ok=%v with %q and %q", c.name, v.ok, v.summary, detail, c.ok, c.summary, c.detail)
+		}
+	}
+}
+
+func gitRepo(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid",
+		"commit", "-q", "--allow-empty", "-m", "x"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	// As in the repository, the run's own files are not part of the tree.
+	write(t, root, ".gitignore", "build/\n")
+	return root
+}
+
+func write(t *testing.T, root, name, data string) {
+	t.Helper()
+	path := filepath.Join(root, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunAndRefresh(t *testing.T) {
+	root := gitRepo(t)
+	write(t, root, "base/a", "x PASS\ny FAIL\n")
+	write(t, root, "base/b", "old\n")
+	write(t, root, "src", "1\n")
+	var ran []string
+	do := func(_ context.Context, dir string, argv []string, w io.Writer) error {
+		ran = append(ran, argv[0])
+		switch argv[0] {
+		case "ok":
+			write(t, dir, "build/a", "x PASS\ny PASS\n")
+		case "dirty":
+			write(t, dir, "src", "2\n")
+		case "bad":
+			return errors.New("exit status 1")
+		}
+		return nil
+	}
+	stages := []stage{
+		{name: "one", commands: [][]string{{"ok"}}, timeout: time.Minute, judge: judgeExit("fine"),
+			results: []result{{"build/a", "base/a"}, {"build/never-written", "base/b"}}},
+		{name: "two", commands: [][]string{{"dirty"}}, timeout: time.Minute, judge: judgeExit("fine"), unchanged: true},
+		{name: "three", commands: [][]string{{"bad"}, {"ok"}}, timeout: time.Minute, judge: judgeExit("fine"), fatal: true},
+		{name: "four", commands: [][]string{{"ok"}}, timeout: time.Minute, judge: judgeExit("fine")},
+	}
+	var out strings.Builder
+	ok, err := run(context.Background(), &out, root, stages, do)
+	if err != nil || ok {
+		t.Fatalf("run: ok=%v %v\n%s", ok, err, out.String())
+	}
+	if got := strings.Join(ran, " "); got != "ok dirty bad" {
+		t.Errorf("ran %q", got)
+	}
+	for _, want := range []string{"PASS one", "FAIL two", "the tree changed", "src\n", "FAIL three", "SKIP four"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in\n%s", want, out.String())
+		}
+	}
+
+	out.Reset()
+	if err := refreshBaselines(&out, root, headCommit(root)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "base/a")); string(got) != "x PASS\ny PASS\n" {
+		t.Errorf("base/a: %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "base/b")); string(got) != "old\n" {
+		t.Errorf("base/b was touched: %q", got)
+	}
+	for _, want := range []string{"base/a: 1 lines out, 1 in", "- y FAIL", "+ y PASS"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in\n%s", want, out.String())
+		}
+	}
+
+	// Results that changed since their run, or are of another commit, stay out.
+	write(t, root, "base/a", "kept\n")
+	write(t, root, "build/a", "later\n")
+	out.Reset()
+	if err := refreshBaselines(&out, root, headCommit(root)); err != nil || !strings.Contains(out.String(), "has changed since") {
+		t.Errorf("changed results: %v\n%s", err, out.String())
+	}
+	out.Reset()
+	if err := refreshBaselines(&out, root, "0123456789abcdef"); err != nil || !strings.Contains(out.String(), "of commit") {
+		t.Errorf("other commit: %v\n%s", err, out.String())
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "base/a")); string(got) != "kept\n" {
+		t.Errorf("base/a: %q", got)
+	}
+}
+
+func TestStageTimeout(t *testing.T) {
+	root := t.TempDir()
+	s := stage{name: "slow", commands: [][]string{{"sh", "-c", "sleep 30 & sleep 30"}},
+		timeout: 200 * time.Millisecond, judge: judgeExit("fine")}
+	start := time.Now()
+	v, err := runStage(context.Background(), root, filepath.Join(root, "log"), s, execCommand)
+	if err != nil || v.ok || !strings.Contains(v.summary, "did not finish") {
+		t.Errorf("%+v %v", v, err)
+	}
+	// The child of the shell holds the output open unless it was killed too.
+	if d := time.Since(start); d > 8*time.Second {
+		t.Errorf("took %s: the process group was not killed", d)
+	}
+}

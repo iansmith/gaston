@@ -1,0 +1,330 @@
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// result is a file a stage writes and the tracked baseline it is compared with.
+type result struct{ from, to string }
+
+type stage struct {
+	name     string
+	commands [][]string
+	timeout  time.Duration
+	judge    func(out string, err error) verdict
+	results  []result
+
+	unchanged bool      // the commands must leave the tree as it was
+	compare   [2]string // two files that must be the same
+	fatal     bool      // the stages after it mean nothing if it fails
+	skipped   bool
+}
+
+type verdict struct {
+	ok      bool
+	skipped bool // the stage could not check anything on this host
+	// complete says the stage ran to its end, worse or not, so its result
+	// files are whole.
+	complete bool
+	summary  string
+	detail   []string
+}
+
+const (
+	conformanceDir = "third-party/conformance/"
+	muslDir        = "third-party/musl/gaston/"
+	programsDir    = "third-party/programs/"
+)
+
+// plan lists the stages of a run in their order.
+func plan(o options) ([]stage, error) {
+	j := strconv.Itoa(max(o.jobs, 1))
+	cmd := func(s ...string) []string { return s }
+	harness := func(name string, args ...string) []string {
+		return append([]string{"go", "run", "./cmd/" + name, "-j", j}, args...)
+	}
+	gaston := cmd("go", "build", "-o", "build/gaston", ".")
+
+	archive := stage{name: "archive", timeout: 30 * time.Minute, judge: judgeArchive,
+		commands: [][]string{cmd("sh", "third-party/picolibc/build-native.sh")},
+		compare:  [2]string{"build/libgastonc.a", "third-party/picolibc/output/lib/libgastonc.a"}}
+	if o.install {
+		archive.commands[0] = append(archive.commands[0], "--install")
+		archive.compare, archive.fatal = [2]string{}, true
+	}
+
+	libctest := func(name, mode string, baselines int, modes ...[2]string) stage {
+		s := stage{name: name, timeout: 25 * time.Minute, judge: judgeLibctest(baselines),
+			commands: [][]string{harness("libctest", "-mode", mode)}}
+		for _, m := range modes {
+			dir, suffix := "build/libctest/"+m[0]+"/", m[1]
+			tracked := "libc-test" + suffix + ".txt"
+			if suffix == "" {
+				tracked = "libc-test-static.txt"
+			}
+			s.results = append(s.results,
+				result{dir + "libc-test-static.txt", muslDir + tracked},
+				result{dir + "causes.txt", muslDir + "causes" + suffix + ".txt"})
+		}
+		return s
+	}
+	conformance := func(name, suffix string, args ...string) stage {
+		return stage{name: name, timeout: 15 * time.Minute, judge: judgeConformance,
+			commands: [][]string{harness("conformance", append(args, "-diff")...)},
+			results: []result{{"build/conformance/results" + suffix + ".txt",
+				conformanceDir + "results" + suffix + ".txt"}}}
+	}
+
+	stages := []stage{
+		{name: "generate", timeout: 5 * time.Minute, judge: judgeExit("the tree is unchanged"), unchanged: true,
+			commands: [][]string{cmd("go", "generate", ".")}},
+		{name: "vet", timeout: 10 * time.Minute, judge: judgeExit("build and vet pass"),
+			commands: [][]string{cmd("go", "build", "./..."), cmd("go", "vet", "./...")}},
+		archive,
+		{name: "test", timeout: 30 * time.Minute, judge: judgeTest,
+			commands: [][]string{cmd("go", "test", "-count=1", "-p", j, "./...")}},
+		{name: "muslbuild", timeout: 15 * time.Minute, judge: judgeMuslbuild,
+			commands: [][]string{gaston, harness("muslbuild")}},
+		conformance("conformance", ""),
+		conformance("conformance-musl", "-musl", "-libc", "musl"),
+		libctest("libctest-pure", "pure", 1, [2]string{"pure", ""}),
+		libctest("libctest-hybrid", "hybrid", 2,
+			[2]string{"gcc-libc", "-gcc-libc"}, [2]string{"gcc-tests", "-gcc-tests"}),
+		{name: "progtest", timeout: 40 * time.Minute, judge: judgeWorseCount("against results.txt"),
+			commands: [][]string{harness("progtest", "-diff")},
+			results:  []result{{"build/progtest/results.txt", programsDir + "results.txt"}}},
+		{name: "constructs", timeout: 10 * time.Minute, judge: judgeConstructs,
+			commands: [][]string{gaston, harness("constructs")}},
+	}
+	// The optional stages are listed only when asked for.
+	if o.buildsys {
+		stages = append(stages, stage{name: "buildsys", timeout: 2 * time.Hour,
+			judge:    judgeWorseCount("against " + programsDir + "buildsys.txt"),
+			commands: [][]string{harness("buildsys", "-o", "build/buildsys/results.txt")},
+			results:  []result{{"build/buildsys/results.txt", programsDir + "buildsys.txt"}}})
+	}
+	if o.randprog != "" {
+		stages = append(stages, stage{name: "randprog", timeout: 2 * time.Hour, judge: judgeRandprog,
+			commands: [][]string{harness("randprog", "-seeds", o.randprog)}})
+	}
+
+	var names []string
+	for _, s := range stages {
+		names = append(names, s.name)
+	}
+	parse := func(list string) ([]string, error) {
+		var out []string
+		for _, n := range strings.Split(list, ",") {
+			if n = strings.TrimSpace(n); n == "" {
+				continue
+			}
+			if !slices.Contains(names, n) {
+				return nil, fmt.Errorf("no stage %q; the stages are %s", n, strings.Join(names, ", "))
+			}
+			out = append(out, n)
+		}
+		return out, nil
+	}
+	only, err := parse(o.only)
+	if err != nil {
+		return nil, err
+	}
+	skip, err := parse(o.skip)
+	if err != nil {
+		return nil, err
+	}
+	for i := range stages {
+		n := stages[i].name
+		stages[i].skipped = len(only) > 0 && !slices.Contains(only, n) || slices.Contains(skip, n)
+	}
+	return stages, nil
+}
+
+// clip keeps the first lines of a long list.
+func clip(lines []string) []string {
+	const most = 20
+	if len(lines) > most {
+		return append(lines[:most:most], fmt.Sprintf("... and %d more", len(lines)-most))
+	}
+	return lines
+}
+
+func matching(out, expr string) []string {
+	return regexp.MustCompile(`(?m)`+expr).FindAllString(out, -1)
+}
+
+func noVerdict(err error) verdict {
+	s := "no verdict in its output"
+	if err != nil {
+		s += " (" + err.Error() + ")"
+	}
+	return verdict{summary: s}
+}
+
+func judgeExit(good string) func(string, error) verdict {
+	return func(out string, err error) verdict {
+		if err != nil {
+			return verdict{summary: "failed: " + err.Error(),
+				detail: clip(matching(out, `^(\S+\.go:\d+.*|# .*)$`))}
+		}
+		return verdict{ok: true, complete: true, summary: good}
+	}
+}
+
+var archiveCount = regexp.MustCompile(`(\d+) compiled, (\d+) failed|\((\d+) objects\)`)
+
+func judgeArchive(out string, err error) verdict {
+	if err != nil {
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		return verdict{summary: "the build failed", detail: lines[max(len(lines)-5, 0):]}
+	}
+	m := archiveCount.FindStringSubmatch(out)
+	switch {
+	case m == nil:
+		return noVerdict(nil)
+	case m[2] != "" && m[2] != "0":
+		return verdict{summary: m[2] + " files did not compile", detail: clip(matching(out, `^FAIL.*$`))}
+	}
+	return verdict{ok: true, complete: true, summary: m[1] + m[3] + " objects"}
+}
+
+func judgeTest(out string, err error) verdict {
+	bad := matching(out, `^(\s*--- FAIL.*|FAIL\b.*|panic:.*)$`)
+	passed := len(matching(out, `^ok\s`))
+	switch {
+	case err != nil || len(bad) > 0:
+		return verdict{summary: fmt.Sprintf("tests fail; %d packages pass", passed), detail: clip(bad)}
+	case passed == 0:
+		return noVerdict(nil)
+	}
+	return verdict{ok: true, complete: true, summary: fmt.Sprintf("%d packages pass", passed)}
+}
+
+var (
+	compiledLine = regexp.MustCompile(`(?m)^compiled (\d+) of (\d+) files, (\d+) failed`)
+	symbolsLine  = regexp.MustCompile(`(?m)^symbols: .*?(\d+) finding\(s\)`)
+)
+
+func judgeMuslbuild(out string, err error) verdict {
+	c, s := compiledLine.FindStringSubmatch(out), symbolsLine.FindStringSubmatch(out)
+	if c == nil {
+		return noVerdict(err)
+	}
+	files := fmt.Sprintf("%s of %s files compile", c[1], c[2])
+	switch {
+	case c[3] != "0":
+		return verdict{summary: files}
+	case s == nil:
+		return noVerdict(err)
+	case s[1] != "0" || err != nil:
+		return verdict{summary: files + ", " + s[1] + " symbol findings", detail: clip(matching(out, `^\s*FINDING: .*$`))}
+	}
+	return verdict{ok: true, complete: true, summary: files + ", no symbol findings"}
+}
+
+// section is the lines listed under "title: N" by cmd/conformance.
+func section(out, title string) (n int, lines []string, found bool) {
+	all := strings.Split(out, "\n")
+	for i, l := range all {
+		count, ok := strings.CutPrefix(l, title+": ")
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(count)
+		if err != nil {
+			continue
+		}
+		for _, l := range all[i+1:] {
+			if !strings.HasPrefix(l, "  ") {
+				break
+			}
+			lines = append(lines, strings.TrimSpace(l))
+		}
+		return n, lines, true
+	}
+	return 0, nil, false
+}
+
+func judgeConformance(out string, err error) verdict {
+	worse, lines, found := section(out, "worse")
+	if !found {
+		return noVerdict(err)
+	}
+	better, _, _ := section(out, "better")
+	other, _, _ := section(out, "changed, neither way")
+	v := verdict{ok: worse == 0 && err == nil, complete: true,
+		summary: fmt.Sprintf("%d better, %d worse, %d otherwise changed", better, worse, other),
+		detail:  clip(lines)}
+	return v
+}
+
+var libctestLine = regexp.MustCompile(`(?m)^against the tracked baseline: (\d+) better, (\d+) worse, (\d+) otherwise changed$`)
+
+// judgeLibctest reads the comparisons of a run, one for each of its modes. A
+// test that is new or gone counts as worse: the reference fixes the set.
+func judgeLibctest(modes int) func(string, error) verdict {
+	return func(out string, err error) verdict {
+		found := libctestLine.FindAllStringSubmatch(out, -1)
+		if len(found) != modes {
+			return noVerdict(err)
+		}
+		var sums [3]int
+		for _, m := range found {
+			for i := range sums {
+				n, _ := strconv.Atoi(m[i+1])
+				sums[i] += n
+			}
+		}
+		gone := matching(out, `^  changed .*\(absent\).*$`)
+		worse := matching(out, `^  worse .*$`)
+		return verdict{ok: sums[1] == 0 && len(gone) == 0, complete: true,
+			summary: fmt.Sprintf("%d better, %d worse, %d otherwise changed", sums[0], sums[1], sums[2]),
+			detail:  clip(append(append(worse, gone...), matching(out, `^  better .*$`)...))}
+	}
+}
+
+// judgeWorseCount reads the "<what>: N worse" that ends a comparison.
+func judgeWorseCount(what string) func(string, error) verdict {
+	line := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(what) + `: (\d+) worse$`)
+	return func(out string, err error) verdict {
+		m := line.FindStringSubmatch(out)
+		if m == nil {
+			return noVerdict(err)
+		}
+		better := len(matching(out, `^better: .*$`))
+		return verdict{ok: m[1] == "0" && err == nil, complete: true,
+			summary: fmt.Sprintf("%d better, %s worse", better, m[1]),
+			detail:  clip(matching(out, `^(worse|better): .*$`))}
+	}
+}
+
+var constructsLine = regexp.MustCompile(`(?m)^\d+ sources, .*$`)
+
+func judgeConstructs(out string, err error) verdict {
+	sum := constructsLine.FindString(out)
+	if sum == "" {
+		return noVerdict(err)
+	}
+	if err != nil {
+		return verdict{complete: true, summary: sum,
+			detail: clip(matching(out, `^.* (is out of date|is used and has no verdict|has no verdict|is wrong|is rejected|has an empty column).*$`))}
+	}
+	return verdict{ok: true, complete: true, summary: sum}
+}
+
+func judgeRandprog(out string, err error) verdict {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	last := lines[len(lines)-1]
+	switch {
+	case strings.Contains(out, "randprog: skipped"):
+		return verdict{ok: true, skipped: true, summary: "csmith is not installed"}
+	case err != nil:
+		return verdict{summary: "failed: " + err.Error(), detail: lines[max(len(lines)-10, 0):]}
+	}
+	return verdict{ok: true, complete: true, summary: last}
+}
