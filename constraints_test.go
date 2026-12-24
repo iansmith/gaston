@@ -1580,6 +1580,28 @@ func TestLiteralFunctionType(t *testing.T) {
 	})
 }
 
+// TestTypeofFunctionArray: "typeof(f) *a[2]" for a function f is an array of
+// pointers to the type of f; "typeof(f) a[2]" is an array of functions, gcc
+// "declaration of 'a' as array of functions".
+func TestTypeofFunctionArray(t *testing.T) {
+	const decls = "int xg(void); "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "__typeof__(xg) *xa[2] = {xg, 0}; __typeof__(xg) *xb[2][3]; __typeof__(xg) **xc[2] = {0}; __typeof__(xg) *(*xpa)[2] = &xa;", true},
+		{ok, decls + "__typeof__(*xg) *xa[2] = {xg, 0}; __typeof__(&xg) xb[2] = {xg, 0}; int (*xc[2])(void); __typeof__(&xa) xpa = &xc;", true},
+		{ok, decls + "void xf(void) { __typeof__(xg) *xa[2] = {xg, 0}; (void)xa; (void)(__typeof__(xg) *[2]){xg, 0}; (void)sizeof(__typeof__(xg) *[2]); }", true},
+		{ok, decls + "void xf(__typeof__(xg) *xa[2]); void xf(int (*xa[2])(void)) { (void)xa; } struct xs { __typeof__(xg) *xa[2]; } xv = {{xg, 0}};", true},
+		{ok, decls + "extern __typeof__(xg) *xa[]; __typeof__(xg) *xa[] = {xg}; int xn = sizeof xa; typedef __typeof__(xg) *XT[2]; XT xt = {xg, xg};", true},
+		{unlessLoose, decls + "__typeof__(xg) *xa[2] = {xg, 0}; long (*xb[2])(void); __typeof__(&xa) xpa = &xb;", true},
+		{always, decls + "__typeof__(xg) xa[2];", true},
+		{always, decls + "void xf(void) { __typeof__(xg) xa[2]; }", true},
+		{always, decls + "void xf(void) { (void)(__typeof__(xg)[2]){0}; }", true},
+		{always, decls + "void xf(void) { (void)sizeof(__typeof__(xg)[2]); }", true},
+		{always, decls + "void xf(__typeof__(xg) xa[2]);", true},
+		{always, decls + "struct xs { __typeof__(xg) xa[2]; };", true},
+	})
+	checkGccProgram(t, "testdata/typeof_func_array.want", "testdata/typeof_func_array.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
