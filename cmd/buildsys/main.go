@@ -119,6 +119,7 @@ var packages = []pkg{
 	// "load" needs dlopen, which a static program has not, and Guile is a
 	// library of the host's.
 	gnu("make", "make-4.4.1", "--disable-load", "--without-guile"),
+	gnu("diffutils", "diffutils-3.10"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that

@@ -136,3 +136,6 @@ fetch grep-3.11 grep-3.11.tar.xz \
 fetch make-4.4.1 make-4.4.1.tar.gz \
 	dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3 \
 	https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz
+fetch diffutils-3.10 diffutils-3.10.tar.xz \
+	90e5e93cc724e4ebe12ede80df1634063c7a855692685919bfe60b556c9bd09e \
+	https://ftp.gnu.org/gnu/diffutils/diffutils-3.10.tar.xz
