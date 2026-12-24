@@ -266,6 +266,13 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 	f := &l.frame
 	f.typeofEnd = false
 	switch tok {
+	case int('*'):
+		l.afterStar = true
+	case CONST: // any qualifier
+	default:
+		l.afterStar = false
+	}
+	switch tok {
 	case int('{'):
 		l.frames = append(l.frames, l.frame)
 		l.frame = declFrame{structBody: isStructHead(prev) || prev == ID && isStructHead(prev2),
@@ -418,6 +425,12 @@ func (l *lexer) notOnType(a declAttr) {
 	l.warn("'" + a.name + "' attribute does not apply to types")
 }
 
+// visibilityOfType is what gcc says of a visibility that stands where the
+// attributes of a type stand, behind a "*" or, in brackets, behind a type
+// specifier, an array or a function declarator: it is the type's, and in C
+// no type has a visibility. The declared name keeps the visibility it had.
+const visibilityOfType = "'visibility' attribute ignored on non-class types"
+
 // unplaced reports an attribute of a declaration that declares nothing. In
 // brackets it is "[[a]] struct s { ... };", of which gcc says that it is an
 // empty declaration.
@@ -517,6 +530,7 @@ type attrPlace struct {
 	onType, onEnum bool // next to the body of a struct or union, of an enum
 	forType        bool // and nowhere else: onType is also set behind "packed" in a declarator
 	param          bool // in a parameter list
+	pointer        bool // behind the "*" of a declarator: it is the pointer type's
 	all            bool // before the first declarator: it is for all of them
 }
 
@@ -536,6 +550,8 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 		return ATTR_PACKED, 0
 	case a.kind == attrAligned && at.onType:
 		return ATTR_ALIGNED, a.num
+	case a.kind == attrVisibility && at.pointer:
+		l.warn(visibilityOfType)
 	case at.param && a.kind == attrCleanup:
 		l.warn(cleanupIgnored) // a parameter
 	case (functionOnly(a.kind) || a.kind == attrNoInstrument) && (at.onType || at.onEnum):
@@ -602,7 +618,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			continue
 		}
 		a.decl = l.frame.commas
-		at := attrPlace{onType: onType, onEnum: onEnum, forType: l.attrForType, param: l.frame.parens > 0,
+		at := attrPlace{onType: onType, onEnum: onEnum, forType: l.attrForType, param: l.frame.parens > 0, pointer: l.afterStar,
 			all: l.frame.commas == 0 && !l.inDeclarator() && !l.frame.width}
 		if tok, val := l.place(a, at); tok != 0 {
 			toks, vals = append(toks, tok), append(vals, val)

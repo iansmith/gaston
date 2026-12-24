@@ -49,6 +49,7 @@ type lexer struct {
 	closedEnum        bool              // the last '}' closed the list of an enum
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	attrForType       bool              // and whether those attributes are next to the body of a struct, union or enum
+	afterStar         bool              // the last token was the "*" of a declarator, or a qualifier behind it
 	symAttrs          map[string]*SymbolAttrs
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
