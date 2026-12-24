@@ -17,6 +17,10 @@ import (
 func TestMuslTgmath(t *testing.T) {
 	requireProgRunner(t)
 	const src = "testdata/musl_complex/tgmath.c"
+	// The program has its own fabs, fabsf and fabsl, which are called only
+	// when builtin functions are off: gcc below gets the same option.
+	defer func(off bool) { noBuiltin = off }(noBuiltin)
+	noBuiltin = true
 	obj := compileForMusl(t, src)
 	want, err := os.ReadFile(strings.TrimSuffix(src, ".c") + ".want")
 	if err != nil {

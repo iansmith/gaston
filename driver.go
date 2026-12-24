@@ -187,6 +187,8 @@ next:
 		}
 		if name == "ffreestanding" || name == "fhosted" {
 			o.freestanding = name == "ffreestanding"
+		}
+		if builtinOption(name) {
 			continue
 		}
 		if isWarningOption(name) {

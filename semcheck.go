@@ -1291,10 +1291,14 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if sig == nil {
 			sig = st.implicitFunc(n, errs)
 		}
+		shown := sourceName(absName(n.Name))
+		if b := st.absBuiltin(n.Name, sig); b != nil {
+			n.Name, sig = b.Name, b // an operation, not a call: absbuiltin.go
+		}
 		for _, arg := range n.Children {
 			checkExpr(arg, st, errs)
 		}
-		st.checkCall(n, sourceName(n.Name), sig.funcType(), sig, errs)
+		st.checkCall(n, shown, sig.funcType(), sig, errs)
 		switch n.Name {
 		case "__builtin_va_start", "__builtin_va_end", "__builtin_va_copy":
 			checkVABuiltin(n, st, errs)

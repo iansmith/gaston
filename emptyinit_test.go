@@ -7,11 +7,11 @@ import (
 )
 
 // sameAsGcc requires the program in src to print what gcc's program prints,
-// with gaston's default runtime and with musl.
-func sameAsGcc(t *testing.T, src string) {
+// with gaston's default runtime and with musl. gccFlags are for gcc alone.
+func sameAsGcc(t *testing.T, src string, gccFlags ...string) {
 	t.Helper()
 	requireInterop(t)
-	want := gccOutput(t, src)
+	want := gccOutput(t, src, gccFlags...)
 	dir := t.TempDir()
 	obj, bin := filepath.Join(dir, "p.o"), filepath.Join(dir, "p")
 	if err := compileObjPath(src, obj, []string{"third-party/picolibc/output/include"}); err != nil {
