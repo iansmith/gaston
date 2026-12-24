@@ -810,3 +810,28 @@ func checkGccWarnings(t *testing.T, name string) {
 		}
 	}
 }
+
+// TestStringElementType: a character string literal initializes an array of
+// char, signed char or unsigned char, and a wide one an array of the type of
+// its own elements, which is unsigned for all three kinds on AArch64
+// (C11 6.7.9p14 and p15).
+func TestStringElementType(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "char xa[] = \"ab\"; signed char xb[] = \"ab\"; unsigned char xc[3] = \"ab\"; const char xd[] = u8\"ab\";", true},
+		{ok, "unsigned xa[] = L\"ab\"; unsigned xb[] = U\"ab\"; unsigned short xc[] = u\"ab\"; const unsigned xd[3] = L\"ab\";", true},
+		{ok, "typedef unsigned W; W xa[] = L\"ab\"; enum xe { A } xb[] = L\"ab\";", true},
+		{ok, "struct xs { unsigned xw[3]; char xc[2]; } xv = {L\"ab\", \"c\"}; unsigned xa[2][3] = {L\"ab\", {L\"cd\"}};", true},
+		{ok, "unsigned xa[] = L\"ab\"; char xb[] = \"ab\"; (void)xa; (void)xb;", false},
+		{always, "int xa[] = L\"ab\";", true},
+		{always, "int xa[3] = U\"ab\";", true},
+		{always, "short xa[] = u\"ab\";", true},
+		{always, "unsigned xa[] = u\"ab\";", true},
+		{always, "unsigned short xa[] = L\"ab\";", true},
+		{always, "_Bool xa[] = \"ab\";", true},
+		{always, "enum xe { A = -1 } xa[] = L\"ab\";", true},
+		{always, "char xa[] = L\"ab\";", true},
+		{always, "unsigned xa[] = \"ab\";", true},
+		{always, "struct xs { int xw[3]; } xv = {L\"ab\"};", true},
+		{always, "int xa[] = L\"ab\"; (void)xa;", false},
+	})
+}

@@ -74,12 +74,14 @@ func (t initType) isAggregate() bool {
 }
 
 // takesString reports whether the string literal v can initialize t: an array
-// of integers as wide as the elements of v.
+// of a character type for a character string, and for a wide one an array of
+// the type its elements have (C11 6.7.9p14 and p15).
 func (t initType) takesString(v *Node) bool {
-	kind := t.elemKind()
-	size, _ := scalarSize(kind)
-	want, _ := scalarSize(strElem(v))
-	return size == want && !isFPType(kind) && !isPtrType(kind)
+	kind, want := t.elemKind(), strElem(v)
+	if size, _ := scalarSize(want); size == 1 {
+		return kind == TypeChar || kind == TypeSignedChar || kind == TypeUnsignedChar
+	}
+	return kind == want
 }
 
 // elemKind returns the kind of an array's elements, TypeVoid if t is no array.
