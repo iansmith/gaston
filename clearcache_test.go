@@ -100,6 +100,7 @@ func TestClearCacheCode(t *testing.T) {
 // processor may need neither loop; the copy for the instruction-cache loop
 // has DC CVAU in place of IC IVAU, which does not fault everywhere.
 func TestClearCacheLines(t *testing.T) {
+	skipEmulated(t, "cache maintenance does not fault")
 	requireInterop(t)
 	code := cacheRoutine(t, "__clear_cache")
 	if code[0] != encMRS(regX2, sysCTR) {

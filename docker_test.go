@@ -22,6 +22,15 @@ func runsNatively() bool {
 	return runtime.GOARCH == "arm64" || err == nil
 }
 
+// skipEmulated skips a test of something that QEMU's user mode does otherwise
+// than a processor or the kernel.
+func skipEmulated(t *testing.T, why string) {
+	t.Helper()
+	if runsNatively() && runtime.GOARCH != "arm64" {
+		t.Skip("QEMU: " + why)
+	}
+}
+
 // requireProgRunner skips the test when there is no way to execute a
 // linux/arm64 binary: natively on a linux/arm64 host, otherwise via Docker.
 func requireProgRunner(t *testing.T) {

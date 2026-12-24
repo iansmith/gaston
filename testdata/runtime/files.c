@@ -23,6 +23,7 @@ static void shown(const char *what, int r, const struct stat *s) {
 
 int main(void) {
     struct stat s, t;
+    umask(002); // not that of the shell
     printf("umask %o\n", umask(022));
     printf("umask %o\n", umask(022));
 
