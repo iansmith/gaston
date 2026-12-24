@@ -25,6 +25,7 @@ func checkValues(prog *Node, st *symTable, errs *[]string) {
 // (sizeof, _Alignof, typeof, _Generic), so that checkValues never sees it.
 func (st *symTable) checkUnevaluated(n *Node, errs *[]string) {
 	(&valueChecker{fn: st.currentFunc, st: st, errs: errs}).walk(n)
+	st.warnNodiscard(n)
 }
 
 func valueClass(t TypeKind) string {

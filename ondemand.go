@@ -103,6 +103,7 @@ func (g *irGen) genOnDemand(d *demand, asmLabels map[string]string) {
 		if d.next == len(d.queue) {
 			return
 		}
+		g.warnUnused(d.queue[d.next])
 		g.genFunc(d.queue[d.next])
 		d.next++
 	}

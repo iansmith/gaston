@@ -1,0 +1,2 @@
+2: conflicting types for built-in function 'strdup'; expected 'char *(const char *)'
+4: conflicting types for built-in function 'calloc'; expected 'void *(long unsigned int,  long unsigned int)'

@@ -1,0 +1,6 @@
+10: ignoring return value of 'b', declared with attribute 'nodiscard': "wide"
+11: ignoring return value of 'c', declared with attribute 'nodiscard': "a\"b\\c\012A \303\251 %d ?"
+12: ignoring return value of 'd', declared with attribute 'nodiscard': "nul\000x"
+13: ignoring return value of type 'struct s', declared with attribute 'nodiscard': "of type"
+14: ignoring return value of 'f', declared with attribute 'nodiscard': "own"
+9: ignoring return value of 'a', declared with attribute 'nodiscard': ""

@@ -68,6 +68,7 @@ func stdEnumHead(tag string, old, std declAttrs) enumHead {
 	mode := declAttrs{enumMode: std.enumMode}
 	mode.add(declAttrs{enumMode: old.enumMode})
 	old.enumMode, std.enumMode = mode.enumMode, 0
+	old.nodiscard = std.nodiscard
 	return enumHead{spec: &structSpec{typ: &CType{Enum: tag}, attrs: old}, attrs: std}
 }
 
@@ -192,9 +193,9 @@ func (l *lexer) stdAttribute(spec *stdSpec) bool {
 // standardAttr returns the attribute of the standard with that name, of
 // those that gcc 13 knows: deprecated, fallthrough, maybe_unused, nodiscard
 // and noreturn, which it also takes as _Noreturn, what <stdnoreturn.h> makes
-// of the word. Only noreturn says something to gaston; the others are of the
-// kind attrStandard, for gcc's warnings where they do not belong. gcc ignores
-// any other name.
+// of the word. Only noreturn says something about the code; the others are of
+// the kind attrStandard, for gcc's warnings where they do not belong, and
+// nodiscard for those of unusedresult.go. gcc ignores any other name.
 func (l *lexer) standardAttr(name, arg string, hasArg bool) (stdAttr, bool) {
 	a := stdAttr{declAttr: declAttr{kind: attrStandard, name: name, std: true}, standard: true}
 	switch {
@@ -207,7 +208,9 @@ func (l *lexer) standardAttr(name, arg string, hasArg bool) (stdAttr, bool) {
 			return a, false
 		}
 	case name == "deprecated" || name == "nodiscard":
-		if _, ok := attrString(arg); hasArg && !ok {
+		if reason, ok := attrString(arg); ok {
+			a.str = nodiscardReason(reason)
+		} else if hasArg {
 			l.Error("the argument of attribute '" + name + "' is not a string literal")
 			return a, false
 		}
@@ -500,6 +503,8 @@ func (l *lexer) stdOnTag(a stdAttr, out *declAttrs) {
 	switch {
 	case a.kind == attrVisibility:
 		out.tagVis = true
+	case a.name == "nodiscard":
+		out.nodiscard = &a.str
 	case a.name == "fallthrough":
 		l.ignored(a.declAttr)
 	}
@@ -552,6 +557,11 @@ func (l *lexer) stdTagOnly(spec *structSpec, attrs declAttrs) *structSpec {
 		l.warn("type attributes ignored after type is already defined")
 	} else {
 		l.tagVisibility(attrs)
+		if spec.typ.Enum != "" {
+			l.nodiscardTag("enum", "enum "+spec.typ.Enum, attrs)
+		} else {
+			l.nodiscardTag("struct", spec.typ.Tag, attrs)
+		}
 	}
 	if attrs.mode != 0 && !defined {
 		l.Error("mode '" + machineModes[attrs.mode-1].name + "' applied to inappropriate type")

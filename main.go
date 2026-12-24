@@ -456,6 +456,10 @@ func main() {
 				return
 			}
 			irp := genIR(lex.result)
+			if irp.Werror {
+				fmt.Fprintln(os.Stderr, "gaston: some warnings being treated as errors")
+				os.Exit(1)
+			}
 
 			if opts.asmMode {
 				if err := checkPlan9(irp); err != nil {
@@ -551,6 +555,10 @@ func main() {
 				os.Exit(1)
 			}
 			irp := genIR(lex.result)
+			if irp.Werror {
+				fmt.Fprintln(os.Stderr, "gaston: some warnings being treated as errors")
+				os.Exit(1)
+			}
 			objData, err := genObjectBytes(irp)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
