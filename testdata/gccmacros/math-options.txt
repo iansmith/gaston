@@ -1,0 +1,270 @@
+# What gcc 13.3 on AArch64 predefines differently under these options: an
+# "@" line with the options, then "+" for each line of -dM they add and "-" for
+# each they take away.
+@ -ffast-math
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __FAST_MATH__ 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fno-fast-math
+@ -funsafe-math-optimizations
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fno-unsafe-math-optimizations
+@ -ffinite-math-only
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fno-finite-math-only
+@ -fmath-errno
+@ -fno-math-errno
++#define __NO_MATH_ERRNO__ 1
+@ -fsigned-zeros
+@ -fno-signed-zeros
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_SIGNED_ZEROS__ 1
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -ftrapping-math
+@ -fno-trapping-math
++#define __NO_TRAPPING_MATH__ 1
+@ -fassociative-math
+@ -fno-associative-math
+@ -freciprocal-math
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __RECIPROCAL_MATH__ 1
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fno-reciprocal-math
+@ -frounding-math
++#define __ROUNDING_MATH__ 1
+@ -fno-rounding-math
+@ -fsignaling-nans
++#define __SUPPORT_SNAN__ 1
+@ -fno-signaling-nans
+@ -fcx-limited-range
++#define __GCC_IEC_559_COMPLEX 0
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fno-cx-limited-range
+@ -fcx-fortran-rules
++#define __GCC_IEC_559_COMPLEX 0
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fno-cx-fortran-rules
+@ -fexceptions
++#define __EXCEPTIONS 1
+@ -fno-exceptions
+@ -Ofast
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __FAST_MATH__ 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fhandle-exceptions
++#define __EXCEPTIONS 1
+@ -fnon-call-exceptions
++#define __EXCEPTIONS 1
+@ -fmath-errno -ffast-math
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __FAST_MATH__ 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -ffast-math -fmath-errno
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -ffast-math -fno-fast-math
+@ -fno-fast-math -ffast-math
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __FAST_MATH__ 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -ffast-math -fno-finite-math-only
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -ffast-math -fno-unsafe-math-optimizations
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -funsafe-math-optimizations -fno-fast-math
+@ -funsafe-math-optimizations -ftrapping-math
++#define __ARM_FP_FAST 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_SIGNED_ZEROS__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -funsafe-math-optimizations -fsigned-zeros
++#define __ARM_FP_FAST 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fassociative-math -fno-signed-zeros -fno-trapping-math
++#define __ASSOCIATIVE_MATH__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -ffast-math -frounding-math
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __FAST_MATH__ 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
++#define __ROUNDING_MATH__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -frounding-math -ffast-math
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __FAST_MATH__ 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -ffast-math -fsignaling-nans
++#define __ARM_FP_FAST 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __RECIPROCAL_MATH__ 1
++#define __SUPPORT_SNAN__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fsignaling-nans -ffast-math
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __FAST_MATH__ 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fcx-limited-range -fno-cx-fortran-rules
+@ -Ofast -fno-fast-math
++#define __GCC_IEC_559_COMPLEX 0
+-#define __GCC_IEC_559_COMPLEX 2
+@ -Ofast -O2
+@ -O2 -Ofast
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __FAST_MATH__ 1
++#define __FINITE_MATH_ONLY__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __FINITE_MATH_ONLY__ 0
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -fno-finite-math-only -Ofast
++#define __ARM_FP_FAST 1
++#define __ASSOCIATIVE_MATH__ 1
++#define __GCC_IEC_559 0
++#define __GCC_IEC_559_COMPLEX 0
++#define __NO_MATH_ERRNO__ 1
++#define __NO_SIGNED_ZEROS__ 1
++#define __NO_TRAPPING_MATH__ 1
++#define __RECIPROCAL_MATH__ 1
+-#define __GCC_IEC_559 2
+-#define __GCC_IEC_559_COMPLEX 2
+@ -Ofast -fcx-fortran-rules -fno-fast-math -fno-cx-fortran-rules
+@ -fno-exceptions -fnon-call-exceptions
+@ -fexceptions -fno-exceptions
+@ -ffast-math -fhandle-exceptions -fno-fast-math -fno-math-errno
++#define __EXCEPTIONS 1
++#define __NO_MATH_ERRNO__ 1

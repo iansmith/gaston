@@ -158,6 +158,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 			if !optLevel.MatchString(name) {
 				return true, fmt.Errorf("unrecognized command-line option '%s'", arg)
 			}
+			ofast = name == "Ofast"
 		case name[0] == 'g':
 			if !debugLevel.MatchString(name) {
 				return true, fmt.Errorf("unrecognized debug output level '%s'", arg)
@@ -166,6 +167,10 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 			return true, o.machineOption(arg, name[1:])
 		case name[0] == 'f':
 			rest := name[1:]
+			// Noted for the predefined macros; accepted or not as below.
+			if new(fpState).set(rest) {
+				floatingOptions = append(floatingOptions, rest)
+			}
 			if harmlessF.MatchString(rest) {
 				return true, nil
 			}

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"maps"
 	"math/big"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -258,5 +260,67 @@ func TestPredefinedMacros(t *testing.T) {
 				t.Errorf("%v: %s (%q) is not gcc's and not listed", m.args, name, have)
 			}
 		}
+	}
+}
+
+// The options that permit what gaston does not do show in the predefined
+// macros as they do with gcc (testdata/gccmacros/math-options.txt).
+func TestMathOptionMacros(t *testing.T) {
+	bin := driverBin(t)
+	dir := t.TempDir()
+	data, err := os.ReadFile("testdata/gccmacros/math-options.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	macros := func(args []string) map[string]bool {
+		got := runIn(t, dir, bin, append(args, "-w", "-E", "-dM", "-")...)
+		if got.status != 0 {
+			t.Fatalf("%v: %s", args, got.stderr)
+		}
+		m := map[string]bool{}
+		for _, l := range strings.Split(got.stdout, "\n") {
+			// __NO_INLINE__ is of -O, which gaston does not follow.
+			if l != "" && !strings.HasPrefix(l, "#define __NO_INLINE__ ") {
+				m[l] = true
+			}
+		}
+		return m
+	}
+	base := macros(nil)
+	var options []string
+	want := map[string]bool{}
+	cases := 0
+	check := func() {
+		if options == nil {
+			return
+		}
+		cases++
+		got := map[string]bool{}
+		with := macros(options)
+		for l := range with {
+			if !base[l] {
+				got["+"+l] = true
+			}
+		}
+		for l := range base {
+			if !with[l] {
+				got["-"+l] = true
+			}
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("%v: changes %v; gcc %v", options, slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+		}
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if list, ok := strings.CutPrefix(line, "@ "); ok {
+			check()
+			options, want = strings.Fields(list), map[string]bool{}
+		} else if strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-") {
+			want[line] = true
+		}
+	}
+	check()
+	if cases < 50 {
+		t.Errorf("only %d cases", cases)
 	}
 }
