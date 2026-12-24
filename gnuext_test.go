@@ -101,6 +101,19 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"__builtin_choose_expr(1, iv, f(1)); __builtin_choose_expr(0, vf(), iv); __builtin_choose_expr(1, iv, sv) = 2;", ""},
 		{"__builtin_choose_expr(1, iv, ({ int t = iv; t; })); __builtin_choose_expr(0, ({ int t = iv; t; }), iv);", ""},
 
+		// typeof(expression) as the type of a member
+		{"struct { __typeof__(f) m; } x;", "member 'm' declared as a function"},
+		{"struct { __typeof__(vf()) m; } x;", "member 'm' has incomplete type: it is void"},
+		{"struct { __typeof__(nonesuch) m; } x;", "undefined variable 'nonesuch'"},
+		{"struct { __typeof__(dv) m : 3; } x;", "bit-field 'm' has invalid type"},
+		{"struct { __typeof__(iv) m : 33; } x;", "width of bit-field 'm' exceeds its type"},
+		{"struct { const __typeof__(iv) a; } x; x.a = 1;", "assignment of read-only member 'a'"},
+		{"struct { __typeof__(sv) s; } x; x.s = 1;", "assignment of a non-struct value to a struct"},
+		{"struct t { int a; __typeof__(((struct t *)0)->a) b; } x;", "unknown struct"},
+		{"struct { __typeof__(iv) a; __typeof__(sv) s; __typeof__(arr) r; __typeof__(f) *p; __typeof__(iv) b : 3, c[2], *d; __typeof__(*ip) e; } x = { 1, { 2 }, { 3 }, f, 1, { 4 }, &iv, 5 }; x.p(x.a);", ""},
+		{"struct { _Alignas(16) __typeof__(iv) a; } x; _Static_assert(_Alignof(x) == 16 && sizeof x == 16, \"\");", ""},
+		{"typedef struct { __typeof__(dv) d; __typeof__(iv++) n; } T2; T2 y; _Static_assert(sizeof y == 16 && _Generic(y.d, double: 1, default: 0), \"\");", ""},
+
 		// constant expressions of the 128-bit types
 		{"static __int128 a = (__int128)1 / 0;", "initializer must be a constant"},
 		{"static unsigned __int128 a = (unsigned __int128)5 % (iv ? 0 : 0);", "initializer must be a constant"},
@@ -154,6 +167,22 @@ func TestGNUExtensionErrors(t *testing.T) {
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+		}
+	}
+}
+
+// TestTypeofMemberLimits: gcc 13 accepts both. The first is a member of
+// variable size, which GNU C has in a struct of a block and gaston has not
+// ("int m[n];" as a member is rejected too); the second needs the function it
+// is in while the struct is parsed.
+func TestTypeofMemberLimits(t *testing.T) {
+	for _, tt := range []struct{ stmt, want string }{
+		{"int n = iv; int vla[n]; struct { __typeof__(vla) m; } x;", "member 'm' has a variably modified type"},
+		{"int n = iv; int vla[n]; struct { __typeof__(&vla) m; } x;", "member 'm' has a variably modified type"},
+		{"struct { __typeof__(({ int q = 1; q; })) m; } x;", "member 'm': a statement expression in typeof is not supported in the type of a member"},
+	} {
+		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); !strings.Contains(got, tt.want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
 		}
 	}
 }

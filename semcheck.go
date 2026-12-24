@@ -1181,7 +1181,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindStmtExpr:
 		// ({ local_decls... stmts... }) — GCC statement expression.
 		if st.locals == nil {
-			*errs = append(*errs, "statement expression not allowed at file scope")
+			*errs = append(*errs, stmtExprAtFileScope)
 			return TypeVoid
 		}
 		fn := st.currentFunc
@@ -1256,6 +1256,8 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	}
 	return TypeVoid
 }
+
+const stmtExprAtFileScope = "statement expression not allowed at file scope"
 
 // resolveTypeof replaces typeof(expr) in the type of a declaration or cast node
 // by the type of expr. Declaring something with the type of a function
