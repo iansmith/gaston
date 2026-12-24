@@ -508,8 +508,9 @@ func emitPicolibcRuntime(setTP, lseFlag bool) *codeBuilder {
 		funcRetType:   make(map[string]TypeKind),
 	}
 
-	// _start: __posix_stdio_init(); exit(main(argc, argv)). At entry SP points
-	// at argc, followed by the argv pointers.
+	// _start: __posix_stdio_init(); the constructors (initfini.go);
+	// exit(main(argc, argv)). At entry SP points at argc, followed by the
+	// argv pointers.
 	cb.defineLabel("_start")
 	if lseFlag {
 		emitLSEInit(cb)
@@ -519,6 +520,7 @@ func emitPicolibcRuntime(setTP, lseFlag bool) *codeBuilder {
 		cb.emit(encMSRTPIDR(regX9))
 	}
 	cb.emitBL("__posix_stdio_init")
+	emitInitArrays(cb)
 	cb.emit(encLDRuoff(regX0, regSP, 0))
 	cb.emit(encADDimm(regX1, regSP, 8))
 	cb.emitBL("main")
@@ -526,6 +528,7 @@ func emitPicolibcRuntime(setTP, lseFlag bool) *codeBuilder {
 	// Stands in for __posix_stdio_init in a link without the archive.
 	cb.defineLabel(noStdioInit)
 	cb.emit(encRET())
+	emitExitFini(cb)
 
 	gen.emitSbrkFn()
 	gen.emitPosixSyscalls()
@@ -715,13 +718,9 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 	}
 
-	if !opts.musl {
-		for _, obj := range objs {
-			for _, ch := range obj.chunks {
-				if out, _ := chunkOutput(ch.section); isPointerArray(out) && ch.size > 0 {
-					return fmt.Errorf("linker: %s: nothing runs the constructors and destructors in %s without -musl", obj.path, ch.section)
-				}
-			}
+	if runtime {
+		if err := checkExitFini(objs); err != nil {
+			return err
 		}
 	}
 
@@ -923,6 +922,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		addrs[sbrkGlobalName] = bssBase + totalBss
 		totalBss += 8
 		addrs[tpGlobalName] = threadPointer
+		arrayBounds(addrs, chunkGroups, rodataBase, dataBase)
 	}
 	if lseFlag {
 		addrs[lseFlagName] = bssBase + totalBss
@@ -1034,11 +1034,12 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		} else {
 			return fmt.Errorf("linker: undefined symbol 'main' (no main function)")
 		}
-		// Without an exit function, _start ends the process itself.
+		// Without an exit function, _start ends the process itself, after
+		// the destructors.
 		if va, ok := symVA["exit"]; ok {
 			cb.labels["exit"] = int((va - lnkCodeBase) / 4)
 		} else {
-			cb.labels["exit"] = cb.labels["_exit"]
+			cb.labels["exit"] = cb.labels[noExit]
 		}
 		if va, ok := symVA["__posix_stdio_init"]; ok {
 			wordIdx := int((va - lnkCodeBase) / 4)
