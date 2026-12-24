@@ -392,3 +392,111 @@ func (st *symTable) hasOverflow(n *Node) bool {
 	}
 	return false
 }
+
+// warnSizeofParam gives GCC's warning for sizeof of a parameter that is
+// declared as an array: the size is that of a pointer. Whether the sizeof is
+// evaluated makes no difference to this one.
+func (st *symTable) warnSizeofParam(operand *Node) {
+	n := namedObject(operand)
+	if n.Kind != KindVar {
+		return
+	}
+	e := st.lookup(n.Name)
+	if e == nil || !e.array || e.ct == nil {
+		return
+	}
+	st.warn(fmt.Sprintf("'sizeof' on array function parameter '%s' will return size of '%s'", writtenName(n.Name), st.gccTypeText(e.ct, "")))
+}
+
+// gccTypeText spells the type ct as GCC's diagnostics do, around the
+// declarator decl of what is derived from it: "int *", "char * const*",
+// "int (*)[4]", "void (**)(int,  char *)". The bound of a variable length
+// array, which GCC prints as an expression, is "*" here, and a type that was
+// named by a typedef has its own name and not that one.
+func (st *symTable) gccTypeText(ct *CType, decl string) string {
+	if ct == nil { // a function that returns nothing, a pointer to void
+		if decl != "" {
+			decl = " " + decl
+		}
+		return "void" + decl
+	}
+	quals := ""
+	if ct.Const {
+		quals += " const"
+	}
+	if ct.Volatile {
+		quals += " volatile"
+	}
+	if ct.Restrict {
+		quals += " restrict"
+	}
+	switch {
+	case ct.IsFuncType:
+		params := ""
+		if ct.Fn != nil && !ct.Fn.NoProto {
+			for _, p := range ct.Fn.Params {
+				if params != "" {
+					// GCC's printer has a second space after a
+					// parameter that ends in a word.
+					params += ", "
+					if last := params[len(params)-3]; last != '*' && last != ')' && last != ']' {
+						params += " "
+					}
+				}
+				params += st.gccTypeText(p, "")
+			}
+			switch {
+			case params == "":
+				params = "void"
+			case ct.Fn.Variadic:
+				params += ", ..."
+			}
+		}
+		var ret *CType
+		if ct.Fn != nil {
+			ret = ct.Fn.Ret
+		}
+		return st.gccTypeText(ret, decl+"("+params+")")
+	case isPtrType(ct.Kind):
+		to := pointeeOf(ct)
+		if strings.HasPrefix(decl, "(") {
+			decl = " " + decl
+		}
+		decl = "*" + quals + decl
+		if to != nil && (to.Kind == TypeIntArray || to.IsFuncType) {
+			decl = "(" + decl + ")"
+		}
+		return st.gccTypeText(to, decl)
+	case ct.Kind == TypeIntArray:
+		bound := ""
+		switch {
+		case ct.SizeVar != "":
+			bound = "*"
+		case ct.Len >= 0:
+			bound = strconv.Itoa(ct.Len)
+		}
+		return st.gccTypeText(ct.Pointee, decl+"["+bound+"]")
+	}
+	name := ""
+	switch {
+	case isComplexCT(ct):
+		name = "_Complex " + gccArithName(complexPart(ct.Tag), 0)
+	case ct.Kind == TypeVoid && ct.Enum == "":
+		name = "void"
+	case ct.Kind == TypeStruct:
+		name = "struct " + writtenTag(ct.Tag)
+		if sd := st.structDefs[ct.Tag]; sd != nil && sd.IsUnion {
+			name = "union " + writtenTag(ct.Tag)
+		}
+	default:
+		name = gccArithName(ct, 0)
+	}
+	if ct.Atomic {
+		name = "_Atomic " + name
+	}
+	name = strings.TrimPrefix(quals+" ", " ") + name
+	if decl != "" {
+		name += " " + decl
+	}
+	return name
+}

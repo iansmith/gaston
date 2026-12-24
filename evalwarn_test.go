@@ -293,3 +293,64 @@ func TestOverflowExpressionWarning(t *testing.T) {
 		"usr/u.h:6: integer overflow in expression of type 'int' results in '-2147483648'",
 	})
 }
+
+// TestSizeofArrayArgumentWarning: "'sizeof' on array function parameter 'a'
+// will return size of 'int *'", as gcc 13 has it: 109 warnings in the 144
+// lines of testdata/warn_sizeof_array.c, for a parameter declared with [],
+// with a bound, with qualifiers or "static" in the brackets, with a typedef
+// of an array type or in an old-style definition, through parentheses,
+// __extension__ and *&, whether or not the sizeof is evaluated; none for a
+// parameter that is declared as a pointer, for _Alignof and typeof, or for
+// sizeof of anything else that has the parameter in it. The pointer type is
+// spelled as gcc spells it. A sizeof that a macro of a system header writes
+// is silent, as in gcc.
+func TestSizeofArrayArgumentWarning(t *testing.T) {
+	checkGccWarnings(t, "warn_sizeof_array")
+	checkWarningClass(t, "sizeof-array-argument", "'sizeof' on array function parameter 'a' will return size of 'int *'",
+		"int f(int a[4]) { return sizeof(a); }\n")
+	checkWarningsIn(t, map[string]string{
+		"sys/s.h": "#define SSIZE(x) sizeof(x)\n" +
+			"#define SCOUNT(x) (sizeof(x) / sizeof((x)[0]))\n" +
+			"#define SID(x) (x)\n" +
+			"#define SOFF(t, m) __builtin_offsetof(t, m)\n" +
+			"struct ss { int m[16]; };\n" +
+			"static inline int sfn(char a[]) { return sizeof(a); }\n",
+		"usr/u.h": "#define USIZE(x) sizeof(x)\n" +
+			"#define UCOUNT(x) (sizeof(x) / sizeof((x)[0]))\n" +
+			"#define UID(x) (x)\n" +
+			"static inline int ufn(char a[]) { return sizeof(a); }\n",
+		"a.c": "#include <s.h>\n" +
+			"#include \"u.h\"\n" +
+			"int y;\n" +
+			"void g1(char a[]) { y = SSIZE(a); }\n" +
+			"void g2(char a[]) { y = SCOUNT(a); }\n" +
+			"void g3(char a[]) { y = sizeof(SID(a)); }\n" +
+			"void g4(char a[]) { y = SOFF(struct ss, m[sizeof(a)]); }\n" +
+			"void g5(char a[]) { y = USIZE(a); }\n" +
+			"void g6(char a[]) { y = UCOUNT(a); }\n" +
+			"void g7(char a[]) { y = sizeof(UID(a)); }\n" +
+			"void g8(char a[]) { y = USIZE(SID(a)); }\n" +
+			"void g9(char a[]) { y = SID(sizeof(a)); }\n" +
+			"void g10(char a[]) { y = SID(USIZE(a)); }\n" +
+			"void g11(char a[]) { y = UID(SSIZE(a)); }\n",
+	}, []string{
+		"a.c:10: 'sizeof' on array function parameter 'a' will return size of 'char *'",
+		"a.c:12: 'sizeof' on array function parameter 'a' will return size of 'char *'",
+		"a.c:6: 'sizeof' on array function parameter 'a' will return size of 'char *'",
+		"a.c:7: 'sizeof' on array function parameter 'a' will return size of 'char *'",
+		"usr/u.h:1: 'sizeof' on array function parameter 'a' will return size of 'char *'",
+		"usr/u.h:1: 'sizeof' on array function parameter 'a' will return size of 'char *'",
+		"usr/u.h:1: 'sizeof' on array function parameter 'a' will return size of 'char *'",
+		"usr/u.h:2: 'sizeof' on array function parameter 'a' will return size of 'char *'",
+		"usr/u.h:4: 'sizeof' on array function parameter 'a' will return size of 'char *'",
+	})
+	// gcc: "'u8 *' {aka 'unsigned char *'}" and "'int (*)[n]'".
+	for src, want := range map[string]string{
+		"typedef unsigned char u8; int f(u8 a[]) { return sizeof(a); }": "will return size of 'unsigned char *'",
+		"int f(int n, int a[][n]) { return sizeof(a); }":                "will return size of 'int (*)[*]'",
+	} {
+		if _, warnings := compileWarnings(t, src); !strings.Contains(warnings, want) {
+			t.Errorf("%s: warnings %q, want %q", src, warnings, want)
+		}
+	}
+}
