@@ -517,7 +517,9 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				// Only in a prototype, where nothing asks for the size.
 				ct = &CType{Kind: TypeIntArray, Pointee: ct, Len: -1, SizeVar: "*"}
 			case dv.bound == nil && ct.SizeVar != "":
-				l.Error(fmt.Sprintf("size of array %s is missing", name))
+				// An array of unknown bound of variable length arrays: an
+				// incomplete type, which a pointer may point to.
+				ct = &CType{Kind: TypeIntArray, Pointee: ct, Len: -1}
 			case isConst && ct.SizeVar == "":
 				ct = arrayCType(ct, n)
 				if _, _, err := layoutOf(ct, l.sym.structDefs); err == errTooLarge {

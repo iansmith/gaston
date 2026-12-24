@@ -1711,6 +1711,50 @@ func TestSizeofVLAOperand(t *testing.T) {
 	checkGccProgram(t, "testdata/sizeof_vla_operand.want", "testdata/sizeof_vla_operand.c")
 }
 
+// TestVLAUnknownBound: "int (*p)[][n]" points to an array of unknown bound of
+// variable length arrays, an incomplete type: it has no size, no object is
+// declared with it, and its elements have the size that n gives.
+func TestVLAUnknownBound(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void xf(int xn) { int (*xp)[][xn]; (void)xp; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; (void)sizeof(**xp); (void)sizeof((*xp)[0]); (void)sizeof((*xp)[0][0]); }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; (void)&(*xp)[1]; (void)*xp; (void)(*xp + 1); }", true},
+		{ok, "void xf(int xn) { typedef int XT[][xn]; XT *xp = 0; (void)xp; }", true},
+		{ok, "void xf(int xn, int xa[][xn]) { (void)xa[1][0]; }", true},
+		{ok, "void xf(int xn, int (*xa)[][xn]) { (void)(*xa)[1][0]; }", true},
+		{ok, "void xf(int xn, int xa[][xn][2]) { (void)xa; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn][2]; int (*xq)[][2][xn]; (void)xp; (void)xq; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; int (*xq)[][xn] = xp; int (*xr)[3][xn] = xp; int (*xs)[][3] = xp; (void)xq; (void)xr; (void)xs; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; int (*xp)[][xn] = &xa; (void)xp; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; (void)(int (*)[][xn])xp; (void)(int (*)[xn])xp; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; int xx = (*xp)[1][2]; (*xp)[0][0] = xx; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; __typeof__(*xp) *xq = xp; __typeof__((*xp)[0]) *xr = *xp; (void)xq; (void)xr; }", true},
+		{ok, "void xf(int xn) { static int (*xp)[][xn]; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; for (int xi = 0; xi < 2; xi++) (*xp)[xi][0] = xi; }", true},
+		{ok, "void xf(int xn) { char (*xp)[][xn] = 0; (void)((*xp)[1] - (*xp)[0]); (void)(&(*xp)[1] - &(*xp)[0]); }", true},
+		{ok, "int xg(int xn, int xa[][xn]); int xh(int xn) { int xb[2][xn]; return xg(xn, xb) + xg(xn, (int (*)[xn])xb); }", true},
+		{always, "void xf(int xn) { int xa[][xn]; }", true},
+		{always, "void xf(int xn) { int xa[][xn] = {{1}}; }", true},
+		{always, "void xf(int xn) { extern int xa[][xn]; }", true},
+		{always, "void xf(int xn) { static int xa[][xn]; }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; (void)sizeof(*xp); }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; xp++; }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; (void)(xp + 1); }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; (void)(xp - xp); }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; (void)xp[1]; }", true},
+		{always, "void xf(int xn) { typedef int XT[][xn]; XT xa; }", true},
+		{always, "void xf(int xn) { typedef int XT[][xn]; (void)sizeof(XT); }", true},
+		{always, "void xf(int xn) { (void)sizeof(int[][xn]); }", true},
+		{always, "void xf(int xn) { (void)sizeof(int (*)[][xn]); (void)_Alignof(int[][xn]); }", true},
+		{always, "void xf(int xn) { int (*xp)[][][xn]; (void)xp; }", true},
+		{always, "void xf(int xn) { int (*xp)[xn][]; (void)xp; }", true},
+		{always, "int xn; int (*xp)[][xn];", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = &(int[2][xn]){}; }", true},
+		{always, "void xf(int xn) { extern int (*xp)[][xn]; }", true},
+	})
+	checkGccProgram(t, "testdata/vla_unknown_bound.want", "testdata/vla_unknown_bound.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
