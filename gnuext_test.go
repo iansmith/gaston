@@ -290,7 +290,7 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"int i = 0, j = 0; for (;; i++, j++) { break; } int x __attribute__((aligned(16))), y; _Static_assert(_Alignof(x) == 16 && _Alignof(y) == 4, \"\");", ""},
 		{"int i, j; for (i = 0, j = 1; i < j; i++, j--) ; int x, y __attribute__((aligned(16))); _Static_assert(_Alignof(x) == 4 && _Alignof(y) == 16, \"\");", ""},
 		{"for (int a __attribute__((aligned(3))) = 0; a; ) ;", "argument of attribute 'aligned' is not a power of two"},
-		{"for (int a __attribute__((weak)) = 0; a; ) ;", "attribute 'weak' on 'a', which is not a global symbol"},
+		{"for (int a __attribute__((weak)) = 0; a; ) ;", "weak declaration of 'a' must be public"},
 		{"for (int a __attribute__((alias(\"iv\"))) = 0; a; ) ;", "attribute 'alias' on 'a'"},
 		{"for (int a = 0; a < f(1 __attribute__((aligned(8)))); a++) ;", "attribute 'aligned' is not supported here"},
 
