@@ -100,6 +100,30 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"__builtin_choose_expr(1, iv, 5 = iv);", "lvalue required as left operand of assignment"},
 		{"__builtin_choose_expr(1, iv, f(1)); __builtin_choose_expr(0, vf(), iv); __builtin_choose_expr(1, iv, sv) = 2;", ""},
 		{"__builtin_choose_expr(1, iv, ({ int t = iv; t; })); __builtin_choose_expr(0, ({ int t = iv; t; }), iv);", ""},
+
+		// [first ... last] = value
+		{"int a[4] = { [2 ... 1] = 1 };", "empty index range in initializer"},
+		{"int a[] = { [3 ... 1] = 1 };", "empty index range in initializer"},
+		{"int a[4] = { [1 ... 4] = 1 };", "array index range [1 ... 4] out of bounds (size 4)"},
+		{"int a[4] = { [4 ... 5] = 1 };", "array index 4 out of bounds (size 4)"},
+		{"int a[4] = { [-1 ... 2] = 1 };", "array index -1 out of bounds (size 4)"},
+		{"int a[2][2] = { [0 ... 1][0 ... 2] = 5 };", "array index range [0 ... 2] out of bounds (size 2)"},
+		{"int a[4] = { [0 ... iv] = 1 };", "not an integer constant expression"},
+		{"int a[4] = { [0 ... 1.5] = 1 };", "not an integer constant expression"},
+		{"int a[4] = { [0 ... ] = 1 };", "syntax error"},
+		{"int a[4] = { [ ... 2] = 1 };", "syntax error"},
+		{"int a[4] = { [0...2] = 1 };", "syntax error"}, // "0...2" is one preprocessing number
+		{"struct s s2 = { [0 ... 1] = 1 };", "index designator '[0]' used in struct initializer"},
+		{"int a[4] = { [0 ... 2][0] = 5 };", "designator in initializer for a scalar"},
+		{"struct s a[2] = { [0 ... 1].nonesuch = 5 };", "struct has no field 'nonesuch'"},
+		{"static int b[4] = { [0 ... 3] = iv };", "initializer must be a constant"},
+		{"int a[2][2] = { [0 ... 1] = { iv, 2 } };", "array initialized from non-constant array expression"},
+		{"struct { int a[2]; } s2[2] = { [0 ... 1].a = { iv, 2 } };", "array initialized from non-constant array expression"},
+		{"int a[2][2] = { [0 ... 1] = (int[2]){ 4, 5 } };", "array initialized from non-constant array expression"},
+		{"int a[4] = { [1 ... 1] = 1 }; int b[2][2] = { [0 ... 1] = 5 }; int c[4] = { [0 ... 1ULL] = 1, ['\\0' ... 2] = 1 }; int d[4] = { [0 ...2] = 5 };", ""},
+		{"int a[1][2] = { [0 ... 0] = { iv, 2 } }; struct { int a[2]; } s2[2] = { [0 ... 1] = { { iv, 2 } } };", ""},
+		{"int b[2][2] = { [0 ... 1] = { 1, 2 }, [0][0] = iv }; int c[2][3] = { [0 ... 1] = iv }; int d[] = { [2 ... 4] = iv, 1 };", ""},
+		{"_Static_assert(sizeof((int[]){ [2 ... 4] = 1, 2 }) == 6 * sizeof(int) && sizeof((char[]){ [0 ... 9] = 1, [2 ... 3] = 2 }) == 10, \"\");", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
@@ -108,6 +132,38 @@ func TestGNUExtensionErrors(t *testing.T) {
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+		}
+	}
+}
+
+// TestRangeDesignatorReports: what is wrong with the value of a range
+// designator is reported once, not for each element. A range whose value
+// has to be applied element by element has a limit, and a lower one if the
+// elements cannot share what it makes; the other ranges are as long as the
+// object can be. gcc is not asked about these: it needs seconds
+// and gigabytes for the ranges it accepts, and more than there is for the
+// largest.
+func TestRangeDesignatorReports(t *testing.T) {
+	for _, tt := range []struct{ stmt, want string }{
+		{"int a[4] = { [0 ... 3] = nonesuch };", "test.c:4: undefined variable 'nonesuch'"},
+		{"struct s a[4] = { [0 ... 3].a = nonesuch };", "test.c:4: undefined variable 'nonesuch'"},
+		{"struct s a[4] = { [0 ... 3] = { nonesuch } };", "test.c:4: undefined variable 'nonesuch'"},
+		{"int *a[4] = { [0 ... 3] = 5 };", "test.c:4: initialization of non-pointer to pointer type"},
+		{"struct s a[4] = { [0 ... 3].a = ip };", "test.c:4: initialization of pointer to non-pointer type"},
+		{"struct s a[4] = { [0 ... 3] = uv };", "test.c:4: scalar initialized from a struct"},
+		{"int a[] = { [0 ... 0x7fffffffffffffff] = 1 };", "test.c:4: initializer: the type is larger than any object"},
+		{"struct s a[] = { [0 ... 0x7fffffffffffffff].a = 1 };", "test.c:4: initializer: the type is larger than any object"},
+		{"struct s a[] = { [0 ... 16777217].a = 1 };",
+			"test.c:4: array index range [0 ... 16777217] is too large: its value is one that has to be applied to each of more than 16777216 elements"},
+		{"static struct s a[16777218] = { [0 ... 16777217] = 1, 2 };",
+			"test.c:4: array index range [0 ... 16777217] is too large: its value is one that has to be applied to each of more than 16777216 elements"},
+		{"struct { int v[3]; } a[] = { [0 ... 1048577].v = { [0 ... 1] = 6 } };",
+			"test.c:4: array index range [0 ... 1048577] is too large: its value is one that has to be applied to each of more than 1048576 elements"},
+		{"struct s a[] = { [0 ... 1048577].a = iv, [7].bf = 1 }; static struct s b[1048578] = { [0 ... 1048577] = 1, 2 };", ""},
+		{"static char a[4][1 << 21] = { [0 ... 1][0 ... (1 << 21) - 1] = 1 }; struct s b[1 << 21] = { [0 ... (1 << 21) - 1] = { iv, 2 } };", ""},
+	} {
+		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); got != tt.want {
+			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
 		}
 	}
 }
