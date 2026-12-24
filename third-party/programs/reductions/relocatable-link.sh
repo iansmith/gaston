@@ -1,3 +1,4 @@
+# gaston: fails "-r: not supported"; gcc: "ok"
 # gcc prints "ok"; gaston: "-r: not supported: the linker makes executables only".
 #
 # Kbuild links the objects of a directory into one, built-in.o, with

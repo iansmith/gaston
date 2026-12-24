@@ -1,3 +1,4 @@
+# gaston: same-as-gcc; gcc: "-std=gnu99 -funsigned-char"
 # gcc prints "-std=gnu99 -funsigned-char", and so does gaston now. It printed an
 # empty line, after "unrecognized command-line option '-S'" twice.
 #
