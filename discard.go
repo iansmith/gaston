@@ -155,7 +155,7 @@ func (g *irGen) discardTernary(n *Node) {
 		return
 	}
 	elseLbl, endLbl := g.newLabel(), g.newLabel()
-	g.emit(Quad{Op: IRJumpF, Src1: g.genCond(cond), Extra: elseLbl})
+	g.branch(IRJumpF, cond, elseLbl)
 	g.genDiscard(then)
 	g.emitJump(endLbl)
 	g.emitLabel(elseLbl)

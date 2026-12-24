@@ -106,7 +106,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 		linkage:       make(map[string]*linkage),
 		asmLabels:     make(map[string]string),
 	}
-	l.sym.implicit.lex = l
+	l.sym.implicit.lex, l.sym.parsedAttrs = l, l.symAttrs
 	// The names that GCC too knows without a declaration.
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)

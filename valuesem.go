@@ -709,6 +709,7 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 		return result
 	}
 	var cond IRAddr
+	known := g.foldTruth(n.Children[0])
 	if omitted {
 		// The condition is evaluated once: its value is also the result.
 		v := g.genExpr(n.Children[0])
@@ -722,6 +723,7 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 	}
 	elseLbl := g.newLabel()
 	endLbl := g.newLabel()
+	g.decided(IRJumpF, known)
 	g.emit(Quad{Op: IRJumpF, Src1: cond, Extra: elseLbl})
 	arm(n.Children[1])
 	g.emitJump(endLbl)

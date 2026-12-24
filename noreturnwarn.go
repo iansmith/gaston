@@ -100,9 +100,11 @@ func returnPos(n *Node) srcPos {
 
 // flowMarks is what the generated code of a function does not say of its flow.
 type flowMarks struct {
-	stops   []int    // control does not reach these quads from the ones before them
-	returns []srcPos // the return statements that were generated
-	end     bool     // the return at the end of the body was generated too
+	noReturn bool         // the function is declared noreturn: only then is the rest of use
+	jumps    map[int]bool // the conditional jumps of which gcc knows whether they are taken (condfold.go)
+	stops    []int        // control does not reach these quads from the ones before them
+	returns  []srcPos     // the return statements that were generated
+	end      bool         // the return at the end of the body was generated too
 }
 
 // genAnyCall generates a call, and notes if control does not pass it.
@@ -122,14 +124,21 @@ func (g *irGen) genAnyCall(n *Node) IRAddr {
 	return v
 }
 
-// warnReturns is called with the definition n when its code is generated.
-func (g *irGen) warnReturns(n *Node) {
+// promisedNoReturn reports whether the definition n is of a function that is
+// declared not to return, and not a copy of an inline definition, which gcc
+// does not make.
+func (g *irGen) promisedNoReturn(n *Node) bool {
 	end, ok := g.funcEnds[n]
 	a := g.prog.SymAttrs[n.Name]
-	if !ok || !end.noReturn && (a == nil || !a.NoReturn) || !g.returns(n) {
-		return // or a copy of an inline definition, which gcc does not make
+	return ok && (end.noReturn || a != nil && a.NoReturn)
+}
+
+// warnReturns is called with the definition n when its code is generated.
+func (g *irGen) warnReturns(n *Node) {
+	if !g.flow.noReturn || !g.returns(n) {
+		return
 	}
-	pos := end.brace
+	pos := g.funcEnds[n].brace
 	if !g.flow.end && len(g.flow.returns) == 1 {
 		pos = g.flow.returns[0]
 	}
@@ -175,7 +184,13 @@ func (g *irGen) returns(n *Node) bool {
 				jump(q.Extra)
 				break next
 			case IRJumpT, IRJumpF:
-				jump(q.Extra)
+				taken, known := g.flow.jumps[i]
+				if taken || !known {
+					jump(q.Extra)
+				}
+				if taken {
+					break next
+				}
 			case IRIndirectJump:
 				for _, label := range addressedLabels(n, nil) {
 					jump("user_" + label)

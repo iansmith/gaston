@@ -28,6 +28,7 @@ type irGen struct {
 	inlineCopies    []*Node           // local copies of them to generate
 	funcEnds        map[*Node]funcEnd // see noreturnwarn.go
 	flow            flowMarks         // of the current function
+	defined, aliased map[string]bool  // names, for condfold.go
 	ownReturns      map[string]bool   // see there
 	funcNames       map[string]bool   // names of user-defined functions (for IRFuncAddr detection)
 	tempN           int
@@ -156,6 +157,7 @@ func genIR(prog *Node) *IRProgram {
 	}()
 	g.prog.SymAttrs, g.funcEnds = prog.SymAttrs, prog.FuncEnds
 	g.ownReturns = ownReturns(prog.Children, func(*Node) {})
+	g.defined, g.aliased = declaredObjects(prog.Children)
 
 	// First pass: collect struct definitions (semcheck has reported any errors).
 	var defErrs []string
@@ -286,7 +288,7 @@ func (g *irGen) genFunc(n *Node) {
 		Align: funcAlignOf(g.prog.SymAttrs, n.Name)}
 	g.tempN = 0
 	g.labelN = 0
-	g.lives, g.flow = slotLives{}, flowMarks{}
+	g.lives, g.flow = slotLives{}, flowMarks{noReturn: g.promisedNoReturn(n)}
 	g.locals = make(map[string]localInfo)
 	g.currentFuncName = n.Name
 	g.staticLocals = make(map[string]string)
@@ -583,7 +585,7 @@ func (g *irGen) genIf(n *Node) {
 		g.genDecided(cond)
 		g.genStmt(then)
 	default:
-		g.emit(Quad{Op: IRJumpF, Src1: g.genCond(cond), Extra: elseLabel})
+		g.branch(IRJumpF, cond, elseLabel)
 		g.genStmt(then)
 	}
 	if els == nil {
@@ -710,7 +712,7 @@ func (g *irGen) genDoWhile(n *Node) {
 	case dead && known == condFalse:
 		g.genDecided(cond)
 	default:
-		g.emit(Quad{Op: IRJumpT, Src1: g.genCond(cond), Extra: startLabel})
+		g.branch(IRJumpT, cond, startLabel)
 	}
 	g.emitLabel(endLabel)
 	g.loopStack = g.loopStack[:len(g.loopStack)-1]
@@ -761,6 +763,7 @@ func (g *irGen) genSwitch(n *Node) {
 	// The case constants already have this type (checkCases), or convert to
 	// it where it has 128 bits.
 	ctlType := promotedType(n.Children[0])
+	fold := g.foldSwitch(n.Children[0])
 	val := g.genExprAs(n.Children[0], ctlType) // canonical also for a wide bit-field
 
 	// Emit the comparison chain, then the body with its labels.
@@ -779,13 +782,16 @@ func (g *irGen) genSwitch(n *Node) {
 			low := g.genArith(">=", ctlType, val, g.genExprAs(c.Children[0], ctlType))
 			g.emit(Quad{Op: IRJumpF, Src1: low, Extra: below})
 			high := g.genArith("<=", ctlType, val, g.genExprAs(c.Children[1], ctlType))
+			g.decided(IRJumpT, fold.has(c.Children[:2], ctlType))
 			g.emit(Quad{Op: IRJumpT, Src1: high, Extra: label})
 			g.emitLabel(below)
 			continue
 		}
 		cmp := g.genArith("==", ctlType, val, g.genExprAs(c.Children[0], ctlType))
+		g.decided(IRJumpT, fold.has(c.Children[:1], ctlType))
 		g.emit(Quad{Op: IRJumpT, Src1: cmp, Extra: label})
 	}
+	g.noDefault(fold)
 	g.emitJump(defaultLabel)
 	g.genDead(n.Children[1], false)
 
@@ -910,10 +916,8 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		dst := g.newTemp()
 		doneL := g.newLabel()
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 0}})
-		left := g.genCond(n.Children[0])
-		g.emit(Quad{Op: IRJumpF, Src1: left, Extra: doneL})
-		right := g.genCond(n.Children[1])
-		g.emit(Quad{Op: IRJumpF, Src1: right, Extra: doneL})
+		g.branch(IRJumpF, n.Children[0], doneL)
+		g.branch(IRJumpF, n.Children[1], doneL)
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 1}})
 		g.emitLabel(doneL)
 		return dst
@@ -926,10 +930,8 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		dst := g.newTemp()
 		doneL := g.newLabel()
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 1}})
-		left := g.genCond(n.Children[0])
-		g.emit(Quad{Op: IRJumpT, Src1: left, Extra: doneL})
-		right := g.genCond(n.Children[1])
-		g.emit(Quad{Op: IRJumpT, Src1: right, Extra: doneL})
+		g.branch(IRJumpT, n.Children[0], doneL)
+		g.branch(IRJumpT, n.Children[1], doneL)
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 0}})
 		g.emitLabel(doneL)
 		return dst
