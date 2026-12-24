@@ -211,7 +211,7 @@ int quad_work(void) {
 // builds; what they print is what gcc and its musl give.
 func TestQuadPrograms(t *testing.T) {
 	requireProgRunner(t)
-	for _, name := range []string{"constants", "language", "library"} {
+	for _, name := range []string{"builtins", "constants", "language", "library"} {
 		t.Run(name, func(t *testing.T) {
 			got := runOutput(t, linkMusl(t, compileForMusl(t, "testdata/quad/"+name+".c")))
 			data, err := os.ReadFile("testdata/quad/" + name + ".want")

@@ -73,10 +73,9 @@ var builtinsLacking = []struct{ names, why string }{
 	{`^__builtin_(alloca_with_align|alloca_with_align_and_max)$`, "what gcc makes variable length arrays from; alloca itself is here, and saving and restoring the stack pointer"},
 	{`^__builtin_(init|adjust)_(trampoline|heap_trampoline|descriptor)$`, "nested functions"},
 	{`^__builtin_speculation_safe_value(_\d+|_ptr)?$`, "speculation barriers"},
-	{`^__builtin_(i|l|ll)(ceil|floor|rint|round)[fl]?$`, "rounding with conversion to an integer type in one step, where it is not a function of C (lrint, lround, llrint and llround are, and are here)"},
 	{`^__builtin_(clz|ctz|clrsb|parity|popcount)imax$`, "the bit counts for intmax_t"},
-	{`^__builtin_(powi|cexpi)[fl]?$`, "gcc's own functions for a power with an integer exponent and for e to the i times x"},
-	{`^__builtin_(memcmp|strcmp|strncmp)_eq$`, "comparisons for equality only, which gcc makes from the others"},
+	{`^__builtin_cexpi[fl]?$`, "gcc's own function for e to the i times x"},
+	{`^__builtin_(strcmp|strncmp)_eq$`, "comparisons for equality only, which gcc makes from the others"},
 	{`^__builtin_(thread_pointer|set_thread_pointer)$`, "the thread pointer"},
 	{`^__builtin_(FILE|FUNCTION|LINE)$`, "the place of the caller of a function"},
 	{`^__builtin_(assoc_barrier|bswap128|extend_pointer|has_attribute|issignaling|acc_on_device)$`, "not implemented"},
@@ -162,9 +161,9 @@ func TestHasBuiltin(t *testing.T) {
 			t.Errorf("builtinsLacking: nothing is lacking for %s", builtinsLacking[j].names)
 		}
 	}
-	// 2,298 names in gcc. Here: 450 library functions by two names each, 89
-	// that are gaston's own and 187 atomic operations.
-	if len(inGcc) != 2298 || claims != 1181 || lacks != 1117 {
+	// 2,298 names in gcc. Here: 450 library functions by two names each,
+	// __builtin_memcmp_eq, 116 that are gaston's own and 187 atomic operations.
+	if len(inGcc) != 2298 || claims != 1209 || lacks != 1089 {
 		t.Errorf("%d names in gcc 13, gaston has %d and lacks %d", len(inGcc), claims, lacks)
 	}
 
@@ -238,6 +237,8 @@ var ownBuiltinUses = []struct{ names, use string }{
 	{`(huge_val|inf)[fl]?`, "(void)%s();"},
 	{`isgreater|isgreaterequal|isless|islessequal|islessgreater|isunordered`, "(void)%s(d, 1.0f);"},
 	{`nans[fl]?`, `(void)%s("");`},
+	{`(i|l|ll)(floor|ceil|round|rint)[fl]?`, "i = %s(d);"},
+	{`powi[fl]?`, "d = %s(d, i);"},
 	{`offsetof`, "(void)%s(struct s, m);"},
 	{`prefetch`, "%s(p);"},
 	{`setjmp`, "void *buf[5]; (void)%s(buf);"},
@@ -328,7 +329,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 		used = append(used, name)
 		src.WriteString(use + "\n")
 	}
-	if len(used) != 731 {
+	if len(used) != 758 {
 		t.Errorf("%d built-in functions used", len(used))
 	}
 	dir := t.TempDir()
@@ -385,7 +386,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 			t.Errorf("__has_builtin(%s) is 0, and \"%s()\" is not refused as an unsupported builtin", name, name)
 		}
 	}
-	if len(lacking) != 624 {
+	if len(lacking) != 596 {
 		t.Errorf("%d names with \"__builtin_\" that gcc has and gaston does not", len(lacking))
 	}
 }

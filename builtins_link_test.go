@@ -181,8 +181,10 @@ func undefinedOf(t *testing.T, obj string) []string {
 }
 
 // Whatever a builtin turns into a call to must be in both C libraries, or be
-// a routine that the linker adds in both link modes (clearcache.go, quadrt.go;
-// TestClearCache and TestQuadLinks link and run such programs).
+// a routine that the linker adds: in both link modes (clearcache.go, quadrt.go;
+// TestClearCache and TestQuadLinks link and run such programs), or with musl,
+// for a file of musl's that is not in the archive (muslprims.go;
+// TestRoundBuiltins).
 func TestBuiltinCallsResolve(t *testing.T) {
 	calls := allBuiltins(t)
 	linkers := map[string]bool{}
@@ -209,13 +211,18 @@ func TestBuiltinCallsResolve(t *testing.T) {
 					continue // a macro for the default runtime; gcc has no such builtin
 				}
 				for _, sym := range undefinedSymbols(t, name, calls[name]) {
-					if _, ok := defined[sym]; !ok && !linkers[sym] {
+					if _, ok := defined[sym]; !ok && !linkers[sym] && !(lib.quad && muslAdds(sym)) {
 						t.Errorf("__builtin_%s calls %s, which is not in %s", name, sym, lib.name)
 					}
 				}
 			}
 		})
 	}
+}
+
+// muslAdds reports whether the linker adds the function sym with musl.
+func muslAdds(sym string) bool {
+	return slices.ContainsFunc(muslPrims, func(p muslPrim) bool { return slices.Contains(p.symbols(), sym) })
 }
 
 // libraryCall is a call of the library function name of libraryDecls by its

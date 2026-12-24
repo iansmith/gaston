@@ -70,11 +70,5 @@ func (st *symTable) checkComplexBuiltin(n *Node, errs *[]string) (t TypeKind, do
 // genCarg generates a call n of __builtin_carg, of the form name: a call of
 // the routine of that name in complexrt.go.
 func (g *irGen) genCarg(n *Node, name string) IRAddr {
-	call := *n
-	call.Name = "__gaston_" + name
-	if g.complexHelpers == nil {
-		g.complexHelpers = make(map[string]bool)
-	}
-	g.complexHelpers[call.Name] = true
-	return g.genCall(&call)
+	return g.callHelper(n, name)
 }
