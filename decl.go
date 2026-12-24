@@ -784,6 +784,7 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		ct = funcTypeCType(leafCType(TypeInt), nil)
 		d.derivs = []derivation{l.funcDeriv(nil)}
 	}
+	l.mainDefinition(ds, d, ct)
 	if ret := ct.Fn.Ret; ret.Kind != TypeVoid || ret.Enum != "" {
 		if why := l.incomplete(ret); why != "" {
 			l.Error(fmt.Sprintf("function '%s' returns an incomplete type: %s", d.Name, why))

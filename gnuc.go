@@ -213,7 +213,11 @@ func (l *lexer) gnuWord(word string, lval *yySymType) {
 // is declared so and not for the keyword: a system header's macro for it does
 // not hide it.
 func (l *lexer) noreturnFunction(ds *DeclSpec, d *Declarator, ct *CType) {
-	if ds.noreturn && !ds.IsTypedef && ct != nil && ct.IsFuncType {
+	switch {
+	case !ds.noreturn || ds.IsTypedef || ct == nil || !ct.IsFuncType:
+	case d.Name == "main" && !freestanding:
+		l.mainNoreturn(d)
+	default:
 		l.gnuC(d.pos, c11Word, cStd.year(), "_Noreturn")
 	}
 }
