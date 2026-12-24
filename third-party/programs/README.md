@@ -120,26 +120,28 @@ libtool takes `-static` off the command line, so for the packages that use it
 
 ### Where configure answers differently from musl-gcc
 
-`HAVE_C_STATIC_ASSERT` was one until the keywords of each standard became gcc's
-(`reductions/static-assert-keyword.c`).
+A build whose tests pass may still not be the reference's build. So each run
+compares what every package's configure answered (the defines and substitutions
+of `config.status`, the cache variables of `config.log`; for zlib and ncurses
+their own header, Makefile flags and log) with the reference compiler's, cached
+in `config/<package>.txt`. `buildsys-config.txt` has each difference with its
+cause. A difference that is not in it, or has other values, is worse; one that is
+gone is reported. The run writes what it found to `build/buildsys/config.txt`.
 
-| Package | Answer | gaston | musl-gcc | Cause |
-|---|---|---|---|---|
-| sed | `GL_CFLAG_GNULIB_WARNINGS` | 7 `-Wno-*` options | more `-W` options | gnulib picks them by `__GNUC__`, which is 4.2 by decision; warnings only |
-| grep | the one above | | | |
-| grep | `HAVE_INLINE` | unset | 1 | `__NO_INLINE__`: gaston does not inline, at any `-O`, and says so, as gcc does at `-O0` |
-| make | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
-| diffutils | the two of grep | | | |
-| gzip | `HAVE_SAME_LONG_DOUBLE_AS_DOUBLE`, `LDBL_EXPBIT0_*` | 1, word 1 bit 20 | unset, word 3 bit 16 | `long double` is `double` under `-musl`, as the sysroot is built |
-| xz | `lt_cv_prog_compiler_pic_works` | no | yes | libtool sees the warning that `-fPIC` is not supported; only shared libraries need it |
-| tar | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
-| ncurses | none | | | |
-| expat | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
-| curl | `curl_cv_def___GNUC__`, warning options in `CFLAGS` | 4 | 13 | `__GNUC__` is 4.2 by decision; `curl_config.h` is the same |
-| coreutils | `utils_cv_stdbuf_supported` | no | yes | gaston makes no shared libraries, so there is no `libstdbuf.so`; `tests/misc/stdbuf.sh` skips |
-| coreutils | `FLOAT16_SUPPORTED`, `BF16_SUPPORTED` | unset | 1 | gaston has no `_Float16` or `__bf16` |
-| coreutils | `HAVE_INLINE`, `long double` answers | | | as for grep and gzip |
-| sqlite | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
+    go run ./cmd/buildsys -configure -run sed      # configure only, then compare
+    go run ./cmd/buildsys -nobuild                 # compare the builds there are
+    go run ./cmd/buildsys -cc "$REF" -refresh      # build with REF and cache its answers
+
+### Known differences that stay
+
+- `-S` is refused. The text of `-asm` is never assembled, so offering it to build
+  systems would be a claim that nothing checks. gzip's probe for an underscore
+  before symbols fails and still answers right.
+- `$CC -v` says "GCC ... is not GCC". zlib's configure looks for `gcc` in lower
+  case, does not find it, and builds with `-O` and without `HAVE_HIDDEN`. No
+  result changes.
+- gaston does not optimize, so tests that compute much are slower: gzip's take
+  3m18s against 43s with musl-gcc.
 
 ## What the failures are (master after PR #112)
 
