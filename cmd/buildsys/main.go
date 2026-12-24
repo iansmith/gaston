@@ -17,8 +17,8 @@
 // failure is gaston's. Those builds are in build/buildsys/ref, beside gaston's,
 // so that the two config.h and config.status of a package can be compared.
 //
-// The host needs make, sh, cp, gcc (which assembles .S files) and readelf (the
-// tests of zstd). It does not need makeinfo.
+// The host needs make, sh, cp, gcc (which assembles .S files), readelf (the
+// tests of zstd) and perl (the tests of GNU make). It does not need makeinfo.
 package main
 
 import (
@@ -48,7 +48,7 @@ const (
 	sources  = "third-party/programs/src"
 )
 
-var hostTools = []string{"make", "sh", "cp", "gcc", "readelf"}
+var hostTools = []string{"make", "sh", "cp", "gcc", "readelf", "perl"}
 
 // A step is one command of a package's build. In its arguments {cc} is the
 // compiler, {j} the -j flag, and {zlib} the directory zlib was built in.
@@ -116,6 +116,9 @@ var packages = []pkg{
 	// -P needs libpcre2, which a configure that finds pkg-config looks for
 	// among the host's libraries.
 	gnu("grep", "grep-3.11", "--disable-perl-regexp"),
+	// "load" needs dlopen, which a static program has not, and Guile is a
+	// library of the host's.
+	gnu("make", "make-4.4.1", "--disable-load", "--without-guile"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
@@ -325,11 +328,20 @@ func execute(ctx context.Context, dir, log string, env, argv []string, stdin str
 
 var testLine = regexp.MustCompile(`(?m)^(PASS|FAIL|SKIP|XFAIL|XPASS|ERROR): (\S+)$`)
 
-// testResults are the tests that automake's test driver reports, by name.
+// categoryLine is how GNU make's own test driver reports a category of tests.
+var categoryLine = regexp.MustCompile(`(?m)^([\w.+-]+/[\w.+-]+) \.{3,} (ok|FAILED|N/A)\b`)
+
+var categoryClass = map[string]string{"ok": pass, "FAILED": failed, "N/A": "SKIP"}
+
+// testResults are the tests that automake's test driver or GNU make's reports,
+// by name.
 func testResults(output string) [][2]string {
 	var out [][2]string
 	for _, m := range testLine.FindAllStringSubmatch(output, -1) {
 		out = append(out, [2]string{m[2], m[1]})
+	}
+	for _, m := range categoryLine.FindAllStringSubmatch(output, -1) {
+		out = append(out, [2]string{m[1], categoryClass[m[2]]})
 	}
 	slices.SortFunc(out, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
 	return out

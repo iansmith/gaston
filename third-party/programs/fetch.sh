@@ -133,3 +133,6 @@ fetch sed-4.9 sed-4.9.tar.xz \
 fetch grep-3.11 grep-3.11.tar.xz \
 	1db2aedde89d0dea42b16d9528f894c8d15dae4e190b59aecc78f5a951276eab \
 	https://ftp.gnu.org/gnu/grep/grep-3.11.tar.xz
+fetch make-4.4.1 make-4.4.1.tar.gz \
+	dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3 \
+	https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz
