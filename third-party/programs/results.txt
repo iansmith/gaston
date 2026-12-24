@@ -7,6 +7,7 @@ libpng PASS
 libyaml PASS
 lua PASS
 lua-switch PASS
+lz4 PASS
 monocypher PASS
 mujs PASS
 pcre2 PASS
