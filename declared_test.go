@@ -130,7 +130,7 @@ func TestDeclaredAsMusl(t *testing.T) {
 func TestDeclaredFunctionsRun(t *testing.T) {
 	requireProgRunner(t)
 	bin := driverBin(t)
-	libc, err := filepath.Abs(".")
+	archive, err := filepath.Abs(trackedArchive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,9 +151,9 @@ func TestDeclaredFunctionsRun(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		run := func(compiler string, args ...string) {
+		run := func(compiler string, flags []string, libs ...string) {
 			dir := tree(t, map[string]string{"a.c": string(source)})
-			got := runIn(t, dir, compiler, append(args, "-o", "a", "a.c")...)
+			got := runIn(t, dir, compiler, append(append(flags, "-o", "a", "a.c"), libs...)...)
 			if got.status != 0 {
 				t.Errorf("%s: %s: %s", program, compiler, got.stderr)
 				return
@@ -165,9 +165,10 @@ func TestDeclaredFunctionsRun(t *testing.T) {
 				t.Errorf("%s built by %s: %v\n%swant:\n%s", program, compiler, err, out, want)
 			}
 		}
-		run(bin, "--sysroot="+libc, "-Werror=implicit-function-declaration")
+		// Naming the archive is how a program built elsewhere gets it.
+		run(bin, []string{"-Werror=implicit-function-declaration"}, archive)
 		if _, err := os.Stat(musl); err == nil {
-			run(musl, "-w", "-static")
+			run(musl, []string{"-w", "-static"})
 		}
 	}
 }
