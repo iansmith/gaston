@@ -1913,7 +1913,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* ── picolibc legacy naming compatibility ────────────────────────────── */
 /* Both _HAVE_* (original picolibc) and __HAVE_* (patched rename) forms   */
 #define _HAVE_LONG_DOUBLE_MATH          1
-#define __HAVE_LONG_DOUBLE_MATH         1
+#define __HAVE_LONG_DOUBLE_MATH /* empty, as picolibc defines it */
 #define _HAVE_BUILTIN_COPYSIGNL         1
 #define __HAVE_BUILTIN_COPYSIGNL        1
 #define _HAVE_FAST_FMA                  1
