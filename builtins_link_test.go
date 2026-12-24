@@ -4,6 +4,7 @@ import (
 	"debug/elf"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -153,6 +154,13 @@ func undefinedIn(t *testing.T, what, code string) []string {
 		t.Errorf("%s: %v", what, err)
 		return nil
 	}
+	return undefinedOf(t, obj)
+}
+
+// undefinedOf returns the symbols that the object file obj refers to and does
+// not define.
+func undefinedOf(t *testing.T, obj string) []string {
+	t.Helper()
 	ef, err := elf.Open(obj)
 	if err != nil {
 		t.Fatal(err)
@@ -376,6 +384,80 @@ func TestBuiltinAddressSymbols(t *testing.T) {
 		slices.Sort(got)
 		if strings.Join(got, " ") != tt.want {
 			t.Errorf("%s\n\trefers to %v, want %s", tt.src, got, tt.want)
+		}
+	}
+}
+
+// TestAbsBuiltinSymbols: where the table of library builtins and the absolute
+// value operations meet (absbuiltin.go). A call of abs is the operation, and
+// refers to no function, when what is in scope declares gcc's built-in
+// function: by __builtin_abs in any case, by the name with the library's type
+// or one that differs from it only as gcc lets it. A declaration of another
+// type is another function, which is called. The address of abs, by either
+// name, is that of the library's function, under the name that the program's
+// declaration gives it.
+func TestAbsBuiltinSymbols(t *testing.T) {
+	defer func(off bool, names map[string]bool) { noBuiltin, noBuiltinNames = off, names }(noBuiltin, noBuiltinNames)
+	for _, tt := range []struct{ options, src, want string }{
+		{"", "int f(int n) { return __builtin_abs(n); }", ""},
+		{"", "long f(long n, double d) { return __builtin_labs(n) + __builtin_llabs(n) + __builtin_imaxabs(n) + __builtin_fabs(d) + __builtin_fabsf(d); }", ""},
+		{"", "long double f(long double d) { return __builtin_fabsl(d); }", ""},
+		{"-fno-builtin", "int f(int n) { return __builtin_abs(n); }", ""},
+		{"", "int abs(int); int f(int n) { return abs(n); }", ""},
+		{"-fno-builtin", "int abs(int); int f(int n) { return abs(n); }", "abs"},
+		{"-fno-builtin-abs", "int abs(int); long labs(long); int f(int n) { return abs(n) + labs(n); }", "abs"},
+		{"", "int (*p)(int) = &__builtin_abs; int (*q)(int) = __builtin_abs;", "abs"},
+		{"", "int abs(int); int (*p)(int) = &abs; int f(int n) { return abs(n); }", "abs"},
+		{"", "int abs(int); int f(int n) { int (*p)(int) = abs; return abs(n) + p(n); }", "abs"},
+		{"", `int abs(int) __asm__("my_abs"); int f(int n) { return abs(n) + __builtin_abs(n); }`, ""},
+		{"", `int abs(int) __asm__("my_abs"); int (*p)(int) = abs; int (*q)(int) = __builtin_abs;`, "my_abs"},
+		{"", `double fabs(double) __asm__("my_fabs"); double f(double n) { return fabs(n) + __builtin_fabs(n); } double (*p)(double) = fabs;`, "my_fabs"},
+		// another function of the name
+		{"", "double abs(double); double f(double n) { return abs(n); }", "abs"},
+		{"", "double abs(double); int f(int n) { return __builtin_abs(n); }", ""},
+		{"", "double abs(double); double f(double n) { return abs(n) + __builtin_abs(n); }", "abs"},
+		{"", "long abs(long); long f(long n) { return abs(n); }", "abs"},
+		{"", "int abs(long); int f(long n) { return abs(n); }", "abs"},
+		{"", "int abs(int, int); int f(int n) { return abs(n, n); }", "abs"},
+		{"", "float fabs(float); float f(float n) { return fabs(n); }", "fabs"},
+		// the same function to gcc: the types have the library's representation
+		{"", "long long labs(long long); long long f(long long n) { return labs(n); }", ""},
+		{"", "long llabs(long); long f(long n) { return llabs(n); }", ""},
+		{"", "long long imaxabs(long long); long long f(long long n) { return imaxabs(n); }", ""},
+		{"", "unsigned abs(unsigned); unsigned f(unsigned n) { return abs(n); }", ""},
+		{"", "unsigned long labs(unsigned long); unsigned long f(unsigned long n) { return labs(n); }", ""},
+		{"", "int abs(); int f(int n) { return abs(n); }", ""},
+		{"", "static int abs(int x) { return 30; } int f(int n) { return abs(n); }", ""},
+		{"", "int abs(int n) { return 30; } int f(int n) { return abs(n); } int (*p)(int) = abs;", ""},
+	} {
+		noBuiltin, noBuiltinNames = false, map[string]bool{}
+		for _, o := range strings.Fields(tt.options) {
+			if !builtinOption(o[1:]) {
+				t.Fatalf("%s is not an option about builtins", o)
+			}
+		}
+		what := strings.TrimSpace(tt.options + " " + tt.src)
+		got := undefinedIn(t, what, tt.src+"\n")
+		slices.Sort(got)
+		if strings.Join(got, " ") != tt.want {
+			t.Errorf("%s\n\trefers to %v, want %s", what, got, tt.want)
+		}
+		if !checkGcc() {
+			continue
+		}
+		dir := t.TempDir()
+		src, obj := filepath.Join(dir, "b.c"), filepath.Join(dir, "b.o")
+		if err := os.WriteFile(src, []byte(tt.src+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args := append(strings.Fields(tt.options), "-w", "-O0", "-c", "-o", obj, src)
+		if out, err := exec.Command("gcc", args...).CombinedOutput(); err != nil {
+			t.Fatalf("gcc %s: %v\n%s", what, err, out)
+		}
+		ref := undefinedOf(t, obj)
+		slices.Sort(ref)
+		if strings.Join(ref, " ") != tt.want {
+			t.Errorf("%s\n\tgcc's object refers to %v, the test expects %s", what, ref, tt.want)
 		}
 	}
 }

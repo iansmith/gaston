@@ -85,13 +85,18 @@ func (e *symEntry) declaredAlign() int {
 // charPtee is the canonical CType for a char pointee (shared singleton).
 var charPtee = leafCType(TypeChar)
 
-func newSymTable() *symTable {
-	voidPtee := leafCType(TypeVoid) // pointee for void*
-	st := &symTable{
+// emptySymTable returns a symbol table that declares nothing.
+func emptySymTable() *symTable {
+	return &symTable{
 		globals:    make(map[string]*symEntry),
 		funcs:      make(map[string]*FuncSig),
 		structDefs: make(map[string]*StructDef),
 	}
+}
+
+func newSymTable() *symTable {
+	voidPtee := leafCType(TypeVoid) // pointee for void*
+	st := emptySymTable()
 	// Standard C library functions — provided by libgastonc.a at link time.
 	st.funcs["input"] = &FuncSig{Name: "input", ReturnType: TypeInt, IsExtern: true}
 	st.funcs["output"] = &FuncSig{Name: "output", ReturnType: TypeVoid, IsExtern: true,
@@ -1328,7 +1333,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		shown := sourceName(n.Name)
 		if b := st.absBuiltin(n.Name, sig); b != nil {
-			n.Name, sig = b.Name, b // an operation, not a call: absbuiltin.go
+			n.Name = b.Name // an operation, not a call: absbuiltin.go
+			if sig.typ == nil || compatibleFuncs(sig.typ, b.typ) {
+				sig = b
+			}
 		}
 		for _, arg := range n.Children {
 			checkExpr(arg, st, errs)
