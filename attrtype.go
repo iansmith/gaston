@@ -48,6 +48,8 @@ func (l *lexer) pointerAttr(dv *derivation, a declAttr) {
 		}
 	case attrPacked:
 		dv.packed = true // reported when the type is known: packedIgnored
+	case attrTransparent:
+		l.ignored(a)
 	}
 }
 

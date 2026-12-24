@@ -81,6 +81,8 @@ var warningClasses = []struct{ text, class string }{
 	{"an operation in it overflows", "pedantic"},
 	{"ordered comparison of pointer with integer zero", "extra"},
 	{"' attribute ignored", "attributes"},
+	{"union cannot be made transparent", "attributes"},
+	{"ISO C prohibits argument conversion to union type", "pedantic"},
 	{"ignoring attribute '", "attributes"},
 	{"' declared weak", "attributes"},
 	{"attribute at top level", "attributes"},

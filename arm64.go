@@ -94,7 +94,7 @@ func checkPlan9(irp *IRProgram) error {
 		}
 		var alloc argAllocator
 		use := func(t TypeKind, tag string) error {
-			at := abiTypeOf(t, tag, irp.StructDefs)
+			at := abiArgType(t, tag, irp.StructDefs)
 			if t == TypeStruct && at.fp {
 				return fmt.Errorf("-asm: %s: struct %s passed in FP registers is not supported", fn.Name, writtenTag(tag))
 			}

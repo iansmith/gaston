@@ -14,6 +14,7 @@ import (
 var attrPlaceSpecs = []string{
 	"packed", "aligned(16)", "mode(DI)", `section(".mysec")`, "weak", `visibility("hidden")`, `alias("target")`, "used", "unused",
 	"constructor", "cleanup(cl)", "noreturn", "always_inline", "no_instrument_function",
+	"transparent_union",
 }
 
 // attrPlaces are the places of TestAttrPlaces besides those of

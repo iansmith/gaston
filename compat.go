@@ -222,7 +222,7 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 		// An atomic type is another type, not a qualified version of one.
 		st.report(errs, unlessLoose, "%s of incompatible pointer types: one target is _Atomic", what)
 		return
-	case compatible(unqualified(tp), unqualified(vp)):
+	case compatible(unqualified(tp), unqualified(vp)), tp.IsFuncType && vp.IsFuncType && st.agree(tp.Fn, vp.Fn):
 		st.checkArrayQuals(tp, vp, errs)
 	case sameButSign(tp, vp):
 		if tp.Enum != "" || vp.Enum != "" {
