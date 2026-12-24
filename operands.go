@@ -83,7 +83,9 @@ func checkOperands(op string, l, r *Node, errs *[]string) {
 // checkUnary checks the operand n of the unary operator op.
 func checkUnary(op string, n *Node, errs *[]string) {
 	t := decay(typeOf(n)).Kind
-	if op != "!" && isPtrType(t) || op == "~" && isFPType(t) {
+	if op != "!" && isNullptrT(typeOf(n)) {
+		checkNullptrOperand(n, "unary "+op, errs)
+	} else if op != "!" && isPtrType(t) || op == "~" && isFPType(t) {
 		*errs = append(*errs, fmt.Sprintf("invalid operand of unary %s: %s", op, typeClass(t)))
 	}
 }
@@ -159,6 +161,8 @@ func (st *symTable) objectAlign(n *Node, natural int) int {
 func checkMemberOperand(op string, ct *CType, errs *[]string) {
 	isPtr := isPtrType(decay(ct).Kind)
 	switch {
+	case isNullptrT(ct):
+		*errs = append(*errs, "left operand of '"+op+"' is a nullptr_t")
 	case op == "." && isPtr:
 		*errs = append(*errs, "left operand of '.' is a pointer; '->' is meant")
 	case op == "->" && !isPtr:
@@ -180,7 +184,7 @@ func typeClass(t TypeKind) string {
 // checkCast checks a cast of n to the type to.
 func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
 	from := decay(typeOf(n))
-	if st.checkComplexCast(n, to, errs) {
+	if to.Kind != TypeVoid && to.Kind != TypeStruct && from.Kind != TypeStruct && st.nullptrConversion(unqualified(to), unqualified(from), n, "cast", errs) || st.checkComplexCast(n, to, errs) {
 		return
 	}
 	switch {
@@ -231,6 +235,9 @@ func (st *symTable) unionCast(n *Node, errs *[]string) bool {
 // returns the type it points to, which has a size (C11 6.5.6p2). GNU C counts
 // in bytes for void and for functions, which gcc reports with -Wpointer-arith.
 func (st *symTable) stride(p *Node, what string, errs *[]string) *CType {
+	if checkNullptrOperand(p, what, errs) {
+		return leafCType(TypeInt)
+	}
 	pointee := st.pointee(p, errs) // reports an incomplete type
 	switch ct := decay(typeOf(p)); {
 	case ct.Kind == TypeFuncPtr || pointee.IsFuncType:

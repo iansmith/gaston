@@ -25,5 +25,5 @@ func (s cStandard) reserves(word string) bool {
 
 // missingKeywords are the keywords of C23 that gaston does not implement.
 var missingKeywords = map[string]bool{
-	"nullptr": true, "constexpr": true,
+	"constexpr": true,
 }

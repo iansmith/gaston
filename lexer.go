@@ -93,6 +93,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)
 	l.typedefs["__builtin_va_list"] = structCType("__va_list")
+	l.typedefs["nullptr_t"] = nullptrType()
 	return l
 }
 
@@ -564,6 +565,9 @@ scan:
 		}
 		if tok := l.complexWord(word, lval); tok != 0 {
 			return tok
+		}
+		if word == "nullptr" {
+			return NULLPTR
 		}
 		if word == "true" || word == "false" {
 			return boolConstant(word, lval)

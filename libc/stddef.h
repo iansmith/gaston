@@ -9,6 +9,12 @@ typedef unsigned int    wchar_t;
 #define offsetof(type, member) __builtin_offsetof(type, member)
 typedef struct { long long __ll; long double __ld; } max_align_t;
 
+#if defined __STDC_VERSION__ && __STDC_VERSION__ > 201710L
+typedef __typeof__(nullptr) nullptr_t;
+#define unreachable() (__builtin_unreachable())
+#define __STDC_VERSION_STDDEF_H__ 202311L
+#endif
+
 #endif /* GASTON_STDDEF_H */
 
 /* As with GCC's <stddef.h>, only a header that asks for wint_t gets it. */

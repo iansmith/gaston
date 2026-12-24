@@ -828,6 +828,9 @@ func (st *symTable) pointee(e *Node, errs *[]string) *CType {
 // isNullPointerConst reports whether n is a null pointer constant: an integer
 // constant expression with the value 0, possibly cast to void* (C11 6.3.2.3p3).
 func (st *symTable) isNullPointerConst(n *Node) bool {
+	if isNullptrT(typeOf(n)) {
+		return true
+	}
 	if n.Kind == KindCast && n.Type == TypePtr && ctypeIsVoidPtr(n.Pointee) && n.Pointee.quals() == 0 {
 		n = n.Children[0]
 	}
@@ -924,6 +927,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindDeref:
 		lvalueOnly := st.lvalueOnly == n
 		t := checkExpr(n.Children[0], st, errs)
+		if checkNullptrOperand(n.Children[0], "dereference", errs) {
+			n.Type = TypeInt
+			return TypeInt
+		}
 		if t == TypeFuncPtr {
 			// Dereferencing a function pointer is a no-op in C: (*fnptr)(args) == fnptr(args).
 			n.Type = TypeFuncPtr
@@ -1038,8 +1045,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		st.checkStore(n.Children[0], "assignment", errs)
 		if n.Children[1] != nil {
 			checkExpr(n.Children[1], st, errs)
-			checkOperands(n.Op, n.Children[0], n.Children[1], errs)
-			st.complexBinOp(n, errs)
+			if !st.nullptrOperands(n.Op, n.Children[0], n.Children[1], errs) {
+				checkOperands(n.Op, n.Children[0], n.Children[1], errs)
+				st.complexBinOp(n, errs)
+			}
 		}
 		if isPtrType(lt) {
 			st.stride(n.Children[0], "arithmetic", errs)
@@ -1100,11 +1109,16 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			}
 			n.Type = TypeVoid
 		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
-			st.checkPointerOperands("?:", then, els, errs)
+			if !st.nullptrOperands("?:", then, els, errs) {
+				st.checkPointerOperands("?:", then, els, errs)
+			}
 			// C11 §6.5.15p6: a null pointer constant takes the type of the
 			// other arm, and void* absorbs any object pointer type.
 			useElse := !isPtrType(thenCT.Kind) || st.isNullPointerConst(then) && isPtrType(elseCT.Kind) ||
 				isPtrType(elseCT.Kind) && ctypeIsVoidPtr(elseCT.Pointee) && !st.isNullPointerConst(els)
+			if isNullptrT(thenCT) != isNullptrT(elseCT) {
+				useElse = isNullptrT(thenCT)
+			}
 			ct, other := thenCT, elseCT
 			if useElse {
 				ct, other = elseCT, thenCT
@@ -1127,6 +1141,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindBinOp:
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
+		if st.nullptrOperands(n.Op, n.Children[0], n.Children[1], errs) {
+			n.Type = TypeInt
+			return n.Type
+		}
 		checkOperands(n.Op, n.Children[0], n.Children[1], errs)
 		if ct := st.complexBinOp(n, errs); ct != nil {
 			return setType(n, ct)

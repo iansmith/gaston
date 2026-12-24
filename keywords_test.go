@@ -99,7 +99,7 @@ func TestKeywordsAndHeaders(t *testing.T) {
 		{"c89", "__typeof__(1) x; __inline__ static int f(int *__restrict__ p) { return *p; }\nint main(void) { return f(&x); }", true},
 		{"c99", "static inline int f(int *restrict p) { return *p; }\nint main(void) { int x = 0; return f(&x); }", true},
 		{"c2x", "#include <stdbool.h>\nbool b = true; int main(void) { return !b; }", true},
-		{"c2x", "int *p = nullptr; int main(void) { return 0; }", false},
+		{"c2x", "int *p = nullptr; int main(void) { return p != nullptr; }", true},
 	} {
 		if got := compilesIn(t, c.std, c.src); got != c.ok {
 			t.Errorf("-std=%s: compiles: %v, want %v\n%s", c.std, got, c.ok, c.src)

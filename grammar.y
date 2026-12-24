@@ -39,7 +39,7 @@ package main
 // Keywords
 %token <ival> CONST
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
-%token BOOL
+%token BOOL NULLPTR
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE
@@ -753,6 +753,7 @@ return_stmt
    "comma_expr" is the full expression. */
 primary_expr
 	: ID                  { yylex.(*lexer).inlineUse($1, $<pos>1); $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
+	| NULLPTR             { $$ = nullptrNode($<pos>1) }
 	| NUM                 { $$ = numNode($1, $<kind>1, $<flag>1); $$.Pos = $<pos>1 }
 	| FNUM                { $$ = fnumNode($<pos>1, $1, $<kind>1) }
 	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<ival>1, $<kind>1, $<flag>1) }

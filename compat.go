@@ -181,6 +181,7 @@ func (st *symTable) checkConversion(to *CType, from *Node, what string, errs *[]
 	switch {
 	case val.Kind == TypeVoid || to.Kind == TypeVoid || val.Kind == TypeStruct || to.Kind == TypeStruct:
 		// checkValues reports these.
+	case st.nullptrConversion(to, val, from, what, errs):
 	case toPtr && fromPtr:
 		st.checkPointers(to, val, from, what, errs)
 	case toPtr:
