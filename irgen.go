@@ -560,7 +560,9 @@ func (g *irGen) genWhile(n *Node) {
 	cond, body := n.Children[0], n.Children[1]
 	entry, dead := g.takeDead(n)
 	if excluded(cond, condTrue, body) {
-		g.genDecided(cond)
+		if !dead {
+			g.genDecided(cond)
+		}
 		return
 	}
 	startLabel := g.newLabel()
@@ -570,8 +572,7 @@ func (g *irGen) genWhile(n *Node) {
 	g.emitLabel(startLabel)
 	if dead && !loopsBack(body) {
 		g.genDead(body, entry.noCases) // nothing reaches the condition
-	} else {
-		g.genLoopBody(cond, body, endLabel)
+	} else if g.genLoopBody(cond, body, endLabel) {
 		g.emitJump(startLabel)
 	}
 	g.emitLabel(endLabel)
@@ -600,7 +601,9 @@ func (g *irGen) genFor(n *Node) {
 	}
 
 	if excluded(n.Children[1], condTrue, n.Children[2], n.Children[3]) {
-		g.genDecided(n.Children[1])
+		if !dead {
+			g.genDecided(n.Children[1])
+		}
 		g.leaveScope(depth)
 		return
 	}
@@ -617,19 +620,19 @@ func (g *irGen) genFor(n *Node) {
 	g.emitLabel(condLabel)
 
 	// cond (nil = loop forever), body
-	g.genLoopBody(n.Children[1], n.Children[3], endLabel)
+	back := g.genLoopBody(n.Children[1], n.Children[3], endLabel)
 
-	// post — may be a compound (comma-post) or a plain expression
-	g.emitLabel(postLabel)
-	if n.Children[2] != nil {
-		if n.Children[2].Kind == KindCompound {
-			g.genStmt(n.Children[2])
-		} else {
-			g.genExpr(n.Children[2])
+	// post — may be a compound (comma-post) or a plain expression. Nothing
+	// reaches it if the body neither ends nor continues.
+	if post := n.Children[2]; back {
+		g.emitLabel(postLabel)
+		if post != nil && post.Kind == KindCompound {
+			g.genStmt(post)
+		} else if post != nil {
+			g.genExpr(post)
 		}
+		g.emitJump(condLabel)
 	}
-
-	g.emitJump(condLabel)
 	g.emitLabel(endLabel)
 	g.loopStack = g.loopStack[:len(g.loopStack)-1]
 	g.leaveScope(depth)
@@ -643,9 +646,9 @@ func (g *irGen) genDoWhile(n *Node) {
 
 	// Where nothing reaches the start of the statement, it is the condition
 	// that leads to the start of the body, if something reaches that and it
-	// is not known to be false.
+	// is not known to be false. back: something reaches the condition.
 	entry, dead := g.takeDead(n)
-	back := loopsBack(body)
+	back := ends(body, !dead) || hasJump(body, KindContinue)
 	known := cond.Cond.value()
 	g.loopStack = append(g.loopStack, loopLabels{breakLabel: endLabel, continueLabel: contLabel, vlas: len(g.vlas), cleanups: len(g.cleanup.live)})
 	g.emitLabel(startLabel)
@@ -656,7 +659,7 @@ func (g *irGen) genDoWhile(n *Node) {
 	}
 	g.emitLabel(contLabel)
 	switch {
-	case dead && !back:
+	case !back:
 	case dead && known == condFalse:
 		g.genDecided(cond)
 	default:
