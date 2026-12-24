@@ -152,6 +152,11 @@ fetch busybox-1.36.1 busybox-1.36.1.tar.bz2 \
 fetch git-2.45.2 git-2.45.2.tar.xz \
 	51bfe87eb1c02fed1484051875365eeab229831d30d0cec5d89a14f9e40e9adb \
 	https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.45.2.tar.xz
+# OpenSSL is built by cmd/buildsys, with its own Configure. The checksum is the
+# one of the release's .sha256 file.
+fetch openssl-3.0.15 openssl-3.0.15.tar.gz \
+	23c666d0edf20f14249b3d8f0368acaee9ab585b09e1de82107c66e1f3ec9533 \
+	https://github.com/openssl/openssl/releases/download/openssl-3.0.15/openssl-3.0.15.tar.gz
 # The packages of cmd/buildsys that progtest does not compile. The checksums are
 # of tarballs whose GNU signatures verified against gnu-keyring.gpg.
 fetch sed-4.9 sed-4.9.tar.xz \

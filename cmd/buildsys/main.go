@@ -110,6 +110,19 @@ func gitPackage() pkg {
 	}}
 }
 
+// openssl builds OpenSSL without its assembly, which is most of what is
+// specific to a processor in it, and runs a slice of its tests (a script of
+// workloads/, which says what the slice is). Configure is a Perl program; the
+// configure step (a script of workloads/ too) runs it and gives the build the
+// kernel's headers.
+func opensslPackage() pkg {
+	return pkg{name: "openssl", dir: "openssl-3.0.15", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"sh", "-s"}, input: "buildsys-openssl-config.sh"},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "test", argv: []string{"sh", "-s", "--", "{j}"}, input: "buildsys-openssl-test.sh", wants: " recipes\n"},
+	}}
+}
+
 // curl builds curl and runs its unit tests, which need no server. They are
 // built with --enable-debug only. The options without a library keep configure
 // from finding the host's.
@@ -215,6 +228,7 @@ var packages = []pkg{
 	// LD is "$(CC) -nostdlib": gaston's relocatable link (relink.go).
 	busybox("busybox"),
 	gitPackage(),
+	opensslPackage(),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
