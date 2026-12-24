@@ -1937,28 +1937,28 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:368
 		{
-			yylex.(*lexer).enumAutoVal = 0
+			yylex.(*lexer).enumNext = enumValue{}
 			yyVAL.ehead = enumHead{spec: &structSpec{typ: &CType{}, attrs: yyDollar[2].attrs}}
 		}
 	case 106:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:370
 		{
-			yylex.(*lexer).enumAutoVal = 0
+			yylex.(*lexer).enumNext = enumValue{}
 			yyVAL.ehead = enumHead{spec: &structSpec{typ: &CType{Enum: yyDollar[3].sval}, attrs: yyDollar[2].attrs}}
 		}
 	case 107:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:372
 		{
-			yylex.(*lexer).enumAutoVal = 0
+			yylex.(*lexer).enumNext = enumValue{}
 			yyVAL.ehead = stdEnumHead("", yyDollar[3].attrs, yylex.(*lexer).stdEnum(yyDollar[2].ival, true))
 		}
 	case 108:
 		yyDollar = yyS[yypt-5 : yypt+1]
 //line grammar.y:374
 		{
-			yylex.(*lexer).enumAutoVal = 0
+			yylex.(*lexer).enumNext = enumValue{}
 			yyVAL.ehead = stdEnumHead(yyDollar[4].sval, yyDollar[3].attrs, yylex.(*lexer).stdTagDefined(yyDollar[4].sval, yylex.(*lexer).stdEnum(yyDollar[2].ival, true)))
 		}
 	case 109:
@@ -3401,27 +3401,27 @@ yydefault:
 		yyDollar = yyS[yypt-1 : yypt+1]
 //line grammar.y:950
 		{
-			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, yylex.(*lexer).enumAutoVal)
+			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, yylex.(*lexer).enumNext)
 		}
 	case 340:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:951
 		{
-			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, yyDollar[3].ival)
+			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, enumValue{yyDollar[3].ival, yylex.(*lexer).folded})
 		}
 	case 341:
 		yyDollar = yyS[yypt-2 : yypt+1]
 //line grammar.y:953
 		{
 			yylex.(*lexer).stdEnumerator(yyDollar[1].sval, yyDollar[2].ival)
-			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, yylex.(*lexer).enumAutoVal)
+			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, yylex.(*lexer).enumNext)
 		}
 	case 342:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:955
 		{
 			yylex.(*lexer).stdEnumerator(yyDollar[1].sval, yyDollar[2].ival)
-			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, yyDollar[4].ival)
+			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, enumValue{yyDollar[4].ival, yylex.(*lexer).folded})
 		}
 	case 343:
 		yyDollar = yyS[yypt-1 : yypt+1]

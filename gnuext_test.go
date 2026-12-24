@@ -493,7 +493,8 @@ func TestLabelDistanceLimits(t *testing.T) {
 // host accepts both: the first with the warning "assignment to 'int *' from
 // '__int128' makes pointer from integer without a cast" (an error in gcc 14;
 // the value is not a null pointer constant, its lower half only is zero), the
-// second by giving the enumeration a 128-bit type, which gaston does not have.
+// second by giving the enumeration a 128-bit type, which gaston does only when
+// each constant fits 64 bits.
 func TestInt128ConstantLimits(t *testing.T) {
 	for _, tt := range []struct{ stmt, want string }{
 		{"ip = (__int128)1 << 64;", "assignment of non-pointer to pointer type"},

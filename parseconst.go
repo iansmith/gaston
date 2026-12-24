@@ -114,6 +114,7 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	c := n.clone() // checking rewrites the tree
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
+	l.folded = t
 	if len(errs) > 0 {
 		return 0, errs[0]
 	}
@@ -133,6 +134,12 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	}
 	if !fits64(v, t) {
 		return 0, "its value does not fit in 64 bits"
+	}
+	if is128(t) { // the type of 64 bits that tells the sign
+		l.folded = TypeLong
+		if v.hi == 0 && v.ival < 0 {
+			l.folded = TypeUnsignedLong
+		}
 	}
 	return int(v.ival), ""
 }
@@ -275,6 +282,9 @@ func (n *Node) clone() *Node {
 // meant.
 func (l *lexer) nameNode(name string) *Node {
 	if e := l.sym.globals[name]; e != nil && e.isConst {
+		if is128(e.typ) {
+			return &Node{Kind: KindCast, Type: e.typ, Children: []*Node{{Kind: KindNum, Val: e.constVal, Type: e.constKind}}}
+		}
 		return &Node{Kind: KindNum, Val: e.constVal, Type: e.typ}
 	}
 	return &Node{Kind: KindVar, Name: name}

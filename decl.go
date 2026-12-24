@@ -1233,7 +1233,7 @@ func (l *lexer) fieldNames(tag string, f func(string)) {
 // enumerator declares an enumeration constant. In a function its uses are
 // replaced by its value as they are read (see nameNode), so that the
 // declaration, whose scope may be a statement, is not passed on.
-func (l *lexer) enumerator(name string, val int) *Node {
+func (l *lexer) enumerator(name string, val enumValue) *Node {
 	if l.inForInit() {
 		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
 	}
@@ -1241,10 +1241,10 @@ func (l *lexer) enumerator(name string, val int) *Node {
 	if _, isTypedef := l.typedefs[name]; isTypedef && l.inner() != l.scope.scopes[0] {
 		l.shadowTypedef(name) // of an enclosing scope: see lexer.identifier
 	}
-	l.enumValue(val)
-	l.registerEnumConst(name, val)
-	l.enumAutoVal = val + 1
-	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}
+	val = l.enumConstant(val)
+	l.note(name, &symEntry{name: name, typ: val.kind, ct: leafCType(val.kind), isConst: true, constVal: val.val, isGlobal: l.atFileScope()})
+	l.enumNext = val.next()
+	n := &Node{Kind: KindVarDecl, Type: val.kind, Name: name, Val: val.val, IsConst: true}
 	if l.inner() == l.scope.scopes[0] {
 		l.pending = append(l.pending, n)
 	}
