@@ -25,7 +25,7 @@ import (
 // __builtin_complex.
 var ownBuiltins = attrSet(
 	"add_overflow", "add_overflow_p", "assume_aligned", "bswap16", "bswap32", "bswap64",
-	"choose_expr", "classify_type", "clrsb", "clrsbl", "clrsbll", "clz", "clzl", "clzll",
+	"choose_expr", "classify_type", "clear_padding", "clrsb", "clrsbl", "clrsbll", "clz", "clzl", "clzll",
 	"constant_p", "ctz", "ctzl", "ctzll", "dynamic_object_size", "expect",
 	"expect_with_probability", "extract_return_addr", "fpclassify", "frame_address", "frob_return_addr", "huge_val", "huge_valf",
 	"huge_vall", "inf", "inff", "infl", "isfinite", "isgreater", "isgreaterequal", "isinf_sign",

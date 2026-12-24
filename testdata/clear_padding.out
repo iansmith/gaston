@@ -1,0 +1,84 @@
+struct S: ff00000000000000 ffffffffffffffff
+struct M: ff00ffffff000000 ffffffffff000000
+struct B1: 07ffff00
+struct B2: ffffffffffff0000
+struct B3: ff0f0000
+struct B4: 1f0000001f00ffff
+struct B5: ffffffffff070000
+struct P1: ffffffffffffffff ffffffff3f
+struct P2: ffffffffffffffff ff000000ffffffff
+struct P3: ff00000000000000 ffffffffff000000
+struct P4: ff00ffffffffffff ffffff07
+union U1: ffffffff
+union U2: ffffff0000000000 ffffffffffffffff
+union U3: ffff0000ffffffff
+union U4: ffff0000
+union U5: ffffffffffffffff ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff
+union U6: ffffffff
+union U7: ffffffffff000000
+union BA: ff000000
+union BC: ffff0000
+union BD: ff0f0000
+union BF: ff000000
+union BG: ffffffffff000000
+union BH: 18000000
+union BI: ff000000
+union BK: ffff0000
+union BL: ffff0100
+struct BM: ffff0000ff000000
+union BN: ffffffff
+union BO: ffffff00
+struct N1: ff00000000000000 ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000
+struct N2: 168 bytes, 77 zero, sum 98bc77d09ea08a6b
+struct N3: 108 bytes, 47 zero, sum 8ec714a6c14fa153
+struct A1: 128 bytes, 126 zero, sum d8301580869c2e42
+struct A2: 2048 bytes, 2045 zero, sum 537fa8ed3cb1fb01
+struct L1: ff00000000000000 0000000000000000 ffffffffffffffff ffffffffffffffff ff00000000000000 0000000000000000
+struct L2: ff00000000000000 0000000000000000 ffffffffffffffff ffffffffffffffff ff00000000000000 0000000000000000
+struct L3: ff000000ffffffff ffffffffff000000 ffffffffffffffff ffffffffffffffff
+struct An: ff000000ff000000 ffffffffffff0000 ffffffffffffffff
+struct Z: ff00000000000000
+struct W: ff000000ffffffff
+struct En: ff000000ffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff
+struct Big: 4016 bytes, 6 zero, sum da12fa91237a7c42
+int: ffffffff
+long double: ffffffffffffffff ffffffffffffffff
+_Bool: ff
+void *: ffffffffffffffff
+double: ffffffffffffffff
+_Complex double: ffffffffffffffff ffffffffffffffff
+enum Color: ffffffff
+S4: ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff
+S20: 320 bytes, 140 zero, sum aa3602345bf1094
+M35: 240 bytes, 105 zero, sum 49030e4b810b1d2d
+U9: ffff0000ffffffff ffff0000ffffffff ffff0000ffffffff ffff0000ffffffff ffff0000ffffffff ffff0000ffffffff ffff0000ffffffff ffff0000ffffffff ffff0000ffffffff
+I100: 400 bytes, 0 zero, sum a169c4b38fd8c700
+B300: 1200 bytes, 300 zero, sum 1ea0a62a78372fcc
+V[n]: ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff
+M[n][3]: 240 bytes, 105 zero, sum 49030e4b810b1d2d
+M[n][3], a row: 240 bytes, 21 zero, sum 525ebc1dfc358109
+B1[n][m]: 07ffff0007ffff00 07ffff0007ffff00 07ffff0007ffff00 07ffff0007ffff00 07ffff0007ffff00 07ffff0007ffff00 07ffff0007ffff00 07ffff00
+B1[n][m], a row: ffffffffffffffff ffffffff07ffff00 07ffff0007ffff00 ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffff
+V(*)[n]: ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff
+int[n]: ffffffffffffffff ffffffffffffffff ffffffff
+V[n]: ff00000000000000 ffffffffffffffff
+M[n][3]: ff00ffffff000000 ffffffffff000000 ff00ffffff000000 ffffffffff000000 ff00ffffff000000 ffffffffff000000
+M[n][3], a row: ff00ffffff000000 ffffffffff000000 ff00ffffff000000 ffffffffff000000 ff00ffffff000000 ffffffffff000000
+B1[n][m]: 07ffff00
+B1[n][m], a row: ffffffff
+V(*)[n]: ff00000000000000 ffffffffffffffff
+int[n]: ffffffff
+V[n]:
+M[n][3]:
+M[n][3], a row:
+B1[n][m]:
+B1[n][m], a row:
+V(*)[n]:
+int[n]:
+one element: ffffffffffffffff ffffffffffffffff ff00000000000000 ffffffffffffffff ffffffffffffffff ffffffffffffffff
+the first: ff00000000000000 ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff
+the array: ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff
+a member: ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff ff00000000000000 ffffffffffffffff ffffffffffffffff
+an array member: ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ff00000000000000 ffffffffffffffff ffffffffffffffff
+volatile: ff00000000000000 ffffffffffffffff
+calls 1
