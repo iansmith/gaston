@@ -124,3 +124,20 @@ func TestDecimalConstantType(t *testing.T) {
 		}
 	}
 }
+
+// TestFloatConstantRange: gcc warns of a floating constant that its type does
+// not hold, which is infinite, and of one that is too small and becomes zero.
+// gaston did neither. Its long double has the range of double, which it says
+// only where that is the type that was asked for.
+func TestFloatConstantRange(t *testing.T) {
+	checkGccWarnings(t, "warn_float_range")
+	checkWarningClass(t, "overflow", "floating constant exceeds range of 'double'", "double a = 1e400;")
+	const src = "long double a = 1e400L;\n"
+	dir := tree(t, map[string]string{"a.c": src})
+	for opt, want := range map[string]bool{"-w": false, "-Wall": false, "-mlong-double-64": true} {
+		r := runIn(t, dir, driverBin(t), opt, "-c", "a.c")
+		if r.status != 0 || strings.Contains(r.stderr, "exceeds range of 'long double'") != want {
+			t.Errorf("%s: status %d\n%s", opt, r.status, r.stderr)
+		}
+	}
+}

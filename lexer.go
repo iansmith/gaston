@@ -406,6 +406,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 		return 0
 	}
 	lval.fval, lval.flag = v, lval.kind == TypeLongDouble && roundsLongDouble(l.src[start:end], v)
+	l.floatRange(l.src[start:end], v, lval.kind)
 	if imag {
 		return IMAGNUM
 	}

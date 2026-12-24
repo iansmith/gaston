@@ -106,6 +106,27 @@ func wideConstant(v int) *Node {
 	return &Node{Kind: KindCast, Type: TypeInt128, Children: []*Node{{Kind: KindNum, Val: v, Type: TypeUnsignedLong}}}
 }
 
+// floatRange gives GCC's warning for the floating constant text of the type
+// kind whose value v is infinite, or zero with a digit in text that is not.
+// gaston's long double has 16 bytes and the range of double unless
+// -mlong-double-64 makes it a double, so that nothing is said of one.
+func (l *lexer) floatRange(text string, v float64, kind TypeKind) {
+	if kind == TypeLongDouble && !useLongDouble64 {
+		return
+	}
+	exponent, text := "e", strings.ToLower(text)
+	if rest, hex := strings.CutPrefix(text, "0x"); hex {
+		exponent, text = "p", rest
+	}
+	digits, _, _ := strings.Cut(text, exponent)
+	switch {
+	case math.IsInf(v, 0):
+		l.plainWarningWhereUsed("floating constant exceeds range of '" + gccArithName(leafCType(kind), 0) + "'")
+	case v == 0 && strings.Trim(digits, "0.") != "":
+		l.plainWarningWhereUsed("floating constant truncated to zero")
+	}
+}
+
 // plainWarningWhereUsed is pedanticWhereUsed for what is a warning with
 // -pedantic-errors too.
 func (l *lexer) plainWarningWhereUsed(msg string) {

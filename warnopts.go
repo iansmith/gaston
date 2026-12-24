@@ -102,6 +102,8 @@ var warningClasses = []struct{ text, class string }{
 	{"shift count >= width of type", "shift-count-overflow"},
 	{"conversion from '", "overflow"},
 	{"integer overflow in expression", "overflow"},
+	{"floating constant exceeds range", "overflow"},
+	{"floating constant truncated to zero", "overflow"},
 	{"overflow in constant expression", "overflow"},
 	{"function returns address of", "return-local-addr"},
 	{"'sizeof' on array function parameter", "sizeof-array-argument"},
