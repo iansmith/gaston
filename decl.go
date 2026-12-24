@@ -644,9 +644,6 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		return g
 	}
 	if l.atFileScope() {
-		if l.fileTypedefs[d.Name] != nil {
-			l.Error(fmt.Sprintf("'%s' redeclared as a different kind of symbol", d.Name))
-		}
 		delete(l.typedefs, d.Name) // a name the lexer predefines
 	}
 

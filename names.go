@@ -41,7 +41,8 @@ func (l *lexer) declareIn(s *lexScope, name string, kind named, linked bool) {
 	case kind == nameParam && prev == nameParam:
 		l.Error(fmt.Sprintf("redefinition of parameter '%s'", name))
 	case kind == nameEnumConst || prev == nameEnumConst,
-		prev == nameParam && (kind == nameTypedef || linked):
+		(kind == nameTypedef) != (prev == nameTypedef),
+		prev == nameParam && linked:
 		l.Error(fmt.Sprintf("'%s' redeclared as different kind of symbol", name))
 	}
 }
