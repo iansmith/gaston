@@ -22,6 +22,7 @@ type lexer struct {
 	constVal          int               // value of a CONST_ARG, see constArg
 	inConstArg        bool              // constArg is running
 	enumNext          enumValue         // of the next enumeration constant without "="
+	enumBits          map[string]int    // by CType.Enum, the bits that the values of the enum need
 	folded            TypeKind          // the type of the expression that foldInt folded last
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	operands          unevaluated       // the operands of sizeof, _Alignof and typeof being read, see parseconst.go
@@ -188,6 +189,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		ct = &CType{Enum: name}
 	}
 	ct.Kind = enumKind(constants, packed)
+	l.noteEnumBits(ct, constants)
 	if ct.variants != nil {
 		l.completeForward(ct)
 	}

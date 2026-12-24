@@ -1,5 +1,7 @@
 package main
 
+import "math/bits"
+
 // enumvalue.go: the values of enumeration constants. ISO C has them in int,
 // and gives an enumeration constant that type; GCC takes any integer value. A
 // constant that does not fit int has the type of its expression from its
@@ -62,4 +64,24 @@ func (l *lexer) enumConstant(v enumValue) enumValue {
 		l.gnuC(srcPos{}, wideEnumerator)
 	}
 	return v
+}
+
+// noteEnumBits records how many bits a bit-field of the type ct needs for each
+// of the constants that define it, with a sign bit if one is negative.
+func (l *lexer) noteEnumBits(ct *CType, constants []*Node) {
+	if l.enumBits == nil {
+		l.enumBits = make(map[string]int)
+	}
+	n := 0
+	for _, c := range constants {
+		v, sign := c.Val, 0
+		if !isUnsignedType(ct.Kind) {
+			sign = 1
+			if v < 0 {
+				v = ^v
+			}
+		}
+		n = max(n, bits.Len64(uint64(v))+sign)
+	}
+	l.enumBits[ct.Enum] = n
 }

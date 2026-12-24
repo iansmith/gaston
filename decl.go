@@ -1303,7 +1303,14 @@ func (l *lexer) bitWidth(d *Declarator, ct *CType) int {
 		l.Error(fmt.Sprintf("width of bit-field '%s' exceeds its type", d.Name))
 	case w == 0 && d.Name != "":
 		l.Error(fmt.Sprintf("zero width for bit-field '%s'", d.Name))
-	case w == 0:
+	case w < l.enumBits[ct.Enum]:
+		name, pos := d.Name, d.pos
+		if name == "" {
+			name, pos = "<anonymous>", l.tokPos
+		}
+		l.at(pos, func() { l.warn("'" + name + "' is narrower than values of its type") })
+	}
+	if w == 0 {
 		return -1
 	}
 	return w
