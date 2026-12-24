@@ -1951,9 +1951,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* __attribute__((...)) is parsed directly by the lexer; only the         */
 /* lesser-known single-underscore variant needs a macro fallback.         */
 #define _ATTRIBUTE(x)
-/* As picolibc's <sys/cdefs.h> defines it where __has_attribute(__noinline__) */
-/* is 1, so that its definition is no other one.                              */
-#define __noinline __attribute__((__noinline__))
 
 /* ── long double builtins: arithmetic uses double path (low 64 bits) ── */
 #define __builtin_copysignl(x,y)  __builtin_copysign((double)(x),(double)(y))
