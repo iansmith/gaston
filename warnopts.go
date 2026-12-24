@@ -98,6 +98,7 @@ var warningClasses = []struct{ text, class string }{
 	{"shift count >= width of type", "shift-count-overflow"},
 	{"conversion from '", "overflow"},
 	{"integer overflow in expression", "overflow"},
+	{"'sizeof' on array function parameter", "sizeof-array-argument"},
 }
 
 func warningClass(msg string) string {

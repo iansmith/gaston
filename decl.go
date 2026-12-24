@@ -1010,6 +1010,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	if n.Pos.line == 0 {
 		n.Pos = l.srcPos // no name: where the parameter ends
 	}
+	n.ArrayParam = ct.Kind == TypeIntArray || len(d.derivs) > 0 && d.derivs[0].kind == TypeIntArray
 	n.Children = sizes // for beginFunction; unused in a prototype
 	if d.Name != "" {
 		// In scope in the rest of the parameter list (see prototype.go).

@@ -79,6 +79,7 @@ type symEntry struct {
 	// with "extern": outside of them its name is not in scope (see visible).
 	blockOnly bool
 	register  bool // declared "register": it has no address
+	array     bool // a parameter declared as an array, which is a pointer (evalwarn.go)
 	constVal  int
 	// The alignment that the declarations give the object (_Alignas, the
 	// aligned attribute), 0 if none: see declaredAlign. While parsing, the
@@ -523,12 +524,14 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 
 	nparams := len(n.Children) - 1 // last child is the body
 	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, InlineOnly: n.InlineOnly, NoProto: n.NoProto, typ: n.Fn}
+	arrays := map[*Node]bool{}
 	for i := 0; i < nparams; i++ {
 		p := n.Children[i]
 		if p.Name == "..." {
 			sig.IsVariadic = true
 			continue
 		}
+		arrays[p] = p.ArrayParam || typeOf(p).Kind == TypeIntArray // the second for an old-style definition
 		setDeclType(p, decay(typeOf(p))) // array parameters are pointers
 		sig.Params = append(sig.Params, p.Type)
 		sig.ParamPointees = append(sig.ParamPointees, p.Pointee)
@@ -549,6 +552,8 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 		}
 		if err := st.declareLocalFull(p, true); err != nil {
 			*errs = append(*errs, err.Error())
+		} else if e := st.locals[p.Name]; e != nil {
+			e.array = arrays[p]
 		}
 	}
 	body := n.Children[len(n.Children)-1]
@@ -1289,6 +1294,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				}
 				st.unevaluatedExpr(child, errs)
 				st.checkUnevaluated(child, errs)
+				st.warnSizeofParam(child)
 				checkNotBitField(child, "sizeof", errs)
 				ct = typeOf(child)
 				if st.unsizedOperand("sizeof", child, errs) {
