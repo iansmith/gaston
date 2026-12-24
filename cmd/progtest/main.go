@@ -80,6 +80,7 @@ func main() {
 		noBuild = flag.Bool("no-build", false, "reuse the gaston and library of the last run that finished")
 		diff    = flag.Bool("diff", false, "compare with third-party/programs/results.txt; exit 1 if any program got worse")
 	)
+	objects := flag.String("objects", "", "build with gaston only, run nothing, and write a digest of every object and binary to this `file`, to compare hosts (see cmd/hostcheck)")
 	flag.Parse()
 
 	root, err := os.Getwd()
@@ -112,7 +113,9 @@ func main() {
 		compile: *compile, timeout: *timeout,
 		jobs: make(chan struct{}, max(*jobs, 1)),
 	}
-	if _, err := os.Stat(cfg.refCC); err != nil {
+	if *objects != "" {
+		cfg.refCC = "gcc" // for the tools that write sources; any host's does
+	} else if _, err := os.Stat(cfg.refCC); err != nil {
 		fatalf("run third-party/musl/reference.sh first: %v", err)
 	}
 	var selected []program
@@ -158,6 +161,11 @@ func main() {
 			fatalf("the compiler's sources changed while they were built (%v)", err)
 		}
 		check(writeStamp(dir, stamp, revision(root), time.Now()))
+	}
+
+	if *objects != "" {
+		check(os.WriteFile(*objects, cfg.digests(selected), 0o644))
+		return
 	}
 
 	start := time.Now()
