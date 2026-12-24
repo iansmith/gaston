@@ -137,5 +137,8 @@ V14 w== .!! E-- w=! w=! w=! w== w== w== w=x w== w== w== w== w== w=x .== .!= w=- 
 F18 E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E--
 F19 w=x .=x E-- w=x w=x w=x w=x w=x w=x w=x w=x w=x w=x w=x w=x w=x .=x E-- w=- w=- w=- w=- w=- w=-
 F20 w== .=! E-- w=! w=! w=! w=! w=! w== w=x w== w=! w=! w== w== w== .== E-- w=- w=- w=- w=- w=- w=-
+T14 w== .!= .!= .!= .!= .!= w== w== .== E-- w== w== w== w== w== E-- .== .!= w=- w=- .=- w=- w=- w=-
+T15 w== .!= E-- .!= .!= .!= w== w== .== E-- w== w== w== w== w== E-- .== E-- w=- w=- .=- w=- w=- w=-
+T16 w== .!= .!= .!= .!= .!= w== w== .== E-- w== w== w== w== w== E-- .== .!= w=- w=- .=- w=- w=- w=-
 N10 E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E-- E--
 N11 w=x .=x E-- w=x w=x w=x w=x w=x w=x w=x w=x w=x w=x w=x w=x w=x .=x .=x w=- w=- w=- w=- w=- w=-
