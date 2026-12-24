@@ -13,6 +13,19 @@ func encFCVTZSW(rd, dn int) uint32 { return 0x1E780000 | reg(dn)<<5 | reg(rd) }
 func encFCVTZUW(rd, dn int) uint32 { return 0x1E790000 | reg(dn)<<5 | reg(rd) }
 func encFCVTZUX(rd, dn int) uint32 { return 0x9E790000 | reg(dn)<<5 | reg(rd) }
 
+// encFCVTtoward: FCVTMS, or FCVTPS if up is set, of Dn to Wd, or to Xd if wide
+// is set.
+func encFCVTtoward(rd, dn int, up, wide bool) uint32 {
+	op := uint32(0x1E700000)
+	if up {
+		op = 0x1E680000
+	}
+	if wide {
+		op |= 1 << 31
+	}
+	return op | reg(dn)<<5 | reg(rd)
+}
+
 // encSCVTFS: SCVTF Sd, Xn; encUCVTFD: UCVTF Dd, Xn; encUCVTFS: UCVTF Sd, Xn.
 func encSCVTFS(fd, rn int) uint32 { return 0x9E220000 | reg(rn)<<5 | reg(fd) }
 func encUCVTFD(fd, rn int) uint32 { return 0x9E630000 | reg(rn)<<5 | reg(fd) }

@@ -62,6 +62,8 @@ const (
 	IRFNe         // Dst = (Src1 != Src2) → int (true  for NaN)
 	IRIntToDouble  // Dst = (double)Src1  (int64 → double; TypeHint == TypeFloat: rounded once, to single)
 	IRUintToDouble // Dst = (double)Src1  (uint64 → double; TypeHint as for IRIntToDouble)
+	IRFloorToInt   // Dst = the largest integer <= Src1, in the signed type TypeHint; ARM64: FCVTMS
+	IRCeilToInt    // Dst = the smallest integer >= Src1, likewise; ARM64: FCVTPS
 	IRDoubleToInt  // Dst = Src1 as an integer of type TypeHint (truncated toward zero, canonical)
 	IRFRound       // Dst = (float)Src1   (rounded to single precision, still held as a double)
 	IRFParam      // push Src1 as next FP call argument (into D0-D7)

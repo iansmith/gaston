@@ -181,22 +181,26 @@ func undefinedOf(t *testing.T, obj string) []string {
 }
 
 // Whatever a builtin turns into a call to must be in both C libraries, or be
-// a routine that the linker adds in both link modes (clearcache.go;
-// TestClearCache links and runs such programs).
+// a routine that the linker adds: in both link modes (clearcache.go;
+// TestClearCache links and runs such programs), or with musl, for a file of
+// musl's that is not in the archive (muslprims.go; TestRoundBuiltins).
 func TestBuiltinCallsResolve(t *testing.T) {
 	calls := allBuiltins(t)
-	linkers := map[string]bool{}
-	for _, p := range cachePrims {
-		linkers[p.name] = true
-	}
 	for _, lib := range []struct {
 		name         string
 		archive      string
 		longDouble64 bool
+		prims        []muslPrim
 	}{
-		{"libgastonc.a", buildLibgastonc(t), false},
-		{"libmusl.a", requireMusl(t).archive, true},
+		{"libgastonc.a", buildLibgastonc(t), false, cachePrims},
+		{"libmusl.a", requireMusl(t).archive, true, slices.Concat(cachePrims, muslPrims)},
 	} {
+		linkers := map[string]bool{}
+		for _, p := range lib.prims {
+			for _, s := range p.symbols() {
+				linkers[s] = true
+			}
+		}
 		t.Run(lib.name, func(t *testing.T) {
 			_, defined, err := archiveRead(lib.archive)
 			if err != nil {

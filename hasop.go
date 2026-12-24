@@ -37,6 +37,9 @@ var ownBuiltins = attrSet(
 	"sub_overflow_p", "trap", "types_compatible_p", "uadd_overflow", "uaddl_overflow",
 	"uaddll_overflow", "umul_overflow", "umull_overflow", "umulll_overflow", "unreachable",
 	"usub_overflow", "usubl_overflow", "usubll_overflow", "va_copy", "va_end", "va_start",
+	"iceil", "iceilf", "iceill", "ifloor", "ifloorf", "ifloorl", "irint", "irintf", "irintl",
+	"iround", "iroundf", "iroundl", "lceil", "lceilf", "lceill", "lfloor", "lfloorf", "lfloorl",
+	"llceil", "llceilf", "llceill", "llfloor", "llfloorf", "llfloorl", "powi", "powif", "powil",
 )
 
 // hasBuiltin is the answer of __has_builtin(name): whether a call of name is

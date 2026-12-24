@@ -127,7 +127,7 @@ func (q Quad) refs() (reads [3]IRAddr, write IRAddr, known bool) {
 		IRCopy, IRGetAddr, IRAddrOf, IRLabelAddr, IRFrameAddr, IRStrAddr, IRFuncAddr,
 		IRLt, IRLe, IRGt, IRGe, IREq, IRNe, IRUDiv, IRUMod, IRUShr, IRULt, IRULe, IRUGt, IRUGe,
 		IRFAdd, IRFSub, IRFMul, IRFDiv, IRFNeg, IRFCopy, IRFLt, IRFLe, IRFGt, IRFGe, IRFEq, IRFNe,
-		IRIntToDouble, IRUintToDouble, IRDoubleToInt, IRFRound,
+		IRIntToDouble, IRUintToDouble, IRDoubleToInt, IRFloorToInt, IRCeilToInt, IRFRound,
 		IRFieldLoad, IRFFieldLoad, IRSignExtend, IRZeroExtend,
 		IRAtomicLoad, IRAtomicRMW, IRCLZ, IRCTZ, IRPopcount, IRFfs, IRBswap,
 		IR128Add, IR128Sub, IR128Mul, IR128And, IR128Or, IR128Xor, IR128Neg, IR128Shl, IR128LShr, IR128AShr,
