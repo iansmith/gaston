@@ -1391,6 +1391,40 @@ func TestTypedefOrdinaryName(t *testing.T) {
 	})
 }
 
+// TestTypedefRedefinition: a typedef name is declared again in its scope only
+// for the same type, and not for a variably modified one (C11 6.7p3). gcc:
+// "conflicting types for 'XT'", "redefinition of typedef 'XT' with different
+// type" where the two are compatible and not the same (an array with and
+// without its bound, a function with and without a prototype, an enum and
+// its integer type), "redefinition of typedef 'XT' with variably modified
+// type".
+func TestTypedefRedefinition(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "typedef int XA; typedef XA XB; typedef int XB; typedef XB XA; typedef int XM[3]; typedef int XM[1 + 2]; typedef const char *XP; typedef char const *XP;", true},
+		{ok, "typedef int (*XF)(int xa, char *xb); typedef int (*XF)(int, char *); typedef int (*XF)(const int, char *const); typedef void XG(int xa[3]); typedef void XG(int *);", true},
+		{ok, "typedef unsigned long XS; typedef unsigned long int XS; typedef long unsigned XS; typedef struct xs { int xa; } XT; typedef struct xs XT; typedef XT XT;", true},
+		{ok, "typedef int XN[]; typedef int XN[]; typedef int XK(); typedef int XK(); typedef int XV(void); typedef int XV(void);", true},
+		{ok, "typedef enum { XA1 } XE; typedef XE XE; typedef int XT __attribute__((aligned(8))); typedef int XT; typedef int XU; typedef int XU __attribute__((aligned(8)));", true},
+		{ok, "typedef int XT; void xf(void) { typedef long XT; typedef long XT; { typedef char XT; typedef XT XU; typedef char XU; } typedef long XT; XT xv = 1; (void)xv; }", true},
+		{ifPedantic, "typedef enum xe XE; typedef enum xe XE; enum xe { XA1 }; typedef enum xe XE;", true},
+		{always, "typedef long XT; typedef long long XT;", true},
+		{always, "typedef char XT; typedef signed char XT;", true},
+		{always, "typedef int *XT; typedef int *restrict XT;", true},
+		{always, "typedef int XF(int, ...); typedef int XF(int);", true},
+		{always, "typedef int XT[]; typedef int XT[3];", true},
+		{always, "typedef int (*XT)[]; typedef int (*XT)[3];", true},
+		{always, "typedef int XF(); typedef int XF(int);", true},
+		{always, "typedef int XF(void); typedef int XF();", true},
+		{always, "enum xe { XA1 }; typedef enum xe XT; typedef unsigned XT;", true},
+		{always, "void xf(void) { typedef int XT; typedef long XT; }", true},
+		{always, "void xf(void) { typedef int XT; typedef const int XT; }", true},
+		{always, "void xf(void) { typedef int *XT; typedef int *XT; typedef long *XT; }", true},
+		{always, "void xf(void) { typedef struct { int xa; } XT; typedef struct { int xa; } XT; }", true},
+		{always, "void xf(void) { typedef int XT[]; typedef int XT[3]; }", true},
+		{always, "void xf(int xn) { typedef int XT[xn]; typedef int XT[xn]; }", true},
+	})
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.

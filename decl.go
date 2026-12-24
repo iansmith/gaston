@@ -623,6 +623,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	l.noreturnFunction(ds, d, ct)
 	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
+		old := l.typedefHere(d.Name)
 		l.declareName(d.Name, nameTypedef, false)
 		// An asm label (d.label) names nothing here: gcc takes it without a word.
 		if d.Init != nil {
@@ -631,14 +632,18 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		if attrs.align > 0 {
 			l.Error(fmt.Sprintf("alignment specified for typedef '%s'", d.Name))
 		}
-		if l.atFileScope() {
-			if old := l.fileTypedefs[d.Name]; old != nil && !compatible(old, ct) {
-				l.Error(fmt.Sprintf("conflicting types for typedef '%s'", d.Name))
-			} else if old != nil && old.Align > 0 && ct.Align == 0 {
-				ct = old
-			}
-			l.fileTypedefs[d.Name] = ct
+		switch {
+		case old == nil:
+		case !compatible(old, ct):
+			l.Error(fmt.Sprintf("conflicting types for typedef '%s'", d.Name))
+		case !sameType(old, ct):
+			l.Error(fmt.Sprintf("redefinition of typedef '%s' with different type", d.Name))
+		case variablyModified(ct):
+			l.Error(fmt.Sprintf("redefinition of typedef '%s' with variably modified type", d.Name))
+		case old.Align > 0 && ct.Align == 0:
+			ct = old
 		}
+		l.typedefDeclared(d.Name, ct)
 		l.registerTypedef(d.Name, ct)
 		l.frame.typedefs = append(l.frame.typedefs, d.Name)
 		return g
