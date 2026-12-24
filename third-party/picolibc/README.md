@@ -5,6 +5,28 @@
 the tracked `output/`. The linker adds the startup code and the system calls that
 programs need most (`emitPicolibcRuntime`).
 
+## WIDE STRINGS GIVE WRONG OUTPUT, WITHOUT AN ERROR
+
+**In the default mode `printf` and `scanf` do not know the `l` of `%ls` and
+`%lc`.** The program compiles, links, runs and prints or reads the wrong thing.
+Link a program that uses wide characters against musl (`-musl`).
+
+- `printf("%ls", L"wide")` prints `w`: the bytes of the wide string are read as
+  a narrow one, up to the first zero byte.
+- `%lc` writes the low byte of the character, also where musl would fail.
+- `%S` and `%C` are printed as they stand.
+- `scanf("%ls", w)` stores the bytes of the input into `w`, so that "abc"
+  becomes the single element `0x636261`.
+
+picolibc 1.8.6 has none of this in its narrow `printf` and `scanf`: there is no
+macro to set. Its wide streams (`wprintf`, `swprintf`, `fgetwc` and the rest),
+which do take `%ls`, are not in the archive either: `gaston-picolibc.patch`
+removes their sources. `setlocale(LC_ALL, "C.UTF-8")` returns a null pointer:
+picolibc has UTF-8 behind `_MB_CAPABLE`, which the build does not set. It has no
+`mbrtoc16`, `c16rtomb`, `mbrtoc32` or `c32rtomb` at all; `output/include/uchar.h`
+declares them, and a call does not link. `headers_gaps_test.go` pins each of
+these.
+
 ## Known limit: functions the archive uses and nothing defines
 
 A program that needs one of these library functions does not link in the default
