@@ -31,6 +31,8 @@ var aliasRows = []struct{ src, want string }{
 
 	{"void t(void) {} void f(void) {} extern void f(void) __attribute__((alias(\"t\")));", "redefinition of 'f'"},
 	{"void t(void) {} extern void f(void) __attribute__((alias(\"t\"))); void f(void) {}", "redefinition of 'f'"},
+	{"inline int f(void) { return 1; } void t(void) {} extern int f(void) __attribute__((alias(\"t\")));", "redefinition of 'f'"},
+	{"extern inline __attribute__((gnu_inline)) int f(void) { return 1; } int t(void) { return 2; } int g(void) { return f(); } extern int f(void) __attribute__((weak, alias(\"t\")));", "f WEAK FUNC"},
 	{"extern int t; extern int v __attribute__((alias(\"t\")));", "'v' aliased to undefined symbol 't'"},
 	{"void t(void); extern void f(void) __attribute__((alias(\"t\")));", "'f' aliased to undefined symbol 't'"},
 	{"int t asm(\"tt\"); extern int v __attribute__((alias(\"t\")));", "'v' aliased to undefined symbol 't'"},

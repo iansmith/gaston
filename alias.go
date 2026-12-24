@@ -43,11 +43,11 @@ func checkAliases(prog *Node, aliases map[string]*Node) (srcPos, error) {
 	for _, n := range prog.Children {
 		switch {
 		case n.Kind != KindVarDecl && n.Kind != KindFunDecl:
-		case aliases[n.Name] == nil && !n.IsExtern:
+		case aliases[n.Name] == nil && !n.IsExtern && !n.InlineOnly:
 			defined[symbol(n)] = n
 		case aliases[n.Name] == n:
 			bySymbol[symbol(n)] = n
-		case n.Kind == KindFunDecl && !n.IsExtern:
+		case n.Kind == KindFunDecl && !n.IsExtern && !n.InlineOnly:
 			return n.Pos, fmt.Errorf("redefinition of '%s'", n.Name)
 		}
 	}
