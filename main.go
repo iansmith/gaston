@@ -71,6 +71,8 @@ flags:
   -L <dir>          add library search path
   -l <name>         link against lib<name>.a
   -o <file>         output file name
+  -S -o /dev/null   compile and write nothing: how build systems ask whether an
+                    option is taken. -S with another output is an error
   -mlong-double-64  make long double the same as double
   -fvisibility=<v>  accepted: a static executable exports no symbols
   -Wno-default-runtime-wide-format

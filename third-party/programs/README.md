@@ -126,9 +126,10 @@ host has none (the build packs its help texts with it). `busybox` is
 `busybox-ld` adds `LD="gcc -nostdlib"`, so the host's gcc makes that one object,
 `applets/built-in.o` out of `applets.o`; the 568 compiles, the six links of
 `scripts/trylink` and the program are gaston's, and the host's strip writes the
-`busybox` that is run. Kbuild's probes take no option for gaston (reduction
-19), so its build has none of `-std=gnu99`, `-Oz`, `-funsigned-char` and the
-rest. The test step is BusyBox's `testsuite/runtest` on the 401 applets: 934
+`busybox` that is run. Kbuild asks about 30 options with `-S -o /dev/null`
+(reduction 19): gaston's build has 28 of them, `-std=gnu99`, `-Oz` and
+`-funsigned-char` among them, and not `-static-libgcc` and
+`-fno-guess-branch-probability`, which gaston does not know. The test step is BusyBox's `testsuite/runtest` on the 401 applets: 934
 tests, of which 901 pass, 13 fail and 20 are skipped, the same ones with
 gaston's build and with musl-gcc's (the 13: no bzip2 or zip on the host, no
 CAP_SYS_NICE, and eight that fail for both). The names in `buildsys.txt` are the
@@ -231,7 +232,7 @@ ordinary C each one stops:
 | 16 | `long-double-size.c` | `long double` has 8 bytes under `-mlong-double-64`, which the harness passes because the musl that gaston builds is built with it; gcc's has 16 | tcc-self: a tcc built that way refuses every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it cannot compile itself |
 | 17 | `unused-static-inline.c` | fixed by PR #112 (it was: a static function that is declared inline is compiled although nothing refers to it, so what it calls has to exist; gcc compiles it only if something compiled refers to it, at -O0 too) | dash-tools: `mksyntax.c` includes `parser.h`, whose inline functions call into the parser; any file that includes a header for part of what it defines |
 | 18 | `relocatable-link.sh` | `-r` is refused: "not supported: the linker makes executables only" | busybox: Kbuild links the objects of a directory into `built-in.o` with `$(LD) -r`, and LD is `$(CC) -nostdlib`. `busybox-ld` gives that one link to the host's gcc |
-| 19 | `cc-option-probe.sh` | `-S` is an unrecognized option, so Kbuild's `cc-option`, which compiles nothing with `-S -o /dev/null -xc /dev/null`, hears "no" about every option | no program: BusyBox is built without the 30 options that its `Makefile.flags` asks about, `-std=gnu99` and `-funsigned-char` among them, and passes its tests |
+| 19 | `cc-option-probe.sh` | fixed on this branch (it was: `-S` is an unrecognized option, so Kbuild's `cc-option`, which compiles nothing with `-S -o /dev/null -xc /dev/null`, hears "no" about every option); `-S` with the output thrown away is a whole compile that writes nothing, and with another output an error | no build, and that is the harm: BusyBox was built without the 30 options that its `Makefile.flags` asks about, `-std=gnu99` and `-funsigned-char` among them, and nothing said so |
 | 20 | `TestArchiveUnderAnyName` | fixed on this branch (it was: an archive whose name ends in `.o` is read as an object, "open archival/built-in.o: EOF"; Kbuild's `built-in.o` of a directory without objects is an archive with no members) | busybox-ld, at its link |
 | 21 | `TestLinkVerbose` | fixed on this branch (it was: "the linker does not implement '--verbose'") | busybox-ld: the last link of `scripts/trylink` has `-Wl,--verbose` |
 | 22 | `TestExecutableSections` | fixed on this branch (it was: an executable has no section headers, and GNU strip answers "the input file has no sections") | busybox-ld, and any build that strips what it installs |
