@@ -32,6 +32,8 @@ type options struct {
 	jobs       int
 	install    bool
 	buildsys   bool
+	framecheck bool
+	hybridLD   bool
 	randprog   string
 	only, skip string
 }
@@ -41,6 +43,8 @@ func main() {
 	flag.IntVar(&o.jobs, "j", 4, "parallel jobs of every stage")
 	flag.BoolVar(&o.install, "install", false, "install the rebuilt picolibc archive and headers into third-party/picolibc/output")
 	flag.BoolVar(&o.buildsys, "buildsys", false, "also run cmd/buildsys")
+	flag.BoolVar(&o.framecheck, "framecheck", false, "run the test stage with GASTON_FRAMECHECK=1")
+	flag.BoolVar(&o.hybridLD, "hybrid-ld", false, "also run the hybrid libc-test modes with gaston as the linker")
 	flag.StringVar(&o.randprog, "randprog", "", "also run cmd/randprog with these `seeds`, A-B")
 	flag.StringVar(&o.only, "only", "", "run only these `stages`, comma separated")
 	flag.StringVar(&o.skip, "skip", "", "do not run these `stages`, comma separated")
@@ -216,6 +220,9 @@ func runStage(ctx context.Context, root, logPath string, s stage, do runner) (ve
 		}
 	}
 	if !v.ok {
+		if s.stale != "" {
+			v.summary += "; " + s.stale
+		}
 		// With nothing to quote, how the output ends usually says why.
 		if len(v.detail) == 0 {
 			lines := strings.Split(strings.TrimSpace(out.String()), "\n")

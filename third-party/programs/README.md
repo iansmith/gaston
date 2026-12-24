@@ -186,9 +186,9 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
   no code: members of packed structures are read and written unaligned, and
   structures and unions are copied several bytes at a time whatever their
   alignment. It does undefine `__ARM_FEATURE_UNALIGNED`, which GCC 13 keeps.
-- The linker has no workaround for Cortex-A53 erratum 843419 (cores up to r0p4),
-  which the host's GCC asks its linker for by default, nor gaston for 835769.
-  `-mfix-cortex-a53-835769` and `-843419` warn.
+- The linker has no workaround for erratum 843419 of some Cortex-A53
+  revisions, which the host's GCC asks its linker for by default, nor gaston one
+  for erratum 835769. `-mfix-cortex-a53-835769` and `-843419` warn.
 - `-Werror=name` cannot fire for a warning that gaston does not give. Of those
   GCC gives by default: `div-by-zero`, `shift-count-overflow`, `overflow`,
   `sizeof-array-argument`, `format`, `return-local-addr` and
