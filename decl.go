@@ -784,6 +784,7 @@ type funcHead struct {
 // beginFunction starts a function definition.
 func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	ct, _ := l.declared(ds, d, inVariable)
+	ct = l.keepsVoid(ds, d, ct)
 	l.checkDefinitionStorage(ds)
 	l.noreturnFunction(ds, d, ct)
 	l.inlineDefinition(ds, d)

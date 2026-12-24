@@ -44,6 +44,7 @@ var oldCPrograms = []string{
 	"main_forms",
 	"pragma_poison",
 	"gnu_inline_override",
+	"implicit_void",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
@@ -615,4 +616,61 @@ func TestReturnTypeDefaults(t *testing.T) {
 		{"static x[2] = { 1, 2 };\nint g(void) { return x[0]; }", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
 		{"static (*p)(void);\nint g(void) { return p == 0; }", "ww.E.", "type defaults to 'int' in declaration"},
 	})
+}
+
+// TestImplicitIntKeepsVoid: a definition without a type specifier of a
+// function declared to return void defines that function, with gcc's
+// "conflicting types", a warning that -pedantic-errors makes an error. Nothing
+// else that conflicts is let through.
+func TestImplicitIntKeepsVoid(t *testing.T) {
+	const conflict = "conflicting types for 'foo'"
+	for _, tt := range []struct {
+		src  string
+		line int
+	}{
+		{"static void foo();\nfoo() { }", 2},
+		{"static void foo(void);\nstatic foo(void) { }", 2},
+		{"void foo();\nint g(void) { foo(); return 0; }\nfoo() { }", 3},
+		{"typedef void V;\nV foo();\nfoo() { }", 3},
+		{"void foo(int);\nfoo(a) int a; { }", 2},
+		{"void foo(int, char *);\nextern foo(int a, char *p) { }", 2},
+		{"void foo();\nconst foo() { }", 2},
+		{"void foo();\n__extension__ foo() { }", 2},
+		{"void foo();\ninline foo() { }", 2},
+	} {
+		saidInModes(t, "-std=gnu89", tt.src, []string{fmt.Sprintf("%d: %s", tt.line, conflict)})
+	}
+	saidInModes(t, "-Wno-implicit-int", "static void foo();\nfoo() { }", []string{"2: " + conflict})
+	saidInModes(t, "-std=gnu89", "static void foo();\nvoid foo() { }\nstatic bar() { return 0; }\nint use(void) { foo(); return bar(); }", nil)
+
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, src := range []string{
+		"void foo();\nfoo();",
+		"void foo();\nextern foo();",
+		"void foo() { }\nfoo() { }",
+		"static char foo();\nfoo() { return 0; }",
+		"void *foo();\nfoo() { return 0; }",
+		"void foo();\n*foo() { return 0; }",
+		"void foo();\nint foo() { return 0; }",
+	} {
+		dir := tree(t, map[string]string{"t.c": src + "\n"})
+		for _, cc := range compilers {
+			if r := runIn(t, dir, cc, "-std=gnu89", "-c", "-o", os.DevNull, "t.c"); r.status == 0 || !strings.Contains(r.stderr, "foo") {
+				t.Errorf("%s: %q: status %d:\n%s", filepath.Base(cc), src, r.status, r.stderr)
+			}
+		}
+	}
+	// The function keeps the linkage of its declaration.
+	if _, err := exec.LookPath("nm"); err == nil {
+		for src, want := range map[string]string{"static void foo();\nvoid g(void) { foo(); }\nfoo() { }\n": "foo:t g:T", "void foo();\nfoo() { }\n": "foo:T"} {
+			for _, cc := range compilers {
+				if got := symbolsOf(t, cc, src); got != want {
+					t.Errorf("%s: %q: symbols %s, want %s", filepath.Base(cc), src, got, want)
+				}
+			}
+		}
+	}
 }

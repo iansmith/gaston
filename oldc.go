@@ -618,3 +618,26 @@ func (l *lexer) tagKnown(ct *CType) bool {
 // emptyMember reports a member declaration without declarators that is no
 // anonymous struct or union: "struct s { int; };".
 func (l *lexer) emptyMember() { l.pedantic("declaration does not declare anything") }
+
+// keepsVoid is called with the definition of a function, of type ct. A
+// definition without a type specifier, "f() { }", of a function that was
+// declared to return void defines that function: GCC keeps void for the type
+// that it returns, with "conflicting types for 'f'", which it only warns of
+// unless -pedantic-errors asks. That was the way to define a void function
+// before the word existed for everyone. A declaration without a type
+// specifier has no such rule, nor a definition after another one.
+func (l *lexer) keepsVoid(ds *DeclSpec, d *Declarator, ct *CType) *CType {
+	old := l.sym.funcs[d.Name]
+	switch {
+	case ds.named != nil || len(ds.keywords) > 0: // not int by default
+	case ct == nil || !ct.IsFuncType || ct.Fn == nil || ct.Fn.Ret == nil || ct.Fn.Ret.Kind != TypeInt:
+	case old == nil || old.typ == nil || !old.IsExtern || old.Predeclared:
+	case old.typ.Ret != nil && (old.typ.Ret.Kind != TypeVoid || old.typ.Ret.IsFuncType):
+	default:
+		l.inlinePedwarn(d.pos, fmt.Sprintf("conflicting types for '%s'", d.Name))
+		fn, kept := *ct.Fn, *ct
+		fn.Ret, kept.Fn = leafCType(TypeVoid), &fn
+		return &kept
+	}
+	return ct
+}
