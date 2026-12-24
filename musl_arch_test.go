@@ -224,11 +224,11 @@ func muslCode(t *testing.T, bin string) (entry uint64, base uint64, words []uint
 	if _, err := seg.ReadAt(raw, 0); err != nil {
 		t.Fatal(err)
 	}
-	const hdr = 64 + 4*56
+	hdr := 64 + len(f.Progs)*56
 	for i := hdr; i+4 <= len(raw); i += 4 {
 		words = append(words, binary.LittleEndian.Uint32(raw[i:]))
 	}
-	return f.Entry, seg.Vaddr + hdr, words
+	return f.Entry, seg.Vaddr + uint64(hdr), words
 }
 
 // TestMuslLinkEmitsOnlyReferenced: a program that uses no primitive gets the
