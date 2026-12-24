@@ -184,11 +184,11 @@ func onig(name string, skip ...string) program {
 }
 
 // ltm is LibTomMath with its unit tests, but for the three that take longest
-// (mp_root_n, mp_prime_is_prime, mp_montgomery_reduce: 29 of 30 seconds);
-// heavy adds mp_montgomery_reduce. The tests seed their generator from
-// time(), which is ours here.
-func ltm(name string, heavy bool, cflags ...string) program {
-	p := program{
+// (mp_root_n, mp_prime_is_prime, mp_montgomery_reduce: 29 of 30 seconds), and
+// then the third of those. The tests seed their generator from time(), which
+// is ours here.
+func ltm(name string, cflags ...string) program {
+	return program{
 		name: name, dir: "libtommath-1.3.0", cflags: cflags, incs: []string{"."},
 		bins:  []binary{{"test", []string{"*.c", "demo/test.c", "demo/shared.c", "ours/fixed-time.c"}}},
 		setup: func(_, _, _ string) error { return nil },
@@ -197,12 +197,9 @@ func ltm(name string, heavy bool, cflags ...string) program {
 			"mp_get_u64 mp_get_ul mp_log_n mp_incr mp_invmod mp_is_square mp_kronecker mp_or mp_prime_next_prime "+
 			"mp_prime_rand mp_rand mp_read_radix mp_read_write_ubin mp_read_write_sbin mp_reduce_2k mp_reduce_2k_l "+
 			"mp_set_double mp_signed_rsh mp_sqrt mp_sqrtmod_prime mp_xor s_mp_balance_mul s_mp_karatsuba_mul "+
-			"s_mp_karatsuba_sqr s_mp_toom_mul s_mp_toom_sqr")...)},
+			"s_mp_karatsuba_sqr s_mp_toom_mul s_mp_toom_sqr")...),
+			run("test", "mp_montgomery_reduce")},
 	}
-	if heavy {
-		p.steps = append(p.steps, run("test", "mp_montgomery_reduce"))
-	}
-	return p
 }
 
 // oksh is the portable OpenBSD Korn shell with a script of ours. pconfig.h is
@@ -317,6 +314,5 @@ func byacc() program {
 func programs3() []program {
 	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
 		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase(),
-		ltm("ltm", false), ltm("ltm-iec559", true, "-D__STDC_IEC_559__=1"), ltm("ltm-32bit", false, "-DMP_32BIT"),
-		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1"), oksh(), pdpmake(), byacc(), tccSelf(), tccTests2()}
+		ltm("ltm"), ltm("ltm-32bit", "-DMP_32BIT"), oksh(), pdpmake(), byacc(), tccSelf(), tccTests2()}
 }

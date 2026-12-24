@@ -52,7 +52,7 @@ inputs are in `workloads/`. The sources are never edited.
 | miniz 3.0.2 | its six examples: zlib streams in memory and from files, the low-level API, a ZIP archive, a PNG |
 | Oniguruma 6.9.9 | the eight test programs of its `make check` (UTF-8, EUC-JP, UTF-16, syntaxes, options, the POSIX API, regex sets, backward search) and its 15 samples; `config.h` is ours |
 | sbase 0.1 | 96 Unix utilities, one binary each (all but `getconf`), in a session of 139 steps: text tools (`sed`, `grep`, `sort`, `join`, `ed`, `tr`, ...), sums, `od`, `uuencode`, `tar`, `find`, `xargs`, and work on a directory tree |
-| LibTomMath 1.3.0 | 39 of its 42 unit tests (the other three take 29 of its 30 seconds; `ltm-iec559` and `ltm-32bit-iec559` also run one of them, `mp_montgomery_reduce`); `time()`, the seed, is ours |
+| LibTomMath 1.3.0 | 39 of its 42 unit tests (the other three take 29 of its 30 seconds), and then one of those three, `mp_montgomery_reduce`; `time()`, the seed, is ours |
 | oksh 7.5 | the OpenBSD Korn shell on `oksh-run.sh`: expansion, arithmetic, functions, arrays, here documents, pipes, subshells, redirection, traps, signals and jobs, with itself as the only other program; `pconfig.h` is ours |
 | pdpmake 2.0.3 | a POSIX make on three makefiles of ours, 20 runs: the macro assignments and substitutions, inference rules, out-of-date decisions on files with fixed times, `::` rules, includes, conditionals, a recursive call, `-n -q -s -k -i -e`, and errors; commands run under the machine's `/bin/sh` |
 | byacc 20240109 | Berkeley Yacc on the 68 grammars of its test suite (36 are errors it must report), with `-g -r -t -l -P -i -s -p -o -H`; and four of the parsers the package ships as yacc wrote them, on a calculation |
@@ -68,9 +68,7 @@ construct, so that the rest of it is still checked:
 | `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
-| `ltm-iec559` | `-D__STDC_IEC_559__=1`: from when `ltm` ran one test fewer than under gcc for lack of `__GCC_IEC_559` (reduction 14, fixed by PR #109); it runs what `ltm` runs now |
 | `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
-| `ltm-32bit-iec559` | `-DMP_32BIT -D__STDC_IEC_559__=1`: `ltm-32bit` with the macro, as `ltm-iec559` |
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 | `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run (reduction 16) |
