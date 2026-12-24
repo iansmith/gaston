@@ -111,14 +111,16 @@ func foldUnary128(op string, t TypeKind, v constVal) (constVal, bool) {
 // foldBinOp128 folds "l op r", for integer constants of types lt and rt, where
 // the type t the operation is computed in or the type of a shift count has
 // 128 bits. As in foldInt, a division by zero and a shift by a negative count
-// or by the width of the type or more are not constants, and the other
-// results wrap.
+// are not constants, and the other results wrap.
 func foldBinOp128(op string, t TypeKind, l, r constVal, lt, rt TypeKind) (constVal, bool) {
 	none := constVal{}
 	if op == "<<" || op == ">>" {
 		count := intValue(r, rt)
-		if count.Sign() < 0 || count.Cmp(big.NewInt(int64(intBits(t)))) >= 0 {
+		if count.Sign() < 0 {
 			return none, false
+		}
+		if width := big.NewInt(int64(intBits(t))); count.Cmp(width) > 0 {
+			count = width
 		}
 		if !is128(t) {
 			v, ok := foldInt(op, t, canonConst(l.ival, t), count.Int64())

@@ -160,6 +160,10 @@ func attrSpecifier(a declAttrs) specifier {
 
 // alignSpecifier is the specifier _Alignas(n).
 func (l *lexer) alignSpecifier(n int) specifier {
+	if l.loose {
+		l.loose = false
+		l.Error("requested alignment is not an integer constant")
+	}
 	if n < 0 || n&(n-1) != 0 {
 		l.Error("requested alignment is not a positive power of 2")
 		n = 0
@@ -575,6 +579,9 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			if dv.bound != nil {
 				if n, isConst = l.tryConstInt(dv.bound); isConst {
 					l.arrayBound(d, n)
+					if !l.strict && l.atFileScope() && (ctx == inVariable || ctx == inMember) {
+						l.pedantic(variableSize + d.Name + "' at file scope")
+					}
 				}
 			}
 			if ctx == inParam && !isConst {
@@ -622,6 +629,10 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam && (ctx != inTypeName || len(l.scope.protos) == 0):
 				ct = arrayCType(ct, l.constIntExpr(dv.bound)) // reports the error
+				if l.loose {
+					l.loose = false
+					l.Error(variableSize + d.Name + "' at file scope")
+				}
 			default:
 				var size *Node
 				ct, size = l.variableArray(ct, dv.bound)
@@ -1274,6 +1285,7 @@ func (l *lexer) enumerator(name string, val int, given bool) *Node {
 	if _, isTypedef := l.typedefs[name]; isTypedef && l.inner() != l.scope.scopes[0] {
 		l.shadowTypedef(name) // of an enclosing scope: see lexer.identifier
 	}
+	l.looseConst("enumerator value for '" + name + "' is not an integer constant expression")
 	base := l.constantBase()
 	if base != nil {
 		l.checkFixedValue(base, val, given)
@@ -1368,6 +1380,7 @@ func (l *lexer) sizedType(tn *TypeName, what string) *TypeName {
 
 // staticAssert checks a _Static_assert declaration.
 func (l *lexer) staticAssert(ok int, msg string) {
+	l.looseConst("expression in static assertion is not an integer constant expression")
 	if ok == 0 {
 		if msg != "" {
 			msg = ": " + msg

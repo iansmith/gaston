@@ -8,13 +8,16 @@ package main
 // tryConstInt returns the value of n if it is an integer constant expression.
 func (l *lexer) tryConstInt(n *Node) (int, bool) {
 	v, err := l.foldInt(n)
-	return v, err == ""
+	return v, err == "" && !l.folded
 }
 
-// constIntExpr returns the value of n, and reports an error if that is not an
-// integer constant expression.
+// constIntExpr returns the value of n, and reports an error if that is not a
+// constant. l.loose tells of one that is no integer constant expression, which
+// is for the place of n to report: see looseConst.
 func (l *lexer) constIntExpr(n *Node) int {
 	v, err := l.foldInt(n)
+	l.sym.shiftCounts(l.checked, func(_ srcPos, msg string) { l.warn(msg) })
+	l.loose = l.loose || err == "" && (l.folded || !l.strict)
 	l.fixed.kind = l.foldedKind
 	if err != "" {
 		l.Error("not an integer constant expression: " + err)
@@ -27,10 +30,11 @@ func (l *lexer) constIntExpr(n *Node) int {
 const notConstant = "it depends on a value known only at run time"
 
 func (l *lexer) foldInt(n *Node) (int, string) {
+	l.folded, l.strict, l.checked = false, true, nil
 	c := n.clone() // checking rewrites the tree
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
-	l.foldedKind = t
+	l.foldedKind, l.checked = t, c
 	if len(errs) > 0 {
 		return 0, errs[0]
 	}
@@ -40,7 +44,10 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 	if isPtrType(decay(typeOf(c)).Kind) {
 		return 0, "it is a pointer"
 	}
+	defer func(old bool) { l.sym.foldMore = old }(l.sym.foldMore)
+	l.sym.foldMore, l.sym.folded = true, false
 	v, ok := l.sym.evalConst(c)
+	l.folded, l.strict = l.sym.folded, strictIntConst(c)
 	if ok && v.cplx {
 		return 0, "it is a complex expression"
 	}
@@ -65,7 +72,7 @@ const vlaMember = "a variable length array in a structure is a GNU extension tha
 // only the running program can evaluate: the bound of a variable length array.
 func (l *lexer) atRunTime(n *Node) bool {
 	_, why := l.foldInt(n)
-	return why == notConstant
+	return why == notConstant || why == "" && l.folded
 }
 
 // isVLA reports whether ct is a variable length array, or an array of them.

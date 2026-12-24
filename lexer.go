@@ -73,6 +73,9 @@ type lexer struct {
 	inTypeName        bool // the declarator of a type name is being looked at: see strictproto.go
 	unproto           int  // how often it had "()"
 	foldedKind        TypeKind  // of the expression that foldInt was called for last
+	checked           *Node     // that expression, checked
+	folded, strict    bool      // it is no constant expression; it is an integer constant expression
+	loose             bool      // an integer constant has been read that is no integer constant expression: see looseConst
 	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
 }

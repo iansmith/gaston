@@ -44,7 +44,8 @@ type symTable struct {
 	located     int                     // the number of messages in it that have a position
 	pos         srcPos                  // of what is being checked
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
-	foldedCall  bool                    // evalConst has computed a call of a library function: see strfold.go
+	folded      bool                    // evalConst has computed what makes no constant expression: a call of a library function (strfold.go), a shift by too much
+	foldMore    bool                    // evalConst computes for the place of an integer constant: see intconst.go
 	constexprs  bool                    // there are constexpr objects (constexpr23.go)
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
@@ -450,6 +451,7 @@ func semCheck(prog *Node, requireMain bool) error {
 						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
 						e.initSize, e.init = decl.Init.Size, decl.Init
 						st.constexprEntry(e, decl, &errs)
+						st.warnShifts(decl)
 						if e.ct = typeOf(decl); !compatible(was, e.ct) { // the initializer may complete the type
 							errs = append(errs, fmt.Sprintf("conflicting types for '%s'", decl.Name))
 						}
@@ -543,6 +545,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	checkCompound(body, st, n, errs)
 	checkJumps(body, st, errs)
 	st.warnNodiscard(body)
+	st.warnShifts(body)
 }
 
 func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
@@ -761,10 +764,19 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	// type, and returns it with the text of the value for a message.
 	fold := func(c *Node, i int) (b caseBound, text string, ok bool) {
 		from := c.Children[i]
+		st.warnShifts(c.Children[i])
+		st.foldMore, st.folded = true, false
 		v, ok := st.evalConst(from)
+		st.foldMore = false
+		const loose = "case label is not an integer constant expression"
 		if !ok || v.isFP || v.cplx || v.isAddr() || isPtrType(decay(typeOf(from)).Kind) {
-			st.errorAt(c, errs, "case label is not an integer constant expression")
+			st.errorAt(c, errs, loose)
 			return b, "", false
+		}
+		if st.folded || !strictIntConst(from) {
+			outer := st.enter(c.Pos, errs)
+			st.report(errs, ifPedantic, loose)
+			st.leave(outer, errs)
 		}
 		if is128(ctlType.kind) {
 			// The constant in 64 bits where it has room there, for irgen to
@@ -1364,6 +1376,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if other := assoc.Children[0]; other != matched {
 				checkExpr(other, st, errs)
 				st.checkUnevaluated(other, errs)
+				st.warnShifts(other)
 			}
 		}
 		if matched == nil {
