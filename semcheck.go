@@ -565,6 +565,10 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true, isThread: child.IsThread,
 					ct: typeOf(child), align: child.Align}
 				st.locals[child.Name] = e
+				if e.ct.SizeVar != "" {
+					// From typeof: written out, the parser reports it.
+					*errs = append(*errs, fmt.Sprintf("size of static array %s is not constant", sourceName(child.Name)))
+				}
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
 					e.ct, e.initSize = typeOf(child), child.Init.Size

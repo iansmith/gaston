@@ -1341,6 +1341,25 @@ func TestExternTypeofStatementExpr(t *testing.T) {
 	checkGccProgram(t, "testdata/extern_typeof_stmtexpr.want", "testdata/extern_typeof_stmtexpr.c")
 }
 
+// TestStaticVLATypeof: an object with static storage duration has no variable
+// length array type (C11 6.7.6.2p2), also when typeof gives it the type: gcc
+// "storage size of 'xx' isn't constant". A pointer to such an array and an
+// element of it are fine.
+func TestStaticVLATypeof(t *testing.T) {
+	const decls = "void xf(int xn) { int xv[xn]; int xw[2][xn]; int xu[xn][2]; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "__typeof__(xv) xx; static __typeof__(&xv) xq; static __typeof__(xv) *xp = 0; static __typeof__(*xv) xe; static __typeof__(xv[0]) xy; (void)xx; (void)xq; (void)xp; (void)xe; (void)xy; }", true},
+		{always, decls + "static __typeof__(xv) xx; }", true},
+		{always, decls + "static __typeof__(xv) xx = {0}; }", true},
+		{always, decls + "static __typeof__(xw) xx; }", true},
+		{always, decls + "static __typeof__(xw[0]) xx; }", true},
+		{always, decls + "static __typeof__(xu) xx; }", true},
+		{always, decls + "typedef __typeof__(xv) XT; static XT xx; }", true},
+		{always, decls + "static _Thread_local __typeof__(xv) xx; }", true},
+		{always, decls + "static int xx[xn]; }", true},
+	})
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
