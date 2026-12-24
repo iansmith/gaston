@@ -181,6 +181,23 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"static int d[] = { &&a - &&b, &&b - &&a, &&a - &&a }; static char c = &&a - &&b; static long l = (&&a - &&b) + (&&b - &&a) + 1, m = -(&&a - &&b); a: b: ;", ""},
 		{"static int d = &&a - &&b ? 1 : 2, e = &&a != &&b, g = !(&&a - &&b); static void *p = &&a + (&&b - &&a); a: b: ;", ""},
 
+		// a cast to a union
+		{"(union u)1L;", "cast to union type from type not present in union"},
+		{"(union u)1.5f;", "cast to union type from type not present in union"},
+		{"(union u)arr;", "cast to union type from type not present in union"},
+		{"(union u)ip;", "cast to union type from type not present in union"},
+		{"(union u)sv;", "cast to union type from type not present in union"},
+		{"(union u)vf();", "cast to union type from type not present in union"},
+		{"(union u)(char)1;", "cast to union type from type not present in union"},
+		{"union { struct { int i; }; int b : 5; long l; } x; (__typeof__(x))1;", "cast to union type from type not present in union"},
+		{"&(union u)iv;", "lvalue required as unary & operand"},
+		{"((union u)iv).a = 1;", "lvalue required as left operand of assignment"},
+		{"((union u)iv).a++;", "lvalue required as increment operand"},
+		{"static union u x = (union u)iv;", "initializer must be a constant"},
+		{"(struct s)iv;", "cast to a struct type"},
+		{"union u x = (union u)iv, y = (union u)dv, z = (const union u)1; static union u w = (union u)2.5; x = (union u)uv; (void)((union u)iv).a; sizeof((union u)dv);", ""},
+		{"const int ci = 1; union u x = (union u)ci, y = iv ? (union u)iv : (union u)dv; union u *p = &(union u){ 1 }; (void)_Generic((union u)iv, union u: 1);", ""},
+
 		// a switch on a 128-bit value
 		{"__int128 w = iv; switch (w) { case 1: case (__int128)1: ; }", "duplicate case value 1"},
 		{"__int128 w = iv; switch (w) { case (__int128)1 << 64: case ((__int128)1 << 65) / 2: ; }", "duplicate case value 18446744073709551616"},

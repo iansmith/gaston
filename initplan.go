@@ -160,9 +160,18 @@ func (c *initCursor) peek() *Node {
 // planInit type-checks init as the initializer of the object declared by decl
 // and returns its plan. An unknown array bound in decl is filled in.
 func planInit(decl, init *Node, isStatic bool, st *symTable, errs *[]string) *initPlan {
+	return planInitChecked(decl, init, isStatic, st, errs)
+}
+
+// planInitChecked is planInit where the expressions in checked are
+// type-checked already.
+func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]string, checked ...*Node) *initPlan {
 	p := &initPlanner{st: st, errs: errs, entry: init, isStatic: isStatic,
 		scalars: make(map[[2]int]int), structs: make(map[int]int), picked: make(map[unionKey]int), checked: make(map[*Node]bool),
 		casts: make(map[*Node]*Node), pickedAt: make(map[unionKey]int)}
+	for _, n := range checked {
+		p.checked[n] = true
+	}
 	t := initTypeOf(typeOf(decl))
 	if t.kind == TypeIntArray && t.count <= 0 {
 		t.count = -1 // completed by the initializer
