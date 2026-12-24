@@ -723,7 +723,7 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 		return ATTR_MODE, a.num
 	case (a.kind == attrPacked || a.kind == attrAligned) && at.onEnum:
 		// gcc does nothing with an alignment here, and takes only the first of the two.
-		if !l.enumConflict(a.kind, &l.frame.enumFirst) && a.kind == attrPacked {
+		if !l.enumConflict(a.kind) && a.kind == attrPacked {
 			return ATTR_PACKED, 1 // the enumerated type's: see declAttrs.ofEnum
 		}
 	case a.kind == attrPacked:
@@ -747,17 +747,16 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 }
 
 // enumConflict reports whether an enum specifier has had the other of packed
-// and aligned before the one of kind k, which gcc then ignores. first is the
-// first of them.
-func (l *lexer) enumConflict(k attrKind, first *attrKind) bool {
-	if *first == 0 {
-		*first = k
-	}
-	if *first == k {
+// and aligned before the one of kind k, in either spelling, which gcc then
+// ignores.
+func (l *lexer) enumConflict(k attrKind) bool {
+	first := l.frame.enumFirst
+	if first == 0 || first == k {
+		l.frame.enumFirst = k
 		return false
 	}
 	names := map[attrKind]string{attrPacked: "packed", attrAligned: "aligned"}
-	l.warn("ignoring attribute '" + names[k] + "' because it conflicts with attribute '" + names[*first] + "'")
+	l.warn("ignoring attribute '" + names[k] + "' because it conflicts with attribute '" + names[first] + "'")
 	return true
 }
 
