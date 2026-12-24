@@ -507,14 +507,14 @@ func TestHasAttributeClaims(t *testing.T) {
 		}
 		src := attributeUses[name]
 		if src == "" {
-			src = "void f(void) __attribute__((" + name + "));"
+			src = "void f(void) __attribute__((" + withAttrArgs(name) + "));"
 		}
 		if err, warnings := compileWarnings(t, src+"\n"); err != "" || strings.Contains(warnings, "ignored") {
 			t.Errorf("%s\n\terror %q, warnings %q", src, err, warnings)
 		}
 	}
 	for name := range unsupportedAttrs {
-		src := "int v __attribute__((" + name + "));"
+		src := "int v __attribute__((" + withAttrArgs(name) + "));"
 		if err, _ := compileWarnings(t, src+"\n"); !strings.Contains(err, "is not supported") || hasAttribute("__has_attribute", "", name) != 0 {
 			t.Errorf("%s\n\terror %q, and __has_attribute is %d", src, err, hasAttribute("__has_attribute", "", name))
 		}
