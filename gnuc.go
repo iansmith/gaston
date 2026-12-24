@@ -302,9 +302,11 @@ func (l *lexer) afterLabel(items []*Node, form gnuSyntax) {
 	}
 }
 
-// endOfUnit is called at the end of the file. A file is empty to GCC if it has
-// no token at all: ";" alone is a fileSemicolon.
+// endOfUnit is called at the end of the file, where what depends on the whole
+// of it is known (inlinefn.go). A file is empty to GCC if it has no token at
+// all: ";" alone is a fileSemicolon.
 func (l *lexer) endOfUnit() {
+	l.inlineUnit()
 	if l.prevTok2 == 0 && !pragmaUnits[l.file] {
 		l.gnuC(srcPos{}, emptyUnit)
 	}

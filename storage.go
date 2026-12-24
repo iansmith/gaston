@@ -60,8 +60,10 @@ func (l *lexer) checkStorage(ds *DeclSpec, name string, isFunc, hasInit bool) {
 		l.Error(fmt.Sprintf("'%s' has both 'extern' and an initializer", name))
 	case word == "register" && ds.attrs.alignas > 0:
 		l.Error(fmt.Sprintf("alignment specified for 'register' object '%s'", name))
+	case ds.IsInline && ds.IsTypedef:
+		l.pedantic(fmt.Sprintf("typedef '%s' declared 'inline'", name))
 	case ds.IsInline && !isFunc:
-		l.pedantic(fmt.Sprintf("'%s' is declared 'inline' and is not a function", name))
+		l.pedantic(fmt.Sprintf("variable '%s' declared 'inline'", name))
 	}
 	// _Noreturn is for functions only (C11 6.7.4p2).
 	switch {

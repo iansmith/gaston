@@ -24,6 +24,7 @@ type lexer struct {
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
+	inline            inlineState       // the functions declared inline, see inlinefn.go
 	usedFuncNames     []string          // the funcNames it uses
 	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names

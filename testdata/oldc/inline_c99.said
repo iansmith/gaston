@@ -1,0 +1,6 @@
+42: parameter 'x' declared 'inline'
+44: cannot inline function 'main'
+19: 'twice' is static but used in inline function 'peek' which is not static
+19: 'hidden' is static but used in inline function 'peek' which is not static
+14: 'calls' is static but declared in inline function 'counter' which is not static
+8: inline function 'never' declared but never defined

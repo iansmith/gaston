@@ -691,7 +691,7 @@ return_stmt
    "expression" is the assignment-expression (no top-level comma);
    "comma_expr" is the full expression. */
 primary_expr
-	: ID                  { $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
+	: ID                  { yylex.(*lexer).inlineUse($1, $<pos>1); $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
 	| NUM                 { $$ = numNode($1, $<kind>1, $<flag>1); $$.Pos = $<pos>1 }
 	| FNUM                { $$ = fnumNode($<pos>1, $1, $<kind>1) }
 	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<ival>1, $<kind>1, $<flag>1) }

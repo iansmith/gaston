@@ -597,6 +597,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 
 	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil)
 	l.noreturnFunction(ds, d, ct)
+	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
 		l.declareName(d.Name, nameTypedef, false)
 		if d.label != nil {
@@ -731,6 +732,7 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	ct, _ := l.declared(ds, d, inVariable)
 	l.checkDefinitionStorage(ds)
 	l.noreturnFunction(ds, d, ct)
+	l.inlineDefinition(ds, d)
 	if !ct.IsFuncType || len(d.derivs) == 0 || ds.IsTypedef {
 		l.Error(fmt.Sprintf("'%s' is not declared as a function but has a body", d.Name))
 		ct = funcTypeCType(leafCType(TypeInt), nil)
@@ -778,6 +780,7 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 
 // endFunction adds the body.
 func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
+	l.inlineEnd()
 	h.node.IsExtern = false // a definition
 	for _, name := range l.usedFuncNames {
 		h.sizes = append(h.sizes, l.funcNameDecl(name))
@@ -817,6 +820,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	if ds.noreturn {
 		l.pedantic(fmt.Sprintf("parameter '%s' declared '_Noreturn'", d.Name))
 	}
+	l.inlineParam(ds, d)
 	ct, sizes := l.declared(ds, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"

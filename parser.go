@@ -2574,6 +2574,7 @@ yydefault:
 		yyDollar = yyS[yypt-1 : yypt+1]
 //line grammar.y:694
 		{
+			yylex.(*lexer).inlineUse(yyDollar[1].sval, yyDollar[1].pos)
 			yyVAL.node = yylex.(*lexer).nameNode(yyDollar[1].sval)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
