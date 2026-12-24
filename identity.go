@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+
+	"gaston/internal/muslsrc"
 )
 
 // identity.go: what gaston says it is. It is not GCC: it takes GCC's options
@@ -76,7 +78,11 @@ func (o *options) answer() {
 		// As GCC does, the bare name when there is no file to point at.
 		what, name, _ := strings.Cut(o.query, "=")
 		if what == "print-file-name" {
-			for _, dir := range o.libPaths {
+			dirs := o.libPaths
+			if dir, _ := findSysroot(o.sysroot); o.musl && dir != "" {
+				dirs = append(dirs, filepath.Join(dir, muslsrc.SysrootLib))
+			}
+			for _, dir := range dirs {
 				if path := filepath.Join(dir, name); fileExists(path) {
 					name = path
 					break

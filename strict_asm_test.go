@@ -111,7 +111,7 @@ func TestStrictAsmCommand(t *testing.T) {
 	for _, args := range [][]string{
 		{"-c", "-o", obj, src},
 		{"-o", filepath.Join(dir, "h"), src},
-		{"-musl", "-o", filepath.Join(dir, "h"), src},
+		{"-musl", "-nostartfiles", "-o", filepath.Join(dir, "h"), src},
 	} {
 		out, err := exec.Command(bin, args...).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "testdata/strict_asm/in_header.h:6: ") {

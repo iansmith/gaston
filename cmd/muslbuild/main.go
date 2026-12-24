@@ -45,6 +45,7 @@ type config struct {
 	out     string // output directory
 	// Symbols of the gcc-built library, and the intended differences.
 	reference, differences string
+	install                string // sysroot to write, "" for none
 	jobs                   int
 	timeout                time.Duration // per file
 }
@@ -82,6 +83,7 @@ func main() {
 	flag.StringVar(&cfg.out, "out", "build", "output `directory`")
 	flag.StringVar(&cfg.reference, "reference", "third-party/musl/reference", "`directory` of the reference symbol lists")
 	flag.StringVar(&cfg.differences, "differences", "third-party/musl/gaston/symbol-differences.txt", "`file` of intended symbol differences")
+	flag.StringVar(&cfg.install, "install", "", "also write a sysroot, which gaston -musl reads, to this `directory`")
 	flag.IntVar(&cfg.jobs, "j", runtime.NumCPU(), "parallel compiles")
 	flag.DurationVar(&cfg.timeout, "timeout", time.Minute, "time limit for one file")
 	flag.Parse()
@@ -92,6 +94,13 @@ func main() {
 		os.Exit(1)
 	}
 	sum.print(os.Stdout)
+	if cfg.install != "" {
+		if err := installSysroot(cfg, sum); err != nil {
+			fmt.Fprintf(os.Stderr, "muslbuild: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("sysroot: %s\n", cfg.install)
+	}
 	if sum.failed > 0 {
 		return // the missing files would be the differences
 	}
@@ -149,6 +158,26 @@ func buildAndPublish(cfg config) (*summary, error) {
 	sum.archive = filepath.Join(out, filepath.Base(sum.archive))
 	sum.report = filepath.Join(out, filepath.Base(sum.report))
 	return sum, nil
+}
+
+// installSysroot writes the sysroot of a complete build.
+func installSysroot(cfg config, sum *summary) error {
+	if sum.failed > 0 {
+		return fmt.Errorf("not installing: %d file(s) did not compile", sum.failed)
+	}
+	var crt []string
+	for _, name := range outputs(sum.sources) {
+		// The build has a crt object only for those of crt/ that are C.
+		if path := filepath.Join(cfg.out, name); strings.HasSuffix(name, ".o") {
+			if _, err := os.Stat(path); err == nil {
+				crt = append(crt, path)
+			}
+		}
+	}
+	// Under the lock of the outputs, so that no other run replaces them.
+	return rundir.Exclusive(cfg.out, func() error {
+		return muslsrc.Install(cfg.install, cfg.musl, cfg.overlay, sum.archive, crt)
+	})
 }
 
 // outputs names what a build writes into its directory: a file that this build
