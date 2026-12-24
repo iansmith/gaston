@@ -37,6 +37,7 @@ var intSemanticsTests = []string{
 	"asm_label_static",       // an asm label on a static local names its symbol; on a typedef it names nothing
 	"builtin_unused_name",    // "(void)__builtin_trap;": the name of a builtin without an address, where the value is not used
 	"packed_enum",            // "enum __attribute__((packed)) e { ... }": the smallest type that holds the constants
+	"object_size_null",       // __builtin_object_size(0, n): of a null pointer constant no object is known
 	"builtin_old_definition", // an old-style definition discards the built-in function, unless the name was declared before
 	"builtin_expect",
 	"builtin_expect_pointer",
