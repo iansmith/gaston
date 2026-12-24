@@ -27,6 +27,30 @@ func (l *lexer) endProto(named bool) {
 	}
 }
 
+// fileParams returns the parameter list or, of an old-style definition, the
+// declaration of parameters being read, nil if there is none or it is in the
+// body of a function.
+func (l *lexer) fileParams() *lexScope {
+	protos := l.scope.protos
+	if len(protos) == 0 || l.function != "" && l.old.cur == nil {
+		return nil
+	}
+	return protos[len(protos)-1]
+}
+
+// boundSizes returns the variables that the bounds of the parameter just read
+// compute the sizes of variable length arrays in, as in "a[sizeof(int[n])]":
+// see withSizes. A function definition declares them in front of its body.
+func (l *lexer) boundSizes() []*Node {
+	list := l.fileParams()
+	if list == nil {
+		return nil
+	}
+	sizes := list.sizes
+	list.sizes = nil
+	return sizes
+}
+
 // beginBody gives the body of a function the declarations of its parameter
 // list. attrAfter: an attribute stands between the declarator and the body,
 // where GNU C has none: there it would be read as the beginning of an

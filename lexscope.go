@@ -23,6 +23,7 @@ type lexScope struct {
 	names     map[string]named  // ordinary identifiers declared here: see names.go
 	types     map[string]*CType // the typedef names among them, in a block, with their types
 	undo      []func()          // restores what declarations in this scope replaced
+	sizes     []*Node           // of a parameter list: see boundSizes
 	newTags   []paramTag        // the types with and without tags declared here: see paramtag.go
 }
 

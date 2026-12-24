@@ -957,7 +957,8 @@ func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
 	l.inlineEnd()
 	h.node.IsExtern = false // a definition
 	for _, name := range l.usedFuncNames {
-		h.sizes = append(h.sizes, l.funcNameDecl(name))
+		// In front: the size of an old-style parameter may use it.
+		h.sizes = append([]*Node{l.funcNameDecl(name)}, h.sizes...)
 	}
 	body.Children = append(h.sizes, body.Children...)
 	h.node.Children = append(h.node.Children, body)
@@ -1004,7 +1005,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	if n.Pos.line == 0 {
 		n.Pos = l.srcPos // no name: where the parameter ends
 	}
-	n.Children = sizes // for beginFunction; unused in a prototype
+	n.Children = append(l.boundSizes(), sizes...) // for beginFunction; unused in a prototype
 	if d.Name != "" {
 		// In scope in the rest of the parameter list (see prototype.go).
 		var ignored []string
@@ -1351,11 +1352,11 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 
 // withSizes makes e, an expression that uses tn, compute the sizes of the
 // variable length arrays in tn first. Their variables are declared in front of
-// the statement, but are set each time e is evaluated.
+// the statement, but are set each time e is evaluated. In a parameter list,
+// where e is part of a bound, the parameter has the declarations.
 func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
-	if len(tn.sizes) > 0 && l.atFileScope() {
-		// In a parameter list, which has no statement: only typeof puts the
-		// sizes somewhere else.
+	list := l.fileParams()
+	if len(tn.sizes) > 0 && list == nil && l.atFileScope() {
 		l.Error("not an integer constant expression: " + notConstant)
 		return e
 	}
@@ -1363,7 +1364,11 @@ func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
 		size := tn.sizes[i]
 		set := &Node{Kind: KindAssign, Children: []*Node{{Kind: KindVar, Name: size.Name}, size.Children[0]}}
 		size.Children = nil
-		l.addPending(size)
+		if list != nil {
+			list.sizes = append(list.sizes, l.noteDecls([]*Node{size})...)
+		} else {
+			l.addPending(size)
+		}
 		e = &Node{Kind: KindCommaExpr, Children: []*Node{set, e}}
 	}
 	return e
