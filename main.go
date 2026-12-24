@@ -73,7 +73,8 @@ flags:
   -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)
   -musl             compile and link for musl, from the sysroot beside gaston
   --sysroot <dir>   the sysroot of -musl (or $GASTON_SYSROOT), as written by
-                    'go run ./cmd/muslbuild -install <dir>'
+                    'go run ./cmd/muslbuild -install <dir>'; without -musl, the
+                    directory of libc/ and libgastonc.a (or $GASTON_RUNTIME)
 `)
 }
 
@@ -168,7 +169,10 @@ func main() {
 	}
 
 	var musl muslAdditions
-	if opts.musl {
+	var runtimeLib, linkHint string
+	if !opts.musl {
+		runtimeLib, linkHint = opts.useRuntime()
+	} else {
 		var err error
 		if musl, err = opts.useSysroot(); err != nil {
 			fmt.Fprintf(os.Stderr, "gaston: error: %v\n", err)
@@ -572,6 +576,9 @@ func main() {
 	if musl.libc != "" {
 		archivePaths = append(archivePaths, musl.libc)
 	}
+	if runtimeLib != "" {
+		archivePaths = append(archivePaths, runtimeLib)
+	}
 
 	outFile := opts.output
 	if outFile == "" {
@@ -580,6 +587,9 @@ func main() {
 
 	if err := linkWithOptions(outFile, objs, archivePaths, linking); err != nil {
 		fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+		if linkHint != "" && strings.Contains(err.Error(), "undefined symbol") {
+			fmt.Fprintf(os.Stderr, "gaston: %s\n", linkHint)
+		}
 		os.Exit(1)
 	}
 	wrote("wrote", outFile)

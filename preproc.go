@@ -1638,8 +1638,11 @@ type preprocessor struct {
 }
 
 // defaultLibcDir is the gaston standard library header directory, always
-// searched last (after any caller-supplied paths) before the virtual fallback.
-const defaultLibcDir = "libc"
+// searched last (after any caller-supplied paths) before the virtual fallback,
+// "" for none. The command finds it from its executable (runtime.go); "libc"
+// is what it is for code that runs at the root of the repository, as the tests
+// of the compiler do.
+var defaultLibcDir = "libc"
 
 // maxIncludeDepth is the deepest nesting of #include, the same as GCC's.
 const maxIncludeDepth = 200
@@ -1648,7 +1651,7 @@ const maxIncludeDepth = 200
 // and extra command-line -D defines (each element is "NAME" or "NAME=value").
 // The gaston libc directory ("libc") is always appended as the final search
 // directory so that #include <stdarg.h>, <stddef.h>, etc. resolve to the
-// real header files when running from the cmd/gaston working directory.
+// real header files (runtime.go).
 func newPreprocessor(includePaths []string, extraDefines []string) *preprocessor {
 	return newPreprocessorStdInc(includePaths, extraDefines, false)
 }
@@ -1668,7 +1671,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 			break
 		}
 	}
-	if !hasLibc && !noStdInc {
+	if !hasLibc && !noStdInc && defaultLibcDir != "" {
 		paths = append(paths, defaultLibcDir)
 	}
 	pp := &preprocessor{
@@ -3265,6 +3268,10 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 			p.errorAt(line, "#%s <%s>: gaston does not have this compiler header: %s", dir, name, what)
 			return
 		}
+		if runtimeHint != "" {
+			p.errorAt(line, "#%s %q: file not found (%s)", dir, name, runtimeHint)
+			return
+		}
 		p.errorAt(line, "#%s %q: file not found", dir, name)
 		return
 	}
@@ -3845,6 +3852,22 @@ func (e *ifEval) char(text string) ifValue {
 	return ifValue{bits: uint64(int64(int32(v)))}
 }
 
+// guardHeader keeps a second inclusion of a built-in header from declaring its
+// contents again. <assert.h> is made to be included again: it defines assert
+// anew each time, as NDEBUG then says. <stddef.h> gives wint_t to whoever asks,
+// also after the first time.
+func guardHeader(name, content string) string {
+	if name == "assert.h" || content == "" {
+		return content
+	}
+	again := ""
+	if i := strings.Index(content, "#ifdef __need_wint_t"); i >= 0 {
+		content, again = content[:i], content[i:]
+	}
+	guard := "_GASTON_BUILTIN_" + strings.ToUpper(strings.NewReplacer("/", "_", ".", "_").Replace(name))
+	return "#ifndef " + guard + "\n#define " + guard + "\n" + content + "\n#endif\n" + again
+}
+
 // builtinHeader returns the virtual content of a standard header, unless
 // -nostdinc removed the built-in headers.
 func (p *preprocessor) builtinHeader(filename string) (string, bool) {
@@ -3852,7 +3875,7 @@ func (p *preprocessor) builtinHeader(filename string) (string, bool) {
 		return "", false
 	}
 	content, ok := builtinHeaders[filename]
-	return longDoubleMacros(content), ok
+	return guardHeader(filename, longDoubleMacros(content)), ok
 }
 
 // longDoubleMacros adapts the macros that describe long double in a built-in

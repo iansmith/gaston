@@ -230,9 +230,6 @@ next:
 	if !o.preprocStdout && slices.Contains(o.inputs, "-") && !o.asC["-"] {
 		return nil, errors.New("-E or -x required when input is from standard input")
 	}
-	if o.sysroot != "" && !o.musl {
-		return nil, errors.New("--sysroot names the library of -musl, which is not given")
-	}
 	if err := o.linkerOptions(o.linkerArgs); err != nil {
 		return nil, err
 	}

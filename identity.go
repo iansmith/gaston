@@ -81,6 +81,8 @@ func (o *options) answer() {
 			dirs := o.libPaths
 			if dir, _ := findSysroot(o.sysroot); o.musl && dir != "" {
 				dirs = append(dirs, filepath.Join(dir, muslsrc.SysrootLib))
+			} else if r := findRuntime(o.sysroot); !o.musl && r.archive != "" {
+				dirs = append(dirs, filepath.Dir(r.archive))
 			}
 			for _, dir := range dirs {
 				if path := filepath.Join(dir, name); fileExists(path) {
