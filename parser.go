@@ -1206,7 +1206,7 @@ yydefault:
 //line grammar.y:107
 		{
 			l := yylex.(*lexer)
-			l.endOfUnit()
+			l.endOfUnit(yyDollar[1].nodes)
 			l.result = l.finishProgram(append(yyDollar[1].nodes, l.endOfFile()...))
 		}
 	case 2:
@@ -1531,6 +1531,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:250
 		{
+			yylex.(*lexer).notEvaluated(yyDollar[1].ival)
 			yyVAL.spec = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: yyDollar[3].node})
 		}
 	case 55:
@@ -2787,6 +2788,7 @@ yydefault:
 		yyDollar = yyS[yypt-2 : yypt+1]
 //line grammar.y:749
 		{
+			yylex.(*lexer).notEvaluated(yyDollar[1].ival)
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindSizeof, Children: []*Node{yyDollar[2].node}}
 		}
 	case 257:
@@ -2800,13 +2802,14 @@ yydefault:
 		yyDollar = yyS[yypt-2 : yypt+1]
 //line grammar.y:752
 		{
-			yylex.(*lexer).alignofOperand(yyDollar[1].pos, yyDollar[1].sval)
+			yylex.(*lexer).alignofOperand(yyDollar[1].pos, yyDollar[1].sval, yyDollar[1].ival)
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindAlignof, Children: []*Node{yyDollar[2].node}}
 		}
 	case 259:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:754
 		{
+			yylex.(*lexer).notEvaluated(yyDollar[1].ival)
 			yyVAL.node = yylex.(*lexer).sizeNode(yyDollar[3].tname, KindAlignof)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}

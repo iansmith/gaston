@@ -228,8 +228,10 @@ func (s cStandard) year() string {
 }
 
 // alignofOperand is called with the alignment operator at pos whose operand is
-// an expression; iso is what gnuWord noted of its spelling.
-func (l *lexer) alignofOperand(pos srcPos, iso string) {
+// an expression; iso is what gnuWord noted of its spelling and mark what
+// operandMark noted.
+func (l *lexer) alignofOperand(pos srcPos, iso string, mark int) {
+	l.notEvaluated(mark)
 	if iso != "" {
 		l.gnuC(pos, alignofExpr, iso)
 	}
@@ -314,8 +316,8 @@ func (l *lexer) afterLabel(items []*Node, form gnuSyntax) {
 // endOfUnit is called at the end of the file, where what depends on the whole
 // of it is known (inlinefn.go). A file is empty to GCC if it has no token at
 // all: ";" alone is a fileSemicolon.
-func (l *lexer) endOfUnit() {
-	l.inlineUnit()
+func (l *lexer) endOfUnit(decls []*Node) {
+	l.inlineUnit(decls)
 	if l.prevTok2 == 0 && !pragmaUnits[l.file] {
 		l.gnuC(srcPos{}, emptyUnit)
 	}

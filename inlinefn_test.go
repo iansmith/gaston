@@ -128,36 +128,43 @@ func inlineSaid(t *testing.T, dir, cc, file string, opts ...string) (int, []stri
 // TestInlineC99: what C99 asks of inline functions is reported as gcc 13
 // reports it, by default, and is an error with -pedantic-errors.
 func TestInlineC99(t *testing.T) {
+	for _, tt := range inlineCases {
+		saidInModes(t, tt.opts, tt.src, tt.want)
+	}
+}
+
+// saidInModes checks that of src, compiled with opts, gaston and gcc say want,
+// which they report as GCC's pedwarns without a -W name are reported: a
+// warning, an error with -pedantic-errors or -Werror, nothing with -w.
+func saidInModes(t *testing.T, opts, src string, want []string) {
+	t.Helper()
 	compilers := []string{driverBin(t)}
 	if checkGcc() {
 		compilers = append(compilers, "gcc")
 	}
-	for _, tt := range inlineCases {
-		dir := tree(t, map[string]string{"t.c": tt.src + "\n"})
-		want := slices.Clone(tt.want)
-		slices.Sort(want)
-		for _, cc := range compilers {
-			name := fmt.Sprintf("%s %s: %s", filepath.Base(cc), tt.opts, tt.src)
-			for _, mode := range []struct {
-				opt    string
-				silent bool
-				fails  bool
-			}{
-				{"", false, false},
-				{"-pedantic-errors", false, len(want) > 0},
-				{"-Werror", false, len(want) > 0},
-				{"-Werror=pedantic", false, false},
-				{"-w", true, false},
-			} {
-				opts := append(strings.Fields(tt.opts), strings.Fields(mode.opt)...)
-				status, got := inlineSaid(t, dir, cc, "t.c", opts...)
-				expect := want
-				if mode.silent {
-					expect = nil
-				}
-				if !slices.Equal(got, expect) || (status != 0) != mode.fails {
-					t.Errorf("%s [%s]: status %d, said\n\t%s\nwant\n\t%s", name, mode.opt, status, strings.Join(got, "\n\t"), strings.Join(expect, "\n\t"))
-				}
+	dir := tree(t, map[string]string{"t.c": src + "\n"})
+	want = slices.Clone(want)
+	slices.Sort(want)
+	for _, cc := range compilers {
+		name := fmt.Sprintf("%s %s: %s", filepath.Base(cc), opts, src)
+		for _, mode := range []struct {
+			opt    string
+			silent bool
+			fails  bool
+		}{
+			{"", false, false},
+			{"-pedantic-errors", false, len(want) > 0},
+			{"-Werror", false, len(want) > 0},
+			{"-Werror=pedantic", false, false},
+			{"-w", true, false},
+		} {
+			status, got := inlineSaid(t, dir, cc, "t.c", append(strings.Fields(opts), strings.Fields(mode.opt)...)...)
+			expect := want
+			if mode.silent {
+				expect = nil
+			}
+			if !slices.Equal(got, expect) || (status != 0) != mode.fails {
+				t.Errorf("%s [%s]: status %d, said\n\t%s\nwant\n\t%s", name, mode.opt, status, strings.Join(got, "\n\t"), strings.Join(expect, "\n\t"))
 			}
 		}
 	}
