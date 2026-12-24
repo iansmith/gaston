@@ -407,6 +407,8 @@ func TestImplicitInt(t *testing.T) {
 		{"const y = 1;", "ww.E.", "type defaults to 'int' in declaration of 'y'"},
 		{"extern x; volatile y; const *p; const a[2] = {1, 2};", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
 		{"static *x;", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
+		{"static x$ = 1;", "ww.EE", "type defaults to 'int' in declaration of 'x$'"},
+		{"int g(const $x) { return $x; }", "ww.EE", "type defaults to 'int' in declaration of '$x'"},
 		{"static * __attribute__((unused)) x;", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
 		{"static (*const (x)), y;", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
 		{"static x, *y, z[2];", "ww.E.", "type defaults to 'int' in declaration of 'x'"},
@@ -448,6 +450,7 @@ func TestImplicitInt(t *testing.T) {
 		{"static f() { return 1; } f();", "wwwEE", "type defaults to 'int' in declaration of 'f'"},
 		// a name where a type must stand is not a declarator without specifiers
 		{"size_t x;", "EEEEE", "unknown type name 'size_t'"},
+		{"x$ y;", "EEEEE", "unknown type name 'x$'"},
 		{"foo_t *g(void);", "EEEEE", "unknown type name 'foo_t'"},
 		{"int f(void) { return 0; } x y;", "EEEEE", "unknown type name 'x'"},
 		{"f() { return 1; } static f();", "EEEEE", "static declaration of 'f' follows non-static declaration"},

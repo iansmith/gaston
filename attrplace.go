@@ -436,9 +436,7 @@ func (l *lexer) word() string {
 	if l.pos < len(l.src) && isDigit(l.src[l.pos]) {
 		return ""
 	}
-	for l.pos < len(l.src) && (isLetter(l.src[l.pos]) || isDigit(l.src[l.pos])) {
-		l.pos++
-	}
+	l.pos += identLen(l.src, l.pos)
 	return l.src[start:l.pos]
 }
 

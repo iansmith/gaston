@@ -974,6 +974,8 @@ static int w_static __attribute__((copy(v_weak), used)) = 3;
 		{"int v __attribute__((aligned(64))); void f(void) { int a __attribute__((copy(v))); _Static_assert(_Alignof(a) == 64, \"\"); }", ""},
 		{"extern int v __attribute__((aligned(64))); int v; int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
 		{"int v __attribute__((aligned(64))), w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v$ __attribute__((aligned(64))), w __attribute__((copy(v$))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v\\u00e9 __attribute__((aligned(64))), w __attribute__((copy(vé))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
 		// What is no attribute of the declaration is not copied.
 		{"typedef int T __attribute__((aligned(64))); T a; int b __attribute__((copy(a))); _Static_assert(_Alignof(b) == 4, \"\");", ""},
 		{"_Alignas(64) int v; int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 4, \"\");", ""},
@@ -1017,6 +1019,7 @@ static int w_static __attribute__((copy(v_weak), used)) = 3;
 	// or "accepted" with the reason in the comment.
 	refused := []struct{ src, want, inGcc string }{
 		{"void g(void) __attribute__((copy(f)));", "'f' undeclared here (not in a function)", ""},
+		{"void f(void); void g(void) __attribute__((copy(f$)));", "'f$' undeclared here (not in a function)", ""},
 		{"void h(void) { void g(void) __attribute__((copy(zz))); }", "'zz' undeclared (first use in this function)", ""},
 		{"int v __attribute__((copy(v)));", "'v' undeclared here (not in a function)", ""},
 		{"int w __attribute__((copy(printf)));", "'printf' undeclared here (not in a function)", ""},
