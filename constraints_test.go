@@ -898,3 +898,44 @@ func TestVoidInitializer(t *testing.T) {
 		{ifPedantic, decls + "int xa[1] = {1, (void)0}; (void)xa;", false},
 	})
 }
+
+// TestInitDataLimit: an initializer cannot make its object larger than any
+// object is, and an object with static storage takes at most 4 GiB of
+// initialized data: gaston says so where it used to fail on the allocation of
+// the bytes ("makeslice: len out of range", an index out of range, or all the
+// memory of the machine). gcc 13 has the type's limit only where the bound is
+// written; of an object that its initializer makes larger it warns at most
+// (-Wlarger-than=) and then writes the bytes, so there is no gcc column here.
+func TestInitDataLimit(t *testing.T) {
+	const large, data = "larger than any object", "bytes of initialized data"
+	for _, c := range []struct{ src, want string }{
+		{"static int a[] = { [0x1ffffffffffffffe] = 1 };", data},
+		{"static int a[] = { [0x1fffffffffffffff] = 1 };", large},
+		{"static char a[] = { [0x7ffffffffffffffe] = 1 };", data},
+		{"static char a[] = { [0x7fffffffffffffff] = 1 };", large},
+		{"int a[] = { [0x4000000000000000] = 1, 2 };", large},
+		{"int a[] = { [0x1ffffffffffffffe] = 1, 2 };", large},
+		{"int a[] = { [0x100000000] = 1 };", data},
+		{"int a[] = { [0x7fffffff ... 0x100000000] = 1 };", data},
+		{"char a[0x100000001] = { 1 };", data},
+		{"char a[0x7fffffffffffffff] = \"x\";", data},
+		{"char a[][0x80000000] = { \"a\", \"b\", \"c\" };", data},
+		{"struct s { char a[0x100000000]; int b; } x = { .b = 1 };", data},
+		{"struct s { int n; char t[]; } x = { 1, { [0x100000000] = 1 } };", data},
+		{"struct s { int n; char t[]; } x = { 1, { [0x7ffffffffffffffa] = 1 } };", data},
+		{"struct s { int n; char t[]; } x = { 1, { [0x7ffffffffffffffb] = 1 } };", large},
+		{"struct s { int n; char t[]; } x = { 1, { [0x7ffffffffffffffa] = 1, 2 } };", large},
+		{"void f(void) { static int a[] = { [0x100000000] = 1 }; }", data},
+		{"void f(void) { char a[] = { [0x7fffffffffffffff] = 1 }; }", large},
+		{"int *p = (int[]){ [0x100000000] = 1 };", data},
+		// Nothing is written for these.
+		{"unsigned long n = sizeof (char[]){ [0x7ffffffffffffffe] = 1 };", ""},
+		{"char a[0x7fffffffffffffff]; extern int b[0x1fffffffffffffff];", ""},
+		{"int a[] = { [0x10000] = 1 }; char b[0x100000] = \"x\"; struct s { int n; char t[]; } x = { 1, { [0x1000] = 1 } };", ""},
+	} {
+		msg := compileErrorAll(t, c.src)
+		if c.want == "" && msg != "" || c.want != "" && !strings.Contains(msg, c.want) {
+			t.Errorf("%s\n\t%q, want %q", c.src, msg, c.want)
+		}
+	}
+}
