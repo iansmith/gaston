@@ -110,6 +110,9 @@ fetch miniz-3.0.2 miniz-3.0.2.tar.gz \
 fetch jpeg-9f jpegsrc.v9f.tar.gz \
 	04705c110cb2469caa79fb71fba3d7bf834914706e9641a4589485c1f832565b \
 	https://www.ijg.org/files/jpegsrc.v9f.tar.gz
+fetch stb-21866938dc8288aec83f31bb02e655a0d3847cd7 stb-21866938.tar.gz \
+	53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c \
+	https://github.com/nothings/stb/archive/21866938dc8288aec83f31bb02e655a0d3847cd7.tar.gz
 fetch onig-6.9.9 onig-6.9.9.tar.gz \
 	60162bd3b9fc6f4886d4c7a07925ffd374167732f55dce8c491bfd9cd818a6cf \
 	https://github.com/kkos/oniguruma/releases/download/v6.9.9/onig-6.9.9.tar.gz

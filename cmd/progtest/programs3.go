@@ -316,5 +316,6 @@ func programs3() []program {
 		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase(),
 		ltm("ltm"), ltm("ltm-32bit", "-DMP_32BIT"), oksh(), pdpmake(), byacc(), tccSelf(), tccTests2(),
 		dash(), dashTools(), bmake(), jq(), ltc(), mbedtls("mbedtls", false),
-		mbedtls("mbedtls-no-asm", true)}
+		mbedtls("mbedtls-no-asm", true),
+		stb(), stb().with("stb-no-simd", "-DSTBI_NO_SIMD")}
 }
