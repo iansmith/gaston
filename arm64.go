@@ -96,7 +96,7 @@ func checkPlan9(irp *IRProgram) error {
 		use := func(t TypeKind, tag string) error {
 			at := abiTypeOf(t, tag, irp.StructDefs)
 			if t == TypeStruct && at.fp {
-				return fmt.Errorf("-asm: %s: struct %s passed in FP registers is not supported", fn.Name, tag)
+				return fmt.Errorf("-asm: %s: struct %s passed in FP registers is not supported", fn.Name, writtenTag(tag))
 			}
 			if alloc.next(at).onStack {
 				return fmt.Errorf("-asm: %s: arguments on the stack are not supported", fn.Name)
@@ -109,7 +109,7 @@ func checkPlan9(irp *IRProgram) error {
 			}
 		}
 		if fn.ReturnType == TypeStruct && abiTypeOf(TypeStruct, fn.ReturnStructTag, irp.StructDefs).fp {
-			return fmt.Errorf("-asm: %s: struct %s returned in FP registers is not supported", fn.Name, fn.ReturnStructTag)
+			return fmt.Errorf("-asm: %s: struct %s returned in FP registers is not supported", fn.Name, writtenTag(fn.ReturnStructTag))
 		}
 		alloc = argAllocator{}
 		for _, q := range fn.Quads {
@@ -130,6 +130,8 @@ func checkPlan9(irp *IRProgram) error {
 				return fmt.Errorf("-asm: %s: __builtin_fma is not supported", fn.Name)
 			case IRAtomicLoad, IRAtomicStore, IRAtomicRMW, IRAtomicCAS, IRBarrier:
 				return fmt.Errorf("-asm: %s: the atomic builtins are not supported", fn.Name)
+			case IRSaveRegs, IRRestoreRegs, IRLongjmp:
+				return fmt.Errorf("-asm: %s: __builtin_setjmp and __builtin_longjmp are not supported", fn.Name)
 			}
 		}
 	}

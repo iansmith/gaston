@@ -10,18 +10,22 @@
 15: ISO C forbids empty initializer braces before C2X
 16: ISO C does not support '__int128' types
 17: ISO C does not allow extra ';' outside of a function
-20: ISO C does not support '__FUNCTION__' predefined identifier
-21: ISO C does not support '__PRETTY_FUNCTION__' predefined identifier
-25: taking the address of a label is non-standard
-25: taking the address of a label is non-standard
-26: ISO C forbids 'goto *expr;'
-37: a label can only be part of a statement and a declaration is not a statement
-40: label at end of compound statement
-45: label at end of compound statement
-56: ISO C forbids zero-size array
-69: ISO C forbids omitting the middle term of a '?:' expression
-69: ISO C forbids omitting the middle term of a '?:' expression
-70: ISO C forbids braced-groups within expressions
-72: non-ISO-standard escape sequence, '\e'
-72: non-ISO-standard escape sequence, '\E'
-72: unknown escape sequence: '\('
+20: invalid use of structure with flexible array member
+21: invalid use of structure with flexible array member
+22: ISO C11 does not support omitting the string in '_Static_assert'
+24: ISO C does not support '__FUNCTION__' predefined identifier
+25: ISO C does not support '__PRETTY_FUNCTION__' predefined identifier
+29: taking the address of a label is non-standard
+29: taking the address of a label is non-standard
+30: ISO C forbids 'goto *expr;'
+41: a label can only be part of a statement and a declaration is not a statement
+44: label at end of compound statement
+49: label at end of compound statement
+60: ISO C forbids zero-size array
+73: ISO C forbids omitting the middle term of a '?:' expression
+73: ISO C forbids omitting the middle term of a '?:' expression
+74: ISO C forbids braced-groups within expressions
+76: non-ISO-standard escape sequence, '\e'
+76: non-ISO-standard escape sequence, '\E'
+76: unknown escape sequence: '\('
+77: ISO C does not allow '_Alignof (expression)'

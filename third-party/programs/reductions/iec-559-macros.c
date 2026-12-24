@@ -1,3 +1,4 @@
+// gaston: prints "2 no 0"; gcc: "2 1 0"
 /* gcc prints "2 1 0" ("2 no 0" through the musl-gcc wrapper, which does not
    find the header); gaston prints "no no no". gcc predefines __GCC_IEC_559
    (2: IEEE 754 arithmetic with exceptions and rounding modes) and

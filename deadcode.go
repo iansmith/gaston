@@ -268,9 +268,9 @@ func (st *symTable) decideSwitch(sw *Node) {
 		switch {
 		case c.Val == -1:
 			deflt = c
-		case c.Children[0].Kind != KindNum:
+		case c.Children[0].Kind != KindNum || c.Val == caseRange && c.Children[1].Kind != KindNum:
 			return // a case that checkCases refused
-		case c.Children[0].Val == want:
+		case caseSelects(c, want, isUnsignedType(ctlType.kind)):
 			selected = c
 		}
 	}
@@ -341,63 +341,73 @@ func isStatement(n *Node) bool {
 	return false
 }
 
-// completes reports whether control can reach the end of the statement n when
-// it reaches n's start or a label in it. Where that takes more than the shape
-// of the statement, the answer is yes.
-func completes(n *Node) bool {
+// ends reports whether control can reach the end of the statement n when it
+// reaches n's start, if start says that something does, or a label in n.
+// Where that takes more than the shape of the statement, the answer is yes.
+func ends(n *Node, start bool) bool {
 	if n == nil {
-		return true
+		return start
+	}
+	if !start && !hasLabel(n, false) {
+		return false
 	}
 	switch n.Kind {
 	case KindReturn, KindGoto, KindIndirectGoto, KindBreak, KindContinue:
 		return false
 	case KindExprStmt:
-		return len(n.Children) == 0 || !neverReturns(n.Children[0])
+		return len(n.Children) == 0 || !start || !neverReturns(n.Children[0])
 	case KindLabel, KindCase:
-		return completes(n.Children[len(n.Children)-1])
+		return ends(n.Children[len(n.Children)-1], true)
 	case KindCompound:
-		reached := true
+		reached := start
 		for _, c := range n.Children {
 			if reached || hasLabel(c, false) {
-				reached = completes(c)
+				reached = ends(c, reached)
 			}
 		}
 		return reached
 	case KindSelection:
-		// A label in an arm may be the way in, whatever the condition is.
+		// Children: [cond, then] or [cond, then, else]. The condition says
+		// which arm is reached at its start.
 		then, els := n.Children[1], (*Node)(nil)
 		if len(n.Children) > 2 {
 			els = n.Children[2]
 		}
-		switch cond := n.Children[0].Cond.value(); {
-		case hasLabel(n, false):
-			return true
-		case cond == condTrue:
-			return completes(then)
-		case cond == condFalse:
-			return completes(els)
-		}
-		return completes(then) || completes(els)
+		cond := n.Children[0].Cond.value()
+		return ends(then, start && cond != condFalse) || ends(els, start && cond != condTrue)
 	case KindIteration:
-		// Children: [cond, body]. A loop without an end is left by break only.
-		return n.Children[0].Cond.value() != condTrue || hasJump(n.Children[1], KindBreak)
+		// Children: [cond, body]
+		return loopEnds(n.Children[0], n.Children[1], start)
 	case KindFor:
 		// Children: [init, cond, post, body]
-		cond := n.Children[1]
-		return cond != nil && cond.Cond.value() != condTrue || hasJump(n.Children[3], KindBreak)
+		return loopEnds(n.Children[1], n.Children[3], start)
 	case KindDoWhile:
-		// Children: [body, cond]
+		// Children: [body, cond]. The loop is left by break, or after the
+		// condition, which the end of the body and continue lead to.
 		body, cond := n.Children[0], n.Children[1]
 		if hasJump(body, KindBreak) {
 			return true
 		}
-		if cond.Cond.value() == condTrue {
-			return false
-		}
-		// The condition is reached from the end of the body or by continue.
-		return completes(body) || hasJump(body, KindContinue) || hasLabel(body, false)
+		return cond.Cond.value() != condTrue && (ends(body, start) || hasJump(body, KindContinue))
 	}
 	return true
+}
+
+// loopEnds is ends for a while or for statement with the condition cond, nil
+// for none. A loop without an end is left by break only, and so is one whose
+// condition nothing reaches: it is entered at a label in the body, which does
+// not lead back.
+func loopEnds(cond, body *Node, start bool) bool {
+	if hasJump(body, KindBreak) {
+		return true
+	}
+	return cond != nil && cond.Cond.value() != condTrue && (start || loopsBack(body))
+}
+
+// loopsBack reports whether the body of a loop that is entered at a label in
+// it leads to the test of the condition: by its end or by continue.
+func loopsBack(body *Node) bool {
+	return ends(body, false) || hasJump(body, KindContinue)
 }
 
 // neverReturns reports whether the expression ends in a call of a function
@@ -414,7 +424,7 @@ func neverReturns(n *Node) bool {
 		return false
 	}
 	switch strings.TrimPrefix(n.Name, builtinPrefix) {
-	case "unreachable", "trap":
+	case "unreachable", "trap", "longjmp":
 		return strings.HasPrefix(n.Name, builtinPrefix)
 	case "abort", "exit", "_Exit", "_exit":
 		return true
@@ -454,22 +464,72 @@ func hasJump(n *Node, kind NodeKind) bool {
 	return false
 }
 
-// switchEntry is what genSwitch tells genCompound about the block that is the
-// body of a switch: nothing reaches its first statement, and if the dispatch
-// is known the labels of the other cases lead nowhere.
-type switchEntry struct {
-	body     *Node
-	known    bool
-	selected *Node // with known: the label the switch goes to, or nil
+// deadEntry describes a statement whose start nothing reaches, so that only a
+// label in it leads into it, and what precedes the first one is not compiled:
+// the body of a switch, the arm of an if that the condition excludes, the body
+// of a loop whose condition is false, and a statement after a return or
+// another jump.
+type deadEntry struct {
+	stmt *Node
+	// The case labels of the enclosing switch lead nowhere, because its
+	// dispatch is known or is itself not reached; but for selected, the
+	// label that a known dispatch goes to, if any.
+	noCases  bool
+	selected *Node
 }
 
-// enters reports whether a jump can lead into the block item n of the block
-// that entry describes, or of any other block if entry.body is nil.
-func (entry switchEntry) enters(n *Node) bool {
-	if entry.known {
-		return hasLabel(n, true) || leadsTo(n, entry.selected)
+// enters reports whether a jump can lead into the statement or declaration n
+// inside the statement that entry describes.
+func (entry deadEntry) enters(n *Node) bool {
+	return hasLabel(n, entry.noCases) || entry.selects(n)
+}
+
+// selects reports whether the known dispatch of the switch goes to the start
+// of the statement n.
+func (entry deadEntry) selects(n *Node) bool {
+	return entry.selected != nil && leadsTo(n, entry.selected)
+}
+
+// takeDead reports whether nothing reaches the start of the statement n that
+// is about to be compiled, and how it is entered then.
+func (g *irGen) takeDead(n *Node) (deadEntry, bool) {
+	entry := g.dead
+	if n == nil || entry.stmt != n {
+		return deadEntry{}, false
 	}
-	return hasLabel(n, false)
+	g.dead = deadEntry{}
+	return entry, true
+}
+
+// genDead compiles the statement n, whose start nothing reaches, for what the
+// labels in it lead to; without one nothing of it is compiled. noCases says
+// that the case labels of the enclosing switch are no way in.
+func (g *irGen) genDead(n *Node, noCases bool) {
+	entry := deadEntry{stmt: n, noCases: noCases}
+	if n == nil || !entry.enters(n) {
+		return
+	}
+	g.dead = entry
+	g.genStmt(n)
+	g.dead = deadEntry{}
+}
+
+// genLoopBody compiles the test of the condition of a while or for statement,
+// which leaves the loop for end, and the body. Where the condition is known
+// to be false and the loop is compiled for a label in the body, there is no
+// test, and the body is compiled from the label on.
+func (g *irGen) genLoopBody(cond, body *Node, end string) {
+	switch {
+	case cond == nil:
+		g.genStmt(body)
+	case cond.Cond.value() == condFalse:
+		g.genDecided(cond)
+		g.emitJump(end)
+		g.genDead(body, false)
+	default:
+		g.emit(Quad{Op: IRJumpF, Src1: g.genCond(cond), Extra: end})
+		g.genStmt(body)
+	}
 }
 
 // knownDispatch returns the label that the switch n goes to, if that is known

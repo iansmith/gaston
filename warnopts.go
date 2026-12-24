@@ -32,6 +32,7 @@ var warningClasses = []struct{ text, class string }{
 	{"#pragma GCC visibility", "pragmas"},
 	{"alignment must be a small power of two", "pragmas"},
 	{"attribute directive ignored", "attributes"},
+	{"attribute does not apply to types", "attributes"},
 	{"ISO C forbids subscripting 'register' array", "pedantic"},
 	{"implicit declaration of function", "implicit-function-declaration"},
 	{"incompatible implicit declaration of built-in function", "builtin-declaration-mismatch"},
@@ -67,6 +68,9 @@ var warningClasses = []struct{ text, class string }{
 	{"initialization of a flexible array member", "pedantic"},
 	{"ordered comparison of pointer with integer zero", "extra"},
 	{"' attribute ignored", "attributes"},
+	{"case label value is less than minimum value for type", "switch-outside-range"},
+	{"case label value exceeds maximum value for type", "switch-outside-range"},
+	{"in case label range", "switch-outside-range"},
 }
 
 func warningClass(msg string) string {

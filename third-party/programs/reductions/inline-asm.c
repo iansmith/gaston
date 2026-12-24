@@ -1,3 +1,4 @@
+// gaston: compile-error "inline asm is not supported"; gcc: "300000007"
 /* gcc prints 300000007; gaston: inline asm is not supported. */
 #include <stdio.h>
 int main(void) {

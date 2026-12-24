@@ -84,7 +84,7 @@ since PR #100, and it passes.
 ## Their own build systems
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
-diffutils, gzip, xz, tar, ncurses, expat, SQLite and curl with their own `configure` and `make` and `CC="gaston -musl"`,
+diffutils, gzip, xz, tar, ncurses, expat, SQLite, curl and coreutils with their own `configure` and `make` and `CC="gaston -musl"`,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
 one for each test that automake's or GNU make's test driver or an Autotest
 suite reports. It exits 1 on
@@ -120,23 +120,28 @@ libtool takes `-static` off the command line, so for the packages that use it
 
 ### Where configure answers differently from musl-gcc
 
-`HAVE_C_STATIC_ASSERT` was one until the keywords of each standard became gcc's
-(`reductions/static-assert-keyword.c`).
+A build whose tests pass may still not be the reference's build. So each run
+compares what every package's configure answered (the defines and substitutions
+of `config.status`, the cache variables of `config.log`; for zlib and ncurses
+their own header, Makefile flags and log) with the reference compiler's, cached
+in `config/<package>.txt`. `buildsys-config.txt` has each difference with its
+cause. A difference that is not in it, or has other values, is worse; one that is
+gone is reported. The run writes what it found to `build/buildsys/config.txt`.
 
-| Package | Answer | gaston | musl-gcc | Cause |
-|---|---|---|---|---|
-| sed | `GL_CFLAG_GNULIB_WARNINGS` | 7 `-Wno-*` options | more `-W` options | gnulib picks them by `__GNUC__`, which is 4.2 by decision; warnings only |
-| grep | the one above | | | |
-| grep | `HAVE_INLINE` | unset | 1 | `__NO_INLINE__`: gaston does not inline, at any `-O`, and says so, as gcc does at `-O0` |
-| make | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
-| diffutils | the two of grep | | | |
-| gzip | `HAVE_SAME_LONG_DOUBLE_AS_DOUBLE`, `LDBL_EXPBIT0_*` | 1, word 1 bit 20 | unset, word 3 bit 16 | `long double` is `double` under `-musl`, as the sysroot is built |
-| xz | `lt_cv_prog_compiler_pic_works` | no | yes | libtool sees the warning that `-fPIC` is not supported; only shared libraries need it |
-| tar | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
-| ncurses | none | | | |
-| expat | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
-| curl | `curl_cv_def___GNUC__`, warning options in `CFLAGS` | 4 | 13 | `__GNUC__` is 4.2 by decision; `curl_config.h` is the same |
-| sqlite | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
+    go run ./cmd/buildsys -configure -run sed      # configure only, then compare
+    go run ./cmd/buildsys -nobuild                 # compare the builds there are
+    go run ./cmd/buildsys -cc "$REF" -refresh      # build with REF and cache its answers
+
+### Known differences that stay
+
+- `-S` is refused. The text of `-asm` is never assembled, so offering it to build
+  systems would be a claim that nothing checks. gzip's probe for an underscore
+  before symbols fails and still answers right.
+- `$CC -v` says "GCC ... is not GCC". zlib's configure looks for `gcc` in lower
+  case, does not find it, and builds with `-O` and without `HAVE_HIDDEN`. No
+  result changes.
+- gaston does not optimize, so tests that compute much are slower: gzip's take
+  3m18s against 43s with musl-gcc.
 
 ## What the failures are (master after PR #112)
 
@@ -148,8 +153,10 @@ with its 128-bit product among them.
 
 Each failure is the first one the program meets, reduced to a file in
 `reductions/`; the file's first comment says what gcc prints and what gaston
-does. Compile them with the flags of `muslsrc.UserFlags`. Ranked by how much
-ordinary C each one stops:
+does. Compile them with the flags of `muslsrc.UserFlags`. The first line of each
+says what to expect of both compilers in a form that `TestReductions`
+(`reductions_test.go`) checks, so one that starts to pass fails the test until
+its line says so. Ranked by how much ordinary C each one stops:
 
 | # | Reduction | What differs | Stops |
 |---|---|---|---|
@@ -160,7 +167,7 @@ ordinary C each one stops:
 | 5 | `undef-option.c` | fixed by PR #95 (it was: `-U NAME` defines NAME as empty) | found while looking for a way past 6 |
 | 6 | `inline-asm.c` | inline asm with instructions | xxhash |
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
-| 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |
+| 8 | `implicit-declaration.c` | fixed (it was: a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not) | pcre2, until `-DHAVE_UNISTD_H=1` |
 | 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 | 11 | `universal-character-name.c` | fixed on this branch (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |

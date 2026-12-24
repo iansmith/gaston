@@ -73,6 +73,7 @@ flags:
   -o <file>         output file name
   -mlong-double-64  make long double the same as double
   -fvisibility=<v>  accepted: a static executable exports no symbols
+  --param <n>=<v>   an optimizer parameter of GCC 13: accepted, nothing is done
   --help            print this
   -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)
   -musl             compile and link for musl, from the sysroot beside gaston

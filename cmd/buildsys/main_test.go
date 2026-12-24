@@ -29,6 +29,12 @@ func TestResults(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("testResults = %v, want %v", got, want)
 	}
+	// A test that a build runs twice is one.
+	got = testResults("PASS: a\nFAIL: b\nPASS: a\nFAIL: b\n")
+	want = [][2]string{{"a", "PASS"}, {"b", "FAIL"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("testResults = %v, want %v", got, want)
+	}
 	// Autotest.
 	got = testResults("  2: decompressing from stdin      ok\n 18: compress: bzip2      skipped (testsuite.at:243)\n" +
 		"101: a b   FAILED (x.at:7)\n102: c     expected failure (y.at:9)\n217 tests were successful.\n")

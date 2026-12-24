@@ -66,7 +66,7 @@ func (l *lexer) noteLinkage(ds *DeclSpec, name string) {
 		l.Error(fmt.Sprintf("static declaration of '%s' follows non-static declaration", name))
 	}
 	k.internal = k.internal || ds.IsStatic
-	k.external = k.external || !ds.IsInline || ds.IsExtern
+	k.external = k.external || !ds.IsInline || ds.IsExtern != cStd.gnuInline() // in GNU C90 "extern inline" is the one that is not
 	k.inline = k.inline || ds.IsInline
 }
 

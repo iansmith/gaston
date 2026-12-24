@@ -17,111 +17,168 @@ var gnuModes = [][]string{
 	{"-pedantic"},
 	{"-pedantic-errors"},
 	{"-std=c2x", "-pedantic-errors"},
+	{"-std=c99", "-pedantic-errors"},
 	{"-std=gnu89", "-pedantic-errors"},
 }
 
 // gnuCases has, for every form, translation units with what the compiler does
 // with each in gnuModes: '.' is silence, 'w' a warning and 'E' an error. The
-// message is that of the form.
+// message is that of the form, but for 'e': an error that is another form's.
 var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 	rangeDesignator: {
-		{"int a[4] = { [1 ... 2] = 5 };", ".wEEE"},
-		{"struct s { int a[4]; } v = { .a[1 ... 2] = 3 };", ".wEEE"},
+		{"int a[4] = { [1 ... 2] = 5 };", ".wEEEE"},
+		{"struct s { int a[4]; } v = { .a[1 ... 2] = 3 };", ".wEEEE"},
+	},
+	rangeCase: {
+		{"int f(int x) { switch (x) { case 1 ... 3: return 1; } return 0; }", ".wEEEE"},
+		{"int f(int x) { switch (x) { case 2 ... 2: return 1; case 'a' ... 'z': return 2; } return 0; }", ".wEEEE"},
 	},
 	omittedOperand: {
-		{"int f(int x) { return x ?: 2; }", ".wEEE"},
-		{"int f(int x) { return x ? : 2; }", ".wEEE"},
+		{"int f(int x) { return x ?: 2; }", ".wEEEE"},
+		{"int f(int x) { return x ? : 2; }", ".wEEEE"},
 	},
 	statementExpr: {
-		{"int f(int x) { return ({ int y = x; y + 1; }); }", ".wEEE"},
+		{"int f(int x) { return ({ int y = x; y + 1; }); }", ".wEEEE"},
 	},
 	labelAddress: {
-		{"int f(void) { void *p = &&l; l: return p != 0; }", ".wEEE"},
+		{"int f(void) { void *p = &&l; l: return p != 0; }", ".wEEEE"},
 	},
 	computedGoto: {
-		{"void f(void *p) { goto *p; }", ".wEEE"},
+		{"void f(void *p) { goto *p; }", ".wEEEE"},
 	},
 	emptyBraces: {
-		{"int a[2] = { };", ".wE.E"},
-		{"struct s { int a; }; int f(void) { struct s v = { }; return v.a; }", ".wE.E"},
-		{"struct s { int a; }; int f(void) { return ((struct s) { }).a; }", ".wE.E"},
+		{"int a[2] = { };", ".wE.EE"},
+		{"struct s { int a; }; int f(void) { struct s v = { }; return v.a; }", ".wE.EE"},
+		{"struct s { int a; }; int f(void) { return ((struct s) { }).a; }", ".wE.EE"},
 	},
 	fileSemicolon: {
-		{"int x;;", ".wEEE"},
-		{";", ".wEEE"},
-		{"int f(void) { return 0; };", ".wEEE"},
+		{"int x;;", ".wEEEE"},
+		{";", ".wEEEE"},
+		{"int f(void) { return 0; };", ".wEEEE"},
 	},
 	labelAtEnd: {
-		{"void f(void) { goto l; l: }", ".wE.E"},
-		{"void f(void) { goto a; a: b: }", ".wE.E"},
-		{"void f(int x) { switch (x) { case 1: default: } }", ".wE.E"},
-		{"void f(void) { for (;;) { goto l; l: } }", ".wE.E"},
+		{"void f(void) { goto l; l: }", ".wE.EE"},
+		{"void f(void) { goto a; a: b: }", ".wE.EE"},
+		{"void f(int x) { switch (x) { case 1: default: } }", ".wE.EE"},
+		{"void f(void) { for (;;) { goto l; l: } }", ".wE.EE"},
 	},
 	labelOnDeclaration: {
-		{"int f(void) { goto l; l: int x = 1; return x; }", ".wE.E"},
-		{"int f(int x) { switch (x) { case 1: int y; y = 2; return y; } return 0; }", ".wE.E"},
-		{"int f(void) { goto l; l: typedef int T; return sizeof(T); }", ".wE.E"},
+		{"int f(void) { goto l; l: int x = 1; return x; }", ".wE.EE"},
+		{"int f(int x) { switch (x) { case 1: int y; y = 2; return y; } return 0; }", ".wE.EE"},
+		{"int f(void) { goto l; l: typedef int T; return sizeof(T); }", ".wE.EE"},
+	},
+	labelDeclaration: {
+		{"void f(void) { __label__ a; goto a; a:; }", ".wEEEE"},
+		{"int f(int x) { __label__ a, b; __label__ c; if (x) goto a; goto b; a: return 1; b: goto c; c: return ({ __label__ d; goto d; d: 2; }); }", ".wEEEE"},
 	},
 	emptyUnit: {
-		{"", ".wEEE"},
-		{"/* nothing */", ".wEEE"},
-		{"#if 0\nint x;\n#endif", ".wEEE"},
+		{"", ".wEEEE"},
+		{"/* nothing */", ".wEEEE"},
+		{"#if 0\nint x;\n#endif", ".wEEEE"},
+		{"#pragma STDC FP_CONTRACT ON", ".wEEEE"},
+		{"#pragma no such pragma", ".wEEEE"},
+		{"#pragma GCC poison gets", ".wEEEE"},
+		{"#define NOTHING\nNOTHING", ".wEEEE"},
 	},
 	functionName: {
-		{"const char *f(void) { return __FUNCTION__; }", ".wEEE"},
-		{"const char *f(void) { return __PRETTY_FUNCTION__; }", ".wEEE"},
+		{"const char *f(void) { return __FUNCTION__; }", ".wEEEE"},
+		{"const char *f(void) { return __PRETTY_FUNCTION__; }", ".wEEEE"},
 	},
 	functionNameC90: {
-		{"const char *f(void) { return __func__; }", "....E"},
+		{"const char *f(void) { return __func__; }", ".....E"},
 	},
 	int128Type: {
-		{"__int128 x;", ".wEEE"},
-		{"int f(void) { return sizeof(unsigned __int128); }", ".wEEE"},
+		{"__int128 x;", ".wEEEE"},
+		{"int f(void) { return sizeof(unsigned __int128); }", ".wEEEE"},
 	},
 	zeroSizeArray: {
-		{"int a[0];", ".wEEE"},
-		{"struct s { int n; int d[0]; };", ".wEEE"},
-		{"typedef int T[1 - 1];", ".wEEE"},
-		{"int f(int a[0]) { return a != 0; }", ".wEEE"},
+		{"int a[0];", ".wEEEE"},
+		{"struct s { int n; int d[0]; };", ".wEEEE"},
+		{"typedef int T[1 - 1];", ".wEEEE"},
+		{"int f(int a[0]) { return a != 0; }", ".wEEEE"},
+		{"void f(int a[0]);", ".wEEEE"},
+		{"void f(int a[static 0]);", ".wEEEE"},
+		{"void f(int a[const 0]) { }", ".wEEEE"},
 	},
 	zeroSizeType: {
-		{"int f(void) { return sizeof(int[0]); }", ".wEEE"},
+		{"int f(void) { return sizeof(int[0]); }", ".wEEEE"},
 	},
 	noMembers: {
-		{"struct s { };", ".wEEE"},
-		{"union u { };", ".wEEE"},
-		{"struct s { struct { } e; int a; };", ".wEEE"},
+		{"struct s { };", ".wEEEE"},
+		{"union u { };", ".wEEEE"},
+		{"struct s { struct { } e; int a; };", ".wEEEE"},
 	},
 	noNamedMembers: {
-		{"struct s { int : 3; };", ".wEEE"},
-		{"union u { int : 3; };", ".wEEE"},
+		{"struct s { int : 3; };", ".wEEEE"},
+		{"union u { int : 3; };", ".wEEEE"},
 	},
 	enumForward: {
-		{"enum e *p;", ".wEEE"},
-		{"enum e; enum e { A };", ".wEEE"},
-		{"struct s { enum e *m; };", ".wEEE"},
+		{"enum e *p;", ".wEEEE"},
+		{"enum e; enum e { A };", ".wEEEE"},
+		{"struct s { enum e *m; };", ".wEEEE"},
 	},
 	wideEnumerator: {
-		{"enum e { A = 0x100000000 };", ".wE.E"},
-		{"enum e { A = 0x7fffffff, B };", ".wE.E"},
-		{"enum e { A = 0x80000000u };", ".wE.E"},
-		{"enum e { A = -0x7fffffff - 2L };", ".wE.E"},
+		{"enum e { A = 0x100000000 };", ".wE.EE"},
+		{"enum e { A = 0x7fffffff, B };", ".wE.EE"},
+		{"enum e { A = 0x80000000u };", ".wE.EE"},
+		{"enum e { A = -0x7fffffff - 2L };", ".wE.EE"},
 	},
 	gnuEscape: {
-		{`char *s = "\e[0m";`, ".wEEE"},
-		{`int c = '\E';`, ".wEEE"},
-		{"#if '\\e' == 27\nint x;\n#endif", ".wEEE"},
+		{`char *s = "\e[0m";`, ".wEEEE"},
+		{`int c = '\E';`, ".wEEEE"},
+		{"#if '\\e' == 27\nint x;\n#endif", ".wEEEE"},
 	},
 	mdEscape: {
-		{`char *s = "\(";`, ".wEEE"},
-		{`char s[] = "\{\[\%";`, ".wEEE"},
-		{"#if '\\%' == 37\nint x;\n#endif", ".wEEE"},
+		{`char *s = "\(";`, ".wEEEE"},
+		{`char s[] = "\{\[\%";`, ".wEEEE"},
+		{"#if '\\%' == 37\nint x;\n#endif", ".wEEEE"},
+	},
+	alignofExpr: {
+		{"int a; int f(void) { return _Alignof(a); }", ".wEEEE"},
+		{"int f(int x) { return _Alignof x; }", ".wEEEE"},
+		{"struct s { int k; } v; int f(void) { return _Alignof(v.k) + _Alignof(struct s); }", ".wEEEE"},
+	},
+	assertString: {
+		{"_Static_assert(1);", ".wE.ee"},
+		{"struct s { int a; _Static_assert(1); };", ".wE.ee"},
+		{"void f(void) { _Static_assert(sizeof(int) == 4); }", ".wE.ee"},
+	},
+	flexibleUse: {
+		{flexible + "struct outer { struct fl f; int k; };", ".wEEEE"},
+		{flexible + "struct last { int k; struct fl f; };", ".wEEEE"},
+		{flexible + "struct fl a[2];", ".wEEEE"},
+		{flexible + "typedef struct fl T; T a[1];", ".wEEEE"},
+		{flexible + "void f(struct fl a[2]);", ".wEEEE"},
+		{flexible + "struct fl (*p)[2];", ".wEEEE"},
+		{flexible + "union u { struct fl f; int k; }; struct w { union u m; int k; };", ".wEEEE"},
+		{flexible + "union u { struct fl f; int k; } a[2];", ".wEEEE"},
+		{flexible + "void f(void) { struct in { struct fl f; } v; (void)v; }", ".wEEEE"},
+		{flexible + "struct outer { __extension__ struct fl f; int k; };", ".wEEEE"},
+	},
+	c11Word: {
+		{"int f(void) { return _Generic(1, int: 1, default: 2); }", "....EE"},
+		{"_Noreturn void f(void);", "....EE"},
+		{"_Noreturn void f(void), g(void);", "....EE"},
+		{"_Noreturn void f(void) { for (;;) { } }", "....EE"},
+		{"void f(void) { _Noreturn void g(void); g(); }", "....EE"},
+		{"_Static_assert(1, \"said\");", "....EE"},
+		{"_Alignas(8) int z;", "....EE"},
+		{"_Thread_local int t;", "....EE"},
+		{"int f(void) { return _Alignof(int); }", "....EE"},
+	},
+	c11Qualifier: {
+		{"_Atomic int a;", "....EE"},
+		{"int *_Atomic p;", "....EE"},
 	},
 }
 
+// flexible declares a struct that ends in a flexible array member.
+const flexible = "struct fl { int n; int d[]; };\n"
+
 // gnuQuiet is what none of gnuModes but the last has anything to say of: the
 // forms where __extension__ marks them, and ISO C that looks like them. C90
-// has neither // nor a declaration after a statement.
+// has neither // nor a declaration after a statement. A pragma that the
+// compiler reads is not nothing.
 var gnuQuiet = []string{
 	"__extension__ int a[0];",
 	"__extension__ struct s { };",
@@ -138,6 +195,18 @@ var gnuQuiet = []string{
 	"int f(int x) { goto l; l: return x ? 1 : 2; }",
 	"int a[1]; int b[2] = { [1] = 5 }; struct s { int a; int : 3; };",
 	"int f(void) { static const char s[] = \"\\a\\b\\f\\n\\r\\t\\v\\\\\\'\\\"\\?\\0\\x1b\"; return s[0]; }",
+	"int a; int f(void) { return __alignof__(a) + __alignof(a) + __alignof__ a + __alignof__(int); }",
+	"int a; int f(void) { return __extension__ _Alignof(a); }",
+	"__extension__ _Static_assert(1);",
+	flexible + "union u { struct fl f; int k; }; struct fl *p, one; struct ptrs { struct fl *p; union u *q; struct fl **r; };",
+	flexible + "__extension__ struct outer { struct fl f; int k; };\n__extension__ struct fl a[2];",
+	"struct fl { int n; int d[1]; }; struct outer { struct fl f; int k; }; struct fl a[2];",
+	"#pragma pack(1)",
+	"#pragma pack(push, 2)\n#pragma pack(pop)",
+	"#pragma GCC visibility push(hidden)\n#pragma GCC visibility pop",
+	"#pragma GCC diagnostic ignored \"-Wunused\"",
+	"#pragma GCC optimize(\"O2\")",
+	"_Pragma(\"pack(1)\")",
 }
 
 // gnuCompile runs cc on src under the options mode. It returns '.', 'w' or 'E'
@@ -170,10 +239,13 @@ func TestGnuSyntax(t *testing.T) {
 		for _, cc := range compilers {
 			for i, mode := range gnuModes {
 				got, said := gnuCompile(t, cc, src, mode)
+				if got == 'E' && want[i] == 'e' {
+					continue // another form's
+				}
 				if got != want[i] {
 					t.Errorf("%s %v: %s\n\tgot %c, want %c: %s", filepath.Base(cc), mode, src, got, want[i], said)
 				}
-				if form == nGnuSyntax || want[i] == '.' {
+				if want[i] == '.' {
 					continue
 				}
 				// The message without what names the word.
@@ -207,16 +279,21 @@ func TestGnuSyntax(t *testing.T) {
 
 // TestGnuSyntaxSystemHeader: a system header may be GNU C to a pedantic
 // compiler, and so may what a macro of it expands to, but for the escape
-// sequences of its strings: they are read where the macro is used.
+// sequences of its strings, which are read where the macro is used, and for
+// _Noreturn, which is the declared function's.
 func TestGnuSyntaxSystemHeader(t *testing.T) {
 	bin := driverBin(t)
 	header := "struct none { };\nextern int tail[0];\n__int128 wide;\nenum later *forward;;\n" +
-		"#define LAST(x) ({ (x) ?: 1; })\n#define NONE { }\n#define ESC \"\\e\"\n" +
+		"struct fl { int n; int d[]; };\nstruct holds { struct fl f; int k; };\n_Static_assert(1);\n" +
+		"#define LAST(x) ({ (x) ?: 1; })\n#define NONE { }\n#define ESC \"\\e\"\n#define ALIGN(x) _Alignof(x)\n" +
+		"#define ALIGNED(n) _Alignas(n)\n#define KIND(x) _Generic(x, int: 1, default: 2)\n#define NEVER _Noreturn\n" +
 		"static inline const char *esc(void) { return \"\\e\"; }\n"
 	dir := tree(t, map[string]string{
 		"sys/s.h": header,
-		"a.c":     "#include <s.h>\nint f(int x) { return LAST(x); }\nint v[2] = NONE;\n",
+		"a.c":     "#include <s.h>\nint f(int x) { return LAST(x) + ALIGN(x); }\nint v[2] = NONE;\n",
 		"b.c":     "#include <s.h>\nconst char *g(void) { return ESC; }\n",
+		"c.c":     "#include <s.h>\nALIGNED(8) int z;\nint g(int x) { return KIND(x); }\n",
+		"d.c":     "#include <s.h>\nNEVER void g(void);\n",
 	})
 	for _, tt := range []struct {
 		opts       string
@@ -232,6 +309,11 @@ func TestGnuSyntaxSystemHeader(t *testing.T) {
 		{"-isystem sys b.c", true, true},
 		{"-isystem sys -pedantic b.c", true, false},
 		{"-isystem sys -pedantic-errors b.c", false, false},
+		{"-isystem sys -std=c99 -pedantic-errors c.c", true, true},
+		{"-I sys -std=c99 -pedantic-errors c.c", false, false},
+		{"-isystem sys -std=c99 -pedantic d.c", true, false},
+		{"-isystem sys -std=c99 -pedantic-errors d.c", false, false},
+		{"-isystem sys -std=c11 -pedantic-errors d.c", true, true},
 	} {
 		args := append([]string{"-c", "-o", os.DevNull}, strings.Fields(tt.opts)...)
 		for _, cc := range []string{bin, "gcc"} {

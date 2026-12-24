@@ -60,6 +60,7 @@ package main
 %token INC DEC PLUSEQ MINUSEQ STAREQ DIVEQ MODEQ
 %token ANDEQ OREQ XOREQ SHLEQ SHREQ
 %token ARROW ELLIPSIS
+%token LOCAL_LABEL
 %token ANDAND OROR
 %token QUESTION
 
@@ -195,7 +196,7 @@ static_assert
 	: STATIC_ASSERT '(' const_int_expr ',' STRING_LIT ')' ';'
 		{ yylex.(*lexer).staticAssert($3, $5) }
 	| STATIC_ASSERT '(' const_int_expr ')' ';'
-		{ yylex.(*lexer).staticAssert($3, "") }
+		{ yylex.(*lexer).gnuC($<pos>1, assertString); yylex.(*lexer).staticAssert($3, "") }
 	;
 
 /* The specifiers are part of the list so that every declarator can be processed
@@ -441,8 +442,22 @@ block_item_list
 		  $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
 	| block_item_list declaration
 		{ yylex.(*lexer).afterLabel($1, labelOnDeclaration); $$ = append($1, yylex.(*lexer).withPending($2)...) }
-	| /* empty */
-		{ yylex.(*lexer).beginBlock(); $$ = nil }
+	| local_labels
+		{ yylex.(*lexer).localLabelsEnd(); $$ = nil }
+	;
+
+/* "__label__ a, b;" (GNU) declares labels of the block, before anything else
+   in it. */
+local_labels
+	: /* empty */
+		{ yylex.(*lexer).beginBlock() }
+	| local_labels LOCAL_LABEL local_label_names ';'
+		{ yylex.(*lexer).localLabelsAt = yylex.(*lexer).srcPos }
+	;
+
+local_label_names
+	: ID                        { yylex.(*lexer).localLabel($1) }
+	| local_label_names ',' ID  { yylex.(*lexer).localLabel($3) }
 	;
 
 generic_assoc
@@ -499,7 +514,7 @@ assign_expr
 
 compound_stmt
 	: '{' block_item_list '}'
-		{ yylex.(*lexer).afterLabel($2, labelAtEnd); yylex.(*lexer).endBlock(); $$ = &Node{Pos: $<pos>1, Kind: KindCompound, Children: $2} }
+		{ yylex.(*lexer).afterLabel($2, labelAtEnd); yylex.(*lexer).endBlock($2); $$ = &Node{Pos: $<pos>1, Kind: KindCompound, Children: $2} }
 	;
 
 statement
@@ -513,6 +528,8 @@ label
 	: ID ':'              { $$ = &Node{Pos: $<pos>1, Kind: KindLabel, Name: $1} }
 	| CASE ternary_expression ':'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindCase, Children: []*Node{$2}} }
+	| CASE ternary_expression ELLIPSIS ternary_expression ':'
+		{ yylex.(*lexer).gnuC($<pos>1, rangeCase); $$ = &Node{Pos: $<pos>1, Kind: KindCase, Val: caseRange, Children: []*Node{$2, $4}} }
 	| DEFAULT ':'         { $$ = &Node{Pos: $<pos>1, Kind: KindCase, Val: -1} }
 	;
 
@@ -674,7 +691,7 @@ return_stmt
    "expression" is the assignment-expression (no top-level comma);
    "comma_expr" is the full expression. */
 primary_expr
-	: ID                  { $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
+	: ID                  { yylex.(*lexer).inlineUse($1, $<pos>1); $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
 	| NUM                 { $$ = numNode($1, $<kind>1, $<flag>1); $$.Pos = $<pos>1 }
 	| FNUM                { $$ = fnumNode($<pos>1, $1, $<kind>1) }
 	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<ival>1, $<kind>1, $<flag>1) }
@@ -683,7 +700,7 @@ primary_expr
 	| '(' comma_expr ')'  { $$ = $2; $$.Parens = $$.Kind == KindVar }
 	/* ── Statement expressions (GCC extension) ── */
 	| '(' '{' block_item_list '}' ')'
-		{ yylex.(*lexer).afterLabel($3, labelAtEnd); yylex.(*lexer).endBlock(); yylex.(*lexer).gnuC($<pos>1, statementExpr); $$ = &Node{Pos: $<pos>1, Kind: KindStmtExpr, Children: $3} }
+		{ yylex.(*lexer).afterLabel($3, labelAtEnd); yylex.(*lexer).endBlock($3); yylex.(*lexer).gnuC($<pos>1, statementExpr); $$ = &Node{Pos: $<pos>1, Kind: KindStmtExpr, Children: $3} }
 	| GENERIC '(' expression ',' generic_assoc_list ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
@@ -732,7 +749,7 @@ unary_expr
 	| SIZEOF unary_expr   { $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
 		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizeNode($3, KindSizeof)); $$.Pos = $<pos>1 }
-	| ALIGNOF unary_expr  { $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
+	| ALIGNOF unary_expr  { yylex.(*lexer).alignofOperand($<pos>1, $<flag>1); $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
 	| ALIGNOF '(' type_name ')'
 		{ $$ = yylex.(*lexer).sizeNode($3, KindAlignof); $$.Pos = $<pos>1 }
 	;

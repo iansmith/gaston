@@ -37,6 +37,7 @@ var oldCPrograms = []string{
 	"multichar",
 	"empty_decl",
 	"gnu_syntax",
+	"inline_c99",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by

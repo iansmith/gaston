@@ -1,0 +1,69 @@
+# Where configure answers gaston -musl otherwise than the reference compiler:
+# package, kind, name, gaston's answer, the reference's (- for none), cause.
+# Written by cmd/buildsys.
+zlib check Checking_for_attribute(visibility)_support - "Yes."  # zlib takes gaston for no gcc: $CC -v has no "gcc" in lower case
+zlib make CFLAGS "-O -D_LARGEFILE64_SOURCE=1" "-O3 -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN"  # zlib takes gaston for no gcc: $CC -v has no "gcc" in lower case
+zlib make SFLAGS "-O -D_LARGEFILE64_SOURCE=1" "-O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN"  # zlib takes gaston for no gcc: $CC -v has no "gcc" in lower case
+libpng cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
+pcre2 cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
+sed subst GL_CFLAG_GNULIB_WARNINGS "" "-Wno-float-conversion -Wimplicit-fallthrough -Wno-pedantic -Wno-sign-conversion -Wno-type-limits -Wno-unsuffixed-float-constants"  # gnulib picks warnings by __GNUC__, which is 4.2 by decision
+grep cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+grep define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+grep subst GL_CFLAG_GNULIB_WARNINGS "" "-Wno-float-conversion -Wimplicit-fallthrough -Wno-pedantic -Wno-sign-conversion -Wno-type-limits -Wno-unsuffixed-float-constants"  # gnulib picks warnings by __GNUC__, which is 4.2 by decision
+make subst GL_CFLAG_GNULIB_WARNINGS "" "-Wno-float-conversion -Wimplicit-fallthrough -Wno-pedantic -Wno-sign-conversion -Wno-type-limits -Wno-unsuffixed-float-constants"  # gnulib picks warnings by __GNUC__, which is 4.2 by decision
+diffutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+diffutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+diffutils subst GL_CFLAG_GNULIB_WARNINGS "-Wno-missing-field-initializers" "-Wno-float-conversion -Wimplicit-fallthrough -Wno-pedantic -Wno-sign-conversion -Wno-type-limits -Wno-unsuffixed-float-constants"  # gnulib picks warnings by __GNUC__, which is 4.2 by decision
+gzip cache gl_cv_cc_long_double_expbit0 "word 1 bit 20" "word 3 bit 16"  # long double is double under -musl
+gzip cache gl_cv_long_double_equals_double "yes" "no"  # long double is double under -musl
+gzip define HAVE_SAME_LONG_DOUBLE_AS_DOUBLE "1" -  # long double is double under -musl
+gzip define LDBL_EXPBIT0_BIT "20" "16"  # long double is double under -musl
+gzip define LDBL_EXPBIT0_WORD "1" "3"  # long double is double under -musl
+gzip subst GL_CFLAG_GNULIB_WARNINGS "" "-Wno-float-conversion -Wimplicit-fallthrough -Wno-pedantic -Wno-sign-conversion -Wno-type-limits -Wno-unsuffixed-float-constants"  # gnulib picks warnings by __GNUC__, which is 4.2 by decision
+gzip subst HAVE_SAME_LONG_DOUBLE_AS_DOUBLE "1" "0"  # long double is double under -musl
+xz cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
+tar subst GL_CFLAG_GNULIB_WARNINGS "" "-Wno-float-conversion -Wimplicit-fallthrough -Wno-pedantic -Wno-sign-conversion -Wno-type-limits -Wno-unsuffixed-float-constants"  # gnulib picks warnings by __GNUC__, which is 4.2 by decision
+expat cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
+sqlite cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
+coreutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+coreutils cache gl_cv_cc_long_double_expbit0 "word 1 bit 20" "word 3 bit 16"  # long double is double under -musl
+coreutils cache gl_cv_long_double_equals_double "yes" "no"  # long double is double under -musl
+coreutils cache utils_cv_brain_16_bit_supported "no" "yes"  # gaston has no __bf16
+coreutils cache utils_cv_ieee_16_bit_supported "no" "yes"  # gaston has no _Float16
+coreutils cache utils_cv_stdbuf_supported "no" "yes"  # gaston makes no shared libraries, so there is no libstdbuf.so
+coreutils define BF16_SUPPORTED - "1"  # gaston has no __bf16
+coreutils define FLOAT16_SUPPORTED - "1"  # gaston has no _Float16
+coreutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+coreutils define HAVE_SAME_LONG_DOUBLE_AS_DOUBLE "1" -  # long double is double under -musl
+coreutils define LDBL_EXPBIT0_BIT "20" "16"  # long double is double under -musl
+coreutils define LDBL_EXPBIT0_WORD "1" "3"  # long double is double under -musl
+coreutils subst GL_CFLAG_GNULIB_WARNINGS "" "-Wno-float-conversion -Wimplicit-fallthrough -Wno-pedantic -Wno-sign-conversion -Wno-type-limits -Wno-unsuffixed-float-constants"  # gnulib picks warnings by __GNUC__, which is 4.2 by decision
+coreutils subst HAVE_SAME_LONG_DOUBLE_AS_DOUBLE "1" "0"  # long double is double under -musl
+coreutils subst bin_PROGRAMS "" "src/stdbuf$(EXEEXT)"  # gaston makes no shared libraries, so there is no libstdbuf.so
+coreutils subst built_programs "" "stdbuf"  # gaston makes no shared libraries, so there is no libstdbuf.so
+coreutils subst man1_MANS "" "man/stdbuf.1"  # gaston makes no shared libraries, so there is no libstdbuf.so
+coreutils subst pkglibexec_PROGRAMS - "src/libstdbuf.so"  # gaston makes no shared libraries, so there is no libstdbuf.so
+coreutils-noasm cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+coreutils-noasm cache gl_cv_cc_long_double_expbit0 "word 1 bit 20" "word 3 bit 16"  # long double is double under -musl
+coreutils-noasm cache gl_cv_long_double_equals_double "yes" "no"  # long double is double under -musl
+coreutils-noasm cache utils_cv_brain_16_bit_supported "no" "yes"  # gaston has no __bf16
+coreutils-noasm cache utils_cv_ieee_16_bit_supported "no" "yes"  # gaston has no _Float16
+coreutils-noasm cache utils_cv_stdbuf_supported "no" "yes"  # gaston makes no shared libraries, so there is no libstdbuf.so
+coreutils-noasm define BF16_SUPPORTED - "1"  # gaston has no __bf16
+coreutils-noasm define FLOAT16_SUPPORTED - "1"  # gaston has no _Float16
+coreutils-noasm define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+coreutils-noasm define HAVE_SAME_LONG_DOUBLE_AS_DOUBLE "1" -  # long double is double under -musl
+coreutils-noasm define LDBL_EXPBIT0_BIT "20" "16"  # long double is double under -musl
+coreutils-noasm define LDBL_EXPBIT0_WORD "1" "3"  # long double is double under -musl
+coreutils-noasm subst GL_CFLAG_GNULIB_WARNINGS "" "-Wno-float-conversion -Wimplicit-fallthrough -Wno-pedantic -Wno-sign-conversion -Wno-type-limits -Wno-unsuffixed-float-constants"  # gnulib picks warnings by __GNUC__, which is 4.2 by decision
+coreutils-noasm subst HAVE_SAME_LONG_DOUBLE_AS_DOUBLE "1" "0"  # long double is double under -musl
+coreutils-noasm subst bin_PROGRAMS "" "src/stdbuf$(EXEEXT)"  # gaston makes no shared libraries, so there is no libstdbuf.so
+coreutils-noasm subst built_programs "" "stdbuf"  # gaston makes no shared libraries, so there is no libstdbuf.so
+coreutils-noasm subst man1_MANS "" "man/stdbuf.1"  # gaston makes no shared libraries, so there is no libstdbuf.so
+coreutils-noasm subst pkglibexec_PROGRAMS - "src/libstdbuf.so"  # gaston makes no shared libraries, so there is no libstdbuf.so
+curl cache curl_cv_def___GNUC__ "4" "13"  # __GNUC__ is 4.2 by decision
+curl cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
+curl subst CFLAGS "-Wno-missing-field-initializers" "-Wpedantic -Wall -W -Wpointer-arith -Wwrite-strings -Wunused -Wshadow -Wnested-externs -Wmissing-declarations -Wmissing-prototypes -Wno-long-long -Wbad-function-cast -Wfloat-equal -Wno-multichar -Wsign-compare -Wundef -Wendif-labels -Wstrict-prototypes -Wdeclaration-after-statement -Wold-style-definition -Wcast-qual -Wstrict-aliasing=3 -Wattributes -Wdiv-by-zero -Wformat-security -Wmissing-field-initializers -Wmissing-noreturn -Wunreachable-code -Wunused-parameter -Wno-padded -Wno-switch-default -Wno-switch-enum -Wpragmas -Wredundant-decls -Wcast-align -Waddress -Wtype-limits -Wold-style-declaration -Wmissing-parameter-type -Wempty-body -Wclobbered -Wignored-qualifiers -Wconversion -Wno-sign-conversion -Wvla -ftree-vrp -Wlogical-op -Wjump-misses-init -Wdouble-promotion -Wtrampolines -Wformat=2 -Warray-bounds=2 -Wformat-signedness -Wshift-negative-value -Wshift-overflow=2 -Wnull-dereference -fdelete-null-pointer-checks -Wduplicated-cond -Wunused-const-variable -Wduplicated-branches -Wrestrict -Walloc-zero -Wformat-truncation=2 -Wimplicit-fallthrough -Warith-conversion -Wenum-conversion -Warray-compare -Wenum-int-mismatch -Wxor-used-as-pow"  # __GNUC__ is 4.2 by decision
+curl-mutex cache curl_cv_def___GNUC__ "4" "13"  # __GNUC__ is 4.2 by decision
+curl-mutex cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
+curl-mutex subst CFLAGS "-Wno-missing-field-initializers" "-Wpedantic -Wall -W -Wpointer-arith -Wwrite-strings -Wunused -Wshadow -Wnested-externs -Wmissing-declarations -Wmissing-prototypes -Wno-long-long -Wbad-function-cast -Wfloat-equal -Wno-multichar -Wsign-compare -Wundef -Wendif-labels -Wstrict-prototypes -Wdeclaration-after-statement -Wold-style-definition -Wcast-qual -Wstrict-aliasing=3 -Wattributes -Wdiv-by-zero -Wformat-security -Wmissing-field-initializers -Wmissing-noreturn -Wunreachable-code -Wunused-parameter -Wno-padded -Wno-switch-default -Wno-switch-enum -Wpragmas -Wredundant-decls -Wcast-align -Waddress -Wtype-limits -Wold-style-declaration -Wmissing-parameter-type -Wempty-body -Wclobbered -Wignored-qualifiers -Wconversion -Wno-sign-conversion -Wvla -ftree-vrp -Wlogical-op -Wjump-misses-init -Wdouble-promotion -Wtrampolines -Wformat=2 -Warray-bounds=2 -Wformat-signedness -Wshift-negative-value -Wshift-overflow=2 -Wnull-dereference -fdelete-null-pointer-checks -Wduplicated-cond -Wunused-const-variable -Wduplicated-branches -Wrestrict -Walloc-zero -Wformat-truncation=2 -Wimplicit-fallthrough -Warith-conversion -Wenum-conversion -Warray-compare -Wenum-int-mismatch -Wxor-used-as-pow"  # __GNUC__ is 4.2 by decision

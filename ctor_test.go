@@ -3,13 +3,12 @@ package main
 import (
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
 // TestConstructors: functions with the attribute run before main or at exit, in
 // the order gcc's do, with the host's linker and C library and with gaston's
-// linker and musl.
+// linker and either runtime.
 func TestConstructors(t *testing.T) {
 	requireInterop(t)
 	dir := t.TempDir()
@@ -33,10 +32,18 @@ func TestConstructors(t *testing.T) {
 		t.Errorf("linked by gcc: got\n%swant\n%s", got, want)
 	}
 
-	// Nothing would run them in a picolibc program.
-	err := link(filepath.Join(dir, "pico"), append(objs[:2:2], buildLibgastonc(t)))
-	if err == nil || !strings.Contains(err.Error(), "constructors and destructors") {
-		t.Errorf("linked with picolibc: got error %v", err)
+	// The default runtime runs them too (initfini.go). libc/exit.c is the
+	// exit of its archive; the one compiled here is the source's also when
+	// the tracked archive is older.
+	exit, pico := filepath.Join(dir, "exit.o"), filepath.Join(dir, "pico")
+	if err := compileObjPath("libc/exit.c", exit, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := link(pico, append(objs[:2:2], exit, buildLibgastonc(t))); err != nil {
+		t.Fatal(err)
+	}
+	if got := runOutput(t, pico); got != want {
+		t.Errorf("linked with the default runtime: got\n%swant\n%s", got, want)
 	}
 
 	if got := runOutput(t, linkMusl(t, objs...)); got != want {

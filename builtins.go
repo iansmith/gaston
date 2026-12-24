@@ -491,6 +491,7 @@ func registerBuiltins(st *symTable) {
 		"parity": "ii", "parityl": "il", "parityll": "il",
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
+		"setjmp": "ip", "longjmp": "vpi", // setjmpbuiltin.go
 		// gcc expands these inline; not every C library has all of them. The
 		// absolute values are in absbuiltin.go.
 		"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
@@ -798,6 +799,11 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		n.Children[0] = &Node{Kind: KindNum, Val: int(v.ival), Type: TypeInt, Pos: n.Pos}
 	}
 
+	if n.Name == builtinPrefix+"longjmp" && len(n.Children) == 2 {
+		checkExpr(n.Children[1], st, errs)
+		st.checkLongjmp(n, errs)
+	}
+
 	if !st.knownBuiltin(n.Name) {
 		return fail("unsupported builtin '%s'", n.Name)
 	}
@@ -838,6 +844,13 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 
 	case "trap":
 		g.emit(Quad{Op: IRTrap})
+		return IRAddr{}, true
+
+	case "setjmp":
+		return g.genBuiltinSetjmp(n), true
+
+	case "longjmp":
+		g.genBuiltinLongjmp(n)
 		return IRAddr{}, true
 
 	case "assume_aligned":

@@ -453,6 +453,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			l.namesOnly(dv)
 			ct = funcTypeCType(ct, dv.params)
 		case TypeIntArray:
+			l.arrayElement(ct)
 			if ct.IsFuncType {
 				l.Error(fmt.Sprintf("%s declared as array of functions", name))
 			} else if why := l.incomplete(ct); why != "" {
@@ -562,7 +563,7 @@ func (l *lexer) incomplete(ct *CType) string {
 	case ct.Kind == TypeVoid:
 		return "it is void"
 	case ct.Kind == TypeStruct && l.sym.structDefs[ct.Tag] == nil:
-		return fmt.Sprintf("undefined struct '%s'", ct.Tag)
+		return fmt.Sprintf("undefined struct '%s'", writtenTag(ct.Tag))
 	case ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "":
 		return "the array size is missing"
 	case ct.Kind == TypeIntArray:
@@ -595,6 +596,8 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	attrs.add(d.attrs)
 
 	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil)
+	l.noreturnFunction(ds, d, ct)
+	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
 		l.declareName(d.Name, nameTypedef, false)
 		if d.label != nil {
@@ -728,6 +731,8 @@ type funcHead struct {
 func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	ct, _ := l.declared(ds, d, inVariable)
 	l.checkDefinitionStorage(ds)
+	l.noreturnFunction(ds, d, ct)
+	l.inlineDefinition(ds, d)
 	if !ct.IsFuncType || len(d.derivs) == 0 || ds.IsTypedef {
 		l.Error(fmt.Sprintf("'%s' is not declared as a function but has a body", d.Name))
 		ct = funcTypeCType(leafCType(TypeInt), nil)
@@ -775,6 +780,7 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 
 // endFunction adds the body.
 func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
+	l.inlineEnd()
 	h.node.IsExtern = false // a definition
 	for _, name := range l.usedFuncNames {
 		h.sizes = append(h.sizes, l.funcNameDecl(name))
@@ -814,6 +820,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	if ds.noreturn {
 		l.pedantic(fmt.Sprintf("parameter '%s' declared '_Noreturn'", d.Name))
 	}
+	l.inlineParam(ds, d)
 	ct, sizes := l.declared(ds, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
@@ -994,7 +1001,7 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 	if tag == "" {
 		tag = l.nextAnon()
 	} else if l.sym.structDefs[tag] != nil {
-		l.Error(fmt.Sprintf("redefinition of struct or union '%s'", tag))
+		l.Error(fmt.Sprintf("redefinition of struct or union '%s'", writtenTag(tag)))
 	}
 	spec.typ = structCType(tag)
 	seen := make(map[string]bool)
@@ -1086,9 +1093,12 @@ func (l *lexer) beginBlock() {
 	l.noteParams()
 	l.outerPending = append(l.outerPending, l.pending)
 	l.pending = nil
+	l.localLabels = append(l.localLabels, nil)
 }
 
-func (l *lexer) endBlock() {
+// endBlock closes the block whose items are given.
+func (l *lexer) endBlock(items []*Node) {
+	l.bindLocalLabels(items)
 	last := len(l.outerPending) - 1
 	l.pending = append(l.outerPending[last], l.pending...)
 	l.outerPending = l.outerPending[:last]

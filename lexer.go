@@ -24,6 +24,7 @@ type lexer struct {
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
+	inline            inlineState       // the functions declared inline, see inlinefn.go
 	usedFuncNames     []string          // the funcNames it uses
 	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names
@@ -51,6 +52,9 @@ type lexer struct {
 	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
 	outerPending      [][]*Node // the same for the statements around each open block
+	localLabels       [][]string // the labels that each open block declares with __label__ (locallabel.go)
+	labelBlocks       int        // the number of blocks that declared some
+	localLabelsAt     srcPos     // where the last such declaration ends
 	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
 	old               oldState  // old-style function definitions, see oldc.go
 }
@@ -86,7 +90,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 
 // nextAnon returns the next synthetic anonymous struct/union tag name.
 func (l *lexer) nextAnon() string {
-	name := fmt.Sprintf("__anon_%d", l.anonCount)
+	name := fmt.Sprintf("%s%d", anonTag, l.anonCount)
 	l.anonCount++
 	return name
 }
@@ -247,6 +251,7 @@ var keywords = map[string]int{
 	"__typeof":         TYPEOF,
 	"__typeof__":       TYPEOF,
 	"__auto_type":      AUTO_TYPE,
+	"__label__":        LOCAL_LABEL,
 	"__int128":         INT128,
 	"__int128_t":       INT128,
 	"signed":           SIGNED,
@@ -513,6 +518,7 @@ scan:
 		if missingKeywords[word] {
 			l.Error("'" + word + "' is a keyword of C23 that gaston does not support")
 		}
+		l.gnuWord(word, lval)
 		if word == "__extension__" {
 			l.scope.extension++ // until the parser has what it applies to, see extended
 			return EXTENSION
@@ -540,7 +546,6 @@ scan:
 		if word == "_Atomic" && l.atomicSpecifierAhead() {
 			return ATOMIC_SPEC
 		}
-		l.gnuWord(word)
 		if tok, ok := keywords[word]; ok {
 			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])

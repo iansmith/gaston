@@ -149,7 +149,6 @@ func TestAttrErrors(t *testing.T) {
 		"int x __attribute__((section));",
 		"int x __attribute__((alias(y)));",
 		"int x __attribute__((weak(1)));",
-		"int x __attribute__((constructor));",
 		"void f(void) __attribute__((constructor(65536)));",
 		"void f(void) __attribute__((constructor(-1)));",
 		"int n; void f(void) __attribute__((constructor(n)));",
@@ -293,5 +292,141 @@ int f(void) { struct s __attribute__((packed)) { char c; long b; }; struct s x; 
 	body := prog.Children[1].Children[0]
 	if def := body.Children[0]; def.Kind != KindStructDef || def.Name == "s" || !def.IsPacked {
 		t.Errorf("inner definition: kind %v, name %q, packed %v", def.Kind, def.Name, def.IsPacked)
+	}
+}
+
+// TestFunctionAttrIgnored: an attribute that says something about a function
+// only (constructor, destructor, gnu_inline, returns_twice) is ignored on a
+// variable, a member, a parameter, a typedef name and a type, and an asm label
+// on an automatic variable, each with the warning that gcc 13 on this host
+// gives for the declaration, in gcc's words.
+func TestFunctionAttrIgnored(t *testing.T) {
+	const asm = "warning: ignoring 'asm' specifier for non-static local variable "
+	ignored := func(names ...string) (w []string) {
+		for _, name := range names {
+			w = append(w, "warning: '"+name+"' attribute ignored")
+		}
+		return w
+	}
+	for _, tt := range []struct {
+		src  string
+		want []string
+	}{
+		{"int v __attribute__((constructor));", ignored("constructor")},
+		{"__attribute__((destructor)) int v;", ignored("destructor")},
+		{"int v __attribute__((__constructor__)) = 3; int main(void) { return v; }", ignored("constructor")},
+		{"int v __attribute__((constructor(101)));", ignored("constructor")},
+		{"extern int v __attribute__((constructor));", ignored("constructor")},
+		{"int *p __attribute__((constructor)) = 0, **q = &p;", ignored("constructor")},
+		{"void (*fp)(void) __attribute__((constructor));", ignored("constructor")},
+		{"void (*__attribute__((constructor)) fp)(void);", ignored("constructor")},
+		{"int (*fp)(void) __attribute__((returns_twice));", ignored("returns_twice")},
+		{"int v __attribute__((gnu_inline));", ignored("gnu_inline")},
+		{"int v __attribute__((returns_twice));", ignored("returns_twice")},
+		{"int v __attribute__((constructor, aligned(16)));", ignored("constructor")},
+		{"int v __attribute__((constructor)) __attribute__((weak));", ignored("constructor")},
+		{"__attribute__((constructor)) int a, b;", ignored("constructor", "constructor")},
+		{"int a __attribute__((constructor)), g(void) __attribute__((constructor));", ignored("constructor")},
+		{"__attribute__((constructor)) void f(void), (*fp)(void);", ignored("constructor")},
+		{"void f(void) __attribute__((constructor)); int v __attribute__((constructor, unused)) = 3;", ignored("constructor")},
+		{"enum e { A } v __attribute__((constructor));", ignored("constructor")},
+		{"__attribute__((constructor)) struct s { int a; } v;", ignored("constructor")},
+		{"typedef int T __attribute__((constructor));", ignored("constructor")},
+		{"__attribute__((constructor)) typedef int T;", ignored("constructor")},
+		{"typedef int T __attribute__((destructor)), U;", ignored("destructor")},
+		{"struct s { int m __attribute__((constructor)); };", ignored("constructor")},
+		{"union u { int m __attribute__((destructor)); };", ignored("destructor")},
+		{"struct s { void (*m)(void) __attribute__((constructor)); int (*n)(void) __attribute__((returns_twice)); };", ignored("constructor", "returns_twice")},
+		{"void f(int p __attribute__((constructor)));", ignored("constructor")},
+		{"int f(int (*cb)(void) __attribute__((constructor)));", ignored("constructor")},
+		{"void f(void) { int v __attribute__((constructor)); v = 1; }", ignored("constructor")},
+		{"void f(void) { static int v __attribute__((destructor)); v = 1; }", ignored("destructor")},
+		{"void f(void) { extern int v __attribute__((constructor)); v = 1; }", ignored("constructor")},
+		{"void f(void) { for (int i __attribute__((constructor)) = 0; i < 1; i++); }", ignored("constructor")},
+		{"struct __attribute__((constructor)) s { int a; };", []string{"warning: 'constructor' attribute does not apply to types"}},
+		{"enum __attribute__((destructor)) e { A };", []string{"warning: 'destructor' attribute does not apply to types"}},
+		{"struct s { int a; } __attribute__((constructor));", []string{"warning: 'constructor' attribute does not apply to types"}},
+		{"struct s { int a; } __attribute__((constructor)) v;", []string{"warning: 'constructor' attribute does not apply to types"}},
+		{"struct s { int a; } __attribute__((no_instrument_function));", []string{"warning: 'no_instrument_function' attribute does not apply to types"}},
+		{"enum e { A } __attribute__((no_instrument_function));", []string{"warning: 'no_instrument_function' attribute does not apply to types"}},
+		// on a function it is not ignored, in a block either
+		{"void f(void) __attribute__((constructor)), g(void) __attribute__((destructor)); int v;", nil},
+		{"void f(void) { void g(void) __attribute__((constructor)); g(); }", nil},
+
+		{"void f(void) { int x __asm__(\"foo\"); x = 1; }", []string{asm + "'x'"}},
+		{"int f(void) { int x __asm__(\"foo\") = 1; return x; }", []string{asm + "'x'"}},
+		{"int f(void) { int a[2] __asm__(\"foo\") = {1, 2}; struct { int m; } s __asm__(\"bar\") = {3}; return a[1] + s.m; }", []string{asm + "'a'", asm + "'s'"}},
+		{"int f(void) { int n = 0; for (int i __asm__(\"i\") = 0; i < 3; i++) n += i; return n; }", []string{asm + "'i'"}},
+		{"void f(void) { int x __asm__(\"\"); x = 1; }", []string{asm + "'x'"}},
+		{"int f(void) { int x __asm__(\"foo\") = 1, y __asm__(\"foo\") = 2; return x + y; }", []string{asm + "'x'", asm + "'y'"}},
+		{"int f(void) { int x __asm__(\"f\") = 1; return x; }", []string{asm + "'x'"}},
+		{"int f(void) { int *p __asm__(\"foo\") = 0; { int p __asm__(\"bar\") = 2; return p; } }", []string{asm + "'p'", asm + "'p'"}},
+		{"int f(void) { volatile int x __asm__(\"foo\") __attribute__((unused)) = 1; return x; }", []string{asm + "'x'"}},
+		// a variable with a symbol keeps its label
+		{"int f(void) { extern int x __asm__(\"foo\"); return x; }", nil},
+		{"int f(void) { int g(void) __asm__(\"gg\"); return g(); }", nil},
+	} {
+		err, warnings := compileWarnings(t, tt.src+"\n")
+		var want strings.Builder
+		for _, w := range tt.want {
+			want.WriteString("test.c:1: " + w + "\n")
+		}
+		if err != "" || warnings != want.String() {
+			t.Errorf("%s\n\tgot error %q, warnings %q\n\twant warnings %q", tt.src, err, warnings, want.String())
+		}
+	}
+
+	// The ignored attribute leaves nothing behind, and the label names nothing.
+	prog, l := parseAttrs("int v __attribute__((constructor(101), destructor)) = 1;\nvoid f(void) { int x __asm__(\"foo\") = 1; }\n")
+	if s := l.symAttrs["v"]; l.errors != 0 || s != nil && (s.InitArray != "" || s.FiniArray != "") || len(prog.AsmLabels) != 0 {
+		t.Errorf("%d errors, attributes of v %+v, asm labels %v", l.errors, l.symAttrs["v"], prog.AsmLabels)
+	}
+
+	// What is still an error: gcc accepts the first two (a static variable
+	// in a function gets the label, "x19" is a register) and rejects the last
+	// ("constructor priorities must be integers from 0 to 65535 inclusive").
+	for _, tt := range []struct{ src, want string }{
+		{"int f(void) { static int x __asm__(\"foo\") = 1; return x; }", "asm label on 'x', which is not a global symbol, is not supported"},
+		{"int f(void) { register int x __asm__(\"x19\") = 1; return x; }", "register variable bound with __asm__ is not supported"},
+		{"void f(void) __attribute__((constructor(65536)));", "bad argument of attribute 'constructor'"},
+	} {
+		if err, _ := compileWarnings(t, tt.src+"\n"); !strings.Contains(err, tt.want) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+}
+
+// TestIgnoredAttributeOptions: the warning of an ignored attribute is gcc's
+// -Wattributes, and the one of an ignored asm label has no name: -w and
+// -Werror are all that change it. With GASTON_CHECK_GCC gcc must agree on
+// whether each compiles.
+func TestIgnoredAttributeOptions(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"attr.c": "int v __attribute__((constructor));\nstruct __attribute__((destructor)) s { int a; };\n",
+		"asm.c":  "int f(void) { int x __asm__(\"foo\") = 1; return x; }\n",
+	})
+	for _, tt := range []struct {
+		file, opts     string
+		fails, warning bool
+	}{
+		{"attr.c", "", false, true}, {"attr.c", "-w", false, false}, {"attr.c", "-Wno-attributes", false, false},
+		{"attr.c", "-Werror", true, false}, {"attr.c", "-Werror=attributes", true, false},
+		{"attr.c", "-Werror -Wno-error=attributes", false, true}, {"attr.c", "-Werror -Wno-attributes", false, false},
+		{"attr.c", "-pedantic-errors", false, true}, {"attr.c", "-Werror -w", false, false},
+		{"asm.c", "", false, true}, {"asm.c", "-w", false, false}, {"asm.c", "-Werror", true, false},
+		{"asm.c", "-Wno-attributes", false, true}, {"asm.c", "-Werror=attributes", false, true},
+		{"asm.c", "-pedantic-errors", false, true}, {"asm.c", "-std=c99 -pedantic-errors", false, true},
+	} {
+		args := append(strings.Fields(tt.opts), "-c", "-o", "/dev/null", tt.file)
+		got := runIn(t, dir, bin, args...)
+		if (got.status != 0) != tt.fails || strings.Contains(got.stderr, "warning:") != tt.warning {
+			t.Errorf("%s %q: status %d, want failure %v, warning %v\n%s", tt.file, tt.opts, got.status, tt.fails, tt.warning, got.stderr)
+		}
+		if checkGcc() {
+			if gcc := runIn(t, dir, "gcc", args...); (gcc.status != 0) != tt.fails || strings.Contains(gcc.stderr, "warning:") != tt.warning {
+				t.Errorf("%s %q: gcc: status %d, want failure %v, warning %v\n%s", tt.file, tt.opts, gcc.status, tt.fails, tt.warning, gcc.stderr)
+			}
+		}
 	}
 }

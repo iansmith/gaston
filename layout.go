@@ -88,7 +88,7 @@ func naturalLayout(ct *CType, defs map[string]*StructDef) (size, align int, err 
 	case TypeStruct:
 		sd := defs[ct.Tag]
 		if sd == nil {
-			return 0, 0, fmt.Errorf("struct or union '%s' is incomplete", ct.Tag)
+			return 0, 0, fmt.Errorf("struct or union '%s' is incomplete", writtenTag(ct.Tag))
 		}
 		return sd.Size, sd.Align, nil
 	case TypeIntArray:
