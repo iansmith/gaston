@@ -1189,3 +1189,28 @@ func TestMisplacedAttribute(t *testing.T) {
 		{always, "void xf(void) { return " + u + "; }", true},
 	})
 }
+
+// TestParameterBoundNames: the bound of an array parameter is an expression
+// like any other, also in a declaration that is no definition, where nothing
+// evaluates it: gcc has "'xm' undeclared here (not in a function)".
+func TestParameterBoundNames(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void xf(int xn, int xa[xn], int xb[xn * 2], int xc[sizeof xa], int xd[static xn + 1], int xe[xn][xn], int (*xg)[xn], int xh[*]);", true},
+		{ok, "enum { XE = 3 }; void xf(int xa[i], int xb[XE + i], int xc[f0()], int xd[sizeof(struct { int x; }) + i], int xe[sp->a]);", true},
+		{ok, "void xg(int xn, int xa[xn], int xb[i + 1]); extern void xh(int xm, int xc[xm]);", false},
+		{ok, "typedef void XF(int xn, int xa[xn]); XF *xp; void xg(void (*xq)(int xn, int xa[xn + 1]));", true},
+		{ok, "void xf(xn, xa) int xn; int xa[xn]; { }", true},
+		{ok, "int xf(int xn, int (*xa)[xn], int (*xb)[sizeof *xa], int xc[sizeof *xa / sizeof **xa + xn]);", true},
+		{always, "void xf(int xa[xnosuch]);", true},
+		{always, "void xf(int xn, int xa[xm]);", true},
+		{always, "void xf(int xn, int xa[xn + xnosuch]) { }", true},
+		{always, "void xf(int xa[xb], int xb);", true},
+		{always, "void xf(int xn, void xg(int xa[xn], int xb[xm]));", true},
+		{always, "void xg(int xa[xnosuch]);", false},
+		{always, "void xf(int xa[1.5 + xnosuch]);", true},
+		{always, "void xg(void (*xq)(int xn, int xa[xn + xnope]));", true},
+		{always, "void xf(int xn, int xa[xn == 0 ? xnosuch : 1]);", true},
+		{always, "void xf(int xa[sp->xnosuch]);", true},
+		{always, "void xf(xn, xa) int xn; int xa[xq]; { }", true},
+	})
+}

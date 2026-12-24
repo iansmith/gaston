@@ -537,14 +537,24 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 	return ct, sizes
 }
 
-// checkBound reports the bound of an array parameter that is seen here not to
-// be an integer. Unless the declaration is a function definition, nothing
-// evaluates the bound, and so nothing else checks it.
+// checkBound reports what is wrong with the bound of an array parameter: a
+// name that is not declared, an operand of a wrong type, a bound that is no
+// integer. Unless the declaration is a function definition, nothing evaluates
+// the bound, and so nothing else checks it.
 func (l *lexer) checkBound(bound *Node, name string) {
 	c := bound.clone() // checking rewrites the tree
 	var errs []string
-	if checkExpr(c, l.sym, &errs); len(errs) == 0 && !isIntegerType(decay(typeOf(c)).Kind) {
+	checkExpr(c, l.sym, &errs)
+	if slices.ContainsFunc(errs, func(e string) bool { return strings.Contains(e, sizeVarPrefix) }) {
+		// The bound has the size of a variable length array in it, whose
+		// variable is declared after the parameters (noteDecls).
+		return
+	}
+	if len(errs) == 0 && !isIntegerType(decay(typeOf(c)).Kind) {
 		l.Error(fmt.Sprintf("size of array %s has non-integer type", name))
+	}
+	for _, e := range errs {
+		l.Error(e)
 	}
 }
 
