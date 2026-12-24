@@ -20,11 +20,14 @@ type lexer struct {
 	result            *Node             // set by the top-level grammar action
 	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
 	constVal          int               // value of a CONST_ARG, see constArg
+	inConstArg        bool              // constArg is running
 	enumNext          enumValue         // of the next enumeration constant without "="
 	folded            TypeKind          // the type of the expression that foldInt folded last
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	operands          unevaluated       // the operands of sizeof, _Alignof and typeof being read, see parseconst.go
-	wide              bool              // the constant folded last has a shift by the width of its type or more in it, see parseconst.go
+	lax               string            // why the constant folded last is one only as GCC folds it, or "": see parseconst.go
+	again             bool              // foldAgain is running
+	overflowed        bool              // the constant folded last is the result of an operation that overflowed
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
 	inline            inlineState       // the functions declared inline, see inlinefn.go

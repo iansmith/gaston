@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -327,7 +328,6 @@ func (st *symTable) warnOverflow(n *Node) {
 	}
 	for _, c := range n.Children {
 		if st.hasOverflow(c) {
-			st.overflowed[n] = true
 			return
 		}
 	}
@@ -393,6 +393,76 @@ func (st *symTable) hasOverflow(n *Node) bool {
 		if st.hasOverflow(c) {
 			return true
 		}
+	}
+	return false
+}
+
+// carriesOverflow reports whether the value of the constant n is computed from
+// the result of an operation in it that has overflowed: what GCC calls an
+// overflow in a constant expression. An operator that gives a truth value ends
+// that. The conversion of a floating constant to an integer type overflows
+// where the type has no such value, which GCC does not call an overflow until
+// a constant is needed.
+func (st *symTable) carriesOverflow(n *Node) bool {
+	switch {
+	case st.overflowed[n]:
+		return true
+	case n.Kind == KindBinOp && !isComparison(n.Op):
+		l, r := n.Children[0], n.Children[1]
+		return !isAddressType(decay(typeOf(l)).Kind) && !isAddressType(decay(typeOf(r)).Kind) && (st.carriesOverflow(l) || st.carriesOverflow(r))
+	case n.Kind == KindUnary && n.Op != "!":
+		return st.carriesOverflow(n.Children[0])
+	case n.Kind == KindCast && n.Type != TypeBool:
+		from := n.Children[0]
+		if v, ok := st.evalConst(from); ok && v.isFP && !v.cplx && isIntegerType(n.Type) {
+			return !fitsInteger(v.fval, n.Type)
+		}
+		return st.carriesOverflow(from)
+	case n.Kind == KindTernary && len(n.Children) == 3:
+		if v, ok := st.evalConst(n.Children[0]); ok && !v.weak {
+			if v.isTrue() {
+				return st.carriesOverflow(n.Children[1])
+			}
+			return st.carriesOverflow(n.Children[2])
+		}
+	}
+	return false
+}
+
+// fitsInteger reports whether the integer type t has the value of f without
+// its fraction.
+func fitsInteger(f float64, t TypeKind) bool {
+	bits := intBits(t)
+	lo, hi := 0.0, math.Ldexp(1, bits)
+	if !isUnsignedType(t) {
+		lo, hi = -math.Ldexp(1, bits-1), math.Ldexp(1, bits-1)
+	}
+	f = math.Trunc(f)
+	return f >= lo && f < hi
+}
+
+// reportOverflow gives the pedantic warnings for the constant n, needed where
+// what tells, in which an operation overflows.
+func (st *symTable) reportOverflow(n *Node, what string, errs *[]string) {
+	switch {
+	case !st.pedantic():
+	case st.carriesOverflow(n):
+		st.report(errs, ifPedantic, constantOverflow)
+	case st.shownOverflow(n):
+		st.report(errs, ifPedantic, "%s: %s", what, laxOverflow)
+	}
+}
+
+// shownOverflow reports whether GCC, with -pedantic, says of the constant n in
+// a static initializer that it is no constant expression because of an
+// operation that overflows. It does when that is an operand of a comparison,
+// "&&" or "||" or of a cast to _Bool, not of "!" or as the condition of "?:".
+func (st *symTable) shownOverflow(n *Node) bool {
+	switch {
+	case n.Kind == KindBinOp && isComparison(n.Op), n.Kind == KindLogAnd, n.Kind == KindLogOr, n.Kind == KindCast && n.Type == TypeBool:
+		return st.hasOverflow(n)
+	case n.Kind == KindBinOp, n.Kind == KindUnary, n.Kind == KindTernary, n.Kind == KindCast && isIntegerType(n.Type):
+		return slices.ContainsFunc(n.Children, st.shownOverflow)
 	}
 	return false
 }

@@ -516,3 +516,33 @@ func TestEnumIntMismatchWarning(t *testing.T) {
 		}
 	}
 }
+
+// TestOverflowInConstantExpression: with -pedantic gcc says where a constant
+// is needed that comes from an operation that overflowed, and -pedantic-errors
+// makes that an error. gaston gave the default warning only, about the
+// operation, and took such a constant for the size of an array too. The
+// default warning came twice for the bound of a variable length array.
+func TestOverflowInConstantExpression(t *testing.T) {
+	checkGccWarnings(t, "warn_overflow_const", "-pedantic")
+	const sum = "2147483647 + 1"
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "int xa = " + sum + ";", true},
+		{ifPedantic, "static long xa = " + sum + "; (void)xa;", false},
+		{ifPedantic, "enum { XA = " + sum + " };", true},
+		{ifPedantic, "enum { XA = (" + sum + ") < 0 };", true},
+		{ifPedantic, "int xa = (" + sum + ") < 0;", true},
+		{ifPedantic, "int xa = (" + sum + ") && 1;", true},
+		{ifPedantic, "int xa[] = {[" + sum + " < 0] = 1};", true},
+		{ifPedantic, "struct xs { int xb : (" + sum + " < 0) + 1; };", true},
+		{ifPedantic, "_Static_assert(" + sum + " < 0, \"\");", true},
+		{ifPedantic, "switch (i) { case " + sum + ": ; }", false},
+		{ifPedantic, "switch (i) { case " + sum + " > 0: ; }", false},
+		{always, "int xa[" + sum + " < 0 ? 3 : 4];", true},
+		{always, "int xa[" + sum + " + 2147483647 + 3];", true},
+		{always, "_Alignas((" + sum + " < 0) * 8) int xa;", true},
+		{always, "static int xa[" + sum + " < 0 ? 3 : 4]; (void)xa;", false},
+		{ok, "int xa[" + sum + " < 0 ? 3 : 4]; (void)xa;", false},
+		{ok, "int xa = " + sum + "; (void)xa;", false},
+		{ok, "int xa __attribute__((aligned((" + sum + " < 0) * 8)));", true},
+	})
+}
