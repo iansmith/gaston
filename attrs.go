@@ -37,6 +37,7 @@ const (
 	attrNoReturn
 	attrReturns // not one attribute but those that noreturn conflicts with: noreturn.go
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
+	attrCopy    // the attributes of another declaration: copyattr.go
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -65,6 +66,8 @@ var attrKinds = map[string]attrKind{
 	"always_inline": attrAlwaysInline,
 
 	"noreturn": attrNoReturn,
+
+	"copy": attrCopy,
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -78,7 +81,6 @@ var unsupportedAttrs = map[string]bool{
 	"weakref":               true, // the static name stands for another symbol
 	"ifunc":                 true, // the symbol is what a resolver returns
 	"symver":                true, // the definition gets a versioned name
-	"copy":                  true, // takes the attributes of another declaration
 	"aarch64_vector_pcs":    true, // the callee preserves other registers
 	"arm_sve_vector_bits":   true, // the type gets a fixed vector length
 	"signed_bool_precision": true, // a boolean vector element of that width
@@ -578,6 +580,11 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			if a.str, ok = l.cleanupArg(arg, hasArg); !ok {
 				continue
 			}
+		case attrCopy:
+			if a.str, a.num = l.copyArg(arg); a.num == 0 {
+				continue
+			}
+			ok = true
 		case attrConstructor:
 			a.str, ok = l.arraySection(".init_array", arg, argPos, hasArg)
 			a.bad, ok = !ok, true
@@ -835,7 +842,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 // names. Only "aligned" says something about a type.
 func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 	aligns := make([]int, len(names))
-	for _, a := range attrs {
+	for _, a := range l.withCopies(attrs) {
 		if functionOnly(a.kind) {
 			l.ignored(a)
 			continue
@@ -864,7 +871,11 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 }
 
 func (l *lexer) applyAttr(n *Node, a declAttr) {
+	l.copyable(n, a)
 	switch a.kind {
+	case attrCopy:
+		l.applyCopy(n, a)
+		return
 	case attrAligned:
 		n.Align = max(n.Align, a.num)
 		if n.Kind == KindFunDecl {

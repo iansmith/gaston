@@ -42,6 +42,7 @@ var intSemanticsTests = []string{
 	"clear_padding",          // __builtin_clear_padding: every padding bit of structs, unions, bit-fields, arrays, and no other
 	"vla_pointer_member",     // "struct { int (*p)[n]; }" in a function: the member is a pointer, the array type has the size of the declaration
 	"enum_mode",              // __attribute__((mode(M))) on the definition of an enumerated type: the type has the mode's integer type
+	"copy_attr",              // __attribute__((copy(name))): constructors and destructors, alignments, a cleanup and noreturn of the copy
 	"func_section",           // __attribute__((section("name"))) on a function, whatever the name: calls, addresses, what the function refers to
 	"builtin_old_definition", // an old-style definition discards the built-in function, unless the name was declared before
 	"builtin_expect",
