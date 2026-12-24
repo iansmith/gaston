@@ -121,6 +121,7 @@ var packages = []pkg{
 	gnu("make", "make-4.4.1", "--disable-load", "--without-guile"),
 	gnu("diffutils", "diffutils-3.10"),
 	gnu("gzip", "gzip-1.13"),
+	gnu("xz", "xz-5.4.7", "--disable-shared"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that

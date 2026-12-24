@@ -142,3 +142,8 @@ fetch diffutils-3.10 diffutils-3.10.tar.xz \
 fetch gzip-1.13 gzip-1.13.tar.xz \
 	7454eb6935db17c6655576c2e1b0fabefd38b4d0936e0f87f48cd062ce91a057 \
 	https://ftp.gnu.org/gnu/gzip/gzip-1.13.tar.xz
+# Signed by Lasse Collin; the signature verified against the key on tukaani.org.
+# 5.4.6 was released by the author of the backdoor of 5.6.
+fetch xz-5.4.7 xz-5.4.7.tar.xz \
+	016182c70bb5c7c9eb3465030e3a7f6baa25e17b0e8c0afe92772e6021843ce2 \
+	https://github.com/tukaani-project/xz/releases/download/v5.4.7/xz-5.4.7.tar.xz
