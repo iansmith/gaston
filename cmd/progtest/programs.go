@@ -38,8 +38,11 @@ type program struct {
 	// gen names the files that a configure step or a build rule would make:
 	// each is copied into the generated directory, under the key, from a
 	// file of the sources or, with "ours/", of the workloads.
-	gen  map[string]string
-	bins []binary
+	gen map[string]string
+	// generate writes more of the generated directory, after gen, with the
+	// program's own tools.
+	generate func(g generator) error
+	bins     []binary
 	// setup fills a work directory with what the steps read.
 	setup   func(src, workloads, work string) error
 	steps   []step

@@ -30,6 +30,7 @@ type symTable struct {
 	globals     map[string]*symEntry
 	locals      map[string]*symEntry // nil when not inside a function
 	funcs       map[string]*FuncSig
+	library     map[string]string       // the library functions used by a __builtin_ name, by that name: see knownBuiltin
 	structDefs  map[string]*StructDef   // registered struct types
 	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string                // reported by semCheck
@@ -40,6 +41,7 @@ type symTable struct {
 	pos         srcPos                  // of what is being checked
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
+	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
 	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
 	extension   int                     // what is being checked is inside this many __extension__
@@ -83,13 +85,18 @@ func (e *symEntry) declaredAlign() int {
 // charPtee is the canonical CType for a char pointee (shared singleton).
 var charPtee = leafCType(TypeChar)
 
-func newSymTable() *symTable {
-	voidPtee := leafCType(TypeVoid) // pointee for void*
-	st := &symTable{
+// emptySymTable returns a symbol table that declares nothing.
+func emptySymTable() *symTable {
+	return &symTable{
 		globals:    make(map[string]*symEntry),
 		funcs:      make(map[string]*FuncSig),
 		structDefs: make(map[string]*StructDef),
 	}
+}
+
+func newSymTable() *symTable {
+	voidPtee := leafCType(TypeVoid) // pointee for void*
+	st := emptySymTable()
 	// Standard C library functions — provided by libgastonc.a at link time.
 	st.funcs["input"] = &FuncSig{Name: "input", ReturnType: TypeInt, IsExtern: true}
 	st.funcs["output"] = &FuncSig{Name: "output", ReturnType: TypeVoid, IsExtern: true,
@@ -419,6 +426,7 @@ func semCheck(prog *Node, requireMain bool) error {
 		st.leave(outer, &errs)
 	}
 	st.answerObjectSizes()
+	st.nameLibraryBuiltins(prog)
 	if requireMain && st.funcs["main"] == nil {
 		errs = append(errs, "no 'main' function defined")
 	}
@@ -893,9 +901,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		e := st.lookup(n.Name)
 		if e == nil {
 			// Not a variable — check if it's a function name used as a value (func ptr assignment).
-			if sig, ok := st.funcs[n.Name]; ok {
+			if fn := st.functionNamed(n, errs); fn != nil {
 				n.Type = TypeFuncPtr
-				n.Pointee = &CType{Kind: TypeFuncPtr, IsFuncType: true, Fn: sig.funcType()}
+				n.Pointee = &CType{Kind: TypeFuncPtr, IsFuncType: true, Fn: fn}
 				return TypeFuncPtr
 			}
 			*errs = append(*errs, fmt.Sprintf("undefined variable '%s'", n.Name))
@@ -1145,6 +1153,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child))
 			} else {
 				st.keepsArray = true
+				st.unconverted = child
 				checkExpr(child, st, errs)
 				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
@@ -1178,6 +1187,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			child := n.Children[0]
 			object = child
 			st.keepsArray = true
+			st.unconverted = child
 			checkExpr(child, st, errs)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
@@ -1321,9 +1331,12 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if sig == nil {
 			sig = st.implicitFunc(n, errs)
 		}
-		shown := sourceName(absName(n.Name))
+		shown := sourceName(n.Name)
 		if b := st.absBuiltin(n.Name, sig); b != nil {
-			n.Name, sig = b.Name, b // an operation, not a call: absbuiltin.go
+			n.Name = b.Name // an operation, not a call: absbuiltin.go
+			if sig.typ == nil || compatibleFuncs(sig.typ, b.typ) {
+				sig = b
+			}
 		}
 		for _, arg := range n.Children {
 			checkExpr(arg, st, errs)
@@ -1367,6 +1380,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	if !n.AutoType {
 		st.lvalueOnly = expr
 		st.keepsArray = true
+		st.unconverted = expr
 	}
 	checkExpr(expr, st, errs)
 	if n.AutoType {

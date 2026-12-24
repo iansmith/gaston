@@ -24,7 +24,9 @@ step exits other than as the list says: such a workload would check nothing.
 ## Programs
 
 The file lists, defines and steps are in `cmd/progtest/programs.go`; our own
-inputs are in `workloads/`. The sources are never edited.
+inputs are in `workloads/`. The sources are never edited. A program whose
+build rules write some of its sources has a `generate` function that does
+what the rules do, into the build's generated directory (`generate.go`).
 
 | Program | Workload |
 |---|---|
@@ -56,6 +58,9 @@ inputs are in `workloads/`. The sources are never edited.
 | oksh 7.5 | the OpenBSD Korn shell on `oksh-run.sh`: expansion, arithmetic, functions, arrays, here documents, pipes, subshells, redirection, traps, signals and jobs, with itself as the only other program; `pconfig.h` is ours |
 | pdpmake 2.0.3 | a POSIX make on three makefiles of ours, 20 runs: the macro assignments and substitutions, inference rules, out-of-date decisions on files with fixed times, `::` rules, includes, conditionals, a recursive call, `-n -q -s -k -i -e`, and errors; commands run under the machine's `/bin/sh` |
 | byacc 20240109 | Berkeley Yacc on the 68 grammars of its test suite (36 are errors it must report), with `-g -r -t -l -P -i -s -p -o -H`; and four of the parsers the package ships as yacc wrote them, on a calculation |
+| dash 0.5.12 | the Debian Almquist shell on `dash-run.sh`: 296 lines of output from the expansions, arithmetic, patterns, control flow, functions, `printf`, `echo` and `test`, here documents, pipes, redirection, variables and command lookup, traps, signals and jobs, with itself as the only other program; and seven runs with options. `config.h` is ours. The tarball has no generated source: the eleven files that `src/Makefile.am` writes are written the same way before each build, by the package's two shell scripts, the preprocessor and its four C programs, which gcc builds for both |
+| dash 0.5.12, its generators | `dash-tools`: `mkinit`, `mknodes`, `mksyntax` and `mksignames`, built by each compiler and run as the build rules run them; the six files they write, which dash is compiled from, must be the same bytes |
+| bmake 20230723 | the make of NetBSD on the 384 unit tests of its package that run on this machine, as its `make test` runs them: `bmake-tests.mk`, ours, starts the package's `unit-tests/Makefile` with the make under test, which runs every test in a make of its own and filters directories, process numbers and times out of the output; all of that output is compared, and which tests fail (one, in both builds). The commands run under the machine's `/bin/sh`, `sed`, `awk` and `diff`. `config.h` is ours |
 | TinyCC 0.9.27, compiling itself | `tcc-self`: the tcc of each build compiles `tcc.c` and `lib/lib-arm64.c`; the build's own linker and musl make a second tcc of those objects, which compiles `tcc.c` again and 82 programs of tcc's `tests/tests2` (all that its Makefile runs on arm64, but the two that need `tcc -run`); those are linked the same way and run. Every object must be the same bytes in both builds, and every program must print the same. The linking is the harness's: tcc 0.9.27 cannot link the musl that gcc built |
 
 A program that does not build as it is has a second entry that avoids the
@@ -69,7 +74,7 @@ construct, so that the rest of it is still checked:
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
 | `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
-| `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11) |
+| `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11, fixed: `onig` has them) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 | `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run (reduction 16) |
 
@@ -79,7 +84,7 @@ since PR #100, and it passes.
 ## Their own build systems
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
-diffutils, gzip, xz and tar with their own `configure` and `make` and `CC="gaston -musl"`,
+diffutils, gzip, xz, tar, ncurses, expat, SQLite and curl with their own `configure` and `make` and `CC="gaston -musl"`,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
 one for each test that automake's or GNU make's test driver or an Autotest
 suite reports. It exits 1 on
@@ -93,14 +98,25 @@ The builds are in `build/buildsys/<package>`, their output in
 readelf (the tests of zstd) and perl (those of GNU make), and does not need
 makeinfo.
 
+expat's `runtests_cxx` is covered by neither compiler: the host has no C++
+compiler, and a preset configure variable says there is one so that `runtests`
+is built.
+
+SQLite has no tests either. Its run step answers `workloads/buildsys-sqlite.sql`
+(joins, grouping, window functions, recursive queries, REALs, transactions,
+integrity checks) and must print `buildsys-sqlite.out`, the musl-gcc build's
+279 lines, byte for byte. `quote()` of a REAL is left out: it writes more than 17
+digits one way or another as `long double` is wider than `double` or not.
+`sqlite3.c` (257,679 lines) takes gaston 1.6 s and `musl-gcc -O0` 4.0 s.
+
 The reference for a failure is the same run with another compiler, in
 `build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of
 a package can be compared:
 
     go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
 
-libtool takes `-static` off the command line, so for libpng, PCRE2 and xz the
-reference is a script that runs `musl-gcc -static "$@"`.
+libtool takes `-static` off the command line, so for the packages that use it
+(libpng, PCRE2, xz, expat, SQLite, curl) the reference is a script that runs `musl-gcc -static "$@"`.
 
 ### Where configure answers differently from musl-gcc
 
@@ -117,13 +133,17 @@ reference is a script that runs `musl-gcc -static "$@"`.
 | gzip | `HAVE_SAME_LONG_DOUBLE_AS_DOUBLE`, `LDBL_EXPBIT0_*` | 1, word 1 bit 20 | unset, word 3 bit 16 | `long double` is `double` under `-musl`, as the sysroot is built |
 | xz | `lt_cv_prog_compiler_pic_works` | no | yes | libtool sees the warning that `-fPIC` is not supported; only shared libraries need it |
 | tar | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
+| ncurses | none | | | |
+| expat | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
+| curl | `curl_cv_def___GNUC__`, warning options in `CFLAGS` | 4 | 13 | `__GNUC__` is 4.2 by decision; `curl_config.h` is the same |
+| sqlite | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
 
-## What the failures are (master after PR #111)
+## What the failures are (master after PR #112)
 
-34 of the 38 entries pass. `brotli`, `xxhash` (inline asm, reduction 6) and
-`onig` (universal character names, 11) do not compile, and each has a second
-entry that avoids the construct and passes. `tcc-self` gives wrong output
-(reduction 16). Every other program passes as its authors wrote it, LibTomMath
+38 of the 41 entries pass. `brotli` and `xxhash` (inline asm, reduction 6) do
+not compile, and each has a second entry that avoids the construct and passes.
+`onig` passes since universal character names exist (reduction 11).
+`tcc-self` gives wrong output (reduction 16). Every other program passes as its authors wrote it, LibTomMath
 with its 128-bit product among them.
 
 Each failure is the first one the program meets, reduced to a file in
@@ -143,12 +163,30 @@ ordinary C each one stops:
 | 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |
 | 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
-| 11 | `universal-character-name.c` | `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported" | onig |
+| 11 | `universal-character-name.c` | fixed on this branch (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
 | 12 | `known-condition.c` | fixed by PR #109 (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
 | 13 | `mode-attribute.c` | fixed by PR #108 (it was: `__attribute__((mode(TI)))` and the other integer modes are an error; before batch 29 they were ignored, and the 128-bit product silently had 64 bits) | ltm |
 | 14 | `iec-559-macros.c` | fixed by PR #109 for the names gcc itself predefines (it was: `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined); `<stdc-predef.h>` is glibc's and is not included, as under musl-gcc | ltm and ltm-32bit, which pass now |
 | 15 | `movw-relocation.s` | fixed by PR #109 (it was: the linker refuses `R_AARCH64_MOVW_UABS_*`, an absolute address in the immediates of MOVZ and MOVK); an object for the assembler, since neither gcc nor gaston writes that from C | tcc-self: every object TinyCC writes |
 | 16 | `long-double-size.c` | `long double` has 8 bytes under `-mlong-double-64`, which the harness passes because the musl that gaston builds is built with it; gcc's has 16 | tcc-self: a tcc built that way refuses every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it cannot compile itself |
+| 17 | `unused-static-inline.c` | fixed on this branch (it was: a static function that is declared inline is compiled although nothing refers to it, so what it calls has to exist; gcc compiles it only if something compiled refers to it, at -O0 too) | dash-tools: `mksyntax.c` includes `parser.h`, whose inline functions call into the parser; any file that includes a header for part of what it defines |
+
+### Known differences that stop no program
+
+- `-E` prints an identifier that was written with a universal character name
+  in UTF-8 (`\u00e9` and `é` both come out as `é`); gcc 13 prints
+  `\U000000e9` for both. The object file's symbol is the UTF-8 name in both
+  compilers, so the two link with each other.
+- gcc warns about an identifier that is not in Unicode normalization form C
+  (`-Wnormalized`); gaston does not.
+- A static function that is declared inline or `always_inline` and that nothing
+  refers to is checked but not compiled (reduction 17), so an error that only
+  code generation has is not reported in it. Those are all of the kind "gaston
+  does not provide this", where gcc accepts the function: "access to an _Atomic
+  object of N bytes needs the locks of libatomic", and the back end's own
+  limits (an operand that no instruction encodes). Every constraint that gcc
+  diagnoses in such a function is found before code generation and is still
+  reported (`TestOnDemandErrors`).
 
 `sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
 PR #92 (the `__sync_*` and `__atomic_*` builtins).

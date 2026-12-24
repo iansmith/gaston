@@ -23,6 +23,12 @@ func TestResults(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("testResults = %v, want %v", got, want)
 	}
+	// curl's driver.
+	got = testResults("PASS: 1300 - llist unit tests\nFAIL: 1601 - MD5: of a - b\nFAIL: 2 errors - see above\n")
+	want = [][2]string{{"1300", "PASS"}, {"1601", "FAIL"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("testResults = %v, want %v", got, want)
+	}
 	// Autotest.
 	got = testResults("  2: decompressing from stdin      ok\n 18: compress: bzip2      skipped (testsuite.at:243)\n" +
 		"101: a b   FAILED (x.at:7)\n102: c     expected failure (y.at:9)\n217 tests were successful.\n")
@@ -88,6 +94,31 @@ func TestWholeSeconds(t *testing.T) {
 	for d, want := range map[time.Duration]time.Duration{300 * time.Millisecond: time.Second, time.Second: time.Second, 1100 * time.Millisecond: 2 * time.Second} {
 		if got := wholeSeconds(d); got != want {
 			t.Errorf("wholeSeconds(%v) = %v, want %v", d, got, want)
+		}
+	}
+}
+
+// A step with an output file passes on exactly that output.
+func TestStepOutput(t *testing.T) {
+	root := t.TempDir()
+	workloads := filepath.Join(root, "third-party/programs/workloads")
+	if err := os.MkdirAll(workloads, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"in": "a\nb\n", "same": "a\nb\n", "part": "a\n"} {
+		if err := os.WriteFile(filepath.Join(workloads, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &config{root: root, dir: t.TempDir(), timeout: time.Minute}
+	if err := os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for output, class := range map[string]string{"same": pass, "part": failed} {
+		got := cfg.build(t.TempDir(), pkg{name: output, steps: []step{
+			{name: "run", argv: []string{"sh", "-c", "cat"}, input: "in", output: output}}})
+		if len(got) != 1 || got[0].class != class {
+			t.Errorf("%s: %v, want %s", output, got, class)
 		}
 	}
 }

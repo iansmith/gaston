@@ -290,6 +290,12 @@ func (cfg *config) build(p program, src, dir string, useGaston bool) built {
 		check(err)
 		check(os.WriteFile(filepath.Join(genDir, to), data, 0o644))
 	}
+	if p.generate != nil {
+		g := generator{src: src, dir: genDir, tools: filepath.Join(dir, "tools"), cc: cfg.refCC, limit: cfg.compile}
+		if err := p.generate(g); err != nil {
+			fatalf("%s: generating sources: %v", p.name, err)
+		}
+	}
 	expand := func(pattern string) []string {
 		if !strings.Contains(pattern, "*") {
 			return []string{pattern}

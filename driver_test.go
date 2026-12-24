@@ -1134,3 +1134,19 @@ func TestDriverStandardInput(t *testing.T) {
 		t.Errorf("- without -x: status %d: %s", got.status, got.stderr)
 	}
 }
+
+// --help succeeds and prints on standard output. curl's configure hides its
+// internal symbols only if "$CC --help --verbose" names fvisibility=.
+func TestHelp(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"--help", "--verbose"}} {
+		o, err := parseArgs(args)
+		if err != nil || !o.help {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+	var out strings.Builder
+	usage(&out)
+	if !strings.Contains(out.String(), "fvisibility=") {
+		t.Errorf("usage does not name -fvisibility=:\n%s", out.String())
+	}
+}

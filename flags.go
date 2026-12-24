@@ -100,7 +100,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		o.noDefaultLibs = true
 	case "nostartfiles":
 		o.noStartFiles = true
-	case "v":
+	case "v", "verbose":
 		o.verbose = true
 	case "pthread":
 		o.defines = append(o.defines, "_REENTRANT")

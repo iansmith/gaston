@@ -622,17 +622,115 @@ func TestBuiltinPrototypes(t *testing.T) {
 		{"s = __builtin_strchr(cs, 1); s = __builtin_strrchr(cs, 1); s = __builtin_strstr(cs, cs); v = __builtin_memchr(cv, 1, 1);", "", ""},
 		{"__builtin_puts(cs); __builtin_printf(cs, cs); __builtin_fprintf(v, cs); __builtin_sprintf(buf, cs); __builtin_snprintf(buf, 8, cs);", "", ""},
 		{"__builtin_prefetch(cs); __builtin_prefetch(ci, 0, 3); ci = __builtin_assume_aligned(ci, 4); v = __builtin_assume_aligned(cv, 8, 1);", "", ""},
-		{"__builtin_memcpy(cv, buf, 1);", "", "test.c:3: warning: 'memcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
-		{"__builtin_strcpy(cs, buf);", "", "test.c:3: warning: 'strcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
-		{"__builtin_memset(cv, 0, 1);", "", "test.c:3: warning: 'memset' arg 1: passing discards 'const' qualifier from pointer target type\n"},
-		{"__builtin_free(cs);", "", "test.c:3: warning: 'free' arg 1: passing discards 'const' qualifier from pointer target type\n"},
-		{"__builtin_strlen(ip);", "test.c:3: 'strlen' arg 1: passing of incompatible pointer types", ""},
-		{"__builtin_strcpy(ip, cs);", "test.c:3: 'strcpy' arg 1: passing of incompatible pointer types", ""},
+		{"__builtin_memcpy(cv, buf, 1);", "", "test.c:3: warning: '__builtin_memcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_strcpy(cs, buf);", "", "test.c:3: warning: '__builtin_strcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_memset(cv, 0, 1);", "", "test.c:3: warning: '__builtin_memset' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_free(cs);", "", "test.c:3: warning: '__builtin_free' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_strlen(ip);", "test.c:3: '__builtin_strlen' arg 1: passing of incompatible pointer types", ""},
+		{"__builtin_strcpy(ip, cs);", "test.c:3: '__builtin_strcpy' arg 1: passing of incompatible pointer types", ""},
 		{"__builtin_memcpy(ip, ci, 4); __builtin_memset(ip, 0, 4); __builtin_memcmp(ip, cu, 4);", "", ""},
 	} {
 		err, warnings := compileWarnings(t, decls+"void test(void) {\n"+tt.stmt+"\n}\n")
 		if err != tt.err || warnings != tt.warning {
 			t.Errorf("%s\n\tgot error %q, warnings %q\n\twant error %q, warnings %q", tt.stmt, err, warnings, tt.err, tt.warning)
+		}
+	}
+}
+
+// TestBuiltinOwnPrototype: that prototype is the one of the __builtin_ name
+// whatever the program declares under the name of the library function, which
+// is another function then. gcc 13 on this host says "conflicting types for
+// built-in function 'memcpy'; expected ..." at each of these declarations and
+// gives the calls the diagnostics that are here, with the name that was
+// called: "passing argument 1 of '__builtin_strlen' makes pointer from integer
+// without a cast" (a warning there, an error in gcc 14), "too many arguments
+// to function '__builtin_malloc'" (an error).
+func TestBuiltinOwnPrototype(t *testing.T) {
+	const decls = "const char *cs; const int *ci; char buf[8], *s; void *v; int *ip;"
+	for _, tt := range []struct{ decl, stmt, err string }{
+		{"char *memcpy(char *, const char *, int);", "__builtin_memcpy(ip, ci, 4);", ""},
+		{"char *memcpy(char *, const char *, int);", "memcpy(ip, ci, 4);",
+			"test.c:3: 'memcpy' arg 1: passing of incompatible pointer types\ntest.c:3: 'memcpy' arg 2: passing of incompatible pointer types"},
+		{"int strlen(int);", "strlen(5); __builtin_strlen(cs);", ""},
+		{"int strlen(int);", "__builtin_strlen(5);", "test.c:3: '__builtin_strlen' arg 1: passing of non-pointer to pointer type"},
+		{"int strlen(int);", "strlen(cs);", "test.c:3: 'strlen' arg 1: passing of pointer to non-pointer type"},
+		{"static int strlen(int x) { return x; }", "__builtin_strlen(cs); strlen(1);", ""},
+		{"double abs(double);", "ip = __builtin_abs(1.5) ? ip : 0; s = (char *)0 + __builtin_abs(-2);", ""},
+		{"void *malloc(int, int);", "v = __builtin_malloc(8); v = malloc(8, 1);", ""},
+		{"void *malloc(int, int);", "v = __builtin_malloc(8, 1);", "test.c:3: '__builtin_malloc' expects 1 args, got 2"},
+		{"int puts(int);", "__builtin_puts(cs); puts(1);", ""},
+		{"double fabs(int, int);", "buf[0] = __builtin_fabs(1.5) + fabs(1, 2);", ""},
+	} {
+		err, warnings := compileWarnings(t, decls+" "+tt.decl+"\nvoid test(void) {\n"+tt.stmt+"\n}\n")
+		if err != tt.err || warnings != "" {
+			t.Errorf("%s %s\n\tgot error %q, warnings %q\n\twant error %q", tt.decl, tt.stmt, err, warnings, tt.err)
+		}
+	}
+
+	// A call by the __builtin_ name does not declare the library function.
+	err, warnings := compileWarnings(t, decls+"\nvoid test(void) {\n__builtin_memcpy(buf, cs, 1); memcpy(buf, cs, 1);\n__builtin_abs(1); abs(1);\n}\n")
+	want := "test.c:3: warning: implicit declaration of function 'memcpy'\n" +
+		"test.c:3: warning: incompatible implicit declaration of built-in function 'memcpy'\n" +
+		"test.c:4: warning: implicit declaration of function 'abs'\n"
+	if err != "" || warnings != want {
+		t.Errorf("got error %q, warnings %q\n\twant warnings %q", err, warnings, want)
+	}
+}
+
+// TestBuiltinAddress: the __builtin_ name of a library function may be used
+// where it is not called, and has the type that gcc gives the function; the
+// other built-in functions may only be called. gcc 13 on this host accepts the
+// first group without a diagnostic and says for the others what is here: its
+// "built-in function '__builtin_expect' must be directly called" and "lvalue
+// required" are errors, "initialization of 'char * (*)(char *, const char *)'
+// from pointer to '__builtin_memcpy' with incompatible type" is a warning
+// there and an error in gcc 14.
+func TestBuiltinAddress(t *testing.T) {
+	for _, tt := range []struct{ src, err string }{
+		{"void (*p)(void *, void *) = __builtin___clear_cache;", ""},
+		{"void *(*p)(void *, const void *, unsigned long) = __builtin_memcpy; void *q = __builtin_memcpy, *r = &__builtin_memcpy;", ""},
+		{"int (*p)(int) = &__builtin_abs; double (*q)(double) = __builtin_fabs; int (*r)(int) = __builtin_ffs;", ""},
+		{"void *(*p)(unsigned long) = __builtin_malloc; void *(*q)(unsigned long) = __builtin_alloca;", ""},
+		{"_Complex double (*p)(_Complex double) = __builtin_cexp; double (*q)(const char *) = __builtin_nan;", ""},
+		{"void (*p)(void) = __builtin_abort; int (*q)(const char *, ...) = __builtin_printf; void (*r)(int) = __builtin_exit;", ""},
+		{"int (*p)() = __builtin_isnan; int (*q)(double) = __builtin_isnan;", ""},
+		{"double (*p)(double, double) = __builtin_copysign; double (*q)(double, double, double) = __builtin_fma;", ""},
+		{"double abs(double); int (*p)(int) = __builtin_abs;", ""},
+		{"int n = sizeof(__builtin_memcpy) + _Alignof(__builtin_memcpy); __typeof__(__builtin_memcpy) *p;", ""},
+		{"__typeof__(__builtin_strlen) mylen; unsigned long (*p)(const char *) = mylen;", ""},
+		{"int n = __builtin_memcpy == 0, m = __builtin_memcpy != __builtin_memmove; long l = (long)__builtin_memcpy;", ""},
+		{"static void *tab[] = { __builtin_memcpy, __builtin_strlen, &__builtin_abort };", ""},
+		{"struct { double (*f)(double); } s = { __builtin_sqrt };\nvoid f(void) { static double (*g)(double) = __builtin_fabs; }", ""},
+		{"int f(char *p, char *q) { return (__builtin_strcmp)(p, q) + (*__builtin_strcmp)(p, q) + (&__builtin_strcmp)(p, q) + (**&__builtin_strcmp)(p, q); }", ""},
+		{"int n = _Generic(__builtin_strlen, unsigned long (*)(const char *): 1) + _Generic(__builtin_fabs, double (*)(double): 1);", ""},
+		{"void f(void) { int __builtin_memcpy = 1; }\nvoid g(int __builtin_strlen) { }", ""},
+		// a built-in function that is no library function, where it is not converted to a pointer
+		{"int n = sizeof(__builtin_expect) + sizeof __builtin_clz + _Alignof(__builtin_expect) + __alignof__(__builtin_trap);", ""},
+		{"__typeof__(__builtin_expect) *p; __typeof__(__builtin_clz) myclz;", ""},
+		{"int f(void) { return (__builtin_expect)(1, 1); }", ""},
+
+		{"long (*p)(long, long) = __builtin_expect;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
+		{"int (*p)(unsigned) = __builtin_clz;", "test.c:1: built-in function '__builtin_clz' must be directly called"},
+		{"void (*p)(void) = __builtin_trap;", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void *p = __builtin_va_start;", "test.c:1: built-in function '__builtin_va_start' must be directly called"},
+		{"void *p = __builtin_unreachable;", "test.c:1: built-in function '__builtin_unreachable' must be directly called"},
+		{"void *p = &__builtin_expect;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
+		{"__typeof__(&__builtin_expect) p;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
+		{"int f(void) { return __builtin_expect ? 1 : 2; }", "test.c:1: built-in function '__builtin_expect' must be directly called"},
+		{"char *(*p)(char *, const char *) = __builtin_memcpy;", "test.c:1: initialization of incompatible pointer types"},
+		{"int (*p)(double) = __builtin_abs;", "test.c:1: initialization of incompatible pointer types"},
+		{"double abs(double); double (*p)(double) = __builtin_abs;", "test.c:1: initialization of incompatible pointer types"},
+		{"int (*p)(int) = __builtin_exit;", "test.c:1: initialization of incompatible pointer types"},
+		{"void f(void) { __builtin_memcpy = 0; }", "test.c:1: lvalue required as left operand of assignment"},
+		{"void f(void) { __builtin_memcpy++; }", "test.c:1: lvalue required as increment operand"},
+		// gcc: "'__builtin_foo' undeclared", and "must be directly called" for the two after it
+		{"void *p = __builtin_foo;", "test.c:1: undefined variable '__builtin_foo'"},
+		{"double (*p)(void) = __builtin_inf;", "test.c:1: undefined variable '__builtin_inf'"},
+		{"void *p = __builtin_object_size;", "test.c:1: undefined variable '__builtin_object_size'"},
+	} {
+		err, warnings := compileWarnings(t, tt.src+"\n")
+		if first, _, _ := strings.Cut(err, "\n"); first != tt.err || warnings != "" {
+			t.Errorf("%s\n\tgot error %q, warnings %q\n\twant error %q", tt.src, err, warnings, tt.err)
 		}
 	}
 }

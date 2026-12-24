@@ -1,10 +1,13 @@
 bc PASS
 bearssl PASS
+bmake PASS
 brotli COMPILE-FAIL
 brotli-no-rbit PASS
 byacc PASS
 bzip2 PASS
 cjson PASS
+dash PASS
+dash-tools PASS
 expat PASS
 jpeg PASS
 libpng PASS
@@ -18,7 +21,7 @@ miniz PASS
 monocypher PASS
 mujs PASS
 oksh PASS
-onig COMPILE-FAIL
+onig PASS
 onig-no-ucn PASS
 pcre2 PASS
 pdpmake PASS

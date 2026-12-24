@@ -32,6 +32,8 @@ const (
 	attrReturnsTwice
 	attrNoInstrument
 	attrCleanup
+	attrUsed
+	attrAlwaysInline
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
@@ -56,6 +58,9 @@ var attrKinds = map[string]attrKind{
 
 	"no_instrument_function": attrNoInstrument,
 	"cleanup":                attrCleanup,
+	// What these say to gaston is which functions are compiled: ondemand.go.
+	"used":          attrUsed,
+	"always_inline": attrAlwaysInline,
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -82,13 +87,14 @@ var unsupportedAttrs = map[string]bool{
 var ignoredAttrs = attrSet(
 	// What they ask for or allow is an optimization, and gaston does not
 	// inline, clone, reorder, vectorize or reason from types or contracts.
-	"always_inline", "noinline", "noclone", "noipa", "no_icf", "flatten", "artificial",
+	"noinline", "noclone", "noipa", "no_icf", "flatten", "artificial",
 	"cold", "hot", "leaf", "optimize", "no_reorder", "simd", "target", "target_clones",
 	"const", "pure", "malloc", "nothrow", "noreturn", "returns_nonnull", "nonnull",
 	"alloc_size", "alloc_align", "assume_aligned", "assume", "may_alias", "noplt",
 	"tls_model", "externally_visible",
-	// Whether a symbol nothing refers to is kept: gaston keeps them all.
-	"used", "retain", "unused",
+	// Whether a symbol nothing refers to is kept: gaston keeps them all but
+	// the static inline functions, which "used" is for (ondemand.go).
+	"retain", "unused",
 	// Diagnostics only.
 	"deprecated", "unavailable", "warn_unused_result", "warn_unused", "warn_if_not_aligned",
 	"format", "format_arg", "sentinel", "nonstring", "access", "fd_arg", "fd_arg_read",
@@ -225,6 +231,8 @@ type SymbolAttrs struct {
 	ReturnsTwice bool // like setjmp: see frameshare.go
 	FuncAlign    int  // the aligned attribute of a function, 0 for none: funcalign.go
 	NoInstrument bool // no hooks of -finstrument-functions: instrument.go
+
+	Used, AlwaysInline bool // on a function: see ondemand.go
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -320,6 +328,7 @@ func (l *lexer) misplaced(a declAttr) {
 	case attrVisibility: // meaningful on types too, and harmless
 	case attrCleanup:
 		l.warn(cleanupIgnored)
+	case attrUsed, attrAlwaysInline: // say something about a function only
 	case attrThread:
 		l.Error("'" + a.name + "' on something other than a variable")
 	default:
@@ -444,7 +453,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		case l.frame.parens > 0 && a.kind == attrCleanup:
 			l.warn(cleanupIgnored) // a parameter
 		case l.frame.parens > 0:
-			if a.kind != attrVisibility {
+			if a.kind != attrVisibility && a.kind != attrUsed && a.kind != attrAlwaysInline {
 				l.Error("attribute '" + name + "' is not supported here")
 			}
 		default:
@@ -682,6 +691,11 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrCleanup:
 		l.applyCleanup(n, a)
 		return
+	case attrUsed, attrAlwaysInline:
+		// On anything but a function of the file they change nothing here.
+		if n.Kind != KindFunDecl || len(l.frames) > 0 {
+			return
+		}
 	}
 	// The rest describe a symbol, which a member or an automatic variable
 	// does not have.
@@ -721,6 +735,10 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		s.ReturnsTwice = true
 	case attrNoInstrument:
 		s.NoInstrument = true
+	case attrUsed:
+		s.Used = true
+	case attrAlwaysInline:
+		s.AlwaysInline = true
 	case attrVisibility:
 		if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true

@@ -45,6 +45,7 @@ type options struct {
 	noStartFiles  bool     // -nostartfiles, -nostdlib
 	noDefaultLibs bool     // -nodefaultlibs, -nostdlib
 	verbose       bool     // -v
+	help          bool     // --help
 	notes         []string // warnings about options
 	linkerArgs    []string // -Wl, -Xlinker, -z and -e
 	linkerVersion bool     // -Wl,--version
@@ -103,7 +104,7 @@ func parseArgs(args []string) (*options, error) {
 		"asm": &o.asmMode, "link": &o.linkMode, "ar": &o.arMode, "musl": &o.musl,
 		"nostdinc": &noStdInc, "fpermissive": &permissive, "pedantic-errors": &pedanticErrors,
 		"fgnu89-inline": &gnu89Inline, "mlong-double-64": &useLongDouble64,
-		"dM": &o.dumpMacros, "version": &o.version, "fsyntax-only": &o.syntaxOnly,
+		"dM": &o.dumpMacros, "version": &o.version, "help": &o.help, "fsyntax-only": &o.syntaxOnly,
 		"M": &o.deps.only, "MM": &o.deps.onlyUser, "MD": &o.deps.side, "MMD": &o.deps.sideUser,
 		"MP":        &o.deps.phony,
 		"trigraphs": &trigraphsOption,

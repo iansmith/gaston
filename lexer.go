@@ -55,14 +55,17 @@ type lexer struct {
 	old               oldState  // old-style function definitions, see oldc.go
 }
 
-func newLexer(src, file string) *lexer {
+func newLexer(src, file string) *lexer { return newLexerWith(src, file, newSymTable()) }
+
+// newLexerWith returns a lexer of src whose symbol table is sym.
+func newLexerWith(src, file string, sym *symTable) *lexer {
 	l := &lexer{
 		src:      src,
 		pos:      0,
 		srcPos:   srcPos{file: file, line: 1},
 		typedefs: make(map[string]*CType),
 		scope:    newScopeTracker(),
-		sym:      newSymTable(),
+		sym:      sym,
 
 		enums:         make(map[string]*CType),
 		threadLocal:   make(map[string]bool),
@@ -493,18 +496,14 @@ scan:
 	}
 
 	// Identifiers and keywords.
-	if isLetter(c) {
-		start := l.pos
-		for l.pos < len(l.src) && (isLetter(l.src[l.pos]) || isDigit(l.src[l.pos])) {
-			l.pos++
-		}
-		word := l.src[start:l.pos]
+	if identCharLen(l.src, l.pos) > 0 {
+		word := l.scanIdentifier() // with universal character names (ucn.go)
 		if elem, ok := literalPrefixes[word]; ok && l.pos < len(l.src) {
 			switch l.src[l.pos] {
 			case '"':
 				return l.scanString(lval, elem)
 			case '\'':
-				return l.scanTok(lval) // same value as the unprefixed literal
+				return l.scanTok(lval) // charConstant, which looks at the prefix
 			}
 		}
 		if !cStd.reserves(word) {

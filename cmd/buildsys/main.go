@@ -59,6 +59,9 @@ type step struct {
 	// wants, when not empty, must be in the output: the step has no tests of
 	// its own that would fail.
 	stdin, wants string
+	// Files of third-party/programs/workloads: the step's input, and what its
+	// output must be, byte for byte.
+	input, output string
 }
 
 type pkg struct {
@@ -71,6 +74,19 @@ type pkg struct {
 }
 
 var configureCC = []string{"CC={cc}"}
+
+// curl builds curl and runs its unit tests, which need no server. They are
+// built with --enable-debug only. The options without a library keep configure
+// from finding the host's.
+func curl(name string, options ...string) pkg {
+	return pkg{name: name, dir: "curl-8.24.0", steps: []step{
+		{name: "configure", env: configureCC, argv: append([]string{"./configure", "--without-ssl", "--disable-shared",
+			"--enable-debug", "--without-zlib", "--without-libpsl", "--without-brotli", "--without-zstd",
+			"--without-libidn2", "--without-nghttp2", "--disable-ldap"}, options...)},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "{j}", "-C", "tests", "test", "TFLAGS=-a -am unittest"}},
+	}}
+}
 
 // gnu is a package built with gnulib. --disable-nls leaves out libintl, which
 // musl has only a part of; -k runs every directory of tests after one fails.
@@ -123,6 +139,37 @@ var packages = []pkg{
 	gnu("gzip", "gzip-1.13"),
 	gnu("xz", "xz-5.4.7", "--disable-shared"),
 	gnu("tar", "tar-1.35"),
+	{name: "ncurses", dir: "ncurses-6.4", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--without-shared", "--without-debug",
+			"--without-cxx", "--without-cxx-binding", "--without-ada", "--without-manpages"}},
+		// The programs of test/ are built too. They are interactive.
+		{name: "make", argv: []string{"make", "{j}"}},
+		// What runs without a terminal: compile an entry and read it back.
+		{name: "run", argv: []string{"sh", "-c", "progs/tic -o db -e vt100 misc/terminfo.src && " +
+			"TERMINFO=db progs/tput -T vt100 cols"}, wants: "80\n"},
+	}},
+	{name: "expat", dir: "expat-2.6.2", steps: []step{
+		// configure demands a C++ compiler for the tests, which only
+		// runtests_cxx uses; the cache variable says there is one.
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--disable-shared", "--without-docbook",
+			"ax_cv_cxx_compile_cxx11__std_cpp11=yes"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		// runtests_cxx needs a C++ compiler.
+		{name: "check", argv: []string{"make", "{j}", "check", "check_PROGRAMS=runtests", "TESTS=runtests"}},
+	}},
+	{name: "sqlite", dir: "sqlite-autoconf-3460100", steps: []step{
+		// Line editing and loadable extensions need libraries of the host's and dlopen.
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--disable-shared",
+			"--disable-readline", "--disable-editline", "--disable-dynamic-extensions"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		// The amalgamation has no tests.
+		{name: "run", argv: []string{"./sqlite3", ":memory:"},
+			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},
+	}},
+	curl("curl"),
+	// lib/easy_lock.h waits with inline asm where it has <stdatomic.h>. Without
+	// it libcurl uses a pthread mutex, and the tests run.
+	curl("curl-mutex", "ac_cv_header_stdatomic_h=no"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
@@ -132,9 +179,9 @@ type result struct{ pkg, step, class string }
 func (r result) key() string { return r.pkg + " " + r.step }
 
 type config struct {
-	dir, cc string
-	jobs    int
-	timeout time.Duration
+	root, dir, cc string
+	jobs          int
+	timeout       time.Duration
 }
 
 func main() {
@@ -180,7 +227,7 @@ func main() {
 		fatalf("%v", err)
 	}
 
-	cfg := &config{dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
+	cfg := &config{root: root, dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
 	check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
 	// One run at a time: the packages are built in fixed directories.
 	lock, err := os.OpenFile(filepath.Join(cfg.dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
@@ -279,8 +326,12 @@ func (cfg *config) build(src string, p pkg) []result {
 		for _, a := range s.argv {
 			argv = append(argv, expand(a))
 		}
-		class, output := execute(ctx, work, log, env, argv, s.stdin)
-		if class == pass && !strings.Contains(output, s.wants) {
+		stdin := s.stdin
+		if s.input != "" {
+			stdin = cfg.workload(s.input)
+		}
+		class, output := execute(ctx, work, log, env, argv, stdin)
+		if class == pass && (!strings.Contains(output, s.wants) || s.output != "" && output != cfg.workload(s.output)) {
 			class = failed
 		}
 		results = append(results, result{p.name, s.name, class})
@@ -295,6 +346,13 @@ func (cfg *config) build(src string, p pkg) []result {
 		broken = class != pass
 	}
 	return results
+}
+
+// workload reads a file of third-party/programs/workloads.
+func (cfg *config) workload(name string) string {
+	data, err := os.ReadFile(filepath.Join(cfg.root, "third-party/programs/workloads", name))
+	check(err)
+	return string(data)
 }
 
 // execute runs a step in dir, in a process group of its own, and writes what it
@@ -330,7 +388,8 @@ func execute(ctx context.Context, dir, log string, env, argv []string, stdin str
 	return class, string(output)
 }
 
-var testLine = regexp.MustCompile(`(?m)^(PASS|FAIL|SKIP|XFAIL|XPASS|ERROR): (\S+)$`)
+// curl's driver follows a test's number with its title.
+var testLine = regexp.MustCompile(`(?m)^(PASS|FAIL|SKIP|XFAIL|XPASS|ERROR): (?:(\d+) - .*|(\S+))$`)
 
 // categoryLine is how GNU make's own test driver reports a category of tests.
 var categoryLine = regexp.MustCompile(`(?m)^([\w.+-]+/[\w.+-]+) \.{3,} (ok|FAILED|N/A)\b`)
@@ -348,7 +407,7 @@ var autotestClass = map[string]string{"ok": pass, "FAILED": failed, "skipped": "
 func testResults(output string) [][2]string {
 	var out [][2]string
 	for _, m := range testLine.FindAllStringSubmatch(output, -1) {
-		out = append(out, [2]string{m[2], m[1]})
+		out = append(out, [2]string{m[2] + m[3], m[1]})
 	}
 	for _, m := range categoryLine.FindAllStringSubmatch(output, -1) {
 		out = append(out, [2]string{m[1], categoryClass[m[2]]})

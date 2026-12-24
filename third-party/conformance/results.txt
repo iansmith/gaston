@@ -2037,14 +2037,14 @@ tinycc/71_macro_empty_arg PASS
 tinycc/72_long_long_constant PASS
 tinycc/73_arm64 PASS
 tinycc/75_array_in_struct_init PASS
-tinycc/76_dollars_in_identifiers COMPILE-FAIL
+tinycc/76_dollars_in_identifiers PASS
 tinycc/77_push_pop_macro PASS
 tinycc/78_vla_label PASS
 tinycc/79_vla_continue PASS
 tinycc/80_flexarray PASS
 tinycc/81_types PASS
 tinycc/82_attribs_position PASS
-tinycc/83_utf8_in_identifiers COMPILE-FAIL
+tinycc/83_utf8_in_identifiers PASS
 tinycc/84_hex-float PASS
 tinycc/85_asm-outside-function COMPILE-FAIL
 tinycc/86_memory-model PASS
@@ -2059,6 +2059,6 @@ tinycc/94_generic COMPILE-FAIL
 tinycc/95_bitfields PASS
 tinycc/95_bitfields_ms PASS
 tinycc/96_nodata_wanted SKIP-REF
-tinycc/97_utf8_string_literal COMPILE-FAIL
+tinycc/97_utf8_string_literal PASS
 tinycc/98_al_ax_extend SKIP-REF
 tinycc/99_fastcall SKIP-REF

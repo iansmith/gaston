@@ -125,6 +125,12 @@ fetch pdpmake-2.0.3 pdpmake-2.0.3.tar.gz \
 fetch byacc-20240109 byacc-20240109.tgz \
 	f2897779017189f1a94757705ef6f6e15dc9208ef079eea7f28abec577e08446 \
 	https://invisible-mirror.net/archives/byacc/byacc-20240109.tgz
+fetch dash-0.5.12 dash-0.5.12.tar.gz \
+	6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a \
+	http://gondor.apana.org.au/~herbert/dash/files/dash-0.5.12.tar.gz
+fetch bmake bmake-20230723.tar.gz \
+	c42a0d951ba23f7665331309fbbe21edc01136a23cb9416850b4315be5fb5904 \
+	http://distcache.freebsd.org/ports-distfiles/bmake-20230723.tar.gz
 # The packages of cmd/buildsys that progtest does not compile. The checksums are
 # of tarballs whose GNU signatures verified against gnu-keyring.gpg.
 fetch sed-4.9 sed-4.9.tar.xz \
@@ -150,3 +156,11 @@ fetch xz-5.4.7 xz-5.4.7.tar.xz \
 fetch tar-1.35 tar-1.35.tar.xz \
 	4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16 \
 	https://ftp.gnu.org/gnu/tar/tar-1.35.tar.xz
+# Its GNU signature is good, made with a key that has expired since.
+fetch ncurses-6.4 ncurses-6.4.tar.gz \
+	6931283d9ac87c5073f30b6290c4c75f21632bb4fc3603ac8100812bed248159 \
+	https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz
+# Signed by Daniel Stenberg; the key is the one on daniel.haxx.se.
+fetch curl-8.24.0 curl-8.24.0.tar.xz \
+	fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174 \
+	https://curl.se/download/curl-8.24.0.tar.xz

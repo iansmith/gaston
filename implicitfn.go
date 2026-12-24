@@ -21,7 +21,6 @@ package main
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"sync"
 )
@@ -77,7 +76,7 @@ func (st *symTable) outOfScope(name string) *outOfScope {
 	}
 	old := im.decls[name]
 	if old == nil {
-		old = &outOfScope{sig: gccBuiltin(name)}
+		old = &outOfScope{sig: implicitBuiltin(name)}
 		if old.sig == nil {
 			old.sig = intFunc(name)
 		}
@@ -234,142 +233,41 @@ func isReserved(name string) bool {
 	return len(name) > 1 && name[0] == '_' && (name[1] == '_' || name[1] >= 'A' && name[1] <= 'Z')
 }
 
-// gccBuiltinDecls declares the library functions that gcc 13 knows without a
-// declaration with a type that "int f()" is not compatible with: its result is
-// not an int, a parameter is a float, or it takes variable arguments. For the
-// other library functions that gcc knows (abs, puts, strcmp, ...) an implicit
-// declaration means "int f()" in gcc too.
-//
-// The list was measured on this host: every function that glibc's libc and
-// libm export was called without a declaration, and these are the ones for
-// which gcc 13.3 reports "incompatible implicit declaration of built-in
-// function"; the types are those of __typeof__(__builtin_NAME). gcc writes
-// FILE * and struct tm * as void *. TestImplicitBuiltinTypes compares the list
-// with gcc under GASTON_CHECK_GCC=1.
-const gccBuiltinDecls = `
-void abort(void), exit(int), _exit(int), _Exit(int), free(void *);
-void bzero(void *, unsigned long), bcopy(const void *, void *, unsigned long);
-void *malloc(unsigned long), *alloca(unsigned long), *realloc(void *, unsigned long);
-void *calloc(unsigned long, unsigned long), *aligned_alloc(unsigned long, unsigned long);
-void *memcpy(void *, const void *, unsigned long), *memmove(void *, const void *, unsigned long);
-void *mempcpy(void *, const void *, unsigned long);
-void *memset(void *, int, unsigned long), *memchr(const void *, int, unsigned long);
-char *strcpy(char *, const char *), *strcat(char *, const char *), *stpcpy(char *, const char *);
-char *strncpy(char *, const char *, unsigned long), *strncat(char *, const char *, unsigned long);
-char *stpncpy(char *, const char *, unsigned long);
-char *strdup(const char *), *strndup(const char *, unsigned long);
-char *strchr(const char *, int), *strrchr(const char *, int), *index(const char *, int), *rindex(const char *, int);
-char *strstr(const char *, const char *), *strpbrk(const char *, const char *);
-char *gettext(const char *), *dgettext(const char *, const char *), *dcgettext(const char *, const char *, int);
-unsigned long strlen(const char *), strnlen(const char *, unsigned long);
-unsigned long strspn(const char *, const char *), strcspn(const char *, const char *);
-unsigned long strftime(char *, unsigned long, const char *, const void *);
-unsigned long fwrite(const void *, unsigned long, unsigned long, void *);
-unsigned long fwrite_unlocked(const void *, unsigned long, unsigned long, void *);
-long strfmon(char *, unsigned long, const char *, ...);
-int printf(const char *, ...), scanf(const char *, ...);
-int fprintf(void *, const char *, ...), fscanf(void *, const char *, ...);
-int sprintf(char *, const char *, ...), snprintf(char *, unsigned long, const char *, ...);
-int sscanf(const char *, const char *, ...);
-int execl(const char *, const char *, ...), execle(const char *, const char *, ...), execlp(const char *, const char *, ...);
-long labs(long), imaxabs(long);
-long long llabs(long long);
-unsigned towlower(unsigned), towupper(unsigned);
-int finitef(float), ilogbf(float), isinff(float), isnanf(float);
-double lgamma_r(double, int *);
-float lgammaf_r(float, int *);
-long double lgammal_r(long double, int *);
-`
-
-// gccMathDecls declares the functions of <math.h> and <complex.h> among them,
-// each of which is three functions: "T f(T)" is "double f(double)", "float ff(float)" and
-// "long double fl(long double)".
-const gccMathDecls = `
-T acos(T), acosh(T), asin(T), asinh(T), atan(T), atanh(T), cbrt(T), ceil(T), cos(T), cosh(T);
-T erf(T), erfc(T), exp(T), exp10(T), exp2(T), expm1(T), fabs(T), floor(T), gamma(T), j0(T), j1(T);
-T lgamma(T), log(T), log10(T), log1p(T), log2(T), logb(T), nearbyint(T), pow10(T), rint(T), round(T);
-T roundeven(T), significand(T), sin(T), sinh(T), sqrt(T), tan(T), tanh(T), tgamma(T), trunc(T), y0(T), y1(T);
-T atan2(T, T), copysign(T, T), drem(T, T), fdim(T, T), fmax(T, T), fmin(T, T), fmod(T, T), hypot(T, T);
-T nextafter(T, T), pow(T, T), remainder(T, T), scalb(T, T), nexttoward(T, long double);
-T fma(T, T, T), remquo(T, T, int *), frexp(T, int *), modf(T, T *);
-T ldexp(T, int), scalbn(T, int), scalbln(T, long), jn(int, T), yn(int, T), nan(const char *);
-long lrint(T), lround(T);
-long long llrint(T), llround(T);
-void sincos(T, T *, T *);
-_Complex T cacos(_Complex T), cacosh(_Complex T), casin(_Complex T), casinh(_Complex T), catan(_Complex T);
-_Complex T catanh(_Complex T), ccos(_Complex T), ccosh(_Complex T), cexp(_Complex T), clog(_Complex T);
-_Complex T clog10(_Complex T), conj(_Complex T), cproj(_Complex T), csin(_Complex T), csinh(_Complex T);
-_Complex T csqrt(_Complex T), ctan(_Complex T), ctanh(_Complex T), cpow(_Complex T, _Complex T);
-T cabs(_Complex T), carg(_Complex T), cimag(_Complex T), creal(_Complex T);
-`
-
-// gccFloatNBuiltins are the functions of the list whose type gaston cannot
-// write: the versions of these functions for _Float32, _Float64, _Float128,
-// _Float32x and _Float64x.
-const gccFloatNBuiltins = `acos acosh asin asinh atan atan2 atanh cabs cacos cacosh carg casin casinh catan
+// gccFloatNBuiltins are the library functions that gcc has as built-in
+// functions in versions whose type gaston cannot write, and that "int f()" is
+// not compatible with: for _Float16, _Float32, _Float64, _Float128, _Float32x
+// and _Float64x, and two for _Decimal32, _Decimal64 and _Decimal128. With
+// libraryDecls, and 18 versions for these types of ilogb, finite, isinf,
+// isnan and signbit, which are "int f()" when a call declares them, they are
+// all of testdata/gcc13_library_builtins.txt.
+const (
+	gccFloatNBuiltins = `acos acosh asin asinh atan atan2 atanh cabs cacos cacosh carg casin casinh catan
 	catanh cbrt ccos ccosh ceil cexp clog copysign cos cosh cpow cproj csin csinh csqrt ctan ctanh erf
 	erfc exp exp2 expm1 fabs fdim floor fma fmax fmin fmod frexp hypot ldexp lgamma llrint llround log
 	log10 log1p log2 logb lrint lround modf nan nearbyint nextafter pow remainder remquo rint round
 	roundeven scalbln scalbn sin sinh sqrt tan tanh tgamma trunc`
-
-var (
-	mathVersions   = []struct{ typ, suffix string }{{"double", ""}, {"float", "f"}, {"long double", "l"}}
-	floatNSuffixes = []string{"f32", "f64", "f128", "f32x", "f64x"}
-	declaredName   = regexp.MustCompile(`(\w+)\(`)
-	typeParameter  = regexp.MustCompile(`\bT\b`)
+	gccDecimalBuiltins = "fabs nan"
 )
 
-// gccBuiltinSource is the C source of the declarations of gccBuiltins.
-func gccBuiltinSource() string {
-	src := gccBuiltinDecls
-	for _, v := range mathVersions {
-		decls := declaredName.ReplaceAllString(gccMathDecls, "${1}"+v.suffix+"(")
-		src += typeParameter.ReplaceAllString(decls, v.typ)
-	}
-	return src
-}
+// The suffixes of those versions.
+var (
+	floatNSuffixes  = []string{"f16", "f32", "f64", "f128", "f32x", "f64x"}
+	decimalSuffixes = []string{"d32", "d64", "d128"}
+)
 
-// gccBuiltins parses the declarations: the function declaration of each name.
-var gccBuiltins = sync.OnceValue(func() map[string]*Node {
-	// The declarations are what they are in every mode of the compiler.
-	defer func(std cStandard, strict bool) { cStd, pedanticErrors = std, strict }(cStd, pedanticErrors)
-	cStd, pedanticErrors = gnu17, false
-	lex := newLexer(gccBuiltinSource(), "<built-in>")
-	yyParse(lex)
-	if lex.errors > 0 || lex.result == nil {
-		panic("implicitfn.go: the declarations of the built-in functions do not parse: " + lex.firstError)
-	}
-	decls := make(map[string]*Node)
-	for _, d := range lex.result.Children {
-		if d.Kind != KindFunDecl {
-			panic("implicitfn.go: not a function declaration: " + d.Name)
-		}
-		for _, p := range d.Children {
-			if p.Name != "..." {
-				setDeclType(p, decay(typeOf(p)))
-			}
-		}
-		decls[d.Name] = d
-	}
-	return decls
-})
-
-// gccBuiltin returns the signature that gcc gives the library function name
-// when the program calls it without a declaration, or nil if that is "int f()".
-func gccBuiltin(name string) *FuncSig {
-	d := gccBuiltins()[name]
-	if d == nil {
+// implicitBuiltin returns the signature that gcc gives the library function
+// name when the program calls it without a declaration, or nil if that is
+// "int name()": gcc takes the type of its built-in function, if it has one of
+// that name with the standard in use and "int name()" is not compatible with
+// its type. It declares the built-in functions that have a reserved name
+// visibly, so those have their type in any case.
+func implicitBuiltin(name string) *FuncSig {
+	if !plainBuiltin(name) {
 		return nil
 	}
-	sig := &FuncSig{Name: name, ReturnType: d.Type, ReturnPointee: d.Pointee, IsExtern: true, Predeclared: true, typ: d.Fn}
-	for _, p := range d.Children {
-		if p.Name == "..." {
-			sig.IsVariadic = true
-			continue
-		}
-		sig.Params = append(sig.Params, p.Type)
-		sig.ParamPointees = append(sig.ParamPointees, p.Pointee)
-		sig.ParamStructTags = append(sig.ParamStructTags, "")
+	sig := libraryBuiltin(name)
+	if !isReserved(name) && compatibleFuncs(intFunc(name).typ, sig.typ) {
+		return nil
 	}
 	return sig
 }
@@ -380,6 +278,11 @@ var untypedBuiltins = sync.OnceValue(func() map[string]bool {
 	names := make(map[string]bool)
 	for _, base := range strings.Fields(gccFloatNBuiltins) {
 		for _, suffix := range floatNSuffixes {
+			names[base+suffix] = true
+		}
+	}
+	for _, base := range strings.Fields(gccDecimalBuiltins) {
+		for _, suffix := range decimalSuffixes {
 			names[base+suffix] = true
 		}
 	}

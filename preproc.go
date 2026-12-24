@@ -2258,6 +2258,9 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 		}
 		t := ppTok{kind: kind, text: src[i:end], ws: src[ws:i], line: f.line, outLine: p.lines + f.line - first,
 			pos: srcPos{file: f.name, line: f.line}}
+		if kind == ppIdent {
+			t.text = identSpelling(t.text) // "\u00e9" and the character are one identifier
+		}
 		if comment {
 			t.ws = " "
 		}
@@ -2381,12 +2384,16 @@ func scanPPToken(s string, i int) (ppKind, int) {
 				j++
 				continue
 			}
+			if _, n := ucnAt(s, j); n > 0 {
+				j += n
+				continue
+			}
 			break
 		}
 		return ppNumber, j
-	case identChar(c):
-		for j < len(s) && identChar(s[j]) {
-			j++
+	case identCharLen(s, i) > 0:
+		// With universal character names (ucn.go).
+		for j = i; j < len(s) && identCharLen(s, j) > 0; j += identCharLen(s, j) {
 		}
 		return ppIdent, j
 	}
@@ -3710,7 +3717,7 @@ func (e *ifEval) char(text string) ifValue {
 				s = s[1:]
 			} else {
 				r, size := utf8.DecodeRuneInString(s)
-				chars = append(chars, uint32(r))
+				chars = append(chars, charElements(prefix, uint32(r))...)
 				s = s[size:]
 			}
 			continue
@@ -3733,10 +3740,24 @@ func (e *ifEval) char(text string) ifValue {
 			v = digits(3, 8)
 		} else if c == 'x' {
 			v = digits(len(s), 16)
-		} else if c == 'u' {
-			v = digits(4, 16)
-		} else if c == 'U' {
-			v = digits(8, 16)
+		} else if c == 'u' || c == 'U' {
+			// A universal character name: the elements of its encoding.
+			name := "\\" + string(c) + s
+			var msg string
+			if v, name, msg = ucnChecked(name); msg != "" {
+				e.fail("%s", msg)
+				return ifValue{}
+			}
+			s = s[len(name)-2:]
+			if v > utf8.MaxRune {
+				e.gnu = append(e.gnu, name+" is outside the UCS codespace")
+				if prefix == "u" {
+					e.fail("converting UCN to execution character set")
+					return ifValue{}
+				}
+			}
+			chars = append(chars, charElements(prefix, v)...)
+			continue
 		} else {
 			v = uint32(c) // \\ \' \" \? and, with a warning in GCC, any other
 		}

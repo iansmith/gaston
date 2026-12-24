@@ -51,8 +51,10 @@ var (
 	defaultLibs     = "" // e.g. "gastonc"
 )
 
-func usage() {
-	fmt.Fprint(os.Stderr, `usage:
+// usage is printed to standard error after a mistake and to standard output
+// for --help, where configure scripts read it: curl's looks for fvisibility=.
+func usage(w io.Writer) {
+	fmt.Fprint(w, `usage:
   gaston [flags] file.c [file2.c ...] [lib.a]  — compile + link to ELF
   gaston -c [-o out.o] <file.c>                — compile to object file
   gaston -link -o out a.o b.o …                — link objects/archives
@@ -70,6 +72,8 @@ flags:
   -l <name>         link against lib<name>.a
   -o <file>         output file name
   -mlong-double-64  make long double the same as double
+  -fvisibility=<v>  accepted: a static executable exports no symbols
+  --help            print this
   -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)
   -musl             compile and link for musl, from the sysroot beside gaston
   --sysroot <dir>   the sysroot of -musl (or $GASTON_SYSROOT), as written by
@@ -105,8 +109,12 @@ func main() {
 	opts, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gaston: error: %v\n", err)
-		usage()
+		usage(os.Stderr)
 		os.Exit(1)
+	}
+	if opts.help {
+		usage(os.Stdout)
+		return
 	}
 	if opts.version {
 		fmt.Print(banner(opts.musl))
@@ -327,7 +335,7 @@ func main() {
 	if opts.compileOnly || opts.preprocFile || opts.asmMode || opts.syntaxOnly {
 		several := opts.compileOnly || opts.syntaxOnly
 		if len(opts.inputs) == 0 || len(opts.inputs) > 1 && !several {
-			usage()
+			usage(os.Stderr)
 			os.Exit(1)
 		}
 		if len(opts.inputs) > 1 && opts.output != "" && !opts.syntaxOnly {
@@ -463,7 +471,7 @@ func main() {
 	// Source files are compiled to in-memory objects; everything is linked
 	// into a single ELF executable.
 	if len(opts.inputs) == 0 {
-		usage()
+		usage(os.Stderr)
 		os.Exit(1)
 	}
 

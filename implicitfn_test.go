@@ -117,6 +117,18 @@ func TestImplicitFunctions(t *testing.T) {
 		{`void f(){ exit(1); } void g(){ exit(2, 3); }`, "EEEEE", "'exit' expects 1 args, got 2"},
 		{`void f(){ exit(1); } void (*p)(int) = exit;`, "EEEEE", "undefined variable 'exit'"},
 		{`int f(){ return _Exit(1), 0; }`, ".....", ""},
+		// with a strict standard, those of that standard only
+		{`int f(__builtin_va_list ap){ return __vprintf_chk(1, "x", ap); }`, ".w...", "implicit declaration of function '__vprintf_chk'"},
+		{`int f(){ return __vprintf_chk(1); }`, "EwEEE", "'__vprintf_chk' expects 3 args, got 1"},
+		{`void f(char *p){ __memcpy_chk(p, p, 1); }`, "EwEEE", "'__memcpy_chk' expects 4 args, got 3"},
+		{`int f(){ return _exit(1), 0; }`, "wwwEw", "implicit declaration of function '_exit'"},
+		{`int f(){ return _exit(1, 2), 0; }`, "EwEEE", "'_exit' expects 1 args, got 2"},
+		{`void f(char *p){ stpcpy(p, "x"); }`, "wwwEw", "implicit declaration of function 'stpcpy'"},
+		{`char f(){ return *strdup("x"); }`, "wEwEw", "implicit declaration of function 'strdup'"},
+		{`int f(char *p){ return stpcpy(p, "x") * 2; }`, "EwEEE", "implicit declaration of function 'stpcpy'"},
+		{`double f(double x){ return exp10(x) + significand(x); }`, "wwwEw", "implicit declaration of function 'exp10'"},
+		// a type that "int f()" is compatible with
+		{`int f(){ return abs(1) + fork() + isalpha('a') + strcasecmp("a", "b"); }`, "ww.E.", "implicit declaration of function 'abs'"},
 		{`int main(){ return strlen("x"); }`, "wwwEw", "implicit declaration of function 'strlen'"},
 		{`int main(){ printf("x"); exit(0); }`, "wwwEw", "implicit declaration of function 'printf'"},
 		{`int main(){ return abs(-1) + puts("x") + strcmp("a", "b"); }`, "ww.E.", "implicit declaration of function 'abs'"},
@@ -143,23 +155,31 @@ func TestImplicitFunctions(t *testing.T) {
 // TestImplicitBuiltinTypes: the library functions that get a type of their own
 // when a call declares them are those of gcc, with gcc's types.
 func TestImplicitBuiltinTypes(t *testing.T) {
-	var typed, untyped []string
-	for name := range gccBuiltins() {
-		typed = append(typed, name)
+	var typed, plain, untyped []string
+	for name := range libraryBuiltins() {
+		if implicitBuiltin(name) != nil {
+			typed = append(typed, name)
+		} else {
+			plain = append(plain, name)
+		}
 	}
 	for name := range untypedBuiltins() {
 		untyped = append(untyped, name)
-		if gccBuiltins()[name] != nil {
+		if libraryBuiltins()[name] != nil {
 			t.Errorf("%s has a type and has none", name)
 		}
 	}
 	sort.Strings(typed)
+	sort.Strings(plain)
 	sort.Strings(untyped)
-	// Measured with gcc 13.3: 717 functions, of which 5 for each of 75 functions
-	// of <math.h> and <complex.h> are for the _FloatN types; and _Exit, which
-	// gcc declares visibly.
-	if len(typed) != 717-5*75+1 || len(untyped) != 5*75 {
-		t.Errorf("%d functions with a type and %d without", len(typed), len(untyped))
+	// Measured with gcc 13.3 (testdata/gcc13_library_builtins.txt): 924
+	// functions, of which 474 are versions of functions of <math.h> and
+	// <complex.h> for the _FloatN and _DecimalN types; "int f()" is not
+	// compatible with 456 of those. Of the other 450, gcc gives 368 their
+	// type when a call declares them: "int f()" is not compatible with it,
+	// or the name is reserved and gcc declares it visibly.
+	if len(typed) != 368 || len(plain) != 450-368 || len(untyped) != 456 {
+		t.Errorf("%d functions with a type, %d that are \"int f()\" and %d without a type", len(typed), len(plain), len(untyped))
 	}
 	for _, tt := range []struct{ expr, typ string }{
 		{`strlen("x")`, "unsigned long"}, {"malloc(1)", "void *"}, {`strchr("x", 'x')`, "char *"},
@@ -184,18 +204,22 @@ func TestImplicitBuiltinTypes(t *testing.T) {
 	}
 	// The types: each declaration is compatible with gcc's own.
 	var decls strings.Builder
-	for _, name := range typed {
+	for _, name := range append(typed, plain...) {
 		decls.WriteString("extern __typeof__(__builtin_" + name + ") " + name + ";\n")
 	}
-	if out := gcc(decls.String()+gccBuiltinSource(), "-Werror"); out != "" {
+	if out := gcc(decls.String()+libraryBuiltinSource(""), "-Werror"); out != "" {
 		t.Errorf("gcc has other types:\n%s", out)
 	}
 	// The names: gcc gives each a type that is not "int f()", and no others of
 	// the functions that it is known to declare itself.
 	var calls strings.Builder
 	others := strings.Fields("abs puts putchar strcmp strncmp memcmp isalpha toupper fputs atoi getenv")
-	for _, name := range append(append(typed, untyped...), others...) {
-		calls.WriteString("void call_" + name + "(void) { " + name + "(); }\n")
+	called := map[string]bool{}
+	for _, name := range append(append(append(typed, untyped...), plain...), others...) {
+		if !called[name] {
+			called[name] = true
+			calls.WriteString("void call_" + name + "(void) { " + name + "(); }\n")
+		}
 	}
 	out := gcc(calls.String())
 	incompatible := func(name string) bool {
@@ -206,7 +230,7 @@ func TestImplicitBuiltinTypes(t *testing.T) {
 			t.Errorf("%s: gcc reports an incompatible implicit declaration: %v", name, incompatible(name))
 		}
 	}
-	for _, name := range others {
+	for _, name := range append(plain, others...) {
 		if incompatible(name) {
 			t.Errorf("%s: gcc gives it a type of its own", name)
 		}
@@ -225,4 +249,54 @@ func compileSource(t *testing.T, src string) error {
 		t.Fatal(err)
 	}
 	return compileObjPath(dir+"/t.c", dir+"/t.o", nil)
+}
+
+// TestImplicitNoBuiltin: with -fno-builtin, -ffreestanding or -fno-builtin-NAME
+// gcc has no built-in function NAME, so a call that declares NAME declares
+// "int NAME()" and there is one warning, not two. __builtin_NAME is what it
+// is with any option. GASTON_CHECK_GCC=1 compares the warnings with gcc's.
+func TestImplicitNoBuiltin(t *testing.T) {
+	defer func(off bool, names map[string]bool) { noBuiltin, noBuiltinNames = off, names }(noBuiltin, noBuiltinNames)
+	const implicit, incompatible = "implicit declaration of function", "incompatible implicit declaration of built-in function"
+	for _, tt := range []struct {
+		options, src string
+		warnings     int // 1: the implicit declaration; 2: and that it is not the built-in function's
+	}{
+		{"", `int f(void) { return _Generic(strlen("a"), unsigned long: 1); }`, 2},
+		{"-fno-builtin", `int f(void) { return _Generic(strlen("a"), int: 1); }`, 1},
+		{"-ffreestanding", `int f(void) { return _Generic(strlen("a"), int: 1); }`, 1},
+		{"-fno-builtin-strlen", `int f(void) { return _Generic(strlen("a"), int: 1); }`, 1},
+		{"-fno-builtin-strlen", `int f(void) { return _Generic(sqrt(2), double: 1); }`, 2},
+		{"-fno-builtin -fbuiltin", `int f(void) { return _Generic(strlen("a"), unsigned long: 1); }`, 2},
+		{"-fno-builtin", `int f(void) { return _Generic(sqrt(2), int: 1) + _Generic(fabs(2), int: 1) + _Generic(llabs(2), int: 1); }`, 3},
+		{"-fno-builtin", `int f(void) { return _Generic(__builtin_strlen("a"), unsigned long: 1) + _Generic(__builtin_fabs(2), double: 1); }`, 0},
+	} {
+		noBuiltin, noBuiltinNames = false, map[string]bool{}
+		for _, o := range strings.Fields(tt.options) {
+			if !builtinOption(o[1:]) {
+				t.Fatalf("%s is not an option about builtins", o)
+			}
+		}
+		count := func(out string) int {
+			n := strings.Count(out, implicit)
+			if strings.Contains(out, incompatible) {
+				n++ // gcc says it once for each call, gaston once
+			}
+			return n
+		}
+		what := strings.TrimSpace(tt.options + " " + tt.src)
+		errText, warnings := compileWarnings(t, tt.src)
+		if errText != "" || count(warnings) != tt.warnings {
+			t.Errorf("%s: %q\n%s\twant %d warnings", what, errText, warnings, tt.warnings)
+		}
+		if os.Getenv("GASTON_CHECK_GCC") == "" {
+			continue
+		}
+		cmd := exec.Command("gcc", append(strings.Fields(tt.options), "-fsyntax-only", "-x", "c", "-")...)
+		cmd.Stdin = strings.NewReader(tt.src)
+		out, err := cmd.CombinedOutput()
+		if err != nil || count(string(out)) != tt.warnings {
+			t.Errorf("gcc %s: %v\n%s\tthe test expects %d warnings", what, err, out, tt.warnings)
+		}
+	}
 }
