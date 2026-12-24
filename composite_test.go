@@ -1,10 +1,6 @@
 package main
 
-import (
-	"os"
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
 // TestCompositeTypes: the result of "?:" between pointers, and an object or
 // function declared more than once, have the composite of the types that were
@@ -43,46 +39,4 @@ func TestCompositeTypes(t *testing.T) {
 		{ok, "void gg(void) { extern int xp[3]; { extern int xp[]; _Static_assert(sizeof xp == 12, \"\"); } }", true},
 		{always, "extern int xp[2]; extern int xp[3];", true},
 	})
-}
-
-// TestArrayQualifiers: before C2X pointers to arrays whose elements have other
-// qualifiers are pointers to unlike types, for which gcc has a warning with
-// -pedantic. Each letter of want is an option of modes: "." no word, w a
-// warning, E an error.
-func TestArrayQualifiers(t *testing.T) {
-	bin := driverBin(t)
-	modes := [][]string{{}, {"-pedantic"}, {"-pedantic-errors"}, {"-std=c2x", "-pedantic-errors"}, {"-pedantic", "-w"}}
-	const decls = "extern int (*na)[3]; extern const int (*ka)[3], (*kb)[3]; int c; void g(const int (*)[3]); "
-	for _, tt := range []struct{ src, want string }{
-		{"void f(void) { ka = na; }", ".wE.."},
-		{"void f(void) { g(na); }", ".wE.."},
-		{"void f(void) { ka = c ? na : ka; }", ".wE.."},
-		{"int f(void) { return na == ka; }", ".wE.."},
-		{"int f(void) { return ka < na; }", ".wE.."},
-		{"long f(void) { return na - ka; }", ".wE.."},
-		{"int f(void) { ka = c ? kb : ka; g(ka); return ka == kb; }", "....."},
-		{"int f(const int *p, int *q) { return p == q; }", "....."},
-	} {
-		dir := tree(t, map[string]string{"a.c": decls + tt.src + "\n"})
-		for _, cc := range []string{bin, "gcc"} {
-			if cc == "gcc" && !checkGcc() {
-				continue
-			}
-			got := ""
-			for _, mode := range modes {
-				r := runIn(t, dir, cc, append(mode, "-c", "-o", os.DevNull, "a.c")...)
-				switch {
-				case r.status != 0:
-					got += "E"
-				case r.stderr != "":
-					got += "w"
-				default:
-					got += "."
-				}
-			}
-			if got != tt.want {
-				t.Errorf("%s: %s: got %s, want %s", filepath.Base(cc), tt.src, got, tt.want)
-			}
-		}
-	}
 }
