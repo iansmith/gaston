@@ -66,12 +66,12 @@ The target is therefore the 399 tests the gcc reference passes less those eight.
 | Question | Decision |
 |----------|----------|
 | Speed of the generated code | Deferred |
-| A fixed table of single inline-asm instructions | **Approved.** No assembler; a template may hold several instructions if all are in the table, and anything else stays an error |
+| A fixed table of single inline-asm instructions | **Approved.** No assembler; a template may hold several instructions if all are in the table, and anything else stays an error. The fixed set is for now, not a limit to preserve: it is built to grow into an assembler |
 | `<regex.h>`, `<search.h>`, `<getopt.h>`, `<strings.h>` as default headers | **Approved** |
 | What `gaston -c foo.S` does | Deferred: it hands the file to the host's gcc as before |
 | A workaround for Cortex-A53 erratum 843419 in the linker | **Approved** |
 | stb as test input, with its `.NO_AI` note | **Kept.** The note is read as about contributions to stb: nothing from this work goes to that project |
-| 128-bit `long double` in the default runtime | Open |
+| 128-bit `long double` in the default runtime | **Declined.** It stays at double precision; the predefined macros and headers are to say so consistently |
 
 ---
 
