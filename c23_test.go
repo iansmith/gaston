@@ -97,6 +97,7 @@ var c23Forms = []struct{ src, want string }{
 	{"const int k = 3; int f(void) { typeof_unqual(k) m = k; return ++m; }", "..EE"},
 	{"const int k = 3; int f(void) { typeof(k) m = k; return ++m; }", "EEEE"},
 	{"int typeof_unqual;", "EE.."},
+	{"_Static_assert(sizeof(typeof_unqual(\"seven c\")) == 8, \"\");", "..EE"},
 }
 
 func TestC23Forms(t *testing.T) {

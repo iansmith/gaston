@@ -1524,6 +1524,9 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		}
 	}
 	t := typeOf(expr)
+	if isStrLit(expr) {
+		t = strLitType(expr.Name, strElem(expr)) // an array, not the pointer it becomes
+	}
 	if expr.Unqual {
 		t = typeofUnqual(t)
 	}
