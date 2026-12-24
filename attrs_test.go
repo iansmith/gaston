@@ -46,8 +46,8 @@ func TestAttrSpellings(t *testing.T) {
 		"extern __typeof(sym0) %s sym;", "extern int (*sym)(int) %s;", "extern int other, sym %s;",
 	}
 	for name := range attrKinds {
-		if name == "packed" || name == "cleanup" {
-			continue // belongs to types, below, or to automatic variables: cleanup_test.go
+		if name == "packed" || name == "cleanup" || name == "copy" {
+			continue // belongs to types, below, to automatic variables: cleanup_test.go, or has a test of its own: TestCopyAttribute
 		}
 		tt, ok := tests[name]
 		if !ok {
@@ -757,6 +757,214 @@ int plain(void) { return w(); }
 	}
 }
 
+// TestCopyAttribute: __attribute__((copy(name))) gives what is declared the
+// attributes that the declarations of the function or variable name have had
+// so far, as gcc 13 does, except those of the symbol itself: weak, visibility,
+// alias, always_inline, gnu_inline. The first part looks at the object: the
+// section, the binding and the visibility of each copy and the arrays of
+// constructors and destructors. The second is what is accepted, with the
+// warning if there is one, and the third what is an error. With
+// GASTON_CHECK_GCC gcc must make the same object, accept the same
+// declarations with the same warnings, and refuse the others except where
+// the comment says that it does not. testdata/copy_attr.c runs copies.
+func TestCopyAttribute(t *testing.T) {
+	bin := driverBin(t)
+	const src = `void t_sec(void) __attribute__((section(".text.one")));
+void t_ctor(void) __attribute__((constructor));
+void t_dtor(void) __attribute__((destructor(200)));
+void t_weak(void) __attribute__((weak));
+void t_vis(void) __attribute__((visibility("hidden")));
+void t_used(void) __attribute__((used));
+void t_many(void) __attribute__((cold, noinline, weak, visibility("protected"), section("many"), used));
+void t_alias(void) __attribute__((alias("c_sec")));
+void c_sec(void) __attribute__((copy(t_sec)));   void c_sec(void) { }
+void c_ctor(void) __attribute__((copy(t_ctor))); void c_ctor(void) { }
+void c_dtor(void) __attribute__((copy(t_dtor))); void c_dtor(void) { }
+void c_weak(void) __attribute__((copy(t_weak))); void c_weak(void) { }
+void c_vis(void) __attribute__((copy(t_vis)));   void c_vis(void) { }
+static void c_used(void) __attribute__((copy(t_used))); static void c_used(void) { }
+static void c_many(void) __attribute__((copy(t_many))); static void c_many(void) { }
+void c_alias(void) __attribute__((copy(t_alias))); void c_alias(void) { }
+void c_chain(void) __attribute__((copy(c_sec))); void c_chain(void) { }
+__attribute__((copy(t_sec))) void c_front(void) { }
+void c_late(void) __attribute__((copy(t_weak)));
+void t_weak(void) __attribute__((section("late")));
+void c_late(void) { }
+int v_sec __attribute__((section(".data.one"))) = 1;
+int v_weak __attribute__((weak, visibility("hidden"), section("vars"))) = 1;
+int w_sec __attribute__((copy(v_sec))) = 2;
+int w_weak __attribute__((copy(v_weak))) = 2;
+static int w_static __attribute__((copy(v_weak), used)) = 3;
+`
+	want := map[string]string{
+		"c_sec": "GLOBAL DEFAULT .text.one", "c_ctor": "GLOBAL DEFAULT .text", "c_dtor": "GLOBAL DEFAULT .text",
+		"c_weak": "GLOBAL DEFAULT .text", "c_vis": "GLOBAL DEFAULT .text", "c_used": "LOCAL DEFAULT .text",
+		"c_many": "LOCAL DEFAULT many", "c_alias": "GLOBAL DEFAULT .text", "c_chain": "GLOBAL DEFAULT .text.one",
+		"c_front": "GLOBAL DEFAULT .text.one", "c_late": "GLOBAL DEFAULT .text",
+		"w_sec": "GLOBAL DEFAULT .data.one", "w_weak": "GLOBAL DEFAULT vars", "w_static": "LOCAL DEFAULT vars",
+		"v_sec": "GLOBAL DEFAULT .data.one", "v_weak": "WEAK HIDDEN vars",
+		".init_array": "c_ctor", ".fini_array.00200": "c_dtor",
+	}
+	dir := tree(t, map[string]string{"a.c": src})
+	for _, cc := range []string{bin, "gcc"} {
+		if cc == "gcc" && !checkGcc() {
+			continue
+		}
+		obj := filepath.Join(dir, filepath.Base(cc)+".o")
+		if r := runIn(t, dir, cc, "-c", "-o", obj, "a.c"); r.status != 0 || r.stderr != "" {
+			t.Fatalf("%s: exit %d\n%s", cc, r.status, r.stderr)
+		}
+		f, err := elf.Open(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		syms, err := f.Symbols()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]string)
+		for _, sym := range syms {
+			if _, ok := want[sym.Name]; ok && int(sym.Section) < len(f.Sections) {
+				bind := strings.TrimPrefix(elf.ST_BIND(sym.Info).String(), "STB_")
+				vis := strings.TrimPrefix(elf.ST_VISIBILITY(sym.Other).String(), "STV_")
+				got[sym.Name] = bind + " " + vis + " " + f.Sections[sym.Section].Name
+			}
+		}
+		// The arrays: one pointer each, to the copy.
+		for _, sec := range f.Sections {
+			if sec.Type != elf.SHT_RELA || !strings.Contains(sec.Name, "_array") {
+				continue
+			}
+			data, err := sec.Data()
+			if err != nil || len(data) != 24 {
+				t.Errorf("%s: %s has %d bytes (%v)", cc, sec.Name, len(data), err)
+				continue
+			}
+			target := syms[f.ByteOrder.Uint64(data[8:])>>32-1]
+			if elf.ST_TYPE(target.Info) == elf.STT_SECTION { // gcc: the section of the function and its offset there
+				for _, sym := range syms {
+					if elf.ST_TYPE(sym.Info) == elf.STT_FUNC && sym.Section == target.Section && sym.Value == f.ByteOrder.Uint64(data[16:]) {
+						target = sym
+					}
+				}
+			}
+			got[strings.TrimPrefix(sec.Name, ".rela")] = target.Name
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s:\n\tgot  %v\n\twant %v", cc, got, want)
+		}
+	}
+
+	const differentKind = "'copy' attribute ignored on a declaration of a different kind than referenced symbol"
+	const redeclaration = "'copy' attribute ignored on a redeclaration of the referenced symbol"
+	accepted := []struct{ src, warning string }{
+		// alignment: of variables, typedef names and members; the strictest counts
+		{"int v __attribute__((aligned(64))); int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v __attribute__((aligned(64))); int w __attribute__((copy((v)))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v __attribute__((aligned(64))); int w __attribute__((__copy__(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v __attribute__((aligned(64))); int w __attribute__((aligned(16), copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v __attribute__((aligned(16))); int w __attribute__((aligned(64), copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v __attribute__((aligned(64))); typedef int T __attribute__((copy(v))); _Static_assert(_Alignof(T) == 64, \"\");", ""},
+		{"int v __attribute__((aligned(64))); struct s { int m __attribute__((copy(v))); }; _Static_assert(_Alignof(struct s) == 64, \"\");", ""},
+		{"int v __attribute__((aligned(64))); void f(void) { int a __attribute__((copy(v))); _Static_assert(_Alignof(a) == 64, \"\"); }", ""},
+		{"extern int v __attribute__((aligned(64))); int v; int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v __attribute__((aligned(64))), w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		// What is no attribute of the declaration is not copied.
+		{"typedef int T __attribute__((aligned(64))); T a; int b __attribute__((copy(a))); _Static_assert(_Alignof(b) == 4, \"\");", ""},
+		{"_Alignas(64) int v; int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 4, \"\");", ""},
+		{"int a __attribute__((mode(QI))); int b __attribute__((copy(a))); _Static_assert(sizeof b == 4, \"\");", ""},
+		{"__thread int v; int w __attribute__((copy(v))) = 1; int *p = &w;", ""},
+		// The name is the one in scope.
+		{"int v __attribute__((aligned(64))); void h(int v) { int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 4, \"\"); }", ""},
+		{"int v __attribute__((aligned(64))); void h(void) { int v; { int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 4, \"\"); } }", ""},
+		{"int v __attribute__((aligned(64))); void h(void) { extern int v; { int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 64, \"\"); } }", ""},
+		{"void h(void) { int v __attribute__((aligned(64))); } int v; int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 4, \"\");", ""},
+		{"int v __attribute__((aligned(64))); void h(void) { int v __attribute__((aligned(32))); } int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		// noreturn, and what it conflicts with
+		{"void f(void) __attribute__((noreturn)); void g(void) __attribute__((copy(f))); int h(void) { g(); }", ""},
+		{"void f(void) __attribute__((const)); void g(void) __attribute__((copy(f), noreturn));", "ignoring attribute 'noreturn' because it conflicts with attribute 'const'"},
+		// functions
+		{"void f(void) __attribute__((section(\"a\"))); void g(void) __attribute__((section(\"a\"), copy(f)));", ""},
+		{"void f(void) __attribute__((section(\"a\"))); void h(void) { void g(void) __attribute__((copy(f))); }", ""},
+		{"void f(void) __attribute__((constructor)); void g(void) __attribute__((copy(f))); static void k(void) __attribute__((copy(f))); void g(void) {} static void k(void) {}", ""},
+		{"int printf(const char *, ...); int w(const char *, ...) __attribute__((copy(printf)));", ""},
+		{"void f(void) __attribute__((constructor)); typedef void T(void) __attribute__((copy(f)));", "'constructor' attribute ignored"},
+		// another kind, and itself
+		{"void f(void); int v __attribute__((copy(f)));", differentKind},
+		{"int v; void f(void) __attribute__((copy(v)));", differentKind},
+		{"void f(void) __attribute__((aligned(64))); void (*p)(void) __attribute__((copy(f)));", differentKind},
+		{"void f(void) __attribute__((section(\"a\"))); void (*p)(void) = f; void g(void) __attribute__((copy(p)));", differentKind},
+		{"void g(void) __attribute__((section(\"a\"))); void g(void) __attribute__((copy(g))); void g(void) {}", redeclaration},
+	}
+	for _, tt := range accepted {
+		if err, warnings := compileWarnings(t, tt.src+"\n"); err != "" || !strings.Contains(warnings, tt.warning) || tt.warning == "" && warnings != "" {
+			t.Errorf("%s\n\tgot error %q, warnings %q, want %q", tt.src, err, warnings, tt.warning)
+		}
+	}
+	// inGcc: "" for an error of gcc's with the same words, else gcc's words,
+	// or "accepted" with the reason in the comment.
+	refused := []struct{ src, want, inGcc string }{
+		{"void g(void) __attribute__((copy(f)));", "'f' undeclared here (not in a function)", ""},
+		{"void h(void) { void g(void) __attribute__((copy(zz))); }", "'zz' undeclared (first use in this function)", ""},
+		{"int v __attribute__((copy(v)));", "'v' undeclared here (not in a function)", ""},
+		{"int w __attribute__((copy(printf)));", "'printf' undeclared here (not in a function)", ""},
+		{"__attribute__((copy(f))) void g(void);", "'f' undeclared here (not in a function)", ""},
+		{"void f(void); void g(void) __attribute__((copy(f, f)));", "wrong number of arguments specified for 'copy' attribute", ""},
+		{"void f(void); void g(void) __attribute__((copy));", "wrong number of arguments specified for 'copy' attribute", ""},
+		{"void f(void); void g(void) __attribute__((copy(\"f\")));", "'copy' attribute argument cannot be a string", ""},
+		{"void f(void); void g(void) __attribute__((copy(1)));", "'copy' attribute argument cannot be a constant arithmetic expression", ""},
+		{"enum { A }; void g(void) __attribute__((copy(A)));", "'copy' attribute argument cannot be a constant arithmetic expression", ""},
+		{"typedef int T; void g(void) __attribute__((copy(T)));", "attribute 'copy' is supported only with the name of a function or a variable", "expected expression before 'T'"},
+		// What a copied attribute cannot be on, as if it were written there.
+		{"int v __attribute__((section(\"x\"))); void f(void) { int a __attribute__((copy(v))); }", "attribute 'section' on 'a', which is not a global symbol", "section attribute cannot be specified for local variables"},
+		{"int v __attribute__((section(\"x\"), aligned(64))); typedef int T __attribute__((copy(v)));", "attribute 'section' is not supported here", "section attribute not allowed for 'T'"},
+		{"int v __attribute__((section(\"x\"))); struct s { int m __attribute__((copy(v))); };", "attribute 'section' on 'm', which is not a global symbol", "section attribute not allowed for 'm'"},
+		// gcc copies from the declaration that an expression refers to.
+		{"int v[2] __attribute__((aligned(64))); int w __attribute__((copy(v[0])));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
+		{"int v __attribute__((aligned(64))); int w __attribute__((copy(*&v)));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
+		{"void f(void) __attribute__((section(\"a\"))); void g(void) __attribute__((copy(&f)));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
+		{"void f(void) __attribute__((section(\"a\"))); void g(void) __attribute__((copy(*f)));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
+		// gcc copies to a parameter, and nothing from a variable to a type.
+		{"void f(int v __attribute__((unused)), int w __attribute__((copy(v))));", "attribute 'copy' is not supported here", "accepted"},
+		{"int v __attribute__((aligned(64))); void f(int p __attribute__((copy(v))));", "attribute 'copy' is not supported here", "alignment may not be specified for 'p'"},
+		{"int v __attribute__((aligned(64))); struct t { int a; } __attribute__((copy(v)));", "attribute 'copy' is not supported here", "accepted"},
+	}
+	for _, tt := range refused {
+		if err, _ := compileWarnings(t, tt.src+"\n"); !strings.Contains(err, tt.want) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	files := make(map[string]string)
+	for i, tt := range accepted {
+		files[fmt.Sprintf("a%d.c", i)] = tt.src + "\n"
+	}
+	for i, tt := range refused {
+		files[fmt.Sprintf("r%d.c", i)] = tt.src + "\n"
+	}
+	dir = tree(t, files)
+	for i, tt := range accepted {
+		// gcc also warns of "const" on a function that returns void.
+		r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("a%d.c", i))
+		if r.status != 0 || !strings.Contains(r.stderr, tt.warning) || tt.warning == "" && r.stderr != "" {
+			t.Errorf("gcc: %s\n\twant %q\n%s", tt.src, tt.warning, r.stderr)
+		}
+	}
+	for i, tt := range refused {
+		r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("r%d.c", i))
+		want := tt.inGcc
+		if want == "" {
+			want = tt.want
+		}
+		if (r.status == 0) != (want == "accepted") || r.status != 0 && !strings.Contains(r.stderr, want) {
+			t.Errorf("gcc: %s\n\texit %d, want %q\n%s", tt.src, r.status, want, r.stderr)
+		}
+	}
+}
+
 // TestIgnoredAttributeOptions: the warning of an ignored attribute is gcc's
 // -Wattributes, and the one of an ignored asm label has no name: -w and
 // -Werror are all that change it. With GASTON_CHECK_GCC gcc must agree on
@@ -913,7 +1121,7 @@ func TestAttributeArity(t *testing.T) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	if len(names) != 14+11+78+1 {
+	if len(names) != 15+10+78+1 {
 		t.Errorf("%d attributes", len(names))
 	}
 	for n := range attrArgs {

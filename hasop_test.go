@@ -450,7 +450,7 @@ func TestHasAttribute(t *testing.T) {
 			t.Errorf("%s is in a table of attrs.go, and gcc 13 has no such attribute", name)
 		}
 	}
-	if len(inGcc) != 107 || len(unsupportedAttrs) != 11 {
+	if len(inGcc) != 107 || len(unsupportedAttrs) != 10 {
 		t.Errorf("%d attributes in gcc 13, %d that are errors here", len(inGcc), len(unsupportedAttrs))
 	}
 	if !checkGcc() {
@@ -470,6 +470,7 @@ var attributeUses = map[string]string{
 	"weak":                   "int v __attribute__((weak));",
 	"alias":                  "int target; extern int v __attribute__((alias(\"target\")));",
 	"section":                "int v __attribute__((section(\"mine\")));",
+	"copy":                   "int v __attribute__((section(\"mine\"))); int w __attribute__((copy(v)));",
 	"visibility":             "int v __attribute__((visibility(\"hidden\")));",
 	"constructor":            "void f(void) __attribute__((constructor));",
 	"destructor":             "void f(void) __attribute__((destructor(200)));",
@@ -498,7 +499,7 @@ func TestHasAttributeClaims(t *testing.T) {
 	names = append(names, slices.Collect(maps.Keys(ignoredAttrs))...)
 	slices.Sort(names)
 	names = slices.Compact(names)
-	if len(names) != 14+1+78+3 { // acted on, "mode", dropped, and three of the standard only
+	if len(names) != 15+1+78+3 { // acted on, "mode", dropped, and three of the standard only
 		t.Errorf("%d attributes", len(names))
 	}
 	for _, name := range names {
