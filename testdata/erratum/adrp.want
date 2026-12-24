@@ -1,0 +1,16 @@
+ff8_3_near: veneer, 1007
+ffc_3_near: veneer, 1007
+ff8_4_near: veneer, 1107
+ffc_4_near: veneer, 1107
+ff8_3_far: veneer, 5007
+ffc_3_far: veneer, 5007
+ff8_4_far: veneer, 5107
+ffc_4_far: veneer, 5107
+ff4_3_far: as it was, 5007
+page_3_far: as it was, 5007
+pair_far: as it was, 5007
+store_far: veneer, 8
+loop_far: veneer, 35000
+data: as it was, 0
+other_near: veneer, 1007
+other_far: veneer, 5107

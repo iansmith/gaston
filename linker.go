@@ -59,6 +59,8 @@ type objFile struct {
 	// Alignments the sections ask for (sh_addralign), 0 if there is no section.
 	textAlign, rodataAlign, dataAlign, bssAlign uint64
 
+	textStarts []uint64 // where the sections begin that are folded into textData
+
 	// unsupported describes parts of the file the linker does not handle and
 	// the program may need. Any entry fails a link that includes the file.
 	unsupported []string
@@ -316,6 +318,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
 			}
 			obj.textData = append(obj.textData, d...)
+			obj.textStarts = append(obj.textStarts, off)
 			folds[uint16(i)] = foldInfo{target: ".text", off: off}
 		case sec.Type == elf.SHT_NOBITS && sec.Flags&elf.SHF_TLS != 0:
 			ch := &dataChunk{section: sec.Name, size: sec.Size, align: max(sec.Addralign, 1), tls: true, zero: true}
@@ -569,6 +572,8 @@ type linkOptions struct {
 	verbose bool
 	// mapFile is where to write the link map (linkmap.go), "" for none.
 	mapFile string
+	// a53 is what to do about erratum 843419 (erratum.go).
+	a53 a53Fix
 }
 
 // linkWithObjs links pre-loaded objects (preObjs) together with objects/archives
@@ -788,6 +793,14 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		for i := 0; i < len(text); i += 4 {
 			cb.instrs = append(cb.instrs, binary.LittleEndian.Uint32(text[i:]))
 		}
+	}
+
+	// Room for the veneers of erratum.go. No relocation makes a sequence that
+	// is not there before it is applied.
+	veneers := len(cb.instrs)
+	if opts.a53 != a53Off {
+		sites := erratumSites(cb.instrs, lnkCodeBase, objs)
+		cb.instrs = append(cb.instrs, make([]uint32, veneerWords*len(sites))...)
 	}
 
 	var totalRodata, totalData, totalBss uint64
@@ -1228,6 +1241,14 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 		sort.Strings(list)
 		return fmt.Errorf("linker: undefined symbols:\n  %s", strings.Join(list, "\n  "))
+	}
+
+	if opts.a53 != a53Off {
+		var err error
+		if cb.instrs, err = fixErratum843419(cb.instrs, lnkCodeBase, objs, veneers, opts.a53); err != nil {
+			return fmt.Errorf("linker: %w", err)
+		}
+		totalCodeBytes = uint64(len(cb.instrs)) * 4
 	}
 
 	if opts.mapFile != "" {

@@ -230,7 +230,7 @@ generic native`
 const needsFPRegisters = "not supported: gaston uses the floating-point registers"
 
 var harmlessM = regexp.MustCompile(`^(little-endian|cmodel=(tiny|small|large)|branch-protection=none|` +
-	`(no-)?outline-atomics|(no-)?pc-relative-literal-loads|no-fix-cortex-a53-(835769|843419)|` +
+	`(no-)?outline-atomics|(no-)?pc-relative-literal-loads|no-fix-cortex-a53-835769|` +
 	`(no-)?omit-leaf-frame-pointer|abi=lp64)$`)
 
 func (o *options) machineOption(arg, rest string) error {
@@ -272,7 +272,9 @@ func (o *options) machineOption(arg, rest string) error {
 		useLongDouble64 = false
 	case name == "branch-protection" || name == "tls-dialect":
 		o.ignored(arg, "no effect on the code gaston emits")
-	case rest == "fix-cortex-a53-835769" || rest == "fix-cortex-a53-843419":
+	case rest == "fix-cortex-a53-843419" || rest == "no-fix-cortex-a53-843419":
+		o.noA53Fix = strings.HasPrefix(rest, "no-") // the linker's (erratum.go)
+	case rest == "fix-cortex-a53-835769":
 		o.ignored(arg, "gaston has no workaround for this erratum")
 	case rest == "strict-align":
 		strictAlign = true

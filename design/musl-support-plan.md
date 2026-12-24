@@ -69,7 +69,7 @@ The target is therefore the 399 tests the gcc reference passes less those eight.
 | A fixed table of single inline-asm instructions | **Approved.** No assembler; a template may hold several instructions if all are in the table, and anything else stays an error. The fixed set is for now, not a limit to preserve: it is built to grow into an assembler |
 | `<regex.h>`, `<search.h>`, `<getopt.h>`, `<strings.h>` as default headers | **Approved** |
 | What `gaston -c foo.S` does | Deferred: it hands the file to the host's gcc as before |
-| A workaround for Cortex-A53 erratum 843419 in the linker | **Approved** |
+| A workaround for Cortex-A53 erratum 843419 in the linker | **Approved.** Done: `erratum.go` |
 | stb as test input, with its `.NO_AI` note | **Kept.** The note is read as about contributions to stb: nothing from this work goes to that project |
 | 128-bit `long double` in the default runtime | **Declined.** It stays at double precision; the predefined macros and headers are to say so consistently |
 
@@ -248,9 +248,10 @@ Open defects with an owner:
   else: `+nofp`, `-mgeneral-regs-only`, `-fpack-struct`, `-fshort-enums`,
   `-fsigned-char`, `-ftrapv`, `-shared`, `-static-pie`. Differences that stay,
   listed in `third-party/programs/README.md`: no `__OPTIMIZE__` at any `-O`
-  level, `-Werror=name` cannot fire for a warning gaston does not give, no
-  workaround for Cortex-A53 erratum 843419 in the linker (the host's gcc has
-  it on by default; approved by the owner on 2026-12-24, not written yet).
+  level, `-Werror=name` cannot fire for a warning gaston does not give.
+- The linker works around erratum 843419 of the Cortex-A53 (`erratum.go`), on
+  by default as in the host's gcc: every sequence that GNU ld or lld repairs, by
+  GNU ld's repairs, in the final layout. `-r` leaves the code alone.
 - Refused by decision of this run, each with an error that says what it is: a
   variable length array as a member of a structure (11 files of the
   compile-only corpus; the cost is that of the VLA support again, and clang
