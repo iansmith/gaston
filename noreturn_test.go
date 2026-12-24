@@ -2,6 +2,7 @@ package main
 
 import (
 	"debug/elf"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -209,4 +210,54 @@ func TestNoReturnDeclarations(t *testing.T) {
 			t.Errorf("%s %s: gcc drops the call that follows: %v, the row says %v", r.decl, r.fn+r.call, !gcc[i], want)
 		}
 	}
+}
+
+// TestUnreachedJumps: a jump or a return that nothing reaches is not compiled:
+// the jump past the else arm after an arm that does not end, the jump back
+// after the body of a loop that does not end, and the return at the end of a
+// function that does not end. So a function that is declared not to return
+// and returns all the same goes on where it does under gcc -O0: returns.c.
+func TestUnreachedJumps(t *testing.T) {
+	const ret, branch = 0xD65F03C0, 0x14000000 // RET; B, in the bits of 0xFC000000
+	dir := t.TempDir()
+	for _, tt := range []struct {
+		src            string
+		rets, branches int
+	}{
+		{"int f(int x) { return x + 1; }", 1, 0},
+		{"int f(int x) { if (x) return 1; else return 2; }", 2, 0},
+		{"int f(int x) { if (x) { x++; return 1; } x--; return x; }", 2, 0},
+		{"void g(void); void f(int x) { if (x) g(); else g(); }", 1, 1},
+		{"void f(int x) { while (x) { return; } }", 2, 0},
+		{"int f(int x) { for (;;) { if (x) return x; x++; } }", 1, 1},
+		{"int f(int x) { switch (x) { case 1: return 2; default: return 3; } }", 2, 1},
+		{"void f(void) { for (;;) ; }", 0, 1},
+		{"_Noreturn void g(void); void f(void) { g(); }", 0, 0},
+		{"void g(void); void f(void) { g(); }", 1, 0},
+	} {
+		src, obj := filepath.Join(dir, "f.c"), filepath.Join(dir, "f.o")
+		if err := os.WriteFile(src, []byte(tt.src+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := compileObjPath(src, obj, nil); err != nil {
+			t.Fatal(err)
+		}
+		code, err := loadObjFile(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rets, branches := 0, 0
+		for i := 0; i+4 <= len(code.textData); i += 4 {
+			switch w := binary.LittleEndian.Uint32(code.textData[i:]); {
+			case w == ret:
+				rets++
+			case w&0xFC000000 == branch:
+				branches++
+			}
+		}
+		if rets != tt.rets || branches != tt.branches {
+			t.Errorf("%s: %d returns and %d jumps, want %d and %d", tt.src, rets, branches, tt.rets, tt.branches)
+		}
+	}
+	checkGccProgram(t, "testdata/noreturn/returns.want", "testdata/noreturn/returns.c", "testdata/noreturn/back.c")
 }
