@@ -22,14 +22,6 @@ gets
 # musl's <string.h>:
 
 # musl's <time.h>:
-asctime_r
-ctime_r
-gmtime_r
-localtime_r
-strftime_l
-strptime
-timegm
-tzset
 
 # musl's <unistd.h>:
 environ
