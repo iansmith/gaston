@@ -38,9 +38,8 @@ sources that `gaston-picolibc.patch` removes was tried, and none of them is fit:
 `setlocale(LC_ALL, "C.UTF-8")` returns a null pointer:
 picolibc has UTF-8 behind `_MB_CAPABLE`, which the build does not set:
 setting it would change `mbtowc`, `wctomb` and `<ctype.h>` for every program. It has no
-`mbrtoc16`, `c16rtomb`, `mbrtoc32` or `c32rtomb` at all; `output/include/uchar.h`
-declares them, and a call does not link. `headers_gaps_test.go` pins each of
-these.
+`mbrtoc16`, `c16rtomb`, `mbrtoc32` or `c32rtomb` at all, and so no `<uchar.h>`.
+`headers_gaps_test.go` pins each of these.
 
 ## What the default runtime does not have
 

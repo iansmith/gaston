@@ -5,6 +5,7 @@ package main
 // header alone would declare what does not link.
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,6 +53,16 @@ func TestDefaultRuntimeHasNoUchar(t *testing.T) {
 		if defined[name] {
 			t.Errorf("the archive has %s now: add <uchar.h>", name)
 		}
+	}
+	// Nor does the patch give picolibc's headers one, which would declare
+	// what does not link. The installed headers lose theirs when the archive
+	// is next installed.
+	patch, err := os.ReadFile("third-party/picolibc/gaston-picolibc.patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(patch), "include/uchar.h") {
+		t.Error("gaston-picolibc.patch adds <uchar.h>")
 	}
 	bin := driverBin(t)
 	dir := tree(t, map[string]string{"include.c": "#include <uchar.h>\n"})
