@@ -1477,6 +1477,16 @@ func (g *elfGen) emitPosixSyscalls() {
 	cb.emitMOVimm(regX8, 94)
 	cb.emit(encSVC(0))
 
+	// long __sys_call(long number, long a, b, c, d, e, f) — any other call, for
+	// the wrappers in libc/.
+	cb.defineLabel("__sys_call")
+	cb.emit(encMOVreg(regX8, regX0))
+	for r := regX0; r < regX0+6; r++ {
+		cb.emit(encMOVreg(r, r+1))
+	}
+	cb.emit(encSVC(0))
+	cb.emit(encRET())
+
 	for _, sc := range []struct {
 		name string
 		num  int64
