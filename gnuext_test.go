@@ -127,6 +127,19 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"static __int128 v = ((__int128)1 << 64 | 2) * -3, w = ~(unsigned __int128)0 / 3 > 5 ? -(__int128)1 : 0;", ""},
 		{"_Static_assert((unsigned __int128)-1 > 0 && -(__int128)1 < 0 && (__int128)-1 >> 100 == -1 && (unsigned __int128)-1 >> 127 == 1, \"\");", ""},
 
+		// typeof of a bit-field
+		{"__typeof__(sv.bf) x;", "'typeof' applied to a bit-field"},
+		{"__typeof__((sv.bf)) x;", "'typeof' applied to a bit-field"},
+		{"struct s *sp = &sv; sizeof(__typeof__(sp->bf));", "'typeof' applied to a bit-field"},
+		{"(__typeof__(sv.bf))1;", "'typeof' applied to a bit-field"},
+		{"_Alignof(__typeof__(sv.bf));", "'typeof' applied to a bit-field"},
+		{"extern __typeof__(sv.bf) x;", "'typeof' applied to a bit-field"},
+		{"struct { __typeof__(sv.bf) m; } x;", "'typeof' applied to a bit-field"},
+		{"__builtin_types_compatible_p(__typeof__(sv.bf), int);", "'typeof' applied to a bit-field"},
+		{"_Generic(1, __typeof__(sv.bf): 1, default: 2);", "'typeof' applied to a bit-field"},
+		{"__typeof__(__typeof__(sv.bf)) x;", "'typeof' applied to a bit-field"},
+		{"__typeof__(+sv.bf) a; __typeof__((0, sv.bf)) b; __typeof__(sv.bf = 1) c; __typeof__(iv ? sv.bf : sv.bf) d; __typeof__(sv.bf++) e; __typeof__(sv.a) g; __typeof__(sv.bf + 0) h;", ""},
+
 		// a switch on a 128-bit value
 		{"__int128 w = iv; switch (w) { case 1: case (__int128)1: ; }", "duplicate case value 1"},
 		{"__int128 w = iv; switch (w) { case (__int128)1 << 64: case ((__int128)1 << 65) / 2: ; }", "duplicate case value 18446744073709551616"},
