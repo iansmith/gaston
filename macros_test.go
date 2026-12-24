@@ -128,7 +128,6 @@ var gastonOnly = map[string]string{
 	"__GNUCLIKE_PRAGMA_DIAGNOSTIC": "for picolibc",
 	"__builtin_copysignl":          "a builtin that gaston has as a macro",
 	"__builtin_issignalingl":       "a builtin that gaston has as a macro",
-	"__builtin_offsetof":           "a builtin that gaston has as a macro",
 }
 
 func listed[V any](list map[string]V, name string) (V, bool) {

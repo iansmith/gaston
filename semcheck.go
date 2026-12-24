@@ -1379,6 +1379,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		return n.Type
 
 	case KindCast:
+		if n.Op == offsetofOp {
+			return st.checkOffsetof(n, errs)
+		}
 		// (type)expr — target type already set by the grammar action.
 		resolveTypeof(n, st, errs)
 		if n.Type == TypeVoid {
