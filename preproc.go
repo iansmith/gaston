@@ -199,17 +199,17 @@ var builtinHeaders = map[string]string{
 #define FLT_MIN         1.1754944e-38F
 #define FLT_EPSILON     1.1920929e-07F
 #define FLT_DECIMAL_DIG 9
-/* long double is 128-bit quad (AArch64 binary128); arithmetic uses low 64 bits */
-#define LDBL_MANT_DIG    113
-#define LDBL_DIG         33
-#define LDBL_MIN_EXP     (-16381)
-#define LDBL_MAX_EXP     16384
-#define LDBL_MIN_10_EXP  (-4931)
-#define LDBL_MAX_10_EXP  4932
-#define LDBL_MAX         1.18973149535723176508575932662800702e+4932L
-#define LDBL_MIN         3.36210314311209350626267781732175260e-4932L
-#define LDBL_EPSILON     1.92592994438723585305597794258492732e-34L
-#define LDBL_DECIMAL_DIG 36
+/* long double has double's precision, in 16 bytes */
+#define LDBL_MANT_DIG    53
+#define LDBL_DIG         15
+#define LDBL_MIN_EXP     (-1021)
+#define LDBL_MAX_EXP     1024
+#define LDBL_MIN_10_EXP  (-307)
+#define LDBL_MAX_10_EXP  308
+#define LDBL_MAX         1.7976931348623157e+308L
+#define LDBL_MIN         2.2250738585072014e-308L
+#define LDBL_EPSILON     2.2204460492503131e-16L
+#define LDBL_DECIMAL_DIG 17
 /* radix and rounding */
 #define FLT_RADIX        2
 #define FLT_ROUNDS       1
@@ -220,7 +220,7 @@ var builtinHeaders = map[string]string{
 #define LDBL_HAS_SUBNORM 1
 #define FLT_TRUE_MIN     1.40129846e-45F
 #define DBL_TRUE_MIN     4.9406564584124654e-324
-#define LDBL_TRUE_MIN    6.47517511943802511092443895822764655e-4966L
+#define LDBL_TRUE_MIN    4.9406564584124654e-324L
 #if defined __STDC_VERSION__ && __STDC_VERSION__ > 201710L
 #define FLT_NORM_MAX     __FLT_NORM_MAX__
 #define DBL_NORM_MAX     __DBL_NORM_MAX__
@@ -1787,6 +1787,9 @@ double fmod(double x, double y);
 double remainder(double x, double y);
 double copysign(double x, double y);
 double nextafter(double x, double y);
+double nexttoward(double x, long double y);
+float nexttowardf(float x, long double y);
+long double nexttowardl(long double x, long double y);
 double fdim(double x, double y);
 double fmax(double x, double y);
 double fmin(double x, double y);
@@ -2898,22 +2901,23 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __DBL_DECIMAL_DIG__     17
 #define __DBL_NORM_MAX__        1.7976931348623157e+308
 #define __DBL_IS_IEC_60559__    1
-/* long double is 128-bit quad (AArch64 binary128); arithmetic uses low 64 bits as double */
-#define __LDBL_MANT_DIG__       113
-#define __LDBL_DIG__            33
-#define __LDBL_MIN_EXP__        (-16381)
-#define __LDBL_MAX_EXP__        16384
-#define __LDBL_MIN_10_EXP__     (-4931)
-#define __LDBL_MAX_10_EXP__     4932
-#define __LDBL_MAX__            1.18973149535723176508575932662800702e+4932L
-#define __LDBL_MIN__            3.36210314311209350626267781732175260e-4932L
-#define __LDBL_EPSILON__        1.92592994438723585305597794258492732e-34L
-#define __LDBL_DENORM_MIN__     6.47517511943802511092443895822764655e-4966L
+/* long double has double's precision, in 16 bytes (8 with -mlong-double-64) */
+#define __LDBL_MANT_DIG__       53
+#define __LDBL_DIG__            15
+#define __LDBL_MIN_EXP__        (-1021)
+#define __LDBL_MAX_EXP__        1024
+#define __LDBL_MIN_10_EXP__     (-307)
+#define __LDBL_MAX_10_EXP__     308
+#define __LDBL_MAX__            1.7976931348623157e+308L
+#define __LDBL_MIN__            2.2250738585072014e-308L
+#define __LDBL_EPSILON__        2.2204460492503131e-16L
+#define __LDBL_DENORM_MIN__     4.9406564584124654e-324L
 #define __LDBL_HAS_DENORM__     1
 #define __LDBL_HAS_INFINITY__   1
 #define __LDBL_HAS_QUIET_NAN__  1
-#define __LDBL_DECIMAL_DIG__    36
-#define __LDBL_NORM_MAX__       1.18973149535723176508575932662800702e+4932L
+#define __LDBL_DECIMAL_DIG__    17
+#define __LDBL_NORM_MAX__       1.7976931348623157e+308L
+#define __LDBL_IS_IEC_60559__   1
 #define __DECIMAL_DIG__         17
 #define __FP_FAST_FMA           1
 #define __FP_FAST_FMAF          1
@@ -3007,10 +3011,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
-	if useLongDouble64 {
-		// Not of binary128, whose arithmetic is double's.
-		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", predefined)
-	}
 	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros(), predefined)
 
 	// Apply the -D and -U options of the command line, in their order.

@@ -297,13 +297,16 @@ Open defects with an owner:
 
 Known differences from gcc with no owner yet:
 
-- `long double` in the default runtime is a double in 16 bytes, while the
-  predefined `__LDBL_*__` macros give binary128's values, three `<float.h>`
-  disagree, `frexpl` and `nexttoward*` are missing and tinystdio's `printf` reads
-  a `long double` passed on the stack as 8 bytes. The owner chooses between making
-  everything say "double" and real binary128 (deferred). Evidence from a real
-  program: the TinyCC that gaston builds for musl cannot compile TinyCC, because
-  its own `long double` (8 bytes under `-mlong-double-64`) is not its target's.
+- `long double` in the default runtime has double's precision in 16 bytes
+  (owner's decision, 2026-12-24): `<float.h>`, the `__LDBL_*__` macros,
+  `printf`, `scanf`, `strtold` and the `l` functions all say so, where gcc has
+  binary128. An object that gcc built with binary128 disagrees wherever a
+  `long double` passes between them. `-mlong-double-64` belongs with `-musl`:
+  with the default runtime, whose archive has the 16-byte type, a `long double`
+  passed on the stack to `printf` is read at the wrong place, and one stored
+  through a pointer by a library function (`modfl`) overruns the object. The
+  TinyCC that gaston builds for musl cannot compile TinyCC, because its own
+  `long double` (8 bytes under `-mlong-double-64`) is not its target's.
 - `gaston -c foo.S` hands the file to the host's gcc (older than this plan).
 - A call, in the same file, of a function that has only an inline definition
   there (C99 plain `inline`, GNU C90 `extern inline`) runs a local copy, as gcc

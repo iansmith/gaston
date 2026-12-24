@@ -65,11 +65,6 @@ var gastonLacks = map[string]string{
 	"__STDC_ISO_10646__":         "glibc's header",
 }
 
-// onlyWithoutMusl are lacking only when long double is binary128.
-var onlyWithoutMusl = map[string]string{
-	"__LDBL_IS_IEC_60559__": "long double has the format of binary128 and the arithmetic of double",
-}
-
 // gastonDiffers are the names that both define with different values, and
 // gaston's.
 var gastonDiffers = map[string][2]string{
@@ -79,25 +74,39 @@ var gastonDiffers = map[string][2]string{
 	"__GXX_ABI_VERSION":   {"1002", "of GCC 4.2"},
 	"__VERSION__":         {`"4.2.1 compatible gaston"`, "names the compiler"},
 	"__ARM_FP":            {"12", "no half precision (2)"},
-	"__DECIMAL_DIG__":     {"17", "what it says of long double is not decided"},
+	"__DECIMAL_DIG__":     {"17", "long double has double's precision"},
+	// long double has double's precision, by the owner's decision.
+	"__LDBL_MANT_DIG__":    {"53", ""},
+	"__LDBL_DIG__":         {"15", ""},
+	"__LDBL_DECIMAL_DIG__": {"17", ""},
+	"__LDBL_MIN_EXP__":     {"(-1021)", ""},
+	"__LDBL_MAX_EXP__":     {"1024", ""},
+	"__LDBL_MIN_10_EXP__":  {"(-307)", ""},
+	"__LDBL_MAX_10_EXP__":  {"308", ""},
+	"__LDBL_MAX__":         {"1.7976931348623157e+308L", ""},
+	"__LDBL_NORM_MAX__":    {"1.7976931348623157e+308L", ""},
+	"__LDBL_MIN__":         {"2.2250738585072014e-308L", ""},
+	"__LDBL_EPSILON__":     {"2.2204460492503131e-16L", ""},
+	"__LDBL_DENORM_MIN__":  {"4.9406564584124654e-324L", ""},
 }
 
-// muslDiffers are the names that differ with -musl, where long double is
-// double: GCC has no such option on AArch64.
+// muslDiffers are the names that differ with -musl, where long double has the
+// size of double too: GCC has no such option on AArch64.
 var muslDiffers = map[string][2]string{
 	"__SIZEOF_LONG_DOUBLE__": {"8", ""},
-	"__LDBL_MANT_DIG__":      {"53", ""},
-	"__LDBL_DIG__":           {"15", ""},
-	"__LDBL_DECIMAL_DIG__":   {"17", ""},
-	"__LDBL_MIN_EXP__":       {"(-1021)", ""},
-	"__LDBL_MAX_EXP__":       {"1024", ""},
-	"__LDBL_MIN_10_EXP__":    {"(-307)", ""},
-	"__LDBL_MAX_10_EXP__":    {"308", ""},
-	"__LDBL_MAX__":           {"1.7976931348623157e+308", ""},
-	"__LDBL_NORM_MAX__":      {"1.7976931348623157e+308", ""},
-	"__LDBL_MIN__":           {"2.2250738585072014e-308", ""},
-	"__LDBL_EPSILON__":       {"2.2204460492503131e-16", ""},
-	"__LDBL_DENORM_MIN__":    {"4.9406564584124654e-324", ""},
+	// Without the L: -mlong-double-64 gives the values of double.
+	"__LDBL_MANT_DIG__":    {"53", ""},
+	"__LDBL_DIG__":         {"15", ""},
+	"__LDBL_DECIMAL_DIG__": {"17", ""},
+	"__LDBL_MIN_EXP__":     {"(-1021)", ""},
+	"__LDBL_MAX_EXP__":     {"1024", ""},
+	"__LDBL_MIN_10_EXP__":  {"(-307)", ""},
+	"__LDBL_MAX_10_EXP__":  {"308", ""},
+	"__LDBL_MAX__":         {"1.7976931348623157e+308", ""},
+	"__LDBL_NORM_MAX__":    {"1.7976931348623157e+308", ""},
+	"__LDBL_MIN__":         {"2.2250738585072014e-308", ""},
+	"__LDBL_EPSILON__":     {"2.2204460492503131e-16", ""},
+	"__LDBL_DENORM_MIN__":  {"4.9406564584124654e-324", ""},
 }
 
 // gastonOnly are names that gcc does not define.
@@ -231,9 +240,6 @@ func TestPredefinedMacros(t *testing.T) {
 				differs, isDiff = d, true
 			}
 			_, lacks := listed(gastonLacks, name)
-			if _, ok := onlyWithoutMusl[name]; ok && !m.musl {
-				lacks = true
-			}
 			switch {
 			case lacks:
 				if defined {
