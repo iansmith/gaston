@@ -63,6 +63,7 @@ var intSemanticsTests = []string{
 	"label_diff",
 	"union_cast",
 	"alignof_object",
+	"bitfield_aligned",
 	"typeof_types",
 	"ushort_param",
 	"wide_bitfields",

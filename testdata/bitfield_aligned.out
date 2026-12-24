@@ -1,0 +1,31 @@
+struct t1: size 32 align 16 a@0+8 bf@128+5 z@136+8
+struct t2: size 32 align 16 a@0+8 b@128+32 bf@192+3 z@200+8
+struct t3: size 8 align 4 a@0+3 b@32+5 c@37+2
+struct t4: size 4 align 4 a@0+8 bf@16+5 z@24+8
+struct t5: size 4 align 4 a@0+8 bf@8+5 z@16+8
+struct t6: size 24 align 8 a@0+3 b@64+5 c@128+2 d@130+4
+struct t7: size 8 align 4 a@0+8 b@32+4 c@36+4 z@40+8
+struct t8: size 32 align 16 a@0+8 bf@128+5 z@136+8
+struct t9: size 32 align 16 a@0+8 bf@128+40 c@168+3
+struct t10: size 8 align 8 a@0+3 b@3+3
+union u1: size 16 align 16 a@0+8 bf@0+5
+struct t11: size 12 align 4 a@0+8 bf@32+5 g@64+28
+struct t12: size 32 align 16 a@0+3 b@128+5 z@136+8
+struct t13: size 12 align 4 a@0+8 b@32+30 z@64+8
+struct t14: size 4 align 4 a@0+3 b@8+5 z@16+8
+struct t15: size 8 align 4 a@0+3 b@16+5 c@32+20 z@56+8
+struct t16: size 6 align 2 a@0+8 b@16+3 c@24+6 z@32+8
+struct t17: size 16 align 8 a@0+3 b@64+5
+struct t18: size 16 align 8 a@0+3 b@64+40 z@104+8
+struct t19: size 4 align 1 a@0+8 b@8+12 z@24+8
+struct t20: size 8 align 4 a@0+8 b@32+5 z@40+8
+struct t21: size 8 align 4 a@0+8 b@32+1 z@40+8
+struct t22: size 8 align 4 a@0+16 b@32+17 z@56+8
+struct m1: size 12 align 4 a@0+8 b@32+16 c@48+16 z@64+8
+struct m2: size 8 align 4 a@0+8 b@32+4 c@36+4 z@40+8
+struct m3: size 8 align 4 a@0+8 b@8+4 c@32+4 z@40+8
+struct m4: size 16 align 8 a@0+8 b@16+16 c@64+16 z@80+8
+struct m5: size 12 align 4 a@0+8 b@32+4 c@64+4 z@72+8
+struct m6: size 12 align 4 a@0+8 b@32+4 c@64+4 z@72+8
+struct m7: size 16 align 8 a@0+8 b@32+4 c@64+4 d@68+2 z@72+8
+1 -6 32 77 2 -8 -35 5 16
