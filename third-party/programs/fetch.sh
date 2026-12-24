@@ -98,3 +98,6 @@ fetch bc-1.07.1 bc-1.07.1.tar.gz \
 fetch lz4-1.10.0 lz4-1.10.0.tar.gz \
 	537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b \
 	https://github.com/lz4/lz4/releases/download/v1.10.0/lz4-1.10.0.tar.gz
+fetch brotli-1.1.0 brotli-1.1.0.tar.gz \
+	e720a6ca29428b803f4ad165371771f5398faba397edf6778837a18599ea13ff \
+	https://github.com/google/brotli/archive/refs/tags/v1.1.0.tar.gz
