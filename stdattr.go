@@ -175,6 +175,8 @@ func (l *lexer) stdAttribute(spec *stdSpec) bool {
 		if a, ok := l.standardAttr(name, arg, hasArg); ok {
 			spec.attrs = append(spec.attrs, a)
 		}
+	case prefix == "gnu" && attrKinds[name] == 0 && name != "mode" && !unsupportedAttrs[name] && !ignoredAttrs[name]:
+		l.warn("'gnu::" + name + "' scoped attribute directive ignored") // no attribute of gcc's
 	case prefix == "gnu":
 		a, ok := l.attribute(name, argPos, arg, hasArg)
 		a.std = true
@@ -190,13 +192,14 @@ func (l *lexer) stdAttribute(spec *stdSpec) bool {
 // standardAttr returns the attribute of the standard with that name, of
 // those that gcc 13 knows: deprecated, fallthrough, maybe_unused, nodiscard
 // and noreturn, which it also takes as _Noreturn, what <stdnoreturn.h> makes
-// of the word. Only noreturn says something to gaston. gcc ignores any other
-// name.
+// of the word. Only noreturn says something to gaston; the others are of the
+// kind attrStandard, for gcc's warnings where they do not belong. gcc ignores
+// any other name.
 func (l *lexer) standardAttr(name, arg string, hasArg bool) (stdAttr, bool) {
-	a := stdAttr{declAttr: declAttr{name: name, std: true}, standard: true}
+	a := stdAttr{declAttr: declAttr{kind: attrStandard, name: name, std: true}, standard: true}
 	switch {
 	case name == "noreturn" || name == "_Noreturn":
-		a.kind, a.name, a.num = attrNoReturn, "noreturn", standardSyntax
+		a.kind, a.name, a.num, a.str = attrNoReturn, "noreturn", standardSyntax, name
 		fallthrough
 	case name == "fallthrough" || name == "maybe_unused":
 		if hasArg {
@@ -235,6 +238,7 @@ func (l *lexer) stdDecl(h int, ds *DeclSpec) *DeclSpec {
 	if l.std[h].afterAttr {
 		l.Error("syntax error: attributes in brackets after __attribute__ in front of a declaration")
 	}
+	ds.stdPrefix = true
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
 		case 0:
@@ -243,25 +247,106 @@ func (l *lexer) stdDecl(h int, ds *DeclSpec) *DeclSpec {
 		case attrMode:
 			ds.attrs.mode = a.num
 		default:
-			l.place(a.declAttr, attrPlace{param: l.inParams(), all: true})
+			l.stdDeclared(a, l.std[h], &ds.attrs, true)
 		}
 	}
 	return ds
+}
+
+// stdDeclared takes the attribute a of a declaration: of all that it
+// declares, or of the declarator that spec stands in. What it says about a
+// parameter is known when the parameter's type is (stdParam): it waits in
+// attrs.
+func (l *lexer) stdDeclared(a stdAttr, spec *stdSpec, attrs *declAttrs, all bool) {
+	switch {
+	case a.kind == attrStandard && a.name == "fallthrough":
+		if all {
+			l.warn("'fallthrough' attribute not followed by ';'")
+		}
+		l.ignored(a.declAttr)
+	case a.kind == attrStandard && a.name != "nodiscard":
+		// deprecated and maybe_unused: of any declaration.
+	case l.inParams() && (a.kind == attrNoReturn || a.kind == attrStandard || parameterIgnores(a.kind)):
+		attrs.late = append(attrs.late, a.declAttr)
+	default:
+		if !all {
+			a.decl = spec.commas
+		}
+		l.place(a.declAttr, attrPlace{param: l.inParams(), all: all})
+	}
+}
+
+// stdParam gives gcc's warnings for the attributes in brackets of a
+// parameter of the type ct that say nothing about one.
+func (l *lexer) stdParam(ct *CType, name string, late []declAttr) {
+	for _, a := range late {
+		msg := standardWarning(a, false, false, name)
+		switch {
+		case a.kind == attrNoReturn:
+			msg = l.returnsWarning(ct, a)
+		case parameterIgnores(a.kind):
+			msg = "'" + a.name + "' attribute ignored"
+		}
+		if msg != "" {
+			l.warn(msg)
+		}
+	}
+}
+
+// parameterIgnores reports whether an attribute of the kind k, which gaston
+// acts on elsewhere, is ignored by gcc on a parameter with a warning.
+func parameterIgnores(k attrKind) bool {
+	return k == attrVisibility || k == attrUsed || k == attrAlwaysInline
 }
 
 // stdType is called for "specifiers [[a]]": the attributes are those of the
 // type that the specifiers ds give, in this declaration only. One that says
 // something about a variable or a function says nothing here.
 func (l *lexer) stdType(ds *DeclSpec, h int) *DeclSpec {
+	// What stands behind a struct, union or enum that is defined is lost
+	// on it, says gcc, though an alignment makes an aligned type of it.
+	defined := ""
+	if ct := ds.named; ds.isTagged && ct != nil {
+		switch sd := l.sym.structDefs[ct.Tag]; {
+		case ct.Kind == TypeStruct && sd != nil && sd.IsUnion:
+			defined = "union " + ct.Tag
+		case ct.Kind == TypeStruct && sd != nil:
+			defined = "struct " + ct.Tag
+		case ct.Enum != "" && ct.Kind != TypeVoid:
+			defined = "enum " + ct.Enum
+		}
+		if ds.isAnon && defined != "" {
+			defined = strings.Fields(defined)[0] + " <anonymous>"
+		}
+	}
+	named := defined
 	for _, a := range l.std[h].attrs {
+		if defined != "" && (a.kind == 0 || a.kind == attrAligned) {
+			l.warn("ignoring attributes applied to '" + defined + "' after definition")
+			defined = ""
+		}
 		switch a.kind {
 		case 0:
+		case attrStandard:
+			l.ignored(a.declAttr)
 		case attrAligned:
 			ds.BaseType = alignedType(ds.BaseType, a.num)
 		case attrMode:
 			ds.BaseType = l.modeType(l.typeofNow(ds.BaseType, "type name"), machineModes[a.num-1])
+			ds.isTagged = false // an integer type now, and no tag is declared with it
 		case attrPacked:
-			l.ignored(a.declAttr)
+			// gcc names the type, without its qualifiers.
+			of := named
+			if ct := ds.BaseType; of == "" && ct != nil && ds.named == nil {
+				plain := *ct
+				plain.Const = false
+				of = gccTypeName(&plain)
+			}
+			if of == "" {
+				l.ignored(a.declAttr)
+				break
+			}
+			l.warn("'packed' attribute ignored for type '" + of + "'")
 		case attrVisibility:
 			if ct := ds.BaseType; ct != nil && ct.Kind == TypeStruct && l.sym.structDefs[ct.Tag] != nil {
 				l.Error("'visibility' attribute ignored because the type is already defined")
@@ -287,8 +372,7 @@ func (l *lexer) stdName(d *Declarator, h int) *Declarator {
 		case attrMode:
 			d.attrs.mode = a.num
 		default:
-			a.decl = spec.commas
-			l.place(a.declAttr, attrPlace{param: l.inParams()})
+			l.stdDeclared(a, spec, &d.attrs, false)
 		}
 	}
 	return d
@@ -314,6 +398,8 @@ func (l *lexer) stdPointer(dv derivation, h int) derivation {
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
 		case 0:
+		case attrStandard:
+			l.ignored(a.declAttr)
 		case attrAligned:
 			dv.align = max(dv.align, a.num)
 		case attrMode:
@@ -340,6 +426,8 @@ func (l *lexer) stdDerived(d *Declarator, h int) *Declarator {
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
 		case 0:
+		case attrStandard:
+			l.ignored(a.declAttr)
 		case attrAligned:
 			if dv.kind == TypeIntArray {
 				dv.align = max(dv.align, a.num)
@@ -361,7 +449,9 @@ func (l *lexer) stdTag(h int) declAttrs {
 	out := declAttrs{afterKeyword: true}
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0, attrVisibility: // as for __attribute__: see misplaced
+		case 0:
+		case attrVisibility, attrStandard:
+			l.stdOnTag(a, &out)
 		case attrPacked:
 			out.packed = true
 		case attrAligned:
@@ -375,12 +465,33 @@ func (l *lexer) stdTag(h int) declAttrs {
 	return out
 }
 
+// stdOnTag takes a visibility behind struct, union or enum, which gcc has
+// for a type in C++ only and warns of if the type has a tag (tagVisibility),
+// and gives its warning for a fallthrough there. The other attributes of the
+// standard are for a type too.
+func (l *lexer) stdOnTag(a stdAttr, out *declAttrs) {
+	switch {
+	case a.kind == attrVisibility:
+		out.tagVis = true
+	case a.name == "fallthrough":
+		l.ignored(a.declAttr)
+	}
+}
+
+func (l *lexer) tagVisibility(attrs declAttrs) {
+	if attrs.tagVis {
+		l.warn("'visibility' attribute ignored on types")
+	}
+}
+
 // stdEnum is called for "enum [[a]]", which defines the type or not.
 func (l *lexer) stdEnum(h int, defines bool) declAttrs {
 	out := declAttrs{afterKeyword: true}
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0, attrVisibility, attrAligned: // gcc does nothing with an alignment here
+		case 0, attrAligned: // gcc does nothing with an alignment here
+		case attrVisibility, attrStandard:
+			l.stdOnTag(a, &out)
 		case attrPacked:
 			out.packed, out.ofEnum = true, true
 		case attrMode:
@@ -410,6 +521,11 @@ func (l *lexer) stdTagOnly(spec *structSpec, attrs declAttrs) *structSpec {
 	}
 	// For a type that is defined gcc ignores the attributes.
 	defined := spec.typ.Enum != "" && spec.typ.Kind != TypeVoid || spec.typ.Kind == TypeStruct && l.sym.structDefs[spec.typ.Tag] != nil
+	if defined {
+		l.warn("type attributes ignored after type is already defined")
+	} else {
+		l.tagVisibility(attrs)
+	}
 	if attrs.mode != 0 && !defined {
 		l.Error("mode '" + machineModes[attrs.mode-1].name + "' applied to inappropriate type")
 	}
@@ -426,6 +542,7 @@ func (l *lexer) stdTagOnly(spec *structSpec, attrs declAttrs) *structSpec {
 // being defined with attrs: an earlier "struct [[gnu::aligned(n)]] tag;"
 // counts.
 func (l *lexer) stdTagDefined(tag string, attrs declAttrs) declAttrs {
+	l.tagVisibility(attrs)
 	attrs.align = max(attrs.align, l.tagAligns[tag])
 	return attrs
 }
@@ -435,6 +552,10 @@ func (l *lexer) stdEnumerator(name string, h int) {
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
 		case 0, attrMode:
+		case attrStandard:
+			if msg := standardWarning(a.declAttr, false, false, name); msg != "" {
+				l.warn(msg)
+			}
 		case attrAligned:
 			l.Error(fmt.Sprintf("alignment may not be specified for '%s'", name))
 		case attrSection:
@@ -464,6 +585,13 @@ func (l *lexer) stdLabel(h int, label *Node) {
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
 		case 0:
+		case attrStandard:
+			// A label may be unused, and nothing else.
+			if msg := standardWarning(a.declAttr, false, false, label.Name); msg != "" {
+				l.warn(msg)
+			} else if a.name == "deprecated" {
+				l.ignored(a.declAttr)
+			}
 		case attrAligned:
 			l.Error("alignment may not be specified for " + name)
 		case attrSection:

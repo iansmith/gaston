@@ -580,10 +580,15 @@ func (l *lexer) charPrefix() (elem TypeKind, prefixed bool) {
 func (l *lexer) emptyDeclaration(ds *DeclSpec) {
 	// said is 1 after an error or what -pedantic-errors makes one, 2 after a warning.
 	said := 0
+	if ds.stdPrefix {
+		said = 1 // "[[a]] int;": gcc has said "empty declaration" (emptyDecl), and no more of it
+	}
 	typed := ds.named != nil || len(ds.keywords) > 0
 	storage, qualified := ds.nStorage > 0, ds.quals != 0
 	pedwarn := func(msg string) {
-		l.pedantic(msg)
+		if !ds.stdPrefix {
+			l.pedantic(msg)
+		}
 		said = 1
 	}
 	switch {

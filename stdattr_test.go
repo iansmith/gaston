@@ -398,9 +398,20 @@ var stdAttrDiffers = map[string]string{
 		visibility: V5 V5b`,
 }
 
+// stdAttrWarns lists, as stdAttrDiffers does, the cells in which gaston does
+// what gcc 13 does and only the warning differs: gcc gives one that gaston
+// does not have.
+var stdAttrWarns = map[string]string{
+	"no warning for the use of a name or a type that is declared deprecated ('v' is deprecated, type is deprecated)": `
+		[[deprecated]]: V1 V1b V3 V3b V3c V4f V8 V10 B1 B3 B4 B5 B7 B8 F1 F3 F5 F6 F9 F11 T1 T1a T1u T4b T9 T9b
+			T10 T10d T10f T10g T10h T11 T14 T15 T16 P1 P3 P9 S14 S17 S18 N4 O5`,
+	"no warning for a function declared noreturn that returns ('noreturn' function does return, function declared 'noreturn' has a 'return' statement)": `
+		noreturn: F1 F1e F3 F3e F5 F6 O1; [[noreturn]]: F1 F1e F3 F3e F5 F6 O1; [[_Noreturn]]: F1 F1e F3 F3e F5 F6 O1`,
+}
+
 // TestStdAttributes: an attribute in brackets means in every place what it
-// means to gcc 13: it is rejected or accepted there, and it changes the
-// object file or not. testdata/stdattr/gcc13.txt has what gcc does, which
+// means to gcc 13: it is rejected or accepted there, with a warning or
+// without one, and it changes the object file or not. testdata/stdattr/gcc13.txt has what gcc does, which
 // GASTON_CHECK_GCC=1 compares with the gcc of the host.
 func TestStdAttributes(t *testing.T) {
 	if checkGcc() {
@@ -426,11 +437,17 @@ func TestStdAttributes(t *testing.T) {
 		}
 	}
 	listed := map[string]string{}
-	for reason, cells := range stdAttrDiffers {
-		for _, group := range strings.Split(cells, ";") {
-			attr, places, _ := strings.Cut(group, ":")
-			for _, place := range strings.Fields(places) {
-				listed[strings.TrimSpace(attr)+" "+place] = reason
+	for _, list := range []map[string]string{stdAttrDiffers, stdAttrWarns} {
+		for reason, cells := range list {
+			for _, group := range strings.Split(cells, ";") {
+				attr, places, _ := strings.Cut(group, ":")
+				for _, place := range strings.Fields(places) {
+					key := strings.TrimSpace(attr) + " " + place
+					if listed[key] != "" {
+						t.Errorf("%s is listed twice", key)
+					}
+					listed[key] = reason
+				}
 			}
 		}
 	}
@@ -446,7 +463,7 @@ func TestStdAttributes(t *testing.T) {
 			cells++
 			key := stdAttrColumns[col].name + " " + p.id
 			want := stdAttrCell(want[col])
-			same := got.meaning() == want.meaning()
+			same := got.meaning() == want.meaning() && got[0] == want[0]
 			if same && want[2] == '=' && got[2] == '!' {
 				same = false // the two ways of writing it mean the same to gcc
 			}
@@ -481,4 +498,128 @@ func TestStdAttributePrograms(t *testing.T) {
 	t.Run("places", func(t *testing.T) {
 		checkGccProgram(t, "testdata/stdattr/places.want", "testdata/stdattr/places.c")
 	})
+}
+
+// stdAttrWarningRows are declarations with attributes and the warnings that
+// gcc 13 gives for them, each once: for an attribute that says nothing about
+// what it stands at, and none where it does.
+var stdAttrWarningRows = []struct {
+	src  string
+	want []string
+}{
+	{"[[noreturn]] int v;", []string{"standard 'noreturn' attribute can only be applied to functions"}},
+	{"[[_Noreturn]] int v;", []string{"standard '_Noreturn' attribute can only be applied to functions"}},
+	{"[[gnu::noreturn]] int v;", []string{"'noreturn' attribute ignored"}},
+	{"[[gnu::noreturn]] void (*fp)(void);", nil},
+	{"[[noreturn]] void (*fp)(void);", []string{"standard 'noreturn' attribute can only be applied to functions"}},
+	{"[[gnu::noreturn]] void (**fpp)(void);", []string{"'noreturn' attribute ignored"}},
+	{"[[gnu::noreturn]] typedef void ft(void);", []string{"'noreturn' attribute ignored"}},
+	{"[[gnu::noreturn]] typedef void (*pft)(void);", nil},
+	{"struct s { [[gnu::noreturn]] int m; [[gnu::noreturn]] void (*mf)(void); };", []string{"'noreturn' attribute ignored"}},
+	{"void f([[gnu::noreturn]] int p, [[gnu::noreturn]] void (*cb)(void));", []string{"'noreturn' attribute ignored"}},
+	{"void f([[noreturn]] void (*cb)(void));", []string{"standard 'noreturn' attribute can only be applied to functions"}},
+	{"__attribute__((noreturn)) int v;", []string{"'noreturn' attribute ignored"}},
+	{"[[nodiscard]] int v;", []string{"'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},
+	{"[[nodiscard]] void f(void);", []string{"'nodiscard' attribute applied to 'f' with void return type"}},
+	{"[[nodiscard]] int f(void);", nil},
+	{"[[nodiscard]] typedef int t;", []string{"'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},
+	{"struct s { int m [[nodiscard]]; };", []string{"'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},
+	{"void f(int p [[nodiscard]]);", []string{"'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},
+	{"void f(void) { [[nodiscard]] lab: ; goto lab; }", []string{"'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},
+	{"enum { A [[nodiscard]], B [[deprecated]], C [[maybe_unused]], D [[fallthrough]] };", []string{"'fallthrough' attribute ignored", "'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"}},
+	{"struct [[nodiscard]] s { int i; }; enum [[nodiscard]] e { A };", nil},
+	{"[[fallthrough]] int v;", []string{"'fallthrough' attribute ignored", "'fallthrough' attribute not followed by ';'"}},
+	{"int v [[fallthrough]];", []string{"'fallthrough' attribute ignored"}},
+	{"int [[fallthrough]] v;", []string{"'fallthrough' attribute ignored"}},
+	{"struct [[fallthrough]] s { int i; };", []string{"'fallthrough' attribute ignored"}},
+	{"[[fallthrough]];", []string{"'fallthrough' attribute at top level"}},
+	{"void f(void) { [[deprecated]] l1: ; [[maybe_unused]] l2: ; [[fallthrough]] l3: ; goto l1; goto l2; goto l3; }", []string{"'deprecated' attribute ignored", "'fallthrough' attribute ignored"}},
+	{"int [[deprecated]] v; int * [[maybe_unused]] p; int a[2] [[nodiscard]];", []string{"'deprecated' attribute ignored", "'maybe_unused' attribute ignored", "'nodiscard' attribute ignored"}},
+	{"[[gnu::always_inline]] int v;", []string{"'always_inline' attribute ignored"}},
+	{"[[gnu::always_inline]] void f(void) {}", []string{"'always_inline' function might not be inlinable"}},
+	{"[[gnu::always_inline]] void f(void);", nil},
+	{"[[gnu::always_inline]] static inline void f(void) {}", nil},
+	{"__attribute__((always_inline)) void f(void); void f(void) {}", []string{"'always_inline' function might not be inlinable"}},
+	{"[[gnu::always_inline]] typedef int t;", []string{"'always_inline' attribute ignored"}},
+	{"struct s { int m [[gnu::always_inline]]; };", []string{"'always_inline' attribute ignored"}},
+	{"void f(int p [[gnu::always_inline]], [[gnu::used]] int q, [[gnu::visibility(\"hidden\")]] int r);", []string{"'always_inline' attribute ignored", "'used' attribute ignored", "'visibility' attribute ignored"}},
+	{"[[gnu::gnu_inline]] void f(void);", []string{"'gnu_inline' attribute ignored"}},
+	{"__attribute__((gnu_inline)) extern inline void f(void) {}", nil},
+	{"[[gnu::used]] extern int v;", []string{"'used' attribute ignored"}},
+	{"[[gnu::used]] int v; [[gnu::used]] static int s; [[gnu::used]] typedef int t; [[gnu::used]] void f(void);", nil},
+	{"void f(void) { [[gnu::used]] int a; [[gnu::used]] static int b; [[gnu::used]] extern int c; }", []string{"'used' attribute ignored"}},
+	{"struct s { int m [[gnu::used]]; };", []string{"'used' attribute ignored"}},
+	{"[[gnu::visibility(\"hidden\")]] static int v;", []string{"'visibility' attribute ignored"}},
+	{"[[gnu::visibility(\"hidden\")]] static void f(void) {}", []string{"'visibility' attribute ignored"}},
+	{"[[gnu::visibility(\"hidden\")]] typedef int t;", []string{"'visibility' attribute ignored"}},
+	{"void f(void) { [[gnu::visibility(\"hidden\")]] int a; [[gnu::visibility(\"hidden\")]] extern int b; }", []string{"'visibility' attribute ignored"}},
+	{"struct s { int m [[gnu::visibility(\"hidden\")]]; };", []string{"'visibility' attribute ignored"}},
+	{"struct [[gnu::visibility(\"hidden\")]] s { int i; };", []string{"'visibility' attribute ignored on types"}},
+	{"struct [[gnu::visibility(\"hidden\")]] { int i; } x;", nil},
+	{"union [[gnu::visibility(\"hidden\")]] u { int i; }; enum [[gnu::visibility(\"hidden\")]] e { A };", []string{"'visibility' attribute ignored on types"}},
+	{"struct [[gnu::visibility(\"hidden\")]] s;", []string{"'visibility' attribute ignored on types"}},
+	{"[[gnu::packed]] int v;", []string{"'packed' attribute ignored"}},
+	{"int v [[gnu::packed]];", []string{"'packed' attribute ignored"}},
+	{"int [[gnu::packed]] v;", []string{"'packed' attribute ignored for type 'int'"}},
+	{"void f(int p [[gnu::packed]]);", []string{"'packed' attribute ignored"}},
+	{"[[gnu::packed]] typedef int t;", []string{"'packed' attribute ignored"}},
+	{"[[gnu::packed]] struct s { char c; int i; } x;", []string{"'packed' attribute ignored"}},
+	{"[[gnu::packed]] enum e { A } x;", []string{"'packed' attribute ignored"}},
+	{"struct s { char c; [[gnu::packed]] int i; int j [[gnu::packed]]; };", nil},
+	{"__attribute__((packed)) int v; int w __attribute__((packed));", []string{"'packed' attribute ignored"}},
+	{"struct s { char c; int i; } __attribute__((packed)) x; enum { A } __attribute__((packed)) y;", nil},
+	{"__attribute__((packed)) struct s { char c; int i; } x;", []string{"'packed' attribute ignored"}},
+	{"void cl(int *); [[gnu::cleanup(cl)]] extern int v;", nil},
+	{"void cl(int *); [[gnu::cleanup(cl)]] int v;", []string{"'cleanup' attribute ignored"}},
+	{"void cl(int *); __attribute__((cleanup(cl))) extern int v;", nil},
+	{"struct s { int i; }; struct [[gnu::unused]] s;", []string{"type attributes ignored after type is already defined"}},
+	{"struct s { int i; }; struct [[deprecated]] s;", []string{"type attributes ignored after type is already defined"}},
+	{"enum e { A }; enum [[gnu::packed]] e;", []string{"type attributes ignored after type is already defined"}},
+	{"struct s { int i; }; struct s [[gnu::unused]] x;", []string{"ignoring attributes applied to 'struct s' after definition"}},
+	{"typedef struct { int i; } [[gnu::unused]] t;", []string{"ignoring attributes applied to 'struct <anonymous>' after definition"}},
+	{"union u { int i; }; union u [[gnu::aligned(8)]] x;", []string{"ignoring attributes applied to 'union u' after definition"}},
+	{"enum e { A } [[gnu::aligned(8)]] x;", []string{"ignoring attributes applied to 'enum e' after definition"}},
+	{"struct s { int i; } [[gnu::aligned(8)]] x;", []string{"ignoring attributes applied to 'struct s' after definition"}},
+	{"[[deprecated]] struct s { int i; };", []string{"empty declaration"}},
+	{"[[]] struct s { int i; };", []string{"empty declaration"}},
+	{"[[gnu::unused]] int;", []string{"empty declaration"}},
+	{"[[gnu::section(\"x\")]] struct s { int i; };", []string{"empty declaration"}},
+	{"enum e { A, B } [[gnu::mode(DI)]];", []string{"useless type name in empty declaration"}},
+	{"[[gnu::nonexistent]] int v;", []string{"'gnu::nonexistent' scoped attribute directive ignored"}},
+	{"[[gnu::__nonexistent__(1)]] int v;", []string{"'gnu::nonexistent' scoped attribute directive ignored"}},
+	{"[[foo::bar]] int v;", []string{"'foo::bar' scoped attribute directive ignored"}},
+	{"[[foo]] int v;", []string{"'foo' attribute ignored"}},
+	{"[[gnu::weak]] extern inline void f(void) {}", []string{"inline function 'f' declared weak"}},
+	{"__attribute__((weak)) extern inline void f(void) {}", []string{"inline function 'f' declared weak"}},
+	{"int t(void); [[gnu::alias(\"t\")]] int f(void) { return 0; }", []string{"'alias' attribute ignored because function is defined"}},
+	{"int t; void f(void) { [[gnu::alias(\"t\")]] extern int v; }", []string{"'alias' attribute ignored"}},
+	{"int [[gnu::packed]] v; struct s { int i; } [[gnu::packed]] x; enum e { A }; enum e [[gnu::packed]] y; void [[gnu::packed]] f(void); unsigned long [[gnu::packed]] u; const char [[gnu::packed]] *p; volatile int [[gnu::packed]] w;", []string{"'packed' attribute ignored for type 'char'", "'packed' attribute ignored for type 'enum e'", "'packed' attribute ignored for type 'int'", "'packed' attribute ignored for type 'long unsigned int'", "'packed' attribute ignored for type 'struct s'", "'packed' attribute ignored for type 'void'"}},
+	{"[[gnu::unused]] static int;", []string{"empty declaration"}},
+	{"[[gnu::unused]] const struct s { int i; };", []string{"empty declaration"}},
+}
+
+// TestStdAttributeWarnings: gcc's warnings for an attribute that is ignored
+// where it stands, in its words, for the attributes in brackets and, where
+// both ways of writing one share the function, for __attribute__.
+func TestStdAttributeWarnings(t *testing.T) {
+	gaston, dir := stdAttrGaston(t), t.TempDir()
+	var gcc stdAttrCompiler
+	if checkGcc() {
+		requireInterop(t)
+		gcc = stdAttrGcc(t)
+	}
+	for _, r := range stdAttrWarningRows {
+		want := slices.Clone(r.want)
+		slices.Sort(want)
+		for name, cc := range map[string]stdAttrCompiler{"gaston": gaston, "gcc": gcc} {
+			if cc == nil {
+				continue
+			}
+			obj, got := cc(dir, r.src+"\n")
+			slices.Sort(got)
+			if got = slices.Compact(got); obj == nil || !slices.Equal(got, want) {
+				t.Errorf("%s: %s: accepted %v, warnings %q, want %q", r.src, name, obj != nil, got, want)
+			}
+		}
+	}
 }

@@ -50,8 +50,9 @@ func (l *lexer) cleanupArg(arg string, hasArg bool) (string, bool) {
 func (l *lexer) applyCleanup(n *Node, a declAttr) {
 	inFunction := len(l.frames) > 0 && !l.frame.structBody
 	switch {
-	case inFunction && n.Kind == KindVarDecl && n.IsExtern:
-		// Not the function's variable; gcc says nothing.
+	case n.Kind == KindVarDecl && n.IsExtern:
+		// Not a variable of this function or defined by this file; gcc says
+		// nothing.
 	case !inFunction || n.Kind != KindVarDecl || n.IsStatic:
 		l.warn(cleanupIgnored)
 	default:
