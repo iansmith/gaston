@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"debug/elf"
 	"errors"
 	"os"
@@ -861,6 +862,9 @@ func TestDriverLinkMap(t *testing.T) {
 				t.Errorf("%s: %q: bad address or out of order", form, line)
 			}
 			last, addr[f[2]], from[f[2]] = a, a, f[3]
+			if size, err := strconv.ParseUint(f[1], 0, 64); err != nil || (size == 0) != (f[3] == "(linker)") {
+				t.Errorf("%s: %q: size", form, line)
+			}
 		}
 		for name, want := range map[string]string{
 			"main": "main.o", "common_one": "main.o", "twice": "libl.a(lib.o)", "_start": "(linker)",
@@ -950,5 +954,68 @@ func TestDriverWarningDefaults(t *testing.T) {
 		if len(tt.want) != len(options) {
 			t.Errorf("%s: %q", tt.name, got)
 		}
+	}
+}
+
+// TestObjectSymbolSizes checks that an object records the size of its
+// functions and objects, as GCC's do, so that nm -S and size work on them.
+func TestObjectSymbolSizes(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"s.c": `int f(int x) { return x + 1; }
+static int s(int x) { return x * 3; }
+int g(void) { return s(2); }
+int f2(int) __attribute__((alias("f")));
+__attribute__((section(".text.own"))) int own(void) { return 1; }
+int init[10] = {1};
+int uninit[20];
+static char si[7] = "ab";
+char *ps(void) { return si; }
+int __attribute__((weak)) wk = 4;
+__thread long tl;
+`})
+	if got := runIn(t, dir, bin, "-c", "-o", "s.o", "s.c"); got.status != 0 {
+		t.Fatal(got.stderr)
+	}
+	obj, err := elf.Open(filepath.Join(dir, "s.o"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer obj.Close()
+	syms, err := obj.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes := map[string]uint64{}
+	funcs := map[elf.SectionIndex][]elf.Symbol{}
+	for _, sym := range syms {
+		sizes[sym.Name] = sym.Size
+		if elf.ST_TYPE(sym.Info) == elf.STT_FUNC {
+			funcs[sym.Section] = append(funcs[sym.Section], sym)
+		}
+	}
+	for name, want := range map[string]uint64{"init": 40, "uninit": 80, "si": 7, "wk": 4, "tl": 8} {
+		if sizes[name] != want {
+			t.Errorf("%s: size %d, want %d", name, sizes[name], want)
+		}
+	}
+	// Code has no size to expect, but a function ends where the next starts
+	// at the latest, and the last one with its section.
+	for index, list := range funcs {
+		slices.SortFunc(list, func(a, b elf.Symbol) int { return cmp.Compare(a.Value, b.Value) })
+		for i, sym := range list {
+			end := obj.Sections[index].Size
+			for _, next := range list[i+1:] {
+				if next.Value > sym.Value {
+					end = next.Value
+					break
+				}
+			}
+			if sym.Size == 0 || sym.Value+sym.Size > end {
+				t.Errorf("%s: %d bytes at %d, the next code at %d", sym.Name, sym.Size, sym.Value, end)
+			}
+		}
+	}
+	if sizes["f2"] != sizes["f"] {
+		t.Errorf("alias f2: size %d, f has %d", sizes["f2"], sizes["f"])
 	}
 }

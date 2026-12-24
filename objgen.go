@@ -955,6 +955,29 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		}
 	}
 
+	// The size of a function symbol, and of an alias of one, is that of the
+	// code at its address.
+	type codeAt struct {
+		shndx uint16
+		value uint64
+	}
+	funcSizes := map[codeAt]uint64{}
+	addSizes := func(cb *codeBuilder, shndx uint16) {
+		for label, end := range cb.funcEnds {
+			start := cb.labels[label]
+			funcSizes[codeAt{shndx, uint64(start) * 4}] = uint64(end-start) * 4
+		}
+	}
+	addSizes(cb, objSecText)
+	for _, ces := range customExecList {
+		addSizes(ces.cb, ces.secIdx)
+	}
+	for i, s := range syms {
+		if elf.SymType(s.info&0xf) == elf.STT_FUNC {
+			syms[i].size = funcSizes[codeAt{s.shndx, s.value}]
+		}
+	}
+
 	// ── helper: build rela records for a codeBuilder ──────────────────────
 	type relaRec struct {
 		off    uint64
