@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 )
 
 // inlinefn.go: what C99 asks of a function that is declared inline
@@ -32,6 +31,7 @@ type inlineState struct {
 	order   []string        // the names in funcs, as they came
 	current *inlineFunc     // the definition whose body is being read, if it may be an inline definition
 	statics []inlineStatic  // in such bodies
+	static  staticFuncs     // staticfn.go
 }
 
 // inlineFunc is a function with a declaration that says inline.
@@ -67,6 +67,7 @@ func (l *lexer) inlineDeclares(ds *DeclSpec, d *Declarator, ct *CType) {
 		}
 		return
 	}
+	l.staticDeclared(d)
 	// A declaration in a block declares the function of the file if it says
 	// extern.
 	l.inlineFunction(ds, d, l.atFileScope() || ds.IsExtern)
@@ -136,13 +137,9 @@ func (l *lexer) inlineEnd() { l.inline.current = nil }
 
 // inlineUse is called with every identifier that is an expression.
 func (l *lexer) inlineUse(name string, pos srcPos) {
-	if l.inline.current == nil || l.atFileScope() {
+	l.staticUse(name)
+	if l.inline.current == nil || l.atFileScope() || l.hiddenInFunction(name) {
 		return
-	}
-	for _, s := range l.scope.scopes[1:] {
-		if s.names[name] != 0 {
-			return // declared in the function
-		}
 	}
 	// C11 6.7.4p3: no reference to an identifier with internal linkage.
 	k, e := l.linkage[name], l.sym.globals[name]
@@ -182,8 +179,10 @@ func (l *lexer) gnuInline(name string) bool {
 	return cStd.gnuInline() || s != nil && s.GNUInline
 }
 
-// inlineUnit is called at the end of the translation unit.
-func (l *lexer) inlineUnit() {
+// inlineUnit is called at the end of the translation unit with its
+// declarations.
+func (l *lexer) inlineUnit(decls []*Node) {
+	defer l.staticUnit(decls)
 	for _, st := range l.inline.statics {
 		fn := l.inline.funcs[st.fn]
 		switch {
@@ -221,22 +220,5 @@ func (l *lexer) inlinePedwarn(pos srcPos, msg string) {
 // has no definition. GCC does so for a declaration of a system header too: the
 // end of the file is the program's.
 func (l *lexer) inlineUndefined(pos srcPos, name string) {
-	msg := fmt.Sprintf("inline function '%s' declared but never defined", name)
-	if !systemHeaders[pos.file] {
-		l.inlinePedwarn(pos, msg)
-		return
-	}
-	defer func(at srcPos) { l.srcPos = at }(l.srcPos)
-	l.srcPos = pos
-	if pedanticErrors && warnOpts.pedanticError("") {
-		l.Error(msg)
-		return
-	}
-	line, isError := warnOpts.diagnostic("", "", l.prefix(), msg, l.usedIn())
-	if line != "" {
-		fmt.Fprintln(os.Stderr, line)
-	}
-	if isError {
-		l.errors++
-	}
+	l.reportAnywhere(pos, fmt.Sprintf("inline function '%s' declared but never defined", name))
 }

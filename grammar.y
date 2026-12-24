@@ -105,7 +105,7 @@ package main
 program
 	: declaration_list
 		{ l := yylex.(*lexer)
-		  l.endOfUnit()
+		  l.endOfUnit($1)
 		  l.result = l.finishProgram(append($1, l.endOfFile()...)) }
 	| CONST_ARG '(' const_int_expr ')'  /* an attribute argument: see constArg */
 		{ yylex.(*lexer).constVal = $3 }
@@ -247,7 +247,7 @@ specifier
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
 	| TYPEOF '(' comma_expr ')'
-		{ $$ = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: $3}) }
+		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: $3}) }
 	| TYPEOF '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).fixedType($3).CT) }
 	| AUTO_TYPE           { $$ = autoSpecifier }
@@ -748,12 +748,12 @@ unary_expr
 	| PARTOP cast_expr    { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: $1, Children: []*Node{$2}} }
 	| EXTENSION cast_expr { $$ = yylex.(*lexer).extended([]*Node{$2})[0] }
 	| ANDAND ID           { yylex.(*lexer).gnuC($<pos>1, labelAddress); $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
-	| SIZEOF unary_expr   { $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
+	| SIZEOF unary_expr   { yylex.(*lexer).notEvaluated($<ival>1); $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
 		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizeNode($3, KindSizeof)); $$.Pos = $<pos>1 }
-	| ALIGNOF unary_expr  { yylex.(*lexer).alignofOperand($<pos>1, $<sval>1); $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
+	| ALIGNOF unary_expr  { yylex.(*lexer).alignofOperand($<pos>1, $<sval>1, $<ival>1); $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
 	| ALIGNOF '(' type_name ')'
-		{ $$ = yylex.(*lexer).sizeNode($3, KindAlignof); $$.Pos = $<pos>1 }
+		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = yylex.(*lexer).sizeNode($3, KindAlignof); $$.Pos = $<pos>1 }
 	;
 
 cast_expr

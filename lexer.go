@@ -569,6 +569,7 @@ scan:
 		if tok, ok := keywords[word]; ok {
 			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])
+			l.operandMark(tok, lval)
 			return tok
 		}
 		lval.sval = word
