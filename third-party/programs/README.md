@@ -61,7 +61,7 @@ construct, so that the rest of it is still checked:
 `bc` needed none in the end: it is written with K&R definitions, which compile
 since PR #100, and it passes.
 
-## What the failures are (master after PR #93)
+## What the failures are (master after PR #102)
 
 Every entry that avoids a construct passes, as do zstd, libpng, expat, PCRE2,
 BearSSL and libyaml. No program has given wrong output.
@@ -73,18 +73,19 @@ ordinary C each one stops:
 
 | # | Reduction | What differs | Stops |
 |---|---|---|---|
-| 1 | `atomic-keyword.c` | `_Atomic`, as qualifier or `_Atomic(T)`, is a syntax error | any C11 program with atomics |
-| 2 | `stdatomic-header.c` | fixed by PR #93 (it was: `<stdatomic.h>` is not found under `-nostdinc`, so under `-musl`) | quickjs, which now stops on 1 and 4 |
+| 1 | `atomic-keyword.c` | fixed by PR #102 (it was: `_Atomic`, as qualifier or `_Atomic(T)`, is a syntax error) | any C11 program with atomics |
+| 2 | `stdatomic-header.c` | fixed by PR #93 (it was: `<stdatomic.h>` is not found under `-nostdinc`, so under `-musl`) | quickjs, which now stops on 4 |
 | 3 | `knr-definition.c` | fixed by PR #100 (it was: a K&R function definition is a syntax error) | bc, which passes now |
 | 4 | `range-designator.c` | `[a ... b] =` is a syntax error (GNU) | quickjs, past 2 |
 | 5 | `undef-option.c` | fixed by PR #95 (it was: `-U NAME` defines NAME as empty) | found while looking for a way past 6 |
 | 6 | `inline-asm.c` | inline asm with instructions | xxhash |
-| 7 | `clear-cache.c` | no `__clear_cache` | tcc |
+| 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
 | 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |
 
 `sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
 PR #92 (the `__sync_*` and `__atomic_*` builtins).
 
-The header of reduction 2 is reachable now, but it still defines `_Atomic` as
-`volatile`: `_Atomic(T)` does not parse and `x++` on an atomic object is an
-ordinary access. That is reduction 1.
+`_Atomic` is the C11 qualifier and specifier since PR #102, and `x++` on an
+atomic object is one atomic operation. Two entries still fail: `quickjs` on
+reduction 4 and `xxhash` on reduction 6, which is an error by design (gaston
+has no assembler).

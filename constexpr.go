@@ -5,12 +5,18 @@ package main
 type constVal struct {
 	isFP bool
 	fval float64
-	// A complex value has isFP and cplx set, its real part in fval and its
-	// imaginary part in imag.
-	cplx bool
-	imag float64
+	// A complex value has cplx set. With floating parts it has isFP too, its
+	// real part in fval and its imaginary part in imag; with integer parts the
+	// real part is in ival and the imaginary part in iimag.
+	cplx  bool
+	imag  float64
+	iimag int64
 
-	ival int64  // integer value, or addend of an address
+	ival int64 // integer value, or addend of an address
+	// The upper halves of ival and iimag where the type has 128 bits: see
+	// const128.go.
+	hi, ihi int64
+
 	sym  string // object or function, as named in the source after scoping
 	lit  *Node  // KindStrLit or KindCompoundLit whose address is taken
 	code string // label in the current function
@@ -36,7 +42,7 @@ func (v constVal) isTrue() bool {
 	if v.isFP {
 		return v.fval != 0 || v.imag != 0
 	}
-	return v.isAddr() || v.ival != 0
+	return v.isAddr() || v.ival != 0 || v.iimag != 0 || v.hi != 0 || v.ihi != 0
 }
 
 // convert converts v from type from to type to as if by assignment, by the same
@@ -50,15 +56,26 @@ func (v constVal) convert(from, to TypeKind) (constVal, bool) {
 	case v.isAddr():
 		return v, !isFPType(to) && intBits(to) == 64
 	case isFPType(to):
-		if !v.isFP {
+		if !v.isFP && is128(from) {
+			v = constVal{isFP: true, fval: int128ToFPConst(v.ival, v.hi, from, to)}
+		} else if !v.isFP {
 			v = constVal{isFP: true, fval: intToFPConst(v.ival, from, to)}
 		} else if to == TypeFloat {
 			v.fval = float64(float32(v.fval))
 		}
 		return v, true
+	case v.isFP && is128(to):
+		lo, hi := fpToInt128Const(v.fval, to)
+		return constVal{ival: lo, hi: hi}, true
 	case v.isFP:
 		return constVal{ival: fpToIntConst(v.fval, to)}, true
+	case is128(to):
+		if !is128(from) {
+			v.hi = extend128(v.ival, from)
+		}
+		return v, true
 	}
+	v.hi = 0
 	v.ival = canonConst(v.ival, to)
 	return v, true
 }

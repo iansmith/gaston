@@ -130,6 +130,7 @@ func TestABIInterop(t *testing.T) {
 		"printf",
 		"layout",
 		"complex",
+		"complexint",
 	} {
 		for _, caller := range ccs {
 			for _, callee := range ccs {

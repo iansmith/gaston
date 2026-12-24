@@ -236,9 +236,9 @@ func (l *lexer) endOldParams() {
 	}
 	n.Children = nil
 	for i, p := range o.names {
-		declared, passed := unqualified(paramCType(p)), promoted[i]
+		declared, passed := inFuncType(paramCType(p)), promoted[i]
 		if o.proto != nil {
-			switch want := unqualified(o.proto.Params[i]); {
+			switch want := inFuncType(o.proto.Params[i]); {
 			case compatible(passed, want):
 				passed = want
 			case compatible(declared, want):
@@ -290,14 +290,14 @@ const oldArgPrefix = "#arg."
 // promotedArg returns the type of an argument of type ct after the default
 // argument promotions (C11 6.5.2.2p6).
 func promotedArg(ct *CType) *CType {
-	ct = unqualified(ct)
-	switch kind := promoteKind(ct.Kind); {
-	case ct.Kind == TypeFloat:
-		return leafCType(TypeDouble)
-	case kind != ct.Kind:
-		return leafCType(kind)
+	plain := unqualified(ct)
+	switch kind := promoteKind(plain.Kind); {
+	case plain.Kind == TypeFloat:
+		plain = leafCType(TypeDouble)
+	case kind != plain.Kind:
+		plain = leafCType(kind)
 	}
-	return ct
+	return atomicAs(ct, plain)
 }
 
 // protoAfterOldDef checks the declaration of the function name with type ct
@@ -310,7 +310,7 @@ func (l *lexer) protoAfterOldDef(name string, ct *CType) {
 		return
 	}
 	for _, p := range fn.Params {
-		if !compatible(promotedArg(p), unqualified(p)) {
+		if !compatible(promotedArg(p), inFuncType(p)) {
 			return // not compatible with any function without a prototype: semcheck reports it
 		}
 	}
@@ -323,7 +323,7 @@ func (l *lexer) protoAfterOldDef(name string, ct *CType) {
 		return
 	}
 	for i, p := range fn.Params {
-		if !compatible(passed[i], unqualified(p)) {
+		if !compatible(passed[i], inFuncType(p)) {
 			l.Error(fmt.Sprintf("prototype for '%s' declares argument %d with incompatible type", name, i+1))
 			return
 		}

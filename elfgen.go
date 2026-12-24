@@ -85,6 +85,7 @@ type codeBuilder struct {
 	instrs          []uint32
 	labels          map[string]int // label name → instruction index
 	labelLog        []string       // labels in the order they were defined
+	funcEnds        map[string]int // function label → index past its last instruction
 	fixups          []branchFixup
 	addrRefs        []addrRef
 	addrUsed        map[string]bool  // variables whose address the code takes
@@ -101,6 +102,7 @@ type codeBuilder struct {
 func newCodeBuilder(globals []IRGlobal) *codeBuilder {
 	cb := &codeBuilder{
 		labels:      make(map[string]int),
+		funcEnds:    make(map[string]int),
 		addrUsed:    make(map[string]bool),
 		threadLocal: make(map[string]bool),
 	}
@@ -765,6 +767,9 @@ func (g *elfGen) genFunc(fn *IRFunc) (err error) {
 		g.cb.far = true
 		g.genFuncBody(fn)
 		g.cb.far = false
+	}
+	if g.cb.funcEnds != nil {
+		g.cb.funcEnds[funcLabel(fn.Name)] = len(g.cb.instrs)
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"debug/elf"
 	"errors"
 	"os"
@@ -256,6 +257,7 @@ func TestDriverWarnings(t *testing.T) {
 		"incompat": {"incompatible-pointer-types", "int *p; long *q; void f(void) { p = q; }\n"},
 		"intconv":  {"int-conversion", "int *p; long l; void f(void) { p = l; }\n"},
 		"implicit": {"implicit-function-declaration", "int f(void) { return g(); }\n"},
+		"builtin":  {"builtin-declaration-mismatch", "int __sync_fetch_and_add(int *, int);\n"},
 	}
 	// These are errors without any option, as with gcc 14 and unlike gcc 13.
 	errorByDefault := map[string]bool{"incompat": true, "intconv": true, "implicit": true}
@@ -860,6 +862,9 @@ func TestDriverLinkMap(t *testing.T) {
 				t.Errorf("%s: %q: bad address or out of order", form, line)
 			}
 			last, addr[f[2]], from[f[2]] = a, a, f[3]
+			if size, err := strconv.ParseUint(f[1], 0, 64); err != nil || (size == 0) != (f[3] == "(linker)") {
+				t.Errorf("%s: %q: size", form, line)
+			}
 		}
 		for name, want := range map[string]string{
 			"main": "main.o", "common_one": "main.o", "twice": "libl.a(lib.o)", "_start": "(linker)",
@@ -882,5 +887,135 @@ func TestDriverLinkMap(t *testing.T) {
 		if exe.Entry != addr["_start"] {
 			t.Errorf("%s: _start at %#x, the entry point is %#x", form, addr["_start"], exe.Entry)
 		}
+	}
+}
+
+// TestDriverWarningDefaults is a table of which warnings are given with which
+// options: each is silent, printed or an error (s, p, e), as with GCC, which
+// gives some only when asked and makes an error with -Werror of whatever it
+// prints.
+func TestDriverWarningDefaults(t *testing.T) {
+	bin := driverBin(t)
+	options := []string{
+		"", "-Werror",
+		"-Wall", "-Wall -Werror",
+		"-Wextra -Werror",
+		"-pedantic", "-pedantic -Werror",
+		"-Wpedantic -Werror",
+		"-Wpointer-sign", "-Wpointer-sign -Werror",
+		"-Werror=pointer-sign", "-Werror=pedantic",
+		"-Wno-error=pointer-sign -Werror",
+		"-Wall -Wno-pointer-sign -Werror", "-Wno-pointer-sign -pedantic -Werror",
+		"-pedantic-errors",
+		"-w -Werror -Wall -pedantic",
+	}
+	for _, tt := range []struct{ name, src, want string }{
+		// The letters of want are in the order of options.
+		{"sign", "void f(char *p) { unsigned char *q = p; (void)q; }", "sspespeepeeessses"},
+		{"sign_call", "void g(int *); void f(unsigned *p) { g(p); }", "sspespeepeeessses"},
+		{"fnvoid", "int (*g)(void); void f(void *p) { g = p; }", "ssssspeesssessees"},
+		{"arr_add", "void f(char (*a)[3]) { const char (*b)[3] = a; (void)b; }", "ssssspeesssessees"},
+		{"arr_drop", "void f(const char (*a)[3]) { char (*b)[3] = a; (void)b; }", "pepeepeepepeeeees"},
+		{"discard", "void f(const int *a) { int *b = a; (void)b; }", "pepeepeepeppeeees"},
+		{"ptr_int", "int f(int *p, int x) { return p == x; }", "pepeepeepeppeeees"},
+		{"distinct", "int f(int (*p)(void), int (*q)(long)) { return p == q; }", "pepeepeepeppeeees"},
+		{"implicit_int", "static x; int *f(void) { return &x; }", "pepeepeepeppeeees"},
+		{"names", "int f(a, b);", "pepeepeepeppeeees"},
+		{"inline", "int a; inline int b;", "pepeepeepeppeeees"},
+		{"escape", `char *s = "\q";`, "pepeepeepeppeeees"},
+		{"cpp", "#warning hello\nint x;", "pepeepeepeppeeeps"},
+	} {
+		dir := tree(t, map[string]string{"a.c": tt.src + "\n"})
+		outcome := func(cc string, opts string) (byte, string) {
+			got := runIn(t, dir, cc, append(strings.Fields(opts), "-c", "-o", os.DevNull, "a.c")...)
+			switch {
+			case got.status != 0:
+				return 'e', got.stderr
+			case strings.Contains(got.stderr, "warning:"):
+				return 'p', got.stderr
+			}
+			return 's', got.stderr
+		}
+		var got []byte
+		for i, opts := range options {
+			c, said := outcome(bin, opts)
+			got = append(got, c)
+			// With -pedantic-errors GCC also rejects #warning itself, as an
+			// extension before C2X.
+			if checkGcc() && !(tt.name == "cpp" && opts == "-pedantic-errors") {
+				if g, gccSaid := outcome("gcc", opts); g != c {
+					t.Errorf("%s %q: %c, gcc %c\n%s%s", tt.name, opts, c, g, said, gccSaid)
+				}
+			}
+			if len(tt.want) == len(options) && c != tt.want[i] {
+				t.Errorf("%s %q: %c, want %c\n%s", tt.name, opts, c, tt.want[i], said)
+			}
+		}
+		if len(tt.want) != len(options) {
+			t.Errorf("%s: %q", tt.name, got)
+		}
+	}
+}
+
+// TestObjectSymbolSizes checks that an object records the size of its
+// functions and objects, as GCC's do, so that nm -S and size work on them.
+func TestObjectSymbolSizes(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"s.c": `int f(int x) { return x + 1; }
+static int s(int x) { return x * 3; }
+int g(void) { return s(2); }
+int f2(int) __attribute__((alias("f")));
+__attribute__((section(".text.own"))) int own(void) { return 1; }
+int init[10] = {1};
+int uninit[20];
+static char si[7] = "ab";
+char *ps(void) { return si; }
+int __attribute__((weak)) wk = 4;
+__thread long tl;
+`})
+	if got := runIn(t, dir, bin, "-c", "-o", "s.o", "s.c"); got.status != 0 {
+		t.Fatal(got.stderr)
+	}
+	obj, err := elf.Open(filepath.Join(dir, "s.o"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer obj.Close()
+	syms, err := obj.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes := map[string]uint64{}
+	funcs := map[elf.SectionIndex][]elf.Symbol{}
+	for _, sym := range syms {
+		sizes[sym.Name] = sym.Size
+		if elf.ST_TYPE(sym.Info) == elf.STT_FUNC {
+			funcs[sym.Section] = append(funcs[sym.Section], sym)
+		}
+	}
+	for name, want := range map[string]uint64{"init": 40, "uninit": 80, "si": 7, "wk": 4, "tl": 8} {
+		if sizes[name] != want {
+			t.Errorf("%s: size %d, want %d", name, sizes[name], want)
+		}
+	}
+	// Code has no size to expect, but a function ends where the next starts
+	// at the latest, and the last one with its section.
+	for index, list := range funcs {
+		slices.SortFunc(list, func(a, b elf.Symbol) int { return cmp.Compare(a.Value, b.Value) })
+		for i, sym := range list {
+			end := obj.Sections[index].Size
+			for _, next := range list[i+1:] {
+				if next.Value > sym.Value {
+					end = next.Value
+					break
+				}
+			}
+			if sym.Size == 0 || sym.Value+sym.Size > end {
+				t.Errorf("%s: %d bytes at %d, the next code at %d", sym.Name, sym.Size, sym.Value, end)
+			}
+		}
+	}
+	if sizes["f2"] != sizes["f"] {
+		t.Errorf("alias f2: size %d, f has %d", sizes["f2"], sizes["f"])
 	}
 }

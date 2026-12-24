@@ -11,10 +11,11 @@ const (
 	qualConst qualifiers = 1 << iota
 	qualVolatile
 	qualRestrict
+	qualAtomic
 )
 
 // qualifierNames is in the order of the bits.
-var qualifierNames = []string{"const", "volatile", "restrict"}
+var qualifierNames = []string{"const", "volatile", "restrict", "_Atomic"}
 
 func (ct *CType) quals() (q qualifiers) {
 	if ct.Const {
@@ -25,6 +26,9 @@ func (ct *CType) quals() (q qualifiers) {
 	}
 	if ct.Restrict {
 		q |= qualRestrict
+	}
+	if ct.Atomic {
+		q |= qualAtomic
 	}
 	return q
 }
@@ -41,6 +45,7 @@ func qualified(ct *CType, q qualifiers) *CType {
 	} else {
 		q |= ct.quals()
 		c.Const, c.Volatile, c.Restrict = q&qualConst != 0, q&qualVolatile != 0, q&qualRestrict != 0
+		c.Atomic = q&qualAtomic != 0
 	}
 	return &c
 }
@@ -51,7 +56,7 @@ func unqualified(ct *CType) *CType {
 		return ct
 	}
 	c := *ct
-	c.Const, c.Volatile, c.Restrict = false, false, false
+	c.Const, c.Volatile, c.Restrict, c.Atomic = false, false, false, false
 	if ct.Kind == TypeIntArray {
 		c.Pointee = unqualified(ct.Pointee)
 	}
@@ -126,19 +131,19 @@ func compatibleFuncs(f, g *FuncType) bool {
 		return false
 	}
 	for i := range f.Params {
-		if !compatible(unqualified(f.Params[i]), unqualified(g.Params[i])) {
+		if !compatible(inFuncType(f.Params[i]), inFuncType(g.Params[i])) {
 			return false
 		}
 	}
 	return true
 }
 
-// orVoid returns the unqualified return type ct.
+// orVoid returns the return type ct as its function type has it.
 func orVoid(ct *CType) *CType {
 	if ct == nil {
 		return nil
 	}
-	return unqualified(ct)
+	return inFuncType(ct)
 }
 
 // severity says with which options a diagnostic is an error, after GCC.
@@ -192,7 +197,7 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 	if tp == nil || vp == nil || st.isNullPointerConst(from) {
 		return
 	}
-	lost := elemQuals(vp) &^ elemQuals(tp) &^ qualRestrict
+	lost := elemQuals(vp) &^ elemQuals(tp) &^ (qualRestrict | qualAtomic)
 	st.arrayQuals = tp.Kind == TypeIntArray
 	defer func() { st.arrayQuals = false }()
 	isVoid := func(ct *CType) bool { return ct.Kind == TypeVoid && ct.Enum == "" }
@@ -202,8 +207,12 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 			st.report(errs, ifPedantic, "%s between function pointer and 'void *'", what)
 			return
 		}
+	case stripArrays(tp).Atomic != stripArrays(vp).Atomic:
+		// An atomic type is another type, not a qualified version of one.
+		st.report(errs, unlessLoose, "%s of incompatible pointer types: one target is _Atomic", what)
+		return
 	case compatible(unqualified(tp), unqualified(vp)):
-		if tp.Kind == TypeIntArray && elemQuals(tp) != elemQuals(vp) && lost == 0 {
+		if tp.Kind == TypeIntArray && elemQuals(tp) != elemQuals(vp) {
 			st.report(errs, ifPedantic, "%s of a pointer to an array with other qualifiers", what)
 		}
 	case sameButSign(tp, vp):

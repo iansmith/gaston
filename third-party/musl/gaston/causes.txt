@@ -1,4 +1,4 @@
-measured on: master f410294fbf50465d4a3a82ab355bd381f49ac914
+measured on: master 8b27253b771d1cd0c16dc8573501d8b458bed0e1
 mode: pure, runner: the gaston-built runtest
 musl: 1308 of 1308 files compile
 target tests (PASS in the gcc reference, less deferred): 399

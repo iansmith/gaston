@@ -7,9 +7,10 @@
 // __atomic_exchange and __atomic_compare_exchange, which pass values by
 // pointer and work on any object of 1, 2, 4 or 8 bytes. An object of any other
 // size needs a lock, which gcc leaves to libatomic; gaston has no libatomic,
-// so such a call is a compile error. That includes the 16 bytes of __int128,
-// which gcc handles inline in the __sync_ forms only; accordingly
-// __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 is not predefined.
+// so such a call is a compile error. The one exception is gcc's too: the
+// __sync_ forms work on __int128 (and have the names ending in _16), each as a
+// loop around the 16-byte compare-and-swap helper, so
+// __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 is predefined.
 //
 // Loads and stores are LDAR and STLR. Exchange, fetch-and-modify and
 // compare-and-swap are calls to the helpers gcc calls by default (lseatomics.go),
@@ -22,8 +23,11 @@
 // a compare and exchange is always the strong one. The __sync_ forms are
 // followed by a full barrier.
 //
-// semcheck.go calls checkAtomic for a call of one of the names, irgen.go calls
-// genAtomic, and elfgen.go calls emitAtomic for the operations of the IR.
+// semcheck.go calls checkAtomic for a call of one of the names, unless the
+// program has declared the name as a function of another type
+// (declareAtomicName, atomicBuiltin); checkAtomic marks the call
+// (Node.AtomicCall), irgen.go calls genAtomic for a marked call, and elfgen.go
+// calls emitAtomic for the operations of the IR.
 package main
 
 import (
@@ -61,6 +65,7 @@ type atomicBuiltin struct {
 	args    string
 	result  byte // T the type of the object, b _Bool, v void
 	barrier bool // a __sync_ name: a full barrier follows
+	sync    bool // a __sync_ name: it also works on 16 bytes
 	size    int  // of a name ending in _1, _2, _4 or _8; else the pointer decides
 	bytes   bool // the object is of any type with a size of 1, 2, 4 or 8 bytes
 	flag    bool // the object is one byte whatever the pointer
@@ -72,24 +77,25 @@ var atomicBuiltins = func() map[string]*atomicBuiltin {
 		b.name = name
 		m[name] = &b
 	}
-	// sized also adds the names for 1, 2, 4 and 8 bytes.
+	// sized also adds the names for 1, 2, 4, 8 and 16 bytes. Those of the
+	// __atomic_ forms for 16 are names only: a call is an error.
 	sized := func(name string, b atomicBuiltin) {
 		add(name, b)
-		for _, size := range []int{1, 2, 4, 8} {
+		for _, size := range []int{1, 2, 4, 8, 16} {
 			b.size = size
 			add(fmt.Sprintf("%s_%d", strings.TrimSuffix(name, "_n"), size), b)
 		}
 	}
 	for _, op := range []string{"add", "sub", "or", "and", "xor", "nand"} {
-		sized("__sync_fetch_and_"+op, atomicBuiltin{form: atomRMW, op: op, args: "pv", result: 'T', barrier: true})
-		sized("__sync_"+op+"_and_fetch", atomicBuiltin{form: atomRMWNew, op: op, args: "pv", result: 'T', barrier: true})
+		sized("__sync_fetch_and_"+op, atomicBuiltin{form: atomRMW, op: op, args: "pv", result: 'T', barrier: true, sync: true})
+		sized("__sync_"+op+"_and_fetch", atomicBuiltin{form: atomRMWNew, op: op, args: "pv", result: 'T', barrier: true, sync: true})
 		sized("__atomic_fetch_"+op, atomicBuiltin{form: atomRMW, op: op, args: "pvo", result: 'T'})
 		sized("__atomic_"+op+"_fetch", atomicBuiltin{form: atomRMWNew, op: op, args: "pvo", result: 'T'})
 	}
-	sized("__sync_bool_compare_and_swap", atomicBuiltin{form: atomCAS, args: "pvv", result: 'b', barrier: true})
-	sized("__sync_val_compare_and_swap", atomicBuiltin{form: atomCAS, args: "pvv", result: 'T', barrier: true})
-	sized("__sync_lock_test_and_set", atomicBuiltin{form: atomRMW, op: "xchg", args: "pv", result: 'T', barrier: true})
-	sized("__sync_lock_release", atomicBuiltin{form: atomStore, args: "p", result: 'v'})
+	sized("__sync_bool_compare_and_swap", atomicBuiltin{form: atomCAS, args: "pvv", result: 'b', barrier: true, sync: true})
+	sized("__sync_val_compare_and_swap", atomicBuiltin{form: atomCAS, args: "pvv", result: 'T', barrier: true, sync: true})
+	sized("__sync_lock_test_and_set", atomicBuiltin{form: atomRMW, op: "xchg", args: "pv", result: 'T', barrier: true, sync: true})
+	sized("__sync_lock_release", atomicBuiltin{form: atomStore, args: "p", result: 'v', sync: true})
 	add("__sync_synchronize", atomicBuiltin{form: atomBarrier, result: 'v'})
 
 	sized("__atomic_load_n", atomicBuiltin{form: atomLoad, args: "po", result: 'T'})
@@ -118,6 +124,8 @@ func atomicUnsigned(size int) TypeKind {
 		return TypeUnsignedShort
 	case 4:
 		return TypeUnsignedInt
+	case 16:
+		return TypeUint128
 	}
 	return TypeUnsignedLong
 }
@@ -141,6 +149,8 @@ func atomicObject(n *Node, b *atomicBuiltin, defs map[string]*StructDef) (obj *C
 	switch {
 	case b.flag:
 		return leafCType(TypeUnsignedChar), ""
+	case b.size == 16 && !b.sync:
+		return nil, needsLibatomic(16)
 	case b.size != 0:
 		return leafCType(atomicUnsigned(b.size)), ""
 	}
@@ -153,16 +163,194 @@ func atomicObject(n *Node, b *atomicBuiltin, defs map[string]*StructDef) (obj *C
 		return nil, "argument 1 points to neither an integer nor a pointer"
 	case !b.bytes && t.Kind == TypeBool && b.op != "" && b.op != "xchg":
 		return nil, "argument 1 points to a _Bool, which has no arithmetic"
+	case b.sync && is128(t.Kind):
+		// As in gcc, which has a 16-byte compare-and-swap.
 	case !atomicInline(size):
-		return nil, fmt.Sprintf("an object of %d bytes needs the locks of libatomic; 1, 2, 4 and 8 bytes are done inline", size)
+		return nil, needsLibatomic(size)
 	case b.bytes:
 		return leafCType(atomicUnsigned(size)), ""
 	}
 	return unqualified(t), ""
 }
 
+// ── a declaration of a builtin's name ────────────────────────────────────────
+//
+// A program may declare a function with the name of a builtin, as it may for
+// any function the compiler knows. gcc compares the declaration with the type
+// it has for the builtin. A declaration that is close to it changes nothing:
+// libatomic's "void __atomic_load(size_t, void *, void *, int)" is such a
+// one, because that is the type gcc gives the generic __atomic_load, and calls
+// keep the builtin's three arguments. Any other declaration takes the
+// builtin's place from there on (gcc warns: "conflicting types for built-in
+// function"): the name is then the program's function, and calls are ordinary
+// calls of it. gaston does the same.
+
+// protoType is one type of a builtin's prototype.
+type protoType struct {
+	kind byte // v void, p a pointer to void, i an integer of size bytes
+	size int
+	text string
+}
+
+var (
+	protoVoid = protoType{'v', 0, "void"}
+	protoPtr  = protoType{'p', 8, "volatile void *"}
+	protoBool = protoType{'i', 1, "_Bool"}
+	protoInt  = protoType{'i', 4, "int"}
+	protoSize = protoType{'i', 8, "long unsigned int"}
+)
+
+func protoUnsigned(size int) protoType {
+	return protoType{'i', size, map[int]string{1: "unsigned char", 2: "short unsigned int", 4: "unsigned int",
+		8: "long unsigned int", 16: "__int128 unsigned"}[size]}
+}
+
+// prototype returns the type gcc has for b. The type-generic builtins, which
+// take their operand type from the call, have none: generic is set.
+func (b *atomicBuiltin) prototype() (ret protoType, params []protoType, generic bool) {
+	ret = protoVoid
+	if b.result == 'b' {
+		ret = protoBool
+	}
+	switch {
+	case b.bytes:
+		// As libatomic declares them: the size comes first, and the compare
+		// and exchange has no "weak".
+		params = []protoType{protoSize}
+		orders := strings.Count(b.args, "o")
+		if b.form == atomCAS {
+			orders--
+		}
+		for range strings.TrimRight(b.args, "o") {
+			params = append(params, protoPtr)
+		}
+		for ; orders > 0; orders-- {
+			params = append(params, protoInt)
+		}
+		return ret, params, false
+	case b.size == 0 && !b.flag && strings.HasPrefix(b.args, "p"):
+		return ret, nil, true
+	}
+	if b.result == 'T' {
+		ret = protoUnsigned(b.size)
+	}
+	for i, role := range b.args {
+		switch role {
+		case 'p', 'e', 'a':
+			params = append(params, protoPtr)
+		case 'v':
+			params = append(params, protoUnsigned(b.size))
+		case 'z':
+			params = append(params, protoSize)
+		case 'o':
+			if b.form == atomCAS && b.args[i-1] == 'v' {
+				params = append(params, protoBool) // weak
+			} else {
+				params = append(params, protoInt)
+			}
+		}
+	}
+	return ret, params, false
+}
+
+// expects describes the prototype for a message.
+func (b *atomicBuiltin) expects() string {
+	ret, params, generic := b.prototype()
+	if generic {
+		return "a type-generic builtin, which has no prototype"
+	}
+	var list []string
+	for _, p := range params {
+		list = append(list, p.text)
+	}
+	if len(list) == 0 {
+		list = []string{"void"}
+	}
+	return "'" + ret.text + "(" + strings.Join(list, ", ") + ")'"
+}
+
+// keeps reports whether the declared type fn leaves b in place: gcc's rule
+// (match_builtin_function_types). The types need not be the same, but each
+// must be of the same size and kind as the builtin's, a pointer must point to
+// void (its qualifiers do not count), and the numbers of parameters agree. A
+// declaration without a prototype must return the very type, and suits only
+// parameters that the default promotions leave alone.
+func (b *atomicBuiltin) keeps(fn *FuncType) bool {
+	ret, params, generic := b.prototype()
+	if generic {
+		return fn.NoProto && fn.Ret != nil && fn.Ret.Kind == TypeVoid
+	}
+	close := func(want protoType, got *CType) bool {
+		if got == nil {
+			return false
+		}
+		switch want.kind {
+		case 'v':
+			return got.Kind == TypeVoid
+		case 'p':
+			return got.Kind == TypePtr && got.Pointee != nil && got.Pointee.Kind == TypeVoid
+		}
+		size, ok := scalarSize(got.Kind)
+		return ok && isIntegerType(got.Kind) && got.Kind != TypeVoid && size == want.size
+	}
+	if fn.NoProto {
+		for _, p := range params {
+			if p.kind == 'i' && p.size < 4 {
+				return false
+			}
+		}
+		same := close(ret, fn.Ret)
+		if same && ret.kind == 'i' {
+			// Not merely close: the type itself.
+			same = fn.Ret.Kind == atomicUnsigned(ret.size) || ret == protoBool && fn.Ret.Kind == TypeBool
+		}
+		return same
+	}
+	if fn.Variadic || len(fn.Params) != len(params) || !close(ret, fn.Ret) {
+		return false
+	}
+	for i, p := range params {
+		if !close(p, fn.Params[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// declareAtomicName is called for every declaration of a function: one that
+// has the name of a builtin and another type gets gcc's warning.
+func (st *symTable) declareAtomicName(sig *FuncSig) {
+	if b := atomicBuiltins[sig.Name]; b != nil && sig.typ != nil && !b.keeps(sig.typ) {
+		st.warn(fmt.Sprintf("conflicting types for built-in function '%s'; expected %s; the declaration takes its place", sig.Name, b.expects()))
+	}
+}
+
+// atomicBuiltin returns the builtin that a call of name is: none once the
+// program has declared the name with another type.
+func (st *symTable) atomicBuiltin(name string) *atomicBuiltin {
+	b := atomicBuiltins[name]
+	if b == nil {
+		return nil
+	}
+	if sig := st.funcs[name]; sig != nil && sig.typ != nil && !b.keeps(sig.typ) {
+		return nil
+	}
+	return b
+}
+
+// needsLibatomic is the error for an object of a size that gcc leaves to
+// libatomic.
+func needsLibatomic(size int) string {
+	also := ""
+	if size == 16 {
+		also = " (the __sync_ builtins work on __int128)"
+	}
+	return fmt.Sprintf("an object of %d bytes needs the locks of libatomic, which is not provided; 1, 2, 4 and 8 bytes are done inline%s", size, also)
+}
+
 // checkAtomic checks the call n of b and gives it its type.
 func (st *symTable) checkAtomic(n *Node, b *atomicBuiltin, errs *[]string) TypeKind {
+	n.AtomicCall = b
 	fail := func(format string, args ...any) TypeKind {
 		*errs = append(*errs, fmt.Sprintf("'%s': ", n.Name)+fmt.Sprintf(format, args...))
 		n.Type = TypeInt
@@ -292,6 +480,10 @@ func (g *irGen) genAtomic(n *Node, b *atomicBuiltin) IRAddr {
 		return g.loadMem(args[i], 0, kind)
 	}
 
+	if is128(kind) {
+		return g.genAtomic16(b, kind, args)
+	}
+
 	var result IRAddr
 	switch b.form {
 	case atomBarrier:
@@ -378,6 +570,66 @@ func (g *irGen) genAtomic(n *Node, b *atomicBuiltin) IRAddr {
 	return result
 }
 
+// genAtomic16 emits a __sync_ builtin on an __int128: the compare-and-swap
+// itself, or, as gcc does it, a loop that reads the object, computes what it
+// is to hold and swaps that in unless the object has changed. The helper is
+// the _sync one, which includes the barrier. args are the pointer and the
+// operands, each a 16-byte slot.
+func (g *irGen) genAtomic16(b *atomicBuiltin, kind TypeKind, args []IRAddr) IRAddr {
+	ptr := args[0]
+	// swap stores desired if the object equals seen, which receives what the
+	// object held.
+	swap := func(seen, desired IRAddr) {
+		g.emit(Quad{Op: IRAtomicCAS, Dst: seen, Src1: ptr, Src2: desired, TypeHint: kind})
+	}
+	if b.form == atomCAS {
+		expected, desired := args[1], args[2]
+		old := g.snapshot(expected, kind)
+		swap(old, desired)
+		if b.result == 'b' {
+			return g.gen128Arith("==", kind, old, expected)
+		}
+		return old
+	}
+
+	seen := g.alloc128Slot()
+	g.emit(Quad{Op: IRStructCopy, Dst: seen, Src1: ptr, Src2: constAddr(16)})
+	retry := g.newLabel()
+	g.emitLabel(retry)
+	old := g.snapshot(seen, kind)
+	var next IRAddr
+	switch {
+	case b.form == atomStore: // __sync_lock_release
+		next = g.widen128(constAddr(0), TypeInt)
+	case b.op == "xchg":
+		next = args[1]
+	case b.op == "add":
+		next = g.gen128Arith("+", kind, old, args[1])
+	case b.op == "sub":
+		next = g.gen128Arith("-", kind, old, args[1])
+	case b.op == "or":
+		next = g.gen128Arith("|", kind, old, args[1])
+	case b.op == "xor":
+		next = g.gen128Arith("^", kind, old, args[1])
+	case b.op == "and":
+		next = g.gen128Arith("&", kind, old, args[1])
+	case b.op == "nand":
+		ones := g.widen128(constAddr(-1), TypeInt)
+		next = g.gen128Arith("^", kind, g.gen128Arith("&", kind, old, args[1]), ones)
+	default:
+		panic("irgen: " + b.name + " on 16 bytes")
+	}
+	swap(seen, next)
+	g.emit(Quad{Op: IRJumpT, Src1: g.gen128Arith("!=", kind, seen, old), Extra: retry})
+	switch b.form {
+	case atomStore:
+		return IRAddr{}
+	case atomRMWNew:
+		return next
+	}
+	return old
+}
+
 // ── instructions ─────────────────────────────────────────────────────────────
 
 // atomicSize is the size field of an exclusive or ordered access.
@@ -429,6 +681,16 @@ func encSTLRn(size, rt, rn int) uint32 {
 func (g *elfGen) emitAtomic(q Quad) {
 	if q.Op == IRBarrier {
 		g.cb.emit(encDMBISH())
+		return
+	}
+	if q.Op == IRAtomicCAS && is128(q.TypeHint) {
+		// x0, x1 = expected, x2, x3 = new, x4 = address; the result is in x0
+		// and x1. This helper includes the barrier of the __sync_ forms.
+		g.load128(q.Dst, regX0, regX1)
+		g.load128(q.Src2, regX2, regX3)
+		g.load(q.Src1, regX4)
+		g.emitHelperCall(lseCAS16Sync)
+		g.store128(regX0, regX1, q.Dst)
 		return
 	}
 	size := memSize(q.TypeHint)

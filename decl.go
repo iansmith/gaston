@@ -184,6 +184,9 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		l.Error("invalid use of 'restrict'")
 		ds.quals &^= qualRestrict
 	}
+	if ds.quals&qualAtomic != 0 && !l.canBeAtomic(ds.BaseType) {
+		ds.quals &^= qualAtomic
+	}
 	ds.BaseType = qualified(ds.BaseType, ds.quals)
 	if ds.nStorage > 1 {
 		l.Error("multiple storage classes in declaration specifiers")
@@ -748,6 +751,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 // bitWidth checks the width of bit-field d. A width of zero is encoded as -1,
 // since 0 means "not a bit-field" in a node.
 func (l *lexer) bitWidth(d *Declarator, ct *CType) int {
+	l.atomicBitField(d.Name, ct)
 	size, ok := scalarSize(ct.Kind)
 	if !ok || size > 8 || isFPType(ct.Kind) || isPtrType(ct.Kind) {
 		l.Error(fmt.Sprintf("bit-field '%s' has invalid type", d.Name))

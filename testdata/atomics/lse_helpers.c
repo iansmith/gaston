@@ -23,6 +23,11 @@ typedef unsigned long u64;
 #define ORDERS(n) HELPERS(n, _relax) HELPERS(n, _acq) HELPERS(n, _rel) HELPERS(n, _acq_rel) HELPERS(n, _sync)
 ORDERS(1) ORDERS(2) ORDERS(4) ORDERS(8)
 
+/* The 16-byte compare-and-swap: both values in two registers each. */
+typedef unsigned __int128 u128;
+#define CAS16(m) u128 __aarch64_cas16##m(u128 expected, u128 desired, u128 *p);
+CAS16(_relax) CAS16(_acq) CAS16(_rel) CAS16(_acq_rel) CAS16(_sync)
+
 static const u64 values[] = {
 	0, 1, 2, 0x7f, 0x80, 0xff, 0x100, 0x7fff, 0x8000, 0xffff, 0x10000,
 	0x7fffffff, 0x80000000, 0xffffffff, 0x100000000, 0x0123456789abcdef,
@@ -80,6 +85,38 @@ static void report(const char *name)
 		} \
 	report("cas" #n #m);
 
+static struct { u64 before; u128 object; u64 after; } wide;
+
+static void wide_set(u64 hi, u64 lo)
+{
+	wide.before = 0x1111111111111111;
+	wide.object = (u128)hi << 64 | lo;
+	wide.after = 0x2222222222222222;
+}
+
+static void wide_note(u128 old)
+{
+	sum_old = (sum_old * 31 + (u64)(old >> 64)) * 31 + (u64)old;
+	sum_new = (sum_new * 31 + (u64)(wide.object >> 64)) * 31 + (u64)wide.object;
+	guards += wide.before != 0x1111111111111111 || wide.after != 0x2222222222222222;
+}
+
+/* It succeeds when both halves agree and fails when either differs. */
+#define WIDE(m) \
+	for (i = 0; i < N; i++) \
+		for (j = 0; j < N; j++) { \
+			u128 held = (u128)values[i] << 64 | values[j], other = (u128)values[j] << 64 | values[i]; \
+			wide_set(values[i], values[j]); \
+			wide_note(__aarch64_cas16##m(held, ~held, &wide.object)); \
+			wide_set(values[i], values[j]); \
+			wide_note(__aarch64_cas16##m(other, 5, &wide.object)); \
+			wide_set(values[i], values[j]); \
+			wide_note(__aarch64_cas16##m(held ^ 1, 6, &wide.object)); \
+			wide_set(values[i], values[j]); \
+			wide_note(__aarch64_cas16##m(held ^ (u128)1 << 127, 7, &wide.object)); \
+		} \
+	report("cas16" #m);
+
 #define ALL(n, m) CAS(n, m) RMW(swp, n, m) RMW(ldadd, n, m) RMW(ldclr, n, m) RMW(ldeor, n, m) RMW(ldset, n, m)
 #define SIZES(m) ALL(1, m) ALL(2, m) ALL(4, m) ALL(8, m)
 
@@ -87,6 +124,7 @@ static void all(void)
 {
 	unsigned long i, j;
 	SIZES(_relax) SIZES(_acq) SIZES(_rel) SIZES(_acq_rel) SIZES(_sync)
+	WIDE(_relax) WIDE(_acq) WIDE(_rel) WIDE(_acq_rel) WIDE(_sync)
 }
 
 int main(void)

@@ -32,6 +32,9 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 		return 0, "it is a floating-point expression"
 	}
 	v, ok := l.sym.evalConst(c)
+	if ok && v.cplx {
+		return 0, "it is a complex expression"
+	}
 	if !ok || v.isFP || v.isAddr() {
 		return 0, "it depends on a value known only at run time"
 	}

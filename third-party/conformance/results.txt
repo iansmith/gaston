@@ -522,9 +522,9 @@ gcc-torture/20041019-1 PASS
 gcc-torture/20041112-1 PASS
 gcc-torture/20041113-1 PASS
 gcc-torture/20041114-1 PASS
-gcc-torture/20041124-1 COMPILE-FAIL
+gcc-torture/20041124-1 PASS
 gcc-torture/20041126-1 PASS
-gcc-torture/20041201-1 COMPILE-FAIL
+gcc-torture/20041201-1 PASS
 gcc-torture/20041210-1 PASS
 gcc-torture/20041212-1 PASS
 gcc-torture/20041213-2 PASS
@@ -537,7 +537,7 @@ gcc-torture/20050107-1 PASS
 gcc-torture/20050111-1 PASS
 gcc-torture/20050119-1 PASS
 gcc-torture/20050119-2 PASS
-gcc-torture/20050121-1 COMPILE-FAIL
+gcc-torture/20050121-1 PASS
 gcc-torture/20050124-1 PASS
 gcc-torture/20050125-1 PASS
 gcc-torture/20050131-1 PASS
@@ -1037,7 +1037,7 @@ gcc-torture/complex-2 PASS
 gcc-torture/complex-3 PASS
 gcc-torture/complex-4 PASS
 gcc-torture/complex-5 PASS
-gcc-torture/complex-6 COMPILE-FAIL
+gcc-torture/complex-6 PASS
 gcc-torture/complex-7 PASS
 gcc-torture/compndlit-1 COMPILE-FAIL
 gcc-torture/const-addr-expr-1 PASS
@@ -1216,7 +1216,7 @@ gcc-torture/pr103405 SKIP-FEATURE
 gcc-torture/pr103417 PASS
 gcc-torture/pr10352-1 PASS
 gcc-torture/pr104196 PASS
-gcc-torture/pr104604 COMPILE-FAIL
+gcc-torture/pr104604 PASS
 gcc-torture/pr104814 PASS
 gcc-torture/pr104839 PASS
 gcc-torture/pr105613 SKIP-FEATURE
@@ -1374,7 +1374,7 @@ gcc-torture/pr37931 PASS
 gcc-torture/pr38048-1 PASS
 gcc-torture/pr38048-2 PASS
 gcc-torture/pr38051 PASS
-gcc-torture/pr38151 COMPILE-FAIL
+gcc-torture/pr38151 PASS
 gcc-torture/pr38212 PASS
 gcc-torture/pr38236 PASS
 gcc-torture/pr38422 PASS
@@ -1509,7 +1509,7 @@ gcc-torture/pr56051 PASS
 gcc-torture/pr56205 PASS
 gcc-torture/pr56250 PASS
 gcc-torture/pr56799 PASS
-gcc-torture/pr56837 COMPILE-FAIL
+gcc-torture/pr56837 PASS
 gcc-torture/pr56866 PASS
 gcc-torture/pr56899 PASS
 gcc-torture/pr56962 PASS

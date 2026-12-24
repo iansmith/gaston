@@ -44,6 +44,7 @@ package main
 %token <ival> ATTR_ALIGNED
 %token ALIGNAS
 %token CONST_ARG
+%token ATOMIC_SPEC
 %token ALIGNOF GENERIC
 %token COMPLEX
 %token <sval> PARTOP
@@ -237,11 +238,13 @@ specifier
 	| type_attribute      { $$ = attrSpecifier($1) }
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
-	| TYPEOF '(' expression ')'
+	| TYPEOF '(' comma_expr ')'
 		{ $$ = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: $3}) }
 	| TYPEOF '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).fixedType($3).CT) }
 	| AUTO_TYPE           { $$ = autoSpecifier }
+	| ATOMIC_SPEC '(' type_name ')'
+		{ $$ = typeSpecifier(yylex.(*lexer).atomicType(yylex.(*lexer).fixedType($3).CT)) }
 	| struct_specifier    { $$ = $1.specifier() }
 	| enum_specifier      { $$ = $1.specifier() }
 	;
@@ -658,7 +661,7 @@ primary_expr
 	: ID                  { $$ = yylex.(*lexer).nameNode($1); $$.Pos = $<pos>1 }
 	| NUM                 { $$ = numNode($1, $<kind>1, $<flag>1); $$.Pos = $<pos>1 }
 	| FNUM                { $$ = fnumNode($<pos>1, $1, $<kind>1) }
-	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<kind>1) }
+	| IMAGNUM             { $$ = imaginaryNode($<pos>1, $1, $<ival>1, $<kind>1, $<flag>1) }
 	| CHAR_LIT            { $$ = &Node{Pos: $<pos>1, Kind: KindCharLit, Val: $1, Type: TypeInt} }
 	| STRING_LIT          { $$ = strLitNode($1, TypeKind($<ival>1)); $$.Pos = $<pos>1 }
 	| '(' comma_expr ')'  { $$ = $2 }

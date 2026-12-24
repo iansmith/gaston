@@ -256,6 +256,7 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 	if st.globals[sig.Name] != nil {
 		return fmt.Errorf("'%s' redeclared as a different kind of symbol", sig.Name)
 	}
+	st.declareAtomicName(sig)
 	if existing, ok := st.funcs[sig.Name]; ok {
 		if existing.Predeclared && !strings.HasPrefix(sig.Name, builtinPrefix) {
 			st.funcs[sig.Name] = sig
@@ -653,7 +654,7 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 			continue
 		}
 		v, ok := st.evalConst(c.Children[0])
-		if !ok || v.isFP || v.isAddr() {
+		if !ok || v.isFP || v.cplx || v.isAddr() {
 			st.errorAt(c, errs, "case label is not an integer constant expression")
 			continue
 		}
@@ -1022,8 +1023,12 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		n.BitWidth = f.BitWidth
 		ct := fieldCType(f)
+		if baseCT.Atomic {
+			// Undefined in C; gcc warns and reads the member as if nothing else did.
+			*errs = append(*errs, fmt.Sprintf("accessing a member '%s' of an atomic structure", n.Name))
+		}
 		if baseCT.quals() != 0 {
-			ct = qualified(ct, baseCT.quals()&^qualRestrict)
+			ct = qualified(ct, baseCT.quals()&^(qualRestrict|qualAtomic))
 		}
 		return setType(n, ct)
 
@@ -1171,7 +1176,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				return t
 			}
 		}
-		if b := atomicBuiltins[n.Name]; b != nil {
+		if b := st.atomicBuiltin(n.Name); b != nil {
 			return st.checkAtomic(n, b, errs)
 		}
 		sig := st.funcs[n.Name]

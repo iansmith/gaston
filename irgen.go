@@ -37,6 +37,8 @@ type irGen struct {
 	gotos           []userGoto
 	staticLits      map[*Node]string  // compound literals with static storage → global name
 	complexHelpers  map[string]bool   // routines of complexrt.go that the program calls
+	lattices        partLattices      // of the current function: see localLattices
+	globalLattices  partLattices
 }
 
 // localInfo tracks what we know about a local name during IR gen.
@@ -150,6 +152,8 @@ func genIR(prog *Node) *IRProgram {
 		}
 	}
 
+	g.globalLattices = globalLattices(prog)
+
 	// Second pass: register global variable declarations.
 	for _, decl := range prog.Children {
 		if decl.Kind == KindVarDecl && !decl.IsConst {
@@ -250,6 +254,7 @@ func (g *irGen) genFunc(n *Node) {
 	g.locals = make(map[string]localInfo)
 	g.currentFuncName = n.Name
 	g.staticLocals = make(map[string]string)
+	g.lattices = localLattices(n, g.globalLattices)
 
 	// A struct returned in memory: the caller passes the destination address in
 	// X8, which any inner call clobbers, so it is saved in the frame on entry.
@@ -643,6 +648,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 			g.emit(Quad{Op: IRFuncAddr, Dst: dst, Extra: n.Name})
 			return dst
 		}
+		if n.CT != nil && n.CT.Atomic {
+			return g.loadLVal(g.genLVal(n))
+		}
 		addr := g.addrOf(n.Name)
 		if n.Type == TypeIntArray { // decays to a pointer to the first element
 			tmp := g.newTemp()
@@ -818,8 +826,8 @@ func (g *irGen) emitCallArgParams(slots []callArgSlot) {
 }
 
 func (g *irGen) genCall(n *Node) IRAddr {
-	if b := atomicBuiltins[n.Name]; b != nil {
-		return g.genAtomic(n, b)
+	if n.AtomicCall != nil {
+		return g.genAtomic(n, n.AtomicCall)
 	}
 	// Intercept GCC bit-manipulation intrinsics — emit inline IR, no call.
 	switch n.Name {

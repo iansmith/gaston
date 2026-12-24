@@ -240,7 +240,7 @@ func (g *irGen) genComplexHelpers() {
 	if len(g.complexHelpers) == 0 {
 		return
 	}
-	lex := newLexer(complexHelperSource, "<complex arithmetic>")
+	lex := newLexer(complexHelperSource+complexIntDivSource(g.complexHelpers), "<complex arithmetic>")
 	yyParse(lex)
 	if lex.errors > 0 || lex.result == nil {
 		panic("irgen: the complex arithmetic routines do not parse")

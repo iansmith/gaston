@@ -343,4 +343,4 @@ enforce the alignment in the stack frame or data section layout.
 | `_Thread_local` / `__thread` | C11 / GCC ext | Medium | Done |
 | `_Alignas` / `_Alignof` | C11 | Medium | Yes — for initial port |
 | Computed gotos (`&&label`, `goto *ptr`) | GCC ext | High | Yes — disable with config flag |
-| `stdatomic.h`, `__sync_*`, `__atomic_*` | C11 / GCC builtin | Medium | Done for 1, 2, 4 and 8 bytes (atomics.go); `_Atomic` itself is still `volatile` |
+| `stdatomic.h`, `__sync_*`, `__atomic_*` | C11 / GCC builtin | Medium | Done for 1, 2, 4 and 8 bytes, and `__sync_*` on `__int128` (atomics.go, lseatomics.go); `_Atomic` is the C11 qualifier and specifier (atomictype.go) |

@@ -206,6 +206,7 @@ var keywords = map[string]int{
 	"__volatile":       CONST,
 	"__volatile__":     CONST,
 	"restrict":         CONST,
+	"_Atomic":          CONST, // ATOMIC_SPEC before a parenthesis
 	"__restrict":       CONST,
 	"__restrict__":     CONST,
 	"char":             CHAR,
@@ -260,6 +261,7 @@ var qualifierWords = map[string]qualifiers{
 	"const": qualConst, "__const": qualConst, "__const__": qualConst,
 	"volatile": qualVolatile, "__volatile": qualVolatile, "__volatile__": qualVolatile,
 	"restrict": qualRestrict, "__restrict": qualRestrict, "__restrict__": qualRestrict,
+	"_Atomic": qualAtomic,
 }
 
 // skipWords lists storage-class and function-specifier keywords that the lexer silently drops.
@@ -329,7 +331,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			l.pos++
 		}
 	}
-	imag = l.imaginarySuffix() || imag
+	imag = l.imaginarySuffixAgain(imag, end, "floating")
 	v, err := strconv.ParseFloat(l.src[start:end], bits)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
@@ -347,9 +349,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	imag := l.imaginarySuffix()
 	unsigned, long, longLong := l.intSuffix()
-	if l.imaginarySuffix() || imag {
-		l.Error("imaginary integer constant: _Complex integer types are not supported")
-	}
+	imag = l.imaginarySuffixAgain(imag, end, "integer")
 	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
 	if err != nil {
 		l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:end]))
@@ -368,6 +368,9 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	}
 	lval.ival = int(v)
 	lval.flag = longLong && (lval.kind == TypeLong || lval.kind == TypeUnsignedLong)
+	if imag {
+		return IMAGNUM
+	}
 	return NUM
 }
 
@@ -551,6 +554,9 @@ scan:
 			l.pendingTokIvals = append(l.pendingTokIvals, vals[1:]...)
 			lval.ival = vals[0]
 			return toks[0]
+		}
+		if word == "_Atomic" && l.atomicSpecifierAhead() {
+			return ATOMIC_SPEC
 		}
 		if tok, ok := keywords[word]; ok {
 			l.sawRegister = l.sawRegister || tok == REGISTER
