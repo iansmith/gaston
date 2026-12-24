@@ -1,7 +1,6 @@
-/* <complex.h> with the default runtime, whose C library has no complex
-   functions: the header gives what belongs to the compiler, the macros
-   complex, _Complex_I, I, CMPLX, CMPLXF and CMPLXL, and the arithmetic needs
-   no library. */
+/* <complex.h> with the default runtime, as far as the compiler goes: the
+   macros complex, _Complex_I, I, CMPLX, CMPLXF and CMPLXL, and arithmetic,
+   which needs no library. The functions are in funcs.want's test. */
 #include <complex.h>
 
 void putl(long v);
