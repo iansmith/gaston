@@ -50,6 +50,8 @@ const (
 	imaginaryConstant                   // 1.0i
 	omittedName                         // int f(int) { return 0; }
 	stdAttributes                       // [[a]]: stdattr.go
+	boolC90                             // _Bool, before C99
+	complexC90                          // _Complex, before C99
 	nGnuSyntax
 )
 
@@ -107,6 +109,8 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	imaginaryConstant:  {says: "imaginary constants are a GCC extension", cpp: true, token: true},
 	omittedName:        {says: "ISO C does not support omitting parameter names in function definitions before C2X", until: c2x},
 	stdAttributes:      {says: "ISO C does not support '[[]]' attributes before C2X", until: c2x},
+	boolC90:            {says: "ISO C90 does not support boolean types", until: c99},
+	complexC90:         {says: "ISO C90 does not support complex types", until: c99},
 }
 
 // gnuWords are the words that are a form by themselves.
@@ -121,6 +125,10 @@ var gnuWords = map[string]gnuSyntax{
 	"_Alignof":            c11Word,
 	"_Thread_local":       c11Word,
 	"_Atomic":             c11Qualifier,
+	"_Bool":               boolC90,
+	"_Complex":            complexC90,
+	"__complex__":         complexC90,
+	"__complex":           complexC90,
 }
 
 // isoAlignof are the spellings of the alignment operator that are ISO C's,
@@ -213,6 +221,8 @@ func (l *lexer) gnuWord(word string, lval *yySymType) {
 	case !ok:
 	case form == c11Word || form == c11Qualifier:
 		l.gnuC(srcPos{}, form, cStd.year(), word)
+	case form == boolC90 || form == complexC90:
+		l.gnuC(srcPos{}, form)
 	default:
 		l.gnuC(srcPos{}, form, word)
 	}

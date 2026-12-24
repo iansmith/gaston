@@ -87,6 +87,20 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 	functionNameC90: {
 		{"const char *f(void) { return __func__; }", ".....E"},
 	},
+	boolC90: {
+		{"_Bool b;", ".....E"},
+		{"int f(void) { return sizeof(_Bool); }", ".....E"},
+		{"#define B _Bool\nB f(B x) { return (B)x; }", ".....E"},
+		{"__extension__ _Bool b;", "......"},
+		{"#include <stdbool.h>\nbool b = true;", "......"},
+	},
+	complexC90: {
+		{"double _Complex c;", ".....E"},
+		{"__complex__ double c;", ".....E"},
+		{"__complex float f(float _Complex x) { return x; }", ".....E"},
+		{"__extension__ _Complex double c;", "......"},
+		{"#include <complex.h>\nint i;", "......"},
+	},
 	int128Type: {
 		{"__int128 x;", ".wEEEE"},
 		{"int f(void) { return sizeof(unsigned __int128); }", ".wEEEE"},
