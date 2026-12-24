@@ -19,6 +19,7 @@ import (
 // exit status that gcc's build of it has.
 var oldCPrograms = []string{
 	"escape_range",
+	"dollar_ucn",
 	"knr_define",
 	"knr_promote",
 	"knr_proto",
@@ -62,6 +63,7 @@ var oldCProgramOptions = map[string][]string{
 	"trigraph":            {"-trigraphs"},
 	"gnu_inline_override": {"-fgnu89-inline"},
 	"c90_slashes":         {"-std=c89"},
+	"dollar_ucn":          {"-std=c89"},
 }
 
 func TestOldCPrograms(t *testing.T) {

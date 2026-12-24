@@ -720,6 +720,9 @@ scan:
 		}
 		return int(c)
 	default:
+		if l.stray(c) {
+			return l.lex(lval)
+		}
 		return int(c)
 	}
 }

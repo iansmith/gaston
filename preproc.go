@@ -2451,6 +2451,7 @@ typedef unsigned int mode_t;
 // preprocessor is a C preprocessor. Tokens are read one by one through next:
 // from the macro expansions in progress first, then from the innermost file.
 type preprocessor struct {
+	dollarSeen   bool // the file has had a "$" in a name, see identopts.go
 	defines      map[string]*macroDef
 	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
 	pack         packState              // #pragma pack
@@ -3329,6 +3330,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 	f.pos = i
 	p.lines += f.line - first
 	p.variableNames(f, toks)
+	p.dollars(f, toks)
 	return toks
 }
 
@@ -3421,20 +3423,18 @@ func scanPPToken(s string, i int) (ppKind, int) {
 		return ppOther, len(s)
 	}
 
-	identChar := func(b byte) bool { return isLetter(b) || isDigit(b) || b == '$' || b >= 0x80 }
 	j := i + 1
 	switch {
 	case isDigit(c) || c == '.' && isDigit(next(i+1)):
 		for j < len(s) {
-			if (s[j] == '+' || s[j] == '-') && strings.IndexByte("eEpP", s[j-1]) >= 0 || s[j] == '.' || identChar(s[j]) {
-				j++
-				continue
+			n := identCharLen(s, j)
+			if (s[j] == '+' || s[j] == '-') && strings.IndexByte("eEpP", s[j-1]) >= 0 || s[j] == '.' {
+				n = 1
 			}
-			if _, n := ucnAt(s, j); n > 0 {
-				j += n
-				continue
+			if n == 0 {
+				break
 			}
-			break
+			j += n
 		}
 		return ppNumber, j
 	case identCharLen(s, i) > 0:
@@ -3450,6 +3450,9 @@ func scanPPToken(s string, i int) (ppKind, int) {
 	}
 	if strings.IndexByte("[](){}.&*+-~!/%<>^|?:;=,#", c) >= 0 {
 		return ppPunct, j
+	}
+	for c >= 0xc0 && j < len(s) && s[j]&0xc0 == 0x80 {
+		j++ // of a character that is no letter
 	}
 	return ppOther, j
 }
@@ -4845,6 +4848,9 @@ func (e *ifEval) char(text string) ifValue {
 				return ifValue{}
 			}
 			s = s[len(name)-2:]
+			if !extendedIdentifiers() {
+				e.warned = append(e.warned, ucnNotC90)
+			}
 			if v > utf8.MaxRune {
 				e.gnu = append(e.gnu, name+" is outside the UCS codespace")
 				if prefix == "u" {

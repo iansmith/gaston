@@ -156,6 +156,8 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		o.common = name == "fcommon"
 	case "fno-gnu89-inline":
 		gnu89Inline = false
+	case "fdollars-in-identifiers", "fno-dollars-in-identifiers":
+		noDollars = name == "fno-dollars-in-identifiers"
 	case "fpic", "fPIC", "fpie", "fPIE":
 		o.note("%s: not supported: static non-PIC code is generated", arg)
 	default:

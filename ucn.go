@@ -134,13 +134,14 @@ func inRanges(ranges [][2]rune, r rune) bool {
 
 // identCharLen is the length of what continues an identifier at s[i:], or 0: a
 // letter, a digit, an underscore or a dollar sign, a byte of a character in
-// UTF-8, or a universal character name. Whether the character may be in an
+// UTF-8, or a universal character name, as far as the options allow them
+// (identopts.go). Whether the character may be in an
 // identifier is for the lexer to say (checkIdentifier).
 func identCharLen(s string, i int) int {
 	switch c := s[i]; {
-	case isLetter(c) || isDigit(c) || c == '$' || c >= 0x80:
+	case isLetter(c) || isDigit(c) || c == '$' && !noDollars || c >= 0x80 && extendedIdentifiers():
 		return 1
-	case c == '\\':
+	case c == '\\' && extendedIdentifiers():
 		_, n := ucnAt(s, i)
 		return n
 	}
@@ -157,7 +158,7 @@ func identSpelling(word string) string {
 	var out []byte
 	for i := 0; i < len(word); {
 		v, n := ucnAt(word, i)
-		if n == 0 || v != '$' && !inRanges(identRanges, rune(v)) {
+		if n == 0 || (v != '$' || noDollars) && !inRanges(identRanges, rune(v)) {
 			out = append(out, word[i])
 			i++
 			continue

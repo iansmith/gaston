@@ -114,6 +114,7 @@ func (l *lexer) scanEscape() (strChar, bool) {
 // scanUCN reads a universal character name whose backslash and letter have
 // been consumed. The constraints and the messages are gcc's.
 func (l *lexer) scanUCN() (strChar, bool) {
+	l.ucnInLiteral()
 	start := l.pos - 2
 	v, n := ucnAt(l.src, start)
 	if n == 0 {
