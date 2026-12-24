@@ -56,6 +56,7 @@ inputs are in `workloads/`. The sources are never edited.
 | oksh 7.5 | the OpenBSD Korn shell on `oksh-run.sh`: expansion, arithmetic, functions, arrays, here documents, pipes, subshells, redirection, traps, signals and jobs, with itself as the only other program; `pconfig.h` is ours |
 | pdpmake 2.0.3 | a POSIX make on three makefiles of ours, 20 runs: the macro assignments and substitutions, inference rules, out-of-date decisions on files with fixed times, `::` rules, includes, conditionals, a recursive call, `-n -q -s -k -i -e`, and errors; commands run under the machine's `/bin/sh` |
 | byacc 20240109 | Berkeley Yacc on the 68 grammars of its test suite (36 are errors it must report), with `-g -r -t -l -P -i -s -p -o -H`; and four of the parsers the package ships as yacc wrote them, on a calculation |
+| TinyCC 0.9.27, compiling itself | `tcc-self`: the tcc of each build compiles `tcc.c` and `lib/lib-arm64.c`; the build's own linker and musl make a second tcc of those objects, which compiles `tcc.c` again and 82 programs of tcc's `tests/tests2` (all that its Makefile runs on arm64, but the two that need `tcc -run`); those are linked the same way and run. Every object must be the same bytes in both builds, and every program must print the same. The linking is the harness's: tcc 0.9.27 cannot link the musl that gcc built |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:
@@ -71,6 +72,7 @@ construct, so that the rest of it is still checked:
 | `ltm-32bit-iec559` | `-DMP_32BIT -D__STDC_IEC_559__=1`: `ltm-32bit` runs one test fewer than under gcc, which predefines `__GCC_IEC_559` (reduction 14) |
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
+| `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run (reduction 16) |
 
 `bc` needed none in the end: it is written with K&R definitions, which compile
 since PR #100, and it passes.
@@ -117,6 +119,7 @@ ordinary C each one stops:
 | 13 | `mode-attribute.c` | `__attribute__((mode(TI)))` and the other integer modes: an error since batch 29 (before: ignored, and the 128-bit product silently had 64 bits) | ltm |
 | 14 | `iec-559-macros.c` | `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined, and `<stdc-predef.h>` is not included first | ltm-32bit: the program leaves a test out |
 | 15 | `movw-relocation.s` | fixed on this branch (it was: the linker refuses `R_AARCH64_MOVW_UABS_*`, an absolute address in the immediates of MOVZ and MOVK); an object for the assembler, since neither gcc nor gaston writes that from C | tcc-self: every object TinyCC writes |
+| 16 | `long-double-size.c` | `long double` has 8 bytes under `-mlong-double-64`, which the harness passes because the musl that gaston builds is built with it; gcc's has 16 | tcc-self: a tcc built that way refuses every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it cannot compile itself |
 
 `sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
 PR #92 (the `__sync_*` and `__atomic_*` builtins).
@@ -132,3 +135,11 @@ passes.
 temporary had its own stack slot for the whole function, so `JS_CallInternal`
 took 43,552 bytes against gcc -O0's 1,696. Temporaries that are not needed at
 the same time share storage now, and it takes 3,344.
+
+`tcc-self` gives wrong output at its first step: the tcc that gaston built does
+not compile `tcc.c` (reduction 16). The rest of it was checked by hand with the
+objects that gcc's tcc wrote: gaston's linker and musl make a second tcc of
+them that compiles all 82 programs to the same bytes as the one gcc's linker
+made, and 80 of the programs print the same; the two with long double constants
+print other numbers, because they pass 16 bytes to a `printf` that reads 8.
+`tcc-tests2` passes.

@@ -195,8 +195,8 @@ func (cfg *config) test(p program) result {
 	}
 	// The reference runs twice: a workload whose output varies tests
 	// nothing.
-	want := cfg.workload(p, src, ref.work)
-	again := cfg.workload(p, src, filepath.Join(base, "ref-again", "work"), ref.work)
+	want := cfg.workload(p, false, src, ref.work)
+	again := cfg.workload(p, false, src, filepath.Join(base, "ref-again", "work"), ref.work)
 	if d := differences(p, want, again); len(d) > 0 {
 		fatalf("%s: two runs of the gcc build differ: %s", p.name, strings.Join(d[0:1], ""))
 	}
@@ -213,7 +213,7 @@ func (cfg *config) test(p program) result {
 	if len(g.failures) > 0 {
 		return result{p.name, g.class, g.failures}
 	}
-	got := cfg.workload(p, src, g.work)
+	got := cfg.workload(p, true, src, g.work)
 	r := result{name: p.name, class: pass}
 	for i, o := range got.steps {
 		class := ""
@@ -222,6 +222,8 @@ func (cfg *config) test(p program) result {
 			class = timedOut
 		case o.signal != 0 || o.startErr != nil:
 			class = crash
+		case p.steps[i].links && o.exit != 0:
+			class = linkFail
 		}
 		if d := stepDifference(want.steps[i], o); d != "" || class != "" {
 			if class == "" {
@@ -357,22 +359,25 @@ func (cfg *config) build(p program, src, dir string, useGaston bool) built {
 		for _, s := range linked[bin.name] {
 			objs = append(objs, object(s))
 		}
-		out := filepath.Join(b.work, bin.name)
-		var o outcome
-		if useGaston {
-			args := []string{"-musl", "-link", "-o", out, filepath.Join(cfg.musl, "crt1.o")}
-			args = append(append(args, objs...), filepath.Join(cfg.musl, "libmusl.a"))
-			o = execute(objDir, cfg.compile, "", cfg.gaston, args...)
-		} else {
-			args := append(slices.Clone(refFlags), "-o", out)
-			args = append(append(args, objs...), "-lm", "-pthread")
-			o = execute(objDir, cfg.compile, "", cfg.refCC, args...)
-		}
+		o := cfg.link(useGaston, objDir, filepath.Join(b.work, bin.name), objs)
 		if o.failed() {
 			fail(linkFail, bin.name+": "+firstError(o))
 		}
 	}
 	return b
+}
+
+// link makes a static binary of objects with the linker and the C library of
+// one of the two builds.
+func (cfg *config) link(useGaston bool, dir, out string, objs []string) outcome {
+	if useGaston {
+		args := []string{"-musl", "-link", "-o", out, filepath.Join(cfg.musl, "crt1.o")}
+		args = append(append(args, objs...), filepath.Join(cfg.musl, "libmusl.a"))
+		return execute(dir, cfg.compile, "", cfg.gaston, args...)
+	}
+	args := append(slices.Clone(refFlags), "-o", out)
+	args = append(append(args, objs...), "-lm", "-pthread")
+	return execute(dir, cfg.compile, "", cfg.refCC, args...)
 }
 
 // ran is what a workload did.
@@ -382,8 +387,8 @@ type ran struct {
 }
 
 // workload sets up work and runs the steps in it. With binaries, work is new
-// and gets a copy of those.
-func (cfg *config) workload(p program, src, work string, binaries ...string) ran {
+// and gets a copy of those. useGaston says whose linker a step that links has.
+func (cfg *config) workload(p program, useGaston bool, src, work string, binaries ...string) ran {
 	check(os.MkdirAll(work, 0o755))
 	for _, from := range binaries {
 		for _, bin := range p.bins {
@@ -399,7 +404,12 @@ func (cfg *config) workload(p program, src, work string, binaries ...string) ran
 		if s.stdin != "" {
 			stdin = filepath.Join(work, s.stdin)
 		}
-		o := execute(work, cfg.timeout, stdin, s.argv[0], s.argv[1:]...)
+		var o outcome
+		if s.links {
+			o = cfg.link(useGaston, work, s.argv[1], s.argv[2:])
+		} else {
+			o = execute(work, cfg.timeout, stdin, s.argv[0], s.argv[1:]...)
+		}
 		if s.save != "" {
 			check(os.WriteFile(filepath.Join(work, s.save), o.stdout, 0o644))
 			o.stdout = nil // compared as a file
