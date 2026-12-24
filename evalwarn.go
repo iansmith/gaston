@@ -155,12 +155,16 @@ func (st *symTable) warnShift(op string, left, count *Node) {
 	}
 }
 
+// pedantic reports whether -pedantic is in force for what is being checked.
+func (st *symTable) pedantic() bool { return st.extension == 0 && warnOpts.enabled("pedantic") }
+
 // warnConversion gives GCC's -Woverflow warning for a constant that is
 // converted as if by assignment to the integer type to, or to a bit-field of
 // that type and of bits bits, and does not arrive as it was. GCC takes some
 // changes for meant: -1 for an unsigned type (a value of the signed type of
 // that width), 0xff for a signed char (one of the unsigned type), any value
-// for _Bool. A floating constant is cut off towards zero and must fit then.
+// for _Bool. -pedantic takes 0xff for a signed char no more, only a constant
+// of the width of the type. A floating constant is cut off towards zero and must fit then.
 func (st *symTable) warnConversion(to *CType, bits int, from *Node) {
 	to = unqualified(to)
 	fromCT := unqualified(decay(typeOf(from)))
@@ -200,8 +204,8 @@ func (st *symTable) warnConversion(to *CType, bits int, from *Node) {
 			return // a value of the signed type
 		case unsigned:
 			what = "unsigned conversion"
-		case within(x, new(big.Int), full):
-			return // a value of the unsigned type
+		case within(x, new(big.Int), full) && !(st.pedantic() && (fromCT.Enum != "" || intBits(fromCT.Kind) != width)):
+			return // a value of the unsigned type; -pedantic lets only a constant of its width pass, 0x80000000 for an int
 		}
 		r := new(big.Int).Mod(x, full) // not negative
 		if !unsigned && r.Cmp(half) >= 0 {
