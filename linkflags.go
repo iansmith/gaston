@@ -68,6 +68,11 @@ func (o *options) linkerOptions(args []string) error {
 		switch {
 		case name == "version" || name == "v" || name == "V":
 			o.linkerVersion = true
+		case name == "verbose":
+			// GNU ld says who it is, prints its script and names each file
+			// as it opens it, and links. Here: who it is and the archive
+			// members as they are pulled.
+			o.linkerVersion, o.linkVerbose = true, true
 		case harmlessLink[name] != "":
 		case harmlessValued[name] != "":
 			if _, err := take(); err != nil {
