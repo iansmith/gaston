@@ -203,9 +203,30 @@ func ltm(name string, heavy bool, cflags ...string) program {
 	return p
 }
 
+// oksh is the portable OpenBSD Korn shell with a script of ours. pconfig.h is
+// ours: the package's comes out of configure.
+func oksh() program {
+	return program{
+		name: "oksh", dir: "oksh-7.5", cflags: []string{"-DEMACS", "-DVI", "-D_GNU_SOURCE"}, incs: []string{"gen", "."},
+		gen: map[string]string{"pconfig.h": "ours/oksh-pconfig.h"},
+		bins: []binary{{"oksh", prefixed(".", "alloc asprintf c_ksh c_sh c_test c_ulimit edit emacs eval exec expr "+
+			"history io jobs lex mail main misc path shf syn table trap tree tty var version vi confstr reallocarray "+
+			"siglist signame strlcat strlcpy strtonum unvis vis issetugid")}},
+		setup: func(_, workloads, work string) error { return copyFiles(filepath.Join(workloads, "oksh-run.sh"), work) },
+		steps: []step{
+			run("oksh", "oksh-run.sh", "./oksh").failing(),
+			run("oksh", "-c", `echo "$0: $*"; echo "flags $-"; set -o vi; set -o | while read a b c; do echo "$a $b"; done`, "name", "x", "y"),
+			run("oksh", "-n", "oksh-run.sh"),
+			run("oksh", "-c", "if then fi").failing(),
+			run("oksh", "-s", "./oksh").from("oksh-run.sh").failing(),
+		},
+		outputs: []string{"sh.out", "sh.fd"},
+	}
+}
+
 func programs3() []program {
 	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
 		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase(),
 		ltm("ltm", false), ltm("ltm-32bit", false, "-DMP_32BIT"),
-		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1")}
+		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1"), oksh()}
 }
