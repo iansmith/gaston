@@ -63,6 +63,9 @@ type symEntry struct {
 	isDefined bool // true for a global that a declaration so far has initialized
 	isConst   bool
 	isThread  bool // thread-local: the address is not a constant
+	// blockOnly is set for a global that only blocks have declared so far,
+	// with "extern": outside of them its name is not in scope (see visible).
+	blockOnly bool
 	register  bool // declared "register": it has no address
 	constVal  int
 	// The alignment that the declarations give the object (_Alignas, the
@@ -230,6 +233,9 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		if n.IsStatic && !existing.isStatic {
 			return fmt.Errorf("static declaration of '%s' follows non-static declaration", n.Name)
 		}
+		if n.NoPrior && existing.isStatic {
+			return fmt.Errorf("variable '%s' previously declared 'static' redeclared 'extern'", n.Name)
+		}
 		if !n.IsStatic && !n.IsExtern && existing.isStatic {
 			return fmt.Errorf("non-static declaration of '%s' follows static declaration", n.Name)
 		}
@@ -245,12 +251,25 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern, isStatic: n.IsStatic || st.globals[n.Name] != nil && st.globals[n.Name].isStatic,
 		isDefined: defined, isThread: n.IsThread,
 		ct: ct, align: n.Align}
+	e.blockOnly = n.BlockLinked
 	if earlier := st.globals[n.Name]; earlier != nil {
 		e.align = max(e.align, earlier.declaredAlign())
 		e.initSize = earlier.initSize
+		e.blockOnly = e.blockOnly && earlier.blockOnly
 	}
 	st.globals[n.Name] = e
 	return nil
+}
+
+// visible returns the variable that the name of the use n denotes, nil if
+// there is none in scope: an object that only blocks declare, with "extern",
+// has its name in those blocks alone (C11 6.2.1p4).
+func (st *symTable) visible(n *Node) *symEntry {
+	e := st.lookup(n.Name)
+	if e != nil && e.blockOnly && !n.BlockLinked {
+		return nil
+	}
+	return e
 }
 
 func (st *symTable) declareConst(name string, typ TypeKind, val int, isGlobal bool) error {
@@ -920,7 +939,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		return setType(n, st.pointee(n.Children[0], errs))
 
 	case KindVar:
-		e := st.lookup(n.Name)
+		e := st.visible(n)
 		if e == nil {
 			// Not a variable — check if it's a function name used as a value (func ptr assignment).
 			if fn := st.functionNamed(n, errs); fn != nil {
@@ -951,13 +970,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindArrayVar:
 		// name[i]
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos,
-			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos}, n.Children[0]}}
+			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos, BlockLinked: n.BlockLinked}, n.Children[0]}}
 		st.keepsArray = true // the caller looks at the node when this returns
 		return checkExpr(n, st, errs)
 
 	case KindArray2D:
 		// name[i][j]
-		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, Children: n.Children[:1:1]}
+		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, BlockLinked: n.BlockLinked, Children: n.Children[:1:1]}
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos, Children: []*Node{row, n.Children[1]}}
 		st.keepsArray = true
 		return checkExpr(n, st, errs)
@@ -1353,7 +1372,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// The callee names an object and not a function: it is called through
 		// the pointer to a function that it holds, also when that is declared
 		// with a function typedef ("cmp_t *cmp").
-		if e := st.lookup(n.Name); e != nil {
+		if e := st.lookup(n.Name); e != nil { // not st.visible: gcc calls it as declared in a block that has ended
 			n.Kind = KindFuncPtrCall
 			for _, arg := range n.Children {
 				checkExpr(arg, st, errs)
