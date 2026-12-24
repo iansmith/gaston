@@ -456,6 +456,30 @@ func TestCaseConversionWarning(t *testing.T) {
 		"int f(int c) { switch (c) { case 0x100000000: return 1; } return 0; }\n")
 }
 
+// TestOverflowConversionPedantic: "int x = 4294967295;" has a warning of
+// class overflow with -pedantic only, which __extension__ takes away.
+func TestOverflowConversionPedantic(t *testing.T) {
+	checkGccWarnings(t, "warn_overflow_ped", "-pedantic")
+	dir := tree(t, map[string]string{"a.c": "int x = 4294967295;\n"})
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, compiler := range compilers {
+		for opts, want := range map[string]string{
+			"": "", "-Wall -Wextra": "", "-Woverflow": "", "-Werror": "", "-pedantic -Wno-overflow": "", "-pedantic -Wno-pedantic": "",
+			"-pedantic": "warning", "-Wpedantic": "warning", "-pedantic-errors": "warning", "-pedantic -Werror": "error", "-pedantic -Werror=overflow": "error",
+		} {
+			got := runIn(t, dir, compiler, append(strings.Fields(opts), "-c", "-o", os.DevNull, "a.c")...)
+			said := strings.NewReplacer("‘", "'", "’", "'").Replace(got.stderr)
+			if (got.status != 0) != (want == "error") || want == "" && said != "" ||
+				want != "" && !strings.Contains(said, want+": overflow in conversion from 'long int' to 'int' changes value from '4294967295' to '-1'") {
+				t.Errorf("%s %s: status %d, %q, want %q", compiler, opts, got.status, said, want)
+			}
+		}
+	}
+}
+
 // TestEnumIntMismatchWarning: -Wenum-int-mismatch, which -Wall has. An
 // enumerated type is compatible with one integer type, which gcc chooses by
 // the values of the enumerators (C11 6.7.2.2p4), so that a declaration with
