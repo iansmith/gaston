@@ -30,10 +30,11 @@ func TestAttrSpellings(t *testing.T) {
 		"visibility": {`("hidden")`, func(n *Node, s *SymbolAttrs) bool { return s.Visibility == uint8(elf.STV_HIDDEN) }},
 		"aligned":    {"(32)", func(n *Node, s *SymbolAttrs) bool { return n.Align == 32 }},
 
-		"constructor":   {"(101)", func(n *Node, s *SymbolAttrs) bool { return s.InitArray == ".init_array.00101" }},
-		"gnu_inline":    {"", func(n *Node, s *SymbolAttrs) bool { return s.GNUInline }},
-		"returns_twice": {"", func(n *Node, s *SymbolAttrs) bool { return s.ReturnsTwice }},
-		"destructor":    {"(0x10)", func(n *Node, s *SymbolAttrs) bool { return s.FiniArray == ".fini_array.00016" }},
+		"constructor":            {"(101)", func(n *Node, s *SymbolAttrs) bool { return s.InitArray == ".init_array.00101" }},
+		"gnu_inline":             {"", func(n *Node, s *SymbolAttrs) bool { return s.GNUInline }},
+		"returns_twice":          {"", func(n *Node, s *SymbolAttrs) bool { return s.ReturnsTwice }},
+		"no_instrument_function": {"", func(n *Node, s *SymbolAttrs) bool { return s.NoInstrument }},
+		"destructor":             {"(0x10)", func(n *Node, s *SymbolAttrs) bool { return s.FiniArray == ".fini_array.00016" }},
 	}
 	decls := []string{
 		"%s extern int sym;", "extern %s int sym;", "extern int %s sym;", "extern int sym %s;",
@@ -56,7 +57,7 @@ func TestAttrSpellings(t *testing.T) {
 			} {
 				attr := fmt.Sprintf(form, spelling+tt.arg)
 				for _, decl := range decls {
-					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice") && !strings.Contains(decl, "sym(int)") {
+					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice" || name == "no_instrument_function") && !strings.Contains(decl, "sym(int)") {
 						continue // for functions only
 					}
 					src := "int sym0;\n" + fmt.Sprintf(decl, attr)

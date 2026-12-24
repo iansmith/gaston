@@ -48,7 +48,7 @@ var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
 	// Off is how gaston is.
 	`no-stack-protector`, `no-stack-check`, `no-stack-clash-protection`, `no-exceptions`, `no-lto`,
 	`no-sanitize.*`, `no-profile.*`, `no-test-coverage`, `no-analyzer.*`, `no-openmp`, `no-openacc`,
-	`no-trapv`, `no-instrument-functions`, `cf-protection=none`,
+	`no-trapv`, `cf-protection=none`,
 	// Unwind tables serve debuggers and C++ exceptions.
 	`(no-)?(asynchronous-)?unwind-tables`, `(no-)?ident`,
 	// char is unsigned already.
@@ -76,7 +76,6 @@ var refusedF = []struct{ pattern, why string }{
 	{`short-(enums|wchar)|pack-struct`, "the ABI cannot be changed"},
 	{`open(mp|acc)`, "OpenMP and OpenACC are not supported"},
 	{`trapv`, "overflow does not trap"},
-	{`instrument-functions`, "functions cannot be instrumented"},
 }
 
 // codeOption handles an option about code or linking; arg is as written and

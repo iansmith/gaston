@@ -188,7 +188,7 @@ next:
 		if name == "ffreestanding" || name == "fhosted" {
 			o.freestanding = name == "ffreestanding"
 		}
-		if builtinOption(name) {
+		if builtinOption(name) || instrumentOption(name) {
 			continue
 		}
 		if isWarningOption(name) {

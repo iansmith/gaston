@@ -289,6 +289,8 @@ func (g *irGen) genFunc(n *Node) {
 
 	g.emit(Quad{Op: IREnter, Extra: n.Name,
 		Src1: IRAddr{Kind: AddrConst, IVal: realParams}})
+	g.fn.Instrumented = g.instrumented(n)
+	g.profileCall("__cyg_profile_func_enter")
 
 	body := n.Children[len(n.Children)-1]
 	g.vlas, g.labelVLAs, g.gotos = nil, map[string][]IRAddr{}, nil
@@ -296,7 +298,7 @@ func (g *irGen) genFunc(n *Node) {
 	g.resolveGotos()
 
 	// Implicit void return at end of function.
-	g.emit(Quad{Op: IRReturn})
+	g.emitReturn(Quad{Op: IRReturn})
 	g.prog.Funcs = append(g.prog.Funcs, g.fn)
 }
 
@@ -432,20 +434,20 @@ func (g *irGen) genStmt(n *Node) {
 		if len(n.Children) > 0 && g.fn.ReturnType == TypeVoid {
 			// "return void_expr;" in a void function: evaluate for side effects, then return.
 			g.genExpr(n.Children[0])
-			g.emit(Quad{Op: IRReturn})
+			g.emitReturn(Quad{Op: IRReturn})
 			return
 		}
 		if len(n.Children) > 0 {
 			// Struct-by-value return: emit IRReturn with TypeHint=TypeStruct.
 			if g.fn.ReturnType == TypeStruct {
-				g.emit(Quad{Op: IRReturn, TypeHint: TypeStruct,
+				g.emitReturn(Quad{Op: IRReturn, TypeHint: TypeStruct,
 					Src1: g.genStructValue(n.Children[0]), StructTag: g.fn.ReturnStructTag})
 				return
 			}
 			v := g.genExprAs(n.Children[0], g.fn.ReturnType)
-			g.emit(Quad{Op: IRReturn, Src1: v})
+			g.emitReturn(Quad{Op: IRReturn, Src1: v})
 		} else {
-			g.emit(Quad{Op: IRReturn})
+			g.emitReturn(Quad{Op: IRReturn})
 		}
 	case KindVarDecl, KindStructDef, KindFunDecl:
 		// C99 declarations in statement position (e.g. inside switch cases).

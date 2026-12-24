@@ -30,6 +30,7 @@ const (
 	attrDestructor
 	attrGNUInline
 	attrReturnsTwice
+	attrNoInstrument
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
@@ -48,6 +49,8 @@ var attrKinds = map[string]attrKind{
 
 	"gnu_inline":    attrGNUInline,
 	"returns_twice": attrReturnsTwice,
+
+	"no_instrument_function": attrNoInstrument,
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -165,6 +168,7 @@ type SymbolAttrs struct {
 	GNUInline    bool // see funcLinkage
 	ReturnsTwice bool // like setjmp: see frameshare.go
 	FuncAlign    int  // the aligned attribute of a function, 0 for none: funcalign.go
+	NoInstrument bool // no hooks of -finstrument-functions: instrument.go
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -619,7 +623,8 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		n.AliasTarget = a.str
 		return
 	}
-	onFunction := a.kind == attrConstructor || a.kind == attrDestructor || a.kind == attrGNUInline || a.kind == attrReturnsTwice
+	onFunction := a.kind == attrConstructor || a.kind == attrDestructor || a.kind == attrGNUInline || a.kind == attrReturnsTwice ||
+		a.kind == attrNoInstrument
 	if onFunction && n.Kind != KindFunDecl {
 		l.Error(fmt.Sprintf("attribute '%s' on '%s', which is not a function", a.name, n.Name))
 		return
@@ -642,6 +647,8 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		s.GNUInline = true
 	case attrReturnsTwice:
 		s.ReturnsTwice = true
+	case attrNoInstrument:
+		s.NoInstrument = true
 	case attrVisibility:
 		if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true
