@@ -9,6 +9,7 @@ import "fmt"
 // while the tokens go by rather than in a later pass.
 type lexScope struct {
 	aggregate bool              // braces of a struct, union or enum: members, not a scope
+	enum      bool              // those of an enum
 	stmt      int               // IF, SWITCH, WHILE or FOR: that statement; DO: a substatement. See endStmt
 	header    bool              // of that statement, still between its parentheses
 	clause    int               // of the header of a for statement: semicolons read
@@ -31,6 +32,8 @@ type scopeTracker struct {
 	tagKeyword int         // STRUCT, UNION or ENUM whose tag may follow
 	tagFirst   bool        // that keyword begins the statement
 	membersMay bool        // the braces of a struct, union or enum may follow
+	enumNext   bool        // those of an enum, if any
+	labels     bool        // in "__label__ a, b;"
 	params     []string    // typedef names redeclared as parameters of the function being declared
 	declarator bool        // inside the parentheses of "T (*name)"
 	protos     []*lexScope // open parameter lists, which are not in scopes
@@ -186,7 +189,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 
 	switch tok {
 	case STRUCT, UNION, ENUM:
-		t.tagKeyword, t.tagFirst, t.membersMay = tok, atStart, true
+		t.tagKeyword, t.tagFirst, t.membersMay, t.enumNext = tok, atStart, true, tok == ENUM
 	case ALIGNAS:
 		top.inDecl = top.inDecl || atStart
 		t.alignas = append(t.alignas, openAlignas{top, top.parens, afterType})
@@ -210,7 +213,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 			if tagKeyword != ENUM {
 				lval.sval = l.resolveTag(lval.sval, atTagDeclaration(l))
 			}
-			t.afterType, t.membersMay = true, true
+			t.afterType, t.membersMay, t.enumNext = true, true, tagKeyword == ENUM
 			top.inDecl = top.inDecl || atStart
 			l.prevTok = ID
 			return ID
@@ -257,8 +260,11 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	case ',':
 		t.afterType = top.inDecl && top.parens == 0
 		return tok
+	case LOCAL_LABEL:
+		t.labels = true
+		return tok
 	case ';':
-		top.inDecl = false
+		top.inDecl, t.labels = false, false
 		if top.header && top.parens == 0 {
 			top.clause++
 		}
@@ -273,7 +279,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		return tok
 
 	case '{':
-		s := &lexScope{aggregate: membersMay, tags: make(map[string]string)}
+		s := &lexScope{aggregate: membersMay, enum: membersMay && t.enumNext, tags: make(map[string]string)}
 		t.scopes = append(t.scopes, s)
 		if !s.aggregate && len(t.scopes) == 2 {
 			l.beginBody(s, attrAfter)
@@ -309,6 +315,17 @@ func (l *lexer) identifier(name string, prev int, afterType, declarator bool) in
 		return ID
 	}
 	top := l.top()
+	switch {
+	case prev == GOTO || prev == ANDAND || l.scope.labels:
+		return ID // a label, which is in a name space of its own
+	case !afterType && !top.aggregate && !top.header && top.parens == 0 && len(l.scope.scopes) > 1 && l.peek() == ':':
+		return ID // a label too: no declaration and no expression has "T :"
+	case top.enum && top.parens == 0 && (prev == '{' || prev == ','):
+		// An enumeration constant. Its scope begins after its enumerator
+		// (C11 6.2.1p7), where the parser hides the typedef name: in
+		// "enum { T = sizeof(T) }" the second T is the type.
+		return ID
+	}
 	if afterType && prev != '.' && prev != ARROW {
 		switch {
 		case top.aggregate:

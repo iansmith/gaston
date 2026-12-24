@@ -1425,6 +1425,48 @@ func TestTypedefRedefinition(t *testing.T) {
 	})
 }
 
+// TestTypedefNameReuse: a label may have the name of a typedef (labels are in
+// a name space of their own, C11 6.2.3), and so may an enumeration constant of
+// an inner scope, which hides the typedef from the end of its enumerator on
+// (C11 6.2.1p7). gcc accepts these; in one scope it has "'XT' redeclared as
+// different kind of symbol".
+func TestTypedefNameReuse(t *testing.T) {
+	const td = "typedef int XT; "
+	checkSeverities(t, []sevTest{
+		{ok, td + "void xf(void) { goto XT; XT: ; } void xg(void) { XT: ; goto XT; } void xh(void) { XT : ; }", true},
+		{ok, td + "int xf(int xc) { XT xv = 1; if (xc) XT: return xv; else XU: xv = 2; switch (xc) { case 1: XV: return sizeof(XT); default: XW: ; } return 0; }", true},
+		{ok, td + "void xf(void) { for (;;) XT: break; do XU: ; while (0); while (0) XV: ; XW: __attribute__((unused)); XT xv; XX: (void)xv; }", true},
+		{ok, td + "int xf(int xc) { XT: return _Generic(xc, XT: 1, default: 2) + (xc ? sizeof(XT) : 2) + (xc ? (XT)1 : 2) + (xc && (XT)1) + (xc && sizeof(XT)); }", true},
+		{ok, td + "struct xs { XT : 3; XT xa : 2; const XT : 1; }; void xf(void) { struct { XT : 3; XT xb : 2; } xv; XT: (void)xv; }", true},
+		{ok, td + "int xf(void) { { enum { XT = 3 }; if (XT != 3) return 1; } XT xv = 1; return xv; } XT xw;", true},
+		{ok, td + "int xf(void) { enum xe { XA1, XT } xv = XT; { XT: ; } return xv + XT; } int xg(void) { enum { XA2 = sizeof(XT), XT }; return XT; }", true},
+		{ok, td + "int xf(void) { enum { XT = sizeof(XT), XU = sizeof(XT) }; enum { XV = XT }; return XT + XU + XV; }", true},
+		{ok, td + "int xf(void) { return sizeof(enum { XT = 2 }) + XT; } int xg(void) { return (enum { XA1, XT })1 + XT; } void xh(void) { enum { XT } xv; (void)xv; }", true},
+		{ok, td + "int xf(void) { enum xe { XT }; { typedef char XT; XT xv = 0; return sizeof xv; } }", true},
+		{ok, td + "int xf(void) { struct xs { enum { XT } xe; int xa; }; return XT; } void xg(void) { int XT; { enum { XT }; } }", true},
+		{ok, td + "enum { XA1 = sizeof(XT), XB1 = (XT)2 }; void xf(void) { struct XT { int xa; }; union xu { int XT; } xv; goto XT; XT: (void)xv; }", true},
+		{ifPedantic, td + "void xf(void) { void *xp = &&XT; goto *xp; XT: ; } void xg(void) { goto *&&XT; XT: ; }", true},
+		{ifPedantic, td + "void xf(void) { __label__ XA1, XT; goto XT; XT: ; XA1: ; } void xg(void) { __label__ XT; XT xv = 1; (void)xv; goto XT; XT: ; }", true},
+		{ifPedantic, td + "int xf(void) { return ({ XT: ; 1; }) + ({ enum { XT = 5 }; XT; }); }", true},
+		{always, td + "enum { XT = 3 };", true},
+		{always, td + "enum xe { XA1, XT };", true},
+		{always, td + "struct xs { enum { XT } xe; int xa; };", true},
+		{always, "void xf(void) { typedef int XT; enum { XT }; }", true},
+		{always, "void xf(void) { enum { XT }; typedef int XT; }", true},
+		{always, td + "void xf(void) { enum { XT }; int XT; }", true},
+		{always, td + "void xf(void) { enum { XT = 1, XT }; }", true},
+		{always, td + "void xf(void) { enum { XT }; XT xv; }", true},
+		{always, td + "int xf(void) { struct xs { enum { XT } xe; XT xa; }; return 0; }", true},
+		{always, td + "int xf(void) { for (enum { XT = 2 } xi = XT; ; ) return xi; }", true},
+		{always, td + "void xf(void) { XT: XT: ; }", true},
+		{always, td + "void xf(void) { goto XT; }", true},
+		{always, td + "void xf(void) { case XT: ; }", true},
+		{always, td + "int xf(int xa) { return xa && XT; }", true},
+		{always, td + "void xf(enum { XT } xa, XT xb);", true},
+	})
+	checkGccProgram(t, "testdata/typedef_name_reuse.want", "testdata/typedef_name_reuse.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
