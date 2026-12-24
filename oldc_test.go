@@ -49,6 +49,7 @@ var oldCPrograms = []string{
 	"big_constant",
 	"pragma_extname_macro",
 	"unnamed_param",
+	"decimal_int128",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
