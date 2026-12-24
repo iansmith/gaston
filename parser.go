@@ -1648,8 +1648,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:268
 		{
-			yylex.(*lexer).notEvaluated(yyDollar[1].ival)
-			yyVAL.spec = typeofOperand(yyDollar[3].node, yyDollar[1].flag)
+			yyVAL.spec = yylex.(*lexer).typeofExpression(yyDollar[1].ival, yyDollar[3].node, yyDollar[1].flag)
 		}
 	case 60:
 		yyDollar = yyS[yypt-4 : yypt+1]

@@ -127,3 +127,16 @@ func TestVariablyModifiedMember(t *testing.T) {
 	})
 	checkGccProgram(t, "testdata/vla_member.want", "testdata/vla_member.c")
 }
+
+// TestTypeofExpressionEvaluated: the operand of typeof is evaluated if its
+// type is variably modified. gaston never evaluated it.
+func TestTypeofExpressionEvaluated(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int (*xp)[i]; static int xa = sizeof(__typeof__(xp + i++)); (void)xa;", false},
+		{ifPedantic, "int (*xp)[i]; __typeof__(xp[({ static int k; k++; })]) xa; (void)xa;", false},
+		{always, "int (*xp)[i]; __typeof__(xp[unknown + i++]) xa; (void)xa;", false},
+		{always, "int (*xp)[i]; enum { XE = sizeof(__typeof__(xp[i++])) };", false},
+		{always, "int (*xp)[i]; goto xl; __typeof__(xp[i++]) xa; (void)xa; xl:;", false},
+	})
+	checkGccProgram(t, "testdata/vla_typeof_expr.want", "testdata/vla_typeof_expr.c")
+}

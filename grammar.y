@@ -265,7 +265,7 @@ specifier
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
 	| TYPEOF '(' comma_expr ')'
-		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = typeofOperand($3, $<flag>1) }
+		{ $$ = yylex.(*lexer).typeofExpression($<ival>1, $3, $<flag>1) }
 	| TYPEOF '(' type_name ')'
 		{ $$ = typeofName($3, $<flag>1) }
 	| AUTO_TYPE           { $$ = autoSpecifier }
