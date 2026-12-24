@@ -190,10 +190,6 @@ var attrPlaceDiffers = map[string]string{
 		aligned: y7`,
 	"a variable that is aligned so stands in another place of the frame, or in the same one in only one of the compilers": `
 		aligned: B1 B2 B3 B4 B5 S14 S17 N6 s8 s16 g13`,
-	"an alias for something that the object file does not define, or that a definition follows": `
-		alias: d5 d9`,
-	"gaston writes the symbol of a weak variable that nothing refers to": `
-		weak: d9`,
 }
 
 var attrNullDiffers = map[string]string{
