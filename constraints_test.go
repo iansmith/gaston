@@ -440,3 +440,36 @@ func TestIntegerSuffixes(t *testing.T) {
 		{always, "ll = 0x1lLu;", false},
 	})
 }
+
+// TestCalledObject: what is called is a function, or a pointer to one (C11
+// 6.5.2.2p1).
+func TestCalledObject(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "i = f1(1) + fp(1) + (*fp)(1) + (**fp)(1) + (&f1)(1) + (*f1)(1) + (1 ? f1 : fp)(1) + (0, f1)(1);", false},
+		{ok, "int (**gpp)(int) = &fp; i = (*gpp)(1) + gpp[0](1) + (**gpp)(1);", false},
+		{ok, "struct m { int (*m)(int); int k; F *f; } v = { f1, 1, f1 }, *p = &v; i = v.m(1) + (*v.m)(1) + p->m(1) + v.f(1);", false},
+		{ok, "F *g = f1; i = g(1) + (*g)(1) + ((int (*)(int))l)(1) + (*(F *)l)(1) + ((F *)l)(1);", false},
+		{ok, "int (*ret(void))(int); i = ret()(1) + (*ret())(1);", false},
+		{ok, "int (*arr[2])(int) = { f1, f1 }; i = arr[1](1) + (*arr)(1);", false},
+		{ok, "i = noproto(1, 2) + (*noproto)() + (&noproto)(3);", false},
+		{always, "i = i(1);", false},
+		{always, "i = d();", false},
+		{always, "i = ip();", false},
+		{always, "i = vp();", false},
+		{always, "i = a3();", false},
+		{always, "struct s v; i = v();", false},
+		{always, "int (**gpp)(int) = &fp; i = gpp(1);", false},
+		{always, "int (***gppp)(int) = 0; i = (*gppp)(1);", false},
+		{always, "i = E0();", false},
+		{always, "i = 3(2);", false},
+		{always, "i = \"abc\"();", false},
+		{always, "i = f0()();", false},
+		{always, "i = (f0())();", false},
+		{always, "i = (*ip)();", false},
+		{always, "i = ip[0]();", false},
+		{always, "i = ((int)0)();", false},
+		{always, "struct m { int (*m)(int); int k; } v = { f1, 1 }; i = v.k();", false},
+		{always, "i = sizeof(f0()(2));", false},
+		{always, "int par(int x) { return x(); }", true},
+	})
+}
