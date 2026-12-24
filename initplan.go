@@ -1231,7 +1231,11 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 		if l.IsStr || l.Const != nil {
 			continue
 		}
+		st.foldedCall = false
 		v, isConst := st.evalConst(l.Expr)
+		if isConst && st.foldedCall {
+			st.report(errs, ifPedantic, "initializer element is not a constant expression")
+		}
 		if isConst && l.Bits == nil {
 			v, isConst = v.convert(l.Expr.Type, l.Type)
 		} else if isConst {

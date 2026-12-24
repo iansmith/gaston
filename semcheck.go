@@ -44,6 +44,7 @@ type symTable struct {
 	located     int                     // the number of messages in it that have a position
 	pos         srcPos                  // of what is being checked
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
+	foldedCall  bool                    // evalConst has computed a call of a library function: see strfold.go
 	constexprs  bool                    // there are constexpr objects (constexpr23.go)
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
@@ -86,6 +87,7 @@ type symEntry struct {
 	// automatic one that has an initializer: see constobject.go.
 	init      *initPlan
 	autoInit  *Node
+	planned   bool // see planAhead
 	constexpr bool // its value is a constant: see constexpr23.go
 }
 
