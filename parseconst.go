@@ -5,6 +5,11 @@ package main
 // symbol table of the declarations seen so far (l.sym), scoped like typedef
 // names, and folding is that of semcheck: checkExpr and then evalConst.
 
+import (
+	"fmt"
+	"os"
+)
+
 // tryConstInt returns the value of n if it is an integer constant expression.
 func (l *lexer) tryConstInt(n *Node) (int, bool) {
 	v, err := l.foldInt(n)
@@ -26,7 +31,66 @@ func (l *lexer) constIntExpr(n *Node) int {
 // one that the compiler knows.
 const notConstant = "it depends on a value known only at run time"
 
+// foldInt returns the value of n if it is an integer constant expression,
+// else why it is not one.
+//
+// The warnings of the check are those of the program if the expression is
+// constant: nothing checks it again. If it is not, it is an error or the
+// bound of a variable length array, which semcheck sees.
 func (l *lexer) foldInt(n *Node) (int, string) {
+	st := l.sym
+	said, werror, pos := len(st.warnings), st.werror, st.pos
+	st.pos = l.tokPos
+	if l.operands.inside() {
+		st.unevaluated++
+	}
+	v, err := l.foldChecked(n)
+	if l.operands.inside() {
+		st.unevaluated--
+	}
+	if err == "" {
+		for _, w := range st.warnings[said:] {
+			fmt.Fprintln(os.Stderr, w)
+		}
+		if st.werror && !werror {
+			l.errors++
+		}
+	}
+	st.warnings, st.werror, st.pos = st.warnings[:said], werror, pos
+	return v, err
+}
+
+// unevaluated follows the parentheses of the operands of sizeof, _Alignof and
+// typeof as the lexer reads them: what the parser folds in there, the bounds
+// of a type name for one, is computed without GCC's warnings for what a
+// program evaluates (evalwarn.go).
+type unevaluated struct {
+	depth   int   // open parentheses
+	open    []int // those of them that are of such an operand
+	keyword bool  // the last token was sizeof, _Alignof or typeof
+	closed  bool  // the last token closed such an operand: the parser may not have reduced it yet
+}
+
+func (u *unevaluated) token(tok int) {
+	u.closed = false
+	switch tok {
+	case '(':
+		u.depth++
+		if u.keyword {
+			u.open = append(u.open, u.depth)
+		}
+	case ')':
+		if n := len(u.open); n > 0 && u.open[n-1] == u.depth {
+			u.open, u.closed = u.open[:n-1], true
+		}
+		u.depth--
+	}
+	u.keyword = tok == SIZEOF || tok == ALIGNOF || tok == TYPEOF
+}
+
+func (u *unevaluated) inside() bool { return len(u.open) > 0 || u.closed }
+
+func (l *lexer) foldChecked(n *Node) (int, string) {
 	c := n.clone() // checking rewrites the tree
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
@@ -169,7 +233,8 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 		ct = compositeType(ct, was.ct) // of the same object: with what the earlier declaration knows
 	}
 	e := &symEntry{name: c.Name, typ: ct.Kind, ct: ct, isGlobal: l.inner() == l.scope.scopes[0],
-		isConst: c.IsConst, constVal: c.Val, decl: n}
+		isConst: c.IsConst, constVal: c.Val, decl: n,
+		array: n.Kind == KindParam && (n.ArrayParam || typeOf(&c).Kind == TypeIntArray)}
 	if was != nil && l.atFileScope() {
 		e.align = was.declaredAlign() // of an earlier declaration of the object
 		e.isStatic = was.isStatic     // and its linkage (externInit)

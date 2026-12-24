@@ -75,6 +75,7 @@ func (l *lexer) Lex(lval *yySymType) int {
 	if transparent(tok) {
 		return tok
 	}
+	l.operands.token(tok)
 	return l.track(prev, tok, lval)
 }
 
