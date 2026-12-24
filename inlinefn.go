@@ -57,6 +57,7 @@ type inlineStatic struct {
 // inlineDeclares is called with every declaration that is not of a parameter
 // or a member, before it is noted.
 func (l *lexer) inlineDeclares(ds *DeclSpec, d *Declarator, ct *CType) {
+	l.renameDeclared(ds, d, ct)
 	if ds.IsTypedef || ct == nil {
 		return
 	}
