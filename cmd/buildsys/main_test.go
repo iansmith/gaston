@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestResults(t *testing.T) {
@@ -54,5 +56,16 @@ func TestSelectPackages(t *testing.T) {
 	got, err := selectPackages("libpng")
 	if err != nil || len(got) != 2 || got[0].name != "zlib" || got[1].name != "libpng" {
 		t.Errorf("selectPackages(libpng) = %v, %v", got, err)
+	}
+}
+
+func TestPackageTimeLimit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	log := filepath.Join(t.TempDir(), "log")
+	for _, c := range []struct{ argv, class string }{{"sleep 10", timedOut}, {"true", timedOut}} {
+		if class, _ := execute(ctx, t.TempDir(), log, nil, []string{"sh", "-c", c.argv}, ""); class != c.class {
+			t.Errorf("%s: %s, want %s", c.argv, class, c.class)
+		}
 	}
 }

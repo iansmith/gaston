@@ -84,7 +84,7 @@ since PR #100, and it passes.
 with `buildsys.txt`: one line for each step, and one for each test where
 automake names them. It exits 1 on anything worse.
 
-    go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR
+    go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
     go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
 
 The builds are in `build/buildsys/<package>`, their output in

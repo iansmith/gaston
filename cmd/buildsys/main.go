@@ -8,7 +8,7 @@
 // third-party/programs/fetch.sh:
 //
 //	go run ./cmd/buildsys              # exit 1 if anything is worse than the baseline
-//	go run ./cmd/buildsys -run zstd
+//	go run ./cmd/buildsys -run zstd     # -timeout 30m: the limit of one package
 //	go run ./cmd/buildsys -sysroot build/musl-sysroot
 //	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
 //
@@ -117,7 +117,7 @@ func main() {
 		runExpr = flag.String("run", "", "only packages whose name matches this regexp, and those they need")
 		sysroot = flag.String("sysroot", "", "an installed sysroot of gaston -musl (default: make one with cmd/muslbuild)")
 		out     = flag.String("o", "", "results file (default build/buildsys/results.txt)")
-		timeout = flag.Duration("timeout", 10*time.Minute, "time limit for one step")
+		timeout = flag.Duration("timeout", 20*time.Minute, "time limit for one package, all its steps")
 	)
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "usage: go run ./cmd/buildsys [flags]\n\n"+
@@ -221,6 +221,8 @@ func (cfg *config) build(src string, p pkg) []result {
 		"{zlib}", filepath.Join(cfg.dir, "zlib")).Replace
 	var results []result
 	broken := false
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.timeout)
+	defer cancel()
 	for _, s := range p.steps {
 		if broken {
 			results = append(results, result{p.name, s.name, notRun})
@@ -234,7 +236,7 @@ func (cfg *config) build(src string, p pkg) []result {
 		for _, a := range s.argv {
 			argv = append(argv, expand(a))
 		}
-		class, output := cfg.execute(work, log, env, argv, s.stdin)
+		class, output := execute(ctx, work, log, env, argv, s.stdin)
 		if class == pass && !strings.Contains(output, s.wants) {
 			class = failed
 		}
@@ -254,12 +256,10 @@ func (cfg *config) build(src string, p pkg) []result {
 
 // execute runs a step in dir, in a process group of its own, and writes what it
 // prints to log.
-func (cfg *config) execute(dir, log string, env, argv []string, stdin string) (string, string) {
+func execute(ctx context.Context, dir, log string, env, argv []string, stdin string) (string, string) {
 	f, err := os.Create(log)
 	check(err)
 	defer f.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.timeout)
-	defer cancel()
 	name := argv[0]
 	if strings.Contains(name, "/") {
 		name = filepath.Join(dir, name)
