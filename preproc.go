@@ -623,7 +623,7 @@ char  *strpbrk(const char *s, const char *accept);
 /* gaston built-in <stdlib.h> */
 #ifndef _STDLIB_H
 #define _STDLIB_H
-typedef unsigned long size_t;
+` + gastonFeatures + `typedef unsigned long size_t;
 void *malloc(size_t size);
 void *calloc(size_t nmemb, size_t size);
 void *realloc(void *ptr, size_t size);
@@ -676,6 +676,48 @@ int    mbtowc(wchar_t *pwc, const char *s, size_t n);
 int    wctomb(char *s, wchar_t wc);
 size_t mbstowcs(wchar_t *dst, const char *src, size_t n);
 size_t wcstombs(char *dst, const wchar_t *src, size_t n);
+#ifdef _GASTON_POSIX
+int setenv(const char *name, const char *value, int overwrite);
+int unsetenv(const char *name);
+int mkstemp(char *tmpl);
+int getsubopt(char **optionp, char *const *tokens, char **valuep);
+int rand_r(unsigned int *seed);
+#endif
+#ifdef _GASTON_XOPEN
+long random(void);
+void srandom(unsigned int seed);
+int putenv(char *string);
+char *l64a(long value);
+long a64l(const char *s);
+double drand48(void);
+double erand48(unsigned short xsubi[3]);
+long lrand48(void);
+long nrand48(unsigned short xsubi[3]);
+long mrand48(void);
+long jrand48(unsigned short xsubi[3]);
+void srand48(long seed);
+unsigned short *seed48(unsigned short seed16v[3]);
+void lcong48(unsigned short param[7]);
+#endif
+#ifdef _GASTON_BSD
+char *mktemp(char *tmpl);
+int mkstemps(char *tmpl, int suffixlen);
+int mkostemps(char *tmpl, int suffixlen, int flags);
+void *valloc(size_t size);
+void *memalign(size_t alignment, size_t size);
+void *reallocarray(void *ptr, size_t nmemb, size_t size);
+void qsort_r(void *base, size_t nmemb, size_t size,
+             int (*cmp)(const void *, const void *, void *), void *arg);
+#endif
+#ifdef _GNU_SOURCE
+struct __locale_t;
+char *ecvt(double value, int ndigit, int *decpt, int *sign);
+char *fcvt(double value, int ndigit, int *decpt, int *sign);
+char *gcvt(double value, int ndigit, char *buf);
+float strtof_l(const char *s, char **end, struct __locale_t *loc);
+double strtod_l(const char *s, char **end, struct __locale_t *loc);
+long double strtold_l(const char *s, char **end, struct __locale_t *loc);
+#endif
 #endif
 `,
 	"alloca.h": `
