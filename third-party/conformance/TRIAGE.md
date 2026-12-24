@@ -9,10 +9,10 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 217 | 1575 | 102 | 1894 | 779 |
+| PASS | 217 | 1582 | 102 | 1901 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 65 | 0 | 65 | 91 |
-| COMPILE-FAIL | 3 | 41 | 21 | 65 | 444 |
+| COMPILE-FAIL | 3 | 34 | 21 | 58 | 444 |
 | LINK-FAIL | 0 | 3 | 1 | 4 | 381 |
 | CRASH | 0 | 4 | 0 | 4 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
@@ -27,11 +27,11 @@ state before that. `gcc-torture/970217-1` (the bound `i++` of an array parameter
 evaluated) passes since PR #101. Newly visible: `loop-2f` and `loop-2g` need
 `mmap`, which the default runtime lacks (they pass against musl).
 
-`_Complex` is implemented (PR #97) and its 24 tests left the skip list: 11 pass;
-7 use `_Complex` integer types, a GNU extension that is still an error
+`_Complex` is implemented (PR #97) and its 24 tests left the skip list. 23 pass:
+the 7 that use `_Complex` integer types, a GNU extension, since PR #102
 (`20041124-1`, `20041201-1`, `20050121-1`, `complex-6`, `pr104604`, `pr38151`,
-`pr56837`); 5 stop on implicit `int` (`960512-1`, `complex-1`, `-2`, `-4`, `-5`);
-`20020411-1` needs `__builtin_conjf`. They count as COMPILE-FAIL now.
+`pr56837`), and the 5 that stopped on implicit `int` since PR #100.
+`20020411-1` needs `__builtin_conjf` and is a COMPILE-FAIL.
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
 a wrong result from `main` was not visible.

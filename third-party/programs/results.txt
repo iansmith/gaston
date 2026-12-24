@@ -15,7 +15,7 @@ quickjs COMPILE-FAIL
 quickjs-emscripten-stub PASS
 sqlite PASS
 sqlite-no-barrier PASS
-tcc LINK-FAIL
+tcc PASS
 tcc-no-clear-cache PASS
 xxhash COMPILE-FAIL
 xxhash-no-xxh3 PASS
