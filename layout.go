@@ -308,17 +308,12 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				fail(child.Name, fmt.Errorf("bit-field is wider than its type"))
 				continue
 			}
-			if child.Align > 0 {
-				// The aligned attribute: gcc starts the bit-field at such a
-				// boundary, in a packed struct too, and places it from there
-				// as it would any other.
-				pos, bit = alignUp(bytes(), child.Align), 0
-				sd.Align = max(sd.Align, child.Align)
-			}
 			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: child.BitWidth, CT: typeOf(child)}
 			if child.Align > 0 {
 				// Its own aligned attribute: it begins on such a boundary,
-				// in a packed struct too.
+				// in a packed struct too, and is placed from there as any
+				// other bit-field is. #pragma pack limits it as it limits
+				// every alignment.
 				own := limitAlign(child.Align, n.Pack)
 				pos, bit = alignUp(bytes(), own), 0
 				sd.Align = max(sd.Align, own)
