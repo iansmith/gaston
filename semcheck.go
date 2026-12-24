@@ -214,8 +214,18 @@ func (st *symTable) declareGlobal(name string, typ TypeKind, structTag ...string
 	return nil
 }
 
+// completeEnum gives the declaration n its type again if that is an enum which
+// was referred to before it was defined (GNU C) and was void, incomplete, when
+// n was parsed: no object has type void.
+func completeEnum(n *Node) {
+	if n.Type == TypeVoid && n.CT != nil && n.CT.Kind != TypeVoid && n.CT.Enum != "" {
+		setDeclType(n, n.CT)
+	}
+}
+
 func (st *symTable) declareGlobalFull(n *Node) error {
 	hasInit := len(n.Children) > 0
+	completeEnum(n)
 	ct := typeOf(n)
 	defined := hasInit && !n.IsExtern
 	if st.funcs[n.Name] != nil && st.funcs[n.Name].typ != nil || st.implicitlyDeclared(n.Name) {

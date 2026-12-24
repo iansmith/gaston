@@ -144,6 +144,12 @@ func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
 		ct = &CType{Enum: name}
 	}
 	ct.Kind = enumKind(constants, false)
+	if ct.variants != nil { // the forward reference is complete, and so are its qualified versions
+		for _, v := range *ct.variants {
+			v.Kind, v.variants = ct.Kind, nil
+		}
+		ct.variants = nil
+	}
 	// The constants are int if all of them fit, else they have the enum's type.
 	kind := ct.Kind
 	if ct.Kind == TypeUnsignedInt && enumKind(append([]*Node{{Val: -1}}, constants...), false) == TypeInt {
@@ -168,7 +174,7 @@ func (l *lexer) enumRef(tag string) *structSpec {
 	ct := l.enums[tag]
 	l.enumTag(ct)
 	if ct == nil {
-		ct = &CType{Kind: TypeVoid, Enum: tag}
+		ct = &CType{Kind: TypeVoid, Enum: tag, variants: new([]*CType)}
 		restoreLater(l, l.enums, tag)
 		l.enums[tag] = ct
 	}

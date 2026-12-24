@@ -1038,3 +1038,10 @@ func TestVoidParameter(t *testing.T) {
 		{always, "void xf(void, ...);", true},
 	})
 }
+
+// TestForwardEnumRun: an enum defined after it was referred to (GNU C)
+// completes what was declared with it; testdata/enum_forward.c prints what
+// gcc's program prints.
+func TestForwardEnumRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_forward.want", "testdata/enum_forward.c")
+}

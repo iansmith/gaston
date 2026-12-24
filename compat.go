@@ -47,6 +47,9 @@ func qualified(ct *CType, q qualifiers) *CType {
 		c.Const, c.Volatile, c.Restrict = q&qualConst != 0, q&qualVolatile != 0, q&qualRestrict != 0
 		c.Atomic = q&qualAtomic != 0
 	}
+	if c.variants != nil {
+		*c.variants = append(*c.variants, &c)
+	}
 	return &c
 }
 
