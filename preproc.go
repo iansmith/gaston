@@ -68,9 +68,10 @@ func (t ppTok) is(punct string) bool { return t.kind == ppPunct && t.text == pun
 // bodyTok is a token of a macro's replacement list.
 type bodyTok struct {
 	ppTok
-	param     int  // index of the parameter it names, or -1
-	stringify bool // the parameter is the operand of #
-	paste     bool // ## stands between this token and the next
+	param     int       // index of the parameter it names, or -1
+	stringify bool      // the parameter is the operand of #
+	paste     bool      // ## stands between this token and the next
+	opt       []bodyTok // not nil: this is "__VA_OPT__(...)" with these tokens in it, see vaopt.go
 }
 
 // ppContext is a list of tokens that is read before the rest of the source.
@@ -2215,7 +2216,9 @@ func (p *preprocessor) dumpMacros() string {
 			if i > 0 && !def.body[i-1].paste {
 				out.WriteString(tok.ws)
 			}
-			if tok.stringify {
+			if tok.opt != nil {
+				out.WriteString(def.vaOptText(tok))
+			} else if tok.stringify {
 				out.WriteString("#" + def.params[tok.param])
 			} else {
 				out.WriteString(tok.text)
@@ -2853,9 +2856,14 @@ func (p *preprocessor) checkArgs(def *macroDef, name ppTok, args [][]ppTok) ([][
 // substitute returns the replacement list of def with the arguments put in and
 // the # and ## operators executed.
 func (p *preprocessor) substitute(def *macroDef, name ppTok, args [][]ppTok) []ppTok {
+	return p.substituteWith(def, name, args, make([][]ppTok, len(args)))
+}
+
+// substituteWith is substitute with the expanded arguments that are known:
+// expanded has an element for each argument, filled when first needed.
+func (p *preprocessor) substituteWith(def *macroDef, name ppTok, args, expanded [][]ppTok) []ppTok {
 	var out []ppTok
-	expanded := make([][]ppTok, len(args)) // filled when first needed
-	pasting := false                       // the next token is the right operand of ##
+	pasting := false // the next token is the right operand of ##
 	call := name.pos.call
 	if call == nil {
 		call = &macroCall{name.text, name.pos}
@@ -2869,6 +2877,8 @@ func (p *preprocessor) substitute(def *macroDef, name ppTok, args [][]ppTok) []p
 	for _, b := range def.body {
 		var seg []ppTok
 		switch {
+		case b.opt != nil:
+			seg = p.vaOptTokens(def, name, args, expanded, b, bodyPos(b))
 		case b.param < 0:
 			t := b.ppTok
 			t.line, t.outLine, t.pos = name.line, name.outLine, bodyPos(b)
@@ -3255,9 +3265,12 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 			def.body[len(def.body)-1].paste = true
 			continue
 		}
-		if def.variadic && t.text == "__VA_OPT__" {
-			p.errorAt(line, "#define %s: __VA_OPT__ is not supported", name)
-			return
+		if n, ok := p.vaOpt(def, name, toks[i:], line); n > 0 {
+			if !ok {
+				return
+			}
+			i += n - 1
+			continue
 		}
 		b := bodyTok{ppTok: t, param: -1}
 		if def.params != nil && isHash(t) {
