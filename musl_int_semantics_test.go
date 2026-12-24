@@ -20,6 +20,7 @@ var intSemanticsTests = []string{
 	"asm_labels",
 	"asm_ties",
 	"attr_aligned_expr",
+	"attr_ignored",
 	"auto_type",
 	"builtin_assume_aligned",
 	"builtin_bits_const",
