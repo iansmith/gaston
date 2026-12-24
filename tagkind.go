@@ -9,6 +9,7 @@ import "fmt"
 type tag struct {
 	keyword int  // STRUCT, UNION or ENUM
 	defined bool // an enum whose constants were listed
+	fresh   bool // an enum that its definition declared: no earlier reference here
 }
 
 // noteTag checks the use of the tag name after keyword against the declaration
@@ -33,7 +34,7 @@ func (l *lexer) noteTag(name string, keyword int) {
 		if block.tagKinds == nil {
 			block.tagKinds = make(map[string]*tag)
 		}
-		block.tagKinds[name] = &tag{keyword, defines}
+		block.tagKinds[name] = &tag{keyword, defines, defines}
 	case info.keyword != keyword:
 		l.Error(fmt.Sprintf("'%s' defined as wrong kind of tag", name))
 	case defines && info.defined && keyword == ENUM:
