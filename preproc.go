@@ -2956,6 +2956,7 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 		return
 	}
 	f := p.files[len(p.files)-1]
+	p.compilerPragma(toks)
 	switch name := toks[0].text; name {
 	case "once":
 		if info, err := os.Stat(f.path); err == nil {

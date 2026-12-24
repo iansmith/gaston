@@ -1378,6 +1378,7 @@ yydefault:
 		yyDollar = yyS[yypt-5 : yypt+1]
 //line grammar.y:199
 		{
+			yylex.(*lexer).gnuC(yyDollar[1].pos, assertString)
 			yylex.(*lexer).staticAssert(yyDollar[3].ival, "")
 		}
 	case 31:
@@ -2798,6 +2799,7 @@ yydefault:
 		yyDollar = yyS[yypt-2 : yypt+1]
 //line grammar.y:752
 		{
+			yylex.(*lexer).alignofOperand(yyDollar[1].pos, yyDollar[1].flag)
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindAlignof, Children: []*Node{yyDollar[2].node}}
 		}
 	case 259:

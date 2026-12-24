@@ -16,6 +16,10 @@ static int cleared[2] = { };
 static __int128 big = 1;
 ;
 __extension__ static __int128 quiet[0];
+struct flex { int n; int d[]; };
+struct holds { int k; struct flex f; };
+static struct flex pair[2];
+_Static_assert(sizeof(int) == 4);
 
 static const char *name(void) { return __FUNCTION__; }
 static const char *pretty(void) { return __PRETTY_FUNCTION__; }
@@ -70,5 +74,6 @@ int main(void)
 	printf("%d\n", ({ int t = r; t * 2; }));
 	printf("%d\n", __extension__ ({ int t = r; t + 1; }));
 	printf("%d %d %d\n", "\e"[0], '\E', "\("[0]);
+	printf("%d %d %d\n", (int)sizeof(struct holds), (int)sizeof pair, (int)_Alignof(r));
 	return 0;
 }

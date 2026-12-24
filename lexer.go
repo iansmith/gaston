@@ -517,6 +517,7 @@ scan:
 		if missingKeywords[word] {
 			l.Error("'" + word + "' is a keyword of C23 that gaston does not support")
 		}
+		l.gnuWord(word, lval)
 		if word == "__extension__" {
 			l.scope.extension++ // until the parser has what it applies to, see extended
 			return EXTENSION
@@ -544,7 +545,6 @@ scan:
 		if word == "_Atomic" && l.atomicSpecifierAhead() {
 			return ATOMIC_SPEC
 		}
-		l.gnuWord(word)
 		if tok, ok := keywords[word]; ok {
 			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])

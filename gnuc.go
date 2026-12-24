@@ -41,13 +41,20 @@ const (
 	wideEnumerator                      // enum { A = 0x100000000 }
 	gnuEscape                           // "\e"
 	mdEscape                            // "\(": written in GCC's machine descriptions
+	alignofExpr                         // _Alignof(x), which ISO C has for a type only
+	assertString                        // _Static_assert(1);
+	flexibleUse                         // a struct with a flexible array member as a member or an element
+	c11Word                             // _Generic and the other keywords of C11, before C11
+	c11Qualifier                        // _Atomic, before C11
 	nGnuSyntax
 )
 
 // gnuForm is what a pedantic GCC says of a form.
 type gnuForm struct {
-	says  string // with %s for the word, the name or the character
-	until string // ISO C has the form from this __STDC_VERSION__ on; none if empty
+	says string // with %s for the word, the name or the character
+	// ISO C lacks the form in the versions (__STDC_VERSION__) from "from" on
+	// and before "until"; an empty one is no limit.
+	from, until string
 	// cpp is set for what GCC's preprocessor reports. Such a message has no
 	// -W name: it is given when -Wpedantic is in force, and of the options
 	// that make errors only -Werror and -pedantic-errors act on it.
@@ -84,6 +91,11 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	wideEnumerator:     {says: "ISO C restricts enumerator values to range of 'int' before C2X", until: c2x},
 	gnuEscape:          {says: "non-ISO-standard escape sequence, '\\%c'", cpp: true},
 	mdEscape:           {says: "unknown escape sequence: '\\%c'", cpp: true},
+	alignofExpr:        {says: "ISO C does not allow '_Alignof (expression)'"},
+	assertString:       {says: "ISO C11 does not support omitting the string in '_Static_assert'", from: c11, until: c2x},
+	flexibleUse:        {says: "invalid use of structure with flexible array member"},
+	c11Word:            {says: "ISO C%s does not support '%s'", until: c11},
+	c11Qualifier:       {says: "ISO C%s does not support the '%s' qualifier", until: c11},
 }
 
 // gnuWords are the words that are a form by themselves.
@@ -92,6 +104,32 @@ var gnuWords = map[string]gnuSyntax{
 	"__FUNCTION__":        functionName,
 	"__PRETTY_FUNCTION__": functionName,
 	"__func__":            functionNameC90,
+	"_Generic":            c11Word,
+	"_Static_assert":      c11Word,
+	"_Alignas":            c11Word,
+	"_Alignof":            c11Word,
+	"_Thread_local":       c11Word,
+	"_Atomic":             c11Qualifier,
+}
+
+// isoAlignof is the spelling of the alignment operator that is ISO C's:
+// __alignof__ takes an expression in GNU C without a word from GCC.
+const isoAlignof = "_Alignof"
+
+// pragmaUnits are the files in which the preprocessor met a pragma that GCC
+// leaves to its compiler. Such a pragma is a token there: a file that has one
+// and nothing else is not empty.
+var pragmaUnits = map[string]bool{}
+
+// compilerPragmas are those pragmas, and those of them that begin with GCC.
+var compilerPragmas = map[string]bool{
+	"pack": true, "weak": true, "redefine_extname": true, "scalar_storage_order": true, "message": true,
+}
+
+var compilerGCCPragmas = map[string]bool{
+	"visibility": true, "diagnostic": true, "optimize": true, "target": true,
+	"push_options": true, "pop_options": true, "reset_options": true,
+	"ivdep": true, "unroll": true,
 }
 
 // gnuEscapes are the characters that GNU C has an escape sequence for.
@@ -134,7 +172,9 @@ func (l *lexer) gnuC(pos srcPos, form gnuSyntax, args ...any) {
 	switch {
 	case systemHeaders[pos.file], l.scope.extension > 0:
 		return
-	case f.until != "" && cStd.version >= f.until:
+	case strings.HasPrefix(pos.file, "<"):
+		return // the compiler's own text
+	case f.until != "" && cStd.version >= f.until, cStd.version < f.from:
 		return
 	case f.cpp && !warnOpts.enabled("pedantic"):
 		return
@@ -145,10 +185,77 @@ func (l *lexer) gnuC(pos srcPos, form gnuSyntax, args ...any) {
 	l.srcPos = here
 }
 
-// gnuWord is called with every word of the source that is no macro.
-func (l *lexer) gnuWord(word string) {
-	if form, ok := gnuWords[word]; ok {
+// gnuWord is called with every word of the source that is no macro, before
+// the lexer knows what the word is. It notes in lval whether an alignment
+// operator is ISO C's, for alignofExpr.
+func (l *lexer) gnuWord(word string, lval *yySymType) {
+	lval.flag = word == isoAlignof
+	switch form, ok := gnuWords[word]; {
+	case !ok:
+	case form == c11Word || form == c11Qualifier:
+		l.gnuC(srcPos{}, form, cStd.year(), word)
+	default:
 		l.gnuC(srcPos{}, form, word)
+	}
+}
+
+// noreturnFunction is called with every declaration that is not of a
+// parameter or a member. GCC has its word on _Noreturn for the function that
+// is declared so and not for the keyword: a system header's macro for it does
+// not hide it.
+func (l *lexer) noreturnFunction(ds *DeclSpec, d *Declarator, ct *CType) {
+	if ds.noreturn && !ds.IsTypedef && ct != nil && ct.IsFuncType {
+		l.gnuC(d.pos, c11Word, cStd.year(), "_Noreturn")
+	}
+}
+
+// year returns the name that GCC's messages have for the standard, of those
+// before C11: 90 or 99.
+func (s cStandard) year() string {
+	if s.version < c99 {
+		return "90"
+	}
+	return "99"
+}
+
+// alignofOperand is called with the alignment operator at pos whose operand is
+// an expression; iso is what gnuWord noted of its spelling.
+func (l *lexer) alignofOperand(pos srcPos, iso bool) {
+	if iso {
+		l.gnuC(pos, alignofExpr)
+	}
+}
+
+// compilerPragma is called with the tokens of a pragma that is executed.
+func (p *preprocessor) compilerPragma(toks []ppTok) {
+	if compilerPragmas[toks[0].text] || toks[0].text == "GCC" && len(toks) > 1 && compilerGCCPragmas[toks[1].text] {
+		pragmaUnits[p.files[0].name] = true
+	}
+}
+
+// flexible reports whether the struct or union with this tag is a struct that
+// ends in a flexible array member or a union that has such a struct as a member
+// (GCC's flexible_array_type_p).
+func (l *lexer) flexible(tag string) bool {
+	sd := l.sym.structDefs[tag]
+	switch {
+	case sd == nil || len(sd.Fields) == 0:
+		return false
+	case !sd.IsUnion:
+		return sd.Fields[len(sd.Fields)-1].IsFlexArray
+	}
+	for _, f := range sd.Fields {
+		if f.Type == TypeStruct && l.flexible(f.StructTag) {
+			return true
+		}
+	}
+	return false
+}
+
+// arrayElement is called with the element type of an array that is declared.
+func (l *lexer) arrayElement(ct *CType) {
+	if ct != nil && ct.Kind == TypeStruct && l.flexible(ct.Tag) {
+		l.gnuC(srcPos{}, flexibleUse)
 	}
 }
 
@@ -198,7 +305,7 @@ func (l *lexer) afterLabel(items []*Node, form gnuSyntax) {
 // endOfUnit is called at the end of the file. A file is empty to GCC if it has
 // no token at all: ";" alone is a fileSemicolon.
 func (l *lexer) endOfUnit() {
-	if l.prevTok2 == 0 {
+	if l.prevTok2 == 0 && !pragmaUnits[l.file] {
 		l.gnuC(srcPos{}, emptyUnit)
 	}
 }
@@ -217,8 +324,14 @@ func (l *lexer) arrayBound(name string, n int) {
 
 // namedMembers is called with the members of a struct or union that is defined.
 // One of them has to have a name. Those of an anonymous struct or union count
-// since C11, which has them, whatever they are.
+// since C11, which has them, whatever they are. A struct that ends in a
+// flexible array member is no member of a struct in ISO C.
 func (l *lexer) namedMembers(isUnion bool, members []*Node) {
+	for _, m := range members {
+		if !isUnion && m.Type == TypeStruct && l.flexible(m.StructTag) {
+			l.gnuC(m.Pos, flexibleUse)
+		}
+	}
 	for _, m := range members {
 		if m.Name != "" || m.Type == TypeStruct && cStd.version >= c11 {
 			return

@@ -453,6 +453,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			l.namesOnly(dv)
 			ct = funcTypeCType(ct, dv.params)
 		case TypeIntArray:
+			l.arrayElement(ct)
 			if ct.IsFuncType {
 				l.Error(fmt.Sprintf("%s declared as array of functions", name))
 			} else if why := l.incomplete(ct); why != "" {
@@ -595,6 +596,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	attrs.add(d.attrs)
 
 	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil)
+	l.noreturnFunction(ds, d, ct)
 	if ds.IsTypedef {
 		l.declareName(d.Name, nameTypedef, false)
 		if d.label != nil {
@@ -728,6 +730,7 @@ type funcHead struct {
 func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	ct, _ := l.declared(ds, d, inVariable)
 	l.checkDefinitionStorage(ds)
+	l.noreturnFunction(ds, d, ct)
 	if !ct.IsFuncType || len(d.derivs) == 0 || ds.IsTypedef {
 		l.Error(fmt.Sprintf("'%s' is not declared as a function but has a body", d.Name))
 		ct = funcTypeCType(leafCType(TypeInt), nil)
