@@ -53,7 +53,7 @@ type blockFunc struct {
 // in C90 unless an option asks, a warning later, an error with
 // -pedantic-errors.
 func (st *symTable) removedInC99(errs *[]string, format string, args ...any) {
-	switch msg := fmt.Sprintf(format, args...); removedInC99(msg) {
+	switch msg := fmt.Sprintf(format, args...); removedInC99At(st.pos, msg) {
 	case 'E':
 		*errs = append(*errs, msg)
 	case 'w':

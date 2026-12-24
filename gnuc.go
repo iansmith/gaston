@@ -330,15 +330,16 @@ func (l *lexer) endOfUnit(decls []*Node) (added []*Node) {
 	return added
 }
 
-// arrayBound is called with the constant bound n of the array that is declared
-// as name, or of an array type if name is empty.
-func (l *lexer) arrayBound(name string, n int) {
+// arrayBound is called with the constant bound n of the array that d declares,
+// or of an array type if d has no name. The array is where its name is: one
+// that a system header's macro declares is that header's.
+func (l *lexer) arrayBound(d *Declarator, n int) {
 	switch {
 	case n != 0:
-	case name == "":
+	case d.Name == "":
 		l.gnuC(srcPos{}, zeroSizeType)
 	default:
-		l.gnuC(srcPos{}, zeroSizeArray, name)
+		l.gnuC(d.pos, zeroSizeArray, d.Name)
 	}
 }
 

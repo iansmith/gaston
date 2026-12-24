@@ -114,7 +114,7 @@ func (l *lexer) scanEscape() (strChar, bool) {
 		return l.scanUCN()
 	default:
 		// As in GCC, the character stands for itself.
-		l.pedantic(fmt.Sprintf("unknown escape sequence: '\\%c'", ch))
+		l.pedanticWhereUsed(fmt.Sprintf("unknown escape sequence: '\\%c'", ch))
 		val = int(ch)
 	}
 	return strChar{val: val, escaped: true}, true
@@ -138,7 +138,7 @@ func (l *lexer) scanUCN() (strChar, bool) {
 		l.Error(name + " is not a valid universal character")
 		return strChar{}, false
 	case v > utf8.MaxRune:
-		l.pedantic(name + " is outside the UCS codespace")
+		l.pedanticWhereUsed(name + " is outside the UCS codespace")
 	}
 	return strChar{val: int(v), ucn: true}, true
 }
