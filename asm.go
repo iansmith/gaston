@@ -189,7 +189,9 @@ func (l *lexer) applyAsmLabel(n *Node, label *asmLabel) {
 	case label.name == "":
 		l.Error(fmt.Sprintf("asm label of '%s' is empty", n.Name))
 	case n.Kind == KindVarDecl && !n.IsExtern && !l.atFileScope():
-		l.Error(fmt.Sprintf("asm label on '%s', which is not a global symbol, is not supported", n.Name))
+		// A static local: its symbol has a name of its own, which the code
+		// generator gives it (genBlockItem).
+		n.AsmLabel = label.name
 	case l.asmLabels[n.Name] != "" && l.asmLabels[n.Name] != label.name:
 		l.Error(fmt.Sprintf("'%s' has two different asm labels", n.Name))
 	default:
@@ -248,6 +250,11 @@ func (p *IRProgram) renameSymbols(labels map[string]string) *symbolError {
 	p.Globals = mergeGlobals(p.Globals)
 
 	defined := make(map[string]bool)
+	for i := range p.Globals {
+		if gbl := &p.Globals[i]; !gbl.IsExtern {
+			defined[gbl.Name] = true // a function of that name is a second definition of the symbol
+		}
+	}
 	for _, fn := range p.Funcs {
 		rename(&fn.Name)
 		if defined[fn.Name] {
