@@ -1505,7 +1505,15 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		}
 	}
 	t := typeOf(expr)
-	if n.Type != TypeTypeof && n.Type != TypeIntArray && isFunc {
+	elem := typeOf(n)
+	for elem.Kind == TypeIntArray && elem.Pointee != nil {
+		elem = elem.Pointee
+	}
+	switch {
+	case !isFunc || n.Type == TypeTypeof:
+	case elem.Kind == TypeTypeof:
+		st.errorAt(n, errs, "%s declared as array of functions", arrayOfWhat(n))
+	default:
 		t = expr.Pointee // "typeof(f) *p" points to the function type itself
 	}
 	setDeclType(n, substTypeof(typeOf(n), t))
@@ -1584,6 +1592,15 @@ func substTypeof(ct, t *CType) *CType {
 	c := *ct
 	c.Pointee = substTypeof(ct.Pointee, t)
 	return &c
+}
+
+// arrayOfWhat names what n declares, for the message of an array that it
+// cannot be.
+func arrayOfWhat(n *Node) string {
+	if n.Kind == KindVarDecl || n.Kind == KindParam {
+		return sourceName(n.Name)
+	}
+	return "type name"
 }
 
 // isFuncName reports whether n names a function (not a variable).
