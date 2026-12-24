@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -291,7 +292,7 @@ type declAttr struct {
 	name string // the spelling without underscores
 	str  string // alias, visibility; section also for constructor and destructor
 	num  int    // aligned
-	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only
+	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only; visibility: no string
 	decl int    // index of the declarator it follows, or allDeclarators
 	spec bool   // it is on a struct, union or enum specifier, not among the specifiers of the declaration
 	std  bool   // written in brackets, [[gnu::name]]: stdattr.go
@@ -615,11 +616,14 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 			ok = a.num >= 0 && a.num <= maxAlign && a.num&(a.num-1) == 0
 		}
 	case attrAlias, attrSection:
-		a.str = attrString(arg)
+		a.str, _ = attrString(arg)
+		a.str, _, _ = strings.Cut(a.str, "\x00")
 		ok = a.str != ""
 	case attrVisibility:
-		a.str = attrString(arg)
-		_, ok = visibilities[a.str]
+		// Judged where the attribute counts, as the priorities below.
+		a.str, ok = attrString(arg)
+		a.str, _, _ = strings.Cut(a.str, "\x00")
+		a.bad, ok = !ok, true
 	case attrCleanup:
 		if a.str, ok = l.cleanupArg(arg, hasArg); !ok {
 			return a, false
@@ -916,19 +920,23 @@ func (l *lexer) constArg(from lexPos) int {
 	return inner.constVal
 }
 
-// attrString decodes a string argument, "" if it is not one.
-func attrString(arg string) string {
+// attrString decodes a string argument and reports whether it is one. An
+// encoding prefix says nothing, as in gcc: L"hidden" is "hidden".
+func attrString(arg string) (string, bool) {
+	arg = stringPrefix.ReplaceAllString(arg, `"`)
 	l := newLexer(arg, "")
 	if arg == "" || arg[0] != '"' {
-		return ""
+		return "", false
 	}
 	var v yySymType
 	l.lex(&v)
 	if l.skipSpace(); l.pos != len(arg) {
-		return ""
+		return "", false
 	}
-	return v.sval
+	return v.sval, true
 }
+
+var stringPrefix = regexp.MustCompile(`^(u8|[uUL])"`)
 
 // arraySection returns the section for the pointer to a constructor or
 // destructor. The linker orders the sections by the priority in the name.
@@ -1105,6 +1113,10 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		}
 		return
 	}
+	if a.kind == attrVisibility && n.IsStatic {
+		l.ignored(a)
+		return
+	}
 	if a.kind == attrAlias {
 		switch {
 		case n.Kind == KindVarDecl && (len(n.Children) > 0 || !n.IsExtern && !n.IsStatic):
@@ -1173,7 +1185,13 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrAlwaysInline:
 		s.AlwaysInline = true
 	case attrVisibility:
-		if !s.hasVis {
+		if _, ok := visibilities[a.str]; !ok {
+			msg := "attribute 'visibility' argument must be one of 'default', 'hidden', 'protected', or 'internal'"
+			if a.bad {
+				msg = "visibility argument not a string"
+			}
+			l.Error(msg)
+		} else if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true
 		} else if s.Visibility != visibilities[a.str] {
 			l.warn("redeclaration of '" + n.Name + "' with different visibility (old visibility preserved)")

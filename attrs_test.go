@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -142,6 +143,61 @@ func TestAttrPointerVisibility(t *testing.T) {
 	prog, l := parseAttrs(`extern int * __attribute__((weak)) __attribute__((visibility("hidden"))) sym(int);`)
 	if l.errors > 0 || !prog.Children[0].IsWeak {
 		t.Errorf("weak behind the * and in front of a visibility: not applied (%s)", l.firstError)
+	}
+}
+
+// TestAttrVisibilityValue: gcc looks at the argument of a visibility where the
+// attribute counts, for a function or an object with linkage. Elsewhere the
+// attribute is ignored with the warning for that place, whatever it says.
+func TestAttrVisibilityValue(t *testing.T) {
+	const (
+		notString = "error: visibility argument not a string"
+		notOne    = "error: attribute 'visibility' argument must be one of 'default', 'hidden', 'protected', or 'internal'"
+		ignored   = "warning: 'visibility' attribute ignored"
+		pointer   = "warning: 'visibility' attribute ignored on non-class types"
+	)
+	files, want := map[string]string{}, map[string]string{}
+	for i, tt := range []struct{ src, want string }{
+		{`int a __attribute__((visibility(L"hidden"))), b __attribute__((visibility(u8"hidden\0x")));`, ""},
+		{`int __attribute__((visibility("bogus"))) a;`, notOne},
+		{`int a __attribute__((visibility(""))); `, notOne},
+		{`int a __attribute__((visibility(3)));`, notString},
+		{`[[gnu::visibility("bogus")]] int a;`, notOne},
+		{`[[gnu::visibility(3)]] int a;`, notString},
+		{`void f(void) { extern int a __attribute__((visibility("bogus"))); }`, notOne},
+		{`int f(void) __attribute__((visibility("bogus")));`, notOne},
+		{`static int f(void); int f(void) __attribute__((visibility("bogus")));`, notOne},
+		{`static int a __attribute__((visibility("bogus")));`, ignored},
+		{`static int a __attribute__((visibility("hidden")));`, ignored},
+		{`static int f(void) __attribute__((visibility("bogus")));`, ignored},
+		{`typedef int a __attribute__((visibility("bogus")));`, ignored},
+		{`struct s { int a __attribute__((visibility("bogus"))); };`, ignored},
+		{`void f(void) { int a __attribute__((visibility("bogus"))); }`, ignored},
+		{`void f(void) { static int a __attribute__((visibility(3))); }`, ignored},
+		{`void f([[gnu::visibility("bogus")]] int p);`, ignored},
+		{`int * [[gnu::visibility("bogus")]] z;`, pointer},
+		{`int * [[gnu::visibility(3)]] z;`, pointer},
+		{`int * __attribute__((visibility("bogus"))) f(void);`, pointer},
+	} {
+		name := fmt.Sprintf("v%d.c", i)
+		files[name], want[name] = tt.src+"\n", tt.want
+	}
+	dir := tree(t, files)
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for name, src := range files {
+		for _, cc := range compilers {
+			r := runIn(t, dir, cc, "-c", "-o", os.DevNull, name)
+			text := strings.NewReplacer("‘", "'", "’", "'").Replace(r.stderr)
+			isError := strings.HasPrefix(want[name], "error: ")
+			message := strings.TrimPrefix(want[name], "error: ")
+			if (r.status != 0) != isError || want[name] == "" && text != "" ||
+				!regexp.MustCompile("(?m)"+regexp.QuoteMeta(message)+`( \[|$)`).MatchString(text) {
+				t.Errorf("%s: %s: exit %d, want %q\n%s", filepath.Base(cc), strings.TrimSpace(src), r.status, want[name], text)
+			}
+		}
 	}
 }
 
