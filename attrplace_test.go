@@ -176,10 +176,6 @@ var attrPlaceDiffers = map[string]string{
 		section: B6 B7 s17`,
 	"gcc calls the cleanup function for an extern variable, in a block, and checks its parameter in any place; to gaston a wrong pointer is an error where it makes the call and nothing where it makes none": `
 		cleanup: B8 d5 d6 d8 d9 d23 s36`,
-	"no warning for a function declared noreturn that returns ('noreturn' function does return, function declared 'noreturn' has a 'return' statement)": `
-		noreturn: F1 F1e F2 F4 F5 F12 F14 O1 O5 F20 s10 d11`,
-	"gcc compiles nothing after the call through a pointer to a noreturn function, gaston does: other code, the same program": `
-		noreturn: F8 F10 F11`,
 	"a pointer to a noreturn function and one to a function that is not are different types to gcc": `
 		noreturn: d5`,
 	"gcc expands the call of an always_inline function in line with -O0 too, and it is an error if there is no body to expand": `

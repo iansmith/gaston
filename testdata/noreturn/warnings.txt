@@ -1,0 +1,200 @@
+# TestNoReturnWarnings: gcc 13's warnings of functions that are declared not to
+# return and do, "SOURCE -> LINE:WHICH ..." in the order of gcc; "return" is
+# "function declared 'noreturn' has a 'return' statement", and "end" is
+# "'noreturn' function does return". SOURCE is the lines 1, 2, ... of a file
+# after line 0, which is this one:
+>_Noreturn void ab(void); void vg(void); int fi(void); void cl(int*); _Noreturn void ab1(int*);
+_Noreturn void f(void) { } -> 1:end
+_Noreturn void f(void) { return; } -> 1:return 1:end
+_Noreturn int f(void) { return 1; } -> 1:return 1:end
+_Noreturn int f(void) { } -> 1:end
+_Noreturn void f(int a) { if (a) return; ab(); } -> 1:return 1:end
+_Noreturn void f(int a) { if (a) ab(); } -> 1:end
+_Noreturn void f(int a) { if (a) return; } -> 1:return 1:end
+_Noreturn void f(void) { ab(); } ->
+_Noreturn void f(void) { ab(); return; } -> 1:return
+_Noreturn void f(void) { for(;;); } ->
+_Noreturn void f(void) { for(;;) { } return; } -> 1:return
+_Noreturn void f(int a) { while(a); } -> 1:end
+_Noreturn void f(void) { while(1) ; } ->
+_Noreturn void f(void) { while(1) break; } -> 1:end
+_Noreturn void f(void) { __builtin_unreachable(); } ->
+_Noreturn void f(void) { __builtin_trap(); } ->
+_Noreturn void f(void) { vg(); } -> 1:end
+_Noreturn void f(void) { return vg(); } -> 1:return 1:end
+_Noreturn void f(void) { return ab(); } -> 1:return
+_Noreturn int f(void) { return ab(), 1; } -> 1:return
+_Noreturn int f(void) { exit(1); } ->
+_Noreturn int f(void) { abort(); } ->
+_Noreturn int f(int a) { return a ? (ab(),1) : (ab(),2); } -> 1:return
+_Noreturn void f(int a) { a ? ab() : ab(); } ->
+_Noreturn void f(int a) { a ? ab() : vg(); } -> 1:end
+_Noreturn void f(int a) { L: goto L; } ->
+_Noreturn void f(int a) { goto L; L:; } -> 1:end
+_Noreturn void f(int a) { switch(a) { case 1: ab(); default: ab(); } } ->
+_Noreturn void f(int a) { switch(a) { case 1: ab(); } } -> 1:end
+_Noreturn void f(int a) { switch(a) { case 1: return; default: ab(); } } -> 1:return 1:end
+_Noreturn void f(int a) { switch(a) { case 1: return; default: return; } } -> 1:return 1:return 1:end
+_Noreturn void f(int a) { return;\n return;\n return; } -> 1:return 2:return 3:return 1:end
+_Noreturn void f(int a) {\n if (a)\n return;\n else\n return;\n } -> 3:return 5:return 6:end
+_Noreturn void f(int a) {\n if (a)\n return;\n vg();\n } -> 3:return 5:end
+__attribute__((noreturn)) void f(void) { } -> 1:end
+void f(void) __attribute__((noreturn)); void f(void) { } -> 1:end
+void f(void) { } void f(void) __attribute__((noreturn)); -> 1:end
+void f(void) { return; } void f(void) __attribute__((noreturn)); -> 1:end
+[[noreturn]] void f(void) { } -> 1:end
+[[gnu::noreturn]] void f(void) { return; } -> 1:return 1:end
+void abort(void) { } -> 1:end
+void exit(int a) { return; } -> 1:return 1:end
+void _exit(int a) { } -> 1:end
+void longjmp(void *p, int a) { } ->
+_Noreturn int main(void) { } ->
+_Noreturn int main(void) { return 0; } ->
+_Noreturn int main(void) { ab(); } ->
+int main(void) { } ->
+_Noreturn static void f(void) { } void g(void) { f(); } -> 1:end
+_Noreturn static void f(void) { } -> 1:end
+_Noreturn static void f(void) { return; } -> 1:return 1:end
+_Noreturn inline void f(void) { } ->
+_Noreturn extern inline void f(void) { return; } -> 1:return 1:end
+_Noreturn static inline void f(void) { } ->
+_Noreturn static inline void f(void) { return; } -> 1:return
+_Noreturn void f(void) { asm(""); } -> 1:end
+_Noreturn void f(void) { void *p = &&L; goto *p; L:; } -> 1:end
+_Noreturn void f(void) { void *p = &&L; goto *p; L: ab(); } ->
+_Noreturn void f(void (*q)(void)) { q(); } -> 1:end
+_Noreturn void f(void (*q)(void) __attribute__((noreturn))) { q(); } ->
+_Noreturn void f(void) { extern _Noreturn void h(void); h(); } ->
+_Noreturn void f(void) { do { ab(); } while (0); } ->
+_Noreturn void f(void) { ({ ab(); }); } ->
+_Noreturn void f(void) { ({ return; }); } -> 1:return 1:end
+_Noreturn void f(void) { int x = (ab(), 1); } ->
+_Noreturn void f(int a) { if (0) return; ab(); } -> 1:return
+_Noreturn void f(int a) { if (1) ab(); } ->
+_Noreturn void f(int a) { if (a || 1) ab(); } ->
+_Noreturn void f(int a) { if (a) ab(); else ab(); } ->
+_Noreturn void f(int a) { return; ab(); } -> 1:return 1:end
+_Noreturn void f(int a) { f(a); } ->
+_Noreturn void f(int a) { a && (ab(), 1); } -> 1:end
+_Noreturn void f(int a) { (ab(), 1) && a; } ->
+_Noreturn int f(int a) { return f(a); } -> 1:return
+_Noreturn int f(int a) { return a + (ab(),1); } -> 1:return
+_Noreturn int f(int a) { return fi(); } -> 1:return 1:end
+_Noreturn int f(int a) { ab(); return a; } -> 1:return
+_Noreturn int f(int a) { ab(); vg(); } ->
+_Noreturn int f(int a) { __attribute__((cleanup(cl))) int x = 1; ab(); } ->
+_Noreturn int f(int a) { __attribute__((cleanup(ab1))) int x = 1; } ->
+int f(int a) { } ->
+_Noreturn f(int a) { } -> 1:end
+typedef void VF(void); _Noreturn VF f; void f(void) { } -> 1:end
+_Noreturn void f(a) int a; { return; } -> 1:return 1:end
+_Noreturn int f(int a) {\n if (a)\n return 1;\n else\n return 2;\n } -> 3:return 5:return 6:end
+_Noreturn int f(int a) {\n if (a)\n return 1;\n ab();\n } -> 3:return 3:end
+_Noreturn int f(int a) {\n if (a)\n return 1;\n } -> 3:return 4:end
+_Noreturn void f(int a) {\n if (a)\n return;\n ab();\n } -> 3:return 3:end
+_Noreturn void f(int a) {\n if (a)\n return;\n ab();\n return;\n } -> 3:return 5:return 3:end
+_Noreturn void f(int a) {\n return;\n L:\n return;\n } -> 2:return 4:return 5:end
+_Noreturn void f(int a) {\n ab();\n L:\n return;\n } -> 4:return
+_Noreturn void f(int a) {\n for(;;);\n L:\n return;\n } -> 4:return
+_Noreturn void f(int a) {\n for(;;);\n L:\n vg();\n } ->
+_Noreturn void f(int a) {\n for(;;) if (a)\n return;\n } -> 3:return 3:end
+_Noreturn void f(int a) {\n for(;;) if (a)\n break;\n } -> 4:end
+_Noreturn void f(int a) {\n while (a)\n return;\n ab();\n } -> 3:return 3:end
+_Noreturn void f(int a) {\n return\n vg()\n ;\n } -> 3:return 3:end
+_Noreturn void f(int a) {\n return\n ab()\n ;\n } -> 3:return
+_Noreturn int f(int a) {\n return\n a\n +fi();\n } -> 4:return 4:end
+_Noreturn void f(int a) {\n if (0)\n return;\n vg();\n } -> 3:return 5:end
+_Noreturn void f(int a) {\n if (0)\n return;\n ab();\n } -> 3:return
+_Noreturn void f(int a) {\n { return; }\n } -> 2:return 2:end
+_Noreturn void f(int a) {\n { if (a) return; }\n { return; }\n } -> 2:return 3:return 4:end
+_Noreturn void f(void) {\n}\n_Noreturn void g(void) {\n return; }\n_Noreturn void h(void) {\n} -> 4:return 2:end 4:end 6:end
+_Noreturn static void f(void) {\n}\n_Noreturn void g(void) {\n f(); }\n_Noreturn static void h(void) {\n} -> 2:end 6:end
+_Noreturn static void h(void);\n_Noreturn void g(void) {\n h(); vg(); }\n_Noreturn static void h(void) {\n} -> 5:end
+_Noreturn static inline void f(void) {\n}\n_Noreturn void g(void) {\n f(); } -> 2:end
+_Noreturn static inline void f(void) {\n}\n void g(void) {\n if (0) f(); } ->
+_Noreturn static inline void f(void) {\n}\n void g(void) {\n (void)f; } ->
+_Noreturn static inline void f(void) {\n}\n void (*g)(void) = f; -> 2:end
+_Noreturn inline void f(void) {\n}\n void g(void) { f(); } ->
+_Noreturn inline void f(void) {\n}\n extern void f(void); -> 2:end
+__attribute__((gnu_inline, noreturn)) extern inline void f(void) {\n}\n void g(void) { f(); } ->
+__attribute__((noreturn, always_inline)) static inline void f(void) {\n}\n void g(void) { f(); } -> 2:end
+__attribute__((noreturn, used)) static inline void f(void) {\n} -> 2:end
+__attribute__((noreturn, constructor)) static inline void f(void) {\n} -> 2:end
+__attribute__((noreturn)) int main(void) { } -> 1:end
+[[gnu::noreturn]] int main(void) { return 1; } -> 1:return 1:end
+[[noreturn]] int main(void) { return 1; } -> 1:return 1:end
+int main(void) __attribute__((noreturn)); int main(void) { return 1; } -> 1:return 1:end
+int main(void) { return 1; } int main(void) __attribute__((noreturn)); -> 1:end
+void _Exit(int a) { } -> 1:end
+void __builtin_abort(void);\n void abort() { } ->
+int abort(void) { return 1; } ->
+static void abort(void) { return; } void g(void) { abort(); } ->
+static void exit(int a) { return; } void g(void) { exit(1); } ->
+void quick_exit(int a) { } ->
+void __assert_fail(const char *a, const char *b, unsigned c, const char *d) { } ->
+void abort(void) { ab(); return; } -> 1:return
+void siglongjmp(void **a, int b) { } ->
+void abort(void) __asm__("ab2"); void abort(void) {} -> 1:end
+__attribute__((noreturn, naked)) void f(void) { return; } -> 1:return 1:end
+_Noreturn void f(void) { __builtin_longjmp((void**)0, 1); } ->
+_Noreturn void f(void) { __builtin_exit(1); } ->
+_Noreturn void f(void) { __builtin_abort(); } ->
+_Noreturn void f(void) { __builtin__exit(1); } ->
+_Noreturn void f(void) { extern void longjmp(void*, int); longjmp(0, 1); } -> 1:end
+_Noreturn void f(void **p) { __attribute__((noreturn)) void (*q)(void) = *p; q(); } ->
+_Noreturn void f(void **p) { ((__attribute__((noreturn)) void (*)(void)) *p)(); } -> 1:end
+struct sq { __attribute__((noreturn)) void (*q)(void); }; _Noreturn void f(struct sq *p) { p->q(); } ->
+_Noreturn void f(void) { static void *t[] = {&&L}; goto *t[0]; L:; } -> 1:end
+_Noreturn void f(void) { static void *t[] = {&&L}; goto *t[0]; L: ab(); M: vg(); } ->
+_Noreturn void f(int a) { switch (a) case 1: for(;;); } -> 1:end
+_Noreturn void f(int a) { switch (1) { case 1: ab(); case 2: vg(); } } ->
+_Noreturn void f(int a) { switch (a) { default: for(;;) { switch (a) { case 1: continue; case 2: break; } } } } ->
+_Noreturn void f(int a) { switch (a) { case 1: break; default: ab(); } } -> 1:end
+_Noreturn void f(int a) { do { if (a) continue; ab(); } while (1); } ->
+_Noreturn void f(int a) { do { if (a) continue; ab(); } while (0); } -> 1:end
+_Noreturn void f(int a) { do ab(); while (a); } ->
+_Noreturn void f(int a) { for (;ab(),1;); } ->
+_Noreturn void f(int a) { for (ab();;) break; } ->
+_Noreturn void f(int a) { while (ab(),a) ; } ->
+_Noreturn void f(int a) { if (ab(),a) vg(); } ->
+_Noreturn void f(int a) { switch (ab(),a) { case 1: vg(); } } ->
+_Noreturn void f(int a) { a ? ab() : (void)0; } -> 1:end
+_Noreturn void f(int a) { a || (ab(),1); ab(); } ->
+_Noreturn void f(int a) { 0 || (ab(),1); } ->
+_Noreturn void f(int a) { int x = a ? (ab(),1) : (ab(),2); vg(); } ->
+_Noreturn void f(int a) { ab1(({ goto L; (int*)0; })); L:; } -> 1:end
+_Noreturn void f(int a) { ab1(({ if (a) goto L; (int*)0; })); L: ab(); } ->
+_Noreturn void f(int a) { const int c = 1; if (c) ab(); } -> 1:end
+_Noreturn void f(int a) { while (sizeof a) ; } ->
+typedef __attribute__((noreturn)) void (*T)(void);\n_Noreturn void f(T q) { q(); } ->
+typedef void (*T)(void) __attribute__((noreturn));\n_Noreturn void f(T q) { q(); } ->
+typedef void (*T)(void);\n_Noreturn void f(T q) { __attribute__((noreturn)) T z = q; z(); } ->
+typedef void F(void) __attribute__((noreturn));\n_Noreturn void f(F *q) { q(); } -> 2:end
+typedef void F(void) __attribute__((noreturn));\n F h; _Noreturn void f(void) { h(); } -> 2:end
+typedef __attribute__((noreturn)) void F(void);\n _Noreturn void f(F q) { q(); } -> 2:end
+_Noreturn void f(void) { (*ab)(); } ->
+_Noreturn void f(void) { (&ab)(); } ->
+_Noreturn void f(void) { ((void (*)(void))ab)(); } ->
+_Noreturn void f(void) { (0, ab)(); } ->
+_Noreturn void f(int a) { (a ? ab : ab)(); } ->
+_Noreturn void f(void) { __typeof__(ab) *q = ab; q(); } -> 1:end
+_Noreturn void f(void (**q)(void) __attribute__((noreturn))) { (*q)(); } -> 1:end
+_Noreturn void f(void (*q[2])(void) __attribute__((noreturn))) { q[1](); } -> 1:end
+extern void (*const tab[2])(void) __attribute__((noreturn)); _Noreturn void f(void) { tab[1](); } -> 1:end
+extern __attribute__((noreturn)) void (*qq)(void); _Noreturn void f(void) { qq(); } ->
+_Noreturn void f(void (* __attribute__((noreturn)) q)(void)) { q(); } ->
+_Noreturn void f(void (__attribute__((noreturn)) *q)(void)) { q(); } -> 1:end
+struct z { void (*q)(void) __attribute__((noreturn)); } ; _Noreturn void f(struct z p) { (*p.q)(); } ->
+__attribute__((noreturn)) void (*h(void))(void); _Noreturn void f(void) { h()(); } ->
+__attribute__((noreturn)) void (*h(void))(void); _Noreturn void f(void) { h(); } ->
+extern _Noreturn int noargs(); _Noreturn void f(void) { noargs(1); } ->
+_Noreturn void f(void) { __typeof__(ab) zz; zz(); } -> 1:end
+extern __typeof__(ab) zz; _Noreturn void f(void) { zz(); } -> 1:end
+extern __typeof__(ab) *zz; _Noreturn void f(void) { zz(); } -> 1:end
+void abort() { } ->
+void abort(void);\n void abort() { } -> 2:end
+void exit(a) { } ->
+void exit(a) int a; { } ->
+void exit(int a);\nvoid exit(a) int a; { return; } -> 2:return 2:end
+void exit(); void exit(int a) { } -> 1:end
+_Noreturn void f(void) {\n extern void h(void);\n h(); } -> 3:end

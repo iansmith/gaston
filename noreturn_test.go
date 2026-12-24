@@ -90,16 +90,15 @@ var noReturnRows = []noReturnRow{
 	{decl: "__attribute__((noreturn)) void nr@(int); __typeof__(nr@) d@;"},
 	{decl: "__attribute__((noreturn)) void nr@(int); void (*d@)(int) = nr@;"},
 
-	// What gaston leaves: a call through a pointer whose type says it, a
-	// call of the function through an operator, the attribute inside the
-	// parentheses of a declarator, and the rest of an expression after the
-	// call. These return as far as gaston knows, and the call of a@ stays.
-	{decl: "void (*d@)(int) __attribute__((noreturn));", differs: true},
-	{decl: "struct { void (*die)(int) __attribute__((noreturn)); } s@;", call: "s@.die(0)", differs: true},
-	{decl: "", fn: "void t@(void (*d@)(int) __attribute__((noreturn))) { d@(0); a@(); }", differs: true},
-	{decl: "_Noreturn void d@(int);", call: "(*d@)(0)", differs: true},
-	{decl: "_Noreturn void d@(int);", call: "(&d@)(0)", differs: true},
+	// Through a pointer whose type says it, and through an operator.
+	{decl: "void (*d@)(int) __attribute__((noreturn));", dropped: true},
+	{decl: "struct { void (*die)(int) __attribute__((noreturn)); } s@;", call: "s@.die(0)", dropped: true},
+	{decl: "", fn: "void t@(void (*d@)(int) __attribute__((noreturn))) { d@(0); a@(); }", dropped: true},
+	{decl: "_Noreturn void d@(int);", call: "(*d@)(0)", dropped: true},
+	{decl: "_Noreturn void d@(int);", call: "(&d@)(0)", dropped: true},
 	{decl: "int (__attribute__((noreturn)) d@)(int);", dropped: true},
+	// What gaston leaves: the rest of an expression after the call. The call
+	// of a@ stays.
 	{decl: "_Noreturn int d@(int);", fn: "int t@(void) { return d@(1) + a@(); }", differs: true},
 	{decl: "_Noreturn int d@(int);", fn: "int t@(void) { return (d@(1), a@()); }", differs: true},
 }
