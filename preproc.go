@@ -3693,6 +3693,7 @@ func (e *ifEval) number(text string) ifValue {
 		v.bits = v.bits*base + d
 	}
 	suffix := digits[i:]
+	e.longLongSuffix(suffix)
 	switch strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(suffix, "LL", "l"), "ll", "l"), "L", "l") {
 	case "", "l":
 		v.unsigned = fits && int64(v.bits) < 0
