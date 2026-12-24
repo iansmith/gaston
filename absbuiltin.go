@@ -95,15 +95,6 @@ func (st *symTable) absBuiltin(name string, sig *FuncSig) *FuncSig {
 	return builtin
 }
 
-// absName is what diagnostics call the function name: the library's function,
-// also when it is written with __builtin_.
-func absName(name string) string {
-	if plain, ok := strings.CutPrefix(name, builtinPrefix); ok && absFuncs[plain].ct != nil {
-		return plain
-	}
-	return name
-}
-
 // evalAbs folds the builtin name, without its prefix, of a constant: gcc
 // takes "int g = abs(-5);" at file scope, and such a call as a case label.
 func (st *symTable) evalAbs(name string, n *Node) (constVal, bool) {

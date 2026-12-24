@@ -132,18 +132,25 @@ func allBuiltins(t *testing.T) map[string]string {
 // symbols its object refers to and does not define.
 func undefinedSymbols(t *testing.T, name, call string) []string {
 	t.Helper()
-	dir := t.TempDir()
-	src, obj := filepath.Join(dir, "b.c"), filepath.Join(dir, "b.o")
 	code := "struct s { char a; int b; };\n" +
 		"void f(int n, ...) {\n" +
 		"\tchar buf[64]; char *p = buf; double x = n; long w = n;\n" +
 		"\t__builtin_va_list ap, ap2;\n" +
 		"\t" + call + ";\n}\n"
+	return undefinedIn(t, "__builtin_"+name+": "+call, code)
+}
+
+// undefinedIn compiles the translation unit code and returns the symbols its
+// object refers to and does not define.
+func undefinedIn(t *testing.T, what, code string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	src, obj := filepath.Join(dir, "b.c"), filepath.Join(dir, "b.o")
 	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := compileObjPath(src, obj, nil); err != nil {
-		t.Errorf("__builtin_%s: %s: %v", name, call, err)
+		t.Errorf("%s: %v", what, err)
 		return nil
 	}
 	ef, err := elf.Open(obj)
@@ -282,5 +289,63 @@ func TestLibraryBuiltinCalls(t *testing.T) {
 	}
 	if absent == 0 {
 		t.Error("libgastonc.a has every library function of gcc's list")
+	}
+}
+
+// TestBuiltinAsmLabels: a library function called by its __builtin_ name is
+// called by the asm label of the program's declaration of the function, if
+// that declares gcc's function and not another one in its place: the types
+// are compatible, or differ only in types of one representation and in the
+// qualifiers of what a parameter points to. The symbols are the ones in the
+// objects of gcc 13 -O0 on this host.
+func TestBuiltinAsmLabels(t *testing.T) {
+	for _, tt := range []struct{ decl, call, want string }{
+		{`void *memcpy(void *, const void *, unsigned long) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "my_memcpy"},
+		{`void *memcpy(void *, void *, unsigned long) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "my_memcpy"},
+		{`void *memcpy(void *, const void *, long) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "my_memcpy"},
+		{`char *memcpy(void *, const void *, unsigned long) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "my_memcpy"},
+		{`void *memcpy() __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "my_memcpy"},
+		{`void *memcpy(void *, const void *, unsigned long) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n); memcpy(q, p, n)", "my_memcpy"},
+		{`unsigned long strlen(const char *); unsigned long strlen(const char *) __asm__("my_strlen");`, "n = __builtin_strlen(p)", "my_strlen"},
+		{`long strlen(const char *) __asm__("my_strlen");`, "n = __builtin_strlen(p)", "my_strlen"},
+		{`unsigned long strlen(char *) __asm__("my_strlen");`, "n = __builtin_strlen(p)", "my_strlen"},
+		{`int puts() __asm__("my_puts");`, "__builtin_puts(p)", "my_puts"},
+		{`void *malloc(long) __asm__("my_malloc");`, "p = __builtin_malloc(n)", "my_malloc"},
+		{`double sqrt(double) __asm__("my_sqrt");`, "n = __builtin_sqrt(n)", "my_sqrt"},
+		{`void *memset(void *, unsigned, unsigned long) __asm__("my_memset");`, "__builtin_memset(p, 1, n)", "my_memset"},
+		{`void *memset(void *, enum e, unsigned long) __asm__("my_memset");`, "__builtin_memset(p, 1, n)", "my_memset"},
+		{`void abort(void) __asm__("my_abort");`, "__builtin_abort()", "my_abort"},
+		{`void exit(int) __asm__("my_exit");`, "__builtin_exit(1)", "my_exit"},
+		{`int printf(const char *, ...) __asm__("my_printf");`, "__builtin_printf(p, n); __builtin_puts(p)", "my_printf puts"},
+		{`static int ffs(int) __asm__("my_ffs"); static int ffs(int x) { return x; }`, "n = __builtin_ffs(n)", ""},
+		// FILE * and struct tm * are "void *" in the built-in function
+		{`int fputs(const char *, struct file *) __asm__("my_fputs");`, "__builtin_fputs(p, fp)", "my_fputs"},
+		{`int fputs(const char *, const struct file *) __asm__("my_fputs");`, "__builtin_fputs(p, fp)", "my_fputs"},
+		{`int fputs(const char *, void *) __asm__("my_fputs");`, "__builtin_fputs(p, fp)", "my_fputs"},
+		{`int fprintf(struct file *, const char *, ...) __asm__("my_fprintf");`, "__builtin_fprintf(fp, p)", "my_fprintf"},
+		{`unsigned long strftime(char *, unsigned long, const char *, const struct tm *) __asm__("my_strftime");`, "__builtin_strftime(p, n, p, (void *)p)", "my_strftime"},
+
+		// another function in its place: the built-in one keeps its name
+		{`char *memcpy(char *, const char *, unsigned long) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "memcpy"},
+		{`void *memcpy(void *, const void *, unsigned) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "memcpy"},
+		{`long memcpy(void *, const void *, unsigned long) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "memcpy"},
+		{`char *memcpy() __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "memcpy"},
+		{`void *memcpy(void *, const void *, unsigned long, ...) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n)", "memcpy"},
+		{`char *memcpy(char *, const char *, unsigned long) __asm__("my_memcpy");`, "__builtin_memcpy(p, q, n); memcpy(q, p, n)", "memcpy my_memcpy"},
+		{`char *strcpy(char *, const char *, int) __asm__("my_strcpy");`, "__builtin_strcpy(p, q)", "strcpy"},
+		{`int strlen(const char *) __asm__("my_strlen");`, "n = __builtin_strlen(p)", "strlen"},
+		{`unsigned long strlen(const unsigned char *) __asm__("my_strlen");`, "n = __builtin_strlen(p)", "strlen"},
+		{`float sqrt(float) __asm__("my_sqrt");`, "n = __builtin_sqrt(n)", "sqrt"},
+		{`void *memset(void *, long, unsigned long) __asm__("my_memset");`, "__builtin_memset(p, 1, n)", "memset"},
+		{`int exit(int) __asm__("my_exit");`, "__builtin_exit(1)", "exit"},
+		{`int fputs(const char *, long) __asm__("my_fputs");`, "__builtin_fputs(p, fp)", "fputs"},
+		{`int fprintf(struct file *, const char *) __asm__("my_fprintf");`, "__builtin_fprintf(fp, p)", "fprintf"},
+	} {
+		code := "struct file; enum e { E0 }; " + tt.decl + "\nvoid f(int n, char *p, char *q, struct file *fp) {\n" + tt.call + ";\n}\n"
+		got := undefinedIn(t, tt.decl+" "+tt.call, code)
+		slices.Sort(got)
+		if strings.Join(got, " ") != tt.want {
+			t.Errorf("%s %s\n\trefers to %v, want %s", tt.decl, tt.call, got, tt.want)
+		}
 	}
 }

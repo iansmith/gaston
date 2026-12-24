@@ -622,17 +622,57 @@ func TestBuiltinPrototypes(t *testing.T) {
 		{"s = __builtin_strchr(cs, 1); s = __builtin_strrchr(cs, 1); s = __builtin_strstr(cs, cs); v = __builtin_memchr(cv, 1, 1);", "", ""},
 		{"__builtin_puts(cs); __builtin_printf(cs, cs); __builtin_fprintf(v, cs); __builtin_sprintf(buf, cs); __builtin_snprintf(buf, 8, cs);", "", ""},
 		{"__builtin_prefetch(cs); __builtin_prefetch(ci, 0, 3); ci = __builtin_assume_aligned(ci, 4); v = __builtin_assume_aligned(cv, 8, 1);", "", ""},
-		{"__builtin_memcpy(cv, buf, 1);", "", "test.c:3: warning: 'memcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
-		{"__builtin_strcpy(cs, buf);", "", "test.c:3: warning: 'strcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
-		{"__builtin_memset(cv, 0, 1);", "", "test.c:3: warning: 'memset' arg 1: passing discards 'const' qualifier from pointer target type\n"},
-		{"__builtin_free(cs);", "", "test.c:3: warning: 'free' arg 1: passing discards 'const' qualifier from pointer target type\n"},
-		{"__builtin_strlen(ip);", "test.c:3: 'strlen' arg 1: passing of incompatible pointer types", ""},
-		{"__builtin_strcpy(ip, cs);", "test.c:3: 'strcpy' arg 1: passing of incompatible pointer types", ""},
+		{"__builtin_memcpy(cv, buf, 1);", "", "test.c:3: warning: '__builtin_memcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_strcpy(cs, buf);", "", "test.c:3: warning: '__builtin_strcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_memset(cv, 0, 1);", "", "test.c:3: warning: '__builtin_memset' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_free(cs);", "", "test.c:3: warning: '__builtin_free' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_strlen(ip);", "test.c:3: '__builtin_strlen' arg 1: passing of incompatible pointer types", ""},
+		{"__builtin_strcpy(ip, cs);", "test.c:3: '__builtin_strcpy' arg 1: passing of incompatible pointer types", ""},
 		{"__builtin_memcpy(ip, ci, 4); __builtin_memset(ip, 0, 4); __builtin_memcmp(ip, cu, 4);", "", ""},
 	} {
 		err, warnings := compileWarnings(t, decls+"void test(void) {\n"+tt.stmt+"\n}\n")
 		if err != tt.err || warnings != tt.warning {
 			t.Errorf("%s\n\tgot error %q, warnings %q\n\twant error %q, warnings %q", tt.stmt, err, warnings, tt.err, tt.warning)
 		}
+	}
+}
+
+// TestBuiltinOwnPrototype: that prototype is the one of the __builtin_ name
+// whatever the program declares under the name of the library function, which
+// is another function then. gcc 13 on this host says "conflicting types for
+// built-in function 'memcpy'; expected ..." at each of these declarations and
+// gives the calls the diagnostics that are here, with the name that was
+// called: "passing argument 1 of '__builtin_strlen' makes pointer from integer
+// without a cast" (a warning there, an error in gcc 14), "too many arguments
+// to function '__builtin_malloc'" (an error).
+func TestBuiltinOwnPrototype(t *testing.T) {
+	const decls = "const char *cs; const int *ci; char buf[8], *s; void *v; int *ip;"
+	for _, tt := range []struct{ decl, stmt, err string }{
+		{"char *memcpy(char *, const char *, int);", "__builtin_memcpy(ip, ci, 4);", ""},
+		{"char *memcpy(char *, const char *, int);", "memcpy(ip, ci, 4);",
+			"test.c:3: 'memcpy' arg 1: passing of incompatible pointer types\ntest.c:3: 'memcpy' arg 2: passing of incompatible pointer types"},
+		{"int strlen(int);", "strlen(5); __builtin_strlen(cs);", ""},
+		{"int strlen(int);", "__builtin_strlen(5);", "test.c:3: '__builtin_strlen' arg 1: passing of non-pointer to pointer type"},
+		{"int strlen(int);", "strlen(cs);", "test.c:3: 'strlen' arg 1: passing of pointer to non-pointer type"},
+		{"static int strlen(int x) { return x; }", "__builtin_strlen(cs); strlen(1);", ""},
+		{"double abs(double);", "ip = __builtin_abs(1.5) ? ip : 0; s = (char *)0 + __builtin_abs(-2);", ""},
+		{"void *malloc(int, int);", "v = __builtin_malloc(8); v = malloc(8, 1);", ""},
+		{"void *malloc(int, int);", "v = __builtin_malloc(8, 1);", "test.c:3: '__builtin_malloc' expects 1 args, got 2"},
+		{"int puts(int);", "__builtin_puts(cs); puts(1);", ""},
+		{"double fabs(int, int);", "buf[0] = __builtin_fabs(1.5) + fabs(1, 2);", ""},
+	} {
+		err, warnings := compileWarnings(t, decls+" "+tt.decl+"\nvoid test(void) {\n"+tt.stmt+"\n}\n")
+		if err != tt.err || warnings != "" {
+			t.Errorf("%s %s\n\tgot error %q, warnings %q\n\twant error %q", tt.decl, tt.stmt, err, warnings, tt.err)
+		}
+	}
+
+	// A call by the __builtin_ name does not declare the library function.
+	err, warnings := compileWarnings(t, decls+"\nvoid test(void) {\n__builtin_memcpy(buf, cs, 1); memcpy(buf, cs, 1);\n__builtin_abs(1); abs(1);\n}\n")
+	want := "test.c:3: warning: implicit declaration of function 'memcpy'\n" +
+		"test.c:3: warning: incompatible implicit declaration of built-in function 'memcpy'\n" +
+		"test.c:4: warning: implicit declaration of function 'abs'\n"
+	if err != "" || warnings != want {
+		t.Errorf("got error %q, warnings %q\n\twant warnings %q", err, warnings, want)
 	}
 }
