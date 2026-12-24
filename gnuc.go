@@ -47,6 +47,8 @@ const (
 	c11Word                             // _Generic and the other keywords of C11, before C11
 	c11Qualifier                        // _Atomic, before C11
 	binaryConstant                      // 0b101, see binconst.go
+	imaginaryConstant                   // 1.0i
+	omittedName                         // int f(int) { return 0; }
 	nGnuSyntax
 )
 
@@ -101,6 +103,8 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	c11Word:            {says: "ISO C%s does not support '%s'", until: c11},
 	c11Qualifier:       {says: "ISO C%s does not support the '%s' qualifier", until: c11},
 	binaryConstant:     {says: "binary constants are a C2X feature or GCC extension", until: c2x, cpp: true, token: true},
+	imaginaryConstant:  {says: "imaginary constants are a GCC extension", cpp: true, token: true},
+	omittedName:        {says: "ISO C does not support omitting parameter names in function definitions before C2X", until: c2x},
 }
 
 // gnuWords are the words that are a form by themselves.
@@ -328,6 +332,21 @@ func (l *lexer) endOfUnit(decls []*Node) (added []*Node) {
 		l.gnuC(srcPos{}, emptyUnit)
 	}
 	return added
+}
+
+// unnamedParams is called with the declarator of a function definition. A
+// parameter that the function does not use may go without a name in C2X, and
+// in GNU C before.
+func (l *lexer) unnamedParams(d *Declarator) {
+	params := d.derivs[0].params
+	if len(params) == 1 && params[0].Type == TypeVoid && params[0].CT == nil {
+		return // "(void)": no parameter
+	}
+	for _, p := range params {
+		if p.Name == "" {
+			l.gnuC(p.Pos, omittedName)
+		}
+	}
 }
 
 // arrayBound is called with the constant bound n of the array that d declares,

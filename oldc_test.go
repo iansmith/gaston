@@ -48,6 +48,7 @@ var oldCPrograms = []string{
 	"struct_no_semicolon",
 	"big_constant",
 	"pragma_extname_macro",
+	"unnamed_param",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
