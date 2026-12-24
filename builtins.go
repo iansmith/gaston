@@ -531,6 +531,10 @@ func registerBuiltins(st *symTable) {
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
 		"setjmp": "ip", "longjmp": "vpi", // setjmpbuiltin.go
+		// The stack pointer, and a return address as the function got it:
+		// without pointer authentication it is the address to return to.
+		"stack_save": "p", "stack_restore": "vp",
+		"extract_return_addr": "pp", "frob_return_addr": "pp",
 		// gcc expands these inline; not every C library has all of them. The
 		// absolute values are in absbuiltin.go.
 		"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
@@ -890,6 +894,21 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 
 	case "longjmp":
 		g.genBuiltinLongjmp(n)
+		return IRAddr{}, true
+
+	case "extract_return_addr", "frob_return_addr":
+		return g.builtinArg(n, 0), true
+
+	case "stack_save":
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRStackSave, Dst: dst})
+		return dst, true
+
+	case "stack_restore":
+		// What was allocated since the pointer was saved is released, so the
+		// locals are addressed from the frame pointer, as with alloca.
+		g.fn.HasVLA = true
+		g.emit(Quad{Op: IRStackRestore, Src1: g.builtinArg(n, 0)})
 		return IRAddr{}, true
 
 	case "assume_aligned":
