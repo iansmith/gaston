@@ -447,6 +447,15 @@ func TestParseTimeWarnings(t *testing.T) {
 	}
 }
 
+// TestCaseConversionWarning: the value of a case label is converted to the
+// type of the switch, and gcc 13 warns of the change as elsewhere; without
+// the warning "case 0x100000000:" was silently "case 0:".
+func TestCaseConversionWarning(t *testing.T) {
+	checkGccWarnings(t, "warn_case_conv")
+	checkWarningClass(t, "overflow", "overflow in conversion from 'long int' to 'int' changes value from '4294967296' to '0'",
+		"int f(int c) { switch (c) { case 0x100000000: return 1; } return 0; }\n")
+}
+
 // TestEnumIntMismatchWarning: -Wenum-int-mismatch, which -Wall has. An
 // enumerated type is compatible with one integer type, which gcc chooses by
 // the values of the enumerators (C11 6.7.2.2p4), so that a declaration with
