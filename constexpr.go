@@ -1,5 +1,7 @@
 package main
 
+import "slices"
+
 // constVal is the value of a constant expression: an integer, a floating
 // value, or an address constant (a symbol, literal or label plus ival bytes).
 type constVal struct {
@@ -20,12 +22,49 @@ type constVal struct {
 	sym  string // object or function, as named in the source after scoping
 	lit  *Node  // KindStrLit or KindCompoundLit whose address is taken
 	code string // label in the current function
+	// A label in the current function whose address is subtracted from that
+	// of code: the value is the distance between two labels (plus ival),
+	// which the object writer knows. See labelTerms.
+	minus string
 }
 
 func (v constVal) isAddr() bool { return v.sym != "" || v.lit != nil || v.code != "" }
 
 func (v constVal) sameObject(w constVal) bool {
-	return v.sym == w.sym && v.lit == w.lit && v.code == w.code
+	return v.sym == w.sym && v.lit == w.lit && v.code == w.code && v.minus == w.minus
+}
+
+// isLabel reports whether v is the address of a label (plus ival).
+func (v constVal) isLabel() bool { return v.code != "" && v.minus == "" }
+
+// labelTerms returns l + r, or l - r if neg, where the address of a label is
+// in both. As in gcc, the result is a constant if it is the address of one
+// label, the distance between two, or free of them: the labels of a function
+// stay at their distances wherever its code is loaded.
+func labelTerms(l, r constVal, neg bool) (constVal, bool) {
+	out := constVal{ival: l.ival + r.ival}
+	plus, minus := []string{l.code, r.code}, []string{l.minus, r.minus}
+	if neg {
+		out.ival = l.ival - r.ival
+		plus[1], minus[1] = r.minus, r.code
+	}
+	for i, p := range plus {
+		if j := slices.Index(minus, p); p != "" && j >= 0 {
+			plus[i], minus[j] = "", "" // &&a - &&a
+		}
+	}
+	plus = slices.DeleteFunc(plus, func(s string) bool { return s == "" })
+	minus = slices.DeleteFunc(minus, func(s string) bool { return s == "" })
+	switch {
+	case len(plus) > 1 || len(minus) > len(plus):
+		return constVal{}, false
+	case len(plus) == 1:
+		out.code = plus[0]
+		if len(minus) == 1 {
+			out.minus = minus[0]
+		}
+	}
+	return out, true
 }
 
 func intConst(i int64) (constVal, bool) { return constVal{ival: i}, true }
@@ -51,6 +90,12 @@ func (v constVal) convert(from, to TypeKind) (constVal, bool) {
 	switch {
 	case to == TypeStruct || to == TypeVoid:
 		return v, v.cplx && to == TypeStruct // a complex value has the type it is converted to
+	case v.minus != "":
+		// Stored by the object writer in an integer of any size. The value
+		// is not known here: once narrowed it cannot be widened again.
+		fromSize, _ := scalarSize(from)
+		toSize, _ := scalarSize(to)
+		return v, isIntegerType(to) && to != TypeBool && toSize <= min(fromSize, 8)
 	case to == TypeBool:
 		return boolConst(v.isTrue())
 	case v.isAddr():
@@ -154,7 +199,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if n.Op == "!" {
 			return boolConst(!v.isTrue())
 		}
-		if v.isAddr() {
+		if v.isAddr() && (v.minus == "" || n.Op == "~") {
 			return v, false
 		}
 		if v, ok = v.convert(n.Children[0].Type, n.Type); !ok {
@@ -168,6 +213,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			return v, true
 		case "-":
 			v.fval, v.ival = -v.fval, canonConst(-v.ival, n.Type)
+			v.code, v.minus = v.minus, v.code
 			return v, true
 		case "~":
 			v.ival = canonConst(^v.ival, n.Type)
@@ -283,6 +329,8 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 	case n.Op == "-" && ls != 0 && rs == 0 && !r.isAddr():
 		l.ival -= r.ival * ls
 		return l, true
+	case n.Op == "-" && ls == 1 && rs == 1 && l.isLabel() && r.isLabel() && l.code != r.code:
+		return labelTerms(l, r, true)
 	case n.Op == "-" && ls != 0 && rs != 0:
 		return constVal{ival: (l.ival - r.ival) / ls}, l.sameObject(r)
 	}
@@ -298,6 +346,10 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		case n.Op == "-" && !r.isAddr():
 			l.ival -= r.ival
 			return l, true
+		case (n.Op == "+" || n.Op == "-") && ls <= 1 && rs <= 1 && l.code != "" && r.code != "" && !l.sameObject(r):
+			return labelTerms(l, r, n.Op == "-")
+		case l.isLabel() && r.isLabel() && l.code != r.code && l.ival == r.ival && (n.Op == "==" || n.Op == "!="):
+			return boolConst(n.Op == "!=") // distinct labels, which gcc takes for distinct addresses
 		case l.sym != "" && r.sym != "" && l.sym != r.sym && (n.Op == "==" || n.Op == "!="):
 			return boolConst(n.Op == "!=") // distinct objects
 		case l.isAddr() != r.isAddr() && l.ival == 0 && r.ival == 0 && (n.Op == "==" || n.Op == "!="):

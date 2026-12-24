@@ -1119,6 +1119,7 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 			v, isConst = v.convert(l.Expr.Type, l.Type)
 		} else if isConst {
 			v, isConst = v.convert(l.Expr.Type, TypeLong)
+			isConst = isConst && v.minus == ""
 		}
 		if e := st.lookup(v.sym); v.lit == nil && v.sym != "" && e != nil && e.isThread {
 			st.errorAt(l.Expr, errs, "global '%s': the address of thread-local '%s' is not a constant", name, v.sym)
@@ -1267,6 +1268,9 @@ func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan) {
 		size, _ := scalarSize(l.Type)
 		for i, off := 0, l.Off; i < max(l.Count, 1); i, off = i+1, off+l.Stride {
 			switch {
+			case v.minus != "":
+				gbl.InitRelocs = append(gbl.InitRelocs, InitReloc{ByteOff: off, Label: g.currentFuncName,
+					Code: "user_" + v.code, Minus: "user_" + v.minus, Size: size, Addend: v.ival})
 			case v.code != "":
 				gbl.InitRelocs = append(gbl.InitRelocs,
 					InitReloc{ByteOff: off, Label: g.currentFuncName, Code: "user_" + v.code, Addend: v.ival})
