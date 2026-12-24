@@ -24,12 +24,6 @@ gets
 # musl's <time.h>:
 
 # musl's <unistd.h>:
-environ
-optarg
-opterr
-optind
-optopt
-swab
 
 # musl's <wctype.h>:
 iswalnum_l
@@ -59,7 +53,6 @@ ftw
 nftw
 
 # Not declared for now: gaston has no built-in <getopt.h>.
-getopt
 getopt_long
 getopt_long_only
 

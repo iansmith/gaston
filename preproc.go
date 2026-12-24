@@ -759,7 +759,7 @@ long double strtold_l(const char *s, char **end, struct __locale_t *loc);
 /* gaston built-in <unistd.h> */
 #ifndef _UNISTD_H
 #define _UNISTD_H
-typedef long off_t;
+` + gastonFeatures + `typedef long off_t;
 typedef long ssize_t;
 typedef unsigned long size_t;
 typedef int  pid_t;
@@ -798,6 +798,16 @@ int     symlink(const char *target, const char *linkpath);
 #define SEEK_END 2
 #define _SC_PAGESIZE 30
 off_t lseek(int fd, off_t offset, int whence);
+/* musl declares getopt under no macro. */
+extern char *optarg;
+extern int optind, opterr, optopt;
+int getopt(int argc, char *const argv[], const char *optstring);
+#ifdef _GASTON_XOPEN
+void swab(const void *from, void *to, ssize_t n);
+#endif
+#ifdef _GNU_SOURCE
+extern char **environ;
+#endif
 #endif
 `,
 	"sched.h": `
