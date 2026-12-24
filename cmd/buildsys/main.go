@@ -123,6 +123,16 @@ func opensslPackage() pkg {
 	}}
 }
 
+// python builds CPython as a static program with the C modules of its
+// standard library built in, and runs a slice of its test suite (scripts of
+// workloads/ for the configure and the test step).
+func pythonPackage() pkg {
+	return pkg{name: "python", dir: "Python-3.12.7", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"sh", "-s"}, input: "buildsys-python-config.sh"},
+		{name: "make", argv: []string{"make", "{j}"}},
+	}}
+}
+
 // curl builds curl and runs its unit tests, which need no server. They are
 // built with --enable-debug only. The options without a library keep configure
 // from finding the host's.
@@ -229,6 +239,7 @@ var packages = []pkg{
 	busybox("busybox"),
 	gitPackage(),
 	opensslPackage(),
+	pythonPackage(),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
