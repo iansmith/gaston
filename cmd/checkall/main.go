@@ -127,7 +127,7 @@ func run(ctx context.Context, w io.Writer, root string, stages []stage, do runne
 		return false, err
 	}
 	head := headCommit(root)
-	all := true
+	var failed []stage // and those a failure kept from running
 	for i, s := range stages {
 		if s.skipped {
 			fmt.Fprintf(w, "SKIP %-15s\n", s.name)
@@ -147,7 +147,7 @@ func run(ctx context.Context, w io.Writer, root string, stages []stage, do runne
 		case v.skipped:
 			word = "SKIP"
 		case !v.ok:
-			word, all = "FAIL", false
+			word, failed = "FAIL", append(failed, s)
 		}
 		fmt.Fprintf(w, "%s %-15s %s (%s)\n", word, s.name, v.summary, time.Since(start).Round(time.Second))
 		for _, l := range v.detail {
@@ -164,12 +164,39 @@ func run(ctx context.Context, w io.Writer, root string, stages []stage, do runne
 		if !v.ok && s.fatal {
 			for _, rest := range stages[i+1:] {
 				fmt.Fprintf(w, "SKIP %-15s %s failed\n", rest.name, s.name)
+				if !rest.skipped {
+					failed = append(failed, rest)
+				}
 			}
 			break
 		}
 	}
 	fmt.Fprintf(w, "logs: %s\n", logs)
-	return all, nil
+	if len(failed) > 0 {
+		fmt.Fprintln(w, rerun(failed))
+	}
+	return len(failed) == 0, nil
+}
+
+// rerun names the stages that did not pass and the command that runs only them.
+func rerun(stages []stage) string {
+	var names, flags []string
+	seen := map[string]bool{}
+	for _, s := range stages {
+		names = append(names, s.name)
+		// A flag, with its value if it has one, goes in once.
+		if f := strings.Join(s.flags, " "); f != "" {
+			for _, one := range strings.Split(" "+f, " -")[1:] {
+				if !seen[one] {
+					seen[one] = true
+					flags = append(flags, "-"+one)
+				}
+			}
+		}
+	}
+	list := strings.Join(names, ",")
+	return fmt.Sprintf("not passed: %s; rerun only these with: go run ./cmd/checkall %s",
+		list, strings.Join(append(flags, "-only", list), " "))
 }
 
 // runStage runs the commands of s until one fails, and judges the output.

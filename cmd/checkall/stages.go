@@ -23,6 +23,7 @@ type stage struct {
 	compare   [2]string // two files that must be the same
 	fatal     bool      // the stages after it mean nothing if it fails
 	stale     string    // what a failure here does to the stages after it
+	flags     []string  // what a run of this stage needs beside -only
 	skipped   bool
 }
 
@@ -159,6 +160,21 @@ func plan(o options) ([]stage, error) {
 	}
 	// The tests link the tracked archive; the harnesses build their own.
 	at := func(name string) *stage { return &stages[slices.Index(names, name)] }
+	// A rerun of some stages takes the flags of this run that concern them.
+	need := func(name string, given bool, flags ...string) {
+		if given && slices.Contains(names, name) {
+			at(name).flags = append(at(name).flags, flags...)
+		}
+	}
+	for _, name := range names {
+		// 4 is -j's default.
+		need(name, o.jobs > 0 && o.jobs != 4, "-j", j)
+	}
+	need("archive", o.install, "-install")
+	need("test", o.framecheck, "-framecheck")
+	need("libctest-hybrid-ld", o.hybridLD, "-hybrid-ld")
+	need("buildsys", o.buildsys, "-buildsys")
+	need("randprog", o.randprog != "", "-randprog", o.randprog)
 	if !o.install && !at("test").skipped {
 		at("archive").stale = "the test stage after it uses the old tracked archive, so its result does not count"
 	}

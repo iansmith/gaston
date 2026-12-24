@@ -128,7 +128,7 @@ runs every check a change has to pass and prints one line for each: whether it i
 go run ./cmd/checkall -install
 ```
 
-It exits 1 if any stage is worse or did not finish. The full output of a stage is in `build/checkall/<stage>.log`. It takes about a quarter of an hour.
+It exits 1 if any stage is worse or did not finish, and then ends with the command that reruns only those stages. The full output of a stage is in `build/checkall/<stage>.log`. It takes about a quarter of an hour.
 
 The stages, in order: `generate` (`go generate .` changes nothing), `vet` (build and vet), `archive` (the rebuilt picolibc archive is the tracked one), `test` (`go test ./...`), `muslbuild` (musl compiles and its symbols are the reference's), `conformance`, `conformance-musl` and `conformance-compile`, `libctest-pure` and `libctest-hybrid`, `progtest` and `constructs`.
 
