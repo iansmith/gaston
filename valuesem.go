@@ -696,12 +696,14 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 	omitted := n.Children[1].Kind == KindCondValue // x ?: y
 	switch {
 	case excluded(n.Children[0], condTrue, n.Children[1]):
+		g.genDecided(n.Children[0])
 		arm(n.Children[2])
 		return result
 	case excluded(n.Children[0], condFalse, n.Children[2]):
 		if omitted {
-			arm(n.Children[0])
+			arm(n.Children[0]) // evaluated here, as the value
 		} else {
+			g.genDecided(n.Children[0])
 			arm(n.Children[1])
 		}
 		return result
