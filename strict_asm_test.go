@@ -48,8 +48,14 @@ func parseAsm(t *testing.T, name string) []string {
 			diags = append(diags, context.ReplaceAllString(line, ""))
 		}
 	}
-	if len(diags) != lex.errors {
-		t.Errorf("%d diagnostics but %d errors counted", len(diags), lex.errors)
+	errors := 0
+	for _, d := range diags {
+		if !strings.Contains(d, ": warning: ") {
+			errors++
+		}
+	}
+	if errors != lex.errors {
+		t.Errorf("%d diagnostics but %d errors counted", errors, lex.errors)
 	}
 	return diags
 }
@@ -85,7 +91,8 @@ func TestStrictAsm(t *testing.T) {
 		{"bare", []string{dir + "bare.c:3: " + inline}},
 		{"register_var", []string{dir + "register_var.c:3: " + register, dir + "register_var.c:4: " + register}},
 		{"label", []string{
-			dir + "label.c:3: asm label on 'x', which is not a global symbol, is not supported",
+			// gcc ignores the label of an automatic variable, with this warning
+			dir + "label.c:3: warning: ignoring 'asm' specifier for non-static local variable 'x'",
 			dir + "label.c:4: asm label on 'y', which is not a global symbol, is not supported",
 			dir + "label.c:8: 'g' has two different asm labels",
 			dir + "label.c:9: asm label of 'h' is empty",
