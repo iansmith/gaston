@@ -54,6 +54,9 @@ func makeQuote(s string) string {
 
 // objectName is the name of the object file of source, in the current directory.
 func objectName(source string) string {
+	if source == stdinName {
+		source = "-"
+	}
 	base := filepath.Base(source)
 	return strings.TrimSuffix(base, filepath.Ext(base)) + ".o"
 }
@@ -82,7 +85,9 @@ func (d *depOptions) rule(source, object string, deps []depFile) string {
 			names = append(names, makeQuote(name))
 		}
 	}
-	add(source)
+	if source != stdinName {
+		add(source)
+	}
 	for _, f := range deps {
 		if !f.system || !userOnly {
 			add(f.name)

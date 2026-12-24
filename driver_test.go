@@ -1060,3 +1060,66 @@ func TestDriverAssemblyDependencies(t *testing.T) {
 		}
 	}
 }
+
+// TestDriverStandardInput checks that -x c makes "-", or a file of any name, a
+// C source in every mode, as configure's probes use it.
+func TestDriverStandardInput(t *testing.T) {
+	requireProgRunner(t)
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"h.h": "#define V 7\n", "prog.txt": "int main(void) { return 0; }\n"})
+	const src = "#include \"h.h\"\nint main(void) { return V; }\n"
+	compile := func(args, src string) ran {
+		t.Helper()
+		var out, diag strings.Builder
+		cmd := exec.Command(bin, strings.Fields(args)...)
+		cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = dir, strings.NewReader(src), &out, &diag
+		err := cmd.Run()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			t.Fatal(err)
+		}
+		return ran{stdout: out.String(), stderr: diag.String(), status: cmd.ProcessState.ExitCode()}
+	}
+	for _, tt := range []struct{ args, makes string }{
+		{"-x c -", "a.out"},
+		{"-x c - -o p", "p"},
+		{"-xc - -o p2", "p2"},
+		{"-x c -c -", "-.o"},
+		{"-x c -c - -o o.o", "o.o"},
+		{"-x c -fsyntax-only -", ""},
+		{"-x c prog.txt -o p3", "p3"},
+		{"-fsyntax-only -x c prog.txt", ""},
+	} {
+		before, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := compile(tt.args, src); got.status != 0 {
+			t.Errorf("%s: %s", tt.args, got.stderr)
+			continue
+		}
+		after, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made := len(after) - len(before)
+		if tt.makes == "" && made != 0 {
+			t.Errorf("%s: made %d files", tt.args, made)
+		} else if tt.makes != "" {
+			if _, err := os.Stat(filepath.Join(dir, tt.makes)); err != nil {
+				t.Errorf("%s: %v", tt.args, err)
+			}
+		}
+	}
+	cmd := progCmd(filepath.Join(dir, "p"))
+	if err := cmd.Run(); cmd.ProcessState.ExitCode() != 7 {
+		t.Errorf("the program from standard input: %v", err)
+	}
+	if got := compile("-x c -fsyntax-only -", "int main(void) { return 0 }\n"); got.status == 0 ||
+		!strings.Contains(got.stderr, "<stdin>:1:") {
+		t.Errorf("a syntax error: status %d: %s", got.status, got.stderr)
+	}
+	if got := compile("-", src); got.status == 0 || !strings.Contains(got.stderr, "-E or -x required") {
+		t.Errorf("- without -x: status %d: %s", got.status, got.stderr)
+	}
+}

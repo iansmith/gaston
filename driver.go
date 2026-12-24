@@ -1,7 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -12,15 +16,18 @@ import (
 
 // options is what the command line asks for.
 type options struct {
-	compileOnly   bool // -c
-	preprocStdout bool // -E
-	preprocFile   bool // -preprocess
-	asmMode       bool // -asm
-	linkMode      bool // -link
-	arMode        bool // -ar
-	musl          bool // -musl
-	version       bool // --version
-	dumpMacros    bool // -dM
+	language      string          // of -x, for the inputs that follow
+	asC           map[string]bool // the inputs that -x c says are C
+	syntaxOnly    bool            // -fsyntax-only
+	compileOnly   bool            // -c
+	preprocStdout bool            // -E
+	preprocFile   bool            // -preprocess
+	asmMode       bool            // -asm
+	linkMode      bool            // -link
+	arMode        bool            // -ar
+	musl          bool            // -musl
+	version       bool            // --version
+	dumpMacros    bool            // -dM
 	output        string
 	inputs        []string
 	includePaths  includeFlags
@@ -75,6 +82,7 @@ var valueOptions = []valueOption{
 		if v != "c" && v != "none" {
 			return fmt.Errorf("language %s not supported", v)
 		}
+		o.language = v
 		return nil
 	}},
 	{"-o", func(o *options, v string) error { o.output = v; return nil }},
@@ -94,7 +102,7 @@ func parseArgs(args []string) (*options, error) {
 		"asm": &o.asmMode, "link": &o.linkMode, "ar": &o.arMode, "musl": &o.musl,
 		"nostdinc": &noStdInc, "fpermissive": &permissive, "pedantic-errors": &pedanticErrors,
 		"fgnu89-inline": &gnu89Inline, "mlong-double-64": &useLongDouble64,
-		"dM": &o.dumpMacros, "version": &o.version,
+		"dM": &o.dumpMacros, "version": &o.version, "fsyntax-only": &o.syntaxOnly,
 		"M": &o.deps.only, "MM": &o.deps.onlyUser, "MD": &o.deps.side, "MMD": &o.deps.sideUser,
 		"MP":    &o.deps.phony,
 		"undef": &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
@@ -109,6 +117,12 @@ next:
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") || arg == "-" {
 			o.inputs = append(o.inputs, arg)
+			if o.language == "c" {
+				if o.asC == nil {
+					o.asC = map[string]bool{}
+				}
+				o.asC[arg] = true
+			}
 			continue
 		}
 		if list, ok := strings.CutPrefix(arg, "-Wp,"); ok {
@@ -199,6 +213,10 @@ next:
 	if o.deps.only || o.deps.onlyUser {
 		warnOpts.inhibit = true // as with GCC, -M implies -w
 	}
+	// Only the preprocessor takes standard input without being told what it is.
+	if !o.preprocStdout && slices.Contains(o.inputs, "-") && !o.asC["-"] {
+		return nil, errors.New("-E or -x required when input is from standard input")
+	}
 	if err := o.linkerOptions(o.linkerArgs); err != nil {
 		return nil, err
 	}
@@ -259,3 +277,24 @@ func (o *options) warning(name string) error {
 	}
 	return warnOpts.parse(name)
 }
+
+// inputExt is the extension that says what an input is: ".c" after -x c.
+func (o *options) inputExt(input string) string {
+	if o.asC[input] {
+		return ".c"
+	}
+	return filepath.Ext(input)
+}
+
+// readSource reads a source, "-" for standard input, and returns the name that
+// diagnostics give it.
+func readSource(input string) (name string, src []byte, err error) {
+	if input == "-" {
+		src, err = io.ReadAll(os.Stdin)
+		return stdinName, src, err
+	}
+	src, err = os.ReadFile(input)
+	return input, src, err
+}
+
+const stdinName = "<stdin>"
