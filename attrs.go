@@ -29,6 +29,7 @@ const (
 	attrConstructor
 	attrDestructor
 	attrGNUInline
+	attrReturnsTwice
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
@@ -45,7 +46,8 @@ var attrKinds = map[string]attrKind{
 	"constructor": attrConstructor,
 	"destructor":  attrDestructor,
 
-	"gnu_inline": attrGNUInline,
+	"gnu_inline":    attrGNUInline,
+	"returns_twice": attrReturnsTwice,
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -89,7 +91,8 @@ type SymbolAttrs struct {
 	// destructor.
 	InitArray, FiniArray string
 
-	GNUInline bool // see funcLinkage
+	GNUInline    bool // see funcLinkage
+	ReturnsTwice bool // like setjmp: see frameshare.go
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -504,7 +507,7 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		n.AliasTarget = a.str
 		return
 	}
-	onFunction := a.kind == attrConstructor || a.kind == attrDestructor || a.kind == attrGNUInline
+	onFunction := a.kind == attrConstructor || a.kind == attrDestructor || a.kind == attrGNUInline || a.kind == attrReturnsTwice
 	if onFunction && n.Kind != KindFunDecl {
 		l.Error(fmt.Sprintf("attribute '%s' on '%s', which is not a function", a.name, n.Name))
 		return
@@ -525,6 +528,8 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		s.FiniArray = a.str
 	case attrGNUInline:
 		s.GNUInline = true
+	case attrReturnsTwice:
+		s.ReturnsTwice = true
 	case attrVisibility:
 		if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true

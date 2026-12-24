@@ -581,9 +581,10 @@ func (g *elfGen) load(addr IRAddr, rd int) {
 		}
 		if base == regSP && memSize(kind) == 8 && off%8 == 0 && off/8 < 4096 {
 			g.cb.emitLDRsp(rd, off)
-			return
+		} else {
+			g.loadMem(kind, rd, base, off)
 		}
-		g.loadMem(kind, rd, base, off)
+		g.checkShadow(addr, rd, false)
 	}
 }
 
@@ -596,6 +597,9 @@ func (g *elfGen) store(rd int, dst IRAddr) {
 			panic(fmt.Sprintf("elfgen: integer store to floating-point variable %q in %s", dst.Name, g.fn.Name))
 		}
 		g.storeMem(kind, rd, base, off)
+		if off, ok := g.shadowOf(dst); ok {
+			g.storeMem(kind, rd, base, off)
+		}
 	}
 }
 
@@ -610,6 +614,7 @@ func (g *elfGen) fpLoad(addr IRAddr, fd int) {
 			panic(fmt.Sprintf("elfgen: floating-point load of integer variable %q in %s", addr.Name, g.fn.Name))
 		}
 		g.fpLoadMem(kind, fd, base, off)
+		g.checkShadow(addr, fd, true)
 	}
 }
 
@@ -621,6 +626,9 @@ func (g *elfGen) fpStore(fd int, dst IRAddr) {
 		base, off, kind := g.operand(dst, TypeDouble)
 		if !isFPType(kind) {
 			panic(fmt.Sprintf("elfgen: floating-point store to integer variable %q in %s", dst.Name, g.fn.Name))
+		}
+		if off, ok := g.shadowOf(dst); ok {
+			g.fpStoreMem(kind, fd, base, off)
 		}
 		g.fpStoreMem(kind, fd, base, off)
 	}

@@ -38,6 +38,7 @@ type irGen struct {
 	staticLits      map[*Node]string  // compound literals with static storage → global name
 	complexHelpers  map[string]bool   // routines of complexrt.go that the program calls
 	lattices        partLattices      // of the current function: see localLattices
+	lives           slotLives         // of the temporaries in the frame (frameshare.go)
 	globalLattices  partLattices
 }
 
@@ -251,6 +252,7 @@ func (g *irGen) genFunc(n *Node) {
 		ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, IsWeak: n.IsWeak, SectionName: n.SectionName}
 	g.tempN = 0
 	g.labelN = 0
+	g.lives = slotLives{}
 	g.locals = make(map[string]localInfo)
 	g.currentFuncName = n.Name
 	g.staticLocals = make(map[string]string)
@@ -299,20 +301,28 @@ func (g *irGen) genFunc(n *Node) {
 
 func (g *irGen) genCompound(n *Node) {
 	for _, child := range n.Children {
+		g.genBlockItem(child)
+	}
+}
+
+// genBlockItem generates one declaration or statement of a block.
+func (g *irGen) genBlockItem(child *Node) {
+	defer g.endLives(g.beginLives(&g.lives.stmt))
+	{
 		g.pos = child.Pos
 		if child.Kind == KindStructDef {
 			// Inline struct/union type defined inside a function body.
 			var defErrs []string // reported by semcheck
 			sd := buildStructDef(child, &defErrs, g.prog.StructDefs)
 			g.prog.StructDefs[sd.Name] = sd
-			continue
+			return
 		}
 		if child.Kind == KindFunDecl {
 			// Local function prototype — no codegen needed.
-			continue
+			return
 		}
 		if child.Kind == KindVarDecl && child.IsConst {
-			continue // const locals are folded away by semcheck; no storage needed
+			return // const locals are folded away by semcheck; no storage needed
 		}
 		if child.Kind == KindVarDecl {
 			// Static locals are allocated as globals with a mangled name.
@@ -321,14 +331,15 @@ func (g *irGen) genCompound(n *Node) {
 				g.staticLocals[child.Name] = mangledName
 				g.locals[child.Name] = localInfo{isArray: child.Type == TypeIntArray, isStatic: true}
 				g.addGlobal(child, mangledName)
-				continue
+				return
 			}
 			ct := typeOf(child)
 			if ct.SizeVar != "" {
 				g.allocVLA(child.Name, g.addrOf(ct.SizeVar), max(child.Align, alignofCT(ct, g.prog.StructDefs)))
-				continue
+				return
 			}
 			addr := g.addLocal(child.Name, ct, child.Align)
+			g.bornInBlock()
 			switch {
 			case len(child.Children) == 0:
 			case child.Init != nil && !(ct.Kind == TypeStruct && child.Children[0].Kind != KindInitList):
@@ -360,12 +371,14 @@ func (g *irGen) genStmt(n *Node) {
 	if n.Pos.line > 0 {
 		g.pos = n.Pos
 	}
+	defer g.endLives(g.beginLives(&g.lives.stmt))
 	switch n.Kind {
 	case KindExprStmt:
 		if len(n.Children) > 0 {
 			g.genExpr(n.Children[0])
 		}
 	case KindCompound:
+		defer g.endLives(g.beginLives(&g.lives.block))
 		depth := len(g.vlas)
 		g.genCompound(n)
 		g.leaveScope(depth)
@@ -903,6 +916,9 @@ func (g *irGen) genCall(n *Node) IRAddr {
 	if dst, ok := g.genBuiltin(n); ok {
 		return dst
 	}
+	if g.returnsTwice(n.Name) {
+		g.fn.ReturnsTwice = true
+	}
 	// Phase 1: materialize all args (inner calls complete here, draining pendingParams).
 	slots := g.collectCallArgs(n.Children, n.Callee)
 	// Phase 2: emit IRParams for THIS call only, and the call.
@@ -945,7 +961,7 @@ func (g *irGen) genBuiltinBitop(n *Node) IRAddr {
 func (g *irGen) alloc128Slot() IRAddr {
 	name := fmt.Sprintf("#w%d", g.tempN)
 	g.tempN++
-	return g.addLocal(name, leafCType(TypeInt128), 0)
+	return g.bornNow(&g.lives.stmt, g.addLocal(name, leafCType(TypeInt128), 0))
 }
 
 // widen128 converts an integer of type srcType to a 128-bit slot, extending it
@@ -1096,7 +1112,7 @@ func (g *irGen) divMod128(op string, left, right IRAddr, signed bool) IRAddr {
 func (g *irGen) allocStructSlot(tag string) IRAddr {
 	name := fmt.Sprintf("#sr%d", g.tempN)
 	g.tempN++
-	return g.addLocal(name, structCType(tag), 0)
+	return g.bornNow(&g.lives.stmt, g.addLocal(name, structCType(tag), 0))
 }
 
 // genCompoundLit emits IR for a (Type){init_list} compound literal.
@@ -1109,7 +1125,7 @@ func (g *irGen) genCompoundLit(n *Node) IRAddr {
 	g.tempN++
 
 	ct := typeOf(n)
-	baseAddr := g.addLocal(name, ct, 0)
+	baseAddr := g.bornNow(&g.lives.block, g.addLocal(name, ct, 0))
 	ptrTmp := g.newTemp()
 	g.emit(Quad{Op: IRAddrOf, Dst: ptrTmp, Src1: baseAddr})
 
@@ -1129,6 +1145,9 @@ func (g *irGen) genCompoundLit(n *Node) IRAddr {
 // must be a KindExprStmt; its expression's IRAddr is the return value.
 // If the body is empty or ends in a non-expression statement, AddrConst{0} is returned.
 func (g *irGen) genStmtExpr(n *Node) IRAddr {
+	// Its value outlives its statements.
+	g.lives.held++
+	defer func() { g.lives.held-- }()
 	depth := len(g.vlas)
 	val := g.genStmtExprBody(n)
 	if len(g.vlas) > depth && n.Type == TypeStruct {
