@@ -53,6 +53,22 @@ modes; a vector mode stays an error. The six tests that waited for it pass
 again, and two more: `960416-1` (a cast to a union type) and `pr70460` (the
 distance between two labels is a constant).
 
+Three run-time results are explained and are not defects of the compiler:
+
+- `tinycc/137_funcall_struct_args` (WRONG-EXIT, 0 where gcc's binary exits 26):
+  the program is `void main`, whose exit status is unspecified (C11 5.1.2.2.3).
+  gcc's 26 is `printf`'s return value left in `w0`; gaston returns 0, and the
+  repository's own tests rely on that.
+- `gcc-torture/return-addr` (WRONG-OUTPUT): it prints stack addresses with
+  `%p`, and two runs of gcc's own binary differ. `__builtin_return_address`
+  works.
+- `gcc-torture/ieee/pr36332` (CRASH with the default runtime, PASS with musl):
+  `__LDBL_MAX__` has binary128's value while `long double` in the default
+  runtime holds a double, so the constant is infinity. It waits for the
+  owner's decision on `long double`; making the macros say "double" needs the
+  picolibc port reconfigured as long-double-equals-double (tried: `acosl` is
+  then defined twice and `isnanl_inline` is missing).
+
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
 a wrong result from `main` was not visible.
 
