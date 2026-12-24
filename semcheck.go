@@ -251,8 +251,8 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		}
 		// Any number of declarations and tentative definitions may accompany the definition.
 		defined = defined || existing.isDefined
-		if existing.typ == TypeIntArray && ct.Kind == TypeIntArray && ct.Len < 0 {
-			ct = existing.ct // keep the bound that an earlier declaration gave
+		if !existing.isConst && !(hasInit && n.Unbound) {
+			ct = compositeType(ct, existing.ct) // keep a bound that an earlier declaration gave
 		}
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern, isStatic: n.IsStatic || st.globals[n.Name] != nil && st.globals[n.Name].isStatic,
@@ -351,6 +351,9 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 				st.funcs[sig.Name] = &composite
 				return nil
 			}
+			if !sig.NoProto && !existing.NoProto {
+				sig.typ = compositeFunc(sig.typ, existing.typ)
+			}
 		}
 		// Allow replacing an extern declaration with a full definition.
 		if existing.IsExtern && !sig.IsExtern {
@@ -359,6 +362,11 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 		}
 		// Allow extern re-declaration of an already-defined function.
 		if sig.IsExtern {
+			if existing.typ != nil && sig.typ != nil && !sig.NoProto && !existing.NoProto {
+				composite := *existing
+				composite.typ = sig.typ
+				st.funcs[sig.Name] = &composite
+			}
 			return nil
 		}
 		// GNU C90 "extern inline" is a definition only for inlining, which the
@@ -1138,9 +1146,16 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if useElse {
 				ct, other = elseCT, thenCT
 			}
-			// The result points to a const type if either arm does.
-			if other.Pointee != nil && ct.Kind == TypePtr && ct.Pointee != nil {
-				ct = ptrCType(qualified(ct.Pointee, other.Pointee.quals()))
+			// The result points to the composite of the types that the arms
+			// point to, with the qualifiers of both.
+			if ct.Pointee != nil && other.Pointee != nil {
+				quals := elemQuals(ct.Pointee) | elemQuals(other.Pointee)
+				if compatible(unqualified(ct.Pointee), unqualified(other.Pointee)) {
+					ct = compositeType(ct, other)
+				}
+				if ct.Kind == TypePtr {
+					ct = ptrCType(qualified(ct.Pointee, quals))
+				}
 			}
 			return setType(n, ct)
 		case thenType == TypeStruct && elseType == TypeStruct:

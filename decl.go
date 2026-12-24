@@ -1054,6 +1054,14 @@ func (l *lexer) qualifiedArray(words int, bound *Node) derivation {
 	return derivation{kind: TypeIntArray, bound: bound, inside: true, quals: qualifiers(words &^ arrayStatic)}
 }
 
+// qualifiedStar is the array derivation "[const *]": qualifiers, but not
+// "static", may stand before the star.
+func (l *lexer) qualifiedStar(words int) derivation {
+	dv := l.qualifiedArray(words, nil)
+	dv.star = true
+	return dv
+}
+
 // members builds the nodes of one member declaration.
 func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	if ds.hasStorage() || ds.IsInline || ds.noreturn {

@@ -159,11 +159,14 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 		planInit(&c, n.Children[0].clone(), false, l.sym, errs) // completes the bound
 	}
 	ct := typeOf(&c)
-	if bound && c.Type == TypeIntArray && ct.Len <= 0 {
+	if bound && c.Unbound {
 		ct = was.ct
 	}
 	if n.Kind == KindParam {
 		ct = decay(ct)
+	}
+	if was != nil && !was.isConst && (l.atFileScope() || n.IsExtern && (was.isGlobal || was.decl != nil && was.decl.IsExtern)) && compatible(ct, was.ct) {
+		ct = compositeType(ct, was.ct) // of the same object: with what the earlier declaration knows
 	}
 	e := &symEntry{name: c.Name, typ: ct.Kind, ct: ct, isGlobal: l.inner() == l.scope.scopes[0],
 		isConst: c.IsConst, constVal: c.Val, decl: n}

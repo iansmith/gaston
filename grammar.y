@@ -454,6 +454,7 @@ array_suffix
 	| '[' array_qualifiers ']'               { $$ = yylex.(*lexer).qualifiedArray($2, nil) }
 	| '[' expression ']'                     { $$ = derivation{kind: TypeIntArray, bound: $2} }
 	| '[' array_qualifiers expression ']'    { $$ = yylex.(*lexer).qualifiedArray($2, $3) }
+	| '[' array_qualifiers '*' ']'           { $$ = yylex.(*lexer).qualifiedStar($2) }
 	;
 
 array_qualifiers
