@@ -33,7 +33,7 @@ const (
 )
 
 // attrKinds lists the attributes gaston acts on. Each is also accepted as
-// __name__. Any other attribute is ignored.
+// __name__. Any other attribute is ignored, unless it is in unsupportedAttrs.
 var attrKinds = map[string]attrKind{
 	"packed":     attrPacked,
 	"aligned":    attrAligned,
@@ -46,6 +46,18 @@ var attrKinds = map[string]attrKind{
 	"destructor":  attrDestructor,
 
 	"gnu_inline": attrGNUInline,
+}
+
+// unsupportedAttrs are attributes that gaston does not implement and that
+// change the type, the layout or the behaviour of what they are on: a program
+// compiled without them means something else, so each is an error.
+var unsupportedAttrs = map[string]bool{
+	"vector_size":          true, // the type becomes a vector
+	"mode":                 true, // the type gets another width
+	"scalar_storage_order": true, // the members get another byte order
+	"transparent_union":    true, // another way of passing the argument
+	"ms_struct":            true, // another bit-field layout
+	"cleanup":              true, // a call when the variable leaves its scope
 }
 
 // ELF st_other visibility values by attribute argument.
@@ -214,6 +226,9 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		a := declAttr{kind: attrKinds[name], name: name, decl: l.frame.commas}
 		switch a.kind {
 		case 0:
+			if unsupportedAttrs[name] {
+				l.Error("attribute '" + name + "' is not supported, and the program means something else without it")
+			}
 			continue
 		case attrAligned:
 			if a.num, ok = 16, true; arg != "" {
