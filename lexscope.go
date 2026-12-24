@@ -183,7 +183,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		prev == '(' && top.header && top.stmt == FOR && top.parens == 0
 	afterType, tagKeyword, membersMay := t.afterType, t.tagKeyword, t.membersMay
 	attrAfter := t.attrAfter
-	t.attrAfter = attrAfter && (tok == ATTR_PACKED || tok == ATTR_ALIGNED)
+	t.attrAfter = attrAfter && (tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_TRANSPARENT)
 	declarator := t.declarator
 	t.afterType, t.tagKeyword, t.membersMay, t.declarator = false, 0, false, false
 
@@ -194,7 +194,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		top.inDecl = top.inDecl || atStart
 		t.alignas = append(t.alignas, openAlignas{top, top.parens, afterType})
 		return tok
-	case ATTR_PACKED, ATTR_ALIGNED:
+	case ATTR_PACKED, ATTR_ALIGNED, ATTR_TRANSPARENT:
 		t.afterType, t.tagKeyword, t.membersMay = afterType, tagKeyword, membersMay
 		return tok
 	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128, COMPLEX, AUTO_TYPE:

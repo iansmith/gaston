@@ -203,7 +203,7 @@ func (st *symTable) declaring(sig *FuncSig, errs *[]string) error {
 			// takes the program's.
 		case sig.IsStatic && !old.sig.IsStatic:
 			return fmt.Errorf("static declaration of '%s' follows non-static declaration", sig.Name)
-		case old.declared && !compatibleFuncs(old.sig.typ, sig.typ):
+		case old.declared && !st.agree(old.sig.typ, sig.typ):
 			return fmt.Errorf("conflicting types for '%s'", sig.Name)
 		case !old.implicit || compatibleFuncs(intFunc("").typ, sig.typ):
 		case sig.ReturnType == TypeVoid && !old.declared:

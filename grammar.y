@@ -40,7 +40,7 @@ package main
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
-%token ATTR_PACKED
+%token ATTR_PACKED ATTR_TRANSPARENT
 %token <ival> ATTR_ALIGNED ATTR_MODE
 %token ALIGNAS
 %token CONST_ARG
@@ -98,7 +98,7 @@ package main
 
 // An attribute after a struct specifier belongs to that, not to the declaration.
 %nonassoc BELOW_ATTR
-%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE
+%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_TRANSPARENT
 
 %%
 
@@ -277,6 +277,7 @@ type_attribute
 	: ATTR_PACKED         { $$ = declAttrs{packed: true} }
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
 	| ATTR_MODE           { $$ = modeAttr($1) }
+	| ATTR_TRANSPARENT    { $$ = declAttrs{transparent: true} }
 	;
 
 type_attributes

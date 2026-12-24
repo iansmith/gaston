@@ -38,6 +38,7 @@ const (
 	attrReturns // not one attribute but those that noreturn conflicts with: noreturn.go
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
 	attrCopy    // the attributes of another declaration: copyattr.go
+	attrTransparent // of a union type: transparentunion.go
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -68,6 +69,8 @@ var attrKinds = map[string]attrKind{
 	"noreturn": attrNoReturn,
 
 	"copy": attrCopy,
+
+	"transparent_union": attrTransparent, // transparentunion.go
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -76,7 +79,6 @@ var attrKinds = map[string]attrKind{
 var unsupportedAttrs = map[string]bool{
 	"vector_size":          true, // the type becomes a vector
 	"scalar_storage_order": true, // the members get another byte order
-	"transparent_union":    true, // another way of passing the argument
 
 	"weakref":               true, // the static name stands for another symbol
 	"ifunc":                 true, // the symbol is what a resolver returns
@@ -401,13 +403,15 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 
 func isStructHead(tok int) bool {
 	switch tok {
-	case STRUCT, UNION, ATTR_PACKED, ATTR_ALIGNED:
+	case STRUCT, UNION, ATTR_PACKED, ATTR_ALIGNED, ATTR_TRANSPARENT:
 		return true
 	}
 	return false
 }
 
-func isAttrToken(tok int) bool { return tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_MODE }
+func isAttrToken(tok int) bool {
+	return tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_MODE || tok == ATTR_TRANSPARENT
+}
 
 // endDecl forgets the current declaration. An attribute that is still pending
 // was not applied to anything.
@@ -624,6 +628,10 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		}
 		switch {
 		case onEnum && (a.kind == attrPacked || a.kind == attrAligned) && l.enumIgnores(a):
+		case a.kind == attrTransparent && onEnum:
+			l.ignored(a)
+		case a.kind == attrTransparent:
+			toks, vals = append(toks, ATTR_TRANSPARENT), append(vals, 0)
 		case a.kind == attrPacked:
 			toks, vals = append(toks, ATTR_PACKED), append(vals, 0)
 		case a.kind == attrAligned && onType:
@@ -673,7 +681,7 @@ func (l *lexer) misplacedAttribute() bool {
 // the specifiers before the first one.
 func (l *lexer) inDeclarator() bool {
 	switch l.prevTok {
-	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE:
+	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE, ATTR_TRANSPARENT:
 		return l.attrInDeclarator // what the attribute follows
 	case ID:
 		return l.prevTok2 != ENUM && !isStructHead(l.prevTok2)

@@ -340,6 +340,7 @@ type Node struct {
 	NoPrior       bool      // such a KindVarDecl whose block sees no declaration with linkage, because one without hides the file scope: its linkage is external (C11 6.2.2p4)
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
+	Transparent   bool      // KindStructDef: a union with __attribute__((transparent_union)) in effect (transparentunion.go)
 	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
 	Fn            *FuncType // KindFunDecl: the signature
 	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
@@ -404,6 +405,8 @@ type StructDef struct {
 	Align    int  // alignment in bytes
 	IsUnion  bool // true when this is a union (all fields at offset 0)
 	IsPacked bool // true when declared with __attribute__((packed)): no alignment padding
+
+	Transparent bool // a union that is passed as its first member is (transparentunion.go)
 }
 
 // SizeBytes returns the total byte size of the struct, including tail padding.

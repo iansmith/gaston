@@ -28,6 +28,11 @@ type DeclSpec struct {
 	named     *CType      // struct, enum, typedef name or typeof
 	nNamed    int
 	enumDef   []*Node // the constants of the enum defined here
+
+	// The typedef names so far that name the type itself, and whether they
+	// have the attribute transparent_union: see transparentName.
+	plainNames      int
+	transparentName bool
 	isTagged  bool    // named is a struct, union or enum specifier
 	isAnon    bool    // named is a struct or union defined here without a tag
 	tagDef    bool    // named is a struct, union or enum defined here
@@ -48,6 +53,8 @@ type declAttrs struct {
 	// enumMode is the mode of the enumerated type that is defined here: the
 	// last one, or the first that no enumerated type can have.
 	enumMode int
+	// transparent is the attribute "transparent_union": transparentunion.go.
+	transparent bool
 }
 
 func (a *declAttrs) add(b declAttrs) {
@@ -58,6 +65,7 @@ func (a *declAttrs) add(b declAttrs) {
 		a.enumMode = b.enumMode
 	}
 	a.packed = a.packed || b.packed
+	a.transparent = a.transparent || b.transparent
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
 }
@@ -353,6 +361,9 @@ func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CTyp
 	name := "type name"
 	if d.Name != "" {
 		name = "'" + d.Name + "'"
+	}
+	if attrs.transparent && ctx != inTypedef {
+		l.warn("'transparent_union' attribute ignored")
 	}
 	if attrs.mode == 0 {
 		base := ds.BaseType
@@ -672,6 +683,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
 		old := l.typedefHere(d.Name)
+		l.transparentName(ds, d, ct, attrs.transparent)
 		l.declareName(d.Name, nameTypedef, false)
 		// An asm label (d.label) names nothing here: gcc takes it without a word.
 		if d.Init != nil {
@@ -1162,8 +1174,12 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 	if attrs.mode != 0 {
 		l.Error("mode '" + machineModes[attrs.mode-1].name + "' applied to inappropriate type")
 	}
-	l.addPending(&Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
-		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed})
+	def := &Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
+		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed}
+	l.addPending(def)
+	if attrs.transparent {
+		l.makeTransparent(def)
+	}
 	return spec
 }
 
