@@ -216,6 +216,7 @@ func genIR(prog *Node) *IRProgram {
 				later.waiting[decl.Name] = decl
 				continue
 			}
+			g.warnUnused(decl)
 			g.genFunc(decl)
 			if a := prog.SymAttrs[decl.Name]; a != nil {
 				g.addFuncPointer(a.InitArray, decl.Name)

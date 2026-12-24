@@ -270,6 +270,8 @@ func TestDriverWarnings(t *testing.T) {
 		"pack":     {"pragmas", "#pragma pack(3)\nint x;\n"},
 		"cleanup":  {"attributes", "void f(int *p);\nint g __attribute__((cleanup(f)));\n"},
 		"conflict": {"attributes", "__attribute__((const, noreturn)) int f(int);\n"},
+		"nodisc":   {"unused-result", "[[nodiscard]] int f(void); void g(void) { f(); }\n"},
+		"unused":   {"unused-result", "__attribute__((warn_unused_result)) int f(void); void g(void) { f(); }\n"},
 	}
 	// These are errors without any option, as with gcc 14 and unlike gcc 13.
 	// The call of an undeclared function is gcc 13's warning: see

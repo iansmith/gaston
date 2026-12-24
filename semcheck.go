@@ -47,6 +47,7 @@ type symTable struct {
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
+	nodiscard   map[string]*nodiscardType // unusedresult.go
 	discarded   *Node                   // the expression being checked whose value is not used: see checkDiscarded
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
 	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
@@ -314,6 +315,7 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 	if st.globals[sig.Name] != nil {
 		return fmt.Errorf("'%s' redeclared as a different kind of symbol", sig.Name)
 	}
+	defer st.inheritUnused(st.unusedBefore(sig.Name), sig)
 	st.declareAtomicName(sig)
 	st.declareLibraryName(sig)
 	if err := st.declaring(sig, st.errs); err != nil {
@@ -394,7 +396,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
 	var errs []string
 	st.errs = &errs
-	st.symAttrs = prog.SymAttrs
+	st.symAttrs, st.nodiscard = prog.SymAttrs, prog.Nodiscard
 	resolveBlockScopes(prog, st, &errs)
 	defer st.forward.forget(prog.ForwardEnums)()
 
@@ -535,6 +537,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer st.endBlock(len(st.implicit.open))
 	checkCompound(body, st, n, errs)
 	checkJumps(body, st, errs)
+	st.warnNodiscard(body)
 }
 
 func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
@@ -961,7 +964,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if e == nil {
 			// Not a variable — check if it's a function name used as a value (func ptr assignment).
 			if fn := st.functionNamed(n, errs); fn != nil {
-				n.Type = TypeFuncPtr
+				n.Type, n.NamesFunc = TypeFuncPtr, true
 				n.Pointee = &CType{Kind: TypeFuncPtr, IsFuncType: true, Fn: fn}
 				return TypeFuncPtr
 			}
@@ -1451,10 +1454,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			sig = st.implicitFunc(n, errs)
 		}
 		shown := sourceName(n.Name)
+		called, declared := n.Name, sig
 		if st.miscountsBuiltin(n, sig) {
 			// A call of the function, whatever it is.
 		} else if b := st.inlineBuiltin(n.Name, sig); b != nil {
-			n.Name = b.Name // an operation, not a call: absbuiltin.go
+			n.CalledAs, n.Name = n.Name, b.Name // an operation, not a call: absbuiltin.go
 			if sig.typ == nil || compatibleFuncs(sig.typ, b.typ) {
 				sig = b
 			}
@@ -1468,7 +1472,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		case "__builtin_va_start", "__builtin_va_end", "__builtin_va_copy":
 			checkVABuiltin(n, st, errs)
 		}
-		return st.setCallType(n, sig.funcType(), errs)
+		return st.setCallType(n, st.calleeUnused(called, declared, sig.funcType()), errs)
 
 	case KindIndirectCall:
 		// Children[0] is the callee expression; rest are arguments.
@@ -1526,9 +1530,10 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	}
 	isFunc := st.designatesFunction(expr) && expr.Pointee != nil && expr.Pointee.Fn != nil
 	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFunc {
-		fn := expr.Pointee.Fn
+		fn := *expr.Pointee.Fn
+		fn.Nodiscard = nil // of that function, not of its type
 		n.Kind, n.IsExtern = KindFunDecl, true
-		n.Type, n.StructTag, n.Pointee, n.Fn = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee, fn
+		n.Type, n.StructTag, n.Pointee, n.Fn = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee, &fn
 		n.Children, n.NoProto = fn.paramNodes(), fn.NoProto
 		return
 	}

@@ -42,6 +42,8 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	std               []*stdSpec        // the values of the STD_ATTR tokens: stdattr.go
 	tagAligns         map[string]int    // see stdTagOnly
+	nodiscard         map[string]*nodiscardType // see unusedresult.go
+	unusedParams      []int             // the attributes of parameters that are not built: see unusedParam
 	attrEnd           int               // where the last __attribute__((...)) ends in src
 	closedStruct      bool              // the last '}' closed a struct or union body
 	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
@@ -128,6 +130,7 @@ func (l *lexer) lineMarker() bool {
 func (l *lexer) registerTypedef(name string, ct *CType) {
 	restoreLater(l, l.typedefs, name)
 	l.typedefs[name] = ct
+	l.nameNodiscard(name, ct)
 }
 
 // lookupTypedefCType returns the full *CType registered for a typedef name.
@@ -181,6 +184,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		restoreLater(l, l.enums, tag)
 		l.enums[tag] = ct
 	}
+	l.nodiscardTag("enum", "enum "+name, head.attrs)
 	return &structSpec{typ: ct, enum: constants, attrs: declAttrs{enumMode: head.attrs.enumMode}}
 }
 

@@ -53,6 +53,7 @@ type declAttrs struct {
 	ofEnum       bool       // packed stands behind enum or behind the body of one: the type's, not what is declared with it
 	afterKeyword bool       // from "struct [[a]]": see stdTagOnly
 	late         []declAttr // in brackets, of a parameter: see stdParam
+	nodiscard    *string    // the reason, "" for none: of a struct, union or enum, see unusedresult.go
 	tagVis       bool       // "[[gnu::visibility(v)]]" behind struct, union or enum: see tagVisibility
 }
 
@@ -66,6 +67,9 @@ func (a *declAttrs) add(b declAttrs) {
 	a.packed = a.packed || b.packed
 	a.ofEnum = a.ofEnum || b.ofEnum
 	a.late = append(a.late, b.late...)
+	if b.nodiscard != nil {
+		a.nodiscard = b.nodiscard
+	}
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
 }
@@ -946,7 +950,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	l.inlineParam(ds, d)
 	ct, sizes := l.declared(ds, d, inParam)
 	l.stdParam(ct, d.Name, append(ds.attrs.late, d.attrs.late...))
-	n := ctNode(KindParam, ct, d.Name)
+	n := ctNode(KindParam, l.unusedParam(ct), d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
 	if n.Pos.line == 0 {
 		n.Pos = l.srcPos // no name: where the parameter ends
@@ -1165,6 +1169,11 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 		l.Error(fmt.Sprintf("redefinition of struct or union '%s'", writtenTag(tag)))
 	}
 	spec.typ = structCType(tag)
+	keyword := "struct"
+	if isUnion {
+		keyword = "union"
+	}
+	l.nodiscardTag(keyword, tag, attrs)
 	seen := make(map[string]bool)
 	for i, m := range members {
 		l.memberNames(m, func(name string) {

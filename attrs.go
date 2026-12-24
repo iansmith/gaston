@@ -697,6 +697,8 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 		switch {
 		case functionOnly(a.kind):
 			l.ignored(a)
+		case a.name == "warn_unused_result":
+			l.unusedParams = append(l.unusedParams, len(l.scope.protos))
 		case a.kind == attrNoReturn || a.kind == attrReturns: // noreturn.go
 		case a.kind != attrVisibility && a.kind != attrUsed && a.kind != attrAlwaysInline:
 			l.Error("attribute '" + a.name + "' is not supported here")
@@ -1032,6 +1034,14 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 			}
 			continue
 		}
+		if a.name == "warn_unused_result" {
+			for i, name := range names {
+				if ct := typeWarnUnused(l.typedefs[name]); ct != nil && (a.decl == allDeclarators || a.decl == i) {
+					l.changeTypedef(name, ct)
+				}
+			}
+			continue
+		}
 		if a.kind != attrAligned {
 			l.misplaced(a, false)
 			continue
@@ -1048,10 +1058,15 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 		}
 		ct := *l.typedefs[name]
 		ct.Align = aligns[i]
-		l.typedefs[name] = &ct
-		if l.atFileScope() {
-			l.fileTypedefs[name] = &ct
-		}
+		l.changeTypedef(name, &ct)
+	}
+}
+
+// changeTypedef gives the typedef name that was just declared another type.
+func (l *lexer) changeTypedef(name string, ct *CType) {
+	l.typedefs[name] = ct
+	if l.atFileScope() {
+		l.fileTypedefs[name] = ct
 	}
 }
 
@@ -1063,6 +1078,11 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	l.copyable(n, a)
 	switch a.kind {
 	case attrStandard:
+		if a.name == "nodiscard" && n.Fn != nil {
+			fn := *n.Fn
+			fn.Nodiscard = &a.str
+			n.Fn = &fn
+		}
 		return
 	case attrCopy:
 		l.applyCopy(n, a)
@@ -1085,6 +1105,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 			return
 		}
 	case attrNoReturn, attrReturns:
+		if a.name == "warn_unused_result" {
+			l.warnUnused(n)
+		}
 		l.applyReturning(n, a)
 		return
 	}
@@ -1226,6 +1249,6 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 		}
 	}
 	l.funcLinkage(decls)
-	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels,
+	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels, Nodiscard: l.nodiscard,
 		ForwardEnums: l.forwardEnums}
 }
