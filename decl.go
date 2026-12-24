@@ -930,7 +930,9 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 			l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why))
 		}
 	}
+	l.inline.defining = true
 	l.noteLinkage(ds, d.Name)
+	l.inline.defining = false
 	// The body may have begun: the name belongs to the scope of the file.
 	l.declareIn(l.scope.scopes[0], d.Name, nameOther, true)
 	n.InlineOnly = ds.IsExtern && ds.IsInline // in GNU C90, see funcLinkage
