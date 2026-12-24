@@ -39,6 +39,7 @@ type symTable struct {
 	located     int                   // the number of messages in it that have a position
 	pos         srcPos                // of what is being checked
 	noAddrs     bool                  // evalConst treats addresses as not constant (checkCond)
+	lvalueOnly  *Node                 // the operand of & or typeof being checked: no access to its object
 	implicit    implicitFuncs         // the functions that calls declared, see implicitfn.go
 	extension   int                   // what is being checked is inside this many __extension__
 }
@@ -524,6 +525,9 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
 					e.ct = typeOf(child)
+				} else if err := st.sized(typeOf(child)); err != nil && child.Type == TypeIntArray {
+					// From typeof: written out, the parser reports it.
+					*errs = append(*errs, fmt.Sprintf("local '%s': %v", child.Name, err))
 				}
 			} else {
 				if child.Type == TypeStruct {
@@ -533,6 +537,9 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				} else if child.Type == TypeIntArray {
 					if err := st.sized(typeOf(child).Pointee); err != nil {
 						*errs = append(*errs, fmt.Sprintf("array '%s': %v", child.Name, err))
+					} else if err := st.sized(typeOf(child)); err != nil && len(child.Children) == 0 && !child.IsExtern {
+						// From typeof: written out, the parser reports it.
+						*errs = append(*errs, fmt.Sprintf("local '%s': %v", child.Name, err))
 					}
 				}
 				if err := st.declareLocalFull(child, false); err != nil {
@@ -820,6 +827,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindAddrOf:
 		child := n.Children[0]
+		st.lvalueOnly = child
 		if checkExpr(child, st, errs) == TypeFuncPtr && !st.isLvalue(child) && isLvalueForm(child) {
 			// &f and f are equivalent for functions.
 			n.Type = TypeFuncPtr
@@ -833,6 +841,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		return setType(n, ptrCType(typeOf(child)))
 
 	case KindDeref:
+		lvalueOnly := st.lvalueOnly == n
 		t := checkExpr(n.Children[0], st, errs)
 		if t == TypeFuncPtr {
 			// Dereferencing a function pointer is a no-op in C: (*fnptr)(args) == fnptr(args).
@@ -849,6 +858,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			}
 			n.Type = TypeInt
 			return TypeInt
+		}
+		// The object is not accessed where only its address or its type is
+		// asked for, in &*p and typeof(*p): the type may be incomplete there
+		// (C11 6.5.3.2p3). An array of unknown size is used as a pointer to
+		// its first element, and sizeof reports it.
+		if to := typeOf(n.Children[0]).Pointee; to != nil && (lvalueOnly || to.Kind == TypeIntArray && to.Len < 0 && to.SizeVar == "") {
+			return setType(n, to)
 		}
 		return setType(n, st.pointee(n.Children[0], errs))
 
@@ -1125,6 +1141,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		return n.Type
 
 	case KindAlignof:
+		fromTypeof := n.TypeofExpr != nil
 		resolveTypeof(n, st, errs)
 		var ct *CType
 		var object *Node
@@ -1144,6 +1161,12 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			}
 		} else {
 			ct = typeOf(n)
+		}
+		// An array of unknown size has an alignment only as a declared
+		// object. (A type name without typeof was checked when parsed.)
+		if ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" &&
+			(object == nil && fromTypeof || object != nil && object.Kind == KindDeref) {
+			*errs = append(*errs, "_Alignof of an incomplete type: the array size is missing")
 		}
 		for ct.Kind == TypeIntArray && ct.Align == 0 {
 			ct = ct.Pointee
@@ -1299,6 +1322,9 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		return
 	}
 	n.TypeofExpr = nil
+	if !n.AutoType {
+		st.lvalueOnly = expr
+	}
 	checkExpr(expr, st, errs)
 	if n.AutoType {
 		// The type of the initializer's value: arrays and functions as

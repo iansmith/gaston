@@ -67,6 +67,7 @@ var intSemanticsTests = []string{
 	"attr_mode",
 	"bool_bitfield_init",
 	"bitfield_addr",
+	"incomplete_deref",
 	"typeof_types",
 	"ushort_param",
 	"wide_bitfields",
