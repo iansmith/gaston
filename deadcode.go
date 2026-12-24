@@ -537,7 +537,7 @@ func (g *irGen) genLoopBody(cond, body *Node, end string) (back bool) {
 		g.genDead(body, false)
 	default:
 		start = true
-		g.emit(Quad{Op: IRJumpF, Src1: g.genCond(cond), Extra: end})
+		g.branch(IRJumpF, cond, end)
 		g.genStmt(body)
 	}
 	return g.ends(body, start) || hasJump(body, KindContinue)

@@ -49,6 +49,8 @@ type symTable struct {
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	nodiscard   map[string]*nodiscardType // unusedresult.go
 	funcEnds    map[*Node]funcEnd         // noreturnwarn.go
+	ownReturns  map[string]bool           // see there; nil while parsing
+	parsedAttrs map[string]*SymbolAttrs   // while parsing: those seen so far, for addressType
 	discarded   *Node                   // the expression being checked whose value is not used: see checkDiscarded
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
 	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
@@ -406,6 +408,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	var errs []string
 	st.errs = &errs
 	st.symAttrs, st.nodiscard, st.funcEnds = prog.SymAttrs, prog.Nodiscard, prog.FuncEnds
+	st.ownReturns = ownReturns(prog.Children, func(*Node) {})
 	resolveBlockScopes(prog, st, &errs)
 	defer st.forward.forget(prog.ForwardEnums)()
 
@@ -1529,7 +1532,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	if n.AutoType {
 		// The type of the initializer's value: arrays and functions as
 		// pointers, without the qualifiers of an lvalue.
-		t := unqualified(decay(typeOf(expr)))
+		t := st.addressType(expr, unqualified(decay(typeOf(expr))))
 		switch {
 		case expr.BitWidth > 0:
 			*errs = append(*errs, "'__auto_type' used with a bit-field initializer")
@@ -1564,6 +1567,9 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		}
 	}
 	t := typeOf(expr)
+	if !isFunc {
+		t = st.addressType(expr, t)
+	}
 	if isStrLit(expr) {
 		t = strLitType(expr.Name, strElem(expr)) // an array, not the pointer it becomes
 	}
@@ -1579,7 +1585,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	case elem.Kind == TypeTypeof:
 		st.errorAt(n, errs, "%s declared as array of functions", arrayOfWhat(n))
 	default:
-		t = expr.Pointee // "typeof(f) *p" points to the function type itself
+		t = st.addressType(expr, expr.Pointee) // "typeof(f) *p" points to the function type itself
 	}
 	setDeclType(n, substTypeof(typeOf(n), t))
 	if ct := typeOf(n); ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && (n.Kind == KindVarDecl || n.Kind == KindCompoundLit) {

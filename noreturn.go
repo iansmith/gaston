@@ -18,9 +18,8 @@ import (
 // Such a call is one of the function by its name or by an expression that
 // gives its address, and one through a pointer that is declared with GNU's
 // attribute, which is part of the pointer's type then. gcc ignores the
-// attribute on the typedef name of a function type. That the address of a
-// function declared so has such a type too, as gcc has it, is not seen:
-// "__auto_type p = abort; p();" returns as far as gaston knows.
+// attribute on the typedef name of a function type. The address of a function
+// declared so has such a type too, which __auto_type and typeof give to others.
 //
 // A function that is declared so and returns all the same returns into the
 // code that happens to follow the call, as under gcc.
@@ -107,14 +106,20 @@ func (l *lexer) noReturn(name string) { l.symbolAttrs(name).NoReturn = true }
 // noReturn reports whether a declaration of the function name says that it
 // does not return, or gcc knows that of the name itself.
 func (g *irGen) noReturn(name string) bool {
-	if a := g.prog.SymAttrs[name]; a != nil && a.NoReturn {
+	return noReturnName(name, g.prog.SymAttrs, g.ownReturns)
+}
+
+// noReturnName is noReturn with the attributes of the names and those of the
+// library's that are the program's own (ownReturns).
+func noReturnName(name string, attrs map[string]*SymbolAttrs, own map[string]bool) bool {
+	if a := attrs[name]; a != nil && a.NoReturn {
 		return true
 	}
 	switch name, builtin := strings.CutPrefix(name, builtinPrefix); name {
 	case "unreachable", "trap", "longjmp":
 		return builtin
 	case "abort", "exit", "_Exit", "_exit":
-		return builtin || !g.ownReturns[name] && plainBuiltin(name)
+		return builtin || own != nil && !own[name] && plainBuiltin(name)
 	}
 	return false
 }
@@ -135,17 +140,48 @@ func (g *irGen) callEnds(n *Node) bool {
 // givesNoReturn reports whether every value of the expression n is the address
 // of a function that does not return.
 func (g *irGen) givesNoReturn(n *Node) bool {
+	return onlyGives(n, func(n *Node) bool { return g.isFuncName(n) && g.noReturn(n.Name) })
+}
+
+// onlyGives reports whether every value of the expression n is the address of
+// a function that is accepts.
+func onlyGives(n *Node, is func(*Node) bool) bool {
 	switch n.Kind {
 	case KindVar:
-		return g.isFuncName(n) && g.noReturn(n.Name)
+		return is(n)
 	case KindAddrOf, KindDeref, KindCast:
-		return g.givesNoReturn(n.Children[0])
+		return onlyGives(n.Children[0], is)
 	case KindCommaExpr:
-		return g.givesNoReturn(n.Children[1])
+		return onlyGives(n.Children[1], is)
 	case KindTernary:
-		return g.givesNoReturn(n.Children[1]) && g.givesNoReturn(n.Children[2])
+		return onlyGives(n.Children[1], is) && onlyGives(n.Children[2], is)
 	}
 	return false
+}
+
+// addressType returns ct, the type that typeof or __auto_type takes from the
+// expression n, with the attribute noreturn if n is the address of a function
+// that is declared so. The type of the function itself does not have it, but
+// that of what its address points to does, "*&abort".
+func (st *symTable) addressType(n *Node, ct *CType) *CType {
+	attrs := st.symAttrs
+	if attrs == nil {
+		attrs = st.parsedAttrs
+	}
+	named := func(n *Node) bool { return isFuncName(n, st) && noReturnName(n.Name, attrs, st.ownReturns) }
+	if n.Kind == KindCast || !onlyGives(n, named) { // a cast names the type
+		return ct
+	}
+	if ct.IsFuncType && n.Kind == KindDeref && ct.Fn != nil {
+		out, fn := *ct, *ct.Fn
+		fn.NoReturn = true
+		out.Fn = &fn
+		return &out
+	}
+	if t := typeNoReturn(ct); t != nil {
+		return t
+	}
+	return ct
 }
 
 // typeNoReturn returns ct, the type of a pointer to a function, with the
