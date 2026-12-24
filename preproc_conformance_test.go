@@ -682,7 +682,12 @@ func TestPPIncludeForms(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, diags := ppFiles(t, tt.files, "i1", "i2")
-			if ppTokens(got) != ppTokens(tt.want) || diags != "" {
+			// gcc 13 warns of the two forms that are GNU C's, see TestIncludeForms.
+			wantDiags := map[string]string{
+				"next":   "a.c:3: warning: #include_next in primary source file",
+				"import": "a.c:1: warning: #import is a deprecated GCC extension\na.c:2: warning: #import is a deprecated GCC extension",
+			}[tt.name]
+			if ppTokens(got) != ppTokens(tt.want) || strings.TrimSpace(diags) != wantDiags {
 				t.Errorf("got: %s\nwant: %s\ndiagnostics: %s", got, tt.want, diags)
 			}
 			if os.Getenv("GASTON_CHECK_GCC") == "" {
