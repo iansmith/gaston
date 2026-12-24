@@ -107,6 +107,52 @@ func TestMacroRedefinition(t *testing.T) {
 	}
 }
 
+// TestBackslashAtEnd: a file whose last line ends in a backslash. gcc 13 drops
+// the backslash with a warning in every mode, an error with -pedantic-errors;
+// without a newline after it the backslash is a character of the program.
+func TestBackslashAtEnd(t *testing.T) {
+	const msg = "backslash-newline at end of file"
+	checkOldC(t, []oldCCase{ // each gets a newline at its end
+		{"int x;\n\\", "wwwEE", msg},
+		{"int x; \\", "wwwEE", msg},
+		{"int x;\n#define A 1 \\", "wwwEE", msg},
+		{"int x; /* c */ \\", "wwwEE", msg},
+		{"int x;\n\\\n\\", "wwwEE", msg},
+		{"int x = 1 + \\\n2;", ".....", ""},
+		{"#define A 1 \\\n + 2\nint x = A;", ".....", ""},
+	})
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{
+		"nl.c":      "int x;\n\\\n",
+		"crlf.c":    "int x;\r\n\\\r\n",
+		"lines.c":   "int a = 1 + \\\n 2;\n#define M 3 \\\n  + 4\nint b = M;\n\\\n\\\n\\\n",
+		"comment.c": "int x; // to the end \\\n", // gaston did not come back from this one
+		"inc.c":     "#include \"nl.c\"\nint y;\n",
+		"none.c":    "int x;\n\\",
+		"plain.c":   "int x;",
+	})
+	for _, tt := range []struct{ file, at, opts string }{
+		{"nl.c", "nl.c:2:", ""}, {"crlf.c", "crlf.c:2:", ""}, {"lines.c", "lines.c:6:", ""},
+		{"comment.c", "comment.c:1:", ""}, {"inc.c", "nl.c:2:", ""},
+		{"nl.c", "nl.c:2:", "-pedantic-errors"}, {"nl.c", "nl.c:2:", "-Werror"}, {"nl.c", "", "-w"},
+		{"none.c", "", ""}, {"plain.c", "", ""},
+	} {
+		args := append(strings.Fields(tt.opts), "-c", "-o", os.DevNull, tt.file)
+		got := runIn(t, dir, bin, args...)
+		wantOK := tt.file != "none.c" && tt.opts != "-pedantic-errors" && tt.opts != "-Werror"
+		said := strings.Contains(got.stderr, msg)
+		if (got.status == 0) != wantOK || said != (tt.at != "") || !strings.Contains(got.stderr, tt.at) {
+			t.Errorf("%s %s: status %d, want ok %v and the message at %q:\n%s", tt.file, tt.opts, got.status, wantOK, tt.at, got.stderr)
+		}
+		if checkGcc() {
+			gcc := runIn(t, dir, "gcc", args...)
+			if (gcc.status == 0) != wantOK || strings.Contains(gcc.stderr, msg) != said || !strings.Contains(gcc.stderr, tt.at) {
+				t.Errorf("%s %s: gcc has status %d and\n%s", tt.file, tt.opts, gcc.status, gcc.stderr)
+			}
+		}
+	}
+}
+
 // systemHeaderText is a header with what the preprocessor reports in a
 // program's own files.
 const systemHeaderText = "#ifdef A junk\n#else junk\n#endif junk\n#undef A junk\n#define B 1\n#define B 2\n#define __FILE__ \"s\"\n#undef __LINE__\n"

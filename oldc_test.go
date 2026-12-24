@@ -29,6 +29,7 @@ var oldCPrograms = []string{
 	"endif_label",
 	"extra_tokens",
 	"redefine",
+	"backslash_eof",
 }
 
 func TestOldCPrograms(t *testing.T) {

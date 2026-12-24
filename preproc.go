@@ -2131,7 +2131,8 @@ func needSpace(a, b ppTok) bool {
 func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 	f := &ppFile{name: name, path: path, pathDir: pathDir, line: 1, conds: []condFrame{{active: true}}}
 	src = strings.ReplaceAll(src, "\r\n", "\n")
-	if len(src) > 0 && src[len(src)-1] != '\n' {
+	complete := strings.HasSuffix(src, "\n")
+	if len(src) > 0 && !complete {
 		src += "\n"
 	}
 	if cStd.strict {
@@ -2155,6 +2156,7 @@ func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 	}
 	f.src = text.String()
 	p.files = append(p.files, f)
+	p.endsInSplice(f, complete)
 }
 
 // popFile leaves a file at its end.

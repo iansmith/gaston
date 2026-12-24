@@ -133,3 +133,31 @@ func sameDefinition(a, b *macroDef) bool {
 	}
 	return true
 }
+
+// endsInSplice reports that the last line of f, which has just been read,
+// ends in a backslash: there is no line to join it to. gcc drops the
+// backslash, with a warning that names the line where the joined lines begin.
+// The line gets the newline that every other line has and that the reader
+// counts on: without it a "//" comment there had no end. complete: the file
+// ended in a newline; if not, the backslash is its last character and no
+// splice at all.
+func (p *preprocessor) endsInSplice(f *ppFile, complete bool) {
+	n := len(f.splices)
+	if n == 0 || f.splices[n-1] != len(f.src) {
+		return
+	}
+	if !complete {
+		f.splices = f.splices[:n-1]
+		f.src += "\\\n"
+		return
+	}
+	start := strings.LastIndexByte(f.src, '\n') + 1
+	line := strings.Count(f.src, "\n") + 1
+	for _, at := range f.splices {
+		if at < start {
+			line++ // a line that was joined to one before the last
+		}
+	}
+	f.src += "\n"
+	p.pedwarnAt(line, "backslash-newline at end of file")
+}

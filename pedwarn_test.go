@@ -28,115 +28,116 @@ var oldCOptionCases = map[string]struct{ src, msg string }{
 	"redef":    {"#define A 1\n#define A 2\nint x = A;", "\"A\" redefined"},
 	"ownredef": {"#define __FILE__ \"x\"\nint x;", "\"__FILE__\" redefined"},
 	"ownundef": {"#undef __FILE__\nint x;", "undefining \"__FILE__\""},
+	"bseof":    {"int x;\n\\", "backslash-newline at end of file"},
 }
 
 // oldCOptions says what gcc 13 makes of each message under the options at the
 // end of the line: '.' nothing, 'w' a warning, 'E' an error. The columns are
 // the keys of oldCOptionCases.
 const oldCOptions = `
-call     int      ret      param    lib      libty    data     dint     proto    retno    retval   retvoid  colon    index    endif    tokens   redef    ownredef ownundef
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        (none)
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -std=c99
-.        .        .        .        .        w        w        .        .        .        w        .        .        .        w        w        w        w        w        -std=gnu89
-.        .        .        .        .        w        w        .        .        .        w        .        .        .        w        w        w        w        w        -std=c89
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors
-.        .        .        .        .        w        E        .        E        .        E        E        E        E        E        E        E        E        w        -std=gnu89 -pedantic-errors
-.        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        -w
-E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        -Werror
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Werror -Wno-error
-w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        -pedantic
-E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        -pedantic -Werror
-.        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        -pedantic-errors -w
-.        w        w        w        .        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Wno-implicit-function-declaration
-E        w        w        w        E        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Werror=implicit-function-declaration
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Wno-error=implicit-function-declaration
-w        .        .        .        w        w        w        .        .        w        w        .        .        .        w        w        w        w        w        -Wno-implicit-int
-w        E        E        E        w        w        w        E        .        w        w        .        .        .        w        w        w        w        w        -Werror=implicit-int
-.        .        .        .        .        w        w        .        .        w        w        .        .        .        w        w        w        w        w        -Wno-implicit
-E        E        E        E        E        w        w        E        .        w        w        .        .        .        w        w        w        w        w        -Werror=implicit
-.        .        .        .        .        w        w        .        .        .        .        .        .        .        w        w        w        w        w        -Wno-all
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Wall
-w        .        .        .        w        w        w        .        .        .        w        .        .        .        w        w        w        w        w        -std=gnu89 -Wimplicit-function-declaration
-.        w        w        .        .        w        w        w        .        .        w        .        .        .        w        w        w        w        w        -std=gnu89 -Wimplicit-int
-w        w        w        .        w        w        w        w        .        .        w        .        .        .        w        w        w        w        w        -std=gnu89 -Wimplicit
-w        w        w        .        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -std=gnu89 -Wall
-.        .        .        w        .        w        w        .        .        .        w        .        .        .        w        w        w        w        w        -std=gnu89 -Wextra
-.        .        w        .        .        w        w        .        .        w        w        .        .        .        w        w        w        w        w        -std=gnu89 -Wreturn-type
-.        .        .        w        .        w        w        .        .        .        w        .        .        .        w        w        w        w        w        -std=gnu89 -Wmissing-parameter-type
-E        .        .        .        E        w        w        .        .        .        w        .        .        .        w        w        w        w        w        -std=gnu89 -Werror=implicit-function-declaration
-.        E        E        .        .        w        w        E        .        .        w        .        .        .        w        w        w        w        w        -std=gnu89 -Werror=implicit-int
-E        E        E        .        E        w        w        E        .        .        w        .        .        .        w        w        w        w        w        -std=gnu89 -Werror=implicit
-.        .        E        .        .        w        w        .        .        E        E        .        .        .        w        w        w        w        w        -std=gnu89 -Werror=return-type
-.        .        .        .        .        E        E        .        .        .        E        .        .        .        E        E        E        E        E        -std=gnu89 -Werror
-E        E        E        .        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        -std=gnu89 -Wall -Werror
-.        .        w        .        .        w        w        .        .        w        w        .        .        .        w        w        w        w        w        -std=gnu89 -Wall -Wno-implicit
-.        w        w        .        .        w        E        w        E        .        E        E        E        E        E        E        E        E        w        -std=gnu89 -pedantic-errors -Wimplicit-int
-w        .        .        .        w        w        E        .        E        .        E        E        E        E        E        E        E        E        w        -std=gnu89 -pedantic-errors -Wimplicit-function-declaration
-w        w        w        .        w        w        E        w        E        w        E        E        E        E        E        E        E        E        w        -std=gnu89 -pedantic-errors -Wall
-.        E        E        E        .        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-implicit-function-declaration
-E        .        .        .        E        w        E        .        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-implicit-int
-w        E        E        E        w        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-error=implicit-function-declaration
-w        E        E        E        w        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -Wno-error=implicit-function-declaration -pedantic-errors
-E        w        w        w        E        w        E        w        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-error=implicit-int
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-error=implicit
-.        .        .        .        .        w        E        .        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-implicit
-w        E        E        E        w        E        E        E        .        E        E        .        .        .        E        E        E        E        E        -Werror -Wno-error=implicit-function-declaration
-E        w        w        w        E        E        E        w        .        E        E        .        .        .        E        E        E        E        E        -Werror -Wno-error=implicit-int
-E        .        .        .        E        E        E        .        .        E        E        .        .        .        E        E        E        E        E        -Werror -Wno-implicit-int
-.        w        w        w        .        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Wno-implicit -Wimplicit-int
-.        w        w        w        .        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Wimplicit-int -Wno-implicit
-E        w        w        w        E        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Werror=implicit -Wno-error=implicit-int
-.        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        -Werror=implicit-int -w
-w        w        w        w        w        .        w        w        .        w        w        .        .        .        w        w        w        w        w        -Wno-builtin-declaration-mismatch
-w        w        w        w        w        E        w        w        .        w        w        .        .        .        w        w        w        w        w        -Werror=builtin-declaration-mismatch
-E        E        E        E        E        .        E        E        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-builtin-declaration-mismatch
-E        E        E        E        E        w        E        E        .        E        E        .        .        .        E        E        E        E        E        -Werror -Wno-error=builtin-declaration-mismatch
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        .        w        w        w        w        -Wno-endif-labels
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        E        w        w        w        w        -Werror=endif-labels
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        .        E        E        E        w        -pedantic-errors -Wno-endif-labels
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        w        E        E        E        w        -pedantic-errors -Wno-error=endif-labels
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -Wno-error=endif-labels -pedantic-errors
-E        E        E        E        E        E        E        E        .        E        E        .        .        .        w        E        E        E        E        -Werror -Wno-error=endif-labels
-w        w        w        w        w        w        w        w        .        .        .        .        .        .        w        w        w        w        w        -Wno-return-type
-w        w        w        w        w        w        w        w        .        E        E        .        .        .        w        w        w        w        w        -Werror=return-type
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Wreturn-type
-E        E        E        E        E        w        E        E        E        .        .        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-return-type
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-error=return-type
-E        E        E        E        E        w        E        E        E        w        w        E        E        E        E        E        E        E        w        -pedantic-errors -Wreturn-type -Wno-error=return-type
-E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        -Werror -Wno-error=return-type
-E        E        E        E        E        E        E        E        .        .        .        .        .        .        E        E        E        E        E        -Werror -Wno-return-type
-E        E        E        E        E        w        E        E        .        E        E        .        .        .        .        E        E        E        w        -pedantic-errors -Wno-pedantic
-E        E        E        E        E        w        E        E        w        E        E        w        w        w        E        E        E        E        w        -pedantic-errors -Wno-error=pedantic
-w        w        w        w        w        w        w        w        E        w        w        E        E        E        E        w        w        w        w        -Wpedantic -Werror=pedantic
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        .        w        w        w        w        -Wpedantic -Wno-pedantic
-.        .        .        .        .        w        w        .        w        .        w        w        w        w        w        w        w        w        w        -std=c89 -pedantic
-.        .        .        .        .        w        E        .        E        .        E        E        E        E        E        E        E        E        w        -std=c89 -pedantic-errors
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        .        w        w        w        w        -Wno-pedantic
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -Wno-error=pedantic -pedantic-errors
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -Wno-pedantic -pedantic-errors
-E        E        E        E        E        w        w        E        .        E        E        .        .        .        w        w        w        w        w        -Wno-error=implicit-int -Werror=all
-E        E        E        E        E        w        w        E        .        w        w        .        .        .        w        w        w        w        w        -Wno-error=implicit-int -Werror=implicit
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        .        E        E        E        w        -Wno-endif-labels -pedantic-errors
-w        w        w        w        w        w        w        w        E        w        w        E        E        E        E        w        w        w        w        -Wno-error=endif-labels -Werror=pedantic
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        w        E        E        E        w        -Wendif-labels -Wno-error=endif-labels -pedantic-errors
-E        w        w        w        E        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Wimplicit-int -Wno-error=implicit-int -Werror=implicit
-w        E        E        E        w        E        E        E        .        E        E        .        .        .        E        E        E        E        E        -Wno-error=implicit-function-declaration -Werror
-E        E        E        E        E        w        w        E        .        E        E        .        .        .        w        w        w        w        w        -Wno-error=return-type -Werror=all
-w        E        E        E        w        w        w        E        .        w        w        .        .        .        w        w        w        w        w        -Wno-error=all -Werror=implicit-int
-E        E        E        E        E        w        w        E        .        E        E        .        .        .        w        w        w        w        w        -Werror=all
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -Wno-error=all -pedantic-errors
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        -Wextra
-E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        -Wall -Wextra -Werror
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -pedantic-errors -Wno-error
-E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        -Wno-error=pedantic -Werror
-.        .        .        .        .        E        E        .        E        .        E        E        E        E        E        E        E        E        E        -std=gnu89 -pedantic -Werror
-.        .        .        .        .        w        w        .        w        .        w        w        w        w        w        w        w        w        w        -std=gnu89 -Wpedantic
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        -std=c99 -pedantic-errors
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        .        .        -Wno-builtin-macro-redefined
-w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        E        E        -Werror=builtin-macro-redefined
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        .        .        -pedantic-errors -Wno-builtin-macro-redefined
-E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        w        w        -pedantic-errors -Wno-error=builtin-macro-redefined
-E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        w        w        -Werror -Wno-error=builtin-macro-redefined
+call     int      ret      param    lib      libty    data     dint     proto    retno    retval   retvoid  colon    index    endif    tokens   redef    ownredef ownundef bseof
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        (none)
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -std=c99
+.        .        .        .        .        w        w        .        .        .        w        .        .        .        w        w        w        w        w        w        -std=gnu89
+.        .        .        .        .        w        w        .        .        .        w        .        .        .        w        w        w        w        w        w        -std=c89
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors
+.        .        .        .        .        w        E        .        E        .        E        E        E        E        E        E        E        E        w        E        -std=gnu89 -pedantic-errors
+.        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        -w
+E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        E        -Werror
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Werror -Wno-error
+w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        w        -pedantic
+E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        E        -pedantic -Werror
+.        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        -pedantic-errors -w
+.        w        w        w        .        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Wno-implicit-function-declaration
+E        w        w        w        E        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Werror=implicit-function-declaration
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Wno-error=implicit-function-declaration
+w        .        .        .        w        w        w        .        .        w        w        .        .        .        w        w        w        w        w        w        -Wno-implicit-int
+w        E        E        E        w        w        w        E        .        w        w        .        .        .        w        w        w        w        w        w        -Werror=implicit-int
+.        .        .        .        .        w        w        .        .        w        w        .        .        .        w        w        w        w        w        w        -Wno-implicit
+E        E        E        E        E        w        w        E        .        w        w        .        .        .        w        w        w        w        w        w        -Werror=implicit
+.        .        .        .        .        w        w        .        .        .        .        .        .        .        w        w        w        w        w        w        -Wno-all
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Wall
+w        .        .        .        w        w        w        .        .        .        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Wimplicit-function-declaration
+.        w        w        .        .        w        w        w        .        .        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Wimplicit-int
+w        w        w        .        w        w        w        w        .        .        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Wimplicit
+w        w        w        .        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Wall
+.        .        .        w        .        w        w        .        .        .        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Wextra
+.        .        w        .        .        w        w        .        .        w        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Wreturn-type
+.        .        .        w        .        w        w        .        .        .        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Wmissing-parameter-type
+E        .        .        .        E        w        w        .        .        .        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Werror=implicit-function-declaration
+.        E        E        .        .        w        w        E        .        .        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Werror=implicit-int
+E        E        E        .        E        w        w        E        .        .        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Werror=implicit
+.        .        E        .        .        w        w        .        .        E        E        .        .        .        w        w        w        w        w        w        -std=gnu89 -Werror=return-type
+.        .        .        .        .        E        E        .        .        .        E        .        .        .        E        E        E        E        E        E        -std=gnu89 -Werror
+E        E        E        .        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        E        -std=gnu89 -Wall -Werror
+.        .        w        .        .        w        w        .        .        w        w        .        .        .        w        w        w        w        w        w        -std=gnu89 -Wall -Wno-implicit
+.        w        w        .        .        w        E        w        E        .        E        E        E        E        E        E        E        E        w        E        -std=gnu89 -pedantic-errors -Wimplicit-int
+w        .        .        .        w        w        E        .        E        .        E        E        E        E        E        E        E        E        w        E        -std=gnu89 -pedantic-errors -Wimplicit-function-declaration
+w        w        w        .        w        w        E        w        E        w        E        E        E        E        E        E        E        E        w        E        -std=gnu89 -pedantic-errors -Wall
+.        E        E        E        .        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-implicit-function-declaration
+E        .        .        .        E        w        E        .        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-implicit-int
+w        E        E        E        w        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-error=implicit-function-declaration
+w        E        E        E        w        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -Wno-error=implicit-function-declaration -pedantic-errors
+E        w        w        w        E        w        E        w        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-error=implicit-int
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-error=implicit
+.        .        .        .        .        w        E        .        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-implicit
+w        E        E        E        w        E        E        E        .        E        E        .        .        .        E        E        E        E        E        E        -Werror -Wno-error=implicit-function-declaration
+E        w        w        w        E        E        E        w        .        E        E        .        .        .        E        E        E        E        E        E        -Werror -Wno-error=implicit-int
+E        .        .        .        E        E        E        .        .        E        E        .        .        .        E        E        E        E        E        E        -Werror -Wno-implicit-int
+.        w        w        w        .        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Wno-implicit -Wimplicit-int
+.        w        w        w        .        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Wimplicit-int -Wno-implicit
+E        w        w        w        E        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Werror=implicit -Wno-error=implicit-int
+.        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        .        -Werror=implicit-int -w
+w        w        w        w        w        .        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Wno-builtin-declaration-mismatch
+w        w        w        w        w        E        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Werror=builtin-declaration-mismatch
+E        E        E        E        E        .        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-builtin-declaration-mismatch
+E        E        E        E        E        w        E        E        .        E        E        .        .        .        E        E        E        E        E        E        -Werror -Wno-error=builtin-declaration-mismatch
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        .        w        w        w        w        w        -Wno-endif-labels
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        E        w        w        w        w        w        -Werror=endif-labels
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        .        E        E        E        w        E        -pedantic-errors -Wno-endif-labels
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        w        E        E        E        w        E        -pedantic-errors -Wno-error=endif-labels
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -Wno-error=endif-labels -pedantic-errors
+E        E        E        E        E        E        E        E        .        E        E        .        .        .        w        E        E        E        E        E        -Werror -Wno-error=endif-labels
+w        w        w        w        w        w        w        w        .        .        .        .        .        .        w        w        w        w        w        w        -Wno-return-type
+w        w        w        w        w        w        w        w        .        E        E        .        .        .        w        w        w        w        w        w        -Werror=return-type
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Wreturn-type
+E        E        E        E        E        w        E        E        E        .        .        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-return-type
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-error=return-type
+E        E        E        E        E        w        E        E        E        w        w        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wreturn-type -Wno-error=return-type
+E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        E        -Werror -Wno-error=return-type
+E        E        E        E        E        E        E        E        .        .        .        .        .        .        E        E        E        E        E        E        -Werror -Wno-return-type
+E        E        E        E        E        w        E        E        .        E        E        .        .        .        .        E        E        E        w        E        -pedantic-errors -Wno-pedantic
+E        E        E        E        E        w        E        E        w        E        E        w        w        w        E        E        E        E        w        E        -pedantic-errors -Wno-error=pedantic
+w        w        w        w        w        w        w        w        E        w        w        E        E        E        E        w        w        w        w        w        -Wpedantic -Werror=pedantic
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        .        w        w        w        w        w        -Wpedantic -Wno-pedantic
+.        .        .        .        .        w        w        .        w        .        w        w        w        w        w        w        w        w        w        w        -std=c89 -pedantic
+.        .        .        .        .        w        E        .        E        .        E        E        E        E        E        E        E        E        w        E        -std=c89 -pedantic-errors
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        .        w        w        w        w        w        -Wno-pedantic
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -Wno-error=pedantic -pedantic-errors
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -Wno-pedantic -pedantic-errors
+E        E        E        E        E        w        w        E        .        E        E        .        .        .        w        w        w        w        w        w        -Wno-error=implicit-int -Werror=all
+E        E        E        E        E        w        w        E        .        w        w        .        .        .        w        w        w        w        w        w        -Wno-error=implicit-int -Werror=implicit
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        .        E        E        E        w        E        -Wno-endif-labels -pedantic-errors
+w        w        w        w        w        w        w        w        E        w        w        E        E        E        E        w        w        w        w        w        -Wno-error=endif-labels -Werror=pedantic
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        w        E        E        E        w        E        -Wendif-labels -Wno-error=endif-labels -pedantic-errors
+E        w        w        w        E        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Wimplicit-int -Wno-error=implicit-int -Werror=implicit
+w        E        E        E        w        E        E        E        .        E        E        .        .        .        E        E        E        E        E        E        -Wno-error=implicit-function-declaration -Werror
+E        E        E        E        E        w        w        E        .        E        E        .        .        .        w        w        w        w        w        w        -Wno-error=return-type -Werror=all
+w        E        E        E        w        w        w        E        .        w        w        .        .        .        w        w        w        w        w        w        -Wno-error=all -Werror=implicit-int
+E        E        E        E        E        w        w        E        .        E        E        .        .        .        w        w        w        w        w        w        -Werror=all
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -Wno-error=all -pedantic-errors
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        w        w        w        -Wextra
+E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        E        -Wall -Wextra -Werror
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -pedantic-errors -Wno-error
+E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        E        E        E        -Wno-error=pedantic -Werror
+.        .        .        .        .        E        E        .        E        .        E        E        E        E        E        E        E        E        E        E        -std=gnu89 -pedantic -Werror
+.        .        .        .        .        w        w        .        w        .        w        w        w        w        w        w        w        w        w        w        -std=gnu89 -Wpedantic
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        E        w        E        -std=c99 -pedantic-errors
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        .        .        w        -Wno-builtin-macro-redefined
+w        w        w        w        w        w        w        w        .        w        w        .        .        .        w        w        w        E        E        w        -Werror=builtin-macro-redefined
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        .        .        E        -pedantic-errors -Wno-builtin-macro-redefined
+E        E        E        E        E        w        E        E        E        E        E        E        E        E        E        E        E        w        w        E        -pedantic-errors -Wno-error=builtin-macro-redefined
+E        E        E        E        E        E        E        E        .        E        E        .        .        .        E        E        E        w        w        E        -Werror -Wno-error=builtin-macro-redefined
 `
 
 // TestOldCOptions: -w, -Werror, the -W options, -pedantic and -pedantic-errors
