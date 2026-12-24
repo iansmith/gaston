@@ -105,7 +105,7 @@ Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does 
 - **Inline assembly.** An `asm` statement with a non-empty template is an error: gaston has no assembler. Many programs have a C fallback which a configure option or a macro selects. `.s` and `.S` files are passed to the host's `gcc`.
 - **Shared libraries.** `-shared` is an error. `-fPIC` and `-fpie` give a warning and static, position-dependent code. There is no `dlopen` of libraries.
 - **`long double`** is the same as `double` under `-musl` (`sizeof` 8, `-mlong-double-64`), and the library is built so. An object that gcc built with its 16-byte `long double` disagrees with it wherever one is passed.
-- **`-S`** is refused: gaston does not write assembly for an assembler.
+- **`-S`** writes no assembly: gaston's assembly text is not checked by an assembler. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.
 - **Optimization.** gaston does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.
 
 ### Without `-musl`

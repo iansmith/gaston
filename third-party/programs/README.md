@@ -163,9 +163,11 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
 
 ### Known differences that stay
 
-- `-S` is refused. The text of `-asm` is never assembled, so offering it to build
-  systems would be a claim that nothing checks. gzip's probe for an underscore
-  before symbols fails and still answers right.
+- `-S` writes no assembly. The text of `-asm` is never assembled, so offering it
+  to build systems would be a claim that nothing checks. `-S -o /dev/null`
+  compiles and writes nothing, which is what Kbuild's `cc-option` needs; with a
+  real output it is an error, so gzip's probe for an underscore before symbols
+  fails and still answers right.
 - `$CC -v` says "GCC ... is not GCC". zlib's configure looks for `gcc` in lower
   case, does not find it, and builds with `-O` and without `HAVE_HIDDEN`. No
   result changes.
