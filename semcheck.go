@@ -213,7 +213,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	}
 	if existing, ok := st.globals[n.Name]; ok {
 		declared := ct
-		if hasInit && ct.Kind == TypeIntArray && ct.Len == 0 {
+		if hasInit && n.Unbound {
 			declared = arrayCType(ct.Pointee, -1) // "T a[] = ...": the initializer tells the bound
 		}
 		if !existing.isConst && !compatible(existing.ct, declared) {
@@ -392,8 +392,9 @@ func semCheck(prog *Node, requireMain bool) error {
 				var was *CType
 				if e := st.globals[decl.Name]; e != nil {
 					was = e.ct
-					if was.Kind == TypeIntArray && was.Len > 0 && decl.Type == TypeIntArray && typeOf(decl).Len == 0 {
+					if was.Kind == TypeIntArray && was.Len > 0 && decl.Unbound {
 						setDeclType(decl, arrayCType(typeOf(decl).Pointee, was.Len)) // "T a[] = ...", with the bound given before
+						decl.Unbound = false
 					}
 				}
 				if err := st.declareGlobalFull(decl); err != nil {
@@ -1365,6 +1366,9 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		t = expr.Pointee // "typeof(f) *p" points to the function type itself
 	}
 	setDeclType(n, substTypeof(typeOf(n), t))
+	if ct := typeOf(n); ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && (n.Kind == KindVarDecl || n.Kind == KindCompoundLit) {
+		n.Unbound = true // as if written "T a[]": an initializer tells the bound
+	}
 }
 
 // checkWritable reports a store, described by what, into the read-only lvalue n.

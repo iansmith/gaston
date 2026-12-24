@@ -115,7 +115,7 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 	}
 	was := l.sym.globals[c.Name]
 	bound := l.atFileScope() && was != nil && was.typ == TypeIntArray && was.ct.Len > 0 // by an earlier declaration
-	if n.Kind == KindVarDecl && c.Type == TypeIntArray && c.Val <= 0 && len(n.Children) > 0 && !bound {
+	if n.Kind == KindVarDecl && c.Unbound && len(n.Children) > 0 && !bound {
 		planInit(&c, n.Children[0].clone(), false, l.sym, errs) // completes the bound
 	}
 	ct := typeOf(&c)

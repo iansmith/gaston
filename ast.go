@@ -358,6 +358,7 @@ type Node struct {
 	AutoType      bool      // KindVarDecl declared with __auto_type: TypeofExpr is a copy of its initializer
 	Extension     bool      // the operand of __extension__, or a declaration after it: no pedantic diagnostics
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
+	Unbound       bool      // KindVarDecl, KindCompoundLit: an array written without a bound, which its initializer tells: Val is 0 until planInit has seen it
 }
 
 // StructField is one field in a struct definition (or union).

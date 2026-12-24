@@ -173,7 +173,7 @@ func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]stri
 		p.checked[n] = true
 	}
 	t := initTypeOf(typeOf(decl))
-	if t.kind == TypeIntArray && t.count <= 0 {
+	if t.kind == TypeIntArray && (t.count < 0 || decl.Unbound) {
 		t.count = -1 // completed by the initializer
 	}
 	p.top = t
@@ -207,11 +207,12 @@ func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]stri
 
 	switch t.kind {
 	case TypeIntArray:
-		if t.count < 1 {
-			t.count = 1
+		if t.count < 0 {
+			t.count = 1 // nothing told the bound, which is an error reported above
 		}
-		if decl.Val <= 0 {
-			decl.Val = t.count
+		// "T a[] = {}" (GNU, and C23) is an array of no elements, like "T a[0]".
+		if decl.Unbound || decl.Val < 0 {
+			decl.Val, decl.Unbound = t.count, false
 		}
 		size = p.sizeOf(t)
 	default:

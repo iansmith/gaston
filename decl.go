@@ -630,10 +630,12 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 			l.noteLinkage(ds, d.Name)
 		}
 	} else {
-		if ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && d.Init != nil {
+		unbound := ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && d.Init != nil
+		if unbound {
 			ct = arrayCType(ct.Pointee, 0) // size inferred from the initializer
 		}
 		n = ctNode(KindVarDecl, ct, d.Name)
+		n.Unbound = unbound
 		n.Pos = d.pos
 		n.IsStatic, n.IsExtern, n.IsRegister = ds.IsStatic, ds.IsExtern, ds.automatic == "register"
 		n.AutoType = isAuto
@@ -786,7 +788,7 @@ func (l *lexer) useFuncName(name string) {
 // funcNameDecl returns the declaration of a funcName in the current function.
 func (l *lexer) funcNameDecl(name string) *Node {
 	n := ctNode(KindVarDecl, arrayCType(constType(leafCType(TypeChar)), 0), name)
-	n.IsStatic = true
+	n.IsStatic, n.Unbound = true, true
 	n.Children = []*Node{strLitNode(l.function, TypeChar)}
 	return n
 }
