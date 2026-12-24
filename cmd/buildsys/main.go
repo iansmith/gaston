@@ -40,6 +40,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"gaston/internal/rundir"
 )
 
 const (
@@ -504,16 +506,21 @@ func execute(ctx context.Context, dir, log string, env, argv []string, stdin str
 	if strings.Contains(name, "/") {
 		name = filepath.Join(dir, name)
 	}
-	cmd := exec.CommandContext(ctx, name, argv[1:]...)
-	cmd.Dir = dir
-	// The build must not depend on the caller's environment.
-	cmd.Env = append([]string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + dir, "LANG=C", "LC_ALL=C", "TZ=UTC"}, env...)
-	cmd.Stdin = strings.NewReader(stdin)
-	cmd.Stdout, cmd.Stderr = f, f
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
-	err = cmd.Run()
+	_, err = rundir.Run(func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, name, argv[1:]...)
+		cmd.Dir = dir
+		// The build must not depend on the caller's environment.
+		cmd.Env = append([]string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + dir, "LANG=C", "LC_ALL=C", "TZ=UTC"}, env...)
+		cmd.Stdin = strings.NewReader(stdin)
+		cmd.Stdout, cmd.Stderr = f, f
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = time.Second
+		return cmd
+	})
+	if rundir.CannotStart(err) {
+		fatalf("cannot start %s in %s: %v", name, dir, err)
+	}
 	class := pass
 	switch {
 	case ctx.Err() != nil:

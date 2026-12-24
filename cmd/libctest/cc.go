@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"gaston/internal/rundir"
 )
 
 // libc-test is built by its own Makefile, so that its rules and per-test .mk
@@ -249,11 +251,16 @@ func runAR(args []string) error {
 func runTool(limit time.Duration, stdout, stderr io.Writer, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	// The Makefile preprocesses options.h.in from standard input.
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
-	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	_, err := rundir.Run(func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, name, args...)
+		// The Makefile preprocesses options.h.in from standard input.
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+		cmd.WaitDelay = time.Second
+		return cmd
+	})
+	if rundir.CannotStart(err) {
+		fmt.Fprintf(stderr, "libctest: cannot start %s: %v\n", name, err)
+	}
 	if ctx.Err() != nil {
 		fmt.Fprintf(stderr, "%s: timed out after %s\n", name, limit)
 	}
