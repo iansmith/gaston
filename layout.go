@@ -298,7 +298,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			}
 			unit := size * 8
 			_, align, _ := layoutOf(typeOf(child), defs)
-			if child.BitWidth < 0 { // ":0" closes the container
+			if child.BitWidth < 0 { // ":0" closes the container; no packing changes where
 				pos, bit = alignUp(bytes(), align), 0
 				end = max(end, pos)
 				sd.Align = max(sd.Align, align)
@@ -309,7 +309,21 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				continue
 			}
 			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: child.BitWidth, CT: typeOf(child)}
-			if packed {
+			if child.Align > 0 {
+				// Its own aligned attribute: it begins on such a boundary,
+				// in a packed struct too.
+				own := limitAlign(child.Align, n.Pack)
+				pos, bit = alignUp(bytes(), own), 0
+				sd.Align = max(sd.Align, own)
+			}
+			if n.Pack > 0 {
+				// Under #pragma pack gcc puts a bit-field at the next bit,
+				// whatever the limit, and its type's alignment, limited,
+				// counts for the struct.
+				f.ByteOffset, f.BitOffset = pos, bit
+				f.IsPackedBits = true
+				sd.Align = max(sd.Align, limitAlign(align, n.Pack))
+			} else if packed {
 				f.ByteOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
 			} else if align != size {
@@ -365,6 +379,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		if child.Align > align {
 			align = child.Align
 		}
+		align = limitAlign(align, n.Pack)
 		if align > sd.Align {
 			sd.Align = align
 		}

@@ -40,6 +40,7 @@ type frame struct {
 	frameSize int
 	align     int // of the frame: 16, or more if a local variable needs it
 	entrySP   int // if align > 16: offset of the slot with the value of SP on entry
+	shadow    map[string]int // with frameCheck: a second slot for each temporary that shares one
 
 	// Variadic functions (varargs.go).
 	grSave int          // save area for X0-X7: the last 64 bytes of the frame
@@ -242,15 +243,24 @@ func buildFrame(fn *IRFunc) *frame {
 	}
 
 	// Local variables. Slots are whole 8-byte words, so that temporaries stay
-	// aligned and a struct can be passed in registers.
+	// aligned and a struct can be passed in registers. The compiler's own
+	// temporaries that are not needed at the same time share theirs
+	// (frameshare.go), after the storage of everything else.
+	lives := sharedLives(fn)
+	shared := make(map[string]bool, len(lives))
+	for _, l := range lives {
+		shared[l.name] = true
+	}
 	for _, loc := range fn.Locals {
-		align := loc.Align
-		if align < 8 {
-			align = 8
+		if !shared[loc.Name] {
+			align := loc.Align
+			if align < 8 {
+				align = 8
+			}
+			offset = alignUp(offset, align)
+			f.offsets[loc.Name] = offset
+			offset += alignUp(loc.Size, 8)
 		}
-		offset = alignUp(offset, align)
-		f.offsets[loc.Name] = offset
-		offset += alignUp(loc.Size, 8)
 		switch {
 		case loc.IsVLA:
 			f.isArrPtr[loc.Name] = true
@@ -261,16 +271,24 @@ func buildFrame(fn *IRFunc) *frame {
 		}
 	}
 
-	// Temporaries: scan all quads.
+	// The temporaries that share nothing: scan all quads.
 	for _, q := range fn.Quads {
 		for _, addr := range [3]IRAddr{q.Dst, q.Src1, q.Src2} {
-			if addr.Kind == AddrTemp {
+			if addr.Kind == AddrTemp && !shared[addr.Name] {
 				if _, seen := f.offsets[addr.Name]; !seen {
 					f.offsets[addr.Name] = offset
 					offset += 8
 				}
 			}
 		}
+	}
+	places, top := placeLives(lives, offset)
+	for name, off := range places {
+		f.offsets[name] = off
+	}
+	offset = top
+	if frameCheck {
+		offset = f.addShadows(lives, offset)
 	}
 
 	// 16-byte alignment.

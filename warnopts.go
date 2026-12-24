@@ -28,6 +28,8 @@ var systemHeaders = map[string]bool{}
 var warningClasses = []struct{ text, class string }{
 	{"#warning", "cpp"},
 	{"invalid #pragma", "pragmas"},
+	{"#pragma pack", "pragmas"},
+	{"alignment must be a small power of two", "pragmas"},
 	{"implicit declaration of function", "implicit-function-declaration"},
 	{"incompatible implicit declaration of built-in function", "builtin-declaration-mismatch"},
 	{"defaults to 'int'", "implicit-int"},

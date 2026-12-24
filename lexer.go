@@ -39,6 +39,7 @@ type lexer struct {
 	frames            []declFrame       // enclosing declarations, one per open '{'
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
+	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
 	symAttrs          map[string]*SymbolAttrs
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
@@ -297,6 +298,9 @@ func (l *lexer) scanTok(lval *yySymType) int {
 	if tok == int(';') || tok == int('{') || tok == int('}') {
 		l.sawRegister = false
 	}
+	if tok == int('}') {
+		l.packClosed = l.pack // for the struct that ends here, if one does
+	}
 	return tok
 }
 
@@ -375,7 +379,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
-		case c == '#' && l.lineMarker():
+		case c == '#' && (l.lineMarker() || l.packPragma()):
 		default:
 			goto scan
 		}

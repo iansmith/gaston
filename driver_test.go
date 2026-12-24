@@ -258,6 +258,7 @@ func TestDriverWarnings(t *testing.T) {
 		"intconv":  {"int-conversion", "int *p; long l; void f(void) { p = l; }\n"},
 		"implicit": {"implicit-function-declaration", "int f(void) { return g(); }\n"},
 		"builtin":  {"builtin-declaration-mismatch", "int __sync_fetch_and_add(int *, int);\n"},
+		"pack":     {"pragmas", "#pragma pack(3)\nint x;\n"},
 	}
 	// These are errors without any option, as with gcc 14 and unlike gcc 13.
 	// The call of an undeclared function is gcc 13's warning: see

@@ -600,7 +600,8 @@ func TestPPPragma(t *testing.T) {
 		{"error", "#pragma GCC error \"stop\"\n", "a.c:1: #pragma GCC error \"stop\""},
 	})
 	// gcc implements these; without them the program would mean something else.
-	for _, name := range []string{"pack", "weak", "redefine_extname", "scalar_storage_order"} {
+	// (#pragma pack is implemented: pragmapack.go.)
+	for _, name := range []string{"weak", "redefine_extname", "scalar_storage_order"} {
 		_, diags := ppFiles(t, map[string]string{"a.c": "#pragma " + name + " x\n"})
 		if want := "a.c:1: #pragma " + name + " is not supported\n"; diags != want {
 			t.Errorf("#pragma %s:\n got: %s\nwant: %s", name, diags, want)

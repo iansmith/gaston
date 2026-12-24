@@ -202,6 +202,8 @@ const (
 	IRFCopySign
 	IRFAbs    // Dst(double) = |Src1|; ARM64: FABS
 	IRFMaxNum // Dst(double) = the larger of Src1 and Src2, a number over a NaN; ARM64: FMAXNM
+
+	irOpCount // the number of opcodes: frameshare.go says of each what it reads and writes
 )
 
 // AddrKind identifies what an IR address refers to.
@@ -287,6 +289,11 @@ type IRLocal struct {
 	Align     int      // required alignment in bytes
 	Inline    bool     // aggregate or 128-bit integer: an operand naming it means its address
 	IsVLA     bool     // the slot holds the address of storage allocated at run time
+
+	// A local that may share its storage is used, by name or through a
+	// pointer, by the quads from Born up to Dies only (frameshare.go). Dies
+	// is 0 for every other local.
+	Born, Dies int
 }
 
 // IRFunc is the IR for one function.
@@ -301,6 +308,7 @@ type IRFunc struct {
 	ParamStructTag  []string   // parallel to ParamType; non-empty when ParamType[i]==TypeStruct
 	IsVariadic   bool       // true if this function accepts variadic arguments
 	HasVLA       bool       // true if any local is a VLA (requires FP-relative frame addressing)
+	ReturnsTwice bool       // calls setjmp, vfork or another function that returns twice: no storage is shared
 	IsStatic     bool       // true for static functions (internal linkage; STB_LOCAL in ELF)
 	IsWeak       bool       // true for __attribute__((weak)) functions
 	SectionName  string     // non-empty for __attribute__((section("name")))

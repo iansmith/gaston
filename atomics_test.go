@@ -374,9 +374,9 @@ unsigned long big(int n, int *p, long *shared, unsigned char *b) {
 		if (!__atomic_compare_exchange_n(shared, &e, e * 3, 0, 5, 5))
 			s += 1000;
 `)
-	for k := 0; k < 9000; k++ {
+	for k := 0; k < 16000; k++ {
 		fmt.Fprintf(&b, "\t\ts += p[%d] + (s << %d) + i;\n", k&7, 1+k%3)
-		if k%1500 == 0 {
+		if k%2500 == 0 {
 			b.WriteString("\t\ts += __atomic_fetch_xor(b, (unsigned char)s, 5); e = 77;\n" +
 				"\t\ts += __atomic_compare_exchange_n(shared, &e, 5, 0, 5, 5) + e;\n")
 		}
