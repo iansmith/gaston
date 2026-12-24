@@ -22,11 +22,24 @@ import (
 // A function that is declared so and returns all the same returns into the
 // code that happens to follow the call, as under gcc.
 
-// returnsAttrs are the attributes that gcc does not accept together with the
-// attribute noreturn, besides returns_twice: of two that conflict, on one
-// declaration of a function or on several, the first stays and the other is
-// ignored. gaston does nothing else with them (ignoredAttrs). _Noreturn and
-// the standard [[noreturn]] are not ignored for them.
+// conflictingAttrs are the attributes that gcc does not accept together, each
+// with those that it conflicts with: of two on one declaration of a function
+// or on several, the first stays and the other is ignored with a warning.
+// Neither _Noreturn nor the standard [[noreturn]] is ignored so, but the
+// second is an attribute that others are ignored for.
+var conflictingAttrs = map[string][]string{
+	"alloc_align":        {"const", "pure", "noreturn"},
+	"alloc_size":         {"const", "pure", "noreturn"},
+	"const":              {"pure", "malloc", "alloc_align", "alloc_size", "noreturn"},
+	"malloc":             {"const", "pure", "noreturn"},
+	"noreturn":           {"const", "pure", "malloc", "returns_twice", "alloc_align", "alloc_size", "warn_unused_result"},
+	"pure":               {"const", "malloc", "alloc_align", "alloc_size", "noreturn"},
+	"returns_twice":      {"noreturn"},
+	"warn_unused_result": {"noreturn"},
+}
+
+// returnsAttrs are those of them that gaston does nothing else with
+// (ignoredAttrs).
 var returnsAttrs = attrSet("alloc_align", "alloc_size", "const", "malloc", "pure", "warn_unused_result")
 
 // aboutReturning reports whether an attribute of this kind takes part in that.
@@ -67,22 +80,52 @@ func (l *lexer) applyReturning(n *Node, a declAttr) {
 	if n.Kind != KindFunDecl && !byTypeof {
 		return
 	}
-	switch s := l.symbolAttrs(n.Name); {
-	case a.kind == attrReturns:
-		s.setReturns(a.name)
-	case s.returns != "" && a.num != standardSyntax:
-		l.warn(fmt.Sprintf("ignoring attribute 'noreturn' because it conflicts with attribute '%s'", s.returns))
-	default:
+	s := l.symbolAttrs(n.Name)
+	if l.holds(n, s, a) && a.kind == attrNoReturn {
 		s.NoReturn = true
 	}
 }
 
-// setReturns records an attribute that noreturn conflicts with, unless the
-// function has that one already.
-func (s *SymbolAttrs) setReturns(name string) {
-	if !s.NoReturn && s.returns == "" {
-		s.returns = name
+// holds records the attribute a, one of conflictingAttrs, of the declaration n
+// among those of its symbol s, and reports whether it counts. It does not if
+// it conflicts with one that the function has, or if it says something about a
+// result that the function does not have; gcc has a warning for each.
+func (l *lexer) holds(n *Node, s *SymbolAttrs, a declAttr) bool {
+	if a.num != standardSyntax || a.kind != attrNoReturn {
+		conflict := false
+		for _, other := range conflictingAttrs[a.name] {
+			if s.held[other] {
+				conflict = true
+				l.warn(fmt.Sprintf("ignoring attribute '%s' because it conflicts with attribute '%s'", a.name, other))
+			}
+		}
+		if conflict {
+			return false
+		}
 	}
+	if n.Kind == KindFunDecl {
+		switch a.name {
+		case "malloc", "alloc_size", "alloc_align":
+			if !isAddressType(n.Type) {
+				l.warn(fmt.Sprintf("'%s' attribute ignored on a function that does not return a pointer", a.name))
+				return false
+			}
+		case "const", "pure":
+			if n.Type == TypeVoid {
+				l.warn(fmt.Sprintf("'%s' attribute on function returning 'void'", a.name))
+			}
+		case "warn_unused_result":
+			if n.Type == TypeVoid {
+				l.ignored(a)
+				return false
+			}
+		}
+	}
+	if s.held == nil {
+		s.held = make(map[string]bool)
+	}
+	s.held[a.name] = true
+	return true
 }
 
 // symbolAttrs returns the attributes of the symbol name, to be changed.

@@ -510,6 +510,9 @@ func TestHasAttributeClaims(t *testing.T) {
 		src := attributeUses[name]
 		if src == "" {
 			src = "void f(void) __attribute__((" + withAttrArgs(name) + "));"
+			if returnsAttrs[name] { // the most of them say something about a pointer that is returned
+				src = "void *f(int) __attribute__((" + withAttrArgs(name) + "));"
+			}
 		}
 		if err, warnings := compileWarnings(t, src+"\n"); err != "" || strings.Contains(warnings, "ignored") {
 			t.Errorf("%s\n\terror %q, warnings %q", src, err, warnings)

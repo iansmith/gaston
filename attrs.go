@@ -321,8 +321,8 @@ type SymbolAttrs struct {
 
 	Used, AlwaysInline bool // on a function: see ondemand.go
 
-	NoReturn bool   // a call of it does not return: noreturn.go
-	returns  string // the attribute that says it returns, "" for none: noreturn.go
+	NoReturn bool            // a call of it does not return: noreturn.go
+	held     map[string]bool // the attributes of conflictingAttrs that it has: noreturn.go
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -986,8 +986,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrGNUInline:
 		s.GNUInline = true
 	case attrReturnsTwice:
-		s.ReturnsTwice = true
-		s.setReturns(a.name)
+		if l.holds(n, s, a) {
+			s.ReturnsTwice = true
+		}
 	case attrNoInstrument:
 		s.NoInstrument = true
 	case attrUsed:
