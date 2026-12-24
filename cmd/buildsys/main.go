@@ -80,6 +80,20 @@ type pkg struct {
 
 var configureCC = []string{"CC={cc}"}
 
+// busybox builds BusyBox with its own Makefile, which is Kbuild, and runs its
+// testsuite. The config step (a script of workloads/) is defconfig without tc,
+// and what the build needs of the host; the test step gives the testsuite's
+// lines the form that testResults reads. make's arguments come after CC.
+func busybox(name string, makeArgs ...string) pkg {
+	// bzip2 and the kernel's headers are in the directories of the config step.
+	const withHost = `PATH=$PWD/host:$PATH exec make "$@" CONFIG_EXTRA_CFLAGS=-I$PWD/kernel`
+	return pkg{name: name, dir: "busybox-1.36.1", steps: []step{
+		{name: "config", argv: []string{"sh", "-s"}, input: "buildsys-busybox-config.sh"},
+		{name: "make", argv: append([]string{"sh", "-c", withHost, "make", "{j}", "CC={cc}", "HOSTCC=gcc"}, makeArgs...)},
+		{name: "test", argv: []string{"sh", "-s"}, input: "buildsys-busybox-test.sh", wants: " tests\n"},
+	}}
+}
+
 // curl builds curl and runs its unit tests, which need no server. They are
 // built with --enable-debug only. The options without a library keep configure
 // from finding the host's.
@@ -181,6 +195,11 @@ var packages = []pkg{
 	// lib/easy_lock.h waits with inline asm where it has <stdatomic.h>. Without
 	// it libcurl uses a pthread mutex, and the tests run.
 	curl("curl-mutex", "ac_cv_header_stdatomic_h=no"),
+	// Kbuild links the objects of a directory into one with "$(LD) -r", and
+	// LD is "$(CC) -nostdlib": gaston's linker makes executables only. With
+	// the host's gcc for that one link the rest is gaston's.
+	busybox("busybox"),
+	busybox("busybox-ld", "LD=gcc -nostdlib"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
