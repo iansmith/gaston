@@ -581,6 +581,10 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 						l.pedantic(variableSize + d.Name + "' at file scope")
 					}
 				}
+				l.variableBound(d, isConst)
+				if !l.strict && !l.atFileScope() && ctx != inMember && n >= 0 {
+					isConst = false // a variable length array for gcc, though it has a size
+				}
 			}
 			if ctx == inParam && !isConst {
 				l.checkBound(dv.bound, name)
