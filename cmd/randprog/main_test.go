@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -126,6 +127,29 @@ func TestParseSeeds(t *testing.T) {
 	for _, s := range []string{"", "7-3", "-1", "a-b", "1-"} {
 		if _, _, err := parseSeeds(s); err == nil {
 			t.Errorf("accepted %q", s)
+		}
+	}
+}
+
+// Every profile is one csmith accepts: it rejects an option it does not have.
+func TestProfiles(t *testing.T) {
+	csmith, err := exec.LookPath("csmith")
+	if err != nil {
+		t.Skip("csmith is not installed")
+	}
+	for name, p := range profiles {
+		dir := t.TempDir()
+		args := append([]string{"--seed", "1"}, p.args...)
+		if p.probs != "" {
+			if err := os.WriteFile(filepath.Join(dir, "probs"), []byte(p.probs), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			args = append(args, "--probability-configuration", "probs")
+		}
+		if r := run(dir, time.Minute, nil, csmith, append(args, "-o", "p.c")...); r.failed() {
+			t.Errorf("%s: %s", name, message(r))
+		} else if info, err := os.Stat(filepath.Join(dir, "p.c")); err != nil || info.Size() == 0 {
+			t.Errorf("%s: no program: %s", name, r.out)
 		}
 	}
 }
