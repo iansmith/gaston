@@ -1,0 +1,24 @@
+1 __typeof__(p[f()]) c
+1 __typeof__(p + f()) c
+2 __typeof__(p + f()) c = p + f()
+1 __typeof__(*(p + f())) c
+0 __typeof__(p[0][f()]) c
+1 __typeof__(a[f()]) c
+0 __typeof__(&a[f()]) c
+1 typedef __typeof__(a[f()]) U; U x, y
+1 (__typeof__(a[f()]) *)0
+1 sizeof(__typeof__(a[f()]))
+0 sizeof(__typeof__(p + f()))
+1 static __typeof__(p + f()) c
+1 (__typeof__(p + f())){p}
+0 __builtin_types_compatible_p(__typeof__(p + f()), int)
+0 _Alignof(__typeof__(a[f()]))
+1 __typeof__((f(), p)) c
+1 __typeof__(f() ? p : 0) c
+0 __typeof__(sizeof a[f()]) c
+1 __typeof__(__typeof__(a[f()]) *) c
+1 __auto_type c = p + f()
+1 for (__typeof__(p + f()) c = p; c < p + 2; c++)
+0 int g(__typeof__(p + f()) c)
+0 __typeof__(p[i++]) c
+1

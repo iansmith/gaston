@@ -119,6 +119,46 @@ func typeSpecifier(ct *CType) specifier {
 	return func(ds *DeclSpec) { ds.named = ct; ds.nNamed++ }
 }
 
+// typeofExpression is typeof(e), or typeof_unqual(e) if unqual is set, which
+// begins at mark (notEvaluated). As in
+// gcc, e is evaluated if its type is variably modified, like the bounds of a
+// type name; only one that does something needs it. gcc has the type of
+// "&a" for a variable length array a pass for one that is not.
+func (l *lexer) typeofExpression(mark int, e *Node, unqual bool) specifier {
+	if !l.atFileScope() && len(l.scope.protos) == 0 && e.Kind != KindAddrOf && hasEffect(e) && variablyModified(l.typeofQuietly(e), l.sym.structDefs) {
+		size := &Node{Kind: KindVarDecl, Type: TypeUnsignedLong, Name: fmt.Sprint(sizeVarPrefix, l.sizeVars), Pos: e.Pos}
+		l.sizeVars++
+		zero := &Node{Kind: KindNum, Type: TypeUnsignedLong, Pos: e.Pos}
+		size.Children = []*Node{{Kind: KindCommaExpr, Quiet: true, Pos: e.Pos, Children: []*Node{e.clone(), zero}}}
+		e.Unqual = unqual
+		return typeofName(&TypeName{CT: &CType{Kind: TypeTypeof, TypeofExpr: e}, sizes: []*Node{size}}, false)
+	}
+	l.notEvaluated(mark)
+	return typeofOperand(e, unqual)
+}
+
+// typeofQuietly returns the type of e. What is wrong with e is reported where
+// the type is used.
+func (l *lexer) typeofQuietly(e *Node) *CType {
+	defer l.inFunctionBody()()
+	n := ctNode(KindCast, &CType{Kind: TypeTypeof, TypeofExpr: e.clone()}, "")
+	var ignored []string
+	resolveTypeof(n, l.sym, &ignored)
+	return typeOf(n)
+}
+
+// hasEffect reports whether evaluating n may do more than give a value.
+func hasEffect(n *Node) bool {
+	switch n.Kind {
+	case KindAssign, KindCompoundAssign, KindPostInc, KindPostDec, KindPreInc, KindPreDec,
+		KindCall, KindFuncPtrCall, KindIndirectCall, KindStmtExpr, KindVAArg:
+		return true
+	case KindSizeof, KindAlignof:
+		return false
+	}
+	return slices.ContainsFunc(n.Children, func(c *Node) bool { return c != nil && hasEffect(c) })
+}
+
 // autoSpecifier is __auto_type. Only declare gives it a meaning; BaseType is
 // int for the declarations that it rejects.
 func autoSpecifier(ds *DeclSpec) {
@@ -1434,11 +1474,13 @@ func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
 // a part of that operand: quietly (evalwarn.go). Else, for a pointer to a
 // variable length array, they are only checked, and e is a constant.
 func (l *lexer) sizeofSizes(tn *TypeName, mark int, e *Node) *Node {
-	if !isVLA(tn.CT) {
+	if !l.namesVLA(tn) {
 		l.notEvaluated(mark)
 		for _, size := range tn.sizes {
-			count := size.Children[0].Children[0] // see variableArray
-			l.checkBound(count.Children[0], "type name")
+			if value := size.Children[0]; value.Kind == KindBinOp { // see variableArray
+				count := value.Children[0]
+				l.checkBound(count.Children[0], "type name")
+			}
 		}
 		return e
 	}
@@ -1448,6 +1490,19 @@ func (l *lexer) sizeofSizes(tn *TypeName, mark int, e *Node) *Node {
 		c.Quiet = true
 	}
 	return e
+}
+
+// namesVLA reports whether tn, which has the given sizes, is a variable length
+// array itself.
+func (l *lexer) namesVLA(tn *TypeName) bool {
+	if isVLA(tn.CT) || len(tn.sizes) == 0 {
+		return len(tn.sizes) > 0
+	}
+	elem := tn.CT
+	for elem.Kind == TypeIntArray && elem.Pointee != nil {
+		elem = elem.Pointee
+	}
+	return elem.Kind == TypeTypeof && isVLA(l.typeofQuietly(elem.TypeofExpr))
 }
 
 // sizedType checks that tn names a type that has a size.
