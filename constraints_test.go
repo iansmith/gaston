@@ -1145,6 +1145,28 @@ func TestForwardEnumPositionRun(t *testing.T) {
 	checkGccProgram(t, "testdata/enum_forward_position.want", "testdata/enum_forward_position.c")
 }
 
+// TestIncompleteParameter: a function whose prototype has a parameter of an
+// enum type that is not defined (GNU C) cannot be called: gcc "type of formal
+// parameter 1 is incomplete". The prototype alone is fine, and so is a call
+// after the definition of the enum.
+func TestIncompleteParameter(t *testing.T) {
+	const decls = "enum xie; void xg(enum xie); "
+	checkSeverities(t, []sevTest{
+		{ifPedantic, decls + "void (*xp)(enum xie) = xg; enum xie { XA }; void xh(void) { xg(XA); xp(XA); }", true},
+		{always, decls + "void xf(void) { xg(0); }", true},
+		{always, "void xg(enum xie); void xf(void) { xg(0); }", true},
+		{always, decls + "void xf(void) { xg(0); } enum xie { XA }; void xh(void) { xg(XA); }", true},
+		{always, decls + "void xf(void) { (void)sizeof(xg(0)); }", true},
+		{always, "enum xie; void xk(int, enum xie, const enum xie); void xf(void) { xk(0, 0, 0); }", true},
+		{always, "enum xie; void xf(void (*xp)(enum xie)) { xp(0); }", true},
+		{always, "enum xie; void xf(void (*xp)(enum xie)) { (*xp)(0); }", true},
+		{always, "enum xie; void xf(void (**xpp)(enum xie)) { (*xpp)(0); }", true},
+		{always, "enum xie; void xf(void (**xpp)(enum xie)) { xpp[0](0); }", true},
+		{always, "enum xie; struct xs { void (*xm)(enum xie); } xv; void xf(void) { xv.xm(0); }", true},
+		{always, "enum xie; void (*xr(void))(enum xie); void xf(void) { xr()(0); }", true},
+	})
+}
+
 // TestEnumScope: the definition of an enum in a scope that has not declared
 // its tag is a new type (C11 6.7.2.3p4-5): one that an enclosing scope refers
 // to stays incomplete, gcc "invalid use of undefined type 'enum xie'", and a
