@@ -349,6 +349,7 @@ func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CTyp
 			// A declaration with linkage in a block is moved to file scope
 			// (resolveBlockScopes), where what its typeof names in the
 			// function is not in scope: the type is needed now.
+			defer l.inFunctionBody()()
 			base = l.typeofNow(base, name)
 		}
 		return l.declaredType(base, d, ctx)
@@ -953,6 +954,19 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		out = append(out, n)
 	}
 	return out
+}
+
+// inFunctionBody gives the declarations seen so far (l.sym) what checking a
+// statement expression needs, in the body of a function: a function it is in
+// and a scope for what it declares, which the returned function removes. The
+// parameters and locals of the function itself are in l.sym as they are.
+func (l *lexer) inFunctionBody() (leave func()) {
+	st := l.sym
+	if st.locals != nil {
+		return func() {}
+	}
+	st.locals, st.currentFunc = make(map[string]*symEntry), &Node{Kind: KindFunDecl, Name: l.function}
+	return func() { st.locals, st.currentFunc = nil, nil }
 }
 
 // typeofNow returns base with typeof(expr) replaced by the type of expr, for
