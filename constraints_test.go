@@ -1194,6 +1194,37 @@ func TestEnumParameterRun(t *testing.T) {
 	checkGccProgram(t, "testdata/enum_param.want", "testdata/enum_param.c")
 }
 
+// TestTentativeEnum: a tentative definition at file scope may have the type
+// of an enum that is defined further on (GNU C), as with a struct; gcc asks
+// for the size at the end of the file, "storage size of 'xv' isn't known".
+// An initializer, an array and a block need the type at once.
+func TestTentativeEnum(t *testing.T) {
+	const def = " enum xie { XA, XB = 1L << 40 };"
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "enum xie xv;" + def + " int xh(void) { return sizeof xv; }", true},
+		{ifPedantic, "enum xie xv;" + def + " int xa[sizeof xv == 8 ? 1 : -1]; enum xie xv = XB;", true},
+		{ifPedantic, "enum xie xv, *xp = &xv; enum xie xv;" + def + " enum xie xv; int xh(void) { return *xp + xv; }", true},
+		{ifPedantic, "volatile enum xie xv; static const enum xie xc;" + def + " int xh(void) { return xc + xv; }", true},
+		{ifPedantic, "typedef enum xie XT; XT xv;" + def + " int xh(void) { return xv; }", true},
+		{ifPedantic, "enum xie xv; void xf(void) { enum xie *xq = &xv; (void)xq; }" + def, true},
+		{always, "enum xie xv;", true},
+		{always, "static enum xie xv;", true},
+		{always, "enum xie xv; void xf(void) { enum xie { XA }; }", true},
+		{always, "enum xie xv; int xh(void) { return xv; }" + def, true},
+		{always, "enum xie xv; int xa[sizeof xv];" + def, true},
+		{always, "enum xie xv = 0;" + def, true},
+		{always, "enum xie xv[2];" + def, true},
+		{always, "void xf(void) { enum xie xv; enum xie { XA }; }", true},
+		{always, "void xf(void) { static enum xie xv; enum xie { XA }; }", true},
+	})
+}
+
+// TestTentativeEnumRun: the objects have the size, the alignment and the
+// values of the complete type.
+func TestTentativeEnumRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_tentative.want", "testdata/enum_tentative.c")
+}
+
 // TestEnumScope: the definition of an enum in a scope that has not declared
 // its tag is a new type (C11 6.7.2.3p4-5): one that an enclosing scope refers
 // to stays incomplete, gcc "invalid use of undefined type 'enum xie'", and a
