@@ -872,7 +872,7 @@ unary_expr
 cast_expr
 	: unary_expr          { $$ = $1 }
 	| '(' storage_type_name ')' cast_expr
-		{ $$ = yylex.(*lexer).castType(yylex.(*lexer).plainType($2, "a cast")).node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$); $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).castType(yylex.(*lexer).castName($2, $4)).node(KindCast); $$.Children = []*Node{$4}; $$ = yylex.(*lexer).withSizes($2, $$); $$.Pos = $<pos>1 }
 	;
 
 term

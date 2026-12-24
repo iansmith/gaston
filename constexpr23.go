@@ -150,6 +150,7 @@ func (l *lexer) storageOfLiteral(ds *DeclSpec) *literalClass {
 
 // plainType returns tn, the type name of what is no compound literal.
 func (l *lexer) plainType(tn *TypeName, where string) *TypeName {
+	l.strictHere(tn.unproto)
 	if tn.storage != nil {
 		l.Error("storage class specifier in " + where)
 	}

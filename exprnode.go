@@ -8,6 +8,7 @@ type TypeName struct {
 	CT      *CType
 	sizes   []*Node       // see declaredType and withSizes
 	storage *literalClass // of a compound literal: see constexpr23.go
+	unproto int           // how often it has "()" that is no prototype: strictproto.go
 }
 
 // node returns a node of the given kind carrying the type, in the same field

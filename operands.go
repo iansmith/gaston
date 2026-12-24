@@ -296,6 +296,7 @@ func (l *lexer) sizeNode(tn *TypeName, kind NodeKind) *Node {
 // literalType checks the type name of a compound literal, which names an
 // object type or an array of unknown size (C11 6.5.2.5p1).
 func (l *lexer) literalType(tn *TypeName) *TypeName {
+	l.strictHere(tn.unproto)
 	if tn.CT.IsFuncType {
 		l.Error("compound literal has function type")
 	}
