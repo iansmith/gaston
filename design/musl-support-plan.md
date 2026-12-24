@@ -137,7 +137,7 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #104 (2026-12-24): gaston builds all 1338 in-scope musl files
+State on `master` after PR #105 (2026-12-24): gaston builds all 1338 in-scope musl files
 (1308 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
 unexplained symbol difference from the gcc-built reference (1872 symbols the same,
 65 different as intended), and **all 399 target libc-test tests pass in pure
@@ -150,7 +150,7 @@ measures on the same commit:
 | Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1911 of 2064 |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 346 pass |
 | gaston-compiled tests, gcc-built musl | same run | 343 counted, none failing |
-| Real programs | `go run ./cmd/progtest` | 21 of 23 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC among them); `quickjs` compiles and overflows its own 256 KB stack limit (frames are about 26 times gcc's), `xxhash` uses inline asm |
+| Real programs | `go run ./cmd/progtest` | 25 of 28 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC, lz4, miniz, IJG JPEG among them); `brotli` uses inline asm (it passes with its switch for portable code); `quickjs` compiles and overflows its own 256 KB stack limit (frames are about 26 times gcc's), `xxhash` uses inline asm |
 
 The hybrid differences from pure mode are all explained in
 `third-party/musl/gaston/causes-gcc-*.txt` (`long double` width across the library
@@ -249,6 +249,7 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-24 | M6, M8, M9 | Atomic operations call the `__aarch64_*` helpers, which the linker emits (#98). GNU extensions and the gcc-style driver: option parser, `-ffreestanding`, `-isystem`, `-M*`, `-Werror*`, `-E` markers, `-nostdlib`, `-print-*`, `-include`, link map (#99, #100). K&R definitions and implicit `int` (#100): conformance 1521 to 1892, GNU bc passes. Constraint checks on unevaluated operands, parameter bounds, redeclarations (#101). `_Atomic` as qualifier and specifier, `_Complex` integer types, `__clear_cache`, gcc 13's warning defaults, function symbol sizes (#102): TinyCC passes. libc-test 399 of 399 throughout; conformance 1901 and 1911; progtest 21 of 23 |
 | 2026-12-24 | M8 | GNU range designators; comparing distinct pointer types is gcc's warning; what is called must be a function; flexible array members initialized in static objects only; no jump into a variably modified typedef's scope or a statement expression; `-pedantic-errors` obeys `-w` and `-Wno-name` (#103). csmith (random programs) added as a check by the orchestrator: 171 programs equal to gcc, none wrong. QuickJS compiles and fails on stack use. Conformance 1902 and 1912 |
 | 2026-12-24 | M2, M8, M9 | Implicit function declarations by gcc 13's rule with its options, `return` forms, pre-C99 designators, `#endif` labels; complex builtins, `<complex.h>` functions and `<tgmath.h>` in the default runtime; `PT_GNU_STACK` and `.note.GNU-stack`, standard input as a source, dependency rules for `.S`; unimplemented attributes that change meaning are errors (#104). Conformance 1901 and 1911: nine new passes, ten that had passed with an attribute ignored do not |
+| 2026-12-24 | M8 | Second round of real programs: lz4, brotli, miniz, IJG JPEG (#105); `typeof` in a compound literal's type name, found by it; `_Noreturn` and `__extension__` are parsed and `noreturn` is an ordinary name (the default runtime's `sys/cdefs.h` now defines `__BEGIN_DECLS`); a volatile variable is read where it is named. progtest 25 of 28 |
 
 ## Mazarin kernel obligations
 

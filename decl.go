@@ -21,6 +21,7 @@ type DeclSpec struct {
 	automatic string // "register" or "auto", if specified
 	nStorage  int    // the number of storage-class specifiers
 	IsInline  bool
+	noreturn  bool
 	quals     qualifiers
 	attrs     declAttrs
 	keywords  map[int]int // how often each arithmetic type keyword occurs
@@ -692,6 +693,9 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	}
 	l.noAlignas(ds, "a parameter")
 	l.noAutoType(ds)
+	if ds.noreturn {
+		l.pedantic(fmt.Sprintf("parameter '%s' declared '_Noreturn'", d.Name))
+	}
 	ct, sizes := l.declaredType(ds.BaseType, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
@@ -709,14 +713,17 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 // what its specifiers define.
 func (l *lexer) emptyDecl(ds *DeclSpec) {
 	l.noAutoType(ds)
-	if !ds.isTagged {
+	switch {
+	case ds.noreturn:
+		l.Error("'_Noreturn' in empty declaration")
+	case !ds.isTagged:
 		l.Error("declaration declares nothing")
 	}
 }
 
 // members builds the nodes of one member declaration.
 func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
-	if ds.nStorage > 0 || ds.IsInline {
+	if ds.nStorage > 0 || ds.IsInline || ds.noreturn {
 		l.Error("storage class specified for a member")
 	}
 	l.noAutoType(ds)
@@ -881,7 +888,7 @@ func (l *lexer) endBlock() {
 
 // typeName builds a type name from its parts.
 func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
-	if ds.nStorage > 0 || ds.IsInline {
+	if ds.nStorage > 0 || ds.IsInline || ds.noreturn {
 		l.Error("storage class specified in a type name")
 	}
 	l.noAlignas(ds, "a type name")

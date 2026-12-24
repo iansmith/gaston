@@ -651,6 +651,11 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		if n.CT != nil && n.CT.Atomic {
 			return g.loadLVal(g.genLVal(n))
 		}
+		if n.CT != nil && n.CT.Volatile && n.Type != TypeIntArray && n.Type != TypeStruct {
+			// A volatile object is read where it is evaluated, also if
+			// nothing uses the value: "v;" is an access.
+			return g.snapshot(g.addrOf(n.Name), n.Type)
+		}
 		addr := g.addrOf(n.Name)
 		if n.Type == TypeIntArray { // decays to a pointer to the first element
 			tmp := g.newTemp()

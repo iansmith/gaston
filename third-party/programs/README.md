@@ -46,6 +46,10 @@ inputs are in `workloads/`. The sources are never edited.
 | BearSSL 0.6 | the self-tests of `test_crypto.c` |
 | libyaml 0.2.5 | the package's test programs on `doc.yaml` |
 | GNU bc 1.07.1 | `bc -l` on `script.bc` |
+| IJG JPEG 9f | `cjpeg`, `djpeg`, `jpegtran`, `rdjpgcom`, `wrjpgcom`: the package's `make check`, and the float and fast transforms, arithmetic coding, scaling, colormaps, lossless transformations |
+| brotli 1.1.0 | the command line tool: qualities 0 to 11, windows of 16 to 26 bits, files and pipes |
+| lz4 1.10.0 | the command line tool: levels, block modes, four threads, the legacy format; `frametest` and `fuzzer` with a fixed seed |
+| miniz 3.0.2 | its six examples: zlib streams in memory and from files, the low-level API, a ZIP archive, a PNG |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:
@@ -57,6 +61,7 @@ construct, so that the rest of it is still checked:
 | `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
+| `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 
 `bc` needed none in the end: it is written with K&R definitions, which compile
 since PR #100, and it passes.
@@ -81,6 +86,8 @@ ordinary C each one stops:
 | 6 | `inline-asm.c` | inline asm with instructions | xxhash |
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
 | 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |
+| 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
+| 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 
 `sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
 PR #92 (the `__sync_*` and `__atomic_*` builtins).

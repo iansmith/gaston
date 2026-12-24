@@ -95,3 +95,15 @@ fetch yaml-0.2.5 yaml-0.2.5.tar.gz \
 fetch bc-1.07.1 bc-1.07.1.tar.gz \
 	62adfca89b0a1c0164c2cdca59ca210c1d44c3ffc46daf9931cf4942664cb02a \
 	https://ftp.gnu.org/gnu/bc/bc-1.07.1.tar.gz
+fetch lz4-1.10.0 lz4-1.10.0.tar.gz \
+	537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b \
+	https://github.com/lz4/lz4/releases/download/v1.10.0/lz4-1.10.0.tar.gz
+fetch brotli-1.1.0 brotli-1.1.0.tar.gz \
+	e720a6ca29428b803f4ad165371771f5398faba397edf6778837a18599ea13ff \
+	https://github.com/google/brotli/archive/refs/tags/v1.1.0.tar.gz
+fetch miniz-3.0.2 miniz-3.0.2.tar.gz \
+	c4b4c25a4eb81883448ff8924e6dba95c800094a198dc9ce66a292ac2ef8e018 \
+	https://github.com/richgel999/miniz/archive/refs/tags/3.0.2.tar.gz
+fetch jpeg-9f jpegsrc.v9f.tar.gz \
+	04705c110cb2469caa79fb71fba3d7bf834914706e9641a4589485c1f832565b \
+	https://www.ijg.org/files/jpegsrc.v9f.tar.gz

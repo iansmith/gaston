@@ -255,6 +255,7 @@ var keywords = map[string]int{
 	"inline":           INLINE_KW,
 	"__inline":         INLINE_KW,
 	"__inline__":       INLINE_KW,
+	"_Noreturn":        NORETURN,
 }
 
 // qualifierWords gives the value of a CONST token.
@@ -263,24 +264,6 @@ var qualifierWords = map[string]qualifiers{
 	"volatile": qualVolatile, "__volatile": qualVolatile, "__volatile__": qualVolatile,
 	"restrict": qualRestrict, "__restrict": qualRestrict, "__restrict__": qualRestrict,
 	"_Atomic": qualAtomic,
-}
-
-// skipWords lists storage-class and function-specifier keywords that the lexer silently drops.
-var skipWords = map[string]bool{
-	// C11 function specifiers
-	"_Noreturn": true,
-	"noreturn":  true,
-	// GCC alternate spellings (appear after __GNUC__=4 cdefs.h expansion)
-	"__noreturn__":      true,
-	"__noreturn":        true, // GCC single-underscore form
-	"__always_inline__": true, // __attribute__((always_inline)) spelled as keyword
-	"__always_inline":   true,
-	"__noinline__":      true,
-	"__noinline":        true,
-	"__extension__":     true,
-	// C++ linkage block delimiters — expand to nothing in C mode.
-	"__BEGIN_DECLS": true,
-	"__END_DECLS":   true,
 }
 
 // scanTok scans the next token, filling lval with the token's value. Every
@@ -303,6 +286,9 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		return tok
 	}
 	tok := l.lex(lval)
+	if transparent(tok) {
+		return tok
+	}
 	l.trackDecl(l.prevTok2, l.prevTok, tok)
 	l.prevTok2, l.prevTok = l.prevTok, tok
 	if tok == ASM_KW {
@@ -532,9 +518,9 @@ scan:
 				return l.scanTok(lval) // same value as the unprefixed literal
 			}
 		}
-		// Silently skip some storage-class and function specifiers.
-		if skipWords[word] {
-			return l.lex(lval) // re-enter to skip whitespace and get next token
+		if word == "__extension__" {
+			l.scope.extension++ // until the parser has what it applies to, see extended
+			return EXTENSION
 		}
 		if tok := l.complexWord(word, lval); tok != 0 {
 			return tok

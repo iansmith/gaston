@@ -52,6 +52,7 @@ package main
 %token STATIC_ASSERT
 %token ASM_KW
 %token INLINE_KW REGISTER AUTO
+%token NORETURN EXTENSION
 %token <sval> TYPENAME
 
 // Multi-character operators
@@ -119,12 +120,15 @@ external_declaration
 	: declaration              { $$ = yylex.(*lexer).withPending($1) }
 	| function_head old_end compound_stmt
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $3))) }
+	| EXTENSION function_head old_end compound_stmt
+		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).extended(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($2, $4)))) }
 	| function_head old_declarations old_end compound_stmt
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $4))) }
 	| untyped_declarator_list ';'
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs($1.nodes)) }
 	| asm_template ')' ';'     { $$ = nil }
 	| ';'                      { $$ = nil }
+	| EXTENSION ';'            { $$ = yylex.(*lexer).extended(nil) }
 	;
 
 function_head
@@ -183,6 +187,7 @@ declaration
 	: init_declarator_list ';'       { $$ = yylex.(*lexer).applyAttrs($1.nodes) }
 	| declaration_specifiers ';'     { yylex.(*lexer).emptyDecl($1); $$ = nil }
 	| static_assert                  { $$ = nil }
+	| EXTENSION declaration          { $$ = yylex.(*lexer).extended($2) }
 	;
 
 static_assert
@@ -230,6 +235,7 @@ specifier
 	| REGISTER            { $$ = storageSpecifier(REGISTER) }
 	| AUTO                { $$ = storageSpecifier(AUTO) }
 	| INLINE_KW           { $$ = func(ds *DeclSpec) { ds.IsInline = true } }
+	| NORETURN            { $$ = func(ds *DeclSpec) { ds.noreturn = true } }
 	| CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
 	| ALIGNAS '(' const_int_expr ')'
 		{ $$ = yylex.(*lexer).alignSpecifier($3) }
@@ -301,6 +307,7 @@ member
 	| declaration_specifiers ';'
 		{ $$ = yylex.(*lexer).applyAttrs(yylex.(*lexer).members($1, nil)) }
 	| static_assert       { $$ = nil }
+	| EXTENSION member    { $$ = yylex.(*lexer).extended($2) }
 	| ';'                 { $$ = nil }
 	;
 
@@ -719,6 +726,7 @@ unary_expr
 	| '~' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "~", Children: []*Node{$2}} }
 	| '!' cast_expr       { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: "!", Children: []*Node{$2}} }
 	| PARTOP cast_expr    { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: $1, Children: []*Node{$2}} }
+	| EXTENSION cast_expr { $$ = yylex.(*lexer).extended([]*Node{$2})[0] }
 	| ANDAND ID           { $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
 	| SIZEOF unary_expr   { $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
