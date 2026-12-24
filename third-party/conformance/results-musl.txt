@@ -764,7 +764,7 @@ gcc-torture/930111-1 PASS
 gcc-torture/930123-1 PASS
 gcc-torture/930126-1 PASS
 gcc-torture/930208-1 PASS
-gcc-torture/930406-1 COMPILE-FAIL
+gcc-torture/930406-1 PASS
 gcc-torture/930408-1 PASS
 gcc-torture/930429-1 PASS
 gcc-torture/930429-2 PASS
@@ -910,7 +910,7 @@ gcc-torture/980505-2 PASS
 gcc-torture/980506-1 PASS
 gcc-torture/980506-2 PASS
 gcc-torture/980506-3 PASS
-gcc-torture/980526-1 COMPILE-FAIL
+gcc-torture/980526-1 PASS
 gcc-torture/980526-2 PASS
 gcc-torture/980526-3 PASS
 gcc-torture/980602-1 PASS
@@ -1011,7 +1011,7 @@ gcc-torture/bitfld-9 PASS
 gcc-torture/bswap-1 PASS
 gcc-torture/bswap-2 PASS
 gcc-torture/bswap-3 PASS
-gcc-torture/built-in-setjmp COMPILE-FAIL
+gcc-torture/built-in-setjmp PASS
 gcc-torture/builtin-bitops-1 PASS
 gcc-torture/builtin-constant PASS
 gcc-torture/builtin-prefetch-1 PASS
@@ -1176,7 +1176,7 @@ gcc-torture/lto-tbaa-1 PASS
 gcc-torture/mayalias-1 PASS
 gcc-torture/mayalias-2 PASS
 gcc-torture/mayalias-3 PASS
-gcc-torture/medce-1 LINK-FAIL
+gcc-torture/medce-1 PASS
 gcc-torture/memchr-1 PASS
 gcc-torture/memcpy-1 PASS
 gcc-torture/memcpy-2 PASS
@@ -1341,7 +1341,7 @@ gcc-torture/pr34070-2 PASS
 gcc-torture/pr34099 PASS
 gcc-torture/pr34099-2 PASS
 gcc-torture/pr34130 PASS
-gcc-torture/pr34154 COMPILE-FAIL
+gcc-torture/pr34154 PASS
 gcc-torture/pr34176 PASS
 gcc-torture/pr34415 PASS
 gcc-torture/pr34456 PASS
@@ -1561,7 +1561,7 @@ gcc-torture/pr59388 PASS
 gcc-torture/pr59413 PASS
 gcc-torture/pr59643 PASS
 gcc-torture/pr59747 PASS
-gcc-torture/pr60003 COMPILE-FAIL
+gcc-torture/pr60003 PASS
 gcc-torture/pr60017 PASS
 gcc-torture/pr60062 PASS
 gcc-torture/pr60072 PASS
@@ -1583,7 +1583,7 @@ gcc-torture/pr63641 PASS
 gcc-torture/pr63659 PASS
 gcc-torture/pr63843 PASS
 gcc-torture/pr64006 PASS
-gcc-torture/pr64242 COMPILE-FAIL
+gcc-torture/pr64242 PASS
 gcc-torture/pr64255 PASS
 gcc-torture/pr64260 PASS
 gcc-torture/pr64682 PASS
@@ -1713,7 +1713,7 @@ gcc-torture/pr83477 PASS
 gcc-torture/pr84169 PASS
 gcc-torture/pr84339 PASS
 gcc-torture/pr84478 PASS
-gcc-torture/pr84521 COMPILE-FAIL
+gcc-torture/pr84521 PASS
 gcc-torture/pr84524 PASS
 gcc-torture/pr84748 PASS
 gcc-torture/pr85095 PASS
@@ -1942,7 +1942,7 @@ tinycc/114_bound_signal PASS
 tinycc/115_bound_setjmp PASS
 tinycc/116_bound_setjmp2 PASS
 tinycc/117_builtins PASS
-tinycc/118_switch COMPILE-FAIL
+tinycc/118_switch PASS
 tinycc/119_random_stuff PASS
 tinycc/11_precedence PASS
 tinycc/120_alias SKIP-REF
