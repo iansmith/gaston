@@ -84,6 +84,9 @@ func checkPlan9(irp *IRProgram) error {
 		if fn.IsVariadic {
 			return fmt.Errorf("-asm: %s: variadic functions are not supported", fn.Name)
 		}
+		if fn.Align > funcAlign {
+			return fmt.Errorf("-asm: %s: alignment %d of a function is not supported", fn.Name, fn.Align)
+		}
 		for _, loc := range fn.Locals {
 			if loc.Align > 16 {
 				return fmt.Errorf("-asm: %s: alignment %d of local '%s' is not supported", fn.Name, loc.Align, loc.Name)

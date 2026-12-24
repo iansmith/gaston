@@ -1,0 +1,4 @@
+caller STB_GLOBAL STV_HIDDEN defined
+declared STB_GLOBAL STV_HIDDEN undefined
+not_declared STB_GLOBAL STV_DEFAULT undefined
+user STB_GLOBAL STV_HIDDEN defined

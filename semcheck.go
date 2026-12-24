@@ -30,19 +30,21 @@ type symTable struct {
 	globals     map[string]*symEntry
 	locals      map[string]*symEntry // nil when not inside a function
 	funcs       map[string]*FuncSig
-	structDefs  map[string]*StructDef // registered struct types
-	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
-	warnings    []string              // reported by semCheck
-	werror      bool                  // one of them is an error
-	arrayQuals  bool                  // the qualifiers being checked are an array's
-	errs        *[]string             // the list of semCheck, see srcpos.go
-	located     int                   // the number of messages in it that have a position
-	pos         srcPos                // of what is being checked
-	noAddrs     bool                  // evalConst treats addresses as not constant (checkCond)
-	lvalueOnly  *Node                 // the operand of & or typeof being checked: no access to its object
-	implicit    implicitFuncs         // the functions that calls declared, see implicitfn.go
-	extension   int                   // what is being checked is inside this many __extension__
-	objSizes    []objSizeCall         // the calls of __builtin_object_size, see objsize.go
+	structDefs  map[string]*StructDef   // registered struct types
+	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
+	warnings    []string                // reported by semCheck
+	werror      bool                    // one of them is an error
+	arrayQuals  bool                    // the qualifiers being checked are an array's
+	errs        *[]string               // the list of semCheck, see srcpos.go
+	located     int                     // the number of messages in it that have a position
+	pos         srcPos                  // of what is being checked
+	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
+	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
+	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
+	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
+	extension   int                     // what is being checked is inside this many __extension__
+	objSizes    []objSizeCall           // the calls of __builtin_object_size, see objsize.go
+	symAttrs    map[string]*SymbolAttrs // the program's, by symbol name
 }
 
 type symEntry struct {
@@ -213,7 +215,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	}
 	if existing, ok := st.globals[n.Name]; ok {
 		declared := ct
-		if hasInit && ct.Kind == TypeIntArray && ct.Len == 0 {
+		if hasInit && n.Unbound {
 			declared = arrayCType(ct.Pointee, -1) // "T a[] = ...": the initializer tells the bound
 		}
 		if !existing.isConst && !compatible(existing.ct, declared) {
@@ -359,6 +361,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
 	var errs []string
 	st.errs = &errs
+	st.symAttrs = prog.SymAttrs
 	resolveBlockScopes(prog, st, &errs)
 
 	for _, decl := range prog.Children {
@@ -392,8 +395,9 @@ func semCheck(prog *Node, requireMain bool) error {
 				var was *CType
 				if e := st.globals[decl.Name]; e != nil {
 					was = e.ct
-					if was.Kind == TypeIntArray && was.Len > 0 && decl.Type == TypeIntArray && typeOf(decl).Len == 0 {
+					if was.Kind == TypeIntArray && was.Len > 0 && decl.Unbound {
 						setDeclType(decl, arrayCType(typeOf(decl).Pointee, was.Len)) // "T a[] = ...", with the bound given before
+						decl.Unbound = false
 					}
 				}
 				if err := st.declareGlobalFull(decl); err != nil {
@@ -572,6 +576,9 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 		default:
 			checkStmt(child, st, fn, errs)
 		}
+		if child.Kind == KindVarDecl {
+			st.checkCleanup(child, errs)
+		}
 		st.extension = extension
 		st.leave(outer, errs)
 	}
@@ -622,13 +629,14 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 		checkAsmTies(n, st, errs)
 	case KindDoWhile:
 		checkStmt(n.Children[0], st, fn, errs)
-		checkExpr(n.Children[1], st, errs)
+		checkCond(n.Children[1], st, errs)
 	case KindSwitch:
 		// Children: [expr, body]
 		checkExpr(n.Children[0], st, errs)
 		checkInteger(n.Children[0], "switch quantity", errs)
 		checkStmt(n.Children[1], st, fn, errs)
 		checkCases(n, st, errs)
+		st.decideSwitch(n)
 	case KindCase:
 		// Children: [value, stmt], or [stmt] for default (Val == -1). The
 		// value is folded by checkCases, called for the enclosing switch.
@@ -772,6 +780,8 @@ func (st *symTable) isNullPointerConst(n *Node) bool {
 
 // checkExpr determines the type of an expression.
 func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
+	keepsArray := st.keepsArray
+	st.keepsArray = false
 	if n == nil {
 		return TypeVoid
 	}
@@ -782,6 +792,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	t := exprType(n, st, errs)
 	if n.Extension {
 		st.extension--
+	}
+	if !keepsArray {
+		st.checkRegisterArray(n, errs)
 	}
 	st.leave(outer, errs)
 	if !isLvalueForm(n) { // a value has no qualifiers
@@ -835,6 +848,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindAddrOf:
 		child := n.Children[0]
 		st.lvalueOnly = child
+		st.keepsArray = true
 		if checkExpr(child, st, errs) == TypeFuncPtr && !st.isLvalue(child) && isLvalueForm(child) {
 			// &f and f are equivalent for functions.
 			n.Type = TypeFuncPtr
@@ -900,17 +914,21 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// name[i]
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos,
 			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos}, n.Children[0]}}
+		st.keepsArray = true // the caller looks at the node when this returns
 		return checkExpr(n, st, errs)
 
 	case KindArray2D:
 		// name[i][j]
 		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, Children: n.Children[:1:1]}
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos, Children: []*Node{row, n.Children[1]}}
+		st.keepsArray = true
 		return checkExpr(n, st, errs)
 
 	case KindIndexExpr:
 		// base[index], which is *(base + index); either operand may be the pointer.
+		st.keepsArray = true
 		checkExpr(n.Children[0], st, errs)
+		st.keepsArray = true
 		checkExpr(n.Children[1], st, errs)
 		isBase := func(c *Node) bool { return c.Type == TypeIntArray || c.Type == TypePtr || c.Type == TypeCharPtr }
 		if !isBase(n.Children[0]) && isBase(n.Children[1]) {
@@ -926,6 +944,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeInt
 		}
 		checkInteger(n.Children[1], "array subscript", errs)
+		if base := n.Children[0]; base.Type == TypeIntArray && st.registerVar(base) != "" {
+			st.report(errs, ifPedantic, "ISO C forbids subscripting 'register' array")
+		}
 		return setType(n, st.stride(n.Children[0], "arithmetic", errs))
 
 	case KindAssign:
@@ -1123,6 +1144,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if child.Kind == KindStrLit {
 				ct = strLitType(child.Name, strElem(child))
 			} else {
+				st.keepsArray = true
 				checkExpr(child, st, errs)
 				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
@@ -1155,6 +1177,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if len(n.Children) > 0 {
 			child := n.Children[0]
 			object = child
+			st.keepsArray = true
 			checkExpr(child, st, errs)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
@@ -1163,7 +1186,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child)) // an array, not the pointer it becomes
 			}
 			if st.unsizedOperand("_Alignof", child, errs) {
-				*n = Node{Kind: KindNum, Val: funcAlign, Type: TypeUnsignedLong, Pos: n.Pos}
+				align := funcAlign
+				f := child
+				for f.Kind == KindDeref {
+					f = f.Children[0] // "*f" is the function f again
+				}
+				if isFuncName(f, st) {
+					align = funcAlignOf(st.symAttrs, f.Name)
+				}
+				*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Pos: n.Pos}
 				return n.Type
 			}
 		} else {
@@ -1290,10 +1321,14 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if sig == nil {
 			sig = st.implicitFunc(n, errs)
 		}
+		shown := sourceName(absName(n.Name))
+		if b := st.absBuiltin(n.Name, sig); b != nil {
+			n.Name, sig = b.Name, b // an operation, not a call: absbuiltin.go
+		}
 		for _, arg := range n.Children {
 			checkExpr(arg, st, errs)
 		}
-		st.checkCall(n, sourceName(n.Name), sig.funcType(), sig, errs)
+		st.checkCall(n, shown, sig.funcType(), sig, errs)
 		switch n.Name {
 		case "__builtin_va_start", "__builtin_va_end", "__builtin_va_copy":
 			checkVABuiltin(n, st, errs)
@@ -1331,6 +1366,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	n.TypeofExpr = nil
 	if !n.AutoType {
 		st.lvalueOnly = expr
+		st.keepsArray = true
 	}
 	checkExpr(expr, st, errs)
 	if n.AutoType {
@@ -1365,6 +1401,9 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		t = expr.Pointee // "typeof(f) *p" points to the function type itself
 	}
 	setDeclType(n, substTypeof(typeOf(n), t))
+	if ct := typeOf(n); ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && (n.Kind == KindVarDecl || n.Kind == KindCompoundLit) {
+		n.Unbound = true // as if written "T a[]": an initializer tells the bound
+	}
 }
 
 // checkWritable reports a store, described by what, into the read-only lvalue n.

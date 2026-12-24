@@ -1,0 +1,4 @@
+system: linux, unix, posix
+cpu: vax or pdp 11, then pdp 11
+machine: vax
+exit 0

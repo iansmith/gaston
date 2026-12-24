@@ -35,6 +35,7 @@ var warningGroups = map[string][]string{
 	"return-type":                   {"all"},
 	"missing-parameter-type":        {"extra"},
 	"endif-labels":                  {"pedantic"},
+	"trigraphs":                     {"all"},
 }
 
 // named returns what the options say about reporting class: -Wclass or

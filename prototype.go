@@ -38,6 +38,9 @@ func (l *lexer) beginBody(body *lexScope, attrAfter bool) {
 	if attrAfter {
 		l.Error("attributes should be specified before the declarator in a function definition")
 	}
+	if p.star {
+		l.Error("'[*]' not allowed in other than function prototype scope")
+	}
 	l.scope.fnProto = nil
 	for _, declare := range p.undo {
 		declare()

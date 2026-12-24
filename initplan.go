@@ -173,7 +173,7 @@ func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]stri
 		p.checked[n] = true
 	}
 	t := initTypeOf(typeOf(decl))
-	if t.kind == TypeIntArray && t.count <= 0 {
+	if t.kind == TypeIntArray && (t.count < 0 || decl.Unbound) {
 		t.count = -1 // completed by the initializer
 	}
 	p.top = t
@@ -207,11 +207,12 @@ func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]stri
 
 	switch t.kind {
 	case TypeIntArray:
-		if t.count < 1 {
-			t.count = 1
+		if t.count < 0 {
+			t.count = 1 // nothing told the bound, which is an error reported above
 		}
-		if decl.Val <= 0 {
-			decl.Val = t.count
+		// "T a[] = {}" (GNU, and C23) is an array of no elements, like "T a[0]".
+		if decl.Unbound || decl.Val < 0 {
+			decl.Val, decl.Unbound = t.count, false
 		}
 		size = p.sizeOf(t)
 	default:
@@ -487,8 +488,8 @@ func (p *initPlanner) sizeOf(t initType) int {
 
 // scalarInit strips the optional braces from the initializer of a scalar. The
 // elements after the first are checked, not evaluated, and dropped with gcc's
-// warning; a complex object is a scalar here too, so "{1.0, 2.0}" gives it
-// the real part 1.
+// warning, which is one that ISO C requires; a complex object is a scalar
+// here too, so "{1.0, 2.0}" gives it the real part 1.
 func scalarInit(v *Node, st *symTable, errs *[]string) *Node {
 	for v.Kind == KindInitList {
 		if len(v.Children) == 0 {
@@ -500,7 +501,7 @@ func scalarInit(v *Node, st *symTable, errs *[]string) *Node {
 		}
 		for _, excess := range v.Children[1:] {
 			checkExcessInit(excess, st, errs)
-			st.warn("excess elements in scalar initializer")
+			st.report(errs, ifPedantic, "excess elements in scalar initializer")
 		}
 		v = v.Children[0].Children[0]
 	}

@@ -20,6 +20,7 @@ type macroDef struct {
 	params   []string // nil = object-like; non-nil (possibly empty) = function-like
 	variadic bool     // the last parameter takes all remaining arguments
 	body     []bodyTok
+	written  []ppTok                               // the replacement list as written, see sameDefinition
 	dynamic  func(p *preprocessor, at ppTok) ppTok // set for __LINE__ and the like
 	disabled bool                                  // its expansion is being rescanned
 }
@@ -1432,8 +1433,11 @@ type preprocessor struct {
 	defines      map[string]*macroDef
 	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
 	pack         packState              // #pragma pack
+	vis          visState               // #pragma GCC visibility
 	once         []os.FileInfo          // files with #pragma once
 	counter      int                    // the next value of __COUNTER__
+	class        *string                // the class of the warning being reported, if its text does not tell
+	asserted     map[string][][]ppTok   // the answers of the predicates of #assert
 	started      time.Time              // for __DATE__ and __TIME__
 	includePaths []string
 	quoteDirs    int       // includePaths that are for quoted names only, at its start
@@ -1935,12 +1939,12 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__TIME__"] = text(func(p *preprocessor) string { return p.started.Format("15:04:05") })
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
-	pp.process(longDoubleMacros(builtinSrc), "<builtin>")
+	pp.process(longDoubleMacros(builtinSrc), predefined)
 	if useLongDouble64 {
 		// Not of binary128, whose arithmetic is double's.
-		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", "<builtin>")
+		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", predefined)
 	}
-	pp.process(cStd.macros(), "<builtin>")
+	pp.process(cStd.macros(), predefined)
 
 	// Apply the -D and -U options of the command line, in their order.
 	for _, d := range extraDefines {
@@ -2036,7 +2040,7 @@ func (p *preprocessor) errorAt(line int, format string, args ...any) {
 func (p *preprocessor) warnAt(line int, format string, args ...any) {
 	name := p.files[len(p.files)-1].name
 	msg := fmt.Sprintf(format, args...)
-	file, class := name, warningClass(msg)
+	file, class := name, p.classOf(msg)
 	if class == "cpp" {
 		file = "" // GCC shows #warning in a system header too
 	}
@@ -2129,12 +2133,11 @@ func needSpace(a, b ppTok) bool {
 func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 	f := &ppFile{name: name, path: path, pathDir: pathDir, line: 1, conds: []condFrame{{active: true}}}
 	src = strings.ReplaceAll(src, "\r\n", "\n")
-	if len(src) > 0 && src[len(src)-1] != '\n' {
+	complete := strings.HasSuffix(src, "\n")
+	if len(src) > 0 && !complete {
 		src += "\n"
 	}
-	if cStd.strict {
-		src = trigraphs.Replace(src)
-	}
+	src = p.replaceTrigraphs(f, src)
 	// Remove line splices. GCC allows white space after the backslash.
 	var text strings.Builder
 	for {
@@ -2153,6 +2156,7 @@ func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 	}
 	f.src = text.String()
 	p.files = append(p.files, f)
+	p.endsInSplice(f, complete)
 }
 
 // popFile leaves a file at its end.
@@ -2814,6 +2818,8 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 
 	case "undef":
 		if name, ok := p.macroName(dir, rest, line); ok {
+			p.extraTokens(dir, len(rest) > 1, line)
+			p.undefining(name, line)
 			delete(p.defines, name)
 		}
 
@@ -2833,6 +2839,10 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		p.base = append(p.base, p.pragma(rest, line)...) // the line is at its end
 
 	case "ident", "sccs": // a comment for the object file
+		p.ident(dir, rest, line)
+
+	case "assert", "unassert":
+		p.assertion(dir, rest, line)
 
 	default:
 		if toks[0].kind == ppNumber {
@@ -2849,6 +2859,7 @@ func (p *preprocessor) condition(dir string, toks []ppTok, line int) bool {
 		return p.evalIf(dir, toks, line)
 	}
 	name, ok := p.macroName(dir, toks, line)
+	p.extraTokens(dir, ok && len(toks) > 1, line)
 	return ok && p.isDefined(name) == strings.HasSuffix(dir, "ifdef")
 }
 
@@ -2890,6 +2901,7 @@ func (p *preprocessor) lineDirective(f *ppFile, dir string, toks []ppTok, line i
 		}
 		name = unescapeString(text[1 : len(text)-1])
 	}
+	p.extraTokens(dir, dir == "line" && len(toks) > 2, line)
 	f.line, f.name = int(n), name
 }
 
@@ -2962,6 +2974,9 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 		if len(toks) > 1 && toks[1].text == "error" {
 			p.errorAt(line, "#pragma GCC error %s", spell(toks[2:]))
 		}
+		if len(toks) > 1 && toks[1].text == "visibility" {
+			return p.pragmaVisibility(toks[1], toks[2:], line)
+		}
 
 	case "pack":
 		return p.pragmaPack(toks[0], toks[1:], line)
@@ -2988,6 +3003,7 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 		}
 	}
 
+	def.written = toks
 	for i := 0; i < len(toks); i++ {
 		t := toks[i]
 		if t.is("##") || t.is("%:%:") {
@@ -3018,6 +3034,7 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 		}
 		def.body = append(def.body, b)
 	}
+	p.redefining(name, def, line)
 	p.defines[name] = def
 }
 
@@ -3124,6 +3141,7 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		p.errorAt(line, "#%s: %v", dir, err)
 		return
 	}
+	p.extraTokens(dir, p.afterHeader(toks, arg[len(name)+2:]), line)
 	// A file of -include is looked for in the working directory, not beside the
 	// source, and then as any quoted name.
 	forced := p.forced > 0 && len(p.files) == 1
@@ -3265,8 +3283,10 @@ func ifBool(b bool) ifValue {
 
 // ifEval parses and evaluates one #if expression.
 type ifEval struct {
-	toks []ppTok
-	err  error // the first error; it makes the condition false
+	toks   []ppTok
+	err    error    // the first error; it makes the condition false
+	warned []string // warnings of its constants
+	gnu    []string // and what a pedantic GCC rejects in them, see gnuc.go
 }
 
 // evalIf evaluates the condition of a #if or #elif.
@@ -3282,6 +3302,12 @@ func (p *preprocessor) evalIf(dir string, toks []ppTok, line int) bool {
 	}
 	e := &ifEval{toks: toks}
 	v := e.conditional(true)
+	for _, msg := range e.warned {
+		p.warnAt(line, "%s", msg)
+	}
+	for _, msg := range e.gnu {
+		p.pedwarnAt(line, "%s", msg)
+	}
 	if t := e.peek(); t.kind != ppEOF {
 		switch {
 		case t.is(")"):
@@ -3346,6 +3372,12 @@ func (p *preprocessor) expandCondition(toks []ppTok) ([]ppTok, error) {
 		var val bool
 		op, isHas := hasOperators[t.text]
 		switch {
+		case isHash(t): // the test of an assertion
+			var err error
+			if val, err = p.assertionTest(t.line); err != nil {
+				return out, err
+			}
+
 		case t.kind != ppIdent || t.text != "defined" && !isHas:
 			out = append(out, t)
 			continue
@@ -3680,6 +3712,7 @@ func (e *ifEval) char(text string) ifValue {
 		}
 		c := s[1]
 		s = s[2:]
+		e.escape(c)
 		digits := func(max int, base uint32) (v uint32) {
 			for n := 0; n < max && len(s) > 0 && isHexDigit(s[0]) && uint32(hexDigitValue(s[0])) < base; n++ {
 				v = v*base + uint32(hexDigitValue(s[0]))
@@ -3703,6 +3736,9 @@ func (e *ifEval) char(text string) ifValue {
 			v = uint32(c) // \\ \' \" \? and, with a warning in GCC, any other
 		}
 		chars = append(chars, v)
+	}
+	if msg := charConstantWarning(prefix != "", len(chars)); msg != "" {
+		e.warned = append(e.warned, msg)
 	}
 	last := chars[len(chars)-1]
 	switch {

@@ -420,7 +420,7 @@ gcc-torture/20021119-1 PASS
 gcc-torture/20021120-1 PASS
 gcc-torture/20021120-2 PASS
 gcc-torture/20021120-3 PASS
-gcc-torture/20021127-1 CRASH
+gcc-torture/20021127-1 PASS
 gcc-torture/20021204-1 PASS
 gcc-torture/20021219-1 PASS
 gcc-torture/20030105-1 PASS
@@ -983,7 +983,7 @@ gcc-torture/alias-access-path-1 PASS
 gcc-torture/alias-access-path-2 PASS
 gcc-torture/align-1 PASS
 gcc-torture/align-2 PASS
-gcc-torture/align-3 CRASH
+gcc-torture/align-3 PASS
 gcc-torture/align-nest COMPILE-FAIL
 gcc-torture/alloca-1 PASS
 gcc-torture/anon-1 PASS
@@ -1157,8 +1157,8 @@ gcc-torture/loop-2b PASS
 gcc-torture/loop-2c PASS
 gcc-torture/loop-2d PASS
 gcc-torture/loop-2e PASS
-gcc-torture/loop-2f LINK-FAIL
-gcc-torture/loop-2g LINK-FAIL
+gcc-torture/loop-2f PASS
+gcc-torture/loop-2g PASS
 gcc-torture/loop-3 PASS
 gcc-torture/loop-3b PASS
 gcc-torture/loop-3c PASS
@@ -1905,7 +1905,7 @@ gcc-torture/vrp-4 PASS
 gcc-torture/vrp-5 PASS
 gcc-torture/vrp-6 PASS
 gcc-torture/vrp-7 PASS
-gcc-torture/wchar_t-1 COMPILE-FAIL
+gcc-torture/wchar_t-1 PASS
 gcc-torture/widechar-1 PASS
 gcc-torture/widechar-2 PASS
 gcc-torture/widechar-3 PASS
@@ -1924,7 +1924,7 @@ tinycc/07_function PASS
 tinycc/08_while PASS
 tinycc/09_do_while PASS
 tinycc/100_c99array-decls COMPILE-FAIL
-tinycc/101_cleanup COMPILE-FAIL
+tinycc/101_cleanup PASS
 tinycc/102_alignas COMPILE-FAIL
 tinycc/103_implicit_memmove PASS
 tinycc/104_inline SKIP-REF
@@ -2008,7 +2008,7 @@ tinycc/31_args PASS
 tinycc/32_led PASS
 tinycc/33_ternary_op PASS
 tinycc/34_array_assignment SKIP-REF
-tinycc/35_sizeof WRONG-OUTPUT
+tinycc/35_sizeof PASS
 tinycc/36_array_initialisers PASS
 tinycc/37_sprintf PASS
 tinycc/38_multiple_array_index PASS

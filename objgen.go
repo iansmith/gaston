@@ -1372,7 +1372,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	write(mkShdr(0, uint32(elf.SHT_NULL), 0, 0, 0, 0, 0, 0, 0, 0))
 	write(mkShdr(shstrText, uint32(elf.SHT_PROGBITS),
 		uint64(elf.SHF_ALLOC|elf.SHF_EXECINSTR),
-		0, textOff, uint64(len(textBytes)), 0, 0, 4, 0))
+		0, textOff, uint64(len(textBytes)), 0, 0, sectionAlign(defaultFuncs), 0))
 	write(mkShdr(shstrRodata, uint32(elf.SHT_PROGBITS),
 		uint64(elf.SHF_ALLOC),
 		0, rodataOff, rodataTotal, 0, 0, 8, 0))
@@ -1404,7 +1404,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 
 		write(mkShdr(secNameOff, uint32(elf.SHT_PROGBITS),
 			uint64(elf.SHF_ALLOC|elf.SHF_EXECINSTR),
-			0, customExecOffsets[i].textOff, uint64(len(ces.textBytes)), 0, 0, 4, 0))
+			0, customExecOffsets[i].textOff, uint64(len(ces.textBytes)), 0, 0, sectionAlign(customFuncsBySection[ces.name]), 0))
 		write(mkShdr(relaNameOff, uint32(elf.SHT_RELA),
 			0, 0, customExecOffsets[i].relaOff, uint64(len(customRelaList[i].bytes)),
 			uint32(objSecSymtab), uint32(ces.secIdx), 8, 24))

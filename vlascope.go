@@ -40,18 +40,31 @@ func (g *irGen) releaseVLAs(depth int) {
 	}
 }
 
-// leaveScope ends a scope that was entered with depth live arrays.
-func (g *irGen) leaveScope(depth int) {
-	g.releaseVLAs(depth)
-	g.vlas = g.vlas[:depth]
+// scopeDepth is what is live where a scope starts: the number of variable
+// length arrays, and of variables with a cleanup (cleanup.go).
+type scopeDepth struct{ vlas, cleanups int }
+
+func (g *irGen) scopeDepth() scopeDepth { return scopeDepth{len(g.vlas), len(g.cleanup.live)} }
+
+// leaveScope ends a scope that was entered at depth: the cleanups of its
+// variables are called, then its arrays released.
+func (g *irGen) leaveScope(depth scopeDepth) {
+	g.runCleanups(depth.cleanups)
+	g.cleanup.live = g.cleanup.live[:depth.cleanups]
+	g.releaseVLAs(depth.vlas)
+	g.vlas = g.vlas[:depth.vlas]
 }
 
 func (g *irGen) genLabel(name string) {
 	g.labelVLAs[name] = slices.Clone(g.vlas)
+	g.cleanup.atLabel[name] = slices.Clone(g.cleanup.live)
 	g.emitLabel("user_" + name)
 }
 
 func (g *irGen) genGoto(name string) {
+	if g.gotoThroughPad(name) {
+		return
+	}
 	g.gotos = append(g.gotos, userGoto{name, len(g.fn.Quads), slices.Clone(g.vlas)})
 	if len(g.vlas) > 0 {
 		g.emit(Quad{Op: IRStackRestore}) // completed by resolveGotos

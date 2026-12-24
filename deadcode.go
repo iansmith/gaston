@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 // deadcode.go — code that a constant condition makes unreachable.
 //
 // As under gcc, also without optimization, the operand of ?:, && or || and the
@@ -227,4 +229,269 @@ func hasLabel(n *Node, inSwitch bool) bool {
 		}
 	}
 	return false
+}
+
+// ── statements that nothing reaches ──────────────────────────────────────────
+//
+// gcc builds the flow graph of a function before it compiles it, without
+// optimization too, and what no path from the entry reaches is not in the
+// object file: the statements after a return, a goto, a break or a continue,
+// after a loop that cannot end, and the cases of a switch whose value is known
+// that it does not select. The rule here is the same for code without labels;
+// a label, or a case label of a switch whose value is not known, is taken as
+// reached, and everything from it on is compiled.
+
+// decideSwitch records, for a switch whose controlling expression has one
+// value in every execution, that the dispatch is known (sw.Cond, with the mark
+// that the expression is evaluated all the same) and which label it selects
+// (the Cond of that case or default; none if it selects nothing). It is called
+// after checkCases, which has folded the case values.
+func (st *symTable) decideSwitch(sw *Node) {
+	ctl := sw.Children[0]
+	ctlType := promoted(ctl)
+	if !isIntegerType(ctl.Type) || is128(ctlType.kind) {
+		return
+	}
+	defer func(old bool) { st.noAddrs = old }(st.noAddrs)
+	st.noAddrs = true
+	val, ok := st.knownInt(ctl)
+	if !ok {
+		return
+	}
+	dispatch := condValue(condTrueAfter)
+	if _, constant := st.evalConst(ctl); constant {
+		dispatch = condTrue
+	}
+	want := int(ctlType.constant(val))
+	var selected, deflt *Node
+	for _, c := range switchCases(sw.Children[1]) {
+		switch {
+		case c.Val == -1:
+			deflt = c
+		case c.Children[0].Kind != KindNum:
+			return // a case that checkCases refused
+		case c.Children[0].Val == want:
+			selected = c
+		}
+	}
+	if selected == nil {
+		selected = deflt
+	}
+	if selected != nil {
+		selected.Cond = condTrue
+	}
+	sw.Cond = dispatch
+}
+
+// knownInt returns the value that every execution gives the integer
+// expression n: that of a constant expression, of the right operand of a comma
+// and of a conversion of those to an integer type; 0 for what known finds
+// false, and 1 for a comparison or a logical operation that it finds true.
+func (st *symTable) knownInt(n *Node) (int64, bool) {
+	if v, ok := st.evalConst(n); ok {
+		return v.ival, !v.isFP && !v.cplx && !v.isAddr()
+	}
+	switch n.Kind {
+	case KindCommaExpr:
+		return st.knownInt(n.Children[1])
+	case KindCast:
+		inner := n.Children[0]
+		if !isIntegerType(n.Type) || !isIntegerType(inner.Type) || is128(n.Type) || is128(inner.Type) {
+			return 0, false
+		}
+		v, ok := st.knownInt(inner)
+		if n.Type == TypeBool && v != 0 {
+			v = 1
+		}
+		return canonConst(v, n.Type), ok
+	}
+	comparison := n.Kind == KindBinOp && (n.Op == "==" || n.Op == "!=" || n.Op == "<" || n.Op == ">" || n.Op == "<=" || n.Op == ">=")
+	switch k := st.known(n).value(); {
+	case k == condFalse && isIntegerType(n.Type):
+		return 0, true
+	case k == condTrue && (isLogical(n) || comparison):
+		return 1, true
+	}
+	return 0, false
+}
+
+// leadsTo reports whether the statement n is target under labels only, so that
+// a jump to target starts n.
+func leadsTo(n, target *Node) bool {
+	for n != nil {
+		if n == target {
+			return true
+		}
+		if n.Kind != KindCase && n.Kind != KindLabel {
+			return false
+		}
+		n = n.Children[len(n.Children)-1]
+	}
+	return false
+}
+
+// isStatement reports whether a block item is a statement, which can be left
+// out, and not a declaration, whose object a later statement may name.
+func isStatement(n *Node) bool {
+	switch n.Kind {
+	case KindExprStmt, KindCompound, KindSelection, KindIteration, KindFor, KindDoWhile, KindSwitch, KindCase,
+		KindReturn, KindBreak, KindContinue, KindGoto, KindIndirectGoto, KindLabel:
+		return true
+	}
+	return false
+}
+
+// completes reports whether control can reach the end of the statement n when
+// it reaches n's start or a label in it. Where that takes more than the shape
+// of the statement, the answer is yes.
+func completes(n *Node) bool {
+	if n == nil {
+		return true
+	}
+	switch n.Kind {
+	case KindReturn, KindGoto, KindIndirectGoto, KindBreak, KindContinue:
+		return false
+	case KindExprStmt:
+		return len(n.Children) == 0 || !neverReturns(n.Children[0])
+	case KindLabel, KindCase:
+		return completes(n.Children[len(n.Children)-1])
+	case KindCompound:
+		reached := true
+		for _, c := range n.Children {
+			if reached || hasLabel(c, false) {
+				reached = completes(c)
+			}
+		}
+		return reached
+	case KindSelection:
+		// A label in an arm may be the way in, whatever the condition is.
+		then, els := n.Children[1], (*Node)(nil)
+		if len(n.Children) > 2 {
+			els = n.Children[2]
+		}
+		switch cond := n.Children[0].Cond.value(); {
+		case hasLabel(n, false):
+			return true
+		case cond == condTrue:
+			return completes(then)
+		case cond == condFalse:
+			return completes(els)
+		}
+		return completes(then) || completes(els)
+	case KindIteration:
+		// Children: [cond, body]. A loop without an end is left by break only.
+		return n.Children[0].Cond.value() != condTrue || hasJump(n.Children[1], KindBreak)
+	case KindFor:
+		// Children: [init, cond, post, body]
+		cond := n.Children[1]
+		return cond != nil && cond.Cond.value() != condTrue || hasJump(n.Children[3], KindBreak)
+	case KindDoWhile:
+		// Children: [body, cond]
+		body, cond := n.Children[0], n.Children[1]
+		if hasJump(body, KindBreak) {
+			return true
+		}
+		if cond.Cond.value() == condTrue {
+			return false
+		}
+		// The condition is reached from the end of the body or by continue.
+		return completes(body) || hasJump(body, KindContinue) || hasLabel(body, false)
+	}
+	return true
+}
+
+// neverReturns reports whether the expression ends in a call of a function
+// that gcc knows not to return whatever its declaration says: the builtins, by
+// either name. A call through an object of such a name is a KindFuncPtrCall.
+func neverReturns(n *Node) bool {
+	switch n.Kind {
+	case KindCommaExpr:
+		return neverReturns(n.Children[0]) || neverReturns(n.Children[1])
+	case KindTernary:
+		return neverReturns(n.Children[1]) && neverReturns(n.Children[2])
+	}
+	if n.Kind != KindCall {
+		return false
+	}
+	switch strings.TrimPrefix(n.Name, builtinPrefix) {
+	case "unreachable", "trap":
+		return strings.HasPrefix(n.Name, builtinPrefix)
+	case "abort", "exit", "_Exit", "_exit":
+		return true
+	}
+	return false
+}
+
+// hasJump reports whether the body of a loop has a break or a continue (kind)
+// that leaves or continues that loop: one that is not in a loop of its own,
+// nor, for a break, in a switch.
+func hasJump(n *Node, kind NodeKind) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Kind {
+	case kind:
+		return true
+	case KindIteration, KindFor, KindDoWhile:
+		return false
+	case KindSwitch:
+		if kind == KindBreak {
+			return false
+		}
+	}
+	for _, c := range n.Children {
+		if hasJump(c, kind) {
+			return true
+		}
+	}
+	if n.Init != nil {
+		for _, leaf := range n.Init.Leaves {
+			if hasJump(leaf.Expr, kind) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// switchEntry is what genSwitch tells genCompound about the block that is the
+// body of a switch: nothing reaches its first statement, and if the dispatch
+// is known the labels of the other cases lead nowhere.
+type switchEntry struct {
+	body     *Node
+	known    bool
+	selected *Node // with known: the label the switch goes to, or nil
+}
+
+// enters reports whether a jump can lead into the block item n of the block
+// that entry describes, or of any other block if entry.body is nil.
+func (entry switchEntry) enters(n *Node) bool {
+	if entry.known {
+		return hasLabel(n, true) || leadsTo(n, entry.selected)
+	}
+	return hasLabel(n, false)
+}
+
+// knownDispatch returns the label that the switch n goes to, if that is known
+// and the body is a block of which the label heads a statement; then the
+// statements of the block that the label does not lead to can be left out.
+func knownDispatch(n *Node, cases []*Node) (selected *Node, ok bool) {
+	body := n.Children[1]
+	if n.Cond == condUnknown || body.Kind != KindCompound {
+		return nil, false
+	}
+	for _, c := range cases {
+		if c.Cond == condTrue {
+			selected = c
+		}
+	}
+	if selected == nil {
+		return nil, true
+	}
+	for _, item := range body.Children {
+		if leadsTo(item, selected) {
+			return selected, true
+		}
+	}
+	return nil, false
 }

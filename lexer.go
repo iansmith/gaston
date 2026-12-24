@@ -40,6 +40,8 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
+
+	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
 	closedEnum        bool              // the last '}' closed the list of an enum
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	symAttrs          map[string]*SymbolAttrs
@@ -157,6 +159,7 @@ func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
 // extension), the type is incomplete, which is represented as void.
 func (l *lexer) enumRef(tag string) *structSpec {
 	ct := l.enums[tag]
+	l.enumTag(ct)
 	if ct == nil {
 		ct = &CType{Kind: TypeVoid, Enum: tag}
 		restoreLater(l, l.enums, tag)
@@ -288,6 +291,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		l.prevTok2, l.prevTok = l.prevTok, tok
 		return tok
 	}
+	l.visBefore = l.vis
 	tok := l.lex(lval)
 	if transparent(tok) {
 		return tok
@@ -381,7 +385,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
-		case c == '#' && (l.lineMarker() || l.packPragma()):
+		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma()):
 		default:
 			goto scan
 		}
@@ -480,29 +484,7 @@ scan:
 
 	// Character literals: 'x' or '\n' etc.
 	if c == '\'' {
-		l.pos++ // consume opening quote
-		if l.pos >= len(l.src) {
-			l.Error("unterminated character literal")
-			return 0
-		}
-		var val int
-		if l.src[l.pos] == '\\' {
-			l.pos++
-			var ok bool
-			if val, ok = l.scanEscape(); !ok {
-				return 0
-			}
-		} else {
-			val = int(l.src[l.pos])
-			l.pos++
-		}
-		if l.pos >= len(l.src) || l.src[l.pos] != '\'' {
-			l.Error("unterminated character literal")
-			return 0
-		}
-		l.pos++ // consume closing quote
-		lval.ival = val
-		return CHAR_LIT
+		return l.charConstant(lval)
 	}
 
 	if c == '"' {
@@ -551,6 +533,7 @@ scan:
 		if word == "_Atomic" && l.atomicSpecifierAhead() {
 			return ATOMIC_SPEC
 		}
+		l.gnuWord(word)
 		if tok, ok := keywords[word]; ok {
 			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])

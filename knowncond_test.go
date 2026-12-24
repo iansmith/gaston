@@ -32,3 +32,11 @@ func TestKnownConditions(t *testing.T) {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
+
+// TestUnreachedStatements: what no path reaches is not compiled, as under gcc
+// -O0: the cases that a switch of known value does not select, and what
+// follows a jump or a loop without an end. The file calls a function that
+// does not exist in every such place, and gcc links it too.
+func TestUnreachedStatements(t *testing.T) {
+	checkGccProgram(t, "testdata/unreached.want", "testdata/unreached.c")
+}

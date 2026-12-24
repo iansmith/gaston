@@ -35,7 +35,6 @@ var libraryBuiltins = map[string]string{
 	"printf": "iS.", "fprintf": "ipS.", "sprintf": "isS.", "snprintf": "iszS.",
 	"puts": "iS", "putchar": "ii",
 
-	"abs": "ii", "labs": "ll", "llabs": "ll",
 	"copysignf": "fff",
 
 	// libgcc's, and the linker's own here (clearcache.go).
@@ -122,13 +121,14 @@ func registerBuiltins(st *symTable) {
 		"parity": "ii", "parityl": "il", "parityll": "il",
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
-		// gcc expands these inline; not every C library has all of them.
-		"fabs": "dd", "fabsf": "ff", "fabsl": "ee",
+		// gcc expands these inline; not every C library has all of them. The
+		// absolute values are in absbuiltin.go.
 		"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
 		"carg": "dD", "cargf": "fF", "cargl": "eE", // atan2 of the parts: complexbuiltin.go
 	} {
 		st.funcs[builtinPrefix+name] = builtinSig(builtinPrefix+name, proto)
 	}
+	registerAbsBuiltins(st)
 	for name, o := range overflowBuiltins {
 		sig := &FuncSig{Name: builtinPrefix + name, ReturnType: TypeBool, IsExtern: true}
 		switch {
@@ -460,17 +460,15 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 	if o, ok := overflowBuiltins[name]; ok {
 		return g.genOverflowOp(n, o), true
 	}
+	if dst, ok := g.genAbs(n, name); ok {
+		return dst, true
+	}
 	switch name {
 	case "complex":
 		return g.genBuiltinComplex(n), true
 
 	case "carg", "cargf", "cargl":
 		return g.genCarg(n, name), true
-
-	case "fabs", "fabsf", "fabsl":
-		dst := g.newTemp()
-		g.emit(Quad{Op: IRFAbs, Dst: dst, Src1: g.builtinArg(n, 0)})
-		return dst, true
 
 	case "fmax", "fmaxf", "fmaxl":
 		x, y := g.builtinArg(n, 0), g.builtinArg(n, 1)
@@ -577,6 +575,9 @@ func (st *symTable) evalBuiltin(n *Node) (constVal, bool) {
 		}
 	}
 	if v, ok := st.evalBitBuiltin(name, n); ok {
+		return v, true
+	}
+	if v, ok := st.evalAbs(name, n); ok {
 		return v, true
 	}
 	if o, ok := overflowBuiltins[name]; ok && o.pred && len(n.Children) == 3 {

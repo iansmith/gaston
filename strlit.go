@@ -91,6 +91,7 @@ func (l *lexer) scanEscape() (int, bool) {
 	ch := l.src[l.pos]
 	l.pos++
 	if val, ok := simpleEscapes[ch]; ok {
+		l.gnuEscapeChar(ch)
 		return val, true
 	}
 	val := 0
@@ -109,7 +110,7 @@ func (l *lexer) scanEscape() (int, bool) {
 		l.Error("universal character names are not supported")
 	default:
 		// As in GCC, the character stands for itself.
-		l.pedantic(fmt.Sprintf("unknown escape sequence '\\%c'", ch))
+		l.pedantic(fmt.Sprintf("unknown escape sequence: '\\%c'", ch))
 		val = int(ch)
 	}
 	return val, true

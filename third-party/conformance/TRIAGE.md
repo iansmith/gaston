@@ -9,14 +9,14 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 218 | 1592 | 105 | 1915 | 779 |
+| PASS | 218 | 1597 | 107 | 1922 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 69 | 0 | 69 | 91 |
-| COMPILE-FAIL | 2 | 20 | 19 | 41 | 444 |
-| LINK-FAIL | 0 | 3 | 1 | 4 | 381 |
-| CRASH | 0 | 4 | 0 | 4 | 331 |
+| COMPILE-FAIL | 2 | 19 | 18 | 39 | 444 |
+| LINK-FAIL | 0 | 1 | 1 | 2 | 381 |
+| CRASH | 0 | 2 | 0 | 2 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
-| WRONG-OUTPUT | 0 | 1 | 1 | 2 | 9 |
+| WRONG-OUTPUT | 0 | 1 | 0 | 1 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
 
 K&R definitions and implicit `int` compile since PR #100, and a call of an
@@ -52,6 +52,30 @@ The `mode` attribute is implemented (PR #108) for the integer and floating
 modes; a vector mode stays an error. The six tests that waited for it pass
 again, and two more: `960416-1` (a cast to a union type) and `pr70460` (the
 distance between two labels is a constant).
+
+PR #110: `20021127-1` (`abs` and the `fabs` functions are operations, as in
+gcc), `align-3` (`aligned` on a function), `35_sizeof` (an array with an empty
+initializer), `101_cleanup` (the `cleanup` attribute) and `wchar_t-1` pass.
+`loop-2f` and `loop-2g` pass with the default runtime too: their `mmap` call
+follows an `exit(0)` that is always reached, and what nothing reaches is not
+compiled, as with gcc -O0. `eeprof-1` passes with `-finstrument-functions`,
+which the harness does not pass.
+
+Three run-time results are explained and are not defects of the compiler:
+
+- `tinycc/137_funcall_struct_args` (WRONG-EXIT, 0 where gcc's binary exits 26):
+  the program is `void main`, whose exit status is unspecified (C11 5.1.2.2.3).
+  gcc's 26 is `printf`'s return value left in `w0`; gaston returns 0, and the
+  repository's own tests rely on that.
+- `gcc-torture/return-addr` (WRONG-OUTPUT): it prints stack addresses with
+  `%p`, and two runs of gcc's own binary differ. `__builtin_return_address`
+  works.
+- `gcc-torture/ieee/pr36332` (CRASH with the default runtime, PASS with musl):
+  `__LDBL_MAX__` has binary128's value while `long double` in the default
+  runtime holds a double, so the constant is infinity. It waits for the
+  owner's decision on `long double`; making the macros say "double" needs the
+  picolibc port reconfigured as long-double-equals-double (tried: `acosl` is
+  then defined twice and `isnanl_inline` is missing).
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
 a wrong result from `main` was not visible.

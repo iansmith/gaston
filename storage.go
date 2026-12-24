@@ -108,6 +108,21 @@ func (l *lexer) extended(nodes []*Node) []*Node {
 	return nodes
 }
 
+// checkRegisterArray reports the use of an array that is, or is part of, an
+// object declared register where the array becomes a pointer to its first
+// element: that takes the address of the object (C11 6.3.2.1p3, where the
+// behavior is undefined; GCC rejects it). The operands of sizeof, _Alignof,
+// typeof and unary &, and what is subscripted, are not checked: see
+// symTable.keepsArray.
+func (st *symTable) checkRegisterArray(n *Node, errs *[]string) {
+	if n.Type != TypeIntArray || !isLvalueForm(n) {
+		return
+	}
+	if name := st.registerVar(n); name != "" {
+		*errs = append(*errs, fmt.Sprintf("address of register variable '%s' requested", name))
+	}
+}
+
 // checkDefinitionStorage checks the storage class of a function definition
 // (C11 6.9.1p4).
 func (l *lexer) checkDefinitionStorage(ds *DeclSpec) {

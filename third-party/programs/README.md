@@ -52,7 +52,7 @@ inputs are in `workloads/`. The sources are never edited.
 | miniz 3.0.2 | its six examples: zlib streams in memory and from files, the low-level API, a ZIP archive, a PNG |
 | Oniguruma 6.9.9 | the eight test programs of its `make check` (UTF-8, EUC-JP, UTF-16, syntaxes, options, the POSIX API, regex sets, backward search) and its 15 samples; `config.h` is ours |
 | sbase 0.1 | 96 Unix utilities, one binary each (all but `getconf`), in a session of 139 steps: text tools (`sed`, `grep`, `sort`, `join`, `ed`, `tr`, ...), sums, `od`, `uuencode`, `tar`, `find`, `xargs`, and work on a directory tree |
-| LibTomMath 1.3.0 | 39 of its 42 unit tests (the other three take 29 of its 30 seconds; `ltm-iec559` and `ltm-32bit-iec559` also run one of them, `mp_montgomery_reduce`); `time()`, the seed, is ours |
+| LibTomMath 1.3.0 | 39 of its 42 unit tests (the other three take 29 of its 30 seconds), and then one of those three, `mp_montgomery_reduce`; `time()`, the seed, is ours |
 | oksh 7.5 | the OpenBSD Korn shell on `oksh-run.sh`: expansion, arithmetic, functions, arrays, here documents, pipes, subshells, redirection, traps, signals and jobs, with itself as the only other program; `pconfig.h` is ours |
 | pdpmake 2.0.3 | a POSIX make on three makefiles of ours, 20 runs: the macro assignments and substitutions, inference rules, out-of-date decisions on files with fixed times, `::` rules, includes, conditionals, a recursive call, `-n -q -s -k -i -e`, and errors; commands run under the machine's `/bin/sh` |
 | byacc 20240109 | Berkeley Yacc on the 68 grammars of its test suite (36 are errors it must report), with `-g -r -t -l -P -i -s -p -o -H`; and four of the parsers the package ships as yacc wrote them, on a calculation |
@@ -68,9 +68,7 @@ construct, so that the rest of it is still checked:
 | `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
-| `ltm-iec559` | `-D__STDC_IEC_559__=1`: from when `ltm` ran one test fewer than under gcc for lack of `__GCC_IEC_559` (reduction 14, fixed by PR #109); it runs what `ltm` runs now |
 | `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
-| `ltm-32bit-iec559` | `-DMP_32BIT -D__STDC_IEC_559__=1`: `ltm-32bit` with the macro, as `ltm-iec559` |
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 | `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run (reduction 16) |
@@ -80,21 +78,40 @@ since PR #100, and it passes.
 
 ## Their own build systems
 
-`cmd/buildsys` builds zlib, zstd, libpng, PCRE2 and bc with their own
-`configure` and `make` and `CC="gaston -musl"`, runs their tests and compares
-with `buildsys.txt`: one line for each step, and one for each test where
-automake names them. It exits 1 on anything worse.
+`cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make
+and diffutils with their own `configure` and `make` and `CC="gaston -musl"`,
+runs their tests and compares with `buildsys.txt`: one line for each step, and
+one for each test that automake's or GNU make's test driver names. It exits 1 on
+anything worse.
 
     go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
     go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
 
 The builds are in `build/buildsys/<package>`, their output in
 `build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
-readelf (the tests of zstd), and does not need makeinfo.
+readelf (the tests of zstd) and perl (those of GNU make), and does not need
+makeinfo.
 
-## What the failures are (master after PR #109)
+The reference for a failure is the same run with another compiler, in
+`build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of
+a package can be compared:
 
-36 of the 40 entries pass. `brotli`, `xxhash` (inline asm, reduction 6) and
+    go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
+
+### Where configure answers differently from musl-gcc
+
+| Package | Answer | gaston | musl-gcc | Cause |
+|---|---|---|---|---|
+| sed | `HAVE_C_STATIC_ASSERT` | 1, "a keyword" | unset, an `<assert.h>` macro | `static_assert` and `alignas` are keywords in every `-std` mode; `reductions/static-assert-keyword.c` |
+| sed | `GL_CFLAG_GNULIB_WARNINGS` | 7 `-Wno-*` options | more `-W` options | gnulib picks them by `__GNUC__`, which is 4.2 by decision; warnings only |
+| grep | the two above | | | |
+| grep | `HAVE_INLINE` | unset | 1 | `__NO_INLINE__`: gaston does not inline, at any `-O`, and says so, as gcc does at `-O0` |
+| make | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
+| diffutils | the three of grep | | | |
+
+## What the failures are (master after PR #110)
+
+34 of the 38 entries pass. `brotli`, `xxhash` (inline asm, reduction 6) and
 `onig` (universal character names, 11) do not compile, and each has a second
 entry that avoids the construct and passes. `tcc-self` gives wrong output
 (reduction 16). Every other program passes as its authors wrote it, LibTomMath

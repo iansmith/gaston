@@ -30,6 +30,7 @@ type DeclSpec struct {
 	enumDef   []*Node // the constants of the enum defined here
 	isTagged  bool    // named is a struct, union or enum specifier
 	isAnon    bool    // named is a struct or union defined here without a tag
+	tagDef    bool    // named is a struct, union or enum defined here
 	isAuto    bool    // __auto_type: the type is that of the initializer
 }
 
@@ -59,6 +60,7 @@ func (a *declAttrs) add(b declAttrs) {
 type structSpec struct {
 	typ    *CType
 	isAnon bool
+	isDef  bool      // a struct or union defined here
 	attrs  declAttrs // written after a tag that is only referred to
 	enum   []*Node   // the constants of an enum defined here
 }
@@ -117,6 +119,7 @@ func (l *lexer) autoType(g *declGroup, d *Declarator) *CType {
 func (s *structSpec) specifier() specifier {
 	return func(ds *DeclSpec) {
 		ds.named, ds.isTagged, ds.isAnon, ds.enumDef = s.typ, true, s.isAnon, s.enum
+		ds.tagDef = s.isDef || s.enum != nil
 		ds.nNamed++
 		ds.attrs.add(s.attrs)
 	}
@@ -463,12 +466,17 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				}
 			}
 			decays := i == 0 && ctx == inParam
+			if protos := l.scope.protos; dv.star && ctx == inParam && len(protos) > 0 {
+				protos[len(protos)-1].star = true // no function definition has it: see beginBody
+			}
 			if (dv.inside || dv.star && ctx != inParam) && !decays {
 				l.Error("'static', a qualifier or '*' in an array bound outside a parameter")
 			}
 			n, isConst := -1, true
 			if dv.bound != nil {
-				n, isConst = l.tryConstInt(dv.bound)
+				if n, isConst = l.tryConstInt(dv.bound); isConst {
+					l.arrayBound(d.Name, n)
+				}
 			}
 			if ctx == inParam && !isConst {
 				l.checkBound(dv.bound, name)
@@ -630,15 +638,20 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 			l.noteLinkage(ds, d.Name)
 		}
 	} else {
-		if ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && d.Init != nil {
+		unbound := ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && d.Init != nil
+		if unbound {
 			ct = arrayCType(ct.Pointee, 0) // size inferred from the initializer
 		}
 		n = ctNode(KindVarDecl, ct, d.Name)
+		n.Unbound = unbound
 		n.Pos = d.pos
 		n.IsStatic, n.IsExtern, n.IsRegister = ds.IsStatic, ds.IsExtern, ds.automatic == "register"
 		n.AutoType = isAuto
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
+			if ds.IsExtern {
+				l.externInit(n)
+			}
 		}
 		switch {
 		case ds.IsExtern && len(sizes) > 0 || ds.IsStatic && ct.SizeVar != "":
@@ -786,7 +799,7 @@ func (l *lexer) useFuncName(name string) {
 // funcNameDecl returns the declaration of a funcName in the current function.
 func (l *lexer) funcNameDecl(name string) *Node {
 	n := ctNode(KindVarDecl, arrayCType(constType(leafCType(TypeChar)), 0), name)
-	n.IsStatic = true
+	n.IsStatic, n.Unbound = true, true
 	n.Children = []*Node{strLitNode(l.function, TypeChar)}
 	return n
 }
@@ -818,12 +831,30 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 // what its specifiers define.
 func (l *lexer) emptyDecl(ds *DeclSpec) {
 	l.noAutoType(ds)
-	switch {
-	case ds.noreturn:
-		l.Error("'_Noreturn' in empty declaration")
-	case !ds.isTagged:
-		l.Error("declaration declares nothing")
+	l.emptyDeclaration(ds)
+}
+
+// arrayStatic marks "static" among what stands between the brackets of an
+// array parameter before its size (C11 6.7.6.3p7); the other bits there are
+// qualifiers.
+const arrayStatic = 1 << 16
+
+// arrayQualifiers adds q to the list of such words.
+func (l *lexer) arrayQualifiers(list, q int) int {
+	if list&q&arrayStatic != 0 {
+		l.Error("'static' twice in an array declarator")
 	}
+	return list | q
+}
+
+// qualifiedArray is the array derivation with words before the bound, which
+// is nil if there is none: "static" says that the argument has at least so
+// many elements, and needs the number.
+func (l *lexer) qualifiedArray(words int, bound *Node) derivation {
+	if words&arrayStatic != 0 && bound == nil {
+		l.Error("'static' in an array declarator without the size of the array")
+	}
+	return derivation{kind: TypeIntArray, bound: bound, inside: true, quals: qualifiers(words &^ arrayStatic)}
 }
 
 // members builds the nodes of one member declaration.
@@ -835,7 +866,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	if decls == nil {
 		if !ds.isAnon {
 			// "struct tag { ... };" only declares the tag.
-			l.emptyDecl(ds)
+			l.emptyMember()
 			return nil
 		}
 		decls = []*Declarator{{}} // its members belong to the enclosing type
@@ -958,7 +989,8 @@ func (l *lexer) bitWidth(d *Declarator, ct *CType) int {
 // defineStruct handles the definition of a struct or union. An empty tag
 // stands for an anonymous one.
 func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members []*Node) *structSpec {
-	spec := &structSpec{isAnon: tag == ""}
+	spec := &structSpec{isAnon: tag == "", isDef: true}
+	l.namedMembers(isUnion, members)
 	if tag == "" {
 		tag = l.nextAnon()
 	} else if l.sym.structDefs[tag] != nil {
@@ -1025,6 +1057,7 @@ func (l *lexer) enumerator(name string, val int) *Node {
 		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
 	}
 	l.declareName(name, nameEnumConst, false)
+	l.enumValue(val)
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1
 	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}

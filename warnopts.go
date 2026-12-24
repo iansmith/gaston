@@ -29,7 +29,10 @@ var warningClasses = []struct{ text, class string }{
 	{"#warning", "cpp"},
 	{"invalid #pragma", "pragmas"},
 	{"#pragma pack", "pragmas"},
+	{"#pragma GCC visibility", "pragmas"},
 	{"alignment must be a small power of two", "pragmas"},
+	{"attribute directive ignored", "attributes"},
+	{"ISO C forbids subscripting 'register' array", "pedantic"},
 	{"implicit declaration of function", "implicit-function-declaration"},
 	{"incompatible implicit declaration of built-in function", "builtin-declaration-mismatch"},
 	{"defaults to 'int'", "implicit-int"},
@@ -37,7 +40,12 @@ var warningClasses = []struct{ text, class string }{
 	{"'return' with a value", "return-type"},
 	{"ISO C forbids 'return' with expression", "pedantic"},
 	{"obsolete use of designated initializer", "pedantic"},
+	{"empty declaration of 'enum' type", "pedantic"},
 	{"promoted argument", "pedantic"},
+	{"trigraph ??", "trigraphs"},
+	{"multi-character character constant", "multichar"},
+	{"deprecated GCC extension", "deprecated"},
+	{"are a deprecated extension", "deprecated"},
 	{"extra tokens at end of #else", "endif-labels"},
 	{"extra tokens at end of #endif", "endif-labels"},
 	{"of incompatible pointer types", "incompatible-pointer-types"},
@@ -58,6 +66,7 @@ var warningClasses = []struct{ text, class string }{
 	{"conflicting types for built-in function", "builtin-declaration-mismatch"},
 	{"initialization of a flexible array member", "pedantic"},
 	{"ordered comparison of pointer with integer zero", "extra"},
+	{"' attribute ignored", "attributes"},
 }
 
 func warningClass(msg string) string {

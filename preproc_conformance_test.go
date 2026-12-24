@@ -364,7 +364,12 @@ func TestPPIfExpressions(t *testing.T) {
 	for _, expr := range trueExprs {
 		src := defs + "#if " + expr + "\nyes\n#else\nno\n#endif"
 		got, diags := ppFiles(t, map[string]string{"a.c": src})
-		if got != "yes" || diags != "" {
+		// gcc warns of a constant of several characters: TestMultiCharConstants.
+		wantDiags := ""
+		if expr == "'ab' == 24930" || expr == "'\\377aaa' < 0" {
+			wantDiags = "a.c:5: warning: multi-character character constant"
+		}
+		if got != "yes" || strings.TrimSpace(diags) != wantDiags {
 			t.Errorf("#if %s: got %q, want yes; diagnostics: %s", expr, got, diags)
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
@@ -426,8 +431,8 @@ func TestPPConditionals(t *testing.T) {
 		{"empty_first_line", "#define F(x) \\\n\\\n  x + \\\n  x\nF(1)\n", "1 + 1"},
 		{"comments", "/* a\n*/ # /* b */ define /* c\n */ A /* d */ 1 // e\nA\n", "1"},
 		{"comment_spans_directive", "#define A 1 /* x\n#define A 2\n*/ + 3\nA\n", "1 + 3"},
-		// after #else and #endif gcc warns about them: TestEndifLabels
-		{"extra_tokens", "#define A 1\n#ifdef A junk\na\n#else\n#endif\n#undef A junk\nA\n", "a A"},
+		// extra_tokens: gcc warns about them, so the case is in TestEndifLabels
+		// and TestExtraTokens, with its warnings.
 		{"digraph_hash", "%:define A(x) %:x %:%: _y\n", ""},
 		{"from_macro", "#define H # define X 1\nH\nX\n", "# define X 1 X"},
 	})
@@ -503,7 +508,12 @@ SHOW(__STDC_VERSION__) SHOW(__STRICT_ANSI__) SHOW(__STDC_UTF_16__) SHOW(linux) S
 		}
 		cStd = std
 		got, diags := ppFiles(t, map[string]string{"a.c": src})
-		if ppTokens(got) != ppTokens(tt.want) || diags != "" {
+		// GNU C leaves the trigraph alone, and gcc says so: see TestTrigraphs.
+		wantDiags := ""
+		if strings.HasPrefix(tt.std, "gnu") {
+			wantDiags = "a.c:4: warning: trigraph ??= ignored, use -trigraphs to enable"
+		}
+		if ppTokens(got) != ppTokens(tt.want) || strings.TrimSpace(diags) != wantDiags {
 			t.Errorf("-std=%s\n got: %s\nwant: %s\ndiagnostics: %s", tt.std, got, tt.want, diags)
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {

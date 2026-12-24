@@ -10,10 +10,15 @@
 //	go run ./cmd/buildsys              # exit 1 if anything is worse than the baseline
 //	go run ./cmd/buildsys -run zstd     # -timeout 30m: the limit of one package
 //	go run ./cmd/buildsys -sysroot build/musl-sysroot
+//	go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
 //	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
 //
-// The host needs make, sh, cp, gcc (which assembles .S files) and readelf (the
-// tests of zstd). It does not need makeinfo.
+// -cc is the reference: what a test does with another compiler says whether its
+// failure is gaston's. Those builds are in build/buildsys/ref, beside gaston's,
+// so that the two config.h and config.status of a package can be compared.
+//
+// The host needs make, sh, cp, gcc (which assembles .S files), readelf (the
+// tests of zstd) and perl (the tests of GNU make). It does not need makeinfo.
 package main
 
 import (
@@ -43,7 +48,7 @@ const (
 	sources  = "third-party/programs/src"
 )
 
-var hostTools = []string{"make", "sh", "cp", "gcc", "readelf"}
+var hostTools = []string{"make", "sh", "cp", "gcc", "readelf", "perl"}
 
 // A step is one command of a package's build. In its arguments {cc} is the
 // compiler, {j} the -j flag, and {zlib} the directory zlib was built in.
@@ -66,6 +71,16 @@ type pkg struct {
 }
 
 var configureCC = []string{"CC={cc}"}
+
+// gnu is a package built with gnulib. --disable-nls leaves out libintl, which
+// musl has only a part of; -k runs every directory of tests after one fails.
+func gnu(name, dir string, options ...string) pkg {
+	return pkg{name: name, dir: dir, steps: []step{
+		{name: "configure", env: configureCC, argv: append([]string{"./configure", "--disable-nls"}, options...)},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "-k", "{j}", "check"}},
+	}}
+}
 
 var packages = []pkg{
 	{name: "zlib", dir: "zlib-1.3.1", steps: []step{
@@ -97,6 +112,14 @@ var packages = []pkg{
 		{name: "run", argv: []string{"bc/bc", "-lq"}, stdin: "2^100\nscale=20\n4*a(1)\nquit\n",
 			wants: "1267650600228229401496703205376\n3.14159265358979323844\n"},
 	}},
+	gnu("sed", "sed-4.9"),
+	// -P needs libpcre2, which a configure that finds pkg-config looks for
+	// among the host's libraries.
+	gnu("grep", "grep-3.11", "--disable-perl-regexp"),
+	// "load" needs dlopen, which a static program has not, and Guile is a
+	// library of the host's.
+	gnu("make", "make-4.4.1", "--disable-load", "--without-guile"),
+	gnu("diffutils", "diffutils-3.10"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
@@ -116,13 +139,18 @@ func main() {
 		jobs    = flag.Int("j", 2, "the -j of make")
 		runExpr = flag.String("run", "", "only packages whose name matches this regexp, and those they need")
 		sysroot = flag.String("sysroot", "", "an installed sysroot of gaston -musl (default: make one with cmd/muslbuild)")
-		out     = flag.String("o", "", "results file (default build/buildsys/results.txt)")
+		cc      = flag.String("cc", "", "build with this compiler, not with gaston: the reference")
+		out     = flag.String("o", "", "results file (default results.txt in the directory of the builds)")
 		timeout = flag.Duration("timeout", 20*time.Minute, "time limit for one package, all its steps")
 	)
 	flag.Usage = func() {
+		var names []string
+		for _, p := range packages {
+			names = append(names, p.name)
+		}
 		fmt.Fprintf(flag.CommandLine.Output(), "usage: go run ./cmd/buildsys [flags]\n\n"+
-			"Builds zlib, zstd, libpng, PCRE2 and bc with CC=\"gaston -musl\" and compares with\n%s.\n"+
-			"The host needs %s; not makeinfo.\n\n", baseline, strings.Join(hostTools, ", "))
+			"Builds %s with CC=\"gaston -musl\" and compares with\n%s.\n"+
+			"The host needs %s; not makeinfo.\n\n", strings.Join(names, ", "), baseline, strings.Join(hostTools, ", "))
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -158,17 +186,23 @@ func main() {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		fatalf("another run is using %s: %v", cfg.dir, err)
 	}
-	gaston := filepath.Join(cfg.dir, "gaston")
-	mustRun(root, "go", "build", "-o", gaston, ".")
-	cfg.cc = gaston + " -musl"
-	if *sysroot == "" {
-		// Where gaston looks for it: beside itself.
-		mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", gaston, "-out", filepath.Join(cfg.dir, "musl"),
-			"-install", filepath.Join(cfg.dir, "musl-sysroot"), "-j", strconv.Itoa(cfg.jobs))
+	if *cc != "" {
+		cfg.cc = *cc
+		cfg.dir = filepath.Join(cfg.dir, "ref")
+		check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
 	} else {
-		abs, err := filepath.Abs(*sysroot)
-		check(err)
-		cfg.cc += " --sysroot=" + abs
+		gaston := filepath.Join(cfg.dir, "gaston")
+		mustRun(root, "go", "build", "-o", gaston, ".")
+		cfg.cc = gaston + " -musl"
+		if *sysroot == "" {
+			// Where gaston looks for it: beside itself.
+			mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", gaston, "-out", filepath.Join(cfg.dir, "musl"),
+				"-install", filepath.Join(cfg.dir, "musl-sysroot"), "-j", strconv.Itoa(cfg.jobs))
+		} else {
+			abs, err := filepath.Abs(*sysroot)
+			check(err)
+			cfg.cc += " --sysroot=" + abs
+		}
 	}
 
 	var results []result
@@ -295,11 +329,20 @@ func execute(ctx context.Context, dir, log string, env, argv []string, stdin str
 
 var testLine = regexp.MustCompile(`(?m)^(PASS|FAIL|SKIP|XFAIL|XPASS|ERROR): (\S+)$`)
 
-// testResults are the tests that automake's test driver reports, by name.
+// categoryLine is how GNU make's own test driver reports a category of tests.
+var categoryLine = regexp.MustCompile(`(?m)^([\w.+-]+/[\w.+-]+) \.{3,} (ok|FAILED|N/A)\b`)
+
+var categoryClass = map[string]string{"ok": pass, "FAILED": failed, "N/A": "SKIP"}
+
+// testResults are the tests that automake's test driver or GNU make's reports,
+// by name.
 func testResults(output string) [][2]string {
 	var out [][2]string
 	for _, m := range testLine.FindAllStringSubmatch(output, -1) {
 		out = append(out, [2]string{m[2], m[1]})
+	}
+	for _, m := range categoryLine.FindAllStringSubmatch(output, -1) {
+		out = append(out, [2]string{m[1], categoryClass[m[2]]})
 	}
 	slices.SortFunc(out, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
 	return out

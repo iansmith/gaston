@@ -13,10 +13,13 @@ type TypeName struct {
 // layout a KindVarDecl uses.
 func (tn *TypeName) node(kind NodeKind) *Node {
 	ct := tn.CT
-	if ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" {
+	unbound := ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == ""
+	if unbound {
 		ct = arrayCType(ct.Pointee, 0) // the size comes from the initializer
 	}
-	return ctNode(kind, ct, "")
+	n := ctNode(kind, ct, "")
+	n.Unbound = unbound
+	return n
 }
 
 // operand returns the type as an operand of a builtin that takes types.

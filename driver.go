@@ -105,8 +105,9 @@ func parseArgs(args []string) (*options, error) {
 		"fgnu89-inline": &gnu89Inline, "mlong-double-64": &useLongDouble64,
 		"dM": &o.dumpMacros, "version": &o.version, "fsyntax-only": &o.syntaxOnly,
 		"M": &o.deps.only, "MM": &o.deps.onlyUser, "MD": &o.deps.side, "MMD": &o.deps.sideUser,
-		"MP":    &o.deps.phony,
-		"undef": &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
+		"MP":        &o.deps.phony,
+		"trigraphs": &trigraphsOption,
+		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string
@@ -187,6 +188,8 @@ next:
 		}
 		if name == "ffreestanding" || name == "fhosted" {
 			o.freestanding = name == "ffreestanding"
+		}
+		if builtinOption(name) || instrumentOption(name) {
 			continue
 		}
 		if isWarningOption(name) {

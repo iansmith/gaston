@@ -638,3 +638,92 @@ func TestExtensionKeyword(t *testing.T) {
 		{ifPedantic, "__extension__ char *s = \"\\q\";", true},
 	})
 }
+
+// TestRegisterArray: an array declared register, or in an object declared
+// register, has no address, so it cannot become a pointer to its first
+// element (C11 6.3.2.1p3; an error in gcc). Subscripting it is all that is
+// left, which ISO C does not have either.
+func TestRegisterArray(t *testing.T) {
+	const ra = "register int ra[3]; register int rm[2][3]; register struct { int m[3]; int k; } rs; "
+	checkSeverities(t, []sevTest{
+		{ok, ra + "i = sizeof ra + sizeof rm + sizeof rs.m + rs.k; __typeof__(ra) copy; (void)copy;", false},
+		{ok, ra + "i = _Alignof(int[3]) + sizeof(__typeof__(rs.m));", false},
+		{ifPedantic, ra + "i = sizeof rm[1];", false},
+		{ok, "register int ri[3] = {1, 2, 3}; register char rc[4] = \"abc\";", false},
+		{ok, "void g(register int p[3]) { int *q = p; q = p + 1; (void)q; }", true},
+		{ifPedantic, ra + "i = ra[0];", false},
+		{ifPedantic, ra + "ra[1] = i;", false},
+		{ifPedantic, ra + "i = rm[1][1];", false},
+		{ifPedantic, ra + "i = rs.m[1];", false},
+		{ifPedantic, ra + "i = 2[ra];", false},
+		{always, ra + "ip = ra;", false},
+		{always, ra + "ip = ra + 1;", false},
+		{always, ra + "i = *ra;", false},
+		{always, ra + "i = sizeof(ra + 0);", false},
+		{always, ra + "ip = &ra[0];", false},
+		{always, ra + "ip = rm[1];", false},
+		{always, ra + "ip = rs.m;", false},
+		{always, ra + "f1(ra);", false},
+		{always, ra + "if (ra) ;", false},
+		{always, ra + "(void)ra;", false},
+		{always, ra + "i = ra == 0;", false},
+		{always, ra + "__auto_type q = ra; (void)q;", false},
+		{always, "register char rc[4] = \"abc\"; i = *rc;", false},
+	})
+}
+
+// TestArrayStatic: "static" between the brackets of an array parameter comes
+// once and with the size (C11 6.7.6.3p7).
+func TestArrayStatic(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void g(int a[static 3], int b[const static 3], int c[static const 3], int d[const], int e[const restrict volatile]);", true},
+		{ok, "void g(int a[static 3]) { } void h(int n, int a[static n]) { }", true},
+		{always, "void g(int a[static]);", true},
+		{always, "void g(int a[static const]);", true},
+		{always, "void g(int a[const static]);", true},
+		{always, "void g(int a[static static 3]);", true},
+		{always, "void g(int a[static const static 3]);", true},
+		{always, "void g(int a[static -1]);", true},
+		{always, "void g(int [static]);", true},
+		{always, "void g(int a[3][static 4]);", true},
+		{always, "int a[static 3];", true},
+	})
+}
+
+// TestArrayStar: "[*]" stands in a declaration that is not a definition only
+// (C11 6.7.6.2p4); a prototype inside the definition's parameters is one.
+func TestArrayStar(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void g(int a[*]); void h(int n, int a[n][*]); int k(int a[*]), m(int b);", true},
+		{ok, "void g(int a[*]); void g(int a[]) { }", true},
+		{ok, "void g(void (*h)(int a[*])) { }", true},
+		{ok, "int (*g(int a))(int b[*]) { return 0; }", true},
+		{ok, "void g(int a[sizeof(int (*)(int b[*]))]) { }", true},
+		{ok, "void g(void) { void h(int a[*]); int k = sizeof(int (*)(int a[*])); (void)k; }", true},
+		{always, "void g(int a[*]) { }", true},
+		{always, "void g(int a[3][*]) { }", true},
+		{always, "void g(int (*a)[*]) { }", true},
+		{always, "void g(int n, int a[*]) { }", true},
+		{always, "void g(a) int a[*]; { }", true},
+		{always, "int (*g(int a[*]))(int b) { return 0; }", true},
+	})
+}
+
+// TestScalarExcess: a scalar takes one initializer (C11 6.7.9p11). gcc drops
+// the others with a warning that -pedantic-errors makes an error; braces
+// around braces are its own warning only.
+func TestScalarExcess(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int x = {1}; int *p = {0}; double d = {1.5}; int y = {{1}};", true},
+		{ok, "int x = {1}; int *q = {&x}; (void)q;", false},
+		{ifPedantic, "int x = {1, 2};", true},
+		{ifPedantic, "int *p = {0, 0};", true},
+		{ifPedantic, "double d = {1.0, 2.0};", true},
+		{ifPedantic, "struct xs { int a; } *q = {{{0, 0}}};", true},
+		{ifPedantic, "int x = {1, 2}; (void)x;", false},
+		{ifPedantic, "struct xs { int a; int *p; } v = {{1, 2}, {0, 0}};", true},
+		{ifPedantic, "double _Complex z = {1.0, 2.0};", true},
+		{ifPedantic, "int x = {1, &x};", true},
+		{always, "int x = {1, nosuch};", true},
+	})
+}

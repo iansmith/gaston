@@ -30,10 +30,11 @@ func TestAttrSpellings(t *testing.T) {
 		"visibility": {`("hidden")`, func(n *Node, s *SymbolAttrs) bool { return s.Visibility == uint8(elf.STV_HIDDEN) }},
 		"aligned":    {"(32)", func(n *Node, s *SymbolAttrs) bool { return n.Align == 32 }},
 
-		"constructor":   {"(101)", func(n *Node, s *SymbolAttrs) bool { return s.InitArray == ".init_array.00101" }},
-		"gnu_inline":    {"", func(n *Node, s *SymbolAttrs) bool { return s.GNUInline }},
-		"returns_twice": {"", func(n *Node, s *SymbolAttrs) bool { return s.ReturnsTwice }},
-		"destructor":    {"(0x10)", func(n *Node, s *SymbolAttrs) bool { return s.FiniArray == ".fini_array.00016" }},
+		"constructor":            {"(101)", func(n *Node, s *SymbolAttrs) bool { return s.InitArray == ".init_array.00101" }},
+		"gnu_inline":             {"", func(n *Node, s *SymbolAttrs) bool { return s.GNUInline }},
+		"returns_twice":          {"", func(n *Node, s *SymbolAttrs) bool { return s.ReturnsTwice }},
+		"no_instrument_function": {"", func(n *Node, s *SymbolAttrs) bool { return s.NoInstrument }},
+		"destructor":             {"(0x10)", func(n *Node, s *SymbolAttrs) bool { return s.FiniArray == ".fini_array.00016" }},
 	}
 	decls := []string{
 		"%s extern int sym;", "extern %s int sym;", "extern int %s sym;", "extern int sym %s;",
@@ -41,8 +42,8 @@ func TestAttrSpellings(t *testing.T) {
 		"extern __typeof(sym0) %s sym;", "extern int (*sym)(int) %s;", "extern int other, sym %s;",
 	}
 	for name := range attrKinds {
-		if name == "packed" {
-			continue // belongs to types, below
+		if name == "packed" || name == "cleanup" {
+			continue // belongs to types, below, or to automatic variables: cleanup_test.go
 		}
 		tt, ok := tests[name]
 		if !ok {
@@ -56,7 +57,7 @@ func TestAttrSpellings(t *testing.T) {
 			} {
 				attr := fmt.Sprintf(form, spelling+tt.arg)
 				for _, decl := range decls {
-					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice") && !strings.Contains(decl, "sym(int)") {
+					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice" || name == "no_instrument_function") && !strings.Contains(decl, "sym(int)") {
 						continue // for functions only
 					}
 					src := "int sym0;\n" + fmt.Sprintf(decl, attr)
@@ -156,7 +157,6 @@ func TestAttrErrors(t *testing.T) {
 		"typedef int v4 __attribute__((mode(V4SI)));",
 		"struct s { int a; } __attribute__((scalar_storage_order(\"big-endian\")));",
 		"union u { int *p; long *q; } __attribute__((transparent_union));",
-		"void g(int *); void f(void) { int x __attribute__((cleanup(g))); }",
 	} {
 		if _, l := parseAttrs(src); l.errors != 1 {
 			t.Errorf("%s: %d errors, want 1 (%s)", src, l.errors, l.firstError)

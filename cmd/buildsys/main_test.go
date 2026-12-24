@@ -16,6 +16,13 @@ func TestResults(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("testResults = %v, want %v", got, want)
 	}
+	// GNU make's driver.
+	got = testResults("options/dash-n ......... ok     (6 passed)\nfeatures/load .... N/A\n" +
+		"targets/WAIT ........ FAILED (13/14 passed)\nRunning tests ... done\n")
+	want = [][2]string{{"features/load", "SKIP"}, {"options/dash-n", "PASS"}, {"targets/WAIT", "FAIL"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("testResults = %v, want %v", got, want)
+	}
 	log := "Test 1: a\nTest 8: b\nSegmentation fault\n"
 	if first, last := failedAt(log, false), failedAt(log, true); first != "@1" || last != "@8" {
 		t.Errorf("failedAt = %q and %q", first, last)
