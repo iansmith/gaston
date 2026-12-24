@@ -208,12 +208,6 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if n.Type == TypeIntArray {
 			return st.constAddr(n)
 		}
-		if st.constObjects && n.Type != TypeStruct && n.Init != nil && len(n.Init.Leaves) == 1 {
-			v, ok := st.evalConst(n.Init.Leaves[0].Expr)
-			if ok {
-				return v.convert(n.Init.Leaves[0].Expr.Type, n.Type)
-			}
-		}
 
 	case KindVar:
 		if n.Type == TypeIntArray {
