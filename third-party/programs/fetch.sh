@@ -139,3 +139,14 @@ fetch make-4.4.1 make-4.4.1.tar.gz \
 fetch diffutils-3.10 diffutils-3.10.tar.xz \
 	90e5e93cc724e4ebe12ede80df1634063c7a855692685919bfe60b556c9bd09e \
 	https://ftp.gnu.org/gnu/diffutils/diffutils-3.10.tar.xz
+fetch gzip-1.13 gzip-1.13.tar.xz \
+	7454eb6935db17c6655576c2e1b0fabefd38b4d0936e0f87f48cd062ce91a057 \
+	https://ftp.gnu.org/gnu/gzip/gzip-1.13.tar.xz
+# Signed by Lasse Collin; the signature verified against the key on tukaani.org.
+# 5.4.6 was released by the author of the backdoor of 5.6.
+fetch xz-5.4.7 xz-5.4.7.tar.xz \
+	016182c70bb5c7c9eb3465030e3a7f6baa25e17b0e8c0afe92772e6021843ce2 \
+	https://github.com/tukaani-project/xz/releases/download/v5.4.7/xz-5.4.7.tar.xz
+fetch tar-1.35 tar-1.35.tar.xz \
+	4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16 \
+	https://ftp.gnu.org/gnu/tar/tar-1.35.tar.xz

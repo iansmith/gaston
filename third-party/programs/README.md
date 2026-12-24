@@ -78,10 +78,11 @@ since PR #100, and it passes.
 
 ## Their own build systems
 
-`cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make
-and diffutils with their own `configure` and `make` and `CC="gaston -musl"`,
+`cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
+diffutils, gzip, xz and tar with their own `configure` and `make` and `CC="gaston -musl"`,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
-one for each test that automake's or GNU make's test driver names. It exits 1 on
+one for each test that automake's or GNU make's test driver or an Autotest
+suite reports. It exits 1 on
 anything worse.
 
     go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
@@ -98,18 +99,26 @@ a package can be compared:
 
     go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
 
+libtool takes `-static` off the command line, so for libpng, PCRE2 and xz the
+reference is a script that runs `musl-gcc -static "$@"`.
+
 ### Where configure answers differently from musl-gcc
+
+`HAVE_C_STATIC_ASSERT` was one until the keywords of each standard became gcc's
+(`reductions/static-assert-keyword.c`).
 
 | Package | Answer | gaston | musl-gcc | Cause |
 |---|---|---|---|---|
-| sed | `HAVE_C_STATIC_ASSERT` | 1, "a keyword" | unset, an `<assert.h>` macro | `static_assert` and `alignas` are keywords in every `-std` mode; `reductions/static-assert-keyword.c` |
 | sed | `GL_CFLAG_GNULIB_WARNINGS` | 7 `-Wno-*` options | more `-W` options | gnulib picks them by `__GNUC__`, which is 4.2 by decision; warnings only |
-| grep | the two above | | | |
+| grep | the one above | | | |
 | grep | `HAVE_INLINE` | unset | 1 | `__NO_INLINE__`: gaston does not inline, at any `-O`, and says so, as gcc does at `-O0` |
 | make | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
-| diffutils | the three of grep | | | |
+| diffutils | the two of grep | | | |
+| gzip | `HAVE_SAME_LONG_DOUBLE_AS_DOUBLE`, `LDBL_EXPBIT0_*` | 1, word 1 bit 20 | unset, word 3 bit 16 | `long double` is `double` under `-musl`, as the sysroot is built |
+| xz | `lt_cv_prog_compiler_pic_works` | no | yes | libtool sees the warning that `-fPIC` is not supported; only shared libraries need it |
+| tar | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
 
-## What the failures are (master after PR #110)
+## What the failures are (master after PR #111)
 
 34 of the 38 entries pass. `brotli`, `xxhash` (inline asm, reduction 6) and
 `onig` (universal character names, 11) do not compile, and each has a second

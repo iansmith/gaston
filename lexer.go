@@ -252,6 +252,7 @@ var keywords = map[string]int{
 	"_Static_assert":   STATIC_ASSERT,
 	"static_assert":    STATIC_ASSERT,
 	"_Alignof":         ALIGNOF,
+	"alignof":          ALIGNOF,
 	"__alignof__":      ALIGNOF,
 	"__alignof":        ALIGNOF,
 	"_Generic":         GENERIC,
@@ -506,6 +507,13 @@ scan:
 				return l.scanTok(lval) // same value as the unprefixed literal
 			}
 		}
+		if !cStd.reserves(word) {
+			lval.sval = word
+			return ID
+		}
+		if missingKeywords[word] {
+			l.Error("'" + word + "' is a keyword of C23 that gaston does not support")
+		}
 		if word == "__extension__" {
 			l.scope.extension++ // until the parser has what it applies to, see extended
 			return EXTENSION
@@ -513,7 +521,7 @@ scan:
 		if tok := l.complexWord(word, lval); tok != 0 {
 			return tok
 		}
-		if word == "__thread" || word == "_Thread_local" {
+		if word == "__thread" || word == "_Thread_local" || word == "thread_local" {
 			l.threadSpecifier(word)
 			return l.lex(lval)
 		}

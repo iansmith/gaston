@@ -21,6 +21,7 @@ type irGen struct {
 	prog            *IRProgram
 	fn              *IRFunc // current function being generated
 	globals         map[string]*IRGlobal
+	sections        map[string]sectionUser // the named ones that hold variables (rodata.go)
 	locals          map[string]localInfo
 	inlineOnly      map[string]*Node  // functions with an inline definition only (globals.go)
 	inlineCopies    []*Node           // local copies of them to generate
@@ -128,6 +129,7 @@ func (g *irGen) newGlobal(decl *Node, name string) *IRGlobal {
 		IsWeak:      decl.IsWeak,
 		IsThread:    decl.IsThread,
 		SectionName: decl.SectionName,
+		ReadOnly:    readOnlyType(ct) && !decl.IsThread,
 		Align:       align,
 		Size:        size,
 	}
@@ -230,6 +232,7 @@ func (g *irGen) addFuncPointer(section, fn string) {
 	if section == "" {
 		return
 	}
+	g.useSection(section, "", false)
 	g.prog.Globals = append(g.prog.Globals, IRGlobal{
 		Name: section + "." + fn, // not a C identifier, so it is unique
 		Type: TypePtr, IsPtr: true, IsStatic: true, SectionName: section, Size: 8, Align: 8,
@@ -242,6 +245,9 @@ func (g *irGen) addFuncPointer(section, fn string) {
 func (g *irGen) addGlobal(decl *Node, name string) {
 	g.pos = decl.Pos
 	gbl := g.newGlobal(decl, name)
+	if !decl.IsExtern {
+		g.useSection(gbl.SectionName, decl.Name, gbl.ReadOnly)
+	}
 	if !decl.IsExtern && decl.Init != nil {
 		g.genInitData(gbl, decl.Init)
 	}

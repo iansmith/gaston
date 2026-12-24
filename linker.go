@@ -145,7 +145,8 @@ func isLinkableDef(sym lnkSym) bool {
 // ok=false for any other symbol (COMMON, undefined).
 func sectionVA(obj *objFile, sym lnkSym, codeBase, rodataBase, dataBase, bssBase uint64) (uint64, bool) {
 	if sym.chunk != nil {
-		return dataBase + sym.chunk.off + sym.value, true
+		_, base := sym.chunk.merged(nil, nil, rodataBase, dataBase)
+		return base + sym.chunk.off + sym.value, true
 	}
 	switch sym.secName {
 	case absSection:
@@ -336,6 +337,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				}
 			}
 			ch := &dataChunk{section: sec.Name, data: d, size: sec.Size, align: max(sec.Addralign, 1), tls: sec.Flags&elf.SHF_TLS != 0}
+			ch.readOnly = sec.Type == elf.SHT_PROGBITS && sec.Flags&(elf.SHF_WRITE|elf.SHF_TLS) == 0
 			obj.chunks = append(obj.chunks, ch)
 			folds[uint16(i)] = foldInfo{target: ".data", chunk: ch}
 		}
@@ -790,7 +792,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		obj.bssOff = alignUp64(totalBss, max(obj.bssAlign, 16))
 		totalBss = obj.bssOff + obj.bssSize
 	}
-	chunkGroups, totalData := layoutChunks(objs, totalData)
+	chunkGroups, totalRodata, totalData := layoutChunks(objs, totalRodata, totalData)
 	for _, g := range chunkGroups {
 		for _, ch := range g.chunks {
 			maxAlign = max(maxAlign, ch.align)
@@ -997,8 +999,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if _, ok := symVA[sym.name]; ok || !isUndefRef(sym) {
 				continue
 			}
-			if off, ok := boundaryOffset(sym.name, chunkGroups); ok {
+			if off, readOnly, ok := boundaryOffset(sym.name, chunkGroups); ok {
 				symVA[sym.name] = dataBase + off
+				if readOnly {
+					symVA[sym.name] = rodataBase + off
+				}
 			}
 		}
 	}
@@ -1056,7 +1061,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		copy(dataBytes[obj.dataOff:], obj.dataData)
 		for _, ch := range obj.chunks {
 			if !ch.zero { // .tbss may lie behind the end of the data
-				copy(dataBytes[ch.off:], ch.data)
+				merged, _ := ch.merged(rodataBytes, dataBytes, rodataBase, dataBase)
+				copy(merged[ch.off:], ch.data)
 			}
 		}
 	}
@@ -1195,7 +1201,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			return err
 		}
 		for _, ch := range obj.chunks {
-			if err := patchData(ch.section, ch.relas, dataBytes, dataBase, ch.off, uint64(len(ch.data))); err != nil {
+			merged, base := ch.merged(rodataBytes, dataBytes, rodataBase, dataBase)
+			if err := patchData(ch.section, ch.relas, merged, base, ch.off, uint64(len(ch.data))); err != nil {
 				return err
 			}
 		}

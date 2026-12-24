@@ -1,0 +1,107 @@
+// Where objects go: the test compares the section of every one with gcc's.
+// c_ is const, cv_ const volatile, cp_ a const pointer, m_ and p_ are not
+// const, cl_ points to a compound literal, l_ is local to a function.
+struct pt { int x, y; };
+struct cm { const int k; int v; };
+struct allc { const int a; const int b; };
+typedef const int cint;
+typedef int arr3[3];
+int target, other[4];
+void fn(void);
+
+const int c_scalar = 7;
+static const int c_static = 8;
+const int c_zero = 0;
+const int c_tent;
+static const int c_static_tent;
+const double c_double = 1.5;
+const char c_chars[] = "chars";
+const int c_arr[3] = {1, 2, 3};
+const int c_arr_zero[3] = {0};
+const int c_arr2[2][2] = {{1, 2}, {3, 4}};
+const struct pt c_struct = {1, 2};
+const struct pt c_struct_zero = {0};
+const struct pt c_structs[2] = {{1, 2}, {3, 4}};
+cint c_typedef = 9;
+const arr3 c_typedef_arr = {1, 2, 3};
+volatile const int cv_scalar = 10;
+const volatile int cv_arr[2] = {1, 2};
+const volatile int cv_zero;
+struct cm s_const_member = {1, 2};
+struct allc s_all_const = {1, 2};
+const struct cm c_s_const_member = {1, 2};
+int *const cp_obj = &target;
+const int *p_to_const = &c_scalar;
+const int *const cp_to_const = &c_scalar;
+int *const cp_null = 0;
+const char *const cp_str = "lit";
+const char *p_str = "lit2";
+const char *const c_strs[] = {"a", "bb", 0};
+const char *m_strs[] = {"a", "bb"};
+int *const c_ptrs[2] = {&target, &other[1]};
+void (*const c_fn)(void) = fn;
+void (*const c_fns[2])(void) = {fn, 0};
+const struct { const char *name; int n; } c_tab[] = {{"x", 1}, {"y", 2}};
+int *const *const cpp = &cp_obj;
+const int *cl_ptr = (const int[]){1, 2, 3};
+int *cl_mut = (int[]){4, 5, 6};
+const struct pt *cl_struct = &(const struct pt){5, 6};
+const char *cl_str = (const char[]){"cl"};
+extern const int c_extern;
+extern const int c_extern_init = 12;
+const int c_extern = 11;
+const int c_sect __attribute__((section(".mysec"))) = 13;
+const int c_used __attribute__((used)) = 14;
+const int c_aligned __attribute__((aligned(64))) = 15;
+_Thread_local const int c_tls = 16;
+static const int c_static_arr[2] = {1, 2};
+const long long c_ll = 1;
+const _Bool c_bool = 1;
+const float c_flt = 2.5f;
+const long double c_ld = 3.5L;
+const __int128 c_i128 = 5;
+const _Complex double c_cplx = 1.0;
+const union { int i; float f; } c_union = {1};
+const enum { E1, E2 } c_enum = E2;
+int m_scalar = 1;
+int m_zero;
+static int m_static = 2;
+
+const int c_weak __attribute__((weak)) = 1;
+const int c_weak_tent __attribute__((weak));
+extern const int c_alias __attribute__((alias("c_scalar")));
+const _Atomic int c_atomic = 3;
+_Atomic const int c_atomic_tent;
+const int c_arr_tent[4];
+const int c_tent_aligned __attribute__((aligned(32)));
+const int c_named __attribute__((section("named"))) = 4;
+const int c_named2 __attribute__((section("named"))) = 5;
+const int *const c_named_rel __attribute__((section("named_rel"))) = &c_scalar;
+const int c_named_tent __attribute__((section("named_tent")));
+int m_named __attribute__((section("mutable"))) = 4;
+const struct { int a; const int b; } c_anon = {1, 2};
+struct in { const int a; };
+const struct in c_in[2] = {{1}, {2}};
+struct in m_in[2] = {{1}, {2}};
+const int (*p_to_carr)[2];
+int *restrict const cr_ptr;
+const char c_empty[] = "";
+static void (*const c_init)(void) __attribute__((section(".init_array"), used)) = fn;
+
+int use(void) {
+	static const int l_static = 20;
+	static const int l_static_arr[3] = {1, 2, 3};
+	static const int l_static_zero;
+	static const char *const l_static_str = "ls";
+	static const char *const l_static_strs[] = {"p", "q"};
+	static int *const l_static_ptr = &target;
+	static volatile const int l_static_cv = 21;
+	static const struct pt l_static_struct = {1, 2};
+	static int l_mut = 22;
+	const int l_auto = 23;
+	const int l_auto_arr[3] = {1, 2, 3};
+	const char *s = "local literal";
+	const int *q = (const int[]){7, 8, 9};
+	return l_static + l_static_arr[1] + l_static_zero + *l_static_str + *l_static_strs[0] + *l_static_ptr + l_static_cv
+		+ l_static_struct.x + l_mut + l_auto + l_auto_arr[0] + *s + *q + c_static + c_static_tent + c_static_arr[0] + m_static;
+}

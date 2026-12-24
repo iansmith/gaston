@@ -23,6 +23,19 @@ type dataChunk struct {
 	zero    bool // occupies no file space: data is empty
 	relas   []lnkRela
 	off     uint64 // byte offset within the merged data, set by layoutChunks
+
+	// readOnly: the section has no write flag. inRodata: the chunk is placed
+	// in the read-only data, and off is an offset there (layoutChunks).
+	readOnly, inRodata bool
+}
+
+// merged returns the bytes that hold the chunk, the read-only data or the
+// data, and the address of the first of them.
+func (ch *dataChunk) merged(rodata, data []byte, rodataBase, dataBase uint64) ([]byte, uint64) {
+	if ch.inRodata {
+		return rodata, rodataBase
+	}
+	return data, dataBase
 }
 
 // chunkGroup is an output section: all chunks of one name, in order.
@@ -30,6 +43,7 @@ type chunkGroup struct {
 	name       string
 	chunks     []*dataChunk
 	start, end uint64 // byte offsets within the merged data
+	readOnly   bool   // no chunk is writable: the offsets are within the read-only data
 }
 
 // chunkOutput returns the output section a section belongs to and its
@@ -60,10 +74,11 @@ func isPointerArray(output string) bool {
 }
 
 // layoutChunks places the chunks of all objects after the first size bytes of
-// the merged data and returns the output sections and the new size. Output
-// sections come in order of first appearance; within one, chunks are ordered
-// by priority and then by link order.
-func layoutChunks(objs []*objFile, size uint64) ([]*chunkGroup, uint64) {
+// the merged data, or after the first roSize bytes of the read-only data if
+// the output section has no writable input, and returns the output sections
+// and the new sizes. Output sections come in order of first appearance;
+// within one, chunks are ordered by priority and then by link order.
+func layoutChunks(objs []*objFile, roSize, size uint64) ([]*chunkGroup, uint64, uint64) {
 	var groups []*chunkGroup
 	byName := make(map[string]*chunkGroup)
 	for _, obj := range objs {
@@ -74,14 +89,19 @@ func layoutChunks(objs []*objFile, size uint64) ([]*chunkGroup, uint64) {
 			name, _ := chunkOutput(ch.section)
 			g := byName[name]
 			if g == nil {
-				g = &chunkGroup{name: name}
+				g = &chunkGroup{name: name, readOnly: true}
 				byName[name] = g
 				groups = append(groups, g)
 			}
 			g.chunks = append(g.chunks, ch)
+			g.readOnly = g.readOnly && ch.readOnly
 		}
 	}
 	for _, g := range groups {
+		size := &size
+		if g.readOnly {
+			size = &roSize
+		}
 		slices.SortStableFunc(g.chunks, func(a, b *dataChunk) int {
 			_, pa := chunkOutput(a.section)
 			_, pb := chunkOutput(b.section)
@@ -97,22 +117,24 @@ func layoutChunks(objs []*objFile, size uint64) ([]*chunkGroup, uint64) {
 		for _, ch := range g.chunks {
 			align = max(align, ch.align)
 		}
-		size = alignUp64(size, align)
-		g.start = size
+		*size = alignUp64(*size, align)
+		g.start = *size
 		for _, ch := range g.chunks {
-			ch.off = alignUp64(size, ch.align)
-			size = ch.off + ch.size
+			ch.inRodata = g.readOnly
+			ch.off = alignUp64(*size, ch.align)
+			*size = ch.off + ch.size
 		}
-		g.end = size
+		g.end = *size
 	}
-	return groups, size
+	return groups, roSize, size
 }
 
-// boundaryOffset returns the offset within the merged data of a symbol that
-// marks the start or end of an output section: __init_array_start and the
-// like, and __start_NAME and __stop_NAME for a section NAME. The pointer
-// arrays always have boundaries, equal ones if the program has no entries.
-func boundaryOffset(sym string, groups []*chunkGroup) (uint64, bool) {
+// boundaryOffset returns the offset of a symbol that marks the start or end of
+// an output section: __init_array_start and the like, and __start_NAME and
+// __stop_NAME for a section NAME. The offset is within the read-only data if
+// readOnly, else within the merged data. The pointer arrays always have
+// boundaries, equal ones if the program has no entries.
+func boundaryOffset(sym string, groups []*chunkGroup) (off uint64, readOnly, ok bool) {
 	find := func(name string) *chunkGroup {
 		for _, g := range groups {
 			if g.name == name {
@@ -129,23 +151,23 @@ func boundaryOffset(sym string, groups []*chunkGroup) (uint64, bool) {
 		g := find(a.name)
 		switch {
 		case g == nil:
-			return 0, true
+			return 0, false, true
 		case which == "_start":
-			return g.start, true
+			return g.start, g.readOnly, true
 		}
-		return g.end, true
+		return g.end, g.readOnly, true
 	}
 	if name, ok := strings.CutPrefix(sym, "__start_"); ok {
 		if g := find(name); g != nil {
-			return g.start, true
+			return g.start, g.readOnly, true
 		}
 	}
 	if name, ok := strings.CutPrefix(sym, "__stop_"); ok {
 		if g := find(name); g != nil {
-			return g.end, true
+			return g.end, g.readOnly, true
 		}
 	}
-	return 0, false
+	return 0, false, false
 }
 
 // isCIdent reports whether name is a C identifier, for which the linker defines

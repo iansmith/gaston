@@ -188,6 +188,7 @@ next:
 		}
 		if name == "ffreestanding" || name == "fhosted" {
 			o.freestanding = name == "ffreestanding"
+			freestanding = o.freestanding
 		}
 		if builtinOption(name) || instrumentOption(name) {
 			continue
@@ -221,10 +222,6 @@ next:
 			continue next
 		}
 		return nil, fmt.Errorf("unrecognized command-line option '%s'", arg)
-	}
-	if o.freestanding {
-		// Ahead of the -D and -U options, which can still change it.
-		o.defines = append(defineFlags{undefMark + "__STDC_HOSTED__", "__STDC_HOSTED__=0"}, o.defines...)
 	}
 	if o.deps.only || o.deps.onlyUser {
 		warnOpts.inhibit = true // as with GCC, -M implies -w
