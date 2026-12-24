@@ -434,7 +434,7 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	default:
 		lval.kind = TypeUnsignedLong
 		if decimal && !unsigned {
-			lval.kind = l.unsignedConstant(imag)
+			lval.kind = l.unsignedConstant(l.src[start:end], imag)
 		}
 	}
 	lval.ival = int(v)
