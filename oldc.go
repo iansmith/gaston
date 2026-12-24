@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -459,11 +460,25 @@ func charConstantWarning(prefixed bool, n int) string {
 	return ""
 }
 
-// charConstant reads a character constant, at its opening quote.
+// charConstant reads a character constant, at its opening quote. Without a
+// prefix it is an int: one byte or, with a warning, up to four, the first in
+// the highest place, and a universal character name is the bytes of its UTF-8
+// form. With L, u or U it has the type of the prefix and the value of its last
+// element, where a character is one element, or two of 16 bits if it does not
+// fit in one.
 func (l *lexer) charConstant(lval *yySymType) int {
-	prefixed := l.pos > 0 && isLetter(l.src[l.pos-1]) // L, u, U or u8, see lex
+	elem, prefixed := l.charPrefix()
 	l.pos++
 	var chars []int
+	// character appends what a character of the source, or one that a
+	// universal character name names, is in a constant with a prefix.
+	character := func(r rune) {
+		if hi, lo := utf16.EncodeRune(r); elem == TypeUnsignedShort && r > 0xffff {
+			chars = append(chars, int(hi), int(lo))
+		} else {
+			chars = append(chars, int(r))
+		}
+	}
 	for {
 		if l.pos >= len(l.src) || l.src[l.pos] == '\n' {
 			l.Error("unterminated character literal")
@@ -477,14 +492,23 @@ func (l *lexer) charConstant(lval *yySymType) int {
 		switch {
 		case c == '\\':
 			l.pos++
-			val, ok := l.scanEscape()
-			if !ok {
+			ch, ok := l.scanEscape()
+			switch {
+			case !ok:
 				return 0
+			case !ch.ucn:
+				chars = append(chars, ch.val)
+			case prefixed:
+				l.checkUTF16([]strChar{ch}, elem)
+				character(rune(ch.val))
+			default:
+				for _, b := range appendUTF8(nil, uint32(ch.val)) {
+					chars = append(chars, int(b))
+				}
 			}
-			chars = append(chars, val)
 		case prefixed:
 			r, size := utf8.DecodeRuneInString(l.src[l.pos:])
-			chars = append(chars, int(r))
+			character(r)
 			l.pos += size
 		default:
 			chars = append(chars, int(c))
@@ -499,7 +523,14 @@ func (l *lexer) charConstant(lval *yySymType) int {
 		l.warn(msg)
 	}
 	lval.ival = chars[len(chars)-1]
-	if !prefixed && len(chars) > 1 {
+	if prefixed {
+		if lval.ival &= 0xffffffff; elem == TypeUnsignedShort {
+			lval.ival &= 0xffff
+		}
+		lval.kind, lval.flag = elem, false
+		return NUM
+	}
+	if len(chars) > 1 {
 		var v uint32
 		for _, c := range chars {
 			v = v<<8 | uint32(c)&0xff
@@ -507,6 +538,19 @@ func (l *lexer) charConstant(lval *yySymType) int {
 		lval.ival = int(int32(v))
 	}
 	return CHAR_LIT
+}
+
+// charPrefix returns the element type that the prefix of the character
+// constant at the opening quote gives it: L, u or U, the whole word before the
+// quote. With u8, which C17 does not have for a character, or none, the
+// constant has no prefix.
+func (l *lexer) charPrefix() (elem TypeKind, prefixed bool) {
+	start := l.pos
+	for start > 0 && (isLetter(l.src[start-1]) || isDigit(l.src[start-1])) {
+		start--
+	}
+	elem, prefixed = literalPrefixes[l.src[start:l.pos]]
+	return elem, prefixed && elem != TypeChar
 }
 
 // ── declarations that declare nothing ────────────────────────────────────────
