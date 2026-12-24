@@ -11,7 +11,9 @@
 //	go run ./cmd/progtest -run 'lua|zlib'
 //
 // Every run works in a directory of its own, build/progtest/run.*, where it
-// stays until the next run has finished; build/progtest/last names it. See
+// stays until the next run has finished; build/progtest/last names it. A run
+// that does not finish leaves "last" as it was, so -no-build refuses a "last"
+// whose compiler was built from other sources than the tree has now. See
 // third-party/programs/README.md.
 package main
 
@@ -132,9 +134,17 @@ func main() {
 		tracked = readResults(filepath.Join(root, suiteDir, "results.txt"))
 	}
 
+	// A run that stops early, by a failure or a panic, publishes nothing, so
+	// "last" may be older than the tree: -no-build takes it only if its
+	// compiler was built from the sources as they are now.
+	stamp, err := sourceStamp(root)
+	check(err)
 	if *noBuild {
+		if err := reusable(last, stamp); err != nil {
+			fatalf("-no-build: %v; run once without -no-build", err)
+		}
 		check(os.MkdirAll(cfg.musl, 0o755))
-		for _, name := range []string{"gaston", "musl/crt1.o", "musl/libmusl.a"} {
+		for _, name := range []string{"gaston", "musl/crt1.o", "musl/libmusl.a", stampFile} {
 			data, err := os.ReadFile(filepath.Join(last, name))
 			check(err)
 			check(os.WriteFile(filepath.Join(dir, name), data, 0o755))
@@ -142,6 +152,11 @@ func main() {
 	} else {
 		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
 		mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", cfg.musl, "-j", strconv.Itoa(max(*jobs, 1)))
+		// Written last, and only if the sources are still those read above.
+		if after, err := sourceStamp(root); err != nil || after != stamp {
+			fatalf("the compiler's sources changed while they were built (%v)", err)
+		}
+		check(writeStamp(dir, stamp, revision(root), time.Now()))
 	}
 
 	start := time.Now()
@@ -397,7 +412,9 @@ func (cfg *config) workload(p program, useGaston bool, src, work string, binarie
 			check(os.WriteFile(filepath.Join(work, bin.name), data, 0o755))
 		}
 	}
-	check(p.setup(src, filepath.Join(cfg.root, suiteDir, "workloads"), work))
+	if p.setup != nil {
+		check(p.setup(src, filepath.Join(cfg.root, suiteDir, "workloads"), work))
+	}
 	r := ran{files: map[string][]byte{}}
 	for _, s := range p.steps {
 		var stdin string
