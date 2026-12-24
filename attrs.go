@@ -873,6 +873,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		l.ignored(a)
 		return
 	}
+	if a.kind == attrWeak && !l.frame.structBody && l.notPublic(n) {
+		return
+	}
 	// The rest describe a symbol, which a member or an automatic variable
 	// does not have.
 	if len(l.frames) > 0 && !n.IsExtern {
@@ -927,6 +930,23 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 			l.warn("redeclaration of '" + n.Name + "' with different visibility (old visibility preserved)")
 		}
 	}
+}
+
+// notPublic reports whether the variable or function that n declares cannot
+// be weak because its name is not one for other files, with gcc's errors: it
+// is static or automatic, or was declared static before.
+func (l *lexer) notPublic(n *Node) bool {
+	inFunction := len(l.frames) > 0
+	k, e := l.linkage[n.Name], l.sym.globals[n.Name]
+	switch {
+	case n.IsStatic || inFunction && !n.IsExtern:
+		l.Error(fmt.Sprintf("weak declaration of '%s' must be public", n.Name))
+	case !inFunction && (n.Kind == KindFunDecl && k != nil && k.internal || n.Kind == KindVarDecl && e != nil && e.isStatic):
+		l.Error(fmt.Sprintf("weak declaration of '%s' being applied to a already existing, static definition", n.Name))
+	default:
+		return false
+	}
+	return true
 }
 
 // finishProgram builds the program node. Every declaration of a symbol gets the
