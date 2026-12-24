@@ -1322,6 +1322,28 @@ func TestAlignofIncompleteRun(t *testing.T) {
 	checkGccProgram(t, "testdata/alignof_incomplete.want", "testdata/alignof_incomplete.c")
 }
 
+// TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
+// alignment while the type of x is incomplete; what is only pointed to has
+// none, and neither has "*&x" a size or a value.
+func TestAlignofNamed(t *testing.T) {
+	const decls = "extern struct xinc xobj, *xop; extern int xia[], (*xpa)[]; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "int xn = __alignof__(*&xobj) + __alignof__(*&*&xobj) + __alignof__(*(&xobj)) + __alignof__((*&(xobj)));", true},
+		{ok, decls + "int xn = __alignof__(*&xia) + __alignof__(*xia) + __alignof__(*&xia[0]) + __alignof__(*&*xia);", true},
+		{ok, decls + "int xf(void) { return _Generic(*&xobj, default: 1); } __typeof__(*&xobj) *xq;", true},
+		{ifPedantic, "extern enum xie xeo; int xn = __alignof__(*&xeo);", true},
+		{always, decls + "int xn = __alignof__(*&*xop);", true},
+		{always, decls + "int xn = __alignof__(*(&xobj + 0));", true},
+		{always, decls + "int xn = __alignof__(*xpa);", true},
+		{always, decls + "int xn = __alignof__(*&*xpa);", true},
+		{always, decls + "int xn = sizeof(*&xobj);", true},
+		{always, decls + "void xf(void) { (void)*&xobj; }", true},
+		{always, "void xf(void) { register int xr; (void)__alignof__(*&xr); }", true},
+		{always, "struct xs { int xb : 3; } xv; int xn = __alignof__(*&xv.xb);", true},
+	})
+	checkGccProgram(t, "testdata/alignof_named.want", "testdata/alignof_named.c")
+}
+
 // TestExternTypeofLocal: a block-scope "extern" declaration may take its type
 // with typeof from what the function declares; the declaration is of the
 // file-scope object, with which its type has to agree.
