@@ -243,6 +243,38 @@ func (p *initPlanner) errorf(format string, args ...any) {
 	p.st.errorAt(p.entry, p.errs, format, args...)
 }
 
+// pedwarn reports what gcc warns of and takes for an error only with
+// -pedantic-errors.
+func (p *initPlanner) pedwarn(format string, args ...any) {
+	if p.repeat {
+		return
+	}
+	outer := p.st.enter(p.entry.Pos, p.errs)
+	p.st.report(p.errs, ifPedantic, format, args...)
+	p.st.leave(outer, p.errs)
+}
+
+// excess drops the next value in c, for which the object of type t has no
+// member left: it is checked and not evaluated, as in gcc. Only an array takes
+// excess values in braces, for which gcc knows the type they would have.
+func (p *initPlanner) excess(t initType, c *initCursor) {
+	e := c.peek()
+	what := "array"
+	if t.kind == TypeStruct {
+		if what = "struct"; p.isUnion(t) {
+			what = "union"
+		}
+		if e.Children[0].Kind == KindInitList {
+			p.errorf("extra brace group at end of initializer")
+		}
+	}
+	if !p.repeat {
+		checkExcessInit(e, p.st, p.errs)
+	}
+	p.pedwarn("excess elements in %s initializer", what)
+	c.pos++
+}
+
 func (p *initPlanner) check(n *Node) {
 	if !p.checked[n] {
 		p.checked[n] = true
@@ -678,9 +710,8 @@ func (p *initPlanner) members(t initType, off int, c *initCursor, braces bool, s
 				if !braces {
 					return highest
 				}
-				p.errorf("too many initializer elements for %s", map[bool]string{true: "struct", false: "array"}[sd != nil])
-				c.pos = len(c.list)
-				return highest
+				p.excess(t, c) // what follows may have a designator
+				continue
 			}
 			p.member(t, off, idx, c)
 		}
@@ -776,8 +807,7 @@ func (p *initPlanner) value(t initType, off int, f *StructField, c *initCursor) 
 		before := c.pos
 		p.members(t, off, c, false, 0)
 		if c.pos == before {
-			p.errorf("initializer for an object without members")
-			c.pos++
+			p.excess(t, c) // an object without members
 		}
 	}
 }

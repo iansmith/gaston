@@ -114,7 +114,7 @@ func TestMuslFrontExprErrors(t *testing.T) {
 		{"int_const_err", []string{"known only at run time", "undefined variable 'UNDECLARED'", "'negative' is negative",
 			"floating-point expression", "'fixed' is not constant", "'started' cannot be initialized", "only supported in sizeof"}},
 		{"init_err", []string{"'not_const': initializer must be a constant", "too long for an array of 2",
-			"too many initializer elements for array", "no field 'b'",
+			"excess elements in array initializer", "no field 'b'",
 			"'s': initializer must be a constant", "array index 2 out of bounds"}},
 	}
 	for _, tt := range tests {

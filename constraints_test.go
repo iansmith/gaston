@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 // constraints_test.go: constraint violations that gaston used to accept. Each
 // test is a table for checkSeverities, which GASTON_CHECK_GCC=1 compares with
@@ -726,4 +731,82 @@ func TestScalarExcess(t *testing.T) {
 		{ifPedantic, "int x = {1, &x};", true},
 		{always, "int x = {1, nosuch};", true},
 	})
+}
+
+// TestExcessElements: an initializer with more values than the object has
+// members (C11 6.7.9p2). gcc drops each with a warning that -pedantic-errors
+// makes an error. The values dropped must still be expressions, and a struct
+// or union takes none in braces.
+func TestExcessElements(t *testing.T) {
+	const types = "struct xs { int a, b; }; union xu { int a; char c; }; struct xn { struct xs in; int k; }; "
+	checkSeverities(t, []sevTest{
+		{ok, "int a[2] = {1, 2}; int m[2][2] = {1, 2, 3, 4}; int n[2][2] = {{1}, 2, 3};", true},
+		{ok, types + "struct xs v = {1, 2}; struct xn n = {1, 2, 3}; struct xn o = {{1}, 3}; union xu xv = {1};", true},
+		{ifPedantic, "int a[2] = {1, 2, 3};", true},
+		{ifPedantic, "int a[2] = {1, 2, 3}; (void)a;", false},
+		{ifPedantic, "static int a[2] = {1, 2, 3}; (void)a;", false},
+		{ifPedantic, "ip = (int[1]){1, 2};", false},
+		{ifPedantic, "int a[2] = {[1] = 1, 2, [0] = 7};", true},
+		{ifPedantic, "int a[2][2] = {{1, 2, 3}};", true},
+		{ifPedantic, "int a[2][2] = {{1}, {2}, {3}};", true},
+		{ifPedantic, "int a[1] = {1, {2, 3}};", true},
+		{ifPedantic, "int a[1] = {1, f1(1)};", true},
+		{ifPedantic, "int a[1] = {1, \"s\"};", true},
+		{ifPedantic, "char *a[1] = {\"a\", \"b\"};", true},
+		{ifPedantic, "int z[0] = {1};", true},
+		{ifPedantic, types + "struct xs v = {1, 2, 3};", true},
+		{ifPedantic, types + "struct xs v = {.b = 1, 2, .a = 9};", true},
+		{ifPedantic, types + "struct xs v = {1, 2, 3}; (void)v;", false},
+		{ifPedantic, types + "struct xn n = {{1, 2, 3}, 4};", true},
+		{ifPedantic, types + "struct xn n = {1, 2, 3, 4};", true},
+		{ifPedantic, types + "struct xs v[1] = {{1, 2}, {3, 4}};", true},
+		{ifPedantic, types + "union xu xv = {1, 2};", true},
+		{ifPedantic, types + "union xu xv = {.c = 1, 2};", true},
+		{ifPedantic, "struct xe {}; struct xw { int a; struct xe e; int b; } w = {1, 2, 3};", true},
+		{ifPedantic, "struct xz { int a; int z[0]; int b; } w = {1, 2, 3};", true},
+		{always, "int a[2] = {1, 2, nosuch};", true},
+		{always, "int a[2] = {1, 2, [5] = 3};", true},
+		{always, "int a[1] = {1, .x = 2};", true},
+		{always, types + "struct xs v = {1, 2, {3}};", true},
+		{always, types + "struct xs v = {1, 2, [0] = 3};", true},
+		{always, types + "union xu xv = {1, {2}};", true},
+		{always, "struct xe {} e = {{}};", true},
+	})
+}
+
+// TestExcessElementsRun: what the initializers of testdata/init_excess.c leave
+// in their objects is what gcc's program prints, and the warnings are gcc's,
+// one for each value dropped.
+func TestExcessElementsRun(t *testing.T) {
+	checkGccProgram(t, "testdata/init_excess.want", "testdata/init_excess.c")
+	checkGccWarnings(t, "init_excess")
+}
+
+// checkGccWarnings compiles testdata/<name>.c and requires the warnings that
+// testdata/<name>.warnings has, as warningLines gives them; GASTON_CHECK_GCC=1
+// requires them of gcc too.
+func checkGccWarnings(t *testing.T, name string) {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + name + ".warnings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSpace(string(data))
+	src, err := filepath.Abs("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, compiler := range compilers {
+		got := runIn(t, src, compiler, "-c", "-o", filepath.Join(t.TempDir(), "t.o"), name+".c")
+		if got.status != 0 {
+			t.Fatalf("%s: %s", compiler, got.stderr)
+		}
+		if warns := strings.Join(warningLines(got.stderr, name+".c"), "\n"); warns != want {
+			t.Errorf("%s: warnings\n%s", compiler, firstDifference(warns, want))
+		}
+	}
 }
