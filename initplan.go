@@ -1127,7 +1127,11 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 		if isConst && l.Bits == nil {
 			v, isConst = v.convert(l.Expr.Type, l.Type)
 		} else if isConst {
-			v, isConst = v.convert(l.Expr.Type, TypeLong)
+			to := TypeLong // putBits keeps the bits of the field
+			if l.Type == TypeBool {
+				to = TypeBool // which a value becomes by comparing it with 0
+			}
+			v, isConst = v.convert(l.Expr.Type, to)
 			isConst = isConst && v.minus == ""
 		}
 		if e := st.lookup(v.sym); v.lit == nil && v.sym != "" && e != nil && e.isThread {

@@ -65,6 +65,7 @@ var intSemanticsTests = []string{
 	"alignof_object",
 	"bitfield_aligned",
 	"attr_mode",
+	"bool_bitfield_init",
 	"typeof_types",
 	"ushort_param",
 	"wide_bitfields",
