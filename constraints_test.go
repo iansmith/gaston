@@ -1478,6 +1478,57 @@ func TestTypedefNameReuse(t *testing.T) {
 	checkGccProgram(t, "testdata/typedef_name_reuse.want", "testdata/typedef_name_reuse.c")
 }
 
+// TestArrayFromLiteral: GNU C initializes an array from a compound literal of
+// its type where the array has static storage ("initializer element is not
+// constant" with -pedantic). For an automatic array gcc has "array
+// initialized from non-constant array expression", and for a literal of
+// another array type "invalid initializer".
+func TestArrayFromLiteral(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "int xa[2] = (int[2]){1, 2};", true},
+		{ifPedantic, "int xa[] = (int[]){1, 2}; int xn = sizeof xa;", true},
+		{ifPedantic, "int xa[2] = (const int[2]){1, 2};", true},
+		{ifPedantic, "const int xa[2] = (int[2]){1, 2}; int xb[2] = (int[]){1, 2}; int xc[2] = ((int[2]){3, 4});", true},
+		{ifPedantic, "int xa[2][2] = (int[2][2]){{1, 2}, {3, 4}}; int xb[2][2] = {(int[2]){1, 2}, {3, 4}};", true},
+		{ifPedantic, "char xs[] = (char[]){\"abc\"}; char xt[4] = (char[]){\"abc\"};", true},
+		{ifPedantic, "enum xe { XA1 }; enum xe xa[2] = (unsigned[2]){1, 2}; unsigned xb[2] = (enum xe[2]){XA1};", true},
+		{ifPedantic, "struct xs { int xa[2]; int xb; }; struct xs xv = {(int[2]){1, 2}, 3}; struct xs xw = {.xa = (int[2]){1, 2}};", true},
+		{ifPedantic, "typedef int XA[2]; XA xa = (XA){1, 2}; XA xb[2] = {(XA){1, 2}, (XA){3}};", true},
+		{ifPedantic, "void xf(void) { static int xb[] = (int[]){1, 2, 3}; static char xs[] = (char[]){\"ab\"}; }", true},
+		{ifPedantic, "void xf(void) { static struct { int xa[2]; } xv = {(int[2]){1, 2}}; }", true},
+		{ifPedantic, "struct xs { int xa; } xr = (struct xs){1};", true},
+		{ok, "int xx; int *xa[2] = {(int[2]){1, 2}, &xx}; int (*xp)[2] = &(int[2][2]){{1, 2}}[0];", true},
+		{ok, "void xf(void) { int *xp = (int[2]){1, 2}; int (*xq)[2] = &(int[2]){1, 2}; struct { int *xp; } xv = {(int[2]){1, 2}}; }", true},
+		{ok, "void xf(void) { struct xs { int xa; } xv = (struct xs){1}, xw[2] = {(struct xs){1}, (struct xs){2}}; }", true},
+		{always, "void xf(void) { int xb[2] = (int[2]){1, 2}; }", true},
+		{always, "void xf(void) { int xb[] = (int[]){1, 2}; }", true},
+		{always, "void xf(void) { int xb[2] = ((int[2]){1, 2}); }", true},
+		{always, "void xf(void) { int xb[2] = (const int[2]){1, 2}; }", true},
+		{always, "void xf(int xn) { int xb[2] = (int[2]){xn, 2}; }", true},
+		{always, "void xf(void) { char xs[] = (char[]){\"abc\"}; }", true},
+		{always, "void xf(void) { char xs[4] = (char[4]){\"abc\"}; }", true},
+		{always, "void xf(void) { struct xs { int xa[2]; } xv = {(int[2]){1, 2}}; }", true},
+		{always, "void xf(void) { struct xs { int xa[2]; } xv = {.xa = (int[2]){1, 2}}; }", true},
+		{always, "void xf(void) { int xb[2][2] = {(int[2]){1, 2}, {3, 4}}; }", true},
+		{always, "void xf(void) { int xb[2][2] = {[1] = (int[2]){1, 2}}; }", true},
+		{always, "void xf(void) { (void)(int[2][2]){(int[2]){1, 2}}; }", true},
+		{always, "void xf(int xn) { (void)(struct { int xa[2]; }){(int[2]){xn, 2}}; }", true},
+		{always, "int xa[3] = (int[2]){1, 2};", true},
+		{always, "int xa[2] = (int[3]){1, 2, 3};", true},
+		{always, "int xa[3] = (int[]){1, 2};", true},
+		{always, "long xb[2] = (int[2]){1, 2};", true},
+		{always, "unsigned xa[2] = (int[2]){1, 2};", true},
+		{always, "char xs[5] = (char[4]){\"abc\"};", true},
+		{always, "signed char xs[4] = (char[4]){\"abc\"};", true},
+		{always, "const int *xb[2] = (int *[2]){0, 0};", true},
+		{always, "struct xs { int xa; }; struct xt { int xa; }; struct xt xw[2] = (struct xs[2]){{1}};", true},
+		{always, "void xf(void) { long xb[2] = (int[2]){1, 2}; }", true},
+		{always, "struct xs { int xa[2]; int xb; }; struct xs xv = {(int[3]){1, 2, 3}, 3};", true},
+		{always, "int xa[2] = {(int[2]){1, 2}};", true},
+	})
+	checkGccProgram(t, "testdata/array_from_literal.want", "testdata/array_from_literal.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
