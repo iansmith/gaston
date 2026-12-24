@@ -87,3 +87,21 @@ func TestTypeofVariableArray(t *testing.T) {
 	})
 	checkGccProgram(t, "testdata/vla_typeof.want", "testdata/vla_typeof.c")
 }
+
+// TestSizeofPointerToVariableArray: sizeof(int (*)[n]) does not depend on n:
+// it is a constant expression, and as in gcc the bound is only checked, not
+// evaluated (C11 6.5.3.4p2, 6.7.6.2p5). gaston evaluated it.
+func TestSizeofPointerToVariableArray(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "enum { XE = sizeof(int (*)[i]) }; int xa[XE]; (void)xa;", false},
+		{ok, "static int xa = sizeof(int (*[2])[i]); (void)xa;", false},
+		{ok, "_Static_assert(sizeof(__typeof__(int (*)[i])) == 8, \"\");", false},
+		{ok, "switch (i) { case sizeof(int (*(*)[i])[i]): ; }", false},
+		{always, "enum { XE = sizeof(int[i]) };", false},
+		{always, "enum { XE = sizeof(int (*[i])[2]) };", false},
+		{always, "i = sizeof(int (*)[unknown]);", false},
+		{always, "i = sizeof(int (*)[i * 1.5]);", false},
+		{always, "i = sizeof(int (*)[-1]);", false},
+	})
+	checkGccProgram(t, "testdata/vla_sizeof.want", "testdata/vla_sizeof.c")
+}

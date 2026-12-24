@@ -1423,9 +1423,19 @@ func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
 	return e
 }
 
-// sizeofSizes is withSizes for the type name of a sizeof. The bounds are
-// computed, but as a part of that operand: quietly (evalwarn.go).
-func (l *lexer) sizeofSizes(tn *TypeName, e *Node) *Node {
+// sizeofSizes is withSizes for the type name of a sizeof, which begins at mark
+// (notEvaluated). The bounds are computed if the size depends on them, but as
+// a part of that operand: quietly (evalwarn.go). Else, for a pointer to a
+// variable length array, they are only checked, and e is a constant.
+func (l *lexer) sizeofSizes(tn *TypeName, mark int, e *Node) *Node {
+	if !isVLA(tn.CT) {
+		l.notEvaluated(mark)
+		for _, size := range tn.sizes {
+			count := size.Children[0].Children[0] // see variableArray
+			l.checkBound(count.Children[0], "type name")
+		}
+		return e
+	}
 	n := len(tn.sizes)
 	e = l.withSizes(tn, e)
 	for c := e; n > 0; n, c = n-1, c.Children[1] {
