@@ -1334,6 +1334,10 @@ func (l *lexer) memberTypeof(n *Node) *CType {
 // since 0 means "not a bit-field" in a node.
 func (l *lexer) bitWidth(d *Declarator, ct *CType) int {
 	l.atomicBitField(d.Name, ct)
+	if is128(ct.Kind) {
+		l.Error("a bit-field of a 128-bit type is a GNU extension that gaston does not support")
+		return 1
+	}
 	size, ok := scalarSize(ct.Kind)
 	if !ok || size > 8 || isFPType(ct.Kind) || isPtrType(ct.Kind) {
 		l.Error(fmt.Sprintf("bit-field '%s' has invalid type", d.Name))
