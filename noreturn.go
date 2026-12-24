@@ -61,12 +61,9 @@ func returningLast(attrs []declAttr) []declAttr {
 
 // applyReturning records the attribute noreturn of the declaration n, or one
 // that it conflicts with. On something other than a function, such as a
-// pointer to one, they say nothing about a symbol. What typeof declares at
-// file scope or as extern may be a function (resolveTypeof); if it is an
-// object, no call by its name asks.
+// pointer to one, they say nothing about a symbol.
 func (l *lexer) applyReturning(n *Node, a declAttr) {
-	byTypeof := n.Kind == KindVarDecl && n.TypeofExpr != nil && (len(l.frames) == 0 || n.IsExtern)
-	if n.Kind != KindFunDecl && !byTypeof {
+	if !l.declaresFunction(n) {
 		if ct := typeNoReturn(typeOf(n)); ct != nil && n.TypeofExpr == nil && a.kind == attrNoReturn && a.num != standardSyntax {
 			setDeclType(n, ct)
 		}

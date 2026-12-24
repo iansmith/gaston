@@ -147,6 +147,21 @@ func (l *lexer) typeofQuietly(e *Node) *CType {
 	return typeOf(n)
 }
 
+// declaresFunction reports whether n, which the parser has just built, declares
+// a function: "extern __typeof__(f) g;" is a variable until resolveTypeof
+// looks at it.
+func (l *lexer) declaresFunction(n *Node) bool {
+	if n.Kind != KindVarDecl || n.Type != TypeTypeof || n.AutoType {
+		return n.Kind == KindFunDecl
+	}
+	defer l.inFunctionBody()()
+	p := ctNode(KindCast, ptrCType(&CType{Kind: TypeTypeof, TypeofExpr: n.TypeofExpr.clone()}), "")
+	var ignored []string
+	resolveTypeof(p, l.sym, &ignored)
+	ct := typeOf(p)
+	return len(ignored) == 0 && ct.Pointee != nil && ct.Pointee.IsFuncType
+}
+
 // hasEffect reports whether evaluating n may do more than give a value.
 func hasEffect(n *Node) bool {
 	switch n.Kind {
