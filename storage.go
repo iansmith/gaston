@@ -63,6 +63,49 @@ func (l *lexer) checkStorage(ds *DeclSpec, name string, isFunc, hasInit bool) {
 	case ds.IsInline && !isFunc:
 		l.pedantic(fmt.Sprintf("'%s' is declared 'inline' and is not a function", name))
 	}
+	// _Noreturn is for functions only (C11 6.7.4p2).
+	switch {
+	case !ds.noreturn:
+	case ds.IsTypedef:
+		l.pedantic(fmt.Sprintf("typedef '%s' declared '_Noreturn'", name))
+	case !isFunc:
+		l.pedantic(fmt.Sprintf("variable '%s' declared '_Noreturn'", name))
+	}
+}
+
+// transparent reports whether tok is one of the words that say nothing about
+// what a declaration declares, so that what follows the tokens of a
+// declaration need not know of them: __extension__ and _Noreturn.
+func transparent(tok int) bool { return tok == EXTENSION || tok == NORETURN }
+
+// extensionAllows reports whether a diagnostic of class is not given in what
+// __extension__ applies to. gcc turns off there what -Wpedantic and
+// -Wpointer-arith name; what it reports without having been asked remains.
+func extensionAllows(class string) bool { return class == "pedantic" || class == "pointer-arith" }
+
+// extensionSilences reports that msg, which -pedantic-errors would make an
+// error, is not given inside an __extension__. What only -Wextra asks for
+// besides -pedantic is then a warning that -Wextra gives.
+func (st *symTable) extensionSilences(msg string) bool {
+	class := st.warningClass(msg)
+	if class == "extra" {
+		if warnOpts.on[class] {
+			st.warn(msg)
+		}
+		return true
+	}
+	return extensionAllows(class)
+}
+
+// extended ends an __extension__: nodes are the expression or the
+// declarations it stands in front of. The lexer and the parser know of it
+// from the word to here, and the checks that follow by the mark on the nodes.
+func (l *lexer) extended(nodes []*Node) []*Node {
+	l.scope.extension--
+	for _, n := range nodes {
+		n.Extension = true
+	}
+	return nodes
 }
 
 // checkDefinitionStorage checks the storage class of a function definition
@@ -79,9 +122,11 @@ func (l *lexer) checkDefinitionStorage(ds *DeclSpec) {
 // pedantic reports what GCC diagnoses with -pedantic only: an error with
 // -pedantic-errors, else a warning.
 func (l *lexer) pedantic(msg string) {
-	if pedanticErrors && warnOpts.pedanticError(warningClass(msg)) {
+	switch class := warningClass(msg); {
+	case l.scope.extension > 0 && extensionAllows(class):
+	case pedanticErrors && warnOpts.pedanticError(class):
 		l.Error(msg)
-	} else {
+	default:
 		l.warn(msg)
 	}
 }

@@ -422,6 +422,18 @@
 #define _END_STD_C
 #endif
 
+/*
+ * picolibc 1.8.6 still puts these two around some of its declarations; its
+ * own <sys/cdefs.h>, which this header replaces, defined them.
+ */
+#ifdef __cplusplus
+#define __BEGIN_DECLS extern "C" {
+#define __END_DECLS   }
+#else
+#define __BEGIN_DECLS
+#define __END_DECLS
+#endif
+
 #if __GNUC_PREREQ(4, 2) || defined(__clang__)
 #define __GNUCLIKE_PRAGMA_DIAGNOSTIC 1
 #endif

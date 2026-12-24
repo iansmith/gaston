@@ -34,6 +34,7 @@ type scopeTracker struct {
 	protos     []*lexScope // open parameter lists, which are not in scopes
 	fnProto    *lexScope   // the parameter list of the function being declared, once read
 	attrAfter  bool        // an attribute follows a closing parenthesis: see beginBody
+	extension  int         // __extension__ read whose operand or declaration is not complete
 	used       map[string]*CType
 	alignas    []openAlignas
 	endedStmts int // statement scopes that ended before the parser reduced the statement
@@ -60,6 +61,9 @@ func (l *lexer) Lex(lval *yySymType) int {
 	prev := l.prevTok
 	tok := l.scanTok(lval)
 	lval.pos = l.tokPos
+	if transparent(tok) {
+		return tok
+	}
 	return l.track(prev, tok, lval)
 }
 

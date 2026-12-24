@@ -19798,7 +19798,7 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/sys/auxv.h picolibc-patched/
 diff -ruN picolibc-pristine/cmd/gaston/libm/include/sys/cdefs.h picolibc-patched/cmd/gaston/libm/include/sys/cdefs.h
 --- picolibc-pristine/cmd/gaston/libm/include/sys/cdefs.h	1969-12-31 19:00:00
 +++ picolibc-patched/cmd/gaston/libm/include/sys/cdefs.h	2026-04-08 22:31:48
-@@ -0,0 +1,697 @@
+@@ -0,0 +1,709 @@
 +/* libc/sys/linux/sys/cdefs.h - Helper macros for K&R vs. ANSI C compat. */
 +
 +/* Written 2000 by Werner Almesberger */
@@ -20221,6 +20221,18 @@ diff -ruN picolibc-pristine/cmd/gaston/libm/include/sys/cdefs.h picolibc-patched
 +#else
 +#define _BEGIN_STD_C
 +#define _END_STD_C
++#endif
++
++/*
++ * picolibc 1.8.6 still puts these two around some of its declarations; its
++ * own <sys/cdefs.h>, which this header replaces, defined them.
++ */
++#ifdef __cplusplus
++#define __BEGIN_DECLS extern "C" {
++#define __END_DECLS   }
++#else
++#define __BEGIN_DECLS
++#define __END_DECLS
 +#endif
 +
 +#if __GNUC_PREREQ(4, 2) || defined(__clang__)

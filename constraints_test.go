@@ -562,3 +562,79 @@ func TestJumpIntoStatementExpression(t *testing.T) {
 		{always, "int f(int n) { switch (n) { case 1: return ({ int y = ({ case 2: 1; }); y; }); } return 0; }", true},
 	})
 }
+
+// TestNoreturnSpecifier: _Noreturn is a function specifier (C11 6.7.4), among
+// the declaration specifiers of a function and nowhere else. The words that
+// headers spell it and its relatives with are names like any other.
+func TestNoreturnSpecifier(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "_Noreturn void g(void); void _Noreturn g(void); _Noreturn _Noreturn void g(void); static _Noreturn void h(void) { for (;;) ; }", true},
+		{ok, "_Noreturn void g(void); g();", false},
+		{ok, "int noreturn = 3, __noreturn = 4, __noreturn__, __always_inline, __always_inline__, __noinline__, __BEGIN_DECLS, __END_DECLS;", true},
+		{ok, "struct n { int noreturn; } v; int g(int noreturn, int __noreturn) { return noreturn + __noreturn + v.noreturn; }", true},
+		{ifPedantic, "_Noreturn int x;", true},
+		{ifPedantic, "_Noreturn void (*gp)(void);", true},
+		{ifPedantic, "typedef _Noreturn void G(void);", true},
+		{ifPedantic, "int g(_Noreturn int a) { return a; }", true},
+		{ifPedantic, "_Noreturn int y = 1;", false},
+		{always, "_Noreturn;", true},
+		{always, "int g(int a) _Noreturn { return a; }", true},
+		{always, "int g(int a _Noreturn) { return a; }", true},
+		{always, "struct n { _Noreturn int a; };", true},
+		{always, "i = sizeof(_Noreturn int);", false},
+		{always, "i = (_Noreturn int)1;", false},
+		{always, "i = i _Noreturn + 1;", false},
+	})
+}
+
+// TestExtensionKeyword: __extension__ stands in front of a declaration or of
+// a cast expression, and nowhere else. gcc gives no diagnostic of -Wpedantic
+// or -Wpointer-arith for what it stands in front of; what gcc reports without
+// being asked is reported there too.
+func TestExtensionKeyword(t *testing.T) {
+	const fs = "struct fs { int n; int a[]; };\n"
+	checkSeverities(t, []sevTest{
+		{ok, "__extension__ int g(int a) { return a; } __extension__ __extension__ int x; __extension__ typedef long long L; __extension__;", true},
+		{ok, "struct n { __extension__ int a; __extension__ union { int b; float c; }; }; enum en { A = __extension__ 1 }; int arr[__extension__ 2];", true},
+		{ok, "__extension__ int b = i; __extension__ i++; if (i) __extension__ i++; lab: __extension__ i--; for (__extension__ int k = 0; k < i; k++) ;", false},
+		{ok, "i = __extension__ i + 1; i = __extension__ (i + 1); i = i + __extension__ 1; i = -__extension__ i; i = __extension__ -i;", false},
+		{ok, "i = __extension__ sizeof i; i = __extension__ __extension__ i; i = i ? __extension__ 1 : __extension__ 2; i = f1(__extension__ i);", false},
+		{always, "int g(int a) __extension__ { return a; }", true},
+		{always, "int __extension__ x;", true},
+		{always, "int x __extension__;", true},
+		{always, "struct n { int __extension__ a; };", true},
+		{always, "int g(__extension__ int a) { return a; }", true},
+		{always, "i = i __extension__ + 1;", false},
+		{always, "__extension__;", false},
+		{always, "__extension__ return;", false},
+		{always, "i = sizeof(__extension__ int);", false},
+		{always, "i = (__extension__ int)i;", false},
+
+		{ifPedantic, "i = vp == fp;", false},
+		{ok, "i = __extension__ (vp == fp);", false},
+		{ok, "__extension__ int k = vp == fp;", false},
+		{ok, "__extension__ int g(void) { return vp == fp; }", true},
+		{ifPedantic, "i = __extension__ (i ? 1 : 2) + (vp == fp);", false},
+		{ifPedantic, "__extension__ int k = 1; i = k + (vp == fp);", false},
+		{ifPedantic, "__extension__ int g(void) { return 1; } int h(void) { return vp == fp; }", true},
+		{ifPedantic, "struct n { __extension__ int a; int b; } v; int g(void) { return vp == fp; }", true},
+		{ifPedantic, fs + "struct fs v = { 1, { 2 } };", true},
+		{ok, fs + "__extension__ struct fs v = { 1, { 2 } };", true},
+		{ifPedantic, fs + "__extension__ struct fs v = { 1, { 2 } }; struct fs w = { 1, { 2 } };", true},
+		{ok, "i = __extension__ (vp + 1 != 0); i = sizeof(__extension__ (vp + 1)); i = __extension__ sizeof(void);", false},
+		{ok, "i = __extension__ ({ void *q = vp; q + 1 != 0; });", false},
+		{ifPedantic, "i = __extension__ (vp + 1 != 0) + (vp + 1 != 0);", false},
+		{ifPedantic, "i = sizeof(void) + __extension__ sizeof(void);", false},
+		{ifPedantic, "for (__extension__ void *q = 0; q + 1 == 0;) ;", false},
+		{ok, "for (__extension__ void *q = 0; q == 0; __extension__ (q = q + 1)) ;", false},
+		{ok, "i = (__extension__ (i ? (void)0 : 1), 0);", false},
+		{ok, "i = __extension__ (ip < 0);", false},
+
+		// Not of -Wpedantic: reported as without __extension__.
+		{ifPedantic, "i = __extension__ (ip == up);", false},
+		{ifPedantic, "i = __extension__ (ip == i);", false},
+		{ifPedantic, "__extension__ inline int x;", true},
+		{ifPedantic, "__extension__ _Noreturn int x;", true},
+		{ifPedantic, "__extension__ char *s = \"\\q\";", true},
+	})
+}

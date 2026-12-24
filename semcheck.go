@@ -40,6 +40,7 @@ type symTable struct {
 	pos         srcPos                // of what is being checked
 	noAddrs     bool                  // evalConst treats addresses as not constant (checkCond)
 	implicit    implicitFuncs         // the functions that calls declared, see implicitfn.go
+	extension   int                   // what is being checked is inside this many __extension__
 }
 
 type symEntry struct {
@@ -338,6 +339,10 @@ func semCheck(prog *Node, requireMain bool) error {
 
 	for _, decl := range prog.Children {
 		outer := st.enter(decl.Pos, &errs)
+		st.extension = 0
+		if decl.Extension {
+			st.extension = 1
+		}
 		switch decl.Kind {
 		case KindStructDef:
 			sd := buildStructDef(decl, &errs, st.structDefs)
@@ -467,6 +472,10 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 	for _, child := range n.Children {
 		outer := st.enter(child.Pos, errs)
+		extension := st.extension
+		if child.Extension {
+			st.extension++
+		}
 		switch child.Kind {
 		case KindStructDef:
 			// Inline struct/union defined inside a function body (e.g. "union { float f; uint32_t i; } u;")
@@ -531,6 +540,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 		default:
 			checkStmt(child, st, fn, errs)
 		}
+		st.extension = extension
 		st.leave(outer, errs)
 	}
 }
@@ -715,7 +725,13 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 		return TypeVoid
 	}
 	outer := st.enter(n.Pos, errs)
+	if n.Extension {
+		st.extension++
+	}
 	t := exprType(n, st, errs)
+	if n.Extension {
+		st.extension--
+	}
 	st.leave(outer, errs)
 	if !isLvalueForm(n) { // a value has no qualifiers
 		n.ReadOnly = false
