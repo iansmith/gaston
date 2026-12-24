@@ -411,6 +411,103 @@ func TestFunctionAttrIgnored(t *testing.T) {
 	}
 }
 
+// TestPackedEnum: "packed" between "enum" and what is defined makes the type
+// the smallest that holds the constants, as it does after the closing brace.
+// Each row asserts the size and the alignment that gcc 13 has, and whether the
+// type is signed; with GASTON_CHECK_GCC gcc is asked to compile the same text,
+// which it does only if it agrees.
+func TestPackedEnum(t *testing.T) {
+	is := func(typ string, size int, signed bool) string {
+		sign := ">"
+		if signed {
+			sign = "<"
+		}
+		return fmt.Sprintf(" _Static_assert(sizeof(%[1]s) == %[2]d && _Alignof(%[1]s) == %[2]d && (%[1]s)-1 %[3]s 0, \"\");", typ, size, sign)
+	}
+	accepted := []string{
+		"enum __attribute__((packed)) e { A, B };" + is("enum e", 1, false),
+		"enum __attribute__((__packed__)) e { A, B, };" + is("enum e", 1, false),
+		"enum __attribute__((packed)) e { A = 255 };" + is("enum e", 1, false),
+		"enum __attribute__((packed)) e { A = 256 };" + is("enum e", 2, false),
+		"enum __attribute__((packed)) e { A = -1, B = 127 };" + is("enum e", 1, true),
+		"enum __attribute__((packed)) e { A = -1, B = 128 };" + is("enum e", 2, true),
+		"enum __attribute__((packed)) e { A = -129 };" + is("enum e", 2, true),
+		"enum __attribute__((packed)) e { A = 65535 };" + is("enum e", 2, false),
+		"enum __attribute__((packed)) e { A = 65536 };" + is("enum e", 4, false),
+		"enum __attribute__((packed)) e { A = 0x7fffffff };" + is("enum e", 4, false),
+		"enum __attribute__((packed)) e { A = -1, B = 0x7fffffff };" + is("enum e", 4, true),
+		"enum __attribute__((packed)) e { A = 0x100000000 };" + is("enum e", 8, false),
+		"enum __attribute__((packed)) e { A = -1, B = 0x80000000 };" + is("enum e", 8, true),
+		"typedef enum __attribute__((packed)) { A, B } T;" + is("T", 1, false),
+		"enum __attribute__((packed)) { A, B } v;" + is("__typeof__(v)", 1, false),
+		"struct s { enum __attribute__((packed)) { A, B } v; int i; };" + is("__typeof__(((struct s *)0)->v)", 1, false),
+		"enum __attribute__((packed)) e { A, B } f(void);" + is("__typeof__(f())", 1, false),
+		"int n = sizeof(enum __attribute__((packed)) { A, B }); _Static_assert(sizeof(enum __attribute__((packed)) { C, D }) == 1, \"\");",
+		// with other attributes, and twice
+		"enum __attribute__((packed, unused)) e { A, B };" + is("enum e", 1, false),
+		"enum __attribute__((deprecated, packed)) e { A, B };",
+		"enum __attribute__((unused)) __attribute__((packed)) e { A, B } v;" + is("enum e", 1, false),
+		"enum __attribute__((packed)) e { A, B } __attribute__((packed)) v;" + is("enum e", 1, false),
+		// The constants are int, as those of any enum whose values int holds.
+		"enum __attribute__((packed)) e { A, B = 200 }; _Static_assert(sizeof(A) == 4 && sizeof(B) == 4 && sizeof(+(enum e)B) == 4, \"\");",
+		"enum __attribute__((packed)) e { A = 0x100000000 }; _Static_assert(sizeof(A) == 8, \"\");",
+		// A member, a bit-field as wide as the type, and the types it is compatible with.
+		"enum __attribute__((packed)) e { A, B }; struct s { char c; enum e v; char d; }; _Static_assert(sizeof(struct s) == 3, \"\");",
+		"enum __attribute__((packed)) e { A, B }; struct s { enum e v : 8, w : 2; }; _Static_assert(sizeof(struct s) == 2, \"\");",
+		"enum __attribute__((packed)) e { A, B } v; unsigned char *p = &v; _Static_assert(_Generic(v, unsigned char: 1, default: 0), \"\");",
+		"enum __attribute__((packed)) e { A = -1 } v; signed char *p = &v; _Static_assert(_Generic(v, signed char: 1, default: 0), \"\");",
+		"enum __attribute__((packed)) e { A = 256 } v; unsigned short *p = &v; _Static_assert(_Generic(v, unsigned short: 1, default: 0), \"\");",
+		// On a tag that is referred to it changes nothing, and gcc says nothing.
+		"enum e { A, B }; enum __attribute__((packed)) e v;" + is("enum e", 4, false),
+		"enum __attribute__((packed)) e; enum e { A, B };" + is("enum e", 4, false),
+		"enum __attribute__((packed)) e { A, B }; enum e; enum __attribute__((packed)) e v;" + is("enum e", 1, false),
+	}
+	for _, src := range accepted {
+		if err, warnings := compileWarnings(t, src+"\n"); err != "" || warnings != "" {
+			t.Errorf("%s\n\tgot error %q, warnings %q", src, err, warnings)
+		}
+	}
+	// What is an error. The last two gcc accepts: it ignores "aligned" on an
+	// enumerated type, with a warning where the type is packed (known
+	// difference: here "aligned" on an enumerated type is an error).
+	refused := []struct{ src, want string }{
+		{"enum __attribute__((packed)) e { A, B }; struct s { enum e v : 9; };", "width of bit-field 'v' exceeds its type"},
+		{"enum __attribute__((packed)) e { A, B }; enum e { C };", "redefinition of 'enum e'"},
+		{"enum __attribute__((packed(1))) e { A, B };", "bad argument of attribute 'packed'"},
+		{"enum __attribute__((packed)) { };", "syntax error"},
+		{"enum __attribute__((packed)) e { A, B }; _Static_assert(sizeof(enum e) == 4, \"four\");", "four"},
+		{"enum __attribute__((packed, aligned(4))) e { A, B };", "attribute 'aligned' is not supported here"},
+		{"enum __attribute__((aligned(8))) e { A, B };", "attribute 'aligned' is not supported here"},
+	}
+	for _, tt := range refused {
+		if err, _ := compileWarnings(t, tt.src+"\n"); !strings.Contains(err, tt.want) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	files := make(map[string]string)
+	for i, src := range accepted {
+		files[fmt.Sprintf("a%d.c", i)] = src + "\n"
+	}
+	for i, tt := range refused {
+		files[fmt.Sprintf("r%d.c", i)] = tt.src + "\n"
+	}
+	dir := tree(t, files)
+	for i, src := range accepted {
+		if r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("a%d.c", i)); r.status != 0 || r.stderr != "" {
+			t.Errorf("gcc: %s\n%s", src, r.stderr)
+		}
+	}
+	for i, tt := range refused {
+		r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("r%d.c", i))
+		if gccAccepts := strings.Contains(tt.want, "'aligned'"); (r.status == 0) != gccAccepts {
+			t.Errorf("gcc: %s\n\texit %d\n%s", tt.src, r.status, r.stderr)
+		}
+	}
+}
+
 // TestIgnoredAttributeOptions: the warning of an ignored attribute is gcc's
 // -Wattributes, and the one of an ignored asm label has no name: -w and
 // -Werror are all that change it. With GASTON_CHECK_GCC gcc must agree on
