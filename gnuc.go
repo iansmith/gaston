@@ -47,6 +47,7 @@ const (
 	c11Word                             // _Generic and the other keywords of C11, before C11
 	c11Qualifier                        // _Atomic, before C11
 	binaryConstant                      // 0b101, see binconst.go
+	stdAttributes                       // [[a]]: stdattr.go
 	nGnuSyntax
 )
 
@@ -101,6 +102,7 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	c11Word:            {says: "ISO C%s does not support '%s'", until: c11},
 	c11Qualifier:       {says: "ISO C%s does not support the '%s' qualifier", until: c11},
 	binaryConstant:     {says: "binary constants are a C2X feature or GCC extension", until: c2x, cpp: true, token: true},
+	stdAttributes:      {says: "ISO C does not support '[[]]' attributes before C2X", until: c2x},
 }
 
 // gnuWords are the words that are a form by themselves.
