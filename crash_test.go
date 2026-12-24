@@ -114,12 +114,18 @@ func crashJobs() int {
 }
 
 // crashSources lists the C sources, those of gcc and tinycc only for the sweep.
+// The corpora are fetched and not part of the repository: go test does without
+// one that is not there, the sweep does not.
 func crashSources(t *testing.T, sweep bool) (sources []string) {
 	dirs := []string{"testdata", reductionsDir, "third-party/conformance/corpus/c-testsuite"}
 	if sweep {
 		dirs = append(dirs, "third-party/conformance/corpus/gcc", "third-party/conformance/corpus/tinycc")
 	}
 	for _, dir := range dirs {
+		if _, err := os.Stat(dir); err != nil && !sweep && strings.Contains(dir, "/corpus/") {
+			t.Logf("without %s: %v", dir, err)
+			continue
+		}
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err == nil && !d.IsDir() && strings.HasSuffix(path, ".c") {
 				sources = append(sources, path)
