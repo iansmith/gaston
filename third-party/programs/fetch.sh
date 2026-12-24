@@ -11,6 +11,9 @@ DL=$ROOT/build/dl
 die() { echo "fetch.sh: $*" >&2; exit 1; }
 
 mkdir -p "$DL" "$SRC"
+# Some packages carry Go files (git's contrib/): a go.mod of its own keeps the
+# sources out of gaston's module, so "go build ./..." and "go vet ./..." pass them by.
+printf 'module programs-src\n' > "$SRC/go.mod"
 TMP=$(mktemp -d "$DL/tmp.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 

@@ -280,6 +280,9 @@ func main() {
 
 	cfg := &config{root: root, dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
 	check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
+	// The packages are copied here, and some carry Go files (git's contrib/): a
+	// go.mod of its own keeps them out of gaston's module and so out of "./...".
+	check(os.WriteFile(filepath.Join(cfg.dir, "go.mod"), []byte("module buildsys-work\n"), 0o644))
 	// One run at a time: the packages are built in fixed directories.
 	lock, err := os.OpenFile(filepath.Join(cfg.dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	check(err)
