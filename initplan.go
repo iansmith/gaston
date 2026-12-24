@@ -223,19 +223,38 @@ func (p *initPlanner) sizeOf(t initType) int {
 	return size
 }
 
-// scalarInit strips the optional braces from the initializer of a scalar.
-func scalarInit(v *Node, errs *[]string) *Node {
+// scalarInit strips the optional braces from the initializer of a scalar. The
+// elements after the first are checked, not evaluated, and dropped with gcc's
+// warning; a complex object is a scalar here too, so "{1.0, 2.0}" gives it
+// the real part 1.
+func scalarInit(v *Node, st *symTable, errs *[]string) *Node {
 	for v.Kind == KindInitList {
-		if len(v.Children) == 1 && v.Children[0].Op == "" {
-			v = v.Children[0].Children[0]
-			continue
+		if len(v.Children) == 0 {
+			return &Node{Kind: KindNum, Type: TypeInt}
 		}
-		if len(v.Children) > 0 {
-			*errs = append(*errs, "scalar initializer must have exactly one element")
+		if v.Children[0].Op != "" {
+			*errs = append(*errs, "designator in the initializer of a scalar")
+			return &Node{Kind: KindNum, Type: TypeInt}
 		}
-		v = &Node{Kind: KindNum, Type: TypeInt}
+		for _, excess := range v.Children[1:] {
+			checkExcessInit(excess, st, errs)
+			st.warn("excess elements in scalar initializer")
+		}
+		v = v.Children[0].Children[0]
 	}
 	return v
+}
+
+// checkExcessInit checks the expressions of an initializer that initializes
+// nothing: they must still be valid.
+func checkExcessInit(n *Node, st *symTable, errs *[]string) {
+	if n.Kind != KindInitList && n.Kind != KindInitEntry {
+		checkExpr(n, st, errs)
+		return
+	}
+	for _, c := range n.Children {
+		checkExcessInit(c, st, errs)
+	}
 }
 
 // scalar initializes a scalar from an expression, which may be in braces.
@@ -244,7 +263,7 @@ func (p *initPlanner) scalar(t initType, off int, v *Node) {
 }
 
 func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
-	v = scalarInit(v, p.errs)
+	v = scalarInit(v, p.st, p.errs)
 	p.check(v)
 	if v.Type == TypeStruct && !isComplex(v) {
 		p.errorf("scalar initialized from a struct")

@@ -356,7 +356,9 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 
 	case KindFieldAccess:
 		f := st.constField(n)
-		if f == nil {
+		if f == nil || complexPartOf(n) != nil {
+			// gcc has no address constant for a part of a complex object:
+			// "static double *p = &__imag__ z;" is not constant.
 			return none, false
 		}
 		var base constVal
