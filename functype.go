@@ -74,7 +74,7 @@ func (sig *FuncSig) funcType() *FuncType {
 		return sig.typ
 	}
 	ft := &FuncType{
-		Ret:      &CType{Kind: sig.ReturnType, Tag: sig.ReturnStructTag, Pointee: sig.ReturnPointee},
+		Ret:      &CType{Kind: sig.ReturnType, Tag: sig.ReturnStructTag, Pointee: sig.ReturnPointee, Alt: sig.ReturnAlt},
 		Variadic: sig.IsVariadic,
 		NoProto:  sig.NoProto,
 	}
