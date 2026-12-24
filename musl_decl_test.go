@@ -196,7 +196,7 @@ func TestMuslDeclErrors(t *testing.T) {
 		{"int g(int n) { extern int (*p)[n]; return 0; }", "is not constant"},
 		{"int n; int (*p)[n];", "known only at run time"},
 		{"int g(int n) { int a[n][]; return 0; }", "elements of incomplete type"},
-		{"int g(int n) { int a[][n] = {1}; return 0; }", "is missing"},
+		{"int g(int n) { int a[][n] = {1}; return 0; }", "array type has no known size"},
 		{"int g(int n) { int a[*]; return 0; }", "outside a parameter"},
 		{"int g(int n) { goto l; int a[n]; l: return 0; }", "into the scope of a variable length array"},
 		{"int g(int n) { { int a[n]; goto l; } { int b[n]; l:; } return 0; }", "into the scope of a variable length array"},
