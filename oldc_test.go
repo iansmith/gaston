@@ -198,7 +198,7 @@ func oldCVerdict(t *testing.T, src string, mode []string) (byte, string) {
 	if err := os.WriteFile(file, []byte(src+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	diags, err := quietly(t, func() error { return compileObjPath(file, filepath.Join(dir, "t.o"), nil) })
+	diags, err := quietly(t, func() error { return compileAsDriver(file, filepath.Join(dir, "t.o")) })
 	switch {
 	case err != nil:
 		return 'E', diags + err.Error()
@@ -206,6 +206,35 @@ func oldCVerdict(t *testing.T, src string, mode []string) (byte, string) {
 		return 'w', diags
 	}
 	return '.', diags
+}
+
+// compileAsDriver is compileObjPath with what the driver gives the lexer to
+// know a system header by: the line markers, and the directory of the C
+// library as a system directory. What GCC says of "long long" in C90 depends
+// on it: <stddef.h> has the type.
+func compileAsDriver(srcPath, outPath string) error {
+	raw, err := os.ReadFile(srcPath)
+	if err != nil {
+		return err
+	}
+	pp := newPreprocessor(nil, nil)
+	pp.lineMarkers, pp.systemFrom = true, 0
+	src, err := pp.Preprocess(string(raw), srcPath)
+	if err != nil {
+		return fmt.Errorf("preprocess %s: %w", srcPath, err)
+	}
+	lex := newLexer(src, srcPath)
+	yyParse(lex)
+	switch {
+	case lex.errors > 0:
+		return fmt.Errorf("%s: %d parse error(s)", srcPath, lex.errors)
+	case lex.result == nil:
+		return fmt.Errorf("%s: empty program", srcPath)
+	}
+	if err := semCheck(lex.result, false); err != nil {
+		return fmt.Errorf("%s: %w", srcPath, err)
+	}
+	return genObjectFile(genIR(lex.result), outPath)
 }
 
 // gccVerdict is oldCVerdict for gcc.
