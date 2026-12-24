@@ -463,6 +463,8 @@ func (g *irGen) genStmt(n *Node) {
 		g.genWhile(n)
 	case KindFor:
 		g.genFor(n)
+	case KindAsm:
+		g.genAsm(n)
 	case KindAsmTies:
 		g.genAsmTies(n)
 	case KindDoWhile:

@@ -135,6 +135,13 @@ const (
 	IRFfs      // find first set bit   — ARM64: CMP X0,#0; RBIT X1,X0; CLZ X1,X1; ADD X1,X1,#1; CSEL X0,XZR,X1,EQ
 	IRTrap     // __builtin_trap(): BRK #1000
 
+	// An asm statement (asmstmt.go): Src2 is the number of a general register.
+	// Between the first IRRegLoad and the last IRRegStore of a statement there
+	// is no other operation.
+	IRRegLoad  // register = Src1, 64 bits
+	IRAsm      // the instructions in Extra
+	IRRegStore // Dst = register, 64 bits
+
 	// ── 128-bit integer arithmetic ─────────────────────────────────────────────
 	// All Dst, Src1, Src2 refer to the lo-half IRAddr of a 128-bit local.
 	// elfgen derives the hi-half address as offsets[addr.Name] + 8.

@@ -71,7 +71,7 @@ package main
 %type <node>  program
 %type <nodes> declaration external_declaration declaration_list for_declaration
 %type <nodes> member member_list parameters parameter_list identifier_list
-%type <nodes> asm_operands asm_operand_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
+%type <nodes> asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
 %type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member
 %type <node>  init_entry assign_expr initializer designator
@@ -81,7 +81,7 @@ package main
 %type <node>  relational_expression equality_expression bitand_expression bitxor_expression bitor_expression
 %type <node>  logical_and_expression logical_or_expression ternary_expression
 %type <tname> type_name storage_type_name
-%type <sval>  assignop member_name
+%type <sval>  assignop member_name asm_template
 %type <ehead> enum_head fixed_enum
 %type <spec>   specifier base_specifier
 %type <sspec>  struct_specifier enum_specifier
@@ -654,20 +654,20 @@ other_statement
 /* ── GCC asm: see asm.go ── */
 asm_stmt
 	: asm_template ')' ';'
-		{ $$ = &Node{Kind: KindCompound} }
+		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, true, nil, nil, nil) }
 	| asm_template ':' asm_operands ')' ';'
-		{ $$ = emptyAsmNode(yylex.(*lexer), $3, nil) }
+		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, nil, nil) }
 	| asm_template ':' asm_operands ':' asm_operands ')' ';'
-		{ $$ = emptyAsmNode(yylex.(*lexer), $3, $5) }
+		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, $5, nil) }
 	| asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'
-		{ $$ = emptyAsmNode(yylex.(*lexer), $3, $5) }
+		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, $5, $7) }
 	| ASM_KW asm_qualifiers ';'
 		{ yylex.(*lexer).Error("inline asm is not supported"); $$ = &Node{Kind: KindCompound} }
 	;
 
 /* Reduced without a lookahead token, so that asmTemplate can skip the operands. */
 asm_template
-	: ASM_KW asm_qualifiers '(' STRING_LIT  { yylex.(*lexer).asmTemplate($4, $2) }
+	: ASM_KW asm_qualifiers '(' STRING_LIT  { yylex.(*lexer).asmTemplate($4, $2); $$ = $4 }
 	;
 
 /* The value tells whether goto is among them. */
@@ -699,13 +699,13 @@ asm_operand
 	;
 
 asm_clobbers
-	: asm_clobber_list
-	| /* empty */
+	: asm_clobber_list { $$ = $1 }
+	| /* empty */      { $$ = nil }
 	;
 
 asm_clobber_list
-	: STRING_LIT                      {}
-	| asm_clobber_list ',' STRING_LIT {}
+	: STRING_LIT                      { $$ = []*Node{{Name: $1}} }
+	| asm_clobber_list ',' STRING_LIT { $$ = append($1, &Node{Name: $3}) }
 	;
 
 expression_stmt

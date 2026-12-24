@@ -134,7 +134,7 @@ func (q Quad) refs() (reads [3]IRAddr, write IRAddr, known bool) {
 		IR128Eq, IR128Ne, IR128ULt, IR128ULe, IR128UGt, IR128UGe, IR128SLt, IR128SLe, IR128SGt, IR128SGe,
 		IR128Copy, IR128FromI64, IR128FromU64, IR64From128, IRI128ToFP, IRU128ToFP, IRFPTo128,
 		IRAllocaAlloc, IRStackSave, IRFIsNaN, IRFBits, IRFCopySign, IRFAbs, IRFMaxNum,
-		IRVAStart, IRFMA:
+		IRVAStart, IRFMA, IRRegStore:
 		return [3]IRAddr{q.Src1, q.Src2}, q.Dst, true
 
 	case IRCall, IRFuncPtrCall, IRVAArg:
@@ -145,10 +145,10 @@ func (q Quad) refs() (reads [3]IRAddr, write IRAddr, known bool) {
 		known = true
 
 	case IRParam, IRFParam, IRReturn, IRJumpT, IRJumpF, IRIndirectJump, IRStackRestore,
-		IRSaveRegs, IRRestoreRegs, IRLongjmp:
+		IRSaveRegs, IRRestoreRegs, IRLongjmp, IRRegLoad:
 		return [3]IRAddr{q.Src1}, IRAddr{}, true
 
-	case IRLabel, IRJump, IREnter, IRTrap, IRBarrier:
+	case IRLabel, IRJump, IREnter, IRTrap, IRBarrier, IRAsm:
 		return reads, write, true
 
 	case IRFieldStore, IRFFieldStore, IRStructCopy, IRAtomicStore, IRAtomicCAS:
@@ -535,19 +535,23 @@ func (g *elfGen) shadowOf(addr IRAddr) (off int, ok bool) {
 
 // checkShadow emits the comparison of register r, which was just loaded from
 // the shared slot of addr, with the second slot. It uses X14 and X15, which
-// no other code of a function body does.
+// hold nothing but the operands of asm statements in a function body; while
+// those are being loaded it uses X17.
 func (g *elfGen) checkShadow(addr IRAddr, r int, fp bool) {
 	off, ok := g.shadowOf(addr)
 	if !ok {
 		return
 	}
-	const x14, x15 = 14, 15
-	g.loadMem(TypeLong, x15, g.frameBase(), off)
+	x14, tmp := 14, 15
+	if g.asmLoad {
+		tmp = 17
+	}
+	g.loadMem(TypeLong, tmp, g.frameBase(), off)
 	if fp {
 		g.cb.emit(encFMOVtoGP(x14, r))
 		r = x14
 	}
-	g.cb.emit(encEOR(x15, x15, r))
-	g.cb.emit(0xB4000040 | x15) // CBZ X15, over the next instruction
+	g.cb.emit(encEOR(tmp, tmp, r))
+	g.cb.emit(0xB4000040 | uint32(tmp)) // CBZ, over the next instruction
 	g.cb.emit(brkFrameCheck)
 }
