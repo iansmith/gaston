@@ -77,8 +77,9 @@ func (l *lexer) checkStorage(ds *DeclSpec, name string, isFunc, hasInit bool) {
 
 // transparent reports whether tok is one of the words that say nothing about
 // what a declaration declares, so that what follows the tokens of a
-// declaration need not know of them: __extension__ and _Noreturn.
-func transparent(tok int) bool { return tok == EXTENSION || tok == NORETURN }
+// declaration need not know of them: __extension__, _Noreturn and attributes
+// in brackets (stdattr.go).
+func transparent(tok int) bool { return tok == EXTENSION || tok == NORETURN || tok == STD_ATTR }
 
 // extensionAllows reports whether a diagnostic of class is not given in what
 // __extension__ applies to. gcc turns off there what -Wpedantic and

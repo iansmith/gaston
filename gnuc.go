@@ -46,6 +46,7 @@ const (
 	flexibleUse                         // a struct with a flexible array member as a member or an element
 	c11Word                             // _Generic and the other keywords of C11, before C11
 	c11Qualifier                        // _Atomic, before C11
+	stdAttributes                       // [[a]]: stdattr.go
 	nGnuSyntax
 )
 
@@ -96,6 +97,7 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	flexibleUse:        {says: "invalid use of structure with flexible array member"},
 	c11Word:            {says: "ISO C%s does not support '%s'", until: c11},
 	c11Qualifier:       {says: "ISO C%s does not support the '%s' qualifier", until: c11},
+	stdAttributes:      {says: "ISO C does not support '[[]]' attributes before C2X", until: c2x},
 }
 
 // gnuWords are the words that are a form by themselves.
