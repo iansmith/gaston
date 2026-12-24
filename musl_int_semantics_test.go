@@ -28,6 +28,7 @@ var intSemanticsTests = []string{
 	"builtin_constant_p_table",
 	"case_range",
 	"case_range_scopes",
+	"local_label",
 	"builtin_address",
 	"builtin_expect",
 	"builtin_expect_pointer",

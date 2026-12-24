@@ -59,6 +59,7 @@ var warningClasses = []struct{ text, class string }{
 	{"initialization of a flexible array member", "pedantic"},
 	{"ordered comparison of pointer with integer zero", "extra"},
 	{"range expressions in switch statements are non-standard", "pedantic"},
+	{"ISO C forbids label declarations", "pedantic"},
 	{"case label value is less than minimum value for type", "switch-outside-range"},
 	{"case label value exceeds maximum value for type", "switch-outside-range"},
 	{"in case label range", "switch-outside-range"},
