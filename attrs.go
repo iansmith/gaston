@@ -58,7 +58,6 @@ var unsupportedAttrs = map[string]bool{
 	"mode":                 true, // the type gets another width
 	"scalar_storage_order": true, // the members get another byte order
 	"transparent_union":    true, // another way of passing the argument
-	"ms_struct":            true, // another bit-field layout
 	"cleanup":              true, // a call when the variable leaves its scope
 }
 

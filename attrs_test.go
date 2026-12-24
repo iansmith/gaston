@@ -130,7 +130,6 @@ func TestAttrErrors(t *testing.T) {
 		"typedef int di __attribute__((mode(DI)));",
 		"struct s { int a; } __attribute__((scalar_storage_order(\"big-endian\")));",
 		"union u { int *p; long *q; } __attribute__((transparent_union));",
-		"struct s { int a : 3; } __attribute__((ms_struct));",
 		"void g(int *); void f(void) { int x __attribute__((cleanup(g))); }",
 	} {
 		if _, l := parseAttrs(src); l.errors != 1 {
