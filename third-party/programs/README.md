@@ -138,12 +138,12 @@ libtool takes `-static` off the command line, so for the packages that use it
 | curl | `curl_cv_def___GNUC__`, warning options in `CFLAGS` | 4 | 13 | `__GNUC__` is 4.2 by decision; `curl_config.h` is the same |
 | sqlite | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
 
-## What the failures are (master after PR #111)
+## What the failures are (master after PR #112)
 
-34 of the 38 entries pass. `brotli`, `xxhash` (inline asm, reduction 6) and
-`onig` (universal character names, 11) do not compile, and each has a second
-entry that avoids the construct and passes. `tcc-self` gives wrong output
-(reduction 16). Every other program passes as its authors wrote it, LibTomMath
+38 of the 41 entries pass. `brotli` and `xxhash` (inline asm, reduction 6) do
+not compile, and each has a second entry that avoids the construct and passes.
+`onig` passes since universal character names exist (reduction 11).
+`tcc-self` gives wrong output (reduction 16). Every other program passes as its authors wrote it, LibTomMath
 with its 128-bit product among them.
 
 Each failure is the first one the program meets, reduced to a file in

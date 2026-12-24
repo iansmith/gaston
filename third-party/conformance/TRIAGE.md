@@ -9,10 +9,10 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 218 | 1597 | 107 | 1922 | 779 |
+| PASS | 218 | 1597 | 110 | 1925 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 69 | 0 | 69 | 91 |
-| COMPILE-FAIL | 2 | 19 | 18 | 39 | 444 |
+| COMPILE-FAIL | 2 | 19 | 15 | 36 | 444 |
 | LINK-FAIL | 0 | 1 | 1 | 2 | 381 |
 | CRASH | 0 | 2 | 0 | 2 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
@@ -63,6 +63,10 @@ which the harness does not pass.
 
 PR #111 (const objects in `.rodata`, keywords per `-std` mode): no result
 changes in either mode (1922 and 1931).
+
+PR #112: `76_dollars_in_identifiers`, `83_utf8_in_identifiers` and
+`97_utf8_string_literal` pass (universal character names, UTF-8 and `$` in
+identifiers).
 
 Three run-time results are explained and are not defects of the compiler:
 

@@ -137,7 +137,7 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #111 (2026-12-24): gaston builds all 1338 in-scope musl files
+State on `master` after PR #112 (2026-12-24): gaston builds all 1338 in-scope musl files
 (1308 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
 unexplained symbol difference from the gcc-built reference (1872 symbols the same,
 65 different as intended), and **all 399 target libc-test tests pass in pure
@@ -146,14 +146,14 @@ measures on the same commit:
 
 | Measure | Command | Result |
 |---------|---------|--------|
-| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1922 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1931 of 2064 |
+| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1925 of 2064 |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1934 of 2064 |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 346 pass |
 | gaston-compiled tests, gcc-built musl | same run | 343 counted, none failing |
-| Real programs | `go run ./cmd/progtest` | 34 of 38 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC and 80 of its test programs compiled by it, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc among them); `brotli` and `xxhash` use inline asm and Oniguruma's tests universal character names, and each passes with a second entry that avoids the construct; `tcc-self` fails because of the 8-byte `long double` |
-| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar and xz configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (1,170 passing steps and tests; PCRE2's `RunGrepTest` 150 fails with both). Their `config.h` differ from musl-gcc's in three explained ways |
-| What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 65 implemented, 92 ignored with the reason it is harmless, 17 rejected (none in use), 0 wrong |
-| Random programs (csmith 2.3.0) | the orchestrator's script, gcc with musl against gaston with musl | 1,760 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
+| Real programs | `go run ./cmd/progtest` | 38 of 41 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC and 80 of its test programs compiled by it, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests among them); `brotli` and `xxhash` use inline asm, and each passes with a second entry that avoids it; `tcc-self` fails because of the 8-byte `long double` |
+| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (1,263 passing steps and tests; PCRE2's `RunGrepTest` 150 fails with both). curl 8.24.0 does not compile as shipped (`__asm__ volatile("yield")`) and passes its 79 unit tests with a second entry that configures without `<stdatomic.h>`. Their `config.h` differ from musl-gcc's in three explained ways |
+| What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 67 implemented, 90 ignored with the reason it is harmless, 17 rejected (none in use), 0 wrong |
+| Random programs (csmith 2.3.0) | the orchestrator's script, gcc with musl against gaston with musl | 1,925 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
 
 The hybrid differences from pure mode are all explained in
 `third-party/musl/gaston/causes-gcc-*.txt` (`long double` width across the library
@@ -176,7 +176,10 @@ Open defects with an owner:
   more in disjoint inner blocks share by gcc -O0's rule; a function that calls
   `setjmp` or `vfork` shares nothing.
   `GASTON_FRAMECHECK=1` compiles in a run-time check of the sharing.
-- The address of a `__builtin_` library name is an error.
+- Library builtins are one table of gcc 13's 450 with their standards since
+  PR #112: a plain name is a builtin only where the `-std` has it and builtins
+  are on, a `__builtin_` name has the library's prototype and its address is the
+  library function's.
 - Attributes (attrs.go): 12 names are implemented, 11 are errors because the
   program means something else without them (`vector_size`, a vector `mode`,
   `scalar_storage_order`, `transparent_union`, `weakref`, `ifunc`, `symver`
@@ -194,10 +197,20 @@ Open defects with an owner:
   object probed against gcc on both runtimes). A named section is read-only when
   none of its inputs is writable; mixing the two in one section is gcc's
   "section type conflict" error.
-- Universal character names (`\u2126`) are an error (Oniguruma's tests);
-  implemented on `musl/m8-programs-3` and reviewed by the old-C lane, next merge.
-- gaston compiles every `static inline` function, gcc only those referred to
-  (dash's generator did not link); fixed on `musl/m8-programs-3`, next merge.
+- Universal character names are implemented since PR #112 (literals of every
+  element type, identifiers in both spellings with the UTF-8 symbol name, `#if`);
+  `L`, `u` and `U` character constants have their prefix's type. Left for the
+  old-C lane: gcc's C90 pedwarn for them, the codespace pedwarn in system
+  headers, `$` in identifiers as a pedantic diagnostic and option, escapes out
+  of range, `u8'a'` before C2x. `-E` prints the UTF-8 where gcc prints `\U...`.
+- A `static inline` function is compiled only when something refers to it, as
+  gcc -O0 does, since PR #112: gaston-built `libmusl.a` has 1.11 MB of code where
+  it had 2.83 MB (the gcc-built reference, optimized, has 0.33 MB), the default
+  archive 1.41 MB where it had 1.63 MB.
+- Inline asm stops four packages as shipped: brotli, xxHash, curl (`yield`) and
+  coreutils (`longlong.h`). Each has a second entry that avoids it. A template
+  is an error by decision (no assembler); a fixed table of single instructions
+  would be a change of that decision and is the owner's.
 - Speed of the code: libpng's own tests take about 3 times as long as built by
   gcc -O0 (driver lane's measurement, approximate). Every temporary is stored
   to the frame even when its one use is the next instruction, constants go
@@ -253,12 +266,12 @@ themselves (the host is shared), the orchestrator does at merge.
 
 | Branch | Content | State |
 |--------|---------|-------|
-| `musl/m2-gnu-ext` | Six commits to rebase and report: one table of gcc's 450 library builtins with their standards, `__builtin_N` with its own prototype, the address of a builtin, what gcc ignores with a warning, case ranges, `__label__`. Then names of the runtime predeclared, packed enums, `section` on a static local | in progress |
+| `musl/m2-gnu-ext` | Ready for the next merge: what gcc ignores with a warning, case ranges (a known `switch` value chose the wrong label with ranges), `__label__`. Then "conflicting types for built-in function" and the predeclared runtime names, asm-label leftovers, `int;`, packed enums, `section` on a static local | in progress |
 | `musl/m2-old-c` | Unit 5 additions (first commit done: `_Alignof (expression)`, `_Static_assert` without a string, flexible-array structs as members, C11 keywords before C11), then the inline pedwarns, tags as written, binary constants; after universal character names are on master: their C90 and system-header diagnostics, `$` in identifiers, escape ranges, `u8'a'`; then the C23 keywords | in progress |
-| `musl/m8-driver-2` | ncurses 6.4, expat 2.6.2 and SQLite 3.46.1 in `cmd/buildsys` ready for the next merge (all pass as with musl-gcc); then curl and coreutils | in progress |
+| `musl/m8-driver-2` | coreutils 9.5 ready for the next merge (928 pass, 219 skip, 3 fail lines; two fail with musl-gcc too, the third is `stdbuf`, which needs a shared library). Then a baseline of each package's `config.h` differences from the reference, a test that runs `reductions/`, `--param` | in progress |
 | `musl/m8-constraints-2` | Excess initializer elements as gcc's warnings, zero-size arrays, void values in initializers, object size limit, address constants, incomplete-type uses, block-scope extern | in progress |
-| `musl/m8-programs-3` | Ready for the next merge: universal character names, `static inline` functions compiled only when referred to, dash 0.5.12 and bmake in progtest. Then jq, libtomcrypt, mbedTLS, BusyBox | in progress |
-| `musl/m8-residue` | Link failures in the corpus (`medce-1`, `108_constructor`), `__builtin_setjmp`, the rest of the corpus residue | in progress |
+| `musl/m8-programs-3` | jq, libtomcrypt, mbedTLS, BusyBox | in progress |
+| `musl/m8-residue` | Ready for the next merge: statements only a label leads into (`medce-1`), constructors and destructors in the default runtime (`108_constructor`), `__builtin_setjmp`/`__builtin_longjmp` with gcc's buffer layout. Then code after a call of a `noreturn` function | in progress |
 
 Not started: default-runtime header gaps (`tgmath.h`, `threads.h`, `uchar.h`, `wchar.h`,
 `wctype.h`, `%ls`); TLS descriptor relocations in the linker.
@@ -297,6 +310,7 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-24 | M8 | Seven more real programs in progtest (Oniguruma, sbase, LibTomMath, oksh, pdpmake, byacc, TinyCC compiling its own tests): 36 of 40 entries. Code behind a condition of known value (`x && 0`) is not compiled, as with gcc -O0; the linker applies `R_AARCH64_MOVW_UABS_*`; `__builtin_object_size` answers what gcc -O0 answers; `&*p` and `typeof(*p)` on incomplete types; attributes in a `for` declaration; the default headers are tested against the archive, `<wchar.h>` and `<wctype.h>` added; gcc 13's predefined macros with a test (#109). Conformance 1915 and 1926; csmith: 529 more programs equal to gcc, 349 of them generated with packed structs and floats |
 | 2026-12-24 | M2, M8 | Old-C unit 5: preprocessor diagnostics (tokens after directives, macro redefinition, `#ident`, `#assert`, trigraphs), multi-character constants, one table of pedantic diagnostics for GNU syntax. Attribute names: unknown ones warn as gcc, 81 are dropped with a reason, 12 are errors; `#pragma GCC visibility`; `register` arrays, `[static]`, `[*]`, excess scalar initializers; `cmd/constructs`. `cleanup`, `aligned` on a function, `-finstrument-functions`, `abs`/`fabs` inline, empty-initializer arrays, `extern` with an initializer. Statements that nothing reaches are not compiled. GNU sed, grep, make, diffutils in `cmd/buildsys` (#110). Conformance 1922 and 1931; progtest 34 of 38; csmith: 268 more programs equal to gcc |
 | 2026-12-24 | M8 | Objects defined `const` go to `.rodata` in a read-only segment (the default archive's `.rodata` grows from 7,540 to 51,369 bytes). The keywords of each `-std` mode are gcc 13's. `__ARM_FEATURE_UNALIGNED` predefined. `-ffreestanding` is silent again (since #110 it printed two warnings, which `-Werror` made errors). GNU gzip 1.13, tar 1.35 and xz 5.4.7 in `cmd/buildsys` (#111). The generated code measured against gcc -O0 on zlib: 1.75 to 2.98 times the instructions, 1.9 times the run time. Conformance 1922 and 1931, libc-test 399, progtest 34 of 38 unchanged; csmith: 171 more programs equal to gcc |
+| 2026-12-24 | M2, M8 | Universal character names in literals, identifiers and `#if`, with typed `L`/`u`/`U` character constants; a `static inline` function is compiled only when referred to (gaston-built musl's code goes from 2.83 MB to 1.11 MB); gcc 13's 450 library builtins in one table with the standard each belongs to; dash and bmake in progtest; ncurses, expat, SQLite and curl in `cmd/buildsys`; `gaston --help` (#112). Conformance 1925 and 1934 (three TinyCC tests), libc-test 399, progtest 38 of 41; csmith: 165 more programs equal to gcc |
 
 ## Mazarin kernel obligations
 
