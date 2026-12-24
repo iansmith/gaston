@@ -466,7 +466,8 @@ func (st *symTable) complexTernary(n *Node, errs *[]string) *CType {
 		// gcc folds a constant condition away: see partLattices.
 		if c := n.Children[0]; c.Kind != KindNum && isIntegerType(c.Type) && !is128(c.Type) {
 			if v, ok := st.evalConst(c); ok && !v.isFP && !v.cplx && !v.isAddr() {
-				num := &Node{Pos: c.Pos, Kind: KindNum, Val: int(v.ival)}
+				// Cond says which arm is not compiled (deadcode.go).
+				num := &Node{Pos: c.Pos, Kind: KindNum, Val: int(v.ival), Cond: c.Cond}
 				setType(num, unqualified(typeOf(c)))
 				n.Children[0] = num
 			}
