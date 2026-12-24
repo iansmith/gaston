@@ -75,6 +75,7 @@ var warningClasses = []struct{ text, class string }{
 	{"arguments to built-in function", "builtin-declaration-mismatch"},
 	{"declared as non-function", "builtin-declaration-mismatch"},
 	{"initialization of a flexible array member", "pedantic"},
+	{"initializer element is not constant", "pedantic"},
 	{"ordered comparison of pointer with integer zero", "extra"},
 	{"' attribute ignored", "attributes"},
 	{"ignoring attribute '", "attributes"},

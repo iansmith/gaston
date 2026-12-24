@@ -671,9 +671,22 @@ func (p *initPlanner) whole(t initType, off int, v *Node, c *initCursor) bool {
 		return false
 	}
 	p.check(v)
+	if v.Kind == KindCompoundLit && v.Type == TypeIntArray && t.kind == TypeIntArray {
+		// GNU C: a compound literal of the array's type in the place of its
+		// brace-enclosed list, for an object with static storage.
+		lit := typeOf(v)
+		if t.count >= 0 && t.count != lit.Len || !compatible(unqualified(t.ct.Pointee), unqualified(lit.Pointee)) {
+			return false // an array of another type: a pointer, for what takes one
+		}
+		if !p.isStatic && p.st.locals != nil { // a compound literal outside a function is static
+			p.errorf("array initialized from non-constant array expression")
+			c.pos++
+			return true
+		}
+	}
 	if v.Kind == KindCompoundLit && v.Type == t.kind && (t.kind == TypeIntArray || v.StructTag == t.tag) && (p.isStatic || t.kind == TypeIntArray) {
-		// Static storage needs the values themselves. For arrays gcc accepts
-		// a compound literal in the place of its brace-enclosed list.
+		// Static storage needs the values themselves.
+		p.pedwarn("initializer element is not constant")
 		p.drop(off, p.sizeOf(t))
 		for _, l := range v.Init.Leaves {
 			l.Off += off
