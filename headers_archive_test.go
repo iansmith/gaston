@@ -37,7 +37,9 @@ var standardFunctions = map[string]string{
 	"wchar.h": "fwprintf fwscanf swprintf swscanf vfwprintf vfwscanf vswprintf vswscanf vwprintf vwscanf wprintf wscanf fgetwc fgetws fputwc " +
 		"fputws fwide getwc getwchar putwc putwchar ungetwc wcstod wcstof wcstold wcstol wcstoll wcstoul wcstoull wcscpy wcsncpy " +
 		"wmemcpy wmemmove wcscat wcsncat wcscmp wcscoll wcsncmp wcsxfrm wmemcmp wcschr wcscspn wcspbrk wcsrchr wcsspn wcsstr wcstok " +
-		"wmemchr wcslen wmemset wcsftime btowc wctob mbsinit mbrlen mbrtowc wcrtomb mbsrtowcs wcsrtombs",
+		"wmemchr wcslen wmemset wcsftime btowc wctob mbsinit mbrlen mbrtowc wcrtomb mbsrtowcs wcsrtombs " +
+		"mbsnrtowcs wcsnrtombs wcpcpy wcpncpy wcsdup wcsnlen wcscasecmp wcsncasecmp wcscasecmp_l wcsncasecmp_l wcscoll_l wcsxfrm_l " +
+		"wcwidth wcswidth wcslcat wcslcpy wmempcpy wcsftime_l wcstod_l wcstof_l wcstol_l wcstoll_l wcstoul_l wcstoull_l",
 	"wctype.h": "iswalnum iswalpha iswblank iswcntrl iswdigit iswgraph iswlower iswprint iswpunct iswspace iswupper iswxdigit iswctype wctype " +
 		"towlower towupper towctrans wctrans",
 }
@@ -98,7 +100,8 @@ func TestDefaultHeadersDeclareTheArchive(t *testing.T) {
 		var missing []string
 		// gaston may stop at the first names it does not know.
 		for len(names) > 0 {
-			src := "#include <" + header + ">\nvoid use(void) {\n"
+			// Everything that a program can ask for.
+			src := "#define _GNU_SOURCE 1\n#include <" + header + ">\nvoid use(void) {\n"
 			for _, n := range names {
 				src += "    (void)&" + n + ";\n"
 			}
@@ -300,6 +303,32 @@ func TestDefaultHeadersMatchTheArchive(t *testing.T) {
 			if ours[i] != theirs[i] && theirs[i] != name+": not a macro" && abiDecided[p.header+" "+name] == "" {
 				t.Errorf("<%s> %s; the archive: %s", p.header, ours[i], theirs[i])
 			}
+		}
+	}
+}
+
+// TestWideStringFeatureMacros checks that <wchar.h> declares what POSIX and
+// XSI add only to those who have not asked for less.
+func TestWideStringFeatureMacros(t *testing.T) {
+	bin := driverBin(t)
+	for _, c := range []struct {
+		before, name string
+		declared     bool
+		args         []string
+	}{
+		{"", "wcsdup", true, nil},
+		{"", "wcwidth", false, nil},
+		{"#define _XOPEN_SOURCE 700\n", "wcwidth", true, nil},
+		{"#define _GNU_SOURCE\n", "wcwidth", true, []string{"-std=c11"}},
+		{"", "wcsdup", false, []string{"-std=c11"}},
+		{"#define _POSIX_C_SOURCE 200809L\n", "wcsdup", true, []string{"-std=c11"}},
+		{"#define _POSIX_C_SOURCE 200809L\n", "wcslcpy", false, nil},
+		{"", "wmempcpy", false, nil},
+	} {
+		dir := tree(t, map[string]string{"a.c": c.before + "#include <wchar.h>\nvoid use(void) { (void)&" + c.name + "; }\n"})
+		got := runIn(t, dir, bin, append(c.args, "-c", "a.c")...)
+		if (got.status == 0) != c.declared {
+			t.Errorf("%q %v: %s declared %v, want %v: %s", c.before, c.args, c.name, got.status == 0, c.declared, got.stderr)
 		}
 	}
 }

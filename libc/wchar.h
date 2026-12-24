@@ -63,4 +63,49 @@ wchar_t *wmemmove(wchar_t *dst, const wchar_t *src, size_t n);
 wchar_t *wmemset(wchar_t *s, wchar_t c, size_t n);
 size_t   wcsftime(wchar_t *s, size_t max, const wchar_t *fmt, const struct tm *tm);
 
+/* POSIX, XSI, BSD and GNU functions, each when picolibc's <wchar.h> declares
+ * it: with no macro that asks for less, or with the one that asks for it. */
+#if defined(_GNU_SOURCE) || defined(_DEFAULT_SOURCE) || defined(_BSD_SOURCE) || defined(_SVID_SOURCE) || \
+    (!defined(__STRICT_ANSI__) && !defined(_ANSI_SOURCE) && !defined(_ISOC99_SOURCE) && \
+     !defined(_POSIX_SOURCE) && !defined(_POSIX_C_SOURCE) && !defined(_XOPEN_SOURCE))
+#define _GASTON_WCHAR_DEFAULT 1
+#endif
+
+#if defined(_GASTON_WCHAR_DEFAULT) || (_POSIX_C_SOURCE - 0) >= 200809L || (_XOPEN_SOURCE - 0) >= 700
+typedef struct __locale_t *locale_t;
+size_t   mbsnrtowcs(wchar_t *dst, const char **src, size_t nms, size_t len, mbstate_t *ps);
+size_t   wcsnrtombs(char *dst, const wchar_t **src, size_t nwc, size_t len, mbstate_t *ps);
+wchar_t *wcpcpy(wchar_t *dst, const wchar_t *src);
+wchar_t *wcpncpy(wchar_t *dst, const wchar_t *src, size_t n);
+wchar_t *wcsdup(const wchar_t *s);
+size_t   wcsnlen(const wchar_t *s, size_t n);
+int      wcscasecmp(const wchar_t *a, const wchar_t *b);
+int      wcsncasecmp(const wchar_t *a, const wchar_t *b, size_t n);
+int      wcscasecmp_l(const wchar_t *a, const wchar_t *b, locale_t loc);
+int      wcsncasecmp_l(const wchar_t *a, const wchar_t *b, size_t n, locale_t loc);
+int      wcscoll_l(const wchar_t *a, const wchar_t *b, locale_t loc);
+size_t   wcsxfrm_l(wchar_t *dst, const wchar_t *src, size_t n, locale_t loc);
+#endif
+
+#if defined(_GNU_SOURCE) || defined(_XOPEN_SOURCE)
+int wcwidth(const wchar_t c);
+int wcswidth(const wchar_t *s, size_t n);
+#endif
+
+#ifdef _GASTON_WCHAR_DEFAULT
+size_t wcslcat(wchar_t *dst, const wchar_t *src, size_t size);
+size_t wcslcpy(wchar_t *dst, const wchar_t *src, size_t size);
+#endif
+
+#ifdef _GNU_SOURCE
+wchar_t           *wmempcpy(wchar_t *dst, const wchar_t *src, size_t n);
+size_t             wcsftime_l(wchar_t *s, size_t max, const wchar_t *fmt, const struct tm *tm, locale_t loc);
+double             wcstod_l(const wchar_t *s, wchar_t **end, locale_t loc);
+float              wcstof_l(const wchar_t *s, wchar_t **end, locale_t loc);
+long               wcstol_l(const wchar_t *s, wchar_t **end, int base, locale_t loc);
+long long          wcstoll_l(const wchar_t *s, wchar_t **end, int base, locale_t loc);
+unsigned long      wcstoul_l(const wchar_t *s, wchar_t **end, int base, locale_t loc);
+unsigned long long wcstoull_l(const wchar_t *s, wchar_t **end, int base, locale_t loc);
+#endif
+
 #endif /* _WCHAR_H */
