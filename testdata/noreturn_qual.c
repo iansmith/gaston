@@ -1,13 +1,16 @@
-/* noreturn_qual.cm — C11/GCC qualifier keywords are silently accepted.
+/* noreturn_qual.cm — C11/GCC qualifier keywords are accepted.
    Exercises: _Noreturn on a function declaration, __inline__ function,
    __restrict__ pointer parameter, __signed__ integer declaration.
-   All qualifiers are dropped by the lexer's skipWords mechanism; the
-   generated code must behave identically to the qualifier-free version.
-   Expected: 42 21 50 -99 */
+   __inline__, __restrict__ and __signed__ change nothing here. _Noreturn
+   does: what follows a call of emit is not compiled, so emit must not
+   return, and is called last.
+   Expected: 21 50 -99 42 */
+
+void exit(int);
 
 _Noreturn void emit(int n) {
-    /* gaston ignores _Noreturn — function compiles and returns normally */
     output(n);
+    exit(0);
 }
 
 __inline__ int triple(int x) {
@@ -36,9 +39,10 @@ int main(void) {
     arr[3] = 20;
     x = -99;
 
-    emit(42);                       /* 42  — _Noreturn function works fine */
     output(triple(7));              /* 21  — __inline__ function works fine */
     output(sum_restrict(arr, 4));   /* 50  — __restrict__ param works fine */
     output(x);                      /* -99 — __signed__ int works fine */
-    return 0;
+    emit(42);                       /* 42  — and the program ends there */
+    output(7);                      /* not compiled */
+    return 1;
 }

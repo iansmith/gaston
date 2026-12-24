@@ -1308,7 +1308,7 @@ int isgraph(int c);
 /* gaston built-in <stdnoreturn.h> */
 #ifndef _STDNORETURN_H
 #define _STDNORETURN_H
-#define noreturn __attribute__((noreturn))
+#define noreturn _Noreturn
 #endif
 `,
 	"fenv.h": fenvHeader,
