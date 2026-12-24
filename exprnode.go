@@ -69,6 +69,16 @@ func designatedEntry(designators []*Node, init *Node) *Node {
 	return init
 }
 
+// rangeDesignator is the GNU designator "[first ... last]", which gives every
+// element from first to last the value that follows.
+func (l *lexer) rangeDesignator(pos srcPos, first, last int) *Node {
+	if last < first {
+		l.Error("empty index range in initializer")
+		last = first
+	}
+	return &Node{Pos: pos, Kind: KindInitEntry, Op: "[", Val: first, Dim2: last - first}
+}
+
 // isLvalueForm reports whether n has the syntactic form of an lvalue.
 func isLvalueForm(n *Node) bool {
 	switch n.Kind {
