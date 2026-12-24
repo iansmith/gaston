@@ -742,6 +742,9 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		attrs.add(d.attrs)
 		n := ctNode(KindVarDecl, ct, d.Name)
 		n.Pos = d.pos
+		if n.TypeofExpr != nil {
+			ct = l.memberTypeof(n)
+		}
 		n.IsPacked, n.Align = attrs.packed, attrs.align
 		if d.width != nil {
 			l.noAlignas(ds, "a bit-field")
@@ -754,6 +757,35 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		out = append(out, n)
 	}
 	return out
+}
+
+// memberTypeof replaces typeof(expr) in the type of member n by the type of
+// expr and returns the type n then has. Other declarations wait for semcheck
+// with that (resolveTypeof); the type of a member is needed where the struct
+// ends, for its layout.
+func (l *lexer) memberTypeof(n *Node) *CType {
+	var errs []string
+	n.TypeofExpr = n.TypeofExpr.clone() // the declarators of one declaration share it
+	resolveTypeof(n, l.sym, &errs)
+	for _, e := range errs {
+		if e == stmtExprAtFileScope && !l.atFileScope() {
+			// It needs the function it is in, which is not there yet.
+			e = fmt.Sprintf("member '%s': a statement expression in typeof is not supported in the type of a member", n.Name)
+		}
+		l.Error(e)
+	}
+	switch ct := typeOf(n); {
+	case n.Kind == KindFunDecl:
+		l.Error(fmt.Sprintf("member '%s' declared as a function", n.Name))
+	case variablyModified(ct):
+		l.Error(fmt.Sprintf("member '%s' has a variably modified type", n.Name))
+	case len(errs) == 0:
+		return ct
+	}
+	// Reported: an int in its place.
+	*n = Node{Kind: KindVarDecl, Name: n.Name, Pos: n.Pos}
+	setDeclType(n, leafCType(TypeInt))
+	return typeOf(n)
 }
 
 // bitWidth checks the width of bit-field d. A width of zero is encoded as -1,
