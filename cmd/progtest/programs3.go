@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 )
 
 // The third set of programs: more codecs, parsers, utilities and arithmetic,
@@ -150,6 +151,36 @@ func jpeg() program {
 	return p
 }
 
+// onig is Oniguruma with the test programs of its "make check" and its
+// samples, but for the tests in skip. config.h is ours: the package's comes
+// out of configure.
+func onig(name string, skip ...string) program {
+	lib := prefixed("src", "regparse regcomp regexec regenc regerror regext regsyntax regtrav regversion st reggnu "+
+		"regposix regposerr unicode unicode_unfold_key unicode_fold1_key unicode_fold2_key unicode_fold3_key "+
+		"ascii utf8 utf16_be utf16_le utf32_be utf32_le euc_jp euc_jp_prop sjis sjis_prop iso8859_1 iso8859_2 "+
+		"iso8859_3 iso8859_4 iso8859_5 iso8859_6 iso8859_7 iso8859_8 iso8859_9 iso8859_10 iso8859_11 iso8859_13 "+
+		"iso8859_14 iso8859_15 iso8859_16 euc_tw euc_kr big5 gb18030 koi8_r cp1251 onig_init")
+	p := program{
+		name: name, dir: "onig-6.9.9", cflags: []string{"-DUSE_POSIX_API"}, incs: []string{"gen", "src"},
+		gen:   map[string]string{"config.h": "ours/onig-config.h"},
+		setup: func(_, _, _ string) error { return nil },
+	}
+	for _, t := range []string{"test_utf8", "test_syntax", "test_options", "testc", "testp", "testu", "test_regset", "test_back"} {
+		if slices.Contains(skip, t) {
+			continue
+		}
+		p.bins = append(p.bins, binary{t, append([]string{"test/" + t + ".c"}, lib...)})
+		p.steps = append(p.steps, run(t))
+	}
+	for _, t := range []string{"simple", "names", "listcap", "sql", "syntax", "encode", "callout", "regset", "scan",
+		"user_property", "count", "echo", "bug_fix", "callback_each_match", "posix"} {
+		p.bins = append(p.bins, binary{"sample_" + t, append([]string{"sample/" + t + ".c"}, lib...)})
+		p.steps = append(p.steps, run("sample_"+t))
+	}
+	return p
+}
+
 func programs3() []program {
-	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg()}
+	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
+		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back")}
 }
