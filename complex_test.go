@@ -17,7 +17,7 @@ var complexTests = []string{
 	"static",   // initializers of static objects
 	"arith",    // + - * / == over zeros, infinities and NaNs in each part
 	"nanorder", // the order of the operands of a real and a complex one
-	"header",   // <complex.h> of the default runtime: I, CMPLX and no functions
+	"header",   // <complex.h> of the default runtime: I, CMPLX
 
 	// Integer parts (GNU C): see complexint.go.
 	"int",       // spellings, sizes, the types of expressions, conversions, operators

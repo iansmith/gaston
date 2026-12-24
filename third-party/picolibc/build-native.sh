@@ -77,7 +77,7 @@ SRC="$WS/src/picolibc-$PICOLIBC_VERSION"
 for dir in tinystdio string ctype search misc argz stdlib locale posix signal time include; do
     cp -r "$SRC/newlib/libc/$dir" "$WS/picolibc/libc/"
 done
-cp -r "$SRC/newlib/libm/math" "$SRC/newlib/libm/common" "$WS/libm/"
+cp -r "$SRC/newlib/libm/math" "$SRC/newlib/libm/common" "$SRC/newlib/libm/complex" "$WS/libm/"
 mkdir "$WS/libm/ld"
 cp "$SRC"/newlib/libm/ld/math_*.h "$SRC"/newlib/libm/ld/math_errl_*.c "$WS/libm/ld/"
 rm -rf "$WS/src"

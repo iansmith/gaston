@@ -39,7 +39,7 @@ RUN curl -sL https://github.com/picolibc/picolibc/archive/refs/tags/${PICOLIBC_V
 # Set up the workspace with the flat layout gastonlibc expects.
 # gastonlibc uses gastonDir = "." so sources are at workspace root:
 #   picolibc/libc/{tinystdio,string,ctype,...,include}
-#   libm/{math,common,ld}
+#   libm/{math,common,complex,ld}
 #   libc/ (gaston's own libc)
 WORKDIR /workspace
 
@@ -50,6 +50,7 @@ RUN mkdir -p picolibc/libc libm && \
     done && \
     cp -r /tmp/picolibc-${PICOLIBC_VERSION}/newlib/libm/math libm/ && \
     cp -r /tmp/picolibc-${PICOLIBC_VERSION}/newlib/libm/common libm/ && \
+    cp -r /tmp/picolibc-${PICOLIBC_VERSION}/newlib/libm/complex libm/ && \
     mkdir libm/ld && \
     cp /tmp/picolibc-${PICOLIBC_VERSION}/newlib/libm/ld/math_*.h \
        /tmp/picolibc-${PICOLIBC_VERSION}/newlib/libm/ld/math_errl_*.c libm/ld/ && \

@@ -8,7 +8,11 @@
    one value whatever its sign and payload, which the library does not
    specify. The long double functions are compared where long double is
    double, as it is for gaston's musl: they must return what the double ones
-   return. */
+   return.
+
+   -DLFORMS is for a library whose long double functions are not the double
+   ones under another name, as picolibc's are not: it adds a line with the
+   checksum of their results, as doubles, to each row (testdata/complex). */
 #include <complex.h>
 #include <float.h>
 #include <math.h>
@@ -20,6 +24,8 @@ static const double dv[N] = { 0.0, -0.0, 0.5, -1.25, 3.0, -7.5, 1e-300, 1e300, 7
 static const float fv[N] = { 0.0f, -0.0f, 0.5f, -1.25f, 3.0f, -7.5f, 1e-30f, 1e30f, 89.0f, INFINITY, -INFINITY, NAN };
 
 static unsigned long long sum;
+static unsigned long long lsum; /* of the long double results of the row */
+static int lrow;                /* the row has some */
 static int differ;
 
 static unsigned long long dbits(double x)
@@ -49,12 +55,16 @@ static void add(unsigned long long bits)
 	}
 }
 
-static void begin(void) { sum = 0xcbf29ce484222325ULL; }
+static void begin(void) { sum = lsum = 0xcbf29ce484222325ULL; lrow = 0; }
 
 static void end(const char *name, int row)
 {
 #ifndef DETAIL
 	printf("%s %d %016llx\n", name, row, sum);
+#ifdef LFORMS
+	if (lrow)
+		printf("%sl %d %016llx\n", name, row, lsum);
+#endif
 #endif
 }
 
@@ -82,6 +92,18 @@ static void same(double re, double im, long double lre, long double lim)
 #if LDBL_MANT_DIG == DBL_MANT_DIG
 	if (dbits(re) != dbits((double)lre) || dbits(im) != dbits((double)lim))
 		differ++;
+#endif
+#ifdef LFORMS
+	unsigned long long row = sum;
+	sum = lsum;
+	add(dbits((double)lre));
+	add(dbits((double)lim));
+	lsum = sum;
+	sum = row;
+	lrow = 1;
+#ifdef DETAIL
+	printf(" long double: %016llx %016llx\n", dbits((double)lre), dbits((double)lim));
+#endif
 #endif
 }
 

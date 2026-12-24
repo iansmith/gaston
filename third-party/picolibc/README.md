@@ -29,10 +29,30 @@ Complex arithmetic needs no library: the compiler puts its own multiplication
 and division in each object that uses them (`complexrt.go`), so programs with
 `_Complex` values link and run in the default mode (`testdata/complex`).
 
-The archive has no complex functions. `<complex.h>` is gaston's built-in header
-here, with the macros that belong to the compiler: `complex`, `_Complex_I`, `I`,
-`CMPLX`, `CMPLXF` and `CMPLXL`. It declares none of the 66 functions (`cabs`,
-`creal`, `cexp`, ...), so a call to one is an error at the call, not at the
-link; `__real__`, `__imag__` and `~z` do what `creal`, `cimag` and `conj` do.
-There is no `<tgmath.h>` either. A program that needs them is built for musl
-(`-musl`, with musl's headers), whose `src/complex` gaston compiles.
+The functions of `<complex.h>` are picolibc's `newlib/libm/complex`: the 66 of
+C11 in their double, float and long double forms, and `clog10`, `clog10f`,
+`clog10l`. The long double ones are picolibc's own code, not the double ones
+under another name, and work on gaston's long double, a double in 16 bytes.
+Their results are not always those of the double functions: for 77 of the 3600
+arguments of `testdata/musl_complex/funcs.c`, most of them with an infinity, a
+NaN or a negative zero (`csqrt` 32, `ccosh` 23, `ctan` 6, `cacosh` 6, `cacos`
+4, `casin` 4, `casinh` 2). That is the library's: compiled by gcc they return
+the same. Nor are they musl's functions: 432 of the 601 lines that the
+program prints for the double and float ones differ from musl's.
+`<complex.h>` is gaston's built-in header here: the macros that belong to the
+compiler (`complex`, `_Complex_I`, `I`, `CMPLX`, `CMPLXF`, `CMPLXL`) and the
+declarations, `clog10` and its forms under `_GNU_SOURCE`.
+
+`testdata/complex/funcs.want` is what `testdata/musl_complex/funcs.c` prints
+when gcc compiled those functions; `complex-reference.sh` writes it from the
+tree of a `build-native.sh --keep` run.
+
+`<tgmath.h>` is built in too (`libc/tgmath.h` is the same text, for a program
+built with picolibc's own headers and `-nostdinc`). Its macros select with
+`_Generic`, as gcc's do with glibc's header (`testdata/complex/tgmath.c`). Two
+of them select functions that the archive does not have, so the call does not
+link: `frexp` with a long double argument (`frexpl`), and `nexttoward`
+(`nexttoward`, `nexttowardf`, `nexttowardl`, which the built-in `<math.h>` does
+not declare either). picolibc defines those four only where long double is
+binary64 or its long double library (`libm/ld`) is built, and the archive is
+built with neither.
