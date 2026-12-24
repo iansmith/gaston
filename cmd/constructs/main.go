@@ -231,7 +231,7 @@ func writeOptions(cfg config, flags []string, out string) error {
 // rewritten are the names gaston predefines as macros that stand for
 // something else. The survey is of what the sources say, so it takes the
 // macros away; the table says what gaston makes of each name.
-var rewritten = []string{"__builtin_offsetof", "__builtin_copysignl", "__builtin_issignalingl", "__noinline"}
+var rewritten = []string{"__builtin_offsetof", "__builtin_copysignl", "__builtin_issignalingl"}
 
 func preprocess(gaston string, u unit) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

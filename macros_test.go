@@ -122,7 +122,6 @@ var gastonOnly = map[string]string{
 	"__UINTPTR_WIDTH__":            "clang's",
 	"__LITTLE_ENDIAN__":            "clang's",
 	"_ATTRIBUTE":                   "for picolibc",
-	"__noinline":                   "for picolibc",
 	"_HAVE_*":                      "picolibc's configuration",
 	"__HAVE_*":                     "picolibc's configuration",
 	"__PICOLIBC_FALLTHROUGH":       "for picolibc",
