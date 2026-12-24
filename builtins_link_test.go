@@ -39,8 +39,22 @@ var builtinCalls = map[string]string{
 	"fpclassify":     "__builtin_fpclassify(0, 1, 2, 3, 4, x)",
 }
 
+// libraryCallsInBoth are the library functions that a program may call by
+// their __builtin_ name with either C library: both must have them. The other
+// functions of libraryDecls are in a library or not, as the functions that a
+// program calls by their own names are (TestLibraryBuiltinCalls).
+const libraryCallsInBoth = `abort exit _Exit malloc calloc realloc free
+	memcpy memmove memset memchr memcmp strlen strdup strcmp strncmp strcpy strncpy strcat strncat
+	strchr strrchr strstr printf fprintf sprintf snprintf puts putchar copysignf
+	__clear_cache
+	cabs cabsf cabsl cacos cacosf cacosl cacosh cacoshf cacoshl casin casinf casinl
+	casinh casinhf casinhl catan catanf catanl catanh catanhf catanhl ccos ccosf ccosl
+	ccosh ccoshf ccoshl cexp cexpf cexpl clog clogf clogl cpow cpowf cpowl cproj cprojf cprojl
+	csin csinf csinl csinh csinhf csinhl csqrt csqrtf csqrtl ctan ctanf ctanl ctanh ctanhf ctanhl`
+
 // allBuiltins maps every __builtin_ name the compiler knows, without the
-// prefix, to a call of it.
+// prefix, to a call of it; of the library functions, those of
+// libraryCallsInBoth.
 func allBuiltins(t *testing.T) map[string]string {
 	t.Helper()
 	calls := map[string]string{}
@@ -60,8 +74,11 @@ func allBuiltins(t *testing.T) map[string]string {
 		calls[name] = builtinPrefix + name + "(" + strings.Join(args, ", ") + ")"
 	}
 
-	for name, proto := range libraryBuiltins {
-		sig := builtinSig(name, proto)
+	for _, name := range strings.Fields(libraryCallsInBoth) {
+		sig := libraryBuiltin(name)
+		if sig == nil {
+			t.Fatalf("%s is not in libraryDecls", name)
+		}
 		add(name, sig.Params)
 	}
 	for name, sig := range newSymTable().funcs {
@@ -179,5 +196,91 @@ func TestBuiltinCallsResolve(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// libraryCall is a call of the library function name of libraryDecls by its
+// __builtin_ name, in the function of undefinedSymbols.
+func libraryCall(name string) string {
+	var args []string
+	for _, p := range libraryBuiltins()[name].Children {
+		switch ct := typeOf(p); {
+		case p.Name == "...":
+		case isPtrType(ct.Kind):
+			args = append(args, "(void *)p")
+		case ctypeStructTag(ct) == vaListTag:
+			args = append(args, "ap")
+		case isFPType(ct.Kind) || ct.Kind == TypeStruct: // the complex types
+			args = append(args, "x")
+		default:
+			args = append(args, "n")
+		}
+	}
+	return builtinPrefix + name + "(" + strings.Join(args, ", ") + ")"
+}
+
+// TestLibraryBuiltinCalls: __builtin_NAME, for a library function NAME of
+// gcc's list that gaston does not expand itself, is a call of NAME and refers
+// to nothing else, whether a C library has NAME or not. Where the library has
+// not, the link fails and says that NAME is undefined, as it does with gcc.
+func TestLibraryBuiltinCalls(t *testing.T) {
+	own := allBuiltins(t)
+	inBoth := map[string]bool{}
+	for _, name := range strings.Fields(libraryCallsInBoth) {
+		inBoth[name] = true
+	}
+	var calls []string
+	for _, name := range slices.Sorted(maps.Keys(libraryBuiltins())) {
+		if _, expanded := own[name]; expanded && !inBoth[name] {
+			continue // TestBuiltinCallsResolve has it
+		}
+		undef := undefinedSymbols(t, name, libraryCall(name))
+		if fn, _ := complexBuiltin(name); fn != "" {
+			// conj, creal and cimag are operators (complexbuiltin.go).
+			if len(undef) > 0 {
+				t.Errorf("__builtin_%s refers to %v, want nothing", name, undef)
+			}
+			continue
+		}
+		calls = append(calls, name)
+		if !slices.Equal(undef, []string{name}) {
+			t.Errorf("__builtin_%s refers to %v, want only %s", name, undef, name)
+		}
+	}
+	// Of the 450 functions of the list, gaston expands 37 itself (alloca,
+	// abs, fabs, isnan, nan, ...), and conj, creal and cimag in their three
+	// forms.
+	if len(calls) != 450-37-9 {
+		t.Errorf("%d library functions are calls of their name", len(calls))
+	}
+
+	archive := buildLibgastonc(t)
+	_, defined, err := archiveRead(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	absent := 0
+	for _, name := range calls {
+		if _, ok := defined[name]; ok || absent == 3 || slices.ContainsFunc(cachePrims, func(p muslPrim) bool { return p.name == name }) {
+			continue // in the library, or the linker's own (clearcache.go)
+		}
+		absent++
+		dir := t.TempDir()
+		src, obj := filepath.Join(dir, "m.c"), filepath.Join(dir, "m.o")
+		code := "void f(int n, ...) {\n\tchar buf[64]; char *p = buf; double x = n;\n\t__builtin_va_list ap;\n\t" +
+			libraryCall(name) + ";\n}\nint main(void) { f(0); return 0; }\n"
+		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := compileObjPath(src, obj, nil); err != nil {
+			t.Fatal(err)
+		}
+		err := link(filepath.Join(dir, "m"), []string{obj, archive})
+		if err == nil || !strings.Contains(err.Error(), "undefined symbol") || !strings.Contains(err.Error(), "'"+name+"'") {
+			t.Errorf("__builtin_%s, which libgastonc.a does not have: link error %v, want %s undefined", name, err, name)
+		}
+	}
+	if absent == 0 {
+		t.Error("libgastonc.a has every library function of gcc's list")
 	}
 }
