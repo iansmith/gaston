@@ -64,9 +64,11 @@ func TestAttrSpellings(t *testing.T) {
 					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice" || name == "no_instrument_function" || name == "used" || name == "noreturn") && !strings.Contains(decl, "sym(int)") {
 						continue // for functions only, or recorded for those only
 					}
-					if name == "visibility" {
-						// Behind the "*" it would be the pointer type's, where it says
-						// nothing: TestAttrPointerVisibility.
+					if name == "visibility" || name == "aligned" {
+						// Behind the "*" it would be the pointer type's, where a
+						// visibility says nothing and an alignment is not that of
+						// what is declared: TestAttrPointerVisibility,
+						// TestAttrPointerType.
 						decl = strings.Replace(decl, "*%s", "%s *", 1)
 					}
 					src := "int sym0;\n" + fmt.Sprintf(decl, attr)

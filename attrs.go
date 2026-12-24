@@ -216,6 +216,7 @@ type declAttr struct {
 	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only
 	decl int    // index of the declarator it follows, or allDeclarators
 	std  bool   // written in brackets, [[gnu::name]]: stdattr.go
+	star int    // packed, aligned, mode: the "*" it stands behind, as the lexer counts them (attrtype.go)
 }
 
 const allDeclarators = -1
@@ -551,6 +552,9 @@ type attrPlace struct {
 // place returns; the others wait for the declaration they are part of.
 func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 	switch {
+	case at.pointer && (a.kind == attrMode || a.kind == attrPacked || a.kind == attrAligned):
+		a.star = l.stars // the pointer type's, which the parser makes: pointer
+		l.starAttrs = append(l.starAttrs, a)
 	case a.kind == attrMode && at.onEnum:
 		l.Error("attribute 'mode' on the definition of an enumerated type is not supported")
 	case a.kind == attrMode:

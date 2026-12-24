@@ -398,13 +398,13 @@ identifier_list
 
 /* From the declared name outwards: the last star comes first. */
 pointer
-	: '*' qualifiers_opt                { $$ = []derivation{{kind: TypePtr, quals: qualifiers($2)}} }
-	| '*' qualifiers_opt pointer        { $$ = append($3, derivation{kind: TypePtr, quals: qualifiers($2)}) }
+	: '*' qualifiers_opt                { $$ = []derivation{yylex.(*lexer).pointer($<ival>1, $2)} }
+	| '*' qualifiers_opt pointer        { $$ = append($3, yylex.(*lexer).pointer($<ival>1, $2)) }
 	/* "* [[a]]": the pointer type's */
 	| '*' STD_ATTR qualifiers_opt
-		{ $$ = []derivation{yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers($3)}, $2)} }
+		{ $$ = []derivation{yylex.(*lexer).stdPointer(yylex.(*lexer).pointer($<ival>1, $3), $2)} }
 	| '*' STD_ATTR qualifiers_opt pointer
-		{ $$ = append($4, yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers($3)}, $2)) }
+		{ $$ = append($4, yylex.(*lexer).stdPointer(yylex.(*lexer).pointer($<ival>1, $3), $2)) }
 	;
 
 qualifiers_opt

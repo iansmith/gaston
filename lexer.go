@@ -52,6 +52,8 @@ type lexer struct {
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	attrForType       bool              // and whether those attributes are next to the body of a struct, union or enum
 	afterStar         bool              // the last token was the "*" of a declarator, or a qualifier behind it
+	stars             int               // the "*" read so far: the last one is the one that afterStar speaks of
+	starAttrs         []declAttr        // packed, aligned and mode behind a "*" whose pointer the parser has not made yet (attrtype.go)
 	symAttrs          map[string]*SymbolAttrs
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
@@ -326,6 +328,10 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		return tok
 	}
 	l.trackDecl(l.prevTok2, l.prevTok, tok)
+	if tok == int('*') {
+		l.stars++
+		lval.ival = l.stars // which one it is, for the attributes behind it: pointer
+	}
 	l.prevTok2, l.prevTok = l.prevTok, tok
 	if tok == ASM_KW {
 		l.asmPos = l.tokPos

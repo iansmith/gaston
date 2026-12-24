@@ -397,14 +397,8 @@ func (l *lexer) stdPointer(dv derivation, h int) derivation {
 		case 0:
 		case attrStandard:
 			l.ignored(a.declAttr)
-		case attrAligned:
-			dv.align = max(dv.align, a.num)
-		case attrMode:
-			if m := machineModes[a.num-1]; m.class != modeInt || m.size != 8 {
-				l.Error("invalid pointer mode '" + m.name + "'")
-			}
-		case attrPacked:
-			l.ignored(a.declAttr)
+		case attrAligned, attrMode, attrPacked:
+			l.pointerAttr(&dv, a.declAttr)
 		case attrVisibility:
 			l.warn(visibilityOfType)
 		default:

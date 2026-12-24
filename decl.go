@@ -285,7 +285,8 @@ type derivation struct {
 	inside bool       // array: "[static n]" or "[const n]"
 	quals  qualifiers // pointer, or array parameter as a pointer: "* const", "[const n]"
 	star   bool       // array: "[*]"
-	align  int        // pointer or array: of "* [[gnu::aligned(n)]]", 0 without it (stdattr.go)
+	align  int        // pointer or array: of "* __attribute__((aligned(n)))", 0 without it (attrtype.go)
+	packed bool       // pointer: "packed" stands behind the "*", where it says nothing
 	params []*Node    // function
 	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
 }
@@ -472,6 +473,9 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 		case TypePtr:
 			if dv.quals&qualRestrict != 0 && ct.IsFuncType {
 				l.Error("invalid use of 'restrict'")
+			}
+			if dv.packed {
+				l.packedIgnored(pointerTo(ct))
 			}
 			ct = alignedType(qualified(pointerTo(ct), dv.quals), dv.align)
 		case TypeFuncPtr:
