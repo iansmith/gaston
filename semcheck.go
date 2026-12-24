@@ -657,7 +657,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 						child.Init = planInit(child, init, child.Constexpr, st, errs)
 						e.ct = typeOf(child)
 					default:
-						child.Children[0] = scalarInit(init, st, errs)
+						child.Children[0] = scalarInit(init, true, st, errs)
 						checkExpr(child.Children[0], st, errs)
 						st.convertComplex(&child.Children[0], typeOf(child), "initialization", errs)
 						st.checkConversion(typeOf(child), child.Children[0], "initialization", errs)

@@ -303,7 +303,11 @@ func (p *initPlanner) excess(t initType, c *initCursor) {
 		}
 	}
 	if !p.repeat {
-		checkExcessInit(e, p.st, p.errs)
+		if t.kind == TypeIntArray && !initTypeOf(t.ct.Pointee).isAggregate() {
+			checkExpr(scalarInit(e.Children[0], false, p.st, p.errs), p.st, p.errs)
+		} else {
+			checkExcessInit(e, p.st, p.errs)
+		}
 	}
 	p.pedwarn("excess elements in %s initializer", what)
 	c.pos++
@@ -568,9 +572,15 @@ func (p *initPlanner) tooLarge() {
 // scalarInit strips the optional braces from the initializer of a scalar. The
 // elements after the first are checked, not evaluated, and dropped with gcc's
 // warning, which is one that ISO C requires; a complex object is a scalar
-// here too, so "{1.0, 2.0}" gives it the real part 1.
-func scalarInit(v *Node, st *symTable, errs *[]string) *Node {
-	for v.Kind == KindInitList {
+// here too, so "{1.0, 2.0}" gives it the real part 1. GCC warns about braces
+// that are not those of the whole initializer.
+func scalarInit(v *Node, whole bool, st *symTable, errs *[]string) *Node {
+	for ; v.Kind == KindInitList; whole = false {
+		if !whole {
+			outer := st.enter(v.Pos, errs)
+			st.warn("braces around scalar initializer")
+			st.leave(outer, errs)
+		}
 		if len(v.Children) == 0 {
 			return &Node{Kind: KindNum, Type: TypeInt}
 		}
@@ -601,16 +611,18 @@ func checkExcessInit(n *Node, st *symTable, errs *[]string) {
 
 // scalar initializes a scalar from an expression, which may be in braces.
 func (p *initPlanner) scalar(t initType, off int, v *Node) {
-	p.bits(t, off, v, nil)
+	p.bits(t, off, v, nil, true)
 }
 
-func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
+// bits initializes a scalar, the member f if that is not nil. whole: v is all
+// of the initializer of an object.
+func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField, whole bool) {
 	var unreported []string
 	errs := p.errs
 	if p.repeat {
 		errs = &unreported
 	}
-	v = scalarInit(v, p.st, errs)
+	v = scalarInit(v, whole, p.st, errs)
 	p.check(v)
 	if v.Type == TypeVoid {
 		// checkValues, which reports this elsewhere, does not look into the
@@ -912,7 +924,7 @@ func (p *initPlanner) value(t initType, off int, f *StructField, c *initCursor) 
 	v := c.peek().Children[0]
 	switch {
 	case !t.isAggregate():
-		p.bits(t, off, v, f)
+		p.bits(t, off, v, f, false)
 		c.pos++
 	case v.Kind == KindInitList:
 		p.braced(t, off, v)
