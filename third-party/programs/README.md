@@ -89,10 +89,10 @@ since PR #100, and it passes.
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
 diffutils, gzip, xz, tar, ncurses, expat, SQLite, curl and coreutils with their own `configure` and `make` and `CC="gaston -musl"`,
-and BusyBox with its Kbuild,
+BusyBox with its Kbuild and git with its Makefile,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
 one for each test that automake's or GNU make's test driver, an Autotest
-suite or BusyBox's testsuite reports. It exits 1 on
+suite or BusyBox's testsuite reports, and one for each script of git's. It exits 1 on
 anything worse.
 
     go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
@@ -136,6 +136,31 @@ testsuite's with `_` for what is not a word, and `~2` on one that is used twice
 (`workloads/buildsys-busybox-test.sh`). Compiling and linking take gaston 36 s
 and `musl-gcc -Oz` 30 s at `-j 2`; the testsuite takes 2 min 29 s on gaston's
 program (3.6 MB) and 38 s on musl-gcc's (1.3 MB).
+
+git 2.45.2 is `make CC="gaston -musl"` with its own Makefile and no configure
+step, against the zlib of this run: 138 commands in one program, the test
+helpers and the unit tests, about 500 files. It is built without what needs a
+library that is not here or an interpreter (`NO_OPENSSL`, `NO_CURL`, `NO_EXPAT`,
+`NO_GETTEXT`, `NO_PERL`, `NO_PYTHON`, `NO_TCLTK`) and with `NO_REGEX=NeedsStartEnd`,
+its copy of glibc's regex, since musl's has no `REG_STARTEND`. Nothing had to be
+fixed or reduced for it. The test step (`workloads/buildsys-git-test.sh`) runs
+the unit tests and 298 of the 1,007 scripts of `t/`, chosen by number and
+subject and not by result: all of `t0` and `t1` (the basics, git's own data
+structures, object storage, the index, config, refs), and of `t2` to `t7`
+(checkout, add, rebase, diff, apply, packs, transport between local
+repositories, revision walking, merges, porcelain) the scripts whose number
+ends in 0 and twenty large ones by name (18 more). Left out: the rest of `t2` to `t7`,
+for the time, and `t8` and `t9` (blame, and CVS, Subversion, p4, fast-import,
+most of which need Perl or a server). `buildsys.txt` has one line for each
+script; what each counted is in the log. With gaston's build and with
+musl-gcc's alike: 16,944 tests, 16,531 pass, 274 are skipped (a prerequisite
+is missing, Perl most often), 134 are known breakages of git's, and 5 fail in
+two scripts (`t0028`: musl's iconv writes UTF-16 and UTF-32 without the byte
+order mark the test wants; `t0211`: two tests about `remote-curl` and
+`http-fetch`, which `NO_CURL` leaves out); 12 scripts run nothing here (root,
+Windows, macOS, a web server, reftable as the default). Compiling and linking
+take gaston 38 s and `musl-gcc -O0` about 2 min at `-j 2`; the slice takes
+3 min 40 s on gaston's git (8.1 MB) and 3 min on musl-gcc's (6.0 MB).
 
 The reference for a failure is the same run with another compiler, in
 `build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of
