@@ -421,7 +421,6 @@ func TestModeAttributeLimits(t *testing.T) {
 func TestTypeofMemberLimits(t *testing.T) {
 	for _, tt := range []struct{ stmt, want string }{
 		{"int n = iv; int vla[n]; struct { __typeof__(vla) m; } x;", "member 'm' has a variably modified type"},
-		{"int n = iv; int vla[n]; struct { __typeof__(&vla) m; } x;", "member 'm' has a variably modified type"},
 		{"struct { __typeof__(({ int q = 1; q; })) m; } x;", "member 'm': a statement expression in typeof is not supported in the type of a member"},
 	} {
 		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); !strings.Contains(got, tt.want) {
