@@ -196,10 +196,8 @@ var packages = []pkg{
 	// it libcurl uses a pthread mutex, and the tests run.
 	curl("curl-mutex", "ac_cv_header_stdatomic_h=no"),
 	// Kbuild links the objects of a directory into one with "$(LD) -r", and
-	// LD is "$(CC) -nostdlib": gaston's linker makes executables only. With
-	// the host's gcc for that one link the rest is gaston's.
+	// LD is "$(CC) -nostdlib": gaston's relocatable link (relink.go).
 	busybox("busybox"),
-	busybox("busybox-ld", "LD=gcc -nostdlib"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
