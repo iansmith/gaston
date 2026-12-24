@@ -461,6 +461,10 @@ func TestPackedEnum(t *testing.T) {
 		"enum e { A, B }; enum __attribute__((packed)) e v;" + is("enum e", 4, false),
 		"enum __attribute__((packed)) e; enum e { A, B };" + is("enum e", 4, false),
 		"enum __attribute__((packed)) e { A, B }; enum e; enum __attribute__((packed)) e v;" + is("enum e", 1, false),
+		// The enum was referred to before: its qualified versions are packed too.
+		"enum e; const enum e *p; volatile enum e *q; enum e { A } __attribute__((packed)); _Static_assert(sizeof *p == 1 && sizeof *q == 1, \"\");",
+		"enum e; const enum e *p; enum __attribute__((packed)) e { A }; _Static_assert(sizeof *p == 1, \"\");",
+		"enum e; const enum e *p; enum e { A = 256 } __attribute__((packed)) v; _Static_assert(sizeof *p == 2 && sizeof v == 2, \"\");",
 	}
 	for _, src := range accepted {
 		if err, warnings := compileWarnings(t, src+"\n"); err != "" || warnings != "" {

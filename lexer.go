@@ -145,13 +145,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 	if ct == nil || ct.Kind != TypeVoid { // else complete the forward reference
 		ct = &CType{Enum: name}
 	}
-	ct.Kind = enumKind(constants, packed)
-	if ct.variants != nil { // the forward reference is complete, and so are its qualified versions
-		for _, v := range *ct.variants {
-			v.Kind, v.variants = ct.Kind, nil
-		}
-		ct.variants = nil
-	}
+	setEnumKind(ct, enumKind(constants, packed))
 	// The constants are int if all of them fit, else they have the type that
 	// the enum has if it is not packed.
 	kind := enumKind(constants, false)
@@ -169,6 +163,18 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		l.enums[tag] = ct
 	}
 	return &structSpec{typ: ct, enum: constants}
+}
+
+// setEnumKind gives the enum ct its integer type. If it was referred to before
+// it was defined, its qualified versions get the type too. An attribute after
+// the list of constants calls this a second time (endSpecifiers).
+func setEnumKind(ct *CType, kind TypeKind) {
+	ct.Kind = kind
+	if ct.variants != nil {
+		for _, v := range *ct.variants {
+			v.Kind = kind
+		}
+	}
 }
 
 // enumRef is a reference to the enum tag. If the tag is not defined yet (a GNU
