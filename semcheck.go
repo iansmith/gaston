@@ -1166,6 +1166,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if n.Op == arraySizeOp {
 			checkInteger(n.Children[0], "size of array", errs)
 		}
+		if st.unionCast(n, errs) {
+			return n.Type
+		}
 		st.checkCast(n.Children[0], typeOf(n), errs)
 		return setType(n, typeOf(n))
 
