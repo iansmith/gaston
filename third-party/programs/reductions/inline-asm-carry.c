@@ -1,8 +1,8 @@
-// gaston: compile-error "inline asm is not supported"; gcc: "1 0"
-/* gcc prints "1 0"; gaston says "inline asm is not supported". It is add_ssaaaa
- * of GMP's longlong.h on __aarch64__, which src/factor.c of GNU coreutils 9.5
- * uses, so coreutils does not build as shipped (-DUSE_LONGLONG_H=0 is its
- * switch for portable code). */
+// gaston: same-as-gcc; gcc: "1 0"
+/* gaston said "inline asm is not supported". It is add_ssaaaa of GMP's
+ * longlong.h on __aarch64__, which src/factor.c of GNU coreutils 9.5 uses, so
+ * coreutils did not build as shipped (-DUSE_LONGLONG_H=0 is its switch for
+ * portable code). */
 #include <stdio.h>
 int main(void) {
     unsigned long hi, lo;

@@ -110,7 +110,7 @@ func parseArgs(args []string) (*options, error) {
 		"c": &o.compileOnly, "S": &o.assemblyOnly, "E": &o.preprocStdout, "preprocess": &o.preprocFile,
 		"asm": &o.asmMode, "link": &o.linkMode, "ar": &o.arMode, "musl": &o.musl,
 		"nostdinc": &noStdInc, "fpermissive": &permissive, "pedantic-errors": &pedanticErrors,
-		"fgnu89-inline": &gnu89Inline, "mlong-double-64": &useLongDouble64,
+		"fgnu89-inline": &gnu89Inline, "fno-inline-asm": &noInlineAsm, "mlong-double-64": &useLongDouble64,
 		"dM": &o.dumpMacros, "version": &o.version, "help": &o.help, "fsyntax-only": &o.syntaxOnly,
 		"M": &o.deps.only, "MM": &o.deps.onlyUser, "MD": &o.deps.side, "MMD": &o.deps.sideUser,
 		"MP":        &o.deps.phony,

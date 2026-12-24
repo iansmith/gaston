@@ -65,6 +65,7 @@ state 2
 	external_declaration  goto 4
 	type_keyword  goto 37
 	struct_or_union  goto 59
+	asm_template  goto 9
 	enum_head  goto 61
 	specifier  goto 26
 	struct_specifier  goto 42
@@ -80,7 +81,6 @@ state 2
 	init_declarator_list  goto 11
 	untyped_declarator_list  goto 8
 	function_head  goto 6
-	asm_template  goto 9
 	static_assert  goto 13
 
 state 3
@@ -4454,6 +4454,7 @@ state 255
 	logical_and_expression  goto 112
 	logical_or_expression  goto 111
 	ternary_expression  goto 182
+	asm_template  goto 390
 	enum_head  goto 61
 	specifier  goto 26
 	struct_specifier  goto 42
@@ -4463,7 +4464,6 @@ state 255
 	declaration_specifiers  goto 158
 	type_specifiers  goto 18
 	init_declarator_list  goto 11
-	asm_template  goto 390
 	static_assert  goto 13
 
 state 256
@@ -5612,6 +5612,7 @@ state 341
 	logical_and_expression  goto 112
 	logical_or_expression  goto 111
 	ternary_expression  goto 182
+	asm_template  goto 390
 	enum_head  goto 61
 	specifier  goto 26
 	struct_specifier  goto 42
@@ -5621,7 +5622,6 @@ state 341
 	declaration_specifiers  goto 158
 	type_specifiers  goto 18
 	init_declarator_list  goto 11
-	asm_template  goto 390
 	static_assert  goto 13
 
 state 342
@@ -5914,13 +5914,13 @@ state 363
 	logical_and_expression  goto 112
 	logical_or_expression  goto 111
 	ternary_expression  goto 182
+	asm_template  goto 390
 	enum_head  goto 61
 	specifier  goto 26
 	struct_specifier  goto 42
 	enum_specifier  goto 43
 	type_attribute  goto 36
 	specifier_list  goto 82
-	asm_template  goto 390
 
 state 364
 	label:  ID.':' 
@@ -10191,7 +10191,7 @@ state 622
 344 grammar rules, 623/16000 states
 0 shift/reduce, 0 reduce/reduce conflicts reported
 207 working sets used
-memory: parser 2535/240000
+memory: parser 2496/240000
 422 extra closures
 4046 shift entries, 8 exceptions
 411 goto entries

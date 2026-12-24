@@ -13,6 +13,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 )
@@ -394,6 +395,7 @@ type elfGen struct {
 	// ET_REL object-file mode:
 	isObjMode  bool
 	localFuncs map[string]bool // functions defined in this compilation unit
+	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
 }
 
 // newLabel returns a unique internal label for comparison temporaries.
@@ -1056,6 +1058,17 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			g.emit128Cmp(q, true, condLT)  // a > b: b-a, LT (N≠V = b<a)
 		case IR128SGe:
 			g.emit128Cmp(q, false, condGE) // a >= b: a-b, GE (N=V)
+
+		case IRRegLoad:
+			g.asmLoad = true
+			g.load(q.Src1, q.Src2.IVal)
+			g.asmLoad = false
+		case IRAsm:
+			for i := 0; i < len(q.Extra); i += 4 {
+				g.cb.emit(binary.LittleEndian.Uint32([]byte(q.Extra[i : i+4])))
+			}
+		case IRRegStore:
+			g.store(q.Src2.IVal, q.Dst)
 
 		case IRTrap:
 			g.cb.emit(0xD4207D00) // BRK #1000, as gcc: the process gets SIGTRAP

@@ -114,6 +114,8 @@ func checkPlan9(irp *IRProgram) error {
 		alloc = argAllocator{}
 		for _, q := range fn.Quads {
 			switch q.Op {
+			case IRAsm:
+				return fmt.Errorf("-asm: %s: inline asm is not supported", fn.Name)
 			case IRParam, IRFParam:
 				if err := use(q.TypeHint, q.StructTag); err != nil {
 					return err
