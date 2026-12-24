@@ -52,6 +52,7 @@ var oldCPrograms = []string{
 	"decimal_int128",
 	"file_name_macro",
 	"c90_slashes",
+	"va_opt",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
