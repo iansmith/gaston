@@ -153,3 +153,21 @@ func TestArrayOfTypeofVariableArray(t *testing.T) {
 	})
 	checkGccProgram(t, "testdata/vla_typeof_array.want", "testdata/vla_typeof_array.c")
 }
+
+// TestVAArgPointerToVariableArray: va_arg takes a type name that points to a
+// variable length array, as sizeof and casts do.
+func TestVAArgPointerToVariableArray(t *testing.T) {
+	const ap = "__builtin_va_list xp; "
+	checkSeverities(t, []sevTest{
+		{ok, ap + "i = (*__builtin_va_arg(xp, int (*)[i]))[0];", false},
+		{ok, ap + "i = sizeof *__builtin_va_arg(xp, __typeof__(int (*)[i]));", false},
+		{always, ap + "__builtin_va_arg(xp, int (*)[unknown]);", false},
+		{always, ap + "__builtin_va_arg(xp, int (*)[i]) = 0;", false},
+	})
+	// gcc -fsyntax-only takes such an array itself; compiling it, gcc 13 has
+	// an internal error.
+	if got := compileError(t, "int f(int n, __builtin_va_list ap) { return __builtin_va_arg(ap, int[n])[0]; }"); got == "" {
+		t.Error("va_arg of a variable length array accepted")
+	}
+	checkGccProgram(t, "testdata/vla_va_arg.want", "testdata/vla_va_arg.c")
+}

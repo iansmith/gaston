@@ -766,7 +766,7 @@ primary_expr
 	| GENERIC '(' expression ',' generic_assoc_list ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
-		{ $$ = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType($5), "va_arg").node(KindVAArg); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).vaArg($3, $5); $$.Pos = $<pos>1 }
 	| TYPES_COMPATIBLE '(' type_name ',' type_name ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindTypesCompatible, Children: []*Node{$3.operand(), $5.operand()}} }
 	;

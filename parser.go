@@ -2865,8 +2865,7 @@ yydefault:
 		yyDollar = yyS[yypt-6 : yypt+1]
 //line grammar.y:769
 		{
-			yyVAL.node = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType(yyDollar[5].tname), "va_arg").node(KindVAArg)
-			yyVAL.node.Children = []*Node{yyDollar[3].node}
+			yyVAL.node = yylex.(*lexer).vaArg(yyDollar[3].node, yyDollar[5].tname)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 254:

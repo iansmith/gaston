@@ -321,6 +321,17 @@ func (l *lexer) literalSizes(tn *TypeName, lit *Node) *Node {
 	return &Node{Pos: lit.Pos, Kind: KindDeref, Children: []*Node{l.withSizes(tn, addr)}}
 }
 
+// vaArg is va_arg(ap, tn). The type may point to a variable length array; gcc
+// 13 fails on an argument that is one.
+func (l *lexer) vaArg(ap *Node, tn *TypeName) *Node {
+	if isVLA(tn.CT) {
+		l.fixedType(tn)
+	}
+	n := l.sizedType(tn, "va_arg").node(KindVAArg)
+	n.Children = []*Node{ap}
+	return l.withSizes(tn, n)
+}
+
 // castType checks the type name of a cast, which names a scalar type or void
 // (C11 6.5.4p2). checkCast sees a function type as a pointer to it.
 func (l *lexer) castType(tn *TypeName) *TypeName {
