@@ -646,6 +646,13 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					}
 					init := child.Children[0]
 					switch {
+					case typeOf(child).SizeVar != "":
+						// From typeof: written out, the parser does this.
+						if emptyInit(child) {
+							child.Children, child.Zeroed = nil, true
+						} else {
+							*errs = append(*errs, fmt.Sprintf("variable length array %s cannot be initialized", sourceName(child.Name)))
+						}
 					case child.Type == TypeIntArray || child.Type == TypeStruct && !isComplex(child):
 						child.Init = planInit(child, init, child.Constexpr, st, errs)
 						e.ct = typeOf(child)
