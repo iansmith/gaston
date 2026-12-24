@@ -1209,8 +1209,8 @@ yydefault:
 //line grammar.y:107
 		{
 			l := yylex.(*lexer)
-			l.endOfUnit(yyDollar[1].nodes)
-			l.result = l.finishProgram(append(yyDollar[1].nodes, l.endOfFile()...))
+			decls := append(yyDollar[1].nodes, l.endOfUnit(yyDollar[1].nodes)...)
+			l.result = l.finishProgram(append(decls, l.endOfFile()...))
 		}
 	case 2:
 		yyDollar = yyS[yypt-4 : yypt+1]

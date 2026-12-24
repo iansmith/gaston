@@ -314,13 +314,16 @@ func (l *lexer) afterLabel(items []*Node, form gnuSyntax) {
 }
 
 // endOfUnit is called at the end of the file, where what depends on the whole
-// of it is known (inlinefn.go). A file is empty to GCC if it has no token at
-// all: ";" alone is a fileSemicolon.
-func (l *lexer) endOfUnit(decls []*Node) {
+// of it is known (inlinefn.go), with its declarations; it returns those that
+// the pragmas add (pragmasym.go). A file is empty to GCC if it has no token
+// at all: ";" alone is a fileSemicolon.
+func (l *lexer) endOfUnit(decls []*Node) (added []*Node) {
+	added = l.pragmaUnit(decls)
 	l.inlineUnit(decls)
 	if l.prevTok2 == 0 && !pragmaUnits[l.file] {
 		l.gnuC(srcPos{}, emptyUnit)
 	}
+	return added
 }
 
 // arrayBound is called with the constant bound n of the array that is declared

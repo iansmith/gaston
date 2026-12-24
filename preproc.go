@@ -3007,7 +3007,13 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 	case "pack":
 		return p.pragmaPack(toks[0], toks[1:], line)
 
-	case "weak", "redefine_extname", "scalar_storage_order":
+	case "weak", "redefine_extname":
+		return p.pragmaSymbol(toks[0], toks[1:], line)
+
+	case "message":
+		return p.pragmaMessage(toks[0], toks[1:], line)
+
+	case "scalar_storage_order":
 		p.errorAt(line, "#pragma %s is not supported", name)
 	}
 	return nil

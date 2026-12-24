@@ -25,6 +25,7 @@ type lexer struct {
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
 	inline            inlineState       // the functions declared inline, see inlinefn.go
+	pragmas           symbolPragmas     // #pragma weak and redefine_extname, see pragmasym.go
 	usedFuncNames     []string          // the funcNames it uses
 	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names
@@ -407,7 +408,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
-		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma()):
+		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma() || l.symbolPragma()):
 		default:
 			goto scan
 		}

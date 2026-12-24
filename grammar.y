@@ -105,8 +105,8 @@ package main
 program
 	: declaration_list
 		{ l := yylex.(*lexer)
-		  l.endOfUnit($1)
-		  l.result = l.finishProgram(append($1, l.endOfFile()...)) }
+		  decls := append($1, l.endOfUnit($1)...)
+		  l.result = l.finishProgram(append(decls, l.endOfFile()...)) }
 	| CONST_ARG '(' const_int_expr ')'  /* an attribute argument: see constArg */
 		{ yylex.(*lexer).constVal = $3 }
 	;
