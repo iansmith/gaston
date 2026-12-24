@@ -69,3 +69,11 @@ func TestPackageTimeLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestWholeSeconds(t *testing.T) {
+	for d, want := range map[time.Duration]time.Duration{300 * time.Millisecond: time.Second, time.Second: time.Second, 1100 * time.Millisecond: 2 * time.Second} {
+		if got := wholeSeconds(d); got != want {
+			t.Errorf("wholeSeconds(%v) = %v, want %v", d, got, want)
+		}
+	}
+}

@@ -178,7 +178,7 @@ func main() {
 		for _, r := range rs {
 			fmt.Printf("%s %s\n", r.key(), r.class)
 		}
-		fmt.Printf("(%s: %s)\n", p.name, time.Since(start).Round(time.Second))
+		fmt.Printf("(%s: %s)\n", p.name, wholeSeconds(time.Since(start)))
 		results = append(results, rs...)
 	}
 	if *out == "" {
@@ -189,6 +189,12 @@ func main() {
 	if worse := compare(os.Stdout, tracked, results, *runExpr == ""); worse > 0 {
 		os.Exit(1)
 	}
+}
+
+// wholeSeconds rounds up: a package that takes under half a second did not
+// take none.
+func wholeSeconds(d time.Duration) time.Duration {
+	return (d + time.Second - 1).Truncate(time.Second)
 }
 
 func selectPackages(expr string) ([]pkg, error) {
