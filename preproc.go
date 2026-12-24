@@ -129,6 +129,25 @@ func (f *libFlags) Set(v string) error { *f = append(*f, v); return nil }
 //go:embed libc/fenv.h
 var fenvHeader string
 
+// The headers that are both in libc/ and built in have one text, so that they
+// declare the same from every build. <float.h> is the exception: its two forms
+// differ on long double.
+//
+//go:embed libc/stdarg.h
+var stdargHeader string
+
+//go:embed libc/stddef.h
+var stddefHeader string
+
+//go:embed libc/stdint.h
+var stdintHeader string
+
+//go:embed libc/limits.h
+var limitsHeader string
+
+//go:embed libc/stdio.h
+var stdioHeader string
+
 // stdatomicHeader is the compiler's own <stdatomic.h>. A program for musl,
 // compiled with -nostdinc, finds the same file on its include path
 // (muslsrc.UserIncludeDirs).
@@ -139,150 +158,10 @@ var stdatomicHeader string
 // builtinHeaders provides virtual content for standard headers that gaston
 // implements internally rather than relying on a host system libc.
 var builtinHeaders = map[string]string{
-	"stdarg.h": `
-/* gaston built-in <stdarg.h> */
-typedef __builtin_va_list va_list;
-typedef __builtin_va_list __gnuc_va_list;
-#define va_start(ap, last)  __builtin_va_start(ap, last)
-#define va_end(ap)          __builtin_va_end(ap)
-#define va_copy(dst, src)   __builtin_va_copy(dst, src)
-#define va_arg(ap, type)    va_arg(ap, type)
-`,
-	"stddef.h": `
-/* gaston built-in <stddef.h> */
-typedef unsigned long size_t;
-typedef long ptrdiff_t;
-#define NULL 0
-#define offsetof(type, member) __builtin_offsetof(type, member)
-typedef unsigned int wchar_t;
-typedef struct { long long __ll; long double __ld; } max_align_t;
-#ifdef __need_wint_t
-#undef __need_wint_t
-#ifndef _WINT_T
-#define _WINT_T
-typedef unsigned int wint_t;
-#endif
-#endif
-`,
-	"stdint.h": `
-/* gaston built-in <stdint.h> */
-#ifndef _STDINT_H
-#define _STDINT_H
-typedef long          int64_t;
-typedef unsigned long uint64_t;
-typedef int           int32_t;
-typedef unsigned int  uint32_t;
-typedef long          intmax_t;
-typedef unsigned long uintmax_t;
-typedef long          intptr_t;
-typedef unsigned long uintptr_t;
-typedef short         int16_t;
-typedef unsigned short uint16_t;
-typedef signed char   int8_t;
-typedef unsigned char uint8_t;
-#define INT8_MIN   (-128)
-#define INT8_MAX   127
-#define UINT8_MAX  255
-#define INT16_MIN  (-32768)
-#define INT16_MAX  32767
-#define UINT16_MAX 65535
-#define INT32_MIN  (-2147483647-1)
-#define INT32_MAX  2147483647
-#define UINT32_MAX 4294967295U
-#define INT64_MAX  9223372036854775807L
-#define INT64_MIN  (-9223372036854775807L-1)
-#define UINT64_MAX 18446744073709551615UL
-#define SIZE_MAX   18446744073709551615UL
-#define INTPTR_MAX  9223372036854775807L
-#define UINTPTR_MAX 18446744073709551615UL
-typedef signed char int_least8_t;
-typedef unsigned char uint_least8_t;
-#define INT_LEAST8_MIN  INT8_MIN
-#define INT_LEAST8_MAX  INT8_MAX
-#define UINT_LEAST8_MAX UINT8_MAX
-typedef signed char int_fast8_t;
-typedef unsigned char uint_fast8_t;
-#define INT_FAST8_MIN  INT8_MIN
-#define INT_FAST8_MAX  INT8_MAX
-#define UINT_FAST8_MAX UINT8_MAX
-typedef short int_least16_t;
-typedef unsigned short uint_least16_t;
-#define INT_LEAST16_MIN  INT16_MIN
-#define INT_LEAST16_MAX  INT16_MAX
-#define UINT_LEAST16_MAX UINT16_MAX
-typedef long int_fast16_t;
-typedef unsigned long uint_fast16_t;
-#define INT_FAST16_MIN  INT64_MIN
-#define INT_FAST16_MAX  INT64_MAX
-#define UINT_FAST16_MAX UINT64_MAX
-typedef int int_least32_t;
-typedef unsigned int uint_least32_t;
-#define INT_LEAST32_MIN  INT32_MIN
-#define INT_LEAST32_MAX  INT32_MAX
-#define UINT_LEAST32_MAX UINT32_MAX
-typedef long int_fast32_t;
-typedef unsigned long uint_fast32_t;
-#define INT_FAST32_MIN  INT64_MIN
-#define INT_FAST32_MAX  INT64_MAX
-#define UINT_FAST32_MAX UINT64_MAX
-typedef long int_least64_t;
-typedef unsigned long uint_least64_t;
-#define INT_LEAST64_MIN  INT64_MIN
-#define INT_LEAST64_MAX  INT64_MAX
-#define UINT_LEAST64_MAX UINT64_MAX
-typedef long int_fast64_t;
-typedef unsigned long uint_fast64_t;
-#define INT_FAST64_MIN  INT64_MIN
-#define INT_FAST64_MAX  INT64_MAX
-#define UINT_FAST64_MAX UINT64_MAX
-#define INTPTR_MIN     INT64_MIN
-#define INTMAX_MIN     INT64_MIN
-#define INTMAX_MAX     INT64_MAX
-#define UINTMAX_MAX    UINT64_MAX
-#define PTRDIFF_MIN    INT64_MIN
-#define PTRDIFF_MAX    INT64_MAX
-#define SIG_ATOMIC_MIN INT32_MIN
-#define SIG_ATOMIC_MAX INT32_MAX
-#define WCHAR_MIN      0U
-#define WCHAR_MAX      4294967295U
-#define WINT_MIN       0U
-#define WINT_MAX       4294967295U
-#define INT8_C(c)    c
-#define INT16_C(c)   c
-#define INT32_C(c)   c
-#define INT64_C(c)   c ## L
-#define UINT8_C(c)   c
-#define UINT16_C(c)  c
-#define UINT32_C(c)  c ## U
-#define UINT64_C(c)  c ## UL
-#define INTMAX_C(c)  c ## L
-#define UINTMAX_C(c) c ## UL
-#endif
-`,
-	"limits.h": `
-/* gaston built-in <limits.h> */
-#define CHAR_BIT   8
-#define MB_LEN_MAX 1
-#define SCHAR_MAX  127
-#define SCHAR_MIN  (-128)
-#define CHAR_MAX   255
-#define CHAR_MIN   0
-#define UCHAR_MAX  255
-#define SHRT_MAX   32767
-#define SHRT_MIN   (-32768)
-#define USHRT_MAX  65535
-#define INT_MAX    2147483647
-#define INT_MIN    (-2147483647-1)
-#define UINT_MAX   4294967295U
-#define LONG_MAX   9223372036854775807L
-#define LONG_MIN   (-9223372036854775807L-1)
-#define ULONG_MAX  18446744073709551615UL
-#define LLONG_MAX  9223372036854775807LL
-#define LLONG_MIN  (-9223372036854775807LL-1)
-#define ULLONG_MAX 18446744073709551615ULL
-#define PATH_MAX   4096
-#define MB_LEN_MAX 16
-`,
+	"stdarg.h": stdargHeader,
+	"stddef.h": stddefHeader,
+	"stdint.h": stdintHeader,
+	"limits.h": limitsHeader,
 	"float.h": `
 /* gaston built-in <float.h> */
 #ifndef _FLOAT_H
@@ -305,9 +184,9 @@ typedef unsigned long uint_fast64_t;
 #define FLT_MAX_EXP     128
 #define FLT_MIN_10_EXP  (-37)
 #define FLT_MAX_10_EXP  38
-#define FLT_MAX         3.4028235e+38
-#define FLT_MIN         1.1754944e-38
-#define FLT_EPSILON     1.1920929e-07
+#define FLT_MAX         3.4028235e+38F
+#define FLT_MIN         1.1754944e-38F
+#define FLT_EPSILON     1.1920929e-07F
 #define FLT_DECIMAL_DIG 9
 /* long double is 128-bit quad (AArch64 binary128); arithmetic uses low 64 bits */
 #define LDBL_MANT_DIG    113
@@ -706,76 +585,7 @@ size_t strxfrm(char *dst, const char *src, size_t n);
 char  *strpbrk(const char *s, const char *accept);
 #endif
 `,
-	"stdio.h": `
-/* gaston built-in <stdio.h> */
-#ifndef _STDIO_H
-#define _STDIO_H
-typedef unsigned long size_t;
-typedef struct _IO_FILE FILE;
-extern FILE *stdin;
-extern FILE *stdout;
-extern FILE *stderr;
-#define EOF (-1)
-int printf(const char *fmt, ...);
-int fprintf(FILE *stream, const char *fmt, ...);
-int sprintf(char *buf, const char *fmt, ...);
-int snprintf(char *buf, size_t n, const char *fmt, ...);
-int vprintf(const char *fmt, __builtin_va_list ap);
-int vfprintf(FILE *stream, const char *fmt, __builtin_va_list ap);
-int vsnprintf(char *buf, size_t n, const char *fmt, __builtin_va_list ap);
-int puts(const char *s);
-int fputs(const char *s, FILE *stream);
-int fputc(int c, FILE *stream);
-int putchar(int c);
-int fflush(FILE *stream);
-FILE *fopen(const char *path, const char *mode);
-int fclose(FILE *f);
-size_t fread(void *buf, size_t size, size_t n, FILE *f);
-size_t fwrite(const void *buf, size_t size, size_t n, FILE *f);
-typedef long fpos_t;
-#define NULL 0
-#define _IOFBF 0
-#define _IOLBF 1
-#define _IONBF 2
-#define BUFSIZ 1024
-#define FOPEN_MAX 16
-#define FILENAME_MAX 4096
-#define L_tmpnam 8
-#define TMP_MAX 238328
-#define SEEK_SET 0
-#define SEEK_CUR 1
-#define SEEK_END 2
-int   remove(const char *path);
-int   rename(const char *from, const char *to);
-FILE *tmpfile(void);
-char *tmpnam(char *s);
-FILE *freopen(const char *path, const char *mode, FILE *stream);
-void  setbuf(FILE *stream, char *buf);
-int   setvbuf(FILE *stream, char *buf, int mode, size_t size);
-int   fscanf(FILE *stream, const char *fmt, ...);
-int   scanf(const char *fmt, ...);
-int   sscanf(const char *s, const char *fmt, ...);
-int   vfscanf(FILE *stream, const char *fmt, __builtin_va_list ap);
-int   vscanf(const char *fmt, __builtin_va_list ap);
-int   vsscanf(const char *s, const char *fmt, __builtin_va_list ap);
-int   vsprintf(char *buf, const char *fmt, __builtin_va_list ap);
-int   fgetc(FILE *stream);
-char *fgets(char *s, int n, FILE *stream);
-int   getc(FILE *stream);
-int   getchar(void);
-int   putc(int c, FILE *stream);
-int   ungetc(int c, FILE *stream);
-int   fgetpos(FILE *stream, fpos_t *pos);
-int   fsetpos(FILE *stream, const fpos_t *pos);
-int   fseek(FILE *stream, long offset, int whence);
-long  ftell(FILE *stream);
-void  rewind(FILE *stream);
-void  clearerr(FILE *stream);
-int   feof(FILE *stream);
-int   ferror(FILE *stream);
-void  perror(const char *s);
-#endif
-`,
+	"stdio.h": stdioHeader,
 	"stdlib.h": `
 /* gaston built-in <stdlib.h> */
 #ifndef _STDLIB_H
