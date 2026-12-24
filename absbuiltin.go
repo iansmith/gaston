@@ -74,22 +74,9 @@ func registerAbsBuiltins(st *symTable) {
 	}
 }
 
-// absBuiltin returns the builtin that a call of the function name, which is
-// sig in this scope, stands for: nil if the call is an ordinary one.
-func (st *symTable) absBuiltin(name string, sig *FuncSig) *FuncSig {
-	if !absFuncs[name] || !plainBuiltin(name) {
-		return nil
-	}
-	builtin := st.funcs[builtinPrefix+name]
-	if sig.IsStatic || sig.typ != nil && !declaresBuiltin(sig.typ, builtin.typ) {
-		return nil
-	}
-	return builtin
-}
-
 // absTypes returns the types of the parameter and the result of the call n of
 // the builtin name, without its prefix: those of the declaration that the
-// call is checked against (see absBuiltin).
+// call is checked against (see inlineBuiltin).
 func absTypes(name string, n *Node) (param, result TypeKind) {
 	fn := n.Callee
 	if fn == nil || len(fn.Params) != 1 || fn.Ret == nil {

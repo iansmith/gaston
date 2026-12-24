@@ -33,6 +33,11 @@ const builtinPrefix = "__builtin_"
 // math declares the functions that are three functions each: "T f(T)" is
 // "double f(double)", "float ff(float)" and "long double fl(long double)".
 //
+// A parameter that has a name is a pointer to a type that gcc does not know
+// when it declares the function: FILE, struct tm, fenv_t and fexcept_t. It is
+// "void *" here as it is there, and a program's declaration of the function
+// may have a pointer to any object type in its place (declaresBuiltin).
+//
 // The list is gcc's, measured on this host: testdata/gcc13_library_builtins.txt
 // has it as gcc prints it and says how it was made, and TestLibraryBuiltinList
 // holds this table to it. The versions of the functions of <math.h> for the
@@ -51,19 +56,19 @@ double acos(double), asin(double), atan(double), atan2(double, double), ceil(dou
 double cosh(double), exp(double), fabs(double), floor(double), fmod(double, double), frexp(double, int *);
 double ldexp(double, int), log(double), log10(double), modf(double, double *), pow(double, double);
 double sin(double), sinh(double), sqrt(double), tan(double), tanh(double);
-int abs(int), fprintf(void *, const char *, ...), fputc(int, void *), fputs(const char *, void *);
-int fscanf(void *, const char *, ...), isalnum(int), isalpha(int), iscntrl(int), isdigit(int), isgraph(int);
+int abs(int), fprintf(void *file, const char *, ...), fputc(int, void *file), fputs(const char *, void *file);
+int fscanf(void *file, const char *, ...), isalnum(int), isalpha(int), iscntrl(int), isdigit(int), isgraph(int);
 int islower(int), isprint(int), ispunct(int), isspace(int), isupper(int), isxdigit(int);
-int memcmp(const void *, const void *, unsigned long), printf(const char *, ...), putc(int, void *);
+int memcmp(const void *, const void *, unsigned long), printf(const char *, ...), putc(int, void *file);
 int putchar(int), puts(const char *), scanf(const char *, ...), sprintf(char *, const char *, ...);
 int sscanf(const char *, const char *, ...), strcmp(const char *, const char *);
 int strncmp(const char *, const char *, unsigned long), tolower(int), toupper(int);
-int vfprintf(void *, const char *, __builtin_va_list), vprintf(const char *, __builtin_va_list);
+int vfprintf(void *file, const char *, __builtin_va_list), vprintf(const char *, __builtin_va_list);
 int vsprintf(char *, const char *, __builtin_va_list);
 long labs(long);
-unsigned long fwrite(const void *, unsigned long, unsigned long, void *);
+unsigned long fwrite(const void *, unsigned long, unsigned long, void *file);
 unsigned long strcspn(const char *, const char *);
-unsigned long strftime(char *, unsigned long, const char *, const void *), strlen(const char *);
+unsigned long strftime(char *, unsigned long, const char *, const void *tm), strlen(const char *);
 unsigned long strspn(const char *, const char *);
 `, `
 `},
@@ -81,11 +86,12 @@ float acosf(float), asinf(float), atan2f(float, float), atanf(float), ceilf(floa
 float coshf(float), expf(float), fabsf(float), floorf(float), fmodf(float, float), frexpf(float, int *);
 float ldexpf(float, int), log10f(float), logf(float), modff(float, float *), nexttowardf(float, long double);
 float powf(float, float), sinf(float), sinhf(float), sqrtf(float), tanf(float), tanhf(float);
-int feclearexcept(int), fegetenv(void *), fegetexceptflag(void *, int), fegetround(void);
-int feholdexcept(void *), feraiseexcept(int), fesetenv(const void *), fesetexceptflag(const void *, int);
-int fesetround(int), fetestexcept(int), feupdateenv(const void *), isblank(int), isinf(), isnan();
+int feclearexcept(int), fegetenv(void *fenv), fegetexceptflag(void *fexcept, int), fegetround(void);
+int feholdexcept(void *fenv), feraiseexcept(int), fesetenv(const void *fenv);
+int fesetexceptflag(const void *fexcept, int);
+int fesetround(int), fetestexcept(int), feupdateenv(const void *fenv), isblank(int), isinf(), isnan();
 int iswblank(unsigned), snprintf(char *, unsigned long, const char *, ...);
-int vfscanf(void *, const char *, __builtin_va_list), vscanf(const char *, __builtin_va_list);
+int vfscanf(void *file, const char *, __builtin_va_list), vscanf(const char *, __builtin_va_list);
 int vsnprintf(char *, unsigned long, const char *, __builtin_va_list);
 int vsscanf(const char *, const char *, __builtin_va_list);
 long imaxabs(long);
@@ -138,10 +144,10 @@ char *gettext(const char *), *index(const char *, int), *rindex(const char *, in
 char *stpcpy(char *, const char *), *stpncpy(char *, const char *, unsigned long);
 double gamma_r(double, int *), lgamma_r(double, int *);
 float gammaf_r(float, int *), lgammaf_r(float, int *);
-int __fprintf_chk(void *, int, const char *, ...), __printf_chk(int, const char *, ...);
+int __fprintf_chk(void *file, int, const char *, ...), __printf_chk(int, const char *, ...);
 int __snprintf_chk(char *, unsigned long, int, unsigned long, const char *, ...);
 int __sprintf_chk(char *, int, unsigned long, const char *, ...);
-int __vfprintf_chk(void *, int, const char *, __builtin_va_list);
+int __vfprintf_chk(void *file, int, const char *, __builtin_va_list);
 int __vprintf_chk(int, const char *, __builtin_va_list);
 int __vsnprintf_chk(char *, unsigned long, int, unsigned long, const char *, __builtin_va_list);
 int __vsprintf_chk(char *, int, unsigned long, const char *, __builtin_va_list);
@@ -149,16 +155,16 @@ int bcmp(const void *, const void *, unsigned long), execl(const char *, const c
 int execle(const char *, const char *, ...), execlp(const char *, const char *, ...);
 int execv(const char *, char *const *), execve(const char *, char *const *, char *const *);
 int execvp(const char *, char *const *), ffs(int), ffsimax(long), ffsl(long), ffsll(long long), fork(void);
-int fprintf_unlocked(void *, const char *, ...), fputc_unlocked(int, void *);
-int fputs_unlocked(const char *, void *), isascii(int), isinff(float), isinfl(long double), isnanf(float);
+int fprintf_unlocked(void *file, const char *, ...), fputc_unlocked(int, void *file);
+int fputs_unlocked(const char *, void *file), isascii(int), isinff(float), isinfl(long double), isnanf(float);
 int isnanl(long double), posix_memalign(void **, unsigned long, unsigned long);
-int printf_unlocked(const char *, ...), putc_unlocked(int, void *), putchar_unlocked(int);
+int printf_unlocked(const char *, ...), putc_unlocked(int, void *file), putchar_unlocked(int);
 int puts_unlocked(const char *), signbit(), signbitf(float), signbitl(long double);
 int strcasecmp(const char *, const char *), strncasecmp(const char *, const char *, unsigned long);
 int toascii(int);
 long strfmon(char *, unsigned long, const char *, ...);
 long double gammal_r(long double, int *), lgammal_r(long double, int *);
-unsigned long fwrite_unlocked(const void *, unsigned long, unsigned long, void *);
+unsigned long fwrite_unlocked(const void *, unsigned long, unsigned long, void *file);
 unsigned long strnlen(const char *, unsigned long);
 `, `
 void sincos(T, T *, T *);
@@ -294,8 +300,7 @@ func (st *symTable) functionNamed(n *Node, errs *[]string) *FuncType {
 // that function if it declares gcc's (declaresBuiltin).
 func (st *symTable) nameLibraryBuiltins(prog *Node) {
 	for name, symbol := range st.library {
-		builtin := libraryBuiltin(symbol).typ
-		if decl := st.funcs[symbol]; decl != nil && decl.typ != nil && declaresBuiltin(decl.typ, builtin) {
+		if decl := st.funcs[symbol]; decl != nil && decl.typ != nil && declaresBuiltin(symbol, decl.typ) {
 			if label := prog.AsmLabels[symbol]; label != "" {
 				symbol = label
 			}
@@ -308,16 +313,20 @@ func (st *symTable) nameLibraryBuiltins(prog *Node) {
 }
 
 // declaresBuiltin reports whether a declaration of the type decl, of the name
-// of a library function that gcc has built in with the type builtin, declares
-// that function to gcc, rather than another one in its place. The types are
-// compatible, or they differ as gcc's match_builtin_function_types lets them:
-// the result and each parameter have the representation of the built-in
-// function's ("long" for "unsigned long", a pointer for a pointer), and a
-// parameter that is a pointer points to the same type but for its qualifiers,
-// or to a structure where the built-in function has "void *". That last is
-// gcc's rule for the FILE * and struct tm * parameters, which it shows as
-// "void *"; here it holds for every "void *" parameter.
-func declaresBuiltin(decl, builtin *FuncType) bool {
+// of the library function name that gcc has built in, declares that function
+// to gcc, rather than another one in its place. The types are compatible, or
+// they differ as gcc's match_builtin_function_types lets them: the result and
+// each parameter have the representation of the built-in function's ("long"
+// for "unsigned long", a pointer for a pointer), and a parameter that is a
+// pointer points to the same type but for its qualifiers, or to any object
+// type where the built-in function has a FILE * or the like (the parameters
+// that libraryDecls names).
+func declaresBuiltin(name string, decl *FuncType) bool {
+	d := libraryBuiltins()[name]
+	if d == nil {
+		return false
+	}
+	builtin := d.Fn
 	if compatibleFuncs(decl, builtin) {
 		return true
 	}
@@ -325,18 +334,18 @@ func declaresBuiltin(decl, builtin *FuncType) bool {
 		!sameRepresentation(orVoid(decl.Ret), orVoid(builtin.Ret)) {
 		return false
 	}
-	for i, p := range builtin.Params {
-		d := decl.Params[i]
+	for i, want := range builtin.Params {
+		have := decl.Params[i]
 		switch {
-		case compatible(inFuncType(d), inFuncType(p)):
-		case !sameRepresentation(d, p):
+		case compatible(inFuncType(have), inFuncType(want)):
+		case !sameRepresentation(have, want):
 			return false
-		case isPtrType(p.Kind):
-			to, want := pointeeOf(d), pointeeOf(p)
-			if to == nil || want == nil {
+		case isPtrType(want.Kind):
+			to, wantTo := pointeeOf(have), pointeeOf(want)
+			if to == nil || wantTo == nil || have.Kind == TypeFuncPtr {
 				return false
 			}
-			if !compatible(unqualified(to), unqualified(want)) && !(want.Kind == TypeVoid && to.Kind == TypeStruct) {
+			if d.Children[i].Name == "" && !compatible(unqualified(to), unqualified(wantTo)) {
 				return false
 			}
 		}
@@ -386,7 +395,9 @@ func parseFuncDecls(src string) (map[string]*Node, error) {
 	cStd, pedanticErrors = gnu17, false
 	// Nothing is declared before them: what newSymTable declares has its
 	// types from these declarations (registerAbsBuiltins).
-	lex := newLexerWith(src, "<built-in>", emptySymTable())
+	sym := emptySymTable()
+	sym.isLibrary = true
+	lex := newLexerWith(src, "<built-in>", sym)
 	yyParse(lex)
 	if lex.errors > 0 || lex.result == nil {
 		return nil, fmt.Errorf("they do not parse: %s", lex.firstError)
