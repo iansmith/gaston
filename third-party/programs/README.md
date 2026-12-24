@@ -52,6 +52,7 @@ inputs are in `workloads/`. The sources are never edited.
 | miniz 3.0.2 | its six examples: zlib streams in memory and from files, the low-level API, a ZIP archive, a PNG |
 | Oniguruma 6.9.9 | the eight test programs of its `make check` (UTF-8, EUC-JP, UTF-16, syntaxes, options, the POSIX API, regex sets, backward search) and its 15 samples; `config.h` is ours |
 | sbase 0.1 | 96 Unix utilities, one binary each (all but `getconf`), in a session of 139 steps: text tools (`sed`, `grep`, `sort`, `join`, `ed`, `tr`, ...), sums, `od`, `uuencode`, `tar`, `find`, `xargs`, and work on a directory tree |
+| LibTomMath 1.3.0 | 39 of its 42 unit tests (the other three take 29 of its 30 seconds; `ltm-32bit-iec559` also runs one of them, `mp_montgomery_reduce`); `time()`, the seed, is ours |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:
@@ -63,6 +64,8 @@ construct, so that the rest of it is still checked:
 | `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
+| `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))` (reduction 13) |
+| `ltm-32bit-iec559` | `-DMP_32BIT -D__STDC_IEC_559__=1`: `ltm-32bit` runs one test fewer than under gcc, which predefines `__GCC_IEC_559` (reduction 14) |
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 
@@ -85,8 +88,9 @@ readelf (the tests of zstd), and does not need makeinfo.
 
 ## What the failures are (master after PR #107)
 
-Every entry that avoids a construct passes, as do zstd, libpng, expat, PCRE2,
-BearSSL, libyaml and QuickJS. No entry gives wrong output.
+Every entry that avoids a construct passes, except `ltm-32bit` (it stops on
+reduction 14, and `ltm-32bit-iec559` passes), as do zstd, libpng, expat, PCRE2,
+BearSSL, libyaml and QuickJS. One entry gives wrong output: `ltm-32bit`.
 
 Each failure is the first one the program meets, reduced to a file in
 `reductions/`; the file's first comment says what gcc prints and what gaston
@@ -107,6 +111,8 @@ ordinary C each one stops:
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 | 11 | `universal-character-name.c` | `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported" | onig |
 | 12 | `known-condition.c` | fixed on this branch (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
+| 13 | `mode-attribute.c` | `__attribute__((mode(TI)))` and the other integer modes: an error since batch 29 (before: ignored, and the 128-bit product silently had 64 bits) | ltm |
+| 14 | `iec-559-macros.c` | `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined, and `<stdc-predef.h>` is not included first | ltm-32bit: the program leaves a test out |
 
 `sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
 PR #92 (the `__sync_*` and `__atomic_*` builtins).
