@@ -35,9 +35,10 @@ const (
 	attrUsed
 	attrAlwaysInline
 	attrNoReturn
-	attrReturns // not one attribute but those that noreturn conflicts with: noreturn.go
-	attrMode    // mode: num is the index into machineModes plus one
-	attrThread  // not an attribute but a storage class: __thread, _Thread_local
+	attrReturns  // not one attribute but those that noreturn conflicts with: noreturn.go
+	attrMode     // mode: num is the index into machineModes plus one
+	attrStandard // an attribute of the standard that changes nothing: the name says which (stdattr.go)
+	attrThread   // not an attribute but a storage class: __thread, _Thread_local
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -354,6 +355,67 @@ func symbolOnly(k attrKind) bool {
 	return k == attrSection || k == attrWeak || k == attrAlias
 }
 
+// inapplicable returns gcc's warning for the attribute a on the declaration
+// n, if a says nothing about what n declares and is ignored: "" if it does.
+func (l *lexer) inapplicable(n *Node, a declAttr) string {
+	member := l.frame.structBody
+	local := len(l.frames) > 0 && !member
+	isFunc := n.Kind == KindFunDecl
+	ignored := "'" + a.name + "' attribute ignored"
+	switch a.kind {
+	case attrAlwaysInline:
+		if !isFunc {
+			return ignored
+		}
+	case attrUsed:
+		// For a function, and for an object that is defined and not automatic.
+		if !isFunc && (member || local && !n.IsStatic || n.IsExtern && len(n.Children) == 0) {
+			return ignored
+		}
+	case attrVisibility:
+		// For what other files can see.
+		if member || local && !n.IsExtern || n.IsStatic {
+			return ignored
+		}
+	case attrNoReturn:
+		if !isFunc && n.TypeofExpr == nil {
+			return l.returnsWarning(typeOf(n), a)
+		}
+	case attrStandard:
+		return standardWarning(a, isFunc, isFunc && n.Type == TypeVoid, n.Name)
+	}
+	return ""
+}
+
+// returnsWarning returns gcc's warning for noreturn on something of the
+// type ct that is no function: the attribute of the standard is for a
+// function only, gcc's also for a pointer to one.
+func (l *lexer) returnsWarning(ct *CType, a declAttr) string {
+	switch {
+	case a.num == standardSyntax:
+		return "standard '" + a.str + "' attribute can only be applied to functions"
+	case ct == nil || ct.Kind != TypeFuncPtr || ct.IsFuncType:
+		return "'" + a.name + "' attribute ignored"
+	}
+	return ""
+}
+
+// standardWarning returns gcc's warning for an attribute of the standard
+// that changes nothing (attrStandard) on a declaration of the name, a function
+// or not: fallthrough is for a statement, nodiscard for a function that
+// returns a value.
+func standardWarning(a declAttr, isFunc, voidFunc bool, name string) string {
+	switch {
+	case a.name == "fallthrough":
+		return "'fallthrough' attribute ignored"
+	case a.name == "nodiscard" && voidFunc:
+		return "'nodiscard' attribute applied to '" + name + "' with void return type"
+	case a.name == "nodiscard" && !isFunc:
+		return "'nodiscard' attribute can only be applied to functions or to structure, union or enumeration types"
+	}
+	return ""
+}
+
 // ignored reports the attribute a of a function on a variable, a member, a
 // parameter or a typedef name, which is declared as if a were not there.
 func (l *lexer) ignored(a declAttr) {
@@ -367,13 +429,12 @@ func (l *lexer) notOnType(a declAttr) {
 }
 
 // unplaced reports an attribute of a declaration that declares nothing. In
-// brackets it is "[[a]] struct s { ... };", which gcc ignores.
+// brackets it is "[[a]] struct s { ... };", of which gcc says that it is an
+// empty declaration.
 func (l *lexer) unplaced(a declAttr) {
-	if a.std {
-		l.ignored(a)
-		return
+	if !a.std { // else the declaration is empty, which is all that gcc says: emptyDecl
+		l.misplaced(a)
 	}
-	l.misplaced(a)
 }
 
 // misplaced reports an attribute that applies to nothing.
@@ -491,7 +552,7 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 		l.warn(cleanupIgnored) // a parameter
 	case (functionOnly(a.kind) || a.kind == attrNoInstrument) && (at.onType || at.onEnum):
 		l.notOnType(a)
-	case symbolOnly(a.kind) && at.forType:
+	case (symbolOnly(a.kind) || a.kind == attrAlwaysInline || a.kind == attrUsed || a.kind == attrNoReturn) && at.forType:
 		l.notOnType(a)
 	case a.kind == attrVisibility && at.forType:
 		// The visibility of a type, which says nothing in C.
@@ -755,6 +816,7 @@ func (l *lexer) arraySection(base, text string, arg lexPos, hasArg bool) (string
 
 // applyAttrs puts the attributes of the declaration just reduced on its nodes.
 func (l *lexer) applyAttrs(nodes []*Node) []*Node {
+	defer l.checkAlwaysInline(nodes)
 	attrs, typedefs := l.frame.attrs, l.frame.typedefs
 	l.frame.attrs, l.frame.typedefs = nil, nil
 	l.frame.commas = 0
@@ -789,13 +851,41 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 	return nodes
 }
 
+// checkAlwaysInline gives gcc's warning for the functions that nodes define
+// and a declaration says always_inline of, if none of them says inline.
+func (l *lexer) checkAlwaysInline(nodes []*Node) {
+	for _, n := range nodes {
+		if n.Kind != KindFunDecl || n.IsExtern || len(l.frames) > 0 {
+			continue
+		}
+		if s, k := l.symAttrs[n.Name], l.linkage[n.Name]; s != nil && s.AlwaysInline && (k == nil || !k.inline) {
+			l.warn("'always_inline' function might not be inlinable")
+		}
+	}
+}
+
 // alignTypedefs applies the attributes of a typedef declaration that defines
 // names. Only "aligned" says something about a type.
 func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 	aligns := make([]int, len(names))
 	for _, a := range attrs {
-		if functionOnly(a.kind) {
+		if functionOnly(a.kind) || a.kind == attrAlwaysInline || a.kind == attrVisibility {
 			l.ignored(a)
+			continue
+		}
+		if a.kind == attrNoReturn || a.kind == attrStandard {
+			for i, name := range names {
+				if a.decl != allDeclarators && a.decl != i {
+					continue
+				}
+				msg := standardWarning(a, false, false, name)
+				if a.kind == attrNoReturn {
+					msg = l.returnsWarning(l.typedefs[name], a)
+				}
+				if msg != "" {
+					l.warn(msg)
+				}
+			}
 			continue
 		}
 		if a.kind != attrAligned {
@@ -822,7 +912,13 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 }
 
 func (l *lexer) applyAttr(n *Node, a declAttr) {
+	if msg := l.inapplicable(n, a); msg != "" {
+		l.warn(msg)
+		return
+	}
 	switch a.kind {
+	case attrStandard:
+		return
 	case attrAligned:
 		n.Align = max(n.Align, a.num)
 		if n.Kind == KindFunDecl {
@@ -902,6 +998,11 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 			s.FiniArray = a.str
 		}
 	case attrGNUInline:
+		if !n.IsInline {
+			// gcc's warning. The attribute is kept all the same, for a later
+			// declaration of the function that says inline: TestAttrSpellings.
+			l.ignored(a)
+		}
 		s.GNUInline = true
 	case attrReturnsTwice:
 		s.ReturnsTwice = true

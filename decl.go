@@ -31,6 +31,7 @@ type DeclSpec struct {
 	isTagged  bool    // named is a struct, union or enum specifier
 	isAnon    bool    // named is a struct or union defined here without a tag
 	tagDef    bool    // named is a struct, union or enum defined here
+	stdPrefix bool    // "[[a]]" stands in front of the specifiers (stdDecl)
 	isAuto    bool    // __auto_type: the type is that of the initializer
 }
 
@@ -46,8 +47,10 @@ type declAttrs struct {
 	alignas int
 	mode    int // index into machineModes plus one, 0 without the attribute
 
-	ofEnum       bool // packed stands behind enum or behind the body of one: the type's, not what is declared with it
-	afterKeyword bool // from "struct [[a]]": see stdTagOnly
+	ofEnum       bool       // packed stands behind enum or behind the body of one: the type's, not what is declared with it
+	afterKeyword bool       // from "struct [[a]]": see stdTagOnly
+	late         []declAttr // in brackets, of a parameter: see stdParam
+	tagVis       bool       // "[[gnu::visibility(v)]]" behind struct, union or enum: see tagVisibility
 }
 
 func (a *declAttrs) add(b declAttrs) {
@@ -56,6 +59,7 @@ func (a *declAttrs) add(b declAttrs) {
 	}
 	a.packed = a.packed || b.packed
 	a.ofEnum = a.ofEnum || b.ofEnum
+	a.late = append(a.late, b.late...)
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
 }
@@ -346,6 +350,9 @@ func pointerTo(ct *CType) *CType {
 func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CType, sizes []*Node) {
 	attrs := ds.attrs
 	attrs.add(d.attrs)
+	if attrs.packed && !attrs.ofEnum && (ctx == inVariable || ctx == inParam || ctx == inTypedef) {
+		l.warn("'packed' attribute ignored") // gcc: it is for a member and for a type
+	}
 	name := "type name"
 	if d.Name != "" {
 		name = "'" + d.Name + "'"
@@ -884,6 +891,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	}
 	l.inlineParam(ds, d)
 	ct, sizes := l.declared(ds, d, inParam)
+	l.stdParam(ct, d.Name, append(ds.attrs.late, d.attrs.late...))
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
 	n.Children = sizes // for beginFunction; unused in a prototype
@@ -899,6 +907,9 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 // emptyDecl handles a declaration without declarators, which only declares
 // what its specifiers define.
 func (l *lexer) emptyDecl(ds *DeclSpec) {
+	if ds.stdPrefix {
+		l.warn("empty declaration") // gcc, of "[[a]] struct s { ... };"
+	}
 	l.noAutoType(ds)
 	l.emptyDeclaration(ds)
 }
