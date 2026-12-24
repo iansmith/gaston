@@ -351,6 +351,13 @@ func TestFunctionAttrIgnored(t *testing.T) {
 		{"struct s { int a; } __attribute__((constructor)) v;", []string{"warning: 'constructor' attribute does not apply to types"}},
 		{"struct s { int a; } __attribute__((no_instrument_function));", []string{"warning: 'no_instrument_function' attribute does not apply to types"}},
 		{"enum e { A } __attribute__((no_instrument_function));", []string{"warning: 'no_instrument_function' attribute does not apply to types"}},
+		// with an argument that is no priority: gcc looks at it on a function only
+		{"int v __attribute__((constructor(\"x\")));", ignored("constructor")},
+		{"int v __attribute__((destructor(\"x\"))), w __attribute__((constructor(70000)));", ignored("destructor", "constructor")},
+		{"struct s { int a __attribute__((constructor(\"x\"))); };", ignored("constructor")},
+		{"void f(void) { int v __attribute__((destructor(-1))); v = 1; }", ignored("destructor")},
+		{"void f(void) { static void (*p)(void) __attribute__((constructor(\"x\"))); (void)p; }", ignored("constructor")},
+		{"struct __attribute__((constructor(\"x\"))) s { int a; };", []string{"warning: 'constructor' attribute does not apply to types"}},
 		// on a function it is not ignored, in a block either
 		{"void f(void) __attribute__((constructor)), g(void) __attribute__((destructor)); int v;", nil},
 		{"void f(void) { void g(void) __attribute__((constructor)); g(); }", nil},
@@ -386,11 +393,17 @@ func TestFunctionAttrIgnored(t *testing.T) {
 
 	// What is still an error: gcc accepts the first ("x19" is a register, and
 	// the variable is that register: known difference, gaston has no register
-	// variables) and rejects the other ("constructor priorities must be
+	// variables) and rejects the others ("constructor priorities must be
 	// integers from 0 to 65535 inclusive").
 	for _, tt := range []struct{ src, want string }{
 		{"int f(void) { register int x __asm__(\"x19\") = 1; return x; }", "register variable bound with __asm__ is not supported"},
 		{"void f(void) __attribute__((constructor(65536)));", "bad argument of attribute 'constructor'"},
+		{"void f(void) __attribute__((constructor(\"x\")));", "bad argument of attribute 'constructor'"},
+		{"void f(void) __attribute__((destructor(-1)));", "bad argument of attribute 'destructor'"},
+		{"int a __attribute__((constructor(\"x\"))), g(void) __attribute__((constructor(\"x\")));", "bad argument of attribute 'constructor'"},
+		{"__attribute__((constructor(\"x\"))) int a, g(void);", "bad argument of attribute 'constructor'"},
+		{"void f(void) __attribute__((constructor(101))) __attribute__((destructor(\"y\")));", "bad argument of attribute 'destructor'"},
+		{"__attribute__((constructor(\"x\"))) void f(void) { }", "bad argument of attribute 'constructor'"},
 	} {
 		if err, _ := compileWarnings(t, tt.src+"\n"); !strings.Contains(err, tt.want) {
 			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
