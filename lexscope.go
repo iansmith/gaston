@@ -11,12 +11,14 @@ type lexScope struct {
 	aggregate bool              // braces of a struct, union or enum: members, not a scope
 	stmt      int               // IF, SWITCH, WHILE or FOR: that statement; DO: a substatement. See endStmt
 	header    bool              // of that statement, still between its parentheses
+	clause    int               // of the header of a for statement: semicolons read
 	hasElse   bool              // of an if statement: its else has been read
 	inDecl    bool              // the current statement is a declaration
 	parens    int               // open parentheses
 	depth     int               // of a parameter list: the scopes around it. See prototype.go
 	tags      map[string]string // struct and union tags declared here -> unique tag
 	tagKinds  map[string]*tag   // all tags declared here: see tagkind.go
+	names     map[string]named  // ordinary identifiers declared here: see names.go
 	undo      []func()          // restores what declarations in this scope replaced
 }
 
@@ -31,6 +33,7 @@ type scopeTracker struct {
 	declarator bool        // inside the parentheses of "T (*name)"
 	protos     []*lexScope // open parameter lists, which are not in scopes
 	fnProto    *lexScope   // the parameter list of the function being declared, once read
+	attrAfter  bool        // an attribute follows a closing parenthesis: see beginBody
 	used       map[string]*CType
 	alignas    []openAlignas
 	endedStmts int // statement scopes that ended before the parser reduced the statement
@@ -170,6 +173,8 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 	atStart := prev == 0 || prev == ';' || prev == '{' || prev == '}' || prev == ':' ||
 		prev == '(' && top.header && top.stmt == FOR && top.parens == 0
 	afterType, tagKeyword, membersMay := t.afterType, t.tagKeyword, t.membersMay
+	attrAfter := t.attrAfter
+	t.attrAfter = attrAfter && (tok == ATTR_PACKED || tok == ATTR_ALIGNED)
 	declarator := t.declarator
 	t.afterType, t.tagKeyword, t.membersMay, t.declarator = false, 0, false, false
 
@@ -187,6 +192,8 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		t.afterType = true
 	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF, REGISTER, AUTO:
 		t.afterType = afterType
+	case TYPEOF:
+		// Its operand follows; with it, it is a type specifier.
 	case '*':
 		t.afterType, t.declarator = afterType, declarator
 		return tok
@@ -246,6 +253,9 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		return tok
 	case ';':
 		top.inDecl = false
+		if top.header && top.parens == 0 {
+			top.clause++
+		}
 		if len(t.scopes) == 1 {
 			t.params, t.fnProto = nil, nil
 		}
@@ -260,7 +270,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		s := &lexScope{aggregate: membersMay, tags: make(map[string]string)}
 		t.scopes = append(t.scopes, s)
 		if !s.aggregate && len(t.scopes) == 2 {
-			l.beginBody(s)
+			l.beginBody(s, attrAfter)
 			for _, name := range t.params {
 				l.shadowTypedef(name)
 			}

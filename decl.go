@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Declarations: what the specifiers and declarators of grammar.y mean. Every
@@ -360,7 +361,20 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			if dv.bound != nil {
 				n, isConst = l.tryConstInt(dv.bound)
 			}
+			if ctx == inParam && !isConst {
+				l.checkBound(dv.bound, name)
+				if decays {
+					// The parameter is a pointer, and its bound is evaluated
+					// on entry to the function all the same.
+					_, size := l.variableArray(ct, dv.bound)
+					size.Name = boundVarPrefix + strings.TrimPrefix(size.Name, sizeVarPrefix)
+					sizes = append(sizes, size)
+				}
+			}
 			switch {
+			case dv.bound != nil && isConst && n < 0:
+				l.Error(fmt.Sprintf("size of array %s is negative", name))
+				ct = arrayCType(ct, 1)
 			case decays && dv.quals != 0:
 				ct = qualified(ptrCType(ct), dv.quals)
 			case decays:
@@ -369,9 +383,6 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			case dv.star:
 				// Only in a prototype, where nothing asks for the size.
 				ct = &CType{Kind: TypeIntArray, Pointee: ct, Len: -1, SizeVar: "*"}
-			case dv.bound != nil && isConst && n < 0:
-				l.Error(fmt.Sprintf("size of array %s is negative", name))
-				ct = arrayCType(ct, 1)
 			case dv.bound == nil && ct.SizeVar != "":
 				l.Error(fmt.Sprintf("size of array %s is missing", name))
 			case isConst && ct.SizeVar == "":
@@ -395,8 +406,23 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 	return ct, sizes
 }
 
+// checkBound reports the bound of an array parameter that is seen here not to
+// be an integer. Unless the declaration is a function definition, nothing
+// evaluates the bound, and so nothing else checks it.
+func (l *lexer) checkBound(bound *Node, name string) {
+	c := bound.clone() // checking rewrites the tree
+	var errs []string
+	if checkExpr(c, l.sym, &errs); len(errs) == 0 && !isIntegerType(decay(typeOf(c)).Kind) {
+		l.Error(fmt.Sprintf("size of array %s has non-integer type", name))
+	}
+}
+
 // sizeVarPrefix begins the names of the variables that hold array sizes.
 const sizeVarPrefix = "#size."
+
+// boundVarPrefix begins the names of those that only stand for the evaluation
+// of the bound of an array parameter, which is a pointer.
+const boundVarPrefix = sizeVarPrefix + "bound."
 
 // variableArray returns the type "array of bound elem", whose size is known at
 // run time, and the declaration of the variable that holds it.
@@ -453,6 +479,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 
 	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil)
 	if ds.IsTypedef {
+		l.declareName(d.Name, nameTypedef, false)
 		if d.label != nil {
 			l.Error(fmt.Sprintf("asm label on typedef '%s'", d.Name))
 		}
@@ -481,6 +508,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		delete(l.typedefs, d.Name) // a name the lexer predefines
 	}
 
+	l.declareName(d.Name, nameOther, ct.IsFuncType || ds.IsExtern)
 	var n *Node
 	if ct.IsFuncType {
 		if d.Init != nil {
@@ -597,12 +625,23 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		}
 	}
 	l.noteLinkage(ds, d.Name)
+	l.declareIn(l.scope.scopes[0], d.Name, nameOther, true) // the body may have begun
 	n.InlineOnly = ds.IsExtern && ds.IsInline // in GNU C90, see funcLinkage
 	h := &funcHead{node: n}
+	// As in gcc, the sizes of the parameters' types come first, then the
+	// bounds of the parameters that are arrays.
+	var bounds []*Node
 	for _, p := range n.Children {
-		h.sizes = append(h.sizes, l.noteDecls(p.Children)...)
+		for _, size := range l.noteDecls(p.Children) {
+			if strings.HasPrefix(size.Name, boundVarPrefix) {
+				bounds = append(bounds, size)
+			} else {
+				h.sizes = append(h.sizes, size)
+			}
+		}
 		p.Children = nil
 	}
+	h.sizes = append(h.sizes, bounds...)
 	proto := *n
 	proto.IsExtern = true
 	l.noteFunc(&proto)
@@ -653,6 +692,12 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
 	n.Children = sizes // for beginFunction; unused in a prototype
+	if d.Name != "" {
+		// In scope in the rest of the parameter list (see prototype.go).
+		var ignored []string
+		l.noteVar(n, &ignored)
+		l.declareName(d.Name, nameParam, false)
+	}
 	return n
 }
 
@@ -787,6 +832,10 @@ func (l *lexer) fieldNames(tag string, f func(string)) {
 // replaced by its value as they are read (see nameNode), so that the
 // declaration, whose scope may be a statement, is not passed on.
 func (l *lexer) enumerator(name string, val int) *Node {
+	if l.inForInit() {
+		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
+	}
+	l.declareName(name, nameEnumConst, false)
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1
 	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}

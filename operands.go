@@ -155,6 +155,65 @@ func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
 	}
 }
 
+// stride checks the pointer operand p of pointer arithmetic (what) and
+// returns the type it points to, which has a size (C11 6.5.6p2). GNU C counts
+// in bytes for void and for functions, which gcc reports with -Wpointer-arith.
+func (st *symTable) stride(p *Node, what string, errs *[]string) *CType {
+	pointee := st.pointee(p, errs) // reports an incomplete type
+	switch ct := decay(typeOf(p)); {
+	case ct.Kind == TypeFuncPtr || pointee.IsFuncType:
+		st.report(errs, ifPedantic, "pointer to a function used in %s", what)
+	case ct.Pointee != nil && pointee.Kind == TypeVoid && pointee.Enum == "":
+		st.report(errs, ifPedantic, "pointer of type 'void *' used in %s", what)
+	}
+	return pointee
+}
+
+// funcAlign is the alignment that GNU C gives a function: an instruction's.
+const funcAlign = 4
+
+// designatesFunction reports whether the checked expression n is a function
+// designator. Its type is a function type, which a Node shows as a pointer.
+func (st *symTable) designatesFunction(n *Node) bool {
+	if n.Kind != KindDeref {
+		return isFuncName(n, st)
+	}
+	p := n.Children[0]
+	return p.Type == TypeFuncPtr || p.Type == TypePtr && p.Pointee != nil && p.Pointee.IsFuncType
+}
+
+// unsizedOperand reports whether the operand n of sizeof or _Alignof (op) is a
+// function. ISO C gives no size to a function or to void (C11 6.5.3.4p1); GNU
+// C gives both the size 1.
+func (st *symTable) unsizedOperand(op string, n *Node, errs *[]string) bool {
+	switch ct := typeOf(n); {
+	case st.designatesFunction(n):
+		if op == "sizeof" || !isFuncName(n, st) { // gcc: __alignof__ of a declared function is its alignment
+			st.report(errs, ifPedantic, "invalid application of '%s' to a function type", op)
+		}
+		return true
+	case ct.Kind == TypeVoid && ct.Enum == "":
+		st.report(errs, ifPedantic, "invalid application of '%s' to a void type", op)
+	}
+	return false
+}
+
+// sizeNode is sizeof or _Alignof (kind) of the type tn.
+func (l *lexer) sizeNode(tn *TypeName, kind NodeKind) *Node {
+	op, size := "sizeof", 1
+	if kind == KindAlignof {
+		op, size = "_Alignof", funcAlign
+	}
+	switch {
+	case tn.CT.IsFuncType:
+		l.pedantic(fmt.Sprintf("invalid application of '%s' to a function type", op))
+		return &Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong}
+	case tn.CT.Kind == TypeVoid && tn.CT.Enum == "":
+		l.pedantic(fmt.Sprintf("invalid application of '%s' to a void type", op))
+	}
+	return l.sizedType(tn, op).node(kind)
+}
+
 // castType checks the type name of a cast, which names a scalar type or void
 // (C11 6.5.4p2). checkCast sees a function type as a pointer to it.
 func (l *lexer) castType(tn *TypeName) *TypeName {

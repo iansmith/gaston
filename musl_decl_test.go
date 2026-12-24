@@ -32,6 +32,8 @@ var muslDeclRunTests = []string{
 	"generic_select",
 	"longlong_type",
 	"proto_scope",
+	"cond_one_void",
+	"param_bounds",
 	"decl_bound",
 	"decl_inline",
 	"enum_type",

@@ -39,6 +39,10 @@ var warningClasses = []struct{ text, class string }{
 	{"qualifier from pointer target type", "discarded-qualifiers"},
 	{"function pointer and 'void *'", "pedantic"},
 	{"are 'void *' and a pointer to another type", "pedantic"},
+	{"conditional expr with only one void side", "pedantic"},
+	{"invalid application of", "pointer-arith"},
+	{"used in arithmetic", "pointer-arith"},
+	{"used in subtraction", "pointer-arith"},
 }
 
 func warningClass(msg string) string {
@@ -110,6 +114,8 @@ func (w *warningOptions) decide(class string) (show, isError bool) {
 		return true, w.all && (w.on[class] || w.on["all"] || w.on["pedantic"])
 	case "pedantic":
 		return true, w.all && (w.on[class] || pedanticErrors)
+	case "pointer-arith":
+		return true, w.all && (w.on[class] || w.on["pedantic"] || pedanticErrors)
 	}
 	return true, w.all
 }

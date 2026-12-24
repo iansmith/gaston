@@ -27,6 +27,9 @@ func (l *lexer) noteTag(name string, keyword int) {
 	}
 	switch {
 	case info == nil:
+		if l.inForInit() {
+			l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
+		}
 		if block.tagKinds == nil {
 			block.tagKinds = make(map[string]*tag)
 		}

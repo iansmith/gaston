@@ -182,6 +182,218 @@ func TestPrototypeScope(t *testing.T) {
 	})
 }
 
+// TestUnevaluatedOperands: the operand of sizeof, _Alignof and typeof, the
+// controlling expression of _Generic and the associations it does not select
+// are not evaluated, but they are expressions with all their constraints.
+func TestUnevaluatedOperands(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "i = sizeof(*sp) + sizeof sp->a + sizeof(i + 1) + sizeof(*sp = *sp) + _Alignof(struct s) + __alignof__(*sp);", false},
+		{ok, "i = _Generic(*sp, struct s: 1, default: 2) + _Generic(i, int: *sp, default: *sp).a + _Generic(ip, int *: *ip, default: i);", false},
+		{ok, "__typeof__(*sp) x = *sp; __typeof__(i ? *sp : *sp) y = x; __typeof__(sp->a + 1) z = y.a; i = z;", false},
+		{always, "i = sizeof(*sp + 1);", false},
+		{always, "i = sizeof(-*sp);", false},
+		{always, "i = sizeof(!*sp);", false},
+		{always, "i = sizeof((int)*sp);", false},
+		{always, "i = sizeof(*sp ? 1 : 2);", false},
+		{always, "i = sizeof(*sp && 1);", false},
+		{always, "i = sizeof(i = *sp);", false},
+		{always, "i = sizeof(f1(*sp));", false},
+		{always, "i = sizeof(ip[*sp]);", false},
+		{always, "i = sizeof(f0() + (void)0);", false},
+		{always, "i = sizeof(sizeof(*sp + 1));", false},
+		{always, "i = sizeof(struct s){ *sp + 1 };", false},
+		{always, "i = sizeof(({ if (*sp) i++; i; }));", false},
+		{always, "int n = 2; int v[n]; i = sizeof(v[*sp]);", false},
+		{always, "int x[sizeof(*sp + 1)];", true},
+		{always, "i = _Alignof(*sp + 1);", false},
+		{always, "i = __alignof__(*sp + 1);", false},
+		{always, "__typeof__(*sp + 1) x;", false},
+		{always, "__typeof__(*sp + 1) x;", true},
+		{always, "__typeof__((int)*sp) x;", true},
+		{always, "i = _Generic(*sp + 1, int: 1, default: 2);", false},
+		{always, "i = _Generic(i, int: 1, default: *sp + 1);", false},
+		{always, "i = _Generic(i, long: *sp + 1, default: 2);", false},
+		{always, "i = _Generic(i, long: ip + d, default: 2);", false},
+		{always, "i = _Generic(i, long: undeclared, default: 2);", false},
+		{always, "i = _Generic(i, long: f1(1, 2), default: 2);", false},
+		{always, "i = _Generic(i, long: ip - lp, default: 2);", false},
+		{always, "i = _Generic(i, int *: *i, default: i);", false},
+		{always, "i = __builtin_constant_p(*sp + 1);", false},
+		{always, "i = __builtin_classify_type(*sp + 1);", false},
+	})
+}
+
+// TestSizeofFunction: sizeof and _Alignof do not take a function or void
+// (C11 6.5.3.4p1). GNU C does: the size is 1 and a function is aligned as
+// code is. A function designator is not the pointer it converts to elsewhere.
+func TestSizeofFunction(t *testing.T) {
+	sa := func(cond string) string { return "_Static_assert(" + cond + ", \"\");" }
+	checkSeverities(t, []sevTest{
+		{ok, sa("sizeof(&f1) == 8 && sizeof(fp) == 8 && sizeof(0, f1) == 8 && sizeof(1 ? f1 : f1) == 8 && sizeof(int (*)(int)) == 8"), false},
+		{ok, sa("__alignof__(f1) == 4 && __alignof__(&f1) == 8 && __alignof__(fp) == 8"), false},
+		{ok, "F *g = f1; __typeof__(f1) h1; __typeof__(*f1) h2; __typeof__(*fp) h3; __typeof__(&f1) h4 = f1; i = h1(1) + h2(2) + h3(3) + h4(4) + g(5);", false},
+		{ok, "__typeof__(*fp) h; int h(int n) { return n; }", true},
+		{ifPedantic, sa("sizeof(f1) == 1"), false},
+		{ifPedantic, sa("sizeof f1 == 1"), false},
+		{ifPedantic, sa("sizeof(*f1) == 1"), false},
+		{ifPedantic, sa("sizeof(**f1) == 1"), false},
+		{ifPedantic, sa("sizeof(*fp) == 1"), false},
+		{ifPedantic, sa("sizeof(**fp) == 1"), false},
+		{ifPedantic, "F *g = f1; " + sa("sizeof(*g) == 1"), false},
+		{ifPedantic, "struct { int (*m)(int); } v; " + sa("sizeof(*v.m) == 1 && sizeof(v.m) == 8"), false},
+		{ifPedantic, "int (*a[3])(int); " + sa("sizeof(*a[0]) == 1 && sizeof(a[0]) == 8 && sizeof(*a) == 8"), false},
+		{ifPedantic, sa("sizeof(F) == 1"), false},
+		{ifPedantic, sa("sizeof(int (int)) == 1"), true},
+		{ifPedantic, sa("__alignof__(*fp) == 4"), false},
+		{ifPedantic, sa("__alignof__(F) == 4"), false},
+		{ifPedantic, sa("sizeof(void) == 1"), true},
+		{ifPedantic, sa("__alignof__(void) == 1"), false},
+		{ifPedantic, sa("sizeof(*vp) == 1"), false},
+		{ifPedantic, sa("sizeof(f0(), (void)0) == 1"), false},
+		{always, sa("sizeof(f1) == 8"), false},
+		{always, sa("sizeof(*fp) == 8"), false},
+		{always, sa("sizeof(F) == 8"), false},
+		{always, sa("__alignof__(f1) == 8"), false},
+	})
+}
+
+// TestForDeclarations: the first clause of a for statement declares objects
+// and nothing else (C11 6.8.5p3): no tag and no enumeration constant.
+func TestForDeclarations(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "for (struct s v = { 0 }, *p = &v; p->a < 1; v.a++) ;", false},
+		{ok, "for (struct { int a; } v = { 0 }; v.a < 1; v.a++) ;", false},
+		{ok, "for (enum e v = E0; v < E1; v++) ;", false},
+		{ok, "for (int k = 0; k < sizeof(enum { K, L }) + sizeof(struct r { int a; }); k += L + sizeof(union w { int a; })) ;", false},
+		{ok, "for (int k = 0, (*g)(struct r *) = 0; k < 1 && !g; k++) ;", false},
+		{ok, "for (int k = __extension__({ struct r { int a; } v = { 1 }; enum { K = 1 }; v.a + K; }); k < 1; k++) ;", false},
+		{ok, "for (;;) { struct r { int a; } v; enum { K }; v.a = K; break; }", false},
+		{ok, "for (i = sizeof(enum { K, L }) + sizeof(struct r { int a; }); i < L; i += sizeof(struct r)) ;", false},
+		{ok, "for (sizeof(enum { K = 1 }); ; ) { i = K; break; }", false},
+		{always, "for (struct r { int a; } v = { 0 }; v.a < 1; v.a++) ;", false},
+		{always, "for (struct r *p = 0; p; ) ;", false},
+		{always, "for (struct r; ; ) ;", false},
+		{always, "for (union w { int a; } v = { 0 }; v.a < 1; v.a++) ;", false},
+		{always, "for (enum k { K, L } v = K; v < L; v++) ;", false},
+		{always, "for (enum { K, L } v = K; v < L; v++) ;", false},
+		{always, "for (int k = sizeof(struct r { int a; }); k < 1; k++) ;", false},
+		{always, "for (int k = sizeof(enum { K, L }); k < 1; k++) ;", false},
+		{always, "for (int k = 0, a[sizeof(struct r { int a; })]; k < 1; k++) ;", false},
+		{always, "for (__typeof__(struct r { int a; } *) p = 0; p; ) ;", false},
+		{always, "if (i) for (struct r *p = 0; p; ) ;", false},
+	})
+}
+
+// TestParameterBounds: the bound of an array parameter is an integer
+// expression (C11 6.7.6.2p1), though the parameter is a pointer.
+func TestParameterBounds(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void g(int n, int a[n], int b[n][n + 1], int c[static 3], int d[const 2 * n], char e[sizeof(a)]);", true},
+		{ok, "void g(int n, int a[n], int b[n][n]) { a[0] = b[0][0]; } void h(int a[E1 + 2], int b[sizeof(int)]) { a[0] = b[0]; }", true},
+		{ok, "void g(int k, int a[k = 4], int (*b)[k += 1]); int n = 2; int v[n = 3], w[n *= 2][i = n]; v[0] = w[0][0];", false},
+		{always, "void g(int a[E1 = 4]) { }", true},
+		{always, "int v[3, 4];", false},
+		{always, "void g(int a[-1]);", true},
+		{always, "void g(int a[-1]) { }", true},
+		{always, "void g(int a[E0 - 1][2]);", true},
+		{always, "void g(int a[1.5]);", true},
+		{always, "void g(int a[1.5]) { }", true},
+		{always, "void g(int a[d]);", true},
+		{always, "void g(int a[ip]) { }", true},
+		{always, "void g(int a[\"x\"]);", true},
+		{always, "void g(struct s v, int a[v]);", true},
+		{always, "void g(int a[3][1.5]);", true},
+		{always, "void g(int n, int a[n][sp]);", true},
+		{always, "void g(int a[undeclared]) { }", true},
+		{always, "void g(int n, int a[n + undeclared]) { }", true},
+		{always, "i = sizeof(int (*)(int a[1.5]));", false},
+	})
+}
+
+// TestRedeclarations: an identifier is declared once in a scope and name
+// space, unless its declarations name one object, function or type
+// (C11 6.7p3). The block of a function body is the scope of its parameters.
+func TestRedeclarations(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int k; int k; extern int k; int k = 1; void g(void); void g(void) {} typedef int T; typedef int T;", true},
+		{ok, "struct r { int k; }; enum { k }; struct k { int k; }; void g(int k) { k = 1; } void h(void) { enum { k = 2 }; int a[k]; }", true},
+		{ok, "void g(int k) { { enum { k }; } int h(int k); void (*p)(int k, int j); typedef int k2; extern int j; }", true},
+		{ok, "int g(int g); int g(int g) { return g; } int h(int a, int a2), h2(int a); typedef void cb(int x, int x2); void q(struct { enum { K } m; } *p, int j) { j = K; }", true},
+		{ok, "if (i) { enum { k }; } else { enum { k }; } for (int k = 0; k < 1; k++) { enum { k = 3 }; }", false},
+		{ok, "enum { k }; struct r { int k; } v = { .k = k }; int g(int k); goto k; k: ;", false},
+		{ok, "int g(void); int g(void); extern int k; extern int k; typedef int T; typedef int T;", false},
+		{always, "int k; enum { k };", false},
+		{always, "enum { k }; int k;", false},
+		{always, "enum { k }; enum { k };", false},
+		{always, "enum { k, k };", false},
+		{always, "enum { k }; typedef int k;", false},
+		{always, "enum { k }; void k(void);", false},
+		{always, "enum { k }; extern int k;", false},
+		{always, "enum { k }; enum { k };", true},
+		{always, "enum { k }; int k;", true},
+		{always, "int k; enum { k };", true},
+		{always, "void k(void); enum { k };", true},
+		{always, "enum { k }; void k(void) { }", true},
+		{always, "void g(int k) { enum { k = 50 }; }", true},
+		{always, "void g(int k) { typedef int k; }", true},
+		{always, "void g(int k) { extern int k; }", true},
+		{always, "void g(int k) { int k(void); }", true},
+		{always, "void g(int k) { int k; }", true},
+		{always, "void g(int k, int k);", true},
+		{always, "void g(int k, int k) { }", true},
+		{always, "void g(int k, int (*h)(int j, int j));", true},
+		{always, "void g(enum { K } a) { int K; }", true},
+		{always, "void g(int a[(int)sizeof(enum { K })], int K);", true},
+	})
+}
+
+// TestDefinitionAttributes: in a function definition GNU C takes attributes
+// before the declarator, not between it and the body.
+func TestDefinitionAttributes(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "__attribute__((unused)) int g(int a) { return a; } int __attribute__((unused)) h(int a) { return a; }", true},
+		{ok, "int g(int a) __attribute__((unused)); int g(int a) { return a; } int h(__attribute__((unused)) int a, int b __attribute__((unused))) { return a; }", true},
+		{ok, "int g(int a) __attribute__((unused)), h(int b) __attribute__((unused)); int (*gp)(void) __attribute__((unused)) = 0; int v[2] __attribute__((unused)) = { 1, 2 };", true},
+		{ok, "struct r { int a; } __attribute__((packed)) v = { 1 }; int g(int a) { struct { int a; } __attribute__((packed)) w = { 1 }; return w.a + a; }", true},
+		{always, "int g(int a) __attribute__((unused)) { return a; }", true},
+		{always, "int g(int a) __attribute__((aligned(16))) { return a; }", true},
+		{always, "int g(int a) __attribute__((noinline)) __attribute__((unused)) { return a; }", true},
+		{always, "int g(int a) __attribute__((aligned(16), unused)) { return a; }", true},
+		{always, "int g(int a) __attribute__(()) { return a; }", true},
+		{always, "int g(int a) __attribute__((weak)) { return a; }", true},
+		{always, "int (*g(int a))(int) __attribute__((unused)) { return 0; }", true},
+	})
+}
+
+// TestPointerArithmetic: arithmetic needs a pointer to a complete object type
+// (C11 6.5.6p2). GNU C counts in bytes for void and for functions; gcc reports
+// it with -Wpointer-arith, which -pedantic turns on.
+func TestPointerArithmetic(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "ip = ip + 1; ip++; --ip; ip -= 2; l = ip - ip; vpp++; vpp = vpp + 1; l = vpp - vpp; i = ip[1] + 1[ip]; cp = (char *)vp + 1;", false},
+		{ok, "int (**gpp)(int) = &fp; gpp++; gpp += 1; l = gpp - gpp; fp = gpp[0];", false},
+		{ifPedantic, "vp = vp + 1;", false},
+		{ifPedantic, "vp = 1 + vp;", false},
+		{ifPedantic, "vp = vp - 1;", false},
+		{ifPedantic, "vp += 1;", false},
+		{ifPedantic, "vp -= 1;", false},
+		{ifPedantic, "vp++;", false},
+		{ifPedantic, "--vp;", false},
+		{ifPedantic, "l = vp - vp;", false},
+		{ifPedantic, "l = (cvp + 2) - cvp;", false},
+		{ifPedantic, "i = &vp[1] == vp;", false},
+		{ifPedantic, "fp = fp + 1;", false},
+		{ifPedantic, "fp += 1;", false},
+		{ifPedantic, "fp++;", false},
+		{ifPedantic, "l = fp - fp;", false},
+		{ifPedantic, "l = (f1 + 1) - f1;", false},
+		{always, "undef++;", false},
+		{always, "undef = undef + 1;", false},
+		{always, "l = undef - undef;", false},
+		{always, "i = fp[1] == fp;", false},
+	})
+}
+
 // TestGenericAssociations: the types of a generic selection are complete
 // object types, no two of them compatible, and one of them or "default"
 // matches (C11 6.5.1.1p2).

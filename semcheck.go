@@ -842,7 +842,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeInt
 		}
 		checkInteger(n.Children[1], "array subscript", errs)
-		return setType(n, st.pointee(n.Children[0], errs))
+		return setType(n, st.stride(n.Children[0], "arithmetic", errs))
 
 	case KindAssign:
 		rhs := n.Children[1]
@@ -869,14 +869,14 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			st.complexBinOp(n, errs)
 		}
 		if isPtrType(lt) {
-			st.pointee(n.Children[0], errs) // the stride must be known
+			st.stride(n.Children[0], "arithmetic", errs)
 		}
 		n.sameBits(n.Children[0])
 		return setType(n, typeOf(n.Children[0])) // result type matches lhs
 
 	case KindPostInc, KindPostDec, KindPreInc, KindPreDec:
 		if isPtrType(checkExpr(n.Children[0], st, errs)) {
-			st.pointee(n.Children[0], errs) // the stride must be known
+			st.stride(n.Children[0], "arithmetic", errs)
 		}
 		n.sameBits(n.Children[0])
 		what := "increment"
@@ -916,6 +916,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return setType(n, ct)
 		}
 		switch {
+		case thenType == TypeVoid || elseType == TypeVoid:
+			if thenType != elseType {
+				st.report(errs, ifPedantic, "ISO C forbids conditional expr with only one void side")
+			}
+			n.Type = TypeVoid
 		case isPtrType(thenCT.Kind) || isPtrType(elseCT.Kind):
 			st.checkPointerOperands("?:", then, els, errs)
 			// C11 §6.5.15p6: a null pointer constant takes the type of the
@@ -936,8 +941,6 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				*errs = append(*errs, "operands of ?: are different struct types")
 			}
 			return setType(n, thenCT)
-		case thenType == TypeVoid || elseType == TypeVoid:
-			n.Type = TypeVoid
 		default:
 			n.setArithType(commonType(promoted(then), promoted(els)))
 		}
@@ -963,13 +966,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		default:
 			// Pointer arithmetic: pointer ± integer → same pointer type (preserve Pointee).
 			if isPtrType(lt) && !isPtrType(rt) && (n.Op == "+" || n.Op == "-") {
-				st.pointee(n.Children[0], errs) // the stride must be known
+				st.stride(n.Children[0], "arithmetic", errs)
 				return setType(n, lCT)
 			} else if isPtrType(rt) && !isPtrType(lt) && n.Op == "+" {
-				st.pointee(n.Children[1], errs)
+				st.stride(n.Children[1], "arithmetic", errs)
 				return setType(n, rCT)
 			} else if isPtrType(lt) && isPtrType(rt) && n.Op == "-" {
-				st.pointee(n.Children[0], errs)
+				st.stride(n.Children[0], "subtraction", errs)
 				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 				n.Type = TypeLong // ptrdiff_t
 			} else {
@@ -1033,8 +1036,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child))
 			} else {
 				checkExpr(child, st, errs)
+				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
 				ct = typeOf(child)
+				if st.unsizedOperand("sizeof", child, errs) {
+					*n = Node{Kind: KindNum, Val: 1, Type: TypeUnsignedLong, Pos: n.Pos}
+					return n.Type
+				}
 			}
 		} else {
 			ct = typeOf(n)
@@ -1056,8 +1064,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		var ct *CType
 		if len(n.Children) > 0 {
 			checkExpr(n.Children[0], st, errs)
+			st.checkUnevaluated(n.Children[0], errs)
 			checkNotBitField(n.Children[0], "_Alignof", errs)
 			ct = typeOf(n.Children[0])
+			if st.unsizedOperand("_Alignof", n.Children[0], errs) {
+				*n = Node{Kind: KindNum, Val: funcAlign, Type: TypeUnsignedLong, Pos: n.Pos}
+				return n.Type
+			}
 		} else {
 			ct = typeOf(n)
 		}
@@ -1076,7 +1089,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeInt
 		}
 		checkExpr(n.Children[0], st, errs)
+		st.checkUnevaluated(n.Children[0], errs)
 		matched := st.selectGeneric(n, errs)
+		// The associations that are not selected are expressions all the same.
+		for _, assoc := range n.Children[1:] {
+			if other := assoc.Children[0]; other != matched {
+				checkExpr(other, st, errs)
+				st.checkUnevaluated(other, errs)
+			}
+		}
 		if matched == nil {
 			return TypeInt
 		}
@@ -1214,7 +1235,9 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		setDeclType(n, qualified(t, typeOf(n).quals()))
 		return
 	}
-	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFuncName(expr, st) {
+	st.checkUnevaluated(expr, errs)
+	isFunc := st.designatesFunction(expr) && expr.Pointee != nil && expr.Pointee.Fn != nil
+	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFunc {
 		fn := expr.Pointee.Fn
 		n.Kind, n.IsExtern = KindFunDecl, true
 		n.Type, n.StructTag, n.Pointee, n.Fn = fn.Ret.Kind, fn.Ret.Tag, fn.Ret.Pointee, fn
@@ -1222,7 +1245,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		return
 	}
 	t := typeOf(expr)
-	if n.Type != TypeTypeof && n.Type != TypeIntArray && isFuncName(expr, st) {
+	if n.Type != TypeTypeof && n.Type != TypeIntArray && isFunc {
 		t = expr.Pointee // "typeof(f) *p" points to the function type itself
 	}
 	setDeclType(n, substTypeof(typeOf(n), t))

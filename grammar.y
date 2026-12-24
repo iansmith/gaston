@@ -359,8 +359,8 @@ array_suffix
 	: '[' ']'                                { $$ = derivation{kind: TypeIntArray} }
 	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, star: true} }
 	| '[' array_qualifiers ']'               { $$ = derivation{kind: TypeIntArray, inside: true, quals: qualifiers($2)} }
-	| '[' ternary_expression ']'             { $$ = derivation{kind: TypeIntArray, bound: $2} }
-	| '[' array_qualifiers ternary_expression ']'
+	| '[' expression ']'                     { $$ = derivation{kind: TypeIntArray, bound: $2} }
+	| '[' array_qualifiers expression ']'
 		{ $$ = derivation{kind: TypeIntArray, bound: $3, inside: true, quals: qualifiers($2)} }
 	;
 
@@ -711,10 +711,10 @@ unary_expr
 	| ANDAND ID           { $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
 	| SIZEOF unary_expr   { $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
-		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizedType($3, "sizeof").node(KindSizeof)); $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizeNode($3, KindSizeof)); $$.Pos = $<pos>1 }
 	| ALIGNOF unary_expr  { $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
 	| ALIGNOF '(' type_name ')'
-		{ $$ = yylex.(*lexer).sizedType($3, "_Alignof").node(KindAlignof); $$.Pos = $<pos>1 }
+		{ $$ = yylex.(*lexer).sizeNode($3, KindAlignof); $$.Pos = $<pos>1 }
 	;
 
 cast_expr

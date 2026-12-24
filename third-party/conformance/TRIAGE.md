@@ -9,22 +9,22 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 217 | 1573 | 102 | 1892 | 779 |
+| PASS | 217 | 1575 | 102 | 1894 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 65 | 0 | 65 | 91 |
 | COMPILE-FAIL | 3 | 41 | 21 | 65 | 444 |
 | LINK-FAIL | 0 | 3 | 1 | 4 | 381 |
-| CRASH | 0 | 5 | 0 | 5 | 331 |
+| CRASH | 0 | 4 | 0 | 4 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
 | WRONG-OUTPUT | 0 | 1 | 2 | 3 | 9 |
-| WRONG-EXIT | 0 | 1 | 1 | 2 | 1 |
+| WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
 
 K&R definitions and implicit `int` compile since PR #100, and a call of an
 undeclared function is accepted with a warning under the harness's
 `-fpermissive`: 371 tests went from COMPILE-FAIL to PASS (373 against musl). The
 sections below that rank implicit `int` and K&R parameter lists describe the
-state before that. Newly visible: `gcc-torture/970217-1` exits 1 (the bound
-`i++` of an array parameter is not evaluated), `loop-2f` and `loop-2g` need
+state before that. `gcc-torture/970217-1` (the bound `i++` of an array parameter was not
+evaluated) passes since PR #101. Newly visible: `loop-2f` and `loop-2g` need
 `mmap`, which the default runtime lacks (they pass against musl).
 
 `_Complex` is implemented (PR #97) and its 24 tests left the skip list: 11 pass;
