@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -112,6 +113,13 @@ func (l *lexer) stdAttrs(lval *yySymType) int {
 		if !more {
 			l.goTo(from)
 		}
+	}
+	if l.prevTok == ENUM {
+		// Here and not in stdEnum, which the parser calls when the attributes
+		// behind these, whose order with them counts, have been read.
+		spec.attrs = slices.DeleteFunc(spec.attrs, func(a stdAttr) bool {
+			return (a.kind == attrPacked || a.kind == attrAligned) && l.enumConflict(a.kind)
+		})
 	}
 	l.std = append(l.std, spec)
 	lval.ival = len(l.std) - 1
@@ -495,16 +503,13 @@ func (l *lexer) tagVisibility(attrs declAttrs) {
 // stdEnum is called for "enum [[a]]", which defines the type or not.
 func (l *lexer) stdEnum(h int, defines bool) declAttrs {
 	out := declAttrs{afterKeyword: true}
-	var first attrKind
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0, attrCopy:
+		case 0, attrCopy, attrAligned: // gcc does nothing with an alignment here
 		case attrVisibility, attrStandard:
 			l.stdOnTag(a, &out)
-		case attrPacked, attrAligned: // gcc does nothing with an alignment here
-			if !l.enumConflict(a.kind, &first) && a.kind == attrPacked {
-				out.packed, out.ofEnum = true, true
-			}
+		case attrPacked:
+			out.packed, out.ofEnum = true, true
 		case attrMode:
 			if defines {
 				out.add(modeAttr(a.num | enumMode))
