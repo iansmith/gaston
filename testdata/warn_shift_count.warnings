@@ -1,0 +1,110 @@
+7: left shift count >= width of type
+8: left shift count >= width of type
+10: left shift count >= width of type
+10: left shift count >= width of type
+13: right shift count >= width of type
+13: left shift count >= width of type
+23: left shift count >= width of type
+24: right shift count >= width of type
+26: left shift count >= width of type
+27: left shift count is negative
+28: right shift count is negative
+29: left shift count >= width of type
+31: left shift count >= width of type
+32: right shift count >= width of type
+33: left shift count >= width of type
+34: right shift count >= width of type
+35: left shift count >= width of type
+38: left shift count >= width of type
+39: right shift count >= width of type
+41: left shift count >= width of type
+43: left shift count >= width of type
+45: right shift count >= width of type
+46: left shift count >= width of type
+47: right shift count >= width of type
+48: right shift count >= width of type
+49: left shift count >= width of type
+50: left shift count >= width of type
+51: left shift count >= width of type
+52: left shift count is negative
+54: left shift count >= width of type
+55: left shift count >= width of type
+57: left shift count >= width of type
+59: left shift count >= width of type
+60: left shift count >= width of type
+61: left shift count >= width of type
+62: right shift count >= width of type
+63: left shift count >= width of type
+64: left shift count >= width of type
+65: left shift count >= width of type
+66: left shift count >= width of type
+68: left shift count >= width of type
+69: right shift count >= width of type
+70: left shift count is negative
+72: left shift count >= width of type
+74: right shift count >= width of type
+75: left shift count >= width of type
+76: left shift count >= width of type
+77: left shift count >= width of type
+78: left shift count >= width of type
+79: right shift count >= width of type
+80: left shift count is negative
+81: right shift count is negative
+83: left shift count >= width of type
+85: right shift count >= width of type
+87: left shift count >= width of type
+88: left shift count >= width of type
+92: left shift count >= width of type
+93: left shift count >= width of type
+94: left shift count >= width of type
+96: left shift count >= width of type
+97: left shift count >= width of type
+103: left shift count >= width of type
+104: left shift count >= width of type
+107: left shift count >= width of type
+108: left shift count is negative
+109: left shift count >= width of type
+110: left shift count >= width of type
+111: left shift count is negative
+112: left shift count >= width of type
+113: left shift count >= width of type
+114: left shift count is negative
+115: left shift count >= width of type
+116: left shift count >= width of type
+117: left shift count >= width of type
+118: left shift count >= width of type
+118: left shift count >= width of type
+119: left shift count >= width of type
+119: right shift count >= width of type
+122: left shift count >= width of type
+124: left shift count >= width of type
+125: left shift count >= width of type
+127: left shift count >= width of type
+128: left shift count >= width of type
+129: left shift count >= width of type
+130: left shift count >= width of type
+131: left shift count >= width of type
+132: left shift count >= width of type
+133: left shift count >= width of type
+134: left shift count >= width of type
+137: left shift count >= width of type
+138: left shift count >= width of type
+139: left shift count >= width of type
+140: left shift count >= width of type
+141: left shift count >= width of type
+147: left shift count >= width of type
+148: left shift count >= width of type
+163: left shift count >= width of type
+164: right shift count >= width of type
+165: left shift count is negative
+166: left shift count >= width of type
+167: left shift count is negative
+171: right shift count >= width of type
+172: right shift count >= width of type
+173: right shift count >= width of type
+174: right shift count >= width of type
+175: left shift count >= width of type
+176: right shift count >= width of type
+177: right shift count >= width of type
+178: right shift count >= width of type
+180: left shift count >= width of type

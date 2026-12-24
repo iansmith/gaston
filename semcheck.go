@@ -1052,6 +1052,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if !st.nullptrOperands(n.Op, n.Children[0], n.Children[1], errs) {
 				checkOperands(n.Op, n.Children[0], n.Children[1], errs)
 				st.warnDivision(n.Op, n.Children[1])
+				st.warnShift(n.Op, n.Children[0], n.Children[1])
 				st.complexBinOp(n, errs)
 			}
 		}
@@ -1156,6 +1157,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		checkOperands(n.Op, n.Children[0], n.Children[1], errs)
 		st.warnDivision(n.Op, n.Children[1])
+		st.warnShift(n.Op, n.Children[0], n.Children[1])
 		if ct := st.complexBinOp(n, errs); ct != nil {
 			return setType(n, ct)
 		}
