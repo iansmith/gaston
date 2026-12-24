@@ -626,6 +626,9 @@ func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
 		}
 	}
 	if !p.repeat {
+		if f != nil && f.IsBitField {
+			p.st.intoBits = f.BitWidth
+		}
 		p.st.checkConversion(t.ct, v, "initialization", p.errs)
 	}
 	l := initLeaf{Off: off, Type: t.kind, Tag: t.tag, Expr: v}

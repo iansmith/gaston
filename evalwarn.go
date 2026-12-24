@@ -7,6 +7,14 @@ package main
 // arm of ?: or the right operand of && or ||. Elsewhere an expression counts
 // as evaluated, also in a statement that cannot be reached: "if (0) x / 0;".
 
+import (
+	"fmt"
+	"math"
+	"math/big"
+	"strconv"
+	"strings"
+)
+
 // unevaluatedExpr checks an operand that is not evaluated.
 func (st *symTable) unevaluatedExpr(n *Node, errs *[]string) TypeKind {
 	st.unevaluated++
@@ -81,23 +89,30 @@ func (st *symTable) zeroConstant(n *Node) bool {
 // foldedInteger returns the value of n, an operand that has been checked, if
 // it is an integer constant as GCC's warnings see one.
 func (st *symTable) foldedInteger(n *Node) (constVal, bool) {
-	if !isIntegerType(decay(typeOf(n)).Kind) || isComplex(n) || !foldsInGCC(n) {
+	if !isIntegerType(decay(typeOf(n)).Kind) || isComplex(n) || !foldsInGCC(n, false) {
 		return constVal{}, false
 	}
 	v, ok := st.evalConst(n)
 	return v, ok && !v.isAddr() && !v.isFP && !v.cplx
 }
 
-func foldsInGCC(n *Node) bool {
+// foldsInGCC reports whether n has only operators that GCC folds where it
+// builds an operation; with comma, where it converts a value, which is
+// later and takes "(0, 300)" for 300.
+func foldsInGCC(n *Node, comma bool) bool {
 	if n == nil {
 		return true
 	}
 	switch n.Kind {
-	case KindCommaExpr, KindCompoundLit, KindStmtExpr, KindAssign, KindCompoundAssign, KindCall, KindIndirectCall:
+	case KindCommaExpr:
+		if !comma {
+			return false
+		}
+	case KindCompoundLit, KindStmtExpr, KindAssign, KindCompoundAssign, KindCall, KindIndirectCall:
 		return false
 	}
 	for _, c := range n.Children {
-		if !foldsInGCC(c) {
+		if !foldsInGCC(c, comma) {
 			return false
 		}
 	}
@@ -138,4 +153,151 @@ func (st *symTable) warnShift(op string, left, count *Node) {
 	case wide && v.hi != 0 || uint64(v.ival) >= uint64(width):
 		st.warn(which + " shift count >= width of type")
 	}
+}
+
+// warnConversion gives GCC's -Woverflow warning for a constant that is
+// converted as if by assignment to the integer type to, or to a bit-field of
+// that type and of bits bits, and does not arrive as it was. GCC takes some
+// changes for meant: -1 for an unsigned type (a value of the signed type of
+// that width), 0xff for a signed char (one of the unsigned type), any value
+// for _Bool. A floating constant is cut off towards zero and must fit then.
+func (st *symTable) warnConversion(to *CType, bits int, from *Node) {
+	to = unqualified(to)
+	fromCT := unqualified(decay(typeOf(from)))
+	if st.unevaluated != 0 || !isIntegerType(to.Kind) || to.Kind == TypeBool || isComplexCT(to) || isComplex(from) || !foldsInGCC(from, true) {
+		return
+	}
+	width, unsigned := intBits(to.Kind), isUnsignedType(to.Kind)
+	if bits > 0 {
+		width = bits
+	}
+	one := big.NewInt(1)
+	lo, hi := new(big.Int), new(big.Int).Lsh(one, uint(width)) // the range [lo, hi) of to
+	if !unsigned {
+		hi.Rsh(hi, 1)
+		lo.Neg(hi)
+	}
+	within := func(x, lo, hi *big.Int) bool { return x.Cmp(lo) >= 0 && x.Cmp(hi) < 0 }
+	switch {
+	case isIntegerType(fromCT.Kind):
+		v, ok := st.evalConst(from)
+		if !ok || v.isAddr() || v.isFP || v.cplx {
+			return
+		}
+		x := intValue(v, fromCT.Kind)
+		if within(x, lo, hi) {
+			return
+		}
+		full, half := new(big.Int).Lsh(one, uint(width)), new(big.Int).Lsh(one, uint(width-1))
+		what := "overflow in conversion"
+		switch {
+		case unsigned && isUnsignedType(fromCT.Kind):
+			what = "conversion"
+		case unsigned && within(x, new(big.Int).Neg(half), half):
+			return // a value of the signed type
+		case unsigned:
+			what = "unsigned conversion"
+		case within(x, new(big.Int), full):
+			return // a value of the unsigned type
+		}
+		r := new(big.Int).Mod(x, full) // not negative
+		if !unsigned && r.Cmp(half) >= 0 {
+			r.Sub(r, full)
+		}
+		st.warnValue(from, fmt.Sprintf("%s from '%s' to '%s' changes value from '%s' to '%s'", what, gccArithName(fromCT, 0), gccArithName(to, bits), gccInteger(x), gccInteger(r)))
+	case fromCT.Kind == TypeDouble && !fromCT.Alt || fromCT.Kind == TypeFloat:
+		v, ok := st.evalConst(from)
+		if !ok || !v.isFP || v.cplx || math.IsNaN(v.fval) || math.IsInf(v.fval, 0) || bits > 0 {
+			return
+		}
+		x, _ := big.NewFloat(math.Trunc(v.fval)).Int(nil)
+		if within(x, lo, hi) {
+			return
+		}
+		r := new(big.Int).Sub(hi, one)
+		if x.Sign() < 0 {
+			r = lo
+		}
+		st.warnValue(from, fmt.Sprintf("overflow in conversion from '%s' to '%s' changes value from '%s' to '%s'", gccArithName(fromCT, 0), gccArithName(to, 0), gccReal(v.fval, fromCT.Kind), r))
+	}
+}
+
+// gccArithName spells an arithmetic type as GCC's diagnostics do; a bit-field
+// of bits bits has the narrowest type that holds it there, and its width.
+func gccArithName(ct *CType, bits int) string {
+	if bits > 0 {
+		name := "long int"
+		switch {
+		case bits <= 8:
+			name = "signed char"
+		case bits <= 16:
+			name = "short int"
+		case bits <= 32:
+			name = "int"
+		}
+		if isUnsignedType(ct.Kind) {
+			name = map[string]string{"signed char": "unsigned char", "short int": "short unsigned int", "int": "unsigned int", "long int": "long unsigned int"}[name]
+		}
+		return name + ":" + strconv.Itoa(bits)
+	}
+	switch {
+	case ct.Enum != "":
+		return "enum " + writtenTag(ct.Enum)
+	case ct.Alt && ct.Kind == TypeLong:
+		return "long long int"
+	case ct.Alt && ct.Kind == TypeUnsignedLong:
+		return "long long unsigned int"
+	case ct.Alt && ct.Kind == TypeDouble:
+		return "long double"
+	}
+	return map[TypeKind]string{
+		TypeBool: "_Bool", TypeChar: "char", TypeSignedChar: "signed char", TypeUnsignedChar: "unsigned char",
+		TypeShort: "short int", TypeUnsignedShort: "short unsigned int", TypeInt: "int", TypeUnsignedInt: "unsigned int",
+		TypeLong: "long int", TypeUnsignedLong: "long unsigned int", TypeInt128: "__int128", TypeUint128: "__int128 unsigned",
+		TypeFloat: "float", TypeDouble: "double", TypeLongDouble: "long double",
+	}[ct.Kind]
+}
+
+// gccReal prints a floating constant of type t as GCC's diagnostics do: all
+// the digits that tell its value from the next, without the zeros at the
+// end, and the suffix of a float.
+func gccReal(f float64, t TypeKind) string {
+	digits, suffix := 16, ""
+	if t == TypeFloat {
+		digits, suffix = 8, "f"
+	}
+	mant, exp, _ := strings.Cut(strconv.FormatFloat(f, 'e', digits, 64), "e")
+	mant = strings.TrimRight(mant, "0")
+	if strings.HasSuffix(mant, ".") {
+		mant += "0"
+	}
+	n, _ := strconv.Atoi(exp[1:])
+	return mant + "e" + exp[:1] + strconv.Itoa(n) + suffix
+}
+
+// gccInteger prints an integer constant as GCC's diagnostics do: one of more
+// than 64 bits in hexadecimal.
+func gccInteger(x *big.Int) string {
+	if x.IsInt64() || x.IsUint64() {
+		return x.String()
+	}
+	if x.Sign() < 0 {
+		return "-0x" + new(big.Int).Neg(x).Text(16)
+	}
+	return "0x" + x.Text(16)
+}
+
+// warnValue gives a warning about the value n where GCC gives those of a
+// conversion: at the value, and for a macro of a system header where the
+// program uses the macro, so that only a use in a system header is silent.
+func (st *symTable) warnValue(n *Node, msg string) {
+	outer := st.pos
+	if n.Pos.line > 0 {
+		st.pos = n.Pos
+	}
+	if systemHeaders[st.pos.file] && st.pos.call != nil {
+		st.pos = st.pos.call.pos
+	}
+	st.warn(msg)
+	st.pos = outer
 }
