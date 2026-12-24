@@ -441,3 +441,62 @@ func TestIncludeForms(t *testing.T) {
 		}
 	}
 }
+
+// TestAssertOption: -A asserts from the command line, "-A machine=vax" as
+// "#assert machine(vax)", and "-A -machine=vax" or "-A -machine" take
+// assertions back. gcc 13 says nothing of the option itself; gaston did not
+// know it.
+func TestAssertOption(t *testing.T) {
+	dir := tree(t, map[string]string{"t.c": "#if #machine(vax)\nis_vax\n#endif\n#if #system(linux)\nis_linux\n#endif\n" +
+		"#if #cpu\nhas_cpu\n#endif\n#if #machine\nhas_machine\n#endif\n#if #cpu(X)\ncpu_x\n#endif\n"})
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, tt := range []struct {
+		opts []string
+		want string // the output, or what the error says
+		said string // a warning of the command line
+	}{
+		{nil, "is_linux", ""},
+		{[]string{"-A", "machine=vax"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-Amachine=vax"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine(vax)"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine = vax"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine=(vax)"}, "is_linux has_machine", "extra tokens at end of #assert directive"}, // the answer ends at the first ")"
+		{[]string{"-A", "machine=pdp"}, "is_linux has_machine", ""},
+		{[]string{"-A", "-machine=vax", "-A", "machine=vax"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine=vax", "-A", "-machine=vax"}, "is_linux", ""},
+		{[]string{"-A", "machine=vax", "-A", "-machine=pdp"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine=vax", "-A", "machine=pdp", "-A", "-machine"}, "is_linux", ""},
+		{[]string{"-A", "cpu=arm", "-A", "-system"}, "has_cpu", ""},
+		{[]string{"-A", "-system=linux"}, "", ""},
+		{[]string{"-D", "X=1", "-A", "cpu=X"}, "is_linux has_cpu cpu_x", ""}, // the answer is not expanded
+		{[]string{"-Asystem=linux"}, "is_linux", `"system" re-asserted`},
+		{[]string{"-A", "machine=vax", "-A", "machine=vax"}, "is_vax is_linux has_machine", `"machine" re-asserted`},
+		{[]string{"-A", "machine"}, "error", "missing '(' after predicate"},
+		{[]string{"-A", "-"}, "error", "assertion without predicate"},
+		{[]string{"-A", "machine="}, "error", "predicate's answer is empty"},
+		{[]string{"-A", "=vax"}, "error", "predicate must be an identifier"},
+	} {
+		for _, cc := range compilers {
+			for _, mode := range []string{"", "-pedantic", "-w"} {
+				r := runIn(t, dir, cc, append(append(strings.Fields(mode), tt.opts...), "-E", "-P", "t.c")...)
+				said := saidOf(strings.NewReplacer("<command-line>:", "cmd:0:", "<cmdline>:1:", "cmd:0:").Replace(r.stderr))
+				said = slices.DeleteFunc(said, func(line string) bool { return !strings.HasPrefix(line, "cmd:0:") })
+				wantSaid := []string(nil)
+				if tt.said != "" && (mode != "-w" || tt.want == "error") {
+					wantSaid = []string{"cmd:0: " + tt.said}
+				}
+				ok := r.status == 0 && ppTokens(r.stdout) == ppTokens(tt.want)
+				if tt.want == "error" {
+					ok = r.status != 0
+				}
+				if !ok || !slices.Equal(said, wantSaid) {
+					t.Errorf("%s %s %q: status %d, output %q, want %q; said %q, want %q", filepath.Base(cc), mode, tt.opts,
+						r.status, strings.Join(strings.Fields(r.stdout), " "), tt.want, said, wantSaid)
+				}
+			}
+		}
+	}
+}

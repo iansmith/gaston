@@ -227,6 +227,35 @@ func (p *preprocessor) ident(dir string, toks []ppTok, line int) {
 // they have a name space of their own, and neither they nor the answers are
 // macro-expanded.
 
+// assertFlags is the flag.Value of -A, which asserts from the command line:
+// "-A machine=vax" is "#assert machine(vax)", "-A -machine=vax" the #unassert
+// of it and "-A -machine" that of every answer. Like a -U it is kept in the
+// list of the -D options, marked, and takes effect in its place among them.
+type assertFlags struct{ defines *defineFlags }
+
+const assertMark = "\x01"
+
+func (a assertFlags) String() string { return "" }
+
+func (a assertFlags) Set(assertion string) error {
+	*a.defines = append(*a.defines, assertMark+assertion)
+	return nil
+}
+
+// assertionDirective returns the directive that the operand of -A stands for.
+// As in gcc the first "=" is the parenthesis before the answer; without one
+// the operand is the directive's as it is, "-A 'machine(vax)'".
+func assertionDirective(assertion string) string {
+	dir := "#assert "
+	if rest, ok := strings.CutPrefix(assertion, "-"); ok {
+		dir, assertion = "#unassert ", rest
+	}
+	if pred, answer, ok := strings.Cut(assertion, "="); ok {
+		assertion = pred + "(" + answer + ")"
+	}
+	return dir + assertion + "\n"
+}
+
 // systemAnswers are the assertions gcc 13 starts with on Linux, all of the
 // predicate "system". On AArch64 it has none for "cpu" and "machine".
 var systemAnswers = []string{"linux", "unix", "posix"}
@@ -304,7 +333,9 @@ func sameAnswer(a, b []ppTok) bool {
 // assertion executes #assert and #unassert. An #unassert without an answer
 // takes all the answers of the predicate away.
 func (p *preprocessor) assertion(dir string, toks []ppTok, line int) {
-	p.deprecated(line, "#"+dir+" is a GCC extension", "#"+dir+" is a deprecated GCC extension")
+	if p.files[len(p.files)-1].name != "<cmdline>" { // gcc says nothing of -A
+		p.deprecated(line, "#"+dir+" is a GCC extension", "#"+dir+" is a deprecated GCC extension")
+	}
 	i := 0
 	next := func() ppTok {
 		if i == len(toks) {
