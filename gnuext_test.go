@@ -877,3 +877,41 @@ func TestObjectSizeNull(t *testing.T) {
 		{"struct S { int a; } s; long f(void) { return __builtin_object_size(s, 0); }", "'__builtin_object_size': the first argument is not a pointer", "incompatible type for argument 1"},
 	})
 }
+
+// TestStackBuiltins: __builtin_stack_save and __builtin_stack_restore, and
+// __builtin_extract_return_addr and __builtin_frob_return_addr, which are
+// functions of the types that gcc gives them.
+func TestStackBuiltins(t *testing.T) {
+	checkBuiltinRows(t, []builtinRow{
+		{"void *f(void *c) { return __builtin_extract_return_addr(c); }", "", ""},
+		{"void *f(void *c) { return __builtin_frob_return_addr(c); }", "", ""},
+		{"void *f(void) { return __builtin_extract_return_addr(__builtin_return_address(0)); }", "", ""},
+		{"void f(void) { int *p = __builtin_stack_save(); __builtin_stack_restore(p); }", "", ""},
+		{"void g(void *, int); int f(int i) { char *p = __builtin_stack_save(); void *q = __builtin_alloca(i); g(q, i); __builtin_stack_restore(p); return 6; }", "", ""},
+		{"void *f(int c) { return __builtin_extract_return_addr(c); }", "arg 1: passing of non-pointer to pointer type", "-Wint-conversion"},
+		{"void *f(void) { return __builtin_extract_return_addr(); }", "expects 1 args, got 0", "too few arguments to function"},
+		{"void *f(char *c) { return __builtin_frob_return_addr(c, 1); }", "expects 1 args, got 2", "too many arguments to function"},
+		{"void f(void) { __builtin_stack_save(1); }", "expects 0 args, got 1", "too many arguments to function"},
+		{"void f(void) { __builtin_stack_restore(); }", "expects 1 args, got 0", "too few arguments to function"},
+		{"void f(void) { __builtin_stack_restore(5); }", "arg 1: passing of non-pointer to pointer type", "-Wint-conversion"},
+		{"void f(void) { long x = __builtin_stack_save(); }", "initialization of pointer to non-pointer type", "-Wint-conversion"},
+	})
+}
+
+// TestArgumentBuiltinsRefused: the built-in functions that pass on the
+// arguments of the function a call is in, which gcc has, are refused by name,
+// and __has_builtin says so.
+func TestArgumentBuiltinsRefused(t *testing.T) {
+	checkBuiltinRows(t, []builtinRow{
+		{"void *f(int a, double b) { return __builtin_apply_args(); }", "unsupported builtin '__builtin_apply_args'", ""},
+		{"void g(int, ...); void f(void *x) { __builtin_apply((void (*)())g, x, 64); }", "unsupported builtin '__builtin_apply'", ""},
+		{"void f(void *r) { __builtin_return(r); }", "unsupported builtin '__builtin_return'", ""},
+		{"int g(int, ...); extern inline __attribute__((always_inline, gnu_inline)) int f(int a, ...) { return g(a, __builtin_va_arg_pack()); }", "unsupported builtin '__builtin_va_arg_pack'", ""},
+		{"extern inline __attribute__((always_inline, gnu_inline)) int f(int a, ...) { return __builtin_va_arg_pack_len(); }", "unsupported builtin '__builtin_va_arg_pack_len'", ""},
+	})
+	for _, name := range []string{"apply", "apply_args", "return", "va_arg_pack", "va_arg_pack_len"} {
+		if hasBuiltin(builtinPrefix + name) {
+			t.Errorf("__has_builtin(__builtin_%s) is 1", name)
+		}
+	}
+}
