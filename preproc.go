@@ -2968,8 +2968,8 @@ func (p *preprocessor) pragmaOperator(op ppTok) {
 // those which change what a correct program does are errors or, as tokens that
 // pragma returns, go on to the compiler.
 func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
-	if len(toks) == 0 {
-		return
+	if p.unknownPragma(toks, line) {
+		return p.pragmaWritten(toks)
 	}
 	f := p.files[len(p.files)-1]
 	p.compilerPragma(toks)
@@ -3020,7 +3020,7 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 	case "scalar_storage_order":
 		p.errorAt(line, "#pragma %s is not supported", name)
 	}
-	return nil
+	return p.pragmaWritten(toks)
 }
 
 // define executes #define; toks is the rest of its line.

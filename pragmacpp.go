@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -165,5 +166,100 @@ func (p *preprocessor) pragmaDiagnostic(name string, toks []ppTok, line int) {
 		p.errorAt(line, "%s", text)
 	} else {
 		p.plainWarning(line, "%s", text)
+	}
+}
+
+// The pragmas that GCC 13 has for this target, by its name for them: those of
+// its preprocessor above, and those that it hands on to the compiler. Of any
+// other it says, with -Wunknown-pragmas, which -Wall asks for:
+//
+//	#pragma omp parallel    ignoring '#pragma omp parallel'
+//	#pragma startup(f)      ignoring '#pragma startup '
+//
+// that is the first token as it is written and the second if it is a name.
+// The pragmas of ISO C are among the unknown ones, but for the one of the
+// decimal floating types. GCC does not look at the pragmas when it only
+// preprocesses: there they are all written out.
+var knownPragmas = map[string]bool{
+	"once": true, "push_macro": true, "pop_macro": true, "pack": true, "weak": true, "redefine_extname": true,
+	"message": true, "scalar_storage_order": true, "region": true, "endregion": true,
+}
+
+var knownGCCPragmas = []string{
+	"poison", "system_header", "dependency", "warning", "error", "pch_preprocess", // the preprocessor's
+	"diagnostic", "optimize", "target", "push_options", "pop_options", "reset_options", "visibility", "ivdep", "unroll", "aarch64",
+}
+
+func init() {
+	offByDefault["unknown-pragmas"] = []string{"all"}
+	warningClasses = append(warningClasses, []struct{ text, class string }{
+		{"ignoring '#pragma ", "unknown-pragmas"},
+		{"ISO C does not support '#pragma STDC " + decimalPragma + "'", "pedantic"},
+		{"'#pragma STDC " + decimalPragma + "'", "pragmas"},
+	}...)
+}
+
+// unknownPragma is called with the tokens of a pragma, before it is executed.
+// It reports whether GCC does not know the pragma, with what GCC says then.
+func (p *preprocessor) unknownPragma(toks []ppTok, line int) bool {
+	first, second := "", ""
+	if len(toks) > 0 {
+		first = toks[0].text
+	}
+	if len(toks) > 1 && toks[1].kind == ppIdent {
+		second = toks[1].text
+	}
+	switch {
+	case knownPragmas[first]:
+	case first == "GCC" && slices.Contains(knownGCCPragmas, second):
+	case first == "STDC" && second == decimalPragma:
+		p.decimalConstants(toks[2:], line)
+	default:
+		if !p.cpp {
+			p.warnAt(line, "ignoring '#pragma %s %s'", first, second)
+		}
+		return true
+	}
+	return false
+}
+
+// cppPragmas is how many of knownGCCPragmas are the preprocessor's.
+const cppPragmas = 6
+
+// pragmaWritten is called with the tokens of a pragma that the preprocessor
+// has nothing more to do with. With -E, GCC writes out every pragma that is
+// not one of its preprocessor's.
+func (p *preprocessor) pragmaWritten(toks []ppTok) []ppTok {
+	switch {
+	case !p.cpp || len(toks) == 0:
+	case toks[0].text == "once", toks[0].text == "push_macro", toks[0].text == "pop_macro":
+	case toks[0].text == "GCC" && len(toks) > 1 && slices.Contains(knownGCCPragmas[:cppPragmas], toks[1].text):
+	default:
+		return p.pragmaKept(toks[0], toks[1:])
+	}
+	return nil
+}
+
+// decimalPragma is the pragma of TS 18661-2 that makes _Decimal64 the type of
+// a floating constant without a suffix. ISO C does not have it, which GCC
+// says with -pedantic; gaston has no decimal floating types, so that it can
+// only be off.
+const decimalPragma = "FLOAT_CONST_DECIMAL64"
+
+// decimalConstants executes "#pragma STDC FLOAT_CONST_DECIMAL64 toks".
+func (p *preprocessor) decimalConstants(toks []ppTok, line int) {
+	if p.cpp {
+		return
+	}
+	p.pedwarnAt(line, "ISO C does not support '#pragma STDC %s'", decimalPragma)
+	switch {
+	case len(toks) == 0 || !slices.Contains([]string{"ON", "OFF", "DEFAULT"}, toks[0].text):
+		p.warnAt(line, "malformed '#pragma STDC %s', ignored", decimalPragma)
+		return
+	case toks[0].text == "ON":
+		p.errorAt(line, "#pragma STDC %s ON is not supported: gaston has no decimal floating types", decimalPragma)
+	}
+	if len(toks) > 1 {
+		p.warnAt(line, "junk at end of '#pragma STDC %s'", decimalPragma)
 	}
 }
