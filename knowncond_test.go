@@ -40,3 +40,12 @@ func TestKnownConditions(t *testing.T) {
 func TestUnreachedStatements(t *testing.T) {
 	checkGccProgram(t, "testdata/unreached.want", "testdata/unreached.c")
 }
+
+// TestUnreachedEntry: a statement whose start nothing reaches and that a label
+// leads into (the arm of "if (0)", the body of "while (0)", a block after a
+// return) is compiled from the label on, and so is what it contains, as under
+// gcc -O0. The file calls a function that does not exist in every place that
+// precedes such a label, and gcc links it too.
+func TestUnreachedEntry(t *testing.T) {
+	checkGccProgram(t, "testdata/unreached_entry.want", "testdata/unreached_entry.c")
+}
