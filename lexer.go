@@ -135,7 +135,8 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 
 // enumSpec ends the definition of an enum with the given constants and records
 // its type under its tag, if it has one.
-func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
+func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
+	tag, packed := head.typ.Enum, head.attrs.packed
 	name := tag
 	if name == "" {
 		name = l.nextAnon()
@@ -151,13 +152,14 @@ func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
 		}
 		ct = &CType{Enum: name}
 	}
-	ct.Kind = enumKind(constants, false)
+	ct.Kind = enumKind(constants, packed)
 	if ct.variants != nil {
 		l.completeForward(ct)
 	}
-	// The constants are int if all of them fit, else they have the enum's type.
-	kind := ct.Kind
-	if ct.Kind == TypeUnsignedInt && enumKind(append([]*Node{{Val: -1}}, constants...), false) == TypeInt {
+	// The constants are int if all of them fit, else they have the type that
+	// the enum has if it is not packed.
+	kind := enumKind(constants, false)
+	if kind == TypeUnsignedInt && enumKind(append([]*Node{{Val: -1}}, constants...), false) == TypeInt {
 		kind = TypeInt
 	}
 	for _, c := range constants {
