@@ -41,6 +41,7 @@ var oldCPrograms = []string{
 	"binary_constant",
 	"static_undefined",
 	"pragma_symbol",
+	"main_forms",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
