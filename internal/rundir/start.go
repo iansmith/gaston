@@ -28,8 +28,8 @@ func WriteExecutable(path string, data []byte) error {
 	return os.WriteFile(path, data, 0o755)
 }
 
-// busyWait is the longest pause between two attempts; all of them come to about
-// twice that.
+// busyWait bounds the pause between two attempts. The pauses double from 1 ms, so
+// that they come to about 4 s in all.
 const busyWait = 3 * time.Second
 
 // Start starts the command that newCmd makes. While its program is busy it
