@@ -49,6 +49,7 @@ type options struct {
 	notes         []string // warnings about options
 	linkerArgs    []string // -Wl, -Xlinker, -z and -e
 	linkerVersion bool     // -Wl,--version
+	linkVerbose   bool     // -Wl,--verbose
 	mapFile       string   // -Wl,-Map
 	query         string   // -dumpversion and the like
 	undef         bool     // -undef
