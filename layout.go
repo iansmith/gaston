@@ -197,7 +197,7 @@ func typeOf(n *Node) *CType {
 	if ct.Const != n.ReadOnly {
 		c := *ct
 		c.Const = n.ReadOnly
-		ct = &c
+		ct = c.copied()
 	}
 	return ct
 }

@@ -79,7 +79,7 @@ func (c *valueChecker) walk(n *Node) {
 	}
 	defer c.st.leave(c.st.enter(n.Pos, c.errs), c.errs)
 	switch n.Kind {
-	case KindStructDef, KindFunDecl:
+	case KindStructDef, KindFunDecl, KindEnumDef:
 		return
 	case KindVarDecl:
 		if n.Type != TypeStruct && n.Type != TypeIntArray && !n.IsConst && len(n.Children) > 0 {
