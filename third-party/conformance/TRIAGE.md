@@ -270,27 +270,25 @@ batch 39 branch, reference gcc 13.3:
 
 | PASS | SKIP-REF | SKIP-FEATURE | COMPILE-FAIL |
 |---:|---:|---:|---:|
-| 1769 | 29 | 72 | 57 |
+| 1769 | 29 | 93 | 36 |
 
 SKIP-FEATURE: 45 use `vector_size`, 22 nested functions (listed in
-`skip-feature.txt`), 3 inline asm with a template, 2 `scalar_storage_order`.
-A `PASS` may have left out an optimization or dump option gaston does not have;
-`details-compile.tsv` names it.
+`skip-feature.txt`), 24 fall under the decision on inline asm (11 `asm goto`,
+10 an empty template that leaves an output undefined, 3 a template that is not
+empty), 2 `scalar_storage_order`.
 
 The failures, by cause:
 
 | # | files | cause | example |
 |--:|--:|---|---|
 | 1 | 11 | a member of a struct has a variably modified type (GNU): `struct { int a[n]; }`; gaston says "not an integer constant expression" | `920428-4` |
-| 2 | 11 | `asm goto` | `asmgoto-1` |
-| 3 | 10 | an asm with an empty template leaves an output operand undefined: rejected on purpose | `20000827-1` |
-| 4 | 5 | unsupported builtins, one file each: `__builtin_apply`, `__builtin_clear_padding`, `__builtin_extract_return_addr`, `__builtin_stack_save`, `__builtin_va_arg_pack` | `930623-1` |
-| 5 | 5 | `transparent_union` | `960201-1` |
-| 6 | 2 | the last member of a struct without `;` (gcc warns): "syntax error" | `pr87110` |
-| 7 | 2 | under `-fgnu89-inline`, a `static inline` function after an `extern inline` one of its name: "redeclaration of function" | `20021120-1` |
-| 8 | 2 | a static initializer gcc folds and gaston does not: a difference of two addresses in one string, the value of a `const` object | `20001116-1`, `pr83222` |
-| 9 | 1 | `__attribute__((mode))` on an enumerated type | `20040901-1` |
-| 10 | 1 | `__attribute__((copy))` | `20190827-1` |
+| 2 | 5 | unsupported builtins, one file each: `__builtin_apply`, `__builtin_clear_padding`, `__builtin_extract_return_addr`, `__builtin_stack_save`, `__builtin_va_arg_pack` | `930623-1` |
+| 3 | 5 | `transparent_union` | `960201-1` |
+| 4 | 2 | the last member of a struct without `;` (gcc warns): "syntax error" | `pr87110` |
+| 5 | 2 | under `-fgnu89-inline`, a `static inline` function after an `extern inline` one of its name: "redeclaration of function" | `20021120-1` |
+| 6 | 2 | a static initializer gcc folds and gaston does not: a difference of two addresses in one string, the value of a `const` object | `20001116-1`, `pr83222` |
+| 7 | 1 | `__attribute__((mode))` on an enumerated type | `20040901-1` |
+| 8 | 1 | `__attribute__((copy))` | `20190827-1` |
 | | 1 | a `__uint128_t` bit-field of 124 bits: "has invalid type" | `bitfield-1` |
 | | 1 | `sizeof` of a variably modified typedef inside a compound literal's type | `pr54552-1` |
 | | 1 | a pointer to an unsized array of variable arrays, `int (*)[][n]` | `pr94621` |

@@ -82,7 +82,8 @@ and flags the execute tests get. It writes `results-compile.txt` and
 - Other directives (`dg-final`, `dg-add-options`, `dg-require-weak` and the
   rest) are ignored, and counted at the end of the run.
 - `SKIP-FEATURE` is a failure whose message states a decision (`vector_size`,
-  `scalar_storage_order`, inline asm with a template), or a test listed in
+  `scalar_storage_order`; inline asm with a template, an output of an empty one
+  that nothing writes, `asm goto`), or a test listed in
   `skip-feature.txt` (nested functions).
 
 ## Corpora

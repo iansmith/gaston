@@ -49,9 +49,11 @@ var decisions = []struct {
 }{
 	{regexp.MustCompile(`attribute 'vector_size' is not supported`), "GCC vector extension (vector_size)"},
 	{regexp.MustCompile(`attribute 'scalar_storage_order' is not supported`), "GCC scalar_storage_order attribute"},
-	// A template that is not empty. An empty one that leaves an output
-	// undefined, and asm goto, are counted: see TRIAGE.md.
+	// The decision on inline asm covers a template that is not empty, an
+	// output that an empty one leaves undefined, and asm goto.
 	{regexp.MustCompile(`: inline asm is not supported`), "inline asm with a template; there is no assembler"},
+	{regexp.MustCompile(`: inline asm with an empty template leaves output operand`), "inline asm: an output nothing writes"},
+	{regexp.MustCompile(`: asm goto is not supported`), "asm goto"},
 }
 
 func decision(message string) (string, bool) {
