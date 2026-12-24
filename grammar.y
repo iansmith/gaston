@@ -78,9 +78,9 @@ package main
 %type <node>  relational_expression equality_expression bitand_expression bitxor_expression bitor_expression
 %type <node>  logical_and_expression logical_or_expression ternary_expression
 %type <tname> type_name
-%type <sval>  assignop member_name enum_head
+%type <sval>  assignop member_name
 %type <spec>   specifier
-%type <sspec>  struct_specifier enum_specifier
+%type <sspec>  struct_specifier enum_specifier enum_head
 %type <attrs>  type_attribute type_attributes
 %type <dspec>  specifier_list declaration_specifiers old_declarator_list
 %type <deriv>  array_suffix
@@ -327,15 +327,17 @@ member_declarator
 	| ':' const_int_expr                        { w := $2; $$ = &Declarator{width: &w} }
 	;
 
+/* "packed" between "enum" and the tag or the brace belongs to the type that is
+   defined; gcc says nothing of it before a tag that is only referred to. */
 enum_specifier
-	: ENUM ID                      { $$ = yylex.(*lexer).enumRef($2) }
+	: ENUM type_attributes ID      { $$ = yylex.(*lexer).enumRef($3) }
 	| enum_head enum_list '}'      { $$ = yylex.(*lexer).enumSpec($1, $2) }
 	| enum_head enum_list ',' '}'  { $$ = yylex.(*lexer).enumSpec($1, $2) }
 	;
 
 enum_head
-	: ENUM '{'                     { yylex.(*lexer).enumAutoVal = 0; $$ = "" }
-	| ENUM ID '{'                  { yylex.(*lexer).enumAutoVal = 0; $$ = $2 }
+	: ENUM type_attributes '{'     { yylex.(*lexer).enumAutoVal = 0; $$ = &structSpec{typ: &CType{}, attrs: $2} }
+	| ENUM type_attributes ID '{'  { yylex.(*lexer).enumAutoVal = 0; $$ = &structSpec{typ: &CType{Enum: $3}, attrs: $2} }
 	;
 
 declarator
