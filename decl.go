@@ -1086,9 +1086,12 @@ func (l *lexer) beginBlock() {
 	l.noteParams()
 	l.outerPending = append(l.outerPending, l.pending)
 	l.pending = nil
+	l.localLabels = append(l.localLabels, nil)
 }
 
-func (l *lexer) endBlock() {
+// endBlock closes the block whose items are given.
+func (l *lexer) endBlock(items []*Node) {
+	l.bindLocalLabels(items)
 	last := len(l.outerPending) - 1
 	l.pending = append(l.outerPending[last], l.pending...)
 	l.outerPending = l.outerPending[:last]
