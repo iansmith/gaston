@@ -1051,7 +1051,8 @@ func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
 	l.inlineEnd()
 	h.node.IsExtern = false // a definition
 	for _, name := range l.usedFuncNames {
-		h.sizes = append(h.sizes, l.funcNameDecl(name))
+		// In front: the size of an old-style parameter may use it.
+		h.sizes = append([]*Node{l.funcNameDecl(name)}, h.sizes...)
 	}
 	body.Children = append(append(l.takeSizeVars(), h.sizes...), body.Children...)
 	h.node.Children = append(h.node.Children, body)
@@ -1499,7 +1500,10 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 // variable length arrays in tn first. Their variables are declared in front of
 // the statement, but are set each time e is evaluated.
 func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
-
+	if len(tn.sizes) > 0 && l.function == "" && len(l.scope.protos) == 0 {
+		l.Error("not an integer constant expression: " + notConstant) // no function computes them
+		return e
+	}
 	for i := len(tn.sizes) - 1; i >= 0; i-- {
 		size := tn.sizes[i]
 		set := &Node{Kind: KindAssign, Children: []*Node{{Kind: KindVar, Name: size.Name}, size.Children[0]}}

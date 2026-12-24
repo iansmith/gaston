@@ -15,7 +15,13 @@ const noFuncSaid = "'__func__' is not defined outside of function scope"
 // funcNames that are used at file scope; those of a function's parameters are
 // there as well, before the function has begun.
 func (l *lexer) fileFuncName(name string) {
-	if !slices.Contains(funcNames, name) || l.function != "" {
+	switch {
+	case !slices.Contains(funcNames, name):
+		return
+	case l.function != "":
+		if l.old.cur != nil { // in the declaration of an old-style parameter, before the body
+			l.noteDecls([]*Node{l.funcNameDecl(name)})
+		}
 		return
 	}
 	if name == "__func__" {
