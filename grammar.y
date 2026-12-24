@@ -41,7 +41,7 @@ package main
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
 %token ATTR_PACKED
-%token <ival> ATTR_ALIGNED
+%token <ival> ATTR_ALIGNED ATTR_MODE
 %token ALIGNAS
 %token CONST_ARG
 %token ATOMIC_SPEC
@@ -97,7 +97,7 @@ package main
 
 // An attribute after a struct specifier belongs to that, not to the declaration.
 %nonassoc BELOW_ATTR
-%nonassoc ATTR_PACKED ATTR_ALIGNED
+%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE
 
 %%
 
@@ -170,9 +170,9 @@ old_end
 
 old_declarator_list
 	: declaration_specifiers declarator type_attributes
-		{ $$ = $1; yylex.(*lexer).oldParam($1, $2) }
+		{ $2.attrs = $3; $$ = $1; yylex.(*lexer).oldParam($1, $2) }
 	| old_declarator_list ',' declarator type_attributes
-		{ $$ = $1; yylex.(*lexer).oldParam($1, $3) }
+		{ $3.attrs = $4; $$ = $1; yylex.(*lexer).oldParam($1, $3) }
 	;
 
 /* ── Declarations (C11 6.7) ─────────────────────────────────────────────────
@@ -274,6 +274,7 @@ type_keyword
 type_attribute
 	: ATTR_PACKED         { $$ = declAttrs{packed: true} }
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
+	| ATTR_MODE           { $$ = declAttrs{mode: $1} }
 	;
 
 type_attributes
@@ -402,7 +403,7 @@ parameter_list
 
 parameter
 	: declaration_specifiers declarator type_attributes
-		{ $$ = yylex.(*lexer).param($1, $2) }
+		{ $2.attrs = $3; $$ = yylex.(*lexer).param($1, $2) }
 	| declaration_specifiers abstract_declarator
 		{ $$ = yylex.(*lexer).param($1, $2) }
 	| declaration_specifiers

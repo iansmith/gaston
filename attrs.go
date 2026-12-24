@@ -55,10 +55,82 @@ var attrKinds = map[string]attrKind{
 // compiled without them means something else, so each is an error.
 var unsupportedAttrs = map[string]bool{
 	"vector_size":          true, // the type becomes a vector
-	"mode":                 true, // the type gets another width
 	"scalar_storage_order": true, // the members get another byte order
 	"transparent_union":    true, // another way of passing the argument
 	"cleanup":              true, // a call when the variable leaves its scope
+}
+
+// A machineMode is an argument of the attribute "mode", which gives the
+// declared type another width (see lexer.modeType).
+type machineMode struct {
+	name  string
+	class modeClass
+	size  int // of the type, for a complex type of each part
+}
+
+type modeClass int
+
+const (
+	modeInt modeClass = iota
+	modeFloat
+	modeComplexInt
+	modeComplexFloat
+	modeNoType // known to gcc, with no type on this target
+	modeOther  // known to gcc, a type that gaston does not have
+)
+
+// machineModes are the modes of gcc 13 for AArch64 that C types have, and
+// those that programs name without one. The value of an ATTR_MODE token is an
+// index into it plus one. Each is also accepted as __name__.
+var machineModes = []machineMode{
+	{"QI", modeInt, 1}, {"HI", modeInt, 2}, {"SI", modeInt, 4}, {"DI", modeInt, 8}, {"TI", modeInt, 16},
+	{"byte", modeInt, 1}, {"word", modeInt, 8}, {"pointer", modeInt, 8}, {"unwind_word", modeInt, 8},
+	{"libgcc_cmp_return", modeInt, 4}, {"libgcc_shift_count", modeInt, 8},
+	{"SF", modeFloat, 4}, {"DF", modeFloat, 8}, {"TF", modeFloat, 16},
+	{"SC", modeComplexFloat, 4}, {"DC", modeComplexFloat, 8}, {"TC", modeComplexFloat, 16},
+	{"CQI", modeComplexInt, 1}, {"CHI", modeComplexInt, 2}, {"CSI", modeComplexInt, 4},
+	{"CDI", modeComplexInt, 8}, {"CTI", modeComplexInt, 16},
+	{"BI", modeNoType, 0}, {"CC", modeNoType, 0}, {"OI", modeNoType, 0}, {"XI", modeNoType, 0},
+	{"HF", modeOther, 0}, {"BF", modeOther, 0}, {"HC", modeOther, 0}, {"BC", modeOther, 0},
+	{"SD", modeOther, 0}, {"DD", modeOther, 0}, {"TD", modeOther, 0},
+}
+
+// modeArg returns the token value for the argument of the attribute "mode",
+// or 0 with the error reported.
+func (l *lexer) modeArg(arg string) int {
+	if arg = strings.TrimSpace(arg); arg == "" || strings.Contains(arg, ",") {
+		l.Error("wrong number of arguments specified for 'mode' attribute")
+		return 0
+	}
+	for i := 0; i < len(arg); i++ {
+		if !isLetter(arg[i]) && (i == 0 || !isDigit(arg[i])) {
+			l.Error("argument of attribute 'mode' is not the name of a machine mode")
+			return 0
+		}
+	}
+	if n := len(arg); n > 4 && strings.HasPrefix(arg, "__") && strings.HasSuffix(arg, "__") {
+		arg = arg[2 : n-2]
+	}
+	for i, m := range machineModes {
+		switch {
+		case m.name != arg:
+		case m.class == modeNoType:
+			l.Error("unable to emulate '" + arg + "'")
+			return 0
+		case m.class == modeOther:
+			l.Error("machine mode '" + arg + "' is not supported")
+			return 0
+		default:
+			return i + 1
+		}
+	}
+	// The vector modes: V4SI, VNx16QI and so on.
+	if n := strings.TrimPrefix(strings.TrimPrefix(arg, "V"), "Nx"); n != arg && n != "" && isDigit(n[0]) {
+		l.Error("machine mode '" + arg + "' is not supported: gaston has no vector types")
+		return 0
+	}
+	l.Error("unknown machine mode '" + arg + "'")
+	return 0
 }
 
 // ELF st_other visibility values by attribute argument.
@@ -103,6 +175,7 @@ type declFrame struct {
 	typeof     []int    // values of parens at each open typeof
 	typeofEnd  bool     // the last token closed a typeof
 	structBody bool     // this is the body of a struct or union
+	enumBody   bool     // this is the list of an enum
 	width      bool     // in it: the width of a bit-field has begun in the current declarator
 	typedefs   []string // the names this declaration defines, if it is a typedef
 }
@@ -115,10 +188,11 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 	switch tok {
 	case int('{'):
 		l.frames = append(l.frames, l.frame)
-		l.frame = declFrame{structBody: isStructHead(prev) || prev == ID && isStructHead(prev2)}
+		l.frame = declFrame{structBody: isStructHead(prev) || prev == ID && isStructHead(prev2),
+			enumBody: prev == ENUM || prev == ID && prev2 == ENUM}
 	case int('}'):
 		l.endDecl()
-		l.closedStruct = f.structBody
+		l.closedStruct, l.closedEnum = f.structBody, f.enumBody
 		if n := len(l.frames); n > 0 {
 			l.frame, l.frames = l.frames[n-1], l.frames[:n-1]
 		}
@@ -154,6 +228,8 @@ func isStructHead(tok int) bool {
 	}
 	return false
 }
+
+func isAttrToken(tok int) bool { return tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_MODE }
 
 // endDecl forgets the current declaration. An attribute that is still pending
 // was not applied to anything.
@@ -200,6 +276,12 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 	}
 	onType := isStructHead(l.prevTok) || l.prevTok == int('}') && l.closedStruct ||
 		l.prevTok == ID && isStructHead(l.prevTok2) && l.structBodyFollows()
+	// gcc gives the mode of an enum definition to the enumerated type itself.
+	onEnum := l.prevTok == ENUM || l.prevTok == int('}') && l.closedEnum ||
+		l.prevTok == ID && l.prevTok2 == ENUM && l.structBodyFollows()
+	if !isAttrToken(l.prevTok) {
+		l.attrInDeclarator = l.inDeclarator()
+	}
 	defer l.goTo(l.here())
 	l.goTo(start)
 	for range 2 {
@@ -231,6 +313,16 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			return toks, vals
 		}
 		a := declAttr{kind: attrKinds[name], name: name, decl: l.frame.commas}
+		if name == "mode" {
+			switch mode := l.modeArg(arg); {
+			case mode == 0: // reported
+			case onEnum:
+				l.Error("attribute 'mode' on the definition of an enumerated type is not supported")
+			default:
+				toks, vals = append(toks, ATTR_MODE), append(vals, mode)
+			}
+			continue
+		}
 		switch a.kind {
 		case 0:
 			if unsupportedAttrs[name] {
@@ -286,6 +378,8 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 // the specifiers before the first one.
 func (l *lexer) inDeclarator() bool {
 	switch l.prevTok {
+	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE:
+		return l.attrInDeclarator // what the attribute follows
 	case ID:
 		return l.prevTok2 != ENUM && !isStructHead(l.prevTok2)
 	case int(')'):
