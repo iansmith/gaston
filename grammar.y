@@ -451,6 +451,7 @@ array_suffix
 	: '[' ']'                                { $$ = derivation{kind: TypeIntArray} }
 	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, star: true} }
 	| '[' array_qualifiers ']'               { $$ = yylex.(*lexer).qualifiedArray($2, nil) }
+	| '[' array_qualifiers '*' ']'           { $$ = yylex.(*lexer).qualifiedStar($2) }
 	| '[' expression ']'                     { $$ = derivation{kind: TypeIntArray, bound: $2} }
 	| '[' array_qualifiers expression ']'    { $$ = yylex.(*lexer).qualifiedArray($2, $3) }
 	;

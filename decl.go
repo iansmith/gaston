@@ -1049,6 +1049,14 @@ func (l *lexer) qualifiedArray(words int, bound *Node) derivation {
 	return derivation{kind: TypeIntArray, bound: bound, inside: true, quals: qualifiers(words &^ arrayStatic)}
 }
 
+// qualifiedStar is such an array with the bound "*".
+func (l *lexer) qualifiedStar(words int) derivation {
+	if words&arrayStatic != 0 {
+		l.Error("'static' may not be used with an unspecified variable length array size")
+	}
+	return derivation{kind: TypeIntArray, star: true, inside: true, quals: qualifiers(words &^ arrayStatic)}
+}
+
 // members builds the nodes of one member declaration.
 func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	if ds.hasStorage() || ds.IsInline || ds.noreturn {
