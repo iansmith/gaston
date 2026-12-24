@@ -162,6 +162,9 @@ func (st *symTable) report(errs *[]string, sev severity, format string, args ...
 		st.warn(msg)
 		return
 	}
+	if sev == ifPedantic && warnOpts.inhibit {
+		return // GCC's -w goes before its -pedantic-errors
+	}
 	*errs = append(*errs, msg)
 }
 
@@ -260,6 +263,8 @@ func (st *symTable) checkPointerOperands(op string, l, r *Node, errs *[]string) 
 			// checkOperands and checkValues report what is not an integer.
 		case op == "?:":
 			st.report(errs, unlessLoose, "pointer/integer type mismatch in conditional expression")
+		case op != "-" && st.isNullPointerConst(val):
+			st.report(errs, ifPedantic, "ordered comparison of pointer with integer zero")
 		case op != "-":
 			st.report(errs, ifPedantic, "comparison between pointer and integer")
 		}
@@ -274,15 +279,15 @@ func (st *symTable) checkPointerOperands(op string, l, r *Node, errs *[]string) 
 	case compatible(unqualified(lv), unqualified(rv)):
 	case op == "-":
 		st.report(errs, always, "invalid operands of -: pointers to incompatible types")
-	case isVoid(lv) || isVoid(rv):
-		if !equality || lv.IsFuncType || rv.IsFuncType {
+	case equality && (isVoid(lv) || isVoid(rv)):
+		if lv.IsFuncType || rv.IsFuncType {
 			st.report(errs, ifPedantic, "operands of %s are 'void *' and a pointer to another type", op)
 		}
 	case op == "?:":
 		st.report(errs, unlessLoose, "pointer type mismatch in conditional expression")
-	case lv.IsFuncType || rv.IsFuncType || ctypeEq(stripArrays(lv), stripArrays(rv)):
-		st.report(errs, ifPedantic, "comparison of distinct pointer types")
 	default:
-		st.report(errs, always, "comparison of incompatible pointer types")
+		// The addresses are compared whatever they point to. GCC 13 and 14
+		// warn, with no option of that name before GCC 14.
+		st.report(errs, ifPedantic, "comparison of distinct pointer types lacks a cast")
 	}
 }

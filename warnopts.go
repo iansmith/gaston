@@ -47,6 +47,7 @@ var warningClasses = []struct{ text, class string }{
 	{"used in subtraction", "pointer-arith"},
 	{"conflicting types for built-in function", "builtin-declaration-mismatch"},
 	{"initialization of a flexible array member", "pedantic"},
+	{"ordered comparison of pointer with integer zero", "extra"},
 }
 
 func warningClass(msg string) string {
@@ -106,12 +107,13 @@ func (w *warningOptions) parse(opt string) error {
 
 // offByDefault are the classes that GCC 13 gives only when asked, each with the
 // options besides its own name that ask: GCC's -Wall and -pedantic, as far as
-// they concern the warnings that gaston has. -Wextra adds none of them. Every
-// other class is on.
+// they concern the warnings that gaston has. -Wextra adds one, which is its
+// own. Every other class is on.
 var offByDefault = map[string][]string{
 	"pointer-sign":  {"all", "pedantic"},
 	"pointer-arith": {"pedantic"},
 	"pedantic":      nil,
+	"extra":         {"pedantic"},
 }
 
 // enabled reports whether the options ask for the warnings of class. What

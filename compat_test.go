@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -188,9 +189,14 @@ func TestPointerOperands(t *testing.T) {
 		{ifPedantic, "i = vp == fp;", false},
 		{ifPedantic, "i = ip == ap3;", false},
 		{ifPedantic, "vp = i ? vp : fp;", false},
-		{strict, "i = ip == lp;", false},
-		{strict, "i = sp != tp;", false},
-		{strict, "i = cp < ucp;", false},
+		{ifPedantic, "i = ip == lp;", false},
+		{ifPedantic, "i = sp != tp;", false},
+		{ifPedantic, "i = cp < ucp;", false},
+		{ifPedantic, "i = ipp == ip;", false},
+		{ifPedantic, "i = up >= ip;", false},
+		{ifPedantic, "i = vp <= fp;", false},
+		{ifPedantic, "i = ip > (void *)0;", false},
+		{ifPedantic, "i = ip == (char *)0;", false},
 		{always, "l = ip - lp;", false},
 		{always, "l = sp - tp;", false},
 		{always, "l = ip - ap3;", false},
@@ -250,6 +256,66 @@ func checkSeverities(t *testing.T, tests []sevTest) {
 			for mode, want := range map[string]bool{"-w": tt.sev == always, "-pedantic-errors": tt.sev != ok} {
 				if out, err := exec.Command("gcc", mode, "-fsyntax-only", file).CombinedOutput(); (err != nil) != want {
 					t.Errorf("%s\n\tgcc %s: %s, want rejected: %v", tt.src, mode, out, want)
+				}
+			}
+		}
+	}
+}
+
+// TestPointerComparisonOptions: a comparison of pointers to distinct types, or
+// of a pointer and an integer, is a warning that has no name in gcc 13: -w
+// removes it, also with -pedantic-errors, and -Werror makes it an error. The
+// letters of want are what each of the options gives: s for silence, p for a
+// warning, e for an error. They are gcc 13's, except for the conditional
+// operator, which gcc 14 rejects (-Wincompatible-pointer-types,
+// -Wint-conversion) where gcc 13 warns.
+func TestPointerComparisonOptions(t *testing.T) {
+	bin := driverBin(t)
+	options := []string{
+		"", "-w", "-Werror", "-pedantic", "-pedantic-errors", "-fpermissive", "-Wextra", "-Wall",
+		"-w -pedantic-errors", "-Wextra -Werror", "-Wno-error -pedantic-errors",
+	}
+	const decls = "int a[4], *p, **pp, i; unsigned *up; char *c; int (*pa)[4]; struct s *sp; struct t *tp;\n" +
+		"void *vp; int (*fp)(void); long (*gp)(void); const int *cp; enum e { E } *ep;\n"
+	const (
+		warned   = "psepepppsee"
+		gcc14    = "eeeeepeeeee"
+		extra    = "ssspespssee"
+		pedantic = "ssspessssse"
+		silent   = "sssssssssss"
+	)
+	for _, tt := range []struct{ expr, want string }{
+		{"p == up", warned}, {"p != up", warned}, {"p < up", warned}, {"p <= up", warned}, {"p > up", warned}, {"p >= up", warned},
+		{"pp == p", warned}, {"c == p", warned}, {"pa == a", warned}, {"sp == tp", warned}, {"sp < tp", warned},
+		{"fp == gp", warned}, {"fp < gp", warned}, {"vp < p", warned}, {"vp < fp", warned}, {"p <= (void *)0", warned},
+		{"p == ep", warned}, {"p == (char *)0", warned},
+		{"p == i", warned}, {"p < i", warned}, {"i >= p", warned}, {"p == 1", warned}, {"p < 1", warned},
+		{"p < 0", extra}, {"0 > p", extra}, {"fp < 0", extra}, {"vp < 0", extra},
+		{"vp == fp", pedantic}, {"fp == (void *)1", pedantic},
+		{"p == cp", silent}, {"p < cp", silent}, {"up == ep", silent}, {"p == vp", silent}, {"p == 0L", silent},
+		{"p == (void *)0", silent}, {"fp == (void *)0", silent}, {"p == E", silent},
+		{"(i ? p : up) != 0", gcc14}, {"(i ? sp : tp) != 0", gcc14}, {"(i ? fp : gp) != 0", gcc14}, {"(i ? p : i) != 0", gcc14},
+	} {
+		dir := tree(t, map[string]string{"a.c": decls + "int f(void) { return " + tt.expr + "; }\n"})
+		outcome := func(cc, opts string) (byte, string) {
+			got := runIn(t, dir, cc, append(strings.Fields(opts), "-c", "-o", os.DevNull, "a.c")...)
+			switch {
+			case got.status != 0:
+				return 'e', got.stderr
+			case strings.Contains(got.stderr, "warning:"):
+				return 'p', got.stderr
+			}
+			return 's', got.stderr
+		}
+		for i, opts := range options {
+			c, said := outcome(bin, opts)
+			if c != tt.want[i] {
+				t.Errorf("%s with %q: %c, want %c\n%s", tt.expr, opts, c, tt.want[i], said)
+			}
+			// gcc 13 has no -fpermissive for C, and warns of that.
+			if checkGcc() && tt.want != gcc14 && opts != "-fpermissive" {
+				if g, gccSaid := outcome("gcc", opts); g != tt.want[i] {
+					t.Errorf("%s with %q: gcc %c, want %c\n%s", tt.expr, opts, g, tt.want[i], gccSaid)
 				}
 			}
 		}

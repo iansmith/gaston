@@ -35,6 +35,7 @@ var muslDeclRunTests = []string{
 	"cond_one_void",
 	"param_bounds",
 	"flex_init",
+	"distinct_ptr_cmp",
 	"decl_bound",
 	"decl_inline",
 	"enum_type",
