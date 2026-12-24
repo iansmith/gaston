@@ -205,8 +205,13 @@ func genIR(prog *Node) *IRProgram {
 			}
 		}
 	}
+	later := &demand{waiting: map[string]*Node{}}
 	for _, decl := range prog.Children {
 		if decl.Kind == KindFunDecl && !decl.IsExtern && !decl.InlineOnly {
+			if decl.OnDemand {
+				later.waiting[decl.Name] = decl
+				continue
+			}
 			g.genFunc(decl)
 			if a := prog.SymAttrs[decl.Name]; a != nil {
 				g.addFuncPointer(a.InitArray, decl.Name)
@@ -214,9 +219,8 @@ func genIR(prog *Node) *IRProgram {
 			}
 		}
 	}
-	for i := 0; i < len(g.inlineCopies); i++ { // a copy may call for more
-		g.genFunc(g.inlineCopies[i])
-	}
+	g.genOnDemand(later, prog.AsmLabels)
+	g.inFileOrder(prog.Children)
 	g.genComplexHelpers()
 	g.prog.Globals = mergeGlobals(g.prog.Globals)
 	if err := g.prog.renameSymbols(prog.AsmLabels); err != nil {
@@ -403,7 +407,7 @@ func (g *irGen) genStmt(n *Node) {
 	defer g.endLives(g.beginLives(&g.lives.stmt))
 	switch n.Kind {
 	case KindExprStmt:
-		if len(n.Children) > 0 {
+		if len(n.Children) > 0 && !g.namesFunction(n.Children[0]) {
 			g.genExpr(n.Children[0])
 		}
 	case KindCompound:
@@ -791,7 +795,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 
 	case KindCommaExpr:
 		// C comma operator: evaluate left for side effects, return value of right.
-		g.genExpr(n.Children[0])
+		if !g.namesFunction(n.Children[0]) {
+			g.genExpr(n.Children[0])
+		}
 		return g.genExpr(n.Children[1])
 
 	case KindTernary:

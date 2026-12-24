@@ -334,6 +334,7 @@ type Node struct {
 	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
 	Fn            *FuncType // KindFunDecl: the signature
 	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
+	OnDemand      bool      // KindFunDecl: a definition that is compiled only if something refers to it (ondemand.go)
 	ReadOnly      bool      // the type of the declaration or lvalue is const-qualified
 	IsStatic      bool      // true for static storage class (local: persistent, global: internal linkage)
 	IsWeak        bool      // true for __attribute__((weak)) functions/globals
