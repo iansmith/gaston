@@ -48,6 +48,7 @@ inputs are in `workloads/`. The sources are never edited.
 | GNU bc 1.07.1 | `bc -l` on `script.bc` |
 | brotli 1.1.0 | the command line tool: qualities 0 to 11, windows of 16 to 26 bits, files and pipes |
 | lz4 1.10.0 | the command line tool: levels, block modes, four threads, the legacy format; `frametest` and `fuzzer` with a fixed seed |
+| miniz 3.0.2 | its six examples: zlib streams in memory and from files, the low-level API, a ZIP archive, a PNG |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:

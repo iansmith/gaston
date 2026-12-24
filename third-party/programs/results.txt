@@ -10,6 +10,7 @@ libyaml PASS
 lua PASS
 lua-switch PASS
 lz4 PASS
+miniz PASS
 monocypher PASS
 mujs PASS
 pcre2 PASS

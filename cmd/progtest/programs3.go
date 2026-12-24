@@ -67,6 +67,34 @@ func brotli() program {
 	return p
 }
 
+func miniz() program {
+	lib := prefixed(".", "miniz miniz_tdef miniz_tinfl miniz_zip")
+	bin := func(name string) binary { return binary{name, append([]string{"examples/" + name + ".c"}, lib...)} }
+	p := program{
+		name: "miniz", dir: "miniz-3.0.2", incs: []string{"gen", "."},
+		gen:   map[string]string{"miniz_export.h": "ours/miniz_export.h"},
+		bins:  []binary{bin("example1"), bin("example2"), bin("example3"), bin("example4"), bin("example5"), bin("example6")},
+		setup: func(_, _, work string) error { return sample(filepath.Join(work, "in"), 14, 3<<20+11) },
+	}
+	p.steps = []step{
+		run("example1"),
+		run("example2"),
+		run("example3", "-l9", "c", "in", "z9"),
+		run("example3", "d", "z9", "back9"),
+		run("example3", "-l1", "c", "in", "z1"),
+		run("example4", "z1", "back1"),
+		run("example5", "-l10", "c", "in", "t10"),
+		run("example5", "d", "t10", "back10"),
+		run("example5", "-l3", "c", "in", "t3"),
+		run("example5", "d", "t3", "back3"),
+		run("example6"),
+		run("example3", "d", "in", "bad").failing(),
+	}
+	// The archive that example2 writes has the time in it.
+	p.outputs = []string{"z9", "back9", "z1", "back1", "t10", "back10", "t3", "back3", "mandelbrot.png"}
+	return p
+}
+
 func programs3() []program {
-	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT")}
+	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz()}
 }

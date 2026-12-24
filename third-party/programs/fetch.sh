@@ -101,3 +101,6 @@ fetch lz4-1.10.0 lz4-1.10.0.tar.gz \
 fetch brotli-1.1.0 brotli-1.1.0.tar.gz \
 	e720a6ca29428b803f4ad165371771f5398faba397edf6778837a18599ea13ff \
 	https://github.com/google/brotli/archive/refs/tags/v1.1.0.tar.gz
+fetch miniz-3.0.2 miniz-3.0.2.tar.gz \
+	c4b4c25a4eb81883448ff8924e6dba95c800094a198dc9ce66a292ac2ef8e018 \
+	https://github.com/richgel999/miniz/archive/refs/tags/3.0.2.tar.gz
