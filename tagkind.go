@@ -9,22 +9,28 @@ import "fmt"
 type tag struct {
 	keyword int  // STRUCT, UNION or ENUM
 	defined bool // an enum whose constants were listed
-	fresh   bool // an enum that its definition declared: no earlier reference here
+	fresh   bool // an enum that its definition, or an underlying type, declared: no earlier reference here
 }
 
 // noteTag checks the use of the tag name after keyword against the declaration
 // of that tag that is in scope, and records it if it declares the tag.
 func (l *lexer) noteTag(name string, keyword int) {
-	defines := l.structBodyFollows()
+	defines, fixed := l.structBodyFollows(), false
+	if keyword == ENUM && !defines {
+		fixed, defines = l.enumBaseAhead()
+	}
 	block := l.inner()
 	info := block.tagKinds[name]
-	if !defines && (keyword == ENUM || !atTagDeclaration(l)) {
+	if !defines && !fixed && (keyword == ENUM || !atTagDeclaration(l)) {
 		// A reference: to the tag of an enclosing scope, if there is one.
 		for _, s := range l.tagScopes() {
 			if info == nil {
 				info = s.tagKinds[name]
 			}
 		}
+	}
+	if info != nil && fixed {
+		info.fresh = false
 	}
 	switch {
 	case info == nil:
@@ -34,7 +40,7 @@ func (l *lexer) noteTag(name string, keyword int) {
 		if block.tagKinds == nil {
 			block.tagKinds = make(map[string]*tag)
 		}
-		block.tagKinds[name] = &tag{keyword, defines, defines}
+		block.tagKinds[name] = &tag{keyword, defines, defines || fixed}
 		l.declaresTag(keyword, name, l.tokPos)
 	case info.keyword != keyword:
 		l.Error(fmt.Sprintf("'%s' defined as wrong kind of tag", name))

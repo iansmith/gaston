@@ -68,6 +68,8 @@ type lexer struct {
 	labelBlocks       int        // the number of blocks that declared some
 	localLabelsAt     srcPos     // where the last such declaration ends
 	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
+	fixed             fixedEnums
+	foldedKind        TypeKind  // of the expression that foldInt was called for last
 	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
 }
@@ -148,6 +150,9 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 // enumSpec ends the definition of an enum with the given constants and records
 // its type under its tag, if it has one.
 func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
+	if l.closeEnum(head, constants) {
+		return &structSpec{typ: head.typ, enum: constants, fixed: true}
+	}
 	tag, packed := head.typ.Enum, head.attrs.packed
 	name := tag
 	if name == "" {
@@ -222,9 +227,9 @@ func enumKind(constants []*Node, packed bool) TypeKind {
 	return TypeLong
 }
 
-// registerEnumConst records an enumeration constant's value.
-func (l *lexer) registerEnumConst(name string, val int) {
-	l.note(name, &symEntry{name: name, typ: TypeInt, ct: leafCType(TypeInt), isConst: true, constVal: val, isGlobal: l.atFileScope()})
+// registerEnumConst records an enumeration constant's value and type.
+func (l *lexer) registerEnumConst(name string, val int, ct *CType) {
+	l.note(name, &symEntry{name: name, typ: ct.Kind, ct: ct, isConst: true, constVal: val, isGlobal: l.atFileScope()})
 }
 
 // keywords maps reserved words to their goyacc token constants.

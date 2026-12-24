@@ -39,7 +39,7 @@ package main
 // Keywords
 %token <ival> CONST
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
-%token BOOL NULLPTR
+%token BOOL NULLPTR ENUM_COLON
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE
@@ -81,11 +81,11 @@ package main
 %type <node>  logical_and_expression logical_or_expression ternary_expression
 %type <tname> type_name
 %type <sval>  assignop member_name
-%type <ehead> enum_head
-%type <spec>   specifier
+%type <ehead> enum_head fixed_enum
+%type <spec>   specifier base_specifier
 %type <sspec>  struct_specifier enum_specifier
 %type <attrs>  type_attribute type_attributes tag_attributes
-%type <dspec>  specifier_list declaration_specifiers type_specifiers old_declarator_list
+%type <dspec>  enum_base enum_base_specifiers specifier_list declaration_specifiers type_specifiers old_declarator_list
 %type <deriv>  array_suffix
 %type <derivs> pointer
 %type <declr>  declarator direct_declarator init_declarator member_declarator abstract_declarator direct_abstract_declarator
@@ -191,6 +191,7 @@ old_declarator_list
 declaration
 	: init_declarator_list ';'       { $$ = yylex.(*lexer).applyAttrs($1.nodes) }
 	| declaration_specifiers ';'     { yylex.(*lexer).emptyDecl($1); $$ = nil }
+	| fixed_enum ';'                 { yylex.(*lexer).fixedEnumDecl($1); $$ = nil }
 	| static_assert                  { $$ = nil }
 	| EXTENSION declaration          { $$ = yylex.(*lexer).extended($2) }
 	| STD_ATTR ';'                   { yylex.(*lexer).stdAlone($1); $$ = nil }
@@ -256,11 +257,19 @@ specifier
 	| AUTO                { $$ = storageSpecifier(AUTO) }
 	| INLINE_KW           { $$ = func(ds *DeclSpec) { ds.IsInline = true } }
 	| NORETURN            { $$ = func(ds *DeclSpec) { ds.noreturn = true } }
-	| CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
 	| ALIGNAS '(' const_int_expr ')'
 		{ $$ = yylex.(*lexer).alignSpecifier($3) }
 	| ALIGNAS '(' type_name ')'
 		{ $$ = yylex.(*lexer).alignSpecifier(yylex.(*lexer).alignOf($3, "_Alignas")) }
+	| base_specifier      { $$ = $1 }
+	| AUTO_TYPE           { $$ = autoSpecifier }
+	| struct_specifier    { $$ = $1.specifier() }
+	| enum_specifier      { $$ = $1.specifier() }
+	;
+
+/* Those that the underlying type of an enum may have. */
+base_specifier
+	: CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
 	| type_attribute      { $$ = attrSpecifier($1) }
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
@@ -268,11 +277,8 @@ specifier
 		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = typeofOperand($3, $<flag>1) }
 	| TYPEOF '(' type_name ')'
 		{ $$ = typeofName(yylex.(*lexer).fixedType($3).CT, $<flag>1) }
-	| AUTO_TYPE           { $$ = autoSpecifier }
 	| ATOMIC_SPEC '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).atomicType(yylex.(*lexer).fixedType($3).CT)) }
-	| struct_specifier    { $$ = $1.specifier() }
-	| enum_specifier      { $$ = $1.specifier() }
 	;
 
 type_keyword
@@ -332,6 +338,7 @@ member_list
 member
 	: declaration_specifiers member_declarator_list ';'
 		{ $$ = yylex.(*lexer).applyAttrs(yylex.(*lexer).members($1, $2)) }
+	| fixed_enum ';'      { yylex.(*lexer).emptyMember(); $$ = nil }
 	| declaration_specifiers ';'
 		{ $$ = yylex.(*lexer).applyAttrs(yylex.(*lexer).members($1, nil)) }
 	| static_assert       { $$ = nil }
@@ -365,13 +372,36 @@ enum_specifier
 /* "enum [[a]] e {": the type's, like the attributes that follow. */
 enum_head
 	: ENUM type_attributes '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{spec: &structSpec{typ: &CType{}, attrs: $2}} }
+		{ $$ = yylex.(*lexer).openHead(enumHead{spec: &structSpec{typ: &CType{}, attrs: $2}}) }
 	| ENUM type_attributes ID '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = enumHead{spec: &structSpec{typ: &CType{Enum: $3}, attrs: $2}} }
+		{ $$ = yylex.(*lexer).openHead(enumHead{spec: &structSpec{typ: &CType{Enum: $3}, attrs: $2}}) }
 	| ENUM STD_ATTR type_attributes '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead("", $3, yylex.(*lexer).stdEnum($2, true)) }
+		{ $$ = yylex.(*lexer).openHead(stdEnumHead("", $3, yylex.(*lexer).stdEnum($2, true))) }
 	| ENUM STD_ATTR type_attributes ID '{'
-		{ yylex.(*lexer).enumAutoVal = 0; $$ = stdEnumHead($4, $3, yylex.(*lexer).stdTagDefined($4, yylex.(*lexer).stdEnum($2, true))) }
+		{ $$ = yylex.(*lexer).openHead(stdEnumHead($4, $3, yylex.(*lexer).stdTagDefined($4, yylex.(*lexer).stdEnum($2, true)))) }
+	| fixed_enum '{'
+		{ $$ = yylex.(*lexer).openHead(yylex.(*lexer).fixedEnumBody($1)) }
+	;
+
+fixed_enum
+	: ENUM type_attributes ENUM_COLON enum_base
+		{ $$ = yylex.(*lexer).fixedEnum($<pos>1, noStdAttrs, $2, "", $4) }
+	| ENUM type_attributes ID ENUM_COLON enum_base
+		{ $$ = yylex.(*lexer).fixedEnum($<pos>1, noStdAttrs, $2, $3, $5) }
+	| ENUM STD_ATTR type_attributes ENUM_COLON enum_base
+		{ $$ = yylex.(*lexer).fixedEnum($<pos>1, $2, $3, "", $5) }
+	| ENUM STD_ATTR type_attributes ID ENUM_COLON enum_base
+		{ $$ = yylex.(*lexer).fixedEnum($<pos>1, $2, $3, $4, $6) }
+	;
+
+enum_base
+	: enum_base_specifiers           { $$ = $1 }
+	| enum_base_specifiers STD_ATTR  { yylex.(*lexer).stdIgnored($2); $$ = $1 }
+	;
+
+enum_base_specifiers
+	: base_specifier                       { $$ = new(DeclSpec).with($1) }
+	| enum_base_specifiers base_specifier  { $$ = $1.with($2) }
 	;
 
 declarator
@@ -947,12 +977,12 @@ enum_list
 	;
 
 enumerator
-	: ID                    { $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal) }
-	| ID '=' const_int_expr { $$ = yylex.(*lexer).enumerator($1, $3) }
+	: ID                    { $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal, false) }
+	| ID '=' const_int_expr { $$ = yylex.(*lexer).enumerator($1, $3, true) }
 	| ID STD_ATTR
-		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal) }
+		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal, false) }
 	| ID STD_ATTR '=' const_int_expr
-		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, $4) }
+		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, $4, true) }
 	;
 
 /* Integer constant expression, folded here with the declarations seen so far. */

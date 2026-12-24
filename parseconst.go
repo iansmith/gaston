@@ -15,6 +15,7 @@ func (l *lexer) tryConstInt(n *Node) (int, bool) {
 // integer constant expression.
 func (l *lexer) constIntExpr(n *Node) int {
 	v, err := l.foldInt(n)
+	l.fixed.kind = l.foldedKind
 	if err != "" {
 		l.Error("not an integer constant expression: " + err)
 	}
@@ -29,6 +30,7 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 	c := n.clone() // checking rewrites the tree
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
+	l.foldedKind = t
 	if len(errs) > 0 {
 		return 0, errs[0]
 	}
@@ -188,7 +190,11 @@ func (n *Node) clone() *Node {
 // meant.
 func (l *lexer) nameNode(name string) *Node {
 	if e := l.sym.globals[name]; e != nil && e.isConst {
-		return &Node{Kind: KindNum, Val: e.constVal, Type: e.typ}
+		n := &Node{Kind: KindNum, Val: e.constVal, Type: e.typ}
+		if e.ct != nil && e.ct.Alt {
+			n.CT = e.ct
+		}
+		return n
 	}
 	return &Node{Kind: KindVar, Name: name}
 }
