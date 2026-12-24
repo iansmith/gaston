@@ -211,6 +211,7 @@ type declAttr struct {
 	name string // the spelling without underscores
 	str  string // alias, visibility; section also for constructor and destructor
 	num  int    // aligned
+	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only
 	decl int    // index of the declarator it follows, or allDeclarators
 }
 
@@ -464,9 +465,11 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 				continue
 			}
 		case attrConstructor:
-			a.str, ok = l.arraySection(".init_array", argPos, hasArg)
+			a.str, ok = l.arraySection(".init_array", arg, argPos, hasArg)
+			a.bad, ok = !ok, true
 		case attrDestructor:
-			a.str, ok = l.arraySection(".fini_array", argPos, hasArg)
+			a.str, ok = l.arraySection(".fini_array", arg, argPos, hasArg)
+			a.bad, ok = !ok, true
 		default:
 			ok = !hasArg
 		}
@@ -660,9 +663,16 @@ func attrString(arg string) string {
 
 // arraySection returns the section for the pointer to a constructor or
 // destructor. The linker orders the sections by the priority in the name.
-func (l *lexer) arraySection(base string, arg lexPos, hasArg bool) (string, bool) {
+// It reports whether the priority is one: gcc looks at that only once the
+// attribute is on a function (applyAttr), and ignores the attribute with any
+// argument elsewhere.
+func (l *lexer) arraySection(base, text string, arg lexPos, hasArg bool) (string, bool) {
 	n := 65535 // the default
-	if hasArg {
+	switch {
+	case !hasArg:
+	case strings.HasPrefix(text, "\""):
+		return base, false // a string: not evaluated, as there is nothing to say of it yet
+	default:
 		n = l.constArg(arg)
 	}
 	if n == 65535 {
@@ -793,10 +803,15 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		s.Weak = true
 	case attrSection:
 		s.Section = a.str
-	case attrConstructor:
-		s.InitArray = a.str
-	case attrDestructor:
-		s.FiniArray = a.str
+	case attrConstructor, attrDestructor:
+		// gcc: "constructor priorities must be integers from 0 to 65535 inclusive"
+		if a.bad {
+			l.Error("bad argument of attribute '" + a.name + "'")
+		} else if a.kind == attrConstructor {
+			s.InitArray = a.str
+		} else {
+			s.FiniArray = a.str
+		}
 	case attrGNUInline:
 		s.GNUInline = true
 	case attrReturnsTwice:
