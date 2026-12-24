@@ -1,9 +1,10 @@
-# gaston: fails "-r: not supported"; gcc: "ok"
-# gcc prints "ok"; gaston: "-r: not supported: the linker makes executables only".
+# gaston: same-as-gcc; gcc: "ok"
+# gcc prints "ok"; gaston said "-r: not supported: the linker makes
+# executables only" before it had the relocatable link (relink.go).
 #
 # Kbuild links the objects of a directory into one, built-in.o, with
 # "$(LD) -r", and BusyBox's Makefile has LD = $(CC) -nostdlib. With gaston the
-# build of BusyBox 1.36.1 stops at its first such link, applets/built-in.o.
+# build of BusyBox 1.36.1 stopped at its first such link, applets/built-in.o.
 #
 # Run in an empty directory: CC="gaston -musl" sh relocatable-link.sh
 # (a script and not a C file: it is about a link that makes no program, which
