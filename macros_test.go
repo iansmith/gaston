@@ -49,7 +49,6 @@ var gastonLacks = map[string]string{
 	"__GCC_ASM_FLAG_OUTPUTS__":      "no flag outputs of asm",
 	"__GCC_HAVE_DWARF2_CFI_ASM":     "no unwind tables",
 	"__HAVE_SPECULATION_SAFE_VALUE": "no __builtin_speculation_safe_value",
-	"__PRAGMA_REDEFINE_EXTNAME":     "no #pragma redefine_extname",
 	// True of gaston, or harmless, and left out: nothing found reads them.
 	"__AARCH64_CMODEL_SMALL__":           "true; nothing reads it",
 	"__GCC_CONSTRUCTIVE_SIZE":            "of C++",

@@ -1901,6 +1901,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 
 #define __USER_LABEL_PREFIX__
 #define __REGISTER_PREFIX__
+#define __PRAGMA_REDEFINE_EXTNAME 1
 
 /* ── Neutralise GCC-specific declaration attributes / extensions ─────── */
 /* __attribute__((...)) is parsed directly by the lexer; only the         */
