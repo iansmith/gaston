@@ -215,3 +215,188 @@ func TestPragmaPoisonProgram(t *testing.T) {
 		}
 	}
 }
+
+// unknownPragmaSource has pragmas that gcc 13 does not know, with the names
+// that it gives them, and pragmas that it knows.
+const unknownPragmaSource = `#pragma foo bar(1) "x"
+#pragma GCC foo
+#pragma GCC novector
+#pragma STDC FP_CONTRACT ON
+#pragma STDC FENV_ACCESS OFF
+#pragma STDC CX_LIMITED_RANGE DEFAULT
+#pragma STDC
+#pragma omp parallel for
+#pragma ident "x"
+#pragma
+#pragma 12
+#pragma unused(x)
+#pragma "str" x
+#pragma ( x
+#pragma a.b
+#pragma poison yyy
+#pragma system_header
+#pragma GCC
+#pragma GCC 12
+#pragma GCC __poison__ q
+#define P foo
+#pragma P z
+_Pragma("by the operator") int v;
+#if 0
+#pragma skipped here
+#endif
+#include "u.h"
+#include <s.h>
+#pragma region here
+#pragma endregion
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused"
+#pragma GCC diagnostic pop
+#pragma GCC push_options
+#pragma GCC optimize("O2")
+#pragma GCC target("arch=armv8-a")
+#pragma GCC pop_options
+#pragma GCC reset_options
+#pragma GCC visibility push(default)
+#pragma GCC visibility pop
+#pragma GCC poison zzz
+#pragma GCC dependency "t.c"
+#pragma pack(push, 1)
+#pragma pack(pop)
+#pragma push_macro("P")
+#pragma pop_macro("P")
+#pragma weak w
+#pragma redefine_extname old new
+`
+
+// TestUnknownPragmas: -Wunknown-pragmas, which -Wall asks for, names the
+// pragmas that gcc 13 does not know as gcc names them, outside system headers.
+func TestUnknownPragmas(t *testing.T) {
+	var want []string
+	for _, w := range []string{
+		"t.c:1: foo bar", "t.c:2: GCC foo", "t.c:3: GCC novector", "t.c:4: STDC FP_CONTRACT", "t.c:5: STDC FENV_ACCESS",
+		"t.c:6: STDC CX_LIMITED_RANGE", "t.c:7: STDC ", "t.c:8: omp parallel", "t.c:9: ident ", "t.c:10:  ", "t.c:11: 12 ",
+		"t.c:12: unused ", "t.c:13: \"str\" x", "t.c:14: ( x", "t.c:15: a ", "t.c:16: poison yyy", "t.c:17: system_header ",
+		"t.c:18: GCC ", "t.c:19: GCC ", "t.c:20: GCC __poison__", "t.c:22: P z", "t.c:23: by the", "u.h:2: in a",
+	} {
+		file, name, _ := strings.Cut(w, " ")
+		want = append(want, strings.TrimSuffix(file, ":")+" ignoring '#pragma "+name+"'")
+	}
+	slices.Sort(want)
+	dir := tree(t, map[string]string{"t.c": unknownPragmaSource, "u.h": "#pragma once\n#pragma in a header\n#pragma GCC system_header\n#pragma after that\n",
+		"sys/s.h": "#pragma of a system header\n"})
+	for _, cc := range cppCompilers(t) {
+		for _, tt := range []struct {
+			opts  string
+			shown bool
+			fails bool
+		}{
+			{"", false, false},
+			{"-Wall", true, false},
+			{"-Wunknown-pragmas", true, false},
+			{"-Wall -Wno-unknown-pragmas", false, false},
+			{"-Wall -w", false, false},
+			{"-Wall -Werror", true, true},
+			{"-Werror=unknown-pragmas", true, true},
+			{"-Wall -Werror -Wno-error=unknown-pragmas", true, false},
+			{"-pedantic-errors", false, false},
+		} {
+			status, got := inlineSaidOf(t, dir, cc, "t.c", append(strings.Fields(tt.opts), "-isystem", "sys")...)
+			expect := want
+			if !tt.shown {
+				expect = nil
+			}
+			if !slices.Equal(got, expect) || (status != 0) != tt.fails {
+				t.Errorf("%s %s: status %d, said\n\t%s\nwant\n\t%s", filepath.Base(cc), tt.opts, status, strings.Join(got, "\n\t"), strings.Join(expect, "\n\t"))
+			}
+		}
+		// Preprocessing only, gcc says nothing of them and writes them out,
+		// with those of the compiler; not those of the preprocessor.
+		r := runIn(t, dir, cc, "-E", "-Wall", "-isystem", "sys", "t.c")
+		var kept []string
+		for _, line := range strings.Split(r.stdout, "\n") {
+			if rest, ok := strings.CutPrefix(line, "#pragma "); ok && strings.TrimSpace(rest) != "" {
+				kept = append(kept, strings.Join(strings.Fields(rest), " "))
+			}
+		}
+		keptWant := []string{}
+		for _, line := range strings.Split(unknownPragmaSource+"in a header\nafter that\nof a system header\nby the operator\n", "\n") {
+			rest := strings.TrimSpace(strings.TrimPrefix(line, "#pragma"))
+			switch first, _, _ := strings.Cut(rest, " "); {
+			case rest == "" || !strings.HasPrefix(line, "#pragma") && strings.ContainsAny(line, "#_"), rest == "skipped here":
+			case first == "push_macro(\"P\")", first == "pop_macro(\"P\")", strings.HasPrefix(rest, "GCC poison "), strings.HasPrefix(rest, "GCC dependency "):
+			default:
+				keptWant = append(keptWant, strings.Join(strings.Fields(rest), " "))
+			}
+		}
+		normal := func(list []string) []string {
+			for i, s := range list {
+				list[i] = strings.NewReplacer(" ", "", "\t", "").Replace(s)
+			}
+			slices.Sort(list)
+			return list
+		}
+		if kept, keptWant = normal(kept), normal(keptWant); r.status != 0 || r.stderr != "" || !slices.Equal(kept, keptWant) {
+			t.Errorf("%s -E: status %d, said %q, wrote\n\t%s\nwant\n\t%s", filepath.Base(cc), r.status, r.stderr, strings.Join(kept, "\n\t"), strings.Join(keptWant, "\n\t"))
+		}
+	}
+}
+
+// inlineSaidOf compiles file in dir with cc and returns the exit status and
+// the warnings and errors as "file:line text", sorted.
+func inlineSaidOf(t *testing.T, dir, cc, file string, opts ...string) (int, []string) {
+	t.Helper()
+	diagnostic := regexp.MustCompile(`^([^ :]+:\d+):(?:\d+:)? (?:warning: |error: )?(.*?)(?: \[.*)?$`)
+	r := runIn(t, dir, cc, append(opts, "-c", "-o", "/dev/null", file)...)
+	var lines []string
+	for _, line := range strings.Split(r.stderr, "\n") {
+		if m := diagnostic.FindStringSubmatch(line); m != nil {
+			lines = append(lines, m[1]+" "+m[2])
+		}
+	}
+	slices.Sort(lines)
+	return r.status, lines
+}
+
+// TestDecimalConstantsPragma: gcc knows "#pragma STDC FLOAT_CONST_DECIMAL64",
+// which ISO C does not have. Off is all that gaston can do with it.
+func TestDecimalConstantsPragma(t *testing.T) {
+	const name = "'#pragma STDC FLOAT_CONST_DECIMAL64'"
+	src := "#pragma STDC FLOAT_CONST_DECIMAL64 OFF\n#pragma STDC FLOAT_CONST_DECIMAL64 DEFAULT\n#pragma STDC FLOAT_CONST_DECIMAL64 BOGUS\n" +
+		"#pragma STDC FLOAT_CONST_DECIMAL64\n#pragma STDC FLOAT_CONST_DECIMAL64 OFF junk\ndouble d = 1.5;\n"
+	dir := tree(t, map[string]string{"t.c": src, "on.c": "#pragma STDC FLOAT_CONST_DECIMAL64 ON\n_Static_assert(_Generic(1.5, double: 0, default: 1), \"\");\n"})
+	malformed := []string{"t.c:3 malformed " + name + ", ignored", "t.c:4 malformed " + name + ", ignored", "t.c:5 junk at end of " + name}
+	var all []string
+	for line := 1; line <= 5; line++ {
+		all = append(all, fmt.Sprintf("t.c:%d ISO C does not support %s", line, name))
+	}
+	all = append(all, malformed...)
+	slices.Sort(all)
+	for _, cc := range cppCompilers(t) {
+		for _, tt := range []struct {
+			opts  string
+			want  []string
+			fails bool
+		}{
+			{"", malformed, false},
+			{"-Wall", malformed, false},
+			{"-Wno-pragmas", nil, false},
+			{"-pedantic", all, false},
+			{"-pedantic-errors", all, true},
+			{"-pedantic-errors -w", nil, false},
+		} {
+			status, got := inlineSaidOf(t, dir, cc, "t.c", strings.Fields(tt.opts)...)
+			if !slices.Equal(got, tt.want) || (status != 0) != tt.fails {
+				t.Errorf("%s %s: status %d, said\n\t%s\nwant\n\t%s", filepath.Base(cc), tt.opts, status, strings.Join(got, "\n\t"), strings.Join(tt.want, "\n\t"))
+			}
+		}
+	}
+	// gcc makes the constant a _Decimal64; gaston says that it cannot.
+	if r := runIn(t, dir, driverBin(t), "-c", "-o", "/dev/null", "on.c"); r.status == 0 || !strings.Contains(r.stderr, "on.c:1: #pragma STDC FLOAT_CONST_DECIMAL64 ON is not supported") {
+		t.Errorf("on.c: status %d, said %q", r.status, r.stderr)
+	}
+	if checkGcc() {
+		if r := runIn(t, dir, "gcc", "-c", "-o", "/dev/null", "on.c"); r.status != 0 {
+			t.Errorf("gcc on.c: status %d, said %q", r.status, r.stderr)
+		}
+	}
+}
