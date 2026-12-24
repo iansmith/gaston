@@ -10,22 +10,6 @@ isnan
 gets
 
 # musl's <ctype.h>:
-isalnum_l
-isalpha_l
-isascii
-isblank_l
-iscntrl_l
-isdigit_l
-isgraph_l
-islower_l
-isprint_l
-ispunct_l
-isspace_l
-isupper_l
-isxdigit_l
-toascii
-tolower_l
-toupper_l
 
 # musl's <locale.h>:
 
