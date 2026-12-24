@@ -170,9 +170,12 @@ func newSymTable() *symTable {
 		"__builtin_popcount", "__builtin_popcountl", "__builtin_popcountll",
 		"__builtin_ffs", "__builtin_ffsl", "__builtin_ffsll",
 	} {
-		paramType := TypeUnsignedInt
+		paramType, long := TypeUnsignedInt, TypeUnsignedLong
+		if strings.HasPrefix(name, "__builtin_ffs") { // of a signed type, as ffs, ffsl and ffsll
+			paramType, long = TypeInt, TypeLong
+		}
 		if strings.HasSuffix(name, "ll") || strings.HasSuffix(name, "l") {
-			paramType = TypeUnsignedLong
+			paramType = long
 		}
 		st.funcs[name] = &FuncSig{
 			Name:          name,

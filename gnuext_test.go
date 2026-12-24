@@ -959,3 +959,18 @@ func TestClearPadding(t *testing.T) {
 		{"void f(void) { void (*q)(void *) = __builtin_clear_padding; }", "built-in function '__builtin_clear_padding' must be directly called", "must be directly called"},
 	})
 }
+
+// TestFfsSignature: __builtin_ffs, __builtin_ffsl and __builtin_ffsll take an
+// argument of a signed type, as gcc declares them and as ffs, ffsl and ffsll
+// do. The other bit builtins take an unsigned one.
+func TestFfsSignature(t *testing.T) {
+	st := newSymTable()
+	for name, want := range map[string]TypeKind{
+		"__builtin_ffs": TypeInt, "__builtin_ffsl": TypeLong, "__builtin_ffsll": TypeLong,
+		"__builtin_clz": TypeUnsignedInt, "__builtin_ctzl": TypeUnsignedLong, "__builtin_popcountll": TypeUnsignedLong,
+	} {
+		if sig := st.funcs[name]; sig == nil || len(sig.Params) != 1 || sig.Params[0] != want {
+			t.Errorf("%s: got %+v, want one parameter of type %v", name, sig, want)
+		}
+	}
+}
