@@ -486,31 +486,8 @@ scan:
 		return l.intLiteral(lval, start, l.pos)
 	}
 
-	// Character literals: 'x' or '\n' etc.
 	if c == '\'' {
-		l.pos++ // consume opening quote
-		if l.pos >= len(l.src) {
-			l.Error("unterminated character literal")
-			return 0
-		}
-		var val int
-		if l.src[l.pos] == '\\' {
-			l.pos++
-			var ok bool
-			if val, ok = l.scanEscape(); !ok {
-				return 0
-			}
-		} else {
-			val = int(l.src[l.pos])
-			l.pos++
-		}
-		if l.pos >= len(l.src) || l.src[l.pos] != '\'' {
-			l.Error("unterminated character literal")
-			return 0
-		}
-		l.pos++ // consume closing quote
-		lval.ival = val
-		return CHAR_LIT
+		return l.scanCharConst(lval, TypeChar)
 	}
 
 	if c == '"' {
@@ -518,18 +495,16 @@ scan:
 	}
 
 	// Identifiers and keywords.
-	if isLetter(c) {
-		start := l.pos
-		for l.pos < len(l.src) && (isLetter(l.src[l.pos]) || isDigit(l.src[l.pos])) {
-			l.pos++
-		}
-		word := l.src[start:l.pos]
+	if identCharLen(l.src, l.pos) > 0 {
+		word := l.scanIdentifier()
 		if elem, ok := literalPrefixes[word]; ok && l.pos < len(l.src) {
 			switch l.src[l.pos] {
 			case '"':
 				return l.scanString(lval, elem)
 			case '\'':
-				return l.scanTok(lval) // same value as the unprefixed literal
+				if word != "u8" {
+					return l.scanCharConst(lval, elem)
+				}
 			}
 		}
 		// Silently skip some storage-class and function specifiers.
