@@ -163,6 +163,9 @@ func (l *lexer) paramType(ct *CType, name string, late []declAttr) *CType {
 			msg = standardWarning(a, false, false, name)
 		case a.kind == attrNoReturn:
 			msg = l.returnsWarning(ct, a)
+			if with := typeNoReturn(ct); with != nil && msg == "" {
+				ct = with
+			}
 		case a.name == "warn_unused_result":
 			if with := typeWarnUnused(ct); with != nil {
 				ct = with

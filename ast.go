@@ -360,6 +360,7 @@ type Node struct {
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
 	Nodiscard     map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)
+	FuncEnds      map[*Node]funcEnd       // KindProgram only: of the function definitions (noreturnwarn.go)
 	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)
 	AsmLabels     map[string]string       // KindProgram only: symbol names given by asm labels, by source name
 	Align         int       // non-zero for _Alignas(N): required alignment in bytes

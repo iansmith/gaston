@@ -862,7 +862,7 @@ func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 	ret := ct.Fn.Ret
 	n.Type, n.StructTag, n.Pointee = ret.Kind, ret.Tag, ret.valuePointee()
 	n.NoProto, n.Fn = ct.Fn.NoProto, ct.Fn
-	if ds.noreturn {
+	if ds.noreturn && (d.Name != "main" || freestanding) { // else gcc has a warning in place of it
 		l.noReturn(n.Name)
 	}
 	if len(d.derivs) == 0 {

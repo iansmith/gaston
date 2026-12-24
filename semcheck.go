@@ -50,6 +50,7 @@ type symTable struct {
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	nodiscard   map[string]*nodiscardType // unusedresult.go
+	funcEnds    map[*Node]funcEnd         // noreturnwarn.go
 	discarded   *Node                   // the expression being checked whose value is not used: see checkDiscarded
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
 	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
@@ -400,7 +401,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
 	var errs []string
 	st.errs = &errs
-	st.symAttrs, st.nodiscard = prog.SymAttrs, prog.Nodiscard
+	st.symAttrs, st.nodiscard, st.funcEnds = prog.SymAttrs, prog.Nodiscard, prog.FuncEnds
 	resolveBlockScopes(prog, st, &errs)
 	defer st.forward.forget(prog.ForwardEnums)()
 
@@ -710,6 +711,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	case KindLabel:
 		checkStmt(n.Children[0], st, fn, errs)
 	case KindReturn:
+		st.returnStatement(n, fn)
 		if fn.Type == TypeVoid && len(n.Children) > 0 {
 			// Allow "return void_expr;" (GCC extension: return from void func with void call).
 			st.valueFromVoid(checkExpr(n.Children[0], st, errs), errs)

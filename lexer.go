@@ -43,6 +43,8 @@ type lexer struct {
 	std               []*stdSpec        // the values of the STD_ATTR tokens: stdattr.go
 	tagAligns         map[string]int    // see stdTagOnly
 	nodiscard         map[string]*nodiscardType // see unusedresult.go
+	funcEnds          map[*Node]funcEnd         // see noreturnwarn.go
+	closed            srcPos                    // the last closing brace of a block
 	attrEnd           int               // where the last __attribute__((...)) ends in src
 	closedStruct      bool              // the last '}' closed a struct or union body
 	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl

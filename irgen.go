@@ -26,6 +26,9 @@ type irGen struct {
 	locals          map[string]localInfo
 	inlineOnly      map[string]*Node  // functions with an inline definition only (globals.go)
 	inlineCopies    []*Node           // local copies of them to generate
+	funcEnds        map[*Node]funcEnd // see noreturnwarn.go
+	flow            flowMarks         // of the current function
+	ownReturns      map[string]bool   // see there
 	funcNames       map[string]bool   // names of user-defined functions (for IRFuncAddr detection)
 	tempN           int
 	labelN          int
@@ -151,7 +154,8 @@ func genIR(prog *Node) *IRProgram {
 			panic(r)
 		}
 	}()
-	g.prog.SymAttrs = prog.SymAttrs
+	g.prog.SymAttrs, g.funcEnds = prog.SymAttrs, prog.FuncEnds
+	g.ownReturns = ownReturns(prog.Children, func(*Node) {})
 
 	// First pass: collect struct definitions (semcheck has reported any errors).
 	var defErrs []string
@@ -282,7 +286,7 @@ func (g *irGen) genFunc(n *Node) {
 		Align: funcAlignOf(g.prog.SymAttrs, n.Name)}
 	g.tempN = 0
 	g.labelN = 0
-	g.lives = slotLives{}
+	g.lives, g.flow = slotLives{}, flowMarks{}
 	g.locals = make(map[string]localInfo)
 	g.currentFuncName = n.Name
 	g.staticLocals = make(map[string]string)
@@ -328,10 +332,12 @@ func (g *irGen) genFunc(n *Node) {
 
 	// Implicit void return at end of function, if something reaches it.
 	if g.ends(body, true) {
+		g.flow.end = true
 		g.emitReturn(Quad{Op: IRReturn})
 	}
 	g.genGotoPads()
 	g.resolveGotos()
+	g.warnReturns(n)
 	g.prog.Funcs = append(g.prog.Funcs, g.fn)
 }
 
@@ -505,6 +511,7 @@ func (g *irGen) genStmt(n *Node) {
 		g.genLabel(n.Name)
 		g.genStmt(n.Children[0])
 	case KindReturn:
+		g.flow.returns = append(g.flow.returns, returnPos(n))
 		if len(n.Children) > 0 && g.fn.ReturnType == TypeVoid {
 			// "return void_expr;" in a void function: evaluate for side effects, then return.
 			g.genDiscard(n.Children[0])
@@ -941,14 +948,8 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 	case KindUnary:
 		return g.genUnary(n)
 
-	case KindCall:
-		return g.genCall(n)
-
-	case KindFuncPtrCall:
-		return g.genFuncPtrCall(n)
-
-	case KindIndirectCall:
-		return g.genIndirectCall(n)
+	case KindCall, KindFuncPtrCall, KindIndirectCall:
+		return g.genAnyCall(n)
 
 	case KindVAArg:
 		return g.genVAArg(n)

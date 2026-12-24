@@ -1375,19 +1375,19 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:128
 		{
-			yyVAL.nodes = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction(yyDollar[1].fhead, yyDollar[3].node)))
+			yyVAL.nodes = yylex.(*lexer).withPending(yylex.(*lexer).defined(yylex.(*lexer).endFunction(yyDollar[1].fhead, yyDollar[3].node)))
 		}
 	case 7:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:130
 		{
-			yyVAL.nodes = yylex.(*lexer).withPending(yylex.(*lexer).extended(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction(yyDollar[2].fhead, yyDollar[4].node))))
+			yyVAL.nodes = yylex.(*lexer).withPending(yylex.(*lexer).extended(yylex.(*lexer).defined(yylex.(*lexer).endFunction(yyDollar[2].fhead, yyDollar[4].node))))
 		}
 	case 8:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:132
 		{
-			yyVAL.nodes = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction(yyDollar[1].fhead, yyDollar[4].node)))
+			yyVAL.nodes = yylex.(*lexer).withPending(yylex.(*lexer).defined(yylex.(*lexer).endFunction(yyDollar[1].fhead, yyDollar[4].node)))
 		}
 	case 9:
 		yyDollar = yyS[yypt-2 : yypt+1]
@@ -2563,6 +2563,7 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:607
 		{
+			yylex.(*lexer).closed = yyDollar[3].pos
 			yylex.(*lexer).afterLabel(yyDollar[2].nodes, labelAtEnd)
 			yylex.(*lexer).endBlock(yyDollar[2].nodes)
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindCompound, Children: yyDollar[2].nodes}

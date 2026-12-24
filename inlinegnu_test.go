@@ -184,7 +184,7 @@ func TestGNUInlineIgnored(t *testing.T) {
 		dir := tree(t, map[string]string{"t.c": src + "\n"})
 		for _, cc := range cppCompilers(t) {
 			r := runIn(t, dir, cc, "-c", "-o", "t.o", "t.c")
-			got := strings.Contains(strings.NewReplacer("\u2018", "'", "\u2019", "'").Replace(r.stderr), "warning: 'gnu_inline' attribute ignored")
+			got := strings.Contains(plainQuotes(r.stderr), "warning: 'gnu_inline' attribute ignored")
 			if r.status != 0 || got != warns {
 				t.Errorf("%s: %q: status %d, warning %v, want %v: %s", filepath.Base(cc), src, r.status, got, warns, r.stderr)
 			}

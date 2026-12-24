@@ -125,11 +125,11 @@ declaration_list
 external_declaration
 	: declaration              { $$ = yylex.(*lexer).withPending($1) }
 	| function_head old_end compound_stmt
-		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $3))) }
+		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).defined(yylex.(*lexer).endFunction($1, $3))) }
 	| EXTENSION function_head old_end compound_stmt
-		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).extended(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($2, $4)))) }
+		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).extended(yylex.(*lexer).defined(yylex.(*lexer).endFunction($2, $4)))) }
 	| function_head old_declarations old_end compound_stmt
-		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs(yylex.(*lexer).endFunction($1, $4))) }
+		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).defined(yylex.(*lexer).endFunction($1, $4))) }
 	| untyped_declarator_list ';'
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs($1.nodes)) }
 	| asm_template ')' ';'     { $$ = nil }
@@ -604,7 +604,7 @@ assign_expr
 
 compound_stmt
 	: '{' block_item_list '}'
-		{ yylex.(*lexer).afterLabel($2, labelAtEnd); yylex.(*lexer).endBlock($2); $$ = &Node{Pos: $<pos>1, Kind: KindCompound, Children: $2} }
+		{ yylex.(*lexer).closed = $<pos>3; yylex.(*lexer).afterLabel($2, labelAtEnd); yylex.(*lexer).endBlock($2); $$ = &Node{Pos: $<pos>1, Kind: KindCompound, Children: $2} }
 	;
 
 statement

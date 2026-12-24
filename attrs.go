@@ -1090,6 +1090,9 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 				msg := standardWarning(a, false, false, name)
 				if a.kind == attrNoReturn {
 					msg = l.returnsWarning(l.typedefs[name], a)
+					if ct := typeNoReturn(l.typedefs[name]); ct != nil && msg == "" {
+						l.changeTypedef(name, ct)
+					}
 				}
 				if msg != "" {
 					l.warn(msg)
@@ -1326,6 +1329,7 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 		}
 	}
 	l.funcLinkage(decls)
+	l.knownReturns(decls)
 	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels, Nodiscard: l.nodiscard,
-		ForwardEnums: l.forwardEnums}
+		ForwardEnums: l.forwardEnums, FuncEnds: l.funcEnds}
 }
