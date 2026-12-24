@@ -1359,3 +1359,6 @@ expat configure PASS
 expat make PASS
 expat check PASS
 expat check:runtests PASS
+sqlite configure PASS
+sqlite make PASS
+sqlite run PASS

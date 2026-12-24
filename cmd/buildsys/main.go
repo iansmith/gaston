@@ -141,6 +141,21 @@ var packages = []pkg{
 		// runtests_cxx needs a C++ compiler.
 		{name: "check", argv: []string{"make", "{j}", "check", "check_PROGRAMS=runtests", "TESTS=runtests"}},
 	}},
+	{name: "sqlite", dir: "sqlite-autoconf-3460100", steps: []step{
+		// Line editing and loadable extensions need libraries of the host's and dlopen.
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--disable-shared",
+			"--disable-readline", "--disable-editline", "--disable-dynamic-extensions"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		// The amalgamation has no tests.
+		{name: "run", argv: []string{"./sqlite3", ":memory:"},
+			stdin: "create table t(a integer primary key, b real, c text);\n" +
+				"with recursive n(i) as (select 1 union all select i+1 from n where i<1000) " +
+				"insert into t select i, i/8.0, printf('%04d',i) from n;\n" +
+				"create index tc on t(c);\nselect count(*), sum(a), sum(b), max(c) from t;\n" +
+				"select group_concat(c, ',') from (select c from t where c like '099%' order by c desc limit 3);\n" +
+				"pragma integrity_check;\n",
+			wants: "1000|500500|62562.5|1000\n0999,0998,0997\nok\n"},
+	}},
 }
 
 // A result is one line of the baseline: a step, or one test of a step that

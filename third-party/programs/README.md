@@ -84,7 +84,7 @@ since PR #100, and it passes.
 ## Their own build systems
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
-diffutils, gzip, xz, tar, ncurses and expat with their own `configure` and `make` and `CC="gaston -musl"`,
+diffutils, gzip, xz, tar, ncurses, expat and SQLite with their own `configure` and `make` and `CC="gaston -musl"`,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
 one for each test that automake's or GNU make's test driver or an Autotest
 suite reports. It exits 1 on
@@ -104,8 +104,8 @@ a package can be compared:
 
     go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
 
-libtool takes `-static` off the command line, so for libpng, PCRE2 and xz the
-reference is a script that runs `musl-gcc -static "$@"`.
+libtool takes `-static` off the command line, so for the packages that use it
+(libpng, PCRE2, xz, expat, SQLite) the reference is a script that runs `musl-gcc -static "$@"`.
 
 ### Where configure answers differently from musl-gcc
 
@@ -124,6 +124,7 @@ reference is a script that runs `musl-gcc -static "$@"`.
 | tar | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
 | ncurses | none | | | |
 | expat | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
+| sqlite | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
 
 ## What the failures are (master after PR #111)
 
