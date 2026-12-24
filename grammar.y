@@ -467,6 +467,9 @@ designator_list
 designator
 	: '.' member_name             { $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: ".", Name: $2} }
 	| '[' const_int_expr ']'      { $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "[", Val: $2} }
+	/* GNU: a range of elements that all get the value */
+	| '[' const_int_expr ELLIPSIS const_int_expr ']'
+		{ $$ = yylex.(*lexer).rangeDesignator($<pos>1, $2, $4) }
 	;
 
 initializer

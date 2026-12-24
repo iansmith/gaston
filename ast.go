@@ -208,7 +208,8 @@ const (
 	KindInitList  // { entry, entry, ... } — Children = KindInitEntry nodes in source order
 	KindInitEntry // one initializer entry: Op="" plain, Op="." field designator, Op="[" index designator;
 	// in a designator list like ".a.b[2]" each entry's child is the next one.
-	// Name = field name when Op=="."; Val = index when Op=="["
+	// Name = field name when Op=="."; Val = index when Op=="["; the GNU range
+	// "[first ... last]" has Val = first and Dim2 = last - first
 	// Children[0] = value expression or nested KindInitList
 
 	// KindCompoundLit: (Type){ init_list } — anonymous temporary with init list (C99 §6.5.2.5).
