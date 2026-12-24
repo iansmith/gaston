@@ -539,8 +539,12 @@ scan:
 		// GCC __attribute__((...)) — scan and consume the ((...)) block.
 		// Only the attributes of a struct type become tokens (see attrs.go).
 		if word == "__attribute__" || word == "__attribute" {
+			misplaced, reported := l.misplacedAttribute(), l.errors
 			l.scope.attrAfter = l.scope.attrAfter || l.prevTok == ')'
 			toks, vals := l.scanAttribute()
+			if misplaced && l.errors == reported {
+				l.Error("syntax error before '" + word + "': no attribute follows an expression")
+			}
 			if len(toks) == 0 {
 				return l.lex(lval)
 			}

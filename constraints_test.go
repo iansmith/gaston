@@ -1156,3 +1156,36 @@ func TestExternTypeofLocal(t *testing.T) {
 func TestExternTypeofLocalRun(t *testing.T) {
 	checkGccProgram(t, "testdata/extern_typeof_local.want", "testdata/extern_typeof_local.c")
 }
+
+// TestMisplacedAttribute: an attribute begins a declaration or a statement or
+// follows a specifier or a declarator. After an initializer or inside an
+// expression gcc has a syntax error ("expected ';' before '__attribute__'").
+func TestMisplacedAttribute(t *testing.T) {
+	const u = "__attribute__((unused))"
+	checkSeverities(t, []sevTest{
+		{ok, "int xk " + u + " = 0, xj " + u + "; static int xs " + u + " = 1; for (int xm " + u + " = 0; xm < 1; xm++) ; for (" + u + " int xm = 0; xm < 1; xm++) ;", false},
+		{ok, "int *xp = (int " + u + " *)0; struct s *xq = (struct s " + u + " *)vp; I *xr = (I " + u + " *)vp; l = sizeof(struct { char c; int i; } __attribute__((packed))); l = sizeof(int " + u + ");", false},
+		{ok, "void (*xp)(int xa " + u + ") = (void (*)(int xa " + u + "))fp; (void)xp;", false},
+		{ifPedantic, "i = ({ int xj " + u + " = 1; xj; }) + 1;", false},
+		{ok, "xl: " + u + " i++; goto xl;", false},
+		{ok, "i++; " + u + " int xk; i = 1; switch (i) { case 1: i = 2; __attribute__((fallthrough)); case 2: break; }", false},
+		{ok, "struct xs { int a : 3 " + u + "; int b " + u + ", c[2] " + u + "; } " + u + "; enum xe { XA " + u + " = 1, XB } " + u + "; int xg(int a " + u + ", int b) " + u + "; int xa[3] " + u + "; char xc[] " + u + " = \"abc\";", true},
+		{ok, "int xg(a, b) int a " + u + "; int b; { return b; } " + u + " static int xv; " + u + " int xh(void) { return 2; }", true},
+		{always, "int xk = 0 " + u + ";", false},
+		{always, "int xk = 0 " + u + ";", true},
+		{always, "int xk = 0, xj = 1 " + u + ";", false},
+		{always, "for (int xk = 0 " + u + "; xk < 1; xk++) ;", false},
+		{always, "char xc[] = \"abc\" " + u + ";", true},
+		{always, "int xk = (0 " + u + ");", false},
+		{always, "struct s xv = { 1 " + u + " };", true},
+		{always, "i " + u + ";", false},
+		{always, "i " + u + " = 1;", false},
+		{always, "i = 1 " + u + ";", false},
+		{always, "i++ " + u + ";", false},
+		{always, "if (i " + u + ") ;", false},
+		{always, "f1(i " + u + ");", false},
+		{always, "1 " + u + ";", false},
+		{always, "int xf(void) { return 1 " + u + "; }", true},
+		{always, "void xf(void) { return " + u + "; }", true},
+	})
+}
