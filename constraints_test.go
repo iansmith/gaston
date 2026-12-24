@@ -1114,3 +1114,21 @@ func TestIncompleteObject(t *testing.T) {
 		{always, "extern const enum xie xceo; int xf(void) { return xceo; }", true},
 	})
 }
+
+// TestAlignofIncompleteRun: _Alignof of a declared object of incomplete type
+// is what gcc has (testdata/alignof_incomplete.c); of the type, or of an
+// object that is only pointed to, it is an error. (The rows have __alignof__
+// because "_Alignof (expression)" is not ISO C.)
+func TestAlignofIncompleteRun(t *testing.T) {
+	const decls = "extern struct xinc xobj, *xop; extern union xuinc xuo; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "int xn = __alignof__(xobj) + __alignof__(xuo) + __alignof__((xobj));", true},
+		{ifPedantic, "extern enum xie xeo; int xn = __alignof__(xeo);", true},
+		{always, decls + "int xn = __alignof__(*xop);", true},
+		{always, decls + "int xn = _Alignof(struct xinc);", true},
+		{always, decls + "int xn = __alignof__(union xuinc);", true},
+		{always, decls + "int xn = sizeof xobj;", true},
+		{always, decls + "int xn = sizeof(xuo);", true},
+	})
+	checkGccProgram(t, "testdata/alignof_incomplete.want", "testdata/alignof_incomplete.c")
+}

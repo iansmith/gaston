@@ -1225,6 +1225,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			object = child
 			st.keepsArray = true
 			st.unconverted = child
+			if child.Kind == KindVar {
+				st.lvalueOnly = child
+			}
 			checkExpr(child, st, errs)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
@@ -1257,6 +1260,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			ct = ct.Pointee
 		}
 		_, align, err := layoutOf(ct, st.structDefs)
+		if err != nil && object != nil && object.Kind == KindVar && ct.Kind != TypeIntArray {
+			// As in gcc, a declared object has an alignment before its type is
+			// complete: 1, or for an enum that of unsigned int, which the
+			// alignment that its declarations ask for may raise.
+			align, err = 1, nil
+			if ct.Kind == TypeVoid {
+				_, align, _ = layoutOf(leafCType(TypeUnsignedInt), st.structDefs)
+			}
+		}
 		if err != nil {
 			*errs = append(*errs, fmt.Sprintf("_Alignof: %v", err))
 		}
