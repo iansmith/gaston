@@ -684,7 +684,7 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 		var v IRAddr
 		switch n.Type {
 		case TypeVoid:
-			g.genExpr(e)
+			g.genDiscard(e)
 			return
 		case TypeStruct:
 			v = g.aggregatePtr(g.genStructValue(e))

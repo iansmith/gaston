@@ -439,8 +439,10 @@ func (g *irGen) genStmt(n *Node) {
 	defer g.endLives(g.beginLives(&g.lives.stmt))
 	switch n.Kind {
 	case KindExprStmt:
-		if len(n.Children) > 0 && !g.namesFunction(n.Children[0]) {
-			g.genExpr(n.Children[0])
+		if len(n.Children) > 0 && n.Name != "" {
+			g.genExpr(n.Children[0]) // the operand of an asm without instructions
+		} else if len(n.Children) > 0 {
+			g.genDiscard(n.Children[0])
 		}
 	case KindCompound:
 		defer g.endLives(g.beginLives(&g.lives.block))
@@ -505,7 +507,7 @@ func (g *irGen) genStmt(n *Node) {
 	case KindReturn:
 		if len(n.Children) > 0 && g.fn.ReturnType == TypeVoid {
 			// "return void_expr;" in a void function: evaluate for side effects, then return.
-			g.genExpr(n.Children[0])
+			g.genDiscard(n.Children[0])
 			g.emitReturn(Quad{Op: IRReturn})
 			return
 		}
@@ -630,7 +632,7 @@ func (g *irGen) genFor(n *Node) {
 	switch init := n.Children[0]; {
 	case init == nil:
 	case init.Kind != KindCompound && !dead:
-		g.genExpr(init)
+		g.genDiscard(init)
 	case init.Kind == KindCompound:
 		if dead {
 			g.dead = deadEntry{stmt: init} // declared, not initialized
@@ -667,7 +669,7 @@ func (g *irGen) genFor(n *Node) {
 		if post != nil && post.Kind == KindCompound {
 			g.genStmt(post)
 		} else if post != nil {
-			g.genExpr(post)
+			g.genDiscard(post)
 		}
 		g.emitJump(condLabel)
 	}
@@ -732,7 +734,7 @@ func (g *irGen) genSwitch(n *Node) {
 		// The value is the same in every execution (decideSwitch): no
 		// comparisons, and the body without what the label does not reach.
 		if n.Cond.evaluated() {
-			g.genExpr(n.Children[0])
+			g.genDiscard(n.Children[0])
 		}
 		target := endLabel
 		for _, c := range cases {
@@ -927,9 +929,7 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 
 	case KindCommaExpr:
 		// C comma operator: evaluate left for side effects, return value of right.
-		if !g.namesFunction(n.Children[0]) {
-			g.genExpr(n.Children[0])
-		}
+		g.genDiscard(n.Children[0])
 		return g.genExpr(n.Children[1])
 
 	case KindTernary:
@@ -954,6 +954,10 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		return g.genVAArg(n)
 
 	case KindCast:
+		if n.Type == TypeVoid {
+			g.genDiscard(n.Children[0])
+			return IRAddr{Kind: AddrNone}
+		}
 		if isComplex(n) || isComplex(n.Children[0]) {
 			return g.genComplexCast(n)
 		}
@@ -1058,7 +1062,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		// evaluated for their side effects.
 		v := g.builtinArg(n, 0)
 		for _, hint := range n.Children[1:] {
-			g.genExpr(hint)
+			g.genDiscard(hint)
 		}
 		return v
 	case "__builtin_isless", "__builtin_islessequal", "__builtin_isgreater",
@@ -1081,7 +1085,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(vaListDef().Size)})
 		return IRAddr{}
 	case "__builtin_va_end":
-		g.genExpr(n.Children[0]) // for side effects
+		g.genDiscard(n.Children[0])
 		return IRAddr{}
 	case "__builtin_unreachable":
 		// No-op: generates no code. Returns a dummy temp.
