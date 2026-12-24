@@ -136,6 +136,9 @@ func (st *symTable) constPart(n *Node) (plan *initPlan, off int, f *StructField,
 // (gcc reads "const int k = 1;" of a block too) the initializer is folded
 // here, on a copy, if it can be: the object itself is initialized by code.
 func (st *symTable) constPlan(e *symEntry) *initPlan {
+	if e.init == nil && e.autoInit == nil {
+		st.planAhead(e) // while parsing
+	}
 	if e.init != nil || e.autoInit == nil {
 		return e.init
 	}
