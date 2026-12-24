@@ -39,6 +39,7 @@ package main
 // Keywords
 %token <ival> CONST
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
+%token BOOL
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE
@@ -286,6 +287,7 @@ type_keyword
 	| UNSIGNED  { $$ = UNSIGNED }
 	| INT128    { $$ = INT128 }
 	| COMPLEX   { $$ = COMPLEX }
+	| BOOL      { $$ = BOOL }
 	;
 
 /* The lexer collects all other attributes, and "aligned" away from a struct or

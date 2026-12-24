@@ -1,0 +1,100 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// c23_test.go: C23 as gcc 13 has it with -std=c2x and -std=gnu2x.
+
+// TestC23Programs compiles each program of testdata/c23 with -std=c2x, runs it
+// and compares what it prints with its .out file, which is gcc 13's output.
+func TestC23Programs(t *testing.T) {
+	requireProgRunner(t)
+	lib := buildLibgastonc(t)
+	sources, err := filepath.Glob("testdata/c23/*.c")
+	if err != nil || len(sources) == 0 {
+		t.Fatal(sources, err)
+	}
+	for _, src := range sources {
+		name := strings.TrimSuffix(filepath.Base(src), ".c")
+		t.Run(name, func(t *testing.T) {
+			want, err := os.ReadFile(strings.TrimSuffix(src, ".c") + ".out")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			obj, bin := filepath.Join(dir, name+".o"), filepath.Join(dir, name)
+			cStd, _ = parseCStandard("c2x")
+			said, err := quietly(t, func() error { return compileObjPath(src, obj, nil) })
+			cStd = gnu17
+			if err != nil {
+				t.Fatalf("compile: %v\n%s", err, said)
+			}
+			if err := link(bin, []string{obj, lib}); err != nil {
+				t.Fatalf("link: %v", err)
+			}
+			if got := outputAndStatus(t, progCmd(bin)); got != string(want) {
+				t.Errorf("got\n%swant\n%s", got, want)
+			}
+			if checkGcc() && runsNatively() {
+				ref := filepath.Join(dir, name+".gcc")
+				if out, err := exec.Command("gcc", "-std=c2x", "-w", "-o", ref, src).CombinedOutput(); err != nil {
+					t.Fatalf("gcc: %v\n%s", err, out)
+				}
+				if got := outputAndStatus(t, exec.Command(ref)); got != string(want) {
+					t.Errorf("gcc disagrees with %s.out:\n%s", name, got)
+				}
+			}
+		})
+	}
+}
+
+// c23Modes are the options that each of c23Forms is compiled with.
+var c23Modes = []string{"-std=c2x", "-std=gnu2x -pedantic-errors", "-std=gnu17", "-std=c11 -pedantic-errors"}
+
+// c23Forms are translation units with what becomes of them in c23Modes: '.' is
+// compiled, 'E' refused.
+var c23Forms = []struct{ src, want string }{
+	{"bool b = true; int f(void) { return sizeof(bool) + false; }", "..EE"},
+	{"_Static_assert(_Generic(true, bool: 1, default: 0) && _Generic(+true, int: 1));", "..EE"},
+	{"#if true && !false\nint x;\n#else\n#error no\n#endif\n#ifdef true\n#error macro\n#endif", "..EE"},
+	{"#if true\n#error\n#endif\nint bool, true, false;", "EE.."},
+	{"typedef int bool; bool x;", "EE.."},
+	{"#include <stdbool.h>\nbool x = true;\n#ifndef __bool_true_false_are_defined\n#error\n#endif", "...."},
+	{"#include <stdbool.h>\n#ifdef bool\n#error\n#endif", "..EE"},
+	{"int _Bool;", "EEEE"},
+	{"typedef int _Bool;", "EEEE"},
+	{"unsigned _Bool x;", "EEEE"},
+	{"_Bool _Bool x;", "EEEE"},
+	{"_Bool _Complex x;", "EEEE"},
+	{"void *p = false;", "EEEE"},
+	{"void *p = (_Bool)0;", "EEEE"},
+	{"void g(int *); void f(_Bool b) { g((_Bool)0); }", "EEEE"},
+	{"int *f(void) { return (_Bool)0; }", "EEEE"},
+	{"int f(int *p, int n) { return p != (_Bool)0 && (n ? p : (_Bool)0) == (void *)(_Bool)0; }", "...."},
+}
+
+func TestC23Forms(t *testing.T) {
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	dir := tree(t, nil)
+	for _, tt := range c23Forms {
+		if err := os.WriteFile(filepath.Join(dir, "t.c"), []byte(tt.src+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for i, opts := range c23Modes {
+			for _, cc := range compilers {
+				r := runIn(t, dir, cc, append(strings.Fields(opts), "-w", "-c", "-o", os.DevNull, "t.c")...)
+				if got := r.status != 0; got != (tt.want[i] == 'E') {
+					t.Errorf("%s %s: refused: %v\n%s\n%s", filepath.Base(cc), opts, got, tt.src, r.stderr)
+				}
+			}
+		}
+	}
+}

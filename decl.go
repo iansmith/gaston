@@ -235,7 +235,7 @@ func arithmeticType(count map[int]int) *CType {
 			return nil
 		}
 		switch tok {
-		case VOID, CHAR, SHORT, INT, FLOAT, DOUBLE, INT128:
+		case VOID, CHAR, SHORT, INT, FLOAT, DOUBLE, INT128, BOOL:
 			if tok == INT && count[SHORT] > 0 {
 				continue // "short int"
 			}
@@ -282,6 +282,8 @@ func arithmeticType(count map[int]int) *CType {
 	switch base {
 	case VOID:
 		return leafCType(TypeVoid)
+	case BOOL:
+		return leafCType(TypeBool)
 	case FLOAT:
 		return leafCType(TypeFloat)
 	}

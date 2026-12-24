@@ -89,8 +89,6 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 		asmLabels:     make(map[string]string),
 	}
 	l.sym.implicit.lex = l
-	// _Bool needs no keyword of its own: it is a type name like any other.
-	l.typedefs["_Bool"] = leafCType(TypeBool)
 	// The names that GCC too knows without a declaration.
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)
@@ -274,6 +272,8 @@ var keywords = map[string]int{
 	"__typeof__":       TYPEOF,
 	"__auto_type":      AUTO_TYPE,
 	"__label__":        LOCAL_LABEL,
+	"_Bool":            BOOL,
+	"bool":             BOOL, // C2X
 	"__int128":         INT128,
 	"__int128_t":       INT128,
 	"signed":           SIGNED,
@@ -559,6 +559,9 @@ scan:
 		}
 		if tok := l.complexWord(word, lval); tok != 0 {
 			return tok
+		}
+		if word == "true" || word == "false" {
+			return boolConstant(word, lval)
 		}
 		if word == "__thread" || word == "_Thread_local" || word == "thread_local" {
 			l.threadSpecifier(word)

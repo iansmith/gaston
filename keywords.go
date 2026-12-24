@@ -23,8 +23,7 @@ func (s cStandard) reserves(word string) bool {
 	return true
 }
 
-// missingKeywords are the keywords of C23 that gaston does not implement. A
-// program gets bool, true and false from <stdbool.h>.
+// missingKeywords are the keywords of C23 that gaston does not implement.
 var missingKeywords = map[string]bool{
-	"bool": true, "true": true, "false": true, "nullptr": true, "constexpr": true, "typeof_unqual": true,
+	"nullptr": true, "constexpr": true, "typeof_unqual": true,
 }

@@ -568,9 +568,11 @@ long double _Complex clog10l(long double _Complex z);
 /* gaston built-in <stdbool.h> */
 #ifndef _STDBOOL_H
 #define _STDBOOL_H
+#if !defined __STDC_VERSION__ || __STDC_VERSION__ <= 201710L
 #define bool  _Bool
 #define true  1
 #define false 0
+#endif
 #define __bool_true_false_are_defined 1
 #endif
 `,
@@ -4670,7 +4672,7 @@ func (e *ifEval) unary(live bool) ifValue {
 	case t.kind == ppChar:
 		return e.char(t.text)
 	case t.kind == ppIdent:
-		return ifValue{} // not a macro
+		return ifBool(t.text == "true" && cStd.reserves("true")) // else no macro
 	}
 	e.fail("token %q is not valid in preprocessor expressions", t.text)
 	return ifValue{}
