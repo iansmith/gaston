@@ -143,3 +143,87 @@ func TestShiftCountWarning(t *testing.T) {
 		"usr/u.h:3: right shift count >= width of type", "usr/u.h:5: left shift count is negative",
 	})
 }
+
+// TestOverflowConversionWarning: a constant that a conversion as if by
+// assignment changes, as gcc 13 has it: 174 warnings in the 286 lines of
+// testdata/warn_overflow_conv.c, in assignments, initializers, arguments and
+// return statements, to integer types, enumerations and bit-fields, from
+// integer and floating constants. The values and the names of the types are
+// gcc's, except that gcc names a typedef and gaston the type it stands for.
+// For a macro of a system header the place is where the program uses it.
+func TestOverflowConversionWarning(t *testing.T) {
+	checkGccWarnings(t, "warn_overflow_conv")
+	checkWarningClass(t, "overflow", "unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"unsigned char f(void) { return 300; }\n")
+	checkWarningClass(t, "overflow", "overflow in conversion from 'double' to 'int' changes value from '1.0e+10' to '2147483647'",
+		"int f(void) { return 1e10; }\n")
+	checkWarningClass(t, "overflow", "conversion from 'long unsigned int' to 'unsigned int' changes value from '18446744073709551615' to '4294967295'",
+		"void g(unsigned); void f(void) { g(0xffffffffffffffff); }\n")
+	checkWarningsIn(t, map[string]string{
+		"sys/s.h": "#define SSET(v, c) ((v) = (c))\n" +
+			"#define SBIG 300\n" +
+			"#define SSETSBIG(v) ((v) = 300)\n" +
+			"#define SARG(e) (e)\n" +
+			"#define SINIT(n) unsigned char n = 300\n" +
+			"#define SDECL(n, c) unsigned char n = c\n" +
+			"static inline unsigned char sfn(void) { return 300; }\n",
+		"usr/u.h": "#define USET(v, c) ((v) = (c))\n" +
+			"#define UBIG 300\n" +
+			"#define USETUBIG(v) ((v) = 300)\n" +
+			"#define UARG(e) (e)\n" +
+			"#define UINIT(n) unsigned char n = 300\n" +
+			"#define UDECL(n, c) unsigned char n = c\n" +
+			"static inline unsigned char ufn(void) { return 300; }\n",
+		"a.c": "#include <s.h>\n" +
+			"#include \"u.h\"\n" +
+			"unsigned char x, y;\n" +
+			"SINIT(g1);\n" +
+			"SDECL(g2, 300);\n" +
+			"SDECL(g3, SBIG);\n" +
+			"UINIT(g4);\n" +
+			"UDECL(g5, 300);\n" +
+			"UDECL(g6, SBIG);\n" +
+			"SDECL(g7, UBIG);\n" +
+			"unsigned char g8 = SBIG;\n" +
+			"unsigned char g9 = UBIG;\n" +
+			"void g(void)\n" +
+			"{\n" +
+			"\tSSET(x, 300);\n" +
+			"\tSSET(x, SBIG);\n" +
+			"\tSSETSBIG(x);\n" +
+			"\tx = SBIG;\n" +
+			"\tx = SARG(300);\n" +
+			"\tSARG(x = 300);\n" +
+			"\tSARG(x) = 300;\n" +
+			"\tUSETUBIG(x);\n" +
+			"\tx = UBIG;\n" +
+			"\tUARG(SSET(x, 300));\n" +
+			"}\n",
+	}, []string{
+		"a.c:11: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:15: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:16: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:17: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:18: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:19: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:20: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:21: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:24: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:4: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:5: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:6: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:8: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"a.c:9: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"usr/u.h:2: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"usr/u.h:2: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"usr/u.h:2: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"usr/u.h:3: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"usr/u.h:5: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+		"usr/u.h:7: unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'",
+	})
+	// gcc: "to 'u8' {aka 'unsigned char'}".
+	_, warnings := compileWarnings(t, "typedef unsigned char u8; u8 v = 300;")
+	if want := "unsigned conversion from 'int' to 'unsigned char' changes value from '300' to '44'"; !strings.Contains(warnings, want) {
+		t.Errorf("typedef: warnings %q, want %q", warnings, want)
+	}
+}

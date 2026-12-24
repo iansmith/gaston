@@ -46,6 +46,7 @@ type symTable struct {
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	unevaluated int                     // what is being checked is inside this many operands that are not evaluated (evalwarn.go)
+	intoBits    int                     // the width of the bit-field that the next checkConversion converts to, or 0
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	nodiscard   map[string]*nodiscardType // unusedresult.go
@@ -1038,6 +1039,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if lhsType == TypeStruct && rhsType != TypeStruct {
 			*errs = append(*errs, "assignment of a non-struct value to a struct")
 		}
+		st.intoBits = n.Children[0].BitWidth
 		st.checkConversion(typeOf(n.Children[0]), rhs, "assignment", errs)
 		// Assignment expression has the type of the LHS (C standard).
 		// Propagate pointer metadata so callers (e.g. f(a = b)) see the correct pointee.

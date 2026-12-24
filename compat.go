@@ -176,6 +176,8 @@ func (st *symTable) report(errs *[]string, sev severity, format string, args ...
 // names the operation in messages: "assignment", "initialization", ... Values
 // of struct type and void are left to checkValues.
 func (st *symTable) checkConversion(to *CType, from *Node, what string, errs *[]string) {
+	st.warnConversion(to, st.intoBits, from)
+	st.intoBits = 0
 	to, val := unqualified(to), unqualified(decay(typeOf(from)))
 	toPtr, fromPtr := isPtrType(to.Kind), isPtrType(val.Kind)
 	switch {
