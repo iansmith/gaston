@@ -34,6 +34,7 @@ var intSemanticsTests = []string{
 	"builtin_address",
 	"builtin_abs_types",
 	"builtin_static_forward",
+	"builtin_unused_name",    // "(void)__builtin_trap;": the name of a builtin without an address, where the value is not used
 	"builtin_old_definition", // an old-style definition discards the built-in function, unless the name was declared before
 	"builtin_expect",
 	"builtin_expect_pointer",

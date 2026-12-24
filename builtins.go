@@ -277,7 +277,7 @@ func (st *symTable) usesLibrary(name, symbol string) {
 // address is the address of the function, also when a call of it is expanded
 // in line. The other built-in functions have no address, and gcc says so
 // where one would become a pointer: everywhere but in the operand of sizeof,
-// _Alignof and typeof.
+// _Alignof and typeof, and where the value is not used (checkDiscarded).
 func (st *symTable) functionNamed(n *Node, errs *[]string) *FuncType {
 	if symbol, ok := librarySymbol(n.Name); ok {
 		st.knownBuiltin(n.Name)
@@ -288,10 +288,38 @@ func (st *symTable) functionNamed(n *Node, errs *[]string) *FuncType {
 	if sig == nil {
 		return nil
 	}
-	if sig.Predeclared && strings.HasPrefix(n.Name, builtinPrefix) && st.unconverted != n {
+	if st.onlyCalled(n.Name) && st.unconverted != n {
 		*errs = append(*errs, fmt.Sprintf("built-in function '%s' must be directly called", n.Name))
 	}
 	return sig.funcType()
+}
+
+// onlyCalled reports whether name is a built-in function that has no address.
+func (st *symTable) onlyCalled(name string) bool {
+	if _, ok := librarySymbol(name); ok {
+		return false
+	}
+	sig := st.funcs[name]
+	return sig != nil && sig.Predeclared && strings.HasPrefix(name, builtinPrefix)
+}
+
+// checkDiscarded checks the expression n.Children[i], whose value is not
+// used: an expression statement, the operand of a cast to void, the left
+// operand of a comma, and through those the right operand of a comma and the
+// value of a statement expression. A function that is named there is not
+// converted to a pointer, so gcc accepts there the name of a built-in
+// function that has no address, also as the operand of "*":
+// "(void)__builtin_trap;". There is nothing to evaluate for it.
+func (st *symTable) checkDiscarded(n *Node, i int, errs *[]string) TypeKind {
+	name := n.Children[i]
+	for name.Kind == KindDeref {
+		name = name.Children[0]
+	}
+	if name.Kind == KindVar && st.lookup(name.Name) == nil && st.onlyCalled(name.Name) {
+		n.Children[i] = &Node{Kind: KindNum, Pos: n.Children[i].Pos}
+	}
+	st.discarded = n.Children[i]
+	return checkExpr(n.Children[i], st, errs)
 }
 
 // nameLibraryBuiltins gives the library functions that the program prog uses

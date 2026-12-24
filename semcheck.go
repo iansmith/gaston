@@ -46,6 +46,7 @@ type symTable struct {
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
+	discarded   *Node                   // the expression being checked whose value is not used: see checkDiscarded
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
 	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
 	extension   int                     // what is being checked is inside this many __extension__
@@ -623,7 +624,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	switch n.Kind {
 	case KindExprStmt:
 		if len(n.Children) > 0 {
-			checkExpr(n.Children[0], st, errs)
+			st.checkDiscarded(n, 0, errs)
 		}
 	case KindCompound:
 		defer st.endBlock(len(st.implicit.open))
@@ -642,7 +643,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			if n.Children[0].Kind == KindCompound {
 				checkStmt(n.Children[0], st, fn, errs)
 			} else {
-				checkExpr(n.Children[0], st, errs)
+				st.checkDiscarded(n, 0, errs)
 			}
 		}
 		if n.Children[1] != nil {
@@ -652,7 +653,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			if n.Children[2].Kind == KindCompound {
 				checkStmt(n.Children[2], st, fn, errs)
 			} else {
-				checkExpr(n.Children[2], st, errs)
+				st.checkDiscarded(n, 2, errs)
 			}
 		}
 		checkStmt(n.Children[3], st, fn, errs)
@@ -1052,8 +1053,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		return TypeInt
 
 	case KindCommaExpr:
-		checkExpr(n.Children[0], st, errs)
-		checkExpr(n.Children[1], st, errs)
+		discarded := st.discarded == n
+		st.checkDiscarded(n, 0, errs)
+		if discarded {
+			st.checkDiscarded(n, 1, errs)
+		} else {
+			checkExpr(n.Children[1], st, errs)
+		}
 		n.sameBits(n.Children[1])
 		return setType(n, decay(typeOf(n.Children[1])))
 
@@ -1322,7 +1328,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindCast:
 		// (type)expr — target type already set by the grammar action.
 		resolveTypeof(n, st, errs)
-		checkExpr(n.Children[0], st, errs)
+		if n.Type == TypeVoid {
+			st.checkDiscarded(n, 0, errs)
+		} else {
+			checkExpr(n.Children[0], st, errs)
+		}
 		if n.Op == arraySizeOp {
 			checkInteger(n.Children[0], "size of array", errs)
 		}
@@ -1350,10 +1360,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		fn := st.currentFunc
 		defer st.endBlock(len(st.implicit.open))
 		// Check the body in order, noting the type of the last expression.
+		discarded := st.discarded == n
 		last := leafCType(TypeVoid)
-		for _, child := range n.Children {
+		for i, child := range n.Children {
 			if child.Kind == KindExprStmt && len(child.Children) > 0 {
-				checkExpr(child.Children[0], st, errs)
+				if discarded || i < len(n.Children)-1 {
+					st.checkDiscarded(child, 0, errs)
+				} else {
+					checkExpr(child.Children[0], st, errs)
+				}
 				last = decay(typeOf(child.Children[0]))
 				n.sameBits(child.Children[0])
 			} else if fn != nil {
