@@ -94,6 +94,12 @@ func (o *options) linkerOptions(args []string) error {
 			// as it opens it, and links. Here: who it is and the archive
 			// members as they are pulled.
 			o.linkerVersion, o.linkVerbose = true, true
+		case name == "fix-cortex-a53-843419":
+			fix, ok := a53FixNames[value]
+			if !ok {
+				return fmt.Errorf("%s: the value is full, adr or adrp", arg)
+			}
+			o.a53Fix = &fix
 		case harmlessLink[name] != "":
 		case harmlessValued[name] != "":
 			if _, err := take(); err != nil {

@@ -642,7 +642,10 @@ func TestDriverOptions(t *testing.T) {
 		{"-fuse-ld=bfd", warns, false},
 		{"-mstrict-align", warns, false},
 		{"-mfix-cortex-a53-835769", warns, false},
-		{"-mfix-cortex-a53-843419", warns, false},
+		{"-mfix-cortex-a53-843419 -Wl,--fix-cortex-a53-843419 -Wl,--fix-cortex-a53-843419=full", quiet, true},
+		{"-Wl,--fix-cortex-a53-843419=adr", quiet, true},
+		{"-Wl,--fix-cortex-a53-843419=adrp", quiet, true},
+		{"-Wl,--fix-cortex-a53-843419=frob", refused, false}, // ld says that it is an error, and links
 		{"-mno-fix-cortex-a53-835769 -mno-fix-cortex-a53-843419 -mno-strict-align", quiet, true},
 		{"-static-pie", refused, false},
 		{"-mabi=ilp32", refused, false},
