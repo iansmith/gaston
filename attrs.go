@@ -103,6 +103,7 @@ type declFrame struct {
 	typeof     []int    // values of parens at each open typeof
 	typeofEnd  bool     // the last token closed a typeof
 	structBody bool     // this is the body of a struct or union
+	width      bool     // in it: the width of a bit-field has begun in the current declarator
 	typedefs   []string // the names this declaration defines, if it is a typedef
 }
 
@@ -134,8 +135,12 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 	case int(','):
 		if f.parens == 0 {
 			f.commas++
+			f.width = false
 		}
+	case int(':'):
+		f.width = f.width || f.structBody && f.parens == 0
 	case int(';'):
+		f.width = false
 		// The parser still has to reduce the declaration. The declarations of
 		// the parameters are part of an old-style function definition.
 		l.declEnded = f.parens == 0 && l.old.cur == nil
@@ -268,7 +273,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 				l.Error("attribute '" + name + "' is not supported here")
 			}
 		default:
-			if l.frame.commas == 0 && !l.inDeclarator() {
+			if l.frame.commas == 0 && !l.inDeclarator() && !l.frame.width {
 				a.decl = allDeclarators
 			}
 			l.frame.attrs = append(l.frame.attrs, a)
