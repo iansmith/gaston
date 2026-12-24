@@ -1285,6 +1285,10 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		return
 	}
 	st.checkUnevaluated(expr, errs)
+	if expr.Kind == KindFieldAccess && expr.BitWidth != 0 {
+		// A bit-field has no type that an object could be declared with.
+		*errs = append(*errs, "'typeof' applied to a bit-field")
+	}
 	isFunc := st.designatesFunction(expr) && expr.Pointee != nil && expr.Pointee.Fn != nil
 	if n.Type == TypeTypeof && n.Kind == KindVarDecl && isFunc {
 		fn := expr.Pointee.Fn
