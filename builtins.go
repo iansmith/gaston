@@ -586,13 +586,13 @@ func (st *symTable) evalBuiltin(n *Node) (constVal, bool) {
 		// The exact result, against the range of the third argument's type.
 		operand := func(e *Node) *big.Int {
 			v, ok := st.evalConst(e)
-			if !ok || v.isAddr() || v.isFP || !isIntegerType(e.Type) || is128(e.Type) {
+			if !ok || v.isAddr() || v.isFP || !isIntegerType(e.Type) {
 				return nil
 			}
-			if isUnsignedType(e.Type) {
+			if isUnsignedType(e.Type) && !is128(e.Type) {
 				return new(big.Int).SetUint64(uint64(v.ival))
 			}
-			return big.NewInt(v.ival)
+			return intValue(v, e.Type)
 		}
 		a, b := operand(n.Children[0]), operand(n.Children[1])
 		third := n.Children[2]
