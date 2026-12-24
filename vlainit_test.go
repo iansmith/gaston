@@ -140,3 +140,16 @@ func TestTypeofExpressionEvaluated(t *testing.T) {
 	})
 	checkGccProgram(t, "testdata/vla_typeof_expr.want", "testdata/vla_typeof_expr.c")
 }
+
+// TestArrayOfTypeofVariableArray: "__typeof__(a) b[2];" for a variable length
+// array a is one too. gaston gave it no size and refused it.
+func TestArrayOfTypeofVariableArray(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int xa[i]; __typeof__(xa) xb[2], xc[i]; (void)xb; (void)xc;", false},
+		{ok, "int (*xp)[i]; i = sizeof(__typeof__(xp[i++])[2]);", false},
+		{always, "int xa[i]; __typeof__(xa) xb[2] = {0};", false},
+		{always, "int xa[i]; __typeof__(xa) xb[];", false},
+		{always, "int xa[i]; static __typeof__(xa) xb[2];", false},
+	})
+	checkGccProgram(t, "testdata/vla_typeof_array.want", "testdata/vla_typeof_array.c")
+}

@@ -585,7 +585,12 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 	if d.Name != "" {
 		name = "'" + d.Name + "'"
 	}
-	if ctx == inParam || slices.ContainsFunc(d.derivs, func(dv derivation) bool { return dv.kind == TypeFuncPtr }) {
+	derives := func(kind TypeKind) bool {
+		return slices.ContainsFunc(d.derivs, func(dv derivation) bool { return dv.kind == kind })
+	}
+	// An array of variable length arrays is one too, with a size to compute.
+	ofVLAs := derives(TypeIntArray) && base.Kind == TypeTypeof && !l.atFileScope() && isVLA(l.typeofQuietly(base.TypeofExpr))
+	if ctx == inParam || derives(TypeFuncPtr) || ofVLAs {
 		base = l.typeofNow(base, name)
 	}
 	ct = base
