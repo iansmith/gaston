@@ -364,8 +364,12 @@ func sameRepresentation(a, b *CType) bool {
 // plainBuiltin reports whether gcc knows the library function name as a
 // built-in function under its own name with the standard in use: all of
 // libraryDecls, but with a strict standard (-std=c99) those of that standard
-// only. Under its __builtin_ name it knows each with any standard.
+// only, and none with -fno-builtin or -ffreestanding, nor name with
+// -fno-builtin-NAME. Under its __builtin_ name it knows each in any case.
 func plainBuiltin(name string) bool {
+	if noBuiltin || noBuiltinNames[name] {
+		return false
+	}
 	std, ok := theLibraryTable().std[name]
 	if !ok || !cStd.strict {
 		return ok
@@ -380,7 +384,9 @@ func parseFuncDecls(src string) (map[string]*Node, error) {
 	// The declarations are what they are in every mode of the compiler.
 	defer func(std cStandard, strict bool) { cStd, pedanticErrors = std, strict }(cStd, pedanticErrors)
 	cStd, pedanticErrors = gnu17, false
-	lex := newLexer(src, "<built-in>")
+	// Nothing is declared before them: what newSymTable declares has its
+	// types from these declarations (registerAbsBuiltins).
+	lex := newLexerWith(src, "<built-in>", emptySymTable())
 	yyParse(lex)
 	if lex.errors > 0 || lex.result == nil {
 		return nil, fmt.Errorf("they do not parse: %s", lex.firstError)

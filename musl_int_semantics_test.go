@@ -26,6 +26,7 @@ var intSemanticsTests = []string{
 	"builtin_const_args",
 	"builtin_constant_p_table",
 	"builtin_address",
+	"builtin_abs_types",
 	"builtin_expect",
 	"builtin_expect_pointer",
 	"builtin_library_calls",
