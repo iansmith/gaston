@@ -752,6 +752,8 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 			l.Error(fmt.Sprintf("size of static array '%s' is not constant", d.Name))
 		case ds.IsExtern && variablyModified(ct): // from typeof
 			l.Error(fmt.Sprintf("object '%s' with variably modified type must have no linkage", d.Name))
+		case ct.SizeVar != "" && emptyInit(n):
+			n.Children, n.Zeroed = nil, true
 		case d.Init != nil && ct.SizeVar != "":
 			l.Error(fmt.Sprintf("variable length array '%s' cannot be initialized", d.Name))
 		}

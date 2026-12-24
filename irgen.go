@@ -392,6 +392,9 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 			ct := typeOf(child)
 			if ct.SizeVar != "" {
 				g.allocVLA(child.Name, g.addrOf(ct.SizeVar), max(child.Align, alignofCT(ct, g.prog.StructDefs)))
+				if child.Zeroed {
+					g.clearVLA(child.Name, g.addrOf(ct.SizeVar))
+				}
 				g.declareCleanup(child)
 				return
 			}

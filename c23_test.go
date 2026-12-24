@@ -112,6 +112,12 @@ var c23Forms = []struct{ src, want string }{
 	{"void f(void); void f(...);", "EEEE"},
 	{"int f(a) int a; { return a; } int g(void) { return f(1, 2); }", "...."},
 	{"#include <stdarg.h>\nint f(int a, ...) { va_list p; va_start(p); va_end(p); return a; }", "..EE"},
+	{"int f(int n) { int v[n] = {}, w[2][n] = {}; typedef int T[n]; T x = {}; __typeof__(x) y = {}; return v[0] + w[1][0] + x[0] + y[0]; }", "...."},
+	{"int f(int n) { int v[n] = {0}; return v[0]; }", "EEEE"},
+	{"int f(int n) { int v[n] = {{}}; return v[0]; }", "EEEE"},
+	{"int f(int n) { char v[n] = \"\"; return v[0]; }", "EEEE"},
+	{"int f(int n) { static int v[n] = {}; return v[0]; }", "EEEE"},
+	{"int f(int n) { return ((int[n]){})[0]; }", "EEEE"},
 }
 
 func TestC23Forms(t *testing.T) {
