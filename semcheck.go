@@ -752,7 +752,7 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	fold := func(c *Node, i int) (b caseBound, text string, ok bool) {
 		from := c.Children[i]
 		v, ok := st.evalConst(from)
-		if !ok || v.isFP || v.cplx || v.isAddr() {
+		if !ok || v.isFP || v.cplx || v.isAddr() || isPtrType(decay(typeOf(from)).Kind) {
 			st.errorAt(c, errs, "case label is not an integer constant expression")
 			return b, "", false
 		}

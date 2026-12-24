@@ -120,23 +120,31 @@ var c23Forms = []struct{ src, want string }{
 	{"int f(int n) { return ((int[n]){})[0]; }", "EEEE"},
 }
 
-func TestC23Forms(t *testing.T) {
+func TestC23Forms(t *testing.T) { checkForms(t, c23Forms) }
+
+// checkForms compiles each source with gaston, and with gcc if that is asked
+// for, in the modes c23Modes, and compares what is refused with the table.
+func checkForms(t *testing.T, forms []struct{ src, want string }) {
+	t.Helper()
 	compilers := []string{driverBin(t)}
 	if checkGcc() {
 		compilers = append(compilers, "gcc")
 	}
-	dir := tree(t, nil)
-	for _, tt := range c23Forms {
-		if err := os.WriteFile(filepath.Join(dir, "t.c"), []byte(tt.src+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		for i, opts := range c23Modes {
-			for _, cc := range compilers {
-				r := runIn(t, dir, cc, append(strings.Fields(opts), "-w", "-c", "-o", os.DevNull, "t.c")...)
-				if got := r.status != 0; got != (tt.want[i] == 'E') {
-					t.Errorf("%s %s: refused: %v\n%s\n%s", filepath.Base(cc), opts, got, tt.src, r.stderr)
+	for i, opts := range c23Modes {
+		t.Run(opts, func(t *testing.T) {
+			t.Parallel()
+			dir := tree(t, nil)
+			for _, tt := range forms {
+				if err := os.WriteFile(filepath.Join(dir, "t.c"), []byte(tt.src+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				for _, cc := range compilers {
+					r := runIn(t, dir, cc, append(strings.Fields(opts), "-w", "-c", "-o", os.DevNull, "t.c")...)
+					if got := r.status != 0; got != (tt.want[i] == 'E') {
+						t.Errorf("%s %s: refused: %v\n%s\n%s", filepath.Base(cc), opts, got, tt.src, r.stderr)
+					}
 				}
 			}
-		}
+		})
 	}
 }

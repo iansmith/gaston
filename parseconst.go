@@ -35,6 +35,9 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 	if isFPType(t) {
 		return 0, "it is a floating-point expression"
 	}
+	if isPtrType(decay(typeOf(c)).Kind) {
+		return 0, "it is a pointer"
+	}
 	v, ok := l.sym.evalConst(c)
 	if ok && v.cplx {
 		return 0, "it is a complex expression"
