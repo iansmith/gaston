@@ -172,3 +172,74 @@ func (p *preprocessor) variableNames(f *ppFile, toks []ppTok) {
 		}
 	}
 }
+
+// What gcc 13 says of variadic macros when it is pedantic. The first two are
+// of -Wvariadic-macros, which is on and acts only with -pedantic; the third
+// has no -W name. The fourth, of -Wpedantic, is about any macro in C90.
+const (
+	namedVariadic = "ISO C does not permit named variadic macros"
+	anonVariadic  = "anonymous variadic macros were introduced in C99"
+	noVariable    = `ISO C99 requires at least one argument for the "..." in a variadic macro`
+	emptyArgument = "invoking macro %s argument %d: empty macro arguments are undefined in ISO C90"
+)
+
+func init() {
+	warningClasses = append([]struct{ text, class string }{
+		{namedVariadic, "variadic-macros"},
+		{anonVariadic, "variadic-macros"},
+		{"empty macro arguments are undefined in ISO C90", "pedantic"},
+	}, warningClasses...)
+	warningGroups["variadic-macros"] = []string{"pedantic"} // -Werror=pedantic makes them errors
+}
+
+// variadicMacro is called for the "..." in the parameter list of the #define
+// of def on line; named: a name stands before it, "args...", which is GNU C's.
+// C90 has no variadic macro at all.
+func (p *preprocessor) variadicMacro(def *macroDef, line int, named bool) {
+	def.system = inSystemHeader(p.files[len(p.files)-1].name, line)
+	switch {
+	case !warnOpts.enabled("pedantic"):
+	case named:
+		p.pedwarnAt(line, namedVariadic)
+	case cStd.version < "199901L":
+		p.pedwarnAt(line, anonVariadic)
+	}
+}
+
+// callEnds is called at the ")" that ends a call of the macro def, whose name
+// is the token name, with the arguments args, before their number is checked.
+//
+// Until C2X a call must have something for the "...", if only an empty
+// argument after a comma: gcc says so when it is pedantic in a strict mode,
+// unless the macro is a system header's.
+//
+// C90 has no empty argument. gcc, pedantic in a C90 mode, reports each place
+// where the replacement list takes one, other than as the operand of #; an
+// argument is empty when it has no token, whatever its tokens expand to, and
+// so is the variable argument that is not there. What a __VA_OPT__ has counts
+// when the variable argument has a token, which is not quite gcc's rule, the
+// expansion of it; it matters to no program, since the variadic macro is
+// itself reported in these modes.
+func (p *preprocessor) callEnds(def *macroDef, name ppTok, args [][]ppTok, end ppTok) {
+	params := len(def.params)
+	missing := def.variadic && len(args) == params-1
+	if missing && !def.system && cStd.strict && cStd.version < "202000L" {
+		p.extension(end.line, "%s", noVariable)
+	}
+	if cStd.version >= "199901L" || !warnOpts.enabled("pedantic") || len(args) != params && !missing {
+		return
+	}
+	empty := func(param int) bool { return param >= len(args) || len(args[param]) == 0 }
+	var report func(body []bodyTok)
+	report = func(body []bodyTok) {
+		for _, b := range body {
+			switch {
+			case b.opt != nil && !empty(params-1):
+				report(b.opt)
+			case b.opt == nil && b.param >= 0 && !b.stringify && empty(b.param) && !inSystemHeader(b.pos.file, b.pos.line):
+				p.pedwarnAt(end.line, emptyArgument, name.text, b.param+1)
+			}
+		}
+	}
+	report(def.body)
+}
