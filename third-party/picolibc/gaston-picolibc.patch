@@ -54345,3 +54345,35 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/locale/uselocale.c picolibc
  }
  
  #endif
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fseek.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/fseek.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fseek.c	2026-12-24 14:03:38.191052593 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/fseek.c	2026-12-24 14:03:38.208909734 +0000
+@@ -44,6 +44,9 @@
+ {
+         struct __file_ext *xf = (struct __file_ext *) stream;
+         if ((stream->flags & __SEXT) && xf->seek) {
++                /* Count from before a byte that was pushed back. */
++                if (whence == SEEK_CUR && stream->unget != 0)
++                        offset--;
+                 if ((xf->seek) (stream, (__off_t) offset, whence) >= 0) {
+                         stream->flags &= ~__SEOF;
+                         (void) __atomic_exchange_ungetc(&stream->unget, 0);
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/ftell.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/ftell.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/ftell.c	2026-12-24 14:03:38.189106159 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/ftell.c	2026-12-24 14:03:38.208787267 +0000
+@@ -44,8 +44,13 @@
+ ftell(FILE *stream)
+ {
+         struct __file_ext *xf = (struct __file_ext *) stream;
+-        if ((stream->flags & __SEXT) && xf->seek)
+-                return (FSEEK_TYPE) (xf->seek) (stream, 0, SEEK_CUR);
++        if ((stream->flags & __SEXT) && xf->seek) {
++                FSEEK_TYPE at = (FSEEK_TYPE) (xf->seek) (stream, 0, SEEK_CUR);
++                /* A byte pushed back has not been read (C11 7.21.7.10). */
++                if (at > 0 && stream->unget != 0)
++                        at--;
++                return at;
++        }
+         errno = ESPIPE;
+ 	return -1;
+ }
