@@ -255,6 +255,8 @@ func (l *lexer) stdDecl(h int, ds *DeclSpec) *DeclSpec {
 		case 0:
 		case attrPacked:
 			ds.attrs.packed = true
+		case attrTransparent:
+			ds.attrs.transparentNo = true
 		case attrMode:
 			ds.attrs.mode = a.num
 		default:
@@ -381,6 +383,8 @@ func (l *lexer) stdType(ds *DeclSpec, h int) *DeclSpec {
 				break
 			}
 			l.warn("'packed' attribute ignored for type '" + of + "'")
+		case attrTransparent:
+			l.stdTransparent(ds, a.declAttr)
 		case attrVisibility:
 			if ct := ds.BaseType; ct != nil && ct.Kind == TypeStruct && l.sym.structDefs[ct.Tag] != nil {
 				l.Error("'visibility' attribute ignored because the type is already defined")
@@ -403,6 +407,8 @@ func (l *lexer) stdName(d *Declarator, h int) *Declarator {
 		case 0:
 		case attrPacked:
 			d.attrs.packed = true
+		case attrTransparent: // in brackets not for a typedef name either
+			d.attrs.transparentNo = true
 		case attrMode:
 			d.attrs.mode = a.num
 		default:
@@ -440,7 +446,7 @@ func (l *lexer) stdPointer(dv derivation, h int) derivation {
 			if m := machineModes[a.num-1]; m.class != modeInt || m.size != 8 {
 				l.Error("invalid pointer mode '" + m.name + "'")
 			}
-		case attrPacked:
+		case attrPacked, attrTransparent:
 			l.ignored(a.declAttr)
 		case attrVisibility:
 			l.warn(visibilityOfType)
@@ -470,7 +476,7 @@ func (l *lexer) stdDerived(d *Declarator, h int) *Declarator {
 			}
 		case attrMode:
 			l.Error("mode '" + machineModes[a.num-1].name + "' applied to inappropriate type")
-		case attrPacked:
+		case attrPacked, attrTransparent:
 			l.ignored(a.declAttr)
 		case attrVisibility:
 			l.warn(visibilityOfType)
@@ -492,6 +498,8 @@ func (l *lexer) stdTag(h int) declAttrs {
 			l.stdOnTag(a, &out)
 		case attrPacked:
 			out.packed = true
+		case attrTransparent:
+			out.transparent = true
 		case attrAligned:
 			out.align = max(out.align, a.num)
 		case attrMode:
@@ -534,6 +542,8 @@ func (l *lexer) stdEnum(h int, defines bool) declAttrs {
 			l.stdOnTag(a, &out)
 		case attrPacked:
 			out.packed, out.ofEnum = true, true
+		case attrTransparent:
+			l.ignored(a.declAttr)
 		case attrMode:
 			if defines {
 				out.add(modeAttr(a.num | enumMode))
@@ -550,7 +560,7 @@ func (l *lexer) stdEnum(h int, defines bool) declAttrs {
 // stdTagOnly is called for a struct, union or enum specifier that has a tag
 // and no body. With attributes in brackets it can only be the whole
 // declaration, "struct [[a]] s;". An alignment given so is that of the type
-// when it is defined later.
+// when it is defined later, and a union declared transparent is defined so.
 func (l *lexer) stdTagOnly(spec *structSpec, attrs declAttrs) *structSpec {
 	if !attrs.afterKeyword {
 		return spec
@@ -580,15 +590,22 @@ func (l *lexer) stdTagOnly(spec *structSpec, attrs declAttrs) *structSpec {
 		}
 		l.tagAligns[tag] = max(l.tagAligns[tag], attrs.align)
 	}
+	if tag := spec.typ.Tag; attrs.transparent && tag != "" && !defined {
+		if l.tagTransparent == nil {
+			l.tagTransparent = make(map[string]bool)
+		}
+		l.tagTransparent[tag] = true
+	}
 	return spec
 }
 
 // stdTagDefined returns the attributes of the struct or union tag, which is
 // being defined with attrs: an earlier "struct [[gnu::aligned(n)]] tag;"
-// counts.
+// counts, and "union [[gnu::transparent_union]] tag;".
 func (l *lexer) stdTagDefined(tag string, attrs declAttrs) declAttrs {
 	l.tagVisibility(attrs)
 	attrs.align = max(attrs.align, l.tagAligns[tag])
+	attrs.transparent = attrs.transparent || l.tagTransparent[tag]
 	return attrs
 }
 

@@ -44,6 +44,7 @@ package main
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE
 %token <ival> STD_ATTR
+%token ATTR_TRANSPARENT
 %token ALIGNAS
 %token CONST_ARG
 %token ATOMIC_SPEC
@@ -101,7 +102,7 @@ package main
 
 // An attribute after a struct specifier belongs to that, not to the declaration.
 %nonassoc BELOW_ATTR
-%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE
+%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_TRANSPARENT
 
 %%
 
@@ -296,6 +297,7 @@ type_attribute
 	: ATTR_PACKED         { $$ = declAttrs{packed: true, ofEnum: $1 != 0} }
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
 	| ATTR_MODE           { $$ = modeAttr($1) }
+	| ATTR_TRANSPARENT    { $$ = declAttrs{transparent: true} }
 	;
 
 type_attributes

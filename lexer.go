@@ -42,6 +42,7 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	std               []*stdSpec        // the values of the STD_ATTR tokens: stdattr.go
 	tagAligns         map[string]int    // see stdTagOnly
+	tagTransparent    map[string]bool   // see stdTagOnly
 	nodiscard         map[string]*nodiscardType // see unusedresult.go
 	unusedParams      []int             // the attributes of parameters that are not built: see unusedParam
 	attrEnd           int               // where the last __attribute__((...)) ends in src

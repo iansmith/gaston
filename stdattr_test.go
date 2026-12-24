@@ -39,6 +39,7 @@ var stdAttrColumns = []struct {
 	{"copy", "copy(cv)", false},
 	{"unused", "unused", false},
 	{"vector_size", "vector_size(16)", false},
+	{"transparent_union", "transparent_union", false},
 	{"[[deprecated]]", "deprecated", true},
 	{"[[fallthrough]]", "fallthrough", true},
 	{"[[maybe_unused]]", "maybe_unused", true},
