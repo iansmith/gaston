@@ -28,10 +28,6 @@ tolower_l
 toupper_l
 
 # musl's <locale.h>:
-duplocale
-freelocale
-newlocale
-uselocale
 
 # musl's <signal.h>:
 psignal
