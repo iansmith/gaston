@@ -80,7 +80,7 @@ since PR #100, and it passes.
 
 ## Their own build systems
 
-`cmd/buildsys` builds zlib, zstd, libpng, PCRE2 and bc with their own
+`cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed with their own
 `configure` and `make` and `CC="gaston -musl"`, runs their tests and compares
 with `buildsys.txt`: one line for each step, and one for each test where
 automake names them. It exits 1 on anything worse.
@@ -91,6 +91,19 @@ automake names them. It exits 1 on anything worse.
 The builds are in `build/buildsys/<package>`, their output in
 `build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
 readelf (the tests of zstd), and does not need makeinfo.
+
+The reference for a failure is the same run with another compiler, in
+`build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of
+a package can be compared:
+
+    go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
+
+### Where configure answers differently from musl-gcc
+
+| Package | Answer | gaston | musl-gcc | Cause |
+|---|---|---|---|---|
+| sed | `HAVE_C_STATIC_ASSERT` | 1, "a keyword" | unset, an `<assert.h>` macro | `static_assert` and `alignas` are keywords in every `-std` mode; `reductions/static-assert-keyword.c` |
+| sed | `GL_CFLAG_GNULIB_WARNINGS` | 7 `-Wno-*` options | more `-W` options | gnulib picks them by `__GNUC__`, which is 4.2 by decision; warnings only |
 
 ## What the failures are (master after PR #109)
 

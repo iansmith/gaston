@@ -10,7 +10,12 @@
 //	go run ./cmd/buildsys              # exit 1 if anything is worse than the baseline
 //	go run ./cmd/buildsys -run zstd     # -timeout 30m: the limit of one package
 //	go run ./cmd/buildsys -sysroot build/musl-sysroot
+//	go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
 //	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
+//
+// -cc is the reference: what a test does with another compiler says whether its
+// failure is gaston's. Those builds are in build/buildsys/ref, beside gaston's,
+// so that the two config.h and config.status of a package can be compared.
 //
 // The host needs make, sh, cp, gcc (which assembles .S files) and readelf (the
 // tests of zstd). It does not need makeinfo.
@@ -67,6 +72,16 @@ type pkg struct {
 
 var configureCC = []string{"CC={cc}"}
 
+// gnu is a package built with gnulib. --disable-nls leaves out libintl, which
+// musl has only a part of; -k runs every directory of tests after one fails.
+func gnu(name, dir string, options ...string) pkg {
+	return pkg{name: name, dir: dir, steps: []step{
+		{name: "configure", env: configureCC, argv: append([]string{"./configure", "--disable-nls"}, options...)},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "-k", "{j}", "check"}},
+	}}
+}
+
 var packages = []pkg{
 	{name: "zlib", dir: "zlib-1.3.1", steps: []step{
 		{name: "configure", env: configureCC, argv: []string{"./configure", "--static"}},
@@ -97,6 +112,7 @@ var packages = []pkg{
 		{name: "run", argv: []string{"bc/bc", "-lq"}, stdin: "2^100\nscale=20\n4*a(1)\nquit\n",
 			wants: "1267650600228229401496703205376\n3.14159265358979323844\n"},
 	}},
+	gnu("sed", "sed-4.9"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
@@ -116,13 +132,18 @@ func main() {
 		jobs    = flag.Int("j", 2, "the -j of make")
 		runExpr = flag.String("run", "", "only packages whose name matches this regexp, and those they need")
 		sysroot = flag.String("sysroot", "", "an installed sysroot of gaston -musl (default: make one with cmd/muslbuild)")
-		out     = flag.String("o", "", "results file (default build/buildsys/results.txt)")
+		cc      = flag.String("cc", "", "build with this compiler, not with gaston: the reference")
+		out     = flag.String("o", "", "results file (default results.txt in the directory of the builds)")
 		timeout = flag.Duration("timeout", 20*time.Minute, "time limit for one package, all its steps")
 	)
 	flag.Usage = func() {
+		var names []string
+		for _, p := range packages {
+			names = append(names, p.name)
+		}
 		fmt.Fprintf(flag.CommandLine.Output(), "usage: go run ./cmd/buildsys [flags]\n\n"+
-			"Builds zlib, zstd, libpng, PCRE2 and bc with CC=\"gaston -musl\" and compares with\n%s.\n"+
-			"The host needs %s; not makeinfo.\n\n", baseline, strings.Join(hostTools, ", "))
+			"Builds %s with CC=\"gaston -musl\" and compares with\n%s.\n"+
+			"The host needs %s; not makeinfo.\n\n", strings.Join(names, ", "), baseline, strings.Join(hostTools, ", "))
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -158,17 +179,23 @@ func main() {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		fatalf("another run is using %s: %v", cfg.dir, err)
 	}
-	gaston := filepath.Join(cfg.dir, "gaston")
-	mustRun(root, "go", "build", "-o", gaston, ".")
-	cfg.cc = gaston + " -musl"
-	if *sysroot == "" {
-		// Where gaston looks for it: beside itself.
-		mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", gaston, "-out", filepath.Join(cfg.dir, "musl"),
-			"-install", filepath.Join(cfg.dir, "musl-sysroot"), "-j", strconv.Itoa(cfg.jobs))
+	if *cc != "" {
+		cfg.cc = *cc
+		cfg.dir = filepath.Join(cfg.dir, "ref")
+		check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
 	} else {
-		abs, err := filepath.Abs(*sysroot)
-		check(err)
-		cfg.cc += " --sysroot=" + abs
+		gaston := filepath.Join(cfg.dir, "gaston")
+		mustRun(root, "go", "build", "-o", gaston, ".")
+		cfg.cc = gaston + " -musl"
+		if *sysroot == "" {
+			// Where gaston looks for it: beside itself.
+			mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", gaston, "-out", filepath.Join(cfg.dir, "musl"),
+				"-install", filepath.Join(cfg.dir, "musl-sysroot"), "-j", strconv.Itoa(cfg.jobs))
+		} else {
+			abs, err := filepath.Abs(*sysroot)
+			check(err)
+			cfg.cc += " --sysroot=" + abs
+		}
 	}
 
 	var results []result

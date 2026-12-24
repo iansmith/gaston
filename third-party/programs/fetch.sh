@@ -125,3 +125,8 @@ fetch pdpmake-2.0.3 pdpmake-2.0.3.tar.gz \
 fetch byacc-20240109 byacc-20240109.tgz \
 	f2897779017189f1a94757705ef6f6e15dc9208ef079eea7f28abec577e08446 \
 	https://invisible-mirror.net/archives/byacc/byacc-20240109.tgz
+# The packages of cmd/buildsys that progtest does not compile. The checksums are
+# of tarballs whose GNU signatures verified against gnu-keyring.gpg.
+fetch sed-4.9 sed-4.9.tar.xz \
+	6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181 \
+	https://ftp.gnu.org/gnu/sed/sed-4.9.tar.xz
