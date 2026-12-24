@@ -170,6 +170,11 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"_Atomic int a;", "....EE"},
 		{"int *_Atomic p;", "....EE"},
 	},
+	stdAttributes: {
+		{"[[maybe_unused]] int a;", ".wE.EE"},
+		{"struct [[deprecated]] s { int m [[maybe_unused]]; };", ".wE.EE"},
+		{"void f(int c) { [[maybe_unused]] int a; switch (c) { case 1: c++; [[fallthrough]]; default: c--; } }", ".wE.EE"},
+	},
 }
 
 // flexible declares a struct that ends in a flexible array member.
