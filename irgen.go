@@ -456,12 +456,14 @@ func (g *irGen) genStmt(n *Node) {
 
 func (g *irGen) genIf(n *Node) {
 	if excluded(n.Children[0], condTrue, n.Children[1]) {
+		g.genDecided(n.Children[0])
 		if len(n.Children) > 2 {
 			g.genStmt(n.Children[2])
 		}
 		return
 	}
 	if len(n.Children) > 2 && excluded(n.Children[0], condFalse, n.Children[2]) {
+		g.genDecided(n.Children[0])
 		g.genStmt(n.Children[1])
 		return
 	}
@@ -483,6 +485,7 @@ func (g *irGen) genIf(n *Node) {
 
 func (g *irGen) genWhile(n *Node) {
 	if excluded(n.Children[0], condTrue, n.Children[1]) {
+		g.genDecided(n.Children[0])
 		return
 	}
 	startLabel := g.newLabel()
@@ -516,6 +519,7 @@ func (g *irGen) genFor(n *Node) {
 	}
 
 	if excluded(n.Children[1], condTrue, n.Children[2], n.Children[3]) {
+		g.genDecided(n.Children[1])
 		g.leaveScope(depth)
 		return
 	}
@@ -701,6 +705,7 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 
 	case KindLogAnd:
 		if excluded(n.Children[0], condTrue, n.Children[1]) {
+			g.genDecided(n.Children[0])
 			return constAddr(0)
 		}
 		dst := g.newTemp()
@@ -716,6 +721,7 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 
 	case KindLogOr:
 		if excluded(n.Children[0], condFalse, n.Children[1]) {
+			g.genDecided(n.Children[0])
 			return constAddr(1)
 		}
 		dst := g.newTemp()
