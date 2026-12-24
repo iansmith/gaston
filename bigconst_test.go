@@ -26,6 +26,10 @@ func TestConstantTooLarge(t *testing.T) {
 		{"unsigned long long a = 02000000000000000000000;", []string{"1: " + large}},
 		{"unsigned long long a = 18446744073709551616u,\nb = 18446744073709551616ull, c = 99999999999999999999L;", []string{"1: " + large, "2: " + large, "2: " + large}},
 		{"unsigned long long a = 18446744073709551615;", []string{"1: " + unsigned}},
+		// Only the first message where the low 64 bits are more than long holds.
+		{"unsigned long long a = 27670116110564327424;", []string{"1: " + large}},
+		{"unsigned long long a = 36893488147419103231LL;", []string{"1: " + large}},
+		{"#if 36893488147419103231 < 0\nint x;\n#endif", []string{"1: " + large}},
 		{"unsigned long long a = 9223372036854775808;\nlong long b = -9223372036854775808LL;", []string{"1: " + unsigned, "2: " + unsigned}},
 		{"#define BIG 18446744073709551616\nint x;\nunsigned long long a = BIG;", []string{"3: " + large}},
 		{"#if 18446744073709551617 == 1\nint yes;\n#endif\nint *p = &yes;", []string{"1: " + large}},
@@ -54,9 +58,9 @@ func TestConstantUnsignedC90(t *testing.T) {
 		c90      = "this decimal constant is unsigned only in ISO C90"
 	)
 	src := "unsigned long a = 9223372036854775808;\n#if 18446744073709551615 > 0\nunsigned long b = 18446744073709551616;\n#endif\n" +
-		"#if 18446744073709551616 == 0\nunsigned long c = 0xffffffffffffffff, d = 9223372036854775808u;\n#endif\n"
+		"#if 18446744073709551616 == 0\nunsigned long c = 0xffffffffffffffff, d = 9223372036854775808u;\n#endif\nunsigned long e = 36893488147419103231;\n"
 	dir := tree(t, map[string]string{"t.c": src})
-	warned := []string{"1: " + unsigned, "1: " + c90, "2: " + unsigned, "3: " + large, "5: " + large}
+	warned := []string{"1: " + unsigned, "1: " + c90, "2: " + unsigned, "3: " + large, "5: " + large, "8: " + large, "8: " + c90}
 	for _, cc := range cppCompilers(t) {
 		for _, tt := range []struct {
 			opts  []string

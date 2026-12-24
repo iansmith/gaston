@@ -75,20 +75,26 @@ func (l *lexer) intValue(text string) (v uint64, ok bool) {
 	return v, true
 }
 
-// unsignedConstant reports a decimal constant without "u" that 64 bits hold
-// and long does not, and returns its type. In C90 that is unsigned long. From
+// unsignedConstant reports a decimal constant without "u" that long does not
+// hold, and returns its type. One that 64 bits do not hold either has the type
+// that the low 64 bits have, but its message is that it is too large. In C90 that is unsigned long. From
 // C99 on such a constant is signed, and GCC gives it the next signed type that
 // it has, __int128: "-9223372036854775808" is negative there. An imaginary
 // constant keeps the parts that gaston has for it.
-func (l *lexer) unsignedConstant(imaginary bool) TypeKind {
+func (l *lexer) unsignedConstant(text string, imaginary bool) TypeKind {
+	_, fits := wrappedConstant(text)
 	if cStd.version >= "199901L" {
-		l.pedanticWhereUsed(constantUnsigned)
+		if fits {
+			l.pedanticWhereUsed(constantUnsigned)
+		}
 		if imaginary {
 			return TypeUnsignedLong
 		}
 		return TypeInt128
 	}
-	l.plainWarningWhereUsed(constantUnsigned)
+	if fits {
+		l.plainWarningWhereUsed(constantUnsigned)
+	}
 	l.plainWarningWhereUsed(constantUnsigned0)
 	return TypeUnsignedLong
 }
