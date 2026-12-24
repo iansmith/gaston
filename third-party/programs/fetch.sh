@@ -119,3 +119,6 @@ fetch libtommath-1.3.0 ltm-1.3.0.tar.xz \
 fetch oksh-7.5 oksh-7.5.tar.gz \
 	40b895c3f8e9311bfe2b230e9b3786712550ef488ced33bfd7cd3f89fceeed5d \
 	https://github.com/ibara/oksh/releases/download/oksh-7.5/oksh-7.5.tar.gz
+fetch pdpmake-2.0.3 pdpmake-2.0.3.tar.gz \
+	92fe09b614ebe94de25154b383cc136b07f75e26d5e2febf27a343c4b8fa18ad \
+	https://github.com/rmyorston/pdpmake/archive/refs/tags/2.0.3.tar.gz

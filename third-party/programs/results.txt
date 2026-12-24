@@ -21,6 +21,7 @@ oksh PASS
 onig COMPILE-FAIL
 onig-no-ucn PASS
 pcre2 PASS
+pdpmake PASS
 pigz PASS
 quickjs PASS
 quickjs-emscripten-stub PASS
