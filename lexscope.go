@@ -39,6 +39,7 @@ type scopeTracker struct {
 	protos     []*lexScope // open parameter lists, which are not in scopes
 	fnProto    *lexScope   // the parameter list of the function being declared, once read
 	attrAfter  bool        // an attribute follows a closing parenthesis: see beginBody
+	substatement bool      // a substatement begins with the next token
 	extension  int         // __extension__ read whose operand or declaration is not complete
 	used       map[string]*CType
 	alignas    []openAlignas
@@ -152,6 +153,7 @@ func (l *lexer) beginElse() {
 
 func (l *lexer) beginSubstatement() {
 	l.scope.scopes = append(l.scope.scopes, &lexScope{stmt: DO, tags: make(map[string]string)})
+	l.scope.substatement = true
 }
 
 // endStmt is called by the parser at the end of a selection or iteration
@@ -183,6 +185,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		prev == '(' && top.header && top.stmt == FOR && top.parens == 0
 	afterType, tagKeyword, membersMay := t.afterType, t.tagKeyword, t.membersMay
 	attrAfter := t.attrAfter
+	t.substatement = false
 	t.attrAfter = attrAfter && (tok == ATTR_PACKED || tok == ATTR_ALIGNED)
 	declarator := t.declarator
 	t.afterType, t.tagKeyword, t.membersMay, t.declarator = false, 0, false, false

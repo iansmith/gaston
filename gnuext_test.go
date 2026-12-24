@@ -406,7 +406,7 @@ func TestModeAttributeLimits(t *testing.T) {
 		{"void f(void) { __auto_type x __attribute__((mode(DI))) = 1; }", "attribute 'mode' with __auto_type is not supported"},
 		{"int x __attribute__((mode(\"DI\")));", "argument of attribute 'mode' is not the name of a machine mode"},
 		{"int x __attribute__((mode(1)));", "argument of attribute 'mode' is not the name of a machine mode"},
-		{"int * __attribute__((mode(DI))) p;", "syntax error"},
+		{"int * __attribute__((mode(SI))) p;", "invalid pointer mode 'SI'"},
 	} {
 		if got := compileError(t, tt.src); !strings.Contains(got, tt.want) {
 			t.Errorf("%s\n\tgot %q, want %q", tt.src, got, tt.want)

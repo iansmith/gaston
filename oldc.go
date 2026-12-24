@@ -687,7 +687,10 @@ func (l *lexer) attributeOnly(text string) {
 	switch {
 	case !strings.Contains(text, "__attribute"), strings.Contains(text, "fallthrough"), strings.Contains(text, "assume"):
 		return
-	case l.prevTok != 0 && l.prevTok != int(';') && l.prevTok != int('{'):
+	case l.scope.substatement || l.prevTok == int('}') && (l.closedStruct || l.closedEnum || l.closedInit),
+		l.labelColon || l.prevTok == int(':') && l.top().aggregate:
+		return // of a statement, a label or what stands before them: attrsElsewhere
+	case l.prevTok != 0 && !strings.ContainsRune(";{}:", rune(l.prevTok)):
 		return // the attributes of what stands before them
 	}
 	l.old.noDecl, l.old.noDeclAt = 2, l.tokPos // until the parser has reduced the ";", one token later at most

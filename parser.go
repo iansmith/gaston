@@ -1952,8 +1952,7 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:382
 		{
-			yyVAL.declr = yyDollar[2].declr
-			yyVAL.declr.grouped = true
+			yyVAL.declr = yylex.(*lexer).inParens(yyDollar[2].declr, yyDollar[1].ival)
 		}
 	case 112:
 		yyDollar = yyS[yypt-2 : yypt+1]
@@ -1996,25 +1995,25 @@ yydefault:
 		yyDollar = yyS[yypt-2 : yypt+1]
 //line grammar.y:401
 		{
-			yyVAL.derivs = []derivation{{kind: TypePtr, quals: qualifiers(yyDollar[2].ival)}}
+			yyVAL.derivs = []derivation{yylex.(*lexer).pointer(yyDollar[1].ival, yyDollar[2].ival, true)}
 		}
 	case 119:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:402
 		{
-			yyVAL.derivs = append(yyDollar[3].derivs, derivation{kind: TypePtr, quals: qualifiers(yyDollar[2].ival)})
+			yyVAL.derivs = append(yyDollar[3].derivs, yylex.(*lexer).pointer(yyDollar[1].ival, yyDollar[2].ival, false))
 		}
 	case 120:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:405
 		{
-			yyVAL.derivs = []derivation{yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers(yyDollar[3].ival)}, yyDollar[2].ival)}
+			yyVAL.derivs = []derivation{yylex.(*lexer).stdPointer(yylex.(*lexer).pointer(yyDollar[1].ival, yyDollar[3].ival, true), yyDollar[2].ival)}
 		}
 	case 121:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:407
 		{
-			yyVAL.derivs = append(yyDollar[4].derivs, yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers(yyDollar[3].ival)}, yyDollar[2].ival))
+			yyVAL.derivs = append(yyDollar[4].derivs, yylex.(*lexer).stdPointer(yylex.(*lexer).pointer(yyDollar[1].ival, yyDollar[3].ival, false), yyDollar[2].ival))
 		}
 	case 122:
 		yyDollar = yyS[yypt-2 : yypt+1]
@@ -2171,8 +2170,7 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:470
 		{
-			yyVAL.declr = yyDollar[2].declr
-			yyVAL.declr.grouped = true
+			yyVAL.declr = yylex.(*lexer).inParens(yyDollar[2].declr, yyDollar[1].ival)
 		}
 	case 148:
 		yyDollar = yyS[yypt-1 : yypt+1]

@@ -93,21 +93,6 @@ func (l *lexer) warnUnused(n *Node) {
 	}
 }
 
-// unusedParam returns the type ct of the parameter that has just been read,
-// with the attribute warn_unused_result if it stood there. unusedParams has the
-// depth of the parameter list for each that was read: the parameters of a
-// parameter are built before it.
-func (l *lexer) unusedParam(ct *CType) *CType {
-	has := false
-	for n := len(l.unusedParams); n > 0 && l.unusedParams[n-1] >= len(l.scope.protos); n-- {
-		l.unusedParams, has = l.unusedParams[:n-1], true
-	}
-	if with := typeWarnUnused(ct); has && with != nil {
-		return with
-	}
-	return ct
-}
-
 func (fn *FuncType) withWarnUnused() *FuncType {
 	out := *fn
 	out.WarnUnused = true

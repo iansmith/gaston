@@ -43,7 +43,6 @@ type lexer struct {
 	std               []*stdSpec        // the values of the STD_ATTR tokens: stdattr.go
 	tagAligns         map[string]int    // see stdTagOnly
 	nodiscard         map[string]*nodiscardType // see unusedresult.go
-	unusedParams      []int             // the attributes of parameters that are not built: see unusedParam
 	attrEnd           int               // where the last __attribute__((...)) ends in src
 	closedStruct      bool              // the last '}' closed a struct or union body
 	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
@@ -55,6 +54,15 @@ type lexer struct {
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	attrForType       bool              // and whether those attributes are next to the body of a struct, union or enum
 	afterStar         bool              // the last token was the "*" of a declarator, or a qualifier behind it
+	marks             int               // the "*" and "(" read so far, which attributes behind them count by (attrplace.go)
+	inBrackets        bool              // the last token was a "[", or a qualifier or "static" behind it
+	bracketsSaid      bool              // an attribute there has been reported
+	labelBegins       bool              // the last token was a name that can be a label
+	labelColon        bool              // the last token was the ":" behind a label
+	lastName          string            // the last ID
+	closedTagged      bool              // the struct, union or enum that the last '}' closed has a tag
+	closedInit        bool              // or it closed a list of initializers
+	attrTagged        bool              // and the one that the last attributes are next to, see attrForType
 	symAttrs          map[string]*SymbolAttrs
 	copied            map[string][]declAttr // the attributes that a copy attribute takes, by name: copyattr.go
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
@@ -332,6 +340,12 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		return tok
 	}
 	l.trackDecl(l.prevTok2, l.prevTok, tok)
+	switch tok {
+	case int('*'), int('('):
+		lval.ival = l.marks // which one it is, for the attributes behind it: attrplace.go
+	case ID:
+		l.lastName = lval.sval
+	}
 	l.prevTok2, l.prevTok = l.prevTok, tok
 	if tok == ASM_KW {
 		l.asmPos = l.tokPos

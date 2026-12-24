@@ -379,7 +379,7 @@ declarator
 
 direct_declarator
 	: ID                                     { $$ = &Declarator{pos: $<pos>1, Name: $1} }
-	| '(' declarator ')'                     { $$ = $2; $$.grouped = true }
+	| '(' declarator ')'                     { $$ = yylex.(*lexer).inParens($2, $<ival>1) }
 	| direct_declarator array_suffix         { $$ = $1.derive($2) }
 	| direct_declarator '(' prototype parameters ')'
 		{ $$ = $1.derive(yylex.(*lexer).funcDeriv($4)); yylex.(*lexer).endProto(true) }
@@ -398,13 +398,13 @@ identifier_list
 
 /* From the declared name outwards: the last star comes first. */
 pointer
-	: '*' qualifiers_opt                { $$ = []derivation{{kind: TypePtr, quals: qualifiers($2)}} }
-	| '*' qualifiers_opt pointer        { $$ = append($3, derivation{kind: TypePtr, quals: qualifiers($2)}) }
+	: '*' qualifiers_opt                { $$ = []derivation{yylex.(*lexer).pointer($<ival>1, $2, true)} }
+	| '*' qualifiers_opt pointer        { $$ = append($3, yylex.(*lexer).pointer($<ival>1, $2, false)) }
 	/* "* [[a]]": the pointer type's */
 	| '*' STD_ATTR qualifiers_opt
-		{ $$ = []derivation{yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers($3)}, $2)} }
+		{ $$ = []derivation{yylex.(*lexer).stdPointer(yylex.(*lexer).pointer($<ival>1, $3, true), $2)} }
 	| '*' STD_ATTR qualifiers_opt pointer
-		{ $$ = append($4, yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers($3)}, $2)) }
+		{ $$ = append($4, yylex.(*lexer).stdPointer(yylex.(*lexer).pointer($<ival>1, $3, false), $2)) }
 	;
 
 qualifiers_opt
@@ -467,7 +467,7 @@ abstract_declarator
 	;
 
 direct_abstract_declarator
-	: '(' abstract_declarator ')'                    { $$ = $2; $$.grouped = true }
+	: '(' abstract_declarator ')'                    { $$ = yylex.(*lexer).inParens($2, $<ival>1) }
 	| array_suffix                                   { $$ = (&Declarator{}).derive($1) }
 	| '(' prototype parameters ')'
 		{ $$ = (&Declarator{}).derive(yylex.(*lexer).funcDeriv($3)); yylex.(*lexer).endProto(false) }
