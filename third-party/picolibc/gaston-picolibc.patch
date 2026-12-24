@@ -54377,3 +54377,26 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/ftell.c picolibc-
          errno = ESPIPE;
  	return -1;
  }
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/bufio.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/bufio.c	2026-12-24 14:22:10.678380624 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/tinystdio/bufio.c	2026-12-24 14:22:10.694044766 +0000
+@@ -90,6 +90,8 @@
+ 			if (this <= 0) {
+                                 bf->len = 0;
+                                 ret = -1;
++                                /* ferror says so, whoever was writing. */
++                                f->flags |= __SERR;
+                                 break;
+ 			}
+ 			bf->pos += this;
+@@ -191,8 +193,9 @@
+ 		bf->len = (bf->read)(bf->fd, bf->buf, bf->size);
+ 
+ 		if (bf->len <= 0) {
++                        /* A read that failed is not the end of the file. */
++                        ret = bf->len < 0 ? _FDEV_ERR : _FDEV_EOF;
+ 			bf->len = 0;
+-                        ret = _FDEV_EOF;
+                         goto bail;
+ 		}
+ 

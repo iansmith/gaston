@@ -1,0 +1,9 @@
+getc 1 1 eof 0 err 1
+fgets 1 1 eof 0 err 1
+fread 1 1 eof 0 err 1
+fflush 1 1 eof 0 err 1
+fputc 1 1 eof 0 err 1
+fputs 1 1 eof 0 err 1
+fwrite 1 1 eof 0 err 1
+fprintf 1 1 eof 0 err 1
+fclose 1 1
