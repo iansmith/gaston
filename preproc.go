@@ -3313,6 +3313,7 @@ type ifEval struct {
 	err    error    // the first error; it makes the condition false
 	warned []string // warnings of its constants
 	gnu    []string // and what a pedantic GCC rejects in them, see gnuc.go
+	base2  []srcPos // where its binary constants are written, see binconst.go
 }
 
 // evalIf evaluates the condition of a #if or #elif.
@@ -3334,6 +3335,7 @@ func (p *preprocessor) evalIf(dir string, toks []ppTok, line int) bool {
 	for _, msg := range e.gnu {
 		p.pedwarnAt(line, "%s", msg)
 	}
+	p.binaryConstants(e.base2, line)
 	if t := e.peek(); t.kind != ppEOF {
 		switch {
 		case t.is(")"):
@@ -3596,7 +3598,7 @@ func (e *ifEval) unary(live bool) ifValue {
 		e.take()
 		return v
 	case t.kind == ppNumber:
-		return e.number(t.text)
+		return e.binaryConstant(t, e.number(t.text))
 	case t.kind == ppChar:
 		return e.char(t.text)
 	case t.kind == ppIdent:
@@ -3691,7 +3693,11 @@ func (e *ifEval) number(text string) ifValue {
 	switch lower := strings.ToLower(text); {
 	case strings.HasPrefix(lower, "0x") && len(text) > 2 && isHexDigit(text[2]):
 		digits, base = text[2:], 16
-	case strings.HasPrefix(lower, "0b") && len(text) > 2 && isDigit(text[2]):
+	case binaryPrefix(text):
+		if _, wrong := binaryDigits(text); wrong != "" {
+			e.fail("%s", wrong)
+			return ifValue{}
+		}
 		digits, base = text[2:], 2
 	case text[0] == '0':
 		base = 8
@@ -3713,7 +3719,7 @@ func (e *ifEval) number(text string) ifValue {
 	case "u", "U", "ul", "Ul", "lu", "lU":
 		v.unsigned = true
 	default:
-		if strings.IndexByte(".eEpP", suffix[0]) >= 0 {
+		if base != 2 && strings.IndexByte(".eEpP", suffix[0]) >= 0 {
 			e.fail("floating constant %s in preprocessor expression", text)
 		} else {
 			e.fail("invalid suffix %q on integer constant", suffix)

@@ -441,6 +441,9 @@ scan:
 
 	// Integer literals: decimal, hex (0x/0X), octal (0…).
 	if isDigit(c) {
+		if tok, ok := l.binaryConstant(lval); ok {
+			return tok
+		}
 		start := l.pos
 		if c == '0' && l.pos+1 < len(l.src) && (l.src[l.pos+1] == 'x' || l.src[l.pos+1] == 'X') {
 			l.pos += 2 // skip 0x

@@ -751,7 +751,7 @@ unary_expr
 	| SIZEOF unary_expr   { $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
 		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizeNode($3, KindSizeof)); $$.Pos = $<pos>1 }
-	| ALIGNOF unary_expr  { yylex.(*lexer).alignofOperand($<pos>1, $<flag>1); $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
+	| ALIGNOF unary_expr  { yylex.(*lexer).alignofOperand($<pos>1, $<sval>1); $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
 	| ALIGNOF '(' type_name ')'
 		{ $$ = yylex.(*lexer).sizeNode($3, KindAlignof); $$.Pos = $<pos>1 }
 	;

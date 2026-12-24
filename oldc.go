@@ -589,7 +589,7 @@ func (l *lexer) emptyDeclaration(ds *DeclSpec) {
 		l.Error("'_Noreturn' in empty declaration")
 		said = 1
 	}
-	if ds.automatic != "" && l.function == "" {
+	if ds.automatic != "" && l.atFileScope() {
 		l.Error(fmt.Sprintf("'%s' in file-scope empty declaration", ds.automatic))
 		said = 1
 	}
