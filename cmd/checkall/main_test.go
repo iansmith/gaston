@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -352,11 +353,95 @@ func TestRunAndRefresh(t *testing.T) {
 		t.Errorf("changed results: %v\n%s", err, out.String())
 	}
 	out.Reset()
-	if err := refreshBaselines(&out, root, "0123456789abcdef"); err != nil || !strings.Contains(out.String(), "of commit") {
-		t.Errorf("other commit: %v\n%s", err, out.String())
+	if err := refreshBaselines(&out, root, "0123456789abcdef"); err != nil || !strings.Contains(out.String(), "0123456789: exit status") {
+		t.Errorf("unknown commit: %v\n%s", err, out.String())
 	}
 	if got, _ := os.ReadFile(filepath.Join(root, "base/a")); string(got) != "kept\n" {
 		t.Errorf("base/a: %q", got)
+	}
+}
+
+// A commit made after a run voids only the results that depend on what it
+// changed.
+func TestRefreshAtAnotherCommit(t *testing.T) {
+	root := gitRepo(t)
+	commit := func(files ...string) string {
+		t.Helper()
+		for _, f := range files {
+			write(t, root, f, f+" "+headCommit(root)+"\n")
+		}
+		for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x"}} {
+			if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		return headCommit(root)
+	}
+	to := []string{conformanceDir + "results.txt", muslDir + "causes.txt", programsDir + "results.txt", programsDir + "buildsys.txt"}
+	ran := commit("main.go")
+	var m []entry
+	for i, baseline := range to {
+		from := "build/" + strconv.Itoa(i)
+		write(t, root, from, "new\n")
+		m = append(m, entry{from, baseline, ran, hash([]byte("new\n"))})
+	}
+	if err := writeManifest(root, m); err != nil {
+		t.Fatal(err)
+	}
+	// taken says which of the baselines -refresh writes at this commit.
+	taken := func(head string) (string, string) {
+		t.Helper()
+		for _, baseline := range to {
+			write(t, root, baseline, "old\n")
+		}
+		var out strings.Builder
+		if err := refreshBaselines(&out, root, head); err != nil {
+			t.Fatal(err)
+		}
+		var s []string
+		for i, baseline := range to {
+			if data, err := os.ReadFile(filepath.Join(root, baseline)); err == nil && string(data) == "new\n" {
+				s = append(s, strconv.Itoa(i))
+			}
+		}
+		return strings.Join(s, " "), out.String()
+	}
+	for _, c := range []struct{ change, want, says string }{
+		{"cmd/progtest/main.go", "0 1 3", "cmd/progtest/main.go changed between"},
+		{"cmd/buildsys/main.go", "0 1", "cmd/buildsys/main.go changed between"},
+		{"main_test.go", "0 1", "nothing they depend on differs"},
+		{"third-party/musl/libc-test-deferred.txt", "0", "libc-test-deferred.txt changed between"},
+		{"third-party/conformance/skip-feature.txt", "", "skip-feature.txt changed between"},
+	} {
+		// Each change is added to those before it.
+		head := commit(c.change)
+		got, out := taken(head)
+		if got != c.want || !strings.Contains(out, c.says) || !strings.Contains(out, ran[:10]) || !strings.Contains(out, head[:10]) {
+			t.Errorf("after %s: took %q, want %q with %q:\n%s", c.change, got, c.want, c.says, out)
+		}
+	}
+	for _, f := range []string{"parse.go", "libc/stdio.h", "third-party/picolibc/output/lib/libgastonc.a"} {
+		if got, err := changedInputs(root, ran, commit(f), "base/a"); err != nil || !slices.Contains(got, f) {
+			t.Errorf("%s: %q %v", f, got, err)
+		}
+	}
+}
+
+// Everything the compiler's package imports from here and embeds is an input.
+func TestCompilerInputs(t *testing.T) {
+	out, err := exec.Command("go", "list", "-f", `{{join .EmbedPatterns "\n"}}{{"\n"}}{{join .Deps "\n"}}`, "gaston").Output()
+	if err != nil {
+		t.Skipf("go list: %v", err)
+	}
+	for _, line := range strings.Fields(string(out)) {
+		path, local := strings.CutPrefix(line, "gaston/")
+		// Of the rest, the embedded files have a dot or a known directory.
+		if !local && !strings.HasPrefix(line, "libc/") && !strings.HasPrefix(line, "testdata/") && !strings.HasPrefix(line, "third-party/") {
+			continue
+		}
+		if !slices.ContainsFunc(compilerInputs, func(in string) bool { return path == in || line == in || strings.HasPrefix(line, in+"/") }) {
+			t.Errorf("%s is not in compilerInputs", line)
+		}
 	}
 }
 
