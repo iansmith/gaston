@@ -424,7 +424,7 @@ func neverReturns(n *Node) bool {
 		return false
 	}
 	switch strings.TrimPrefix(n.Name, builtinPrefix) {
-	case "unreachable", "trap":
+	case "unreachable", "trap", "longjmp":
 		return strings.HasPrefix(n.Name, builtinPrefix)
 	case "abort", "exit", "_Exit", "_exit":
 		return true

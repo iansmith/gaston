@@ -130,6 +130,8 @@ func checkPlan9(irp *IRProgram) error {
 				return fmt.Errorf("-asm: %s: __builtin_fma is not supported", fn.Name)
 			case IRAtomicLoad, IRAtomicStore, IRAtomicRMW, IRAtomicCAS, IRBarrier:
 				return fmt.Errorf("-asm: %s: the atomic builtins are not supported", fn.Name)
+			case IRSaveRegs, IRRestoreRegs, IRLongjmp:
+				return fmt.Errorf("-asm: %s: __builtin_setjmp and __builtin_longjmp are not supported", fn.Name)
 			}
 		}
 	}

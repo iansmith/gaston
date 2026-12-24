@@ -144,7 +144,8 @@ func (q Quad) refs() (reads [3]IRAddr, write IRAddr, known bool) {
 		// A struct result goes to Src2, and Dst is not written.
 		known = true
 
-	case IRParam, IRFParam, IRReturn, IRJumpT, IRJumpF, IRIndirectJump, IRStackRestore:
+	case IRParam, IRFParam, IRReturn, IRJumpT, IRJumpF, IRIndirectJump, IRStackRestore,
+		IRSaveRegs, IRRestoreRegs, IRLongjmp:
 		return [3]IRAddr{q.Src1}, IRAddr{}, true
 
 	case IRLabel, IRJump, IREnter, IRTrap, IRBarrier:

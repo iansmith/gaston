@@ -1207,6 +1207,12 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 				g.cb.emit(encADDimm(regSP, regX0, 0))
 			}
 
+		case IRSaveRegs, IRRestoreRegs:
+			g.emitSetjmpRegs(q)
+
+		case IRLongjmp:
+			g.emitLongjmp(q)
+
 		case IRBswap:
 			g.load(q.Src1, regX0)
 			switch q.TypeHint {

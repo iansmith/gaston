@@ -38,6 +38,7 @@ var builtinCalls = map[string]string{
 	"frame_address":  "__builtin_frame_address(0)",
 	"prefetch":       "__builtin_prefetch(p)",
 	"fpclassify":     "__builtin_fpclassify(0, 1, 2, 3, 4, x)",
+	"longjmp":        "__builtin_longjmp(p, 1)", // the second argument is the constant 1
 }
 
 // libraryCallsInBoth are the library functions that a program may call by

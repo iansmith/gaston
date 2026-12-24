@@ -185,6 +185,11 @@ const (
 	IRStackSave    // Dst = SP
 	IRStackRestore // SP = Src1; nothing if Src1 is absent
 
+	// __builtin_setjmp and __builtin_longjmp (setjmpbuiltin.go).
+	IRSaveRegs    // the local Src1 = the registers that a function preserves
+	IRRestoreRegs // and back
+	IRLongjmp     // FP and SP = the words 0 and 2 at Src1; continue at word 1
+
 	// Byte-swap (bswap) intrinsics — emit REV16/REV32/REV64 instructions.
 	// Src1 = input value. Dst = result.
 	// TypeHint distinguishes: TypeUnsignedShort=16-bit, TypeUnsignedInt=32-bit, TypeUnsignedLong=64-bit.
