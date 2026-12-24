@@ -60,22 +60,42 @@ func TestDefaultRuntimeHasNoUchar(t *testing.T) {
 	}
 }
 
+// The wide streams are not in the archive, and setlocale knows no UTF-8.
+func TestDefaultRuntimeHasNoWideStreams(t *testing.T) {
+	defined := archiveFunctions(t)
+	for _, name := range []string{"wprintf", "fwprintf", "swprintf", "vswprintf", "wscanf", "swscanf", "fgetwc", "fputwc", "fgetws", "fputws"} {
+		if defined[name] {
+			t.Errorf("the archive has %s now: <wchar.h> and third-party/picolibc/README.md say it has not", name)
+		}
+	}
+}
+
 // The archive's printf does not know the l of %ls and %lc: it takes the bytes
 // of a wide string for a narrow one and stops at the first zero byte, and knows
-// neither %S nor %C. want is what gcc with musl prints.
+// neither %S nor %C, and its scanf stores bytes where wide characters belong.
+// want is what gcc prints, as musl does; third-party/picolibc/README.md says it
+// all.
 func TestDefaultRuntimeWidePrintf(t *testing.T) {
 	requireInterop(t)
 	const src = `#include <stdio.h>
 #include <wchar.h>
+#include <locale.h>
 int main(void) {
+    wchar_t w[8] = {0}, c[2] = {0};
+    char b[8];
+    int n;
     printf("[%ls] [%6ls] [%.2ls] [%lc]\n", L"wide", L"wide", L"wide", (wint_t)L'x');
     printf("%S %C\n", L"wide", (wint_t)L'y');
+    n = sscanf("abc z", "%ls %lc", w, c);
+    printf("%d %x %x %x %x\n", n, (unsigned)w[0], (unsigned)w[1], (unsigned)w[2], (unsigned)c[0]);
+    printf("%d\n", sprintf(b, "%lc", (wint_t)0x20ac));
+    printf("%s\n", setlocale(LC_ALL, "C.UTF-8") ? "utf8" : "no utf8");
     return 0;
 }
 `
 	const (
-		want = "[wide] [  wide] [wi] [x]\nwide y\n"
-		has  = "[w] [     w] [w] [x]\n%S %C\n"
+		want = "[wide] [  wide] [wi] [x]\nwide y\n2 61 62 63 7a\n-1\nutf8\n"
+		has  = "[w] [     w] [w] [x]\n%S %C\n2 636261 0 0 7a\n1\nno utf8\n"
 	)
 	archive, err := filepath.Abs(trackedArchive)
 	if err != nil {
