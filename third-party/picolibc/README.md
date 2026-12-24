@@ -18,6 +18,10 @@ Link a program that uses wide characters against musl (`-musl`).
 - `scanf("%ls", w)` stores the bytes of the input into `w`, so that "abc"
   becomes the single element `0x636261`.
 
+Where the format is a string literal the compiler warns
+(`-Wdefault-runtime-wide-format`, on unless `-w` or `-Wno-` says otherwise); a
+format that is made at run time gets no word.
+
 picolibc 1.8.6 has none of this in its narrow `printf` and `scanf`: there is no
 macro to set. Its wide streams (`wprintf`, `swprintf`, `fgetwc` and the rest),
 which do take `%ls`, are not in the archive either: `gaston-picolibc.patch`
