@@ -339,12 +339,19 @@ func pointerTo(ct *CType) *CType {
 func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CType, sizes []*Node) {
 	attrs := ds.attrs
 	attrs.add(d.attrs)
-	if attrs.mode == 0 {
-		return l.declaredType(ds.BaseType, d, ctx)
-	}
 	name := "type name"
 	if d.Name != "" {
 		name = "'" + d.Name + "'"
+	}
+	if attrs.mode == 0 {
+		base := ds.BaseType
+		if ds.IsExtern && ctx == inVariable && !l.atFileScope() {
+			// A declaration with linkage in a block is moved to file scope
+			// (resolveBlockScopes), where what its typeof names in the
+			// function is not in scope: the type is needed now.
+			base = l.typeofNow(base, name)
+		}
+		return l.declaredType(base, d, ctx)
 	}
 	// The mode needs the type now, not in semcheck.
 	ct, sizes = l.declaredType(l.typeofNow(ds.BaseType, name), d, ctx)
@@ -665,6 +672,8 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		switch {
 		case ds.IsExtern && len(sizes) > 0 || ds.IsStatic && ct.SizeVar != "":
 			l.Error(fmt.Sprintf("size of static array '%s' is not constant", d.Name))
+		case ds.IsExtern && variablyModified(ct): // from typeof
+			l.Error(fmt.Sprintf("object '%s' with variably modified type must have no linkage", d.Name))
 		case d.Init != nil && ct.SizeVar != "":
 			l.Error(fmt.Sprintf("variable length array '%s' cannot be initialized", d.Name))
 		}

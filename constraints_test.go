@@ -1132,3 +1132,27 @@ func TestAlignofIncompleteRun(t *testing.T) {
 	})
 	checkGccProgram(t, "testdata/alignof_incomplete.want", "testdata/alignof_incomplete.c")
 }
+
+// TestExternTypeofLocal: a block-scope "extern" declaration may take its type
+// with typeof from what the function declares; the declaration is of the
+// file-scope object, with which its type has to agree.
+func TestExternTypeofLocal(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int xloc; extern __typeof__(xloc) i; extern __typeof__(&xloc) ip; extern __typeof__(xloc + 1L) l; { char xloc; extern __typeof__(xloc) *cp; }", false},
+		{ok, "void xf(int xpar) { extern __typeof__(xpar) i; static long xs; extern __typeof__(xs) l; typedef __typeof__(xpar) XT; extern XT xnew; xnew = i; }", true},
+		{ok, "void xf(void) { int xloc; extern __typeof__(xloc) xnew; } int xnew = 1;", true},
+		{always, "int xloc; extern __typeof__(xloc) l;", false},
+		{always, "void xf(void) { int xloc; extern __typeof__(xloc) xnew; } long xnew;", true},
+		{always, "extern __typeof__(xnosuch) xnew;", false},
+		{always, "int xloc; extern __typeof__(xloc) xnew = 1;", false},
+		{always, "int xloc; extern const __typeof__(xloc) xnew; xnew = 1;", false},
+		{always, "int xv[i]; extern __typeof__(xv) xnew;", false},
+		{always, "int xv[i]; extern __typeof__(xv) *xnew;", false},
+	})
+}
+
+// TestExternTypeofLocalRun: testdata/extern_typeof_local.c prints what gcc's
+// program prints.
+func TestExternTypeofLocalRun(t *testing.T) {
+	checkGccProgram(t, "testdata/extern_typeof_local.want", "testdata/extern_typeof_local.c")
+}
