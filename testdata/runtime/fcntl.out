@@ -1,0 +1,25 @@
+creat 1 write 6
+0600 writable 1 0
+openat 1 read 6 abcdef
+openat made 1
+0400 writable 0 13
+openat absent -1 1
+creat absent -1 1
+tmpfile 400 1
+tmpfile writable 0 13
+tmpfile 600 1
+tmpfile writable 1 0
+getfl 2
+setfl 0
+appending 1
+getfd 0
+setfd 0
+getfd 1
+dupfd 20 0
+dupfd_cloexec 30 1
+setlk 0
+getlk 0 unlocked 1
+ofd getlk 0 1 start 1 len 3 mine 1
+setown 0
+getown 1
+fcntl -1: -1 1
