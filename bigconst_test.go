@@ -81,3 +81,42 @@ func TestConstantUnsignedC90(t *testing.T) {
 		}
 	}
 }
+
+// TestDecimalConstantType: a decimal constant without "u" that long does not
+// hold is an unsigned long in C90 and, from C99 on, gcc's next signed type:
+// __int128, with the value that is written. The preprocessor has its own
+// arithmetic, where the constant is unsigned in every mode.
+func TestDecimalConstantType(t *testing.T) {
+	is := func(expr, typ string) string {
+		return "_Static_assert(_Generic(" + expr + ", " + typ + ": 1, default: 0), \"" + expr + "\");\n"
+	}
+	holds := func(expr string) string { return "_Static_assert(" + expr + ", \"" + expr + "\");\n" }
+	always := is("9223372036854775808u", "unsigned long") + is("0x8000000000000000", "unsigned long") + is("9223372036854775807", "long") +
+		is("01000000000000000000000", "unsigned long") + holds("9223372036854775808u > 0 && -9223372036854775807 - 1 < 0") +
+		"long long least = -9223372036854775808;\nunsigned long most = 18446744073709551615;\n" +
+		"#if !(9223372036854775808 > 0) || 18446744073709551615 != -1 || -9223372036854775808 < 0\n#error the preprocessor has uintmax_t\n#endif\n"
+	c99 := is("9223372036854775808", "__int128") + is("9223372036854775808L", "__int128") + is("9223372036854775808LL", "__int128") +
+		is("18446744073709551615", "__int128") + is("-9223372036854775808", "__int128") + is("27670116110564327424", "__int128") +
+		holds("sizeof(9223372036854775808) == 16") + holds("-9223372036854775808 < 0") + holds("18446744073709551615 != -1") +
+		holds("18446744073709551615 * 2 >> 64 == 1") + holds("-9223372036854775808 == -9223372036854775807 - 1") +
+		holds("27670116110564327424 == 9223372036854775808") + holds("(long long)-9223372036854775808 < 0")
+	c90 := is("9223372036854775808", "unsigned long") + is("9223372036854775808L", "unsigned long") +
+		is("9223372036854775808LL", "unsigned long long") + is("-9223372036854775808", "unsigned long") +
+		holds("sizeof(9223372036854775808) == 8") + holds("-9223372036854775808 > 0") + holds("18446744073709551615 == -1")
+	dir := tree(t, map[string]string{"c99.c": always + c99, "c90.c": always + c90})
+	for _, cc := range cppCompilers(t) {
+		for _, tt := range []struct{ std, file string }{
+			{"-std=gnu17", "c99.c"}, {"-std=c99", "c99.c"}, {"-std=c11", "c99.c"}, {"-std=gnu89", "c90.c"}, {"-std=c89", "c90.c"},
+		} {
+			if r := runIn(t, dir, cc, tt.std, "-w", "-c", "-o", "/dev/null", tt.file); r.status != 0 {
+				t.Errorf("%s %s %s: status %d\n%s", filepath.Base(cc), tt.std, tt.file, r.status, r.stderr)
+			}
+		}
+		// Each file is wrong in the other mode.
+		for _, tt := range []struct{ std, file string }{{"-std=gnu89", "c99.c"}, {"-std=gnu17", "c90.c"}} {
+			if r := runIn(t, dir, cc, tt.std, "-w", "-c", "-o", "/dev/null", tt.file); r.status == 0 {
+				t.Errorf("%s %s %s: accepted", filepath.Base(cc), tt.std, tt.file)
+			}
+		}
+	}
+}

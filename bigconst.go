@@ -21,9 +21,9 @@ import (
 // such a constant has no type either, and the message is a pedwarn; in C90 it
 // is an unsigned long by the rules, the message is a plain warning, and "this
 // decimal constant is unsigned only in ISO C90" is added in the program (not
-// in a #if). It is an unsigned long in gaston in every mode. GCC makes it an
-// __int128 from C99 on, so "-9223372036854775808 < 0" holds there and not
-// here: gaston has no 128-bit arithmetic.
+// in a #if). From C99 on GCC gives it the next signed type that it has,
+// __int128, with the value that is written, so that "-9223372036854775808 < 0"
+// holds; the lexer does the same (unsignedConstant, wideConstant).
 //
 // The preprocessor does the same in the condition of a #if, where an
 // overflowed constant without "u" stays signed, whatever its base.
@@ -75,15 +75,29 @@ func (l *lexer) intValue(text string) (v uint64, ok bool) {
 	return v, true
 }
 
-// unsignedConstant reports that a decimal constant without "u" has become
-// unsigned, a constant that 64 bits hold.
-func (l *lexer) unsignedConstant() {
+// unsignedConstant reports a decimal constant without "u" that 64 bits hold
+// and long does not, and returns its type. In C90 that is unsigned long. From
+// C99 on such a constant is signed, and GCC gives it the next signed type that
+// it has, __int128: "-9223372036854775808" is negative there. An imaginary
+// constant keeps the parts that gaston has for it.
+func (l *lexer) unsignedConstant(imaginary bool) TypeKind {
 	if cStd.version >= "199901L" {
 		l.pedanticWhereUsed(constantUnsigned)
-		return
+		if imaginary {
+			return TypeUnsignedLong
+		}
+		return TypeInt128
 	}
 	l.plainWarningWhereUsed(constantUnsigned)
 	l.plainWarningWhereUsed(constantUnsigned0)
+	return TypeUnsignedLong
+}
+
+// wideConstant builds the constant of type __int128 whose value is v taken as
+// 64 bits without a sign: what unsignedConstant makes of a decimal constant
+// from C99 on.
+func wideConstant(v int) *Node {
+	return &Node{Kind: KindCast, Type: TypeInt128, Children: []*Node{{Kind: KindNum, Val: v, Type: TypeUnsignedLong}}}
 }
 
 // plainWarningWhereUsed is pedanticWhereUsed for what is a warning with
