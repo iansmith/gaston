@@ -30,9 +30,13 @@ func macroDirective(d string) string {
 	return "#define " + d + " 1\n"
 }
 
-// macroArgs returns the -D and -U options of defines as GCC takes them.
+// macroArgs returns the -D and -U options of defines as GCC takes them, after
+// the option that changes a predefined macro.
 func macroArgs(defines []string) []string {
 	var args []string
+	if freestanding {
+		args = append(args, "-ffreestanding")
+	}
 	for _, d := range defines {
 		if name, ok := strings.CutPrefix(d, undefMark); ok {
 			args = append(args, "-U", name)

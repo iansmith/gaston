@@ -63,6 +63,20 @@ func (p *preprocessor) as(class string, report func()) {
 // which may define a macro twice.
 const predefined = "<builtin>"
 
+// freestanding is -ffreestanding, which -fhosted undoes: the program does not
+// run in a hosted environment, and main is a function like any other.
+var freestanding bool
+
+// hostedMacros returns the directives that adapt the predefined macros to
+// it. They are the compiler's own, and not what "-U__STDC_HOSTED__
+// -D__STDC_HOSTED__=0" is, of which GCC and gaston have a warning.
+func hostedMacros() string {
+	if freestanding {
+		return "#undef __STDC_HOSTED__\n#define __STDC_HOSTED__ 0\n"
+	}
+	return ""
+}
+
 // builtinMacros are the macros that the preprocessor computes and gcc lets a
 // program replace under -Wbuiltin-macro-redefined.
 var builtinMacros = map[string]bool{
@@ -70,9 +84,10 @@ var builtinMacros = map[string]bool{
 	"__DATE__": true, "__TIME__": true, "__TIMESTAMP__": true,
 }
 
-// guardedMacros are the names that gcc marks: defining one is reported even
-// when nothing changes, and so is undefining it, also once the program has
-// defined it. The value tells the operators, which are no macros here.
+// guardedMacros are the names that gcc marks: defining one that is defined is
+// reported even when nothing changes, and so is undefining it, also once the
+// program has defined it. The value tells the operators, which are no macros
+// here.
 var guardedMacros = map[string]bool{
 	"__LINE__": false, "__INCLUDE_LEVEL__": false, "__COUNTER__": false,
 	"__STDC__": false, "__STDC_VERSION__": false, "__STDC_HOSTED__": false,
@@ -93,7 +108,7 @@ func (p *preprocessor) redefining(name string, def *macroDef, line int) {
 	old := p.defines[name]
 	switch {
 	case p.files[len(p.files)-1].name == predefined:
-	case guarded(name):
+	case guarded(name) && (old != nil || guardedMacros[name]):
 		p.pedwarnAt(line, "%q redefined", name)
 	case old == nil || sameDefinition(old, def):
 	case old.dynamic != nil && builtinMacros[name]:

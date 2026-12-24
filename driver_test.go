@@ -83,21 +83,30 @@ func words(s string) string { return strings.Join(strings.Fields(s), " ") }
 func TestDriverFreestanding(t *testing.T) {
 	bin := driverBin(t)
 	dir := tree(t, map[string]string{"a.c": "int hosted = __STDC_HOSTED__;\n"})
-	for _, tt := range []struct{ args, want string }{
-		{"", "int hosted = 1;"},
-		{"-ffreestanding", "int hosted = 0;"},
-		{"-ffreestanding -fhosted", "int hosted = 1;"},
-		{"-fhosted -ffreestanding", "int hosted = 0;"},
-		{"-ffreestanding -U__STDC_HOSTED__ -D__STDC_HOSTED__=7", "int hosted = 7;"},
+	// said: the warnings, which the option itself does not give. It is the
+	// compiler's own change of a predefined macro, unlike -U and -D.
+	for _, tt := range []struct {
+		args, want string
+		said       int
+	}{
+		{"", "int hosted = 1;", 0},
+		{"-ffreestanding", "int hosted = 0;", 0},
+		{"-ffreestanding -Werror", "int hosted = 0;", 0},
+		{"-ffreestanding -pedantic-errors", "int hosted = 0;", 0},
+		{"-ffreestanding -fhosted", "int hosted = 1;", 0},
+		{"-fhosted -ffreestanding", "int hosted = 0;", 0},
+		{"-fhosted -ffreestanding -Werror", "int hosted = 0;", 0},
+		{"-ffreestanding -U__STDC_HOSTED__ -D__STDC_HOSTED__=7", "int hosted = 7;", 1}, // undefining "__STDC_HOSTED__"
+		{"-ffreestanding -D__STDC_HOSTED__=7", "int hosted = 7;", 1},                   // "__STDC_HOSTED__" redefined
 	} {
 		args := append(strings.Fields(tt.args), "-E", "-P", "a.c")
 		got := runIn(t, dir, bin, args...)
-		if got.status != 0 || words(got.stdout) != tt.want {
-			t.Errorf("%q: got %q (%d) %s, want %q", tt.args, words(got.stdout), got.status, got.stderr, tt.want)
+		if got.status != 0 || words(got.stdout) != tt.want || strings.Count(got.stderr, "warning: ") != tt.said {
+			t.Errorf("%q: got %q (%d) %s, want %q and %d warnings", tt.args, words(got.stdout), got.status, got.stderr, tt.want, tt.said)
 		}
 		if checkGcc() {
-			if gcc := runIn(t, dir, "gcc", args...); words(gcc.stdout) != tt.want {
-				t.Errorf("%q: gcc prints %q, want %q", tt.args, words(gcc.stdout), tt.want)
+			if gcc := runIn(t, dir, "gcc", args...); words(gcc.stdout) != tt.want || strings.Count(gcc.stderr, "warning: ") != tt.said {
+				t.Errorf("%q: gcc prints %q, want %q and %d warnings: %s", tt.args, words(gcc.stdout), tt.want, tt.said, gcc.stderr)
 			}
 		}
 	}

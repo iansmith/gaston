@@ -1949,7 +1949,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 		// Not of binary128, whose arithmetic is double's.
 		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", predefined)
 	}
-	pp.process(cStd.macros(), predefined)
+	pp.process(cStd.macros()+hostedMacros(), predefined)
 
 	// Apply the -D and -U options of the command line, in their order.
 	for _, d := range extraDefines {
