@@ -8,6 +8,7 @@
 //	gaston [-I dir] [-L dir] [-l lib] [-o out] file.c [file2.c ...] [lib.a]
 //	gaston -c [-o out.o] <file.c>       — compile to relocatable object
 //	gaston -link -o <out> a.o b.o …     — link object files to ELF binary
+//	gaston -r -o <out.o> a.o b.o …      — link object files into one object
 //	gaston -musl …                      — with either linking mode: link for musl
 //	gaston -asm <file.cm>               — emit Plan 9 .s + Go bridge (legacy)
 //
@@ -72,6 +73,8 @@ flags:
   -L <dir>          add library search path
   -l <name>         link against lib<name>.a
   -o <file>         output file name
+  -r                link the objects into one object (as ld -r), not a program;
+                    nothing is added that was not named
   -S -o /dev/null   compile and write nothing: how build systems ask whether an
                     option is taken. -S with another output is an error
   -mlong-double-64  make long double the same as double
@@ -272,6 +275,30 @@ func main() {
 		outFile := opts.output
 		if outFile == "" {
 			outFile = "a.elf"
+		}
+		if opts.relocatable {
+			outFile := opts.output
+			if outFile == "" {
+				outFile = "a.out"
+			}
+			var rel []relInput
+			for _, in := range opts.inputs {
+				rel = append(rel, relInput{name: in})
+			}
+			for _, lib := range libs {
+				path, err := resolveLib(lib, []string(libPaths))
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+					os.Exit(1)
+				}
+				rel = append(rel, relInput{name: path})
+			}
+			if err := relocatableLink(outFile, rel); err != nil {
+				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				os.Exit(1)
+			}
+			wrote("linked", outFile)
+			return
 		}
 		inputs := slices.Clone(opts.inputs)
 		for _, lib := range libs {
@@ -486,6 +513,8 @@ func main() {
 
 	var objs []*objFile
 	var archivePaths []string
+	// With -r the objects go to the relocatable link as they are (relink.go).
+	var rel []relInput
 
 	inputs := opts.inputs
 	if musl.crt != "" {
@@ -527,6 +556,10 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
+			if opts.relocatable {
+				rel = append(rel, relInput{name: name, data: objData})
+				continue
+			}
 			obj, err := loadObjFromBytes(name, objData)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -558,6 +591,15 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gaston: assembler failed for %s: %v\n", arg, err)
 				os.Exit(1)
 			}
+			if opts.relocatable {
+				objData, err := os.ReadFile(tmpObj.Name())
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+					os.Exit(1)
+				}
+				rel = append(rel, relInput{name: arg, data: objData})
+				continue
+			}
 			obj, err := loadObjFile(tmpObj.Name())
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
@@ -566,6 +608,10 @@ func main() {
 			obj.path = arg // not the temporary file, in the map and in messages
 			objs = append(objs, obj)
 		case ".o":
+			if opts.relocatable {
+				rel = append(rel, relInput{name: arg})
+				continue
+			}
 			if isArchiveFile(arg) {
 				archivePaths = append(archivePaths, arg)
 				continue
@@ -577,6 +623,10 @@ func main() {
 			}
 			objs = append(objs, obj)
 		case ".a":
+			if opts.relocatable {
+				rel = append(rel, relInput{name: arg})
+				continue
+			}
 			archivePaths = append(archivePaths, arg)
 		default:
 			fmt.Fprintf(os.Stderr, "gaston: unrecognized file type: %s\n", arg)
@@ -596,16 +646,29 @@ func main() {
 		}
 		archivePaths = append(archivePaths, path)
 	}
-	if musl.libc != "" {
+	if musl.libc != "" && !opts.relocatable {
 		archivePaths = append(archivePaths, musl.libc)
 	}
-	if runtimeLib != "" {
+	if runtimeLib != "" && !opts.relocatable {
 		archivePaths = append(archivePaths, runtimeLib)
 	}
 
 	outFile := opts.output
 	if outFile == "" {
 		outFile = "a.out"
+	}
+
+	if opts.relocatable {
+		// The archives that -l names, and no library that was not named.
+		for _, path := range archivePaths {
+			rel = append(rel, relInput{name: path})
+		}
+		if err := relocatableLink(outFile, rel); err != nil {
+			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			os.Exit(1)
+		}
+		wrote("wrote", outFile)
+		return
 	}
 
 	if err := linkWithOptions(outFile, objs, archivePaths, linking); err != nil {

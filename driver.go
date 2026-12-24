@@ -51,6 +51,8 @@ type options struct {
 	linkerArgs    []string // -Wl, -Xlinker, -z and -e
 	linkerVersion bool     // -Wl,--version
 	linkVerbose   bool     // -Wl,--verbose
+	relocatable   bool     // -r: the output is an object (relink.go)
+	strip         bool     // -s
 	mapFile       string   // -Wl,-Map
 	query         string   // -dumpversion and the like
 	undef         bool     // -undef
@@ -260,6 +262,9 @@ next:
 	if err := o.assemblyProbe(); err != nil {
 		return nil, err
 	}
+	if err := o.relocatableLink(); err != nil {
+		return nil, err
+	}
 	if o.macroComments {
 		o.keepComments = true
 		o.note("-CC: comments in macro definitions are not kept")
@@ -290,6 +295,26 @@ func (o *options) assemblyProbe() error {
 			"use -c (-S -o " + os.DevNull + " compiles and writes nothing, for probes of options)")
 	}
 	o.compileOnly = true
+	return nil
+}
+
+// relocatableLink is what -r comes to: the link writes an object and takes
+// nothing that was not named, as with GCC, whose -r implies -nostdlib. What
+// asks for something of a program, or would take from the object what a later
+// link needs, is refused and not dropped.
+func (o *options) relocatableLink() error {
+	if !o.relocatable {
+		return nil
+	}
+	o.noStdLib, o.noStartFiles, o.noDefaultLibs = true, true, true
+	switch {
+	case o.strip:
+		return errors.New("-r with -s: not supported: the object would lose the symbols that the next link needs")
+	case o.mapFile != "":
+		return errors.New("-r with -Map: not supported: the map is of a program")
+	case o.arMode || o.asmMode || o.preprocFile:
+		return errors.New("-r: not with -ar, -asm or -preprocess")
+	}
 	return nil
 }
 

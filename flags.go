@@ -118,7 +118,9 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		return true, fmt.Errorf("%s: not supported: %s", arg, why)
 	}
 	switch name {
-	case "pipe", "static", "no-pie", "s", "rdynamic", "cpp", "static-libgcc":
+	case "s":
+		o.strip = true // no symbols, as it is; a relocatable link refuses it
+	case "pipe", "static", "no-pie", "rdynamic", "cpp", "static-libgcc":
 		// Static, without symbols or a dynamic symbol table, as it is. -cpp
 		// asks for preprocessing, which every C file gets. There is no libgcc
 		// to take a static one of: what gcc has there the linker supplies.
@@ -127,7 +129,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 	case "shared":
 		return refuse("there are no shared libraries")
 	case "r":
-		return refuse("the linker makes executables only")
+		o.relocatable = true
 	case "nostdlib":
 		o.noStdLib, o.noStartFiles, o.noDefaultLibs = true, true, true
 	case "nodefaultlibs":
