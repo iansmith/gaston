@@ -387,9 +387,9 @@ func TestHasBuiltinClaims(t *testing.T) {
 }
 
 // TestHasAttribute: the attribute operators answer as gcc 13 does, for every
-// attribute that gcc has and every one in the tables of attrs.go, but for two
-// kinds: the attributes that are an error here answer 0, and so does every
-// attribute with a scope, since nothing in "[[ ]]" is acted on.
+// attribute that gcc has and every one in the tables of attrs.go, without a
+// scope and with the scope "gnu", but for one kind: the attributes that are
+// an error here answer 0.
 func TestHasAttribute(t *testing.T) {
 	bin := driverBin(t)
 	inGcc := make(map[string]string)
@@ -422,11 +422,11 @@ func TestHasAttribute(t *testing.T) {
 		if gnu == "" {
 			gnu = std // _Noreturn, which the file does not have
 		}
-		if gcc && gnu != "0" && standardAttributes[name] == 0 || gcc && ignoredAttrs[name] {
-			scoped = "1" // an attribute of gcc's own, which maybe_unused, nodiscard and _Noreturn are not
-		}
 		if !gcc && notHere[name] {
 			gnu = "0"
+		}
+		if gnu != "0" && name != "maybe_unused" && name != "nodiscard" && name != "_Noreturn" {
+			scoped = "1" // an attribute of gcc's own, which those three of the standard are not
 		}
 		return strings.Join([]string{gnu, gnu, std, gnu, std, scoped, scoped, scoped}, " ")
 	}
@@ -452,6 +452,23 @@ func TestHasAttribute(t *testing.T) {
 	}
 	if len(inGcc) != 107 || len(unsupportedAttrs) != 10 {
 		t.Errorf("%d attributes in gcc 13, %d that are errors here", len(inGcc), len(unsupportedAttrs))
+	}
+	// A strict standard before C2X has no "::", and no attribute with a scope.
+	scopes := []string{"__has_c_attribute(gnu::packed) __has_attribute(gnu::packed) __has_cpp_attribute(__gnu__::__packed__) " +
+		"__has_c_attribute(gnu::deprecated) __has_c_attribute(nodiscard) __has_attribute(packed)"}
+	for _, std := range []string{"c89", "c99", "c11", "c17", "c2x", "gnu89", "gnu99", "gnu11", "gnu17", "gnu2x"} {
+		want := "1 1 1 1 202003 1"
+		if strings.HasPrefix(std, "c") && std != "c2x" {
+			want = "0 0 0 0 202003 1"
+		}
+		for _, cc := range []string{bin, "gcc"} {
+			if cc == "gcc" && !checkGcc() {
+				continue
+			}
+			if got := hasAnswers(t, cc, []string{"-std=" + std}, scopes)[0]; got != want {
+				t.Errorf("%s -std=%s: %s\n\tgot  %s\n\twant %s", filepath.Base(cc), std, scopes[0], got, want)
+			}
+		}
 	}
 	if !checkGcc() {
 		return
@@ -513,6 +530,17 @@ func TestHasAttributeClaims(t *testing.T) {
 		if err, warnings := compileWarnings(t, src+"\n"); err != "" || strings.Contains(warnings, "ignored") {
 			t.Errorf("%s\n\terror %q, warnings %q", src, err, warnings)
 		}
+		// In brackets with the scope "gnu" it is the same attribute. (Each one
+		// that gaston acts on, in each place: TestStdAttributes.)
+		if hasAttribute("__has_c_attribute", "gnu", name) == 0 && standardAttributes[name] == 0 {
+			t.Errorf("__has_c_attribute(gnu::%s) is 0", name)
+		}
+		if attributeUses[name] == "" && standardAttributes[name] == 0 {
+			src = "[[gnu::" + withAttrArgs(name) + "]] void f(void);"
+			if err, warnings := compileWarnings(t, src+"\n"); err != "" || strings.Contains(warnings, "ignored") {
+				t.Errorf("%s\n\terror %q, warnings %q", src, err, warnings)
+			}
+		}
 	}
 	for name := range unsupportedAttrs {
 		src := "int v __attribute__((" + withAttrArgs(name) + "));"
@@ -554,8 +582,9 @@ func TestHasOperatorSyntax(t *testing.T) {
 		// Attributes: a name with underscores, and a scope.
 		{"__has_attribute(__packed__) __has_c_attribute(__nodiscard__) __has_cpp_attribute(__nodiscard__)", "1 202003 202003", ""},
 		{"__has_c_attribute(clang::packed) __has_attribute(nosuch::packed) __has_cpp_attribute(gnu::nosuch)", "0 0 0", ""},
-		// gaston does nothing with an attribute in "[[ ]]", so it has none with a scope.
-		{"__has_attribute(gnu::packed) __has_c_attribute(__gnu__::__packed__) __has_cpp_attribute(gnu:: packed) __has_c_attribute(gnu ::\npacked)", "0 0 0 0", "1 1 1 1"},
+		// "[[gnu::packed]]" packs (stdattr.go): with the scope "gnu" the answer is that of the name alone, 1 or 0.
+		{"__has_attribute(gnu::packed) __has_c_attribute(__gnu__::__packed__) __has_cpp_attribute(gnu:: packed) __has_c_attribute(gnu ::\npacked)", "1 1 1 1", ""},
+		{"__has_c_attribute(gnu::deprecated) __has_c_attribute(gnu::noreturn) __has_c_attribute(gnu::mode) __has_c_attribute(gnu::maybe_unused) __has_c_attribute(gnu::_Noreturn)", "1 1 1 0 0", ""},
 		// The operand: one identifier, for an attribute after a scope too.
 		{"__has_builtin strlen", "error:1: missing '(' after \"__has_builtin\"", ""},
 		{"__has_builtin()", "error:1: macro \"__has_builtin\" requires an identifier", ""},
