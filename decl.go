@@ -831,6 +831,29 @@ func (l *lexer) emptyDecl(ds *DeclSpec) {
 	l.emptyDeclaration(ds)
 }
 
+// arrayStatic marks "static" among what stands between the brackets of an
+// array parameter before its size (C11 6.7.6.3p7); the other bits there are
+// qualifiers.
+const arrayStatic = 1 << 16
+
+// arrayQualifiers adds q to the list of such words.
+func (l *lexer) arrayQualifiers(list, q int) int {
+	if list&q&arrayStatic != 0 {
+		l.Error("'static' twice in an array declarator")
+	}
+	return list | q
+}
+
+// qualifiedArray is the array derivation with words before the bound, which
+// is nil if there is none: "static" says that the argument has at least so
+// many elements, and needs the number.
+func (l *lexer) qualifiedArray(words int, bound *Node) derivation {
+	if words&arrayStatic != 0 && bound == nil {
+		l.Error("'static' in an array declarator without the size of the array")
+	}
+	return derivation{kind: TypeIntArray, bound: bound, inside: true, quals: qualifiers(words &^ arrayStatic)}
+}
+
 // members builds the nodes of one member declaration.
 func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	if ds.nStorage > 0 || ds.IsInline || ds.noreturn {

@@ -370,19 +370,18 @@ qualifiers_opt
 array_suffix
 	: '[' ']'                                { $$ = derivation{kind: TypeIntArray} }
 	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, star: true} }
-	| '[' array_qualifiers ']'               { $$ = derivation{kind: TypeIntArray, inside: true, quals: qualifiers($2)} }
+	| '[' array_qualifiers ']'               { $$ = yylex.(*lexer).qualifiedArray($2, nil) }
 	| '[' expression ']'                     { $$ = derivation{kind: TypeIntArray, bound: $2} }
-	| '[' array_qualifiers expression ']'
-		{ $$ = derivation{kind: TypeIntArray, bound: $3, inside: true, quals: qualifiers($2)} }
+	| '[' array_qualifiers expression ']'    { $$ = yylex.(*lexer).qualifiedArray($2, $3) }
 	;
 
 array_qualifiers
-	: array_qualifiers array_qualifier       { $$ = $1 | $2 }
+	: array_qualifiers array_qualifier       { $$ = yylex.(*lexer).arrayQualifiers($1, $2) }
 	| array_qualifier                        { $$ = $1 }
 	;
 
 array_qualifier
-	: STATIC                                 { $$ = 0 }
+	: STATIC                                 { $$ = arrayStatic }
 	| CONST                                  { $$ = $1 }
 	;
 

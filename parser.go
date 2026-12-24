@@ -234,7 +234,7 @@ const yyEofCode = 1
 const yyErrCode = 2
 const yyInitialStackSize = 16
 
-//line grammar.y:881
+//line grammar.y:880
 
 //line yacctab:1
 var yyExca = [...]int16{
@@ -1910,7 +1910,7 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:373
 		{
-			yyVAL.deriv = derivation{kind: TypeIntArray, inside: true, quals: qualifiers(yyDollar[2].ival)}
+			yyVAL.deriv = yylex.(*lexer).qualifiedArray(yyDollar[2].ival, nil)
 		}
 	case 114:
 		yyDollar = yyS[yypt-3 : yypt+1]
@@ -1920,181 +1920,181 @@ yydefault:
 		}
 	case 115:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:376
+//line grammar.y:375
 		{
-			yyVAL.deriv = derivation{kind: TypeIntArray, bound: yyDollar[3].node, inside: true, quals: qualifiers(yyDollar[2].ival)}
+			yyVAL.deriv = yylex.(*lexer).qualifiedArray(yyDollar[2].ival, yyDollar[3].node)
 		}
 	case 116:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:380
+//line grammar.y:379
 		{
-			yyVAL.ival = yyDollar[1].ival | yyDollar[2].ival
+			yyVAL.ival = yylex.(*lexer).arrayQualifiers(yyDollar[1].ival, yyDollar[2].ival)
 		}
 	case 117:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:381
+//line grammar.y:380
 		{
 			yyVAL.ival = yyDollar[1].ival
 		}
 	case 118:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:385
+//line grammar.y:384
 		{
-			yyVAL.ival = 0
+			yyVAL.ival = arrayStatic
 		}
 	case 119:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:386
+//line grammar.y:385
 		{
 			yyVAL.ival = yyDollar[1].ival
 		}
 	case 120:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:391
+//line grammar.y:390
 		{
 			yylex.(*lexer).beginProto()
 		}
 	case 121:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:395
+//line grammar.y:394
 		{
 			yyVAL.nodes = yyDollar[1].nodes
 		}
 	case 122:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:396
+//line grammar.y:395
 		{
 			yyVAL.nodes = append(yyDollar[1].nodes, &Node{Pos: yyDollar[3].pos, Kind: KindParam, Type: TypeVoid, Name: "..."})
 		}
 	case 123:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:397
+//line grammar.y:396
 		{
 			yyVAL.nodes = nil
 		}
 	case 124:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:401
+//line grammar.y:400
 		{
 			yyVAL.nodes = []*Node{yyDollar[1].node}
 		}
 	case 125:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:402
+//line grammar.y:401
 		{
 			yyVAL.nodes = append(yyDollar[1].nodes, yyDollar[3].node)
 		}
 	case 126:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:407
+//line grammar.y:406
 		{
 			yyDollar[2].declr.attrs = yyDollar[3].attrs
 			yyVAL.node = yylex.(*lexer).param(yyDollar[1].dspec, yyDollar[2].declr)
 		}
 	case 127:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:409
+//line grammar.y:408
 		{
 			yyVAL.node = yylex.(*lexer).param(yyDollar[1].dspec, yyDollar[2].declr)
 		}
 	case 128:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:411
+//line grammar.y:410
 		{
 			yyVAL.node = yylex.(*lexer).param(yyDollar[1].dspec, &Declarator{})
 		}
 	case 129:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:415
+//line grammar.y:414
 		{
 			yyVAL.tname = yylex.(*lexer).typeName(yyDollar[1].dspec, &Declarator{})
 		}
 	case 130:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:416
+//line grammar.y:415
 		{
 			yyVAL.tname = yylex.(*lexer).typeName(yyDollar[1].dspec, yyDollar[2].declr)
 		}
 	case 131:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:420
+//line grammar.y:419
 		{
 			yyVAL.declr = (&Declarator{}).derive(yyDollar[1].derivs...)
 		}
 	case 132:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:421
+//line grammar.y:420
 		{
 			yyVAL.declr = yyDollar[1].declr
 		}
 	case 133:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:422
+//line grammar.y:421
 		{
 			yyVAL.declr = yyDollar[2].declr.derive(yyDollar[1].derivs...)
 		}
 	case 134:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:426
+//line grammar.y:425
 		{
 			yyVAL.declr = yyDollar[2].declr
 		}
 	case 135:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:427
+//line grammar.y:426
 		{
 			yyVAL.declr = (&Declarator{}).derive(yyDollar[1].deriv)
 		}
 	case 136:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:429
+//line grammar.y:428
 		{
 			yyVAL.declr = (&Declarator{}).derive(yylex.(*lexer).funcDeriv(yyDollar[3].nodes))
 			yylex.(*lexer).endProto(false)
 		}
 	case 137:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:430
+//line grammar.y:429
 		{
 			yyVAL.declr = yyDollar[1].declr.derive(yyDollar[2].deriv)
 		}
 	case 138:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:432
+//line grammar.y:431
 		{
 			yyVAL.declr = yyDollar[1].declr.derive(yylex.(*lexer).funcDeriv(yyDollar[4].nodes))
 			yylex.(*lexer).endProto(false)
 		}
 	case 139:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:438
+//line grammar.y:437
 		{
 			yyVAL.nodes = append(yyDollar[1].nodes, yylex.(*lexer).withPending([]*Node{yyDollar[2].node})...)
 		}
 	case 140:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:441
+//line grammar.y:440
 		{
 			yyDollar[2].node.Children = append(yyDollar[2].node.Children, &Node{Pos: yyDollar[2].pos, Kind: KindExprStmt})
 			yyVAL.nodes = append(yyDollar[1].nodes, yylex.(*lexer).withPending([]*Node{yyDollar[2].node})...)
 		}
 	case 141:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:444
+//line grammar.y:443
 		{
 			yylex.(*lexer).afterLabel(yyDollar[1].nodes, labelOnDeclaration)
 			yyVAL.nodes = append(yyDollar[1].nodes, yylex.(*lexer).withPending(yyDollar[2].nodes)...)
 		}
 	case 142:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:446
+//line grammar.y:445
 		{
 			yylex.(*lexer).beginBlock()
 			yyVAL.nodes = nil
 		}
 	case 143:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:451
+//line grammar.y:450
 		{
 			yyVAL.node = yylex.(*lexer).assocType(yyDollar[1].tname).node(KindGenericAssoc)
 			yyVAL.node.Children = []*Node{yyDollar[3].node}
@@ -2102,111 +2102,111 @@ yydefault:
 		}
 	case 144:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:453
+//line grammar.y:452
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindGenericAssoc, Name: "default", Children: []*Node{yyDollar[3].node}}
 		}
 	case 145:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:458
+//line grammar.y:457
 		{
 			yyVAL.nodes = []*Node{yyDollar[1].node}
 		}
 	case 146:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:460
+//line grammar.y:459
 		{
 			yyVAL.nodes = append(yyDollar[1].nodes, yyDollar[3].node)
 		}
 	case 147:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:465
+//line grammar.y:464
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindInitEntry, Op: "", Children: []*Node{yyDollar[1].node}}
 		}
 	case 148:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:468
+//line grammar.y:467
 		{
 			yyVAL.node = designatedEntry(yyDollar[1].nodes, yyDollar[3].node)
 		}
 	case 149:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:471
+//line grammar.y:470
 		{
 			yyVAL.node = designatedEntry(yylex.(*lexer).oldIndex(yyDollar[1].nodes), yyDollar[2].node)
 		}
 	case 150:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:473
+//line grammar.y:472
 		{
 			yyVAL.node = designatedEntry(yylex.(*lexer).oldMember(yyDollar[1].pos, yyDollar[1].sval), yyDollar[3].node)
 		}
 	case 151:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:477
+//line grammar.y:476
 		{
 			yyVAL.nodes = []*Node{yyDollar[1].node}
 		}
 	case 152:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:478
+//line grammar.y:477
 		{
 			yyVAL.nodes = append(yyDollar[1].nodes, yyDollar[2].node)
 		}
 	case 153:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:482
+//line grammar.y:481
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindInitEntry, Op: ".", Name: yyDollar[2].sval}
 		}
 	case 154:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:483
+//line grammar.y:482
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindInitEntry, Op: "[", Val: yyDollar[2].ival}
 		}
 	case 155:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:486
+//line grammar.y:485
 		{
 			yylex.(*lexer).gnuC(yyDollar[1].pos, rangeDesignator)
 			yyVAL.node = yylex.(*lexer).rangeDesignator(yyDollar[1].pos, yyDollar[2].ival, yyDollar[4].ival)
 		}
 	case 156:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:490
+//line grammar.y:489
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 157:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:491
+//line grammar.y:490
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindInitList, Children: yyDollar[2].nodes}
 		}
 	case 158:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:492
+//line grammar.y:491
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindInitList, Children: yyDollar[2].nodes}
 		}
 	case 159:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:493
+//line grammar.y:492
 		{
 			yylex.(*lexer).gnuC(yyDollar[1].pos, emptyBraces)
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindInitList}
 		}
 	case 160:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:498
+//line grammar.y:497
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 161:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:503
+//line grammar.y:502
 		{
 			yylex.(*lexer).afterLabel(yyDollar[2].nodes, labelAtEnd)
 			yylex.(*lexer).endBlock()
@@ -2214,153 +2214,153 @@ yydefault:
 		}
 	case 162:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:507
+//line grammar.y:506
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 163:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:508
+//line grammar.y:507
 		{
 			yyVAL.node = yyDollar[1].node
 			yyVAL.node.Children = append(yyVAL.node.Children, yyDollar[2].node)
 		}
 	case 164:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:514
+//line grammar.y:513
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindLabel, Name: yyDollar[1].sval}
 		}
 	case 165:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:516
+//line grammar.y:515
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindCase, Children: []*Node{yyDollar[2].node}}
 		}
 	case 166:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:517
+//line grammar.y:516
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindCase, Val: -1}
 		}
 	case 167:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:521
+//line grammar.y:520
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 168:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:522
+//line grammar.y:521
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 169:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:523
+//line grammar.y:522
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 170:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:524
+//line grammar.y:523
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 171:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:525
+//line grammar.y:524
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 172:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:526
+//line grammar.y:525
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 173:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:527
+//line grammar.y:526
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 174:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:528
+//line grammar.y:527
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 175:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:529
+//line grammar.y:528
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 176:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:530
+//line grammar.y:529
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 177:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:531
+//line grammar.y:530
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 178:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:532
+//line grammar.y:531
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 179:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:538
+//line grammar.y:537
 		{
 			yyVAL.node = &Node{Kind: KindCompound}
 		}
 	case 180:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:540
+//line grammar.y:539
 		{
 			yyVAL.node = emptyAsmNode(yylex.(*lexer), yyDollar[3].nodes, nil)
 		}
 	case 181:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:542
+//line grammar.y:541
 		{
 			yyVAL.node = emptyAsmNode(yylex.(*lexer), yyDollar[3].nodes, yyDollar[5].nodes)
 		}
 	case 182:
 		yyDollar = yyS[yypt-9 : yypt+1]
-//line grammar.y:544
+//line grammar.y:543
 		{
 			yyVAL.node = emptyAsmNode(yylex.(*lexer), yyDollar[3].nodes, yyDollar[5].nodes)
 		}
 	case 183:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:546
+//line grammar.y:545
 		{
 			yylex.(*lexer).Error("inline asm is not supported")
 			yyVAL.node = &Node{Kind: KindCompound}
 		}
 	case 184:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:551
+//line grammar.y:550
 		{
 			yylex.(*lexer).asmTemplate(yyDollar[4].sval, yyDollar[2].flag)
 		}
 	case 185:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:556
+//line grammar.y:555
 		{
 			yyVAL.flag = false
 		}
 	case 186:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:558
+//line grammar.y:557
 		{
 			yyVAL.flag = yyDollar[1].flag
 			if qualifiers(yyDollar[2].ival) != qualVolatile {
@@ -2369,114 +2369,114 @@ yydefault:
 		}
 	case 187:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:559
+//line grammar.y:558
 		{
 			yyVAL.flag = yyDollar[1].flag
 		}
 	case 188:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:560
+//line grammar.y:559
 		{
 			yyVAL.flag = true
 		}
 	case 189:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:564
+//line grammar.y:563
 		{
 			yyVAL.nodes = yyDollar[1].nodes
 		}
 	case 190:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:565
+//line grammar.y:564
 		{
 			yyVAL.nodes = nil
 		}
 	case 191:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:570
+//line grammar.y:569
 		{
 			yyVAL.nodes = []*Node{yyDollar[1].node}
 		}
 	case 192:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:572
+//line grammar.y:571
 		{
 			yyVAL.nodes = append(yyDollar[1].nodes, yyDollar[3].node)
 		}
 	case 193:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:577
+//line grammar.y:576
 		{
 			yyVAL.node = asmOperand("", yyDollar[1].sval, yyDollar[3].node)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 194:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:579
+//line grammar.y:578
 		{
 			yyVAL.node = asmOperand(yyDollar[2].sval, yyDollar[4].sval, yyDollar[6].node)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 197:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:588
+//line grammar.y:587
 		{
 		}
 	case 198:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:589
+//line grammar.y:588
 		{
 		}
 	case 199:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:593
+//line grammar.y:592
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindExprStmt, Children: []*Node{yyDollar[1].node}}
 		}
 	case 200:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:594
+//line grammar.y:593
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindExprStmt}
 		}
 	case 201:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:599
+//line grammar.y:598
 		{
 			yylex.(*lexer).endStmt()
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindSelection, Children: []*Node{yyDollar[3].node, yyDollar[5].node}}
 		}
 	case 202:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:602
+//line grammar.y:601
 		{
 			yylex.(*lexer).endStmt()
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindSelection, Children: []*Node{yyDollar[3].node, yyDollar[5].node, yyDollar[7].node}}
 		}
 	case 203:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:609
+//line grammar.y:608
 		{
 			yylex.(*lexer).endStmt()
 			yyVAL.node = yyDollar[1].node
 		}
 	case 204:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:614
+//line grammar.y:613
 		{
 			yylex.(*lexer).endStmt()
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindIteration, Children: []*Node{yyDollar[3].node, yyDollar[5].node}}
 		}
 	case 205:
 		yyDollar = yyS[yypt-9 : yypt+1]
-//line grammar.y:620
+//line grammar.y:619
 		{
 			yylex.(*lexer).endStmt()
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindFor, Children: []*Node{yyDollar[3].node, yyDollar[5].node, yyDollar[7].node, yyDollar[9].node}}
 		}
 	case 206:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:624
+//line grammar.y:623
 		{
 			yylex.(*lexer).endStmt()
 			init := &Node{Pos: yyDollar[1].pos, Kind: KindCompound, Children: yyDollar[3].nodes}
@@ -2484,13 +2484,13 @@ yydefault:
 		}
 	case 207:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:630
+//line grammar.y:629
 		{
 			yyVAL.nodes = yyDollar[1].nodes
 		}
 	case 208:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:635
+//line grammar.y:634
 		{
 			yylex.(*lexer).endStmt()
 			yylex.(*lexer).endStmt() // "while (...)" opened two
@@ -2498,109 +2498,109 @@ yydefault:
 		}
 	case 209:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:641
+//line grammar.y:640
 		{
 			yylex.(*lexer).endStmt()
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindSwitch, Children: []*Node{yyDollar[3].node, yyDollar[5].node}}
 		}
 	case 210:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:647
+//line grammar.y:646
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindGoto, Name: yyDollar[2].sval}
 		}
 	case 211:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:649
+//line grammar.y:648
 		{
 			yylex.(*lexer).gnuC(yyDollar[1].pos, computedGoto)
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindIndirectGoto, Children: []*Node{yyDollar[3].node}}
 		}
 	case 212:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:654
+//line grammar.y:653
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindBreak}
 		}
 	case 213:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:659
+//line grammar.y:658
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindContinue}
 		}
 	case 214:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:663
+//line grammar.y:662
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 215:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:664
+//line grammar.y:663
 		{
 			yyVAL.node = nil
 		}
 	case 216:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:669
+//line grammar.y:668
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindReturn}
 		}
 	case 217:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:671
+//line grammar.y:670
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindReturn, Children: []*Node{yyDollar[2].node}}
 		}
 	case 218:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:678
+//line grammar.y:677
 		{
 			yyVAL.node = yylex.(*lexer).nameNode(yyDollar[1].sval)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 219:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:679
+//line grammar.y:678
 		{
 			yyVAL.node = numNode(yyDollar[1].ival, yyDollar[1].kind, yyDollar[1].flag)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 220:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:680
+//line grammar.y:679
 		{
 			yyVAL.node = fnumNode(yyDollar[1].pos, yyDollar[1].fval, yyDollar[1].kind)
 		}
 	case 221:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:681
+//line grammar.y:680
 		{
 			yyVAL.node = imaginaryNode(yyDollar[1].pos, yyDollar[1].fval, yyDollar[1].ival, yyDollar[1].kind, yyDollar[1].flag)
 		}
 	case 222:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:682
+//line grammar.y:681
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindCharLit, Val: yyDollar[1].ival, Type: TypeInt}
 		}
 	case 223:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:683
+//line grammar.y:682
 		{
 			yyVAL.node = strLitNode(yyDollar[1].sval, TypeKind(yyDollar[1].ival))
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 224:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:684
+//line grammar.y:683
 		{
 			yyVAL.node = yyDollar[2].node
 			yyVAL.node.Parens = yyVAL.node.Kind == KindVar
 		}
 	case 225:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:687
+//line grammar.y:686
 		{
 			yylex.(*lexer).afterLabel(yyDollar[3].nodes, labelAtEnd)
 			yylex.(*lexer).endBlock()
@@ -2609,13 +2609,13 @@ yydefault:
 		}
 	case 226:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:689
+//line grammar.y:688
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindGeneric, Children: append([]*Node{yyDollar[3].node}, yyDollar[5].nodes...)}
 		}
 	case 227:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:691
+//line grammar.y:690
 		{
 			yyVAL.node = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType(yyDollar[5].tname), "va_arg").node(KindVAArg)
 			yyVAL.node.Children = []*Node{yyDollar[3].node}
@@ -2623,69 +2623,69 @@ yydefault:
 		}
 	case 228:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:693
+//line grammar.y:692
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindTypesCompatible, Children: []*Node{yyDollar[3].tname.operand(), yyDollar[5].tname.operand()}}
 		}
 	case 229:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:698
+//line grammar.y:697
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 230:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:700
+//line grammar.y:699
 		{
 			yyVAL.node = indexNode(yyDollar[2].pos, yyDollar[1].node, yyDollar[3].node)
 		}
 	case 231:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:702
+//line grammar.y:701
 		{
 			yyVAL.node = callNode(yyDollar[1].node, yyDollar[3].nodes)
 		}
 	case 232:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:704
+//line grammar.y:703
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindFieldAccess, Op: "->", Name: yyDollar[3].sval, Children: []*Node{yyDollar[1].node}}
 		}
 	case 233:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:706
+//line grammar.y:705
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindFieldAccess, Op: ".", Name: yyDollar[3].sval, Children: []*Node{yyDollar[1].node}}
 		}
 	case 234:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:708
+//line grammar.y:707
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindPostInc, Children: []*Node{yyDollar[1].node}}
 		}
 	case 235:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:710
+//line grammar.y:709
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindPostDec, Children: []*Node{yyDollar[1].node}}
 		}
 	case 236:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:713
+//line grammar.y:712
 		{
 			yyVAL.node = compoundLitNode(yylex.(*lexer).fixedType(yyDollar[2].tname), yyDollar[5].nodes)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 237:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:715
+//line grammar.y:714
 		{
 			yyVAL.node = compoundLitNode(yylex.(*lexer).fixedType(yyDollar[2].tname), yyDollar[5].nodes)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 238:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:717
+//line grammar.y:716
 		{
 			yylex.(*lexer).gnuC(yyDollar[4].pos, emptyBraces)
 			yyVAL.node = compoundLitNode(yylex.(*lexer).fixedType(yyDollar[2].tname), nil)
@@ -2693,112 +2693,112 @@ yydefault:
 		}
 	case 239:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:721
+//line grammar.y:720
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 240:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:722
+//line grammar.y:721
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindPreInc, Children: []*Node{yyDollar[2].node}}
 		}
 	case 241:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:723
+//line grammar.y:722
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindPreDec, Children: []*Node{yyDollar[2].node}}
 		}
 	case 242:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:724
+//line grammar.y:723
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindAddrOf, Children: []*Node{yyDollar[2].node}}
 		}
 	case 243:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:725
+//line grammar.y:724
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindDeref, Children: []*Node{yyDollar[2].node}}
 		}
 	case 244:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:726
+//line grammar.y:725
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindUnary, Op: "+", Children: []*Node{yyDollar[2].node}}
 		}
 	case 245:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:727
+//line grammar.y:726
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindUnary, Op: "-", Children: []*Node{yyDollar[2].node}}
 		}
 	case 246:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:728
+//line grammar.y:727
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindUnary, Op: "~", Children: []*Node{yyDollar[2].node}}
 		}
 	case 247:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:729
+//line grammar.y:728
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindUnary, Op: "!", Children: []*Node{yyDollar[2].node}}
 		}
 	case 248:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:730
+//line grammar.y:729
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindUnary, Op: yyDollar[1].sval, Children: []*Node{yyDollar[2].node}}
 		}
 	case 249:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:731
+//line grammar.y:730
 		{
 			yyVAL.node = yylex.(*lexer).extended([]*Node{yyDollar[2].node})[0]
 		}
 	case 250:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:732
+//line grammar.y:731
 		{
 			yylex.(*lexer).gnuC(yyDollar[1].pos, labelAddress)
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindLabelAddr, Name: yyDollar[2].sval, Type: TypePtr}
 		}
 	case 251:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:733
+//line grammar.y:732
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindSizeof, Children: []*Node{yyDollar[2].node}}
 		}
 	case 252:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:735
+//line grammar.y:734
 		{
 			yyVAL.node = yylex.(*lexer).withSizes(yyDollar[3].tname, yylex.(*lexer).sizeNode(yyDollar[3].tname, KindSizeof))
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 253:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:736
+//line grammar.y:735
 		{
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindAlignof, Children: []*Node{yyDollar[2].node}}
 		}
 	case 254:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:738
+//line grammar.y:737
 		{
 			yyVAL.node = yylex.(*lexer).sizeNode(yyDollar[3].tname, KindAlignof)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 255:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:742
+//line grammar.y:741
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 256:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:744
+//line grammar.y:743
 		{
 			yyVAL.node = yylex.(*lexer).castType(yyDollar[2].tname).node(KindCast)
 			yyVAL.node.Children = []*Node{yyDollar[4].node}
@@ -2807,356 +2807,356 @@ yydefault:
 		}
 	case 257:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:748
+//line grammar.y:747
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 258:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:749
+//line grammar.y:748
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "*", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 259:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:750
+//line grammar.y:749
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "/", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 260:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:751
+//line grammar.y:750
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "%", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 261:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:755
+//line grammar.y:754
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 262:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:756
+//line grammar.y:755
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "+", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 263:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:757
+//line grammar.y:756
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "-", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 264:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:761
+//line grammar.y:760
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 265:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:762
+//line grammar.y:761
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "<<", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 266:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:763
+//line grammar.y:762
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, ">>", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 267:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:767
+//line grammar.y:766
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 268:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:768
+//line grammar.y:767
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "<", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 269:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:769
+//line grammar.y:768
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, ">", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 270:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:770
+//line grammar.y:769
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "<=", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 271:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:771
+//line grammar.y:770
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, ">=", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 272:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:775
+//line grammar.y:774
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 273:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:776
+//line grammar.y:775
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "==", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 274:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:777
+//line grammar.y:776
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "!=", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 275:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:781
+//line grammar.y:780
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 276:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:782
+//line grammar.y:781
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "&", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 277:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:786
+//line grammar.y:785
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 278:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:787
+//line grammar.y:786
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "^", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 279:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:791
+//line grammar.y:790
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 280:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:792
+//line grammar.y:791
 		{
 			yyVAL.node = binNode(yyDollar[2].pos, "|", yyDollar[1].node, yyDollar[3].node)
 		}
 	case 281:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:796
+//line grammar.y:795
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 282:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:798
+//line grammar.y:797
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindLogAnd, Children: []*Node{yyDollar[1].node, yyDollar[3].node}}
 		}
 	case 283:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:802
+//line grammar.y:801
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 284:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:804
+//line grammar.y:803
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindLogOr, Children: []*Node{yyDollar[1].node, yyDollar[3].node}}
 		}
 	case 285:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:808
+//line grammar.y:807
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 286:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:810
+//line grammar.y:809
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindTernary, Children: []*Node{yyDollar[1].node, yyDollar[3].node, yyDollar[5].node}}
 		}
 	case 287:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:812
+//line grammar.y:811
 		{
 			yylex.(*lexer).gnuC(yyDollar[2].pos, omittedOperand)
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindTernary, Children: []*Node{yyDollar[1].node, {Pos: yyDollar[2].pos, Kind: KindCondValue}, yyDollar[4].node}}
 		}
 	case 288:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:817
+//line grammar.y:816
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 289:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:819
+//line grammar.y:818
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindAssign, Children: []*Node{yyDollar[1].node, yyDollar[3].node}}
 		}
 	case 290:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:821
+//line grammar.y:820
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindCompoundAssign, Op: yyDollar[2].sval, Children: []*Node{yyDollar[1].node, yyDollar[3].node}}
 		}
 	case 291:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:825
+//line grammar.y:824
 		{
 			yyVAL.sval = "+"
 		}
 	case 292:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:826
+//line grammar.y:825
 		{
 			yyVAL.sval = "-"
 		}
 	case 293:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:827
+//line grammar.y:826
 		{
 			yyVAL.sval = "*"
 		}
 	case 294:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:828
+//line grammar.y:827
 		{
 			yyVAL.sval = "/"
 		}
 	case 295:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:829
+//line grammar.y:828
 		{
 			yyVAL.sval = "%"
 		}
 	case 296:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:830
+//line grammar.y:829
 		{
 			yyVAL.sval = "&"
 		}
 	case 297:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:831
+//line grammar.y:830
 		{
 			yyVAL.sval = "|"
 		}
 	case 298:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:832
+//line grammar.y:831
 		{
 			yyVAL.sval = "^"
 		}
 	case 299:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:833
+//line grammar.y:832
 		{
 			yyVAL.sval = "<<"
 		}
 	case 300:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:834
+//line grammar.y:833
 		{
 			yyVAL.sval = ">>"
 		}
 	case 301:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:838
+//line grammar.y:837
 		{
 			yyVAL.node = yyDollar[1].node
 		}
 	case 302:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:840
+//line grammar.y:839
 		{
 			yyVAL.node = &Node{Pos: yyDollar[2].pos, Kind: KindCommaExpr, Children: []*Node{yyDollar[1].node, yyDollar[3].node}}
 		}
 	case 303:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:845
+//line grammar.y:844
 		{
 			yyVAL.sval = yyDollar[1].sval
 		}
 	case 304:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:846
+//line grammar.y:845
 		{
 			yyVAL.sval = yyDollar[1].sval
 		}
 	case 305:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:850
+//line grammar.y:849
 		{
 			yyVAL.nodes = []*Node{yyDollar[1].node}
 		}
 	case 306:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:851
+//line grammar.y:850
 		{
 			yyVAL.nodes = append(yyDollar[1].nodes, yyDollar[3].node)
 		}
 	case 307:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:855
+//line grammar.y:854
 		{
 			yyVAL.nodes = yyDollar[1].nodes
 		}
 	case 308:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:856
+//line grammar.y:855
 		{
 			yyVAL.nodes = nil
 		}
 	case 309:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:861
+//line grammar.y:860
 		{
 			yyVAL.nodes = append(yyDollar[1].nodes, yyDollar[3].node)
 		}
 	case 310:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:863
+//line grammar.y:862
 		{
 			yyVAL.nodes = []*Node{yyDollar[1].node}
 		}
 	case 311:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:867
+//line grammar.y:866
 		{
 			yyVAL.nodes = []*Node{yyDollar[1].node}
 		}
 	case 312:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:868
+//line grammar.y:867
 		{
 			yyVAL.nodes = append(yyDollar[1].nodes, yyDollar[3].node)
 		}
 	case 313:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:872
+//line grammar.y:871
 		{
 			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, yylex.(*lexer).enumAutoVal)
 		}
 	case 314:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:873
+//line grammar.y:872
 		{
 			yyVAL.node = yylex.(*lexer).enumerator(yyDollar[1].sval, yyDollar[3].ival)
 		}
 	case 315:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:878
+//line grammar.y:877
 		{
 			yyVAL.ival = yylex.(*lexer).constIntExpr(yyDollar[1].node)
 		}

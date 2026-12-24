@@ -671,3 +671,21 @@ func TestRegisterArray(t *testing.T) {
 		{always, "register char rc[4] = \"abc\"; i = *rc;", false},
 	})
 }
+
+// TestArrayStatic: "static" between the brackets of an array parameter comes
+// once and with the size (C11 6.7.6.3p7).
+func TestArrayStatic(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void g(int a[static 3], int b[const static 3], int c[static const 3], int d[const], int e[const restrict volatile]);", true},
+		{ok, "void g(int a[static 3]) { } void h(int n, int a[static n]) { }", true},
+		{always, "void g(int a[static]);", true},
+		{always, "void g(int a[static const]);", true},
+		{always, "void g(int a[const static]);", true},
+		{always, "void g(int a[static static 3]);", true},
+		{always, "void g(int a[static const static 3]);", true},
+		{always, "void g(int a[static -1]);", true},
+		{always, "void g(int [static]);", true},
+		{always, "void g(int a[3][static 4]);", true},
+		{always, "int a[static 3];", true},
+	})
+}
