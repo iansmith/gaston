@@ -146,13 +146,41 @@ func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
 		*errs = append(*errs, "cast specifies an array type")
 	case to.Kind == TypeStruct && (from.Kind != TypeStruct || from.Tag != to.Tag):
 		if sd := st.structDefs[to.Tag]; sd != nil && sd.IsUnion {
-			*errs = append(*errs, "a cast to a union type is not supported")
+			*errs = append(*errs, "cast to union type from type not present in union")
 		} else {
 			*errs = append(*errs, "cast to a struct type")
 		}
 	case isPtrType(to.Kind) && isFPType(from.Kind), isFPType(to.Kind) && isPtrType(from.Kind):
 		*errs = append(*errs, fmt.Sprintf("cast of %s to %s", typeClass(from.Kind), typeClass(to.Kind)))
 	}
+}
+
+// unionCastOp is the Op of the compound literal that a cast to a union is.
+const unionCastOp = "union cast"
+
+// unionCast makes the GNU cast of a value to a union type, n, the compound
+// literal that initializes the first member of the union with the type of the
+// value; unlike other compound literals it is not an lvalue. It reports
+// whether n is such a cast.
+func (st *symTable) unionCast(n *Node, errs *[]string) bool {
+	v, to := n.Children[0], typeOf(n)
+	from := unqualified(decay(typeOf(v)))
+	sd := st.structDefs[to.Tag]
+	if to.Kind != TypeStruct || sd == nil || !sd.IsUnion || from.Kind == TypeStruct && from.Tag == to.Tag {
+		return false
+	}
+	for i := range sd.Fields {
+		f := &sd.Fields[i]
+		if f.Name == "" || f.IsBitField || !compatible(unqualified(fieldCType(f)), from) {
+			continue
+		}
+		entry := &Node{Pos: n.Pos, Kind: KindInitEntry, Op: ".", Name: f.Name, Children: []*Node{v}}
+		n.Kind, n.Op = KindCompoundLit, unionCastOp
+		n.Children = []*Node{{Pos: n.Pos, Kind: KindInitList, Children: []*Node{entry}}}
+		n.Init = planInitChecked(n, n.Children[0], false, st, errs, v)
+		return true
+	}
+	return false
 }
 
 // stride checks the pointer operand p of pointer arithmetic (what) and
