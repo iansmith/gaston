@@ -269,6 +269,7 @@ func TestDriverWarnings(t *testing.T) {
 		"builtin":  {"builtin-declaration-mismatch", "int __sync_fetch_and_add(int *, int);\n"},
 		"pack":     {"pragmas", "#pragma pack(3)\nint x;\n"},
 		"cleanup":  {"attributes", "void f(int *p);\nint g __attribute__((cleanup(f)));\n"},
+		"conflict": {"attributes", "__attribute__((const, noreturn)) int f(int);\n"},
 	}
 	// These are errors without any option, as with gcc 14 and unlike gcc 13.
 	// The call of an undeclared function is gcc 13's warning: see

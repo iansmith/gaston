@@ -1,7 +1,5 @@
 package main
 
-import "strings"
-
 // deadcode.go — code that a constant condition makes unreachable.
 //
 // As under gcc, also without optimization, the operand of ?:, && or || and the
@@ -344,7 +342,10 @@ func isStatement(n *Node) bool {
 // ends reports whether control can reach the end of the statement n when it
 // reaches n's start, if start says that something does, or a label in n.
 // Where that takes more than the shape of the statement, the answer is yes.
-func ends(n *Node, start bool) bool {
+// A call of a function that does not return (noreturn.go) ends the flow like
+// a jump: after it as a statement, in an initializer, or in the condition of
+// a statement, whose parts it then leaves to their labels.
+func (g *irGen) ends(n *Node, start bool) bool {
 	if n == nil {
 		return start
 	}
@@ -355,14 +356,16 @@ func ends(n *Node, start bool) bool {
 	case KindReturn, KindGoto, KindIndirectGoto, KindBreak, KindContinue:
 		return false
 	case KindExprStmt:
-		return len(n.Children) == 0 || !start || !neverReturns(n.Children[0])
+		return len(n.Children) == 0 || !start || !g.neverReturns(n.Children[0])
+	case KindVarDecl:
+		return !start || !g.initNeverReturns(n)
 	case KindLabel, KindCase:
-		return ends(n.Children[len(n.Children)-1], true)
+		return g.ends(n.Children[len(n.Children)-1], true)
 	case KindCompound:
 		reached := start
 		for _, c := range n.Children {
 			if reached || hasLabel(c, false) {
-				reached = ends(c, reached)
+				reached = g.ends(c, reached)
 			}
 		}
 		return reached
@@ -374,22 +377,28 @@ func ends(n *Node, start bool) bool {
 			els = n.Children[2]
 		}
 		cond := n.Children[0].Cond.value()
-		return ends(then, start && cond != condFalse) || ends(els, start && cond != condTrue)
+		start = start && !g.neverReturns(n.Children[0])
+		return g.ends(then, start && cond != condFalse) || g.ends(els, start && cond != condTrue)
 	case KindIteration:
 		// Children: [cond, body]
-		return loopEnds(n.Children[0], n.Children[1], start)
+		return g.loopEnds(n.Children[0], n.Children[1], start)
 	case KindFor:
 		// Children: [init, cond, post, body]
-		return loopEnds(n.Children[1], n.Children[3], start)
+		return g.loopEnds(n.Children[1], n.Children[3], start && !g.forInitNeverReturns(n))
 	case KindSwitch:
-		// Children: [expr, body]. The statement is left by break, by a
-		// dispatch that selects nothing, and at the end of the body, which
-		// only labels lead into.
-		body, selects := n.Children[1], false
+		// Children: [expr, body]. Without the dispatch only a label that
+		// is not a case label leads into the body.
+		body := n.Children[1]
+		if start && g.neverReturns(n.Children[0]) && !hasLabel(body, true) {
+			return false
+		}
+		// The statement is left by break, by a dispatch that selects
+		// nothing, and at the end of the body, which only labels lead into.
+		selects := false
 		for _, c := range switchCases(body) {
 			selects = selects || c.Val == -1
 		}
-		return hasJump(body, KindBreak) || start && !selects || ends(body, false)
+		return hasJump(body, KindBreak) || start && !selects || g.ends(body, false)
 	case KindDoWhile:
 		// Children: [body, cond]. The loop is left by break, or after the
 		// condition, which the end of the body and continue lead to.
@@ -397,7 +406,10 @@ func ends(n *Node, start bool) bool {
 		if hasJump(body, KindBreak) {
 			return true
 		}
-		return cond.Cond.value() != condTrue && (ends(body, start) || hasJump(body, KindContinue))
+		if cond.Cond.value() == condTrue || g.neverReturns(cond) {
+			return false
+		}
+		return g.ends(body, start) || hasJump(body, KindContinue)
 	}
 	return true
 }
@@ -406,39 +418,20 @@ func ends(n *Node, start bool) bool {
 // for none. A loop without an end is left by break only, and so is one whose
 // condition nothing reaches: it is entered at a label in the body, which does
 // not lead back.
-func loopEnds(cond, body *Node, start bool) bool {
+func (g *irGen) loopEnds(cond, body *Node, start bool) bool {
 	if hasJump(body, KindBreak) {
 		return true
 	}
-	return cond != nil && cond.Cond.value() != condTrue && (start || loopsBack(body))
+	if cond == nil || cond.Cond.value() == condTrue || g.neverReturns(cond) {
+		return false
+	}
+	return start || g.loopsBack(body)
 }
 
 // loopsBack reports whether the body of a loop that is entered at a label in
 // it leads to the test of the condition: by its end or by continue.
-func loopsBack(body *Node) bool {
-	return ends(body, false) || hasJump(body, KindContinue)
-}
-
-// neverReturns reports whether the expression ends in a call of a function
-// that gcc knows not to return whatever its declaration says: the builtins, by
-// either name. A call through an object of such a name is a KindFuncPtrCall.
-func neverReturns(n *Node) bool {
-	switch n.Kind {
-	case KindCommaExpr:
-		return neverReturns(n.Children[0]) || neverReturns(n.Children[1])
-	case KindTernary:
-		return neverReturns(n.Children[1]) && neverReturns(n.Children[2])
-	}
-	if n.Kind != KindCall {
-		return false
-	}
-	switch strings.TrimPrefix(n.Name, builtinPrefix) {
-	case "unreachable", "trap", "longjmp":
-		return strings.HasPrefix(n.Name, builtinPrefix)
-	case "abort", "exit", "_Exit", "_exit":
-		return true
-	}
-	return false
+func (g *irGen) loopsBack(body *Node) bool {
+	return g.ends(body, false) || hasJump(body, KindContinue)
 }
 
 // hasJump reports whether the body of a loop has a break or a continue (kind)
@@ -539,12 +532,15 @@ func (g *irGen) genLoopBody(cond, body *Node, end string) (back bool) {
 		g.genDecided(cond)
 		g.emitJump(end)
 		g.genDead(body, false)
+	case g.neverReturns(cond):
+		g.genExpr(cond)
+		g.genDead(body, false)
 	default:
 		start = true
 		g.emit(Quad{Op: IRJumpF, Src1: g.genCond(cond), Extra: end})
 		g.genStmt(body)
 	}
-	return ends(body, start) || hasJump(body, KindContinue)
+	return g.ends(body, start) || hasJump(body, KindContinue)
 }
 
 // knownDispatch returns the label that the switch n goes to, if that is known

@@ -34,6 +34,8 @@ const (
 	attrCleanup
 	attrUsed
 	attrAlwaysInline
+	attrNoReturn
+	attrReturns // not one attribute but those that noreturn conflicts with: noreturn.go
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
@@ -61,6 +63,8 @@ var attrKinds = map[string]attrKind{
 	// What these say to gaston is which functions are compiled: ondemand.go.
 	"used":          attrUsed,
 	"always_inline": attrAlwaysInline,
+
+	"noreturn": attrNoReturn,
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -89,7 +93,7 @@ var ignoredAttrs = attrSet(
 	// inline, clone, reorder, vectorize or reason from types or contracts.
 	"noinline", "noclone", "noipa", "no_icf", "flatten", "artificial",
 	"cold", "hot", "leaf", "optimize", "no_reorder", "simd", "target", "target_clones",
-	"const", "pure", "malloc", "nothrow", "noreturn", "returns_nonnull", "nonnull",
+	"const", "pure", "malloc", "nothrow", "returns_nonnull", "nonnull",
 	"alloc_size", "alloc_align", "assume_aligned", "assume", "may_alias", "noplt",
 	"tls_model", "externally_visible",
 	// Whether a symbol nothing refers to is kept: gaston keeps them all but
@@ -233,6 +237,9 @@ type SymbolAttrs struct {
 	NoInstrument bool // no hooks of -finstrument-functions: instrument.go
 
 	Used, AlwaysInline bool // on a function: see ondemand.go
+
+	NoReturn bool   // a call of it does not return: noreturn.go
+	returns  string // the attribute that says it returns, "" for none: noreturn.go
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -348,6 +355,7 @@ func (l *lexer) misplaced(a declAttr) {
 	}
 	switch a.kind {
 	case attrVisibility: // meaningful on types too, and harmless
+	case attrNoReturn, attrReturns: // on a pointer to a function or its type: noreturn.go
 	case attrCleanup:
 		l.warn(cleanupIgnored)
 	case attrUsed, attrAlwaysInline: // say something about a function only
@@ -436,7 +444,10 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			case !ignoredAttrs[name]:
 				l.warn("'" + name + "' attribute directive ignored")
 			}
-			continue
+			if !returnsAttrs[name] {
+				continue
+			}
+			a.kind, ok = attrReturns, true
 		case attrAligned:
 			if a.num, ok = 16, true; arg != "" {
 				a.num = l.constArg(argPos)
@@ -480,6 +491,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			switch {
 			case functionOnly(a.kind):
 				l.ignored(a)
+			case a.kind == attrNoReturn || a.kind == attrReturns: // noreturn.go
 			case a.kind != attrVisibility && a.kind != attrUsed && a.kind != attrAlwaysInline:
 				l.Error("attribute '" + name + "' is not supported here")
 			}
@@ -679,7 +691,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 			decls = append(decls, n)
 		}
 	}
-	for _, a := range attrs {
+	for _, a := range returningLast(attrs) {
 		targets := decls
 		if a.decl != allDeclarators && a.decl < len(decls) {
 			targets = decls[a.decl : a.decl+1]
@@ -746,6 +758,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		if n.Kind != KindFunDecl || len(l.frames) > 0 {
 			return
 		}
+	case attrNoReturn, attrReturns:
+		l.applyReturning(n, a)
+		return
 	}
 	if functionOnly(a.kind) && n.Kind != KindFunDecl {
 		l.ignored(a)
@@ -786,6 +801,7 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		s.GNUInline = true
 	case attrReturnsTwice:
 		s.ReturnsTwice = true
+		s.setReturns(a.name)
 	case attrNoInstrument:
 		s.NoInstrument = true
 	case attrUsed:

@@ -685,22 +685,11 @@ scan:
 	case '?':
 		return QUESTION
 	case '[':
-		// C23 [[attribute]] syntax: scan and discard the entire [[...]] block.
-		// This handles [[fallthrough]], [[noreturn]], [[nodiscard]], etc.
+		// C23 [[attribute]] syntax: the entire [[...]] block is consumed
+		// here, and only noreturn in it says something (noreturn.go).
 		if l.pos < len(l.src) && l.src[l.pos] == '[' {
 			l.pos++ // consume second '['
-			depth := 2
-			for l.pos < len(l.src) && depth > 0 {
-				switch l.src[l.pos] {
-				case '[':
-					depth++
-				case ']':
-					depth--
-				case '\n':
-					l.line++
-				}
-				l.pos++
-			}
+			l.stdAttrs()
 			return l.lex(lval) // re-enter to get the next real token
 		}
 		return int(c)

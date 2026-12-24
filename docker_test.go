@@ -413,9 +413,10 @@ var featureTests = []dockerTest{
 	{name: "adj_str_escape", want: "line1\nline2\ncol1\tcol2\tcol3\nsay \"hi\"\n"},
 
 	// ── Tier 3 item 13: _Noreturn / GCC qualifier keywords ───────────────
-	// noreturn_qual: _Noreturn, __inline__, __restrict__, __signed__ silently
-	// accepted and dropped; underlying code behaves identically
-	{name: "noreturn_qual", want: "42\n21\n50\n-99\n"},
+	// noreturn_qual: _Noreturn, __inline__, __restrict__, __signed__ accepted.
+	// The last three change nothing; the function declared _Noreturn ends
+	// the program, and what follows its call is not compiled
+	{name: "noreturn_qual", want: "21\n50\n-99\n42\n"},
 
 	// ── Tier 3 item 15: wchar_t pre-registered typedef ───────────────────
 	// wchar_t_basic: wchar_t scalar, array, arithmetic, unsigned semantics;
