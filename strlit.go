@@ -43,6 +43,7 @@ func (l *lexer) scanString(lval *yySymType, elem TypeKind) int {
 		lval.ival = int(elem)
 		return STRING_LIT
 	}
+	l.checkUTF16(chars, elem)
 	lval.sval = string(wideChars(chars, elem))
 	lval.ival = int(elem)
 	return STRING_LIT
@@ -67,11 +68,14 @@ func (l *lexer) nextString() (prefix string, found bool) {
 	return "", false
 }
 
-// strChar is a character of a string literal: a byte of the source, or the
-// value of an escape sequence.
+// strChar is a character of a string literal or a character constant: a byte
+// of the source, the value of an escape sequence, which is one element
+// whatever the type, or the character that a universal character name names,
+// which is as many elements as its encoding takes.
 type strChar struct {
 	val     int
 	escaped bool
+	ucn     bool
 }
 
 var simpleEscapes = map[byte]int{
@@ -82,17 +86,17 @@ var simpleEscapes = map[byte]int{
 	'e': 0x1b, 'E': 0x1b, '(': '(', '{': '{', '[': '[', '%': '%',
 }
 
-// scanEscape reads an escape sequence after its backslash and returns its value.
-func (l *lexer) scanEscape() (int, bool) {
+// scanEscape reads an escape sequence after its backslash.
+func (l *lexer) scanEscape() (strChar, bool) {
 	if l.pos >= len(l.src) || l.src[l.pos] == '\n' {
 		l.Error("unterminated escape in literal")
-		return 0, false
+		return strChar{}, false
 	}
 	ch := l.src[l.pos]
 	l.pos++
 	if val, ok := simpleEscapes[ch]; ok {
 		l.gnuEscapeChar(ch)
-		return val, true
+		return strChar{val: val, escaped: true}, true
 	}
 	val := 0
 	switch {
@@ -107,13 +111,45 @@ func (l *lexer) scanEscape() (int, bool) {
 			l.pos++
 		}
 	case ch == 'u' || ch == 'U':
-		l.Error("universal character names are not supported")
+		return l.scanUCN()
 	default:
 		// As in GCC, the character stands for itself.
 		l.pedantic(fmt.Sprintf("unknown escape sequence: '\\%c'", ch))
 		val = int(ch)
 	}
-	return val, true
+	return strChar{val: val, escaped: true}, true
+}
+
+// scanUCN reads a universal character name whose backslash and letter have
+// been consumed. The constraints and the messages are gcc's.
+func (l *lexer) scanUCN() (strChar, bool) {
+	start := l.pos - 2
+	v, n := ucnAt(l.src, start)
+	if n == 0 {
+		for l.pos < len(l.src) && isHexDigit(l.src[l.pos]) {
+			l.pos++
+		}
+		l.Error("incomplete universal character name " + l.src[start:l.pos])
+		return strChar{}, false
+	}
+	l.pos = start + n
+	switch name := l.src[start:l.pos]; {
+	case !ucnValid(v):
+		l.Error(name + " is not a valid universal character")
+		return strChar{}, false
+	case v > utf8.MaxRune:
+		l.pedantic(name + " is outside the UCS codespace")
+	}
+	return strChar{val: int(v), ucn: true}, true
+}
+
+// checkUTF16 refuses what a string of 16-bit elements cannot hold.
+func (l *lexer) checkUTF16(chars []strChar, elem TypeKind) {
+	for _, c := range chars {
+		if c.ucn && c.val > utf8.MaxRune && elem == TypeUnsignedShort {
+			l.Error("converting UCN to execution character set")
+		}
+	}
 }
 
 // scanStringBody appends the characters between two quotes to chars.
@@ -130,11 +166,11 @@ func (l *lexer) scanStringBody(chars []strChar) ([]strChar, bool) {
 			chars = append(chars, strChar{val: int(ch)})
 			continue
 		}
-		val, ok := l.scanEscape()
+		c, ok := l.scanEscape()
 		if !ok {
 			return nil, false
 		}
-		chars = append(chars, strChar{val: val, escaped: true})
+		chars = append(chars, c)
 	}
 	if l.pos >= len(l.src) {
 		l.Error("unterminated string literal")
@@ -144,10 +180,15 @@ func (l *lexer) scanStringBody(chars []strChar) ([]strChar, bool) {
 	return chars, true
 }
 
+// narrowChars encodes chars as bytes: a universal character name in UTF-8.
 func narrowChars(chars []strChar) []byte {
-	out := make([]byte, len(chars))
-	for i, c := range chars {
-		out[i] = byte(c.val)
+	out := make([]byte, 0, len(chars))
+	for _, c := range chars {
+		if c.ucn {
+			out = appendUTF8(out, uint32(c.val))
+		} else {
+			out = append(out, byte(c.val))
+		}
 	}
 	return out
 }
@@ -163,23 +204,33 @@ func wideChars(chars []strChar, elem TypeKind) []byte {
 			out = binary.LittleEndian.AppendUint32(out, uint32(v))
 		}
 	}
-	for i := 0; i < len(chars); {
-		if chars[i].escaped {
-			put(chars[i].val)
-			i++
-			continue
-		}
-		n := i
-		for n < len(chars) && n < i+utf8.UTFMax && !chars[n].escaped {
-			n++
-		}
-		r, size := utf8.DecodeRune(narrowChars(chars[i:n]))
+	// character is one from the source or from a universal character name: in
+	// 16-bit elements, two of them if it has more than 16 bits.
+	character := func(r rune) {
 		if hi, lo := utf16.EncodeRune(r); elem == TypeUnsignedShort && r > 0xffff {
 			put(int(hi))
 			put(int(lo))
 		} else {
 			put(int(r))
 		}
+	}
+	for i := 0; i < len(chars); {
+		if chars[i].escaped {
+			put(chars[i].val)
+			i++
+			continue
+		}
+		if chars[i].ucn {
+			character(rune(chars[i].val))
+			i++
+			continue
+		}
+		n := i
+		for n < len(chars) && n < i+utf8.UTFMax && !chars[n].escaped && !chars[n].ucn {
+			n++
+		}
+		r, size := utf8.DecodeRune(narrowChars(chars[i:n]))
+		character(r)
 		i += size
 	}
 	put(0)

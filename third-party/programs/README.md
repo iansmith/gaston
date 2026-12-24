@@ -69,7 +69,7 @@ construct, so that the rest of it is still checked:
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
 | `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
-| `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11) |
+| `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11, fixed: `onig` has them) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 | `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run (reduction 16) |
 
@@ -143,7 +143,7 @@ ordinary C each one stops:
 | 8 | `implicit-declaration.c` | a call to an undeclared function is an error; gcc 13 accepts it, gcc 14 does not | pcre2, until `-DHAVE_UNISTD_H=1` |
 | 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
-| 11 | `universal-character-name.c` | `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported" | onig |
+| 11 | `universal-character-name.c` | fixed on this branch (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
 | 12 | `known-condition.c` | fixed by PR #109 (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
 | 13 | `mode-attribute.c` | fixed by PR #108 (it was: `__attribute__((mode(TI)))` and the other integer modes are an error; before batch 29 they were ignored, and the 128-bit product silently had 64 bits) | ltm |
 | 14 | `iec-559-macros.c` | fixed by PR #109 for the names gcc itself predefines (it was: `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined); `<stdc-predef.h>` is glibc's and is not included, as under musl-gcc | ltm and ltm-32bit, which pass now |

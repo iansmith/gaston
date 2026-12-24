@@ -18,7 +18,7 @@ miniz PASS
 monocypher PASS
 mujs PASS
 oksh PASS
-onig COMPILE-FAIL
+onig PASS
 onig-no-ucn PASS
 pcre2 PASS
 pdpmake PASS
