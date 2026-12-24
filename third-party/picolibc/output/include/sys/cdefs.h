@@ -301,7 +301,7 @@
 #if __has_builtin(__builtin_add_overflow)
 #define __HAVE_BUILTIN_ADD_OVERFLOW 1
 #endif
-#if __has_builtin(__builtin_alloca)
+#if __has_builtin(__builtin_alloca) || defined(__GASTON__)
 #define __HAVE_BUILTIN_ALLOCA 1
 #endif
 #if __has_builtin(__builtin_complex) || defined(__GNUC__)

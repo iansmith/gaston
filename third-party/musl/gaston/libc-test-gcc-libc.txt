@@ -206,7 +206,7 @@ math/expm1f PASS
 math/expm1l FAIL
 math/fabs PASS
 math/fabsf PASS
-math/fabsl FAIL
+math/fabsl PASS
 math/fdim PASS
 math/fdimf PASS
 math/fdiml FAIL

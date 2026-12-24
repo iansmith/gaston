@@ -1731,7 +1731,7 @@ gcc-torture/pr86492 PASS
 gcc-torture/pr86528 PASS
 gcc-torture/pr86659-1 SKIP-FEATURE
 gcc-torture/pr86659-2 SKIP-FEATURE
-gcc-torture/pr86714 COMPILE-FAIL
+gcc-torture/pr86714 PASS
 gcc-torture/pr86844 PASS
 gcc-torture/pr87053 PASS
 gcc-torture/pr87290 PASS

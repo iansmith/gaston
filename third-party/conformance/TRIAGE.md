@@ -9,10 +9,10 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 218 | 1605 | 112 | 1935 | 779 |
+| PASS | 218 | 1606 | 112 | 1936 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 69 | 0 | 69 | 91 |
-| COMPILE-FAIL | 2 | 12 | 14 | 28 | 444 |
+| COMPILE-FAIL | 2 | 11 | 14 | 27 | 444 |
 | LINK-FAIL | 0 | 0 | 0 | 0 | 381 |
 | CRASH | 0 | 2 | 0 | 2 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
@@ -74,6 +74,9 @@ and `118_switch` (case ranges, `__label__`), `medce-1` (a block that only a
 `case` label leads into is compiled from the label on) pass in both modes, and
 `108_constructor` with the default runtime, which now runs constructors and
 destructors.
+
+PR #114: `pr86714` passes (a string literal too long for its array is cut
+with gcc's warning, where it was an error).
 
 Three run-time results are explained and are not defects of the compiler:
 
