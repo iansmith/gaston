@@ -59,3 +59,31 @@ func TestFunctionVariablyModified(t *testing.T) {
 		{ok, "int xf(int (*a)[i]);", false},
 	})
 }
+
+// TestTypeofVariableArray: typeof takes a type name with a variable length
+// array in it, whose size is computed once, where the declaration is. gaston
+// refused it.
+func TestTypeofVariableArray(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "__typeof__(int[i]) xa, xb, *xp = &xa; (void)xb; (void)xp;", false},
+		{ok, "typedef __typeof__(int (*)[i]) xt; xt xa; (void)xa;", false},
+		{ok, "static __typeof__(int (*)[i]) xa; (void)xa;", false},
+		{ok, "i = __builtin_types_compatible_p(__typeof__(int[i]), int[3]);", false},
+		{ok, "i = sizeof(__typeof__(__typeof__(int[i]) *));", false},
+		{ok, "int xf(int n, __typeof__(int[n]) *a);", true},
+		{ok, "int xf(int n, __typeof__(int[n]) *a) { return sizeof *a; }", true},
+		{ifPedantic, "__typeof__(int[i]) xa = {};", false},
+		{always, "__typeof__(int[i]) xa = {0};", false},
+		{always, "static __typeof__(int[i]) xa;", false},
+		{always, "extern __typeof__(int (*)[i]) xa;", false},
+		{always, "(void)(__typeof__(int[i])){};", false},
+		{always, "__typeof__(int (*)[i]) xf(void);", false},
+		{always, "__typeof__(int[unknown]) xa;", false},
+		{always, "__typeof__(int[1.5]) xa;", false},
+		{always, "goto xl; __typeof__(int[i]) xa; (void)xa; xl:;", false},
+		{always, "int xg; __typeof__(int[xg]) xa;", true},
+		{always, "int xg; __typeof__(int (*)[xg]) xa;", true},
+		{always, "int xg; struct xs { __typeof__(int (*)[xg]) xa; };", true},
+	})
+	checkGccProgram(t, "testdata/vla_typeof.want", "testdata/vla_typeof.c")
+}
