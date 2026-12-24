@@ -1514,13 +1514,18 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		// pointers, without the qualifiers of an lvalue.
 		t := unqualified(decay(typeOf(expr)))
 		switch {
-		case expr.BitWidth > 0:
+		case expr.BitWidth > 0 && !n.Infers:
 			*errs = append(*errs, "'__auto_type' used with a bit-field initializer")
 		case t.Kind == TypeVoid:
 			*errs = append(*errs, fmt.Sprintf("variable '%s' declared void", n.Name))
 			t = leafCType(TypeInt)
 		}
-		setDeclType(n, qualified(t, typeOf(n).quals()))
+		q := typeOf(n).quals()
+		if q&qualRestrict != 0 && !isPtrType(t.Kind) {
+			*errs = append(*errs, "invalid use of 'restrict'")
+			q &^= qualRestrict
+		}
+		setDeclType(n, qualified(t, q))
 		return
 	}
 	st.checkUnevaluated(expr, errs)

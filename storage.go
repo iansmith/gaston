@@ -24,7 +24,10 @@ func storageSpecifier(tok int) specifier {
 		case REGISTER:
 			ds.automatic = "register"
 		case AUTO:
-			ds.automatic = "auto"
+			ds.autos++
+			if ds.automatic == "" {
+				ds.automatic = "auto"
+			}
 		}
 	}
 }

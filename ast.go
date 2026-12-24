@@ -371,6 +371,7 @@ type Node struct {
 	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
 	AutoType      bool      // KindVarDecl declared with __auto_type: TypeofExpr is a copy of its initializer
 	Extension     bool      // the operand of __extension__, or a declaration after it: no pedantic diagnostics
+	Infers        bool      // AutoType, declared with auto: see underspec.go
 	Zeroed        bool      // a variable length array with the initializer {}, see vlainit.go
 	Unqual        bool      // the operand of typeof_unqual, see typeofunqual.go
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)

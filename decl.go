@@ -33,7 +33,9 @@ type DeclSpec struct {
 	tagDef    bool    // named is a struct, union or enum defined here
 	stdPrefix bool    // "[[a]]" stands in front of the specifiers (stdDecl)
 	fixedEnum bool    // named is an enum with an underlying type
-	isAuto    bool    // __auto_type: the type is that of the initializer
+	isAuto    bool    // __auto_type, or auto in C2X: the type is that of the initializer
+	autoWord  string  // which of them
+	autos     int     // how often "auto" was specified
 }
 
 // specifier adds one specifier to a DeclSpec.
@@ -105,7 +107,7 @@ func typeSpecifier(ct *CType) specifier {
 // autoSpecifier is __auto_type. Only declare gives it a meaning; BaseType is
 // int for the declarations that it rejects.
 func autoSpecifier(ds *DeclSpec) {
-	ds.named, ds.isAuto = leafCType(TypeInt), true
+	ds.named, ds.isAuto, ds.autoWord = leafCType(TypeInt), true, "__auto_type"
 	ds.nNamed++
 }
 
@@ -113,7 +115,7 @@ func autoSpecifier(ds *DeclSpec) {
 // declared.
 func (l *lexer) noAutoType(ds *DeclSpec) {
 	if ds.isAuto {
-		l.Error("'__auto_type' requires an initialized data declaration")
+		l.Error("'" + ds.autoWord + "' requires an initialized data declaration")
 	}
 }
 
@@ -121,15 +123,16 @@ func (l *lexer) noAutoType(ds *DeclSpec) {
 // that of its initializer, which semcheck resolves like typeof.
 func (l *lexer) autoType(g *declGroup, d *Declarator) *CType {
 	ds := g.spec
+	l.checkUnderspecified(ds, d)
 	switch {
 	case len(g.nodes) > 0:
-		l.Error("'__auto_type' may only be used with a single declarator")
+		l.Error("'" + ds.autoWord + "' may only be used with a single declarator")
 	case len(d.derivs) > 0:
-		l.Error("'__auto_type' requires a plain identifier as declarator")
+		l.Error("'" + ds.autoWord + "' requires a plain identifier as declarator")
 	case ds.IsTypedef || d.Init == nil:
-		l.Error("'__auto_type' requires an initialized data declaration")
+		l.Error("'" + ds.autoWord + "' requires an initialized data declaration")
 	case d.Init.Kind == KindInitList:
-		l.Error("'__auto_type' requires an initializer that is an expression")
+		l.Error("'" + ds.autoWord + "' requires an initializer that is an expression")
 	default:
 		return qualified(&CType{Kind: TypeTypeof, TypeofExpr: d.Init.clone()}, ds.quals)
 	}
@@ -196,6 +199,8 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		ds.BaseType = ds.named
 	case ds.nNamed == 1:
 		ds.BaseType = ds.named
+	case len(ds.keywords) == 0 && ds.inferType():
+		ds.BaseType = ds.named
 	case len(ds.keywords) == 0:
 		l.implicitInt()
 		ds.BaseType = leafCType(TypeInt)
@@ -218,7 +223,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 	case ds.attrs.packed && ds.attrs.ofEnum:
 		ds.named.setEnumKind(enumKind(ds.enumDef, true))
 	}
-	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof {
+	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof && ds.autoWord != "auto" {
 		l.Error("invalid use of 'restrict'")
 		ds.quals &^= qualRestrict
 	}
@@ -325,7 +330,9 @@ type Declarator struct {
 	Init    *Node // initializer
 	width   *int  // bit-field width
 	label   *asmLabel
-	grouped bool // "(declarator)" with nothing behind it yet (stdattr.go)
+	grouped bool      // "(declarator)" with nothing behind it yet (stdattr.go)
+	seq     int       // see underspec.go
+	as      *symEntry // what the name was before
 }
 
 func (d *Declarator) derive(dv ...derivation) *Declarator {
@@ -688,10 +695,11 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		ctx = inTypedef
 	}
 	ct, sizes := l.declared(ds, d, ctx)
-	isAuto := false
+	isAuto, infers := false, false
 	if ds.isAuto {
 		ct, sizes = l.autoType(g, d), nil
 		isAuto = ct.Kind == TypeTypeof
+		infers = isAuto && ds.autoWord == "auto"
 	}
 	g.nodes = append(g.nodes, l.noteDecls(sizes)...)
 	attrs := ds.attrs
@@ -751,7 +759,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		n.Unbound = unbound
 		n.Pos = d.pos
 		n.IsStatic, n.IsExtern, n.IsRegister = ds.IsStatic, ds.IsExtern, ds.automatic == "register"
-		n.AutoType = isAuto
+		n.AutoType, n.Infers = isAuto, infers
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
 			if ds.IsExtern {

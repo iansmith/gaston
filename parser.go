@@ -2070,7 +2070,7 @@ yydefault:
 		yyDollar = yyS[yypt-1 : yypt+1]
 //line grammar.y:413
 		{
-			yyVAL.declr = &Declarator{pos: yyDollar[1].pos, Name: yyDollar[1].sval}
+			yyVAL.declr = yylex.(*lexer).declarator(yyDollar[1].pos, yyDollar[1].sval)
 		}
 	case 124:
 		yyDollar = yyS[yypt-3 : yypt+1]

@@ -183,6 +183,7 @@ func TestC23Forms(t *testing.T) { checkForms(t, c23Forms) }
 
 // checkForms compiles each source with gaston, and with gcc if that is asked
 // for, in the modes c23Modes, and compares what is refused with the table.
+// '-' is not compared: gaston makes an error of what is a warning in gcc.
 func checkForms(t *testing.T, forms []struct{ src, want string }) {
 	t.Helper()
 	compilers := []string{driverBin(t)}
@@ -194,6 +195,9 @@ func checkForms(t *testing.T, forms []struct{ src, want string }) {
 			t.Parallel()
 			dir := tree(t, nil)
 			for _, tt := range forms {
+				if tt.want[i] == '-' {
+					continue
+				}
 				if err := os.WriteFile(filepath.Join(dir, "t.c"), []byte(tt.src+"\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
