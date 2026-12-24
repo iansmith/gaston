@@ -644,6 +644,17 @@ func (g *irGen) genSwitch(n *Node) {
 			defaultLabel = label
 			continue
 		}
+		if c.Val == caseRange {
+			// low <= val && val <= high, in the type of val; a range with
+			// high below low has no values.
+			below := g.newLabel()
+			low := g.genArith(">=", ctlType, val, g.genExprAs(c.Children[0], ctlType))
+			g.emit(Quad{Op: IRJumpF, Src1: low, Extra: below})
+			high := g.genArith("<=", ctlType, val, g.genExprAs(c.Children[1], ctlType))
+			g.emit(Quad{Op: IRJumpT, Src1: high, Extra: label})
+			g.emitLabel(below)
+			continue
+		}
 		cmp := g.genArith("==", ctlType, val, g.genExprAs(c.Children[0], ctlType))
 		g.emit(Quad{Op: IRJumpT, Src1: cmp, Extra: label})
 	}
