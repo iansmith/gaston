@@ -41,6 +41,7 @@ type symTable struct {
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
+	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
 	extension   int                     // what is being checked is inside this many __extension__
 	objSizes    []objSizeCall           // the calls of __builtin_object_size, see objsize.go
 	symAttrs    map[string]*SymbolAttrs // the program's, by symbol name
@@ -779,6 +780,8 @@ func (st *symTable) isNullPointerConst(n *Node) bool {
 
 // checkExpr determines the type of an expression.
 func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
+	keepsArray := st.keepsArray
+	st.keepsArray = false
 	if n == nil {
 		return TypeVoid
 	}
@@ -789,6 +792,9 @@ func checkExpr(n *Node, st *symTable, errs *[]string) TypeKind {
 	t := exprType(n, st, errs)
 	if n.Extension {
 		st.extension--
+	}
+	if !keepsArray {
+		st.checkRegisterArray(n, errs)
 	}
 	st.leave(outer, errs)
 	if !isLvalueForm(n) { // a value has no qualifiers
@@ -842,6 +848,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindAddrOf:
 		child := n.Children[0]
 		st.lvalueOnly = child
+		st.keepsArray = true
 		if checkExpr(child, st, errs) == TypeFuncPtr && !st.isLvalue(child) && isLvalueForm(child) {
 			// &f and f are equivalent for functions.
 			n.Type = TypeFuncPtr
@@ -907,17 +914,21 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// name[i]
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos,
 			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos}, n.Children[0]}}
+		st.keepsArray = true // the caller looks at the node when this returns
 		return checkExpr(n, st, errs)
 
 	case KindArray2D:
 		// name[i][j]
 		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, Children: n.Children[:1:1]}
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos, Children: []*Node{row, n.Children[1]}}
+		st.keepsArray = true
 		return checkExpr(n, st, errs)
 
 	case KindIndexExpr:
 		// base[index], which is *(base + index); either operand may be the pointer.
+		st.keepsArray = true
 		checkExpr(n.Children[0], st, errs)
+		st.keepsArray = true
 		checkExpr(n.Children[1], st, errs)
 		isBase := func(c *Node) bool { return c.Type == TypeIntArray || c.Type == TypePtr || c.Type == TypeCharPtr }
 		if !isBase(n.Children[0]) && isBase(n.Children[1]) {
@@ -933,6 +944,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeInt
 		}
 		checkInteger(n.Children[1], "array subscript", errs)
+		if base := n.Children[0]; base.Type == TypeIntArray && st.registerVar(base) != "" {
+			st.report(errs, ifPedantic, "ISO C forbids subscripting 'register' array")
+		}
 		return setType(n, st.stride(n.Children[0], "arithmetic", errs))
 
 	case KindAssign:
@@ -1130,6 +1144,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if child.Kind == KindStrLit {
 				ct = strLitType(child.Name, strElem(child))
 			} else {
+				st.keepsArray = true
 				checkExpr(child, st, errs)
 				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
@@ -1162,6 +1177,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if len(n.Children) > 0 {
 			child := n.Children[0]
 			object = child
+			st.keepsArray = true
 			checkExpr(child, st, errs)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
@@ -1350,6 +1366,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	n.TypeofExpr = nil
 	if !n.AutoType {
 		st.lvalueOnly = expr
+		st.keepsArray = true
 	}
 	checkExpr(expr, st, errs)
 	if n.AutoType {

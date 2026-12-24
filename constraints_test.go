@@ -638,3 +638,36 @@ func TestExtensionKeyword(t *testing.T) {
 		{ifPedantic, "__extension__ char *s = \"\\q\";", true},
 	})
 }
+
+// TestRegisterArray: an array declared register, or in an object declared
+// register, has no address, so it cannot become a pointer to its first
+// element (C11 6.3.2.1p3; an error in gcc). Subscripting it is all that is
+// left, which ISO C does not have either.
+func TestRegisterArray(t *testing.T) {
+	const ra = "register int ra[3]; register int rm[2][3]; register struct { int m[3]; int k; } rs; "
+	checkSeverities(t, []sevTest{
+		{ok, ra + "i = sizeof ra + sizeof rm + sizeof rs.m + rs.k; __typeof__(ra) copy; (void)copy;", false},
+		{ok, ra + "i = _Alignof(int[3]) + sizeof(__typeof__(rs.m));", false},
+		{ifPedantic, ra + "i = sizeof rm[1];", false},
+		{ok, "register int ri[3] = {1, 2, 3}; register char rc[4] = \"abc\";", false},
+		{ok, "void g(register int p[3]) { int *q = p; q = p + 1; (void)q; }", true},
+		{ifPedantic, ra + "i = ra[0];", false},
+		{ifPedantic, ra + "ra[1] = i;", false},
+		{ifPedantic, ra + "i = rm[1][1];", false},
+		{ifPedantic, ra + "i = rs.m[1];", false},
+		{ifPedantic, ra + "i = 2[ra];", false},
+		{always, ra + "ip = ra;", false},
+		{always, ra + "ip = ra + 1;", false},
+		{always, ra + "i = *ra;", false},
+		{always, ra + "i = sizeof(ra + 0);", false},
+		{always, ra + "ip = &ra[0];", false},
+		{always, ra + "ip = rm[1];", false},
+		{always, ra + "ip = rs.m;", false},
+		{always, ra + "f1(ra);", false},
+		{always, ra + "if (ra) ;", false},
+		{always, ra + "(void)ra;", false},
+		{always, ra + "i = ra == 0;", false},
+		{always, ra + "__auto_type q = ra; (void)q;", false},
+		{always, "register char rc[4] = \"abc\"; i = *rc;", false},
+	})
+}

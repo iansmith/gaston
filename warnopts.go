@@ -32,6 +32,7 @@ var warningClasses = []struct{ text, class string }{
 	{"#pragma GCC visibility", "pragmas"},
 	{"alignment must be a small power of two", "pragmas"},
 	{"attribute directive ignored", "attributes"},
+	{"ISO C forbids subscripting 'register' array", "pedantic"},
 	{"implicit declaration of function", "implicit-function-declaration"},
 	{"incompatible implicit declaration of built-in function", "builtin-declaration-mismatch"},
 	{"defaults to 'int'", "implicit-int"},
