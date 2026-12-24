@@ -802,8 +802,12 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		}
 	}
 	n := l.funcNode(ds, d, ct)
-	for _, p := range n.Children {
-		if why := l.incompleteParam(p); why != "" {
+	for i, p := range n.Children {
+		why := l.incompleteParam(p)
+		switch {
+		case why != "" && p.Name == "":
+			l.Error(fmt.Sprintf("parameter %d has incomplete type: %s", i+1, why))
+		case why != "":
 			l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why))
 		}
 	}
