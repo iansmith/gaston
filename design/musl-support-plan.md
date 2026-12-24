@@ -65,7 +65,7 @@ The target is therefore the 399 tests the gcc reference passes less those eight.
 
 | Question | Decision |
 |----------|----------|
-| Speed of the generated code | Deferred |
+| Speed of the generated code | Deferred. Measured since, roughly, with `openssl speed` against gcc -O0: ciphers and hashes 4 to 8 times slower, public key 1.5 to 1.6; `sha256_block_data_order` has 11,321 instructions against 3,472, most of the difference stores and loads of temporaries, and no `ror` |
 | A fixed table of single inline-asm instructions | **Approved.** No assembler; a template may hold several instructions if all are in the table, and anything else stays an error. The fixed set is for now, not a limit to preserve: it is built to grow into an assembler |
 | `<regex.h>`, `<search.h>`, `<getopt.h>`, `<strings.h>` as default headers | **Approved** |
 | What `gaston -c foo.S` does | Deferred: it hands the file to the host's gcc as before |
