@@ -361,6 +361,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		}
 		if packed {
 			align = 1
+			f.IsPacked = true
 		}
 		if child.Align > align {
 			align = child.Align
