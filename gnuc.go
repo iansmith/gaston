@@ -11,8 +11,8 @@ import (
 // Every form is one row of gnuForms and one call of gnuC where the form is
 // recognized: the grammar for the syntax, the lexer for the words and the
 // escapes, decl.go for what depends on a value. A form that the grammar does
-// not have (a local label, a nested function, a binary constant, a cast to a
-// union) is a syntax error and has no row.
+// not have (a nested function, a binary constant, a cast to a union) is a
+// syntax error and has no row.
 
 // gnuSyntax is a form of GNU C.
 type gnuSyntax int
@@ -28,6 +28,7 @@ const (
 	fileSemicolon                       // ";" between two declarations of a file
 	labelAtEnd                          // { ...; out: }
 	labelOnDeclaration                  // out: int x;
+	labelDeclaration                    // __label__ out;
 	emptyUnit                           // a file without a token
 	functionName                        // __FUNCTION__ and __PRETTY_FUNCTION__
 	functionNameC90                     // __func__
@@ -70,6 +71,7 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	fileSemicolon:      {says: "ISO C does not allow extra ';' outside of a function"},
 	labelAtEnd:         {says: "label at end of compound statement", until: c2x},
 	labelOnDeclaration: {says: "a label can only be part of a statement and a declaration is not a statement", until: c2x},
+	labelDeclaration:   {says: "ISO C forbids label declarations"},
 	emptyUnit:          {says: "ISO C forbids an empty translation unit"},
 	functionName:       {says: "ISO C does not support '%s' predefined identifier"},
 	functionNameC90:    {says: "ISO C90 does not support '%s' predefined identifier", until: c99},

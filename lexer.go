@@ -51,6 +51,9 @@ type lexer struct {
 	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
 	outerPending      [][]*Node // the same for the statements around each open block
+	localLabels       [][]string // the labels that each open block declares with __label__ (locallabel.go)
+	labelBlocks       int        // the number of blocks that declared some
+	localLabelsAt     srcPos     // where the last such declaration ends
 	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
 	old               oldState  // old-style function definitions, see oldc.go
 }
@@ -247,6 +250,7 @@ var keywords = map[string]int{
 	"__typeof":         TYPEOF,
 	"__typeof__":       TYPEOF,
 	"__auto_type":      AUTO_TYPE,
+	"__label__":        LOCAL_LABEL,
 	"__int128":         INT128,
 	"__int128_t":       INT128,
 	"signed":           SIGNED,
