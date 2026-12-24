@@ -524,9 +524,15 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 					l.Error(fmt.Sprintf("size of array %s is too large", name))
 					ct = arrayCType(ct.Pointee, 1)
 				}
-			case ctx == inMember && (!l.atFileScope() || len(l.scope.protos) > 0) && l.atRunTime(dv.bound):
-				// In a function or a parameter list; at file scope gcc has
-				// an error as well.
+			case ctx == inMember && !l.atFileScope() && len(l.scope.protos) == 0 && (ct.SizeVar != "" || l.atRunTime(dv.bound)):
+				// In a function: a member may be a pointer to a variable
+				// length array, whose size is that of the declaration; one
+				// that is such an array itself is refused by members.
+				var size *Node
+				ct, size = l.variableArray(ct, dv.bound)
+				sizes = append(sizes, size)
+			case ctx == inMember && len(l.scope.protos) > 0 && l.atRunTime(dv.bound):
+				// In a parameter list; at file scope gcc has an error as well.
 				l.Error(vlaMember)
 				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam:
@@ -949,11 +955,17 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	}
 	var out []*Node
 	for _, d := range decls {
-		ct, _ := l.declared(ds, d, inMember)
-		if isVLA(ct) { // through a typedef name
+		ct, sizes := l.declared(ds, d, inMember)
+		if isVLA(ct) { // written so, or through a typedef name
 			l.Error(vlaMember)
 			for ct.Kind == TypeIntArray {
 				ct = ct.Pointee
+			}
+		} else {
+			// The sizes of the variable length arrays that the member
+			// points to are computed in front of the declaration.
+			for _, size := range sizes {
+				l.addPending(size)
 			}
 		}
 		attrs := ds.attrs

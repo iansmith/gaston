@@ -40,6 +40,7 @@ var intSemanticsTests = []string{
 	"object_size_null",       // __builtin_object_size(0, n): of a null pointer constant no object is known
 	"stack_save",             // __builtin_stack_save/_restore around alloca and VLAs; __builtin_extract_return_addr
 	"clear_padding",          // __builtin_clear_padding: every padding bit of structs, unions, bit-fields, arrays, and no other
+	"vla_pointer_member",     // "struct { int (*p)[n]; }" in a function: the member is a pointer, the array type has the size of the declaration
 	"builtin_old_definition", // an old-style definition discards the built-in function, unless the name was declared before
 	"builtin_expect",
 	"builtin_expect_pointer",

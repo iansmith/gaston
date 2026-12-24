@@ -782,21 +782,28 @@ func TestVLAMember(t *testing.T) {
 		"void f(int n) { int k = sizeof(struct { int a[n]; }); (void)k; }",
 		"void f(int n) { struct { int a[n++]; } s; (void)s; }",
 		"void f(void) { const int n = 4; struct { int a[n]; } s; (void)s; }",
-		// Known difference: the pointer is no trouble (see the typedef below),
-		// but its bound is in the member's declarator.
-		"void f(int n) { struct { int (*p)[n]; } s; (void)s; }",
+		"void f(int n) { struct { int (*p)[n]; int a[n]; } s; (void)s; }",
+		"void f(int n) { struct { int (*a[n])[2]; } s; (void)s; }",
+		"void f(int n) { struct { int a[2][n]; } s; (void)s; }",
+		// Known difference: in a parameter list the pointer is refused too.
+		"void f(int n, struct { int (*p)[n]; } *s) { }",
 	}
 	for _, src := range refused {
 		if err, _ := compileWarnings(t, src+"\n"); !strings.Contains(err, vlaMember) || strings.Contains(err, "constant expression") {
 			t.Errorf("%s\n\tgot error %q", src, err)
 		}
 	}
-	// What is no such member: a pointer to a variable length array type, a
-	// bound that is a constant expression; and what is another error: the
-	// bound at file scope, which gcc refuses too, and a bound that is no
-	// integer.
+	// What is no such member: a pointer to a variable length array type,
+	// through a typedef name or written so (testdata/vla_pointer_member.c
+	// runs these), a bound that is a constant expression; and what is another
+	// error: the bound at file scope, which gcc refuses too, and a bound that
+	// is no integer.
 	for _, tt := range []struct{ src, want string }{
 		{"void f(int n) { typedef int T[n]; struct { T *p; } s; (void)s; }", ""},
+		{"void f(int n) { struct { int (*p)[n]; } s; (void)s; }", ""},
+		{"void f(int n) { struct { char c; long (*q)[n][2]; int (*r[2])[n]; } s; (void)s; }", ""},
+		{"void f(int n) { union { int (*p)[n]; void *v; } u; (void)u; }", ""},
+		{"int f(int n) { return sizeof(struct { int (*p)[n]; }) + sizeof(*((struct { int k; int (*p)[n]; } *)0)->p); }", ""},
 		{"void f(void) { struct { int a[(int)1.5 + 1]; } s; (void)s; }", ""},
 		{"void f(void) { enum { N = 3 }; struct { int a[N]; char b[sizeof(int[N])]; } s; (void)s; }", ""},
 		{"int n; struct s { int a[n]; };", "not an integer constant expression: " + notConstant},
