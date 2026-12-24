@@ -30,6 +30,7 @@ type symTable struct {
 	globals     map[string]*symEntry
 	locals      map[string]*symEntry // nil when not inside a function
 	funcs       map[string]*FuncSig
+	library     map[string]string     // the library functions used by a __builtin_ name, by that name: see knownBuiltin
 	structDefs  map[string]*StructDef // registered struct types
 	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string              // reported by semCheck
@@ -415,6 +416,7 @@ func semCheck(prog *Node, requireMain bool) error {
 		st.leave(outer, &errs)
 	}
 	st.answerObjectSizes()
+	st.nameLibraryBuiltins(prog)
 	if requireMain && st.funcs["main"] == nil {
 		errs = append(errs, "no 'main' function defined")
 	}

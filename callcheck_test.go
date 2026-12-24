@@ -87,7 +87,7 @@ func TestCallArgCount(t *testing.T) {
 		// builtins
 		{"__builtin_popcount(1, 2)", "'__builtin_popcount' expects 1 args, got 2"},
 		{"__builtin_expect(1)", "'__builtin_expect' expects 2 args, got 1"},
-		{"__builtin_abs(1, 2)", "'abs' expects 1 args, got 2"},
+		{"__builtin_abs(1, 2)", "'__builtin_abs' expects 1 args, got 2"},
 	} {
 		src := callDecls + "int g(int param(int)) { return " + tt.call + "; }\n"
 		got := compileError(t, src)
