@@ -130,13 +130,14 @@ go run ./cmd/checkall -install
 
 It exits 1 if any stage is worse or did not finish, and then ends with the command that reruns only those stages. The full output of a stage is in `build/checkall/<stage>.log`. It takes about a quarter of an hour.
 
-The stages, in order: `generate` (`go generate .` changes nothing), `vet` (build and vet), `archive` (the rebuilt picolibc archive is the tracked one), `test` (`go test ./...`), `muslbuild` (musl compiles and its symbols are the reference's), `conformance`, `conformance-musl` and `conformance-compile`, `libctest-pure` and `libctest-hybrid`, `progtest` and `constructs`.
+Stages that do not depend on each other run side by side, up to `-total` jobs at a time, and are reported in this order whichever ends first: `generate` (`go generate .` changes nothing), `vet` (build and vet), `archive` (the rebuilt picolibc archive is the tracked one), `test` (`go test ./...`), `muslbuild` (musl compiles and its symbols are the reference's), `conformance`, `conformance-musl` and `conformance-compile`, `libctest-pure` and `libctest-hybrid`, `progtest` and `constructs`.
 
 | flag | effect |
 |---|---|
 | `-install` | install the rebuilt archive and headers instead of comparing them: for a change that alters the code gaston generates |
 | `-only a,b`, `-skip a,b` | run only, or all but, these stages |
 | `-j N` | parallel jobs of every stage (default 4) |
+| `-total N` | jobs of all the stages that run at the same time (default 12, for a machine with 16 processors); `-total 1` runs one stage after the other |
 | `-framecheck` | run the `test` stage with `GASTON_FRAMECHECK=1`, the run-time check of shared stack storage |
 | `-hybrid-ld` | also run the hybrid libc-test modes with gaston as the linker |
 | `-buildsys` | also build the programs with their own build systems |

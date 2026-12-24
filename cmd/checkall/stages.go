@@ -24,6 +24,10 @@ type stage struct {
 	fatal     bool      // the stages after it mean nothing if it fails
 	stale     string    // what a failure here does to the stages after it
 	flags     []string  // what a run of this stage needs beside -only
+	after     []string  // stages that must be done before this one starts
+	alone     bool      // nothing runs beside it: it writes what others read
+	jobs      int       // how many jobs it runs at once
+	minutes   int       // about how long it takes: the longest start first
 	skipped   bool
 }
 
@@ -43,25 +47,33 @@ const (
 	programsDir    = "third-party/programs/"
 )
 
-// plan lists the stages of a run in their order.
+const (
+	defaultTotal = 12 // of a machine with 16 processors
+	buildsysJobs = 2  // of each of the packages it builds at a time
+)
+
+// plan lists the stages of a run in the order they are reported, which is
+// that of a run one after the other.
 func plan(o options) ([]stage, error) {
 	j := strconv.Itoa(max(o.jobs, 1))
 	cmd := func(s ...string) []string { return s }
 	harness := func(name string, args ...string) []string {
 		return append([]string{"go", "run", "./cmd/" + name, "-j", j}, args...)
 	}
-	gaston := cmd("go", "build", "-o", "build/gaston", ".")
+	// Not build/gaston, which libctest replaces when it is done.
+	const own = "build/checkall/gaston"
+	gaston := cmd("go", "build", "-o", own, ".")
 
 	archive := stage{name: "archive", timeout: 30 * time.Minute, judge: judgeArchive,
 		commands: [][]string{cmd("sh", "third-party/picolibc/build-native.sh")},
 		compare:  [2]string{"build/libgastonc.a", "third-party/picolibc/output/lib/libgastonc.a"}}
 	if o.install {
 		archive.commands[0] = append(archive.commands[0], "--install")
-		archive.compare, archive.fatal = [2]string{}, true
+		archive.compare, archive.fatal, archive.alone = [2]string{}, true, true
 	}
 
 	libctest := func(name, mode string, baselines int, modes ...[2]string) stage {
-		s := stage{name: name, timeout: 25 * time.Minute, judge: judgeLibctest(baselines),
+		s := stage{name: name, timeout: 25 * time.Minute, judge: judgeLibctest(baselines), minutes: 3,
 			commands: [][]string{harness("libctest", "-mode", mode)}}
 		for _, m := range modes {
 			dir, suffix := "build/libctest/"+m[0]+"/", m[1]
@@ -88,15 +100,17 @@ func plan(o options) ([]stage, error) {
 	}
 
 	stages := []stage{
-		{name: "generate", timeout: 5 * time.Minute, judge: judgeExit("the tree is unchanged"), unchanged: true,
+		{name: "generate", timeout: 5 * time.Minute, alone: true, judge: judgeExit("the tree is unchanged"), unchanged: true,
 			commands: [][]string{cmd("go", "generate", ".")}},
-		{name: "vet", timeout: 10 * time.Minute, judge: judgeExit("build and vet pass"),
+		// It leaves the packages built in go's cache for all that follow.
+		{name: "vet", timeout: 10 * time.Minute, alone: true, judge: judgeExit("build and vet pass"),
 			commands: [][]string{cmd("go", "build", "./..."), cmd("go", "vet", "./...")}},
 		archive,
-		{name: "test", timeout: 30 * time.Minute, judge: judgeTest,
+		// A test reads the build/picolibc-tree that the archive stage writes.
+		{name: "test", timeout: 30 * time.Minute, judge: judgeTest, after: []string{"archive"}, minutes: 4,
 			commands: [][]string{test}},
 		{name: "muslbuild", timeout: 15 * time.Minute, judge: judgeMuslbuild,
-			commands: [][]string{gaston, harness("muslbuild")}},
+			commands: [][]string{gaston, harness("muslbuild", "-gaston", own)}},
 		conformance("conformance", ""),
 		conformance("conformance-musl", "-musl", "-libc", "musl"),
 		conformance("conformance-compile", "-compile", "-compile"),
@@ -104,34 +118,47 @@ func plan(o options) ([]stage, error) {
 	}
 	// It publishes where libctest-hybrid does, so it runs first and leaves
 	// that stage's results, linked by GNU ld, as the ones for -refresh.
+	hybrid := libctest("libctest-hybrid", "hybrid", 2,
+		[2]string{"gcc-libc", "-gcc-libc"}, [2]string{"gcc-tests", "-gcc-tests"})
 	if o.hybridLD {
-		stages = append(stages, stage{name: "libctest-hybrid-ld", timeout: 25 * time.Minute, judge: judgeLibctest(2),
+		hybrid.after = []string{"libctest-hybrid-ld"}
+		stages = append(stages, stage{name: "libctest-hybrid-ld", minutes: 3, timeout: 25 * time.Minute, judge: judgeLibctest(2),
 			commands: [][]string{harness("libctest", "-mode", "hybrid", "-ld", "gaston")}})
 	}
 	stages = append(stages,
-		libctest("libctest-hybrid", "hybrid", 2,
-			[2]string{"gcc-libc", "-gcc-libc"}, [2]string{"gcc-tests", "-gcc-tests"}),
-		stage{name: "progtest", timeout: 40 * time.Minute, judge: judgeWorseCount("against results.txt"),
+		hybrid,
+		stage{name: "progtest", timeout: 40 * time.Minute, minutes: 9, judge: judgeWorseCount("against results.txt"),
 			commands: [][]string{harness("progtest", "-diff")},
 			results:  []result{{"build/progtest/results.txt", programsDir + "results.txt"}}},
-		stage{name: "constructs", timeout: 10 * time.Minute, judge: judgeConstructs,
-			commands: [][]string{gaston, harness("constructs")}},
+		stage{name: "constructs", timeout: 10 * time.Minute, judge: judgeConstructs, after: []string{"muslbuild"},
+			commands: [][]string{gaston, harness("constructs", "-gaston", own)}},
 	)
 	// The optional stages are listed only when asked for.
 	if o.buildsys {
+		// Much of a package's build is one process at a time, configure above
+		// all: more packages at once use the jobs better than more jobs for each.
+		shards := max((o.total-max(o.jobs, 1))/buildsysJobs, 1)
 		stages = append(stages, stage{name: "buildsys", timeout: 2 * time.Hour, judge: judgeBuildsys,
-			commands: [][]string{harness("buildsys", "-o", "build/buildsys/results.txt")},
+			minutes: 20, jobs: shards * buildsysJobs,
+			commands: [][]string{{"go", "run", "./cmd/buildsys", "-j", strconv.Itoa(buildsysJobs),
+				"-shards", strconv.Itoa(shards), "-o", "build/buildsys/results.txt"}},
 			results: []result{{"build/buildsys/results.txt", programsDir + "buildsys.txt"},
 				{"build/buildsys/config.txt", programsDir + "buildsys-config.txt"}}})
 	}
 	if o.randprog != "" {
-		stages = append(stages, stage{name: "randprog", timeout: 2 * time.Hour, judge: judgeRandprog,
+		stages = append(stages, stage{name: "randprog", timeout: 2 * time.Hour, minutes: 10, judge: judgeRandprog,
 			commands: [][]string{harness("randprog", "-seeds", o.randprog)}})
 	}
 
 	var names []string
-	for _, s := range stages {
+	for i, s := range stages {
 		names = append(names, s.name)
+		if s.jobs == 0 {
+			stages[i].jobs = max(o.jobs, 1)
+		}
+	}
+	if err := checkOrder(stages); err != nil {
+		return nil, err
 	}
 	parse := func(list string) ([]string, error) {
 		var out []string
@@ -169,6 +196,7 @@ func plan(o options) ([]stage, error) {
 	for _, name := range names {
 		// 4 is -j's default.
 		need(name, o.jobs > 0 && o.jobs != 4, "-j", j)
+		need(name, o.total > 0 && o.total != defaultTotal, "-total", strconv.Itoa(o.total))
 	}
 	need("archive", o.install, "-install")
 	need("test", o.framecheck, "-framecheck")

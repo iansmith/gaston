@@ -4,7 +4,11 @@
 //	go run ./cmd/checkall                 # everything but buildsys and randprog
 //	go run ./cmd/checkall -install        # also install the rebuilt picolibc archive
 //	go run ./cmd/checkall -only progtest  # one stage, or several: a,b
+//	go run ./cmd/checkall -total 1        # one stage after the other
 //	go run ./cmd/checkall -refresh        # take the last run's results as the baselines
+//
+// Stages that do not depend on each other run side by side, and are reported in
+// the order of the list whichever ends first.
 //
 // It exits 1 when a stage is worse than its baseline or did not finish, and 2
 // when it cannot run at all. The full output of each stage is in
@@ -30,6 +34,7 @@ import (
 type options struct {
 	root       string
 	jobs       int
+	total      int
 	install    bool
 	buildsys   bool
 	framecheck bool
@@ -41,6 +46,7 @@ type options struct {
 func main() {
 	var o options
 	flag.IntVar(&o.jobs, "j", 4, "parallel jobs of every stage")
+	flag.IntVar(&o.total, "total", defaultTotal, "jobs of all the stages that run at the same time; 1 runs one stage after the other")
 	flag.BoolVar(&o.install, "install", false, "install the rebuilt picolibc archive and headers into third-party/picolibc/output")
 	flag.BoolVar(&o.buildsys, "buildsys", false, "also run cmd/buildsys")
 	flag.BoolVar(&o.framecheck, "framecheck", false, "run the test stage with GASTON_FRAMECHECK=1")
@@ -91,7 +97,7 @@ func main() {
 	// passed on.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ok, err := run(ctx, os.Stdout, root, stages, execCommand)
+	ok, err := run(ctx, os.Stdout, root, stages, o.total, execCommand)
 	if err != nil {
 		fatal(err)
 	}
@@ -119,56 +125,115 @@ func execCommand(ctx context.Context, dir string, argv []string, w io.Writer) er
 	return cmd.Run()
 }
 
-// run runs the stages in order, printing a line for each, and reports whether
-// all of them are no worse than their baselines.
-func run(ctx context.Context, w io.Writer, root string, stages []stage, do runner) (bool, error) {
+// run runs the stages, those that do not depend on each other side by side up
+// to total jobs, prints a line for each in their order, and reports whether all
+// of them are no worse than their baselines.
+func run(ctx context.Context, w io.Writer, root string, stages []stage, total int, do runner) (bool, error) {
 	logs := filepath.Join(root, "build", "checkall")
 	if err := os.MkdirAll(logs, 0o755); err != nil {
 		return false, err
 	}
 	head := headCommit(root)
-	var failed []stage // and those a failure kept from running
+	// An error here ends the stages that run.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type outcome struct {
+		stage int
+		v     verdict
+		err   error
+	}
+	var (
+		started  = make([]bool, len(stages))
+		done     = make([]bool, len(stages))
+		start    = make([]time.Time, len(stages))
+		lines    = make([]string, len(stages))
+		bad      = make([]bool, len(stages)) // failed, or kept from running by a failure
+		outcomes = make(chan outcome, len(stages))
+		running  = 0
+		printed  = 0
+		stopped  = "" // the fatal stage that failed: nothing more is started
+		failure  error
+	)
 	for i, s := range stages {
 		if s.skipped {
-			fmt.Fprintf(w, "SKIP %-15s\n", s.name)
+			started[i], done[i], lines[i] = true, true, fmt.Sprintf("SKIP %-15s\n", s.name)
+		}
+	}
+	for {
+		for failure == nil && stopped == "" && ctx.Err() == nil {
+			i := startable(stages, started, done, total)
+			if i < 0 {
+				break
+			}
+			// What an earlier run left for -refresh is no longer what this tree does.
+			if failure = forget(root, stages[i].results); failure != nil {
+				cancel()
+				break
+			}
+			started[i], start[i] = true, time.Now()
+			running++
+			go func() {
+				v, err := runStage(ctx, root, filepath.Join(logs, stages[i].name+".log"), stages[i], do)
+				outcomes <- outcome{i, v, err}
+			}()
+		}
+		for printed < len(stages) && done[printed] {
+			io.WriteString(w, lines[printed])
+			printed++
+		}
+		if running == 0 {
+			break
+		}
+		o := <-outcomes
+		running--
+		i, s, v := o.stage, stages[o.stage], o.v
+		done[i] = true
+		if failure == nil && o.err != nil {
+			failure = o.err
+			cancel()
+		}
+		// What an interrupt cut short is not a result.
+		if failure != nil || ctx.Err() != nil {
 			continue
-		}
-		// What an earlier run left for -refresh is no longer what this tree does.
-		if err := forget(root, s.results); err != nil {
-			return false, err
-		}
-		start := time.Now()
-		v, err := runStage(ctx, root, filepath.Join(logs, s.name+".log"), s, do)
-		if err != nil {
-			return false, err
 		}
 		word := "PASS"
 		switch {
 		case v.skipped:
 			word = "SKIP"
 		case !v.ok:
-			word, failed = "FAIL", append(failed, s)
+			word, bad[i] = "FAIL", true
 		}
-		fmt.Fprintf(w, "%s %-15s %s (%s)\n", word, s.name, v.summary, time.Since(start).Round(time.Second))
+		var b strings.Builder
+		fmt.Fprintf(&b, "%s %-15s %s (%s)\n", word, s.name, v.summary, time.Since(start[i]).Round(time.Second))
 		for _, l := range v.detail {
-			fmt.Fprintf(w, "       %s\n", l)
+			fmt.Fprintf(&b, "       %s\n", l)
 		}
+		lines[i] = b.String()
 		if v.complete {
-			if err := remember(root, head, start, s.results); err != nil {
-				return false, err
+			if failure = remember(root, head, start[i], s.results); failure != nil {
+				cancel()
 			}
-		}
-		if ctx.Err() != nil {
-			return false, errors.New("interrupted")
 		}
 		if !v.ok && s.fatal {
-			for _, rest := range stages[i+1:] {
-				fmt.Fprintf(w, "SKIP %-15s %s failed\n", rest.name, s.name)
-				if !rest.skipped {
-					failed = append(failed, rest)
-				}
-			}
-			break
+			stopped = s.name
+		}
+	}
+	switch {
+	case failure != nil:
+		return false, failure
+	case ctx.Err() != nil:
+		return false, errors.New("interrupted")
+	}
+	var failed []stage
+	for i, s := range stages {
+		if i >= printed && !started[i] {
+			bad[i], lines[i] = true, fmt.Sprintf("SKIP %-15s %s failed\n", s.name, stopped)
+		}
+		if i >= printed {
+			io.WriteString(w, lines[i])
+		}
+		if bad[i] {
+			failed = append(failed, s)
 		}
 	}
 	fmt.Fprintf(w, "logs: %s\n", logs)
