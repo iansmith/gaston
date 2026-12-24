@@ -91,7 +91,7 @@ func TestReadme(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range append(top, "go.mod", "go.sum", "cmd", "internal", "libc", "testdata/gccparams", "third-party/musl") {
+	for _, name := range append(top, "go.mod", "go.sum", "cmd", "internal", "libc", "testdata/gccparams", "testdata/gccopts", "third-party/musl") {
 		copyTree(t, root, name, func(path string) bool { return !strings.HasSuffix(path, "_test.go") })
 	}
 	here, err := os.Getwd()
