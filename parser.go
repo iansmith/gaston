@@ -2800,7 +2800,7 @@ yydefault:
 		yyDollar = yyS[yypt-2 : yypt+1]
 //line grammar.y:752
 		{
-			yylex.(*lexer).alignofOperand(yyDollar[1].pos, yyDollar[1].flag)
+			yylex.(*lexer).alignofOperand(yyDollar[1].pos, yyDollar[1].sval)
 			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindAlignof, Children: []*Node{yyDollar[2].node}}
 		}
 	case 259:

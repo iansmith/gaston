@@ -38,6 +38,7 @@ var oldCPrograms = []string{
 	"empty_decl",
 	"gnu_syntax",
 	"inline_c99",
+	"binary_constant",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
@@ -578,6 +579,8 @@ func TestEmptyDeclarations(t *testing.T) {
 		{"struct s { int a; }; const struct s;", "wwwEE", "empty declaration with type qualifier does not redeclare tag"},
 		{"enum e { A }; enum e;", "...EE", "empty declaration of 'enum' type does not redeclare tag"},
 		{"register struct s { int a; };", "EEEEE", "'register' in file-scope empty declaration"},
+		{"void f(void) { } register struct s { int a; };", "EEEEE", "'register' in file-scope empty declaration"},
+		{"void f(void) { } auto struct s { int a; };", "EEEEE", "'auto' in file-scope empty declaration"},
 		{"void f(void) { register struct s { int a; }; }", "wwwww", "useless storage class specifier in empty declaration"},
 		// as a member; it is no member, as the size shows
 		{"struct s { int a; int; };", "wwwEE", "declaration does not declare anything"},

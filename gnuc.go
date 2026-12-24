@@ -11,8 +11,8 @@ import (
 // Every form is one row of gnuForms and one call of gnuC where the form is
 // recognized: the grammar for the syntax, the lexer for the words and the
 // escapes, decl.go for what depends on a value. A form that the grammar does
-// not have (a nested function, a binary constant, a cast to a union) is a
-// syntax error and has no row.
+// not have (a nested function, a cast to a union) is a syntax error and has
+// no row.
 
 // gnuSyntax is a form of GNU C.
 type gnuSyntax int
@@ -46,6 +46,7 @@ const (
 	flexibleUse                         // a struct with a flexible array member as a member or an element
 	c11Word                             // _Generic and the other keywords of C11, before C11
 	c11Qualifier                        // _Atomic, before C11
+	binaryConstant                      // 0b101, see binconst.go
 	nGnuSyntax
 )
 
@@ -59,6 +60,9 @@ type gnuForm struct {
 	// -W name: it is given when -Wpedantic is in force, and of the options
 	// that make errors only -Werror and -pedantic-errors act on it.
 	cpp bool
+	// token is set for what the preprocessor reports of a token by itself:
+	// where the token is written and not where its macro is used.
+	token bool
 }
 
 const (
@@ -91,11 +95,12 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	wideEnumerator:     {says: "ISO C restricts enumerator values to range of 'int' before C2X", until: c2x},
 	gnuEscape:          {says: "non-ISO-standard escape sequence, '\\%c'", cpp: true},
 	mdEscape:           {says: "unknown escape sequence: '\\%c'", cpp: true},
-	alignofExpr:        {says: "ISO C does not allow '_Alignof (expression)'"},
+	alignofExpr:        {says: "ISO C does not allow '%s (expression)'"},
 	assertString:       {says: "ISO C11 does not support omitting the string in '_Static_assert'", from: c11, until: c2x},
 	flexibleUse:        {says: "invalid use of structure with flexible array member"},
 	c11Word:            {says: "ISO C%s does not support '%s'", until: c11},
 	c11Qualifier:       {says: "ISO C%s does not support the '%s' qualifier", until: c11},
+	binaryConstant:     {says: "binary constants are a C2X feature or GCC extension", until: c2x, cpp: true, token: true},
 }
 
 // gnuWords are the words that are a form by themselves.
@@ -112,9 +117,10 @@ var gnuWords = map[string]gnuSyntax{
 	"_Atomic":             c11Qualifier,
 }
 
-// isoAlignof is the spelling of the alignment operator that is ISO C's:
-// __alignof__ takes an expression in GNU C without a word from GCC.
-const isoAlignof = "_Alignof"
+// isoAlignof are the spellings of the alignment operator that are ISO C's,
+// the second from C23 on: __alignof__ takes an expression in GNU C without a
+// word from GCC.
+var isoAlignof = map[string]bool{"_Alignof": true, "alignof": true}
 
 // pragmaUnits are the files in which the preprocessor met a pragma that GCC
 // leaves to its compiler. Such a pragma is a token there: a file that has one
@@ -166,7 +172,7 @@ func (l *lexer) gnuC(pos srcPos, form gnuSyntax, args ...any) {
 	if pos.line == 0 {
 		pos = l.srcPos
 	}
-	if f.cpp && pos.call != nil {
+	if f.cpp && !f.token && pos.call != nil {
 		pos = pos.call.pos
 	}
 	switch {
@@ -186,10 +192,13 @@ func (l *lexer) gnuC(pos srcPos, form gnuSyntax, args ...any) {
 }
 
 // gnuWord is called with every word of the source that is no macro, before
-// the lexer knows what the word is. It notes in lval whether an alignment
-// operator is ISO C's, for alignofExpr.
+// the lexer knows what the word is. It notes in lval the spelling of an
+// alignment operator that is ISO C's, for alignofExpr.
 func (l *lexer) gnuWord(word string, lval *yySymType) {
-	lval.flag = word == isoAlignof
+	lval.sval = ""
+	if isoAlignof[word] {
+		lval.sval = word
+	}
 	switch form, ok := gnuWords[word]; {
 	case !ok:
 	case form == c11Word || form == c11Qualifier:
@@ -220,9 +229,9 @@ func (s cStandard) year() string {
 
 // alignofOperand is called with the alignment operator at pos whose operand is
 // an expression; iso is what gnuWord noted of its spelling.
-func (l *lexer) alignofOperand(pos srcPos, iso bool) {
-	if iso {
-		l.gnuC(pos, alignofExpr)
+func (l *lexer) alignofOperand(pos srcPos, iso string) {
+	if iso != "" {
+		l.gnuC(pos, alignofExpr, iso)
 	}
 }
 
