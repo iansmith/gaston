@@ -41,7 +41,7 @@ package main
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
 %token BOOL NULLPTR ENUM_COLON
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
-%token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE
+%token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE OFFSETOF
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE
 %token <ival> STD_ATTR
 %token ALIGNAS
@@ -73,7 +73,7 @@ package main
 %type <nodes> member member_list parameters parameter_list identifier_list
 %type <nodes> asm_operands asm_operand_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
-%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc
+%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member
 %type <node>  init_entry assign_expr initializer designator
 %type <node>  statement substatement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement other_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
@@ -808,6 +808,20 @@ primary_expr
 		{ $$ = yylex.(*lexer).sizedType(yylex.(*lexer).fixedType($5), "va_arg").node(KindVAArg); $$.Children = []*Node{$3}; $$.Pos = $<pos>1 }
 	| TYPES_COMPATIBLE '(' type_name ',' type_name ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindTypesCompatible, Children: []*Node{$3.operand(), $5.operand()}} }
+	| OFFSETOF '(' offsetof_member ')'
+		{ $$ = offsetofNode($<pos>1, $3) }
+	;
+
+/* The type is part of it, so that the member is built around it. */
+offsetof_member
+	: type_name ',' member_name
+		{ $$ = memberNode($<pos>3, yylex.(*lexer).offsetofBase($<pos>1, $1), $3) }
+	| offsetof_member '.' member_name
+		{ $$ = memberNode($<pos>2, $1, $3) }
+	| offsetof_member ARROW member_name /* of the first element of an array */
+		{ $$ = memberNode($<pos>2, indexNode($<pos>2, $1, &Node{Pos: $<pos>2, Kind: KindNum, Type: TypeInt}), $3) }
+	| offsetof_member '[' comma_expr ']'
+		{ $$ = indexNode($<pos>2, $1, $3) }
 	;
 
 postfix_expr

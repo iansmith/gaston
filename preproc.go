@@ -2954,8 +2954,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __builtin_copysignl(x,y)  __builtin_copysign((double)(x),(double)(y))
 #define __builtin_issignalingl(x) 0
 
-#define __builtin_offsetof(type,member) ((unsigned long)(&((type*)0)->member))
-
 
 /* ── picolibc legacy naming compatibility ────────────────────────────── */
 /* Both _HAVE_* (original picolibc) and __HAVE_* (patched rename) forms   */
