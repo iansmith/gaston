@@ -1,0 +1,245 @@
+int                QI                    1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+int                HI                    2  2 1 short             |  2  2 short |  2 at  2 |  2
+int                SI                    4  4 1 int               |  4  4 int |  4 at  4 |  4
+int                DI                    8  8 1 long              |  8  8 long |  8 at  8 |  8
+int                TI                   16 16 1 __int128          | 16 16 __int128 | 16 at 16 | 16
+int                byte                  1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+int                word                  8  8 1 long              |  8  8 long |  8 at  8 |  8
+int                pointer               8  8 1 long              |  8  8 long |  8 at  8 |  8
+int                unwind_word           8  8 1 long              |  8  8 long |  8 at  8 |  8
+int                libgcc_cmp_return     4  4 1 int               |  4  4 int |  4 at  4 |  4
+int                libgcc_shift_count    8  8 1 long              |  8  8 long |  8 at  8 |  8
+int                __QI__                1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+int                __HI__                2  2 1 short             |  2  2 short |  2 at  2 |  2
+int                __SI__                4  4 1 int               |  4  4 int |  4 at  4 |  4
+int                __DI__                8  8 1 long              |  8  8 long |  8 at  8 |  8
+int                __TI__               16 16 1 __int128          | 16 16 __int128 | 16 at 16 | 16
+int                __byte__              1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+int                __word__              8  8 1 long              |  8  8 long |  8 at  8 |  8
+int                __pointer__           8  8 1 long              |  8  8 long |  8 at  8 |  8
+int                __unwind_word__       8  8 1 long              |  8  8 long |  8 at  8 |  8
+unsigned           QI                    1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+unsigned           HI                    2  2 0 unsigned short    |  2  2 unsigned short |  2 at  2 |  2
+unsigned           SI                    4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+unsigned           DI                    8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned           TI                   16 16 0 unsigned __int128 | 16 16 unsigned __int128 | 16 at 16 | 16
+unsigned           byte                  1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+unsigned           word                  8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned           pointer               8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned           unwind_word           8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned           libgcc_cmp_return     4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+unsigned           libgcc_shift_count    8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned           __QI__                1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+unsigned           __HI__                2  2 0 unsigned short    |  2  2 unsigned short |  2 at  2 |  2
+unsigned           __SI__                4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+unsigned           __DI__                8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned           __TI__               16 16 0 unsigned __int128 | 16 16 unsigned __int128 | 16 at 16 | 16
+unsigned           __byte__              1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+unsigned           __word__              8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned           __pointer__           8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned           __unwind_word__       8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+char               QI                    1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+char               HI                    2  2 0 unsigned short    |  2  2 unsigned short |  2 at  2 |  2
+char               SI                    4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+char               DI                    8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+char               TI                   16 16 0 unsigned __int128 | 16 16 unsigned __int128 | 16 at 16 | 16
+char               byte                  1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+char               word                  8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+char               pointer               8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+char               unwind_word           8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+char               libgcc_cmp_return     4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+char               libgcc_shift_count    8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+char               __QI__                1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+char               __HI__                2  2 0 unsigned short    |  2  2 unsigned short |  2 at  2 |  2
+char               __SI__                4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+char               __DI__                8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+char               __TI__               16 16 0 unsigned __int128 | 16 16 unsigned __int128 | 16 at 16 | 16
+char               __byte__              1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+char               __word__              8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+char               __pointer__           8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+char               __unwind_word__       8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+signed char        QI                    1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+signed char        HI                    2  2 1 short             |  2  2 short |  2 at  2 |  2
+signed char        SI                    4  4 1 int               |  4  4 int |  4 at  4 |  4
+signed char        DI                    8  8 1 long              |  8  8 long |  8 at  8 |  8
+signed char        TI                   16 16 1 __int128          | 16 16 __int128 | 16 at 16 | 16
+signed char        byte                  1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+signed char        word                  8  8 1 long              |  8  8 long |  8 at  8 |  8
+signed char        pointer               8  8 1 long              |  8  8 long |  8 at  8 |  8
+signed char        unwind_word           8  8 1 long              |  8  8 long |  8 at  8 |  8
+signed char        libgcc_cmp_return     4  4 1 int               |  4  4 int |  4 at  4 |  4
+signed char        libgcc_shift_count    8  8 1 long              |  8  8 long |  8 at  8 |  8
+signed char        __QI__                1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+signed char        __HI__                2  2 1 short             |  2  2 short |  2 at  2 |  2
+signed char        __SI__                4  4 1 int               |  4  4 int |  4 at  4 |  4
+signed char        __DI__                8  8 1 long              |  8  8 long |  8 at  8 |  8
+signed char        __TI__               16 16 1 __int128          | 16 16 __int128 | 16 at 16 | 16
+signed char        __byte__              1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+signed char        __word__              8  8 1 long              |  8  8 long |  8 at  8 |  8
+signed char        __pointer__           8  8 1 long              |  8  8 long |  8 at  8 |  8
+signed char        __unwind_word__       8  8 1 long              |  8  8 long |  8 at  8 |  8
+long               QI                    1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+long               HI                    2  2 1 short             |  2  2 short |  2 at  2 |  2
+long               SI                    4  4 1 int               |  4  4 int |  4 at  4 |  4
+long               DI                    8  8 1 long              |  8  8 long |  8 at  8 |  8
+long               TI                   16 16 1 __int128          | 16 16 __int128 | 16 at 16 | 16
+long               byte                  1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+long               word                  8  8 1 long              |  8  8 long |  8 at  8 |  8
+long               pointer               8  8 1 long              |  8  8 long |  8 at  8 |  8
+long               unwind_word           8  8 1 long              |  8  8 long |  8 at  8 |  8
+long               libgcc_cmp_return     4  4 1 int               |  4  4 int |  4 at  4 |  4
+long               libgcc_shift_count    8  8 1 long              |  8  8 long |  8 at  8 |  8
+long               __QI__                1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+long               __HI__                2  2 1 short             |  2  2 short |  2 at  2 |  2
+long               __SI__                4  4 1 int               |  4  4 int |  4 at  4 |  4
+long               __DI__                8  8 1 long              |  8  8 long |  8 at  8 |  8
+long               __TI__               16 16 1 __int128          | 16 16 __int128 | 16 at 16 | 16
+long               __byte__              1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+long               __word__              8  8 1 long              |  8  8 long |  8 at  8 |  8
+long               __pointer__           8  8 1 long              |  8  8 long |  8 at  8 |  8
+long               __unwind_word__       8  8 1 long              |  8  8 long |  8 at  8 |  8
+unsigned long long QI                    1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+unsigned long long HI                    2  2 0 unsigned short    |  2  2 unsigned short |  2 at  2 |  2
+unsigned long long SI                    4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+unsigned long long DI                    8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned long long TI                   16 16 0 unsigned __int128 | 16 16 unsigned __int128 | 16 at 16 | 16
+unsigned long long byte                  1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+unsigned long long word                  8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned long long pointer               8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned long long unwind_word           8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned long long libgcc_cmp_return     4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+unsigned long long libgcc_shift_count    8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned long long __QI__                1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+unsigned long long __HI__                2  2 0 unsigned short    |  2  2 unsigned short |  2 at  2 |  2
+unsigned long long __SI__                4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+unsigned long long __DI__                8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned long long __TI__               16 16 0 unsigned __int128 | 16 16 unsigned __int128 | 16 at 16 | 16
+unsigned long long __byte__              1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+unsigned long long __word__              8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned long long __pointer__           8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+unsigned long long __unwind_word__       8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+const short        QI                    1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+const short        HI                    2  2 1 short             |  2  2 short |  2 at  2 |  2
+const short        SI                    4  4 1 int               |  4  4 int |  4 at  4 |  4
+const short        DI                    8  8 1 long              |  8  8 long |  8 at  8 |  8
+const short        TI                   16 16 1 __int128          | 16 16 __int128 | 16 at 16 | 16
+const short        byte                  1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+const short        word                  8  8 1 long              |  8  8 long |  8 at  8 |  8
+const short        pointer               8  8 1 long              |  8  8 long |  8 at  8 |  8
+const short        unwind_word           8  8 1 long              |  8  8 long |  8 at  8 |  8
+const short        libgcc_cmp_return     4  4 1 int               |  4  4 int |  4 at  4 |  4
+const short        libgcc_shift_count    8  8 1 long              |  8  8 long |  8 at  8 |  8
+const short        __QI__                1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+const short        __HI__                2  2 1 short             |  2  2 short |  2 at  2 |  2
+const short        __SI__                4  4 1 int               |  4  4 int |  4 at  4 |  4
+const short        __DI__                8  8 1 long              |  8  8 long |  8 at  8 |  8
+const short        __TI__               16 16 1 __int128          | 16 16 __int128 | 16 at 16 | 16
+const short        __byte__              1  1 1 signed char       |  1  1 signed char |  1 at  1 |  1
+const short        __word__              8  8 1 long              |  8  8 long |  8 at  8 |  8
+const short        __pointer__           8  8 1 long              |  8  8 long |  8 at  8 |  8
+const short        __unwind_word__       8  8 1 long              |  8  8 long |  8 at  8 |  8
+volatile unsigned  QI                    1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+volatile unsigned  HI                    2  2 0 unsigned short    |  2  2 unsigned short |  2 at  2 |  2
+volatile unsigned  SI                    4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+volatile unsigned  DI                    8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+volatile unsigned  TI                   16 16 0 unsigned __int128 | 16 16 unsigned __int128 | 16 at 16 | 16
+volatile unsigned  byte                  1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+volatile unsigned  word                  8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+volatile unsigned  pointer               8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+volatile unsigned  unwind_word           8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+volatile unsigned  libgcc_cmp_return     4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+volatile unsigned  libgcc_shift_count    8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+volatile unsigned  __QI__                1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+volatile unsigned  __HI__                2  2 0 unsigned short    |  2  2 unsigned short |  2 at  2 |  2
+volatile unsigned  __SI__                4  4 0 unsigned          |  4  4 unsigned |  4 at  4 |  4
+volatile unsigned  __DI__                8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+volatile unsigned  __TI__               16 16 0 unsigned __int128 | 16 16 unsigned __int128 | 16 at 16 | 16
+volatile unsigned  __byte__              1  1 0 unsigned char     |  1  1 unsigned char |  1 at  1 |  1
+volatile unsigned  __word__              8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+volatile unsigned  __pointer__           8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+volatile unsigned  __unwind_word__       8  8 0 unsigned long     |  8  8 unsigned long |  8 at  8 |  8
+float              SF                    4  4 1 float             |  4  4 float |  4 at  4 |  4
+float              DF                    8  8 1 double            |  8  8 double |  8 at  8 |  8
+float              TF                   16 16 1 long double       | 16 16 long double | 16 at 16 | 16
+float              __SF__                4  4 1 float             |  4  4 float |  4 at  4 |  4
+float              __DF__                8  8 1 double            |  8  8 double |  8 at  8 |  8
+float              __TF__               16 16 1 long double       | 16 16 long double | 16 at 16 | 16
+double             SF                    4  4 1 float             |  4  4 float |  4 at  4 |  4
+double             DF                    8  8 1 double            |  8  8 double |  8 at  8 |  8
+double             TF                   16 16 1 long double       | 16 16 long double | 16 at 16 | 16
+double             __SF__                4  4 1 float             |  4  4 float |  4 at  4 |  4
+double             __DF__                8  8 1 double            |  8  8 double |  8 at  8 |  8
+double             __TF__               16 16 1 long double       | 16 16 long double | 16 at 16 | 16
+long double        SF                    4  4 1 float             |  4  4 float |  4 at  4 |  4
+long double        DF                    8  8 1 double            |  8  8 double |  8 at  8 |  8
+long double        TF                   16 16 1 long double       | 16 16 long double | 16 at 16 | 16
+long double        __SF__                4  4 1 float             |  4  4 float |  4 at  4 |  4
+long double        __DF__                8  8 1 double            |  8  8 double |  8 at  8 |  8
+long double        __TF__               16 16 1 long double       | 16 16 long double | 16 at 16 | 16
+_Complex float     SC                    8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex float     DC                   16  8 complex double            | 16  8 complex double | 16 at  8 | 16
+_Complex float     TC                   32 16 complex long double       | 32 16 complex long double | 32 at 16 | 32
+_Complex float     __SC__                8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex float     CQI                   2  1 complex signed char       |  2  1 complex signed char |  2 at  1 |  2
+_Complex float     CHI                   4  2 complex short             |  4  2 complex short |  4 at  2 |  4
+_Complex float     CSI                   8  4 complex int               |  8  4 complex int |  8 at  4 |  8
+_Complex float     CDI                  16  8 complex long              | 16  8 complex long | 16 at  8 | 16
+_Complex float     CTI                  32 16 complex __int128          | 32 16 complex __int128 | 32 at 16 | 32
+_Complex float     __CQI__               2  1 complex signed char       |  2  1 complex signed char |  2 at  1 |  2
+_Complex double    SC                    8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex double    DC                   16  8 complex double            | 16  8 complex double | 16 at  8 | 16
+_Complex double    TC                   32 16 complex long double       | 32 16 complex long double | 32 at 16 | 32
+_Complex double    __SC__                8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex double    CQI                   2  1 complex signed char       |  2  1 complex signed char |  2 at  1 |  2
+_Complex double    CHI                   4  2 complex short             |  4  2 complex short |  4 at  2 |  4
+_Complex double    CSI                   8  4 complex int               |  8  4 complex int |  8 at  4 |  8
+_Complex double    CDI                  16  8 complex long              | 16  8 complex long | 16 at  8 | 16
+_Complex double    CTI                  32 16 complex __int128          | 32 16 complex __int128 | 32 at 16 | 32
+_Complex double    __CQI__               2  1 complex signed char       |  2  1 complex signed char |  2 at  1 |  2
+_Complex long double SC                    8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex long double DC                   16  8 complex double            | 16  8 complex double | 16 at  8 | 16
+_Complex long double TC                   32 16 complex long double       | 32 16 complex long double | 32 at 16 | 32
+_Complex long double __SC__                8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex long double CQI                   2  1 complex signed char       |  2  1 complex signed char |  2 at  1 |  2
+_Complex long double CHI                   4  2 complex short             |  4  2 complex short |  4 at  2 |  4
+_Complex long double CSI                   8  4 complex int               |  8  4 complex int |  8 at  4 |  8
+_Complex long double CDI                  16  8 complex long              | 16  8 complex long | 16 at  8 | 16
+_Complex long double CTI                  32 16 complex __int128          | 32 16 complex __int128 | 32 at 16 | 32
+_Complex long double __CQI__               2  1 complex signed char       |  2  1 complex signed char |  2 at  1 |  2
+_Complex int       SC                    8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex int       DC                   16  8 complex double            | 16  8 complex double | 16 at  8 | 16
+_Complex int       TC                   32 16 complex long double       | 32 16 complex long double | 32 at 16 | 32
+_Complex int       __SC__                8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex int       CQI                   2  1 complex signed char       |  2  1 complex signed char |  2 at  1 |  2
+_Complex int       CHI                   4  2 complex short             |  4  2 complex short |  4 at  2 |  4
+_Complex int       CSI                   8  4 complex int               |  8  4 complex int |  8 at  4 |  8
+_Complex int       CDI                  16  8 complex long              | 16  8 complex long | 16 at  8 | 16
+_Complex int       CTI                  32 16 complex __int128          | 32 16 complex __int128 | 32 at 16 | 32
+_Complex int       __CQI__               2  1 complex signed char       |  2  1 complex signed char |  2 at  1 |  2
+_Complex unsigned  SC                    8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex unsigned  DC                   16  8 complex double            | 16  8 complex double | 16 at  8 | 16
+_Complex unsigned  TC                   32 16 complex long double       | 32 16 complex long double | 32 at 16 | 32
+_Complex unsigned  __SC__                8  4 complex float             |  8  4 complex float |  8 at  4 |  8
+_Complex unsigned  CQI                   2  1 complex unsigned char     |  2  1 complex unsigned char |  2 at  1 |  2
+_Complex unsigned  CHI                   4  2 complex unsigned short    |  4  2 complex unsigned short |  4 at  2 |  4
+_Complex unsigned  CSI                   8  4 complex unsigned          |  8  4 complex unsigned |  8 at  4 |  8
+_Complex unsigned  CDI                  16  8 complex unsigned long     | 16  8 complex unsigned long | 16 at  8 | 16
+_Complex unsigned  CTI                  32 16 complex unsigned __int128 | 32 16 complex unsigned __int128 | 32 at 16 | 32
+_Complex unsigned  __CQI__               2  1 complex unsigned char     |  2  1 complex unsigned char |  2 at  1 |  2
+specifiers: 8 8; declarator: 8 4; second: 4 1 4; prefix: 2 2; last: 8
+aligned: 8/16 4/4 1/8 4/4 1/8
+typedefs: 8 8 8 8 1 8 2
+u8 unsigned char, word long, T1 long, t5 short, ext long 1099511627776, ptr 8 4, fptr 8, cdi const long
+globals: 255 -2 1099511627776 1 0.10000000000000001 0.100000001 1 7
+stored: 0 25536 3298534883328 255 7
+members: size 48 align 8; q 1 h 2 h2 4 d 8 i 16 f 24 e 44
+members: 1 44 4464 2 8589934592 5 0.10000000000000001 -1 1023 7 536870912 3 9
+bit-fields: int int int
+enums: size 24; 1 1 1 8 4; 2 1 -1 2 2; signed 0 1 0
+enums stored: 1 -1
+params: 8 1 2 8 2: 1099511627776 255 65535 0.10000000000000001 9029
+params: 1099511628031
+proto 1099511627777, old-style 8107, returns 255 1125899906842624
+type names: 8 16 255 -1 65535
+locals: 4294967295 44 4464 1099511627776 2199023255552 4464; 8 2
+for: 8 1099511627776

@@ -40,6 +40,8 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
+	closedEnum        bool              // the last '}' closed the list of an enum
+	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	symAttrs          map[string]*SymbolAttrs
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword

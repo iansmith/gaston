@@ -43,9 +43,13 @@ type declAttrs struct {
 	packed  bool
 	align   int
 	alignas int
+	mode    int // index into machineModes plus one, 0 without the attribute
 }
 
 func (a *declAttrs) add(b declAttrs) {
+	if b.mode != 0 {
+		a.mode = b.mode // the last one counts
+	}
 	a.packed = a.packed || b.packed
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
@@ -320,6 +324,104 @@ func pointerTo(ct *CType) *CType {
 	return ptrCType(ct)
 }
 
+// declared returns the type that the specifiers ds and the declarator d give
+// to the declared name, like declaredType, in the machine mode that the
+// attribute "mode" names, if they have it.
+func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CType, sizes []*Node) {
+	attrs := ds.attrs
+	attrs.add(d.attrs)
+	if attrs.mode == 0 {
+		return l.declaredType(ds.BaseType, d, ctx)
+	}
+	name := "type name"
+	if d.Name != "" {
+		name = "'" + d.Name + "'"
+	}
+	// The mode needs the type now, not in semcheck.
+	ct, sizes = l.declaredType(l.typeofNow(ds.BaseType, name), d, ctx)
+	mode := machineModes[attrs.mode-1]
+	if ds.isAuto {
+		l.Error("attribute 'mode' with __auto_type is not supported")
+		return ct, sizes
+	}
+	if ctx == inParam && ct.Kind == TypeIntArray {
+		// The parameter is a pointer, and the mode is checked for that.
+		l.modeType(ptrCType(ct.Pointee), mode)
+		return ct, sizes
+	}
+	return l.modeType(ct, mode), sizes
+}
+
+// modeType returns ct in the machine mode m, as gcc has it: the mode gives
+// the width, and ct says whether the type is an integer, a floating or a
+// complex type and whether it is signed. Qualifiers and an alignment stay.
+// A pointer only takes the mode it has. Other types have no modes.
+func (l *lexer) modeType(ct *CType, m machineMode) *CType {
+	out := *ct
+	out.Alt = false
+	intKind := func(kind TypeKind) TypeKind {
+		kinds := map[int][2]TypeKind{1: {TypeSignedChar, TypeUnsignedChar}, 2: {TypeShort, TypeUnsignedShort},
+			4: {TypeInt, TypeUnsignedInt}, 8: {TypeLong, TypeUnsignedLong}, 16: {TypeInt128, TypeUint128}}
+		if isUnsignedType(kind) {
+			return kinds[m.size][1]
+		}
+		return kinds[m.size][0] // also for the parts of a complex floating type
+	}
+	fpType := func() *CType {
+		switch m.size {
+		case 4:
+			return leafCType(TypeFloat)
+		case 8:
+			return leafCType(TypeDouble)
+		}
+		if useLongDouble64 {
+			l.Error("machine mode '" + m.name + "' is not supported with -mlong-double-64")
+		}
+		return longDoubleCType()
+	}
+	_, scalar := scalarSize(ct.Kind)
+	switch {
+	case ct.IsFuncType || ct.Kind == TypeBool || ct.Kind == TypeVoid:
+	case isPtrType(ct.Kind):
+		if m.class != modeInt || m.size != 8 {
+			l.Error("invalid pointer mode '" + m.name + "'")
+		}
+		return ct
+	case isComplexCT(ct):
+		var part *CType
+		switch m.class {
+		case modeComplexInt:
+			part = leafCType(intKind(partKind(ct.Tag)))
+		case modeComplexFloat:
+			part = fpType()
+		}
+		if part != nil {
+			out.Tag = complexCType(part).Tag
+			return &out
+		}
+	case !scalar:
+	case isFPType(ct.Kind):
+		if m.class == modeFloat {
+			fp := fpType()
+			out.Kind, out.Alt = fp.Kind, fp.Alt
+			return &out
+		}
+	case m.class == modeInt:
+		if out.Kind = intKind(ct.Kind); ct.Enum != "" {
+			// An enumerated type of its own, the same wherever the enum has
+			// this mode.
+			out.Enum = fmt.Sprintf("%s in a mode of %d bits", ct.Enum, 8*m.size)
+		}
+		return &out
+	}
+	if ct.Enum != "" && scalar {
+		l.Error("cannot use mode '" + m.name + "' for enumerated types")
+		return ct
+	}
+	l.Error("mode '" + m.name + "' applied to inappropriate type")
+	return ct
+}
+
 // declaredType returns the type that base and the declarator d give to the
 // declared name. The bounds of variable length arrays are evaluated where the
 // declaration is: sizes are the declarations of the variables that hold the
@@ -474,7 +576,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	if ds.IsTypedef {
 		ctx = inTypedef
 	}
-	ct, sizes := l.declaredType(ds.BaseType, d, ctx)
+	ct, sizes := l.declared(ds, d, ctx)
 	isAuto := false
 	if ds.isAuto {
 		ct, sizes = l.autoType(g, d), nil
@@ -611,7 +713,7 @@ type funcHead struct {
 
 // beginFunction starts a function definition.
 func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
-	ct, _ := l.declaredType(ds.BaseType, d, inVariable)
+	ct, _ := l.declared(ds, d, inVariable)
 	l.checkDefinitionStorage(ds)
 	if !ct.IsFuncType || len(d.derivs) == 0 || ds.IsTypedef {
 		l.Error(fmt.Sprintf("'%s' is not declared as a function but has a body", d.Name))
@@ -699,7 +801,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	if ds.noreturn {
 		l.pedantic(fmt.Sprintf("parameter '%s' declared '_Noreturn'", d.Name))
 	}
-	ct, sizes := l.declaredType(ds.BaseType, d, inParam)
+	ct, sizes := l.declared(ds, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
 	n.Children = sizes // for beginFunction; unused in a prototype
@@ -740,7 +842,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	}
 	var out []*Node
 	for _, d := range decls {
-		ct, _ := l.declaredType(ds.BaseType, d, inMember)
+		ct, _ := l.declared(ds, d, inMember)
 		attrs := ds.attrs
 		attrs.add(d.attrs)
 		n := ctNode(KindVarDecl, ct, d.Name)
@@ -751,7 +853,15 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		n.IsPacked, n.Align = attrs.packed, attrs.align
 		if d.width != nil {
 			l.noAlignas(ds, "a bit-field")
-			n.BitWidth = l.bitWidth(d, ct)
+			// gcc has the type as written limit the width, not the mode.
+			limit := ct
+			if attrs.mode != 0 && len(d.derivs) == 0 {
+				was, _ := scalarSize(ds.BaseType.Kind)
+				if now, _ := scalarSize(ct.Kind); was > 0 && was < now {
+					limit = ds.BaseType
+				}
+			}
+			n.BitWidth = l.bitWidth(d, limit)
 		} else if why := l.incomplete(ct); why != "" && !(ct.Kind == TypeIntArray && ct.Len < 0) {
 			l.Error(fmt.Sprintf("member '%s' has incomplete type: %s", d.Name, why))
 		} else {
@@ -874,6 +984,9 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 			}
 		}
 	}
+	if attrs.mode != 0 {
+		l.Error("mode '" + machineModes[attrs.mode-1].name + "' applied to inappropriate type")
+	}
 	l.addPending(&Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
 		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed})
 	return spec
@@ -955,7 +1068,7 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 	}
 	l.noAlignas(ds, "a type name")
 	l.noAutoType(ds)
-	ct, sizes := l.declaredType(ds.BaseType, d, inTypeName)
+	ct, sizes := l.declared(ds, d, inTypeName)
 	return &TypeName{CT: ct, sizes: sizes}
 }
 

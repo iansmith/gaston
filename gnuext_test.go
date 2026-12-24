@@ -230,6 +230,55 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"int a[1][2] = { [0 ... 0] = { iv, 2 } }; struct { int a[2]; } s2[2] = { [0 ... 1] = { { iv, 2 } } };", ""},
 		{"int b[2][2] = { [0 ... 1] = { 1, 2 }, [0][0] = iv }; int c[2][3] = { [0 ... 1] = iv }; int d[] = { [2 ... 4] = iv, 1 };", ""},
 		{"_Static_assert(sizeof((int[]){ [2 ... 4] = 1, 2 }) == 6 * sizeof(int) && sizeof((char[]){ [0 ... 9] = 1, [2 ... 3] = 2 }) == 10, \"\");", ""},
+
+		// __attribute__((mode))
+		{"float x __attribute__((mode(SI)));", "mode 'SI' applied to inappropriate type"},
+		{"int x __attribute__((mode(SF)));", "mode 'SF' applied to inappropriate type"},
+		{"int x __attribute__((mode(byte))), y __attribute__((mode(__DF__)));", "mode 'DF' applied to inappropriate type"},
+		{"double __attribute__((mode(DC))) x;", "mode 'DC' applied to inappropriate type"},
+		{"_Complex double x __attribute__((mode(DF)));", "mode 'DF' applied to inappropriate type"},
+		{"_Complex int x __attribute__((mode(DI)));", "mode 'DI' applied to inappropriate type"},
+		{"int x __attribute__((mode(CSI)));", "mode 'CSI' applied to inappropriate type"},
+		{"_Bool x __attribute__((mode(QI)));", "mode 'QI' applied to inappropriate type"},
+		{"struct s x __attribute__((mode(DI)));", "mode 'DI' applied to inappropriate type"},
+		{"struct s2 { int a; } __attribute__((mode(DI)));", "mode 'DI' applied to inappropriate type"},
+		{"union __attribute__((mode(DI))) u2 { int a; };", "mode 'DI' applied to inappropriate type"},
+		{"int a[3] __attribute__((mode(QI)));", "mode 'QI' applied to inappropriate type"},
+		{"int __attribute__((mode(QI))) x, a[3];", "mode 'QI' applied to inappropriate type"},
+		{"int g(void) __attribute__((mode(DI)));", "mode 'DI' applied to inappropriate type"},
+		{"int __attribute__((mode(DI))) g(void);", "mode 'DI' applied to inappropriate type"},
+		{"typedef int F(void) __attribute__((mode(DI)));", "mode 'DI' applied to inappropriate type"},
+		{"sizeof(void __attribute__((mode(QI))));", "mode 'QI' applied to inappropriate type"},
+		{"int *p __attribute__((mode(QI)));", "invalid pointer mode 'QI'"},
+		{"int __attribute__((mode(SI))) *p;", "invalid pointer mode 'SI'"},
+		{"int *p __attribute__((mode(DF)));", "invalid pointer mode 'DF'"},
+		{"void g(int __attribute__((mode(QI))) [3]);", "invalid pointer mode 'QI'"},
+		{"void g(int h(void) __attribute__((mode(SI))));", "invalid pointer mode 'SI'"},
+		{"enum e { A }; enum e x __attribute__((mode(SF)));", "cannot use mode 'SF' for enumerated types"},
+		{"int x __attribute__((mode(FOO)));", "unknown machine mode 'FOO'"},
+		{"int x __attribute__((mode(qi)));", "unknown machine mode 'qi'"},
+		{"int x __attribute__((mode(XF)));", "unknown machine mode 'XF'"},
+		{"int x __attribute__((mode(__DI)));", "unknown machine mode '__DI'"},
+		{"int x __attribute__((mode(OI)));", "unable to emulate 'OI'"},
+		{"int x __attribute__((mode(__CC__)));", "unable to emulate 'CC'"},
+		{"int x __attribute__((mode));", "wrong number of arguments specified for 'mode' attribute"},
+		{"int x __attribute__((mode()));", "wrong number of arguments specified for 'mode' attribute"},
+		{"int x __attribute__((mode(DI, SI)));", "wrong number of arguments specified for 'mode' attribute"},
+		{"int x __attribute__((mode(HF)));", "machine mode 'HF' is not supported"},
+		{"int x __attribute__((mode(SD)));", "machine mode 'SD' is not supported"},
+		{"struct { int __attribute__((mode(DI))) m : 40; } z;", "width of bit-field 'm' exceeds its type"},
+		{"struct { int m __attribute__((mode(DI))) : 5; } z;", "syntax error"},
+		{"extern int x __attribute__((mode(DI))); extern int x;", "conflicting types for 'x'"},
+		{"enum e { A }; extern enum e __attribute__((mode(QI))) x; extern enum e __attribute__((mode(HI))) x;", "conflicting types for 'x'"},
+		{"enum e { A }; enum f { B }; extern enum e __attribute__((mode(QI))) x; extern enum f __attribute__((mode(QI))) x;", "conflicting types for 'x'"},
+		{"enum e { A }; extern enum e __attribute__((mode(SI))) x; extern enum e x;", "conflicting types for 'x'"},
+		{"const int x __attribute__((mode(DI))) = 1; x = 2;", "assignment of read-only variable 'x'"},
+		{"int x __attribute__((mode(DI))); _Static_assert(sizeof x == 8 && _Generic(x, long: 1, default: 0) && _Generic(x, long long: 0, default: 1), \"\");", ""},
+		{"extern int x __attribute__((mode(DI))); extern long x; extern int __attribute__((__mode__(__word__))) x; extern int y __attribute__((mode(SI))); extern int y;", ""},
+		{"int *p __attribute__((mode(DI))), *q __attribute__((mode(pointer))); void g(int __attribute__((mode(DI))) [3]); void (*h)(void) __attribute__((mode(word)));", ""},
+		{"enum e { A }; extern enum e __attribute__((mode(QI))) x; extern enum e __attribute__((mode(QI))) x; _Static_assert(sizeof x == 1, \"\");", ""},
+		{"int x __attribute__((mode(QI))) __attribute__((aligned(8))), y; _Static_assert(_Alignof(x) == 8 && sizeof x == 1 && _Alignof(y) == 4 && sizeof y == 4, \"\");", ""},
+		{"struct { char c; int __attribute__((mode(QI))) a, b; unsigned __attribute__((mode(HI))) f : 12; } z; _Static_assert(sizeof z == 6, \"\");", ""},
 	} {
 		src := gnuExtDecls + "void test(void) {\n" + tt.stmt + "\n}\n"
 		got := compileError(t, src)
@@ -238,6 +287,34 @@ func TestGNUExtensionErrors(t *testing.T) {
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+		}
+	}
+}
+
+// TestModeAttributeLimits: gcc 13 accepts each of these. A mode that gaston
+// has no type for, the mode of an enumerated type's own definition (gcc gives
+// the enum that width), a bit-field wider than the mode's type, __auto_type in
+// a mode, and an argument that is not a name (gcc warns and ignores the
+// attribute) are errors here rather than a type of another width.
+func TestModeAttributeLimits(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"float x __attribute__((mode(HF)));", "machine mode 'HF' is not supported"},
+		{"_Complex float x __attribute__((mode(HC)));", "machine mode 'HC' is not supported"},
+		{"float x __attribute__((mode(SD)));", "machine mode 'SD' is not supported"},
+		{"int x __attribute__((mode(V4SI)));", "machine mode 'V4SI' is not supported: gaston has no vector types"},
+		{"enum e { A } __attribute__((mode(QI)));", "attribute 'mode' on the definition of an enumerated type is not supported"},
+		{"enum __attribute__((mode(QI))) e { A };", "attribute 'mode' on the definition of an enumerated type is not supported"},
+		{"enum e { A } __attribute__((mode(QI))) x;", "attribute 'mode' on the definition of an enumerated type is not supported"},
+		{"struct s { int __attribute__((mode(QI))) m : 20; };", "width of bit-field 'm' exceeds its type"},
+		{"struct s { int m : 9 __attribute__((mode(QI))); };", "width of bit-field 'm' exceeds its type"},
+		{"struct s { int __attribute__((mode(TI))) m : 20; };", "member 'm' of 's': bit-field has a non-integer type"},
+		{"void f(void) { __auto_type x __attribute__((mode(DI))) = 1; }", "attribute 'mode' with __auto_type is not supported"},
+		{"int x __attribute__((mode(\"DI\")));", "argument of attribute 'mode' is not the name of a machine mode"},
+		{"int x __attribute__((mode(1)));", "argument of attribute 'mode' is not the name of a machine mode"},
+		{"int * __attribute__((mode(DI))) p;", "syntax error"},
+	} {
+		if got := compileError(t, tt.src); !strings.Contains(got, tt.want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.src, got, tt.want)
 		}
 	}
 }
