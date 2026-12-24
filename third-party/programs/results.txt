@@ -10,6 +10,7 @@ dash PASS
 dash-tools PASS
 expat PASS
 jpeg PASS
+jq PASS
 libpng PASS
 libyaml PASS
 ltm PASS
