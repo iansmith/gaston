@@ -30,7 +30,7 @@ func stageNames(t *testing.T, o options, ran bool) []string {
 }
 
 func TestPlanOrder(t *testing.T) {
-	want := "generate vet archive test muslbuild conformance conformance-musl conformance-compile " +
+	want := "generate vet archive test crash muslbuild conformance conformance-musl conformance-compile " +
 		"libctest-pure libctest-hybrid progtest constructs"
 	if got := strings.Join(stageNames(t, options{}, true), " "); got != want {
 		t.Errorf("stages: %s\nwant:   %s", got, want)
@@ -42,7 +42,7 @@ func TestPlanOrder(t *testing.T) {
 	if got := stageNames(t, options{only: "progtest,vet"}, true); !slices.Equal(got, []string{"vet", "progtest"}) {
 		t.Errorf("-only: %v", got)
 	}
-	if got := stageNames(t, options{skip: "test, progtest"}, true); slices.Contains(got, "test") || len(got) != 10 {
+	if got := stageNames(t, options{skip: "test, progtest"}, true); slices.Contains(got, "test") || len(got) != 11 {
 		t.Errorf("-skip: %v", got)
 	}
 	got = stageNames(t, options{hybridLD: true}, true)
@@ -252,6 +252,10 @@ func TestJudge(t *testing.T) {
 			exit, false, "1745 sources", "out of date"},
 		{"test", judgeTest, testOut, nil, true, "2 packages pass", ""},
 		{"test fails", judgeTest, testFailOut, exit, false, "tests fail", "TestGnuSyntax"},
+		{"crash", judgeCrash, "    crash_test.go:112: 73000 compilations\n--- PASS: TestNoCrash (99.0s)\n", nil, true, "73000 compilations", ""},
+		{"crash fails", judgeCrash, "    crash_test.go:98: panic: x in f y.go:5: 6 times\n        \ta.c -std=c89\n    crash_test.go:112: 73000 compilations\n",
+			exit, false, "at 1 places", "panic: x in f"},
+		{"crash does not start", judgeCrash, "FAIL gaston [build failed]\n", exit, false, "no verdict", ""},
 		{"archive", judgeArchive, archiveOut, nil, true, "761 objects", ""},
 		{"archive fails", judgeArchive, "cc: x.c: error\n", exit, false, "failed", "x.c"},
 		{"randprog absent", judgeRandprog, randprogSkipped, nil, true, "not installed", ""},
