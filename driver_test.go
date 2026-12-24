@@ -885,3 +885,70 @@ func TestDriverLinkMap(t *testing.T) {
 		}
 	}
 }
+
+// TestDriverWarningDefaults is a table of which warnings are given with which
+// options: each is silent, printed or an error (s, p, e), as with GCC, which
+// gives some only when asked and makes an error with -Werror of whatever it
+// prints.
+func TestDriverWarningDefaults(t *testing.T) {
+	bin := driverBin(t)
+	options := []string{
+		"", "-Werror",
+		"-Wall", "-Wall -Werror",
+		"-Wextra -Werror",
+		"-pedantic", "-pedantic -Werror",
+		"-Wpedantic -Werror",
+		"-Wpointer-sign", "-Wpointer-sign -Werror",
+		"-Werror=pointer-sign", "-Werror=pedantic",
+		"-Wno-error=pointer-sign -Werror",
+		"-Wall -Wno-pointer-sign -Werror", "-Wno-pointer-sign -pedantic -Werror",
+		"-pedantic-errors",
+		"-w -Werror -Wall -pedantic",
+	}
+	for _, tt := range []struct{ name, src, want string }{
+		// The letters of want are in the order of options.
+		{"sign", "void f(char *p) { unsigned char *q = p; (void)q; }", "sspespeepeeessses"},
+		{"sign_call", "void g(int *); void f(unsigned *p) { g(p); }", "sspespeepeeessses"},
+		{"fnvoid", "int (*g)(void); void f(void *p) { g = p; }", "ssssspeesssessees"},
+		{"arr_add", "void f(char (*a)[3]) { const char (*b)[3] = a; (void)b; }", "ssssspeesssessees"},
+		{"arr_drop", "void f(const char (*a)[3]) { char (*b)[3] = a; (void)b; }", "pepeepeepepeeeees"},
+		{"discard", "void f(const int *a) { int *b = a; (void)b; }", "pepeepeepeppeeees"},
+		{"ptr_int", "int f(int *p, int x) { return p == x; }", "pepeepeepeppeeees"},
+		{"distinct", "int f(int (*p)(void), int (*q)(long)) { return p == q; }", "pepeepeepeppeeees"},
+		{"implicit_int", "static x; int *f(void) { return &x; }", "pepeepeepeppeeees"},
+		{"names", "int f(a, b);", "pepeepeepeppeeees"},
+		{"inline", "int a; inline int b;", "pepeepeepeppeeees"},
+		{"escape", `char *s = "\q";`, "pepeepeepeppeeees"},
+		{"cpp", "#warning hello\nint x;", "pepeepeepeppeeeps"},
+	} {
+		dir := tree(t, map[string]string{"a.c": tt.src + "\n"})
+		outcome := func(cc string, opts string) (byte, string) {
+			got := runIn(t, dir, cc, append(strings.Fields(opts), "-c", "-o", os.DevNull, "a.c")...)
+			switch {
+			case got.status != 0:
+				return 'e', got.stderr
+			case strings.Contains(got.stderr, "warning:"):
+				return 'p', got.stderr
+			}
+			return 's', got.stderr
+		}
+		var got []byte
+		for i, opts := range options {
+			c, said := outcome(bin, opts)
+			got = append(got, c)
+			// With -pedantic-errors GCC also rejects #warning itself, as an
+			// extension before C2X.
+			if checkGcc() && !(tt.name == "cpp" && opts == "-pedantic-errors") {
+				if g, gccSaid := outcome("gcc", opts); g != c {
+					t.Errorf("%s %q: %c, gcc %c\n%s%s", tt.name, opts, c, g, said, gccSaid)
+				}
+			}
+			if len(tt.want) == len(options) && c != tt.want[i] {
+				t.Errorf("%s %q: %c, want %c\n%s", tt.name, opts, c, tt.want[i], said)
+			}
+		}
+		if len(tt.want) != len(options) {
+			t.Errorf("%s: %q", tt.name, got)
+		}
+	}
+}

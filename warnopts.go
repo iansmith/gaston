@@ -29,13 +29,15 @@ var warningClasses = []struct{ text, class string }{
 	{"#warning", "cpp"},
 	{"invalid #pragma", "pragmas"},
 	{"implicit declaration of function", "implicit-function-declaration"},
+	{"type defaults to 'int'", "implicit-int"},
 	{"of incompatible pointer types", "incompatible-pointer-types"},
 	{"pointer type mismatch in conditional expression", "incompatible-pointer-types"},
 	{"of non-pointer to pointer type", "int-conversion"},
 	{"of pointer to non-pointer type", "int-conversion"},
 	{"pointer/integer type mismatch", "int-conversion"},
 	{"differ in signedness", "pointer-sign"},
-	{"pointer to an array with other qualifiers", "discarded-array-qualifiers"},
+	// Adding a qualifier, which ISO C forbids too; losing one is below.
+	{"pointer to an array with other qualifiers", "pedantic"},
 	{"qualifier from pointer target type", "discarded-qualifiers"},
 	{"function pointer and 'void *'", "pedantic"},
 	{"are 'void *' and a pointer to another type", "pedantic"},
@@ -101,22 +103,39 @@ func (w *warningOptions) parse(opt string) error {
 	return nil
 }
 
+// offByDefault are the classes that GCC 13 gives only when asked, each with the
+// options besides its own name that ask: GCC's -Wall and -pedantic, as far as
+// they concern the warnings that gaston has. -Wextra adds none of them. Every
+// other class is on.
+var offByDefault = map[string][]string{
+	"pointer-sign":  {"all", "pedantic"},
+	"pointer-arith": {"pedantic"},
+	"pedantic":      nil,
+}
+
+// enabled reports whether the options ask for the warnings of class. What
+// names the class goes before what names a group.
+func (w *warningOptions) enabled(class string) bool {
+	if on, set := w.on[class]; set {
+		return on
+	}
+	groups, off := offByDefault[class]
+	return !off || slices.ContainsFunc(groups, func(g string) bool { return w.on[g] }) ||
+		class == "pedantic" && pedanticErrors
+}
+
 // decide says whether a warning of class is shown, and whether it is an error.
+// Whatever is shown as a warning is an error with -Werror.
 func (w *warningOptions) decide(class string) (show, isError bool) {
-	if on, set := w.on[class]; w.inhibit || set && !on {
+	if w.inhibit || !w.enabled(class) {
 		return false, false
 	}
 	if isError, set := w.asError[class]; set {
 		return true, isError
 	}
-	// GCC gives these only when asked, so -Werror alone does not apply.
-	switch class {
-	case "pointer-sign":
-		return true, w.all && (w.on[class] || w.on["all"] || w.on["pedantic"])
-	case "pedantic":
-		return true, w.all && (w.on[class] || pedanticErrors)
-	case "pointer-arith":
-		return true, w.all && (w.on[class] || w.on["pedantic"] || pedanticErrors)
+	// GCC's signedness complaint is one that ISO C requires.
+	if class == "pointer-sign" && w.asError["pedantic"] {
+		return true, true
 	}
 	return true, w.all
 }

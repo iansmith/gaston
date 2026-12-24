@@ -212,7 +212,7 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 		st.report(errs, unlessLoose, "%s of incompatible pointer types: one target is _Atomic", what)
 		return
 	case compatible(unqualified(tp), unqualified(vp)):
-		if tp.Kind == TypeIntArray && elemQuals(tp) != elemQuals(vp) && lost == 0 {
+		if tp.Kind == TypeIntArray && elemQuals(tp) != elemQuals(vp) {
 			st.report(errs, ifPedantic, "%s of a pointer to an array with other qualifiers", what)
 		}
 	case sameButSign(tp, vp):
