@@ -288,15 +288,17 @@ var visibilities = map[string]uint8{"default": 0, "internal": 1, "hidden": 2, "p
 
 // declAttr is one attribute of a declaration.
 type declAttr struct {
-	kind attrKind
-	name string // the spelling without underscores
-	str  string // alias, visibility; section also for constructor and destructor
-	num  int    // aligned
-	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only; visibility: no string
-	decl int    // index of the declarator it follows, or allDeclarators
-	spec bool   // it is on a struct, union or enum specifier, not among the specifiers of the declaration
-	std  bool   // written in brackets, [[gnu::name]]: stdattr.go
-	copy bool   // it is here through a copy attribute
+	kind   attrKind
+	name   string // the spelling without underscores
+	str    string // alias, visibility; section also for constructor and destructor
+	num    int    // aligned
+	bad    bool   // constructor, destructor: the priority is not one, which matters on a function only; visibility: no string
+	decl   int    // index of the declarator it follows, or allDeclarators
+	spec   bool   // it is on a struct, union or enum specifier, not among the specifiers of the declaration
+	std    bool   // written in brackets, [[gnu::name]]: stdattr.go
+	mark   int    // inside parentheses or behind a "*": the last "*" or "(" before it, counted by lexer.marks (attrplace.go)
+	behind bool   // in a declarator, right behind that token
+	copy   bool   // it is here through a copy attribute
 }
 
 const allDeclarators = -1
@@ -333,6 +335,11 @@ type declFrame struct {
 	attrs      []declAttr
 	commas     int      // commas so far that separate declarators
 	parens     int      // open parentheses
+	open       []int    // their marks: see lexer.marks
+	closed     int      // the mark of the last one that was closed
+	tagged     bool     // this is the body of a struct, union or enum that has a tag
+	init       bool     // this is a list of initializers
+	enumFirst  attrKind // packed or aligned, whichever the last enum specifier had first
 	forHeader  bool     // inside the parentheses of a for statement, which are not counted
 	typeof     []int    // values of parens at each open typeof
 	typeofEnd  bool     // the last token closed a typeof
@@ -347,6 +354,9 @@ type declFrame struct {
 func (l *lexer) trackDecl(prev2, prev, tok int) {
 	f := &l.frame
 	f.typeofEnd = false
+	if tok == int('*') || tok == int('(') {
+		l.marks++
+	}
 	switch tok {
 	case int('*'):
 		l.afterStar = true
@@ -355,8 +365,23 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 		l.afterStar = false
 	}
 	switch tok {
+	case int('['):
+		l.inBrackets, l.bracketsSaid = true, false
+	case CONST, STATIC:
+	default:
+		l.inBrackets = false
+	}
+	l.labelColon = tok == int(':') && prev == ID && l.labelBegins && !l.top().aggregate && len(l.scope.scopes) > 1
+	switch prev { // what a statement can follow, so that a name after it can be a label
+	case int(';'), int('{'), int('}'), int(':'), int(')'), ELSE, DO:
+		l.labelBegins = tok == ID
+	default:
+		l.labelBegins = false
+	}
+	switch tok {
 	case STRUCT, UNION, ENUM:
 		l.tagKeyword = tok
+		f.enumFirst = 0
 	case int('{'):
 		l.frames = append(l.frames, l.frame)
 		// An attribute between the keyword and the tag or the brace stands
@@ -367,10 +392,11 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 		if (structBody || prev == ATTR_MODE || prev == ID && prev2 == ATTR_MODE) && l.tagKeyword == ENUM {
 			structBody, enumBody = false, true
 		}
-		l.frame = declFrame{structBody: structBody, enumBody: enumBody}
+		tagged := prev == ID || isAttrToken(prev) && prev2 == ID
+		l.frame = declFrame{structBody: structBody, enumBody: enumBody, tagged: tagged, init: prev == int('=')}
 	case int('}'):
 		l.endDecl()
-		l.closedStruct, l.closedEnum = f.structBody, f.enumBody
+		l.closedStruct, l.closedEnum, l.closedTagged, l.closedInit = f.structBody, f.enumBody, f.tagged, f.init
 		if n := len(l.frames); n > 0 {
 			l.frame, l.frames = l.frames[n-1], l.frames[:n-1]
 		}
@@ -383,12 +409,16 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 			break
 		}
 		f.parens++
+		f.open = append(f.open, l.marks)
 	case int(')'):
 		if f.parens == 0 && f.forHeader {
 			f.forHeader, f.commas = false, 0 // the commas of its expressions
 			break
 		}
 		f.parens--
+		if n := len(f.open); n > 0 {
+			f.open, f.closed = f.open[:n-1], f.open[n-1]
+		}
 		if n := len(f.typeof); n > 0 && f.typeof[n-1] == f.parens {
 			f.typeof = f.typeof[:n-1]
 			f.typeofEnd = true
@@ -416,7 +446,9 @@ func isStructHead(tok int) bool {
 	return false
 }
 
-func isAttrToken(tok int) bool { return tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_MODE }
+func isAttrToken(tok int) bool {
+	return tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_MODE || tok == ATTR_OTHER
+}
 
 // endDecl forgets the current declaration. An attribute that is still pending
 // was not applied to anything.
@@ -466,8 +498,18 @@ func (l *lexer) inapplicable(n *Node, a declAttr) string {
 			return ignored
 		}
 	case attrNoReturn:
-		if !isFunc && n.TypeofExpr == nil {
-			return l.returnsWarning(typeOf(n), a)
+		ct := typeOf(n)
+		if n.TypeofExpr != nil && (ct.Kind == TypeTypeof || ct.Kind == TypePtr) {
+			of := l.typeofNow(&CType{Kind: TypeTypeof, TypeofExpr: n.TypeofExpr}, "'"+n.Name+"'")
+			if of.IsFuncType {
+				return "" // on the function or on the pointer to it
+			}
+			if ct.Kind == TypeTypeof {
+				ct = of
+			}
+		}
+		if !isFunc {
+			return l.returnsWarning(ct, a)
 		}
 	case attrStandard:
 		return standardWarning(a, isFunc, isFunc && n.Type == TypeVoid, n.Name)
@@ -543,14 +585,17 @@ func (l *lexer) nothingDeclared() {
 // In brackets it is "[[a]] struct s { ... };", of which gcc says that it is an
 // empty declaration.
 func (l *lexer) unplaced(a declAttr, empty bool) {
-	if !a.std { // else the declaration is empty, which is all that gcc says: emptyDecl
-		l.misplaced(a, empty)
+	switch {
+	case a.std: // the declaration is empty, which is all that gcc says: emptyDecl
+	case a.mark > 0:
+		l.Error("syntax error: attribute '" + a.name + "' in an expression")
+	case !empty && a.kind != 0:
+		l.misplaced(a)
 	}
 }
 
-// misplaced reports an attribute that applies to nothing. empty says that it
-// is among the specifiers of a declaration without a declarator.
-func (l *lexer) misplaced(a declAttr, empty bool) {
+// misplaced reports an attribute that applies to nothing.
+func (l *lexer) misplaced(a declAttr) {
 	if functionOnly(a.kind) { // the declaration has a type and no declarator
 		l.notOnType(a)
 		return
@@ -564,12 +609,7 @@ func (l *lexer) misplaced(a declAttr, empty bool) {
 	case attrThread:
 		l.Error("'" + a.name + "' on something other than a variable")
 	default:
-		// Among the specifiers of a declaration that declares nothing it
-		// says nothing, to gcc either, which has only its warning for such
-		// a declaration.
-		if !empty {
-			l.Error("attribute '" + a.name + "' is not supported here")
-		}
+		l.Error("attribute '" + a.name + "' is not supported here")
 	}
 }
 
@@ -656,8 +696,10 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 type attrPlace struct {
 	onType, onEnum bool // next to the body of a struct or union, of an enum
 	forType        bool // and nowhere else: onType is also set behind "packed" in a declarator
-	param          bool // in a parameter list
-	pointer        bool // behind the "*" of a declarator: it is the pointer type's
+	tagged         bool // that struct, union or enum has a tag
+	inner          bool // inside parentheses, and not next to such a body
+	behind         bool // right behind the "*" or the "(" of a declarator, as far as the lexer can tell
+	pointer        bool // that is a "*": it is the pointer type's
 	all            bool // before the first declarator: it is for all of them
 }
 
@@ -666,44 +708,36 @@ type attrPlace struct {
 // place returns; the others wait for the declaration they are part of.
 func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 	switch {
+	case forNullStatement(a) && a.kind == 0:
+		l.ignored(a)
 	case a.kind == attrCopy && (at.forType || at.pointer):
 		// The attributes of a function or a variable say nothing about a type.
-	case a.kind == attrCopy && at.param:
-		for _, b := range l.withCopies([]declAttr{a}) {
-			l.place(b, at) // none is a token
-		}
+	case a.kind == attrVisibility && at.pointer:
+		l.warn(visibilityOfType)
+	case at.pointer, at.inner && (at.behind || a.kind != attrMode && a.kind != attrPacked):
+		a.mark, a.behind = l.marks, at.behind
+		l.frame.attrs = append(l.frame.attrs, a)
 	case a.kind == attrMode && at.onEnum:
 		return ATTR_MODE, a.num | enumMode
 	case a.kind == attrMode:
 		return ATTR_MODE, a.num
-	case a.kind == attrPacked:
-		if at.onEnum {
+	case (a.kind == attrPacked || a.kind == attrAligned) && at.onEnum:
+		// gcc does nothing with an alignment here, and takes only the first of the two.
+		if !l.enumConflict(a.kind, &l.frame.enumFirst) && a.kind == attrPacked {
 			return ATTR_PACKED, 1 // the enumerated type's: see declAttrs.ofEnum
 		}
+	case a.kind == attrPacked:
 		return ATTR_PACKED, 0
 	case a.kind == attrAligned && at.onType:
 		return ATTR_ALIGNED, a.num
-	case a.kind == attrVisibility && at.pointer:
-		l.warn(visibilityOfType)
-	case at.param && a.kind == attrCleanup:
-		l.warn(cleanupIgnored) // a parameter
-	case (functionOnly(a.kind) || a.kind == attrNoInstrument) && (at.onType || at.onEnum):
-		l.notOnType(a)
-	case (symbolOnly(a.kind) || a.kind == attrAlwaysInline || a.kind == attrUsed || a.kind == attrNoReturn) && at.forType:
-		l.notOnType(a)
 	case a.kind == attrVisibility && at.forType:
-		// The visibility of a type, which says nothing in C.
-	case at.param:
-		switch {
-		case functionOnly(a.kind):
-			l.ignored(a)
-		case a.name == "warn_unused_result":
-			l.unusedParams = append(l.unusedParams, len(l.scope.protos))
-		case a.kind == attrNoReturn || a.kind == attrReturns: // noreturn.go
-		case a.kind != attrVisibility && a.kind != attrUsed && a.kind != attrAlwaysInline:
-			l.Error("attribute '" + a.name + "' is not supported here")
+		if at.tagged { // C has it for no type, and gcc says so of one with a name
+			l.warn(visibilityOfTag)
 		}
-	default:
+	case at.forType && a.kind != 0 && a.kind != attrReturns && a.kind != attrThread && a.kind != attrStandard,
+		at.onType && functionOnly(a.kind), at.onType && a.kind == attrNoInstrument:
+		l.notOnType(a)
+	case a.kind != 0:
 		if at.all {
 			a.decl = allDeclarators
 		}
@@ -712,8 +746,25 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 	return 0, 0
 }
 
+// enumConflict reports whether an enum specifier has had the other of packed
+// and aligned before the one of kind k, which gcc then ignores. first is the
+// first of them.
+func (l *lexer) enumConflict(k attrKind, first *attrKind) bool {
+	if *first == 0 {
+		*first = k
+	}
+	if *first == k {
+		return false
+	}
+	names := map[attrKind]string{attrPacked: "packed", attrAligned: "aligned"}
+	l.warn("ignoring attribute '" + names[k] + "' because it conflicts with attribute '" + names[*first] + "'")
+	return true
+}
+
 // scanAttribute consumes the ((...)) after __attribute__ and records its
-// attributes. Those of a struct or union type are returned as tokens.
+// attributes. Those of a struct or union type are returned as tokens, and for
+// others, unless they stand next to its body or right behind a "*" or a "(",
+// ATTR_OTHER: the grammar decides whether attributes can stand there.
 func (l *lexer) scanAttribute() (toks, vals []int) {
 	l.skipSpace()
 	start := l.here()
@@ -723,44 +774,50 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		return nil, nil
 	}
 	l.attrEnd = l.pos
-	onType := isStructHead(l.prevTok) || l.prevTok == int('}') && l.closedStruct ||
-		l.prevTok == ID && isStructHead(l.prevTok2) && l.structBodyFollows()
+	end := l.here()
+	defer func() { l.goTo(end) }()
+	l.goTo(start)
+	if l.scope.substatement {
+		tok := l.substatementAttrs()
+		if end = l.here(); tok != 0 {
+			return []int{tok}, []int{0}
+		}
+		return nil, nil
+	}
+	if l.attrsElsewhere() {
+		return nil, nil
+	}
+	l.fallthroughAhead()
+	if l.old.cur != nil && l.prevTok == int(';') && l.frame.parens == 0 && !l.top().aggregate {
+		l.Error("syntax error before '__attribute__': no attribute begins the declaration of a parameter")
+	}
+	onType := isStructHead(l.prevTok) || l.prevTok == int('}') && l.closedStruct
 	// gcc gives the mode of an enum definition to the enumerated type itself.
-	onEnum := l.prevTok == ENUM || l.prevTok == int('}') && l.closedEnum ||
-		l.prevTok == ID && l.prevTok2 == ENUM && l.structBodyFollows()
+	onEnum := l.prevTok == ENUM || l.prevTok == int('}') && l.closedEnum
 	if isAttrToken(l.prevTok) {
 		onEnum = l.attrOnEnum // one more attribute in the same place
 	} else {
 		l.attrInDeclarator = l.inDeclarator()
 		l.attrForType = onType || onEnum
+		l.attrTagged = l.prevTok == ID || l.prevTok == int('}') && l.closedTagged
 	}
 	l.attrOnEnum = onEnum
-	defer l.goTo(l.here())
-	l.goTo(start)
-	for range 2 {
-		l.pos++ // the parentheses, which match
-		l.skipSpace()
+	tagged := l.attrTagged
+	if !tagged && l.scope.tagKeyword != 0 {
+		tagged, _ = l.tagAhead()
 	}
-	for ; l.src[l.pos] != ')'; l.skipSpace() {
-		if l.src[l.pos] == ',' {
-			l.pos++
-			continue
-		}
-		name, argPos, arg, hasArg := l.attrWords()
-		if l.skipSpace(); name == "" || l.src[l.pos] != ',' && l.src[l.pos] != ')' {
-			l.Error("malformed __attribute__")
-			return toks, vals
-		}
-		a, ok := l.attribute(name, argPos, arg, hasArg)
-		if !ok {
-			continue
-		}
+	inner := l.frame.parens > 0 && !l.attrForType
+	at := attrPlace{onType: onType, onEnum: onEnum, forType: l.attrForType, tagged: tagged, inner: inner,
+		behind: l.afterStar || l.prevTok == int('('), pointer: l.afterStar,
+		all: l.frame.parens == 0 && l.frame.commas == 0 && !l.inDeclarator() && !l.frame.width}
+	for _, a := range l.attrList() {
 		a.decl, a.spec = l.frame.commas, onType || onEnum
-		at := attrPlace{onType: onType, onEnum: onEnum, forType: l.attrForType, param: l.frame.parens > 0, pointer: l.afterStar,
-			all: l.frame.commas == 0 && !l.inDeclarator() && !l.frame.width}
 		if tok, val := l.place(a, at); tok != 0 {
 			toks, vals = append(toks, tok), append(vals, val)
 		}
+	}
+	if len(toks) == 0 && !l.attrForType && !at.behind {
+		return []int{ATTR_OTHER}, []int{0}
 	}
 	return toks, vals
 }
@@ -772,6 +829,9 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 // "return", nor, in a statement that is no declaration, a name that is no tag.
 func (l *lexer) misplacedAttribute() bool {
 	top := l.top()
+	if top.enum && top.parens == 0 { // right behind the name of an enumerator, and nowhere else
+		return l.prevTok != ID || l.prevTok2 != int('{') && l.prevTok2 != int(',')
+	}
 	switch l.prevTok {
 	case NUM, FNUM, IMAGNUM, CHAR_LIT:
 		return !top.aggregate // there, the width of a bit-field
@@ -806,7 +866,7 @@ func (l *lexer) attrWords() (name string, argPos lexPos, arg string, hasArg bool
 // the specifiers before the first one.
 func (l *lexer) inDeclarator() bool {
 	switch l.prevTok {
-	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE:
+	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE, ATTR_OTHER:
 		return l.attrInDeclarator // what the attribute follows
 	case ID:
 		return l.prevTok2 != ENUM && !isStructHead(l.prevTok2)
@@ -982,6 +1042,9 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		}
 	}
 	for _, a := range returningLast(attrs) {
+		if a.kind == 0 {
+			continue
+		}
 		targets := decls
 		if a.decl != allDeclarators && a.decl < len(decls) {
 			targets = decls[a.decl : a.decl+1]
@@ -1013,10 +1076,10 @@ func (l *lexer) checkAlwaysInline(nodes []*Node) {
 // alignTypedefs applies the attributes of a typedef declaration that defines
 // names. Only "aligned" says something about a type.
 func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
-	aligns := make([]int, len(names))
+	// The last alignment counts, and those of all names come after the others.
+	aligns, all := make([]int, len(names)), 0
 	for _, a := range l.withCopies(attrs) {
-		if functionOnly(a.kind) || a.kind == attrAlwaysInline || a.kind == attrVisibility {
-			l.ignored(a)
+		if a.kind == attrUsed || a.kind == attrReturns && a.name != "warn_unused_result" {
 			continue
 		}
 		if a.kind == attrNoReturn || a.kind == attrStandard {
@@ -1043,16 +1106,19 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 			continue
 		}
 		if a.kind != attrAligned {
-			l.misplaced(a, false)
+			l.unlinkedAttr(a, "'"+strings.Join(names, "', '")+"'")
 			continue
 		}
-		for i := range aligns {
-			if a.decl == allDeclarators || a.decl == i {
-				aligns[i] = max(aligns[i], a.num)
-			}
+		if a.decl == allDeclarators {
+			all = a.num
+		} else if a.decl < len(aligns) {
+			aligns[a.decl] = a.num
 		}
 	}
 	for i, name := range names {
+		if all != 0 {
+			aligns[i] = all
+		}
 		if aligns[i] == 0 {
 			continue
 		}
@@ -1121,7 +1187,19 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		l.warn(fmt.Sprintf("inline function '%s' declared weak", n.Name))
 		return
 	}
-	if a.kind == attrWeak && !l.frame.structBody && l.notPublic(n) {
+	if l.frame.structBody && (a.kind == attrWeak || a.kind == attrAlias || a.kind == attrSection) {
+		l.unlinkedAttr(a, "'"+n.Name+"'")
+		return
+	}
+	if a.kind == attrAlias && len(l.frames) > 0 && !n.IsExtern {
+		if len(n.Children) > 0 {
+			l.Error(fmt.Sprintf("'%s' defined both normally and as 'alias' attribute", n.Name))
+		} else {
+			l.ignored(a)
+		}
+		return
+	}
+	if a.kind == attrWeak && l.notPublic(n) {
 		return
 	}
 	// The rest describe a symbol, which a member or an automatic variable

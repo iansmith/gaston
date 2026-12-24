@@ -42,7 +42,7 @@ package main
 %token BOOL NULLPTR ENUM_COLON
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE OFFSETOF
-%token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE
+%token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_OTHER
 %token <ival> STD_ATTR
 %token ALIGNAS
 %token CONST_ARG
@@ -102,7 +102,7 @@ package main
 
 // An attribute after a struct specifier belongs to that, not to the declaration.
 %nonassoc BELOW_ATTR
-%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE
+%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_OTHER
 
 %%
 
@@ -148,8 +148,8 @@ function_head
 untyped_declarator_list
 	: init_declarator
 		{ $$ = yylex.(*lexer).declare(&declGroup{spec: yylex.(*lexer).noSpecifiers($1, false)}, $1) }
-	| untyped_declarator_list ',' init_declarator
-		{ $$ = yylex.(*lexer).declare($1, $3) }
+	| untyped_declarator_list ',' type_attributes init_declarator
+		{ $4.attrs.add($3); $$ = yylex.(*lexer).declare($1, $4) }
 	;
 
 /* ── Old-style definitions (C11 6.9.1p6): see oldc.go ── */
@@ -177,8 +177,8 @@ old_end
 old_declarator_list
 	: type_specifiers declarator type_attributes
 		{ $2.attrs.add($3); $$ = $1; yylex.(*lexer).oldParam($1, $2) }
-	| old_declarator_list ',' declarator type_attributes
-		{ $3.attrs.add($4); $$ = $1; yylex.(*lexer).oldParam($1, $3) }
+	| old_declarator_list ',' type_attributes declarator type_attributes
+		{ $4.attrs.add($3); $4.attrs.add($5); $$ = $1; yylex.(*lexer).oldParam($1, $4) }
 	;
 
 /* ── Declarations (C11 6.7) ─────────────────────────────────────────────────
@@ -210,8 +210,8 @@ static_assert
 init_declarator_list
 	: declaration_specifiers init_declarator
 		{ $$ = yylex.(*lexer).declare(&declGroup{spec: $1}, $2) }
-	| init_declarator_list ',' init_declarator
-		{ $$ = yylex.(*lexer).declare($1, $3) }
+	| init_declarator_list ',' type_attributes init_declarator
+		{ $4.attrs.add($3); $$ = yylex.(*lexer).declare($1, $4) }
 	;
 
 init_declarator
@@ -300,15 +300,16 @@ type_keyword
 	;
 
 /* The lexer collects all other attributes, and "aligned" away from a struct or
-   union body: see attrs.go. */
+   union body: see attrs.go. ATTR_OTHER only says that some stand there. */
 type_attribute
 	: ATTR_PACKED         { $$ = declAttrs{packed: true, ofEnum: $1 != 0} }
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
 	| ATTR_MODE           { $$ = modeAttr($1) }
+	| ATTR_OTHER          { $$ = declAttrs{} }
 	;
 
 type_attributes
-	: type_attributes type_attribute  { $$ = $1; $$.add($2) }
+	: type_attributes type_attribute  { $$ = $1; $$.addType($2) }
 	| /* empty */                     { $$ = declAttrs{} }
 	;
 
@@ -321,16 +322,16 @@ struct_or_union
 struct_specifier
 	: struct_or_union tag_attributes ID type_attributes %prec BELOW_ATTR
 		{ $$ = yylex.(*lexer).stdTagOnly(yylex.(*lexer).declaredTag(&structSpec{typ: structCType($3), attrs: $4}), $2) }
-	| struct_or_union tag_attributes ID type_attributes '{' member_list '}' type_attributes %prec BELOW_ATTR
-		{ $2.add($4); $2.add($8); $$ = yylex.(*lexer).defineStruct($1 == 1, $3, yylex.(*lexer).stdTagDefined($3, $2), $6) }
+	| struct_or_union tag_attributes ID '{' member_list '}' type_attributes %prec BELOW_ATTR
+		{ $2.addType($7); $$ = yylex.(*lexer).defineStruct($1 == 1, $3, yylex.(*lexer).stdTagDefined($3, $2), $5) }
 	| struct_or_union tag_attributes '{' member_list '}' type_attributes %prec BELOW_ATTR
-		{ $2.add($6); $$ = yylex.(*lexer).defineStruct($1 == 1, "", $2, $4) }
+		{ $2.addType($6); $$ = yylex.(*lexer).defineStruct($1 == 1, "", $2, $4) }
 	;
 
 /* "struct [[a]] s": the type's, like the attributes that follow. */
 tag_attributes
 	: type_attributes           { $$ = $1 }
-	| STD_ATTR type_attributes  { $$ = yylex.(*lexer).stdTag($1); $$.add($2) }
+	| STD_ATTR type_attributes  { $$ = yylex.(*lexer).stdTag($1); $$.addType($2) }
 	;
 
 member_list
@@ -414,7 +415,7 @@ declarator
 
 direct_declarator
 	: ID                                     { $$ = yylex.(*lexer).declarator($<pos>1, $1) }
-	| '(' declarator ')'                     { $$ = $2; $$.grouped = true }
+	| '(' declarator ')'                     { $$ = yylex.(*lexer).inParens($2, $<ival>1) }
 	| direct_declarator array_suffix         { $$ = $1.derive($2) }
 	| direct_declarator '(' prototype parameters ')'
 		{ $$ = $1.derive(yylex.(*lexer).funcDeriv($4)); yylex.(*lexer).endProto(true) }
@@ -433,13 +434,13 @@ identifier_list
 
 /* From the declared name outwards: the last star comes first. */
 pointer
-	: '*' qualifiers_opt                { $$ = []derivation{{kind: TypePtr, quals: qualifiers($2)}} }
-	| '*' qualifiers_opt pointer        { $$ = append($3, derivation{kind: TypePtr, quals: qualifiers($2)}) }
+	: '*' qualifiers_opt                { $$ = []derivation{yylex.(*lexer).pointer($<ival>1, $2, true)} }
+	| '*' qualifiers_opt pointer        { $$ = append($3, yylex.(*lexer).pointer($<ival>1, $2, false)) }
 	/* "* [[a]]": the pointer type's */
 	| '*' STD_ATTR qualifiers_opt
-		{ $$ = []derivation{yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers($3)}, $2)} }
+		{ $$ = []derivation{yylex.(*lexer).stdPointer(yylex.(*lexer).pointer($<ival>1, $3, true), $2)} }
 	| '*' STD_ATTR qualifiers_opt pointer
-		{ $$ = append($4, yylex.(*lexer).stdPointer(derivation{kind: TypePtr, quals: qualifiers($3)}, $2)) }
+		{ $$ = append($4, yylex.(*lexer).stdPointer(yylex.(*lexer).pointer($<ival>1, $3, false), $2)) }
 	;
 
 qualifiers_opt
@@ -485,8 +486,8 @@ parameter_list
 parameter
 	: declaration_specifiers declarator type_attributes
 		{ $2.attrs.add($3); $$ = yylex.(*lexer).param($1, $2) }
-	| declaration_specifiers abstract_declarator
-		{ $$ = yylex.(*lexer).param($1, $2) }
+	| declaration_specifiers abstract_declarator type_attributes
+		{ $2.attrs.add($3); $$ = yylex.(*lexer).param($1, $2) }
 	| declaration_specifiers
 		{ $$ = yylex.(*lexer).param($1, &Declarator{}) }
 	;
@@ -509,7 +510,7 @@ abstract_declarator
 	;
 
 direct_abstract_declarator
-	: '(' abstract_declarator ')'                    { $$ = $2; $$.grouped = true }
+	: '(' abstract_declarator ')'                    { $$ = yylex.(*lexer).inParens($2, $<ival>1) }
 	| array_suffix                                   { $$ = (&Declarator{}).derive($1) }
 	| '(' prototype parameters ')'
 		{ $$ = (&Declarator{}).derive(yylex.(*lexer).funcDeriv($3)); yylex.(*lexer).endProto(false) }

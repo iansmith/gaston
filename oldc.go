@@ -51,11 +51,30 @@ func (l *lexer) implicitInt() {
 		}
 		if l.prevTok == ID {
 			what += fmt.Sprintf(" of '%s'", l.lastWord())
+		} else if name := l.declaratorName(); name != "" {
+			what += fmt.Sprintf(" of '%s'", name)
 		}
 	case ')', ',':
 		what = " in type name"
 	}
 	l.removedInC99("type defaults to 'int'" + what)
+}
+
+// declaratorName returns the name that the rest of a declarator, behind a "*"
+// or a "(", declares, "" if it begins with none.
+func (l *lexer) declaratorName() string {
+	defer l.goTo(l.here())
+	for {
+		switch l.skipAttributes(); {
+		case l.pos < len(l.src) && (l.src[l.pos] == '*' || l.src[l.pos] == '('):
+			l.pos++
+		default:
+			word := l.word()
+			if _, ok := qualifierWords[word]; !ok {
+				return word
+			}
+		}
+	}
 }
 
 // lastWord returns the identifier that the lexer read last.
@@ -79,6 +98,7 @@ func (l *lexer) definitionFollows() bool {
 	}
 	// complete: the declarator ended with a parameter list or an array size.
 	complete := false
+	attribute := false // the parentheses that come are those of one
 	for i := l.pos; i < len(l.src); {
 		switch c := l.src[i]; {
 		case c == '#' && l.src[i-1] == '\n': // a line marker of the preprocessor
@@ -92,7 +112,9 @@ func (l *lexer) definitionFollows() bool {
 			if depth--; depth < 0 {
 				return false
 			}
-			complete = depth == 0
+			if complete = depth == 0 && !attribute; depth == 0 {
+				attribute = false
+			}
 			i++
 		case depth > 0:
 			i++
@@ -104,7 +126,9 @@ func (l *lexer) definitionFollows() bool {
 			for end < len(l.src) && (isLetter(l.src[end]) || isDigit(l.src[end])) {
 				end++
 			}
-			if word := l.src[i:end]; complete {
+			if word := l.src[i:end]; !complete && strings.HasPrefix(word, "__attribute") {
+				attribute = true
+			} else if complete {
 				// A declaration can go on with an attribute or an assembler name.
 				return !strings.HasPrefix(word, "__attribute") && !strings.HasPrefix(word, "__asm") && word != "asm"
 			}
@@ -159,6 +183,9 @@ type oldFunction struct {
 	declared map[string]bool // parameters that have a declaration
 	scope    *lexScope       // what the declarations of the parameters declare, see prototype.go
 	proto    *FuncType       // the prototype in scope, nil if there is none
+
+	functionAttrs int // the number of attributes in lexer.frame.attrs that are the function's: see oldParamAttrs
+	declarators   int // how many the current declaration of parameters has had
 }
 
 // oldName is one name of an identifier list: an int until it is declared.
@@ -230,6 +257,7 @@ func (l *lexer) oldParam(ds *DeclSpec, d *Declarator) {
 			p = name
 		}
 	}
+	l.oldParamAttrs(d)
 	decl := l.param(ds, d)
 	switch {
 	case p == nil:
@@ -260,9 +288,14 @@ func (l *lexer) at(pos srcPos, report func()) {
 // over like that of a parameter list.
 func (l *lexer) beginOldDecl() {
 	o, t := l.old.cur, &l.scope
+	l.frame.commas, o.declarators = 0, 0
 	l.top().inDecl = true // if the function has no specifiers, the lexer has seen no declaration yet
 	if o.scope == nil {
 		l.beginProto()
+		o.functionAttrs = len(l.frame.attrs)
+		if isAttrToken(l.prevTok2) { // the last one is what the declaration begins with
+			l.Error("attributes should be specified before the declarator in a function definition")
+		}
 		o.scope = t.protos[len(t.protos)-1]
 		return
 	}
@@ -275,6 +308,7 @@ func (l *lexer) beginOldDecl() {
 func (l *lexer) endOldDecl() {
 	l.endProto(false)
 	l.scope.fnProto = l.old.cur.scope
+	l.frame.attrs = l.frame.attrs[:l.old.cur.functionAttrs]
 }
 
 // oldEmptyDecl is a declaration without declarators among those of the
@@ -697,9 +731,12 @@ func init() {
 // a statement, fallthrough and assume, are no declaration.
 func (l *lexer) attributeOnly(text string) {
 	switch {
-	case !strings.Contains(text, "__attribute"), strings.Contains(text, "fallthrough"), strings.Contains(text, "assume"):
+	case !strings.Contains(text, "__attribute"), nullStatementAttr(text) != "":
 		return
-	case l.prevTok != 0 && l.prevTok != int(';') && l.prevTok != int('{'):
+	case l.scope.substatement || l.prevTok == int('}') && (l.closedStruct || l.closedEnum || l.closedInit),
+		l.labelColon || l.prevTok == int(':') && l.top().aggregate:
+		return // of a statement, a label or what stands before them: attrsElsewhere
+	case l.prevTok != 0 && !strings.ContainsRune(";{}:", rune(l.prevTok)):
 		return // the attributes of what stands before them
 	}
 	l.old.noDecl, l.old.noDeclAt = 2, l.tokPos // until the parser has reduced the ";", one token later at most

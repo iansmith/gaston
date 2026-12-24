@@ -43,6 +43,8 @@ type scopeTracker struct {
 	protos     []*lexScope // open parameter lists, which are not in scopes
 	fnProto    *lexScope   // the parameter list of the function being declared, once read
 	attrAfter  bool        // an attribute follows a closing parenthesis: see beginBody
+	substatement bool      // a substatement begins with the next token
+	caseColons   int       // the ":" to come until that of the "case" or "default" which a substatement began with
 	extension  int         // __extension__ read whose operand or declaration is not complete
 	used       map[string]*CType
 	alignas    []openAlignas
@@ -156,6 +158,7 @@ func (l *lexer) beginElse() {
 
 func (l *lexer) beginSubstatement() {
 	l.scope.scopes = append(l.scope.scopes, &lexScope{stmt: DO, tags: make(map[string]string)})
+	l.scope.substatement = true
 }
 
 // endStmt is called by the parser at the end of a selection or iteration
@@ -187,7 +190,21 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		prev == '(' && top.header && top.stmt == FOR && top.parens == 0
 	afterType, tagKeyword, membersMay := t.afterType, t.tagKeyword, t.membersMay
 	attrAfter := t.attrAfter
-	t.attrAfter = attrAfter && (tok == ATTR_PACKED || tok == ATTR_ALIGNED)
+	switch {
+	case tok == CASE || tok == DEFAULT:
+		t.caseColons = 0
+		if t.substatement {
+			t.caseColons = 1
+		}
+	case tok == QUESTION && t.caseColons > 0:
+		t.caseColons++
+	}
+	t.substatement = false
+	if tok == ':' && t.caseColons > 0 {
+		t.caseColons--
+		t.substatement = t.caseColons == 0 // it goes on behind the label
+	}
+	t.attrAfter = attrAfter && isAttrToken(tok)
 	declarator := t.declarator
 	t.afterType, t.tagKeyword, t.membersMay, t.declarator = false, 0, false, false
 
@@ -199,7 +216,8 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		top.inDecl = top.inDecl || atStart
 		t.alignas = append(t.alignas, openAlignas{top, top.parens, afterType})
 		return tok
-	case ATTR_PACKED, ATTR_ALIGNED:
+	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE, ATTR_OTHER:
+		top.inDecl = top.inDecl || atStart
 		t.afterType, t.tagKeyword, t.membersMay = afterType, tagKeyword, membersMay
 		return tok
 	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128, COMPLEX, BOOL, AUTO_TYPE:

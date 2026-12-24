@@ -99,7 +99,7 @@ var noReturnRows = []noReturnRow{
 	{decl: "", fn: "void t@(void (*d@)(int) __attribute__((noreturn))) { d@(0); a@(); }", differs: true},
 	{decl: "_Noreturn void d@(int);", call: "(*d@)(0)", differs: true},
 	{decl: "_Noreturn void d@(int);", call: "(&d@)(0)", differs: true},
-	{decl: "int (__attribute__((noreturn)) d@)(int);", differs: true},
+	{decl: "int (__attribute__((noreturn)) d@)(int);", dropped: true},
 	{decl: "_Noreturn int d@(int);", fn: "int t@(void) { return d@(1) + a@(); }", differs: true},
 	{decl: "_Noreturn int d@(int);", fn: "int t@(void) { return (d@(1), a@()); }", differs: true},
 }

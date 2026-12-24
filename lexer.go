@@ -43,7 +43,6 @@ type lexer struct {
 	std               []*stdSpec        // the values of the STD_ATTR tokens: stdattr.go
 	tagAligns         map[string]int    // see stdTagOnly
 	nodiscard         map[string]*nodiscardType // see unusedresult.go
-	unusedParams      []int             // the attributes of parameters that are not built: see unusedParam
 	attrEnd           int               // where the last __attribute__((...)) ends in src
 	closedStruct      bool              // the last '}' closed a struct or union body
 	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
@@ -55,6 +54,15 @@ type lexer struct {
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	attrForType       bool              // and whether those attributes are next to the body of a struct, union or enum
 	afterStar         bool              // the last token was the "*" of a declarator, or a qualifier behind it
+	marks             int               // the "*" and "(" read so far, which attributes behind them count by (attrplace.go)
+	inBrackets        bool              // the last token was a "[", or a qualifier or "static" behind it
+	bracketsSaid      bool              // an attribute there has been reported
+	labelBegins       bool              // the last token was a name that can be a label
+	labelColon        bool              // the last token was the ":" behind a label
+	lastName          string            // the last ID
+	closedTagged      bool              // the struct, union or enum that the last '}' closed has a tag
+	closedInit        bool              // or it closed a list of initializers
+	attrTagged        bool              // and the one that the last attributes are next to, see attrForType
 	symAttrs          map[string]*SymbolAttrs
 	copied            map[string][]declAttr // the attributes that a copy attribute takes, by name: copyattr.go
 	sectionIn         map[*Node]string      // the section that a declaration names, see applyAttr
@@ -345,6 +353,12 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		return tok
 	}
 	l.trackDecl(l.prevTok2, l.prevTok, tok)
+	switch tok {
+	case int('*'), int('('):
+		lval.ival = l.marks // which one it is, for the attributes behind it: attrplace.go
+	case ID:
+		l.lastName = lval.sval
+	}
 	l.prevTok2, l.prevTok = l.prevTok, tok
 	if tok == ASM_KW {
 		l.asmPos = l.tokPos
@@ -595,13 +609,16 @@ scan:
 		// GCC __attribute__((...)) — scan and consume the ((...)) block.
 		// Only the attributes of a struct type become tokens (see attrs.go).
 		if word == "__attribute__" || word == "__attribute" {
-			misplaced, reported := l.misplacedAttribute(), l.errors
+			misplaced, reported, waiting := l.misplacedAttribute(), l.errors, len(l.frame.attrs)
 			l.scope.attrAfter = l.scope.attrAfter || l.prevTok == ')'
 			toks, vals := l.scanAttribute()
 			if misplaced && l.errors == reported {
 				l.Error("syntax error before '" + word + "': no attribute follows an expression")
 			}
-			if len(toks) == 0 {
+			if misplaced { // reported, once
+				l.frame.attrs = l.frame.attrs[:min(waiting, len(l.frame.attrs))]
+			}
+			if len(toks) == 0 || misplaced && toks[0] == ATTR_OTHER {
 				return l.lex(lval)
 			}
 			l.pendingToks = append(l.pendingToks, toks[1:]...)
