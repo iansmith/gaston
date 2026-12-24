@@ -802,3 +802,49 @@ func TestAttributeDeclaresNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestWeakMustBePublic: "weak" on a name that other files cannot see is
+// gcc's error: on a static variable or function, on a variable of a function
+// that is not extern, and on a redeclaration of what was static.
+// GASTON_CHECK_GCC asks gcc.
+func TestWeakMustBePublic(t *testing.T) {
+	public := func(name string) string { return "weak declaration of '" + name + "' must be public" }
+	static := func(name string) string {
+		return "weak declaration of '" + name + "' being applied to a already existing, static definition"
+	}
+	tests := []struct{ src, want string }{
+		{"static int s __attribute__((weak));", public("s")},
+		{"static int s __attribute__((weak)) = 1;", public("s")},
+		{"static void f(void) __attribute__((weak));", public("f")},
+		{"__attribute__((weak)) static void f(void) { }", public("f")},
+		{"static int __attribute__((weak)) s, t;", public("s")},
+		{"static int s, t __attribute__((weak));", public("t")},
+		{"void g(void) { static int s __attribute__((weak)); }", public("s")},
+		{"void g(void) { int a __attribute__((weak)); }", public("a")},
+		{"void g(void) { for (int a __attribute__((weak)) = 0; a; ) ; }", public("a")},
+		{"static int s; extern int s __attribute__((weak));", static("s")},
+		{"static void f(void); void f(void) __attribute__((weak));", static("f")},
+		{"int s __attribute__((weak));", ""},
+		{"extern int s __attribute__((weak)); int s = 1;", ""},
+		{"void f(void) __attribute__((weak)); void f(void) { }", ""},
+		{"void g(void) { extern int e __attribute__((weak)); extern void f(void) __attribute__((weak)); }", ""},
+		{"static int s; int t __attribute__((weak));", ""},
+	}
+	files := make(map[string]string)
+	for i, tt := range tests {
+		files[fmt.Sprintf("r%d.c", i)] = tt.src + "\n"
+		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	dir := tree(t, files)
+	for i, tt := range tests {
+		r := runIn(t, dir, "gcc", "-fsyntax-only", "-Wno-unused", fmt.Sprintf("r%d.c", i))
+		if (r.status == 0) != (tt.want == "") || !strings.Contains(r.stderr, tt.want) {
+			t.Errorf("gcc: %s\n\texit %d, want %q\n%s", tt.src, r.status, tt.want, r.stderr)
+		}
+	}
+}
