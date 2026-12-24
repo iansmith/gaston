@@ -1966,7 +1966,7 @@ tinycc/136_atomic_gcc_style COMPILE-FAIL
 tinycc/137_funcall_struct_args WRONG-EXIT
 tinycc/138_arm64_encoding COMPILE-FAIL
 tinycc/139_arm64_errors SKIP-REF
-tinycc/13_integer_literals COMPILE-FAIL
+tinycc/13_integer_literals PASS
 tinycc/140_arm64_extasm SKIP-REF
 tinycc/141_riscv_asm PASS
 tinycc/142_int_conversion PASS

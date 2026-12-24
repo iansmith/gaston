@@ -9,10 +9,10 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 218 | 1606 | 112 | 1936 | 779 |
+| PASS | 218 | 1606 | 113 | 1937 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 69 | 0 | 69 | 91 |
-| COMPILE-FAIL | 2 | 11 | 14 | 27 | 444 |
+| COMPILE-FAIL | 2 | 11 | 13 | 26 | 444 |
 | LINK-FAIL | 0 | 0 | 0 | 0 | 381 |
 | CRASH | 0 | 2 | 0 | 2 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
@@ -79,6 +79,8 @@ PR #114: `pr86714` passes (a string literal too long for its array is cut
 with gcc's warning, where it was an error).
 
 PR #115: no change in either mode.
+
+PR #116: `tinycc/13_integer_literals` passes in both modes (binary constants).
 
 Three run-time results are explained and are not defects of the compiler:
 
@@ -265,34 +267,30 @@ open.
 
 ## The compile-only suite (`results-compile.txt`)
 
-1,927 files of `gcc.c-torture/compile`, measured on master after PR #113 plus the
-batch 39 branch, reference gcc 13.3:
+1,927 files of `gcc.c-torture/compile`, measured on master after PR #116,
+reference gcc 13.3:
 
 | PASS | SKIP-REF | SKIP-FEATURE | COMPILE-FAIL |
 |---:|---:|---:|---:|
-| 1769 | 29 | 93 | 36 |
+| 1779 | 29 | 104 | 15 |
 
 SKIP-FEATURE: 45 use `vector_size`, 22 nested functions (listed in
 `skip-feature.txt`), 24 fall under the decision on inline asm (11 `asm goto`,
 10 an empty template that leaves an output undefined, 3 a template that is not
-empty), 2 `scalar_storage_order`.
+empty), 11 a variable length array as a member of a structure (refused by
+decision: the cost of the VLA support again, and clang refuses it too), 2
+`scalar_storage_order`.
 
 The failures, by cause:
 
-| # | files | cause | example |
-|--:|--:|---|---|
-| 1 | 11 | a member of a struct has a variably modified type (GNU): `struct { int a[n]; }`; gaston says "not an integer constant expression" | `920428-4` |
-| 2 | 5 | unsupported builtins, one file each: `__builtin_apply`, `__builtin_clear_padding`, `__builtin_extract_return_addr`, `__builtin_stack_save`, `__builtin_va_arg_pack` | `930623-1` |
-| 3 | 5 | `transparent_union` | `960201-1` |
-| 4 | 2 | the last member of a struct without `;` (gcc warns): "syntax error" | `pr87110` |
-| 5 | 2 | under `-fgnu89-inline`, a `static inline` function after an `extern inline` one of its name: "redeclaration of function" | `20021120-1` |
-| 6 | 2 | a static initializer gcc folds and gaston does not: a difference of two addresses in one string, the value of a `const` object | `20001116-1`, `pr83222` |
-| 7 | 1 | `__attribute__((mode))` on an enumerated type | `20040901-1` |
-| 8 | 1 | `__attribute__((copy))` | `20190827-1` |
-| | 1 | a `__uint128_t` bit-field of 124 bits: "has invalid type" | `bitfield-1` |
-| | 1 | `sizeof` of a variably modified typedef inside a compound literal's type | `pr54552-1` |
-| | 1 | a pointer to an unsized array of variable arrays, `int (*)[][n]` | `pr94621` |
-| | 1 | a definition without a return type after a `static void` declaration: "conflicting types" | `20060109-1` |
-| | 1 | `__builtin_object_size(0, 0)`: "the first argument is not a pointer" | `pr59362` |
-| | 1 | an asm label on a local variable | `mangle-1` |
-| | 1 | `-fpack-struct`, which the driver refuses | `pr67106` |
+| files | cause | names |
+|--:|---|---|
+| 5 | `transparent_union` (GNU-extensions lane, in progress) | `960201-1`, `pr34334`, `pr34885`, `pr46866`, `pr91001` |
+| 2 | unsupported builtins that stay refused: `__builtin_apply`, `__builtin_va_arg_pack` | `930623-1`, `pr37669` |
+| 2 | a static initializer gcc folds and gaston does not: a difference of two addresses in one string, the value of a `const` object (constraints lane, written, in the next merge) | `20001116-1`, `pr83222` |
+| 1 | `__attribute__((mode))` on an enumerated type (GNU-extensions lane, in progress) | `20040901-1` |
+| 1 | `__attribute__((copy))` (GNU-extensions lane, in progress) | `20190827-1` |
+| 1 | a `__uint128_t` bit-field of 124 bits (stays refused) | `bitfield-1` |
+| 1 | `sizeof` of a variably modified typedef inside a compound literal's type (constraints lane, written) | `pr54552-1` |
+| 1 | a pointer to an unsized array of variable arrays, `int (*)[][n]` (constraints lane, written) | `pr94621` |
+| 1 | `-fpack-struct`, which the driver refuses | `pr67106` |
