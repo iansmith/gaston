@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // vaopt.go: __VA_OPT__, which C2X took from C++20 and gcc 13 has in every
 // mode. In the replacement list of a variadic macro "__VA_OPT__(tokens)"
@@ -129,4 +132,43 @@ func (def *macroDef) vaOptText(b bodyTok) string {
 		}
 	}
 	return out.String() + ")"
+}
+
+// variableNames looks at the tokens of a line of f for __VA_ARGS__ and
+// __VA_OPT__, which mean something only in the replacement list of a macro
+// whose parameter list ends in "...". Anywhere else gcc 13 takes them as
+// identifiers and says that they "can only appear in the expansion of" such a
+// macro: a warning, an error with -pedantic-errors. That includes the macro
+// with a named variable parameter, where __VA_OPT__ works all the same. When
+// gcc is pedantic in a strict mode before C2X it says of every __VA_OPT__
+// instead that it "is not available until C2X". Not in a system header, and
+// not in the lines that #if skips.
+func (p *preprocessor) variableNames(f *ppFile, toks []ppTok) {
+	named := func(t ppTok) bool { return t.kind == ppIdent && (t.text == "__VA_ARGS__" || t.text == "__VA_OPT__") }
+	if !slices.ContainsFunc(toks, named) || !f.conds[len(f.conds)-1].active {
+		return
+	}
+	// The parameter list of a #define is toks[3:params].
+	params := 0
+	if len(toks) > 3 && isHash(toks[0]) && toks[1].text == "define" && toks[3].is("(") && toks[3].ws == "" {
+		params = 4 + slices.IndexFunc(toks[4:], func(t ppTok) bool { return t.is(")") })
+	}
+	beforeC2X := cStd.strict && cStd.version < "202000L" && warnOpts.enabled("pedantic")
+	variadic := false
+	for i, t := range toks {
+		switch {
+		case t.is("...") && i < params && !toks[i-1].is("(") && !toks[i-1].is(","):
+			// "args...": the two names stay identifiers
+		case t.is("...") && i < params:
+			variadic = true
+		case !named(t):
+		case t.text == "__VA_OPT__" && beforeC2X:
+			p.pedwarnAt(t.line, "__VA_OPT__ is not available until C2X")
+		case variadic:
+		case t.text == "__VA_OPT__":
+			p.pedwarnAt(t.line, "__VA_OPT__ can only appear in the expansion of a C++20 variadic macro")
+		default:
+			p.pedwarnAt(t.line, "__VA_ARGS__ can only appear in the expansion of a C99 variadic macro")
+		}
+	}
 }
