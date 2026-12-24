@@ -18,22 +18,22 @@ const builtinPrefix = "__builtin_"
 
 // libraryBuiltins maps the name after __builtin_ to the prototype of the
 // library function it stands for, used when the program declares none itself:
-// the result, then the parameters. v void, p void *, s char *, i int, l long,
-// z size_t, f float, d double, e long double, F D E the complex types of
-// these three, . the variable arguments.
+// the result, then the parameters. v void, p void *, s char *, P and S the
+// same to const, i int, l long, z size_t, f float, d double, e long double,
+// F D E the complex types of these three, . the variable arguments.
 var libraryBuiltins = map[string]string{
 	"abort": "v", "exit": "vi", "_Exit": "vi",
 
 	"malloc": "pz", "calloc": "pzz", "realloc": "ppz", "free": "vp",
 
-	"memcpy": "pppz", "memmove": "pppz", "memset": "ppiz", "memchr": "ppiz", "memcmp": "ippz",
-	"strlen": "zp", "strdup": "sp",
-	"strcmp": "ipp", "strncmp": "ippz",
-	"strcpy": "spp", "strncpy": "sppz", "strcat": "spp", "strncat": "sppz",
-	"strchr": "spi", "strrchr": "spi", "strstr": "spp",
+	"memcpy": "ppPz", "memmove": "ppPz", "memset": "ppiz", "memchr": "pPiz", "memcmp": "iPPz",
+	"strlen": "zS", "strdup": "sS",
+	"strcmp": "iSS", "strncmp": "iSSz",
+	"strcpy": "ssS", "strncpy": "ssSz", "strcat": "ssS", "strncat": "ssSz",
+	"strchr": "sSi", "strrchr": "sSi", "strstr": "sSS",
 
-	"printf": "ip.", "fprintf": "ipp.", "sprintf": "ipp.", "snprintf": "ipzp.",
-	"puts": "ip", "putchar": "ii",
+	"printf": "iS.", "fprintf": "ipS.", "sprintf": "isS.", "snprintf": "iszS.",
+	"puts": "iS", "putchar": "ii",
 
 	"abs": "ii", "labs": "ll", "llabs": "ll",
 	"copysignf": "fff",
@@ -71,6 +71,10 @@ func builtinSig(name, proto string) *FuncSig {
 			return TypePtr, leafCType(TypeVoid), ""
 		case 's':
 			return TypePtr, leafCType(TypeChar), ""
+		case 'P':
+			return TypePtr, qualified(leafCType(TypeVoid), qualConst), ""
+		case 'S':
+			return TypePtr, qualified(leafCType(TypeChar), qualConst), ""
 		case 'i':
 			return TypeInt, nil, ""
 		case 'l':
@@ -112,9 +116,9 @@ func builtinSig(name, proto string) *FuncSig {
 // one irgen.go implements that semcheck.go does not predeclare.
 func registerBuiltins(st *symTable) {
 	for name, proto := range map[string]string{
-		"trap": "v", "prefetch": "vp.", "return_address": "pi",
+		"trap": "v", "prefetch": "vP.", "return_address": "pi",
 		"expect_with_probability": "llld",
-		"assume_aligned":          "ppz.",
+		"assume_aligned":          "pPz.",
 		"parity": "ii", "parityl": "il", "parityll": "il",
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
