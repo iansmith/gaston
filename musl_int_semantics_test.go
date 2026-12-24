@@ -48,6 +48,7 @@ var intSemanticsTests = []string{
 	"range_designator",
 	"range_designator_copied",
 	"range_designator_labels",
+	"typeof_literal",
 	"range_designator_large",
 	"range_designator_once",
 	"range_designator_override",

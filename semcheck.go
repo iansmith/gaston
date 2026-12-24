@@ -1135,7 +1135,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		return setType(n, typeOf(n))
 
 	case KindCompoundLit:
-		// (Type){ init_list } — type already annotated by grammar action.
+		// (Type){ init_list } — type already annotated by grammar action. Its
+		// type name may hold typeof(expression), as a cast's may.
+		resolveTypeof(n, st, errs)
 		if n.Init == nil && len(n.Children) > 0 {
 			n.Init = planInit(n, n.Children[0], false, st, errs)
 		}
