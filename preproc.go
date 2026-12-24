@@ -19,6 +19,7 @@ import (
 type macroDef struct {
 	params   []string // nil = object-like; non-nil (possibly empty) = function-like
 	variadic bool     // the last parameter takes all remaining arguments
+	system   bool     // a variadic macro of a system header, see variadicMacro
 	body     []bodyTok
 	written  []ppTok                               // the replacement list as written, see sameDefinition
 	dynamic  func(p *preprocessor, at ppTok) ppTok // set for __LINE__ and the like
@@ -2819,6 +2820,7 @@ func (p *preprocessor) collectArgs(def *macroDef, name ppTok) ([][]ppTok, bool) 
 			depth++
 		case t.is(")"):
 			if depth == 0 {
+				p.callEnds(def, name, args, t)
 				return p.checkArgs(def, name, args)
 			}
 			depth--
@@ -3310,11 +3312,13 @@ func (p *preprocessor) defineParams(def *macroDef, name string, toks []ppTok, li
 		case toks[i].is("..."):
 			param = "__VA_ARGS__"
 			def.variadic = true
+			p.variadicMacro(def, line, false)
 		case toks[i].kind != ppIdent:
 			return bad("expected parameter name, found %q", param)
 		case i+1 < len(toks) && toks[i+1].is("..."): // GCC extension: named variable arguments
 			def.variadic = true
 			i++
+			p.variadicMacro(def, line, true)
 		}
 		if def.paramIndex(ppTok{kind: ppIdent, text: param}) >= 0 {
 			return bad("duplicate macro parameter %q", param)

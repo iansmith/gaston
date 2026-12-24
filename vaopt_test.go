@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -213,6 +215,216 @@ func TestVariableNames(t *testing.T) {
 			if !slices.Equal(got, tt.want) || (r.status != 0) != tt.fails {
 				t.Errorf("%s %s: status %d, said\n\t%s\nwant\n\t%s", filepath.Base(cc), tt.opts, r.status,
 					strings.Join(got, "\n\t"), strings.Join(tt.want, "\n\t"))
+			}
+		}
+	}
+}
+
+// TestVariadicMacroPedantic: what gcc 13 says of variadic macros when it is
+// pedantic, and gaston did not: that the named variable parameter is not ISO
+// C's, that C90 has no variadic macro, both of -Wvariadic-macros, and, in a
+// strict mode before C2X, that a call gives nothing for the "...". The last is
+// said where the call ends, and not for a macro of a system header.
+func TestVariadicMacroPedantic(t *testing.T) {
+	src := strings.Join([]string{
+		"#define AV(fmt, ...) fmt",
+		"#define NV(fmt, a...) fmt",
+		"int a = AV(",
+		" 1",
+		" )",
+		" + NV(2",
+		");",
+		"#include <sm.h>",
+		"int b = SM(1) + SM(",
+		"2);",
+		"#define E(...) 0",
+		"int c = E() + E( ) + AV(3 , ) + AV(4, 5) AV();",
+		"#if AV(1)",
+		"#endif",
+		"#define W(x) AV(x)",
+		"int d = W(4) +",
+		" W(5);",
+		"int e = SP(1);",
+		"#define X SM(2)",
+		"int f = X;",
+		"#define TWO(a, b, ...) a",
+		"int g = TWO(1, 2) + TWO(1, 2, ) + TWO(1, 2, 3);",
+		"#if 0",
+		"#define SK(a...) AV(1)",
+		"int h = AV(1);",
+		"#endif",
+		"#define NN(a...) 0",
+		"int i = NN() + NN(1) + NV(1);",
+	}, "\n") + "\n"
+	dir := tree(t, map[string]string{"t.c": src, "sys/sm.h": "#define SM(a, ...) a\n#define SN(a, b...) a\n#define SP(a) SM(a)\n"})
+	const (
+		named = 1 << iota
+		anon
+		noArg
+	)
+	at := map[int][]int{named: {2, 27}, anon: {1, 11, 21}, noArg: {5, 7, 12, 13, 16, 17, 22, 28}}
+	text := map[int]string{named: namedVariadic, anon: anonVariadic, noArg: noVariable}
+	said := func(which int) (out []string) {
+		byLine := map[int]string{}
+		for kind, lines := range at {
+			for _, line := range lines {
+				if which&kind != 0 {
+					byLine[line] = fmt.Sprintf("t.c:%d: %s", line, text[kind])
+				}
+			}
+		}
+		for _, line := range slices.Sorted(maps.Keys(byLine)) {
+			out = append(out, byLine[line])
+		}
+		return out
+	}
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, tt := range []struct {
+		opts  string
+		which int
+		fails bool
+	}{
+		{"", 0, false},
+		{"-std=c89 -Wvariadic-macros", 0, false},
+		{"-pedantic", named, false},
+		{"-std=c2x -pedantic", named, false},
+		{"-std=c99 -pedantic", named | noArg, false},
+		{"-std=c89 -pedantic", named | anon | noArg, false},
+		{"-std=gnu89 -pedantic", named | anon, false},
+		{"-std=c89 -pedantic -Wno-variadic-macros", noArg, false},
+		{"-std=c99 -pedantic -w", 0, false},
+		{"-std=c99 -pedantic -Wno-pedantic", 0, false},
+		{"-std=c11 -pedantic-errors", named | noArg, true},
+		{"-std=c99 -pedantic -Werror", named | noArg, true},
+		{"-Werror=pedantic", named, true},
+		{"-pedantic -Werror=variadic-macros", named, true},
+		{"-pedantic -Wno-error=variadic-macros -Werror", named, false},
+		{"-std=gnu99 -pedantic-errors -Wno-error=variadic-macros", named, false},
+		{"-std=c89 -pedantic-errors -Wno-error=variadic-macros", named | anon | noArg, true}, // noArg has no -W name
+		{"-std=c99 -Werror=pedantic", named | noArg, true},
+		{"-std=c99 -pedantic-errors -Wno-variadic-macros", noArg, true},
+	} {
+		for _, cc := range compilers {
+			r := runIn(t, dir, cc, append(strings.Fields(tt.opts), "-isystem", "sys", "-c", "-o", os.DevNull, "t.c")...)
+			var got []string
+			for _, line := range saidOf(r.stderr) {
+				if strings.Contains(line, "variadic macro") {
+					got = append(got, line)
+				}
+			}
+			if want := said(tt.which); !slices.Equal(got, want) || (r.status != 0) != tt.fails {
+				t.Errorf("%s %s: status %d, said\n\t%s\nwant\n\t%s", filepath.Base(cc), tt.opts, r.status,
+					strings.Join(got, "\n\t"), strings.Join(want, "\n\t"))
+			}
+		}
+	}
+}
+
+// TestEmptyMacroArguments: C90 has no empty macro argument. gcc 13, pedantic in
+// a C90 mode, reports each place where a replacement list takes one, other
+// than as the operand of #, at the line where the call ends: a warning of
+// -Wpedantic. Not for the macro of a system header nor for a call in one.
+// gaston said nothing.
+func TestEmptyMacroArguments(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"sys/e.h": "#define SID(x) x\nint s1 SID();\nint s2 UM();\n#define SCALL(x) UM(x)\n#define SWRAP UM()\n",
+		"e.c": strings.Join([]string{
+			"#include <e.h>",
+			"#define ID(x) x",
+			"#define TWO(a, b) a b",
+			"#define U(a) 0",
+			"#define D(a) a a",
+			"#define STR(a) #a",
+			"#define CAT(a, b) a ## b",
+			"#define Z() 1",
+			"#define V(a, ...) a __VA_ARGS__",
+			"#define VU(a, ...) a",
+			"int a1 ID();",
+			"int a2 TWO(, );",
+			"int a3 TWO(= 1, );",
+			"int a4 = U() ;",
+			"int a5 D();",
+			"const char *a6 = STR();",
+			"int CAT(a7, );",
+			"int CAT(, a8);",
+			"int a9 = Z();",
+			"int a10 V(, ) V(= 1, ) VU(, ) ;",
+			"int a11 ID(ID());",
+			"int a12 SID();",
+			"int a13 ID(",
+			")",
+			";",
+			"#if 0",
+			"int a14 ID();",
+			"#endif",
+			"#if 1 ID()",
+			"#endif",
+			"int a15 V() V( , ,) ;",
+		}, "\n") + "\n",
+		"f.c": strings.Join([]string{
+			"#define UM(x) x",
+			"#include <e.h>",
+			"#define EMPTY",
+			"#define E(...) __VA_ARGS__",
+			"#define W(x) UM(x)",
+			"#define OPT(a, ...) __VA_OPT__(a) 0",
+			"#define OBJ UM()",
+			"int a1 SID();",
+			"int a2 UM(EMPTY);",
+			"int a3 E();",
+			"int a4 W();",
+			"int a5 SCALL();",
+			"int a6 SWRAP;",
+			"int a7 = OPT() + OPT(, 1) + OPT(,);",
+			"int a8 OBJ;",
+			"int a9 UM(/* c */);",
+		}, "\n") + "\n",
+	})
+	// "line:macro.argument" for each message, in order.
+	places := map[string]string{
+		"e.c": "11:ID.1 12:TWO.1 12:TWO.2 13:TWO.2 15:D.1 15:D.1 17:CAT.2 18:CAT.1 20:V.1 20:V.2 20:V.2 20:VU.1 21:ID.1 24:ID.1 29:ID.1 31:V.1 31:V.2 31:V.1",
+		"f.c": "10:E.1 11:W.1 11:UM.1 12:UM.1 13:UM.1 14:OPT.1 15:UM.1 16:UM.1",
+	}
+	message := regexp.MustCompile(`^[a-z.]+:(\d+): invoking macro (\w+) argument (\d+): empty macro arguments are undefined in ISO C90$`)
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, tt := range []struct {
+		opts        string
+		said, fails bool
+	}{
+		{"-std=c89 -pedantic", true, false},
+		{"-std=gnu89 -pedantic", true, false},
+		{"-ansi -Wpedantic", true, false},
+		{"-std=iso9899:199409 -pedantic", true, false},
+		{"-std=c89 -pedantic-errors", true, true},
+		{"-std=gnu89 -Werror=pedantic", true, true},
+		{"-std=gnu89 -pedantic -Werror", true, true},
+		{"-std=c89", false, false},
+		{"-std=c99 -pedantic", false, false},
+		{"-pedantic", false, false},
+		{"-std=c89 -pedantic -Wno-pedantic", false, false},
+		{"-std=gnu89 -pedantic -w", false, false},
+	} {
+		for file, want := range places {
+			if !tt.said {
+				want = ""
+			}
+			for _, cc := range compilers {
+				r := runIn(t, dir, cc, append(strings.Fields(tt.opts), "-isystem", "sys", "-E", "-P", "-o", os.DevNull, file)...)
+				var got []string
+				for _, line := range saidOf(r.stderr) {
+					if m := message.FindStringSubmatch(line); m != nil {
+						got = append(got, m[1]+":"+m[2]+"."+m[3])
+					}
+				}
+				if strings.Join(got, " ") != want || (r.status != 0) != tt.fails {
+					t.Errorf("%s %s %s: status %d, said\n\t%s\nwant\n\t%s", filepath.Base(cc), tt.opts, file, r.status, strings.Join(got, " "), want)
+				}
 			}
 		}
 	}
