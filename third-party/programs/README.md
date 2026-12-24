@@ -156,6 +156,23 @@ ordinary C each one stops:
 | 16 | `long-double-size.c` | `long double` has 8 bytes under `-mlong-double-64`, which the harness passes because the musl that gaston builds is built with it; gcc's has 16 | tcc-self: a tcc built that way refuses every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it cannot compile itself |
 | 17 | `unused-static-inline.c` | fixed on this branch (it was: a static function that is declared inline is compiled although nothing refers to it, so what it calls has to exist; gcc compiles it only if something compiled refers to it, at -O0 too) | dash-tools: `mksyntax.c` includes `parser.h`, whose inline functions call into the parser; any file that includes a header for part of what it defines |
 
+### Known differences that stop no program
+
+- `-E` prints an identifier that was written with a universal character name
+  in UTF-8 (`\u00e9` and `é` both come out as `é`); gcc 13 prints
+  `\U000000e9` for both. The object file's symbol is the UTF-8 name in both
+  compilers, so the two link with each other.
+- gcc warns about an identifier that is not in Unicode normalization form C
+  (`-Wnormalized`); gaston does not.
+- A static function that is declared inline or `always_inline` and that nothing
+  refers to is checked but not compiled (reduction 17), so an error that only
+  code generation has is not reported in it. Those are all of the kind "gaston
+  does not provide this", where gcc accepts the function: "access to an _Atomic
+  object of N bytes needs the locks of libatomic", and the back end's own
+  limits (an operand that no instruction encodes). Every constraint that gcc
+  diagnoses in such a function is found before code generation and is still
+  reported (`TestOnDemandErrors`).
+
 `sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
 PR #92 (the `__sync_*` and `__atomic_*` builtins).
 
