@@ -164,6 +164,7 @@ type SymbolAttrs struct {
 
 	GNUInline    bool // see funcLinkage
 	ReturnsTwice bool // like setjmp: see frameshare.go
+	FuncAlign    int  // the aligned attribute of a function, 0 for none: funcalign.go
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -598,6 +599,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	switch a.kind {
 	case attrAligned:
 		n.Align = max(n.Align, a.num)
+		if n.Kind == KindFunDecl {
+			l.alignFunc(n.Name, a.num)
+		}
 		return
 	case attrThread:
 		l.applyThread(n, a.name)

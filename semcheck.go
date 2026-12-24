@@ -30,19 +30,20 @@ type symTable struct {
 	globals     map[string]*symEntry
 	locals      map[string]*symEntry // nil when not inside a function
 	funcs       map[string]*FuncSig
-	structDefs  map[string]*StructDef // registered struct types
-	currentFunc *Node                 // set during checkFunDecl; used by KindStmtExpr to check return stmts
-	warnings    []string              // reported by semCheck
-	werror      bool                  // one of them is an error
-	arrayQuals  bool                  // the qualifiers being checked are an array's
-	errs        *[]string             // the list of semCheck, see srcpos.go
-	located     int                   // the number of messages in it that have a position
-	pos         srcPos                // of what is being checked
-	noAddrs     bool                  // evalConst treats addresses as not constant (checkCond)
-	lvalueOnly  *Node                 // the operand of & or typeof being checked: no access to its object
-	implicit    implicitFuncs         // the functions that calls declared, see implicitfn.go
-	extension   int                   // what is being checked is inside this many __extension__
-	objSizes    []objSizeCall         // the calls of __builtin_object_size, see objsize.go
+	structDefs  map[string]*StructDef   // registered struct types
+	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
+	warnings    []string                // reported by semCheck
+	werror      bool                    // one of them is an error
+	arrayQuals  bool                    // the qualifiers being checked are an array's
+	errs        *[]string               // the list of semCheck, see srcpos.go
+	located     int                     // the number of messages in it that have a position
+	pos         srcPos                  // of what is being checked
+	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
+	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
+	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
+	extension   int                     // what is being checked is inside this many __extension__
+	objSizes    []objSizeCall           // the calls of __builtin_object_size, see objsize.go
+	symAttrs    map[string]*SymbolAttrs // the program's, by symbol name
 }
 
 type symEntry struct {
@@ -359,6 +360,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
 	var errs []string
 	st.errs = &errs
+	st.symAttrs = prog.SymAttrs
 	resolveBlockScopes(prog, st, &errs)
 
 	for _, decl := range prog.Children {
@@ -1164,7 +1166,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child)) // an array, not the pointer it becomes
 			}
 			if st.unsizedOperand("_Alignof", child, errs) {
-				*n = Node{Kind: KindNum, Val: funcAlign, Type: TypeUnsignedLong, Pos: n.Pos}
+				align := funcAlign
+				f := child
+				for f.Kind == KindDeref {
+					f = f.Children[0] // "*f" is the function f again
+				}
+				if isFuncName(f, st) {
+					align = funcAlignOf(st.symAttrs, f.Name)
+				}
+				*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Pos: n.Pos}
 				return n.Type
 			}
 		} else {

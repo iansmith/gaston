@@ -312,6 +312,7 @@ type IRFunc struct {
 	ParamStructTag  []string   // parallel to ParamType; non-empty when ParamType[i]==TypeStruct
 	IsVariadic   bool       // true if this function accepts variadic arguments
 	HasVLA       bool       // true if any local is a VLA (requires FP-relative frame addressing)
+	Align int // of the first instruction's address: funcalign.go
 	ReturnsTwice bool       // calls setjmp, vfork or another function that returns twice: no storage is shared
 	IsStatic     bool       // true for static functions (internal linkage; STB_LOCAL in ELF)
 	IsWeak       bool       // true for __attribute__((weak)) functions

@@ -249,7 +249,8 @@ func (g *irGen) addGlobal(decl *Node, name string) {
 func (g *irGen) genFunc(n *Node) {
 	g.pos = n.Pos
 	g.fn = &IRFunc{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee,
-		ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, IsWeak: n.IsWeak, SectionName: n.SectionName}
+		ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, IsWeak: n.IsWeak, SectionName: n.SectionName,
+		Align: funcAlignOf(g.prog.SymAttrs, n.Name)}
 	g.tempN = 0
 	g.labelN = 0
 	g.lives = slotLives{}
