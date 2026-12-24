@@ -35,8 +35,11 @@ const (
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
-// attrKinds lists the attributes gaston acts on. Each is also accepted as
-// __name__. Any other attribute is ignored, unless it is in unsupportedAttrs.
+// attrKinds lists the attributes gaston acts on, with "mode", which
+// scanAttribute reads itself. Each is also accepted as __name__. Every other
+// attribute that gcc 13 has for AArch64 is either in unsupportedAttrs or in
+// ignoredAttrs; a name in none of the three is not an attribute, and is
+// reported as gcc reports it.
 var attrKinds = map[string]attrKind{
 	"packed":     attrPacked,
 	"aligned":    attrAligned,
@@ -62,6 +65,58 @@ var unsupportedAttrs = map[string]bool{
 	"vector_size":          true, // the type becomes a vector
 	"scalar_storage_order": true, // the members get another byte order
 	"transparent_union":    true, // another way of passing the argument
+
+	"weakref":               true, // the static name stands for another symbol
+	"ifunc":                 true, // the symbol is what a resolver returns
+	"symver":                true, // the definition gets a versioned name
+	"copy":                  true, // takes the attributes of another declaration
+	"aarch64_vector_pcs":    true, // the callee preserves other registers
+	"arm_sve_vector_bits":   true, // the type gets a fixed vector length
+	"signed_bool_precision": true, // a boolean vector element of that width
+	"vector_mask":           true, // the type becomes a vector mask
+}
+
+// ignoredAttrs are the attributes of gcc 13 for AArch64 that gaston accepts
+// and does nothing with: leaving one out does not change what a program that
+// gcc accepts does when gaston compiles it.
+var ignoredAttrs = attrSet(
+	// What they ask for or allow is an optimization, and gaston does not
+	// inline, clone, reorder, vectorize or reason from types or contracts.
+	"always_inline", "noinline", "noclone", "noipa", "no_icf", "flatten", "artificial",
+	"cold", "hot", "leaf", "optimize", "no_reorder", "simd", "target", "target_clones",
+	"const", "pure", "malloc", "nothrow", "noreturn", "returns_nonnull", "nonnull",
+	"alloc_size", "alloc_align", "assume_aligned", "assume", "may_alias", "noplt",
+	"tls_model", "externally_visible",
+	// Whether a symbol nothing refers to is kept: gaston keeps them all.
+	"used", "retain", "unused",
+	// Diagnostics only.
+	"deprecated", "unavailable", "warn_unused_result", "warn_unused", "warn_if_not_aligned",
+	"format", "format_arg", "sentinel", "nonstring", "access", "fd_arg", "fd_arg_read",
+	"fd_arg_write", "tainted_args", "designated_init", "strict_flex_array", "fallthrough",
+	"error", "warning",
+	// Instrumentation and hardening that gaston does not have.
+	"no_profile_instrument_function", "no_sanitize",
+	"no_sanitize_address", "no_address_safety_analysis", "no_sanitize_coverage",
+	"no_sanitize_thread", "no_sanitize_undefined", "no_split_stack", "no_stack_limit",
+	"no_stack_protector", "stack_protect", "nocf_check", "zero_call_used_regs",
+	"patchable_function_entry", "uninitialized",
+	// A tentative definition is a definition here, as with gcc's default
+	// -fno-common; another file that defines the object too does not link.
+	"common", "nocommon",
+	// Sections that a program started by an operating system finds zeroed.
+	"noinit", "persistent",
+	// Other languages, and transactional memory, which needs -fgnu-tm.
+	"objc_nullability", "objc_root_class", "transaction_callable", "transaction_may_cancel_outer",
+	"transaction_pure", "transaction_safe", "transaction_safe_dynamic", "transaction_unsafe",
+	"transaction_wrap",
+)
+
+func attrSet(names ...string) map[string]bool {
+	set := make(map[string]bool, len(names))
+	for _, n := range names {
+		set[n] = true
+	}
+	return set
 }
 
 // A machineMode is an argument of the attribute "mode", which gives the
@@ -343,8 +398,11 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		}
 		switch a.kind {
 		case 0:
-			if unsupportedAttrs[name] {
+			switch {
+			case unsupportedAttrs[name]:
 				l.Error("attribute '" + name + "' is not supported, and the program means something else without it")
+			case !ignoredAttrs[name]:
+				l.warn("'" + name + "' attribute directive ignored")
 			}
 			continue
 		case attrAligned:

@@ -30,6 +30,7 @@ var warningClasses = []struct{ text, class string }{
 	{"invalid #pragma", "pragmas"},
 	{"#pragma pack", "pragmas"},
 	{"alignment must be a small power of two", "pragmas"},
+	{"attribute directive ignored", "attributes"},
 	{"implicit declaration of function", "implicit-function-declaration"},
 	{"incompatible implicit declaration of built-in function", "builtin-declaration-mismatch"},
 	{"defaults to 'int'", "implicit-int"},
