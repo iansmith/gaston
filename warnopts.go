@@ -79,6 +79,8 @@ var warningClasses = []struct{ text, class string }{
 	{"ordered comparison of pointer with integer zero", "extra"},
 	{"' attribute ignored", "attributes"},
 	{"ignoring attribute '", "attributes"},
+	{"' declared weak", "attributes"},
+	{"attribute at top level", "attributes"},
 	{"case label value is less than minimum value for type", "switch-outside-range"},
 	{"case label value exceeds maximum value for type", "switch-outside-range"},
 	{"in case label range", "switch-outside-range"},

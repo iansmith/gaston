@@ -48,6 +48,8 @@ type declAttrs struct {
 	// enumMode is the mode of the enumerated type that is defined here: the
 	// last one, or the first that no enumerated type can have.
 	enumMode int
+
+	afterKeyword bool // from "struct [[a]]": see stdTagOnly
 }
 
 func (a *declAttrs) add(b declAttrs) {
@@ -288,6 +290,7 @@ type derivation struct {
 	inside bool       // array: "[static n]" or "[const n]"
 	quals  qualifiers // pointer, or array parameter as a pointer: "* const", "[const n]"
 	star   bool       // array: "[*]"
+	align  int        // pointer or array: of "* [[gnu::aligned(n)]]", 0 without it (stdattr.go)
 	params []*Node    // function
 	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
 }
@@ -295,17 +298,19 @@ type derivation struct {
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
 // with its derivations, the one applied to the name first.
 type Declarator struct {
-	pos    srcPos
-	Name   string
-	derivs []derivation
-	attrs  declAttrs
-	Init   *Node // initializer
-	width  *int  // bit-field width
-	label  *asmLabel
+	pos     srcPos
+	Name    string
+	derivs  []derivation
+	attrs   declAttrs
+	Init    *Node // initializer
+	width   *int  // bit-field width
+	label   *asmLabel
+	grouped bool // "(declarator)" with nothing behind it yet (stdattr.go)
 }
 
 func (d *Declarator) derive(dv ...derivation) *Declarator {
 	d.derivs = append(d.derivs, dv...)
+	d.grouped = false
 	return d
 }
 
@@ -494,7 +499,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			if dv.quals&qualRestrict != 0 && ct.IsFuncType {
 				l.Error("invalid use of 'restrict'")
 			}
-			ct = qualified(pointerTo(ct), dv.quals)
+			ct = alignedType(qualified(pointerTo(ct), dv.quals), dv.align)
 		case TypeFuncPtr:
 			if ct.IsFuncType || ct.Kind == TypeIntArray {
 				l.Error(fmt.Sprintf("%s declared as function returning a function or an array", name))
@@ -578,6 +583,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				ct, size = l.variableArray(ct, dv.bound)
 				sizes = append(sizes, size)
 			}
+			ct = alignedType(ct, dv.align)
 		}
 	}
 	if ctx == inParam && ct.IsFuncType {
@@ -783,7 +789,7 @@ func (l *lexer) endOfFile() []*Node {
 func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 	l.noAlignas(ds, "a function")
 	l.noAutoType(ds)
-	n := &Node{Pos: d.pos, Kind: KindFunDecl, Name: d.Name, IsStatic: ds.IsStatic, IsExtern: ds.IsExtern}
+	n := &Node{Pos: d.pos, Kind: KindFunDecl, Name: d.Name, IsStatic: ds.IsStatic, IsExtern: ds.IsExtern, IsInline: ds.IsInline}
 	ret := ct.Fn.Ret
 	n.Type, n.StructTag, n.Pointee = ret.Kind, ret.Tag, ret.valuePointee()
 	n.NoProto, n.Fn = ct.Fn.NoProto, ct.Fn
