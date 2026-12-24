@@ -157,8 +157,11 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if v.isAddr() {
 			return v, false
 		}
-		if v, ok = v.convert(n.Children[0].Type, n.Type); !ok || is128(n.Type) {
+		if v, ok = v.convert(n.Children[0].Type, n.Type); !ok {
 			return v, false
+		}
+		if is128(n.Type) && !v.isFP {
+			return foldUnary128(n.Op, n.Type, v)
 		}
 		switch n.Op {
 		case "+":
@@ -309,8 +312,11 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		return constVal{ival: v}, ok
 	}
 	t := binOpType(n.Op, ln, rn).kind
-	if is128(t) {
-		return none, false
+	if is128(t) || is128(rn.Type) && (n.Op == "<<" || n.Op == ">>") {
+		if l.isAddr() || r.isAddr() {
+			return none, false
+		}
+		return foldBinOp128(n.Op, t, l, r, ln.Type, rn.Type)
 	}
 	a, b := canonConst(l.ival, t), r.ival
 	if n.Op != "<<" && n.Op != ">>" {

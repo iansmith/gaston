@@ -101,6 +101,19 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"__builtin_choose_expr(1, iv, f(1)); __builtin_choose_expr(0, vf(), iv); __builtin_choose_expr(1, iv, sv) = 2;", ""},
 		{"__builtin_choose_expr(1, iv, ({ int t = iv; t; })); __builtin_choose_expr(0, ({ int t = iv; t; }), iv);", ""},
 
+		// constant expressions of the 128-bit types
+		{"static __int128 a = (__int128)1 / 0;", "initializer must be a constant"},
+		{"static unsigned __int128 a = (unsigned __int128)5 % (iv ? 0 : 0);", "initializer must be a constant"},
+		{"static __int128 a = (__int128)1 << -1;", "initializer must be a constant"},
+		{"static __int128 a = (__int128)&iv;", "initializer must be a constant"},
+		{"struct { int b : (__int128)1 << 70; } s2;", "its value does not fit in 64 bits"},
+		{"static int a[-(__int128)1];", "size of array 'a' is negative"},
+		{"_Static_assert(((__int128)1 << 64) == 0, \"\");", "_Static_assert failed"},
+		{"enum { E = (int)((unsigned __int128)1 << 70 >> 68) }; static int a[(__int128)3 + 1]; struct { int b : (__int128)2 * 3; } s2;", ""},
+		{"switch (iv) { case (__int128)7 * 3: case -(__int128)1: ; } ip = ((__int128)1 << 64) - ((__int128)1 << 64); ip = (__int128)0;", ""},
+		{"static __int128 v = ((__int128)1 << 64 | 2) * -3, w = ~(unsigned __int128)0 / 3 > 5 ? -(__int128)1 : 0;", ""},
+		{"_Static_assert((unsigned __int128)-1 > 0 && -(__int128)1 < 0 && (__int128)-1 >> 100 == -1 && (unsigned __int128)-1 >> 127 == 1, \"\");", ""},
+
 		// [first ... last] = value
 		{"int a[4] = { [2 ... 1] = 1 };", "empty index range in initializer"},
 		{"int a[] = { [3 ... 1] = 1 };", "empty index range in initializer"},
@@ -132,6 +145,24 @@ func TestGNUExtensionErrors(t *testing.T) {
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+		}
+	}
+}
+
+// TestInt128ConstantLimits: what a 128-bit constant cannot be. gcc 13 on this
+// host accepts both: the first with the warning "assignment to 'int *' from
+// '__int128' makes pointer from integer without a cast" (an error in gcc 14;
+// the value is not a null pointer constant, its lower half only is zero), the
+// second by giving the enumeration a 128-bit type, which gaston does not have.
+func TestInt128ConstantLimits(t *testing.T) {
+	for _, tt := range []struct{ stmt, want string }{
+		{"ip = (__int128)1 << 64;", "assignment of non-pointer to pointer type"},
+		{"enum { E = (__int128)1 << 70 };", "not an integer constant expression: its value does not fit in 64 bits"},
+		{"enum { E = (unsigned __int128)1 << 63, F = -((__int128)1 << 63) };", ""},
+	} {
+		got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n")
+		if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
 		}
 	}
 }

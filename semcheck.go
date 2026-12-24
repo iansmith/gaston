@@ -716,7 +716,7 @@ func (st *symTable) isNullPointerConst(n *Node) bool {
 		return false
 	}
 	v, ok := st.evalConst(n)
-	return ok && !v.isAddr() && v.ival == 0
+	return ok && !v.isAddr() && v.ival == 0 && v.hi == 0
 }
 
 // checkExpr determines the type of an expression.
