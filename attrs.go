@@ -172,6 +172,7 @@ type declFrame struct {
 	attrs      []declAttr
 	commas     int      // commas so far that separate declarators
 	parens     int      // open parentheses
+	forHeader  bool     // inside the parentheses of a for statement, which are not counted
 	typeof     []int    // values of parens at each open typeof
 	typeofEnd  bool     // the last token closed a typeof
 	structBody bool     // this is the body of a struct or union
@@ -199,8 +200,17 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 	case TYPEOF:
 		f.typeof = append(f.typeof, f.parens)
 	case int('('):
+		// The declaration in a for statement is one like any other.
+		if prev == FOR && !f.forHeader {
+			f.forHeader = true
+			break
+		}
 		f.parens++
 	case int(')'):
+		if f.parens == 0 && f.forHeader {
+			f.forHeader, f.commas = false, 0 // the commas of its expressions
+			break
+		}
 		f.parens--
 		if n := len(f.typeof); n > 0 && f.typeof[n-1] == f.parens {
 			f.typeof = f.typeof[:n-1]
