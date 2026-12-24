@@ -70,7 +70,7 @@ func (ds *DeclSpec) inferType() bool {
 
 // checkUnderspecified checks the declaration of d without a type.
 func (l *lexer) checkUnderspecified(ds *DeclSpec, d *Declarator) {
-	if ds.autoWord != "auto" {
+	if ds.autoWord != "auto" && ds.constexprs == 0 {
 		return
 	}
 	if l.inner().names[d.Name] != 0 {

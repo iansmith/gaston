@@ -793,6 +793,9 @@ func (g *irGen) genExpr(n *Node) IRAddr {
 }
 
 func (g *irGen) exprValue(n *Node) IRAddr {
+	if n.Folded != nil {
+		n = n.Folded
+	}
 	switch n.Kind {
 
 	case KindNum:
@@ -1314,6 +1317,9 @@ func (g *irGen) allocStructSlot(tag string) IRAddr {
 // For structs/arrays the return value is a pointer temp (IRAddr of AddrTemp holding address).
 // For scalars the return value is the AddrLocal of the slot.
 func (g *irGen) genCompoundLit(n *Node) IRAddr {
+	if n.IsStatic {
+		return g.genStaticLit(n)
+	}
 	name := fmt.Sprintf("#clit%d", g.tempN)
 	g.tempN++
 

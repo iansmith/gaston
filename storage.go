@@ -157,6 +157,8 @@ func (l *lexer) pedantic(msg string) {
 func (st *symTable) registerVar(n *Node) string {
 	for {
 		switch {
+		case n.Kind == KindCompoundLit && n.IsRegister:
+			return "compound literal"
 		case n.Kind == KindVar:
 			if e := st.lookup(n.Name); e != nil && e.register {
 				name, _, _ := strings.Cut(n.Name, ".") // block scope renames a hidden name to "name.N"
