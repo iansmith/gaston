@@ -84,6 +84,7 @@ type symEntry struct {
 	register  bool // declared "register": it has no address
 	array     bool // a parameter declared as an array, which is a pointer (evalwarn.go)
 	constVal  int
+	constKind TypeKind // of constVal, if typ is __int128: the 64-bit type that has the value
 	// The alignment that the declarations give the object (_Alignas, the
 	// aligned attribute), 0 if none: see declaredAlign. While parsing, the
 	// attributes of a declaration are put on its node after it is noted, so

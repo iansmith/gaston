@@ -1,0 +1,81 @@
+23: A size 8 neg 0 val ffffffffffffffff
+23: positive
+23: (enum a)0 size 8 neg 0 val 0
+23: B1 size 8 neg 0 val 1
+23: B size 8 neg 0 val 8000000000000000
+23: positive
+23: (enum b)0 size 8 neg 0 val 0
+23: C size 8 neg 0 val ffffffff
+23: positive
+23: C2 size 8 neg 0 val 100000000
+23: (enum c)0 size 8 neg 0 val 0
+23: D size 8 neg 1 val ffffffffffffffff
+23: D2 size 8 neg 1 val ffffffff
+23: positive
+23: (enum d)0 size 8 neg 1 val 0
+24: F size 8 neg 1 val 7fffffffffffffff
+24: F0 size 8 neg 1 val ffffffffffffffff
+24: not positive
+24: (enum f)0 size 8 neg 1 val 0
+24: G size 4 neg 0 val 7fffffff
+24: G2 size 4 neg 0 val 80000000
+24: positive
+24: (enum g)0 size 4 neg 0 val 0
+24: H size 4 neg 1 val 1
+24: H2 size 4 neg 1 val 2
+24: H3 size 4 neg 1 val 4
+24: (enum h)0 size 4 neg 0 val 0
+24: I size 8 neg 0 val fffffffffffffff0
+24: positive
+24: I2 size 8 neg 0 val fffffffffffffff1
+24: I3 size 8 neg 0 val 1
+24: I4 size 8 neg 0 val 1
+25: J size 16 neg 1 val ffffffffffffffff
+25: not positive
+25: J2 size 16 neg 1 val ffffffffffffffff
+25: positive
+25: J3 size 16 neg 1 val 5
+25: (enum j)0 size 16 neg 1 val 0
+1 1 1.84467e+19
+1 1 0 1
+32 1
+J2
+29: L size 8 neg 0 val ffffffffffffffff
+29: positive
+29: M size 8 neg 0 val 3
+1 1 1
+1.84467e+19 9.22337e+18
+9223372036854775807
+5
+fffffffffffffff
+1 1
+A
+1.84467e+19 1
+12
+1
+1
+1
+2
+2
+A = 1                                                   in-def 1 next-in-def 1 value 1 next 2 | after: K 1 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = 1u                                                  in-def 1 next-in-def 1 value 1 next 2 | after: K 1 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = 1L                                                  in-def 1 next-in-def 1 value 1 next 2 | after: K 1 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = 1UL                                                 in-def 1 next-in-def 1 value 1 next 2 | after: K 1 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = (char)1                                             in-def 1 next-in-def 1 value 1 next 2 | after: K 1 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = (_Bool)1                                            in-def 1 next-in-def 1 value 1 next 2 | after: K 1 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = 2147483647                                          in-def 1 next-in-def 3 value 7fffffff next 80000000 | after: K 2 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = 2147483647u                                         in-def 1 next-in-def 3 value 7fffffff next 80000000 | after: K 2 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = 2147483647L                                         in-def 1 next-in-def 3 value 7fffffff next 80000000 | after: K 2 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = 2147483648                                          in-def 3 next-in-def 3 value 80000000 next 80000001 | after: K 2 size 4 enum K 2 size 4 | with -1: K 3 size 8 enumK 3
+A = 4294967294u                                         in-def 2 next-in-def 2 value fffffffe next ffffffff | after: K 2 size 4 enum K 2 size 4 | with -1: K 3 size 8 enumK 3
+A = 4294967295u                                         in-def 2 next-in-def 4 value ffffffff next 100000000 | after: K 4 size 8 enum K 2 size 4 | with -1: K 3 size 8 enumK 3
+A = 4294967295                                          in-def 3 next-in-def 3 value ffffffff next 100000000 | after: K 4 size 8 enum K 2 size 4 | with -1: K 3 size 8 enumK 3
+A = 4294967295UL                                        in-def 4 next-in-def 4 value ffffffff next 100000000 | after: K 4 size 8 enum K 2 size 4 | with -1: K 3 size 8 enumK 3
+A = 9223372036854775807UL                               in-def 4 next-in-def 4 value 7fffffffffffffff next 8000000000000000 | after: K 4 size 8 enum K 4 size 8 | with -1: K 3 size 8 enumK 3
+A = -1                                                  in-def 1 next-in-def 1 value ffffffffffffffff next 0 | after: K 1 size 4 enum K 1 size 4 | with -1: K 1 size 4 enumK 1
+A = -2147483648                                         in-def 1 next-in-def 1 value ffffffff80000000 next ffffffff80000001 | after: K 1 size 4 enum K 1 size 4 | with -1: K 1 size 4 enumK 1
+A = -2147483649                                         in-def 3 next-in-def 1 value ffffffff7fffffff next ffffffff80000000 | after: K 3 size 8 enum K 3 size 8 | with -1: K 3 size 8 enumK 3
+A = 2147483647LL                                        in-def 1 next-in-def 3 value 7fffffff next 80000000 | after: K 2 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = (__int128)1                                         in-def 1 next-in-def 1 value 1 next 2 | after: K 1 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = 4294967295u + 1                                     in-def 1 next-in-def 1 value 0 next 1 | after: K 1 size 4 enum K 2 size 4 | with -1: K 1 size 4 enumK 1
+A = X                                                   in-def 2 next-in-def 2 value b2d05e00 next b2d05e01 | after: K 2 size 4 enum K 2 size 4 | with -1: K 3 size 8 enumK 3

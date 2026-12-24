@@ -20,7 +20,7 @@ func (l *lexer) tryConstInt(n *Node) (int, bool) {
 // integer constant expression.
 func (l *lexer) constIntExpr(n *Node) int {
 	v, err := l.foldInt(n)
-	l.fixed.kind = l.foldedKind
+	l.fixed.kind = l.folded
 	switch {
 	case err != "":
 		l.Error("not an integer constant expression: " + err)
@@ -115,7 +115,7 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	c := n.clone() // checking rewrites the tree
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
-	l.foldedKind = t
+	l.folded = t
 	if len(errs) > 0 {
 		return 0, errs[0]
 	}
@@ -135,6 +135,12 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	}
 	if !fits64(v, t) {
 		return 0, "its value does not fit in 64 bits"
+	}
+	if is128(t) { // the type of 64 bits that tells the sign
+		l.folded = TypeLong
+		if v.hi == 0 && v.ival < 0 {
+			l.folded = TypeUnsignedLong
+		}
 	}
 	return int(v.ival), ""
 }
@@ -288,6 +294,13 @@ func (n *Node) clone() *Node {
 func (l *lexer) nameNode(name string) *Node {
 	l.usesName(name)
 	if e := l.sym.globals[name]; e != nil && e.isConst {
+		if is128(e.typ) {
+			n := &Node{Kind: KindCast, Type: e.typ, Children: []*Node{{Kind: KindNum, Val: e.constVal, Type: e.constKind}}}
+			if e.ct != nil && e.ct.Alt {
+				n.CT = e.ct
+			}
+			return n
+		}
 		n := &Node{Kind: KindNum, Val: e.constVal, Type: e.typ}
 		if e.ct != nil && e.ct.Alt {
 			n.CT = e.ct

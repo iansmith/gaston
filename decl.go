@@ -1300,7 +1300,7 @@ func (l *lexer) fieldNames(tag string, f func(string)) {
 // replaced by its value as they are read (see nameNode), so that the
 // declaration, whose scope may be a statement, is not passed on.
 // given: the value was written.
-func (l *lexer) enumerator(name string, val int, given bool) *Node {
+func (l *lexer) enumerator(name string, val enumValue, given bool) *Node {
 	if l.inForInit() {
 		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
 	}
@@ -1310,14 +1310,20 @@ func (l *lexer) enumerator(name string, val int, given bool) *Node {
 	}
 	base := l.constantBase()
 	if base != nil {
-		l.checkFixedValue(base, val, given)
+		if val.isTooLarge() {
+			l.Error("enumerator value of 128 bits is not supported")
+		}
+		l.checkFixedValue(base, val.val, given)
+		if val.fits(TypeInt) {
+			val.kind = TypeInt
+		}
 	} else {
-		l.enumValue(val)
-		base = leafCType(TypeInt)
+		val = l.enumConstant(val)
+		base = leafCType(val.kind)
 	}
-	l.registerEnumConst(name, val, base)
-	l.enumAutoVal = val + 1
-	n := &Node{Kind: KindVarDecl, Name: name, Val: val, IsConst: true}
+	l.note(name, &symEntry{name: name, typ: base.Kind, ct: base, isConst: true, constVal: val.val, constKind: val.kind, isGlobal: l.atFileScope()})
+	l.enumNext = val.next()
+	n := &Node{Kind: KindVarDecl, Name: name, Val: val.val, IsConst: true}
 	setType(n, base)
 	if l.inner() == l.scope.scopes[0] {
 		l.pending = append(l.pending, n)

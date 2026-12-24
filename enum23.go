@@ -205,7 +205,7 @@ func (l *lexer) openEnum(s *structSpec) *structSpec {
 		base = l.fixed.bases[s.typ.Enum]
 	}
 	l.fixed.open = append(l.fixed.open, base)
-	l.enumAutoVal, l.fixed.full = 0, false
+	l.enumNext, l.fixed.full = enumValue{}, false
 	return s
 }
 

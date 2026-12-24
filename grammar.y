@@ -1002,12 +1002,12 @@ enum_list
 	;
 
 enumerator
-	: ID                    { $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal, false) }
-	| ID '=' const_int_expr { $$ = yylex.(*lexer).enumerator($1, $3, true) }
+	: ID                    { $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumNext, false) }
+	| ID '=' const_int_expr { $$ = yylex.(*lexer).enumerator($1, enumValue{$3, yylex.(*lexer).folded}, true) }
 	| ID STD_ATTR
-		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal, false) }
+		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumNext, false) }
 	| ID STD_ATTR '=' const_int_expr
-		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, $4, true) }
+		{ yylex.(*lexer).stdEnumerator($1, $2); $$ = yylex.(*lexer).enumerator($1, enumValue{$4, yylex.(*lexer).folded}, true) }
 	;
 
 /* Integer constant expression, folded here with the declarations seen so far. */

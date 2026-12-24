@@ -20,7 +20,8 @@ type lexer struct {
 	result            *Node             // set by the top-level grammar action
 	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
 	constVal          int               // value of a CONST_ARG, see constArg
-	enumAutoVal       int               // auto-increment counter for enum constants
+	enumNext          enumValue         // of the next enumeration constant without "="
+	folded            TypeKind          // the type of the expression that foldInt folded last
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	operands          unevaluated       // the operands of sizeof, _Alignof and typeof being read, see parseconst.go
 	wide              bool              // the constant folded last has a shift by the width of its type or more in it, see parseconst.go
@@ -84,7 +85,6 @@ type lexer struct {
 	under             underspecified
 	inTypeName        bool // the declarator of a type name is being looked at: see strictproto.go
 	unproto           int  // how often it had "()"
-	foldedKind        TypeKind  // of the expression that foldInt was called for last
 	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
 }
@@ -195,9 +195,11 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		kind = TypeInt
 	}
 	for _, c := range constants {
-		c.Type = kind
 		if e := l.sym.lookup(c.Name); e != nil {
-			e.typ, e.ct = kind, leafCType(kind)
+			e.typ, e.ct, e.constKind = kind, leafCType(kind), c.Type
+		}
+		if kind != TypeInt128 {
+			c.Type = kind // else the type of 64 bits that tells the sign of the value
 		}
 	}
 	if tag != "" && l.enums[tag] != ct {
@@ -223,28 +225,23 @@ func (l *lexer) enumRef(tag string) *structSpec {
 
 // enumKind returns the type of an enum: as in GCC, the first of unsigned int,
 // int, unsigned long and long that holds all constants, and if it is packed the
-// smallest type that does.
+// smallest type that does. If none does it is __int128, which GCC takes then.
 func enumKind(constants []*Node, packed bool) TypeKind {
-	kinds := []TypeKind{TypeUnsignedInt, TypeInt, TypeUnsignedLong}
+	kinds := []TypeKind{TypeUnsignedInt, TypeInt, TypeUnsignedLong, TypeLong}
 	if packed {
 		kinds = append([]TypeKind{TypeUnsignedChar, TypeSignedChar, TypeUnsignedShort, TypeShort}, kinds...)
 	}
 	for _, k := range kinds {
 		fits := true
 		for _, c := range constants {
-			v := int64(c.Val)
-			fits = fits && canonConst(v, k) == v && (v >= 0 || !isUnsignedType(k))
+			v := enumValue{c.Val, c.Type}
+			fits = fits && v.fits(k)
 		}
 		if fits {
 			return k
 		}
 	}
-	return TypeLong
-}
-
-// registerEnumConst records an enumeration constant's value and type.
-func (l *lexer) registerEnumConst(name string, val int, ct *CType) {
-	l.note(name, &symEntry{name: name, typ: ct.Kind, ct: ct, isConst: true, constVal: val, isGlobal: l.atFileScope()})
+	return TypeInt128
 }
 
 // keywords maps reserved words to their goyacc token constants.
