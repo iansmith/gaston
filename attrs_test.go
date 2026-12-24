@@ -64,6 +64,11 @@ func TestAttrSpellings(t *testing.T) {
 					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice" || name == "no_instrument_function" || name == "used" || name == "noreturn") && !strings.Contains(decl, "sym(int)") {
 						continue // for functions only, or recorded for those only
 					}
+					if name == "visibility" {
+						// Behind the "*" it would be the pointer type's, where it says
+						// nothing: TestAttrPointerVisibility.
+						decl = strings.Replace(decl, "*%s", "%s *", 1)
+					}
 					src := "int sym0;\n" + fmt.Sprintf(decl, attr)
 					prog, l := parseAttrs(src)
 					if l.errors > 0 {
@@ -97,6 +102,46 @@ func TestAttrSpellings(t *testing.T) {
 				t.Errorf(src+": not packed (%s)", spelling, l.firstError)
 			}
 		}
+	}
+}
+
+// TestAttrPointerVisibility: a visibility behind the "*" of a declarator, in
+// either spelling, is the pointer type's and leaves what is declared as it was.
+// In front of the "*" and behind the name it is the declaration's.
+func TestAttrPointerVisibility(t *testing.T) {
+	for _, tt := range []struct {
+		src    string
+		hidden bool
+	}{
+		{`int * __attribute__((visibility("hidden"))) sym;`, false},
+		{`int * [[gnu::visibility("hidden")]] sym;`, false},
+		{`int * const __attribute__((visibility("hidden"))) sym = 0;`, false},
+		{`int * __attribute__((unused)) __attribute__((visibility("hidden"))) sym;`, false},
+		{`int * __attribute__((unused, visibility("hidden"))) sym;`, false},
+		{`int ** __attribute__((visibility("hidden"))) * sym;`, false},
+		{`int (* __attribute__((visibility("hidden"))) sym)(void);`, false},
+		{`extern int * __attribute__((visibility("hidden"))) sym(int);`, false},
+		{`int other, * __attribute__((visibility("hidden"))) sym;`, false},
+		{`int * __attribute__((visibility("hidden"))) other, sym;`, false},
+		{`int __attribute__((visibility("hidden"))) * sym;`, true},
+		{`int * sym __attribute__((visibility("hidden")));`, true},
+		{`int * __attribute__((visibility("hidden"))) other, sym __attribute__((visibility("hidden")));`, true},
+		{`extern int * __attribute__((weak)) __attribute__((visibility("hidden"))) sym(int);`, false},
+	} {
+		_, l := parseAttrs(tt.src)
+		if l.errors > 0 {
+			t.Errorf("%s: %s", tt.src, l.firstError)
+			continue
+		}
+		s := l.symAttrs["sym"]
+		if hidden := s != nil && s.Visibility == uint8(elf.STV_HIDDEN); hidden != tt.hidden {
+			t.Errorf("%s: hidden %v, want %v", tt.src, hidden, tt.hidden)
+		}
+	}
+	// The other attributes behind the "*" are the declaration's, as in gcc.
+	prog, l := parseAttrs(`extern int * __attribute__((weak)) __attribute__((visibility("hidden"))) sym(int);`)
+	if l.errors > 0 || !prog.Children[0].IsWeak {
+		t.Errorf("weak behind the * and in front of a visibility: not applied (%s)", l.firstError)
 	}
 }
 

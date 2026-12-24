@@ -394,8 +394,6 @@ var stdAttrDiffers = map[string]string{
 		returns_twice: F1 F2 F3 F4 F5 F6 F20 O5`,
 	"gcc's code for a parameter of an over-aligned type is other code, though it does not align the parameter in the frame either": `
 		aligned: P2`,
-	"__attribute__((visibility)) behind the * of a declarator hides what is declared (TestAttrSpellings), where gcc ignores it for a pointer type; in brackets it is ignored": `
-		visibility: V5 V5b`,
 }
 
 // stdAttrWarns lists, as stdAttrDiffers does, the cells in which gaston does
@@ -558,6 +556,16 @@ var stdAttrWarningRows = []struct {
 	{"struct [[gnu::visibility(\"hidden\")]] { int i; } x;", nil},
 	{"union [[gnu::visibility(\"hidden\")]] u { int i; }; enum [[gnu::visibility(\"hidden\")]] e { A };", []string{"'visibility' attribute ignored on types"}},
 	{"struct [[gnu::visibility(\"hidden\")]] s;", []string{"'visibility' attribute ignored on types"}},
+	// behind the "*" of a declarator, in both spellings, and where else the attributes of a type stand
+	{"int * [[gnu::visibility(\"hidden\")]] p; int * __attribute__((visibility(\"hidden\"))) q;", []string{"'visibility' attribute ignored on non-class types"}},
+	{"int * const __attribute__((visibility(\"hidden\"))) p = 0;", []string{"'visibility' attribute ignored on non-class types"}},
+	{"int * __attribute__((unused)) __attribute__((visibility(\"hidden\"))) p, * __attribute__((unused, visibility(\"hidden\"))) q;", []string{"'visibility' attribute ignored on non-class types"}},
+	{"int * __attribute__((visibility(\"hidden\"))) f(void) { return 0; }", []string{"'visibility' attribute ignored on non-class types"}},
+	{"int (* __attribute__((visibility(\"hidden\"))) fp)(void); void g(int * __attribute__((visibility(\"hidden\"))) p);", []string{"'visibility' attribute ignored on non-class types"}},
+	{"struct s { int * __attribute__((visibility(\"hidden\"))) m; }; typedef int * __attribute__((visibility(\"hidden\"))) tp;", []string{"'visibility' attribute ignored on non-class types"}},
+	{"unsigned long z = sizeof(int * __attribute__((visibility(\"hidden\")))), y = sizeof(int * [[gnu::visibility(\"hidden\")]]);", []string{"'visibility' attribute ignored on non-class types"}},
+	{"int [[gnu::visibility(\"hidden\")]] v, a[3] [[gnu::visibility(\"hidden\")]], f(void) [[gnu::visibility(\"hidden\")]];", []string{"'visibility' attribute ignored on non-class types"}},
+	{"int __attribute__((visibility(\"hidden\"))) * p;", nil}, // in front of the "*" it is the declaration's
 	{"[[gnu::packed]] int v;", []string{"'packed' attribute ignored"}},
 	{"int v [[gnu::packed]];", []string{"'packed' attribute ignored"}},
 	{"int [[gnu::packed]] v;", []string{"'packed' attribute ignored for type 'int'"}},
