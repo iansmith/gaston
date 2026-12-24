@@ -231,6 +231,24 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"int b[2][2] = { [0 ... 1] = { 1, 2 }, [0][0] = iv }; int c[2][3] = { [0 ... 1] = iv }; int d[] = { [2 ... 4] = iv, 1 };", ""},
 		{"_Static_assert(sizeof((int[]){ [2 ... 4] = 1, 2 }) == 6 * sizeof(int) && sizeof((char[]){ [0 ... 9] = 1, [2 ... 3] = 2 }) == 10, \"\");", ""},
 
+		// an address in a bit-field of a static object
+		{"static struct { int a : 3; long x : 40; int y; } e = { 1, (long)&iv, 5 };", "initializer element is not computable at load time: an address in the bit-field 'x'"},
+		{"static struct { long x : 63; } e = { (long)&iv };", "not computable at load time"},
+		{"static struct { int x : 32; } e = { (long)&iv };", "not computable at load time"},
+		{"static struct { unsigned char c : 3; unsigned long x : 61; } e = { 1, (unsigned long)arr };", "not computable at load time"},
+		{"static struct { long x : 40; } e = { (long)\"abc\" };", "not computable at load time"},
+		{"static struct { long x : 40; } e = { (long)vf + 1 };", "not computable at load time"},
+		{"static struct { long x : 40; } e = { (long)&arr[2] };", "not computable at load time"},
+		{"static struct { long x : 40; } e = { .x = (long)&sv.a };", "not computable at load time"},
+		{"static struct { long x : 40; } e[2] = { [0 ... 1] = { (long)&iv } };", "not computable at load time"},
+		{"static union { long x : 40; int y; } e = { (long)&iv };", "not computable at load time"},
+		{"static struct { struct { long x : 40; } in; } e = { { (long)&iv } };", "not computable at load time"},
+		{"static struct { long x : 40; } e = { (long)&&lab }; lab:;", "not computable at load time"},
+		{"static struct { long x : 64; int y; } e = { (long)&iv, 5 }; static struct { int a; unsigned long x : 64; } e2 = { 1, (unsigned long)arr + 4 };", ""},
+		{"static struct { long x : 40; } e = { (long)(&arr[2] - &arr[0]) }; static struct { _Bool b : 1; unsigned u : 1; } e2 = { &iv, &iv != 0 };", ""},
+		{"struct { long x : 40; } e = { (long)&iv }; e.x = (long)arr; static struct { long x : 64; } e2 = { (long)&&lab }; lab:;", ""},
+		{"static struct { long x : 64; } e[2] = { [0 ... 1] = { (long)&iv } }; static union { long x : 64; int y; } e2 = { (long)&iv };", ""},
+
 		// __attribute__((mode))
 		{"float x __attribute__((mode(SI)));", "mode 'SI' applied to inappropriate type"},
 		{"int x __attribute__((mode(SF)));", "mode 'SF' applied to inappropriate type"},
@@ -287,6 +305,23 @@ func TestGNUExtensionErrors(t *testing.T) {
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+		}
+	}
+}
+
+// TestBitFieldAddressUnaligned: a bit-field of 64 bits that does not start at
+// a byte cannot take an address either. gcc 13 reports it, and every 64-bit
+// bit-field of a packed struct, when it writes the object ("invalid initial
+// value for member 'x'"), so not with -fsyntax-only. A file-scope compound
+// literal is a static object too.
+func TestBitFieldAddressUnaligned(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"int g; static struct { char c : 3; long x : 64; } __attribute__((packed)) e = { 1, (long)&g };",
+			"initializer element is not computable at load time: an address in the bit-field 'x'"},
+		{"int g; struct s { long x : 40; }; struct s *p = &(struct s){ (long)&g };", "global 'p': initializer must be a constant"},
+	} {
+		if got := compileError(t, tt.src); !strings.Contains(got, tt.want) {
+			t.Errorf("%s\n\tgot %q, want %q", tt.src, got, tt.want)
 		}
 	}
 }
