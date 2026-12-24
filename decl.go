@@ -219,6 +219,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 			l.Error(invalidSpecifiers(ds.keywords))
 			ct = leafCType(TypeInt)
 		}
+		l.complexSpecifier(ds, ct)
 		ds.BaseType = ct
 	}
 	switch {

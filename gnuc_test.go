@@ -120,6 +120,22 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"__extension__ _Complex double c;", "......"},
 		{"#include <complex.h>\nint i;", "......"},
 	},
+	complexInteger: {
+		{"_Complex int c;", ".wEEEE"},
+		{"int _Complex long unsigned f(__complex__ char c);", ".wEEEE"},
+		{"int f(void) { return sizeof(_Complex int); }", ".wEEEE"},
+		{"int f(void) { return __real__ (_Complex short)5; }", ".wEEEE"},
+		{"struct s { signed _Complex c; };", ".wEEEE"},
+		{"typedef __typeof__(_Complex int) T;", ".wEEEE"},
+		{"__extension__ typedef _Complex int T; T a;", "......"},
+		{"__extension__ _Complex float c;", "......"},
+	},
+	plainComplex: {
+		{"_Complex c;", ".wEEEE"},
+		{"int f(void) { const __complex__ *p = 0; return !p; }", ".wEEEE"},
+		{"int f(void) { return sizeof(_Complex); }", ".wEEEE"},
+		{"__extension__ _Complex double c;", "......"},
+	},
 	int128Type: {
 		{"__int128 x;", ".wEEEE"},
 		{"int f(void) { return sizeof(unsigned __int128); }", ".wEEEE"},
