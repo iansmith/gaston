@@ -705,7 +705,7 @@ func (l *lexer) checkObjectType(n *Node, ct *CType) {
 	why := l.incomplete(ct)
 	switch {
 	case why == "":
-	case l.atFileScope() && len(n.Children) == 0 && ct.Kind == TypeStruct:
+	case l.atFileScope() && len(n.Children) == 0 && (ct.Kind == TypeStruct || ct.Kind == TypeVoid && ct.Enum != ""):
 		l.tentative = append(l.tentative, n)
 	case l.atFileScope() && len(n.Children) == 0 && ct.Kind == TypeIntArray:
 		// one element, unless completed later
@@ -718,7 +718,11 @@ func (l *lexer) checkObjectType(n *Node, ct *CType) {
 // that the types of all tentative definitions were completed.
 func (l *lexer) endOfFile() []*Node {
 	for _, n := range l.tentative {
-		if why := l.incomplete(structCType(n.StructTag)); why != "" {
+		ct := n.CT
+		if n.Type == TypeStruct {
+			ct = structCType(n.StructTag)
+		}
+		if why := l.incomplete(ct); why != "" {
 			l.srcPos = n.Pos // the lexer is done
 			l.Error(fmt.Sprintf("variable '%s' has incomplete type: %s", n.Name, why))
 		}
