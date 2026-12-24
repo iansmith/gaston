@@ -5,6 +5,11 @@
 the tracked `output/`. The linker adds the startup code and the system calls that
 programs need most (`emitPicolibcRuntime`).
 
+Those calls return what the kernel returns. `libc/read.c`, `write.c`, `close.c`,
+`lseek.c`, `kill.c`, `open.c`, `unlink.c` and `sbrk.c` define the functions that
+a program sees, with -1 and `errno` for a failure, over the linker's `__sys_`
+names; a link without the archive still has the plain calls.
+
 ## WIDE STRINGS GIVE WRONG OUTPUT, WITHOUT AN ERROR
 
 **In the default mode `printf` and `scanf` do not know the `l` of `%ls` and

@@ -1,0 +1,4 @@
+kill signal -1 1
+kill process -1 1
+kill itself 0 0
+raise signal 1 1
