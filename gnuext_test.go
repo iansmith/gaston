@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -760,4 +761,63 @@ func builtinConflicts(warnings string) int {
 		return -1
 	}
 	return n
+}
+
+// TestVLAMember: a member that is a variable length array (GNU) is refused
+// with a message that says so, in a function and in a parameter list. gcc
+// accepts each of these and, with -Wpedantic, says "a member of a structure or
+// union cannot have a variably modified type": GASTON_CHECK_GCC asks it.
+func TestVLAMember(t *testing.T) {
+	refused := []string{
+		"void f(int n) { struct { int a[n]; } s; (void)s; }",
+		"void f(int n) { struct s { int a, b[n], c[n]; }; }",
+		"void f(int n) { union { int a[n]; char c; } u; (void)u; }",
+		"void f(int n) { struct { int a[n][3]; } s; (void)s; }",
+		"void f(int n) { struct { int a[3][n]; } s; (void)s; }",
+		"void f(int n) { struct { struct { int a[n]; } in; int z; } s; (void)s; }",
+		"void f(int n) { struct { int a[n]; int w : 3; } s; (void)s; }",
+		"void f(int n) { typedef int T[n]; struct { T a; } s; (void)s; }",
+		"void f(int n) { typedef int T[n]; struct { int k; T a[2]; } s; (void)s; }",
+		"void f(int a, struct { int b[a]; } *c) { }",
+		"void f(int n) { int k = sizeof(struct { int a[n]; }); (void)k; }",
+		"void f(int n) { struct { int a[n++]; } s; (void)s; }",
+		"void f(void) { const int n = 4; struct { int a[n]; } s; (void)s; }",
+		// Known difference: the pointer is no trouble (see the typedef below),
+		// but its bound is in the member's declarator.
+		"void f(int n) { struct { int (*p)[n]; } s; (void)s; }",
+	}
+	for _, src := range refused {
+		if err, _ := compileWarnings(t, src+"\n"); !strings.Contains(err, vlaMember) || strings.Contains(err, "constant expression") {
+			t.Errorf("%s\n\tgot error %q", src, err)
+		}
+	}
+	// What is no such member: a pointer to a variable length array type, a
+	// bound that is a constant expression; and what is another error: the
+	// bound at file scope, which gcc refuses too, and a bound that is no
+	// integer.
+	for _, tt := range []struct{ src, want string }{
+		{"void f(int n) { typedef int T[n]; struct { T *p; } s; (void)s; }", ""},
+		{"void f(void) { struct { int a[(int)1.5 + 1]; } s; (void)s; }", ""},
+		{"void f(void) { enum { N = 3 }; struct { int a[N]; char b[sizeof(int[N])]; } s; (void)s; }", ""},
+		{"int n; struct s { int a[n]; };", "not an integer constant expression: " + notConstant},
+		{"void f(double n) { struct { int a[n]; } s; }", "not an integer constant expression: it is a floating-point expression"},
+	} {
+		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) || strings.Contains(err, vlaMember) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	files := make(map[string]string)
+	for i, src := range refused {
+		files[fmt.Sprintf("r%d.c", i)] = src + "\n"
+	}
+	dir := tree(t, files)
+	for i, src := range refused {
+		r := runIn(t, dir, "gcc", "-fsyntax-only", "-Wpedantic", fmt.Sprintf("r%d.c", i))
+		if r.status != 0 || !strings.Contains(r.stderr, "a member of a structure or union cannot have a variably modified type") {
+			t.Errorf("gcc: %s\n\texit %d\n%s", src, r.status, r.stderr)
+		}
+	}
 }

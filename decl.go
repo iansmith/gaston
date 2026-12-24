@@ -523,6 +523,11 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 					l.Error(fmt.Sprintf("size of array %s is too large", name))
 					ct = arrayCType(ct.Pointee, 1)
 				}
+			case ctx == inMember && (!l.atFileScope() || len(l.scope.protos) > 0) && l.atRunTime(dv.bound):
+				// In a function or a parameter list; at file scope gcc has
+				// an error as well.
+				l.Error(vlaMember)
+				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam:
 				ct = arrayCType(ct, l.constIntExpr(dv.bound)) // reports the error
 			default:
@@ -929,6 +934,12 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	var out []*Node
 	for _, d := range decls {
 		ct, _ := l.declared(ds, d, inMember)
+		if isVLA(ct) { // through a typedef name
+			l.Error(vlaMember)
+			for ct.Kind == TypeIntArray {
+				ct = ct.Pointee
+			}
+		}
 		attrs := ds.attrs
 		attrs.add(d.attrs)
 		n := ctNode(KindVarDecl, ct, d.Name)
