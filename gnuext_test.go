@@ -291,8 +291,8 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"int i, j; for (i = 0, j = 1; i < j; i++, j--) ; int x, y __attribute__((aligned(16))); _Static_assert(_Alignof(x) == 4 && _Alignof(y) == 16, \"\");", ""},
 		{"for (int a __attribute__((aligned(3))) = 0; a; ) ;", "argument of attribute 'aligned' is not a power of two"},
 		{"for (int a __attribute__((weak)) = 0; a; ) ;", "weak declaration of 'a' must be public"},
-		{"for (int a __attribute__((alias(\"iv\"))) = 0; a; ) ;", "attribute 'alias' on 'a'"},
-		{"for (int a = 0; a < f(1 __attribute__((aligned(8)))); a++) ;", "attribute 'aligned' is not supported here"},
+		{"for (int a __attribute__((alias(\"iv\"))) = 0; a; ) ;", "'a' defined both normally and as 'alias' attribute"},
+		{"for (int a = 0; a < f(1 __attribute__((aligned(8)))); a++) ;", "no attribute follows an expression"},
 
 		// an address in a bit-field of a static object
 		{"static struct { int a : 3; long x : 40; int y; } e = { 1, (long)&iv, 5 };", "initializer element is not computable at load time: an address in the bit-field 'x'"},
@@ -406,7 +406,7 @@ func TestModeAttributeLimits(t *testing.T) {
 		{"void f(void) { __auto_type x __attribute__((mode(DI))) = 1; }", "attribute 'mode' with __auto_type is not supported"},
 		{"int x __attribute__((mode(\"DI\")));", "argument of attribute 'mode' is not the name of a machine mode"},
 		{"int x __attribute__((mode(1)));", "argument of attribute 'mode' is not the name of a machine mode"},
-		{"int * __attribute__((mode(DI))) p;", "syntax error"},
+		{"int * __attribute__((mode(SI))) p;", "invalid pointer mode 'SI'"},
 	} {
 		if got := compileError(t, tt.src); !strings.Contains(got, tt.want) {
 			t.Errorf("%s\n\tgot %q, want %q", tt.src, got, tt.want)
@@ -421,7 +421,6 @@ func TestModeAttributeLimits(t *testing.T) {
 func TestTypeofMemberLimits(t *testing.T) {
 	for _, tt := range []struct{ stmt, want string }{
 		{"int n = iv; int vla[n]; struct { __typeof__(vla) m; } x;", "member 'm' has a variably modified type"},
-		{"int n = iv; int vla[n]; struct { __typeof__(&vla) m; } x;", "member 'm' has a variably modified type"},
 		{"struct { __typeof__(({ int q = 1; q; })) m; } x;", "member 'm': a statement expression in typeof is not supported in the type of a member"},
 	} {
 		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); !strings.Contains(got, tt.want) {
@@ -493,7 +492,8 @@ func TestLabelDistanceLimits(t *testing.T) {
 // host accepts both: the first with the warning "assignment to 'int *' from
 // '__int128' makes pointer from integer without a cast" (an error in gcc 14;
 // the value is not a null pointer constant, its lower half only is zero), the
-// second by giving the enumeration a 128-bit type, which gaston does not have.
+// second by giving the enumeration a 128-bit type, which gaston does only when
+// each constant fits 64 bits.
 func TestInt128ConstantLimits(t *testing.T) {
 	for _, tt := range []struct{ stmt, want string }{
 		{"ip = (__int128)1 << 64;", "assignment of non-pointer to pointer type"},

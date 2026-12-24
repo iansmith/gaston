@@ -705,6 +705,19 @@ func TestArrayStar(t *testing.T) {
 		{ok, "int (*g(int a))(int b[*]) { return 0; }", true},
 		{ok, "void g(int a[sizeof(int (*)(int b[*]))]) { }", true},
 		{ok, "void g(void) { void h(int a[*]); int k = sizeof(int (*)(int a[*])); (void)k; }", true},
+		{ok, "void g(int a[const *]); void h(int [const volatile *]), k(int n, int a[const *][*]), m(int a[const *][3]);", true},
+		{ok, "void g(int a[const *]); void g(int *const a) { }", true},
+		{ok, "void g(int *a, int b[const *a], int c[static *a]) { }", true},
+		{ok, "void g(void (*h)(int a[const *])) { } int (*k(int a[const *]))[3];", true},
+		{always, "void g(int a[const *]) { }", true},
+		{always, "void g(a) int a[const *]; { }", true},
+		{always, "void g(int a[static *]);", true},
+		{always, "void g(int a[static const *]);", true},
+		{always, "void g(int a[const static *]);", true},
+		{always, "void g(int a[3][const *]);", true},
+		{always, "void g(int (*a)[const *]);", true},
+		{always, "int a[const *];", true},
+		{always, "int i = sizeof(int [const *]);", true},
 		{always, "void g(int a[*]) { }", true},
 		{always, "void g(int a[3][*]) { }", true},
 		{always, "void g(int (*a)[*]) { }", true},
@@ -785,7 +798,7 @@ func TestExcessElementsRun(t *testing.T) {
 // checkGccWarnings compiles testdata/<name>.c and requires the warnings that
 // testdata/<name>.warnings has, as warningLines gives them; GASTON_CHECK_GCC=1
 // requires them of gcc too.
-func checkGccWarnings(t *testing.T, name string) {
+func checkGccWarnings(t *testing.T, name string, opts ...string) {
 	t.Helper()
 	data, err := os.ReadFile("testdata/" + name + ".warnings")
 	if err != nil {
@@ -801,7 +814,8 @@ func checkGccWarnings(t *testing.T, name string) {
 		compilers = append(compilers, "gcc")
 	}
 	for _, compiler := range compilers {
-		got := runIn(t, src, compiler, "-c", "-o", filepath.Join(t.TempDir(), "t.o"), name+".c")
+		args := append(append([]string{}, opts...), "-c", "-o", filepath.Join(t.TempDir(), "t.o"), name+".c")
+		got := runIn(t, src, compiler, args...)
 		if got.status != 0 {
 			t.Fatalf("%s: %s", compiler, got.stderr)
 		}
@@ -1931,4 +1945,159 @@ func TestBlockExternScope(t *testing.T) {
 // program prints.
 func TestBlockExternScopeRun(t *testing.T) {
 	checkGccProgram(t, "testdata/block_extern_scope.want", "testdata/block_extern_scope.c")
+}
+
+// TestWideShiftConstant: a constant shifted by a constant count of the width
+// of its type or more, up to 2^31. gcc 13 warns (-Wshift-count-overflow),
+// folds it to 0, or to -1 for a negative value shifted right, and takes the
+// result where it takes what it can fold: an enumerator, a bit-field width,
+// the index of a designator, a case label, in _Static_assert and in a static
+// initializer; -pedantic says there that it is no constant expression. It is
+// no array bound with static storage and no alignment, and a negative count
+// is not folded at all. gaston refused all of these as "known only at run
+// time".
+//
+// In a static initializer gcc's -pedantic message depends on what is between
+// the shift and the initializer: see shownWideShift.
+func TestWideShiftConstant(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "enum xe { XA = 1 << 32 };", true},
+		{ifPedantic, "enum xe { XA = (1 >> 40) + 2 };", true},
+		{ifPedantic, "enum xe { XA = -(1 << 32) };", true},
+		{ifPedantic, "enum xe { XA = ~(-1 >> 32) };", true},
+		{ifPedantic, "enum xe { XA = 1LL << 64 };", true},
+		{ifPedantic, "enum xe { XA = -1LL >> 70 };", true},
+		{ifPedantic, "enum xe { XA = 1u << 32 };", true},
+		{ifPedantic, "enum xe { XA = (__int128)1 << 128 == 0 };", true},
+		{ifPedantic, "enum xe { XA = 1 << 2147483647 };", true},
+		{ifPedantic, "enum xe { XA = (int)(double)(1 << 32) };", true},
+		{ifPedantic, "struct xs { int xm : (1 << 32) + 3; };", true},
+		{ifPedantic, "_Static_assert((1 << 32) == 0, \"zero\");", true},
+		{ifPedantic, "_Static_assert((-1 >> 32) == -1, \"sign\");", true},
+		{ifPedantic, "int xg[4] = { [(1 << 32) + 1] = 9 };", true},
+		{ifPedantic, "int xg = 1 << 32;", true},
+		{ifPedantic, "int xg = (1 << 32) + 7;", true},
+		{ifPedantic, "long xg = (long)(1 << 32);", true},
+		{ifPedantic, "int xg = !(1 << 32);", true},
+		{ifPedantic, "int xg = (1 << 32) ? 3 : 4;", true},
+		{ifPedantic, "int xg = 1 ? (1 << 32) : 4;", true},
+		{ifPedantic, "int xg = (1 << 32) || 1;", true},
+		{ifPedantic, "int xg = (1 >> 32) < 5;", true},
+		{ifPedantic, "double xg = 1 << 32;", true},
+		{ifPedantic, "unsigned char xg = (unsigned char)(1 << 32);", true},
+		{ifPedantic, "int xg[] = { 1 << 32, 2 };", true},
+		{ifPedantic, "struct { int xa; unsigned xb : 3; } xg = { 1, 1 << 33 };", true},
+		{ifPedantic, "switch (i) { case 1 << 32: break; }", false},
+		{ifPedantic, "switch (i) { case -(1 << 32) + 1: break; }", false},
+		{ifPedantic, "static int xl = 1 << 32;", false},
+		{ifPedantic, "enum { XL = 1 << 32 };", false},
+		{ifPedantic, "struct { int xm : (1 << 32) + 3; } xv; (void)xv;", false},
+		{ok, "int xg = -(1 << 32);", true},
+		{ok, "int xg = ~(1 << 32);", true},
+		{ok, "int xg = +(1 << 32);", true},
+		{ok, "int xg = -(1 << 32) + 1;", true},
+		{ok, "void *xg = (void *)(1 << 32);", true},
+		{ok, "double xg = (double)(1 << 32);", true},
+		{ok, "int xg = (int)(double)(1 << 32);", true},
+		{ok, "int xg = 0 ? 1 << 32 : 2;", true},
+		{ok, "int xg = 1 || (1 << 32);", true},
+		{ok, "int xg = 0 && (1 << 32);", true},
+		{ok, "int xg = sizeof(1 << 32);", true},
+		{ok, "enum xe { XA = 0 ? 1 << 32 : 2, XB = 1 || (1 << 32), XC = sizeof(1 << 32) };", true},
+		{ok, "i = 1 << 32; i = 1 >> 40; i = -1 >> 40; l = 1LL << 64;", false},
+		{ok, "int xl[2] = { 1 << 32, 1 }; (void)xl;", false},
+		{ok, "int xl[(1 << 32) + 2]; (void)xl;", false},
+		{unlessLoose, "int *xg = 1 << 32;", true},
+		{always, "enum xe { XA = 1 << -1 };", true},
+		{always, "enum xe { XA = 1 >> -1 };", true},
+		{always, "int xg = 1 << -1;", true},
+		{always, "struct xs { int xm : (1 << -1) + 3; };", true},
+		{always, "_Static_assert((1 << -1) == 0, \"x\");", true},
+		{always, "int xg[(1 << 32) + 2];", true},
+		{always, "struct xs { int xm[(1 << 32) + 2]; };", true},
+		{always, "_Alignas(((1 << 32) + 1) * 8) int xg;", true},
+		{always, "int xg = sizeof(int[(1 << 32) + 2]);", true},
+		{always, "static int xl[(1 << 32) + 2];", false},
+		{always, "switch (i) { case 1 << -1: break; }", false},
+	})
+	// The values, and the same shifts where they are computed at run time.
+	checkGccProgram(t, "testdata/shift_wide_const.want", "testdata/shift_wide_const.c")
+	// The warning is given once, also where the parser folds.
+	for _, src := range []string{
+		"enum { A = 1 << 32 };",
+		"struct s { int m : (1 << 32) + 3; };",
+		"int g = 1 << 32;",
+		"int y; void f(int x) { switch (x) { case 1 << 32: y = 1; } }",
+	} {
+		if _, warnings := compileWarnings(t, src); strings.Count(warnings, "left shift count >= width of type") != 1 || strings.Count(warnings, "warning:") != 1 {
+			t.Errorf("%s: warnings %q, want one of the shift count", src, warnings)
+		}
+	}
+}
+
+// TestEnumPointerOtherSign: "enum e *" and "unsigned *" point to compatible
+// types where enum e has no negative enumerator; "enum e *" and "int *" do
+// not, and for gcc they are not two types that differ in signedness either:
+// its diagnostic is -Wincompatible-pointer-types, not -Wpointer-sign, which
+// gcc 14 made an error. gaston had the second, a warning that only
+// -pedantic asked for. The same for an enumeration with a negative
+// enumerator and unsigned, and for the enumerations that have the size of
+// long.
+func TestEnumPointerOtherSign(t *testing.T) {
+	const big = "enum xb { XB = 0x100000000 } *xbp; enum xn { XN = -0x100000000 } *xnp; "
+	checkSeverities(t, []sevTest{
+		{unlessLoose, "ep = ip;", false},
+		{unlessLoose, "ip = ep;", false},
+		{unlessLoose, "np = up;", false},
+		{unlessLoose, "up = np;", false},
+		{unlessLoose, "enum e *x = ip; (void)x;", false},
+		{unlessLoose, "int *x = ep; (void)x;", false},
+		{unlessLoose, "const enum e *x = ip; (void)x;", false},
+		{unlessLoose, "const int *x = ep; (void)x;", false},
+		{unlessLoose, "unsigned *x = np; (void)x;", false},
+		{unlessLoose, "extern void g(enum e *); g(ip);", false},
+		{unlessLoose, "extern void g(int *); g(ep);", false},
+		{unlessLoose, "extern void g(enum neg *); g(up);", false},
+		{unlessLoose, "extern void g(unsigned *); g(np);", false},
+		{unlessLoose, "enum e *xr(int *p) { return p; }", true},
+		{unlessLoose, "int *xr(enum e *p) { return p; }", true},
+		{unlessLoose, "struct xs { enum e *m; } xv = {&i};", true},
+		{unlessLoose, "enum e xe; int *xp = &xe;", true},
+		{unlessLoose, big + "void xf(void) { xbp = lp; }", true},
+		{unlessLoose, big + "void xf(void) { lp = xbp; }", true},
+		{unlessLoose, big + "void xf(void) { xnp = ulp; }", true},
+		{unlessLoose, big + "void xf(void) { ulp = xnp; }", true},
+		{unlessLoose, big + "void xf(void) { xbp = llp; }", true},
+		{unlessLoose, big + "void xf(void) { xbp = ip; }", true},
+		{ok, "ep = up; up = ep; np = ip; ip = np;", false},
+		{ok, "enum e *x = up; unsigned *y = ep; enum neg *z = ip; int *w = np; (void)x; (void)y; (void)z; (void)w;", false},
+		{ok, "extern void g(enum e *, unsigned *, enum neg *, int *); g(up, ep, ip, np);", false},
+		{ok, "enum e *xr(unsigned *p) { return p; } int *xq(enum neg *p) { return p; }", true},
+		{ifPedantic, big + "void xf(void) { xbp = ulp; ulp = xbp; xnp = lp; lp = xnp; }", true}, // for the enumerators
+		{ok, "ep = (enum e *)ip; ip = (int *)ep; ep = 0; ip = (void *)ep;", false},
+	})
+	// The options act on it as on any two incompatible pointer types.
+	bin := driverBin(t)
+	outcome := func(cc, stmt, opts string) string {
+		dir := tree(t, map[string]string{"a.c": "enum e { A } *ep; int *ip; long *lp;\nvoid f(void) { " + stmt + " }\n"})
+		got := runIn(t, dir, cc, append(strings.Fields(opts), "-c", "-o", os.DevNull, "a.c")...)
+		if got.status != 0 {
+			return "refused " + got.stderr
+		}
+		return "accepted " + got.stderr
+	}
+	for _, opts := range []string{
+		"", "-fpermissive", "-w", "-w -fpermissive", "-Werror", "-fpermissive -Werror", "-pedantic-errors", "-fpermissive -pedantic-errors",
+		"-Wno-incompatible-pointer-types", "-Wno-error=incompatible-pointer-types", "-Wno-pointer-sign", "-Wall -Wextra -pedantic",
+		"-Werror=incompatible-pointer-types", "-fpermissive -Werror=incompatible-pointer-types", "-fpermissive -Wno-incompatible-pointer-types",
+	} {
+		if got, want := outcome(bin, "ep = ip;", opts), outcome(bin, "lp = ip;", opts); got != want {
+			t.Errorf("%q: enum e * from int *: %s\nlong * from int *: %s", opts, got, want)
+		}
+	}
+	if checkGcc() {
+		if got := outcome("gcc", "ep = ip;", ""); !strings.HasPrefix(got, "accepted ") || !strings.Contains(got, "[-Wincompatible-pointer-types]") {
+			t.Errorf("gcc: %s", got)
+		}
+	}
 }

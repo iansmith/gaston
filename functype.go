@@ -21,6 +21,8 @@ type FuncType struct {
 	Variadic bool     // declared with a trailing "..."
 	NoProto  bool     // declared as f(), but in C2X: parameter types unknown
 
+	NoReturn bool // the attribute noreturn of a pointer to it (noreturn.go)
+
 	// Attributes about a result that is not used (unusedresult.go).
 	WarnUnused bool    // warn_unused_result, which is part of the type
 	Nodiscard  *string // the reason of nodiscard, on the function that is declared with this type

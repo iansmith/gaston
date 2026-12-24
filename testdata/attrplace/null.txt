@@ -1,0 +1,21 @@
+# What gcc 13.3 for aarch64 does with -O0 -c for __attribute__((a)) in each place of
+# TestAttrPlaces (attrplace_test.go): see attrPlaceVerdict.
+# UPDATE_ATTRPLACE=1 GASTON_CHECK_GCC=1 go test -run TestAttrPlaces writes this file.
+n1 void f(int c) { switch (c) { case 1: undef(); @; } }
+	fallthrough: = | attribute '%' not preceding a case label or default label
+	assume: =
+n2 void f(int c) { switch (c) { case 1: if (c) @; else undef(); default: ; } }
+	fallthrough assume: =
+n3 void f(int c) { switch (c) { case 1: if (c) @ undef(); default: ; } }
+	fallthrough: ! | '%' attribute not followed by ';'
+	assume: ! | '%' attribute not followed by ';' | only attribute 'fallthrough' or '%' can be applied to a null statement
+n4 void f(int c) { switch (c) { case 1: undef(); @ int x; default: ; } }
+	fallthrough assume: = | '%' attribute ignored | '%' attribute not followed by ';'
+n5 void f(int c) { switch (c) { case 1: undef(); @ default: ; } }
+	fallthrough assume: error
+n6 void f(int c) { switch (c) { case 1: undef(); lab: @; default: ; } if (c) goto lab; }
+	fallthrough assume: = | '%' attribute ignored
+n7 void f(void) @; int v @; struct s {int a @;}; typedef int T @; enum e {A @};
+	fallthrough assume: = | '%' attribute ignored
+n8 void f(int a @, int * @ p); unsigned long sz = sizeof(int @);
+	fallthrough assume: = | '%' attribute ignored

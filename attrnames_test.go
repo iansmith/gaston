@@ -71,13 +71,21 @@ func TestAttributeNames(t *testing.T) {
 	}
 
 	// Ignored: accepted, and nothing said, in either spelling.
+	// Two are for a null statement, and gcc says that of them for a variable.
 	ignored := sortedNames(ignoredAttrs)
 	var both []string
 	for _, n := range ignored {
-		both = append(both, n, "__"+n+"__")
+		if n != "assume" && n != "fallthrough" {
+			both = append(both, n, "__"+n+"__")
+		}
 	}
 	if names, r := ignoredNames(t, bin, declare(both)); r.status != 0 || len(names) != 0 || r.stderr != "" {
 		t.Errorf("ignored attributes: status %d, reported %v\n%s", r.status, names, r.stderr)
+	}
+
+	null := "a.c:1: warning: 'assume' attribute ignored\na.c:2: warning: 'fallthrough' attribute ignored\n"
+	if _, r := ignoredNames(t, bin, declare([]string{"assume", "__fallthrough__"})); r.status != 0 || r.stderr != null {
+		t.Errorf("attributes of a null statement: status %d\n%s", r.status, r.stderr)
 	}
 
 	// Not an attribute: a warning for each, and an error under -Werror.

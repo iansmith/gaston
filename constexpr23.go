@@ -74,7 +74,7 @@ func (l *lexer) constexprType(g *declGroup, d *Declarator, ct *CType) *CType {
 		return ct
 	case len(g.nodes) > 0:
 		l.Error("'constexpr' may only be used with a single declarator")
-	case variablyModified(ct):
+	case variablyModified(ct, l.sym.structDefs):
 		l.Error("'constexpr' object has variably modified type")
 	}
 	if ds.newTag != "" {
@@ -173,7 +173,7 @@ func (l *lexer) storeLiteral(tn *TypeName, lit *Node) {
 		l.Error("'" + s.thread + "' used with 'register'")
 	case s.thread != "" && !s.static && !file:
 		l.Error("compound literal implicitly auto and declared '" + s.thread + "'")
-	case s.constexpr && variablyModified(tn.CT):
+	case s.constexpr && variablyModified(tn.CT, l.sym.structDefs):
 		l.Error("'constexpr' object has variably modified type")
 	}
 	lit.IsStatic, lit.IsRegister, lit.Constexpr, lit.IsThread = s.static || l.atFileScope(), s.register, s.constexpr, s.thread != ""

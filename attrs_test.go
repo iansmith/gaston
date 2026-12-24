@@ -65,10 +65,15 @@ func TestAttrSpellings(t *testing.T) {
 					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice" || name == "no_instrument_function" || name == "used" || name == "noreturn") && !strings.Contains(decl, "sym(int)") {
 						continue // for functions only, or recorded for those only
 					}
-					if name == "visibility" {
-						// Behind the "*" it would be the pointer type's, where it says
-						// nothing: TestAttrPointerVisibility.
+					if name == "visibility" || name == "aligned" {
+						// Behind the "*" it would be the pointer type's, where a
+						// visibility says nothing and an alignment is not that of
+						// what is declared: TestAttrPointerVisibility,
+						// TestAttrPointerType.
 						decl = strings.Replace(decl, "*%s", "%s *", 1)
+					}
+					if name == "gnu_inline" {
+						decl = "inline " + decl // ignored in a declaration that does not say so: TestGNUInlineDeclarations
 					}
 					src := "int sym0;\n" + fmt.Sprintf(decl, attr)
 					prog, l := parseAttrs(src)
@@ -93,7 +98,6 @@ func TestAttrSpellings(t *testing.T) {
 	}
 	for _, src := range []string{
 		"struct __attribute__((%s)) s { char c; long l; };",
-		"struct s __attribute__((%s)) { char c; long l; };",
 		"struct s { char c; long l; } __attribute__((%s));",
 		"typedef struct { char c; long l; } __attribute__((%s)) s;",
 	} {
@@ -235,7 +239,6 @@ func TestAttrErrors(t *testing.T) {
 		"_Alignas(8) typedef int t;",
 		"typedef int t __attribute__((aligned(8))); t a[2];",
 		"typedef struct { char c[12]; } t __attribute__((aligned(8))); t a[2];",
-		"struct s { int x __attribute__((weak)); };",
 		"void f(int x __attribute__((aligned(8))));",
 		"void f(void) { int x __attribute__((weak)); }",
 		"void f(void) { static int x __attribute__((section(\"a\"))); }",
@@ -384,11 +387,11 @@ use STB_GLOBAL STV_DEFAULT defined`), "\n")
 	}
 }
 
-// TestAttrBlockScopeTag: a block-scope definition is recognised behind an
-// attribute between the tag and the braces.
+// TestAttrBlockScopeTag: a block-scope definition is recognised with an
+// attribute in front of the tag. (Behind it, gcc has none: TestAttrPlaces.)
 func TestAttrBlockScopeTag(t *testing.T) {
 	prog, l := parseAttrs(`struct s { int a; };
-int f(void) { struct s __attribute__((packed)) { char c; long b; }; struct s x; return sizeof x; }`)
+int f(void) { struct __attribute__((packed)) s { char c; long b; }; struct s x; return sizeof x; }`)
 	if l.errors > 0 {
 		t.Fatal(l.firstError)
 	}
@@ -572,17 +575,13 @@ func TestPackedEnum(t *testing.T) {
 			t.Errorf("%s\n\tgot error %q, warnings %q", src, err, warnings)
 		}
 	}
-	// What is an error. The last two gcc accepts: it ignores "aligned" on an
-	// enumerated type, with a warning where the type is packed (known
-	// difference: here "aligned" on an enumerated type is an error).
+	// What is an error.
 	refused := []struct{ src, want string }{
 		{"enum __attribute__((packed)) e { A, B }; struct s { enum e v : 9; };", "width of bit-field 'v' exceeds its type"},
 		{"enum __attribute__((packed)) e { A, B }; enum e { C };", "redefinition of 'enum e'"},
 		{"enum __attribute__((packed(1))) e { A, B };", "wrong number of arguments specified for 'packed' attribute"},
 		{"enum __attribute__((packed)) { };", "syntax error"},
 		{"enum __attribute__((packed)) e { A, B }; _Static_assert(sizeof(enum e) == 4, \"four\");", "four"},
-		{"enum __attribute__((packed, aligned(4))) e { A, B };", "attribute 'aligned' is not supported here"},
-		{"enum __attribute__((aligned(8))) e { A, B };", "attribute 'aligned' is not supported here"},
 	}
 	for _, tt := range refused {
 		if err, _ := compileWarnings(t, tt.src+"\n"); !strings.Contains(err, tt.want) {
@@ -975,6 +974,8 @@ static int w_static __attribute__((copy(v_weak), used)) = 3;
 		{"int v __attribute__((aligned(64))); void f(void) { int a __attribute__((copy(v))); _Static_assert(_Alignof(a) == 64, \"\"); }", ""},
 		{"extern int v __attribute__((aligned(64))); int v; int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
 		{"int v __attribute__((aligned(64))), w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v$ __attribute__((aligned(64))), w __attribute__((copy(v$))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
+		{"int v\\u00e9 __attribute__((aligned(64))), w __attribute__((copy(vé))); _Static_assert(_Alignof(w) == 64, \"\");", ""},
 		// What is no attribute of the declaration is not copied.
 		{"typedef int T __attribute__((aligned(64))); T a; int b __attribute__((copy(a))); _Static_assert(_Alignof(b) == 4, \"\");", ""},
 		{"_Alignas(64) int v; int w __attribute__((copy(v))); _Static_assert(_Alignof(w) == 4, \"\");", ""},
@@ -1018,6 +1019,7 @@ static int w_static __attribute__((copy(v_weak), used)) = 3;
 	// or "accepted" with the reason in the comment.
 	refused := []struct{ src, want, inGcc string }{
 		{"void g(void) __attribute__((copy(f)));", "'f' undeclared here (not in a function)", ""},
+		{"void f(void); void g(void) __attribute__((copy(f$)));", "'f$' undeclared here (not in a function)", ""},
 		{"void h(void) { void g(void) __attribute__((copy(zz))); }", "'zz' undeclared (first use in this function)", ""},
 		{"int v __attribute__((copy(v)));", "'v' undeclared here (not in a function)", ""},
 		{"int w __attribute__((copy(printf)));", "'printf' undeclared here (not in a function)", ""},
@@ -1030,14 +1032,14 @@ static int w_static __attribute__((copy(v_weak), used)) = 3;
 		{"typedef int T; void g(void) __attribute__((copy(T)));", "attribute 'copy' is supported only with the name of a function or a variable", "expected expression before 'T'"},
 		// What a copied attribute cannot be on, as if it were written there.
 		{"int v __attribute__((section(\"x\"))); void f(void) { int a __attribute__((copy(v))); }", "attribute 'section' on 'a', which is not a global symbol", "section attribute cannot be specified for local variables"},
-		{"int v __attribute__((section(\"x\"), aligned(64))); typedef int T __attribute__((copy(v)));", "attribute 'section' is not supported here", "section attribute not allowed for 'T'"},
-		{"int v __attribute__((section(\"x\"))); struct s { int m __attribute__((copy(v))); };", "attribute 'section' on 'm', which is not a global symbol", "section attribute not allowed for 'm'"},
+		{"int v __attribute__((section(\"x\"), aligned(64))); typedef int T __attribute__((copy(v)));", "section attribute not allowed for 'T'", ""},
+		{"int v __attribute__((section(\"x\"))); struct s { int m __attribute__((copy(v))); };", "section attribute not allowed for 'm'", ""},
 		// gcc copies from the declaration that an expression refers to.
 		{"int v[2] __attribute__((aligned(64))); int w __attribute__((copy(v[0])));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
 		{"int v __attribute__((aligned(64))); int w __attribute__((copy(*&v)));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
 		{"void f(void) __attribute__((section(\"a\"))); void g(void) __attribute__((copy(&f)));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
 		{"void f(void) __attribute__((section(\"a\"))); void g(void) __attribute__((copy(*f)));", "attribute 'copy' is supported only with the name of a function or a variable", "accepted"},
-		{"int v __attribute__((aligned(64))); void f(int p __attribute__((copy(v))));", "attribute 'aligned' is not supported here", "alignment may not be specified for 'p'"},
+		{"int v __attribute__((aligned(64))); void f(int p __attribute__((copy(v))));", "alignment may not be specified for 'p'", ""},
 	}
 	for _, tt := range refused {
 		if err, _ := compileWarnings(t, tt.src+"\n"); !strings.Contains(err, tt.want) {

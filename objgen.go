@@ -705,6 +705,14 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	}
 	customVarSyms(true)
 
+	aliasSymIdx := make(map[string]int) // alias name → symtab index
+	for _, a := range irp.Aliases {
+		if a.IsStatic {
+			aliasSymIdx[a.Name] = len(syms)
+			syms = append(syms, symRec{nameIdx: strtab.add(a.Name)}) // the rest when all symbols are known
+		}
+	}
+
 	// First global symbol index (all STB_LOCAL symbols emitted above this point).
 	firstGlobal := len(syms)
 
@@ -809,8 +817,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			if _, isAlias := aliasTargets[gbl.Name]; isAlias {
 				continue // will be emitted as a defined alias symbol below
 			}
-			// Like gcc, emit no symbol for an object that is only declared.
-			if !gbl.IsWeak && !externUsed(gbl.Name) {
+			// Like gcc, emit no symbol for an object that is only declared,
+			// be it weak or not.
+			if !externUsed(gbl.Name) {
 				continue
 			}
 			if _, ok := externSymNames[gbl.Name]; !ok {
@@ -909,91 +918,39 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		return target
 	}
 
-	// Emit alias symbols: defined symbols with the same value+section as their target.
-	aliasSymIdx := make(map[string]int) // alias name → symtab index
-	for _, a := range irp.Aliases {
-		idx := len(syms)
-		aliasSymIdx[a.Name] = idx
-		nameIdx := strtab.add(a.Name)
-		if a.IsFunc {
-			// Function alias: look up the target's code offset.
-			// Follow alias chains (e.g. gammal → gamma → lgamma).
-			targetLabel := funcLabel(resolveAliasTarget(a.Target))
-			// Check default cb first, then custom cbs.
-			var wordIdx int
-			var shndx uint16
-			var found bool
-			if wi, ok := cb.labels[targetLabel]; ok {
-				wordIdx = wi
-				shndx = objSecText
-				found = true
-			}
-			if !found {
-				for _, ces := range customExecList {
-					if wi, ok := ces.cb.labels[targetLabel]; ok {
-						wordIdx = wi
-						shndx = ces.secIdx
-						found = true
-						break
-					}
-				}
-			}
-			if !found {
-				return fmt.Errorf("alias %q: target function %q not found in object", a.Name, a.Target)
-			}
-			syms = append(syms, symRec{
-				nameIdx: nameIdx,
-				info:    (1 << 4) | 2, // STB_GLOBAL | STT_FUNC
-				shndx:   shndx,
-				value:   uint64(wordIdx) * 4,
-			})
-		} else {
-			// Variable alias: copy the target symbol's section and value.
-			targetIdx, ok := globalSymIdx[resolveAliasTarget(a.Target)]
-			if ok {
-				target := syms[targetIdx]
-				syms = append(syms, symRec{
-					nameIdx: nameIdx,
-					info:    uint8(elf.STB_GLOBAL)<<4 | target.info&0xf,
-					shndx:   target.shndx,
-					value:   target.value,
-					size:    target.size,
-				})
-			} else {
-				// Fallback: the alias may point to a function whose type was not
-				// resolved (e.g. __typeof(fn) aliases where TypeTypeof was not
-				// resolved to TypeFuncPtr). Try the function code-label lookup.
-				// Also follow alias chains.
-				targetLabel := funcLabel(resolveAliasTarget(a.Target))
-				var wordIdx int
-				var shndx uint16
-				var found bool
-				if wi, ok2 := cb.labels[targetLabel]; ok2 {
-					wordIdx = wi
-					shndx = objSecText
-					found = true
-				}
-				if !found {
-					for _, ces := range customExecList {
-						if wi, ok2 := ces.cb.labels[targetLabel]; ok2 {
-							wordIdx = wi
-							shndx = ces.secIdx
-							found = true
-							break
-						}
-					}
-				}
-				if !found {
-					return fmt.Errorf("alias %q: target %q not found in object (tried variable and function)", a.Name, a.Target)
-				}
-				syms = append(syms, symRec{
-					nameIdx: nameIdx,
-					info:    (1 << 4) | 2, // STB_GLOBAL | STT_FUNC
-					shndx:   shndx,
-					value:   uint64(wordIdx) * 4,
-				})
+	// Alias symbols have the value and the section of their target. A static
+	// one has its entry already, among the local symbols.
+	aliasSym := func(a IRAlias) (symRec, bool) {
+		target := resolveAliasTarget(a.Target) // (e.g. gammal → gamma → lgamma)
+		if i, ok := globalSymIdx[target]; ok {
+			sym := syms[i]
+			return symRec{info: sym.info & 0xf, shndx: sym.shndx, value: sym.value, size: sym.size}, true
+		}
+		label := funcLabel(target)
+		if word, ok := cb.labels[label]; ok {
+			return symRec{info: uint8(elf.STT_FUNC), shndx: objSecText, value: uint64(word) * 4}, true
+		}
+		for _, ces := range customExecList {
+			if word, ok := ces.cb.labels[label]; ok {
+				return symRec{info: uint8(elf.STT_FUNC), shndx: ces.secIdx, value: uint64(word) * 4}, true
 			}
 		}
+		return symRec{}, false
+	}
+	for _, a := range irp.Aliases {
+		sym, ok := aliasSym(a)
+		if !ok {
+			return fmt.Errorf("alias %q: target %q not found in object", a.Name, a.Target)
+		}
+		if a.IsStatic {
+			sym.nameIdx = syms[aliasSymIdx[a.Name]].nameIdx
+			syms[aliasSymIdx[a.Name]] = sym
+			continue
+		}
+		sym.nameIdx = strtab.add(a.Name)
+		sym.info |= uint8(elf.STB_GLOBAL) << 4
+		aliasSymIdx[a.Name] = len(syms)
+		syms = append(syms, sym)
 	}
 
 	// The size of a function symbol, and of an alias of one, is that of the

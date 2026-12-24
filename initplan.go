@@ -38,6 +38,10 @@ type initLeaf struct {
 
 	Bits *StructField // the bit-field that starts at Off, if any
 
+	// Literal is the value in Expr if that is a compound literal which GNU C
+	// takes for a constant if the value is one: see literalValue.
+	Literal *Node
+
 	Const *constVal // value of Expr, set by initPlan.fold for static objects
 
 	// seq orders the leaves as their initializers are in the source: a
@@ -117,6 +121,7 @@ type initPlanner struct {
 	errs     *[]string
 	entry    *Node // the initializer or list entry being applied
 	isStatic bool
+	inList   bool     // the initializer is a brace-enclosed list
 	top      initType // the type of the object
 	elems    int      // array elements around the subobject being initialized
 	flexible bool     // the initialization of a flexible array member was reported
@@ -188,7 +193,7 @@ func planInit(decl, init *Node, isStatic bool, st *symTable, errs *[]string) *in
 // planInitChecked is planInit where the expressions in checked are
 // type-checked already.
 func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]string, checked ...*Node) *initPlan {
-	p := &initPlanner{st: st, errs: errs, entry: init, isStatic: isStatic,
+	p := &initPlanner{st: st, errs: errs, entry: init, isStatic: isStatic, inList: init.Kind == KindInitList,
 		scalars: make(map[[2]int]int), structs: make(map[int]int), picked: make(map[unionKey]int), checked: make(map[*Node]bool),
 		casts: make(map[*Node]*Node), pickedAt: make(map[unionKey]int)}
 	for _, n := range checked {
@@ -298,7 +303,11 @@ func (p *initPlanner) excess(t initType, c *initCursor) {
 		}
 	}
 	if !p.repeat {
-		checkExcessInit(e, p.st, p.errs)
+		if t.kind == TypeIntArray && !initTypeOf(t.ct.Pointee).isAggregate() {
+			checkExpr(scalarInit(e.Children[0], false, p.st, p.errs), p.st, p.errs)
+		} else {
+			checkExcessInit(e, p.st, p.errs)
+		}
 	}
 	p.pedwarn("excess elements in %s initializer", what)
 	c.pos++
@@ -563,9 +572,15 @@ func (p *initPlanner) tooLarge() {
 // scalarInit strips the optional braces from the initializer of a scalar. The
 // elements after the first are checked, not evaluated, and dropped with gcc's
 // warning, which is one that ISO C requires; a complex object is a scalar
-// here too, so "{1.0, 2.0}" gives it the real part 1.
-func scalarInit(v *Node, st *symTable, errs *[]string) *Node {
-	for v.Kind == KindInitList {
+// here too, so "{1.0, 2.0}" gives it the real part 1. GCC warns about braces
+// that are not those of the whole initializer.
+func scalarInit(v *Node, whole bool, st *symTable, errs *[]string) *Node {
+	for ; v.Kind == KindInitList; whole = false {
+		if !whole {
+			outer := st.enter(v.Pos, errs)
+			st.warn("braces around scalar initializer")
+			st.leave(outer, errs)
+		}
 		if len(v.Children) == 0 {
 			return &Node{Kind: KindNum, Type: TypeInt}
 		}
@@ -596,16 +611,18 @@ func checkExcessInit(n *Node, st *symTable, errs *[]string) {
 
 // scalar initializes a scalar from an expression, which may be in braces.
 func (p *initPlanner) scalar(t initType, off int, v *Node) {
-	p.bits(t, off, v, nil)
+	p.bits(t, off, v, nil, true)
 }
 
-func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
+// bits initializes a scalar, the member f if that is not nil. whole: v is all
+// of the initializer of an object.
+func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField, whole bool) {
 	var unreported []string
 	errs := p.errs
 	if p.repeat {
 		errs = &unreported
 	}
-	v = scalarInit(v, p.st, errs)
+	v = scalarInit(v, whole, p.st, errs)
 	p.check(v)
 	if v.Type == TypeVoid {
 		// checkValues, which reports this elsewhere, does not look into the
@@ -626,9 +643,17 @@ func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
 		}
 	}
 	if !p.repeat {
+		if f != nil && f.IsBitField {
+			p.st.intoBits = f.BitWidth
+		}
 		p.st.checkConversion(t.ct, v, "initialization", p.errs)
 	}
 	l := initLeaf{Off: off, Type: t.kind, Tag: t.tag, Expr: v}
+	if p.inList {
+		l.Literal = p.st.literalValue(v, nil)
+	} else {
+		l.Literal = p.st.literalValue(v, t.ct)
+	}
 	size := 0
 	if f != nil && f.IsBitField {
 		l.Bits = f
@@ -642,6 +667,40 @@ func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField) {
 	}
 	p.punchAt(key, l.Type == TypeStruct)
 	p.scalars[key] = p.add(l, size)
+}
+
+// literalValue returns the value in n if n is a compound literal of a scalar
+// type, else nil. A compound literal is an lvalue, which is no constant; only
+// where it is a whole initializer of a static object GCC puts the value in
+// its place, as it does for an array: "int x = (int){3};", but not in
+// "(int){3} + 1". In a brace-enclosed list the literal may be of any type
+// (ct is nil), elsewhere only of the type ct of the object, but may be the
+// operand that a constant condition selects.
+func (st *symTable) literalValue(n *Node, ct *CType) *Node {
+	if n.Kind == KindTernary && ct != nil {
+		c, ok := st.evalConst(n.Children[0])
+		if !ok || c.weak {
+			return nil
+		}
+		arm := n.Children[2]
+		if c.isTrue() {
+			arm = n.Children[1]
+		}
+		n = arm
+	}
+	if n.Kind != KindCompoundLit || n.Init == nil || len(n.Init.Leaves) != 1 || n.Type == TypeStruct || n.Type == TypeIntArray ||
+		ct != nil && !compatible(unqualified(typeOf(n)), unqualified(ct)) {
+		return nil
+	}
+	l := &n.Init.Leaves[0]
+	v := l.Expr
+	if l.Literal != nil {
+		v = l.Literal
+	}
+	if v.Type != n.Type {
+		v = &Node{Pos: v.Pos, Kind: KindCast, Type: n.Type, CT: n.CT, Children: []*Node{v}}
+	}
+	return v
 }
 
 // whole initializes an aggregate from a single expression if it can be:
@@ -865,7 +924,7 @@ func (p *initPlanner) value(t initType, off int, f *StructField, c *initCursor) 
 	v := c.peek().Children[0]
 	switch {
 	case !t.isAggregate():
-		p.bits(t, off, v, f)
+		p.bits(t, off, v, f, false)
 		c.pos++
 	case v.Kind == KindInitList:
 		p.braced(t, off, v)
@@ -1231,10 +1290,26 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 		if l.IsStr || l.Const != nil {
 			continue
 		}
+		if l.Literal != nil {
+			outer := st.enter(l.Expr.Pos, errs)
+			st.report(errs, ifPedantic, "initializer element is not constant")
+			st.leave(outer, errs)
+			l.Expr = l.Literal
+		}
 		st.foldedCall = false
 		v, isConst := st.evalConst(l.Expr)
 		if isConst && st.foldedCall {
 			st.report(errs, ifPedantic, "initializer element is not a constant expression")
+		}
+		if isConst && st.shownWideShift(l.Expr) {
+			outer := st.enter(l.Expr.Pos, errs)
+			st.report(errs, ifPedantic, "initializer element is not a constant expression: a shift by the width of the type or more")
+			st.leave(outer, errs)
+		}
+		if isConst {
+			outer := st.enter(l.Expr.Pos, errs)
+			st.reportOverflow(l.Expr, "initializer element is not a constant expression", errs)
+			st.leave(outer, errs)
 		}
 		if isConst && l.Bits == nil {
 			v, isConst = v.convert(l.Expr.Type, l.Type)

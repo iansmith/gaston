@@ -378,9 +378,6 @@ var stdAttrDiffers = map[string]string{
 	"vector_size is one of the attributes that gaston refuses wherever they stand (attrs.go); gcc makes a vector type of it or ignores it": `
 		vector_size: V5 V5b V5d V6 V6b V14 B8 T5 T6 T7 T7b T7c T8 T9f T11b T11c T11d T12 T13 T14 T16 P1 P2 P3 P4 P5 P6 P8
 			S1 S2 S3 S4 S5 S6 S7 S9 S12 N1 N2 N6 N7 N8 N11`,
-	"weak and alias for a member, a typedef name or a parameter, which have no symbol: an error (TestAttrErrors); gcc ignores them with a warning": `
-		weak: T5 T6 T7b T7c T10 T10d T10f T10h T12 T13 P1 P3 P4 P9;
-		alias: T5 T6 T7b T7c T10 T10d T10f T10h T12 T13 P1 P3 P4 P9`,
 	"section for a static object of a block: an error (TestAttrErrors); gcc puts it there": `
 		section: B7`,
 	"cleanup on an extern declaration in a block: gcc calls the function when the block ends, gaston does not": `
@@ -389,8 +386,6 @@ var stdAttrDiffers = map[string]string{
 		aligned: F2; visibility: F2; unused: F2`,
 	"gcc expands the call of an always_inline function in line with -O0 too: other code, the same program": `
 		always_inline: F1 F3 F5 F6 O5`,
-	"gcc compiles nothing after the call through a pointer to a noreturn function, gaston does: other code, the same program": `
-		noreturn: F9 F11`,
 	"the caller of a returns_twice function keeps what it computes in its frame: other code than without the attribute, where gcc -O0 has the same": `
 		returns_twice: F1 F2 F3 F4 F5 F6 F20 O5`,
 	"gcc's code for a parameter of an over-aligned type is other code, though it does not align the parameter in the frame either": `
@@ -404,8 +399,6 @@ var stdAttrWarns = map[string]string{
 	"no warning for the use of a name or a type that is declared deprecated ('v' is deprecated, type is deprecated)": `
 		[[deprecated]]: V1 V1b V3 V3b V3c V4f V8 V10 B1 B3 B4 B5 B7 B8 F1 F3 F5 F6 F9 F11 T1 T1a T1u T4b T9 T9b
 			T10 T10d T10f T10g T10h T11 T14 T15 T16 P1 P3 P9 S14 S17 S18 N4 O5`,
-	"no warning for a function declared noreturn that returns ('noreturn' function does return, function declared 'noreturn' has a 'return' statement)": `
-		noreturn: F1 F1e F3 F3e F5 F6 O1; [[noreturn]]: F1 F1e F3 F3e F5 F6 O1; [[_Noreturn]]: F1 F1e F3 F3e F5 F6 O1`,
 }
 
 // TestStdAttributes: an attribute in brackets means in every place what it

@@ -1,0 +1,13 @@
+1: 0 0 0 0 0 0 0 0, after 0, calls 1, aligned 0
+2: 0 0 0 0 0 0 0 0, after 0, calls 2, aligned 0
+3: 0 0 0 0 0 0 0 0, after 0, calls 3, aligned 0
+5: 0 0 0 0 0 0 0 0, after 0, calls 4, aligned 0
+7: 0 0 0 0 0 0 0 0, after 0, calls 5, aligned 0
+10: 0 0 0 0 0 0 0 0, after 0, calls 6, aligned 0
+14: 0 0 0 0 0 0 0 0, after 0, calls 7, aligned 0
+19: 0 0 0 0 0 0 0 0, after 0, calls 8, aligned 0
+26: 0 0 0 0 0 0 0 0, after 0, calls 9, aligned 0
+35: 0 0 0 0 0 0 0 0, after 0, calls 10, aligned 0
+dims 0 0 0 0 0 0 0
+neighbours 1
+again 42

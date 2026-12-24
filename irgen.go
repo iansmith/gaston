@@ -26,6 +26,10 @@ type irGen struct {
 	locals          map[string]localInfo
 	inlineOnly      map[string]*Node  // functions with an inline definition only (globals.go)
 	inlineCopies    []*Node           // local copies of them to generate
+	funcEnds        map[*Node]funcEnd // see noreturnwarn.go
+	flow            flowMarks         // of the current function
+	defined, aliased map[string]bool  // names, for condfold.go
+	ownReturns      map[string]bool   // see there
 	funcNames       map[string]bool   // names of user-defined functions (for IRFuncAddr detection)
 	tempN           int
 	labelN          int
@@ -151,7 +155,9 @@ func genIR(prog *Node) *IRProgram {
 			panic(r)
 		}
 	}()
-	g.prog.SymAttrs = prog.SymAttrs
+	g.prog.SymAttrs, g.funcEnds = prog.SymAttrs, prog.FuncEnds
+	g.ownReturns = ownReturns(prog.Children, func(*Node) {})
+	g.defined, g.aliased = declaredObjects(prog.Children)
 
 	// First pass: collect struct definitions (semcheck has reported any errors).
 	var defErrs []string
@@ -162,20 +168,27 @@ func genIR(prog *Node) *IRProgram {
 		}
 	}
 
+	aliases := aliasNodes(prog)
+	if pos, err := checkAliases(prog, aliases); err != nil {
+		g.pos = pos
+		panic(layoutError{err: err})
+	}
+
 	g.globalLattices = globalLattices(prog)
+	for name := range aliases {
+		delete(g.globalLattices, name)
+	}
 
 	// Second pass: register global variable declarations.
 	for _, decl := range prog.Children {
 		if decl.Kind == KindVarDecl && !decl.IsConst {
 			// Variable alias: register as extern for codegen but record the alias target
 			// so objgen can emit a defined symbol instead of an SHN_UNDEF reference.
-			// TypeFuncPtr means the alias target is a function (e.g. __typeof(free)).
-			if decl.AliasTarget != "" {
-				g.prog.Aliases = append(g.prog.Aliases, IRAlias{
-					Name:   decl.Name,
-					Target: decl.AliasTarget,
-					IsFunc: decl.Type == TypeFuncPtr,
-				})
+			if alias := aliases[decl.Name]; alias != nil {
+				if alias != decl {
+					continue // what it declares or defines too: see alias.go
+				}
+				g.prog.Aliases = append(g.prog.Aliases, IRAlias{Name: decl.Name, Target: decl.AliasTarget, IsStatic: decl.IsStatic})
 				// Register as extern so code can reference it via pool/reloc.
 				gbl := &IRGlobal{Name: decl.Name, IsExtern: true, IsThread: decl.IsThread, Type: decl.Type, Size: 8, Align: 8}
 				g.prog.Globals = append(g.prog.Globals, *gbl)
@@ -191,12 +204,8 @@ func genIR(prog *Node) *IRProgram {
 		if decl.Kind == KindFunDecl {
 			g.funcNames[decl.Name] = true
 			// Function alias: record for ELF symbol emission.
-			if decl.AliasTarget != "" {
-				g.prog.Aliases = append(g.prog.Aliases, IRAlias{
-					Name:   decl.Name,
-					Target: decl.AliasTarget,
-					IsFunc: true,
-				})
+			if decl.AliasTarget != "" && aliases[decl.Name] == decl {
+				g.prog.Aliases = append(g.prog.Aliases, IRAlias{Name: decl.Name, Target: decl.AliasTarget, IsStatic: decl.IsStatic})
 			}
 		}
 	}
@@ -279,7 +288,7 @@ func (g *irGen) genFunc(n *Node) {
 		Align: funcAlignOf(g.prog.SymAttrs, n.Name)}
 	g.tempN = 0
 	g.labelN = 0
-	g.lives = slotLives{}
+	g.lives, g.flow = slotLives{}, flowMarks{noReturn: g.promisedNoReturn(n)}
 	g.locals = make(map[string]localInfo)
 	g.currentFuncName = n.Name
 	g.staticLocals = make(map[string]string)
@@ -325,10 +334,12 @@ func (g *irGen) genFunc(n *Node) {
 
 	// Implicit void return at end of function, if something reaches it.
 	if g.ends(body, true) {
+		g.flow.end = true
 		g.emitReturn(Quad{Op: IRReturn})
 	}
 	g.genGotoPads()
 	g.resolveGotos()
+	g.warnReturns(n)
 	g.prog.Funcs = append(g.prog.Funcs, g.fn)
 }
 
@@ -436,8 +447,10 @@ func (g *irGen) genStmt(n *Node) {
 	defer g.endLives(g.beginLives(&g.lives.stmt))
 	switch n.Kind {
 	case KindExprStmt:
-		if len(n.Children) > 0 && !g.namesFunction(n.Children[0]) {
-			g.genExpr(n.Children[0])
+		if len(n.Children) > 0 && n.Name != "" {
+			g.genExpr(n.Children[0]) // the operand of an asm without instructions
+		} else if len(n.Children) > 0 {
+			g.genDiscard(n.Children[0])
 		}
 	case KindCompound:
 		defer g.endLives(g.beginLives(&g.lives.block))
@@ -500,9 +513,10 @@ func (g *irGen) genStmt(n *Node) {
 		g.genLabel(n.Name)
 		g.genStmt(n.Children[0])
 	case KindReturn:
+		g.flow.returns = append(g.flow.returns, returnPos(n))
 		if len(n.Children) > 0 && g.fn.ReturnType == TypeVoid {
 			// "return void_expr;" in a void function: evaluate for side effects, then return.
-			g.genExpr(n.Children[0])
+			g.genDiscard(n.Children[0])
 			g.emitReturn(Quad{Op: IRReturn})
 			return
 		}
@@ -571,7 +585,7 @@ func (g *irGen) genIf(n *Node) {
 		g.genDecided(cond)
 		g.genStmt(then)
 	default:
-		g.emit(Quad{Op: IRJumpF, Src1: g.genCond(cond), Extra: elseLabel})
+		g.branch(IRJumpF, cond, elseLabel)
 		g.genStmt(then)
 	}
 	if els == nil {
@@ -627,7 +641,7 @@ func (g *irGen) genFor(n *Node) {
 	switch init := n.Children[0]; {
 	case init == nil:
 	case init.Kind != KindCompound && !dead:
-		g.genExpr(init)
+		g.genDiscard(init)
 	case init.Kind == KindCompound:
 		if dead {
 			g.dead = deadEntry{stmt: init} // declared, not initialized
@@ -664,7 +678,7 @@ func (g *irGen) genFor(n *Node) {
 		if post != nil && post.Kind == KindCompound {
 			g.genStmt(post)
 		} else if post != nil {
-			g.genExpr(post)
+			g.genDiscard(post)
 		}
 		g.emitJump(condLabel)
 	}
@@ -698,7 +712,7 @@ func (g *irGen) genDoWhile(n *Node) {
 	case dead && known == condFalse:
 		g.genDecided(cond)
 	default:
-		g.emit(Quad{Op: IRJumpT, Src1: g.genCond(cond), Extra: startLabel})
+		g.branch(IRJumpT, cond, startLabel)
 	}
 	g.emitLabel(endLabel)
 	g.loopStack = g.loopStack[:len(g.loopStack)-1]
@@ -729,7 +743,7 @@ func (g *irGen) genSwitch(n *Node) {
 		// The value is the same in every execution (decideSwitch): no
 		// comparisons, and the body without what the label does not reach.
 		if n.Cond.evaluated() {
-			g.genExpr(n.Children[0])
+			g.genDiscard(n.Children[0])
 		}
 		target := endLabel
 		for _, c := range cases {
@@ -749,6 +763,7 @@ func (g *irGen) genSwitch(n *Node) {
 	// The case constants already have this type (checkCases), or convert to
 	// it where it has 128 bits.
 	ctlType := promotedType(n.Children[0])
+	fold := g.foldSwitch(n.Children[0])
 	val := g.genExprAs(n.Children[0], ctlType) // canonical also for a wide bit-field
 
 	// Emit the comparison chain, then the body with its labels.
@@ -767,13 +782,16 @@ func (g *irGen) genSwitch(n *Node) {
 			low := g.genArith(">=", ctlType, val, g.genExprAs(c.Children[0], ctlType))
 			g.emit(Quad{Op: IRJumpF, Src1: low, Extra: below})
 			high := g.genArith("<=", ctlType, val, g.genExprAs(c.Children[1], ctlType))
+			g.decided(IRJumpT, fold.has(c.Children[:2], ctlType))
 			g.emit(Quad{Op: IRJumpT, Src1: high, Extra: label})
 			g.emitLabel(below)
 			continue
 		}
 		cmp := g.genArith("==", ctlType, val, g.genExprAs(c.Children[0], ctlType))
+		g.decided(IRJumpT, fold.has(c.Children[:1], ctlType))
 		g.emit(Quad{Op: IRJumpT, Src1: cmp, Extra: label})
 	}
+	g.noDefault(fold)
 	g.emitJump(defaultLabel)
 	g.genDead(n.Children[1], false)
 
@@ -898,10 +916,8 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		dst := g.newTemp()
 		doneL := g.newLabel()
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 0}})
-		left := g.genCond(n.Children[0])
-		g.emit(Quad{Op: IRJumpF, Src1: left, Extra: doneL})
-		right := g.genCond(n.Children[1])
-		g.emit(Quad{Op: IRJumpF, Src1: right, Extra: doneL})
+		g.branch(IRJumpF, n.Children[0], doneL)
+		g.branch(IRJumpF, n.Children[1], doneL)
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 1}})
 		g.emitLabel(doneL)
 		return dst
@@ -914,19 +930,15 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		dst := g.newTemp()
 		doneL := g.newLabel()
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 1}})
-		left := g.genCond(n.Children[0])
-		g.emit(Quad{Op: IRJumpT, Src1: left, Extra: doneL})
-		right := g.genCond(n.Children[1])
-		g.emit(Quad{Op: IRJumpT, Src1: right, Extra: doneL})
+		g.branch(IRJumpT, n.Children[0], doneL)
+		g.branch(IRJumpT, n.Children[1], doneL)
 		g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrConst, IVal: 0}})
 		g.emitLabel(doneL)
 		return dst
 
 	case KindCommaExpr:
 		// C comma operator: evaluate left for side effects, return value of right.
-		if !g.namesFunction(n.Children[0]) {
-			g.genExpr(n.Children[0])
-		}
+		g.genDiscard(n.Children[0])
 		return g.genExpr(n.Children[1])
 
 	case KindTernary:
@@ -938,19 +950,17 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 	case KindUnary:
 		return g.genUnary(n)
 
-	case KindCall:
-		return g.genCall(n)
-
-	case KindFuncPtrCall:
-		return g.genFuncPtrCall(n)
-
-	case KindIndirectCall:
-		return g.genIndirectCall(n)
+	case KindCall, KindFuncPtrCall, KindIndirectCall:
+		return g.genAnyCall(n)
 
 	case KindVAArg:
 		return g.genVAArg(n)
 
 	case KindCast:
+		if n.Type == TypeVoid {
+			g.genDiscard(n.Children[0])
+			return IRAddr{Kind: AddrNone}
+		}
 		if isComplex(n) || isComplex(n.Children[0]) {
 			return g.genComplexCast(n)
 		}
@@ -1055,7 +1065,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		// evaluated for their side effects.
 		v := g.builtinArg(n, 0)
 		for _, hint := range n.Children[1:] {
-			g.genExpr(hint)
+			g.genDiscard(hint)
 		}
 		return v
 	case "__builtin_isless", "__builtin_islessequal", "__builtin_isgreater",
@@ -1078,7 +1088,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(vaListDef().Size)})
 		return IRAddr{}
 	case "__builtin_va_end":
-		g.genExpr(n.Children[0]) // for side effects
+		g.genDiscard(n.Children[0])
 		return IRAddr{}
 	case "__builtin_unreachable":
 		// No-op: generates no code. Returns a dummy temp.

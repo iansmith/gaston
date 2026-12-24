@@ -1,0 +1,25 @@
+3: 'a' is narrower than values of its type
+3: '<anonymous>' is narrower than values of its type
+3: 'c' is narrower than values of its type
+3: 'f' is narrower than values of its type
+3: 'i' is narrower than values of its type
+4: 'a' is narrower than values of its type
+4: 'b' is narrower than values of its type
+4: 'c' is narrower than values of its type
+4: 'x' is narrower than values of its type
+4: 'z' is narrower than values of its type
+5: 'a' is narrower than values of its type
+5: 'a' is narrower than values of its type
+5: anonymous struct declared inside parameter list will not be visible outside of this definition or declaration
+6: 'q' is narrower than values of its type
+8: 'a' is narrower than values of its type
+9: 'a' is narrower than values of its type
+10: 'b' is narrower than values of its type
+10: 'a' is narrower than values of its type
+11: '<anonymous>' is narrower than values of its type
+11: 'y' is narrower than values of its type
+11: 'in' is narrower than values of its type
+13: '<anonymous>' is narrower than values of its type
+14: 'k' is narrower than values of its type
+16: '<anonymous>' is narrower than values of its type
+17: 'w' is narrower than values of its type

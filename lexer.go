@@ -20,8 +20,15 @@ type lexer struct {
 	result            *Node             // set by the top-level grammar action
 	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
 	constVal          int               // value of a CONST_ARG, see constArg
-	enumAutoVal       int               // auto-increment counter for enum constants
+	inConstArg        bool              // constArg is running
+	enumNext          enumValue         // of the next enumeration constant without "="
+	enumBits          map[string]int    // by CType.Enum, the bits that the values of the enum need
+	folded            TypeKind          // the type of the expression that foldInt folded last
 	sym               *symTable         // declarations seen so far, see parseconst.go
+	operands          unevaluated       // the operands of sizeof, _Alignof and typeof being read, see parseconst.go
+	lax               string            // why the constant folded last is one only as GCC folds it, or "": see parseconst.go
+	again             bool              // foldAgain is running
+	overflowed        bool              // the constant folded last is the result of an operation that overflowed
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
 	inline            inlineState       // the functions declared inline, see inlinefn.go
@@ -43,7 +50,8 @@ type lexer struct {
 	std               []*stdSpec        // the values of the STD_ATTR tokens: stdattr.go
 	tagAligns         map[string]int    // see stdTagOnly
 	nodiscard         map[string]*nodiscardType // see unusedresult.go
-	unusedParams      []int             // the attributes of parameters that are not built: see unusedParam
+	funcEnds          map[*Node]funcEnd         // see noreturnwarn.go
+	closed            srcPos                    // the last closing brace of a block
 	attrEnd           int               // where the last __attribute__((...)) ends in src
 	closedStruct      bool              // the last '}' closed a struct or union body
 	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
@@ -55,6 +63,15 @@ type lexer struct {
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	attrForType       bool              // and whether those attributes are next to the body of a struct, union or enum
 	afterStar         bool              // the last token was the "*" of a declarator, or a qualifier behind it
+	marks             int               // the "*" and "(" read so far, which attributes behind them count by (attrplace.go)
+	inBrackets        bool              // the last token was a "[", or a qualifier or "static" behind it
+	bracketsSaid      bool              // an attribute there has been reported
+	labelBegins       bool              // the last token was a name that can be a label
+	labelColon        bool              // the last token was the ":" behind a label
+	lastName          string            // the last ID
+	closedTagged      bool              // the struct, union or enum that the last '}' closed has a tag
+	closedInit        bool              // or it closed a list of initializers
+	attrTagged        bool              // and the one that the last attributes are next to, see attrForType
 	symAttrs          map[string]*SymbolAttrs
 	copied            map[string][]declAttr // the attributes that a copy attribute takes, by name: copyattr.go
 	sectionIn         map[*Node]string      // the section that a declaration names, see applyAttr
@@ -72,7 +89,6 @@ type lexer struct {
 	under             underspecified
 	inTypeName        bool // the declarator of a type name is being looked at: see strictproto.go
 	unproto           int  // how often it had "()"
-	foldedKind        TypeKind  // of the expression that foldInt was called for last
 	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
 }
@@ -96,7 +112,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 		linkage:       make(map[string]*linkage),
 		asmLabels:     make(map[string]string),
 	}
-	l.sym.implicit.lex = l
+	l.sym.implicit.lex, l.sym.parsedAttrs = l, l.symAttrs
 	// The names that GCC too knows without a declaration.
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)
@@ -173,6 +189,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		ct = &CType{Enum: name}
 	}
 	ct.Kind = enumKind(constants, packed)
+	l.noteEnumBits(ct, constants)
 	if ct.variants != nil {
 		l.completeForward(ct)
 	}
@@ -183,9 +200,11 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		kind = TypeInt
 	}
 	for _, c := range constants {
-		c.Type = kind
 		if e := l.sym.lookup(c.Name); e != nil {
-			e.typ, e.ct = kind, leafCType(kind)
+			e.typ, e.ct, e.constKind = kind, leafCType(kind), c.Type
+		}
+		if kind != TypeInt128 {
+			c.Type = kind // else the type of 64 bits that tells the sign of the value
 		}
 	}
 	if tag != "" && l.enums[tag] != ct {
@@ -211,28 +230,23 @@ func (l *lexer) enumRef(tag string) *structSpec {
 
 // enumKind returns the type of an enum: as in GCC, the first of unsigned int,
 // int, unsigned long and long that holds all constants, and if it is packed the
-// smallest type that does.
+// smallest type that does. If none does it is __int128, which GCC takes then.
 func enumKind(constants []*Node, packed bool) TypeKind {
-	kinds := []TypeKind{TypeUnsignedInt, TypeInt, TypeUnsignedLong}
+	kinds := []TypeKind{TypeUnsignedInt, TypeInt, TypeUnsignedLong, TypeLong}
 	if packed {
 		kinds = append([]TypeKind{TypeUnsignedChar, TypeSignedChar, TypeUnsignedShort, TypeShort}, kinds...)
 	}
 	for _, k := range kinds {
 		fits := true
 		for _, c := range constants {
-			v := int64(c.Val)
-			fits = fits && canonConst(v, k) == v && (v >= 0 || !isUnsignedType(k))
+			v := enumValue{c.Val, c.Type}
+			fits = fits && v.fits(k)
 		}
 		if fits {
 			return k
 		}
 	}
-	return TypeLong
-}
-
-// registerEnumConst records an enumeration constant's value and type.
-func (l *lexer) registerEnumConst(name string, val int, ct *CType) {
-	l.note(name, &symEntry{name: name, typ: ct.Kind, ct: ct, isConst: true, constVal: val, isGlobal: l.atFileScope()})
+	return TypeInt128
 }
 
 // keywords maps reserved words to their goyacc token constants.
@@ -345,6 +359,12 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		return tok
 	}
 	l.trackDecl(l.prevTok2, l.prevTok, tok)
+	switch tok {
+	case int('*'), int('('):
+		lval.ival = l.marks // which one it is, for the attributes behind it: attrplace.go
+	case ID:
+		l.lastName = lval.sval
+	}
 	l.prevTok2, l.prevTok = l.prevTok, tok
 	if tok == ASM_KW {
 		l.asmPos = l.tokPos
@@ -386,6 +406,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 		return 0
 	}
 	lval.fval, lval.flag = v, lval.kind == TypeLongDouble && roundsLongDouble(l.src[start:end], v)
+	l.floatRange(l.src[start:end], v, lval.kind)
 	if imag {
 		return IMAGNUM
 	}
@@ -416,7 +437,7 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	default:
 		lval.kind = TypeUnsignedLong
 		if decimal && !unsigned {
-			lval.kind = l.unsignedConstant(imag)
+			lval.kind = l.unsignedConstant(l.src[start:end], imag)
 		}
 	}
 	lval.ival = int(v)
@@ -595,13 +616,16 @@ scan:
 		// GCC __attribute__((...)) — scan and consume the ((...)) block.
 		// Only the attributes of a struct type become tokens (see attrs.go).
 		if word == "__attribute__" || word == "__attribute" {
-			misplaced, reported := l.misplacedAttribute(), l.errors
+			misplaced, reported, waiting := l.misplacedAttribute(), l.errors, len(l.frame.attrs)
 			l.scope.attrAfter = l.scope.attrAfter || l.prevTok == ')'
 			toks, vals := l.scanAttribute()
 			if misplaced && l.errors == reported {
 				l.Error("syntax error before '" + word + "': no attribute follows an expression")
 			}
-			if len(toks) == 0 {
+			if misplaced { // reported, once
+				l.frame.attrs = l.frame.attrs[:min(waiting, len(l.frame.attrs))]
+			}
+			if len(toks) == 0 || misplaced && toks[0] == ATTR_OTHER {
 				return l.lex(lval)
 			}
 			l.pendingToks = append(l.pendingToks, toks[1:]...)

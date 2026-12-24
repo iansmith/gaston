@@ -224,7 +224,9 @@ func intToFPConst(v int64, t, to TypeKind) float64 {
 }
 
 // foldInt computes "a op b" on canonical operands of type t. ok is false when
-// the operation must be left to run time (division by zero, wide shifts).
+// the operation must be left to run time (division by zero, a shift by a
+// negative count or by 2^31 or more). A shift by the width of the type or
+// more is what GCC folds it to (wideShift, constexpr.go).
 func foldInt(op string, t TypeKind, a, b int64) (v int64, ok bool) {
 	b2i := func(c bool) (int64, bool) {
 		if c {
@@ -261,10 +263,12 @@ func foldInt(op string, t TypeKind, a, b int64) (v int64, ok bool) {
 	case "^":
 		v = a ^ b
 	case "<<", ">>":
-		if b < 0 || b >= int64(intBits(t)) {
+		if b < 0 || b >= wideShiftLimit {
 			return 0, false
 		}
 		switch {
+		case b >= int64(intBits(t)):
+			v = wideShift(op, a < 0 && !unsigned)
 		case op == "<<":
 			v = a << uint(b)
 		case unsigned:
@@ -684,7 +688,7 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 		var v IRAddr
 		switch n.Type {
 		case TypeVoid:
-			g.genExpr(e)
+			g.genDiscard(e)
 			return
 		case TypeStruct:
 			v = g.aggregatePtr(g.genStructValue(e))
@@ -709,6 +713,7 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 		return result
 	}
 	var cond IRAddr
+	known := g.foldTruth(n.Children[0])
 	if omitted {
 		// The condition is evaluated once: its value is also the result.
 		v := g.genExpr(n.Children[0])
@@ -722,6 +727,7 @@ func (g *irGen) genTernary(n *Node) IRAddr {
 	}
 	elseLbl := g.newLabel()
 	endLbl := g.newLabel()
+	g.decided(IRJumpF, known)
 	g.emit(Quad{Op: IRJumpF, Src1: cond, Extra: elseLbl})
 	arm(n.Children[1])
 	g.emitJump(endLbl)

@@ -418,11 +418,3 @@ func (l *lexer) enumTag(ct *CType) {
 		l.gnuC(srcPos{}, enumForward)
 	}
 }
-
-// enumValue is called with the value of an enumeration constant, which is an
-// int before C23.
-func (l *lexer) enumValue(val int) {
-	if val != int(int32(val)) {
-		l.gnuC(srcPos{}, wideEnumerator)
-	}
-}

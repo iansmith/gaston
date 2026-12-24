@@ -33,12 +33,12 @@ All the results in this section are from **real hardware on arm64**. On **AMD64 
 
 ### Real programs
 
-gaston builds these 47 programs and libraries, and we run tests on every one:
+gaston builds these 48 programs and libraries, and we run tests on every one:
 
 | kind | programs |
 |---|---|
 | Large | OpenSSL, git, BusyBox, SQLite, curl\*, GNU coreutils\* |
-| Languages | Lua, QuickJS, MuJS, jq, TinyCC, bc, byacc |
+| Languages | CPython, Lua, QuickJS, MuJS, jq, TinyCC, bc, byacc |
 | Shells and make | dash, oksh, GNU make, bmake, pdpmake |
 | Unix tools | sed, grep, tar, gzip, diffutils, sbase |
 | Compression | zlib, zstd, bzip2, xz, lz4, brotli\*, pigz, miniz |
@@ -48,15 +48,15 @@ gaston builds these 47 programs and libraries, and we run tests on every one:
 \* Does not compile as shipped, because it uses inline assembly or ARM SIMD intrinsics. It is built with that part switched off.
 
 - **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte, with one exception: TinyCC compiled by itself gives a different result, because `long double` has another size.
-- **Their own build systems and tests:** 20 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 3,951 recorded results, 3,490 pass, 433 are skipped and 23 fail. Two of the 23 are curl and coreutils as shipped, which do not compile; the other 21 fail when gcc builds the program too. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For git and OpenSSL we run part of the test suite: 298 of 1,007 scripts and 107 of 256 recipes.
+- **Their own build systems and tests:** 21 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 4,229 recorded results, 3,763 pass, 433 are skipped and 28 fail. Two of the 28 are curl and coreutils as shipped, which do not compile; the other 26 fail when gcc builds the program too. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks, terminals and loading libraries at run time.
 
 ### Compiler and library tests
 
 | tests | result |
 |---|---|
 | musl's own test suite, libc-test | all 399 tests in scope pass |
-| Execution tests of GCC, c-testsuite and TinyCC | 1,946 pass with `-musl`, 21 fail, 97 are skipped |
-| Random programs made by csmith | 3,698 give the same output as with gcc, none differs |
+| Execution tests of GCC, c-testsuite and TinyCC | 1,950 pass with `-musl`, 17 fail, 97 are skipped |
+| Random programs made by csmith | 3,870 give the same output as with gcc, none differs |
 
 These tests are good evidence, not proof, that gaston compiles a given program correctly. If you find one that it does not, please [open an issue](https://github.com/iansmith/gaston/issues). How the tests work is in [`third-party/programs`](third-party/programs/README.md) and [`third-party/conformance`](third-party/conformance/README.md).
 

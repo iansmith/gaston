@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math/big"
 	"slices"
 	"strings"
 )
@@ -206,12 +207,6 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 	case KindCompoundLit:
 		if n.Type == TypeIntArray {
 			return st.constAddr(n)
-		}
-		if st.constObjects && n.Type != TypeStruct && n.Init != nil && len(n.Init.Leaves) == 1 {
-			v, ok := st.evalConst(n.Init.Leaves[0].Expr)
-			if ok {
-				return v.convert(n.Init.Leaves[0].Expr.Type, n.Type)
-			}
 		}
 
 	case KindVar:
@@ -531,6 +526,9 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 		return constVal{ival: v}, ok
 	}
 	t := binOpType(n.Op, ln, rn).kind
+	if isWideShift(n.Op, t, r, rn.Type) {
+		st.wideShifts++
+	}
 	if is128(t) || is128(rn.Type) && (n.Op == "<<" || n.Op == ">>") {
 		if l.isAddr() || r.isAddr() {
 			return none, false
@@ -627,4 +625,87 @@ func (st *symTable) constField(n *Node) *StructField {
 		return nil
 	}
 	return sd.FindFieldDeep(n.Name, st.structDefs)
+}
+
+// wideShift returns the value that GCC 13 gives the shift of a constant by a
+// constant count that is the width of the type or more, which C leaves
+// undefined: all the bits are shifted out, and those of the sign come in
+// from the left of a negative value shifted right. The result is no
+// constant expression for GCC, which takes it where it takes any expression
+// that it can fold (an enumerator, a bit-field width, a case label,
+// _Static_assert, a static initializer; with -pedantic it says so) and not
+// as the bound of an array. symTable.wideShifts counts them as evalConst
+// meets them, for those places to tell.
+//
+// A count of 2^31 or more is left alone, as a negative one is: what GCC
+// makes of it depends on the types of both operands (wideShiftLimit).
+func wideShift(op string, negative bool) int64 {
+	if op == ">>" && negative {
+		return -1
+	}
+	return 0
+}
+
+const wideShiftLimit = 1 << 31
+
+// evalStrict is evalConst, and tells whether the value has a shift in it
+// that wideShift folded.
+func (st *symTable) evalStrict(n *Node) (v constVal, ok, wide bool) {
+	before := st.wideShifts
+	v, ok = st.evalConst(n)
+	return v, ok, ok && st.wideShifts != before
+}
+
+// isWideShift reports whether "l op count", computed in the type t, is a
+// shift that wideShift folds.
+func isWideShift(op string, t TypeKind, count constVal, countType TypeKind) bool {
+	if op != "<<" && op != ">>" || count.isAddr() || count.isFP {
+		return false
+	}
+	c := intValue(count, countType)
+	return c.Cmp(big.NewInt(int64(intBits(t)))) >= 0 && c.Cmp(big.NewInt(wideShiftLimit)) < 0
+}
+
+// shownWideShift reports whether GCC, with -pedantic, says of the constant
+// n in a static initializer that it is no constant expression because of a
+// shift that wideShift folds. It does when the shift comes to the
+// initializer through binary operators on arithmetic operands, "!", the
+// evaluated operands of "&&", "||" and "?:", and casts to integer types,
+// and not through unary minus, "~" and "+" or a cast to another type.
+func (st *symTable) shownWideShift(n *Node) bool {
+	switch n.Kind {
+	case KindBinOp:
+		l, r := n.Children[0], n.Children[1]
+		if isAddressType(decay(typeOf(l)).Kind) || isAddressType(decay(typeOf(r)).Kind) {
+			return false
+		}
+		if count, ok := st.evalConst(r); ok && isWideShift(n.Op, binOpType(n.Op, l, r).kind, count, r.Type) {
+			_, ok = st.evalConst(l)
+			return ok
+		}
+		return st.shownWideShift(l) || st.shownWideShift(r)
+	case KindLogAnd, KindLogOr:
+		if st.shownWideShift(n.Children[0]) {
+			return true
+		}
+		v, ok := st.evalConst(n.Children[0])
+		return ok && !v.weak && v.isTrue() != (n.Kind == KindLogOr) && st.shownWideShift(n.Children[1])
+	case KindTernary:
+		if st.shownWideShift(n.Children[0]) {
+			return true
+		}
+		v, ok := st.evalConst(n.Children[0])
+		if !ok || v.weak || len(n.Children) != 3 {
+			return false
+		}
+		if v.isTrue() {
+			return st.shownWideShift(n.Children[1])
+		}
+		return st.shownWideShift(n.Children[2])
+	case KindCast:
+		return isIntegerType(n.Type) && st.shownWideShift(n.Children[0])
+	case KindUnary:
+		return n.Op == "!" && st.shownWideShift(n.Children[0])
+	}
+	return false
 }

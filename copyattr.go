@@ -43,9 +43,9 @@ func (l *lexer) copyArg(arg string) (name string, of int) {
 	for strings.HasPrefix(name, "(") && strings.HasSuffix(name, ")") {
 		name = strings.TrimSpace(name[1 : len(name)-1])
 	}
-	isName := name != "" && !isDigit(name[0])
-	for i := 0; i < len(name); i++ {
-		isName = isName && (isLetter(name[i]) || isDigit(name[i]))
+	spelled, isName := identifierIn(name)
+	if isName {
+		name = spelled
 	}
 	constant := "'copy' attribute argument cannot be a constant arithmetic expression"
 	switch e := l.sym.globals[name]; {
@@ -98,7 +98,7 @@ func (l *lexer) hideCopyable(name string) {
 // attribute recorded for the name it gives, in the order of the program.
 func (l *lexer) applyCopy(n *Node, a declAttr) {
 	switch {
-	case (n.Kind == KindFunDecl) != (a.num == copyOfFunc) && !l.frame.structBody: // a member is of neither kind
+	case !l.frame.structBody && l.declaresFunction(n) != (a.num == copyOfFunc): // a member is of neither kind
 		l.warn("'copy' attribute ignored on a declaration of a different kind than referenced symbol")
 	case n.Name == a.str:
 		l.warn("'copy' attribute ignored on a redeclaration of the referenced symbol")

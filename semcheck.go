@@ -47,9 +47,18 @@ type symTable struct {
 	foldedCall  bool                    // evalConst has computed a call of a library function: see strfold.go
 	constexprs  bool                    // there are constexpr objects (constexpr23.go)
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
+	unevaluated int                     // what is being checked is inside this many operands that are not evaluated (evalwarn.go)
+	intoBits    int                     // the width of the bit-field that the next checkConversion converts to, or 0
+	overflowed  map[*Node]bool          // the operations on constants that overflow (evalwarn.go)
+	wideShifts  int                     // shifts by the width of the type or more that evalConst has folded (wideShift, constexpr.go)
+	enumTypes   map[string]*CType       // see warnEnumInt (evalwarn.go)
+	oldDef      bool                    // the function being declared is an old-style definition
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	nodiscard   map[string]*nodiscardType // unusedresult.go
+	funcEnds    map[*Node]funcEnd         // noreturnwarn.go
+	ownReturns  map[string]bool           // see there; nil while parsing
+	parsedAttrs map[string]*SymbolAttrs   // while parsing: those seen so far, for addressType
 	discarded   *Node                   // the expression being checked whose value is not used: see checkDiscarded
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
 	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
@@ -73,7 +82,9 @@ type symEntry struct {
 	// with "extern": outside of them its name is not in scope (see visible).
 	blockOnly bool
 	register  bool // declared "register": it has no address
+	array     bool // a parameter declared as an array, which is a pointer (evalwarn.go)
 	constVal  int
+	constKind TypeKind // of constVal, if typ is __int128: the 64-bit type that has the value
 	// The alignment that the declarations give the object (_Alignas, the
 	// aligned attribute), 0 if none: see declaredAlign. While parsing, the
 	// attributes of a declaration are put on its node after it is noted, so
@@ -236,6 +247,9 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		if !existing.isConst && !compatible(existing.ct, declared) {
 			return fmt.Errorf("conflicting types for '%s'", n.Name)
 		}
+		if !existing.isConst {
+			st.warnEnumInt(n.Name, existing.ct, declared)
+		}
 		if n.IsStatic && !existing.isStatic {
 			return fmt.Errorf("static declaration of '%s' follows non-static declaration", n.Name)
 		}
@@ -250,8 +264,8 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		}
 		// Any number of declarations and tentative definitions may accompany the definition.
 		defined = defined || existing.isDefined
-		if existing.typ == TypeIntArray && ct.Kind == TypeIntArray && ct.Len < 0 {
-			ct = existing.ct // keep the bound that an earlier declaration gave
+		if !existing.isConst && !(hasInit && n.Unbound) {
+			ct = compositeType(ct, existing.ct) // keep a bound that an earlier declaration gave
 		}
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern, isStatic: n.IsStatic || st.globals[n.Name] != nil && st.globals[n.Name].isStatic,
@@ -337,6 +351,7 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 			if !compatibleFuncs(existing.typ, sig.typ) {
 				return fmt.Errorf("conflicting types for '%s'", sig.Name)
 			}
+			st.warnEnumInt(sig.Name, &CType{IsFuncType: true, Fn: existing.typ}, &CType{IsFuncType: true, Fn: sig.typ})
 			if existing.NoProto && !sig.NoProto && sig.IsExtern {
 				// The composite type has the prototype.
 				composite := *sig
@@ -350,6 +365,9 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 				st.funcs[sig.Name] = &composite
 				return nil
 			}
+			if !sig.NoProto && !existing.NoProto {
+				sig.typ = compositeFunc(sig.typ, existing.typ)
+			}
 		}
 		// Allow replacing an extern declaration with a full definition.
 		if existing.IsExtern && !sig.IsExtern {
@@ -358,6 +376,11 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 		}
 		// Allow extern re-declaration of an already-defined function.
 		if sig.IsExtern {
+			if existing.typ != nil && sig.typ != nil && !sig.NoProto && !existing.NoProto {
+				composite := *existing
+				composite.typ = sig.typ
+				st.funcs[sig.Name] = &composite
+			}
 			return nil
 		}
 		// GNU C90 "extern inline" is a definition only for inlining, which the
@@ -400,7 +423,8 @@ func semCheck(prog *Node, requireMain bool) error {
 	st := newSymTable()
 	var errs []string
 	st.errs = &errs
-	st.symAttrs, st.nodiscard = prog.SymAttrs, prog.Nodiscard
+	st.symAttrs, st.nodiscard, st.funcEnds = prog.SymAttrs, prog.Nodiscard, prog.FuncEnds
+	st.ownReturns = ownReturns(prog.Children, func(*Node) {})
 	resolveBlockScopes(prog, st, &errs)
 	defer st.forward.forget(prog.ForwardEnums)()
 
@@ -508,18 +532,23 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 
 	nparams := len(n.Children) - 1 // last child is the body
 	sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, InlineOnly: n.InlineOnly, NoProto: n.NoProto, typ: n.Fn}
+	arrays := map[*Node]bool{}
 	for i := 0; i < nparams; i++ {
 		p := n.Children[i]
 		if p.Name == "..." {
 			sig.IsVariadic = true
 			continue
 		}
+		arrays[p] = p.ArrayParam || typeOf(p).Kind == TypeIntArray // the second for an old-style definition
 		setDeclType(p, decay(typeOf(p))) // array parameters are pointers
 		sig.Params = append(sig.Params, p.Type)
 		sig.ParamPointees = append(sig.ParamPointees, p.Pointee)
 		sig.ParamStructTags = append(sig.ParamStructTags, p.StructTag)
 	}
-	if err := st.declareFunc(sig); err != nil {
+	st.oldDef = n.OldDef
+	err := st.declareFunc(sig)
+	st.oldDef = false
+	if err != nil {
 		*errs = append(*errs, err.Error())
 		return
 	}
@@ -534,6 +563,8 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 		}
 		if err := st.declareLocalFull(p, true); err != nil {
 			*errs = append(*errs, err.Error())
+		} else if e := st.locals[p.Name]; e != nil {
+			e.array = arrays[p]
 		}
 	}
 	body := n.Children[len(n.Children)-1]
@@ -615,11 +646,18 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					}
 					init := child.Children[0]
 					switch {
+					case typeOf(child).SizeVar != "":
+						// From typeof: written out, the parser does this.
+						if emptyInit(child) {
+							child.Children, child.Zeroed = nil, true
+						} else {
+							*errs = append(*errs, fmt.Sprintf("variable length array %s cannot be initialized", sourceName(child.Name)))
+						}
 					case child.Type == TypeIntArray || child.Type == TypeStruct && !isComplex(child):
 						child.Init = planInit(child, init, child.Constexpr, st, errs)
 						e.ct = typeOf(child)
 					default:
-						child.Children[0] = scalarInit(init, st, errs)
+						child.Children[0] = scalarInit(init, true, st, errs)
 						checkExpr(child.Children[0], st, errs)
 						st.convertComplex(&child.Children[0], typeOf(child), "initialization", errs)
 						st.checkConversion(typeOf(child), child.Children[0], "initialization", errs)
@@ -710,6 +748,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	case KindLabel:
 		checkStmt(n.Children[0], st, fn, errs)
 	case KindReturn:
+		st.returnStatement(n, fn)
 		if fn.Type == TypeVoid && len(n.Children) > 0 {
 			// Allow "return void_expr;" (GCC extension: return from void func with void call).
 			st.valueFromVoid(checkExpr(n.Children[0], st, errs), errs)
@@ -722,6 +761,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 				if fn.Fn != nil {
 					st.convertComplex(&n.Children[0], fn.Fn.Ret, "return", errs)
 					st.checkConversion(fn.Fn.Ret, n.Children[0], "return", errs)
+					st.warnReturnedAddress(fn.Fn.Ret, n.Children[0])
 				}
 			}
 		}
@@ -752,7 +792,8 @@ func switchCases(body *Node) []*Node {
 }
 
 // checkCases folds the case values of a type-checked switch, converted to the
-// promoted type of its controlling expression, and rejects values that are not
+// promoted type of its controlling expression (as if by assignment, says
+// GCC's warning), and rejects values that are not
 // constant and labels that occur twice or overlap (caserange.go).
 func checkCases(sw *Node, st *symTable, errs *[]string) {
 	ctlType := promoted(sw.Children[0])
@@ -761,11 +802,21 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	// type, and returns it with the text of the value for a message.
 	fold := func(c *Node, i int) (b caseBound, text string, ok bool) {
 		from := c.Children[i]
-		v, ok := st.evalConst(from)
+		v, ok, wide := st.evalStrict(from)
 		if !ok || v.isFP || v.cplx || v.isAddr() || isPtrType(decay(typeOf(from)).Kind) {
 			st.errorAt(c, errs, "case label is not an integer constant expression")
 			return b, "", false
 		}
+		if wide {
+			outer := st.enter(c.Pos, errs)
+			st.report(errs, ifPedantic, "case label is not an integer constant expression: a shift by the width of the type or more")
+			st.leave(outer, errs)
+		}
+		outer := st.enter(c.Pos, errs)
+		st.reportOverflow(from, "case label is not an integer constant expression", errs)
+		from.Pos = c.Pos // GCC tells the place of the label
+		st.warnConversion(&CType{Kind: ctlType.kind, Alt: ctlType.alt}, ctlType.bits, from)
+		st.leave(outer, errs)
 		if is128(ctlType.kind) {
 			// The constant in 64 bits where it has room there, for irgen to
 			// widen; the expression itself where it has not.
@@ -847,8 +898,8 @@ func (st *symTable) isNullPointerConst(n *Node) bool {
 	if _, scalar := scalarSize(n.Type); !scalar || isPtrType(n.Type) || isFPType(n.Type) {
 		return false
 	}
-	v, ok := st.evalConst(n)
-	return ok && !v.isAddr() && v.ival == 0 && v.hi == 0
+	v, ok, wide := st.evalStrict(n)
+	return ok && !wide && !v.isAddr() && v.ival == 0 && v.hi == 0
 }
 
 // checkExpr determines the type of an expression.
@@ -1047,6 +1098,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if lhsType == TypeStruct && rhsType != TypeStruct {
 			*errs = append(*errs, "assignment of a non-struct value to a struct")
 		}
+		st.intoBits = n.Children[0].BitWidth
 		st.checkConversion(typeOf(n.Children[0]), rhs, "assignment", errs)
 		// Assignment expression has the type of the LHS (C standard).
 		// Propagate pointer metadata so callers (e.g. f(a = b)) see the correct pointee.
@@ -1060,6 +1112,8 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			checkExpr(n.Children[1], st, errs)
 			if !st.nullptrOperands(n.Op, n.Children[0], n.Children[1], errs) {
 				checkOperands(n.Op, n.Children[0], n.Children[1], errs)
+				st.warnDivision(n.Op, n.Children[1])
+				st.warnShift(n.Op, n.Children[0], n.Children[1])
 				st.complexBinOp(n, errs)
 			}
 		}
@@ -1083,13 +1137,17 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindLogAnd, KindLogOr:
 		checkCond(n.Children[0], st, errs)
-		checkExpr(n.Children[1], st, errs)
+		st.checkArm(n.Children[1], n.Children[0], n.Kind == KindLogAnd, errs)
 		n.Type = TypeInt
 		return TypeInt
 
 	case KindCommaExpr:
 		discarded := st.discarded == n
-		st.checkDiscarded(n, 0, errs)
+		if n.Quiet {
+			st.unevaluatedExpr(n.Children[0], errs)
+		} else {
+			st.checkDiscarded(n, 0, errs)
+		}
 		if discarded {
 			st.checkDiscarded(n, 1, errs)
 		} else {
@@ -1107,9 +1165,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			then.sameBits(n.Children[0])
 			then = n.Children[0]
 		} else {
-			checkExpr(then, st, errs)
+			st.checkArm(then, n.Children[0], true, errs)
 		}
-		checkExpr(els, st, errs)
+		st.checkArm(els, n.Children[0], false, errs)
 		thenType, elseType := then.Type, els.Type
 		thenCT, elseCT := decay(typeOf(then)), decay(typeOf(els))
 		if ct := st.complexTernary(n, errs); ct != nil {
@@ -1136,9 +1194,16 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if useElse {
 				ct, other = elseCT, thenCT
 			}
-			// The result points to a const type if either arm does.
-			if other.Pointee != nil && ct.Kind == TypePtr && ct.Pointee != nil {
-				ct = ptrCType(qualified(ct.Pointee, other.Pointee.quals()))
+			// The result points to the composite of the types that the arms
+			// point to, with the qualifiers of both.
+			if ct.Pointee != nil && other.Pointee != nil {
+				quals := elemQuals(ct.Pointee) | targetQuals(other.Pointee, ct.Pointee)
+				if compatible(unqualified(ct.Pointee), unqualified(other.Pointee)) {
+					ct = compositeType(ct, other)
+				}
+				if ct.Kind == TypePtr {
+					ct = ptrCType(qualified(ct.Pointee, quals))
+				}
 			}
 			return setType(n, ct)
 		case thenType == TypeStruct && elseType == TypeStruct:
@@ -1159,6 +1224,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return n.Type
 		}
 		checkOperands(n.Op, n.Children[0], n.Children[1], errs)
+		st.warnDivision(n.Op, n.Children[1])
+		st.warnShift(n.Op, n.Children[0], n.Children[1])
+		st.warnOverflow(n)
 		if ct := st.complexBinOp(n, errs); ct != nil {
 			return setType(n, ct)
 		}
@@ -1196,6 +1264,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return t
 		}
 		checkUnary(n.Op, n.Children[0], errs)
+		st.warnOverflow(n)
 		if n.Op == "!" {
 			n.Type = TypeInt // logical-not always yields int
 		} else {
@@ -1253,8 +1322,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				if child.Kind == KindVar {
 					st.lvalueOnly = child // its size is asked for, not its value
 				}
-				checkExpr(child, st, errs)
+				st.unevaluatedExpr(child, errs)
 				st.checkUnevaluated(child, errs)
+				st.warnSizeofParam(child)
 				checkNotBitField(child, "sizeof", errs)
 				ct = typeOf(child)
 				if st.unsizedOperand("sizeof", child, errs) {
@@ -1300,7 +1370,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if namedObject(child).Kind == KindVar {
 				st.lvalueOnly = child
 			}
-			checkExpr(child, st, errs)
+			st.unevaluatedExpr(child, errs)
 			object = namedObject(child)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
@@ -1356,7 +1426,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeInt
 		}
 		st.lvalueOnly = n.Children[0] // its type is asked for, not its value
-		checkExpr(n.Children[0], st, errs)
+		st.unevaluatedExpr(n.Children[0], errs)
 		st.checkUnevaluated(n.Children[0], errs)
 		matched := st.selectGeneric(n, errs)
 		// The associations that are not selected are expressions all the same.
@@ -1388,6 +1458,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		resolveTypeof(n, st, errs)
 		if n.Type == TypeVoid {
 			st.checkDiscarded(n, 0, errs)
+		} else if said, werror := len(st.warnings), st.werror; n.Quiet {
+			checkExpr(n.Children[0], st, errs)
+			st.warnings, st.werror = st.warnings[:said], werror
 		} else {
 			checkExpr(n.Children[0], st, errs)
 		}
@@ -1522,11 +1595,12 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		st.keepsArray = true
 		st.unconverted = expr
 	}
-	checkExpr(expr, st, errs)
+	// Not evaluated: for __auto_type this is a copy of the initializer.
+	st.unevaluatedExpr(expr, errs)
 	if n.AutoType {
 		// The type of the initializer's value: arrays and functions as
 		// pointers, without the qualifiers of an lvalue.
-		t := unqualified(decay(typeOf(expr)))
+		t := st.addressType(expr, unqualified(decay(typeOf(expr))))
 		switch {
 		case expr.BitWidth > 0 && !n.Infers:
 			*errs = append(*errs, "'__auto_type' used with a bit-field initializer")
@@ -1566,6 +1640,9 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		}
 	}
 	t := typeOf(expr)
+	if !isFunc {
+		t = st.addressType(expr, t)
+	}
 	if isStrLit(expr) {
 		t = strLitType(expr.Name, strElem(expr)) // an array, not the pointer it becomes
 	}
@@ -1581,7 +1658,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 	case elem.Kind == TypeTypeof:
 		st.errorAt(n, errs, "%s declared as array of functions", arrayOfWhat(n))
 	default:
-		t = expr.Pointee // "typeof(f) *p" points to the function type itself
+		t = st.addressType(expr, expr.Pointee) // "typeof(f) *p" points to the function type itself
 	}
 	setDeclType(n, substTypeof(typeOf(n), t))
 	if ct := typeOf(n); ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" && (n.Kind == KindVarDecl || n.Kind == KindCompoundLit) {

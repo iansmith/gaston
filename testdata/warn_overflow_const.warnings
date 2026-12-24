@@ -1,0 +1,54 @@
+5: integer overflow in expression of type 'int' results in '-2147483648'
+5: overflow in constant expression
+6: integer overflow in expression of type 'long int' results in '-9223372036854775808'
+6: overflow in constant expression
+7: integer overflow in expression '-2147483648' of type 'int' results in '-2147483648'
+7: overflow in constant expression
+8: integer overflow in expression of type 'int' results in '-2147483648'
+8: overflow in constant expression
+9: integer overflow in expression of type 'int' results in '-2147483648'
+9: overflow in constant expression
+10: integer overflow in expression of type 'int' results in '-2'
+10: overflow in constant expression
+11: integer overflow in expression of type 'int' results in '-2147483648'
+11: overflow in constant expression
+12: integer overflow in expression of type 'int' results in '-2147483648'
+12: overflow in constant expression
+13: integer overflow in expression of type 'int' results in '-2147483648'
+13: overflow in constant expression
+14: overflow in constant expression
+15: integer overflow in expression of type 'int' results in '-2147483648'
+15: overflow in constant expression
+16: integer overflow in expression of type 'int' results in '-2147483648'
+16: overflow in constant expression
+17: integer overflow in expression of type 'int' results in '-2147483648'
+17: overflow in constant expression
+18: integer overflow in expression of type 'int' results in '-2147483648'
+18: overflow in constant expression
+18: overflow in constant expression
+19: integer overflow in expression of type 'int' results in '-2147483648'
+19: overflow in constant expression
+20: integer overflow in expression of type 'int' results in '-2147483648'
+20: overflow in constant expression
+21: integer overflow in expression of type 'int' results in '-2147483648'
+21: overflow in constant expression
+22: integer overflow in expression of type 'int' results in '-2147483648'
+22: overflow in constant expression
+23: integer overflow in expression of type 'int' results in '-2147483648'
+23: left shift count >= width of type
+25: integer overflow in expression of type 'int' results in '-2147483648'
+25: integer overflow in expression of type 'int' results in '-2147483648'
+27: integer overflow in expression of type 'int' results in '-2147483648'
+29: integer overflow in expression of type 'int' results in '-2147483648'
+30: integer overflow in expression of type 'int' results in '-2147483648'
+32: left shift count >= width of type
+33: left shift count >= width of type
+34: left shift count >= width of type
+36: left shift count >= width of type
+37: left shift count >= width of type
+37: a member of a structure or union cannot have a variably modified type
+38: left shift count >= width of type
+39: left shift count >= width of type
+40: left shift count >= width of type
+41: left shift count >= width of type
+42: left shift count >= width of type

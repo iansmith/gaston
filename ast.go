@@ -360,6 +360,7 @@ type Node struct {
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
 	Nodiscard     map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)
+	FuncEnds      map[*Node]funcEnd       // KindProgram only: of the function definitions (noreturnwarn.go)
 	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)
 	AsmLabels     map[string]string       // KindProgram only: symbol names given by asm labels, by source name
 	Align         int       // non-zero for _Alignas(N): required alignment in bytes
@@ -377,6 +378,9 @@ type Node struct {
 	Infers        bool      // AutoType, declared with auto: see underspec.go
 	Zeroed        bool      // a variable length array with the initializer {}, see vlainit.go
 	Unqual        bool      // the operand of typeof_unqual, see typeofunqual.go
+	Quiet         bool      // a comma operator whose left operand sets a size in the type name of a sizeof: evaluated, but as that operand without GCC's warnings for what is computed (evalwarn.go); or the bound of a variable length array whose warnings the parser has given
+	ArrayParam    bool      // a parameter that is declared as an array and is a pointer: GCC warns of its sizeof (evalwarn.go)
+	OldDef        bool      // for KindFunDecl: a definition whose declarator has an identifier list or "()"
 	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
 	Cleanup       *Node     // KindVarDecl: the call that __attribute__((cleanup)) asks for when the variable's scope ends; until semcheck a KindVar that names the function (cleanup.go)
 	NamesFunc     bool      // KindVar: the name of a function, not of an object
@@ -414,6 +418,7 @@ type StructDef struct {
 	Align    int  // alignment in bytes
 	IsUnion  bool // true when this is a union (all fields at offset 0)
 	IsPacked bool // true when declared with __attribute__((packed)): no alignment padding
+	Variable bool // a member has a variably modified type, and so has the struct
 }
 
 // SizeBytes returns the total byte size of the struct, including tail padding.

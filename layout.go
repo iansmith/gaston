@@ -288,6 +288,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 	}
 
 	for _, child := range n.Children {
+		sd.Variable = sd.Variable || variablyModified(typeOf(child), defs)
 		packed := sd.IsPacked || child.IsPacked
 		if sd.IsUnion {
 			pos, bit = 0, 0
