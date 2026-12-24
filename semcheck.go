@@ -513,7 +513,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 						child.Init = planInit(child, init, false, st, errs)
 						e.ct = typeOf(child)
 					default:
-						child.Children[0] = scalarInit(init, errs)
+						child.Children[0] = scalarInit(init, st, errs)
 						checkExpr(child.Children[0], st, errs)
 						st.convertComplex(&child.Children[0], typeOf(child), "initialization", errs)
 						st.checkConversion(typeOf(child), child.Children[0], "initialization", errs)
@@ -1264,6 +1264,19 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 
 // checkWritable reports a store, described by what, into the read-only lvalue n.
 func (st *symTable) checkWritable(n *Node, what string, errs *[]string) {
+	// A part of a complex object has no qualifiers of its own; the object's
+	// decide. gcc 13 only warns here, "assignment of read-only location
+	// '__real__ z'", and stores; a store into a const object is an error in
+	// gaston wherever it is seen, "*&__real__ z = 1" included, which gcc
+	// folds; through a pointer that &__real__ z was stored in, nobody sees it.
+	part := n
+	for part.Kind == KindDeref && part.Children[0].Kind == KindAddrOf {
+		part = part.Children[0].Children[0]
+	}
+	if z := complexPartOf(part); z != nil && isLvalueForm(part) && z.ReadOnly {
+		*errs = append(*errs, what+" of read-only location")
+		return
+	}
 	if !isLvalueForm(n) || !n.ReadOnly && !st.hasConstMember(typeOf(n)) {
 		return
 	}
