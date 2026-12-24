@@ -131,6 +131,9 @@ fetch dash-0.5.12 dash-0.5.12.tar.gz \
 fetch bmake bmake-20230723.tar.gz \
 	c42a0d951ba23f7665331309fbbe21edc01136a23cb9416850b4315be5fb5904 \
 	http://distcache.freebsd.org/ports-distfiles/bmake-20230723.tar.gz
+fetch jq-1.7.1 jq-1.7.1.tar.gz \
+	478c9ca129fd2e3443fe27314b455e211e0d8c60bc8ff7df703873deeee580c2 \
+	https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-1.7.1.tar.gz
 # The packages of cmd/buildsys that progtest does not compile. The checksums are
 # of tarballs whose GNU signatures verified against gnu-keyring.gpg.
 fetch sed-4.9 sed-4.9.tar.xz \
