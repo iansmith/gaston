@@ -191,11 +191,13 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		symbol  string // symbol name to relocate against
 		addend  int64  // constant addend (e.g. for &arr[i])
 		code    string // if not "", a label in the function symbol
+		minus   string // if not "", the label in it that a distance of size bytes is from
+		size    int
 	}
 	var dataRelocs []dataReloc
 	addDataRelocs := func(section string, off uint64, rels []InitReloc) {
 		for _, rel := range rels {
-			dataRelocs = append(dataRelocs, dataReloc{section, off + uint64(rel.ByteOff), rel.Label, rel.Addend, rel.Code})
+			dataRelocs = append(dataRelocs, dataReloc{section, off + uint64(rel.ByteOff), rel.Label, rel.Addend, rel.Code, rel.Minus, rel.Size})
 		}
 	}
 
@@ -438,7 +440,9 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	}
 	hasRelocs := make(map[string]bool)
 	for _, dr := range dataRelocs {
-		hasRelocs[dr.section] = true
+		if dr.minus == "" {
+			hasRelocs[dr.section] = true
+		}
 	}
 	var customDataList []*customDataSection
 	customDataByName := make(map[string]*customDataSection)
@@ -1096,6 +1100,27 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 			}
 			if !ok {
 				return fmt.Errorf("genObjectFile: no code for label %q", label)
+			}
+			if dr.minus != "" {
+				// Two labels of one function: their distance is known here.
+				from := codeLabel(dr.symbol, dr.minus)
+				labels := cb.labels
+				if secSym != int(objSecText) {
+					labels = customExecList[secSym-firstExecSym].cb.labels
+				}
+				other, ok := labels[from]
+				if !ok {
+					return fmt.Errorf("genObjectFile: no code for label %q", from)
+				}
+				data := dataBytes
+				if dr.section != "" {
+					data = customDataByName[dr.section].data
+				}
+				distance := (int64(word)-int64(other))*4 + dr.addend
+				for i := 0; i < dr.size; i++ {
+					data[dr.offset+uint64(i)] = byte(distance >> (8 * uint(i)))
+				}
+				continue
 			}
 			relaRecs[dr.section] = append(relaRecs[dr.section], mkRela(dr.offset, secSym, rAArch64Abs64, int64(word)*4+dr.addend))
 			continue
