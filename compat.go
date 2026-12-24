@@ -225,6 +225,10 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 	case compatible(unqualified(tp), unqualified(vp)):
 		st.checkArrayQuals(tp, vp, errs)
 	case sameButSign(tp, vp):
+		if tp.Enum != "" || vp.Enum != "" {
+			st.report(errs, enumOtherSign, "%s of incompatible pointer types", what)
+			return
+		}
 		st.report(errs, ifPedantic, "%s of pointers that differ in signedness", what)
 	default:
 		st.report(errs, unlessLoose, "%s of incompatible pointer types", what)
@@ -238,8 +242,17 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 	}
 }
 
+// enumOtherSign is the severity of a conversion between a pointer to an
+// enumerated type and a pointer to the integer type of its size that has
+// the other signedness, "enum e *" from "int *" where enum e is compatible
+// with unsigned int. To GCC the two differ as any two types do, not in
+// signedness (-Wincompatible-pointer-types, not -Wpointer-sign): an error
+// since GCC 14, as here, and in GCC 13 a warning, which is ifPedantic.
+const enumOtherSign = unlessLoose
+
 // sameButSign reports whether a and b are the signed and the unsigned version
-// of an integer type; for char, any two of the three.
+// of an integer type; for char, any two of the three. An enumerated type
+// counts as the integer type of its size that is not compatible with it.
 func sameButSign(a, b *CType) bool {
 	isInt := func(ct *CType) bool {
 		_, scalar := scalarSize(ct.Kind)

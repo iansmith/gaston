@@ -113,7 +113,7 @@ func TestCompatibleTypes(t *testing.T) {
 		{ifPedantic, "int *x = up;", false},
 		{ifPedantic, "char *x = ucp;", false},
 		{ifPedantic, "char *x = scp;", false},
-		{ifPedantic, "int *x = ep;", false},
+		{unlessLoose, "int *x = ep;", false},
 		{ifPedantic, "vp = fp;", false},
 		{ifPedantic, "fp = vp;", false},
 		{unlessLoose, "ip = &a3;", false},

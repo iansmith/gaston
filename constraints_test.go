@@ -2034,3 +2034,70 @@ func TestWideShiftConstant(t *testing.T) {
 		}
 	}
 }
+
+// TestEnumPointerOtherSign: "enum e *" and "unsigned *" point to compatible
+// types where enum e has no negative enumerator; "enum e *" and "int *" do
+// not, and for gcc they are not two types that differ in signedness either:
+// its diagnostic is -Wincompatible-pointer-types, not -Wpointer-sign, which
+// gcc 14 made an error. gaston had the second, a warning that only
+// -pedantic asked for. The same for an enumeration with a negative
+// enumerator and unsigned, and for the enumerations that have the size of
+// long.
+func TestEnumPointerOtherSign(t *testing.T) {
+	const big = "enum xb { XB = 0x100000000 } *xbp; enum xn { XN = -0x100000000 } *xnp; "
+	checkSeverities(t, []sevTest{
+		{unlessLoose, "ep = ip;", false},
+		{unlessLoose, "ip = ep;", false},
+		{unlessLoose, "np = up;", false},
+		{unlessLoose, "up = np;", false},
+		{unlessLoose, "enum e *x = ip; (void)x;", false},
+		{unlessLoose, "int *x = ep; (void)x;", false},
+		{unlessLoose, "const enum e *x = ip; (void)x;", false},
+		{unlessLoose, "const int *x = ep; (void)x;", false},
+		{unlessLoose, "unsigned *x = np; (void)x;", false},
+		{unlessLoose, "extern void g(enum e *); g(ip);", false},
+		{unlessLoose, "extern void g(int *); g(ep);", false},
+		{unlessLoose, "extern void g(enum neg *); g(up);", false},
+		{unlessLoose, "extern void g(unsigned *); g(np);", false},
+		{unlessLoose, "enum e *xr(int *p) { return p; }", true},
+		{unlessLoose, "int *xr(enum e *p) { return p; }", true},
+		{unlessLoose, "struct xs { enum e *m; } xv = {&i};", true},
+		{unlessLoose, "enum e xe; int *xp = &xe;", true},
+		{unlessLoose, big + "void xf(void) { xbp = lp; }", true},
+		{unlessLoose, big + "void xf(void) { lp = xbp; }", true},
+		{unlessLoose, big + "void xf(void) { xnp = ulp; }", true},
+		{unlessLoose, big + "void xf(void) { ulp = xnp; }", true},
+		{unlessLoose, big + "void xf(void) { xbp = llp; }", true},
+		{unlessLoose, big + "void xf(void) { xbp = ip; }", true},
+		{ok, "ep = up; up = ep; np = ip; ip = np;", false},
+		{ok, "enum e *x = up; unsigned *y = ep; enum neg *z = ip; int *w = np; (void)x; (void)y; (void)z; (void)w;", false},
+		{ok, "extern void g(enum e *, unsigned *, enum neg *, int *); g(up, ep, ip, np);", false},
+		{ok, "enum e *xr(unsigned *p) { return p; } int *xq(enum neg *p) { return p; }", true},
+		{ifPedantic, big + "void xf(void) { xbp = ulp; ulp = xbp; xnp = lp; lp = xnp; }", true}, // for the enumerators
+		{ok, "ep = (enum e *)ip; ip = (int *)ep; ep = 0; ip = (void *)ep;", false},
+	})
+	// The options act on it as on any two incompatible pointer types.
+	bin := driverBin(t)
+	outcome := func(cc, stmt, opts string) string {
+		dir := tree(t, map[string]string{"a.c": "enum e { A } *ep; int *ip; long *lp;\nvoid f(void) { " + stmt + " }\n"})
+		got := runIn(t, dir, cc, append(strings.Fields(opts), "-c", "-o", os.DevNull, "a.c")...)
+		if got.status != 0 {
+			return "refused " + got.stderr
+		}
+		return "accepted " + got.stderr
+	}
+	for _, opts := range []string{
+		"", "-fpermissive", "-w", "-w -fpermissive", "-Werror", "-fpermissive -Werror", "-pedantic-errors", "-fpermissive -pedantic-errors",
+		"-Wno-incompatible-pointer-types", "-Wno-error=incompatible-pointer-types", "-Wno-pointer-sign", "-Wall -Wextra -pedantic",
+		"-Werror=incompatible-pointer-types", "-fpermissive -Werror=incompatible-pointer-types", "-fpermissive -Wno-incompatible-pointer-types",
+	} {
+		if got, want := outcome(bin, "ep = ip;", opts), outcome(bin, "lp = ip;", opts); got != want {
+			t.Errorf("%q: enum e * from int *: %s\nlong * from int *: %s", opts, got, want)
+		}
+	}
+	if checkGcc() {
+		if got := outcome("gcc", "ep = ip;", ""); !strings.HasPrefix(got, "accepted ") || !strings.Contains(got, "[-Wincompatible-pointer-types]") {
+			t.Errorf("gcc: %s", got)
+		}
+	}
+}
