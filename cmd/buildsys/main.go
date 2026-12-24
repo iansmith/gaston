@@ -1,0 +1,411 @@
+// Command buildsys builds real packages with their own configure and make, with
+// CC="gaston -musl", runs their tests and compares what passed with
+// third-party/programs/buildsys.txt. It is the check that gaston works as the
+// compiler of a build system; cmd/progtest, which compiles file by file and
+// compares with gcc, does not see that.
+//
+// Run it from the repository root, after third-party/musl/fetch.sh and
+// third-party/programs/fetch.sh:
+//
+//	go run ./cmd/buildsys              # exit 1 if anything is worse than the baseline
+//	go run ./cmd/buildsys -run zstd
+//	go run ./cmd/buildsys -sysroot build/musl-sysroot
+//	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
+//
+// The host needs make, sh, cp, gcc (which assembles .S files) and readelf (the
+// tests of zstd). It does not need makeinfo.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const (
+	pass     = "PASS"
+	failed   = "FAIL"
+	timedOut = "TIMEOUT"
+	notRun   = "NOT-RUN"
+
+	baseline = "third-party/programs/buildsys.txt"
+	sources  = "third-party/programs/src"
+)
+
+var hostTools = []string{"make", "sh", "cp", "gcc", "readelf"}
+
+// A step is one command of a package's build. In its arguments {cc} is the
+// compiler, {j} the -j flag, and {zlib} the directory zlib was built in.
+type step struct {
+	name string
+	env  []string
+	argv []string
+	// wants, when not empty, must be in the output: the step has no tests of
+	// its own that would fail.
+	stdin, wants string
+}
+
+type pkg struct {
+	name, dir string
+	needs     string // another package, built first
+	steps     []step
+	// failsAt are tests whose log says where they stopped: the first or the
+	// last "Test N" in it.
+	failsAt map[string]bool // test name → the last one
+}
+
+var configureCC = []string{"CC={cc}"}
+
+var packages = []pkg{
+	{name: "zlib", dir: "zlib-1.3.1", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--static"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "test"}},
+	}},
+	{name: "zstd", dir: "zstd-1.5.6", steps: []step{
+		{name: "lib", argv: []string{"make", "{j}", "-C", "lib", "libzstd.a", "CC={cc}"}},
+		{name: "programs", argv: []string{"make", "{j}", "-C", "programs", "zstd", "CC={cc}"}},
+		{name: "check", argv: []string{"make", "{j}", "check", "CC={cc}"}},
+	}},
+	{name: "libpng", dir: "libpng-1.6.43", needs: "zlib", steps: []step{
+		{name: "configure", env: []string{"CC={cc}", "CPPFLAGS=-I{zlib}", "LDFLAGS=-L{zlib}"},
+			argv: []string{"./configure", "--disable-shared"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "{j}", "check"}},
+	}},
+	{name: "pcre2", dir: "pcre2-10.43", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--disable-shared"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "{j}", "check"}},
+	}, failsAt: map[string]bool{"RunTest": true, "RunGrepTest": false}},
+	{name: "bc", dir: "bc-1.07.1", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"./configure"}},
+		{name: "make", argv: []string{"make", "{j}", "MAKEINFO=true"}},
+		{name: "check", argv: []string{"make", "{j}", "check", "MAKEINFO=true"}},
+		// bc's "make check" tests nothing.
+		{name: "run", argv: []string{"bc/bc", "-lq"}, stdin: "2^100\nscale=20\n4*a(1)\nquit\n",
+			wants: "1267650600228229401496703205376\n3.14159265358979323844\n"},
+	}},
+}
+
+// A result is one line of the baseline: a step, or one test of a step that
+// names its tests, as automake's "make check" does.
+type result struct{ pkg, step, class string }
+
+func (r result) key() string { return r.pkg + " " + r.step }
+
+type config struct {
+	dir, cc string
+	jobs    int
+	timeout time.Duration
+}
+
+func main() {
+	var (
+		jobs    = flag.Int("j", 2, "the -j of make")
+		runExpr = flag.String("run", "", "only packages whose name matches this regexp, and those they need")
+		sysroot = flag.String("sysroot", "", "an installed sysroot of gaston -musl (default: make one with cmd/muslbuild)")
+		out     = flag.String("o", "", "results file (default build/buildsys/results.txt)")
+		timeout = flag.Duration("timeout", 10*time.Minute, "time limit for one step")
+	)
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: go run ./cmd/buildsys [flags]\n\n"+
+			"Builds zlib, zstd, libpng, PCRE2 and bc with CC=\"gaston -musl\" and compares with\n%s.\n"+
+			"The host needs %s; not makeinfo.\n\n", baseline, strings.Join(hostTools, ", "))
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+	root, err := os.Getwd()
+	check(err)
+	if _, err := os.Stat(filepath.Join(root, "third-party/programs/fetch.sh")); err != nil {
+		fatalf("run from the repository root: %v", err)
+	}
+	for _, tool := range hostTools {
+		if _, err := exec.LookPath(tool); err != nil {
+			fatalf("the host needs %s: %v", tool, err)
+		}
+	}
+	selected, err := selectPackages(*runExpr)
+	check(err)
+	for _, p := range selected {
+		if _, err := os.Stat(filepath.Join(root, sources, p.dir)); err != nil {
+			fatalf("run third-party/programs/fetch.sh first: %v", err)
+		}
+	}
+	// Read before the run, which -o may point at the same file.
+	tracked, comments, err := readBaseline(filepath.Join(root, baseline))
+	if err != nil && !(errors.Is(err, os.ErrNotExist) && *out != "") {
+		fatalf("%v", err)
+	}
+
+	cfg := &config{dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
+	check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
+	// One run at a time: the packages are built in fixed directories.
+	lock, err := os.OpenFile(filepath.Join(cfg.dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	check(err)
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		fatalf("another run is using %s: %v", cfg.dir, err)
+	}
+	gaston := filepath.Join(cfg.dir, "gaston")
+	mustRun(root, "go", "build", "-o", gaston, ".")
+	cfg.cc = gaston + " -musl"
+	if *sysroot == "" {
+		// Where gaston looks for it: beside itself.
+		mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", gaston, "-out", filepath.Join(cfg.dir, "musl"),
+			"-install", filepath.Join(cfg.dir, "musl-sysroot"), "-j", strconv.Itoa(cfg.jobs))
+	} else {
+		abs, err := filepath.Abs(*sysroot)
+		check(err)
+		cfg.cc += " --sysroot=" + abs
+	}
+
+	var results []result
+	for _, p := range selected {
+		start := time.Now()
+		rs := cfg.build(filepath.Join(root, sources, p.dir), p)
+		for _, r := range rs {
+			fmt.Printf("%s %s\n", r.key(), r.class)
+		}
+		fmt.Printf("(%s: %s)\n", p.name, time.Since(start).Round(time.Second))
+		results = append(results, rs...)
+	}
+	if *out == "" {
+		*out = filepath.Join(cfg.dir, "results.txt")
+	}
+	check(os.WriteFile(*out, []byte(format(results, comments)), 0o644))
+	fmt.Printf("results: %s\nlogs: %s\n", *out, filepath.Join(cfg.dir, "log"))
+	if worse := compare(os.Stdout, tracked, results, *runExpr == ""); worse > 0 {
+		os.Exit(1)
+	}
+}
+
+func selectPackages(expr string) ([]pkg, error) {
+	re, err := regexp.Compile(expr)
+	if err != nil {
+		return nil, fmt.Errorf("-run: %v", err)
+	}
+	want := map[string]bool{}
+	for _, p := range packages {
+		if re.MatchString(p.name) {
+			want[p.name], want[p.needs] = true, true
+		}
+	}
+	// A needed package comes before the one that needs it in the list.
+	selected := slices.DeleteFunc(slices.Clone(packages), func(p pkg) bool { return !want[p.name] })
+	if len(selected) == 0 {
+		return nil, fmt.Errorf("no package matches %q", expr)
+	}
+	return selected, nil
+}
+
+// build copies a package's sources and runs its steps. A step that fails ends
+// the package.
+func (cfg *config) build(src string, p pkg) []result {
+	work := filepath.Join(cfg.dir, p.name)
+	check(os.RemoveAll(work))
+	// With the times of the files, or make would regenerate configure.
+	mustRun(cfg.dir, "cp", "-a", src, work)
+	expand := strings.NewReplacer("{cc}", cfg.cc, "{j}", "-j"+strconv.Itoa(cfg.jobs),
+		"{zlib}", filepath.Join(cfg.dir, "zlib")).Replace
+	var results []result
+	broken := false
+	for _, s := range p.steps {
+		if broken {
+			results = append(results, result{p.name, s.name, notRun})
+			continue
+		}
+		log := filepath.Join(cfg.dir, "log", p.name+"-"+s.name+".log")
+		var env, argv []string
+		for _, e := range s.env {
+			env = append(env, expand(e))
+		}
+		for _, a := range s.argv {
+			argv = append(argv, expand(a))
+		}
+		class, output := cfg.execute(work, log, env, argv, s.stdin)
+		if class == pass && !strings.Contains(output, s.wants) {
+			class = failed
+		}
+		results = append(results, result{p.name, s.name, class})
+		for _, t := range testResults(output) {
+			name, class := t[0], t[1]
+			if _, ok := p.failsAt[name]; ok && class != pass {
+				data, _ := os.ReadFile(filepath.Join(work, name+".log"))
+				class += failedAt(string(data), p.failsAt[name])
+			}
+			results = append(results, result{p.name, s.name + ":" + name, class})
+		}
+		broken = class != pass
+	}
+	return results
+}
+
+// execute runs a step in dir, in a process group of its own, and writes what it
+// prints to log.
+func (cfg *config) execute(dir, log string, env, argv []string, stdin string) (string, string) {
+	f, err := os.Create(log)
+	check(err)
+	defer f.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.timeout)
+	defer cancel()
+	name := argv[0]
+	if strings.Contains(name, "/") {
+		name = filepath.Join(dir, name)
+	}
+	cmd := exec.CommandContext(ctx, name, argv[1:]...)
+	cmd.Dir = dir
+	// The build must not depend on the caller's environment.
+	cmd.Env = append([]string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + dir, "LANG=C", "LC_ALL=C", "TZ=UTC"}, env...)
+	cmd.Stdin = strings.NewReader(stdin)
+	cmd.Stdout, cmd.Stderr = f, f
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	err = cmd.Run()
+	class := pass
+	switch {
+	case ctx.Err() != nil:
+		class = timedOut
+	case err != nil:
+		class = failed
+		fmt.Fprintf(f, "buildsys: %v\n", err)
+	}
+	output, err := os.ReadFile(log)
+	check(err)
+	return class, string(output)
+}
+
+var testLine = regexp.MustCompile(`(?m)^(PASS|FAIL|SKIP|XFAIL|XPASS|ERROR): (\S+)$`)
+
+// testResults are the tests that automake's test driver reports, by name.
+func testResults(output string) [][2]string {
+	var out [][2]string
+	for _, m := range testLine.FindAllStringSubmatch(output, -1) {
+		out = append(out, [2]string{m[2], m[1]})
+	}
+	slices.SortFunc(out, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+	return out
+}
+
+var testNumber = regexp.MustCompile(`\bTest (\d+)\b`)
+
+// failedAt is "@N" for the first or last "Test N" of a test's log.
+func failedAt(log string, last bool) string {
+	found := testNumber.FindAllStringSubmatch(log, -1)
+	if len(found) == 0 {
+		return ""
+	}
+	if last {
+		return "@" + found[len(found)-1][1]
+	}
+	return "@" + found[0][1]
+}
+
+// readBaseline reads lines "package step CLASS # comment". Lines that start
+// with # are about the file.
+func readBaseline(path string) (classes, comments map[string]string, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	classes, comments = map[string]string{}, map[string]string{}
+	s := bufio.NewScanner(f)
+	for s.Scan() {
+		line, comment, _ := strings.Cut(s.Text(), "#")
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if len(fields) != 3 {
+			return nil, nil, fmt.Errorf("%s: not \"package step CLASS\": %q", path, s.Text())
+		}
+		key := fields[0] + " " + fields[1]
+		classes[key] = fields[2]
+		if comment != "" {
+			comments[key] = strings.TrimSpace(comment)
+		}
+	}
+	return classes, comments, s.Err()
+}
+
+// format writes results as a baseline, keeping the comments of the old one.
+func format(results []result, comments map[string]string) string {
+	var b strings.Builder
+	b.WriteString("# The baseline of cmd/buildsys: package, step, class, and the cause of what\n# does not pass.\n")
+	for _, r := range results {
+		fmt.Fprintf(&b, "%s %s", r.key(), r.class)
+		if c := comments[r.key()]; c != "" && r.class != pass {
+			fmt.Fprintf(&b, "  # %s", c)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// compare prints how results differ from the baseline and returns how many
+// lines got worse: any change but to PASS, anything new that does not pass,
+// and, when everything ran, anything that is gone.
+func compare(w interface{ Write([]byte) (int, error) }, tracked map[string]string, results []result, whole bool) int {
+	worse := 0
+	seen := map[string]bool{}
+	for _, r := range results {
+		seen[r.key()] = true
+		old, known := tracked[r.key()]
+		switch {
+		case known && old == r.class, !known && r.class == pass:
+		case r.class == pass:
+			fmt.Fprintf(w, "better: %s: %s -> %s\n", r.key(), old, r.class)
+		default:
+			worse++
+			if !known {
+				old = "new"
+			}
+			fmt.Fprintf(w, "worse: %s: %s -> %s\n", r.key(), old, r.class)
+		}
+	}
+	var gone []string
+	for key := range tracked {
+		if whole && !seen[key] {
+			gone = append(gone, key)
+		}
+	}
+	slices.Sort(gone)
+	for _, key := range gone {
+		worse++
+		fmt.Fprintf(w, "worse: %s: not run\n", key)
+	}
+	fmt.Fprintf(w, "against %s: %d worse\n", baseline, worse)
+	return worse
+}
+
+func mustRun(dir, name string, args ...string) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		fatalf("%v", err)
+	}
+}
+
+func fatalf(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "buildsys: "+format+"\n", args...)
+	os.Exit(2)
+}

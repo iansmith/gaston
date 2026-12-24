@@ -66,6 +66,20 @@ construct, so that the rest of it is still checked:
 `bc` needed none in the end: it is written with K&R definitions, which compile
 since PR #100, and it passes.
 
+## Their own build systems
+
+`cmd/buildsys` builds zlib, zstd, libpng, PCRE2 and bc with their own
+`configure` and `make` and `CC="gaston -musl"`, runs their tests and compares
+with `buildsys.txt`: one line for each step, and one for each test where
+automake names them. It exits 1 on anything worse.
+
+    go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR
+    go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
+
+The builds are in `build/buildsys/<package>`, their output in
+`build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
+readelf (the tests of zstd), and does not need makeinfo.
+
 ## What the failures are (master after PR #107)
 
 Every entry that avoids a construct passes, as do zstd, libpng, expat, PCRE2,

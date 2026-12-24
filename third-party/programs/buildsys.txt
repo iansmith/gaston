@@ -1,0 +1,53 @@
+# The baseline of cmd/buildsys: package, step, class, and the cause of what
+# does not pass.
+zlib configure PASS
+zlib make PASS
+zlib check PASS
+zstd lib PASS
+zstd programs PASS
+zstd check PASS
+libpng configure PASS
+libpng make PASS
+libpng check PASS
+libpng check:tests/pngimage-full PASS
+libpng check:tests/pngimage-quick PASS
+libpng check:tests/pngstest-1.8 PASS
+libpng check:tests/pngstest-1.8-alpha PASS
+libpng check:tests/pngstest-linear PASS
+libpng check:tests/pngstest-linear-alpha PASS
+libpng check:tests/pngstest-none PASS
+libpng check:tests/pngstest-none-alpha PASS
+libpng check:tests/pngstest-sRGB PASS
+libpng check:tests/pngstest-sRGB-alpha PASS
+libpng check:tests/pngtest-all PASS
+libpng check:tests/pngunknown-IDAT PASS
+libpng check:tests/pngunknown-discard PASS
+libpng check:tests/pngunknown-if-safe PASS
+libpng check:tests/pngunknown-sAPI PASS
+libpng check:tests/pngunknown-sTER PASS
+libpng check:tests/pngunknown-save PASS
+libpng check:tests/pngunknown-vpAg PASS
+libpng check:tests/pngvalid-gamma-16-to-8 PASS
+libpng check:tests/pngvalid-gamma-alpha-mode PASS
+libpng check:tests/pngvalid-gamma-background PASS
+libpng check:tests/pngvalid-gamma-expand16-alpha-mode PASS
+libpng check:tests/pngvalid-gamma-expand16-background PASS
+libpng check:tests/pngvalid-gamma-expand16-transform PASS
+libpng check:tests/pngvalid-gamma-sbit PASS
+libpng check:tests/pngvalid-gamma-threshold PASS
+libpng check:tests/pngvalid-gamma-transform PASS
+libpng check:tests/pngvalid-progressive-interlace-standard PASS
+libpng check:tests/pngvalid-progressive-size PASS
+libpng check:tests/pngvalid-progressive-standard PASS
+libpng check:tests/pngvalid-standard PASS
+libpng check:tests/pngvalid-transform PASS
+pcre2 configure PASS
+pcre2 make PASS
+pcre2 check FAIL  # the two tests below
+pcre2 check:RunGrepTest FAIL@150  # musl's setlocale accepts any locale name, so badlocale is not rejected
+pcre2 check:RunTest FAIL@8  # segfault: gaston's stack frames (compile_branch) overflow the default stack
+pcre2 check:pcre2posix_test PASS
+bc configure PASS
+bc make PASS
+bc check PASS
+bc run PASS
