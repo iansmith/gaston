@@ -1186,6 +1186,17 @@ func TestIncompleteEnumDefinition(t *testing.T) {
 		{always, "enum xie; enum xie xg(void) { }", true},
 		{always, "enum xie; const enum xie xg(void) { }", true},
 	})
+	// A parameter without a name is told by its position, as in gcc
+	// ("parameter 2 has incomplete type").
+	for src, want := range map[string]string{
+		"enum xie; void xg(int xb, enum xie) { }":    "parameter 2 has incomplete type: undefined enum 'xie'",
+		"struct xs; void xg(struct xs, int xb) { }":  "parameter 1 has incomplete type",
+		"enum xie; void xg(int xb, enum xie xa) { }": "parameter 'xa' has incomplete type",
+	} {
+		if msg := compileError(t, src); !strings.Contains(msg, want) {
+			t.Errorf("%s\n\tgot  %s\n\twant %s", src, msg, want)
+		}
+	}
 }
 
 // TestEnumParameterRun: parameters of an enum type that is defined after the
@@ -1492,6 +1503,13 @@ func TestAlignofNamed(t *testing.T) {
 // TestExternTypeofLocal: a block-scope "extern" declaration may take its type
 // with typeof from what the function declares; the declaration is of the
 // file-scope object, with which its type has to agree.
+//
+// A difference from gcc that stays, and so is no row: for a variable length
+// array xv, gcc 13 accepts "extern __typeof__(&xv) xnew;" (and "*xnew",
+// "xnew[2]" with that typeof), while it refuses the same type written as
+// "extern __typeof__(xv) *xnew;" or "extern int (*xnew)[xn];" ("object with
+// variably modified type must have no linkage", C11 6.7.6.2p2). gaston
+// refuses them all.
 func TestExternTypeofLocal(t *testing.T) {
 	checkSeverities(t, []sevTest{
 		{ok, "int xloc; extern __typeof__(xloc) i; extern __typeof__(&xloc) ip; extern __typeof__(xloc + 1L) l; { char xloc; extern __typeof__(xloc) *cp; }", false},
