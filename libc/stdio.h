@@ -82,6 +82,9 @@ void  perror(const char *s);
 #define _GASTON_POSIX 1
 #endif
 #endif
+#ifdef _GASTON_POSIX
+int   renameat(int oldfd, const char *from, int newfd, const char *to);
+#endif
 #if __STDC_VERSION__ < 201112L
 char *gets(char *s);
 #endif

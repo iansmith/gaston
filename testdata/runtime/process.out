@@ -1,0 +1,10 @@
+pid 1 1
+uid 1 gid 1
+group 1 1
+session 1
+setpgid 0 1
+setsid -1
+gethostname 0 1
+alarm 0
+alarm 1
+sleep 0 usleep 0

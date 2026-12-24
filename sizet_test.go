@@ -29,7 +29,8 @@ func TestSizeTIsUnsigned(t *testing.T) {
 		}
 		n++
 		file := filepath.Join(t.TempDir(), "t.c")
-		if err := os.WriteFile(file, []byte(text+check), 0o644); err != nil {
+		// <fcntl.h> has size_t for GNU programs only, as musl's does.
+		if err := os.WriteFile(file, []byte("#define _GNU_SOURCE 1\n"+text+check), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := compileObjPath(file, filepath.Join(t.TempDir(), "t.o"), nil); err != nil {
