@@ -114,3 +114,35 @@ func TestIdentifierOptions(t *testing.T) {
 		}
 	}
 }
+
+// TestMacroNameSpace: "#define A+1" is a pedwarn of gcc 13 from C99 on and a
+// warning in C90, where only "@" and "$" keep it a pedwarn. gaston said
+// nothing.
+func TestMacroNameSpace(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"t.c": "#include <ws.h>\n#define A\"x\"\n#define B+1\n#define C/**/1\n#define D@\n#define E\n#define F()+1\n" +
+			"#define G'a'\n#define H#x\n#if 0\n#define I+\n#endif\n#define J/* */\n#define K.5\nint i;\n",
+		"plain.c":  "#define A+1\nint i;\n",
+		"dol.c":    "#define A$ 1\nint i;\n",
+		"sys/ws.h": "#define SW+1\n",
+	})
+	at := func(text string) (out []string) {
+		for _, line := range []string{"2", "3", "5", "8", "9", "14"} {
+			out = append(out, line+": "+text)
+		}
+		return out
+	}
+	checkSaid(t, dir, []saidRow{
+		{"t.c", "", at(macroSpaceC99), false},
+		{"t.c", "-std=c2x -pedantic-errors", at(macroSpaceC99), true},
+		{"t.c", "-Werror", at(macroSpaceC99), true},
+		{"t.c", "-w", nil, false},
+		{"t.c", "-std=c89", at(macroSpaceC90), false},
+		{"t.c", "-std=gnu89 -pedantic-errors", at(macroSpaceC90), true},
+		{"plain.c", "-std=c89 -pedantic-errors", []string{"1: " + macroSpaceC90}, false},
+		{"plain.c", "-DX=+1 -DY -std=c99", []string{"1: " + macroSpaceC99}, false},
+		{"dol.c", "", nil, false},
+		{"dol.c", "-fno-dollars-in-identifiers", []string{"1: " + macroSpaceC99}, false},
+		{"dol.c", "-std=c89 -fno-dollars-in-identifiers -pedantic-errors", []string{"1: " + macroSpaceC90}, true},
+	})
+}

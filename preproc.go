@@ -4088,6 +4088,8 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 		if toks, ok = p.defineParams(def, name, toks[1:], line); !ok {
 			return
 		}
+	} else {
+		p.macroSpace(toks, line)
 	}
 
 	def.written = toks
