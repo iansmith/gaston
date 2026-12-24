@@ -30,6 +30,8 @@ const (
 	attrDestructor
 	attrGNUInline
 	attrReturnsTwice
+	attrUsed
+	attrAlwaysInline
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
 )
 
@@ -48,6 +50,10 @@ var attrKinds = map[string]attrKind{
 
 	"gnu_inline":    attrGNUInline,
 	"returns_twice": attrReturnsTwice,
+
+	// What these say to gaston is which functions are compiled: ondemand.go.
+	"used":          attrUsed,
+	"always_inline": attrAlwaysInline,
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -164,6 +170,8 @@ type SymbolAttrs struct {
 
 	GNUInline    bool // see funcLinkage
 	ReturnsTwice bool // like setjmp: see frameshare.go
+
+	Used, AlwaysInline bool // on a function: see ondemand.go
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -257,6 +265,7 @@ func (l *lexer) endDecl() {
 func (l *lexer) misplaced(a declAttr) {
 	switch a.kind {
 	case attrVisibility: // meaningful on types too, and harmless
+	case attrUsed, attrAlwaysInline: // say something about a function only
 	case attrThread:
 		l.Error("'" + a.name + "' on something other than a variable")
 	default:
@@ -371,7 +380,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		case a.kind == attrAligned && onType:
 			toks, vals = append(toks, ATTR_ALIGNED), append(vals, a.num)
 		case l.frame.parens > 0:
-			if a.kind != attrVisibility {
+			if a.kind != attrVisibility && a.kind != attrUsed && a.kind != attrAlwaysInline {
 				l.Error("attribute '" + name + "' is not supported here")
 			}
 		default:
@@ -602,6 +611,11 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrThread:
 		l.applyThread(n, a.name)
 		return
+	case attrUsed, attrAlwaysInline:
+		// On anything but a function of the file they change nothing here.
+		if n.Kind != KindFunDecl || len(l.frames) > 0 {
+			return
+		}
 	}
 	// The rest describe a symbol, which a member or an automatic variable
 	// does not have.
@@ -638,6 +652,10 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		s.GNUInline = true
 	case attrReturnsTwice:
 		s.ReturnsTwice = true
+	case attrUsed:
+		s.Used = true
+	case attrAlwaysInline:
+		s.AlwaysInline = true
 	case attrVisibility:
 		if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true
