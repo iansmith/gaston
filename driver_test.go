@@ -615,6 +615,7 @@ func TestDriverOptions(t *testing.T) {
 		{"-fwrapv -fno-strict-aliasing -fomit-frame-pointer -funsigned-char -ffp-contract=off -frounding-math", quiet, true},
 		{"-fvisibility=hidden -fno-unwind-tables -fno-asynchronous-unwind-tables -fdiagnostics-color=never", quiet, true},
 		{"-x c -s -rdynamic -ansi -pthread", quiet, true},
+		{"-fno-guess-branch-probability -fguess-branch-probability -static-libgcc", quiet, true},
 		{"-Wl,--as-needed -Wl,--build-id -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--gc-sections", quiet, true},
 		{"-Wl,--start-group,--end-group -Wl,-e,_start -z noexecstack -Wl,--hash-style=gnu -Xlinker -s", quiet, true},
 		{"-Wa,--noexecstack", quiet, true},
