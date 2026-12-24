@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // The third set of programs: more codecs, parsers, utilities and arithmetic,
@@ -180,7 +181,31 @@ func onig(name string, skip ...string) program {
 	return p
 }
 
+// ltm is LibTomMath with its unit tests, but for the three that take longest
+// (mp_root_n, mp_prime_is_prime, mp_montgomery_reduce: 29 of 30 seconds);
+// heavy adds mp_montgomery_reduce. The tests seed their generator from
+// time(), which is ours here.
+func ltm(name string, heavy bool, cflags ...string) program {
+	p := program{
+		name: name, dir: "libtommath-1.3.0", cflags: cflags, incs: []string{"."},
+		bins:  []binary{{"test", []string{"*.c", "demo/test.c", "demo/shared.c", "ours/fixed-time.c"}}},
+		setup: func(_, _, _ string) error { return nil },
+		steps: []step{run("test", strings.Fields("feature_detection trivial_stuff mp_get_set_i32 mp_get_set_i64 mp_and "+
+			"mp_cnt_lsb mp_complement mp_decr s_mp_div_3 mp_dr_reduce mp_pack_unpack mp_fread_fwrite mp_get_u32 "+
+			"mp_get_u64 mp_get_ul mp_log_n mp_incr mp_invmod mp_is_square mp_kronecker mp_or mp_prime_next_prime "+
+			"mp_prime_rand mp_rand mp_read_radix mp_read_write_ubin mp_read_write_sbin mp_reduce_2k mp_reduce_2k_l "+
+			"mp_set_double mp_signed_rsh mp_sqrt mp_sqrtmod_prime mp_xor s_mp_balance_mul s_mp_karatsuba_mul "+
+			"s_mp_karatsuba_sqr s_mp_toom_mul s_mp_toom_sqr")...)},
+	}
+	if heavy {
+		p.steps = append(p.steps, run("test", "mp_montgomery_reduce"))
+	}
+	return p
+}
+
 func programs3() []program {
 	return []program{lz4(), brotli(), brotli().with("brotli-no-rbit", "-DBROTLI_BUILD_NO_RBIT"), miniz(), jpeg(),
-		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase()}
+		onig("onig"), onig("onig-no-ucn", "test_utf8", "test_back"), sbase(),
+		ltm("ltm", false), ltm("ltm-32bit", false, "-DMP_32BIT"),
+		ltm("ltm-32bit-iec559", true, "-DMP_32BIT", "-D__STDC_IEC_559__=1")}
 }

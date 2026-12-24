@@ -113,3 +113,6 @@ fetch onig-6.9.9 onig-6.9.9.tar.gz \
 fetch sbase-0.1 sbase-0.1.tar.gz \
 	86f6bb67bcc7df3ba7a3f11da72eaeb2cf58c23e9a35a7dbcd316395d934c634 \
 	https://dl.suckless.org/sbase/sbase-0.1.tar.gz
+fetch libtommath-1.3.0 ltm-1.3.0.tar.xz \
+	296272d93435991308eb73607600c034b558807a07e829e751142e65ccfa9d08 \
+	https://github.com/libtom/libtommath/releases/download/v1.3.0/ltm-1.3.0.tar.xz
