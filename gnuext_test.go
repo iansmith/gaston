@@ -915,3 +915,43 @@ func TestArgumentBuiltinsRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestClearPadding: the argument of __builtin_clear_padding is a pointer to
+// an object of complete type that is neither const nor atomic and has no
+// flexible array member in it; the errors are gcc's. (What the call does is
+// in testdata/clear_padding.c.)
+func TestClearPadding(t *testing.T) {
+	const s = "struct S { char a; long long b; }; "
+	const arg = "argument 1 in call to function '__builtin_clear_padding' "
+	checkBuiltinRows(t, []builtinRow{
+		{s + "void f(struct S *p) { __builtin_clear_padding(p); }", "", ""},
+		{s + "void f(volatile struct S *p, struct S *restrict r, struct S *const c) { __builtin_clear_padding(p); __builtin_clear_padding(r); __builtin_clear_padding(c); }", "", ""},
+		{s + "struct S g; void f(struct S a[4], int n) { struct S v[n]; __builtin_clear_padding(a); __builtin_clear_padding(&g); __builtin_clear_padding(&v); __builtin_clear_padding(v); }", "", ""},
+		{s + "void f(struct S *p) { (void)__builtin_clear_padding(p); }", "", ""},
+		{s + "int f(struct S *p) { return (__builtin_clear_padding(p), 1); }", "", ""},
+		{"void f(const int (*p)[3]) { __builtin_clear_padding(p); }", "", ""}, // the elements are const, the array is not
+		{"struct C { const char a; long b; }; void f(struct C *p) { __builtin_clear_padding(p); }", "", ""},
+		{"void f(double *p, _Bool *b, long double *l, _Complex double *c, __int128 *i) { __builtin_clear_padding(p); __builtin_clear_padding(b); __builtin_clear_padding(l); __builtin_clear_padding(c); __builtin_clear_padding(i); }", "", ""},
+		{"void f(void (*p)(void)) { __builtin_clear_padding(p); __builtin_clear_padding(f); __builtin_clear_padding(&f); }", "", ""},
+		{"struct T { struct { char a; long b; } c[0]; char d; }; void f(int n) { struct T a[n][0], b[7][0], c; __builtin_clear_padding(a); __builtin_clear_padding(&a); __builtin_clear_padding(&b); __builtin_clear_padding(&c); }", "", ""},
+		{s + "void f(const struct S *p) { __builtin_clear_padding(p); }", arg + "has pointer to 'const' type", "has pointer to 'const' type ('const struct S *')"},
+		{s + "const struct S g; void f(void) { __builtin_clear_padding(&g); }", arg + "has pointer to 'const' type", "has pointer to 'const' type"},
+		{s + "void f(_Atomic struct S *p) { __builtin_clear_padding(p); }", arg + "has pointer to '_Atomic' type", "has pointer to '_Atomic' type"},
+		{s + "void f(struct S v) { __builtin_clear_padding(v); }", arg + "does not have pointer type", "does not have pointer type"},
+		{"void f(void) { __builtin_clear_padding(0); }", arg + "does not have pointer type", "does not have pointer type"},
+		{"void f(long x) { __builtin_clear_padding(x); }", arg + "does not have pointer type", "does not have pointer type"},
+		{"void f(void *p) { __builtin_clear_padding(p); }", arg + "points to incomplete type", "points to incomplete type"},
+		{"struct I; void f(struct I *p) { __builtin_clear_padding(p); }", arg + "points to incomplete type", "points to incomplete type"},
+		{"enum E; void f(enum E *p) { __builtin_clear_padding(p); }", arg + "points to incomplete type", "points to incomplete type"},
+		{"void f(int (*p)[]) { __builtin_clear_padding(p); }", arg + "points to incomplete type", "points to incomplete type"},
+		{"struct F { char a; int n; long b[]; }; void f(struct F *p) { __builtin_clear_padding(p); }",
+			"flexible array member 'b' does not have well defined padding bits for '__builtin_clear_padding'",
+			"flexible array member 'b' does not have well defined padding bits for '__builtin_clear_padding'"},
+		{"union U { char a; struct { int n; long b[]; } s; }; void f(union U *p) { __builtin_clear_padding(p); }",
+			"flexible array member 'b' does not have well defined padding bits", "flexible array member 'b' does not have well defined padding bits"},
+		{"void f(void) { __builtin_clear_padding(); }", "expects 1 args, got 0", "too few arguments to function"},
+		{"void f(int *p) { __builtin_clear_padding(p, 1); }", "expects 1 args, got 2", "too many arguments to function"},
+		{"void f(int *p) { int x = __builtin_clear_padding(p); }", "void cannot be converted to a scalar", "void value not ignored as it ought to be"},
+		{"void f(void) { void (*q)(void *) = __builtin_clear_padding; }", "built-in function '__builtin_clear_padding' must be directly called", "must be directly called"},
+	})
+}

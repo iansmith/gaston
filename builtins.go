@@ -535,6 +535,8 @@ func registerBuiltins(st *symTable) {
 		// without pointer authentication it is the address to return to.
 		"stack_save": "p", "stack_restore": "vp",
 		"extract_return_addr": "pp", "frob_return_addr": "pp",
+		// Checked and generated in clearpadding.go.
+		"clear_padding": "vp",
 		// gcc expands these inline; not every C library has all of them. The
 		// absolute values are in absbuiltin.go.
 		"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
@@ -847,6 +849,10 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		st.checkLongjmp(n, errs)
 	}
 
+	if n.Name == builtinPrefix+"clear_padding" {
+		return st.checkClearPadding(n, errs)
+	}
+
 	if !st.knownBuiltin(n.Name) {
 		return fail("unsupported builtin '%s'", n.Name)
 	}
@@ -909,6 +915,10 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		// locals are addressed from the frame pointer, as with alloca.
 		g.fn.HasVLA = true
 		g.emit(Quad{Op: IRStackRestore, Src1: g.builtinArg(n, 0)})
+		return IRAddr{}, true
+
+	case "clear_padding":
+		g.genClearPadding(n)
 		return IRAddr{}, true
 
 	case "assume_aligned":

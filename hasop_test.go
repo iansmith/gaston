@@ -80,7 +80,7 @@ var builtinsLacking = []struct{ names, why string }{
 	{`^__builtin_(shuffle|shufflevector|convertvector)$`, "vectors"},
 	{`^__builtin_(thread_pointer|set_thread_pointer)$`, "the thread pointer"},
 	{`^__builtin_(FILE|FUNCTION|LINE)$`, "the place of the caller of a function"},
-	{`^__builtin_(assoc_barrier|bswap128|clear_padding|extend_pointer|has_attribute|issignaling|acc_on_device)$`, "not implemented"},
+	{`^__builtin_(assoc_barrier|bswap128|extend_pointer|has_attribute|issignaling|acc_on_device)$`, "not implemented"},
 	{`^__cyg_profile_func_(enter|exit)$`, "the hooks of -finstrument-functions: gaston calls them, and a program that calls one declares it"},
 }
 
@@ -165,7 +165,7 @@ func TestHasBuiltin(t *testing.T) {
 	}
 	// 2,298 names in gcc. Here: 450 library functions by two names each, 81
 	// that are gaston's own and 187 atomic operations.
-	if len(inGcc) != 2298 || claims != 1172 || lacks != 1126 {
+	if len(inGcc) != 2298 || claims != 1173 || lacks != 1125 {
 		t.Errorf("%d names in gcc 13, gaston has %d and lacks %d", len(inGcc), claims, lacks)
 	}
 
@@ -221,6 +221,7 @@ var ownBuiltinUses = []struct{ names, use string }{
 	{`bswap64|(clrsb|clz|ctz|parity|popcount)ll`, "(void)%s(ull);"},
 	{`assume_aligned`, "p = %s(p, 16);"},
 	{`choose_expr`, "(void)%s(1, i, d);"},
+	{`clear_padding`, "struct s v; %s(&v);"},
 	{`extract_return_addr|frob_return_addr`, "p = %s(p);"},
 	{`stack_save`, "p = %s();"},
 	{`stack_restore`, "%s(p);"},
@@ -323,7 +324,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 		used = append(used, name)
 		src.WriteString(use + "\n")
 	}
-	if len(used) != 722 {
+	if len(used) != 723 {
 		t.Errorf("%d built-in functions used", len(used))
 	}
 	dir := t.TempDir()
@@ -380,7 +381,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 			t.Errorf("__has_builtin(%s) is 0, and \"%s()\" is not refused as an unsupported builtin", name, name)
 		}
 	}
-	if len(lacking) != 633 {
+	if len(lacking) != 632 {
 		t.Errorf("%d names with \"__builtin_\" that gcc has and gaston does not", len(lacking))
 	}
 }
