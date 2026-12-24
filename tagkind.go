@@ -48,5 +48,6 @@ func (l *lexer) noteTag(name string, keyword int) {
 		l.Error(fmt.Sprintf("redefinition of 'enum %s'", name))
 	case defines:
 		info.defined = true
+		l.usesTag(keyword, name, "defined")
 	}
 }

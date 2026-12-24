@@ -410,7 +410,7 @@ declarator
 	;
 
 direct_declarator
-	: ID                                     { $$ = &Declarator{pos: $<pos>1, Name: $1} }
+	: ID                                     { $$ = yylex.(*lexer).declarator($<pos>1, $1) }
 	| '(' declarator ')'                     { $$ = $2; $$.grouped = true }
 	| direct_declarator array_suffix         { $$ = $1.derive($2) }
 	| direct_declarator '(' prototype parameters ')'

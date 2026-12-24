@@ -189,6 +189,7 @@ func (n *Node) clone() *Node {
 // one declared later in the block, or in a statement that has ended, is not
 // meant.
 func (l *lexer) nameNode(name string) *Node {
+	l.usesName(name)
 	if e := l.sym.globals[name]; e != nil && e.isConst {
 		n := &Node{Kind: KindNum, Val: e.constVal, Type: e.typ}
 		if e.ct != nil && e.ct.Alt {

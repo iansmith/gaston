@@ -69,6 +69,7 @@ type lexer struct {
 	localLabelsAt     srcPos     // where the last such declaration ends
 	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
 	fixed             fixedEnums
+	under             underspecified
 	foldedKind        TypeKind  // of the expression that foldInt was called for last
 	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
