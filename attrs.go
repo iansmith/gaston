@@ -334,6 +334,7 @@ type declFrame struct {
 	typeofEnd  bool     // the last token closed a typeof
 	structBody bool     // this is the body of a struct or union
 	enumBody   bool     // this is the list of an enum
+	enumAttr   attrKind // the first of "aligned" and "packed" on the enum whose attributes are being read: see enumIgnores
 	width      bool     // in it: the width of a bit-field has begun in the current declarator
 	typedefs   []string // the names this declaration defines, if it is a typedef
 }
@@ -346,6 +347,7 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 	switch tok {
 	case STRUCT, UNION, ENUM:
 		l.tagKeyword = tok
+		f.enumAttr = 0
 	case int('{'):
 		l.frames = append(l.frames, l.frame)
 		// An attribute between the keyword and the tag or the brace stands
@@ -429,6 +431,23 @@ func functionOnly(k attrKind) bool {
 // parameter or a typedef name, which is declared as if a were not there.
 func (l *lexer) ignored(a declAttr) {
 	l.warn("'" + a.name + "' attribute ignored")
+}
+
+// enumIgnores reports whether the attribute a, "aligned" or "packed" after
+// "enum" or after the list of the constants, says nothing. To gcc an
+// enumerated type has the alignment of its integer type whatever "aligned"
+// says, and of the two attributes it takes the first: the other is ignored
+// with a warning, so "aligned" before "packed" leaves the enum unpacked.
+func (l *lexer) enumIgnores(a declAttr) bool {
+	if l.frame.enumAttr == 0 {
+		l.frame.enumAttr = a.kind
+	}
+	if first := l.frame.enumAttr; first != a.kind {
+		other := map[attrKind]string{attrAligned: "aligned", attrPacked: "packed"}[first]
+		l.warn(fmt.Sprintf("ignoring attribute '%s' because it conflicts with attribute '%s'", a.name, other))
+		return true
+	}
+	return a.kind == attrAligned
 }
 
 // notOnType reports the attribute a of a function on a type, which gcc
@@ -604,6 +623,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			continue
 		}
 		switch {
+		case onEnum && (a.kind == attrPacked || a.kind == attrAligned) && l.enumIgnores(a):
 		case a.kind == attrPacked:
 			toks, vals = append(toks, ATTR_PACKED), append(vals, 0)
 		case a.kind == attrAligned && onType:
