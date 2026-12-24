@@ -1529,6 +1529,34 @@ func TestArrayFromLiteral(t *testing.T) {
 	checkGccProgram(t, "testdata/array_from_literal.want", "testdata/array_from_literal.c")
 }
 
+// TestLiteralAddressInFunction: a compound literal in a function is an
+// automatic object (C11 6.5.2.5p5), so its address is no constant for the
+// initializer of a static one: gcc "initializer element is not constant".
+func TestLiteralAddressInFunction(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int *xp = (int[2]){1, 2}; int *xq = &(int){1}; struct xs { int xa; } *xr = &(struct xs){1}; const char *xc = (const char[]){\"abc\"};", true},
+		{ok, "int **xr = &(int *){&(int){1}}; int *xa[] = {&(int){1}}; int *xz = &((struct { int xa; }){1}).xa; int *xw = &((int[]){1, 2})[1];", true},
+		{ok, "void xf(void) { static int xx = sizeof(&(int){1}); static int *xp = 0 ? &(int){1} : 0; static int xn = sizeof((int[3]){1}); }", true},
+		{ok, "void xf(void) { int *xr = &(int){1}; int *xq = (int[2]){1, 2}; (void)xr; (void)xq; }", true},
+		{ifPedantic, "void xf(void) { static struct xs { int xa; } xr = (struct xs){1}; static int xi = (int){1}; }", true},
+		{always, "void xf(void) { static int *xr = &(int){1}; }", true},
+		{always, "void xf(void) { static int *xr = (int[2]){1, 2}; }", true},
+		{always, "void xf(void) { static struct xs { int xa; } *xr = &(struct xs){1}; }", true},
+		{always, "void xf(void) { static const char *xr = (const char[]){\"abc\"}; }", true},
+		{always, "void xf(void) { static int *xr[] = {&(int){1}}; }", true},
+		{always, "void xf(void) { static struct { int *xp; } xs = {&(int){2}}; }", true},
+		{always, "void xf(void) { static int **xr = &(int *){&(int){1}}; }", true},
+		{always, "void xf(void) { static int *xr = (int *)&(int){1} + 1; }", true},
+		{always, "void xf(void) { static long xl = (long)&(int){1}; }", true},
+		{always, "void xf(void) { static _Bool xb = &(int){1}; }", true},
+		{always, "void xf(void) { static int xc = &(int){1} != 0; }", true},
+		{always, "void xf(void) { static int *xr = ((int[]){1, 2}) + 1; }", true},
+		{always, "void xf(void) { static int *xq = &((int[]){1, 2})[1]; }", true},
+		{always, "void xf(void) { static int *xz = &((struct { int xa; }){1}).xa; }", true},
+		{always, "void xf(void) { { static int *xr = &(int){1}; } }", true},
+	})
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
