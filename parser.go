@@ -2455,6 +2455,7 @@ yydefault:
 //line grammar.y:670
 		{
 			yyVAL.node = yyDollar[2].node
+			yyVAL.node.Parens = yyVAL.node.Kind == KindVar
 		}
 	case 217:
 		yyDollar = yyS[yypt-5 : yypt+1]

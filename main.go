@@ -62,7 +62,7 @@ func usage() {
 flags:
   -I <dir>          add include search path
   -nostdinc         search only -I directories for headers
-  -fpermissive      accept calls of undeclared functions (C89)
+  -fpermissive      accept conversions between incompatible pointers or pointers and integers, with a warning
   -fgnu89-inline    give inline the meaning it has in GNU C90
   -D NAME[=val]     define preprocessor macro
   -U NAME           undefine preprocessor macro

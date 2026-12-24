@@ -21,11 +21,14 @@ import "fmt"
 // A prototype that is in scope at the definition replaces the promoted types:
 // then the callers pass what the prototype says.
 
-// removedInC99 reports the use of something that C99 removed: nothing in C90,
-// an error with -pedantic-errors, else a warning.
+// removedInC99 reports the use of something that C99 removed: nothing in C90
+// unless an option asks, an error with -pedantic-errors, else a warning.
 func (l *lexer) removedInC99(msg string) {
-	if cStd.version >= "199901L" {
-		l.pedantic(msg)
+	switch removedInC99(msg) {
+	case 'E':
+		l.Error(msg)
+	case 'w':
+		l.warn(msg)
 	}
 }
 
@@ -244,8 +247,8 @@ func (l *lexer) endOldParams() {
 			case compatible(declared, want):
 				// GCC takes the parameter as the prototype says, and says
 				// nothing if the function is static.
-				if k := l.linkage[n.Name]; pedanticErrors && (k == nil || !k.internal) {
-					l.Error(fmt.Sprintf("promoted argument '%s' doesn't match prototype", p.Name))
+				if k := l.linkage[n.Name]; k == nil || !k.internal {
+					l.pedantic(fmt.Sprintf("promoted argument '%s' doesn't match prototype", p.Name))
 				}
 				passed = declared
 			default:

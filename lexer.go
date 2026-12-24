@@ -66,6 +66,7 @@ func newLexer(src, file string) *lexer {
 		linkage:       make(map[string]*linkage),
 		asmLabels:     make(map[string]string),
 	}
+	l.sym.implicit.lex = l
 	// _Bool needs no keyword of its own: it is a type name like any other.
 	l.typedefs["_Bool"] = leafCType(TypeBool)
 	// The names that GCC too knows without a declaration.

@@ -340,6 +340,7 @@ type Node struct {
 	IsRegister    bool      // KindVarDecl, KindParam: declared "register", so without an address
 	AliasTarget   string    // non-empty for __attribute__((alias("target"))): the target symbol name
 	NoProto       bool      // for KindFunDecl: declared as f(), parameter types unknown
+	Parens        bool      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
 	AsmLabels     map[string]string       // KindProgram only: symbol names given by asm labels, by source name

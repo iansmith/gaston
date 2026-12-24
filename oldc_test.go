@@ -23,6 +23,7 @@ var oldCPrograms = []string{
 	"knr_main",
 	"noproto_call",
 	"implicit_int",
+	"implicit_func",
 }
 
 func TestOldCPrograms(t *testing.T) {

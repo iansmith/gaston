@@ -39,6 +39,7 @@ type symTable struct {
 	located     int                   // the number of messages in it that have a position
 	pos         srcPos                // of what is being checked
 	noAddrs     bool                  // evalConst treats addresses as not constant (checkCond)
+	implicit    implicitFuncs         // the functions that calls declared, see implicitfn.go
 }
 
 type symEntry struct {
@@ -186,7 +187,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	hasInit := len(n.Children) > 0
 	ct := typeOf(n)
 	defined := hasInit && !n.IsExtern
-	if st.funcs[n.Name] != nil && st.funcs[n.Name].typ != nil {
+	if st.funcs[n.Name] != nil && st.funcs[n.Name].typ != nil || st.implicitlyDeclared(n.Name) {
 		return fmt.Errorf("'%s' redeclared as a different kind of symbol", n.Name)
 	}
 	if existing, ok := st.globals[n.Name]; ok {
@@ -258,6 +259,9 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 		return fmt.Errorf("'%s' redeclared as a different kind of symbol", sig.Name)
 	}
 	st.declareAtomicName(sig)
+	if err := st.declaring(sig, st.errs); err != nil {
+		return err
+	}
 	if existing, ok := st.funcs[sig.Name]; ok {
 		if existing.Predeclared && !strings.HasPrefix(sig.Name, builtinPrefix) {
 			st.funcs[sig.Name] = sig
@@ -311,8 +315,8 @@ func (st *symTable) lookup(name string) *symEntry {
 	return st.globals[name]
 }
 
-// permissive accepts calls of undeclared functions, which C99 removed, as calls
-// of "extern int f()". Set by -fpermissive, after the gcc option.
+// permissive makes warnings of some errors: see unlessLoose in compat.go. Set
+// by -fpermissive, after the gcc option.
 var permissive bool
 
 // noStdInc is -nostdinc. A program compiled so has a library of its own: none of
@@ -401,6 +405,9 @@ func semCheck(prog *Node, requireMain bool) error {
 
 func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer st.leave(st.enter(n.Pos, errs), errs)
+	if st.standsForCall(n) {
+		return
+	}
 	if n.IsExtern {
 		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto, typ: n.Fn}
 		for _, p := range n.Children {
@@ -452,6 +459,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	body := n.Children[len(n.Children)-1]
 	st.currentFunc = n
 	defer func() { st.currentFunc = nil }()
+	defer st.endBlock(len(st.implicit.open))
 	checkCompound(body, st, n, errs)
 	checkJumps(body, st, errs)
 }
@@ -538,6 +546,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			checkExpr(n.Children[0], st, errs)
 		}
 	case KindCompound:
+		defer st.endBlock(len(st.implicit.open))
 		checkCompound(n, st, fn, errs)
 	case KindSelection:
 		checkCond(n.Children[0], st, errs)
@@ -1142,6 +1151,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return TypeVoid
 		}
 		fn := st.currentFunc
+		defer st.endBlock(len(st.implicit.open))
 		// Check the body in order, noting the type of the last expression.
 		last := leafCType(TypeVoid)
 		for _, child := range n.Children {
@@ -1184,15 +1194,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		sig := st.funcs[n.Name]
 		if sig == nil {
-			if permissive || warnOpts.lenient("implicit-function-declaration") {
-				st.warn(fmt.Sprintf("implicit declaration of function '%s'", n.Name))
-			} else {
-				*errs = append(*errs, fmt.Sprintf("implicit declaration of function '%s'", n.Name))
-				n.Type = TypeInt
-				return TypeInt
-			}
-			sig = &FuncSig{Name: n.Name, ReturnType: TypeInt, IsExtern: true, IsVariadic: true, NoProto: true}
-			st.funcs[n.Name] = sig
+			sig = st.implicitFunc(n, errs)
 		}
 		for _, arg := range n.Children {
 			checkExpr(arg, st, errs)

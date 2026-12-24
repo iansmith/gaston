@@ -260,7 +260,9 @@ func TestDriverWarnings(t *testing.T) {
 		"builtin":  {"builtin-declaration-mismatch", "int __sync_fetch_and_add(int *, int);\n"},
 	}
 	// These are errors without any option, as with gcc 14 and unlike gcc 13.
-	errorByDefault := map[string]bool{"incompat": true, "intconv": true, "implicit": true}
+	// The call of an undeclared function is gcc 13's warning: see
+	// TestOldCOptions.
+	errorByDefault := map[string]bool{"incompat": true, "intconv": true}
 	files := map[string]string{}
 	for name, s := range sources {
 		files[name+".c"] = s.src

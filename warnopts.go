@@ -29,7 +29,9 @@ var warningClasses = []struct{ text, class string }{
 	{"#warning", "cpp"},
 	{"invalid #pragma", "pragmas"},
 	{"implicit declaration of function", "implicit-function-declaration"},
-	{"type defaults to 'int'", "implicit-int"},
+	{"incompatible implicit declaration of built-in function", "builtin-declaration-mismatch"},
+	{"defaults to 'int'", "implicit-int"},
+	{"promoted argument", "pedantic"},
 	{"of incompatible pointer types", "incompatible-pointer-types"},
 	{"pointer type mismatch in conditional expression", "incompatible-pointer-types"},
 	{"of non-pointer to pointer type", "int-conversion"},
@@ -53,7 +55,7 @@ var warningClasses = []struct{ text, class string }{
 func warningClass(msg string) string {
 	for _, c := range warningClasses {
 		if strings.Contains(msg, c.text) {
-			return c.class
+			return warnOpts.classIn(msg, c.class)
 		}
 	}
 	return ""
@@ -94,6 +96,7 @@ func (w *warningOptions) parse(opt string) error {
 		w.asError[name] = isError
 		if isError {
 			w.on[name] = true
+			w.spread(name)
 		}
 	case strings.HasPrefix(opt, "Wno-"):
 		w.on[opt[len("Wno-"):]] = false
@@ -119,7 +122,7 @@ var offByDefault = map[string][]string{
 // enabled reports whether the options ask for the warnings of class. What
 // names the class goes before what names a group.
 func (w *warningOptions) enabled(class string) bool {
-	if on, set := w.on[class]; set {
+	if on, set := w.named(class); set {
 		return on
 	}
 	groups, off := offByDefault[class]
@@ -138,7 +141,7 @@ func (w *warningOptions) decide(class string) (show, isError bool) {
 	if w.inhibit || !w.enabled(class) {
 		return false, false
 	}
-	if isError, set := w.asError[class]; set {
+	if isError, set := w.forced(class); set {
 		return true, isError
 	}
 	// GCC's signedness complaint is one that ISO C requires.
@@ -161,7 +164,7 @@ func (w *warningOptions) pedanticError(class string) bool {
 	case "discarded-array-qualifiers":
 		return false // its error is that of the pedantic message beside it
 	}
-	isError, set := w.asError[class]
+	isError, set := w.forced(class)
 	return !set || isError
 }
 

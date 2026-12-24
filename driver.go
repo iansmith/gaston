@@ -147,6 +147,7 @@ next:
 				if err := o.warning("pedantic"); err != nil {
 					return nil, err
 				}
+				warnOpts.strictly()
 			}
 			continue
 		}
