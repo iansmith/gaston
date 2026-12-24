@@ -274,6 +274,7 @@ func abiProbes() []abiProbe {
 				"struct tm.tm_year", "struct tm.tm_wday", "struct tm.tm_yday", "struct tm.tm_isdst",
 				"struct timespec.tv_sec", "struct timespec.tv_nsec"},
 			values: words("CLOCKS_PER_SEC")},
+		{header: "unistd.h", types: words("size_t ssize_t off_t")},
 		{header: "errno.h", values: words("EPERM ENOENT ESRCH EINTR EIO ENXIO E2BIG ENOEXEC EBADF ECHILD EAGAIN ENOMEM EACCES EFAULT " +
 			"EBUSY EEXIST EXDEV ENODEV ENOTDIR EISDIR EINVAL ENFILE EMFILE ENOTTY ETXTBSY EFBIG ENOSPC ESPIPE EROFS EMLINK EPIPE " +
 			"EDOM ERANGE EDEADLK ENAMETOOLONG ENOLCK ENOSYS ENOTEMPTY ELOOP ENOMSG EIDRM ENOSTR ENODATA ETIME ENOSR ENOLINK " +
@@ -285,7 +286,9 @@ func abiProbes() []abiProbe {
 			values: words("SIGHUP SIGINT SIGQUIT SIGILL SIGTRAP SIGABRT SIGBUS SIGFPE SIGKILL SIGUSR1 SIGSEGV SIGUSR2 SIGPIPE SIGALRM SIGTERM")},
 		{header: "math.h", types: words("float_t double_t"),
 			values: words("FP_NAN FP_INFINITE FP_ZERO FP_SUBNORMAL FP_NORMAL FP_ILOGB0 FP_ILOGBNAN MATH_ERRNO MATH_ERREXCEPT math_errhandling")},
-		{header: "locale.h", values: words("LC_ALL LC_COLLATE LC_CTYPE LC_MONETARY LC_NUMERIC LC_TIME LC_MESSAGES"),
+		{header: "locale.h", types: words("locale_t"),
+			values: words("LC_ALL LC_COLLATE LC_CTYPE LC_MONETARY LC_NUMERIC LC_TIME LC_MESSAGES " +
+				"LC_ALL_MASK LC_COLLATE_MASK LC_CTYPE_MASK LC_MONETARY_MASK LC_NUMERIC_MASK LC_TIME_MASK LC_MESSAGES_MASK"),
 			fields: []string{"struct lconv.decimal_point", "struct lconv.thousands_sep", "struct lconv.grouping", "struct lconv.int_curr_symbol",
 				"struct lconv.currency_symbol", "struct lconv.mon_decimal_point", "struct lconv.frac_digits", "struct lconv.p_cs_precedes",
 				"struct lconv.n_sign_posn", "struct lconv.int_p_sign_posn"}},
