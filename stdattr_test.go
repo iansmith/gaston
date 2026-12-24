@@ -379,8 +379,6 @@ var stdAttrDiffers = map[string]string{
 	"vector_size is one of the attributes that gaston refuses wherever they stand (attrs.go); gcc makes a vector type of it or ignores it": `
 		vector_size: V5 V5b V5d V6 V6b V14 B8 T5 T6 T7 T7b T7c T8 T9f T11b T11c T11d T12 T13 T14 T16 P1 P2 P3 P4 P5 P6 P8
 			S1 S2 S3 S4 S5 S6 S7 S9 S12 N1 N2 N6 N7 N8 N11`,
-	"section for a static object of a block: an error (TestAttrErrors); gcc puts it there": `
-		section: B7`,
 	"cleanup on an extern declaration in a block: gcc calls the function when the block ends, gaston does not": `
 		cleanup: B8`,
 	"void with an attribute that gcc ignores on it is another type than void to gcc, and the definition of f has conflicting types": `

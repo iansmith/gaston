@@ -173,8 +173,6 @@ const attrPlaceFile = "testdata/attrplace/gcc13.txt"
 var attrPlaceDiffers = map[string]string{
 	"mode for a variable whose address initializes a pointer to int: a warning in gcc, an error in gaston, as incompatible pointers are everywhere": `
 		mode: V4b`,
-	"section for a static object of a block: an error (TestAttrErrors); gcc puts it there": `
-		section: B6 B7 s17`,
 	"gcc calls the cleanup function for an extern variable, in a block, and checks its parameter in any place; to gaston a wrong pointer is an error where it makes the call and nothing where it makes none": `
 		cleanup: B8 d5 d6 d8 d9 d23 s36`,
 	"a pointer to a noreturn function and one to a function that is not are different types to gcc": `

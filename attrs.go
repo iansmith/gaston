@@ -1208,6 +1208,14 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	if a.kind == attrWeak && l.notPublic(n) {
 		return
 	}
+	if a.kind == attrSection && len(l.frames) > 0 && !l.frame.structBody && n.Kind == KindVarDecl && n.IsStatic {
+		// An object of its own, whatever else has its name.
+		if n.SectionName != "" && n.SectionName != a.str {
+			l.Error(fmt.Sprintf("section of '%s' conflicts with previous declaration", n.Name))
+		}
+		n.SectionName = a.str
+		return
+	}
 	// The rest describe a symbol, which a member or an automatic variable
 	// does not have. Nor has gcc a section for a name that a block declares.
 	if a.kind == attrSection && len(l.frames) > 0 && !l.frame.structBody && n.IsExtern && n.Kind == KindVarDecl {
