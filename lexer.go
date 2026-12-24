@@ -140,7 +140,14 @@ func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
 		name = l.nextAnon()
 	}
 	ct := l.enums[tag]
-	if ct == nil || ct.Kind != TypeVoid { // else complete the forward reference
+	if block := l.inner(); ct == nil || ct.Kind != TypeVoid || block.tagKinds[tag] != nil && block.tagKinds[tag].fresh {
+		// Not the forward reference of this scope, which the definition
+		// completes: a new type, also when an enclosing scope has the tag. It
+		// is then compatible with no other enum, which is told by the name.
+		if tag != "" && block != l.scope.scopes[0] {
+			l.scope.tagN++
+			name = fmt.Sprintf("%s.%d", tag, l.scope.tagN)
+		}
 		ct = &CType{Enum: name}
 	}
 	ct.Kind = enumKind(constants, false)

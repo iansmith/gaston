@@ -1076,6 +1076,46 @@ func TestIncompleteEnum(t *testing.T) {
 	})
 }
 
+// TestEnumScope: the definition of an enum in a scope that has not declared
+// its tag is a new type (C11 6.7.2.3p4-5): one that an enclosing scope refers
+// to stays incomplete, gcc "invalid use of undefined type 'enum xie'", and a
+// pointer to the one is none to the other, gcc "initialization of 'enum xe *'
+// from incompatible pointer type 'enum xe *'". A reference in the block uses
+// the type of the enclosing scope, and the parameters of a function are in the
+// scope of its body.
+func TestEnumScope(t *testing.T) {
+	const fwd = "enum xie *xep; "
+	const def = "enum xe { XC } *xp; "
+	checkSeverities(t, []sevTest{
+		{ifPedantic, fwd + "void xf(void) { enum xie *xq = xep; (void)xq; } enum xie { XA }; int xg(void) { return *xep; }", true},
+		{ifPedantic, "void xf(enum xie *xq) { enum xie { XA, XB }; *xq = XA; }", true},
+		{ifPedantic, "void xf(void) { enum xie *xq; enum xie { XA }; (void)*xq; }", true},
+		{ok, def + "void xf(void) { enum xe *xq = xp; { enum xe *xr = xp; (void)xr; } (void)xq; }", true},
+		{ok, def + "enum xe xv; int xf(void) { enum xe { XA, XB } xw = xv; return xw; }", true},
+		{always, fwd + "void xf(void) { enum xie { XA, XB }; *xep = XA; }", true},
+		{always, fwd + "void xf(void) { enum xie { XA, XB }; } int xg(void) { return *xep; }", true},
+		{always, fwd + "void xf(void) { enum xie; enum xie { XA }; (void)*xep; }", true},
+		{always, "void xf(void) { enum xie *xq; { enum xie { XA }; (void)*xq; } }", true},
+		{always, "enum xe { XC }; void xf(void) { enum xe { XA = 1 }; enum xe { XB }; }", true},
+		{unlessLoose, fwd + "void xf(void) { enum xie { XA, XB }; enum xie *xq = xep; }", true},
+		{unlessLoose, fwd + "void xf(void) { enum xie { XA, XB } *xq = xep; } enum xie { XC }; int xg(void) { return *xep; }", true},
+		{unlessLoose, fwd + "void xf(void) { enum xie *xq = xep; enum xie { XA, XB } *xr = xq; }", true},
+		{unlessLoose, def + "void xf(void) { enum xe { XA, XB } *xq = xp; }", true},
+		{unlessLoose, def + "void xf(enum xe { XA, XB } *xq) { xq = xp; }", true},
+		{unlessLoose, "void xf(void) { enum xe { XC } *xp; { enum xe { XA, XB } *xq = xp; { enum xe *xr = xq; } } }", true},
+		{unlessLoose, "void xf(void) { enum xe { XC } *xp; { enum xe { XA, XB } *xq; { enum xe *xs = xp; } } }", true},
+		{unlessLoose, "void xf(void) { enum xe { XA = 1 } *xp; { enum xe *xq = xp; enum xe { XB } *xr = xq; } }", true},
+		{unlessLoose, def + "void xf(void) { struct xs { enum xe { XA, XB } xm; } xv; enum xe *xq = xp; }", true},
+		{unlessLoose, def + "void xf(void) { xp = (enum xe { XA, XB } *)0; enum xe *xq = xp; }", true},
+	})
+}
+
+// TestEnumScopeRun: the types of one tag in nested scopes each have their own
+// size and constants, and the one outside is what it was after the block.
+func TestEnumScopeRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_scope.want", "testdata/enum_scope.c")
+}
+
 // TestIncompleteObject: an object whose type is incomplete has no value
 // (C11 6.3.2.1p2), gcc: "'xobj' has an incomplete type 'struct xinc'". Its
 // address and its type may be asked for, and an array of unknown size is used
