@@ -371,6 +371,9 @@ func (st *symTable) checkAtomic(n *Node, b *atomicBuiltin, errs *[]string) TypeK
 	if problem != "" {
 		return fail("%s", problem)
 	}
+	if problem := b.checkNullptrArgs(n, obj); problem != "" {
+		return fail("%s", problem)
+	}
 	for i, arg := range n.Children {
 		ct := decay(typeOf(arg))
 		switch b.args[i] {
@@ -379,7 +382,7 @@ func (st *symTable) checkAtomic(n *Node, b *atomicBuiltin, errs *[]string) TypeK
 				return fail("argument %d is not a scalar", i+1)
 			}
 		case 'o':
-			if !isIntegerType(ct.Kind) && !isFPType(ct.Kind) {
+			if !isIntegerType(ct.Kind) && !isFPType(ct.Kind) && !isNullptrT(ct) {
 				return fail("argument %d is not a number", i+1)
 			}
 		case 'z':

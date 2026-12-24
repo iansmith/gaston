@@ -96,3 +96,28 @@ func checkNullptrOperand(n *Node, what string, errs *[]string) bool {
 	*errs = append(*errs, what+" of a nullptr_t")
 	return true
 }
+
+// checkNullptrArgs reports a nullptr_t among the arguments of an atomic builtin
+// that takes it for no pointer, for an object of the type obj (nil if the
+// builtin has none), and an object of that type. GCC 13 has more words for
+// some of them. "weak" of a compare and exchange and the operands of the queries
+// whether an access is lock-free may be anything.
+func (b *atomicBuiltin) checkNullptrArgs(n *Node, obj *CType) string {
+	if obj != nil && isNullptrT(obj) {
+		return "argument 1 points to a nullptr_t"
+	}
+	if b.form == atomLockFree {
+		return ""
+	}
+	for i, arg := range n.Children {
+		if !isNullptrT(decay(typeOf(arg))) {
+			continue
+		}
+		number := b.args[i] == 'o' && !(b.form == atomCAS && i == 3)
+		value := b.args[i] == 'v' && (obj == nil || !isPtrType(obj.Kind))
+		if number || value {
+			return fmt.Sprintf("incompatible type for argument %d: a nullptr_t", i+1)
+		}
+	}
+	return ""
+}

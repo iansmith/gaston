@@ -29,7 +29,7 @@ func (st *symTable) checkCall(n *Node, what string, fn *FuncType, sig *FuncSig, 
 	for i, arg := range args[:min(want, got)] {
 		outer := st.enter(arg.Pos, errs)
 		arg = st.convertComplex(&args[i], fn.Params[i], fmt.Sprintf("%s arg %d", what, i+1), errs)
-		if i == 0 && sig != nil && expectsCondition(sig.Name) && isPtrType(decay(typeOf(arg)).Kind) {
+		if i == 0 && sig != nil && expectsCondition(sig.Name) && isPtrType(decay(typeOf(arg)).Kind) && !isNullptrT(decay(typeOf(arg))) {
 			// The pointer is a condition, as it was while the builtin
 			// was a macro; gcc 13 warns too.
 			st.warn(fmt.Sprintf("passing argument 1 of '%s' makes integer from pointer without a cast", sig.Name))
