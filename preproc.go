@@ -1518,6 +1518,27 @@ type preprocessor struct {
 	end         srcPos          // of the file read last
 }
 
+// gastonFeatures makes of the feature macros what musl's <features.h> does, for
+// the headers that declare by them. libc/ has its text where it needs it.
+const gastonFeatures = `
+#ifndef _GASTON_FEATURES
+#define _GASTON_FEATURES 1
+#if !defined(_GNU_SOURCE) && !defined(_BSD_SOURCE) && !defined(_DEFAULT_SOURCE) && !defined(_XOPEN_SOURCE) && \
+    !defined(_POSIX_SOURCE) && !defined(_POSIX_C_SOURCE) && !defined(__STRICT_ANSI__)
+#define _GASTON_BARE 1
+#endif
+#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE) || defined(_DEFAULT_SOURCE) || defined(_GASTON_BARE)
+#define _GASTON_BSD 1
+#endif
+#if defined(_GASTON_BSD) || defined(_XOPEN_SOURCE)
+#define _GASTON_XOPEN 1
+#endif
+#if defined(_GASTON_XOPEN) || defined(_POSIX_SOURCE) || defined(_POSIX_C_SOURCE)
+#define _GASTON_POSIX 1
+#endif
+#endif
+`
+
 // defaultLibcDir is the gaston standard library header directory, always
 // searched last (after any caller-supplied paths) before the virtual fallback,
 // "" for none. The command finds it from its executable (runtime.go); "libc"
