@@ -3027,7 +3027,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:813
 		{
-			yyVAL.node = yylex.(*lexer).sizeofSizes(yyDollar[3].tname, yylex.(*lexer).sizeNode(yyDollar[3].tname, KindSizeof))
+			yyVAL.node = yylex.(*lexer).sizeofSizes(yyDollar[3].tname, yyDollar[1].ival, yylex.(*lexer).sizeNode(yyDollar[3].tname, KindSizeof))
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 279:
