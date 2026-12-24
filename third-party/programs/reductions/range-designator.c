@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: "1 7 7 7"
 /* gcc prints 1 7 7 7; gaston: syntax error at "...". */
 #include <stdio.h>
 int main(void) {

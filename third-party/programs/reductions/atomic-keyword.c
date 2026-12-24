@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: "42 42"
 /* gcc prints 42 42; gaston: syntax error, _Atomic is not a keyword. */
 #include <stdio.h>
 _Atomic int a = 42;

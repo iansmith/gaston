@@ -1,3 +1,4 @@
+// gaston: same-as-gcc; gcc: "3"
 /* gcc prints 3; gaston: syntax error at the parameter declarations after ")". */
 #include <stdio.h>
 static int add(a, b)
