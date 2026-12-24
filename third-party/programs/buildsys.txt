@@ -1355,3 +1355,7 @@ tar check:autotest-244 SKIP
 ncurses configure PASS
 ncurses make PASS
 ncurses run PASS
+expat configure PASS
+expat make PASS
+expat check PASS
+expat check:runtests PASS

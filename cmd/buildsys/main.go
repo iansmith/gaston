@@ -132,6 +132,15 @@ var packages = []pkg{
 		{name: "run", argv: []string{"sh", "-c", "progs/tic -o db -e vt100 misc/terminfo.src && " +
 			"TERMINFO=db progs/tput -T vt100 cols"}, wants: "80\n"},
 	}},
+	{name: "expat", dir: "expat-2.6.2", steps: []step{
+		// configure demands a C++ compiler for the tests, which only
+		// runtests_cxx uses; the cache variable says there is one.
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--disable-shared", "--without-docbook",
+			"ax_cv_cxx_compile_cxx11__std_cpp11=yes"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		// runtests_cxx needs a C++ compiler.
+		{name: "check", argv: []string{"make", "{j}", "check", "check_PROGRAMS=runtests", "TESTS=runtests"}},
+	}},
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
