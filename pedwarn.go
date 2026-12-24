@@ -131,3 +131,34 @@ func removedInC99(msg string) byte {
 	}
 	return 'w'
 }
+
+// removedInC99At is removedInC99 for what stands at pos. In a system header
+// nothing is an error that is one by -pedantic-errors alone: GCC reports its
+// pedwarns as it reports warnings, and it reports none there.
+func removedInC99At(pos srcPos, msg string) byte {
+	sev := removedInC99(msg)
+	if sev == 'E' && inSystemHeader(pos.file, pos.line) {
+		sev = 'w'
+	}
+	return sev
+}
+
+// pedanticWhereUsed is l.pedantic for what GCC's preprocessor reports of the
+// text of a string or character constant. One that a macro brings is reported
+// where the program uses the macro, as GCC does: that the macro is a system
+// header's does not excuse it there.
+func (l *lexer) pedanticWhereUsed(msg string) {
+	pos := l.srcPos
+	if pos.call != nil {
+		pos = pos.call.pos
+	}
+	l.inlinePedwarn(pos, msg)
+}
+
+// pedanticErrorAt reports whether what GCC warns of at pos, a pedwarn of
+// class, is an error: -pedantic-errors makes it one, unless an option takes
+// the class out or pos is in a system header, where GCC gives no warning and so
+// no such error.
+func pedanticErrorAt(pos srcPos, class string) bool {
+	return pedanticErrors && warnOpts.pedanticError(class) && !inSystemHeader(pos.file, pos.line)
+}

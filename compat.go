@@ -161,7 +161,7 @@ func (st *symTable) report(errs *[]string, sev severity, format string, args ...
 	if sev == ifPedantic && st.extension > 0 && st.extensionSilences(msg) {
 		return
 	}
-	if sev == unlessLoose && (permissive || warnOpts.lenient(st.warningClass(msg))) || sev == ifPedantic && !(pedanticErrors && warnOpts.pedanticError(st.warningClass(msg))) {
+	if sev == unlessLoose && (permissive || warnOpts.lenient(st.warningClass(msg))) || sev == ifPedantic && !pedanticErrorAt(st.pos, st.warningClass(msg)) {
 		st.warn(msg)
 		return
 	}

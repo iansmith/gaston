@@ -29,7 +29,7 @@ import (
 // removedInC99 reports the use of something that C99 removed: nothing in C90
 // unless an option asks, an error with -pedantic-errors, else a warning.
 func (l *lexer) removedInC99(msg string) {
-	switch removedInC99(msg) {
+	switch removedInC99At(l.srcPos, msg) {
 	case 'E':
 		l.Error(msg)
 	case 'w':

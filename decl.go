@@ -490,7 +490,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			n, isConst := -1, true
 			if dv.bound != nil {
 				if n, isConst = l.tryConstInt(dv.bound); isConst {
-					l.arrayBound(d.Name, n)
+					l.arrayBound(d, n)
 				}
 			}
 			if ctx == inParam && !isConst {
