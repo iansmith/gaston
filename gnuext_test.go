@@ -208,21 +208,58 @@ func TestObjectSizeType(t *testing.T) {
 	}
 }
 
-// TestExpectPointerWarns: a pointer as the condition of __builtin_expect is
-// accepted with the warning that gcc 13 gives.
-func TestExpectPointerWarns(t *testing.T) {
+// compileWarnings is compileError that returns the warnings too.
+func compileWarnings(t *testing.T, src string) (errText, warnings string) {
+	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	stderr := os.Stderr
 	os.Stderr = w
-	got := compileError(t, gnuExtDecls+"int test(void) {\nif (__builtin_expect(ip, 1)) return 1;\nreturn __builtin_expect(iv, 0) != 0;\n}\n")
+	errText = compileError(t, src)
 	os.Stderr = stderr
 	w.Close()
-	warnings, _ := io.ReadAll(r)
+	out, _ := io.ReadAll(r)
+	return errText, string(out)
+}
+
+// TestExpectPointerWarns: a pointer as the condition of __builtin_expect is
+// accepted with the warning that gcc 13 gives.
+func TestExpectPointerWarns(t *testing.T) {
+	got, warnings := compileWarnings(t, gnuExtDecls+"int test(void) {\nif (__builtin_expect(ip, 1)) return 1;\nreturn __builtin_expect(iv, 0) != 0;\n}\n")
 	want := "test.c:4: warning: passing argument 1 of '__builtin_expect' makes integer from pointer without a cast\n"
-	if got != "" || string(warnings) != want {
+	if got != "" || warnings != want {
 		t.Errorf("error %q, warnings %q, want %q", got, warnings, want)
+	}
+}
+
+// TestBuiltinPrototypes: a library function called by its __builtin_ name has
+// the prototype of the library, const included. gcc 13 on this host gives no
+// diagnostic for the statements without one here, with -Wall -Wextra too, and
+// "passing argument 1 of '__builtin_memcpy' discards 'const' qualifier from
+// pointer target type" and "from incompatible pointer type" for the others
+// (warnings both; gcc 14 made the second an error).
+func TestBuiltinPrototypes(t *testing.T) {
+	const decls = "const char *cs; const void *cv; const int *ci; const unsigned char *cu; char buf[8], *s; void *v; int *ip;\n"
+	for _, tt := range []struct{ stmt, err, warning string }{
+		{"__builtin_memcpy(buf, cv, 1); __builtin_memmove(buf, cs, 1); __builtin_memcmp(cv, ci, 1); __builtin_memchr(cu, 1, 1);", "", ""},
+		{"__builtin_strlen(cs); __builtin_strcmp(cs, cs); __builtin_strncmp(cs, cs, 1); __builtin_strdup(cs);", "", ""},
+		{"__builtin_strcpy(buf, cs); __builtin_strncpy(buf, cs, 1); __builtin_strcat(buf, cs); __builtin_strncat(v, cs, 1);", "", ""},
+		{"s = __builtin_strchr(cs, 1); s = __builtin_strrchr(cs, 1); s = __builtin_strstr(cs, cs); v = __builtin_memchr(cv, 1, 1);", "", ""},
+		{"__builtin_puts(cs); __builtin_printf(cs, cs); __builtin_fprintf(v, cs); __builtin_sprintf(buf, cs); __builtin_snprintf(buf, 8, cs);", "", ""},
+		{"__builtin_prefetch(cs); __builtin_prefetch(ci, 0, 3); ci = __builtin_assume_aligned(ci, 4); v = __builtin_assume_aligned(cv, 8, 1);", "", ""},
+		{"__builtin_memcpy(cv, buf, 1);", "", "test.c:3: warning: 'memcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_strcpy(cs, buf);", "", "test.c:3: warning: 'strcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_memset(cv, 0, 1);", "", "test.c:3: warning: 'memset' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_free(cs);", "", "test.c:3: warning: 'free' arg 1: passing discards 'const' qualifier from pointer target type\n"},
+		{"__builtin_strlen(ip);", "test.c:3: 'strlen' arg 1: passing of incompatible pointer types", ""},
+		{"__builtin_strcpy(ip, cs);", "test.c:3: 'strcpy' arg 1: passing of incompatible pointer types", ""},
+		{"__builtin_memcpy(ip, ci, 4); __builtin_memset(ip, 0, 4); __builtin_memcmp(ip, cu, 4);", "", ""},
+	} {
+		err, warnings := compileWarnings(t, decls+"void test(void) {\n"+tt.stmt+"\n}\n")
+		if err != tt.err || warnings != tt.warning {
+			t.Errorf("%s\n\tgot error %q, warnings %q\n\twant error %q, warnings %q", tt.stmt, err, warnings, tt.err, tt.warning)
+		}
 	}
 }
