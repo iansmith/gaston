@@ -76,19 +76,28 @@ var standardAttributes = map[string]int{
 // __has_c_attribute is about "[[name]]", where only the standard's attributes
 // have no scope.
 //
-// With a scope the answer is 0, where gcc answers 1 for "gnu::" and an
-// attribute it has: the lexer drops everything between "[[" and "]]", so
-// "[[gnu::packed]]" does not pack.
+// With the scope "gnu" all three are about "[[gnu::name]]", which means what
+// __attribute__((name)) means (stdattr.go): the answer is that of
+// __has_attribute without a scope, 1 or 0, also for a name that the standard
+// has too. A strict standard before C2X has no "::": gcc reads two colons
+// there and answers 0, though it takes the attribute. Any other scope is 0.
 func hasAttribute(op, scope, name string) int {
 	if n := len(name); n > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
 		name = name[2 : n-2]
 	}
-	switch _, acts := attrKinds[name]; {
+	_, acts := attrKinds[name]
+	gnu := acts || name == "mode" || ignoredAttrs[name]
+	switch {
+	case scope == "gnu" || scope == "__gnu__":
+		if gnu && !(cStd.strict && cStd.version < c2x) {
+			return 1
+		}
+		return 0
 	case scope != "":
 		return 0
 	case standardAttributes[name] != 0:
 		return standardAttributes[name]
-	case op != "__has_c_attribute" && (acts || name == "mode" || ignoredAttrs[name]):
+	case op != "__has_c_attribute" && gnu:
 		return 1
 	}
 	return 0
