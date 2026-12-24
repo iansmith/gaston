@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,6 +126,124 @@ func TestDefaultHeadersDeclareTheArchive(t *testing.T) {
 		}
 		if len(missing) > 0 {
 			t.Errorf("<%s> does not declare %d functions of the archive: %s", header, len(missing), strings.Join(missing, " "))
+		}
+	}
+}
+
+// undeclaredList names the functions of the archive that no default header
+// declares, whatever a program defines:
+//
+//	GASTON_UPDATE_UNDECLARED=1 go test -run ArchiveFunctionsAreDeclared .
+const undeclaredList = "third-party/picolibc/undeclared.txt"
+
+// The table above has only the names somebody thought of. This one takes every
+// function of the archive whose name is not reserved, so that one which no
+// header declares is either on the list or a failure.
+func TestArchiveFunctionsAreDeclared(t *testing.T) {
+	bin := driverBin(t)
+	var names []string
+	for n := range archiveFunctions(t) {
+		if token.IsIdentifier(n) && !strings.HasPrefix(n, "_") {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	headers := slices.Collect(maps.Keys(builtinHeaders))
+	onDisk, err := filepath.Glob("libc/*.h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range onDisk {
+		headers = append(headers, filepath.Base(h))
+	}
+	slices.Sort(headers)
+	src := "#define _GNU_SOURCE 1\n#define _BSD_SOURCE 1\n"
+	for _, h := range slices.Compact(headers) {
+		// Of the compiler's extensions, not of the library.
+		if strings.HasPrefix(h, "arm_") || slices.Contains(strings.Fields(
+			"acc_prof.h backtrace.h gcov.h omp.h openacc.h stdfix.h tgmath.h unwind.h varargs.h"), h) {
+			continue
+		}
+		src += "#include <" + h + ">\n"
+	}
+	var undeclared []string
+	// gaston may stop at the first names it does not know.
+	for len(names) > 0 {
+		var use strings.Builder
+		for _, n := range names {
+			use.WriteString("    (void)&" + n + ";\n")
+		}
+		dir := tree(t, map[string]string{"a.c": src + "void use(void) {\n" + use.String() + "}\n"})
+		got := runIn(t, dir, bin, "-c", "a.c")
+		if got.status == 0 {
+			break
+		}
+		before := len(undeclared)
+		for _, m := range unknownName.FindAllStringSubmatch(got.stderr, -1) {
+			if i := slices.Index(names, m[1]); i >= 0 {
+				undeclared = append(undeclared, m[1])
+				names = slices.Delete(names, i, i+1)
+			}
+		}
+		if len(undeclared) == before {
+			t.Fatal(got.stderr)
+		}
+	}
+	slices.Sort(undeclared)
+	if os.Getenv("GASTON_UPDATE_UNDECLARED") != "" {
+		text := "# Functions of libgastonc.a that no default header declares, one a line.\n" +
+			"# Written by TestArchiveFunctionsAreDeclared (headers_archive_test.go).\n" +
+			strings.Join(undeclared, "\n") + "\n"
+		if err := os.WriteFile(undeclaredList, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	text, err := os.ReadFile(undeclaredList)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, line := range strings.Split(string(text), "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			listed = append(listed, line)
+		}
+	}
+	for _, n := range undeclared {
+		if !slices.Contains(listed, n) {
+			t.Errorf("the archive defines %s, and no default header declares it", n)
+		}
+	}
+	for _, n := range listed {
+		if !slices.Contains(undeclared, n) {
+			t.Errorf("%s is declared or gone: take it out of %s", n, undeclaredList)
+		}
+	}
+}
+
+// Where musl declares them, the functions beyond ISO C of <math.h> are.
+func TestMathFeatureMacros(t *testing.T) {
+	bin := driverBin(t)
+	for _, c := range []struct {
+		before, name string
+		declared     bool
+		args         []string
+	}{
+		{"#define _GNU_SOURCE\n", "exp10l", true, []string{"-std=c11"}},
+		{"#define _GNU_SOURCE\n", "pow10f", true, nil},
+		{"", "exp10", false, nil},
+		{"", "j0", true, nil},
+		{"", "drem", true, nil},
+		{"", "j0", false, []string{"-std=c11"}},
+		{"#define _XOPEN_SOURCE 700\n", "y1", true, []string{"-std=c11"}},
+		{"#define _XOPEN_SOURCE 700\n", "drem", false, nil},
+		{"#define _POSIX_C_SOURCE 200809L\n", "j0", false, nil},
+		{"#define _DEFAULT_SOURCE\n", "significand", true, []string{"-std=c11"}},
+	} {
+		dir := tree(t, map[string]string{"a.c": c.before + "#include <math.h>\nvoid use(void) { (void)&" + c.name + "; }\n"})
+		got := runIn(t, dir, bin, append(c.args, "-c", "a.c")...)
+		if (got.status == 0) != c.declared {
+			t.Errorf("%q %v: %s declared %v, want %v: %s", c.before, c.args, c.name, got.status == 0, c.declared, got.stderr)
 		}
 	}
 }
