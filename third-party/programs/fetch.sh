@@ -140,6 +140,10 @@ fetch libtomcrypt-1.18.2 crypt-1.18.2.tar.xz \
 fetch mbedtls-3.6.2 mbedtls-3.6.2.tar.bz2 \
 	8b54fb9bcf4d5a7078028e0520acddefb7900b3e66fec7f7175bb5b7d85ccdca \
 	https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.2/mbedtls-3.6.2.tar.bz2
+# BusyBox is built by cmd/buildsys, with its own Makefile.
+fetch busybox-1.36.1 busybox-1.36.1.tar.bz2 \
+	b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314 \
+	https://busybox.net/downloads/busybox-1.36.1.tar.bz2
 # The packages of cmd/buildsys that progtest does not compile. The checksums are
 # of tarballs whose GNU signatures verified against gnu-keyring.gpg.
 fetch sed-4.9 sed-4.9.tar.xz \
