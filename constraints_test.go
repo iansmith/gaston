@@ -708,3 +708,22 @@ func TestArrayStar(t *testing.T) {
 		{always, "int (*g(int a[*]))(int b) { return 0; }", true},
 	})
 }
+
+// TestScalarExcess: a scalar takes one initializer (C11 6.7.9p11). gcc drops
+// the others with a warning that -pedantic-errors makes an error; braces
+// around braces are its own warning only.
+func TestScalarExcess(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int x = {1}; int *p = {0}; double d = {1.5}; int y = {{1}};", true},
+		{ok, "int x = {1}; int *q = {&x}; (void)q;", false},
+		{ifPedantic, "int x = {1, 2};", true},
+		{ifPedantic, "int *p = {0, 0};", true},
+		{ifPedantic, "double d = {1.0, 2.0};", true},
+		{ifPedantic, "struct xs { int a; } *q = {{{0, 0}}};", true},
+		{ifPedantic, "int x = {1, 2}; (void)x;", false},
+		{ifPedantic, "struct xs { int a; int *p; } v = {{1, 2}, {0, 0}};", true},
+		{ifPedantic, "double _Complex z = {1.0, 2.0};", true},
+		{ifPedantic, "int x = {1, &x};", true},
+		{always, "int x = {1, nosuch};", true},
+	})
+}

@@ -488,8 +488,8 @@ func (p *initPlanner) sizeOf(t initType) int {
 
 // scalarInit strips the optional braces from the initializer of a scalar. The
 // elements after the first are checked, not evaluated, and dropped with gcc's
-// warning; a complex object is a scalar here too, so "{1.0, 2.0}" gives it
-// the real part 1.
+// warning, which is one that ISO C requires; a complex object is a scalar
+// here too, so "{1.0, 2.0}" gives it the real part 1.
 func scalarInit(v *Node, st *symTable, errs *[]string) *Node {
 	for v.Kind == KindInitList {
 		if len(v.Children) == 0 {
@@ -501,7 +501,7 @@ func scalarInit(v *Node, st *symTable, errs *[]string) *Node {
 		}
 		for _, excess := range v.Children[1:] {
 			checkExcessInit(excess, st, errs)
-			st.warn("excess elements in scalar initializer")
+			st.report(errs, ifPedantic, "excess elements in scalar initializer")
 		}
 		v = v.Children[0].Children[0]
 	}
