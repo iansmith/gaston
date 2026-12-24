@@ -66,6 +66,13 @@ func unqualified(ct *CType) *CType {
 // elemQuals returns the qualifiers of ct, for an array those of its elements.
 func elemQuals(ct *CType) qualifiers { return stripArrays(ct).quals() }
 
+// arraysDiffer reports whether the compatible types a and b are arrays whose
+// elements have other qualifiers, which before C2X makes them no qualified
+// versions of one type.
+func arraysDiffer(a, b *CType) bool {
+	return a.Kind == TypeIntArray && elemQuals(a) != elemQuals(b) && cStd.version < c2x
+}
+
 // compatible reports whether a and b are compatible types (C11 6.2.7). A type
 // that is not known, nil or an unresolved typeof, is compatible with any.
 func compatible(a, b *CType) bool {
@@ -221,7 +228,7 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 		st.report(errs, unlessLoose, "%s of incompatible pointer types: one target is _Atomic", what)
 		return
 	case compatible(unqualified(tp), unqualified(vp)):
-		if tp.Kind == TypeIntArray && elemQuals(tp) != elemQuals(vp) {
+		if arraysDiffer(tp, vp) {
 			st.report(errs, ifPedantic, "%s of a pointer to an array with other qualifiers", what)
 		}
 	case sameButSign(tp, vp):
@@ -283,6 +290,9 @@ func (st *symTable) checkPointerOperands(op string, l, r *Node, errs *[]string) 
 	isVoid := func(ct *CType) bool { return ct.Kind == TypeVoid && ct.Enum == "" && !ct.IsFuncType }
 	switch {
 	case compatible(unqualified(lv), unqualified(rv)):
+		if arraysDiffer(lv, rv) {
+			st.report(errs, ifPedantic, "operands of %s: a pointer to an array and a pointer to an array with other qualifiers", op)
+		}
 	case op == "-":
 		st.report(errs, always, "invalid operands of -: pointers to incompatible types")
 	case equality && (isVoid(lv) || isVoid(rv)):
