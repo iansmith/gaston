@@ -38,6 +38,9 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 	if !ok || v.isFP || v.isAddr() {
 		return 0, "it depends on a value known only at run time"
 	}
+	if !fits64(v, t) {
+		return 0, "its value does not fit in 64 bits"
+	}
 	return int(v.ival), ""
 }
 
