@@ -90,7 +90,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 
 // nextAnon returns the next synthetic anonymous struct/union tag name.
 func (l *lexer) nextAnon() string {
-	name := fmt.Sprintf("__anon_%d", l.anonCount)
+	name := fmt.Sprintf("%s%d", anonTag, l.anonCount)
 	l.anonCount++
 	return name
 }

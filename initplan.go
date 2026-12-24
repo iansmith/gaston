@@ -651,7 +651,7 @@ func (p *initPlanner) members(t initType, off int, c *initCursor, braces bool, s
 	var sd *StructDef
 	if t.kind == TypeStruct {
 		if sd = p.st.structDefs[t.tag]; sd == nil {
-			p.errorf("struct '%s' not defined", t.tag)
+			p.errorf("struct '%s' not defined", writtenTag(t.tag))
 			c.pos = len(c.list)
 			return 0
 		}
@@ -803,7 +803,7 @@ func (p *initPlanner) designated(t initType, off int, e *Node, c *initCursor) in
 	case t.kind == TypeStruct && e.Op == ".":
 		sd := defs[t.tag]
 		if sd == nil {
-			p.errorf("struct '%s' not defined", t.tag)
+			p.errorf("struct '%s' not defined", writtenTag(t.tag))
 			return -1
 		}
 		for i := range sd.Fields {
@@ -1119,6 +1119,7 @@ func (p *initPlanner) isUnion(t initType) bool {
 
 // fold evaluates every leaf of a static object's plan.
 func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
+	name = writtenName(name) // for the messages
 	for i := range plan.Leaves {
 		l := &plan.Leaves[i]
 		if l.IsStr || l.Const != nil {

@@ -563,7 +563,7 @@ func (l *lexer) incomplete(ct *CType) string {
 	case ct.Kind == TypeVoid:
 		return "it is void"
 	case ct.Kind == TypeStruct && l.sym.structDefs[ct.Tag] == nil:
-		return fmt.Sprintf("undefined struct '%s'", ct.Tag)
+		return fmt.Sprintf("undefined struct '%s'", writtenTag(ct.Tag))
 	case ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "":
 		return "the array size is missing"
 	case ct.Kind == TypeIntArray:
@@ -1001,7 +1001,7 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 	if tag == "" {
 		tag = l.nextAnon()
 	} else if l.sym.structDefs[tag] != nil {
-		l.Error(fmt.Sprintf("redefinition of struct or union '%s'", tag))
+		l.Error(fmt.Sprintf("redefinition of struct or union '%s'", writtenTag(tag)))
 	}
 	spec.typ = structCType(tag)
 	seen := make(map[string]bool)

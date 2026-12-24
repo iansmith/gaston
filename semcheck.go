@@ -552,7 +552,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 			} else {
 				if child.Type == TypeStruct {
 					if _, ok := st.structDefs[child.StructTag]; !ok {
-						*errs = append(*errs, fmt.Sprintf("undefined struct '%s'", child.StructTag))
+						*errs = append(*errs, fmt.Sprintf("undefined struct '%s'", writtenTag(child.StructTag)))
 					}
 				} else if child.Type == TypeIntArray {
 					if err := st.sized(typeOf(child).Pointee); err != nil {
@@ -1139,13 +1139,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		sd := st.structDefs[baseTag]
 		if sd == nil {
-			*errs = append(*errs, fmt.Sprintf("unknown struct '%s'", baseTag))
+			*errs = append(*errs, fmt.Sprintf("unknown struct '%s'", writtenTag(baseTag)))
 			n.Type = TypeInt
 			return TypeInt
 		}
 		f := sd.FindFieldDeep(n.Name, st.structDefs)
 		if f == nil {
-			*errs = append(*errs, fmt.Sprintf("struct '%s' has no field '%s'", baseTag, n.Name))
+			*errs = append(*errs, fmt.Sprintf("struct '%s' has no field '%s'", writtenTag(baseTag), n.Name))
 			n.Type = TypeInt
 			return TypeInt
 		}
