@@ -142,6 +142,9 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
   result changes.
 - gaston does not optimize, so tests that compute much are slower: gzip's take
   3m18s against 43s with musl-gcc.
+- `--param name=value` is accepted for the parameters GCC 13 has, and the value
+  is not checked: `--param=ssp-buffer-size=0`, which gcc refuses as out of
+  range, passes.
 
 ## What the failures are (master after PR #112)
 
