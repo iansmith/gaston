@@ -356,7 +356,7 @@ gcc-torture/20011219-1 PASS
 gcc-torture/20011223-1 PASS
 gcc-torture/20020103-1 PASS
 gcc-torture/20020107-1 PASS
-gcc-torture/20020108-1 COMPILE-FAIL
+gcc-torture/20020108-1 PASS
 gcc-torture/20020118-1 PASS
 gcc-torture/20020127-1 PASS
 gcc-torture/20020129-1 PASS
@@ -533,10 +533,10 @@ gcc-torture/20041218-1 PASS
 gcc-torture/20041218-2 COMPILE-FAIL
 gcc-torture/20050104-1 PASS
 gcc-torture/20050106-1 PASS
-gcc-torture/20050107-1 COMPILE-FAIL
+gcc-torture/20050107-1 PASS
 gcc-torture/20050111-1 PASS
-gcc-torture/20050119-1 COMPILE-FAIL
-gcc-torture/20050119-2 COMPILE-FAIL
+gcc-torture/20050119-1 PASS
+gcc-torture/20050119-2 PASS
 gcc-torture/20050121-1 PASS
 gcc-torture/20050124-1 PASS
 gcc-torture/20050125-1 PASS
@@ -876,7 +876,7 @@ gcc-torture/960326-1 PASS
 gcc-torture/960327-1 PASS
 gcc-torture/960402-1 PASS
 gcc-torture/960405-1 PASS
-gcc-torture/960416-1 COMPILE-FAIL
+gcc-torture/960416-1 PASS
 gcc-torture/960419-1 PASS
 gcc-torture/960419-2 PASS
 gcc-torture/960512-1 PASS
@@ -1022,7 +1022,7 @@ gcc-torture/builtin-prefetch-5 PASS
 gcc-torture/builtin-prefetch-6 PASS
 gcc-torture/builtin-types-compatible-p PASS
 gcc-torture/call-trap-1 PASS
-gcc-torture/cbrt COMPILE-FAIL
+gcc-torture/cbrt PASS
 gcc-torture/cmpdi-1 PASS
 gcc-torture/cmpsf-1 PASS
 gcc-torture/cmpsi-1 PASS
@@ -1647,7 +1647,7 @@ gcc-torture/pr70127 PASS
 gcc-torture/pr70222-1 PASS
 gcc-torture/pr70222-2 PASS
 gcc-torture/pr70429 PASS
-gcc-torture/pr70460 COMPILE-FAIL
+gcc-torture/pr70460 PASS
 gcc-torture/pr70566 PASS
 gcc-torture/pr70586 PASS
 gcc-torture/pr70602 PASS
@@ -1912,7 +1912,7 @@ gcc-torture/widechar-3 PASS
 gcc-torture/zero-struct-1 PASS
 gcc-torture/zero-struct-2 PASS
 gcc-torture/zerolen-1 PASS
-gcc-torture/zerolen-2 COMPILE-FAIL
+gcc-torture/zerolen-2 PASS
 tinycc/00_assignment PASS
 tinycc/01_comment PASS
 tinycc/02_printf PASS

@@ -137,7 +137,7 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #107 (2026-12-24): gaston builds all 1338 in-scope musl files
+State on `master` after PR #108 (2026-12-24): gaston builds all 1338 in-scope musl files
 (1308 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
 unexplained symbol difference from the gcc-built reference (1872 symbols the same,
 65 different as intended), and **all 399 target libc-test tests pass in pure
@@ -146,11 +146,12 @@ measures on the same commit:
 
 | Measure | Command | Result |
 |---------|---------|--------|
-| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1907 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1918 of 2064 |
+| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1915 of 2064 |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1926 of 2064 |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 346 pass |
 | gaston-compiled tests, gcc-built musl | same run | 343 counted, none failing |
 | Real programs | `go run ./cmd/progtest` | 26 of 28 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC, QuickJS, lz4, miniz, IJG JPEG among them); `brotli` and `xxhash` use inline asm, and each passes with its own switch for portable code |
+| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2 and bc configure, build and pass their tests with `CC="gaston -musl"`, except PCRE2's `RunGrepTest` (it expects `setlocale` to reject a locale name; musl accepts any) |
 | Random programs (csmith 2.3.0) | the orchestrator's script, gcc with musl against gaston with musl | 792 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted) |
 
 The hybrid differences from pure mode are all explained in
@@ -174,21 +175,22 @@ Open defects with an owner:
   more in disjoint inner blocks share by gcc -O0's rule; a function that calls
   `setjmp` or `vfork` shares nothing.
   `GASTON_FRAMECHECK=1` compiles in a run-time check of the sharing.
-- The address of a `__builtin_` library name is an error; `__int128` operators are not folded
-  in constant expressions.
-- `__attribute__((mode(...)))` is an error (it was ignored, wrongly); six corpus
-  tests wait for it (implemented on `musl/m2-gnu-ext`, next batch). `vector_size`,
-  `scalar_storage_order`, `transparent_union` and `cleanup` are errors too, with
-  no implementation planned except `cleanup`. `ms_struct` is ignored with a
-  warning, as gcc ignores it on AArch64.
+- The address of a `__builtin_` library name is an error.
+- `vector_size`, a vector `mode`, `scalar_storage_order`, `transparent_union`
+  and `cleanup` are errors, with no implementation planned except `cleanup`.
+  `ms_struct` is ignored with a warning, as gcc ignores it on AArch64.
+- Universal character names (`\u2126`) are an error (Oniguruma's tests); 66 of
+  gcc's 410 predefined macros are missing, `__GCC_IEC_559` among them
+  (LibTomMath tests it).
 - Preprocessor diagnostics gcc gives and gaston does not (extra tokens after
   directives, macro redefinition, `#ident`, `#assert`), multi-character constants.
 - The default runtime's headers are two sets that must agree with the archive:
   `libc/` and the compiler's built-in ones. They disagreed (`fputs`, `stdout`
-  and others missing from `libc/stdio.h`); a fix and a test that compares the
-  headers with what the archive defines are on `musl/m8-driver-2`. The driver
-  lane recommends installing picolibc's own headers as the default set instead;
-  that changes what the Docker/mazarin flow ships, so it is the owner's decision.
+  and others missing from `libc/stdio.h`); they agree with each other since
+  PR #108, and a test that compares them with what the archive defines is on
+  `musl/m8-driver-2`. The driver lane recommends installing picolibc's own
+  headers as the default set instead; that changes what the Docker/mazarin flow
+  ships, so it is the owner's decision.
 - Accepted where gcc rejects: a block-scope `extern` that stays visible in later
   functions; a call of something that is not a function (`g()(2)`); `_Bool b = 2i;`
   at file scope.
@@ -201,7 +203,9 @@ Known differences from gcc with no owner yet:
   predefined `__LDBL_*__` macros give binary128's values, three `<float.h>`
   disagree, `frexpl` and `nexttoward*` are missing and tinystdio's `printf` reads
   a `long double` passed on the stack as 8 bytes. The owner chooses between making
-  everything say "double" and real binary128 (deferred).
+  everything say "double" and real binary128 (deferred). Evidence from a real
+  program: the TinyCC that gaston builds for musl cannot compile TinyCC, because
+  its own `long double` (8 bytes under `-mlong-double-64`) is not its target's.
 - `gaston -c foo.S` hands the file to the host's gcc (older than this plan).
 
 - A `_Complex` integer operation with a bit-field operand of 33 to 63 bits is
@@ -217,11 +221,11 @@ themselves (the host is shared), the orchestrator does at merge.
 
 | Branch | Content | State |
 |--------|---------|-------|
-| `musl/m2-gnu-ext` | 13 commits ready for the next batch: `const` in builtin prototypes, `__int128` constant expressions and `switch`, `__typeof__` of members and parameters, label differences as constants, cast to union, `mode` attribute. Then: address constants in narrow bit-fields, case ranges, `__label__`, packed enums, `__builtin_object_size` | in progress |
+| `musl/m2-gnu-ext` | `&*p` and `typeof(*p)` on incomplete types, case ranges, `__label__`, packed enums, `section` on a static local, `__builtin_object_size`, address of a builtin's library name | in progress |
 | `musl/m2-old-c` | Unit 5: preprocessor diagnostics, multi-character constants, pedantic diagnostics for GNU syntax | in progress |
-| `musl/m8-driver-2` | Default headers agree with the archive; `cmd/buildsys`: real `configure`/`make` runs with gaston as `CC` (zlib, bc, zstd, libpng, PCRE2) | 3 commits ready, in progress |
+| `musl/m8-driver-2` | A test that the default headers declare what the archive defines, with its types and constants; `cmd/buildsys` time limits; then the missing predefined macros | in progress |
 | `musl/m8-constraints-2` | Remaining constraint checks, then a survey of constructs (`cmd/constructs`) | in progress |
-| `musl/m8-programs-3` | Third round of real programs (oniguruma, a yacc program, sbase, a crypto self-test, a shell or make, TinyCC building itself) | in progress |
+| `musl/m8-programs-3` | Ready after a rebase: Oniguruma, sbase, LibTomMath, oksh, pdpmake, byacc, TinyCC compiling its tests; code behind a condition of known value is not compiled; `R_AARCH64_MOVW_UABS_*` in the linker. Then universal character names, dash, bmake, jq, libtomcrypt, mbedTLS, BusyBox | in progress |
 | `musl/m8-residue` | Corpus tests that fail at run time, link failures, `__builtin_setjmp`, lexical gaps | in progress |
 
 Not started: default-runtime header gaps (`tgmath.h`, `threads.h`, `uchar.h`, `wchar.h`,
@@ -257,6 +261,7 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-24 | M8 | Second round of real programs: lz4, brotli, miniz, IJG JPEG (#105); `typeof` in a compound literal's type name, found by it; `_Noreturn` and `__extension__` are parsed and `noreturn` is an ordinary name (the default runtime's `sys/cdefs.h` now defines `__BEGIN_DECLS`); a volatile variable is read where it is named. progtest 25 of 28 |
 | 2026-12-24 | M8 | `gaston -musl hello.c` works from any directory: `cmd/muslbuild -install` writes a sysroot (headers, `crt1.o`, `libc.a`) that the driver finds from `--sysroot`, `$GASTON_SYSROOT` or its own location; the default runtime is found the same way (#106). zlib and GNU bc build with their own `configure` and `make` and `CC="gaston -musl"`. csmith: 263 more programs equal to gcc |
 | 2026-12-24 | M8 | Temporaries share stack storage by liveness, with a run-time self-check (`GASTON_FRAMECHECK=1`); `#pragma pack` with gcc's layout; `ms_struct` ignored as gcc ignores it (#107). QuickJS passes: progtest 26 of 28. Conformance 1907 and 1918. csmith: 358 more programs equal to gcc, 179 of them compiled with the self-check, which never fired |
+| 2026-12-24 | M2, M8 | The `mode` attribute; library builtins with the library's prototypes; `__int128` in constant expressions and `switch`; `typeof` in member, parameter and return types; a cast to a union; the distance between two labels as a constant; static bit-field initializers (`_Bool`, addresses); default headers on disk and built in agree; `cmd/buildsys` builds zlib, zstd, libpng, PCRE2 and bc with their own build systems (#108). Conformance 1915 and 1926. `cmd/buildsys`: every step and test passes except PCRE2's `RunGrepTest` (musl's `setlocale` accepts any locale name); PCRE2's `RunTest` passes since the frame change. libpng's own tests run about 3 times slower than built by gcc -O0 (the driver lane's measurement) |
 
 ## Mazarin kernel obligations
 
