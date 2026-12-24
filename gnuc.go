@@ -52,6 +52,8 @@ const (
 	stdAttributes                       // [[a]]: stdattr.go
 	boolC90                             // _Bool, before C99
 	complexC90                          // _Complex, before C99
+	complexInteger                      // _Complex int
+	plainComplex                        // _Complex for _Complex double
 	fixedBase                           // enum e : short, before C2X
 	onlyEllipsis                        // int f(...), before C2X
 	literalStorage                      // (static int){1}, before C2X
@@ -119,6 +121,8 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	literalStorage:     {says: "ISO C forbids storage class specifiers in compound literals before C2X", from: c99, until: c2x},
 	compoundLiteral:    {says: "ISO C90 forbids compound literals", until: c99},
 	complexC90:         {says: "ISO C90 does not support complex types", until: c99},
+	complexInteger:     {says: "ISO C does not support complex integer types"},
+	plainComplex:       {says: "ISO C does not support plain 'complex' meaning 'double complex'"},
 }
 
 // gnuWords are the words that are a form by themselves.
@@ -229,10 +233,25 @@ func (l *lexer) gnuWord(word string, lval *yySymType) {
 	case !ok:
 	case form == c11Word || form == c11Qualifier:
 		l.gnuC(srcPos{}, form, cStd.year(), word)
-	case form == boolC90 || form == complexC90:
+	case form == complexC90:
+		l.complexAt = l.srcPos
+		l.gnuC(srcPos{}, form)
+	case form == boolC90:
 		l.gnuC(srcPos{}, form)
 	default:
 		l.gnuC(srcPos{}, form, word)
+	}
+}
+
+// complexSpecifier is called with the type that the specifiers of a declaration
+// or type name spell in keywords. GCC has its word where _Complex is.
+func (l *lexer) complexSpecifier(ds *DeclSpec, ct *CType) {
+	switch {
+	case ds.keywords[COMPLEX] == 0 || !isComplexCT(ct):
+	case len(ds.keywords) == 1:
+		l.gnuC(l.complexAt, plainComplex)
+	case !isFPType(complexPart(ct.Tag).Kind):
+		l.gnuC(l.complexAt, complexInteger)
 	}
 }
 

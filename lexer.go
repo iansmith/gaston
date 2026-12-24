@@ -35,6 +35,7 @@ type lexer struct {
 	inline            inlineState       // the functions declared inline, see inlinefn.go
 	pragmas           symbolPragmas     // #pragma weak and redefine_extname, see pragmasym.go
 	usedFuncNames     []string          // the funcNames it uses
+	complexAt         srcPos            // the last _Complex, for complexSpecifier
 	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names
 	sizeVars          int               // number of variables made for the sizes of variable length arrays
