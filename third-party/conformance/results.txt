@@ -900,7 +900,7 @@ gcc-torture/961213-1 PASS
 gcc-torture/961223-1 PASS
 gcc-torture/970214-1 PASS
 gcc-torture/970214-2 PASS
-gcc-torture/970217-1 WRONG-EXIT
+gcc-torture/970217-1 PASS
 gcc-torture/970923-1 PASS
 gcc-torture/980205 PASS
 gcc-torture/980223 PASS
@@ -1664,7 +1664,7 @@ gcc-torture/pr71700 PASS
 gcc-torture/pr7284-1 PASS
 gcc-torture/pr77718 PASS
 gcc-torture/pr77766 PASS
-gcc-torture/pr77767 CRASH
+gcc-torture/pr77767 PASS
 gcc-torture/pr78170 PASS
 gcc-torture/pr78378 PASS
 gcc-torture/pr78436 PASS
