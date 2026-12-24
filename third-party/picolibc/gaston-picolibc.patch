@@ -53902,3 +53902,106 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/gets.c picolibc-p
  
  	return str;
  }
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/getopt.c picolibc-patched/cmd/gaston/picolibc/libc/stdlib/getopt.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/getopt.c	2026-12-24 13:59:22.192993048 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/getopt.c	2026-12-24 13:59:22.194453573 +0000
+@@ -112,12 +112,12 @@
+ 
+ /* globally-defined variables */
+ char *optarg = 0;
+-int optind = 0;
++int optind = 1;
+ int opterr = 1;
+ int optopt = '?';
+ 
+ /* static variables */
+-static int optwhere = 0;
++static int optwhere = 1;
+ static int permute_from = 0;
+ static int num_nonopts = 0;
+ 
+@@ -152,7 +152,8 @@
+ is_option (char *argv_element, int only)
+ {
+   return ((argv_element == 0)
+-	  || (argv_element[0] == '-') || (only && argv_element[0] == '+'));
++	  || (argv_element[0] == '-' && argv_element[1] != '\0')
++	  || (only && argv_element[0] == '+' && argv_element[1] != '\0'));
+ }
+ 
+ /* read_globals: read the values from the globals into a getopt_data 
+@@ -200,6 +201,7 @@
+   char *cp = 0;
+   int arg_next = 0;
+   int initial_colon = 0;
++  int print_errors = 0;
+ 
+   /* if this is our first time through */
+   if (data->optind <= 0)
+@@ -237,6 +239,9 @@
+       initial_colon = 1;
+     }
+ 
++  /* A leading colon asks for no messages. */
++  print_errors = data->opterr && !initial_colon;
++
+   /*
+    * based on ordering, find our next option, if we're at the beginning of
+    * one
+@@ -326,7 +331,7 @@
+ 		  else
+ 		    {
+ 		      /* we have ambiguous options */
+-		      if (data->opterr)
++		      if (print_errors)
+ 			{
+ 			  fputs (argv[0], stderr);
+ 			  fputs (": option `", stderr);
+@@ -350,10 +355,11 @@
+   if (longopt_match < 0 && shortopts != 0)
+     {
+       cp = strchr (shortopts, argv[data->optind][data->optwhere]);
+-      if (cp == 0)
++      if (cp == 0 || *cp == ':')
+ 	{
+ 	  /* couldn't find option in shortopts */
+-	  if (data->opterr)
++	  data->optopt = (unsigned char) argv[data->optind][data->optwhere];
++	  if (print_errors)
+ 	    {
+ 	      fputs (argv[0], stderr);
+ 	      fputs (": invalid option -- `-", stderr);
+@@ -366,7 +372,7 @@
+ 	      data->optind++;
+ 	      data->optwhere = 1;
+ 	    }
+-	  return (data->optopt = '?');
++	  return '?';
+ 	}
+       has_arg = ((cp[1] == ':')
+ 		 ? ((cp[2] == ':') ? OPTIONAL_ARG : REQUIRED_ARG) : NO_ARG);
+@@ -379,13 +385,13 @@
+   switch (has_arg)
+     {
+     case OPTIONAL_ARG:
+-      if (*possible_arg == '=')
++      if (longopt_match >= 0 && *possible_arg == '=')
+ 	possible_arg++;
+       data->optarg = (*possible_arg != '\0') ? possible_arg : 0;
+       data->optwhere = 1;
+       break;
+     case REQUIRED_ARG:
+-      if (*possible_arg == '=')
++      if (longopt_match >= 0 && *possible_arg == '=')
+ 	possible_arg++;
+       if (*possible_arg != '\0')
+ 	{
+@@ -394,7 +400,7 @@
+ 	}
+       else if (data->optind + 1 >= argc)
+ 	{
+-	  if (data->opterr)
++	  if (print_errors)
+ 	    {
+ 	      fputs (argv[0], stderr);
+ 	      fputs (": argument required for option `-", stderr);
