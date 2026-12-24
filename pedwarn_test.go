@@ -198,7 +198,7 @@ func TestOldCOptions(t *testing.T) {
 	}
 	dir := tree(t, files)
 	// fate is what the compiler made of msg.
-	fate := func(r ran, msg string) string {
+	fate := func(t *testing.T, r ran, msg string) string {
 		for _, line := range strings.Split(r.stderr, "\n") {
 			switch {
 			case !strings.Contains(line, msg):
@@ -221,17 +221,20 @@ func TestOldCOptions(t *testing.T) {
 		if options[0] == "(none)" {
 			options = nil
 		}
-		for i, key := range keys {
-			args := append(append([]string{}, options...), "-c", "-o", os.DevNull, key+".c")
-			msg := oldCOptionCases[key].msg
-			if got := fate(runIn(t, dir, bin, args...), msg); got != want[i] {
-				t.Errorf("%s %v: got %s, want %s", key, options, got, want[i])
-			}
-			if checkGcc() {
-				if gcc := fate(runIn(t, dir, "gcc", args...), msg); gcc != want[i] {
-					t.Errorf("%s %v: gcc has %s, the test wants %s", key, options, gcc, want[i])
+		t.Run(strings.Join(options, " "), func(t *testing.T) {
+			t.Parallel()
+			for i, key := range keys {
+				args := append(append([]string{}, options...), "-c", "-o", os.DevNull, key+".c")
+				msg := oldCOptionCases[key].msg
+				if got := fate(t, runIn(t, dir, bin, args...), msg); got != want[i] {
+					t.Errorf("%s %v: got %s, want %s", key, options, got, want[i])
+				}
+				if checkGcc() {
+					if gcc := fate(t, runIn(t, dir, "gcc", args...), msg); gcc != want[i] {
+						t.Errorf("%s %v: gcc has %s, the test wants %s", key, options, gcc, want[i])
+					}
 				}
 			}
-		}
+		})
 	}
 }
