@@ -1540,6 +1540,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __AARCH64EL__           1
 #define __ARM_64BIT_STATE       1
 #define __ARM_ARCH              8
+/* Loads and stores need no alignment. GCC 13 says so under -mstrict-align too. */
+#define __ARM_FEATURE_UNALIGNED 1
 #define __ARM_ARCH_8A           1
 #define __ARM_ARCH_ISA_A64      1
 #define __ARM_ARCH_PROFILE      65

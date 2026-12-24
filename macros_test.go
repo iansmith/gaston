@@ -19,7 +19,10 @@ var gastonLacks = map[string]string{
 	// Instructions and intrinsics that gaston does not offer: programs choose
 	// <arm_neon.h>, <arm_acle.h> or inline asm by these.
 	"__ARM_NEON":                    "no vectors, no <arm_neon.h>",
-	"__ARM_FEATURE_*":               "gaston emits clz, fmadd, sdiv and unaligned loads, but what asks for these uses asm or <arm_acle.h>",
+	"__ARM_FEATURE_CLZ":             "gaston emits clz, but what asks for this uses asm or <arm_acle.h>",
+	"__ARM_FEATURE_FMA":             "likewise, of fmadd",
+	"__ARM_FEATURE_IDIV":            "likewise, of sdiv",
+	"__ARM_FEATURE_NUMERIC_MAXMIN":  "likewise, of fmaxnm",
 	"__ARM_FP16_*":                  "no __fp16",
 	"__BFLT16_*":                    "no __bf16",
 	"__FLT16_*":                     "no _Float16",
