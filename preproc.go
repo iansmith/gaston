@@ -3056,6 +3056,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		}
 
 	case "include", "include_next", "import":
+		p.includeForm(dir, line)
 		p.include(dir, rest, line)
 
 	case "line":

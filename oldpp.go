@@ -187,6 +187,22 @@ func (p *preprocessor) extension(line int, format string, args ...any) {
 	}
 }
 
+// includeForm reports the two forms of #include that are GNU C's, as gcc 13
+// does. #import, which reads a file once, it calls deprecated unless it is
+// pedantic; #include_next has nothing after the place where the source file
+// was found, which no search found, and so looks for the header like #include.
+func (p *preprocessor) includeForm(dir string, line int) {
+	switch dir {
+	case "import":
+		p.deprecated(line, "#import is a GCC extension", "#import is a deprecated GCC extension")
+	case "include_next":
+		p.extension(line, "#include_next is a GCC extension")
+		if len(p.files) == 1 && p.forced == 0 {
+			p.warnAt(line, "#include_next in primary source file")
+		}
+	}
+}
+
 // ident checks #ident and #sccs, which give the object file a comment that
 // gaston does not write. The operand is one string literal, after macro
 // expansion.

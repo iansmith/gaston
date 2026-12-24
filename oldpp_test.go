@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -361,6 +362,82 @@ func TestFileNameAndTimestamp(t *testing.T) {
 	for _, cc := range cppCompilers(t) {
 		if r := runIn(t, dir, cc, "-E", "-P", "t.c"); r.status != 0 || r.stdout != want || r.stderr != "" {
 			t.Errorf("%s: status %d\n%s%s", filepath.Base(cc), r.status, r.stdout, r.stderr)
+		}
+	}
+}
+
+// saidOf returns the diagnostics in the output of gaston or gcc as
+// "file:line: text", in their order, without severity, column and class, and
+// without gcc's notes of where a file was included from.
+func saidOf(stderr string) []string {
+	diagnostic := regexp.MustCompile(`^(\S+?:\d+):(?:\d+:)? (?:warning: |error: )?(.*?)(?: \[.*)?$`)
+	var said []string
+	for _, line := range strings.Split(stderr, "\n") {
+		if m := diagnostic.FindStringSubmatch(line); m != nil {
+			said = append(said, m[1]+": "+m[2])
+		}
+	}
+	return said
+}
+
+// TestIncludeForms: #include_next and #import are GNU C's. gcc 13 says so when
+// it is pedantic; otherwise it calls #import deprecated, and in every mode it
+// warns of a #include_next in the source file itself, where it is a #include.
+// Not in a system header, nor in skipped lines. gaston said none of it.
+func TestIncludeForms(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"sys/s.h":   "#include_next <sn.h>\n#import <si.h>\n",
+		"sys2/sn.h": "int sn;\n",
+		"sys2/si.h": "int si;\n",
+		"d1/n.h":    "int n1;\n#include_next <n.h>\n",
+		"d2/n.h":    "int n2;\n",
+		"d1/i.h":    "enum { I1 };\n",
+		"d1/u.h":    "#import \"i.h\"\nint u1;\n",
+		"t.c": "#include <s.h>\n#include_next <n.h>\n#import <i.h>\n#import \"u.h\"\n" +
+			"#if 0\n#include_next <none.h>\n#import <none.h>\n#endif\nint *p[] = { &sn, &si, &n1, &n2, &u1 };\n",
+	})
+	const (
+		nextIsGNU   = "#include_next is a GCC extension"
+		primary     = "t.c:2: #include_next in primary source file"
+		importIsGNU = "#import is a GCC extension"
+		deprecated  = "#import is a deprecated GCC extension"
+	)
+	plain := []string{primary, "t.c:3: " + deprecated, "t.c:4: " + deprecated, "d1/u.h:1: " + deprecated}
+	pedantic := []string{"t.c:2: " + nextIsGNU, primary, "d1/n.h:2: " + nextIsGNU, "t.c:3: " + importIsGNU, "t.c:4: " + importIsGNU, "d1/u.h:1: " + importIsGNU}
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, tt := range []struct {
+		opts  string
+		want  []string
+		fails bool
+	}{
+		{"", plain, false},
+		{"-std=c89", plain, false},
+		{"-Wall -Wextra", plain, false},
+		{"-Wno-deprecated", []string{primary}, false},
+		{"-Werror", plain, true},
+		{"-Werror=deprecated", plain, true},
+		{"-Werror -Wno-error=deprecated", plain, true},
+		{"-Werror -Wno-deprecated", []string{primary}, true},
+		{"-w", nil, false},
+		{"-pedantic", pedantic, false},
+		{"-std=c2x -Wpedantic", pedantic, false},
+		{"-pedantic -Wno-deprecated", pedantic, false},
+		{"-pedantic-errors", pedantic, true},
+		{"-pedantic -Werror", pedantic, true},
+		{"-Werror=pedantic", pedantic, false}, // the messages have no -W name
+		{"-pedantic-errors -Wno-pedantic", plain, false},
+		{"-pedantic-errors -w", nil, false},
+	} {
+		for _, cc := range compilers {
+			args := append(strings.Fields(tt.opts), "-isystem", "sys", "-isystem", "sys2", "-Id1", "-Id2", "-c", "-o", os.DevNull, "t.c")
+			r := runIn(t, dir, cc, args...)
+			if got := saidOf(r.stderr); !slices.Equal(got, tt.want) || (r.status != 0) != tt.fails {
+				t.Errorf("%s %s: status %d, said\n\t%s\nwant\n\t%s\n%s", filepath.Base(cc), tt.opts, r.status,
+					strings.Join(got, "\n\t"), strings.Join(tt.want, "\n\t"), r.stderr)
+			}
 		}
 	}
 }
