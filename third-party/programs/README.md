@@ -116,6 +116,7 @@ ordinary C each one stops:
 | 12 | `known-condition.c` | fixed on this branch (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
 | 13 | `mode-attribute.c` | `__attribute__((mode(TI)))` and the other integer modes: an error since batch 29 (before: ignored, and the 128-bit product silently had 64 bits) | ltm |
 | 14 | `iec-559-macros.c` | `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined, and `<stdc-predef.h>` is not included first | ltm-32bit: the program leaves a test out |
+| 15 | `movw-relocation.s` | fixed on this branch (it was: the linker refuses `R_AARCH64_MOVW_UABS_*`, an absolute address in the immediates of MOVZ and MOVK); an object for the assembler, since neither gcc nor gaston writes that from C | tcc-self: every object TinyCC writes |
 
 `sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
 PR #92 (the `__sync_*` and `__atomic_*` builtins).
