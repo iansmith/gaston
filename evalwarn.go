@@ -167,6 +167,9 @@ func (st *symTable) warnConversion(to *CType, bits int, from *Node) {
 	if st.unevaluated != 0 || !isIntegerType(to.Kind) || to.Kind == TypeBool || isComplexCT(to) || isComplex(from) || !foldsInGCC(from, true) {
 		return
 	}
+	if st.hasOverflow(from) {
+		return // GCC has said that an operation in it overflows, and says no more
+	}
 	width, unsigned := intBits(to.Kind), isUnsignedType(to.Kind)
 	if bits > 0 {
 		width = bits
@@ -300,4 +303,92 @@ func (st *symTable) warnValue(n *Node, msg string) {
 	}
 	st.warn(msg)
 	st.pos = outer
+}
+
+// warnOverflow gives GCC's warning for an operation on integer constants
+// whose result does not fit its signed type: n is "l op r" for + - * / %, or
+// "-l". An operand in which an operation has overflowed already gets no
+// second warning, and neither does what is computed from it.
+func (st *symTable) warnOverflow(n *Node) {
+	if st.unevaluated != 0 {
+		return
+	}
+	var operands [2]*big.Int
+	for i, c := range n.Children {
+		v, ok := st.foldedInteger(c)
+		if !ok {
+			return
+		}
+		operands[i] = intValue(v, decay(typeOf(c)).Kind)
+	}
+	for _, c := range n.Children {
+		if st.hasOverflow(c) {
+			st.overflowed[n] = true
+			return
+		}
+	}
+	x, y := operands[0], operands[1]
+	result := new(big.Int)
+	var t arithType
+	switch {
+	case n.Kind == KindUnary && n.Op == "-":
+		t = promoted(n.Children[0])
+		result.Neg(x)
+	case n.Kind != KindBinOp:
+		return
+	case n.Op == "+":
+		result.Add(x, y)
+	case n.Op == "-":
+		result.Sub(x, y)
+	case n.Op == "*":
+		result.Mul(x, y)
+	case (n.Op == "/" || n.Op == "%") && y.Sign() != 0:
+		result.Quo(x, y) // a remainder overflows where its quotient does
+	default:
+		return
+	}
+	if n.Kind == KindBinOp {
+		t = binOpType(n.Op, n.Children[0], n.Children[1])
+	}
+	bits := intBits(t.kind)
+	if isUnsignedType(t.kind) || t.bits != 0 || bits == 0 {
+		return
+	}
+	half := new(big.Int).Lsh(big.NewInt(1), uint(bits-1))
+	if result.Cmp(new(big.Int).Neg(half)) >= 0 && result.Cmp(half) < 0 {
+		return
+	}
+	if st.overflowed == nil {
+		st.overflowed = map[*Node]bool{}
+	}
+	st.overflowed[n] = true
+	if n.Op == "%" {
+		result.SetInt64(0)
+	}
+	full := new(big.Int).Lsh(half, 1)
+	if result.Mod(result, full); result.Cmp(half) >= 0 {
+		result.Sub(result, full)
+	}
+	name, wrapped := gccArithName(&CType{Kind: t.kind, Alt: t.alt}, 0), gccInteger(result)
+	if n.Kind == KindUnary {
+		st.warn(fmt.Sprintf("integer overflow in expression '%s' of type '%s' results in '%s'", wrapped, name, wrapped))
+		return
+	}
+	st.warn(fmt.Sprintf("integer overflow in expression of type '%s' results in '%s'", name, wrapped))
+}
+
+// hasOverflow reports whether an operation in the constant n has overflowed.
+func (st *symTable) hasOverflow(n *Node) bool {
+	if n == nil || len(st.overflowed) == 0 {
+		return false
+	}
+	if st.overflowed[n] {
+		return true
+	}
+	for _, c := range n.Children {
+		if st.hasOverflow(c) {
+			return true
+		}
+	}
+	return false
 }
