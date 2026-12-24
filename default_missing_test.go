@@ -44,7 +44,7 @@ func defaultDefines(t *testing.T) map[string]bool {
 // __clear_cache.
 func linkerSupplies() map[string]bool {
 	names := map[string]bool{}
-	for label := range emitPicolibcRuntime(false, false).labels {
+	for label := range emitPicolibcRuntime(false, false, false).labels {
 		names[label] = true
 	}
 	for name := range fenvPrims {

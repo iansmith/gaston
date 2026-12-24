@@ -495,8 +495,10 @@ const noStdioInit = "__no_stdio_init"
 // These programs have a single thread, so its thread-local storage can be the
 // template itself, which lies in writable memory. With setTP, _start loads the
 // thread pointer that puts it there, the address named tpGlobalName. With
-// lseFlag it sets the flag of lseatomics.go.
-func emitPicolibcRuntime(setTP, lseFlag bool) *codeBuilder {
+// lseFlag it sets the flag of lseatomics.go. With setEnviron it stores the
+// address of the kernel's environment in environ (environ.go), before the
+// constructors run.
+func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
 	// The code refers to two addresses that the linker fills in after layout
 	// (resolveAddrs): sbrk's current-break pointer sbrk_cur_brk, which lives
 	// in BSS, and the thread pointer.
@@ -508,9 +510,9 @@ func emitPicolibcRuntime(setTP, lseFlag bool) *codeBuilder {
 		funcRetType:   make(map[string]TypeKind),
 	}
 
-	// _start: __posix_stdio_init(); the constructors (initfini.go);
-	// exit(main(argc, argv)). At entry SP points at argc, followed by the
-	// argv pointers.
+	// _start: environ = envp; __posix_stdio_init(); the constructors
+	// (initfini.go); exit(main(argc, argv, envp)). At entry SP points at argc,
+	// followed by the argv pointers, their null and the environment's.
 	cb.defineLabel("_start")
 	if lseFlag {
 		emitLSEInit(cb)
@@ -519,8 +521,14 @@ func emitPicolibcRuntime(setTP, lseFlag bool) *codeBuilder {
 		cb.emitAddr(regX9, addrOfGlobal, tpGlobalName)
 		cb.emit(encMSRTPIDR(regX9))
 	}
+	if setEnviron {
+		emitEnvp(cb, regX10)
+		cb.emitAddr(regX9, addrOfGlobal, "environ")
+		cb.emit(encSTRuoff(regX10, regX9, 0))
+	}
 	cb.emitBL("__posix_stdio_init")
 	emitInitArrays(cb)
+	emitEnvp(cb, regX2)
 	cb.emit(encLDRuoff(regX0, regSP, 0))
 	cb.emit(encADDimm(regX1, regSP, 8))
 	cb.emitBL("main")
@@ -728,6 +736,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// ── emit runtime helper code ───────────────────────────────────────────
 	var cb *codeBuilder
 	var prims []muslPrim
+	setEnviron := runtime && environWanted(objs)
 	// The out-of-line atomic operations and their flag (lseatomics.go).
 	lseHelpers := selectLSEPrims(objs)
 	lseFlag := lseFlagWanted(objs, lseHelpers)
@@ -738,7 +747,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 		cb = emitMuslPrims(prims)
 	} else {
-		cb = emitPicolibcRuntime(hasThreadLocals(objs), lseFlag)
+		cb = emitPicolibcRuntime(hasThreadLocals(objs), lseFlag, setEnviron)
 		for _, p := range selectFenvPrims(objs) {
 			cb.defineLabel(p.name)
 			p.emit(cb)
@@ -988,6 +997,9 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		symVA[lseFlagName] = addrs[lseFlagName]
 	} else if va, ok := symVA[lseFlagName]; ok {
 		addrs[lseFlagName] = va
+	}
+	if setEnviron {
+		addrs["environ"] = symVA["environ"]
 	}
 	if err := cb.resolveAddrs(lnkCodeBase, addrs); err != nil {
 		return fmt.Errorf("linker: runtime: %w", err)

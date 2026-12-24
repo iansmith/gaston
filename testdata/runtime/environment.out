@@ -1,0 +1,35 @@
+envp 1 constructor 1 1
+after argv 1
+GASTON_T=(none)
+set 0
+GASTON_T=first
+set 0
+GASTON_T=first
+set 0
+GASTON_T=a longer second value
+set 0
+GASTON_T=3
+entries 1
+grown by 1
+set -1 1
+set -1 1
+put 0
+GASTON_P=put
+GASTON_P=cut
+put 0
+GASTON_P=(none)
+unset 0 0
+GASTON_T=(none)
+unset -1 1
+TWO=2
+own untouched 1
+ONE=1
+THREE=3
+ONE=(none)
+set 0
+FOUR=4
+clear 0 1
+FOUR=(none)
+PATH=(none)
+N0=N0
+N49=N49
