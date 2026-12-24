@@ -1,0 +1,13 @@
+packed 5 1 aligned 16 16
+member 64 32 1 32
+object 0 0
+mode 8 1 2
+section 2 7 8
+weak 1 5
+hidden 8 constructor 12 used 9
+alias 42 6 1
+cleanup 3
+release 2
+release 1
+inline 8 5 4
+destructor
