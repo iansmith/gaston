@@ -1663,6 +1663,46 @@ func TestConstObjectInit(t *testing.T) {
 	checkGccProgram(t, "testdata/const_object_init.want", "testdata/const_object_init.c")
 }
 
+// TestStringLiteralInit: in the initializer of a static object gcc takes two
+// string literals of the same characters for one object (their addresses
+// subtract and compare), takes the addresses at one offset in two others for
+// different, and reads a character of a literal, "abc"[1]. A character is no
+// constant in the other places that need one.
+func TestStringLiteralInit(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int xz = (&\"Foobar\"[1] - &\"Foobar\"[0]); long xa = \"abc\" - \"abc\"; long xb = (\"abc\" + 2) - \"abc\"; long xc = &\"abc\"[3] - \"abc\";", true},
+		{ok, "long xa = (char *)L\"ab\" - (char *)L\"ab\"; long xb = L\"ab\" + 1 - L\"ab\"; long xc = (long)\"abc\" - (long)\"abc\"; long xd = \"ab\" \"c\" + 1 - \"abc\";", true},
+		{ok, "int xa = \"abc\" == \"abc\"; int xb = \"abc\" != \"abd\"; int xc = \"abc\" == \"abd\"; int xd = \"abc\" < \"abc\" + 1; int xe = &\"Foobar\"[1] > &\"Foobar\"[0];", true},
+		{ok, "int xa = \"abc\" == \"abcd\"; int xb = \"abc\" == \"\"; int xc = \"abc\" + 1 == \"abd\" + 1; int xd = \"abc\" == \"ab\\0\"; int xe = \"abc\" + 3 == \"xyz\" + 3;", true},
+		{ok, "int xo; int xa = \"abc\" == (char *)&xo; int xb = (void *)\"abc\" != (void *)&xo; long xc = (long)\"abc\" == (long)\"abd\";", true},
+		{ok, "char xa = \"abc\"[1]; char xb = \"abc\"[3]; char xc = 1[\"abc\"]; char xd = (\"abc\")[1]; char xe = (*&\"abc\")[1]; char xg = \"abc\"[1] + \"xy\"[0];", true},
+		{ok, "const char *const xs = \"abc\"; long xz = xs - \"abc\"; void xf(void) { static long xl = \"abc\" + 1 - \"abc\"; static char xc = \"abc\"[1]; }", true},
+		{always, "int xz = (&\"Foobar\"[1] - &\"Fooba\"[0]);", true},
+		{always, "long xz = \"abc\" - \"abc\\0\";", true},
+		{always, "int xi = \"abc\" - \"abd\";", true},
+		{always, "int xi = \"abc\" > \"abd\";", true},
+		{always, "int xi = \"abc\" == \"abc\\0\";", true},
+		{always, "int xi = \"abc\" + 1 == \"bc\";", true},
+		{always, "int xi = \"abc\" + 1 == \"abd\";", true},
+		{always, "int xi = \"abc\" + 4 == \"xyz\";", true},
+		{always, "int xo; int xj = (char *)&xo == \"abc\" + 1;", true},
+		{always, "int xi = \"abc\" == (char[]){\"abc\"};", true},
+		{always, "char xe = \"abc\"[4];", true},
+		{always, "char xe = \"abc\"[-1];", true},
+		{always, "int xe = L\"abc\"[1];", true},
+		{always, "char xe = *\"abc\";", true},
+		{always, "char xe = *(\"abc\" + 1);", true},
+		{always, "char xe = (&\"abc\"[1])[1];", true},
+		{always, "const char *const xs = \"abc\"; char xe = xs[1];", true},
+		{always, "int xa[\"abc\"[1]];", true},
+		{always, "enum { XA1 = \"abc\"[1] };", true},
+		{always, "void xf(int xc) { switch (xc) { case \"abc\"[1]: ; } }", true},
+		{always, "_Static_assert(\"abc\"[1] == 98, \"\");", true},
+		{always, "struct xs { int xa : \"abc\"[1] - 90; };", true},
+	})
+	checkGccProgram(t, "testdata/string_literal_init.want", "testdata/string_literal_init.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.

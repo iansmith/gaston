@@ -1436,9 +1436,21 @@ func (g *irGen) constSymbol(v constVal) string {
 	}
 	if v.lit.Kind == KindStrLit {
 		// One object for a literal, also where the value of a const pointer
-		// to it initializes another object (constobject.go).
-		label := fmt.Sprintf("str%d", len(g.prog.StrLits))
-		g.prog.StrLits = append(g.prog.StrLits, IRStrLit{Label: label, Content: v.lit.Name, Elem: strElem(v.lit)})
+		// to it initializes another object (constobject.go), and one for all
+		// literals of the same characters, whose addresses evalConst takes
+		// for equal (sameLiteral).
+		same := IRStrLit{Content: v.lit.Name, Elem: strElem(v.lit)}
+		label, ok := g.staticStrs[same]
+		if !ok {
+			label = fmt.Sprintf("str%d", len(g.prog.StrLits))
+			same.Label = label
+			g.prog.StrLits = append(g.prog.StrLits, same)
+			same.Label = ""
+			if g.staticStrs == nil {
+				g.staticStrs = make(map[IRStrLit]string)
+			}
+			g.staticStrs[same] = label
+		}
 		g.staticLits[v.lit] = label
 		return label
 	}
