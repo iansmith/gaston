@@ -23,7 +23,6 @@ gzip subst GL_CFLAG_GNULIB_WARNINGS "" "-Wno-float-conversion -Wimplicit-fallthr
 gzip subst HAVE_SAME_LONG_DOUBLE_AS_DOUBLE "1" "0"  # long double is double under -musl
 xz cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
 tar subst GL_CFLAG_GNULIB_WARNINGS "" "-Wno-float-conversion -Wimplicit-fallthrough -Wno-pedantic -Wno-sign-conversion -Wno-type-limits -Wno-unsuffixed-float-constants"  # gnulib picks warnings by __GNUC__, which is 4.2 by decision
-ncurses make CFLAGS "-O2" "-O2 --param max-inline-insns-single=1200"  # gaston refuses --param
 expat cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
 sqlite cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
 coreutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
