@@ -587,6 +587,9 @@ func (l *lexer) charPrefix() (elem TypeKind, prefixed bool) {
 // type is useless, which gcc makes a warning and -pedantic-errors an error,
 // and so is a storage class or a qualifier, of which gcc only warns.
 func (l *lexer) emptyDeclaration(ds *DeclSpec) {
+	if ds.constexprs > 0 {
+		l.Error("'constexpr' in empty declaration")
+	}
 	// said is 1 after an error or what -pedantic-errors makes one, 2 after a warning.
 	said := 0
 	if ds.stdPrefix {

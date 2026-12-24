@@ -80,6 +80,9 @@ func (st *symTable) constPart(n *Node) (plan *initPlan, off int, f *StructField,
 		plan = st.constPlan(e)
 		return plan, 0, nil, plan != nil
 
+	case KindCompoundLit:
+		return n.Init, 0, nil, n.Constexpr && n.Init != nil
+
 	case KindFieldAccess:
 		base := n.Children[0]
 		if n.Op == "->" {

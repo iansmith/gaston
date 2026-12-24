@@ -204,7 +204,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		return tok
 	case INT, VOID, CHAR, SHORT, LONG, FLOAT, DOUBLE, UNSIGNED, SIGNED, INT128, COMPLEX, BOOL, AUTO_TYPE:
 		t.afterType = true
-	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF, REGISTER, AUTO:
+	case CONST, STATIC, EXTERN, INLINE_KW, TYPEDEF, REGISTER, AUTO, CONSTEXPR, THREAD:
 		t.afterType = afterType
 	case TYPEOF:
 		// Its operand follows; with it, it is a type specifier, after which a

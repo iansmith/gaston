@@ -26,8 +26,6 @@ func (l *lexer) threadSpecifier(word string) {
 	switch f := &l.frame; {
 	case f.structBody:
 		l.Error("'" + word + "' on a struct or union member")
-	case f.parens > 0:
-		l.Error("'" + word + "' on a parameter or inside parentheses")
 	case f.commas > 0 || l.inDeclarator():
 		l.Error("'" + word + "' after the declared name")
 	default:
@@ -38,6 +36,8 @@ func (l *lexer) threadSpecifier(word string) {
 // applyThread makes the object declared by n thread-local.
 func (l *lexer) applyThread(n *Node, word string) {
 	switch {
+	case n.Constexpr:
+		l.Error("'" + word + "' used with 'constexpr'")
 	case n.Kind == KindFunDecl:
 		l.Error(fmt.Sprintf("'%s' on function '%s'", word, n.Name))
 	case len(l.frames) > 0 && !n.IsExtern && !n.IsStatic:

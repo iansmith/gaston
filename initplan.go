@@ -257,7 +257,9 @@ func planInitChecked(decl, init *Node, isStatic bool, st *symTable, errs *[]stri
 	if p.resort {
 		sort.SliceStable(plan.Leaves, func(i, j int) bool { return plan.Leaves[i].seq < plan.Leaves[j].seq })
 	}
-	if isStatic && len(*errs) == nerr {
+	if decl.Constexpr && len(*errs) == nerr {
+		plan.foldConstexpr(decl, st, errs)
+	} else if isStatic && len(*errs) == nerr {
 		plan.fold(decl.Name, st, errs)
 	}
 	return plan
@@ -686,7 +688,9 @@ func (p *initPlanner) whole(t initType, off int, v *Node, c *initCursor) bool {
 	}
 	if v.Kind == KindCompoundLit && v.Type == t.kind && (t.kind == TypeIntArray || v.StructTag == t.tag) && (p.isStatic || t.kind == TypeIntArray) {
 		// Static storage needs the values themselves.
-		p.pedwarn("initializer element is not constant")
+		if !v.Constexpr {
+			p.pedwarn("initializer element is not constant")
+		}
 		p.drop(off, p.sizeOf(t))
 		for _, l := range v.Init.Leaves {
 			l.Off += off

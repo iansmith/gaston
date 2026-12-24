@@ -149,7 +149,13 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 	}
 	was := l.sym.globals[c.Name]
 	bound := l.atFileScope() && was != nil && was.typ == TypeIntArray && was.ct.Len > 0 // by an earlier declaration
-	if n.Kind == KindVarDecl && c.Unbound && len(n.Children) > 0 && !bound {
+	if n.Constexpr && len(n.Children) > 0 && c.Kind == KindVarDecl {
+		l.sym.constexprs = true
+		if bound {
+			c.Unbound = false
+		}
+		c.Init = planInit(&c, n.Children[0].clone(), true, l.sym, errs)
+	} else if n.Kind == KindVarDecl && c.Unbound && len(n.Children) > 0 && !bound {
 		planInit(&c, n.Children[0].clone(), false, l.sym, errs) // completes the bound
 	}
 	ct := typeOf(&c)
@@ -166,6 +172,7 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 		e.isStatic = was.isStatic     // and its linkage (externInit)
 	}
 	e.isStatic = e.isStatic || n.IsStatic
+	e.constexpr, e.init = n.Constexpr, c.Init
 	l.note(c.Name, e)
 }
 

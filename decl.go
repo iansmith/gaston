@@ -14,28 +14,31 @@ import (
 // DeclSpec holds declaration specifiers: a storage class, qualifiers,
 // attributes and a type, in any order.
 type DeclSpec struct {
-	BaseType  *CType // set by endSpecifiers
-	IsTypedef bool
-	IsStatic  bool
-	IsExtern  bool
-	automatic string // "register" or "auto", if specified
-	nStorage  int    // the number of storage-class specifiers
-	IsInline  bool
-	noreturn  bool
-	quals     qualifiers
-	attrs     declAttrs
-	keywords  map[int]int // how often each arithmetic type keyword occurs
-	named     *CType      // struct, enum, typedef name or typeof
-	nNamed    int
-	enumDef   []*Node // the constants of the enum defined here
-	isTagged  bool    // named is a struct, union or enum specifier
-	isAnon    bool    // named is a struct or union defined here without a tag
-	tagDef    bool    // named is a struct, union or enum defined here
-	stdPrefix bool    // "[[a]]" stands in front of the specifiers (stdDecl)
-	fixedEnum bool    // named is an enum with an underlying type
-	isAuto    bool    // __auto_type, or auto in C2X: the type is that of the initializer
-	autoWord  string  // which of them
-	autos     int     // how often "auto" was specified
+	BaseType   *CType // set by endSpecifiers
+	IsTypedef  bool
+	IsStatic   bool
+	IsExtern   bool
+	automatic  string // "register" or "auto", if specified
+	nStorage   int    // the number of storage-class specifiers
+	IsInline   bool
+	noreturn   bool
+	quals      qualifiers
+	attrs      declAttrs
+	keywords   map[int]int // how often each arithmetic type keyword occurs
+	named      *CType      // struct, enum, typedef name or typeof
+	nNamed     int
+	enumDef    []*Node // the constants of the enum defined here
+	isTagged   bool    // named is a struct, union or enum specifier
+	isAnon     bool    // named is a struct or union defined here without a tag
+	tagDef     bool    // named is a struct, union or enum defined here
+	stdPrefix  bool    // "[[a]]" stands in front of the specifiers (stdDecl)
+	fixedEnum  bool    // named is an enum with an underlying type
+	isAuto     bool    // __auto_type, or auto in C2X: the type is that of the initializer
+	autoWord   string  // which of them
+	autos      int     // how often "auto" was specified
+	constexprs int     // how often "constexpr" was: see constexpr23.go
+	thread     string  // _Thread_local, if specified inside parentheses
+	newTag     string  // "'struct s' defined" or declared, by these specifiers
 }
 
 // specifier adds one specifier to a DeclSpec.
@@ -85,6 +88,7 @@ type structSpec struct {
 	attrs  declAttrs // written after a tag that is only referred to
 	enum   []*Node   // the constants of an enum defined here
 	fixed  bool      // an enum with an underlying type: see enum23.go
+	newTag string    // see declaredTag
 }
 
 func keywordSpecifier(tok int) specifier {
@@ -234,6 +238,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 	if ds.nStorage > 1 {
 		l.Error("multiple storage classes in declaration specifiers")
 	}
+	l.checkConstexprSpecifiers(ds)
 	return ds
 }
 
@@ -701,6 +706,8 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		isAuto = ct.Kind == TypeTypeof
 		infers = isAuto && ds.autoWord == "auto"
 	}
+	ct = l.constexprType(g, d, ct)
+	l.noThread(ds)
 	g.nodes = append(g.nodes, l.noteDecls(sizes)...)
 	attrs := ds.attrs
 	attrs.add(d.attrs)
@@ -760,6 +767,9 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		n.Pos = d.pos
 		n.IsStatic, n.IsExtern, n.IsRegister = ds.IsStatic, ds.IsExtern, ds.automatic == "register"
 		n.AutoType, n.Infers = isAuto, infers
+		if n.Constexpr = ds.constexprs > 0; n.Constexpr && l.atFileScope() {
+			n.IsStatic = true
+		}
 		if d.Init != nil {
 			n.Children = []*Node{d.Init}
 			if ds.IsExtern {
@@ -869,6 +879,7 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	ct, _ := l.declared(ds, d, inVariable)
 	ct = l.keepsVoid(ds, d, ct)
 	l.checkDefinitionStorage(ds)
+	l.noConstexprFunction(ds)
 	l.noreturnFunction(ds, d, ct)
 	l.inlineDefinition(ds, d)
 	if !ct.IsFuncType || len(d.derivs) == 0 || ds.IsTypedef {
@@ -954,9 +965,10 @@ func (l *lexer) funcNameDecl(name string) *Node {
 
 // param builds the node of a function parameter.
 func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
-	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.automatic == "auto" {
+	if ds.IsTypedef || ds.IsStatic || ds.IsExtern || ds.automatic == "auto" || ds.constexprs > 0 {
 		l.Error("storage class specified for a parameter")
 	}
+	l.noThread(ds)
 	l.noAlignas(ds, "a parameter")
 	l.noAutoType(ds)
 	if ds.noreturn {
@@ -1016,7 +1028,7 @@ func (l *lexer) qualifiedArray(words int, bound *Node) derivation {
 
 // members builds the nodes of one member declaration.
 func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
-	if ds.nStorage > 0 || ds.IsInline || ds.noreturn {
+	if ds.hasStorage() || ds.IsInline || ds.noreturn {
 		l.Error("storage class specified for a member")
 	}
 	l.noAutoType(ds)
@@ -1302,13 +1314,14 @@ func (l *lexer) endBlock(items []*Node) {
 
 // typeName builds a type name from its parts.
 func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
-	if ds.nStorage > 0 || ds.IsInline || ds.noreturn {
+	if ds.IsInline || ds.noreturn {
 		l.Error("storage class specified in a type name")
 	}
+	storage := l.storageOfLiteral(ds)
 	l.noAlignas(ds, "a type name")
 	l.noAutoType(ds)
 	ct, sizes := l.declared(ds, d, inTypeName)
-	return &TypeName{CT: ct, sizes: sizes}
+	return &TypeName{CT: ct, sizes: sizes, storage: storage}
 }
 
 // withSizes makes e, an expression that uses tn, compute the sizes of the

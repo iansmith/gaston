@@ -258,6 +258,7 @@ var keywords = map[string]int{
 	"char":             CHAR,
 	"extern":           EXTERN,
 	"register":         REGISTER,
+	"constexpr":        CONSTEXPR,
 	"auto":             AUTO,
 	"long":             LONG,
 	"unsigned":         UNSIGNED,
@@ -381,7 +382,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
 		return 0
 	}
-	lval.fval = v
+	lval.fval, lval.flag = v, lval.kind == TypeLongDouble && roundsLongDouble(l.src[start:end], v)
 	if imag {
 		return IMAGNUM
 	}
@@ -566,9 +567,6 @@ scan:
 			lval.sval = word
 			return ID
 		}
-		if missingKeywords[word] {
-			l.Error("'" + word + "' is a keyword of C23 that gaston does not support")
-		}
 		l.gnuWord(word, lval)
 		if word == "__extension__" {
 			l.scope.extension++ // until the parser has what it applies to, see extended
@@ -584,6 +582,10 @@ scan:
 			return boolConstant(word, lval)
 		}
 		if word == "__thread" || word == "_Thread_local" || word == "thread_local" {
+			if l.frame.parens > 0 && !l.frame.structBody {
+				lval.sval = word
+				return THREAD
+			}
 			l.threadSpecifier(word)
 			return l.lex(lval)
 		}
