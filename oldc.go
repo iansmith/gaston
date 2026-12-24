@@ -139,6 +139,8 @@ func (l *lexer) noSpecifiers(d *Declarator, isDef bool) *DeclSpec {
 type oldState struct {
 	cur  *oldFunction        // the function definition whose body has not begun
 	defs map[string][]*CType // function -> the promoted types of the parameters of its old-style definition
+
+	closing bool // the "}" of a struct is still to come, after the ";" that lexMember gave in its place
 }
 
 // oldFunction is a function definition between its declarator and its body.
@@ -640,4 +642,24 @@ func (l *lexer) keepsVoid(ds *DeclSpec, d *Declarator, ct *CType) *CType {
 		return &kept
 	}
 	return ct
+}
+
+// lexMember is l.lex for the parser, which asks a ";" after every member of a
+// struct or union. The last one may do without: "struct s { int a }" was
+// accepted by the compilers that took the ";" for a separator, and GCC accepts
+// it with "no semicolon at end of struct or union", a warning that
+// -pedantic-errors makes an error. The parser is given the ";" that is missing,
+// and the "}" after it.
+func (l *lexer) lexMember(lval *yySymType) int {
+	if l.old.closing {
+		l.old.closing = false
+		return int('}')
+	}
+	tok := l.lex(lval)
+	if tok == int('}') && l.frame.structBody && l.prevTok != int(';') && l.prevTok != int('{') {
+		l.inlinePedwarn(l.srcPos, "no semicolon at end of struct or union")
+		l.old.closing = true
+		return int(';')
+	}
+	return tok
 }

@@ -315,7 +315,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		return tok
 	}
 	l.visBefore = l.vis
-	tok := l.lex(lval)
+	tok := l.lexMember(lval)
 	if transparent(tok) {
 		return tok
 	}
