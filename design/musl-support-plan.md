@@ -61,6 +61,17 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 The target is therefore the 399 tests the gcc reference passes less those eight.
 **All 399 pass since PR #97 (2026-12-23): the finish line of this plan is met.**
 
+## Owner's decisions of 2026-12-24
+
+| Question | Decision |
+|----------|----------|
+| Speed of the generated code | Deferred |
+| A fixed table of single inline-asm instructions | **Approved.** No assembler; what is not in the table stays an error |
+| `<regex.h>`, `<search.h>`, `<getopt.h>`, `<strings.h>` as default headers | **Approved** |
+| What `gaston -c foo.S` does | Deferred: it hands the file to the host's gcc as before |
+| A workaround for Cortex-A53 erratum 843419 in the linker | **Approved** |
+| 128-bit `long double` in the default runtime; stb as test input | Open |
+
 ---
 
 ## Repository layout
@@ -239,7 +250,7 @@ Open defects with an owner:
   listed in `third-party/programs/README.md`: no `__OPTIMIZE__` at any `-O`
   level, `-Werror=name` cannot fire for a warning gaston does not give, no
   workaround for Cortex-A53 erratum 843419 in the linker (the host's gcc has
-  it on by default; whether to write it is the owner's decision).
+  it on by default; approved by the owner on 2026-12-24, not written yet).
 - Refused by decision of this run, each with an error that says what it is: a
   variable length array as a member of a structure (11 files of the
   compile-only corpus; the cost is that of the VLA support again, and clang
