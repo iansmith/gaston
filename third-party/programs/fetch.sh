@@ -159,3 +159,7 @@ fetch tar-1.35 tar-1.35.tar.xz \
 fetch ncurses-6.4 ncurses-6.4.tar.gz \
 	6931283d9ac87c5073f30b6290c4c75f21632bb4fc3603ac8100812bed248159 \
 	https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz
+# Signed by Daniel Stenberg; the key is the one on daniel.haxx.se.
+fetch curl-8.24.0 curl-8.24.0.tar.xz \
+	fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174 \
+	https://curl.se/download/curl-8.24.0.tar.xz

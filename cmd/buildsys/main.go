@@ -72,6 +72,19 @@ type pkg struct {
 
 var configureCC = []string{"CC={cc}"}
 
+// curl builds curl and runs its unit tests, which need no server. They are
+// built with --enable-debug only. The options without a library keep configure
+// from finding the host's.
+func curl(name string, options ...string) pkg {
+	return pkg{name: name, dir: "curl-8.24.0", steps: []step{
+		{name: "configure", env: configureCC, argv: append([]string{"./configure", "--without-ssl", "--disable-shared",
+			"--enable-debug", "--without-zlib", "--without-libpsl", "--without-brotli", "--without-zstd",
+			"--without-libidn2", "--without-nghttp2", "--disable-ldap"}, options...)},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "{j}", "-C", "tests", "test", "TFLAGS=-a -am unittest"}},
+	}}
+}
+
 // gnu is a package built with gnulib. --disable-nls leaves out libintl, which
 // musl has only a part of; -k runs every directory of tests after one fails.
 func gnu(name, dir string, options ...string) pkg {
@@ -156,6 +169,10 @@ var packages = []pkg{
 				"pragma integrity_check;\n",
 			wants: "1000|500500|62562.5|1000\n0999,0998,0997\nok\n"},
 	}},
+	curl("curl"),
+	// lib/easy_lock.h waits with inline asm where it has <stdatomic.h>. Without
+	// it libcurl uses a pthread mutex, and the tests run.
+	curl("curl-mutex", "ac_cv_header_stdatomic_h=no"),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
@@ -363,7 +380,8 @@ func execute(ctx context.Context, dir, log string, env, argv []string, stdin str
 	return class, string(output)
 }
 
-var testLine = regexp.MustCompile(`(?m)^(PASS|FAIL|SKIP|XFAIL|XPASS|ERROR): (\S+)$`)
+// curl's driver follows a test's number with its title.
+var testLine = regexp.MustCompile(`(?m)^(PASS|FAIL|SKIP|XFAIL|XPASS|ERROR): (?:(\d+) - .*|(\S+))$`)
 
 // categoryLine is how GNU make's own test driver reports a category of tests.
 var categoryLine = regexp.MustCompile(`(?m)^([\w.+-]+/[\w.+-]+) \.{3,} (ok|FAILED|N/A)\b`)
@@ -381,7 +399,7 @@ var autotestClass = map[string]string{"ok": pass, "FAILED": failed, "skipped": "
 func testResults(output string) [][2]string {
 	var out [][2]string
 	for _, m := range testLine.FindAllStringSubmatch(output, -1) {
-		out = append(out, [2]string{m[2], m[1]})
+		out = append(out, [2]string{m[2] + m[3], m[1]})
 	}
 	for _, m := range categoryLine.FindAllStringSubmatch(output, -1) {
 		out = append(out, [2]string{m[1], categoryClass[m[2]]})

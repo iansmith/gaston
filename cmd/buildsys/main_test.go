@@ -23,6 +23,12 @@ func TestResults(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("testResults = %v, want %v", got, want)
 	}
+	// curl's driver.
+	got = testResults("PASS: 1300 - llist unit tests\nFAIL: 1601 - MD5: of a - b\nFAIL: 2 errors - see above\n")
+	want = [][2]string{{"1300", "PASS"}, {"1601", "FAIL"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("testResults = %v, want %v", got, want)
+	}
 	// Autotest.
 	got = testResults("  2: decompressing from stdin      ok\n 18: compress: bzip2      skipped (testsuite.at:243)\n" +
 		"101: a b   FAILED (x.at:7)\n102: c     expected failure (y.at:9)\n217 tests were successful.\n")
