@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"gaston/internal/muslsrc"
+	"gaston/internal/rundir"
 )
 
 const (
@@ -271,6 +272,9 @@ func mustRun(dir, name string, args ...string) {
 }
 
 func main() {
+	if err := rundir.NoCoreDumps(); err != nil {
+		fatalf("%v", err)
+	}
 	var (
 		seeds      = flag.String("seeds", "1-40", "the `range` of csmith seeds, A-B or one")
 		jobs       = flag.Int("j", 2, "programs checked at a time")

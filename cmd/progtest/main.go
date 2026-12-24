@@ -70,6 +70,7 @@ type result struct {
 }
 
 func main() {
+	check(rundir.NoCoreDumps())
 	var (
 		jobs    = flag.Int("j", runtime.NumCPU(), "compiles to run in parallel")
 		runExpr = flag.String("run", "", "only run programs whose name matches this regexp")
