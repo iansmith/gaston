@@ -164,3 +164,7 @@ fetch ncurses-6.4 ncurses-6.4.tar.gz \
 fetch curl-8.24.0 curl-8.24.0.tar.xz \
 	fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174 \
 	https://curl.se/download/curl-8.24.0.tar.xz
+# Its GNU signature verified against gnu-keyring.gpg.
+fetch coreutils-9.5 coreutils-9.5.tar.xz \
+	cd328edeac92f6a665de9f323c93b712af1858bc2e0d88f3f7100469470a1b8a \
+	https://ftp.gnu.org/gnu/coreutils/coreutils-9.5.tar.xz

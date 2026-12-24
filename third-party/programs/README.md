@@ -84,7 +84,7 @@ since PR #100, and it passes.
 ## Their own build systems
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
-diffutils, gzip, xz, tar, ncurses, expat, SQLite and curl with their own `configure` and `make` and `CC="gaston -musl"`,
+diffutils, gzip, xz, tar, ncurses, expat, SQLite, curl and coreutils with their own `configure` and `make` and `CC="gaston -musl"`,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
 one for each test that automake's or GNU make's test driver or an Autotest
 suite reports. It exits 1 on
@@ -136,6 +136,9 @@ libtool takes `-static` off the command line, so for the packages that use it
 | ncurses | none | | | |
 | expat | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
 | curl | `curl_cv_def___GNUC__`, warning options in `CFLAGS` | 4 | 13 | `__GNUC__` is 4.2 by decision; `curl_config.h` is the same |
+| coreutils | `utils_cv_stdbuf_supported` | no | yes | gaston makes no shared libraries, so there is no `libstdbuf.so`; `tests/misc/stdbuf.sh` skips |
+| coreutils | `FLOAT16_SUPPORTED`, `BF16_SUPPORTED` | unset | 1 | gaston has no `_Float16` or `__bf16` |
+| coreutils | `HAVE_INLINE`, `long double` answers | | | as for grep and gzip |
 | sqlite | `lt_cv_prog_compiler_pic_works` | no | yes | as for xz |
 
 ## What the failures are (master after PR #112)
