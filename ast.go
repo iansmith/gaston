@@ -350,6 +350,7 @@ type Node struct {
 	IsThread      bool      // KindVarDecl: __thread or _Thread_local
 	IsRegister    bool      // KindVarDecl, KindParam: declared "register", so without an address
 	AliasTarget   string    // non-empty for __attribute__((alias("target"))): the target symbol name
+	AsmLabel      string    // KindVarDecl of a static local: the name that an asm label gives its symbol
 	NoProto       bool      // for KindFunDecl: declared as f(), parameter types unknown
 	Parens        bool      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section

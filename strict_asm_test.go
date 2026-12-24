@@ -91,12 +91,13 @@ func TestStrictAsm(t *testing.T) {
 		{"bare", []string{dir + "bare.c:3: " + inline}},
 		{"register_var", []string{dir + "register_var.c:3: " + register, dir + "register_var.c:4: " + register}},
 		{"label", []string{
-			// gcc ignores the label of an automatic variable, with this warning
+			// gcc ignores the label of an automatic variable, with this warning.
+			// The label of the static variable in line 4 names its symbol and
+			// the one of the typedef in line 10 names nothing: gcc says
+			// nothing of either, and neither is an error here any more.
 			dir + "label.c:3: warning: ignoring 'asm' specifier for non-static local variable 'x'",
-			dir + "label.c:4: asm label on 'y', which is not a global symbol, is not supported",
 			dir + "label.c:8: 'g' has two different asm labels",
-			dir + "label.c:9: asm label of 'h' is empty",
-			dir + "label.c:10: asm label on typedef 't'"}},
+			dir + "label.c:9: asm label of 'h' is empty"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := parseAsm(t, tt.name)
