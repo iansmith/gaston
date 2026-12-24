@@ -84,6 +84,7 @@ type config struct {
 }
 
 func main() {
+	check(rundir.NoCoreDumps())
 	var (
 		jobs    = flag.Int("j", runtime.NumCPU(), "tests to run in parallel")
 		runExpr = flag.String("run", "", "only run tests whose name matches this regexp")
