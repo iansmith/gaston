@@ -18,36 +18,6 @@ gets
 # musl's <stdio.h>:
 
 # musl's <stdlib.h>:
-a64l
-drand48
-ecvt
-erand48
-fcvt
-gcvt
-getsubopt
-jrand48
-l64a
-lcong48
-lrand48
-mkostemps
-mkstemp
-mkstemps
-mktemp
-mrand48
-nrand48
-putenv
-qsort_r
-rand_r
-random
-reallocarray
-seed48
-setenv
-srand48
-srandom
-strtod_l
-strtof_l
-strtold_l
-unsetenv
 
 # musl's <string.h>:
 explicit_bzero
@@ -130,8 +100,6 @@ dirname
 
 # Not declared for now: gaston has no built-in <malloc.h>.
 malloc_usable_size
-memalign
-valloc
 
 # Not declared for now: gaston has no built-in <regex.h>.
 regcomp
