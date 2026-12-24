@@ -1149,7 +1149,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			// The result points to the composite of the types that the arms
 			// point to, with the qualifiers of both.
 			if ct.Pointee != nil && other.Pointee != nil {
-				quals := elemQuals(ct.Pointee) | elemQuals(other.Pointee)
+				quals := elemQuals(ct.Pointee) | targetQuals(other.Pointee, ct.Pointee)
 				if compatible(unqualified(ct.Pointee), unqualified(other.Pointee)) {
 					ct = compositeType(ct, other)
 				}

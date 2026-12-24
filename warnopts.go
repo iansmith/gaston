@@ -63,8 +63,6 @@ var warningClasses = []struct{ text, class string }{
 	{"of pointer to non-pointer type", "int-conversion"},
 	{"pointer/integer type mismatch", "int-conversion"},
 	{"differ in signedness", "pointer-sign"},
-	// Adding a qualifier, which ISO C forbids too; losing one is below.
-	{"pointer to an array with other qualifiers", "pedantic"},
 	{"qualifier from pointer target type", "discarded-qualifiers"},
 	{"function pointer and 'void *'", "pedantic"},
 	{"are 'void *' and a pointer to another type", "pedantic"},
@@ -221,7 +219,9 @@ func (w *warningOptions) pedanticError(class string) bool {
 	case "pointer-sign":
 		return true // GCC 13 keeps it an error after -Wno-error=pointer-sign
 	case "discarded-array-qualifiers":
-		return false // its error is that of the pedantic message beside it
+		if cStd.version < c2x {
+			return false // its error is that of the pedantic message beside it
+		}
 	}
 	isError, set := w.forced(class)
 	return !set || isError
