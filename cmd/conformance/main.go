@@ -7,6 +7,7 @@
 //	go run ./cmd/conformance
 //	go run ./cmd/conformance -diff   # what changed since results.txt
 //	go run ./cmd/conformance -libc musl   # against the gaston-built musl
+//	go run ./cmd/conformance -compile     # gcc's compile-only tests
 //
 // See third-party/conformance/README.md.
 package main
@@ -64,6 +65,8 @@ type testCase struct {
 	cflags  []string // -D/-U/-I flags, given to both compilers
 	gccOnly []string // other flags stated by the corpus, given to gcc only
 	args    []string // program arguments
+	skip    string   // compile-only: why the test is not for this target
+	ignored []string // compile-only: directives not honoured
 }
 
 type result struct {
@@ -95,6 +98,7 @@ func main() {
 		noBuild = flag.Bool("no-build", false, "reuse the gaston and archive of the last run that finished (build/conformance/last)")
 		keep    = flag.String("keep", "", "keep each test's work directory under this directory")
 		diff    = flag.Bool("diff", false, "compare with third-party/conformance/results.txt; exit 1 if any test got worse")
+		compile = flag.Bool("compile", false, "run GCC's compile-only torture tests instead (results-compile.txt)")
 	)
 	flag.Parse()
 
@@ -117,6 +121,12 @@ func main() {
 		}
 	default:
 		fatalf("unknown -libc %q", *libc)
+	}
+	if *compile {
+		if *libc != "picolibc" {
+			fatalf("-compile has no program to link with a library")
+		}
+		suffix = "-compile"
 	}
 
 	dir, held, err := rundir.New(build, *noBuild)
@@ -145,7 +155,11 @@ func main() {
 		cfg.usePicolibc(dir, !*noBuild, *headers)
 	}
 
-	tests := collect(filepath.Join(root, suiteDir, "corpus"))
+	gather := collect
+	if *compile {
+		gather = collectCompile
+	}
+	tests := gather(filepath.Join(root, suiteDir, "corpus"))
 	if *runExpr != "" {
 		re, err := regexp.Compile(*runExpr)
 		check(err)
@@ -183,7 +197,11 @@ func main() {
 		go func() {
 			defer wg.Done()
 			for i := range next {
-				results[i] = cfg.run(tests[i])
+				if *compile {
+					results[i] = cfg.compileTest(tests[i])
+				} else {
+					results[i] = cfg.run(tests[i])
+				}
 			}
 		}()
 	}
@@ -209,6 +227,9 @@ func main() {
 	check(rundir.ReplaceFile(detailsPath, details.Bytes()))
 	check(rundir.Publish(build, dir))
 	summarize(results)
+	if *compile {
+		fmt.Print(ignoredByCompile(tests, results))
+	}
 	fmt.Printf("%d tests in %s\nresults: %s\ndetails: %s\n", len(results),
 		time.Since(start).Round(time.Second), *out, detailsPath)
 	if *diff {
@@ -456,6 +477,26 @@ func readSkipList(path string) map[string]string {
 
 // ── one test ─────────────────────────────────────────────────────────────
 
+// compileTest runs one test of the compile-only suite in a directory of its own.
+func (cfg *config) compileTest(t testCase) result {
+	dir, done := cfg.workDir(t)
+	defer done()
+	return cfg.compile(t, dir)
+}
+
+// workDir is where one test is built, and what removes it.
+func (cfg *config) workDir(t testCase) (string, func()) {
+	if cfg.keep != "" {
+		dir := filepath.Join(cfg.keep, t.name)
+		check(os.RemoveAll(dir))
+		check(os.MkdirAll(dir, 0o755))
+		return dir, func() {}
+	}
+	dir, err := os.MkdirTemp("", "conformance-*")
+	check(err)
+	return dir, func() { os.RemoveAll(dir) }
+}
+
 type outcome struct {
 	stdout   []byte
 	stderr   []byte
@@ -480,17 +521,8 @@ func (o outcome) describe() string {
 }
 
 func (cfg *config) run(t testCase) result {
-	var dir string
-	var err error
-	if cfg.keep != "" {
-		dir = filepath.Join(cfg.keep, t.name)
-		check(os.RemoveAll(dir))
-		check(os.MkdirAll(dir, 0o755))
-	} else {
-		dir, err = os.MkdirTemp("", "conformance-*")
-		check(err)
-		defer os.RemoveAll(dir)
-	}
+	dir, done := cfg.workDir(t)
+	defer done()
 
 	// Reference.
 	refBin := filepath.Join(dir, "ref")

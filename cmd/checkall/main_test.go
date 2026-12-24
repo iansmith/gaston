@@ -29,7 +29,7 @@ func stageNames(t *testing.T, o options, ran bool) []string {
 }
 
 func TestPlanOrder(t *testing.T) {
-	want := "generate vet archive test muslbuild conformance conformance-musl " +
+	want := "generate vet archive test muslbuild conformance conformance-musl conformance-compile " +
 		"libctest-pure libctest-hybrid progtest constructs"
 	if got := strings.Join(stageNames(t, options{}, true), " "); got != want {
 		t.Errorf("stages: %s\nwant:   %s", got, want)
@@ -41,7 +41,7 @@ func TestPlanOrder(t *testing.T) {
 	if got := stageNames(t, options{only: "progtest,vet"}, true); !slices.Equal(got, []string{"vet", "progtest"}) {
 		t.Errorf("-only: %v", got)
 	}
-	if got := stageNames(t, options{skip: "test, progtest"}, true); slices.Contains(got, "test") || len(got) != 9 {
+	if got := stageNames(t, options{skip: "test, progtest"}, true); slices.Contains(got, "test") || len(got) != 10 {
 		t.Errorf("-skip: %v", got)
 	}
 	for _, o := range []options{{only: "nothing"}, {skip: "buildsys"}} {
@@ -69,9 +69,9 @@ func TestPlanCommands(t *testing.T) {
 			}
 		}
 	}
-	// conformance twice, three libctest modes of two files each, progtest.
-	if tracked != 9 {
-		t.Errorf("%d baselines, want 9", tracked)
+	// conformance three times, three libctest modes of two files each, progtest.
+	if tracked != 10 {
+		t.Errorf("%d baselines, want 10", tracked)
 	}
 	for _, want := range []string{
 		"build-native.sh --install\n", "go test -count=1 -p 3 ./...\n",
