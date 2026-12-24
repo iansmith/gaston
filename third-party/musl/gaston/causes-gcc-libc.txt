@@ -1,12 +1,12 @@
-measured on: master 0756fd0e40d95fd3ebcbceeaff45690e80a54c22
+measured on: master 4ac5443b2e54bbaaa4cd030bc8cb069ca059ea39
 mode: gcc-libc, runner: the reference's gcc-built runtest
 musl: 1308 of 1308 files compile
 target tests (PASS in the gcc reference, less deferred): 399
 matching the target: 343
   of which compile-only header checks: 77
-not counted, a long double crosses between the compilers: 56 (1 of them pass)
+not counted, a long double crosses between the compilers: 56 (2 of them pass)
 mismatches:
-all 419 tests: PASS 348 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
+all 419 tests: PASS 349 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 68 TIMEOUT 0
 
 == BUILDFAIL: test or helper does not compile, by first error (0)
 
@@ -37,7 +37,7 @@ all 419 tests: PASS 348 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 69 TIMEOUT 0
   math/exp10l FAIL: exp10l format %La
   math/expl FAIL: expl format %La
   math/expm1l FAIL: expm1l format %La
-  math/fabsl FAIL: fabsl format %La
+  math/fabsl PASS: format %La
   math/fdiml FAIL: fdiml format %La
   math/floorl FAIL: floorl format %La
   math/fmal FAIL: fmal format %La

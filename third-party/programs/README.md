@@ -109,9 +109,9 @@ a package can be compared:
 | make | `GL_CFLAG_GNULIB_WARNINGS` only | | | `config.h` is the same |
 | diffutils | the three of grep | | | |
 
-## What the failures are (master after PR #109)
+## What the failures are (master after PR #110)
 
-36 of the 40 entries pass. `brotli`, `xxhash` (inline asm, reduction 6) and
+34 of the 38 entries pass. `brotli`, `xxhash` (inline asm, reduction 6) and
 `onig` (universal character names, 11) do not compile, and each has a second
 entry that avoids the construct and passes. `tcc-self` gives wrong output
 (reduction 16). Every other program passes as its authors wrote it, LibTomMath
