@@ -173,6 +173,10 @@ func init() {
 // macro of a system header has is reported in the file that uses it.
 func (l *lexer) gnuC(pos srcPos, form gnuSyntax, args ...any) {
 	f := gnuForms[form]
+	if form == fileSemicolon && l.old.noDecl > 0 && pos == l.old.noDeclAt {
+		l.old.noDecl = 0
+		return // reported by attributeOnly
+	}
 	if pos.line == 0 {
 		pos = l.srcPos
 	}
