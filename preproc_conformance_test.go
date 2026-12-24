@@ -369,6 +369,10 @@ func TestPPIfExpressions(t *testing.T) {
 		if expr == "'ab' == 24930" || expr == "'\\377aaa' < 0" {
 			wantDiags = "a.c:5: warning: multi-character character constant"
 		}
+		// And of a decimal constant that only an unsigned type holds: TestConstantTooLarge.
+		if expr == "18446744073709551615 > 0" || expr == "9223372036854775808 > 0" {
+			wantDiags = "a.c:5: warning: integer constant is so large that it is unsigned"
+		}
 		if got != "yes" || strings.TrimSpace(diags) != wantDiags {
 			t.Errorf("#if %s: got %q, want yes; diagnostics: %s", expr, got, diags)
 		}

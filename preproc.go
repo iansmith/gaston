@@ -1139,6 +1139,50 @@ long double nanl(const char *tag);
 #define M_2_SQRTPI 1.12837916709551257390
 #define M_SQRT2    1.41421356237309504880
 #define M_SQRT1_2  0.707106781186547524401
+/* The functions beyond ISO C that the default runtime's library has, each when
+ * musl's <math.h> declares it: the XSI and BSD ones also with no feature macro
+ * outside -std=cNN. */
+#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE) || defined(_DEFAULT_SOURCE) || \
+    (!defined(__STRICT_ANSI__) && !defined(_POSIX_SOURCE) && !defined(_POSIX_C_SOURCE) && !defined(_XOPEN_SOURCE))
+#define _GASTON_MATH_BSD 1
+#endif
+#if defined(_GASTON_MATH_BSD) || defined(_XOPEN_SOURCE)
+extern int signgam;
+double j0(double x);
+double j1(double x);
+double jn(int n, double x);
+double y0(double x);
+double y1(double x);
+double yn(int n, double x);
+#endif
+#ifdef _GASTON_MATH_BSD
+double drem(double x, double y);
+float dremf(float x, float y);
+int finite(double x);
+int finitef(float x);
+double scalb(double x, double n);
+float scalbf(float x, float n);
+double significand(double x);
+float significandf(float x);
+double lgamma_r(double x, int *sign);
+float lgammaf_r(float x, int *sign);
+float j0f(float x);
+float j1f(float x);
+float jnf(int n, float x);
+float y0f(float x);
+float y1f(float x);
+float ynf(int n, float x);
+#endif
+#ifdef _GNU_SOURCE
+void sincos(double x, double *sin, double *cos);
+void sincosf(float x, float *sin, float *cos);
+double exp10(double x);
+float exp10f(float x);
+long double exp10l(long double x);
+double pow10(double x);
+float pow10f(float x);
+long double pow10l(long double x);
+#endif
 #endif
 `,
 	"tgmath.h": `
@@ -1901,6 +1945,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 
 #define __USER_LABEL_PREFIX__
 #define __REGISTER_PREFIX__
+#define __PRAGMA_REDEFINE_EXTNAME 1
 
 /* ── Neutralise GCC-specific declaration attributes / extensions ─────── */
 /* __attribute__((...)) is parsed directly by the lexer; only the         */
@@ -3713,21 +3758,25 @@ func (e *ifEval) number(text string) ifValue {
 		base = 8
 	}
 	var v ifValue
-	i := 0
+	i, fits := 0, true
 	for ; i < len(digits) && (isDigit(digits[i]) || base == 16 && isHexDigit(digits[i])); i++ {
 		d := uint64(hexDigitValue(digits[i]))
 		if d >= base && !strings.ContainsAny(digits, ".eE") {
 			e.fail("invalid digit \"%d\" in constant %s", d, text)
 			return v
 		}
-		v.bits = v.bits*base + d // GCC only warns about a constant beyond 64 bits
+		fits = fits && holdsDigit(v.bits, base, d) // GCC only warns about a constant beyond 64 bits
+		v.bits = v.bits*base + d
 	}
 	suffix := digits[i:]
+	e.longLongSuffix(suffix)
 	switch strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(suffix, "LL", "l"), "ll", "l"), "L", "l") {
 	case "", "l":
-		v.unsigned = int64(v.bits) < 0
+		v.unsigned = fits && int64(v.bits) < 0
+		e.largeConstant(v.bits, fits, base == 10, false)
 	case "u", "U", "ul", "Ul", "lu", "lU":
 		v.unsigned = true
+		e.largeConstant(v.bits, fits, base == 10, true)
 	default:
 		if base != 2 && strings.IndexByte(".eEpP", suffix[0]) >= 0 {
 			e.fail("floating constant %s in preprocessor expression", text)

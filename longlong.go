@@ -39,6 +39,9 @@ func (l *lexer) intSuffix() (unsigned, long, longLong bool) {
 // numNode is the integer constant v of type kind, or of the long long type
 // that kind represents.
 func numNode(v int, kind TypeKind, longLong bool) *Node {
+	if kind == TypeInt128 {
+		return wideConstant(v) // a decimal constant beyond long, see bigconst.go
+	}
 	n := &Node{Kind: KindNum, Val: v, Type: kind}
 	if longLong {
 		n.CT = &CType{Kind: kind, Alt: true}

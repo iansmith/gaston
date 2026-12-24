@@ -112,7 +112,7 @@ func TestMuslFrontExprErrors(t *testing.T) {
 		{"block_scope_err", []string{"redeclaration of 'a'", "undefined variable 'inner'"}},
 		{"stmt_err", []string{"duplicate case value 1", "not an integer constant", "multiple default labels"}},
 		{"int_const_err", []string{"known only at run time", "undefined variable 'UNDECLARED'", "'negative' is negative",
-			"floating-point expression", "'fixed' is not constant", "'started' cannot be initialized", "only supported in sizeof"}},
+			"floating-point expression", "'fixed' is not constant", "'started' cannot be initialized", "compound literal has variable size"}},
 		{"init_err", []string{"'not_const': initializer must be a constant", "initializer-string for array of 'char' is too long",
 			"excess elements in array initializer", "no field 'b'",
 			"'s': initializer must be a constant", "array index 2 out of bounds"}},

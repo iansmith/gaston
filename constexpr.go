@@ -1,6 +1,9 @@
 package main
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // constVal is the value of a constant expression: an integer, a floating
 // value, or an address constant (a symbol, literal or label plus ival bytes).
@@ -35,7 +38,34 @@ type constVal struct {
 func (v constVal) isAddr() bool { return v.sym != "" || v.lit != nil || v.code != "" }
 
 func (v constVal) sameObject(w constVal) bool {
-	return v.sym == w.sym && v.lit == w.lit && v.code == w.code && v.minus == w.minus
+	return v.sym == w.sym && sameLiteral(v.lit, w.lit) && v.code == w.code && v.minus == w.minus
+}
+
+// sameLiteral reports whether a and b are one literal, or two string literals
+// of the same characters: gcc takes those for one object ("&"ab"[1] - "ab""
+// is 1), and constSymbol makes one object of them.
+func sameLiteral(a, b *Node) bool {
+	return a == b || isStrLit(a) && isStrLit(b) && a.Name == b.Name && strElem(a) == strElem(b)
+}
+
+func isStrLit(n *Node) bool { return n != nil && n.Kind == KindStrLit }
+
+// apartFromString reports whether l and r are addresses at the same offset in
+// two objects of which one is a string literal and the other another string
+// literal or a declared object or function. gcc takes such addresses for
+// different ones; at different offsets it does not know (the linker may put
+// one string into the tail of another), nor where one string, with its
+// terminating zero, begins the other ("abc" and "abc\0").
+func apartFromString(l, r constVal) bool {
+	named := func(v constVal) bool { return isStrLit(v.lit) || v.lit == nil && v.sym != "" && !v.weak }
+	if !isStrLit(l.lit) && !isStrLit(r.lit) || !named(l) || !named(r) || l.code != "" || r.code != "" || l.ival != r.ival {
+		return false
+	}
+	if isStrLit(l.lit) && isStrLit(r.lit) {
+		a, b := l.lit.Name+"\x00", r.lit.Name+"\x00"
+		return !strings.HasPrefix(a, b) && !strings.HasPrefix(b, a)
+	}
+	return true
 }
 
 // isLabel reports whether v is the address of a label (plus ival).
@@ -149,6 +179,11 @@ func (v constVal) convert(from, to TypeKind) (constVal, bool) {
 // object with static storage duration (C11 6.6p7-9). The second result is
 // false if the expression is not constant.
 func (st *symTable) evalConst(n *Node) (constVal, bool) {
+	if st.constObjects {
+		if v, ok := st.constObjectValue(n); ok {
+			return v, true
+		}
+	}
 	if v, ok, done := st.evalComplexConst(n); done {
 		return v, ok
 	}
@@ -460,6 +495,8 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 			return boolConst(n.Op == "!=") // distinct labels, which gcc takes for distinct addresses
 		case l.sym != "" && r.sym != "" && l.sym != r.sym && (n.Op == "==" || n.Op == "!="):
 			return boolConst(n.Op == "!=") // distinct objects
+		case apartFromString(l, r) && (n.Op == "==" || n.Op == "!="):
+			return boolConst(n.Op == "!=")
 		case l.isAddr() && !r.isAddr() && (n.Op == "==" || n.Op == "!=") && st.apart(l, r),
 			r.isAddr() && !l.isAddr() && (n.Op == "==" || n.Op == "!=") && st.apart(r, l):
 			return boolConst(n.Op == "!=") // an object and a null pointer
@@ -555,8 +592,10 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 		return constVal{lit: n}, true
 
 	case KindCompoundLit:
-		// At file scope a compound literal has static storage duration.
-		if n.Init == nil {
+		// At file scope a compound literal has static storage duration; in a
+		// function it is an automatic object, also in the initializer of a
+		// static one (C11 6.5.2.5p5).
+		if n.Init == nil || st.locals != nil {
 			return none, false
 		}
 		var errs []string

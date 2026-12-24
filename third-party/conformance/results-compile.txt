@@ -49,7 +49,7 @@ gcc-compile/20001018-1 PASS
 gcc-compile/20001024-1 PASS
 gcc-compile/20001109-1 PASS
 gcc-compile/20001109-2 PASS
-gcc-compile/20001116-1 COMPILE-FAIL
+gcc-compile/20001116-1 PASS
 gcc-compile/20001121-1 PASS
 gcc-compile/20001123-1 PASS
 gcc-compile/20001123-2 PASS
@@ -1521,7 +1521,7 @@ gcc-compile/pr54103-5 PASS
 gcc-compile/pr54103-6 PASS
 gcc-compile/pr54321 PASS
 gcc-compile/pr54428 PASS
-gcc-compile/pr54552-1 COMPILE-FAIL
+gcc-compile/pr54552-1 PASS
 gcc-compile/pr54559 PASS
 gcc-compile/pr54713-1 SKIP-FEATURE
 gcc-compile/pr54713-2 SKIP-FEATURE
@@ -1695,7 +1695,7 @@ gcc-compile/pr83051-2 PASS
 gcc-compile/pr83069 PASS
 gcc-compile/pr83104 PASS
 gcc-compile/pr83164 PASS
-gcc-compile/pr83222 COMPILE-FAIL
+gcc-compile/pr83222 PASS
 gcc-compile/pr83448 PASS
 gcc-compile/pr83487 PASS
 gcc-compile/pr83510 PASS
@@ -1769,7 +1769,7 @@ gcc-compile/pr94144 PASS
 gcc-compile/pr94179 PASS
 gcc-compile/pr94238 PASS
 gcc-compile/pr94488 SKIP-FEATURE
-gcc-compile/pr94621 COMPILE-FAIL
+gcc-compile/pr94621 PASS
 gcc-compile/pr94686 PASS
 gcc-compile/pr96426 SKIP-FEATURE
 gcc-compile/pr96796 PASS

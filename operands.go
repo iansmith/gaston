@@ -286,6 +286,34 @@ func (l *lexer) sizeNode(tn *TypeName, kind NodeKind) *Node {
 	return l.sizedType(tn, op).node(kind)
 }
 
+// literalType checks the type name of a compound literal, which names an
+// object type or an array of unknown size (C11 6.5.2.5p1).
+func (l *lexer) literalType(tn *TypeName) *TypeName {
+	if tn.CT.IsFuncType {
+		l.Error("compound literal has function type")
+	}
+	for ct := tn.CT; ct.Kind == TypeIntArray && ct.Pointee != nil; ct = ct.Pointee {
+		if ct.SizeVar != "" {
+			// A pointer to a variable length array has a size; see withSizes.
+			l.Error("compound literal has variable size")
+			break
+		}
+	}
+	return tn
+}
+
+// literalSizes makes the compound literal lit, of the type tn, compute the
+// sizes of the variable length arrays that tn points to, as withSizes does
+// for a cast. A compound literal is an lvalue, and "(sizes, lit)" would be
+// none: it becomes "*(sizes, &lit)".
+func (l *lexer) literalSizes(tn *TypeName, lit *Node) *Node {
+	if len(tn.sizes) == 0 {
+		return lit
+	}
+	addr := &Node{Pos: lit.Pos, Kind: KindAddrOf, Children: []*Node{lit}}
+	return &Node{Pos: lit.Pos, Kind: KindDeref, Children: []*Node{l.withSizes(tn, addr)}}
+}
+
 // castType checks the type name of a cast, which names a scalar type or void
 // (C11 6.5.4p2). checkCast sees a function type as a pointer to it.
 func (l *lexer) castType(tn *TypeName) *TypeName {

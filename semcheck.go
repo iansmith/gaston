@@ -44,6 +44,7 @@ type symTable struct {
 	located     int                     // the number of messages in it that have a position
 	pos         srcPos                  // of what is being checked
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
+	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	discarded   *Node                   // the expression being checked whose value is not used: see checkDiscarded
@@ -79,6 +80,10 @@ type symEntry struct {
 	// The size of the object if its initializer gives a flexible array member
 	// elements, which the type does not count; else at most that of the type.
 	initSize int
+	// The folded initializer of a static object, and the declaration of an
+	// automatic one that has an initializer: see constobject.go.
+	init     *initPlan
+	autoInit *Node
 }
 
 // declaredAlign returns the alignment that the declarations of e ask for, 0 if
@@ -247,7 +252,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	e.blockOnly = n.BlockLinked
 	if earlier := st.globals[n.Name]; earlier != nil {
 		e.align = max(e.align, earlier.declaredAlign())
-		e.initSize = earlier.initSize
+		e.initSize, e.init = earlier.initSize, earlier.init
 		e.blockOnly = e.blockOnly && earlier.blockOnly
 	}
 	st.globals[n.Name] = e
@@ -434,7 +439,7 @@ func semCheck(prog *Node, requireMain bool) error {
 					e := st.globals[decl.Name]
 					if len(decl.Children) > 0 {
 						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
-						e.initSize = decl.Init.Size
+						e.initSize, e.init = decl.Init.Size, decl.Init
 						if e.ct = typeOf(decl); !compatible(was, e.ct) { // the initializer may complete the type
 							errs = append(errs, fmt.Sprintf("conflicting types for '%s'", decl.Name))
 						}
@@ -571,7 +576,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				}
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
-					e.ct, e.initSize = typeOf(child), child.Init.Size
+					e.ct, e.initSize, e.init = typeOf(child), child.Init.Size, child.Init
 				} else if err := st.sized(typeOf(child)); err != nil && child.Type == TypeIntArray {
 					// From typeof: written out, the parser reports it.
 					*errs = append(*errs, fmt.Sprintf("local '%s': %v", child.Name, err))
@@ -607,6 +612,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 						st.convertComplex(&child.Children[0], typeOf(child), "initialization", errs)
 						st.checkConversion(typeOf(child), child.Children[0], "initialization", errs)
 					}
+					e.autoInit = child
 				}
 			}
 		default:
@@ -1226,7 +1232,17 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			ct = typeOf(n)
 		}
 		if ct.SizeVar != "" {
-			*n = Node{Kind: KindVar, Name: ct.SizeVar, Pos: n.Pos}
+			size := &Node{Kind: KindVar, Name: ct.SizeVar, Pos: n.Pos}
+			if len(n.Children) > 0 && n.Children[0].Kind != KindVar {
+				// An operand of variable length array type is evaluated
+				// (C11 6.5.3.4p2): "sizeof(*(char (*)[f()])p)" calls f, and
+				// the cast sets the size that is asked for. The operand is
+				// checked; an array is no value, so nothing is loaded.
+				*n = Node{Kind: KindCommaExpr, Pos: n.Pos, Children: []*Node{n.Children[0], size}}
+				checkExpr(size, st, errs)
+				return setType(n, typeOf(size))
+			}
+			*n = *size
 			return checkExpr(n, st, errs)
 		}
 		size, _, err := layoutOf(ct, st.structDefs)
@@ -1495,8 +1511,25 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		n.Children, n.NoProto = fn.paramNodes(), fn.NoProto
 		return
 	}
+	if n.Type == TypeTypeof && isFunc {
+		// The type name is "typeof(f)": written out, the parser reports it.
+		switch n.Kind {
+		case KindCompoundLit:
+			st.errorAt(n, errs, "compound literal has function type")
+		case KindCast:
+			st.errorAt(n, errs, "cast specifies a function type")
+		}
+	}
 	t := typeOf(expr)
-	if n.Type != TypeTypeof && n.Type != TypeIntArray && isFunc {
+	elem := typeOf(n)
+	for elem.Kind == TypeIntArray && elem.Pointee != nil {
+		elem = elem.Pointee
+	}
+	switch {
+	case !isFunc || n.Type == TypeTypeof:
+	case elem.Kind == TypeTypeof:
+		st.errorAt(n, errs, "%s declared as array of functions", arrayOfWhat(n))
+	default:
 		t = expr.Pointee // "typeof(f) *p" points to the function type itself
 	}
 	setDeclType(n, substTypeof(typeOf(n), t))
@@ -1575,6 +1608,15 @@ func substTypeof(ct, t *CType) *CType {
 	c := *ct
 	c.Pointee = substTypeof(ct.Pointee, t)
 	return &c
+}
+
+// arrayOfWhat names what n declares, for the message of an array that it
+// cannot be.
+func arrayOfWhat(n *Node) string {
+	if n.Kind == KindVarDecl || n.Kind == KindParam {
+		return sourceName(n.Name)
+	}
+	return "type name"
 }
 
 // isFuncName reports whether n names a function (not a variable).

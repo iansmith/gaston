@@ -46,6 +46,10 @@ var oldCPrograms = []string{
 	"gnu_inline_override",
 	"implicit_void",
 	"struct_no_semicolon",
+	"big_constant",
+	"pragma_extname_macro",
+	"unnamed_param",
+	"decimal_int128",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
@@ -195,7 +199,7 @@ func oldCVerdict(t *testing.T, src string, mode []string) (byte, string) {
 	if err := os.WriteFile(file, []byte(src+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	diags, err := quietly(t, func() error { return compileObjPath(file, filepath.Join(dir, "t.o"), nil) })
+	diags, err := quietly(t, func() error { return compileAsDriver(file, filepath.Join(dir, "t.o")) })
 	switch {
 	case err != nil:
 		return 'E', diags + err.Error()
@@ -203,6 +207,35 @@ func oldCVerdict(t *testing.T, src string, mode []string) (byte, string) {
 		return 'w', diags
 	}
 	return '.', diags
+}
+
+// compileAsDriver is compileObjPath with what the driver gives the lexer to
+// know a system header by: the line markers, and the directory of the C
+// library as a system directory. What GCC says of "long long" in C90 depends
+// on it: <stddef.h> has the type.
+func compileAsDriver(srcPath, outPath string) error {
+	raw, err := os.ReadFile(srcPath)
+	if err != nil {
+		return err
+	}
+	pp := newPreprocessor(nil, nil)
+	pp.lineMarkers, pp.systemFrom = true, 0
+	src, err := pp.Preprocess(string(raw), srcPath)
+	if err != nil {
+		return fmt.Errorf("preprocess %s: %w", srcPath, err)
+	}
+	lex := newLexer(src, srcPath)
+	yyParse(lex)
+	switch {
+	case lex.errors > 0:
+		return fmt.Errorf("%s: %d parse error(s)", srcPath, lex.errors)
+	case lex.result == nil:
+		return fmt.Errorf("%s: empty program", srcPath)
+	}
+	if err := semCheck(lex.result, false); err != nil {
+		return fmt.Errorf("%s: %w", srcPath, err)
+	}
+	return genObjectFile(genIR(lex.result), outPath)
 }
 
 // gccVerdict is oldCVerdict for gcc.
@@ -716,6 +749,58 @@ func TestNoSemicolonAtEndOfStruct(t *testing.T) {
 		}
 		if status, _ := inlineSaidOf(t, dir, cc, "t.c", "-pedantic-errors"); status == 0 {
 			t.Errorf("%s -pedantic-errors: the struct before the pragma is accepted", filepath.Base(cc))
+		}
+	}
+}
+
+// TestAttributeOnlyDeclaration: "__attribute__((unused));" declares nothing.
+// gcc 13 says "empty declaration" in a file, a block and a struct, a warning
+// that -pedantic-errors makes an error, and of a member with -pedantic "ISO C
+// forbids member declarations with no members" in its place. The attributes
+// of what stands before them, of a label and of a statement are no such
+// declaration.
+func TestAttributeOnlyDeclaration(t *testing.T) {
+	const (
+		empty   = "empty declaration"
+		members = "ISO C forbids member declarations with no members"
+		extra   = "ISO C does not allow extra ';' outside of a function"
+	)
+	for _, tt := range []struct {
+		src  string
+		want []string
+	}{
+		{"__attribute__((unused));", []string{"1: " + empty}},
+		{"int v = 1;\n__attribute__((noreturn, unused)) ;\nint w;", []string{"2: " + empty}},
+		{"void f(void) { __attribute__((unused)); }", []string{"1: " + empty}},
+		{"void k(void) { int a = 1; __attribute__((unused)) ; __attribute((cold));\n(void)a; __attribute__(()); }", []string{"1: " + empty, "1: " + empty, "2: " + empty}},
+		{"__extension__ __attribute__((unused));\nint z; __attribute__(());", []string{"1: " + empty, "2: " + empty}},
+		{"int f(int x) { switch (x) { case 1: x++; __attribute__((fallthrough)); case 2: x++; } return x; }", nil},
+		{"struct s { int a; } __attribute__((packed)); int x __attribute__((unused)); void g(void) __attribute__((noreturn));\n" +
+			"int h(int x) { if (x) goto out; x++; out: __attribute__((unused)); return x; }", nil},
+	} {
+		saidInModes(t, "", tt.src, tt.want)
+	}
+	dir := tree(t, map[string]string{
+		"s.c": "struct s { int a; __attribute__((unused)); };\nunion u { __attribute__((unused)) ; int a; };\n",
+		"f.c": "__attribute__((unused)); ;\n;\n",
+	})
+	for _, cc := range cppCompilers(t) {
+		for _, tt := range []struct {
+			opts, file string
+			fails      bool
+			want       []string
+		}{
+			{"", "s.c", false, []string{"1: " + empty, "2: " + empty}},
+			{"-pedantic", "s.c", false, []string{"1: " + members, "2: " + members}},
+			{"-pedantic-errors", "s.c", true, []string{"1: " + members, "2: " + members}},
+			{"-pedantic -Wno-pedantic", "s.c", false, []string{"1: " + empty, "2: " + empty}},
+			{"", "f.c", false, []string{"1: " + empty}},
+			{"-pedantic", "f.c", false, []string{"1: " + extra, "1: " + empty, "2: " + extra}},
+		} {
+			status, got := inlineSaid(t, dir, cc, tt.file, strings.Fields(tt.opts)...)
+			if !slices.Equal(got, tt.want) || (status != 0) != tt.fails {
+				t.Errorf("%s %s %s: status %d, said %q, want %q", filepath.Base(cc), tt.opts, tt.file, status, got, tt.want)
+			}
 		}
 	}
 }

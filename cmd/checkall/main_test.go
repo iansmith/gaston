@@ -141,6 +141,24 @@ func TestOptionalChecks(t *testing.T) {
 	}
 }
 
+// The command that reruns stages is one that checkall takes.
+func TestRerunCommand(t *testing.T) {
+	stages, err := plan(options{jobs: 2, install: true, framecheck: true, buildsys: true, randprog: "1-9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var picked []stage
+	for _, s := range stages {
+		if s.name == "test" || s.name == "buildsys" || s.name == "randprog" {
+			picked = append(picked, s)
+		}
+	}
+	const want = "go run ./cmd/checkall -j 2 -framecheck -buildsys -randprog 1-9 -only test,buildsys,randprog"
+	if got := rerun(picked); !strings.HasSuffix(got, ": "+want) {
+		t.Errorf("%s\nwant %s", got, want)
+	}
+}
+
 // The outputs are cut from those of real runs.
 const (
 	conformanceOut = `class            c-testsuite   gcc-torture        tinycc
@@ -303,7 +321,8 @@ func TestRunAndRefresh(t *testing.T) {
 	if got := strings.Join(ran, " "); got != "ok dirty bad" {
 		t.Errorf("ran %q", got)
 	}
-	for _, want := range []string{"PASS one", "FAIL two", "the tree changed", "src\n", "FAIL three", "SKIP four"} {
+	for _, want := range []string{"PASS one", "FAIL two", "the tree changed", "src\n", "FAIL three", "SKIP four",
+		"\nnot passed: two,three,four; rerun only these with: go run ./cmd/checkall -only two,three,four\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in\n%s", want, out.String())
 		}

@@ -168,6 +168,7 @@ func (ds *DeclSpec) with(s specifier) *DeclSpec {
 
 // endSpecifiers determines the type once all specifiers are known.
 func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
+	l.longLongType(ds)
 	switch {
 	case ds.nNamed > 1 || ds.nNamed == 1 && len(ds.keywords) > 0:
 		l.Error("two or more data types in declaration specifiers")
@@ -516,16 +517,24 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				// Only in a prototype, where nothing asks for the size.
 				ct = &CType{Kind: TypeIntArray, Pointee: ct, Len: -1, SizeVar: "*"}
 			case dv.bound == nil && ct.SizeVar != "":
-				l.Error(fmt.Sprintf("size of array %s is missing", name))
+				// An array of unknown bound of variable length arrays: an
+				// incomplete type, which a pointer may point to.
+				ct = &CType{Kind: TypeIntArray, Pointee: ct, Len: -1}
 			case isConst && ct.SizeVar == "":
 				ct = arrayCType(ct, n)
 				if _, _, err := layoutOf(ct, l.sym.structDefs); err == errTooLarge {
 					l.Error(fmt.Sprintf("size of array %s is too large", name))
 					ct = arrayCType(ct.Pointee, 1)
 				}
-			case ctx == inMember && (!l.atFileScope() || len(l.scope.protos) > 0) && l.atRunTime(dv.bound):
-				// In a function or a parameter list; at file scope gcc has
-				// an error as well.
+			case ctx == inMember && !l.atFileScope() && len(l.scope.protos) == 0 && (ct.SizeVar != "" || l.atRunTime(dv.bound)):
+				// In a function: a member may be a pointer to a variable
+				// length array, whose size is that of the declaration; one
+				// that is such an array itself is refused by members.
+				var size *Node
+				ct, size = l.variableArray(ct, dv.bound)
+				sizes = append(sizes, size)
+			case ctx == inMember && len(l.scope.protos) > 0 && l.atRunTime(dv.bound):
+				// In a parameter list; at file scope gcc has an error as well.
 				l.Error(vlaMember)
 				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam:
@@ -794,14 +803,19 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		d.derivs = []derivation{l.funcDeriv(nil)}
 	}
 	l.mainDefinition(ds, d, ct)
+	l.unnamedParams(d)
 	if ret := ct.Fn.Ret; ret.Kind != TypeVoid || ret.Enum != "" {
 		if why := l.incomplete(ret); why != "" {
 			l.Error(fmt.Sprintf("function '%s' returns an incomplete type: %s", d.Name, why))
 		}
 	}
 	n := l.funcNode(ds, d, ct)
-	for _, p := range n.Children {
-		if why := l.incompleteParam(p); why != "" {
+	for i, p := range n.Children {
+		why := l.incompleteParam(p)
+		switch {
+		case why != "" && p.Name == "":
+			l.Error(fmt.Sprintf("parameter %d has incomplete type: %s", i+1, why))
+		case why != "":
 			l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why))
 		}
 	}
@@ -878,6 +892,9 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	ct, sizes := l.declared(ds, d, inParam)
 	n := ctNode(KindParam, ct, d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
+	if n.Pos.line == 0 {
+		n.Pos = l.srcPos // no name: where the parameter ends
+	}
 	n.Children = sizes // for beginFunction; unused in a prototype
 	if d.Name != "" {
 		// In scope in the rest of the parameter list (see prototype.go).
@@ -893,6 +910,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 func (l *lexer) emptyDecl(ds *DeclSpec) {
 	l.noAutoType(ds)
 	l.emptyDeclaration(ds)
+	l.nothingDeclared()
 }
 
 // arrayStatic marks "static" among what stands between the brackets of an
@@ -924,7 +942,12 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		l.Error("storage class specified for a member")
 	}
 	l.noAutoType(ds)
+	// An unnamed struct or union member has no declarator, so "packed" and
+	// the attributes of attrs.go among the specifiers say nothing of it, as
+	// in gcc: only its type's own count.
+	unnamed := decls == nil
 	if decls == nil {
+		l.nothingDeclared()
 		if !ds.isAnon {
 			// "struct tag { ... };" only declares the tag.
 			l.emptyMember()
@@ -934,11 +957,17 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	}
 	var out []*Node
 	for _, d := range decls {
-		ct, _ := l.declared(ds, d, inMember)
-		if isVLA(ct) { // through a typedef name
+		ct, sizes := l.declared(ds, d, inMember)
+		if isVLA(ct) { // written so, or through a typedef name
 			l.Error(vlaMember)
 			for ct.Kind == TypeIntArray {
 				ct = ct.Pointee
+			}
+		} else {
+			// The sizes of the variable length arrays that the member
+			// points to are computed in front of the declaration.
+			for _, size := range sizes {
+				l.addPending(size)
 			}
 		}
 		attrs := ds.attrs
@@ -948,7 +977,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		if n.TypeofExpr != nil {
 			ct = l.memberTypeof(n)
 		}
-		n.IsPacked, n.Align = attrs.packed, attrs.align
+		n.IsPacked, n.Align = attrs.packed && !unnamed, attrs.align
 		if d.width != nil {
 			l.noAlignas(ds, "a bit-field")
 			// gcc has the type as written limit the width, not the mode.
@@ -1137,6 +1166,9 @@ func (l *lexer) enumerator(name string, val int) *Node {
 		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
 	}
 	l.declareName(name, nameEnumConst, false)
+	if _, isTypedef := l.typedefs[name]; isTypedef && l.inner() != l.scope.scopes[0] {
+		l.shadowTypedef(name) // of an enclosing scope: see lexer.identifier
+	}
 	l.enumValue(val)
 	l.registerEnumConst(name, val)
 	l.enumAutoVal = val + 1

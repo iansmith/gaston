@@ -89,10 +89,10 @@ since PR #100, and it passes.
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
 diffutils, gzip, xz, tar, ncurses, expat, SQLite, curl and coreutils with their own `configure` and `make` and `CC="gaston -musl"`,
-BusyBox with its Kbuild and git with its Makefile,
+BusyBox with its Kbuild, git with its Makefile and OpenSSL with its Configure,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
 one for each test that automake's or GNU make's test driver, an Autotest
-suite or BusyBox's testsuite reports, and one for each script of git's. It exits 1 on
+suite or BusyBox's testsuite reports, and one for each script of git's and each recipe of OpenSSL's. It exits 1 on
 anything worse.
 
     go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
@@ -161,6 +161,35 @@ order mark the test wants; `t0211`: two tests about `remote-curl` and
 Windows, macOS, a web server, reftable as the default). Compiling and linking
 take gaston 38 s and `musl-gcc -O0` about 2 min at `-j 2`; the slice takes
 3 min 40 s on gaston's git (8.1 MB) and 3 min on musl-gcc's (6.0 MB).
+
+OpenSSL 3.0.15 is `./Configure linux-aarch64 no-asm no-shared no-dso no-pic`
+(Configure is a Perl program) and `make`: `libcrypto.a`, `libssl.a`, the
+`openssl` program and the 244 programs of its tests, about 1,350 files. The
+target is the machine's; with `no-asm` it is the C of `linux-generic64`, and
+every use of inline asm in the sources is behind `OPENSSL_NO_ASM`. `no-pic`
+because everything is static; `CFLAGS=-O0` replaces the target's `-O3`, for
+the time of the reference build. `crypto/mem_sec.c` includes `<linux/mman.h>`,
+so the configure step (`workloads/buildsys-openssl-config.sh`) gives the build
+the kernel's headers, as BusyBox's does. Nothing had to be fixed or reduced: it
+compiles and links as it is, with its `__int128`, its atomics and its
+constructors. The test step (`workloads/buildsys-openssl-test.sh`) runs 107 of
+the 256 recipes with OpenSSL's own harness, chosen by the number of the recipe,
+which is its subject: 00 to 06 (the framework, the internal tests, ASN.1, BIO,
+params, providers, the ciphers), 10 (`bntest` on its data, `exptest`), 15 (the
+public-key algorithms) without the nine recipes that generate keys and
+parameters with the command line tool, 30 (EVP: `evp_test` on its data files,
+`evp_extra_test`, the KDFs), and `90-test_sslapi`, TLS with client and server
+in one process. Left out, for the time: 20 and 25 (the command line tool on
+certificates), 60 to 71 (X.509 verification, TLS through the proxy written in
+Perl), 80 (CA, CMS, OCSP, `ssl_new`), the rest of 90, and 95 to 99. With
+gaston's build and with musl-gcc's alike: 101 recipes pass with 471 tests, 5
+are skipped (no FIPS module, no shared library, rc5 and ACVP off), and
+`02-test_errstr` fails 73 of its 137 comparisons, the same 73: it compares
+`openssl errstr` with the error texts that Perl has from the host's libc, and
+musl's are others. Configuring, compiling and linking take gaston 2 min 20 s
+and `musl-gcc -O0` 1 min 10 s at `-j 2` on a busy machine; the slice takes
+11 min 50 s on gaston's programs and 7 min 6 s on musl-gcc's (1,181 and 708 s
+of processor time).
 
 The reference for a failure is the same run with another compiler, in
 `build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of
@@ -240,7 +269,7 @@ class but that and `SAME` makes the exit status 1. gaston is given
 13 warns about and gaston otherwise refuses. Without csmith the command says
 that it checked nothing and exits with status 0.
 
-## What the failures are (master after PR #116)
+## What the failures are (master after PR #117)
 
 41 of the 45 entries pass. `brotli`, `xxhash` and `mbedtls` (inline asm, reduction 6) do
 not compile, and each has a second entry that avoids the construct and passes.

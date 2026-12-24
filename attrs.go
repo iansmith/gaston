@@ -129,6 +129,68 @@ func attrSet(names ...string) map[string]bool {
 	return set
 }
 
+// attrArgs is how many arguments gcc 13 takes for an attribute of the tables
+// above and for "mode": the least and the most, -1 for any number. An
+// attribute that is not here takes none. (TestAttributeArity asks gcc.)
+var attrArgs = map[string][2]int{
+	"aligned": {0, 1}, "constructor": {0, 1}, "destructor": {0, 1}, "deprecated": {0, 1},
+	"sentinel": {0, 1}, "simd": {0, 1}, "unavailable": {0, 1}, "warn_if_not_aligned": {0, 1},
+	"weakref": {0, 1}, "malloc": {0, 2}, "nonnull": {0, -1},
+
+	"alias": {1, 1}, "alloc_align": {1, 1}, "arm_sve_vector_bits": {1, 1}, "assume": {1, 1},
+	"cleanup": {1, 1}, "copy": {1, 1}, "error": {1, 1}, "fd_arg": {1, 1}, "fd_arg_read": {1, 1},
+	"fd_arg_write": {1, 1}, "format_arg": {1, 1}, "ifunc": {1, 1}, "mode": {1, 1},
+	"objc_nullability": {1, 1}, "scalar_storage_order": {1, 1}, "section": {1, 1},
+	"signed_bool_precision": {1, 1}, "strict_flex_array": {1, 1}, "tls_model": {1, 1},
+	"transaction_wrap": {1, 1}, "vector_size": {1, 1}, "visibility": {1, 1}, "warning": {1, 1},
+	"zero_call_used_regs": {1, 1},
+
+	"alloc_size": {1, 2}, "assume_aligned": {1, 2}, "patchable_function_entry": {1, 2},
+	"access": {1, 3}, "format": {3, 3},
+	"no_sanitize": {1, -1}, "optimize": {1, -1}, "symver": {1, -1}, "target": {1, -1},
+	"target_clones": {1, -1},
+}
+
+// attrArgCount returns the number of arguments in arg, the text between the
+// parentheses of an attribute: none for "()", as without parentheses.
+func attrArgCount(arg string) int {
+	if strings.TrimSpace(arg) == "" {
+		return 0
+	}
+	n, depth := 1, 0
+	for i := 0; i < len(arg); i++ {
+		switch arg[i] {
+		case '"', '\'':
+			i = stringEnd(arg, i)
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case ',':
+			if depth == 0 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// argCount reports whether the attribute name has a number of arguments that
+// gcc takes for it. If not it reports gcc's error, which comes before
+// anything else about the attribute and wherever the attribute is. An
+// attribute that is in no table has no known number.
+func (l *lexer) argCount(name, arg string) bool {
+	if _, own := attrKinds[name]; !own && !unsupportedAttrs[name] && !ignoredAttrs[name] && name != "mode" {
+		return true
+	}
+	limits := attrArgs[name]
+	if n := attrArgCount(arg); n < limits[0] || limits[1] >= 0 && n > limits[1] {
+		l.Error("wrong number of arguments specified for '" + name + "' attribute")
+		return false
+	}
+	return true
+}
+
 // A machineMode is an argument of the attribute "mode", which gives the
 // declared type another width (see lexer.modeType).
 type machineMode struct {
@@ -213,6 +275,7 @@ type declAttr struct {
 	num  int    // aligned
 	bad  bool   // constructor, destructor: the priority is not one, which matters on a function only
 	decl int    // index of the declarator it follows, or allDeclarators
+	spec bool   // it is on a struct, union or enum specifier, not among the specifiers of the declaration
 }
 
 const allDeclarators = -1
@@ -331,7 +394,7 @@ func isAttrToken(tok int) bool { return tok == ATTR_PACKED || tok == ATTR_ALIGNE
 // was not applied to anything.
 func (l *lexer) endDecl() {
 	for _, a := range l.frame.attrs {
-		l.misplaced(a)
+		l.misplaced(a, false)
 	}
 	l.frame.attrs = nil
 	l.frame.typedefs = nil
@@ -357,8 +420,25 @@ func (l *lexer) notOnType(a declAttr) {
 	l.warn("'" + a.name + "' attribute does not apply to types")
 }
 
-// misplaced reports an attribute that applies to nothing.
-func (l *lexer) misplaced(a declAttr) {
+// nothingDeclared is called for a declaration without a declarator. The
+// attributes among its specifiers say nothing then, of an unnamed struct or
+// union member either. One on a struct, union or enum specifier would say
+// something about the type, and stays to be reported.
+func (l *lexer) nothingDeclared() {
+	kept := l.frame.attrs[:0]
+	for _, a := range l.frame.attrs {
+		if a.spec {
+			kept = append(kept, a)
+		} else {
+			l.misplaced(a, true)
+		}
+	}
+	l.frame.attrs = kept
+}
+
+// misplaced reports an attribute that applies to nothing. empty says that it
+// is among the specifiers of a declaration without a declarator.
+func (l *lexer) misplaced(a declAttr, empty bool) {
 	if functionOnly(a.kind) { // the declaration has a type and no declarator
 		l.notOnType(a)
 		return
@@ -372,7 +452,12 @@ func (l *lexer) misplaced(a declAttr) {
 	case attrThread:
 		l.Error("'" + a.name + "' on something other than a variable")
 	default:
-		l.Error("attribute '" + a.name + "' is not supported here")
+		// Among the specifiers of a declaration that declares nothing it
+		// says nothing, to gcc either, which has only its warning for such
+		// a declaration.
+		if !empty {
+			l.Error("attribute '" + a.name + "' is not supported here")
+		}
 	}
 }
 
@@ -435,7 +520,10 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			l.Error("malformed __attribute__")
 			return toks, vals
 		}
-		a := declAttr{kind: attrKinds[name], name: name, decl: l.frame.commas}
+		if !l.argCount(name, arg) {
+			continue
+		}
+		a := declAttr{kind: attrKinds[name], name: name, decl: l.frame.commas, spec: onType || onEnum}
 		if name == "mode" {
 			switch mode := l.modeArg(arg); {
 			case mode == 0: // reported
@@ -480,7 +568,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			a.str, ok = l.arraySection(".fini_array", arg, argPos, hasArg)
 			a.bad, ok = !ok, true
 		default:
-			ok = !hasArg
+			ok = arg == "" // none, or "()"
 		}
 		if !ok && a.kind == attrAligned {
 			l.Error(fmt.Sprintf("argument of attribute 'aligned' is not a power of two up to %d", maxAlign))
@@ -716,7 +804,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 			targets = decls[a.decl : a.decl+1]
 		}
 		if len(targets) == 0 {
-			l.misplaced(a)
+			l.misplaced(a, false)
 		}
 		for _, n := range targets {
 			l.applyAttr(n, a)
@@ -736,7 +824,7 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 			continue
 		}
 		if a.kind != attrAligned {
-			l.misplaced(a)
+			l.misplaced(a, false)
 			continue
 		}
 		for i := range aligns {
@@ -783,6 +871,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	}
 	if functionOnly(a.kind) && n.Kind != KindFunDecl {
 		l.ignored(a)
+		return
+	}
+	if a.kind == attrWeak && !l.frame.structBody && l.notPublic(n) {
 		return
 	}
 	// The rest describe a symbol, which a member or an automatic variable
@@ -839,6 +930,23 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 			l.warn("redeclaration of '" + n.Name + "' with different visibility (old visibility preserved)")
 		}
 	}
+}
+
+// notPublic reports whether the variable or function that n declares cannot
+// be weak because its name is not one for other files, with gcc's errors: it
+// is static or automatic, or was declared static before.
+func (l *lexer) notPublic(n *Node) bool {
+	inFunction := len(l.frames) > 0
+	k, e := l.linkage[n.Name], l.sym.globals[n.Name]
+	switch {
+	case n.IsStatic || inFunction && !n.IsExtern:
+		l.Error(fmt.Sprintf("weak declaration of '%s' must be public", n.Name))
+	case !inFunction && (n.Kind == KindFunDecl && k != nil && k.internal || n.Kind == KindVarDecl && e != nil && e.isStatic):
+		l.Error(fmt.Sprintf("weak declaration of '%s' being applied to a already existing, static definition", n.Name))
+	default:
+		return false
+	}
+	return true
 }
 
 // finishProgram builds the program node. Every declaration of a symbol gets the

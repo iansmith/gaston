@@ -140,7 +140,10 @@ type oldState struct {
 	cur  *oldFunction        // the function definition whose body has not begun
 	defs map[string][]*CType // function -> the promoted types of the parameters of its old-style definition
 
-	closing bool // the "}" of a struct is still to come, after the ";" that lexMember gave in its place
+	closing  bool   // the "}" of a struct is still to come, after the ";" that lexMember gave in its place
+	longAt   srcPos // where the last "long" is, see longlong90.go
+	noDecl   int    // for how many tokens the ";" at noDeclAt is still the one that attributeOnly reported: 2, 1, 0
+	noDeclAt srcPos
 }
 
 // oldFunction is a function definition between its declarator and its body.
@@ -644,6 +647,39 @@ func (l *lexer) keepsVoid(ds *DeclSpec, d *Declarator, ct *CType) *CType {
 	return ct
 }
 
+// noMemberDecl is what GCC says with -pedantic of a member declaration that is
+// only attributes.
+const noMemberDecl = "ISO C forbids member declarations with no members"
+
+func init() {
+	warningClasses = append(warningClasses, struct{ text, class string }{noMemberDecl, "pedantic"})
+}
+
+// attributeOnly is called with a ";" and the text that the lexer has read to
+// find it. A declaration that is attributes and nothing else,
+// "__attribute__((unused));", declares nothing; the lexer has dropped the
+// attributes and the parser sees a ";" too many, of which it says nothing in a
+// block or a struct and "extra ';'" in a file with -pedantic. GCC says "empty
+// declaration" in each place, a warning that -pedantic-errors makes an error,
+// and for a member, with -pedantic, noMemberDecl in its place. The attributes of
+// a statement, fallthrough and assume, are no declaration.
+func (l *lexer) attributeOnly(text string) {
+	switch {
+	case !strings.Contains(text, "__attribute"), strings.Contains(text, "fallthrough"), strings.Contains(text, "assume"):
+		return
+	case l.prevTok != 0 && l.prevTok != int(';') && l.prevTok != int('{'):
+		return // the attributes of what stands before them
+	}
+	l.old.noDecl, l.old.noDeclAt = 2, l.tokPos // until the parser has reduced the ";", one token later at most
+	if l.frame.structBody && warnOpts.enabled("pedantic") {
+		if !inSystemHeader(l.tokPos.file, l.tokPos.line) {
+			l.pedantic(noMemberDecl)
+		}
+		return
+	}
+	l.inlinePedwarn(l.tokPos, "empty declaration")
+}
+
 // lexMember is l.lex for the parser, which asks a ";" after every member of a
 // struct or union. The last one may do without: "struct s { int a }" was
 // accepted by the compilers that took the ";" for a separator, and GCC accepts
@@ -655,7 +691,17 @@ func (l *lexer) lexMember(lval *yySymType) int {
 		l.old.closing = false
 		return int('}')
 	}
+	start := l.pos
+	l.old.noDecl = max(l.old.noDecl-1, 0)
 	tok := l.lex(lval)
+	switch tok {
+	case IMAGNUM:
+		l.gnuC(l.tokPos, imaginaryConstant)
+	case LONG:
+		l.old.longAt = l.tokPos
+	case int(';'):
+		l.attributeOnly(l.src[start:l.pos])
+	}
 	if tok == int('}') && l.frame.structBody && l.prevTok != int(';') && l.prevTok != int('{') {
 		l.inlinePedwarn(l.srcPos, "no semicolon at end of struct or union")
 		l.old.closing = true

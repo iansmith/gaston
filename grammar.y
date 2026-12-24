@@ -728,11 +728,11 @@ postfix_expr
 		{ $$ = &Node{Pos: $<pos>2, Kind: KindPostDec, Children: []*Node{$1}} }
 	/* ── Compound literals (C99 §6.5.2.5) ── */
 	| '(' type_name ')' '{' init_list '}'
-		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), $5); $$.Pos = $<pos>1 }
+		{ $$ = compoundLitNode(yylex.(*lexer).literalType($2), $5); $$.Pos = $<pos>1; $$ = yylex.(*lexer).literalSizes($2, $$) }
 	| '(' type_name ')' '{' init_list ',' '}'
-		{ $$ = compoundLitNode(yylex.(*lexer).fixedType($2), $5); $$.Pos = $<pos>1 }
+		{ $$ = compoundLitNode(yylex.(*lexer).literalType($2), $5); $$.Pos = $<pos>1; $$ = yylex.(*lexer).literalSizes($2, $$) }
 	| '(' type_name ')' '{' '}'
-		{ yylex.(*lexer).gnuC($<pos>4, emptyBraces); $$ = compoundLitNode(yylex.(*lexer).fixedType($2), nil); $$.Pos = $<pos>1 }
+		{ yylex.(*lexer).gnuC($<pos>4, emptyBraces); $$ = compoundLitNode(yylex.(*lexer).literalType($2), nil); $$.Pos = $<pos>1; $$ = yylex.(*lexer).literalSizes($2, $$) }
 	;
 
 unary_expr

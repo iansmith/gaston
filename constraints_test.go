@@ -1186,6 +1186,17 @@ func TestIncompleteEnumDefinition(t *testing.T) {
 		{always, "enum xie; enum xie xg(void) { }", true},
 		{always, "enum xie; const enum xie xg(void) { }", true},
 	})
+	// A parameter without a name is told by its position, as in gcc
+	// ("parameter 2 has incomplete type").
+	for src, want := range map[string]string{
+		"enum xie; void xg(int xb, enum xie) { }":    "parameter 2 has incomplete type: undefined enum 'xie'",
+		"struct xs; void xg(struct xs, int xb) { }":  "parameter 1 has incomplete type",
+		"enum xie; void xg(int xb, enum xie xa) { }": "parameter 'xa' has incomplete type",
+	} {
+		if msg := compileError(t, src); !strings.Contains(msg, want) {
+			t.Errorf("%s\n\tgot  %s\n\twant %s", src, msg, want)
+		}
+	}
 }
 
 // TestEnumParameterRun: parameters of an enum type that is defined after the
@@ -1425,6 +1436,354 @@ func TestTypedefRedefinition(t *testing.T) {
 	})
 }
 
+// TestTypedefNameReuse: a label may have the name of a typedef (labels are in
+// a name space of their own, C11 6.2.3), and so may an enumeration constant of
+// an inner scope, which hides the typedef from the end of its enumerator on
+// (C11 6.2.1p7). gcc accepts these; in one scope it has "'XT' redeclared as
+// different kind of symbol".
+func TestTypedefNameReuse(t *testing.T) {
+	const td = "typedef int XT; "
+	checkSeverities(t, []sevTest{
+		{ok, td + "void xf(void) { goto XT; XT: ; } void xg(void) { XT: ; goto XT; } void xh(void) { XT : ; }", true},
+		{ok, td + "int xf(int xc) { XT xv = 1; if (xc) XT: return xv; else XU: xv = 2; switch (xc) { case 1: XV: return sizeof(XT); default: XW: ; } return 0; }", true},
+		{ok, td + "void xf(void) { for (;;) XT: break; do XU: ; while (0); while (0) XV: ; XW: __attribute__((unused)); XT xv; XX: (void)xv; }", true},
+		{ok, td + "int xf(int xc) { XT: return _Generic(xc, XT: 1, default: 2) + (xc ? sizeof(XT) : 2) + (xc ? (XT)1 : 2) + (xc && (XT)1) + (xc && sizeof(XT)); }", true},
+		{ok, td + "struct xs { XT : 3; XT xa : 2; const XT : 1; }; void xf(void) { struct { XT : 3; XT xb : 2; } xv; XT: (void)xv; }", true},
+		{ok, td + "int xf(void) { { enum { XT = 3 }; if (XT != 3) return 1; } XT xv = 1; return xv; } XT xw;", true},
+		{ok, td + "int xf(void) { enum xe { XA1, XT } xv = XT; { XT: ; } return xv + XT; } int xg(void) { enum { XA2 = sizeof(XT), XT }; return XT; }", true},
+		{ok, td + "int xf(void) { enum { XT = sizeof(XT), XU = sizeof(XT) }; enum { XV = XT }; return XT + XU + XV; }", true},
+		{ok, td + "int xf(void) { return sizeof(enum { XT = 2 }) + XT; } int xg(void) { return (enum { XA1, XT })1 + XT; } void xh(void) { enum { XT } xv; (void)xv; }", true},
+		{ok, td + "int xf(void) { enum xe { XT }; { typedef char XT; XT xv = 0; return sizeof xv; } }", true},
+		{ok, td + "int xf(void) { struct xs { enum { XT } xe; int xa; }; return XT; } void xg(void) { int XT; { enum { XT }; } }", true},
+		{ok, td + "enum { XA1 = sizeof(XT), XB1 = (XT)2 }; void xf(void) { struct XT { int xa; }; union xu { int XT; } xv; goto XT; XT: (void)xv; }", true},
+		{ifPedantic, td + "void xf(void) { void *xp = &&XT; goto *xp; XT: ; } void xg(void) { goto *&&XT; XT: ; }", true},
+		{ifPedantic, td + "void xf(void) { __label__ XA1, XT; goto XT; XT: ; XA1: ; } void xg(void) { __label__ XT; XT xv = 1; (void)xv; goto XT; XT: ; }", true},
+		{ifPedantic, td + "int xf(void) { return ({ XT: ; 1; }) + ({ enum { XT = 5 }; XT; }); }", true},
+		{always, td + "enum { XT = 3 };", true},
+		{always, td + "enum xe { XA1, XT };", true},
+		{always, td + "struct xs { enum { XT } xe; int xa; };", true},
+		{always, "void xf(void) { typedef int XT; enum { XT }; }", true},
+		{always, "void xf(void) { enum { XT }; typedef int XT; }", true},
+		{always, td + "void xf(void) { enum { XT }; int XT; }", true},
+		{always, td + "void xf(void) { enum { XT = 1, XT }; }", true},
+		{always, td + "void xf(void) { enum { XT }; XT xv; }", true},
+		{always, td + "int xf(void) { struct xs { enum { XT } xe; XT xa; }; return 0; }", true},
+		{always, td + "int xf(void) { for (enum { XT = 2 } xi = XT; ; ) return xi; }", true},
+		{always, td + "void xf(void) { XT: XT: ; }", true},
+		{always, td + "void xf(void) { goto XT; }", true},
+		{always, td + "void xf(void) { case XT: ; }", true},
+		{always, td + "int xf(int xa) { return xa && XT; }", true},
+		{always, td + "void xf(enum { XT } xa, XT xb);", true},
+	})
+	checkGccProgram(t, "testdata/typedef_name_reuse.want", "testdata/typedef_name_reuse.c")
+}
+
+// TestArrayFromLiteral: GNU C initializes an array from a compound literal of
+// its type where the array has static storage ("initializer element is not
+// constant" with -pedantic). For an automatic array gcc has "array
+// initialized from non-constant array expression", and for a literal of
+// another array type "invalid initializer".
+func TestArrayFromLiteral(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "int xa[2] = (int[2]){1, 2};", true},
+		{ifPedantic, "int xa[] = (int[]){1, 2}; int xn = sizeof xa;", true},
+		{ifPedantic, "int xa[2] = (const int[2]){1, 2};", true},
+		{ifPedantic, "const int xa[2] = (int[2]){1, 2}; int xb[2] = (int[]){1, 2}; int xc[2] = ((int[2]){3, 4});", true},
+		{ifPedantic, "int xa[2][2] = (int[2][2]){{1, 2}, {3, 4}}; int xb[2][2] = {(int[2]){1, 2}, {3, 4}};", true},
+		{ifPedantic, "char xs[] = (char[]){\"abc\"}; char xt[4] = (char[]){\"abc\"};", true},
+		{ifPedantic, "enum xe { XA1 }; enum xe xa[2] = (unsigned[2]){1, 2}; unsigned xb[2] = (enum xe[2]){XA1};", true},
+		{ifPedantic, "struct xs { int xa[2]; int xb; }; struct xs xv = {(int[2]){1, 2}, 3}; struct xs xw = {.xa = (int[2]){1, 2}};", true},
+		{ifPedantic, "typedef int XA[2]; XA xa = (XA){1, 2}; XA xb[2] = {(XA){1, 2}, (XA){3}};", true},
+		{ifPedantic, "void xf(void) { static int xb[] = (int[]){1, 2, 3}; static char xs[] = (char[]){\"ab\"}; }", true},
+		{ifPedantic, "void xf(void) { static struct { int xa[2]; } xv = {(int[2]){1, 2}}; }", true},
+		{ifPedantic, "struct xs { int xa; } xr = (struct xs){1};", true},
+		{ok, "int xx; int *xa[2] = {(int[2]){1, 2}, &xx}; int (*xp)[2] = &(int[2][2]){{1, 2}}[0];", true},
+		{ok, "void xf(void) { int *xp = (int[2]){1, 2}; int (*xq)[2] = &(int[2]){1, 2}; struct { int *xp; } xv = {(int[2]){1, 2}}; }", true},
+		{ok, "void xf(void) { struct xs { int xa; } xv = (struct xs){1}, xw[2] = {(struct xs){1}, (struct xs){2}}; }", true},
+		{always, "void xf(void) { int xb[2] = (int[2]){1, 2}; }", true},
+		{always, "void xf(void) { int xb[] = (int[]){1, 2}; }", true},
+		{always, "void xf(void) { int xb[2] = ((int[2]){1, 2}); }", true},
+		{always, "void xf(void) { int xb[2] = (const int[2]){1, 2}; }", true},
+		{always, "void xf(int xn) { int xb[2] = (int[2]){xn, 2}; }", true},
+		{always, "void xf(void) { char xs[] = (char[]){\"abc\"}; }", true},
+		{always, "void xf(void) { char xs[4] = (char[4]){\"abc\"}; }", true},
+		{always, "void xf(void) { struct xs { int xa[2]; } xv = {(int[2]){1, 2}}; }", true},
+		{always, "void xf(void) { struct xs { int xa[2]; } xv = {.xa = (int[2]){1, 2}}; }", true},
+		{always, "void xf(void) { int xb[2][2] = {(int[2]){1, 2}, {3, 4}}; }", true},
+		{always, "void xf(void) { int xb[2][2] = {[1] = (int[2]){1, 2}}; }", true},
+		{always, "void xf(void) { (void)(int[2][2]){(int[2]){1, 2}}; }", true},
+		{always, "void xf(int xn) { (void)(struct { int xa[2]; }){(int[2]){xn, 2}}; }", true},
+		{always, "int xa[3] = (int[2]){1, 2};", true},
+		{always, "int xa[2] = (int[3]){1, 2, 3};", true},
+		{always, "int xa[3] = (int[]){1, 2};", true},
+		{always, "long xb[2] = (int[2]){1, 2};", true},
+		{always, "unsigned xa[2] = (int[2]){1, 2};", true},
+		{always, "char xs[5] = (char[4]){\"abc\"};", true},
+		{always, "signed char xs[4] = (char[4]){\"abc\"};", true},
+		{always, "const int *xb[2] = (int *[2]){0, 0};", true},
+		{always, "struct xs { int xa; }; struct xt { int xa; }; struct xt xw[2] = (struct xs[2]){{1}};", true},
+		{always, "void xf(void) { long xb[2] = (int[2]){1, 2}; }", true},
+		{always, "struct xs { int xa[2]; int xb; }; struct xs xv = {(int[3]){1, 2, 3}, 3};", true},
+		{always, "int xa[2] = {(int[2]){1, 2}};", true},
+	})
+	checkGccProgram(t, "testdata/array_from_literal.want", "testdata/array_from_literal.c")
+}
+
+// TestLiteralAddressInFunction: a compound literal in a function is an
+// automatic object (C11 6.5.2.5p5), so its address is no constant for the
+// initializer of a static one: gcc "initializer element is not constant".
+func TestLiteralAddressInFunction(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int *xp = (int[2]){1, 2}; int *xq = &(int){1}; struct xs { int xa; } *xr = &(struct xs){1}; const char *xc = (const char[]){\"abc\"};", true},
+		{ok, "int **xr = &(int *){&(int){1}}; int *xa[] = {&(int){1}}; int *xz = &((struct { int xa; }){1}).xa; int *xw = &((int[]){1, 2})[1];", true},
+		{ok, "void xf(void) { static int xx = sizeof(&(int){1}); static int *xp = 0 ? &(int){1} : 0; static int xn = sizeof((int[3]){1}); }", true},
+		{ok, "void xf(void) { int *xr = &(int){1}; int *xq = (int[2]){1, 2}; (void)xr; (void)xq; }", true},
+		{ifPedantic, "void xf(void) { static struct xs { int xa; } xr = (struct xs){1}; static int xi = (int){1}; }", true},
+		{always, "void xf(void) { static int *xr = &(int){1}; }", true},
+		{always, "void xf(void) { static int *xr = (int[2]){1, 2}; }", true},
+		{always, "void xf(void) { static struct xs { int xa; } *xr = &(struct xs){1}; }", true},
+		{always, "void xf(void) { static const char *xr = (const char[]){\"abc\"}; }", true},
+		{always, "void xf(void) { static int *xr[] = {&(int){1}}; }", true},
+		{always, "void xf(void) { static struct { int *xp; } xs = {&(int){2}}; }", true},
+		{always, "void xf(void) { static int **xr = &(int *){&(int){1}}; }", true},
+		{always, "void xf(void) { static int *xr = (int *)&(int){1} + 1; }", true},
+		{always, "void xf(void) { static long xl = (long)&(int){1}; }", true},
+		{always, "void xf(void) { static _Bool xb = &(int){1}; }", true},
+		{always, "void xf(void) { static int xc = &(int){1} != 0; }", true},
+		{always, "void xf(void) { static int *xr = ((int[]){1, 2}) + 1; }", true},
+		{always, "void xf(void) { static int *xq = &((int[]){1, 2})[1]; }", true},
+		{always, "void xf(void) { static int *xz = &((struct { int xa; }){1}).xa; }", true},
+		{always, "void xf(void) { { static int *xr = &(int){1}; } }", true},
+	})
+}
+
+// TestLiteralFunctionType: a compound literal has an object type (C11
+// 6.5.2.5p1): gcc "compound literal has function type". With the type from
+// typeof a cast is refused in the same place, gcc "cast specifies function
+// type".
+func TestLiteralFunctionType(t *testing.T) {
+	const decls = "typedef int XF(void); int xg(void); "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "void xf(void) { (void)(XF *){0}; (void)(int (*)(void)){xg}; (void)(__typeof__(xg) *){xg}; (void)(__typeof__(&xg)){xg}; }", true},
+		{ok, decls + "void xf(void) { __typeof__(xg) *xp = (__typeof__(xg) *)0; (void)xp; (void)(__typeof__(*&xg) *)0; (void)(__typeof__(&xg))0; }", true},
+		{always, decls + "int xh(void) { return ((int(void)){0})(); }", true},
+		{always, decls + "XF *xp = &(XF){0};", true},
+		{always, decls + "int xx = sizeof((XF){0});", true},
+		{always, decls + "void xf(void) { (void)(XF){xg}; }", true},
+		{always, decls + "void xf(void) { (void)(XF){0,}; }", true},
+		{always, decls + "void xf(void) { (void)(void (void)){xf}; }", true},
+		{always, decls + "void xf(void) { (void)(__typeof__(xg)){0}; }", true},
+		{always, decls + "void xf(void) { (void)(__typeof__(*xg)){0}; }", true},
+		{always, decls + "int xx = sizeof((__typeof__(xg)){0});", true},
+		{always, decls + "void xf(void) { (void)(__typeof__(xg))0; }", true},
+		{always, decls + "void xf(void) { (void)(XF)0; }", true},
+	})
+}
+
+// TestTypeofFunctionArray: "typeof(f) *a[2]" for a function f is an array of
+// pointers to the type of f; "typeof(f) a[2]" is an array of functions, gcc
+// "declaration of 'a' as array of functions".
+func TestTypeofFunctionArray(t *testing.T) {
+	const decls = "int xg(void); "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "__typeof__(xg) *xa[2] = {xg, 0}; __typeof__(xg) *xb[2][3]; __typeof__(xg) **xc[2] = {0}; __typeof__(xg) *(*xpa)[2] = &xa;", true},
+		{ok, decls + "__typeof__(*xg) *xa[2] = {xg, 0}; __typeof__(&xg) xb[2] = {xg, 0}; int (*xc[2])(void); __typeof__(&xa) xpa = &xc;", true},
+		{ok, decls + "void xf(void) { __typeof__(xg) *xa[2] = {xg, 0}; (void)xa; (void)(__typeof__(xg) *[2]){xg, 0}; (void)sizeof(__typeof__(xg) *[2]); }", true},
+		{ok, decls + "void xf(__typeof__(xg) *xa[2]); void xf(int (*xa[2])(void)) { (void)xa; } struct xs { __typeof__(xg) *xa[2]; } xv = {{xg, 0}};", true},
+		{ok, decls + "extern __typeof__(xg) *xa[]; __typeof__(xg) *xa[] = {xg}; int xn = sizeof xa; typedef __typeof__(xg) *XT[2]; XT xt = {xg, xg};", true},
+		{unlessLoose, decls + "__typeof__(xg) *xa[2] = {xg, 0}; long (*xb[2])(void); __typeof__(&xa) xpa = &xb;", true},
+		{always, decls + "__typeof__(xg) xa[2];", true},
+		{always, decls + "void xf(void) { __typeof__(xg) xa[2]; }", true},
+		{always, decls + "void xf(void) { (void)(__typeof__(xg)[2]){0}; }", true},
+		{always, decls + "void xf(void) { (void)sizeof(__typeof__(xg)[2]); }", true},
+		{always, decls + "void xf(__typeof__(xg) xa[2]);", true},
+		{always, decls + "struct xs { __typeof__(xg) xa[2]; };", true},
+	})
+	checkGccProgram(t, "testdata/typeof_func_array.want", "testdata/typeof_func_array.c")
+}
+
+// TestConstObjectInit: GNU C reads the value of a const object in the
+// initializer of a static one (constobject.go): the object is const, not
+// volatile, and has a constant initializer; a member or an element is read if
+// the initializer names it. gcc has "initializer element is not constant"
+// for everything else, and no constant in the other places that need one.
+func TestConstObjectInit(t *testing.T) {
+	const sv = "struct xs { int xa; int xb[2]; struct { int xc; } xin; unsigned xu : 3; }; const struct xs xv = {1, {2, 3}, {4}, 5}; "
+	checkSeverities(t, []sevTest{
+		{ok, "const int xy = 1; int xx = xy; static const int xs = 2; int xz = xs + xy; void xf(void) { static const int xk = 3; static int xl = xk + xy; }", true},
+		{ok, "const char xa = 0x42; const double xb = (double)xa; const double xc = xa; double xd = 1 + (double)xa; double xj[] = {(double)xa, xa, 1 + xa};", true},
+		{ok, "const int xa = 1.5; const _Bool xb = 5; const unsigned char xc = 44; const float xf = 1.5; typedef const int XC; XC xd = 2; int xx[] = {xa, xb, xc, xd, xf > 1, -xf};", true},
+		{ok, "const int xa = 3; const int xb = xa * xa; const int xc = xb - xa; int xx = xc ? xb : xa; int xy = xa && xb; int xz = !xa + ~xb + (xa << 2) + (xa > xb);", true},
+		{ok, "int xo[4]; int *const xcp = &xo[1]; int *xq = xcp; int *xr = xcp + 2; const char *const xs = \"abc\"; const char *xt = xs; int xn = xs == xs; int xm = xs != 0;", true},
+		{ok, "int xg(void); int (*const xfp)(void) = xg; int (*xfq)(void) = xfp; const int xy = 1; int xx = *&xy; int *xp = (int *)xy;", true},
+		{ok, sv + "int xx[] = {xv.xa, xv.xb[1], xv.xin.xc, xv.xu, (&xv)->xa, (*&xv).xb[0]};", true},
+		{ok, "const int xa[4] = {1, 2, [3] = 4}; const int xg[2][2] = {{1, 2}, {3, 4}}; const char xs[] = \"abc\"; const int xi = 1; int xx[] = {xa[0], 1[xa], xa[3], xg[1][0], xs[1], xa[xi], xa[1] + xa[0]};", true},
+		{ifPedantic, "const int xa[6] = {[1 ... 4] = 7}; int xx = xa[2];", true},
+		{ifPedantic, "struct xs { int xa; int xf[]; }; const struct xs xv = {1, {2, 3}}; int xy = xv.xf[1];", true},
+		{ifPedantic, sv + "struct xs xr[3] = {[0 ... 2] = xv};", true},
+		{ok, sv + "struct xs xw = xv; struct xs xu[2] = {xv, [1] = xv}; const struct xs xc = xv; int xx = xc.xb[1];", true},
+		{ok, "struct xs { int xa; }; struct xt { struct xs xin; int xb; }; const struct xt xv = {{1}, 2}; struct xs xw = xv.xin; struct xt xu = {xv.xin, xv.xb}; const struct xs xe[2] = {{1}, {2}}; struct xs xf = xe[1];", true},
+		{ok, "union xu { int xa; float xf; }; const union xu xv = {1}; int xx = xv.xa; const union xu xw = {.xf = 1}; float xg = xw.xf;", true},
+		{ok, "const struct { volatile int xa; int xb; } xv = {1, 2}; int xx = xv.xa + xv.xb;", true},
+		{ok, "extern const int xy; const int xy = 1; int xx = xy; const int xz = 2; extern const int xz; int xw = xz; _Thread_local const int xt = 1; int xu = xt;", true},
+		{ok, "void xf(void) { const int xk = 1; static int xz = xk; const int *xp = &xk; { static int xw[] = {xk, xk + 1}; } (void)xp; }", true},
+		{ok, "void xf(void) { const struct { int xa; } xk = {1}; const int xa[2] = {1, 2}; register const int xr = 1; static int xz = xk.xa, xw = xa[1], xv = xr; }", true},
+		{always, "const int xy; int xx = xy;", true},
+		{always, "extern const int xy; int xx = xy;", true},
+		{always, "const volatile int xy = 1; int xx = xy;", true},
+		{always, "int xy = 1; int xx = xy;", true},
+		{always, "static const int xy; int xx = xy; static const int xy = 1;", true},
+		{always, "const int xy = 1; const int *const xp = &xy; int xx = *xp;", true},
+		{always, "const int xa[2] = {1, 2}; const int *const xp = xa; int xx = xp[1];", true},
+		{always, "const int xa[2] = {1, 2}; int xx = *xa;", true},
+		{always, "const int xa[2] = {1, 2}; int xx = *(xa + 1);", true},
+		{always, "const int xy = 1; int xx = *(int *)&xy;", true},
+		{always, sv + "const struct xs *const xp = &xv; int xx = xp->xa;", true},
+		{always, "const struct { int xa; int xb; } xv = {1}; int xx = xv.xb;", true},
+		{always, "const int xa[4] = {1}; int xx = xa[3];", true},
+		{always, "const int xa[2] = {1, 2}; int xx = xa[2];", true},
+		{always, "const int xa[2] = {1, 2}; int xx = xa[-1];", true},
+		{always, "const char xs[4] = \"ab\"; char xc = xs[3];", true},
+		{always, "const struct xs { int xa; } xv; int xx = xv.xa;", true},
+		{always, "struct xs { const int xa; int xb; }; struct xs xv = {1, 2}; int xx = xv.xa;", true},
+		{always, "union xu { int xa; float xf; }; const union xu xv = {1}; float xg = xv.xf;", true},
+		{always, "union xu { int xa; float xf; }; const union xu xv = {.xf = 1}; int xx = xv.xa;", true},
+		{always, "const int xy = 1; int xx = (xy, 2);", true},
+		{always, "const int xy = 0; int xx = 1 / xy;", true},
+		{always, "void xf(int xn) { const int xk = xn; static int xz = xk; }", true},
+		{always, "void xf(void) { const int xk = 1; int xj = xk; static int xz = xj; }", true},
+		{always, "void xf(const int xk) { static int xz = xk; }", true},
+		{always, "void xf(void) { const int xk = 1; static const int *xp = &xk; }", true},
+		{always, "const int xy = 2; int xa[xy];", true},
+		{always, "const int xy = 2; enum { XA1 = xy };", true},
+		{always, "const int xy = 2; struct xs { int xa : xy; };", true},
+		{always, "const int xy = 2; _Static_assert(xy == 2, \"\");", true},
+		{always, "const int xy = 2; void xf(int xc) { switch (xc) { case xy: ; } }", true},
+	})
+	checkGccProgram(t, "testdata/const_object_init.want", "testdata/const_object_init.c")
+}
+
+// TestStringLiteralInit: in the initializer of a static object gcc takes two
+// string literals of the same characters for one object (their addresses
+// subtract and compare), takes the addresses at one offset in two others for
+// different, and reads a character of a literal, "abc"[1]. A character is no
+// constant in the other places that need one.
+func TestStringLiteralInit(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int xz = (&\"Foobar\"[1] - &\"Foobar\"[0]); long xa = \"abc\" - \"abc\"; long xb = (\"abc\" + 2) - \"abc\"; long xc = &\"abc\"[3] - \"abc\";", true},
+		{ok, "long xa = (char *)L\"ab\" - (char *)L\"ab\"; long xb = L\"ab\" + 1 - L\"ab\"; long xc = (long)\"abc\" - (long)\"abc\"; long xd = \"ab\" \"c\" + 1 - \"abc\";", true},
+		{ok, "int xa = \"abc\" == \"abc\"; int xb = \"abc\" != \"abd\"; int xc = \"abc\" == \"abd\"; int xd = \"abc\" < \"abc\" + 1; int xe = &\"Foobar\"[1] > &\"Foobar\"[0];", true},
+		{ok, "int xa = \"abc\" == \"abcd\"; int xb = \"abc\" == \"\"; int xc = \"abc\" + 1 == \"abd\" + 1; int xd = \"abc\" == \"ab\\0\"; int xe = \"abc\" + 3 == \"xyz\" + 3;", true},
+		{ok, "int xo; int xa = \"abc\" == (char *)&xo; int xb = (void *)\"abc\" != (void *)&xo; long xc = (long)\"abc\" == (long)\"abd\";", true},
+		{ok, "char xa = \"abc\"[1]; char xb = \"abc\"[3]; char xc = 1[\"abc\"]; char xd = (\"abc\")[1]; char xe = (*&\"abc\")[1]; char xg = \"abc\"[1] + \"xy\"[0];", true},
+		{ok, "const char *const xs = \"abc\"; long xz = xs - \"abc\"; void xf(void) { static long xl = \"abc\" + 1 - \"abc\"; static char xc = \"abc\"[1]; }", true},
+		{always, "int xz = (&\"Foobar\"[1] - &\"Fooba\"[0]);", true},
+		{always, "long xz = \"abc\" - \"abc\\0\";", true},
+		{always, "int xi = \"abc\" - \"abd\";", true},
+		{always, "int xi = \"abc\" > \"abd\";", true},
+		{always, "int xi = \"abc\" == \"abc\\0\";", true},
+		{always, "int xi = \"abc\" + 1 == \"bc\";", true},
+		{always, "int xi = \"abc\" + 1 == \"abd\";", true},
+		{always, "int xi = \"abc\" + 4 == \"xyz\";", true},
+		{always, "int xo; int xj = (char *)&xo == \"abc\" + 1;", true},
+		{always, "int xi = \"abc\" == (char[]){\"abc\"};", true},
+		{always, "char xe = \"abc\"[4];", true},
+		{always, "char xe = \"abc\"[-1];", true},
+		{always, "int xe = L\"abc\"[1];", true},
+		{always, "char xe = *\"abc\";", true},
+		{always, "char xe = *(\"abc\" + 1);", true},
+		{always, "char xe = (&\"abc\"[1])[1];", true},
+		{always, "const char *const xs = \"abc\"; char xe = xs[1];", true},
+		{always, "int xa[\"abc\"[1]];", true},
+		{always, "enum { XA1 = \"abc\"[1] };", true},
+		{always, "void xf(int xc) { switch (xc) { case \"abc\"[1]: ; } }", true},
+		{always, "_Static_assert(\"abc\"[1] == 98, \"\");", true},
+		{always, "struct xs { int xa : \"abc\"[1] - 90; };", true},
+	})
+	checkGccProgram(t, "testdata/string_literal_init.want", "testdata/string_literal_init.c")
+}
+
+// TestSizeofVLAOperand: sizeof evaluates an operand of variable length array
+// type (C11 6.5.3.4p2), so that a cast or a call in it happens and the size
+// is that of the type the operand has then; testdata/sizeof_vla_operand.c
+// prints what gcc's program prints.
+func TestSizeofVLAOperand(t *testing.T) {
+	checkGccProgram(t, "testdata/sizeof_vla_operand.want", "testdata/sizeof_vla_operand.c")
+}
+
+// TestVLAUnknownBound: "int (*p)[][n]" points to an array of unknown bound of
+// variable length arrays, an incomplete type: it has no size, no object is
+// declared with it, and its elements have the size that n gives.
+func TestVLAUnknownBound(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void xf(int xn) { int (*xp)[][xn]; (void)xp; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; (void)sizeof(**xp); (void)sizeof((*xp)[0]); (void)sizeof((*xp)[0][0]); }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; (void)&(*xp)[1]; (void)*xp; (void)(*xp + 1); }", true},
+		{ok, "void xf(int xn) { typedef int XT[][xn]; XT *xp = 0; (void)xp; }", true},
+		{ok, "void xf(int xn, int xa[][xn]) { (void)xa[1][0]; }", true},
+		{ok, "void xf(int xn, int (*xa)[][xn]) { (void)(*xa)[1][0]; }", true},
+		{ok, "void xf(int xn, int xa[][xn][2]) { (void)xa; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn][2]; int (*xq)[][2][xn]; (void)xp; (void)xq; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; int (*xq)[][xn] = xp; int (*xr)[3][xn] = xp; int (*xs)[][3] = xp; (void)xq; (void)xr; (void)xs; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; int (*xp)[][xn] = &xa; (void)xp; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; (void)(int (*)[][xn])xp; (void)(int (*)[xn])xp; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; int xx = (*xp)[1][2]; (*xp)[0][0] = xx; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; __typeof__(*xp) *xq = xp; __typeof__((*xp)[0]) *xr = *xp; (void)xq; (void)xr; }", true},
+		{ok, "void xf(int xn) { static int (*xp)[][xn]; }", true},
+		{ok, "void xf(int xn) { int (*xp)[][xn] = 0; for (int xi = 0; xi < 2; xi++) (*xp)[xi][0] = xi; }", true},
+		{ok, "void xf(int xn) { char (*xp)[][xn] = 0; (void)((*xp)[1] - (*xp)[0]); (void)(&(*xp)[1] - &(*xp)[0]); }", true},
+		{ok, "int xg(int xn, int xa[][xn]); int xh(int xn) { int xb[2][xn]; return xg(xn, xb) + xg(xn, (int (*)[xn])xb); }", true},
+		{always, "void xf(int xn) { int xa[][xn]; }", true},
+		{always, "void xf(int xn) { int xa[][xn] = {{1}}; }", true},
+		{always, "void xf(int xn) { extern int xa[][xn]; }", true},
+		{always, "void xf(int xn) { static int xa[][xn]; }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; (void)sizeof(*xp); }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; xp++; }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; (void)(xp + 1); }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; (void)(xp - xp); }", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = 0; (void)xp[1]; }", true},
+		{always, "void xf(int xn) { typedef int XT[][xn]; XT xa; }", true},
+		{always, "void xf(int xn) { typedef int XT[][xn]; (void)sizeof(XT); }", true},
+		{always, "void xf(int xn) { (void)sizeof(int[][xn]); }", true},
+		{always, "void xf(int xn) { (void)sizeof(int (*)[][xn]); (void)_Alignof(int[][xn]); }", true},
+		{always, "void xf(int xn) { int (*xp)[][][xn]; (void)xp; }", true},
+		{always, "void xf(int xn) { int (*xp)[xn][]; (void)xp; }", true},
+		{always, "int xn; int (*xp)[][xn];", true},
+		{always, "void xf(int xn) { int (*xp)[][xn] = &(int[2][xn]){}; }", true},
+		{always, "void xf(int xn) { extern int (*xp)[][xn]; }", true},
+	})
+	checkGccProgram(t, "testdata/vla_unknown_bound.want", "testdata/vla_unknown_bound.c")
+}
+
+// TestVLAPointerLiteral: a compound literal may have the type of a pointer to
+// a variable length array; with a variable length array type itself gcc has
+// "compound literal has variable size".
+func TestVLAPointerLiteral(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "void xf(void) { unsigned xn = 10; typedef double XT[xn]; (void)(double (*)[xn])((unsigned char (*)[sizeof (XT)]){ 0 }); }", true},
+		{ok, "void xf(int xn) { (void)(int (*)[xn]){0}; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; int (*xp)[xn] = (int (*)[xn]){xa}; (void)xp; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; int (**xpp)[xn] = &(int (*)[xn]){xa}; (void)xpp; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; (int (*)[xn]){xa} = xa; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; (void)sizeof((int (*)[xn]){xa}); (void)sizeof(*(int (*)[xn]){xa}); }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; (void)((int (*)[xn]){xa})[1][0]; (void)((int (*)[xn]){xa} + 1); }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; (void)(int (*[2])[xn]){xa, xa}; }", true},
+		{ok, "void xf(int xn) { int xa[2][xn]; int (*(*xq)[2])[xn] = &(int (*[2])[xn]){xa, xa}; (void)xq; }", true},
+		{ok, "void xf(int xn) { (void)(int (*)[][xn]){0}; }", true},
+		{ok, "void xf(int xn) { typedef int XT[xn]; (void)(XT *){0}; (void)(XT **){0}; }", true},
+		{ok, "void xf(int xn) { (void)(char (*)[xn++]){0}; }", true},
+		{ok, "void xf(int xn) { for (int xi = 0; xi < 2; xi++) (void)(char (*)[xn + xi]){0}; }", true},
+		{ok, "int xg(int xn, char (*xp)[xn]); int xh(int xn, char *xb) { return xg(xn, (char (*)[xn]){(void *)xb}); }", true},
+		{always, "void xf(int xn) { (void)(int[xn]){0}; }", true},
+		{always, "void xf(int xn) { (void)(int[xn]){}; }", true},
+		{always, "void xf(int xn) { (void)(int[2][xn]){0}; }", true},
+		{always, "void xf(int xn) { (void)(int[xn][2]){0}; }", true},
+		{always, "int xn; int (*xp)[xn] = (int (*)[xn]){0};", true},
+		{always, "void xf(int xn) { typedef int XT[xn]; (void)(XT){0}; }", true},
+	})
+	checkGccProgram(t, "testdata/vla_pointer_literal.want", "testdata/vla_pointer_literal.c")
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
@@ -1450,6 +1809,13 @@ func TestAlignofNamed(t *testing.T) {
 // TestExternTypeofLocal: a block-scope "extern" declaration may take its type
 // with typeof from what the function declares; the declaration is of the
 // file-scope object, with which its type has to agree.
+//
+// A difference from gcc that stays, and so is no row: for a variable length
+// array xv, gcc 13 accepts "extern __typeof__(&xv) xnew;" (and "*xnew",
+// "xnew[2]" with that typeof), while it refuses the same type written as
+// "extern __typeof__(xv) *xnew;" or "extern int (*xnew)[xn];" ("object with
+// variably modified type must have no linkage", C11 6.7.6.2p2). gaston
+// refuses them all.
 func TestExternTypeofLocal(t *testing.T) {
 	checkSeverities(t, []sevTest{
 		{ok, "int xloc; extern __typeof__(xloc) i; extern __typeof__(&xloc) ip; extern __typeof__(xloc + 1L) l; { char xloc; extern __typeof__(xloc) *cp; }", false},

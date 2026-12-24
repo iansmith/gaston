@@ -126,7 +126,7 @@ c-testsuite/00125 PASS
 c-testsuite/00126 PASS
 c-testsuite/00127 PASS
 c-testsuite/00128 PASS
-c-testsuite/00129 COMPILE-FAIL
+c-testsuite/00129 PASS
 c-testsuite/00130 PASS
 c-testsuite/00131 PASS
 c-testsuite/00132 PASS

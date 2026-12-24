@@ -473,7 +473,7 @@ func TestPackedEnum(t *testing.T) {
 	refused := []struct{ src, want string }{
 		{"enum __attribute__((packed)) e { A, B }; struct s { enum e v : 9; };", "width of bit-field 'v' exceeds its type"},
 		{"enum __attribute__((packed)) e { A, B }; enum e { C };", "redefinition of 'enum e'"},
-		{"enum __attribute__((packed(1))) e { A, B };", "bad argument of attribute 'packed'"},
+		{"enum __attribute__((packed(1))) e { A, B };", "wrong number of arguments specified for 'packed' attribute"},
 		{"enum __attribute__((packed)) { };", "syntax error"},
 		{"enum __attribute__((packed)) e { A, B }; _Static_assert(sizeof(enum e) == 4, \"four\");", "four"},
 		{"enum __attribute__((packed, aligned(4))) e { A, B };", "attribute 'aligned' is not supported here"},
@@ -638,6 +638,213 @@ func TestStaticLocalAsmLabel(t *testing.T) {
 			if got := strings.Join(localObjects(t, ref), ", "); got != tt.want {
 				t.Errorf("%s\n\tgcc  %s\n\twant %s", tt.src, got, tt.want)
 			}
+		}
+	}
+}
+
+// withAttrArgs returns the attribute name, in either spelling, with the
+// least number of arguments that gcc takes for it.
+func withAttrArgs(name string) string {
+	bare := name
+	if n := len(name); n > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
+		bare = name[2 : n-2]
+	}
+	return name + []string{"", "(1)", "(1, 2)", "(1, 2, 3)"}[attrArgs[bare][0]]
+}
+
+// TestAttributeArity: an attribute of gaston's tables with a number of
+// arguments that gcc does not take for it is gcc's error, "wrong number of
+// arguments specified for 'x' attribute": for the attributes that gaston acts
+// on, the ones it drops and the ones it refuses alike, and wherever the
+// attribute is. Each is tried with 0 to 4 arguments; GASTON_CHECK_GCC asks
+// gcc 13 the same 520 questions.
+func TestAttributeArity(t *testing.T) {
+	names := append(sortedNames(ignoredAttrs, unsupportedAttrs), "mode")
+	for n := range attrKinds {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	if len(names) != 14+11+78+1 {
+		t.Errorf("%d attributes", len(names))
+	}
+	for n := range attrArgs {
+		if _, own := attrKinds[n]; !own && !ignoredAttrs[n] && !unsupportedAttrs[n] && n != "mode" {
+			t.Errorf("attrArgs has %s, which is in no table", n)
+		}
+	}
+	args := []string{"", "(1)", "(1, 2)", "(1, 2, 3)", "(1, 2, 3, 4)"}
+	wrong := func(name string) string { return "wrong number of arguments specified for '" + name + "' attribute" }
+	files := make(map[string]string)
+	refused := make(map[string]bool)
+	var order []string
+	for i, name := range names {
+		limits := attrArgs[name]
+		for n, a := range args {
+			src := fmt.Sprintf("void f(void) __attribute__((%s%s));\n", name, a)
+			file := fmt.Sprintf("n%d_%d.c", i, n)
+			files[file], refused[file] = src, n < limits[0] || limits[1] >= 0 && n > limits[1]
+			order = append(order, file)
+			if err, _ := compileWarnings(t, src); strings.Contains(err, wrong(name)) != refused[file] {
+				t.Errorf("%s\tgot error %q, refused for the number: %v", src, err, refused[file])
+			}
+		}
+	}
+	// The number comes first and counts everywhere: on a variable, a type, a
+	// parameter, a member, in either spelling. "()" is no argument; a comma
+	// in a string or in parentheses separates nothing; an unknown attribute
+	// has no number.
+	rows := []struct{ src, name string }{
+		{"void f(void) __attribute__((__noinline__(\"x\")));", "noinline"},
+		{"void f(void) __attribute__((format(\"x\")));", "format"},
+		{"void f(void) __attribute__((noinline(1), noreturn(2)));", "noinline"},
+		{"int v __attribute__((aligned(8, 16)));", "aligned"},
+		{"int v __attribute__((section(\"a\", \"b\")));", "section"},
+		{"int v __attribute__((section));", "section"},
+		{"int v __attribute__((weak(1)));", "weak"},
+		{"struct s { int m; } __attribute__((packed(1)));", "packed"},
+		{"struct __attribute__((packed(1))) s { int m; };", "packed"},
+		{"enum e { A } __attribute__((packed(1)));", "packed"},
+		{"struct s { int m __attribute__((unused(1))); };", "unused"},
+		{"void f(int x __attribute__((unused(1))));", "unused"},
+		{"void f(void) { int x __attribute__((cleanup)); }", "cleanup"},
+		{"typedef int T __attribute__((deprecated(\"a\", \"b\")));", "deprecated"},
+		{"int v __attribute__((alias(\"a,b\", (1, 2))));", "alias"},
+		{"__attribute__((visibility)) int v;", "visibility"},
+		{"int v __attribute__((vector_size));", "vector_size"},
+		{"union u { int *p; } __attribute__((transparent_union(1)));", "transparent_union"},
+		{"int v __attribute__((mode));", "mode"},
+		{"void f(void) __attribute__((noinline()));", ""},
+		{"int v __attribute__((aligned()));", ""},
+		{"struct s { char c; int i; } __attribute__((packed())); _Static_assert(sizeof(struct s) == 5, \"\");", ""},
+		{"int v __attribute__((section(\"a,b\")));", ""},
+		{"int v __attribute__((aligned(_Generic(1, int: 8, default: 16))));", ""},
+		{"void f(int *, int *, int *, int *, int *) __attribute__((nonnull(1, 2, 3, 4, 5)));", ""},
+		{"int f(const char *, ...) __attribute__((format(printf, 1, 2)));", ""},
+	}
+	for i, tt := range rows {
+		file := fmt.Sprintf("r%d.c", i)
+		files[file], refused[file] = tt.src+"\n", tt.name != ""
+		order = append(order, file)
+		if err, _ := compileWarnings(t, tt.src+"\n"); tt.name == "" && err != "" || tt.name != "" && !strings.Contains(err, wrong(tt.name)) {
+			t.Errorf("%s\n\tgot error %q", tt.src, err)
+		}
+	}
+	if err, warnings := compileWarnings(t, "void f(void) __attribute__((bogus(1, 2, 3)));\n"); err != "" || !strings.Contains(warnings, "'bogus' attribute directive ignored") {
+		t.Errorf("an unknown attribute with arguments: error %q, warnings %q", err, warnings)
+	}
+	if !checkGcc() {
+		return
+	}
+	dir := tree(t, files)
+	for _, file := range order {
+		r := runIn(t, dir, "gcc", "-fsyntax-only", file)
+		if strings.Contains(r.stderr, "wrong number of arguments specified for") != refused[file] || refused[file] && r.status == 0 {
+			t.Errorf("gcc: %s\texit %d, refused for the number here: %v\n%s", files[file], r.status, refused[file], r.stderr)
+		}
+	}
+}
+
+// TestAttributeDeclaresNothing: an attribute among the specifiers of a
+// declaration that declares nothing says nothing: gcc has its warning for
+// the declaration, where it has one, and no error. (On the struct, union or
+// enum specifier itself an attribute is about the type: TestPackedEnum and
+// TestAttrErrors.) GASTON_CHECK_GCC asks gcc.
+func TestAttributeDeclaresNothing(t *testing.T) {
+	const useless = "warning: useless type name in empty declaration"
+	tests := []struct{ src, warning string }{
+		{"__attribute__((aligned(8))) int;", useless},
+		{"int __attribute__((aligned(8)));", useless},
+		{"__attribute__((weak)) int;", useless},
+		{"__attribute__((section(\"x\"))) int;", useless},
+		{"__attribute__((no_instrument_function)) int;", useless},
+		{"typedef int T; __attribute__((aligned(8))) T;", useless},
+		{"void f(void) { __attribute__((aligned(8))) int; }", useless},
+		{"struct s { __attribute__((aligned(8))) int; };", "warning: declaration does not declare anything"},
+		// The attribute is not the type's: its alignment and size stay.
+		{"__attribute__((aligned(8))) struct s { char c; }; _Static_assert(_Alignof(struct s) == 1, \"\");", ""},
+		{"__attribute__((aligned(8))) union u { char c; }; _Static_assert(_Alignof(union u) == 1, \"\");", ""},
+		{"__attribute__((aligned(8))) enum e { A }; _Static_assert(_Alignof(enum e) == 4, \"\");", ""},
+		{"__attribute__((aligned(8))) struct t;", ""},
+		{"__attribute__((weak)) struct s { char c; };", ""},
+		{"__attribute__((section(\"x\"))) struct s { char c; };", ""},
+		{"__attribute__((alias(\"x\"))) struct s;", ""},
+		{"void f(void) { __attribute__((aligned(8))) struct s { char c; }; _Static_assert(_Alignof(struct s) == 1, \"\"); }", ""},
+		// An unnamed member has no declarator either; after its brace the
+		// attribute is the type's.
+		{"struct s { char c; __attribute__((aligned(16))) struct { int a; }; }; _Static_assert(_Alignof(struct s) == 4 && sizeof(struct s) == 8, \"\");", ""},
+		{"struct s { char c; __attribute__((aligned(16))) union { int a; }; }; _Static_assert(_Alignof(struct s) == 4 && sizeof(struct s) == 8, \"\");", ""},
+		{"struct s { char c; struct { int a; } __attribute__((aligned(16))); }; _Static_assert(_Alignof(struct s) == 16 && sizeof(struct s) == 32, \"\");", ""},
+		{"struct s { char c; __attribute__((packed)) struct { int a; }; }; _Static_assert(_Alignof(struct s) == 4 && sizeof(struct s) == 8, \"\");", ""},
+		{"struct s { char c; __attribute__((packed)) union { int a; long b; }; }; _Static_assert(_Alignof(struct s) == 8 && sizeof(struct s) == 16, \"\");", ""},
+		{"struct s { char c; __attribute__((packed, aligned(2))) struct { int a; }; }; _Static_assert(_Alignof(struct s) == 4 && sizeof(struct s) == 8, \"\");", ""},
+		{"struct s { char c; struct { int a; } __attribute__((packed)); }; _Static_assert(_Alignof(struct s) == 1 && sizeof(struct s) == 5, \"\");", ""},
+		{"struct s { char c; struct __attribute__((packed)) { int a; }; }; _Static_assert(_Alignof(struct s) == 1 && sizeof(struct s) == 5, \"\");", ""},
+		{"struct s { char c; __attribute__((packed)) struct { int a; } m; }; _Static_assert(_Alignof(struct s) == 1 && sizeof(struct s) == 5, \"\");", ""},
+		{"struct __attribute__((packed)) s { char c; struct { int a; }; }; _Static_assert(_Alignof(struct s) == 1 && sizeof(struct s) == 5, \"\");", ""},
+		{"struct s { char c; _Alignas(16) struct { int a; }; }; _Static_assert(_Alignof(struct s) == 16 && sizeof(struct s) == 32, \"\");", ""},
+	}
+	files := make(map[string]string)
+	for i, tt := range tests {
+		files[fmt.Sprintf("r%d.c", i)] = tt.src + "\n"
+		err, warnings := compileWarnings(t, tt.src+"\n")
+		if err != "" || tt.warning == "" && warnings != "" || !strings.Contains(warnings, tt.warning) || strings.Count(warnings, "\n") > 1 {
+			t.Errorf("%s\n\tgot error %q, warnings %q, want the warning %q", tt.src, err, warnings, tt.warning)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	dir := tree(t, files)
+	for i, tt := range tests {
+		r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("r%d.c", i))
+		if r.status != 0 || tt.warning == "" && r.stderr != "" || !strings.Contains(r.stderr, tt.warning) || strings.Count(r.stderr, "warning:") > 1 {
+			t.Errorf("gcc: %s\n\texit %d, want the warning %q\n%s", tt.src, r.status, tt.warning, r.stderr)
+		}
+	}
+}
+
+// TestWeakMustBePublic: "weak" on a name that other files cannot see is
+// gcc's error: on a static variable or function, on a variable of a function
+// that is not extern, and on a redeclaration of what was static.
+// GASTON_CHECK_GCC asks gcc.
+func TestWeakMustBePublic(t *testing.T) {
+	public := func(name string) string { return "weak declaration of '" + name + "' must be public" }
+	static := func(name string) string {
+		return "weak declaration of '" + name + "' being applied to a already existing, static definition"
+	}
+	tests := []struct{ src, want string }{
+		{"static int s __attribute__((weak));", public("s")},
+		{"static int s __attribute__((weak)) = 1;", public("s")},
+		{"static void f(void) __attribute__((weak));", public("f")},
+		{"__attribute__((weak)) static void f(void) { }", public("f")},
+		{"static int __attribute__((weak)) s, t;", public("s")},
+		{"static int s, t __attribute__((weak));", public("t")},
+		{"void g(void) { static int s __attribute__((weak)); }", public("s")},
+		{"void g(void) { int a __attribute__((weak)); }", public("a")},
+		{"void g(void) { for (int a __attribute__((weak)) = 0; a; ) ; }", public("a")},
+		{"static int s; extern int s __attribute__((weak));", static("s")},
+		{"static void f(void); void f(void) __attribute__((weak));", static("f")},
+		{"int s __attribute__((weak));", ""},
+		{"extern int s __attribute__((weak)); int s = 1;", ""},
+		{"void f(void) __attribute__((weak)); void f(void) { }", ""},
+		{"void g(void) { extern int e __attribute__((weak)); extern void f(void) __attribute__((weak)); }", ""},
+		{"static int s; int t __attribute__((weak));", ""},
+	}
+	files := make(map[string]string)
+	for i, tt := range tests {
+		files[fmt.Sprintf("r%d.c", i)] = tt.src + "\n"
+		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	dir := tree(t, files)
+	for i, tt := range tests {
+		r := runIn(t, dir, "gcc", "-fsyntax-only", "-Wno-unused", fmt.Sprintf("r%d.c", i))
+		if (r.status == 0) != (tt.want == "") || !strings.Contains(r.stderr, tt.want) {
+			t.Errorf("gcc: %s\n\texit %d, want %q\n%s", tt.src, r.status, tt.want, r.stderr)
 		}
 	}
 }

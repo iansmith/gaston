@@ -671,9 +671,22 @@ func (p *initPlanner) whole(t initType, off int, v *Node, c *initCursor) bool {
 		return false
 	}
 	p.check(v)
+	if v.Kind == KindCompoundLit && v.Type == TypeIntArray && t.kind == TypeIntArray {
+		// GNU C: a compound literal of the array's type in the place of its
+		// brace-enclosed list, for an object with static storage.
+		lit := typeOf(v)
+		if t.count >= 0 && t.count != lit.Len || !compatible(unqualified(t.ct.Pointee), unqualified(lit.Pointee)) {
+			return false // an array of another type: a pointer, for what takes one
+		}
+		if !p.isStatic && p.st.locals != nil { // a compound literal outside a function is static
+			p.errorf("array initialized from non-constant array expression")
+			c.pos++
+			return true
+		}
+	}
 	if v.Kind == KindCompoundLit && v.Type == t.kind && (t.kind == TypeIntArray || v.StructTag == t.tag) && (p.isStatic || t.kind == TypeIntArray) {
-		// Static storage needs the values themselves. For arrays gcc accepts
-		// a compound literal in the place of its brace-enclosed list.
+		// Static storage needs the values themselves.
+		p.pedwarn("initializer element is not constant")
 		p.drop(off, p.sizeOf(t))
 		for _, l := range v.Init.Leaves {
 			l.Off += off
@@ -1206,6 +1219,9 @@ func (p *initPlanner) isUnion(t initType) bool {
 // fold evaluates every leaf of a static object's plan.
 func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 	name = writtenName(name) // for the messages
+	defer func(old bool) { st.constObjects = old }(st.constObjects)
+	st.constObjects = true
+	plan.copyConstStructs(st)
 	for i := range plan.Leaves {
 		l := &plan.Leaves[i]
 		if l.IsStr || l.Const != nil {
@@ -1415,13 +1431,28 @@ func (g *irGen) constSymbol(v constVal) string {
 		}
 		return v.sym
 	}
-	if v.lit.Kind == KindStrLit {
-		label := fmt.Sprintf("str%d", len(g.prog.StrLits))
-		g.prog.StrLits = append(g.prog.StrLits, IRStrLit{Label: label, Content: v.lit.Name, Elem: strElem(v.lit)})
-		return label
-	}
 	if name, ok := g.staticLits[v.lit]; ok {
 		return name
+	}
+	if v.lit.Kind == KindStrLit {
+		// One object for a literal, also where the value of a const pointer
+		// to it initializes another object (constobject.go), and one for all
+		// literals of the same characters, whose addresses evalConst takes
+		// for equal (sameLiteral).
+		same := IRStrLit{Content: v.lit.Name, Elem: strElem(v.lit)}
+		label, ok := g.staticStrs[same]
+		if !ok {
+			label = fmt.Sprintf("str%d", len(g.prog.StrLits))
+			same.Label = label
+			g.prog.StrLits = append(g.prog.StrLits, same)
+			same.Label = ""
+			if g.staticStrs == nil {
+				g.staticStrs = make(map[IRStrLit]string)
+			}
+			g.staticStrs[same] = label
+		}
+		g.staticLits[v.lit] = label
+		return label
 	}
 	name := fmt.Sprintf("__static_lit%d", len(g.staticLits))
 	g.staticLits[v.lit] = name
