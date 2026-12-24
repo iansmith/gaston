@@ -352,7 +352,7 @@ func (l *lexer) stdType(ds *DeclSpec, h int) *DeclSpec {
 				l.Error("'visibility' attribute ignored because the type is already defined")
 				break
 			}
-			l.notOnType(a.declAttr)
+			l.warn(visibilityOfType)
 		default:
 			l.notOnType(a.declAttr)
 		}
@@ -408,6 +408,8 @@ func (l *lexer) stdPointer(dv derivation, h int) derivation {
 			}
 		case attrPacked:
 			l.ignored(a.declAttr)
+		case attrVisibility:
+			l.warn(visibilityOfType)
 		default:
 			l.notOnType(a.declAttr)
 		}
@@ -436,6 +438,8 @@ func (l *lexer) stdDerived(d *Declarator, h int) *Declarator {
 			l.Error("mode '" + machineModes[a.num-1].name + "' applied to inappropriate type")
 		case attrPacked:
 			l.ignored(a.declAttr)
+		case attrVisibility:
+			l.warn(visibilityOfType)
 		default:
 			l.notOnType(a.declAttr)
 		}

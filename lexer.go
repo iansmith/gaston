@@ -52,6 +52,7 @@ type lexer struct {
 	attrOnEnum        bool              // the last __attribute__ stood where it is that of an enumerated type
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	attrForType       bool              // and whether those attributes are next to the body of a struct, union or enum
+	afterStar         bool              // the last token was the "*" of a declarator, or a qualifier behind it
 	symAttrs          map[string]*SymbolAttrs
 	copied            map[string][]declAttr // the attributes that a copy attribute takes, by name: copyattr.go
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
