@@ -148,7 +148,7 @@ func main() {
 		for _, name := range []string{"gaston", "musl/crt1.o", "musl/libmusl.a", stampFile} {
 			data, err := os.ReadFile(filepath.Join(last, name))
 			check(err)
-			check(os.WriteFile(filepath.Join(dir, name), data, 0o755))
+			check(rundir.WriteExecutable(filepath.Join(dir, name), data))
 		}
 	} else {
 		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
@@ -213,6 +213,14 @@ func (cfg *config) test(p program) result {
 	// nothing.
 	want := cfg.workload(p, false, src, ref.work)
 	again := cfg.workload(p, false, src, filepath.Join(base, "ref-again", "work"), ref.work)
+	for _, run := range []ran{want, again} {
+		for i, o := range run.steps {
+			if o.startErr != nil {
+				fatalf("%s: step %d (%s) of the gcc build could not be started: %v",
+					p.name, i+1, strings.Join(p.steps[i].argv, " "), o.startErr)
+			}
+		}
+	}
 	if d := differences(p, want, again); len(d) > 0 {
 		fatalf("%s: two runs of the gcc build differ: %s", p.name, strings.Join(d[0:1], ""))
 	}
@@ -416,7 +424,7 @@ func (cfg *config) workload(p program, useGaston bool, src, work string, binarie
 		for _, bin := range p.bins {
 			data, err := os.ReadFile(filepath.Join(from, bin.name))
 			check(err)
-			check(os.WriteFile(filepath.Join(work, bin.name), data, 0o755))
+			check(rundir.WriteExecutable(filepath.Join(work, bin.name), data))
 		}
 	}
 	if p.setup != nil {
@@ -454,7 +462,7 @@ func (cfg *config) workload(p program, useGaston bool, src, work string, binarie
 func differences(p program, want, got ran) []string {
 	var out []string
 	for i := range want.steps {
-		if d := stepDifference(want.steps[i], got.steps[i]); d != "" {
+		if d := namedDifference("first run", "second run", want.steps[i], got.steps[i]); d != "" {
 			out = append(out, fmt.Sprintf("step %d (%s): %s", i+1, strings.Join(p.steps[i].argv, " "), d))
 		}
 	}
@@ -468,9 +476,14 @@ func differences(p program, want, got ran) []string {
 
 // stepDifference says how two runs of a step differ; empty if they do not.
 func stepDifference(want, got outcome) string {
+	return namedDifference("gcc", "gaston", want, got)
+}
+
+// namedDifference is stepDifference of runs that are called first and second.
+func namedDifference(first, second string, want, got outcome) string {
 	switch {
 	case want.describe() != got.describe():
-		d := "gcc " + want.describe() + ", gaston " + got.describe()
+		d := first + " " + want.describe() + ", " + second + " " + got.describe()
 		if len(got.stderr) > 0 {
 			d += "; stderr: " + clip(string(got.stderr))
 		}
@@ -551,22 +564,8 @@ func (c *capped) Write(p []byte) (int, error) {
 }
 
 // execute runs a program in dir, in a process group of its own, with the file
-// stdin, if any, as its standard input. It tries again while the start fails
-// with "text file busy": the program was written by this process a moment ago,
-// and a child that another worker forked at that moment holds the file open
-// for writing until its own exec (golang.org/issue/22315). The go command
-// waits the same way for the test programs it builds.
+// stdin, if any, as its standard input.
 func execute(dir string, limit time.Duration, stdin, name string, args ...string) (o outcome) {
-	for wait := 10 * time.Millisecond; ; wait *= 2 {
-		o = executeOnce(dir, limit, stdin, name, args...)
-		if !errors.Is(o.startErr, syscall.ETXTBSY) || wait > 3*time.Second {
-			return o
-		}
-		time.Sleep(wait)
-	}
-}
-
-func executeOnce(dir string, limit time.Duration, stdin, name string, args ...string) (o outcome) {
 	// Here too, for the tests of this command: a crash that waits for a core
 	// dump can outlive its limit.
 	if err := rundir.NoCoreDumps(); err != nil {
@@ -574,24 +573,33 @@ func executeOnce(dir string, limit time.Duration, stdin, name string, args ...st
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	// The workloads must not depend on the caller's environment.
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "LANG=C", "LC_ALL=C", "TZ=UTC"}
+	var input *os.File
 	if stdin != "" {
 		f, err := os.Open(stdin)
 		if err != nil {
 			return outcome{startErr: fmt.Errorf("no input %s", filepath.Base(stdin))}
 		}
 		defer f.Close()
-		cmd.Stdin = f
+		input = f
 	}
 	var stdout, stderr capped
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	_, err := rundir.Run(func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Dir = dir
+		// The workloads must not depend on the caller's environment.
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "LANG=C", "LC_ALL=C", "TZ=UTC"}
+		if input != nil {
+			cmd.Stdin = input
+		}
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = time.Second
+		return cmd
+	})
+	if rundir.CannotStart(err) {
+		fatalf("cannot start %s in %s: %v", name, dir, err)
+	}
 	o.stdout, o.stderr = stdout.Bytes(), stderr.Bytes()
 	var exit *exec.ExitError
 	switch {

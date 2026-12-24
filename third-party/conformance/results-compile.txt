@@ -293,7 +293,7 @@ gcc-compile/20040727-1 PASS
 gcc-compile/20040730-1 PASS
 gcc-compile/20040817-1 PASS
 gcc-compile/20040824-1 PASS
-gcc-compile/20040901-1 COMPILE-FAIL
+gcc-compile/20040901-1 PASS
 gcc-compile/20040907-1 PASS
 gcc-compile/20040908-1 PASS
 gcc-compile/20040909-1 PASS
@@ -452,7 +452,7 @@ gcc-compile/20180309-1 SKIP-REF
 gcc-compile/20180605-1 PASS
 gcc-compile/20180915-1 PASS
 gcc-compile/20181114-1 PASS
-gcc-compile/20190827-1 COMPILE-FAIL
+gcc-compile/20190827-1 PASS
 gcc-compile/20191015-1 PASS
 gcc-compile/20191015-2 PASS
 gcc-compile/20191108-1 PASS

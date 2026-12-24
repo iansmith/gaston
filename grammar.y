@@ -276,7 +276,7 @@ type_keyword
 type_attribute
 	: ATTR_PACKED         { $$ = declAttrs{packed: true} }
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
-	| ATTR_MODE           { $$ = declAttrs{mode: $1} }
+	| ATTR_MODE           { $$ = modeAttr($1) }
 	;
 
 type_attributes
@@ -437,15 +437,17 @@ direct_abstract_declarator
 /* C99-style block: declarations and statements may be freely mixed. */
 block_item_list
 	: block_item_list unlabeled_statement
-		{ $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
+		{ yylex.(*lexer).blockItem(itemStatement, $<pos>2); $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
 	/* A label may precede a declaration or the closing brace (C23). */
 	| block_item_list label
 		{ $2.Children = append($2.Children, &Node{Pos: $<pos>2, Kind: KindExprStmt})
+		  yylex.(*lexer).blockItem(itemLabel, $<pos>2)
 		  $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
 	| block_item_list declaration
-		{ yylex.(*lexer).afterLabel($1, labelOnDeclaration); $$ = append($1, yylex.(*lexer).withPending($2)...) }
+		{ yylex.(*lexer).afterLabel($1, labelOnDeclaration); yylex.(*lexer).blockItem(itemDeclaration, $<pos>2)
+		  $$ = append($1, yylex.(*lexer).withPending($2)...) }
 	| local_labels
-		{ yylex.(*lexer).localLabelsEnd(); $$ = nil }
+		{ yylex.(*lexer).localLabelsEnd(); yylex.(*lexer).blockItem(blockBegins, srcPos{}); $$ = nil }
 	;
 
 /* "__label__ a, b;" (GNU) declares labels of the block, before anything else
@@ -645,7 +647,7 @@ for_stmt
 	;
 
 for_declaration
-	: declaration  { $$ = $1 }
+	: declaration  { yylex.(*lexer).forDeclaration($<pos>1); $$ = $1 }
 	;
 
 do_while_stmt

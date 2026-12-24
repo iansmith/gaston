@@ -130,13 +130,15 @@ func genObjectFile(irp *IRProgram, outpath string) error {
 	return genObjectTo(irp, f)
 }
 
-// isExecSection reports whether a section name looks like a code section.
-// Names starting with ".text" are treated as executable.
-func isExecSection(name string) bool {
-	if len(name) >= 5 && name[:5] == ".text" {
+// isDataSection reports whether name is one of the sections that gaston puts
+// objects in when the program names none, or one of the arrays of pointers
+// that are run at start-up and exit. A function cannot be in them.
+func isDataSection(name string) bool {
+	switch name {
+	case ".data", ".bss", stdRodata, ".tdata", ".tbss":
 		return true
 	}
-	return false
+	return dataSectionType(name) != elf.SHT_PROGBITS
 }
 
 // dataSectionType is the ELF type of a data section: the arrays of
@@ -407,7 +409,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	nextSecIdx := uint16(objNumSections)
 
 	// Separate exec sections from data sections among custom sections.
-	// Exec = starts with ".text"; everything else treated as data.
+	// Exec = a function is in it, whatever its name; everything else is data.
 	customExecByName := make(map[string]*customExecSection)
 
 	// Determine which custom sections are exec vs data.
@@ -415,9 +417,14 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	// Collect exec custom section names (those that have functions).
 	execCustomNames := []string{}
 	for _, name := range customSecOrder {
-		if isExecSection(name) && len(customFuncsBySection[name]) > 0 {
-			execCustomNames = append(execCustomNames, name)
+		fns := customFuncsBySection[name]
+		if len(fns) == 0 {
+			continue
 		}
+		if isDataSection(name) {
+			return fmt.Errorf("genObjectFile: section %q holds objects; function '%s' cannot be placed in it", name, fns[0].Name)
+		}
+		execCustomNames = append(execCustomNames, name)
 	}
 	// Also include exec names that appear in customFuncsBySection but may not be in customSecOrder.
 	// (They should be, since we added them above.)

@@ -23,6 +23,9 @@ const (
 // refers to an object or function with linkage.
 func (l *lexer) declareName(name string, kind named, linked bool) {
 	l.declareIn(l.inner(), name, kind, linked)
+	if !linked {
+		l.hideCopyable(name)
+	}
 }
 
 func (l *lexer) declareIn(s *lexScope, name string, kind named, linked bool) {

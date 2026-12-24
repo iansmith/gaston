@@ -46,8 +46,10 @@ type lexer struct {
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
 	closedEnum        bool              // the last '}' closed the list of an enum
+	attrOnEnum        bool              // the last __attribute__ stood where it is that of an enumerated type
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
 	symAttrs          map[string]*SymbolAttrs
+	copied            map[string][]declAttr // the attributes that a copy attribute takes, by name: copyattr.go
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
 	asmLabels         map[string]string // symbol name of each declaration with an asm label
@@ -174,7 +176,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		restoreLater(l, l.enums, tag)
 		l.enums[tag] = ct
 	}
-	return &structSpec{typ: ct, enum: constants}
+	return &structSpec{typ: ct, enum: constants, attrs: declAttrs{enumMode: head.attrs.enumMode}}
 }
 
 // enumRef is a reference to the enum tag. If the tag is not defined yet (a GNU
@@ -530,7 +532,7 @@ scan:
 	// Identifiers and keywords.
 	if identCharLen(l.src, l.pos) > 0 {
 		word := l.scanIdentifier() // with universal character names (ucn.go)
-		if elem, ok := literalPrefixes[word]; ok && l.pos < len(l.src) {
+		if elem, ok := literalPrefixes[word]; ok && l.pos < len(l.src) && encodingPrefix(word, l.src[l.pos]) {
 			switch l.src[l.pos] {
 			case '"':
 				return l.scanString(lval, elem)

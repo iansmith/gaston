@@ -45,11 +45,17 @@ type declAttrs struct {
 	align   int
 	alignas int
 	mode    int // index into machineModes plus one, 0 without the attribute
+	// enumMode is the mode of the enumerated type that is defined here: the
+	// last one, or the first that no enumerated type can have.
+	enumMode int
 }
 
 func (a *declAttrs) add(b declAttrs) {
 	if b.mode != 0 {
 		a.mode = b.mode // the last one counts
+	}
+	if b.enumMode != 0 && (a.enumMode == 0 || machineModes[a.enumMode-1].class == modeInt) {
+		a.enumMode = b.enumMode
 	}
 	a.packed = a.packed || b.packed
 	a.align = max(a.align, b.align)
@@ -186,7 +192,11 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		}
 		ds.BaseType = ct
 	}
-	if ds.enumDef != nil && ds.attrs.packed {
+	switch {
+	case ds.enumDef == nil:
+	case ds.attrs.enumMode != 0: // also if it is packed
+		l.enumInMode(ds.named, ds.enumDef, machineModes[ds.attrs.enumMode-1])
+	case ds.attrs.packed:
 		ds.named.setEnumKind(enumKind(ds.enumDef, true))
 	}
 	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof {
@@ -370,6 +380,35 @@ func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CTyp
 	return l.modeType(ct, mode), sizes
 }
 
+// modeIntKind returns the integer type of the given size in bytes.
+func modeIntKind(size int, unsigned bool) TypeKind {
+	kinds := map[int][2]TypeKind{1: {TypeSignedChar, TypeUnsignedChar}, 2: {TypeShort, TypeUnsignedShort},
+		4: {TypeInt, TypeUnsignedInt}, 8: {TypeLong, TypeUnsignedLong}, 16: {TypeInt128, TypeUint128}}
+	if unsigned {
+		return kinds[size][1]
+	}
+	return kinds[size][0]
+}
+
+// enumInMode gives the enum ct, which is defined with the given constants, the
+// integer type of the machine mode m: an unsigned one unless a constant is
+// negative. The constants keep their types.
+func (l *lexer) enumInMode(ct *CType, constants []*Node, m machineMode) {
+	if m.class != modeInt {
+		l.Error("cannot use mode '" + m.name + "' for enumerated types")
+		return
+	}
+	negative := slices.ContainsFunc(constants, func(c *Node) bool { return c.Val < 0 })
+	kind := modeIntKind(m.size, !negative)
+	for _, c := range constants {
+		if v := int64(c.Val); m.size < 8 && canonConst(v, kind) != v {
+			l.Error("specified mode too small for enumerated values")
+			return
+		}
+	}
+	ct.setEnumKind(kind)
+}
+
 // modeType returns ct in the machine mode m, as gcc has it: the mode gives
 // the width, and ct says whether the type is an integer, a floating or a
 // complex type and whether it is signed. Qualifiers and an alignment stay.
@@ -378,12 +417,7 @@ func (l *lexer) modeType(ct *CType, m machineMode) *CType {
 	out := *ct
 	out.Alt = false
 	intKind := func(kind TypeKind) TypeKind {
-		kinds := map[int][2]TypeKind{1: {TypeSignedChar, TypeUnsignedChar}, 2: {TypeShort, TypeUnsignedShort},
-			4: {TypeInt, TypeUnsignedInt}, 8: {TypeLong, TypeUnsignedLong}, 16: {TypeInt128, TypeUint128}}
-		if isUnsignedType(kind) {
-			return kinds[m.size][1]
-		}
-		return kinds[m.size][0] // also for the parts of a complex floating type
+		return modeIntKind(m.size, isUnsignedType(kind)) // signed also for the parts of a complex floating type
 	}
 	fpType := func() *CType {
 		switch m.size {

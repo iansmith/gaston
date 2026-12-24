@@ -37,6 +37,7 @@ const (
 	attrNoReturn
 	attrReturns // not one attribute but those that noreturn conflicts with: noreturn.go
 	attrThread // not an attribute but a storage class: __thread, _Thread_local
+	attrCopy    // the attributes of another declaration: copyattr.go
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -65,6 +66,8 @@ var attrKinds = map[string]attrKind{
 	"always_inline": attrAlwaysInline,
 
 	"noreturn": attrNoReturn,
+
+	"copy": attrCopy,
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -78,7 +81,6 @@ var unsupportedAttrs = map[string]bool{
 	"weakref":               true, // the static name stands for another symbol
 	"ifunc":                 true, // the symbol is what a resolver returns
 	"symver":                true, // the definition gets a versioned name
-	"copy":                  true, // takes the attributes of another declaration
 	"aarch64_vector_pcs":    true, // the callee preserves other registers
 	"arm_sve_vector_bits":   true, // the type gets a fixed vector length
 	"signed_bool_precision": true, // a boolean vector element of that width
@@ -226,6 +228,20 @@ var machineModes = []machineMode{
 	{"SD", modeOther, 0}, {"DD", modeOther, 0}, {"TD", modeOther, 0},
 }
 
+// enumMode in the value of an ATTR_MODE token says that the attribute stands
+// where it is that of an enumerated type: after "enum" or after the list of
+// the constants. gcc gives the mode to the type itself there (enumInMode), and
+// to no type if the enum is only referred to.
+const enumMode = 1 << 16
+
+// modeAttr returns the attribute of an ATTR_MODE token.
+func modeAttr(val int) declAttrs {
+	if val&enumMode != 0 {
+		return declAttrs{enumMode: val &^ enumMode}
+	}
+	return declAttrs{mode: val}
+}
+
 // modeArg returns the token value for the argument of the attribute "mode",
 // or 0 with the error reported.
 func (l *lexer) modeArg(arg string) int {
@@ -336,7 +352,7 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 		// which body this is.
 		structBody := isStructHead(prev) || prev == ID && isStructHead(prev2)
 		enumBody := prev == ENUM || prev == ID && prev2 == ENUM
-		if structBody && l.tagKeyword == ENUM {
+		if (structBody || prev == ATTR_MODE || prev == ID && prev2 == ATTR_MODE) && l.tagKeyword == ENUM {
 			structBody, enumBody = false, true
 		}
 		l.frame = declFrame{structBody: structBody, enumBody: enumBody}
@@ -487,9 +503,12 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 	// gcc gives the mode of an enum definition to the enumerated type itself.
 	onEnum := l.prevTok == ENUM || l.prevTok == int('}') && l.closedEnum ||
 		l.prevTok == ID && l.prevTok2 == ENUM && l.structBodyFollows()
-	if !isAttrToken(l.prevTok) {
+	if isAttrToken(l.prevTok) {
+		onEnum = l.attrOnEnum // one more attribute in the same place
+	} else {
 		l.attrInDeclarator = l.inDeclarator()
 	}
+	l.attrOnEnum = onEnum
 	defer l.goTo(l.here())
 	l.goTo(start)
 	for range 2 {
@@ -528,7 +547,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			switch mode := l.modeArg(arg); {
 			case mode == 0: // reported
 			case onEnum:
-				l.Error("attribute 'mode' on the definition of an enumerated type is not supported")
+				toks, vals = append(toks, ATTR_MODE), append(vals, mode|enumMode)
 			default:
 				toks, vals = append(toks, ATTR_MODE), append(vals, mode)
 			}
@@ -561,6 +580,11 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			if a.str, ok = l.cleanupArg(arg, hasArg); !ok {
 				continue
 			}
+		case attrCopy:
+			if a.str, a.num = l.copyArg(arg); a.num == 0 {
+				continue
+			}
+			ok = true
 		case attrConstructor:
 			a.str, ok = l.arraySection(".init_array", arg, argPos, hasArg)
 			a.bad, ok = !ok, true
@@ -818,7 +842,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 // names. Only "aligned" says something about a type.
 func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 	aligns := make([]int, len(names))
-	for _, a := range attrs {
+	for _, a := range l.withCopies(attrs) {
 		if functionOnly(a.kind) {
 			l.ignored(a)
 			continue
@@ -847,7 +871,11 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 }
 
 func (l *lexer) applyAttr(n *Node, a declAttr) {
+	l.copyable(n, a)
 	switch a.kind {
+	case attrCopy:
+		l.applyCopy(n, a)
+		return
 	case attrAligned:
 		n.Align = max(n.Align, a.num)
 		if n.Kind == KindFunDecl {

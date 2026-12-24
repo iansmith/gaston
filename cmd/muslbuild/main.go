@@ -248,7 +248,7 @@ func build(cfg config) (*summary, error) {
 		return nil, fmt.Errorf("archive members: %v", err)
 	}
 	args := append([]string{"-ar", "-o", archive}, members...)
-	if out, err := exec.Command(cfg.gaston, args...).CombinedOutput(); err != nil {
+	if out, err := rundir.CombinedOutput(func() *exec.Cmd { return exec.Command(cfg.gaston, args...) }); err != nil {
 		return nil, fmt.Errorf("archive: %v: %s", err, out)
 	}
 	return sum, nil
@@ -326,8 +326,10 @@ func compile(cfg config, f muslsrc.File, objDir string) result {
 
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, cfg.gaston, args...).CombinedOutput()
+	out, err := rundir.CombinedOutput(func() *exec.Cmd { return exec.CommandContext(ctx, cfg.gaston, args...) })
 	switch {
+	case rundir.CannotStart(err):
+		r.err = fmt.Sprintf("cannot start %s: %v", cfg.gaston, err)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		r.err = fmt.Sprintf("timed out after %s", cfg.timeout)
 	case err != nil:

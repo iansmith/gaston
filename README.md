@@ -142,6 +142,6 @@ The stages, in order: `generate` (`go generate .` changes nothing), `vet` (build
 | `-buildsys` | also build the programs with their own build systems |
 | `-randprog A-B` | also compare the random programs of these seeds with gcc (needs csmith) |
 | `-list` | print the commands and run nothing |
-| `-refresh` | run nothing: copy the results of the last run over the tracked baselines and print what changed |
+| `-refresh` | run nothing: copy the results of the last run over the tracked baselines and print what changed; results of an earlier commit are left alone if a file they depend on differs since, and are named |
 
 The host must be linux/arm64 with Go, gcc and git, and the sources the harnesses use must have been fetched: `third-party/musl/fetch.sh` and `reference.sh`, `third-party/conformance/fetch.sh` and `third-party/programs/fetch.sh`.

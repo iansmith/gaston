@@ -1,0 +1,29 @@
+x: size 1 align 1 unsigned
+enum e1: size 2 align 2 unsigned
+enum e2: size 1 align 1 signed
+enum e3: size 8 align 8 unsigned
+enum e4: size 1 align 1 unsigned
+enum e5: size 8 align 8 unsigned
+enum e6: size 1 align 1 unsigned
+enum e7: size 4 align 4 unsigned
+enum e8: size 1 align 1 unsigned
+enum e9: size 2 align 2 unsigned
+enum e10: size 2 align 2 signed
+enum e11: size 8 align 8 unsigned
+enum e12: size 1 align 1 unsigned
+enum e13: size 16 align 16 unsigned
+enum e14: size 16 align 16 signed
+enum e15: size 1 align 1 unsigned
+4 4 4 4 4 4
+48 16 1
+1 -1 200 1
+1 1 2
+44 -56 4464 -25536
+-2 127 44
+4295032731
+4d000000000 0 1
+1 -2 ffffffffffffffff
+1 65535 2 1 1 -4 44 77
+8 1 -1
+2 1
+5 200 0 9 3

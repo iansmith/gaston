@@ -5,8 +5,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The tests of oldpp.go, in the manner of oldc_test.go: what gcc 13 does is in
@@ -334,6 +336,166 @@ func TestSystemHeaderDirectives(t *testing.T) {
 			said := strings.Contains(got.stderr, "s.h:")
 			if (got.status == 0) != tt.ok || said == tt.silent {
 				t.Errorf("%s %s: status %d, want ok %v and silent %v:\n%s", filepath.Base(cc), tt.opts, got.status, tt.ok, tt.silent, got.stderr)
+			}
+		}
+	}
+}
+
+// TestFileNameAndTimestamp: __FILE_NAME__ is __FILE__ without its
+// directories, and __TIMESTAMP__ the time the file being read was last
+// changed, in local time: of the header in a header, and after a #line still
+// of the file itself. gcc 13 has both.
+func TestFileNameAndTimestamp(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"sub/h.h": "h: __FILE_NAME__ __FILE__ __TIMESTAMP__\n",
+		"t.c": "#include \"sub/h.h\"\nc: __FILE_NAME__ __TIMESTAMP__\n#line 7 \"x/y/z.c\"\nl: __FILE_NAME__ __FILE__ __TIMESTAMP__ __LINE__\n" +
+			"#ifdef __TIMESTAMP__\n#ifdef __FILE_NAME__\ndefined\n#endif\n#endif\n",
+	})
+	source, header := time.Date(2001, 2, 3, 4, 5, 6, 0, time.Local), time.Date(1999, 12, 31, 23, 59, 58, 0, time.Local)
+	for name, at := range map[string]time.Time{"t.c": source, "sub/h.h": header} {
+		if err := os.Chtimes(filepath.Join(dir, name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "h: \"h.h\" \"sub/h.h\" \"Fri Dec 31 23:59:58 1999\"\nc: \"t.c\" \"Sat Feb  3 04:05:06 2001\"\n" +
+		"l: \"z.c\" \"x/y/z.c\" \"Sat Feb  3 04:05:06 2001\" 7\ndefined\n"
+	for _, cc := range cppCompilers(t) {
+		if r := runIn(t, dir, cc, "-E", "-P", "t.c"); r.status != 0 || r.stdout != want || r.stderr != "" {
+			t.Errorf("%s: status %d\n%s%s", filepath.Base(cc), r.status, r.stdout, r.stderr)
+		}
+	}
+}
+
+// saidOf returns the diagnostics in the output of gaston or gcc as
+// "file:line: text", in their order, without severity, column and class, and
+// without gcc's notes of where a file was included from.
+func saidOf(stderr string) []string {
+	diagnostic := regexp.MustCompile(`^(\S+?:\d+):(?:\d+:)? (?:warning: |error: )?(.*?)(?: \[.*)?$`)
+	var said []string
+	for _, line := range strings.Split(stderr, "\n") {
+		if m := diagnostic.FindStringSubmatch(line); m != nil {
+			said = append(said, m[1]+": "+m[2])
+		}
+	}
+	return said
+}
+
+// TestIncludeForms: #include_next and #import are GNU C's. gcc 13 says so when
+// it is pedantic; otherwise it calls #import deprecated, and in every mode it
+// warns of a #include_next in the source file itself, where it is a #include.
+// Not in a system header, nor in skipped lines. gaston said none of it.
+func TestIncludeForms(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"sys/s.h":   "#include_next <sn.h>\n#import <si.h>\n",
+		"sys2/sn.h": "int sn;\n",
+		"sys2/si.h": "int si;\n",
+		"d1/n.h":    "int n1;\n#include_next <n.h>\n",
+		"d2/n.h":    "int n2;\n",
+		"d1/i.h":    "enum { I1 };\n",
+		"d1/u.h":    "#import \"i.h\"\nint u1;\n",
+		"t.c": "#include <s.h>\n#include_next <n.h>\n#import <i.h>\n#import \"u.h\"\n" +
+			"#if 0\n#include_next <none.h>\n#import <none.h>\n#endif\nint *p[] = { &sn, &si, &n1, &n2, &u1 };\n",
+	})
+	const (
+		nextIsGNU   = "#include_next is a GCC extension"
+		primary     = "t.c:2: #include_next in primary source file"
+		importIsGNU = "#import is a GCC extension"
+		deprecated  = "#import is a deprecated GCC extension"
+	)
+	plain := []string{primary, "t.c:3: " + deprecated, "t.c:4: " + deprecated, "d1/u.h:1: " + deprecated}
+	pedantic := []string{"t.c:2: " + nextIsGNU, primary, "d1/n.h:2: " + nextIsGNU, "t.c:3: " + importIsGNU, "t.c:4: " + importIsGNU, "d1/u.h:1: " + importIsGNU}
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, tt := range []struct {
+		opts  string
+		want  []string
+		fails bool
+	}{
+		{"", plain, false},
+		{"-std=c89", plain, false},
+		{"-Wall -Wextra", plain, false},
+		{"-Wno-deprecated", []string{primary}, false},
+		{"-Werror", plain, true},
+		{"-Werror=deprecated", plain, true},
+		{"-Werror -Wno-error=deprecated", plain, true},
+		{"-Werror -Wno-deprecated", []string{primary}, true},
+		{"-w", nil, false},
+		{"-pedantic", pedantic, false},
+		{"-std=c2x -Wpedantic", pedantic, false},
+		{"-pedantic -Wno-deprecated", pedantic, false},
+		{"-pedantic-errors", pedantic, true},
+		{"-pedantic -Werror", pedantic, true},
+		{"-Werror=pedantic", pedantic, false}, // the messages have no -W name
+		{"-pedantic-errors -Wno-pedantic", plain, false},
+		{"-pedantic-errors -w", nil, false},
+	} {
+		for _, cc := range compilers {
+			args := append(strings.Fields(tt.opts), "-isystem", "sys", "-isystem", "sys2", "-Id1", "-Id2", "-c", "-o", os.DevNull, "t.c")
+			r := runIn(t, dir, cc, args...)
+			if got := saidOf(r.stderr); !slices.Equal(got, tt.want) || (r.status != 0) != tt.fails {
+				t.Errorf("%s %s: status %d, said\n\t%s\nwant\n\t%s\n%s", filepath.Base(cc), tt.opts, r.status,
+					strings.Join(got, "\n\t"), strings.Join(tt.want, "\n\t"), r.stderr)
+			}
+		}
+	}
+}
+
+// TestAssertOption: -A asserts from the command line, "-A machine=vax" as
+// "#assert machine(vax)", and "-A -machine=vax" or "-A -machine" take
+// assertions back. gcc 13 says nothing of the option itself; gaston did not
+// know it.
+func TestAssertOption(t *testing.T) {
+	dir := tree(t, map[string]string{"t.c": "#if #machine(vax)\nis_vax\n#endif\n#if #system(linux)\nis_linux\n#endif\n" +
+		"#if #cpu\nhas_cpu\n#endif\n#if #machine\nhas_machine\n#endif\n#if #cpu(X)\ncpu_x\n#endif\n"})
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, tt := range []struct {
+		opts []string
+		want string // the output, or what the error says
+		said string // a warning of the command line
+	}{
+		{nil, "is_linux", ""},
+		{[]string{"-A", "machine=vax"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-Amachine=vax"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine(vax)"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine = vax"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine=(vax)"}, "is_linux has_machine", "extra tokens at end of #assert directive"}, // the answer ends at the first ")"
+		{[]string{"-A", "machine=pdp"}, "is_linux has_machine", ""},
+		{[]string{"-A", "-machine=vax", "-A", "machine=vax"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine=vax", "-A", "-machine=vax"}, "is_linux", ""},
+		{[]string{"-A", "machine=vax", "-A", "-machine=pdp"}, "is_vax is_linux has_machine", ""},
+		{[]string{"-A", "machine=vax", "-A", "machine=pdp", "-A", "-machine"}, "is_linux", ""},
+		{[]string{"-A", "cpu=arm", "-A", "-system"}, "has_cpu", ""},
+		{[]string{"-A", "-system=linux"}, "", ""},
+		{[]string{"-D", "X=1", "-A", "cpu=X"}, "is_linux has_cpu cpu_x", ""}, // the answer is not expanded
+		{[]string{"-Asystem=linux"}, "is_linux", `"system" re-asserted`},
+		{[]string{"-A", "machine=vax", "-A", "machine=vax"}, "is_vax is_linux has_machine", `"machine" re-asserted`},
+		{[]string{"-A", "machine"}, "error", "missing '(' after predicate"},
+		{[]string{"-A", "-"}, "error", "assertion without predicate"},
+		{[]string{"-A", "machine="}, "error", "predicate's answer is empty"},
+		{[]string{"-A", "=vax"}, "error", "predicate must be an identifier"},
+	} {
+		for _, cc := range compilers {
+			for _, mode := range []string{"", "-pedantic", "-w"} {
+				r := runIn(t, dir, cc, append(append(strings.Fields(mode), tt.opts...), "-E", "-P", "t.c")...)
+				said := saidOf(strings.NewReplacer("<command-line>:", "cmd:0:", "<cmdline>:1:", "cmd:0:").Replace(r.stderr))
+				said = slices.DeleteFunc(said, func(line string) bool { return !strings.HasPrefix(line, "cmd:0:") })
+				wantSaid := []string(nil)
+				if tt.said != "" && (mode != "-w" || tt.want == "error") {
+					wantSaid = []string{"cmd:0: " + tt.said}
+				}
+				ok := r.status == 0 && ppTokens(r.stdout) == ppTokens(tt.want)
+				if tt.want == "error" {
+					ok = r.status != 0
+				}
+				if !ok || !slices.Equal(said, wantSaid) {
+					t.Errorf("%s %s %q: status %d, output %q, want %q; said %q, want %q", filepath.Base(cc), mode, tt.opts,
+						r.status, strings.Join(strings.Fields(r.stdout), " "), tt.want, said, wantSaid)
+				}
 			}
 		}
 	}

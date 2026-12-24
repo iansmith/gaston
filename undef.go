@@ -21,6 +21,9 @@ func (u undefFlags) Set(name string) error {
 
 // macroDirective returns the directive that the -D or -U option d stands for.
 func macroDirective(d string) string {
+	if assertion, ok := strings.CutPrefix(d, assertMark); ok {
+		return assertionDirective(assertion)
+	}
 	if name, ok := strings.CutPrefix(d, undefMark); ok {
 		return "#undef " + name + "\n"
 	}
@@ -38,7 +41,9 @@ func macroArgs(defines []string) []string {
 		args = append(args, "-ffreestanding")
 	}
 	for _, d := range defines {
-		if name, ok := strings.CutPrefix(d, undefMark); ok {
+		if assertion, ok := strings.CutPrefix(d, assertMark); ok {
+			args = append(args, "-A", assertion)
+		} else if name, ok := strings.CutPrefix(d, undefMark); ok {
 			args = append(args, "-U", name)
 		} else {
 			args = append(args, "-D", d)

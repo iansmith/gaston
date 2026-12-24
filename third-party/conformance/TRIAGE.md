@@ -85,6 +85,8 @@ PR #116: `tinycc/13_integer_literals` passes in both modes (binary constants).
 PR #117: `c-testsuite/00129` passes in both modes (a label with the name of a
 typedef).
 
+PR #118: no change in either mode.
+
 Three run-time results are explained and are not defects of the compiler:
 
 - `tinycc/137_funcall_struct_args` (WRONG-EXIT, 0 where gcc's binary exits 26):
@@ -270,12 +272,12 @@ open.
 
 ## The compile-only suite (`results-compile.txt`)
 
-1,927 files of `gcc.c-torture/compile`, measured on master after PR #117,
+1,927 files of `gcc.c-torture/compile`, measured on master after PR #118,
 reference gcc 13.3:
 
 | PASS | SKIP-REF | SKIP-FEATURE | COMPILE-FAIL |
 |---:|---:|---:|---:|
-| 1783 | 29 | 104 | 11 |
+| 1785 | 29 | 104 | 9 |
 
 SKIP-FEATURE: 45 use `vector_size`, 22 nested functions (listed in
 `skip-feature.txt`), 24 fall under the decision on inline asm (11 `asm goto`,
@@ -290,7 +292,5 @@ The failures, by cause:
 |--:|---|---|
 | 5 | `transparent_union` (GNU-extensions lane, in progress) | `960201-1`, `pr34334`, `pr34885`, `pr46866`, `pr91001` |
 | 2 | unsupported builtins that stay refused: `__builtin_apply`, `__builtin_va_arg_pack` | `930623-1`, `pr37669` |
-| 1 | `__attribute__((mode))` on an enumerated type (GNU-extensions lane, in progress) | `20040901-1` |
-| 1 | `__attribute__((copy))` (GNU-extensions lane, in progress) | `20190827-1` |
 | 1 | a `__uint128_t` bit-field of 124 bits (stays refused) | `bitfield-1` |
 | 1 | `-fpack-struct`, which the driver refuses | `pr67106` |

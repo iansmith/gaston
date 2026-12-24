@@ -19,6 +19,7 @@ import (
 type macroDef struct {
 	params   []string // nil = object-like; non-nil (possibly empty) = function-like
 	variadic bool     // the last parameter takes all remaining arguments
+	system   bool     // a variadic macro of a system header, see variadicMacro
 	body     []bodyTok
 	written  []ppTok                               // the replacement list as written, see sameDefinition
 	dynamic  func(p *preprocessor, at ppTok) ppTok // set for __LINE__ and the like
@@ -68,9 +69,10 @@ func (t ppTok) is(punct string) bool { return t.kind == ppPunct && t.text == pun
 // bodyTok is a token of a macro's replacement list.
 type bodyTok struct {
 	ppTok
-	param     int  // index of the parameter it names, or -1
-	stringify bool // the parameter is the operand of #
-	paste     bool // ## stands between this token and the next
+	param     int       // index of the parameter it names, or -1
+	stringify bool      // the parameter is the operand of #
+	paste     bool      // ## stands between this token and the next
+	opt       []bodyTok // not nil: this is "__VA_OPT__(...)" with these tokens in it, see vaopt.go
 }
 
 // ppContext is a list of tokens that is read before the rest of the source.
@@ -95,6 +97,8 @@ type ppFile struct {
 	system   bool   // a system header
 	src      string // text with line splices removed
 	splices  []int  // offsets in src where a backslash-newline was removed
+	spaced   []bool // for each of splices: white space came between the two
+	slashes  bool   // its "//" comments have been reported, see lineCommentAt
 	pos      int    // offset of the next line in src
 	line     int    // its line number
 	conds    []condFrame
@@ -409,7 +413,7 @@ uintmax_t wcstoumax(const wchar_t *s, wchar_t **end, int base);
 /* gaston built-in <locale.h> */
 #ifndef _LOCALE_H
 #define _LOCALE_H
-#define NULL 0
+` + gastonFeatures + `#define NULL 0
 struct lconv {
     char *decimal_point;
     char *thousands_sep;
@@ -445,6 +449,23 @@ struct lconv {
 #define LC_MESSAGES 6
 char *setlocale(int category, const char *locale);
 struct lconv *localeconv(void);
+#ifdef _GASTON_POSIX
+typedef struct __locale_t *locale_t;
+/* The masks and numbers are those of the library's own header. */
+#define LC_COLLATE_MASK  (1 << LC_COLLATE)
+#define LC_CTYPE_MASK    (1 << LC_CTYPE)
+#define LC_MONETARY_MASK (1 << LC_MONETARY)
+#define LC_NUMERIC_MASK  (1 << LC_NUMERIC)
+#define LC_TIME_MASK     (1 << LC_TIME)
+#define LC_MESSAGES_MASK (1 << LC_MESSAGES)
+#define LC_ALL_MASK      (LC_COLLATE_MASK | LC_CTYPE_MASK | LC_MONETARY_MASK | \
+                          LC_NUMERIC_MASK | LC_TIME_MASK | LC_MESSAGES_MASK)
+#define LC_GLOBAL_LOCALE ((locale_t)-1)
+locale_t duplocale(locale_t loc);
+void freelocale(locale_t loc);
+locale_t newlocale(int mask, const char *name, locale_t base);
+locale_t uselocale(locale_t loc);
+#endif
 #endif
 `,
 	"complex.h": `
@@ -571,7 +592,7 @@ long double _Complex clog10l(long double _Complex z);
 /* gaston built-in <string.h> */
 #ifndef _STRING_H
 #define _STRING_H
-typedef unsigned long size_t;
+` + gastonFeatures + `typedef unsigned long size_t;
 void *memcpy(void *dst, const void *src, size_t n);
 void *memmove(void *dst, const void *src, size_t n);
 void *memset(void *s, int c, size_t n);
@@ -597,6 +618,34 @@ size_t strnlen(const char *s, size_t maxlen);
 int    strcoll(const char *s1, const char *s2);
 size_t strxfrm(char *dst, const char *src, size_t n);
 char  *strpbrk(const char *s, const char *accept);
+#ifdef _GASTON_POSIX
+typedef struct __locale_t *locale_t;
+char *stpcpy(char *dst, const char *src);
+char *stpncpy(char *dst, const char *src, size_t n);
+char *strdup(const char *s);
+char *strndup(const char *s, size_t n);
+char *strsignal(int sig);
+char *strerror_l(int errnum, locale_t loc);
+int strcoll_l(const char *s1, const char *s2, locale_t loc);
+size_t strxfrm_l(char *dst, const char *src, size_t n, locale_t loc);
+void *memmem(const void *haystack, size_t haystacklen, const void *needle, size_t needlelen);
+#endif
+#ifdef _GASTON_XOPEN
+void *memccpy(void *dst, const void *src, int c, size_t n);
+#endif
+#ifdef _GASTON_BSD
+char *strsep(char **stringp, const char *delim);
+size_t strlcat(char *dst, const char *src, size_t size);
+size_t strlcpy(char *dst, const char *src, size_t size);
+void explicit_bzero(void *s, size_t n);
+#endif
+#ifdef _GNU_SOURCE
+int strverscmp(const char *s1, const char *s2);
+char *strchrnul(const char *s, int c);
+char *strcasestr(const char *haystack, const char *needle);
+void *memrchr(const void *s, int c, size_t n);
+void *mempcpy(void *dst, const void *src, size_t n);
+#endif
 #endif
 `,
 	"stdio.h":  stdioHeader,
@@ -606,7 +655,7 @@ char  *strpbrk(const char *s, const char *accept);
 /* gaston built-in <stdlib.h> */
 #ifndef _STDLIB_H
 #define _STDLIB_H
-typedef unsigned long size_t;
+` + gastonFeatures + `typedef unsigned long size_t;
 void *malloc(size_t size);
 void *calloc(size_t nmemb, size_t size);
 void *realloc(void *ptr, size_t size);
@@ -659,6 +708,48 @@ int    mbtowc(wchar_t *pwc, const char *s, size_t n);
 int    wctomb(char *s, wchar_t wc);
 size_t mbstowcs(wchar_t *dst, const char *src, size_t n);
 size_t wcstombs(char *dst, const wchar_t *src, size_t n);
+#ifdef _GASTON_POSIX
+int setenv(const char *name, const char *value, int overwrite);
+int unsetenv(const char *name);
+int mkstemp(char *tmpl);
+int getsubopt(char **optionp, char *const *tokens, char **valuep);
+int rand_r(unsigned int *seed);
+#endif
+#ifdef _GASTON_XOPEN
+long random(void);
+void srandom(unsigned int seed);
+int putenv(char *string);
+char *l64a(long value);
+long a64l(const char *s);
+double drand48(void);
+double erand48(unsigned short xsubi[3]);
+long lrand48(void);
+long nrand48(unsigned short xsubi[3]);
+long mrand48(void);
+long jrand48(unsigned short xsubi[3]);
+void srand48(long seed);
+unsigned short *seed48(unsigned short seed16v[3]);
+void lcong48(unsigned short param[7]);
+#endif
+#ifdef _GASTON_BSD
+char *mktemp(char *tmpl);
+int mkstemps(char *tmpl, int suffixlen);
+int mkostemps(char *tmpl, int suffixlen, int flags);
+void *valloc(size_t size);
+void *memalign(size_t alignment, size_t size);
+void *reallocarray(void *ptr, size_t nmemb, size_t size);
+void qsort_r(void *base, size_t nmemb, size_t size,
+             int (*cmp)(const void *, const void *, void *), void *arg);
+#endif
+#ifdef _GNU_SOURCE
+struct __locale_t;
+char *ecvt(double value, int ndigit, int *decpt, int *sign);
+char *fcvt(double value, int ndigit, int *decpt, int *sign);
+char *gcvt(double value, int ndigit, char *buf);
+float strtof_l(const char *s, char **end, struct __locale_t *loc);
+double strtod_l(const char *s, char **end, struct __locale_t *loc);
+long double strtold_l(const char *s, char **end, struct __locale_t *loc);
+#endif
 #endif
 `,
 	"alloca.h": `
@@ -672,7 +763,7 @@ size_t wcstombs(char *dst, const wchar_t *src, size_t n);
 /* gaston built-in <unistd.h> */
 #ifndef _UNISTD_H
 #define _UNISTD_H
-typedef long off_t;
+` + gastonFeatures + `typedef long off_t;
 typedef long ssize_t;
 typedef unsigned long size_t;
 typedef int  pid_t;
@@ -711,6 +802,16 @@ int     symlink(const char *target, const char *linkpath);
 #define SEEK_END 2
 #define _SC_PAGESIZE 30
 off_t lseek(int fd, off_t offset, int whence);
+/* musl declares getopt under no macro. */
+extern char *optarg;
+extern int optind, opterr, optopt;
+int getopt(int argc, char *const argv[], const char *optstring);
+#ifdef _GASTON_XOPEN
+void swab(const void *from, void *to, ssize_t n);
+#endif
+#ifdef _GNU_SOURCE
+extern char **environ;
+#endif
 #endif
 `,
 	"sched.h": `
@@ -1280,7 +1381,7 @@ void __tgmath_real_function_with_complex_argument(void);
 /* gaston built-in <time.h> */
 #ifndef _TIME_H
 #define _TIME_H
-typedef unsigned long size_t;
+` + gastonFeatures + `typedef unsigned long size_t;
 typedef long time_t;
 typedef long clock_t;
 typedef long suseconds_t;
@@ -1307,6 +1408,21 @@ size_t strftime(char *s, size_t max, const char *fmt, const struct tm *tm);
 #define CLOCKS_PER_SEC 1000000L
 char *asctime(const struct tm *tm);
 char *ctime(const time_t *t);
+#ifdef _GASTON_POSIX
+typedef struct __locale_t *locale_t;
+size_t strftime_l(char *s, size_t max, const char *fmt, const struct tm *tm, locale_t loc);
+struct tm *gmtime_r(const time_t *timep, struct tm *result);
+struct tm *localtime_r(const time_t *timep, struct tm *result);
+char *asctime_r(const struct tm *tm, char *buf);
+char *ctime_r(const time_t *timep, char *buf);
+void tzset(void);
+#endif
+#ifdef _GASTON_XOPEN
+char *strptime(const char *s, const char *format, struct tm *tm);
+#endif
+#ifdef _GASTON_BSD
+time_t timegm(struct tm *tm);
+#endif
 #endif
 `,
 	"sys/mman.h": `
@@ -1332,7 +1448,7 @@ int munmap(void *addr, size_t len);
 /* gaston built-in <ctype.h> */
 #ifndef _CTYPE_H
 #define _CTYPE_H
-int isalpha(int c);
+` + gastonFeatures + `int isalpha(int c);
 int isdigit(int c);
 int isalnum(int c);
 int isspace(int c);
@@ -1346,6 +1462,25 @@ int toupper(int c);
 int tolower(int c);
 int isblank(int c);
 int isgraph(int c);
+#ifdef _GASTON_POSIX
+typedef struct __locale_t *locale_t;
+int isalnum_l(int c, locale_t loc);
+int isalpha_l(int c, locale_t loc);
+int isblank_l(int c, locale_t loc);
+int iscntrl_l(int c, locale_t loc);
+int isdigit_l(int c, locale_t loc);
+int isgraph_l(int c, locale_t loc);
+int islower_l(int c, locale_t loc);
+int isprint_l(int c, locale_t loc);
+int ispunct_l(int c, locale_t loc);
+int isspace_l(int c, locale_t loc);
+int isupper_l(int c, locale_t loc);
+int isxdigit_l(int c, locale_t loc);
+int tolower_l(int c, locale_t loc);
+int toupper_l(int c, locale_t loc);
+int isascii(int c);
+int toascii(int c);
+#endif
 #endif
 `,
 	"stdnoreturn.h": `
@@ -1360,7 +1495,7 @@ int isgraph(int c);
 /* gaston built-in <signal.h> */
 #ifndef _SIGNAL_H
 #define _SIGNAL_H
-typedef int sig_atomic_t;
+` + gastonFeatures + `typedef int sig_atomic_t;
 typedef void (*sighandler_t)(int);
 typedef unsigned long sigset_t;
 struct sigaction {
@@ -1395,6 +1530,9 @@ int sigfillset(sigset_t *set);
 int sigaddset(sigset_t *set, int signum);
 sighandler_t signal(int signum, sighandler_t handler);
 int raise(int sig);
+#ifdef _GASTON_POSIX
+void psignal(int sig, const char *message);
+#endif
 #endif
 `,
 	"poll.h": `
@@ -1517,6 +1655,27 @@ type preprocessor struct {
 	lines       int             // number of source lines read so far
 	end         srcPos          // of the file read last
 }
+
+// gastonFeatures makes of the feature macros what musl's <features.h> does, for
+// the headers that declare by them. libc/ has its text where it needs it.
+const gastonFeatures = `
+#ifndef _GASTON_FEATURES
+#define _GASTON_FEATURES 1
+#if !defined(_GNU_SOURCE) && !defined(_BSD_SOURCE) && !defined(_DEFAULT_SOURCE) && !defined(_XOPEN_SOURCE) && \
+    !defined(_POSIX_SOURCE) && !defined(_POSIX_C_SOURCE) && !defined(__STRICT_ANSI__)
+#define _GASTON_BARE 1
+#endif
+#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE) || defined(_DEFAULT_SOURCE) || defined(_GASTON_BARE)
+#define _GASTON_BSD 1
+#endif
+#if defined(_GASTON_BSD) || defined(_XOPEN_SOURCE)
+#define _GASTON_XOPEN 1
+#endif
+#if defined(_GASTON_XOPEN) || defined(_POSIX_SOURCE) || defined(_POSIX_C_SOURCE)
+#define _GASTON_POSIX 1
+#endif
+#endif
+`
 
 // defaultLibcDir is the gaston standard library header directory, always
 // searched last (after any caller-supplied paths) before the virtual fallback,
@@ -1951,9 +2110,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* __attribute__((...)) is parsed directly by the lexer; only the         */
 /* lesser-known single-underscore variant needs a macro fallback.         */
 #define _ATTRIBUTE(x)
-/* As picolibc's <sys/cdefs.h> defines it where __has_attribute(__noinline__) */
-/* is 1, so that its definition is no other one.                              */
-#define __noinline __attribute__((__noinline__))
 
 /* ── long double builtins: arithmetic uses double path (low 64 bits) ── */
 #define __builtin_copysignl(x,y)  __builtin_copysign((double)(x),(double)(y))
@@ -1996,6 +2152,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__TIME__"] = text(func(p *preprocessor) string { return p.started.Format("15:04:05") })
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
+	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
 	if useLongDouble64 {
 		// Not of binary128, whose arithmetic is double's.
@@ -2060,7 +2217,9 @@ func (p *preprocessor) dumpMacros() string {
 			if i > 0 && !def.body[i-1].paste {
 				out.WriteString(tok.ws)
 			}
-			if tok.stringify {
+			if tok.opt != nil {
+				out.WriteString(def.vaOptText(tok))
+			} else if tok.stringify {
 				out.WriteString("#" + def.params[tok.param])
 			} else {
 				out.WriteString(tok.text)
@@ -2206,6 +2365,7 @@ func (p *preprocessor) pushFile(src, name, path string, pathDir int) {
 		if strings.HasSuffix(line, "\\") {
 			text.WriteString(line[:len(line)-1])
 			f.splices = append(f.splices, text.Len())
+			f.spaced = append(f.spaced, len(line) < nl)
 		} else {
 			text.WriteString(src[:nl+1])
 		}
@@ -2254,6 +2414,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 	comment := false
 	countSplices := func() {
 		for len(f.splices) > 0 && f.splices[0] <= i {
+			p.spliced(f)
 			f.splices = f.splices[1:]
 			f.line++
 		}
@@ -2264,10 +2425,11 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 		case c == ' ' || c == '\t' || c == '\f' || c == '\v' || c == '\r':
 			i++
 			continue
-		case strings.HasPrefix(src[i:], "//"):
+		case strings.HasPrefix(src[i:], "//") && p.lineCommentAt(f, toks, i):
 			end := i + strings.IndexByte(src[i:], '\n')
+			countSplices()
+			p.lineComment(f, i, end)
 			if p.keepComments {
-				countSplices()
 				toks = append(toks, p.commentToken(f, src[i:end], f.line, first))
 				ws = end
 			}
@@ -2286,6 +2448,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 				continue
 			}
 			end += i + 4
+			p.blockComment(f, i, end)
 			f.line += strings.Count(src[i:end], "\n")
 			if p.keepComments {
 				toks = append(toks, p.commentToken(f, src[i:end], start, first))
@@ -2329,6 +2492,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 	f.line++
 	f.pos = i
 	p.lines += f.line - first
+	p.variableNames(f, toks)
 	return toks
 }
 
@@ -2402,13 +2566,7 @@ func scanPPToken(s string, i int) (ppKind, int) {
 		return 0
 	}
 	// A string literal or character constant, with its encoding prefix.
-	q := i
-	switch {
-	case strings.HasPrefix(s[i:], `u8"`):
-		q = i + 2
-	case (c == 'L' || c == 'u' || c == 'U') && (next(i+1) == '"' || next(i+1) == '\''):
-		q = i + 1
-	}
+	q := i + prefixLen(s, i)
 	if quote := s[q]; quote == '"' || quote == '\'' {
 		for j := q + 1; j < len(s) && s[j] != '\n'; j++ {
 			if s[j] == '\\' {
@@ -2450,7 +2608,7 @@ func scanPPToken(s string, i int) (ppKind, int) {
 		return ppIdent, j
 	}
 	for _, op := range punctuators {
-		if strings.HasPrefix(s[i:], op) {
+		if strings.HasPrefix(s[i:], op) && !noDigraph(op) {
 			return ppPunct, i + len(op)
 		}
 	}
@@ -2656,6 +2814,7 @@ func (p *preprocessor) collectArgs(def *macroDef, name ppTok) ([][]ppTok, bool) 
 			depth++
 		case t.is(")"):
 			if depth == 0 {
+				p.callEnds(def, name, args, t)
 				return p.checkArgs(def, name, args)
 			}
 			depth--
@@ -2694,9 +2853,14 @@ func (p *preprocessor) checkArgs(def *macroDef, name ppTok, args [][]ppTok) ([][
 // substitute returns the replacement list of def with the arguments put in and
 // the # and ## operators executed.
 func (p *preprocessor) substitute(def *macroDef, name ppTok, args [][]ppTok) []ppTok {
+	return p.substituteWith(def, name, args, make([][]ppTok, len(args)))
+}
+
+// substituteWith is substitute with the expanded arguments that are known:
+// expanded has an element for each argument, filled when first needed.
+func (p *preprocessor) substituteWith(def *macroDef, name ppTok, args, expanded [][]ppTok) []ppTok {
 	var out []ppTok
-	expanded := make([][]ppTok, len(args)) // filled when first needed
-	pasting := false                       // the next token is the right operand of ##
+	pasting := false // the next token is the right operand of ##
 	call := name.pos.call
 	if call == nil {
 		call = &macroCall{name.text, name.pos}
@@ -2710,6 +2874,8 @@ func (p *preprocessor) substitute(def *macroDef, name ppTok, args [][]ppTok) []p
 	for _, b := range def.body {
 		var seg []ppTok
 		switch {
+		case b.opt != nil:
+			seg = p.vaOptTokens(def, name, args, expanded, b, bodyPos(b))
 		case b.param < 0:
 			t := b.ppTok
 			t.line, t.outLine, t.pos = name.line, name.outLine, bodyPos(b)
@@ -2897,6 +3063,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		}
 
 	case "include", "include_next", "import":
+		p.includeForm(dir, line)
 		p.include(dir, rest, line)
 
 	case "line":
@@ -3095,9 +3262,12 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 			def.body[len(def.body)-1].paste = true
 			continue
 		}
-		if def.variadic && t.text == "__VA_OPT__" {
-			p.errorAt(line, "#define %s: __VA_OPT__ is not supported", name)
-			return
+		if n, ok := p.vaOpt(def, name, toks[i:], line); n > 0 {
+			if !ok {
+				return
+			}
+			i += n - 1
+			continue
 		}
 		b := bodyTok{ppTok: t, param: -1}
 		if def.params != nil && isHash(t) {
@@ -3136,11 +3306,13 @@ func (p *preprocessor) defineParams(def *macroDef, name string, toks []ppTok, li
 		case toks[i].is("..."):
 			param = "__VA_ARGS__"
 			def.variadic = true
+			p.variadicMacro(def, line, false)
 		case toks[i].kind != ppIdent:
 			return bad("expected parameter name, found %q", param)
 		case i+1 < len(toks) && toks[i+1].is("..."): // GCC extension: named variable arguments
 			def.variadic = true
 			i++
+			p.variadicMacro(def, line, true)
 		}
 		if def.paramIndex(ppTok{kind: ppIdent, text: param}) >= 0 {
 			return bad("duplicate macro parameter %q", param)
@@ -3861,13 +4033,18 @@ func (e *ifEval) char(text string) ifValue {
 		}
 		chars = append(chars, v)
 	}
-	if msg := charConstantWarning(prefix != "", len(chars)); msg != "" {
+	if msg := charConstantWarning(prefix != "", len(chars)); msg != "" && prefix == "u8" {
+		e.fail("%s", msg) // C2X's u8'a' is one byte
+		return ifValue{}
+	} else if msg != "" {
 		e.warned = append(e.warned, msg)
 	}
 	last := chars[len(chars)-1]
 	switch {
 	case prefix == "u":
 		return ifValue{uint64(last & 0xffff), true}
+	case prefix == "u8":
+		return ifValue{uint64(last & 0xff), true}
 	case prefix != "":
 		return ifValue{uint64(last), true}
 	case len(chars) == 1:

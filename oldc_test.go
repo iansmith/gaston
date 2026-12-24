@@ -50,6 +50,9 @@ var oldCPrograms = []string{
 	"pragma_extname_macro",
 	"unnamed_param",
 	"decimal_int128",
+	"file_name_macro",
+	"c90_slashes",
+	"va_opt",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
@@ -57,6 +60,7 @@ var oldCPrograms = []string{
 var oldCProgramOptions = map[string][]string{
 	"trigraph":            {"-trigraphs"},
 	"gnu_inline_override": {"-fgnu89-inline"},
+	"c90_slashes":         {"-std=c89"},
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -76,8 +80,11 @@ func TestOldCPrograms(t *testing.T) {
 			obj, bin := filepath.Join(dir, name+".o"), filepath.Join(dir, name)
 			opts := oldCProgramOptions[name]
 			trigraphsOption, gnu89Inline = slices.Contains(opts, "-trigraphs"), slices.Contains(opts, "-fgnu89-inline")
+			if slices.Contains(opts, "-std=c89") {
+				cStd, _ = parseCStandard("c89")
+			}
 			_, err = quietly(t, func() error { return compileObjPath(src, obj, nil) })
-			trigraphsOption, gnu89Inline = false, false
+			trigraphsOption, gnu89Inline, cStd = false, false, gnu17
 			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}
@@ -735,6 +742,10 @@ func TestNoSemicolonAtEndOfStruct(t *testing.T) {
 		{"#define M struct m { int z }\nM;", []string{"1: " + missing, "2: note: in expansion of macro 'M'"}},
 		{"struct n { int a <: 2 :> %>;", []string{"1: " + missing}},
 		{"struct k { int x; };\nenum en { A, B };\nint a[] = { 1, 2 };\nstruct s { int x; struct { int y; }; } v = { 1, { 2 } };", nil},
+		// The "}" of an enum with attributes, which is no struct's.
+		{"enum __attribute__((packed)) e { A, B };\nenum __attribute__((packed)) e2 { A2, B2 } v;\ntypedef enum __attribute__((packed)) { C, D } T;\nT t = D;", nil},
+		{"struct s { enum __attribute__((packed)) { X, Y } f; int g };", []string{"1: " + missing}},
+		{"struct t { int g;\nenum __attribute__((packed)) en { P, Q } f\n};\nenum __attribute__((packed)) en w = Q;", []string{"3: " + missing}},
 	} {
 		saidInModes(t, "", tt.src, tt.want)
 	}
