@@ -1,0 +1,21 @@
+arm 0
+after the if statement
+arm 1
+back(1) returns
+after the if statement
+other arm 1
+the other arm
+returned 7
+other arm 2
+back(2) returns
+the other arm
+returned 7
+for 0
+here(0) returns
+after the for statement
+while 0
+here(3) returns
+after the while statement
+the end of main
+back(3) returns
+the next function

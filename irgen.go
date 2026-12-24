@@ -310,8 +310,10 @@ func (g *irGen) genFunc(n *Node) {
 	g.cleanup = cleanupState{atLabel: map[string][]liveCleanup{}}
 	g.genCompound(body)
 
-	// Implicit void return at end of function.
-	g.emitReturn(Quad{Op: IRReturn})
+	// Implicit void return at end of function, if something reaches it.
+	if g.ends(body, true) {
+		g.emitReturn(Quad{Op: IRReturn})
+	}
 	g.genGotoPads()
 	g.resolveGotos()
 	g.prog.Funcs = append(g.prog.Funcs, g.fn)
@@ -516,7 +518,9 @@ func (g *irGen) genIf(n *Node) {
 	if dead {
 		// Neither the condition nor the start of an arm is reached.
 		g.genDead(then, entry.noCases)
-		g.emitJump(endLabel)
+		if g.ends(then, false) {
+			g.emitJump(endLabel)
+		}
 		g.genDead(els, entry.noCases)
 		g.emitLabel(endLabel)
 		return
@@ -551,7 +555,10 @@ func (g *irGen) genIf(n *Node) {
 		g.emitLabel(elseLabel)
 		return
 	}
-	g.emitJump(endLabel)
+	// The jump past the other arm, if something reaches it.
+	if g.ends(then, known != condFalse) {
+		g.emitJump(endLabel)
+	}
 	g.emitLabel(elseLabel)
 	if known == condTrue {
 		g.genDead(els, false)
