@@ -141,7 +141,7 @@ func (l *lexer) checkDefinitionStorage(ds *DeclSpec) {
 func (l *lexer) pedantic(msg string) {
 	switch class := warningClass(msg); {
 	case l.scope.extension > 0 && extensionAllows(class):
-	case pedanticErrors && warnOpts.pedanticError(class):
+	case pedanticErrorAt(l.srcPos, class):
 		l.Error(msg)
 	default:
 		l.warn(msg)

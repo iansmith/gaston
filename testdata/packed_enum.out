@@ -1,0 +1,14 @@
+sizes 1 1 2 2 4 4 8 8
+align 1 2 4 8
+after 1 1 1, unpacked 4 4 4 4
+constants 4 4 8
+structs 6 8 2 4, offsets 2 4
+values 1 -1 1 -25536, 1 1
+arithmetic 0 -127 4
+generic 1 1 1 1 1
+fields 3 63 -1
+bytes 2 3 1 x
+at -> escape
+bracket -> at
+dollar -> bracket
+escape -> dollar

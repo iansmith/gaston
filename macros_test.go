@@ -1,8 +1,10 @@
 package main
 
 import (
+	"maps"
 	"math/big"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -257,6 +259,105 @@ func TestPredefinedMacros(t *testing.T) {
 			if _, ok := listed(gastonOnly, name); !ok {
 				t.Errorf("%v: %s (%q) is not gcc's and not listed", m.args, name, have)
 			}
+		}
+	}
+}
+
+// The options that permit what gaston does not do show in the predefined
+// macros as they do with gcc (testdata/gccmacros/math-options.txt).
+func TestMathOptionMacros(t *testing.T) {
+	bin := driverBin(t)
+	dir := t.TempDir()
+	data, err := os.ReadFile("testdata/gccmacros/math-options.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	macros := func(args []string) map[string]bool {
+		got := runIn(t, dir, bin, append(args, "-w", "-E", "-dM", "-")...)
+		if got.status != 0 {
+			t.Fatalf("%v: %s", args, got.stderr)
+		}
+		m := map[string]bool{}
+		for _, l := range strings.Split(got.stdout, "\n") {
+			// __NO_INLINE__ is of -O, which gaston does not follow.
+			if l != "" && !strings.HasPrefix(l, "#define __NO_INLINE__ ") {
+				m[l] = true
+			}
+		}
+		return m
+	}
+	base := macros(nil)
+	var options []string
+	want := map[string]bool{}
+	cases := 0
+	check := func() {
+		if options == nil {
+			return
+		}
+		cases++
+		got := map[string]bool{}
+		with := macros(options)
+		for l := range with {
+			if !base[l] {
+				got["+"+l] = true
+			}
+		}
+		for l := range base {
+			if !with[l] {
+				got["-"+l] = true
+			}
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("%v: changes %v; gcc %v", options, slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+		}
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if list, ok := strings.CutPrefix(line, "@ "); ok {
+			check()
+			options, want = strings.Fields(list), map[string]bool{}
+		} else if strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-") {
+			want[line] = true
+		}
+	}
+	check()
+	if cases < 50 {
+		t.Errorf("only %d cases", cases)
+	}
+}
+
+// A known difference that stays (third-party/programs/README.md): no -O level
+// says the code is optimized. Code under #ifdef __OPTIMIZE__ relies on calls
+// being removed that gaston keeps, so defining it would break the link.
+func TestNoOptimizeMacros(t *testing.T) {
+	bin := driverBin(t)
+	dir := t.TempDir()
+	for _, level := range []string{"-O", "-O1", "-O2", "-O3", "-Os", "-Oz", "-Og", "-Ofast"} {
+		got := runIn(t, dir, bin, level, "-E", "-dM", "-")
+		m := macroTable(got.stdout)
+		_, optimize := m["__OPTIMIZE__"]
+		_, size := m["__OPTIMIZE_SIZE__"]
+		if _, noInline := m["__NO_INLINE__"]; got.status != 0 || optimize || size || !noInline {
+			t.Errorf("%s: __OPTIMIZE__ %v, __OPTIMIZE_SIZE__ %v, __NO_INLINE__ %v, status %d", level, optimize, size, noInline, got.status)
+		}
+	}
+}
+
+// Under -mstrict-align the macro that offers unaligned access is gone, unlike
+// gcc 13, whose own code then keeps to alignment while gaston's does not.
+func TestStrictAlignMacro(t *testing.T) {
+	bin := driverBin(t)
+	dir := t.TempDir()
+	for _, tt := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, true},
+		{[]string{"-mstrict-align"}, false},
+		{[]string{"-mstrict-align", "-mno-strict-align"}, true},
+	} {
+		got := runIn(t, dir, bin, append(tt.args, "-E", "-dM", "-")...)
+		if _, ok := macroTable(got.stdout)["__ARM_FEATURE_UNALIGNED"]; ok != tt.want {
+			t.Errorf("%v: __ARM_FEATURE_UNALIGNED defined %v, want %v", tt.args, ok, tt.want)
 		}
 	}
 }

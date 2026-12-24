@@ -11,6 +11,9 @@ DL=$ROOT/build/dl
 die() { echo "fetch.sh: $*" >&2; exit 1; }
 
 mkdir -p "$DL" "$SRC"
+# Some packages carry Go files (git's contrib/): a go.mod of its own keeps the
+# sources out of gaston's module, so "go build ./..." and "go vet ./..." pass them by.
+printf 'module programs-src\n' > "$SRC/go.mod"
 TMP=$(mktemp -d "$DL/tmp.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
@@ -144,6 +147,11 @@ fetch mbedtls-3.6.2 mbedtls-3.6.2.tar.bz2 \
 fetch busybox-1.36.1 busybox-1.36.1.tar.bz2 \
 	b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314 \
 	https://busybox.net/downloads/busybox-1.36.1.tar.bz2
+# git is built by cmd/buildsys, with its own Makefile. The checksum is the one
+# of kernel.org's sha256sums.asc, whose signature was not checked.
+fetch git-2.45.2 git-2.45.2.tar.xz \
+	51bfe87eb1c02fed1484051875365eeab229831d30d0cec5d89a14f9e40e9adb \
+	https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.45.2.tar.xz
 # The packages of cmd/buildsys that progtest does not compile. The checksums are
 # of tarballs whose GNU signatures verified against gnu-keyring.gpg.
 fetch sed-4.9 sed-4.9.tar.xz \

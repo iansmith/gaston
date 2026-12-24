@@ -607,14 +607,26 @@ func TestPPPragma(t *testing.T) {
 	})
 	ppErrors(t, []ppError{
 		{"operator_syntax", "_Pragma(once)\n", "a.c:1: _Pragma takes a parenthesized string literal"},
-		{"error", "#pragma GCC error \"stop\"\n", "a.c:1: #pragma GCC error \"stop\""},
+		{"error", "#pragma GCC error \"stop\"\n", "a.c:1: stop"}, // gcc: "error: stop"
 	})
-	// gcc implements these; without them the program would mean something else.
-	// (#pragma pack is implemented: pragmapack.go.)
-	for _, name := range []string{"weak", "redefine_extname", "scalar_storage_order"} {
+	// gcc implements this one; without it the program would mean something
+	// else. (#pragma pack is implemented: pragmapack.go.)
+	for _, name := range []string{"scalar_storage_order"} {
 		_, diags := ppFiles(t, map[string]string{"a.c": "#pragma " + name + " x\n"})
 		if want := "a.c:1: #pragma " + name + " is not supported\n"; diags != want {
 			t.Errorf("#pragma %s:\n got: %s\nwant: %s", name, diags, want)
+		}
+	}
+	// These go on to the compiler, checked (pragmasym.go).
+	for _, tt := range []struct{ src, out, diags string }{
+		{"#pragma weak x\n", "#pragma weak(x)", ""},
+		{"#pragma weak x = y\n", "#pragma weak(x=y)", ""},
+		{"#define N n\n#pragma redefine_extname x N\n", "#pragma redefine_extname(x,n)", ""},
+		{"#pragma redefine_extname x\n", "", "a.c:1: warning: malformed '#pragma redefine_extname', ignored\n"},
+	} {
+		out, diags := ppFiles(t, map[string]string{"a.c": tt.src})
+		if strings.TrimSpace(out) != tt.out || diags != tt.diags {
+			t.Errorf("%s:\n got: %q, %q\nwant: %q, %q", tt.src, out, diags, tt.out, tt.diags)
 		}
 	}
 	_, diags := ppFiles(t, map[string]string{"a.c": "#warning careful\n#pragma GCC diagnostic push\n"})

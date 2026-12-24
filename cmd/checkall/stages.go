@@ -22,6 +22,7 @@ type stage struct {
 	unchanged bool      // the commands must leave the tree as it was
 	compare   [2]string // two files that must be the same
 	fatal     bool      // the stages after it mean nothing if it fails
+	stale     string    // what a failure here does to the stages after it
 	skipped   bool
 }
 
@@ -80,6 +81,11 @@ func plan(o options) ([]stage, error) {
 				conformanceDir + "results" + suffix + ".txt"}}}
 	}
 
+	test := cmd("go", "test", "-count=1", "-p", j, "./...")
+	if o.framecheck {
+		test = append(cmd("env", "GASTON_FRAMECHECK=1"), test...)
+	}
+
 	stages := []stage{
 		{name: "generate", timeout: 5 * time.Minute, judge: judgeExit("the tree is unchanged"), unchanged: true,
 			commands: [][]string{cmd("go", "generate", ".")}},
@@ -87,26 +93,35 @@ func plan(o options) ([]stage, error) {
 			commands: [][]string{cmd("go", "build", "./..."), cmd("go", "vet", "./...")}},
 		archive,
 		{name: "test", timeout: 30 * time.Minute, judge: judgeTest,
-			commands: [][]string{cmd("go", "test", "-count=1", "-p", j, "./...")}},
+			commands: [][]string{test}},
 		{name: "muslbuild", timeout: 15 * time.Minute, judge: judgeMuslbuild,
 			commands: [][]string{gaston, harness("muslbuild")}},
 		conformance("conformance", ""),
 		conformance("conformance-musl", "-musl", "-libc", "musl"),
+		conformance("conformance-compile", "-compile", "-compile"),
 		libctest("libctest-pure", "pure", 1, [2]string{"pure", ""}),
+	}
+	// It publishes where libctest-hybrid does, so it runs first and leaves
+	// that stage's results, linked by GNU ld, as the ones for -refresh.
+	if o.hybridLD {
+		stages = append(stages, stage{name: "libctest-hybrid-ld", timeout: 25 * time.Minute, judge: judgeLibctest(2),
+			commands: [][]string{harness("libctest", "-mode", "hybrid", "-ld", "gaston")}})
+	}
+	stages = append(stages,
 		libctest("libctest-hybrid", "hybrid", 2,
 			[2]string{"gcc-libc", "-gcc-libc"}, [2]string{"gcc-tests", "-gcc-tests"}),
-		{name: "progtest", timeout: 40 * time.Minute, judge: judgeWorseCount("against results.txt"),
+		stage{name: "progtest", timeout: 40 * time.Minute, judge: judgeWorseCount("against results.txt"),
 			commands: [][]string{harness("progtest", "-diff")},
 			results:  []result{{"build/progtest/results.txt", programsDir + "results.txt"}}},
-		{name: "constructs", timeout: 10 * time.Minute, judge: judgeConstructs,
+		stage{name: "constructs", timeout: 10 * time.Minute, judge: judgeConstructs,
 			commands: [][]string{gaston, harness("constructs")}},
-	}
+	)
 	// The optional stages are listed only when asked for.
 	if o.buildsys {
-		stages = append(stages, stage{name: "buildsys", timeout: 2 * time.Hour,
-			judge:    judgeWorseCount("against " + programsDir + "buildsys.txt"),
+		stages = append(stages, stage{name: "buildsys", timeout: 2 * time.Hour, judge: judgeBuildsys,
 			commands: [][]string{harness("buildsys", "-o", "build/buildsys/results.txt")},
-			results:  []result{{"build/buildsys/results.txt", programsDir + "buildsys.txt"}}})
+			results: []result{{"build/buildsys/results.txt", programsDir + "buildsys.txt"},
+				{"build/buildsys/config.txt", programsDir + "buildsys-config.txt"}}})
 	}
 	if o.randprog != "" {
 		stages = append(stages, stage{name: "randprog", timeout: 2 * time.Hour, judge: judgeRandprog,
@@ -141,6 +156,11 @@ func plan(o options) ([]stage, error) {
 	for i := range stages {
 		n := stages[i].name
 		stages[i].skipped = len(only) > 0 && !slices.Contains(only, n) || slices.Contains(skip, n)
+	}
+	// The tests link the tracked archive; the harnesses build their own.
+	at := func(name string) *stage { return &stages[slices.Index(names, name)] }
+	if !o.install && !at("test").skipped {
+		at("archive").stale = "the test stage after it uses the old tracked archive, so its result does not count"
 	}
 	return stages, nil
 }
@@ -301,6 +321,34 @@ func judgeWorseCount(what string) func(string, error) verdict {
 			summary: fmt.Sprintf("%d better, %s worse", better, m[1]),
 			detail:  clip(matching(out, `^(worse|better): .*$`))}
 	}
+}
+
+var buildsysLine = regexp.MustCompile(`(?m)^against ` + regexp.QuoteMeta(programsDir) +
+	`buildsys(-config)?\.txt: (\d+) worse$`)
+
+// judgeBuildsys reads both comparisons of cmd/buildsys: of the results and of
+// what configure answered.
+func judgeBuildsys(out string, err error) verdict {
+	worse := map[string]string{}
+	for _, m := range buildsysLine.FindAllStringSubmatch(out, -1) {
+		worse[m[1]] = m[2]
+	}
+	results, ok := worse[""]
+	if _, answered := worse["-config"]; !ok || !answered {
+		return noVerdict(err)
+	}
+	// A package without reference answers, or that answered nothing, is not
+	// in the count of the config comparison, so the lines are counted.
+	config := len(matching(out, `^worse: configure: .*$`))
+	unread := len(matching(out, `^worse: configure: .* (has no reference answers|answered nothing).*$`))
+	better := len(matching(out, `^better: .*$`))
+	betterConfig := len(matching(out, `^better: configure: .*$`))
+	return verdict{ok: results == "0" && config == 0 && err == nil,
+		// Answers that were not all read would drop lines of the baseline.
+		complete: unread == 0,
+		summary: fmt.Sprintf("%d better, %s worse; configure answers: %d better, %d worse",
+			better-betterConfig, results, betterConfig, config),
+		detail: clip(matching(out, `^(worse|better): .*$`))}
 }
 
 var constructsLine = regexp.MustCompile(`(?m)^\d+ sources, .*$`)

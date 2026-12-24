@@ -21,6 +21,10 @@ func (l *lexer) constIntExpr(n *Node) int {
 	return v
 }
 
+// notConstant is what foldInt says of an expression that has a value, but not
+// one that the compiler knows.
+const notConstant = "it depends on a value known only at run time"
+
 func (l *lexer) foldInt(n *Node) (int, string) {
 	c := n.clone() // checking rewrites the tree
 	var errs []string
@@ -36,12 +40,37 @@ func (l *lexer) foldInt(n *Node) (int, string) {
 		return 0, "it is a complex expression"
 	}
 	if !ok || v.isFP || v.isAddr() {
-		return 0, "it depends on a value known only at run time"
+		return 0, notConstant
 	}
 	if !fits64(v, t) {
 		return 0, "its value does not fit in 64 bits"
 	}
 	return int(v.ival), ""
+}
+
+// vlaMember is the error for a member of a structure or union that is a
+// variable length array, or an array of them: a GNU extension, which makes the
+// size of the type and the places of its members values of the run time. A
+// member that points to such an array is no trouble, and is accepted where the
+// array type has a typedef name; with the bound in the member's own declarator
+// it gets this error too.
+const vlaMember = "a variable length array in a structure is a GNU extension that gaston does not support"
+
+// atRunTime reports whether the array bound n is an integer expression that
+// only the running program can evaluate: the bound of a variable length array.
+func (l *lexer) atRunTime(n *Node) bool {
+	_, why := l.foldInt(n)
+	return why == notConstant
+}
+
+// isVLA reports whether ct is a variable length array, or an array of them.
+func isVLA(ct *CType) bool {
+	for ; ct != nil && ct.Kind == TypeIntArray; ct = ct.Pointee {
+		if ct.SizeVar != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // fixedType rejects variable length array types where they are not supported.

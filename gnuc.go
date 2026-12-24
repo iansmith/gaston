@@ -11,8 +11,8 @@ import (
 // Every form is one row of gnuForms and one call of gnuC where the form is
 // recognized: the grammar for the syntax, the lexer for the words and the
 // escapes, decl.go for what depends on a value. A form that the grammar does
-// not have (a nested function, a binary constant, a cast to a union) is a
-// syntax error and has no row.
+// not have (a nested function, a cast to a union) is a syntax error and has
+// no row.
 
 // gnuSyntax is a form of GNU C.
 type gnuSyntax int
@@ -46,6 +46,7 @@ const (
 	flexibleUse                         // a struct with a flexible array member as a member or an element
 	c11Word                             // _Generic and the other keywords of C11, before C11
 	c11Qualifier                        // _Atomic, before C11
+	binaryConstant                      // 0b101, see binconst.go
 	nGnuSyntax
 )
 
@@ -59,6 +60,9 @@ type gnuForm struct {
 	// -W name: it is given when -Wpedantic is in force, and of the options
 	// that make errors only -Werror and -pedantic-errors act on it.
 	cpp bool
+	// token is set for what the preprocessor reports of a token by itself:
+	// where the token is written and not where its macro is used.
+	token bool
 }
 
 const (
@@ -91,11 +95,12 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	wideEnumerator:     {says: "ISO C restricts enumerator values to range of 'int' before C2X", until: c2x},
 	gnuEscape:          {says: "non-ISO-standard escape sequence, '\\%c'", cpp: true},
 	mdEscape:           {says: "unknown escape sequence: '\\%c'", cpp: true},
-	alignofExpr:        {says: "ISO C does not allow '_Alignof (expression)'"},
+	alignofExpr:        {says: "ISO C does not allow '%s (expression)'"},
 	assertString:       {says: "ISO C11 does not support omitting the string in '_Static_assert'", from: c11, until: c2x},
 	flexibleUse:        {says: "invalid use of structure with flexible array member"},
 	c11Word:            {says: "ISO C%s does not support '%s'", until: c11},
 	c11Qualifier:       {says: "ISO C%s does not support the '%s' qualifier", until: c11},
+	binaryConstant:     {says: "binary constants are a C2X feature or GCC extension", until: c2x, cpp: true, token: true},
 }
 
 // gnuWords are the words that are a form by themselves.
@@ -112,9 +117,10 @@ var gnuWords = map[string]gnuSyntax{
 	"_Atomic":             c11Qualifier,
 }
 
-// isoAlignof is the spelling of the alignment operator that is ISO C's:
-// __alignof__ takes an expression in GNU C without a word from GCC.
-const isoAlignof = "_Alignof"
+// isoAlignof are the spellings of the alignment operator that are ISO C's,
+// the second from C23 on: __alignof__ takes an expression in GNU C without a
+// word from GCC.
+var isoAlignof = map[string]bool{"_Alignof": true, "alignof": true}
 
 // pragmaUnits are the files in which the preprocessor met a pragma that GCC
 // leaves to its compiler. Such a pragma is a token there: a file that has one
@@ -166,11 +172,11 @@ func (l *lexer) gnuC(pos srcPos, form gnuSyntax, args ...any) {
 	if pos.line == 0 {
 		pos = l.srcPos
 	}
-	if f.cpp && pos.call != nil {
+	if f.cpp && !f.token && pos.call != nil {
 		pos = pos.call.pos
 	}
 	switch {
-	case systemHeaders[pos.file], l.scope.extension > 0:
+	case inSystemHeader(pos.file, pos.line), l.scope.extension > 0:
 		return
 	case strings.HasPrefix(pos.file, "<"):
 		return // the compiler's own text
@@ -186,10 +192,13 @@ func (l *lexer) gnuC(pos srcPos, form gnuSyntax, args ...any) {
 }
 
 // gnuWord is called with every word of the source that is no macro, before
-// the lexer knows what the word is. It notes in lval whether an alignment
-// operator is ISO C's, for alignofExpr.
+// the lexer knows what the word is. It notes in lval the spelling of an
+// alignment operator that is ISO C's, for alignofExpr.
 func (l *lexer) gnuWord(word string, lval *yySymType) {
-	lval.flag = word == isoAlignof
+	lval.sval = ""
+	if isoAlignof[word] {
+		lval.sval = word
+	}
 	switch form, ok := gnuWords[word]; {
 	case !ok:
 	case form == c11Word || form == c11Qualifier:
@@ -204,7 +213,11 @@ func (l *lexer) gnuWord(word string, lval *yySymType) {
 // is declared so and not for the keyword: a system header's macro for it does
 // not hide it.
 func (l *lexer) noreturnFunction(ds *DeclSpec, d *Declarator, ct *CType) {
-	if ds.noreturn && !ds.IsTypedef && ct != nil && ct.IsFuncType {
+	switch {
+	case !ds.noreturn || ds.IsTypedef || ct == nil || !ct.IsFuncType:
+	case d.Name == "main" && !freestanding:
+		l.mainNoreturn(d)
+	default:
 		l.gnuC(d.pos, c11Word, cStd.year(), "_Noreturn")
 	}
 }
@@ -219,10 +232,12 @@ func (s cStandard) year() string {
 }
 
 // alignofOperand is called with the alignment operator at pos whose operand is
-// an expression; iso is what gnuWord noted of its spelling.
-func (l *lexer) alignofOperand(pos srcPos, iso bool) {
-	if iso {
-		l.gnuC(pos, alignofExpr)
+// an expression; iso is what gnuWord noted of its spelling and mark what
+// operandMark noted.
+func (l *lexer) alignofOperand(pos srcPos, iso string, mark int) {
+	l.notEvaluated(mark)
+	if iso != "" {
+		l.gnuC(pos, alignofExpr, iso)
 	}
 }
 
@@ -303,24 +318,28 @@ func (l *lexer) afterLabel(items []*Node, form gnuSyntax) {
 }
 
 // endOfUnit is called at the end of the file, where what depends on the whole
-// of it is known (inlinefn.go). A file is empty to GCC if it has no token at
-// all: ";" alone is a fileSemicolon.
-func (l *lexer) endOfUnit() {
-	l.inlineUnit()
+// of it is known (inlinefn.go), with its declarations; it returns those that
+// the pragmas add (pragmasym.go). A file is empty to GCC if it has no token
+// at all: ";" alone is a fileSemicolon.
+func (l *lexer) endOfUnit(decls []*Node) (added []*Node) {
+	added = l.pragmaUnit(decls)
+	l.inlineUnit(decls)
 	if l.prevTok2 == 0 && !pragmaUnits[l.file] {
 		l.gnuC(srcPos{}, emptyUnit)
 	}
+	return added
 }
 
-// arrayBound is called with the constant bound n of the array that is declared
-// as name, or of an array type if name is empty.
-func (l *lexer) arrayBound(name string, n int) {
+// arrayBound is called with the constant bound n of the array that d declares,
+// or of an array type if d has no name. The array is where its name is: one
+// that a system header's macro declares is that header's.
+func (l *lexer) arrayBound(d *Declarator, n int) {
 	switch {
 	case n != 0:
-	case name == "":
+	case d.Name == "":
 		l.gnuC(srcPos{}, zeroSizeType)
 	default:
-		l.gnuC(srcPos{}, zeroSizeArray, name)
+		l.gnuC(d.pos, zeroSizeArray, d.Name)
 	}
 }
 

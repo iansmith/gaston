@@ -94,6 +94,22 @@ func busybox(name string, makeArgs ...string) pkg {
 	}}
 }
 
+// git builds git with its Makefile, which asks the host with uname and has
+// no configure step, and runs its unit tests and a slice of its test suite (a
+// script of workloads/, which says what the slice is). What it is built
+// without needs a library that is not here (OpenSSL, curl, expat) or an
+// interpreter for commands that the slice does not run; NO_REGEX gives it
+// its own copy of glibc's regex, since musl's has no REG_STARTEND. CFLAGS
+// replaces the Makefile's -g -O2 -Wall.
+func gitPackage() pkg {
+	return pkg{name: "git", dir: "git-2.45.2", needs: "zlib", steps: []step{
+		{name: "make", argv: []string{"make", "{j}", "CC={cc}", "CFLAGS=-I{zlib}", "LDFLAGS=-L{zlib}",
+			"NO_OPENSSL=1", "NO_CURL=1", "NO_EXPAT=1", "NO_GETTEXT=1", "NO_PERL=1", "NO_PYTHON=1", "NO_TCLTK=1",
+			"NO_REGEX=NeedsStartEnd", "NO_INSTALL_HARDLINKS=1"}},
+		{name: "test", argv: []string{"sh", "-s", "--", "{j}"}, input: "buildsys-git-test.sh", wants: " scripts\n"},
+	}}
+}
+
 // curl builds curl and runs its unit tests, which need no server. They are
 // built with --enable-debug only. The options without a library keep configure
 // from finding the host's.
@@ -196,10 +212,9 @@ var packages = []pkg{
 	// it libcurl uses a pthread mutex, and the tests run.
 	curl("curl-mutex", "ac_cv_header_stdatomic_h=no"),
 	// Kbuild links the objects of a directory into one with "$(LD) -r", and
-	// LD is "$(CC) -nostdlib": gaston's linker makes executables only. With
-	// the host's gcc for that one link the rest is gaston's.
+	// LD is "$(CC) -nostdlib": gaston's relocatable link (relink.go).
 	busybox("busybox"),
-	busybox("busybox-ld", "LD=gcc -nostdlib"),
+	gitPackage(),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
@@ -265,6 +280,9 @@ func main() {
 
 	cfg := &config{root: root, dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
 	check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
+	// The packages are copied here, and some carry Go files (git's contrib/): a
+	// go.mod of its own keeps them out of gaston's module and so out of "./...".
+	check(os.WriteFile(filepath.Join(cfg.dir, "go.mod"), []byte("module buildsys-work\n"), 0o644))
 	// One run at a time: the packages are built in fixed directories.
 	lock, err := os.OpenFile(filepath.Join(cfg.dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	check(err)

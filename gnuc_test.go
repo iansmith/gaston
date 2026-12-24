@@ -170,6 +170,16 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"_Atomic int a;", "....EE"},
 		{"int *_Atomic p;", "....EE"},
 	},
+	binaryConstant: {
+		{"int a = 0b101;", ".wE.EE"},
+		{"unsigned long c = 0B1UL + 0b0;", ".wE.EE"},
+		{"enum { K = 0b111 }; int h[0b10];", ".wE.EE"},
+		{"#define BITS 0b11\nint x = BITS;", ".wE.EE"},
+		{"#define F(x) x\nint x = F(0b1);", ".wE.EE"},
+		{"#if 0b11 == 3\nint x;\n#endif", ".wE.EE"},
+		{"#if 0 && 0b1\n#endif\nint x;", ".wE.EE"}, // evaluated or not
+		{"#define BITS 0b11\n#if BITS\nint x;\n#endif", ".wE.EE"},
+	},
 }
 
 // flexible declares a struct that ends in a flexible array member.
@@ -197,6 +207,11 @@ var gnuQuiet = []string{
 	"int f(void) { static const char s[] = \"\\a\\b\\f\\n\\r\\t\\v\\\\\\'\\\"\\?\\0\\x1b\"; return s[0]; }",
 	"int a; int f(void) { return __alignof__(a) + __alignof(a) + __alignof__ a + __alignof__(int); }",
 	"int a; int f(void) { return __extension__ _Alignof(a); }",
+	"__extension__ int a = 0b11;",
+	"int a = __extension__ 0b11;",
+	"int a = __extension__ (0b1 + 0b10);",
+	"#define STR(x) #x\nconst char *s = STR(0b11);", // no number
+	"#if 0\nint z = 0b1;\n#endif\nint x;",
 	"__extension__ _Static_assert(1);",
 	flexible + "union u { struct fl f; int k; }; struct fl *p, one; struct ptrs { struct fl *p; union u *q; struct fl **r; };",
 	flexible + "__extension__ struct outer { struct fl f; int k; };\n__extension__ struct fl a[2];",
@@ -280,20 +295,26 @@ func TestGnuSyntax(t *testing.T) {
 // TestGnuSyntaxSystemHeader: a system header may be GNU C to a pedantic
 // compiler, and so may what a macro of it expands to, but for the escape
 // sequences of its strings, which are read where the macro is used, and for
-// _Noreturn, which is the declared function's.
+// _Noreturn, which is the declared function's. A binary constant is the
+// file's that has its digits: the header's in the header's macro, the
+// program's in the argument of one.
 func TestGnuSyntaxSystemHeader(t *testing.T) {
 	bin := driverBin(t)
 	header := "struct none { };\nextern int tail[0];\n__int128 wide;\nenum later *forward;;\n" +
 		"struct fl { int n; int d[]; };\nstruct holds { struct fl f; int k; };\n_Static_assert(1);\n" +
 		"#define LAST(x) ({ (x) ?: 1; })\n#define NONE { }\n#define ESC \"\\e\"\n#define ALIGN(x) _Alignof(x)\n" +
 		"#define ALIGNED(n) _Alignas(n)\n#define KIND(x) _Generic(x, int: 1, default: 2)\n#define NEVER _Noreturn\n" +
-		"static inline const char *esc(void) { return \"\\e\"; }\n"
+		"static inline const char *esc(void) { return \"\\e\"; }\n" +
+		"#define BITS 0b11\n#define SAME(x) x\nstatic int bits = 0b1;\n#if 0b1\n#endif\n"
 	dir := tree(t, map[string]string{
 		"sys/s.h": header,
 		"a.c":     "#include <s.h>\nint f(int x) { return LAST(x) + ALIGN(x); }\nint v[2] = NONE;\n",
 		"b.c":     "#include <s.h>\nconst char *g(void) { return ESC; }\n",
 		"c.c":     "#include <s.h>\nALIGNED(8) int z;\nint g(int x) { return KIND(x); }\n",
 		"d.c":     "#include <s.h>\nNEVER void g(void);\n",
+		"e.c":     "#include <s.h>\nint w = BITS;\n#if BITS\n#endif\n",
+		"f.c":     "#include <s.h>\nint w = SAME(0b1);\n",
+		"g.c":     "#include <s.h>\n#if SAME(0b1)\n#endif\nint w;\n",
 	})
 	for _, tt := range []struct {
 		opts       string
@@ -314,6 +335,13 @@ func TestGnuSyntaxSystemHeader(t *testing.T) {
 		{"-isystem sys -std=c99 -pedantic d.c", true, false},
 		{"-isystem sys -std=c99 -pedantic-errors d.c", false, false},
 		{"-isystem sys -std=c11 -pedantic-errors d.c", true, true},
+		// a binary constant is the file's that has its digits
+		{"-isystem sys -pedantic-errors e.c", true, true},
+		{"-I sys -pedantic e.c", true, false},
+		{"-isystem sys -pedantic f.c", true, false},
+		{"-isystem sys -pedantic-errors f.c", false, false},
+		{"-isystem sys -pedantic g.c", true, false},
+		{"-isystem sys -pedantic-errors g.c", false, false},
 	} {
 		args := append([]string{"-c", "-o", os.DevNull}, strings.Fields(tt.opts)...)
 		for _, cc := range []string{bin, "gcc"} {
@@ -323,6 +351,37 @@ func TestGnuSyntaxSystemHeader(t *testing.T) {
 			got := runIn(t, dir, cc, args...)
 			if (got.status == 0) != tt.ok || (got.stderr == "") != tt.silent {
 				t.Errorf("%s %s: status %d, want ok %v and silent %v:\n%s", filepath.Base(cc), tt.opts, got.status, tt.ok, tt.silent, got.stderr)
+			}
+		}
+	}
+}
+
+// TestAlignofSpelling: the alignment of an expression is reported with the
+// spelling of the operator, of which C23 has two.
+func TestAlignofSpelling(t *testing.T) {
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	for _, tt := range []struct{ src, opts, want string }{
+		{"int a; int f(void) { return alignof(a); }", "-std=c2x", ""},
+		{"int a; int f(void) { return alignof(a); }", "-std=c2x -pedantic", "ISO C does not allow 'alignof (expression)'"},
+		{"int a; int f(void) { return alignof a; }", "-std=gnu2x -pedantic-errors", "ISO C does not allow 'alignof (expression)'"},
+		{"int a; int f(void) { return _Alignof(a); }", "-std=c2x -pedantic", "ISO C does not allow '_Alignof (expression)'"},
+		{"int a; int f(void) { return _Alignof(a); }", "-std=gnu17 -pedantic-errors", "ISO C does not allow '_Alignof (expression)'"},
+		{"int a; int f(void) { return alignof(int) + __alignof__(a) + __alignof(a); }", "-std=c2x -pedantic-errors", ""},
+	} {
+		for _, cc := range compilers {
+			got, said := gnuCompile(t, cc, tt.src, strings.Fields(tt.opts))
+			want := byte('.')
+			switch {
+			case tt.want != "" && strings.Contains(tt.opts, "-pedantic-errors"):
+				want = 'E'
+			case tt.want != "":
+				want = 'w'
+			}
+			if got != want || !strings.Contains(said, tt.want) {
+				t.Errorf("%s %s: %s\n\tgot %c, want %c with %q: %s", filepath.Base(cc), tt.opts, tt.src, got, want, tt.want, said)
 			}
 		}
 	}

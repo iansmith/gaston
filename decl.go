@@ -186,7 +186,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 		ds.BaseType = ct
 	}
 	if ds.enumDef != nil && ds.attrs.packed {
-		ds.named.Kind = enumKind(ds.enumDef, true)
+		ds.named.setEnumKind(enumKind(ds.enumDef, true))
 	}
 	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof {
 		l.Error("invalid use of 'restrict'")
@@ -349,6 +349,7 @@ func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CTyp
 			// A declaration with linkage in a block is moved to file scope
 			// (resolveBlockScopes), where what its typeof names in the
 			// function is not in scope: the type is needed now.
+			defer l.inFunctionBody()()
 			base = l.typeofNow(base, name)
 		}
 		return l.declaredType(base, d, ctx)
@@ -489,7 +490,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			n, isConst := -1, true
 			if dv.bound != nil {
 				if n, isConst = l.tryConstInt(dv.bound); isConst {
-					l.arrayBound(d.Name, n)
+					l.arrayBound(d, n)
 				}
 			}
 			if ctx == inParam && !isConst {
@@ -522,6 +523,11 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 					l.Error(fmt.Sprintf("size of array %s is too large", name))
 					ct = arrayCType(ct.Pointee, 1)
 				}
+			case ctx == inMember && (!l.atFileScope() || len(l.scope.protos) > 0) && l.atRunTime(dv.bound):
+				// In a function or a parameter list; at file scope gcc has
+				// an error as well.
+				l.Error(vlaMember)
+				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam:
 				ct = arrayCType(ct, l.constIntExpr(dv.bound)) // reports the error
 			default:
@@ -622,32 +628,32 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	l.noreturnFunction(ds, d, ct)
 	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
+		old := l.typedefHere(d.Name)
 		l.declareName(d.Name, nameTypedef, false)
-		if d.label != nil {
-			l.Error(fmt.Sprintf("asm label on typedef '%s'", d.Name))
-		}
+		// An asm label (d.label) names nothing here: gcc takes it without a word.
 		if d.Init != nil {
 			l.Error(fmt.Sprintf("typedef '%s' is initialized", d.Name))
 		}
 		if attrs.align > 0 {
 			l.Error(fmt.Sprintf("alignment specified for typedef '%s'", d.Name))
 		}
-		if l.atFileScope() {
-			if old := l.fileTypedefs[d.Name]; old != nil && !compatible(old, ct) {
-				l.Error(fmt.Sprintf("conflicting types for typedef '%s'", d.Name))
-			} else if old != nil && old.Align > 0 && ct.Align == 0 {
-				ct = old
-			}
-			l.fileTypedefs[d.Name] = ct
+		switch {
+		case old == nil:
+		case !compatible(old, ct):
+			l.Error(fmt.Sprintf("conflicting types for typedef '%s'", d.Name))
+		case !sameType(old, ct):
+			l.Error(fmt.Sprintf("redefinition of typedef '%s' with different type", d.Name))
+		case variablyModified(ct):
+			l.Error(fmt.Sprintf("redefinition of typedef '%s' with variably modified type", d.Name))
+		case old.Align > 0 && ct.Align == 0:
+			ct = old
 		}
+		l.typedefDeclared(d.Name, ct)
 		l.registerTypedef(d.Name, ct)
 		l.frame.typedefs = append(l.frame.typedefs, d.Name)
 		return g
 	}
 	if l.atFileScope() {
-		if l.fileTypedefs[d.Name] != nil {
-			l.Error(fmt.Sprintf("'%s' redeclared as a different kind of symbol", d.Name))
-		}
 		delete(l.typedefs, d.Name) // a name the lexer predefines
 	}
 
@@ -705,7 +711,7 @@ func (l *lexer) checkObjectType(n *Node, ct *CType) {
 	why := l.incomplete(ct)
 	switch {
 	case why == "":
-	case l.atFileScope() && len(n.Children) == 0 && ct.Kind == TypeStruct:
+	case l.atFileScope() && len(n.Children) == 0 && (ct.Kind == TypeStruct || ct.Kind == TypeVoid && ct.Enum != ""):
 		l.tentative = append(l.tentative, n)
 	case l.atFileScope() && len(n.Children) == 0 && ct.Kind == TypeIntArray:
 		// one element, unless completed later
@@ -718,7 +724,11 @@ func (l *lexer) checkObjectType(n *Node, ct *CType) {
 // that the types of all tentative definitions were completed.
 func (l *lexer) endOfFile() []*Node {
 	for _, n := range l.tentative {
-		if why := l.incomplete(structCType(n.StructTag)); why != "" {
+		ct := n.CT
+		if n.Type == TypeStruct {
+			ct = structCType(n.StructTag)
+		}
+		if why := l.incomplete(ct); why != "" {
 			l.srcPos = n.Pos // the lexer is done
 			l.Error(fmt.Sprintf("variable '%s' has incomplete type: %s", n.Name, why))
 		}
@@ -742,11 +752,27 @@ func (l *lexer) funcNode(ds *DeclSpec, d *Declarator, ct *CType) *Node {
 		return n
 	}
 	params := d.derivs[0].params
-	if len(params) == 1 && params[0].Type == TypeVoid {
+	if len(params) == 1 && params[0].Type == TypeVoid && typeOf(params[0]).Enum == "" {
 		params = nil // "(void)"
 	}
 	n.Children = append([]*Node(nil), params...)
 	return n
+}
+
+// incompleteParam returns why the parameter p of a function definition cannot
+// have its type, or "". An enum that the parameter list defines after p
+// referred to it is complete here, and p gets that type.
+func (l *lexer) incompleteParam(p *Node) string {
+	switch {
+	case p.Type == TypeStruct:
+		return l.incomplete(structCType(p.StructTag))
+	case p.Type == TypeVoid && p.CT != nil && p.CT.Enum != "":
+		if why := l.incomplete(p.CT); why != "" {
+			return why
+		}
+		setDeclType(p, p.CT)
+	}
+	return ""
 }
 
 // funcHead is a function definition up to its body.
@@ -758,6 +784,7 @@ type funcHead struct {
 // beginFunction starts a function definition.
 func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	ct, _ := l.declared(ds, d, inVariable)
+	ct = l.keepsVoid(ds, d, ct)
 	l.checkDefinitionStorage(ds)
 	l.noreturnFunction(ds, d, ct)
 	l.inlineDefinition(ds, d)
@@ -766,17 +793,16 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		ct = funcTypeCType(leafCType(TypeInt), nil)
 		d.derivs = []derivation{l.funcDeriv(nil)}
 	}
-	if ret := ct.Fn.Ret; ret.Kind != TypeVoid {
+	l.mainDefinition(ds, d, ct)
+	if ret := ct.Fn.Ret; ret.Kind != TypeVoid || ret.Enum != "" {
 		if why := l.incomplete(ret); why != "" {
 			l.Error(fmt.Sprintf("function '%s' returns an incomplete type: %s", d.Name, why))
 		}
 	}
 	n := l.funcNode(ds, d, ct)
 	for _, p := range n.Children {
-		if p.Type == TypeStruct {
-			if why := l.incomplete(structCType(p.StructTag)); why != "" {
-				l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why))
-			}
+		if why := l.incompleteParam(p); why != "" {
+			l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why))
 		}
 	}
 	l.noteLinkage(ds, d.Name)
@@ -815,7 +841,7 @@ func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
 	}
 	body.Children = append(h.sizes, body.Children...)
 	h.node.Children = append(h.node.Children, body)
-	return []*Node{h.node}
+	return l.inlineDeclared(h.node)
 }
 
 // funcNames are the names that every function declares as if its body started
@@ -909,6 +935,12 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	var out []*Node
 	for _, d := range decls {
 		ct, _ := l.declared(ds, d, inMember)
+		if isVLA(ct) { // through a typedef name
+			l.Error(vlaMember)
+			for ct.Kind == TypeIntArray {
+				ct = ct.Pointee
+			}
+		}
 		attrs := ds.attrs
 		attrs.add(d.attrs)
 		n := ctNode(KindVarDecl, ct, d.Name)
@@ -936,6 +968,19 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		out = append(out, n)
 	}
 	return out
+}
+
+// inFunctionBody gives the declarations seen so far (l.sym) what checking a
+// statement expression needs, in the body of a function: a function it is in
+// and a scope for what it declares, which the returned function removes. The
+// parameters and locals of the function itself are in l.sym as they are.
+func (l *lexer) inFunctionBody() (leave func()) {
+	st := l.sym
+	if st.locals != nil {
+		return func() {}
+	}
+	st.locals, st.currentFunc = make(map[string]*symEntry), &Node{Kind: KindFunDecl, Name: l.function}
+	return func() { st.locals, st.currentFunc = nil, nil }
 }
 
 // typeofNow returns base with typeof(expr) replaced by the type of expr, for

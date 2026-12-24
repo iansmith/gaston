@@ -17,12 +17,16 @@ import (
 // undefined.
 //
 // Declarations with linkage ("extern int x;" in a block) denote the file-scope
-// object. They are moved to file scope, in front of the function.
+// object. They are moved to file scope, in front of the function, and marked
+// (Node.BlockLinked), as are the uses of the identifier in the block: outside
+// of it the identifier is not in scope, and semcheck takes it for declared
+// only where a declaration of the file says so.
 type scopeResolver struct {
 	fileScope map[string]bool     // names declared at file scope
 	externs   map[string]bool     // names declared extern inside the current function
 	hoisted   []*Node             // block-scope extern declarations of the current function
 	scopes    []map[string]string // innermost last: source name -> unique name
+	linked    []map[string]bool   // for each scope: the names it declares with linkage
 	next      int
 	st        *symTable
 	errs      *[]string
@@ -77,8 +81,33 @@ func (r *scopeResolver) findExterns(n *Node) {
 	}
 }
 
-func (r *scopeResolver) push() { r.scopes = append(r.scopes, make(map[string]string)) }
-func (r *scopeResolver) pop()  { r.scopes = r.scopes[:len(r.scopes)-1] }
+func (r *scopeResolver) push() {
+	r.scopes = append(r.scopes, make(map[string]string))
+	r.linked = append(r.linked, make(map[string]bool))
+}
+
+func (r *scopeResolver) pop() {
+	r.scopes = r.scopes[:len(r.scopes)-1]
+	r.linked = r.linked[:len(r.linked)-1]
+}
+
+// link enters name into the innermost scope as declared there with linkage:
+// it denotes the object or function of that name of the file.
+func (r *scopeResolver) link(name string) {
+	r.scopes[len(r.scopes)-1][name] = name
+	r.linked[len(r.linked)-1][name] = true
+}
+
+// hidden reports whether the declaration of name that is visible here is one
+// of a block without linkage, which hides what the file declares.
+func (r *scopeResolver) hidden(name string) bool {
+	for i := len(r.scopes) - 1; i >= 0; i-- {
+		if _, ok := r.scopes[i][name]; ok {
+			return !r.linked[i][name]
+		}
+	}
+	return false
+}
 
 // declare enters decl into the innermost scope, renaming it if asked to.
 func (r *scopeResolver) declare(decl *Node, rename bool) {
@@ -98,6 +127,7 @@ func (r *scopeResolver) declare(decl *Node, rename bool) {
 func (r *scopeResolver) use(n *Node) {
 	for i := len(r.scopes) - 1; i >= 0; i-- {
 		if name, ok := r.scopes[i][n.Name]; ok {
+			n.BlockLinked = r.linked[i][n.Name]
 			n.Name = name
 			return
 		}
@@ -109,7 +139,8 @@ func (r *scopeResolver) block(n *Node) {
 	kept := n.Children[:0]
 	for _, c := range n.Children {
 		if c != nil && c.Kind == KindVarDecl && c.IsExtern {
-			r.scopes[len(r.scopes)-1][c.Name] = c.Name
+			c.BlockLinked, c.NoPrior = true, r.hidden(c.Name)
+			r.link(c.Name)
 			r.hoisted = append(r.hoisted, c)
 			continue
 		}
@@ -124,10 +155,10 @@ func (r *scopeResolver) node(n *Node) {
 		return
 	}
 	switch n.Kind {
-	case KindStructDef:
+	case KindStructDef, KindEnumDef:
 		return // members are not in scope
 	case KindFunDecl:
-		r.scopes[len(r.scopes)-1][n.Name] = n.Name // block-scope prototype
+		r.link(n.Name) // block-scope prototype
 		return
 	case KindVarDecl:
 		// A typeof operand is resolved before the declared identifier comes

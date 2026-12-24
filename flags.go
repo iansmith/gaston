@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"regexp"
 	"slices"
@@ -34,8 +35,8 @@ var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
 	// There is no position independent code to turn off, and no PLT.
 	`no-pic`, `no-PIC`, `no-pie`, `no-PIE`, `(no-)?plt`, `(no-)?semantic-interposition`,
 	`visibility=.*`, `(no-)?section-anchors`,
-	// Optimizations, which gaston does not make, or permissions it does not use.
-	`(no-)?(inline|unroll|peel|prefetch|jump-tables|reorder|schedule|move-loop|tree-|ipa-)[a-z0-9-]*(=.*)?`,
+	// Optimizations, which gaston does not make, or permissions it does not
+	// use. Most are named in gccOptimizerOptions.
 	`(no-)?omit-frame-pointer`, `(no-)?optimize-sibling-calls`, `(no-)?align-(functions|loops|jumps|labels)(=.*)?`,
 	`(no-)?strict-aliasing`, `(no-)?strict-overflow`, `wrapv`, `(no-)?delete-null-pointer-checks`,
 	`(no-)?guess-branch-probability`,
@@ -43,7 +44,7 @@ var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
 	`(no-)?(fast-math|unsafe-math-optimizations|finite-math-only|signed-zeros|trapping-math|math-errno|associative-math|reciprocal-math)`,
 	// Floating point is computed as written: nothing is contracted or folded
 	// across the rounding mode.
-	`(no-)?rounding-math`, `(no-)?signaling-nans`, `fp-contract=.*`, `excess-precision=.*`,
+	`(no-)?rounding-math`, `(no-)?signaling-nans`, `fp-contract=.*`, `excess-precision=(fast|standard)`,
 	// Sections per function only help --gc-sections make the output smaller.
 	`(no-)?function-sections`, `(no-)?data-sections`,
 	// Off is how gaston is.
@@ -52,8 +53,8 @@ var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
 	`no-trapv`, `cf-protection=none`,
 	// Unwind tables serve debuggers and C++ exceptions.
 	`(no-)?(asynchronous-)?unwind-tables`, `(no-)?ident`,
-	// char is unsigned already.
-	`unsigned-char`, `no-signed-char`,
+	// char is unsigned already, and a plain bit-field is signed.
+	`unsigned-char`, `no-signed-char`, `signed-bitfields`, `no-unsigned-bitfields`,
 	// The form of diagnostics.
 	`(no-)?diagnostics-.*`, `message-length=.*`, `max-errors=.*`, `(no-)?show-column`,
 }, "|") + `)$`)
@@ -65,7 +66,10 @@ var ignoredF = []struct{ pattern, why string }{
 	{`profile|test-coverage|coverage|branch-probabilities`, "no instrumentation for profiles or coverage"},
 	{`lto|use-linker-plugin|whole-program|fat-lto-objects`, "objects are ordinary ones, which a later link takes"},
 	{`use-ld=`, "gaston links with its own linker"},
-	{`exceptions`, "no unwind information"},
+	{`exceptions|non-call-exceptions|handle-exceptions`, "no unwind information"},
+	{`trivial-auto-var-init=`, "variables are not initialized for you"},
+	{`harden-`, "no hardening"},
+	{`patchable-function-entry=`, "functions have no space to patch"},
 	{`(no-)?rtti`, "an option of C++"},
 	{`analyzer`, "there is no analyzer"},
 }
@@ -73,10 +77,40 @@ var ignoredF = []struct{ pattern, why string }{
 // refusedF are the -f options that change what a program does.
 var refusedF = []struct{ pattern, why string }{
 	{`sanitize`, "there are no sanitizers"},
-	{`signed-char`, "char is unsigned"},
+	{`signed-char|no-unsigned-char`, "char is unsigned"},
+	{`unsigned-bitfields|no-signed-bitfields`, "a plain bit-field is signed"},
+	{`single-precision-constant`, "an unsuffixed constant is a double"},
 	{`short-(enums|wchar)|pack-struct`, "the ABI cannot be changed"},
 	{`open(mp|acc)`, "OpenMP and OpenACC are not supported"},
 	{`trapv`, "overflow does not trap"},
+	// The other values: 16 is about _Float16.
+	{`excess-precision=`, "there is no _Float16; only fast and standard are"},
+}
+
+// The spellings gcc 13.3 takes of its optimization and dump options, one a
+// line; a name ending in "=" takes a value. gaston does not optimize and
+// writes no dumps, so there is nothing to do for one. Those that change what a
+// program does are refused above, which is looked at first.
+//
+//go:embed testdata/gccopts/f.txt
+var gccFOptionList string
+
+var gccFOptions = func() map[string]bool {
+	m := map[string]bool{}
+	for _, line := range strings.Split(gccFOptionList, "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			m[line] = true
+		}
+	}
+	return m
+}()
+
+// optimizerOption reports whether a -f option, without the f, is one of them.
+func optimizerOption(rest string) bool {
+	if name, _, valued := strings.Cut(rest, "="); valued {
+		return gccFOptions[name+"="]
+	}
+	return gccFOptions[rest]
 }
 
 // codeOption handles an option about code or linking; arg is as written and
@@ -86,7 +120,9 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		return true, fmt.Errorf("%s: not supported: %s", arg, why)
 	}
 	switch name {
-	case "pipe", "static", "no-pie", "s", "rdynamic", "cpp", "static-libgcc":
+	case "s":
+		o.strip = true // no symbols, as it is; a relocatable link refuses it
+	case "pipe", "static", "no-pie", "rdynamic", "cpp", "static-libgcc":
 		// Static, without symbols or a dynamic symbol table, as it is. -cpp
 		// asks for preprocessing, which every C file gets. There is no libgcc
 		// to take a static one of: what gcc has there the linker supplies.
@@ -94,8 +130,10 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		o.ignored(arg, "the executable is static and not position independent")
 	case "shared":
 		return refuse("there are no shared libraries")
+	case "static-pie":
+		return refuse("gaston links static executables that are not position independent")
 	case "r":
-		return refuse("the linker makes executables only")
+		o.relocatable = true
 	case "nostdlib":
 		o.noStdLib, o.noStartFiles, o.noDefaultLibs = true, true, true
 	case "nodefaultlibs":
@@ -128,6 +166,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 			if !optLevel.MatchString(name) {
 				return true, fmt.Errorf("unrecognized command-line option '%s'", arg)
 			}
+			ofast = name == "Ofast"
 		case name[0] == 'g':
 			if !debugLevel.MatchString(name) {
 				return true, fmt.Errorf("unrecognized debug output level '%s'", arg)
@@ -136,6 +175,10 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 			return true, o.machineOption(arg, name[1:])
 		case name[0] == 'f':
 			rest := name[1:]
+			// Noted for the predefined macros; accepted or not as below.
+			if new(fpState).set(rest) {
+				floatingOptions = append(floatingOptions, rest)
+			}
 			if harmlessF.MatchString(rest) {
 				return true, nil
 			}
@@ -150,7 +193,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 					return true, nil
 				}
 			}
-			return false, nil
+			return optimizerOption(rest), nil
 		default:
 			return false, nil
 		}
@@ -180,9 +223,13 @@ cortex-a715 cortex-x2 cortex-x3 neoverse-n2 cobalt-100 neoverse-v2 grace demeter
 generic native`
 )
 
+// needsFPRegisters refuses what keeps a program off the floating-point and
+// SIMD registers: gaston saves them in every variadic function.
+const needsFPRegisters = "not supported: gaston uses the floating-point registers"
+
 var harmlessM = regexp.MustCompile(`^(little-endian|cmodel=(tiny|small|large)|branch-protection=none|` +
-	`(no-)?outline-atomics|(no-)?pc-relative-literal-loads|(no-)?fix-cortex-a53-(835769|843419)|` +
-	`(no-)?omit-leaf-frame-pointer|no-strict-align|abi=lp64)$`)
+	`(no-)?outline-atomics|(no-)?pc-relative-literal-loads|no-fix-cortex-a53-(835769|843419)|` +
+	`(no-)?omit-leaf-frame-pointer|abi=lp64)$`)
 
 func (o *options) machineOption(arg, rest string) error {
 	if harmlessM.MatchString(rest) {
@@ -199,18 +246,38 @@ func (o *options) machineOption(arg, rest string) error {
 		if !slices.Contains(strings.Fields(list), parts[0]) || name == "tune" && len(parts) > 1 {
 			return fmt.Errorf("unknown value '%s' for '-m%s'", value, name)
 		}
+		noFP := false
 		for _, ext := range parts[1:] {
 			if !slices.Contains(strings.Fields(gccExtensions), strings.TrimPrefix(ext, "no")) {
 				return fmt.Errorf("invalid feature modifier '%s' in '%s'", ext, arg)
 			}
+			switch ext {
+			case "nofp":
+				noFP = true
+			case "fp", "simd":
+				noFP = false
+			}
+		}
+		if noFP {
+			return fmt.Errorf("%s: %s", arg, needsFPRegisters)
 		}
 		return nil
 	}
 	switch {
+	case rest == "general-regs-only":
+		return fmt.Errorf("%s: %s", arg, needsFPRegisters)
 	case rest == "long-double-128":
 		useLongDouble64 = false
-	case name == "branch-protection" || name == "tls-dialect" || rest == "strict-align":
+	case name == "branch-protection" || name == "tls-dialect":
 		o.ignored(arg, "no effect on the code gaston emits")
+	case rest == "fix-cortex-a53-835769" || rest == "fix-cortex-a53-843419":
+		o.ignored(arg, "gaston has no workaround for this erratum")
+	case rest == "strict-align":
+		strictAlign = true
+		o.note("%s: gaston still reads and writes members of packed structures unaligned, "+
+			"and copies structures and unions several bytes at a time whatever their alignment", arg)
+	case rest == "no-strict-align":
+		strictAlign = false
 	case name == "abi":
 		return fmt.Errorf("%s: not supported: only the lp64 ABI is", arg)
 	default:

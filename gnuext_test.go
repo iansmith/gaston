@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -235,7 +236,7 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"int a[4] = { [0 ... 1.5] = 1 };", "not an integer constant expression"},
 		{"int a[4] = { [0 ... ] = 1 };", "syntax error"},
 		{"int a[4] = { [ ... 2] = 1 };", "syntax error"},
-		{"int a[4] = { [0...2] = 1 };", "syntax error"}, // "0...2" is one preprocessing number
+		{"int a[4] = { [0...2] = 1 };", "too many decimal points in number"}, // "0...2" is one preprocessing number
 		{"struct s s2 = { [0 ... 1] = 1 };", "index designator '[0]' used in struct initializer"},
 		{"int a[4] = { [0 ... 2][0] = 5 };", "designator in initializer for a scalar"},
 		{"struct s a[2] = { [0 ... 1].nonesuch = 5 };", "struct has no field 'nonesuch'"},
@@ -710,6 +711,20 @@ func TestBuiltinAddress(t *testing.T) {
 		{"int n = sizeof(__builtin_expect) + sizeof __builtin_clz + _Alignof(__builtin_expect) + __alignof__(__builtin_trap);", ""},
 		{"__typeof__(__builtin_expect) *p; __typeof__(__builtin_clz) myclz;", ""},
 		{"int f(void) { return (__builtin_expect)(1, 1); }", ""},
+		// nor where the value is not used: gcc 13 accepts all of these
+		{"void f(void) { (void)__builtin_trap; __builtin_trap; (__builtin_trap); (void)(__builtin_expect); (void)(void)__builtin_unreachable; }", ""},
+		{"int f(void) { for (__builtin_trap; ; __builtin_trap) break; return (__builtin_trap, 0); }", ""},
+		{"void f(void) { (void)(0, __builtin_trap); (void)*__builtin_trap; ({ __builtin_trap; }); (void)({ __builtin_trap; }); }", ""},
+		{"void f(void) { (void)__builtin_va_start; __builtin_prefetch; __builtin_trap, __builtin_trap; (void)__builtin_frame_address; }", ""},
+		{"int f(void) { int __builtin_trap = 1; (void)__builtin_trap; return __builtin_trap + ({ __builtin_unreachable; 1; }); }", ""},
+		// but it is used here: gcc's error too
+		{"void f(void) { (void)&__builtin_trap; }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void f(void) { (void)(long)__builtin_trap; }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"int f(void) { if (__builtin_trap) return 1; return 0; }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"int f(void) { return !__builtin_trap; }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void f(void) { (void)(1 ? 0 : __builtin_trap); }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void g(void (*)(void)); void f(void) { g(__builtin_trap); }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
+		{"void f(void) { void (*p)(void) = ({ __builtin_trap; }); }", "test.c:1: built-in function '__builtin_trap' must be directly called"},
 
 		{"long (*p)(long, long) = __builtin_expect;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
 		{"int (*p)(unsigned) = __builtin_clz;", "test.c:1: built-in function '__builtin_clz' must be directly called"},
@@ -746,4 +761,197 @@ func builtinConflicts(warnings string) int {
 		return -1
 	}
 	return n
+}
+
+// TestVLAMember: a member that is a variable length array (GNU) is refused
+// with a message that says so, in a function and in a parameter list. gcc
+// accepts each of these and, with -Wpedantic, says "a member of a structure or
+// union cannot have a variably modified type": GASTON_CHECK_GCC asks it.
+func TestVLAMember(t *testing.T) {
+	refused := []string{
+		"void f(int n) { struct { int a[n]; } s; (void)s; }",
+		"void f(int n) { struct s { int a, b[n], c[n]; }; }",
+		"void f(int n) { union { int a[n]; char c; } u; (void)u; }",
+		"void f(int n) { struct { int a[n][3]; } s; (void)s; }",
+		"void f(int n) { struct { int a[3][n]; } s; (void)s; }",
+		"void f(int n) { struct { struct { int a[n]; } in; int z; } s; (void)s; }",
+		"void f(int n) { struct { int a[n]; int w : 3; } s; (void)s; }",
+		"void f(int n) { typedef int T[n]; struct { T a; } s; (void)s; }",
+		"void f(int n) { typedef int T[n]; struct { int k; T a[2]; } s; (void)s; }",
+		"void f(int a, struct { int b[a]; } *c) { }",
+		"void f(int n) { int k = sizeof(struct { int a[n]; }); (void)k; }",
+		"void f(int n) { struct { int a[n++]; } s; (void)s; }",
+		"void f(void) { const int n = 4; struct { int a[n]; } s; (void)s; }",
+		// Known difference: the pointer is no trouble (see the typedef below),
+		// but its bound is in the member's declarator.
+		"void f(int n) { struct { int (*p)[n]; } s; (void)s; }",
+	}
+	for _, src := range refused {
+		if err, _ := compileWarnings(t, src+"\n"); !strings.Contains(err, vlaMember) || strings.Contains(err, "constant expression") {
+			t.Errorf("%s\n\tgot error %q", src, err)
+		}
+	}
+	// What is no such member: a pointer to a variable length array type, a
+	// bound that is a constant expression; and what is another error: the
+	// bound at file scope, which gcc refuses too, and a bound that is no
+	// integer.
+	for _, tt := range []struct{ src, want string }{
+		{"void f(int n) { typedef int T[n]; struct { T *p; } s; (void)s; }", ""},
+		{"void f(void) { struct { int a[(int)1.5 + 1]; } s; (void)s; }", ""},
+		{"void f(void) { enum { N = 3 }; struct { int a[N]; char b[sizeof(int[N])]; } s; (void)s; }", ""},
+		{"int n; struct s { int a[n]; };", "not an integer constant expression: " + notConstant},
+		{"void f(double n) { struct { int a[n]; } s; }", "not an integer constant expression: it is a floating-point expression"},
+	} {
+		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) || strings.Contains(err, vlaMember) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	files := make(map[string]string)
+	for i, src := range refused {
+		files[fmt.Sprintf("r%d.c", i)] = src + "\n"
+	}
+	dir := tree(t, files)
+	for i, src := range refused {
+		r := runIn(t, dir, "gcc", "-fsyntax-only", "-Wpedantic", fmt.Sprintf("r%d.c", i))
+		if r.status != 0 || !strings.Contains(r.stderr, "a member of a structure or union cannot have a variably modified type") {
+			t.Errorf("gcc: %s\n\texit %d\n%s", src, r.status, r.stderr)
+		}
+	}
+}
+
+// builtinRow is a use of a built-in function: accepted where want is "", else
+// refused with that error. gcc is what gcc 13 does with it: "" for accepted
+// without a warning, the option of the warning where it only warns
+// (-Wint-conversion, an error from gcc 14 on), else the text of its error.
+type builtinRow struct{ src, want, gcc string }
+
+// checkBuiltinRows compiles the rows, and with GASTON_CHECK_GCC asks gcc.
+func checkBuiltinRows(t *testing.T, tests []builtinRow) {
+	t.Helper()
+	for _, tt := range tests {
+		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	files := make(map[string]string)
+	for i, tt := range tests {
+		files[fmt.Sprintf("r%d.c", i)] = tt.src + "\n"
+	}
+	dir := tree(t, files)
+	for i, tt := range tests {
+		// Compiled, not only parsed: gcc finds some errors when it expands
+		// the call.
+		r := runIn(t, dir, "gcc", "-S", "-o", "/dev/null", fmt.Sprintf("r%d.c", i))
+		switch {
+		case tt.gcc == "":
+			if r.status != 0 || strings.Contains(r.stderr, "warning") {
+				t.Errorf("gcc: %s\n\texit %d\n%s", tt.src, r.status, r.stderr)
+			}
+		case strings.HasPrefix(tt.gcc, "-W"):
+			if r.status != 0 || !strings.Contains(r.stderr, "["+tt.gcc+"]") {
+				t.Errorf("gcc: %s\n\texit %d, want the warning %s\n%s", tt.src, r.status, tt.gcc, r.stderr)
+			}
+		default:
+			if r.status == 0 || !strings.Contains(r.stderr, "error: ") || !strings.Contains(r.stderr, tt.gcc) {
+				t.Errorf("gcc: %s\n\texit %d, want the error %q\n%s", tt.src, r.status, tt.gcc, r.stderr)
+			}
+		}
+	}
+}
+
+// TestObjectSizeNull: the first argument of __builtin_object_size is a
+// pointer or a null pointer constant, of which no object is known. Any other
+// integer is gcc 13's warning and gcc 14's error, and the error here.
+func TestObjectSizeNull(t *testing.T) {
+	checkBuiltinRows(t, []builtinRow{
+		{"long f(void) { return __builtin_object_size(0, 0) + __builtin_object_size((void *)0, 1) + __builtin_dynamic_object_size(0, 2); }", "", ""},
+		{"long f(void) { return __builtin_object_size(5, 0); }", "'__builtin_object_size': the first argument is not a pointer", "-Wint-conversion"},
+		{"long f(int x) { return __builtin_object_size(x, 0); }", "'__builtin_object_size': the first argument is not a pointer", "-Wint-conversion"},
+		{"long f(double d) { return __builtin_object_size(d, 0); }", "'__builtin_object_size': the first argument is not a pointer", "incompatible type for argument 1"},
+		{"struct S { int a; } s; long f(void) { return __builtin_object_size(s, 0); }", "'__builtin_object_size': the first argument is not a pointer", "incompatible type for argument 1"},
+	})
+}
+
+// TestStackBuiltins: __builtin_stack_save and __builtin_stack_restore, and
+// __builtin_extract_return_addr and __builtin_frob_return_addr, which are
+// functions of the types that gcc gives them.
+func TestStackBuiltins(t *testing.T) {
+	checkBuiltinRows(t, []builtinRow{
+		{"void *f(void *c) { return __builtin_extract_return_addr(c); }", "", ""},
+		{"void *f(void *c) { return __builtin_frob_return_addr(c); }", "", ""},
+		{"void *f(void) { return __builtin_extract_return_addr(__builtin_return_address(0)); }", "", ""},
+		{"void f(void) { int *p = __builtin_stack_save(); __builtin_stack_restore(p); }", "", ""},
+		{"void g(void *, int); int f(int i) { char *p = __builtin_stack_save(); void *q = __builtin_alloca(i); g(q, i); __builtin_stack_restore(p); return 6; }", "", ""},
+		{"void *f(int c) { return __builtin_extract_return_addr(c); }", "arg 1: passing of non-pointer to pointer type", "-Wint-conversion"},
+		{"void *f(void) { return __builtin_extract_return_addr(); }", "expects 1 args, got 0", "too few arguments to function"},
+		{"void *f(char *c) { return __builtin_frob_return_addr(c, 1); }", "expects 1 args, got 2", "too many arguments to function"},
+		{"void f(void) { __builtin_stack_save(1); }", "expects 0 args, got 1", "too many arguments to function"},
+		{"void f(void) { __builtin_stack_restore(); }", "expects 1 args, got 0", "too few arguments to function"},
+		{"void f(void) { __builtin_stack_restore(5); }", "arg 1: passing of non-pointer to pointer type", "-Wint-conversion"},
+		{"void f(void) { long x = __builtin_stack_save(); }", "initialization of pointer to non-pointer type", "-Wint-conversion"},
+	})
+}
+
+// TestArgumentBuiltinsRefused: the built-in functions that pass on the
+// arguments of the function a call is in, which gcc has, are refused by name,
+// and __has_builtin says so.
+func TestArgumentBuiltinsRefused(t *testing.T) {
+	checkBuiltinRows(t, []builtinRow{
+		{"void *f(int a, double b) { return __builtin_apply_args(); }", "unsupported builtin '__builtin_apply_args'", ""},
+		{"void g(int, ...); void f(void *x) { __builtin_apply((void (*)())g, x, 64); }", "unsupported builtin '__builtin_apply'", ""},
+		{"void f(void *r) { __builtin_return(r); }", "unsupported builtin '__builtin_return'", ""},
+		{"int g(int, ...); extern inline __attribute__((always_inline, gnu_inline)) int f(int a, ...) { return g(a, __builtin_va_arg_pack()); }", "unsupported builtin '__builtin_va_arg_pack'", ""},
+		{"extern inline __attribute__((always_inline, gnu_inline)) int f(int a, ...) { return __builtin_va_arg_pack_len(); }", "unsupported builtin '__builtin_va_arg_pack_len'", ""},
+	})
+	for _, name := range []string{"apply", "apply_args", "return", "va_arg_pack", "va_arg_pack_len"} {
+		if hasBuiltin(builtinPrefix + name) {
+			t.Errorf("__has_builtin(__builtin_%s) is 1", name)
+		}
+	}
+}
+
+// TestClearPadding: the argument of __builtin_clear_padding is a pointer to
+// an object of complete type that is neither const nor atomic and has no
+// flexible array member in it; the errors are gcc's. (What the call does is
+// in testdata/clear_padding.c.)
+func TestClearPadding(t *testing.T) {
+	const s = "struct S { char a; long long b; }; "
+	const arg = "argument 1 in call to function '__builtin_clear_padding' "
+	checkBuiltinRows(t, []builtinRow{
+		{s + "void f(struct S *p) { __builtin_clear_padding(p); }", "", ""},
+		{s + "void f(volatile struct S *p, struct S *restrict r, struct S *const c) { __builtin_clear_padding(p); __builtin_clear_padding(r); __builtin_clear_padding(c); }", "", ""},
+		{s + "struct S g; void f(struct S a[4], int n) { struct S v[n]; __builtin_clear_padding(a); __builtin_clear_padding(&g); __builtin_clear_padding(&v); __builtin_clear_padding(v); }", "", ""},
+		{s + "void f(struct S *p) { (void)__builtin_clear_padding(p); }", "", ""},
+		{s + "int f(struct S *p) { return (__builtin_clear_padding(p), 1); }", "", ""},
+		{"void f(const int (*p)[3]) { __builtin_clear_padding(p); }", "", ""}, // the elements are const, the array is not
+		{"struct C { const char a; long b; }; void f(struct C *p) { __builtin_clear_padding(p); }", "", ""},
+		{"void f(double *p, _Bool *b, long double *l, _Complex double *c, __int128 *i) { __builtin_clear_padding(p); __builtin_clear_padding(b); __builtin_clear_padding(l); __builtin_clear_padding(c); __builtin_clear_padding(i); }", "", ""},
+		{"void f(void (*p)(void)) { __builtin_clear_padding(p); __builtin_clear_padding(f); __builtin_clear_padding(&f); }", "", ""},
+		{"struct T { struct { char a; long b; } c[0]; char d; }; void f(int n) { struct T a[n][0], b[7][0], c; __builtin_clear_padding(a); __builtin_clear_padding(&a); __builtin_clear_padding(&b); __builtin_clear_padding(&c); }", "", ""},
+		{s + "void f(const struct S *p) { __builtin_clear_padding(p); }", arg + "has pointer to 'const' type", "has pointer to 'const' type ('const struct S *')"},
+		{s + "const struct S g; void f(void) { __builtin_clear_padding(&g); }", arg + "has pointer to 'const' type", "has pointer to 'const' type"},
+		{s + "void f(_Atomic struct S *p) { __builtin_clear_padding(p); }", arg + "has pointer to '_Atomic' type", "has pointer to '_Atomic' type"},
+		{s + "void f(struct S v) { __builtin_clear_padding(v); }", arg + "does not have pointer type", "does not have pointer type"},
+		{"void f(void) { __builtin_clear_padding(0); }", arg + "does not have pointer type", "does not have pointer type"},
+		{"void f(long x) { __builtin_clear_padding(x); }", arg + "does not have pointer type", "does not have pointer type"},
+		{"void f(void *p) { __builtin_clear_padding(p); }", arg + "points to incomplete type", "points to incomplete type"},
+		{"struct I; void f(struct I *p) { __builtin_clear_padding(p); }", arg + "points to incomplete type", "points to incomplete type"},
+		{"enum E; void f(enum E *p) { __builtin_clear_padding(p); }", arg + "points to incomplete type", "points to incomplete type"},
+		{"void f(int (*p)[]) { __builtin_clear_padding(p); }", arg + "points to incomplete type", "points to incomplete type"},
+		{"struct F { char a; int n; long b[]; }; void f(struct F *p) { __builtin_clear_padding(p); }",
+			"flexible array member 'b' does not have well defined padding bits for '__builtin_clear_padding'",
+			"flexible array member 'b' does not have well defined padding bits for '__builtin_clear_padding'"},
+		{"union U { char a; struct { int n; long b[]; } s; }; void f(union U *p) { __builtin_clear_padding(p); }",
+			"flexible array member 'b' does not have well defined padding bits", "flexible array member 'b' does not have well defined padding bits"},
+		{"void f(void) { __builtin_clear_padding(); }", "expects 1 args, got 0", "too few arguments to function"},
+		{"void f(int *p) { __builtin_clear_padding(p, 1); }", "expects 1 args, got 2", "too many arguments to function"},
+		{"void f(int *p) { int x = __builtin_clear_padding(p); }", "void cannot be converted to a scalar", "void value not ignored as it ought to be"},
+		{"void f(void) { void (*q)(void *) = __builtin_clear_padding; }", "built-in function '__builtin_clear_padding' must be directly called", "must be directly called"},
+	})
 }

@@ -78,9 +78,9 @@ package main
 %type <node>  relational_expression equality_expression bitand_expression bitxor_expression bitor_expression
 %type <node>  logical_and_expression logical_or_expression ternary_expression
 %type <tname> type_name
-%type <sval>  assignop member_name enum_head
+%type <sval>  assignop member_name
 %type <spec>   specifier
-%type <sspec>  struct_specifier enum_specifier
+%type <sspec>  struct_specifier enum_specifier enum_head
 %type <attrs>  type_attribute type_attributes
 %type <dspec>  specifier_list declaration_specifiers old_declarator_list
 %type <deriv>  array_suffix
@@ -105,8 +105,8 @@ package main
 program
 	: declaration_list
 		{ l := yylex.(*lexer)
-		  l.endOfUnit()
-		  l.result = l.finishProgram(append($1, l.endOfFile()...)) }
+		  decls := append($1, l.endOfUnit($1)...)
+		  l.result = l.finishProgram(append(decls, l.endOfFile()...)) }
 	| CONST_ARG '(' const_int_expr ')'  /* an attribute argument: see constArg */
 		{ yylex.(*lexer).constVal = $3 }
 	;
@@ -247,7 +247,7 @@ specifier
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
 	| TYPEOF '(' comma_expr ')'
-		{ $$ = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: $3}) }
+		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = typeSpecifier(&CType{Kind: TypeTypeof, TypeofExpr: $3}) }
 	| TYPEOF '(' type_name ')'
 		{ $$ = typeSpecifier(yylex.(*lexer).fixedType($3).CT) }
 	| AUTO_TYPE           { $$ = autoSpecifier }
@@ -327,15 +327,17 @@ member_declarator
 	| ':' const_int_expr                        { w := $2; $$ = &Declarator{width: &w} }
 	;
 
+/* "packed" between "enum" and the tag or the brace belongs to the type that is
+   defined; gcc says nothing of it before a tag that is only referred to. */
 enum_specifier
-	: ENUM ID                      { $$ = yylex.(*lexer).enumRef($2) }
+	: ENUM type_attributes ID      { $$ = yylex.(*lexer).enumRef($3) }
 	| enum_head enum_list '}'      { $$ = yylex.(*lexer).enumSpec($1, $2) }
 	| enum_head enum_list ',' '}'  { $$ = yylex.(*lexer).enumSpec($1, $2) }
 	;
 
 enum_head
-	: ENUM '{'                     { yylex.(*lexer).enumAutoVal = 0; $$ = "" }
-	| ENUM ID '{'                  { yylex.(*lexer).enumAutoVal = 0; $$ = $2 }
+	: ENUM type_attributes '{'     { yylex.(*lexer).enumAutoVal = 0; $$ = &structSpec{typ: &CType{}, attrs: $2} }
+	| ENUM type_attributes ID '{'  { yylex.(*lexer).enumAutoVal = 0; $$ = &structSpec{typ: &CType{Enum: $3}, attrs: $2} }
 	;
 
 declarator
@@ -746,12 +748,12 @@ unary_expr
 	| PARTOP cast_expr    { $$ = &Node{Pos: $<pos>1, Kind: KindUnary, Op: $1, Children: []*Node{$2}} }
 	| EXTENSION cast_expr { $$ = yylex.(*lexer).extended([]*Node{$2})[0] }
 	| ANDAND ID           { yylex.(*lexer).gnuC($<pos>1, labelAddress); $$ = &Node{Pos: $<pos>1, Kind: KindLabelAddr, Name: $2, Type: TypePtr} }
-	| SIZEOF unary_expr   { $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
+	| SIZEOF unary_expr   { yylex.(*lexer).notEvaluated($<ival>1); $$ = &Node{Pos: $<pos>1, Kind: KindSizeof, Children: []*Node{$2}} }
 	| SIZEOF '(' type_name ')'
 		{ $$ = yylex.(*lexer).withSizes($3, yylex.(*lexer).sizeNode($3, KindSizeof)); $$.Pos = $<pos>1 }
-	| ALIGNOF unary_expr  { yylex.(*lexer).alignofOperand($<pos>1, $<flag>1); $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
+	| ALIGNOF unary_expr  { yylex.(*lexer).alignofOperand($<pos>1, $<sval>1, $<ival>1); $$ = &Node{Pos: $<pos>1, Kind: KindAlignof, Children: []*Node{$2}} }
 	| ALIGNOF '(' type_name ')'
-		{ $$ = yylex.(*lexer).sizeNode($3, KindAlignof); $$.Pos = $<pos>1 }
+		{ yylex.(*lexer).notEvaluated($<ival>1); $$ = yylex.(*lexer).sizeNode($3, KindAlignof); $$.Pos = $<pos>1 }
 	;
 
 cast_expr

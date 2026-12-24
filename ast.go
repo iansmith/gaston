@@ -55,8 +55,8 @@ type CType struct {
 	Atomic       bool      // and _Atomic, which makes another type of it (atomictype.go)
 	Alt          bool      // the other type with this representation: long long (Kind is TypeLong or TypeUnsignedLong), or long double as TypeDouble
 	// An enum that is referred to before it is defined (GNU C) is void until
-	// then, and so are the qualified versions of it, which are listed here
-	// (see enumSpec) to be completed with it.
+	// then, and so are the copies of it, which are listed here to be completed
+	// with it (see enumforward.go).
 	variants *[]*CType
 }
 
@@ -252,6 +252,9 @@ const (
 	// If Name == "default": the default association (Type == TypeVoid).
 	// Otherwise: Type/StructTag = the type to match; Children[0] = the value expression.
 	KindGenericAssoc
+	// KindEnumDef: the end of the definition of an enum that was referred to
+	// before; CT is its type. See enumforward.go.
+	KindEnumDef
 
 	// TODO: struct return by value (on the stack).
 	// Currently all structs must be passed/returned by pointer (printf.cm works
@@ -333,6 +336,8 @@ type Node struct {
 	Pos           srcPos
 	IsConst       bool      // true for the KindVarDecl of an enumeration constant
 	IsExtern      bool      // true for extern declarations (var or fun)
+	BlockLinked   bool      // KindVarDecl: declared "extern" in a block and moved to file scope, where its name is not in scope; a use: the name refers to such a declaration (blockscope.go)
+	NoPrior       bool      // such a KindVarDecl whose block sees no declaration with linkage, because one without hides the file scope: its linkage is external (C11 6.2.2p4)
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
 	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
@@ -345,10 +350,12 @@ type Node struct {
 	IsThread      bool      // KindVarDecl: __thread or _Thread_local
 	IsRegister    bool      // KindVarDecl, KindParam: declared "register", so without an address
 	AliasTarget   string    // non-empty for __attribute__((alias("target"))): the target symbol name
+	AsmLabel      string    // KindVarDecl of a static local: the name that an asm label gives its symbol
 	NoProto       bool      // for KindFunDecl: declared as f(), parameter types unknown
 	Parens        bool      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
+	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)
 	AsmLabels     map[string]string       // KindProgram only: symbol names given by asm labels, by source name
 	Align         int       // non-zero for _Alignas(N): required alignment in bytes
 	ElemType      TypeKind  // for TypeIntArray: element type; TypePtr when array-of-pointers

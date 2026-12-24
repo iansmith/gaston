@@ -29,7 +29,7 @@ func stageNames(t *testing.T, o options, ran bool) []string {
 }
 
 func TestPlanOrder(t *testing.T) {
-	want := "generate vet archive test muslbuild conformance conformance-musl " +
+	want := "generate vet archive test muslbuild conformance conformance-musl conformance-compile " +
 		"libctest-pure libctest-hybrid progtest constructs"
 	if got := strings.Join(stageNames(t, options{}, true), " "); got != want {
 		t.Errorf("stages: %s\nwant:   %s", got, want)
@@ -41,8 +41,12 @@ func TestPlanOrder(t *testing.T) {
 	if got := stageNames(t, options{only: "progtest,vet"}, true); !slices.Equal(got, []string{"vet", "progtest"}) {
 		t.Errorf("-only: %v", got)
 	}
-	if got := stageNames(t, options{skip: "test, progtest"}, true); slices.Contains(got, "test") || len(got) != 9 {
+	if got := stageNames(t, options{skip: "test, progtest"}, true); slices.Contains(got, "test") || len(got) != 10 {
 		t.Errorf("-skip: %v", got)
+	}
+	got = stageNames(t, options{hybridLD: true}, true)
+	if i := slices.Index(got, "libctest-hybrid-ld"); i < 0 || got[i+1] != "libctest-hybrid" {
+		t.Errorf("-hybrid-ld: %v", got)
 	}
 	for _, o := range []options{{only: "nothing"}, {skip: "buildsys"}} {
 		if _, err := plan(o); err == nil {
@@ -69,9 +73,9 @@ func TestPlanCommands(t *testing.T) {
 			}
 		}
 	}
-	// conformance twice, three libctest modes of two files each, progtest.
-	if tracked != 9 {
-		t.Errorf("%d baselines, want 9", tracked)
+	// conformance three times, three libctest modes of two files each, progtest.
+	if tracked != 10 {
+		t.Errorf("%d baselines, want 10", tracked)
 	}
 	for _, want := range []string{
 		"build-native.sh --install\n", "go test -count=1 -p 3 ./...\n",
@@ -81,6 +85,59 @@ func TestPlanCommands(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Errorf("no command ends %q in\n%s", want, all)
 		}
+	}
+}
+
+func TestOptionalChecks(t *testing.T) {
+	stages, err := plan(options{jobs: 2, framecheck: true, hybridLD: true, buildsys: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, stale := "", ""
+	var baselines []string
+	for _, s := range stages {
+		for _, c := range s.commands {
+			all += strings.Join(c, " ") + "\n"
+		}
+		for _, r := range s.results {
+			baselines = append(baselines, r.to)
+		}
+		if s.name == "archive" {
+			stale = s.stale
+		}
+	}
+	for _, want := range []string{"env GASTON_FRAMECHECK=1 go test ", "-mode hybrid -ld gaston\n"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %q in\n%s", want, all)
+		}
+	}
+	if !slices.Contains(baselines, "third-party/programs/buildsys-config.txt") {
+		t.Errorf("-refresh does not take the configure answers: %v", baselines)
+	}
+	if !strings.Contains(stale, "does not count") {
+		t.Errorf("archive without -install: %q", stale)
+	}
+	for _, o := range []options{{install: true}, {only: "archive"}} {
+		stages, err := plan(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range stages {
+			if s.stale != "" {
+				t.Errorf("%+v: %s: %q", o, s.name, s.stale)
+			}
+		}
+	}
+
+	root := t.TempDir()
+	write(t, root, "build/a", "new\n")
+	write(t, root, "tracked", "old\n")
+	s := stage{name: "archive", commands: [][]string{{"x"}}, timeout: time.Minute, judge: judgeExit("fine"),
+		compare: [2]string{"build/a", "tracked"}, stale: "what follows does not count"}
+	v, err := runStage(context.Background(), root, filepath.Join(root, "log"), s,
+		func(context.Context, string, []string, io.Writer) error { return nil })
+	if err != nil || v.ok || !strings.HasSuffix(v.summary, "; what follows does not count") {
+		t.Errorf("%+v %v", v, err)
 	}
 }
 
@@ -124,6 +181,16 @@ symbols: 1872 of the reference's 1937 are the same, 65 differ as intended, 0 fin
 
 func TestJudge(t *testing.T) {
 	exit := errors.New("exit status 1")
+	buildsys := "better: zlib test: FAIL -> PASS\nagainst third-party/programs/buildsys-config.txt: 0 worse\n" +
+		"against third-party/programs/buildsys.txt: 0 worse\n"
+	newAnswer := strings.Replace(buildsys, "against third-party/programs/buildsys-config.txt: 0 worse",
+		"worse: configure: new difference: zlib define X\nagainst third-party/programs/buildsys-config.txt: 1 worse", 1)
+	unread := "worse: configure: xz answered nothing\n" + buildsys
+	for out, complete := range map[string]bool{buildsys: true, newAnswer: true, unread: false} {
+		if v := judgeBuildsys(out, nil); v.complete != complete {
+			t.Errorf("complete=%v for\n%s", v.complete, out)
+		}
+	}
 	for _, c := range []struct {
 		name    string
 		judge   func(string, error) verdict
@@ -155,6 +222,12 @@ func TestJudge(t *testing.T) {
 		{"progtest", judgeWorseCount("against results.txt"), progtestOut, nil, true, "0 better, 0 worse", ""},
 		{"progtest worse", judgeWorseCount("against results.txt"),
 			"worse: lua: PASS -> CRASH\nagainst results.txt: 1 worse\n", exit, false, "1 worse", "worse: lua"},
+		{"buildsys", judgeBuildsys, buildsys, nil, true, "1 better, 0 worse; configure answers: 0 better, 0 worse", ""},
+		{"buildsys new answer", judgeBuildsys, newAnswer, exit, false, "0 worse; configure answers: 0 better, 1 worse",
+			"zlib define X"},
+		{"buildsys answered nothing", judgeBuildsys, unread, exit, false, "configure answers: 0 better, 1 worse", "xz"},
+		{"buildsys, one comparison", judgeBuildsys, "against third-party/programs/buildsys.txt: 0 worse\n", nil,
+			false, "no verdict", ""},
 		{"constructs", judgeConstructs, constructsOut, nil, true, "1745 sources", ""},
 		{"constructs stale", judgeConstructs, "cmd/constructs/constructs.md is out of date: run with -update\n" + constructsOut,
 			exit, false, "1745 sources", "out of date"},

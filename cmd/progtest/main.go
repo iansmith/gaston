@@ -551,8 +551,22 @@ func (c *capped) Write(p []byte) (int, error) {
 }
 
 // execute runs a program in dir, in a process group of its own, with the file
-// stdin, if any, as its standard input.
+// stdin, if any, as its standard input. It tries again while the start fails
+// with "text file busy": the program was written by this process a moment ago,
+// and a child that another worker forked at that moment holds the file open
+// for writing until its own exec (golang.org/issue/22315). The go command
+// waits the same way for the test programs it builds.
 func execute(dir string, limit time.Duration, stdin, name string, args ...string) (o outcome) {
+	for wait := 10 * time.Millisecond; ; wait *= 2 {
+		o = executeOnce(dir, limit, stdin, name, args...)
+		if !errors.Is(o.startErr, syscall.ETXTBSY) || wait > 3*time.Second {
+			return o
+		}
+		time.Sleep(wait)
+	}
+}
+
+func executeOnce(dir string, limit time.Duration, stdin, name string, args ...string) (o outcome) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)

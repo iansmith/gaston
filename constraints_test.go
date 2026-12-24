@@ -1076,6 +1076,195 @@ func TestIncompleteEnum(t *testing.T) {
 	})
 }
 
+// TestForwardEnumPosition: an enum that is referred to before its definition
+// is incomplete up to the definition, and what uses its size or a value of it
+// in front of that is refused as if the definition never came: gcc "invalid
+// use of undefined type 'enum xie'", "'xeo' has an incomplete type 'enum
+// xie'", "invalid application of 'sizeof' to incomplete type". The statement
+// or declaration that holds the definition sees the type complete, and so
+// does all that follows in the scope.
+func TestForwardEnumPosition(t *testing.T) {
+	const decls = "enum xie *xep, *xep2; extern enum xie xeo; enum xie xfe(void); void xg(enum xie); "
+	const def = " enum xie { XA, XB };"
+	const use = " int xh(void) { return *xep + xeo; }"
+	const block = "void xf(void) { enum xie *xq = 0; extern enum xie xeo; "
+	checkSeverities(t, []sevTest{
+		{ifPedantic, decls + "void xf(void) { &xeo; (void)(xep < xep2); xep = &xeo; }" + def + " int xh(void) { xg(xfe()); return *xep + xeo + sizeof xeo; }", true},
+		{ifPedantic, decls + "int xa[sizeof(enum xie { XA, XB })];" + use, true},
+		{ifPedantic, decls + "int xa = (int)sizeof(enum xie { XA, XB });" + use, true},
+		{ifPedantic, decls + "enum xie { XA, XB } xf2(void);" + use, true},
+		{ifPedantic, decls + "enum xie { XA, XB } xf2(void) { return *xep; }" + use, true},
+		{ifPedantic, decls + "_Static_assert(sizeof(enum xie { XA, XB }) == 4, \"\");" + use, true},
+		{ifPedantic, decls + "__typeof__(enum xie { XA, XB }) xv;" + use, true},
+		{ifPedantic, decls + "struct xs { struct { enum xie { XA, XB } xm; } xi; int xa[sizeof(enum xie)]; };" + use, true},
+		{ifPedantic, decls + "enum { XZ = sizeof(enum xie { XA, XB }) };" + use, true},
+		{ifPedantic, decls + "typedef enum xie { XA, XB } XT; XT xeo; int xh(void) { return xeo + *xep; }", true},
+		{ifPedantic, decls + "enum xie { XA, XB } xv2; enum xie xeo = XB; int xh(void) { return xeo; }", true},
+		{ifPedantic, decls + "enum xie { XA, XB } __attribute__((packed));" + use + " int xs[sizeof(enum xie) == 1 ? 1 : -1];", true},
+		{ifPedantic, "void xf(void) { enum xie *xq; enum xie { XA }; (void)*xq; }", true},
+		{ifPedantic, block + "(void)sizeof(enum xie { XA }); (void)*xq; (void)xeo; }", true},
+		{ifPedantic, block + "(void)(*xq + sizeof(enum xie { XA })); }", true},
+		{ifPedantic, block + "return (void)(sizeof(enum xie { XA }) + *xq); }", true},
+		{ifPedantic, block + "xl: (void)sizeof(enum xie { XA }); (void)*xq; goto xl; }", true},
+		{ifPedantic, block + "int xa[sizeof(enum xie { XA })]; (void)*xq; (void)xa; }", true},
+		{ifPedantic, block + "struct xs { enum xie { XA } xm; } xv; (void)*xq; (void)xv; (void)xeo; }", true},
+		{ifPedantic, block + "typedef enum xie { XA } XT; XT xv = *xq; (void)xv; }", true},
+		{ifPedantic, block + "static enum xie { XA } xv; (void)*xq; (void)xv; }", true},
+		{always, decls + "void xf(void) { (void)*xep; }" + def, true},
+		{always, decls + "void xf(void) { xep++; }" + def, true},
+		{always, decls + "void xf(void) { (void)(xep - xep2); }" + def, true},
+		{always, decls + "void xf(void) { (void)xep[0]; }" + def, true},
+		{always, decls + "void xf(void) { (void)xeo; }" + def, true},
+		{always, decls + "int xf(void) { return sizeof xeo; }" + def, true},
+		{always, decls + "int xf(void) { return sizeof *xep; }" + def, true},
+		{always, decls + "int xf(void) { return sizeof(enum xie); }" + def, true},
+		{always, decls + "void xf(void) { (void)xfe(); }" + def, true},
+		{always, decls + "void xf(void) { (void)(enum xie)1; }" + def, true},
+		{always, decls + "void xf(void) { (void)*xep; enum xie { XA }; }", true},
+		{always, decls + "void xk(enum xie { XA, XB } xv);" + use, true},
+		{always, decls + "void xk(int xa[sizeof(enum xie { XA, XB })]);" + use, true},
+		{always, decls + "int xk(xa) enum xie { XA, XB } xa; { return *xep; }", true},
+		{always, decls + "int xh(void) { return *xep + (int)sizeof(enum xie { XA, XB }); }", true},
+		{always, "void xf(void) { enum xie *xq; (void)*xq; enum xie { XA }; }", true},
+		{always, block + "(void)*xq; __extension__ enum xie { XA }; (void)*xq; }", true},
+		{always, block + "if (sizeof(enum xie { XA })) (void)*xq; }", true},
+		{always, block + "if (1) (void)sizeof(enum xie { XA }); (void)*xq; }", true},
+		{always, block + "switch (0) case 0: (void)sizeof(enum xie { XA }); (void)*xq; }", true},
+		{always, block + "switch (0) { case 0: ; enum xie { XA } xv; (void)*xq; (void)xv; } }", true},
+		{always, block + "do (void)0; while (sizeof(enum xie { XA }) == 0); (void)*xq; }", true},
+		{always, block + "while (sizeof(enum xie { XA }) == 0) (void)*xq; }", true},
+		{always, block + "for (; sizeof(enum xie { XA }) == 0;) ; (void)*xq; }", true},
+		{always, block + "(void)({ enum xie { XA } xv = XA; xv; }); (void)*xq; }", true},
+		{always, block + "{ (void)sizeof(enum xie { XA }); } (void)*xq; }", true},
+	})
+}
+
+// TestForwardEnumPositionRun: the definition may stand wherever a type is
+// written, and the program then runs with the complete type.
+func TestForwardEnumPositionRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_forward_position.want", "testdata/enum_forward_position.c")
+}
+
+// TestIncompleteParameter: a function whose prototype has a parameter of an
+// enum type that is not defined (GNU C) cannot be called: gcc "type of formal
+// parameter 1 is incomplete". The prototype alone is fine, and so is a call
+// after the definition of the enum.
+func TestIncompleteParameter(t *testing.T) {
+	const decls = "enum xie; void xg(enum xie); "
+	checkSeverities(t, []sevTest{
+		{ifPedantic, decls + "void (*xp)(enum xie) = xg; enum xie { XA }; void xh(void) { xg(XA); xp(XA); }", true},
+		{always, decls + "void xf(void) { xg(0); }", true},
+		{always, "void xg(enum xie); void xf(void) { xg(0); }", true},
+		{always, decls + "void xf(void) { xg(0); } enum xie { XA }; void xh(void) { xg(XA); }", true},
+		{always, decls + "void xf(void) { (void)sizeof(xg(0)); }", true},
+		{always, "enum xie; void xk(int, enum xie, const enum xie); void xf(void) { xk(0, 0, 0); }", true},
+		{always, "enum xie; void xf(void (*xp)(enum xie)) { xp(0); }", true},
+		{always, "enum xie; void xf(void (*xp)(enum xie)) { (*xp)(0); }", true},
+		{always, "enum xie; void xf(void (**xpp)(enum xie)) { (*xpp)(0); }", true},
+		{always, "enum xie; void xf(void (**xpp)(enum xie)) { xpp[0](0); }", true},
+		{always, "enum xie; struct xs { void (*xm)(enum xie); } xv; void xf(void) { xv.xm(0); }", true},
+		{always, "enum xie; void (*xr(void))(enum xie); void xf(void) { xr()(0); }", true},
+	})
+}
+
+// TestIncompleteEnumDefinition: a function definition cannot have a parameter
+// or a result of an enum type that is not defined: gcc "parameter 1 ('xa')
+// has incomplete type", "return type is an incomplete type". The definition
+// of the enum in the body comes too late; one later in the parameter list
+// does not.
+func TestIncompleteEnumDefinition(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "enum xie; void xg(enum xie); enum xie *xk(enum xie *xa, enum xie (*xb)(enum xie)) { (void)xb; return xa; }", true},
+		{ifPedantic, "enum xie; void xg(enum xie xa); enum xie { XA }; void xg(enum xie xa) { (void)xa; } void xh(void) { xg(XA); }", true},
+		{ifPedantic, "enum xie; void xg(void) { void xk(enum xie xa); }", true},
+		{always, "enum xie; void xg(enum xie xa) { }", true},
+		{always, "void xg(enum xie xa) { }", true},
+		{always, "enum xie; void xg(enum xie) { }", true},
+		{always, "enum xie; void xg(int xb, const enum xie xa) { }", true},
+		{always, "enum xie; void xg(enum xie xa) { enum xie { XA }; }", true},
+		{always, "enum xie; void xg(xa) enum xie xa; { }", true},
+		{always, "enum xie; enum xie xg(void) { }", true},
+		{always, "enum xie; const enum xie xg(void) { }", true},
+	})
+}
+
+// TestEnumParameterRun: parameters of an enum type that is defined after the
+// prototype, or later in the same parameter list.
+func TestEnumParameterRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_param.want", "testdata/enum_param.c")
+}
+
+// TestTentativeEnum: a tentative definition at file scope may have the type
+// of an enum that is defined further on (GNU C), as with a struct; gcc asks
+// for the size at the end of the file, "storage size of 'xv' isn't known".
+// An initializer, an array and a block need the type at once.
+func TestTentativeEnum(t *testing.T) {
+	const def = " enum xie { XA, XB = 1L << 40 };"
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "enum xie xv;" + def + " int xh(void) { return sizeof xv; }", true},
+		{ifPedantic, "enum xie xv;" + def + " int xa[sizeof xv == 8 ? 1 : -1]; enum xie xv = XB;", true},
+		{ifPedantic, "enum xie xv, *xp = &xv; enum xie xv;" + def + " enum xie xv; int xh(void) { return *xp + xv; }", true},
+		{ifPedantic, "volatile enum xie xv; static const enum xie xc;" + def + " int xh(void) { return xc + xv; }", true},
+		{ifPedantic, "typedef enum xie XT; XT xv;" + def + " int xh(void) { return xv; }", true},
+		{ifPedantic, "enum xie xv; void xf(void) { enum xie *xq = &xv; (void)xq; }" + def, true},
+		{always, "enum xie xv;", true},
+		{always, "static enum xie xv;", true},
+		{always, "enum xie xv; void xf(void) { enum xie { XA }; }", true},
+		{always, "enum xie xv; int xh(void) { return xv; }" + def, true},
+		{always, "enum xie xv; int xa[sizeof xv];" + def, true},
+		{always, "enum xie xv = 0;" + def, true},
+		{always, "enum xie xv[2];" + def, true},
+		{always, "void xf(void) { enum xie xv; enum xie { XA }; }", true},
+		{always, "void xf(void) { static enum xie xv; enum xie { XA }; }", true},
+	})
+}
+
+// TestTentativeEnumRun: the objects have the size, the alignment and the
+// values of the complete type.
+func TestTentativeEnumRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_tentative.want", "testdata/enum_tentative.c")
+}
+
+// TestEnumScope: the definition of an enum in a scope that has not declared
+// its tag is a new type (C11 6.7.2.3p4-5): one that an enclosing scope refers
+// to stays incomplete, gcc "invalid use of undefined type 'enum xie'", and a
+// pointer to the one is none to the other, gcc "initialization of 'enum xe *'
+// from incompatible pointer type 'enum xe *'". A reference in the block uses
+// the type of the enclosing scope, and the parameters of a function are in the
+// scope of its body.
+func TestEnumScope(t *testing.T) {
+	const fwd = "enum xie *xep; "
+	const def = "enum xe { XC } *xp; "
+	checkSeverities(t, []sevTest{
+		{ifPedantic, fwd + "void xf(void) { enum xie *xq = xep; (void)xq; } enum xie { XA }; int xg(void) { return *xep; }", true},
+		{ifPedantic, "void xf(enum xie *xq) { enum xie { XA, XB }; *xq = XA; }", true},
+		{ifPedantic, "void xf(void) { enum xie *xq; enum xie { XA }; (void)*xq; }", true},
+		{ok, def + "void xf(void) { enum xe *xq = xp; { enum xe *xr = xp; (void)xr; } (void)xq; }", true},
+		{ok, def + "enum xe xv; int xf(void) { enum xe { XA, XB } xw = xv; return xw; }", true},
+		{always, fwd + "void xf(void) { enum xie { XA, XB }; *xep = XA; }", true},
+		{always, fwd + "void xf(void) { enum xie { XA, XB }; } int xg(void) { return *xep; }", true},
+		{always, fwd + "void xf(void) { enum xie; enum xie { XA }; (void)*xep; }", true},
+		{always, "void xf(void) { enum xie *xq; { enum xie { XA }; (void)*xq; } }", true},
+		{always, "enum xe { XC }; void xf(void) { enum xe { XA = 1 }; enum xe { XB }; }", true},
+		{unlessLoose, fwd + "void xf(void) { enum xie { XA, XB }; enum xie *xq = xep; }", true},
+		{unlessLoose, fwd + "void xf(void) { enum xie { XA, XB } *xq = xep; } enum xie { XC }; int xg(void) { return *xep; }", true},
+		{unlessLoose, fwd + "void xf(void) { enum xie *xq = xep; enum xie { XA, XB } *xr = xq; }", true},
+		{unlessLoose, def + "void xf(void) { enum xe { XA, XB } *xq = xp; }", true},
+		{unlessLoose, def + "void xf(enum xe { XA, XB } *xq) { xq = xp; }", true},
+		{unlessLoose, "void xf(void) { enum xe { XC } *xp; { enum xe { XA, XB } *xq = xp; { enum xe *xr = xq; } } }", true},
+		{unlessLoose, "void xf(void) { enum xe { XC } *xp; { enum xe { XA, XB } *xq; { enum xe *xs = xp; } } }", true},
+		{unlessLoose, "void xf(void) { enum xe { XA = 1 } *xp; { enum xe *xq = xp; enum xe { XB } *xr = xq; } }", true},
+		{unlessLoose, def + "void xf(void) { struct xs { enum xe { XA, XB } xm; } xv; enum xe *xq = xp; }", true},
+		{unlessLoose, def + "void xf(void) { xp = (enum xe { XA, XB } *)0; enum xe *xq = xp; }", true},
+	})
+}
+
+// TestEnumScopeRun: the types of one tag in nested scopes each have their own
+// size and constants, and the one outside is what it was after the block.
+func TestEnumScopeRun(t *testing.T) {
+	checkGccProgram(t, "testdata/enum_scope.want", "testdata/enum_scope.c")
+}
+
 // TestIncompleteObject: an object whose type is incomplete has no value
 // (C11 6.3.2.1p2), gcc: "'xobj' has an incomplete type 'struct xinc'". Its
 // address and its type may be asked for, and an array of unknown size is used
@@ -1131,6 +1320,131 @@ func TestAlignofIncompleteRun(t *testing.T) {
 		{always, decls + "int xn = sizeof(xuo);", true},
 	})
 	checkGccProgram(t, "testdata/alignof_incomplete.want", "testdata/alignof_incomplete.c")
+}
+
+// TestExternTypeofStatementExpr: the typeof of a block-scope "extern" may have
+// a statement expression, whose declarations are its own; the declared type
+// has to agree with the object's other declarations as ever.
+func TestExternTypeofStatementExpr(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ifPedantic, "void xf(int xn) { extern __typeof__(({ int xz = xn; xz; })) xx, *xy; extern __typeof__(({ long xz = xn; &xz; })) xw; xx = *xy + *xw; }", true},
+		{ifPedantic, "void xf(int xn) { extern __typeof__(({ xn; })) xx; xx = 1; } int xx = 2;", true},
+		{ifPedantic, "void xf(int xn) { extern __typeof__(({ int xz = xn; xz; })) xx; int xz = 1; xx = xz; }", true},
+		{ifPedantic, "void xf(int xn) { extern __typeof__(({ static long xs; xs; })) xx; extern long xx; }", true},
+		{ifPedantic, "int xf(int xn) { extern __typeof__(({ (char)xn; })) xx; return sizeof xx; }", true},
+		{always, "void xf(int xn) { extern __typeof__(({ xundeclared; })) xx; }", true},
+		{always, "void xf(int xn) { extern __typeof__(({ char xc = 0; xc; })) xx; extern long xx; }", true},
+		{always, "int xf(int xn) { extern __typeof__(({ enum { XA = 5 }; xn; })) xx; return XA; }", true},
+		{always, "void xf(int xn) { extern __typeof__(({ extern int xin; xin; })) xx; } int xk(void) { return xin; }", true},
+		{always, "void xf(int xn) { extern __typeof__(({ int xz = xn; xz; })) xx; (void)xz; }", true},
+	})
+	checkGccProgram(t, "testdata/extern_typeof_stmtexpr.want", "testdata/extern_typeof_stmtexpr.c")
+}
+
+// TestStaticVLATypeof: an object with static storage duration has no variable
+// length array type (C11 6.7.6.2p2), also when typeof gives it the type: gcc
+// "storage size of 'xx' isn't constant". A pointer to such an array and an
+// element of it are fine.
+func TestStaticVLATypeof(t *testing.T) {
+	const decls = "void xf(int xn) { int xv[xn]; int xw[2][xn]; int xu[xn][2]; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "__typeof__(xv) xx; static __typeof__(&xv) xq; static __typeof__(xv) *xp = 0; static __typeof__(*xv) xe; static __typeof__(xv[0]) xy; (void)xx; (void)xq; (void)xp; (void)xe; (void)xy; }", true},
+		{always, decls + "static __typeof__(xv) xx; }", true},
+		{always, decls + "static __typeof__(xv) xx = {0}; }", true},
+		{always, decls + "static __typeof__(xw) xx; }", true},
+		{always, decls + "static __typeof__(xw[0]) xx; }", true},
+		{always, decls + "static __typeof__(xu) xx; }", true},
+		{always, decls + "typedef __typeof__(xv) XT; static XT xx; }", true},
+		{always, decls + "static _Thread_local __typeof__(xv) xx; }", true},
+		{always, decls + "static int xx[xn]; }", true},
+	})
+}
+
+// TestTypedefOrdinaryName: a typedef name is an ordinary identifier, so a
+// scope that declares it has no object, function or enumerator of that name
+// and the other way round (C11 6.7p3): gcc "'XT' redeclared as different kind
+// of symbol". Another scope may declare the name as it likes, and tags,
+// members and labels have name spaces of their own.
+func TestTypedefOrdinaryName(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "typedef int XT; void xf(void) { XT XT = 1; (void)XT; } void xg(XT XT) { (void)XT; } struct xs { XT XT; };", true},
+		{ok, "typedef struct XT XT; struct XT { int xa; }; XT xv; int XU; struct XU { int xa; };", true},
+		{ok, "int XT; int xf(void) { typedef int XT; XT xv = 1; return xv; } typedef int XU; void xg(void) { int XU; { typedef long XU; XU xx = 1; (void)xx; } XU = 1; }", true},
+		{ok, "typedef int XT, XU; void xf(void) { for (int XT = 0; XT < 1; XT++) ; { extern int XT; XT = 1; } { int XU(void); XU(); } }", true},
+		{ok, "typedef int XT; typedef int XT; void xf(void) { typedef XT XT; XT xv = 1; (void)xv; }", true},
+		{always, "int XT; typedef int XT;", true},
+		{always, "typedef int XT; int XT;", true},
+		{always, "extern int XT; typedef int XT;", true},
+		{always, "int XT(void); typedef int XT;", true},
+		{always, "typedef int XT; int XT(void);", true},
+		{always, "void XT(void) { } typedef int XT;", true},
+		{always, "enum { XT }; typedef int XT;", true},
+		{always, "void xf(void) { int XT; typedef int XT; }", true},
+		{always, "void xf(void) { typedef int XT; int XT; }", true},
+		{always, "void xf(void) { static int XT; typedef int XT; }", true},
+		{always, "void xf(void) { extern int XT; typedef int XT; }", true},
+		{always, "void xf(void) { typedef int XT; extern int XT; }", true},
+		{always, "void xf(void) { int XT(void); typedef int XT; }", true},
+		{always, "void xf(void) { typedef int XT; int XT(void); }", true},
+		{always, "void xf(void) { enum { XT }; typedef int XT; }", true},
+		{always, "void xf(int XT) { typedef int XT; }", true},
+	})
+}
+
+// TestTypedefRedefinition: a typedef name is declared again in its scope only
+// for the same type, and not for a variably modified one (C11 6.7p3). gcc:
+// "conflicting types for 'XT'", "redefinition of typedef 'XT' with different
+// type" where the two are compatible and not the same (an array with and
+// without its bound, a function with and without a prototype, an enum and
+// its integer type), "redefinition of typedef 'XT' with variably modified
+// type".
+func TestTypedefRedefinition(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "typedef int XA; typedef XA XB; typedef int XB; typedef XB XA; typedef int XM[3]; typedef int XM[1 + 2]; typedef const char *XP; typedef char const *XP;", true},
+		{ok, "typedef int (*XF)(int xa, char *xb); typedef int (*XF)(int, char *); typedef int (*XF)(const int, char *const); typedef void XG(int xa[3]); typedef void XG(int *);", true},
+		{ok, "typedef unsigned long XS; typedef unsigned long int XS; typedef long unsigned XS; typedef struct xs { int xa; } XT; typedef struct xs XT; typedef XT XT;", true},
+		{ok, "typedef int XN[]; typedef int XN[]; typedef int XK(); typedef int XK(); typedef int XV(void); typedef int XV(void);", true},
+		{ok, "typedef enum { XA1 } XE; typedef XE XE; typedef int XT __attribute__((aligned(8))); typedef int XT; typedef int XU; typedef int XU __attribute__((aligned(8)));", true},
+		{ok, "typedef int XT; void xf(void) { typedef long XT; typedef long XT; { typedef char XT; typedef XT XU; typedef char XU; } typedef long XT; XT xv = 1; (void)xv; }", true},
+		{ifPedantic, "typedef enum xe XE; typedef enum xe XE; enum xe { XA1 }; typedef enum xe XE;", true},
+		{always, "typedef long XT; typedef long long XT;", true},
+		{always, "typedef char XT; typedef signed char XT;", true},
+		{always, "typedef int *XT; typedef int *restrict XT;", true},
+		{always, "typedef int XF(int, ...); typedef int XF(int);", true},
+		{always, "typedef int XT[]; typedef int XT[3];", true},
+		{always, "typedef int (*XT)[]; typedef int (*XT)[3];", true},
+		{always, "typedef int XF(); typedef int XF(int);", true},
+		{always, "typedef int XF(void); typedef int XF();", true},
+		{always, "enum xe { XA1 }; typedef enum xe XT; typedef unsigned XT;", true},
+		{always, "void xf(void) { typedef int XT; typedef long XT; }", true},
+		{always, "void xf(void) { typedef int XT; typedef const int XT; }", true},
+		{always, "void xf(void) { typedef int *XT; typedef int *XT; typedef long *XT; }", true},
+		{always, "void xf(void) { typedef struct { int xa; } XT; typedef struct { int xa; } XT; }", true},
+		{always, "void xf(void) { typedef int XT[]; typedef int XT[3]; }", true},
+		{always, "void xf(int xn) { typedef int XT[xn]; typedef int XT[xn]; }", true},
+	})
+}
+
+// TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
+// alignment while the type of x is incomplete; what is only pointed to has
+// none, and neither has "*&x" a size or a value.
+func TestAlignofNamed(t *testing.T) {
+	const decls = "extern struct xinc xobj, *xop; extern int xia[], (*xpa)[]; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "int xn = __alignof__(*&xobj) + __alignof__(*&*&xobj) + __alignof__(*(&xobj)) + __alignof__((*&(xobj)));", true},
+		{ok, decls + "int xn = __alignof__(*&xia) + __alignof__(*xia) + __alignof__(*&xia[0]) + __alignof__(*&*xia);", true},
+		{ok, decls + "int xf(void) { return _Generic(*&xobj, default: 1); } __typeof__(*&xobj) *xq;", true},
+		{ifPedantic, "extern enum xie xeo; int xn = __alignof__(*&xeo);", true},
+		{always, decls + "int xn = __alignof__(*&*xop);", true},
+		{always, decls + "int xn = __alignof__(*(&xobj + 0));", true},
+		{always, decls + "int xn = __alignof__(*xpa);", true},
+		{always, decls + "int xn = __alignof__(*&*xpa);", true},
+		{always, decls + "int xn = sizeof(*&xobj);", true},
+		{always, decls + "void xf(void) { (void)*&xobj; }", true},
+		{always, "void xf(void) { register int xr; (void)__alignof__(*&xr); }", true},
+		{always, "struct xs { int xb : 3; } xv; int xn = __alignof__(*&xv.xb);", true},
+	})
+	checkGccProgram(t, "testdata/alignof_named.want", "testdata/alignof_named.c")
 }
 
 // TestExternTypeofLocal: a block-scope "extern" declaration may take its type
@@ -1213,4 +1527,42 @@ func TestParameterBoundNames(t *testing.T) {
 		{always, "void xf(int xa[sp->xnosuch]);", true},
 		{always, "void xf(xn, xa) int xn; int xa[xq]; { }", true},
 	})
+}
+
+// TestBlockExternScope: an identifier that a block declares "extern" is in
+// scope in that block (C11 6.2.1p4); after it gcc has "'xx' undeclared". The
+// declaration takes the linkage of a declaration of the file that is visible
+// (6.2.2p4); where a local hides that one, the linkage is external, and with
+// a static object of the file gcc has "variable previously declared 'static'
+// redeclared 'extern'".
+func TestBlockExternScope(t *testing.T) {
+	const decl = "void xf(void) { extern int xx, xa[3], xb[2][2]; xx = xa[1] + xb[1][1]; { xx++; } } "
+	checkSeverities(t, []sevTest{
+		{ok, decl + "void xg(void) { extern int xx; xx = 1; } int xx; int xh(void) { return xx; }", true},
+		{ok, "int xx; " + decl + "int xh(void) { return xx + sizeof xx; } int *xp = &xx;", true},
+		{ok, "static int xx; void xf(void) { extern int xx; xx = 1; { extern int xx; xx = 2; } }", true},
+		{ok, "int xx; void xf(void) { int xx; { extern int xx; xx = 1; } }", true},
+		{ok, decl + "void xg(void) { int xx = 1; (void)xx; }", true},
+		{always, decl + "int xh(void) { return xx; }", true},
+		{always, decl + "int xh(void) { return xa[1]; }", true},
+		{always, decl + "int xh(void) { return xb[1][1]; }", true},
+		{always, decl + "int xh(void) { return sizeof xx; }", true},
+		{always, decl + "int *xh(void) { return &xx; }", true},
+		{always, decl + "int *xp = &xx;", true},
+		{always, decl + "__typeof__(xx) xy;", true},
+		{always, "void xf(void) { { extern int xx; } xx = 1; }", true},
+		{always, "void xf(void) { for (;;) { extern int xx; } xx = 1; }", true},
+		{always, "void xf(int xn) { { extern int xx; xx = xn; } { xx = 2; } }", true},
+		{always, "void xf(int xn) { if (xn) { extern int xx; xx = xn; } else { extern long xx; } }", true},
+		{always, "static int xx; void xf(void) { int xx; { extern int xx; } }", true},
+		{always, "static int xx; void xf(int xx) { { extern int xx; } }", true},
+		{always, "static int xx; void xf(void) { extern int xx; { int xx; { extern int xx; } } }", true},
+		{always, "void xf(void) { int xx; { extern int xx; } } static int xx;", true},
+	})
+}
+
+// TestBlockExternScopeRun: testdata/block_extern_scope.c prints what gcc's
+// program prints.
+func TestBlockExternScopeRun(t *testing.T) {
+	checkGccProgram(t, "testdata/block_extern_scope.want", "testdata/block_extern_scope.c")
 }

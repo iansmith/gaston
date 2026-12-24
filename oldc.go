@@ -29,7 +29,7 @@ import (
 // removedInC99 reports the use of something that C99 removed: nothing in C90
 // unless an option asks, an error with -pedantic-errors, else a warning.
 func (l *lexer) removedInC99(msg string) {
-	switch removedInC99(msg) {
+	switch removedInC99At(l.srcPos, msg) {
 	case 'E':
 		l.Error(msg)
 	case 'w':
@@ -139,6 +139,8 @@ func (l *lexer) noSpecifiers(d *Declarator, isDef bool) *DeclSpec {
 type oldState struct {
 	cur  *oldFunction        // the function definition whose body has not begun
 	defs map[string][]*CType // function -> the promoted types of the parameters of its old-style definition
+
+	closing bool // the "}" of a struct is still to come, after the ";" that lexMember gave in its place
 }
 
 // oldFunction is a function definition between its declarator and its body.
@@ -283,10 +285,8 @@ func (l *lexer) endOldParams() {
 		if !o.declared[p.Name] {
 			l.at(p.Pos, func() { l.removedInC99(fmt.Sprintf("type of '%s' defaults to 'int'", p.Name)) })
 		}
-		if p.Type == TypeStruct {
-			if why := l.incomplete(structCType(p.StructTag)); why != "" {
-				l.at(p.Pos, func() { l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why)) })
-			}
+		if why := l.incompleteParam(p); why != "" {
+			l.at(p.Pos, func() { l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why)) })
 		}
 		sizes = append(sizes, l.noteDecls(p.Children)...)
 		p.Children = nil
@@ -591,7 +591,7 @@ func (l *lexer) emptyDeclaration(ds *DeclSpec) {
 		l.Error("'_Noreturn' in empty declaration")
 		said = 1
 	}
-	if ds.automatic != "" && l.function == "" {
+	if ds.automatic != "" && l.atFileScope() {
 		l.Error(fmt.Sprintf("'%s' in file-scope empty declaration", ds.automatic))
 		said = 1
 	}
@@ -620,3 +620,46 @@ func (l *lexer) tagKnown(ct *CType) bool {
 // emptyMember reports a member declaration without declarators that is no
 // anonymous struct or union: "struct s { int; };".
 func (l *lexer) emptyMember() { l.pedantic("declaration does not declare anything") }
+
+// keepsVoid is called with the definition of a function, of type ct. A
+// definition without a type specifier, "f() { }", of a function that was
+// declared to return void defines that function: GCC keeps void for the type
+// that it returns, with "conflicting types for 'f'", which it only warns of
+// unless -pedantic-errors asks. That was the way to define a void function
+// before the word existed for everyone. A declaration without a type
+// specifier has no such rule, nor a definition after another one.
+func (l *lexer) keepsVoid(ds *DeclSpec, d *Declarator, ct *CType) *CType {
+	old := l.sym.funcs[d.Name]
+	switch {
+	case ds.named != nil || len(ds.keywords) > 0: // not int by default
+	case ct == nil || !ct.IsFuncType || ct.Fn == nil || ct.Fn.Ret == nil || ct.Fn.Ret.Kind != TypeInt:
+	case old == nil || old.typ == nil || !old.IsExtern || old.Predeclared:
+	case old.typ.Ret != nil && (old.typ.Ret.Kind != TypeVoid || old.typ.Ret.IsFuncType):
+	default:
+		l.inlinePedwarn(d.pos, fmt.Sprintf("conflicting types for '%s'", d.Name))
+		fn, kept := *ct.Fn, *ct
+		fn.Ret, kept.Fn = leafCType(TypeVoid), &fn
+		return &kept
+	}
+	return ct
+}
+
+// lexMember is l.lex for the parser, which asks a ";" after every member of a
+// struct or union. The last one may do without: "struct s { int a }" was
+// accepted by the compilers that took the ";" for a separator, and GCC accepts
+// it with "no semicolon at end of struct or union", a warning that
+// -pedantic-errors makes an error. The parser is given the ";" that is missing,
+// and the "}" after it.
+func (l *lexer) lexMember(lval *yySymType) int {
+	if l.old.closing {
+		l.old.closing = false
+		return int('}')
+	}
+	tok := l.lex(lval)
+	if tok == int('}') && l.frame.structBody && l.prevTok != int(';') && l.prevTok != int('{') {
+		l.inlinePedwarn(l.srcPos, "no semicolon at end of struct or union")
+		l.old.closing = true
+		return int(';')
+	}
+	return tok
+}

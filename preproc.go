@@ -1438,6 +1438,7 @@ type preprocessor struct {
 	pack         packState              // #pragma pack
 	vis          visState               // #pragma GCC visibility
 	once         []os.FileInfo          // files with #pragma once
+	poisoned     map[string]bool        // the identifiers of #pragma GCC poison
 	counter      int                    // the next value of __COUNTER__
 	class        *string                // the class of the warning being reported, if its text does not tell
 	asserted     map[string][][]ppTok   // the answers of the predicates of #assert
@@ -1459,15 +1460,18 @@ type preprocessor struct {
 	aborted      bool // an error that ends preprocessing was reported
 	lineMarkers  bool // emit # LINE "FILE" markers, by which the lexer names files and lines
 
-	baseName   string      // name of the outermost file
-	files      []*ppFile   // the files being read, innermost last
-	base       []ppTok     // rest of the current line of the innermost file
-	contexts   []ppContext // token lists to read before base, innermost last
-	emptyWS    string      // white space left by expansions without tokens
-	collecting bool        // reading a macro call: names are not expanded
-	seekParen  bool        // looking for the '(' of a macro call
-	lines      int         // number of source lines read so far
-	end        srcPos      // of the file read last
+	baseName    string          // name of the outermost file
+	files       []*ppFile       // the files being read, innermost last
+	base        []ppTok         // rest of the current line of the innermost file
+	contexts    []ppContext     // token lists to read before base, innermost last
+	emptyWS     string          // white space left by expansions without tokens
+	collecting  bool            // reading a macro call: names are not expanded
+	seekParen   bool            // looking for the '(' of a macro call
+	inCondition bool            // expanding the expression of #if, which answers the __has_ operators itself
+	operand     bool            // reading the operand of a __has_ operator: it ends with the file
+	undefined   map[string]bool // the __has_ operators with a value that #undef took away
+	lines       int             // number of source lines read so far
+	end         srcPos          // of the file read last
 }
 
 // defaultLibcDir is the gaston standard library header directory, always
@@ -1509,6 +1513,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	}
 	pp := &preprocessor{
 		defines:      make(map[string]*macroDef),
+		undefined:    make(map[string]bool),
 		pushed:       make(map[string][]*macroDef),
 		started:      startTime(),
 		includePaths: paths,
@@ -1540,7 +1545,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __AARCH64EL__           1
 #define __ARM_64BIT_STATE       1
 #define __ARM_ARCH              8
-/* Loads and stores need no alignment. GCC 13 says so under -mstrict-align too. */
+/* Loads and stores need no alignment; -mstrict-align takes this away. */
 #define __ARM_FEATURE_UNALIGNED 1
 #define __ARM_ARCH_8A           1
 #define __ARM_ARCH_ISA_A64      1
@@ -1901,7 +1906,9 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 /* __attribute__((...)) is parsed directly by the lexer; only the         */
 /* lesser-known single-underscore variant needs a macro fallback.         */
 #define _ATTRIBUTE(x)
-#define __noinline
+/* As picolibc's <sys/cdefs.h> defines it where __has_attribute(__noinline__) */
+/* is 1, so that its definition is no other one.                              */
+#define __noinline __attribute__((__noinline__))
 
 /* ── long double builtins: arithmetic uses double path (low 64 bits) ── */
 #define __builtin_copysignl(x,y)  __builtin_copysign((double)(x),(double)(y))
@@ -1949,7 +1956,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 		// Not of binary128, whose arithmetic is double's.
 		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", predefined)
 	}
-	pp.process(cStd.macros()+hostedMacros(), predefined)
+	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros(), predefined)
 
 	// Apply the -D and -U options of the command line, in their order.
 	for _, d := range extraDefines {
@@ -2427,6 +2434,10 @@ func (p *preprocessor) next() ppTok {
 			continue
 		}
 		def := p.defines[t.text]
+		if def == nil && hasOperators[t.text].value && !p.collecting && !p.inCondition && !p.undefined[t.text] {
+			p.hasOperator(t)
+			continue
+		}
 		if def == nil {
 			return t
 		}
@@ -2485,7 +2496,7 @@ func (p *preprocessor) baseToken() ppTok {
 		f.lookedAt = nil
 		if toks == nil {
 			if f.pos >= len(f.src) {
-				if p.collecting {
+				if p.collecting || p.operand {
 					return ppTok{kind: ppEOF} // no macro call goes past the end of a file
 				}
 				p.popFile()
@@ -2503,12 +2514,14 @@ func (p *preprocessor) baseToken() ppTok {
 				f.lookedAt = toks
 				return ppTok{kind: ppEOF}
 			}
+			p.usesPoisoned(f, toks[1:], true)
 			p.directive(f, toks[1:], toks[0].line)
 			continue
 		}
 		if !f.conds[len(f.conds)-1].active {
 			continue
 		}
+		p.usesPoisoned(f, toks, false)
 		if toks[0].ws == "" && p.collecting {
 			toks[0].ws = " " // the line end
 		}
@@ -2833,6 +2846,9 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 			p.extraTokens(dir, len(rest) > 1, line)
 			p.undefining(name, line)
 			delete(p.defines, name)
+			if hasOperators[name].value {
+				p.undefined[name] = true
+			}
 		}
 
 	case "include", "include_next", "import":
@@ -2952,13 +2968,14 @@ func (p *preprocessor) pragmaOperator(op ppTok) {
 // those which change what a correct program does are errors or, as tokens that
 // pragma returns, go on to the compiler.
 func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
-	if len(toks) == 0 {
-		return
+	if p.unknownPragma(toks, line) {
+		return p.pragmaWritten(toks)
 	}
 	f := p.files[len(p.files)-1]
 	p.compilerPragma(toks)
 	switch name := toks[0].text; name {
 	case "once":
+		p.onceInMain(line)
 		if info, err := os.Stat(f.path); err == nil {
 			p.once = append(p.once, info)
 		}
@@ -2984,8 +3001,8 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 		p.pushed[macro] = saved[:len(saved)-1]
 
 	case "GCC":
-		if len(toks) > 1 && toks[1].text == "error" {
-			p.errorAt(line, "#pragma GCC error %s", spell(toks[2:]))
+		if len(toks) > 1 && p.pragmaGCC(f, toks[1].text, toks[2:], line) {
+			return nil
 		}
 		if len(toks) > 1 && toks[1].text == "visibility" {
 			return p.pragmaVisibility(toks[1], toks[2:], line)
@@ -2994,10 +3011,16 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 	case "pack":
 		return p.pragmaPack(toks[0], toks[1:], line)
 
-	case "weak", "redefine_extname", "scalar_storage_order":
+	case "weak", "redefine_extname":
+		return p.pragmaSymbol(toks[0], toks[1:], line)
+
+	case "message":
+		return p.pragmaMessage(toks[0], toks[1:], line)
+
+	case "scalar_storage_order":
 		p.errorAt(line, "#pragma %s is not supported", name)
 	}
-	return nil
+	return p.pragmaWritten(toks)
 }
 
 // define executes #define; toks is the rest of its line.
@@ -3300,6 +3323,7 @@ type ifEval struct {
 	err    error    // the first error; it makes the condition false
 	warned []string // warnings of its constants
 	gnu    []string // and what a pedantic GCC rejects in them, see gnuc.go
+	base2  []srcPos // where its binary constants are written, see binconst.go
 }
 
 // evalIf evaluates the condition of a #if or #elif.
@@ -3321,6 +3345,7 @@ func (p *preprocessor) evalIf(dir string, toks []ppTok, line int) bool {
 	for _, msg := range e.gnu {
 		p.pedwarnAt(line, "%s", msg)
 	}
+	p.binaryConstants(e.base2, line)
 	if t := e.peek(); t.kind != ppEOF {
 		switch {
 		case t.is(")"):
@@ -3340,31 +3365,35 @@ func (p *preprocessor) evalIf(dir string, toks []ppTok, line int) bool {
 	return v.bits != 0
 }
 
-// hasOperators are the operators of #if that look like a macro call. All but
-// the ones for #include answer 0; #ifdef finds those that GCC has.
-var hasOperators = map[string]struct{ include, defined bool }{
-	"__has_include":       {true, true},
-	"__has_include_next":  {true, true},
-	"__has_attribute":     {false, true},
-	"__has_c_attribute":   {false, true},
-	"__has_cpp_attribute": {false, true},
-	"__has_builtin":       {false, true},
-	"__has_feature":       {false, false},
-	"__has_extension":     {false, false},
+// hasOperators are the operators that look like a macro call. The ones for
+// #include are operators of #if. The ones with a value are answered wherever
+// macros are expanded (hasop.go), and are a name like any other after an
+// #undef of them. The last two, which gcc 13 does not have, answer 0 in #if.
+// #ifdef finds those that GCC has.
+var hasOperators = map[string]struct{ include, defined, value bool }{
+	"__has_include":       {true, true, false},
+	"__has_include_next":  {true, true, false},
+	"__has_attribute":     {false, true, true},
+	"__has_c_attribute":   {false, true, true},
+	"__has_cpp_attribute": {false, true, true},
+	"__has_builtin":       {false, true, true},
+	"__has_feature":       {false, false, false},
+	"__has_extension":     {false, false, false},
 }
 
 // isDefined reports whether #ifdef takes name for a macro.
 func (p *preprocessor) isDefined(name string) bool {
-	return p.defines[name] != nil || hasOperators[name].defined
+	return p.defines[name] != nil || hasOperators[name].defined && !p.undefined[name]
 }
 
 // expandCondition expands the macros in a #if expression and replaces the
 // operators "defined" and "__has_..." by their values.
 func (p *preprocessor) expandCondition(toks []ppTok) ([]ppTok, error) {
-	saved := p.collecting
-	p.collecting = false
+	saved, inCondition := p.collecting, p.inCondition
+	p.collecting, p.inCondition = false, true
 	p.contexts = append(p.contexts, ppContext{toks: toks, stop: true})
 	defer func() {
+		p.inCondition = inCondition
 		// An error can leave the expansions of this expression behind.
 		for !p.contexts[len(p.contexts)-1].stop {
 			if m := p.contexts[len(p.contexts)-1].macro; m != nil {
@@ -3384,6 +3413,7 @@ func (p *preprocessor) expandCondition(toks []ppTok) ([]ppTok, error) {
 		}
 		var val bool
 		op, isHas := hasOperators[t.text]
+		isHas = isHas && !p.undefined[t.text]
 		switch {
 		case isHash(t): // the test of an assertion
 			var err error
@@ -3411,9 +3441,23 @@ func (p *preprocessor) expandCondition(toks []ppTok) ([]ppTok, error) {
 			p.collecting = false
 			val = p.isDefined(name.text)
 
+		case op.value:
+			arg, err := p.hasOperand(t)
+			if err != nil {
+				return out, err
+			}
+			n, err := hasOperatorValue(t.text, arg)
+			if err != nil {
+				return out, err
+			}
+			t.kind, t.text = ppNumber, strconv.Itoa(n)
+			out = append(out, t)
+			continue
+
 		default:
-			// Only the operand of an #include operator is expanded, and only
-			// if it is not a header name already.
+			// The operand of an #include operator is expanded, if it is not
+			// a header name already. The other operators here are not gcc's:
+			// their operand is skipped and the answer is 0.
 			p.collecting = !op.include
 			if !p.next().is("(") {
 				return out, fmt.Errorf("missing '(' after %q", t.text)
@@ -3564,7 +3608,7 @@ func (e *ifEval) unary(live bool) ifValue {
 		e.take()
 		return v
 	case t.kind == ppNumber:
-		return e.number(t.text)
+		return e.binaryConstant(t, e.number(t.text))
 	case t.kind == ppChar:
 		return e.char(t.text)
 	case t.kind == ppIdent:
@@ -3659,7 +3703,11 @@ func (e *ifEval) number(text string) ifValue {
 	switch lower := strings.ToLower(text); {
 	case strings.HasPrefix(lower, "0x") && len(text) > 2 && isHexDigit(text[2]):
 		digits, base = text[2:], 16
-	case strings.HasPrefix(lower, "0b") && len(text) > 2 && isDigit(text[2]):
+	case binaryPrefix(text):
+		if _, wrong := binaryDigits(text); wrong != "" {
+			e.fail("%s", wrong)
+			return ifValue{}
+		}
 		digits, base = text[2:], 2
 	case text[0] == '0':
 		base = 8
@@ -3681,7 +3729,7 @@ func (e *ifEval) number(text string) ifValue {
 	case "u", "U", "ul", "Ul", "lu", "lU":
 		v.unsigned = true
 	default:
-		if strings.IndexByte(".eEpP", suffix[0]) >= 0 {
+		if base != 2 && strings.IndexByte(".eEpP", suffix[0]) >= 0 {
 			e.fail("floating constant %s in preprocessor expression", text)
 		} else {
 			e.fail("invalid suffix %q on integer constant", suffix)

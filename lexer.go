@@ -25,6 +25,7 @@ type lexer struct {
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
 	inline            inlineState       // the functions declared inline, see inlinefn.go
+	pragmas           symbolPragmas     // #pragma weak and redefine_extname, see pragmasym.go
 	usedFuncNames     []string          // the funcNames it uses
 	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names
@@ -40,6 +41,7 @@ type lexer struct {
 	frames            []declFrame       // enclosing declarations, one per open '{'
 	declEnded         bool              // the last token ended a declaration
 	closedStruct      bool              // the last '}' closed a struct or union body
+	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
@@ -56,6 +58,7 @@ type lexer struct {
 	labelBlocks       int        // the number of blocks that declared some
 	localLabelsAt     srcPos     // where the last such declaration ends
 	tentative         []*Node   // file-scope variables whose struct type was incomplete when declared
+	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
 }
 
@@ -134,25 +137,31 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 
 // enumSpec ends the definition of an enum with the given constants and records
 // its type under its tag, if it has one.
-func (l *lexer) enumSpec(tag string, constants []*Node) *structSpec {
+func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
+	tag, packed := head.typ.Enum, head.attrs.packed
 	name := tag
 	if name == "" {
 		name = l.nextAnon()
 	}
 	ct := l.enums[tag]
-	if ct == nil || ct.Kind != TypeVoid { // else complete the forward reference
+	if block := l.inner(); ct == nil || ct.Kind != TypeVoid || block.tagKinds[tag] != nil && block.tagKinds[tag].fresh {
+		// Not the forward reference of this scope, which the definition
+		// completes: a new type, also when an enclosing scope has the tag. It
+		// is then compatible with no other enum, which is told by the name.
+		if tag != "" && block != l.scope.scopes[0] {
+			l.scope.tagN++
+			name = fmt.Sprintf("%s.%d", tag, l.scope.tagN)
+		}
 		ct = &CType{Enum: name}
 	}
-	ct.Kind = enumKind(constants, false)
-	if ct.variants != nil { // the forward reference is complete, and so are its qualified versions
-		for _, v := range *ct.variants {
-			v.Kind, v.variants = ct.Kind, nil
-		}
-		ct.variants = nil
+	ct.Kind = enumKind(constants, packed)
+	if ct.variants != nil {
+		l.completeForward(ct)
 	}
-	// The constants are int if all of them fit, else they have the enum's type.
-	kind := ct.Kind
-	if ct.Kind == TypeUnsignedInt && enumKind(append([]*Node{{Val: -1}}, constants...), false) == TypeInt {
+	// The constants are int if all of them fit, else they have the type that
+	// the enum has if it is not packed.
+	kind := enumKind(constants, false)
+	if kind == TypeUnsignedInt && enumKind(append([]*Node{{Val: -1}}, constants...), false) == TypeInt {
 		kind = TypeInt
 	}
 	for _, c := range constants {
@@ -307,7 +316,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		return tok
 	}
 	l.visBefore = l.vis
-	tok := l.lex(lval)
+	tok := l.lexMember(lval)
 	if transparent(tok) {
 		return tok
 	}
@@ -344,6 +353,9 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 		}
 	}
 	imag = l.imaginarySuffixAgain(imag, end, "floating")
+	if tok := l.wrongNumber(lval, start, end, "floating"); tok != 0 {
+		return tok
+	}
 	v, err := strconv.ParseFloat(l.src[start:end], bits)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
@@ -362,6 +374,9 @@ func (l *lexer) intLiteral(lval *yySymType, start, end int) int {
 	imag := l.imaginarySuffix()
 	unsigned, long, longLong := l.intSuffix()
 	imag = l.imaginarySuffixAgain(imag, end, "integer")
+	if tok := l.wrongNumber(lval, start, end, "integer"); tok != 0 {
+		return tok
+	}
 	v, err := strconv.ParseUint(l.src[start:end], 0, 64)
 	if err != nil {
 		l.Error(fmt.Sprintf("invalid integer literal: %s", l.src[start:end]))
@@ -400,7 +415,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
-		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma()):
+		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma() || l.symbolPragma()):
 		default:
 			goto scan
 		}
@@ -434,8 +449,11 @@ scan:
 
 	// Integer literals: decimal, hex (0x/0X), octal (0…).
 	if isDigit(c) {
+		if tok, ok := l.binaryConstant(lval); ok {
+			return tok
+		}
 		start := l.pos
-		if c == '0' && l.pos+1 < len(l.src) && (l.src[l.pos+1] == 'x' || l.src[l.pos+1] == 'X') {
+		if hexPrefix(l.src[l.pos:]) {
 			l.pos += 2 // skip 0x
 			for l.pos < len(l.src) && isHexDigit(l.src[l.pos]) {
 				l.pos++
@@ -559,6 +577,7 @@ scan:
 		if tok, ok := keywords[word]; ok {
 			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])
+			l.operandMark(tok, lval)
 			return tok
 		}
 		lval.sval = word

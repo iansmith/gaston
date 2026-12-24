@@ -40,11 +40,13 @@ type symTable struct {
 	werror      bool                    // one of them is an error
 	arrayQuals  bool                    // the qualifiers being checked are an array's
 	errs        *[]string               // the list of semCheck, see srcpos.go
+	forward     forwardEnums            // the enums referred to before their definition (enumforward.go)
 	located     int                     // the number of messages in it that have a position
 	pos         srcPos                  // of what is being checked
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
+	discarded   *Node                   // the expression being checked whose value is not used: see checkDiscarded
 	implicit    implicitFuncs           // the functions that calls declared, see implicitfn.go
 	keepsArray  bool                    // the expression checked next is an operand that an array stays an array in
 	extension   int                     // what is being checked is inside this many __extension__
@@ -63,6 +65,9 @@ type symEntry struct {
 	isDefined bool // true for a global that a declaration so far has initialized
 	isConst   bool
 	isThread  bool // thread-local: the address is not a constant
+	// blockOnly is set for a global that only blocks have declared so far,
+	// with "extern": outside of them its name is not in scope (see visible).
+	blockOnly bool
 	register  bool // declared "register": it has no address
 	constVal  int
 	// The alignment that the declarations give the object (_Alignas, the
@@ -199,21 +204,12 @@ func (st *symTable) declareGlobal(name string, typ TypeKind, structTag ...string
 	return nil
 }
 
-// completeEnum gives the declaration n its type again if that is an enum which
-// was referred to before it was defined (GNU C) and was void, incomplete, when
-// n was parsed: no object has type void.
-func completeEnum(n *Node) {
-	if n.Type == TypeVoid && n.CT != nil && n.CT.Kind != TypeVoid && n.CT.Enum != "" {
-		setDeclType(n, n.CT)
-	}
-}
-
 func (st *symTable) declareGlobalFull(n *Node) error {
 	if !n.IsStatic {
 		st.declareLibraryObject(n)
 	}
 	hasInit := len(n.Children) > 0
-	completeEnum(n)
+	st.forward.declared(n)
 	ct := typeOf(n)
 	defined := hasInit && !n.IsExtern
 	if st.funcs[n.Name] != nil && st.funcs[n.Name].typ != nil || st.implicitlyDeclared(n.Name) {
@@ -230,6 +226,9 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		if n.IsStatic && !existing.isStatic {
 			return fmt.Errorf("static declaration of '%s' follows non-static declaration", n.Name)
 		}
+		if n.NoPrior && existing.isStatic {
+			return fmt.Errorf("variable '%s' previously declared 'static' redeclared 'extern'", n.Name)
+		}
 		if !n.IsStatic && !n.IsExtern && existing.isStatic {
 			return fmt.Errorf("non-static declaration of '%s' follows static declaration", n.Name)
 		}
@@ -245,12 +244,25 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern, isStatic: n.IsStatic || st.globals[n.Name] != nil && st.globals[n.Name].isStatic,
 		isDefined: defined, isThread: n.IsThread,
 		ct: ct, align: n.Align}
+	e.blockOnly = n.BlockLinked
 	if earlier := st.globals[n.Name]; earlier != nil {
 		e.align = max(e.align, earlier.declaredAlign())
 		e.initSize = earlier.initSize
+		e.blockOnly = e.blockOnly && earlier.blockOnly
 	}
 	st.globals[n.Name] = e
 	return nil
+}
+
+// visible returns the variable that the name of the use n denotes, nil if
+// there is none in scope: an object that only blocks declare, with "extern",
+// has its name in those blocks alone (C11 6.2.1p4).
+func (st *symTable) visible(n *Node) *symEntry {
+	e := st.lookup(n.Name)
+	if e != nil && e.blockOnly && !n.BlockLinked {
+		return nil
+	}
+	return e
 }
 
 func (st *symTable) declareConst(name string, typ TypeKind, val int, isGlobal bool) error {
@@ -336,7 +348,7 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 		}
 		// GNU C90 "extern inline" is a definition only for inlining, which the
 		// real one may follow.
-		if existing.InlineOnly {
+		if existing.InlineOnly && !sig.InlineOnly {
 			st.funcs[sig.Name] = sig
 			return nil
 		}
@@ -376,6 +388,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	st.errs = &errs
 	st.symAttrs = prog.SymAttrs
 	resolveBlockScopes(prog, st, &errs)
+	defer st.forward.forget(prog.ForwardEnums)()
 
 	for _, decl := range prog.Children {
 		outer := st.enter(decl.Pos, &errs)
@@ -384,6 +397,8 @@ func semCheck(prog *Node, requireMain bool) error {
 			st.extension = 1
 		}
 		switch decl.Kind {
+		case KindEnumDef:
+			st.defineEnum(decl.CT)
 		case KindStructDef:
 			sd := buildStructDef(decl, &errs, st.structDefs)
 			if sd != nil {
@@ -522,6 +537,8 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 			st.extension++
 		}
 		switch child.Kind {
+		case KindEnumDef:
+			st.defineEnum(child.CT)
 		case KindStructDef:
 			// Inline struct/union defined inside a function body (e.g. "union { float f; uint32_t i; } u;")
 			sd := buildStructDef(child, errs, st.structDefs)
@@ -548,6 +565,10 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true, isThread: child.IsThread,
 					ct: typeOf(child), align: child.Align}
 				st.locals[child.Name] = e
+				if e.ct.SizeVar != "" {
+					// From typeof: written out, the parser reports it.
+					*errs = append(*errs, fmt.Sprintf("size of static array %s is not constant", sourceName(child.Name)))
+				}
 				if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
 					e.ct, e.initSize = typeOf(child), child.Init.Size
@@ -607,7 +628,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 	switch n.Kind {
 	case KindExprStmt:
 		if len(n.Children) > 0 {
-			checkExpr(n.Children[0], st, errs)
+			st.checkDiscarded(n, 0, errs)
 		}
 	case KindCompound:
 		defer st.endBlock(len(st.implicit.open))
@@ -626,7 +647,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			if n.Children[0].Kind == KindCompound {
 				checkStmt(n.Children[0], st, fn, errs)
 			} else {
-				checkExpr(n.Children[0], st, errs)
+				st.checkDiscarded(n, 0, errs)
 			}
 		}
 		if n.Children[1] != nil {
@@ -636,7 +657,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			if n.Children[2].Kind == KindCompound {
 				checkStmt(n.Children[2], st, fn, errs)
 			} else {
-				checkExpr(n.Children[2], st, errs)
+				st.checkDiscarded(n, 2, errs)
 			}
 		}
 		checkStmt(n.Children[3], st, fn, errs)
@@ -685,7 +706,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 				}
 			}
 		}
-	case KindVarDecl, KindFunDecl, KindStructDef:
+	case KindVarDecl, KindFunDecl, KindStructDef, KindEnumDef:
 		// C99 declaration inside a switch case (or other statement position).
 		checkCompound(&Node{Kind: KindCompound, Children: []*Node{n}}, st, fn, errs)
 	}
@@ -920,7 +941,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		return setType(n, st.pointee(n.Children[0], errs))
 
 	case KindVar:
-		e := st.lookup(n.Name)
+		e := st.visible(n)
 		if e == nil {
 			// Not a variable — check if it's a function name used as a value (func ptr assignment).
 			if fn := st.functionNamed(n, errs); fn != nil {
@@ -951,13 +972,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindArrayVar:
 		// name[i]
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos,
-			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos}, n.Children[0]}}
+			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos, BlockLinked: n.BlockLinked}, n.Children[0]}}
 		st.keepsArray = true // the caller looks at the node when this returns
 		return checkExpr(n, st, errs)
 
 	case KindArray2D:
 		// name[i][j]
-		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, Children: n.Children[:1:1]}
+		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, BlockLinked: n.BlockLinked, Children: n.Children[:1:1]}
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos, Children: []*Node{row, n.Children[1]}}
 		st.keepsArray = true
 		return checkExpr(n, st, errs)
@@ -1036,8 +1057,13 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		return TypeInt
 
 	case KindCommaExpr:
-		checkExpr(n.Children[0], st, errs)
-		checkExpr(n.Children[1], st, errs)
+		discarded := st.discarded == n
+		st.checkDiscarded(n, 0, errs)
+		if discarded {
+			st.checkDiscarded(n, 1, errs)
+		} else {
+			checkExpr(n.Children[1], st, errs)
+		}
 		n.sameBits(n.Children[1])
 		return setType(n, decay(typeOf(n.Children[1])))
 
@@ -1221,10 +1247,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			object = child
 			st.keepsArray = true
 			st.unconverted = child
-			if child.Kind == KindVar {
+			if namedObject(child).Kind == KindVar {
 				st.lvalueOnly = child
 			}
 			checkExpr(child, st, errs)
+			object = namedObject(child)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
 			ct = typeOf(child)
@@ -1306,7 +1333,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindCast:
 		// (type)expr — target type already set by the grammar action.
 		resolveTypeof(n, st, errs)
-		checkExpr(n.Children[0], st, errs)
+		if n.Type == TypeVoid {
+			st.checkDiscarded(n, 0, errs)
+		} else {
+			checkExpr(n.Children[0], st, errs)
+		}
 		if n.Op == arraySizeOp {
 			checkInteger(n.Children[0], "size of array", errs)
 		}
@@ -1334,10 +1365,15 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		fn := st.currentFunc
 		defer st.endBlock(len(st.implicit.open))
 		// Check the body in order, noting the type of the last expression.
+		discarded := st.discarded == n
 		last := leafCType(TypeVoid)
-		for _, child := range n.Children {
+		for i, child := range n.Children {
 			if child.Kind == KindExprStmt && len(child.Children) > 0 {
-				checkExpr(child.Children[0], st, errs)
+				if discarded || i < len(n.Children)-1 {
+					st.checkDiscarded(child, 0, errs)
+				} else {
+					checkExpr(child.Children[0], st, errs)
+				}
 				last = decay(typeOf(child.Children[0]))
 				n.sameBits(child.Children[0])
 			} else if fn != nil {
@@ -1353,7 +1389,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// The callee names an object and not a function: it is called through
 		// the pointer to a function that it holds, also when that is declared
 		// with a function typedef ("cmp_t *cmp").
-		if e := st.lookup(n.Name); e != nil {
+		if e := st.lookup(n.Name); e != nil { // not st.visible: gcc calls it as declared in a block that has ended
 			n.Kind = KindFuncPtrCall
 			for _, arg := range n.Children {
 				checkExpr(arg, st, errs)
@@ -1558,6 +1594,11 @@ func (st *symTable) setCallType(n *Node, fn *FuncType, errs *[]string) TypeKind 
 	if fn.Ret.Kind == TypeStruct || fn.Ret.Kind == TypeVoid {
 		if err := st.sized(fn.Ret); err != nil {
 			*errs = append(*errs, fmt.Sprintf("result of a function call: %v", err))
+		}
+	}
+	for i, p := range fn.Params {
+		if p.Kind == TypeVoid && p.Enum != "" {
+			*errs = append(*errs, fmt.Sprintf("type of formal parameter %d is incomplete", i+1))
 		}
 	}
 	return setType(n, fn.Ret)

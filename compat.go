@@ -47,10 +47,7 @@ func qualified(ct *CType, q qualifiers) *CType {
 		c.Const, c.Volatile, c.Restrict = q&qualConst != 0, q&qualVolatile != 0, q&qualRestrict != 0
 		c.Atomic = q&qualAtomic != 0
 	}
-	if c.variants != nil {
-		*c.variants = append(*c.variants, &c)
-	}
-	return &c
+	return c.copied()
 }
 
 // unqualified returns ct without qualifiers. Those of what it points to stay.
@@ -63,7 +60,7 @@ func unqualified(ct *CType) *CType {
 	if ct.Kind == TypeIntArray {
 		c.Pointee = unqualified(ct.Pointee)
 	}
-	return &c
+	return c.copied()
 }
 
 // elemQuals returns the qualifiers of ct, for an array those of its elements.
@@ -164,7 +161,7 @@ func (st *symTable) report(errs *[]string, sev severity, format string, args ...
 	if sev == ifPedantic && st.extension > 0 && st.extensionSilences(msg) {
 		return
 	}
-	if sev == unlessLoose && (permissive || warnOpts.lenient(st.warningClass(msg))) || sev == ifPedantic && !(pedanticErrors && warnOpts.pedanticError(st.warningClass(msg))) {
+	if sev == unlessLoose && (permissive || warnOpts.lenient(st.warningClass(msg))) || sev == ifPedantic && !pedanticErrorAt(st.pos, st.warningClass(msg)) {
 		st.warn(msg)
 		return
 	}

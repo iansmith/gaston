@@ -327,6 +327,8 @@ func TestDriverWarningNames(t *testing.T) {
 	}{
 		{"-Wfoo", false}, {"-Werror=foo", false}, {"-Wno-error=foo", false},
 		{"-Wno-foo", true}, {"-Wall -Wextra -Wshadow -Wstrict-prototypes -W -pedantic", true},
+		{"-Wall=1", false}, {"-Werror=all=1", false}, {"-Wno-format=2", false},
+		{"-Wformat=2 -Werror=format=2 -Wshadow=local -Wlarger-than-100 -Wno-foo=1", true},
 		{"-Wimplicit-fallthrough=3 -Wformat=2", true},
 		{"-Werror -isystem sys", true}, {"-Werror -Isys", false},
 		{"-Werror -DNOISY -isystem sys", false},
@@ -617,6 +619,13 @@ func TestDriverOptions(t *testing.T) {
 		{"-fvisibility=hidden -fno-unwind-tables -fno-asynchronous-unwind-tables -fdiagnostics-color=never", quiet, true},
 		{"-x c -s -rdynamic -ansi -pthread", quiet, true},
 		{"-fno-guess-branch-probability -fguess-branch-probability -static-libgcc", quiet, true},
+		// Names of gcc's own lists of optimization and dump options.
+		{"-fno-early-inlining -ftracer -fsave-optimization-record -ftree-parallelize-loops=2 -fira-algorithm=priority", quiet, true},
+		{"-fdump-tree-optimized -fdump-tree-ssa -fdump-rtl-reload -ffloat-store -funswitch-loops -fno-code-hoisting", quiet, true},
+		{"-fno-short-enums -fno-short-wchar -fno-pack-struct -fno-wrapv -fno-single-precision-constant -fsigned-bitfields", quiet, true},
+		{"-ftrivial-auto-var-init=zero", warns, false},
+		{"-fexcess-precision=fast -fexcess-precision=standard", quiet, true},
+		{"-fharden-compares", warns, false},
 		{"-Wl,--as-needed -Wl,--build-id -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--gc-sections", quiet, true},
 		{"-Wl,--start-group,--end-group -Wl,-e,_start -z noexecstack -Wl,--hash-style=gnu -Xlinker -s", quiet, true},
 		{"-Wa,--noexecstack", quiet, true},
@@ -632,17 +641,33 @@ func TestDriverOptions(t *testing.T) {
 		{"-flto", warns, false},
 		{"-fuse-ld=bfd", warns, false},
 		{"-mstrict-align", warns, false},
+		{"-mfix-cortex-a53-835769", warns, false},
+		{"-mfix-cortex-a53-843419", warns, false},
+		{"-mno-fix-cortex-a53-835769 -mno-fix-cortex-a53-843419 -mno-strict-align", quiet, true},
+		{"-static-pie", refused, false},
 		{"-mabi=ilp32", refused, false},
 		{"-march=armv7-a", refused, true},
 		{"-march=armv8-a+frob", refused, true},
 		{"-mcpu=pentium", refused, true},
 		{"-mfpu=neon", refused, true},
 		{"-mgeneral-regs-only", refused, false},
+		{"-march=armv8-a+nofp", refused, false},
+		{"-mcpu=cortex-a53+nofp", refused, false},
+		{"-march=armv8-a+nofp+simd -mcpu=cortex-a53+nosimd", quiet, true},
 		{"-fsanitize=address", refused, false},
 		{"-fsigned-char", refused, false},
 		{"-fshort-enums", refused, false},
 		{"-fopenmp", refused, false},
 		{"-frubbish", refused, true},
+		{"-ftree-rubbish", refused, true},
+		{"-fno-tree-parallelize-loops", refused, true},
+		{"-ftree-vrp=1", refused, true},
+		{"-fdump-tree-rubbish", refused, true},
+		{"-fsingle-precision-constant", refused, false},
+		{"-funsigned-bitfields", refused, false},
+		{"-fno-unsigned-char", refused, false},
+		{"-ftrapv", refused, false},
+		{"-fexcess-precision=16", refused, false},
 		{"-gfoo", refused, true},
 		{"-Ofoo", refused, true},
 		{"-shared", refused, false},
@@ -679,6 +704,17 @@ func TestDriverOptions(t *testing.T) {
 			if gcc := runIn(t, dir, "gcc", args...); (gcc.status == 0) != (tt.want != refused) {
 				t.Errorf("%q: gcc status %d: %s", tt.args, gcc.status, gcc.stderr)
 			}
+		}
+	}
+	// A mistake is one line, as with gcc: configure logs one for each probe.
+	for _, args := range [][]string{{"-frobnicate", "a.c"}, {"-shared", "a.c"}, {"-preprocess", "a.c", "a.c"}} {
+		if got := runIn(t, dir, bin, args...); got.status == 0 || strings.Count(got.stderr, "\n") != 1 {
+			t.Errorf("%v: status %d, said %q", args, got.status, got.stderr)
+		}
+	}
+	for _, args := range [][]string{nil, {"-c"}} {
+		if got := runIn(t, dir, bin, args...); got.status == 0 || !strings.HasPrefix(got.stderr, "usage:") {
+			t.Errorf("%v, with no input: status %d, said %q", args, got.status, got.stderr)
 		}
 	}
 	// Position independent code is not claimed.

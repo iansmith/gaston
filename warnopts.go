@@ -107,9 +107,13 @@ func (w *warningOptions) parse(opt string) error {
 	if w.on == nil {
 		w.on, w.asError = map[string]bool{}, map[string]bool{}
 	}
+	// A value goes only with the names that gcc gives one: -Wall=1 is as
+	// unknown as -Wfoo. The value itself is not checked.
 	known := func(name string) bool {
-		name, _, _ = strings.Cut(name, "=")
-		return slices.Contains(strings.Fields(gccWarnings+" "+gastonWarnings), name)
+		if base, _, valued := strings.Cut(name, "="); valued {
+			return gccWarnings[base+"="]
+		}
+		return gccWarnings[name] || slices.Contains(strings.Fields(gastonWarnings), name)
 	}
 	switch {
 	case opt == "w":
@@ -129,8 +133,17 @@ func (w *warningOptions) parse(opt string) error {
 			w.on[name] = true
 			w.spread(name)
 		}
+	// An unknown -Wno- name is taken, but no -Wno- form of gcc's own names
+	// has a value.
 	case strings.HasPrefix(opt, "Wno-"):
+		name, _, valued := strings.Cut(opt[len("Wno-"):], "=")
+		if valued && known(name) {
+			return fmt.Errorf("unrecognized command-line option '-%s'", opt)
+		}
 		w.on[opt[len("Wno-"):]] = false
+	// The old spelling of -Wlarger-than=N.
+	case strings.HasPrefix(opt, "Wlarger-than-"):
+		w.on["larger-than"] = true
 	case known(opt[1:]):
 		w.on[opt[1:]] = true
 	default:
@@ -215,7 +228,7 @@ func (w *warningOptions) lenient(class string) bool {
 func (w *warningOptions) diagnostic(class, file, prefix, msg, tail string) (line string, isError bool) {
 	show, isError := w.decide(class)
 	switch {
-	case !show || systemHeaders[file]:
+	case !show || systemDiagnostic(file, prefix):
 		return "", false
 	case !isError:
 		return prefix + "warning: " + msg + tail, false

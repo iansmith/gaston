@@ -137,7 +137,7 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #115 (2026-12-24): gaston builds all 1338 in-scope musl files
+State on `master` after PR #116 (2026-12-24): gaston builds all 1338 in-scope musl files
 (1308 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
 unexplained symbol difference from the gcc-built reference (1872 symbols the same,
 65 different as intended), and **all 399 target libc-test tests pass in pure
@@ -146,14 +146,15 @@ measures on the same commit:
 
 | Measure | Command | Result |
 |---------|---------|--------|
-| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1936 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1944 of 2064 |
+| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1937 of 2064 |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1945 of 2064 |
+| gcc 13's compile-only torture tests | `go run ./cmd/conformance -compile` | 1,779 of 1,927 compile; 15 do not (five `transparent_union`, two static initializers, `mode` on an enum, `copy`, two forms of variable length array types and four that stay refused), 104 are skipped for a feature decided against (vectors, nested functions, inline asm, a variable length array in a structure), 29 because the reference fails |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 346 pass |
 | gaston-compiled tests, gcc-built musl | same run | 343 counted, none failing |
 | Real programs | `go run ./cmd/progtest` | 41 of 45 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC and 80 of its test programs compiled by it, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests, jq on its own test files, LibTomCrypt's tests, Mbed TLS's self-tests and TLS connections among them); `brotli`, `xxhash` and `mbedtls` use inline asm, and each passes with a second entry that avoids it; `tcc-self` fails because of the 8-byte `long double` |
-| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (3,097 passing steps and tests in all; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild and its testsuite gives the musl-gcc build's results line for line when its one relocatable link is done by the host's gcc (entry `busybox-ld`; `busybox` itself stops at `-r`, which gaston's linker does not have yet). coreutils 9.5 does not compile as shipped (inline asm in `longlong.h`) and with `-DUSE_LONGLONG_H=0` runs its whole `make check` as with musl-gcc but for `stdbuf`, which needs a shared library. Each package's configure answers are compared with the reference's against a second baseline (66 differences, each with its cause). curl 8.24.0 does not compile as shipped (`__asm__ volatile("yield")`) and passes its 79 unit tests with a second entry that configures without `<stdatomic.h>`. Their `config.h` differ from musl-gcc's in three explained ways |
+| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (3,386 passing steps and tests in all; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). coreutils 9.5 does not compile as shipped (inline asm in `longlong.h`) and with `-DUSE_LONGLONG_H=0` runs its whole `make check` as with musl-gcc but for `stdbuf`, which needs a shared library. Each package's configure answers are compared with the reference's against a second baseline (66 differences, each with its cause). curl 8.24.0 does not compile as shipped (`__asm__ volatile("yield")`) and passes its 79 unit tests with a second entry that configures without `<stdatomic.h>`. Their `config.h` differ from musl-gcc's in three explained ways |
 | What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 69 implemented, 89 ignored with the reason it is harmless, 16 rejected (none in use), 0 wrong |
-| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 2,456 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
+| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 2,632 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
 
 The hybrid differences from pure mode are all explained in
 `third-party/musl/gaston/causes-gcc-*.txt` (`long double` width across the library
@@ -161,12 +162,13 @@ boundary is the largest). gaston's linker links gcc's objects and gives the same
 hybrid results as GNU ld (`-ld gaston`).
 
 Every merge is checked by the orchestrator with the stages of
-`go run ./cmd/checkall -install` (through PR #115 by a script of the same stages),
+`go run ./cmd/checkall -install -buildsys` (through PR #115 by a script of the same stages),
 which anybody can run (the README says how; `-refresh` then takes the results as
 the baselines). Its stages: `go generate .` leaving the tree
 clean; build, vet and the suite against a rebuilt archive; `muslbuild` with its
 symbol comparison; `cmd/conformance` in both modes against
-`third-party/conformance/results.txt` and `results-musl.txt`; `cmd/libctest` pure
+`third-party/conformance/results.txt` and `results-musl.txt`, and its
+compile-only suite against `results-compile.txt`; `cmd/libctest` pure
 and hybrid against `third-party/musl/gaston/`; `cmd/progtest` against
 `third-party/programs/results.txt`; `cmd/constructs`. `cmd/buildsys` and
 `cmd/randprog` run when asked for (`-buildsys`, `-randprog A-B`). The archive and
@@ -216,6 +218,32 @@ Open defects with an owner:
   ends, the jump past an `else` arm that returns, the return at the end of a
   function that cannot get there. The default archive has 1.38 MB of code and
   read-only data where it had 1.46 MB.
+- `__has_builtin`, `__has_attribute`, `__has_c_attribute` and
+  `__has_cpp_attribute` answer what gaston has since PR #116 (1,173 of gcc 13's
+  2,298 builtins; they answered 0 for everything). picolibc's `sys/cdefs.h`
+  then takes its real paths: the default archive has 1.05 MB of code and
+  read-only data where it had 1.38 MB, its math helpers being inline. A scoped
+  name (`gnu::packed`) answers 0 until `[[...]]` attributes are implemented
+  (residue lane, written, not merged).
+- A weak function is called through its symbol in the file that defines it
+  since PR #116; before, a strong definition in another file was ignored by
+  such a call (found by the programs lane while testing `-r` against GNU ld).
+- The linker has the relocatable link (`-r`) since PR #116, compared with
+  `ld -r` in both directions; section groups, compressed sections and
+  `--whole-archive` with `-r` are refused by name.
+- Options: the `-f` names of gcc 13's own optimizer and dump lists are taken
+  silently and any other unknown name is refused; the math options change the
+  predefined macros as in gcc. Refused because gaston would mean something
+  else: `+nofp`, `-mgeneral-regs-only`, `-fpack-struct`, `-fshort-enums`,
+  `-fsigned-char`, `-ftrapv`, `-shared`, `-static-pie`. Differences that stay,
+  listed in `third-party/programs/README.md`: no `__OPTIMIZE__` at any `-O`
+  level, `-Werror=name` cannot fire for a warning gaston does not give, no
+  workaround for Cortex-A53 erratum 843419 in the linker (the host's gcc has
+  it on by default; whether to write it is the owner's decision).
+- Refused by decision of this run, each with an error that says what it is: a
+  variable length array as a member of a structure (11 files of the
+  compile-only corpus; the cost is that of the VLA support again, and clang
+  refuses it too), a bit-field of a 128-bit type.
 - Inline asm stops five packages as shipped: brotli, xxHash, Mbed TLS, curl (`yield`) and
   coreutils (`longlong.h`). Each has a second entry that avoids it. A template
   is an error by decision (no assembler); a fixed table of single instructions
@@ -241,12 +269,15 @@ Open defects with an owner:
   with what the archive defines (names, and layouts and constants against the
   headers the archive was compiled with). The driver lane recommends installing
   picolibc's own headers as the default set instead; that changes what the
-  Docker/mazarin flow ships, so it is the owner's decision.
+  Docker/mazarin flow ships, so it is the owner's decision. A test over every
+  name the archive defines found 235 that no default header declares (`strdup`,
+  `setenv`, `fdopen` among them, and all of `<regex.h>`, `<search.h>`,
+  `<getopt.h>`, `<strings.h>`, which gaston has no built-in version of); the
+  driver lane is declaring those that belong to headers gaston has.
 - gaston predefines 364 macros against gcc 13's 410: a test lists the 166 it
   does not define (NEON and `__ARM_FEATURE_*`, `_FloatN`, decimal, PIC) and the
   values that differ (`__GNUC__` is 4.2.1), each with its reason.
-- Accepted where gcc rejects: a block-scope `extern` that stays visible in later
-  functions; a call of something that is not a function (`g()(2)`); `_Bool b = 2i;`
+- Accepted where gcc rejects: a call of something that is not a function (`g()(2)`); `_Bool b = 2i;`
   at file scope.
 - `-Wno-pointer-sign -pedantic-errors` still reports the signedness complaint;
   `-w` does not silence the errors that gcc 14 made errors.
@@ -282,12 +313,12 @@ themselves (the host is shared), the orchestrator does at merge.
 
 | Branch | Content | State |
 |--------|---------|-------|
-| `musl/m2-gnu-ext` | Ready for the next merge: asm labels on static locals and typedefs, `(void)__builtin_trap;`, packed enums, `__has_builtin` and the attribute operators answered from the tables (picolibc's `sys/cdefs.h` then takes its real paths in 145 files). In progress: the compile-only corpus's groups (a clear error for a VLA in a structure, `__builtin_stack_save` and four more builtins, `mode` on an enum, `copy`, `transparent_union`), attribute argument counts | in progress |
-| `musl/m2-old-c` | Ready for the next merge: binary constants, "used but never defined", `#pragma weak`/`redefine_extname`/`message`, a constant as the whole preprocessing number ("invalid suffix"), `-Wmain`, `#pragma GCC poison`/`system_header`/`warning`, `-Wunknown-pragmas`. In progress: three forms from the compile-only corpus (gnu89 `extern inline` then `static inline`, implicit int after `static void`, a last member without `;`), ISO violations in system headers under `-pedantic-errors`, then the universal-character-name follow-ups and the C23 keywords | in progress |
-| `musl/m8-driver-4` | Ready for the next merge: gcc's compile-only torture tests as a suite of `cmd/conformance` (1,769 of 1,927 compile, 36 fail, the rest skipped with a reason), csmith option profiles (`cmd/randprog -profile`), gcc's optimizer and dump `-f` options taken from its own list, a driver error as one line, the math options' predefined macros, an audit of `-m`, `-W` and PIC options with `+nofp` refused, `cmd/checkall` with `-framecheck` and `-hybrid-ld` | in progress |
-| `musl/m8-constraints-3` | Ready for the next merge: block-scope `extern` visible only in its block; an enum incomplete in front of its definition and new in a block; typedef names against objects and against other types; `_Alignof(*&x)`. In progress: compound literals where gcc refuses them, two static initializers gcc folds, then gcc's default warnings gaston lacks (division by zero, shift counts, constant overflow) | in progress |
-| `musl/m8-programs-3` | Ready for the next merge: a weak function is called through its symbol in the file that defines it (a strong definition elsewhere was ignored), the relocatable link (`-r`, compared with GNU ld in both directions), BusyBox built by gaston alone. In progress: git 2.45.2; then CPython, OpenSSL | in progress |
-| `musl/m8-residue` | In progress: `[[gnu::…]]` and standard `[[…]]` attributes through the attribute machinery (`struct [[gnu::packed]]` is silently not packed today); then a discarded expression that keeps its symbol references, the two `noreturn` warnings | in progress |
+| `musl/m2-gnu-ext` | Ready for the next merge: gcc's error for an attribute with the wrong number of arguments (104 names), an attribute before an unnamed member no longer aligns or packs it, "weak declaration of 's' must be public", a member that is a pointer to a variable length array. In progress: `mode` on an enum, `copy`, `transparent_union` | in progress |
+| `musl/m2-old-c` | Ready for the next merge: integer constants beyond 64 bits and decimal ones beyond `long` (`__int128`, as gcc), `-Wlong-long`, `__PRAGMA_REDEFINE_EXTNAME`, two pedantic rows, the lone `__attribute__((unused));`. Written, in their runs: `__VA_OPT__`, `__FILE_NAME__`, `//` in C90, `#include_next` messages. Then the variadic-macro pedwarns, the universal-character-name follow-ups and the C23 keywords | in progress |
+| `musl/m8-driver-4` | Ready for the next merge: `cmd/checkall` names the failed stages and the command to rerun them, the runners of `cmd/randprog` and `cmd/progtest` do not dump core, the GNU and BSD functions of `<math.h>` are declared in the default headers. In progress: the other functions the archive defines and no default header declares; "text file busy" handled where all harnesses start programs; then dropping the `__noinline` predefine | in progress |
+| `musl/m8-constraints-3` | Ready for the next merge: labels and enumerators named like a typedef, compound literals where gcc refuses them, the value of a const object and identical string literals in static initializers, `sizeof` evaluating a VLA operand (it did not: wrong code), two more VLA forms. Written, in their runs: gcc's default warnings that gaston lacks (division by zero, shift counts, constant overflow, `sizeof` of an array parameter); then `enum e *` from `int *` as an error | in progress |
+| `musl/m8-programs-3` | In progress: OpenSSL 3.x without assembly; then CPython 3.12 | in progress |
+| `musl/m8-residue` | Written, to be rebased on PR #116: `[[gnu::…]]` and standard `[[…]]` attributes through the attribute machinery, held by a matrix of 3,360 places and attributes against gcc 13 (it found three silent wrong symbols and one wrong layout in the old spelling too). In progress: the places where gaston refuses `__attribute__` and gcc ignores it (138 cells); then a discarded expression that keeps its symbol references, the two `noreturn` warnings | in progress |
 
 Not started: TLS descriptor relocations in the linker.
 
@@ -337,6 +368,7 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-24 | M2, M8 | GNU case ranges (a `switch` on a known value chose the wrong label with them) and `__label__`; function attributes and asm labels that gcc ignores with a warning; a block that only a label leads into is compiled from the label on; the default runtime runs constructors and destructors; `__builtin_setjmp`/`__builtin_longjmp` with gcc's buffer layout; C99's rules for inline functions and five more pedantic diagnostics; tags printed as written; coreutils 9.5, configure answers as a baseline, a test that holds each reduction to its first line, `--param` (#113). Conformance 1935 and 1943, libc-test 399, progtest 38 of 41; csmith: 175 more programs equal to gcc |
 | 2026-12-24 | M2, M8 | Initializers as gcc 13 has them: excess elements and too-long strings are warnings, strings of another character type and void values errors; forward and incomplete enums (`sizeof` of an object of a forward enum was 1); objects of incomplete type; weak addresses and address identities in constant expressions; misplaced attributes. gcc's three warnings for a library builtin the program declares, with three wrong results fixed (a `static abs` declared before its definition was replaced by the builtin). `cmd/randprog`; runners' children do not dump core (crashes waited for the host's crash reporter); the default runtime's lacks against musl as a generated list (860 of 1,499 functions), a warning for `%ls` there, `__STDC_NO_THREADS__` (#114). The mutation tool: gaston accepts 0 of the 18,918 changes to `api/` files that gcc rejects (the lane's full run). Conformance 1936 and 1944, libc-test 399, progtest 38 of 41; csmith: 174 more programs equal to gcc |
 | 2026-12-24 | M8 | Code that nothing reaches is not compiled: after a call of a `noreturn` function, in loops, and the jumps and returns that only such code needed (the default archive shrinks by 5 %). The linker tells an archive by how it begins, writes section headers into executables (so `strip` takes them) and has `-Wl,--verbose`; `-S -o /dev/null` compiles and writes nothing, which is what Kbuild's option probes need. jq, LibTomCrypt and Mbed TLS in progtest; BusyBox 1.36.1 in `cmd/buildsys`, its testsuite equal to the reference's; `cmd/checkall`; a user's page in the README that a test runs (#115). Conformance 1936 and 1944, libc-test 399, progtest 41 of 45; csmith: 182 more programs equal to gcc |
+| 2026-12-24 | M2, M8 | The largest batch of the run, 47 lane commits. A weak function is called through its symbol (a strong definition elsewhere was ignored); the relocatable link, so that BusyBox is built by gaston alone; git 2.45.2 in `cmd/buildsys`. `__has_builtin` and the attribute operators answer what gaston has, and the default archive shrinks by a quarter; packed enums; `__builtin_stack_save`, `__builtin_clear_padding` and three more. Block-scope `extern` visible only in its block; enums incomplete in front of their definition; typedef names against objects and other types. Binary constants, `#pragma weak`/`redefine_extname`/`message`/`GCC poison`/`system_header`, constants as whole preprocessing numbers, `-Wmain`, no `-pedantic-errors` error in a system header. gcc's compile-only torture tests as a third corpus (1,779 of 1,927); csmith option profiles; gcc's `-f`, `-m` and `-W` options audited. Found at the merge: two lanes' changes that together refused every packed enum, a default-runtime function that no longer linked, and a race in the program harness (#116). Conformance 1937 and 1945, libc-test 399, progtest 41 of 45; csmith: 176 more programs equal to gcc |
 
 ## Mazarin kernel obligations
 

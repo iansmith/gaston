@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -33,6 +34,8 @@ type irGen struct {
 	pos             srcPos // of the code being generated
 	condValues      map[*Node]IRAddr // the value of x in "x ?: y", by its KindCondValue
 	staticLocals    map[string]string // local name → mangled global name
+	staticLabels    map[string]string // mangled global name of a static local → the name its asm label gives the symbol
+	staticLabelPos  map[string]srcPos // that name → where the last static local with it is declared
 	caseLabels      map[*Node]string  // KindCase node → label of its statement
 	dead            deadEntry         // the statement about to be compiled whose start nothing reaches (deadcode.go)
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
@@ -223,8 +226,16 @@ func genIR(prog *Node) *IRProgram {
 	g.inFileOrder(prog.Children)
 	g.genComplexHelpers()
 	g.prog.Globals = mergeGlobals(g.prog.Globals)
-	if err := g.prog.renameSymbols(prog.AsmLabels); err != nil {
+	labels := prog.AsmLabels
+	if len(g.staticLabels) > 0 {
+		labels = maps.Clone(g.staticLabels)
+		maps.Copy(labels, prog.AsmLabels)
+	}
+	if err := g.prog.renameSymbols(labels); err != nil {
 		g.pos = prog.declaredAs(err.symbol)
+		if pos, ok := g.staticLabelPos[err.symbol]; ok {
+			g.pos = pos
+		}
 		panic(layoutError{err: err})
 	}
 	return g.prog
@@ -354,7 +365,7 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 			g.prog.StructDefs[sd.Name] = sd
 			return
 		}
-		if child.Kind == KindFunDecl {
+		if child.Kind == KindFunDecl || child.Kind == KindEnumDef {
 			// Local function prototype — no codegen needed.
 			return
 		}
@@ -366,6 +377,13 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 			if child.IsStatic {
 				mangledName := fmt.Sprintf("__static_%s_%s", g.currentFuncName, child.Name)
 				g.staticLocals[child.Name] = mangledName
+				if child.AsmLabel != "" {
+					if g.staticLabels == nil {
+						g.staticLabels, g.staticLabelPos = make(map[string]string), make(map[string]srcPos)
+					}
+					g.staticLabels[mangledName] = child.AsmLabel
+					g.staticLabelPos[child.AsmLabel] = child.Pos
+				}
 				g.locals[child.Name] = localInfo{isArray: child.Type == TypeIntArray, isStatic: true}
 				g.addGlobal(child, mangledName)
 				return
@@ -495,7 +513,7 @@ func (g *irGen) genStmt(n *Node) {
 		} else {
 			g.emitReturn(Quad{Op: IRReturn})
 		}
-	case KindVarDecl, KindStructDef, KindFunDecl:
+	case KindVarDecl, KindStructDef, KindFunDecl, KindEnumDef:
 		// C99 declarations in statement position (e.g. inside switch cases).
 		// Wrap in a synthetic compound and delegate to genCompound.
 		synth := &Node{Kind: KindCompound, Children: []*Node{n}}

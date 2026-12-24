@@ -277,7 +277,7 @@ func (st *symTable) usesLibrary(name, symbol string) {
 // address is the address of the function, also when a call of it is expanded
 // in line. The other built-in functions have no address, and gcc says so
 // where one would become a pointer: everywhere but in the operand of sizeof,
-// _Alignof and typeof.
+// _Alignof and typeof, and where the value is not used (checkDiscarded).
 func (st *symTable) functionNamed(n *Node, errs *[]string) *FuncType {
 	if symbol, ok := librarySymbol(n.Name); ok {
 		st.knownBuiltin(n.Name)
@@ -288,10 +288,38 @@ func (st *symTable) functionNamed(n *Node, errs *[]string) *FuncType {
 	if sig == nil {
 		return nil
 	}
-	if sig.Predeclared && strings.HasPrefix(n.Name, builtinPrefix) && st.unconverted != n {
+	if st.onlyCalled(n.Name) && st.unconverted != n {
 		*errs = append(*errs, fmt.Sprintf("built-in function '%s' must be directly called", n.Name))
 	}
 	return sig.funcType()
+}
+
+// onlyCalled reports whether name is a built-in function that has no address.
+func (st *symTable) onlyCalled(name string) bool {
+	if _, ok := librarySymbol(name); ok {
+		return false
+	}
+	sig := st.funcs[name]
+	return sig != nil && sig.Predeclared && strings.HasPrefix(name, builtinPrefix)
+}
+
+// checkDiscarded checks the expression n.Children[i], whose value is not
+// used: an expression statement, the operand of a cast to void, the left
+// operand of a comma, and through those the right operand of a comma and the
+// value of a statement expression. A function that is named there is not
+// converted to a pointer, so gcc accepts there the name of a built-in
+// function that has no address, also as the operand of "*":
+// "(void)__builtin_trap;". There is nothing to evaluate for it.
+func (st *symTable) checkDiscarded(n *Node, i int, errs *[]string) TypeKind {
+	name := n.Children[i]
+	for name.Kind == KindDeref {
+		name = name.Children[0]
+	}
+	if name.Kind == KindVar && st.lookup(name.Name) == nil && st.onlyCalled(name.Name) {
+		n.Children[i] = &Node{Kind: KindNum, Pos: n.Children[i].Pos}
+	}
+	st.discarded = n.Children[i]
+	return checkExpr(n.Children[i], st, errs)
 }
 
 // nameLibraryBuiltins gives the library functions that the program prog uses
@@ -503,6 +531,12 @@ func registerBuiltins(st *symTable) {
 		"clrsb": "ii", "clrsbl": "il", "clrsbll": "il",
 		"alloca": "pz",
 		"setjmp": "ip", "longjmp": "vpi", // setjmpbuiltin.go
+		// The stack pointer, and a return address as the function got it:
+		// without pointer authentication it is the address to return to.
+		"stack_save": "p", "stack_restore": "vp",
+		"extract_return_addr": "pp", "frob_return_addr": "pp",
+		// Checked and generated in clearpadding.go.
+		"clear_padding": "vp",
 		// gcc expands these inline; not every C library has all of them. The
 		// absolute values are in absbuiltin.go.
 		"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
@@ -756,7 +790,7 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		// (2 and 3). The pointer is not evaluated.
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
-		if !isPtrType(decay(typeOf(n.Children[0])).Kind) {
+		if !isPtrType(decay(typeOf(n.Children[0])).Kind) && !st.isNullPointerConst(n.Children[0]) {
 			return fail("'%s': the first argument is not a pointer", n.Name)
 		}
 		v, ok := st.evalConst(n.Children[1])
@@ -815,6 +849,10 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		st.checkLongjmp(n, errs)
 	}
 
+	if n.Name == builtinPrefix+"clear_padding" {
+		return st.checkClearPadding(n, errs)
+	}
+
 	if !st.knownBuiltin(n.Name) {
 		return fail("unsupported builtin '%s'", n.Name)
 	}
@@ -862,6 +900,25 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 
 	case "longjmp":
 		g.genBuiltinLongjmp(n)
+		return IRAddr{}, true
+
+	case "extract_return_addr", "frob_return_addr":
+		return g.builtinArg(n, 0), true
+
+	case "stack_save":
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRStackSave, Dst: dst})
+		return dst, true
+
+	case "stack_restore":
+		// What was allocated since the pointer was saved is released, so the
+		// locals are addressed from the frame pointer, as with alloca.
+		g.fn.HasVLA = true
+		g.emit(Quad{Op: IRStackRestore, Src1: g.builtinArg(n, 0)})
+		return IRAddr{}, true
+
+	case "clear_padding":
+		g.genClearPadding(n)
 		return IRAddr{}, true
 
 	case "assume_aligned":

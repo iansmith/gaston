@@ -68,6 +68,27 @@ func (o *options) linkerOptions(args []string) error {
 		switch {
 		case name == "version" || name == "v" || name == "V":
 			o.linkerVersion = true
+		case name == "r" || name == "relocatable" || name == "i":
+			o.relocatable = true
+		case o.relocatable && (name == "gc-sections" || name == "strip-all" || name == "s" || name == "strip-debug" ||
+			name == "S" || name == "discard-all" || name == "x"):
+			// Each takes from the object what a later link may need, and
+			// GNU ld wants roots for the first, which nothing gives here.
+			return fmt.Errorf("-r with '%s': not supported: the object keeps all its sections and symbols", arg)
+		case name == "EL":
+			// Little-endian, as it is.
+		case name == "m" || strings.HasPrefix(name, "m") && !joined && strings.HasPrefix(name[1:], "aarch64"):
+			emulation := name[1:]
+			if name == "m" {
+				v, err := take()
+				if err != nil {
+					return err
+				}
+				emulation = v
+			}
+			if emulation != "aarch64linux" && emulation != "aarch64elf" {
+				return fmt.Errorf("-m %s: the linker is for aarch64linux", emulation)
+			}
 		case name == "verbose":
 			// GNU ld says who it is, prints its script and names each file
 			// as it opens it, and links. Here: who it is and the archive

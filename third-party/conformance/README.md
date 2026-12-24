@@ -62,6 +62,30 @@ It writes
 `results-musl.txt` and `details-musl.tsv`, and `-diff` compares with the tracked
 `results-musl.txt`. The reference is still gcc with the host's glibc.
 
+## The compile-only suite
+
+```sh
+go run ./cmd/conformance -compile [-diff]
+```
+
+GCC's `gcc.c-torture/compile` tests have no program to run: each is compiled to
+an object with `-c`, by gcc and by gaston, with `-fpermissive` and the headers
+and flags the execute tests get. It writes `results-compile.txt` and
+`details-compile.tsv`, and `-diff` compares with the tracked
+`results-compile.txt`.
+
+- The flags of `dg-options` and `dg-additional-options` go to both compilers.
+  An option gaston does not have is left out and the test judged without it;
+  the run names those options.
+- `dg-do`, `dg-require-effective-target` and `dg-skip-if` make a test
+  `SKIP-REF` when they name a target or feature this host does not have.
+- Other directives (`dg-final`, `dg-add-options`, `dg-require-weak` and the
+  rest) are ignored, and counted at the end of the run.
+- `SKIP-FEATURE` is a failure whose message states a decision (`vector_size`,
+  `scalar_storage_order`; inline asm with a template, an output of an empty one
+  that nothing writes, `asm goto`), or a test listed in
+  `skip-feature.txt` (nested functions).
+
 ## Corpora
 
 | name | source | pin |

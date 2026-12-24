@@ -470,9 +470,9 @@ func TestPreprocIf(t *testing.T) {
 			want: "int x;",
 		},
 		{
-			name: "if_has_attribute_zero",
+			name: "if_has_attribute", // gaston has the attribute: 1, as in gcc (it was 0 for every name)
 			src:  "#if __has_attribute(visibility)\nint x;\n#else\nint y;\n#endif",
-			want: "int y;",
+			want: "int x;",
 		},
 		{
 			name: "pragma_ignored",
