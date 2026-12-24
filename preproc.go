@@ -96,6 +96,7 @@ type ppFile struct {
 	src      string // text with line splices removed
 	splices  []int  // offsets in src where a backslash-newline was removed
 	spaced   []bool // for each of splices: white space came between the two
+	slashes  bool   // its "//" comments have been reported, see lineCommentAt
 	pos      int    // offset of the next line in src
 	line     int    // its line number
 	conds    []condFrame
@@ -2420,7 +2421,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 		case c == ' ' || c == '\t' || c == '\f' || c == '\v' || c == '\r':
 			i++
 			continue
-		case strings.HasPrefix(src[i:], "//"):
+		case strings.HasPrefix(src[i:], "//") && p.lineCommentAt(f, toks, i):
 			end := i + strings.IndexByte(src[i:], '\n')
 			countSplices()
 			p.lineComment(f, i, end)

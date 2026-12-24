@@ -51,6 +51,7 @@ var oldCPrograms = []string{
 	"unnamed_param",
 	"decimal_int128",
 	"file_name_macro",
+	"c90_slashes",
 }
 
 // oldCProgramOptions are the options that some of them are compiled with, by
@@ -58,6 +59,7 @@ var oldCPrograms = []string{
 var oldCProgramOptions = map[string][]string{
 	"trigraph":            {"-trigraphs"},
 	"gnu_inline_override": {"-fgnu89-inline"},
+	"c90_slashes":         {"-std=c89"},
 }
 
 func TestOldCPrograms(t *testing.T) {
@@ -77,8 +79,11 @@ func TestOldCPrograms(t *testing.T) {
 			obj, bin := filepath.Join(dir, name+".o"), filepath.Join(dir, name)
 			opts := oldCProgramOptions[name]
 			trigraphsOption, gnu89Inline = slices.Contains(opts, "-trigraphs"), slices.Contains(opts, "-fgnu89-inline")
+			if slices.Contains(opts, "-std=c89") {
+				cStd, _ = parseCStandard("c89")
+			}
 			_, err = quietly(t, func() error { return compileObjPath(src, obj, nil) })
-			trigraphsOption, gnu89Inline = false, false
+			trigraphsOption, gnu89Inline, cStd = false, false, gnu17
 			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}
