@@ -78,6 +78,7 @@ var warningClasses = []struct{ text, class string }{
 	{"initializer element is not constant", "pedantic"},
 	{"ordered comparison of pointer with integer zero", "extra"},
 	{"' attribute ignored", "attributes"},
+	{"' attribute on function returning 'void'", "attributes"},
 	{"union cannot be made transparent", "attributes"},
 	{"ISO C prohibits argument conversion to union type", "pedantic"},
 	{"ignoring attribute '", "attributes"},
