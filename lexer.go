@@ -20,7 +20,7 @@ type lexer struct {
 	result            *Node             // set by the top-level grammar action
 	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
 	constVal          int               // value of a CONST_ARG, see constArg
-	enumAutoVal       int               // auto-increment counter for enum constants
+	enumNext          enumValue         // what the next enumeration constant without "=" is
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
@@ -158,6 +158,10 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		ct = &CType{Enum: name}
 	}
 	ct.Kind = enumKind(constants, packed)
+	if ct.Kind == TypeInt128 {
+		l.Error("the values of the enumeration need a 128-bit type, which gaston does not support for enumerations")
+		ct.Kind = TypeLong
+	}
 	if ct.variants != nil {
 		l.completeForward(ct)
 	}
@@ -195,9 +199,9 @@ func (l *lexer) enumRef(tag string) *structSpec {
 
 // enumKind returns the type of an enum: as in GCC, the first of unsigned int,
 // int, unsigned long and long that holds all constants, and if it is packed the
-// smallest type that does.
+// smallest type that does. TypeInt128 says that none of them does.
 func enumKind(constants []*Node, packed bool) TypeKind {
-	kinds := []TypeKind{TypeUnsignedInt, TypeInt, TypeUnsignedLong}
+	kinds := []TypeKind{TypeUnsignedInt, TypeInt, TypeUnsignedLong, TypeLong}
 	if packed {
 		kinds = append([]TypeKind{TypeUnsignedChar, TypeSignedChar, TypeUnsignedShort, TypeShort}, kinds...)
 	}
@@ -205,18 +209,60 @@ func enumKind(constants []*Node, packed bool) TypeKind {
 		fits := true
 		for _, c := range constants {
 			v := int64(c.Val)
+			if v < 0 && c.Type == TypeUnsignedLong {
+				fits = fits && k == TypeUnsignedLong // above LONG_MAX
+				continue
+			}
 			fits = fits && canonConst(v, k) == v && (v >= 0 || !isUnsignedType(k))
 		}
 		if fits {
 			return k
 		}
 	}
-	return TypeLong
+	return TypeInt128
+}
+
+// enumValue is the value of an enumeration constant with the type that the
+// constant has up to the end of the definition: int if that holds the value,
+// else the type of the expression, or for a constant without one that of the
+// constant before it, or a wider type if its value is out of that one's range.
+type enumValue struct {
+	val      int
+	typ      TypeKind // int, unsigned int, long or unsigned long
+	overflow bool     // it is above ULONG_MAX
+}
+
+// enumExpr returns the value of the expression n of an enumeration constant.
+func (l *lexer) enumExpr(n *Node) enumValue {
+	v, t := l.constIntTyped(n)
+	switch {
+	case v == int(int32(v)) && (v >= 0 || t != TypeUnsignedLong):
+		return enumValue{val: v, typ: TypeInt}
+	case t == TypeUnsignedInt, t == TypeUnsignedLong:
+		return enumValue{val: v, typ: t}
+	}
+	return enumValue{val: v, typ: TypeLong}
+}
+
+// next returns the value one above v.
+func (v enumValue) next() enumValue {
+	n := enumValue{val: v.val + 1, typ: v.typ}
+	switch {
+	case v.typ == TypeInt && v.val == math.MaxInt32:
+		n.typ = TypeLong
+	case v.typ == TypeUnsignedInt && v.val == math.MaxUint32, v.typ == TypeLong && v.val == math.MaxInt64:
+		n.typ = TypeUnsignedLong // for the latter gcc has __int128 up to the "}"
+	case v.typ == TypeUnsignedLong && v.val == -1:
+		n.overflow = true
+	case n.val == int(int32(n.val)) && v.typ != TypeUnsignedLong:
+		n.typ = TypeInt
+	}
+	return n
 }
 
 // registerEnumConst records an enumeration constant's value.
-func (l *lexer) registerEnumConst(name string, val int) {
-	l.note(name, &symEntry{name: name, typ: TypeInt, ct: leafCType(TypeInt), isConst: true, constVal: val, isGlobal: l.atFileScope()})
+func (l *lexer) registerEnumConst(name string, v enumValue) {
+	l.note(name, &symEntry{name: name, typ: v.typ, ct: leafCType(v.typ), isConst: true, constVal: v.val, isGlobal: l.atFileScope()})
 }
 
 // keywords maps reserved words to their goyacc token constants.

@@ -14,11 +14,19 @@ func (l *lexer) tryConstInt(n *Node) (int, bool) {
 // constIntExpr returns the value of n, and reports an error if that is not an
 // integer constant expression.
 func (l *lexer) constIntExpr(n *Node) int {
-	v, err := l.foldInt(n)
+	v, _ := l.constIntTyped(n)
+	return v
+}
+
+// constIntTyped is constIntExpr that returns the type of n too, for one of 128
+// bits the type of 64 that has the value.
+func (l *lexer) constIntTyped(n *Node) (int, TypeKind) {
+	v, t, err := l.foldIntTyped(n)
 	if err != "" {
 		l.Error("not an integer constant expression: " + err)
+		t = TypeInt
 	}
-	return v
+	return v, t
 }
 
 // notConstant is what foldInt says of an expression that has a value, but not
@@ -26,26 +34,36 @@ func (l *lexer) constIntExpr(n *Node) int {
 const notConstant = "it depends on a value known only at run time"
 
 func (l *lexer) foldInt(n *Node) (int, string) {
+	v, _, err := l.foldIntTyped(n)
+	return v, err
+}
+
+func (l *lexer) foldIntTyped(n *Node) (int, TypeKind, string) {
 	c := n.clone() // checking rewrites the tree
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
 	if len(errs) > 0 {
-		return 0, errs[0]
+		return 0, TypeInt, errs[0]
 	}
 	if isFPType(t) {
-		return 0, "it is a floating-point expression"
+		return 0, TypeInt, "it is a floating-point expression"
 	}
 	v, ok := l.sym.evalConst(c)
 	if ok && v.cplx {
-		return 0, "it is a complex expression"
+		return 0, TypeInt, "it is a complex expression"
 	}
 	if !ok || v.isFP || v.isAddr() {
-		return 0, notConstant
+		return 0, TypeInt, notConstant
 	}
 	if !fits64(v, t) {
-		return 0, "its value does not fit in 64 bits"
+		return 0, TypeInt, "its value does not fit in 64 bits"
 	}
-	return int(v.ival), ""
+	if is128(t) {
+		if t = TypeLong; v.hi == 0 && v.ival < 0 {
+			t = TypeUnsignedLong
+		}
+	}
+	return int(v.ival), t, ""
 }
 
 // vlaMember is the error for a member of a structure or union that is a

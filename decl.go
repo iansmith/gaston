@@ -409,7 +409,7 @@ func (l *lexer) enumInMode(ct *CType, constants []*Node, m machineMode) {
 		l.Error("cannot use mode '" + m.name + "' for enumerated types")
 		return
 	}
-	negative := slices.ContainsFunc(constants, func(c *Node) bool { return c.Val < 0 })
+	negative := slices.ContainsFunc(constants, func(c *Node) bool { return c.Val < 0 && c.Type != TypeUnsignedLong })
 	kind := modeIntKind(m.size, !negative)
 	for _, c := range constants {
 		if v := int64(c.Val); m.size < 8 && canonConst(v, kind) != v {
@@ -1210,8 +1210,15 @@ func (l *lexer) fieldNames(tag string, f func(string)) {
 
 // enumerator declares an enumeration constant. In a function its uses are
 // replaced by its value as they are read (see nameNode), so that the
-// declaration, whose scope may be a statement, is not passed on.
-func (l *lexer) enumerator(name string, val int) *Node {
+// declaration, whose scope may be a statement, is not passed on. e is the
+// expression of its value, nil if it has none.
+func (l *lexer) enumerator(name string, e *Node) *Node {
+	v := l.enumNext
+	if e != nil {
+		v = l.enumExpr(e)
+	} else if v.overflow {
+		l.Error(fmt.Sprintf("the value of the enumeration constant '%s' does not fit in 64 bits", name))
+	}
 	if l.inForInit() {
 		l.Error(fmt.Sprintf("'%s' is declared in the first clause of a for statement", name))
 	}
@@ -1219,10 +1226,12 @@ func (l *lexer) enumerator(name string, val int) *Node {
 	if _, isTypedef := l.typedefs[name]; isTypedef && l.inner() != l.scope.scopes[0] {
 		l.shadowTypedef(name) // of an enclosing scope: see lexer.identifier
 	}
-	l.enumValue(val)
-	l.registerEnumConst(name, val)
-	l.enumAutoVal = val + 1
-	n := &Node{Kind: KindVarDecl, Type: TypeInt, Name: name, Val: val, IsConst: true}
+	if v.typ != TypeInt {
+		l.gnuC(srcPos{}, wideEnumerator) // an int before C23
+	}
+	l.registerEnumConst(name, v)
+	l.enumNext = v.next()
+	n := &Node{Kind: KindVarDecl, Type: v.typ, Name: name, Val: v.val, IsConst: true}
 	if l.inner() == l.scope.scopes[0] {
 		l.pending = append(l.pending, n)
 	}

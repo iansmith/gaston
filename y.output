@@ -1335,7 +1335,7 @@ state 97
 
 state 98
 	enumerator:  ID.    (319)
-	enumerator:  ID.'=' const_int_expr 
+	enumerator:  ID.'=' ternary_expression 
 
 	'='  shift 190
 	.  reduce 319 (src line 892)
@@ -2663,7 +2663,7 @@ state 189
 	enumerator  goto 296
 
 state 190
-	enumerator:  ID '='.const_int_expr 
+	enumerator:  ID '='.ternary_expression 
 
 	NUM  shift 130
 	CHAR_LIT  shift 133
@@ -2690,7 +2690,6 @@ state 190
 	'!'  shift 122
 	.  error
 
-	const_int_expr  goto 297
 	postfix_expr  goto 114
 	primary_expr  goto 128
 	unary_expr  goto 112
@@ -2705,7 +2704,7 @@ state 190
 	bitor_expression  goto 103
 	logical_and_expression  goto 102
 	logical_or_expression  goto 101
-	ternary_expression  goto 100
+	ternary_expression  goto 297
 
 state 191
 	program:  CONST_ARG '(' const_int_expr ')'.    (2)
@@ -4853,7 +4852,7 @@ state 296
 
 
 state 297
-	enumerator:  ID '=' const_int_expr.    (320)
+	enumerator:  ID '=' ternary_expression.    (320)
 
 	.  reduce 320 (src line 894)
 
@@ -9450,8 +9449,8 @@ state 588
 memory: parser 2378/240000
 396 extra closures
 3686 shift entries, 8 exceptions
-381 goto entries
+380 goto entries
 1508 entries saved by goto default
 Optimizer space used: output 2949/240000
-2949 table entries, 1240 zero
+2949 table entries, 1241 zero
 maximum spread: 111, maximum offset: 580

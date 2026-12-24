@@ -337,8 +337,8 @@ enum_specifier
 	;
 
 enum_head
-	: ENUM type_attributes '{'     { yylex.(*lexer).enumAutoVal = 0; $$ = &structSpec{typ: &CType{}, attrs: $2} }
-	| ENUM type_attributes ID '{'  { yylex.(*lexer).enumAutoVal = 0; $$ = &structSpec{typ: &CType{Enum: $3}, attrs: $2} }
+	: ENUM type_attributes '{'     { yylex.(*lexer).enumNext = enumValue{typ: TypeInt}; $$ = &structSpec{typ: &CType{}, attrs: $2} }
+	| ENUM type_attributes ID '{'  { yylex.(*lexer).enumNext = enumValue{typ: TypeInt}; $$ = &structSpec{typ: &CType{Enum: $3}, attrs: $2} }
 	;
 
 declarator
@@ -890,8 +890,8 @@ enum_list
 	;
 
 enumerator
-	: ID                    { $$ = yylex.(*lexer).enumerator($1, yylex.(*lexer).enumAutoVal) }
-	| ID '=' const_int_expr { $$ = yylex.(*lexer).enumerator($1, $3) }
+	: ID                         { $$ = yylex.(*lexer).enumerator($1, nil) }
+	| ID '=' ternary_expression  { $$ = yylex.(*lexer).enumerator($1, $3) }
 	;
 
 /* Integer constant expression, folded here with the declarations seen so far. */

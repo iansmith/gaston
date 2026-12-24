@@ -122,6 +122,7 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"enum e { A = 0x7fffffff, B };", ".wE.EE"},
 		{"enum e { A = 0x80000000u };", ".wE.EE"},
 		{"enum e { A = -0x7fffffff - 2L };", ".wE.EE"},
+		{"enum e { A = 0xffffffffffffffff };", ".wE.EE"},
 	},
 	gnuEscape: {
 		{`char *s = "\e[0m";`, ".wEEEE"},
