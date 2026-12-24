@@ -2692,14 +2692,14 @@ yydefault:
 		yyDollar = yyS[yypt-6 : yypt+1]
 //line grammar.y:729
 		{
-			yyVAL.node = compoundLitNode(yylex.(*lexer).fixedType(yyDollar[2].tname), yyDollar[5].nodes)
+			yyVAL.node = compoundLitNode(yylex.(*lexer).literalType(yyDollar[2].tname), yyDollar[5].nodes)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 242:
 		yyDollar = yyS[yypt-7 : yypt+1]
 //line grammar.y:731
 		{
-			yyVAL.node = compoundLitNode(yylex.(*lexer).fixedType(yyDollar[2].tname), yyDollar[5].nodes)
+			yyVAL.node = compoundLitNode(yylex.(*lexer).literalType(yyDollar[2].tname), yyDollar[5].nodes)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 243:
@@ -2707,7 +2707,7 @@ yydefault:
 //line grammar.y:733
 		{
 			yylex.(*lexer).gnuC(yyDollar[4].pos, emptyBraces)
-			yyVAL.node = compoundLitNode(yylex.(*lexer).fixedType(yyDollar[2].tname), nil)
+			yyVAL.node = compoundLitNode(yylex.(*lexer).literalType(yyDollar[2].tname), nil)
 			yyVAL.node.Pos = yyDollar[1].pos
 		}
 	case 244:

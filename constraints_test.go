@@ -1557,6 +1557,29 @@ func TestLiteralAddressInFunction(t *testing.T) {
 	})
 }
 
+// TestLiteralFunctionType: a compound literal has an object type (C11
+// 6.5.2.5p1): gcc "compound literal has function type". With the type from
+// typeof a cast is refused in the same place, gcc "cast specifies function
+// type".
+func TestLiteralFunctionType(t *testing.T) {
+	const decls = "typedef int XF(void); int xg(void); "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "void xf(void) { (void)(XF *){0}; (void)(int (*)(void)){xg}; (void)(__typeof__(xg) *){xg}; (void)(__typeof__(&xg)){xg}; }", true},
+		{ok, decls + "void xf(void) { __typeof__(xg) *xp = (__typeof__(xg) *)0; (void)xp; (void)(__typeof__(*&xg) *)0; (void)(__typeof__(&xg))0; }", true},
+		{always, decls + "int xh(void) { return ((int(void)){0})(); }", true},
+		{always, decls + "XF *xp = &(XF){0};", true},
+		{always, decls + "int xx = sizeof((XF){0});", true},
+		{always, decls + "void xf(void) { (void)(XF){xg}; }", true},
+		{always, decls + "void xf(void) { (void)(XF){0,}; }", true},
+		{always, decls + "void xf(void) { (void)(void (void)){xf}; }", true},
+		{always, decls + "void xf(void) { (void)(__typeof__(xg)){0}; }", true},
+		{always, decls + "void xf(void) { (void)(__typeof__(*xg)){0}; }", true},
+		{always, decls + "int xx = sizeof((__typeof__(xg)){0});", true},
+		{always, decls + "void xf(void) { (void)(__typeof__(xg))0; }", true},
+		{always, decls + "void xf(void) { (void)(XF)0; }", true},
+	})
+}
+
 // TestAlignofNamed: "*&x" is x for _Alignof, as in gcc, so it has an
 // alignment while the type of x is incomplete; what is only pointed to has
 // none, and neither has "*&x" a size or a value.
