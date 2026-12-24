@@ -1,0 +1,115 @@
+extern int p[]; void f(void) { extern int p[3]; } int z = sizeof p;
+extern int p[]; void f(void) { extern int p[3]; int k = sizeof p; } void g(void) { int k = sizeof p; }
+extern int p[]; void f(void) { extern int p[3]; { int k = sizeof p; } }
+extern int p[]; void f(void) { { extern int p[3]; } int k = sizeof p; }
+extern int p[]; void f(void) { { extern int p[3]; } { extern int p[]; int k = sizeof p; } }
+extern int p[]; void f(void) { extern int p[3]; } extern int p[]; int z = sizeof p;
+extern int p[]; void f(void) { extern int p[3]; } extern int p[4];
+extern int p[]; void f(void) { extern int p[3]; } void g(void) { extern int p[4]; }
+extern int p[]; void f(void) { extern int p[3]; } int p[] = {1, 2, 3};
+extern int p[]; void f(void) { extern int p[3]; } int p[] = {1, 2};
+extern int p[]; void f(void) { extern int p[3]; } int p[] = {1, 2, 3}; int z = sizeof p;
+extern int p[]; void f(void) { extern int p[3]; } int p[3]; int z = sizeof p;
+extern int p[]; void f(void) { extern int p[3]; } int *q = p; int *r = &p[1];
+extern int p[]; void f(void) { extern int p[3]; } int (*q)[3] = &p; int (*r)[4] = &p;
+int p[]; void f(void) { extern int p[3]; } int z = sizeof p;
+int p[]; void f(void) { extern int p[3]; }
+static int p[3]; void f(void) { extern int p[]; int k = sizeof p; } int z = sizeof p;
+extern int (*p)[]; void f(void) { extern int (*p)[3]; } int z = sizeof *p;
+extern int (*p)[]; void f(void) { extern int (*p)[3]; int k = sizeof *p; } void g(void) { extern int (*p)[4]; }
+void f(void) { extern int p[3]; int k = sizeof p; } void g(void) { extern int p[]; int k = sizeof p; }
+void f(void) { extern int p[3]; } extern int p[]; int z = sizeof p;
+void f(void) { extern int p[3]; } extern int p[4];
+void f(void) { extern int p[]; } extern int p[4]; int z = sizeof p;
+void f(void) { extern int p[]; { extern int p[3]; int k = sizeof p; } int j = sizeof p; }
+extern int p[]; void f(void) { int p; { extern int p[3]; int k = sizeof p; } } int z = sizeof p;
+extern int p[]; void f(void) { int p; { extern int p[3]; } { extern int p[]; int k = sizeof p; } }
+extern int p[]; void f(void) { extern int p[3]; } __typeof__(p) q = {1, 2, 3, 4}; int z = sizeof q;
+extern int p[]; void f(void) { extern int p[3]; } _Static_assert(_Generic(&p, int (*)[3]: 1, default: 0), "");
+extern int p[]; void f(void) { extern int p[3]; } int g(void) { return sizeof p; }
+extern int g(); void f(void) { extern int g(int); } void h(void) { g(1, 2); }
+extern int g(); void f(void) { extern int g(int); g(1, 2); }
+extern int g(); void f(void) { int g(int); } int g(long);
+extern int g(); void f(void) { int g(int); } void h(void) { int g(long); }
+extern int g(); void f(void) { int g(int); { int g(); g(1, 2); } }
+void f(void) { int g(int); } void h(void) { int g(); g(1, 2); }
+void f(void) { int g(int); } int g(); void h(void) { g(1, 2); }
+int (*g(void))[]; void f(void) { int (*g(void))[3]; int k = sizeof *g(); } int z = sizeof *g();
+struct s; extern struct s v; void f(void) { struct s { int a; }; extern struct s v; } int z = sizeof v;
+struct s; extern struct s v; void f(void) { sizeof v; } struct s { int a; }; int z = sizeof v;
+extern int p[][3]; void f(void) { extern int p[2][3]; } int z = sizeof p;
+extern int p[]; void f(void) { extern int p[3]; } int z = __builtin_object_size(p, 0);
+extern int p[]; void f(void) { extern int p[3]; for (int i = 0; i < sizeof p / sizeof *p; i++) ; } int z = sizeof p[0];
+int p[]; void f(void) { extern int p[1]; }
+int p[]; void f(void) { extern int p[1]; } int z = sizeof p;
+int p[]; void f(void) { extern int p[3]; } int p[3];
+int p[]; void f(void) { extern int p[3]; } extern int p[3]; int z = sizeof p;
+void f(void) { extern int p[3]; } int p[];
+extern int p[]; void f(void) { extern int p[3]; } int p[];
+static int p[]; void f(void) { extern int p[3]; }
+static int p[]; void f(void) { extern int p[1]; }
+int p[][2]; void f(void) { extern int p[3][2]; }
+int p[]; void f(void) { extern int p[3]; } int main(void) { return p[1]; }
+void f(void) { extern int p[3]; } int p[] = {1, 2}; int z = sizeof p;
+extern int p[3]; int p[] = {1, 2};
+extern int p[]; void f(void) { extern int p[3]; extern __typeof__(p) q; int k = sizeof q; }
+void f(void) { extern int p[3]; extern __typeof__(p) q; int k = sizeof q; }
+void f(void) { int x; extern __typeof__(x) q; int k = sizeof q; }
+void f(void) { long x; { int x; extern __typeof__(x) q; int k = sizeof q; } }
+void f(void) { extern int p[], p[3]; int k = sizeof p; }
+void f(void) { extern int p[3]; extern int p[]; int k = sizeof p; }
+extern int p[3]; void f(void) { extern int p[]; int k = sizeof p; }
+extern int (*q)(); void f(void) { extern int (*q)(int); q(1, 2); }
+extern int (*q)(); void f(void) { extern int (*q)(int); } void g(void) { q(1, 2); }
+extern int (*q)(); void f(void) { extern int (*q)(int); (*q)(1); } int (*q)(long);
+void f(void) { extern int (*q)(int); } void g(void) { extern int (*q)(); q(1, 2); }
+void f(void) { extern int q; } void g(void) { q = 1; }
+void f(void) { extern int q; } void g(void) { extern long q; }
+void f(void) { int g(); int g(int); } void h(void) { g(1); }
+void f(void) { int g(int); int g(); g(1, 2); }
+int g(); void f(void) { int g(int), g(); g(1, 2); }
+int g(); void f(void) { int g(int); } int z = sizeof g(1, 2);
+int g(); void f(void) { int g(int); } int g(x) int x; { return x; } void h(void) { g(1, 2); }
+int g(); void f(void) { int g(int); } int g(int x, int y) { return x; }
+int g(); void f(void) { int g(int); } int g(int x) { return x; } void h(void) { g(1, 2); }
+int g(); void f(void) { int g(int); } int g(void) { return 1; }
+int g(); void f(void) { int g(int); } int g() { return 1; } void h(void) { g(1, 2); }
+void f(void) { int g(char); } int g(c) char c; { return c; }
+int g(); void f(void) { int g(char); } int g(c) char c; { return c; }
+int g(int); void f(void) { int g(); g(1, 2); }
+int g(int (*)[]); void f(void) { int g(int (*)[3]); } int (*p)[4]; void h(void) { g(p); }
+int g(int (*)[]); void f(void) { int g(int (*)[3]); int (*p)[4]; g(p); }
+int g(int (*)[]); void f(void) { int g(int (*)[3]); } int g(int (*)[4]);
+int g(int (*)[]); void f(void) { int g(int (*)[3]); } int g(int (*p)[]) { return sizeof *p; }
+int g(int (*)[]); void f(void) { int g(int (*)[3]); } int g(int (*p)[3]) { return sizeof *p; }
+int (*g(void))[]; void f(void) { int (*g(void))[3]; } int a[sizeof *g()];
+int (*g(void))[]; void f(void) { int (*g(void))[3]; int a[sizeof *g()]; int k = sizeof a; }
+int (*g(void))[]; void f(void) { { int (*g(void))[3]; } int k = sizeof *g(); }
+void f(void) { int (*g(void))[3]; } int (*g(void))[]; void h(void) { int k = sizeof *g(); }
+void f(void) { { int g(int); } g(1, 2); }
+void f(void) { { int g(int); } int g(); g(1, 2); }
+void f(void) { { long g(int); } g(1, 2); }
+void f(void) { { int g(int); } { int g(long); } }
+static int g(int); void f(void) { int g(); g(1, 2); } static int g(int x) { return x; }
+int g() __attribute__((warn_unused_result)); void f(void) { int g(int); g(1); } void h(void) { g(1, 2); }
+int g(); void f(void) { int g(int) __attribute__((warn_unused_result)); } void h(void) { g(1, 2); }
+int g(); void f(void) { int g(int) __attribute__((noreturn)); } int h(void) { g(1, 2); }
+int puts(); void f(void) { int puts(const char *); } void h(void) { puts(1, 2); }
+void f(void) { int puts(); } void h(void) { puts(1, 2); }
+void f(void) { int abs(); } int k(void) { return abs(1, 2); }
+int abs(); void f(void) { int abs(int); } int k(void) { return abs(1, 2); }
+extern int p[]; void f(void) { extern int p[3]; p[5] = 1; int *q = &p[1]; } int *z = &p[2] + 1;
+extern struct s { int a[]; } v; extern int w[]; void f(void) { extern int w[2]; for (int *q = w; q < w + 2; q++) ; }
+void f(int p[]) { extern int p[3]; }
+void f(int p) { { extern int p[3]; int k = sizeof p; } int k = sizeof p; }
+extern int p[]; void f(void) { extern int p[3]; int a[sizeof p]; int k = sizeof a; } int a[sizeof p];
+extern int p[]; void f(void) { extern int p[3]; } enum { K = sizeof p };
+extern int p[]; void f(void) { extern int p[3]; enum { K = sizeof p }; int k = K; }
+extern int p[]; void f(void) { extern int p[3]; } typedef __typeof__(p) T; extern T t; int z = sizeof(t);
+extern int p[]; void f(void) { static int (*q)[] = &p; extern int p[3]; static int (*r)[4] = &p; }
+extern int p[]; void f(void) { extern int p[3]; __auto_type q = &p; int k = sizeof *q; } void g(void) { __auto_type q = &p; int k = sizeof *q; }
+void f(void) { extern int p; { int p = 1; { extern int p; p = 2; } } } static int p;
+static int p[]; static int p[3]; void f(void) { extern int p[]; int k = sizeof p; }
+void f(void) { extern const int p; } extern int p;
+void f(void) { extern int f1[2], g1(void); g1(); int k = sizeof f1; }
+extern int p[]; void f(void) { extern int p[3]; int k = _Generic(&p, int (*)[3]: 1, default: 2); _Static_assert(_Generic(&p, int (*)[4]: 1, default: 0) == 0, ""); }

@@ -223,7 +223,7 @@ func (l *lexer) oldFunctionHead(ds *DeclSpec, d *Declarator) *funcHead {
 		seen[p.Name] = true
 	}
 	var before *FuncType
-	if sig := l.sym.funcs[d.Name]; sig != nil && sig.typ != nil && !sig.typ.NoProto {
+	if sig := l.sym.unusedBefore(d.Name); sig != nil && sig.typ != nil && !sig.typ.NoProto {
 		before = sig.typ
 	}
 	h := l.beginFunction(ds, d)
@@ -695,7 +695,7 @@ func (l *lexer) emptyMember() { l.pedantic("declaration does not declare anythin
 // before the word existed for everyone. A declaration without a type
 // specifier has no such rule, nor a definition after another one.
 func (l *lexer) keepsVoid(ds *DeclSpec, d *Declarator, ct *CType) *CType {
-	old := l.sym.funcs[d.Name]
+	old := l.sym.unusedBefore(d.Name)
 	switch {
 	case ds.named != nil || len(ds.keywords) > 0: // not int by default
 	case ct == nil || !ct.IsFuncType || ct.Fn == nil || ct.Fn.Ret == nil || ct.Fn.Ret.Kind != TypeInt:

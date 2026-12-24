@@ -42,11 +42,11 @@ type outOfScope struct {
 	bound    *FuncSig // what the last call that declared it entered in st.funcs
 }
 
-// blockFunc is a function whose declaration ends with a block: st.funcs[name]
-// is sig until then.
+// blockFunc is a function that a block declares. before is the declaration
+// that is in force again when the block ends, nil if there is none.
 type blockFunc struct {
-	name string
-	sig  *FuncSig
+	name   string
+	before *FuncSig
 }
 
 // removedInC99 reports what C90 allowed and C99 removed, as gcc does: nothing
@@ -163,7 +163,7 @@ func (st *symTable) declareByCall(name string) *FuncSig {
 		sig = intFunc(name) // whatever the declaration said, as gcc
 	}
 	st.funcs[name], old.bound = sig, sig
-	st.implicit.open = append(st.implicit.open, blockFunc{name, sig})
+	st.implicit.open = append(st.implicit.open, blockFunc{name, nil})
 	return sig
 }
 
@@ -171,14 +171,8 @@ func (st *symTable) declareByCall(name string) *FuncSig {
 // when there were mark of them.
 func (st *symTable) endBlock(mark int) {
 	im := &st.implicit
-	for _, f := range im.open[mark:] {
-		if st.funcs[f.name] != f.sig {
-			continue // a later declaration in the block has replaced it
-		}
-		delete(st.funcs, f.name)
-		if im.decls[f.name] == nil {
-			im.decls[f.name] = &outOfScope{sig: f.sig, declared: true}
-		}
+	for i := len(im.open) - 1; i >= mark; i-- {
+		st.endFunc(im.open[i].name, im.open[i].before)
 	}
 	im.open = im.open[:mark]
 }
@@ -192,6 +186,9 @@ func (st *symTable) declaring(sig *FuncSig, errs *[]string) error {
 		errs = new([]string) // the parser leaves the errors to semcheck
 	}
 	if old := im.decls[sig.Name]; old != nil {
+		if old.declared {
+			sig.whole = compositeFunc(old.sig.typ, sig.typ)
+		}
 		delete(im.decls, sig.Name)
 		if cur := st.funcs[sig.Name]; cur != nil && cur == old.bound {
 			delete(st.funcs, sig.Name) // what a call in this block declared
@@ -212,11 +209,8 @@ func (st *symTable) declaring(sig *FuncSig, errs *[]string) error {
 			return fmt.Errorf("conflicting types for '%s': it was called without a declaration, as 'int %s()'", sig.Name, sig.Name)
 		}
 	}
-	if st.locals != nil && sig.IsExtern && st.funcs[sig.Name] == nil {
-		if im.decls == nil {
-			im.decls = make(map[string]*outOfScope)
-		}
-		im.open = append(im.open, blockFunc{sig.Name, sig}) // a declaration in a block, and the first in scope
+	if st.locals != nil && sig.IsExtern {
+		im.open = append(im.open, blockFunc{sig.Name, st.funcs[sig.Name]})
 	}
 	return nil
 }

@@ -127,6 +127,13 @@ func (l *lexer) noteFunc(n *Node) {
 		c.Children = c.Children[:len(c.Children)-1] // without the body
 	}
 	c.IsExtern = true
+	if before, in := l.sym.funcs[c.Name], l.inner(); in != l.scope.scopes[0] {
+		in.undo = append(in.undo, func() {
+			now := l.sym.funcs[c.Name]
+			l.sym.endFunc(c.Name, before)
+			before = now
+		})
+	}
 	var ignored []string
 	checkFunDecl(&c, l.sym, &ignored)
 	if e := l.sym.globals[c.Name]; e != nil && e.isConst {

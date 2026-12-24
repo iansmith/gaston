@@ -18,15 +18,15 @@ import (
 //
 // Declarations with linkage ("extern int x;" in a block) denote the file-scope
 // object. They are moved to file scope, in front of the function, and marked
-// (Node.BlockLinked), as are the uses of the identifier in the block: outside
-// of it the identifier is not in scope, and semcheck takes it for declared
-// only where a declaration of the file says so.
+// (Node.BlockLinked). The uses of the identifier in the block name them
+// (Node.Linked): outside of it the identifier is not in scope, and semcheck
+// takes it for declared only where a declaration of the file says so.
 type scopeResolver struct {
 	fileScope map[string]bool     // names declared at file scope
 	externs   map[string]bool     // names declared extern inside the current function
 	hoisted   []*Node             // block-scope extern declarations of the current function
 	scopes    []map[string]string // innermost last: source name -> unique name
-	linked    []map[string]bool   // for each scope: the names it declares with linkage
+	linked    []map[string]*Node  // for each scope: its declarations with linkage
 	next      int
 	st        *symTable
 	errs      *[]string
@@ -83,7 +83,7 @@ func (r *scopeResolver) findExterns(n *Node) {
 
 func (r *scopeResolver) push() {
 	r.scopes = append(r.scopes, make(map[string]string))
-	r.linked = append(r.linked, make(map[string]bool))
+	r.linked = append(r.linked, make(map[string]*Node))
 }
 
 func (r *scopeResolver) pop() {
@@ -91,22 +91,24 @@ func (r *scopeResolver) pop() {
 	r.linked = r.linked[:len(r.linked)-1]
 }
 
-// link enters name into the innermost scope as declared there with linkage:
-// it denotes the object or function of that name of the file.
-func (r *scopeResolver) link(name string) {
-	r.scopes[len(r.scopes)-1][name] = name
-	r.linked[len(r.linked)-1][name] = true
+// link enters the name that decl declares into the innermost scope, as one
+// with linkage: it denotes the object or function of that name of the file.
+func (r *scopeResolver) link(decl *Node) {
+	r.scopes[len(r.scopes)-1][decl.Name] = decl.Name
+	r.linked[len(r.linked)-1][decl.Name] = decl
 }
 
-// hidden reports whether the declaration of name that is visible here is one
-// of a block without linkage, which hides what the file declares.
-func (r *scopeResolver) hidden(name string) bool {
+// prior returns the declaration of name in a block that is visible here, if
+// it has linkage. hidden is set if it has none and so hides what the file
+// declares.
+func (r *scopeResolver) prior(name string) (decl *Node, hidden bool) {
 	for i := len(r.scopes) - 1; i >= 0; i-- {
 		if _, ok := r.scopes[i][name]; ok {
-			return !r.linked[i][name]
+			decl = r.linked[i][name]
+			return decl, decl == nil
 		}
 	}
-	return false
+	return nil, false
 }
 
 // declare enters decl into the innermost scope, renaming it if asked to.
@@ -127,7 +129,7 @@ func (r *scopeResolver) declare(decl *Node, rename bool) {
 func (r *scopeResolver) use(n *Node) {
 	for i := len(r.scopes) - 1; i >= 0; i-- {
 		if name, ok := r.scopes[i][n.Name]; ok {
-			n.BlockLinked = r.linked[i][n.Name]
+			n.Linked = r.linked[i][n.Name]
 			n.Name = name
 			return
 		}
@@ -139,8 +141,10 @@ func (r *scopeResolver) block(n *Node) {
 	kept := n.Children[:0]
 	for _, c := range n.Children {
 		if c != nil && c.Kind == KindVarDecl && c.IsExtern {
-			c.BlockLinked, c.NoPrior = true, r.hidden(c.Name)
-			r.link(c.Name)
+			r.node(c.TypeofExpr)
+			c.BlockLinked = true
+			c.Linked, c.NoPrior = r.prior(c.Name)
+			r.link(c)
 			r.hoisted = append(r.hoisted, c)
 			continue
 		}
@@ -158,7 +162,7 @@ func (r *scopeResolver) node(n *Node) {
 	case KindStructDef, KindEnumDef:
 		return // members are not in scope
 	case KindFunDecl:
-		r.link(n.Name) // block-scope prototype
+		r.link(n) // block-scope prototype
 		return
 	case KindVarDecl:
 		// A typeof operand is resolved before the declared identifier comes

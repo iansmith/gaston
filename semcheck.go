@@ -18,6 +18,7 @@ type FuncSig struct {
 	ParamPointees   []*CType  // per-param pointee CType (nil for non-pointer params); len == len(Params)
 	ParamStructTags []string  // per-param struct tag ("" for non-struct params)
 	typ             *FuncType // the declared type; nil for what the compiler predeclares
+	whole           *FuncType // with what blocks that have ended declared, nil if they said nothing: blocktypes.go
 	NoProto         bool      // implicitly declared or f(): parameter types unknown
 	IsExtern        bool      // true for extern function declarations (no body)
 	InlineOnly      bool      // see funcLinkage
@@ -38,6 +39,7 @@ type symTable struct {
 	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string                // reported by semCheck
 	werror      bool                    // one of them is an error
+	blockTypes  map[*Node]*CType        // the type that a declaration in a block shows there: blocktypes.go
 	arrayQuals  bool                    // the qualifiers being checked are an array's
 	errs        *[]string               // the list of semCheck, see srcpos.go
 	forward     forwardEnums            // the enums referred to before their definition (enumforward.go)
@@ -63,6 +65,7 @@ type symEntry struct {
 	name      string
 	typ       TypeKind
 	ct        *CType // full type
+	whole     *CType // the same with what declarations in blocks say, nil if that is ct: blocktypes.go
 	isParam   bool
 	isGlobal  bool
 	isExtern  bool // true for extern forward declarations (may be overridden by a definition)
@@ -232,7 +235,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		if hasInit && n.Unbound {
 			declared = arrayCType(ct.Pointee, -1) // "T a[] = ...": the initializer tells the bound
 		}
-		if !existing.isConst && !compatible(existing.ct, declared) {
+		if !existing.isConst && !compatible(existing.allTypes(), declared) {
 			return fmt.Errorf("conflicting types for '%s'", n.Name)
 		}
 		if n.IsStatic && !existing.isStatic {
@@ -249,13 +252,11 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 		}
 		// Any number of declarations and tentative definitions may accompany the definition.
 		defined = defined || existing.isDefined
-		if !existing.isConst && !(hasInit && n.Unbound) {
-			ct = compositeType(ct, existing.ct) // keep a bound that an earlier declaration gave
-		}
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isGlobal: true, isExtern: n.IsExtern, isStatic: n.IsStatic || st.globals[n.Name] != nil && st.globals[n.Name].isStatic,
 		isDefined: defined, isThread: n.IsThread,
-		ct: ct, align: n.Align}
+		align: n.Align}
+	st.seeType(e, n, ct, st.globals[n.Name], hasInit && n.Unbound)
 	e.blockOnly = n.BlockLinked
 	if earlier := st.globals[n.Name]; earlier != nil {
 		e.align = max(e.align, earlier.declaredAlign())
@@ -271,7 +272,7 @@ func (st *symTable) declareGlobalFull(n *Node) error {
 // has its name in those blocks alone (C11 6.2.1p4).
 func (st *symTable) visible(n *Node) *symEntry {
 	e := st.lookup(n.Name)
-	if e != nil && e.blockOnly && !n.BlockLinked {
+	if e != nil && e.blockOnly && n.Linked == nil {
 		return nil
 	}
 	return e
@@ -333,9 +334,11 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 			sig.IsStatic = true // the linkage of the first declaration (C11 6.2.2p5)
 		}
 		if existing.typ != nil && sig.typ != nil {
-			if !compatibleFuncs(existing.typ, sig.typ) {
+			if !compatibleFuncs(existing.allTypes(), sig.typ) {
 				return fmt.Errorf("conflicting types for '%s'", sig.Name)
 			}
+			whole := compositeFunc(existing.allTypes(), sig.typ)
+			defer func() { st.funcs[sig.Name].whole = whole }()
 			if existing.NoProto && !sig.NoProto && sig.IsExtern {
 				// The composite type has the prototype.
 				composite := *sig
@@ -443,8 +446,7 @@ func semCheck(prog *Node, requireMain bool) error {
 				}
 			} else {
 				var was *CType
-				if e := st.globals[decl.Name]; e != nil {
-					was = e.ct
+				if was = st.globals[decl.Name].fileType(); was != nil {
 					if was.Kind == TypeIntArray && was.Len > 0 && decl.Unbound {
 						setDeclType(decl, arrayCType(typeOf(decl).Pointee, was.Len)) // "T a[] = ...", with the bound given before
 						decl.Unbound = false
@@ -457,7 +459,7 @@ func semCheck(prog *Node, requireMain bool) error {
 					if len(decl.Children) > 0 {
 						decl.Init = planInit(decl, decl.Children[0], true, st, &errs)
 						e.initSize, e.init = decl.Init.Size, decl.Init
-						if e.ct = typeOf(decl); !compatible(was, e.ct) { // the initializer may complete the type
+						if e.ct, e.whole = typeOf(decl), nil; !compatible(was, e.ct) { // the initializer may complete the type
 							errs = append(errs, fmt.Sprintf("conflicting types for '%s'", decl.Name))
 						}
 					}
@@ -468,6 +470,7 @@ func semCheck(prog *Node, requireMain bool) error {
 		}
 		st.leave(outer, &errs)
 	}
+	st.checkTentative(prog.Children, &errs)
 	st.answerObjectSizes()
 	st.nameLibraryBuiltins(prog)
 	if requireMain && st.funcs["main"] == nil {
@@ -994,23 +997,24 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		// The value of an object is not taken where only its address or its
 		// type is asked for; elsewhere its type has to be complete, unless it
 		// is an array, which is used as a pointer (C11 6.3.2.1p2).
-		if (e.ct.Kind == TypeStruct || e.ct.Kind == TypeVoid) && st.lvalueOnly != n {
-			if err := st.sized(e.ct); err != nil {
+		ct := st.typeSeen(n, e)
+		if (ct.Kind == TypeStruct || ct.Kind == TypeVoid) && st.lvalueOnly != n {
+			if err := st.sized(ct); err != nil {
 				*errs = append(*errs, fmt.Sprintf("'%s' has an incomplete type: %v", n.Name, err))
 			}
 		}
-		return setType(n, e.ct)
+		return setType(n, ct)
 
 	case KindArrayVar:
 		// name[i]
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos,
-			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos, BlockLinked: n.BlockLinked}, n.Children[0]}}
+			Children: []*Node{{Kind: KindVar, Name: n.Name, Pos: n.Pos, Linked: n.Linked}, n.Children[0]}}
 		st.keepsArray = true // the caller looks at the node when this returns
 		return checkExpr(n, st, errs)
 
 	case KindArray2D:
 		// name[i][j]
-		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, BlockLinked: n.BlockLinked, Children: n.Children[:1:1]}
+		row := &Node{Kind: KindArrayVar, Name: n.Name, Pos: n.Pos, Linked: n.Linked, Children: n.Children[:1:1]}
 		*n = Node{Kind: KindIndexExpr, Pos: n.Pos, Children: []*Node{row, n.Children[1]}}
 		st.keepsArray = true
 		return checkExpr(n, st, errs)
@@ -1454,7 +1458,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			for _, arg := range n.Children {
 				checkExpr(arg, st, errs)
 			}
-			fn := signatureOf(e.typ, e.ct.Pointee)
+			fn := signatureOf(e.typ, st.typeSeen(n, e).Pointee)
 			if fn == nil {
 				*errs = append(*errs, fmt.Sprintf("called object %s is not a function or function pointer", sourceName(n.Name)))
 			}

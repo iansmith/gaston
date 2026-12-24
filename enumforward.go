@@ -89,7 +89,7 @@ func (st *symTable) defineEnum(ct *CType) {
 		}
 		setDeclType(n, n.CT)
 		if e := st.globals[n.Name]; e != nil && e.typ == TypeVoid {
-			e.typ, e.ct = n.Type, typeOf(n)
+			e.typ, e.ct, e.whole = n.Type, typeOf(n), nil
 		}
 	}
 	f.decls = left
