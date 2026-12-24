@@ -1,8 +1,8 @@
 #define _GNU_SOURCE
 #include <locale.h>
 #include <stdio.h>
-/* The default runtime has only the C locale, and its uselocale changes
-   nothing: this prints what both libraries agree on. */
+/* The default runtime has only the C locale: this prints what both libraries
+   agree on. */
 int main(void) {
     locale_t c = newlocale(LC_ALL_MASK, "C", (locale_t)0);
     locale_t d = duplocale(c);

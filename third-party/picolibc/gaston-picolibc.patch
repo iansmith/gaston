@@ -54312,3 +54312,36 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/fmemopen.c picoli
                  .mflags = mflags,
          };
  
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/locale/uselocale.c picolibc-patched/cmd/gaston/picolibc/libc/locale/uselocale.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/locale/uselocale.c	2026-12-24 14:02:35.968952456 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/locale/uselocale.c	2026-12-24 14:02:35.986911788 +0000
+@@ -86,20 +86,21 @@
+ 
+ #ifndef _REENT_ONLY
+ 
++/* What the last call asked for; null is the global locale. The default
++   runtime has one thread, and its locales are all the C locale, so that no
++   other function has to look here. */
++static struct __locale_t *in_use;
++
+ struct __locale_t *
+ uselocale (struct __locale_t *newloc)
+ {
+-  struct __locale_t *current_locale;
++  struct __locale_t *previous = in_use ? in_use : LC_GLOBAL_LOCALE;
+ 
+-  (void) newloc;
+-  current_locale = __get_current_locale();
+-#ifdef __HAVE_LOCALE_INFO__
+   if (newloc == LC_GLOBAL_LOCALE)
+-    _locale = NULL;
++    in_use = NULL;
+   else if (newloc)
+-    _locale = newloc;
+-#endif
+-  return current_locale;
++    in_use = newloc;
++  return previous;
+ }
+ 
+ #endif
