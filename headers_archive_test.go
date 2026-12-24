@@ -252,6 +252,7 @@ const (
 type abiProbe struct {
 	header                        string
 	types, fields, values, string []string
+	gnu                           bool // probed with _GNU_SOURCE
 }
 
 func abiProbes() []abiProbe {
@@ -275,6 +276,18 @@ func abiProbes() []abiProbe {
 				"struct timespec.tv_sec", "struct timespec.tv_nsec"},
 			values: words("CLOCKS_PER_SEC")},
 		{header: "unistd.h", types: words("size_t ssize_t off_t")},
+		{header: "regex.h", types: words("size_t regoff_t regex_t regmatch_t"),
+			fields: []string{"regex_t.re_magic", "regex_t.re_nsub", "regex_t.re_endp", "regex_t.re_g",
+				"regmatch_t.rm_so", "regmatch_t.rm_eo"},
+			values: words("REG_EXTENDED REG_ICASE REG_NOSUB REG_NEWLINE REG_NOTBOL REG_NOTEOL REG_STARTEND REG_NOMATCH " +
+				"REG_BADPAT REG_ECOLLATE REG_ECTYPE REG_EESCAPE REG_ESUBREG REG_EBRACK REG_EPAREN REG_EBRACE REG_BADBR " +
+				"REG_ERANGE REG_ESPACE REG_BADRPT")},
+		{header: "search.h", gnu: true, types: words("size_t ENTRY ACTION VISIT"),
+			fields: []string{"ENTRY.key", "ENTRY.data", "struct hsearch_data.htable", "struct hsearch_data.htablesize"},
+			values: words("FIND ENTER")},
+		{header: "getopt.h",
+			fields: []string{"struct option.name", "struct option.has_arg", "struct option.flag", "struct option.val"},
+			values: words("no_argument required_argument optional_argument")},
 		{header: "errno.h", values: words("EPERM ENOENT ESRCH EINTR EIO ENXIO E2BIG ENOEXEC EBADF ECHILD EAGAIN ENOMEM EACCES EFAULT " +
 			"EBUSY EEXIST EXDEV ENODEV ENOTDIR EISDIR EINVAL ENFILE EMFILE ENOTTY ETXTBSY EFBIG ENOSPC ESPIPE EROFS EMLINK EPIPE " +
 			"EDOM ERANGE EDEADLK ENAMETOOLONG ENOLCK ENOSYS ENOTEMPTY ELOOP ENOMSG EIDRM ENOSTR ENODATA ETIME ENOSR ENOLINK " +
@@ -305,6 +318,9 @@ func abiProbes() []abiProbe {
 
 func (p abiProbe) source() string {
 	var b strings.Builder
+	if p.gnu {
+		b.WriteString("#define _GNU_SOURCE 1\n")
+	}
 	fmt.Fprintf(&b, "#include <stddef.h>\n#include <%s>\nextern int printf(const char *, ...);\n", p.header)
 	b.WriteString(`#define TYPE(x) _Generic((x), signed char: "schar", unsigned char: "uchar", short: "short", unsigned short: "ushort", \
     int: "int", unsigned: "uint", long: "long", unsigned long: "ulong", long long: "llong", unsigned long long: "ullong", \

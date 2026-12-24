@@ -1,0 +1,21 @@
+hcreate 1
+enter 1
+enter 1
+enter 1
+enter 1
+kept 2
+find 3 1
+hcreate_r 1
+enter_r 1
+find_r 1 three
+tfind 40 1
+walk 20 30 40 50 60 70 80
+tdelete 1 1
+walk 20 40 50 60 70 80
+released 6
+lfind 1
+lfind 1
+lsearch 2 3 z
+again 3
+123 2
+13 1

@@ -34,10 +34,6 @@ fnmatch
 ftw
 nftw
 
-# Not declared for now: gaston has no built-in <getopt.h>.
-getopt_long
-getopt_long_only
-
 # Not declared for now: gaston has no built-in <langinfo.h>.
 nl_langinfo
 nl_langinfo_l
@@ -48,38 +44,6 @@ dirname
 
 # Not declared for now: gaston has no built-in <malloc.h>.
 malloc_usable_size
-
-# Not declared for now: gaston has no built-in <regex.h>.
-regcomp
-regerror
-regfree
-
-# Not declared for now: gaston has no built-in <search.h>.
-hcreate
-hcreate_r
-hdestroy
-hdestroy_r
-hsearch
-hsearch_r
-tdelete
-tdestroy
-tfind
-tsearch
-twalk
-
-# Not declared for now: gaston has no built-in <strings.h>.
-bcmp
-bcopy
-bzero
-ffs
-ffsl
-ffsll
-index
-rindex
-strcasecmp
-strcasecmp_l
-strncasecmp
-strncasecmp_l
 
 # Not declared for now: picolibc's own, which musl's headers do not declare.
 arc4random
