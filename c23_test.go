@@ -76,6 +76,18 @@ var c23Forms = []struct{ src, want string }{
 	{"void g(int *); void f(_Bool b) { g((_Bool)0); }", "EEEE"},
 	{"int *f(void) { return (_Bool)0; }", "EEEE"},
 	{"int f(int *p, int n) { return p != (_Bool)0 && (n ? p : (_Bool)0) == (void *)(_Bool)0; }", "...."},
+	{"int a = 1'000, b = 0x1'0, c = 0b1'1, d = 0'7; float e = 1.0'0f;", "..EE"},
+	{"int a = 1''0;", "EEEE"},
+	{"int a = 0x'1;", "EEEE"},
+	{"double a = 1'.5;", "EEEE"},
+	{"double a = 1.'5;", "EEEE"},
+	{"double a = 1'e5;", "EEEE"},
+	{"double a = 1e'5;", "EEEE"},
+	{"int a = 1'0'u;", "EEEE"},
+	{"int a = 1';", "EEEE"},
+	{"#if 1'0 != 10\n#error\n#endif\nint i;", "..EE"},
+	{"#if 1''0\n#endif\nint i;", "EEEE"},
+	{"#define S(x) #x\nconst char *p = S(1'0);", "..EE"},
 }
 
 func TestC23Forms(t *testing.T) {

@@ -436,6 +436,10 @@ scan:
 	l.tokPos = l.srcPos
 	c := l.src[l.pos]
 
+	if tok, ok := l.separatedNumber(lval); ok {
+		return tok
+	}
+
 	// Float literal starting with '.': e.g. .5, .25e-3
 	if c == '.' && l.pos+1 < len(l.src) && isDigit(l.src[l.pos+1]) {
 		start := l.pos

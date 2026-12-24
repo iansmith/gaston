@@ -3428,17 +3428,7 @@ func scanPPToken(s string, i int) (ppKind, int) {
 	j := i + 1
 	switch {
 	case isDigit(c) || c == '.' && isDigit(next(i+1)):
-		for j < len(s) {
-			n := identCharLen(s, j)
-			if (s[j] == '+' || s[j] == '-') && strings.IndexByte("eEpP", s[j-1]) >= 0 || s[j] == '.' {
-				n = 1
-			}
-			if n == 0 {
-				break
-			}
-			j += n
-		}
-		return ppNumber, j
+		return ppNumber, ppNumberEnd(s, i)
 	case identCharLen(s, i) > 0:
 		// With universal character names (ucn.go).
 		for j = i; j < len(s) && identCharLen(s, j) > 0; j += identCharLen(s, j) {
@@ -4759,6 +4749,11 @@ func (e *ifEval) apply(op string, a, b ifValue, live bool) ifValue {
 
 // number evaluates an integer constant.
 func (e *ifEval) number(text string) ifValue {
+	text, msg := joinDigits(text)
+	if msg != "" {
+		e.fail("%s", msg)
+		return ifValue{}
+	}
 	digits, base := text, uint64(10)
 	switch lower := strings.ToLower(text); {
 	case strings.HasPrefix(lower, "0x") && len(text) > 2 && isHexDigit(text[2]):
