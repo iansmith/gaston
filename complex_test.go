@@ -24,6 +24,7 @@ var complexTests = []string{
 	"intarith",  // + - * / == over values that wrap, in each of the thirteen part types
 	"intdiv",    // the divisors that gcc knows to have no real part
 	"intstatic", // initializers of static objects
+	"deadarm",   // a conditional expression with a constant condition compiles one arm
 }
 
 func TestComplex(t *testing.T) {
