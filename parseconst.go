@@ -137,6 +137,7 @@ func (l *lexer) noteParams() {
 }
 
 func (l *lexer) noteFunc(n *Node) {
+	l.sym.noteAligned(n) // its attributes come later
 	c := *n
 	if !c.IsExtern && len(c.Children) > 0 {
 		c.Children = c.Children[:len(c.Children)-1] // without the body
@@ -158,6 +159,7 @@ func (l *lexer) noteVar(n *Node, errs *[]string) {
 	resolveTypeof(&c, l.sym, errs)
 	if c.Kind == KindFunDecl {
 		l.noteFunc(&c)
+		l.sym.noteAligned(n)
 		return
 	}
 	was := l.sym.globals[c.Name]
