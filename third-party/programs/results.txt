@@ -9,8 +9,8 @@ expat PASS
 jpeg PASS
 libpng PASS
 libyaml PASS
-ltm WRONG-OUTPUT
-ltm-32bit WRONG-OUTPUT
+ltm PASS
+ltm-32bit PASS
 ltm-32bit-iec559 PASS
 ltm-iec559 PASS
 lua PASS

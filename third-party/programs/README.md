@@ -68,7 +68,7 @@ construct, so that the rest of it is still checked:
 | `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
-| `ltm-iec559` | `-D__STDC_IEC_559__=1`: `ltm` runs one test fewer than under gcc, which predefines `__GCC_IEC_559` (reduction 14) |
+| `ltm-iec559` | `-D__STDC_IEC_559__=1`: from when `ltm` ran one test fewer than under gcc for lack of `__GCC_IEC_559` (reduction 14, fixed by PR #109); it runs what `ltm` runs now |
 | `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
 | `ltm-32bit-iec559` | `-DMP_32BIT -D__STDC_IEC_559__=1`: `ltm-32bit` with the macro, as `ltm-iec559` |
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11) |
@@ -92,12 +92,13 @@ The builds are in `build/buildsys/<package>`, their output in
 `build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
 readelf (the tests of zstd), and does not need makeinfo.
 
-## What the failures are (master after PR #107)
+## What the failures are (master after PR #109)
 
-Every entry that avoids a construct passes, except `ltm-32bit` (it stops on
-reduction 14, as `ltm` does, and `ltm-iec559` and `ltm-32bit-iec559` pass), as
-do zstd, libpng, expat, PCRE2, BearSSL, libyaml and QuickJS. Two entries give
-wrong output, `ltm` and `ltm-32bit`: each runs one test fewer than under gcc.
+36 of the 40 entries pass. `brotli`, `xxhash` (inline asm, reduction 6) and
+`onig` (universal character names, 11) do not compile, and each has a second
+entry that avoids the construct and passes. `tcc-self` gives wrong output
+(reduction 16). Every other program passes as its authors wrote it, LibTomMath
+with its 128-bit product among them.
 
 Each failure is the first one the program meets, reduced to a file in
 `reductions/`; the file's first comment says what gcc prints and what gaston
@@ -117,10 +118,10 @@ ordinary C each one stops:
 | 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | a program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 | 11 | `universal-character-name.c` | `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported" | onig |
-| 12 | `known-condition.c` | fixed on this branch (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
-| 13 | `mode-attribute.c` | fixed by PR #108 (it was: `__attribute__((mode(TI)))` and the other integer modes are an error; before batch 29 they were ignored, and the 128-bit product silently had 64 bits) | ltm, which compiles now and stops on 14 |
-| 14 | `iec-559-macros.c` | `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined, and `<stdc-predef.h>` is not included first | ltm and ltm-32bit: the program leaves a test out |
-| 15 | `movw-relocation.s` | fixed on this branch (it was: the linker refuses `R_AARCH64_MOVW_UABS_*`, an absolute address in the immediates of MOVZ and MOVK); an object for the assembler, since neither gcc nor gaston writes that from C | tcc-self: every object TinyCC writes |
+| 12 | `known-condition.c` | fixed by PR #109 (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
+| 13 | `mode-attribute.c` | fixed by PR #108 (it was: `__attribute__((mode(TI)))` and the other integer modes are an error; before batch 29 they were ignored, and the 128-bit product silently had 64 bits) | ltm |
+| 14 | `iec-559-macros.c` | fixed by PR #109 for the names gcc itself predefines (it was: `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined); `<stdc-predef.h>` is glibc's and is not included, as under musl-gcc | ltm and ltm-32bit, which pass now |
+| 15 | `movw-relocation.s` | fixed by PR #109 (it was: the linker refuses `R_AARCH64_MOVW_UABS_*`, an absolute address in the immediates of MOVZ and MOVK); an object for the assembler, since neither gcc nor gaston writes that from C | tcc-self: every object TinyCC writes |
 | 16 | `long-double-size.c` | `long double` has 8 bytes under `-mlong-double-64`, which the harness passes because the musl that gaston builds is built with it; gcc's has 16 | tcc-self: a tcc built that way refuses every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it cannot compile itself |
 
 `sqlite` and `sqlite-no-barrier` pass since PR #90 (code of any size) and
