@@ -47,6 +47,8 @@ const (
 	ppOther       // any other character, or a quote that the line does not close
 	ppPlacemarker // empty operand of ##
 	ppComment     // with -C; nextRaw takes them out
+	ppPragma      // a pragma for the compiler (pragmapack.go)
+	ppPragmaOp    // one that _Pragma made, in the output of -E
 )
 
 // ppTok is a preprocessing token.
@@ -1606,6 +1608,7 @@ typedef unsigned int mode_t;
 type preprocessor struct {
 	defines      map[string]*macroDef
 	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
+	pack         packState              // #pragma pack
 	once         []os.FileInfo          // files with #pragma once
 	counter      int                    // the next value of __COUNTER__
 	started      time.Time              // for __DATE__ and __TIME__
@@ -2976,7 +2979,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		p.warnAt(line, "#warning %s", spell(rest))
 
 	case "pragma":
-		p.pragma(rest, line)
+		p.base = append(p.base, p.pragma(rest, line)...) // the line is at its end
 
 	case "ident", "sccs": // a comment for the object file
 
@@ -3058,12 +3061,22 @@ func (p *preprocessor) pragmaOperator(op ppTok) {
 	src := unescapeString(str.text[first+1:len(str.text)-1]) + "\n"
 	toks := p.readLine(&ppFile{src: src, line: op.line})
 	p.lines = lines
-	p.pragma(toks, op.line)
+	for i := range toks {
+		toks[i].outLine, toks[i].pos = op.outLine, op.pos // where the operator stands
+	}
+	out := p.pragma(toks, op.line)
+	for i := range out {
+		if out[i].kind == ppPragma && p.cpp {
+			out[i].kind = ppPragmaOp
+		}
+	}
+	p.pushTokens(out, nil)
 }
 
 // pragma executes #pragma. The pragmas for later phases are dropped, except that
-// those which change what a correct program does are errors.
-func (p *preprocessor) pragma(toks []ppTok, line int) {
+// those which change what a correct program does are errors or, as tokens that
+// pragma returns, go on to the compiler.
+func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 	if len(toks) == 0 {
 		return
 	}
@@ -3099,9 +3112,13 @@ func (p *preprocessor) pragma(toks []ppTok, line int) {
 			p.errorAt(line, "#pragma GCC error %s", spell(toks[2:]))
 		}
 
-	case "pack", "weak", "redefine_extname", "scalar_storage_order":
+	case "pack":
+		return p.pragmaPack(toks[0], toks[1:], line)
+
+	case "weak", "redefine_extname", "scalar_storage_order":
 		p.errorAt(line, "#pragma %s is not supported", name)
 	}
+	return nil
 }
 
 // define executes #define; toks is the rest of its line.

@@ -80,6 +80,30 @@ func (w *cppOutput) pending(items []ppPending) {
 	}
 }
 
+// pragma writes a pragma that is left to the compiler, on a line of its own.
+// One that _Pragma made stands inside a line: GCC ends that line, or leaves it
+// empty, says where it is in front of the pragma and again behind it, and goes
+// on with the line.
+func (w *cppOutput) pragma(t ppTok) {
+	w.moveTo(t.pos)
+	at := w.at
+	if t.kind == ppPragmaOp {
+		w.out.WriteByte('\n')
+		w.atStart = true
+		if !w.bare {
+			w.marker(at, "")
+		}
+	}
+	w.out.WriteString(t.text)
+	w.newline()
+	if t.kind == ppPragmaOp {
+		if !w.bare {
+			w.marker(at, "")
+		}
+		w.at, w.atStart = at, false
+	}
+}
+
 // processCpp is process with the output of -E.
 func (p *preprocessor) processCpp(src, file string) string {
 	p.lines = 0
@@ -102,6 +126,11 @@ func (p *preprocessor) processCpp(src, file string) string {
 		flush()
 		if t.kind == ppEOF {
 			break
+		}
+		if t.kind == ppPragma || t.kind == ppPragmaOp {
+			w.pragma(t)
+			prev = ppTok{}
+			continue
 		}
 		if w.moveTo(t.pos) {
 			prev = ppTok{}

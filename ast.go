@@ -331,6 +331,7 @@ type Node struct {
 	IsExtern      bool      // true for extern declarations (var or fun)
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
+	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
 	Fn            *FuncType // KindFunDecl: the signature
 	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
 	ReadOnly      bool      // the type of the declaration or lvalue is const-qualified
