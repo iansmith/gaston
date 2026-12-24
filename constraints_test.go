@@ -835,3 +835,29 @@ func TestStringElementType(t *testing.T) {
 		{always, "int xa[] = L\"ab\"; (void)xa;", false},
 	})
 }
+
+// TestStringTooLong: a string literal with more characters than the array
+// has elements, not counting its terminating zero (C11 6.7.9p2). gcc cuts it
+// with a warning that -pedantic-errors makes an error.
+func TestStringTooLong(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "char xs[3] = \"abc\"; char xt[4] = \"abc\"; unsigned xw[2] = L\"ab\"; char xm[2][2] = {\"ab\", \"cd\"};", true},
+		{ifPedantic, "char xs[2] = \"abc\";", true},
+		{ifPedantic, "char xs[2] = {\"abc\"};", true},
+		{ifPedantic, "char xs[2] = \"abc\"; (void)xs;", false},
+		{ifPedantic, "static char xs[2] = \"abc\"; (void)xs;", false},
+		{ifPedantic, "cp = (char[2]){\"abc\"};", false},
+		{ifPedantic, "unsigned char xs[1] = \"ab\"; signed char xt[1] = \"ab\";", true},
+		{ifPedantic, "unsigned short xw[2] = u\"abc\"; unsigned xv[1] = U\"ab\";", true},
+		{ifPedantic, "char xs[2][2] = {\"abc\", \"de\"};", true},
+		{ifPedantic, "struct xt { char n[2]; int k; } xv = {\"xyz\", 5};", true},
+	})
+}
+
+// TestStringTooLongRun: the arrays of testdata/init_string_long.c hold the
+// characters that fit, as gcc's do, and each warning names the type of the
+// elements as gcc names it.
+func TestStringTooLongRun(t *testing.T) {
+	checkGccProgram(t, "testdata/init_string_long.want", "testdata/init_string_long.c")
+	checkGccWarnings(t, "init_string_long")
+}

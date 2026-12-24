@@ -92,6 +92,13 @@ func (t initType) elemKind() TypeKind {
 	return t.ct.Pointee.Kind
 }
 
+// charTypeNames has gcc's names for the types of the elements of an array that
+// a string literal can initialize.
+var charTypeNames = map[TypeKind]string{
+	TypeChar: "char", TypeSignedChar: "signed char", TypeUnsignedChar: "unsigned char",
+	TypeUnsignedShort: "short unsigned int", TypeUnsignedInt: "unsigned int",
+}
+
 // initPlanner walks an initializer list against a type.
 type initPlanner struct {
 	st       *symTable
@@ -607,7 +614,7 @@ func (p *initPlanner) whole(t initType, off int, v *Node, c *initCursor) bool {
 			char, _ := scalarSize(t.elemKind())
 			room := t.count * char
 			if n-char > room {
-				p.errorf("initializer string is too long for an array of %d characters", t.count)
+				p.pedwarn("initializer-string for array of '%s' is too long", charTypeNames[t.elemKind()])
 			}
 			n = min(n, room)
 			p.drop(off, room)

@@ -1,0 +1,19 @@
+8: initializer-string for array of 'char' is too long
+9: initializer-string for array of 'char' is too long
+10: initializer-string for array of 'char' is too long
+12: initializer-string for array of 'char' is too long
+13: initializer-string for array of 'unsigned char' is too long
+14: initializer-string for array of 'signed char' is too long
+15: initializer-string for array of 'char' is too long
+16: initializer-string for array of 'char' is too long
+16: initializer-string for array of 'char' is too long
+17: initializer-string for array of 'short unsigned int' is too long
+18: initializer-string for array of 'unsigned int' is too long
+19: initializer-string for array of 'char' is too long
+19: excess elements in array initializer
+20: initializer-string for array of 'char' is too long
+25: initializer-string for array of 'char' is too long
+26: initializer-string for array of 'char' is too long
+28: initializer-string for array of 'char' is too long
+29: initializer-string for array of 'char' is too long
+36: initializer-string for array of 'char' is too long
