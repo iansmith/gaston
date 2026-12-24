@@ -784,7 +784,7 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		// (2 and 3). The pointer is not evaluated.
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
-		if !isPtrType(decay(typeOf(n.Children[0])).Kind) {
+		if !isPtrType(decay(typeOf(n.Children[0])).Kind) && !st.isNullPointerConst(n.Children[0]) {
 			return fail("'%s': the first argument is not a pointer", n.Name)
 		}
 		v, ok := st.evalConst(n.Children[1])

@@ -821,3 +821,59 @@ func TestVLAMember(t *testing.T) {
 		}
 	}
 }
+
+// builtinRow is a use of a built-in function: accepted where want is "", else
+// refused with that error. gcc is what gcc 13 does with it: "" for accepted
+// without a warning, the option of the warning where it only warns
+// (-Wint-conversion, an error from gcc 14 on), else the text of its error.
+type builtinRow struct{ src, want, gcc string }
+
+// checkBuiltinRows compiles the rows, and with GASTON_CHECK_GCC asks gcc.
+func checkBuiltinRows(t *testing.T, tests []builtinRow) {
+	t.Helper()
+	for _, tt := range tests {
+		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) {
+			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
+		}
+	}
+	if !checkGcc() {
+		return
+	}
+	files := make(map[string]string)
+	for i, tt := range tests {
+		files[fmt.Sprintf("r%d.c", i)] = tt.src + "\n"
+	}
+	dir := tree(t, files)
+	for i, tt := range tests {
+		// Compiled, not only parsed: gcc finds some errors when it expands
+		// the call.
+		r := runIn(t, dir, "gcc", "-S", "-o", "/dev/null", fmt.Sprintf("r%d.c", i))
+		switch {
+		case tt.gcc == "":
+			if r.status != 0 || strings.Contains(r.stderr, "warning") {
+				t.Errorf("gcc: %s\n\texit %d\n%s", tt.src, r.status, r.stderr)
+			}
+		case strings.HasPrefix(tt.gcc, "-W"):
+			if r.status != 0 || !strings.Contains(r.stderr, "["+tt.gcc+"]") {
+				t.Errorf("gcc: %s\n\texit %d, want the warning %s\n%s", tt.src, r.status, tt.gcc, r.stderr)
+			}
+		default:
+			if r.status == 0 || !strings.Contains(r.stderr, "error: ") || !strings.Contains(r.stderr, tt.gcc) {
+				t.Errorf("gcc: %s\n\texit %d, want the error %q\n%s", tt.src, r.status, tt.gcc, r.stderr)
+			}
+		}
+	}
+}
+
+// TestObjectSizeNull: the first argument of __builtin_object_size is a
+// pointer or a null pointer constant, of which no object is known. Any other
+// integer is gcc 13's warning and gcc 14's error, and the error here.
+func TestObjectSizeNull(t *testing.T) {
+	checkBuiltinRows(t, []builtinRow{
+		{"long f(void) { return __builtin_object_size(0, 0) + __builtin_object_size((void *)0, 1) + __builtin_dynamic_object_size(0, 2); }", "", ""},
+		{"long f(void) { return __builtin_object_size(5, 0); }", "'__builtin_object_size': the first argument is not a pointer", "-Wint-conversion"},
+		{"long f(int x) { return __builtin_object_size(x, 0); }", "'__builtin_object_size': the first argument is not a pointer", "-Wint-conversion"},
+		{"long f(double d) { return __builtin_object_size(d, 0); }", "'__builtin_object_size': the first argument is not a pointer", "incompatible type for argument 1"},
+		{"struct S { int a; } s; long f(void) { return __builtin_object_size(s, 0); }", "'__builtin_object_size': the first argument is not a pointer", "incompatible type for argument 1"},
+	})
+}
