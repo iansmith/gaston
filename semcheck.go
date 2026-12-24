@@ -942,6 +942,14 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			n.Type = e.typ
 			return n.Type
 		}
+		// The value of an object is not taken where only its address or its
+		// type is asked for; elsewhere its type has to be complete, unless it
+		// is an array, which is used as a pointer (C11 6.3.2.1p2).
+		if (e.ct.Kind == TypeStruct || e.ct.Kind == TypeVoid) && st.lvalueOnly != n {
+			if err := st.sized(e.ct); err != nil {
+				*errs = append(*errs, fmt.Sprintf("'%s' has an incomplete type: %v", n.Name, err))
+			}
+		}
 		return setType(n, e.ct)
 
 	case KindArrayVar:
@@ -1180,6 +1188,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			} else {
 				st.keepsArray = true
 				st.unconverted = child
+				if child.Kind == KindVar {
+					st.lvalueOnly = child // its size is asked for, not its value
+				}
 				checkExpr(child, st, errs)
 				st.checkUnevaluated(child, errs)
 				checkNotBitField(child, "sizeof", errs)
@@ -1259,6 +1270,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if len(n.Children) == 0 {
 			return TypeInt
 		}
+		st.lvalueOnly = n.Children[0] // its type is asked for, not its value
 		checkExpr(n.Children[0], st, errs)
 		st.checkUnevaluated(n.Children[0], errs)
 		matched := st.selectGeneric(n, errs)

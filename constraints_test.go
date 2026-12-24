@@ -1075,3 +1075,42 @@ func TestIncompleteEnum(t *testing.T) {
 		{always, decls + "void xf(void) { (void)xfe(); }", true},
 	})
 }
+
+// TestIncompleteObject: an object whose type is incomplete has no value
+// (C11 6.3.2.1p2), gcc: "'xobj' has an incomplete type 'struct xinc'". Its
+// address and its type may be asked for, and an array of unknown size is used
+// as a pointer.
+func TestIncompleteObject(t *testing.T) {
+	const decls = "extern struct xinc xobj, *xop; extern union xuinc xuo; extern int xia[]; "
+	const enum = "extern enum xie xeo; "
+	checkSeverities(t, []sevTest{
+		{ok, decls + "void xf(void) { &xobj; &*xop; (void)&xuo; xia; (void)xia; (void)sizeof &xobj; xop = &xobj; &(xobj); }", true},
+		{ok, decls + "__typeof__(xobj) *xq; __typeof__((xobj)) *xr; int xf(void) { return _Generic(xobj, default: 1) + _Generic(*xop, default: 1) + __builtin_types_compatible_p(__typeof__(xobj), int); }", true},
+		{ok, decls + "struct xinc { int x; }; union xuinc { int y; }; void xf(void) { xobj; (void)xuo; xobj, 1; }", true},
+		{always, decls + "void xf(void) { xobj; }", true},
+		{always, decls + "void xf(void) { xobj; } struct xinc { int x; };", true},
+		{always, decls + "void xf(void) { (void)xobj; }", true},
+		{always, decls + "void xf(void) { xuo; }", true},
+		{always, decls + "void xf(void) { (void)xuo; }", true},
+		{always, decls + "void xf(void) { xobj, 1; }", true},
+		{always, decls + "void xf(void) { 1, xobj; }", true},
+		{always, decls + "void xf(void) { (1, xobj); }", true},
+		{always, decls + "void xf(void) { 1 ? xobj : xobj; }", true},
+		{always, decls + "void xf(void) { for (xobj;;) ; }", true},
+		{always, decls + "void xf(void) { if (1) xuo; }", true},
+		{always, decls + "void xf(void) { __extension__ xobj; }", true},
+		{always, decls + "void xf(void) { (xobj); }", true},
+		{always, decls + "void xf(void) { ({ xobj; }); }", true},
+		{always, decls + "void xf(void) { __builtin_constant_p(xobj); }", true},
+		{always, decls + "void xf(void) { *&xobj; }", true},
+		{always, "void xf(void) { extern struct xinc2 xlo; xlo; }", true},
+		{always, enum + "void xf(void) { xeo; }", true},
+		{always, enum + "void xf(void) { (void)xeo; }", true},
+		{always, enum + "void xf(void) { xeo, 1; }", true},
+		{always, enum + "void xf(void) { 1 ? xeo : xeo; }", true},
+		{always, enum + "void xf(void) { int x = xeo; }", true},
+		{always, enum + "void xf(void) { while (xeo) ; }", true},
+		{always, enum + "void xf(void) { switch (xeo) { } }", true},
+		{always, "extern const enum xie xceo; int xf(void) { return xceo; }", true},
+	})
+}
