@@ -166,6 +166,10 @@ var packages = []pkg{
 		{name: "run", argv: []string{"./sqlite3", ":memory:"},
 			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},
 	}},
+	gnu("coreutils", "coreutils-9.5"),
+	// src/factor.c multiplies and adds with the inline asm of longlong.h. This
+	// is its switch for portable code.
+	gnu("coreutils-noasm", "coreutils-9.5", "CPPFLAGS=-DUSE_LONGLONG_H=0"),
 	curl("curl"),
 	// lib/easy_lock.h waits with inline asm where it has <stdatomic.h>. Without
 	// it libcurl uses a pthread mutex, and the tests run.
@@ -417,8 +421,9 @@ func testResults(output string) [][2]string {
 		word, _, _ := strings.Cut(m[2], " ")
 		out = append(out, [2]string{fmt.Sprintf("autotest-%03d", number), autotestClass[word]})
 	}
-	slices.SortFunc(out, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
-	return out
+	slices.SortStableFunc(out, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+	// coreutils runs the tests of gnulib twice in one "make check".
+	return slices.Compact(out)
 }
 
 var testNumber = regexp.MustCompile(`\bTest (\d+)\b`)
