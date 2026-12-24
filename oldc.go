@@ -283,10 +283,8 @@ func (l *lexer) endOldParams() {
 		if !o.declared[p.Name] {
 			l.at(p.Pos, func() { l.removedInC99(fmt.Sprintf("type of '%s' defaults to 'int'", p.Name)) })
 		}
-		if p.Type == TypeStruct {
-			if why := l.incomplete(structCType(p.StructTag)); why != "" {
-				l.at(p.Pos, func() { l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why)) })
-			}
+		if why := l.incompleteParam(p); why != "" {
+			l.at(p.Pos, func() { l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why)) })
 		}
 		sizes = append(sizes, l.noteDecls(p.Children)...)
 		p.Children = nil
