@@ -1544,7 +1544,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __AARCH64EL__           1
 #define __ARM_64BIT_STATE       1
 #define __ARM_ARCH              8
-/* Loads and stores need no alignment. GCC 13 says so under -mstrict-align too. */
+/* Loads and stores need no alignment; -mstrict-align takes this away. */
 #define __ARM_FEATURE_UNALIGNED 1
 #define __ARM_ARCH_8A           1
 #define __ARM_ARCH_ISA_A64      1
@@ -1955,7 +1955,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 		// Not of binary128, whose arithmetic is double's.
 		pp.process("#define __LDBL_IS_IEC_60559__ 1\n", predefined)
 	}
-	pp.process(cStd.macros()+hostedMacros()+floatingMacros(), predefined)
+	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros(), predefined)
 
 	// Apply the -D and -U options of the command line, in their order.
 	for _, d := range extraDefines {

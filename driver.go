@@ -114,7 +114,7 @@ func parseArgs(args []string) (*options, error) {
 		"trigraphs": &trigraphsOption,
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
-	floatingOptions, ofast = nil, false
+	floatingOptions, ofast, strictAlign = nil, false, false
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string
 next:

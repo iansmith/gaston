@@ -181,6 +181,20 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
   `#ifdef __OPTIMIZE__` commonly relies on the optimizer removing calls of
   functions that are declared and nowhere defined (fortify wrappers,
   `BUILD_BUG`), which would then not link.
+- `-march` and `-mcpu` define no `__ARM_FEATURE_*` macro for what they name, so
+  code that asks takes its portable path.
+- `-mstrict-align` is accepted with a warning, for kernels pass it, and changes
+  no code: members of packed structures are read and written unaligned, and
+  structures and unions are copied several bytes at a time whatever their
+  alignment. It does undefine `__ARM_FEATURE_UNALIGNED`, which GCC 13 keeps.
+- The linker has no workaround for Cortex-A53 erratum 843419 (cores up to r0p4),
+  which the host's GCC asks its linker for by default, nor gaston for 835769.
+  `-mfix-cortex-a53-835769` and `-843419` warn.
+- `-Werror=name` cannot fire for a warning that gaston does not give. Of those
+  GCC gives by default: `div-by-zero`, `shift-count-overflow`, `overflow`,
+  `sizeof-array-argument`, `format`, `return-local-addr` and
+  `free-nonheap-object`. Unknown `-Wno-` names and bad values of known options
+  are taken without a word.
 
 ## Random programs
 
