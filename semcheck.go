@@ -1243,10 +1243,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			object = child
 			st.keepsArray = true
 			st.unconverted = child
-			if child.Kind == KindVar {
+			if namedObject(child).Kind == KindVar {
 				st.lvalueOnly = child
 			}
 			checkExpr(child, st, errs)
+			object = namedObject(child)
 			st.checkUnevaluated(child, errs)
 			checkNotBitField(child, "_Alignof", errs)
 			ct = typeOf(child)
