@@ -170,6 +170,9 @@ func attrSpecifier(a declAttrs) specifier {
 
 // alignSpecifier is the specifier _Alignas(n).
 func (l *lexer) alignSpecifier(n int) specifier {
+	if l.wide {
+		l.Error("requested alignment is " + wideShiftText) // of the constant just folded
+	}
 	if n < 0 || n&(n-1) != 0 {
 		l.Error("requested alignment is not a positive power of 2")
 		n = 0
@@ -637,7 +640,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				l.Error(vlaMember)
 				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam && (ctx != inTypeName || len(l.scope.protos) == 0):
-				ct = arrayCType(ct, l.constIntExpr(dv.bound)) // reports the error
+				ct = arrayCType(ct, l.strictConstInt(dv.bound)) // reports the error
 			default:
 				var size *Node
 				ct, size = l.variableArray(ct, dv.bound)

@@ -50,6 +50,7 @@ type symTable struct {
 	unevaluated int                     // what is being checked is inside this many operands that are not evaluated (evalwarn.go)
 	intoBits    int                     // the width of the bit-field that the next checkConversion converts to, or 0
 	overflowed  map[*Node]bool          // the operations on constants that overflow (evalwarn.go)
+	wideShifts  int                     // shifts by the width of the type or more that evalConst has folded (wideShift, constexpr.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	nodiscard   map[string]*nodiscardType // unusedresult.go
@@ -782,10 +783,15 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	// type, and returns it with the text of the value for a message.
 	fold := func(c *Node, i int) (b caseBound, text string, ok bool) {
 		from := c.Children[i]
-		v, ok := st.evalConst(from)
+		v, ok, wide := st.evalStrict(from)
 		if !ok || v.isFP || v.cplx || v.isAddr() || isPtrType(decay(typeOf(from)).Kind) {
 			st.errorAt(c, errs, "case label is not an integer constant expression")
 			return b, "", false
+		}
+		if wide {
+			outer := st.enter(c.Pos, errs)
+			st.report(errs, ifPedantic, "case label is not an integer constant expression: a shift by the width of the type or more")
+			st.leave(outer, errs)
 		}
 		if is128(ctlType.kind) {
 			// The constant in 64 bits where it has room there, for irgen to
@@ -868,8 +874,8 @@ func (st *symTable) isNullPointerConst(n *Node) bool {
 	if _, scalar := scalarSize(n.Type); !scalar || isPtrType(n.Type) || isFPType(n.Type) {
 		return false
 	}
-	v, ok := st.evalConst(n)
-	return ok && !v.isAddr() && v.ival == 0 && v.hi == 0
+	v, ok, wide := st.evalStrict(n)
+	return ok && !wide && !v.isAddr() && v.ival == 0 && v.hi == 0
 }
 
 // checkExpr determines the type of an expression.

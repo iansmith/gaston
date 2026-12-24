@@ -23,6 +23,7 @@ type lexer struct {
 	enumAutoVal       int               // auto-increment counter for enum constants
 	sym               *symTable         // declarations seen so far, see parseconst.go
 	operands          unevaluated       // the operands of sizeof, _Alignof and typeof being read, see parseconst.go
+	wide              bool              // the constant folded last has a shift by the width of its type or more in it, see parseconst.go
 	params            []*Node           // parameters of the function declared last
 	function          string            // the function being defined
 	inline            inlineState       // the functions declared inline, see inlinefn.go

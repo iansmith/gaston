@@ -13,7 +13,7 @@ import (
 // tryConstInt returns the value of n if it is an integer constant expression.
 func (l *lexer) tryConstInt(n *Node) (int, bool) {
 	v, err := l.foldInt(n)
-	return v, err == ""
+	return v, err == "" && !l.wide
 }
 
 // constIntExpr returns the value of n, and reports an error if that is not an
@@ -21,8 +21,28 @@ func (l *lexer) tryConstInt(n *Node) (int, bool) {
 func (l *lexer) constIntExpr(n *Node) int {
 	v, err := l.foldInt(n)
 	l.fixed.kind = l.foldedKind
-	if err != "" {
+	switch {
+	case err != "":
 		l.Error("not an integer constant expression: " + err)
+	case l.wide:
+		l.pedantic(wideShiftText)
+	}
+	return v
+}
+
+// wideShiftText is said, with -pedantic, of an expression that is constant
+// only as GCC folds it: see wideShift.
+const wideShiftText = "not an integer constant expression: a shift by the width of the type or more"
+
+// strictConstInt is constIntExpr where GCC takes a constant expression only:
+// the bound of an array, an alignment.
+func (l *lexer) strictConstInt(n *Node) int {
+	v, err := l.foldInt(n)
+	switch {
+	case err != "":
+		l.Error("not an integer constant expression: " + err)
+	case l.wide:
+		l.Error(wideShiftText)
 	}
 	return v
 }
@@ -91,6 +111,7 @@ func (u *unevaluated) token(tok int) {
 func (u *unevaluated) inside() bool { return len(u.open) > 0 || u.closed }
 
 func (l *lexer) foldChecked(n *Node) (int, string) {
+	l.wide = false
 	c := n.clone() // checking rewrites the tree
 	var errs []string
 	t := checkExpr(c, l.sym, &errs)
@@ -104,7 +125,8 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	if isPtrType(decay(typeOf(c)).Kind) {
 		return 0, "it is a pointer"
 	}
-	v, ok := l.sym.evalConst(c)
+	v, ok, wide := l.sym.evalStrict(c)
+	l.wide = wide
 	if ok && v.cplx {
 		return 0, "it is a complex expression"
 	}
