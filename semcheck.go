@@ -1390,6 +1390,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			checkExpr(arg, st, errs)
 		}
 		st.checkCall(n, shown, sig.funcType(), sig, errs)
+		st.checkWideFormat(n, sig)
 		switch n.Name {
 		case "__builtin_va_start", "__builtin_va_end", "__builtin_va_copy":
 			checkVABuiltin(n, st, errs)
