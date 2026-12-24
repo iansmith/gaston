@@ -66,6 +66,10 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"int f(int x) { switch (x) { case 1: int y; y = 2; return y; } return 0; }", ".wE.E"},
 		{"int f(void) { goto l; l: typedef int T; return sizeof(T); }", ".wE.E"},
 	},
+	labelDeclaration: {
+		{"void f(void) { __label__ a; goto a; a:; }", ".wEEE"},
+		{"int f(int x) { __label__ a, b; __label__ c; if (x) goto a; goto b; a: return 1; b: goto c; c: return ({ __label__ d; goto d; d: 2; }); }", ".wEEE"},
+	},
 	emptyUnit: {
 		{"", ".wEEE"},
 		{"/* nothing */", ".wEEE"},

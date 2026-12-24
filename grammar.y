@@ -60,6 +60,7 @@ package main
 %token INC DEC PLUSEQ MINUSEQ STAREQ DIVEQ MODEQ
 %token ANDEQ OREQ XOREQ SHLEQ SHREQ
 %token ARROW ELLIPSIS
+%token LOCAL_LABEL
 %token ANDAND OROR
 %token QUESTION
 
@@ -441,8 +442,22 @@ block_item_list
 		  $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
 	| block_item_list declaration
 		{ yylex.(*lexer).afterLabel($1, labelOnDeclaration); $$ = append($1, yylex.(*lexer).withPending($2)...) }
-	| /* empty */
-		{ yylex.(*lexer).beginBlock(); $$ = nil }
+	| local_labels
+		{ yylex.(*lexer).localLabelsEnd(); $$ = nil }
+	;
+
+/* "__label__ a, b;" (GNU) declares labels of the block, before anything else
+   in it. */
+local_labels
+	: /* empty */
+		{ yylex.(*lexer).beginBlock() }
+	| local_labels LOCAL_LABEL local_label_names ';'
+		{ yylex.(*lexer).localLabelsAt = yylex.(*lexer).srcPos }
+	;
+
+local_label_names
+	: ID                        { yylex.(*lexer).localLabel($1) }
+	| local_label_names ',' ID  { yylex.(*lexer).localLabel($3) }
 	;
 
 generic_assoc
@@ -499,7 +514,7 @@ assign_expr
 
 compound_stmt
 	: '{' block_item_list '}'
-		{ yylex.(*lexer).afterLabel($2, labelAtEnd); yylex.(*lexer).endBlock(); $$ = &Node{Pos: $<pos>1, Kind: KindCompound, Children: $2} }
+		{ yylex.(*lexer).afterLabel($2, labelAtEnd); yylex.(*lexer).endBlock($2); $$ = &Node{Pos: $<pos>1, Kind: KindCompound, Children: $2} }
 	;
 
 statement
@@ -685,7 +700,7 @@ primary_expr
 	| '(' comma_expr ')'  { $$ = $2; $$.Parens = $$.Kind == KindVar }
 	/* ── Statement expressions (GCC extension) ── */
 	| '(' '{' block_item_list '}' ')'
-		{ yylex.(*lexer).afterLabel($3, labelAtEnd); yylex.(*lexer).endBlock(); yylex.(*lexer).gnuC($<pos>1, statementExpr); $$ = &Node{Pos: $<pos>1, Kind: KindStmtExpr, Children: $3} }
+		{ yylex.(*lexer).afterLabel($3, labelAtEnd); yylex.(*lexer).endBlock($3); yylex.(*lexer).gnuC($<pos>1, statementExpr); $$ = &Node{Pos: $<pos>1, Kind: KindStmtExpr, Children: $3} }
 	| GENERIC '(' expression ',' generic_assoc_list ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
