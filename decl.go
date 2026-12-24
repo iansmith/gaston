@@ -652,12 +652,13 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			n, isConst := -1, true
 			if dv.bound != nil {
 				n, isConst = l.tryConstInt(dv.bound)
-				if l.lax == laxOperand && (ctx == inMember || l.atFileScope() && (ctx == inVariable || ctx == inTypedef)) {
-					// In a function gcc has an array of variable length here.
-					if isConst = true; l.atFileScope() {
+				if l.lax == laxOperand && (n < 0 || ctx == inMember || l.atFileScope() && (ctx == inVariable || ctx == inTypedef)) {
+					// Else gcc has an array of variable length here.
+					if isConst = true; n >= 0 && l.atFileScope() {
 						l.pedantic(variableSize + d.Name + "' at file scope")
 					}
 				}
+				l.variableBound(d, isConst)
 				if isConst {
 					switch {
 					case !l.overflowed:
