@@ -22,6 +22,15 @@ import "fmt"
 // ones.
 
 const complexHelperSource = `
+double atan2(double, double);
+float atan2f(float, float);
+long double atan2l(long double, long double);
+
+/* __builtin_carg, as gcc expands it. */
+static double __gaston_carg(double _Complex z) { return atan2(__imag__ z, __real__ z); }
+static float __gaston_cargf(float _Complex z) { return atan2f(__imag__ z, __real__ z); }
+static long double __gaston_cargl(long double _Complex z) { return atan2l(__imag__ z, __real__ z); }
+
 static double _Complex __gaston_muldc3(double a, double b, double c, double d)
 {
 	double ac = a * c, bd = b * d, ad = a * d, bc = c * b;

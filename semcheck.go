@@ -12,6 +12,7 @@ type FuncSig struct {
 	ReturnType      TypeKind
 	ReturnPointee   *CType // non-nil when ReturnType == TypePtr
 	ReturnStructTag string // non-empty when ReturnType == TypeStruct: the struct type name
+	ReturnAlt       bool   // the result is the other type of that representation: see CType.Alt
 	Params          []TypeKind
 	ParamPointees   []*CType  // per-param pointee CType (nil for non-pointer params); len == len(Params)
 	ParamStructTags []string  // per-param struct tag ("" for non-struct params)

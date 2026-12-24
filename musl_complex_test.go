@@ -51,8 +51,22 @@ func TestMuslTgmath(t *testing.T) {
 // built by gcc with the musl that gcc built (third-party/musl/reference.sh);
 // where that reference exists the test makes sure of it too.
 func TestMuslComplexFunctions(t *testing.T) {
+	checkMuslReference(t, "testdata/musl_complex/funcs.c")
+}
+
+// TestMuslComplexBuiltins: the complex builtins that need no header call
+// musl's functions, with the results that gcc's calls of them have.
+func TestMuslComplexBuiltins(t *testing.T) {
+	checkMuslReference(t, "testdata/musl_complex/builtins.c")
+}
+
+// checkMuslReference requires the program src, compiled by gaston and linked
+// with the musl that gaston built, to print what its .want holds: the output
+// of the program built by gcc with the musl that gcc built. Where that
+// reference exists the test makes sure of the .want too.
+func checkMuslReference(t *testing.T, src string) {
+	t.Helper()
 	requireProgRunner(t)
-	const src = "testdata/musl_complex/funcs.c"
 	bin := linkMusl(t, compileForMusl(t, src))
 	want, err := os.ReadFile(strings.TrimSuffix(src, ".c") + ".want")
 	if err != nil {
@@ -65,7 +79,7 @@ func TestMuslComplexFunctions(t *testing.T) {
 			t.Fatalf("%s: %v\n%s", refCC, err, out)
 		}
 		if out := runOutput(t, ref); out != string(want) {
-			t.Errorf("funcs.want is not what the reference's program prints:\n%s", firstDifference(out, string(want)))
+			t.Errorf("the .want of %s is not what the reference's program prints:\n%s", src, firstDifference(out, string(want)))
 		}
 	}
 	if out := runOutput(t, bin); out != string(want) {

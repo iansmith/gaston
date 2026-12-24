@@ -19,7 +19,8 @@ const builtinPrefix = "__builtin_"
 // libraryBuiltins maps the name after __builtin_ to the prototype of the
 // library function it stands for, used when the program declares none itself:
 // the result, then the parameters. v void, p void *, s char *, i int, l long,
-// z size_t, f float, d double, e long double, . the variable arguments.
+// z size_t, f float, d double, e long double, F D E the complex types of
+// these three, . the variable arguments.
 var libraryBuiltins = map[string]string{
 	"abort": "v", "exit": "vi", "_Exit": "vi",
 
@@ -39,41 +40,70 @@ var libraryBuiltins = map[string]string{
 
 	// libgcc's, and the linker's own here (clearcache.go).
 	"__clear_cache": "vpp",
+
+	// <complex.h>. conj, creal, cimag and carg are in complexbuiltin.go.
+	"cabs": "dD", "cabsf": "fF", "cabsl": "eE",
+	"cacos": "DD", "cacosf": "FF", "cacosl": "EE",
+	"cacosh": "DD", "cacoshf": "FF", "cacoshl": "EE",
+	"casin": "DD", "casinf": "FF", "casinl": "EE",
+	"casinh": "DD", "casinhf": "FF", "casinhl": "EE",
+	"catan": "DD", "catanf": "FF", "catanl": "EE",
+	"catanh": "DD", "catanhf": "FF", "catanhl": "EE",
+	"ccos": "DD", "ccosf": "FF", "ccosl": "EE",
+	"ccosh": "DD", "ccoshf": "FF", "ccoshl": "EE",
+	"cexp": "DD", "cexpf": "FF", "cexpl": "EE",
+	"clog": "DD", "clogf": "FF", "clogl": "EE",
+	"cpow": "DDD", "cpowf": "FFF", "cpowl": "EEE",
+	"cproj": "DD", "cprojf": "FF", "cprojl": "EE",
+	"csin": "DD", "csinf": "FF", "csinl": "EE",
+	"csinh": "DD", "csinhf": "FF", "csinhl": "EE",
+	"csqrt": "DD", "csqrtf": "FF", "csqrtl": "EE",
+	"ctan": "DD", "ctanf": "FF", "ctanl": "EE",
+	"ctanh": "DD", "ctanhf": "FF", "ctanhl": "EE",
 }
 
 // builtinSig is the FuncSig that a libraryBuiltins prototype spells.
 func builtinSig(name, proto string) *FuncSig {
-	kind := func(c byte) (TypeKind, *CType) {
+	// The type of a letter: its kind, with what it points to or its tag.
+	kind := func(c byte) (TypeKind, *CType, string) {
 		switch c {
 		case 'p':
-			return TypePtr, leafCType(TypeVoid)
+			return TypePtr, leafCType(TypeVoid), ""
 		case 's':
-			return TypePtr, leafCType(TypeChar)
+			return TypePtr, leafCType(TypeChar), ""
 		case 'i':
-			return TypeInt, nil
+			return TypeInt, nil, ""
 		case 'l':
-			return TypeLong, nil
+			return TypeLong, nil, ""
 		case 'z':
-			return TypeUnsignedLong, nil
+			return TypeUnsignedLong, nil, ""
 		case 'f':
-			return TypeFloat, nil
+			return TypeFloat, nil, ""
 		case 'd':
-			return TypeDouble, nil
+			return TypeDouble, nil, ""
 		case 'e':
-			return longDoubleCType().Kind, nil
+			return longDoubleCType().Kind, nil, ""
+		case 'F':
+			return TypeStruct, nil, complexFloatTag
+		case 'D':
+			return TypeStruct, nil, complexDoubleTag
+		case 'E':
+			return TypeStruct, nil, complexCType(longDoubleCType()).Tag
 		}
-		return TypeVoid, nil
+		return TypeVoid, nil, ""
 	}
 	sig := &FuncSig{Name: name, IsExtern: true}
-	sig.ReturnType, sig.ReturnPointee = kind(proto[0])
+	sig.ReturnType, sig.ReturnPointee, sig.ReturnStructTag = kind(proto[0])
+	sig.ReturnAlt = proto[0] == 'e' && longDoubleCType().Alt // long double, not double
 	for i := 1; i < len(proto); i++ {
 		if proto[i] == '.' {
 			sig.IsVariadic = true
 			break
 		}
-		t, pointee := kind(proto[i])
+		t, pointee, tag := kind(proto[i])
 		sig.Params = append(sig.Params, t)
 		sig.ParamPointees = append(sig.ParamPointees, pointee)
+		sig.ParamStructTags = append(sig.ParamStructTags, tag)
 	}
 	return sig
 }
@@ -91,6 +121,7 @@ func registerBuiltins(st *symTable) {
 		// gcc expands these inline; not every C library has all of them.
 		"fabs": "dd", "fabsf": "ff", "fabsl": "ee",
 		"fmax": "ddd", "fmaxf": "fff", "fmaxl": "eee",
+		"carg": "dD", "cargf": "fF", "cargl": "eE", // atan2 of the parts: complexbuiltin.go
 	} {
 		st.funcs[builtinPrefix+name] = builtinSig(builtinPrefix+name, proto)
 	}
@@ -277,6 +308,9 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		n.Type = TypeInt
 		return TypeInt, true
 	}
+	if t, done := st.checkComplexBuiltin(n, errs); done {
+		return t, true
+	}
 	switch n.Name {
 	case builtinPrefix + "constant_p":
 		if len(n.Children) != 1 {
@@ -428,6 +462,9 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 	switch name {
 	case "complex":
 		return g.genBuiltinComplex(n), true
+
+	case "carg", "cargf", "cargl":
+		return g.genCarg(n, name), true
 
 	case "fabs", "fabsf", "fabsl":
 		dst := g.newTemp()
