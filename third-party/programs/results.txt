@@ -2,6 +2,7 @@ bc PASS
 bearssl PASS
 brotli COMPILE-FAIL
 brotli-no-rbit PASS
+byacc PASS
 bzip2 PASS
 cjson PASS
 expat PASS

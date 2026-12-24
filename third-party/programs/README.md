@@ -55,6 +55,7 @@ inputs are in `workloads/`. The sources are never edited.
 | LibTomMath 1.3.0 | 39 of its 42 unit tests (the other three take 29 of its 30 seconds; `ltm-32bit-iec559` also runs one of them, `mp_montgomery_reduce`); `time()`, the seed, is ours |
 | oksh 7.5 | the OpenBSD Korn shell on `oksh-run.sh`: expansion, arithmetic, functions, arrays, here documents, pipes, subshells, redirection, traps, signals and jobs, with itself as the only other program; `pconfig.h` is ours |
 | pdpmake 2.0.3 | a POSIX make on three makefiles of ours, 20 runs: the macro assignments and substitutions, inference rules, out-of-date decisions on files with fixed times, `::` rules, includes, conditionals, a recursive call, `-n -q -s -k -i -e`, and errors; commands run under the machine's `/bin/sh` |
+| byacc 20240109 | Berkeley Yacc on the 68 grammars of its test suite (36 are errors it must report), with `-g -r -t -l -P -i -s -p -o -H`; and four of the parsers the package ships as yacc wrote them, on a calculation |
 
 A program that does not build as it is has a second entry that avoids the
 construct, so that the rest of it is still checked:
