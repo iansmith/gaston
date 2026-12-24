@@ -1045,3 +1045,33 @@ func TestVoidParameter(t *testing.T) {
 func TestForwardEnumRun(t *testing.T) {
 	checkGccProgram(t, "testdata/enum_forward.want", "testdata/enum_forward.c")
 }
+
+// TestIncompleteEnum: an enum that is referred to and never defined has no
+// size and no values: gcc has "invalid use of undefined type 'enum xie'",
+// "invalid application of 'sizeof' to incomplete type", "conversion to
+// incomplete type". Its address and pointers to it are fine. The reference
+// itself is GNU C, which -pedantic-errors rejects.
+func TestIncompleteEnum(t *testing.T) {
+	const decls = "enum xie *xep, *xep2; extern enum xie xeo; enum xie xfe(void); void xg(enum xie); "
+	checkSeverities(t, []sevTest{
+		{ifPedantic, decls + "__typeof__(*xep) *xq; void xf(void) { &*xep; &xeo; (void)(xep < xep2); xep = xep2; xq = &xeo; }", true},
+		{ifPedantic, decls + "enum xie { XA, XB }; int xf(void) { xg(xfe()); return *xep + xeo + sizeof xeo + sizeof(enum xie) + (xep - xep2) + xep[1] + (enum xie)1; }", true},
+		{always, decls + "void xf(void) { *xep; }", true},
+		{always, decls + "void xf(void) { (void)*xep; }", true},
+		{always, decls + "void xf(void) { xep + 1; }", true},
+		{always, decls + "void xf(void) { 1 + xep; }", true},
+		{always, decls + "void xf(void) { xep++; }", true},
+		{always, decls + "void xf(void) { --xep; }", true},
+		{always, decls + "void xf(void) { xep += 1; }", true},
+		{always, decls + "void xf(void) { xep - xep2; }", true},
+		{always, decls + "void xf(void) { xep[1]; }", true},
+		{always, decls + "void xf(void) { &xep[1]; }", true},
+		{always, decls + "void xf(void) { sizeof xeo; }", true},
+		{always, decls + "void xf(void) { sizeof *xep; }", true},
+		{always, decls + "void xf(void) { sizeof(enum xie); }", true},
+		{always, decls + "void xf(void) { _Alignof(enum xie); }", true},
+		{always, decls + "void xf(void) { (enum xie)1; }", true},
+		{always, decls + "void xf(void) { xfe(); }", true},
+		{always, decls + "void xf(void) { (void)xfe(); }", true},
+	})
+}

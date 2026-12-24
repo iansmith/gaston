@@ -1532,7 +1532,7 @@ func (st *symTable) setCallType(n *Node, fn *FuncType, errs *[]string) TypeKind 
 		n.Type = TypeLong
 		return n.Type
 	}
-	if fn.Ret.Kind == TypeStruct {
+	if fn.Ret.Kind == TypeStruct || fn.Ret.Kind == TypeVoid {
 		if err := st.sized(fn.Ret); err != nil {
 			*errs = append(*errs, fmt.Sprintf("result of a function call: %v", err))
 		}
