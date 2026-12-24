@@ -13,6 +13,10 @@
 //	go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
 //	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
 //
+// Each run also compares what configure answered with the reference's answers,
+// see config.go: -configure stops after configure, -nobuild reads the builds
+// there are and -cc CC -refresh caches the reference's answers.
+//
 // -cc is the reference: what a test does with another compiler says whether its
 // failure is gaston's. Those builds are in build/buildsys/ref, beside gaston's,
 // so that the two config.h and config.status of a package can be compared.
@@ -71,6 +75,7 @@ type pkg struct {
 	// failsAt are tests whose log says where they stopped: the first or the
 	// last "Test N" in it.
 	failsAt map[string]bool // test name → the last one
+	config  configSource
 }
 
 var configureCC = []string{"CC={cc}"}
@@ -99,7 +104,8 @@ func gnu(name, dir string, options ...string) pkg {
 }
 
 var packages = []pkg{
-	{name: "zlib", dir: "zlib-1.3.1", steps: []step{
+	{name: "zlib", dir: "zlib-1.3.1", config: configSource{headers: []string{"zconf.h"},
+		makefile: "Makefile", makeVars: []string{"CFLAGS", "SFLAGS"}, log: "configure.log"}, steps: []step{
 		{name: "configure", env: configureCC, argv: []string{"./configure", "--static"}},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "check", argv: []string{"make", "test"}},
@@ -139,7 +145,8 @@ var packages = []pkg{
 	gnu("gzip", "gzip-1.13"),
 	gnu("xz", "xz-5.4.7", "--disable-shared"),
 	gnu("tar", "tar-1.35"),
-	{name: "ncurses", dir: "ncurses-6.4", steps: []step{
+	{name: "ncurses", dir: "ncurses-6.4", config: configSource{headers: []string{"include/ncurses_cfg.h"},
+		makefile: "ncurses/Makefile", makeVars: []string{"CFLAGS"}}, steps: []step{
 		{name: "configure", env: configureCC, argv: []string{"./configure", "--without-shared", "--without-debug",
 			"--without-cxx", "--without-cxx-binding", "--without-ada", "--without-manpages"}},
 		// The programs of test/ are built too. They are interactive.
@@ -196,6 +203,9 @@ func main() {
 		cc      = flag.String("cc", "", "build with this compiler, not with gaston: the reference")
 		out     = flag.String("o", "", "results file (default results.txt in the directory of the builds)")
 		timeout = flag.Duration("timeout", 20*time.Minute, "time limit for one package, all its steps")
+		refresh = flag.Bool("refresh", false, "with -cc: write the reference's configure answers to "+configRefs)
+		only    = flag.Bool("configure", false, "stop after each package's configure, to compare what it answered")
+		nobuild = flag.Bool("nobuild", false, "build nothing: compare the configure answers of the builds there are")
 	)
 	flag.Usage = func() {
 		var names []string
@@ -208,6 +218,9 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *refresh && *cc == "" {
+		fatalf("-refresh takes the answers of a reference compiler: give -cc")
+	}
 	root, err := os.Getwd()
 	check(err)
 	if _, err := os.Stat(filepath.Join(root, "third-party/programs/fetch.sh")); err != nil {
@@ -246,6 +259,10 @@ func main() {
 		check(os.MkdirAll(filepath.Join(cfg.dir, "log"), 0o755))
 	} else {
 		gaston := filepath.Join(cfg.dir, "gaston")
+		cfg.cc = gaston + " -musl"
+	}
+	if *cc == "" && !*nobuild {
+		gaston := filepath.Join(cfg.dir, "gaston")
 		mustRun(root, "go", "build", "-o", gaston, ".")
 		cfg.cc = gaston + " -musl"
 		if *sysroot == "" {
@@ -259,24 +276,91 @@ func main() {
 		}
 	}
 
+	trackedConfig, causes, err := readConfigBaseline(filepath.Join(root, configBaseline))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		fatalf("%v", err)
+	}
 	var results []result
+	var differ []difference
+	compared := map[string]bool{}
+	configWorse := 0
 	for _, p := range selected {
-		start := time.Now()
-		rs := cfg.build(filepath.Join(root, sources, p.dir), p)
-		for _, r := range rs {
-			fmt.Printf("%s %s\n", r.key(), r.class)
+		if !*nobuild {
+			start := time.Now()
+			build := p
+			if *only && !needed(selected, p.name) {
+				build.steps = throughConfigure(p.steps)
+			}
+			rs := cfg.build(filepath.Join(root, sources, p.dir), build)
+			for _, r := range rs {
+				fmt.Printf("%s %s\n", r.key(), r.class)
+			}
+			fmt.Printf("(%s: %s)\n", p.name, wholeSeconds(time.Since(start)))
+			results = append(results, rs...)
 		}
-		fmt.Printf("(%s: %s)\n", p.name, wholeSeconds(time.Since(start)))
-		results = append(results, rs...)
+		got, err := cfg.answers(p)
+		check(err)
+		ref := filepath.Join(root, configRefs, p.name+".txt")
+		switch {
+		case *refresh:
+			// A package that has no configure has no file.
+			if len(got) > 0 {
+				check(os.MkdirAll(filepath.Dir(ref), 0o755))
+				check(writeReference(ref, got))
+			}
+		case *cc == "":
+			want, err := readReference(ref)
+			switch {
+			case errors.Is(err, os.ErrNotExist) && len(got) == 0:
+			case errors.Is(err, os.ErrNotExist):
+				configWorse++
+				fmt.Printf("worse: configure: %s has no reference answers: run -cc CC -refresh\n", p.name)
+			case len(got) == 0:
+				configWorse++
+				fmt.Printf("worse: configure: %s answered nothing\n", p.name)
+			default:
+				check(err)
+				compared[p.name] = true
+				differ = append(differ, differences(p.name, got, want)...)
+			}
+		}
+	}
+	if *cc == "" {
+		check(os.WriteFile(filepath.Join(cfg.dir, "config.txt"), []byte(formatDifferences(differ, causes)), 0o644))
+		configWorse += compareConfig(os.Stdout, trackedConfig, differ, compared)
+	}
+	if *nobuild || *only {
+		if configWorse > 0 {
+			os.Exit(1)
+		}
+		return
 	}
 	if *out == "" {
 		*out = filepath.Join(cfg.dir, "results.txt")
 	}
 	check(os.WriteFile(*out, []byte(format(results, comments)), 0o644))
 	fmt.Printf("results: %s\nlogs: %s\n", *out, filepath.Join(cfg.dir, "log"))
-	if worse := compare(os.Stdout, tracked, results, *runExpr == ""); worse > 0 {
+	if worse := compare(os.Stdout, tracked, results, *runExpr == ""); worse+configWorse > 0 {
 		os.Exit(1)
 	}
+}
+
+// needed reports whether another of the packages is built with name, which then
+// is built to the end.
+func needed(selected []pkg, name string) bool {
+	return slices.ContainsFunc(selected, func(p pkg) bool { return p.needs == name })
+}
+
+// throughConfigure are the steps up to configure, none without one.
+func throughConfigure(steps []step) []step {
+	i := slices.IndexFunc(steps, func(s step) bool { return s.name == "configure" })
+	return steps[:i+1]
+}
+
+// answers reads what configure answered where p was built.
+func (cfg *config) answers(p pkg) (answers, error) {
+	work := filepath.Join(cfg.dir, p.name)
+	return readAnswers(work, p.config, strings.NewReplacer(work, "$SRC", cfg.dir, "$BUILD", cfg.root, "$ROOT"))
 }
 
 // wholeSeconds rounds up: a package that takes under half a second did not
