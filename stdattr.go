@@ -382,7 +382,7 @@ func (l *lexer) stdEnum(h int, defines bool) declAttrs {
 		switch a.kind {
 		case 0, attrVisibility, attrAligned: // gcc does nothing with an alignment here
 		case attrPacked:
-			out.packed = true
+			out.packed, out.ofEnum = true, true
 		case attrMode:
 			if defines {
 				out.add(modeAttr(a.num | enumMode))

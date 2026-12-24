@@ -49,6 +49,7 @@ type declAttrs struct {
 	// last one, or the first that no enumerated type can have.
 	enumMode int
 
+	ofEnum       bool // packed stands behind enum or behind the body of one: the type's, not what is declared with it
 	afterKeyword bool // from "struct [[a]]": see stdTagOnly
 }
 
@@ -60,6 +61,7 @@ func (a *declAttrs) add(b declAttrs) {
 		a.enumMode = b.enumMode
 	}
 	a.packed = a.packed || b.packed
+	a.ofEnum = a.ofEnum || b.ofEnum
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
 }
@@ -198,7 +200,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 	case ds.enumDef == nil:
 	case ds.attrs.enumMode != 0: // also if it is packed
 		l.enumInMode(ds.named, ds.enumDef, machineModes[ds.attrs.enumMode-1])
-	case ds.attrs.packed:
+	case ds.attrs.packed && ds.attrs.ofEnum:
 		ds.named.setEnumKind(enumKind(ds.enumDef, true))
 	}
 	if ds.quals&qualRestrict != 0 && !isPtrType(ds.BaseType.Kind) && ds.BaseType.Kind != TypeTypeof {

@@ -591,6 +591,9 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 	case a.kind == attrMode:
 		return ATTR_MODE, a.num
 	case a.kind == attrPacked:
+		if at.onEnum {
+			return ATTR_PACKED, 1 // the enumerated type's: see declAttrs.ofEnum
+		}
 		return ATTR_PACKED, 0
 	case a.kind == attrAligned && at.onType:
 		return ATTR_ALIGNED, a.num
