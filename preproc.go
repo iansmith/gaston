@@ -148,6 +148,12 @@ var limitsHeader string
 //go:embed libc/stdio.h
 var stdioHeader string
 
+//go:embed libc/wchar.h
+var wcharHeader string
+
+//go:embed libc/wctype.h
+var wctypeHeader string
+
 // stdatomicHeader is the compiler's own <stdatomic.h>. A program for musl,
 // compiled with -nostdinc, finds the same file on its include path
 // (muslsrc.UserIncludeDirs).
@@ -222,85 +228,88 @@ intmax_t  imaxabs(intmax_t j);
 imaxdiv_t imaxdiv(intmax_t numer, intmax_t denom);
 intmax_t  strtoimax(const char *s, char **end, int base);
 uintmax_t strtoumax(const char *s, char **end, int base);
-#define PRId8 "d"
-#define PRId16 "d"
+typedef unsigned int wchar_t;
+intmax_t  wcstoimax(const wchar_t *s, wchar_t **end, int base);
+uintmax_t wcstoumax(const wchar_t *s, wchar_t **end, int base);
+#define PRId8 "hhd"
+#define PRId16 "hd"
 #define PRId32 "d"
 #define PRId64 "ld"
-#define PRIdLEAST8 "d"
-#define PRIdLEAST16 "d"
+#define PRIdLEAST8 "hhd"
+#define PRIdLEAST16 "hd"
 #define PRIdLEAST32 "d"
 #define PRIdLEAST64 "ld"
-#define PRIdFAST8 "d"
+#define PRIdFAST8 "hhd"
 #define PRIdFAST16 "ld"
 #define PRIdFAST32 "ld"
 #define PRIdFAST64 "ld"
 #define PRIdMAX "ld"
 #define PRIdPTR "ld"
-#define PRIi8 "i"
-#define PRIi16 "i"
+#define PRIi8 "hhi"
+#define PRIi16 "hi"
 #define PRIi32 "i"
 #define PRIi64 "li"
-#define PRIiLEAST8 "i"
-#define PRIiLEAST16 "i"
+#define PRIiLEAST8 "hhi"
+#define PRIiLEAST16 "hi"
 #define PRIiLEAST32 "i"
 #define PRIiLEAST64 "li"
-#define PRIiFAST8 "i"
+#define PRIiFAST8 "hhi"
 #define PRIiFAST16 "li"
 #define PRIiFAST32 "li"
 #define PRIiFAST64 "li"
 #define PRIiMAX "li"
 #define PRIiPTR "li"
-#define PRIo8 "o"
-#define PRIo16 "o"
+#define PRIo8 "hho"
+#define PRIo16 "ho"
 #define PRIo32 "o"
 #define PRIo64 "lo"
-#define PRIoLEAST8 "o"
-#define PRIoLEAST16 "o"
+#define PRIoLEAST8 "hho"
+#define PRIoLEAST16 "ho"
 #define PRIoLEAST32 "o"
 #define PRIoLEAST64 "lo"
-#define PRIoFAST8 "o"
+#define PRIoFAST8 "hho"
 #define PRIoFAST16 "lo"
 #define PRIoFAST32 "lo"
 #define PRIoFAST64 "lo"
 #define PRIoMAX "lo"
 #define PRIoPTR "lo"
-#define PRIu8 "u"
-#define PRIu16 "u"
+#define PRIu8 "hhu"
+#define PRIu16 "hu"
 #define PRIu32 "u"
 #define PRIu64 "lu"
-#define PRIuLEAST8 "u"
-#define PRIuLEAST16 "u"
+#define PRIuLEAST8 "hhu"
+#define PRIuLEAST16 "hu"
 #define PRIuLEAST32 "u"
 #define PRIuLEAST64 "lu"
-#define PRIuFAST8 "u"
+#define PRIuFAST8 "hhu"
 #define PRIuFAST16 "lu"
 #define PRIuFAST32 "lu"
 #define PRIuFAST64 "lu"
 #define PRIuMAX "lu"
 #define PRIuPTR "lu"
-#define PRIx8 "x"
-#define PRIx16 "x"
+#define PRIx8 "hhx"
+#define PRIx16 "hx"
 #define PRIx32 "x"
 #define PRIx64 "lx"
-#define PRIxLEAST8 "x"
-#define PRIxLEAST16 "x"
+#define PRIxLEAST8 "hhx"
+#define PRIxLEAST16 "hx"
 #define PRIxLEAST32 "x"
 #define PRIxLEAST64 "lx"
-#define PRIxFAST8 "x"
+#define PRIxFAST8 "hhx"
 #define PRIxFAST16 "lx"
 #define PRIxFAST32 "lx"
 #define PRIxFAST64 "lx"
 #define PRIxMAX "lx"
 #define PRIxPTR "lx"
-#define PRIX8 "X"
-#define PRIX16 "X"
+#define PRIX8 "hhX"
+#define PRIX16 "hX"
 #define PRIX32 "X"
 #define PRIX64 "lX"
-#define PRIXLEAST8 "X"
-#define PRIXLEAST16 "X"
+#define PRIXLEAST8 "hhX"
+#define PRIXLEAST16 "hX"
 #define PRIXLEAST32 "X"
 #define PRIXLEAST64 "lX"
-#define PRIXFAST8 "X"
+#define PRIXFAST8 "hhX"
 #define PRIXFAST16 "lX"
 #define PRIXFAST32 "lX"
 #define PRIXFAST64 "lX"
@@ -432,6 +441,7 @@ struct lconv {
 #define LC_MONETARY 3
 #define LC_NUMERIC  4
 #define LC_TIME     5
+#define LC_MESSAGES 6
 char *setlocale(int category, const char *locale);
 struct lconv *localeconv(void);
 #endif
@@ -585,7 +595,9 @@ size_t strxfrm(char *dst, const char *src, size_t n);
 char  *strpbrk(const char *s, const char *accept);
 #endif
 `,
-	"stdio.h": stdioHeader,
+	"stdio.h":  stdioHeader,
+	"wchar.h":  wcharHeader,
+	"wctype.h": wctypeHeader,
 	"stdlib.h": `
 /* gaston built-in <stdlib.h> */
 #ifndef _STDLIB_H
@@ -620,7 +632,8 @@ typedef struct { int quot; int rem; } div_t;
 typedef struct { long quot; long rem; } ldiv_t;
 typedef struct { long long quot; long long rem; } lldiv_t;
 #define NULL 0
-#define MB_CUR_MAX 1
+size_t __locale_mb_cur_max(void);
+#define MB_CUR_MAX __locale_mb_cur_max()
 long long atoll(const char *s);
 float strtof(const char *s, char **end);
 long double strtold(const char *s, char **end);
@@ -1096,7 +1109,7 @@ long double nanl(const char *tag);
 #define FP_FAST_FMAF 1
 #define MATH_ERRNO     1
 #define MATH_ERREXCEPT 2
-#define math_errhandling (MATH_ERRNO | MATH_ERREXCEPT)
+#define math_errhandling MATH_ERRNO
 #define fpclassify(x) __builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, x)
 #define isfinite(x)   __builtin_isfinite(x)
 #define isinf(x)      __builtin_isinf_sign(x)

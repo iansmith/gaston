@@ -11,7 +11,7 @@ import (
 // bothForms are the headers that gaston has in libc/ and built in: which of the
 // two a program gets depends on whether the gaston that compiles it has a
 // libc/.
-var bothForms = []string{"fenv.h", "float.h", "limits.h", "stdarg.h", "stddef.h", "stdint.h", "stdio.h"}
+var bothForms = []string{"fenv.h", "float.h", "limits.h", "stdarg.h", "stddef.h", "stdint.h", "stdio.h", "wchar.h", "wctype.h"}
 
 // TestHeaderFormsDeclareTheSame compares what the two forms declare. <float.h>
 // is alone in having two texts: they differ on long double.

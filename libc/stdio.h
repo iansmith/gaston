@@ -28,7 +28,7 @@ typedef long fpos_t;
 #define _IOFBF 0
 #define _IOLBF 1
 #define _IONBF 2
-#define BUFSIZ 1024
+#define BUFSIZ 512
 #define FOPEN_MAX 16
 #define FILENAME_MAX 4096
 #define L_tmpnam 8
