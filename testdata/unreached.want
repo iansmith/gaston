@@ -1,0 +1,7 @@
+known switch: 4095
+evaluated: 1505
+falls: 6031
+labels: 3 3
+unknown switch: 5 10 20
+loops: 4 5 6 7 108 109 10 11 12 13 14 15
+reached: 2047
