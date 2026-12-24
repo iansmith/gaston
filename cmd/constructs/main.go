@@ -46,6 +46,7 @@ import (
 	"time"
 
 	"gaston/internal/muslsrc"
+	"gaston/internal/rundir"
 )
 
 type config struct {
@@ -241,15 +242,20 @@ func preprocess(gaston string, u unit) ([]byte, error) {
 		args = append(args, "-U", name)
 	}
 	args = append(args, u.args...)
-	cmd := exec.CommandContext(ctx, gaston, append(args, u.path)...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	var stdout, stderr bytes.Buffer
+	_, err := rundir.Run(func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, gaston, append(args, u.path)...)
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		return cmd
+	})
+	if rundir.CannotStart(err) {
+		return nil, fmt.Errorf("cannot start %s: %w", gaston, err)
+	}
 	if err != nil {
 		first, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
 		return nil, fmt.Errorf("%s: %v: %s", u.path, err, first)
 	}
-	return out, nil
+	return stdout.Bytes(), nil
 }
 
 // stat is what the survey knows about one construct.
