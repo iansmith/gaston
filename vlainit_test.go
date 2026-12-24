@@ -43,3 +43,19 @@ func TestSizesInParameterLists(t *testing.T) {
 	})
 	checkGccProgram(t, "testdata/vla_param_sizes.want", "testdata/vla_param_sizes.c")
 }
+
+// TestFunctionVariablyModified: a function has linkage, and so no variably
+// modified type (C11 6.7.6.2p2), not even where it is declared in a block.
+// gaston took such declarations.
+func TestFunctionVariablyModified(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{always, "int (*xf(void))[i];", false},
+		{always, "extern int (*xf(void))[i];", false},
+		{always, "typedef int xt[i]; xt *xf(void);", false},
+		{always, "typedef int xt[i]; typedef xt *xg(void); xg xf;", false},
+		{ok, "int (*(*xf)(void))[i]; (void)xf;", false},
+		{ok, "typedef int xt[i]; typedef xt *xf(void); xf *xg; (void)xg;", false},
+		{ok, "int xa[i]; __typeof__(&xa) xf(void);", false},
+		{ok, "int xf(int (*a)[i]);", false},
+	})
+}
