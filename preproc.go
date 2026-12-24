@@ -1367,7 +1367,7 @@ void __tgmath_real_function_with_complex_argument(void);
 /* gaston built-in <time.h> */
 #ifndef _TIME_H
 #define _TIME_H
-typedef unsigned long size_t;
+` + gastonFeatures + `typedef unsigned long size_t;
 typedef long time_t;
 typedef long clock_t;
 typedef long suseconds_t;
@@ -1394,6 +1394,21 @@ size_t strftime(char *s, size_t max, const char *fmt, const struct tm *tm);
 #define CLOCKS_PER_SEC 1000000L
 char *asctime(const struct tm *tm);
 char *ctime(const time_t *t);
+#ifdef _GASTON_POSIX
+typedef struct __locale_t *locale_t;
+size_t strftime_l(char *s, size_t max, const char *fmt, const struct tm *tm, locale_t loc);
+struct tm *gmtime_r(const time_t *timep, struct tm *result);
+struct tm *localtime_r(const time_t *timep, struct tm *result);
+char *asctime_r(const struct tm *tm, char *buf);
+char *ctime_r(const time_t *timep, char *buf);
+void tzset(void);
+#endif
+#ifdef _GASTON_XOPEN
+char *strptime(const char *s, const char *format, struct tm *tm);
+#endif
+#ifdef _GASTON_BSD
+time_t timegm(struct tm *tm);
+#endif
 #endif
 `,
 	"sys/mman.h": `
