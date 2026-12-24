@@ -1075,7 +1075,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		return IRAddr{}
 	case "__builtin_va_copy":
 		dst := g.genExpr(n.Children[0])
-		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(vaListDef().Size)})
+		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(vaListDef().mustSize())})
 		return IRAddr{}
 	case "__builtin_va_end":
 		g.genExpr(n.Children[0]) // for side effects

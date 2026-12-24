@@ -102,7 +102,8 @@ func (st *symTable) constPart(n *Node) (plan *initPlan, off int, f *StructField,
 		if member.IsBitField {
 			f = member
 		}
-		return plan, off + member.ByteOffset, f, true
+		at, err := member.constOffset()
+		return plan, off + at, f, err == nil
 
 	case KindIndexExpr:
 		array := n.Children[0]
@@ -126,7 +127,8 @@ func (st *symTable) constPart(n *Node) (plan *initPlan, off int, f *StructField,
 		if !ok || f != nil {
 			return nil, 0, nil, false
 		}
-		return plan, off + int(i.ival*st.constStride(array)), nil, true
+		stride, ok := st.constStride(array)
+		return plan, off + int(i.ival*stride), nil, ok
 	}
 	return nil, 0, nil, false
 }
@@ -167,7 +169,10 @@ func (l *initLeaf) bits(st *symTable) (lo, hi int) {
 	case l.Bits != nil:
 		return lo + l.Bits.BitOffset, lo + l.Bits.BitOffset + l.Bits.BitWidth
 	case l.Type == TypeStruct:
-		size, _, _ := layoutOf(structCType(l.Tag), st.structDefs)
+		size, _, err := layoutOf(structCType(l.Tag), st.structDefs)
+		if err != nil {
+			return lo, lo
+		}
 		return lo, lo + size*8
 	}
 	size, _ := scalarSize(l.Type)

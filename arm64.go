@@ -341,7 +341,7 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 			}
 			var size int
 			if sd, ok := g.structDefs[tag]; ok {
-				size = sd.SizeBytes(g.structDefs)
+				size = sd.mustSize()
 			}
 			switch {
 			case size <= 8:
@@ -368,7 +368,7 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 	// Struct return (>16 bytes): X8 holds the caller's destination pointer on entry.
 	// Save it before any inner call can clobber it.
 	if fn.ReturnStructTag != "" {
-		if sd, ok := g.structDefs[fn.ReturnStructTag]; ok && sd.SizeBytes(g.structDefs) > 16 {
+		if sd, ok := g.structDefs[fn.ReturnStructTag]; ok && sd.mustSize() > 16 {
 			if off, ok2 := f.offsets["__x8_save"]; ok2 {
 				g.insnf("MOVD R8, %d(RSP)", off)
 			}
@@ -565,7 +565,7 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 		case IRStructCopy:
 			g.structBase(f, q.Src1, "R9")
 			g.structBase(f, q.Dst, "R10")
-			g.copyMem("R10", 0, "R9", 0, q.Src2.IVal)
+			g.copyMem("R10", 0, "R9", 0, q.copyCount())
 
 		case IRParam:
 			if q.TypeHint == TypeStruct {
@@ -939,7 +939,7 @@ func (g *arm64Gen) emitCall(f *frame, fn *IRFunc, q Quad) {
 			sd := g.structDefs[p.structTag]
 			size := 0
 			if sd != nil {
-				size = sd.SizeBytes(g.structDefs)
+				size = sd.mustSize()
 			}
 			switch {
 			case size <= 8:
@@ -979,7 +979,7 @@ func (g *arm64Gen) emitCall(f *frame, fn *IRFunc, q Quad) {
 		sd := g.structDefs[q.StructTag]
 		size := 0
 		if sd != nil {
-			size = sd.SizeBytes(g.structDefs)
+			size = sd.mustSize()
 		}
 		if size > 16 {
 			// X8 = destination address; callee writes through it.
@@ -1039,7 +1039,7 @@ func (g *arm64Gen) emitStructReturn(f *frame, q Quad) {
 	sd := g.structDefs[q.StructTag]
 	size := 0
 	if sd != nil {
-		size = sd.SizeBytes(g.structDefs)
+		size = sd.mustSize()
 	}
 	// R9 = base address of source struct
 	g.structBase(f, q.Src1, "R9")

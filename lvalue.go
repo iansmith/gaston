@@ -162,7 +162,7 @@ func (g *irGen) genLVal(n *Node) lval {
 			lv = lval{base: g.genExpr(n.Children[0])}
 		}
 		lv.ct = ct
-		lv.off += f.ByteOffset
+		lv.off += f.mustOffset()
 		if f.IsBitField {
 			lv.bf = f
 		}

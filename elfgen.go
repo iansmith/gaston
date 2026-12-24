@@ -1160,7 +1160,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRStructCopy:
 			g.aggregateBase(q.Src1, 11)
 			g.aggregateBase(q.Dst, 10)
-			g.copyBlock(10, 11, q.Src2.IVal)
+			g.copyBlock(10, 11, q.copyCount())
 
 		case IRParam, IRFParam:
 			g.pendingParams = append(g.pendingParams, paramArg{

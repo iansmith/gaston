@@ -71,7 +71,7 @@ func hfaMembers(tag string, structDefs map[string]*StructDef) (elem TypeKind, n 
 			if es == 0 {
 				continue
 			}
-			count = f.ByteSize / es
+			count = f.mustBytes() / es
 		}
 		fn := 1
 		if kind == TypeStruct {
@@ -126,7 +126,7 @@ func structAlign16(tag string, structDefs map[string]*StructDef) bool {
 // structSize is the size in bytes of the struct named tag, 0 if unknown.
 func structSize(tag string, structDefs map[string]*StructDef) int {
 	if sd := structDefs[tag]; sd != nil {
-		return sd.SizeBytes(structDefs)
+		return sd.mustSize()
 	}
 	return 0
 }

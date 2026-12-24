@@ -435,14 +435,14 @@ func variablePointee(n *Node) bool {
 }
 
 // constStride returns the scale of integer arithmetic on the pointer or array
-// n, or 0 if n is neither.
-func (st *symTable) constStride(n *Node) int64 {
+// n, or 0 if n is neither. ok is false if only the running program knows it.
+func (st *symTable) constStride(n *Node) (stride int64, ok bool) {
 	if ct := decay(typeOf(n)); isPtrType(ct.Kind) {
 		var errs []string // reported when the expression was checked
-		size, _, _ := layoutOf(st.pointee(n, &errs), st.structDefs)
-		return int64(size)
+		size, _, err := layoutOf(st.pointee(n, &errs), st.structDefs)
+		return int64(size), !isRunTime(err)
 	}
-	return 0
+	return 0, true
 }
 
 func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
@@ -470,7 +470,11 @@ func (st *symTable) constBinOp(n *Node, l, r constVal) (constVal, bool) {
 	if variablePointee(ln) || variablePointee(rn) {
 		return none, false
 	}
-	ls, rs := st.constStride(ln), st.constStride(rn)
+	ls, lok := st.constStride(ln)
+	rs, rok := st.constStride(rn)
+	if !lok || !rok {
+		return none, false
+	}
 	switch {
 	case n.Op == "+" && ls != 0 && rs == 0 && !r.isAddr():
 		l.ival += r.ival * ls
@@ -573,7 +577,10 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 		if !ok || base.isFP || variablePointee(n.Children[0]) {
 			return none, false
 		}
-		stride := st.constStride(n.Children[0])
+		stride, ok := st.constStride(n.Children[0])
+		if !ok {
+			return none, false
+		}
 		return index(base, n.Children[1], stride)
 
 	case KindDeref:
@@ -594,8 +601,9 @@ func (st *symTable) constAddr(n *Node) (constVal, bool) {
 		} else {
 			base, ok = st.constAddr(n.Children[0])
 		}
-		base.ival += int64(f.ByteOffset)
-		return base, ok && !base.isFP
+		off, err := f.constOffset()
+		base.ival += int64(off)
+		return base, ok && err == nil && !base.isFP
 
 	case KindStrLit:
 		return constVal{lit: n}, true

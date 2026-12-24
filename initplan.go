@@ -849,14 +849,14 @@ func (p *initPlanner) locate(t initType, off, idx int) (initType, int, *StructFi
 		// Only the member initialized last counts.
 		key := unionKey{off, t.tag}
 		if last, ok := p.pickedMember(key); ok && last != idx {
-			p.drop(off, sd.SizeBytes(defs))
+			p.drop(off, sd.mustSize())
 		}
 		p.picked[key], p.pickedAt[key] = idx, len(p.spans)
 		if p.ranged > 0 {
 			p.picks = append(p.picks, key)
 		}
 	}
-	return initTypeOf(fieldCType(f)), off + f.ByteOffset, f
+	return initTypeOf(fieldCType(f)), off + f.mustOffset(), f
 }
 
 // value initializes an object of type t from the next value in c, which has

@@ -93,7 +93,8 @@ func naturalLayout(ct *CType, defs map[string]*StructDef) (size, align int, err 
 		if sd == nil {
 			return 0, 0, fmt.Errorf("struct or union '%s' is incomplete", writtenTag(ct.Tag))
 		}
-		return sd.Size, sd.Align, nil
+		size, err = sd.constSize()
+		return size, sd.Align, err
 	case TypeIntArray:
 		size, align, err = layoutOf(ct.Pointee, defs)
 		if err != nil {
@@ -325,11 +326,11 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				// Under #pragma pack gcc puts a bit-field at the next bit,
 				// whatever the limit, and its type's alignment, limited,
 				// counts for the struct.
-				f.ByteOffset, f.BitOffset = pos, bit
+				f.fixedOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
 				sd.Align = max(sd.Align, limitAlign(align, n.Pack))
 			} else if packed {
-				f.ByteOffset, f.BitOffset = pos, bit
+				f.fixedOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
 			} else if align != size {
 				// gcc's rule for a type with another alignment: the field may
@@ -337,14 +338,14 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				if start := pos%align*8 + bit; alignUp(start+child.BitWidth, align*8) > size/align*align*8 {
 					pos, bit = alignUp(bytes(), align), 0
 				}
-				f.ByteOffset, f.BitOffset = pos, bit
+				f.fixedOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
 				sd.Align = max(sd.Align, align)
 			} else {
 				if pos%size*8+bit+child.BitWidth > unit {
 					pos, bit = alignUp(bytes(), size), 0
 				}
-				f.ByteOffset, f.BitOffset = pos/size*size, pos%size*8+bit
+				f.fixedOffset, f.BitOffset = pos/size*size, pos%size*8+bit
 				if size > sd.Align {
 					sd.Align = size
 				}
@@ -394,7 +395,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			fail(child.Name, errTooLarge)
 			continue
 		}
-		f.ByteOffset, f.ByteSize = off, size
+		f.fixedOffset, f.fixedBytes = off, size
 		sd.Fields = append(sd.Fields, f)
 		pos, bit = off+size, 0
 		end = max(end, pos)
@@ -402,6 +403,6 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 	if n.Align > sd.Align {
 		sd.Align = n.Align
 	}
-	sd.Size = alignUp(end, sd.Align)
+	sd.fixedSize = alignUp(end, sd.Align)
 	return sd
 }
