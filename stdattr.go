@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -111,6 +112,13 @@ func (l *lexer) stdAttrs(lval *yySymType) int {
 		if !more {
 			l.goTo(from)
 		}
+	}
+	if l.prevTok == ENUM {
+		// Here and not in stdEnum, which the parser calls when the attributes
+		// behind these, whose order with them counts, have been read.
+		spec.attrs = slices.DeleteFunc(spec.attrs, func(a stdAttr) bool {
+			return (a.kind == attrPacked || a.kind == attrAligned) && l.enumIgnores(a.declAttr)
+		})
 	}
 	l.std = append(l.std, spec)
 	lval.ival = len(l.std) - 1
@@ -521,7 +529,7 @@ func (l *lexer) stdEnum(h int, defines bool) declAttrs {
 	out := declAttrs{afterKeyword: true}
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0, attrCopy, attrAligned: // gcc does nothing with an alignment here
+		case 0, attrCopy: // an alignment says nothing here: enumIgnores
 		case attrVisibility, attrStandard:
 			l.stdOnTag(a, &out)
 		case attrPacked:
