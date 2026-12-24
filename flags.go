@@ -44,7 +44,7 @@ var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
 	`(no-)?(fast-math|unsafe-math-optimizations|finite-math-only|signed-zeros|trapping-math|math-errno|associative-math|reciprocal-math)`,
 	// Floating point is computed as written: nothing is contracted or folded
 	// across the rounding mode.
-	`(no-)?rounding-math`, `(no-)?signaling-nans`, `fp-contract=.*`, `excess-precision=.*`,
+	`(no-)?rounding-math`, `(no-)?signaling-nans`, `fp-contract=.*`, `excess-precision=(fast|standard)`,
 	// Sections per function only help --gc-sections make the output smaller.
 	`(no-)?function-sections`, `(no-)?data-sections`,
 	// Off is how gaston is.
@@ -83,6 +83,8 @@ var refusedF = []struct{ pattern, why string }{
 	{`short-(enums|wchar)|pack-struct`, "the ABI cannot be changed"},
 	{`open(mp|acc)`, "OpenMP and OpenACC are not supported"},
 	{`trapv`, "overflow does not trap"},
+	// The other values: 16 is about _Float16.
+	{`excess-precision=`, "there is no _Float16; only fast and standard are"},
 }
 
 // The spellings gcc 13.3 takes of its optimization and dump options, one a

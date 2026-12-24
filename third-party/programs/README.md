@@ -176,6 +176,11 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
 - `--param name=value` is accepted for the parameters GCC 13 has, and the value
   is not checked: `--param=ssp-buffer-size=0`, which gcc refuses as out of
   range, passes.
+- No `-O` level defines `__OPTIMIZE__` or takes `__NO_INLINE__` away, as GCC
+  does: gaston compiles as `gcc -O0` at every level, and code under
+  `#ifdef __OPTIMIZE__` commonly relies on the optimizer removing calls of
+  functions that are declared and nowhere defined (fortify wrappers,
+  `BUILD_BUG`), which would then not link.
 
 ## Random programs
 
