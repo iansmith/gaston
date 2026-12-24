@@ -137,6 +137,8 @@ The stages, in order: `generate` (`go generate .` changes nothing), `vet` (build
 | `-install` | install the rebuilt archive and headers instead of comparing them: for a change that alters the code gaston generates |
 | `-only a,b`, `-skip a,b` | run only, or all but, these stages |
 | `-j N` | parallel jobs of every stage (default 4) |
+| `-framecheck` | run the `test` stage with `GASTON_FRAMECHECK=1`, the run-time check of shared stack storage |
+| `-hybrid-ld` | also run the hybrid libc-test modes with gaston as the linker |
 | `-buildsys` | also build the programs with their own build systems |
 | `-randprog A-B` | also compare the random programs of these seeds with gcc (needs csmith) |
 | `-list` | print the commands and run nothing |
