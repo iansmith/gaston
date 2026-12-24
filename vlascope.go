@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // vlascope.go — the storage of variable length arrays is released when their
@@ -155,7 +156,11 @@ func (c *jumpChecker) walk(n *Node, inSwitch int) {
 	}
 	switch n.Kind {
 	case KindVarDecl:
-		if variablyModified(typeOf(n)) {
+		// The size of an array type that a declaration computes counts like
+		// a variable of that type: a typedef declares nothing else. That of
+		// a type name in an expression is set where it is used (withSizes).
+		isSize := strings.HasPrefix(n.Name, sizeVarPrefix) && len(n.Children) > 0
+		if variablyModified(typeOf(n)) || isSize {
 			c.scope = append(c.scope, n)
 		}
 	case KindCompound, KindStmtExpr, KindFor:

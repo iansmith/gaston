@@ -516,3 +516,27 @@ func TestFlexibleArrayInit(t *testing.T) {
 		{always, "union fu { int n; int a[]; };", true},
 	})
 }
+
+// TestJumpIntoTypedefScope: a jump does not enter the scope of an identifier
+// with a variably modified type, which a typedef name is too (C11 6.8.6.1p1,
+// 6.8.4.2p2). A type name in an expression declares nothing.
+func TestJumpIntoTypedefScope(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int f(int n) { typedef int T[n]; goto m; m: return sizeof(T); }", true},
+		{ok, "int f(int n) { goto m; { typedef int T[n]; } m: return n; }", true},
+		{ok, "int f(int n) { goto m; typedef int T[3]; m: return sizeof(T); }", true},
+		{ok, "int f(int n) { m: ; typedef int T[n]; if (n--) goto m; return sizeof(T); }", true},
+		{ok, "int f(int n) { goto m; n = sizeof(int[n]) + sizeof(*(int (*)[n])0) + _Alignof(char[n]); m: return n; }", true},
+		{ok, "int f(int n) { goto m; for (int i = sizeof(int[n]); i; i--) ; if (sizeof(int[n])) n++; m: return n; }", true},
+		{ok, "int f(int n) { switch (n) { case 0: { typedef int T[n]; } default: return 1; } return 0; }", true},
+		{ok, "int f(int n) { switch (n) { case 0: n = sizeof(char[n]); case 1: n += sizeof(*(int (*)[n])0); default: return 1; } return 0; }", true},
+		{ok, "int f(int n, int a[n][n]) { if (n) goto m; n++; m: return sizeof a[0]; }", true},
+		{always, "int f(int n) { goto m; typedef int T[n]; m: return 0; }", true},
+		{always, "int f(int n) { goto m; typedef int (*T)[n]; m: return 0; }", true},
+		{always, "int f(int n) { goto m; typedef int T[n], U; m: return 0; }", true},
+		{always, "int f(int n) { goto m; typedef __typeof(int[n]) T; m: return 0; }", true},
+		{always, "int f(int n) { goto m; { typedef int T[n]; m: return sizeof(T); } }", true},
+		{always, "int f(int n) { switch (n) { case 0: ; typedef int T[n]; default: return 1; } return 0; }", true},
+		{always, "int f(int n) { switch (n) { typedef int T[n]; default: return 1; } return 0; }", true},
+	})
+}
