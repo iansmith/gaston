@@ -324,6 +324,7 @@ type derivation struct {
 	params []*Node    // function
 	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
 	old    bool       // function: that of an old-style definition, whose names are no longer here
+	empty  bool       // function: "()", in a mode where that is no prototype
 }
 
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
@@ -360,7 +361,7 @@ func (l *lexer) funcDeriv(params []*Node) derivation {
 			l.Error("'void' as only parameter may not be qualified")
 		}
 	}
-	return derivation{kind: TypeFuncPtr, params: params}
+	return derivation{kind: TypeFuncPtr, params: params, empty: len(params) == 0 && !emptyIsVoid()}
 }
 
 // declContext is what a declarator is part of.
@@ -546,6 +547,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				l.Error(fmt.Sprintf("%s declared as function returning a function or an array", name))
 			}
 			l.namesOnly(dv)
+			l.strictDeclarator(dv)
 			ct = funcTypeCType(ct, dv.params)
 			ct.Fn.NoProto = ct.Fn.NoProto || len(dv.names) > 0 || dv.old
 		case TypeIntArray:
@@ -882,6 +884,7 @@ type funcHead struct {
 
 // beginFunction starts a function definition.
 func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
+	l.strictDefinition(d)
 	ct, _ := l.declared(ds, d, inVariable)
 	ct = l.keepsVoid(ds, d, ct)
 	l.checkDefinitionStorage(ds)
@@ -1326,8 +1329,10 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 	storage := l.storageOfLiteral(ds)
 	l.noAlignas(ds, "a type name")
 	l.noAutoType(ds)
+	l.inTypeName, l.unproto = true, 0
 	ct, sizes := l.declared(ds, d, inTypeName)
-	return &TypeName{CT: ct, sizes: sizes, storage: storage}
+	l.inTypeName = false
+	return &TypeName{CT: ct, sizes: sizes, storage: storage, unproto: l.unproto}
 }
 
 // withSizes makes e, an expression that uses tn, compute the sizes of the

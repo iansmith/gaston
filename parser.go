@@ -3209,7 +3209,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:875
 		{
-			yyVAL.node = yylex.(*lexer).castType(yylex.(*lexer).plainType(yyDollar[2].tname, "a cast")).node(KindCast)
+			yyVAL.node = yylex.(*lexer).castType(yylex.(*lexer).castName(yyDollar[2].tname, yyDollar[4].node)).node(KindCast)
 			yyVAL.node.Children = []*Node{yyDollar[4].node}
 			yyVAL.node = yylex.(*lexer).withSizes(yyDollar[2].tname, yyVAL.node)
 			yyVAL.node.Pos = yyDollar[1].pos
