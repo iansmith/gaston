@@ -596,7 +596,10 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 					l.arrayBound(d, n)
 				}
 			}
-			if ctx == inParam && !isConst {
+			// The bounds of a type name in a parameter list are like those of
+			// a parameter.
+			inList := ctx == inTypeName && len(l.scope.protos) > 0
+			if (ctx == inParam || inList) && !isConst {
 				l.checkBound(dv.bound, name)
 				if decays {
 					// The parameter is a pointer, and its bound is evaluated
@@ -639,7 +642,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				// In a parameter list; at file scope gcc has an error as well.
 				l.Error(vlaMember)
 				ct = arrayCType(ct, 1)
-			case ctx == inMember || l.atFileScope() && ctx != inParam && (ctx != inTypeName || len(l.scope.protos) == 0):
+			case ctx == inMember || l.atFileScope() && ctx != inParam && !inList:
 				ct = arrayCType(ct, l.strictConstInt(dv.bound)) // reports the error
 			default:
 				var size *Node
@@ -969,7 +972,7 @@ func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
 	for _, name := range l.usedFuncNames {
 		h.sizes = append(h.sizes, l.funcNameDecl(name))
 	}
-	body.Children = append(h.sizes, body.Children...)
+	body.Children = append(append(l.takeSizeVars(), h.sizes...), body.Children...)
 	h.node.Children = append(h.node.Children, body)
 	return l.inlineDeclared(h.node)
 }
@@ -1340,9 +1343,28 @@ func (l *lexer) addPending(n *Node) {
 
 // withPending returns the pending definitions followed by nodes.
 func (l *lexer) withPending(nodes []*Node) []*Node {
+	if l.atFileScope() {
+		l.takeSizeVars()
+	}
 	out := append(l.pending, nodes...)
 	l.pending = nil
 	return out
+}
+
+// takeSizeVars removes from what is pending at file scope the variables that
+// withSizes declared: those of a parameter list. In a function definition they
+// belong to the body, and nothing evaluates a prototype.
+func (l *lexer) takeSizeVars() []*Node {
+	var sizes, others []*Node
+	for _, n := range l.pending {
+		if strings.HasPrefix(n.Name, sizeVarPrefix) {
+			sizes = append(sizes, n)
+		} else {
+			others = append(others, n)
+		}
+	}
+	l.pending = others
+	return sizes
 }
 
 // beginBlock sets aside what the statement around a new block has pending.
