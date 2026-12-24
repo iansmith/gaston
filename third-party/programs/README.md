@@ -187,6 +187,7 @@ status. A seed names a program.
 go run ./cmd/randprog -seeds 1-200 -j 3     # floating point and packed structs
 go run ./cmd/randprog -seeds 57 -keep       # keep the files of a difference
 go run ./cmd/randprog -framecheck           # with GASTON_FRAMECHECK=1
+go run ./cmd/randprog -profile bitfields    # turn csmith towards one thing; -help lists the profiles
 ```
 
 `-float=false` and `-packed=false` leave those out. A seed whose program the

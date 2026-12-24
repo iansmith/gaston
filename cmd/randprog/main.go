@@ -9,6 +9,7 @@
 //	go run ./cmd/randprog -seeds 57 -keep       # keep the files of a difference
 //	go run ./cmd/randprog -framecheck           # with gaston's check of stack sharing
 //	go run ./cmd/randprog -float=false -packed=false
+//	go run ./cmd/randprog -profile bitfields    # see -help for the profiles
 //
 // Each seed gets one class:
 //
@@ -282,6 +283,7 @@ func main() {
 		packed     = flag.Bool("packed", true, "generate packed structs")
 		framecheck = flag.Bool("framecheck", false, "compile with GASTON_FRAMECHECK=1")
 		keep       = flag.Bool("keep", false, "keep the files of every seed that fails, and print where")
+		prof       = flag.String("profile", "default", "the `name` of what csmith is turned towards:"+profileHelp())
 		ref        = flag.String("cc", "build/musl-ref/sysroot/bin/musl-gcc", "the reference compiler")
 		headers    = flag.String("headers", "/usr/include/csmith", "csmith's `directory` of headers")
 	)
@@ -292,6 +294,10 @@ func main() {
 	}
 	if flag.NArg() > 0 {
 		fatalf("unexpected argument %q", flag.Arg(0))
+	}
+	chosen, ok := profiles[*prof]
+	if !ok {
+		fatalf("no -profile %q; the profiles are:%s", *prof, profileHelp())
 	}
 	csmith, err := exec.LookPath("csmith")
 	if err != nil {
@@ -350,6 +356,14 @@ func main() {
 	}
 	if *packed {
 		cfg.csmithFlags[1] = "--packed-struct"
+	}
+	cfg.csmithFlags = append(cfg.csmithFlags, chosen.args...)
+	if chosen.probs != "" {
+		file := filepath.Join(dir, "probabilities.txt")
+		if err := os.WriteFile(file, []byte(chosen.probs), 0o644); err != nil {
+			fatalf("%v", err)
+		}
+		cfg.csmithFlags = append(cfg.csmithFlags, "--probability-configuration", file)
 	}
 	mustRun(root, "go", "build", "-o", cfg.gaston, ".")
 	mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", cfg.lib, "-j", strconv.Itoa(max(*jobs, 1)))
