@@ -939,3 +939,45 @@ func TestInitDataLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestWeakAddressConstant: the address of a weak symbol that no declaration
+// so far defines is a constant, and whether it is null is not: the linker
+// makes it null if nothing defines the symbol. gcc refuses an initializer
+// that needs to know, "initializer element is not constant"; gaston stored
+// what holds for a symbol that is defined.
+func TestWeakAddressConstant(t *testing.T) {
+	const weak = "extern int xw __attribute__((weak)); void xwf(void) __attribute__((weak)); " +
+		"int xwd __attribute__((weak)) = 1; void xwfd(void) __attribute__((weak)); void xwfd(void) {} "
+	checkSeverities(t, []sevTest{
+		{ok, weak + "_Bool xb = &xwd; int xn = &xwd == 0, xm = xwfd == 0, xk = !&xwd;", true},
+		{ok, weak + "int xn = &xw == &i, xm = &xw == &xw; long xk = &xw - &xw, xq = (long)&xw + 4; int *xp = &xw; void (*xf)(void) = xwf;", true},
+		{ok, weak + "int xn = &xw || 1, xm = &xw && 0, xk = 1 || &xw, xj = 0 && &xw, xh = 1 ? 2 : &xw == 0, xg = sizeof(&xw == 0);", true},
+		{always, weak + "int xn = &xw == 0;", true},
+		{always, weak + "int xn = &xw != 0;", true},
+		{always, weak + "int xn = 0 == &xw;", true},
+		{always, weak + "int xn = xwf == 0;", true},
+		{always, weak + "int xn = !&xw;", true},
+		{always, weak + "int xn = !xwf;", true},
+		{always, weak + "int xn = &xw ? 1 : 2;", true},
+		{always, weak + "int xn = &xw && 1;", true},
+		{always, weak + "int xn = &xw || 0;", true},
+		{always, weak + "int xn = 1 && xwf;", true},
+		{always, weak + "int xn = 0 || &xw;", true},
+		{always, weak + "int xn = (long)&xw == 0;", true},
+		{always, weak + "int xn = (_Bool)&xw;", true},
+		{always, weak + "static _Bool xb = &xw;", true},
+		{always, weak + "static _Bool xb = xwf;", true},
+		{always, weak + "struct xs { _Bool b : 1; } xv = { &xw };", true},
+		{always, weak + "double xd = (double)(&xw != 0);", true},
+		{always, weak + "int xn = &xw == (int *)0 ? 1 : 2;", true},
+		{always, "extern int xw __attribute__((weak)); static int xn = &xw == 0;", false},
+		{ok, "extern int xw __attribute__((weak)); int xn = &xw == 0; _Bool xb = &xw; (void)xn; (void)xb;", false},
+	})
+}
+
+// TestWeakAddressConstantRun: the constants that remain with weak symbols
+// have gcc's values, and the tests that are no constants give at run time
+// what they give in gcc's program, where nothing defines the symbols.
+func TestWeakAddressConstantRun(t *testing.T) {
+	checkGccProgram(t, "testdata/weak_addr_const.want", "testdata/weak_addr_const.c")
+}

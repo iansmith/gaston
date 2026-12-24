@@ -764,7 +764,7 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		}
 		checkExpr(n.Children[0], st, errs)
 		v, ok := st.evalConst(n.Children[0])
-		if !ok {
+		if !ok || v.weak {
 			return fail("'%s': the first argument is not a constant", n.Name)
 		}
 		chosen, other := n.Children[2], n.Children[1]
