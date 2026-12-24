@@ -91,10 +91,11 @@ since PR #100, and it passes.
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
 diffutils, gzip, xz, tar, ncurses, expat, SQLite, curl and coreutils with their own `configure` and `make` and `CC="gaston -musl"`,
-BusyBox with its Kbuild, git with its Makefile and OpenSSL with its Configure,
+BusyBox with its Kbuild, git with its Makefile, OpenSSL with its Configure and
+CPython with its configure,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
 one for each test that automake's or GNU make's test driver, an Autotest
-suite or BusyBox's testsuite reports, and one for each script of git's and each recipe of OpenSSL's. It exits 1 on
+suite or BusyBox's testsuite reports, and one for each script of git's and each recipe of OpenSSL's and each test module of CPython's. It exits 1 on
 anything worse.
 
     go run ./cmd/buildsys                  # -run zstd, -j 4, -sysroot DIR, -timeout 30m
@@ -197,6 +198,33 @@ musl's are others. Configuring, compiling and linking take gaston 2 min 20 s
 and `musl-gcc -O0` 1 min 10 s at `-j 2` on a busy machine; the slice takes
 11 min 50 s on gaston's programs and 7 min 6 s on musl-gcc's (1,181 and 708 s
 of processor time).
+
+CPython 3.12.7 is a static `python` with 89 C modules built in
+(`workloads/buildsys-python-config.sh`: `MODULE_BUILDTYPE=static`, zlib from
+this run, no other library). Nothing had to be fixed or reduced: it compiles
+and links as it is, and `pyconfig.h` differs from the reference's in the size
+of `long double` alone. The configure step says three things of the build and
+nothing of the sources. Six modules of the test suite must be shared libraries
+and are left out. `_testinternalcapi`, which many tests want, has a weak
+definition of one function for the program that writes the frozen modules. And
+threads get a stack of 16 MiB: CPython lets C code recurse 10,000 deep, for
+which unoptimized code needs more than musl's 128 KiB, and more than the usual
+8 MiB in the first thread, so the test step raises that limit too (without
+both, a dozen test modules crash in either build).
+
+The test step (`workloads/buildsys-python-test.sh`) runs 275 of the suite's test
+modules, 23,293 tests, with CPython's own runner. They are chosen by subject:
+the types and statements, the parser and the compiler, the C API, and the
+modules written in C, those of files, processes and threads among them. Left
+out: what needs the network, `dlopen`, a terminal, Tk or a library that is not
+here (`_ctypes`, `_ssl`, `_sqlite3`, `_bz2`, `_lzma`, `dbm`, `readline`); the
+libraries that are Python alone (`asyncio`, `email`, `http`, `importlib`,
+`logging`, `unittest`, `urllib`, ...); `multiprocessing` and
+`concurrent.futures`, for the time; and one test of `test_capi`, which uses a
+`FILE` after closing it. gaston's build and musl-gcc's agree on every module:
+270 pass and five fail, on what musl does otherwise than glibc (`buildsys.txt`
+says what). At `-j 4` on a busy machine the package takes 6 min 30 s, the tests
+5 min 21 s of that; with `musl-gcc -O0`, 4 min 11 s and 3 min 25 s.
 
 The reference for a failure is the same run with another compiler, in
 `build/buildsys/ref`, so that `config.h` and `config.status` of the two builds of

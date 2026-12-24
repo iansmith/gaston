@@ -197,3 +197,8 @@ fetch curl-8.24.0 curl-8.24.0.tar.xz \
 fetch coreutils-9.5 coreutils-9.5.tar.xz \
 	cd328edeac92f6a665de9f323c93b712af1858bc2e0d88f3f7100469470a1b8a \
 	https://ftp.gnu.org/gnu/coreutils/coreutils-9.5.tar.xz
+# CPython, built by cmd/buildsys. The sum is the one in python.org's SPDX
+# document of the file (the same URL with .spdx.json after it).
+fetch Python-3.12.7 Python-3.12.7.tar.xz \
+	24887b92e2afd4a2ac602419ad4b596372f67ac9b077190f459aba390faf5550 \
+	https://www.python.org/ftp/python/3.12.7/Python-3.12.7.tar.xz

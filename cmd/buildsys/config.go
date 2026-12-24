@@ -43,7 +43,8 @@ var (
 	defineLine = regexp.MustCompile(`^#\s*define\s+([A-Za-z_]\w*)(?:\s+(.*))?$`)
 	checkLine  = regexp.MustCompile(`^(Checking .*?)\.\.\. (.*)$`)
 	defsOption = regexp.MustCompile(`-D([A-Za-z_]\w*)=((?:\\.|[^ \\])*)`)
-	compilers  = regexp.MustCompile(`[^ "'=]*/(gaston -musl|musl-gcc-static|musl-gcc -static)`)
+	// cc-musl is what workloads/buildsys-python-config.sh calls the reference by.
+	compilers = regexp.MustCompile(`[^ "'=]*/(gaston -musl( --sysroot=[^ "']*)?|musl-gcc-static|musl-gcc -static|cc-musl)`)
 )
 
 // noise are the answers that say nothing about the compiler.

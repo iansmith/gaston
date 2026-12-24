@@ -9,7 +9,7 @@ import (
 // slowest are the packages that take longest, the longest first: with -shards
 // they start before the others, so that none of them is left to run alone at
 // the end. A name that is not here only makes a run longer.
-var slowest = []string{"openssl", "coreutils", "git", "busybox", "make", "tar"}
+var slowest = []string{"openssl", "python", "coreutils", "git", "busybox", "make", "tar"}
 
 // startOrder is the order in which the selected packages are started: a
 // package that another one needs, then the slowest, then the list's order.
