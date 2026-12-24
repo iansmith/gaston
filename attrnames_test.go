@@ -54,7 +54,7 @@ func TestAttributeNames(t *testing.T) {
 	declare := func(names []string) string {
 		var b strings.Builder
 		for i, n := range names {
-			fmt.Fprintf(&b, "int v%d __attribute__((%s));\n", i, n)
+			fmt.Fprintf(&b, "int v%d __attribute__((%s));\n", i, withAttrArgs(n))
 		}
 		return b.String()
 	}
@@ -93,7 +93,7 @@ func TestAttributeNames(t *testing.T) {
 
 	// Not supported: an error each.
 	for n := range unsupportedAttrs {
-		if _, l := parseAttrs("int v __attribute__((" + n + "));"); l.errors != 1 || !strings.Contains(l.firstError, "'"+n+"' is not supported") {
+		if _, l := parseAttrs("int v __attribute__((" + withAttrArgs(n) + "));"); l.errors != 1 || !strings.Contains(l.firstError, "'"+n+"' is not supported") {
 			t.Errorf("%s: %d errors (%s)", n, l.errors, l.firstError)
 		}
 	}
