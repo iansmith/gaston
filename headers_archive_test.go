@@ -36,7 +36,7 @@ var standardFunctions = map[string]string{
 		"strspn strstr strtok memset strerror strlen strtok_r strnlen",
 	"time.h":  "clock difftime mktime time timespec_get asctime ctime gmtime localtime strftime",
 	"uchar.h": "mbrtoc16 c16rtomb mbrtoc32 c32rtomb",
-	"wchar.h": "fwprintf fwscanf swprintf swscanf vfwprintf vfwscanf vswprintf vswscanf vwprintf vwscanf wprintf wscanf fgetwc fgetws fputwc " +
+	"wchar.h": "fwprintf fwscanf swprintf swscanf vfwprintf vfwscanf vswprintf vswscanf vwprintf vwscanf wprintf wscanf fgetwc fputwc " +
 		"fputws fwide getwc getwchar putwc putwchar ungetwc wcstod wcstof wcstold wcstol wcstoll wcstoul wcstoull wcscpy wcsncpy " +
 		"wmemcpy wmemmove wcscat wcsncat wcscmp wcscoll wcsncmp wcsxfrm wmemcmp wcschr wcscspn wcspbrk wcsrchr wcsspn wcsstr wcstok " +
 		"wmemchr wcslen wmemset wcsftime btowc wctob mbsinit mbrlen mbrtowc wcrtomb mbsrtowcs wcsrtombs " +

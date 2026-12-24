@@ -23,15 +23,16 @@ Where the format is a string literal the compiler warns
 format that is made at run time gets no word.
 
 picolibc 1.8.6 has none of this in its narrow `printf` and `scanf`: there is no
-macro to set. Its wide streams are not in the archive either. Putting back the
+macro to set. Its wide streams, but for `fgetws`, are not in the archive either. Putting back the
 sources that `gaston-picolibc.patch` removes was tried, and none of them is fit:
 
 - `wprintf`, `swprintf` and the rest of the printing: the patch's `vfprintf.c`
   has no wide mode, so `vfwprintf.c` compiles to a second `vfprintf`.
 - `wscanf` and the rest: the patched `vfscanf.c` and `conv_flt.c` do not compile
   with it, with gcc either.
-- `fgetwc`, `getwchar`, `fgetws`: they read four bytes of input as one
-  character, so "abcd" is the single `0x64636261`.
+- `fgetwc`, `getwchar`: they read four bytes of input as one character, so
+  "abcd" is the single `0x64636261`. (`fgetws`, which did the same, is
+  `libc/fgetws.c` instead and is in the archive.)
 - `fputwc`, `putwchar`, `fputws`: ASCII is right, any other character is written
   as its low byte where musl reports an error.
 
