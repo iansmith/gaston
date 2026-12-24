@@ -59,6 +59,7 @@ var intSemanticsTests = []string{
 	"typeof_member",
 	"typeof_bitfield",
 	"typeof_param",
+	"addr_const_ops",
 	"typeof_types",
 	"ushort_param",
 	"wide_bitfields",
