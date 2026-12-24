@@ -131,9 +131,7 @@ func TestDefaultHeadersDeclareTheArchive(t *testing.T) {
 }
 
 // undeclaredList names the functions of the archive that no default header
-// declares, whatever a program defines:
-//
-//	GASTON_UPDATE_UNDECLARED=1 go test -run ArchiveFunctionsAreDeclared .
+// declares, whatever a program defines, in sections by why.
 const undeclaredList = "third-party/picolibc/undeclared.txt"
 
 // The table above has only the names somebody thought of. This one takes every
@@ -190,15 +188,6 @@ func TestArchiveFunctionsAreDeclared(t *testing.T) {
 		}
 	}
 	slices.Sort(undeclared)
-	if os.Getenv("GASTON_UPDATE_UNDECLARED") != "" {
-		text := "# Functions of libgastonc.a that no default header declares, one a line.\n" +
-			"# Written by TestArchiveFunctionsAreDeclared (headers_archive_test.go).\n" +
-			strings.Join(undeclared, "\n") + "\n"
-		if err := os.WriteFile(undeclaredList, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
 	text, err := os.ReadFile(undeclaredList)
 	if err != nil {
 		t.Fatal(err)
