@@ -56,6 +56,7 @@ func TestIdentifierOptions(t *testing.T) {
 		"dolsys.c": "#include <do.h>\nint a$b;\n",
 		"dol1.c":   "int a$b;\n",
 		"dolucn.c": "int \\u0024c;\n",
+		"dolop.c":  "_Pragma(\"foo a$b\")\nint c$;\n",
 		"dolif.c":  "#if $a\n#endif\n",
 		"stray.c":  "int a = 1 @;\nint b = 2 `;\nint c # = 3;\nint d\\ = 4;\nint e = 5 \x01;\n",
 		"nul.c":    "int a = 1\x00\x00 + 2;\nint b\x00;\n",
@@ -79,6 +80,8 @@ func TestIdentifierOptions(t *testing.T) {
 		{"str.c", "-std=c89 -w", nil, false},
 		{"dol.c", "-std=c89", nil, false},
 		{"dol.c", "-std=c89 -pedantic", []string{"5: " + dollarC90}, false},
+		{"dolop.c", "-std=c89", nil, false},
+		{"dolop.c", "-std=c89 -pedantic", []string{"1: " + dollarC90}, false},
 		{"dol.c", "-std=gnu89 -pedantic-errors", []string{"5: " + dollarC90}, true},
 		{"dol.c", "-std=c99 -pedantic-errors", nil, false},
 		{"dol.c", "-std=c89 -pedantic -Werror=pedantic", []string{"5: " + dollarC90}, false},
@@ -144,5 +147,45 @@ func TestMacroNameSpace(t *testing.T) {
 		{"dol.c", "", nil, false},
 		{"dol.c", "-fno-dollars-in-identifiers", []string{"1: " + macroSpaceC99}, false},
 		{"dol.c", "-std=c89 -fno-dollars-in-identifiers -pedantic-errors", []string{"1: " + macroSpaceC90}, true},
+	})
+}
+
+// TestNullsInLiterals: a null character in a literal stays there, and gcc 13
+// warns of each such literal where it is written, though not in skipped lines
+// or comments. gaston said nothing, and named an escape sequence of a character
+// that cannot be shown by that character.
+func TestNullsInLiterals(t *testing.T) {
+	const (
+		null    = "null character(s) preserved in literal"
+		unknown = "unknown escape sequence: "
+	)
+	dir := tree(t, map[string]string{
+		"skip.c":   "#if 0\nchar *p = \"a\x00b\";\n#endif\nint x; /* \"\x00\" */ // \"\x00\"\n",
+		"use.c":    "#define A \"x\x00y\"\nchar *p = A;\nchar *q = A;\n#define S(x) #x\nchar *r = S(a\"b\x00c\");\n",
+		"two.c":    "char *p = \"a\x00b\x00c\", *q = \"x\" \"y\x00\x00\";\nint c = '\x00';\n",
+		"line.c":   "#pragma foo \"a\x00b\"\n#if '\x00'\n#endif\nint x;\n#line 9 \"line.c\\0\x00\"\n",
+		"splice.c": "char *p = \"a\\\n\x00\";\nint after;\n",
+		"esc.c":    "char *p = \"a\\\x00b\";\nchar *q = \"\\\x01 \\\x7f \\ \\\xc3\xa9 \\q\\~\";\n",
+		"sys/n.h":  "static const char *n = \"\x00\";\n",
+		"op.c":     "_Pragma(\"foo \\\"a\x00\\\"\")\nint x;\n#define P _Pragma(\"bar\")\nP P\n",
+		"sys.c":    "#include <n.h>\nint x;\n",
+		"val.c":    "char s[] = \"a\x00b\";\n_Static_assert(sizeof s == 4 && '\x00' == 0, \"size\");\n",
+	})
+	checkSaid(t, dir, []saidRow{
+		{"skip.c", "", nil, false},
+		{"use.c", "", []string{"1: " + null, "5: " + null}, false},
+		{"use.c", "-std=c90 -pedantic-errors", []string{"1: " + null, "5: " + null}, false},
+		{"use.c", "-w", nil, false},
+		{"use.c", "-Werror", []string{"1: " + null, "5: " + null}, true},
+		{"use.c", "-E", []string{"1: " + null, "5: " + null}, false},
+		{"two.c", "", []string{"1: " + null, "1: " + null, "2: " + null}, false},
+		{"line.c", "", []string{"1: " + null, "2: " + null, "5: " + null}, false},
+		{"splice.c", "", []string{"1: " + null}, false},
+		{"esc.c", "", []string{"1: " + unknown + `'\000'`, "2: " + unknown + `'\001'`, "2: " + unknown + `'\177'`,
+			"2: " + unknown + `'\040'`, "2: " + unknown + `'\303'`, "2: " + unknown + `'\q'`, "2: " + unknown + `'\~'`}, false},
+		{"op.c", "", []string{"1: " + null, "1: " + null}, false},
+		{"op.c", "-std=c89", []string{"1: " + null, "1: " + null}, false},
+		{"sys.c", "", nil, false},
+		{"val.c", "", []string{"1: " + null, "2: " + null}, false},
 	})
 }

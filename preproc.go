@@ -3331,6 +3331,7 @@ func (p *preprocessor) readLine(f *ppFile) []ppTok {
 	p.lines += f.line - first
 	p.variableNames(f, toks)
 	p.dollars(f, toks)
+	p.nullsInLiterals(f, toks)
 	return toks
 }
 

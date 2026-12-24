@@ -25,6 +25,8 @@ var noDollars bool
 const (
 	ucnNotC90 = "universal character names are only valid in C++ and C99"
 	dollarC90 = "'$' in identifier or number"
+
+	nullInLiteral = "null character(s) preserved in literal"
 )
 
 // extendedIdentifiers reports whether an identifier may have characters
@@ -47,9 +49,15 @@ func (l *lexer) ucnInLiteral() {
 	})
 }
 
+// skipping reports whether the lines read now are skipped. The text of a
+// _Pragma is a file without conditions.
+func (f *ppFile) skipping() bool {
+	return len(f.conds) > 0 && !f.conds[len(f.conds)-1].active
+}
+
 // dollars is called with the tokens of every line that is not skipped.
 func (p *preprocessor) dollars(f *ppFile, toks []ppTok) {
-	if p.dollarSeen || extendedIdentifiers() || strings.HasPrefix(f.name, "<") || !f.conds[len(f.conds)-1].active {
+	if p.dollarSeen || extendedIdentifiers() || strings.HasPrefix(f.name, "<") || f.skipping() {
 		return
 	}
 	for _, t := range toks {
@@ -57,6 +65,27 @@ func (p *preprocessor) dollars(f *ppFile, toks []ppTok) {
 			p.dollarSeen = true
 			p.extension(t.line, dollarC90)
 			return
+		}
+	}
+}
+
+// nullsInLiterals is called with the tokens of every line that is not skipped.
+// A null character behind a backslash is an unknown escape sequence.
+func (p *preprocessor) nullsInLiterals(f *ppFile, toks []ppTok) {
+	if f.skipping() {
+		return
+	}
+	for _, t := range toks {
+		if t.kind != ppString && t.kind != ppChar {
+			continue
+		}
+		for i := 0; i < len(t.text); i++ {
+			if t.text[i] == '\\' {
+				i++
+			} else if t.text[i] == 0 {
+				p.warnAt(t.line, nullInLiteral)
+				break
+			}
 		}
 	}
 }
