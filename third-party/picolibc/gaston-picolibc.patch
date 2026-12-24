@@ -54005,3 +54005,150 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/getopt.c picolibc-pa
  	    {
  	      fputs (argv[0], stderr);
  	      fputs (": argument required for option `-", stderr);
+diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/getopt.c picolibc-patched/cmd/gaston/picolibc/libc/stdlib/getopt.c
+--- picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/getopt.c	2026-12-24 13:59:22.198625698 +0000
++++ picolibc-patched/cmd/gaston/picolibc/libc/stdlib/getopt.c	2026-12-24 13:59:22.201207624 +0000
+@@ -202,6 +202,8 @@
+   int arg_next = 0;
+   int initial_colon = 0;
+   int print_errors = 0;
++  int has_equals = 0;
++  int ambiguous = 0;
+ 
+   /* if this is our first time through */
+   if (data->optind <= 0)
+@@ -310,7 +312,10 @@
+ 	  match_chars = match_chars - data->optwhere;
+ 	}
+       else
+-	match_chars = (possible_arg - argv[data->optind]) - data->optwhere;
++	{
++	  has_equals = 1;
++	  match_chars = (possible_arg - argv[data->optind]) - data->optwhere;
++	}
+       for (optindex = 0; longopts[optindex].name != 0; ++optindex)
+ 	{
+ 	  if (memcmp
+@@ -328,25 +333,46 @@
+ 		{
+ 		  if (longopt_match < 0)
+ 		    longopt_match = optindex;
+-		  else
+-		    {
+-		      /* we have ambiguous options */
+-		      if (print_errors)
+-			{
+-			  fputs (argv[0], stderr);
+-			  fputs (": option `", stderr);
+-			  fputs (argv[data->optind], stderr);
+-			  fputs ("' is ambiguous (could be `--", stderr);
+-			  fputs (longopts[longopt_match].name, stderr);
+-			  fputs ("' or `--", stderr);
+-			  fputs (longopts[optindex].name, stderr);
+-			  fputs ("')\n", stderr);
+-			}
+-		      return (data->optopt = '?');
+-		    }
++		  else if (ambiguous == 0)
++		    ambiguous = optindex;
+ 		}
+ 	    }
+ 	}
++      /* A part of two names is ambiguous only if it is no name itself. */
++      if (longopt_match >= 0 && ambiguous > 0
++	  && match_chars != strlen (longopts[longopt_match].name))
++	{
++	  if (print_errors)
++	    {
++	      fputs (argv[0], stderr);
++	      fputs (": option `", stderr);
++	      fputs (argv[data->optind], stderr);
++	      fputs ("' is ambiguous (could be `--", stderr);
++	      fputs (longopts[longopt_match].name, stderr);
++	      fputs ("' or `--", stderr);
++	      fputs (longopts[ambiguous].name, stderr);
++	      fputs ("')\n", stderr);
++	    }
++	  data->optind++;
++	  data->optwhere = 1;
++	  data->optopt = 0;
++	  return '?';
++	}
++      /* An unknown long option is one argument, not a row of letters. */
++      if (longopt_match < 0 && data->optwhere == 2)
++	{
++	  if (print_errors)
++	    {
++	      fputs (argv[0], stderr);
++	      fputs (": unrecognized option `", stderr);
++	      fputs (argv[data->optind], stderr);
++	      fputs ("'\n", stderr);
++	    }
++	  data->optind++;
++	  data->optwhere = 1;
++	  data->optopt = 0;
++	  return '?';
++	}
+       if (longopt_match >= 0)
+ 	has_arg = longopts[longopt_match].has_arg;
+     }
+@@ -380,6 +406,21 @@
+       data->optopt = *cp;
+     }
+ 
++  if (longopt_match >= 0 && has_equals && has_arg == NO_ARG)
++    {
++      if (print_errors)
++	{
++	  fputs (argv[0], stderr);
++	  fputs (": option `--", stderr);
++	  fputs (longopts[longopt_match].name, stderr);
++	  fputs ("' takes no argument\n", stderr);
++	}
++      data->optind++;
++      data->optwhere = 1;
++      data->optopt = longopts[longopt_match].val;
++      return '?';
++    }
++
+   /* get argument and reset data->optwhere */
+   arg_next = 0;
+   switch (has_arg)
+@@ -387,19 +428,20 @@
+     case OPTIONAL_ARG:
+       if (longopt_match >= 0 && *possible_arg == '=')
+ 	possible_arg++;
+-      data->optarg = (*possible_arg != '\0') ? possible_arg : 0;
++      data->optarg = (has_equals || *possible_arg != '\0') ? possible_arg : 0;
+       data->optwhere = 1;
+       break;
+     case REQUIRED_ARG:
+       if (longopt_match >= 0 && *possible_arg == '=')
+ 	possible_arg++;
+-      if (*possible_arg != '\0')
++      if (has_equals || *possible_arg != '\0')
+ 	{
+ 	  data->optarg = possible_arg;
+ 	  data->optwhere = 1;
+ 	}
+       else if (data->optind + 1 >= argc)
+ 	{
++	  data->optopt = longopt_match >= 0 ? longopts[longopt_match].val : *cp;
+ 	  if (print_errors)
+ 	    {
+ 	      fputs (argv[0], stderr);
+@@ -408,13 +450,9 @@
+ 		{
+ 		  fputc ('-', stderr);
+ 		  fputs (longopts[longopt_match].name, stderr);
+-		  data->optopt = initial_colon ? ':' : '\?';
+ 		}
+ 	      else
+-		{
+-		  fputc (*cp, stderr);
+-		  data->optopt = *cp;
+-		}
++		fputc (*cp, stderr);
+ 	      fputs ("'\n", stderr);
+ 	    }
+ 	  data->optind++;

@@ -1,0 +1,14 @@
+--nope  -> ? optopt=0 | optind 2
+--nope -a -> ? optopt=0 a | optind 3
+--beta  -> : optopt=66
+--alpha=1 -a -> ? optopt=65 a | optind 3
+--beta= v -> B() at 1 | optind 2
+--beta=x=y  -> B(x=y) at 1 | optind 2
+--beta v -> B(v) at 1 | optind 3
+--gamma=  -> G() at 2 | optind 2
+--gamma v -> G(null) at 2 | optind 2
+--al  -> A | optind 2
+--foo  -> F | optind 2
+--foob -a -> ? optopt=0 a | optind 3
+-b  -> : optopt=98
+-b=v  -> b | optind 2
