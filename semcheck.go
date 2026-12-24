@@ -761,6 +761,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 				if fn.Fn != nil {
 					st.convertComplex(&n.Children[0], fn.Fn.Ret, "return", errs)
 					st.checkConversion(fn.Fn.Ret, n.Children[0], "return", errs)
+					st.warnReturnedAddress(fn.Fn.Ret, n.Children[0])
 				}
 			}
 		}
