@@ -129,6 +129,68 @@ func attrSet(names ...string) map[string]bool {
 	return set
 }
 
+// attrArgs is how many arguments gcc 13 takes for an attribute of the tables
+// above and for "mode": the least and the most, -1 for any number. An
+// attribute that is not here takes none. (TestAttributeArity asks gcc.)
+var attrArgs = map[string][2]int{
+	"aligned": {0, 1}, "constructor": {0, 1}, "destructor": {0, 1}, "deprecated": {0, 1},
+	"sentinel": {0, 1}, "simd": {0, 1}, "unavailable": {0, 1}, "warn_if_not_aligned": {0, 1},
+	"weakref": {0, 1}, "malloc": {0, 2}, "nonnull": {0, -1},
+
+	"alias": {1, 1}, "alloc_align": {1, 1}, "arm_sve_vector_bits": {1, 1}, "assume": {1, 1},
+	"cleanup": {1, 1}, "copy": {1, 1}, "error": {1, 1}, "fd_arg": {1, 1}, "fd_arg_read": {1, 1},
+	"fd_arg_write": {1, 1}, "format_arg": {1, 1}, "ifunc": {1, 1}, "mode": {1, 1},
+	"objc_nullability": {1, 1}, "scalar_storage_order": {1, 1}, "section": {1, 1},
+	"signed_bool_precision": {1, 1}, "strict_flex_array": {1, 1}, "tls_model": {1, 1},
+	"transaction_wrap": {1, 1}, "vector_size": {1, 1}, "visibility": {1, 1}, "warning": {1, 1},
+	"zero_call_used_regs": {1, 1},
+
+	"alloc_size": {1, 2}, "assume_aligned": {1, 2}, "patchable_function_entry": {1, 2},
+	"access": {1, 3}, "format": {3, 3},
+	"no_sanitize": {1, -1}, "optimize": {1, -1}, "symver": {1, -1}, "target": {1, -1},
+	"target_clones": {1, -1},
+}
+
+// attrArgCount returns the number of arguments in arg, the text between the
+// parentheses of an attribute: none for "()", as without parentheses.
+func attrArgCount(arg string) int {
+	if strings.TrimSpace(arg) == "" {
+		return 0
+	}
+	n, depth := 1, 0
+	for i := 0; i < len(arg); i++ {
+		switch arg[i] {
+		case '"', '\'':
+			i = stringEnd(arg, i)
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case ',':
+			if depth == 0 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// argCount reports whether the attribute name has a number of arguments that
+// gcc takes for it. If not it reports gcc's error, which comes before
+// anything else about the attribute and wherever the attribute is. An
+// attribute that is in no table has no known number.
+func (l *lexer) argCount(name, arg string) bool {
+	if _, own := attrKinds[name]; !own && !unsupportedAttrs[name] && !ignoredAttrs[name] && name != "mode" {
+		return true
+	}
+	limits := attrArgs[name]
+	if n := attrArgCount(arg); n < limits[0] || limits[1] >= 0 && n > limits[1] {
+		l.Error("wrong number of arguments specified for '" + name + "' attribute")
+		return false
+	}
+	return true
+}
+
 // A machineMode is an argument of the attribute "mode", which gives the
 // declared type another width (see lexer.modeType).
 type machineMode struct {
@@ -435,6 +497,9 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			l.Error("malformed __attribute__")
 			return toks, vals
 		}
+		if !l.argCount(name, arg) {
+			continue
+		}
 		a := declAttr{kind: attrKinds[name], name: name, decl: l.frame.commas}
 		if name == "mode" {
 			switch mode := l.modeArg(arg); {
@@ -480,7 +545,7 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 			a.str, ok = l.arraySection(".fini_array", arg, argPos, hasArg)
 			a.bad, ok = !ok, true
 		default:
-			ok = !hasArg
+			ok = arg == "" // none, or "()"
 		}
 		if !ok && a.kind == attrAligned {
 			l.Error(fmt.Sprintf("argument of attribute 'aligned' is not a power of two up to %d", maxAlign))
