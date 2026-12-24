@@ -101,3 +101,49 @@ func TestExecute(t *testing.T) {
 		t.Errorf("timeout: %s", o.describe())
 	}
 }
+
+// A generator builds a tool with its compiler, runs it and the machine's
+// programs in the generated directory, keeps what one prints as a file, and
+// says which command failed.
+func TestGenerator(t *testing.T) {
+	dir := t.TempDir()
+	g := generator{src: filepath.Join(dir, "src"), dir: filepath.Join(dir, "gen"), tools: filepath.Join(dir, "tools"),
+		cc: filepath.Join(dir, "cc"), limit: time.Minute}
+	for _, d := range []string{g.src, g.dir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A compiler that writes a script: it prints the arguments it was built
+	// from, then its own.
+	cc := "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\nout=$2; shift 2\n" +
+		"{ echo '#!/bin/sh'; echo \"echo built from $*; echo run with \\\"\\$@\\\" in \\$TMPDIR\"; } > \"$out\"\nchmod +x \"$out\"\n"
+	if err := os.WriteFile(g.cc, []byte(cc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.tool("mk", "-DX=1", "mk.c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.run("out.h", "./mk", "a", "b c"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(g.dir, "out.h"))
+	want := "built from -DX=1 " + g.source("mk.c") + "\nrun with a b c in " + g.tools + "\n"
+	if string(got) != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if err := g.run("", "sh", "-c", "pwd > where"); err != nil {
+		t.Fatal(err)
+	}
+	if where, _ := os.ReadFile(filepath.Join(g.dir, "where")); strings.TrimSpace(string(where)) != g.dir {
+		t.Errorf("the command ran in %s", where)
+	}
+	err := g.run("", "sh", "-c", "echo broken >&2; exit 3")
+	if err == nil || !strings.Contains(err.Error(), "exit 3") || !strings.Contains(err.Error(), "broken") {
+		t.Errorf("a failing command: %v", err)
+	}
+	g.cc = filepath.Join(dir, "no-such-compiler")
+	if err := g.tool("bad", "mk.c"); err == nil {
+		t.Error("a compiler that does not run: no error")
+	}
+}
