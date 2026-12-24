@@ -658,7 +658,7 @@ gcc-torture/20120808-1 PASS
 gcc-torture/20120817-1 PASS
 gcc-torture/20120919-1 PASS
 gcc-torture/20121108-1 PASS
-gcc-torture/20131127-1 COMPILE-FAIL
+gcc-torture/20131127-1 PASS
 gcc-torture/20140212-1 PASS
 gcc-torture/20140212-2 PASS
 gcc-torture/20140326-1 PASS
@@ -1541,7 +1541,7 @@ gcc-torture/pr58387 PASS
 gcc-torture/pr58419 PASS
 gcc-torture/pr58431 PASS
 gcc-torture/pr58564 PASS
-gcc-torture/pr58570 COMPILE-FAIL
+gcc-torture/pr58570 PASS
 gcc-torture/pr58574 PASS
 gcc-torture/pr58640 PASS
 gcc-torture/pr58640-2 PASS
@@ -1686,8 +1686,8 @@ gcc-torture/pr79327 PASS
 gcc-torture/pr79354 PASS
 gcc-torture/pr79388 PASS
 gcc-torture/pr79450 PASS
-gcc-torture/pr79737-1 COMPILE-FAIL
-gcc-torture/pr79737-2 COMPILE-FAIL
+gcc-torture/pr79737-1 PASS
+gcc-torture/pr79737-2 PASS
 gcc-torture/pr80153 PASS
 gcc-torture/pr80421 PASS
 gcc-torture/pr80501 PASS
@@ -2056,8 +2056,8 @@ tinycc/91_ptr_longlong_arith32 PASS
 tinycc/92_enum_bitfield PASS
 tinycc/93_integer_promotion PASS
 tinycc/94_generic COMPILE-FAIL
-tinycc/95_bitfields COMPILE-FAIL
-tinycc/95_bitfields_ms COMPILE-FAIL
+tinycc/95_bitfields PASS
+tinycc/95_bitfields_ms PASS
 tinycc/96_nodata_wanted SKIP-REF
 tinycc/97_utf8_string_literal COMPILE-FAIL
 tinycc/98_al_ax_extend SKIP-REF

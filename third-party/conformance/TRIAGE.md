@@ -9,10 +9,10 @@ shim: it is gone. The sections below the counts were written when the total was
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 218 | 1580 | 103 | 1901 | 779 |
+| PASS | 218 | 1584 | 105 | 1907 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
 | SKIP-FEATURE | 0 | 69 | 0 | 69 | 91 |
-| COMPILE-FAIL | 2 | 32 | 21 | 55 | 444 |
+| COMPILE-FAIL | 2 | 28 | 19 | 49 | 444 |
 | LINK-FAIL | 0 | 3 | 1 | 4 | 381 |
 | CRASH | 0 | 4 | 0 | 4 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
@@ -35,13 +35,18 @@ the 7 that use `_Complex` integer types, a GNU extension, since PR #102
 
 PR #104 also made the attributes that change what a declaration means and that
 gaston does not implement an error instead of ignoring them (`vector_size`,
-`mode`, `scalar_storage_order`, `transparent_union`, `ms_struct`, `cleanup`).
+`mode`, `scalar_storage_order`, `transparent_union`, `cleanup`).
 Ten tests had passed with the attribute ignored and do not now: six use `mode`
 (`20020108-1`, `20050107-1`, `20050119-1`, `20050119-2`, `cbrt`, `zerolen-2`;
 COMPILE-FAIL until `mode` is implemented), four are on the skip list for vectors
 or `scalar_storage_order` (`20060420-1`, `pr86659-1`, `pr86659-2`, `pr87623`).
 `tinycc/101_cleanup` goes from WRONG-OUTPUT to COMPILE-FAIL. Nine tests pass
 that did not: old designators, `return;` forms, the complex builtin.
+
+`#pragma pack` is implemented with gcc's layout (PR #107) and `ms_struct` is
+ignored, as gcc ignores it on AArch64: `20131127-1`, `pr58570`, `pr79737-1`,
+`pr79737-2`, `95_bitfields` and `95_bitfields_ms` pass (`119_random_stuff` too
+against musl).
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
 a wrong result from `main` was not visible.

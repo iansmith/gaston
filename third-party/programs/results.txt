@@ -16,7 +16,7 @@ monocypher PASS
 mujs PASS
 pcre2 PASS
 pigz PASS
-quickjs WRONG-OUTPUT
+quickjs PASS
 quickjs-emscripten-stub PASS
 sqlite PASS
 sqlite-no-barrier PASS
