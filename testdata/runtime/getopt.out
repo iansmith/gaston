@@ -1,0 +1,20 @@
+optind 1 opterr 1
+a optind 2
+:ab:: -x -b -> ? optopt=x : optopt=b
+ab:: -x -b -> ? optopt=x ? optopt=b
+messages 0
+ab:: -x -> ? optopt=x | optind 2
+messages 1
+ab:: -axa -> a ? optopt=x a | optind 2
+ab:: -bfoo -a -> b(foo) a | optind 3
+ab:: -b -a -> b(-a) | optind 3
+ab::: -bfoo -b x -> b(foo) b(null) | optind 3
+ab:: -- -a -> | optind 2
+ab:: - -> | optind 1
++ab:: - -a -> | optind 1
++ab:: x -a -> | optind 1
+-ab:: x -a -> 1(x) a | optind 3
+ab:: -b=v -> b(=v) | optind 2
+ab::: -b= -> b(=) | optind 2
+a:: -: -> ? optopt=: | optind 2
+ab:: --a -> ? optopt=- a | optind 2
