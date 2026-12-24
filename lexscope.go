@@ -217,7 +217,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		top.inDecl = top.inDecl || atStart
 		t.alignas = append(t.alignas, openAlignas{top, top.parens, afterType})
 		return tok
-	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE, ATTR_OTHER:
+	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE, ATTR_TRANSPARENT, ATTR_OTHER:
 		top.inDecl = top.inDecl || atStart
 		t.afterType, t.tagKeyword, t.membersMay = afterType, tagKeyword, membersMay
 		return tok

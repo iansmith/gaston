@@ -349,10 +349,17 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 			sig.IsStatic = true // the linkage of the first declaration (C11 6.2.2p5)
 		}
 		if existing.typ != nil && sig.typ != nil {
-			if !compatibleFuncs(existing.typ, sig.typ) {
+			typ, ok := st.mergeTransparent(existing.typ, sig.typ)
+			if !ok {
 				return fmt.Errorf("conflicting types for '%s'", sig.Name)
 			}
 			st.warnEnumInt(sig.Name, &CType{IsFuncType: true, Fn: existing.typ}, &CType{IsFuncType: true, Fn: sig.typ})
+			if typ != sig.typ { // the composite type of the two
+				composite := *existing
+				composite.typ, sig.typ = typ, typ
+				existing = &composite
+				st.funcs[sig.Name] = existing
+			}
 			if existing.NoProto && !sig.NoProto && sig.IsExtern {
 				// The composite type has the prototype.
 				composite := *sig

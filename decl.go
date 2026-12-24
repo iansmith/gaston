@@ -40,6 +40,11 @@ type DeclSpec struct {
 	thread     string  // _Thread_local, if specified inside parentheses
 	sizes      []*Node // of the variable length arrays in typeof(type)
 	newTag     string  // "'struct s' defined" or declared, by these specifiers
+
+	// The typedef names so far that name the type itself, and whether they
+	// have the attribute transparent_union: see transparentName.
+	plainNames      int
+	transparentName bool
 }
 
 // specifier adds one specifier to a DeclSpec.
@@ -62,6 +67,11 @@ type declAttrs struct {
 	late         []declAttr // of a parameter: see paramType
 	nodiscard    *string    // the reason, "" for none: of a struct, union or enum, see unusedresult.go
 	tagVis       bool       // "[[gnu::visibility(v)]]" behind struct, union or enum: see tagVisibility
+
+	// transparent is the attribute "transparent_union" of a union type or a
+	// typedef name, and transparentNo one that says nothing where it stands:
+	// transparentunion.go.
+	transparent, transparentNo bool
 }
 
 func (a *declAttrs) add(b declAttrs) {
@@ -77,6 +87,8 @@ func (a *declAttrs) add(b declAttrs) {
 	if b.nodiscard != nil {
 		a.nodiscard = b.nodiscard
 	}
+	a.transparent = a.transparent || b.transparent
+	a.transparentNo = a.transparentNo || b.transparentNo
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
 }
@@ -470,6 +482,9 @@ func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CTyp
 	if d.Name != "" {
 		name = "'" + d.Name + "'"
 	}
+	if attrs.transparentNo || attrs.transparent && ctx != inTypedef {
+		l.warn("'transparent_union' attribute ignored")
+	}
 	if attrs.mode == 0 {
 		base := ds.BaseType
 		if ds.IsExtern && ctx == inVariable && !l.atFileScope() {
@@ -827,6 +842,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
 		old := l.typedefHere(d.Name)
+		l.transparentName(ds, d, ct, attrs.transparent)
 		l.declareName(d.Name, nameTypedef, false)
 		// An asm label (d.label) names nothing here: gcc takes it without a word.
 		if d.Init != nil {
@@ -1384,8 +1400,12 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 	if attrs.mode != 0 {
 		l.Error("mode '" + machineModes[attrs.mode-1].name + "' applied to inappropriate type")
 	}
-	l.addPending(&Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
-		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed})
+	def := &Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
+		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed}
+	l.addPending(def)
+	if attrs.transparent {
+		l.makeTransparent(def)
+	}
 	return spec
 }
 

@@ -2,68 +2,68 @@
 # TestAttrPlaces (attrplace_test.go): see attrPlaceVerdict.
 # UPDATE_ATTRPLACE=1 GASTON_CHECK_GCC=1 go test -run TestAttrPlaces writes this file.
 V1 @ int v = 1; unsigned long sz = sizeof v, al = __alignof__(v);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V1b @ int v = 1, w = 2; unsigned long sz = sizeof w, al = __alignof__(w);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V2 int @ v = 1; unsigned long sz = sizeof v, al = __alignof__(v);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V2b int @ v = 1, w = 2; unsigned long sz = sizeof w, al = __alignof__(w);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V3 int v @ = 1; unsigned long sz = sizeof v, al = __alignof__(v);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V3b int v @ = 1, w = 2; unsigned long sz = sizeof w, al = __alignof__(w), sv = sizeof v, av = __alignof__(v);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V3c int v = 1, w @ = 2; unsigned long sz = sizeof w, al = __alignof__(w), sv = sizeof v, av = __alignof__(v);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V4 extern @ int v; int v = 1;
-	packed used constructor noreturn always_inline: = | '%' attribute ignored
+	packed used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility alias: !
 	mode no_instrument_function: error
 	unused cleanup: =
 V4b static @ int v = 1; int *pv = &v;
-	packed visibility constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed visibility constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section: !
 	mode: ! | initialization of 'int *' from incompatible pointer type 'long int *'
 	weak alias no_instrument_function: error
 	used unused: =
 V4c const @ int v = 1;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V4d int @ const v = 1;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V4e int @ long v = 1;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode used unused: =
 	alias no_instrument_function: error
 V4f @ extern int v; int v = 1; unsigned long sz = sizeof v, al = __alignof__(v);
-	packed used constructor noreturn always_inline: = | '%' attribute ignored
+	packed used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility alias: !
 	mode no_instrument_function: error
 	unused cleanup: =
@@ -73,75 +73,75 @@ V5 int * @ pv = 0; unsigned long sz = sizeof pv, al = __alignof__(pv), s2 = size
 	mode used unused: =
 	visibility: = | '%' attribute ignored on non-class types
 	alias no_instrument_function: error
-	constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 V6 int av[3] @ = {1}; unsigned long sz = sizeof av, al = __alignof__(av);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode alias no_instrument_function: error
 	used unused: =
 V7 int v = 1 @;
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 V8 extern int v @; int v = 1; unsigned long sz = sizeof v, al = __alignof__(v);
-	packed used constructor noreturn always_inline: = | '%' attribute ignored
+	packed used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility alias: !
 	mode no_instrument_function: error
 	unused cleanup: =
 B1 void fn(void) { @ int v = 1; use(&v); }
-	packed visibility used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode cleanup: !
 	section weak alias no_instrument_function: error
 	unused: =
 B2 void fn(void) { int @ v = 1; use(&v); }
-	packed visibility used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode cleanup: !
 	section weak alias no_instrument_function: error
 	unused: =
 B3 void fn(void) { int v @ = 1; use(&v); }
-	packed visibility used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode cleanup: !
 	section weak alias no_instrument_function: error
 	unused: =
 B4 void fn(void) { for (@ int i = 0; i < 2; i++) use(&i); }
-	packed visibility used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode cleanup: !
 	section weak alias no_instrument_function: error
 	unused: =
 B5 void fn(void) { for (int i @ = 0; i < 2; i++) use(&i); }
-	packed visibility used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode cleanup: !
 	section weak alias no_instrument_function: error
 	unused: =
 B6 void fn(void) { static @ int v = 1; use(&v); }
-	packed visibility constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed visibility constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section: !
 	weak alias no_instrument_function: error
 	used unused: =
 B7 void fn(void) { @ static int v = 1; use(&v); }
-	packed visibility constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed visibility constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section: !
 	weak alias no_instrument_function: error
 	used unused: =
 B8 void fn(void) { @ extern int ev; use(&ev); }
-	packed alias used constructor noreturn always_inline: = | '%' attribute ignored
+	packed alias used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode unused: =
 	section no_instrument_function: error
 	weak visibility cleanup: !
 F1 @ void f(void); void f(void) {} void g(void) { f(); undef(); }
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section weak visibility constructor: !
 	mode alias: error
 	used unused no_instrument_function: =
 	noreturn: ! | '%' function does return
 	always_inline: ! | '%' function might not be inlinable
 F1s @ static inline void f(void) {} 
-	packed visibility cleanup: = | '%' attribute ignored
+	packed visibility cleanup transparent_union: = | '%' attribute ignored
 	aligned section unused noreturn always_inline no_instrument_function: =
 	mode: error
 	weak: = | inline function 'f' declared weak
 	alias: = | '%' attribute ignored because function is defined
 	used constructor: !
 F1e @ extern inline void f(void) {} 
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section visibility constructor: !
 	mode: error
 	weak: = | inline function 'f' declared weak
@@ -149,27 +149,27 @@ F1e @ extern inline void f(void) {}
 	used unused always_inline no_instrument_function: =
 	noreturn: = | '%' function does return
 F2 void @ f(void); void f(void) {} void g(void) { f(); undef(); }
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section weak visibility constructor: !
 	mode alias: error
 	used unused no_instrument_function: =
 	noreturn: ! | '%' function does return
 	always_inline: ! | '%' function might not be inlinable
 F3 void f @ (void); void f(void) {} void g(void) { f(); undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 F3s static inline void f @ (void) {} 
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 F3e extern inline void f @ (void) {} 
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 F4 void f(void) @; void f(void) {} void g(void) { f(); undef(); }
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section weak visibility constructor: !
 	mode alias: error
 	used unused no_instrument_function: =
 	noreturn: ! | '%' function does return
 	always_inline: ! | '%' function might not be inlinable
 F5 @ void f(void) {} void g(void) { f(); undef(); }
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section weak visibility constructor: !
 	mode: error
 	alias: = | '%' attribute ignored because function is defined
@@ -177,30 +177,30 @@ F5 @ void f(void) {} void g(void) { f(); undef(); }
 	noreturn: ! | '%' function does return
 	always_inline: ! | '%' function might not be inlinable
 F6 void f @ (void) {} void g(void) { f(); undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 F7 void f(void) @ {} void g(void) { f(); undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 F8 void (* @ fp)(void); void g(void) { fp(); undef(); }
 	packed: = | '%' attribute ignored for type 'void (*)(void)'
 	aligned section weak noreturn: !
 	mode used unused: =
 	visibility: = | '%' attribute ignored on non-class types
 	alias no_instrument_function: error
-	constructor cleanup always_inline: = | '%' attribute ignored
+	constructor cleanup always_inline transparent_union: = | '%' attribute ignored
 F9 void (*fp @)(void); void g(void) { fp(); undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 F10 void (*fp)(void) @; void g(void) { fp(); undef(); }
-	packed constructor cleanup always_inline: = | '%' attribute ignored
+	packed constructor cleanup always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility noreturn: !
 	mode used unused: =
 	alias no_instrument_function: error
 F11 @ void (*fp)(void); void g(void) { fp(); undef(); }
-	packed constructor cleanup always_inline: = | '%' attribute ignored
+	packed constructor cleanup always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility noreturn: !
 	mode used unused: =
 	alias no_instrument_function: error
 F12 static @ void f(void) {} void g(void) { f(); }
-	packed visibility cleanup: = | '%' attribute ignored
+	packed visibility cleanup transparent_union: = | '%' attribute ignored
 	aligned section constructor: !
 	mode weak: error
 	alias: = | '%' attribute ignored because function is defined
@@ -208,12 +208,12 @@ F12 static @ void f(void) {} void g(void) { f(); }
 	noreturn: ! | '%' function does return
 	always_inline: ! | '%' function might not be inlinable
 F13 extern @ void f(void); void g(void) { f(); undef(); }
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section used unused constructor no_instrument_function: =
 	mode alias always_inline: error
 	weak visibility noreturn: !
 F14 static inline @ void f(void) {} void g(void) { f(); }
-	packed visibility cleanup: = | '%' attribute ignored
+	packed visibility cleanup transparent_union: = | '%' attribute ignored
 	aligned section constructor always_inline: !
 	mode: error
 	weak: = | inline function 'f' declared weak
@@ -221,7 +221,7 @@ F14 static inline @ void f(void) {} void g(void) { f(); }
 	used unused no_instrument_function: =
 	noreturn: ! | '%' function does return
 F15 _Noreturn @ void f(void); void g(void) { f(); }
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section used unused constructor noreturn no_instrument_function: =
 	mode alias always_inline: error
 	weak visibility: !
@@ -231,89 +231,93 @@ T1 struct @ s { char c; int i; }; unsigned long sz = sizeof(struct s), al = _Ali
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 T1u union @ u { char c[5]; int i; }; unsigned long sz = sizeof(union u), al = _Alignof(union u);
 	packed aligned: !
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
-	unused: =
+	unused transparent_union: =
 T1a struct @ { char c; int i; } x; unsigned long sz = sizeof(x), al = __alignof__(x);
 	packed aligned: !
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility unused: =
+	transparent_union: = | '%' attribute ignored
 T2 struct s @ { char c; int i; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 T3 struct s { char c; int i; } @; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
 	packed aligned: !
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 T4 struct s { char c; int i; } @ x; unsigned long sz = sizeof(struct s), al = _Alignof(struct s), sx = sizeof x, ax = __alignof__(x);
 	packed aligned: !
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 T4b struct s { char c; int i; } x @; unsigned long sz = sizeof(struct s), al = _Alignof(struct s), sx = sizeof x, ax = __alignof__(x);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode alias no_instrument_function: error
 	used unused: =
 T5 struct s { char c; @ int i; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
 	packed aligned mode: !
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	unused: =
 T6 struct s { char c; int i @; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
 	packed aligned mode: !
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	unused: =
 T7 struct s { char c; int @ i; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
 	packed aligned mode: !
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	unused: =
 T7b struct s { char c; int i @, j; char d; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
 	packed unused: =
 	aligned mode: !
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 T7c struct s { char c; @ int i, j; char d; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
 	packed aligned mode: !
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	unused: =
 T8 @ struct s { char c; int i; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: =
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: =
 T9 @ struct s { char c; int i; } x; unsigned long sz = sizeof(struct s), al = _Alignof(struct s), sx = sizeof x, ax = __alignof__(x);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode alias no_instrument_function: error
 	used unused: =
 T9b struct @ s; struct s { char c; int i; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: =
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: =
 T9c struct s { char c; int i; }; struct @ s x; unsigned long sz = sizeof(struct s), al = _Alignof(struct s), sx = sizeof x, ax = __alignof__(x);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: =
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: =
 T10 @ typedef int t; t x = 1; unsigned long sz = sizeof(t), al = _Alignof(t);
-	packed weak visibility alias constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode: !
 	section no_instrument_function: error
 	used unused: =
 T10b typedef @ int t; t x = 1; unsigned long sz = sizeof(t), al = _Alignof(t);
-	packed weak visibility alias constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode: !
 	section no_instrument_function: error
 	used unused: =
 T10c typedef int @ t; t x = 1; unsigned long sz = sizeof(t), al = _Alignof(t);
-	packed weak visibility alias constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode: !
 	section no_instrument_function: error
 	used unused: =
 T10d typedef int t @; t x = 1; unsigned long sz = sizeof(t), al = _Alignof(t);
-	packed weak visibility alias constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode: !
 	section no_instrument_function: error
 	used unused: =
@@ -322,8 +326,9 @@ T10e typedef struct { char c; int i; } @ t; unsigned long sz = sizeof(t), al = _
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility unused: =
+	transparent_union: = | '%' attribute ignored
 T10f typedef struct { char c; int i; } t @; unsigned long sz = sizeof(t), al = _Alignof(t);
-	packed weak visibility alias constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned: !
 	mode section no_instrument_function: error
 	used unused: =
@@ -332,8 +337,9 @@ T10g typedef struct @ { char c; int i; } t; unsigned long sz = sizeof(t), al = _
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility unused: =
+	transparent_union: = | '%' attribute ignored
 T10h @ typedef struct { char c; int i; } t; unsigned long sz = sizeof(t), al = _Alignof(t);
-	packed weak visibility alias constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned: !
 	mode section no_instrument_function: error
 	used unused: =
@@ -342,12 +348,13 @@ T11 enum @ e { A, B }; unsigned long sz = sizeof(enum e), al = _Alignof(enum e);
 	aligned unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
+	transparent_union: = | '%' attribute ignored
 T11b enum e { A @, B }; unsigned long sz = sizeof(enum e), al = _Alignof(enum e);
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode unused: =
 T11c enum e { A @ = 3, B }; unsigned long sz = sizeof(enum e), al = _Alignof(enum e), b = B;
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode unused: =
 T11d enum e { A, B } @; unsigned long sz = sizeof(enum e), al = _Alignof(enum e);
@@ -355,96 +362,97 @@ T11d enum e { A, B } @; unsigned long sz = sizeof(enum e), al = _Alignof(enum e)
 	aligned unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
+	transparent_union: = | '%' attribute ignored
 T11e enum e { A = 3 @, B }; unsigned long sz = sizeof(enum e);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 T11f enum e @ { A, B }; unsigned long sz = sizeof(enum e);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 T12 struct s { char c; int b @ : 3; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 T12b struct s { char c; int b : 3 @; }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
 	packed aligned mode: !
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	unused: =
 P1 void f(@ int p) { use(&p); }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 P2 void f(int @ p) { use(&p); }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 P3 void f(int p @) { use(&p); }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 P4 void f(@ int);
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode unused: =
 P5 void f(int @);
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode unused: =
 P6 void f(int * @);
 	packed: = | '%' attribute ignored for type 'int *'
 	aligned mode unused: =
 	section no_instrument_function: error
-	weak alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	visibility: = | '%' attribute ignored on non-class types
 P7 void f(int p[@ 3]);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | attributes in parameter array declarator ignored
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | attributes in parameter array declarator ignored
 P8 void f(int p[3] @);
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode unused: =
 S1 @; int v;
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | empty declaration
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | empty declaration
 S2 void fn(void) { @; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | empty declaration
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | empty declaration
 S3 void fn(void) { int x; @ x = 1; use(&x); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S4 void fn(void) { @ return; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S5 void fn(void) { @ { use(0); } }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S6 void fn(int c) { @ if (c) use(0); else @ use(0); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S7 void fn(int c) { @ while (c) c--; @ for (;;) break; @ do c++; while (c < 3); @ switch (c) { default: ; } }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S8 void fn(int c) { @ lab: ; if (c) goto lab; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S9 void fn(int c) { lab: @ ; if (c) goto lab; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section no_instrument_function: error
 	unused: =
 S10 void fn(int c) { lab @ : ; if (c) goto lab; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S11 void fn(int c) { switch (c) { @ case 1: use(0); @ default: use(0); } }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S12 void fn(int c) { for (;;) { if (c) @ break; if (c > 1) @ continue; @ goto out; } out: ; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S13 void fn(int c) { if (c) @ ; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 S14 void fn(void) { @ @ int v = 1; use(&v); }
-	packed visibility used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode cleanup: !
 	section weak alias no_instrument_function: error
 	unused: =
 S15 void fn(void) { int x = 1; x @; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S16 void fn(void) { undef @ (); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 S17 void fn(void) { use(0); @ int v = 1; use(&v); }
-	packed visibility used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode cleanup: !
 	section weak alias no_instrument_function: error
 	unused: =
 S18 void fn(void) { lab: @ int v = 1; use(&v); goto lab; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored | GNU-style attribute between label and declaration appertains to the label
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored | GNU-style attribute between label and declaration appertains to the label
 	aligned mode section no_instrument_function: error
 	unused: = | GNU-style attribute between label and declaration appertains to the label
 N1 unsigned long sz = sizeof(int @), al = _Alignof(int @);
@@ -453,42 +461,48 @@ N1 unsigned long sz = sizeof(int @), al = _Alignof(int @);
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 N2 unsigned long sz = sizeof(int * @), al = _Alignof(int * @);
 	packed: = | '%' attribute ignored for type 'int *'
 	aligned: !
 	mode unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 N3 long x = 1; void fn(void) { use((void *)(long)(int @)x); }
 	packed: = | '%' attribute ignored for type 'int'
 	aligned unused: =
 	mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 N4 unsigned long sz = sizeof(struct @ s { char c; int i; });
 	packed aligned: !
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 N5 unsigned long sz = sizeof(@ int);
 	packed: = | '%' attribute ignored for type 'int'
 	aligned unused: =
 	mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 N6 void fn(void) { use(&(int @){1}); }
 	packed: = | '%' attribute ignored for type 'int'
 	aligned mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 N7 unsigned long sz = sizeof(int [3] @), al = _Alignof(int [3] @);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 N8 unsigned long sz = sizeof(int (*)(void) @);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 O1 @ int f(a) int a; { return a; }
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section weak visibility constructor: !
 	mode: error
 	alias: = | '%' attribute ignored because function is defined
@@ -496,13 +510,13 @@ O1 @ int f(a) int a; { return a; }
 	noreturn: = | '%' function does return | function declared '%' has a 'return' statement
 	always_inline: = | '%' function might not be inlinable
 O2 int f(a) @ int a; { return a; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 O3 @ _Static_assert(1, "x");
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 O4 @ __asm__("nop");
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 O5 @ int f(void), v; int f(void) { return 1; } void g(void) { f(); undef(); } unsigned long sz = sizeof v, al = __alignof__(v);
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned weak visibility: !
 	mode section alias no_instrument_function: error
 	used unused: =
@@ -515,177 +529,178 @@ V5b int * @ const pc = 0; unsigned long sz = sizeof pc, al = __alignof__(pc);
 	mode used unused: =
 	visibility: = | '%' attribute ignored on non-class types
 	alias no_instrument_function: error
-	constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 V5c int * const @ pc = 0;
 	packed: = | '%' attribute ignored for type 'int *'
 	aligned section weak: !
 	mode used unused: =
 	visibility: = | '%' attribute ignored on non-class types
 	alias no_instrument_function: error
-	constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 V5d int @ * pv = 0; unsigned long sz = sizeof pv, al = __alignof__(pv), s2 = sizeof *pv, a2 = __alignof__(*pv);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode used unused: =
 	alias no_instrument_function: error
 V6b int av[2][3] @ = {{1}}; unsigned long sz = sizeof av, al = __alignof__(av);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode alias no_instrument_function: error
 	used unused: =
 V9 __attribute__((unused)) @ int v = 1;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V10 @ __attribute__((unused)) int v = 1; unsigned long sz = sizeof v, al = __alignof__(v);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 T9d struct s { char c; int i; }; struct s @ x; unsigned long sz = sizeof(struct s), al = _Alignof(struct s), sx = sizeof x, ax = __alignof__(x);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode alias no_instrument_function: error
 	used unused: =
 T9e enum e { A, B }; enum @ e x;
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: =
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: =
 T9f enum e { A, B }; enum @ e; unsigned long sz = sizeof(enum e);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: =
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: =
 T13 struct s { char c; int (*fp @)(void); }; unsigned long sz = sizeof(struct s), al = _Alignof(struct s);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 P9 void f(void (*cb @)(int)) { use(&cb); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 N9 struct s { char c; int i; }; unsigned long al = _Alignof(struct s @), sz = sizeof(struct s @);
 	packed: = | '%' attribute ignored for type 'struct s'
 	aligned: ! | ignoring attributes applied to 'struct s' after definition
 	mode visibility: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	unused: = | ignoring attributes applied to 'struct s' after definition
+	transparent_union: = | '%' attribute ignored
 O6 __typeof__(int) @ v = 1; unsigned long sz = sizeof v, al = __alignof__(v);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V11 int (v) @ = 1; unsigned long sz = sizeof v, al = __alignof__(v);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 V12 int (*pv) @ = 0; unsigned long sz = sizeof pv, al = __alignof__(pv);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode used unused: =
 	alias no_instrument_function: error
 V13 int (*pa) @ [3]; unsigned long sz = sizeof pa, al = __alignof__(pa);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 V14 int (*pa)[3] @; unsigned long sz = sizeof *pa, al = __alignof__(*pa);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode used unused: =
 	alias no_instrument_function: error
 F18 void (f) @ (void); void f(void) {} void g(void) { f(); undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 F19 void (*fp(void) @)(int); void g(void) { fp(); undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 F20 void f() @; void f() {} void g(void) { f(); undef(); }
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section weak visibility constructor: !
 	mode alias: error
 	used unused no_instrument_function: =
 	noreturn: ! | '%' function does return
 	always_inline: ! | '%' function might not be inlinable
 T14 @ enum e { A, B } x; unsigned long sz = sizeof x, se = sizeof(enum e);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 T15 @ struct s { char c; int i; } x; unsigned long sz = sizeof x, ss = sizeof(struct s), al = __alignof__(x), as = _Alignof(struct s);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode alias no_instrument_function: error
 	used unused: =
 T16 enum e { A, B } x @; unsigned long sz = sizeof x, se = sizeof(enum e);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 N10 unsigned long sz = sizeof(int (*) @), al = _Alignof(int (*) @);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 N11 unsigned long sz = sizeof(int (*)[3] @), al = _Alignof(int (*)[3] @);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 s1 void f(int c){ case_: if (c) @; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s2 void f(int c){ if (c); else @; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s3 void f(int c){ switch (c) { case 1: @; } }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | empty declaration
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | empty declaration
 s4 void f(int c){ switch (c) { default: @; } }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | empty declaration
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | empty declaration
 s5 void f(int c){ lab: @; goto lab; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section no_instrument_function: error
 	unused: =
 s6 void f(int c){ lab: @ c=1; goto lab; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section no_instrument_function: error
 	unused: =
 s7 void f(int c){ lab: @ {c=1;} goto lab; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section no_instrument_function: error
 	unused: =
 s8 void f(int c){ switch (c) { case 1: @ int v; v=1; } }
-	packed visibility alias used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility alias used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned unused: =
 	mode cleanup: !
 	section weak no_instrument_function: error
 s9 void f(int c){ lab: @ int v; v=1; goto lab;}
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored | GNU-style attribute between label and declaration appertains to the label
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored | GNU-style attribute between label and declaration appertains to the label
 	aligned mode section no_instrument_function: error
 	unused: = | GNU-style attribute between label and declaration appertains to the label
 s10 void f(void) @; void f(void) {} @; int z;
-	packed cleanup: = | '%' attribute ignored | empty declaration
+	packed cleanup transparent_union: = | '%' attribute ignored | empty declaration
 	aligned section weak visibility constructor: ! | empty declaration
 	mode alias: error
 	used unused no_instrument_function: = | empty declaration
 	noreturn: = | '%' function does return | empty declaration
 	always_inline: = | '%' function might not be inlinable | empty declaration
 s11 void f(int c) { @ __extension__ int x; (void)x; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 s12 void f(int c) { @ _Static_assert(1,"x"); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 s13 void f(int c) { switch (c) { case 1: @ c = 1; } }
-	packed visibility used constructor noreturn always_inline: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'c'
+	packed visibility used constructor noreturn always_inline transparent_union: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'c'
 	aligned mode unused cleanup: ! | type defaults to 'int' in declaration of 'c'
 	section weak alias no_instrument_function: error
 s14 void f(int c) { @ x; }
-	packed visibility alias used constructor noreturn always_inline: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'x'
+	packed visibility alias used constructor noreturn always_inline transparent_union: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'x'
 	aligned mode unused cleanup: ! | type defaults to 'int' in declaration of 'x'
 	section weak no_instrument_function: error
 s15 typedef int T; void f(int c) { @ T x; (void)x; T: @ c = 1; }
-	packed visibility alias used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility alias used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak no_instrument_function: error
 	unused: =
 	cleanup: ! | '%' attribute ignored
 s16 void f(int c) { @ __typeof__(c) i; (void)i; }
-	packed visibility alias used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility alias used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode unused: =
 	section weak no_instrument_function: error
 	cleanup: !
 s17 void f(int c) { @ static i; (void)i; }
-	packed visibility alias constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed visibility alias constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section: !
 	weak no_instrument_function: error
 	used unused: =
 s18 int x asm("xx") @;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 s19 void f(int c) { if (c) @ int x; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s20 void f(int c) { c = 1; @ (void)c; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 e1 enum e {A,B}; int z=sizeof(enum e @), y=_Alignof(enum e @);
 	packed: = | '%' attribute ignored for type 'enum e'
 	aligned: ! | ignoring attributes applied to 'enum e' after definition
@@ -693,71 +708,75 @@ e1 enum e {A,B}; int z=sizeof(enum e @), y=_Alignof(enum e @);
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types | ignoring attributes applied to 'enum e' after definition
 	unused: = | ignoring attributes applied to 'enum e' after definition
+	transparent_union: = | '%' attribute ignored
 e2 enum e {A,B} @ x; int z=sizeof x, y=_Alignof(enum e);
 	packed mode: !
 	aligned unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
+	transparent_union: = | '%' attribute ignored
 e3 enum @ e {A,B} x; int z=sizeof x, y=_Alignof(enum e);
 	packed mode: !
 	aligned unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
+	transparent_union: = | '%' attribute ignored
 e4 enum @ {A,B} x; int z=sizeof x, y=__alignof__(x);
 	packed mode: !
 	aligned visibility unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
+	transparent_union: = | '%' attribute ignored
 e5 enum @ fwd;
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: =
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: =
 e6 enum e {A @ , B @ = 4, C}; int c = C;
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode unused: =
 e7 enum e {A = 1 @ , B};
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 a1 int a[@ 3];
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 a2 void f(int p[@]);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | attributes in parameter array declarator ignored
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | attributes in parameter array declarator ignored
 a3 void f(int p[static @ 3]);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | attributes in parameter array declarator ignored
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | attributes in parameter array declarator ignored
 a4 void f(int p[@ static 3]);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | attributes in parameter array declarator ignored
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | attributes in parameter array declarator ignored
 a5 void f(int p[const @ 3]);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | attributes in parameter array declarator ignored
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | attributes in parameter array declarator ignored
 a6 void f(int [@ 3]);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | attributes in parameter array declarator ignored
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | attributes in parameter array declarator ignored
 g1 extern int (@ v); int v=1;
 	packed: = | '%' attribute ignored for type 'int'
 	aligned section weak alias: !
 	mode no_instrument_function: error
 	visibility: = | '%' attribute ignored on non-class types
-	used constructor noreturn always_inline: = | '%' attribute ignored
+	used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	unused cleanup: =
 g2 extern int (@ f)(void);
 	packed: = | '%' attribute ignored for type 'int(void)'
 	aligned section weak used unused constructor noreturn always_inline no_instrument_function: =
 	mode alias: error
 	visibility: = | '%' attribute ignored on non-class types
-	cleanup: = | '%' attribute ignored
+	cleanup transparent_union: = | '%' attribute ignored
 g3 void f(int (@ p));
 	packed: = | '%' attribute ignored for type 'int'
 	aligned mode unused: =
 	section no_instrument_function: error
-	weak alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	visibility: = | '%' attribute ignored on non-class types
 g4 typedef int (@ ty); int z=sizeof(ty);
 	packed: = | '%' attribute ignored for type 'int'
 	aligned used unused: =
 	mode: !
 	section no_instrument_function: error
-	weak alias constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak alias constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	visibility: = | '%' attribute ignored on non-class types
 g5 struct s {char c; int (@ m);}; int z=sizeof(struct s), y=_Alignof(struct s);
 	packed: = | '%' attribute ignored for type 'int'
 	aligned mode: !
 	section no_instrument_function: error
-	weak alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	visibility: = | '%' attribute ignored on non-class types
 	unused: =
 g6 extern int ((@ v)); int v=1;
@@ -765,34 +784,37 @@ g6 extern int ((@ v)); int v=1;
 	aligned section weak alias: !
 	mode no_instrument_function: error
 	visibility: = | '%' attribute ignored on non-class types
-	used constructor noreturn always_inline: = | '%' attribute ignored
+	used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	unused cleanup: =
 g7 void f(void) { int (@ v); (void)v; }
 	packed: = | '%' attribute ignored for type 'int'
 	aligned mode unused: =
 	section weak no_instrument_function: error
 	visibility: = | '%' attribute ignored on non-class types
-	alias used constructor noreturn always_inline: = | '%' attribute ignored
+	alias used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	cleanup: !
 g8 int y = _Alignof(int (@ *));
 	packed: = | '%' attribute ignored for type 'int'
 	aligned mode unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 g9 int y = _Alignof(int (@ (*))(void));
 	packed: = | '%' attribute ignored for type 'int(void)'
 	aligned unused: =
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 g10 int y=sizeof((int @ *)0), x=sizeof((@ int)1);
 	packed: = | '%' attribute ignored for type 'int *' | '%' attribute ignored for type 'int'
 	aligned unused: =
 	mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 g11 void f(@ int); void g(int @, @ int x, int y @); void h(int (*)(@ int));
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode unused: =
 g12 int f(int x) { return ((@ int)x) + sizeof(int @) + _Generic(x, int @: 1, default: 2); }
@@ -801,8 +823,9 @@ g12 int f(int x) { return ((@ int)x) + sizeof(int @) + _Generic(x, int @: 1, def
 	mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 g13 void f(int c) { for (@ int i = 0; i < c; i++) ; }
-	packed visibility used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned unused: =
 	mode cleanup: !
 	section weak alias no_instrument_function: error
@@ -812,90 +835,101 @@ y1 int y = _Alignof(int @ *);
 	mode unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 y2 int y = _Alignof(int [3] @);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 y3 int y = _Alignof(int (* @)(void));
 	packed: = | '%' attribute ignored for type 'int (*)(void)'
 	aligned: !
 	mode unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 y4 int z=sizeof(union @ u {int a;}), y=_Alignof(union u);
 	packed aligned: !
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
-	unused: =
+	unused transparent_union: =
 y5 __typeof__(int @) v; int z = sizeof v;
 	packed: = | '%' attribute ignored for type 'int'
 	aligned mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 y6 _Alignas(int @) char v; int z=__alignof__(v);
 	packed: = | '%' attribute ignored for type 'int'
 	aligned mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 y7 int f(__builtin_va_list ap) { return __builtin_va_arg(ap, int @); }
 	packed: = | '%' attribute ignored for type 'int'
 	aligned mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 y8 int z = sizeof(__typeof__(target) @);
 	packed: = | '%' attribute ignored for type 'int'
 	aligned unused: =
 	mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 y9 int z = sizeof(_Atomic(int) @);
 	packed: = | '%' attribute ignored for type 'int'
 	aligned unused: =
 	mode: !
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 q1 struct s {char c; int i;}; int z=sizeof(struct s @), y=_Alignof(struct s @);
 	packed: = | '%' attribute ignored for type 'struct s'
 	aligned: ! | ignoring attributes applied to 'struct s' after definition
 	mode visibility: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	unused: = | ignoring attributes applied to 'struct s' after definition
+	transparent_union: = | '%' attribute ignored
 q2 struct s {char c; int i;}; int z=sizeof(const struct s * @), y=_Alignof(struct s @ *);
 	packed: = | '%' attribute ignored for type 'const struct s *' | '%' attribute ignored for type 'struct s *'
 	aligned: !
 	mode unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 q3 struct {int a;} @ x; int z=sizeof x, y=__alignof__(x);
 	packed aligned: !
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility unused: =
+	transparent_union: = | '%' attribute ignored
 q4 struct @ s; struct s {char c; int a;} x; int z=sizeof x, y=__alignof__(x);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: =
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: =
 q5 struct @ s {char c; int a;} x; struct @ s y; int z=sizeof x, w=__alignof__(y);
 	packed aligned: !
 	mode: error
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on types
 	unused: =
+	transparent_union: = | '%' attribute ignored
 q6 struct s @; struct s {char c; int a;} x; int z=sizeof x, w=__alignof__(x);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: =
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: =
 q7 struct s @ *y; struct s {char c; int a;} x; int z=sizeof x, w=__alignof__(y);
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode used unused: =
 	alias no_instrument_function: error
 q8 void f(struct q {int a @; } *p);
 	packed aligned mode unused: =
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 q9 struct s { int a; @; int b; }; int z = sizeof(struct s);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: = | empty declaration
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: = | empty declaration
 q10 struct @ {int a;} @ x @;
-	packed: = | '%' attribute ignored
+	packed transparent_union: = | '%' attribute ignored
 	aligned visibility: !
 	mode alias no_instrument_function: error
 	section weak: ! | '%' attribute does not apply to types
@@ -905,38 +939,38 @@ q10 struct @ {int a;} @ x @;
 q11 struct s {_Atomic(int) @ m; _Alignas(8) @ int n;};
 	packed aligned mode unused: =
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 q12 struct s @ {int a;};
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 q13 union u @ {int a;};
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d1 void f(const @ int p) { (void)&p; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 d2 void f(void (*cb)(int) @);
-	packed weak visibility alias used constructor cleanup always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode unused noreturn: =
 d3 void f(void (* @ cb)(int));
 	packed: = | '%' attribute ignored for type 'void (*)(int)'
 	aligned mode unused noreturn: =
 	section no_instrument_function: error
-	weak alias used constructor cleanup always_inline: = | '%' attribute ignored
+	weak alias used constructor cleanup always_inline transparent_union: = | '%' attribute ignored
 	visibility: = | '%' attribute ignored on non-class types
 d4 void f(int (* @ a)[3]);
 	packed: = | '%' attribute ignored for type 'int (*)[3]'
 	aligned mode unused: =
 	section no_instrument_function: error
-	weak alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	visibility: = | '%' attribute ignored on non-class types
 d5 extern void (* @ fp)(void), w; void (*fp)(void);
 	packed: = | '%' attribute ignored for type 'void (*)(void)'
 	aligned section weak alias: !
 	mode unused: =
 	visibility: = | '%' attribute ignored on non-class types
-	used constructor always_inline: = | '%' attribute ignored
+	used constructor always_inline transparent_union: = | '%' attribute ignored
 	cleanup: = | passing argument 1 of 'cl' from incompatible pointer type
 	noreturn no_instrument_function: error
 d6 extern int * @ v; int *v;
@@ -944,7 +978,7 @@ d6 extern int * @ v; int *v;
 	aligned section weak alias: !
 	mode unused: =
 	visibility: = | '%' attribute ignored on non-class types
-	used constructor noreturn always_inline: = | '%' attribute ignored
+	used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	cleanup: = | passing argument 1 of 'cl' from incompatible pointer type
 	no_instrument_function: error
 d7 extern int ** @ * v; int ***v;
@@ -952,12 +986,13 @@ d7 extern int ** @ * v; int ***v;
 	aligned mode unused: =
 	section weak alias used constructor cleanup noreturn always_inline no_instrument_function: = | '%' attribute does not apply to types
 	visibility: = | '%' attribute ignored on non-class types
+	transparent_union: = | '%' attribute ignored
 d8 extern int (* @ v)[3]; int (*v)[3];
 	packed: = | '%' attribute ignored for type 'int (*)[3]'
 	aligned section weak alias: !
 	mode unused: =
 	visibility: = | '%' attribute ignored on non-class types
-	used constructor noreturn always_inline: = | '%' attribute ignored
+	used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	cleanup: = | passing argument 1 of 'cl' from incompatible pointer type
 	no_instrument_function: error
 d9 extern int (* const @ v)(void);
@@ -965,16 +1000,16 @@ d9 extern int (* const @ v)(void);
 	aligned mode section weak unused noreturn: =
 	visibility: = | '%' attribute ignored on non-class types
 	alias: !
-	used constructor always_inline: = | '%' attribute ignored
+	used constructor always_inline transparent_union: = | '%' attribute ignored
 	cleanup: = | passing argument 1 of 'cl' from incompatible pointer type
 	no_instrument_function: error
 d10 @ x;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 d11 @ g(void) { return 1; }
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section weak visibility constructor: !
 	mode: error
 	alias: = | '%' attribute ignored because function is defined
@@ -982,38 +1017,38 @@ d11 @ g(void) { return 1; }
 	noreturn: = | '%' function does return | function declared '%' has a 'return' statement
 	always_inline: = | '%' function might not be inlinable
 d12 int f(a, b) @ int a; int b; { return a; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d13 int f(a, b) int a; @ int b; { return a; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d14 int f(a, b) int a @; int b; { return a; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 d15 int x[2] @, y @ = 1;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode alias no_instrument_function: error
 	used unused: =
 d16 int x = 1 @;
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d17 int x @ asm("xx");
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d18 @ @ int x; int @ @ y; int z @ @;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 d19 int f(int x) @ { return x; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d20 int x @[2];
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d21 int f @(void);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d22 struct s {int x @ : 3;};
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d23 void f(void) { struct s {int a;} @; int (*p)(void) @ = 0; (void)p; }
-	packed: = | '%' attribute ignored
+	packed transparent_union: = | '%' attribute ignored
 	aligned unused: =
 	mode section weak alias no_instrument_function: error
 	visibility: = | '%' attribute ignored | '%' attribute ignored on types
@@ -1021,103 +1056,103 @@ d23 void f(void) { struct s {int a;} @; int (*p)(void) @ = 0; (void)p; }
 	cleanup: ! | '%' attribute does not apply to types | passing argument 1 of 'cl' from incompatible pointer type
 	noreturn: = | '%' attribute does not apply to types
 d24 int f(a) int (*a) @; { return *a; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode unused: =
 d25 int f(a) int @ a; { return a; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 s21 void f(int c) { if (c) @; else undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 s22 void f(int c) { if (c) @ undef(); else undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 s23 void f(int c) { if (c) @ undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s24 void f(int c) { while (c) @ undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s25 void f(int c) { do @ while (c); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s26 void f(int c) { do @; while (c); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 s27 void f(int c) { if (c) @ @ undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s28 void f(int c) { if (c) lab: @ undef(); else undef(); }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section no_instrument_function: error
 	unused: =
 s29 void f(int c) { if (c) @ lab: undef(); if (c) goto lab; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s30 void f(int c) { switch (c) case 1: @ undef(); }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s31 void f(int c) { switch (c) case 1 ? 2 : 3: @ c = 1; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s32 int f(int c) { if (c) @ return 1; return 2; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s33 int f(int c) { for (; c; ) @ { c--; } return 2; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: ! | only attribute 'fallthrough' or 'assume' can be applied to a null statement
 s34 int f(int c) { @ g(); return c; }
-	packed alias cleanup: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'g'
+	packed alias cleanup transparent_union: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'g'
 	aligned section weak visibility used unused constructor noreturn always_inline no_instrument_function: ! | type defaults to 'int' in declaration of 'g'
 	mode: error
 s35 int f(int c) { @ c; return c; }
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 s36 int f(int c) { { int c = 1; } @ *p; return c; }
-	packed visibility alias used constructor noreturn always_inline: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'p'
+	packed visibility alias used constructor noreturn always_inline transparent_union: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'p'
 	aligned mode unused: ! | type defaults to 'int' in declaration of 'p'
 	section weak no_instrument_function: error
 	cleanup: ! | passing argument 1 of 'cl' from incompatible pointer type | type defaults to 'int' in declaration of 'p'
 d26 int x, @ y;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 d27 int x, @ *y, @ z = 1;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
 d28 struct s {int a, @ b;};
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d29 typedef int A, @ B; A a; B b;
-	packed weak visibility alias constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode: !
 	section no_instrument_function: error
 	used unused: =
 d30 void f(void) { int x, @ y = 2; for (int i = 0, @ j = 1; i; ) ; use(&x); use(&y); }
-	packed visibility used constructor noreturn always_inline: = | '%' attribute ignored
+	packed visibility used constructor noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode cleanup: !
 	section weak alias no_instrument_function: error
 	unused: =
 d31 int f(a, b) int a, @ b; { return a; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 d32 int f(a, b) int a @, b; { return a; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 d33 int f(a, b) int @ a, b; { return a; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 d34 int f(a, b) const @ int a; int b; { return a; }
-	packed weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned section no_instrument_function: error
 	mode: !
 	unused: =
 d35 struct s {int a; @ __extension__ int b;};
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d36 struct s {int @ : 3; @ int : 3; @ int c : 3, d;};
 	packed aligned mode unused: =
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 d37 __extension__ @ int b;
-	packed constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	packed constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	aligned mode section weak visibility: !
 	alias no_instrument_function: error
 	used unused: =
@@ -1125,31 +1160,31 @@ d38 void g(int [3] @, int (*)(void) @, int * @, int () @);
 	packed: = | '%' attribute ignored | '%' attribute ignored for type 'int *'
 	aligned section no_instrument_function: error
 	mode unused: =
-	weak alias used constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	weak alias used constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 	visibility: = | '%' attribute ignored | '%' attribute ignored on non-class types
 d39 int (x @);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d40 int (*x @);
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d41 void g(int, int (x @));
-	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function: error
+	packed aligned mode section weak visibility alias used unused constructor cleanup noreturn always_inline no_instrument_function transparent_union: error
 d42 typedef int T; T @ (x); T @ y; T @ *z; T (@ w);
 	packed: = | '%' attribute ignored | '%' attribute ignored for type 'T' {aka 'int'}
 	aligned mode section weak: !
 	visibility: ! | '%' attribute ignored on non-class types
 	alias no_instrument_function: error
 	used unused: =
-	constructor cleanup noreturn always_inline: = | '%' attribute ignored
+	constructor cleanup noreturn always_inline transparent_union: = | '%' attribute ignored
 d43 int undef2(void), @ g(void);
-	packed cleanup: = | '%' attribute ignored
+	packed cleanup transparent_union: = | '%' attribute ignored
 	aligned section weak visibility used unused constructor noreturn always_inline no_instrument_function: =
 	mode alias: error
 d44 struct s {@ a;};
 	packed aligned mode unused: ! | type defaults to 'int' in declaration of 'a'
 	section no_instrument_function: error
-	weak visibility alias used constructor cleanup noreturn always_inline: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'a'
+	weak visibility alias used constructor cleanup noreturn always_inline transparent_union: ! | '%' attribute ignored | type defaults to 'int' in declaration of 'a'
 d45 int f(int); __typeof__(f) g @; __typeof__(&f) h @; __typeof__(f) *i @;
-	packed constructor cleanup always_inline: = | '%' attribute ignored
+	packed constructor cleanup always_inline transparent_union: = | '%' attribute ignored
 	aligned section weak visibility: !
 	mode alias no_instrument_function: error
 	used unused noreturn: =

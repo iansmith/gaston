@@ -47,8 +47,8 @@ func TestAttrSpellings(t *testing.T) {
 		"extern __typeof(sym0) %s sym;", "extern int (*sym)(int) %s;", "extern int other, sym %s;",
 	}
 	for name := range attrKinds {
-		if name == "packed" || name == "cleanup" || name == "copy" {
-			continue // belongs to types, below, to automatic variables: cleanup_test.go, or has a test of its own: TestCopyAttribute
+		if name == "packed" || name == "cleanup" || name == "copy" || name == "transparent_union" {
+			continue // belongs to types, below, to automatic variables: cleanup_test.go, or has a test of its own: TestCopyAttribute, transparentunion_test.go
 		}
 		tt, ok := tests[name]
 		if !ok {
@@ -263,7 +263,6 @@ func TestAttrErrors(t *testing.T) {
 		"typedef int v4 __attribute__((__vector_size__(16)));",
 		"typedef int v4 __attribute__((mode(V4SI)));",
 		"struct s { int a; } __attribute__((scalar_storage_order(\"big-endian\")));",
-		"union u { int *p; long *q; } __attribute__((transparent_union));",
 	} {
 		if _, l := parseAttrs(src); l.errors != 1 {
 			t.Errorf("%s: %d errors, want 1 (%s)", src, l.errors, l.firstError)
@@ -1376,7 +1375,7 @@ func TestAttributeArity(t *testing.T) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	if len(names) != 15+10+78+1 {
+	if len(names) != 16+9+78+1 {
 		t.Errorf("%d attributes", len(names))
 	}
 	for n := range attrArgs {
