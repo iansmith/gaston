@@ -227,3 +227,69 @@ func TestOverflowConversionWarning(t *testing.T) {
 		t.Errorf("typedef: warnings %q, want %q", warnings, want)
 	}
 }
+
+// TestOverflowExpressionWarning: "integer overflow in expression of type
+// 'int' results in '-2147483648'" for an operation on integer constants
+// whose result does not fit its signed type, as gcc 13 has it: 125 such
+// warnings in the 208 lines of testdata/warn_overflow_expr.c, for + - * / %
+// and unary minus in int, long, long long and __int128, once for the
+// operation that overflows. A constant with such an operation in it gets no
+// warning for its conversion.
+func TestOverflowExpressionWarning(t *testing.T) {
+	checkGccWarnings(t, "warn_overflow_expr")
+	checkWarningClass(t, "overflow", "integer overflow in expression of type 'int' results in '-2147483648'",
+		"int f(void) { return 2147483647 + 1; }\n")
+	checkWarningClass(t, "overflow", "integer overflow in expression '-9223372036854775808' of type 'long int' results in '-9223372036854775808'",
+		"long f(void) { return -(-9223372036854775807L - 1); }\n")
+	checkWarningsIn(t, map[string]string{
+		"sys/s.h": "#define SADD(a, b) ((a) + (b))\n" +
+			"#define SMAX 2147483647\n" +
+			"#define SNEXT(a) ((a) + 1)\n" +
+			"#define SOVER (2147483647 + 1)\n" +
+			"#define SARG(e) (e)\n" +
+			"static inline int sfn(void) { return 2147483647 + 1; }\n",
+		"usr/u.h": "#define UADD(a, b) ((a) + (b))\n" +
+			"#define UMAX 2147483647\n" +
+			"#define UNEXT(a) ((a) + 1)\n" +
+			"#define UOVER (2147483647 + 1)\n" +
+			"#define UARG(e) (e)\n" +
+			"static inline int ufn(void) { return 2147483647 + 1; }\n",
+		"a.c": "#include <s.h>\n" +
+			"#include \"u.h\"\n" +
+			"int x, y;\n" +
+			"void g(void)\n" +
+			"{\n" +
+			"\ty = SADD(2147483647, 1);\n" +
+			"\ty = SADD(SMAX, 1);\n" +
+			"\ty = SNEXT(2147483647);\n" +
+			"\ty = SNEXT(SMAX);\n" +
+			"\ty = SOVER;\n" +
+			"\ty = SMAX + 1;\n" +
+			"\ty = SARG(2147483647 + 1);\n" +
+			"\ty = SARG(SMAX + 1);\n" +
+			"\ty = UADD(2147483647, 1);\n" +
+			"\ty = UADD(SMAX, 1);\n" +
+			"\ty = UNEXT(SMAX);\n" +
+			"\ty = UOVER;\n" +
+			"\ty = UMAX + 1;\n" +
+			"\ty = SADD(UMAX, 1);\n" +
+			"\ty = SNEXT(UMAX);\n" +
+			"\ty = UARG(SADD(SMAX, 1));\n" +
+			"\ty = SARG(UADD(SMAX, 1));\n" +
+			"\ty = UARG(SOVER);\n" +
+			"\ty = SARG(UOVER);\n" +
+			"}\n",
+	}, []string{
+		"a.c:11: integer overflow in expression of type 'int' results in '-2147483648'",
+		"a.c:12: integer overflow in expression of type 'int' results in '-2147483648'",
+		"a.c:13: integer overflow in expression of type 'int' results in '-2147483648'",
+		"a.c:18: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:1: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:1: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:1: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:3: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:4: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:4: integer overflow in expression of type 'int' results in '-2147483648'",
+		"usr/u.h:6: integer overflow in expression of type 'int' results in '-2147483648'",
+	})
+}

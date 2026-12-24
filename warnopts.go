@@ -97,6 +97,7 @@ var warningClasses = []struct{ text, class string }{
 	{"shift count is negative", "shift-count-negative"},
 	{"shift count >= width of type", "shift-count-overflow"},
 	{"conversion from '", "overflow"},
+	{"integer overflow in expression", "overflow"},
 }
 
 func warningClass(msg string) string {

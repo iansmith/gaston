@@ -49,6 +49,7 @@ type symTable struct {
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	unevaluated int                     // what is being checked is inside this many operands that are not evaluated (evalwarn.go)
 	intoBits    int                     // the width of the bit-field that the next checkConversion converts to, or 0
+	overflowed  map[*Node]bool          // the operations on constants that overflow (evalwarn.go)
 	lvalueOnly  *Node                   // the operand of & or typeof being checked: no access to its object
 	unconverted *Node                   // the operand of sizeof, _Alignof or typeof being checked: a function, not a pointer to it
 	nodiscard   map[string]*nodiscardType // unusedresult.go
@@ -1190,6 +1191,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		checkOperands(n.Op, n.Children[0], n.Children[1], errs)
 		st.warnDivision(n.Op, n.Children[1])
 		st.warnShift(n.Op, n.Children[0], n.Children[1])
+		st.warnOverflow(n)
 		if ct := st.complexBinOp(n, errs); ct != nil {
 			return setType(n, ct)
 		}
@@ -1227,6 +1229,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return t
 		}
 		checkUnary(n.Op, n.Children[0], errs)
+		st.warnOverflow(n)
 		if n.Op == "!" {
 			n.Type = TypeInt // logical-not always yields int
 		} else {
