@@ -908,22 +908,26 @@ func TestDriverWarningDefaults(t *testing.T) {
 		"-Wall -Wno-pointer-sign -Werror", "-Wno-pointer-sign -pedantic -Werror",
 		"-pedantic-errors",
 		"-w -Werror -Wall -pedantic",
+		"-Wno-pointer-sign -pedantic-errors", "-Wno-error=pointer-sign -pedantic-errors",
+		"-Wno-discarded-qualifiers -pedantic-errors", "-Wno-implicit-int -pedantic-errors",
+		"-Wno-error=implicit-int -pedantic-errors", "-Wno-pedantic -pedantic-errors",
+		"-pedantic-errors -Wno-pedantic", "-pedantic-errors -w",
 	}
 	for _, tt := range []struct{ name, src, want string }{
 		// The letters of want are in the order of options.
-		{"sign", "void f(char *p) { unsigned char *q = p; (void)q; }", "sspespeepeeessses"},
-		{"sign_call", "void g(int *); void f(unsigned *p) { g(p); }", "sspespeepeeessses"},
-		{"fnvoid", "int (*g)(void); void f(void *p) { g = p; }", "ssssspeesssessees"},
-		{"arr_add", "void f(char (*a)[3]) { const char (*b)[3] = a; (void)b; }", "ssssspeesssessees"},
-		{"arr_drop", "void f(const char (*a)[3]) { char (*b)[3] = a; (void)b; }", "pepeepeepepeeeees"},
-		{"discard", "void f(const int *a) { int *b = a; (void)b; }", "pepeepeepeppeeees"},
-		{"ptr_int", "int f(int *p, int x) { return p == x; }", "pepeepeepeppeeees"},
-		{"distinct", "int f(int (*p)(void), int (*q)(long)) { return p == q; }", "pepeepeepeppeeees"},
-		{"implicit_int", "static x; int *f(void) { return &x; }", "pepeepeepeppeeees"},
-		{"names", "int f(a, b);", "pepeepeepeppeeees"},
-		{"inline", "int a; inline int b;", "pepeepeepeppeeees"},
-		{"escape", `char *s = "\q";`, "pepeepeepeppeeees"},
-		{"cpp", "#warning hello\nint x;", "pepeepeepeppeeeps"},
+		{"sign", "void f(char *p) { unsigned char *q = p; (void)q; }", "sspespeepeeesssesseeeeess"},
+		{"sign_call", "void g(int *); void f(unsigned *p) { g(p); }", "sspespeepeeesssesseeeeess"},
+		{"fnvoid", "int (*g)(void); void f(void *p) { g = p; }", "ssssspeesssesseeseeeeeess"},
+		{"arr_add", "void f(char (*a)[3]) { const char (*b)[3] = a; (void)b; }", "ssssspeesssesseeseeeeeess"},
+		{"arr_drop", "void f(const char (*a)[3]) { char (*b)[3] = a; (void)b; }", "pepeepeepepeeeeeseeeeeeps"},
+		{"discard", "void f(const int *a) { int *b = a; (void)b; }", "pepeepeepeppeeeeseeseeees"},
+		{"ptr_int", "int f(int *p, int x) { return p == x; }", "pepeepeepeppeeeeseeeeeees"},
+		{"distinct", "int f(int (*p)(void), int (*q)(long)) { return p == q; }", "pepeepeepeppeeeeseeeeeees"},
+		{"implicit_int", "static x; int *f(void) { return &x; }", "pepeepeepeppeeeeseeespees"},
+		{"names", "int f(a, b);", "pepeepeepeppeeeeseeeeeees"},
+		{"inline", "int a; inline int b;", "pepeepeepeppeeeeseeeeeees"},
+		{"escape", `char *s = "\q";`, "pepeepeepeppeeeeseeeeeees"},
+		{"cpp", "#warning hello\nint x;", "pepeepeepeppeeepsppppppps"},
 	} {
 		dir := tree(t, map[string]string{"a.c": tt.src + "\n"})
 		outcome := func(cc string, opts string) (byte, string) {
@@ -942,7 +946,7 @@ func TestDriverWarningDefaults(t *testing.T) {
 			got = append(got, c)
 			// With -pedantic-errors GCC also rejects #warning itself, as an
 			// extension before C2X.
-			if checkGcc() && !(tt.name == "cpp" && opts == "-pedantic-errors") {
+			if checkGcc() && !(tt.name == "cpp" && strings.Contains(opts, "-pedantic-errors") && !strings.Contains(opts, "-w")) {
 				if g, gccSaid := outcome("gcc", opts); g != c {
 					t.Errorf("%s %q: %c, gcc %c\n%s%s", tt.name, opts, c, g, said, gccSaid)
 				}

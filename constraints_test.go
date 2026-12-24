@@ -440,3 +440,125 @@ func TestIntegerSuffixes(t *testing.T) {
 		{always, "ll = 0x1lLu;", false},
 	})
 }
+
+// TestCalledObject: what is called is a function, or a pointer to one (C11
+// 6.5.2.2p1).
+func TestCalledObject(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "i = f1(1) + fp(1) + (*fp)(1) + (**fp)(1) + (&f1)(1) + (*f1)(1) + (1 ? f1 : fp)(1) + (0, f1)(1);", false},
+		{ok, "int (**gpp)(int) = &fp; i = (*gpp)(1) + gpp[0](1) + (**gpp)(1);", false},
+		{ok, "struct m { int (*m)(int); int k; F *f; } v = { f1, 1, f1 }, *p = &v; i = v.m(1) + (*v.m)(1) + p->m(1) + v.f(1);", false},
+		{ok, "F *g = f1; i = g(1) + (*g)(1) + ((int (*)(int))l)(1) + (*(F *)l)(1) + ((F *)l)(1);", false},
+		{ok, "int (*ret(void))(int); i = ret()(1) + (*ret())(1);", false},
+		{ok, "int (*arr[2])(int) = { f1, f1 }; i = arr[1](1) + (*arr)(1);", false},
+		{ok, "i = noproto(1, 2) + (*noproto)() + (&noproto)(3);", false},
+		{always, "i = i(1);", false},
+		{always, "i = d();", false},
+		{always, "i = ip();", false},
+		{always, "i = vp();", false},
+		{always, "i = a3();", false},
+		{always, "struct s v; i = v();", false},
+		{always, "int (**gpp)(int) = &fp; i = gpp(1);", false},
+		{always, "int (***gppp)(int) = 0; i = (*gppp)(1);", false},
+		{always, "i = E0();", false},
+		{always, "i = 3(2);", false},
+		{always, "i = \"abc\"();", false},
+		{always, "i = f0()();", false},
+		{always, "i = (f0())();", false},
+		{always, "i = (*ip)();", false},
+		{always, "i = ip[0]();", false},
+		{always, "i = ((int)0)();", false},
+		{always, "struct m { int (*m)(int); int k; } v = { f1, 1 }; i = v.k();", false},
+		{always, "i = sizeof(f0()(2));", false},
+		{always, "int par(int x) { return x(); }", true},
+	})
+}
+
+// TestFlexibleArrayInit: a flexible array member is initialized, as an
+// extension, in an object of static storage duration that is not part of
+// another; a union has none.
+func TestFlexibleArrayInit(t *testing.T) {
+	const fs = "struct fs { int n; int a[]; }; struct fc { int n; char a[]; };\n" +
+		"__extension__ struct in { int k; struct fs s; }; __extension__ union w { int k; struct fs s; };\n"
+	checkSeverities(t, []sevTest{
+		{ok, fs + "struct fs v = { 1 }; int f(void) { struct fs v = { 1 }, w = v; static struct fs x = { .n = 2 }; return v.n + w.n + x.n; }", true},
+		{ok, fs + "__extension__ struct in v = { 1, { 2 } }; __extension__ struct fs arr[2] = { { 1 }, { 3 } };", true},
+		{ok, fs + "__extension__ struct in v = { 1, { 2, { } } }; __extension__ struct fs arr[2] = { { 1, { } }, { 3, { } } };", true},
+		{ok, fs + "__extension__ struct ic { int k; struct fc s; int z; } v = { 1, { 2, \"abc\" }, 3 }, w = { .s.a = \"abc\" }, x = { 1, { 2, { \"abc\" } } };", true},
+		{ok, fs + "__extension__ union uc { struct fc s; char room[40]; } v = { { 2, \"abc\" } }, w = { 2, \"abc\" };", true},
+		{ifPedantic, fs + "struct fs v = { 1, { 2, 3 } };", true},
+		{ifPedantic, fs + "struct fs v = { 1, 2, 3 };", true},
+		{ifPedantic, fs + "struct fs v = { .a[5] = 2 };", true},
+		{ifPedantic, fs + "struct fc v = { 1, \"ab\" };", true},
+		{ifPedantic, fs + "int f(void) { static struct fs v = { 1, { 2, 3 } }; return v.n; }", true},
+		{ifPedantic, fs + "struct fs *p = &(struct fs){ 1, { 2, 3 } };", true},
+		{always, fs + "int f(void) { struct fs v = { 1, { 2, 3 } }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs v = { 1, 2 }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs v = { 1, { } }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs v = { .a = { 1 } }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs v = { .a[0] = 1 }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fc v = { 1, \"ab\" }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fc v = { 1, \"\" }; return v.n; }", true},
+		{always, fs + "int f(void) { struct fs *p = &(struct fs){ 1, { 2, 3 } }; return p->n; }", true},
+		{always, fs + "int f(void) { static struct fs *p = &(struct fs){ 1, { 2, 3 } }; return p->n; }", true},
+		{always, fs + "__extension__ struct in v = { 1, { 2, { 3 } } };", true},
+		{always, fs + "__extension__ struct in v = { 1, 2, 3 };", true},
+		{always, fs + "__extension__ struct fs arr[2] = { { 1, { 2 } }, { 3 } };", true},
+		{always, fs + "union w v = { .s = { 2, { 3 } } };", true},
+		{always, fs + "int f(void) { __extension__ struct in v = { 1, { 2, { 3 } } }; return v.k; }", true},
+		{always, fs + "__extension__ struct in v = { .s.a[1] = 1 };", true},
+		{always, fs + "__extension__ struct in v = { .s.a = { 1 } };", true},
+		{always, fs + "__extension__ struct fc arr[2] = { { 1, \"abc\" }, { 2 } };", true},
+		{always, fs + "__extension__ struct ic { int k; struct fc s; } arr[2] = { { 1, { 2, \"abc\" } } };", true},
+		{always, fs + "__extension__ struct ic { int k; struct fc s; } v = { 1, { 2, { 'a' } } };", true},
+		{always, fs + "int f(void) { __extension__ struct fs arr[2] = { { 1, { } }, { 2, { } } }; return arr[0].n; }", true},
+		{always, fs + "int f(void) { __extension__ union uc { struct fc s; char room[40]; } v = { { 2, \"abc\" } }; return v.s.n; }", true},
+		{always, "union fu { int n; int a[]; };", true},
+	})
+}
+
+// TestJumpIntoTypedefScope: a jump does not enter the scope of an identifier
+// with a variably modified type, which a typedef name is too (C11 6.8.6.1p1,
+// 6.8.4.2p2). A type name in an expression declares nothing.
+func TestJumpIntoTypedefScope(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int f(int n) { typedef int T[n]; goto m; m: return sizeof(T); }", true},
+		{ok, "int f(int n) { goto m; { typedef int T[n]; } m: return n; }", true},
+		{ok, "int f(int n) { goto m; typedef int T[3]; m: return sizeof(T); }", true},
+		{ok, "int f(int n) { m: ; typedef int T[n]; if (n--) goto m; return sizeof(T); }", true},
+		{ok, "int f(int n) { goto m; n = sizeof(int[n]) + sizeof(*(int (*)[n])0) + _Alignof(char[n]); m: return n; }", true},
+		{ok, "int f(int n) { goto m; for (int i = sizeof(int[n]); i; i--) ; if (sizeof(int[n])) n++; m: return n; }", true},
+		{ok, "int f(int n) { switch (n) { case 0: { typedef int T[n]; } default: return 1; } return 0; }", true},
+		{ok, "int f(int n) { switch (n) { case 0: n = sizeof(char[n]); case 1: n += sizeof(*(int (*)[n])0); default: return 1; } return 0; }", true},
+		{ok, "int f(int n, int a[n][n]) { if (n) goto m; n++; m: return sizeof a[0]; }", true},
+		{always, "int f(int n) { goto m; typedef int T[n]; m: return 0; }", true},
+		{always, "int f(int n) { goto m; typedef int (*T)[n]; m: return 0; }", true},
+		{always, "int f(int n) { goto m; typedef int T[n], U; m: return 0; }", true},
+		{always, "int f(int n) { goto m; typedef __typeof(int[n]) T; m: return 0; }", true},
+		{always, "int f(int n) { goto m; { typedef int T[n]; m: return sizeof(T); } }", true},
+		{always, "int f(int n) { switch (n) { case 0: ; typedef int T[n]; default: return 1; } return 0; }", true},
+		{always, "int f(int n) { switch (n) { typedef int T[n]; default: return 1; } return 0; }", true},
+	})
+}
+
+// TestJumpIntoStatementExpression: gcc lets a jump leave a statement
+// expression, not enter one.
+func TestJumpIntoStatementExpression(t *testing.T) {
+	checkSeverities(t, []sevTest{
+		{ok, "int f(int n) { return __extension__ ({ goto l; l: 1; }) + __extension__ ({ m: if (n--) goto m; 1; }); }", true},
+		{ok, "int f(int n) { int x = __extension__ ({ goto l; 1; }); l: return x; }", true},
+		{ok, "int f(int n) { l: return __extension__ ({ if (n--) goto l; 1; }); }", true},
+		{ok, "int f(int n) { return __extension__ ({ int y = ({ if (n--) goto m; 1; }); m: y; }); }", true},
+		{ok, "int f(int n) { return __extension__ ({ switch (n) { case 1: n++; default: n--; } n; }); }", true},
+		{ok, "int f(int n) { switch (n) { case 1: return __extension__ ({ switch (n) { case 2: n++; } n; }); } return 0; }", true},
+		{ok, "int f(int n) { __extension__ void *p = &&l; (void)p; return __extension__ ({ l: 1; }); }", true},
+		{always, "int f(int n) { goto l; return ({ l: 1; }); }", true},
+		{always, "int f(int n) { if (n) return ({ l: 1; }); goto l; }", true},
+		{always, "int f(int n) { return ({ int y = ({ m: 1; }); if (n--) goto m; y; }); }", true},
+		{always, "int f(int n) { goto l; n = sizeof(char[({ l: 2; })]); return n; }", true},
+		{always, "int f(int n) { goto l; for (int i = ({ l: 1; }); i; i--) ; return 0; }", true},
+		{always, "int f(int n) { switch (n) { case 1: return ({ case 2: 1; }); } return 0; }", true},
+		{always, "int f(int n) { switch (n) { case 1: return ({ default: 1; }); } return 0; }", true},
+		{always, "int f(int n) { switch (n) { case 1: return ({ int y = ({ case 2: 1; }); y; }); } return 0; }", true},
+	})
+}

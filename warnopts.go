@@ -46,6 +46,8 @@ var warningClasses = []struct{ text, class string }{
 	{"used in arithmetic", "pointer-arith"},
 	{"used in subtraction", "pointer-arith"},
 	{"conflicting types for built-in function", "builtin-declaration-mismatch"},
+	{"initialization of a flexible array member", "pedantic"},
+	{"ordered comparison of pointer with integer zero", "extra"},
 }
 
 func warningClass(msg string) string {
@@ -105,12 +107,13 @@ func (w *warningOptions) parse(opt string) error {
 
 // offByDefault are the classes that GCC 13 gives only when asked, each with the
 // options besides its own name that ask: GCC's -Wall and -pedantic, as far as
-// they concern the warnings that gaston has. -Wextra adds none of them. Every
-// other class is on.
+// they concern the warnings that gaston has. -Wextra adds one, which is its
+// own. Every other class is on.
 var offByDefault = map[string][]string{
 	"pointer-sign":  {"all", "pedantic"},
 	"pointer-arith": {"pedantic"},
 	"pedantic":      nil,
+	"extra":         {"pedantic"},
 }
 
 // enabled reports whether the options ask for the warnings of class. What
@@ -120,8 +123,13 @@ func (w *warningOptions) enabled(class string) bool {
 		return on
 	}
 	groups, off := offByDefault[class]
-	return !off || slices.ContainsFunc(groups, func(g string) bool { return w.on[g] }) ||
-		class == "pedantic" && pedanticErrors
+	if !off || slices.ContainsFunc(groups, func(g string) bool { return w.on[g] }) {
+		return true
+	}
+	// -pedantic-errors asks for what -pedantic does, unless a later
+	// -Wno-pedantic took that back.
+	_, set := w.on["pedantic"]
+	return !set && pedanticErrors && (class == "pedantic" || slices.Contains(groups, "pedantic"))
 }
 
 // decide says whether a warning of class is shown, and whether it is an error.
@@ -138,6 +146,23 @@ func (w *warningOptions) decide(class string) (show, isError bool) {
 		return true, true
 	}
 	return true, w.all
+}
+
+// pedanticError reports whether, with -pedantic-errors, a diagnostic of class
+// that ISO C requires is an error. The option makes errors of the warnings
+// that are given: -w, -Wno-name and -Wno-error=name act on it as on any other.
+func (w *warningOptions) pedanticError(class string) bool {
+	if w.inhibit || !w.enabled(class) {
+		return false
+	}
+	switch class {
+	case "pointer-sign":
+		return true // GCC 13 keeps it an error after -Wno-error=pointer-sign
+	case "discarded-array-qualifiers":
+		return false // its error is that of the pedantic message beside it
+	}
+	isError, set := w.asError[class]
+	return !set || isError
 }
 
 // lenient reports that the options make a warning of what is an error without

@@ -79,7 +79,7 @@ func (l *lexer) checkDefinitionStorage(ds *DeclSpec) {
 // pedantic reports what GCC diagnoses with -pedantic only: an error with
 // -pedantic-errors, else a warning.
 func (l *lexer) pedantic(msg string) {
-	if pedanticErrors {
+	if pedanticErrors && warnOpts.pedanticError(warningClass(msg)) {
 		l.Error(msg)
 	} else {
 		l.warn(msg)

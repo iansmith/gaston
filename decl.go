@@ -628,7 +628,8 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 		}
 	}
 	l.noteLinkage(ds, d.Name)
-	l.declareIn(l.scope.scopes[0], d.Name, nameOther, true) // the body may have begun
+	// The body may have begun: the name belongs to the scope of the file.
+	l.declareIn(l.scope.scopes[0], d.Name, nameOther, true)
 	n.InlineOnly = ds.IsExtern && ds.IsInline // in GNU C90, see funcLinkage
 	h := &funcHead{node: n}
 	// As in gcc, the sizes of the parameters' types come first, then the
@@ -793,8 +794,10 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 			}
 			seen[name] = true
 		})
-		if m.Type == TypeIntArray && m.Val < 0 && !isUnion {
+		if m.Type == TypeIntArray && m.Val < 0 {
 			switch {
+			case isUnion:
+				l.Error(fmt.Sprintf("flexible array member '%s' in a union", m.Name))
 			case i != len(members)-1:
 				l.Error(fmt.Sprintf("flexible array member '%s' is not at the end of the struct", m.Name))
 			case i == 0:

@@ -1158,16 +1158,18 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if foldFPBuiltin(n, errs) {
 			return n.Type
 		}
-		// Check if the callee name is a TypeFuncPtr variable (not a direct function).
-		// Also handle pointer-to-function-type (e.g. cmp_t *cmp where cmp_t is a function typedef).
-		if e := st.lookup(n.Name); e != nil && (e.typ == TypeFuncPtr ||
-			(e.typ == TypePtr && e.ct.Pointee != nil && e.ct.Pointee.Kind == TypeFuncPtr)) {
-			// Rewrite as function-pointer call.
+		// The callee names an object and not a function: it is called through
+		// the pointer to a function that it holds, also when that is declared
+		// with a function typedef ("cmp_t *cmp").
+		if e := st.lookup(n.Name); e != nil {
 			n.Kind = KindFuncPtrCall
 			for _, arg := range n.Children {
 				checkExpr(arg, st, errs)
 			}
 			fn := signatureOf(e.typ, e.ct.Pointee)
+			if fn == nil {
+				*errs = append(*errs, fmt.Sprintf("called object %s is not a function or function pointer", sourceName(n.Name)))
+			}
 			st.checkCall(n, sourceName(n.Name), fn, nil, errs)
 			return st.setCallType(n, fn, errs)
 		}
@@ -1209,6 +1211,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			checkExpr(arg, st, errs)
 		}
 		fn := signatureOf(callee.Type, callee.Pointee)
+		if fn == nil {
+			*errs = append(*errs, "called object is not a function or function pointer")
+		}
 		st.checkCall(n, calleeName(callee), fn, nil, errs)
 		return st.setCallType(n, fn, errs)
 	}

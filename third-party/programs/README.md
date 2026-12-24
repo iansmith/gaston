@@ -61,10 +61,10 @@ construct, so that the rest of it is still checked:
 `bc` needed none in the end: it is written with K&R definitions, which compile
 since PR #100, and it passes.
 
-## What the failures are (master after PR #102)
+## What the failures are (master after PR #103)
 
 Every entry that avoids a construct passes, as do zstd, libpng, expat, PCRE2,
-BearSSL and libyaml. No program has given wrong output.
+BearSSL and libyaml. One program gives wrong output: `quickjs`, below.
 
 Each failure is the first one the program meets, reduced to a file in
 `reductions/`; the file's first comment says what gcc prints and what gaston
@@ -76,7 +76,7 @@ ordinary C each one stops:
 | 1 | `atomic-keyword.c` | fixed by PR #102 (it was: `_Atomic`, as qualifier or `_Atomic(T)`, is a syntax error) | any C11 program with atomics |
 | 2 | `stdatomic-header.c` | fixed by PR #93 (it was: `<stdatomic.h>` is not found under `-nostdinc`, so under `-musl`) | quickjs, which now stops on 4 |
 | 3 | `knr-definition.c` | fixed by PR #100 (it was: a K&R function definition is a syntax error) | bc, which passes now |
-| 4 | `range-designator.c` | `[a ... b] =` is a syntax error (GNU) | quickjs, past 2 |
+| 4 | `range-designator.c` | fixed by PR #103 (it was: `[a ... b] =` is a syntax error (GNU)) | quickjs, which compiles now and fails at run time: see below |
 | 5 | `undef-option.c` | fixed by PR #95 (it was: `-U NAME` defines NAME as empty) | found while looking for a way past 6 |
 | 6 | `inline-asm.c` | inline asm with instructions | xxhash |
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
@@ -86,6 +86,11 @@ ordinary C each one stops:
 PR #92 (the `__sync_*` and `__atomic_*` builtins).
 
 `_Atomic` is the C11 qualifier and specifier since PR #102, and `x++` on an
-atomic object is one atomic operation. Two entries still fail: `quickjs` on
-reduction 4 and `xxhash` on reduction 6, which is an error by design (gaston
-has no assembler).
+atomic object is one atomic operation. Two entries still fail. `xxhash` stops on reduction 6, which is an error by
+design (gaston has no assembler). `quickjs` compiles since PR #103 and gives
+wrong output: `bench.js`, `test_closure.js` and `test_builtin.js` end in
+`InternalError: stack overflow`. QuickJS allows itself 256 KB of stack and
+gaston's frames are far larger than gcc's, because no stack slot is ever shared:
+`JS_CallInternal` takes 43,552 bytes against 1,696 with gcc -O0, so a JavaScript
+recursion of depth 10 overflows where gcc's build reaches 80. It is the first
+entry with wrong behaviour at run time.

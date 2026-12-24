@@ -137,7 +137,7 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #102 (2026-12-24): gaston builds all 1338 in-scope musl files
+State on `master` after PR #103 (2026-12-24): gaston builds all 1338 in-scope musl files
 (1308 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
 unexplained symbol difference from the gcc-built reference (1872 symbols the same,
 65 different as intended), and **all 399 target libc-test tests pass in pure
@@ -146,11 +146,11 @@ measures on the same commit:
 
 | Measure | Command | Result |
 |---------|---------|--------|
-| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1901 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1911 of 2064 |
+| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1902 of 2064 |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1912 of 2064 |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 346 pass |
 | gaston-compiled tests, gcc-built musl | same run | 342 counted, none failing |
-| Real programs | `go run ./cmd/progtest` | 21 of 23 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC among them); `quickjs` needs range designators, `xxhash` uses inline asm |
+| Real programs | `go run ./cmd/progtest` | 21 of 23 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC among them); `quickjs` compiles and overflows its own 256 KB stack limit (frames are about 26 times gcc's), `xxhash` uses inline asm |
 
 The hybrid differences from pure mode are all explained in
 `third-party/musl/gaston/causes-gcc-*.txt` (`long double` width across the library
@@ -167,8 +167,12 @@ merge time.
 
 Open defects with an owner:
 
-- GNU range designators `[a ... b] =` are a syntax error (QuickJS); the address
-  of a `__builtin_` library name is an error; `__int128` operators are not folded
+- **Stack frames**: every temporary has its own slot for the whole function, so
+  frames are far larger than gcc's (`JS_CallInternal` 43,552 bytes against 1,696;
+  PCRE2's `compile_branch` 16,016). QuickJS fails its own stack check and PCRE2's
+  `RunTest 8` overflows 8 MB. Slot sharing by liveness is in progress on
+  `musl/m8-residue`.
+- The address of a `__builtin_` library name is an error; `__int128` operators are not folded
   in constant expressions.
 - Implicit function declarations follow an older rule than gcc 13's (being
   redone); `return;` in a function that returns a value.
@@ -201,7 +205,7 @@ themselves (the host is shared), the orchestrator does at merge.
 | `musl/m8-driver-2` | Real `configure`/`make` runs with gaston as `CC`: zstd, libpng, PCRE2, bc | in progress |
 | `musl/m8-constraints-2` | Remaining constraint checks, then a survey of constructs (`cmd/constructs`) | in progress |
 | `musl/m9-complex-2` | Complex builtins, three differences from gcc, default-runtime complex functions | in progress |
-| `musl/m6-atomic-2` | `_Atomic`, `__sync_*` on `__int128`, `__clear_cache` | merged (#102); lane idle |
+| `musl/m8-residue` | Stack slot sharing, then `#pragma pack`, the corpus tests that fail at run time, `__builtin_setjmp`, lexical gaps | in progress |
 
 Not started: default-runtime header gaps (`tgmath.h`, `threads.h`, `uchar.h`, `wchar.h`,
 `wctype.h`, `%ls`); TLS descriptor relocations in the linker.
@@ -232,6 +236,7 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-23 | M1, M6 | `libgastonc.a` defines each name once, duplicate definitions across archive members fail the link (#89). No literal pool: code of any size, far branches, encoders that refuse (#90). Full archive member names (#91). `__sync_*`/`__atomic_*` inline, SQLite passes (#92). Compiler-owned headers reach musl programs (#93). libc-test 396 of 399; conformance 1503 and 1511; progtest 10 of 10 |
 | 2026-12-23 | M8, M9 | Ten more real programs with reductions (#94). Incompatible pointer types are errors, statement and prototype scopes, `-U`, `_Generic` by compatible type, `long long` (#95, #96). `_Complex`: types, AAPCS64 passing checked against gcc both ways, arithmetic with Annex G multiply and divide, `src/complex/` built, `<tgmath.h>` (#97). **libc-test 399 of 399: finish line met.** Conformance 1516 and 1524; progtest 19 of 23 |
 | 2026-12-24 | M6, M8, M9 | Atomic operations call the `__aarch64_*` helpers, which the linker emits (#98). GNU extensions and the gcc-style driver: option parser, `-ffreestanding`, `-isystem`, `-M*`, `-Werror*`, `-E` markers, `-nostdlib`, `-print-*`, `-include`, link map (#99, #100). K&R definitions and implicit `int` (#100): conformance 1521 to 1892, GNU bc passes. Constraint checks on unevaluated operands, parameter bounds, redeclarations (#101). `_Atomic` as qualifier and specifier, `_Complex` integer types, `__clear_cache`, gcc 13's warning defaults, function symbol sizes (#102): TinyCC passes. libc-test 399 of 399 throughout; conformance 1901 and 1911; progtest 21 of 23 |
+| 2026-12-24 | M8 | GNU range designators; comparing distinct pointer types is gcc's warning; what is called must be a function; flexible array members initialized in static objects only; no jump into a variably modified typedef's scope or a statement expression; `-pedantic-errors` obeys `-w` and `-Wno-name` (#103). csmith (random programs) added as a check by the orchestrator: 171 programs equal to gcc, none wrong. QuickJS compiles and fails on stack use. Conformance 1902 and 1912 |
 
 ## Mazarin kernel obligations
 

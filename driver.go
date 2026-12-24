@@ -141,6 +141,13 @@ next:
 		}
 		if b := flags[name]; b != nil {
 			*b = true
+			// It asks for what -Wpedantic does, at its place among the
+			// options: a later -Wno-pedantic still counts.
+			if name == "pedantic-errors" {
+				if err := o.warning("pedantic"); err != nil {
+					return nil, err
+				}
+			}
 			continue
 		}
 		if std, ok := strings.CutPrefix(name, "std="); ok {
