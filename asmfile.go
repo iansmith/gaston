@@ -24,13 +24,12 @@ type assembler struct {
 	macros   map[string]*asmMacro
 	sections []*asmSection
 	sec      *asmSection
-	previous *asmSection
+	previous asmSectionAt // sec is nil if there is none
 	pushed   [][2]asmSectionAt
 	fixups   []*asmFixup
 	groups   []*asmGroup
 	cfi      asmCFI
 	files    []string // of .file without a number
-	incbin   func(name string) ([]byte, error)
 
 	sources []*asmSource
 	at      asmPos // of the statement
@@ -39,7 +38,9 @@ type assembler struct {
 	expands int  // macro calls so far, the value of \@
 	final   bool // every symbol is as defined as it will be
 	ended   bool // .end
-	lineGen int  // for temporary names
+
+	unit       bool // the text of a C file (asmunit.go)
+	statements int  // 1 in an asm statement of it
 }
 
 type asmSectionAt struct {
@@ -93,7 +94,7 @@ func (a *assembler) messages() string {
 	for _, d := range a.diags {
 		kind := "error"
 		if d.warning {
-			if warnOpts.inhibit {
+			if warnOpts.inhibit || asmOpts.noWarnings {
 				continue
 			}
 			kind = "warning"
@@ -119,9 +120,12 @@ type asmFrag struct {
 	sec   *asmSection
 	base  uint64
 	known bool // base is settled
-	data  []byte
-	size  uint64 // of the bytes
-	tail  *asmTail
+	// placed is set of an asm statement in C code, whose base is its place in
+	// that: enough for an alignment, not for the distance to another fragment.
+	placed bool
+	data   []byte
+	size   uint64 // of the bytes
+	tail   *asmTail
 }
 
 type asmTailKind int
@@ -150,6 +154,9 @@ type asmLoc struct {
 	frag *asmFrag
 	off  uint64
 }
+
+// fixed reports whether what the bytes are aligned to is known.
+func (f *asmFrag) fixed() bool { return f.known || f.placed }
 
 func (l asmLoc) address() uint64 { return l.frag.base + l.off }
 
@@ -206,7 +213,7 @@ func (a *assembler) newSection(name string) *asmSection {
 
 // enter makes sec the current section.
 func (a *assembler) enter(sec *asmSection, sub int) {
-	a.previous, a.sec = a.sec, sec
+	a.previous, a.sec = asmSectionAt{a.sec, a.sec.sub.n}, sec
 	sec.sub = sec.subsection(sub)
 	sec.state = 0 // it may be another subsection
 }
@@ -264,7 +271,7 @@ func repeatPattern(n int, pattern []byte) []byte {
 func (a *assembler) addTail(t *asmTail) {
 	f := a.sec.frag()
 	t.pos = a.at
-	if known, _ := t.measure(f); known && f.known {
+	if known, _ := t.measure(f); known && f.fixed() {
 		if t.size > maxObjectSize {
 			a.report(a.at, false, "%d bytes are too many", t.size)
 			return
@@ -310,12 +317,12 @@ func (t *asmTail) measure(f *asmFrag) (bool, *asmError) {
 			if !ok || loc.frag.sec != f.sec {
 				return false, asmErrorf(0, "the value of '%s' is not a place in this section", t.expr)
 			}
-			if !loc.frag.known {
+			if !loc.frag.known && loc.frag != f {
 				return false, nil
 			}
 			to += loc.address() + uint64(n)
 		}
-		if f.known && to < end {
+		if f.fixed() && to < end {
 			return false, asmErrorf(0, "attempt to move .org backwards")
 		}
 		t.size = to - end
@@ -379,7 +386,7 @@ func (a *assembler) align(n, limit uint64, fill []byte) {
 	}
 	if fill == nil && s.flags&elf.SHF_EXECINSTR != 0 {
 		loc := a.loc()
-		if known := loc.frag.known; known && loc.address()%4 == 0 || !known && s.state == 'x' {
+		if known := loc.frag.fixed(); known && loc.address()%4 == 0 || !known && s.state == 'x' {
 			a.markIfGrows(n, limit)
 		} else if known && loc.address()%n != 0 && (limit == 0 || alignUp64(loc.address(), n)-loc.address() <= limit) {
 			// Zeros, then NOPs.
@@ -397,7 +404,7 @@ func (a *assembler) align(n, limit uint64, fill []byte) {
 // markIfGrows marks NOPs, if an alignment puts any.
 func (a *assembler) markIfGrows(n, limit uint64) {
 	loc := a.loc()
-	if loc.frag.known {
+	if loc.frag.fixed() {
 		pad := alignUp64(loc.address(), n) - loc.address()
 		if pad == 0 || limit != 0 && pad > limit {
 			return
@@ -422,6 +429,7 @@ type asmSym struct {
 	name   string
 	kind   asmSymKind
 	loc    asmLoc
+	pos    asmPos // of the label
 	expr   *asmExpr
 	busy   bool // its expression is being evaluated
 	anon   bool // a place, or a numeric label: it has no name in the object
@@ -432,6 +440,7 @@ type asmSym struct {
 	typ     elf.SymType
 	other   byte
 	size    *asmExpr
+	keep    bool      // it is in the object whatever its name
 	common  [2]uint64 // size and alignment
 	weakref *asmSym   // of .weakref: what the name stands for
 	weakUse bool      // is used through a .weakref only
@@ -517,7 +526,7 @@ func (a *assembler) label(at int, name string) *asmError {
 	case s.kind != asmUndefined || s.weakref != nil:
 		return asmErrorf(at, "symbol '%s' is already defined", name)
 	}
-	s.kind, s.loc = asmLabelSym, a.loc()
+	s.kind, s.loc, s.pos = asmLabelSym, a.loc(), a.at
 	return nil
 }
 
@@ -614,14 +623,15 @@ type asmFixup struct {
 	inst  *asmInst // an instruction, or
 	expr  *asmExpr // the value of
 	size  int      // bytes, or
-	rtype uint32   // a relocation of this type on what follows
+	rtype uint32   // a relocation of this type on what follows, or
+	link  *asmLink // one of the C code
 }
 
 // instruction places an instruction.
 func (a *assembler) instruction(inst asmInst) *asmError {
 	// Data before it may have left the place unaligned.
 	if a.sec.state == 'd' {
-		if loc := a.loc(); !loc.frag.known || loc.address()%4 != 0 {
+		if loc := a.loc(); !loc.frag.fixed() || loc.address()%4 != 0 {
 			a.align(4, 0, []byte{0})
 		}
 	}
@@ -786,6 +796,17 @@ func (a *assembler) layout() {
 func (a *assembler) complete(f *asmFixup) *asmError {
 	sec := f.loc.frag.sec
 	at := f.loc.address()
+	if l := f.link; l != nil {
+		r := relRela{offset: at, typ: l.typ, addend: l.addend}
+		if l.sym != nil {
+			l.sym.strong = true
+			r.sym = l.sym.object()
+		} else {
+			r.section, r.addend = l.to.frag.sec.out, int64(l.to.address())
+		}
+		sec.out.relas = append(sec.out.relas, r)
+		return nil
+	}
 	if f.inst != nil {
 		if err := f.inst.resolve(); err != nil {
 			return err
@@ -859,12 +880,13 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 		return word, nil
 	}
 	s, n := r.val.add, r.val.n
-	if asmTLSReloc(r.typ) {
+	if asmTLSReloc(r.typ) && r.typ != elfR(elf.R_AARCH64_TLSDESC_CALL) {
 		if b, _ := s.base(); b.typ == elf.STT_NOTYPE {
 			b.typ = elf.STT_TLS
 		}
 	}
-	if s.binding() == elf.STB_LOCAL || s.weakref != nil {
+	local := s.binding() == elf.STB_LOCAL
+	if b, _ := s.base(); local || s.weakref != nil || b.kind == asmUndefined {
 		b, d := s.base()
 		s, n = b, n+d
 	}
@@ -873,9 +895,9 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 	} else {
 		s.strong = true
 	}
-	if s.kind == asmLabelSym && s.binding() == elf.STB_LOCAL {
+	if s.kind == asmLabelSym && local {
 		to := s.loc.frag.sec
-		if relative && to == sec {
+		if relative && to == sec && s.typ != elf.STT_GNU_IFUNC {
 			word, err := relocInsn(word, r.typ, at, s.loc.address()+uint64(n))
 			if err != nil {
 				return word, asmErrorf(0, "%s", err)
@@ -945,8 +967,13 @@ func (a *assembler) addTo(l *relLinker) {
 			}
 			g.members = append(g.members, sec.out)
 		}
-		if !sec.code {
+		if !sec.code && sec.flags&elf.SHF_EXECINSTR == 0 {
 			continue
+		}
+		if a.unit {
+			// The C code came last, but the statements are in it.
+			slices.SortStableFunc(sec.marks, func(x, y asmMark) int { return cmp.Compare(x.loc.address(), y.loc.address()) })
+			sec.marks = slices.CompactFunc(sec.marks, func(x, y asmMark) bool { return x.kind == y.kind })
 		}
 		for i, m := range sec.marks {
 			if i+1 < len(sec.marks) && sec.marks[i+1].loc.address() == m.loc.address() && sec.marks[i+1].loc.frag != m.loc.frag {
@@ -964,9 +991,9 @@ func (a *assembler) addTo(l *relLinker) {
 		case s.weakref != nil:
 			continue
 		case s.out != nil:
-		case s.isLocalName():
+		case s.isLocalName() && !s.keep:
 			continue
-		case b.kind == asmUndefined && !(s == b && (s.bound && s.bind != elf.STB_WEAK && s.bind != elf.STB_LOCAL || s.typ != 0 || s.other != 0 || s.size != nil)):
+		case b.kind == asmUndefined && !(s == b && (s.bound && s.bind != elf.STB_WEAK || s.typ != 0 || s.other != 0 || s.size != nil)):
 			continue // only mentioned
 		}
 		o := s.object()
@@ -1015,13 +1042,14 @@ func (a *assembler) addTo(l *relLinker) {
 		}
 		l.globals = append(l.globals, o)
 	}
-	for _, g := range l.groups {
-		// The signature is a symbol of the file, or one made for this.
+	for i, g := range l.groups {
+		// The signature is a symbol of the file, or one of the group's section,
+		// which is the first after the null one and the other groups.
 		if s := a.symbols[g.name]; s != nil && s.out != nil {
 			g.sig = s.out
 			continue
 		}
-		g.sig = &relSym{name: g.name, section: g.members[0]}
+		g.sig = &relSym{name: g.name, special: elf.SectionIndex(i + 1)}
 		l.locals = append(l.locals, g.sig)
 	}
 }
@@ -1030,6 +1058,7 @@ func (a *assembler) addTo(l *relLinker) {
 // errors and warnings, are returned with or without it.
 func assembleObject(src *asmSource) ([]byte, string) {
 	a := newAssembler()
+	a.options()
 	a.run(src)
 	a.finish()
 	var out []byte
@@ -1043,7 +1072,7 @@ func assembleObject(src *asmSource) ([]byte, string) {
 			}
 		}
 	}
-	if a.failed() {
+	if a.failed() || asmOpts.fatalWarnings && len(a.diags) > 0 {
 		out = nil
 	}
 	return out, a.messages()

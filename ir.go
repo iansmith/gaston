@@ -147,6 +147,8 @@ const (
 	IRRegLoad  // register = Src1, 64 bits
 	IRAsm      // the instructions in Extra
 	IRRegStore // Dst = register, 64 bits
+	IRVecLoad  // SIMD&FP register number Src2 = the object of type TypeHint at the address Src1
+	IRVecStore // the object = the register
 
 	// ── 128-bit integer arithmetic ─────────────────────────────────────────────
 	// All Dst, Src1, Src2 refer to the lo-half IRAddr of a 128-bit local.
@@ -374,4 +376,6 @@ type IRProgram struct {
 	FConsts    []IRFConst // floating-point constants (literal pool entries)
 	FuncRefs   []string   // names of user functions whose addresses are taken (IRFuncAddr)
 	StructDefs map[string]*StructDef // struct type definitions (from ast.go)
+	FileAsm    []*asmText // asm at file scope (asmunit.go)
+	Asms       []*asmText // asm statements that the assembler of the file has: IRAsm with Src2 n is Asms[n-1]
 }

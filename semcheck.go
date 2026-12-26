@@ -85,6 +85,7 @@ type symEntry struct {
 	// with "extern": outside of them its name is not in scope (see visible).
 	blockOnly bool
 	register  bool // declared "register": it has no address
+	boundTo   string // the register that an asm label of such a local variable names
 	array     bool // a parameter declared as an array, which is a pointer (evalwarn.go)
 	constVal  int
 	constKind TypeKind // of constVal, if typ is __int128: the 64-bit type that has the value
@@ -332,6 +333,9 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam, register: n.IsRegister,
 		ct: typeOf(n), align: n.Align}
+	if n.IsRegister && !n.IsStatic && !n.IsExtern {
+		e.boundTo = n.AsmLabel
+	}
 	st.locals[n.Name] = e
 	return nil
 }

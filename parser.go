@@ -1411,6 +1411,7 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:136
 		{
+			yylex.(*lexer).fileAsm(yyDollar[1].sval)
 			yyVAL.nodes = nil
 		}
 	case 11:
@@ -1596,7 +1597,7 @@ yydefault:
 		yyDollar = yyS[yypt-4 : yypt+1]
 //line grammar.y:227
 		{
-			yyVAL.label = &asmLabel{yyDollar[3].sval, yylex.(*lexer).sawRegister}
+			yyVAL.label = &asmLabel{yyDollar[3].sval}
 		}
 	case 40:
 		yyDollar = yyS[yypt-1 : yypt+1]

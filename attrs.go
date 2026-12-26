@@ -1364,5 +1364,5 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 	l.knowIntrinsics()
 	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels, Nodiscard: l.nodiscard,
 		Vectors:      l.sym.vectors,
-		ForwardEnums: l.forwardEnums, FuncEnds: l.funcEnds}
+		ForwardEnums: l.forwardEnums, FuncEnds: l.funcEnds, FileAsm: l.fileAsms}
 }

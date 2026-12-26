@@ -106,11 +106,12 @@ func muslEmptyLib(name string) bool {
 func main() {
 	defer func() {
 		if r := recover(); r != nil {
-			err, ok := r.(layoutError)
-			if !ok {
+			switch err := r.(type) {
+			case layoutError, asmErrors:
+				fmt.Fprintln(os.Stderr, err)
+			default:
 				panic(r)
 			}
-			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 	}()
@@ -225,6 +226,9 @@ func main() {
 			name, rawSrc, err := readSource(source)
 			if err == nil {
 				pp := newPP()
+				if opts.inputExt(source) == ".S" {
+					defer pp.forAssembler()()
+				}
 				if _, err = pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), name); err == nil {
 					rules.WriteString(opts.deps.rule(name, "", pp.deps))
 				}
@@ -343,6 +347,9 @@ func main() {
 			}
 		}
 		pp := newPP()
+		if len(opts.inputs) > 0 && opts.inputExt(opts.inputs[0]) == ".S" {
+			defer pp.forAssembler()()
+		}
 		pp.gccLayout, pp.noMarkers, pp.keepComments = true, opts.noLineMarkers, opts.keepComments
 		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), filename)
 		if err != nil {
@@ -474,7 +481,7 @@ func main() {
 				outFile = base + ".o" // in the current directory, as with gcc
 			}
 			if err := genObjectFile(irp, outFile); err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				fmt.Fprintln(os.Stderr, objectError(err))
 				os.Exit(1)
 			}
 			wrote("wrote", outFile)
@@ -547,7 +554,7 @@ func main() {
 			}
 			objData, err := genObjectBytes(irp)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				fmt.Fprintln(os.Stderr, objectError(err))
 				os.Exit(1)
 			}
 			if opts.relocatable {

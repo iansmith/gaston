@@ -182,9 +182,13 @@ func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
 				end++
 			}
 			if c == '#' {
-				if m, ok := asmLineMarker(string(b[i:end])); ok {
+				if m, rest, ok := asmLineMarker(string(b[i:end])); ok {
 					m.off = min(end+1, len(b))
 					marks = append(marks, m)
+					// What follows a semicolon is not of the comment.
+					if j := strings.IndexByte(rest, ';'); j >= 0 {
+						end -= len(rest) - j
+					}
 				}
 			}
 			blank(i, end)
@@ -206,24 +210,24 @@ func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
 	return string(b), marks, nil
 }
 
-// asmLineMarker reads # 12 "file.S" 1 2.
-func asmLineMarker(line string) (m asmLineMark, ok bool) {
+// asmLineMarker reads # 12 "file.S" 1 2 and returns what follows the name.
+func asmLineMarker(line string) (m asmLineMark, after string, ok bool) {
 	fields := strings.SplitN(strings.TrimSpace(line[1:]), " ", 2)
 	n, err := strconv.Atoi(fields[0])
 	if err != nil || n < 0 || len(fields) < 2 {
-		return m, false
+		return m, "", false
 	}
 	rest := strings.TrimSpace(fields[1])
 	if !strings.HasPrefix(rest, "\"") {
-		return m, false
+		return m, "", false
 	}
 	name, err := strconv.QuotedPrefix(rest)
 	if err != nil {
-		return m, false
+		return m, "", false
 	}
 	m.file, _ = strconv.Unquote(name)
 	m.line = n
-	return m, true
+	return m, rest[len(name):], true
 }
 
 // skipAsmQuoted returns the end of the string or the character that begins at i.
@@ -235,7 +239,9 @@ func skipAsmQuoted(s string, i int) int {
 			i++
 		}
 		if i < len(s) && s[i] != '\n' {
-			i++
+			if i++; i < len(s) && s[i] == '\'' {
+				i++
+			}
 		}
 		return i
 	}

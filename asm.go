@@ -6,15 +6,18 @@ import (
 	"strings"
 )
 
-// asm.go — GCC asm. An asm that is not implemented is an error and never
-// discarded. What is:
+// asm.go — GCC asm. An asm that is not implemented, as asm goto, is an error
+// and never discarded. What is:
 //
-//   - A statement with instructions that are in the table of asmtable.go:
-//     asmstmt.go.
+//   - An asm at file scope: asmunit.go.
+//   - A statement with a template: asmstmt.go.
 //   - A statement with an empty template has no instructions. Its operands are
 //     evaluated, and an output tied to an input by a matching constraint
 //     receives the value of the input.
 //   - A label on a declaration, int f(void) asm("g"), renames the symbol.
+//   - register long x asm("x8") says where x is when it is an operand of an asm
+//     statement, the only thing that gcc promises too. Otherwise it is a
+//     variable in memory like any other.
 //
 // An asm statement is also a barrier to the optimizer. gaston needs nothing for
 // that: it evaluates every expression and performs every load and store in
@@ -29,15 +32,8 @@ func (l *lexer) asmTemplate(template string, isGoto bool) {
 		msg = "asm goto is not supported"
 	case template == "":
 		return
-	case noInlineAsm:
-	case l.atFileScope():
-		msg += " at file scope"
-	default:
-		err := asmKnown(template)
-		if err == nil {
-			return
-		}
-		msg = asmMessage(template, err)
+	case !noInlineAsm:
+		return
 	}
 	here := l.srcPos
 	l.srcPos = l.asmPos // where the statement starts
@@ -69,6 +65,13 @@ func (l *lexer) asmTemplate(template string, isGoto bool) {
 			}
 		}
 		l.pos++
+	}
+}
+
+// fileAsm records an asm at file scope.
+func (l *lexer) fileAsm(template string) {
+	if template != "" && !noInlineAsm {
+		l.fileAsms = append(l.fileAsms, &asmText{pos: l.asmPos, template: template, pieces: []asmPiece{{text: template, operand: -1}}})
 	}
 }
 
@@ -184,16 +187,24 @@ func (g *irGen) genAsmTies(n *Node) {
 
 // asmLabel is a label on a declarator.
 type asmLabel struct {
-	name     string
-	register bool // the declaration says "register": the label is a register
+	name string // of the symbol, or of a register in a "register" declaration
 }
 
 // applyAsmLabel records the symbol name that the declaration n was given.
 func (l *lexer) applyAsmLabel(n *Node, label *asmLabel) {
 	switch {
 	case label == nil:
-	case label.register && n.Kind == KindVarDecl:
-		l.Error("register variable bound with __asm__ is not supported")
+	case n.IsRegister && n.Kind == KindVarDecl && l.atFileScope():
+		l.Error("global register variable is not supported")
+	case n.IsRegister && n.Kind == KindVarDecl:
+		if reg, ok := asmRegister(label.name); ok && reg.reg == 31 {
+			l.Error(fmt.Sprintf("a variable in register '%s' is not supported", label.name))
+		} else if _, ok := boundRegister(label.name); !ok {
+			l.Error(fmt.Sprintf("invalid register name '%s' for '%s'", label.name, n.Name))
+		} else if ct := typeOf(n); ct.Kind == TypeStruct || ct.Kind == TypeIntArray {
+			l.Error(fmt.Sprintf("the type of register variable '%s' is not suitable for a register", n.Name))
+		}
+		n.AsmLabel = label.name
 	case n.Kind == KindVarDecl && !n.IsExtern && !n.IsStatic && !l.atFileScope():
 		// An automatic variable has no symbol to name: gcc ignores the label.
 		l.warn(fmt.Sprintf("ignoring 'asm' specifier for non-static local variable '%s'", n.Name))
@@ -283,6 +294,11 @@ func (p *IRProgram) renameSymbols(labels map[string]string) *symbolError {
 					rename(&a.Name)
 				}
 			}
+		}
+	}
+	for _, t := range p.Asms {
+		for i := range t.place {
+			rename(&t.place[i].sym)
 		}
 	}
 	for i := range p.Aliases {

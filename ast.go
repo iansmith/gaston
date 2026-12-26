@@ -348,6 +348,7 @@ type Node struct {
 	Transparent   bool      // KindStructDef: a union with __attribute__((transparent_union)) in effect (transparentunion.go)
 	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
 	Asm           *asmStmt  // KindAsm
+	FileAsm       []*asmText // KindProgram: the asm at file scope
 	Fn            *FuncType // KindFunDecl: the signature
 	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
 	IsInline      bool      // KindFunDecl: this declaration says inline

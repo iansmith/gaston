@@ -72,6 +72,9 @@ type arm64Gen struct {
 // homogeneous floating-point aggregates, and no struct results of calls
 // through pointers.
 func checkPlan9(irp *IRProgram) error {
+	if len(irp.FileAsm) > 0 {
+		return fmt.Errorf("-asm: asm at file scope is not supported")
+	}
 	for _, g := range irp.Globals {
 		if g.IsThread {
 			return fmt.Errorf("-asm: %s: thread-local storage is not supported", g.Name)

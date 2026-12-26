@@ -64,21 +64,18 @@ func parseAsm(t *testing.T, name string) []string {
 // at its own file and line, and nothing else is.
 func TestStrictAsm(t *testing.T) {
 	const (
-		dir      = "testdata/strict_asm/"
-		inline   = "inline asm is not supported"
-		brk      = ": unknown instruction 'brk' (line 1, column 1 of the template)"
-		register = "register variable bound with __asm__ is not supported"
+		dir    = "testdata/strict_asm/"
+		inline = "inline asm is not supported"
 	)
 	for _, tt := range []struct {
 		name string
 		want []string
 	}{
 		{"ok", nil},
-		{"statement", []string{dir + "statement.c:6: " + inline + ": unexpected '(' (line 1, column 20 of the template)",
-			dir + "statement.c:10: " + inline + brk, dir + "statement.c:11: " + inline + brk}},
-		{"header", []string{dir + "in_header.h:1: " + inline + brk + "\n" + dir + "in_header.h:6: note: in expansion of macro 'NOP'",
-			dir + "header.c:3: " + inline + " at file scope"}},
-		{"file_scope", []string{dir + "file_scope.c:1: " + inline + " at file scope"}},
+		// Templates are the assembler's: TestStrictAsmTemplates.
+		{"statement", nil},
+		{"header", nil},
+		{"file_scope", nil},
 		{"empty_template", nil},
 		{"empty_template_out", []string{
 			dir + `empty_template_out.c:4: asm input constraint "1" matches no write-only output operand`,
@@ -92,7 +89,9 @@ func TestStrictAsm(t *testing.T) {
 			dir + `empty_template_out.c:10: asm output operand 0 is matched by two inputs`,
 			dir + `empty_template_out.c:11: asm goto is not supported`}},
 		{"bare", []string{dir + "bare.c:3: " + inline}},
-		{"register_var", []string{dir + "register_var.c:3: " + register, dir + "register_var.c:4: " + register}},
+		{"register_var", []string{dir + "register_var.c:10: invalid register name 'x32' for 'y'",
+			dir + "register_var.c:11: a variable in register 'sp' is not supported",
+			dir + "register_var.c:12: the type of register variable 's' is not suitable for a register"}},
 		{"label", []string{
 			// gcc ignores the label of an automatic variable, with this warning.
 			// The label of the static variable in line 4 names its symbol and

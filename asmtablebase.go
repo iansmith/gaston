@@ -100,7 +100,7 @@ func movReloc(word uint32) func(asmArgs) uint32 {
 func addReloc(a asmArgs) uint32 {
 	a.operator(a.ops[2], func(r *asmRelocOp) uint32 { return r.add })
 	word := uint32(0x91000000)
-	if strings.HasSuffix(a.ops[2].rel, "hi12") {
+	if a.ops[2].rel == "tprel_hi12" { // with as only this one implies the shift
 		word |= 1 << 22
 	}
 	if s := a.opt(3); s != nil {

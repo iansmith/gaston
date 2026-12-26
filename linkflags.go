@@ -140,18 +140,3 @@ func (o *options) linkerOptions(args []string) error {
 	}
 	return nil
 }
-
-// assemblerOptions checks the arguments of -Wa: there is no assembler, so only
-// those that say nothing about C input pass.
-func assemblerOptions(args []string) error {
-	for _, a := range args {
-		switch a {
-		case "--noexecstack", "--fatal-warnings", "--no-warn", "-W", "--64":
-		default:
-			if !strings.HasPrefix(a, "-march=") && !strings.HasPrefix(a, "-mcpu=") {
-				return fmt.Errorf("-Wa,%s: not supported: there is no assembler", a)
-			}
-		}
-	}
-	return nil
-}

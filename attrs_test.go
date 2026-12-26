@@ -493,12 +493,11 @@ func TestFunctionAttrIgnored(t *testing.T) {
 		t.Errorf("%d errors, attributes of v %+v, asm labels %v", l.errors, l.symAttrs["v"], prog.AsmLabels)
 	}
 
-	// What is still an error: gcc accepts the first ("x19" is a register, and
-	// the variable is that register: known difference, gaston has no register
-	// variables) and rejects the others ("constructor priorities must be
+	// What is still an error: gcc accepts the first (known difference: gaston
+	// has no global register variables) and rejects the others ("constructor priorities must be
 	// integers from 0 to 65535 inclusive").
 	for _, tt := range []struct{ src, want string }{
-		{"int f(void) { register int x __asm__(\"x19\") = 1; return x; }", "register variable bound with __asm__ is not supported"},
+		{"register int x __asm__(\"x19\"); int f(void) { return x; }", "global register variable is not supported"},
 		{"void f(void) __attribute__((constructor(65536)));", "bad argument of attribute 'constructor'"},
 		{"void f(void) __attribute__((constructor(\"x\")));", "bad argument of attribute 'constructor'"},
 		{"void f(void) __attribute__((destructor(-1)));", "bad argument of attribute 'destructor'"},
