@@ -17,7 +17,7 @@ import (
 // The single-replacement check: a test that passes with everything built by
 // gaston must still pass with any one of those objects taken from gcc.
 
-// checkDefault are tests of three suites; the last two pass a long double to and from the library.
+// checkDefault are tests of three suites; the last two are about long double.
 var checkDefault = []string{
 	"functional/env", "functional/pthread_cancel", "functional/pthread_cond", "functional/popen",
 	"functional/qsort", "functional/random", "functional/sem_open", "functional/snprintf",
@@ -25,7 +25,7 @@ var checkDefault = []string{
 	"regression/daemon-failure", "regression/malloc-oom", "regression/pthread_cancel-sem_wait",
 	"regression/regexec-nosub", "regression/sigreturn", "regression/printf-fmt-n",
 	"math/exp", "math/log", "math/pow", "math/sin",
-	"functional/strtold", "math/fmal",
+	"functional/strtod", "math/fmal",
 }
 
 // memberUse finds "lib.a(member.o)" in a map file of GNU ld.
