@@ -29,7 +29,7 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 | E8 | Run tests execute natively on linux/arm64 (Docker only as a fallback on other hosts) |
 | E9 | Discarded inline asm is an error in the musl build: any `__asm__` with a body that reaches the compiler fails the file, so nothing compiles to silence |
 | E10 | **Compiler correctness is on the critical path.** On 2026-12-23 parallel lanes found that gaston deviated from C and the AArch64 ABI in basic ways (see "Compiler defects found"). None is deferred; each has one owner |
-| E11 | `-mlong-double-64` makes `long double` exactly `double` (8 bytes). The musl build and programs linked against gaston-built musl use it, because musl requires `sizeof(long double) <= 8` when `LDBL_MANT_DIG == 53`. The default stays 16 bytes so picolibc is unaffected |
+| E11 | `-mlong-double-64` makes `long double` exactly `double` (8 bytes). The musl build and programs linked against gaston-built musl use it, because musl requires `sizeof(long double) <= 8` when `LDBL_MANT_DIG == 53`. The default stays 16 bytes so picolibc is unaffected. **Reversed on 2026-12-24 for `-musl`: see "Design: 128-bit `long double`"** |
 | E12 | Strict asm accepts an asm statement with an empty template (it emits nothing; musl uses it as an optimisation barrier) when it has no write-only output; everything else is still an error |
 | E13 | A differential conformance corpus (c-testsuite, GCC c-torture execute) runs gaston against gcc; its result file is a regression baseline alongside the run tests |
 | E14 | An existing test expectation may change only when gcc's output for the same source on linux/arm64 proves it wrong; each such change is listed in the pull request |
@@ -392,6 +392,57 @@ bytes unless `-mlong-double-64`; the default runtime lacks the functions listed 
 | 2026-12-24 | M2 | `_Pragma` under `-std=c89` or `gnu89` made the compiler panic; it does not now. C23: enums with a fixed underlying type, `auto`, `constexpr`, storage classes in compound literals, what the standard headers define. `__builtin_offsetof` is a builtin, `typeof(int[n])`, string builtins of constants are constant expressions, builtins refuse a `nullptr_t`, `-Wstrict-prototypes`, null characters in literals (#122). No measure changes; csmith: 179 more programs equal to gcc |
 | 2026-12-24 | M8 | CPython 3.12.7 in `cmd/buildsys`: 270 of 275 test modules pass, the other five as with musl-gcc. An alias is one symbol; composite types and qualifiers of pointers to arrays; the noreturn warnings. Default warnings for constants, as gcc 13's: division by zero, shift counts, overflow, narrow bit-fields of enums, returned addresses of locals. Enumeration constants keep their type, above LONG_MAX and with `__int128`. Conformance 1942 and 1950; csmith: 172 more programs equal to gcc |
 | 2026-12-26 | M2, M8 | Inline asm of the instructions in a table: brotli, xxHash, Mbed TLS, curl and coreutils build as shipped. `transparent_union`, attribute conflicts, `section` on a block's static object. Old C: C90's pedantic diagnostics, bounds of array parameters, a test that no source makes the compiler panic. The default runtime's `long double` is a double in the headers, the macros and the library, with `frexpl` and `nexttoward`. Mirrors for the GNU downloads, whose site had stopped the AMD64 workflow |
+
+## Design: 128-bit `long double` under `-musl` (2026-12-26)
+
+Reverses E11. `long double` has three representations, chosen by the mode, in
+`longDoubleCType` (layout.go) and nowhere else:
+
+| Mode | Kind | Size | Value |
+|------|------|------|-------|
+| `-musl` | `TypeQuad` | 16 | IEEE binary128, as gcc |
+| default runtime | `TypeLongDouble` | 16 | a double in the low half, zero above |
+| `-mlong-double-64`, with either | `TypeDouble` with `Alt` | 8 | a double |
+
+The default runtime's kind keeps its name and its code paths, so its objects do
+not change by a byte; everything new asks for `TypeQuad`.
+
+**IR.** A quad lives in memory: a slot of 16 bytes, aligned to 16, exactly as a
+`__int128` does (`Inline` locals, `alloc128Slot`, `IR128Copy`; `isWide` says it of both).
+No value of it is in a register between two quads of the IR. There is no new
+arithmetic opcode: an operation is an `IRCall` of libgcc's function with
+`IRFParam`s, so the calling convention is that of any call. Sign operations and the
+classification builtins are `IR128And`, `IR128Or`, `IR128Xor` and 128-bit comparisons of the bits.
+A constant operand is an `AddrFConst`; `load128` and the load of a Q register
+build its two words with `MOVZ`/`MOVK`. The Plan 9 back end refuses the type.
+
+**Constants.** The value of every floating constant (`Node.FVal`, `constVal`,
+`IRAddr.FVal`) becomes a `quad` (quad.go): the bits of a binary128. Each double and
+float is one exactly, NaN payloads included, so there is one representation and not
+two in step. Arithmetic in float and double stays Go's own on
+`float64`; in binary128 it is `math/big` with 113 bits and one rounding,
+subnormals included. The folding rule stays that of fpconst.go: what raises
+a flag runs.
+
+**Run time.** The helpers have libgcc's names and are emitted by the linker
+where an object needs one and no input defines it, like `__aarch64_cas4_acq_rel`
+(lseatomics.go) and the primitives of musl: a program of gcc's objects links too,
+and an object of gaston's linked by gcc gets libgcc's. They are written by us,
+in assembler text (quadrt.go) that a small assembler in Go turns into words
+(quadasm.go); a test compares its words with GNU as's. They read the rounding
+mode from FPCR and raise the flags in FPSR.
+
+| File | Holds |
+|------|-------|
+| layout.go, sysroot.go | the mode |
+| quad.go | binary128 at translation time |
+| quadgen.go | conversions, arithmetic, comparisons, classification in IR |
+| quadrt.go, quadasm.go | the helpers of the linker |
+| abi.go, callconv.go, varargs.go | nothing new but Q registers loaded and stored whole |
+
+**Library.** The overlay loses its `bits/float.h`; musl's own applies, and with
+`LDBL_MANT_DIG` 113 musl's C code for the `l` functions. The harnesses compile with
+`-musl` in place of `-mlong-double-64` (`muslsrc.TargetFlags`).
 
 ## Mazarin kernel obligations
 
