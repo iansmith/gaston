@@ -185,7 +185,7 @@ func (l *lexer) stdAttribute(spec *stdSpec) bool {
 		if a, ok := l.standardAttr(name, arg, hasArg); ok {
 			spec.attrs = append(spec.attrs, a)
 		}
-	case prefix == "gnu" && attrKinds[name] == 0 && name != "mode" && !unsupportedAttrs[name] && !ignoredAttrs[name]:
+	case prefix == "gnu" && attrKinds[name] == 0 && name != "mode" && name != "vector_size" && !unsupportedAttrs[name] && !ignoredAttrs[name]:
 		l.warn("'gnu::" + name + "' scoped attribute directive ignored") // no attribute of gcc's
 	case prefix == "gnu":
 		a, ok := l.attribute(name, argPos, arg, hasArg)
@@ -263,7 +263,7 @@ func (l *lexer) stdDecl(h int, ds *DeclSpec) *DeclSpec {
 		case attrTransparent:
 			ds.attrs.transparentNo = true
 		case attrMode:
-			ds.attrs.mode = a.num
+			ds.attrs.mode = addMode(ds.attrs.mode, a.num)
 		default:
 			l.stdDeclared(a, l.std[h], &ds.attrs, true)
 		}
@@ -350,7 +350,7 @@ func (l *lexer) stdType(ds *DeclSpec, h int) *DeclSpec {
 		case attrAligned:
 			ds.BaseType = alignedType(ds.BaseType, a.num)
 		case attrMode:
-			ds.BaseType = l.modeType(l.typeofNow(ds.BaseType, "type name"), machineModes[a.num-1])
+			ds.BaseType = l.modeType(l.typeofNow(ds.BaseType, "type name"), attrModeOf(a.num))
 			ds.isTagged = false // an integer type now, and no tag is declared with it
 		case attrPacked:
 			// gcc names the type, without its qualifiers.
@@ -392,7 +392,7 @@ func (l *lexer) stdName(d *Declarator, h int) *Declarator {
 		case attrTransparent: // in brackets not for a typedef name either
 			d.attrs.transparentNo = true
 		case attrMode:
-			d.attrs.mode = a.num
+			d.attrs.mode = addMode(d.attrs.mode, a.num)
 		default:
 			l.stdDeclared(a, spec, &d.attrs, false)
 		}
@@ -451,7 +451,11 @@ func (l *lexer) stdDerived(d *Declarator, h int) *Declarator {
 				dv.align = a.num
 			}
 		case attrMode:
-			l.Error("mode '" + machineModes[a.num-1].name + "' applied to inappropriate type")
+			if m := attrModeOf(a.num); m.class != modeVector {
+				l.Error("mode '" + m.name + "' applied to inappropriate type")
+				break
+			}
+			dv.vector = a.num
 		case attrPacked, attrTransparent:
 			l.ignored(a.declAttr)
 		case attrVisibility:
@@ -558,7 +562,7 @@ func (l *lexer) stdTagOnly(spec *structSpec, attrs declAttrs) *structSpec {
 		}
 	}
 	if attrs.mode != 0 && !defined {
-		l.Error("mode '" + machineModes[attrs.mode-1].name + "' applied to inappropriate type")
+		l.Error("mode '" + attrModeOf(attrs.mode).name + "' applied to inappropriate type")
 	}
 	if tag := spec.typ.Tag; attrs.align > 0 && tag != "" && l.sym.structDefs[tag] == nil {
 		if l.tagAligns == nil {
@@ -637,7 +641,7 @@ func (l *lexer) stdLabel(h int, label *Node) {
 		case attrSection:
 			l.Error("section attribute not allowed for " + name)
 		case attrMode:
-			l.Error("mode '" + machineModes[a.num-1].name + "' applied to inappropriate type")
+			l.Error("mode '" + attrModeOf(a.num).name + "' applied to inappropriate type")
 		case attrNoInstrument:
 			l.Error(fmt.Sprintf("attribute '%s' on %s, which is not a function", a.name, name))
 		default:

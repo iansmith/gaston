@@ -566,6 +566,8 @@ func (st *symTable) gccTypeText(ct *CType, decl string) string {
 	}
 	name := ""
 	switch {
+	case vectorCT(ct) != nil:
+		name = vectorName(ct.Tag)
 	case isComplexCT(ct):
 		name = "_Complex " + gccArithName(complexPart(ct.Tag), 0)
 	case ct.Kind == TypeVoid && ct.Enum == "":

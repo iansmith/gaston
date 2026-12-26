@@ -33,6 +33,8 @@ func gccTypeName(ct *CType) string {
 	}
 	name := ""
 	switch {
+	case vectorCT(ct) != nil:
+		name = vectorName(ct.Tag)
 	case isComplexCT(ct):
 		name = "_Complex " + gccTypeName(complexPart(ct.Tag))
 	case ct.Kind == TypeStruct && ct.Tag == vaListTag:

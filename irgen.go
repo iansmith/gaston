@@ -156,6 +156,9 @@ func genIR(prog *Node) *IRProgram {
 		}
 	}()
 	g.prog.SymAttrs, g.funcEnds = prog.SymAttrs, prog.FuncEnds
+	for tag := range prog.Vectors {
+		defineVector(g.prog.StructDefs, tag)
+	}
 	g.ownReturns = ownReturns(prog.Children, func(*Node) {})
 	g.defined, g.aliased = declaredObjects(prog.Children)
 
@@ -962,6 +965,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		if n.Type == TypeVoid {
 			g.genDiscard(n.Children[0])
 			return IRAddr{Kind: AddrNone}
+		}
+		if vectorNode(n) != nil || vectorNode(n.Children[0]) != nil {
+			return g.genVectorCast(n)
 		}
 		if isComplex(n) || isComplex(n.Children[0]) {
 			return g.genComplexCast(n)

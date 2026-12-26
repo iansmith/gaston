@@ -363,6 +363,7 @@ type Node struct {
 	Parens        bool      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
+	Vectors       map[string]bool         // KindProgram only: the tags of the vector types in use (vector.go)
 	Nodiscard     map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)
 	FuncEnds      map[*Node]funcEnd       // KindProgram only: of the function definitions (noreturnwarn.go)
 	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)

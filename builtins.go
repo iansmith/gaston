@@ -733,6 +733,9 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 	if t, done := st.checkComplexBuiltin(n, errs); done {
 		return t, true
 	}
+	if t, done := st.checkVectorBuiltin(n, errs); done {
+		return t, true
+	}
 	switch n.Name {
 	case builtinPrefix + "constant_p":
 		if len(n.Children) != 1 {
@@ -880,6 +883,9 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		return g.genOverflowOp(n, o), true
 	}
 	if dst, ok := g.genAbs(n, name); ok {
+		return dst, true
+	}
+	if dst, ok := g.genVectorBuiltin(n, name); ok {
 		return dst, true
 	}
 	switch name {

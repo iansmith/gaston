@@ -507,6 +507,9 @@ func (g *irGen) genArithIn(op string, t arithType, l, r IRAddr) IRAddr {
 // genBinOp emits IR for an arithmetic, bitwise, shift or comparison operator.
 func (g *irGen) genBinOp(n *Node) IRAddr {
 	ln, rn := n.Children[0], n.Children[1]
+	if vectorNode(ln) != nil {
+		return g.genVectorBinOp(n)
+	}
 	if isComplex(ln) || isComplex(rn) {
 		return g.genComplexBinOp(n)
 	}
@@ -541,6 +544,9 @@ func (g *irGen) genUnary(n *Node) IRAddr {
 	if n.Op == "!" {
 		cond := g.genCond(child)
 		return g.genArith("==", TypeLong, cond, constAddr(0))
+	}
+	if vectorNode(child) != nil {
+		return g.genVectorUnary(n)
 	}
 	if isComplex(child) {
 		return g.genComplexUnary(n)
@@ -624,6 +630,9 @@ func (g *irGen) genIncDec(lhs *Node, isIncrement bool, post bool) IRAddr {
 func (g *irGen) genUpdate(lv lval, lhs *Node, op string, val IRAddr, rhs *Node, post bool) IRAddr {
 	if lv.ct.Atomic {
 		return g.atomicUpdate(lv, lhs, op, val, rhs, post)
+	}
+	if vectorNode(lhs) != nil {
+		return g.genVectorUpdate(lv, lhs, op, val, rhs, post)
 	}
 	if isComplex(lhs) || isComplex(rhs) {
 		return g.genComplexUpdate(lv, lhs, op, val, rhs, post)

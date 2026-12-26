@@ -401,7 +401,7 @@ func TestModeAttributeLimits(t *testing.T) {
 		{"float x __attribute__((mode(HF)));", "machine mode 'HF' is not supported"},
 		{"_Complex float x __attribute__((mode(HC)));", "machine mode 'HC' is not supported"},
 		{"float x __attribute__((mode(SD)));", "machine mode 'SD' is not supported"},
-		{"int x __attribute__((mode(V4SI)));", "machine mode 'V4SI' is not supported: gaston has no vector types"},
+		{"int x __attribute__((mode(V4DI)));", "unable to emulate 'V4DI'"},
 		{"struct s { int __attribute__((mode(QI))) m : 20; };", "width of bit-field 'm' exceeds its type"},
 		{"struct s { int m : 9 __attribute__((mode(QI))); };", "width of bit-field 'm' exceeds its type"},
 		{"struct s { int __attribute__((mode(TI))) m : 20; };", "member 'm' of 's': bit-field has a non-integer type"},

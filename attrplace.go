@@ -109,7 +109,7 @@ func (l *lexer) typeAttr(ct *CType, a declAttr, name string) *CType {
 	case a.kind == attrPacked:
 		l.packedIgnored(unqualified(l.typeofNow(ct, name)))
 	case a.kind == attrMode:
-		return l.modeType(l.typeofNow(ct, name), machineModes[a.num-1])
+		return l.modeType(l.typeofNow(ct, name), attrModeOf(a.num))
 	case a.kind == attrTransparent:
 		l.ignored(a)
 	case !ct.IsFuncType:
@@ -126,7 +126,7 @@ func (l *lexer) paramAttrs(ds *DeclSpec) {
 		case attrPacked:
 			ds.attrs.packed = true
 		case attrMode:
-			ds.attrs.mode = a.num
+			ds.attrs.mode = addMode(ds.attrs.mode, a.num)
 		default:
 			ds.attrs.late = append(ds.attrs.late, a)
 		}
@@ -209,7 +209,7 @@ func (l *lexer) unlinkedAttr(a declAttr, name string) {
 // labelAttr is unlinkedAttr for a label, which has no mode either.
 func (l *lexer) labelAttr(a declAttr, name string) {
 	if a.kind == attrMode {
-		l.Error("mode '" + machineModes[a.num-1].name + "' applied to inappropriate type")
+		l.Error("mode '" + attrModeOf(a.num).name + "' applied to inappropriate type")
 		return
 	}
 	l.unlinkedAttr(a, name)

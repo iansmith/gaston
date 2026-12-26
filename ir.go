@@ -106,6 +106,12 @@ const (
 	// operands are the three preceding IRFParam quads.
 	IRFMA
 
+	// IRSimd: the vector instructions in Extra, assembler text separated by
+	// ";". The operands are the preceding IRParam and IRFParam quads, in the
+	// registers that a call would pass them in, and the result is that of a
+	// call: Dst, or for a vector the object at Src2 (vectorgen.go).
+	IRSimd
+
 	// Atomic operations on the object of TypeHint that a pointer points to
 	// (atomics.go). All are sequentially consistent.
 	// IRAtomicLoad:  Dst = *Src1

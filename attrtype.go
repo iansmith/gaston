@@ -43,7 +43,9 @@ func (l *lexer) pointerAttr(dv *derivation, a declAttr) {
 	case attrAligned:
 		dv.align = a.num // the last one counts
 	case attrMode:
-		if m := machineModes[a.num-1]; m.class != modeInt || m.size != 8 {
+		if m := attrModeOf(a.num); m.class == modeVector {
+			dv.vector = a.num
+		} else if m.class != modeInt || m.size != 8 {
 			l.Error("invalid pointer mode '" + m.name + "'")
 		}
 	case attrPacked:
@@ -170,7 +172,7 @@ func (l *lexer) spellType(ct *CType, inner string) (string, bool) {
 	}
 	name := ""
 	switch {
-	case isComplexCT(ct) || ct.Kind == TypeStruct && ct.Tag == vaListTag:
+	case isComplexCT(ct) || vectorCT(ct) != nil || ct.Kind == TypeStruct && ct.Tag == vaListTag:
 		plain := *ct
 		plain.Const = false
 		name = gccTypeName(&plain)

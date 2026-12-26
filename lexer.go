@@ -300,6 +300,7 @@ var keywords = map[string]int{
 	"__builtin_va_arg": VA_ARG,
 	"__builtin_types_compatible_p": TYPES_COMPATIBLE,
 	"__builtin_offsetof": OFFSETOF,
+	"__builtin_convertvector": CONVERTVECTOR,
 	"_Alignas":         ALIGNAS,
 	"alignas":          ALIGNAS,
 	"typeof":           TYPEOF,

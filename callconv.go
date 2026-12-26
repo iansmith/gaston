@@ -212,9 +212,7 @@ func (g *elfGen) emitArg(p paramArg, loc argLoc) {
 // not known; for a struct, Src2 is the frame slot that receives it.
 func (g *elfGen) emitCall(q Quad) {
 	stackBytes, spFrame := g.emitArgs()
-	isStruct := q.TypeHint == TypeStruct && q.StructTag != ""
-	ret := abiTypeOf(q.TypeHint, q.StructTag, g.structDefs)
-	if isStruct && ret.byRef {
+	if q.TypeHint == TypeStruct && q.StructTag != "" && abiTypeOf(q.TypeHint, q.StructTag, g.structDefs).byRef {
 		g.aggregateBase(q.Src2, regX8) // the callee stores the result through X8
 	}
 
@@ -230,9 +228,14 @@ func (g *elfGen) emitCall(q Quad) {
 		}
 	}
 	g.endCall(stackBytes, spFrame)
+	g.takeResult(q)
+}
 
+// takeResult stores the result of the call q from the registers that it is in.
+func (g *elfGen) takeResult(q Quad) {
+	ret := abiTypeOf(q.TypeHint, q.StructTag, g.structDefs)
 	switch {
-	case isStruct:
+	case q.TypeHint == TypeStruct && q.StructTag != "":
 		if !ret.byRef {
 			g.aggregateBase(q.Src2, regX9)
 			g.structRegs(false, ret, 0, regX9)
