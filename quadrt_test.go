@@ -206,3 +206,27 @@ int quad_work(void) {
 		run("d", 42)
 	}
 }
+
+// TestQuadPrograms runs the programs of testdata/quad with the musl that gaston
+// builds; what they print is what gcc and its musl give.
+func TestQuadPrograms(t *testing.T) {
+	requireProgRunner(t)
+	for _, name := range []string{"constants", "language", "library"} {
+		t.Run(name, func(t *testing.T) {
+			got := runOutput(t, linkMusl(t, compileForMusl(t, "testdata/quad/"+name+".c")))
+			data, err := os.ReadFile("testdata/quad/" + name + ".want")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Split(string(data), "\n")
+			for i, line := range strings.Split(got, "\n") {
+				if i >= len(want) || line != want[i] {
+					t.Fatalf("line %d: %q, want %q", i+1, line, want[min(i, len(want)-1)])
+				}
+			}
+			if n := strings.Count(got, "\n"); n != len(want)-1 {
+				t.Errorf("%d lines, want %d", n, len(want)-1)
+			}
+		})
+	}
+}

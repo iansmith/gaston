@@ -15,8 +15,8 @@ func compileForMusl(t *testing.T, src string, defines ...string) string {
 	if _, err := os.Stat("musl/include"); err != nil {
 		t.Skip("no musl source tree in musl/")
 	}
-	defer func(old bool) { useLongDouble64 = old }(useLongDouble64)
-	useLongDouble64 = true
+	defer func(old bool) { useQuad = old }(useQuad)
+	useQuad = true
 	obj := filepath.Join(t.TempDir(), "prog.o")
 	opts := sweepOptions{includes: muslsrc.UserIncludeDirs("musl", "third-party/musl/overlay"), noStdInc: true}
 	if class := compileUnit(muslUnit{src, defines}, opts, obj); class != "" {
@@ -25,9 +25,12 @@ func compileForMusl(t *testing.T, src string, defines ...string) string {
 	return obj
 }
 
-// TestMuslSignalFrame: ucontext_t is the kernel's although long double is not
-// the 16 bytes that musl's header counts on.
+// TestMuslSignalFrame: ucontext_t is the kernel's, also where -mlong-double-64
+// takes the 16 bytes from long double that musl's header counts on.
 func TestMuslSignalFrame(t *testing.T) {
+	compileForMusl(t, "testdata/musl_thread/ucontext.c")
+	defer func(old bool) { useLongDouble64 = old }(useLongDouble64)
+	useLongDouble64 = true
 	compileForMusl(t, "testdata/musl_thread/ucontext.c")
 	compileForMusl(t, "testdata/musl_thread/ucontext.c", "_GNU_SOURCE")
 }

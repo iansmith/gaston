@@ -36,9 +36,8 @@ func TestPPTokensMatchGCC(t *testing.T) {
 			t.Skipf("vendored %s not present", dir)
 		}
 	}
-	saved := useLongDouble64
-	useLongDouble64 = true // as cmd/muslbuild does
-	defer func() { useLongDouble64 = saved }()
+	defer func(old bool) { useQuad = old }(useQuad)
+	useQuad = true // as cmd/muslbuild does
 
 	defer func() { cStd = gnu17 }()
 

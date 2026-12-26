@@ -181,18 +181,18 @@ func undefinedOf(t *testing.T, obj string) []string {
 }
 
 // Whatever a builtin turns into a call to must be in both C libraries, or be
-// a routine that the linker adds in both link modes (clearcache.go;
-// TestClearCache links and runs such programs).
+// a routine that the linker adds in both link modes (clearcache.go, quadrt.go;
+// TestClearCache and TestQuadLinks link and run such programs).
 func TestBuiltinCallsResolve(t *testing.T) {
 	calls := allBuiltins(t)
 	linkers := map[string]bool{}
-	for _, p := range cachePrims {
+	for _, p := range slices.Concat(cachePrims, quadPrims()) {
 		linkers[p.name] = true
 	}
 	for _, lib := range []struct {
-		name         string
-		archive      string
-		longDouble64 bool
+		name    string
+		archive string
+		quad    bool
 	}{
 		{"libgastonc.a", buildLibgastonc(t), false},
 		{"libmusl.a", requireMusl(t).archive, true},
@@ -202,9 +202,12 @@ func TestBuiltinCallsResolve(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer func(old bool) { useLongDouble64 = old }(useLongDouble64)
-			useLongDouble64 = lib.longDouble64
+			defer func(old bool) { useQuad = old }(useQuad)
+			useQuad = lib.quad
 			for _, name := range slices.Sorted(maps.Keys(calls)) {
+				if lib.quad && name == "issignalingl" {
+					continue // a macro for the default runtime; gcc has no such builtin
+				}
 				for _, sym := range undefinedSymbols(t, name, calls[name]) {
 					if _, ok := defined[sym]; !ok && !linkers[sym] {
 						t.Errorf("__builtin_%s calls %s, which is not in %s", name, sym, lib.name)

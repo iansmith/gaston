@@ -395,9 +395,9 @@ var buildMusl = sync.OnceValues(func() (*muslLib, error) {
 		return nil, err
 	}
 	lib := &muslLib{archive: filepath.Join(dir, "libmusl.a"), failed: make(map[string]string)}
-	// As cmd/muslbuild does: musl's headers say long double is double.
-	defer func(old bool) { useLongDouble64 = old }(useLongDouble64)
-	useLongDouble64 = true
+	// As cmd/muslbuild does, with -musl.
+	defer func(old bool) { useQuad = old }(useQuad)
+	useQuad = true
 	opts := sweepOptions{includes: muslsrc.IncludeDirs("musl", "third-party/musl/overlay"), noStdInc: true}
 	files := sel.Sources(muslsrc.Build)
 	errs := make([]string, len(files))

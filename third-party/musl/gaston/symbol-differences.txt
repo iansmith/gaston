@@ -7,9 +7,6 @@
 #   definition  strong instead of weak, function instead of object, ...
 #   size        an object of another size
 
-== for a long double of more than 64 bits; gaston builds musl with -mlong-double-64
-missing __cosl __sinl __tanl __rem_pio2l __invtrigl_R __pio2_hi __pio2_lo __math_invalidl __p1evll __polevll
-
 == defined by the linker with -musl (muslprims.go), in place of assembly sources and asm statements
 missing __clone __restore __restore_rt __set_thread_area __unmapself vfork
 missing __syscall_cp_asm __cp_begin __cp_cancel __cp_end

@@ -46,8 +46,8 @@ typedef double double_t;
 
 
 #if defined(__NEED_max_align_t) && !defined(__DEFINED_max_align_t)
-/* gaston: upstream's __ld is a long double, which under -mlong-double-64 no
- * longer has the 16 bytes and the alignment of the AArch64 ABI. */
+/* gaston: upstream's __ld is a long double, which in a program compiled with
+ * -mlong-double-64 has not the 16 bytes and the alignment of the AArch64 ABI. */
 typedef struct { long long __ll; __uint128_t __ld; } max_align_t;
 #define __DEFINED_max_align_t
 #endif

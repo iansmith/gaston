@@ -1,8 +1,8 @@
 /* gaston overlay for musl/arch/aarch64/bits/signal.h.
  *
  * The kernel lays out mcontext_t. Upstream pads and aligns it with members of
- * type long double, which has 8 bytes under -mlong-double-64, not 16; that
- * would move uc_mcontext to another offset. __uint128_t has the right size and
+ * type long double, which in a program compiled with -mlong-double-64 has 8
+ * bytes, not 16; that would move uc_mcontext to another offset. __uint128_t has the right size and
  * alignment. Nothing else differs. */
 
 #if defined(_POSIX_SOURCE) || defined(_POSIX_C_SOURCE) \

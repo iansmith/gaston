@@ -303,9 +303,9 @@ func hasInlineAsm(file string) (bool, error) {
 }
 
 // TargetFlags are the gaston options that musl and every program linked against
-// it are compiled with: only the -I headers, and a long double that is double
-// (plan E11), which the overlay's bits/float.h declares.
-var TargetFlags = []string{"-nostdinc", "-mlong-double-64"}
+// it are compiled with: only the -I headers, and the types of the target, whose
+// long double is binary128.
+var TargetFlags = []string{"-nostdinc", "-musl"}
 
 // UserFlags compiles a user's source file against musl as installed for gaston.
 func UserFlags(muslDir, overlayDir string) []string {

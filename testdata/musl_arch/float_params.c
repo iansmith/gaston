@@ -1,4 +1,4 @@
-/* The overlay's long double parameters must describe gaston's long double. */
+/* musl's long double parameters must describe gaston's long double. */
 #include "util.h"
 #include "bits/float.h"
 

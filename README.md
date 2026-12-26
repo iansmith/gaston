@@ -97,7 +97,7 @@ build/example/hello
 ```
 
 ```text
-hello, long double is 8 bytes
+hello, long double is 16 bytes
 ```
 
 The executable is static: it needs no library where it runs.
@@ -122,7 +122,7 @@ build/example/hello
 ```
 
 ```text
-hello, long double is 8 bytes
+hello, long double is 16 bytes
 ```
 
 To install gaston and the library under a directory of their own:
@@ -137,7 +137,7 @@ build/example/hello
 ```
 
 ```text
-hello, long double is 8 bytes
+hello, long double is 16 bytes
 ```
 
 ## Use gaston as CC
@@ -153,7 +153,7 @@ make CC="$gaston -musl"
 ```
 
 ```text
-hello, long double is 8 bytes
+hello, long double is 16 bytes
 ```
 
 The `Makefile` of that example is this; `configure` stands for your project's own.
@@ -171,7 +171,7 @@ Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does 
 - **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 4.2.1, as clang does, so a program that requires a newer GCC by its version may refuse gaston or take a fallback.
 - **Inline assembly** only in part. An `asm` statement may consist of the integer instructions in the table of `asmtable.go`: arithmetic, logic, shifts, multiplication, loads and stores, barriers and hints. Any other instruction, a label, a branch, a directive, `asm goto`, a floating-point or vector operand and `asm` at file scope are errors that name what is not supported. `-fno-inline-asm` makes every `asm` with a non-empty template an error. `.s` and `.S` files are passed to the host's `gcc`.
 - **Shared libraries.** `-shared` is an error. `-fPIC` and `-fpie` give a warning and static, position-dependent code. There is no `dlopen` of libraries.
-- **`long double`** is the same as `double` under `-musl` (`sizeof` 8, `-mlong-double-64`), and the library is built so. An object that gcc built with its 16-byte `long double` disagrees with it wherever one is passed.
+- **`long double` without `-musl`** has 16 bytes but the precision of `double`. With `-musl` it is what gcc has: IEEE binary128, 113 bits. `-mlong-double-64` makes it the same as `double`; the library is not built for that, so do not pass one to it then.
 - **`-S`** writes no assembly: gaston's assembly text is not checked by an assembler. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.
 - **Optimization.** gaston does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.
 
