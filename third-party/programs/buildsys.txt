@@ -7475,7 +7475,7 @@ perl test:lib/Time/localtime.t PASS
 perl test:lib/Unicode/UCD.t PASS
 perl test:lib/Unicode/testnorm.t SKIP
 perl test:lib/User/grent.t PASS
-perl test:lib/User/pwent.t FAIL  # -v lists no include directories: Configure reads the host's <pwd.h> and leaves pw_passwd out (reductions/include-directories.sh); passes with musl-gcc
+perl test:lib/User/pwent.t PASS
 perl test:lib/blib.t PASS
 perl test:lib/builtin.t PASS
 perl test:lib/bytes.t PASS
