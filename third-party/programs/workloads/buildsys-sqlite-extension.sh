@@ -14,4 +14,4 @@ int sqlite3_answer_init(sqlite3 *db, char **err, const sqlite3_api_routines *api
 	return sqlite3_create_function(db, "answer", 0, SQLITE_UTF8, 0, f, 0, 0);
 }
 C
-$1 -shared -fPIC -o answer.so answer.c && printf '.load ./answer\nselect answer(), "loaded";\n' | ./sqlite3
+$1 -shared -fPIC -o answer.so answer.c && printf '.load ./answer\nselect answer(), '\''loaded'\'';\n' | ./sqlite3

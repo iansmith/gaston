@@ -12,7 +12,7 @@
 //	go run ./cmd/buildsys -shards 4 -j 3   # four packages at a time
 //	go run ./cmd/buildsys -sysroot build/musl-sysroot
 //	go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
-//	go run ./cmd/buildsys -run shared -cc "$PWD/build/musl-shared-ref/sysroot/bin/musl-gcc"
+//	go run ./cmd/buildsys -run shared -cc "$PWD/build/musl-shared-ref/sysroot/bin/musl-gcc -mno-outline-atomics"
 //	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
 //
 // Each run also compares what configure answered with the reference's answers,
@@ -231,8 +231,9 @@ var packages = []pkg{
 	{name: "pcre2-shared", dir: "pcre2-10.43", steps: []step{
 		{name: "configure", env: configureCC, argv: []string{"./configure"}},
 		{name: "make", argv: []string{"make", "{j}"}},
-		{name: "check", argv: []string{"make", "{j}", "check"}},
 		{name: "library", argv: sharedLibrary(".libs/libpcre2-8.so.0", "pcre2_compile_8"), wants: "shared library\n"},
+		// Fails with musl whatever the compiler, as in pcre2.
+		{name: "check", argv: []string{"make", "{j}", "check"}},
 	}, failsAt: map[string]bool{"RunTest": true, "RunGrepTest": false}},
 	{name: "bc", dir: "bc-1.07.1", steps: []step{
 		{name: "configure", env: configureCC, argv: []string{"./configure"}},
