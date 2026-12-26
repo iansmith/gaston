@@ -772,6 +772,9 @@ func TestDriverIdentity(t *testing.T) {
 	if !strings.Contains(banner, "Free Software Foundation") || !strings.Contains(banner, "is not GCC") {
 		t.Errorf("--version does not let Meson take gaston for GCC, or claims to be it: %q", banner)
 	}
+	if got := runIn(t, dir, bin, "-v"); !strings.Contains(got.stderr, "gcc") {
+		t.Errorf("-v: zlib finds no gcc in %q", got.stderr)
+	}
 	if got := out("-Wl,--version"); !strings.Contains(got, "GNU") {
 		t.Errorf("-Wl,--version: Meson finds no linker in %q", got)
 	}
