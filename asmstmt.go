@@ -41,6 +41,7 @@ type asmPlaceKind int
 const (
 	asmUnused asmPlaceKind = iota // evaluated, and not named by the template
 	asmInReg
+	asmInVec     // in a SIMD&FP register
 	asmInMemory  // reg holds the address
 	asmImmediate // written into the instruction
 	asmSymbolic  // the address of a symbol, written into the instruction
@@ -85,6 +86,7 @@ func asmNode(l *lexer, pos srcPos, template string, basic bool, outputs, inputs,
 // asmAlt is one alternative of a constraint: the places it allows.
 type asmAlt struct {
 	reg, mem bool
+	vec      int    // so many of the SIMD&FP registers, from the first
 	imms     string // the letters of immediate operands
 	tie      int    // the output whose register it is, or -1
 	other    string // a letter that gaston does not know
@@ -116,8 +118,14 @@ func parseConstraint(text string, isOutput bool, output func(name string) int) (
 				i++
 			case ch == 'r':
 				a.reg = true
+			case ch == 'w':
+				a.vec = 32
+			case ch == 'x':
+				a.vec = 16
+			case ch == 'y':
+				a.vec = 8
 			case ch == 'X':
-				a.reg, a.mem, a.imms = true, true, a.imms+"iS"
+				a.reg, a.vec, a.mem, a.imms = true, 32, true, a.imms+"iS"
 			case ch == 'S' || ch == 's':
 				a.imms += "S"
 			case ch == 'g':
@@ -238,7 +246,7 @@ func asmPieces(template string, n int, index func(name string) int) ([]asmPiece,
 		default:
 			return nil, asmErrorf(start, "'%s' is not an operand", template[start:min(pos+1, len(template))])
 		}
-		if p.modifier != 0 && strings.IndexByte("xwca", p.modifier) < 0 {
+		if p.modifier != 0 && strings.IndexByte("xwcabhsdq", p.modifier) < 0 {
 			return nil, asmErrorf(start, "operand modifier '%c'", p.modifier)
 		}
 		out = append(out, p)
@@ -265,11 +273,15 @@ func (p asmPlace) text(modifier byte) (string, bool) {
 		return "", false
 	case p.kind == asmImmediate:
 		return strconv.FormatInt(p.imm, 10), true
+	case p.kind == asmInVec && modifier == 0:
+		return fmt.Sprintf("v%d", p.reg), true
+	case p.kind == asmInVec && strings.IndexByte("bhsdq", modifier) >= 0:
+		return fmt.Sprintf("%c%d", modifier, p.reg), true
 	case p.kind == asmInReg && narrow:
 		return fmt.Sprintf("w%d", p.reg), true
 	case p.kind == asmInReg && modifier == 'a':
 		return fmt.Sprintf("[x%d]", p.reg), true
-	case p.kind == asmInReg && modifier != 'c':
+	case p.kind == asmInReg && (modifier == 0 || modifier == 'x'):
 		return fmt.Sprintf("x%d", p.reg), true
 	}
 	return "", false
@@ -320,9 +332,20 @@ func assembleAlone(t *asmText) (code string, ok bool) {
 // The others are saved around the statement.
 var asmRegs = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28}
 
-func calleeSaved(reg int) bool { return reg >= 19 && reg <= 28 }
+// asmVecs are the SIMD&FP registers for operands, first those that no
+// instruction with an element is short of.
+var asmVecs = []int{16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 0, 1, 2, 3, 4, 5, 6, 7}
 
-// asmClobbers returns the general registers among the clobbers.
+// asmVec0 is the number of V0 where both kinds of registers are numbered.
+const asmVec0 = 32
+
+// calleeSaved reports whether a function keeps the register for its caller: of
+// V8 to V15 the lower halves.
+func calleeSaved(reg int) bool {
+	return reg >= 19 && reg <= 28 || reg >= asmVec0+8 && reg <= asmVec0+15
+}
+
+// asmClobbers returns the registers among the clobbers.
 func asmClobbers(clobbers []*Node, errs *[]string) map[int]bool {
 	regs := make(map[int]bool)
 	for _, c := range clobbers {
@@ -337,10 +360,9 @@ func asmClobbers(clobbers []*Node, errs *[]string) map[int]bool {
 			regs[reg.reg] = true
 			continue
 		}
-		// The table has no instruction on the SIMD&FP registers, and between
-		// two statements they hold nothing of the function's.
 		if len(name) > 1 && strings.IndexByte("vqdshb", name[0]) >= 0 {
 			if n, err := strconv.Atoi(name[1:]); err == nil && n >= 0 && n < 32 && strconv.Itoa(n) == name[1:] {
+				regs[asmVec0+n] = true
 				continue
 			}
 		}
@@ -453,6 +475,16 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		if p.kind == asmInMemory && !named[i] {
 			p.kind = asmUnused
 		}
+		if !p.tied && p.kind == asmInVec {
+			i := slices.IndexFunc(asmVecs, func(reg int) bool { return reg < p.reg && !clobbered[asmVec0+reg] })
+			if i < 0 {
+				stmt.failed = "asm operand has impossible constraints: there are not enough registers"
+				return
+			}
+			p.reg = asmVecs[i]
+			clobbered[asmVec0+p.reg] = true
+			continue
+		}
 		if p.tied || p.kind != asmInReg && p.kind != asmInMemory {
 			continue
 		}
@@ -468,7 +500,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 	}
 	for i, o := range n.Children {
 		if p := &stmt.place[i]; p.tied {
-			p.reg = stmt.place[p.reg].reg
+			p.kind, p.reg = stmt.place[p.reg].kind, stmt.place[p.reg].reg
 		} else if p.kind == asmInMemory {
 			// From here on the operand is its address.
 			addr := &Node{Kind: KindAddrOf, Pos: o.Pos, Children: []*Node{o.Children[0]}}
@@ -476,7 +508,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			o.Children[0] = addr
 		}
 	}
-	for _, reg := range asmRegs {
+	for reg := range asmVec0 + 32 {
 		if clobbered[reg] && calleeSaved(reg) {
 			stmt.saved = append(stmt.saved, reg)
 		}
@@ -516,14 +548,22 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 	}
 	kind := decay(typeOf(e)).Kind
 	isBits := e.Kind == KindFieldAccess && e.BitWidth > 0
+	size, _ := scalarSize(kind)
+	number := isIntegerType(kind) || isFPType(kind)
 	switch {
-	case alt.reg && (isPtrType(kind) || isIntegerType(kind) && !is128(kind)):
+	case alt.reg && (isPtrType(kind) || isIntegerType(kind) && size <= 8):
+		return asmPlace{kind: asmInReg}, ""
+	case alt.vec > 0 && (number || isPtrType(kind)):
+		return asmPlace{kind: asmInVec, reg: alt.vec}, "" // checkAsm chooses the register
+	case alt.reg && number && size <= 8:
 		return asmPlace{kind: asmInReg}, ""
 	case alt.mem && st.isLvalue(e) && !isBits:
 		return asmPlace{kind: asmInMemory}, ""
 	case alt.mem:
 		return asmPlace{}, fmt.Sprintf("asm operand with the constraint \"%s\" is not in memory", o.Name)
-	case alt.reg:
+	case (alt.reg || alt.vec > 0) && kind == TypeStruct:
+		return asmPlace{}, "a structure in a register of an asm is not supported"
+	case alt.reg, alt.vec > 0:
 		return asmPlace{}, fmt.Sprintf("%s in a register of an asm is not supported", typeClass(kind))
 	case alt.other != "":
 		return asmPlace{}, fmt.Sprintf("asm constraint '%s' of \"%s\" is not supported", alt.other, o.Name)
@@ -536,6 +576,7 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 func (st *symTable) asmTie(in, out *Node, stmt *asmStmt, i, tie int) string {
 	kind := decay(typeOf(in.Children[0])).Kind
 	switch {
+	case stmt.place[tie].kind == asmInVec && (isIntegerType(kind) || isFPType(kind) || isPtrType(kind)):
 	case stmt.place[tie].kind != asmInReg:
 		return fmt.Sprintf("asm input constraint \"%s\" matches an output that is not in a register", in.Name)
 	case !isPtrType(kind) && (!isIntegerType(kind) || is128(kind)):
@@ -589,50 +630,128 @@ func (g *irGen) genAsm(n *Node) {
 		g.emit(Quad{Op: IRRegStore, Dst: t, Src2: constAddr(reg)})
 		return t
 	}
+	// A value for a SIMD&FP register goes through memory, as does one that has
+	// another kind of register than its type: buf[i] is the address.
+	buf := make([]IRAddr, len(n.Children))
+	kinds := make([]TypeKind, len(n.Children))
+	buffer := func() IRAddr {
+		name := fmt.Sprintf("#asm%d", g.tempN)
+		g.tempN++
+		return g.aggregatePtr(g.addLocal(name, leafCType(TypeInt128), 0))
+	}
+	// bits is an integer type of the size of a floating-point one.
+	bits := func(kind TypeKind) TypeKind {
+		switch size, _ := scalarSize(kind); size {
+		case 2:
+			return TypeUnsignedShort
+		case 4:
+			return TypeUnsignedInt
+		}
+		return TypeUnsignedLong
+	}
+	vec := func(op IROpCode, i int) {
+		g.emit(Quad{Op: op, Src1: buf[i], Src2: constAddr(stmt.place[i].reg), TypeHint: kinds[i]})
+	}
 	lvals := make([]lval, stmt.outputs)
 	vals := make([]IRAddr, len(n.Children))
 	for i, o := range n.Children {
 		e := o.Children[0]
-		switch p := stmt.place[i]; {
+		p := stmt.place[i]
+		if kinds[i] = decay(typeOf(e)).Kind; p.kind == asmInVec || p.kind == asmInReg && isFPType(kinds[i]) {
+			buf[i] = buffer()
+		}
+		switch {
 		case i >= stmt.outputs || p.kind == asmInMemory:
-			if p.kind == asmInReg || p.kind == asmInMemory {
+			if p.kind == asmInVec || p.kind == asmInReg && buf[i].Kind != AddrNone {
+				g.storeMem(buf[i], 0, kinds[i], g.genExpr(e))
+			} else if p.kind == asmInReg || p.kind == asmInMemory {
 				vals[i] = g.snapshot(g.genExpr(e), TypeLong)
 			} else if p.kind == asmUnused {
 				g.genLVal(e)
 			}
-		case p.kind == asmInReg:
+		case p.kind == asmInReg || p.kind == asmInVec:
 			lvals[i] = g.genLVal(e)
 			if lvals[i].base.Kind != AddrNone {
 				lvals[i].base = g.snapshot(lvals[i].base, TypeLong) // another output may be the pointer
 			}
 			if strings.Contains(o.Name, "+") {
-				vals[i] = g.snapshot(g.loadLVal(lvals[i]), TypeLong)
+				if v := g.loadLVal(lvals[i]); buf[i].Kind != AddrNone {
+					g.storeMem(buf[i], 0, kinds[i], v)
+				} else {
+					vals[i] = g.snapshot(v, TypeLong)
+				}
 			}
 		default:
 			g.genLVal(e)
 		}
 	}
+	loaded := func(i int) bool { return i >= stmt.outputs || strings.Contains(n.Children[i].Name, "+") }
+	for i, p := range stmt.place {
+		if p.kind == asmInReg && buf[i].Kind != AddrNone && loaded(i) {
+			vals[i] = g.loadMem(buf[i], 0, bits(kinds[i]))
+		}
+	}
 	saved := make([]IRAddr, len(stmt.saved))
+	savedVec := func(op IROpCode, i int) {
+		g.emit(Quad{Op: op, Src1: saved[i], Src2: constAddr(stmt.saved[i] - asmVec0), TypeHint: TypeDouble})
+	}
 	for i, reg := range stmt.saved {
-		saved[i] = store(reg)
+		if reg >= asmVec0 {
+			saved[i] = buffer()
+		}
+	}
+	for i, reg := range stmt.saved {
+		if reg >= asmVec0 {
+			savedVec(IRVecStore, i)
+		} else {
+			saved[i] = store(reg)
+		}
 	}
 	for i, p := range stmt.place {
-		if vals[i].Kind != AddrNone {
+		if p.kind == asmInVec && loaded(i) {
+			vec(IRVecLoad, i)
+		} else if vals[i].Kind != AddrNone {
 			load(p.reg, vals[i])
 		}
 	}
 	g.emit(quad)
 	for i, p := range stmt.place[:stmt.outputs] {
-		if p.kind == asmInReg {
+		if p.kind == asmInVec {
+			vec(IRVecStore, i)
+		} else if p.kind == asmInReg {
 			vals[i] = store(p.reg)
 		}
 	}
 	for i, reg := range stmt.saved {
-		load(reg, saved[i])
-	}
-	for i, p := range stmt.place[:stmt.outputs] {
-		if p.kind == asmInReg {
-			g.storeLVal(lvals[i], vals[i])
+		if reg >= asmVec0 {
+			savedVec(IRVecLoad, i)
+		} else {
+			load(reg, saved[i])
 		}
 	}
+	for i, p := range stmt.place[:stmt.outputs] {
+		if p.kind != asmInReg && p.kind != asmInVec {
+			continue
+		}
+		if buf[i].Kind != AddrNone {
+			if p.kind == asmInReg {
+				g.storeMem(buf[i], 0, bits(kinds[i]), vals[i])
+			}
+			vals[i] = g.loadMem(buf[i], 0, kinds[i])
+		}
+		g.storeLVal(lvals[i], vals[i])
+	}
+}
+
+// asmVec moves an object between memory and a SIMD&FP register.
+func (g *elfGen) asmVec(q Quad) {
+	size, _ := scalarSize(q.TypeHint)
+	word := map[int]uint32{1: 0x3D400000, 2: 0x7D400000, 4: 0xBD400000, 8: 0xFD400000, 16: 0x3DC00000}[size] // LDR, unsigned offset 0
+	if q.Op == IRVecStore {
+		word -= 0x400000
+	}
+	g.asmLoad = true
+	g.load(q.Src1, 16)
+	g.asmLoad = false
+	g.cb.emit(word | 16<<5 | uint32(q.Src2.IVal))
 }

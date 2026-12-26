@@ -141,6 +141,8 @@ const (
 	IRRegLoad  // register = Src1, 64 bits
 	IRAsm      // the instructions in Extra
 	IRRegStore // Dst = register, 64 bits
+	IRVecLoad  // SIMD&FP register number Src2 = the object of type TypeHint at the address Src1
+	IRVecStore // the object = the register
 
 	// ── 128-bit integer arithmetic ─────────────────────────────────────────────
 	// All Dst, Src1, Src2 refer to the lo-half IRAddr of a 128-bit local.

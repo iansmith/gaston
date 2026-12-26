@@ -12,11 +12,11 @@ import (
 // statements of the packages that gaston builds, operands.c the constraints,
 // modifiers and clobbers, system.c the hints, barriers, system registers and
 // the flags between the instructions of a template, text.c asm at file scope,
-// labels, directives and relocations.
+// labels, directives and relocations, fp.c operands in SIMD&FP registers.
 func TestAsmPrograms(t *testing.T) {
 	requireInterop(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"packages", "operands", "system", "text"} {
+	for _, name := range []string{"packages", "operands", "system", "text", "fp"} {
 		t.Run(name, func(t *testing.T) {
 			src := filepath.Join("testdata/asm", name+".c")
 			data, err := os.ReadFile(filepath.Join("testdata/asm", name+".out"))
@@ -80,7 +80,7 @@ func TestAsmErrors(t *testing.T) {
 		{`asm("mov %0, %[y]" : "=r"(x) : [z] "r"(x));`, no + "there is no operand named 'y' (line 1, column 9 of the template)", gccToo},
 		{`asm("mov %0, %" : "=r"(x));`, no + "'%' is not an operand (line 1, column 9 of the template)", gccToo},
 		{`asm("mov %0, %?1" : "=r"(x) : "r"(x));`, no + "'%?' is not an operand (line 1, column 9 of the template)", gccToo},
-		{`asm("mov %0, %d1" : "=r"(x) : "r"(x));`, no + "operand modifier 'd' (line 1, column 9 of the template)", gccToo},
+		{`asm("mov %0, %d1" : "=r"(x) : "r"(x));`, no + "operand modifier 'd' of an operand of this kind (line 1, column 9 of the template)", gccToo},
 		{`asm("mov %w0, %w0" : "+m"(x));`, no + "operand modifier 'w' of an operand of this kind (line 1, column 5 of the template)", gccToo},
 		{`asm("mov %0, %1" : [a] "=r"(x) : [a] "r"(x));`, "two asm operands are named 'a'", gccToo},
 		// constraints
@@ -93,13 +93,13 @@ func TestAsmErrors(t *testing.T) {
 		{`asm("nop" : "=r"(x) : "0"(x), "0"(x));`, "asm output operand 0 is matched by two inputs", gccToo},
 		{`asm("nop" : "=m"(x) : "0"(1));`, `asm input constraint "0" matches an output that is not in a register`, gccToo},
 		{`asm("nop" : "=r,m"(x) : "r"(x));`, "the operand constraints of an asm differ in the number of alternatives", gccToo},
-		{`asm("nop" : : "w"(d));`, `asm constraint 'w' of "w" is not supported`, false},
+		{`asm("nop" : : "w"(s));`, `a structure in a register of an asm is not supported`, false},
 		{`asm("nop" : : "Ush"(p));`, `asm constraint 'h' of "Ush" is not supported`, gccToo},
 		{`asm("add %0, %0, %1" : "+r"(x) : "I"(4097));`, `impossible constraint "I" in asm: the operand is not a constant that fits`, gccToo},
 		{`asm("add %0, %0, %1" : "+r"(x) : "I"(x));`, `impossible constraint "I" in asm: the operand is not a constant that fits`, gccToo},
 		{`asm("add %0, %0, %1" : "+r"(x) : "Z"(1));`, `impossible constraint "Z" in asm: the operand is not a constant that fits`, gccToo},
 		{`asm("nop" : : "i"(x));`, `impossible constraint "i" in asm: the operand is not a constant that fits`, gccToo},
-		{`asm("nop" : : "r"(d));`, "a floating-point value in a register of an asm is not supported", false},
+		{`asm("nop" : : "r"((long double)d));`, "a floating-point value in a register of an asm is not supported", false},
 		{`asm("nop" : : "r"((__int128)x));`, "an integer in a register of an asm is not supported", false},
 		{`asm("nop" : : "m"(x + 1));`, `asm operand with the constraint "m" is not in memory`, gccToo},
 		{`asm("nop" : : "m"(s.b));`, `asm operand with the constraint "m" is not in memory`, gccToo},

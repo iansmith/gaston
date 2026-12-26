@@ -1103,6 +1103,8 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			}
 		case IRRegStore:
 			g.store(q.Src2.IVal, q.Dst)
+		case IRVecLoad, IRVecStore:
+			g.asmVec(q)
 
 		case IRTrap:
 			g.cb.emit(0xD4207D00) // BRK #1000, as gcc: the process gets SIGTRAP
