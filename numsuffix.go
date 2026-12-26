@@ -26,7 +26,7 @@ import (
 // on AArch64 and gaston does not: of _FloatN and _FloatNx, of __float128 and
 // of the decimal types.
 var gnuFloatSuffixes = map[string]bool{
-	"f16": true, "f32": true, "f64": true, "f128": true, "f32x": true, "f64x": true,
+	"f32": true, "f64": true, "f128": true, "f32x": true, "f64x": true,
 	"q": true, "df": true, "dd": true, "dl": true,
 }
 

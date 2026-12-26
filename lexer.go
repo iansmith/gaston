@@ -121,6 +121,9 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 	// The names that GCC too knows without a declaration.
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)
+	l.typedefs["__fp16"] = leafCType(TypeFP16)
+	l.typedefs["_Float16"] = leafCType(TypeFloat16)
+	l.typedefs["__bf16"] = leafCType(TypeBF16)
 	l.typedefs["__builtin_va_list"] = structCType("__va_list")
 	l.typedefs["nullptr_t"] = nullptrType()
 	return l
@@ -398,6 +401,19 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			lval.kind = TypeLongDouble
 			l.pos++
 		}
+	}
+	if kind, n := halfSuffix(l.src[end:]); n > 0 && l.pos <= end+1 {
+		l.pos = end + n
+		v, _, _ := parseQuad(l.src[start:end])
+		lval.kind, lval.flag, lval.fval = kind, false, roundFP(v, kind)
+		if v.isZero() {
+			lval.fval = v
+		}
+		if tok := l.wrongNumber(lval, start, end, "floating"); tok != 0 {
+			return tok
+		}
+		l.floatRange(l.src[start:end], lval.fval, kind)
+		return FNUM
 	}
 	imag = l.imaginarySuffixAgain(imag, end, "floating")
 	if tok := l.wrongNumber(lval, start, end, "floating"); tok != 0 {

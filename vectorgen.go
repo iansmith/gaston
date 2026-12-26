@@ -121,7 +121,7 @@ var simdOperators = map[string][3]string{
 // elements of the type kind, "" if there are none.
 func simdOperator(op string, kind TypeKind, bytes int) string {
 	size, _ := scalarSize(kind)
-	if size > 8 || bytes < 8 || op == "*" && size == 8 && !isFPType(kind) {
+	if size > 8 || bytes < 8 || isHalf(kind) || op == "*" && size == 8 && !isFPType(kind) {
 		return ""
 	}
 	class := 0

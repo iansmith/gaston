@@ -449,7 +449,7 @@ const oldArgPrefix = "#arg."
 func promotedArg(ct *CType) *CType {
 	plain := unqualified(ct)
 	switch kind := promoteKind(plain.Kind); {
-	case plain.Kind == TypeFloat:
+	case plain.Kind == TypeFloat || plain.Kind == TypeFP16:
 		plain = leafCType(TypeDouble)
 	case kind != plain.Kind:
 		plain = leafCType(kind)

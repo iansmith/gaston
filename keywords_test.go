@@ -13,8 +13,9 @@ var gastonTakesAsName = map[string]string{}
 func init() {
 	for reason, words := range map[string]string{
 		"a type that gaston does not have; glibc-like headers may typedef the name for a compiler " +
-			"that says it is GCC 4.2": "_Float16 _Float32 _Float64 _Float128 _Float32x _Float64x",
+			"that says it is GCC 4.2": "_Float32 _Float64 _Float128 _Float32x _Float64x",
 		"decimal types, which gaston does not have":                                   "_Decimal32 _Decimal64 _Decimal128",
+		"a type of that name before any declaration, no keyword":                      "_Float16",
 		"a macro with arguments in gaston, or a name it knows only when it is called": "__builtin_choose_expr",
 		"a variable that gaston declares in a function, not a keyword":                "__func__ __FUNCTION__ __PRETTY_FUNCTION__",
 	} {

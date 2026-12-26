@@ -64,6 +64,9 @@ var vectorElems = []struct {
 	{"long long unsigned int", TypeUnsignedLong, true},
 	{"__int128", TypeInt128, false},
 	{"__int128 unsigned", TypeUint128, false},
+	{"__fp16", TypeFP16, false},
+	{"_Float16", TypeFloat16, false},
+	{"__bf16", TypeBF16, false},
 	{"float", TypeFloat, false},
 	{"double", TypeDouble, false},
 	{"long double", TypeLongDouble, false},
@@ -393,7 +396,7 @@ func (st *symTable) fitsElement(n *Node, elem *CType) bool {
 	from := n.Type
 	c, isConst := st.evalConst(n)
 	isConst = isConst && !c.isAddr() && !c.cplx && !is128(from)
-	precision := func(t TypeKind) int { return map[TypeKind]int{TypeFloat: 24, TypeDouble: 53}[t] }
+	precision := func(t TypeKind) int { return map[TypeKind]int{TypeFP16: 11, TypeFloat16: 11, TypeBF16: 8, TypeFloat: 24, TypeDouble: 53}[t] }
 	toFP, fromFP := isFPType(elem.Kind), isFPType(from)
 	switch {
 	case toFP && precision(elem.Kind) == 0:
