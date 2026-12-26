@@ -88,7 +88,7 @@ func TestSelectClassifiesEveryKind(t *testing.T) {
 		"src/math/aarch64/cos.c":      {Build, ""},
 		"src/math/aarch64/only.c":     {Build, ""},
 		"src/ldso/dlsym.c":            {Build, ""},
-		"src/ldso/aarch64/dlsym.s":    {Deferred, ""},
+		"src/ldso/aarch64/dlsym.s":    {LinkerEmitted, ""},
 		"src/complex/cabs.c":          {Build, ""},
 		// Both are compiled by musl: src/* and src/malloc/mallocng.
 		"src/malloc/free.c":           {Build, ""},

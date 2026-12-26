@@ -45,6 +45,25 @@ fesetenv:
 	d51b4422
 	52800000
 	d65f03c0
+== src/ldso/aarch64/dlsym.s
+dlsym:
+	aa1e03e2
+	14000000 __dlsym
+== src/ldso/aarch64/tlsdesc.s
+__tlsdesc_static:
+	f9400400
+	d65f03c0
+__tlsdesc_dynamic:
+	a9bf0be1
+	d53bd041
+	f9400400
+	a9400800
+	cb010042
+	f85f8021
+	f8607821
+	8b020020
+	a8c10be1
+	d65f03c0
 == src/math/aarch64/ceil.c
 ceil:
 	1e64c000
