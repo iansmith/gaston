@@ -85,10 +85,10 @@ func xxhash() program {
 func libpng() program {
 	zlibDir := "../zlib-1.3.1"
 	lib := append(prefixed(".", "png pngerror pngget pngmem pngpread pngread pngrio pngrtran pngrutil pngset pngtrans "+
-		"pngwio pngwrite pngwtran pngwutil"), prefixed(zlibDir, zlibSources)...)
+		"pngwio pngwrite pngwtran pngwutil arm/arm_init arm/filter_neon_intrinsics arm/palette_neon_intrinsics"), prefixed(zlibDir, zlibSources)...)
 	p := program{
 		name: "libpng", dir: "libpng-1.6.43",
-		cflags: []string{"-DPNG_ARM_NEON_OPT=0", "-DHAVE_UNISTD_H", "-DHAVE_STDARG_H"},
+		cflags: []string{"-DHAVE_UNISTD_H", "-DHAVE_STDARG_H"},
 		incs:   []string{"gen", ".", zlibDir},
 		gen:    map[string]string{"pnglibconf.h": "scripts/pnglibconf.h.prebuilt"},
 		bins: []binary{

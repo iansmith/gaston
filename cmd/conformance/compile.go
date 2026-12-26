@@ -47,7 +47,6 @@ var decisions = []struct {
 	message *regexp.Regexp
 	reason  string
 }{
-	{regexp.MustCompile(`attribute 'vector_size' is not supported`), "GCC vector extension (vector_size)"},
 	{regexp.MustCompile(`attribute 'scalar_storage_order' is not supported`), "GCC scalar_storage_order attribute"},
 	// The decision on inline asm covers a template that is not empty, an
 	// output that an empty one leaves undefined, and asm goto.
