@@ -62,6 +62,8 @@ type options struct {
 	keepComments  bool     // -C
 	macroComments bool     // -CC
 	deps          depOptions
+	link          linkRequest // dynopt.go
+	plan          *linkPlan
 }
 
 // valueOption is an option that takes a value, joined to it or separate.
@@ -82,10 +84,11 @@ var valueOptions = []valueOption{
 	{"-MF", func(o *options, v string) error { o.deps.file = v; return nil }},
 	{"-MT", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, v); return nil }},
 	{"-MQ", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, makeQuote(v)); return nil }},
-	{"-Xlinker", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, v); return nil }},
+	{"-Xlinker", func(o *options, v string) error { o.passToLinker(v); return nil }},
 	{"-Xassembler", func(o *options, v string) error { return assemblerOptions([]string{v}) }},
-	{"-z", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, "-z", v); return nil }},
-	{"-e", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, "-e", v); return nil }},
+	{"-z", func(o *options, v string) error { o.passToLinker("-z", v); return nil }},
+	{"-e", func(o *options, v string) error { o.passToLinker("-e", v); return nil }},
+	{"-u", func(o *options, v string) error { o.passToLinker("-u", v); return nil }},
 	{"-x", func(o *options, v string) error {
 		if v != "c" && v != "none" {
 			return fmt.Errorf("language %s not supported", v)
@@ -99,7 +102,7 @@ var valueOptions = []valueOption{
 	{"-U", func(o *options, v string) error { return undefFlags{&o.defines}.Set(v) }},
 	{"-A", func(o *options, v string) error { return assertFlags{&o.defines}.Set(v) }},
 	{"-L", func(o *options, v string) error { return o.libPaths.Set(v) }},
-	{"-l", func(o *options, v string) error { return o.libs.Set(v) }},
+	{"-l", func(o *options, v string) error { o.link.add(linkItem{lib: v}); return o.libs.Set(v) }},
 }
 
 // parseArgs reads the arguments of the command.
@@ -129,6 +132,7 @@ next:
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") || arg == "-" {
 			o.inputs = append(o.inputs, arg)
+			o.link.add(linkItem{input: arg})
 			if o.language == "c" {
 				if o.asC == nil {
 					o.asC = map[string]bool{}
@@ -147,7 +151,7 @@ next:
 		}
 		name := strings.TrimPrefix(arg[1:], "-")
 		if list, ok := strings.CutPrefix(arg, "-Wl,"); ok {
-			o.linkerArgs = append(o.linkerArgs, strings.Split(list, ",")...)
+			o.passToLinker(strings.Split(list, ",")...)
 			continue
 		}
 		if list, ok := strings.CutPrefix(arg, "-Wa,"); ok {
@@ -262,6 +266,9 @@ next:
 		return nil, errors.New("-E or -x required when input is from standard input")
 	}
 	if err := o.linkerOptions(o.linkerArgs); err != nil {
+		return nil, err
+	}
+	if err := o.linkKind(); err != nil {
 		return nil, err
 	}
 	if err := o.assemblyProbe(); err != nil {

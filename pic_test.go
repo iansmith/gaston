@@ -108,10 +108,6 @@ func TestPICRelocations(t *testing.T) {
 		name, _, _ := strings.Cut(got, ":")
 		w := gcc[i]
 		switch {
-		case mode == "[]" && slices.Contains([]string{"a_wext", "a_whext", "a_fwext", "a_fwhext"}, name):
-			// gcc loads the address of an undefined weak symbol from the GOT,
-			// which a static link has none of (pic.go).
-			w = name + ": ADR_PREL_PG_HI21 ADD_ABS_LO12_NC"
 		case got == name+": " && w == name+": CALL26":
 			// A call of a function in the same file that no other can replace
 			// needs no relocation.

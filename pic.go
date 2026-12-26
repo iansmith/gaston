@@ -13,10 +13,10 @@ import (
 // address is loaded from the global offset table (ADRP, LDR), which the loader
 // fills in. In a position independent executable that is so for the symbols
 // that the file does not define, and one that it defines is the executable's.
-// The choice for each kind of symbol is that of gcc 13 -O0 (binds_local_p),
-// but for two: without -fPIC and -fPIE an undefined weak symbol, which gcc
-// takes from the GOT, is addressed directly, and -fpic is -fPIC, whose GOT may
-// have any size.
+// The address of an undefined weak symbol is always loaded: it may be 0, which
+// no direct address needs to reach. The choice for each kind of symbol is that
+// of gcc 13 -O0 (binds_local_p), but -fpic is -fPIC, whose GOT may have any
+// size.
 
 // picKind is what -fPIC, -fPIE and their opposites ask for.
 type picKind int
@@ -186,10 +186,12 @@ func (r *symbolRefs) isWeak(name string) bool { return r.attrs[name] != nil && r
 // executable that the file becomes a part of, and has an address there.
 func (r *symbolRefs) bindsHere(name string, isFunc bool) bool {
 	switch {
-	case r == nil || picMode == picNone || r.static[name]:
+	case r == nil || r.static[name]:
 		return true
 	case r.isWeak(name) && !r.defined[name]:
 		return false // it may have none
+	case picMode == picNone:
+		return true
 	}
 	if a := r.attrs[name]; a != nil {
 		switch a.Visibility {

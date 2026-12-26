@@ -122,16 +122,12 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 	switch name {
 	case "s":
 		o.strip = true // no symbols, as it is; a relocatable link refuses it
-	case "pipe", "static", "no-pie", "rdynamic", "cpp", "static-libgcc":
-		// Static, without symbols or a dynamic symbol table, as it is. -cpp
-		// asks for preprocessing, which every C file gets. There is no libgcc
-		// to take a static one of: what gcc has there the linker supplies.
-	case "pie":
-		o.ignored(arg, "the executable is static and not position independent")
-	case "shared":
-		return refuse("there are no shared libraries")
-	case "static-pie":
-		return refuse("gaston links static executables that are not position independent")
+	case "pipe", "cpp", "static-libgcc":
+		// -cpp asks for preprocessing, which every C file gets. There is no
+		// libgcc to take a static one of: what gcc has there the linker
+		// supplies.
+	case "static", "no-pie", "pie", "shared", "static-pie", "rdynamic":
+		o.link.option(name) // dynopt.go
 	case "r":
 		o.relocatable = true
 	case "nostdlib":
