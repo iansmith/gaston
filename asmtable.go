@@ -2,7 +2,9 @@ package main
 
 import (
 	"math/bits"
+	"slices"
 	"strings"
+	"sync"
 )
 
 // asmtable.go — the instructions of assembler text that gaston knows. A row
@@ -22,6 +24,14 @@ import (
 //	mem    an address in brackets
 //	cond   a condition
 //	name   another word: the option of a barrier, a system register
+//	xs ws  a 64-bit, a 32-bit register or stack pointer
+//	label  an address, given by a symbol or as a distance
+//	:#     an immediate after a relocation operator, :lo12:x
+//	f#     a floating-point number
+//	lsl msl  that shift
+//	B H S D Q  a scalar SIMD&FP register of that size
+//	4s     a vector register of that arrangement; s[] is one of its elements
+//	{4s*2} a list of two of them; {s*2}[] is an element of each
 type asmRow struct {
 	name string
 	form string
@@ -31,7 +41,8 @@ type asmRow struct {
 // asmArgs are the operands of an instruction that has the form of a row.
 type asmArgs struct {
 	ops  []asmOpnd
-	wide bool // the operands r and s have 64 bits
+	wide bool      // the operands r and s have 64 bits
+	fix  *asmReloc // what an operand with a symbol asks for is put here
 }
 
 func (a asmArgs) r(i int) int { return a.ops[i].reg }
@@ -125,7 +136,7 @@ func at(enc func(asmArgs) uint32, places ...int) func(asmArgs) uint32 {
 				ops = append(ops, a.ops[p])
 			}
 		}
-		return enc(asmArgs{ops, a.wide})
+		return enc(asmArgs{ops, a.wide, a.fix})
 	}
 }
 
@@ -169,9 +180,11 @@ func extended(op uint32) func(asmArgs) uint32 {
 			}
 			amount = ext.imm
 		}
-		m := a.ops[2]
-		if m.wide != (a.wide && option&3 == 3) {
-			return encFail("the extension of a register of the other width")
+		if a.wide && !a.ops[2].wide && (ext == nil || ext.name == "lsl") {
+			if !a.ops[0].sp && !a.ops[1].sp {
+				return encFail("a shift of a register of the other width")
+			}
+			option = 2
 		}
 		if amount < 0 || amount > 4 {
 			return encFail("shift by %d after an extension", amount)
@@ -287,6 +300,9 @@ func movImm(a asmArgs) uint32 {
 			return a.sized(encMOVN(a.r(0), int(not>>shift), shift))
 		}
 	}
+	if a.r(0) == regXZR {
+		return encFail("%d cannot be moved there", n) // orr would write the stack pointer
+	}
 	if field, ok := bitmask(n, a.width()); ok {
 		return a.sized(0xB2000000 | field<<10 | regXZR<<5 | reg(a.r(0)))
 	}
@@ -358,7 +374,7 @@ func checkField(a asmArgs) {
 
 // narrow is Rd, Wn: the sign or zero extension of the low bits.
 func narrow(op uint32, n int) func(asmArgs) uint32 {
-	return func(a asmArgs) uint32 { return bitfield(op, asmArgs{a.ops, a.ops[0].wide}, 0, n-1) }
+	return func(a asmArgs) uint32 { return bitfield(op, asmArgs{a.ops, a.ops[0].wide, a.fix}, 0, n-1) }
 }
 
 // extr is Rd, Rn, Rm, #lsb.
@@ -407,6 +423,16 @@ func barrier(op uint32) func(asmArgs) uint32 {
 	}
 	return func(a asmArgs) uint32 {
 		n := 15 // isb without an option
+		if o := a.opt(0); op == opDSB && o != nil {
+			// The options without the XS attribute have an instruction apart.
+			i := slices.Index([]string{"oshnxs", "nshnxs", "ishnxs", "synxs"}, o.name)
+			if o.kind == opndImm && o.imm >= 16 && o.imm <= 28 && o.imm%4 == 0 {
+				i = int(o.imm-16) / 4
+			}
+			if i >= 0 {
+				return 0xD503323F | uint32(i)<<10
+			}
+		}
 		if o := a.opt(0); o != nil && o.kind == opndImm {
 			n = int(o.imm)
 		} else if o != nil {
@@ -425,22 +451,6 @@ const (
 	opISB = 0xD50330DF
 )
 
-// asmSysRegs are the system registers that a program can read.
-var asmSysRegs = map[string]int{
-	"cntvct_el0": 0x1F02 << 5, "cntfrq_el0": 0x1F00 << 5,
-	"tpidr_el0": 0x1E82 << 5, "tpidrro_el0": 0x1E83 << 5,
-	"ctr_el0": 0x1801 << 5, "dczid_el0": 0x1807 << 5,
-	"fpcr": sysFPCR, "fpsr": sysFPSR, "nzcv": 0x1A10 << 5,
-}
-
-func readSysReg(a asmArgs) uint32 {
-	sysreg, ok := asmSysRegs[a.ops[1].name]
-	if !ok {
-		return encFail("system register '%s'", a.ops[1].name)
-	}
-	return encMRS(a.r(0), sysreg)
-}
-
 // memAccess is Rt, [address]{, #n}: op is the load or store with an unsigned
 // offset, of 1<<scale bytes.
 func memAccess(op uint32, scale int) func(asmArgs) uint32 {
@@ -450,6 +460,13 @@ func memAccess(op uint32, scale int) func(asmArgs) uint32 {
 		unscaled := func(n int64) uint32 { return word&^(1<<24) | sfield("offset", int(n), 1, 9)<<12 }
 		if m.reg == regXZR && !m.sp {
 			return encFail("the zero register is not an address")
+		}
+		if m.expr != nil {
+			if m.pre || a.opt(2) != nil {
+				return encFail("a relocation operator with a write-back")
+			}
+			a.operator(m, func(r *asmRelocOp) uint32 { return r.ldst[scale] })
+			return word
 		}
 		if post := a.opt(2); post != nil {
 			if m.hasImm || m.index != nil || m.pre {
@@ -498,19 +515,24 @@ func memIndex(word uint32, scale int, m asmOpnd) uint32 {
 // memPair is Rt, Rt2, [address]{, #n}: op is the form with an offset.
 func memPair(op uint32) func(asmArgs) uint32 {
 	return func(a asmArgs) uint32 {
-		m, off := a.ops[2], a.ops[2].imm
+		m := a.ops[2]
 		word := a.pick(op|1<<31, op) | reg(a.r(1))<<10 | reg(m.reg)<<5 | reg(a.r(0))
-		post := a.opt(3)
-		switch {
-		case m.index != nil || m.reg == regXZR && !m.sp || post != nil && (m.hasImm || m.pre):
-			return encFail("address")
-		case post != nil:
-			word, off = word&^(1<<24)|1<<23, post.imm
-		case m.pre:
-			word |= 1 << 23
-		}
-		return word | sfield("offset", int(off), a.width()/8, 7)<<15
+		return pairOffset(a, word, a.width()/8)
 	}
+}
+
+// pairOffset completes a load or store of a pair of registers of size bytes.
+func pairOffset(a asmArgs, word uint32, size int) uint32 {
+	m, off, post := a.ops[2], a.ops[2].imm, a.opt(3)
+	switch {
+	case m.expr != nil, m.index != nil, m.reg == regXZR && !m.sp, post != nil && (m.hasImm || m.pre):
+		return encFail("address")
+	case post != nil:
+		word, off = word&^(1<<24)|1<<23, post.imm
+	case m.pre:
+		word |= 1 << 23
+	}
+	return word | sfield("offset", int(off), size, 7)<<15
 }
 
 // memPlain is an access to [base] alone, with the register of the status first
@@ -519,7 +541,7 @@ func memPlain(op uint32) func(asmArgs) uint32 {
 	return func(a asmArgs) uint32 {
 		last := len(a.ops) - 1
 		m, t := a.ops[last], a.ops[last-1]
-		if m.imm != 0 || m.index != nil || m.pre || m.reg == regXZR && !m.sp {
+		if m.imm != 0 || m.expr != nil || m.index != nil || m.pre || m.reg == regXZR && !m.sp {
 			return encFail("address")
 		}
 		word := op | reg(m.reg)<<5 | reg(t.reg)
@@ -537,25 +559,25 @@ func memPlain(op uint32) func(asmArgs) uint32 {
 
 // ── the table ───────────────────────────────────────────────────────────────
 
-var asmTable = func() map[string][]asmRow {
+// asmTable is the table, by mnemonic. It is made when it is first needed.
+var asmTable = sync.OnceValue(func() map[string][]asmRow {
 	rows := []asmRow{
 		{"nop", "", fixed(encNOP())},
-		{"yield", "", fixed(0xD503203F)},
-		{"wfe", "", fixed(0xD503205F)},
-		{"wfi", "", fixed(0xD503207F)},
-		{"sev", "", fixed(0xD503209F)},
-		{"sevl", "", fixed(0xD50320BF)},
 		{"dmb", "name", barrier(opDMB)},
 		{"dmb", "#", barrier(opDMB)},
 		{"dsb", "name", barrier(opDSB)},
 		{"dsb", "#", barrier(opDSB)},
 		{"isb", "name?", barrier(opISB)},
 		{"isb", "#", barrier(opISB)},
-		{"mrs", "x,name", readSysReg},
-
 		{"mov", "r,r", at(three(encORR), 0, -1, 1)},
 		{"mov", "s,s", func(a asmArgs) uint32 { return a.sized(encADDimm(a.r(0), a.r(1), 0)) }},
 		{"mov", "r,#", movImm},
+		{"mov", "s,#", func(a asmArgs) uint32 {
+			if !a.ops[0].sp {
+				return encFail("%d does not fit in one instruction", a.ops[1].imm) // the row above
+			}
+			return logicalImm(0xB2000000)(asmArgs{[]asmOpnd{a.ops[0], {reg: regXZR}, a.ops[1]}, a.wide, a.fix})
+		}},
 		{"movz", "r,#,shift?", movWide(encMOVZ)},
 		{"movn", "r,#,shift?", movWide(encMOVN)},
 		{"movk", "r,#,shift?", movWide(encMOVK)},
@@ -651,7 +673,6 @@ var asmTable = func() map[string][]asmRow {
 		{"ldaxr", "r,mem", memPlain(0x8840FC00)},
 		{"stxr", "w,r,mem", memPlain(0x88007C00)},
 		{"stlxr", "w,r,mem", memPlain(0x8800FC00)},
-		{"clrex", "", fixed(0xD5033F5F)},
 	}
 	// Add and subtract: on registers, with an immediate, and with an extended
 	// register, which the stack pointer needs.
@@ -668,13 +689,13 @@ var asmTable = func() map[string][]asmRow {
 			asmRow{op.name, "r,r,r,shift?", reg},
 			asmRow{op.name, dest + ",s,#,shift?", imm},
 			asmRow{op.name, dest + ",s,r,ext?", ext},
-			asmRow{op.name, dest + ",s,w,ext", ext})
+			asmRow{op.name, dest + ",s,w,ext?", ext})
 		if op.compare != "" {
 			rows = append(rows,
 				asmRow{op.compare, "r,r,shift?", at(reg, -1, 0, 1, 2)},
 				asmRow{op.compare, "s,#,shift?", at(imm, -1, 0, 1, 2)},
 				asmRow{op.compare, "s,r,ext?", at(ext, -1, 0, 1, 2)},
-				asmRow{op.compare, "s,w,ext", at(ext, -1, 0, 1, 2)})
+				asmRow{op.compare, "s,w,ext?", at(ext, -1, 0, 1, 2)})
 		}
 	}
 	for _, op := range []struct {
@@ -695,25 +716,55 @@ var asmTable = func() map[string][]asmRow {
 			rows = append(rows, asmRow{op.name, dest + ",r,#", logicalImm(op.imm)})
 		}
 	}
-	table := make(map[string][]asmRow)
+	rows = append(rows, asmRowsBase()...)
+	rows = append(rows, asmRowsFP()...)
+	rows = append(rows, asmRowsSIMD()...)
+	table := make(map[string][]asmRow, 1500)
 	for _, row := range rows {
 		table[row.name] = append(table[row.name], row)
 	}
 	return table
-}()
+})
+
+// asmOperandAt is a place among the operands of an instruction.
+type asmOperandAt struct {
+	name string
+	i    int
+}
+
+// asmFormSet says what operands the rows have at a place, where that decides how
+// a word is read.
+type asmFormSet int
+
+const (
+	asmFormName  asmFormSet = 1 << iota // a word that is no symbol
+	asmFormLabel                        // a symbol, also one with the name of a register
+)
+
+var asmOperandForms = sync.OnceValue(func() map[asmOperandAt]asmFormSet {
+	forms := map[asmOperandAt]asmFormSet{}
+	for name, rows := range asmTable() {
+		for _, row := range rows {
+			for i, form := range strings.Split(row.form, ",") {
+				switch strings.TrimSuffix(form, "?") {
+				case "name", "cond":
+					forms[asmOperandAt{name, i}] |= asmFormName
+				case "label":
+					forms[asmOperandAt{name, i}] |= asmFormLabel
+				}
+			}
+		}
+	}
+	return forms
+})
 
 // match returns the operands for the encoder if ops have the form of the row.
 func (row asmRow) match(ops []asmOpnd) (a asmArgs, ok bool) {
-	var forms []string
-	if row.form != "" {
-		forms = strings.Split(row.form, ",")
-	}
-	if len(ops) > len(forms) {
-		return a, false
-	}
 	a.ops = ops
-	sized := false
-	for i, form := range forms {
+	sized, i := false, 0
+	for rest := row.form; rest != ""; i++ {
+		var form string
+		form, rest, _ = strings.Cut(rest, ",")
 		form, optional := strings.CutSuffix(form, "?")
 		if i >= len(ops) {
 			if !optional {
@@ -721,57 +772,94 @@ func (row asmRow) match(ops []asmOpnd) (a asmArgs, ok bool) {
 			}
 			continue
 		}
-		op := ops[i]
+		op := &ops[i]
+		known := op.expr == nil
 		switch form {
 		case "r", "s":
-			if op.kind != opndReg || sized && op.wide != a.wide || op.reg == 31 && op.sp != (form == "s") {
-				return a, false
-			}
+			ok = op.kind == opndReg && (!sized || op.wide == a.wide) && (op.reg != 31 || op.sp == (form == "s"))
 			a.wide, sized = op.wide, true
 		case "x", "w":
 			ok = op.kind == opndReg && !op.sp && op.wide == (form == "x")
+		case "xs", "ws":
+			ok = op.kind == opndReg && (op.sp || op.reg != 31) && op.wide == (form == "xs")
 		case "#":
+			ok = op.kind == opndImm && known
+		case ":#": // an immediate after a relocation operator
+			ok = op.kind == opndImm && !known && op.rel != ""
+		case "label":
 			ok = op.kind == opndImm
+		case "f#":
+			ok = op.kind == opndFloat || op.kind == opndImm && known
 		case "shift":
-			ok = op.kind == opndShift && op.hasImm && strings.Contains("lsl lsr asr ror", op.name)
+			ok = op.kind == opndShift && known && op.hasImm && strings.Contains("lsl lsr asr ror", op.name)
 		case "ext":
-			ok = op.kind == opndShift && !strings.Contains("lsr asr ror", op.name) && (op.hasImm || op.name != "lsl")
+			ok = op.kind == opndShift && known && !strings.Contains("lsr asr ror msl", op.name) && (op.hasImm || op.name != "lsl")
+		case "lsl", "msl":
+			ok = op.kind == opndShift && known && op.hasImm && op.name == form
 		case "mem":
-			ok = op.kind == opndMem
+			ok = op.kind == opndMem && (known || op.rel != "")
 		case "cond":
 			_, isCond := asmConds[op.name]
 			ok = op.kind == opndName && isCond
 		case "name":
 			ok = op.kind == opndName
+		case "B", "H", "S", "D", "Q":
+			ok = op.kind == opndFP && op.name[0]|0x20 == form[0]|0x20
 		default:
-			panic("asmtable: operand form " + form)
+			ok = op.matchVector(form)
 		}
-		if form != "r" && form != "s" && !ok {
+		if !ok {
 			return a, false
 		}
 	}
-	return a, true
+	return a, len(ops) <= i
 }
 
-// encodeAsm returns the machine word of an instruction.
-func encodeAsm(inst asmInst) (uint32, *asmError) {
-	rows := asmTable[inst.name]
+// matchVector matches the forms of vector operands: "4s", "s[]" for an element,
+// "{4s*2}" for a list of two registers and "{s*1}[]" for elements of a list.
+func (op *asmOpnd) matchVector(form string) bool {
+	form, lane := strings.CutSuffix(form, "[]")
+	if op.hasLane != lane {
+		return false
+	}
+	if form[0] != '{' {
+		return op.kind == opndVec && op.name == form
+	}
+	n := len(form)
+	return op.kind == opndList && op.name == form[1:n-3] && op.count == int(form[n-2]-'0')
+}
+
+// encodeAsm returns the machine word of an instruction, and the relocation that
+// an operand with a symbol needs.
+func encodeAsm(inst asmInst) (uint32, *asmReloc, *asmError) {
+	rows := asmTable()[inst.name]
 	if rows == nil {
-		return 0, asmErrorf(inst.pos, "unknown instruction '%s'", inst.name)
+		return 0, nil, asmErrorf(inst.pos, "unknown instruction '%s'", inst.name)
 	}
 	reason := "these operands are not supported"
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		a, ok := row.match(inst.ops)
 		if !ok {
 			continue
 		}
+		a.fix = &asmReloc{}
 		word, err := row.encode(a)
-		if err == nil {
-			return word, nil
+		if err != nil {
+			reason = err.Error()
+			continue
 		}
-		reason = err.Error()
+		if a.fix.typ == 0 {
+			return word, nil, nil
+		}
+		return word, a.fix, nil
 	}
-	return 0, asmErrorf(inst.pos, "'%s': %s", inst.name, reason)
+	for _, op := range inst.ops {
+		if op.expr != nil && op.rel == "" && reason == "these operands are not supported" {
+			reason = "the value of '" + op.expr.String() + "' is not a constant"
+		}
+	}
+	return 0, nil, asmErrorf(inst.pos, "'%s': %s", inst.name, reason)
 }
 
 // encode runs the encoder, whose panic says that an operand does not fit.

@@ -3,15 +3,21 @@ package main
 import (
 	"debug/elf"
 	"encoding/binary"
+	"fmt"
+	"maps"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// asmEncodings are instructions that gaston's table has: at least one for each
-// row, with the ends of the ranges of their operands.
+// asmEncodings are instructions with the ends of the ranges of their operands,
+// and ways to write them. TestAsmRows has some of each row.
 const asmEncodings = `
 nop; yield; wfe; wfi; sev; sevl; clrex
 dmb sy; dmb ish; dmb ishst; dmb ishld; dmb osh; dmb oshst; dmb oshld; dmb nsh; dmb nshst; dmb nshld; dmb ld; dmb st; dmb #0; dmb #11
@@ -116,47 +122,324 @@ func requireAssembler(t *testing.T) {
 	}
 }
 
+// asmWords assembles text, which has instructions only.
+func asmWords(text string) ([]uint32, *asmError) {
+	src, err := newAsmSource("t.s", text)
+	if err != nil {
+		return nil, err
+	}
+	a := newAssembler()
+	a.run(src)
+	a.finish()
+	for _, d := range a.diags {
+		if !d.warning {
+			return nil, asmErrorf(d.pos.off, "%s", d.msg)
+		}
+	}
+	code := a.sections[0].out.data
+	words := make([]uint32, len(code)/4)
+	for i := range words {
+		words[i] = binary.LittleEndian.Uint32(code[4*i:])
+	}
+	return words, nil
+}
+
 // TestAsmEncodings compares the encoding of each instruction of asmEncodings
-// with that of the host's assembler, and checks that every row of the table is
-// among them.
+// with that of the host's assembler.
 func TestAsmEncodings(t *testing.T) {
 	requireAssembler(t)
-	insts, perr := parseAsmText(asmEncodings)
-	if perr != nil {
-		t.Fatalf("%s: %q", perr.msg, asmEncodings[perr.pos:min(perr.pos+40, len(asmEncodings))])
+	for _, line := range strings.Split(asmEncodings, "\n") {
+		want, err := hostAssemble(t, line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, bad := asmWords(line)
+		if bad != nil {
+			t.Errorf("%s: %s", line, bad.msg)
+		} else if !slices.Equal(got, want) {
+			t.Errorf("%s: %08x, want %08x", line, got, want)
+		}
 	}
-	want, err := hostAssemble(t, asmEncodings)
-	if err != nil {
+}
+
+// asmLines assembles each of the lines, one instruction, with the host's
+// assembler. words has -1 for one that it refuses, and -2 for one of an
+// extension that it does not know.
+func asmLines(t *testing.T, lines []string) []int64 {
+	t.Helper()
+	dir := t.TempDir()
+	obj, empty := filepath.Join(dir, "a.o"), filepath.Join(dir, "empty.s")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if len(want) != len(insts) {
-		t.Fatalf("%d instructions, the assembler makes %d", len(insts), len(want))
-	}
-	seen := make(map[string]bool)
-	for i, inst := range insts {
-		line, _, _ := strings.Cut(asmEncodings[inst.pos:], "\n")
-		line, _, _ = strings.Cut(line, ";")
-		got, err := encodeAsm(inst)
-		if err != nil {
-			t.Errorf("%s: %s, want %#08x", line, err.msg, want[i])
-		} else if got != want[i] {
-			t.Errorf("%s: %#08x, want %#08x", line, got, want[i])
+	var march []string
+	for _, arch := range []string{
+		"armv9.4-a+crypto+sha3+sm4+fp16+fp16fml+bf16+i8mm+memtag+rng+sb+predres+pauth+compnum+dotprod+rdma+lse128+ls64+cssc+mops+hbc+gcs+ssbs+flagm+rcpc+tme+profile",
+		"armv8.6-a+crypto+sha3+sm4+fp16+fp16fml+memtag+rng+predres", "armv8.2-a+crypto+fp16",
+	} {
+		if exec.Command("as", "-march="+arch, "-o", obj, empty).Run() == nil {
+			march = []string{"-march=" + arch}
+			break
 		}
-		for _, row := range asmTable[inst.name] {
-			if a, ok := row.match(inst.ops); ok {
-				if _, err := row.encode(a); err == nil {
-					seen[row.name+" "+row.form] = true
-					break
+	}
+	words := make([]int64, len(lines))
+	message := regexp.MustCompile(`(?m)^[^:\n]*:(\d+): Error: (.*)`)
+	for {
+		var text strings.Builder
+		for i, line := range lines {
+			if words[i] < 0 {
+				line = "nop"
+			}
+			text.WriteString(line + "\n")
+		}
+		src := filepath.Join(dir, "a.s")
+		if err := os.WriteFile(src, []byte(text.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("as", append(march, "-o", obj, src)...).CombinedOutput()
+		if err == nil {
+			break
+		}
+		found := false
+		for _, m := range message.FindAllStringSubmatch(string(out), -1) {
+			n, _ := strconv.Atoi(m[1])
+			if n--; words[n] == 0 {
+				words[n], found = -1, true
+				if strings.Contains(m[2], "selected processor does not support") || strings.Contains(m[2], "unknown mnemonic") {
+					words[n] = -2
 				}
 			}
 		}
-	}
-	for _, rows := range asmTable {
-		for _, row := range rows {
-			if !seen[row.name+" "+row.form] {
-				t.Errorf("no instruction for the row %s %s", row.name, row.form)
-			}
+		if !found {
+			t.Fatalf("as: %v\n%s", err, out[:min(len(out), 2000)])
 		}
+	}
+	f, err := elf.Open(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	data, err := f.Section(".text").Data()
+	if err != nil || len(data) != 4*len(lines) {
+		t.Fatalf("%d bytes of %d instructions: %v", len(data), len(lines), err)
+	}
+	for i := range words {
+		if words[i] == 0 {
+			words[i] = int64(binary.LittleEndian.Uint32(data[4*i:]))
+		}
+	}
+	return words
+}
+
+// asmOperandOf writes an operand of a form of the table. Most are right and
+// some, in their numbers, are not.
+func asmOperandOf(rng *rand.Rand, name, form string) string {
+	pick := func(of ...string) string { return of[rng.Intn(len(of))] }
+	number := func() string {
+		if rng.Intn(3) == 0 {
+			return pick("0", "1", "-1", "2", "3", "4", "7", "8", "9", "12", "15", "16", "24", "31", "32", "33", "48", "63", "64", "65", "90", "127", "128", "180", "255", "256", "270",
+				"-128", "-129", "-256", "-257", "504", "4095", "4096", "0xfff000", "65535", "65536", "0xff00ff00ff00ff00", "0xffffffff", "0x5555555555555555", "0x80000000", "0x7fffffff")
+		}
+		return strconv.Itoa(rng.Intn(1 << rng.Intn(9)))
+	}
+	n := func(max int) string { return strconv.Itoa(rng.Intn(max)) }
+	r := func(kind string) string {
+		switch rng.Intn(12) {
+		case 0:
+			return kind + "zr"
+		case 1:
+			return map[string]string{"x": "sp", "w": "wsp"}[kind]
+		}
+		return kind + n(31)
+	}
+	form, optional := strings.CutSuffix(form, "?")
+	if optional && rng.Intn(2) == 0 {
+		return ""
+	}
+	if form == "#" {
+		switch {
+		case strings.HasPrefix(name, "ld") || strings.HasPrefix(name, "st"):
+			if rng.Intn(4) > 0 {
+				return "#" + strconv.Itoa((rng.Intn(4)+1)<<rng.Intn(5))
+			}
+			return "#" + pick("255", "256", "-256", "-257", "504", "512", "0")
+		case strings.HasPrefix(name, "fcm") || name == "fcadd":
+			return "#" + pick("0", "90", "180", "270", "45")
+		case strings.HasPrefix(name, "shll"):
+			return "#" + pick("8", "16", "32", "7")
+		}
+	}
+	switch form {
+	case "x", "w", "xs", "ws":
+		return r(form[:1])
+	case "#":
+		return "#" + number()
+	case "label":
+		return pick("0", "4", "-4", "1024", "-1024", "32764", "32768", "-32768", "1048572", "1048576", "-1048576", "134217724", "134217728", "2", "3")
+	case "f#":
+		if strings.HasPrefix(name, "fc") && rng.Intn(4) > 0 {
+			return "#0.0"
+		}
+		return "#" + pick("0.0", "1.0", "-1.0", "2.0", "0.5", "31.0", "32.0", "0.125", "0.1", "1.9375", "-0.0", "1.96875", "0.0625", "1", "1e1")
+	case "shift":
+		return pick("lsl", "lsr", "asr", "ror") + " #" + pick("0", "1", "12", "16", "31", "32", "48", "63", "64")
+	case "ext":
+		op := pick("uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx", "lsl #1", "lsl #0")
+		if strings.Contains(op, "#") || rng.Intn(2) == 0 {
+			return op
+		}
+		return op + " #" + n(6)
+	case "lsl", "msl":
+		return form + " #" + pick("0", "8", "16", "24", "32", "4")
+	case "mem":
+		base := pick("sp", "x"+n(31), "x"+n(31), "x"+n(31))
+		switch rng.Intn(9) {
+		case 0, 1, 2:
+			return "[" + base + "]"
+		case 3:
+			return "[" + base + ", x" + n(31) + "]"
+		case 4:
+			return "[" + base + ", x" + n(31) + ", " + pick("lsl", "sxtx") + " #" + n(5) + "]"
+		case 5:
+			return "[" + base + ", w" + n(31) + ", " + pick("uxtw", "sxtw") + " #" + n(5) + "]"
+		case 6:
+			return "[" + base + ", w" + n(31) + ", " + pick("uxtw", "sxtw") + "]"
+		}
+		off := strconv.Itoa((rng.Intn(1<<rng.Intn(13)) - rng.Intn(256)) &^ (1<<rng.Intn(5) - 1))
+		return "[" + base + ", #" + off + "]" + pick("", "", "!")
+	case "cond":
+		return pick("eq", "ne", "cs", "hs", "cc", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al", "nv")
+	case "name":
+		words := []string{"sy", "ish", "ishst", "ishld", "osh", "nshst", "ld", "st", "csync", "c", "j", "jc", "synch", "rctx", "synxs", "oshnxs"}
+		if strings.HasPrefix(name, "sys") {
+			return "c" + n(17)
+		}
+		switch {
+		case name == "mrs" || name == "msr":
+			words = strings.Fields(asmSysRegNames)
+			words = append(words[:len(words)/2*2:len(words)/2*2], "spsel", "daifset", "daifclr", "pan", "uao", "dit", "ssbs", "tco")
+			i := rng.Intn(len(words)-8) &^ 1
+			if rng.Intn(8) == 0 {
+				i = len(words) - 1 - rng.Intn(8)
+			}
+			return words[i]
+		case strings.HasPrefix(name, "prf"):
+			return pick("pld", "pli", "pst") + pick("l1", "l2", "l3") + pick("keep", "strm")
+		case asmSysOpNames[name] != "":
+			words = strings.Fields(asmSysOpNames[name])
+			return words[rng.Intn(len(words)/2)*2]
+		}
+		return pick(words...)
+	case "B", "H", "S", "D", "Q":
+		return strings.ToLower(form) + n(32)
+	}
+	form, lane := strings.CutSuffix(form, "[]")
+	suffix := ""
+	if lane {
+		suffix = "[" + strconv.Itoa(rng.Intn(1<<rng.Intn(5))) + "]"
+	}
+	if list, ok := strings.CutPrefix(form, "{"); ok {
+		arr, count, _ := strings.Cut(strings.TrimSuffix(list, "}"), "*")
+		regs, first, many := []string{}, rng.Intn(32), int(count[0]-'0')
+		for i := range many {
+			regs = append(regs, fmt.Sprintf("v%d.%s", (first+i)%32, arr))
+		}
+		if many > 1 && rng.Intn(3) == 0 {
+			regs = []string{regs[0] + "-" + regs[many-1]}
+		}
+		return "{" + strings.Join(regs, ", ") + "}" + suffix
+	}
+	return "v" + n(32) + "." + form + suffix
+}
+
+// TestAsmRows writes instructions of every row of the table with operands taken
+// at random, in and out of their ranges, and compares what the host's assembler
+// makes of them: the words, and what it refuses.
+func TestAsmRows(t *testing.T) {
+	requireAssembler(t)
+	names := slices.Sorted(maps.Keys(asmTable()))
+	const parts = 4
+	for part := range parts {
+		t.Run(strconv.Itoa(part), func(t *testing.T) {
+			t.Parallel()
+			rng := rand.New(rand.NewSource(int64(part)))
+			var lines, rows []string
+			for i, name := range names {
+				if i%parts != part {
+					continue
+				}
+				for _, row := range asmTable()[name] {
+					if strings.Contains(row.form, ":#") || name == "adrp" {
+						continue // a relocation; of a number as makes page 0
+					}
+					count := 60
+					if name == "mrs" || name == "msr" {
+						count = 1500
+					} else if asmSysOpNames[name] != "" {
+						count = 200
+					} else if strings.HasPrefix(name, "casp") || name == "sys" || strings.Contains(row.form, "},mem,#") || strings.Contains(row.form, "[],mem,#") {
+						count = 600
+					}
+					for range count {
+						size := []string{"x", "w"}[rng.Intn(2)]
+						var ops []string
+						for _, form := range strings.Split(row.form, ",") {
+							if f := strings.TrimSuffix(form, "?"); f == "r" || f == "s" {
+								form = size + form[1:]
+							}
+							if form == "" {
+								break
+							}
+							if op := asmOperandOf(rng, name, form); op != "" {
+								ops = append(ops, op)
+							} else {
+								break
+							}
+						}
+						if strings.HasPrefix(name, "casp") { // pairs
+							for i, first := range []int{2 * rng.Intn(16), 2 * rng.Intn(16)} {
+								for j := range 2 {
+									if ops[2*i+j] = size + strconv.Itoa(first+j); first+j == 31 {
+										ops[2*i+j] = size + "zr"
+									}
+								}
+							}
+							ops[4] = "[x1]"
+						}
+						lines = append(lines, name+" "+strings.Join(ops, ", "))
+						rows = append(rows, row.name+" "+row.form)
+					}
+				}
+			}
+			want := asmLines(t, lines)
+			good, bad := map[string]bool{}, 0
+			for i, line := range lines {
+				got, err := asmWords(line)
+				switch {
+				case want[i] == -2:
+					good[rows[i]] = true // not known here
+				case err == nil && want[i] == -1:
+					t.Errorf("%s: %08x, and as refuses it", line, got[0])
+				case err != nil && want[i] >= 0:
+					t.Errorf("%s: %s, want %08x", line, err.msg, want[i])
+				case err == nil && int64(got[0]) != want[i]:
+					t.Errorf("%s: %08x, want %08x", line, got[0], want[i])
+				default:
+					good[rows[i]] = good[rows[i]] || err == nil
+					continue
+				}
+				if bad++; bad > 200 && want[i] != -2 {
+					t.Fatal("too many differences")
+				}
+			}
+			for _, row := range rows {
+				if !good[row] {
+					t.Errorf("no instruction for the row %s", row)
+					good[row] = true
+				}
+			}
+			t.Logf("%d instructions", len(lines))
+		})
 	}
 }
 
@@ -166,7 +449,7 @@ func TestAsmRefused(t *testing.T) {
 	requireAssembler(t)
 	for _, text := range []string{
 		"nop x0", "yield #1", "dmb", "dmb foo", "dmb #16", "isb ish", "mrs w0, cntvct_el0", "mrs x0, foo_el0", "mrs cntvct_el0, x0",
-		"mov x0, w1", "mov w0, x1", "mov x0", "mov x0, x1, x2", "mov x0, #0x12345", "mov w0, #0x100000000", "mov x31, x0", "mov x0, x01", "mov xzr, sp",
+		"mov x0, w1", "mov w0, x1", "mov x0", "mov x0, x1, x2", "mov x0, #0x12345", "mov w0, #0x100000000", "mov x31, x0", "mov x0, x01", "mov xzr, sp", "mov xzr, #0xfff000", "mov sp, #0",
 		"movz x0, #65536", "movz x0, #-1", "movz w0, #1, lsl #32", "movk x0, #1, lsl #8", "movk x0, #1, lsr #16",
 		"add x0, x1", "add x0, x1, w2", "add x0, w1, x2", "add x0, x1, #4097", "add w0, w1, #0xffffffff", "add x0, x1, #0x1000000", "add x0, x1, #1, lsl #1", "add x0, x1, x2, lsl #64", "add w0, w1, w2, lsl #32", "add x0, x1, x2, ror #1",
 		"add x0, x1, w2, uxtw #5", "add xzr, sp, #1", "add x0, x1, sp", "add x0, xzr, #1", "adds sp, x0, #1", "add x0, x1, [x2]", "add x0, x1, x2, lsl",
@@ -183,14 +466,8 @@ func TestAsmRefused(t *testing.T) {
 		if _, err := hostAssemble(t, text); err == nil {
 			t.Errorf("%s: the assembler takes this", text)
 		}
-		insts, err := parseAsmText(text)
-		if err != nil {
-			continue
-		}
-		for _, inst := range insts {
-			if word, err := encodeAsm(inst); err == nil {
-				t.Errorf("%s: encoded as %#08x", text, word)
-			}
+		if words, err := asmWords(text); err == nil {
+			t.Errorf("%s: encoded as %08x", text, words)
 		}
 	}
 }
@@ -198,23 +475,20 @@ func TestAsmRefused(t *testing.T) {
 // TestAsmTextErrors: the message and the place of an error.
 func TestAsmTextErrors(t *testing.T) {
 	for _, tt := range []struct{ text, at, msg string }{
-		{"nop\n\tsha256h q0, q0, v0.4s", "sha256h", "unknown instruction 'sha256h'"},
+		{"nop\n\tsha256x q0, q0, v0.4s", "sha256x", "unknown instruction 'sha256x'"},
 		{"nop; rbit x0, #1", "rbit", "'rbit': these operands are not supported"},
 		{"lsl x0, x1, #64", "lsl", "'lsl': shift by 64 in a 64-bit register"},
-		{"1: nop", "1:", "label '1'"},
-		{"Loop: nop", "Loop", "label 'Loop'"},
-		{"nop\n.syntax unified", ".syntax", "directive '.syntax'"},
-		{"mov x0, 1f", "1f", "'1f' is not a number"},
-		{"mov x0, #foo", "foo", "'foo' is not a number"},
+		{"Loop: nop\nLoop: nop", "Loop: nop", "symbol 'Loop' is already defined"},
+		{"nop\nb 1f", "b 1f", "there is no label '1' after this"},
+		{"nop\n.syntax unified", ".syntax", "unknown directive '.syntax'"},
+		{"mov x0, 1f", "mov", "'mov': the value of '1f' is not a constant"},
+		{"mov x0, #foo", "mov", "'mov': the value of 'foo' is not a constant"},
 		{"add x0, x1, x2 x3", "x3", "unexpected 'x'"},
 		{"ldr x0, [x1", "", "an operand is missing"},
 		{"ldr x0, [w1]", "w1", "the base of an address is a 64-bit register"},
 		{"nop /* x", "/*", "unterminated comment"},
 	} {
-		insts, err := parseAsmText(tt.text)
-		for i := 0; err == nil && i < len(insts); i++ {
-			_, err = encodeAsm(insts[i])
-		}
+		_, err := asmWords(tt.text)
 		if err == nil {
 			t.Errorf("%q: no error", tt.text)
 		} else if err.msg != tt.msg || !strings.HasPrefix(tt.text[err.pos:], tt.at) {

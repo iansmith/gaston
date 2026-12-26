@@ -2501,6 +2501,7 @@ type preprocessor struct {
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
 	lineMarkers  bool // emit # LINE "FILE" markers, by which the lexer names files and lines
+	assembler    bool // -x assembler-with-cpp, see asmcpp.go
 
 	baseName    string          // name of the outermost file
 	files       []*ppFile       // the files being read, innermost last

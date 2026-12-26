@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/binary"
 	"fmt"
 	"slices"
 	"strconv"
@@ -68,16 +67,28 @@ func asmMessage(template string, e *asmError) string {
 // operands of the statement are read. A template that names one is written for
 // an assembler, or for another machine.
 func asmKnown(template string) *asmError {
-	insts, err := asmMnemonics(template)
+	src, err := newAsmSource("", template)
 	if err != nil {
 		return err
 	}
-	for _, inst := range insts {
-		if asmTable[inst.name] == nil {
-			return asmErrorf(inst.pos, "unknown instruction '%s'", inst.name)
+	for {
+		stmt, at, ok := src.next()
+		if !ok {
+			return nil
+		}
+		s := &asmScanner{src: stmt}
+		start, name := s.pos, s.word()
+		for name != "" && s.accept(':') {
+			start, name = s.pos, s.word()
+		}
+		if name == "" || name[0] == '.' || s.pos < len(stmt) && !isAsmBlank(stmt[s.pos]) {
+			continue // assembling it will tell
+		}
+		if asmTable()[name] == nil {
+			start += strings.Index(strings.ToLower(stmt[start:]), name)
+			return asmErrorf(at+start, "unknown instruction '%s'", name)
 		}
 	}
-	return nil
 }
 
 // asmNode is an asm statement with the given parts; without operands and
@@ -161,7 +172,7 @@ func parseConstraint(text string, isOutput bool, output func(name string) int) (
 func asmImmediateFits(letter rune, v int64) bool {
 	add := func(v int64) bool { return v&^0xFFF == 0 || v&^0xFFF000 == 0 }
 	mov := func(wide bool) bool {
-		_, err := asmRow{enc: movImm}.encode(asmArgs{[]asmOpnd{{}, {imm: v}}, wide})
+		_, err := asmRow{enc: movImm}.encode(asmArgs{ops: []asmOpnd{{}, {imm: v}}, wide: wide})
 		return err == nil
 	}
 	switch letter {
@@ -303,19 +314,23 @@ func assembleAsm(pieces []asmPiece, place []asmPlace) (string, *asmError) {
 		}
 		return "", err
 	}
-	insts, err := parseAsmText(text.String())
+	src, err := newAsmSource("", text.String())
 	if err != nil {
 		return fail(err)
 	}
-	var code []byte
-	for _, inst := range insts {
-		word, err := encodeAsm(inst)
-		if err != nil {
-			return fail(err)
+	a := newAssembler()
+	a.run(src)
+	a.finish()
+	for _, d := range a.diags {
+		if !d.warning {
+			return fail(asmErrorf(d.pos.off, "%s", d.msg))
 		}
-		code = binary.LittleEndian.AppendUint32(code, word)
 	}
-	return string(code), nil
+	code := a.sections[0].out
+	if len(code.relas) > 0 || len(a.sections) > 3 || a.sections[1].size+a.sections[2].size > 0 || len(a.order) > 0 {
+		return fail(asmErrorf(0, "symbols and sections in an asm"))
+	}
+	return string(code.data), nil
 }
 
 // ── registers ───────────────────────────────────────────────────────────────
