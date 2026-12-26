@@ -605,6 +605,8 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 	size, _ := scalarSize(kind)
 	number := isIntegerType(kind) || isFPType(kind)
 	switch {
+	case alt.vec > 0 && asmVectorKind(e) != 0:
+		return asmPlace{kind: asmInVec, reg: alt.vec}, ""
 	case alt.reg && (isPtrType(kind) || isIntegerType(kind) && size <= 8):
 		return asmPlace{kind: asmInReg}, ""
 	case alt.vec > 0 && (number || isPtrType(kind)):
@@ -630,6 +632,7 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 func (st *symTable) asmTie(in, out *Node, stmt *asmStmt, i, tie int) string {
 	kind := decay(typeOf(in.Children[0])).Kind
 	switch {
+	case stmt.place[tie].kind == asmInVec && asmVectorKind(in.Children[0]) != 0:
 	case stmt.place[tie].kind == asmInVec && (isIntegerType(kind) || isFPType(kind) || isPtrType(kind)):
 	case stmt.place[tie].kind != asmInReg:
 		return fmt.Sprintf("asm input constraint \"%s\" matches an output that is not in a register", in.Name)
@@ -703,6 +706,13 @@ func (g *irGen) genAsm(n *Node) {
 		}
 		return TypeUnsignedLong
 	}
+	put := func(i int, val IRAddr) { // the value of operand i into its buffer
+		if v := vectorNode(n.Children[i].Children[0]); v != nil {
+			g.emit(Quad{Op: IRStructCopy, Dst: buf[i], Src1: val, Src2: constAddr(v.size())})
+		} else {
+			g.storeMem(buf[i], 0, kinds[i], val)
+		}
+	}
 	vec := func(op IROpCode, i int) {
 		g.emit(Quad{Op: op, Src1: buf[i], Src2: constAddr(stmt.place[i].reg), TypeHint: kinds[i]})
 	}
@@ -711,13 +721,16 @@ func (g *irGen) genAsm(n *Node) {
 	for i, o := range n.Children {
 		e := o.Children[0]
 		p := stmt.place[i]
-		if kinds[i] = decay(typeOf(e)).Kind; p.kind == asmInVec || p.kind == asmInReg && isFPType(kinds[i]) {
+		if kinds[i] = decay(typeOf(e)).Kind; asmVectorKind(e) != 0 {
+			kinds[i] = asmVectorKind(e)
+		}
+		if p.kind == asmInVec || p.kind == asmInReg && isFPType(kinds[i]) {
 			buf[i] = buffer()
 		}
 		switch {
 		case i >= stmt.outputs || p.kind == asmInMemory:
 			if p.kind == asmInVec || p.kind == asmInReg && buf[i].Kind != AddrNone {
-				g.storeMem(buf[i], 0, kinds[i], g.genExpr(e))
+				put(i, g.genExpr(e))
 			} else if p.kind == asmInReg || p.kind == asmInMemory {
 				vals[i] = g.snapshot(g.genExpr(e), TypeLong)
 			} else if p.kind == asmUnused {
@@ -730,7 +743,7 @@ func (g *irGen) genAsm(n *Node) {
 			}
 			if strings.Contains(o.Name, "+") {
 				if v := g.loadLVal(lvals[i]); buf[i].Kind != AddrNone {
-					g.storeMem(buf[i], 0, kinds[i], v)
+					put(i, v)
 				} else {
 					vals[i] = g.snapshot(v, TypeLong)
 				}
@@ -791,7 +804,9 @@ func (g *irGen) genAsm(n *Node) {
 			if p.kind == asmInReg {
 				g.storeMem(buf[i], 0, bits(kinds[i]), vals[i])
 			}
-			vals[i] = g.loadMem(buf[i], 0, kinds[i])
+			if vals[i] = buf[i]; vectorNode(n.Children[i].Children[0]) == nil {
+				vals[i] = g.loadMem(buf[i], 0, kinds[i])
+			}
 		}
 		g.storeLVal(lvals[i], vals[i])
 	}

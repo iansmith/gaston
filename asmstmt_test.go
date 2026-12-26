@@ -17,7 +17,7 @@ import (
 func TestAsmPrograms(t *testing.T) {
 	requireInterop(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"packages", "operands", "system", "text", "fp", "regvars"} {
+	for _, name := range []string{"packages", "operands", "system", "text", "fp", "vectors", "regvars"} {
 		t.Run(name, func(t *testing.T) {
 			src := filepath.Join("testdata/asm", name+".c")
 			data, err := os.ReadFile(filepath.Join("testdata/asm", name+".out"))
