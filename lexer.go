@@ -47,7 +47,6 @@ type lexer struct {
 	prevTok2          int               // the token before prevTok
 	pendingToks       []int             // tokens queued for the next calls of Lex
 	pendingTokIvals   []int             // parallel ivals for pendingToks (0 for tokens without integer values)
-	sawRegister       bool              // a "register" specifier appeared in the current declaration
 	frame             declFrame         // position in the current declaration (attrs.go)
 	frames            []declFrame       // enclosing declarations, one per open '{'
 	declEnded         bool              // the last token ended a declaration
@@ -375,9 +374,6 @@ func (l *lexer) scanTok(lval *yySymType) int {
 	if tok == ASM_KW {
 		l.asmPos = l.tokPos
 	}
-	if tok == int(';') || tok == int('{') || tok == int('}') {
-		l.sawRegister = false
-	}
 	if tok == int('}') {
 		l.packClosed = l.pack // for the struct that ends here, if one does
 	}
@@ -656,7 +652,6 @@ scan:
 			return ATOMIC_SPEC
 		}
 		if tok, ok := keywords[word]; ok {
-			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])
 			l.operandMark(tok, lval)
 			lval.flag = word == "typeof_unqual"

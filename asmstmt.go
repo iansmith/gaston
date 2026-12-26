@@ -339,6 +339,36 @@ var asmVecs = []int{16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 
 // asmVec0 is the number of V0 where both kinds of registers are numbered.
 const asmVec0 = 32
 
+// boundRegister is the number of the register that a variable is bound to.
+func boundRegister(name string) (int, bool) {
+	name = strings.TrimPrefix(name, "%")
+	if reg, ok := asmRegister(name); ok {
+		return reg.reg, reg.reg != 31
+	}
+	return vecRegister(name)
+}
+
+// vecRegister is the number of a SIMD&FP register, named in any width.
+func vecRegister(name string) (int, bool) {
+	if len(name) > 1 && strings.IndexByte("vqdshb", name[0]) >= 0 {
+		if n, err := strconv.Atoi(name[1:]); err == nil && n >= 0 && n < 32 && strconv.Itoa(n) == name[1:] {
+			return asmVec0 + n, true
+		}
+	}
+	return 0, false
+}
+
+// registerOf is the register that the variable e is bound to, "" if none.
+func (st *symTable) registerOf(e *Node) string {
+	if e.Kind != KindVar {
+		return ""
+	}
+	if s := st.lookup(e.Name); s != nil && s.register && !s.isGlobal {
+		return s.boundTo
+	}
+	return ""
+}
+
 // calleeSaved reports whether a function keeps the register for its caller: of
 // V8 to V15 the lower halves.
 func calleeSaved(reg int) bool {
@@ -360,11 +390,9 @@ func asmClobbers(clobbers []*Node, errs *[]string) map[int]bool {
 			regs[reg.reg] = true
 			continue
 		}
-		if len(name) > 1 && strings.IndexByte("vqdshb", name[0]) >= 0 {
-			if n, err := strconv.Atoi(name[1:]); err == nil && n >= 0 && n < 32 && strconv.Itoa(n) == name[1:] {
-				regs[asmVec0+n] = true
-				continue
-			}
+		if reg, ok := vecRegister(name); ok {
+			regs[reg] = true
+			continue
 		}
 		*errs = append(*errs, fmt.Sprintf("unknown register name '%s' in asm", c.Name))
 	}
@@ -468,10 +496,36 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		return
 	}
 
-	// Registers.
+	// Registers: first those that variables are bound to.
+	bound := make([]bool, len(n.Children))
+	taken := map[int]string{}
+	for i := range stmt.place {
+		p := &stmt.place[i]
+		name := st.registerOf(n.Children[i].Children[0])
+		if name == "" || p.tied || p.kind != asmInReg && p.kind != asmInVec {
+			continue
+		}
+		reg, _ := boundRegister(name)
+		switch {
+		case (reg >= asmVec0) != (p.kind == asmInVec):
+			stmt.failed = fmt.Sprintf("impossible constraint \"%s\" in asm: the variable is in register '%s'", n.Children[i].Name, name)
+		case taken[reg] == "" && clobbered[reg]:
+			stmt.failed = fmt.Sprintf("the register '%s' of a variable is among the clobbers of the asm", name)
+		case reg < asmVec0 && !slices.Contains(asmRegs, reg) && reg != 18 && reg != 30:
+			stmt.failed = fmt.Sprintf("a variable in register '%s' as an operand of an asm is not supported", name)
+		}
+		if stmt.failed != "" {
+			return
+		}
+		taken[reg], clobbered[reg], bound[i] = name, true, true
+		p.reg = reg % asmVec0
+	}
 	next := 0
 	for i := range stmt.place {
 		p := &stmt.place[i]
+		if bound[i] {
+			continue
+		}
 		if p.kind == asmInMemory && !named[i] {
 			p.kind = asmUnused
 		}

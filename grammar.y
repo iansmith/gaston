@@ -224,7 +224,7 @@ init_declarator
 
 asm_label
 	: ASM_KW '(' STRING_LIT ')'
-		{ $$ = &asmLabel{$3, yylex.(*lexer).sawRegister} }
+		{ $$ = &asmLabel{$3} }
 	;
 
 /* "[[a]]" (STD_ATTR, see stdattr.go) in front of the specifiers is for what is
