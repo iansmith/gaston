@@ -609,7 +609,7 @@ func (g *elfGen) store(rd int, dst IRAddr) {
 func (g *elfGen) fpLoad(addr IRAddr, fd int) {
 	switch addr.Kind {
 	case AddrFConst:
-		g.cb.emitFPconst(fd, addr.FVal)
+		g.cb.emitFPconst(fd, addr.FVal.float64())
 	case AddrTemp, AddrLocal, AddrGlobal:
 		base, off, kind := g.operand(addr, TypeDouble)
 		if !isFPType(kind) {

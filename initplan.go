@@ -1481,10 +1481,8 @@ func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan) {
 				putBits(buf[off:], l.Bits, uint64(v.ival))
 			case v.cplx:
 				putComplexConst(buf[off:], l.Tag, v)
-			case l.Type == TypeFloat:
-				put(off, 4, uint64(math.Float32bits(float32(v.fval))))
 			case isFPType(l.Type):
-				put(off, 8, math.Float64bits(v.fval))
+				putFPConst(buf[off:], l.Type, v.fval)
 			case size == 16:
 				put(off, 8, uint64(v.ival))
 				put(off+8, 8, uint64(v.hi))

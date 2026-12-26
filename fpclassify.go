@@ -64,8 +64,8 @@ func (b classifyBuiltin) check(n *Node, errs *[]string) {
 	}
 }
 
-// Bit patterns of a double. A value of any floating-point type is held as one,
-// so only the smallest normal magnitude depends on the argument's type.
+// Bit patterns of a double, as which a value of any type but binary128 is held,
+// so that only the smallest normal magnitude depends on the argument's type.
 const (
 	fpMagnitude   = math.MaxInt64      // all but the sign
 	fpInfinity    = 0x7FF0000000000000 // magnitudes above it are NaNs
@@ -73,26 +73,32 @@ const (
 	floatMinNorm  = 0x3810000000000000 // FLT_MIN as a double
 )
 
-func fpMinNormal(t TypeKind) int {
+func fpMinNormalBits(t TypeKind) int {
 	if t == TypeFloat {
 		return floatMinNorm
 	}
 	return doubleMinNorm
 }
 
+// fpMinNormal returns the smallest normal number of the type t.
+func fpMinNormal(t TypeKind) quad {
+	if t == TypeQuad {
+		return quad{hi: 1 << 48}
+	}
+	return quadOf(math.Float64frombits(uint64(fpMinNormalBits(t))))
+}
+
 // classifyConst evaluates a classification of the constant v of type t.
-func classifyConst(op string, v float64, t TypeKind) int64 {
-	bits := math.Float64bits(v)
-	magnitude := int(bits & fpMagnitude)
-	negative := bits>>63 != 0
+func classifyConst(op string, v quad, t TypeKind) int64 {
+	negative, finite, normal := v.negative(), v.isFinite(), !v.isZero() && v.abs().cmp(fpMinNormal(t)) >= 0
 	var holds bool
 	switch op {
 	case "isnan":
-		holds = magnitude > fpInfinity
+		holds = v.isNaN()
 	case "isinf":
-		holds = magnitude == fpInfinity
+		holds = v.isInf()
 	case "isinf_sign":
-		if magnitude != fpInfinity {
+		if !v.isInf() {
 			return 0
 		}
 		if negative {
@@ -100,13 +106,13 @@ func classifyConst(op string, v float64, t TypeKind) int64 {
 		}
 		return 1
 	case "isfinite":
-		holds = magnitude < fpInfinity
+		holds = finite
 	case "isnormal":
-		holds = magnitude >= fpMinNormal(t) && magnitude < fpInfinity
+		holds = finite && normal
 	case "issubnormal":
-		holds = magnitude != 0 && magnitude < fpMinNormal(t)
+		holds = finite && !normal && !v.isZero()
 	case "iszero":
-		holds = magnitude == 0
+		holds = v.isZero()
 	case "signbit":
 		holds = negative
 	}
@@ -173,9 +179,9 @@ func (g *irGen) genClassify(b classifyBuiltin, n *Node) IRAddr {
 		case "isfinite":
 			return cmp(magnitude, "<", fpInfinity)
 		case "isnormal":
-			return both(cmp(magnitude, ">=", fpMinNormal(t)), cmp(magnitude, "<", fpInfinity))
+			return both(cmp(magnitude, ">=", fpMinNormalBits(t)), cmp(magnitude, "<", fpInfinity))
 		case "issubnormal":
-			return both(cmp(magnitude, "!=", 0), cmp(magnitude, "<", fpMinNormal(t)))
+			return both(cmp(magnitude, "!=", 0), cmp(magnitude, "<", fpMinNormalBits(t)))
 		case "iszero":
 			return cmp(magnitude, "==", 0)
 		case "signbit":

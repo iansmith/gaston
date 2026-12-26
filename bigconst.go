@@ -108,9 +108,9 @@ func wideConstant(v int) *Node {
 
 // floatRange gives GCC's warning for the floating constant text of the type
 // kind whose value v is infinite, or zero with a digit in text that is not.
-// gaston's long double has 16 bytes and the range of double unless
-// -mlong-double-64 makes it a double, so that nothing is said of one.
-func (l *lexer) floatRange(text string, v float64, kind TypeKind) {
+// That of the default runtime's long double has the range of double, which is
+// not gcc's, so that nothing is said of one.
+func (l *lexer) floatRange(text string, v quad, kind TypeKind) {
 	if kind == TypeLongDouble && !useLongDouble64 {
 		return
 	}
@@ -120,9 +120,9 @@ func (l *lexer) floatRange(text string, v float64, kind TypeKind) {
 	}
 	digits, _, _ := strings.Cut(text, exponent)
 	switch {
-	case math.IsInf(v, 0):
+	case v.isInf():
 		l.plainWarningWhereUsed("floating constant exceeds range of '" + gccArithName(leafCType(kind), 0) + "'")
-	case v == 0 && strings.Trim(digits, "0.") != "":
+	case v.isZero() && strings.Trim(digits, "0.") != "":
 		l.plainWarningWhereUsed("floating constant truncated to zero")
 	}
 }

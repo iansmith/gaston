@@ -1258,7 +1258,7 @@ func (f *folder) compareFP(op string, l, r *Node) condValue {
 	for r.Kind == KindCast {
 		r = r.Children[0]
 	}
-	if !(r.Kind == KindNum && r.Val == 0 || r.Kind == KindFNum && r.FVal == 0) {
+	if !(r.Kind == KindNum && r.Val == 0 || r.Kind == KindFNum && r.FVal.isZero()) {
 		return condUnknown
 	}
 	switch {

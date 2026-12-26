@@ -17,7 +17,7 @@ package main
 
 import (
 	"fmt"
-	"math"
+	"math/big"
 )
 
 // ── types ─────────────────────────────────────────────────────────────────────
@@ -60,7 +60,7 @@ func promotedType(n *Node) TypeKind {
 // arithKind returns the common type of two promoted arithmetic types (the
 // usual arithmetic conversions, C11 §6.3.1.8).
 func arithKind(a, b TypeKind) TypeKind {
-	for _, t := range [...]TypeKind{TypeLongDouble, TypeDouble, TypeFloat,
+	for _, t := range [...]TypeKind{TypeQuad, TypeLongDouble, TypeDouble, TypeFloat,
 		TypeUint128, TypeInt128, TypeUnsignedLong, TypeLong, TypeUnsignedInt} {
 		if a == t || b == t {
 			return t
@@ -172,55 +172,39 @@ func canonConst(v int64, t TypeKind) int64 {
 
 // fpToIntConst converts a floating-point constant to integer type t the way the
 // generated code does: toward zero, saturating at 32 or 64 bits.
-func fpToIntConst(f float64, t TypeKind) int64 {
-	if math.IsNaN(f) {
+func fpToIntConst(v quad, t TypeKind) int64 {
+	if v.isNaN() {
 		return 0
 	}
-	f = math.Trunc(f)
-	clamp := func(lo, hi float64, min, max int64) (int64, bool) {
-		if f <= lo {
-			return min, true
-		}
-		if f >= hi {
-			return max, true
-		}
-		return 0, false
+	unsigned, width := isUnsignedType(t), uint(64)
+	if isNarrowInt(t) {
+		width = 32
 	}
-	switch {
-	case t == TypeUnsignedLong:
-		if v, ok := clamp(0, 0x1p64, 0, -1); ok {
-			return v
-		}
-		return int64(uint64(f))
-	case isUnsignedType(t):
-		if v, ok := clamp(0, 0x1p32, 0, math.MaxUint32); ok {
-			return canonConst(v, t)
-		}
-	case isNarrowInt(t):
-		if v, ok := clamp(math.MinInt32, 0x1p31, math.MinInt32, math.MaxInt32); ok {
-			return canonConst(v, t)
-		}
-	default:
-		if v, ok := clamp(math.MinInt64, 0x1p63, math.MinInt64, math.MaxInt64); ok {
-			return v
-		}
+	end := new(big.Int).Lsh(big.NewInt(1), width)
+	least := new(big.Int)
+	if !unsigned {
+		end.Rsh(end, 1)
+		least.Neg(end)
 	}
-	return canonConst(int64(f), t)
+	x := end.Sub(end, big.NewInt(1)) // the greatest value
+	if v.isInf() {
+		if v.negative() {
+			x = least
+		}
+	} else if i, _ := v.big().Int(nil); i.Cmp(least) < 0 {
+		x = least
+	} else if i.Cmp(x) < 0 {
+		x = i
+	}
+	if x.IsUint64() {
+		return canonConst(int64(x.Uint64()), t)
+	}
+	return canonConst(x.Int64(), t)
 }
 
 // intToFPConst converts a canonical integer of type t to floating-point type to.
-func intToFPConst(v int64, t, to TypeKind) float64 {
-	unsigned := t == TypeUnsignedLong || isAddressType(t)
-	if to == TypeFloat {
-		if unsigned {
-			return float64(float32(uint64(v)))
-		}
-		return float64(float32(v))
-	}
-	if unsigned {
-		return float64(uint64(v))
-	}
-	return float64(v)
+func intToFPConst(v int64, t, to TypeKind) quad {
+	return roundFP(quadFromInt(intValue(constVal{ival: v}, t)), to) // a quad has every integer of 64 bits
 }
 
 // foldInt computes "a op b" on canonical operands of type t. ok is false when
@@ -303,7 +287,7 @@ func foldInt(op string, t TypeKind, a, b int64) (v int64, ok bool) {
 // ── conversions ───────────────────────────────────────────────────────────────
 
 // fpConst returns the address of a floating-point literal-pool constant.
-func (g *irGen) fpConst(v float64) IRAddr {
+func (g *irGen) fpConst(v quad) IRAddr {
 	label := fmt.Sprintf("fc%d", len(g.prog.FConsts))
 	g.prog.FConsts = append(g.prog.FConsts, IRFConst{Label: label, Value: v})
 	return IRAddr{Kind: AddrFConst, FVal: v, Name: label}
@@ -367,7 +351,7 @@ func (g *irGen) convertToFP(val IRAddr, from, to TypeKind) IRAddr {
 			return val
 		}
 		if val.Kind == AddrFConst {
-			if r := float64(float32(val.FVal)); r == val.FVal || math.IsNaN(r) {
+			if r := roundFP(val.FVal, to); r.isNaN() || r.equal(val.FVal) {
 				return val
 			}
 		}
@@ -434,12 +418,12 @@ func (g *irGen) genCond(n *Node) IRAddr {
 func (g *irGen) genNonzero(val IRAddr, t TypeKind) IRAddr {
 	switch {
 	case val.Kind == AddrFConst:
-		if val.FVal != 0 {
+		if !val.FVal.isZero() {
 			return constAddr(1)
 		}
 		return constAddr(0)
 	case isFPType(t):
-		return g.genArith("!=", TypeDouble, val, g.fpConst(0))
+		return g.genArith("!=", TypeDouble, val, g.fpConst(quad{}))
 	case is128(t):
 		return g.genArith("!=", t, val, g.widen128(constAddr(0), TypeInt))
 	}
@@ -574,7 +558,7 @@ func (g *irGen) genUnary(n *Node) IRAddr {
 	case "-":
 		if isFPType(t) {
 			if val.Kind == AddrFConst {
-				return g.fpConst(-val.FVal)
+				return g.fpConst(val.FVal.neg())
 			}
 			dst := g.newTemp()
 			g.emit(Quad{Op: IRFNeg, Dst: dst, Src1: val})

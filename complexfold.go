@@ -1,9 +1,6 @@
 package main
 
-import (
-	"math"
-	"math/big"
-)
+import "math/big"
 
 // complexfold.go — the arithmetic of constant expressions in the initializers
 // of objects with static storage duration, which have no run time (fpconst.go).
@@ -21,74 +18,73 @@ import (
 
 // sgn is MPC's MPFR_SIGNBIT: -1 if the sign bit of v is set, else 1. A NaN is
 // positive, as the one is that gcc hands to MPC.
-func sgn(v float64) int {
-	if math.Signbit(v) && !math.IsNaN(v) {
+func sgn(v quad) int {
+	if v.negative() && !v.isNaN() {
 		return -1
 	}
 	return 1
 }
 
 // sgn0 is MPC's MPC_MPFR_SIGN: 0 for a zero, else sgn.
-func sgn0(v float64) int {
-	if v == 0 {
+func sgn0(v quad) int {
+	if v.isZero() {
 		return 0
 	}
 	return sgn(v)
 }
 
-func isFinite(v float64) bool { return !math.IsInf(v, 0) && !math.IsNaN(v) }
-
 // infOrNaN returns the infinity with the sign of s, or a NaN if s is 0.
-func infOrNaN(s int) float64 {
+func infOrNaN(s int) quad {
 	if s == 0 {
-		return quietNaN
+		return quadNaN
 	}
-	return math.Inf(s)
+	return quadInf(s < 0)
 }
 
-func (o constOperand) isInf() bool    { return math.IsInf(o.re, 0) || math.IsInf(o.im, 0) }
-func (o constOperand) isFinite() bool { return isFinite(o.re) && isFinite(o.im) }
+func (o constOperand) isInf() bool    { return o.re.isInf() || o.im.isInf() }
+func (o constOperand) isFinite() bool { return o.re.isFinite() && o.im.isFinite() }
 
-func ratOf(v float64) *big.Rat { return new(big.Rat).SetFloat64(v) }
+func ratOf(v quad) *big.Rat { return v.rat() }
 
-func ratMul(x, y float64) *big.Rat { return new(big.Rat).Mul(ratOf(x), ratOf(y)) }
+func ratMul(x, y quad) *big.Rat { return new(big.Rat).Mul(ratOf(x), ratOf(y)) }
 
 // roundRat rounds the exact value q to the floating type kind as gcc does a
 // result of MPC: to the precision of the type first, with any exponent, and
 // then to the type. A zero is negative if negZero is set.
-func roundRat(q *big.Rat, kind TypeKind, negZero bool) float64 {
+func roundRat(q *big.Rat, kind TypeKind, negZero bool) quad {
 	if q.Sign() == 0 {
-		return math.Copysign(0, sign(negZero))
+		return quad{}.withSign(negZero)
 	}
-	prec := uint(53)
-	if kind == TypeFloat {
-		prec = 24
+	if kind == TypeQuad {
+		x := new(big.Float).SetPrec(quadBits).SetRat(q)
+		v, _ := quadFromBig(x)
+		return v
 	}
-	x := new(big.Float).SetPrec(prec).SetMode(big.ToNearestEven).SetRat(q)
+	x := new(big.Float).SetPrec(uint(fpPrecision(kind))).SetMode(big.ToNearestEven).SetRat(q)
 	if kind == TypeFloat {
 		v, _ := x.Float32()
-		return float64(v)
+		return quadOf(float64(v))
 	}
 	v, _ := x.Float64()
-	return v
+	return quadOf(v)
 }
 
 // mpcMul is mpc_mul: the product of two complex constants.
-func mpcMul(kind TypeKind, b, c constOperand) (re, im float64) {
+func mpcMul(kind TypeKind, b, c constOperand) (re, im quad) {
 	switch {
 	case b.isInf():
 		return mpcMulInfinite(b, c)
 	case c.isInf():
 		return mpcMulInfinite(c, b)
-	case math.IsNaN(b.re) || math.IsNaN(b.im) || math.IsNaN(c.re) || math.IsNaN(c.im):
-		return quietNaN, quietNaN
-	case b.im == 0:
+	case b.re.isNaN() || b.im.isNaN() || c.re.isNaN() || c.im.isNaN():
+		return quadNaN, quadNaN
+	case b.im.isZero():
 		return mpcMulReal(kind, c, b)
-	case c.im == 0:
+	case c.im.isZero():
 		return mpcMulReal(kind, b, c)
-	case b.re == 0:
+	case b.re.isZero():
 		return mpcMulImag(kind, c, b)
-	case c.re == 0:
+	case c.re.isZero():
 		return mpcMulImag(kind, b, c)
 	}
 	// No part is zero. A part of the product that cancels is +0.
@@ -98,9 +94,9 @@ func mpcMul(kind TypeKind, b, c constOperand) (re, im float64) {
 }
 
 // mpcMulInfinite is MPC's mul_infinite: x*y where a part of x is infinite.
-func mpcMulInfinite(x, y constOperand) (re, im float64) {
+func mpcMulInfinite(x, y constOperand) (re, im quad) {
 	xrs, xis, yrs, yis := sgn(x.re), sgn(x.im), sgn(y.re), sgn(y.im)
-	inf := func(v float64) bool { return math.IsInf(v, 0) }
+	inf := func(v quad) bool { return v.isInf() }
 	// The signs of the parts, 0 for a NaN.
 	var u, v int
 	pick := func(nan bool, s int) int {
@@ -110,16 +106,16 @@ func mpcMulInfinite(x, y constOperand) (re, im float64) {
 		return s
 	}
 	switch {
-	case math.IsNaN(x.re) || math.IsNaN(x.im) || math.IsNaN(y.re) || math.IsNaN(y.im):
+	case x.re.isNaN() || x.im.isNaN() || y.re.isNaN() || y.im.isNaN():
 	case inf(x.re):
-		u = pick(y.re == 0 || inf(x.im) && y.im == 0 || x.im == 0 && inf(y.im) ||
+		u = pick(y.re.isZero() || inf(x.im) && y.im.isZero() || x.im.isZero() && inf(y.im) ||
 			(inf(x.im) || inf(y.im)) && xrs*yrs == xis*yis, xrs*yrs)
 		// MPC tests the imaginary part of x twice here, and so not that of y.
-		v = pick(y.im == 0 || inf(x.im) && y.re == 0 || x.im == 0 && inf(y.re) ||
+		v = pick(y.im.isZero() || inf(x.im) && y.re.isZero() || x.im.isZero() && inf(y.re) ||
 			inf(x.im) && xrs*yis != xis*yrs, xrs*yis)
 	default:
-		u = pick(y.im == 0 || x.re == 0 && inf(y.re) || inf(y.re) && xrs*yrs == xis*yis, -xis*yis)
-		v = pick(y.re == 0 || x.re == 0 && inf(y.im) || inf(y.im) && xrs*yis != xis*yrs, xis*yrs)
+		u = pick(y.im.isZero() || x.re.isZero() && inf(y.re) || inf(y.re) && xrs*yrs == xis*yis, -xis*yis)
+		v = pick(y.re.isZero() || x.re.isZero() && inf(y.im) || inf(y.im) && xrs*yis != xis*yrs, xis*yrs)
 	}
 	if u == 0 && v == 0 {
 		// Both parts are NaNs: the infinity of Annex G.5.1.
@@ -130,7 +126,7 @@ func mpcMulInfinite(x, y constOperand) (re, im float64) {
 			return 0
 		}
 		xr, xi := one(inf(x.re)), one(inf(x.im))
-		yr, yi := one(y.re != 0 && !math.IsNaN(y.re)), one(y.im != 0 && !math.IsNaN(y.im))
+		yr, yi := one(!y.re.isZero() && !y.re.isNaN()), one(!y.im.isZero() && !y.im.isNaN())
 		if y.isInf() {
 			yr, yi = one(inf(y.re)), one(inf(y.im))
 		}
@@ -141,7 +137,7 @@ func mpcMulInfinite(x, y constOperand) (re, im float64) {
 }
 
 // mpcMulReal is MPC's mul_real: x*y where the imaginary part of y is zero.
-func mpcMulReal(kind TypeKind, x, y constOperand) (re, im float64) {
+func mpcMulReal(kind TypeKind, x, y constOperand) (re, im quad) {
 	xrs, xis, yrs, yis := sgn(x.re), sgn(x.im), sgn(y.re), sgn(y.im)
 	return roundRat(ratMul(x.re, y.re), kind, xrs != yrs && xis == yis),
 		roundRat(ratMul(x.im, y.re), kind, xrs != yis && xis != yrs)
@@ -149,40 +145,42 @@ func mpcMulReal(kind TypeKind, x, y constOperand) (re, im float64) {
 
 // mpcMulImag is MPC's mul_imag: x*y where the real part of y is zero and
 // neither imaginary part is.
-func mpcMulImag(kind TypeKind, x, y constOperand) (re, im float64) {
+func mpcMulImag(kind TypeKind, x, y constOperand) (re, im quad) {
 	xrs, xis, yrs, yis := sgn(x.re), sgn(x.im), sgn(y.re), sgn(y.im)
 	return roundRat(new(big.Rat).Neg(ratMul(x.im, y.im)), kind, false),
 		roundRat(ratMul(x.re, y.im), kind, yrs != xis && yis != xrs)
 }
 
 // mpcDiv is mpc_div: the quotient z/w of two complex constants.
-func mpcDiv(kind TypeKind, z, w constOperand) (re, im float64) {
+func mpcDiv(kind TypeKind, z, w constOperand) (re, im quad) {
+	add := func(x, y quad) quad { v, _ := quadArith("+", x, y); return v }
+	mul := func(x, y quad) quad { v, _ := quadArith("*", x, y); return v }
 	zrs, zis, wrs, wis := sgn(z.re), sgn(z.im), sgn(w.re), sgn(w.im)
 	switch {
-	case w.re == 0 && w.im == 0:
+	case w.re.isZero() && w.im.isZero():
 		// mpc_div_zero: an infinity with the sign of the real part of w, times z.
-		part := func(v float64) float64 {
-			if v == 0 || math.IsNaN(v) {
-				return quietNaN
+		part := func(v quad) quad {
+			if v.isZero() || v.isNaN() {
+				return quadNaN
 			}
-			return math.Inf(wrs * sgn(v))
+			return quadInf(wrs*sgn(v) < 0)
 		}
 		return part(z.re), part(z.im)
 
 	case z.isInf() && w.isFinite():
 		// mpc_div_inf_fin.
 		var a, b, x, y int
-		if math.IsInf(z.re, 0) {
+		if z.re.isInf() {
 			a = zrs
 		}
-		if math.IsInf(z.im, 0) {
+		if z.im.isInf() {
 			b = zis
 		}
 		if a == 0 || b == 0 {
 			x = a*sgn0(w.re) + b*sgn0(w.im)
 			y = b*sgn0(w.re) - a*sgn0(w.im)
 		} else {
-			sum, diff := sgn0(w.re+w.im), sgn0(w.re-w.im)
+			sum, diff := sgn0(add(w.re, w.im)), sgn0(add(w.re, w.im.neg()))
 			switch {
 			case a == 1 && b == 1:
 				x, y = sum, diff
@@ -199,27 +197,27 @@ func mpcDiv(kind TypeKind, z, w constOperand) (re, im float64) {
 	case z.isFinite() && w.isInf():
 		// mpc_div_fin_inf: zeros, with the signs of z times the conjugate of w
 		// after its infinite parts were made 1 and the others 0.
-		unit := func(v float64) float64 {
-			if math.IsInf(v, 0) {
-				return float64(sgn(v))
+		unit := func(v quad) quad {
+			if v.isInf() {
+				return quadOf(float64(sgn(v)))
 			}
-			return math.Copysign(0, float64(sgn(v)))
+			return quad{}.withSign(sgn(v) < 0)
 		}
 		c, d := unit(w.re), unit(w.im)
-		x := z.re*c + z.im*d
-		y := z.im*c - z.re*d
-		return math.Copysign(0, x), math.Copysign(0, y)
+		x := add(mul(z.re, c), mul(z.im, d))
+		y := add(mul(z.im, c), mul(z.re, d).neg())
+		return quad{}.withSign(x.negative()), quad{}.withSign(y.negative())
 
 	case !z.isFinite() || !w.isFinite():
-		return quietNaN, quietNaN
+		return quadNaN, quadNaN
 
-	case w.im == 0:
+	case w.im.isZero():
 		// mpc_div_real.
 		wr := ratOf(w.re)
 		return roundRat(new(big.Rat).Quo(ratOf(z.re), wr), kind, zrs != wrs && zis != wis),
 			roundRat(new(big.Rat).Quo(ratOf(z.im), wr), kind, zis != wrs && zrs == wis)
 
-	case w.re == 0:
+	case w.re.isZero():
 		// mpc_div_imag.
 		wi := ratOf(w.im)
 		return roundRat(new(big.Rat).Quo(ratOf(z.im), wi), kind, zrs != wrs && zis != wis),
@@ -228,7 +226,7 @@ func mpcDiv(kind TypeKind, z, w constOperand) (re, im float64) {
 	// Neither part of w is zero: z times the conjugate of w, by mpc_mul, over
 	// the norm of w. A part of the product that is zero keeps its sign.
 	negRe, negIm := false, false
-	if z.re == 0 && z.im == 0 {
+	if z.re.isZero() && z.im.isZero() {
 		// mul_real(conj(w), z)
 		negRe = wrs != zrs && -wis == zis
 		negIm = wrs != zis && -wis != zrs

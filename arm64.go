@@ -176,7 +176,7 @@ func genARM64(irp *IRProgram, w io.Writer) {
 
 	// FP constant literal pool (Plan 9: DATA + GLOBL, 8 bytes each).
 	for _, fc := range irp.FConsts {
-		bits := math.Float64bits(fc.Value)
+		bits := math.Float64bits(fc.Value.float64())
 		g.linef("GLOBL gaston_%s(SB), RODATA, $8", fc.Label)
 		g.linef("DATA gaston_%s+0(SB)/8, $0x%016X", fc.Label, bits)
 	}

@@ -30,21 +30,25 @@ func int128Value(lo, hi int64, t TypeKind) *big.Int {
 
 // int128ToFPConst converts the 128-bit integer hi:lo of type t to the floating
 // type to, rounding to nearest.
-func int128ToFPConst(lo, hi int64, t, to TypeKind) float64 {
-	x := new(big.Float).SetInt(int128Value(lo, hi, t)) // exact
+func int128ToFPConst(lo, hi int64, t, to TypeKind) quad {
+	i := int128Value(lo, hi, t)
+	if to == TypeQuad {
+		return quadFromInt(i)
+	}
+	x := new(big.Float).SetInt(i) // exact
 	if to == TypeFloat {
 		f, _ := x.Float32() // to nearest, and to infinity beyond the range of float
-		return float64(f)
+		return quadOf(float64(f))
 	}
 	f, _ := x.Float64()
-	return f
+	return quadOf(f)
 }
 
 // fpToInt128Const converts a floating constant to the 128-bit integer type t
 // as gcc folds the conversion: toward zero, a NaN to zero, and a value out of
 // range to the nearest end of the range.
-func fpToInt128Const(f float64, t TypeKind) (lo, hi int64) {
-	if math.IsNaN(f) {
+func fpToInt128Const(f quad, t TypeKind) (lo, hi int64) {
+	if f.isNaN() {
 		return 0, 0
 	}
 	min, max := new(big.Int), new(big.Int).Lsh(big.NewInt(1), 128)
@@ -55,12 +59,12 @@ func fpToInt128Const(f float64, t TypeKind) (lo, hi int64) {
 	max.Sub(max, big.NewInt(1))
 	x := new(big.Int)
 	switch {
-	case math.IsInf(f, 1):
+	case f.isInf() && !f.negative():
 		x = max
-	case math.IsInf(f, -1):
+	case f.isInf():
 		x = min
 	default:
-		new(big.Float).SetFloat64(f).Int(x)
+		f.big().Int(x)
 		if x.Cmp(min) < 0 {
 			x = min
 		} else if x.Cmp(max) > 0 {

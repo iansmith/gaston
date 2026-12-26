@@ -19,10 +19,17 @@ func arrayCType(elem *CType, n int) *CType {
 // double (size, alignment, register class and argument passing).
 var useLongDouble64 bool
 
+// useQuad is set by -musl: long double is then binary128, as gcc's, unless
+// -mlong-double-64 is given too.
+var useQuad bool
+
 // longDoubleCType returns the type denoted by the keywords "long double".
 func longDoubleCType() *CType {
 	if useLongDouble64 {
 		return &CType{Kind: TypeDouble, Alt: true}
+	}
+	if useQuad {
+		return leafCType(TypeQuad)
 	}
 	return leafCType(TypeLongDouble)
 }
@@ -55,7 +62,7 @@ func scalarSize(t TypeKind) (size int, ok bool) {
 		return 4, true
 	case TypeLong, TypeUnsignedLong, TypeDouble, TypePtr, TypeCharPtr, TypeFuncPtr:
 		return 8, true
-	case TypeInt128, TypeUint128, TypeLongDouble:
+	case TypeInt128, TypeUint128, TypeLongDouble, TypeQuad:
 		return 16, true
 	}
 	return 0, false

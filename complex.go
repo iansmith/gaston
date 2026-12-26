@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"strings"
 )
 
@@ -76,7 +75,7 @@ const complexTagPrefix = "_Complex "
 
 // isLongDouble reports whether ct is long double, under either representation.
 func isLongDouble(ct *CType) bool {
-	return ct.Kind == TypeLongDouble || ct.Kind == TypeDouble && ct.Alt
+	return ct.Kind == TypeLongDouble || ct.Kind == TypeQuad || ct.Kind == TypeDouble && ct.Alt
 }
 
 // complexCType returns the complex type whose parts have the type real, or nil
@@ -207,12 +206,12 @@ func (l *lexer) imaginarySuffixAgain(seen bool, from int, kind string) bool {
 
 // imaginaryNode builds an imaginary constant with parts of type kind, or of
 // the long long type of that kind: v if the type is a floating one, else i.
-func imaginaryNode(pos srcPos, v float64, i int, kind TypeKind, longLong bool) *Node {
+func imaginaryNode(pos srcPos, v quad, i int, kind TypeKind, longLong bool) *Node {
 	if !isFPType(kind) {
 		return complexIntConst(pos, &CType{Kind: kind, Alt: longLong}, 0, int64(i))
 	}
-	part := func(v float64) *Node { return fnumNode(pos, v, kind) }
-	return &Node{Pos: pos, Kind: KindCall, Name: builtinPrefix + "complex", Children: []*Node{part(0), part(v)}}
+	part := func(v quad) *Node { return fnumNode(pos, v, kind) }
+	return &Node{Pos: pos, Kind: KindCall, Name: builtinPrefix + "complex", Children: []*Node{part(quad{}), part(v)}}
 }
 
 // complexSpecifiers returns the type denoted by a multiset of type keywords
@@ -518,14 +517,14 @@ func (st *symTable) checkBuiltinComplex(n *Node, errs *[]string) TypeKind {
 
 // ── constant expressions ──────────────────────────────────────────────────────
 
-func complexConst(re, im float64) constVal {
+func complexConst(re, im quad) constVal {
 	return constVal{isFP: true, cplx: true, fval: re, imag: im}
 }
 
 // constOperand is an operand of a complex operation: a complex value, or a
 // real one that the operation does not convert to complex.
 type constOperand struct {
-	re, im float64
+	re, im quad
 	real   bool
 }
 
@@ -618,7 +617,7 @@ func (st *symTable) evalComplexConst(n *Node) (v constVal, ok, done bool) {
 		kind := partKind(e.StructTag)
 		neg := func(c constVal) constVal {
 			if c.isFP {
-				c.fval = -c.fval
+				c.fval = c.fval.neg()
 			} else {
 				c.ival = canonConst(-c.ival, kind)
 			}
@@ -674,9 +673,9 @@ func (st *symTable) evalComplexConst(n *Node) (v constVal, ok, done bool) {
 		}
 		switch n.Op {
 		case "==":
-			v, ok = boolConst(a.re == b.re && a.im == b.im)
+			v, ok = boolConst(a.re.equal(b.re) && a.im.equal(b.im))
 		case "!=":
-			v, ok = boolConst(a.re != b.re || a.im != b.im)
+			v, ok = boolConst(!a.re.equal(b.re) || !a.im.equal(b.im))
 		case "+", "-", "*", "/":
 			re, im := foldComplex(n.Op, kind, a, b)
 			v, ok = complexConst(re, im), true
@@ -688,8 +687,8 @@ func (st *symTable) evalComplexConst(n *Node) (v constVal, ok, done bool) {
 
 // foldComplex computes "a op b" for parts of the floating type kind. The
 // operations with one real operand are those of complexArith, which see.
-func foldComplex(op string, kind TypeKind, a, b constOperand) (re, im float64) {
-	f := func(op string, x, y float64) float64 { return foldFP(op, kind, x, y) }
+func foldComplex(op string, kind TypeKind, a, b constOperand) (re, im quad) {
+	f := func(op string, x, y quad) quad { return foldFP(op, kind, x, y) }
 	switch {
 	case op == "+" || op == "-":
 		re = f(op, a.re, b.re)
@@ -699,7 +698,7 @@ func foldComplex(op string, kind TypeKind, a, b constOperand) (re, im float64) {
 		case a.real && op == "+":
 			im = b.im
 		case a.real:
-			im = -b.im
+			im = b.im.neg()
 		default:
 			im = f(op, a.im, b.im)
 		}
@@ -710,7 +709,7 @@ func foldComplex(op string, kind TypeKind, a, b constOperand) (re, im float64) {
 		return f(op, a.re, b.re), f(op, a.re, b.im)
 	}
 	if a.real {
-		a.im = 0
+		a.im = quad{}
 	}
 	if op == "*" {
 		return mpcMul(kind, a, b)
@@ -731,14 +730,8 @@ func putComplexConst(buf []byte, tag string, v constVal) {
 		}
 		return
 	}
-	for i, f := range []float64{v.fval, v.imag} {
-		bits, n := math.Float64bits(f), 8
-		if part.Kind == TypeFloat {
-			bits, n = uint64(math.Float32bits(float32(f))), 4
-		}
-		for j := 0; j < n; j++ {
-			buf[i*size+j] = byte(bits >> (8 * uint(j)))
-		}
+	for i, f := range []quad{v.fval, v.imag} {
+		putFPConst(buf[i*size:], part.Kind, f)
 	}
 }
 
@@ -794,7 +787,7 @@ func (g *irGen) newComplex(tag string, re, im IRAddr) IRAddr {
 func (g *irGen) partZero(kind TypeKind) IRAddr {
 	switch {
 	case isFPType(kind):
-		return g.fpConst(0)
+		return g.fpConst(quad{})
 	case is128(kind):
 		return g.widen128(constAddr(0), TypeInt)
 	}

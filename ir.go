@@ -234,7 +234,7 @@ const (
 type IRAddr struct {
 	Kind AddrKind
 	IVal int     // for AddrConst
-	FVal float64 // for AddrFConst
+	FVal quad    // for AddrFConst
 	Name string  // for AddrTemp, AddrLocal, AddrGlobal, AddrFConst (pool label)
 }
 
@@ -245,7 +245,7 @@ func (a IRAddr) String() string {
 	case AddrConst:
 		return fmt.Sprintf("%d", a.IVal)
 	case AddrFConst:
-		return fmt.Sprintf("%g(%s)", a.FVal, a.Name)
+		return fmt.Sprintf("%v(%s)", a.FVal, a.Name)
 	default:
 		return a.Name
 	}
@@ -345,7 +345,7 @@ type IRStrLit struct {
 // IRFConst is one floating-point constant in the literal pool.
 type IRFConst struct {
 	Label string  // synthetic pool label (e.g. "fc0")
-	Value float64 // IEEE 754 double value
+	Value quad // one that its type has
 }
 
 // IRProgram is the complete IR for a program.

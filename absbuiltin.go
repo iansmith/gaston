@@ -31,7 +31,6 @@
 package main
 
 import (
-	"math"
 	"strings"
 )
 
@@ -103,7 +102,7 @@ func (st *symTable) evalAbs(name string, n *Node) (constVal, bool) {
 		return constVal{}, false
 	}
 	if v.isFP {
-		v.fval = math.Abs(v.fval)
+		v.fval = v.fval.abs()
 	} else if v.ival < 0 && !isUnsignedType(kind) {
 		v.ival = canonConst(-v.ival, kind)
 	}

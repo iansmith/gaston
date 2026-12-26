@@ -405,13 +405,26 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 	if tok := l.wrongNumber(lval, start, end, "floating"); tok != 0 {
 		return tok
 	}
+	if lval.kind == TypeLongDouble && useQuad && !useLongDouble64 {
+		v, _, err := parseQuad(l.src[start:end])
+		if err != nil {
+			l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
+			return 0
+		}
+		lval.fval, lval.flag = v, false
+		l.floatRange(l.src[start:end], v, TypeQuad)
+		if imag {
+			return IMAGNUM
+		}
+		return FNUM
+	}
 	v, err := strconv.ParseFloat(l.src[start:end], bits)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		l.Error(fmt.Sprintf("invalid float literal: %s", l.src[start:l.pos]))
 		return 0
 	}
-	lval.fval, lval.flag = v, lval.kind == TypeLongDouble && roundsLongDouble(l.src[start:end], v)
-	l.floatRange(l.src[start:end], v, lval.kind)
+	lval.fval, lval.flag = quadOf(v), lval.kind == TypeLongDouble && roundsLongDouble(l.src[start:end], v)
+	l.floatRange(l.src[start:end], lval.fval, lval.kind)
 	if imag {
 		return IMAGNUM
 	}

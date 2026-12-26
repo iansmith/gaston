@@ -206,14 +206,16 @@ type libraryTable struct {
 	std   map[string]string
 }
 
-// libraryTables are the tables for long double as it is and as it is with
-// -mlong-double-64.
-var libraryTables [2]libraryTable
+// libraryTables are the tables for each representation of long double.
+var libraryTables [3]libraryTable
 
 func theLibraryTable() *libraryTable {
 	table := &libraryTables[0]
-	if useLongDouble64 {
+	switch longDoubleCType().Kind {
+	case TypeDouble:
 		table = &libraryTables[1]
+	case TypeQuad:
+		table = &libraryTables[2]
 	}
 	table.once.Do(func() {
 		table.decls, table.std = make(map[string]*Node), make(map[string]string)
