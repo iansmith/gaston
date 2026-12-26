@@ -1,5 +1,5 @@
-# gaston: fails "names no directory"; gcc: "names its directories"
-# gcc prints "names its directories"; gaston "names no directory".
+# gaston: same-as-gcc; gcc: "names its directories"
+# Fixed; gaston printed "names no directory".
 #
 # With -v, gcc lists on standard error the directories it searches for headers:
 #
@@ -16,8 +16,9 @@
 # config.h; third-party/programs/buildsys-config.txt).
 #
 # Run: CC="gaston -musl" sh include-directories.sh
+mkdir include
 echo 'extern int foo;' > try.c
-if $CC -E -v try.c 2>&1 | sed -n '/^#include </,/^End of search /p' | grep -q '/include'; then
+if $CC -E -v -I"$PWD/include" try.c 2>&1 | sed -n '/^#include </,/^End of search /p' | grep -q "$PWD/include"; then
 	echo names its directories
 else
 	echo names no directory

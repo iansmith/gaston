@@ -1,7 +1,10 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -49,6 +52,26 @@ func (p *preprocessor) setSearch(d searchDirs) {
 	p.quoteDirs = len(d.quote)
 	p.systemFrom = len(d.quote) + len(user)
 	p.afterDirs = len(d.after)
+}
+
+// printSearch writes the directories as GCC's -v does, those that exist, each
+// once. Configure scripts read them there. The built-in headers have none.
+func (p *preprocessor) printSearch(w io.Writer) {
+	quote := p.includePaths[:p.quoteDirs]
+	list := func(dirs []string, seen map[string]bool) {
+		for _, dir := range dirs {
+			info, err := os.Stat(dir)
+			if clean := filepath.Clean(dir); err == nil && info.IsDir() && !seen[clean] {
+				seen[clean] = true
+				fmt.Fprintf(w, " %s\n", dir)
+			}
+		}
+	}
+	fmt.Fprintln(w, `#include "..." search starts here:`)
+	list(quote, map[string]bool{})
+	fmt.Fprintln(w, "#include <...> search starts here:")
+	list(p.includePaths[p.quoteDirs:], map[string]bool{})
+	fmt.Fprintln(w, "End of search list.")
 }
 
 // undefineTarget returns the -U options that stand for -undef: every predefined
