@@ -448,3 +448,25 @@ Unchanged from v2: Linux-style entry stack with auxv (`AT_PHDR`, `AT_PHENT`,
 `AT_PHNUM`, `AT_PAGESZ`, `AT_RANDOM`, `AT_ENTRY`), EL0-writable `TPIDR_EL0`, and for
 threads `clone` with `CLONE_SETTLS`, `futex`, `mmap`/`munmap`, `set_tid_address`,
 `rt_sigprocmask`. Not exercised by this plan, which tests on Linux.
+
+## M8: Perl, gawk, findutils and patch with their own build systems
+
+`cmd/buildsys` builds them as musl-gcc does and runs all of their tests. Each has a
+file of its own (`perl.go`, `gawk.go`, `findutils.go`, `patch.go`) and, where its
+makefile does not say what became of each test, a script in `workloads/` that does.
+
+**Static, for now.** Perl is `-Uusedl`, every extension built in, and gawk is
+`--disable-extensions`: both load extensions with `dlopen`. What changes when
+gaston links shared libraries:
+
+- `buildsys-perl-config.sh` loses `-Uusedl` and the lines that add names to
+  `ext/re/re_top.h`. Those work around Perl's own mistake, which stops any
+  compiler: 16 functions of the regular expression engine are defined both in
+  `libperl.a` and in the re extension. `XS::APItest` is built then, and with it
+  the tests that skip or fail for want of it.
+- gawk loses `--disable-extensions`, and its 28 tests of extensions run.
+
+**What they found.** `gaston -v` does not list the directories of the headers, so
+Perl's Configure reads the host's instead of musl's
+(`reductions/include-directories.sh`). Nothing else differs from the reference in
+kind; gaston's code is slower.
