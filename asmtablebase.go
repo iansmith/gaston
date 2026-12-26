@@ -385,6 +385,7 @@ func asmRowsBase() []asmRow {
 		{"ic", "name,x?", sysAlias("ic")}, {"dc", "name,x?", sysAlias("dc")},
 		{"at", "name,x?", sysAlias("at")}, {"tlbi", "name,x?", sysAlias("tlbi")},
 		{"wfet", "x", regs(0xD5031000)}, {"wfit", "x", regs(0xD5031020)},
+		{"tstart", "x", regs(0xD5233060)}, {"ttest", "x", regs(0xD5233160)}, {"tcommit", "", fixed(0xD503307F)}, {"tcancel", "#", immOnly(0xD4600000, 16, 5)},
 
 		// Flags (FlagM).
 		{"setf8", "w", func(a asmArgs) uint32 { return 0x3A00080D | reg(a.r(0))<<5 }},
