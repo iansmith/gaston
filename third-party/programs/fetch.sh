@@ -251,3 +251,6 @@ fetch perl-5.38.4 perl-5.38.4.tar.xz \
 fetch gawk-5.3.1 gawk-5.3.1.tar.xz \
 	694db764812a6236423d4ff40ceb7b6c4c441301b72ad502bb5c27e00cd56f78 \
 	https://ftp.gnu.org/gnu/gawk/gawk-5.3.1.tar.xz
+fetch findutils-4.10.0 findutils-4.10.0.tar.xz \
+	1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5 \
+	https://ftp.gnu.org/gnu/findutils/findutils-4.10.0.tar.xz
