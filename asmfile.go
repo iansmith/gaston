@@ -30,7 +30,6 @@ type assembler struct {
 	groups   []*asmGroup
 	cfi      asmCFI
 	files    []string // of .file without a number
-	incbin   func(name string) ([]byte, error)
 
 	sources []*asmSource
 	at      asmPos // of the statement
@@ -39,7 +38,6 @@ type assembler struct {
 	expands int  // macro calls so far, the value of \@
 	final   bool // every symbol is as defined as it will be
 	ended   bool // .end
-	lineGen int  // for temporary names
 }
 
 type asmSectionAt struct {
@@ -93,7 +91,7 @@ func (a *assembler) messages() string {
 	for _, d := range a.diags {
 		kind := "error"
 		if d.warning {
-			if warnOpts.inhibit {
+			if warnOpts.inhibit || asmOpts.noWarnings {
 				continue
 			}
 			kind = "warning"
@@ -1032,6 +1030,7 @@ func (a *assembler) addTo(l *relLinker) {
 // errors and warnings, are returned with or without it.
 func assembleObject(src *asmSource) ([]byte, string) {
 	a := newAssembler()
+	a.options()
 	a.run(src)
 	a.finish()
 	var out []byte
@@ -1045,7 +1044,7 @@ func assembleObject(src *asmSource) ([]byte, string) {
 			}
 		}
 	}
-	if a.failed() {
+	if a.failed() || asmOpts.fatalWarnings && len(a.diags) > 0 {
 		out = nil
 	}
 	return out, a.messages()

@@ -3559,7 +3559,7 @@ func (p *preprocessor) baseToken() ppTok {
 		if len(toks) == 0 {
 			continue
 		}
-		if isHash(toks[0]) {
+		if isHash(toks[0]) && !p.assemblerText(toks) {
 			// A directive after a macro name shows that no argument list
 			// follows. It must take effect after the name.
 			if p.seekParen {
@@ -3788,6 +3788,10 @@ func (p *preprocessor) paste(a, b, name ppTok) []ppTok {
 		return []ppTok{a}
 	}
 	kind, end := scanPPToken(a.text+b.text, 0)
+	if end != len(a.text)+len(b.text) && p.assembler {
+		b.ws = ""
+		return []ppTok{a, b}
+	}
 	if end != len(a.text)+len(b.text) {
 		p.errorAt(name.line, "pasting %q and %q does not give a valid preprocessing token", a.text, b.text)
 		return []ppTok{a, b}
@@ -4124,6 +4128,10 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 		if def.params != nil && isHash(t) {
 			if i+1 < len(toks) {
 				b.param = def.paramIndex(toks[i+1])
+			}
+			if b.param < 0 && p.assembler {
+				def.body = append(def.body, b)
+				continue
 			}
 			if b.param < 0 {
 				p.errorAt(line, "#define %s: '#' is not followed by a macro parameter", name)

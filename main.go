@@ -225,6 +225,9 @@ func main() {
 			name, rawSrc, err := readSource(source)
 			if err == nil {
 				pp := newPP()
+				if opts.inputExt(source) == ".S" {
+					defer pp.forAssembler()()
+				}
 				if _, err = pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), name); err == nil {
 					rules.WriteString(opts.deps.rule(name, "", pp.deps))
 				}
@@ -343,6 +346,9 @@ func main() {
 			}
 		}
 		pp := newPP()
+		if len(opts.inputs) > 0 && opts.inputExt(opts.inputs[0]) == ".S" {
+			defer pp.forAssembler()()
+		}
 		pp.gccLayout, pp.noMarkers, pp.keepComments = true, opts.noLineMarkers, opts.keepComments
 		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), filename)
 		if err != nil {

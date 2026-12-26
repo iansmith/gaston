@@ -100,7 +100,7 @@ func (p *preprocessor) inComment(f *ppFile, end int) int {
 // "a //* b */ c", in a directive, and in the lines that #if skips. A system
 // header has its comments in every mode.
 func (p *preprocessor) lineCommentAt(f *ppFile, toks []ppTok, at int) bool {
-	if cStd.version >= "199901L" {
+	if cStd.version >= "199901L" || p.assembler {
 		return true
 	}
 	line := f.line

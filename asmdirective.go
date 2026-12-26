@@ -1501,7 +1501,7 @@ func (a *assembler) directiveIdent(s *asmScanner) *asmError {
 // open finds a file of .include or .incbin: here, or in the directory of the source.
 func (a *assembler) open(at int, name string) ([]byte, *asmError) {
 	data, err := os.ReadFile(name)
-	for _, dir := range asmIncludeDirs {
+	for _, dir := range asmOpts.includeDirs {
 		if err == nil || filepath.IsAbs(name) {
 			break
 		}
@@ -1513,8 +1513,6 @@ func (a *assembler) open(at int, name string) ([]byte, *asmError) {
 	return data, nil
 }
 
-// asmIncludeDirs are the directories of -I for .include and .incbin.
-var asmIncludeDirs []string
 
 func (a *assembler) directiveInclude(s *asmScanner) *asmError {
 	at := s.pos

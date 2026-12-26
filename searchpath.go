@@ -16,20 +16,6 @@ type searchDirs struct {
 	quote, user, system, after []string
 }
 
-// args returns the options that give GCC the same directories.
-func (d searchDirs) args() []string {
-	var args []string
-	for _, o := range []struct {
-		name string
-		dirs []string
-	}{{"-iquote", d.quote}, {"-I", d.user}, {"-isystem", d.system}, {"-idirafter", d.after}} {
-		for _, dir := range o.dirs {
-			args = append(args, o.name, dir)
-		}
-	}
-	return args
-}
-
 // setSearch replaces the include search path. The standard directory libc/,
 // which newPreprocessorStdInc adds, stays behind the -isystem ones.
 func (p *preprocessor) setSearch(d searchDirs) {
