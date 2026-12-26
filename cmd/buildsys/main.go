@@ -248,6 +248,7 @@ var packages = []pkg{
 	gitPackage(),
 	opensslPackage(),
 	pythonPackage(),
+	perlPackage(),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
