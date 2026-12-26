@@ -44,6 +44,11 @@ type ccConfig struct {
 	// ReferenceCC, when set, compiles and archives in gaston's place: the
 	// reference's musl-gcc, with the command line libc-test's rules give it.
 	ReferenceCC string
+
+	// Driver, when set, compiles and links with the rules' command lines as
+	// they are (dynamic.go), after the options of DriverCompile or DriverLink.
+	Driver, DriverCompile, DriverLink []string
+	DriverAR                          string // the archiver, gaston's if empty
 }
 
 // gnuLink is how a program is linked by GNU ld through gcc: Start, the
@@ -151,6 +156,9 @@ func runCC(args []string, stdout, stderr io.Writer) error {
 	if err := json.Unmarshal([]byte(os.Getenv(ccEnv)), &cfg); err != nil {
 		return fmt.Errorf("%s: %w", ccEnv, err)
 	}
+	if cfg.Driver != nil {
+		return cfg.runDriver(args, stdout, stderr)
+	}
 	c, err := parseCC(args)
 	if err != nil {
 		return err
@@ -241,7 +249,7 @@ func runAR(args []string) error {
 		return errors.New("ar: none of the objects was built")
 	}
 	// GNU ld needs an ar with its symbol index.
-	if cfg.GNU != nil {
+	if cfg.GNU != nil || cfg.DriverAR != "" {
 		return runTool(cfg.Timeout, io.Discard, os.Stderr, "ar", append([]string{"rcs", args[1]}, objs...)...)
 	}
 	return runTool(cfg.Timeout, io.Discard, os.Stderr, cfg.Gaston, append([]string{"-ar", "-o", args[1]}, objs...)...)

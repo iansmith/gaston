@@ -26,6 +26,7 @@ type runner struct {
 	runtest string // empty: run directly
 	timeout time.Duration
 	scratch string // parent of the per-test working directories
+	objects string // if set, src in the working directory: where tests dlopen
 }
 
 type outcome struct {
@@ -78,6 +79,11 @@ func (r *runner) run(exe, log string) (outcome, error) {
 		return outcome{}, err
 	}
 	defer os.RemoveAll(dir)
+	if r.objects != "" {
+		if err := os.Symlink(r.objects, filepath.Join(dir, "src")); err != nil {
+			return outcome{}, err
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(log), 0o755); err != nil {
 		return outcome{}, err
 	}

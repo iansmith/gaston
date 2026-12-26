@@ -9,6 +9,8 @@
 //	go run ./cmd/libctest -mode gcc-tests        # gcc's tests on gaston's library
 //	go run ./cmd/libctest -mode gcc-libc         # gaston's tests on gcc's library
 //	go run ./cmd/libctest -mode hybrid -ld gaston    # the same, gaston links
+//	go run ./cmd/libctest -mode dynamic          # dynamic programs, gaston's libc.so
+//	go run ./cmd/libctest -mode dynamic-hybrid   # its cross-checks with gcc and GNU ld
 //	go run ./cmd/libctest -check                 # one gcc object never breaks a test
 //	go run ./cmd/libctest -bisect functional/x   # which gaston objects break x
 //
@@ -43,7 +45,7 @@ type options struct {
 	root, mode, ld, bisect, checkTests string
 	jobs                               int
 	timeout                            time.Duration
-	noBuild, update, check             bool
+	noBuild, update, check, noPIE      bool
 }
 
 func main() {
@@ -55,7 +57,9 @@ func main() {
 	}
 	var o options
 	flag.StringVar(&o.root, "root", ".", "repository `directory`")
-	flag.StringVar(&o.mode, "mode", modePure, "pure, gcc-tests, gcc-libc, or hybrid for the last two")
+	flag.StringVar(&o.mode, "mode", modePure, "pure, gcc-tests, gcc-libc, or hybrid for the last two; "+
+		"dynamic, dynamic-gcc-tests, dynamic-gcc-libc, or dynamic-hybrid for the last two; dynamic-reference")
+	flag.BoolVar(&o.noPIE, "no-pie", false, "link the programs of the dynamic modes at a fixed address")
 	flag.StringVar(&o.ld, "ld", "gnu", "the `linker` of the hybrid modes: gnu or gaston")
 	flag.StringVar(&o.bisect, "bisect", "", "find the gaston objects of the library and of this `test` that break it")
 	flag.IntVar(&o.jobs, "j", 0, "parallel builds and tests (default: the CPU count, a quarter of it on a loaded host)")
@@ -120,6 +124,9 @@ func publishedOutputs(musl string) ([]string, error) {
 		return nil, err
 	}
 	names := []string{"musl-obj", "libmusl.a", "musl-report.txt"}
+	if exists(filepath.Join(musl, "libmusl.so")) {
+		names = append(names, "libmusl.so")
+	}
 	for _, f := range crt {
 		names = append(names, filepath.Base(f))
 	}
@@ -240,7 +247,7 @@ type session struct {
 // units are wanted even though the build is a pure one.
 func (w *workspace) newSession(mode, sub string, units bool) (*session, error) {
 	s := &session{workspace: w, mode: mode, l: newLayout(w.root, filepath.Join(w.dir, sub))}
-	s.l.musl = w.musl
+	s.l.musl, s.l.dynamic = w.musl, isDynamic(mode)
 	err := s.l.prepare()
 	if err != nil {
 		return nil, err
@@ -261,7 +268,7 @@ func (w *workspace) newSession(mode, sub string, units bool) (*session, error) {
 		Flags: muslsrc.UserFlags(filepath.Join(w.root, "musl"),
 			filepath.Join(w.root, "third-party", "musl", "overlay")),
 	}
-	if units || mode != modePure {
+	if units || mode == modeGCCTests || mode == modeGCCLibc {
 		if s.hy, err = newHybrid(s.l, s.tree); err != nil {
 			return nil, err
 		}
@@ -278,6 +285,11 @@ func (w *workspace) newSession(mode, sub string, units bool) (*session, error) {
 			return nil, err
 		}
 	}
+	if isDynamic(mode) {
+		if err := s.dynamicCC(&cc); err != nil {
+			return nil, err
+		}
+	}
 	s.m = &maker{l: s.l, self: self, cc: cc, jobs: w.o.jobs}
 	return s, nil
 }
@@ -291,6 +303,10 @@ func run(o options, stdout io.Writer) (bool, error) {
 	switch o.mode {
 	case modePure, modeGCCTests, modeGCCLibc:
 		modes = []string{o.mode}
+	case modeDynamic, modeDynamicGCCTests, modeDynamicGCCLibc, modeDynamicRef:
+		modes = []string{o.mode}
+	case "dynamic-hybrid":
+		modes = []string{modeDynamicGCCTests, modeDynamicGCCLibc}
 	case "hybrid":
 		modes = []string{modeGCCTests, modeGCCLibc}
 	default:
@@ -301,6 +317,14 @@ func run(o options, stdout io.Writer) (bool, error) {
 		return false, fmt.Errorf("unknown linker %q", o.ld)
 	case o.ld == "gaston" && (o.mode == modePure || o.bisect != "" || o.check || o.update):
 		return false, errors.New("-ld gaston is for a run of the hybrid modes, whose baselines are GNU ld's")
+	}
+	switch {
+	case isDynamic(o.mode) && (o.ld != "gnu" || o.check):
+		return false, errors.New("-ld and -check are for the static modes")
+	case o.noPIE && !isDynamic(o.mode):
+		return false, errors.New("-no-pie is for the dynamic modes")
+	case o.update && isDynamic(o.mode) && (o.mode != modeDynamicRef || o.noPIE):
+		return false, errors.New("of the dynamic modes only dynamic-reference has a tracked result file")
 	}
 	what := o.mode
 	switch {
@@ -339,6 +363,14 @@ func run(o options, stdout io.Writer) (bool, error) {
 			if err != nil {
 				return false, err
 			}
+			if isDynamic(mode) {
+				matched, err := s.fullDynamic(stdout)
+				if err != nil {
+					return false, err
+				}
+				ok = ok && matched
+				continue
+			}
 			tests, err := s.m.tests()
 			if err != nil {
 				return false, err
@@ -362,7 +394,7 @@ func (s *session) referenceRunner() *runner {
 
 // runner chooses how programs are run, and says which way in words.
 func (s *session) runner() (*runner, string, error) {
-	if s.mode != modePure {
+	if s.mode != modePure && s.mode != modeDynamic {
 		return s.referenceRunner(), "the reference's gcc-built runtest", nil
 	}
 	r := &runner{timeout: s.o.timeout, scratch: filepath.Join(s.l.work, "run")}
