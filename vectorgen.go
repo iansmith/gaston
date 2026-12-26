@@ -356,3 +356,18 @@ func (g *elfGen) emitSimd(q Quad) {
 	}
 	g.takeResult(q)
 }
+
+// asmVectorKind is a scalar type of the size of the vector e, by which an asm
+// statement moves it to and from a register, and 0 if e is not a vector that
+// has a register.
+func asmVectorKind(e *Node) TypeKind {
+	if v := vectorNode(e); v != nil {
+		switch v.size() {
+		case 8:
+			return TypeDouble
+		case 16:
+			return TypeQuad
+		}
+	}
+	return 0
+}
