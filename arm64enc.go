@@ -481,6 +481,11 @@ func encFMOVfromGP(rd, rn int) uint32 {
 	return 0x9E670000 | reg(rn)<<5 | reg(rd)
 }
 
+// encFMOVtoTop encodes FMOV Vd.D[1], Xn: the upper half of Vd, the rest unchanged.
+func encFMOVtoTop(rd, rn int) uint32 {
+	return 0x9EAF0000 | reg(rn)<<5 | reg(rd)
+}
+
 // encLDRDuoff encodes LDR Dt, [Xn, #byteOff] (double, unsigned 12-bit scaled offset).
 // byteOff must be 0..32760 and divisible by 8.
 func encLDRDuoff(rt, rn, byteOff int) uint32 {

@@ -19,7 +19,8 @@ import "fmt"
 // NaN, its < and >= do.
 //
 // long double has the precision of double, so its routines are the double
-// ones.
+// ones. With -musl it has not, and the program calls libgcc's __multc3 and
+// __divtc3, which the linker supplies (quadrt.go).
 
 const complexHelperSource = `
 double atan2(double, double);
@@ -219,6 +220,18 @@ static float _Complex __gaston_divsc3(float a, float b, float c, float d)
 // complexLibCall generates the product or quotient of two complex operands
 // with parts of the type of the complex type tag.
 func (g *irGen) complexLibCall(op, tag string, a, b complexOperand) IRAddr {
+	if complexPart(tag).Kind == TypeQuad {
+		name := "__multc3"
+		if op == "/" {
+			name = "__divtc3"
+		}
+		for _, v := range []IRAddr{a.re, a.im, b.re, b.im} {
+			g.emit(Quad{Op: IRFParam, Src1: v, TypeHint: TypeQuad})
+		}
+		slot := g.allocStructSlot(tag)
+		g.emit(Quad{Op: IRCall, Extra: name, Src1: constAddr(4), Src2: slot, TypeHint: TypeStruct, StructTag: tag})
+		return slot
+	}
 	name, kind, result := "__gaston_mul", TypeDouble, complexDoubleTag
 	if op == "/" {
 		name = "__gaston_div"

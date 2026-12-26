@@ -117,6 +117,9 @@ func (g *irGen) genAbs(n *Node, name string) (IRAddr, bool) {
 	}
 	param, kind := absTypes(name, n)
 	x, dst := g.convert(g.builtinArg(n, 0), param, kind), g.newTemp()
+	if kind == TypeQuad {
+		return g.quadAbs(x), true
+	}
 	if isFPType(kind) {
 		g.emit(Quad{Op: IRFAbs, Dst: dst, Src1: x})
 		return dst, true

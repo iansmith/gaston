@@ -329,8 +329,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			x, xok := st.evalConst(n.Children[0])
 			y, yok := st.evalConst(n.Children[1])
 			if xok && yok {
-				x, xok = x.convert(n.Children[0].Type, TypeDouble)
-				y, yok = y.convert(n.Children[1].Type, TypeDouble)
+				t := quietCompareType(n)
+				x, xok = x.convert(n.Children[0].Type, t)
+				y, yok = y.convert(n.Children[1].Type, t)
 			}
 			if xok && yok {
 				return boolConst(quietCompare(n.Name, x.fval, y.fval))

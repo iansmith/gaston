@@ -236,8 +236,7 @@ func (g *elfGen) emitVAArg(q Quad) {
 		g.copyBlock(regX10, addr, structSize(q.StructTag, g.structDefs))
 	case t.fp:
 		g.fpMove(true, t.elem, v, addr, 0)
-		g.fpFromABI(v, q.TypeHint)
-		g.fpStore(v, q.Dst)
+		g.storeFPArg(v, q.Dst, q.TypeHint)
 	case t.n == 2:
 		g.cb.emit(encLDRuoff(regX10, addr, 0))
 		g.cb.emit(encLDRuoff(regX12, addr, 8))

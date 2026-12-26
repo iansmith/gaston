@@ -78,7 +78,8 @@ func (o *options) linking() bool {
 }
 
 // useSysroot says what -musl adds to the command, and sets what it implies:
-// -nostdinc and -mlong-double-64, with which the library is built. A command
+// -nostdinc and the long double of 128 bits (quad.go), which the library is built
+// with; -mlong-double-64 is an option still. A command
 // that names everything it needs, or needs no hosted library, does without a
 // sysroot.
 func (o *options) useSysroot() (muslAdditions, error) {
@@ -97,8 +98,7 @@ func (o *options) useSysroot() (muslAdditions, error) {
 	wantCRT := linking && !o.noStdLib && !o.noStartFiles && !given(crtNames)
 	wantLibc := linking && !o.noStdLib && !o.noDefaultLibs && !given(libcNames)
 
-	// musl's long double on gaston, with or without a sysroot.
-	useLongDouble64 = true
+	useQuad = true // with or without a sysroot
 	dir, looked := findSysroot(o.sysroot)
 	if dir == "" {
 		// A command for a program or object that stands on its own, with

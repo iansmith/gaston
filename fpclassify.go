@@ -163,6 +163,9 @@ func (g *irGen) genClassify(b classifyBuiltin, n *Node) IRAddr {
 		x = g.genExpr(arg)
 	}
 
+	if t == TypeQuad {
+		return b.answer(g, g.quadClass(x), answers)
+	}
 	bits := g.newTemp()
 	g.emit(Quad{Op: IRFBits, Dst: bits, Src1: x})
 	magnitude := g.genArith("&", TypeLong, bits, constAddr(fpMagnitude))
@@ -189,7 +192,13 @@ func (g *irGen) genClassify(b classifyBuiltin, n *Node) IRAddr {
 		}
 		panic("unknown classification " + op)
 	}
+	return b.answer(g, test, answers)
+}
 
+// answer emits what the builtin says of a value, given the test for a class;
+// answers are the arguments of fpclassify.
+func (b classifyBuiltin) answer(g *irGen, test func(class string) IRAddr, answers []IRAddr) IRAddr {
+	both := func(a, b IRAddr) IRAddr { return g.genArith("&", TypeInt, a, b) }
 	switch b.op {
 	case "isinf_sign": // inf - 2*(inf & negative): 1, -1 or 0
 		inf := test("isinf")

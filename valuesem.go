@@ -13,7 +13,7 @@ package main
 //
 // Floating-point values are held as doubles. A value of type float is a double
 // that is exactly representable in single precision. long double has the
-// precision of double.
+// precision of double, except with -musl (quadgen.go).
 
 import (
 	"fmt"
@@ -303,6 +303,10 @@ func (g *irGen) convert(val IRAddr, from, to TypeKind) IRAddr {
 	switch {
 	case to == TypeBool:
 		return g.genNonzero(val, from)
+	case to == TypeQuad:
+		return g.convertToQuad(val, from)
+	case from == TypeQuad:
+		return g.convertFromQuad(val, to)
 	case is128(to):
 		if isFPType(from) {
 			dst := g.alloc128Slot()
@@ -422,6 +426,8 @@ func (g *irGen) genNonzero(val IRAddr, t TypeKind) IRAddr {
 			return constAddr(1)
 		}
 		return constAddr(0)
+	case t == TypeQuad:
+		return g.genArith("!=", t, val, g.fpConst(quad{}))
 	case isFPType(t):
 		return g.genArith("!=", TypeDouble, val, g.fpConst(quad{}))
 	case is128(t):
@@ -445,6 +451,9 @@ func (g *irGen) genArith(op string, t TypeKind, l, r IRAddr) IRAddr {
 				return constAddr(1)
 			}
 			return constAddr(0)
+		}
+		if t == TypeQuad {
+			return g.quadArith(op, l, r)
 		}
 		dst := g.newTemp()
 		q := Quad{Op: fpBinOpToIR(op), Dst: dst, Src1: l, Src2: r}
@@ -560,6 +569,9 @@ func (g *irGen) genUnary(n *Node) IRAddr {
 			if val.Kind == AddrFConst {
 				return g.fpConst(val.FVal.neg())
 			}
+			if t == TypeQuad {
+				return g.quadNeg(val)
+			}
 			dst := g.newTemp()
 			g.emit(Quad{Op: IRFNeg, Dst: dst, Src1: val})
 			return dst
@@ -638,7 +650,7 @@ func (g *irGen) genUpdate(lv lval, lhs *Node, op string, val IRAddr, rhs *Node, 
 
 // snapshot copies a value out of a variable's own storage.
 func (g *irGen) snapshot(val IRAddr, t TypeKind) IRAddr {
-	if is128(t) {
+	if isWide(t) {
 		dst := g.alloc128Slot()
 		g.emit(Quad{Op: IR128Copy, Dst: dst, Src1: val})
 		return dst
@@ -652,10 +664,10 @@ func (g *irGen) snapshot(val IRAddr, t TypeKind) IRAddr {
 func (g *irGen) emitMove(dst, src IRAddr, t TypeKind) {
 	op := IRCopy
 	switch {
+	case isWide(t):
+		op = IR128Copy
 	case isFPType(t):
 		op = IRFCopy
-	case is128(t):
-		op = IR128Copy
 	}
 	g.emit(Quad{Op: op, Dst: dst, Src1: src})
 }
@@ -663,7 +675,7 @@ func (g *irGen) emitMove(dst, src IRAddr, t TypeKind) {
 // genTernary emits "c ? a : b"; both arms are converted to the result type.
 func (g *irGen) genTernary(n *Node) IRAddr {
 	var result IRAddr
-	if is128(n.Type) {
+	if isWide(n.Type) {
 		result = g.alloc128Slot()
 	} else {
 		result = g.newTemp()

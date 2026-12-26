@@ -45,7 +45,21 @@ func quietCompare(name string, x, y quad) bool {
 	return x.isNaN() || y.isNaN()
 }
 
+// quietCompareType is the type in which a call of one of quietCompares compares.
+func quietCompareType(n *Node) TypeKind {
+	for _, arg := range n.Children {
+		if arg.Type == TypeQuad {
+			return TypeQuad
+		}
+	}
+	return TypeDouble
+}
+
 func (g *irGen) genQuietCompare(n *Node) IRAddr {
+	if quietCompareType(n) == TypeQuad {
+		x := g.genExprAs(n.Children[0], TypeQuad)
+		return g.quadQuietCompare(n.Name, x, g.genExprAs(n.Children[1], TypeQuad))
+	}
 	x, y := g.builtinArg(n, 0), g.builtinArg(n, 1)
 	var holds []IRAddr
 	if n.Name == "__builtin_isunordered" {

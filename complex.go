@@ -755,16 +755,6 @@ type complexOperand struct {
 func (g *irGen) complexParts(addr IRAddr, tag string) (re, im IRAddr) {
 	part := complexPart(tag)
 	base := g.aggregatePtr(addr)
-	if is128(part.Kind) {
-		// A 128-bit value is the address of its storage: a copy, so that it
-		// outlives a store into the complex object.
-		load := func(off int) IRAddr {
-			slot := g.alloc128Slot()
-			g.emit(Quad{Op: IRStructCopy, Dst: slot, Src1: g.addOffset(base, off), Src2: constAddr(16)})
-			return slot
-		}
-		return load(0), load(16)
-	}
 	return g.loadMem(base, 0, part.Kind), g.loadMem(base, g.sizeof(part), part.Kind)
 }
 
@@ -773,11 +763,6 @@ func (g *irGen) newComplex(tag string, re, im IRAddr) IRAddr {
 	part := complexPart(tag)
 	slot := g.allocStructSlot(tag)
 	base := g.aggregatePtr(slot)
-	if is128(part.Kind) {
-		g.emit(Quad{Op: IRStructCopy, Dst: base, Src1: re, Src2: constAddr(16)})
-		g.emit(Quad{Op: IRStructCopy, Dst: g.addOffset(base, 16), Src1: im, Src2: constAddr(16)})
-		return slot
-	}
 	g.storeMem(base, 0, part.Kind, re)
 	g.storeMem(base, g.sizeof(part), part.Kind, im)
 	return slot
@@ -808,6 +793,9 @@ func (g *irGen) partArith(op string, kind TypeKind, x, y IRAddr) IRAddr {
 func (g *irGen) partNeg(kind TypeKind, v IRAddr) IRAddr {
 	if !isFPType(kind) {
 		return g.partArith("-", kind, g.partZero(kind), v)
+	}
+	if kind == TypeQuad {
+		return g.quadNeg(v)
 	}
 	dst := g.newTemp()
 	g.emit(Quad{Op: IRFNeg, Dst: dst, Src1: v})

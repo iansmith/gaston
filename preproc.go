@@ -4931,9 +4931,49 @@ func (p *preprocessor) builtinHeader(filename string) (string, bool) {
 	return guardHeader(filename, longDoubleMacros(content)), ok
 }
 
+// quadMacros are the values that the macros which describe long double have
+// where it is binary128, by the end of their names: those of gcc 13. An empty
+// one is a macro that the compiler does without then.
+var quadMacros = map[string]string{
+	"LDBL_MANT_DIG": "113", "LDBL_DIG": "33", "LDBL_DECIMAL_DIG": "36", "DECIMAL_DIG": "36",
+	"LDBL_MIN_EXP": "(-16381)", "LDBL_MAX_EXP": "16384", "LDBL_MIN_10_EXP": "(-4931)", "LDBL_MAX_10_EXP": "4932",
+	"LDBL_MAX": "1.18973149535723176508575932662800702e+4932L", "LDBL_NORM_MAX": "1.18973149535723176508575932662800702e+4932L",
+	"LDBL_MIN": "3.36210314311209350626267781732175260e-4932L", "LDBL_EPSILON": "1.92592994438723585305597794258492732e-34L",
+	"LDBL_DENORM_MIN": "6.47517511943802511092443895822764655e-4966L", "LDBL_TRUE_MIN": "6.47517511943802511092443895822764655e-4966L",
+	"__builtin_copysignl(x,y)": "", "__builtin_issignalingl(x)": "",
+}
+
+// quadMacroLines gives the macros of src that quadMacros names their values
+// there. One defined as another macro follows it.
+func quadMacroLines(src string) string {
+	lines := strings.Split(src, "\n")
+	for i, line := range lines {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[0] != "#define" {
+			continue
+		}
+		v, ok := quadMacros[strings.TrimSuffix(strings.TrimPrefix(f[1], "__"), "__")]
+		if !ok {
+			v, ok = quadMacros[f[1]]
+		}
+		switch {
+		case !ok || strings.HasPrefix(f[2], "__LDBL_"):
+		case v == "":
+			lines[i] = ""
+		default:
+			lines[i] = "#define " + f[1] + " " + v
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // longDoubleMacros adapts the macros that describe long double in a built-in
-// header to -mlong-double-64: they get the values of those for double.
+// header to binary128, or to -mlong-double-64: they get the values of those for
+// double then.
 func longDoubleMacros(src string) string {
+	if longDoubleCType().Kind == TypeQuad {
+		return quadMacroLines(src)
+	}
 	if !useLongDouble64 {
 		return src
 	}

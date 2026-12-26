@@ -26,8 +26,22 @@
 #define FLT_EPSILON     1.1920929e-07F
 #define FLT_DECIMAL_DIG 9
 
-/* long double == double on gaston (64-bit IEEE 754).
+/* long double has double's precision, except with -musl.
    LDBL_MANT_DIG == 53 is the signal picolibc/fdlibm use to detect this. */
+#if __LDBL_MANT_DIG__ == 113 /* with -musl */
+#define LDBL_MANT_DIG    __LDBL_MANT_DIG__
+#define LDBL_DIG         __LDBL_DIG__
+#define LDBL_MIN_EXP     __LDBL_MIN_EXP__
+#define LDBL_MAX_EXP     __LDBL_MAX_EXP__
+#define LDBL_MIN_10_EXP  __LDBL_MIN_10_EXP__
+#define LDBL_MAX_10_EXP  __LDBL_MAX_10_EXP__
+#define LDBL_MAX         __LDBL_MAX__
+#define LDBL_MIN         __LDBL_MIN__
+#define LDBL_EPSILON     __LDBL_EPSILON__
+#define LDBL_DECIMAL_DIG __LDBL_DECIMAL_DIG__
+#define LDBL_TRUE_MIN    __LDBL_DENORM_MIN__
+#define DECIMAL_DIG      __DECIMAL_DIG__
+#else
 #define LDBL_MANT_DIG    53
 #define LDBL_DIG         15
 #define LDBL_MIN_EXP     (-1021)
@@ -38,18 +52,19 @@
 #define LDBL_MIN         2.2250738585072014e-308L
 #define LDBL_EPSILON     2.2204460492503131e-16L
 #define LDBL_DECIMAL_DIG 17
+#define LDBL_TRUE_MIN    4.9406564584124654e-324L
+#define DECIMAL_DIG      17
+#endif
 
 /* radix and rounding */
 #define FLT_RADIX        2
 #define FLT_ROUNDS       1
 #define FLT_EVAL_METHOD  0
-#define DECIMAL_DIG      17
 #define FLT_HAS_SUBNORM  1
 #define DBL_HAS_SUBNORM  1
 #define LDBL_HAS_SUBNORM 1
 #define FLT_TRUE_MIN     1.40129846e-45F
 #define DBL_TRUE_MIN     4.9406564584124654e-324
-#define LDBL_TRUE_MIN    4.9406564584124654e-324L
 
 #if defined __STDC_VERSION__ && __STDC_VERSION__ > 201710L
 #define FLT_NORM_MAX     __FLT_NORM_MAX__

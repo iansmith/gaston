@@ -891,6 +891,9 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 
 	case "fmax", "fmaxf", "fmaxl":
 		x, y := g.builtinArg(n, 0), g.builtinArg(n, 1)
+		if n.Type == TypeQuad {
+			return g.quadCall("fmaxl", TypeQuad, TypeQuad, x, y), true
+		}
 		return binary(IRFMaxNum, x, y), true
 
 	case "trap":

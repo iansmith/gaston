@@ -241,7 +241,11 @@ func (cb *codeBuilder) resolveAddrs(base uint64, addrs map[string]uint64) error 
 
 // emitFPconst sets Dfd to a constant. It uses X9.
 func (cb *codeBuilder) emitFPconst(fd int, v float64) {
-	bits := math.Float64bits(v)
+	cb.emitFPbits(fd, math.Float64bits(v))
+}
+
+// emitFPbits sets Dfd to the given bits. It uses X9.
+func (cb *codeBuilder) emitFPbits(fd int, bits uint64) {
 	if bits == 0 {
 		cb.emit(encFMOVfromGP(fd, regXZR))
 		return
@@ -389,7 +393,7 @@ type elfGen struct {
 	fn            *IRFunc
 	fr            *frame
 	isGlobalPtr   map[string]bool    // no longer read (globalKind has the type)
-	globalKind    map[string]TypeKind // declared kind of each global scalar; aggregates and 128-bit integers are absent
+	globalKind    map[string]TypeKind // declared kind of each global scalar; aggregates and 128-bit scalars are absent
 	funcRetType   map[string]TypeKind // function name → return type; no longer read (IRCall carries the type)
 	structDefs    map[string]*StructDef // struct type definitions
 	// ET_REL object-file mode:
@@ -636,9 +640,13 @@ func (g *elfGen) fpStore(fd int, dst IRAddr) {
 	}
 }
 
-// load128 loads a 128-bit value from the 16-byte object addr into (rdLo, rdHi).
+// load128 loads a 128-bit value from the 16-byte object addr into (rdLo, rdHi),
+// or the bits of a binary128 constant.
 func (g *elfGen) load128(addr IRAddr, rdLo, rdHi int) {
 	switch addr.Kind {
+	case AddrFConst:
+		g.cb.emitMOVimm(rdLo, int64(addr.FVal.lo))
+		g.cb.emitMOVimm(rdHi, int64(addr.FVal.hi))
 	case AddrTemp, AddrLocal, AddrGlobal:
 		base, off, _ := g.operand(addr, TypeInt128)
 		g.loadMem(TypeLong, rdLo, base, off)
@@ -654,6 +662,26 @@ func (g *elfGen) store128(rdLo, rdHi int, dst IRAddr) {
 		g.storeMem(TypeLong, rdLo, base, off)
 		g.storeMem(TypeLong, rdHi, base, off+8)
 	}
+}
+
+// loadQuad loads a binary128 value into Q register v, and storeQuad stores one.
+// A constant uses X9.
+func (g *elfGen) loadQuad(addr IRAddr, v int) {
+	if addr.Kind == AddrFConst {
+		g.cb.emitFPbits(v, addr.FVal.lo) // clears the upper half
+		if addr.FVal.hi != 0 {
+			g.cb.emitMOVimm(regX9, int64(addr.FVal.hi))
+			g.cb.emit(encFMOVtoTop(v, regX9))
+		}
+		return
+	}
+	base, off, _ := g.operand(addr, TypeQuad)
+	g.fpMove(true, 16, v, base, off)
+}
+
+func (g *elfGen) storeQuad(v int, dst IRAddr) {
+	base, off, _ := g.operand(dst, TypeQuad)
+	g.fpMove(false, 16, v, base, off)
 }
 
 // emitFPCmpBool emits: Dst = (Src1 cond Src2) as integer 0 or 1.
@@ -1171,6 +1199,12 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			g.fpStore(0, q.Dst)
 
 		case IRStructCopy:
+			if q.Src1.Kind == AddrFConst { // a binary128 constant
+				g.aggregateBase(q.Dst, 10)
+				g.load128(q.Src1, regX0, regX1)
+				g.cb.emit(encSTP(regX0, regX1, 10, 0))
+				continue
+			}
 			g.aggregateBase(q.Src1, 11)
 			g.aggregateBase(q.Dst, 10)
 			g.copyBlock(10, 11, q.Src2.IVal)

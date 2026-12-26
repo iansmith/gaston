@@ -4,9 +4,9 @@ package main
 //
 // Values in the frame are kept in gaston's internal form: integers narrower
 // than 64 bits extended according to their type, float as a double, long
-// double as a double in the low half of 16 bytes. The ABI form differs, so
-// every value is converted on its way in and out of argument and result
-// registers.
+// double as a double in the low half of 16 bytes, or with -musl as binary128.
+// The ABI form of the first two differs, so every value is converted on its way
+// in and out of argument and result registers.
 
 // extend makes the low bits of rd a canonical value of integer type t: after
 // an operation whose result may leave the range of t, and when a value arrives
@@ -37,6 +37,26 @@ func (g *elfGen) fpFromABI(v int, t TypeKind) {
 	if t == TypeFloat {
 		g.cb.emit(encFCVTSD(v, v))
 	}
+}
+
+// loadFPArg sets register v to the ABI form of the value addr of the FP type t,
+// and storeFPArg stores such a register to dst.
+func (g *elfGen) loadFPArg(addr IRAddr, v int, t TypeKind) {
+	if t == TypeQuad {
+		g.loadQuad(addr, v)
+		return
+	}
+	g.fpLoad(addr, v)
+	g.fpToABI(v, t)
+}
+
+func (g *elfGen) storeFPArg(v int, dst IRAddr, t TypeKind) {
+	if t == TypeQuad {
+		g.storeQuad(v, dst)
+		return
+	}
+	g.fpFromABI(v, t)
+	g.fpStore(v, dst)
 }
 
 // fpMove emits a load or store of the low elem bytes of register v.
@@ -169,8 +189,7 @@ func (g *elfGen) emitArg(p paramArg, loc argLoc) {
 		g.aggregateBase(p.addr, regX9)
 		g.structRegs(true, loc.abiType, first, regX9)
 	case loc.fp:
-		g.fpLoad(p.addr, v)
-		g.fpToABI(v, p.typ)
+		g.loadFPArg(p.addr, v, p.typ)
 	case loc.n == 2:
 		g.load128(p.addr, x, x+1)
 	default:
@@ -220,8 +239,7 @@ func (g *elfGen) emitCall(q Quad) {
 		}
 	case q.Dst.Kind == AddrNone:
 	case ret.fp:
-		g.fpFromABI(0, q.TypeHint)
-		g.fpStore(0, q.Dst)
+		g.storeFPArg(0, q.Dst, q.TypeHint)
 	case ret.n == 2:
 		g.store128(regX0, regX1, q.Dst)
 	default:
@@ -338,8 +356,7 @@ func (g *elfGen) emitParam(dst IRAddr, typ TypeKind, tag string, loc argLoc) {
 		}
 		g.structRegs(false, loc.abiType, first, regX9)
 	case loc.fp:
-		g.fpFromABI(v, typ)
-		g.fpStore(v, dst)
+		g.storeFPArg(v, dst, typ)
 	case loc.n == 2:
 		g.store128(x, x+1, dst)
 	default:
@@ -367,8 +384,7 @@ func (g *elfGen) emitReturn(q Quad) {
 		}
 		g.structRegs(true, ret, 0, regX9)
 	case ret.fp:
-		g.fpLoad(q.Src1, 0)
-		g.fpToABI(0, typ)
+		g.loadFPArg(q.Src1, 0, typ)
 	case ret.n == 2:
 		g.load128(q.Src1, regX0, regX1)
 	default:

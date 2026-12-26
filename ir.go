@@ -304,7 +304,7 @@ type IRLocal struct {
 	StructTag string   // struct type name, when Type is TypeStruct
 	Size      int      // size in bytes
 	Align     int      // required alignment in bytes
-	Inline    bool     // aggregate or 128-bit integer: an operand naming it means its address
+	Inline    bool     // aggregate or 16-byte scalar: an operand naming it means its address
 	IsVLA     bool     // the slot holds the address of storage allocated at run time
 
 	// A local that may share its storage is used, by name or through a

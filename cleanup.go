@@ -130,7 +130,7 @@ func (g *irGen) holdValue(v IRAddr, ct *CType) IRAddr {
 		return dst
 	case v.Kind != AddrLocal && v.Kind != AddrGlobal || ours:
 		return v
-	case is128(ct.Kind):
+	case isWide(ct.Kind):
 		dst := g.alloc128Slot()
 		g.storeLVal(lval{ct: ct, direct: dst}, v)
 		return dst
