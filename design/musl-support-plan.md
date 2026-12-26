@@ -442,6 +442,79 @@ mode from FPCR and raise the flags in FPSR.
 `LDBL_MANT_DIG` 113 musl's C code for the `l` functions. The harnesses compile with
 `-musl` in place of `-mlong-double-64` (`muslsrc.TargetFlags`).
 
+## Design: the assembler (2026-12-26)
+
+`gaston -c foo.s` and `foo.S`, file-scope asm and inline asm go through one
+assembler of gaston's own, in process. The host's gcc and as are not run.
+
+**One text, one table.** `asmparse.go` reads statements, expressions and operands;
+`asmtable*.go` holds the instructions. Inline asm, the linker's routines
+(`quadrt.go`) and files share both; what was `quadasm.go`'s own parser goes away. A
+row of the table is a mnemonic, the form of its operands and an encoder. SIMD
+rows are expanded for each arrangement (`4s`, `16b`), so matching stays a comparison.
+A row says nothing about the architecture version: gaston takes any instruction it
+knows whatever `.arch` says, where as refuses those that were not enabled.
+
+**Statements.** Comments out (`//`, `/* */`, `#` at the start of a line), then
+separation at newline and `;`. A statement is any number of labels, then a
+directive, a macro call, an assignment or an instruction. `.macro`, `.rept`, `.irp`
+and `.irpc` collect the text up to their end and read its expansion as input;
+errors name the file and line of the call.
+
+**Expressions** are trees; their value is `symbol - symbol + number`, any part of
+which may be missing. A relocation operator (`:lo12:`) belongs to the operand.
+
+**Symbols** are undefined, a place in a section, an expression (`.set`) or common.
+Binding, type, visibility and size are attributes that directives set in any
+order. `.L` names stay out of the symbol table. `1:` makes a new symbol each time;
+`1b` is the last one and `1f` the next.
+
+**Sections and the two passes.** An instruction has 4 bytes, always: there is no
+relaxation, a branch out of range is an error as with as. So the first pass places
+everything: a section is a list of fragments, and a new one begins only after what
+has an unknown size (`.uleb128`, `.org`, `.skip` and `.align` that depend on a later
+symbol). The second pass, at the end of the input, settles those sizes, dumps the
+literal pools and encodes the instructions whose operands had a symbol.
+
+**Fixups and relocations.** The encoder of an instruction with a symbol gets the
+operand's value and either fills the field, when the target is a local symbol of
+the same section and the field is relative to the place, or returns a relocation
+type, taken from the operator and the instruction. Data directives do the same with
+`ABS` and `PREL` types. A relocation against a local symbol becomes one against its
+section, as in as, except into a mergeable section with an addend.
+
+**The object** is written by the writer of the relocatable link (`relink.go`), whose
+sections, symbols and relocations the assembler fills in.
+
+**C files.** The object of a C file is made as before. If the file has file-scope
+asm, or inline asm that leaves its statement (a directive, a symbol of the
+outside), the assembler makes a second object, and the two become one by a
+relocatable link in which local names are shared: they are one translation unit. An
+inline asm statement is assembled apart, at a place that a local symbol of the C
+object names. One assembler serves the file, so a macro of a file-scope asm is
+known to later statements.
+
+**`.S`** is preprocessed in assembler mode: `__ASSEMBLER__`, unknown `#` lines and
+lone quotes left alone, `#` in a macro body no operator before other names. The
+line markers give errors their lines.
+
+**Emitted and not.** Mapping symbols `$x` and `$d` in sections with code; `.eh_frame`
+from `.cfi_*`, `.debug_frame` where `.cfi_sections` asks for it; the `.file` name as
+a symbol of type FILE. `.loc` and numbered `.file` are checked and make no line table:
+gaston writes no debug information. `.arch`, `.cpu` and `.arch_extension` are
+checked against the known names and change nothing.
+
+**Verified** against GNU as: every row over generated operands; random words that
+objdump prints, assembled again; directives by small files; and whole files (musl,
+OpenSSL, `gcc -S` of large programs) by sections, relocations and symbols.
+
+| File | Holds |
+|------|-------|
+| asmparse.go, asmexpr.go | text to statements, operands and expressions |
+| asmtable.go, asmtablefp.go, asmtablesimd.go, asmsysregs.go | the instructions |
+| asmfile.go, asmdirective.go, asmmacro.go, asmcfi.go | sections, symbols, directives, passes |
+| asmunit.go | C files: file-scope and inline asm |
+
 ## Mazarin kernel obligations
 
 Unchanged from v2: Linux-style entry stack with auxv (`AT_PHDR`, `AT_PHENT`,
