@@ -118,6 +118,7 @@ func parseArgs(args []string) (*options, error) {
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
 	floatingOptions, ofast, strictAlign = nil, false, false
+	picMode, picLevel, noPLT, defaultVisibility, tlsModelOption = picNone, 0, false, 0, tlsGlobalDynamic
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string
 next:
@@ -251,6 +252,7 @@ next:
 		// named by -nostdinc and -I. Ahead of -D and -U, which can change it.
 		o.defines = append(defineFlags{"__STDC_NO_THREADS__=1"}, o.defines...)
 	}
+	o.defines = append(picMacros(), o.defines...) // as above
 	warnWideFormats = !o.musl && !noStdInc && !o.freestanding
 	if o.deps.only || o.deps.onlyUser {
 		warnOpts.inhibit = true // as with GCC, -M implies -w

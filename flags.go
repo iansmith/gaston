@@ -32,9 +32,9 @@ var (
 // harmlessF are the -f options with nothing to do, as regular expressions of
 // what follows the f.
 var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
-	// There is no position independent code to turn off, and no PLT.
-	`no-pic`, `no-PIC`, `no-pie`, `no-PIE`, `(no-)?plt`, `(no-)?semantic-interposition`,
-	`visibility=.*`, `(no-)?section-anchors`,
+	// Only an optimization would make use of a definition that another library
+	// cannot replace.
+	`(no-)?semantic-interposition`, `(no-)?section-anchors`,
 	// Optimizations, which gaston does not make, or permissions it does not
 	// use. Most are named in gccOptimizerOptions.
 	`(no-)?omit-frame-pointer`, `(no-)?optimize-sibling-calls`, `(no-)?align-(functions|loops|jumps|labels)(=.*)?`,
@@ -158,9 +158,10 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		gnu89Inline = false
 	case "fdollars-in-identifiers", "fno-dollars-in-identifiers":
 		noDollars = name == "fno-dollars-in-identifiers"
-	case "fpic", "fPIC", "fpie", "fPIE":
-		o.note("%s: not supported: static non-PIC code is generated", arg)
 	default:
+		if handled, err := o.picOption(name); handled {
+			return true, err
+		}
 		switch {
 		case name == "":
 			return false, nil
