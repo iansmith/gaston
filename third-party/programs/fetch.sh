@@ -17,20 +17,48 @@ printf 'module programs-src\n' > "$SRC/go.mod"
 TMP=$(mktemp -d "$DL/tmp.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
+# urls <url>: the places to get it from. Which one answers does not matter: the
+# checksum decides.
+urls() {
+	echo "$1"
+	case $1 in
+	https://ftp.gnu.org/gnu/*)
+		echo "https://mirrors.kernel.org/gnu/${1#https://ftp.gnu.org/gnu/}"
+		echo "https://ftpmirror.gnu.org/gnu/${1#https://ftp.gnu.org/gnu/}"
+		;;
+	https://download.savannah.gnu.org/releases/*)
+		echo "https://download-mirror.savannah.gnu.org/releases/${1#https://download.savannah.gnu.org/releases/}"
+		;;
+	esac
+}
+
+# get <url> [-4]: into $TMP/dl. One that stalls for 30 seconds is given up.
+get() {
+	curl ${2:-} -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 30 -o "$TMP/dl" "$1"
+}
+
+# download <sha256> <url>: into $TMP/dl, from the first place that has it.
+download() {
+	for url in $(urls "$2"); do
+		if get "$url" || get "$url" -4; then
+			echo "$1  $TMP/dl" | sha256sum -c - >/dev/null 2>&1 && return
+			echo "fetch.sh: checksum mismatch for $url, $(wc -c < "$TMP/dl") bytes" >&2
+		else
+			echo "fetch.sh: cannot download $url" >&2
+		fi
+	done
+	return 1
+}
+
 # fetch <directory the tarball unpacks to> <file name> <sha256> <url>
 fetch() {
-	dir=$1 tarball=$DL/$2 sum=$3 url=$4
+	dir=$1 tarball=$DL/$2 sum=$3
 	if ! echo "$sum  $tarball" | sha256sum -c - >/dev/null 2>&1; then
 		# Some sites do not answer at times, or send something else.
 		for wait in 5 20 60 0; do
-			why="cannot download $url"
-			if curl -fsSL --connect-timeout 20 -o "$TMP/dl" "$url" ||
-				curl -4 -fsSL --connect-timeout 20 -o "$TMP/dl" "$url"; then
-				why="checksum mismatch for $url, $(wc -c < "$TMP/dl") bytes"
-				echo "$sum  $TMP/dl" | sha256sum -c - >/dev/null 2>&1 && break
-			fi
-			[ $wait -gt 0 ] || die "$why"
-			echo "fetch.sh: $why; trying again" >&2
+			download "$sum" "$4" && break
+			[ $wait -gt 0 ] || die "$2: not to be had"
+			echo "fetch.sh: $2: trying again in $wait seconds" >&2
 			sleep $wait
 		done
 		mv "$TMP/dl" "$tarball"
