@@ -43,6 +43,7 @@ const (
 	attrCopy     // the attributes of another declaration: copyattr.go
 
 	attrTransparent // of a union type: transparentunion.go
+	attrTarget      // armfeature.go
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -71,6 +72,7 @@ var attrKinds = map[string]attrKind{
 	"always_inline": attrAlwaysInline,
 
 	"noreturn": attrNoReturn,
+	"target":   attrTarget,
 
 	"copy": attrCopy,
 
@@ -99,7 +101,7 @@ var ignoredAttrs = attrSet(
 	// What they ask for or allow is an optimization, and gaston does not
 	// inline, clone, reorder, vectorize or reason from types or contracts.
 	"noinline", "noclone", "noipa", "no_icf", "flatten", "artificial",
-	"cold", "hot", "leaf", "optimize", "no_reorder", "simd", "target", "target_clones",
+	"cold", "hot", "leaf", "optimize", "no_reorder", "simd", "target_clones",
 	"const", "pure", "malloc", "nothrow", "returns_nonnull", "nonnull",
 	"alloc_size", "alloc_align", "assume_aligned", "assume", "may_alias", "noplt",
 	"tls_model", "externally_visible",
@@ -329,6 +331,8 @@ type SymbolAttrs struct {
 
 	Used, AlwaysInline bool // on a function: see ondemand.go
 
+	target *armTarget // what an attribute or a pragma said last: armfeature.go
+
 	NoReturn bool            // a call of it does not return: noreturn.go
 	held     map[string]bool // the attributes of conflictingAttrs that it has: noreturn.go
 }
@@ -469,7 +473,7 @@ func (l *lexer) endDecl() {
 // functionOnly reports whether an attribute of the kind k says something about
 // a function and nothing else. gcc ignores it on anything else, with a warning.
 func functionOnly(k attrKind) bool {
-	return k == attrConstructor || k == attrDestructor || k == attrGNUInline || k == attrReturnsTwice
+	return k == attrConstructor || k == attrDestructor || k == attrGNUInline || k == attrReturnsTwice || k == attrTarget
 }
 
 // symbolOnly reports whether an attribute of the kind k says something about
@@ -621,12 +625,13 @@ func (l *lexer) misplaced(a declAttr) {
 type lexPos struct {
 	pos int
 	srcPos
-	vis int // see lexer.vis
+	vis    int // see lexer.vis
+	target *armTarget
 }
 
-func (l *lexer) here() lexPos { return lexPos{l.pos, l.srcPos, l.vis} }
+func (l *lexer) here() lexPos { return lexPos{l.pos, l.srcPos, l.vis, l.target} }
 
-func (l *lexer) goTo(p lexPos) { l.pos, l.srcPos, l.vis = p.pos, p.srcPos, p.vis }
+func (l *lexer) goTo(p lexPos) { l.pos, l.srcPos, l.vis, l.target = p.pos, p.srcPos, p.vis, p.target }
 
 // attribute checks the attribute name and its argument, if it has one, and
 // returns it as it is to be applied. ok is false if it says nothing or cannot
@@ -667,6 +672,11 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 		a.str, _ = attrString(arg)
 		a.str, _, _ = strings.Cut(a.str, "\x00")
 		ok = a.str != ""
+	case attrTarget:
+		if a.str, ok = targetArgs(arg); !ok {
+			l.Error("attribute 'target' argument not a string")
+			return a, false
+		}
 	case attrVisibility:
 		// Judged where the attribute counts, as the priorities below.
 		a.str, ok = attrString(arg)
@@ -1040,7 +1050,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		l.alignTypedefs(typedefs, attrs)
 		return nodes
 	}
-	if len(attrs) == 0 && l.vis == noVisibility && l.visBefore == noVisibility {
+	if len(attrs) == 0 && l.vis == noVisibility && l.visBefore == noVisibility && l.target == nil && l.targetBefore == nil {
 		return nodes
 	}
 	var decls []*Node
@@ -1066,6 +1076,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		}
 	}
 	l.pragmaVisibility(decls)
+	l.declaredTarget(decls, attrs)
 	return nodes
 }
 
@@ -1342,6 +1353,9 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 	for _, n := range decls {
 		if s := l.symAttrs[n.Name]; s != nil && (n.Kind == KindVarDecl || n.Kind == KindFunDecl) {
 			n.IsWeak = s.Weak
+			if n.Target == nil {
+				n.Target = s.target
+			}
 			n.SectionName = s.Section
 		}
 	}

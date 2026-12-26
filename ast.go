@@ -366,6 +366,7 @@ type Node struct {
 	NoProto       bool      // for KindFunDecl: declared as f(), parameter types unknown
 	Parens        bool      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
+	Target        *armTarget              // KindFunDecl: the architecture it is for, nil for the command's (armfeature.go)
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
 	Vectors       map[string]bool         // KindProgram only: the tags of the vector types in use (vector.go)
 	Nodiscard     map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)

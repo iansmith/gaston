@@ -24,6 +24,7 @@ type irGen struct {
 	globals         map[string]*IRGlobal
 	sections        map[string]sectionUser // the named ones that hold variables (rodata.go)
 	locals          map[string]localInfo
+	target          armTarget         // of the function
 	inlineOnly      map[string]*Node  // functions with an inline definition only (globals.go)
 	inlineCopies    []*Node           // local copies of them to generate
 	funcEnds        map[*Node]funcEnd // see noreturnwarn.go
@@ -298,7 +299,7 @@ func (g *irGen) genFunc(n *Node) {
 	g.labelN = 0
 	g.lives, g.flow = slotLives{}, flowMarks{noReturn: g.promisedNoReturn(n)}
 	g.locals = make(map[string]localInfo)
-	g.currentFuncName = n.Name
+	g.currentFuncName, g.target = n.Name, targetOf(n)
 	g.staticLocals = make(map[string]string)
 	g.lattices = localLattices(n, g.globalLattices)
 

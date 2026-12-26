@@ -501,6 +501,7 @@ var attributeUses = map[string]string{
 	"no_instrument_function": "void f(void) __attribute__((no_instrument_function));",
 	"cleanup":                "void done(int *p); void f(void) { int v __attribute__((cleanup(done))) = 0; }",
 	"used":                   "static int v __attribute__((used));",
+	"target":                 "__attribute__((target(\"+crc\"))) int f(void) { return 1; }",
 	"always_inline":          "static inline __attribute__((always_inline)) int f(void) { return 1; }",
 	"mode":                   "int v __attribute__((mode(DI)));",
 
@@ -522,7 +523,7 @@ func TestHasAttributeClaims(t *testing.T) {
 	names = append(names, slices.Collect(maps.Keys(ignoredAttrs))...)
 	slices.Sort(names)
 	names = slices.Compact(names)
-	if len(names) != 16+1+78+3 { // acted on, "mode", dropped, and three of the standard only
+	if len(names) != 17+1+77+3 { // acted on, "mode", dropped, and three of the standard only
 		t.Errorf("%d attributes", len(names))
 	}
 	for _, name := range names {

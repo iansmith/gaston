@@ -52,6 +52,7 @@ type options struct {
 	linkerArgs    []string // -Wl, -Xlinker, -z and -e
 	linkerVersion bool     // -Wl,--version
 	linkVerbose   bool     // -Wl,--verbose
+	archGiven     bool     // -march=, which -mcpu= does not change
 	noA53Fix      bool     // -mno-fix-cortex-a53-843419
 	a53Fix        *a53Fix  // -Wl,--fix-cortex-a53-843419, whatever -m says
 	relocatable   bool     // -r: the output is an object (relink.go)
@@ -118,7 +119,7 @@ func parseArgs(args []string) (*options, error) {
 		"trigraphs": &trigraphsOption,
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
-	floatingOptions, ofast, strictAlign = nil, false, false
+	floatingOptions, ofast, strictAlign, commandTarget = nil, false, false, archTarget("armv8-a")
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string
 next:

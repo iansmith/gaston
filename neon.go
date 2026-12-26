@@ -406,6 +406,10 @@ func (g *irGen) genIntrinsic(n *Node) IRAddr {
 	if f == nil {
 		f = theNeonFuncs().acle[n.Name]
 	}
+	if !g.target.allows(f) {
+		g.pos = n.Pos
+		panic(layoutError{err: fmt.Errorf("inlining failed in call to 'always_inline' '%s': target specific option mismatch", n.Name)})
+	}
 	slots := g.collectCallArgs(n.Children, f.typ)
 	constants := make([]int, len(slots))
 	var args []simdArg
