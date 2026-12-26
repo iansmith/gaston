@@ -31,7 +31,6 @@
 package main
 
 import (
-	"math"
 	"strings"
 )
 
@@ -103,7 +102,7 @@ func (st *symTable) evalAbs(name string, n *Node) (constVal, bool) {
 		return constVal{}, false
 	}
 	if v.isFP {
-		v.fval = math.Abs(v.fval)
+		v.fval = v.fval.abs()
 	} else if v.ival < 0 && !isUnsignedType(kind) {
 		v.ival = canonConst(-v.ival, kind)
 	}
@@ -118,6 +117,9 @@ func (g *irGen) genAbs(n *Node, name string) (IRAddr, bool) {
 	}
 	param, kind := absTypes(name, n)
 	x, dst := g.convert(g.builtinArg(n, 0), param, kind), g.newTemp()
+	if kind == TypeQuad {
+		return g.quadAbs(x), true
+	}
 	if isFPType(kind) {
 		g.emit(Quad{Op: IRFAbs, Dst: dst, Src1: x})
 		return dst, true

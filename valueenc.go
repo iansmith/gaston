@@ -146,6 +146,10 @@ func (g *elfGen) emit128ToFP(q Quad) {
 	cb.emit(encLSLimm(regX3, regX3, 52)) // bits of 2^(64-s)
 	cb.emit(encFMOVfromGP(1, regX3))
 	cb.emit(encFMULD(0, 0, 1))
+	if q.TypeHint == TypeFloat { // 2^128 is a double, but infinity as a float
+		cb.emit(encFCVTDS(0, 0))
+		cb.emit(encFCVTSD(0, 0))
+	}
 	cb.emitB(done)
 	cb.defineLabel(small)
 	g.emitIntToFP(0, regX0, true, q.TypeHint)

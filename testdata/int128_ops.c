@@ -21,5 +21,8 @@ int main(void) {
 	if (a) printf("a\n"); while (s) break; s++; p(s); s--; p(s); --s; p(s); s += 10; p(s); s *= -3; p(s); s <<= 70; p(s); s >>= 65; p(s);
 	i = (int)s; printf("%d\n", i); { unsigned char c = s; printf("%d\n", c); }
 	a = l ? a : 1; p(a); a = l > 0 ? a : 1; p(a); p(s--); p(s);
+	/* Above the largest float the result is infinite, or the largest: a tie goes to even. */
+	a = ~(u128)0; printf("%lx %d\n", B((float)a), (float)a > 3.5e38); printf("%lx\n", B((float)(a << 103)));
+	printf("%lx %lx\n", B((float)(a << 103 << 1)), B((float)((a << 103) - 1))); printf("%lx\n", B((double)a));
 	return 0;
 }

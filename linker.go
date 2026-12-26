@@ -759,7 +759,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 	}
 	// And the routine that makes written instructions runnable (clearcache.go).
-	for _, p := range slices.Concat(lseHelpers, selectCachePrims(objs)) {
+	for _, p := range slices.Concat(lseHelpers, selectCachePrims(objs), selectQuadPrims(objs)) {
 		cb.defineLabel(p.name)
 		for _, alias := range p.aliases {
 			cb.defineLabel(alias)

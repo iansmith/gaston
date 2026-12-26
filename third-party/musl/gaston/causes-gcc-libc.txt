@@ -1,12 +1,12 @@
-measured on: master 3c2c1430943c98777370faddbc6e88a02d6e7b0a
+measured on: master fce7a008e98b73efdf05ab5ef6d312ecf5c31089
 mode: gcc-libc, runner: the reference's gcc-built runtest
 musl: 1308 of 1308 files compile
-target tests (PASS in the gcc reference, less deferred): 399
-matching the target: 343
+target tests (PASS in the gcc reference, less deferred): 407
+matching the target: 407
   of which compile-only header checks: 77
-not counted, a long double crosses between the compilers: 56 (2 of them pass)
+  of which check nothing, their tables are empty for binary128: 62
 mismatches:
-all 419 tests: PASS 349 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 68 TIMEOUT 0
+all 419 tests: PASS 410 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 7 TIMEOUT 0
 
 == BUILDFAIL: test or helper does not compile, by first error (0)
 
@@ -21,61 +21,3 @@ all 419 tests: PASS 349 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 68 TIMEOUT 0
 == FAIL, CRASH, TIMEOUT: by first output line (0)
 
 == output of the tests that ran and did not pass
-
-== not counted: target tests that pass a long double between the compilers (56)
-  math/acosl FAIL: acosl format %La
-  math/asinl FAIL: asinl format %La
-  math/atan2l FAIL: atan2l format %La
-  math/atanhl FAIL: atanhl format %La
-  math/atanl FAIL: atanl format %La
-  math/cbrtl FAIL: cbrtl format %La
-  math/ceill FAIL: ceill format %La
-  math/copysignl FAIL: copysignl format %La
-  math/coshl FAIL: coshl format %La
-  math/cosl FAIL: cosl format %La
-  math/erfl FAIL: erfl format %La
-  math/exp10l FAIL: exp10l format %La
-  math/expl FAIL: expl format %La
-  math/expm1l FAIL: expm1l format %La
-  math/fabsl PASS: format %La
-  math/fdiml FAIL: fdiml format %La
-  math/floorl FAIL: floorl format %La
-  math/fmal FAIL: fmal format %La
-  math/fmaxl FAIL: fmaxl format %La
-  math/fminl FAIL: fminl format %La
-  math/fmodl FAIL: fmodl format %La
-  math/fpclassify PASS: format %La
-  math/frexpl FAIL: format %La frexpl
-  math/hypotl FAIL: format %La hypotl
-  math/ilogbl FAIL: format %La ilogbl
-  math/ldexpl FAIL: format %La ldexpl
-  math/lgammal_r FAIL: format %La lgammal_r
-  math/llrintl FAIL: format %La llrintl
-  math/llroundl FAIL: format %La llroundl
-  math/log10l FAIL: format %La log10l
-  math/log1pl FAIL: format %La log1pl
-  math/log2l FAIL: format %La log2l
-  math/logbl FAIL: format %La logbl
-  math/logl FAIL: format %La logl
-  math/lrintl FAIL: format %La lrintl
-  math/lroundl FAIL: format %La lroundl
-  math/modfl FAIL: format %La modfl
-  math/nearbyintl FAIL: format %La nearbyintl
-  math/nextafterl FAIL: format %La nextafterl
-  math/nexttoward FAIL: format %La nexttoward
-  math/nexttowardf FAIL: format %La nexttowardf
-  math/nexttowardl FAIL: format %La nexttowardl
-  math/pow10l FAIL: format %La pow10l
-  math/remainderl FAIL: format %La remainderl
-  math/remquol FAIL: format %La remquol
-  math/rintl FAIL: format %La rintl
-  math/roundl FAIL: format %La roundl
-  math/scalblnl FAIL: format %La scalblnl
-  math/scalbnl FAIL: format %La scalbnl
-  math/sincosl FAIL: format %La sincosl
-  math/sinhl FAIL: format %La sinhl
-  math/sinl FAIL: format %La sinl
-  math/sqrtl FAIL: format %La sqrtl
-  math/tanhl FAIL: format %La tanhl
-  math/tanl FAIL: format %La tanl
-  math/truncl FAIL: format %La truncl

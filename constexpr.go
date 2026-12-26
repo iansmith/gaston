@@ -10,13 +10,13 @@ import (
 // value, or an address constant (a symbol, literal or label plus ival bytes).
 type constVal struct {
 	isFP    bool
-	fval    float64
+	fval    quad
 	rounded bool // fval is not all of a long double: see roundsLongDouble
 	// A complex value has cplx set. With floating parts it has isFP too, its
 	// real part in fval and its imaginary part in imag; with integer parts the
 	// real part is in ival and the imaginary part in iimag.
 	cplx  bool
-	imag  float64
+	imag  quad
 	iimag int64
 
 	ival int64 // integer value, or addend of an address
@@ -115,7 +115,7 @@ func boolConst(b bool) (constVal, bool) {
 // isTrue reports the truth value; the address of an object is never null.
 func (v constVal) isTrue() bool {
 	if v.isFP {
-		return v.fval != 0 || v.imag != 0
+		return !v.fval.isZero() || !v.imag.isZero()
 	}
 	return v.isAddr() || v.ival != 0 || v.iimag != 0 || v.hi != 0 || v.ihi != 0
 }
@@ -157,8 +157,8 @@ func (v constVal) convert(from, to TypeKind) (constVal, bool) {
 			v = constVal{isFP: true, fval: int128ToFPConst(v.ival, v.hi, from, to)}
 		} else if !v.isFP {
 			v = constVal{isFP: true, fval: intToFPConst(v.ival, from, to)}
-		} else if to == TypeFloat {
-			v.fval = float64(float32(v.fval))
+		} else {
+			v.fval = roundFP(v.fval, to)
 		}
 		v.rounded = v.rounded && to == TypeLongDouble
 		return v, true
@@ -273,7 +273,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		case "+":
 			return v, true
 		case "-":
-			v.fval, v.ival = -v.fval, canonConst(-v.ival, n.Type)
+			v.fval, v.ival = v.fval.neg(), canonConst(-v.ival, n.Type)
 			v.code, v.minus = v.minus, v.code
 			return v, true
 		case "~":
@@ -329,8 +329,9 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 			x, xok := st.evalConst(n.Children[0])
 			y, yok := st.evalConst(n.Children[1])
 			if xok && yok {
-				x, xok = x.convert(n.Children[0].Type, TypeDouble)
-				y, yok = y.convert(n.Children[1].Type, TypeDouble)
+				t := quietCompareType(n)
+				x, xok = x.convert(n.Children[0].Type, t)
+				y, yok = y.convert(n.Children[1].Type, t)
 			}
 			if xok && yok {
 				return boolConst(quietCompare(n.Name, x.fval, y.fval))

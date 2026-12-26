@@ -27,7 +27,8 @@ const (
 	TypeTypeof                 // sentinel: typeof(expr) — resolved to real type by semcheck
 	TypeInt128                 // __int128 / __int128_t (signed 128-bit integer, 16 bytes)
 	TypeUint128                // __uint128_t / unsigned __int128 (unsigned 128-bit integer, 16 bytes)
-	TypeLongDouble             // long double (16-byte quad, AArch64 binary128; arithmetic uses low 64 bits as double)
+	TypeLongDouble             // long double of the default runtime: a double in the low half of 16 bytes
+	TypeQuad                   // long double with -musl: IEEE binary128 (quad.go)
 	TypeSignedChar             // signed char
 	TypeBool                   // _Bool (1 byte, holds 0 or 1)
 )
@@ -127,7 +128,7 @@ func isUnsignedType(t TypeKind) bool {
 
 // isFPType reports whether t is a floating-point type (float, double, or long double).
 func isFPType(t TypeKind) bool {
-	return t == TypeFloat || t == TypeDouble || t == TypeLongDouble
+	return t == TypeFloat || t == TypeDouble || t == TypeLongDouble || t == TypeQuad
 }
 
 // isPtrType reports whether t is a pointer type (holds an address).
@@ -330,7 +331,7 @@ type Node struct {
 	Pointee       *CType   // non-nil when Type == TypePtr: describes the pointee type
 	Name          string   // identifier
 	Val           int      // numeric literal or array size
-	FVal          float64  // floating-point literal value (KindFNum)
+	FVal          quad     // floating-point literal value (KindFNum), one that Type has
 	Op            string   // binary operator string: "+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!="
 	StructTag     string   // for TypeStruct: the struct type name; for TypePtr-to-struct nodes: propagated from Pointee.Tag
 	Children      []*Node

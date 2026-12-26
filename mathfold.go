@@ -57,7 +57,7 @@ func (st *symTable) evalMathBuiltin(n *Node) (constVal, bool) {
 	if base == "" || len(n.Children) != len(args) {
 		return none, false
 	}
-	var x [3]float64
+	var x [3]quad
 	var count int64
 	rounded := false
 	for i, c := range n.Children {
@@ -79,17 +79,21 @@ func (st *symTable) evalMathBuiltin(n *Node) (constVal, bool) {
 	if !builtin && !st.libraryCall(name) {
 		return none, false
 	}
-	bits := uint(53)
-	if t == TypeFloat {
-		bits = 24
-	}
 	if base == "ilogb" {
-		if x[0] == 0 || math.IsInf(x[0], 0) || math.IsNaN(x[0]) {
+		if x[0].isZero() || !x[0].isFinite() {
 			return none, false
 		}
-		return constVal{ival: int64(math.Logb(x[0]))}, true
+		return constVal{ival: int64(x[0].exponent())}, true
 	}
-	r, exact, ok := foldMath(base, x, count, bits)
+	var r quad
+	var exact, ok bool
+	if t == TypeQuad {
+		r, exact, ok = foldMathQuad(base, x, count)
+	} else {
+		var v float64
+		v, exact, ok = foldMath(base, [3]float64{x[0].float64(), x[1].float64(), x[2].float64()}, count, uint(fpPrecision(t)))
+		r = quadOf(v)
+	}
 	if !ok {
 		return none, false
 	}
@@ -97,10 +101,10 @@ func (st *symTable) evalMathBuiltin(n *Node) (constVal, bool) {
 		return constVal{isFP: true, fval: r, rounded: t == TypeLongDouble && (rounded || !exact)}, true
 	}
 	to := n.Type
-	if limit := math.Ldexp(1, intBits(to)-1); !(r >= -limit && r < limit) {
+	if !fitsInteger(r, to) {
 		return none, false
 	}
-	return constVal{ival: int64(r)}, true
+	return constVal{ival: fpToIntConst(r, to)}, true
 }
 
 // foldMath computes the function name of mathArgs, its value rounded to a
@@ -199,7 +203,7 @@ func foldMath(name string, x [3]float64, count int64, bits uint) (v float64, exa
 		}
 		return a, true, true
 	}
-	r := bigFunction(name, a)
+	r := bigFunction(name, toBig(workBits(a), a), 1100)
 	if r == nil {
 		return 0, false, false
 	}
@@ -289,24 +293,27 @@ func foldPow(a, b float64, bits uint) (v float64, exact, ok bool) {
 }
 
 // bigFunction computes a function of one argument, finite and not 0. It returns
-// nil where the function has no finite value.
-func bigFunction(name string, a float64) *big.Float {
-	prec := workBits(a)
-	x, one := toBig(prec, a), bigInt(prec, 1)
-	size := math.Abs(a)
+// nil where the function has no finite value, and where the argument is so
+// large, above limit, that the exponential of it is out of any range.
+func bigFunction(name string, x *big.Float, limit float64) *big.Float {
+	prec, one := x.Prec(), bigInt(x.Prec(), 1)
+	magnitude := new(big.Float).Abs(x)
+	size, _ := magnitude.Float64()
+	unit := magnitude.Cmp(one) // of |x| to 1
+	negative := x.Sign() < 0
 	switch name {
 	case "sqrt":
-		if a < 0 {
+		if negative {
 			return nil
 		}
 		return bigSqrt(x)
 	case "cbrt":
 		return bigCbrt(x)
 	case "log", "log2", "log10":
-		if a < 0 {
+		if negative {
 			return nil
 		}
-		if a == 1 {
+		if unit == 0 {
 			return newBig(prec)
 		}
 		ln := bigLog(x)
@@ -318,7 +325,7 @@ func bigFunction(name string, a float64) *big.Float {
 		}
 		return ln
 	case "log1p":
-		if a <= -1 {
+		if negative && unit >= 0 {
 			return nil
 		}
 		return bigLog(bigAdd(one, x))
@@ -334,61 +341,60 @@ func bigFunction(name string, a float64) *big.Float {
 	case "atan":
 		return bigAtan(x)
 	case "asin", "acos":
-		if size > 1 {
+		if unit > 0 {
 			return nil
 		}
 		other := bigSqrt(bigSub(one, bigMul(x, x)))
 		if name == "asin" {
 			return bigAtan2(x, other)
 		}
-		if a == 1 {
+		if unit == 0 && !negative {
 			return newBig(prec)
 		}
-		if a == -1 {
+		if unit == 0 {
 			return bigPi(prec)
 		}
 		return bigAtan2(other, x)
 	case "asinh":
-		x.Abs(x)
-		r := bigLog(bigAdd(x, bigSqrt(bigAdd(bigMul(x, x), one))))
-		if a < 0 {
+		r := bigLog(bigAdd(magnitude, bigSqrt(bigAdd(bigMul(x, x), one))))
+		if negative {
 			r.Neg(r)
 		}
 		return r
 	case "acosh":
-		if a < 1 {
+		if negative || unit < 0 {
 			return nil
 		}
-		if a == 1 {
+		if unit == 0 {
 			return newBig(prec)
 		}
 		return bigLog(bigAdd(x, bigSqrt(bigSub(bigMul(x, x), one))))
 	case "atanh":
-		if size >= 1 {
+		if unit >= 0 {
 			return nil
 		}
 		return bigShift(bigLog(bigDiv(bigAdd(one, x), bigSub(one, x))), -1)
 	case "tanh":
 		if size > 400 {
-			return bigInt(prec, int64(math.Copysign(1, a))) // but for its last bits, which are none of the result
+			return bigInt(prec, int64(x.Sign())) // but for its last bits, which are none of the result
 		}
 		e := bigExpm1(bigShift(x, 1))
 		return bigDiv(e, bigAdd(e, bigInt(prec, 2)))
 	case "expm1":
-		if size > 1100 {
-			if a > 0 {
+		if size > limit {
+			if !negative {
 				return nil
 			}
 			return bigInt(prec, -1)
 		}
 		return bigExpm1(x)
 	case "exp10", "pow10":
-		if a == math.Trunc(a) && size < 400 {
+		if x.IsInt() && size < 5000 {
 			p := bigInt(1200, 1)
 			for range int(size) {
 				p = bigMul(p, bigInt(1200, 10))
 			}
-			if a < 0 {
+			if negative {
 				p = bigDiv(bigInt(1200, 1), p)
 			}
 			return p
@@ -397,7 +403,7 @@ func bigFunction(name string, a float64) *big.Float {
 	case "exp2":
 		x = bigMul(x, bigLn2(prec))
 	}
-	if size > 1100 {
+	if size > limit {
 		return nil
 	}
 	switch name {

@@ -27,7 +27,7 @@ func TestBuild(t *testing.T) {
 		"musl/src/a/good.c":             "#include <api.h>\nint good(void) { return _XOPEN_SOURCE; }\n",
 		"musl/src/a/bad.c":              "#include <stdarg.h>\nint bad;\n",
 		"musl/src/a/asm.c":              "int asm_user(void) { __asm__(\"nop\"); return 0; }\n",
-		"musl/src/a/ld.c":               "#if __SIZEOF_LONG_DOUBLE__ != 8\n#error long double is not 8 bytes\n#endif\nint ld;\n",
+		"musl/src/a/ld.c":               "#if __LDBL_MANT_DIG__ != 113\n#error long double is not binary128\n#endif\nint ld;\n",
 		"musl/src/ldso/dlsym.c":         "int dlsym_generic;\n",
 		"musl/src/ldso/aarch64/dlsym.s": "must not be assembled\n",
 		"overlay/generated/version.h":   "",
@@ -67,7 +67,7 @@ func TestBuild(t *testing.T) {
 	for _, want := range []string{
 		"ok\tsrc/a/good.c\t",
 		"ok\tcrt/crt1.c\t",
-		"ok\tsrc/a/ld.c\t",      // -mlong-double-64: the overlay's float.h says 53 mantissa bits
+		"ok\tsrc/a/ld.c\t",      // -musl: long double is binary128
 		"failed\tsrc/a/bad.c\t", // -nostdinc: musl/ has no stdarg.h here
 		"failed\tcrt/rcrt1.c\t",
 		"failed\tsrc/a/asm.c\t", // never compiled without its asm

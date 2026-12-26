@@ -82,7 +82,7 @@ second entry that avoids the construct, so that the rest of it is still checked:
 | `mbedtls-no-asm` | a user configuration file, the package's own switch (`MBEDTLS_USER_CONFIG_FILE`), that takes out `MBEDTLS_HAVE_ASM` (inline asm, reduction 6) and `MBEDTLS_AESCE_C` (AES through `<arm_neon.h>`, reduction 9; gaston does not define `__ARM_NEON`, so the package leaves that code out by itself under gaston, and the self-test would say "using AESCE" in the gcc build alone) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
 | `stb-no-simd` | `-DSTBI_NO_SIMD`, the package's own switch: `stb_image.h` includes `<arm_neon.h>` on any AArch64 (reduction 9) |
-| `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run (reduction 16) |
+| `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run; kept since reduction 16 is fixed |
 
 `bc` needed none in the end: it is written with K&R definitions, which compile
 since PR #100, and it passes.
@@ -120,7 +120,8 @@ SQLite has no tests either. Its run step answers `workloads/buildsys-sqlite.sql`
 (joins, grouping, window functions, recursive queries, REALs, transactions,
 integrity checks) and must print `buildsys-sqlite.out`, the musl-gcc build's
 279 lines, byte for byte. `quote()` of a REAL is left out: it writes more than 17
-digits one way or another as `long double` is wider than `double` or not.
+digits one way or another as `long double` is wider than `double` or not, which
+it was not under `-musl` when the step was written.
 `sqlite3.c` (257,679 lines) takes gaston 1.6 s and `musl-gcc -O0` 4.0 s.
 
 BusyBox 1.36.1 is `make defconfig` without `tc`, whose source needs the CBQ
@@ -202,8 +203,7 @@ of processor time).
 CPython 3.12.7 is a static `python` with 89 C modules built in
 (`workloads/buildsys-python-config.sh`: `MODULE_BUILDTYPE=static`, zlib from
 this run, no other library). Nothing had to be fixed or reduced: it compiles
-and links as it is, and `pyconfig.h` differs from the reference's in the size
-of `long double` alone. The configure step says three things of the build and
+and links as it is, and `pyconfig.h` is the reference's. The configure step says three things of the build and
 nothing of the sources. Six modules of the test suite must be shared libraries
 and are left out. `_testinternalcapi`, which many tests want, has a weak
 definition of one function for the program that writes the frozen modules. And
@@ -306,11 +306,11 @@ that it checked nothing and exits with status 0.
 
 ## What the failures are (master after PR #122)
 
-45 of the 47 entries pass. `stb` (`<arm_neon.h>`, reduction 9) does not compile, and has a
+46 of the 47 entries pass. `stb` (`<arm_neon.h>`, reduction 9) does not compile, and has a
 second entry that avoids the construct and passes. `brotli`, `xxhash` and `mbedtls` pass since
 gaston compiles the inline asm they have (reduction 6).
 `onig` passes since universal character names exist (reduction 11).
-`tcc-self` gives wrong output (reduction 16). Every other program passes as its authors wrote it, LibTomMath
+`tcc-self` passes since `long double` is binary128 (reduction 16). Every other program passes as its authors wrote it, LibTomMath
 with its 128-bit product among them.
 
 Each failure is the first one the program meets, reduced to a file in
@@ -341,7 +341,7 @@ ordinary C each one stops:
 | 13 | `mode-attribute.c` | fixed by PR #108 (it was: `__attribute__((mode(TI)))` and the other integer modes are an error; before batch 29 they were ignored, and the 128-bit product silently had 64 bits) | ltm |
 | 14 | `iec-559-macros.c` | fixed by PR #109 for the names gcc itself predefines (it was: `__GCC_IEC_559` and `__FLT_EVAL_METHOD__` are not predefined); `<stdc-predef.h>` is glibc's and is not included, as under musl-gcc | ltm and ltm-32bit, which pass now |
 | 15 | `movw-relocation.s` | fixed by PR #109 (it was: the linker refuses `R_AARCH64_MOVW_UABS_*`, an absolute address in the immediates of MOVZ and MOVK); an object for the assembler, since neither gcc nor gaston writes that from C | tcc-self: every object TinyCC writes |
-| 16 | `long-double-size.c` | `long double` has 8 bytes under `-mlong-double-64`, which the harness passes because the musl that gaston builds is built with it; gcc's has 16 | tcc-self: a tcc built that way refuses every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it cannot compile itself |
+| 16 | `long-double-size.c` | fixed: `long double` is binary128 under `-musl` (it was: 8 bytes, since musl was built with `-mlong-double-64`; gcc's has 16) | tcc-self, which passes now: a tcc built that way refused every long double constant ("can't cross compile long double constants"), `tcc.c` has some, so it could not compile itself |
 | 17 | `unused-static-inline.c` | fixed by PR #112 (it was: a static function that is declared inline is compiled although nothing refers to it, so what it calls has to exist; gcc compiles it only if something compiled refers to it, at -O0 too) | dash-tools: `mksyntax.c` includes `parser.h`, whose inline functions call into the parser; any file that includes a header for part of what it defines |
 | 18 | `relocatable-link.sh` | fixed on this branch (it was: `-r` is refused, "not supported: the linker makes executables only"); `relink.go` links objects into one object, held to GNU ld's `-r` by `TestRelocatableAgainstLd` | busybox: Kbuild links the objects of a directory into `built-in.o` with `$(LD) -r`, and LD is `$(CC) -nostdlib` |
 | 19 | `cc-option-probe.sh` | fixed on this branch (it was: `-S` is an unrecognized option, so Kbuild's `cc-option`, which compiles nothing with `-S -o /dev/null -xc /dev/null`, hears "no" about every option); `-S` with the output thrown away is a whole compile that writes nothing, and with another output an error | no build, and that is the harm: BusyBox was built without the 30 options that its `Makefile.flags` asks about, `-std=gnu99` and `-funsigned-char` among them, and nothing said so |
@@ -379,10 +379,6 @@ temporary had its own stack slot for the whole function, so `JS_CallInternal`
 took 43,552 bytes against gcc -O0's 1,696. Temporaries that are not needed at
 the same time share storage now, and it takes 3,344.
 
-`tcc-self` gives wrong output at its first step: the tcc that gaston built does
-not compile `tcc.c` (reduction 16). The rest of it was checked by hand with the
-objects that gcc's tcc wrote: gaston's linker and musl make a second tcc of
-them that compiles all 82 programs to the same bytes as the one gcc's linker
-made, and 80 of the programs print the same; the two with long double constants
-print other numbers, because they pass 16 bytes to a `printf` that reads 8.
-`tcc-tests2` passes.
+`tcc-self` passes since `long double` is binary128 under `-musl` (reduction 16):
+gaston's tcc and gcc's write the same bytes for `tcc.c`, twice over, and for all
+82 programs, which print the same.

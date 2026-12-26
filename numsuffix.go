@@ -73,6 +73,6 @@ func (l *lexer) wrongNumber(lval *yySymType, start, end int, kind string) int {
 		return 0
 	}
 	l.pos = max(l.pos, stop)
-	lval.ival, lval.fval, lval.kind, lval.flag = 0, 0, TypeInt, false
+	lval.ival, lval.fval, lval.kind, lval.flag = 0, quad{}, TypeInt, false
 	return NUM
 }

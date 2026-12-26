@@ -9,7 +9,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -73,7 +72,7 @@ func (st *symTable) constantTruth(n *Node) (truth, known bool) {
 	case v.cplx:
 		return false, false
 	case v.isFP:
-		return v.fval != 0, true
+		return !v.fval.isZero(), true
 	}
 	return v.ival != 0 || v.hi != 0, true
 }
@@ -215,10 +214,10 @@ func (st *symTable) warnConversion(to *CType, bits int, from *Node) {
 		st.warnValue(from, fmt.Sprintf("%s from '%s' to '%s' changes value from '%s' to '%s'", what, gccArithName(fromCT, 0), gccArithName(to, bits), gccInteger(x), gccInteger(r)))
 	case fromCT.Kind == TypeDouble && !fromCT.Alt || fromCT.Kind == TypeFloat:
 		v, ok := st.evalConst(from)
-		if !ok || !v.isFP || v.cplx || math.IsNaN(v.fval) || math.IsInf(v.fval, 0) || bits > 0 {
+		if !ok || !v.isFP || v.cplx || !v.fval.isFinite() || bits > 0 {
 			return
 		}
-		x, _ := big.NewFloat(math.Trunc(v.fval)).Int(nil)
+		x, _ := v.fval.big().Int(nil)
 		if within(x, lo, hi) {
 			return
 		}
@@ -226,7 +225,7 @@ func (st *symTable) warnConversion(to *CType, bits int, from *Node) {
 		if x.Sign() < 0 {
 			r = lo
 		}
-		st.warnValue(from, fmt.Sprintf("overflow in conversion from '%s' to '%s' changes value from '%s' to '%s'", gccArithName(fromCT, 0), gccArithName(to, 0), gccReal(v.fval, fromCT.Kind), r))
+		st.warnValue(from, fmt.Sprintf("overflow in conversion from '%s' to '%s' changes value from '%s' to '%s'", gccArithName(fromCT, 0), gccArithName(to, 0), gccReal(v.fval.float64(), fromCT.Kind), r))
 	}
 }
 
@@ -262,7 +261,7 @@ func gccArithName(ct *CType, bits int) string {
 		TypeBool: "_Bool", TypeChar: "char", TypeSignedChar: "signed char", TypeUnsignedChar: "unsigned char",
 		TypeShort: "short int", TypeUnsignedShort: "short unsigned int", TypeInt: "int", TypeUnsignedInt: "unsigned int",
 		TypeLong: "long int", TypeUnsignedLong: "long unsigned int", TypeInt128: "__int128", TypeUint128: "__int128 unsigned",
-		TypeFloat: "float", TypeDouble: "double", TypeLongDouble: "long double",
+		TypeFloat: "float", TypeDouble: "double", TypeLongDouble: "long double", TypeQuad: "long double",
 	}[ct.Kind]
 }
 
@@ -431,14 +430,18 @@ func (st *symTable) carriesOverflow(n *Node) bool {
 
 // fitsInteger reports whether the integer type t has the value of f without
 // its fraction.
-func fitsInteger(f float64, t TypeKind) bool {
-	bits := intBits(t)
-	lo, hi := 0.0, math.Ldexp(1, bits)
-	if !isUnsignedType(t) {
-		lo, hi = -math.Ldexp(1, bits-1), math.Ldexp(1, bits-1)
+func fitsInteger(f quad, t TypeKind) bool {
+	if !f.isFinite() {
+		return false
 	}
-	f = math.Trunc(f)
-	return f >= lo && f < hi
+	bits := uint(intBits(t))
+	lo, hi := new(big.Int), new(big.Int).Lsh(big.NewInt(1), bits)
+	if !isUnsignedType(t) {
+		hi.Rsh(hi, 1)
+		lo.Neg(hi)
+	}
+	x, _ := f.big().Int(nil)
+	return x.Cmp(lo) >= 0 && x.Cmp(hi) < 0
 }
 
 // reportLoose gives the pedantic warnings for the constant n: what, if it is no

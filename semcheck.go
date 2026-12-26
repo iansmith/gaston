@@ -164,6 +164,10 @@ func newSymTable() *symTable {
 		Params:        []TypeKind{TypeDouble, TypeDouble},
 		ParamPointees: []*CType{nil, nil},
 	}
+	if long := longDoubleCType().Kind; long == TypeQuad { // else a macro
+		st.funcs["__builtin_copysignl"] = &FuncSig{Name: "__builtin_copysignl", ReturnType: long,
+			Params: []TypeKind{long, long}, ParamPointees: []*CType{nil, nil}}
+	}
 	// __builtin_unreachable() — no-op marker; tells compiler a path is never reached.
 	st.funcs["__builtin_unreachable"] = &FuncSig{Name: "__builtin_unreachable", ReturnType: TypeVoid}
 	// __builtin_bswap16/32/64: byte-swap intrinsics.

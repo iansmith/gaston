@@ -29,7 +29,7 @@ As the compiler of a build system:
 - No shared libraries: `-shared` is an error.
 - An `asm` statement may consist of the common integer instructions, loads, stores, barriers and hints. Labels, branches, floating-point and vector operands, `asm goto` and `asm` at file scope are errors.
 - `.s` and `.S` files are passed to the host's `gcc`. On x86-64 that `gcc` makes x86 code or refuses the file, so put a `gcc` that is an arm64 cross compiler first in `PATH` if a program has such files.
-- `long double` is the same as `double` under `-musl`.
+- `long double` is gcc's under `-musl`: 16 bytes, IEEE binary128. Without `-musl` it has 16 bytes and the precision of `double`.
 - It does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.
 
 More is in the README of the repository, <https://github.com/iansmith/gaston>.

@@ -84,7 +84,7 @@ int main(void) {
 			t.Errorf("%v: printed %q, %v; want %q", args, out, err, want)
 		}
 	}
-	const hello = "1.414 8 1\n"
+	const hello = "1.414 16 1\n"
 	check(bin, hello, "-musl", "hello.c", "-o", "p", "-lm", "-lpthread")
 	check(away, hello, "--sysroot="+sysroot, "-musl", "hello.c", "-o", "p")
 	check(away, hello, "--sysroot", sysroot, "-musl", "-static", "hello.c", "-o", "p", "-lc")

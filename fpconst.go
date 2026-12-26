@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"math/bits"
@@ -26,16 +27,32 @@ import (
 // The initializer of an object with static storage duration has no run time:
 // all of it is computed here, in round-to-nearest, and raises nothing.
 
-// quietNaN is the NaN that the hardware and gcc produce for an invalid
-// operation. math.NaN has another payload.
-var quietNaN = math.Float64frombits(0x7FF8000000000000)
-
-// roundFP rounds a double to the floating type kind.
-func roundFP(v float64, kind TypeKind) float64 {
-	if kind == TypeFloat {
-		return float64(float32(v))
+// roundFP rounds a constant to the floating type kind. A NaN that is rounded
+// to float is a quiet one.
+func roundFP(v quad, kind TypeKind) quad {
+	switch {
+	case kind == TypeQuad:
+		return v
+	case kind != TypeFloat:
+		return quadOf(v.float64())
+	case v.isFinite() && !v.isZero():
+		f, _ := v.big().Float32() // once, also from binary128
+		return quadOf(float64(f))
 	}
-	return v
+	return quadOf(float64(float32(v.float64())))
+}
+
+// putFPConst writes the constant v as an object of the floating type kind.
+func putFPConst(buf []byte, kind TypeKind, v quad) {
+	switch kind {
+	case TypeFloat:
+		binary.LittleEndian.PutUint32(buf, math.Float32bits(float32(v.float64())))
+	case TypeQuad:
+		binary.LittleEndian.PutUint64(buf, v.lo)
+		binary.LittleEndian.PutUint64(buf[8:], v.hi)
+	default:
+		binary.LittleEndian.PutUint64(buf, math.Float64bits(v.float64()))
+	}
 }
 
 // foldFP computes "a op b", op one of + - * /, in the floating type kind, for a
@@ -43,17 +60,27 @@ func roundFP(v float64, kind TypeKind) float64 {
 // whose NaN for an invalid product or quotient is not the hardware's: it has
 // the signs of the operands multiplied. A NaN operand is the result, the left
 // one first.
-func foldFP(op string, kind TypeKind, a, b float64) float64 {
-	quiet := func(v float64) float64 {
-		return roundFP(math.Float64frombits(math.Float64bits(v)|1<<51), kind)
-	}
+func foldFP(op string, kind TypeKind, a, b quad) quad {
 	switch {
-	case math.IsNaN(a):
-		return quiet(a)
-	case math.IsNaN(b):
-		return quiet(b)
+	case a.isNaN():
+		return roundFP(a.quiet(), kind)
+	case b.isNaN():
+		return roundFP(b.quiet(), kind)
 	}
-	var v float64
+	var v quad
+	if kind == TypeQuad {
+		v, _ = quadArith(op, a, b)
+	} else {
+		v = quadOf(foldDouble(op, a.float64(), b.float64()))
+	}
+	if v.isNaN() {
+		// 0*inf, 0/0 and inf/inf; inf - inf is positive.
+		return quadNaN.withSign(op != "+" && op != "-" && a.negative() != b.negative())
+	}
+	return roundFP(v, kind)
+}
+
+func foldDouble(op string, a, b float64) (v float64) {
 	switch op {
 	case "+":
 		v = a + b
@@ -64,11 +91,7 @@ func foldFP(op string, kind TypeKind, a, b float64) float64 {
 	case "/":
 		v = a / b
 	}
-	if math.IsNaN(v) {
-		// 0*inf, 0/0 and inf/inf; inf - inf is positive.
-		return math.Copysign(quietNaN, sign(op != "+" && op != "-" && math.Signbit(a) != math.Signbit(b)))
-	}
-	return roundFP(v, kind)
+	return v
 }
 
 // sign returns -1 if negative, else 1.
@@ -82,7 +105,7 @@ func sign(negative bool) float64 {
 // fnumNode builds the floating constant v, whose suffix selected the type kind.
 // With the suffix L that is the long double of the mode, a double under
 // -mlong-double-64.
-func fnumNode(pos srcPos, v float64, kind TypeKind) *Node {
+func fnumNode(pos srcPos, v quad, kind TypeKind) *Node {
 	n := &Node{Pos: pos, Kind: KindFNum, FVal: v, Type: kind}
 	if kind == TypeLongDouble {
 		setType(n, longDoubleCType())
@@ -125,7 +148,7 @@ func foldFPBuiltin(n *Node, errs *[]string) bool {
 		if !ok {
 			continue
 		}
-		v := math.Inf(1)
+		v := quadInf(false)
 		if len(n.Children) != b.args {
 			*errs = append(*errs, fmt.Sprintf("'%s' expects %d args, got %d", n.Name, b.args, len(n.Children)))
 		} else if b.args == 1 {
@@ -143,16 +166,26 @@ func foldFPBuiltin(n *Node, errs *[]string) bool {
 // nanValue returns the NaN whose payload is given by a string literal, read
 // like the argument of strtoull; the empty string is payload 0. The payload of
 // a float is kept where conversion to double puts it.
-func nanValue(arg *Node, t TypeKind, signalling bool) (float64, bool) {
+func nanValue(arg *Node, t TypeKind, signalling bool) (quad, bool) {
 	if arg.Kind != KindStrLit {
-		return 0, false
+		return quad{}, false
 	}
 	var payload uint64
 	if s := strings.TrimRight(arg.Name, "\x00"); s != "" {
 		var err error
 		if payload, err = strconv.ParseUint(s, 0, 64); err != nil || strings.Contains(s, "_") {
-			return 0, false
+			return quad{}, false
 		}
+	}
+	if t == TypeQuad {
+		v := quad{hi: quadInfHi, lo: payload}
+		switch {
+		case !signalling:
+			v = v.quiet()
+		case payload == 0:
+			v.hi |= quadQuietBit >> 1
+		}
+		return v, true
 	}
 	const quietBit = 1 << 51
 	if t == TypeFloat {
@@ -165,15 +198,18 @@ func nanValue(arg *Node, t TypeKind, signalling bool) (float64, bool) {
 	case payload == 0:
 		payload = quietBit >> 1
 	}
-	return math.Float64frombits(0x7FF<<52 | payload), true
+	return quadOf(math.Float64frombits(0x7FF<<52 | payload)), true
 }
 
 // fpPrecision returns the number of significant bits of floating-point type t.
 func fpPrecision(t TypeKind) int {
-	if t == TypeFloat {
+	switch t {
+	case TypeFloat:
 		return 24
+	case TypeQuad:
+		return quadBits
 	}
-	return 53 // long double has the precision of double
+	return 53 // the default runtime's long double too
 }
 
 // intFitsFP reports whether floating-point type to has the value of the
@@ -187,20 +223,24 @@ func intFitsFP(v int64, unsigned bool, to TypeKind) bool {
 }
 
 // fpCompare evaluates a comparison operator on two constants.
-func fpCompare(op string, a, b float64) bool {
+func fpCompare(op string, a, b quad) bool {
+	if a.isNaN() || b.isNaN() {
+		return op == "!="
+	}
+	order := a.cmp(b)
 	switch op {
 	case "<":
-		return a < b
+		return order < 0
 	case "<=":
-		return a <= b
+		return order <= 0
 	case ">":
-		return a > b
+		return order > 0
 	case ">=":
-		return a >= b
+		return order >= 0
 	case "==":
-		return a == b
+		return order == 0
 	case "!=":
-		return a != b
+		return order != 0
 	}
 	panic("not a comparison: " + op)
 }

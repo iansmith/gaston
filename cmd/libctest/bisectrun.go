@@ -62,7 +62,7 @@ func (s *session) newBisection(r *runner, inputs []string, dir string) (*bisecti
 		}
 	}
 	for _, u := range s.hy.units {
-		if unit := "musl:" + u.key(); (u.gaston != "" || len(u.prims) > 0) && !slices.Contains(b.units, unit) {
+		if unit := "musl:" + u.name; (u.gaston != "" || len(u.prims) > 0) && !slices.Contains(b.units, unit) {
 			b.units = append(b.units, unit)
 		}
 	}
@@ -80,7 +80,7 @@ func (b *bisection) passes(replaced []string) (bool, error) {
 	}
 	muslRef := map[string]bool{}
 	for _, u := range b.s.hy.units {
-		muslRef[u.key()] = isRef["musl:"+u.key()]
+		muslRef[u.name] = isRef["musl:"+u.name]
 	}
 	link, err := s.hy.mixed(b.dir, muslRef)
 	if err != nil {

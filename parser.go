@@ -12,7 +12,7 @@ type yySymType struct {
 	yys    int
 	pos    srcPos // of a token; of a nonterminal, that of its first token
 	ival   int
-	fval   float64
+	fval   quad
 	kind   TypeKind // type of a NUM or FNUM literal
 	sval   string
 	node   *Node

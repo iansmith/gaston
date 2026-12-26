@@ -53,7 +53,8 @@ func tccSelf() program {
 }
 
 // tccTests2 is the part of tccSelf that a tcc whose own long double is not
-// the 16 bytes of its target can do: the stage 1 tcc of each build compiles the
+// the 16 bytes of its target can do (gaston's was not before -musl had
+// binary128): the stage 1 tcc of each build compiles the
 // programs of tests2 that have no long double constant, and they are linked
 // and run.
 func tccTests2() program {

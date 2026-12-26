@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 )
 
@@ -18,8 +17,7 @@ type testResult struct {
 	linkError string         // a failed link with no undefined symbol
 	output    []string       // first lines, when the program ran and failed
 
-	vacuous  bool     // gcc-tests: built by gcc it checks nothing
-	crossing []string // hybrid runs: the long double it passes to or from the library
+	vacuous bool // its table is empty for binary128: it checks nothing
 }
 
 type brokenObject struct{ source, message string }
@@ -62,16 +60,11 @@ func plural(n int, noun string) string {
 // summary writes the counts against the target and returns how many match.
 func (r *report) summary(w io.Writer) int {
 	byName := r.byName()
-	matched, compileOnly, vacuous, crossing, crossingPass := 0, 0, 0, 0, 0
+	matched, compileOnly, vacuous := 0, 0, 0
 	mismatched := map[Status]int{}
 	for _, name := range r.target {
 		t := byName[name]
 		switch {
-		case len(t.crossing) > 0:
-			crossing++
-			if t.status == Pass {
-				crossingPass++
-			}
 		case t.status == Pass:
 			matched++
 			if t.compileOnly {
@@ -93,13 +86,8 @@ func (r *report) summary(w io.Writer) int {
 	fmt.Fprintf(w, "musl: %s\n", r.musl)
 	fmt.Fprintf(w, "target tests (PASS in the gcc reference, less deferred): %d\n", len(r.target))
 	fmt.Fprintf(w, "matching the target: %d\n", matched)
-	if r.mode != modePure {
-		fmt.Fprintf(w, "  of which compile-only header checks: %d\n", compileOnly)
-		if r.mode == modeGCCTests {
-			fmt.Fprintf(w, "  of which check nothing, their tables are empty for binary128: %d\n", vacuous)
-		}
-		fmt.Fprintf(w, "not counted, a long double crosses between the compilers: %d (%d of them pass)\n", crossing, crossingPass)
-	}
+	fmt.Fprintf(w, "  of which compile-only header checks: %d\n", compileOnly)
+	fmt.Fprintf(w, "  of which check nothing, their tables are empty for binary128: %d\n", vacuous)
 	fmt.Fprintf(w, "mismatches:")
 	for _, s := range []Status{BuildFail, LinkFail, Crash, Fail, Timeout, ""} {
 		if mismatched[s] > 0 {
@@ -114,23 +102,12 @@ func (r *report) summary(w io.Writer) int {
 	return matched
 }
 
-// crossingTarget counts the target tests that are not counted.
-func (r *report) crossingTarget() int {
-	byName, n := r.byName(), 0
-	for _, name := range r.target {
-		if len(byName[name].crossing) > 0 {
-			n++
-		}
-	}
-	return n
-}
-
 // causes writes the ranked causes among the target tests that do not match.
 func (r *report) causes(w io.Writer, top int) {
 	byName := r.byName()
 	var bad []testResult
 	for _, name := range r.target {
-		if t := byName[name]; t.status != Pass && len(t.crossing) == 0 {
+		if t := byName[name]; t.status != Pass {
 			bad = append(bad, t)
 		}
 	}
@@ -217,26 +194,13 @@ func (r *report) causes(w io.Writer, top int) {
 	}
 }
 
-// hybridNotes writes what only a hybrid run has to say.
+// hybridNotes writes what only the gcc-tests run has to say.
 func (r *report) hybridNotes(w io.Writer, top int) {
-	if r.mode == modePure {
+	if r.mode != modeGCCTests {
 		return
 	}
-	if r.mode == modeGCCTests {
-		fmt.Fprintf(w, "\n== GNU ld linking every object of gaston's libmusl.a and every emitted routine: %d diagnostic lines\n", len(r.ldDiagnostics))
-		for _, l := range limit(r.ldDiagnostics, top) {
-			fmt.Fprintf(w, "  %s\n", clip(l, 260))
-		}
-	}
-	var lines []string
-	for _, name := range r.target {
-		if t := r.byName()[name]; len(t.crossing) > 0 {
-			lines = append(lines, fmt.Sprintf("%s %s: %s", t.name, t.status, strings.Join(t.crossing, " ")))
-		}
-	}
-	slices.Sort(lines)
-	fmt.Fprintf(w, "\n== not counted: target tests that pass a long double between the compilers (%d)\n", len(lines))
-	for _, l := range limit(lines, top) {
-		fmt.Fprintf(w, "  %s\n", l)
+	fmt.Fprintf(w, "\n== GNU ld linking every object of gaston's libmusl.a and every emitted routine: %d diagnostic lines\n", len(r.ldDiagnostics))
+	for _, l := range limit(r.ldDiagnostics, top) {
+		fmt.Fprintf(w, "  %s\n", clip(l, 260))
 	}
 }

@@ -56,7 +56,7 @@ func gccTypeName(ct *CType) string {
 		name = "long long int"
 	case ct.Alt && ct.Kind == TypeUnsignedLong:
 		name = "long long unsigned int"
-	case ct.Kind == TypeLongDouble || ct.Alt && ct.Kind == TypeDouble:
+	case ct.Kind == TypeLongDouble || ct.Kind == TypeQuad || ct.Alt && ct.Kind == TypeDouble:
 		name = "long double"
 	default:
 		name = map[TypeKind]string{

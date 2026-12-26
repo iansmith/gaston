@@ -28,7 +28,7 @@ const (
 // second argument, already checked, is the constant 1.
 func (st *symTable) checkLongjmp(n *Node, errs *[]string) {
 	v, ok := st.evalConst(n.Children[1])
-	one := ok && !v.cplx && !v.isAddr() && (v.isFP && int64(v.fval) == 1 || !v.isFP && v.ival == 1)
+	one := ok && !v.cplx && !v.isAddr() && (v.isFP && v.fval.trunc() == quadOf(1) || !v.isFP && v.ival == 1)
 	if !one {
 		*errs = append(*errs, "'__builtin_longjmp' second argument must be 1")
 	}

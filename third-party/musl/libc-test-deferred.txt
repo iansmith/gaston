@@ -2,14 +2,5 @@
 # One "<suite>/<name>  reason" per line. Only the project owner adds entries
 # (design/musl-support-plan.md, decision E4).
 #
-# Approved by the project owner on 2026-12-23. These need more than 53 bits of
-# long double; gaston builds musl with -mlong-double-64. Evidence:
-# third-party/musl/evidence/ld64.sh.
-math/acoshl  long double has 53 bits: runs the double table without the double test's tolerances
-math/asinhl  long double has 53 bits: runs the double table without the double test's tolerances
-math/erfcl  long double has 53 bits: runs the double table without the double test's tolerances
-math/exp2l  long double has 53 bits: runs the double table without the double test's tolerances
-math/lgammal  long double has 53 bits: runs the double table without the double test's tolerances
-math/powl  long double has 53 bits: runs the double table without the double test's tolerances
-math/tgammal  long double has 53 bits: runs the double table without the double test's tolerances
-functional/strtod  long double has 53 bits: hex floats are rounded twice
+# There are none. Eight tests that need more than 53 bits of long double were
+# here from 2026-12-23 until musl was built with binary128.

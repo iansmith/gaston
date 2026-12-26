@@ -17,7 +17,7 @@ import (
 // The single-replacement check: a test that passes with everything built by
 // gaston must still pass with any one of those objects taken from gcc.
 
-// checkDefault are tests of three suites that pass a long double nowhere.
+// checkDefault are tests of three suites; the last two are about long double.
 var checkDefault = []string{
 	"functional/env", "functional/pthread_cancel", "functional/pthread_cond", "functional/popen",
 	"functional/qsort", "functional/random", "functional/sem_open", "functional/snprintf",
@@ -25,6 +25,7 @@ var checkDefault = []string{
 	"regression/daemon-failure", "regression/malloc-oom", "regression/pthread_cancel-sem_wait",
 	"regression/regexec-nosub", "regression/sigreturn", "regression/printf-fmt-n",
 	"math/exp", "math/log", "math/pow", "math/sin",
+	"functional/strtod", "math/fmal",
 }
 
 // memberUse finds "lib.a(member.o)" in a map file of GNU ld.
@@ -46,7 +47,7 @@ func (b *bisection) pulled(mapFile string) ([]string, error) {
 	}
 	in := map[string]bool{}
 	for _, u := range b.s.hy.units {
-		key := "musl:" + u.key()
+		key := "musl:" + u.name
 		if u.name == crtUnit || used["libc-mixed.a "+memberName(u.name)] {
 			in[key] = true
 		}
@@ -141,25 +142,8 @@ func (s *session) check(stdout io.Writer, tests []test, names []string) (bool, e
 		}
 		selected = append(selected, tests[i])
 	}
-	library, err := longDoubleFuncs(filepath.Join(s.l.ref, "sysroot", "include"))
-	if err != nil {
-		return false, err
-	}
 	if err := s.m.build(selected); err != nil {
 		return false, err
-	}
-	for _, name := range names {
-		// Either compiler's object of the test or a helper can end up
-		// beside the other's.
-		for _, object := range []func(string) string{s.l.referenceObject, s.l.object} {
-			why, err := testCrossings(s.l, name, library, object)
-			if err != nil {
-				return false, err
-			}
-			if len(why) > 0 {
-				return false, fmt.Errorf("%s passes a long double (%s): the two compilers' objects do not mix in it", name, strings.Join(why, " "))
-			}
-		}
 	}
 	r := s.referenceRunner()
 

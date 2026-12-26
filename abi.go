@@ -21,7 +21,7 @@ func abiTypeOf(t TypeKind, tag string, structDefs map[string]*StructDef) abiType
 		return abiType{fp: true, elem: 4, n: 1, size: 4, align: 8}
 	case TypeDouble:
 		return abiType{fp: true, elem: 8, n: 1, size: 8, align: 8}
-	case TypeLongDouble:
+	case TypeLongDouble, TypeQuad:
 		return abiType{fp: true, elem: 16, n: 1, size: 16, align: 16}
 	case TypeInt128, TypeUint128:
 		return abiType{elem: 8, n: 2, size: 16, align: 16}

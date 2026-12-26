@@ -144,6 +144,30 @@ func TestABIInterop(t *testing.T) {
 	}
 }
 
+// TestABIInteropQuad: with the types of -musl, long double is gcc's, so gcc and
+// gaston compile the same text, and every bit crosses. The headers that stand a
+// vector for gaston's other long double take the real one with GASTON defined.
+// The linker supplies the arithmetic in place of libgcc.
+func TestABIInteropQuad(t *testing.T) {
+	requireInterop(t)
+	defer func(old bool) { useQuad = old }(useQuad)
+	gaston := abiCC{"gaston", func(src, obj string) error {
+		useQuad = true
+		defer func() { useQuad = false }()
+		return compileObjPath(src, obj, nil, "GASTON")
+	}}
+	ccs := []abiCC{gaston, abiGcc("-O0", "GASTON"), abiGcc("-O2", "GASTON")}
+	for _, name := range []string{"quad", "wide", "hfa", "va", "layout", "complex", "pack", "transparent"} {
+		for _, caller := range ccs {
+			for _, callee := range ccs {
+				t.Run(name+"/"+caller.name+"_calls_"+callee.name, func(t *testing.T) {
+					checkABI(t, name, runABI(t, []string{name + "_caller.c", name + "_callee.c"}, []abiCC{caller, callee}))
+				})
+			}
+		}
+	}
+}
+
 // TestABIComplexLongDouble64: under -mlong-double-64 gaston's long double
 // _Complex travels as gcc's double _Complex, which is what the gcc side of
 // complex.h declares with LD64.

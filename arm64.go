@@ -93,7 +93,13 @@ func checkPlan9(irp *IRProgram) error {
 			}
 		}
 		var alloc argAllocator
+		if fn.ReturnType == TypeQuad {
+			return fmt.Errorf("-asm: %s: long double of 128 bits is not supported", fn.Name)
+		}
 		use := func(t TypeKind, tag string) error {
+			if t == TypeQuad {
+				return fmt.Errorf("-asm: %s: long double of 128 bits is not supported", fn.Name)
+			}
 			at := abiArgType(t, tag, irp.StructDefs)
 			if t == TypeStruct && at.fp {
 				return fmt.Errorf("-asm: %s: struct %s passed in FP registers is not supported", fn.Name, writtenTag(tag))
@@ -176,7 +182,7 @@ func genARM64(irp *IRProgram, w io.Writer) {
 
 	// FP constant literal pool (Plan 9: DATA + GLOBL, 8 bytes each).
 	for _, fc := range irp.FConsts {
-		bits := math.Float64bits(fc.Value)
+		bits := math.Float64bits(fc.Value.float64())
 		g.linef("GLOBL gaston_%s(SB), RODATA, $8", fc.Label)
 		g.linef("DATA gaston_%s+0(SB)/8, $0x%016X", fc.Label, bits)
 	}
@@ -206,11 +212,11 @@ func (g *arm64Gen) newCmpLabel(fn *IRFunc) string {
 // ── frame layout ─────────────────────────────────────────────────────────────
 
 // globalKinds returns the declared kind of each global that is a scalar held in
-// a register. Aggregates and 128-bit integers are left out.
+// a register. Aggregates and 16-byte scalars but the default long double are left out.
 func globalKinds(irp *IRProgram) map[string]TypeKind {
 	kinds := make(map[string]TypeKind)
 	for _, gbl := range irp.Globals {
-		if _, scalar := scalarSize(gbl.Type); scalar && !is128(gbl.Type) {
+		if _, scalar := scalarSize(gbl.Type); scalar && !isWide(gbl.Type) {
 			kinds[gbl.Name] = gbl.Type
 		}
 	}

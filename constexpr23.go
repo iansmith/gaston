@@ -343,14 +343,14 @@ func representable(v constVal, from, to TypeKind, bits *StructField) bool {
 	case v.isFP && isFPType(to):
 		size, _ := scalarSize(to)
 		fromSize, _ := scalarSize(from)
-		return size >= fromSize || !v.rounded && !isSignalingNaN(v.fval) &&
-			(math.IsNaN(v.fval) || roundFP(v.fval, to) == v.fval)
+		return size >= fromSize || !v.rounded && !v.fval.isSignaling() &&
+			(v.fval.isNaN() || roundFP(v.fval, to) == v.fval)
 	case v.isFP:
 		return false
 	case isFPType(to):
 		x := new(big.Float).SetInt(intValue(v, from))
 		w, _ := v.convert(from, to)
-		return to == TypeLongDouble || x.Cmp(big.NewFloat(w.fval)) == 0
+		return to == TypeLongDouble || w.fval.isFinite() && x.Cmp(w.fval.big()) == 0
 	}
 	width := intBits(to)
 	switch {
@@ -366,11 +366,6 @@ func representable(v constVal, from, to TypeKind, bits *StructField) bool {
 	}
 	x := intValue(v, from)
 	return x.Cmp(least) >= 0 && x.Cmp(end) < 0
-}
-
-// isSignalingNaN reports whether v is a signaling NaN.
-func isSignalingNaN(v float64) bool {
-	return math.IsNaN(v) && math.Float64bits(v)&(1<<51) == 0
 }
 
 // integerConstant reports whether the type-checked expression n has the form
@@ -587,14 +582,14 @@ func roundsLongDouble(digits string, v float64) bool {
 
 // roundedOp reports whether the long double operation "a op b" with the result
 // v, a double, has another result with all bits of the type.
-func roundedOp(op string, a, b constVal, v float64) bool {
-	if v == 0 && op == "*" || math.IsNaN(v) || math.IsInf(v, 0) {
+func roundedOp(op string, a, b constVal, v quad) bool {
+	if v.isZero() && op == "*" || !v.isFinite() {
 		return false
 	}
 	if a.rounded || b.rounded {
 		return true
 	}
-	x, y := big.NewFloat(a.fval), big.NewFloat(b.fval)
+	x, y := a.fval.big(), b.fval.big()
 	r := new(big.Float).SetPrec(113)
 	switch op {
 	case "+":
@@ -606,5 +601,5 @@ func roundedOp(op string, a, b constVal, v float64) bool {
 	case "/":
 		r.Quo(x, y)
 	}
-	return r.Cmp(big.NewFloat(v)) != 0
+	return r.Cmp(v.big()) != 0
 }

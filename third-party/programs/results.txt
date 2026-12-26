@@ -39,7 +39,7 @@ stb COMPILE-FAIL
 stb-no-simd PASS
 tcc PASS
 tcc-no-clear-cache PASS
-tcc-self WRONG-OUTPUT
+tcc-self PASS
 tcc-tests2 PASS
 xxhash PASS
 xxhash-no-xxh3 PASS

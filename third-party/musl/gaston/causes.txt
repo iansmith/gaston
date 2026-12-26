@@ -1,10 +1,12 @@
-measured on: master 3c2c1430943c98777370faddbc6e88a02d6e7b0a
+measured on: master fce7a008e98b73efdf05ab5ef6d312ecf5c31089
 mode: pure, runner: the gaston-built runtest
 musl: 1308 of 1308 files compile
-target tests (PASS in the gcc reference, less deferred): 399
-matching the target: 399
+target tests (PASS in the gcc reference, less deferred): 407
+matching the target: 407
+  of which compile-only header checks: 77
+  of which check nothing, their tables are empty for binary128: 62
 mismatches:
-all 419 tests: PASS 402 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 15 TIMEOUT 0
+all 419 tests: PASS 410 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 7 TIMEOUT 0
 
 == BUILDFAIL: test or helper does not compile, by first error (0)
 

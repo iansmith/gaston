@@ -75,7 +75,8 @@ var gastonDiffers = map[string][2]string{
 	"__VERSION__":         {`"4.2.1 compatible gaston"`, "names the compiler"},
 	"__ARM_FP":            {"12", "no half precision (2)"},
 	"__DECIMAL_DIG__":     {"17", "long double has double's precision"},
-	// long double has double's precision, by the owner's decision.
+	// long double has double's precision in the default runtime, by the owner's
+	// decision. With -musl these are gcc's (precisionMacro).
 	"__LDBL_MANT_DIG__":    {"53", ""},
 	"__LDBL_DIG__":         {"15", ""},
 	"__LDBL_DECIMAL_DIG__": {"17", ""},
@@ -88,25 +89,6 @@ var gastonDiffers = map[string][2]string{
 	"__LDBL_MIN__":         {"2.2250738585072014e-308L", ""},
 	"__LDBL_EPSILON__":     {"2.2204460492503131e-16L", ""},
 	"__LDBL_DENORM_MIN__":  {"4.9406564584124654e-324L", ""},
-}
-
-// muslDiffers are the names that differ with -musl, where long double has the
-// size of double too: GCC has no such option on AArch64.
-var muslDiffers = map[string][2]string{
-	"__SIZEOF_LONG_DOUBLE__": {"8", ""},
-	// Without the L: -mlong-double-64 gives the values of double.
-	"__LDBL_MANT_DIG__":    {"53", ""},
-	"__LDBL_DIG__":         {"15", ""},
-	"__LDBL_DECIMAL_DIG__": {"17", ""},
-	"__LDBL_MIN_EXP__":     {"(-1021)", ""},
-	"__LDBL_MAX_EXP__":     {"1024", ""},
-	"__LDBL_MIN_10_EXP__":  {"(-307)", ""},
-	"__LDBL_MAX_10_EXP__":  {"308", ""},
-	"__LDBL_MAX__":         {"1.7976931348623157e+308", ""},
-	"__LDBL_NORM_MAX__":    {"1.7976931348623157e+308", ""},
-	"__LDBL_MIN__":         {"2.2250738585072014e-308", ""},
-	"__LDBL_EPSILON__":     {"2.2204460492503131e-16", ""},
-	"__LDBL_DENORM_MIN__":  {"4.9406564584124654e-324", ""},
 }
 
 // gastonOnly are names that gcc does not define.
@@ -137,6 +119,11 @@ var gastonOnly = map[string]string{
 	"__GNUCLIKE_PRAGMA_DIAGNOSTIC": "for picolibc",
 	"__builtin_copysignl":          "a builtin that gaston has as a macro",
 	"__builtin_issignalingl":       "a builtin that gaston has as a macro",
+}
+
+// precisionMacro reports whether a predefined macro describes long double.
+func precisionMacro(name string) bool {
+	return strings.HasPrefix(name, "__LDBL_") || name == "__DECIMAL_DIG__"
 }
 
 func listed[V any](list map[string]V, name string) (V, bool) {
@@ -236,8 +223,8 @@ func TestPredefinedMacros(t *testing.T) {
 		for name, want := range gcc {
 			have, defined := gaston[name]
 			differs, isDiff := gastonDiffers[name]
-			if d, ok := muslDiffers[name]; ok && m.musl {
-				differs, isDiff = d, true
+			if m.musl && precisionMacro(name) {
+				isDiff = false
 			}
 			_, lacks := listed(gastonLacks, name)
 			switch {

@@ -6,7 +6,7 @@ import "fmt"
 // writes directly, or a memory location base+off.
 type lval struct {
 	ct     *CType
-	direct IRAddr       // named scalar or 128-bit variable; Kind == AddrNone otherwise
+	direct IRAddr       // named scalar or 16-byte variable; Kind == AddrNone otherwise
 	base   IRAddr       // address value
 	off    int          // byte offset from base
 	bf     *StructField // non-nil for a bit-field
@@ -48,7 +48,7 @@ func (g *irGen) addLocal(name string, ct *CType, align int) IRAddr {
 	if natural > align {
 		align = natural
 	}
-	inline := ct.Kind == TypeIntArray || ct.Kind == TypeStruct || is128(ct.Kind)
+	inline := ct.Kind == TypeIntArray || ct.Kind == TypeStruct || isWide(ct.Kind)
 	g.fn.Locals = append(g.fn.Locals, IRLocal{
 		Name: name, Type: ct.Kind, StructTag: ct.Tag, Size: size, Align: align, Inline: inline,
 	})
@@ -208,15 +208,16 @@ func (g *irGen) loadLVal(lv lval) IRAddr {
 		return g.loadBits(lv)
 	case kind == TypeStruct || kind == TypeIntArray || kind == TypeVoid || lv.ct.IsFuncType:
 		return g.addOffset(lv.base, lv.off)
-	case is128(kind):
-		slot := g.alloc128Slot()
-		g.emit(Quad{Op: IRStructCopy, Dst: slot, Src1: g.addOffset(lv.base, lv.off), Src2: constAddr(16)})
-		return slot
 	}
 	return g.loadMem(lv.base, lv.off, kind)
 }
 
 func (g *irGen) loadMem(base IRAddr, off int, kind TypeKind) IRAddr {
+	if isWide(kind) {
+		slot := g.alloc128Slot()
+		g.emit(Quad{Op: IRStructCopy, Dst: slot, Src1: g.addOffset(base, off), Src2: constAddr(16)})
+		return slot
+	}
 	dst := g.newTemp()
 	op := IRFieldLoad
 	if isFPType(kind) {
@@ -227,6 +228,10 @@ func (g *irGen) loadMem(base IRAddr, off int, kind TypeKind) IRAddr {
 }
 
 func (g *irGen) storeMem(base IRAddr, off int, kind TypeKind, val IRAddr) {
+	if isWide(kind) {
+		g.emit(Quad{Op: IRStructCopy, Dst: g.addOffset(base, off), Src1: val, Src2: constAddr(16)})
+		return
+	}
 	op := IRFieldStore
 	if isFPType(kind) {
 		op = IRFFieldStore
@@ -249,8 +254,6 @@ func (g *irGen) storeLVal(lv lval, val IRAddr) IRAddr {
 		g.emitMove(lv.direct, val, kind)
 	case lv.bf != nil:
 		return g.storeBits(lv, val)
-	case is128(kind):
-		g.emit(Quad{Op: IRStructCopy, Dst: g.addOffset(lv.base, lv.off), Src1: val, Src2: constAddr(16)})
 	default:
 		g.storeMem(lv.base, lv.off, kind, val)
 	}

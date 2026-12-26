@@ -1034,7 +1034,7 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 
 // callResult returns fresh storage for the scalar result of a call.
 func (g *irGen) callResult(t TypeKind) IRAddr {
-	if is128(t) {
+	if isWide(t) {
 		return g.alloc128Slot()
 	}
 	return g.newTemp()
@@ -1074,6 +1074,9 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		"__builtin_isgreaterequal", "__builtin_islessgreater", "__builtin_isunordered":
 		return g.genQuietCompare(n)
 	case "__builtin_fma", "__builtin_fmaf", "__builtin_fmal":
+		if n.Type == TypeQuad {
+			return g.quadCall("fmal", TypeQuad, TypeQuad, g.builtinArg(n, 0), g.builtinArg(n, 1), g.builtinArg(n, 2))
+		}
 		g.emitCallArgParams(g.collectCallArgs(n.Children, n.Callee))
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFMA, Dst: dst, TypeHint: n.Type})
@@ -1120,6 +1123,8 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		dst := g.newTemp()
 		g.emit(Quad{Op: IRFCopySign, Dst: dst, Src1: mag, Src2: sgn})
 		return dst
+	case "__builtin_copysignl": // with binary128 only, else a macro
+		return g.quadCopySign(g.builtinArg(n, 0), g.builtinArg(n, 1))
 	}
 	if dst, ok := g.genBuiltin(n); ok {
 		return dst

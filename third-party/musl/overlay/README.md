@@ -8,12 +8,12 @@ substitutes for the musl build lives here — never patch `musl/` in place.
   `make obj/include/bits/{alltypes,syscall}.h`, run in an aarch64 Alpine
   container (2026-07-16, musl 1.2.5). Regenerate with the same command if
   the musl version changes, and repeat the one edit: `max_align_t` has a
-  `__uint128_t` member where upstream relies on the size of `long double`
-  (TestMuslMaxAlign).
+  `__uint128_t` member where upstream relies on the size of `long double`,
+  which `-mlong-double-64` changes (TestMuslMaxAlign).
 - `arch/aarch64/` — replacements for the headers in `musl/arch/aarch64` that
   contain inline asm (syscall_arch.h, atomic_arch.h, pthread_arch.h,
-  crt_arch.h), for `bits/float.h`, and for `bits/signal.h`, which relies on the
-  size of `long double` to match a kernel structure. `fp_arch.h` is not replaced: its asm
+  crt_arch.h), and for `bits/signal.h`, which relies on the size of `long double`
+  to match a kernel structure and so breaks under `-mlong-double-64`. `fp_arch.h` is not replaced: its asm
   templates are empty, which needs no assembler. The primitives they declare
   are emitted by the linker under `-musl` (muslprims.go). Put this directory
   before `musl/arch/aarch64` on the include path.

@@ -1,7 +1,5 @@
 package main
 
-import "math"
-
 // fpcompare.go — which floating-point comparisons raise the invalid exception.
 
 // quietCompares maps the builtins behind isless and its relatives to the
@@ -30,23 +28,38 @@ func declareQuietCompares(funcs map[string]*FuncSig) {
 }
 
 // quietCompare evaluates one of quietCompares on two constants.
-func quietCompare(name string, x, y float64) bool {
+func quietCompare(name string, x, y quad) bool {
+	less, greater := fpCompare("<", x, y), fpCompare(">", x, y)
 	switch name {
 	case "__builtin_isless":
-		return x < y
+		return less
 	case "__builtin_islessequal":
-		return x <= y
+		return fpCompare("<=", x, y)
 	case "__builtin_isgreater":
-		return x > y
+		return greater
 	case "__builtin_isgreaterequal":
-		return x >= y
+		return fpCompare(">=", x, y)
 	case "__builtin_islessgreater":
-		return x < y || x > y
+		return less || greater
 	}
-	return math.IsNaN(x) || math.IsNaN(y)
+	return x.isNaN() || y.isNaN()
+}
+
+// quietCompareType is the type in which a call of one of quietCompares compares.
+func quietCompareType(n *Node) TypeKind {
+	for _, arg := range n.Children {
+		if arg.Type == TypeQuad {
+			return TypeQuad
+		}
+	}
+	return TypeDouble
 }
 
 func (g *irGen) genQuietCompare(n *Node) IRAddr {
+	if quietCompareType(n) == TypeQuad {
+		x := g.genExprAs(n.Children[0], TypeQuad)
+		return g.quadQuietCompare(n.Name, x, g.genExprAs(n.Children[1], TypeQuad))
+	}
 	x, y := g.builtinArg(n, 0), g.builtinArg(n, 1)
 	var holds []IRAddr
 	if n.Name == "__builtin_isunordered" {
