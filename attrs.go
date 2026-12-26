@@ -81,7 +81,6 @@ var attrKinds = map[string]attrKind{
 // change the type, the layout or the behaviour of what they are on: a program
 // compiled without them means something else, so each is an error.
 var unsupportedAttrs = map[string]bool{
-	"vector_size":          true, // the type becomes a vector
 	"scalar_storage_order": true, // the members get another byte order
 
 	"weakref":               true, // the static name stands for another symbol
@@ -188,7 +187,7 @@ func attrArgCount(arg string) int {
 // anything else about the attribute and wherever the attribute is. An
 // attribute that is in no table has no known number.
 func (l *lexer) argCount(name, arg string) bool {
-	if _, own := attrKinds[name]; !own && !unsupportedAttrs[name] && !ignoredAttrs[name] && name != "mode" {
+	if _, own := attrKinds[name]; !own && !unsupportedAttrs[name] && !ignoredAttrs[name] && name != "mode" && name != "vector_size" {
 		return true
 	}
 	limits := attrArgs[name]
@@ -216,6 +215,7 @@ const (
 	modeComplexFloat
 	modeNoType // known to gcc, with no type on this target
 	modeOther  // known to gcc, a type that gaston does not have
+	modeVector // a vector, from vector_size as well: see vector.go
 )
 
 // machineModes are the modes of gcc 13 for AArch64 that C types have, and
@@ -277,9 +277,10 @@ func (l *lexer) modeArg(arg string) int {
 			return i + 1
 		}
 	}
-	// The vector modes: V4SI, VNx16QI and so on.
-	if n := strings.TrimPrefix(strings.TrimPrefix(arg, "V"), "Nx"); n != arg && n != "" && isDigit(n[0]) {
-		l.Error("machine mode '" + arg + "' is not supported: gaston has no vector types")
+	if num, isVector := vectorMode(arg); num != 0 {
+		return num
+	} else if isVector {
+		l.Error("unable to emulate '" + arg + "'")
 		return 0
 	}
 	l.Error("unknown machine mode '" + arg + "'")
@@ -640,6 +641,10 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 	if name == "mode" {
 		a.kind, a.num = attrMode, l.modeArg(arg)
 		return a, a.num != 0 // else reported
+	}
+	if name == "vector_size" {
+		a.kind, a.num = attrMode, l.vectorSizeArg(argPos)
+		return a, a.num != 0
 	}
 	switch a.kind {
 	case 0:
@@ -1343,5 +1348,6 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 	l.funcLinkage(decls)
 	l.knownReturns(decls)
 	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels, Nodiscard: l.nodiscard,
+		Vectors: l.sym.vectors,
 		ForwardEnums: l.forwardEnums, FuncEnds: l.funcEnds, FileAsm: l.fileAsms}
 }

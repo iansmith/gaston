@@ -12,6 +12,7 @@ type abiType struct {
 	size  int  // bytes occupied when passed in memory, before rounding to 8
 	align int  // stack alignment: 8 or 16
 	byRef bool // replaced by a pointer to a caller-owned copy
+	noReg bool // as an argument, on the stack whatever registers are free
 }
 
 // abiTypeOf classifies a value of type t; tag names the struct for TypeStruct.
@@ -36,12 +37,18 @@ func abiStructType(tag string, structDefs map[string]*StructDef) abiType {
 	if size == 0 {
 		return abiType{}
 	}
+	if v := vectorOf(tag); v != nil && size < 8 && v.isFP() {
+		// gcc has no register for an argument of less than 8 bytes of floating
+		// elements: it goes to the stack, and every later one of the general
+		// registers with it. The result of a function is in x0.
+		return abiType{elem: 8, n: 1, size: 8, align: 8, noReg: true}
+	}
 	align := 8
 	if structAlign16(tag, structDefs) {
 		align = 16
 	}
 	if elem, n, ok := hfaMembers(tag, structDefs); ok && n >= 1 && n <= 4 {
-		if es, _ := scalarSize(elem); es*n == size {
+		if es := elem.size(); es*n == size {
 			return abiType{fp: true, elem: es, n: n, size: size, align: align}
 		}
 	}
@@ -51,18 +58,37 @@ func abiStructType(tag string, structDefs map[string]*StructDef) abiType {
 	return abiType{elem: 8, n: (size + 7) / 8, size: size, align: align}
 }
 
+// hfaElem is a fundamental type whose homogeneous aggregates travel in SIMD&FP
+// registers: a floating-point type, or the vectors of 8 or of 16 bytes, which
+// are one type each whatever their elements are.
+type hfaElem struct {
+	fp     TypeKind
+	vector int
+}
+
+func (e hfaElem) size() int {
+	if e.vector > 0 {
+		return e.vector
+	}
+	size, _ := scalarSize(e.fp)
+	return size
+}
+
 // hfaMembers flattens a struct or union into its fundamental members. ok
-// reports that they all have the one floating-point type elem; n is their
-// number (for a union, that of its largest member).
-func hfaMembers(tag string, structDefs map[string]*StructDef) (elem TypeKind, n int, ok bool) {
+// reports that they all have the one type elem; n is their number (for a
+// union, that of its largest member).
+func hfaMembers(tag string, structDefs map[string]*StructDef) (elem hfaElem, n int, ok bool) {
 	sd := structDefs[tag]
 	if sd == nil {
-		return 0, 0, false
+		return elem, 0, false
+	}
+	if v := vectorOf(tag); v != nil {
+		return hfaElem{vector: sd.Size}, 1, sd.Size == 8 || sd.Size == 16
 	}
 	for i := range sd.Fields {
 		f := &sd.Fields[i]
 		if f.IsBitField || f.IsFlexArray {
-			return 0, 0, false
+			return elem, 0, false
 		}
 		kind, count := f.Type, 1
 		if kind == TypeIntArray {
@@ -73,20 +99,20 @@ func hfaMembers(tag string, structDefs map[string]*StructDef) (elem TypeKind, n 
 			}
 			count = f.ByteSize / es
 		}
-		fn := 1
+		member, fn := hfaElem{fp: kind}, 1
 		if kind == TypeStruct {
 			var sub bool
-			if kind, fn, sub = hfaMembers(f.StructTag, structDefs); !sub {
-				return 0, 0, false
+			if member, fn, sub = hfaMembers(f.StructTag, structDefs); !sub {
+				return elem, 0, false
 			}
 			if fn == 0 {
 				continue // empty struct
 			}
 		}
-		if !isFPType(kind) || (n > 0 && kind != elem) {
-			return 0, 0, false
+		if member.vector == 0 && !isFPType(member.fp) || (n > 0 && member != elem) {
+			return elem, 0, false
 		}
-		elem = kind
+		elem = member
 		fn *= count
 		if !sd.IsUnion {
 			n += fn
@@ -103,6 +129,9 @@ func structAlign16(tag string, structDefs map[string]*StructDef) bool {
 	sd := structDefs[tag]
 	if sd == nil {
 		return false
+	}
+	if vectorOf(tag) != nil {
+		return sd.Align >= 16
 	}
 	for _, f := range sd.Fields {
 		if f.Align >= 16 {
@@ -156,7 +185,7 @@ func (a *argAllocator) next(t abiType) argLoc {
 	} else if t.align == 16 {
 		a.ngrn = (a.ngrn + 1) &^ 1 // C.10
 	}
-	if *next+t.n <= 8 {
+	if *next+t.n <= 8 && !t.noReg {
 		loc.reg = *next
 		*next += t.n
 		return loc

@@ -92,12 +92,15 @@ func (c *valueChecker) walk(n *Node) {
 		c.converts(n.Children[1], n.Children[0].Type, n.Children[0].StructTag, "assignment")
 	case KindCompoundAssign, KindBinOp, KindLogAnd, KindLogOr, KindUnary, KindPostInc, KindPostDec, KindPreInc, KindPreDec, KindDeref:
 		for _, operand := range n.Children {
+			if vectorNode(operand) != nil && n.Kind != KindLogAnd && n.Kind != KindLogOr && n.Kind != KindDeref {
+				continue // vectorBinOp and vectorUnary have checked it
+			}
 			c.scalar(operand, "operand of "+operatorName(n))
 		}
 	case KindIndexExpr:
 		c.scalar(n.Children[1], "array subscript")
 	case KindCast:
-		if n.Type != TypeVoid && n.Type != TypeStruct {
+		if n.Type != TypeVoid && n.Type != TypeStruct && vectorNode(n.Children[0]) == nil {
 			c.scalar(n.Children[0], "operand of a cast")
 		}
 	case KindTernary:

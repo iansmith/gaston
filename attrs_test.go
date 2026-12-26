@@ -259,9 +259,7 @@ func TestAttrErrors(t *testing.T) {
 		"void f(void) __attribute__((constructor(-1)));",
 		"int n; void f(void) __attribute__((constructor(n)));",
 		// Not implemented, and not to be ignored: unsupportedAttrs.
-		"typedef int v4 __attribute__((vector_size(16)));",
-		"typedef int v4 __attribute__((__vector_size__(16)));",
-		"typedef int v4 __attribute__((mode(V4SI)));",
+		"typedef int v4 __attribute__((mode(V4DI)));",
 		"struct s { int a; } __attribute__((scalar_storage_order(\"big-endian\")));",
 	} {
 		if _, l := parseAttrs(src); l.errors != 1 {
@@ -1376,16 +1374,16 @@ func withAttrArgs(name string) string {
 // attribute is. Each is tried with 0 to 4 arguments; GASTON_CHECK_GCC asks
 // gcc 13 the same 520 questions.
 func TestAttributeArity(t *testing.T) {
-	names := append(sortedNames(ignoredAttrs, unsupportedAttrs), "mode")
+	names := append(sortedNames(ignoredAttrs, unsupportedAttrs), "mode", "vector_size")
 	for n := range attrKinds {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	if len(names) != 16+9+78+1 {
+	if len(names) != 16+8+78+2 {
 		t.Errorf("%d attributes", len(names))
 	}
 	for n := range attrArgs {
-		if _, own := attrKinds[n]; !own && !ignoredAttrs[n] && !unsupportedAttrs[n] && n != "mode" {
+		if _, own := attrKinds[n]; !own && !ignoredAttrs[n] && !unsupportedAttrs[n] && n != "mode" && n != "vector_size" {
 			t.Errorf("attrArgs has %s, which is in no table", n)
 		}
 	}

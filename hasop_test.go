@@ -77,7 +77,6 @@ var builtinsLacking = []struct{ names, why string }{
 	{`^__builtin_(clz|ctz|clrsb|parity|popcount)imax$`, "the bit counts for intmax_t"},
 	{`^__builtin_(powi|cexpi)[fl]?$`, "gcc's own functions for a power with an integer exponent and for e to the i times x"},
 	{`^__builtin_(memcmp|strcmp|strncmp)_eq$`, "comparisons for equality only, which gcc makes from the others"},
-	{`^__builtin_(shuffle|shufflevector|convertvector)$`, "vectors"},
 	{`^__builtin_(thread_pointer|set_thread_pointer)$`, "the thread pointer"},
 	{`^__builtin_(FILE|FUNCTION|LINE)$`, "the place of the caller of a function"},
 	{`^__builtin_(assoc_barrier|bswap128|extend_pointer|has_attribute|issignaling|acc_on_device)$`, "not implemented"},
@@ -163,9 +162,9 @@ func TestHasBuiltin(t *testing.T) {
 			t.Errorf("builtinsLacking: nothing is lacking for %s", builtinsLacking[j].names)
 		}
 	}
-	// 2,298 names in gcc. Here: 450 library functions by two names each, 81
+	// 2,298 names in gcc. Here: 450 library functions by two names each, 84
 	// that are gaston's own and 187 atomic operations.
-	if len(inGcc) != 2298 || claims != 1173 || lacks != 1125 {
+	if len(inGcc) != 2298 || claims != 1176 || lacks != 1122 {
 		t.Errorf("%d names in gcc 13, gaston has %d and lacks %d", len(inGcc), claims, lacks)
 	}
 
@@ -219,6 +218,9 @@ var ownBuiltinUses = []struct{ names, use string }{
 	{`bswap(16|32)|clrsb|clz|ctz|parity|popcount`, "(void)%s(u);"},
 	{`(clrsb|clz|ctz|parity|popcount)l`, "(void)%s(ul);"},
 	{`bswap64|(clrsb|clz|ctz|parity|popcount)ll`, "(void)%s(ull);"},
+	{`shuffle`, "typedef int v __attribute__((vector_size(16))); v a = {1}; (void)%s(a, a);"},
+	{`shufflevector`, "typedef int v __attribute__((vector_size(16))); v a = {1}; (void)%s(a, a, 0, 1);"},
+	{`convertvector`, "typedef int v __attribute__((vector_size(16))); typedef float w __attribute__((vector_size(16))); v a = {1}; (void)%s(a, w);"},
 	{`assume_aligned`, "p = %s(p, 16);"},
 	{`choose_expr`, "(void)%s(1, i, d);"},
 	{`clear_padding`, "struct s v; %s(&v);"},
@@ -324,7 +326,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 		used = append(used, name)
 		src.WriteString(use + "\n")
 	}
-	if len(used) != 723 {
+	if len(used) != 726 {
 		t.Errorf("%d built-in functions used", len(used))
 	}
 	dir := t.TempDir()
@@ -381,7 +383,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 			t.Errorf("__has_builtin(%s) is 0, and \"%s()\" is not refused as an unsupported builtin", name, name)
 		}
 	}
-	if len(lacking) != 632 {
+	if len(lacking) != 629 {
 		t.Errorf("%d names with \"__builtin_\" that gcc has and gaston does not", len(lacking))
 	}
 }
@@ -438,7 +440,7 @@ func TestHasAttribute(t *testing.T) {
 		// Every attribute of gcc is in one table, or is one of the four that the comments above speak of.
 		_, acts := attrKinds[name]
 		tables := 0
-		for _, in := range []bool{acts, name == "mode", unsupportedAttrs[name], ignoredAttrs[name]} {
+		for _, in := range []bool{acts, name == "mode" || name == "vector_size", unsupportedAttrs[name], ignoredAttrs[name]} {
 			if in {
 				tables++
 			}
@@ -450,7 +452,7 @@ func TestHasAttribute(t *testing.T) {
 			t.Errorf("%s is in a table of attrs.go, and gcc 13 has no such attribute", name)
 		}
 	}
-	if len(inGcc) != 107 || len(unsupportedAttrs) != 9 {
+	if len(inGcc) != 107 || len(unsupportedAttrs) != 8 {
 		t.Errorf("%d attributes in gcc 13, %d that are errors here", len(inGcc), len(unsupportedAttrs))
 	}
 	// A strict standard before C2X has no "::", and no attribute with a scope.

@@ -137,6 +137,8 @@ func checkPlan9(irp *IRProgram) error {
 				}
 			case IRVAArg:
 				return fmt.Errorf("-asm: %s: va_arg is not supported", fn.Name)
+			case IRSimd:
+				return fmt.Errorf("-asm: %s: vectors are not supported", fn.Name)
 			case IRFMA:
 				return fmt.Errorf("-asm: %s: __builtin_fma is not supported", fn.Name)
 			case IRAtomicLoad, IRAtomicStore, IRAtomicRMW, IRAtomicCAS, IRBarrier:

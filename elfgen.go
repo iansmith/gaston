@@ -1228,6 +1228,9 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRFMA:
 			g.emitFMA(q)
 
+		case IRSimd:
+			g.emitSimd(q)
+
 		case IRAtomicLoad, IRAtomicStore, IRAtomicRMW, IRAtomicCAS, IRBarrier:
 			g.emitAtomic(q)
 

@@ -35,6 +35,7 @@ type symTable struct {
 	isLibrary   bool                    // what is declared are gcc's library builtins themselves (parseFuncDecls)
 	replaced    map[string]bool         // the library builtins that a declaration of another type or kind has replaced: builtindecl.go
 	structDefs  map[string]*StructDef   // registered struct types
+	vectors     map[string]bool         // the tags of the vector types in use, see vector.go
 	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string                // reported by semCheck
 	werror      bool                    // one of them is an error
@@ -441,6 +442,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	var errs []string
 	st.errs = &errs
 	st.symAttrs, st.nodiscard, st.funcEnds = prog.SymAttrs, prog.Nodiscard, prog.FuncEnds
+	st.knowVectors(prog)
 	st.ownReturns = ownReturns(prog.Children, func(*Node) {})
 	resolveBlockScopes(prog, st, &errs)
 	defer st.forward.forget(prog.ForwardEnums)()
@@ -1089,6 +1091,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		checkExpr(n.Children[0], st, errs)
 		st.keepsArray = true
 		checkExpr(n.Children[1], st, errs)
+		st.vectorIndex(n)
 		isBase := func(c *Node) bool { return c.Type == TypeIntArray || c.Type == TypePtr || c.Type == TypeCharPtr }
 		if !isBase(n.Children[0]) && isBase(n.Children[1]) {
 			n.Children[0], n.Children[1] = n.Children[1], n.Children[0]
@@ -1496,7 +1499,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		if st.unionCast(n, errs) {
 			return n.Type
 		}
-		st.checkCast(n.Children[0], typeOf(n), errs)
+		if n.Op != splatOp {
+			st.checkCast(n.Children[0], typeOf(n), errs)
+		}
 		return setType(n, typeOf(n))
 
 	case KindCompoundLit:

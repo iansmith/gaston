@@ -634,14 +634,7 @@ func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField, whole b
 		p.errorf("scalar initialized from a struct")
 		return
 	}
-	if cast, ok := p.casts[v]; ok {
-		v = cast
-	} else {
-		value := v
-		if p.st.convertComplex(&v, t.ct, "initialization", errs) != value {
-			p.casts[value] = v
-		}
-	}
+	v = p.converted(v, t.ct)
 	if !p.repeat {
 		if f != nil && f.IsBitField {
 			p.st.intoBits = f.BitWidth
@@ -667,6 +660,23 @@ func (p *initPlanner) bits(t initType, off int, v *Node, f *StructField, whole b
 	}
 	p.punchAt(key, l.Type == TypeStruct)
 	p.scalars[key] = p.add(l, size)
+}
+
+// converted returns v converted to the type ct if one of the two is complex or
+// a vector: the same node each time that a range designator repeats v.
+func (p *initPlanner) converted(v *Node, ct *CType) *Node {
+	if cast, ok := p.casts[v]; ok {
+		return cast
+	}
+	errs := p.errs
+	if p.repeat {
+		errs = &[]string{}
+	}
+	value := v
+	if p.st.convertComplex(&v, ct, "initialization", errs) != value {
+		p.casts[value] = v
+	}
+	return v
 }
 
 // literalValue returns the value in n if n is a compound literal of a scalar
@@ -732,6 +742,9 @@ func (p *initPlanner) whole(t initType, off int, v *Node, c *initCursor) bool {
 		return false
 	}
 	p.check(v)
+	if vectorCT(t.ct) != nil && vectorNode(v) != nil {
+		v = p.converted(v, t.ct)
+	}
 	if v.Kind == KindCompoundLit && v.Type == TypeIntArray && t.kind == TypeIntArray {
 		// GNU C: a compound literal of the array's type in the place of its
 		// brace-enclosed list, for an object with static storage.
@@ -923,6 +936,9 @@ func (p *initPlanner) locate(t initType, off, idx int) (initType, int, *StructFi
 func (p *initPlanner) value(t initType, off int, f *StructField, c *initCursor) {
 	v := c.peek().Children[0]
 	switch {
+	case f != nil && f.Name == vectorMember && v.Kind == KindInitList:
+		p.errorf("braces around the elements of a vector")
+		c.pos++
 	case !t.isAggregate():
 		p.bits(t, off, v, f, false)
 		c.pos++

@@ -87,7 +87,9 @@ func (l *lexer) rangeDesignator(pos srcPos, first, last int) *Node {
 // isLvalueForm reports whether n has the syntactic form of an lvalue.
 func isLvalueForm(n *Node) bool {
 	switch n.Kind {
-	case KindVar, KindArrayVar, KindArray2D, KindIndexExpr, KindDeref:
+	case KindIndexExpr:
+		return !isVectorElems(n.Children[0]) || isLvalueForm(n.Children[0])
+	case KindVar, KindArrayVar, KindArray2D, KindDeref:
 		return true
 	case KindCompoundLit:
 		return n.Op != unionCastOp
