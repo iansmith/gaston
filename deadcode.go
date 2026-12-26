@@ -68,6 +68,7 @@ func (c condValue) not() condValue {
 // Conditions that depend on an address do not count: a weak symbol may be null.
 func checkCond(n *Node, st *symTable, errs *[]string) {
 	checkExpr(n, st, errs)
+	unrounded(n)
 	defer func(old bool) { st.noAddrs = old }(st.noAddrs)
 	st.noAddrs = true
 	if v, ok := st.evalConst(n); ok && v.isTrue() {

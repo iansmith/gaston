@@ -342,6 +342,7 @@ const implicitCast = "implicit"
 // also returned. An expression of any other type, or of the type to itself, is
 // left alone. what describes the conversion in a message.
 func (st *symTable) convertComplex(e **Node, to *CType, what string, errs *[]string) *Node {
+	unrounded(*e)
 	from := decay(typeOf(*e))
 	fc, tc := isComplexCT(from), isComplexCT(to)
 	if n, done := st.convertVector(e, to, what, errs); done {
