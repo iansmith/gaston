@@ -151,6 +151,10 @@ func main() {
 			return
 		}
 	}
+	if opts.preprocStdout && len(opts.inputs) == 0 {
+		fmt.Fprintln(os.Stderr, "gaston: fatal error: no input files")
+		os.Exit(1)
+	}
 	fcommon = opts.common
 	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose || opts.linkVerbose, mapFile: opts.mapFile, a53: opts.linkA53Fix()}
 	// wrote says what was made, with -v.
@@ -210,6 +214,9 @@ func main() {
 	newPP := func() *preprocessor {
 		pp := newPreprocessorStdInc([]string(includePaths), []string(defines), noStdInc)
 		pp.setSearch(search)
+		if opts.verbose {
+			pp.printSearch(os.Stderr)
+		}
 		if !opts.preprocStdout && !opts.preprocFile {
 			pp.lineMarkers = true // for the lexer's diagnostics
 		}
@@ -331,7 +338,7 @@ func main() {
 	if opts.preprocStdout {
 		var rawSrc []byte
 		var filename string
-		if len(opts.inputs) == 0 || opts.inputs[0] == "-" {
+		if opts.inputs[0] == "-" {
 			rawSrc, _ = io.ReadAll(os.Stdin)
 			filename = "<stdin>"
 		} else {

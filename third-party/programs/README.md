@@ -200,6 +200,17 @@ and `musl-gcc -O0` 1 min 10 s at `-j 2` on a busy machine; the slice takes
 11 min 50 s on gaston's programs and 7 min 6 s on musl-gcc's (1,181 and 708 s
 of processor time).
 
+Perl 5.38.4 is a static `perl` with every extension built in (`-Uusedl`). Its
+Configure and makefiles run as they are, but for 16 names added to
+`ext/re/re_top.h`, without which no compiler links it. The test step is its
+whole suite, 2,626 files, and gaston's build and musl-gcc's agree on all of
+them; three fail in both, for want of dynamic loading. At `-j 4` the suite
+takes 9 min 12 s, and 5 min 15 s with musl-gcc.
+
+GNU awk 5.3.1 (`--disable-extensions`), findutils 4.10.0 and patch 2.7.6 run
+their `make check`: 608, 364 and 44 tests, with the same result for each in
+both builds.
+
 CPython 3.12.7 is a static `python` with 89 C modules built in
 (`workloads/buildsys-python-config.sh`: `MODULE_BUILDTYPE=static`, zlib from
 this run, no other library). Nothing had to be fixed or reduced: it compiles

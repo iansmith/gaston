@@ -139,11 +139,12 @@ func plan(o options) ([]stage, error) {
 	if o.buildsys {
 		// Much of a package's build is one process at a time, configure above
 		// all: more packages at once use the jobs better than more jobs for each.
+		// Perl's tests alone take most of half an hour so.
 		shards := max((o.total-max(o.jobs, 1))/buildsysJobs, 1)
 		stages = append(stages, stage{name: "buildsys", timeout: 2 * time.Hour, judge: judgeBuildsys,
 			minutes: 20, jobs: shards * buildsysJobs,
 			commands: [][]string{{"go", "run", "./cmd/buildsys", "-j", strconv.Itoa(buildsysJobs),
-				"-shards", strconv.Itoa(shards), "-o", "build/buildsys/results.txt"}},
+				"-shards", strconv.Itoa(shards), "-timeout", "45m", "-o", "build/buildsys/results.txt"}},
 			results: []result{{"build/buildsys/results.txt", programsDir + "buildsys.txt"},
 				{"build/buildsys/config.txt", programsDir + "buildsys-config.txt"}}})
 	}

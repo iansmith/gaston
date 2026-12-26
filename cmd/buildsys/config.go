@@ -48,7 +48,7 @@ var (
 )
 
 // noise are the answers that say nothing about the compiler.
-var noise = regexp.MustCompile(`^(cache ac_cv_env_.*|cache am_cv_filesystem_timestamp_resolution)$`)
+var noise = regexp.MustCompile(`^(cache ac_cv_env_.*|cache am_cv_filesystem_timestamp_resolution|define OSVERS)$`)
 
 // readAnswers reads what configure answered in work. A file that is not there
 // gives none. replace takes the paths of this build out of the values.

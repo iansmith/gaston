@@ -26,6 +26,9 @@ urls() {
 		echo "https://mirrors.kernel.org/gnu/${1#https://ftp.gnu.org/gnu/}"
 		echo "https://ftpmirror.gnu.org/gnu/${1#https://ftp.gnu.org/gnu/}"
 		;;
+	https://www.cpan.org/src/*)
+		echo "https://cpan.metacpan.org/src/${1#https://www.cpan.org/src/}"
+		;;
 	https://download.savannah.gnu.org/releases/*)
 		echo "https://download-mirror.savannah.gnu.org/releases/${1#https://download.savannah.gnu.org/releases/}"
 		;;
@@ -238,3 +241,19 @@ fetch coreutils-9.5 coreutils-9.5.tar.xz \
 fetch Python-3.12.7 Python-3.12.7.tar.xz \
 	24887b92e2afd4a2ac602419ad4b596372f67ac9b077190f459aba390faf5550 \
 	https://www.python.org/ftp/python/3.12.7/Python-3.12.7.tar.xz
+# Perl, built by cmd/buildsys. The sum is cpan.org's (the URL with .sha256.txt),
+# and that of the CHECKSUMS file of its author's directory there.
+fetch perl-5.38.4 perl-5.38.4.tar.xz \
+	f6777e856b22460e8091f9524593e93299f421cc23dbd408d3f5ed3328d357a7 \
+	https://www.cpan.org/src/5.0/perl-5.38.4.tar.xz
+# GNU awk, built by cmd/buildsys. Its GNU signature verified against
+# gnu-keyring.gpg, as did those of findutils and patch.
+fetch gawk-5.3.1 gawk-5.3.1.tar.xz \
+	694db764812a6236423d4ff40ceb7b6c4c441301b72ad502bb5c27e00cd56f78 \
+	https://ftp.gnu.org/gnu/gawk/gawk-5.3.1.tar.xz
+fetch findutils-4.10.0 findutils-4.10.0.tar.xz \
+	1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5 \
+	https://ftp.gnu.org/gnu/findutils/findutils-4.10.0.tar.xz
+fetch patch-2.7.6 patch-2.7.6.tar.xz \
+	ac610bda97abe0d9f6b7c963255a11dcb196c25e337c61f94e4778d632f1d8fd \
+	https://ftp.gnu.org/gnu/patch/patch-2.7.6.tar.xz
