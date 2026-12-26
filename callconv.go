@@ -224,7 +224,9 @@ func (g *elfGen) emitCall(q Quad) {
 	} else {
 		label := funcLabel(q.Extra)
 		if g.isObjMode && !g.localFuncs[q.Extra] {
-			g.cb.emitBLextern(label)
+			if !g.cb.emitCallNoPLT(label) {
+				g.cb.emitBLextern(label)
+			}
 		} else {
 			g.cb.emitBL(label)
 		}
