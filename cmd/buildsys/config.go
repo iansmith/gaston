@@ -43,8 +43,9 @@ var (
 	defineLine = regexp.MustCompile(`^#\s*define\s+([A-Za-z_]\w*)(?:\s+(.*))?$`)
 	checkLine  = regexp.MustCompile(`^(Checking .*?)\.\.\. (.*)$`)
 	defsOption = regexp.MustCompile(`-D([A-Za-z_]\w*)=((?:\\.|[^ \\])*)`)
+	// -mno-outline-atomics keeps out a part of libgcc.a that needs glibc.
 	// cc-musl is what workloads/buildsys-python-config.sh calls the reference by.
-	compilers = regexp.MustCompile(`[^ "'=]*/(gaston -musl( --sysroot=[^ "']*)?|musl-gcc-static|musl-gcc -static|cc-musl)`)
+	compilers = regexp.MustCompile(`[^ "'=]*/(gaston -musl( --sysroot=[^ "']*)?|musl-gcc -mno-outline-atomics|musl-gcc-static|musl-gcc -static|cc-musl)`)
 )
 
 // noise are the answers that say nothing about the compiler.

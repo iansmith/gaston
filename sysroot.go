@@ -60,7 +60,7 @@ func findSysroot(option string) (dir string, looked []string) {
 // gaston's test harnesses do: nothing is then added for it.
 var (
 	crtNames  = []string{"crt1.o", "Scrt1.o", "rcrt1.o"}
-	libcNames = []string{"libc.a", "libmusl.a"}
+	libcNames = []string{"libc.a", "libmusl.a", "libc.so"}
 )
 
 // muslAdditions is what -musl adds to a command from the sysroot.
@@ -109,7 +109,7 @@ func (o *options) useSysroot() (muslAdditions, error) {
 				"'go run ./cmd/muslbuild -install build/musl-sysroot', or name it with --sysroot or $%s",
 				strings.Join(looked, " and "), sysrootEnv)
 		}
-		return add, nil
+		return add, o.planLink(&add, false, false)
 	}
 	lib := filepath.Join(dir, muslsrc.SysrootLib)
 	add.libPath = lib
@@ -123,5 +123,5 @@ func (o *options) useSysroot() (muslAdditions, error) {
 	if wantLibc {
 		add.libc = filepath.Join(lib, "libc.a")
 	}
-	return add, nil
+	return add, o.planLink(&add, wantCRT, wantLibc)
 }

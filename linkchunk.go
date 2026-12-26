@@ -27,6 +27,11 @@ type dataChunk struct {
 	// readOnly: the section has no write flag. inRodata: the chunk is placed
 	// in the read-only data, and off is an offset there (layoutChunks).
 	readOnly, inRodata bool
+
+	// out is the output section in a dynamic link (dynlink.go), where off is
+	// the offset within it. relro says that the loader writes addresses to it.
+	out   *outSection
+	relro bool
 }
 
 // merged returns the bytes that hold the chunk, the read-only data or the

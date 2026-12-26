@@ -19,15 +19,31 @@ const (
 	// SysrootMarker is a file at the top of an installed sysroot: Install
 	// replaces only a directory that has it.
 	SysrootMarker = "gaston-sysroot"
+
+	// SysrootLoader, in the directory of the libraries, names the loader that
+	// programs ask for if that is not DefaultLoader.
+	SysrootLoader = "gaston/dynamic-linker"
+	// LoaderName is the file name of musl's loader, a link to libc.so.
+	LoaderName    = "ld-musl-" + Arch + ".so.1"
+	DefaultLoader = "/lib/" + LoaderName
 )
+
+// Built are the files of a build that a sysroot holds.
+type Built struct {
+	Archive string   // libc.a
+	Shared  string   // libc.so, "" for none
+	CRT     []string // the start-up objects
+	// SysLibDir is where programs look for the loader, "" for /lib.
+	SysLibDir string
+}
 
 // emptyArchives are the libraries whose functions musl has in libc.a; its
 // "make install" writes them empty so that -lm and the like work.
 var emptyArchives = []string{"libm.a", "libpthread.a", "librt.a", "libdl.a", "libutil.a", "libcrypt.a", "libresolv.a", "libxnet.a"}
 
-// Install writes a sysroot to dir from the sources and the objects of a build:
-// libc is the archive and crt the start-up objects. dir is replaced as a whole.
-func Install(dir, muslDir, overlayDir, libc string, crt []string) error {
+// Install writes a sysroot to dir from the sources and the files of a build.
+// dir is replaced as a whole.
+func Install(dir, muslDir, overlayDir string, built Built) error {
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
 		if _, err := os.Stat(filepath.Join(dir, SysrootMarker)); err != nil {
 			return fmt.Errorf("muslsrc: %s is not empty and is not a sysroot (no %s): not replacing it", dir, SysrootMarker)
@@ -45,7 +61,7 @@ func Install(dir, muslDir, overlayDir, libc string, crt []string) error {
 	if err := os.Chmod(stage, 0o755); err != nil {
 		return err
 	}
-	if err := install(stage, muslDir, overlayDir, libc, crt); err != nil {
+	if err := install(stage, muslDir, overlayDir, built); err != nil {
 		return err
 	}
 	old := stage + ".old"
@@ -56,7 +72,7 @@ func Install(dir, muslDir, overlayDir, libc string, crt []string) error {
 	return os.Rename(stage, dir)
 }
 
-func install(root, muslDir, overlayDir, libc string, crt []string) error {
+func install(root, muslDir, overlayDir string, built Built) error {
 	include := filepath.Join(root, SysrootInclude)
 	// The directories are in the order of the search: the first to have a
 	// file gives it. Of those that hold the architecture's files only bits/
@@ -75,13 +91,30 @@ func install(root, muslDir, overlayDir, libc string, crt []string) error {
 		return err
 	}
 	lib := filepath.Join(root, SysrootLib)
-	for _, from := range crt {
+	for _, from := range built.CRT {
 		if err := copyNew(filepath.Join(lib, filepath.Base(from)), from); err != nil {
 			return err
 		}
 	}
-	if err := copyNew(filepath.Join(lib, "libc.a"), libc); err != nil {
+	if err := copyNew(filepath.Join(lib, "libc.a"), built.Archive); err != nil {
 		return err
+	}
+	if built.Shared != "" {
+		if err := copyNew(filepath.Join(lib, "libc.so"), built.Shared); err != nil {
+			return err
+		}
+		// The kernel runs it as the interpreter of programs.
+		if err := os.Chmod(filepath.Join(lib, "libc.so"), 0o755); err != nil {
+			return err
+		}
+		if err := os.Symlink("libc.so", filepath.Join(lib, LoaderName)); err != nil {
+			return err
+		}
+		if loader := filepath.Join(built.SysLibDir, LoaderName); built.SysLibDir != "" && loader != DefaultLoader {
+			if err := os.WriteFile(filepath.Join(lib, SysrootLoader), []byte(loader+"\n"), 0o644); err != nil {
+				return err
+			}
+		}
 	}
 	for _, name := range emptyArchives {
 		if err := os.WriteFile(filepath.Join(lib, name), []byte("!<arch>\n"), 0o644); err != nil {

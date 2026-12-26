@@ -78,6 +78,7 @@ type addrRef struct {
 	at   int
 	kind addrKind
 	name string
+	got  bool // the word at+1 is an LDR of the address from the GOT (pic.go)
 }
 
 // codeBuilder accumulates ARM64 machine-code words, label locations, branch
@@ -93,6 +94,7 @@ type codeBuilder struct {
 	externBLs       []externBLRecord // extern BL calls (for ET_REL mode only)
 	threadLocal     map[string]bool  // globals that are thread-local (tls.go)
 	tlsRefs         []tlsRef
+	refs            *symbolRefs // how the file refers to a symbol (pic.go); nil: directly
 	peepholeBarrier bool // set by defineLabel; cleared by emit
 	// far makes conditional branches and label addresses reach any distance
 	// within the code, at the cost of longer sequences (see genFunc).
@@ -202,10 +204,14 @@ func (cb *codeBuilder) emitLDRsp(rt, byteOff int) {
 // completes (R_AARCH64_ADR_PREL_PG_HI21 and R_AARCH64_ADD_ABS_LO12_NC). gcc
 // addresses static data the same way.
 func (cb *codeBuilder) emitAddr(rd int, kind addrKind, name string) {
+	if kind != addrOfString && !cb.refs.bindsHere(name, kind == addrOfFunc) {
+		cb.emitGOTAddr(rd, kind, name)
+		return
+	}
 	if kind == addrOfGlobal {
 		cb.addrUsed[name] = true
 	}
-	cb.addrRefs = append(cb.addrRefs, addrRef{len(cb.instrs), kind, name})
+	cb.addrRefs = append(cb.addrRefs, addrRef{at: len(cb.instrs), kind: kind, name: name})
 	cb.emit(encADRP(rd, 0))
 	cb.emit(encADDimm(rd, rd, 0))
 }

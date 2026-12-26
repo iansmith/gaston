@@ -52,6 +52,8 @@ func TestBuild(t *testing.T) {
 		out:     out,
 		jobs:    4,
 		timeout: time.Minute,
+
+		noShared: true, // TestBuildShared
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +74,7 @@ func TestBuild(t *testing.T) {
 		"failed\tcrt/rcrt1.c\t",
 		"failed\tsrc/a/asm.c\t", // never compiled without its asm
 		"ok\tsrc/ldso/dlsym.c\t",
-		"skipped\tsrc/ldso/aarch64/dlsym.s\tdeferred: ",
+		"skipped\tsrc/ldso/aarch64/dlsym.s\tlinker-emitted: ",
 	} {
 		if !strings.Contains(string(report), want) {
 			t.Errorf("report lacks %q:\n%s", want, report)

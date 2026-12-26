@@ -4,13 +4,16 @@
 |---|---|
 | `fetch.sh` | populates `./musl` (1.2.5 tarball, sha256 pinned) and `./libc-test` (commit pinned) |
 | `reference.sh` | builds both with gcc, runs the tests, rewrites `reference/` |
+| `reference-shared.sh` | builds musl with gcc once more, with `libc.so`, into `build/musl-shared-ref/` |
 | `libc-test-deferred.txt` | tests left out of the target set, none now; only the project owner adds entries |
 | `gaston/` | baseline results of `cmd/libctest`, pure and both hybrid directions |
 | `known-flaky.txt` | tests always reported `FLAKY`, with the reason |
 | `reference/libc-test-static.txt` | `<suite>/<name> PASS\|FAIL\|TIMEOUT\|BUILDFAIL\|FLAKY` |
+| `reference/libc-test-dynamic.txt` | the same of the dynamic programs, written by `cmd/libctest -mode dynamic-reference -update-baseline` |
 | `reference/libc-objects.txt` | source file of every object in `libc.a`, plus the crt objects |
 | `reference/libc-symbols.txt` | `<symbol> <nm type>` for every defined global/weak symbol in `libc.a` |
 | `reference/libc-object-sizes.txt` | `<symbol> <bytes>` for those that are objects |
+| `reference/libc-so-symbols.txt` | `<symbol> <binding> <kind> [<bytes>]` for what `libc.so` exports, written by `reference-shared.sh` to `build/musl-shared-ref/` |
 | `gaston/symbol-differences.txt` | intended differences between the symbols of `build/libmusl.a` and the reference, with the reason |
 
 `reference.sh` takes about 25 s on 16 cores (`RUNS`, default 3; `TIMEOUT`
@@ -50,6 +53,18 @@ objects initialized with zeros to `.data`, and tentative definitions as COMMON
 symbols. The visibility differs for `__overflow` and `__uflow`, which musl makes
 protected only `#ifdef __PIC__`, as gcc builds it.
 
+## The shared library (`cmd/muslbuild`)
+
+`cmd/muslbuild` compiles `src/` and `ldso/` once more with `-fPIC` and links
+`build/libmusl.so`, which is `libc.so` and its loader in one file, as musl's
+Makefile does (`-static` leaves it out). gaston's linker supplies what musl has
+in assembly there: the entry `_dlstart`, the jump into the program, `dlsym` and
+the functions of thread-local descriptors (`ldsoprims.go`). Every symbol that it
+exports is compared with `reference/libc-so-symbols.txt`; a difference is a
+`FINDING`. `-install` puts it into the sysroot as `lib/libc.so` with a link
+`ld-musl-aarch64.so.1`. Programs look for the loader in `/lib`, or where
+`-syslibdir <dir>` says.
+
 ## Running libc-test with gaston (`cmd/libctest`)
 
 After `fetch.sh` and `reference.sh`, from the repository root:
@@ -57,6 +72,8 @@ After `fetch.sh` and `reference.sh`, from the repository root:
     go run ./cmd/libctest                               # pure: gaston compiles and links
     go run ./cmd/libctest -mode hybrid                  # both cross-checks below
     go run ./cmd/libctest -mode hybrid -ld gaston       # the same, linked by gaston instead of GNU ld
+    go run ./cmd/libctest -mode dynamic                 # dynamic programs on gaston's libc.so
+    go run ./cmd/libctest -mode dynamic-hybrid          # the two cross-checks of these with gcc and GNU ld
     go run ./cmd/libctest -check                        # one gcc object at a time in 22 passing tests
     go run ./cmd/libctest -bisect functional/strtol     # which gaston objects break one test
 
@@ -98,6 +115,15 @@ links, and tests run through the reference's `runtest`.
   no gaston code.
 - `gcc-libc`: gaston compiles the tests; they link with the reference's `libc.a`
   and startup files.
+
+**Dynamic** modes, after `reference-shared.sh`, build every test as a dynamic
+program, and the libraries that some of them load. In `dynamic` everything is
+gaston's; in `dynamic-gcc-tests` gcc and GNU ld make programs and libraries, on
+gaston's `libc.so`; in `dynamic-gcc-libc` gaston makes them, on the reference's.
+`-no-pie` links the programs at a fixed address. The `api/` checks compile
+nothing else than in the static modes and are left out. `api/main` and
+`musl/pleval` do not link with gcc either: one needs `api/unistd.o`, which does
+not compile, the other a function that `libc.so` hides.
 
 Most `math/*l` tests have tables of cases for a `long double` of 53 or 64 bits and
 none for binary128: with either compiler they run and check nothing, and each
@@ -197,7 +223,7 @@ in `ltmake()`:
 - `api/<name>` is `PASS` if `api/<name>.o` compiled. `api/main` is linked and
   run, using `'api/main-static.OBJS=$(api.OBJS)'`.
 
-## Dynamic-only tests (not in the reference)
+## Dynamic-only tests (in the dynamic reference alone)
 
 A test is dynamic-only when its `.mk` sets `$(N).BINS:=$(B)/$(N).exe`:
 `functional/dlopen`, `functional/tls_align_dlopen`,

@@ -10,7 +10,7 @@ import (
 // assembler that gaston does not have.
 
 // harmlessLink are linker options with nothing to do in a static executable
-// that has no symbol table, keyed by the option without its dashes.
+// that has no symbol table, or in any output, keyed by the option without its dashes.
 var harmlessLink = map[string]string{
 	"static": "everything is static", "Bstatic": "everything is static",
 	"Bdynamic": "only archives are searched", "dn": "everything is static",
@@ -46,6 +46,8 @@ var harmlessZ = []string{
 	"defs",
 	// Layout of segments.
 	"separate-code", "noseparate-code",
+	// Of shared libraries, and of executables that use them (dynopt.go).
+	"undefs", "origin", "nodelete", "nodlopen", "initfirst", "global", "nodefaultlib",
 }
 
 // linkerOptions checks the arguments meant for the linker.
@@ -64,6 +66,11 @@ func (o *options) linkerOptions(args []string) error {
 				value = args[i]
 			}
 			return value, nil
+		}
+		if handled, err := o.dynamicOption(arg, name, take); err != nil {
+			return err
+		} else if handled {
+			continue
 		}
 		switch {
 		case name == "version" || name == "v" || name == "V":
@@ -113,8 +120,11 @@ func (o *options) linkerOptions(args []string) error {
 					return err
 				}
 				keyword = v
-			} else {
-				keyword, _, _ = strings.Cut(keyword, "=")
+			} else if joined {
+				keyword += "=" + value
+			}
+			if err := o.link.dyn.zKeyword(keyword); err != nil {
+				return err
 			}
 			if !slices.Contains(harmlessZ, keyword) && !strings.HasPrefix(keyword, "max-page-size") &&
 				!strings.HasPrefix(keyword, "common-page-size") {
@@ -131,8 +141,9 @@ func (o *options) linkerOptions(args []string) error {
 			if err != nil {
 				return err
 			}
-			if v != "_start" {
-				return fmt.Errorf("%s %s: the entry point is always _start", arg, v)
+			if v != muslEntry {
+				o.link.dyn.entry = v
+				o.link.dynamicOnly = append(o.link.dynamicOnly, fmt.Sprintf("%s %s: the entry point of a static executable is always _start", arg, v))
 			}
 		default:
 			return fmt.Errorf("the linker does not implement '%s'", arg)

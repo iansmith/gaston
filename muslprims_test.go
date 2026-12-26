@@ -46,13 +46,14 @@ func listing(words []uint32, symbols map[string]int, targets map[int]string) str
 // of the symbols.
 func primListing(t *testing.T, symbols []string) string {
 	t.Helper()
+	table := slices.Concat(muslPrims, ldsoPrims)
 	var prims []muslPrim
 	for _, sym := range symbols {
-		i := slices.IndexFunc(muslPrims, func(p muslPrim) bool { return slices.Contains(p.symbols(), sym) })
+		i := slices.IndexFunc(table, func(p muslPrim) bool { return slices.Contains(p.symbols(), sym) })
 		if i < 0 {
 			t.Errorf("no routine defines %s", sym)
-		} else if !slices.ContainsFunc(prims, func(p muslPrim) bool { return p.name == muslPrims[i].name }) {
-			prims = append(prims, muslPrims[i])
+		} else if !slices.ContainsFunc(prims, func(p muslPrim) bool { return p.name == table[i].name }) {
+			prims = append(prims, table[i])
 		}
 	}
 	cb := emitMuslPrims(prims)
@@ -166,8 +167,8 @@ func TestMuslPrimsMatchSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := strings.Split(string(golden), "== ")[1:]
-	if len(files) != 40 {
-		t.Errorf("%d files in %s, want 40", len(files), primsGolden)
+	if len(files) != 42 {
+		t.Errorf("%d files in %s, want 42", len(files), primsGolden)
 	}
 	for _, file := range files {
 		name, want, _ := strings.Cut(file, "\n")
