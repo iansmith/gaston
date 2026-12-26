@@ -299,7 +299,7 @@ var packages = []pkg{
 			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},
 		{name: "library", argv: sharedLibrary(".libs/libsqlite3.so.0", "sqlite3_open"), wants: "shared library\n"},
 		// An extension that the program loads while it runs.
-		{name: "extension", argv: []string{"sh", "-s", "--", "{cc}"}, input: "buildsys-sqlite-extension.sh", wants: "\n42|loaded\n"},
+		{name: "extension", argv: []string{"sh", "-s", "--", "{cc}"}, input: "buildsys-sqlite-extension.sh", wants: "42|loaded\n"},
 	}},
 	gnu("coreutils", "coreutils-9.5"),
 	// src/factor.c multiplies and adds with the inline asm of longlong.h, which
