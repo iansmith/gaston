@@ -550,13 +550,16 @@ assembler's table. Operators use it for each 16 bytes of a vector; what has no
 instruction (integer division, products of 64 bits, `__int128`) is done element by element
 with the scalar IR.
 
-**Half precision.** `__fp16`, `_Float16` and `__bf16` are scalar types of 2 bytes, held as
-a double in the frame as `float` is, `__bf16` for moving only.
+**Half precision** (`half.go`, `excess.go`). `__fp16`, `_Float16` and `__bf16` are scalar
+types of 2 bytes, held as a double in the frame as `float` is. `_Float16` is a predeclared
+type name. `__fp16` promotes to `float`. Arithmetic of `__bf16`, and of `_Float16` in a
+function whose target lacks `+fp16`, is done in `float` and rounded only by a cast, an
+assignment or a conversion, as gcc's excess precision does.
 
 **Intrinsics** (`neon.go`, `neontable.go`). `<arm_neon.h>` is a short header of our own:
-the typedefs, the structures and `#pragma GCC aarch64 "arm_neon.h"`, the way gcc
-does `<arm_sve.h>`. After the pragma the name of an intrinsic that the program does
-not declare itself is a function known to the compiler. The table has a row for a
+the typedefs, the structures and a marker, the typedef `__gaston_arm_neon`, which survives
+`-E`. Where the marker is declared, the name of an intrinsic that the program does not
+declare itself is a function known to the compiler. The table has a row for a
 family: the names, the element types, a prototype in terms of the element type, the
 assembler text, and the architecture feature it needs. It expands to one entry for each
 intrinsic when the first one is used. Immediate and lane arguments are integer
@@ -565,9 +568,9 @@ is a header over the same table.
 
 **Features** (`armfeature.go`). `-march`, `-mcpu`, `__attribute__((target))` and
 `#pragma GCC target` give a set of features to a file, a function or a part of the file;
-the predefined macros follow from the set, and an intrinsic whose feature the function has
-not is an error, as with gcc. `__ARM_NEON` is defined once every intrinsic of gcc 13 is
-there.
+the predefined macros follow from the set, and a call of an intrinsic whose feature the
+function has not is an error where code is generated for it, as with gcc. The operators
+and gaston's own code use the base architecture only.
 
 **Verified against gcc**: the names and prototypes of all intrinsics (listed once with
 `gcc -aux-info`); each intrinsic over edge and random values, bit for bit; operators for
