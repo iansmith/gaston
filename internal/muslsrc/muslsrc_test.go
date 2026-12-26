@@ -77,8 +77,8 @@ func TestSelectClassifiesEveryKind(t *testing.T) {
 		"crt/crt1.c":                  {Build, ""},
 		"crt/crti.c":                  {ReplacedBy, "crt/aarch64/crti.s"},
 		"crt/aarch64/crti.s":          {LinkerEmitted, ""},
-		"src/string/memcpy.c":         {Build, ""},
-		"src/string/aarch64/memcpy.S": {ReplacedBy, "src/string/memcpy.c"},
+		"src/string/memcpy.c":         {ReplacedBy, "src/string/aarch64/memcpy.S"},
+		"src/string/aarch64/memcpy.S": {Build, ""},
 		"src/string/x86_64/memcpy.s":  {OutOfScopeArch, ""},
 		"src/setjmp/setjmp.c":         {ReplacedBy, "src/setjmp/aarch64/setjmp.s"},
 		"src/setjmp/aarch64/setjmp.s": {LinkerEmitted, ""},
@@ -119,12 +119,12 @@ func TestSelectClassifiesEveryKind(t *testing.T) {
 
 func TestSelectRejectsWhatItCannotExplain(t *testing.T) {
 	cases := map[string]map[string]string{
-		"unlisted assembly":      {"src/string/aarch64/strlen.s": "", "src/string/strlen.c": ""},
-		"unlisted inline asm":    {"src/math/aarch64/f.c": `void f(void) { __asm__ volatile ("nop"); }`, "src/math/f.c": ""},
-		"asm with no generic":    {"src/math/aarch64/f.c": `void f(void) { __asm__ volatile ("nop"); }`},
-		"memcpy with no generic": {"src/string/aarch64/memcpy.S": ""},
-		"unknown kind":           {"src/string/notes.txt": ""},
-		"unreached source":       {"src/string/deeper/a.c": ""},
+		"unlisted assembly":     {"src/string/aarch64/strlen.s": "", "src/string/strlen.c": ""},
+		"unlisted inline asm":   {"src/math/aarch64/f.c": `void f(void) { __asm__ volatile ("nop"); }`, "src/math/f.c": ""},
+		"asm with no generic":   {"src/math/aarch64/f.c": `void f(void) { __asm__ volatile ("nop"); }`},
+		"dlsym with no generic": {"src/ldso/aarch64/dlsym.s": ""},
+		"unknown kind":          {"src/string/notes.txt": ""},
+		"unreached source":      {"src/string/deeper/a.c": ""},
 	}
 	for name, files := range cases {
 		if _, err := Select(tree(t, files)); err == nil {
@@ -155,7 +155,7 @@ func TestSelectVendoredTree(t *testing.T) {
 	}
 	for _, f := range sel.Files {
 		switch {
-		case f.Class == Build && !strings.HasSuffix(f.Path, ".c"):
+		case f.Class == Build && !strings.HasSuffix(f.Path, ".c") && asmExceptions[f.Path].class != Build:
 			t.Errorf("%s: non-C file selected for building", f.Path)
 		case f.Class == Build && strings.HasPrefix(f.Path, "src/math/aarch64/"):
 			t.Errorf("%s: inline-asm math override selected for building", f.Path)

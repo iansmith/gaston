@@ -20,7 +20,7 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 | # | Decision |
 |---|----------|
 | E1 | Done = libc-test pass set matches the gcc-built reference, minus the deferred list |
-| E2 | Assembly: keep v2 D4. Overlay headers replace musl's arch headers; arch primitives and the `.s` routines are functions whose bodies gaston's linker emits from Go. `musl/` is never patched. gaston gets no assembler and no general inline-asm engine. **Since 2026-12-26 it has both** ("Design: the assembler"); the routines are still the linker's |
+| E2 | Assembly: keep v2 D4. Overlay headers replace musl's arch headers; arch primitives and the `.s` routines are functions whose bodies gaston's linker emits from Go. `musl/` is never patched. gaston gets no assembler and no general inline-asm engine. **Since 2026-12-26 it has both** ("Design: the assembler"); the routines are still the linker's, but for `memcpy.S` and `memset.S`, which are assembled |
 | E3 | In scope: `__thread`/`_Thread_local` TLS codegen, and threads (`pthread_create`, `clone`, futex locks, cancellation) |
 | E4 | Deferred: see the deferred list. **Only Ian adds to it.** Anything else that looks infeasible gets a written proposal with evidence under "Deferral proposals"; work continues on the rest |
 | E5 | Reference oracle: gcc + make on the dev host build pristine musl and libc-test; used only to decide which tests are expected to pass |
@@ -74,7 +74,7 @@ Since `long double` is binary128 (2026-12-26) the target is all 407, and all pas
 | 128-bit `long double` | **Approved** for `-musl` later the same day, reversing the deferral above and E11: gcc's binary128. The default runtime stays at double precision for now; the predefined macros and headers are to say so consistently |
 | How the test programs are built (2026-12-26) | As gcc builds them, with no option that is there for gaston's sake. In the way still, after `long double`, the assembler and SIMD: shared libraries |
 | Which gcc gaston says it is (2026-12-26) | 13.3.0, the reference's version; it was 4.2.1. With `__ARM_NEON` defined, libpng (4.6) and Mbed TLS (6.0) refuse an older one |
-| musl's `memcpy.S` and `memset.S` (2026-12-26) | **Approved** in place of the linker's routines, 6 to 11 times as fast; the other `.s` files gain nothing |
+| musl's `memcpy.S` and `memset.S` (2026-12-26) | **Done**: assembled in place of the generic C files, 6 to 11 times as fast; the other `.s` files gain nothing |
 | Shared libraries (2026-12-26) | **Done**: position-independent code, `-shared`, dynamic executables, musl's `libc.so` and loader. The linker of github.com/iansmith/mazarin (`mazlink-patches`) is there to learn from |
 | A variable length array as a member of a structure | **Approved.** Being built on `musl/m2-vla-struct`; an error until then |
 | `_Decimal64` and decimal floating point; `<threads.h>` and `<uchar.h>` in the default runtime; enumeration constants wider than 64 bits; the exact width that gcc's `auto` takes from a bit-field | **Left out** |
@@ -95,10 +95,9 @@ Follows musl's Makefile: every `src/*/*.c`, `src/malloc/mallocng/*.c`, and `crt/
 a file in `src/<dir>/aarch64/` replaces the generic file of the same base name.
 Exceptions under this plan:
 
-- `.s`/`.S` files are never assembled. Each is either replaced by a linker-emitted
+- `memcpy.S` and `memset.S` are assembled. Every other `.s` file is replaced by a linker-emitted
   body (setjmp, longjmp, sigsetjmp, clone, vfork, syscall_cp, `__unmapself`,
-  `__set_thread_area`, signal restorers, fenv, crti/crtn) or dropped in favour of the
-  generic C file (memcpy, memset).
+  `__set_thread_area`, signal restorers, fenv, crti/crtn).
 - `src/math/aarch64/*.c` (30 files) are one inline asm each; the linker emits these
   functions too, and the generic C files they replace are not built.
 - `src/ldso/` dynamic pieces follow the deferred list. `src/complex/` (68 files) is built

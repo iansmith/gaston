@@ -109,7 +109,7 @@ func loadMuslTree(l layout) (*muslTree, error) {
 
 func isAsm(src string) bool { return path.Ext(src) != ".c" }
 
-// gastonSource is the C file whose gaston object stands for the reference's
+// gastonSource is the file whose gaston object stands for the reference's
 // object of src; empty when gaston has none because the linker emits it.
 func (t *muslTree) gastonSource(src string) string {
 	f, ok := t.sel[src]
@@ -118,6 +118,8 @@ func (t *muslTree) gastonSource(src string) string {
 		return f.By
 	case ok && f.Class == muslsrc.LinkerEmitted:
 		return ""
+	case ok && f.Class == muslsrc.Build:
+		return src
 	case isAsm(src): // deferred assembly: the generic file is built
 		dir, base := path.Split(src)
 		return path.Join(path.Dir(path.Clean(dir)), strings.TrimSuffix(base, path.Ext(base))+".c")

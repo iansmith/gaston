@@ -81,7 +81,7 @@ type asmException struct {
 
 const (
 	reasonPrimitive = "arch primitive: gaston's linker emits the body (plan E2/D4)"
-	reasonMemops    = "dropped, generic C file built instead (plan, source selection)"
+	reasonMemops    = "assembled: several times as fast as the generic C file"
 	reasonDynamic   = "of the shared library, where gaston's linker emits it (SharedSources); the generic static C file is built"
 )
 
@@ -101,8 +101,8 @@ var asmExceptions = withMath(map[string]asmException{
 	"src/thread/aarch64/__unmapself.s":       {LinkerEmitted, false, reasonPrimitive},
 	"src/thread/aarch64/clone.s":             {LinkerEmitted, false, reasonPrimitive},
 	"src/thread/aarch64/syscall_cp.s":        {LinkerEmitted, false, reasonPrimitive},
-	"src/string/aarch64/memcpy.S":            {ReplacedBy, true, reasonMemops},
-	"src/string/aarch64/memset.S":            {ReplacedBy, true, reasonMemops},
+	"src/string/aarch64/memcpy.S":            {Build, false, reasonMemops},
+	"src/string/aarch64/memset.S":            {Build, false, reasonMemops},
 	"src/ldso/aarch64/dlsym.s":               {LinkerEmitted, true, reasonDynamic},
 	"src/ldso/aarch64/tlsdesc.s":             {LinkerEmitted, true, reasonDynamic},
 })
@@ -210,9 +210,6 @@ func Select(muslDir string) (*Selection, error) {
 			if ex.buildGeneric {
 				if gen == "" {
 					return nil, fmt.Errorf("muslsrc: %s: no generic C file to build instead", rel)
-				}
-				if ex.class == ReplacedBy {
-					f.By = gen
 				}
 				*all[gen] = File{Path: gen, Class: Build, Reason: "built instead of " + rel}
 			}
