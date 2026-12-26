@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-// asm.go — GCC asm. An asm that is not implemented is an error and never
-// discarded. What is:
+// asm.go — GCC asm. An asm that is not implemented, as asm goto, is an error
+// and never discarded. What is:
 //
-//   - A statement with instructions that are in the table of asmtable.go:
-//     asmstmt.go.
+//   - An asm at file scope: asmunit.go.
+//   - A statement with a template: asmstmt.go.
 //   - A statement with an empty template has no instructions. Its operands are
 //     evaluated, and an output tied to an input by a matching constraint
 //     receives the value of the input.
@@ -29,15 +29,8 @@ func (l *lexer) asmTemplate(template string, isGoto bool) {
 		msg = "asm goto is not supported"
 	case template == "":
 		return
-	case noInlineAsm:
-	case l.atFileScope():
-		msg += " at file scope"
-	default:
-		err := asmKnown(template)
-		if err == nil {
-			return
-		}
-		msg = asmMessage(template, err)
+	case !noInlineAsm:
+		return
 	}
 	here := l.srcPos
 	l.srcPos = l.asmPos // where the statement starts
@@ -69,6 +62,13 @@ func (l *lexer) asmTemplate(template string, isGoto bool) {
 			}
 		}
 		l.pos++
+	}
+}
+
+// fileAsm records an asm at file scope.
+func (l *lexer) fileAsm(template string) {
+	if template != "" && !noInlineAsm {
+		l.fileAsms = append(l.fileAsms, &asmText{pos: l.asmPos, template: template, pieces: []asmPiece{{text: template, operand: -1}}})
 	}
 }
 
@@ -283,6 +283,11 @@ func (p *IRProgram) renameSymbols(labels map[string]string) *symbolError {
 					rename(&a.Name)
 				}
 			}
+		}
+	}
+	for _, t := range p.Asms {
+		for i := range t.place {
+			rename(&t.place[i].sym)
 		}
 	}
 	for i := range p.Aliases {

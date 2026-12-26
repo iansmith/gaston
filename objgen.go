@@ -122,12 +122,17 @@ func genObjectBytes(irp *IRProgram) ([]byte, error) {
 
 // genObjectFile compiles irp to a Linux ARM64 ET_REL object file at outpath.
 func genObjectFile(irp *IRProgram, outpath string) error {
+	data, err := genObjectBytes(irp)
+	if err != nil {
+		return err
+	}
 	f, err := os.OpenFile(outpath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 	if err != nil {
 		return fmt.Errorf("genObjectFile: %w", err)
 	}
 	defer f.Close()
-	return genObjectTo(irp, f)
+	_, err = f.Write(data)
+	return err
 }
 
 // isDataSection reports whether name is one of the sections that gaston puts
@@ -169,6 +174,26 @@ var pointerArraySections = []struct {
 
 // genObjectTo compiles irp to a Linux ARM64 ET_REL ELF, writing to w.
 func genObjectTo(irp *IRProgram, w io.Writer) error {
+	if len(irp.FileAsm)+len(irp.Asms) == 0 {
+		return genCObject(irp, nil, w)
+	}
+	// Assembler text goes in between (asmunit.go).
+	unit := newAsmUnit(irp.FileAsm)
+	var c bytes.Buffer
+	if err := genCObject(irp, unit, &c); err != nil {
+		return err
+	}
+	object, err := unit.merge(c.Bytes())
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(object)
+	return err
+}
+
+// genCObject writes the object of the C code. The text of asm statements that
+// are not instructions only goes to unit, and room for it is left.
+func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 	// ── partition globals ──────────────────────────────────────────────────
 	// Only locally-defined (non-extern) globals get storage.
 	// Globals with a custom SectionName go into their own section, not .data/.bss.
@@ -378,6 +403,8 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 		localFuncs:    localFuncsBySection[""],
 		funcRetType:   funcRetType,
 		structDefs:    irp.StructDefs,
+		unit:          unit,
+		asms:          irp.Asms,
 	}
 
 	for _, fn := range defaultFuncs {

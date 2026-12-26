@@ -399,6 +399,8 @@ type elfGen struct {
 	// ET_REL object-file mode:
 	isObjMode  bool
 	localFuncs map[string]bool // functions defined in this compilation unit
+	unit       *asmUnit        // the assembler of the text in the file, nil if there is none
+	asms       []*asmText      // of the statements that go to it
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
 }
 
@@ -822,7 +824,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 	g.cb.defineLabel(funcLabel(fn.Name))
 	g.emitPrologue(fn)
 
-	for _, q := range fn.Quads {
+	for i, q := range fn.Quads {
 		switch q.Op {
 		case IREnter:
 			// prologue already emitted
@@ -1092,6 +1094,10 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			g.load(q.Src1, q.Src2.IVal)
 			g.asmLoad = false
 		case IRAsm:
+			if n := q.Src2.IVal; n > 0 {
+				g.asmText(&fn.Quads[i], g.asms[n-1])
+				continue
+			}
 			for i := 0; i < len(q.Extra); i += 4 {
 				g.cb.emit(binary.LittleEndian.Uint32([]byte(q.Extra[i : i+4])))
 			}

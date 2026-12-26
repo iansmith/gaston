@@ -66,6 +66,9 @@ const (
 // cfiOp makes a directive that records an instruction.
 func cfiOp(f func(a *assembler, fr *asmFrame, s *asmScanner) ([]byte, *asmError)) asmDirective {
 	return func(a *assembler, s *asmScanner) *asmError {
+		if a.cfi.open == nil && a.statements > 0 {
+			return nil // gaston has no unwind table for the function around it
+		}
 		if a.cfi.open == nil {
 			return asmErrorf(0, "CFI instruction used without previous .cfi_startproc")
 		}

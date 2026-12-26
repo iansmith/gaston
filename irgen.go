@@ -42,6 +42,8 @@ type irGen struct {
 	staticLabelPos  map[string]srcPos // that name → where the last static local with it is declared
 	caseLabels      map[*Node]string  // KindCase node → label of its statement
 	dead            deadEntry         // the statement about to be compiled whose start nothing reaches (deadcode.go)
+	asmErrs         asmErrors         // of asm statements that something reaches
+	asmShared       bool              // the text of an asm may depend on an earlier one
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
 	labelVLAs       map[string][]IRAddr // user label → vlas there
 	gotos           []userGoto
@@ -155,7 +157,7 @@ func genIR(prog *Node) *IRProgram {
 			panic(r)
 		}
 	}()
-	g.prog.SymAttrs, g.funcEnds = prog.SymAttrs, prog.FuncEnds
+	g.prog.SymAttrs, g.funcEnds, g.prog.FileAsm = prog.SymAttrs, prog.FuncEnds, prog.FileAsm
 	g.ownReturns = ownReturns(prog.Children, func(*Node) {})
 	g.defined, g.aliased = declaredObjects(prog.Children)
 
@@ -234,6 +236,9 @@ func genIR(prog *Node) *IRProgram {
 		}
 	}
 	g.genOnDemand(later, prog.AsmLabels)
+	if len(g.asmErrs) > 0 {
+		panic(g.asmErrs)
+	}
 	g.inFileOrder(prog.Children)
 	g.genComplexHelpers()
 	g.prog.Globals = mergeGlobals(g.prog.Globals)

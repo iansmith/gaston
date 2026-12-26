@@ -1387,6 +1387,7 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 //line grammar.y:136
 		{
+			yylex.(*lexer).fileAsm(yyDollar[1].sval)
 			yyVAL.nodes = nil
 		}
 	case 11:
