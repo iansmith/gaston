@@ -312,11 +312,13 @@ var asmCFIDirectives = map[string]asmDirective{
 		fr.offsets = append(fr.offsets, fr.offset)
 		return []byte{cfaRemember}
 	}),
-	".cfi_restore_state": cfiSimple(func(fr *asmFrame) []byte {
-		if n := len(fr.offsets); n > 0 {
-			fr.offset, fr.offsets = fr.offsets[n-1], fr.offsets[:n-1]
+	".cfi_restore_state": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) ([]byte, *asmError) {
+		n := len(fr.offsets)
+		if n == 0 {
+			return nil, asmErrorf(0, ".cfi_restore_state without .cfi_remember_state")
 		}
-		return []byte{cfaRestoreState}
+		fr.offset, fr.offsets = fr.offsets[n-1], fr.offsets[:n-1]
+		return []byte{cfaRestoreState}, nil
 	}),
 	".cfi_window_save":     cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaNegateRA} }),
 	".cfi_negate_ra_state": cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaNegateRA} }),
