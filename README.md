@@ -49,7 +49,7 @@ gaston builds these 48 programs and libraries, and we run tests on every one:
 
 \* Does not compile as shipped, because it uses ARM SIMD intrinsics. It is built with that part switched off.
 
-- **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte, with one exception: TinyCC compiled by itself gives a different result, because `long double` has another size. Mbed TLS as shipped also says which implementation of AES it has chosen; with gcc that is another one, and the name is not compared.
+- **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte; TinyCC even compiles itself to the same bytes. Mbed TLS as shipped also says which implementation of AES it has chosen; with gcc that is another one, and the name is not compared.
 - **Their own build systems and tests:** 21 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 4,223 recorded results, 3,761 pass, 433 are skipped, 3 are failures that the package expects and 26 fail; those 26 fail when gcc builds the program too. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks, terminals and loading libraries at run time.
 
 ### Compiler and library tests
