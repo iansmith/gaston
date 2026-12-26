@@ -180,3 +180,128 @@ func TestVectorOperators(t *testing.T) {
 		})
 	}
 }
+
+// vectorCallTypes are types that arguments and results have in
+// TestVectorCalls: vectors of every size, and structures and unions that are,
+// or just are not, homogeneous vector aggregates. None has padding.
+const vectorCallTypes = `
+#define V(name, elem, size) typedef elem name __attribute__((vector_size(size)));
+V(c1, char, 1) V(c2, char, 2) V(c4, char, 4) V(c8, char, 8) V(c16, signed char, 16) V(c32, unsigned char, 32)
+V(s2, short, 2) V(s4, short, 4) V(s8, short, 8) V(s16, short, 16)
+V(i4, int, 4) V(i8, int, 8) V(i16, int, 16) V(i32, unsigned, 32) V(i64, int, 64)
+V(l8, long, 8) V(l16, long, 16) V(l32, long, 32) V(x16, __int128, 16)
+V(f4, float, 4) V(f8, float, 8) V(f16, float, 16) V(f32, float, 32)
+V(d8, double, 8) V(d16, double, 16) V(d32, double, 32)
+typedef struct { i16 a; } h1;
+typedef struct { i16 a; f16 b; } h2;
+typedef struct { c16 a[2]; x16 b; } h3;
+typedef struct { d16 a[4]; } h4;
+typedef struct { i16 a[5]; } h5;
+typedef struct { i8 a; d8 b; } k2;
+typedef struct { h2 a; h1 b; } hn;
+typedef struct { f8 a; float b, c; } k3;
+typedef struct { c8 a; double b; } kd;
+typedef struct { i16 a; long b[2]; } m1;
+typedef struct { i16 a; i8 b, c; } m2;
+typedef struct { f4 a; } sf4;
+typedef struct { f4 a, b; } sf44;
+typedef struct { c4 a; int b; } sc4;
+typedef struct { d32 a; } s32;
+typedef union { i16 a; f16 b; } u1;
+typedef union { i16 a; h3 b; } u3;
+typedef union { i16 a; float b[4]; } um;
+typedef union { f8 a; long b; } ul;
+typedef struct { float a, b, c; } hf;
+typedef struct { long a, b; } pl;
+`
+
+// TestVectorCalls calls functions with random lists of parameters, named and
+// unnamed, between every two of gaston, gcc -O0 and gcc -O1. (At -O2 gcc 13
+// loses the parts of an aggregate of vectors that its own va_arg collects.)
+func TestVectorCalls(t *testing.T) {
+	requireInterop(t)
+	names := strings.Fields("c1 c2 c4 c8 c16 c32 s2 s4 s8 s16 i4 i8 i16 i32 i64 l8 l16 l32 x16 f4 f8 f16 f32 d8 d16 d32 " +
+		"h1 h2 h3 h4 h5 k2 hn k3 kd m1 m2 sf4 sf44 sc4 s32 u1 u3 um ul hf pl int float double long char __int128")
+	seed := uint32(7)
+	pick := func(n int) int { seed = seed*1103515245 + 12345; return int(seed>>16) % n }
+	// A float gets no NaN: gaston holds floats as doubles, which quiets one.
+	fillC := func(typ, name string) string {
+		if typ == "float" {
+			return name + " = (short)rnd();"
+		}
+		return fmt.Sprintf("fill(&%s, sizeof %s, 1);", name, name)
+	}
+	var protos, callee, caller strings.Builder
+	for f := 0; f < 3*len(names); f++ {
+		ret := names[f%len(names)]
+		variadic := f%3 == 2
+		var params, args, body, locals []string
+		for p := 1 + pick(12); p > 0; p-- {
+			i, typ := len(args), names[pick(len(names))]
+			if i%3 == 1 {
+				typ = ret // twice and more, to run out of registers
+			}
+			if variadic && i > 0 && (typ == "float" || typ == "char" || typ == "f4") {
+				typ = "double" // gcc's va_arg does not find an f4 where its call puts it
+			}
+			locals = append(locals, fmt.Sprintf("\t%s a%d; %s\n", typ, i, fillC(typ, fmt.Sprintf("a%d", i))))
+			args = append(args, fmt.Sprintf("a%d", i))
+			if variadic && i > 0 {
+				body = append(body, fmt.Sprintf("\t{ %s a = __builtin_va_arg(ap, %s); add(&a, sizeof a); }\n", typ, typ))
+			} else {
+				params = append(params, fmt.Sprintf("%s a%d", typ, i))
+				body = append(body, fmt.Sprintf("\tadd(&a%d, sizeof a%d);\n", i, i))
+			}
+		}
+		start, end := "", ""
+		if variadic {
+			params = append(params, "...")
+			start, end = "\t__builtin_va_list ap; __builtin_va_start(ap, a0);\n", "\t__builtin_va_end(ap);\n"
+		}
+		proto := fmt.Sprintf("%s fn%d(%s)", ret, f, strings.Join(params, ", "))
+		protos.WriteString(proto + ";\n")
+		fmt.Fprintf(&callee, "%s\n{\n%s%s%s\tshow(\"fn%d\"); %s r; %s return r;\n}\n", proto, start, strings.Join(body, ""), end, f, ret, fillC(ret, "r"))
+		fmt.Fprintf(&caller, "static void t%d(void)\n{\n%s\t%s r = fn%d(%s); add(&r, sizeof r); show(\"result %d\");\n", f, strings.Join(locals, ""), ret, f, strings.Join(args, ", "), f)
+		if !variadic {
+			fmt.Fprintf(&caller, "\t__typeof__(fn%d) *p = fn%d; r = p(%s); add(&r, sizeof r); show(\"pointer %d\");\n", f, f, strings.Join(args, ", "), f)
+		}
+		caller.WriteString("}\n")
+	}
+	caller.WriteString("int main(void)\n{\n")
+	for f := 0; f < 3*len(names); f++ {
+		fmt.Fprintf(&caller, "\tt%d();\n", f)
+	}
+	caller.WriteString("\treturn 0;\n}\n")
+	head := vectorPrelude + vectorCallTypes + protos.String()
+
+	dir, err := os.MkdirTemp(testTmp, "vcalls-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ccs := []abiCC{hostGcc("-O0"), hostGcc("-O1"), abiGaston()}
+	ccs[1].name = "gcc-O1"
+	objs := make(map[string]string)
+	for file, text := range map[string]string{"caller": caller.String(), "callee": callee.String()} {
+		src := filepath.Join(dir, file+".c")
+		if err := os.WriteFile(src, []byte(head+text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, cc := range ccs {
+			obj := filepath.Join(dir, file+cc.name+".o")
+			if err := cc.compile(src, obj); err != nil {
+				t.Fatalf("%s: %s: %v", cc.name, file, err)
+			}
+			objs[file+cc.name] = obj
+		}
+	}
+	want := linkRun(t, filepath.Join(dir, "want"), objs["callergcc"], objs["calleegcc"])
+	for _, a := range ccs {
+		for _, b := range ccs {
+			t.Run(a.name+"_calls_"+b.name, func(t *testing.T) {
+				if got := linkRun(t, filepath.Join(dir, a.name+b.name), objs["caller"+a.name], objs["callee"+b.name]); got != want {
+					t.Errorf("%s", firstDifference(got, want))
+				}
+			})
+		}
+	}
+}
