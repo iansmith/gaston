@@ -290,7 +290,9 @@ var packages = []pkg{
 			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},
 	}},
 	{name: "sqlite-shared", dir: "sqlite-autoconf-3460100", steps: []step{
-		{name: "configure", env: configureCC, argv: []string{"./configure", "--disable-readline", "--disable-editline"}},
+		// The program loads extensions, which a static one cannot; gaston's
+		// are static unless they are asked for or use a shared library.
+		{name: "configure", env: []string{"CC={cc} -fPIE -pie"}, argv: []string{"./configure", "--disable-readline", "--disable-editline"}},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "run", argv: []string{"./sqlite3", ":memory:"},
 			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},
