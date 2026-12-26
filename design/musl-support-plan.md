@@ -500,6 +500,14 @@ something reaches the statement. A statement must end in the section it begins i
 and its size must be known where it stands; as finds neither. `.cfi_*` in a
 statement is ignored, since gaston writes no unwind tables for C.
 
+**Operands** of a statement are in general registers, in SIMD&FP registers (`w`,
+`x`, `y`: numbers of any type), in memory, or in the text (`i`, `S` and the like);
+`X` takes any. A value for a SIMD&FP register goes through a slot in memory in its
+own type. A local variable bound to a register is a variable in memory that has
+that register as an operand of an asm statement, all that gcc promises. Refused:
+`asm goto`, global register variables, structures in registers, a variable bound to
+x9 to x11, x16 or x17, which the code that loads the operands uses, or to sp.
+
 **`.S`** is preprocessed in assembler mode: `__ASSEMBLER__`, unknown `#` lines and
 lone quotes left alone, `#` in a macro body no operator before other names. The
 line markers give errors their lines.
@@ -513,6 +521,15 @@ checked against the known names and change nothing.
 **Verified** against GNU as: every row over generated operands; random words that
 objdump prints, assembled again; directives by small files; and whole files (musl,
 OpenSSL, `gcc -S` of large programs) by sections, relocations and symbols.
+
+**Results (2026-12-26).** OpenSSL 3.0.15 builds with its assembly (13 of its .S files
+in the build) and its test slice gives what the reference build with musl-gcc gives:
+104 recipes pass, 5 are skipped and one fails with both. All 16 of musl's aarch64
+`.s` and `.S` files give the objects of as. With the ten static `.s` files, `memcpy.S`
+and `memset.S` in libc.a in place of the linker's routines and the generic C,
+libc-test's results stay the same; `memcpy` of 64 bytes takes 6 ns where the C file
+takes 39, of 64 KB 2.9 us where it takes 31, `memset` 6 and 59 ns, 0.8 and 8.3 us.
+Whether the musl build takes them (E2) is open; nothing was switched.
 
 | File | Holds |
 |------|-------|
