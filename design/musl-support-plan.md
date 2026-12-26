@@ -564,3 +564,55 @@ gaston links shared libraries:
 Perl's Configure read the host's instead of musl's
 (`reductions/include-directories.sh`, fixed). Nothing else differs from the reference in
 kind; gaston's code is slower.
+
+## Design: vector types and `<arm_neon.h>` (2026-12-26)
+
+**A vector type is a predeclared structure**, as a complex type is: tag
+`__vector(4) int` (gcc's spelling; no program can write it), one member, the array of
+the elements. Layout, copies, members, arrays, initializer lists, parameters and
+results then need nothing new; a vector value in the IR is the address of its storage.
+The size is the attribute's, any power of two; the alignment is the size, at most 16. An
+Advanced SIMD type (`int32x4_t`) is the same with a tag of its own, hence another type:
+`_Generic` tells it from the GNU type with the same elements, and the two convert into
+each other. `int32x4x2_t` is an ordinary structure of the header. What a tag means is
+computed from the tag (`vectorOf`), so there is no table of the types in use.
+
+**ABI** (`abi.go`). A vector of 8 or 16 bytes travels in a SIMD register, one to four of
+the same size in a structure in as many; whatever the elements are. Smaller ones
+travel as integers, larger ones as other large structures.
+
+**Expressions** (`vector.go`, `vectorgen.go`). semcheck types operators, subscripts,
+casts and conversions; a scalar operand becomes a vector of copies by an explicit node.
+`v[i]` is a subscript of the member, so it is an lvalue as any other.
+
+**Instructions.** One new IR operation, `IRSimd`, holds a piece of assembler text and its
+operands. The back end loads the operands in order, vectors into v0, v1, ... and
+integers and addresses into x0, x1, ..., encodes the text and stores v0 (or x0, or v0
+to v3) to the result. The text goes through one function, `simdWord`, which is the
+assembler's table. Operators use it for each 16 bytes of a vector; what has no
+instruction (integer division, products of 64 bits, `__int128`) is done element by element
+with the scalar IR.
+
+**Half precision.** `__fp16`, `_Float16` and `__bf16` are scalar types of 2 bytes, held as
+a double in the frame as `float` is, `__bf16` for moving only.
+
+**Intrinsics** (`neon.go`, `neontable.go`). `<arm_neon.h>` is a short header of our own:
+the typedefs, the structures and `#pragma GCC aarch64 "arm_neon.h"`, the way gcc
+does `<arm_sve.h>`. After the pragma the name of an intrinsic that the program does
+not declare itself is a function known to the compiler. The table has a row for a
+family: the names, the element types, a prototype in terms of the element type, the
+assembler text, and the architecture feature it needs. It expands to one entry for each
+intrinsic when the first one is used. Immediate and lane arguments are integer
+constant expressions, checked against the range that the row gives. `<arm_acle.h>`
+is a header over the same table.
+
+**Features** (`armfeature.go`). `-march`, `-mcpu`, `__attribute__((target))` and
+`#pragma GCC target` give a set of features to a file, a function or a part of the file;
+the predefined macros follow from the set, and an intrinsic whose feature the function has
+not is an error, as with gcc. `__ARM_NEON` is defined once every intrinsic of gcc 13 is
+there.
+
+**Verified against gcc**: the names and prototypes of all intrinsics (listed once with
+`gcc -aux-info`); each intrinsic over edge and random values, bit for bit; operators for
+all element types and sizes; calls in both directions; layout, `_Generic` and the
+diagnostics; the predefined macros per `-march`; the programs of `cmd/progtest`.
