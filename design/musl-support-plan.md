@@ -474,7 +474,7 @@ loader and `-shared` stays an error.
 | Symbol | no option | `-fPIE` | `-fPIC` |
 |--------|-----------|---------|---------|
 | static, hidden, internal | direct | direct | direct |
-| hidden, weak and not defined here | direct | GOT | GOT |
+| weak and not defined here | GOT | GOT | GOT |
 | defined here, default or weak | direct | direct | GOT |
 | protected function | direct | direct | direct |
 | protected object | direct | direct if defined here | GOT |
@@ -487,8 +487,9 @@ function cannot be replaced, and the linker makes the PLT; `-fno-plt` loads the 
 `-ftls-model` and the attribute move a thread-local object to a cheaper model.
 A `const` object that holds addresses goes to `.data.rel.ro` in both modes.
 `-fpic` is `-fPIC`; `-fsemantic-interposition` changes nothing, as with gcc -O0.
-Without an option only an `extern` thread-local object changes: initial-exec, which
-the linker turns into local-exec in a static program.
+Without an option two things change: an `extern` thread-local object is initial-exec, and
+an undefined weak symbol goes through the GOT. In a static program the linker undoes both,
+so that its bytes are those of before.
 
 **Linker** (`dynlink.go` and `dyn*.go`). One link, with the static path as the case
 that has no dynamic part. After the archives are searched every name is resolved, the
@@ -514,8 +515,9 @@ not run `DT_INIT` on AArch64.
 **Routines of the linker.** Atomics and binary128 are local to each output, as libgcc's
 hidden ones are. musl's own routines come from `libc.so` in a dynamic link; when `libc.so` itself
 is linked the linker supplies all of them, exported as musl exports them.
-The flag of the atomics is set by an executable's entry point; in a library it stays 0,
-which selects the exclusive sequences.
+The flag of the atomics is set by an executable's entry point, and in a library by a
+constructor that asks `getauxval`; in one without a C library it stays 0, which selects the
+exclusive sequences.
 
 **musl.** `cmd/muslbuild` compiles `src/` a second time with `-fPIC`, and `ldso/`, and links
 `libc.so` with `_dlstart` as its entry, as musl's Makefile does. `_dlstart`, `dlsym`, the
