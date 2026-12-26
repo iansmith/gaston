@@ -31,6 +31,8 @@ const (
 	rAArch64AdrPrelPgHi21NC  = 276 // R_AARCH64_ADR_PREL_PG_HI21_NC
 	rAArch64AddAbsLo12NC     = 277 // R_AARCH64_ADD_ABS_LO12_NC
 	rAArch64Ldst8AbsLo12NC   = 278 // R_AARCH64_LDST8_ABS_LO12_NC
+	rAArch64LdPrelLo19       = 273 // R_AARCH64_LD_PREL_LO19
+	rAArch64AdrPrelLo21      = 274 // R_AARCH64_ADR_PREL_LO21
 	rAArch64TstBr14          = 279 // R_AARCH64_TSTBR14
 	rAArch64CondBr19         = 280 // R_AARCH64_CONDBR19
 	rAArch64Jump26           = 282 // R_AARCH64_JUMP26
@@ -66,7 +68,7 @@ func isInsnReloc(rtype uint32) bool {
 	case rAArch64AdrPrelPgHi21, rAArch64AdrPrelPgHi21NC, rAArch64AddAbsLo12NC,
 		rAArch64Ldst8AbsLo12NC, rAArch64Ldst16AbsLo12NC, rAArch64Ldst32AbsLo12NC,
 		rAArch64Ldst64AbsLo12NC, rAArch64Ldst128AbsLo12NC,
-		rAArch64TstBr14, rAArch64CondBr19, rAArch64Jump26, rAArch64Call26,
+		rAArch64TstBr14, rAArch64CondBr19, rAArch64Jump26, rAArch64Call26, rAArch64LdPrelLo19, rAArch64AdrPrelLo21,
 		rAArch64AdrGotPage, rAArch64Ld64GotLo12NC:
 		return true
 	}
@@ -125,6 +127,17 @@ func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
 		return branch(19, 5)
 	case rAArch64TstBr14:
 		return branch(14, 5)
+	case rAArch64LdPrelLo19:
+		return branch(19, 5)
+	case rAArch64AdrPrelLo21:
+		if err := expect(0x9f000000, 0x10000000, "ADR"); err != nil {
+			return 0, err
+		}
+		d := int64(target - place)
+		if d < -1<<20 || d >= 1<<20 {
+			return 0, fmt.Errorf("an address is out of range of ADR (%d bytes)", d)
+		}
+		return insn&0x9f00001f | uint32(d)&3<<29 | uint32(d>>2)&0x7ffff<<5, nil
 
 	case rAArch64AdrPrelPgHi21, rAArch64AdrPrelPgHi21NC, rAArch64AdrGotPage:
 		if err := expect(0x9f000000, 0x90000000, "ADRP"); err != nil {
