@@ -79,7 +79,7 @@ func TestCompare(t *testing.T) {
 }
 
 func TestSelectPackages(t *testing.T) {
-	got, err := selectPackages("libpng")
+	got, err := selectPackages("^libpng$")
 	if err != nil || len(got) != 2 || got[0].name != "zlib" || got[1].name != "libpng" {
 		t.Errorf("selectPackages(libpng) = %v, %v", got, err)
 	}

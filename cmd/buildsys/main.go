@@ -12,6 +12,7 @@
 //	go run ./cmd/buildsys -shards 4 -j 3   # four packages at a time
 //	go run ./cmd/buildsys -sysroot build/musl-sysroot
 //	go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
+//	go run ./cmd/buildsys -run shared -cc "$PWD/build/musl-shared-ref/sysroot/bin/musl-gcc"
 //	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
 //
 // Each run also compares what configure answered with the reference's answers,
@@ -61,7 +62,8 @@ const (
 var hostTools = []string{"make", "sh", "cp", "gcc", "readelf", "perl"}
 
 // A step is one command of a package's build. In its arguments {cc} is the
-// compiler, {j} the -j flag, and {zlib} the directory zlib was built in.
+// compiler, {j} the -j flag, {zlib} the directory zlib was built in and
+// {zlib-shared} that of its build with a shared library.
 type step struct {
 	name string
 	env  []string
@@ -164,12 +166,44 @@ func gnu(name, dir string, options ...string) pkg {
 	}}
 }
 
+// sharedLibrary says "shared library" if the build made file one, which
+// exports symbol, asks for musl's C library and leaves its code as it is.
+func sharedLibrary(file, symbol string) []string {
+	return []string{"sh", "-c", `d=$(readelf -dW "$1") && s=$(readelf -W --dyn-syms "$1") || exit 1
+case $d in *TEXTREL*) echo "text relocations"; exit 1;; esac
+case $d in *"Shared library: [libc.so]"*) ;; *) echo "$d"; exit 1;; esac
+echo "$s" | grep -q " GLOBAL DEFAULT  *[0-9]* $2\(@@.*\)*\$" && echo "shared library"`, "sh", file, symbol}
+}
+
+// byDefault leaves out the option that a package without shared libraries has.
+func byDefault(p pkg) pkg {
+	for i, s := range p.steps {
+		p.steps[i].argv = slices.DeleteFunc(slices.Clone(s.argv), func(a string) bool { return a == "--disable-shared" })
+	}
+	return p
+}
+
+// withLibrary adds the look at a library as the last step.
+func withLibrary(p pkg, file, symbol string) pkg {
+	p.steps = append(p.steps, step{name: "library", argv: sharedLibrary(file, symbol), wants: "shared library\n"})
+	return p
+}
+
 var packages = []pkg{
 	{name: "zlib", dir: "zlib-1.3.1", config: configSource{headers: []string{"zconf.h"},
 		makefile: "Makefile", makeVars: []string{"CFLAGS", "SFLAGS"}, log: "configure.log"}, steps: []step{
 		{name: "configure", env: configureCC, argv: []string{"./configure", "--static"}},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "check", argv: []string{"make", "test"}},
+	}},
+	// The -shared packages are built as their configure has it by default: a
+	// shared library beside the static one, and programs that use it.
+	{name: "zlib-shared", dir: "zlib-1.3.1", config: configSource{headers: []string{"zconf.h"},
+		makefile: "Makefile", makeVars: []string{"CFLAGS", "SFLAGS", "LDSHARED"}, log: "configure.log"}, steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"./configure"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		// "make test" passes by the static library alone, too.
+		{name: "check", argv: []string{"make", "test"}, wants: "*** zlib shared test OK ***"},
 	}},
 	{name: "zstd", dir: "zstd-1.5.6", steps: []step{
 		{name: "lib", argv: []string{"make", "{j}", "-C", "lib", "libzstd.a", "CC={cc}"}},
@@ -182,10 +216,23 @@ var packages = []pkg{
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "check", argv: []string{"make", "{j}", "check"}},
 	}},
+	{name: "libpng-shared", dir: "libpng-1.6.43", needs: "zlib-shared", steps: []step{
+		{name: "configure", env: []string{"CC={cc}", "CPPFLAGS=-I{zlib-shared}", "LDFLAGS=-L{zlib-shared} -Wl,-rpath,{zlib-shared}"},
+			argv: []string{"./configure"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "{j}", "check"}},
+		{name: "library", argv: sharedLibrary(".libs/libpng16.so.16", "png_create_read_struct"), wants: "shared library\n"},
+	}},
 	{name: "pcre2", dir: "pcre2-10.43", steps: []step{
 		{name: "configure", env: configureCC, argv: []string{"./configure", "--disable-shared"}},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "check", argv: []string{"make", "{j}", "check"}},
+	}, failsAt: map[string]bool{"RunTest": true, "RunGrepTest": false}},
+	{name: "pcre2-shared", dir: "pcre2-10.43", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"./configure"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "{j}", "check"}},
+		{name: "library", argv: sharedLibrary(".libs/libpcre2-8.so.0", "pcre2_compile_8"), wants: "shared library\n"},
 	}, failsAt: map[string]bool{"RunTest": true, "RunGrepTest": false}},
 	{name: "bc", dir: "bc-1.07.1", steps: []step{
 		{name: "configure", env: configureCC, argv: []string{"./configure"}},
@@ -205,6 +252,7 @@ var packages = []pkg{
 	gnu("diffutils", "diffutils-3.10"),
 	gnu("gzip", "gzip-1.13"),
 	gnu("xz", "xz-5.4.7", "--disable-shared"),
+	withLibrary(gnu("xz-shared", "xz-5.4.7"), "src/liblzma/.libs/liblzma.so.5", "lzma_easy_encoder"),
 	gnu("tar", "tar-1.35"),
 	{name: "ncurses", dir: "ncurses-6.4", config: configSource{headers: []string{"include/ncurses_cfg.h"},
 		makefile: "ncurses/Makefile", makeVars: []string{"CFLAGS"}}, steps: []step{
@@ -225,6 +273,13 @@ var packages = []pkg{
 		// runtests_cxx needs a C++ compiler.
 		{name: "check", argv: []string{"make", "{j}", "check", "check_PROGRAMS=runtests", "TESTS=runtests"}},
 	}},
+	{name: "expat-shared", dir: "expat-2.6.2", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--without-docbook",
+			"ax_cv_cxx_compile_cxx11__std_cpp11=yes"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "check", argv: []string{"make", "{j}", "check", "check_PROGRAMS=runtests", "TESTS=runtests"}},
+		{name: "library", argv: sharedLibrary("lib/.libs/libexpat.so.1", "XML_ParserCreate"), wants: "shared library\n"},
+	}},
 	{name: "sqlite", dir: "sqlite-autoconf-3460100", steps: []step{
 		// Line editing and loadable extensions need libraries of the host's and dlopen.
 		{name: "configure", env: configureCC, argv: []string{"./configure", "--disable-shared",
@@ -234,11 +289,21 @@ var packages = []pkg{
 		{name: "run", argv: []string{"./sqlite3", ":memory:"},
 			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},
 	}},
+	{name: "sqlite-shared", dir: "sqlite-autoconf-3460100", steps: []step{
+		{name: "configure", env: configureCC, argv: []string{"./configure", "--disable-readline", "--disable-editline"}},
+		{name: "make", argv: []string{"make", "{j}"}},
+		{name: "run", argv: []string{"./sqlite3", ":memory:"},
+			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},
+		{name: "library", argv: sharedLibrary(".libs/libsqlite3.so.0", "sqlite3_open"), wants: "shared library\n"},
+		// An extension that the program loads while it runs.
+		{name: "extension", argv: []string{"sh", "-s", "--", "{cc}"}, input: "buildsys-sqlite-extension.sh", wants: "\n42|loaded\n"},
+	}},
 	gnu("coreutils", "coreutils-9.5"),
 	// src/factor.c multiplies and adds with the inline asm of longlong.h, which
 	// gaston did not compile. This is its switch for portable code.
 	gnu("coreutils-noasm", "coreutils-9.5", "CPPFLAGS=-DUSE_LONGLONG_H=0"),
 	curl("curl"),
+	withLibrary(byDefault(curl("curl-shared")), "lib/.libs/libcurl.so.4", "curl_easy_init"),
 	// lib/easy_lock.h waits with inline asm where it has <stdatomic.h>, which
 	// gaston did not compile. Without it libcurl uses a pthread mutex.
 	curl("curl-mutex", "ac_cv_header_stdatomic_h=no"),
@@ -342,8 +407,10 @@ func main() {
 		mustRun(root, "go", "build", "-o", gaston, ".")
 		if *sysroot == "" {
 			// Where gaston looks for it: beside itself.
+			// Dynamic programs find the loader there, too.
+			installed := filepath.Join(cfg.dir, "musl-sysroot")
 			mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", gaston, "-out", filepath.Join(cfg.dir, "musl"),
-				"-install", filepath.Join(cfg.dir, "musl-sysroot"), "-j", strconv.Itoa(cfg.jobs))
+				"-install", installed, "-syslibdir", filepath.Join(installed, "lib"), "-j", strconv.Itoa(cfg.jobs))
 		} else {
 			abs, err := filepath.Abs(*sysroot)
 			check(err)
@@ -481,7 +548,7 @@ func (cfg *config) build(src string, p pkg) []result {
 	// With the times of the files, or make would regenerate configure.
 	mustRun(cfg.dir, "cp", "-a", src, work)
 	expand := strings.NewReplacer("{cc}", cfg.cc, "{j}", "-j"+strconv.Itoa(cfg.jobs),
-		"{zlib}", filepath.Join(cfg.dir, "zlib")).Replace
+		"{zlib}", filepath.Join(cfg.dir, "zlib"), "{zlib-shared}", filepath.Join(cfg.dir, "zlib-shared")).Replace
 	var results []result
 	broken := false
 	ctx, cancel := context.WithTimeout(cmp.Or(cfg.ctx, context.Background()), cfg.timeout)
