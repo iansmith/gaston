@@ -49,10 +49,13 @@ func (l *lexer) inForInit() bool {
 }
 
 // checkStorage checks the storage class of the declaration of name, which is
-// not a parameter or a member, against its place in the program.
-func (l *lexer) checkStorage(ds *DeclSpec, name string, isFunc, hasInit bool) {
+// not a parameter or a member, against its place in the program. bound says that
+// it has an asm label.
+func (l *lexer) checkStorage(ds *DeclSpec, name string, isFunc, hasInit, bound bool) {
 	file := l.atFileScope()
 	switch word := ds.automatic; {
+	case file && word == "register" && bound && !isFunc:
+		// A global register variable: applyAsmLabel refuses it.
 	case file && word != "":
 		l.Error(fmt.Sprintf("file-scope declaration of '%s' specifies '%s'", name, word))
 	case isFunc && (word != "" || ds.IsStatic && !file):

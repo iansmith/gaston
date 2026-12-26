@@ -837,7 +837,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		// With typeof(&a) before it gcc takes it.
 		l.Error(fmt.Sprintf("function '%s' has a variably modified type", d.Name))
 	}
-	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil)
+	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil, d.label != nil)
 	l.noreturnFunction(ds, d, ct)
 	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
