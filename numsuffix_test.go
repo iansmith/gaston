@@ -98,7 +98,7 @@ double _Complex z = 1.0fi + 1i + 2.j;
 // TestNumberSuffixesOfGCC: the suffixes that gcc 13 has for types that gaston
 // lacks are named as such, and are no invalid suffix.
 func TestNumberSuffixesOfGCC(t *testing.T) {
-	for _, number := range []string{"1.0f16", "1.0f32", "1.0F64", "1.0f128", "1.0f32x", "1.0F64x", "1.0q", "0x1p2Q", "1.0df", "1.0dd", "1.0DL"} {
+	for _, number := range []string{"1.0f32", "1.0F64", "1.0f128", "1.0f32x", "1.0F64x", "1.0q", "0x1p2Q", "1.0df", "1.0dd", "1.0DL"} {
 		dir := tree(t, map[string]string{"t.c": "int f(void) { return sizeof(" + number + "); }\n"})
 		r := runIn(t, dir, driverBin(t), "-c", "-o", os.DevNull, "t.c")
 		if r.status == 0 || !strings.Contains(r.stderr, "which GCC has, is not supported") || strings.Count(r.stderr, "t.c:") != 1 {

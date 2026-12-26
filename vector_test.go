@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,6 +68,7 @@ func checkVectorProgram(t *testing.T, src string, flags ...string) {
 var vectorElemC = []string{
 	"char", "signed char", "unsigned char", "short", "unsigned short", "int", "unsigned", "long", "unsigned long",
 	"long long", "unsigned long long", "__int128", "unsigned __int128", "float", "double",
+	"_Float16", "__fp16", "__bf16",
 }
 
 const vectorPrelude = `
@@ -107,7 +109,7 @@ func TestVectorOperators(t *testing.T) {
 		switch {
 		case strings.Contains(elem, "char"):
 			return 1
-		case strings.Contains(elem, "short"):
+		case strings.Contains(elem, "short"), strings.HasSuffix(elem, "16"):
 			return 2
 		case elem == "int", elem == "unsigned", elem == "float":
 			return 4
@@ -122,7 +124,7 @@ func TestVectorOperators(t *testing.T) {
 			var b, calls strings.Builder
 			b.WriteString(vectorPrelude)
 			es := size(elem)
-			isInt := elem != "float" && elem != "double"
+			isInt := elem != "float" && elem != "double" && !strings.HasSuffix(elem, "16")
 			unsigned := strings.Contains(elem, "unsigned") || elem == "char"
 			for bytes := es; bytes <= 64; bytes *= 2 {
 				v := fmt.Sprintf("v%d", bytes)
@@ -213,6 +215,9 @@ typedef union { i16 a; float b[4]; } um;
 typedef union { f8 a; long b; } ul;
 typedef struct { float a, b, c; } hf;
 typedef struct { long a, b; } pl;
+V(e2, _Float16, 2) V(e4, __fp16, 4) V(e8, _Float16, 8) V(e16, __fp16, 16) V(g8, __bf16, 8)
+typedef struct { _Float16 a, b, c; } he;
+typedef struct { __bf16 a, b; } hb;
 `
 
 // TestVectorCalls calls functions with random lists of parameters, named and
@@ -221,12 +226,13 @@ typedef struct { long a, b; } pl;
 func TestVectorCalls(t *testing.T) {
 	requireInterop(t)
 	names := strings.Fields("c1 c2 c4 c8 c16 c32 s2 s4 s8 s16 i4 i8 i16 i32 i64 l8 l16 l32 x16 f4 f8 f16 f32 d8 d16 d32 " +
-		"h1 h2 h3 h4 h5 k2 hn k3 kd m1 m2 sf4 sf44 sc4 s32 u1 u3 um ul hf pl int float double long char __int128")
+		"h1 h2 h3 h4 h5 k2 hn k3 kd m1 m2 sf4 sf44 sc4 s32 u1 u3 um ul hf pl int float double long char __int128 " +
+		"e2 e4 e8 e16 g8 he hb _Float16 __fp16 __bf16")
 	seed := uint32(7)
 	pick := func(n int) int { seed = seed*1103515245 + 12345; return int(seed>>16) % n }
-	// A float gets no NaN: gaston holds floats as doubles, which quiets one.
+	// A scalar gets no NaN: gaston holds it as a double, which quiets one.
 	fillC := func(typ, name string) string {
-		if typ == "float" {
+		if slices.Contains([]string{"float", "_Float16", "__fp16", "__bf16"}, typ) {
 			return name + " = (short)rnd();"
 		}
 		return fmt.Sprintf("fill(&%s, sizeof %s, 1);", name, name)
@@ -241,8 +247,8 @@ func TestVectorCalls(t *testing.T) {
 			if i%3 == 1 {
 				typ = ret // twice and more, to run out of registers
 			}
-			if variadic && i > 0 && (typ == "float" || typ == "char" || typ == "f4") {
-				typ = "double" // gcc's va_arg does not find an f4 where its call puts it
+			if variadic && i > 0 && slices.Contains([]string{"float", "char", "__fp16", "f4", "e2", "e4"}, typ) {
+				typ = "double" // gcc's va_arg does not find a vector such as f4 where its call puts it
 			}
 			locals = append(locals, fmt.Sprintf("\t%s a%d; %s\n", typ, i, fillC(typ, fmt.Sprintf("a%d", i))))
 			args = append(args, fmt.Sprintf("a%d", i))

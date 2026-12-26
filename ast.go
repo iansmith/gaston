@@ -31,6 +31,9 @@ const (
 	TypeQuad                   // long double with -musl: IEEE binary128 (quad.go)
 	TypeSignedChar             // signed char
 	TypeBool                   // _Bool (1 byte, holds 0 or 1)
+	TypeFP16                   // __fp16 (see half.go)
+	TypeFloat16                // _Float16
+	TypeBF16                   // __bf16
 )
 
 // CType is the full parameterised representation of a pointer type.
@@ -128,7 +131,7 @@ func isUnsignedType(t TypeKind) bool {
 
 // isFPType reports whether t is a floating-point type (float, double, or long double).
 func isFPType(t TypeKind) bool {
-	return t == TypeFloat || t == TypeDouble || t == TypeLongDouble || t == TypeQuad
+	return t == TypeFloat || t == TypeDouble || t == TypeLongDouble || t == TypeQuad || isHalf(t)
 }
 
 // isPtrType reports whether t is a pointer type (holds an address).

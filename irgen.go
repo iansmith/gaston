@@ -1030,7 +1030,7 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 		if i < len(params) {
 			typ = params[i].Kind
 			val = g.convert(val, arg.Type, typ)
-		} else if typ == TypeFloat {
+		} else if typ == TypeFloat || typ == TypeFP16 {
 			typ = TypeDouble
 		}
 		slots = append(slots, callArgSlot{addr: val, typ: typ})

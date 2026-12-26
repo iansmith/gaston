@@ -31,11 +31,17 @@ func (g *elfGen) fpToABI(v int, t TypeKind) {
 	if t == TypeFloat {
 		g.cb.emit(encFCVTDS(v, v))
 	}
+	if isHalf(t) {
+		g.halfFromDouble(v, t)
+	}
 }
 
 func (g *elfGen) fpFromABI(v int, t TypeKind) {
 	if t == TypeFloat {
 		g.cb.emit(encFCVTSD(v, v))
+	}
+	if isHalf(t) {
+		g.halfToDouble(v, t)
 	}
 }
 
@@ -62,6 +68,7 @@ func (g *elfGen) storeFPArg(v int, dst IRAddr, t TypeKind) {
 // fpMove emits a load or store of the low elem bytes of register v.
 func (g *elfGen) fpMove(load bool, elem, v, base, off int) {
 	enc := map[int][2]func(rt, rn, off int) uint32{
+		2:  {encSTRHfp, encLDRHfp},
 		4:  {encSTRSuoff, encLDRSuoff},
 		8:  {encSTRDuoff, encLDRDuoff},
 		16: {encSTRQuoff, encLDRQuoff},

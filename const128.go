@@ -36,6 +36,9 @@ func int128ToFPConst(lo, hi int64, t, to TypeKind) quad {
 		return quadFromInt(i)
 	}
 	x := new(big.Float).SetInt(i) // exact
+	if isHalf(to) {
+		return roundFP(quadFromInt(i), to)
+	}
 	if to == TypeFloat {
 		f, _ := x.Float32() // to nearest, and to infinity beyond the range of float
 		return quadOf(float64(f))

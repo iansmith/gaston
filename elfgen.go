@@ -534,6 +534,11 @@ func (g *elfGen) fpLoadMem(kind TypeKind, fd, base, off int) {
 		g.cb.emit(encFCVTSD(fd, fd))
 		return
 	}
+	if isHalf(kind) {
+		g.mem(encLDRHfp, 2, fd, base, off)
+		g.halfToDouble(fd, kind)
+		return
+	}
 	g.mem(encLDRDuoff, 8, fd, base, off)
 }
 
@@ -544,6 +549,9 @@ func (g *elfGen) fpStoreMem(kind TypeKind, fd, base, off int) {
 	case TypeFloat:
 		g.cb.emit(encFCVTDS(fd, fd))
 		g.mem(encSTRSuoff, 4, fd, base, off)
+	case TypeFP16, TypeFloat16, TypeBF16:
+		g.halfFromDouble(fd, kind)
+		g.mem(encSTRHfp, 2, fd, base, off)
 	case TypeLongDouble:
 		// Writing Dn cleared the upper half of Qn.
 		g.mem(encSTRQuoff, 16, fd, base, off)
@@ -1195,7 +1203,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			g.store(regX0, q.Dst)
 		case IRFRound:
 			g.fpLoad(q.Src1, 0)
-			g.fpRound(0, TypeFloat)
+			g.fpRound(0, q.TypeHint)
 			g.fpStore(0, q.Dst)
 
 		case IRStructCopy:

@@ -42,6 +42,9 @@ func promoteKind(t TypeKind) TypeKind {
 	if intBits(t) < 32 {
 		return TypeInt
 	}
+	if t == TypeFP16 {
+		return TypeFloat
+	}
 	return t
 }
 
@@ -60,7 +63,7 @@ func promotedType(n *Node) TypeKind {
 // arithKind returns the common type of two promoted arithmetic types (the
 // usual arithmetic conversions, C11 §6.3.1.8).
 func arithKind(a, b TypeKind) TypeKind {
-	for _, t := range [...]TypeKind{TypeQuad, TypeLongDouble, TypeDouble, TypeFloat,
+	for _, t := range [...]TypeKind{TypeQuad, TypeLongDouble, TypeDouble, TypeFloat, TypeFP16, TypeFloat16, TypeBF16,
 		TypeUint128, TypeInt128, TypeUnsignedLong, TypeLong, TypeUnsignedInt} {
 		if a == t || b == t {
 			return t
@@ -351,7 +354,7 @@ func (g *irGen) convert(val IRAddr, from, to TypeKind) IRAddr {
 // convertToFP converts val to floating-point type to.
 func (g *irGen) convertToFP(val IRAddr, from, to TypeKind) IRAddr {
 	if isFPType(from) {
-		if to != TypeFloat {
+		if to != TypeFloat && !isHalf(to) || isHalf(from) && to == TypeFloat {
 			return val
 		}
 		if val.Kind == AddrFConst {
@@ -360,7 +363,7 @@ func (g *irGen) convertToFP(val IRAddr, from, to TypeKind) IRAddr {
 			}
 		}
 		dst := g.newTemp()
-		g.emit(Quad{Op: IRFRound, Dst: dst, Src1: val})
+		g.emit(Quad{Op: IRFRound, Dst: dst, Src1: val, TypeHint: to})
 		return dst
 	}
 	unsigned := from == TypeUnsignedLong || isAddressType(from)
@@ -457,8 +460,8 @@ func (g *irGen) genArith(op string, t TypeKind, l, r IRAddr) IRAddr {
 		}
 		dst := g.newTemp()
 		q := Quad{Op: fpBinOpToIR(op), Dst: dst, Src1: l, Src2: r}
-		if t == TypeFloat && !isComparison(op) {
-			q.TypeHint = TypeFloat // round the result to single precision
+		if (t == TypeFloat || isHalf(t)) && !isComparison(op) {
+			q.TypeHint = t // round the result to this precision
 		}
 		g.emit(q)
 		return dst

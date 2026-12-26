@@ -64,7 +64,7 @@ func gccTypeName(ct *CType) string {
 		name = map[TypeKind]string{
 			TypeVoid: "void", TypeChar: "char", TypeInt: "int", TypeUnsignedInt: "unsigned int",
 			TypeLong: "long int", TypeUnsignedLong: "long unsigned int",
-			TypeFloat: "float", TypeDouble: "double",
+			TypeFloat: "float", TypeDouble: "double", TypeFP16: "__fp16", TypeFloat16: "_Float16", TypeBF16: "__bf16",
 		}[ct.Kind]
 	}
 	if name == "" {

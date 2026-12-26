@@ -32,6 +32,10 @@ func (g *elfGen) fpRound(fd int, t TypeKind) {
 		g.cb.emit(encFCVTDS(fd, fd))
 		g.cb.emit(encFCVTSD(fd, fd))
 	}
+	if isHalf(t) {
+		g.halfFromDouble(fd, t)
+		g.halfToDouble(fd, t)
+	}
 }
 
 // emitIntToFP converts the 64-bit integer in Xrn to FP type t in Dfd. A float
@@ -49,6 +53,9 @@ func (g *elfGen) emitIntToFP(fd, rn int, unsigned bool, t TypeKind) {
 	}
 	if t == TypeFloat {
 		g.cb.emit(encFCVTSD(fd, fd))
+	}
+	if isHalf(t) {
+		g.fpRound(fd, t)
 	}
 }
 
@@ -149,6 +156,9 @@ func (g *elfGen) emit128ToFP(q Quad) {
 	if q.TypeHint == TypeFloat { // 2^128 is a double, but infinity as a float
 		cb.emit(encFCVTDS(0, 0))
 		cb.emit(encFCVTSD(0, 0))
+	}
+	if isHalf(q.TypeHint) {
+		g.fpRound(0, q.TypeHint)
 	}
 	cb.emitB(done)
 	cb.defineLabel(small)

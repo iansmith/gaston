@@ -62,7 +62,7 @@ func hasAnswers(t *testing.T, cc string, opts []string, queries []string) []stri
 // builtinsLacking says why gaston answers 0 for a name that gcc has built in:
 // every such name matches one line, and every line a name.
 var builtinsLacking = []struct{ names, why string }{
-	{`f(16|32|64|128)x?b?$`, "the functions of the types _Float16 to _Float128x and of the bfloat16 type, which gaston does not have"},
+	{`f(16|32|64|128)x?b?$`, "the functions of the types _Float16 to _Float128x and of the bfloat16 type; gaston has the first and the last of them, with the constants only"},
 	{`d(32|64|128)$`, "decimal floating point"},
 	{`^__builtin_aarch64_`, "the machine's builtins: pointer authentication, CRC, the floating-point control registers, memory tags"},
 	{`^__atomic_\w+_16$`, "an __atomic_ operation on 16 bytes calls libatomic in gcc; here every call of it is an error"},
@@ -162,9 +162,9 @@ func TestHasBuiltin(t *testing.T) {
 			t.Errorf("builtinsLacking: nothing is lacking for %s", builtinsLacking[j].names)
 		}
 	}
-	// 2,298 names in gcc. Here: 450 library functions by two names each, 84
+	// 2,298 names in gcc. Here: 450 library functions by two names each, 89
 	// that are gaston's own and 187 atomic operations.
-	if len(inGcc) != 2298 || claims != 1176 || lacks != 1122 {
+	if len(inGcc) != 2298 || claims != 1181 || lacks != 1117 {
 		t.Errorf("%d names in gcc 13, gaston has %d and lacks %d", len(inGcc), claims, lacks)
 	}
 
@@ -218,6 +218,8 @@ var ownBuiltinUses = []struct{ names, use string }{
 	{`bswap(16|32)|clrsb|clz|ctz|parity|popcount`, "(void)%s(u);"},
 	{`(clrsb|clz|ctz|parity|popcount)l`, "(void)%s(ul);"},
 	{`bswap64|(clrsb|clz|ctz|parity|popcount)ll`, "(void)%s(ull);"},
+	{`(huge_val|inf)f16`, "_Float16 h = %s(); (void)h;"},
+	{`nans?f16b?`, "float h = %s(\"\"); (void)h;"},
 	{`shuffle`, "typedef int v __attribute__((vector_size(16))); v a = {1}; (void)%s(a, a);"},
 	{`shufflevector`, "typedef int v __attribute__((vector_size(16))); v a = {1}; (void)%s(a, a, 0, 1);"},
 	{`convertvector`, "typedef int v __attribute__((vector_size(16))); typedef float w __attribute__((vector_size(16))); v a = {1}; (void)%s(a, w);"},
@@ -326,7 +328,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 		used = append(used, name)
 		src.WriteString(use + "\n")
 	}
-	if len(used) != 726 {
+	if len(used) != 731 {
 		t.Errorf("%d built-in functions used", len(used))
 	}
 	dir := t.TempDir()
@@ -383,7 +385,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 			t.Errorf("__has_builtin(%s) is 0, and \"%s()\" is not refused as an unsupported builtin", name, name)
 		}
 	}
-	if len(lacking) != 629 {
+	if len(lacking) != 624 {
 		t.Errorf("%d names with \"__builtin_\" that gcc has and gaston does not", len(lacking))
 	}
 }

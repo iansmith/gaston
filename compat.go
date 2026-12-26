@@ -121,7 +121,7 @@ func compatibleFuncs(f, g *FuncType) bool {
 			return false
 		}
 		for _, p := range g.Params {
-			if p.Kind == TypeFloat || isNarrowInt(p.Kind) && promoteKind(p.Kind) != p.Kind {
+			if p.Kind == TypeFloat || p.Kind == TypeFP16 || isNarrowInt(p.Kind) && promoteKind(p.Kind) != p.Kind {
 				return false
 			}
 		}

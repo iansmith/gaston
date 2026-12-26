@@ -18,6 +18,8 @@ type abiType struct {
 // abiTypeOf classifies a value of type t; tag names the struct for TypeStruct.
 func abiTypeOf(t TypeKind, tag string, structDefs map[string]*StructDef) abiType {
 	switch t {
+	case TypeFP16, TypeFloat16, TypeBF16:
+		return abiType{fp: true, elem: 2, n: 1, size: 2, align: 8}
 	case TypeFloat:
 		return abiType{fp: true, elem: 4, n: 1, size: 4, align: 8}
 	case TypeDouble:
@@ -109,7 +111,8 @@ func hfaMembers(tag string, structDefs map[string]*StructDef) (elem hfaElem, n i
 				continue // empty struct
 			}
 		}
-		if member.vector == 0 && !isFPType(member.fp) || (n > 0 && member != elem) {
+		if member.vector == 0 && (!isFPType(member.fp) || member.fp == TypeBF16) || // gcc has none of __bf16
+			 (n > 0 && member != elem) {
 			return elem, 0, false
 		}
 		elem = member

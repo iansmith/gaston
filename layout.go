@@ -56,7 +56,7 @@ func scalarSize(t TypeKind) (size int, ok bool) {
 	switch t {
 	case TypeChar, TypeSignedChar, TypeUnsignedChar, TypeBool:
 		return 1, true
-	case TypeShort, TypeUnsignedShort:
+	case TypeShort, TypeUnsignedShort, TypeFP16, TypeFloat16, TypeBF16:
 		return 2, true
 	case TypeInt, TypeUnsignedInt, TypeFloat:
 		return 4, true
