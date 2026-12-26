@@ -63,6 +63,7 @@ type lexer struct {
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
+	target, targetBefore *armTarget     // #pragma GCC target, likewise (armfeature.go)
 	closedEnum        bool              // the last '}' closed the list of an enum
 	attrOnEnum        bool              // the last __attribute__ stood where it is that of an enumerated type
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
@@ -363,7 +364,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		l.prevTok2, l.prevTok = l.prevTok, tok
 		return tok
 	}
-	l.visBefore = l.vis
+	l.visBefore, l.targetBefore = l.vis, l.target
 	tok := l.lexMember(lval)
 	if transparent(tok) {
 		return tok
@@ -499,7 +500,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
-		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma() || l.symbolPragma()):
+		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma() || l.targetPragma() || l.symbolPragma()):
 		default:
 			goto scan
 		}

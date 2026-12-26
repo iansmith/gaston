@@ -263,6 +263,7 @@ func (o *options) machineOption(arg, rest string) error {
 		if noFP {
 			return fmt.Errorf("%s: %s", arg, needsFPRegisters)
 		}
+		o.machineArch(name, value)
 		return nil
 	}
 	switch {

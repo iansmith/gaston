@@ -209,7 +209,13 @@ func neonCalls(f *neonFunc, rounds int) string {
 }
 
 // neonMarch is an architecture that has all of the instructions.
-const neonMarch = "-march=armv8.6-a+sha3+sm4+fp16+fp16fml+crypto+rng"
+const (
+	neonArch  = "armv8.6-a+sha3+sm4+fp16+fp16fml+crypto+rng"
+	neonMarch = "-march=" + neonArch
+)
+
+// neonPragma is that for gaston, which the tests run inside.
+const neonPragma = "#pragma GCC target (\"arch=" + neonArch + "\")\n"
 
 // TestNeonIntrinsics calls every intrinsic, with every constant argument, and
 // compares the results with those of gcc's.
@@ -243,7 +249,7 @@ func TestNeonIntrinsics(t *testing.T) {
 				fmt.Fprintf(&calls, "\ttest_%s();\n", names[i])
 			}
 			fmt.Fprintf(&b, "int main(void) {\n%s\treturn 0;\n}\n", calls.String())
-			got := strings.Split(hostRun(t, abiGaston(), b.String()), "\n")
+			got := strings.Split(hostRun(t, abiGaston(), neonPragma+b.String()), "\n")
 			for i, want := range strings.Split(hostRun(t, hostGcc(neonMarch), b.String()), "\n") {
 				if i >= len(got) || got[i] != want {
 					t.Errorf("%s: another result than with gcc", strings.Fields(want + " end")[0])

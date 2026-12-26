@@ -2483,6 +2483,8 @@ type preprocessor struct {
 	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
 	pack         packState              // #pragma pack
 	vis          visState               // #pragma GCC visibility
+	target       targetState            // #pragma GCC target
+	macrosOf     armTarget              // the one that the predefined macros are of
 	once         []os.FileInfo          // files with #pragma once
 	poisoned     map[string]bool        // the identifiers of #pragma GCC poison
 	counter      int                    // the next value of __COUNTER__
@@ -2612,21 +2614,18 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __aarch64__             1
 #define __AARCH64EL__           1
 #define __ARM_64BIT_STATE       1
-#define __ARM_ARCH              8
 /* Loads and stores need no alignment; -mstrict-align takes this away. */
 #define __ARM_FEATURE_UNALIGNED 1
 #define __ARM_ARCH_8A           1
+#define __ARM_FEATURE_CLZ       1
+#define __ARM_FEATURE_IDIV      1
 #define __ARM_ARCH_ISA_A64      1
-#define __ARM_ARCH_PROFILE      65
 #define __ARM_PCS_AAPCS64       1
 #define __ARM_SIZEOF_WCHAR_T    4
 #define __ARM_SIZEOF_MINIMAL_ENUM 4
 /* The largest alignments that are kept, as powers of two. */
 #define __ARM_ALIGN_MAX_PWR     28
 #define __ARM_ALIGN_MAX_STACK_PWR 16
-/* Hardware single (4) and double (8). GCC also says half (2): gaston has no
-   __fp16. */
-#define __ARM_FP                12
 #define __linux__               1
 #define __linux                 1
 #define linux                   1
@@ -2930,9 +2929,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __FP_FAST_FMAF          1
 #define __FINITE_MATH_ONLY__    0
 /* float and double arithmetic is IEC 60559's, in their own precision. */
-#define __FLT_EVAL_METHOD__     0
-#define __FLT_EVAL_METHOD_C99__ 0
-#define __FLT_EVAL_METHOD_TS_18661_3__ 0
 #define __GCC_IEC_559           2
 #define __GCC_IEC_559_COMPLEX   2
 
@@ -3018,7 +3014,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
-	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros(), predefined)
+	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+commandTarget.macros()+halfMacros, predefined)
+	pp.macrosOf = commandTarget
 
 	// Apply the -D and -U options of the command line, in their order.
 	for _, d := range extraDefines {
@@ -4071,6 +4068,9 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 		}
 		if len(toks) > 1 && toks[1].text == "visibility" {
 			return p.pragmaVisibility(toks[1], toks[2:], line)
+		}
+		if len(toks) > 1 && slices.Contains([]string{"target", "push_options", "pop_options", "reset_options"}, toks[1].text) {
+			return p.pragmaTarget(toks[1], toks[2:], line)
 		}
 
 	case "pack":
