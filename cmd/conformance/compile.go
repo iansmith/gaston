@@ -49,9 +49,10 @@ var decisions = []struct {
 }{
 	{regexp.MustCompile(`attribute 'vector_size' is not supported`), "GCC vector extension (vector_size)"},
 	{regexp.MustCompile(`attribute 'scalar_storage_order' is not supported`), "GCC scalar_storage_order attribute"},
-	// The decision on inline asm covers a template that is not empty, an
-	// output that an empty one leaves undefined, and asm goto.
-	{regexp.MustCompile(`: inline asm is not supported`), "inline asm with a template; there is no assembler"},
+	// A template that the assembler refuses is one of another machine. The
+	// decision on inline asm covers an output that an empty one leaves
+	// undefined, and asm goto.
+	{regexp.MustCompile(`: asm: unknown instruction`), "inline asm of another machine"},
 	{regexp.MustCompile(`: inline asm with an empty template leaves output operand`), "inline asm: an output nothing writes"},
 	{regexp.MustCompile(`: asm goto is not supported`), "asm goto"},
 	// Run-time layout of a structure: about the size of the VLA support again,

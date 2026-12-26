@@ -1,3 +1,3 @@
 #include "in_header.h"
-int g;
-__asm("brk 0");
+int g(void) { nop(); return 0; }
+__asm("bork 0");

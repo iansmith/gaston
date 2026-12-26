@@ -66,7 +66,6 @@ func TestStrictAsm(t *testing.T) {
 	const (
 		dir      = "testdata/strict_asm/"
 		inline   = "inline asm is not supported"
-		brk      = ": unknown instruction 'brk' (line 1, column 1 of the template)"
 		register = "register variable bound with __asm__ is not supported"
 	)
 	for _, tt := range []struct {
@@ -74,11 +73,10 @@ func TestStrictAsm(t *testing.T) {
 		want []string
 	}{
 		{"ok", nil},
-		{"statement", []string{dir + "statement.c:6: " + inline + ": unexpected '(' (line 1, column 20 of the template)",
-			dir + "statement.c:10: " + inline + brk, dir + "statement.c:11: " + inline + brk}},
-		{"header", []string{dir + "in_header.h:1: " + inline + brk + "\n" + dir + "in_header.h:6: note: in expansion of macro 'NOP'",
-			dir + "header.c:3: " + inline + " at file scope"}},
-		{"file_scope", []string{dir + "file_scope.c:1: " + inline + " at file scope"}},
+		// Templates are the assembler's: TestStrictAsmTemplates.
+		{"statement", nil},
+		{"header", nil},
+		{"file_scope", nil},
 		{"empty_template", nil},
 		{"empty_template_out", []string{
 			dir + `empty_template_out.c:4: asm input constraint "1" matches no write-only output operand`,

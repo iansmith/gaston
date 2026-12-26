@@ -133,7 +133,7 @@ external_declaration
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).defined(yylex.(*lexer).endFunction($1, $4))) }
 	| untyped_declarator_list ';'
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs($1.nodes)) }
-	| asm_template ')' ';'     { $$ = nil }
+	| asm_template ')' ';'     { yylex.(*lexer).fileAsm($1); $$ = nil }
 	| ';'                      { yylex.(*lexer).gnuC($<pos>1, fileSemicolon); $$ = nil }
 	| EXTENSION ';'            { $$ = yylex.(*lexer).extended(nil) }
 	;

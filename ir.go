@@ -368,4 +368,6 @@ type IRProgram struct {
 	FConsts    []IRFConst // floating-point constants (literal pool entries)
 	FuncRefs   []string   // names of user functions whose addresses are taken (IRFuncAddr)
 	StructDefs map[string]*StructDef // struct type definitions (from ast.go)
+	FileAsm    []*asmText // asm at file scope (asmunit.go)
+	Asms       []*asmText // asm statements that the assembler of the file has: IRAsm with Src2 n is Asms[n-1]
 }

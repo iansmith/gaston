@@ -333,7 +333,7 @@ func leadsTo(n, target *Node) bool {
 func isStatement(n *Node) bool {
 	switch n.Kind {
 	case KindExprStmt, KindCompound, KindSelection, KindIteration, KindFor, KindDoWhile, KindSwitch, KindCase,
-		KindReturn, KindBreak, KindContinue, KindGoto, KindIndirectGoto, KindLabel:
+		KindReturn, KindBreak, KindContinue, KindGoto, KindIndirectGoto, KindLabel, KindAsm, KindAsmTies:
 		return true
 	}
 	return false

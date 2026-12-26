@@ -1513,7 +1513,6 @@ func (a *assembler) open(at int, name string) ([]byte, *asmError) {
 	return data, nil
 }
 
-
 func (a *assembler) directiveInclude(s *asmScanner) *asmError {
 	at := s.pos
 	name, err := s.quoted()

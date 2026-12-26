@@ -7,10 +7,13 @@ import (
 	"strings"
 )
 
-// asmstmt.go — asm statements with instructions. The template is assembled
-// when the types of the operands are known (checkAsm): each operand in a
-// register gets one, the operands are written into the template as text, and
-// that text is parsed (asmparse.go) and encoded (asmtable.go).
+// asmstmt.go — asm statements with a template. When the types of the operands
+// are known (checkAsm) each operand in a register gets one. When the code is
+// generated (genAsm) the operands are written into the template as text, and
+// the text is assembled. If that makes instructions and nothing else, they are
+// the code; otherwise the text goes to the assembler of the file (asmunit.go).
+// As under gcc, what is wrong with the template or the place of an operand is
+// an error only if something reaches the statement.
 //
 // gaston keeps every value in memory between two operations, so a statement is
 // its inputs loaded into their registers, the instructions with nothing
@@ -27,9 +30,10 @@ type asmStmt struct {
 	clobbers []*Node
 
 	// Set by checkAsm.
-	code  string // the instructions
-	place []asmPlace
-	saved []int // the registers to preserve that it changes
+	failed string // why it cannot be compiled
+	pieces []asmPiece
+	place  []asmPlace
+	saved  []int // the registers to preserve that it changes
 }
 
 type asmPlaceKind int
@@ -39,14 +43,17 @@ const (
 	asmInReg
 	asmInMemory  // reg holds the address
 	asmImmediate // written into the instruction
+	asmSymbolic  // the address of a symbol, written into the instruction
 )
 
 // asmPlace is where an operand is during the statement.
 type asmPlace struct {
 	kind asmPlaceKind
 	reg  int
-	imm  int64
-	tied bool // an input in the register of an output
+	imm  int64    // also the distance from the symbol
+	addr constVal // of asmSymbolic
+	sym  string   // its name in the object, set by genAsm
+	tied bool     // an input in the register of an output
 }
 
 // noInlineAsm is the option -fno-inline-asm, with which cmd/muslbuild compiles
@@ -59,36 +66,8 @@ const asmUnsupported = "inline asm is not supported"
 // asmMessage is the error e of an asm with the given template.
 func asmMessage(template string, e *asmError) string {
 	before := template[:min(e.pos, len(template))]
-	return fmt.Sprintf("%s: %s (line %d, column %d of the template)", asmUnsupported, e.msg,
+	return fmt.Sprintf("asm: %s (line %d, column %d of the template)", e.msg,
 		strings.Count(before, "\n")+1, len(before)-strings.LastIndexByte(before, '\n'))
-}
-
-// asmKnown looks for an instruction that is not in the table, before the
-// operands of the statement are read. A template that names one is written for
-// an assembler, or for another machine.
-func asmKnown(template string) *asmError {
-	src, err := newAsmSource("", template)
-	if err != nil {
-		return err
-	}
-	for {
-		stmt, at, ok := src.next()
-		if !ok {
-			return nil
-		}
-		s := &asmScanner{src: stmt}
-		start, name := s.pos, s.word()
-		for name != "" && s.accept(':') {
-			start, name = s.pos, s.word()
-		}
-		if name == "" || name[0] == '.' || s.pos < len(stmt) && !isAsmBlank(stmt[s.pos]) {
-			continue // assembling it will tell
-		}
-		if asmTable()[name] == nil {
-			start += strings.Index(strings.ToLower(stmt[start:]), name)
-			return asmErrorf(at+start, "unknown instruction '%s'", name)
-		}
-	}
 }
 
 // asmNode is an asm statement with the given parts; without operands and
@@ -137,6 +116,10 @@ func parseConstraint(text string, isOutput bool, output func(name string) int) (
 				i++
 			case ch == 'r':
 				a.reg = true
+			case ch == 'X':
+				a.reg, a.mem, a.imms = true, true, a.imms+"iS"
+			case ch == 'S' || ch == 's':
+				a.imms += "S"
 			case ch == 'g':
 				a.reg, a.mem, a.imms = true, true, a.imms+"i"
 			case strings.IndexByte("moVQ", ch) >= 0:
@@ -255,7 +238,7 @@ func asmPieces(template string, n int, index func(name string) int) ([]asmPiece,
 		default:
 			return nil, asmErrorf(start, "'%s' is not an operand", template[start:min(pos+1, len(template))])
 		}
-		if p.modifier != 0 && strings.IndexByte("xwc", p.modifier) < 0 {
+		if p.modifier != 0 && strings.IndexByte("xwca", p.modifier) < 0 {
 			return nil, asmErrorf(start, "operand modifier '%c'", p.modifier)
 		}
 		out = append(out, p)
@@ -273,64 +256,60 @@ func (p asmPlace) text(modifier byte) (string, bool) {
 		return "wzr", true
 	case p.kind == asmImmediate && p.imm == 0 && modifier == 'x':
 		return "xzr", true
+	case p.kind == asmSymbolic && (modifier == 0 || modifier == 'c' || modifier == 'a'):
+		if p.imm != 0 {
+			return fmt.Sprintf("%s%+d", asmName(p.sym), p.imm), true
+		}
+		return asmName(p.sym), true
+	case p.kind == asmSymbolic:
+		return "", false
 	case p.kind == asmImmediate:
 		return strconv.FormatInt(p.imm, 10), true
 	case p.kind == asmInReg && narrow:
 		return fmt.Sprintf("w%d", p.reg), true
+	case p.kind == asmInReg && modifier == 'a':
+		return fmt.Sprintf("[x%d]", p.reg), true
 	case p.kind == asmInReg && modifier != 'c':
 		return fmt.Sprintf("x%d", p.reg), true
 	}
 	return "", false
 }
 
-// assemble returns the instructions of the pieces with the operands in place.
-// An error has its position in the template.
-func assembleAsm(pieces []asmPiece, place []asmPlace) (string, *asmError) {
-	var text strings.Builder
-	var origin []int // of each byte of the text
-	for _, p := range pieces {
-		s := p.text
-		if p.operand >= 0 {
-			var ok bool
-			if s, ok = place[p.operand].text(p.modifier); !ok {
-				return "", asmErrorf(p.pos, "operand modifier '%c' of an operand of this kind", p.modifier)
-			}
+// asmName is a symbol as the text of an asm has it.
+func asmName(name string) string {
+	for i := range len(name) {
+		if !isAsmWord(name[i]) {
+			return strconv.Quote(name)
 		}
-		for i := range len(s) {
-			if p.operand < 0 {
-				origin = append(origin, p.pos+i)
-			} else {
-				origin = append(origin, p.pos)
-			}
-		}
-		text.WriteString(s)
 	}
-	fail := func(err *asmError) (string, *asmError) {
-		switch {
-		case err.pos < len(origin):
-			err.pos = origin[err.pos]
-		case len(origin) > 0:
-			err.pos = origin[len(origin)-1] + 1
-		}
-		return "", err
+	return name
+}
+
+// assembleAlone returns the instructions of a text that is these and nothing
+// else: ok is false if it has labels that others may see, relocations or other
+// sections, or does not assemble on its own.
+func assembleAlone(t *asmText) (code string, ok bool) {
+	text, _, bad := t.write()
+	if bad != nil {
+		return "", false
 	}
-	src, err := newAsmSource("", text.String())
-	if err != nil {
-		return fail(err)
+	src, bad := newAsmSource("", text)
+	if bad != nil {
+		return "", false
 	}
 	a := newAssembler()
 	a.run(src)
+	left := len(a.pushed) > 0 || a.sec != a.sections[0]
 	a.finish()
-	for _, d := range a.diags {
-		if !d.warning {
-			return fail(asmErrorf(d.pos.off, "%s", d.msg))
-		}
+	if left || len(a.diags) > 0 || len(a.sections) > 3 || a.sections[1].size+a.sections[2].size > 0 ||
+		len(a.order)+len(a.numeric)+len(a.macros)+len(a.aliases)+len(a.groups)+len(a.files) > 0 {
+		return "", false
 	}
-	code := a.sections[0].out
-	if len(code.relas) > 0 || len(a.sections) > 3 || a.sections[1].size+a.sections[2].size > 0 || len(a.order) > 0 {
-		return fail(asmErrorf(0, "symbols and sections in an asm"))
+	sec := a.sections[0]
+	if len(sec.out.relas) > 0 || sec.align > 4 || sec.size%4 != 0 || slices.ContainsFunc(sec.marks, func(m asmMark) bool { return m.kind != 'x' }) {
+		return "", false
 	}
-	return string(code.data), nil
+	return string(sec.out.data), true
 }
 
 // ── registers ───────────────────────────────────────────────────────────────
@@ -421,17 +400,14 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		return
 	}
 
-	pieces := []asmPiece{{text: stmt.template, operand: -1}}
-	if !stmt.basic {
-		var err *asmError
-		if pieces, err = asmPieces(stmt.template, len(n.Children), index); err != nil {
-			fail("%s", asmMessage(stmt.template, err))
-			return
-		}
+	var bad *asmError
+	if stmt.pieces, bad = stmt.split(len(n.Children), index); bad != nil {
+		stmt.failed = asmMessage(stmt.template, bad)
+		return
 	}
 	// How the template names each operand.
 	named, plain := make([]bool, len(n.Children)), make([]bool, len(n.Children))
-	for _, p := range pieces {
+	for _, p := range stmt.pieces {
 		if p.operand >= 0 {
 			named[p.operand] = true
 			plain[p.operand] = plain[p.operand] || p.modifier != 'x' && p.modifier != 'w'
@@ -466,7 +442,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		}
 	}
 	if why != "" {
-		fail("%s", why)
+		stmt.failed = why
 		return
 	}
 
@@ -484,7 +460,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			next++
 		}
 		if next == len(asmRegs) {
-			fail("asm operand has impossible constraints: there are not enough registers")
+			stmt.failed = "asm operand has impossible constraints: there are not enough registers"
 			return
 		}
 		p.reg = asmRegs[next]
@@ -505,20 +481,14 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			stmt.saved = append(stmt.saved, reg)
 		}
 	}
+}
 
-	var err *asmError
-	if stmt.code, err = assembleAsm(pieces, stmt.place); err != nil {
-		fail("%s", asmMessage(stmt.template, err))
-		return
+// split splits the template. In a basic asm "%" is not special.
+func (stmt *asmStmt) split(n int, index func(name string) int) ([]asmPiece, *asmError) {
+	if stmt.basic {
+		return []asmPiece{{text: stmt.template, operand: -1}}, nil
 	}
-	if stmt.code == "" { // blanks and comments
-		for i, p := range stmt.place[:stmt.outputs] {
-			tied := slices.ContainsFunc(stmt.place, func(q asmPlace) bool { return q.tied && q.reg == p.reg })
-			if p.kind == asmInReg && !tied && !constraints[i].readWrite {
-				fail("inline asm with an empty template leaves output operand \"%s\" undefined", n.Children[i].Name)
-			}
-		}
-	}
+	return asmPieces(stmt.template, n, index)
 }
 
 // asmPlaceOf returns the place that the alternative alt gives to operand o, or
@@ -529,7 +499,11 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 	if alt.tie >= 0 {
 		return asmPlace{kind: asmInReg, reg: alt.tie, tied: true}, ""
 	}
-	if v, ok := st.evalConst(e); ok && !isOutput && isIntegerType(e.Type) && !is128(e.Type) && !v.isAddr() {
+	v, constant := st.evalConst(e)
+	if constant && !isOutput && v.isAddr() && v.code == "" && !alt.reg && !alt.mem && strings.ContainsAny(alt.imms, "iS") {
+		return asmPlace{kind: asmSymbolic, imm: v.ival, addr: v}, ""
+	}
+	if constant && !isOutput && isIntegerType(e.Type) && !is128(e.Type) && !v.isAddr() {
 		n := v.ival
 		if size, _ := scalarSize(e.Type); size == 4 {
 			n = int64(int32(n))
@@ -582,6 +556,33 @@ func (st *symTable) asmTie(in, out *Node, stmt *asmStmt, i, tie int) string {
 // assigned: what assigns it may use registers.
 func (g *irGen) genAsm(n *Node) {
 	stmt := n.Asm
+	fail := func(msg string) { g.asmErrs = append(g.asmErrs, n.Pos.prefix()+msg+n.Pos.usedIn()) }
+	if stmt.failed != "" {
+		fail(stmt.failed)
+		return
+	}
+	text := &asmText{pos: n.Pos, template: stmt.template, pieces: stmt.pieces, place: slices.Clone(stmt.place)}
+	for i := range text.place {
+		if p := &text.place[i]; p.kind == asmSymbolic {
+			p.sym = g.constSymbol(p.addr)
+			g.genExpr(n.Children[i].Children[0]) // it is used: a function may be there on demand
+		}
+	}
+	code, plain := assembleAlone(text)
+	if plain && code == "" { // blanks and comments
+		for i, p := range stmt.place[:stmt.outputs] {
+			tied := slices.ContainsFunc(stmt.place, func(q asmPlace) bool { return q.tied && q.reg == p.reg })
+			if c := n.Children[i].Name; p.kind == asmInReg && !tied && !strings.ContainsAny(c, "+X") {
+				fail(fmt.Sprintf("inline asm with an empty template leaves output operand \"%s\" undefined", c))
+			}
+		}
+	}
+	quad := Quad{Op: IRAsm, Extra: code}
+	if !plain || len(g.prog.FileAsm) > 0 || g.asmShared {
+		g.asmShared = true // it may define what changes the next one
+		g.prog.Asms = append(g.prog.Asms, text)
+		quad = Quad{Op: IRAsm, Src2: constAddr(len(g.prog.Asms))}
+	}
 	load := func(reg int, from IRAddr) { g.emit(Quad{Op: IRRegLoad, Src1: from, Src2: constAddr(reg)}) }
 	store := func(reg int) IRAddr {
 		t := g.newTemp()
@@ -620,7 +621,7 @@ func (g *irGen) genAsm(n *Node) {
 			load(p.reg, vals[i])
 		}
 	}
-	g.emit(Quad{Op: IRAsm, Extra: stmt.code})
+	g.emit(quad)
 	for i, p := range stmt.place[:stmt.outputs] {
 		if p.kind == asmInReg {
 			vals[i] = store(p.reg)
