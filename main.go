@@ -301,6 +301,14 @@ func main() {
 			wrote("linked", outFile)
 			return
 		}
+		if opts.plan != nil {
+			if err := opts.plan.link(outFile, nil, linking); err != nil {
+				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				os.Exit(1)
+			}
+			wrote("linked", outFile)
+			return
+		}
 		inputs := slices.Clone(opts.inputs)
 		for _, lib := range libs {
 			path, err := resolveLib(lib, []string(libPaths))
@@ -638,6 +646,9 @@ func main() {
 			}
 			archivePaths = append(archivePaths, arg)
 		default:
+			if opts.plan != nil && isSharedLib(arg) {
+				continue
+			}
 			fmt.Fprintf(os.Stderr, "gaston: unrecognized file type: %s\n", arg)
 			os.Exit(1)
 		}
@@ -645,6 +656,9 @@ func main() {
 
 	// Resolve -l flags into archive paths.
 	for _, lib := range libs {
+		if opts.plan != nil {
+			break // it has them (dynopt.go)
+		}
 		path, err := resolveLib(lib, []string(libPaths))
 		if err != nil && opts.musl && muslEmptyLib(lib) {
 			continue
@@ -665,6 +679,14 @@ func main() {
 	outFile := opts.output
 	if outFile == "" {
 		outFile = "a.out"
+	}
+	if opts.plan != nil {
+		if err := opts.plan.link(outFile, objs, linking); err != nil {
+			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			os.Exit(1)
+		}
+		wrote("wrote", outFile)
+		return
 	}
 
 	if opts.relocatable {
