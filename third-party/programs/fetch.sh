@@ -254,3 +254,6 @@ fetch gawk-5.3.1 gawk-5.3.1.tar.xz \
 fetch findutils-4.10.0 findutils-4.10.0.tar.xz \
 	1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5 \
 	https://ftp.gnu.org/gnu/findutils/findutils-4.10.0.tar.xz
+fetch patch-2.7.6 patch-2.7.6.tar.xz \
+	ac610bda97abe0d9f6b7c963255a11dcb196c25e337c61f94e4778d632f1d8fd \
+	https://ftp.gnu.org/gnu/patch/patch-2.7.6.tar.xz
