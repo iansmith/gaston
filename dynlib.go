@@ -5,6 +5,7 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,18 +46,26 @@ type libSym struct {
 func (s *libSym) isFunc() bool { return s.typ == elf.STT_FUNC || s.typ == elf.STT_GNU_IFUNC }
 
 // isSharedLib reports whether a file is a shared library, by its header.
-func isSharedLib(path string) bool {
+func isSharedLib(path string) bool { return elfFileType(path) == elf.ET_DYN }
+
+func isRegular(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.Mode().IsRegular()
+}
+
+// elfFileType is the type in the header of an ELF file, and ET_NONE for any
+// other file.
+func elfFileType(path string) elf.Type {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return elf.ET_NONE
 	}
 	defer f.Close()
 	var h [18]byte
-	if _, err := f.Read(h[:]); err != nil {
-		return false
+	if _, err := io.ReadFull(f, h[:]); err != nil || string(h[:4]) != elf.ELFMAG || h[elf.EI_DATA] != byte(elf.ELFDATA2LSB) {
+		return elf.ET_NONE
 	}
-	return string(h[:4]) == elf.ELFMAG && h[elf.EI_DATA] == byte(elf.ELFDATA2LSB) &&
-		binary.LittleEndian.Uint16(h[16:]) == uint16(elf.ET_DYN)
+	return elf.Type(binary.LittleEndian.Uint16(h[16:]))
 }
 
 // Of the version sections: the bits of an entry of .gnu.version.

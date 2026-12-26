@@ -34,12 +34,13 @@ func hostLibc(t *testing.T) string {
 // dynBench compiles the programs of a test and links them.
 type dynBench struct {
 	*testing.T
-	dir, gaston, libc string
-	gcc               bool
+	dir, gaston  string
+	libc, loader string
+	gcc          bool
 }
 
 func newDynBench(t *testing.T) *dynBench {
-	b := &dynBench{T: t, dir: t.TempDir(), gaston: driverBin(t), libc: hostLibc(t)}
+	b := &dynBench{T: t, dir: t.TempDir(), gaston: driverBin(t), libc: hostLibc(t), loader: hostLoader}
 	_, err := exec.LookPath("gcc")
 	b.gcc = err == nil
 	return b
@@ -103,7 +104,7 @@ func (b *dynBench) linkError(want string, args ...string) {
 // executable are the arguments for one: what it is linked with besides its
 // objects. The start-up code has to be from gaston, whose linker has _start.
 func (b *dynBench) executable(kind string, inputs ...string) []string {
-	return append(append([]string{kind, "-o", "prog"}, inputs...), "-Wl,-rpath,$ORIGIN", "-Wl,-dynamic-linker,"+hostLoader, b.libc)
+	return append(append([]string{kind, "-o", "prog"}, inputs...), "-Wl,-rpath,$ORIGIN", "-Wl,-dynamic-linker,"+b.loader, b.libc)
 }
 
 // The destructor does not run: glibc's loader passes the function that calls it
@@ -343,7 +344,7 @@ func TestDynamicSameAsLd(t *testing.T) {
 				if mode == "-fno-pie" && strings.HasPrefix(kind, "-pie") {
 					continue
 				}
-				args := append(strings.Fields(kind), prog, start, "lib.so", "-Wl,-e,main", "-Wl,-dynamic-linker,"+hostLoader, b.libc)
+				args := append(strings.Fields(kind), prog, start, "lib.so", "-Wl,-e,main", "-Wl,-dynamic-linker,"+b.loader, b.libc)
 				var allowed []string
 				if strings.HasPrefix(kind, "-no-pie") && mode != "-fno-pie" {
 					// An address in the data that no code takes directly: GNU ld

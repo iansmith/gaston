@@ -294,3 +294,24 @@ func TestDynamicUnwind(t *testing.T) {
 		t.Errorf("entries: %v", count)
 	}
 }
+
+// TestInputsOfAnyName: a file whose name does not say what it is goes to the
+// linker, which looks into it, as with gcc: musl's Makefile and libtool call
+// objects of shared libraries .lo and .lai.
+func TestInputsOfAnyName(t *testing.T) {
+	b := newDynBench(t)
+	b.write("f.c", "int f(void) { return 40; }\n")
+	b.write("g.c", "int g(void) { return 2; }\n")
+	b.write("main.c", "extern int f(void), g(void);\nint main(void) { return f() + g(); }\n")
+	bin := driverBin(t)
+	b.must(bin, "-c", "-fPIC", "-o", "f.lo", "f.c")
+	b.must(bin, "-c", "-o", "g.o", "g.c")
+	b.must(bin, "-ar", "-o", "libg.archive", "g.o")
+	b.must(bin, "-c", "-o", "main.obj", "main.c")
+	b.must(bin, "--sysroot="+runtimeRoot(t), "-o", "static", "main.obj", "f.lo", "libg.archive")
+	b.must("sh", "-c", "./static; test $? = 42")
+	b.link(bin, "-shared", "-o", "libf.so.1", "f.lo")
+	if typ := elfFileType(filepath.Join(b.dir, "libf.so.1")); typ != elf.ET_DYN {
+		t.Errorf("libf.so.1 is of type %v", typ)
+	}
+}

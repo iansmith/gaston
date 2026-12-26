@@ -1,6 +1,7 @@
 package main
 
 import (
+	"debug/elf"
 	"errors"
 	"fmt"
 	"io"
@@ -394,12 +395,25 @@ func (o *options) warning(name string) error {
 	return warnOpts.parse(name)
 }
 
-// inputExt is the extension that says what an input is: ".c" after -x c.
+// inputExt is the extension that says what an input is: ".c" after -x c. As
+// gcc gives the linker every file whose name says nothing, an object and an
+// archive are known by their contents then, such as the .lo of musl's Makefile.
 func (o *options) inputExt(input string) string {
 	if o.asC[input] {
 		return ".c"
 	}
-	return filepath.Ext(input)
+	switch ext := filepath.Ext(input); {
+	case slices.Contains([]string{".c", ".h", ".i", ".s", ".S", ".o", ".a"}, ext):
+		return ext
+	case !isRegular(input): // reading it would take its text
+		return ext
+	case isArchiveFile(input):
+		return ".a"
+	case elfFileType(input) == elf.ET_REL:
+		return ".o"
+	default:
+		return ext
+	}
 }
 
 // readSource reads a source, "-" for standard input, and returns the name that
