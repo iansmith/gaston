@@ -40,14 +40,14 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 - D3: startup is a linker-emitted `_start` shim (`mov x0, sp; bl _start_c`), then musl C.
 - D4: arch primitives are extern functions with linker-emitted bodies (see E2).
 - D5: configure output is committed to the tracked overlay; `musl/` is vendored and gitignored.
-- D6: `STV_HIDDEN` deferred with dynamic linking.
+- D6: `STV_HIDDEN` was deferred with dynamic linking, and came with it.
 - picolibc keeps serving mazarin; switching mazarin to musl is a separate effort.
 
 ## Deferred list
 
 | Item | Consequence |
 |------|-------------|
-| Dynamic linking | No `libc.so`, no `ldso`; `dlopen` and friends are musl's static stubs; dynamic tests are excluded. Until the shared libraries approved on 2026-12-26 |
+| Dynamic linking | Lifted on 2026-12-26: see the design of shared libraries below. Without `-musl` there is still none |
 | Non-aarch64 files | Only the aarch64 source selection is built |
 
 ## Owner's decisions on the deferral proposals (2026-12-23)
@@ -75,7 +75,7 @@ Since `long double` is binary128 (2026-12-26) the target is all 407, and all pas
 | How the test programs are built (2026-12-26) | As gcc builds them, with no option that is there for gaston's sake. In the way still, after `long double`, the assembler and SIMD: shared libraries |
 | Which gcc gaston says it is (2026-12-26) | 13.3.0, the reference's version; it was 4.2.1. With `__ARM_NEON` defined, libpng (4.6) and Mbed TLS (6.0) refuse an older one |
 | musl's `memcpy.S` and `memset.S` (2026-12-26) | **Approved** in place of the linker's routines, 6 to 11 times as fast; the other `.s` files gain nothing |
-| Shared libraries (2026-12-26) | **Approved**, after SIMD: position-independent code, `-shared`, dynamic executables, musl's `libc.so` and loader. The linker of github.com/iansmith/mazarin (`mazlink-patches`) is there to learn from |
+| Shared libraries (2026-12-26) | **Done**: position-independent code, `-shared`, dynamic executables, musl's `libc.so` and loader. The linker of github.com/iansmith/mazarin (`mazlink-patches`) is there to learn from |
 | A variable length array as a member of a structure | **Approved.** Being built on `musl/m2-vla-struct`; an error until then |
 | `_Decimal64` and decimal floating point; `<threads.h>` and `<uchar.h>` in the default runtime; enumeration constants wider than 64 bits; the exact width that gcc's `auto` takes from a bit-field | **Left out** |
 

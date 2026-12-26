@@ -129,6 +129,10 @@ func plan(o options) ([]stage, error) {
 	}
 	stages = append(stages,
 		hybrid,
+		// Dynamic programs, on gaston's libc.so and across with gcc's.
+		stage{name: "libctest-dynamic", timeout: 25 * time.Minute, minutes: 3,
+			judge:    judgeExit("every dynamic test passes, with gcc's programs and library too"),
+			commands: [][]string{harness("libctest", "-mode", "dynamic"), harness("libctest", "-mode", "dynamic-hybrid")}},
 		stage{name: "progtest", timeout: 40 * time.Minute, minutes: 9, judge: judgeWorseCount("against results.txt"),
 			commands: [][]string{harness("progtest", "-diff")},
 			results:  []result{{"build/progtest/results.txt", programsDir + "results.txt"}}},
