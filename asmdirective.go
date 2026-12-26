@@ -48,6 +48,7 @@ func (a *assembler) run(src *asmSource) {
 func (a *assembler) statement(stmt string) *asmError {
 	s := &asmScanner{src: stmt, asm: a}
 	for {
+		s.skip()
 		at := s.pos
 		skipping := len(a.conds) > 0 && !a.conds[len(a.conds)-1].active
 		if s.peek() == 0 {
@@ -847,12 +848,12 @@ func (a *assembler) directiveLcomm(s *asmScanner) *asmError {
 	return nil
 }
 
-// lcomm gives a symbol a place in .bss.
+// lcomm gives a symbol a place in .bss, as with as behind all the rest.
 func (a *assembler) lcomm(sym *asmSym, size, align uint64) {
 	was, sub, previous := a.sec, a.sec.sub, a.previous
 	bss := a.sections[2]
 	bssSub := bss.sub
-	a.enter(bss, 0)
+	a.enter(bss, 1)
 	a.align(align, 0, nil)
 	sym.kind, sym.loc = asmLabelSym, a.loc()
 	if sym.typ == elf.STT_NOTYPE {
@@ -867,7 +868,6 @@ func (a *assembler) lcomm(sym *asmSym, size, align uint64) {
 // ── places and data ─────────────────────────────────────────────────────────
 
 func (a *assembler) org(e *asmExpr, fill []byte) {
-	a.mark('d')
 	if a.sec.sub.n != 0 {
 		a.report(a.at, false, ".org in a subsection is not supported")
 		return
