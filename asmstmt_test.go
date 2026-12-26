@@ -12,11 +12,12 @@ import (
 // statements of the packages that gaston builds, operands.c the constraints,
 // modifiers and clobbers, system.c the hints, barriers, system registers and
 // the flags between the instructions of a template, text.c asm at file scope,
-// labels, directives and relocations, fp.c operands in SIMD&FP registers.
+// labels, directives and relocations, fp.c operands in SIMD&FP registers,
+// regvars.c variables that are bound to registers.
 func TestAsmPrograms(t *testing.T) {
 	requireInterop(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"packages", "operands", "system", "text", "fp"} {
+	for _, name := range []string{"packages", "operands", "system", "text", "fp", "regvars"} {
 		t.Run(name, func(t *testing.T) {
 			src := filepath.Join("testdata/asm", name+".c")
 			data, err := os.ReadFile(filepath.Join("testdata/asm", name+".out"))
@@ -114,6 +115,10 @@ func TestAsmErrors(t *testing.T) {
 		{`asm("nop" ::: "x29");`, "asm clobbers 'x29', the frame pointer", false},
 		{`asm("mov %0, %1" : "=r"(x) : "r"(x) : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x30");`,
 			"asm operand has impossible constraints: there are not enough registers", gccToo},
+		// variables in registers
+		{`register long r asm("x5") = x; asm("nop" : : "w"(r));`, `impossible constraint "w" in asm: the variable is in register 'x5'`, gccToo},
+		{`register long r asm("x5") = x; asm("nop" : : "r"(r) : "x5");`, "the register 'x5' of a variable is among the clobbers of the asm", gccToo},
+		{`register long r asm("x16") = x; asm("nop" : : "r"(r));`, "a variable in register 'x16' as an operand of an asm is not supported", false},
 		// the statement
 		{`asm goto("nop" :::: out); out:;`, "asm goto is not supported", false},
 	} {
