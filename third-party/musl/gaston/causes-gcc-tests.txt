@@ -1,13 +1,12 @@
-measured on: master 3c2c1430943c98777370faddbc6e88a02d6e7b0a
+measured on: master 46c06373f4f6a5f760951e635fd592ea0e206f9c
 mode: gcc-tests, runner: the reference's gcc-built runtest
 musl: 1308 of 1308 files compile
-target tests (PASS in the gcc reference, less deferred): 399
-matching the target: 346
+target tests (PASS in the gcc reference, less deferred): 407
+matching the target: 407
   of which compile-only header checks: 77
-  of which check nothing, their tables are empty for binary128: 55
-not counted, a long double crosses between the compilers: 53 (1 of them pass)
+  of which check nothing, their tables are empty for binary128: 62
 mismatches:
-all 419 tests: PASS 357 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 60 TIMEOUT 0
+all 419 tests: PASS 410 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 7 TIMEOUT 0
 
 == BUILDFAIL: test or helper does not compile, by first error (0)
 
@@ -24,58 +23,3 @@ all 419 tests: PASS 357 BUILDFAIL 2 LINKFAIL 0 CRASH 0 FAIL 60 TIMEOUT 0
 == output of the tests that ran and did not pass
 
 == GNU ld linking every object of gaston's libmusl.a and every emitted routine: 0 diagnostic lines
-
-== not counted: target tests that pass a long double between the compilers (53)
-  math/ceil FAIL: __fpclassifyl __signbitl
-  math/ceilf FAIL: __fpclassifyl __signbitl
-  math/copysign FAIL: __fpclassifyl __signbitl
-  math/copysignf FAIL: __fpclassifyl __signbitl
-  math/drem FAIL: __fpclassifyl __signbitl
-  math/dremf FAIL: __fpclassifyl __signbitl
-  math/fabs FAIL: __fpclassifyl __signbitl
-  math/fabsf FAIL: __fpclassifyl __signbitl
-  math/fdim FAIL: __fpclassifyl __signbitl
-  math/fdimf FAIL: __fpclassifyl __signbitl
-  math/fenv PASS: __fpclassifyl __signbitl
-  math/floor FAIL: __fpclassifyl __signbitl
-  math/floorf FAIL: __fpclassifyl __signbitl
-  math/fma FAIL: __fpclassifyl __signbitl
-  math/fmaf FAIL: __fpclassifyl __signbitl
-  math/fmax FAIL: __fpclassifyl __signbitl
-  math/fmaxf FAIL: __fpclassifyl __signbitl
-  math/fmin FAIL: __fpclassifyl __signbitl
-  math/fminf FAIL: __fpclassifyl __signbitl
-  math/fmod FAIL: __fpclassifyl __signbitl
-  math/fmodf FAIL: __fpclassifyl __signbitl
-  math/fpclassify FAIL: __fpclassifyl format %La
-  math/frexp FAIL: __fpclassifyl __signbitl
-  math/frexpf FAIL: __fpclassifyl __signbitl
-  math/isless FAIL: __fpclassifyl
-  math/ldexp FAIL: __fpclassifyl __signbitl
-  math/ldexpf FAIL: __fpclassifyl __signbitl
-  math/logb FAIL: __fpclassifyl __signbitl
-  math/logbf FAIL: __fpclassifyl __signbitl
-  math/modf FAIL: __fpclassifyl __signbitl
-  math/modff FAIL: __fpclassifyl __signbitl
-  math/nearbyint FAIL: __fpclassifyl __signbitl
-  math/nearbyintf FAIL: __fpclassifyl __signbitl
-  math/nextafter FAIL: __fpclassifyl __signbitl
-  math/nextafterf FAIL: __fpclassifyl __signbitl
-  math/remainder FAIL: __fpclassifyl __signbitl
-  math/remainderf FAIL: __fpclassifyl __signbitl
-  math/remquo FAIL: __fpclassifyl __signbitl
-  math/remquof FAIL: __fpclassifyl __signbitl
-  math/rint FAIL: __fpclassifyl __signbitl
-  math/rintf FAIL: __fpclassifyl __signbitl
-  math/round FAIL: __fpclassifyl __signbitl
-  math/roundf FAIL: __fpclassifyl __signbitl
-  math/scalb FAIL: __fpclassifyl __signbitl
-  math/scalbf FAIL: __fpclassifyl __signbitl
-  math/scalbln FAIL: __fpclassifyl __signbitl
-  math/scalblnf FAIL: __fpclassifyl __signbitl
-  math/scalbn FAIL: __fpclassifyl __signbitl
-  math/scalbnf FAIL: __fpclassifyl __signbitl
-  math/sqrt FAIL: __fpclassifyl __signbitl
-  math/sqrtf FAIL: __fpclassifyl __signbitl
-  math/trunc FAIL: __fpclassifyl __signbitl
-  math/truncf FAIL: __fpclassifyl __signbitl

@@ -47,7 +47,6 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 
 | Item | Consequence |
 |------|-------------|
-| True 128-bit `long double` | Overlay `bits/float.h` declares `long double` with `double`'s parameters, which musl supports. gaston's `long double` stays 16 bytes with the value in the low 64 bits. This differs from the standard AArch64 ABI. Eight tests that need more than 53 bits are excluded (owner's decision, 2026-12-23): `math/acoshl`, `asinhl`, `erfcl`, `exp2l`, `lgammal`, `powl`, `tgammal`, `functional/strtod`; evidence in `third-party/musl/evidence/ld64.sh` |
 | Dynamic linking | No `libc.so`, no `ldso`; `dlopen` and friends are musl's static stubs; dynamic tests are excluded. Until the shared libraries approved on 2026-12-26 |
 | Non-aarch64 files | Only the aarch64 source selection is built |
 
@@ -56,10 +55,11 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 | Proposal | Decision |
 |----------|----------|
 | Exclude `api/complex`, `api/tgmath`, `functional/tgmath` under a `_Complex` deferral | **Declined.** `_Complex` is in scope: complex types, their AAPCS64 passing rules, arithmetic, imaginary constants, `musl/src/complex/` built, and these three tests passing |
-| Exclude the seven `l` math tests and `functional/strtod` under the 128-bit `long double` deferral | **Approved.** They are in `third-party/musl/libc-test-deferred.txt` |
+| Exclude the seven `l` math tests and `functional/strtod` under the 128-bit `long double` deferral | **Approved**; undone on 2026-12-26, when `long double` became binary128 and the eight passed |
 
-The target is therefore the 399 tests the gcc reference passes less those eight.
+The target was therefore the 399 tests the gcc reference passes less those eight.
 **All 399 pass since PR #97 (2026-12-23): the finish line of this plan is met.**
+Since `long double` is binary128 (2026-12-26) the target is all 407, and all pass.
 
 ## Owner's decisions of 2026-12-24
 
@@ -72,7 +72,7 @@ The target is therefore the 399 tests the gcc reference passes less those eight.
 | A workaround for Cortex-A53 erratum 843419 in the linker | **Approved.** Done: `erratum.go` |
 | stb as test input, with its `.NO_AI` note | **Kept.** The note is read as about contributions to stb: nothing from this work goes to that project |
 | 128-bit `long double` | **Approved** for `-musl` later the same day, reversing the deferral above and E11: gcc's binary128. The default runtime stays at double precision for now; the predefined macros and headers are to say so consistently |
-| How the test programs are built (2026-12-26) | As gcc builds them, with no option that is there for gaston's sake. In the way still, in this order: `long double`, the assembler (OpenSSL `no-asm`), SIMD (`<arm_neon.h>`: stb, libpng; Mbed TLS and xxHash choose plain C by themselves), shared libraries |
+| How the test programs are built (2026-12-26) | As gcc builds them, with no option that is there for gaston's sake. In the way still, in this order: the assembler (OpenSSL `no-asm`), SIMD (`<arm_neon.h>`: stb, libpng; Mbed TLS and xxHash choose plain C by themselves), shared libraries |
 | Shared libraries (2026-12-26) | **Approved**, after SIMD: position-independent code, `-shared`, dynamic executables, musl's `libc.so` and loader. The linker of github.com/iansmith/mazarin (`mazlink-patches`) is there to learn from |
 | A variable length array as a member of a structure | **Approved.** Being built on `musl/m2-vla-struct`; an error until then |
 | `_Decimal64` and decimal floating point; `<threads.h>` and `<uchar.h>` in the default runtime; enumeration constants wider than 64 bits; the exact width that gcc's `auto` takes from a bit-field | **Left out** |
@@ -153,10 +153,10 @@ changes generated code: the layout merge and the value-semantics merge both do.
 
 ## Work in flight (for resuming)
 
-State on `master` after PR #122 (2026-12-24): gaston builds all 1338 in-scope musl files
+State on `master` after PR #122 (2026-12-24), with binary128 `long double` since: gaston builds all 1338 in-scope musl files
 (1308 compiled, 30 math functions emitted by the linker), `cmd/muslbuild` finds no
-unexplained symbol difference from the gcc-built reference (1872 symbols the same,
-65 different as intended), and **all 399 target libc-test tests pass in pure
+unexplained symbol difference from the gcc-built reference (1882 symbols the same,
+55 different as intended), and **all 407 target libc-test tests pass in pure
 mode** (`go run ./cmd/libctest`; baseline in `third-party/musl/gaston/`). Other
 measures on the same commit:
 
@@ -165,16 +165,14 @@ measures on the same commit:
 | Conformance corpus, default runtime | `go run ./cmd/conformance` | 1942 of 2064 |
 | Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1950 of 2064 |
 | gcc 13's compile-only torture tests | `go run ./cmd/conformance -compile` | 1,790 of 1,927 compile; 7 do not (three of them inline asm in code that nothing reaches, or with the constraint `X`), 101 are skipped for a feature decided against (vectors, nested functions, inline asm, a variable length array in a structure), 29 because the reference fails |
-| gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 346 pass |
-| gaston-compiled tests, gcc-built musl | same run | 343 counted, none failing |
+| gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 407 of 407 pass |
+| gaston-compiled tests, gcc-built musl | same run | 407 of 407 pass |
 | Real programs | `go run ./cmd/progtest` | 45 of 47 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC and 80 of its test programs compiled by it, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests, jq on its own test files, LibTomCrypt's tests, Mbed TLS's self-tests and TLS connections among them); `stb` needs `<arm_neon.h>` and passes with a second entry that avoids it; `tcc-self` fails because of the 8-byte `long double` |
 | Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (3,761 passing steps and tests in all, with CPython 3.12.7; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure without its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc but for `stdbuf`, which needs a shared library. Each package's configure answers are compared with the reference's against a second baseline (66 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
 | What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 69 implemented, 89 ignored with the reason it is harmless, 16 rejected (none in use), 0 wrong |
 | Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 4,070 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
 
-The hybrid differences from pure mode are all explained in
-`third-party/musl/gaston/causes-gcc-*.txt` (`long double` width across the library
-boundary is the largest). gaston's linker links gcc's objects and gives the same
+The hybrid results are those of pure mode, test for test. gaston's linker links gcc's objects and gives the same
 hybrid results as GNU ld (`-ld gaston`).
 
 Every merge is checked by the orchestrator with the stages of
@@ -303,12 +301,11 @@ Known differences from gcc with no owner yet:
   (owner's decision, 2026-12-24): `<float.h>`, the `__LDBL_*__` macros,
   `printf`, `scanf`, `strtold` and the `l` functions all say so, where gcc has
   binary128. An object that gcc built with binary128 disagrees wherever a
-  `long double` passes between them. `-mlong-double-64` belongs with `-musl`:
-  with the default runtime, whose archive has the 16-byte type, a `long double`
-  passed on the stack to `printf` is read at the wrong place, and one stored
-  through a pointer by a library function (`modfl`) overruns the object. The
-  TinyCC that gaston builds for musl cannot compile TinyCC, because its own
-  `long double` (8 bytes under `-mlong-double-64`) is not its target's.
+  `long double` passes between them.
+- `-mlong-double-64` fits neither library, both of which have a `long double` of
+  16 bytes: one passed on the stack to `printf` is read at the wrong place, and
+  one stored through a pointer by a library function (`modfl`) overruns the
+  object. It is for code that is linked without them, or passes none.
 - `gaston -c foo.S` hands the file to the host's gcc (older than this plan).
 - A call, in the same file, of a function that has only an inline definition
   there (C99 plain `inline`, GNU C90 `extern inline`) runs a local copy, as gcc
@@ -347,7 +344,7 @@ are there. musl has all of these: use `-musl`.
 
 Known gaps not on the path of a failing target test: inline asm with a non-empty template is an error by design (no assembler);
 `-asm` output is generated but never assembled; `long double` is a double in 16
-bytes unless `-mlong-double-64`; the default runtime lacks the functions listed in
+bytes without `-musl`; the default runtime lacks the functions listed in
 `third-party/picolibc/README.md` (use `-musl`).
 
 ## Progress log

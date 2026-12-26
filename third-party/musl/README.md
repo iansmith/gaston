@@ -4,9 +4,8 @@
 |---|---|
 | `fetch.sh` | populates `./musl` (1.2.5 tarball, sha256 pinned) and `./libc-test` (commit pinned) |
 | `reference.sh` | builds both with gcc, runs the tests, rewrites `reference/` |
-| `libc-test-deferred.txt` | tests left out of the target set; only the project owner adds entries |
+| `libc-test-deferred.txt` | tests left out of the target set, none now; only the project owner adds entries |
 | `gaston/` | baseline results of `cmd/libctest`, pure and both hybrid directions |
-| `evidence/ld64.sh` | re-runs the proof that eight failures follow from the 53-bit `long double`, not from the compiler |
 | `known-flaky.txt` | tests always reported `FLAKY`, with the reason |
 | `reference/libc-test-static.txt` | `<suite>/<name> PASS\|FAIL\|TIMEOUT\|BUILDFAIL\|FLAKY` |
 | `reference/libc-objects.txt` | source file of every object in `libc.a`, plus the crt objects |
@@ -58,14 +57,14 @@ After `fetch.sh` and `reference.sh`, from the repository root:
     go run ./cmd/libctest                               # pure: gaston compiles and links
     go run ./cmd/libctest -mode hybrid                  # both cross-checks below
     go run ./cmd/libctest -mode hybrid -ld gaston       # the same, linked by gaston instead of GNU ld
-    go run ./cmd/libctest -check                        # one gcc object at a time in 20 passing tests
+    go run ./cmd/libctest -check                        # one gcc object at a time in 22 passing tests
     go run ./cmd/libctest -bisect functional/strtol     # which gaston objects break one test
 
 Each run rebuilds gaston and `libmusl.a` first and publishes them to `build/`
 (`-no-build` takes them from there). libc-test is built by its own Makefile,
 with the harness as `CC` and `AR`; for gaston, gcc-only flags are dropped and
 sources are compiled with `muslsrc.UserFlags`, musl as installed for gaston:
-`-nostdinc`, `-mlong-double-64` and its header directories.
+`-nostdinc`, `-musl` and its header directories.
 
 Every run works in a directory of its own, `build/libctest/<what>/run.*`
 (`<what>` is the mode, `bisect` or `check`), so two runs in one checkout do not
@@ -79,7 +78,7 @@ copied next to it, to `build/libctest/<mode>/`:
 | `last/<mode>/logs/<suite>/<name>.log` | output of each test run; `logs/make.log` the build |
 | `last/<mode>/obj/**/*.err` | compile and link diagnostics |
 
-The exit status is 0 only when every counted target test (PASS in the reference,
+The exit status is 0 only when every target test (PASS in the reference,
 not deferred) passes. A run also prints what got better or worse than the
 baseline in `gaston/` (`libc-test-static.txt`, `libc-test-gcc-tests.txt`,
 `libc-test-gcc-libc.txt`); `-update-baseline` rewrites it.
@@ -96,22 +95,20 @@ links, and tests run through the reference's `runtest`.
   command lines; they link with gaston's `libmusl.a` and `crt1.o`, and with the
   routines gaston's linker emits, exported as relocatable objects by the root
   package's `TestExportMuslPrims`. The `api/` header checks of this mode involve
-  no gaston code. gcc's `long double` also leaves the tables of most `math/*l` tests
-  empty: those tests run and check nothing, and `causes.txt` counts them.
+  no gaston code.
 - `gcc-libc`: gaston compiles the tests; they link with the reference's `libc.a`
   and startup files.
 
-gcc's `long double` is binary128 and gaston-built musl's is double. A test that
-passes one to or from the library (a function declared with `long double`, or a
-format with an `L` conversion, found in the gcc objects of the reference, in the
-`common/` helpers as far as the test reaches them) is run but **not counted**,
-and `causes.txt` lists it with what crosses.
+Most `math/*l` tests have tables of cases for a `long double` of 53 or 64 bits and
+none for binary128: with either compiler they run and check nothing, and each
+result file's summary counts them. `TestQuadPrograms` of the root package fills the gap: it
+compares every `l` function of the library, real and complex, with what gcc's
+build of musl gives (`testdata/quad/library.c`).
 
 **Check** (`-check`, `-check-tests`) starts from tests built wholly by gaston,
 linked by GNU ld, and replaces one object that the link took in (of the library,
 a `common/` helper or the test) by gcc's at a time. The test must keep passing.
-The library objects with `long double` in their source pass it to each other and
-are replaced as one set. The result is `build/libctest/check/check.txt`.
+The result is `build/libctest/check/check.txt`.
 
 **Bisect** replaces the same objects with the reference's until the test passes,
 and prints a minimal such set.
@@ -174,7 +171,8 @@ Headers come from the musl install and then gcc's own `include/`
 
 ### libgcc
 
-The reference leans on libgcc for binary128 `long double`. `libc.a` leaves
+The reference leans on libgcc for binary128 `long double`; gaston's linker
+supplies the same functions itself (`quadrt.go`). `libc.a` leaves
 these undefined: `__addtf3 __divtf3 __eqtf2 __extenddftf2 __extendsftf2
 __fixtfdi __fixtfsi __fixunstfsi __floatditf __floatsitf __floatunsitf __getf2
 __gttf2 __letf2 __lttf2 __multf3 __netf2 __subtf3 __trunctfdf2 __trunctfsf2

@@ -15,7 +15,7 @@
 // It rebuilds gaston and libmusl.a first (-no-build keeps them). Every run
 // works in a directory of its own, build/libctest/<what>/run.*, and publishes
 // its result files to build/libctest/<what>/. The exit status is 0 only when
-// every target test that is counted passes (with -check, when no replacement
+// every target test passes (with -check, when no replacement
 // breaks a test); 2 means the harness itself could not run.
 package main
 
@@ -460,10 +460,8 @@ func (s *session) full(stdout io.Writer, tests []test) (bool, error) {
 			failed++
 		}
 	}
-	if s.mode != modePure {
-		if err := s.findCrossings(results); err != nil {
-			return false, err
-		}
+	if err := s.findVacuous(results); err != nil {
+		return false, err
 	}
 	rep := &report{
 		mode: s.mode, runner: how, results: results, target: targetSet(reference, deferred),
@@ -531,32 +529,17 @@ func (s *session) full(stdout io.Writer, tests []test) (bool, error) {
 			return false, err
 		}
 	}
-	return matched+rep.crossingTarget() == len(rep.target), nil
+	return matched == len(rep.target), nil
 }
 
-// findCrossings marks the tests that pass a long double to or from the library.
-func (s *session) findCrossings(results []testResult) error {
-	library, err := longDoubleFuncs(filepath.Join(s.l.ref, "sysroot", "include"))
-	if err != nil {
-		return err
-	}
+// findVacuous marks the tests that check nothing.
+func (s *session) findVacuous(results []testResult) error {
 	for i := range results {
-		if results[i].compileOnly {
-			continue
-		}
-		// What crosses is what the compiler of this mode's tests passes.
-		object := s.l.object
-		if s.mode == modeGCCTests {
-			object = s.l.referenceObject
-			src, err := os.ReadFile(filepath.Join(s.l.src, "src", results[i].name+".c"))
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			results[i].vacuous = emptyUnderBinary128(src)
-		}
-		if results[i].crossing, err = testCrossings(s.l, results[i].name, library, object); err != nil {
+		src, err := os.ReadFile(filepath.Join(s.l.src, "src", results[i].name+".c"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		results[i].vacuous = !results[i].compileOnly && emptyUnderBinary128(src)
 	}
 	return nil
 }

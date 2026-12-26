@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -115,34 +114,17 @@ func TestTargetSet(t *testing.T) {
 }
 
 // The tracked exclusion file holds exactly what the project owner approved
-// (design/musl-support-plan.md): the eight tests that need more than 53 bits of
-// long double, on 2026-12-23. A new entry needs a new decision and a change here.
+// (design/musl-support-plan.md): nothing, since long double is binary128. A new
+// entry needs a decision and a change here.
 func TestTrackedDeferredFileIsWhatTheOwnerApproved(t *testing.T) {
 	f, err := os.Open("../../third-party/musl/libc-test-deferred.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	approved := []string{
-		"functional/strtod",
-		"math/acoshl", "math/asinhl", "math/erfcl", "math/exp2l",
-		"math/lgammal", "math/powl", "math/tgammal",
-	}
-	reference := map[string]Status{}
-	for _, name := range approved {
-		reference[name] = Pass
-	}
-	got, err := parseDeferred(f, reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for name := range got {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	if !slices.Equal(names, approved) {
-		t.Errorf("deferred tests are %v, the owner approved %v", names, approved)
+	got, err := parseDeferred(f, nil)
+	if err != nil || len(got) > 0 {
+		t.Errorf("deferred tests are %v, %v; the owner approved none", got, err)
 	}
 }
 
@@ -239,7 +221,7 @@ func TestReport(t *testing.T) {
 	ran := mk("f/ran", Crash)
 	ran.signal = "Segmentation fault"
 	ld := mk("m/ld", Fail)
-	ld.crossing = []string{"sqrtl"}
+	ld.output = []string{"bad"}
 	rep := &report{
 		mode: modeGCCTests, results: []testResult{linked, built, ran, ld, mk("f/ok", Pass), mk("f/extra", Crash)},
 		target: []string{"f/build", "f/link", "f/ok", "f/ran", "m/ld"},
@@ -252,9 +234,8 @@ func TestReport(t *testing.T) {
 	rep.causes(&b, 10)
 	rep.hybridNotes(&b, 10)
 	for _, want := range []string{
-		"mismatches: BUILDFAIL 1 LINKFAIL 1 CRASH 1\n", "not counted, a long double crosses between the compilers: 1 (0 of them pass)",
+		"mismatches: BUILDFAIL 1 LINKFAIL 1 CRASH 1 FAIL 1\n",
 		"undefined variable 'x'", "src/exit/exit.c", "undefined: exit", "CRASH (Segmentation fault)",
-		"m/ld FAIL: sqrtl",
 	} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, b.String())
@@ -375,84 +356,6 @@ func TestBisect(t *testing.T) {
 		t.Errorf("oracle error: got %v", err)
 	}
 }
-
-func TestLongDoubleSetMovesTogether(t *testing.T) {
-	units := []unit{
-		{name: "src/stdio/vfprintf.c"},
-		{name: "src/math/frexpl.c"},
-		{name: "src/string/strlen.c"},
-		{name: "src/complex/cabsl.c"},
-		{name: "src/setjmp/aarch64/setjmp.s"},
-	}
-	joinLongDouble(units, func(name string) bool { return name != "src/string/strlen.c" })
-	var got []string
-	for _, u := range units {
-		got = append(got, u.key())
-	}
-	want := []string{longDoubleSet, longDoubleSet, "src/string/strlen.c", longDoubleSet, "src/setjmp/aarch64/setjmp.s"}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %v", got)
-	}
-}
-
-func TestCrossings(t *testing.T) {
-	dir := t.TempDir()
-	object := func(name, src string) *relObject {
-		c, o := filepath.Join(dir, name+".c"), filepath.Join(dir, name+".o")
-		if err := os.WriteFile(c, []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if out, err := exec.Command("gcc", "-O0", "-ffreestanding", "-fno-builtin", "-c", "-o", o, c).CombinedOutput(); err != nil {
-			t.Fatalf("gcc: %v: %s", err, out)
-		}
-		r, err := readRelObject(o)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r
-	}
-	const decls = "long double sqrtl(long double); long double strtold(const char *, char **); int printf(const char *, ...);\n"
-	// The helper has one function that passes a long double and one that
-	// does not.
-	helper := object("helper", decls+`
-double checkl(double x) { return sqrtl(x); }
-double checkd(double x) { return x + 1; }
-`)
-	library := map[string]bool{"sqrtl": true, "strtold": true}
-	for _, tt := range []struct {
-		name, src string
-		want      []string
-	}{
-		{"calls", `double f(char *s) { return strtold(s, 0); }`, []string{"strtold"}},
-		{"format", `void f(double x) { printf("%d %.3Lf\n", 1, (long double)x); }`, []string{"format %.3Lf"}},
-		{"format in a table", `static const char *const f[] = {"%La"}; void g(int i) { printf(f[i], 0.0L); }`, []string{"format %La"}},
-		{"through a helper", `double checkl(double); double f(void) { return checkl(2); }`, []string{"sqrtl"}},
-		{"static, called", `static double s(char *p) { return strtold(p, 0); } double f(char *p) { return s(p); }`, []string{"strtold"}},
-		{"static, by address", `static double s(char *p) { return strtold(p, 0); } double (*const t[])(char *) = {s};`, []string{"strtold"}},
-		{"static, never called", `static double s(char *p) { return strtold(p, 0); } int f(void) { return 0; }`, nil},
-		{"beside it", `double checkd(double); double f(void) { return checkd(2); }`, nil},
-	} {
-		got := crossings([]*relObject{object("program", decls+tt.src)}, []*relObject{helper}, library)
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
-		}
-	}
-}
-
-func TestDeclaredLongDouble(t *testing.T) {
-	got := map[string]bool{}
-	declaredLongDouble(`/* long double no(void); */
-#define F(x) long double x(void)
-typedef long double ld_t;
-long double a(double, int *);
-int b(const long double *);
-double c(double);
-`, got)
-	if !slices.Equal(sortedKeys(got), []string{"a", "b"}) {
-		t.Errorf("got %v", got)
-	}
-}
-
 func TestMemberUse(t *testing.T) {
 	got := memberUse.FindAllStringSubmatch("/w/a.b/libc-mixed.a(src__math__exp.c.o)\n  x.o (sym)\n/p/libprims.a(__clone.o)\n", -1)
 	if len(got) != 2 || got[0][1] != "libc-mixed.a" || got[0][2] != memberName("src/math/exp.c") || got[1][2] != "__clone" {
@@ -484,12 +387,10 @@ func TestDescribeUnit(t *testing.T) {
 	h := &hybrid{units: []unit{
 		{name: "src/math/aarch64/fabs.c", source: "src/math/fabs.c"},
 		{name: "src/internal/intscan.c", source: "src/internal/intscan.c"},
-		{name: "src/math/a.c", group: longDoubleSet}, {name: "src/math/b.c", group: longDoubleSet},
 	}}
 	for unit, want := range map[string]string{
 		"musl:src/math/aarch64/fabs.c": "musl:src/math/fabs.c (stands for the reference's src/math/aarch64/fabs.c)",
 		"musl:src/internal/intscan.c":  "musl:src/internal/intscan.c",
-		"musl:" + longDoubleSet:        "musl:long double set, 2 files that cannot be separated: src/math/a.c src/math/b.c",
 		"test:functional/x":            "test:functional/x",
 	} {
 		if got := h.describe(unit); got != want {

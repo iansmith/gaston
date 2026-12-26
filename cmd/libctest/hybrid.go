@@ -38,31 +38,6 @@ type unit struct {
 	gaston string   // gaston's object; empty when the linker emits it
 	ref    string   // the reference's object
 	prims  []string // the emitted routines that stand for ref
-	group  string   // units that are only ever replaced together
-}
-
-// key is what replacing a unit is asked for by.
-func (u unit) key() string {
-	if u.group != "" {
-		return u.group
-	}
-	return u.name
-}
-
-// The objects of libc.a with long double in their source call one another with
-// it, and the two compilers pass it differently, so they are replaced together.
-const longDoubleSet = "long double set"
-
-var longDoubleType = regexp.MustCompile(`\blong\s+double\b`)
-
-// joinLongDouble marks the units of the set. The long double complex functions
-// are in it: gaston's take two doubles where the reference's take two quads.
-func joinLongDouble(units []unit, uses func(name string) bool) {
-	for i := range units {
-		if u := &units[i]; !isAsm(u.name) && uses(u.name) {
-			u.group = longDoubleSet
-		}
-	}
 }
 
 // crtUnit is the startup object: gcc -static links Scrt1.o, gaston crt1.o.
@@ -152,10 +127,6 @@ func newHybrid(l layout, t *muslTree) (*hybrid, error) {
 		}
 		h.units = append(h.units, u)
 	}
-	joinLongDouble(h.units, func(name string) bool {
-		src, err := os.ReadFile(filepath.Join(l.root, "musl", filepath.FromSlash(name)))
-		return err == nil && longDoubleType.Match(src)
-	})
 	return h, nil
 }
 
@@ -196,7 +167,7 @@ func (h *hybrid) mixed(dir string, replaced map[string]bool) (*gnuLink, error) {
 	}
 	for _, u := range h.units {
 		obj := u.gaston
-		if replaced[u.key()] {
+		if replaced[u.name] {
 			obj = u.ref
 		}
 		switch {
@@ -229,22 +200,14 @@ func (h *hybrid) describe(unit string) string {
 	if !isMusl {
 		return unit
 	}
-	var members []string
 	for _, u := range h.units {
-		if u.key() != name {
-			continue
-		}
 		switch {
-		case u.group != "":
+		case u.name != name:
 		case len(u.prims) > 0:
 			return fmt.Sprintf("linker-emitted %s (the reference's %s)", strings.Join(u.prims, " "), u.name)
 		case u.source != u.name:
 			return fmt.Sprintf("musl:%s (stands for the reference's %s)", u.source, u.name)
 		}
-		members = append(members, u.name)
-	}
-	if name == longDoubleSet {
-		return fmt.Sprintf("musl:%s, %d files that cannot be separated: %s", name, len(members), strings.Join(members, " "))
 	}
 	return unit
 }
@@ -281,46 +244,6 @@ func linkGNU(g *gnuLink, out string, inputs []string, diag io.Writer) (bool, err
 	return err == nil, nil
 }
 
-// testCrossings says how a test passes a long double to or from the library,
-// from the objects one compiler made of it: object names them.
-func testCrossings(l layout, name string, library map[string]bool, object func(string) string) ([]string, error) {
-	objs := []string{name}
-	if name == "api/main" {
-		return nil, nil // main() {}; the other api objects are never called
-	}
-	if name == "functional/tls_align" {
-		objs = append(objs, "functional/tls_align_dso")
-	}
-	helpers, err := l.helpers()
-	if err != nil {
-		return nil, err
-	}
-	read := func(names []string) ([]*relObject, error) {
-		var out []*relObject
-		for _, n := range names {
-			// What was not built passes nothing: the test is a failure.
-			if n == "common/runtest" || !exists(object(n)) {
-				continue
-			}
-			r, err := readRelObject(object(n))
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, r)
-		}
-		return out, nil
-	}
-	program, err := read(objs)
-	if err != nil {
-		return nil, err
-	}
-	libtest, err := read(helpers)
-	if err != nil {
-		return nil, err
-	}
-	return crossings(program, libtest, library), nil
-}
-
 // referenceObject is where the reference's build has a test or helper object.
 func (l layout) referenceObject(name string) string {
 	return filepath.Join(l.ref, "tests", name+".o")
@@ -332,7 +255,7 @@ var (
 )
 
 // emptyUnderBinary128 reports a math test whose table of cases has no entry
-// for gcc's long double: built by gcc it checks nothing.
+// for binary128: it runs and checks nothing (testdata/quad/library.c does).
 func emptyUnderBinary128(src []byte) bool {
 	return ld53Table.Match(src) && !ld113Table.Match(src)
 }

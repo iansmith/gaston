@@ -129,7 +129,7 @@ functional/string_strchr PASS
 functional/string_strcspn PASS
 functional/string_strstr PASS
 functional/strptime FAIL
-functional/strtod FAIL
+functional/strtod PASS
 functional/strtod_long PASS
 functional/strtod_simple PASS
 functional/strtof PASS
@@ -152,13 +152,13 @@ math/acos PASS
 math/acosf PASS
 math/acosh PASS
 math/acoshf PASS
-math/acoshl FAIL
+math/acoshl PASS
 math/acosl PASS
 math/asin PASS
 math/asinf PASS
 math/asinh PASS
 math/asinhf PASS
-math/asinhl FAIL
+math/asinhl PASS
 math/asinl PASS
 math/atan PASS
 math/atan2 PASS
@@ -189,7 +189,7 @@ math/dremf PASS
 math/erf PASS
 math/erfc PASS
 math/erfcf PASS
-math/erfcl FAIL
+math/erfcl PASS
 math/erff PASS
 math/erfl PASS
 math/exp PASS
@@ -198,7 +198,7 @@ math/exp10f PASS
 math/exp10l PASS
 math/exp2 PASS
 math/exp2f PASS
-math/exp2l FAIL
+math/exp2l PASS
 math/expf PASS
 math/expl PASS
 math/expm1 PASS
@@ -250,7 +250,7 @@ math/lgamma PASS
 math/lgamma_r PASS
 math/lgammaf PASS
 math/lgammaf_r PASS
-math/lgammal FAIL
+math/lgammal PASS
 math/lgammal_r PASS
 math/llrint PASS
 math/llrintf PASS
@@ -296,7 +296,7 @@ math/pow10 PASS
 math/pow10f PASS
 math/pow10l PASS
 math/powf FAIL
-math/powl FAIL
+math/powl PASS
 math/remainder PASS
 math/remainderf PASS
 math/remainderl PASS
@@ -337,7 +337,7 @@ math/tanhl PASS
 math/tanl PASS
 math/tgamma PASS
 math/tgammaf PASS
-math/tgammal FAIL
+math/tgammal PASS
 math/trunc PASS
 math/truncf PASS
 math/truncl PASS

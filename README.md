@@ -56,7 +56,7 @@ gaston builds these 48 programs and libraries, and we run tests on every one:
 
 | tests | result |
 |---|---|
-| musl's own test suite, libc-test | all 399 tests in scope pass |
+| musl's own test suite, libc-test | all 407 tests that pass with gcc pass |
 | Execution tests of GCC, c-testsuite and TinyCC | 1,950 pass with `-musl`, 17 fail, 97 are skipped |
 | Random programs made by csmith | 4,070 give the same output as with gcc, none differs |
 
