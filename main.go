@@ -79,7 +79,12 @@ flags:
   -S -o /dev/null   compile and write nothing: how build systems ask whether an
                     option is taken. -S with another output is an error
   -mlong-double-64  make long double the same as double
-  -fvisibility=<v>  accepted: a static executable exports no symbols
+  -fPIC, -fPIE      position independent code: of shared libraries, of -pie
+  -fvisibility=<v>  which symbols a shared library exports: default, hidden, ...
+  -shared, -pie     with -musl: make a shared library, a position independent
+                    executable; -static-pie, -rdynamic, -Wl,-soname,<name>,
+                    -Wl,-rpath,<dir> and others of GNU ld are taken as well.
+                    An executable is dynamic with -pie or a shared library
   -Wno-default-runtime-wide-format
                     no warning for %ls and the like, which the default runtime lacks
   --param <n>=<v>   an optimizer parameter of GCC 13: accepted, nothing is done
