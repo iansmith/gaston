@@ -157,8 +157,14 @@ func (a *assembler) req(s *asmScanner, name string) *asmError {
 	at := s.pos
 	s.skip()
 	word := s.rawWord()
-	if _, ok := s.register(word); !ok {
-		return asmErrorf(at, "'%s' is not a register", word)
+	vector := len(word) > 1 && word[0]|0x20 == 'v' && !strings.Contains(word, ".")
+	if _, ok := s.register(word); !ok && vector {
+		_, ok = s.register(word + ".4s")
+		vector = ok
+	}
+	if _, ok := s.register(word); !ok && !vector || strings.Contains(word, ".") {
+		a.report(asmPos{a.at.src, a.at.off + at}, true, "'%s' is not a register; .req ignored", word)
+		return nil
 	}
 	if to := a.aliases[word]; to != "" {
 		word = to
@@ -203,7 +209,7 @@ func init() {
 			return s.end()
 		},
 		".set": setter(false), ".equ": setter(false), ".equiv": setter(true),
-		".comm": (*assembler).directiveComm, ".lcomm": (*assembler).directiveLcomm,
+		".comm": (*assembler).directiveComm, ".common": (*assembler).directiveComm, ".lcomm": (*assembler).directiveLcomm,
 
 		".align": aligner(true, 0), ".p2align": aligner(true, 1), ".p2alignw": aligner(true, 2), ".p2alignl": aligner(true, 4),
 		".balign": aligner(false, 1), ".balignw": aligner(false, 2), ".balignl": aligner(false, 4),
@@ -321,8 +327,8 @@ func (a *assembler) unsupported(s *asmScanner) *asmError {
 
 func stray(what string) asmDirective {
 	return func(a *assembler, s *asmScanner) *asmError {
-		s.pos = 0
-		return asmErrorf(0, "'%s' without '%s'", s.word(), what)
+		a.warn("'%s' without '%s'", s.src[:s.pos], what)
+		return s.end()
 	}
 }
 
@@ -419,7 +425,6 @@ func (a *assembler) sectionOperands(s *asmScanner, sub *int64) (*asmSection, *as
 			given = true
 		}
 		merge, group, ordered := false, false, false
-		conventional := want.flags
 		want.flags = 0
 		for i, c := range flags {
 			switch c {
@@ -458,9 +463,6 @@ func (a *assembler) sectionOperands(s *asmScanner, sub *int64) (*asmSection, *as
 		}
 		if flags == "" {
 			want.flags = 0
-		} else if want.typ != elf.SHT_PROGBITS && conventional&^want.flags != 0 && want.typ != elf.SHT_NOTE {
-			// .init_array with "a": the flags are the ones that are written.
-			_ = conventional
 		}
 		if s.accept(',') {
 			if c := s.peek(); c == '@' || c == '%' || c == '"' {
@@ -603,13 +605,7 @@ func (a *assembler) directiveSection(s *asmScanner) *asmError {
 }
 
 func (a *assembler) directivePush(s *asmScanner) *asmError {
-	at := func(sec *asmSection) asmSectionAt {
-		if sec == nil {
-			return asmSectionAt{}
-		}
-		return asmSectionAt{sec, sec.sub.n}
-	}
-	was := [2]asmSectionAt{at(a.sec), at(a.previous)}
+	was := [2]asmSectionAt{{a.sec, a.sec.sub.n}, a.previous}
 	sub := int64(0)
 	sec, err := a.sectionOperands(s, &sub)
 	if sec != nil {
@@ -627,16 +623,16 @@ func (a *assembler) directivePop(s *asmScanner) *asmError {
 	was := a.pushed[len(a.pushed)-1]
 	a.pushed = a.pushed[:len(a.pushed)-1]
 	a.enter(was[0].sec, was[0].sub)
-	a.previous = was[1].sec
+	a.previous = was[1]
 	return s.end()
 }
 
 func (a *assembler) directivePrevious(s *asmScanner) *asmError {
-	if a.previous == nil {
+	if a.previous.sec == nil {
 		a.warn(".previous without corresponding .section; ignored")
 		return s.end()
 	}
-	a.enter(a.previous, a.previous.sub.n)
+	a.enter(a.previous.sec, a.previous.sub)
 	return s.end()
 }
 
@@ -701,14 +697,12 @@ func (a *assembler) directiveType(s *asmScanner) *asmError {
 	switch strings.ToLower(strings.TrimPrefix(word, "STT_")) {
 	case "function", "func":
 		sym.typ = elf.STT_FUNC
-	case "object":
+	case "object", "common":
 		sym.typ = elf.STT_OBJECT
 	case "tls_object", "tls":
 		sym.typ = elf.STT_TLS
 	case "notype":
 		sym.typ = elf.STT_NOTYPE
-	case "common":
-		sym.typ = elf.STT_COMMON
 	case "gnu_indirect_function", "gnu_ifunc":
 		sym.typ = elf.STT_GNU_IFUNC
 	case "gnu_unique_object":
@@ -799,8 +793,8 @@ func (a *assembler) commOperands(s *asmScanner) (sym *asmSym, size, align uint64
 		if err != nil {
 			return nil, 0, 0, err
 		}
-		if m < 0 || m&(m-1) != 0 {
-			return nil, 0, 0, asmErrorf(at, "alignment not a power of 2")
+		if m < 0 || m > maxSectionAlign || m&(m-1) != 0 {
+			return nil, 0, 0, asmErrorf(at, "the alignment %d is not a power of 2", m) // as puts it into the object
 		}
 		align = uint64(m)
 	}
@@ -948,6 +942,14 @@ func integers(size int) asmDirective {
 		}
 		for {
 			at := s.pos
+			if c := s.peek(); c == 0 || c == ',' {
+				a.warn("zero assumed for a missing value")
+				a.data(at, &asmExpr{}, size)
+				if s.accept(',') {
+					continue
+				}
+				return nil
+			}
 			e, err := s.wideExpression()
 			if err != nil {
 				return err
@@ -1110,7 +1112,7 @@ func texts(width int, zero bool) asmDirective {
 		}
 		for {
 			var text string
-			for more := true; more; more = !zero && s.peek() == '"' { // "a" "b" is one string
+			for more := true; more; more = s.peek() == '"' { // "a" "b" is one string
 				part, err := s.quoted()
 				if err != nil {
 					return err
@@ -1304,7 +1306,8 @@ func (a *assembler) poolOperand(inst *asmInst) *asmError {
 	if e.expr != nil && e.expr.op == "" {
 		n := e.expr.n
 		if class == 0 && (n < -1<<31 || n >= 1<<32) {
-			return asmErrorf(lit.pos, "%d does not fit in 4 bytes", n)
+			a.warn("value %#x truncated to %#x", uint64(n), uint32(n))
+			n = int64(uint32(n))
 		}
 		b := binary.LittleEndian.AppendUint64(nil, uint64(n))
 		high := uint64(0)

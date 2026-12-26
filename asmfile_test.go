@@ -67,7 +67,7 @@ func objectText(data []byte) ([]string, error) {
 		n, _, _ := strings.Cut(string(strs[binary.LittleEndian.Uint32(r):]), "\x00")
 		s := symbol{name: n, shndx: int(binary.LittleEndian.Uint16(r[6:])), value: binary.LittleEndian.Uint64(r[8:])}
 		bind, typ := elf.SymBind(r[4]>>4), elf.SymType(r[4]&15)
-		s.mapping = len(n) >= 2 && n[0] == '$' && (n[1] == 'x' || n[1] == 'd') && typ == elf.STT_NOTYPE && bind == elf.STB_LOCAL
+		s.mapping = len(n) >= 2 && n[0] == '$' && (n[1] == 'x' || n[1] == 'd') && bind == elf.STB_LOCAL
 		s.text = fmt.Sprintf("%s %s+%#x %v %v other %#x size %d", n, place(s.shndx), s.value, bind, typ, r[5], binary.LittleEndian.Uint64(r[16:]))
 		if typ == elf.STT_SECTION {
 			s.text = "section " + place(s.shndx)

@@ -24,7 +24,7 @@ type assembler struct {
 	macros   map[string]*asmMacro
 	sections []*asmSection
 	sec      *asmSection
-	previous *asmSection
+	previous asmSectionAt // sec is nil if there is none
 	pushed   [][2]asmSectionAt
 	fixups   []*asmFixup
 	groups   []*asmGroup
@@ -206,7 +206,7 @@ func (a *assembler) newSection(name string) *asmSection {
 
 // enter makes sec the current section.
 func (a *assembler) enter(sec *asmSection, sub int) {
-	a.previous, a.sec = a.sec, sec
+	a.previous, a.sec = asmSectionAt{a.sec, a.sec.sub.n}, sec
 	sec.sub = sec.subsection(sub)
 	sec.state = 0 // it may be another subsection
 }
@@ -859,13 +859,13 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 		return word, nil
 	}
 	s, n := r.val.add, r.val.n
-	if asmTLSReloc(r.typ) {
+	if asmTLSReloc(r.typ) && r.typ != elfR(elf.R_AARCH64_TLSDESC_CALL) {
 		if b, _ := s.base(); b.typ == elf.STT_NOTYPE {
 			b.typ = elf.STT_TLS
 		}
 	}
 	local := s.binding() == elf.STB_LOCAL
-	if local || s.weakref != nil {
+	if b, _ := s.base(); local || s.weakref != nil || b.kind == asmUndefined {
 		b, d := s.base()
 		s, n = b, n+d
 	}
@@ -876,7 +876,7 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 	}
 	if s.kind == asmLabelSym && local {
 		to := s.loc.frag.sec
-		if relative && to == sec {
+		if relative && to == sec && s.typ != elf.STT_GNU_IFUNC {
 			word, err := relocInsn(word, r.typ, at, s.loc.address()+uint64(n))
 			if err != nil {
 				return word, asmErrorf(0, "%s", err)
@@ -946,7 +946,7 @@ func (a *assembler) addTo(l *relLinker) {
 			}
 			g.members = append(g.members, sec.out)
 		}
-		if !sec.code {
+		if !sec.code && sec.flags&elf.SHF_EXECINSTR == 0 {
 			continue
 		}
 		for i, m := range sec.marks {
@@ -967,7 +967,7 @@ func (a *assembler) addTo(l *relLinker) {
 		case s.out != nil:
 		case s.isLocalName():
 			continue
-		case b.kind == asmUndefined && !(s == b && (s.bound && s.bind != elf.STB_WEAK && s.bind != elf.STB_LOCAL || s.typ != 0 || s.other != 0 || s.size != nil)):
+		case b.kind == asmUndefined && !(s == b && (s.bound && s.bind != elf.STB_WEAK || s.typ != 0 || s.other != 0 || s.size != nil)):
 			continue // only mentioned
 		}
 		o := s.object()
