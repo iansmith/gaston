@@ -234,7 +234,7 @@ const (
 type IRAddr struct {
 	Kind AddrKind
 	IVal int     // for AddrConst
-	FVal quad    // for AddrFConst
+	FVal quad   // for AddrFConst
 	Name string  // for AddrTemp, AddrLocal, AddrGlobal, AddrFConst (pool label)
 }
 
@@ -345,7 +345,7 @@ type IRStrLit struct {
 // IRFConst is one floating-point constant in the literal pool.
 type IRFConst struct {
 	Label string  // synthetic pool label (e.g. "fc0")
-	Value quad // one that its type has
+	Value quad   // one that its type has
 }
 
 // IRProgram is the complete IR for a program.

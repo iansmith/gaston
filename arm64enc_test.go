@@ -42,6 +42,7 @@ func TestEncodersMatchAssembler(t *testing.T) {
 		{"mov x0, sp", encADDimm(0, regSP, 0), 0x910003e0},
 		{"add x3, x19, #0x123, lsl #12", encADDimmLSL12(3, 19, 0x123), 0x91448e63},
 		{"svc #0", encSVC(0), 0xd4000001},
+		{"fmov v3.d[1], x19", encFMOVtoTop(3, 19), 0x9eaf0263},
 		{"fabs d3, d19", encFP1(fpFABS, true, 3, 19), 0x1e60c263},
 		{"fabs s3, s19", encFP1(fpFABS, false, 3, 19), 0x1e20c263},
 		{"fsqrt d3, d19", encFP1(fpFSQRT, true, 3, 19), 0x1e61c263},
