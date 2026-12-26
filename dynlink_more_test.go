@@ -315,3 +315,34 @@ func TestInputsOfAnyName(t *testing.T) {
 		t.Errorf("libf.so.1 is of type %v", typ)
 	}
 }
+
+// TestDynamicErratum: the code of a library is repaired as that of a program
+// is (erratum.go), wherever the loader puts it.
+func TestDynamicErratum(t *testing.T) {
+	b := newDynBench(t)
+	if !b.gcc {
+		t.Skip("no gcc")
+	}
+	_, sites := erratumObjects(t)
+	text, err := os.ReadFile("testdata/erratum/main.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := b.object(b.gaston, "main", string(text), "-fPIE")
+	for _, tt := range []struct {
+		name, flag string
+		left       int // as in TestErratum843419
+	}{{"full", "-Wl,--fix-cortex-a53-843419", 1}, {"off", "-mno-fix-cortex-a53-843419", 13}} {
+		want, err := os.ReadFile("testdata/erratum/" + tt.name + ".want")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.link(b.gaston, "-shared", tt.flag, "-Wl,-Bsymbolic", "-o", "lib.so", sites, b.libc)
+		code, base := codeOf(t, filepath.Join(b.dir, "lib.so"))
+		if n := len(erratumSites(code, base, nil)); n != tt.left {
+			t.Errorf("%s: %d sequences in the library, want %d", tt.name, n, tt.left)
+		}
+		b.program("-pie", main, "lib.so")
+		b.run(tt.name, string(want))
+	}
+}
