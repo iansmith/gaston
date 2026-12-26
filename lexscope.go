@@ -354,6 +354,7 @@ func (l *lexer) identifier(name string, prev int, afterType, declarator bool) in
 		l.useFuncName(name)
 		return ID
 	}
+	l.usesNeonType(name, ct)
 	top := l.top()
 	switch {
 	case prev == GOTO || prev == ANDAND || l.scope.labels:

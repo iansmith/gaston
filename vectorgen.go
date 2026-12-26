@@ -350,7 +350,9 @@ func (g *elfGen) emitSimd(q Quad) {
 		panic("elfgen: too many operands of " + q.Extra)
 	}
 	for _, line := range strings.Split(q.Extra, ";") {
-		g.cb.emit(simdWord(strings.TrimSpace(line)))
+		if line = strings.TrimSpace(line); line != "" {
+			g.cb.emit(simdWord(line))
+		}
 	}
 	g.takeResult(q)
 }

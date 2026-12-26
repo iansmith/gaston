@@ -1347,6 +1347,7 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 	}
 	l.funcLinkage(decls)
 	l.knownReturns(decls)
+	l.knowIntrinsics()
 	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels, Nodiscard: l.nodiscard,
 		Vectors: l.sym.vectors,
 		ForwardEnums: l.forwardEnums, FuncEnds: l.funcEnds}

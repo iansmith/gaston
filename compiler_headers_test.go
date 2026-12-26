@@ -61,9 +61,9 @@ func TestCompilerHeadersForMusl(t *testing.T) {
 // With GASTON_CHECK_GCC set, every header of gcc's own directory is accounted
 // for: musl has it, gaston supplies it, or it is one of the unsupported ones.
 func TestUnsupportedCompilerHeaders(t *testing.T) {
-	_, lines := ppFiles(t, map[string]string{"a.c": "#include <arm_neon.h>\n#include <omp.h>\n#include \"unwind.h\"\n#include <nosuch.h>\n"})
+	_, lines := ppFiles(t, map[string]string{"a.c": "#include <arm_sve.h>\n#include <omp.h>\n#include \"unwind.h\"\n#include <nosuch.h>\n"})
 	for _, want := range []string{
-		"#include <arm_neon.h>: gaston does not have this compiler header: NEON intrinsics are not supported",
+		"#include <arm_sve.h>: gaston does not have this compiler header: SVE intrinsics are not supported",
 		"#include <omp.h>: gaston does not have this compiler header: OpenMP is not supported",
 		"#include \"unwind.h\": file not found",
 		"#include \"nosuch.h\": file not found",
@@ -72,7 +72,7 @@ func TestUnsupportedCompilerHeaders(t *testing.T) {
 			t.Errorf("no error %q in:\n%s", want, lines)
 		}
 	}
-	out, err := newPreprocessor(nil, nil).Preprocess("#if __has_include(<arm_neon.h>) || __has_include(<unwind.h>)\nint found;\n#else\nint absent;\n#endif\n", "a.c")
+	out, err := newPreprocessor(nil, nil).Preprocess("#if __has_include(<arm_sve.h>) || __has_include(<unwind.h>)\nint found;\n#else\nint absent;\n#endif\n", "a.c")
 	if err != nil || !strings.Contains(out, "int absent;") {
 		t.Errorf("__has_include: %v\n%s", err, out)
 	}

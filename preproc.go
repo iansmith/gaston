@@ -172,6 +172,10 @@ var builtinHeaders = map[string]string{
 	"stdarg.h": stdargHeader,
 	"stddef.h": stddefHeader,
 	"stdint.h": stdintHeader,
+	"arm_neon.h": armNeonHeader,
+	"arm_fp16.h": armFP16Header,
+	"arm_bf16.h": armBF16Header,
+	"arm_acle.h": armACLEHeader,
 	"limits.h": limitsHeader,
 	"float.h": `
 /* gaston built-in <float.h> */
@@ -4200,11 +4204,7 @@ func (def *macroDef) paramIndex(t ppTok) int {
 // that no C library has, and that gaston cannot honour, with what each would
 // need. Including one is an error that says so; __has_include is false for it.
 var unsupportedHeaders = map[string]string{
-	"arm_neon.h":            "NEON intrinsics are not supported",
 	"arm_sve.h":             "SVE intrinsics are not supported",
-	"arm_fp16.h":            "half-precision intrinsics are not supported",
-	"arm_bf16.h":            "BFloat16 intrinsics are not supported",
-	"arm_acle.h":            "the ACLE intrinsics are not supported",
 	"omp.h":                 "OpenMP is not supported",
 	"openacc.h":             "OpenACC is not supported",
 	"acc_prof.h":            "OpenACC is not supported",
