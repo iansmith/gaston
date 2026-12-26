@@ -2,7 +2,7 @@
 
 **gaston is a C compiler that works like gcc.** It takes gcc's command-line options, understands the GNU extensions to C, and aims to give the same warnings and errors as GCC 13, so that most programs build with it by setting `CC`. It is not GCC, and is not connected with the GNU project or the Free Software Foundation.
 
-- **It is one standalone program, written in Go.** `gcc` is a driver that launches other programs: a compiler, an assembler and a linker. gaston preprocesses, compiles and links in a single process, and writes machine code directly, so it needs no separate preprocessor, compiler, assembler or linker on the machine. The one exception is a program's own assembly files, `.s` and `.S`, which it passes to the host's `gcc`.
+- **It is one standalone program, written in Go.** `gcc` is a driver that launches other programs: a compiler, an assembler and a linker. gaston preprocesses, compiles and links in a single process, and writes machine code directly, so it needs no separate preprocessor, compiler, assembler or linker on the machine. It also assembles a program's own assembly files, `.s` and `.S`.
 - **It makes programs for 64-bit ARM Linux (AArch64, arm64) only.** There is no x86 code generator.
 - **Its programs are static executables.** They need no library where they run.
 - **It comes with a C library.** With `-musl` it compiles and links against [musl](https://musl.libc.org) 1.2.5, which is itself built by gaston.
@@ -169,10 +169,10 @@ Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does 
 ## What does not work
 
 - **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 4.2.1, as clang does, so a program that requires a newer GCC by its version may refuse gaston or take a fallback.
-- **Inline assembly** only in part. An `asm` statement may consist of the integer instructions in the table of `asmtable.go`: arithmetic, logic, shifts, multiplication, loads and stores, barriers and hints. Any other instruction, a label, a branch, a directive, `asm goto`, a floating-point or vector operand and `asm` at file scope are errors that name what is not supported. `-fno-inline-asm` makes every `asm` with a non-empty template an error. `.s` and `.S` files are passed to the host's `gcc`.
+- **Inline assembly**: `asm` statements and `asm` at file scope are assembled by gaston, with labels, directives, macros and relocations, and with operands in general and in SIMD&FP registers. Not supported: `asm goto`, global register variables, structures and 128-bit values in general registers, and SVE and SME instructions. `-fno-inline-asm` makes every `asm` with a non-empty template an error.
 - **Shared libraries.** `-shared` is an error. `-fPIC` and `-fpie` give a warning and static, position-dependent code. There is no `dlopen` of libraries.
 - **`long double` without `-musl`** has 16 bytes but the precision of `double`. With `-musl` it is what gcc has: IEEE binary128, 113 bits. `-mlong-double-64` makes it the same as `double`; the library is not built for that, so do not pass one to it then.
-- **`-S`** writes no assembly: gaston's assembly text is not checked by an assembler. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.
+- **`-S`** writes no assembly: gaston generates machine code directly and has no assembly text of a C file to write. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.
 - **Optimization.** gaston does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.
 
 ### Without `-musl`
@@ -181,7 +181,7 @@ gaston then links its own default runtime, made of parts of [picolibc](https://g
 
 ## Options
 
-`gaston` with no arguments lists its options. `.S` and `.s` files are not assembled by gaston: they are passed to the host's `gcc`.
+`gaston` with no arguments lists its options. `.s` and `.S` files are assembled by gaston, `.S` after preprocessing; `-x assembler`, `-x assembler-with-cpp` and `-Wa` are supported.
 
 ## Checking a change
 

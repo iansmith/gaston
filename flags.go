@@ -9,7 +9,7 @@ import (
 )
 
 // flags.go: the options about code generation and linking. gaston does not
-// optimize, makes static non-PIC executables and has no assembler. Each option
+// optimize and makes static non-PIC executables. Each option
 // GCC takes either does what it says, has nothing to do here (listed with why),
 // is ignored with a warning, or is an error.
 

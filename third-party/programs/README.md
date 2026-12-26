@@ -107,7 +107,7 @@ one sysroot, a package starts when the one it needs is done, and the results are
 printed, written and compared in the order of the list.
 
 The builds are in `build/buildsys/<package>`, their output in
-`build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
+`build/buildsys/log`. The host needs make, sh, cp, gcc (for BusyBox's build tools) and
 readelf (the tests of zstd) and perl (those of GNU make), and does not need
 makeinfo. BusyBox needs awk, strip and the kernel's headers in `/usr/include`
 besides, and python3 where there is no bzip2.
@@ -171,11 +171,11 @@ Windows, macOS, a web server, reftable as the default). Compiling and linking
 take gaston 38 s and `musl-gcc -O0` about 2 min at `-j 2`; the slice takes
 3 min 40 s on gaston's git (8.1 MB) and 3 min on musl-gcc's (6.0 MB).
 
-OpenSSL 3.0.15 is `./Configure linux-aarch64 no-asm no-shared no-dso no-pic`
+OpenSSL 3.0.15 is `./Configure linux-aarch64 no-shared no-dso no-pic`
 (Configure is a Perl program) and `make`: `libcrypto.a`, `libssl.a`, the
 `openssl` program and the 244 programs of its tests, about 1,350 files. The
-target is the machine's; with `no-asm` it is the C of `linux-generic64`, and
-every use of inline asm in the sources is behind `OPENSSL_NO_ASM`. `no-pic`
+target is the machine's, with its assembly: `.S` files that Perl scripts of the
+package write, which gaston assembles. `no-pic`
 because everything is static; `CFLAGS=-O0` replaces the target's `-O3`, for
 the time of the reference build. `crypto/mem_sec.c` includes `<linux/mman.h>`,
 so the configure step (`workloads/buildsys-openssl-config.sh`) gives the build
@@ -195,10 +195,10 @@ gaston's build and with musl-gcc's alike: 101 recipes pass with 471 tests, 5
 are skipped (no FIPS module, no shared library, rc5 and ACVP off), and
 `02-test_errstr` fails 73 of its 137 comparisons, the same 73: it compares
 `openssl errstr` with the error texts that Perl has from the host's libc, and
-musl's are others. Configuring, compiling and linking take gaston 2 min 20 s
-and `musl-gcc -O0` 1 min 10 s at `-j 2` on a busy machine; the slice takes
-11 min 50 s on gaston's programs and 7 min 6 s on musl-gcc's (1,181 and 708 s
-of processor time).
+musl's are others. Configuring, compiling and linking take gaston 2 min 51 s
+and `musl-gcc -O0` 1 min 17 s. AES-128-GCM runs at 4.1 GB/s in gaston's build and
+at 4.3 in musl-gcc's, SHA-256 at 1.1 and 1.5, and RSA signs 250 and 536 times a
+second.
 
 Perl 5.38.4 is a static `perl` with every extension built in (`-Uusedl`). Its
 Configure and makefiles run as they are, but for 16 names added to
