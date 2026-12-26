@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestHalf compares the 16-bit floating types with gcc's: conversions from and
 // to every type at the edges of the ranges and between two values, arithmetic,
@@ -100,4 +103,83 @@ int main(void) {
 	return 0;
 }
 `)
+}
+
+// TestHalfExcess: an expression keeps the precision of float until something
+// converts it, unless the processor has the arithmetic (excess.go).
+func TestHalfExcess(t *testing.T) {
+	requireInterop(t)
+	const source = `
+#include <stdio.h>
+#define P(e) printf("%s: %a\n",#e,(double)(e))
+_Float16 rt(_Float16 a,_Float16 b,_Float16 c){return a+b+c;}
+void pr(float x,double y){printf("%a %a\n",x,y);}
+int main(void){ volatile _Float16 a=1.0f16,b=0x1p-11f16,c=-1.0f16,big=60000,z=0; volatile __bf16 p=1,q=0x1p-8f,r=-1;
+P(a+b);
+	P(a+b+c);
+	P((_Float16)(a+b));
+	P((_Float16)(a+b)+c);
+	P((float)(a+b));
+	P((double)(a+b));
+P(a+b+c==0);
+	P(a+b==a);
+	P(a+b>a);
+	P(-(a+b)+a);
+	P((a?a+b:a)+c);
+	P((0,a+b)+c);
+_Float16 t=a+b;
+	P(t+c);
+	P((t=a+b)+c);
+	P((t+=b)+c);
+	P(rt(a,b,c));
+	P((a+b)*2.0f);
+	P(big+big-big); float f=a+b;
+	P(f);
+pr(a+b,a+b);
+	P(__builtin_fabs(a+b));
+	P(({a+b;})+c);P(((a+b))+c);P(+(a+b)+c); {struct{_Float16 m;}q={a+b};P(q.m+c);} {__fp16 h=a+b;P(h+c);} P(a+b+(__fp16)c);
+	P((char)0+a+b+c);
+	P(a-b);
+	P(sizeof(a+b));
+	P(__builtin_choose_expr(1,a+b,a)+c);
+	P(__builtin_isgreater(a+b,a));
+	P(__builtin_fabsf(a+b));
+	P((int)(big+big));
+	P((_Bool)(b*b*b*b));
+	P((_Float16){a+b});
+	P(!(b*b*b));
+	P(b*b*b*b?1:2);
+	P(1.0f16+0x1p-11f16+-1.0f16);
+_Float16 s[2]={a+b,a+b};
+	P(s[0]+c);
+#ifndef HALF
+ P(p+q+r);
+	P(p+q);
+	P(p+q==p);
+#endif
+ P((__typeof__(a+b))(a+b));
+	P(a+1);
+	P(a+16777217);
+	P(a+b+0x1p-24); static const _Float16 k=1.0f16+0x1p-11f16;
+	P(k+c); static float kf=1.0f16+0x1p-11f16;
+	P(kf); t=a;t++;P(t);
+_Complex float w=a+b;
+	P(__real__ w);
+	P(16777217+z);
+	P((a+b)?:c);
+	P(__builtin_isinf(big+big));
+	P(!!__builtin_signbit(-(b*b*b*b)));
+	P(-1/3.0f16);
+	P(a/3);
+	P(__builtin_inff()*z==z);
+}
+`
+	for _, before := range []string{"", "#pragma GCC target (\"+fp16\")\n#define HALF\n"} {
+		got := strings.Split(hostRun(t, abiGaston(), before+source), "\n")
+		for i, want := range strings.Split(hostRun(t, hostGcc(), before+source), "\n") {
+			if i >= len(got) || got[i] != want {
+				t.Errorf("%q: %s, want %s", before, got[min(i, len(got)-1)], want)
+			}
+		}
+	}
 }

@@ -1133,6 +1133,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		st.checkStore(n.Children[0], "assignment", errs)
 		if n.Children[1] != nil {
 			checkExpr(n.Children[1], st, errs)
+			if isArithCT(typeOf(n.Children[0])) && (st.inFloat(lt) || st.inFloat(n.Children[1].Type)) {
+				st.widenRight(n)
+			}
 			if !st.nullptrOperands(n.Op, n.Children[0], n.Children[1], errs) {
 				checkOperands(n.Op, n.Children[0], n.Children[1], errs)
 				st.warnDivision(n.Op, n.Children[1])
@@ -1175,6 +1178,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			st.checkDiscarded(n, 1, errs)
 		} else {
 			checkExpr(n.Children[1], st, errs)
+		}
+		if t := n.Children[1].Type; hasExcess(n.Children[1]) {
+			unrounded(n.Children[1])
+			return st.excessResult(n, t)
 		}
 		n.sameBits(n.Children[1])
 		return setType(n, decay(typeOf(n.Children[1])))
@@ -1236,6 +1243,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return setType(n, thenCT)
 		default:
 			n.setArithType(commonType(promoted(then), promoted(els)))
+			if t := n.Type; (hasExcess(then) || hasExcess(els)) && st.widen(then, els) && isHalf(t) {
+				return st.excessResult(n, t)
+			}
 		}
 		return n.Type
 
@@ -1262,6 +1272,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if isPtrType(lt) || isPtrType(rt) {
 				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 			}
+			st.widen(n.Children[0], n.Children[1])
 			n.Type = TypeInt
 		default:
 			// Pointer arithmetic: pointer ± integer → same pointer type (preserve Pointee).
@@ -1276,7 +1287,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 				n.Type = TypeLong // ptrdiff_t
 			} else {
-				n.setArithType(binOpType(n.Op, n.Children[0], n.Children[1]))
+				t := binOpType(n.Op, n.Children[0], n.Children[1])
+				if st.widen(n.Children[0], n.Children[1]) && isHalf(t.kind) {
+					return st.excessResult(n, t.kind)
+				}
+				n.setArithType(t)
 			}
 		}
 		return n.Type
@@ -1288,6 +1303,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		checkUnary(n.Op, n.Children[0], errs)
 		st.warnOverflow(n)
+		if t := n.Children[0].Type; hasExcess(n.Children[0]) {
+			if unrounded(n.Children[0]); n.Op != "!" {
+				return st.excessResult(n, t)
+			}
+		}
 		if n.Op == "!" {
 			n.Type = TypeInt // logical-not always yields int
 		} else {
@@ -1493,6 +1513,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		} else {
 			checkExpr(n.Children[0], st, errs)
 		}
+		unrounded(n.Children[0])
 		if n.Op == arraySizeOp {
 			checkInteger(n.Children[0], "size of array", errs)
 		}
