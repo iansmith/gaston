@@ -1998,6 +1998,8 @@ float ynf(int n, float x);
 #ifdef _GNU_SOURCE
 void sincos(double x, double *sin, double *cos);
 void sincosf(float x, float *sin, float *cos);
+void sincosl(long double x, long double *sin, long double *cos);
+long double lgammal_r(long double x, int *sign);
 double exp10(double x);
 float exp10f(float x);
 long double exp10l(long double x);

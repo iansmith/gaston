@@ -4,8 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"slices"
-	"strings"
 	"testing"
 )
 
@@ -65,16 +63,9 @@ func TestTgmathErrors(t *testing.T) {
 	})
 }
 
-// tgmathMissing are the functions that a macro of <tgmath.h> selects and
-// libgastonc.a does not have: picolibc's sources define them only where long
-// double is binary64 or has a libm of its own (libm/ld), and the archive is
-// built with neither. frexpl is in the built-in <math.h>; the nexttoward
-// functions are not.
-var tgmathMissing = []string{"frexpl", "nexttoward", "nexttowardf", "nexttowardl"}
-
 // TestTgmathFunctions: every function that a macro of the built-in <tgmath.h>
 // can select is declared by the built-in <math.h> or <complex.h> and defined
-// in libgastonc.a, except tgmathMissing.
+// in libgastonc.a.
 func TestTgmathFunctions(t *testing.T) {
 	_, defined, err := archiveRead(buildLibgastonc(t))
 	if err != nil {
@@ -91,15 +82,12 @@ func TestTgmathFunctions(t *testing.T) {
 			for _, suffix := range []string{"", "f", "l"} {
 				name := family + suffix
 				n++
-				missing := slices.Contains(tgmathMissing, name)
 				_, inArchive := defined[name]
 				isDeclared := regexp.MustCompile(`[ *]` + name + `\(`).MatchString(declared)
 				switch {
-				case missing && inArchive:
-					t.Errorf("%s is in libgastonc.a: take it out of tgmathMissing", name)
-				case !missing && !inArchive:
+				case !inArchive:
 					t.Errorf("%s is not in libgastonc.a", name)
-				case !isDeclared && !strings.HasPrefix(name, "nexttoward"):
+				case !isDeclared:
 					t.Errorf("%s is not declared by the built-in <math.h> or <complex.h>", name)
 				}
 			}
