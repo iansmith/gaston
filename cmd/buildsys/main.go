@@ -249,6 +249,7 @@ var packages = []pkg{
 	opensslPackage(),
 	pythonPackage(),
 	perlPackage(),
+	gawkPackage(),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
