@@ -44,6 +44,7 @@ package main
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE OFFSETOF
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_OTHER
 %token <ival> STD_ATTR
+%token ATTR_TRANSPARENT
 %token ALIGNAS
 %token CONST_ARG
 %token ATOMIC_SPEC
@@ -71,7 +72,7 @@ package main
 %type <node>  program
 %type <nodes> declaration external_declaration declaration_list for_declaration
 %type <nodes> member member_list parameters parameter_list identifier_list
-%type <nodes> asm_operands asm_operand_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
+%type <nodes> asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
 %type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member
 %type <node>  init_entry assign_expr initializer designator
@@ -81,7 +82,7 @@ package main
 %type <node>  relational_expression equality_expression bitand_expression bitxor_expression bitor_expression
 %type <node>  logical_and_expression logical_or_expression ternary_expression
 %type <tname> type_name storage_type_name
-%type <sval>  assignop member_name
+%type <sval>  assignop member_name asm_template
 %type <ehead> enum_head fixed_enum
 %type <spec>   specifier base_specifier
 %type <sspec>  struct_specifier enum_specifier
@@ -102,7 +103,7 @@ package main
 
 // An attribute after a struct specifier belongs to that, not to the declaration.
 %nonassoc BELOW_ATTR
-%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_OTHER
+%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_TRANSPARENT ATTR_OTHER
 
 %%
 
@@ -272,7 +273,7 @@ specifier
 
 /* Those that the underlying type of an enum may have. */
 base_specifier
-	: CONST               { $$ = qualifierSpecifier(qualifiers($1)) }
+	: CONST               { $$ = yylex.(*lexer).qualifier($<pos>1, $<sval>1, qualifiers($1)) }
 	| type_attribute      { $$ = attrSpecifier($1) }
 	| type_keyword        { $$ = keywordSpecifier($1) }
 	| TYPENAME            { $$ = typeSpecifier(yylex.(*lexer).lookupTypedefCType($1)) }
@@ -305,6 +306,7 @@ type_attribute
 	: ATTR_PACKED         { $$ = declAttrs{packed: true, ofEnum: $1 != 0} }
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
 	| ATTR_MODE           { $$ = modeAttr($1) }
+	| ATTR_TRANSPARENT    { $$ = declAttrs{transparent: true} }
 	| ATTR_OTHER          { $$ = declAttrs{} }
 	;
 
@@ -359,8 +361,8 @@ member_declarator_list
    "int :8*(sizeof(T)-sizeof(long))*(A==B);". */
 member_declarator
 	: declarator type_attributes                     { $$ = $1; $$.attrs.add($2) }
-	| declarator ':' const_int_expr type_attributes  { w := $3; $$ = $1; $$.width = &w; $$.attrs.add($4) }
-	| ':' const_int_expr                        { w := $2; $$ = &Declarator{width: &w} }
+	| declarator ':' const_int_expr type_attributes  { w := $3; $$ = $1; yylex.(*lexer).looseConst("bit-field '" + $1.Name + "' width not an integer constant expression"); $$.width = &w; $$.attrs.add($4) }
+	| ':' const_int_expr                        { w := $2; yylex.(*lexer).looseConst("bit-field '<anonymous>' width not an integer constant expression"); $$ = &Declarator{width: &w} }
 	;
 
 /* "packed" between "enum" and the tag or the brace belongs to the type that is
@@ -370,7 +372,7 @@ enum_specifier
 	| ENUM STD_ATTR type_attributes ID
 		{ $$ = yylex.(*lexer).stdTagOnly(yylex.(*lexer).enumRef($4), yylex.(*lexer).stdEnum($2, false)) }
 	| enum_head enum_list '}'      { $$ = yylex.(*lexer).enumSpec($1.spec, $2); $$.attrs.add($1.attrs) }
-	| enum_head enum_list ',' '}'  { $$ = yylex.(*lexer).enumSpec($1.spec, $2); $$.attrs.add($1.attrs) }
+	| enum_head enum_list ',' '}'  { yylex.(*lexer).gnuC($<pos>3, enumComma); $$ = yylex.(*lexer).enumSpec($1.spec, $2); $$.attrs.add($1.attrs) }
 	;
 
 /* "enum [[a]] e {": the type's, like the attributes that follow. */
@@ -444,21 +446,22 @@ pointer
 	;
 
 qualifiers_opt
-	: qualifiers_opt CONST              { $$ = $1 | $2 }
+	: qualifiers_opt CONST
+		{ $$ = int(yylex.(*lexer).addQualifier($<pos>2, $<sval>2, qualifiers($1), qualifiers($2))) }
 	| /* empty */                  { $$ = 0 }
 	;
 
 array_suffix
 	: '[' ']'                                { $$ = derivation{kind: TypeIntArray} }
-	| '[' '*' ']'                            { $$ = derivation{kind: TypeIntArray, star: true} }
-	| '[' array_qualifiers ']'               { $$ = yylex.(*lexer).qualifiedArray($2, nil) }
+	| '[' '*' ']'                            { yylex.(*lexer).gnuC($<pos>1, starC90); $$ = derivation{kind: TypeIntArray, star: true} }
+	| '[' array_qualifiers ']'               { $$ = yylex.(*lexer).qualifiedArray($<pos>1, $2, nil) }
+	| '[' array_qualifiers '*' ']'           { $$ = yylex.(*lexer).qualifiedStar($<pos>1, $2) }
 	| '[' expression ']'                     { $$ = derivation{kind: TypeIntArray, bound: $2} }
-	| '[' array_qualifiers expression ']'    { $$ = yylex.(*lexer).qualifiedArray($2, $3) }
-	| '[' array_qualifiers '*' ']'           { $$ = yylex.(*lexer).qualifiedStar($2) }
+	| '[' array_qualifiers expression ']'    { $$ = yylex.(*lexer).qualifiedArray($<pos>1, $2, $3) }
 	;
 
 array_qualifiers
-	: array_qualifiers array_qualifier       { $$ = yylex.(*lexer).arrayQualifiers($1, $2) }
+	: array_qualifiers array_qualifier       { $$ = yylex.(*lexer).arrayQualifiers($<pos>2, $<sval>2, $1, $2) }
 	| array_qualifier                        { $$ = $1 }
 	;
 
@@ -570,7 +573,7 @@ init_entry
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "", Children: []*Node{$1}} }
 	/* C99 designation: any mix of ".member" and "[index]", e.g. ".u.s[1] = x" */
 	| designator_list '=' initializer
-		{ $$ = designatedEntry($1, $3) }
+		{ yylex.(*lexer).gnuC($1[0].Pos, designatorC90); $$ = designatedEntry($1, $3) }
 	/* The forms that GNU C had before C99: "[index] x" and "member: x" (oldc.go) */
 	| designator_list initializer
 		{ $$ = designatedEntry(yylex.(*lexer).oldIndex($1), $2) }
@@ -585,10 +588,10 @@ designator_list
 
 designator
 	: '.' member_name             { $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: ".", Name: $2} }
-	| '[' const_int_expr ']'      { $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "[", Val: $2} }
+	| '[' const_int_expr ']'      { yylex.(*lexer).looseConst(looseIndex); $$ = &Node{Pos: $<pos>1, Kind: KindInitEntry, Op: "[", Val: $2} }
 	/* GNU: a range of elements that all get the value */
 	| '[' const_int_expr ELLIPSIS const_int_expr ']'
-		{ yylex.(*lexer).gnuC($<pos>1, rangeDesignator); $$ = yylex.(*lexer).rangeDesignator($<pos>1, $2, $4) }
+		{ yylex.(*lexer).looseConst(looseIndex); yylex.(*lexer).gnuC($<pos>1, rangeDesignator); $$ = yylex.(*lexer).rangeDesignator($<pos>1, $2, $4) }
 	;
 
 initializer
@@ -653,20 +656,20 @@ other_statement
 /* ── GCC asm: see asm.go ── */
 asm_stmt
 	: asm_template ')' ';'
-		{ $$ = &Node{Kind: KindCompound} }
+		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, true, nil, nil, nil) }
 	| asm_template ':' asm_operands ')' ';'
-		{ $$ = emptyAsmNode(yylex.(*lexer), $3, nil) }
+		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, nil, nil) }
 	| asm_template ':' asm_operands ':' asm_operands ')' ';'
-		{ $$ = emptyAsmNode(yylex.(*lexer), $3, $5) }
+		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, $5, nil) }
 	| asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'
-		{ $$ = emptyAsmNode(yylex.(*lexer), $3, $5) }
+		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, $5, $7) }
 	| ASM_KW asm_qualifiers ';'
 		{ yylex.(*lexer).Error("inline asm is not supported"); $$ = &Node{Kind: KindCompound} }
 	;
 
 /* Reduced without a lookahead token, so that asmTemplate can skip the operands. */
 asm_template
-	: ASM_KW asm_qualifiers '(' STRING_LIT  { yylex.(*lexer).asmTemplate($4, $2) }
+	: ASM_KW asm_qualifiers '(' STRING_LIT  { yylex.(*lexer).asmTemplate($4, $2); $$ = $4 }
 	;
 
 /* The value tells whether goto is among them. */
@@ -698,13 +701,13 @@ asm_operand
 	;
 
 asm_clobbers
-	: asm_clobber_list
-	| /* empty */
+	: asm_clobber_list { $$ = $1 }
+	| /* empty */      { $$ = nil }
 	;
 
 asm_clobber_list
-	: STRING_LIT                      {}
-	| asm_clobber_list ',' STRING_LIT {}
+	: STRING_LIT                      { $$ = []*Node{{Name: $1}} }
+	| asm_clobber_list ',' STRING_LIT { $$ = append($1, &Node{Name: $3}) }
 	;
 
 expression_stmt

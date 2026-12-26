@@ -63,18 +63,18 @@ what the rules do, into the build's generated directory (`generate.go`).
 | bmake 20230723 | the make of NetBSD on the 384 unit tests of its package that run on this machine, as its `make test` runs them: `bmake-tests.mk`, ours, starts the package's `unit-tests/Makefile` with the make under test, which runs every test in a make of its own and filters directories, process numbers and times out of the output; all of that output is compared, and which tests fail (one, in both builds). The commands run under the machine's `/bin/sh`, `sed`, `awk` and `diff`. `config.h` is ours |
 | jq 1.7.1 | jq with the Oniguruma 6.9.8 of its tarball on the six test files of its `make check` (738 tests: the language, regular expressions, base64, the manual's examples; two of the manual's fail in both builds, which want `PAGER` in the environment); on `jq-run.jq`, ours: 379 lines from every function of libm that jq has at 17 digits, the reading and printing of numbers (decNumber for the long ones), strings, formats and regular expressions, dates through `strptime`, `strftime`, `mktime` and `gmtime`, paths and updates, sorting and grouping, recursion and loops of 200,000 steps; and 39 runs with the options, inputs and errors of the command line. jq's configure writes no `config.h`: the 89 `-D` options are what it answers with musl. Oniguruma's `config.h` is ours. `builtin.inc` and `config_opts.inc` are written with the `sed` commands of `Makefile.am` before each build |
 | LibTomCrypt 1.18.2 | the library with LibTomMath 1.3.0 as its arithmetic, 592 files. `ltc-run.c`, ours, prints 777 lines that must be the same bytes: every hash on seven lengths with HMAC, PBKDF2 and HKDF; every block cipher in ECB, CBC, CTR, CFB and OFB with OMAC, PMAC, XCBC and F9, and GCM, CCM, EAX, OCB3 and XTS for those of 16 bytes; the stream ciphers, Poly1305, the BLAKE2 MACs and ChaCha20-Poly1305; every generator but the system's; base64, CRC-32, Adler-32, DER and big-number arithmetic; and RSA of 512 to 1536 bits, ECC on four curves, DSA and Diffie-Hellman with keys from a generator that is seeded with fixed bytes (keys, signatures, ciphertexts and shared secrets). And the package's `test`, one test function to a run, 18 of its 21 (not `dh_test` and `ecc_tests`, 164 of its 188 seconds under gcc; `katja_test` does nothing): they check themselves, take their keys from `/dev/urandom` and print times and the compiler's name, so only their exit status and standard error are compared |
-| Mbed TLS 3.6.2 | the library as its Makefiles build it, 113 files, with the self-tests of the library (30 suites). The default configuration has inline asm for AArch64 in its constant-time code and its multiplication, so `mbedtls` does not compile (reduction 6); `mbedtls-no-asm` does, and runs 111 steps: the self-tests; `mbedtls-handshake.c`, ours, in which a client and a server of the library in one process make 14 connections of TLS 1.2 and 1.3 (ECDHE, DHE, RSA and PSK key exchange, six ciphers, five groups, a second ClientHello, client certificates, ALPN), send 57,388 bytes both ways and close, and 9 connections that must fail, with the errors and the verification flags; and 28 programs of the package on its test certificates, keys, requests and revocation lists: they parse and write keys (encrypted ones too), sign and verify with RSA and ECDSA, make certificate requests and certificates and verify the chains, encrypt and decrypt files with seven ciphers, and run the examples of the PSA interface. The 27 files they write are compared |
+| Mbed TLS 3.6.2 | the library as its Makefiles build it, 113 files, with the self-tests of the library (30 suites). `mbedtls` is the default configuration, which has inline asm for AArch64 in its constant-time code and its multiplication, and runs the self-tests; they say which implementation of AES and GCM they test, the processor's instructions in the gcc build and C in gaston's (reduction 9), and of these two lines the name is not compared. `mbedtls-no-asm` runs 111 steps: the self-tests; `mbedtls-handshake.c`, ours, in which a client and a server of the library in one process make 14 connections of TLS 1.2 and 1.3 (ECDHE, DHE, RSA and PSK key exchange, six ciphers, five groups, a second ClientHello, client certificates, ALPN), send 57,388 bytes both ways and close, and 9 connections that must fail, with the errors and the verification flags; and 28 programs of the package on its test certificates, keys, requests and revocation lists: they parse and write keys (encrypted ones too), sign and verify with RSA and ECDSA, make certificate requests and certificates and verify the chains, encrypt and decrypt files with seven ciphers, and run the examples of the PSA interface. The 27 files they write are compared |
 | TinyCC 0.9.27, compiling itself | `tcc-self`: the tcc of each build compiles `tcc.c` and `lib/lib-arm64.c`; the build's own linker and musl make a second tcc of those objects, which compiles `tcc.c` again and 82 programs of tcc's `tests/tests2` (all that its Makefile runs on arm64, but the two that need `tcc -run`); those are linked the same way and run. Every object must be the same bytes in both builds, and every program must print the same. The linking is the harness's: tcc 0.9.27 cannot link the musl that gcc built |
 | stb (commit 2186693) | our `stb-run.c`: `stb_image` on 17 PNG, JPEG, BMP, GIF and PPM files, `stb_image_write` in five formats, and `stb_perlin`, `stb_rect_pack`, `stb_ds`, `stb_c_lexer`, `stb_divide`, `stb_dxt`, `stb_hexwave`. The package has a file `.NO_AI`: it is test input here and nothing of this work goes to that project, no issue, patch, report or comment |
 
-A program that does not build as it is has a second entry that avoids the
-construct, so that the rest of it is still checked:
+A program that does not build as it is, or did not when it came here, has a
+second entry that avoids the construct, so that the rest of it is still checked:
 
 | Entry | What it changes, in both builds |
 |---|---|
 | `lua-switch` | `-DLUA_USE_JUMPTABLE=0` |
 | `sqlite-no-barrier` | `-DSQLITE_MEMORY_BARRIER=0` |
-| `xxhash-no-xxh3` | `-DXXH_NO_XXH3`, and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
+| `xxhash-no-xxh3` | `-DXXH_NO_XXH3` (XXH3 has inline asm, reduction 6), and our `xxh-run.c` in place of `xxhsum`, which needs XXH3 |
 | `quickjs-emscripten-stub` | `-DEMSCRIPTEN` (no computed goto, no `Atomics` object) and our `stdatomic-stub.h` |
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
 | `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
@@ -306,9 +306,9 @@ that it checked nothing and exits with status 0.
 
 ## What the failures are (master after PR #122)
 
-42 of the 47 entries pass. `brotli`, `xxhash` and `mbedtls` (inline asm, reduction 6) and
-`stb` (`<arm_neon.h>`, reduction 9) do not compile, and each has a second entry that avoids
-the construct and passes.
+45 of the 47 entries pass. `stb` (`<arm_neon.h>`, reduction 9) does not compile, and has a
+second entry that avoids the construct and passes. `brotli`, `xxhash` and `mbedtls` pass since
+gaston compiles the inline asm they have (reduction 6).
 `onig` passes since universal character names exist (reduction 11).
 `tcc-self` gives wrong output (reduction 16). Every other program passes as its authors wrote it, LibTomMath
 with its 128-bit product among them.
@@ -331,10 +331,10 @@ ordinary C each one stops:
 | 3 | `knr-definition.c` | fixed by PR #100 (it was: a K&R function definition is a syntax error) | bc, which passes now |
 | 4 | `range-designator.c` | fixed by PR #103 (it was: `[a ... b] =` is a syntax error (GNU)) | quickjs, which compiles now |
 | 5 | `undef-option.c` | fixed by PR #95 (it was: `-U NAME` defines NAME as empty) | found while looking for a way past 6 |
-| 6 | `inline-asm.c` | inline asm with instructions | xxhash, brotli, mbedtls |
+| 6 | `inline-asm.c`, `inline-asm-yield.c`, `inline-asm-carry.c` | fixed for the instructions in the table of `asmtable.go` (it was: inline asm with instructions is an error) | xxhash, brotli and mbedtls, and curl and coreutils under `cmd/buildsys`, which all compile now |
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
 | 8 | `implicit-declaration.c` | fixed by PR #109 (it was: a call to an undeclared function is an error; gcc 13 accepts it with a warning, gcc 14 does not) | pcre2, until `-DHAVE_UNISTD_H=1` |
-| 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics, the same class as 6 | stb, and any program that includes it on `__aarch64__` alone; most have a switch for a portable path |
+| 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics | stb, and any program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 | 11 | `universal-character-name.c` | fixed by PR #112 (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
 | 12 | `known-condition.c` | fixed by PR #109 (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |
@@ -371,10 +371,7 @@ ordinary C each one stops:
 PR #92 (the `__sync_*` and `__atomic_*` builtins).
 
 `_Atomic` is the C11 qualifier and specifier since PR #102, and `x++` on an
-atomic object is one atomic operation. Two entries still fail, `xxhash` and
-`brotli`, on reduction 6, which is an error by design (gaston has no assembler);
-each has a second entry with the program's own switch for portable code, which
-passes.
+atomic object is one atomic operation.
 
 `quickjs` passes since PR #107. It compiled since PR #103 and ended in
 `InternalError: stack overflow`: QuickJS allows itself 256 KB of stack and every

@@ -47,8 +47,8 @@ func TestAttrSpellings(t *testing.T) {
 		"extern __typeof(sym0) %s sym;", "extern int (*sym)(int) %s;", "extern int other, sym %s;",
 	}
 	for name := range attrKinds {
-		if name == "packed" || name == "cleanup" || name == "copy" {
-			continue // belongs to types, below, to automatic variables: cleanup_test.go, or has a test of its own: TestCopyAttribute
+		if name == "packed" || name == "cleanup" || name == "copy" || name == "transparent_union" {
+			continue // belongs to types, below, to automatic variables: cleanup_test.go, or has a test of its own: TestCopyAttribute, transparentunion_test.go
 		}
 		tt, ok := tests[name]
 		if !ok {
@@ -241,7 +241,7 @@ func TestAttrErrors(t *testing.T) {
 		"typedef struct { char c[12]; } t __attribute__((aligned(8))); t a[2];",
 		"void f(int x __attribute__((aligned(8))));",
 		"void f(void) { int x __attribute__((weak)); }",
-		"void f(void) { static int x __attribute__((section(\"a\"))); }",
+		"void f(void) { register int x __attribute__((section(\"a\"))); }",
 		"void f(void) { typedef int t __attribute__((section(\"a\"))); }",
 		"int x __attribute__((aligned(3)));",
 		"int x __attribute__((aligned(-8)));",
@@ -263,7 +263,6 @@ func TestAttrErrors(t *testing.T) {
 		"typedef int v4 __attribute__((__vector_size__(16)));",
 		"typedef int v4 __attribute__((mode(V4SI)));",
 		"struct s { int a; } __attribute__((scalar_storage_order(\"big-endian\")));",
-		"union u { int *p; long *q; } __attribute__((transparent_union));",
 	} {
 		if _, l := parseAttrs(src); l.errors != 1 {
 			t.Errorf("%s: %d errors, want 1 (%s)", src, l.errors, l.firstError)
@@ -575,7 +574,7 @@ func TestPackedEnum(t *testing.T) {
 			t.Errorf("%s\n\tgot error %q, warnings %q", src, err, warnings)
 		}
 	}
-	// What is an error.
+	// What is an error. ("aligned" on an enumerated type: TestEnumAligned.)
 	refused := []struct{ src, want string }{
 		{"enum __attribute__((packed)) e { A, B }; struct s { enum e v : 9; };", "width of bit-field 'v' exceeds its type"},
 		{"enum __attribute__((packed)) e { A, B }; enum e { C };", "redefinition of 'enum e'"},
@@ -605,9 +604,8 @@ func TestPackedEnum(t *testing.T) {
 		}
 	}
 	for i, tt := range refused {
-		r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("r%d.c", i))
-		if gccAccepts := strings.Contains(tt.want, "'aligned'"); (r.status == 0) != gccAccepts {
-			t.Errorf("gcc: %s\n\texit %d\n%s", tt.src, r.status, r.stderr)
+		if r := runIn(t, dir, "gcc", "-fsyntax-only", fmt.Sprintf("r%d.c", i)); r.status == 0 {
+			t.Errorf("gcc accepts: %s\n%s", tt.src, r.stderr)
 		}
 	}
 }
@@ -1097,6 +1095,7 @@ func TestSectionConflict(t *testing.T) {
 		{`int g __attribute__((section("a"), section("b"))) = 1;`, "", conflict},
 		{`__attribute__((section("a"))) int g __attribute__((section("b"))) = 1;`, "", conflict},
 		{`void g(void) __attribute__((section("a"))); void g(void) __attribute__((section("a"), section("b")));`, "", conflict},
+		{`void f(void) { static int g __attribute__((section("a"), section("b"))); }`, "", conflict},
 		// through a copy
 		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((section("b"), copy(f)));`, "", conflict},
 		{`void f(void) __attribute__((section("a"))); void g(void) __attribute__((copy(f), section("b")));`, "", conflict},
@@ -1140,6 +1139,89 @@ func TestSectionConflict(t *testing.T) {
 				}
 			}
 			f.Close()
+		}
+	}
+}
+
+// TestStaticLocalSection: the attribute section on a static object of a block.
+// On an automatic one it is an error, as in gcc.
+func TestStaticLocalSection(t *testing.T) {
+	sameAsGcc(t, "testdata/static_local_section.c")
+}
+
+// TestEnumAligned: "aligned" after "enum" or after the list of the constants
+// says nothing in gcc, about the type or about what is declared with it: an
+// enumerated type has the alignment of its integer type. Of "aligned" and
+// "packed" on one enum gcc takes the first and ignores the other with a
+// warning, so "aligned" first leaves the enum unpacked, also where one is
+// spelled [[gnu::a]] and the other __attribute__((a)). Each
+// row is a declaration with its assertions and the warning; GASTON_CHECK_GCC
+// asks gcc for both.
+func TestEnumAligned(t *testing.T) {
+	const noAligned = "ignoring attribute 'aligned' because it conflicts with attribute 'packed'"
+	const noPacked = "ignoring attribute 'packed' because it conflicts with attribute 'aligned'"
+	is := func(typ string, size, align int) string {
+		return fmt.Sprintf(" _Static_assert(sizeof(%[1]s) == %[2]d && _Alignof(%[1]s) == %[3]d, \"\");", typ, size, align)
+	}
+	for _, tt := range []struct{ src, warning string }{
+		{"enum e { A } __attribute__((aligned(8))) v;" + is("v", 4, 4) + is("enum e", 4, 4), ""},
+		{"enum __attribute__((aligned(8))) e { A } v;" + is("v", 4, 4) + is("enum e", 4, 4), ""},
+		{"enum __attribute__((aligned(8))) e { A, B };" + is("enum e", 4, 4), ""},
+		{"enum e { A } __attribute__((aligned(2))) v;" + is("v", 4, 4), ""},
+		{"enum e { A } __attribute__((aligned)) v;" + is("v", 4, 4), ""},
+		{"enum e { A } __attribute__((unused, aligned(8))) v;" + is("v", 4, 4), ""},
+		{"enum e { A } __attribute__((aligned(8))) __attribute__((aligned(16))) v;" + is("v", 4, 4), ""},
+		{"typedef enum { A } __attribute__((aligned(8))) T; T v;" + is("v", 4, 4) + is("T", 4, 4), ""},
+		{"enum e { A } __attribute__((aligned(8))) const v = A;" + is("v", 4, 4), ""},
+		{"enum e { A } __attribute__((aligned(8))) f(void);" + is("f()", 4, 4), ""},
+		{"enum e { A }; enum __attribute__((aligned(8))) e v;" + is("v", 4, 4), ""},
+		// The layout of a structure with such members.
+		{"struct s { char c; enum e { A } __attribute__((aligned(8))) m; };" + is("struct s", 8, 4), ""},
+		{"struct s { char c; enum { A } __attribute__((aligned(8))) m, n; };" + is("struct s", 12, 4), ""},
+		{"typedef enum { A } __attribute__((aligned(8))) T; struct s { char c; T m; };" + is("struct s", 8, 4), ""},
+		{"enum e { A } __attribute__((aligned(8))); struct s { char c; enum e m; };" + is("struct s", 8, 4), ""},
+		// On what is declared, not on the enum, it says what it says anywhere.
+		{"enum e { A } v __attribute__((aligned(8)));" + is("v", 4, 8) + is("enum e", 4, 4), ""},
+		{"typedef enum { A } T __attribute__((aligned(8))); T v;" + is("v", 4, 8), ""},
+		{"enum e { A }; enum e __attribute__((aligned(8))) v;" + is("v", 4, 8), ""},
+		{"__attribute__((aligned(8))) enum e { A } v;" + is("v", 4, 8) + is("enum e", 4, 4), ""},
+		{"enum e { A } const __attribute__((aligned(8))) v = A;" + is("v", 4, 8), ""},
+		{"struct s { char c; enum { A } m __attribute__((aligned(8))); };" + is("struct s", 16, 8), ""},
+		// with "packed": the first of the two counts
+		{"enum e { A } __attribute__((packed, aligned(8))) v;" + is("v", 1, 1), noAligned},
+		{"enum e { A } __attribute__((aligned(8), packed)) v;" + is("v", 4, 4), noPacked},
+		{"enum __attribute__((packed, aligned(4))) e { A, B };" + is("enum e", 1, 1), noAligned},
+		{"enum __attribute__((aligned(4), packed)) e { A, B };" + is("enum e", 4, 4), noPacked},
+		{"enum __attribute__((aligned(4))) e { A, B } __attribute__((packed));" + is("enum e", 4, 4), noPacked},
+		{"enum __attribute__((packed)) e { A, B } __attribute__((aligned(4)));" + is("enum e", 1, 1), noAligned},
+		{"enum __attribute__((packed)) e { A, B } __attribute__((aligned(8))) v;" + is("v", 1, 1), noAligned},
+		{"enum __attribute__((packed)) __attribute__((aligned(4))) e { A, B };" + is("enum e", 1, 1), noAligned},
+		// in brackets, and in both spellings
+		{"enum [[gnu::aligned(8)]] e { A } v;" + is("v", 4, 4) + is("enum e", 4, 4), ""},
+		{"enum [[gnu::aligned(8)]] { A } v;" + is("v", 4, 4), ""},
+		{"struct s { char c; enum [[gnu::aligned(8)]] { A } m; };" + is("struct s", 8, 4), ""},
+		{"enum e { A } v [[gnu::aligned(8)]];" + is("v", 4, 8), ""},
+		{"enum [[gnu::packed, gnu::aligned(4)]] e { A };" + is("enum e", 1, 1), noAligned},
+		{"enum [[gnu::aligned(4), gnu::packed]] e { A };" + is("enum e", 4, 4), noPacked},
+		{"enum [[gnu::aligned(4)]] [[gnu::packed]] e { A };" + is("enum e", 4, 4), noPacked},
+		{"enum [[gnu::aligned(4)]] __attribute__((packed)) e { A };" + is("enum e", 4, 4), noPacked},
+		{"enum [[gnu::packed]] __attribute__((aligned(4))) e { A };" + is("enum e", 1, 1), noAligned},
+		{"enum [[gnu::packed]] e { A } __attribute__((aligned(4)));" + is("enum e", 1, 1), noAligned},
+		{"enum [[gnu::aligned(4)]] e { A } __attribute__((packed));" + is("enum e", 4, 4), noPacked},
+		// Each enum has its own.
+		{"enum a { A } __attribute__((aligned(8))) x; enum b { B } __attribute__((packed)) y;" + is("x", 4, 4) + is("y", 1, 1), ""},
+		{"enum a { A = sizeof(enum { C } __attribute__((aligned(8)))) } __attribute__((packed)) x;" + is("x", 1, 1), ""},
+		{"enum a { A = sizeof(enum [[gnu::aligned(8)]] { C }) } __attribute__((packed)) x;" + is("x", 1, 1), ""},
+	} {
+		if err, warnings := compileWarnings(t, tt.src+"\n"); err != "" || !strings.Contains(warnings, tt.warning) || tt.warning == "" && warnings != "" {
+			t.Errorf("%s\n\tgot error %q, warnings %q, want %q", tt.src, err, warnings, tt.warning)
+		}
+		if !checkGcc() {
+			continue
+		}
+		dir := tree(t, map[string]string{"a.c": tt.src + "\n"})
+		if r := runIn(t, dir, "gcc", "-fsyntax-only", "a.c"); r.status != 0 || !strings.Contains(r.stderr, tt.warning) || tt.warning == "" && r.stderr != "" {
+			t.Errorf("gcc: %s\n\twant %q\n%s", tt.src, tt.warning, r.stderr)
 		}
 	}
 }
@@ -1300,7 +1382,7 @@ func TestAttributeArity(t *testing.T) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	if len(names) != 15+10+78+1 {
+	if len(names) != 16+9+78+1 {
 		t.Errorf("%d attributes", len(names))
 	}
 	for n := range attrArgs {

@@ -656,7 +656,7 @@ gcc-compile/951220-1 PASS
 gcc-compile/951222-1 PASS
 gcc-compile/960106-1 PASS
 gcc-compile/960130-1 PASS
-gcc-compile/960201-1 COMPILE-FAIL
+gcc-compile/960201-1 PASS
 gcc-compile/960218-1 PASS
 gcc-compile/960220-1 PASS
 gcc-compile/960221-1 PASS
@@ -858,8 +858,8 @@ gcc-compile/cvt PASS
 gcc-compile/d PASS
 gcc-compile/dbl_parm PASS
 gcc-compile/dblbug PASS
-gcc-compile/dce-inline-asm-1 SKIP-FEATURE
-gcc-compile/dce-inline-asm-2 SKIP-FEATURE
+gcc-compile/dce-inline-asm-1 COMPILE-FAIL
+gcc-compile/dce-inline-asm-2 COMPILE-FAIL
 gcc-compile/ddd PASS
 gcc-compile/dead PASS
 gcc-compile/debugvlafunction-1 PASS
@@ -1201,14 +1201,14 @@ gcc-compile/pr34093 PASS
 gcc-compile/pr34113 PASS
 gcc-compile/pr34127 PASS
 gcc-compile/pr34138 PASS
-gcc-compile/pr34334 COMPILE-FAIL
+gcc-compile/pr34334 PASS
 gcc-compile/pr34448 PASS
 gcc-compile/pr34458 PASS
 gcc-compile/pr34648 PASS
 gcc-compile/pr34688 PASS
 gcc-compile/pr34808 PASS
 gcc-compile/pr34856 SKIP-FEATURE
-gcc-compile/pr34885 COMPILE-FAIL
+gcc-compile/pr34885 PASS
 gcc-compile/pr34966 PASS
 gcc-compile/pr34993 PASS
 gcc-compile/pr35006 SKIP-FEATURE
@@ -1283,7 +1283,7 @@ gcc-compile/pr38661 PASS
 gcc-compile/pr38661-1 PASS
 gcc-compile/pr38752 PASS
 gcc-compile/pr38771 PASS
-gcc-compile/pr38789 SKIP-FEATURE
+gcc-compile/pr38789 COMPILE-FAIL
 gcc-compile/pr38807 PASS
 gcc-compile/pr38857 PASS
 gcc-compile/pr38926 PASS
@@ -1431,7 +1431,7 @@ gcc-compile/pr46547-1 PASS
 gcc-compile/pr46637 PASS
 gcc-compile/pr46832 PASS
 gcc-compile/pr46856 PASS
-gcc-compile/pr46866 COMPILE-FAIL
+gcc-compile/pr46866 PASS
 gcc-compile/pr46883 PASS
 gcc-compile/pr46934 PASS
 gcc-compile/pr47140 PASS
@@ -1742,7 +1742,7 @@ gcc-compile/pr90139 SKIP-FEATURE
 gcc-compile/pr90275 PASS
 gcc-compile/pr90275-2 PASS
 gcc-compile/pr90840 PASS
-gcc-compile/pr91001 COMPILE-FAIL
+gcc-compile/pr91001 PASS
 gcc-compile/pr91190 PASS
 gcc-compile/pr91204 PASS
 gcc-compile/pr91725 PASS

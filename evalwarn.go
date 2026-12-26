@@ -441,15 +441,19 @@ func fitsInteger(f float64, t TypeKind) bool {
 	return f >= lo && f < hi
 }
 
-// reportOverflow gives the pedantic warnings for the constant n, needed where
-// what tells, in which an operation overflows.
-func (st *symTable) reportOverflow(n *Node, what string, errs *[]string) {
-	switch {
-	case !st.pedantic():
-	case st.carriesOverflow(n):
+// reportLoose gives the pedantic warnings for the constant n: what, if it is no
+// constant expression, which loose tells unless it is for an operation in n
+// that overflows, and that its value is the result of such an operation.
+func (st *symTable) reportLoose(n *Node, loose bool, what string, errs *[]string) {
+	if !st.pedantic() {
+		return
+	}
+	carries := st.carriesOverflow(n)
+	if loose || !carries && st.shownOverflow(n) {
+		st.report(errs, ifPedantic, "%s", what)
+	}
+	if carries {
 		st.report(errs, ifPedantic, constantOverflow)
-	case st.shownOverflow(n):
-		st.report(errs, ifPedantic, "%s: %s", what, laxOverflow)
 	}
 }
 

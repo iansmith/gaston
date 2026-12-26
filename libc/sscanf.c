@@ -251,7 +251,7 @@ int sscanf(const char *str, const char *fmt, ...) {
             if (!suppress) {
                 if (len == 0) *va_arg(ap, float *) = strtof(f.text, 0);
                 else if (len == 1) *va_arg(ap, double *) = strtod(f.text, 0);
-                else *va_arg(ap, long double *) = strtod(f.text, 0);
+                else *(double *)va_arg(ap, long double *) = strtod(f.text, 0); /* the low half is the value */
                 count++;
             }
         } else if (c == 's') {

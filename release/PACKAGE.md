@@ -27,7 +27,7 @@ As the compiler of a build system:
 
 - There is no x86 code generator.
 - No shared libraries: `-shared` is an error.
-- An `asm` statement with a non-empty template is an error.
+- An `asm` statement may consist of the common integer instructions, loads, stores, barriers and hints. Labels, branches, floating-point and vector operands, `asm goto` and `asm` at file scope are errors.
 - `.s` and `.S` files are passed to the host's `gcc`. On x86-64 that `gcc` makes x86 code or refuses the file, so put a `gcc` that is an arm64 cross compiler first in `PATH` if a program has such files.
 - `long double` is the same as `double` under `-musl`.
 - It does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.

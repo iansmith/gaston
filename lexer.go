@@ -20,6 +20,7 @@ type lexer struct {
 	result            *Node             // set by the top-level grammar action
 	fileTypedefs      map[string]*CType // typedefs the program declares at file scope
 	constVal          int               // value of a CONST_ARG, see constArg
+	loose             bool                // an integer constant has been read that is no integer constant expression: see looseConst
 	inConstArg        bool              // constArg is running
 	enumNext          enumValue         // of the next enumeration constant without "="
 	enumBits          map[string]int    // by CType.Enum, the bits that the values of the enum need
@@ -34,6 +35,9 @@ type lexer struct {
 	inline            inlineState       // the functions declared inline, see inlinefn.go
 	pragmas           symbolPragmas     // #pragma weak and redefine_extname, see pragmasym.go
 	usedFuncNames     []string          // the funcNames it uses
+	typedefAt         map[string]srcPos // where each typedef name was declared last
+	complexAt         srcPos            // the last _Complex, for complexSpecifier
+	fileFuncs         map[string]*Node  // the funcNames used outside of functions, see fileFuncName
 	enums             map[string]*CType // enum tag -> type
 	anonCount         int               // counter for anonymous struct/union synthetic names
 	sizeVars          int               // number of variables made for the sizes of variable length arrays
@@ -49,6 +53,7 @@ type lexer struct {
 	declEnded         bool              // the last token ended a declaration
 	std               []*stdSpec        // the values of the STD_ATTR tokens: stdattr.go
 	tagAligns         map[string]int    // see stdTagOnly
+	tagTransparent    map[string]bool   // see stdTagOnly
 	nodiscard         map[string]*nodiscardType // see unusedresult.go
 	funcEnds          map[*Node]funcEnd         // see noreturnwarn.go
 	closed            srcPos                    // the last closing brace of a block

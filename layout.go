@@ -404,5 +404,13 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		sd.Align = n.Align
 	}
 	sd.Size = alignUp(end, sd.Align)
+	if n.Transparent && len(n.Children) > 0 {
+		// Its first member alone, in whose way arguments travel.
+		first := *n.Children[0]
+		first.IsPacked, first.Align = false, 0
+		sd.Transparent = true
+		tag := firstMemberTag(n.Name)
+		defs[tag] = buildStructDef(&Node{Kind: KindStructDef, Name: tag, Children: []*Node{&first}}, errs, defs)
+	}
 	return sd
 }

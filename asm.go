@@ -6,9 +6,11 @@ import (
 	"strings"
 )
 
-// asm.go — GCC asm. gaston has no assembler, so only what needs none is
-// implemented; everything else is an error and never discarded:
+// asm.go — GCC asm. An asm that is not implemented is an error and never
+// discarded. What is:
 //
+//   - A statement with instructions that are in the table of asmtable.go:
+//     asmstmt.go.
 //   - A statement with an empty template has no instructions. Its operands are
 //     evaluated, and an output tied to an input by a matching constraint
 //     receives the value of the input.
@@ -21,12 +23,21 @@ import (
 // asmTemplate checks the template of an asm that the parser has just read, and
 // skips the rest of an asm that cannot be compiled, up to its ')'.
 func (l *lexer) asmTemplate(template string, isGoto bool) {
-	msg := "inline asm is not supported"
+	msg := asmUnsupported
 	switch {
 	case isGoto:
 		msg = "asm goto is not supported"
 	case template == "":
 		return
+	case noInlineAsm:
+	case l.atFileScope():
+		msg += " at file scope"
+	default:
+		err := asmKnown(template)
+		if err == nil {
+			return
+		}
+		msg = asmMessage(template, err)
 	}
 	here := l.srcPos
 	l.srcPos = l.asmPos // where the statement starts

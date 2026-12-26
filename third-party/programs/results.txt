@@ -1,7 +1,7 @@
 bc PASS
 bearssl PASS
 bmake PASS
-brotli COMPILE-FAIL
+brotli PASS
 brotli-no-rbit PASS
 byacc PASS
 bzip2 PASS
@@ -19,7 +19,7 @@ ltm-32bit PASS
 lua PASS
 lua-switch PASS
 lz4 PASS
-mbedtls COMPILE-FAIL
+mbedtls PASS
 mbedtls-no-asm PASS
 miniz PASS
 monocypher PASS
@@ -41,7 +41,7 @@ tcc PASS
 tcc-no-clear-cache PASS
 tcc-self WRONG-OUTPUT
 tcc-tests2 PASS
-xxhash COMPILE-FAIL
+xxhash PASS
 xxhash-no-xxh3 PASS
 zlib PASS
 zstd PASS

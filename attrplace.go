@@ -59,7 +59,7 @@ func (l *lexer) takeAttrs(which func(declAttr) bool) []declAttr {
 // there is one that it can be for, behind a "*" or a "(" in a declarator. gcc
 // passes the others on to what is declared.
 func ofType(k attrKind) bool {
-	return k == attrPacked || k == attrAligned || k == attrMode || k == attrVisibility
+	return k == attrPacked || k == attrAligned || k == attrMode || k == attrVisibility || k == attrTransparent
 }
 
 // inParens is called for "(declarator)", whose parenthesis has the number
@@ -110,6 +110,8 @@ func (l *lexer) typeAttr(ct *CType, a declAttr, name string) *CType {
 		l.packedIgnored(unqualified(l.typeofNow(ct, name)))
 	case a.kind == attrMode:
 		return l.modeType(l.typeofNow(ct, name), machineModes[a.num-1])
+	case a.kind == attrTransparent:
+		l.ignored(a)
 	case !ct.IsFuncType:
 		return alignedType(ct, a.num)
 	}
@@ -238,6 +240,8 @@ func (l *lexer) typeNameAttrs(ds *DeclSpec, ct *CType, attrs []declAttr) *CType 
 		case 0, attrCopy, attrReturns:
 		case attrAligned, attrMode, attrPacked:
 			ct = l.typeAttr(ct, a, "type name")
+		case attrTransparent:
+			l.transparentTypeName(ct, a)
 		case attrVisibility:
 			switch {
 			case defined != "" && isStruct:

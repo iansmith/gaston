@@ -85,6 +85,36 @@ func TestStepDifference(t *testing.T) {
 	}
 }
 
+// TestMbedTLSChoice: of the self-test's output only the name of the
+// implementation of AES and GCM is not compared.
+func TestMbedTLSChoice(t *testing.T) {
+	compared := func(p program, out string) string {
+		if c := p.steps[0].choice; c != nil {
+			return string(c.ReplaceAll([]byte(out), []byte("$1")))
+		}
+		return out
+	}
+	const with = "  AES note: using AESCE.\n  AES-ECB-128 (dec): passed\n  GCM note: using AESCE.\n"
+	shipped := mbedtls("mbedtls", false)
+	for _, tt := range []struct {
+		out  string
+		same bool
+	}{
+		{"  AES note: built-in implementation.\n  AES-ECB-128 (dec): passed\n  GCM note: built-in implementation.\n", true},
+		{"  AES note: built-in implementation.\n  AES-ECB-128 (dec): failed\n  GCM note: built-in implementation.\n", false},
+		{"  AES note: built-in implementation.\n  AES-ECB-128 (dec): passed\n", false},
+		{"  AES note: alternative implementation.\n  AES-ECB-128 (dec): passed\n  GCM note: using AESCE.\n", false},
+		{"  AES-ECB-128 (dec): passed\n  AES note: using AESCE.\n  GCM note: using AESCE.\n", false},
+	} {
+		if same := compared(shipped, tt.out) == compared(shipped, with); same != tt.same {
+			t.Errorf("%q: same %v, want %v", tt.out, same, tt.same)
+		}
+	}
+	if mbedtls("mbedtls-no-asm", true).steps[0].choice != nil {
+		t.Error("mbedtls-no-asm has one implementation, and all of its output is compared")
+	}
+}
+
 func TestExecute(t *testing.T) {
 	dir := t.TempDir()
 	in := filepath.Join(dir, "in")

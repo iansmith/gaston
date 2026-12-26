@@ -37,3 +37,9 @@ func TestFuncAlign(t *testing.T) {
 		t.Errorf("linked by gcc:\n%s", firstDifference(got, want))
 	}
 }
+
+// TestFuncAlignof: what _Alignof says of a function depends on the place, and
+// is known where a constant is needed, such as the bound of an array.
+func TestFuncAlignof(t *testing.T) {
+	sameAsGcc(t, "testdata/funcalign/alignof.c")
+}

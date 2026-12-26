@@ -39,18 +39,18 @@ gaston builds these 48 programs and libraries, and we run tests on every one:
 
 | kind | programs |
 |---|---|
-| Large | OpenSSL, git, BusyBox, SQLite, curl\*, GNU coreutils\* |
+| Large | OpenSSL, git, BusyBox, SQLite, curl, GNU coreutils |
 | Languages | CPython, Lua, QuickJS, MuJS, jq, TinyCC, bc, byacc |
 | Shells and make | dash, oksh, GNU make, bmake, pdpmake |
 | Unix tools | sed, grep, tar, gzip, diffutils, sbase |
-| Compression | zlib, zstd, bzip2, xz, lz4, brotli\*, pigz, miniz |
-| Cryptography and maths | Mbed TLS\*, BearSSL, LibTomCrypt, LibTomMath, Monocypher, xxHash\* |
+| Compression | zlib, zstd, bzip2, xz, lz4, brotli, pigz, miniz |
+| Cryptography and maths | Mbed TLS, BearSSL, LibTomCrypt, LibTomMath, Monocypher, xxHash |
 | Text, data, images, terminal | expat, PCRE2, Oniguruma, cJSON, libyaml, libpng, JPEG (IJG), stb\*, ncurses |
 
-\* Does not compile as shipped, because it uses inline assembly or ARM SIMD intrinsics. It is built with that part switched off.
+\* Does not compile as shipped, because it uses ARM SIMD intrinsics. It is built with that part switched off.
 
-- **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte, with one exception: TinyCC compiled by itself gives a different result, because `long double` has another size.
-- **Their own build systems and tests:** 21 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 4,229 recorded results, 3,763 pass, 433 are skipped and 28 fail. Two of the 28 are curl and coreutils as shipped, which do not compile; the other 26 fail when gcc builds the program too. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks, terminals and loading libraries at run time.
+- **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte, with one exception: TinyCC compiled by itself gives a different result, because `long double` has another size. Mbed TLS as shipped also says which implementation of AES it has chosen; with gcc that is another one, and the name is not compared.
+- **Their own build systems and tests:** 21 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 4,223 recorded results, 3,761 pass, 433 are skipped, 3 are failures that the package expects and 26 fail; those 26 fail when gcc builds the program too. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks, terminals and loading libraries at run time.
 
 ### Compiler and library tests
 
@@ -58,7 +58,7 @@ gaston builds these 48 programs and libraries, and we run tests on every one:
 |---|---|
 | musl's own test suite, libc-test | all 399 tests in scope pass |
 | Execution tests of GCC, c-testsuite and TinyCC | 1,950 pass with `-musl`, 17 fail, 97 are skipped |
-| Random programs made by csmith | 3,870 give the same output as with gcc, none differs |
+| Random programs made by csmith | 4,070 give the same output as with gcc, none differs |
 
 These tests are good evidence, not proof, that gaston compiles a given program correctly. If you find one that it does not, please [open an issue](https://github.com/iansmith/gaston/issues). How the tests work is in [`third-party/programs`](third-party/programs/README.md) and [`third-party/conformance`](third-party/conformance/README.md).
 
@@ -169,7 +169,7 @@ Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does 
 ## What does not work
 
 - **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 4.2.1, as clang does, so a program that requires a newer GCC by its version may refuse gaston or take a fallback.
-- **Inline assembly.** An `asm` statement with a non-empty template is an error: gaston has no assembler. Many programs have a C fallback which a configure option or a macro selects. `.s` and `.S` files are passed to the host's `gcc`.
+- **Inline assembly** only in part. An `asm` statement may consist of the integer instructions in the table of `asmtable.go`: arithmetic, logic, shifts, multiplication, loads and stores, barriers and hints. Any other instruction, a label, a branch, a directive, `asm goto`, a floating-point or vector operand and `asm` at file scope are errors that name what is not supported. `-fno-inline-asm` makes every `asm` with a non-empty template an error. `.s` and `.S` files are passed to the host's `gcc`.
 - **Shared libraries.** `-shared` is an error. `-fPIC` and `-fpie` give a warning and static, position-dependent code. There is no `dlopen` of libraries.
 - **`long double`** is the same as `double` under `-musl` (`sizeof` 8, `-mlong-double-64`), and the library is built so. An object that gcc built with its 16-byte `long double` disagrees with it wherever one is passed.
 - **`-S`** writes no assembly: gaston's assembly text is not checked by an assembler. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.
@@ -197,7 +197,7 @@ go run ./cmd/checkall -install
 
 It exits 1 if any stage is worse or did not finish, and then ends with the command that reruns only those stages. The full output of a stage is in `build/checkall/<stage>.log`. It takes about a quarter of an hour.
 
-Stages that do not depend on each other run side by side, up to `-total` jobs at a time, and are reported in this order whichever ends first: `generate` (`go generate .` changes nothing), `vet` (build and vet), `archive` (the rebuilt picolibc archive is the tracked one), `test` (`go test ./...`), `muslbuild` (musl compiles and its symbols are the reference's), `conformance`, `conformance-musl` and `conformance-compile`, `libctest-pure` and `libctest-hybrid`, `progtest` and `constructs`.
+Stages that do not depend on each other run side by side, up to `-total` jobs at a time, and are reported in this order whichever ends first: `generate` (`go generate .` changes nothing), `vet` (build and vet), `archive` (the rebuilt picolibc archive is the tracked one), `test` (`go test ./...`), `crash` (the compiler crashes on no source of the tests with an old or new `-std`, nor on 12 malformed versions of each), `muslbuild` (musl compiles and its symbols are the reference's), `conformance`, `conformance-musl` and `conformance-compile`, `libctest-pure` and `libctest-hybrid`, `progtest` and `constructs`.
 
 | flag | effect |
 |---|---|

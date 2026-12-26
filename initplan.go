@@ -1298,17 +1298,9 @@ func (plan *initPlan) fold(name string, st *symTable, errs *[]string) bool {
 		}
 		st.foldedCall = false
 		v, isConst := st.evalConst(l.Expr)
-		if isConst && st.foldedCall {
-			st.report(errs, ifPedantic, "initializer element is not a constant expression")
-		}
-		if isConst && st.shownWideShift(l.Expr) {
-			outer := st.enter(l.Expr.Pos, errs)
-			st.report(errs, ifPedantic, "initializer element is not a constant expression: a shift by the width of the type or more")
-			st.leave(outer, errs)
-		}
 		if isConst {
 			outer := st.enter(l.Expr.Pos, errs)
-			st.reportOverflow(l.Expr, "initializer element is not a constant expression", errs)
+			st.reportLoose(l.Expr, st.foldedCall || st.shownWideShift(l.Expr), "initializer element is not a constant expression", errs)
 			st.leave(outer, errs)
 		}
 		if isConst && l.Bits == nil {

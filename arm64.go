@@ -94,7 +94,7 @@ func checkPlan9(irp *IRProgram) error {
 		}
 		var alloc argAllocator
 		use := func(t TypeKind, tag string) error {
-			at := abiTypeOf(t, tag, irp.StructDefs)
+			at := abiArgType(t, tag, irp.StructDefs)
 			if t == TypeStruct && at.fp {
 				return fmt.Errorf("-asm: %s: struct %s passed in FP registers is not supported", fn.Name, writtenTag(tag))
 			}
@@ -114,6 +114,8 @@ func checkPlan9(irp *IRProgram) error {
 		alloc = argAllocator{}
 		for _, q := range fn.Quads {
 			switch q.Op {
+			case IRAsm:
+				return fmt.Errorf("-asm: %s: inline asm is not supported", fn.Name)
 			case IRParam, IRFParam:
 				if err := use(q.TypeHint, q.StructTag); err != nil {
 					return err

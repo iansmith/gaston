@@ -450,7 +450,7 @@ func TestHasAttribute(t *testing.T) {
 			t.Errorf("%s is in a table of attrs.go, and gcc 13 has no such attribute", name)
 		}
 	}
-	if len(inGcc) != 107 || len(unsupportedAttrs) != 10 {
+	if len(inGcc) != 107 || len(unsupportedAttrs) != 9 {
 		t.Errorf("%d attributes in gcc 13, %d that are errors here", len(inGcc), len(unsupportedAttrs))
 	}
 	// A strict standard before C2X has no "::", and no attribute with a scope.
@@ -488,6 +488,7 @@ var attributeUses = map[string]string{
 	"alias":                  "int target; extern int v __attribute__((alias(\"target\")));",
 	"section":                "int v __attribute__((section(\"mine\")));",
 	"copy":                   "int v __attribute__((section(\"mine\"))); int w __attribute__((copy(v)));",
+	"transparent_union":      "union u { int *p; long *q; } __attribute__((transparent_union)); void f(union u); void g(long *q) { f(q); }",
 	"visibility":             "int v __attribute__((visibility(\"hidden\")));",
 	"constructor":            "void f(void) __attribute__((constructor));",
 	"destructor":             "void f(void) __attribute__((destructor(200)));",
@@ -517,16 +518,20 @@ func TestHasAttributeClaims(t *testing.T) {
 	names = append(names, slices.Collect(maps.Keys(ignoredAttrs))...)
 	slices.Sort(names)
 	names = slices.Compact(names)
-	if len(names) != 15+1+78+3 { // acted on, "mode", dropped, and three of the standard only
+	if len(names) != 16+1+78+3 { // acted on, "mode", dropped, and three of the standard only
 		t.Errorf("%d attributes", len(names))
 	}
 	for _, name := range names {
 		if hasAttribute("__has_attribute", "", name) == 0 {
 			t.Errorf("__has_attribute(%s) is 0", name)
 		}
+		function := "void f(void)"
+		if returnsAttrs[name] { // the most of them say something about a pointer that is returned
+			function = "void *f(int)"
+		}
 		src := attributeUses[name]
 		if src == "" {
-			src = "void f(void) __attribute__((" + withAttrArgs(name) + "));"
+			src = function + " __attribute__((" + withAttrArgs(name) + "));"
 		}
 		if err, warnings := compileWarnings(t, src+"\n"); err != "" || strings.Contains(warnings, "ignored") {
 			t.Errorf("%s\n\terror %q, warnings %q", src, err, warnings)
@@ -537,7 +542,7 @@ func TestHasAttributeClaims(t *testing.T) {
 			t.Errorf("__has_c_attribute(gnu::%s) is 0", name)
 		}
 		if attributeUses[name] == "" && standardAttributes[name] == 0 {
-			src = "[[gnu::" + withAttrArgs(name) + "]] void f(void);"
+			src = "[[gnu::" + withAttrArgs(name) + "]] " + function + ";"
 			if err, warnings := compileWarnings(t, src+"\n"); err != "" || strings.Contains(warnings, "ignored") {
 				t.Errorf("%s\n\terror %q, warnings %q", src, err, warnings)
 			}

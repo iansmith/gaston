@@ -124,6 +124,8 @@ func TestGNUExtensionErrors(t *testing.T) {
 		{"struct { __typeof__(vf()) m; } x;", "member 'm' has incomplete type: it is void"},
 		{"struct { __typeof__(nonesuch) m; } x;", "undefined variable 'nonesuch'"},
 		{"struct { __typeof__(dv) m : 3; } x;", "bit-field 'm' has invalid type"},
+		{"struct { __int128 m : 3; } x;", "a bit-field of a 128-bit type is a GNU extension that gaston does not support"},
+		{"typedef unsigned int u128 __attribute__((mode(TI))); struct { u128 : 100; } x;", "a bit-field of a 128-bit type is a GNU extension that gaston does not support"},
 		{"struct { __typeof__(iv) m : 33; } x;", "width of bit-field 'm' exceeds its type"},
 		{"struct { const __typeof__(iv) a; } x; x.a = 1;", "assignment of read-only member 'a'"},
 		{"struct { __typeof__(sv) s; } x; x.s = 1;", "assignment of a non-struct value to a struct"},
@@ -367,7 +369,7 @@ func TestGNUExtensionErrors(t *testing.T) {
 			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
 		}
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
-			checkGCCAccepts(t, src, tt.stmt, tt.want == "")
+			checkGCCAccepts(t, src, tt.stmt, tt.want == "" || strings.Contains(tt.want, "that gaston does not support"))
 		}
 	}
 }

@@ -235,12 +235,12 @@ var packages = []pkg{
 			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},
 	}},
 	gnu("coreutils", "coreutils-9.5"),
-	// src/factor.c multiplies and adds with the inline asm of longlong.h. This
-	// is its switch for portable code.
+	// src/factor.c multiplies and adds with the inline asm of longlong.h, which
+	// gaston did not compile. This is its switch for portable code.
 	gnu("coreutils-noasm", "coreutils-9.5", "CPPFLAGS=-DUSE_LONGLONG_H=0"),
 	curl("curl"),
-	// lib/easy_lock.h waits with inline asm where it has <stdatomic.h>. Without
-	// it libcurl uses a pthread mutex, and the tests run.
+	// lib/easy_lock.h waits with inline asm where it has <stdatomic.h>, which
+	// gaston did not compile. Without it libcurl uses a pthread mutex.
 	curl("curl-mutex", "ac_cv_header_stdatomic_h=no"),
 	// Kbuild links the objects of a directory into one with "$(LD) -r", and
 	// LD is "$(CC) -nostdlib": gaston's relocatable link (relink.go).

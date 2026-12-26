@@ -109,6 +109,8 @@ func plan(o options) ([]stage, error) {
 		// A test reads the build/picolibc-tree that the archive stage writes.
 		{name: "test", timeout: 30 * time.Minute, judge: judgeTest, after: []string{"archive"}, minutes: 4,
 			commands: [][]string{test}},
+		{name: "crash", timeout: 20 * time.Minute, judge: judgeCrash, minutes: 4,
+			commands: [][]string{cmd("env", "GASTON_CRASH_SWEEP=12", "go", "test", "-count=1", "-v", "-timeout", "20m", "-parallel", j, "-run", "^TestNoCrash$", ".")}},
 		{name: "muslbuild", timeout: 15 * time.Minute, judge: judgeMuslbuild,
 			commands: [][]string{gaston, harness("muslbuild", "-gaston", own)}},
 		conformance("conformance", ""),
@@ -273,6 +275,19 @@ var (
 	compiledLine = regexp.MustCompile(`(?m)^compiled (\d+) of (\d+) files, (\d+) failed`)
 	symbolsLine  = regexp.MustCompile(`(?m)^symbols: .*?(\d+) finding\(s\)`)
 )
+
+// judgeCrash reads the larger sweep of TestNoCrash.
+func judgeCrash(out string, err error) verdict {
+	bad := matching(out, `^\s+crash_test\.go:\d+: .* times$`)
+	compiled := matching(out, `\d+ compilations$`)
+	switch {
+	case len(bad) > 0:
+		return verdict{summary: fmt.Sprintf("the compiler crashes at %d places", len(bad)), detail: clip(bad)}
+	case err != nil || len(compiled) != 1:
+		return noVerdict(err)
+	}
+	return verdict{ok: true, complete: true, summary: compiled[0] + ", none crashes"}
+}
 
 func judgeMuslbuild(out string, err error) verdict {
 	c, s := compiledLine.FindStringSubmatch(out), symbolsLine.FindStringSubmatch(out)

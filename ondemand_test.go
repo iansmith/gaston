@@ -155,7 +155,7 @@ func TestOnDemandErrors(t *testing.T) {
 		{"STORAGE void f(void) { const int c = 1; c = 2; }", ""},
 		{"STORAGE int f(void) { return undeclared; }", ""},
 		{"STORAGE void f(int n) { static int a[n]; }", "is not constant"},
-		{"STORAGE void f(void) { __asm__(\"nop\"); }", ""},
+		{"STORAGE void f(void) { __asm__(\"brk 0\"); }", ""},
 	} {
 		for _, storage := range []string{"static", "static inline", "static __attribute__((always_inline))"} {
 			rejected = append(rejected, rejectedProgram{strings.Replace(p.src, "STORAGE", storage, 1), p.want})

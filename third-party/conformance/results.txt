@@ -1128,7 +1128,7 @@ gcc-torture/ieee/pr109386 PASS
 gcc-torture/ieee/pr28634 PASS
 gcc-torture/ieee/pr29302-1 PASS
 gcc-torture/ieee/pr30704 PASS
-gcc-torture/ieee/pr36332 CRASH
+gcc-torture/ieee/pr36332 PASS
 gcc-torture/ieee/pr38016 PASS
 gcc-torture/ieee/pr50310 PASS
 gcc-torture/ieee/pr67218 PASS

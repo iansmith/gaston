@@ -315,7 +315,9 @@ func compile(cfg config, f muslsrc.File, objDir string) result {
 		return r
 	}
 
-	args := append([]string{"-c", "-o", obj}, muslsrc.TargetFlags...)
+	// An asm that is not replaced must fail its file, also one that gaston
+	// could compile.
+	args := append([]string{"-c", "-fno-inline-asm", "-o", obj}, muslsrc.TargetFlags...)
 	for _, dir := range muslsrc.IncludeDirs(cfg.musl, cfg.overlay) {
 		args = append(args, "-I", dir)
 	}

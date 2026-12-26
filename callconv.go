@@ -120,7 +120,7 @@ func (g *elfGen) emitArgs() (stackBytes int, spFrame bool) {
 	var alloc argAllocator
 	locs := make([]argLoc, len(params))
 	for i, p := range params {
-		locs[i] = alloc.next(abiTypeOf(p.typ, p.structTag, g.structDefs))
+		locs[i] = alloc.next(abiArgType(p.typ, p.structTag, g.structDefs))
 	}
 	stackBytes = (alloc.nsaa + 15) &^ 15
 	if stackBytes > 0 {
@@ -298,7 +298,7 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 
 	var alloc argAllocator
 	for i, name := range fn.Params {
-		loc := alloc.next(abiTypeOf(fn.ParamType[i], fn.ParamStructTag[i], g.structDefs))
+		loc := alloc.next(abiArgType(fn.ParamType[i], fn.ParamStructTag[i], g.structDefs))
 		if loc.n > 0 {
 			g.emitParam(IRAddr{Kind: AddrLocal, Name: name}, fn.ParamType[i], fn.ParamStructTag[i], loc)
 		}
@@ -329,7 +329,7 @@ func (g *elfGen) emitParam(dst IRAddr, typ TypeKind, tag string, loc argLoc) {
 	case typ == TypeStruct:
 		g.aggregateBase(dst, regX9)
 		if loc.byRef {
-			g.copyBlock(regX9, x, structSize(tag, g.structDefs))
+			g.copyBlock(regX9, x, structSize(argTag(tag, g.structDefs), g.structDefs))
 			break
 		}
 		first := x

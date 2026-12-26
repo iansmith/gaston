@@ -46,6 +46,7 @@ type symTable struct {
 	noAddrs     bool                    // evalConst treats addresses as not constant (checkCond)
 	foldedCall  bool                    // evalConst has computed a call of a library function: see strfold.go
 	constexprs  bool                    // there are constexpr objects (constexpr23.go)
+	foldMore    bool                    // evalConst computes for the place of an integer constant: see intconst.go
 	constObjects bool                   // evalConst reads the values of const objects (constobject.go)
 	unevaluated int                     // what is being checked is inside this many operands that are not evaluated (evalwarn.go)
 	intoBits    int                     // the width of the bit-field that the next checkConversion converts to, or 0
@@ -65,6 +66,7 @@ type symTable struct {
 	extension   int                     // what is being checked is inside this many __extension__
 	objSizes    []objSizeCall           // the calls of __builtin_object_size, see objsize.go
 	symAttrs    map[string]*SymbolAttrs // the program's, by symbol name
+	alignedFuncs map[string][]*Node     // declarations of functions, by name: see alignHere
 }
 
 type symEntry struct {
@@ -348,10 +350,17 @@ func (st *symTable) declareFunc(sig *FuncSig) error {
 			sig.IsStatic = true // the linkage of the first declaration (C11 6.2.2p5)
 		}
 		if existing.typ != nil && sig.typ != nil {
-			if !compatibleFuncs(existing.typ, sig.typ) {
+			typ, ok := st.mergeTransparent(existing.typ, sig.typ)
+			if !ok {
 				return fmt.Errorf("conflicting types for '%s'", sig.Name)
 			}
 			st.warnEnumInt(sig.Name, &CType{IsFuncType: true, Fn: existing.typ}, &CType{IsFuncType: true, Fn: sig.typ})
+			if typ != sig.typ { // the composite type of the two
+				composite := *existing
+				composite.typ, sig.typ = typ, typ
+				existing = &composite
+				st.funcs[sig.Name] = existing
+			}
 			if existing.NoProto && !sig.NoProto && sig.IsExtern {
 				// The composite type has the prototype.
 				composite := *sig
@@ -510,6 +519,9 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer st.leave(st.enter(n.Pos, errs), errs)
 	if st.standsForCall(n) {
 		return
+	}
+	if n.Align > 0 {
+		st.noteAligned(n)
 	}
 	if n.IsExtern {
 		sig := &FuncSig{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee, IsExtern: true, ReturnStructTag: n.StructTag, NoProto: n.NoProto, typ: n.Fn,
@@ -718,6 +730,8 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 			}
 		}
 		checkStmt(n.Children[3], st, fn, errs)
+	case KindAsm:
+		st.checkAsm(n, errs)
 	case KindAsmTies:
 		checkAsmTies(n, st, errs)
 	case KindDoWhile:
@@ -802,18 +816,16 @@ func checkCases(sw *Node, st *symTable, errs *[]string) {
 	// type, and returns it with the text of the value for a message.
 	fold := func(c *Node, i int) (b caseBound, text string, ok bool) {
 		from := c.Children[i]
+		const loose = "case label is not an integer constant expression"
+		st.foldMore, st.foldedCall = true, false
 		v, ok, wide := st.evalStrict(from)
+		st.foldMore = false
 		if !ok || v.isFP || v.cplx || v.isAddr() || isPtrType(decay(typeOf(from)).Kind) {
-			st.errorAt(c, errs, "case label is not an integer constant expression")
+			st.errorAt(c, errs, loose)
 			return b, "", false
 		}
-		if wide {
-			outer := st.enter(c.Pos, errs)
-			st.report(errs, ifPedantic, "case label is not an integer constant expression: a shift by the width of the type or more")
-			st.leave(outer, errs)
-		}
 		outer := st.enter(c.Pos, errs)
-		st.reportOverflow(from, "case label is not an integer constant expression", errs)
+		st.reportLoose(from, wide || st.foldedCall || !strictIntConst(from), loose, errs)
 		from.Pos = c.Pos // GCC tells the place of the label
 		st.warnConversion(&CType{Kind: ctlType.kind, Alt: ctlType.alt}, ctlType.bits, from)
 		st.leave(outer, errs)
@@ -1311,6 +1323,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 
 	case KindSizeof:
 		resolveTypeof(n, st, errs)
+		if n.Kind == KindNum {
+			return n.Type // of a function type
+		}
 		var ct *CType
 		if len(n.Children) > 0 {
 			child := n.Children[0]
@@ -1360,6 +1375,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 	case KindAlignof:
 		fromTypeof := n.TypeofExpr != nil
 		resolveTypeof(n, st, errs)
+		if n.Kind == KindNum {
+			return n.Type // of a function type
+		}
 		var ct *CType
 		var object *Node
 		if len(n.Children) > 0 {
@@ -1385,7 +1403,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 					f = f.Children[0] // "*f" is the function f again
 				}
 				if isFuncName(f, st) {
-					align = funcAlignOf(st.symAttrs, f.Name)
+					align = st.alignHere(f.Name)
 				}
 				*n = Node{Kind: KindNum, Val: align, Type: TypeUnsignedLong, Pos: n.Pos}
 				return n.Type
@@ -1637,6 +1655,14 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 			st.errorAt(n, errs, "compound literal has function type")
 		case KindCast:
 			st.errorAt(n, errs, "cast specifies a function type")
+		case KindSizeof, KindAlignof:
+			op, size := "sizeof", 1
+			if n.Kind == KindAlignof {
+				op, size = "_Alignof", funcAlign
+			}
+			st.report(errs, ifPedantic, "invalid application of '%s' to a function type", op)
+			*n = Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong, Pos: n.Pos}
+			return
 		}
 	}
 	t := typeOf(expr)

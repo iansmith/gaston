@@ -40,6 +40,11 @@ type DeclSpec struct {
 	thread     string  // _Thread_local, if specified inside parentheses
 	sizes      []*Node // of the variable length arrays in typeof(type)
 	newTag     string  // "'struct s' defined" or declared, by these specifiers
+
+	// The typedef names so far that name the type itself, and whether they
+	// have the attribute transparent_union: see transparentName.
+	plainNames      int
+	transparentName bool
 }
 
 // specifier adds one specifier to a DeclSpec.
@@ -62,6 +67,11 @@ type declAttrs struct {
 	late         []declAttr // of a parameter: see paramType
 	nodiscard    *string    // the reason, "" for none: of a struct, union or enum, see unusedresult.go
 	tagVis       bool       // "[[gnu::visibility(v)]]" behind struct, union or enum: see tagVisibility
+
+	// transparent is the attribute "transparent_union" of a union type or a
+	// typedef name, and transparentNo one that says nothing where it stands:
+	// transparentunion.go.
+	transparent, transparentNo bool
 }
 
 func (a *declAttrs) add(b declAttrs) {
@@ -77,6 +87,8 @@ func (a *declAttrs) add(b declAttrs) {
 	if b.nodiscard != nil {
 		a.nodiscard = b.nodiscard
 	}
+	a.transparent = a.transparent || b.transparent
+	a.transparentNo = a.transparentNo || b.transparentNo
 	a.align = max(a.align, b.align)
 	a.alignas = max(a.alignas, b.alignas)
 }
@@ -109,10 +121,6 @@ func keywordSpecifier(tok int) specifier {
 		}
 		ds.keywords[tok]++
 	}
-}
-
-func qualifierSpecifier(q qualifiers) specifier {
-	return func(ds *DeclSpec) { ds.quals |= q }
 }
 
 func typeSpecifier(ct *CType) specifier {
@@ -225,8 +233,9 @@ func attrSpecifier(a declAttrs) specifier {
 
 // alignSpecifier is the specifier _Alignas(n).
 func (l *lexer) alignSpecifier(n int) specifier {
-	if l.lax != "" {
-		l.Error("requested alignment is not an integer constant expression: " + l.lax) // of the constant just folded
+	if l.loose {
+		l.loose = false
+		l.Error("requested alignment is not an integer constant")
 	}
 	if n < 0 || n&(n-1) != 0 {
 		l.Error("requested alignment is not a positive power of 2")
@@ -283,6 +292,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 			l.Error(invalidSpecifiers(ds.keywords))
 			ct = leafCType(TypeInt)
 		}
+		l.complexSpecifier(ds, ct)
 		ds.BaseType = ct
 	}
 	switch {
@@ -462,6 +472,7 @@ func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CTyp
 		ds.sizes = nil
 		defer func() { sizes = append(before, sizes...) }()
 	}
+	l.duplicateQuals(ds, d)
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 	if attrs.packed && !attrs.ofEnum && (ctx == inVariable || ctx == inParam || ctx == inTypedef) {
@@ -470,6 +481,9 @@ func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CTyp
 	name := "type name"
 	if d.Name != "" {
 		name = "'" + d.Name + "'"
+	}
+	if attrs.transparentNo || attrs.transparent && ctx != inTypedef {
+		l.warn("'transparent_union' attribute ignored")
 	}
 	if attrs.mode == 0 {
 		base := ds.BaseType
@@ -652,7 +666,15 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			}
 			n, isConst := -1, true
 			if dv.bound != nil {
-				if n, isConst = l.tryConstInt(dv.bound); isConst {
+				n, isConst = l.tryConstInt(dv.bound)
+				if l.lax == laxOperand && (n < 0 || ctx == inMember || l.atFileScope() && (ctx == inVariable || ctx == inTypedef)) {
+					// Else gcc has an array of variable length here.
+					if isConst = true; n >= 0 && l.atFileScope() {
+						l.pedantic(variableSize + d.Name + "' at file scope")
+					}
+				}
+				l.variableBound(d, isConst)
+				if isConst {
 					switch {
 					case !l.overflowed:
 					case l.atFileScope() && ctx != inParam:
@@ -710,7 +732,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				l.Error(vlaMember)
 				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam && !inList:
-				ct = arrayCType(ct, l.strictConstInt(dv.bound)) // reports the error
+				ct = arrayCType(ct, l.strictConstInt(dv.bound, d.Name)) // reports the error
 			default:
 				var size *Node
 				ct, size = l.variableArray(ct, dv.bound)
@@ -820,6 +842,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
 		old := l.typedefHere(d.Name)
+		l.transparentName(ds, d, ct, attrs.transparent)
 		l.declareName(d.Name, nameTypedef, false)
 		// An asm label (d.label) names nothing here: gcc takes it without a word.
 		if d.Init != nil {
@@ -839,6 +862,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		case old.Align > 0 && ct.Align == 0:
 			ct = old
 		}
+		l.typedefDeclaredAt(d.Name, d.pos, old != nil && sameType(old, ct))
 		l.typedefDeclared(d.Name, ct)
 		l.registerTypedef(d.Name, ct)
 		l.frame.typedefs = append(l.frame.typedefs, d.Name)
@@ -1032,6 +1056,8 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	proto := *n
 	proto.IsExtern = true
 	l.noteFunc(&proto)
+	l.alignHead(n)
+	l.sym.noteAligned(n)
 	l.params = n.Children
 	l.function, l.usedFuncNames = n.Name, nil
 	return h
@@ -1042,10 +1068,12 @@ func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
 	l.inlineEnd()
 	h.node.IsExtern = false // a definition
 	for _, name := range l.usedFuncNames {
-		h.sizes = append(h.sizes, l.funcNameDecl(name))
+		// In front: the size of an old-style parameter may use it.
+		h.sizes = append([]*Node{l.funcNameDecl(name)}, h.sizes...)
 	}
 	body.Children = append(append(l.takeSizeVars(), h.sizes...), body.Children...)
 	h.node.Children = append(h.node.Children, body)
+	defer func() { l.function = "" }()
 	return l.inlineDeclared(h.node)
 }
 
@@ -1111,32 +1139,48 @@ func (l *lexer) emptyDecl(ds *DeclSpec) {
 }
 
 // arrayStatic marks "static" among what stands between the brackets of an
-// array parameter before its size (C11 6.7.6.3p7); the other bits there are
-// qualifiers.
-const arrayStatic = 1 << 16
+// array parameter before its size (C11 6.7.6.3p7), arrayStaticLast that it is
+// behind qualifiers; the other bits there are qualifiers.
+const (
+	arrayStatic     = 1 << 16
+	arrayStaticLast = 1 << 17
+	arrayQuals      = arrayStatic - 1
+)
 
-// arrayQualifiers adds q to the list of such words.
-func (l *lexer) arrayQualifiers(list, q int) int {
-	if list&q&arrayStatic != 0 {
+// arrayQualifiers adds q, written as word at pos, to the list of such words.
+// Qualifiers may stand on one side of "static" only.
+func (l *lexer) arrayQualifiers(pos srcPos, word string, list, q int) int {
+	switch {
+	case list&q&arrayStatic != 0:
 		l.Error("'static' twice in an array declarator")
+	case list&arrayStaticLast != 0:
+		l.Error(fmt.Sprintf("expected expression before '%s'", word))
+	case q == arrayStatic:
+		return list | arrayStatic | arrayStaticLast
 	}
-	return list | q
+	return list&^arrayQuals | int(l.addQualifier(pos, word, qualifiers(list&arrayQuals), qualifiers(q&arrayQuals))) | q
 }
 
 // qualifiedArray is the array derivation with words before the bound, which
 // is nil if there is none: "static" says that the argument has at least so
 // many elements, and needs the number.
-func (l *lexer) qualifiedArray(words int, bound *Node) derivation {
+func (l *lexer) qualifiedArray(pos srcPos, words int, bound *Node) derivation {
+	l.gnuC(pos, arrayWordsC90)
 	if words&arrayStatic != 0 && bound == nil {
 		l.Error("'static' in an array declarator without the size of the array")
 	}
-	return derivation{kind: TypeIntArray, bound: bound, inside: true, quals: qualifiers(words &^ arrayStatic)}
+	return derivation{kind: TypeIntArray, bound: bound, inside: true, quals: qualifiers(words & arrayQuals)}
 }
 
 // qualifiedStar is the array derivation "[const *]": qualifiers, but not
 // "static", may stand before the star.
-func (l *lexer) qualifiedStar(words int) derivation {
-	dv := l.qualifiedArray(words, nil)
+func (l *lexer) qualifiedStar(pos srcPos, words int) derivation {
+	if words&arrayStatic != 0 {
+		l.Error("'static' may not be used with an unspecified variable length array size")
+		words &^= arrayStatic
+	}
+	dv := l.qualifiedArray(pos, words, nil)
+	l.gnuC(pos, starC90)
 	dv.star = true
 	return dv
 }
@@ -1158,6 +1202,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 			l.emptyMember()
 			return nil
 		}
+		l.gnuC(srcPos{}, unnamedMember, cStd.year())
 		decls = []*Declarator{{}} // its members belong to the enclosing type
 	}
 	var out []*Node
@@ -1174,6 +1219,9 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 			for _, size := range sizes {
 				l.addPending(size)
 			}
+		}
+		if ct.Kind == TypeIntArray && ct.Len < 0 {
+			l.gnuC(d.pos, flexibleC90)
 		}
 		attrs := ds.attrs
 		attrs.add(d.attrs)
@@ -1286,6 +1334,10 @@ func (l *lexer) memberTypeof(n *Node) *CType {
 // since 0 means "not a bit-field" in a node.
 func (l *lexer) bitWidth(d *Declarator, ct *CType) int {
 	l.atomicBitField(d.Name, ct)
+	if is128(ct.Kind) {
+		l.Error("a bit-field of a 128-bit type is a GNU extension that gaston does not support")
+		return 1
+	}
 	size, ok := scalarSize(ct.Kind)
 	if !ok || size > 8 || isFPType(ct.Kind) || isPtrType(ct.Kind) {
 		l.Error(fmt.Sprintf("bit-field '%s' has invalid type", d.Name))
@@ -1354,8 +1406,12 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 	if attrs.mode != 0 {
 		l.Error("mode '" + machineModes[attrs.mode-1].name + "' applied to inappropriate type")
 	}
-	l.addPending(&Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
-		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed})
+	def := &Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
+		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed}
+	l.addPending(def)
+	if attrs.transparent {
+		l.makeTransparent(def)
+	}
 	return spec
 }
 
@@ -1396,6 +1452,7 @@ func (l *lexer) enumerator(name string, val enumValue, given bool) *Node {
 	if _, isTypedef := l.typedefs[name]; isTypedef && l.inner() != l.scope.scopes[0] {
 		l.shadowTypedef(name) // of an enclosing scope: see lexer.identifier
 	}
+	l.looseConst("enumerator value for '" + name + "' is not an integer constant expression")
 	base := l.constantBase()
 	if base != nil {
 		if val.isTooLarge() {
@@ -1488,7 +1545,10 @@ func (l *lexer) typeName(ds *DeclSpec, d *Declarator) *TypeName {
 // variable length arrays in tn first. Their variables are declared in front of
 // the statement, but are set each time e is evaluated.
 func (l *lexer) withSizes(tn *TypeName, e *Node) *Node {
-
+	if len(tn.sizes) > 0 && l.function == "" && len(l.scope.protos) == 0 {
+		l.Error("not an integer constant expression: " + notConstant) // no function computes them
+		return e
+	}
 	for i := len(tn.sizes) - 1; i >= 0; i-- {
 		size := tn.sizes[i]
 		set := &Node{Kind: KindAssign, Children: []*Node{{Kind: KindVar, Name: size.Name}, size.Children[0]}}
@@ -1548,6 +1608,7 @@ func (l *lexer) sizedType(tn *TypeName, what string) *TypeName {
 
 // staticAssert checks a _Static_assert declaration.
 func (l *lexer) staticAssert(ok int, msg string) {
+	l.looseConst("expression in static assertion is not an integer constant expression")
 	if ok == 0 {
 		if msg != "" {
 			msg = ": " + msg

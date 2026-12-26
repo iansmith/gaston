@@ -87,7 +87,7 @@ func (st *symTable) evalStringBuiltin(n *Node) (constVal, bool) {
 		return none, false
 	}
 	defer func(no, read bool) { st.noAddrs, st.constObjects = no, read }(st.noAddrs, st.constObjects)
-	pointers := st.constObjects
+	pointers := st.constObjects || st.foldMore
 	st.noAddrs, st.constObjects = false, false // gcc reads no const pointer here
 	var s [2][]byte
 	var ints [2]int64
@@ -130,11 +130,11 @@ func (st *symTable) evalStringBuiltin(n *Node) (constVal, bool) {
 }
 
 // libraryCall reports whether a call of name, the name of a library function,
-// is folded: that is so in the initializer of a static object, if the function
-// is the one that gcc has built in.
+// is folded: that is so in the initializer of a static object and where an
+// integer constant is due, if the function is the one that gcc has built in.
 func (st *symTable) libraryCall(name string) bool {
 	sig := st.funcs[name]
-	if !st.constObjects || !plainBuiltin(name) || st.replaced[name] || sig == nil || sig.IsStatic || sig.typ != nil && !declaresBuiltin(name, sig.typ) {
+	if !st.constObjects && !st.foldMore || !plainBuiltin(name) || st.replaced[name] || sig == nil || sig.IsStatic || sig.typ != nil && !declaresBuiltin(name, sig.typ) {
 		return false
 	}
 	st.foldedCall = true
@@ -151,9 +151,10 @@ func (st *symTable) constChars(v constVal) ([]byte, bool) {
 			return nil, false
 		}
 		all = append([]byte(v.lit.Name), 0)
-	case v.sym != "" && !slices.Contains(funcNames, writtenName(v.sym)):
-		e := st.lookup(v.sym)
-		if e == nil || !e.isGlobal && !e.isStatic || elemQuals(e.ct)&qualConst == 0 || elemQuals(e.ct)&qualVolatile != 0 {
+	case v.sym != "":
+		// gcc reads no static object of a block here, __func__ included.
+		e := st.globals[v.sym]
+		if e == nil || st.locals[v.sym] != nil || !e.isGlobal || elemQuals(e.ct)&qualConst == 0 || elemQuals(e.ct)&qualVolatile != 0 {
 			return nil, false
 		}
 		plan := st.constPlan(e)

@@ -54409,7 +54409,7 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/tinystdio/conv_flt.c picoli
      if (addr) {
 +#if defined(SCANF_LONGLONG) && !defined(STRTOD) && !defined(STRTOF) && !defined(STRTOLD)
 +	if (flags & FL_LONGLONG)
-+	    *((long double *) addr) = (double) flt;
++	    *((double *) addr) = (double) flt; /* the low half is the value */
 +	else
 +#endif
  	if (CHECK_LONG())
@@ -54487,3 +54487,18 @@ diff -ruN picolibc-pristine/cmd/gaston/picolibc/libc/stdlib/getopt.c picolibc-pa
      {
        /* handle long options */
        if (memcmp (argv[data->optind], "--", 2) == 0)
+diff -ruN picolibc-pristine/cmd/gaston/libm/common/s_signbit.c picolibc-patched/cmd/gaston/libm/common/s_signbit.c
+--- picolibc-pristine/cmd/gaston/libm/common/s_signbit.c	2026-12-24 15:35:35.226476656 +0000
++++ picolibc-patched/cmd/gaston/libm/common/s_signbit.c	2026-12-24 15:35:35.259378487 +0000
+@@ -37,6 +37,11 @@
+ 
+ #include "fdlibm.h"
+ 
++#ifdef _LDBL_EQ_DBL
++/* The alias below takes the type of this declaration. */
++int __signbitl(long double x);
++#endif
++
+ #ifdef _NEED_FLOAT64
+ int
+ __signbit64(__float64 x)

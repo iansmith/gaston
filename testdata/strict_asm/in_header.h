@@ -1,4 +1,4 @@
-#define NOP() __asm__ __volatile__ ("nop" \
+#define NOP() __asm__ __volatile__ ("brk 0" \
 	: : : "memory")
 
 static inline void nop(void)

@@ -41,6 +41,8 @@ const (
 	attrStandard // an attribute of the standard that changes nothing: the name says which (stdattr.go)
 	attrThread   // not an attribute but a storage class: __thread, _Thread_local
 	attrCopy     // the attributes of another declaration: copyattr.go
+
+	attrTransparent // of a union type: transparentunion.go
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -71,6 +73,8 @@ var attrKinds = map[string]attrKind{
 	"noreturn": attrNoReturn,
 
 	"copy": attrCopy,
+
+	"transparent_union": attrTransparent, // transparentunion.go
 }
 
 // unsupportedAttrs are attributes that gaston does not implement and that
@@ -79,7 +83,6 @@ var attrKinds = map[string]attrKind{
 var unsupportedAttrs = map[string]bool{
 	"vector_size":          true, // the type becomes a vector
 	"scalar_storage_order": true, // the members get another byte order
-	"transparent_union":    true, // another way of passing the argument
 
 	"weakref":               true, // the static name stands for another symbol
 	"ifunc":                 true, // the symbol is what a resolver returns
@@ -325,8 +328,8 @@ type SymbolAttrs struct {
 
 	Used, AlwaysInline bool // on a function: see ondemand.go
 
-	NoReturn bool   // a call of it does not return: noreturn.go
-	returns  string // the attribute that says it returns, "" for none: noreturn.go
+	NoReturn bool            // a call of it does not return: noreturn.go
+	held     map[string]bool // the attributes of conflictingAttrs that it has: noreturn.go
 }
 
 // declFrame is the position in the declaration being lexed. A '{' starts a new
@@ -440,14 +443,14 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 
 func isStructHead(tok int) bool {
 	switch tok {
-	case STRUCT, UNION, ATTR_PACKED, ATTR_ALIGNED:
+	case STRUCT, UNION, ATTR_PACKED, ATTR_ALIGNED, ATTR_TRANSPARENT:
 		return true
 	}
 	return false
 }
 
 func isAttrToken(tok int) bool {
-	return tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_MODE || tok == ATTR_OTHER
+	return tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_MODE || tok == ATTR_TRANSPARENT || tok == ATTR_OTHER
 }
 
 // endDecl forgets the current declaration. An attribute that is still pending
@@ -721,9 +724,13 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 		return ATTR_MODE, a.num | enumMode
 	case a.kind == attrMode:
 		return ATTR_MODE, a.num
+	case a.kind == attrTransparent && at.onEnum:
+		l.ignored(a)
+	case a.kind == attrTransparent:
+		return ATTR_TRANSPARENT, 0
 	case (a.kind == attrPacked || a.kind == attrAligned) && at.onEnum:
 		// gcc does nothing with an alignment here, and takes only the first of the two.
-		if !l.enumConflict(a.kind, &l.frame.enumFirst) && a.kind == attrPacked {
+		if !l.enumConflict(a.kind) && a.kind == attrPacked {
 			return ATTR_PACKED, 1 // the enumerated type's: see declAttrs.ofEnum
 		}
 	case a.kind == attrPacked:
@@ -747,17 +754,16 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 }
 
 // enumConflict reports whether an enum specifier has had the other of packed
-// and aligned before the one of kind k, which gcc then ignores. first is the
-// first of them.
-func (l *lexer) enumConflict(k attrKind, first *attrKind) bool {
-	if *first == 0 {
-		*first = k
-	}
-	if *first == k {
+// and aligned before the one of kind k, in either spelling, which gcc then
+// ignores.
+func (l *lexer) enumConflict(k attrKind) bool {
+	first := l.frame.enumFirst
+	if first == 0 || first == k {
+		l.frame.enumFirst = k
 		return false
 	}
 	names := map[attrKind]string{attrPacked: "packed", attrAligned: "aligned"}
-	l.warn("ignoring attribute '" + names[k] + "' because it conflicts with attribute '" + names[*first] + "'")
+	l.warn("ignoring attribute '" + names[k] + "' because it conflicts with attribute '" + names[first] + "'")
 	return true
 }
 
@@ -864,7 +870,7 @@ func (l *lexer) attrWords() (name string, argPos lexPos, arg string, hasArg bool
 // the specifiers before the first one.
 func (l *lexer) inDeclarator() bool {
 	switch l.prevTok {
-	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE, ATTR_OTHER:
+	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE, ATTR_TRANSPARENT, ATTR_OTHER:
 		return l.attrInDeclarator // what the attribute follows
 	case ID:
 		return l.prevTok2 != ENUM && !isStructHead(l.prevTok2)
@@ -1172,10 +1178,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 			return
 		}
 	case attrNoReturn, attrReturns:
-		if a.name == "warn_unused_result" {
+		if l.applyReturning(n, a) && a.name == "warn_unused_result" {
 			l.warnUnused(n)
 		}
-		l.applyReturning(n, a)
 		return
 	}
 	if functionOnly(a.kind) && !l.declaresFunction(n) {
@@ -1201,6 +1206,14 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		return
 	}
 	if a.kind == attrWeak && l.notPublic(n) {
+		return
+	}
+	if a.kind == attrSection && len(l.frames) > 0 && !l.frame.structBody && n.Kind == KindVarDecl && n.IsStatic {
+		// An object of its own, whatever else has its name.
+		if n.SectionName != "" && n.SectionName != a.str {
+			l.Error(fmt.Sprintf("section of '%s' conflicts with previous declaration", n.Name))
+		}
+		n.SectionName = a.str
 		return
 	}
 	// The rest describe a symbol, which a member or an automatic variable
@@ -1277,8 +1290,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		}
 		s.GNUInline = true
 	case attrReturnsTwice:
-		s.ReturnsTwice = true
-		s.setReturns(a.name)
+		if l.holds(n, s, a) {
+			s.ReturnsTwice = true
+		}
 	case attrNoInstrument:
 		s.NoInstrument = true
 	case attrUsed:
