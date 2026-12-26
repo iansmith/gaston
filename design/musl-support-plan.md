@@ -448,3 +448,77 @@ Unchanged from v2: Linux-style entry stack with auxv (`AT_PHDR`, `AT_PHENT`,
 `AT_PHNUM`, `AT_PAGESZ`, `AT_RANDOM`, `AT_ENTRY`), EL0-writable `TPIDR_EL0`, and for
 threads `clone` with `CLONE_SETTLS`, `futex`, `mmap`/`munmap`, `set_tid_address`,
 `rt_sigprocmask`. Not exercised by this plan, which tests on Linux.
+
+## Design: position-independent code and shared libraries under `-musl` (2026-12-26)
+
+Lifts the deferral of dynamic linking. `gaston -musl` alone still makes a static
+executable at a fixed address.
+
+**What a link makes.**
+
+| Command | Output | Start-up file | Library |
+|---------|--------|---------------|---------|
+| nothing of the below, or `-static` | static, fixed address (the code path of before, byte for byte) | `crt1.o` | `libc.a` |
+| an input is a shared library, or `-Wl,-dynamic-linker` or `-Wl,-Bdynamic` in front of an input | dynamic, fixed address | `crt1.o` | `libc.so` |
+| `-pie` | dynamic, position independent | `Scrt1.o` | `libc.so` |
+| `-static-pie` | position independent, no loader | `rcrt1.o` | `libc.a` |
+| `-shared` | shared library | none | `libc.so` |
+
+`-lfoo` takes `libfoo.so` before `libfoo.a` in each directory, unless `-static` or
+`-Bstatic` is in force. The library's own `libc.so` is never what makes a link dynamic.
+The loader is `/lib/ld-musl-aarch64.so.1`, as musl-gcc's. Without `-musl` there is no
+loader and `-shared` stays an error.
+
+**Addresses in code** (`pic.go`). What gcc -O0 does, for a symbol as the file sees it:
+
+| Symbol | no option | `-fPIE` | `-fPIC` |
+|--------|-----------|---------|---------|
+| static, hidden, internal | direct | direct | direct |
+| hidden, weak and not defined here | direct | GOT | GOT |
+| defined here, default or weak | direct | direct | GOT |
+| protected function | direct | direct | direct |
+| protected object | direct | direct if defined here | GOT |
+| not defined here | direct | GOT | GOT |
+| thread-local, defined here or hidden | local-exec | local-exec | TLSDESC |
+| thread-local, elsewhere | initial-exec | initial-exec | TLSDESC |
+
+Direct is `ADRP`, `ADD`; GOT is `ADRP`, `LDR` with the same registers. A call is `BL` of the symbol unless the
+function cannot be replaced, and the linker makes the PLT; `-fno-plt` loads the GOT.
+`-ftls-model` and the attribute move a thread-local object to a cheaper model.
+A `const` object that holds addresses goes to `.data.rel.ro` in both modes.
+`-fpic` is `-fPIC`; `-fsemantic-interposition` changes nothing, as with gcc -O0.
+Without an option only an `extern` thread-local object changes: initial-exec, which
+the linker turns into local-exec in a static program.
+
+**Linker** (`dynlink.go` and `dyn*.go`). One link, with the static path as the case
+that has no dynamic part. After the archives are searched every name is resolved, the
+relocations are scanned for what they need (GOT slot, PLT entry, copy, dynamic
+relocation), and the results are pieces of a synthetic input object that the ordinary
+layout places. Dynamic tables lie in the read-only segment, the PLT in front of the code of the
+objects, `.dynamic`, `.got`, `.data.rel.ro`, pointer arrays and constants with
+addresses in the RELRO part that begins the data segment. So no text relocations are made;
+what would need one is GNU ld's error "recompile with -fPIC". A symbol that is not
+preemptible is relaxed: GOT to `ADD`, TLSDESC and initial-exec to local-exec in an
+executable, TLSDESC to initial-exec for a symbol of a library.
+
+Symbols: visibility is the strictest of all inputs; `-Bsymbolic`, `--dynamic-list`,
+version scripts and `--exclude-libs` bind names locally. An executable exports what
+a library refers to or defines, everything with `-rdynamic`. Versions: `.gnu.version`,
+`_d` from the script and `name@VER` symbols, `_r` from the libraries' own.
+Both hash tables are written unless `--hash-style` says one.
+Options taken otherwise: `-soname`, `-rpath`, `--as-needed`, `--whole-archive`,
+`--push-state`, `-z now|lazy|relro|defs|nodelete|...`, `--no-undefined`,
+`-E`; all that depend on their place hold for the inputs behind them. `-init` and `-fini` are errors: musl does
+not run `DT_INIT` on AArch64.
+
+**Routines of the linker.** Atomics and binary128 are local to each output, as libgcc's
+hidden ones are. musl's own routines come from `libc.so` in a dynamic link; when `libc.so` itself
+is linked the linker supplies all of them, exported as musl exports them.
+The flag of the atomics is set by an executable's entry point; in a library it stays 0,
+which selects the exclusive sequences.
+
+**musl.** `cmd/muslbuild` compiles `src/` a second time with `-fPIC`, and `ldso/`, and links
+`libc.so` with `_dlstart` as its entry, as musl's Makefile does. `_dlstart`, `dlsym`, the
+two TLSDESC resolvers and the jump into the program (`CRTJMP`) are linker-emitted.
+`libc.a` keeps its position-dependent objects; `-static-pie` works with them since nothing
+in them is an absolute address outside of data.
