@@ -864,7 +864,8 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 			b.typ = elf.STT_TLS
 		}
 	}
-	if s.binding() == elf.STB_LOCAL || s.weakref != nil {
+	local := s.binding() == elf.STB_LOCAL
+	if local || s.weakref != nil {
 		b, d := s.base()
 		s, n = b, n+d
 	}
@@ -873,7 +874,7 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 	} else {
 		s.strong = true
 	}
-	if s.kind == asmLabelSym && s.binding() == elf.STB_LOCAL {
+	if s.kind == asmLabelSym && local {
 		to := s.loc.frag.sec
 		if relative && to == sec {
 			word, err := relocInsn(word, r.typ, at, s.loc.address()+uint64(n))
@@ -1015,13 +1016,14 @@ func (a *assembler) addTo(l *relLinker) {
 		}
 		l.globals = append(l.globals, o)
 	}
-	for _, g := range l.groups {
-		// The signature is a symbol of the file, or one made for this.
+	for i, g := range l.groups {
+		// The signature is a symbol of the file, or one of the group's section,
+		// which is the first after the null one and the other groups.
 		if s := a.symbols[g.name]; s != nil && s.out != nil {
 			g.sig = s.out
 			continue
 		}
-		g.sig = &relSym{name: g.name, section: g.members[0]}
+		g.sig = &relSym{name: g.name, special: elf.SectionIndex(i + 1)}
 		l.locals = append(l.locals, g.sig)
 	}
 }
