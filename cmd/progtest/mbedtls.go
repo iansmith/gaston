@@ -4,10 +4,9 @@ import "path/filepath"
 
 // Mbed TLS 3.6.2 as its Makefiles build it. "mbedtls" is the library's
 // self-test with the default configuration, which has inline assembly for
-// AArch64 (constant_time_impl.h, bn_mul.h). AES and GCM are done with the
-// instructions of the processor where the compiler has the intrinsics of
-// <arm_neon.h>, which gaston has not: the self-test says which it uses, and
-// that is not compared. "mbedtls-no-asm" takes MBEDTLS_HAVE_ASM and
+// AArch64 (constant_time_impl.h, bn_mul.h), and AES and GCM with the
+// instructions of the processor through <arm_neon.h>: the self-test says that
+// it uses them. "mbedtls-no-asm" takes MBEDTLS_HAVE_ASM and
 // MBEDTLS_AESCE_C out with the package's own switch, a user configuration
 // file, and runs
 //
@@ -34,7 +33,6 @@ func mbedtls(name string, portable bool) program {
 		steps: []step{run("selftest")},
 	}
 	if !portable {
-		p.steps[0] = p.steps[0].choosing(`(  (?:AES|GCM) note: )(?:using AESCE|built-in implementation)\.`)
 		return p
 	}
 	p.cflags = append(p.cflags, `-DMBEDTLS_USER_CONFIG_FILE="mbedtls-user-config.h"`)
