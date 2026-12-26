@@ -311,3 +311,47 @@ func TestVectorCalls(t *testing.T) {
 		}
 	}
 }
+
+// TestVectorDiagnostics compares which of the lines of diagnostics.txt gcc and
+// gaston refuse. Each is a file of its own.
+func TestVectorDiagnostics(t *testing.T) {
+	requireInterop(t)
+	bin := driverBin(t)
+	text, err := os.ReadFile("testdata/vector/diagnostics.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := "typedef int v4 __attribute__((vector_size(16))), v2 __attribute__((vector_size(8)));\n" +
+		"typedef unsigned u4 __attribute__((vector_size(16)));\n" +
+		"typedef float f4 __attribute__((vector_size(16)));\n" +
+		"typedef long l2 __attribute__((vector_size(16)));\n"
+	const include = "#include <arm_neon.h>"
+	for i, line := range strings.Split(strings.TrimSpace(string(text)), "\n") {
+		if line == include {
+			head += include + "\n"
+			continue
+		}
+		t.Run(fmt.Sprint(i+1), func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(dir+"/a.c", []byte(head+line+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var refused [2]bool
+			var messages string
+			for i, name := range []string{"gcc", bin} {
+				cmd := exec.Command(name, "-w", "-c", "a.c", "-o", "a.o")
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				refused[i] = err != nil
+				messages += string(out)
+				if err != nil && !strings.Contains(string(out), "a.c:") {
+					t.Errorf("%s of %s: %v\n%s", line, name, err, out)
+				}
+			}
+			if refused[0] != refused[1] {
+				t.Errorf("%s: refused %v, by gcc %v\n%s", line, refused[1], refused[0], messages)
+			}
+		})
+	}
+}

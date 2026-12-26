@@ -310,9 +310,12 @@ func vectorCast(e **Node, to *CType, op string) *Node {
 
 // sameElems reports whether a and b have the same number of elements of the
 // same type, which makes a type of GNU C and one of <arm_neon.h> convertible.
+// The polynomials of <arm_neon.h> are a type of element of their own.
 func (v *vecType) sameElems(w *vecType) bool {
-	return v.n == w.n && compatible(v.elem, w.elem)
+	return v.n == w.n && v.isPoly() == w.isPoly() && compatible(v.elem, w.elem)
 }
+
+func (v *vecType) isPoly() bool { return strings.HasPrefix(v.neon, "poly") }
 
 // opaque reports whether the vector n is what a comparison gave: gcc converts
 // that to every vector type of its size, if both have integer elements.
@@ -396,7 +399,9 @@ func (st *symTable) fitsElement(n *Node, elem *CType) bool {
 	from := n.Type
 	c, isConst := st.evalConst(n)
 	isConst = isConst && !c.isAddr() && !c.cplx && !is128(from)
-	precision := func(t TypeKind) int { return map[TypeKind]int{TypeFP16: 11, TypeFloat16: 11, TypeBF16: 8, TypeFloat: 24, TypeDouble: 53}[t] }
+	precision := func(t TypeKind) int {
+		return map[TypeKind]int{TypeFP16: 11, TypeFloat16: 11, TypeBF16: 8, TypeFloat: 24, TypeDouble: 53}[t]
+	}
 	toFP, fromFP := isFPType(elem.Kind), isFPType(from)
 	switch {
 	case toFP && precision(elem.Kind) == 0:

@@ -2,7 +2,11 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -256,5 +260,72 @@ func TestNeonIntrinsics(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestNeonOtherInstructions: the intrinsics that need a processor which the
+// tests cannot count on become the instructions that gcc makes of them.
+func TestNeonOtherInstructions(t *testing.T) {
+	requireInterop(t)
+	// gcc has the builtins of tme only with the option, not with the pragma.
+	const arch = "armv8.5-a+rng+tme"
+	instruction := regexp.MustCompile(`\t(frint(?:32|64)[xz]|mrs|tstart|tcommit|tcancel|ttest)\t?([^\n]*)`)
+	register := regexp.MustCompile(`\b([vdswx])\d+`)
+	funcs := theNeonFuncs()
+	count := 0
+	for _, m := range []map[string]*neonFunc{funcs.neon, funcs.acle} {
+		for _, name := range slices.Sorted(maps.Keys(m)) {
+			f := m[name]
+			if !slices.Contains([]string{"frintts", "rng", "tme"}, f.row.feature) {
+				continue
+			}
+			count++
+			var params, args []string
+			for i, p := range f.params {
+				switch {
+				case p.constant:
+					args = append(args, "77")
+					continue
+				case p.ptr != "":
+					params = append(params, "uint64_t *a"+fmt.Sprint(i))
+				default:
+					params = append(params, p.text()+" a"+fmt.Sprint(i))
+				}
+				args = append(args, "a"+fmt.Sprint(i))
+			}
+			result, ret := "void", ""
+			if f.result.class != 0 {
+				result, ret = f.result.text(), "return "
+			}
+			src := fmt.Sprintf("#pragma GCC target (\"arch=%s\")\n#include <arm_neon.h>\n#include <arm_acle.h>\n%s f(%s) { %s%s(%s); }\n",
+				arch, result, strings.Join(params, ", "), ret, name, strings.Join(args, ", "))
+			dir := t.TempDir()
+			file := filepath.Join(dir, "a.c")
+			if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var texts []string
+			for i, cc := range []abiCC{hostGcc("-march=" + arch), abiGaston()} {
+				obj := filepath.Join(dir, fmt.Sprint(i, ".o"))
+				if err := cc.compile(file, obj); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				out, err := exec.Command("objdump", "-d", obj).Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var list []string
+				for _, m := range instruction.FindAllStringSubmatch(string(out), -1) {
+					list = append(list, strings.TrimSpace(m[1]+" "+register.ReplaceAllString(m[2], "$1")))
+				}
+				texts = append(texts, strings.Join(list, "; "))
+			}
+			if texts[0] != texts[1] || texts[0] == "" {
+				t.Errorf("%s: %q, gcc's %q", name, texts[1], texts[0])
+			}
+		}
+	}
+	if count < 20 {
+		t.Errorf("only %d intrinsics", count)
 	}
 }
