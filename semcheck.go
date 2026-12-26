@@ -1568,6 +1568,12 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return st.checkAtomic(n, b, errs)
 		}
 		sig := st.funcs[n.Name]
+		if f := st.intrinsic(n.Name); f != nil && sig == nil {
+			for _, arg := range n.Children {
+				checkExpr(arg, st, errs)
+			}
+			return st.checkIntrinsic(n, f, errs)
+		}
 		if sig == nil {
 			sig = st.implicitFunc(n, errs)
 		}
