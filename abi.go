@@ -112,7 +112,7 @@ func hfaMembers(tag string, structDefs map[string]*StructDef) (elem hfaElem, n i
 			}
 		}
 		if member.vector == 0 && (!isFPType(member.fp) || member.fp == TypeBF16) || // gcc has none of __bf16
-			 (n > 0 && member != elem) {
+			(n > 0 && member != elem) {
 			return elem, 0, false
 		}
 		elem = member

@@ -169,14 +169,14 @@ var stdatomicHeader string
 // builtinHeaders provides virtual content for standard headers that gaston
 // implements internally rather than relying on a host system libc.
 var builtinHeaders = map[string]string{
-	"stdarg.h": stdargHeader,
-	"stddef.h": stddefHeader,
-	"stdint.h": stdintHeader,
+	"stdarg.h":   stdargHeader,
+	"stddef.h":   stddefHeader,
+	"stdint.h":   stdintHeader,
 	"arm_neon.h": armNeonHeader,
 	"arm_fp16.h": armFP16Header,
 	"arm_bf16.h": armBF16Header,
 	"arm_acle.h": armACLEHeader,
-	"limits.h": limitsHeader,
+	"limits.h":   limitsHeader,
 	"float.h": `
 /* gaston built-in <float.h> */
 #ifndef _FLOAT_H
