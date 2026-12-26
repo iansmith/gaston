@@ -2596,12 +2596,12 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	builtinSrc := `
 /* ── compiler identity ──────────────────────────────────────────────── */
 #define __GASTON__              1
-#define __GNUC__                4
-#define __GNUC_MINOR__          2
-#define __GNUC_PATCHLEVEL__     1
+#define __GNUC__                13
+#define __GNUC_MINOR__          3
+#define __GNUC_PATCHLEVEL__     0
 #define __GNUC_STDC_INLINE__    1
-#define __GXX_ABI_VERSION       1002
-#define __VERSION__             "4.2.1 compatible gaston"
+#define __GXX_ABI_VERSION       1018
+#define __VERSION__             "13.3.0 compatible gaston"
 
 /* ── standard C ─────────────────────────────────────────────────────── */
 #define __STDC__                1

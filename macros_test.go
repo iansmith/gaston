@@ -58,11 +58,7 @@ var gastonLacks = map[string]string{
 // gastonDiffers are the names that both define with different values, and
 // gaston's.
 var gastonDiffers = map[string][2]string{
-	"__GNUC__":            {"4", "claims GCC 4.2.1, as clang does: a higher claim makes programs use what gaston lacks"},
-	"__GNUC_MINOR__":      {"2", "of 4.2.1"},
-	"__GNUC_PATCHLEVEL__": {"1", "of 4.2.1"},
-	"__GXX_ABI_VERSION":   {"1002", "of GCC 4.2"},
-	"__VERSION__":         {`"4.2.1 compatible gaston"`, "names the compiler"},
+	"__VERSION__":         {`"13.3.0 compatible gaston"`, "names the compiler"},
 	"__DECIMAL_DIG__":     {"17", "long double has double's precision"},
 	// long double has double's precision in the default runtime, by the owner's
 	// decision. With -musl these are gcc's (precisionMacro).

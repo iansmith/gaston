@@ -72,7 +72,9 @@ Since `long double` is binary128 (2026-12-26) the target is all 407, and all pas
 | A workaround for Cortex-A53 erratum 843419 in the linker | **Approved.** Done: `erratum.go` |
 | stb as test input, with its `.NO_AI` note | **Kept.** The note is read as about contributions to stb: nothing from this work goes to that project |
 | 128-bit `long double` | **Approved** for `-musl` later the same day, reversing the deferral above and E11: gcc's binary128. The default runtime stays at double precision for now; the predefined macros and headers are to say so consistently |
-| How the test programs are built (2026-12-26) | As gcc builds them, with no option that is there for gaston's sake. In the way still, in this order: SIMD (`<arm_neon.h>`: stb, libpng; Mbed TLS and xxHash choose plain C by themselves), shared libraries |
+| How the test programs are built (2026-12-26) | As gcc builds them, with no option that is there for gaston's sake. In the way still, after `long double`, the assembler and SIMD: shared libraries |
+| Which gcc gaston says it is (2026-12-26) | 13.3.0, the reference's version; it was 4.2.1. With `__ARM_NEON` defined, libpng (4.6) and Mbed TLS (6.0) refuse an older one |
+| musl's `memcpy.S` and `memset.S` (2026-12-26) | **Approved** in place of the linker's routines, 6 to 11 times as fast; the other `.s` files gain nothing |
 | Shared libraries (2026-12-26) | **Approved**, after SIMD: position-independent code, `-shared`, dynamic executables, musl's `libc.so` and loader. The linker of github.com/iansmith/mazarin (`mazlink-patches`) is there to learn from |
 | A variable length array as a member of a structure | **Approved.** Being built on `musl/m2-vla-struct`; an error until then |
 | `_Decimal64` and decimal floating point; `<threads.h>` and `<uchar.h>` in the default runtime; enumeration constants wider than 64 bits; the exact width that gcc's `auto` takes from a bit-field | **Left out** |
@@ -285,8 +287,7 @@ Open defects with an owner:
   that no default header declares are listed in
   `third-party/picolibc/undeclared.txt`.
 - gaston predefines 364 macros against gcc 13's 410: a test lists the 166 it
-  does not define (NEON and `__ARM_FEATURE_*`, `_FloatN`, decimal, PIC) and the
-  values that differ (`__GNUC__` is 4.2.1), each with its reason.
+  does not define (`_FloatN`, decimal, PIC) and the values that differ, each with its reason.
 - Accepted where gcc rejects: a call of something that is not a function (`g()(2)`); `_Bool b = 2i;`
   at file scope.
 - `-Wno-pointer-sign -pedantic-errors` still reports the signedness complaint;

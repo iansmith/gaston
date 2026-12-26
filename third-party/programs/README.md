@@ -79,9 +79,9 @@ second entry that avoids the construct, so that the rest of it is still checked:
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
 | `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11, fixed: `onig` has them) |
-| `mbedtls-no-asm` | a user configuration file, the package's own switch (`MBEDTLS_USER_CONFIG_FILE`), that takes out `MBEDTLS_HAVE_ASM` (inline asm, reduction 6) and `MBEDTLS_AESCE_C` (AES through `<arm_neon.h>`, reduction 9; gaston does not define `__ARM_NEON`, so the package leaves that code out by itself under gaston, and the self-test would say "using AESCE" in the gcc build alone) |
+| `mbedtls-no-asm` | a user configuration file, the package's own switch (`MBEDTLS_USER_CONFIG_FILE`), that takes out `MBEDTLS_HAVE_ASM` (inline asm, reduction 6) and `MBEDTLS_AESCE_C` (AES through `<arm_neon.h>`, reduction 9) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
-| `stb-no-simd` | `-DSTBI_NO_SIMD`, the package's own switch: `stb_image.h` includes `<arm_neon.h>` on any AArch64 (reduction 9) |
+| `stb-no-simd` | `-DSTBI_NO_SIMD`, the package's own switch: `stb_image.h` includes `<arm_neon.h>` on any AArch64; kept since reduction 9 is fixed |
 | `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run; kept since reduction 16 is fixed |
 
 `bc` needed none in the end: it is written with K&R definitions, which compile
@@ -317,8 +317,7 @@ that it checked nothing and exits with status 0.
 
 ## What the failures are (master after PR #122)
 
-46 of the 47 entries pass. `stb` (`<arm_neon.h>`, reduction 9) does not compile, and has a
-second entry that avoids the construct and passes. `brotli`, `xxhash` and `mbedtls` pass since
+All 47 entries pass. `stb` does since `<arm_neon.h>` exists (reduction 9). `brotli`, `xxhash` and `mbedtls` pass since
 gaston compiles the inline asm they have (reduction 6).
 `onig` passes since universal character names exist (reduction 11).
 `tcc-self` passes since `long double` is binary128 (reduction 16). Every other program passes as its authors wrote it, LibTomMath
@@ -345,7 +344,7 @@ ordinary C each one stops:
 | 6 | `inline-asm.c`, `inline-asm-yield.c`, `inline-asm-carry.c` | fixed for the instructions in the table of `asmtable.go` (it was: inline asm with instructions is an error) | xxhash, brotli and mbedtls, and curl and coreutils under `cmd/buildsys`, which all compile now |
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
 | 8 | `implicit-declaration.c` | fixed by PR #109 (it was: a call to an undeclared function is an error; gcc 13 accepts it with a warning, gcc 14 does not) | pcre2, until `-DHAVE_UNISTD_H=1` |
-| 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics | stb, and any program that includes it on `__aarch64__` alone; most have a switch for a portable path |
+| 9 | `neon-header.c` | fixed (it was: `<arm_neon.h>` is refused) | stb, and any program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 | 11 | `universal-character-name.c` | fixed by PR #112 (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
 | 12 | `known-condition.c` | fixed by PR #109 (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |

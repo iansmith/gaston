@@ -45,11 +45,9 @@ gaston builds these 52 programs and libraries, and we run tests on every one:
 | Unix tools | sed, grep, tar, gzip, diffutils, findutils, gawk, patch, sbase |
 | Compression | zlib, zstd, bzip2, xz, lz4, brotli, pigz, miniz |
 | Cryptography and maths | Mbed TLS, BearSSL, LibTomCrypt, LibTomMath, Monocypher, xxHash |
-| Text, data, images, terminal | expat, PCRE2, Oniguruma, cJSON, libyaml, libpng, JPEG (IJG), stb\*, ncurses |
+| Text, data, images, terminal | expat, PCRE2, Oniguruma, cJSON, libyaml, libpng, JPEG (IJG), stb, ncurses |
 
-\* Does not compile as shipped, because it uses ARM SIMD intrinsics. It is built with that part switched off.
-
-- **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte; TinyCC even compiles itself to the same bytes. Mbed TLS as shipped also says which implementation of AES it has chosen; with gcc that is another one, and the name is not compared.
+- **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte; TinyCC even compiles itself to the same bytes.
 - **Their own build systems and tests:** 25 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 7,877 recorded results, 7,056 pass, 783 are skipped, 5 are failures that the package expects and 33 fail; those 33 fail when gcc builds the program too. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks, terminals and loading libraries at run time.
 
 ### Compiler and library tests
@@ -168,7 +166,8 @@ Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does 
 
 ## What does not work
 
-- **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 4.2.1, as clang does, so a program that requires a newer GCC by its version may refuse gaston or take a fallback.
+- **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 13.3.0, the version that gaston is compared with. A program that goes by the number may use something of GCC 13 that gaston does not have, such as the optional types `_Float128` and `_Decimal64`. `__GASTON__` is defined too.
+- **Vectors**: GNU C's vector types and the intrinsics of `<arm_neon.h>` and `<arm_acle.h>` are supported, those of SVE are not.
 - **Inline assembly**: `asm` statements and `asm` at file scope are assembled by gaston, with labels, directives, macros and relocations, and with operands in general and in SIMD&FP registers. Not supported: `asm goto`, global register variables, structures and 128-bit values in general registers, and SVE and SME instructions. `-fno-inline-asm` makes every `asm` with a non-empty template an error.
 - **Shared libraries.** `-shared` is an error. `-fPIC` and `-fpie` give a warning and static, position-dependent code. There is no `dlopen` of libraries.
 - **`long double` without `-musl`** has 16 bytes but the precision of `double`. With `-musl` it is what gcc has: IEEE binary128, 113 bits. `-mlong-double-64` makes it the same as `double`; the library is not built for that, so do not pass one to it then.
