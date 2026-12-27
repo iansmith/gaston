@@ -20,6 +20,20 @@ func (arm64Front) machineOption(o *options, arg, rest string) error {
 
 func (arm64Front) macros() string { return commandTarget.macros() }
 
+func (arm64Front) features() targetFeatures { return commandTarget }
+
+func (arm64Front) featuresOf(text string) (targetFeatures, bool) { return parseTarget(text) }
+
+func (t armTarget) change(s string) (targetFeatures, []string) { return t.targetAttribute(s) }
+
+func (t armTarget) half() bool { return t.with("fp16") }
+
+// armFeaturesOf is what f, features of this target, has in it.
+func armFeaturesOf(f targetFeatures) armTarget {
+	t, _ := f.(armTarget)
+	return t
+}
+
 func (arm64Front) headers() map[string]string {
 	return map[string]string{"arm_neon.h": armNeonHeader, "arm_fp16.h": armFP16Header, "arm_bf16.h": armBF16Header, "arm_acle.h": armACLEHeader}
 }

@@ -29,7 +29,7 @@ func unrounded(n *Node) {
 // inFloat reports whether the arithmetic of the type t is done in float in
 // the function being checked.
 func (st *symTable) inFloat(t TypeKind) bool {
-	return t == TypeBF16 || t == TypeFloat16 && !targetOf(st.currentFunc).with("fp16")
+	return t == TypeBF16 || t == TypeFloat16 && !targetOf(st.currentFunc).half()
 }
 
 // widen makes the operands at the places, checked expressions, those of an

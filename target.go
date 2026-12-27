@@ -458,8 +458,12 @@ type frontArch interface {
 	reset()
 	machineOption(o *options, arg, rest string) error
 	// macros are the directives that define the macros of the machine, for what
-	// the options said.
+	// the options said, with those of features.
 	macros() string
+	// features are what -m says, and featuresOf reads what targetFeatures.text
+	// has written.
+	features() targetFeatures
+	featuresOf(text string) (targetFeatures, bool)
 	// headers are the ones that only this target has, by name.
 	headers() map[string]string
 	// vaList is the type __builtin_va_list: a structure, an array of one, or a
@@ -471,6 +475,25 @@ type frontArch interface {
 	argByRef(tag string, defs map[string]*StructDef) bool
 	resultByRef(tag string, defs map[string]*StructDef) bool
 	builtins() targetBuiltins
+}
+
+// targetFeatures is what a function is compiled for: a processor with its
+// extensions, as -m, #pragma GCC target and __attribute__((target)) say. Only
+// the target knows what is in it. Two can be compared with ==, and nil stands
+// for nothing said. Go code of the target takes its own type out of it.
+type targetFeatures interface {
+	// change applies one string of the attribute or the pragma, or returns
+	// gcc's errors.
+	change(s string) (_ targetFeatures, errs []string)
+	// macros are the directives that make the macros that depend on features
+	// those of these ones, whatever they were.
+	macros() string
+	// text is for featuresOf: the preprocessor writes it for the lexer. It has
+	// no ")".
+	text() string
+	// half reports whether there is arithmetic of _Float16. Without it that is
+	// done in float (excess.go).
+	half() bool
 }
 
 // targetBuiltins are the types and functions of the target's own headers that

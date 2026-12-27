@@ -15,8 +15,8 @@ const (
 
 // targetState is what the pragmas so far have set.
 type targetState struct {
-	now   *armTarget // nil if none is in force
-	stack []*armTarget
+	now   targetFeatures // nil if none is in force
+	stack []targetFeatures
 }
 
 // pragmaTarget executes #pragma GCC target, push_options, pop_options and
@@ -37,7 +37,7 @@ func (p *preprocessor) pragmaTarget(at ppTok, toks []ppTok, line int) []ppTok {
 		if !ok {
 			return nil
 		}
-		s.now = &t
+		s.now = t
 	case "push_options":
 		s.stack = append(s.stack, s.now)
 	case "reset_options":
@@ -69,16 +69,16 @@ func (p *preprocessor) pragmaTarget(at ppTok, toks []ppTok, line int) []ppTok {
 	return []ppTok{at}
 }
 
-func (s *targetState) current() armTarget {
+func (s *targetState) current() targetFeatures {
 	if s.now != nil {
-		return *s.now
+		return s.now
 	}
-	return commandTarget
+	return tgt.front.features()
 }
 
 // targetStrings reads the strings of a target pragma, in parentheses or not,
 // and applies them to t.
-func (p *preprocessor) targetStrings(t armTarget, toks []ppTok, line int) (armTarget, bool) {
+func (p *preprocessor) targetStrings(t targetFeatures, toks []ppTok, line int) (targetFeatures, bool) {
 	paren := len(toks) > 0 && toks[0].is("(")
 	if paren {
 		toks = toks[1:]
@@ -116,7 +116,7 @@ func (p *preprocessor) targetStrings(t armTarget, toks []ppTok, line int) (armTa
 		return t, false
 	}
 	for _, s := range list {
-		next, errs := t.targetAttribute(s)
+		next, errs := t.change(s)
 		for _, e := range errs {
 			p.errorAt(line, "%s", e)
 		}
@@ -146,8 +146,8 @@ func (l *lexer) targetPragma() bool {
 		l.Error("'#pragma GCC option' is not allowed inside functions")
 	}
 	l.target = nil
-	if t, ok := parseTarget(rest[:end]); ok {
-		l.target = &t
+	if t, ok := tgt.front.featuresOf(rest[:end]); ok {
+		l.target = t
 	}
 	l.pos = len(l.src) - len(rest) + end + 1
 	return true
@@ -165,9 +165,9 @@ func (l *lexer) declaredTarget(decls []*Node, attrs []declAttr) {
 		if !l.declaresFunction(n) {
 			continue
 		}
-		t, given := commandTarget, pragma != nil
+		t, given := tgt.front.features(), pragma != nil
 		if given {
-			t = *pragma
+			t = pragma
 		}
 		for _, a := range attrs {
 			if a.kind != attrTarget || a.decl != allDeclarators && a.decl != i {
@@ -175,7 +175,7 @@ func (l *lexer) declaredTarget(decls []*Node, attrs []declAttr) {
 			}
 			given = true
 			for _, s := range strings.Split(a.str, "\x00") {
-				next, errs := t.targetAttribute(s)
+				next, errs := t.change(s)
 				for _, e := range errs {
 					l.Error(e)
 				}
@@ -183,13 +183,13 @@ func (l *lexer) declaredTarget(decls []*Node, attrs []declAttr) {
 			}
 		}
 		if given {
-			n.Target = &t
+			n.Target = t
 			s := l.symAttrs[n.Name]
 			if s == nil {
 				s = &SymbolAttrs{}
 				l.symAttrs[n.Name] = s
 			}
-			s.target = &t
+			s.target = t
 		}
 	}
 }
@@ -226,9 +226,9 @@ func attrArgEnd(arg string) int {
 }
 
 // targetOf returns the target of the function n, the command's for nil.
-func targetOf(n *Node) armTarget {
+func targetOf(n *Node) targetFeatures {
 	if n != nil && n.Target != nil {
-		return *n.Target
+		return n.Target
 	}
-	return commandTarget
+	return tgt.front.features()
 }

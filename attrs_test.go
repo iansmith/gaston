@@ -40,7 +40,7 @@ func TestAttrSpellings(t *testing.T) {
 		"used":                   {"", func(n *Node, s *SymbolAttrs) bool { return s.Used }},
 		"always_inline":          {"", func(n *Node, s *SymbolAttrs) bool { return s.AlwaysInline }},
 		"noreturn":               {"", func(n *Node, s *SymbolAttrs) bool { return s.NoReturn }},
-		"target":                 {`("+crc")`, func(n *Node, s *SymbolAttrs) bool { return n.Target != nil && n.Target.with("crc") }},
+		"target":                 {`("+crc")`, func(n *Node, s *SymbolAttrs) bool { return n.Target != nil && armFeaturesOf(n.Target).with("crc") }},
 	}
 	decls := []string{
 		"%s extern int sym;", "extern %s int sym;", "extern int %s sym;", "extern int sym %s;",
