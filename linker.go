@@ -15,6 +15,7 @@
 package main
 
 import (
+	"cmp"
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
@@ -732,6 +733,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// ── compute layout for merged sections ───────────────────────────────
 	// maxAlign is the strictest alignment of any piece; the base of each
 	// segment is aligned to it, so offsets within a segment can be aligned.
+	pageSize := cmp.Or(tgt.staticPage, tgt.maxPage)
 	maxAlign := pageSize
 	text := newLinkText(lnkCodeBase, 0)
 	if err := text.addRoutines(slices.Concat(routines, helpers.routines)); err != nil {
@@ -1171,10 +1173,10 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 
 	// ── write ET_EXEC ELF ─────────────────────────────────────────────────
 	codeFileSz := lnkHdrEnd + totalCodeBytes
-	rodataFileOff := nextPage(lnkHdrEnd + totalCodeBytes)
+	rodataFileOff := alignUp64(lnkHdrEnd+totalCodeBytes, pageSize)
 	rodataFileSz := totalRodata
 
-	dataFileOff := nextPage(rodataFileOff + totalRodata)
+	dataFileOff := alignUp64(rodataFileOff+totalRodata, pageSize)
 	dataFileSz := totalData
 
 	// The section headers follow the data (execsections.go).
@@ -1330,7 +1332,3 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 	return nil
 }
-
-const pageSize = uint64(4096)
-
-func nextPage(addr uint64) uint64 { return (addr + pageSize - 1) &^ (pageSize - 1) }

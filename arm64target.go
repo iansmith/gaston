@@ -13,6 +13,7 @@ var arm64Target = &target{
 	codeAlign:    4,
 	maxPage:      dynPageSize,
 	personality4: true,
+	staticPage:   4096,
 	mapping:      true,
 	facts:        arm64Facts,
 	code:         arm64Code{},
