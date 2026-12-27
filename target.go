@@ -32,7 +32,10 @@ type target struct {
 	machine    elf.Machine
 	emulations []string // the names that -m of the linker takes, the usual one first
 	codeAlign  uint64   // the alignment of an instruction, and the least of code
-	maxPage    uint64   // the size of the largest page that a kernel of the machine has
+	// personality4: .eh_frame_hdr is left out if the address of a personality
+	// routine has another size than 4 bytes, as it always was for arm64.
+	personality4 bool
+	maxPage      uint64 // the size of the largest page that a kernel of the machine has
 	// sectionTypes are types of the machine for sections with bytes, by the names
 	// that the assembler has for them: "unwind" of x86-64, for .eh_frame.
 	sectionTypes map[string]elf.SectionType
