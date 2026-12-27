@@ -61,6 +61,7 @@ func (arm64Front) builtins() targetBuiltins { return neonBuiltins{} }
 type neonBuiltins struct{}
 
 func (neonBuiltins) declare(l *lexer)                          { l.declareNeonTypes() }
+func (neonBuiltins) vector(name string) *vecType               { return neonType(name) }
 func (neonBuiltins) typeUsed(l *lexer, name string, ct *CType) { l.usesNeonType(name, ct) }
 func (neonBuiltins) parsed(l *lexer)                           { l.knowIntrinsics() }
 

@@ -538,6 +538,9 @@ type targetBuiltins interface {
 	// declare gives a file the types; typeUsed is called for each typedef name
 	// that it uses, and parsed at its end.
 	declare(l *lexer)
+	// vector is the vector type with the tag ownVectorPrefix + name, nil if there
+	// is none.
+	vector(name string) *vecType
 	typeUsed(l *lexer, name string, ct *CType)
 	parsed(l *lexer)
 	// check is asked before a name that begins with __builtin_ is refused as

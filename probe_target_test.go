@@ -670,6 +670,7 @@ const (
 )
 
 func (probeBuiltins) declare(l *lexer)                { l.typedefs["__probe_word"] = leafCType(TypeShort) }
+func (probeBuiltins) vector(string) *vecType          { return nil }
 func (probeBuiltins) typeUsed(*lexer, string, *CType) {}
 func (probeBuiltins) parsed(*lexer)                   {}
 
