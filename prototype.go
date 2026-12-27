@@ -50,15 +50,20 @@ func (l *lexer) beginBody(body *lexScope, attrAfter bool) {
 }
 
 // inner returns the innermost scope that declarations belong to: a block, or
-// a parameter list.
+// a parameter list. In C90 a selection or iteration statement and its
+// substatements are no blocks.
 func (l *lexer) inner() *lexScope {
 	s, protos := l.scope.scopes, l.scope.protos
+	declares := func(s *lexScope) bool { return !s.aggregate && (s.stmt == 0 || cStd.version >= c99) }
 	if len(protos) == 0 {
-		return l.block()
+		i := len(s) - 1
+		for ; !declares(s[i]); i-- {
+		}
+		return s[i]
 	}
 	p := protos[len(protos)-1]
 	for i := len(s) - 1; i >= p.depth; i-- {
-		if !s[i].aggregate {
+		if declares(s[i]) {
 			return s[i]
 		}
 	}
