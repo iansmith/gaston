@@ -58,6 +58,11 @@ type typeFacts struct {
 	// unnamedBits: the type of a bit-field without a name counts for the
 	// alignment of its structure too (gcc's TARGET_ALIGN_ANON_BITFIELD).
 	unnamedBits bool
+	// argWords: the unnamed integer arguments of a variadic function lie one after
+	// the other, in words of 8 bytes, those that came in registers too. __va_start
+	// returns the address of the first (IRVAStart), and va_arg walks from there.
+	// Without it there is no __va_start.
+	argWords bool
 	// vectorModes are the sizes of vectors, in bytes, that gcc has a machine mode
 	// for: __attribute__((mode(V4SI))).
 	vectorModes []int

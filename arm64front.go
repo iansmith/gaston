@@ -38,6 +38,7 @@ var arm64Facts = typeFacts{
 	quad:        true,
 	halfTypes:   []TypeKind{TypeFP16, TypeFloat16, TypeBF16},
 	unnamedBits: true,
+	argWords:    true, // the general registers are saved right below the stack arguments
 	vectorModes: []int{8, 16},
 }
 
