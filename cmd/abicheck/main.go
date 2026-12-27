@@ -219,7 +219,7 @@ var (
 	traceText = regexp.MustCompile(`(?s)\ngoroutine \d+ .*`)
 	// Of several such symbols the linker names one, not always the same: it
 	// ranges over a map (dynLinker.bind).
-	indirectText = regexp.MustCompile(`(undefined symbol ')[^']*(' \(referenced by [^)]*\); \S* defines it, which another library needs)`)
+	indirectText = regexp.MustCompile(`(undefined symbol ')[^']*' \(referenced by [^)]*\)(; \S* defines it, which another library needs)`)
 )
 
 // gaston runs the compiler in dir and returns its exit status and what it said.
@@ -240,7 +240,7 @@ func (w *work) gastonIn(dir string, args ...string) (int, string) {
 		w.failed.Add(1)
 	}
 	text := traceText.ReplaceAllString(versionText.ReplaceAllString(w.fixed(string(messages)), "VERSION"), "")
-	text = indirectText.ReplaceAllString(text, "${1}ONE$2")
+	text = indirectText.ReplaceAllString(text, "${1}ONE'$2")
 	return cmd.ProcessState.ExitCode(), text
 }
 
