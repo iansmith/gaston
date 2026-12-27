@@ -865,7 +865,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	bssBase := alignUp64(dataBase+totalData, maxAlign)
 	// Every address in the TLS segment minus threadPointer is an offset from
 	// the thread pointer.
-	threadPointer := dataBase + tls.start - tgt.link.tpOffset(dataBase+tls.start, tls.memSize, tls.align)
+	segment := dataBase + tls.start
+	threadPointer := segment - tgt.link.tpOffset(segment, tls.memSize, tls.align)
 
 	// The variables of the routines.
 	addrs := map[string]uint64{}
@@ -1074,6 +1075,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			}
 			use := relocUse{rtype: rela.rtype, form: form, addend: rela.addend}
 			switch {
+			case info.class == relocTLSLD: // of the segment, whatever the symbol
+				va = segment - threadPointer
 			case ok && form == formTPLocal:
 				va -= threadPointer
 			case ok:
@@ -1098,15 +1101,18 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		patchData := func(section string, relas []lnkRela, merged []byte, base, off, size uint64) error {
 			for _, rela := range relas {
 				info := tgt.link.classify(rela.rtype)
-				if !info.plain {
+				if !info.plain || info.thread && (info.class != relocDTPOff || rela.symIdx == 0) {
 					return unknown(rela, section)
 				}
 				if rela.offset > size || size-rela.offset < info.size {
 					return fmt.Errorf("linker: %s: relocation at offset %d of %s, which has %d bytes", obj.path, rela.offset, section, size)
 				}
-				va, _, err := resolve(rela, section)
+				va, ok, err := resolve(rela, section)
 				if err != nil {
 					return err
+				}
+				if ok && info.class == relocDTPOff {
+					va -= segment
 				}
 				at := off + rela.offset
 				err = tgt.link.apply(merged, at, relocUse{rtype: rela.rtype, addend: rela.addend}, base+at, va)

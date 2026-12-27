@@ -33,9 +33,10 @@ func (l *dynLinker) notPIC(rtype uint32, s *dynSym) error {
 }
 
 // codeForm decides how a relocation of code is applied. can asks the target
-// whether it can be in a form. A symbol of a library that has to have an address
-// here gets one.
-func (l *dynLinker) codeForm(rela lnkRela, info relocInfo, s *dynSym, can func(linkForm) bool) (linkForm, error) {
+// whether it can be in a form, and local says that the section finds the segment
+// of the output without __tls_get_addr. A symbol of a library that has to have an
+// address here gets one.
+func (l *dynLinker) codeForm(rela lnkRela, info relocInfo, s *dynSym, local bool, can func(linkForm) bool) (linkForm, error) {
 	class := info.class
 	switch {
 	case class == relocCall || class == relocBranch:
@@ -68,6 +69,11 @@ func (l *dynLinker) codeForm(rela lnkRela, info relocInfo, s *dynSym, can func(l
 			return formNothing, nil
 		}
 		return formGiven, nil
+	case class == relocTLSLD: // it is the same for every symbol
+		if local && can(formTPLocal) {
+			return formTPLocal, nil
+		}
+		return formGiven, nil
 	}
 
 	if s == nil {
@@ -90,7 +96,7 @@ func (l *dynLinker) codeForm(rela lnkRela, info relocInfo, s *dynSym, can func(l
 			return formDirect, nil
 		}
 		return formGiven, addend()
-	case relocTPLocal, relocTPSlot, relocTLSDesc:
+	case relocTPLocal, relocTPSlot, relocTLSDesc, relocTLSGD:
 		// The offset of an object of the executable is a constant, whatever the
 		// model of the code.
 		if initial && !l.preempted(s) && can(formTPLocal) {
@@ -99,12 +105,20 @@ func (l *dynLinker) codeForm(rela lnkRela, info relocInfo, s *dynSym, can func(l
 		if class == relocTPLocal {
 			return 0, l.notPIC(rela.rtype, s)
 		}
-		// An executable does not need a descriptor either: the offset is a
-		// constant that the loader puts into the GOT.
-		if class == relocTLSDesc && initial && can(formTPSlot) {
+		// An executable does not need a descriptor either, nor a call: the offset
+		// is a constant that the loader puts into the GOT.
+		if class != relocTPSlot && initial && can(formTPSlot) {
 			return formTPSlot, addend()
 		}
 		return formGiven, addend()
+	case relocDTPOff:
+		if l.preempted(s) { // it can be in the segment of another file
+			return 0, l.notPIC(rela.rtype, s)
+		}
+		if local && can(formTPLocal) {
+			return formTPLocal, nil
+		}
+		return formGiven, nil
 	}
 	return 0, fmt.Errorf("the linker does not implement %s", tgt.link.relocName(rela.rtype))
 }
@@ -118,6 +132,9 @@ func (l *dynLinker) codeTarget(class relocClass, form linkForm, s *dynSym) uint6
 	case formDirect:
 		return l.addr(s)
 	case formTPLocal:
+		if class == relocTLSLD {
+			return l.tpRel(l.tlsStart)
+		}
 		if !s.here() {
 			return 0
 		}
@@ -132,12 +149,43 @@ func (l *dynLinker) codeTarget(class relocClass, form linkForm, s *dynSym) uint6
 		return l.threadEntry(s, false)
 	case relocTLSDesc:
 		return l.threadEntry(s, true)
+	case relocTLSGD:
+		return l.threadPair(s)
+	case relocTLSLD:
+		return l.threadPair(nil)
+	case relocDTPOff:
+		return l.moduleOffset(s)
 	case relocCall, relocBranch:
 		if s != nil && l.preempted(s) {
 			return l.pltEntry(s)
 		}
 	}
 	return l.addr(s)
+}
+
+// codeFits reports whether an object's code has the place of a relocation.
+func codeFits(obj *objFile, rela lnkRela, info relocInfo) bool {
+	n := uint64(len(obj.textData))
+	return rela.offset%max(info.align, tgt.codeAlign) == 0 && rela.offset <= n && n-rela.offset >= info.size
+}
+
+// segmentLocal reports whether the code of an object can compute where the
+// thread-local storage of the output is. An offset from there does not say which
+// call it goes with, so all of them change or none.
+func (l *dynLinker) segmentLocal(obj *objFile) bool {
+	if l.direct || !l.d.executable() {
+		return false
+	}
+	for _, rela := range obj.relas {
+		info := tgt.link.classify(rela.rtype)
+		if info.class != relocTLSLD && info.class != relocDTPOff || !codeFits(obj, rela, info) {
+			continue
+		}
+		if ok, _ := tgt.link.canApply(obj.textData, rela.offset, relocUse{rela.rtype, formTPLocal, rela.addend}); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // scanCode notes what the relocations of an object's code need, and decides
@@ -147,6 +195,7 @@ func (l *dynLinker) scanCode(obj *objFile) error {
 	if !l.direct {
 		obj.forms = make([]linkForm, len(obj.relas))
 	}
+	local := l.segmentLocal(obj)
 	for i, rela := range obj.relas {
 		info := tgt.link.classify(rela.rtype)
 		if !info.code {
@@ -155,15 +204,15 @@ func (l *dynLinker) scanCode(obj *objFile) error {
 		if l.direct && !info.class.direct() || !l.direct && obj.forms[i] == formCovered {
 			continue
 		}
-		if n := uint64(len(obj.textData)); rela.offset%max(info.align, tgt.codeAlign) != 0 || rela.offset > n || n-rela.offset < info.size {
-			return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, n)
+		if !codeFits(obj, rela, info) {
+			return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, len(obj.textData))
 		}
 		s, err := l.target(obj, rela, ".text")
 		if err != nil {
 			return err
 		}
 		covers := 0
-		form, err := l.codeForm(rela, info, s, func(form linkForm) (ok bool) {
+		form, err := l.codeForm(rela, info, s, local, func(form linkForm) (ok bool) {
 			ok, covers = tgt.link.canApply(obj.textData, rela.offset, relocUse{rela.rtype, form, rela.addend})
 			return ok
 		})
@@ -199,7 +248,7 @@ func (l *dynLinker) applyCode(obj *objFile) error {
 		if class == relocGOTBase {
 			place = l.gotSec.addr
 		}
-		if use.form == formTPLocal && !s.here() {
+		if (use.form == formTPLocal && class != relocTLSLD || class == relocDTPOff) && !s.here() {
 			use.addend = 0
 		}
 		if err := tgt.link.apply(l.text.bytes, at, use, place, l.codeTarget(class, use.form, s)); err != nil {
@@ -265,7 +314,7 @@ func (l *dynLinker) address(ch *dataChunk, s *dynSym, addend uint64, at func() u
 // dataReloc is both the scan and the application of a relocation of data.
 func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
 	info := tgt.link.classify(rela.rtype)
-	if !info.plain {
+	if !info.plain || info.thread && info.class != relocDTPOff {
 		return l.unknown(obj, rela, ch.section)
 	}
 	isAddress := info.class == relocAbs && info.size == addressSize
@@ -290,7 +339,10 @@ func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
 		}
 		return nil
 	}
-	if s != nil && (l.preempted(s) && l.d.kind == kindShared || info.class == relocAbs && l.relative(s)) {
+	if info.class == relocDTPOff && s == nil {
+		return l.unknown(obj, rela, ch.section)
+	}
+	if s != nil && (l.preempted(s) && (l.d.kind == kindShared || info.class == relocDTPOff) || info.class == relocAbs && l.relative(s)) {
 		return fmt.Errorf("linker: %s: %s: %w", obj.path, ch.section, l.notPIC(rela.rtype, s))
 	}
 	if s != nil && l.preempted(s) && s.lib != nil {
@@ -301,7 +353,11 @@ func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
 	if l.scanning {
 		return nil
 	}
-	err = tgt.link.apply(ch.out.data, ch.off+rela.offset, relocUse{rtype: rela.rtype, addend: rela.addend}, place(), l.addr(s))
+	value := l.addr(s)
+	if info.class == relocDTPOff {
+		value = l.moduleOffset(s)
+	}
+	err = tgt.link.apply(ch.out.data, ch.off+rela.offset, relocUse{rtype: rela.rtype, addend: rela.addend}, place(), value)
 	if d := relocRange(0); errors.As(err, &d) {
 		return fmt.Errorf("linker: %s: %s in %s is out of range (%d bytes)", obj.path, obj.syms[rela.symIdx].describe(), ch.section, d)
 	} else if err != nil {

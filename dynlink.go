@@ -114,6 +114,7 @@ type dynSym struct {
 	got      uint64 // offset in .got; no slot is at 0
 	gotTP    uint64
 	gotDesc  uint64
+	gotPair  uint64 // for __tls_get_addr
 	export   bool
 	dynamic  bool // in the dynamic symbol table
 	dynIndex uint32
@@ -167,6 +168,7 @@ type dynLinker struct {
 	direct    bool // the scan is the first one, of direct references
 	pltSyms   []*dynSym
 	gotSize   uint64
+	gotModule uint64 // the pair of the output itself, as dynSym.gotPair
 	gotFill   []gotSlot
 	rels      []dynRel
 	copies    []*dynSym
@@ -901,6 +903,48 @@ func (l *dynLinker) threadEntry(s *dynSym, desc bool) uint64 {
 		return 0
 	}
 	return l.gotSec.addr + *slot
+}
+
+// threadPair returns the address of the two words that __tls_get_addr takes: the
+// module of a thread-local object, and where the object is in its segment. For
+// nil it is the start of the segment of the output.
+func (l *dynLinker) threadPair(s *dynSym) uint64 {
+	slot := &l.gotModule
+	if s != nil {
+		slot = &s.gotPair
+	}
+	if *slot == 0 {
+		*slot = l.slot(16)
+		dyn, off := tgt.link.dyn(), *slot
+		offset := func() uint64 { return l.moduleOffset(s) }
+		switch {
+		case s != nil && l.preempted(s):
+			l.relocate(dyn.dtpMod, s, l.gotAt(off), nil)
+			l.relocate(dyn.dtpOff, s, l.gotAt(off+8), nil)
+		case l.d.kind == kindStaticPIE:
+			// Its start-up code applies only the relative ones. The executable is
+			// the module 1.
+			l.gotFill = append(l.gotFill, gotSlot{off, func() uint64 { return 1 }}, gotSlot{off + 8, offset})
+		default:
+			l.relocate(dyn.dtpMod, nil, l.gotAt(off), nil)
+			if s != nil { // the loader knows what is to be subtracted
+				l.relocate(dyn.dtpOff, nil, l.gotAt(off+8), offset)
+			}
+		}
+	}
+	if l.scanning {
+		return 0
+	}
+	return l.gotSec.addr + *slot
+}
+
+// moduleOffset is where a thread-local object of the output is in the segment, 0
+// if nothing defines it.
+func (l *dynLinker) moduleOffset(s *dynSym) uint64 {
+	if s == nil || !s.here() {
+		return 0
+	}
+	return l.addr(s) - l.tlsStart
 }
 
 // pltEntry returns the address of the PLT entry of a function.
