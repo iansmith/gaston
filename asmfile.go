@@ -750,7 +750,8 @@ func (a *assembler) finish() {
 			a.report(asmPos{}, false, "section '%s' is ordered by '%s', which is not here", sec.name, sec.linked)
 		}
 	}
-	for _, f := range a.fixups {
+	for i, f := range a.fixups {
+		a.fixups[i] = nil // of a large file they are most of the memory
 		a.at = f.pos
 		if err := a.complete(f); err != nil {
 			a.report(asmPos{f.pos.src, f.pos.off + err.pos}, false, "%s", err.msg)
@@ -850,7 +851,7 @@ func (f *asmFixup) reaches() bool {
 		return false
 	}
 	return !slices.ContainsFunc(fixes, func(r asmFix) bool {
-		place, sym, n, near := r.near(f.loc.frag.sec, f.loc.address()+uint64(r.off))
+		place, sym, n, near := r.near(tgt.link.classify(r.rtype), f.loc.frag.sec, f.loc.address()+uint64(r.off))
 		return !near || r.apply(code, place, sym, n) != nil
 	})
 }
@@ -928,7 +929,7 @@ func (a *assembler) relocate(sec *asmSection, at uint64, code []byte, r asmFix) 
 	}
 	at += uint64(r.off)
 	info := tgt.link.classify(r.rtype)
-	place, sym, addend, near := r.near(sec, at) // before the symbol counts as used
+	place, sym, addend, near := r.near(info, sec, at) // before the symbol counts as used
 	if r.val.add == nil {
 		if near {
 			return r.apply(code, place, sym, addend)
@@ -966,8 +967,8 @@ func (a *assembler) relocate(sec *asmSection, at uint64, code []byte, r asmFix) 
 
 // near reports whether the assembler applies the relocation, whose field is at
 // the address at of sec, itself: then what linkArch.apply wants for it.
-func (r asmFix) near(sec *asmSection, at uint64) (place, sym uint64, addend int64, ok bool) {
-	if r.val.sub != nil || !tgt.link.classify(r.rtype).near {
+func (r asmFix) near(info relocInfo, sec *asmSection, at uint64) (place, sym uint64, addend int64, ok bool) {
+	if r.val.sub != nil || !info.near {
 		return 0, 0, 0, false
 	}
 	if r.val.add == nil {

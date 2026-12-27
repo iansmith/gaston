@@ -13,7 +13,7 @@ type arm64Asm struct{}
 // arm64Insn is an instruction of asmtable.go.
 type arm64Insn struct {
 	asmInst
-	known asmInst // the same with the values that resolve has found
+	read []asmOpnd // the operands without what resolve has found
 }
 
 // instruction reads an instruction, or "alias .req register", which is none.
@@ -33,13 +33,13 @@ func (arm64Asm) instruction(s *asmScanner, at int, name string) (asmInsn, *asmEr
 	if err := s.asm.poolOperand(&inst); err != nil {
 		return nil, err
 	}
-	return &arm64Insn{inst, inst}, nil
+	return &arm64Insn{inst, inst.ops}, nil
 }
 
 // resolve can be called again when the places of symbols have changed.
 func (i *arm64Insn) resolve() *asmError {
-	i.known = i.asmInst
-	return i.known.resolve()
+	i.ops = i.read
+	return i.asmInst.resolve()
 }
 
 func (i *arm64Insn) pending() (bool, *asmError) {
@@ -50,10 +50,12 @@ func (i *arm64Insn) pending() (bool, *asmError) {
 	return pending, nil
 }
 
-func (*arm64Insn) sizes() []int { return []int{4} }
+var arm64Sizes = []int{4}
+
+func (*arm64Insn) sizes() []int { return arm64Sizes }
 
 func (i *arm64Insn) encode(int) ([]byte, []asmFix, *asmError) {
-	word, fix, err := encodeAsm(i.known)
+	word, fix, err := encodeAsm(i.asmInst)
 	if err != nil {
 		return nil, nil, err
 	}
