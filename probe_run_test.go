@@ -684,6 +684,8 @@ var probeFrontCases = []probeCase{
 		}
 		return nil
 	}},
+	compileCase("header of the target", "#include <probeintrin.h>\nint f(int x) { return PROBE_TWICE(x); }\n"),
+	compileCase("no header of another", "#if __has_include(<arm_neon.h>)\n#error it is arm64's\n#endif\nint x;\n"),
 	compileCase("function of the target", "int f(int x) { return __probe_twice(x); }\n"),
 	compileCase("builtin of the target", "_Static_assert(sizeof(__probe_word) == 2, \"\");\nint f(int x) { return __builtin_probe_twice(x); }\n"),
 	compileCase("va_list is a pointer", "_Static_assert(sizeof(__builtin_va_list) == sizeof(void *), \"\");\n"),
