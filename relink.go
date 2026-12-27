@@ -261,6 +261,9 @@ func (l *relLinker) add(name string, data []byte) error {
 			continue
 		}
 		key := relKey{name: sec.Name, typ: sec.Type, flags: sec.Flags}
+		if machineSection(sec.Type) {
+			key.typ = elf.SHT_PROGBITS // together with those, and the first decides
+		}
 		if sec.Flags&elf.SHF_MERGE != 0 {
 			key.entsize = sec.Entsize
 		}

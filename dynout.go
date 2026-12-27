@@ -167,6 +167,8 @@ func (l *dynLinker) placeChunks() {
 		}
 		if ch.zero {
 			typ = elf.SHT_NOBITS
+		} else if ch.typ != 0 { // the first of a name decides, as with GNU ld
+			typ = ch.typ
 		}
 		for _, a := range pointerArraySections {
 			if a.name == name {

@@ -311,6 +311,9 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		switch sec.Type {
 		case elf.SHT_PROGBITS, elf.SHT_NOBITS, elf.SHT_INIT_ARRAY, elf.SHT_FINI_ARRAY, elf.SHT_PREINIT_ARRAY:
 		default:
+			if machineSection(sec.Type) {
+				break
+			}
 			unsupported("section %s of type %v", sec.Name, sec.Type)
 			continue
 		}
@@ -350,7 +353,10 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				}
 			}
 			ch := &dataChunk{section: sec.Name, data: d, size: sec.Size, align: max(sec.Addralign, 1), tls: sec.Flags&elf.SHF_TLS != 0}
-			ch.readOnly = sec.Type == elf.SHT_PROGBITS && sec.Flags&(elf.SHF_WRITE|elf.SHF_TLS) == 0
+			if machineSection(sec.Type) {
+				ch.typ = sec.Type
+			}
+			ch.readOnly = (sec.Type == elf.SHT_PROGBITS || ch.typ != 0) && sec.Flags&(elf.SHF_WRITE|elf.SHF_TLS) == 0
 			obj.chunks = append(obj.chunks, ch)
 			folds[uint16(i)] = foldInfo{target: ".data", chunk: ch}
 		}
