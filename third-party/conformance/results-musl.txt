@@ -278,7 +278,7 @@ gcc-torture/20000808-1 PASS
 gcc-torture/20000815-1 PASS
 gcc-torture/20000818-1 PASS
 gcc-torture/20000819-1 PASS
-gcc-torture/20000822-1 SKIP-FEATURE
+gcc-torture/20000822-1 PASS
 gcc-torture/20000910-1 PASS
 gcc-torture/20000910-2 PASS
 gcc-torture/20000914-1 PASS
@@ -315,7 +315,7 @@ gcc-torture/20010122-1 PASS
 gcc-torture/20010123-1 PASS
 gcc-torture/20010129-1 PASS
 gcc-torture/20010206-1 PASS
-gcc-torture/20010209-1 SKIP-FEATURE
+gcc-torture/20010209-1 PASS
 gcc-torture/20010221-1 PASS
 gcc-torture/20010222-1 PASS
 gcc-torture/20010224-1 PASS
@@ -328,7 +328,7 @@ gcc-torture/20010518-1 PASS
 gcc-torture/20010518-2 PASS
 gcc-torture/20010520-1 PASS
 gcc-torture/20010604-1 PASS
-gcc-torture/20010605-1 SKIP-FEATURE
+gcc-torture/20010605-1 PASS
 gcc-torture/20010605-2 PASS
 gcc-torture/20010711-1 PASS
 gcc-torture/20010717-1 PASS
@@ -446,7 +446,7 @@ gcc-torture/20030401-1 PASS
 gcc-torture/20030403-1 PASS
 gcc-torture/20030404-1 PASS
 gcc-torture/20030408-1 PASS
-gcc-torture/20030501-1 SKIP-FEATURE
+gcc-torture/20030501-1 PASS
 gcc-torture/20030606-1 PASS
 gcc-torture/20030613-1 PASS
 gcc-torture/20030626-1 PASS
@@ -499,7 +499,7 @@ gcc-torture/20040409-3 PASS
 gcc-torture/20040409-3w PASS
 gcc-torture/20040411-1 PASS
 gcc-torture/20040423-1 PASS
-gcc-torture/20040520-1 SKIP-FEATURE
+gcc-torture/20040520-1 PASS
 gcc-torture/20040625-1 PASS
 gcc-torture/20040629-1 PASS
 gcc-torture/20040703-1 PASS
@@ -579,7 +579,7 @@ gcc-torture/20060930-2 PASS
 gcc-torture/20061031-1 PASS
 gcc-torture/20061101-1 PASS
 gcc-torture/20061101-2 PASS
-gcc-torture/20061220-1 SKIP-FEATURE
+gcc-torture/20061220-1 PASS
 gcc-torture/20070201-1 PASS
 gcc-torture/20070212-1 PASS
 gcc-torture/20070212-2 PASS
@@ -628,7 +628,7 @@ gcc-torture/20090113-1 PASS
 gcc-torture/20090113-2 PASS
 gcc-torture/20090113-3 PASS
 gcc-torture/20090207-1 PASS
-gcc-torture/20090219-1 SKIP-FEATURE
+gcc-torture/20090219-1 PASS
 gcc-torture/20090527-1 PASS
 gcc-torture/20090623-1 PASS
 gcc-torture/20090711-1 PASS
@@ -695,9 +695,9 @@ gcc-torture/920302-1 PASS
 gcc-torture/920409-1 PASS
 gcc-torture/920410-1 PASS
 gcc-torture/920411-1 PASS
-gcc-torture/920415-1 SKIP-FEATURE
+gcc-torture/920415-1 PASS
 gcc-torture/920428-1 PASS
-gcc-torture/920428-2 SKIP-FEATURE
+gcc-torture/920428-2 PASS
 gcc-torture/920429-1 PASS
 gcc-torture/920501-1 PASS
 gcc-torture/920501-2 PASS
@@ -705,7 +705,7 @@ gcc-torture/920501-3 PASS
 gcc-torture/920501-4 PASS
 gcc-torture/920501-5 PASS
 gcc-torture/920501-6 PASS
-gcc-torture/920501-7 SKIP-FEATURE
+gcc-torture/920501-7 PASS
 gcc-torture/920501-8 PASS
 gcc-torture/920501-9 PASS
 gcc-torture/920506-1 PASS
@@ -713,7 +713,7 @@ gcc-torture/920520-1 PASS
 gcc-torture/920603-1 PASS
 gcc-torture/920604-1 PASS
 gcc-torture/920612-1 PASS
-gcc-torture/920612-2 SKIP-FEATURE
+gcc-torture/920612-2 PASS
 gcc-torture/920618-1 PASS
 gcc-torture/920625-1 PASS
 gcc-torture/920710-1 PASS
@@ -721,7 +721,7 @@ gcc-torture/920711-1 PASS
 gcc-torture/920721-1 PASS
 gcc-torture/920721-2 PASS
 gcc-torture/920721-3 PASS
-gcc-torture/920721-4 SKIP-FEATURE
+gcc-torture/920721-4 PASS
 gcc-torture/920726-1 PASS
 gcc-torture/920728-1 PASS
 gcc-torture/920730-1 PASS
@@ -738,7 +738,7 @@ gcc-torture/921006-1 PASS
 gcc-torture/921007-1 PASS
 gcc-torture/921013-1 PASS
 gcc-torture/921016-1 PASS
-gcc-torture/921017-1 SKIP-FEATURE
+gcc-torture/921017-1 PASS
 gcc-torture/921019-1 PASS
 gcc-torture/921019-2 PASS
 gcc-torture/921029-1 PASS
@@ -756,7 +756,7 @@ gcc-torture/921204-1 PASS
 gcc-torture/921207-1 PASS
 gcc-torture/921208-1 PASS
 gcc-torture/921208-2 PASS
-gcc-torture/921215-1 SKIP-FEATURE
+gcc-torture/921215-1 PASS
 gcc-torture/921218-1 PASS
 gcc-torture/921218-2 PASS
 gcc-torture/930106-1 PASS
@@ -796,7 +796,7 @@ gcc-torture/930921-1 PASS
 gcc-torture/930929-1 PASS
 gcc-torture/930930-1 PASS
 gcc-torture/930930-2 PASS
-gcc-torture/931002-1 SKIP-FEATURE
+gcc-torture/931002-1 PASS
 gcc-torture/931004-1 PASS
 gcc-torture/931004-10 PASS
 gcc-torture/931004-11 PASS
@@ -1028,7 +1028,7 @@ gcc-torture/cmpsf-1 PASS
 gcc-torture/cmpsi-1 PASS
 gcc-torture/cmpsi-2 PASS
 gcc-torture/comp-goto-1 PASS
-gcc-torture/comp-goto-2 SKIP-FEATURE
+gcc-torture/comp-goto-2 PASS
 gcc-torture/compare-1 PASS
 gcc-torture/compare-2 PASS
 gcc-torture/compare-3 PASS
@@ -1190,15 +1190,15 @@ gcc-torture/mode-dependent-address PASS
 gcc-torture/mul-sext PASS
 gcc-torture/multdi-1 PASS
 gcc-torture/multi-ix PASS
-gcc-torture/nest-align-1 SKIP-FEATURE
-gcc-torture/nest-stdar-1 SKIP-FEATURE
-gcc-torture/nestfunc-1 SKIP-FEATURE
-gcc-torture/nestfunc-2 SKIP-FEATURE
-gcc-torture/nestfunc-3 SKIP-FEATURE
+gcc-torture/nest-align-1 PASS
+gcc-torture/nest-stdar-1 PASS
+gcc-torture/nestfunc-1 PASS
+gcc-torture/nestfunc-2 PASS
+gcc-torture/nestfunc-3 PASS
 gcc-torture/nestfunc-4 PASS
-gcc-torture/nestfunc-5 SKIP-FEATURE
-gcc-torture/nestfunc-6 SKIP-FEATURE
-gcc-torture/nestfunc-7 SKIP-FEATURE
+gcc-torture/nestfunc-5 PASS
+gcc-torture/nestfunc-6 PASS
+gcc-torture/nestfunc-7 PASS
 gcc-torture/p18298 PASS
 gcc-torture/packed-1 PASS
 gcc-torture/packed-2 PASS
@@ -1212,7 +1212,7 @@ gcc-torture/pr103052 PASS
 gcc-torture/pr103209 PASS
 gcc-torture/pr103255 PASS
 gcc-torture/pr103376 PASS
-gcc-torture/pr103405 SKIP-FEATURE
+gcc-torture/pr103405 PASS
 gcc-torture/pr103417 PASS
 gcc-torture/pr10352-1 PASS
 gcc-torture/pr104196 PASS
@@ -1273,8 +1273,8 @@ gcc-torture/pr21331 PASS
 gcc-torture/pr21964-1 PASS
 gcc-torture/pr22061-1 PASS
 gcc-torture/pr22061-2 PASS
-gcc-torture/pr22061-3 SKIP-FEATURE
-gcc-torture/pr22061-4 SKIP-FEATURE
+gcc-torture/pr22061-3 PASS
+gcc-torture/pr22061-4 PASS
 gcc-torture/pr22098-1 PASS
 gcc-torture/pr22098-2 PASS
 gcc-torture/pr22098-3 PASS
@@ -1290,7 +1290,7 @@ gcc-torture/pr23324 PASS
 gcc-torture/pr23467 PASS
 gcc-torture/pr23604 PASS
 gcc-torture/pr23941 PASS
-gcc-torture/pr24135 SKIP-FEATURE
+gcc-torture/pr24135 PASS
 gcc-torture/pr24141 PASS
 gcc-torture/pr24142 PASS
 gcc-torture/pr24716 PASS
@@ -1481,7 +1481,7 @@ gcc-torture/pr49886 PASS
 gcc-torture/pr50865 PASS
 gcc-torture/pr51023 PASS
 gcc-torture/pr51323 PASS
-gcc-torture/pr51447 SKIP-FEATURE
+gcc-torture/pr51447 PASS
 gcc-torture/pr51466 PASS
 gcc-torture/pr51581-1 PASS
 gcc-torture/pr51581-2 PASS
@@ -1654,7 +1654,7 @@ gcc-torture/pr70602 PASS
 gcc-torture/pr70903 PASS
 gcc-torture/pr71083 PASS
 gcc-torture/pr71335 PASS
-gcc-torture/pr71494 SKIP-FEATURE
+gcc-torture/pr71494 PASS
 gcc-torture/pr71550 PASS
 gcc-torture/pr71554 PASS
 gcc-torture/pr71626-1 PASS
