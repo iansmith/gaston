@@ -38,10 +38,15 @@ func asmImmediateFits(letter rune, v int64) bool {
 	return false
 }
 
+// asmModifiers are the operand modifiers.
+const asmModifiers = "lxwcabhsdq"
+
 // text writes the operand in place p as the instruction has it.
 func (p asmPlace) text(modifier byte) (string, bool) {
 	narrow := modifier == 'w'
 	switch {
+	case modifier != 0 && strings.IndexByte(asmModifiers, modifier) < 0:
+		return "", false
 	case p.kind == asmJump && (modifier == 0 || strings.IndexByte("lxwca", modifier) >= 0):
 		return p.sym, true
 	case p.kind == asmJump || modifier == 'l':
@@ -149,7 +154,10 @@ func parseConstraint(text string, isOutput bool, output func(name string) int) (
 				a.reg, a.mem, a.imms = true, true, a.imms+"i"
 			case strings.IndexByte("moVQ", ch) >= 0:
 				a.mem = true
-			case strings.IndexByte("inIJKLMNZ", ch) >= 0:
+			case ch == 'Z': // zero, as xzr or wzr
+				a.imms += "Z"
+				a.inReg, a.regAs = 'Z', "xw"
+			case strings.IndexByte("inIJKLMN", ch) >= 0:
 				a.imms += string(ch)
 			case ch >= '0' && ch <= '9' || ch == '[':
 				end := i + 1

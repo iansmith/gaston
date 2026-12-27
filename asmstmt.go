@@ -55,11 +55,11 @@ type asmPlace struct {
 	reg  int
 	// among are the registers that the constraint allows, nil for any.
 	among []int
-	imm  int64    // also the distance from the symbol
-	addr constVal // of asmSymbolic
-	sym  string   // its name in the object, set by genAsm
-	tied bool     // an input in the register of an output
-	bits TypeKind // the type that moves the value of an aggregate, or of a tied input of another kind; 0 for its own
+	imm   int64    // also the distance from the symbol
+	addr  constVal // of asmSymbolic
+	sym   string   // its name in the object, set by genAsm
+	tied  bool     // an input in the register of an output
+	bits  TypeKind // the type that moves the value of an aggregate, or of a tied input of another kind; 0 for its own
 }
 
 // noInlineAsm is the option -fno-inline-asm, with which cmd/muslbuild compiles
@@ -97,11 +97,18 @@ func newAsmNode(pos srcPos, template string, basic bool, outputs, inputs, clobbe
 // asmAlt is one alternative of a constraint: the places it allows.
 type asmAlt struct {
 	reg, mem bool
-	among    []int  // the registers that it can be with reg, in this order; nil for any
-	vec      int    // so many of the SIMD&FP registers, from the first
-	imms     string // the letters of immediate operands
-	tie      int    // the output whose register it is, or -1
-	other    string // a letter that gaston does not know
+	among    []int // the registers that it can be with reg, in this order; nil for any
+	vec      int   // so many of the SIMD&FP registers, from the first
+	// imms are the letters of immediate operands, which asmOperandRules.fits
+	// knows. With "i" or "S" the address of a symbol is one too.
+	imms string
+	// A constant that the letter inReg of imms takes is written as a register
+	// with the modifiers regAs. Where the template names the operand in another
+	// way, or without one, it gets a register if reg allows that.
+	inReg rune
+	regAs string
+	tie   int    // the output whose register it is, or -1
+	other string // a letter that gaston does not know
 }
 
 type asmConstraint struct {
@@ -121,7 +128,8 @@ type asmPiece struct {
 
 // asmPieces splits the template of an extended asm. index returns the operand
 // with a symbolic name, -1 if there is none; n is the number of operands.
-// "%=" is number, which no other statement of the file has.
+// A modifier is one that some operand can have. "%=" is number, which no other
+// statement of the file has.
 func asmPieces(template, number string, n int, index func(name string) int) ([]asmPiece, *asmError) {
 	var out []asmPiece
 	for pos := 0; pos < len(template); {
@@ -169,12 +177,23 @@ func asmPieces(template, number string, n int, index func(name string) int) ([]a
 		default:
 			return nil, asmErrorf(start, "'%s' is not an operand", template[start:min(pos+1, len(template))])
 		}
-		if p.modifier != 0 && strings.IndexByte("lxwcabhsdq", p.modifier) < 0 {
+		if p.modifier != 0 && !isAsmModifier(p.modifier) {
 			return nil, asmErrorf(start, "operand modifier '%c'", p.modifier)
 		}
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// isAsmModifier reports whether there is a kind of operand that the target
+// writes with the modifier.
+func isAsmModifier(modifier byte) bool {
+	for kind := asmInReg; kind <= asmJump; kind++ {
+		if _, ok := tgt.asm.operands().text(asmPlace{kind: kind}, modifier); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // asmName is a symbol as the text of an asm has it.
@@ -208,7 +227,7 @@ func assembleAlone(t *asmText) (code string, ok bool) {
 		return "", false
 	}
 	sec := a.sections[0]
-	if len(sec.out.relas) > 0 || sec.align > 4 || sec.size%4 != 0 || slices.ContainsFunc(sec.marks, func(m asmMark) bool { return m.kind != 'x' }) {
+	if len(sec.out.relas) > 0 || sec.align > tgt.codeAlign || sec.size%tgt.codeAlign != 0 || slices.ContainsFunc(sec.marks, func(m asmMark) bool { return m.kind != 'x' }) {
 		return "", false
 	}
 	return string(sec.out.data), true
@@ -216,8 +235,8 @@ func assembleAlone(t *asmText) (code string, ok bool) {
 
 // ── registers ───────────────────────────────────────────────────────────────
 
-// readsPlatformRegister reports whether n declares a variable in X18 without a
-// value. The variable has what is in the register, which is how a function gets
+// readsPlatformRegister reports whether n declares a variable in the register of
+// the static chain without a value. The variable has what is in the register, which is how a function gets
 // the static chain that it was called with. In any other register is what the
 // generated code last had there.
 func readsPlatformRegister(n *Node) bool {
@@ -226,7 +245,7 @@ func readsPlatformRegister(n *Node) bool {
 	return n.IsRegister && ok && reg == chain && !isFPType(n.Type) && intBits(n.Type) <= 64
 }
 
-// platformRegister generates the read of X18.
+// platformRegister generates the read of that register.
 func (g *irGen) platformRegister() IRAddr {
 	t := g.newTemp()
 	_, chain := tgt.asm.operands().special()
@@ -326,11 +345,11 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		return
 	}
 	// How the template names each operand.
-	named, plain := make([]bool, len(n.Children)), make([]bool, len(n.Children)) // the labels do not matter
+	named, modifiers := make([]bool, len(n.Children)), make([]string, len(n.Children)) // the labels do not matter
 	for _, p := range stmt.pieces {
 		if p.operand >= 0 {
 			named[p.operand] = true
-			plain[p.operand] = plain[p.operand] || p.modifier != 'x' && p.modifier != 'w'
+			modifiers[p.operand] += string(rune(p.modifier)) // 0 for none
 		}
 	}
 
@@ -344,7 +363,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		stmt.place = make([]asmPlace, len(operands))
 		reason := ""
 		for i, o := range operands {
-			if stmt.place[i], reason = st.asmPlaceOf(o, constraints[i].alts[k], i < stmt.outputs, plain[i]); reason != "" {
+			if stmt.place[i], reason = st.asmPlaceOf(o, constraints[i].alts[k], i < stmt.outputs, modifiers[i]); reason != "" {
 				break
 			}
 			stmt.place[i].among = constraints[i].alts[k].among
@@ -492,9 +511,9 @@ func (stmt *asmStmt) split(n *Node, number string, index func(name string) int) 
 }
 
 // asmPlaceOf returns the place that the alternative alt gives to operand o, or
-// why it gives none. plain says that the template names the operand without the
-// modifiers x and w, with which alone zero is a register.
-func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPlace, string) {
+// why it gives none. modifiers are those with which the template names the
+// operand.
+func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput bool, modifiers string) (asmPlace, string) {
 	e := o.Children[0]
 	if alt.tie >= 0 {
 		return asmPlace{kind: asmInReg, reg: alt.tie, tied: true}, ""
@@ -509,7 +528,7 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 			n = int64(int32(n))
 		}
 		for _, letter := range alt.imms {
-			if tgt.asm.operands().fits(letter, n) && !(letter == 'Z' && plain && alt.reg) {
+			if tgt.asm.operands().fits(letter, n) && !(letter == alt.inReg && alt.reg && strings.Trim(modifiers, alt.regAs) != "") {
 				return asmPlace{kind: asmImmediate, imm: n}, ""
 			}
 		}

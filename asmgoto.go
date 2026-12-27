@@ -18,7 +18,8 @@ import (
 // behind the statement. The outputs are in registers then, and registers that
 // the function has to preserve may hold operands, on this way out as on the
 // other: the stub does what follows the instructions and goes on to the label.
-// It is near, so that TBZ and TBNZ reach it in a function of any size.
+// It is near, so that the branches with the shortest reach get there in
+// a function of any size.
 //
 //	    <instructions>          IRAsm, with the stubs as its labels
 //	    <outputs, registers>

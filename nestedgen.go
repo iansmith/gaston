@@ -26,8 +26,8 @@ import (
 // through what it calls, is an ordinary local function.
 //
 // The address of a function that needs a chain is that of a trampoline: a few
-// instructions in the frame of the enclosing function that load the register and go on to
-// the function. It is written when the enclosing function is entered, so each
+// instructions in the frame of the enclosing function that load the register and
+// go on to the function. It is written when the enclosing function is entered, so each
 // activation has its own, and lives as long as that. The program needs an
 // executable stack for it, which .note.GNU-stack says and PT_GNU_STACK gives.
 //
@@ -36,8 +36,8 @@ import (
 // registers that it preserves for its caller as they were at its entry, as for
 // __builtin_setjmp, since functions of another compiler may have changed them in
 // between; the address of a landing pad for each such label; and the stack
-// pointer for each number of live variable length arrays. The jump sets the frame pointer and
-// goes to the pad, which restores the registers and the stack pointer. As with
+// pointer for each number of live variable length arrays. The jump sets the
+// frame pointer and goes to the pad, which restores the registers and the stack pointer. As with
 // gcc, no cleanup of a variable is called on the way.
 
 const (
