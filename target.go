@@ -23,6 +23,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"gaston/internal/muslsrc"
 )
 
 // target is a machine, with Linux on it.
@@ -525,6 +527,8 @@ type frontArch interface {
 	argByRef(tag string, defs map[string]*StructDef) bool
 	resultByRef(tag string, defs map[string]*StructDef) bool
 	builtins() targetBuiltins
+	// libc is the musl of -musl, nil if there is none for the target.
+	libc() *muslsrc.Port
 }
 
 // attrSites are places of an attribute, added up.

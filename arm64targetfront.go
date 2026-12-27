@@ -2,6 +2,8 @@
 // in terms of the code that there is.
 package main
 
+import "gaston/internal/muslsrc"
+
 type arm64Front struct{}
 
 func (arm64Front) reset() { commandTarget, alignStrictly = archTarget("armv8-a"), false }
@@ -44,6 +46,8 @@ func (arm64Front) attributes() map[string][2]int {
 		"arm_sve_vector_bits": {1, 1}, // the type gets a fixed vector length
 	}
 }
+
+func (arm64Front) libc() *muslsrc.Port { return muslsrc.AArch64 }
 
 // Neither has a meaning yet.
 func (arm64Front) attribute(string, string) (attrSites, string) { return 0, "" }
