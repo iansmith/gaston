@@ -40,7 +40,8 @@ type target struct {
     machine           elf.Machine   // checkMachine refuses the files of another one
     emulations        []string      // of the linker's -m
     codeAlign, maxPage uint64
-    facts             typeFacts     // plain char
+    mapping           bool          // $x and $d in objects
+    facts             typeFacts     // plain char, the sizes of vector modes
     code codeArch; asm asmArch; link linkArch; front frontArch
 }
 
@@ -48,6 +49,7 @@ type codeArch interface {           // IR in; bytes, symbols and relocations out
     genCode(in *codeInput) (*codeResult, error)          // the functions of one section
     checkText(irp *IRProgram) error                      // the Plan 9 text mode, -asm
     genText(irp *IRProgram, w io.Writer) error
+    vectorText(op string, elem TypeKind, bytes int) (text string, width int)   // of an IRSimd; "" for none
 }
 // codeResult: text []byte; align; labels, ends, used; refs []codeRef{off, rtype, addend, kind, name}
 // in the order of their offsets, which the order of the symbols follows from.
@@ -62,20 +64,21 @@ type asmArch interface {
     operands() asmOperandRules                           // what an asm statement of C may ask for
 }
 type asmInsn interface {            // an instruction that has been read
-    pending() bool; resolve() *asmError
+    pending() (bool, *asmError); resolve() *asmError
     sizes() []int                                        // the lengths it can have, the shortest first
     encode(size int) ([]byte, []asmFix, *asmError)
 }
 
 type linkArch interface {
-    classify(rtype uint32) relocInfo                     // {class, size, align, plain, near}
+    classify(rtype uint32) relocInfo   // {class, size, align, plain, near, thread, mark, code, slotAddend}
     relocName(rtype uint32) string
-    canApply(text []byte, off uint64, rtype uint32, form linkForm) bool
-    apply(text []byte, off uint64, rtype uint32, form linkForm, place, target uint64) error
+    canApply(text []byte, off uint64, use relocUse) (ok bool, covers int)      // relocUse{rtype, form, addend}
+    apply(text []byte, off uint64, use relocUse, place, sym uint64) error
     dyn() *dynRelocs; plt() *pltShape
     tpOffset(vaddr, size, align uint64) uint64
     loader() string
-    routines(set routineSet, needs routineNeeds) []linkRoutine
+    routines(set routineSet, needs routineNeeds) []linkRoutine                 // with fallback and slots
+    repairOption(name, value string) (mode repairMode, known bool, err error)
     room(text []byte, base uint64, objs []*objFile, mode repairMode) uint64
     repair(text []byte, base uint64, objs []*objFile, spare uint64, mode repairMode) (uint64, error)
 }
@@ -83,10 +86,15 @@ type linkArch interface {
 type frontArch interface {
     reset(); machineOption(o *options, arg, rest string) error
     macros() string; headers() map[string]string
-    vaList() *StructDef
+    features() targetFeatures; featuresOf(text string) (targetFeatures, bool)
+    vaList() (typ *CType, def *StructDef)
     argByRef(tag string, defs map[string]*StructDef) bool
     resultByRef(tag string, defs map[string]*StructDef) bool
     builtins() targetBuiltins                            // declare, typeUsed, parsed, check, gen
+}
+type targetFeatures interface {     // what a function is compiled for; opaque, comparable, nil for nothing said
+    change(s string) (_ targetFeatures, errs []string)   // by a string of the attribute or the pragma
+    macros() string; text() string; half() bool
 }
 ```
 
@@ -101,6 +109,18 @@ What differs from the first sketch, and why:
 - `classify` of the front end became `argByRef` and `resultByRef`, all that irgen asks. Which registers an argument
   goes to stays in the code generator. `options()` became `machineOption` and `reset`.
 
+What the critic's review changed (its report is `gaston-heavy/left/arch-critic.md`):
+
+- `apply` gets the addend apart from the symbol, since on x86-64 it belongs to the field; and one relocation can cover those
+  that follow, as `TLSGD` does the call after it. Forms are decided once, in the scan, and remembered.
+- `classify` knows the thread-local types that only the assembler writes, which types code can have, and marks.
+- `linkRoutine` says what is called where a function is missing, whose GOT slots it has, and which variables it is given.
+- `vectorText` is the seam of vector operators: the front end asks for a text and the width it is for, and goes by elements without one.
+- `asmOperandRules` has `reserved` and `special`, and a constraint can allow certain registers (`asmAlt.among`), as `a` and `D` do.
+- `targetFeatures` replaces `armTarget` in the syntax tree, the lexer and the preprocessor (targetpragma.go).
+- `repairOption`, `pltShape.baseInPLT`, `target.mapping`, `typeFacts.vectorModes`.
+- `sizes` of an instruction whose relocation stays in the object: the longest one is taken.
+
 The rules it was written to:
 
 1. Offsets are bytes everywhere outside arm64 files. arm64's own `codeBuilder` keeps words inside;
@@ -111,15 +131,15 @@ The rules it was written to:
 4. On paper it must fit x86-64 and riscv64: see the table. Nothing is built for them.
 5. No hook without a caller now. No per-instruction interface.
 
-**Rule 5 is not met yet.** Thirteen methods have no neutral caller, since the caller is one of the large
-conversions left to the lanes. `pendingHooks` in `boundary_list_test.go` lists them, and the test fails when one gets
+**Rule 5 is not met yet.** Thirteen methods and two functions in structures have no neutral caller, since the caller is one of the
+large conversions left to the lanes. `pendingHooks` in `boundary_list_test.go` lists them, and the test fails when one gets
 a caller and stays listed, or loses its caller. `target_test.go` tries `genCode`, `apply` and `routines` by themselves.
 
 | Lane | Hooks it has to call |
 |---|---|
 | ASM | `instruction`, `directives`, the four of `asmInsn`; `apply` for what `near` marks |
 | CODE | `genCode` |
-| LINK | `apply`, `canApply`, `routines`, `room`, `repair`; also `pltShape.write`, a field that the test does not see |
+| LINK | `apply`, `canApply`, `routines`, `room`, `repair`, `linkRoutine.code`, `pltShape.write` |
 | FRONT | `headers` |
 
 `--target=NAME` takes `aarch64-linux-gnu`, `aarch64-linux-musl` and `aarch64`. It selects the machine only. The C library stays
@@ -136,29 +156,32 @@ a caller and stays listed, or loses its caller. `target_test.go` tries `genCode`
 | `dataReloc`, `relocNamed` | `R_X86_64_64`, `32`, `16`, `8`, `PC32`, `PC64` | `R_RISCV_64`, `32`; **a difference of labels** is `ADD`+`SUB`, two relocations, when text can shrink. Without relaxation it is a constant |
 | `nops` | the long nops | `c.nop` and `nop` |
 | `cfi` | code align 1, column 16, CFA `rsp`+8, `start` has the return address at -8 | code align 1 or 2, column 1, CFA `sp`+0 |
-| `operands` | `a b c d S D`, `q`, `x`; modifiers `b w k q h` | `f`, `I`, `J`, `K`, `A`; `z` |
-| `classify` | `PC32` PC, `PLT32` Call, `GOTPCRELX` GOT, `TPOFF32` TPLocal, `GOTTPOFF` TPSlot, `GOTPC32_TLSDESC` and `TLSDESC_CALL` TLSDesc. The general dynamic form (`TLSGD`), which gcc uses unless told otherwise, is **a new class** with two slots | `CALL_PLT` Call, `BRANCH` Branch, `GOT_HI20` GOT, `TPREL_HI20` TPLocal. `PCREL_LO12` is **a new class**: the linker finds the relocation at the label and gives `apply` its place and target. `RELAX` and `ALIGN` need one that is ignored |
-| `canApply` | is it `mov` or `call`/`jmp` through the slot? | only forms that the pair allows |
-| `apply` | `GOTPCRELX` with `formDirect` makes `mov` `lea`, in the bytes before `off`; the addend is in `target` | `auipc`+`jalr` is one relocation of 8 bytes |
-| `dyn` | `64`, `GLOB_DAT`, `JUMP_SLOT`, `RELATIVE`, `COPY`, `TPOFF64`, `TLSDESC` | `globDat` is `R_RISCV_64`, the same as `abs`; `TLSDESC` is recent, `DTPMOD` and `DTPREL` would be **new fields** |
-| `plt` | header 16, entry 16; `lazy` is the entry + 6, not the header | header 32, entry 16; `gotHeader` 16 |
+| `operands` | `a b c d S D` by `among`, `q`, `x`; modifiers `b w k q h`; `chain` is r10 | `f`, `I`, `J`, `K`, `A`; `z` |
+| `classify` | `PC32` PC, `PLT32` Call, `GOTPCRELX` GOT, `TPOFF32` TPLocal, `GOTTPOFF` TPSlot, `GOTPC32_TLSDESC` and `TLSDESC_CALL` TLSDesc. `TLSGD` (GD) TLSGD, two slots of `dtpMod` and `dtpOff`; `TLSLD` (LD) TLSLD, one such pair for the output, and `DTPOFF32` DTPOff. `slotAddend` for all that want a slot: `mov` has -4 there, `cmpl $imm` -8 | `CALL_PLT` Call, `BRANCH` Branch, `GOT_HI20` GOT, `TPREL_HI20` TPLocal. `PCREL_LO12` is **a new class**: the linker finds the relocation at the label and gives `apply` its place and target. `RELAX` and `ALIGN` need one that is ignored |
+| `canApply` | is it `mov` or `call`/`jmp` through the slot? For GD and LD to a local form `covers` is 1: the `PLT32` or `GOTPCRELX` of `__tls_get_addr`, which then needs no PLT entry and no definition | only forms that the pair allows |
+| `apply` | `GOTPCRELX` with `formDirect` makes `mov` `lea`, in the bytes before `off`. GD to IE or LE, and LD to LE, write both instructions; the distance from the thread pointer is `sym`, without the -4 | `auipc`+`jalr` is one relocation of 8 bytes |
+| `dyn` | `64`, `GLOB_DAT`, `JUMP_SLOT`, `RELATIVE`, `COPY`, `TPOFF64`, `TLSDESC` | `globDat` is `R_RISCV_64`, the same as `abs`; `TLSDESC` is recent; `dtpMod` and `dtpOff` |
+| `plt` | header 16, entry 16; `lazy` is the entry + 6, not the header; `baseInPLT` | header 32, entry 16; `gotHeader` 16 |
 | `tpOffset` | variant II: negative, needs `size` | variant I with nothing before the segment |
-| `routines` | `_start`, `setjmp`, `__restore_rt`, `clone`; no `flag` | the same; `flag` unused |
-| `room`, `repair` | 0 and nothing | deleting text is not possible with it. Shrinking is optional, but `ALIGN` is not: the padding has to be cut, or **the assembler must not make it** |
+| `routines` | `_start`, `setjmp`, `__restore_rt`, `clone`; no `flag`. The TLS of the default runtime needs a word more: `%fs:0` has its own address, and `layoutTLS` keeps no place for it | the same; `flag` unused |
+| `room`, `repair` | 0 and nothing | nothing. They are for faults of processors and **cannot shrink text**. gaston's own assembler need not write `RELAX`, and `ALIGN` only counts with it; objects of other compilers with it cannot be linked |
+| `vectorText` | SSE2 has 16 bytes and none for 8; `width` 32 with AVX2 | "" for all, or the V extension |
+| `mapping` | no | `$x` and `$d` |
 | `loader`, `emulations` | `/lib/ld-musl-x86_64.so.1`; `elf_x86_64` | `/lib/ld-musl-riscv64.so.1`; `elf64lriscv` |
-| `vaList` | 24 bytes, but an **array of one**, which decays as a parameter | `void *`, **no structure at all** |
+| `vaList` | an array of one structure of 24 bytes | `void *`, and no structure |
 | `argByRef`, `resultByRef` | never; for class MEMORY | over 16 bytes, both |
 | `charSigned` | yes | no |
 
-What the interfaces do not have, then, and a second target would add:
+The first version of this table claimed that a second target would only add to the contract. That was wrong: the addend, `covers`
+and the type of `va_list` changed signatures. What is still missing:
 
-- a fact for the form of `va_list` (structure, array of one, pointer), and its handling in the front end, which today takes it for a
-  structure in every place (varargs.go, builtindecl.go, attrtype.go, semcheck.go, irgen.go): both machines;
-- a class for general dynamic TLS and the two numbers of the loader for it: x86-64 and riscv64, to link the objects of other compilers;
-- for riscv64 a reference to a label of the code, the class of the paired low half, a class that is ignored, and a decision on `ALIGN`.
+- the front end's handling of a `va_list` that is an array, which decays as a parameter, or a pointer, whose value is not its address
+  (FRONT; the hook can say it now);
+- for riscv64 a reference to a label of the code, the class of the paired low half (`apply` then gets the place and the symbol of the
+  `auipc`), a class that is ignored, and two relocations for one value in data: `dataReloc` gives one type. The last changes a signature.
 
-These are additions; no signature above would change for them. The table was written from knowledge of the ABIs, without their documents
-at hand, and nobody has run any of it. The critic should check the numbers that matter to it.
+The critic checked against the psABI: the sizes of the PLTs, the thread pointer of riscv64, TLSDESC; and against gas: the CFI of x86-64
+and the addends. Neither `va_list` nor the CFI of riscv64 has been checked in a document. None of this has run.
 
 ## 3. Agents
 
@@ -196,21 +219,20 @@ Every .go file that is no test is in one row.
 | Lane | Owns |
 |---|---|
 | Contract, then frozen | arm64code.go, arm64reloc.go, arm64target.go, build.go, driver.go, main.go, target.go; target_test.go, boundary_test.go |
-| ASM | arm64operands.go, arm64targetasm.go, asmcfi.go, asmdirective.go, asmdriver.go, asmexpr.go, asmfile.go, asmmacro.go, asmparse.go, asmreloc.go, asmsysregs.go, asmtable.go, asmtablebase.go, asmtablefp.go, asmtablesimd.go, asmunit.go, quadasm.go, simdenc.go; asm*_test.go |
-| CODE | arm64.go, arm64abienc.go, arm64asmstmt.go, arm64atomics.go, arm64builtins.go, arm64enc.go, arm64frame.go, arm64nested.go, arm64targetcode.go, asmgoto.go, asmstmt.go, atomics.go, callconv.go, elfgen.go, frameshare.go, funcalign.go, instrument.go, nestedgen.go, objgen.go, setjmpbuiltin.go, valueenc.go, vectorgen.go |
+| ASM | arm64targetasm.go, asmcfi.go, asmdirective.go, asmdriver.go, asmexpr.go, asmfile.go, asmmacro.go, asmparse.go, asmreloc.go, asmscan.go, asmsysregs.go, asmtable.go, asmtablebase.go, asmtablefp.go, asmtablesimd.go, asmunit.go, quadasm.go, simdenc.go; asm*_test.go |
+| CODE | arm64.go, arm64abienc.go, arm64asmstmt.go, arm64atomics.go, arm64builtins.go, arm64enc.go, arm64frame.go, arm64nested.go, arm64operands.go, arm64targetcode.go, arm64targetoperands.go, arm64vector.go, asm.go, asmgoto.go, asmstmt.go, atomics.go, callconv.go, elfgen.go, frameshare.go, funcalign.go, instrument.go, nestedgen.go, objgen.go, setjmpbuiltin.go, valueenc.go, vectorgen.go |
 | LINK | arm64link.go, arm64pic.go, arm64runtime.go, arm64targetlink.go, clearcache.go, dynlib.go, dynlink.go, dynopt.go, dynout.go, dynversion.go, environ.go, erratum.go, execsections.go, initfini.go, ldsoprims.go, linkchunk.go, linker.go, linkflags.go, linkmap.go, linkreloc.go, lseatomics.go, muslprims.go, nestedlink.go, pic.go, quadrt.go, relink.go, tls.go |
-| FRONT (after CODE) | abi.go, arm64front.go, arm64targetfront.go, armfeature.go, ast.go, attrs.go, builtins.go, excess.go, flags.go, half.go, hasattr.go, identity.go, irgen.go, irstruct.go, layout.go, lexer.go, mathflags.go, neon.go, neontable.go, neontype.go, pragmacpp.go, preproc.go, stdattr.go, sysroot.go, transparentunion.go, varargs.go, vector.go; internal/muslsrc's arch overlay |
+| FRONT (after CODE) | abi.go, arm64front.go, arm64targetfront.go, armfeature.go, ast.go, attrs.go, attrtype.go, builtindecl.go, builtins.go, excess.go, flags.go, half.go, hasattr.go, identity.go, irgen.go, irstruct.go, layout.go, lexer.go, mathflags.go, neon.go, neontable.go, neontype.go, pragmacpp.go, preproc.go, semcheck.go, stdattr.go, sysroot.go, targetpragma.go, transparentunion.go, varargs.go, vector.go; internal/muslsrc's arch overlay |
 | PROBE | new `probe*_test.go` only |
-| neutral, nobody edits | absbuiltin.go, alias.go, arfmt.go, arrayquals.go, asm.go, asmaggregate.go, atomictype.go, attrplace.go, attrtype.go, bigconst.go, bigmath.go, binconst.go, blockscope.go, bool23.go, builtindecl.go, c90.go, callcheck.go, caserange.go, cleanup.go, clearpadding.go, comments.go, compat.go, complex.go, complexbuiltin.go, complexfold.go, complexint.go, complexrt.go, composite.go, condfold.go, const128.go, constexpr.go, constexpr23.go, constobject.go, copyattr.go, cstd.go, deadcode.go, decl.go, deps.go, digitsep.go, discard.go, enum23.go, enumforward.go, enumvalue.go, escrange.go, evalwarn.go, exprnode.go, externinit.go, filefunc.go, fpclassify.go, fpcompare.go, fpconst.go, functype.go, generic.go, globals.go, gnuc.go, hasop.go, identopts.go, implicitfn.go, initplan.go, inlinefn.go, inlinegnu.go, intconst.go, ir.go, keywords.go, lexscope.go, libattrs.go, localaddr.go, locallabel.go, longlong.go, longlong90.go, lvalue.go, macrospace.go, mainfn.go, mathfold.go, mathquad.go, muslbucket.go, names.go, nested.go, noreturn.go, noreturnwarn.go, nullptr23.go, numsuffix.go, objsize.go, offsetof.go, oldc.go, oldpp.go, ondemand.go, operands.go, params.go, paramtag.go, parseconst.go, parser.go, pedwarn.go, ppoutput.go, pragmapack.go, pragmasym.go, pragmavis.go, prefixes.go, proto23.go, prototype.go, quad.go, quadgen.go, rodata.go, roundbuiltin.go, runtime.go, searchpath.go, selfinit.go, semcheck.go, srcpos.go, staticfn.go, storage.go, strfold.go, strictproto.go, strlit.go, tagkind.go, tagname.go, typeofunqual.go, ucn.go, undef.go, underspec.go, unusedresult.go, valuecheck.go, valuesem.go, vaopt.go, vectorbuiltin.go, vlainit.go, vlascope.go, vlawarn.go, vmcheck.go, vmir.go, vmlayout.go, vmreturn.go, warnnames.go, warnopts.go, wideformat.go |
+| neutral, nobody edits | absbuiltin.go, alias.go, arfmt.go, arrayquals.go, asmaggregate.go, atomictype.go, attrplace.go, bigconst.go, bigmath.go, binconst.go, blockscope.go, bool23.go, c90.go, callcheck.go, caserange.go, cleanup.go, clearpadding.go, comments.go, compat.go, complex.go, complexbuiltin.go, complexfold.go, complexint.go, complexrt.go, composite.go, condfold.go, const128.go, constexpr.go, constexpr23.go, constobject.go, copyattr.go, cstd.go, deadcode.go, decl.go, deps.go, digitsep.go, discard.go, enum23.go, enumforward.go, enumvalue.go, escrange.go, evalwarn.go, exprnode.go, externinit.go, filefunc.go, fpclassify.go, fpcompare.go, fpconst.go, functype.go, generic.go, globals.go, gnuc.go, hasop.go, identopts.go, implicitfn.go, initplan.go, inlinefn.go, inlinegnu.go, intconst.go, ir.go, keywords.go, lexscope.go, libattrs.go, localaddr.go, locallabel.go, longlong.go, longlong90.go, lvalue.go, macrospace.go, mainfn.go, mathfold.go, mathquad.go, muslbucket.go, names.go, nested.go, noreturn.go, noreturnwarn.go, nullptr23.go, numsuffix.go, objsize.go, offsetof.go, oldc.go, oldpp.go, ondemand.go, operands.go, params.go, paramtag.go, parseconst.go, parser.go, pedwarn.go, ppoutput.go, pragmapack.go, pragmasym.go, pragmavis.go, prefixes.go, proto23.go, prototype.go, quad.go, quadgen.go, rodata.go, roundbuiltin.go, runtime.go, searchpath.go, selfinit.go, srcpos.go, staticfn.go, storage.go, strfold.go, strictproto.go, strlit.go, tagkind.go, tagname.go, typeofunqual.go, ucn.go, undef.go, underspec.go, unusedresult.go, valuecheck.go, valuesem.go, vaopt.go, vectorbuiltin.go, vlainit.go, vlascope.go, vlawarn.go, vmcheck.go, vmir.go, vmlayout.go, vmreturn.go, warnnames.go, warnopts.go, wideformat.go |
 
-- The adapter is a file for each lane, `arm64target{code,asm,link,front}.go`: a lane puts its real code behind the hook there and nobody else
+- The adapter is a file for each lane, `arm64target{code,asm,link,front}.go` with `arm64targetoperands.go` for CODE: a lane puts its real code behind the hook there and nobody else
   is in that file. `codeBuilder.result` in arm64code.go is frozen with the rest of codeBuilder.
-- driver.go and main.go are frozen but for two lines of LINK's, the field `a53Fix` and the use of `linkA53Fix`.
+- driver.go and main.go are frozen.
 - `boundary_list_test.go` belongs to all lanes. Each edits only its own part, and only takes away.
 - half.go and varargs.go are FRONT's alone: their A64 halves are in arm64builtins.go.
 - clearcache.go is LINK's whole, its names too.
-- The boundary test classes some files as neutral that still have an arm64 half: asmparse.go, asmdirective.go, asmfile.go (ASM), objgen.go,
-  vectorgen.go (CODE), linker.go, dynlink.go, dynout.go (LINK), preproc.go (FRONT). What a lane moves out goes to a file named `arm64*.go`.
+- The boundary test classes some files as neutral that still have an arm64 half: asmdirective.go, asmfile.go (ASM), objgen.go (CODE), linker.go, dynlink.go, dynout.go (LINK), preproc.go (FRONT). What a lane moves out goes to a file named `arm64*.go`.
   Never `*_arm64.go`, which Go reads as a build constraint.
 
 LINK owns pic.go, tls.go and arm64pic.go whole, although they emit code: the choice of model, the sequence, the
@@ -275,10 +297,14 @@ Equal bytes alone would also be true of an interface nobody goes through. Three 
    through the ordinary driver path, then decodes the images and checks that calls, GOT slots and PLT entries
    reach the right addresses. An arm64 assumption left in neutral code breaks it.
 2. **Boundary test.** With go/types over the package: a neutral file may not use an identifier declared in an
-   arm64 file, except through `arm64Target`. Exceptions are a list with a reason for each, which may only shrink.
-   At the freeze there are 215: ASM 20, CODE 43, LINK 119, FRONT 31, and 2 words of help texts that stay. It also looks for the
-   machine's name in string literals. It does not see a bare 4, a word index, a register number or A64 text such as that of
-   `simdOperators` in vectorgen.go: those are for the probe and the skeptic.
+   arm64 file, except through `arm64Target`. Nor may it compare `tgt`, the machine, the page or the alignment of code with a constant,
+   or have the machine's name, A64 text, an instruction word or a relocation number in a literal; internal/muslsrc is read for the
+   name too. An arm64 file may not set a variable of a neutral one or use the types of the linker's policy. Each hook has a
+   neutral caller. Exceptions are a list with a reason and a number of uses for each, which may only go down.
+   At the freeze: ASM 35 names used 87 times, CODE 44 and 90, LINK 116 and 226, FRONT 18 and 59, and 2 in help texts
+   that stay.
+   It does not see a bare 4, the number of a register, or a decision of policy in an arm64 file that needs none of those types: these are
+   for the probe and the skeptic.
 3. **The option.** `--target=aarch64-linux-musl` and `aarch64-linux-gnu` give the bytes of no option (G1 is run both
    ways); any other name is an error that lists the targets there are. Objects of another machine are still refused.
 
@@ -289,8 +315,8 @@ macros (preproc.go, armfeature.go); `<arm_neon.h>` (neon*.go); `-march`/`-mcpu` 
 armfeature.go); target attributes and builtins; the triple (identity.go); musl's arch directory and overlay. FRONT moves them behind `frontArch`.
 Policy of C stays neutral; the facts are the target's.
 
-`simdOperators` in vectorgen.go puts A64 assembler text into the IR (`IRSimd`). Choosing
-instructions is code generation, so CODE puts that table behind the target.
+The IR carries assembler text for operators on vectors (`IRSimd`). Choosing instructions is code generation, so vectorgen.go
+asks `codeArch.vectorText` for it, and the A64 table is in arm64vector.go (CODE).
 
 ## 7. Briefs
 
@@ -308,14 +334,51 @@ through `gaston-heavy/heavy`, -j 4.
   riscv64 `auipc`+`jalr`, pass through each hook. Name every place where neutral code must know the answer. Verdict: go, or a list.
 - **ASM.** Neutral core: sections, symbols, expressions, macros, conditions, CFI programs. Instructions become byte strings of
   any length. Done when no neutral asm file knows a register name, a relocation number or the 4.
+  From the critic's review:
+  - `tgt` is nil while package variables and `init` functions run (asmdirective.go's comes before target.go's). Ask `directives()`
+    at the first use and keep the answer: the adapter makes a new map for each call.
+  - The order of messages counts: in `.bss` an unknown instruction is "an instruction in section '.bss'". That is why `pending` returns
+    the error and `instruction` must not.
+  - `sizes` of what stays in the object is the longest. In an asm statement of C a size that is settled late is refused today
+    ("the size of the statement depends on", asmunit.go): a short `jmp 1f` would run into it.
+  - The 4s that are left: `align` and `instruction` in asmfile.go, the statements in asmunit.go, `.inst` and the pools in asmdirective.go.
+  - `poolOperand` takes an `asmInst`: literal pools go behind `instruction`, whose scanner has the assembler.
 - **CODE.** `genCObject` receives a `codeResult` and does not see a codeBuilder. Keep `genFuncBody` whole. Preserve the order of relocations
   and symbols. The frame layout stays with arm64; share it when a second target shows what is common.
+  From the critic's review:
+  - `genCode` returns one error. "genObjectFile:" and "genObjectFile custom section %q:" are for errors of the fixups only,
+    so arm64's `genCode` adds them.
+  - asmgoto.go has a `*codeBuilder`; it needs the offsets of labels.
+  - `assembleAlone` in asmstmt.go (alignment 4, size % 4) and the list of modifiers "lxwcabhsdq" are facts of A64.
+  - Both halves of the operand rules are yours, arm64operands.go and arm64targetoperands.go, and asm.go with them.
 - **LINK.** Merged text becomes `[]byte`; `textBaseWord` becomes a byte offset. Split `codeReloc` into policy and `linkArch`. PLT, dynamic
   relocation numbers, TLS arithmetic, startup code, primitives and the erratum go behind the interface. The static and the dynamic path keep
   their separate layouts: do not unify them here.
+  From the critic's review:
+  - `routinesDefault` has only `_start`: the seven fenv routines that linker.go adds are missing.
+  - `routinesHelpers` has `__gaston_init_lse_atomics` last; the dynamic link puts it before the helpers. The order is part of the bytes.
+  - The static link has no GOT. What cannot be relaxed there needs one, or the dynamic path; arm64 needs neither.
+  - A routine's branch out of range says `"main" is out of range of the instruction at…` today, and `apply` says something else.
+    It takes a program of more than 128 MB to see it; keep the text.
+  - `classify` gives ABS64 the alignment 1, for data. In code use max(align, codeAlign): offset 10 is refused today.
+  - The range of a plain field: `apply` returns a `relocRange`, from which the message is made.
+  - `.eh_frame` can have the type 0x70000001 on x86-64, which linker.go refuses.
+  - `isUndefRef`, `selectPrimsOf` and `lseFlagWanted` are policy in arm64 files: they go to neutral ones.
+  - The dynamic path keeps its NOPs behind the veneers (dynout.go, `apply`).
 - **FRONT.** Section 6. No arm64 name, macro, register or layout in a neutral front-end file. Diagnostics keep their text. If the probe can
   have its own `va_list`, macros and char signedness through the hook, it is done.
+  From the critic's review:
+  - `wchar_t` is `unsigned int` in strlit.go and preproc.go, and the formats of long double, `__fp16` and `__bf16` are unconditional
+    (lexer.go). `typeFacts` gets what is needed, by a contract request.
+  - transparentunion.go returns an `abiType`: that part goes to abi.go.
+  - `__va_start` walks the arguments as one array (varargs.go), which is the layout of AAPCS64.
+  - A `va_list` that is an array or a pointer: see section 2.
 - **PROBE.** Section 5.1, against the contract only. Each time you need to edit a neutral file, that is a finding, not a task.
+  From the critic's review:
+  - Run in the process of the test, through `parseArgs` and what main calls, and not through `driverBin`: that builds the compiler without
+    test files, so without the probe. No `t.Parallel`, since `tgt` is global; put it back afterwards (`withTarget` in target_test.go).
+  - `TestMain` fills the cache of the library's declarations (main_test.go, builtins.go), which have `__builtin_va_list` in them, for
+    arm64. With another `va_list` they are stale: empty the cache for the probe.
 - **Auditor.** From a clean clone: build base and tip yourself, run G1, G2 and the mutants on the tip. Report commands and
   output. Compare the skip counts of `go test` with the base: a test that no longer runs is a regression.
 - **Skeptic.** Look for `if target == arm64`, type assertions to the arm64 type, hooks with one trivial caller, constants renamed
