@@ -194,6 +194,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 // genCObject writes the object of the C code. The text of asm statements that
 // are not instructions only goes to unit, and room for it is left.
 func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
+	refs := newSymbolRefs(irp) // pic.go
 	// ── partition globals ──────────────────────────────────────────────────
 	// Only locally-defined (non-extern) globals get storage.
 	// Globals with a custom SectionName go into their own section, not .data/.bss.
@@ -349,7 +350,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 		if _, ok := localFuncsBySection[sec]; !ok {
 			localFuncsBySection[sec] = make(map[string]bool)
 		}
-		if !fn.IsStatic && (fn.IsWeak || irp.SymAttrs[fn.Name] != nil && irp.SymAttrs[fn.Name].Weak) {
+		if !fn.IsStatic && (fn.IsWeak || irp.SymAttrs[fn.Name] != nil && irp.SymAttrs[fn.Name].Weak || !refs.bindsHere(fn.Name, true)) {
 			continue
 		}
 		localFuncsBySection[sec][fn.Name] = true
@@ -395,6 +396,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 
 	// Build the default codeBuilder and generate default functions.
 	cb := newCodeBuilder(irp.Globals)
+	cb.refs = refs
 	gen := &elfGen{
 		cb:            cb,
 		pendingParams: make([]paramArg, 0, 8),
@@ -468,6 +470,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 
 		// Generate code for all functions in this section.
 		secCB := newCodeBuilder(irp.Globals)
+		secCB.refs = refs
 		// Swap codeBuilder and localFuncs in gen so cross-section calls use extern BL.
 		gen.cb = secCB
 		gen.localFuncs = localFuncsBySection[secName]
@@ -1031,8 +1034,9 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 		}
 		for _, ref := range srcCB.tlsRefs {
 			i := varSymIdx(ref.sym)
-			relas = append(relas, mkRela(uint64(ref.at)*4, i, rAArch64TLSLEAddHi12, 0),
-				mkRela(uint64(ref.at+1)*4, i, rAArch64TLSLEAddLo12NC, 0))
+			for _, r := range ref.relocs() {
+				relas = append(relas, mkRela(uint64(ref.at+r.at)*4, i, r.rtype, 0))
+			}
 		}
 
 		// The ADRP and ADD of each use of an address. A string literal is a
@@ -1061,9 +1065,9 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 			if !ok {
 				return nil, fmt.Errorf("genObjectFile: no symbol for %q, whose address the code takes", ref.name)
 			}
-			relas = append(relas,
-				mkRela(uint64(ref.at)*4, symIdx, rAArch64AdrPrelPgHi21, 0),
-				mkRela(uint64(ref.at+1)*4, symIdx, rAArch64AddAbsLo12NC, 0))
+			for _, r := range ref.relocs() {
+				relas = append(relas, mkRela(uint64(ref.at+r.at)*4, symIdx, r.rtype, 0))
+			}
 		}
 
 		// CALL26 relocations for extern BL calls.

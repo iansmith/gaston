@@ -78,7 +78,12 @@ flags:
   -S -o /dev/null   compile and write nothing: how build systems ask whether an
                     option is taken. -S with another output is an error
   -mlong-double-64  make long double the same as double
-  -fvisibility=<v>  accepted: a static executable exports no symbols
+  -fPIC, -fPIE      position independent code: of shared libraries, of -pie
+  -fvisibility=<v>  which symbols a shared library exports: default, hidden, ...
+  -shared, -pie     with -musl: make a shared library, a position independent
+                    executable; -static-pie, -rdynamic, -Wl,-soname,<name>,
+                    -Wl,-rpath,<dir> and others of GNU ld are taken as well.
+                    An executable is dynamic with -pie or a shared library
   -Wno-default-runtime-wide-format
                     no warning for %ls and the like, which the default runtime lacks
   --param <n>=<v>   an optimizer parameter of GCC 13: accepted, nothing is done
@@ -305,6 +310,14 @@ func main() {
 				rel = append(rel, relInput{name: path})
 			}
 			if err := relocatableLink(outFile, rel); err != nil {
+				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				os.Exit(1)
+			}
+			wrote("linked", outFile)
+			return
+		}
+		if opts.plan != nil {
+			if err := opts.plan.link(outFile, nil, linking); err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
@@ -610,6 +623,9 @@ func main() {
 			}
 			archivePaths = append(archivePaths, arg)
 		default:
+			if opts.plan != nil && isSharedLib(arg) {
+				continue
+			}
 			fmt.Fprintf(os.Stderr, "gaston: unrecognized file type: %s\n", arg)
 			os.Exit(1)
 		}
@@ -617,6 +633,9 @@ func main() {
 
 	// Resolve -l flags into archive paths.
 	for _, lib := range libs {
+		if opts.plan != nil {
+			break // it has them (dynopt.go)
+		}
 		path, err := resolveLib(lib, []string(libPaths))
 		if err != nil && opts.musl && muslEmptyLib(lib) {
 			continue
@@ -637,6 +656,14 @@ func main() {
 	outFile := opts.output
 	if outFile == "" {
 		outFile = "a.out"
+	}
+	if opts.plan != nil {
+		if err := opts.plan.link(outFile, objs, linking); err != nil {
+			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			os.Exit(1)
+		}
+		wrote("wrote", outFile)
+		return
 	}
 
 	if opts.relocatable {

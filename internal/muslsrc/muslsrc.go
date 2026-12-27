@@ -81,8 +81,8 @@ type asmException struct {
 
 const (
 	reasonPrimitive = "arch primitive: gaston's linker emits the body (plan E2/D4)"
-	reasonMemops    = "dropped, generic C file built instead (plan, source selection)"
-	reasonDynamic   = "dynamic-linking assembly (deferred: dynamic linking); the generic static C file is built"
+	reasonMemops    = "assembled: several times as fast as the generic C file"
+	reasonDynamic   = "of the shared library, where gaston's linker emits it (SharedSources); the generic static C file is built"
 )
 
 // asmExceptions is the complete list of aarch64 assembly files and of aarch64 C
@@ -101,10 +101,10 @@ var asmExceptions = withMath(map[string]asmException{
 	"src/thread/aarch64/__unmapself.s":       {LinkerEmitted, false, reasonPrimitive},
 	"src/thread/aarch64/clone.s":             {LinkerEmitted, false, reasonPrimitive},
 	"src/thread/aarch64/syscall_cp.s":        {LinkerEmitted, false, reasonPrimitive},
-	"src/string/aarch64/memcpy.S":            {ReplacedBy, true, reasonMemops},
-	"src/string/aarch64/memset.S":            {ReplacedBy, true, reasonMemops},
-	"src/ldso/aarch64/dlsym.s":               {Deferred, true, reasonDynamic},
-	"src/ldso/aarch64/tlsdesc.s":             {Deferred, true, reasonDynamic},
+	"src/string/aarch64/memcpy.S":            {Build, false, reasonMemops},
+	"src/string/aarch64/memset.S":            {Build, false, reasonMemops},
+	"src/ldso/aarch64/dlsym.s":               {LinkerEmitted, true, reasonDynamic},
+	"src/ldso/aarch64/tlsdesc.s":             {LinkerEmitted, true, reasonDynamic},
 })
 
 // withMath adds src/math/aarch64, one inline asm per function, to m.
@@ -210,9 +210,6 @@ func Select(muslDir string) (*Selection, error) {
 			if ex.buildGeneric {
 				if gen == "" {
 					return nil, fmt.Errorf("muslsrc: %s: no generic C file to build instead", rel)
-				}
-				if ex.class == ReplacedBy {
-					f.By = gen
 				}
 				*all[gen] = File{Path: gen, Class: Build, Reason: "built instead of " + rel}
 			}
@@ -368,4 +365,45 @@ func Defines(rel string) []string {
 		d = append(d, "CRT") // $(CRT_OBJS): CFLAGS_ALL += -DCRT
 	}
 	return d
+}
+
+// SharedSources returns the C files of libc.so: those of libc.a but for the two
+// that only a static program can use, and the loader. The linker has the
+// assembly sources in the place of the two.
+func (s *Selection) SharedSources() []File {
+	var out []File
+	for _, f := range s.Sources(Build) {
+		if strings.HasPrefix(f.Path, "src/") && f.Path != "src/ldso/dlsym.c" && f.Path != "src/ldso/tlsdesc.c" {
+			out = append(out, f)
+		}
+	}
+	for _, p := range []string{"ldso/dlstart.c", "ldso/dynlink.c"} {
+		out = append(out, File{Path: p, Class: Build})
+	}
+	return out
+}
+
+// SharedExports are the functions of libc.so that the linker supplies and that
+// programs can use: those that musl has in assembly and does not hide.
+var SharedExports = append(strings.Fields(`setjmp _setjmp __setjmp longjmp _longjmp sigsetjmp __sigsetjmp
+	vfork dlsym fegetround fetestexcept feclearexcept feraiseexcept fegetenv fesetenv _dlstart`), mathFunctions()...)
+
+// mathFunctions names the functions of src/math/aarch64.
+func mathFunctions() []string {
+	var out []string
+	for p := range withMath(map[string]asmException{}) {
+		out = append(out, stem(path.Base(p)))
+	}
+	sort.Strings(out)
+	return out
+}
+
+// SharedLinkFlags are the options that make libc.so of the objects, those of
+// musl's Makefile and the routines that the linker supplies.
+func SharedLinkFlags(muslDir string) []string {
+	args := []string{"-musl", "-shared", "-nostdlib", "-Wl,-e,_dlstart", "-Wl,--dynamic-list=" + filepath.Join(muslDir, "dynamic.list")}
+	for _, name := range SharedExports {
+		args = append(args, "-Wl,-u,"+name, "-Wl,--export-dynamic-symbol="+name)
+	}
+	return args
 }

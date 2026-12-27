@@ -9,7 +9,10 @@
 // so that runs in one checkout do not disturb each other:
 //
 //	musl-obj/           one object per compiled source, mirroring musl/
+//	musl-obj-shared/    the same for the shared library, position independent
 //	libmusl.a           the src/ objects that compiled
+//	libmusl.so          the shared library, which is the loader too, if all of
+//	                    its objects compiled
 //	crt1.o, …           the crt/ objects that compiled
 //	musl-report.txt     ok, failed or skipped for every file of src/ and crt/
 //
@@ -46,6 +49,9 @@ type config struct {
 	// Symbols of the gcc-built library, and the intended differences.
 	reference, differences string
 	install                string // sysroot to write, "" for none
+	sysLibDir              string // where programs look for the loader
+	noShared               bool
+	flags                  []string // more options for the compiler
 	jobs                   int
 	timeout                time.Duration // per file
 }
@@ -72,6 +78,7 @@ type summary struct {
 	sources             []muslsrc.File // the selection
 	classes             map[muslsrc.Class]int
 	archive             string
+	shared              string // the shared library, "" if there is none
 	report              string
 }
 
@@ -84,6 +91,8 @@ func main() {
 	flag.StringVar(&cfg.reference, "reference", "third-party/musl/reference", "`directory` of the reference symbol lists")
 	flag.StringVar(&cfg.differences, "differences", "third-party/musl/gaston/symbol-differences.txt", "`file` of intended symbol differences")
 	flag.StringVar(&cfg.install, "install", "", "also write a sysroot, which gaston -musl reads, to this `directory`")
+	flag.StringVar(&cfg.sysLibDir, "syslibdir", "/lib", "`directory` where programs that gaston links from the sysroot look for the loader (a link to the sysroot's libc.so)")
+	flag.BoolVar(&cfg.noShared, "static", false, "do not build the shared library")
 	flag.IntVar(&cfg.jobs, "j", runtime.NumCPU(), "parallel compiles")
 	flag.DurationVar(&cfg.timeout, "timeout", time.Minute, "time limit for one file")
 	flag.Parse()
@@ -108,6 +117,14 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "muslbuild: %v\n", err)
 	}
+	if err == nil && sum.shared != "" {
+		var n int
+		n, err = checkDynamicSymbols(os.Stdout, sum.shared, filepath.Join(cfg.reference, "libc-so-symbols.txt"))
+		findings += n
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "muslbuild: %v\n", err)
+		}
+	}
 	if err != nil || findings > 0 {
 		os.Exit(1)
 	}
@@ -120,6 +137,9 @@ func (s *summary) print(w io.Writer) {
 	}
 	fmt.Fprintf(w, "compiled %d of %d files, %d failed\n", s.ok, s.ok+s.failed, s.failed)
 	fmt.Fprintf(w, "archive: %s\n", s.archive)
+	if s.shared != "" {
+		fmt.Fprintf(w, "shared:  %s\n", s.shared)
+	}
 	fmt.Fprintf(w, "report:  %s\n", s.report)
 	if s.failed > 0 {
 		fmt.Fprintf(w, "INCOMPLETE: %d file(s) are missing from the archive and crt objects\n", s.failed)
@@ -157,6 +177,9 @@ func buildAndPublish(cfg config) (*summary, error) {
 	}
 	sum.archive = filepath.Join(out, filepath.Base(sum.archive))
 	sum.report = filepath.Join(out, filepath.Base(sum.report))
+	if sum.shared != "" {
+		sum.shared = filepath.Join(out, filepath.Base(sum.shared))
+	}
 	return sum, nil
 }
 
@@ -176,14 +199,15 @@ func installSysroot(cfg config, sum *summary) error {
 	}
 	// Under the lock of the outputs, so that no other run replaces them.
 	return rundir.Exclusive(cfg.out, func() error {
-		return muslsrc.Install(cfg.install, cfg.musl, cfg.overlay, sum.archive, crt)
+		return muslsrc.Install(cfg.install, cfg.musl, cfg.overlay,
+			muslsrc.Built{Archive: sum.archive, Shared: sum.shared, CRT: crt, SysLibDir: cfg.sysLibDir})
 	})
 }
 
 // outputs names what a build writes into its directory: a file that this build
 // did not produce is removed from the published ones.
 func outputs(files []muslsrc.File) []string {
-	names := []string{"musl-obj", "libmusl.a", "musl-report.txt"}
+	names := []string{"musl-obj", "musl-obj-shared", "libmusl.a", "libmusl.so", "musl-report.txt"}
 	for _, f := range files {
 		if isCRT(f.Path) && path.Ext(f.Path) == ".c" {
 			names = append(names, objectName(path.Base(f.Path)))
@@ -210,11 +234,16 @@ func build(cfg config) (*summary, error) {
 	archive := filepath.Join(cfg.out, "libmusl.a")
 
 	results := compileAll(cfg, sel.Files, objDir)
+	shared, err := buildShared(cfg, sel)
+	if err != nil {
+		return nil, err
+	}
 
 	sum := &summary{
 		sources: sel.Files,
 		classes: map[muslsrc.Class]int{},
 		archive: archive,
+		shared:  shared.file,
 		report:  filepath.Join(cfg.out, "musl-report.txt"),
 	}
 	var members []string
@@ -237,7 +266,9 @@ func build(cfg config) (*summary, error) {
 		}
 	}
 
-	if err := writeReport(sum, results); err != nil {
+	sum.ok += shared.ok
+	sum.failed += len(shared.failed)
+	if err := writeReport(sum, append(results, shared.failed...)); err != nil {
 		return nil, err
 	}
 	if len(members) == 0 {
@@ -252,6 +283,44 @@ func build(cfg config) (*summary, error) {
 		return nil, fmt.Errorf("archive: %v: %s", err, out)
 	}
 	return sum, nil
+}
+
+// sharedResult is what became of the shared library.
+type sharedResult struct {
+	file   string // "" if it was not linked
+	ok     int
+	failed []result
+}
+
+// buildShared compiles the sources of the shared library, each once more as
+// position independent code, and links it as musl's Makefile does.
+func buildShared(cfg config, sel *muslsrc.Selection) (sharedResult, error) {
+	var res sharedResult
+	if cfg.noShared {
+		return res, nil
+	}
+	pic := cfg
+	pic.flags = append([]string{"-fPIC"}, cfg.flags...)
+	var objs []string
+	for _, r := range compileAll(pic, sel.SharedSources(), filepath.Join(cfg.out, "musl-obj-shared")) {
+		if r.status() == "failed" {
+			r.file.Path += " (shared)"
+			res.failed = append(res.failed, r)
+			continue
+		}
+		res.ok++
+		objs = append(objs, r.object)
+	}
+	if len(res.failed) > 0 {
+		return res, nil
+	}
+	res.file = filepath.Join(cfg.out, "libmusl.so")
+	args := append(muslsrc.SharedLinkFlags(cfg.musl), "-o", res.file)
+	args = append(args, objs...)
+	if out, err := rundir.CombinedOutput(func() *exec.Cmd { return exec.Command(cfg.gaston, args...) }); err != nil {
+		return res, fmt.Errorf("shared library: %v: %s", err, out)
+	}
+	return res, nil
 }
 
 // uniqueNames makes the objects' base names, which become the member names of
@@ -318,6 +387,10 @@ func compile(cfg config, f muslsrc.File, objDir string) result {
 	// An asm that is not replaced must fail its file, also one that gaston
 	// could compile.
 	args := append([]string{"-c", "-fno-inline-asm", "-o", obj}, muslsrc.TargetFlags...)
+	args = append(args, cfg.flags...)
+	if f.Path == "crt/Scrt1.c" || f.Path == "crt/rcrt1.c" {
+		args = append(args, "-fPIC") // as in musl's Makefile
+	}
 	for _, dir := range muslsrc.IncludeDirs(cfg.musl, cfg.overlay) {
 		args = append(args, "-I", dir)
 	}

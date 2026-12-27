@@ -24,6 +24,8 @@ type layout struct {
 	b    string // libc-test's build directory
 	logs string
 	ref  string // build/musl-ref, the gcc reference
+
+	dynamic bool // the programs are the dynamic ones
 }
 
 func newLayout(root, work string) layout {
@@ -45,7 +47,12 @@ type test struct {
 }
 
 func (l layout) object(name string) string { return filepath.Join(l.b, name+".o") }
-func (l layout) exe(name string) string    { return filepath.Join(l.b, name+"-static.exe") }
+func (l layout) exe(name string) string {
+	if l.dynamic {
+		return filepath.Join(l.b, name+".exe")
+	}
+	return filepath.Join(l.b, name+"-static.exe")
+}
 func (l layout) name(obj string) string {
 	rel, err := filepath.Rel(l.b, obj)
 	if err != nil {
@@ -112,11 +119,16 @@ func (m *maker) command(args ...string) (*exec.Cmd, error) {
 		return nil, err
 	}
 	base := []string{"-C", m.l.src, "B=" + m.l.b,
-		"CC=" + m.self + " __cc", "AR=" + m.self + " __ar", "RANLIB=true",
+		"CC=" + m.self + " __cc", "AR=" + m.self + " __ar", "RANLIB=true"}
+	kind := "bin-static.exe"
+	if m.l.dynamic {
+		kind = "bin.exe"
+	}
+	base = append(base,
 		// math tests are dynamic-only upstream; build every suite static.
-		"functional.BINS_TEMPL=bin-static.exe", "regression.BINS_TEMPL=bin-static.exe",
-		"math.BINS_TEMPL=bin-static.exe", "musl.BINS_TEMPL=bin-static.exe",
-		"api/main-static.OBJS=$(api.OBJS)"}
+		"functional.BINS_TEMPL="+kind, "regression.BINS_TEMPL="+kind,
+		"math.BINS_TEMPL="+kind, "musl.BINS_TEMPL="+kind,
+		"api/main-static.OBJS=$(api.OBJS)")
 	cmd := exec.Command("make", append(base, args...)...)
 	cmd.Env = env
 	return cmd, nil

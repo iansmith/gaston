@@ -1,9 +1,10 @@
 // tls.go — thread-local storage: __thread and _Thread_local.
 //
 // A thread-local object is a template in .tdata or .tbss from which every
-// thread gets its copy. gaston uses the local-exec model: the linker knows at
-// what distance from the thread pointer a copy lies, so the address is the
-// thread pointer plus a constant. That is all a static executable needs.
+// thread gets its copy. For an object of the executable itself the linker knows
+// at what distance from the thread pointer a copy lies, so the address is the
+// thread pointer plus a constant: the local-exec model, which is all that a
+// static executable needs. The others are in pic.go.
 package main
 
 import (
@@ -77,15 +78,24 @@ func threadSection(g IRGlobal) (string, error) {
 // tlsRef is a use of a thread-local object: the words at and at+1 are ADDs to
 // be filled in with its offset from the thread pointer.
 type tlsRef struct {
-	at  int
-	sym string
+	at    int
+	sym   string
+	model tlsModel // of another model than local-exec: see pic.go
 }
 
 // emitThreadAddr sets X9 to the address of the calling thread's copy of name.
 func (cb *codeBuilder) emitThreadAddr(name string) {
 	cb.addrUsed[name] = true
+	switch cb.refs.threadModel(name) {
+	case tlsGlobalDynamic:
+		cb.emitThreadAddrGD(name)
+		return
+	case tlsInitialExec:
+		cb.emitThreadAddrIE(name)
+		return
+	}
 	cb.emit(encMRSTPIDR(regX9))
-	cb.tlsRefs = append(cb.tlsRefs, tlsRef{len(cb.instrs), name})
+	cb.tlsRefs = append(cb.tlsRefs, tlsRef{len(cb.instrs), name, tlsLocalExec})
 	cb.emit(encADDimmLSL12(regX9, regX9, 0))
 	cb.emit(encADDimm(regX9, regX9, 0))
 }

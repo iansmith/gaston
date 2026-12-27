@@ -1,6 +1,7 @@
 package main
 
 import (
+	"debug/elf"
 	"errors"
 	"fmt"
 	"io"
@@ -64,6 +65,8 @@ type options struct {
 	keepComments  bool     // -C
 	macroComments bool     // -CC
 	deps          depOptions
+	link          linkRequest // dynopt.go
+	plan          *linkPlan
 }
 
 // valueOption is an option that takes a value, joined to it or separate.
@@ -84,10 +87,11 @@ var valueOptions = []valueOption{
 	{"-MF", func(o *options, v string) error { o.deps.file = v; return nil }},
 	{"-MT", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, v); return nil }},
 	{"-MQ", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, makeQuote(v)); return nil }},
-	{"-Xlinker", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, v); return nil }},
+	{"-Xlinker", func(o *options, v string) error { o.passToLinker(v); return nil }},
 	{"-Xassembler", func(o *options, v string) error { o.assemblerArgs = append(o.assemblerArgs, v); return nil }},
-	{"-z", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, "-z", v); return nil }},
-	{"-e", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, "-e", v); return nil }},
+	{"-z", func(o *options, v string) error { o.passToLinker("-z", v); return nil }},
+	{"-e", func(o *options, v string) error { o.passToLinker("-e", v); return nil }},
+	{"-u", func(o *options, v string) error { o.passToLinker("-u", v); return nil }},
 	{"-x", func(o *options, v string) error {
 		if xLanguages[v] == "" && v != "none" {
 			return fmt.Errorf("language %s not supported", v)
@@ -101,7 +105,7 @@ var valueOptions = []valueOption{
 	{"-U", func(o *options, v string) error { return undefFlags{&o.defines}.Set(v) }},
 	{"-A", func(o *options, v string) error { return assertFlags{&o.defines}.Set(v) }},
 	{"-L", func(o *options, v string) error { return o.libPaths.Set(v) }},
-	{"-l", func(o *options, v string) error { return o.libs.Set(v) }},
+	{"-l", func(o *options, v string) error { o.link.add(linkItem{lib: v}); return o.libs.Set(v) }},
 }
 
 // parseArgs reads the arguments of the command.
@@ -120,6 +124,7 @@ func parseArgs(args []string) (*options, error) {
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
 	floatingOptions, ofast, strictAlign, commandTarget = nil, false, false, archTarget("armv8-a")
+	picMode, picLevel, noPLT, defaultVisibility, tlsModelOption = picNone, 0, false, 0, tlsGlobalDynamic
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string
 next:
@@ -130,6 +135,7 @@ next:
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") || arg == "-" {
 			o.inputs = append(o.inputs, arg)
+			o.link.add(linkItem{input: arg})
 			if ext := xLanguages[o.language]; ext != "" {
 				if o.asExt == nil {
 					o.asExt = map[string]string{}
@@ -148,7 +154,7 @@ next:
 		}
 		name := strings.TrimPrefix(arg[1:], "-")
 		if list, ok := strings.CutPrefix(arg, "-Wl,"); ok {
-			o.linkerArgs = append(o.linkerArgs, strings.Split(list, ",")...)
+			o.passToLinker(strings.Split(list, ",")...)
 			continue
 		}
 		if list, ok := strings.CutPrefix(arg, "-Wa,"); ok {
@@ -251,6 +257,7 @@ next:
 		// named by -nostdinc and -I. Ahead of -D and -U, which can change it.
 		o.defines = append(defineFlags{"__STDC_NO_THREADS__=1"}, o.defines...)
 	}
+	o.defines = append(picMacros(), o.defines...) // as above
 	warnWideFormats = !o.musl && !noStdInc && !o.freestanding
 	if o.deps.only || o.deps.onlyUser {
 		warnOpts.inhibit = true // as with GCC, -M implies -w
@@ -263,6 +270,9 @@ next:
 		return nil, err
 	}
 	if err := o.linkerOptions(o.linkerArgs); err != nil {
+		return nil, err
+	}
+	if err := o.linkKind(); err != nil {
 		return nil, err
 	}
 	if err := o.assemblyProbe(); err != nil {
@@ -388,12 +398,25 @@ func (o *options) warning(name string) error {
 	return warnOpts.parse(name)
 }
 
-// inputExt is the extension that says what an input is, or -x does.
+// inputExt is the extension that says what an input is, or -x does. As gcc
+// gives the linker every file whose name says nothing, an object and an archive
+// are known by their contents then, such as the .lo of musl's Makefile.
 func (o *options) inputExt(input string) string {
 	if ext := o.asExt[input]; ext != "" {
 		return ext
 	}
-	return filepath.Ext(input)
+	switch ext := filepath.Ext(input); {
+	case slices.Contains([]string{".c", ".h", ".i", ".s", ".S", ".o", ".a"}, ext):
+		return ext
+	case !isRegular(input): // reading it would take its text
+		return ext
+	case isArchiveFile(input):
+		return ".a"
+	case elfFileType(input) == elf.ET_REL:
+		return ".o"
+	default:
+		return ext
+	}
 }
 
 // xLanguages are the languages of -x, each with the extension that stands for it.

@@ -20,7 +20,7 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 | # | Decision |
 |---|----------|
 | E1 | Done = libc-test pass set matches the gcc-built reference, minus the deferred list |
-| E2 | Assembly: keep v2 D4. Overlay headers replace musl's arch headers; arch primitives and the `.s` routines are functions whose bodies gaston's linker emits from Go. `musl/` is never patched. gaston gets no assembler and no general inline-asm engine. **Since 2026-12-26 it has both** ("Design: the assembler"); the routines are still the linker's |
+| E2 | Assembly: keep v2 D4. Overlay headers replace musl's arch headers; arch primitives and the `.s` routines are functions whose bodies gaston's linker emits from Go. `musl/` is never patched. gaston gets no assembler and no general inline-asm engine. **Since 2026-12-26 it has both** ("Design: the assembler"); the routines are still the linker's, but for `memcpy.S` and `memset.S`, which are assembled |
 | E3 | In scope: `__thread`/`_Thread_local` TLS codegen, and threads (`pthread_create`, `clone`, futex locks, cancellation) |
 | E4 | Deferred: see the deferred list. **Only Ian adds to it.** Anything else that looks infeasible gets a written proposal with evidence under "Deferral proposals"; work continues on the rest |
 | E5 | Reference oracle: gcc + make on the dev host build pristine musl and libc-test; used only to decide which tests are expected to pass |
@@ -40,14 +40,14 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 - D3: startup is a linker-emitted `_start` shim (`mov x0, sp; bl _start_c`), then musl C.
 - D4: arch primitives are extern functions with linker-emitted bodies (see E2).
 - D5: configure output is committed to the tracked overlay; `musl/` is vendored and gitignored.
-- D6: `STV_HIDDEN` deferred with dynamic linking.
+- D6: `STV_HIDDEN` was deferred with dynamic linking, and came with it.
 - picolibc keeps serving mazarin; switching mazarin to musl is a separate effort.
 
 ## Deferred list
 
 | Item | Consequence |
 |------|-------------|
-| Dynamic linking | No `libc.so`, no `ldso`; `dlopen` and friends are musl's static stubs; dynamic tests are excluded. Until the shared libraries approved on 2026-12-26 |
+| Dynamic linking | Lifted on 2026-12-26: see the design of shared libraries below. Without `-musl` there is still none |
 | Non-aarch64 files | Only the aarch64 source selection is built |
 
 ## Owner's decisions on the deferral proposals (2026-12-23)
@@ -74,8 +74,8 @@ Since `long double` is binary128 (2026-12-26) the target is all 407, and all pas
 | 128-bit `long double` | **Approved** for `-musl` later the same day, reversing the deferral above and E11: gcc's binary128. The default runtime stays at double precision for now; the predefined macros and headers are to say so consistently |
 | How the test programs are built (2026-12-26) | As gcc builds them, with no option that is there for gaston's sake. In the way still, after `long double`, the assembler and SIMD: shared libraries |
 | Which gcc gaston says it is (2026-12-26) | 13.3.0, the reference's version; it was 4.2.1. With `__ARM_NEON` defined, libpng (4.6) and Mbed TLS (6.0) refuse an older one |
-| musl's `memcpy.S` and `memset.S` (2026-12-26) | **Approved** in place of the linker's routines, 6 to 11 times as fast; the other `.s` files gain nothing |
-| Shared libraries (2026-12-26) | **Approved**, after SIMD: position-independent code, `-shared`, dynamic executables, musl's `libc.so` and loader. The linker of github.com/iansmith/mazarin (`mazlink-patches`) is there to learn from |
+| musl's `memcpy.S` and `memset.S` (2026-12-26) | **Done**: assembled in place of the generic C files, 6 to 11 times as fast; the other `.s` files gain nothing |
+| Shared libraries (2026-12-26) | **Done**: position-independent code, `-shared`, dynamic executables, musl's `libc.so` and loader. The linker of github.com/iansmith/mazarin (`mazlink-patches`) is there to learn from |
 | A variable length array as a member of a structure | **Approved.** Being built on `musl/m2-vla-struct`; an error until then |
 | `_Decimal64` and decimal floating point; `<threads.h>` and `<uchar.h>` in the default runtime; enumeration constants wider than 64 bits; the exact width that gcc's `auto` takes from a bit-field | **Left out** |
 
@@ -95,10 +95,9 @@ Follows musl's Makefile: every `src/*/*.c`, `src/malloc/mallocng/*.c`, and `crt/
 a file in `src/<dir>/aarch64/` replaces the generic file of the same base name.
 Exceptions under this plan:
 
-- `.s`/`.S` files are never assembled. Each is either replaced by a linker-emitted
+- `memcpy.S` and `memset.S` are assembled. Every other `.s` file is replaced by a linker-emitted
   body (setjmp, longjmp, sigsetjmp, clone, vfork, syscall_cp, `__unmapself`,
-  `__set_thread_area`, signal restorers, fenv, crti/crtn) or dropped in favour of the
-  generic C file (memcpy, memset).
+  `__set_thread_area`, signal restorers, fenv, crti/crtn).
 - `src/math/aarch64/*.c` (30 files) are one inline asm each; the linker emits these
   functions too, and the generic C files they replace are not built.
 - `src/ldso/` dynamic pieces follow the deferred list. `src/complex/` (68 files) is built
@@ -170,9 +169,9 @@ measures on the same commit:
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 407 of 407 pass |
 | gaston-compiled tests, gcc-built musl | same run | 407 of 407 pass |
 | Real programs | `go run ./cmd/progtest` | all 47 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC compiling itself and 82 of its test programs, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests, jq on its own test files, LibTomCrypt's tests, Mbed TLS's self-tests and TLS connections among them) |
-| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (7,056 passing steps and tests in all, with CPython 3.12.7 and the whole suite of Perl 5.38.4; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure and its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc but for `stdbuf`, which needs a shared library. Each package's configure answers are compared with the reference's against a second baseline (30 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
+| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (7,058 passing steps and tests in all, with CPython 3.12.7 and the whole suite of Perl 5.38.4; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure and its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc. Seven packages are built a second time with shared libraries, as `zlib-shared` and so on. Each package's configure answers are compared with the reference's against a second baseline (21 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
 | What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 71 implemented, 89 ignored with the reason it is harmless, 14 rejected (none in use), 0 wrong |
-| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 4,762 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
+| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 4,932 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
 
 The hybrid results are those of pure mode, test for test. gaston's linker links gcc's objects and gives the same
 hybrid results as GNU ld (`-ld gaston`).
@@ -390,6 +389,7 @@ bytes without `-musl`; the default runtime lacks the functions listed in
 | 2026-12-26 | M8 | Perl 5.38.4 with its whole test suite, gawk, findutils and patch in `cmd/buildsys`, all as with musl-gcc. `gaston -v` lists the directories of the headers |
 | 2026-12-26 | M2 | gaston's own assembler (design below): `.s` and `.S` files, file-scope asm, asm statements with labels, directives, macros and operands in SIMD&FP registers, one table of instructions checked against GNU as. OpenSSL builds with its assembly. The host's gcc is not run any more |
 | 2026-12-26 | M2, M8 | Vectors (design below): `vector_size`, `<arm_neon.h>` with its 3,942 intrinsics compared with gcc's, `<arm_acle.h>`, `__fp16`, `_Float16`, `__bf16`, `-march` and target attributes, vectors as operands of asm. gaston says that it is gcc 13.3.0, so libpng, stb and Mbed TLS build with the code that gcc takes |
+| 2026-12-27 | M2, M8 | Shared libraries (design below): position-independent code, `-shared`, `-pie`, `-static-pie`, dynamic executables, musl's `libc.so` with its loader. libc-test's dynamic tests: 333 of 333, also across with gcc and GNU ld. Seven packages with shared libraries, as with musl-gcc; coreutils has its `stdbuf`. musl's `memcpy.S` and `memset.S` are assembled |
 
 ## Design: 128-bit `long double` under `-musl` (2026-12-26)
 
@@ -621,3 +621,79 @@ and gaston's own code use the base architecture only.
 `gcc -aux-info`); each intrinsic over edge and random values, bit for bit; operators for
 all element types and sizes; calls in both directions; layout, `_Generic` and the
 diagnostics; the predefined macros per `-march`; the programs of `cmd/progtest`.
+
+## Design: position-independent code and shared libraries under `-musl` (2026-12-26)
+
+Lifts the deferral of dynamic linking. `gaston -musl` alone still makes a static
+executable at a fixed address.
+
+**What a link makes.**
+
+| Command | Output | Start-up file | Library |
+|---------|--------|---------------|---------|
+| nothing of the below, or `-static` | static, fixed address (the code path of before, byte for byte) | `crt1.o` | `libc.a` |
+| an input is a shared library, or `-Wl,-dynamic-linker` or `-Wl,-Bdynamic` in front of an input | dynamic, fixed address | `crt1.o` | `libc.so` |
+| `-pie` | dynamic, position independent | `Scrt1.o` | `libc.so` |
+| `-static-pie` | position independent, no loader | `rcrt1.o` | `libc.a` |
+| `-shared` | shared library | none | `libc.so` |
+
+`-lfoo` takes `libfoo.so` before `libfoo.a` in each directory, unless `-static` or
+`-Bstatic` is in force. The library's own `libc.so` is never what makes a link dynamic.
+The loader is `/lib/ld-musl-aarch64.so.1`, as musl-gcc's. Without `-musl` there is no
+loader and `-shared` stays an error.
+
+**Addresses in code** (`pic.go`). What gcc -O0 does, for a symbol as the file sees it:
+
+| Symbol | no option | `-fPIE` | `-fPIC` |
+|--------|-----------|---------|---------|
+| static, hidden, internal | direct | direct | direct |
+| weak and not defined here | GOT | GOT | GOT |
+| defined here, default or weak | direct | direct | GOT |
+| protected function | direct | direct | direct |
+| protected object | direct | direct if defined here | GOT |
+| not defined here | direct | GOT | GOT |
+| thread-local, defined here or hidden | local-exec | local-exec | TLSDESC |
+| thread-local, elsewhere | initial-exec | initial-exec | TLSDESC |
+
+Direct is `ADRP`, `ADD`; GOT is `ADRP`, `LDR` with the same registers. A call is `BL` of the symbol unless the
+function cannot be replaced, and the linker makes the PLT; `-fno-plt` loads the GOT.
+`-ftls-model` and the attribute move a thread-local object to a cheaper model.
+A `const` object that holds addresses goes to `.data.rel.ro` in both modes.
+`-fpic` is `-fPIC`; `-fsemantic-interposition` changes nothing, as with gcc -O0.
+Without an option two things change: an `extern` thread-local object is initial-exec, and
+an undefined weak symbol goes through the GOT. In a static program the linker undoes both,
+so that its bytes are those of before.
+
+**Linker** (`dynlink.go` and `dyn*.go`). One link, with the static path as the case
+that has no dynamic part. After the archives are searched every name is resolved, the
+relocations are scanned for what they need (GOT slot, PLT entry, copy, dynamic
+relocation), and the results are pieces of a synthetic input object that the ordinary
+layout places. Dynamic tables lie in the read-only segment, the PLT in front of the code of the
+objects, `.dynamic`, `.got`, `.data.rel.ro`, pointer arrays and constants with
+addresses in the RELRO part that begins the data segment. So no text relocations are made;
+what would need one is GNU ld's error "recompile with -fPIC". A symbol that is not
+preemptible is relaxed: GOT to `ADD`, TLSDESC and initial-exec to local-exec in an
+executable, TLSDESC to initial-exec for a symbol of a library.
+
+Symbols: visibility is the strictest of all inputs; `-Bsymbolic`, `--dynamic-list`,
+version scripts and `--exclude-libs` bind names locally. An executable exports what
+a library refers to or defines, everything with `-rdynamic`. Versions: `.gnu.version`,
+`_d` from the script and `name@VER` symbols, `_r` from the libraries' own.
+Both hash tables are written unless `--hash-style` says one.
+Options taken otherwise: `-soname`, `-rpath`, `--as-needed`, `--whole-archive`,
+`--push-state`, `-z now|lazy|relro|defs|nodelete|...`, `--no-undefined`,
+`-E`; all that depend on their place hold for the inputs behind them. `-init` and `-fini` are errors: musl does
+not run `DT_INIT` on AArch64.
+
+**Routines of the linker.** Atomics and binary128 are local to each output, as libgcc's
+hidden ones are. musl's own routines come from `libc.so` in a dynamic link; when `libc.so` itself
+is linked the linker supplies all of them, exported as musl exports them.
+The flag of the atomics is set by an executable's entry point, and in a library by a
+constructor that asks `getauxval`; in one without a C library it stays 0, which selects the
+exclusive sequences.
+
+**musl.** `cmd/muslbuild` compiles `src/` a second time with `-fPIC`, and `ldso/`, and links
+`libc.so` with `_dlstart` as its entry, as musl's Makefile does. `_dlstart`, `dlsym`, the
+two TLSDESC resolvers and the jump into the program (`CRTJMP`) are linker-emitted.
+`libc.a` keeps its position-dependent objects; `-static-pie` works with them since nothing
+in them is an absolute address outside of data.

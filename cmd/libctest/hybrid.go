@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -104,7 +105,7 @@ func newHybrid(l layout, t *muslTree) (*hybrid, error) {
 		if t.report[src].status != "ok" {
 			return ""
 		}
-		return filepath.Join(l.musl, "musl-obj", filepath.FromSlash(strings.TrimSuffix(src, ".c")+".o"))
+		return filepath.Join(l.musl, "musl-obj", filepath.FromSlash(strings.TrimSuffix(src, path.Ext(src))+".o"))
 	}
 	h.units = []unit{{name: crtUnit, source: crtUnit, gaston: gastonObj(crtUnit), ref: l.refLib("Scrt1.o")}}
 	for _, src := range t.sources {

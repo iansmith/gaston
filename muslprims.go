@@ -420,6 +420,11 @@ func isUndefRef(sym lnkSym) bool {
 // selected routine) reference and that no object defines. The entry point is
 // always referenced.
 func selectMuslPrims(objs []*objFile, startFiles bool) []muslPrim {
+	return selectPrimsOf(muslPrims, objs, startFiles)
+}
+
+// selectPrimsOf is selectMuslPrims for any table of routines.
+func selectPrimsOf(table []muslPrim, objs []*objFile, startFiles bool) []muslPrim {
 	defined := make(map[string]bool)
 	var work []string
 	for _, obj := range objs {
@@ -436,13 +441,13 @@ func selectMuslPrims(objs []*objFile, startFiles bool) []muslPrim {
 	if startFiles || defined[muslStartC] {
 		work = append(work, muslEntry)
 	}
-	byName := make(map[string]int, len(muslPrims)) // symbol → table index
-	for i, p := range muslPrims {
+	byName := make(map[string]int, len(table)) // symbol → index
+	for i, p := range table {
 		for _, name := range p.symbols() {
 			byName[name] = i
 		}
 	}
-	needed := make([]bool, len(muslPrims))
+	needed := make([]bool, len(table))
 	for len(work) > 0 {
 		name := work[0]
 		work = work[1:]
@@ -451,10 +456,10 @@ func selectMuslPrims(objs []*objFile, startFiles bool) []muslPrim {
 			continue
 		}
 		needed[i] = true
-		work = append(work, muslPrims[i].refs...)
+		work = append(work, table[i].refs...)
 	}
 	var out []muslPrim
-	for i, p := range muslPrims {
+	for i, p := range table {
 		if needed[i] {
 			out = append(out, p)
 		}

@@ -367,13 +367,14 @@ func TestGastonSource(t *testing.T) {
 	tree := &muslTree{sel: map[string]muslsrc.File{
 		"src/math/aarch64/ceil.c":     {Class: muslsrc.LinkerEmitted},
 		"src/setjmp/aarch64/setjmp.s": {Class: muslsrc.LinkerEmitted},
-		"src/string/aarch64/memcpy.S": {Class: muslsrc.ReplacedBy, By: "src/string/memcpy.c"},
+		"src/string/aarch64/memcpy.S": {Class: muslsrc.Build},
+		"src/string/memcpy.c":         {Class: muslsrc.ReplacedBy, By: "src/string/aarch64/memcpy.S"},
 		"src/ldso/aarch64/dlsym.s":    {Class: muslsrc.Deferred},
 	}}
 	for src, want := range map[string]string{
 		"src/math/aarch64/ceil.c":     "",
 		"src/setjmp/aarch64/setjmp.s": "",
-		"src/string/aarch64/memcpy.S": "src/string/memcpy.c",
+		"src/string/aarch64/memcpy.S": "src/string/aarch64/memcpy.S",
 		"src/ldso/aarch64/dlsym.s":    "src/ldso/dlsym.c",
 		"src/string/strlen.c":         "src/string/strlen.c",
 	} {

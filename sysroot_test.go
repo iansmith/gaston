@@ -26,7 +26,7 @@ func TestMuslSysroot(t *testing.T) {
 	}
 	sysroot := filepath.Join(root, "musl-sysroot")
 	install := func() error {
-		return muslsrc.Install(sysroot, "musl", "third-party/musl/overlay", lib.archive, []string{crt1})
+		return muslsrc.Install(sysroot, "musl", "third-party/musl/overlay", muslsrc.Built{Archive: lib.archive, CRT: []string{crt1}})
 	}
 	// Installing again replaces what is there.
 	for range 2 {

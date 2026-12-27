@@ -631,10 +631,10 @@ func TestDriverOptions(t *testing.T) {
 		{"-Wl,--as-needed -Wl,--build-id -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--gc-sections", quiet, true},
 		{"-Wl,--start-group,--end-group -Wl,-e,_start -z noexecstack -Wl,--hash-style=gnu -Xlinker -s", quiet, true},
 		{"-Wa,--noexecstack", quiet, true},
-		{"-fpic", warns, false},
-		{"-fPIC -fPIC", warns, false},
-		{"-fpie", warns, false},
-		{"-fPIE", warns, false},
+		{"-fpic", quiet, true},
+		{"-fPIC -fPIC", quiet, true},
+		{"-fpie", quiet, true},
+		{"-fPIE", quiet, true},
 		{"-fstack-protector-strong", warns, false},
 		{"-fstack-usage", warns, false},
 		{"-fno-rtti", warns, true},
@@ -722,10 +722,25 @@ func TestDriverOptions(t *testing.T) {
 			t.Errorf("%v, with no input: status %d, said %q", args, got.status, got.stderr)
 		}
 	}
-	// Position independent code is not claimed.
-	got := runIn(t, dir, bin, "-fPIC", "-fpie", "-dM", "-E", "a.c")
-	if strings.Contains(got.stdout, "__PIC__") || strings.Contains(got.stdout, "__PIE__") {
-		t.Error("-fPIC defines __PIC__ or __PIE__")
+	// The last of the options about position independent code counts.
+	for args, want := range map[string]string{
+		"-fPIC": "PIC=2 pic=2", "-fpic": "PIC=1 pic=1", "-fPIC -fPIE": "PIC=2 PIE=2 pic=2 pie=2",
+		"-fpie": "PIC=1 PIE=1 pic=1 pie=1", "-fPIC -fno-pie": "", "-fPIE -fno-pic": "", "-fPIE -fPIC": "PIC=2 pic=2",
+	} {
+		for _, cc := range []string{bin, "gcc"} {
+			if cc == "gcc" && !checkGcc() {
+				continue
+			}
+			var got []string
+			for _, l := range strings.Split(runIn(t, dir, cc, append(strings.Fields(args), "-dM", "-E", "a.c")...).stdout, "\n") {
+				if f := strings.Fields(l); len(f) == 3 && slices.Contains([]string{"__PIC__", "__pic__", "__PIE__", "__pie__"}, f[1]) {
+					got = append(got, strings.Trim(f[1], "_")+"="+f[2])
+				}
+			}
+			if slices.Sort(got); strings.Join(got, " ") != want {
+				t.Errorf("%s %s: the macros are %v, want %s", cc, args, got, want)
+			}
+		}
 	}
 	if got := runIn(t, dir, bin, "-pthread", "-dM", "-E", "a.c"); !strings.Contains(got.stdout, "#define _REENTRANT 1") {
 		t.Error("-pthread does not define _REENTRANT")
@@ -756,6 +771,9 @@ func TestDriverIdentity(t *testing.T) {
 	banner := out("--version")
 	if !strings.Contains(banner, "Free Software Foundation") || !strings.Contains(banner, "is not GCC") {
 		t.Errorf("--version does not let Meson take gaston for GCC, or claims to be it: %q", banner)
+	}
+	if got := runIn(t, dir, bin, "-v"); !strings.Contains(got.stderr, "gcc") {
+		t.Errorf("-v: zlib finds no gcc in %q", got.stderr)
 	}
 	if got := out("-Wl,--version"); !strings.Contains(got, "GNU") {
 		t.Errorf("-Wl,--version: Meson finds no linker in %q", got)

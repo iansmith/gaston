@@ -27,21 +27,18 @@ import (
 //	#pragma once
 //	    In the file given to the compiler: "#pragma once in main file".
 
-// systemFrom has, for a file that became a system header by its own pragma,
-// the line from which it is one.
-var systemFrom = map[string]int{}
-
 // inSystemHeader reports whether line of file is a system header's.
 func inSystemHeader(file string, line int) bool {
-	return systemHeaders[file] && line >= systemFrom[file]
+	from, ok := systemHeaders.line(file)
+	return ok && line >= from
 }
 
 // systemDiagnostic reports whether a diagnostic about file, whose text begins
 // with prefix, "file:line: ", is one about a system header.
 func systemDiagnostic(file, prefix string) bool {
-	from, part := systemFrom[file]
-	if !systemHeaders[file] || !part {
-		return systemHeaders[file]
+	from, ok := systemHeaders.line(file)
+	if !ok || from == 0 {
+		return ok
 	}
 	rest, _ := strings.CutPrefix(prefix, file+":")
 	number, _, _ := strings.Cut(rest, ":")
@@ -137,10 +134,7 @@ func (p *preprocessor) systemHeader(f *ppFile, line int) {
 		p.plainWarning(line, "#pragma system_header ignored outside include file")
 	case !f.system:
 		f.system = true
-		if !systemHeaders[f.name] {
-			systemHeaders[f.name] = true
-			systemFrom[f.name] = line + 1
-		}
+		systemHeaders.add(f.name, line+1)
 		p.marker(f, line+1, "")
 	}
 }

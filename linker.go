@@ -88,6 +88,7 @@ type lnkSym struct {
 	chunk   *dataChunk // set for a symbol of a custom data section; secName is ".data"
 	binding elf.SymBind
 	typ     elf.SymType
+	vis     elf.SymVis
 }
 
 // describe names a symbol in an error message.
@@ -432,6 +433,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				chunk:   chunk,
 				binding: binding,
 				typ:     typ,
+				vis:     elf.SymVis(raw[5] & 3),
 			})
 		}
 	}
@@ -574,6 +576,9 @@ type linkOptions struct {
 	mapFile string
 	// a53 is what to do about erratum 843419 (erratum.go).
 	a53 a53Fix
+	// dyn asks for a dynamic executable or a shared library (dynlink.go); nil
+	// for a static executable at a fixed address.
+	dyn *dynOptions
 }
 
 // linkWithObjs links pre-loaded objects (preObjs) together with objects/archives

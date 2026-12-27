@@ -54,10 +54,11 @@ func machine(musl bool) string {
 
 // banner is what --version prints. Its last line is also how Meson, which knows
 // a compiler only by such text, comes to pass GCC's options: it looks for the
-// name of GCC's publisher.
+// name of GCC's publisher. The configure of zlib makes shared libraries with $CC
+// only if "$CC -v" has "gcc" in lower case, and else with the host's cc.
 func banner(musl bool) string {
 	return fmt.Sprintf("gaston version %s (C compiler for AArch64 Linux)\nTarget: %s\n"+
-		"It takes the options of GCC, the Free Software Foundation's compiler, and is not GCC.\n",
+		"It takes the options of GCC (gcc), the Free Software Foundation's compiler, and is not GCC.\n",
 		version(), machine(musl))
 }
 

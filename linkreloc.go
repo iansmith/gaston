@@ -9,6 +9,7 @@
 //     the symbol within 4 GiB of the code, like all other data gcc refers to.
 //   - The initial-exec model of thread-local storage, which loads the offset from
 //     the thread pointer from the GOT, becomes the local-exec model, as in GNU ld.
+//     So does the model of -fPIC, a call through a descriptor (TLSDESC).
 //
 // A third group is what neither emits but other compilers do: an absolute
 // address built 16 bits at a time by MOVZ and MOVK, which is all that TinyCC
@@ -44,6 +45,10 @@ const (
 	rAArch64Ld64GotLo12NC    = 312 // R_AARCH64_LD64_GOT_LO12_NC
 	rAArch64TLSIEAdrPage21   = 541 // R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21
 	rAArch64TLSIELd64Lo12NC  = 542 // R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC
+	rAArch64TLSDescAdrPage21 = 562 // R_AARCH64_TLSDESC_ADR_PAGE21
+	rAArch64TLSDescLd64Lo12  = 563 // R_AARCH64_TLSDESC_LD64_LO12_NC
+	rAArch64TLSDescAddLo12   = 564 // R_AARCH64_TLSDESC_ADD_LO12_NC
+	rAArch64TLSDescCall      = 569 // R_AARCH64_TLSDESC_CALL
 )
 
 // isTPRel reports whether a relocation wants the distance of its symbol from
@@ -51,6 +56,16 @@ const (
 func isTPRel(rtype uint32) bool {
 	switch rtype {
 	case rAArch64TLSLEAddHi12, rAArch64TLSLEAddLo12NC, rAArch64TLSIEAdrPage21, rAArch64TLSIELd64Lo12NC:
+		return true
+	}
+	return isTLSDesc(rtype)
+}
+
+// isTLSDesc reports whether a relocation belongs to a call through a
+// descriptor.
+func isTLSDesc(rtype uint32) bool {
+	switch rtype {
+	case rAArch64TLSDescAdrPage21, rAArch64TLSDescLd64Lo12, rAArch64TLSDescAddLo12, rAArch64TLSDescCall:
 		return true
 	}
 	return false
@@ -169,7 +184,7 @@ func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
 
 	case rAArch64TLSLEAddHi12, rAArch64TLSLEAddLo12NC:
 		return patchTPRel(insn, rtype, target)
-	case rAArch64TLSIEAdrPage21:
+	case rAArch64TLSIEAdrPage21, rAArch64TLSDescAdrPage21:
 		if err := expect(0x9f000000, 0x90000000, "ADRP"); err != nil {
 			return 0, err
 		}
@@ -186,6 +201,16 @@ func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
 			return 0, fmt.Errorf("%s loads into X%d from X%d, not the same register", relocName(rtype), insn&31, insn>>5&31)
 		}
 		return 0xf2800000 | uint32(target&0xffff)<<5 | insn&31, nil // MOVK Xd, #lo16
+
+	// Of the call through a descriptor the first two instructions become the
+	// MOVZ and MOVK of X0, where the function returns the offset.
+	case rAArch64TLSDescLd64Lo12:
+		if err := expect(0xffc00000, 0xf9400000, "64-bit load"); err != nil {
+			return 0, err
+		}
+		return 0xf2800000 | uint32(target&0xffff)<<5 | insn>>5&31, nil
+	case rAArch64TLSDescAddLo12, rAArch64TLSDescCall:
+		return encNOP(), nil
 	}
 	return 0, fmt.Errorf("unsupported relocation type %s", relocName(rtype))
 }

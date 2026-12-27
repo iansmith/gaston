@@ -31,7 +31,7 @@ func stageNames(t *testing.T, o options, ran bool) []string {
 
 func TestPlanOrder(t *testing.T) {
 	want := "generate vet archive test crash muslbuild conformance conformance-musl conformance-compile " +
-		"libctest-pure libctest-hybrid progtest constructs"
+		"libctest-pure libctest-hybrid libctest-dynamic progtest constructs"
 	if got := strings.Join(stageNames(t, options{}, true), " "); got != want {
 		t.Errorf("stages: %s\nwant:   %s", got, want)
 	}
@@ -42,7 +42,7 @@ func TestPlanOrder(t *testing.T) {
 	if got := stageNames(t, options{only: "progtest,vet"}, true); !slices.Equal(got, []string{"vet", "progtest"}) {
 		t.Errorf("-only: %v", got)
 	}
-	if got := stageNames(t, options{skip: "test, progtest"}, true); slices.Contains(got, "test") || len(got) != 11 {
+	if got := stageNames(t, options{skip: "test, progtest"}, true); slices.Contains(got, "test") || len(got) != 12 {
 		t.Errorf("-skip: %v", got)
 	}
 	got = stageNames(t, options{hybridLD: true}, true)

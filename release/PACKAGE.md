@@ -1,6 +1,6 @@
 # gaston @VERSION@
 
-gaston compiles C for Linux on AArch64 (arm64) and links static executables itself.
+gaston compiles C for Linux on AArch64 (arm64) and links the programs itself: static ones, or with `-musl` also shared libraries and dynamic ones.
 
 The two packages differ in the machine that gaston **runs on**. Both **make arm64 programs**:
 
@@ -26,8 +26,7 @@ As the compiler of a build system:
 ## Limits
 
 - There is no x86 code generator.
-- No shared libraries: `-shared` is an error.
-- An `asm` statement may consist of the common integer instructions, loads, stores, barriers and hints. Labels, branches, floating-point and vector operands, `asm goto` and `asm` at file scope are errors.
+- Shared libraries, and programs that use them, need `-musl`.
 - `asm` statements, `asm` at file scope and `.s`/`.S` files are assembled by gaston. `asm goto`, global register variables, and SVE and SME instructions are errors.
 - `long double` is gcc's under `-musl`: 16 bytes, IEEE binary128. Without `-musl` it has 16 bytes and the precision of `double`.
 - It does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.
