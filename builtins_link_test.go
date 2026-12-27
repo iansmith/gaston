@@ -223,7 +223,7 @@ func TestBuiltinCallsResolve(t *testing.T) {
 
 // muslAdds reports whether the linker adds the function sym with musl.
 func muslAdds(sym string) bool {
-	return slices.ContainsFunc(muslPrims, func(p muslPrim) bool { return slices.Contains(p.symbols(), sym) })
+	return slices.ContainsFunc(muslPrims, func(p muslPrim) bool { return slices.Contains(p.routine().symbols(), sym) })
 }
 
 // libraryCall is a call of the library function name of libraryDecls by its
