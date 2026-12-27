@@ -48,12 +48,6 @@ import (
 	"strings"
 )
 
-// ARM64 relocation type constants (AAELF64 spec).
-const (
-	rAArch64Abs64  = 257 // R_AARCH64_ABS64: absolute 64-bit (S + A)
-	rAArch64Call26 = 283 // R_AARCH64_CALL26: BL target (S + A - P) >> 2
-)
-
 // objShstrtab is the fixed section-name string table content and offsets.
 var objShstrtab = []byte("\x00.shstrtab\x00.text\x00.rodata\x00.data\x00.bss\x00.symtab\x00.strtab\x00.rela.text\x00.rela.data\x00")
 

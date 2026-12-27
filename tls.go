@@ -12,13 +12,6 @@ import (
 	"fmt"
 )
 
-// Relocations of the local-exec model. Both take the offset of the symbol from
-// the thread pointer (AAELF64).
-const (
-	rAArch64TLSLEAddHi12   = 549 // R_AARCH64_TLSLE_ADD_TPREL_HI12: bits 12 to 23
-	rAArch64TLSLEAddLo12NC = 551 // R_AARCH64_TLSLE_ADD_TPREL_LO12_NC: bits 0 to 11
-)
-
 // ── front end ─────────────────────────────────────────────────────────────
 
 // threadSpecifier records a __thread or _Thread_local in the specifiers of the

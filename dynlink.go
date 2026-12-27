@@ -83,17 +83,6 @@ type linkInput struct {
 	whole    bool     // --whole-archive
 }
 
-// Relocations of the loader, and those of code that only this link knows.
-const (
-	rAArch64Copy          = 1024
-	rAArch64GlobDat       = 1025
-	rAArch64JumpSlot      = 1026
-	rAArch64Relative      = 1027
-	rAArch64TLSTPRel64    = 1030
-	rAArch64TLSDesc       = 1031
-	rAArch64Ld64GotPage15 = 313 // R_AARCH64_LD64_GOTPAGE_LO15, of gcc -fpic
-)
-
 // dynSym is a symbol of a dynamic link: a global one, or a local one of one
 // object.
 type dynSym struct {
