@@ -242,7 +242,9 @@ A contract change after the freeze is a written request to the orchestrator, who
 ## 4. Proof that arm64 did not change
 
 The refactor may not change one output byte, so the criterion is equality of digests, not "tests pass".
-There is no list of accepted differences. A lane that believes a difference is right stops and reports it.
+There is one approved difference, that of
+the option itself: `--help` describes `--target=`, and an unknown target gets a message of its own (`arch-gate/approved/`).
+No lane may add another. A lane that believes a difference is right stops and reports it.
 
 **G1, every commit.** At -j 4 on this machine, measured on the base:
 
