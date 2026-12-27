@@ -70,6 +70,7 @@ type objFile struct {
 	rodataOff    uint64 // byte offset within merged rodata
 	dataOff      uint64 // byte offset within merged data
 	bssOff       uint64 // byte offset within merged bss
+	forms        []linkForm // of relas, as a dynamic link has decided (dynreloc.go)
 
 	// fromArchive marks lazily-pulled archive members. Two strong definitions
 	// of a name are an error, as with GNU ld, except that a user object's wins

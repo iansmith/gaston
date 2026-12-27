@@ -44,14 +44,9 @@ var boundaryExceptions = []laneExceptions{
 	{"LINK", "the linker still merges words, adds its routines to a codeBuilder and rewrites instructions itself", map[string]string{
 		"arm64runtime.go":    `policy:dynLinker`,
 		"arm64targetlink.go": `policy:dynLinker`,
-		"dynlink.go": `codeBuilder codeBuilder.labels dynLinker.emitStart emitLSELibInit encMOVZ encNOP*3 isTPRel ldsoPrims
-			lseFlagName lseFlagWanted muslPrim*3 muslPrim.emit*2 muslPrim.name*8 muslPrim.refs*2 muslPrim.symbols*2
-			muslPrims rAArch64Abs64*2 rAArch64AddAbsLo12NC rAArch64AdrGotPage*3 rAArch64AdrPrelPgHi21*3
-			rAArch64AdrPrelPgHi21NC rAArch64Call26*2 rAArch64CondBr19 rAArch64Jump26*2 rAArch64Ld64GotLo12NC*2
-			rAArch64Ld64GotPage15 rAArch64Ldst64AbsLo12NC*3 rAArch64Prel32 rAArch64TLSDescAddLo12
-			rAArch64TLSDescAdrPage21 rAArch64TLSDescLd64Lo12 rAArch64TLSIEAdrPage21 rAArch64TLSIELd64Lo12NC
-			rAArch64TLSLEAddHi12 rAArch64TLSLEAddLo12NC rAArch64TstBr14 relocInsn selectCachePrims selectLSEPrims
-			selectPrimsOf selectQuadPrims`,
+		"dynlink.go": `codeBuilder codeBuilder.labels dynLinker.emitStart emitLSELibInit ldsoPrims lseFlagName lseFlagWanted
+			muslPrim*3 muslPrim.emit*2 muslPrim.name*8 muslPrim.refs*2 muslPrim.symbols*2 muslPrims selectCachePrims
+			selectLSEPrims selectPrimsOf selectQuadPrims`,
 		"dynout.go": `codeBuilder.applyFixups codeBuilder.defineLabel*2 codeBuilder.instrs*8 codeBuilder.labels*4
 			codeBuilder.resolveAddrs insn:0x6ffffff9 insn:0x6ffffffb lseFlagName*3 muslPrim.aliases muslPrim.emit
 			muslPrim.name muslPrim.refs newCodeBuilder pltEntryCode pltEntrySize pltHeader pltHeaderCode
