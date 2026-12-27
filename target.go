@@ -499,10 +499,15 @@ type frontArch interface {
 	// pragmas are the names of further pragmas behind "#pragma GCC", which gcc
 	// has for this target only and gaston leaves alone.
 	pragmas() []string
-	// attributes are those that gcc has for this target only. Each is an error,
-	// since the program means something else without it; it has the least and the
-	// most number of its arguments.
+	// attributes are those that gcc has for this target only, each with the least
+	// and the most number of its arguments. attribute is about one of them, with
+	// args as written between its parentheses. on is where the target gives it a
+	// meaning, whatever args are, and problem what is wrong with args there. The
+	// front end only keeps it, for the target to read: SymbolAttrs.Own,
+	// StructDef.Own. Anywhere else it is an error, since the program means
+	// something else without it.
 	attributes() map[string][2]int
+	attribute(name, args string) (on attrSites, problem string)
 	// frameRecord is where a function has the frame pointer of its caller and the
 	// address that it returns to, as offsets from its own frame pointer
 	// (IRFrameAddr).
@@ -517,6 +522,14 @@ type frontArch interface {
 	resultByRef(tag string, defs map[string]*StructDef) bool
 	builtins() targetBuiltins
 }
+
+// attrSites are places of an attribute, added up.
+type attrSites int
+
+const (
+	attrOnFunc   attrSites = 1 << iota // the declaration of a function
+	attrOnStruct                       // the definition of a struct or union
+)
 
 // targetFeatures is what a function is compiled for: a processor with its
 // extensions, as -m, #pragma GCC target and __attribute__((target)) say. Only

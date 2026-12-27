@@ -11,3 +11,6 @@ func (f probeFeatures) atomics() (cas, lockFree int) {
 	}
 	return 15, 15
 }
+
+// The attribute of the probe has no meaning, unless a case gives it one.
+func (probeFront) attribute(string, string) (attrSites, string) { return 0, "" }

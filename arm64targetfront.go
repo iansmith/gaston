@@ -45,6 +45,9 @@ func (arm64Front) attributes() map[string][2]int {
 	}
 }
 
+// Neither has a meaning yet.
+func (arm64Front) attribute(string, string) (attrSites, string) { return 0, "" }
+
 // The prologue stores x29 and x30 at the frame pointer (callconv.go).
 func (arm64Front) frameRecord() (caller, ret int) { return 0, 8 }
 
