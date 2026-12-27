@@ -99,10 +99,8 @@ func guilePackage() pkg {
 	// such type and make one of the macro's name, off_t.
 	// And libguile/jit.c includes the prctl.h of the kernel and that of musl,
 	// which define the same: this is the guard of the former.
-	configure := &p.steps[1]
-	configure.argv = append([]string{"sh", "-s", "--"}, configure.argv[1:]...)
-	configure.input = "buildsys-guile-config.sh"
-	configure.env[0] += " -D_LARGEFILE64_SOURCE= -D_LINUX_PRCTL_H"
+	// Its code generator calls glibc's own name of getauxval.
+	p.steps[1].env[0] += " -D_LARGEFILE64_SOURCE= -D_LINUX_PRCTL_H -D__getauxval=getauxval"
 	return p
 }
 
