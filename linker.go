@@ -18,8 +18,8 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"errors"
 	"fmt"
-	"math"
 	"os"
 	"slices"
 	"sort"
@@ -171,6 +171,22 @@ func weakInterposedVA(obj *objFile, sym lnkSym, weakDef map[string]*objFile, sym
 		return va // this object holds the winning weak def
 	}
 	return symVA[sym.name] // loser (or suppressed by strong/COMMON): use the winner
+}
+
+// staticForm is how a static program has the relocations of a class. It knows
+// every address and has no GOT: what is loaded from there is computed, and the
+// distance from the thread pointer is a constant in every model (as with GNU
+// ld). known is false for a class that needs a GOT in any case.
+func staticForm(class relocClass) (form linkForm, known bool) {
+	switch class {
+	case relocAbs, relocAbsPart, relocPC, relocCall, relocBranch:
+		return formGiven, true
+	case relocGOT:
+		return formDirect, true
+	case relocTPLocal, relocTPSlot, relocTLSDesc, relocTLSGD, relocTLSLD, relocDTPOff:
+		return formTPLocal, true
+	}
+	return formGiven, false
 }
 
 // loadObjFile reads and parses an ET_REL file from disk.
@@ -1076,60 +1092,55 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, tgt.link.relocName(rela.rtype), name, section)
 		}
 
+		covered := 0 // so many of the next relocations are done already
 		for _, rela := range obj.relas {
-			at := obj.textOff + rela.offset
+			if covered > 0 {
+				covered--
+				continue
+			}
 			info := tgt.link.classify(rela.rtype)
-			width := info.size
-			if !info.code || info.class == relocGOTBase { // there is no GOT
+			form, known := staticForm(info.class)
+			at := obj.textOff + rela.offset
+			if !info.code || !known {
 				return unknown(rela, ".text")
 			}
-			if n := uint64(len(obj.textData)); rela.offset%4 != 0 || rela.offset > n || n-rela.offset < width {
+			if n := uint64(len(obj.textData)); rela.offset%max(info.align, tgt.codeAlign) != 0 || rela.offset > n || n-rela.offset < info.size {
 				return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, n)
 			}
 			va, ok, err := resolve(rela, ".text")
 			if err != nil {
 				return err
 			}
-			place := lnkCodeBase + at
-			target := va + uint64(rela.addend)
+			use := relocUse{rtype: rela.rtype, form: form, addend: rela.addend}
 			switch {
-			case rela.rtype == rAArch64Abs64:
-				// A 64-bit absolute address in a literal pool.
-				binary.LittleEndian.PutUint64(text.bytes[at:], target)
-				continue
-			case ok && isTPRel(rela.rtype):
-				target -= threadPointer
+			case ok && form == formTPLocal:
+				va -= threadPointer
 			case ok:
 			// An undefined weak symbol has the address 0, and the offset 0 from the
-			// thread pointer. A branch to it goes to the next instruction.
-			case rela.rtype == rAArch64Call26 || rela.rtype == rAArch64Jump26:
-				binary.LittleEndian.PutUint32(text.bytes[at:], encNOP())
-				continue
-			case rela.rtype == rAArch64CondBr19 || rela.rtype == rAArch64TstBr14:
-				target = place + 4
-			case isTPRel(rela.rtype):
-				target = 0
+			// thread pointer. A call of it does nothing.
+			case info.class == relocCall || info.class == relocBranch:
+				use.form = formNothing
+			case form == formTPLocal:
+				use.addend = 0
 			}
-			insn, err := relocInsn(binary.LittleEndian.Uint32(text.bytes[at:]), rela.rtype, place, target)
-			if err != nil {
+			// The layout does not depend on the form, so this is soon enough to ask.
+			if ok, covered = tgt.link.canApply(text.bytes, at, use); !ok {
+				return unknown(rela, ".text")
+			}
+			if err := tgt.link.apply(text.bytes, at, use, lnkCodeBase+at, va); err != nil {
 				return fmt.Errorf("linker: %s: %s at offset %d of .text: %w", obj.path, obj.syms[rela.symIdx].describe(), rela.offset, err)
 			}
-			binary.LittleEndian.PutUint32(text.bytes[at:], insn)
 		}
 
 		// patchData applies the relocations of a data section of size bytes
 		// that starts at off in merged, which is linked at base.
 		patchData := func(section string, relas []lnkRela, merged []byte, base, off, size uint64) error {
 			for _, rela := range relas {
-				width := uint64(8)
-				switch rela.rtype {
-				case rAArch64Abs64:
-				case rAArch64Prel32:
-					width = 4
-				default:
+				info := tgt.link.classify(rela.rtype)
+				if !info.plain {
 					return unknown(rela, section)
 				}
-				if rela.offset > size || size-rela.offset < width {
+				if rela.offset > size || size-rela.offset < info.size {
 					return fmt.Errorf("linker: %s: relocation at offset %d of %s, which has %d bytes", obj.path, rela.offset, section, size)
 				}
 				va, _, err := resolve(rela, section)
@@ -1137,16 +1148,12 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 					return err
 				}
 				at := off + rela.offset
-				value := va + uint64(rela.addend)
-				if rela.rtype == rAArch64Abs64 {
-					binary.LittleEndian.PutUint64(merged[at:], value)
-					continue
-				}
-				value -= base + at
-				if d := int64(value); d < math.MinInt32 || d > math.MaxUint32 {
+				err = tgt.link.apply(merged, at, relocUse{rtype: rela.rtype, addend: rela.addend}, base+at, va)
+				if d := relocRange(0); errors.As(err, &d) {
 					return fmt.Errorf("linker: %s: %s in %s is out of range (%d bytes)", obj.path, obj.syms[rela.symIdx].describe(), section, d)
+				} else if err != nil {
+					return fmt.Errorf("linker: %s: %s: %w", obj.path, section, err)
 				}
-				binary.LittleEndian.PutUint32(merged[at:], uint32(value))
 			}
 			return nil
 		}

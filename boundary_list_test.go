@@ -57,9 +57,8 @@ var boundaryExceptions = []laneExceptions{
 			muslPrim.name muslPrim.refs newCodeBuilder pltEntryCode pltEntrySize pltHeader pltHeaderCode
 			rAArch64AddAbsLo12NC rAArch64AdrPrelPgHi21 rAArch64Ldst64AbsLo12NC relocInsn`,
 		"linker.go": `codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel*3 codeBuilder.instrs*2 codeBuilder.labels*12
-			codeBuilder.resolveAddrs emitMuslPrims emitPicolibcRuntime encNOP isTPRel*2 lseFlagName*5 lseFlagWanted
-			muslPrim muslPrim.aliases muslPrim.emit*2 muslPrim.name*3 muslPrim.refs*2 rAArch64Abs64*3 rAArch64Call26
-			rAArch64CondBr19 rAArch64Jump26 rAArch64Prel32 rAArch64TstBr14 relocInsn selectCachePrims selectFenvPrims
+			codeBuilder.resolveAddrs emitMuslPrims emitPicolibcRuntime lseFlagName*5 lseFlagWanted muslPrim
+			muslPrim.aliases muslPrim.emit*2 muslPrim.name*3 muslPrim.refs*2 selectCachePrims selectFenvPrims
 			selectLSEPrims selectMuslPrims*2 selectQuadPrims withLSEInit`,
 	}},
 	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
@@ -84,5 +83,5 @@ var pendingHooks = map[string]string{
 	"ASM":   "asmArch.directives asmArch.instruction asmInsn.encode asmInsn.pending asmInsn.resolve asmInsn.sizes",
 	"CODE":  "codeArch.genCode",
 	"FRONT": "frontArch.headers",
-	"LINK":  "linkArch.apply linkArch.canApply linkArch.routines linkRoutine.code pltShape.write",
+	"LINK":  "linkArch.routines linkRoutine.code pltShape.write",
 }
