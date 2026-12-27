@@ -1,0 +1,10 @@
+n=1 x=4 b=8 size=12 align=4
+1 2 100
+n=2 x=4 b=12 size=16 align=4
+1 2 201
+n=3 x=4 b=16 size=20 align=4
+1 2 303
+n=4 x=4 b=20 size=24 align=4
+1 2 406
+n=5 x=4 b=24 size=28 align=4
+1 2 510

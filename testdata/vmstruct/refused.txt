@@ -1,0 +1,308 @@
+# Programs that gcc 13 refuses and gaston must, with the message in the line "= ..." above.
+= '_Atomic'-qualified array type
+void f(int n) { typedef int T[n]; struct S { _Atomic(T) q; }; }
+= '__atomic_always_lock_free': the size is not a constant
+int f(int n) { return __atomic_always_lock_free(sizeof(struct { int a[n]; }), 0); }
+= '__atomic_exchange': argument 1 points to a type without a size
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s, t; __atomic_exchange(&s, &t, &t, 0); }
+= '__atomic_load': argument 1 points to a type without a size
+void f(int n) { struct A { int a[n]; } a, b; __atomic_load(&a, &b, 5); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s, t; __atomic_load(&s, &t, 0); }
+= '__atomic_store': argument 1 points to a type without a size
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s, t; __atomic_store(&s, &t, 0); }
+= '__builtin_choose_expr': the first argument is not a constant
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = __builtin_choose_expr(sizeof s > 4, 1, 2); (void)k; }
+= '__builtin_shuffle' last argument must be an integer vector
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_shuffle(s, s); }
+= 'a' declared as array of functions
+void f(int n) { struct S { int a[n](void); }; }
+= 's' is not an array or pointer
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s[0]; }
+= 'static', a qualifier or '*' in an array bound outside a parameter
+void f(int n) { struct S { int a[const n]; }; }
+void f(int n) { struct S { int a[*]; }; }
+void f(int n) { struct S { int a[static n]; }; }
+= _Generic association has a variable length type
+int f(int n) { struct A { int a[n]; } a; return _Generic(a, struct A: 1, default: 2); }
+int f(int n) { struct A { int a[n]; } a; return _Generic(&a, struct A *: 1, default: 2); }
+int f(int n) { struct A { int a[n]; } a; return _Generic(0, struct A: 1, default: 2); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = _Generic(s, S: 1, default: 2); }
+= a register operand of an asm of 'struct A', whose size is known only at run time, is not supported
+void f(int n) { struct A { int a[n]; } a; asm volatile ("" : : "r"(a)); }
+= a register operand of an asm of 'struct S', whose size is known only at run time, is not supported
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; asm volatile("" : "+r"(s)); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; asm volatile("nop" : : "r"(s)); }
+= a statement expression with this end and the type of 'struct S', whose size is known only at run time, is not supported
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = ({ S t; t = s; t; int k; }); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = ({ S t; t = s; { t; } }); }
+= address of register variable 't' requested
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; register S t; (void)&t; }
+= an _Atomic object of 'struct S', whose size is known only at run time, is not supported
+void f(int n) { struct S { int a[n]; }; struct S t; _Atomic struct S s; t = s; }
+void f(int n) { struct S { int a[n]; }; struct S t; _Atomic struct S s; s = t; }
+= an asm operand of 'struct S', whose size is known only at run time, is not supported
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; asm volatile("" : "=r"(s) : "0"(s)); }
+= argument 1 in call to function '__builtin_clear_padding' points to incomplete type
+void f(int n) { struct A { char c; int a[n]; } a; __builtin_clear_padding(&a); }
+void f(int n) { struct A { int a[n]; char c; } a; __builtin_clear_padding(&a); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_clear_padding(&s); }
+= array 'a' has elements of incomplete type: it is void
+void f(int n) { struct S { void a[n]; }; }
+= array 'a' has elements of incomplete type: the array size is missing
+void f(int n) { struct S { int k; int a[n][]; }; }
+= array 'a' has elements of incomplete type: undefined struct 'Q'
+void f(int n) { struct Q; struct S { struct Q a[n]; }; }
+= array 'x' has elements of incomplete type: it is void
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { void x[n]; } q; }
+= array 'x' has elements of incomplete type: undefined struct 'nope'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { struct nope x[n]; } q; }
+= assignment of an expression with array type
+void f(int n) { struct A { int a[n]; } a, b; a.a = b.a; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s.a = 0; }
+= assignment of member 'z' in read-only object
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; const S t; t.z = 1; }
+= assignment of read-only location
+void f(int n) { struct S { const int a[n]; int k; } s; s.a[0] = 1; }
+void f(int n) { const struct S { int a[n]; int k; } s; s.a[0] = 1; }
+= assignment of read-only member 'i'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct B { char c[n]; const int i; } b; b.i = 3; }
+= assignment of read-only variable 'b'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct B { char c[n]; const int i; } b, c; b = c; }
+= assignment of read-only variable 's'
+void f(int n) { struct S { int a[n]; }; const struct S s; struct S t; s = t; }
+void f(int n) { struct S { const int a[n]; int k; } s, t; s = t; }
+= attribute 'section' on 'a', which is not a global symbol
+void f(int n) { struct A { int a[n]; } a __attribute__((section("x"))); }
+= attribute 'section' on 't', which is not a global symbol
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __attribute__((section("x"))) S t; }
+= bit-field 'x' has invalid type
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int x[n] : 3; } q; }
+= cannot dereference non-pointer
+int f(int n) { struct A { int a[n]; } a; return *a; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; *s; }
+= cannot take the address of bit-field 'b'
+void f(int n) { struct A { int a[n]; int b : 3; } a; int *p = &a.b; }
+int f(int n) { struct S { int x[n]; int b:3; }; return __builtin_offsetof(struct S, b); }
+= cannot take the address of bit-field 'c'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { char h; int b : 5; int x[n]; int c : 7; } q; q.b = 3; q.c = 5; (void)&q.c; }
+= case label is not an integer constant expression
+int f(int n) { struct S { int x[n]; }; switch (n) { case sizeof(struct S): return 1; } return 0; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; switch (n) { case sizeof(S): ; } }
+= cast to a struct type
+void f(int n) { struct A { int a[n]; } a; a = (struct A)n; }
+= compound literal has variable size
+void f(int n) { struct S { int a[n]; }; struct S s; s = (struct S){ }; }
+void f(int n) { struct S { int a[n]; }; struct S s; s = (struct S){ s }; }
+void f(int n) { struct S { int a[n]; }; struct S s; s = (struct S){ 1 }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S *p = &(S){}; (void)p; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = (S){}; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = (struct S){ 1 }; }
+= conflicting types for 'f'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; void f(S); }
+= duplicate member 'a'
+void f(int n) { struct S { int a[n]; int a; }; }
+= duplicate member 'x'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int x[n], x; } q; }
+= flexible array member 'f' is not at the end of the struct
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int f[]; int x[n]; } q; }
+= flexible array member 'x' does not have well defined padding bits for '__builtin_clear_padding'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; S x[]; } w; __builtin_clear_padding(&w); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; int x[][n]; } w; __builtin_clear_padding(&w); w = w; }
+= function 'f' has a variably modified type
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S f(void); }
+= function 'g' has a variably modified type
+void f(int n) { struct S { int a[n]; }; extern struct S g(void); }
+void f(int n) { struct A { int a[n]; }; struct A g(void); }
+void f(int n) { struct A { int a[n]; int k; }; struct A *g(void); }
+= global 'd': initializer must be a constant
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S *p = 0; static long d = (long)&((S *)0)->z; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; static long d = (S *)8 - (S *)0; }
+= global 'k': initializer must be a constant
+void f(int n) { struct S { int a[n]; }; static int k = sizeof(struct S); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; static int k = sizeof s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; static int k = ({ S t; t; }).z; }
+= global 'p': initializer must be a constant
+void f(int n) { struct A { int a[n]; int k; } a; static int *p = &a.k; }
+void f(int n) { struct A { int a[n]; int k; }; static int p = __builtin_offsetof(struct A, k); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; static int *p = &s.z; }
+= goto 'L' jumps into a statement expression
+void f(int n) { goto L; ({ struct S { int a[n]; } s; L: ; 1; }); }
+= goto 'L' jumps into the scope of a variable length array
+void f(int n) { goto L; { struct S { int a[n]; } s; L: ; } }
+void f(int n) { goto L; { struct S { int a[n]; } *p; L: ; } }
+void f(int n) { goto L; { typedef struct { int a[n]; } T; L: ; } }
+void f(int n) { goto L; struct A { int (*p)[n]; } a; L: ; }
+void f(int n) { goto L; struct S { int a[n]; } s; L: ; }
+void f(int n) { struct S { int a[n]; }; goto L; struct S s; L: ; }
+void f(int n) { struct S { int a[n]; }; goto L; struct S *s; L: ; }
+void f(int n) { { struct A { int a[n]; } a; goto L; } { struct B { int b[n]; } b; L: ; } }
+= goto 'x' jumps into the scope of a variable length array
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; goto x; S s; x: ; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; goto x; S *s; x: ; }
+= in function 'f': argument 1: a struct or union cannot be converted to a scalar
+void *memset(void *, int, unsigned long), *memcpy(void *, const void *, unsigned long); void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; memset(&s, 0, sizeof s); memcpy(&s, &s, sizeof s); memcpy(s, s, 1); }
+= in function 'f': argument 1: value of a different struct type
+struct Q { int a[4]; }; void g(struct Q); void f(int n) { struct Q { int a[n]; } a; g(a); }
+= in function 'f': assignment: value of a different struct type
+void f(int n) { struct { int a[n]; } a; struct { int a[n]; } b; a = b; }
+void f(int n) { struct A { int a[n]; } a; struct B { int a[n]; } b; a = b; }
+= in function 'f': operand of a cast is a struct or union, not a scalar
+struct Q { int x; }; void f(struct Q q) { struct S { int a[q]; }; }
+= in function 'f': operand of a cast is void, not a scalar
+void g(void); void f(void) { struct S { int a[g()]; }; }
+= in function 'f': operands of ?: are a struct or union and a scalar
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; 1 ? s : 1; }
+= invalid operand of __real__: a struct or union
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __real__ s; }
+= invalid vector type for attribute 'vector_size'
+void f(int n) { struct A { int a[n]; } a __attribute__((vector_size(16))); }
+= left operand of '->' is not a pointer
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s->z; }
+= lvalue required as left operand of assignment
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; ({ S t; t = s; t; }).z = 1; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; ({ S t; t = s; t; }) = s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; (s = s).z = 1; }
+= lvalue required as unary & operand
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; (&({ S t; t = s; t; })); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = *&({ S t; t = s; t; }); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_va_list ap; if (n > 100) { S *p = &__builtin_va_arg(ap, S); } }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S *p = &(s = s); }
+= member 'f' has incomplete type: it is a function type
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int x[n]; int f(int); } q; }
+= member 's' has incomplete type: undefined struct 'S'
+void f(int n) { struct S { int x[n]; struct S s; }; }
+= non-static initialization of a flexible array member
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; S x[]; } w = { 1, { } }; (void)w; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; S x[]; } w = { 1, { s } }; (void)w; }
+= not an integer constant expression: it depends on a value known only at run time
+void f(int n) { struct A { int a[n]; } __attribute__((aligned(n))) a; }
+void f(int n) { struct A { int a[n]; }; struct B { int k : sizeof(struct A); }; }
+const int n = 4; struct S { int a[n]; };
+int n; struct S { int (*a)[n]; };
+int n; int k = sizeof(struct { int a[n]; });
+int n; struct S { int a[n]; };
+int n; typedef struct { int a[n]; } T;
+int n; union U { int a[n]; };
+void f(int n) { struct A { int a[n]; _Static_assert(n, "x"); } a; }
+void f(int n) { struct S { int x : n; }; }
+int f(int n) { struct S { char a; int x[n]; char b; }; enum { K = __builtin_offsetof(struct S, b) }; return K; }
+int f(int n) { struct S { int x[n]; }; enum { K = sizeof(struct S) }; return K; }
+int f(int n) { struct S { int x[n]; int y; } s; _Static_assert(sizeof(s) == 4, ""); return 0; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Static_assert(sizeof s > 0, ""); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; enum { E = sizeof s }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; enum { E = __builtin_offsetof(S, z) }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct B { int f : sizeof(S); }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; char c __attribute__((aligned(sizeof(S)))); (void)c; }
+= not an integer constant expression: it is a floating-point expression
+void f(double n) { struct S { int a[n]; }; }
+= not an integer constant expression: it is a pointer
+void f(int *n) { struct S { int a[n]; }; }
+= not an integer constant expression: undefined variable 'n'
+void f(struct S { int a[n]; } *s, int n);
+struct S { int a[n]; } f(int n) { }
+= not an integer constant expression: undefined variable 'zz'
+void f(void) { struct S { int a[zz]; }; }
+= not an integer constant expression: unknown struct 'S'
+void f(int n) { struct S { int k; int a[sizeof(((struct S*)0)->k)]; }; }
+= object 'p' with variably modified type must have no linkage
+void f(int n) { struct S { int a[n]; }; extern struct S *p; }
+= object 's' with variably modified type must have no linkage
+void f(int n) { struct A { int a[n]; }; extern struct A s[]; }
+void f(int n) { struct S { int a[n]; }; extern struct S s; }
+void f(int n) { struct A { int a[n]; }; extern struct { struct A *p; int k; } s; }
+= object 't' with variably modified type must have no linkage
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; extern S t; }
+= operands of ?: are different struct types
+void f(int n) { struct A { int a[n]; } a; struct B { int a[n]; } b; n ? a : b; }
+= redefinition of struct or union 'A'
+void f(int n) { struct A { int a[n]; }; struct A { int a[n]; }; }
+= redefinition of typedef 'T' with variably modified type
+void f(int n) { struct A { int a[n]; }; typedef struct A T; typedef struct A T; }
+= size of array 'a' is too large
+void f(long n) { struct S { int a[n][1L<<62]; } s; }
+= size of static array 'a' is not constant
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; static int a[sizeof s]; }
+= size of static array 'p' is not constant
+void f(int n) { struct A { int j; int a[n]; int k; }; static char p[sizeof(struct A)]; }
+= size of static object 's' is not constant
+void f(int n) { static struct { int a[n]; } s; }
+void f(int n) { struct S { int a[n]; }; static struct S s; }
+void f(int n) { struct S { int a[n]; }; static __thread struct S s; }
+= size of static object 't' is not constant
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; static S t; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Thread_local static S t; }
+= sizeof of an incomplete type: undefined struct 'A'
+int f(int n) { struct A { int a[n]; char z[sizeof(struct A)]; } a; }
+= storage class specified for a member
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { static int x[n]; } q; }
+= struct 'A' has no field 'zz'
+int f(int n) { struct A { int a[n]; } a; return a.zz; }
+= struct 'S' has no field 'nosuch'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s.nosuch = 1; }
+= switch jumps into the scope of a variable length array
+void f(int n) { switch (n) { case 0: ; struct S { int a[n]; } s; break; case 1: ; } }
+void f(int n) { struct S { int a[n]; }; switch (n) { case 0: ; struct S *s; break; case 1: ; } }
+void f(int n) { switch (n) { struct S { int a[n]; } s; case 1: ; } }
+= syntax error
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __label__ x; goto x; x: ; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_bit_cast(int, s); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __typeof_unqual__(s) t; t = s; const S c = {}; __typeof_unqual__(c) d; d = c; (void)d; }
+= the conversion of 'struct A', whose size is known only at run time, is not supported
+int f(int n) { struct A { int a[n]; } a; return (_Bool)a; }
+= the conversion of 'struct S', whose size is known only at run time, is not supported
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; (int)s; }
+= the use as an argument of a builtin function of 'struct S', whose size is known only at run time, is not supported
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_memcmp(s, s, 1); }
+= the use of an _Atomic object of 'struct S', whose size is known only at run time, is not supported
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Atomic S *t = 0; *t; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Atomic S *t = 0; s = *t; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Atomic S *t = 0; *t = s; }
+= this expression with the type of 'struct A', whose size is known only at run time, is not supported
+void f(int n) { struct A { int a[n]; } a; a++; }
+= this expression with the type of 'struct S', whose size is known only at run time, is not supported
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s++; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s += s; }
+= this use of the value of 'struct A', whose size is known only at run time, is not supported
+void f(int n) { struct A { int a[n]; } a, b; a == b; }
+void f(int n) { struct A { int a[n]; } a; a = a ?: a; }
+int f(int n) { struct A { int a[n]; } a; if (a) return 1; return 0; }
+int f(int n) { struct A { int a[n]; } a; return !a; }
+= this use of the value of 'struct F', whose size is known only at run time, is not supported
+struct F { int k; }; struct F f(int n) { struct F { int k; int a[n]; } a; return a; }
+int f(int n) { struct F { int k; int a[n]; } a; return a; }
+= this use of the value of 'struct S', whose size is known only at run time, is not supported
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s == s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; !s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; if (s) ; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s + 1; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; ~s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; -s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s ?: s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s ? 1 : 2; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s && 1; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; switch (s) { } }
+= variable length array 't' cannot be initialized
+void f(int n) { struct S { int a[n]; } s, t[2] = { s, s }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S t[2] = { s, s }; }
+= variable-sized object 'a' cannot be initialized
+void f(int n) { struct A { int k; int a[n]; } a = { .k = {} }; }
+void f(int n) { union A { int k; int a[n]; } a = { 1 }; }
+= variable-sized object 's' cannot be initialized
+void f(int n) { struct S { int a[n]; } s = { 1 }; }
+void f(int n) { struct S { int a[n]; } s = { { 1 } }; }
+void f(int n) { struct S { int k; int a[n]; int z; } s = { .z = 1 }; }
+void f(int n) { struct S { int k; int a[n]; int z; } s = { .a[1] = 1 }; }
+void f(int n) { struct S { int k; int a[n]; } s = { 1 }; }
+void f(int n) { struct S { int a[n]; } s = 1; }
+void f(int n) { struct S { char a[n]; } s = { "ab" }; }
+void f(int n) { struct S { int a[n]; } s = { 0 }; }
+= variable-sized object 't' cannot be initialized
+void f(int n) { struct S { int a[n]; } s, t = s; }
+void f(int n) { struct S { int a[n]; } s; struct T { struct S x; int z; } t = { s, 1 }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S t = s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S t = { 1 }; }
+= variable-sized object 'w' cannot be initialized
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { S x; int k; } w = { s, 3 }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; S x[0]; } w = { 1 }; (void)w; w = w; }
+= weak declaration of 't' must be public
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __attribute__((weak)) S t; }

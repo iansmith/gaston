@@ -60,9 +60,12 @@ func structMode(tag string, defs map[string]*StructDef) typeMode {
 		return typeMode{}
 	}
 	if strings.HasPrefix(tag, complexTagPrefix) {
-		return typeMode{'c', sd.Size}
+		return typeMode{'c', sd.mustSize()}
 	}
-	mode := intModeOf(sd.Size)
+	if sd.SizeVar != "" {
+		return typeMode{}
+	}
+	mode := intModeOf(sd.mustSize())
 	for i := range sd.Fields {
 		f := &sd.Fields[i]
 		if f.IsFlexArray {
@@ -78,7 +81,7 @@ func structMode(tag string, defs map[string]*StructDef) typeMode {
 		case size == 0:
 		case m == typeMode{}:
 			return m
-		case size == sd.Size && !sd.IsUnion:
+		case size == sd.mustSize() && !sd.IsUnion:
 			mode = m
 		}
 	}
@@ -299,7 +302,7 @@ func (st *symTable) agreesWithMember(union, ct *CType) bool {
 		return false
 	}
 	sd := st.structDefs[union.Tag]
-	if sd == nil || !sd.Transparent || sizeofCT(ct, st.structDefs) != sd.Size {
+	if sd == nil || !sd.Transparent || sizeofCT(ct, st.structDefs) != sd.mustSize() {
 		return false
 	}
 	for i := range sd.Fields {

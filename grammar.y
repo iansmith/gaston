@@ -90,7 +90,7 @@ package main
 %type <dspec>  enum_base enum_base_specifiers specifier_list declaration_specifiers type_specifiers old_declarator_list
 %type <deriv>  array_suffix
 %type <derivs> pointer
-%type <declr>  declarator direct_declarator init_declarator member_declarator abstract_declarator direct_abstract_declarator
+%type <declr>  declarator direct_declarator named_declarator untyped_declarator member_declarator abstract_declarator direct_abstract_declarator
 %type <declrs> member_declarator_list
 %type <label>  asm_label
 %type <flag>   asm_qualifiers
@@ -147,10 +147,15 @@ function_head
 
 /* Without declaration specifiers, which only file scope allows: an int. */
 untyped_declarator_list
-	: init_declarator
+	: untyped_declarator
 		{ $$ = yylex.(*lexer).declare(&declGroup{spec: yylex.(*lexer).noSpecifiers($1, false)}, $1) }
-	| untyped_declarator_list ',' type_attributes init_declarator
+	| untyped_declarator_list ',' type_attributes untyped_declarator
 		{ $4.attrs.add($3); $$ = yylex.(*lexer).declare($1, $4) }
+	;
+
+untyped_declarator
+	: named_declarator                                { $$ = $1 }
+	| named_declarator '=' statement_part initializer { $$ = $1; yylex.(*lexer).endInit($1, $4) }
 	;
 
 /* ── Old-style definitions (C11 6.9.1p6): see oldc.go ── */
@@ -209,19 +214,23 @@ static_assert
 /* The specifiers are part of the list so that every declarator can be processed
    before the next one, which may refer to it, is parsed. */
 init_declarator_list
-	: declaration_specifiers init_declarator
+	: declaration_specifiers named_declarator
 		{ $$ = yylex.(*lexer).declare(&declGroup{spec: $1}, $2) }
-	| init_declarator_list ',' type_attributes init_declarator
+	| declaration_specifiers named_declarator '='
+		{ yylex.(*lexer).beginInit($1, $2) }
+	  initializer
+		{ yylex.(*lexer).endInit($2, $5); $$ = yylex.(*lexer).declare(&declGroup{spec: $1}, $2) }
+	| init_declarator_list ',' type_attributes named_declarator
 		{ $4.attrs.add($3); $$ = yylex.(*lexer).declare($1, $4) }
+	| init_declarator_list ',' type_attributes named_declarator '='
+		{ $4.attrs.add($3); yylex.(*lexer).beginInit($1.spec, $4) }
+	  initializer
+		{ yylex.(*lexer).endInit($4, $7); $$ = yylex.(*lexer).declare($1, $4) }
 	;
 
-init_declarator
+named_declarator
 	: declarator type_attributes                            { $$ = $1; $$.attrs.add($2) }
-	| declarator type_attributes '=' statement_part initializer
-		{ $$ = $1; $$.attrs.add($2); $$.Init = $5; $$.initDefs = yylex.(*lexer).endPart() }
 	| declarator asm_label type_attributes                  { $$ = $1; $$.label = $2; $$.attrs.add($3) }
-	| declarator asm_label type_attributes '=' statement_part initializer
-		{ $$ = $1; $$.label = $2; $$.attrs.add($3); $$.Init = $6; $$.initDefs = yylex.(*lexer).endPart() }
 	;
 
 asm_label

@@ -35,6 +35,7 @@ type symTable struct {
 	isLibrary   bool                    // what is declared are gcc's library builtins themselves (parseFuncDecls)
 	replaced    map[string]bool         // the library builtins that a declaration of another type or kind has replaced: builtindecl.go
 	structDefs  map[string]*StructDef   // registered struct types
+	runTimeStructs bool                 // some of them have a size that only the running program knows (vmlayout.go)
 	vectors     map[string]bool         // the tags of the vector types in use, see vector.go
 	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string                // reported by semCheck
@@ -458,9 +459,7 @@ func semCheck(prog *Node, requireMain bool) error {
 			st.defineEnum(decl.CT)
 		case KindStructDef:
 			sd := buildStructDef(decl, &errs, st.structDefs)
-			if sd != nil {
-				st.structDefs[sd.Name] = sd
-			}
+			st.addStruct(sd)
 		case KindVarDecl:
 			resolveTypeof(decl, st, &errs)
 			if decl.Kind == KindFunDecl {
@@ -595,7 +594,16 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer st.endBlock(len(st.implicit.open))
 	checkCompound(body, st, n, errs)
 	checkJumps(body, st, errs)
+	checkRunTimeStructs(n, st, errs)
 	st.warnNodiscard(body)
+}
+
+// addStruct makes the structure sd, nil if its definition has an error, known.
+func (st *symTable) addStruct(sd *StructDef) {
+	if sd != nil {
+		st.structDefs[sd.Name] = sd
+		st.runTimeStructs = st.runTimeStructs || sd.SizeVar != ""
+	}
 }
 
 func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
@@ -611,9 +619,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 		case KindStructDef:
 			// Inline struct/union defined inside a function body (e.g. "union { float f; uint32_t i; } u;")
 			sd := buildStructDef(child, errs, st.structDefs)
-			if sd != nil {
-				st.structDefs[sd.Name] = sd
-			}
+			st.addStruct(sd)
 		case KindFunDecl:
 			// Local function prototype (e.g. "void f(int, void *);") — register as extern.
 			checkFunDecl(child, st, errs)
@@ -634,11 +640,10 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 				e := &symEntry{name: child.Name, typ: child.Type, isGlobal: true, isThread: child.IsThread,
 					ct: typeOf(child), align: child.Align}
 				st.locals[child.Name] = e
-				if e.ct.SizeVar != "" {
+				if sizeVarOf(e.ct, st.structDefs) != "" {
 					// From typeof: written out, the parser reports it.
-					*errs = append(*errs, fmt.Sprintf("size of static array %s is not constant", sourceName(child.Name)))
-				}
-				if len(child.Children) > 0 {
+					*errs = append(*errs, fmt.Sprintf("size of static object %s is not constant", sourceName(child.Name)))
+				} else if len(child.Children) > 0 {
 					child.Init = planInit(child, child.Children[0], true, st, errs)
 					e.ct, e.initSize, e.init = typeOf(child), child.Init.Size, child.Init
 					st.constexprEntry(e, child, errs)
@@ -666,14 +671,17 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					if len(child.Children) == 0 {
 						break
 					}
+					for _, size := range selfSizes(child) {
+						checkCompound(&Node{Kind: KindCompound, Children: []*Node{size}}, st, fn, errs)
+					}
 					init := child.Children[0]
 					switch {
-					case typeOf(child).SizeVar != "":
+					case sizeVarOf(typeOf(child), st.structDefs) != "":
 						// From typeof: written out, the parser does this.
 						if emptyInit(child) {
 							child.Children, child.Zeroed = nil, true
 						} else {
-							*errs = append(*errs, fmt.Sprintf("variable length array %s cannot be initialized", sourceName(child.Name)))
+							*errs = append(*errs, fmt.Sprintf("variable-sized object %s cannot be initialized", sourceName(child.Name)))
 						}
 					case child.Type == TypeIntArray || child.Type == TypeStruct && !isComplex(child):
 						child.Init = planInit(child, init, child.Constexpr, st, errs)
@@ -891,8 +899,10 @@ func (st *symTable) sized(ct *CType) error {
 	if ct.SizeVar != "" {
 		return nil
 	}
-	_, _, err := layoutOf(ct, st.structDefs)
-	return err
+	if _, _, err := layoutOf(ct, st.structDefs); !isRunTime(err) {
+		return err
+	}
+	return nil
 }
 
 // pointee returns the type that the pointer or array expression e refers to and
@@ -1381,8 +1391,8 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		} else {
 			ct = typeOf(n)
 		}
-		if ct.SizeVar != "" {
-			size := &Node{Kind: KindVar, Name: ct.SizeVar, Pos: n.Pos}
+		if name := sizeVarOf(ct, st.structDefs); name != "" {
+			size := &Node{Kind: KindVar, Name: name, Pos: n.Pos}
 			if len(n.Children) > 0 && n.Children[0].Kind != KindVar {
 				// An operand of variable length array type is evaluated
 				// (C11 6.5.3.4p2): "sizeof(*(char (*)[f()])p)" calls f, and
@@ -1452,6 +1462,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			ct = ct.Pointee
 		}
 		_, align, err := layoutOf(ct, st.structDefs)
+		if isRunTime(err) {
+			err = nil
+		}
 		if err != nil && object != nil && object.Kind == KindVar && ct.Kind != TypeIntArray {
 			// As in gcc, a declared object has an alignment before its type is
 			// complete: 1, or for an enum that of unsigned int, which the

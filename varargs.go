@@ -102,6 +102,12 @@ func (g *irGen) genVAArg(n *Node) IRAddr {
 
 func (g *irGen) emitVAArg(n *Node, list IRAddr) IRAddr {
 	q := Quad{Op: IRVAArg, Src1: list, TypeHint: n.Type}
+	if isRunTimeStruct(n, g.prog.StructDefs) {
+		// The argument is a pointer to a copy, and the address is the value.
+		q.TypeHint, q.Dst = TypePtr, g.newTemp()
+		g.emit(q)
+		return q.Dst
+	}
 	if n.Type == TypeStruct {
 		q.StructTag = n.StructTag
 		q.Src2 = g.allocStructSlot(n.StructTag)

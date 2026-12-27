@@ -26,6 +26,7 @@ func (g *irGen) genStructArg(arg *Node) IRAddr {
 // the storage of its result. A struct result always goes to a fresh slot: the
 // destination of an assignment may be visible to the callee.
 func (g *irGen) finishCall(q Quad, n *Node, slots []callArgSlot) IRAddr {
+	defer g.copyRunTimeArgs(slots)()
 	g.emitCallArgParams(slots)
 	q.TypeHint = n.Type
 	if n.Type == TypeStruct {

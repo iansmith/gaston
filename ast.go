@@ -395,6 +395,7 @@ type Node struct {
 	Cleanup       *Node     // KindVarDecl: the call that __attribute__((cleanup)) asks for when the variable's scope ends; until semcheck a KindVar that names the function (cleanup.go)
 	NamesFunc     bool      // KindVar: the name of a function, not of an object
 	CalledAs      string    // KindCall of a builtin: the library function that the program called, "" if it wrote the builtin
+	RunTimeStructs []*Node  // KindFunDecl: the structures and unions that the body defines, if one of them has a size that only the running program knows (vmcheck.go)
 	Unbound       bool      // KindVarDecl, KindCompoundLit: an array written without a bound, which its initializer tells: Val is 0 until planInit has seen it
 }
 
@@ -406,12 +407,13 @@ type StructField struct {
 	ElemType     TypeKind // for flex/array members: element type (TypePtr for array-of-pointer fields)
 	ElemPointee  *CType   // for array fields with ElemType==TypePtr: the pointer's pointee CType
 	StructTag    string   // non-empty when Type == TypeStruct (nested struct field name)
-	ByteOffset   int      // byte offset within the struct (natural alignment per fieldSizeAlign)
-	ByteSize     int      // byte size of this field (0 for bit-fields and flexible arrays)
+	fixedOffset  int      // the constant part of the byte offset within the struct: see constOffset
+	OffsetVars   []string // the local variables that hold the rest, which only the running program knows; nil if there is none (vmlayout.go)
+	fixedBytes   int      // byte size of this field (0 for bit-fields and flexible arrays): see mustBytes
 	IsBitField   bool     // true for struct bit-field members
-	BitOffset    int      // bit offset from ByteOffset; the container has the declared type
+	BitOffset    int      // bit offset from the byte offset; the container has the declared type
 	IsPackedBits bool     // bit-field of a packed struct: may straddle its container, access it bytewise
-	StoreFrom    int      // a store into the bit-field may write the bytes [StoreFrom, StoreTo) from ByteOffset;
+	StoreFrom    int      // a store into the bit-field may write the bytes [StoreFrom, StoreTo) from the byte offset;
 	StoreTo      int      // 0: its whole container (bitRun)
 	CT           *CType   // full type
 	Len          int      // number of elements when Type == TypeIntArray
@@ -424,50 +426,24 @@ type StructField struct {
 
 // StructDef describes one named struct or union type and its fields.
 type StructDef struct {
-	Name     string
-	Fields   []StructField
-	Size     int  // total size in bytes, including tail padding
-	Align    int  // alignment in bytes
-	IsUnion  bool // true when this is a union (all fields at offset 0)
-	IsPacked bool // true when declared with __attribute__((packed)): no alignment padding
-	Variable bool // a member has a variably modified type, and so has the struct
+	Name      string
+	Fields    []StructField
+	fixedSize int    // total size in bytes, including tail padding: see constSize
+	SizeVar   string // the local variable that holds the size, if only the running program knows it (vmlayout.go)
+	Align     int    // alignment in bytes, always a constant
+	IsUnion   bool   // true when this is a union (all fields at offset 0)
+	IsPacked  bool   // true when declared with __attribute__((packed)): no alignment padding
+	sizes     []*Node // declares the variables that SizeVar and OffsetVars name, in the order of evaluation
+	Variable  bool   // a member has a variably modified type, and so has the struct
 
 	Transparent bool // a union that is passed as its first member is (transparentunion.go)
 }
-
-// SizeBytes returns the total byte size of the struct, including tail padding.
-func (sd *StructDef) SizeBytes(map[string]*StructDef) int { return sd.Size }
 
 // FindField returns the field with the given name, or nil if not found.
 func (sd *StructDef) FindField(name string) *StructField {
 	for i := range sd.Fields {
 		if sd.Fields[i].Name == name {
 			return &sd.Fields[i]
-		}
-	}
-	return nil
-}
-
-// FindFieldDeep searches for a field by name, looking inside anonymous
-// (nameless) embedded struct/union members.  Returns the field with its
-// absolute byte offset within the outer struct (anonymous base offset +
-// inner field offset), or nil if not found.
-func (sd *StructDef) FindFieldDeep(name string, structDefs map[string]*StructDef) *StructField {
-	for i := range sd.Fields {
-		f := &sd.Fields[i]
-		if f.Name == name {
-			return f
-		}
-		// Anonymous member: recurse into it.
-		if f.Name == "" && f.Type == TypeStruct && f.StructTag != "" && structDefs != nil {
-			if anon, ok := structDefs[f.StructTag]; ok {
-				if inner := anon.FindFieldDeep(name, structDefs); inner != nil {
-					// Return a copy with the absolute offset.
-					copy := *inner
-					copy.ByteOffset = f.ByteOffset + inner.ByteOffset
-					return &copy
-				}
-			}
 		}
 	}
 	return nil

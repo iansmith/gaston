@@ -36,10 +36,10 @@ func TestBitFieldStoreUnits(t *testing.T) {
 		}
 		for name, want := range c.want {
 			f := sd.FindField(name)
-			from, to, covered := sd.Size, 0, 0
+			from, to, covered := sd.mustSize(), 0, 0
 			for _, p := range storePieces(f) {
 				size, _ := scalarSize(p.kind)
-				at := f.ByteOffset + p.off
+				at := f.mustOffset() + p.off
 				if at%size != 0 {
 					t.Errorf("%s: %s: a unit of %d bytes at %d", c.name, name, size, at)
 				}

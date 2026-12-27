@@ -85,7 +85,7 @@ func hfaMembers(tag string, structDefs map[string]*StructDef) (elem hfaElem, n i
 		return elem, 0, false
 	}
 	if v := vectorOf(tag); v != nil {
-		return hfaElem{vector: sd.Size}, 1, sd.Size == 8 || sd.Size == 16
+		return hfaElem{vector: sd.mustSize()}, 1, sd.mustSize() == 8 || sd.mustSize() == 16
 	}
 	for i := range sd.Fields {
 		f := &sd.Fields[i]
@@ -99,7 +99,7 @@ func hfaMembers(tag string, structDefs map[string]*StructDef) (elem hfaElem, n i
 			if es == 0 {
 				continue
 			}
-			count = f.ByteSize / es
+			count = f.mustBytes() / es
 		}
 		member, fn := hfaElem{fp: kind}, 1
 		if kind == TypeStruct {
@@ -158,7 +158,7 @@ func structAlign16(tag string, structDefs map[string]*StructDef) bool {
 // structSize is the size in bytes of the struct named tag, 0 if unknown.
 func structSize(tag string, structDefs map[string]*StructDef) int {
 	if sd := structDefs[tag]; sd != nil {
-		return sd.SizeBytes(structDefs)
+		return sd.mustSize()
 	}
 	return 0
 }
