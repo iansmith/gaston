@@ -20,6 +20,7 @@ No interface with a method for each IR operation; choice and encoding of instruc
 # To do after that, before the merge: the proof for arm64 (section 9 of the plan)
 - [ ] Gate both ways on the final tip; until now the last tips with PASS are those of the lanes. See `arch-integration/gate-results.txt`.
 - [ ] Auditor from a clean clone: oracle, the 65 mutants on the tip, tests one by one, speed (limit 5%).
+  Stopped by Ian on 2026-12-27 before it had results; start it again on the final tip. Its clones and scripts are in `~/.t3/worktrees/gaston/arch-audit` (2.6 GB).
 - [ ] checkall `-buildsys -randprog` with 200 new seeds (21400-).
 - [ ] The seven AMD64 checks by workflow_dispatch.
 - [ ] Then merge to `master`.
