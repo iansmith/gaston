@@ -75,6 +75,7 @@ func libunistringPackage() pkg {
 // not have: a script of workloads/ does what they say.
 func libffiPackage() pkg {
 	p := library("libffi", "libffi-3.8.3", "libffi.so.8", "ffi_call")
+	p.config.dir = "aarch64-unknown-linux-musl" // its configure makes this and builds there
 	p.steps[4] = step{name: "check", argv: []string{"perl", "-", "{j}", "{cc}"}, input: "buildsys-libffi-test.pl", wants: " tests\n"}
 	return withKernel(p)
 }
