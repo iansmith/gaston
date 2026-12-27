@@ -22,8 +22,9 @@
 // failure is gaston's. Those builds are in build/buildsys/ref, beside gaston's,
 // so that the two config.h and config.status of a package can be compared.
 //
-// The host needs make, sh, cp, gcc (which assembles .S files), readelf (the
-// tests of zstd) and perl (the tests of GNU make). It does not need makeinfo.
+// The host needs make, sh, cp, gcc (the host's compiler for BusyBox's build
+// tools), readelf (the tests of zstd) and perl (the tests of GNU make). It
+// does not need makeinfo.
 package main
 
 import (
@@ -116,9 +117,9 @@ func gitPackage() pkg {
 	}}
 }
 
-// openssl builds OpenSSL without its assembly, which is most of what is
-// specific to a processor in it, and runs a slice of its tests (a script of
-// workloads/, which says what the slice is). Configure is a Perl program; the
+// openssl builds OpenSSL with its assembly, which the compiler assembles from
+// .S files, and runs a slice of its tests (a script of workloads/, which says
+// what the slice is). Configure is a Perl program; the
 // configure step (a script of workloads/ too) runs it and gives the build the
 // kernel's headers.
 func opensslPackage() pkg {

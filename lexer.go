@@ -47,7 +47,6 @@ type lexer struct {
 	prevTok2          int               // the token before prevTok
 	pendingToks       []int             // tokens queued for the next calls of Lex
 	pendingTokIvals   []int             // parallel ivals for pendingToks (0 for tokens without integer values)
-	sawRegister       bool              // a "register" specifier appeared in the current declaration
 	frame             declFrame         // position in the current declaration (attrs.go)
 	frames            []declFrame       // enclosing declarations, one per open '{'
 	declEnded         bool              // the last token ended a declaration
@@ -63,6 +62,7 @@ type lexer struct {
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
+	target, targetBefore *armTarget     // #pragma GCC target, likewise (armfeature.go)
 	closedEnum        bool              // the last '}' closed the list of an enum
 	attrOnEnum        bool              // the last __attribute__ stood where it is that of an enumerated type
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
@@ -82,6 +82,7 @@ type lexer struct {
 	sectionIn         map[*Node]string      // the section that a declaration names, see applyAttr
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
+	fileAsms          []*asmText        // asm at file scope (asmunit.go)
 	asmLabels         map[string]string // symbol name of each declaration with an asm label
 	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
@@ -121,8 +122,12 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 	// The names that GCC too knows without a declaration.
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)
+	l.typedefs["__fp16"] = leafCType(TypeFP16)
+	l.typedefs["_Float16"] = leafCType(TypeFloat16)
+	l.typedefs["__bf16"] = leafCType(TypeBF16)
 	l.typedefs["__builtin_va_list"] = structCType("__va_list")
 	l.typedefs["nullptr_t"] = nullptrType()
+	l.declareNeonTypes()
 	return l
 }
 
@@ -300,6 +305,7 @@ var keywords = map[string]int{
 	"__builtin_va_arg": VA_ARG,
 	"__builtin_types_compatible_p": TYPES_COMPATIBLE,
 	"__builtin_offsetof": OFFSETOF,
+	"__builtin_convertvector": CONVERTVECTOR,
 	"_Alignas":         ALIGNAS,
 	"alignas":          ALIGNAS,
 	"typeof":           TYPEOF,
@@ -358,7 +364,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 		l.prevTok2, l.prevTok = l.prevTok, tok
 		return tok
 	}
-	l.visBefore = l.vis
+	l.visBefore, l.targetBefore = l.vis, l.target
 	tok := l.lexMember(lval)
 	if transparent(tok) {
 		return tok
@@ -373,9 +379,6 @@ func (l *lexer) scanTok(lval *yySymType) int {
 	l.prevTok2, l.prevTok = l.prevTok, tok
 	if tok == ASM_KW {
 		l.asmPos = l.tokPos
-	}
-	if tok == int(';') || tok == int('{') || tok == int('}') {
-		l.sawRegister = false
 	}
 	if tok == int('}') {
 		l.packClosed = l.pack // for the struct that ends here, if one does
@@ -400,6 +403,19 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			lval.kind = TypeLongDouble
 			l.pos++
 		}
+	}
+	if kind, n := halfSuffix(l.src[end:]); n > 0 && l.pos <= end+1 {
+		l.pos = end + n
+		v, _, _ := parseQuad(l.src[start:end])
+		lval.kind, lval.flag, lval.fval = kind, false, roundFP(v, kind)
+		if v.isZero() {
+			lval.fval = v
+		}
+		if tok := l.wrongNumber(lval, start, end, "floating"); tok != 0 {
+			return tok
+		}
+		l.floatRange(l.src[start:end], lval.fval, kind)
+		return FNUM
 	}
 	imag = l.imaginarySuffixAgain(imag, end, "floating")
 	if tok := l.wrongNumber(lval, start, end, "floating"); tok != 0 {
@@ -481,7 +497,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
-		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma() || l.symbolPragma()):
+		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma() || l.targetPragma() || l.symbolPragma()):
 		default:
 			goto scan
 		}
@@ -655,7 +671,6 @@ scan:
 			return ATOMIC_SPEC
 		}
 		if tok, ok := keywords[word]; ok {
-			l.sawRegister = l.sawRegister || tok == REGISTER
 			lval.ival = int(qualifierWords[word])
 			l.operandMark(tok, lval)
 			lval.flag = word == "typeof_unqual"

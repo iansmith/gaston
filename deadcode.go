@@ -68,6 +68,7 @@ func (c condValue) not() condValue {
 // Conditions that depend on an address do not count: a weak symbol may be null.
 func checkCond(n *Node, st *symTable, errs *[]string) {
 	checkExpr(n, st, errs)
+	unrounded(n)
 	defer func(old bool) { st.noAddrs = old }(st.noAddrs)
 	st.noAddrs = true
 	if v, ok := st.evalConst(n); ok && v.isTrue() {
@@ -333,7 +334,7 @@ func leadsTo(n, target *Node) bool {
 func isStatement(n *Node) bool {
 	switch n.Kind {
 	case KindExprStmt, KindCompound, KindSelection, KindIteration, KindFor, KindDoWhile, KindSwitch, KindCase,
-		KindReturn, KindBreak, KindContinue, KindGoto, KindIndirectGoto, KindLabel:
+		KindReturn, KindBreak, KindContinue, KindGoto, KindIndirectGoto, KindLabel, KindAsm, KindAsmTies:
 		return true
 	}
 	return false

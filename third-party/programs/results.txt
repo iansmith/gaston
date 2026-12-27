@@ -35,7 +35,7 @@ quickjs-emscripten-stub PASS
 sbase PASS
 sqlite PASS
 sqlite-no-barrier PASS
-stb COMPILE-FAIL
+stb PASS
 stb-no-simd PASS
 tcc PASS
 tcc-no-clear-cache PASS

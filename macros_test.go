@@ -18,16 +18,6 @@ import (
 
 // gastonLacks are gcc's names that gaston must not define, or does not.
 var gastonLacks = map[string]string{
-	// Instructions and intrinsics that gaston does not offer: programs choose
-	// <arm_neon.h>, <arm_acle.h> or inline asm by these.
-	"__ARM_NEON":                    "no vectors, no <arm_neon.h>",
-	"__ARM_FEATURE_CLZ":             "gaston emits clz, but what asks for this uses asm or <arm_acle.h>",
-	"__ARM_FEATURE_FMA":             "likewise, of fmadd",
-	"__ARM_FEATURE_IDIV":            "likewise, of sdiv",
-	"__ARM_FEATURE_NUMERIC_MAXMIN":  "likewise, of fmaxnm",
-	"__ARM_FP16_*":                  "no __fp16",
-	"__BFLT16_*":                    "no __bf16",
-	"__FLT16_*":                     "no _Float16",
 	"__FLT32_*":                     "no _Float32",
 	"__FLT64_*":                     "no _Float64",
 	"__FLT128_*":                    "no _Float128",
@@ -68,12 +58,7 @@ var gastonLacks = map[string]string{
 // gastonDiffers are the names that both define with different values, and
 // gaston's.
 var gastonDiffers = map[string][2]string{
-	"__GNUC__":            {"4", "claims GCC 4.2.1, as clang does: a higher claim makes programs use what gaston lacks"},
-	"__GNUC_MINOR__":      {"2", "of 4.2.1"},
-	"__GNUC_PATCHLEVEL__": {"1", "of 4.2.1"},
-	"__GXX_ABI_VERSION":   {"1002", "of GCC 4.2"},
-	"__VERSION__":         {`"4.2.1 compatible gaston"`, "names the compiler"},
-	"__ARM_FP":            {"12", "no half precision (2)"},
+	"__VERSION__":         {`"13.3.0 compatible gaston"`, "names the compiler"},
 	"__DECIMAL_DIG__":     {"17", "long double has double's precision"},
 	// long double has double's precision in the default runtime, by the owner's
 	// decision. With -musl these are gcc's (precisionMacro).

@@ -13,7 +13,7 @@ done
 test -d /usr/include/aarch64-linux-gnu/asm
 ln -s /usr/include/aarch64-linux-gnu/asm kernel/asm
 
-# The target is the machine's: with no-asm it is linux-generic64, C alone.
+# With the assembly of the target, .S files that its Perl scripts write.
 # no-pic: the libraries are static and so are the programs. CFLAGS replaces
 # the target's -O3, for the time the reference build takes.
-./Configure linux-aarch64 no-asm no-shared no-dso no-pic CFLAGS=-O0 "CPPFLAGS=-I$PWD/kernel"
+./Configure linux-aarch64 no-shared no-dso no-pic CFLAGS=-O0 "CPPFLAGS=-I$PWD/kernel"

@@ -40,6 +40,7 @@ func TestAttrSpellings(t *testing.T) {
 		"used":                   {"", func(n *Node, s *SymbolAttrs) bool { return s.Used }},
 		"always_inline":          {"", func(n *Node, s *SymbolAttrs) bool { return s.AlwaysInline }},
 		"noreturn":               {"", func(n *Node, s *SymbolAttrs) bool { return s.NoReturn }},
+		"target":                 {`("+crc")`, func(n *Node, s *SymbolAttrs) bool { return n.Target != nil && n.Target.with("crc") }},
 	}
 	decls := []string{
 		"%s extern int sym;", "extern %s int sym;", "extern int %s sym;", "extern int sym %s;",
@@ -62,7 +63,7 @@ func TestAttrSpellings(t *testing.T) {
 			} {
 				attr := fmt.Sprintf(form, spelling+tt.arg)
 				for _, decl := range decls {
-					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice" || name == "no_instrument_function" || name == "used" || name == "noreturn") && !strings.Contains(decl, "sym(int)") {
+					if (strings.HasSuffix(name, "structor") || strings.HasSuffix(name, "_inline") || name == "returns_twice" || name == "no_instrument_function" || name == "used" || name == "noreturn" || name == "target") && !strings.Contains(decl, "sym(int)") {
 						continue // for functions only, or recorded for those only
 					}
 					if name == "visibility" || name == "aligned" {
@@ -259,9 +260,7 @@ func TestAttrErrors(t *testing.T) {
 		"void f(void) __attribute__((constructor(-1)));",
 		"int n; void f(void) __attribute__((constructor(n)));",
 		// Not implemented, and not to be ignored: unsupportedAttrs.
-		"typedef int v4 __attribute__((vector_size(16)));",
-		"typedef int v4 __attribute__((__vector_size__(16)));",
-		"typedef int v4 __attribute__((mode(V4SI)));",
+		"typedef int v4 __attribute__((mode(V4DI)));",
 		"struct s { int a; } __attribute__((scalar_storage_order(\"big-endian\")));",
 	} {
 		if _, l := parseAttrs(src); l.errors != 1 {
@@ -494,12 +493,11 @@ func TestFunctionAttrIgnored(t *testing.T) {
 		t.Errorf("%d errors, attributes of v %+v, asm labels %v", l.errors, l.symAttrs["v"], prog.AsmLabels)
 	}
 
-	// What is still an error: gcc accepts the first ("x19" is a register, and
-	// the variable is that register: known difference, gaston has no register
-	// variables) and rejects the others ("constructor priorities must be
+	// What is still an error: gcc accepts the first (known difference: gaston
+	// has no global register variables) and rejects the others ("constructor priorities must be
 	// integers from 0 to 65535 inclusive").
 	for _, tt := range []struct{ src, want string }{
-		{"int f(void) { register int x __asm__(\"x19\") = 1; return x; }", "register variable bound with __asm__ is not supported"},
+		{"register int x __asm__(\"x19\"); int f(void) { return x; }", "global register variable is not supported"},
 		{"void f(void) __attribute__((constructor(65536)));", "bad argument of attribute 'constructor'"},
 		{"void f(void) __attribute__((constructor(\"x\")));", "bad argument of attribute 'constructor'"},
 		{"void f(void) __attribute__((destructor(-1)));", "bad argument of attribute 'destructor'"},
@@ -1377,16 +1375,16 @@ func withAttrArgs(name string) string {
 // attribute is. Each is tried with 0 to 4 arguments; GASTON_CHECK_GCC asks
 // gcc 13 the same 520 questions.
 func TestAttributeArity(t *testing.T) {
-	names := append(sortedNames(ignoredAttrs, unsupportedAttrs), "mode")
+	names := append(sortedNames(ignoredAttrs, unsupportedAttrs), "mode", "vector_size")
 	for n := range attrKinds {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	if len(names) != 16+9+78+1 {
+	if len(names) != 16+8+78+2 {
 		t.Errorf("%d attributes", len(names))
 	}
 	for n := range attrArgs {
-		if _, own := attrKinds[n]; !own && !ignoredAttrs[n] && !unsupportedAttrs[n] && n != "mode" {
+		if _, own := attrKinds[n]; !own && !ignoredAttrs[n] && !unsupportedAttrs[n] && n != "mode" && n != "vector_size" {
 			t.Errorf("attrArgs has %s, which is in no table", n)
 		}
 	}

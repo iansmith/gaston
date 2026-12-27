@@ -43,7 +43,9 @@ func (l *lexer) pointerAttr(dv *derivation, a declAttr) {
 	case attrAligned:
 		dv.align = a.num // the last one counts
 	case attrMode:
-		if m := machineModes[a.num-1]; m.class != modeInt || m.size != 8 {
+		if m := attrModeOf(a.num); m.class == modeVector {
+			dv.vector = a.num
+		} else if m.class != modeInt || m.size != 8 {
 			l.Error("invalid pointer mode '" + m.name + "'")
 		}
 	case attrPacked:
@@ -170,7 +172,7 @@ func (l *lexer) spellType(ct *CType, inner string) (string, bool) {
 	}
 	name := ""
 	switch {
-	case isComplexCT(ct) || ct.Kind == TypeStruct && ct.Tag == vaListTag:
+	case isComplexCT(ct) || vectorCT(ct) != nil || ct.Kind == TypeStruct && ct.Tag == vaListTag:
 		plain := *ct
 		plain.Const = false
 		name = gccTypeName(&plain)
@@ -192,7 +194,7 @@ func (l *lexer) spellType(ct *CType, inner string) (string, bool) {
 			TypeVoid: "void", TypeBool: "_Bool", TypeChar: "char", TypeSignedChar: "signed char", TypeUnsignedChar: "unsigned char",
 			TypeShort: "short int", TypeUnsignedShort: "short unsigned int", TypeInt: "int", TypeUnsignedInt: "unsigned int",
 			TypeLong: "long int", TypeUnsignedLong: "long unsigned int", TypeInt128: "__int128", TypeUint128: "__int128 unsigned",
-			TypeFloat: "float", TypeDouble: "double",
+			TypeFloat: "float", TypeDouble: "double", TypeFP16: "__fp16", TypeFloat16: "_Float16", TypeBF16: "__bf16",
 		}[ct.Kind]
 	}
 	if name == "" {

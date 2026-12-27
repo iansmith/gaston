@@ -35,6 +35,7 @@ type symTable struct {
 	isLibrary   bool                    // what is declared are gcc's library builtins themselves (parseFuncDecls)
 	replaced    map[string]bool         // the library builtins that a declaration of another type or kind has replaced: builtindecl.go
 	structDefs  map[string]*StructDef   // registered struct types
+	vectors     map[string]bool         // the tags of the vector types in use, see vector.go
 	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string                // reported by semCheck
 	werror      bool                    // one of them is an error
@@ -84,6 +85,7 @@ type symEntry struct {
 	// with "extern": outside of them its name is not in scope (see visible).
 	blockOnly bool
 	register  bool // declared "register": it has no address
+	boundTo   string // the register that an asm label of such a local variable names
 	array     bool // a parameter declared as an array, which is a pointer (evalwarn.go)
 	constVal  int
 	constKind TypeKind // of constVal, if typ is __int128: the 64-bit type that has the value
@@ -331,6 +333,9 @@ func (st *symTable) declareLocalFull(n *Node, isParam bool) error {
 	}
 	e := &symEntry{name: n.Name, typ: n.Type, isParam: isParam, register: n.IsRegister,
 		ct: typeOf(n), align: n.Align}
+	if n.IsRegister && !n.IsStatic && !n.IsExtern {
+		e.boundTo = n.AsmLabel
+	}
 	st.locals[n.Name] = e
 	return nil
 }
@@ -437,6 +442,7 @@ func semCheck(prog *Node, requireMain bool) error {
 	var errs []string
 	st.errs = &errs
 	st.symAttrs, st.nodiscard, st.funcEnds = prog.SymAttrs, prog.Nodiscard, prog.FuncEnds
+	st.knowVectors(prog)
 	st.ownReturns = ownReturns(prog.Children, func(*Node) {})
 	resolveBlockScopes(prog, st, &errs)
 	defer st.forward.forget(prog.ForwardEnums)()
@@ -1085,6 +1091,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		checkExpr(n.Children[0], st, errs)
 		st.keepsArray = true
 		checkExpr(n.Children[1], st, errs)
+		st.vectorIndex(n)
 		isBase := func(c *Node) bool { return c.Type == TypeIntArray || c.Type == TypePtr || c.Type == TypeCharPtr }
 		if !isBase(n.Children[0]) && isBase(n.Children[1]) {
 			n.Children[0], n.Children[1] = n.Children[1], n.Children[0]
@@ -1126,6 +1133,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		st.checkStore(n.Children[0], "assignment", errs)
 		if n.Children[1] != nil {
 			checkExpr(n.Children[1], st, errs)
+			if isArithCT(typeOf(n.Children[0])) && (st.inFloat(lt) || st.inFloat(n.Children[1].Type)) {
+				st.widenRight(n)
+			}
 			if !st.nullptrOperands(n.Op, n.Children[0], n.Children[1], errs) {
 				checkOperands(n.Op, n.Children[0], n.Children[1], errs)
 				st.warnDivision(n.Op, n.Children[1])
@@ -1168,6 +1178,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			st.checkDiscarded(n, 1, errs)
 		} else {
 			checkExpr(n.Children[1], st, errs)
+		}
+		if t := n.Children[1].Type; hasExcess(n.Children[1]) {
+			unrounded(n.Children[1])
+			return st.excessResult(n, t)
 		}
 		n.sameBits(n.Children[1])
 		return setType(n, decay(typeOf(n.Children[1])))
@@ -1229,6 +1243,9 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return setType(n, thenCT)
 		default:
 			n.setArithType(commonType(promoted(then), promoted(els)))
+			if t := n.Type; (hasExcess(then) || hasExcess(els)) && st.widen(then, els) && isHalf(t) {
+				return st.excessResult(n, t)
+			}
 		}
 		return n.Type
 
@@ -1255,6 +1272,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			if isPtrType(lt) || isPtrType(rt) {
 				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 			}
+			st.widen(n.Children[0], n.Children[1])
 			n.Type = TypeInt
 		default:
 			// Pointer arithmetic: pointer ± integer → same pointer type (preserve Pointee).
@@ -1269,7 +1287,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				st.checkPointerOperands(n.Op, n.Children[0], n.Children[1], errs)
 				n.Type = TypeLong // ptrdiff_t
 			} else {
-				n.setArithType(binOpType(n.Op, n.Children[0], n.Children[1]))
+				t := binOpType(n.Op, n.Children[0], n.Children[1])
+				if st.widen(n.Children[0], n.Children[1]) && isHalf(t.kind) {
+					return st.excessResult(n, t.kind)
+				}
+				n.setArithType(t)
 			}
 		}
 		return n.Type
@@ -1281,6 +1303,11 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		}
 		checkUnary(n.Op, n.Children[0], errs)
 		st.warnOverflow(n)
+		if t := n.Children[0].Type; hasExcess(n.Children[0]) {
+			if unrounded(n.Children[0]); n.Op != "!" {
+				return st.excessResult(n, t)
+			}
+		}
 		if n.Op == "!" {
 			n.Type = TypeInt // logical-not always yields int
 		} else {
@@ -1486,13 +1513,16 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 		} else {
 			checkExpr(n.Children[0], st, errs)
 		}
+		unrounded(n.Children[0])
 		if n.Op == arraySizeOp {
 			checkInteger(n.Children[0], "size of array", errs)
 		}
 		if st.unionCast(n, errs) {
 			return n.Type
 		}
-		st.checkCast(n.Children[0], typeOf(n), errs)
+		if n.Op != splatOp {
+			st.checkCast(n.Children[0], typeOf(n), errs)
+		}
 		return setType(n, typeOf(n))
 
 	case KindCompoundLit:
@@ -1559,6 +1589,12 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return st.checkAtomic(n, b, errs)
 		}
 		sig := st.funcs[n.Name]
+		if f := st.intrinsic(n.Name); f != nil && sig == nil {
+			for _, arg := range n.Children {
+				checkExpr(arg, st, errs)
+			}
+			return st.checkIntrinsic(n, f, errs)
+		}
 		if sig == nil {
 			sig = st.implicitFunc(n, errs)
 		}

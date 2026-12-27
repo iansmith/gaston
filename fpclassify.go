@@ -77,6 +77,10 @@ func fpMinNormalBits(t TypeKind) int {
 	if t == TypeFloat {
 		return floatMinNorm
 	}
+	if isHalf(t) {
+		_, least, _ := halfFormat(t)
+		return (1023 + least) << 52
+	}
 	return doubleMinNorm
 }
 

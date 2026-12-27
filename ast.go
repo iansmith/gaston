@@ -31,6 +31,9 @@ const (
 	TypeQuad                   // long double with -musl: IEEE binary128 (quad.go)
 	TypeSignedChar             // signed char
 	TypeBool                   // _Bool (1 byte, holds 0 or 1)
+	TypeFP16                   // __fp16 (see half.go)
+	TypeFloat16                // _Float16
+	TypeBF16                   // __bf16
 )
 
 // CType is the full parameterised representation of a pointer type.
@@ -128,7 +131,7 @@ func isUnsignedType(t TypeKind) bool {
 
 // isFPType reports whether t is a floating-point type (float, double, or long double).
 func isFPType(t TypeKind) bool {
-	return t == TypeFloat || t == TypeDouble || t == TypeLongDouble || t == TypeQuad
+	return t == TypeFloat || t == TypeDouble || t == TypeLongDouble || t == TypeQuad || isHalf(t)
 }
 
 // isPtrType reports whether t is a pointer type (holds an address).
@@ -345,6 +348,7 @@ type Node struct {
 	Transparent   bool      // KindStructDef: a union with __attribute__((transparent_union)) in effect (transparentunion.go)
 	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
 	Asm           *asmStmt  // KindAsm
+	FileAsm       []*asmText // KindProgram: the asm at file scope
 	Fn            *FuncType // KindFunDecl: the signature
 	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
 	IsInline      bool      // KindFunDecl: this declaration says inline
@@ -362,7 +366,9 @@ type Node struct {
 	NoProto       bool      // for KindFunDecl: declared as f(), parameter types unknown
 	Parens        bool      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
 	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
+	Target        *armTarget              // KindFunDecl: the architecture it is for, nil for the command's (armfeature.go)
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
+	Vectors       map[string]bool         // KindProgram only: the tags of the vector types in use (vector.go)
 	Nodiscard     map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)
 	FuncEnds      map[*Node]funcEnd       // KindProgram only: of the function definitions (noreturnwarn.go)
 	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)

@@ -83,6 +83,8 @@ func (g *irGen) convertFromQuad(val IRAddr, to TypeKind) IRAddr {
 		}
 	}
 	switch to {
+	case TypeFP16, TypeFloat16, TypeBF16:
+		return g.convert(g.quadCall("__trunctfdf2", TypeDouble, TypeQuad, g.quadSticky(val)), TypeDouble, to)
 	case TypeFloat:
 		return g.quadCall("__trunctfsf2", to, TypeQuad, val)
 	case TypeDouble, TypeLongDouble:

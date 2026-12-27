@@ -33,7 +33,9 @@ func roundFP(v quad, kind TypeKind) quad {
 	switch {
 	case kind == TypeQuad:
 		return v
-	case kind != TypeFloat:
+	case isHalf(kind) && v.isFinite() && !v.isZero():
+		return roundHalf(v, kind)
+	case kind != TypeFloat && !isHalf(kind):
 		return quadOf(v.float64())
 	case v.isFinite() && !v.isZero():
 		f, _ := v.big().Float32() // once, also from binary128
@@ -47,6 +49,8 @@ func putFPConst(buf []byte, kind TypeKind, v quad) {
 	switch kind {
 	case TypeFloat:
 		binary.LittleEndian.PutUint32(buf, math.Float32bits(float32(v.float64())))
+	case TypeFP16, TypeFloat16, TypeBF16:
+		binary.LittleEndian.PutUint16(buf, halfBits(v.float64(), kind))
 	case TypeQuad:
 		binary.LittleEndian.PutUint64(buf, v.lo)
 		binary.LittleEndian.PutUint64(buf[8:], v.hi)
@@ -122,6 +126,10 @@ func fpBuiltinType(suffix string) (TypeKind, bool) {
 		return TypeFloat, true
 	case "l":
 		return longDoubleCType().Kind, true
+	case "f16":
+		return TypeFloat16, true
+	case "f16b":
+		return TypeBF16, true
 	}
 	return TypeVoid, false
 }
@@ -191,6 +199,9 @@ func nanValue(arg *Node, t TypeKind, signalling bool) (quad, bool) {
 	if t == TypeFloat {
 		payload <<= 29
 	}
+	if isHalf(t) {
+		payload <<= 53 - fpPrecision(t)
+	}
 	payload &= quietBit - 1
 	switch {
 	case !signalling:
@@ -206,6 +217,9 @@ func fpPrecision(t TypeKind) int {
 	switch t {
 	case TypeFloat:
 		return 24
+	case TypeFP16, TypeFloat16, TypeBF16:
+		digits, _, _ := halfFormat(t)
+		return digits
 	case TypeQuad:
 		return quadBits
 	}
@@ -218,6 +232,9 @@ func intFitsFP(v int64, unsigned bool, to TypeKind) bool {
 	u := uint64(v)
 	if !unsigned && v < 0 {
 		u = -u
+	}
+	if bits.Len64(u) > 16 && isHalf(to) {
+		return false // perhaps beyond the greatest number
 	}
 	return bits.Len64(u)-bits.TrailingZeros64(u) <= fpPrecision(to)
 }

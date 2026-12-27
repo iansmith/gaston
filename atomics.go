@@ -143,7 +143,7 @@ func atomicObject(n *Node, b *atomicBuiltin, defs map[string]*StructDef) (obj *C
 		return nil, "no arguments"
 	}
 	ptr := decay(typeOf(n.Children[0]))
-	if (ptr.Kind != TypePtr && ptr.Kind != TypeCharPtr) || ptr.Pointee == nil || ptr.Pointee.Kind == TypeFuncPtr {
+	if (ptr.Kind != TypePtr && ptr.Kind != TypeCharPtr) || ptr.Pointee == nil || ptr.Pointee.IsFuncType {
 		return nil, "argument 1 is not a pointer to an object"
 	}
 	switch {
@@ -394,7 +394,7 @@ func (st *symTable) checkAtomic(n *Node, b *atomicBuiltin, errs *[]string) TypeK
 				return fail("argument %d is neither an address nor 0", i+1)
 			}
 		case 'q', 'e', 'r':
-			if (ct.Kind != TypePtr && ct.Kind != TypeCharPtr) || ct.Pointee == nil || ct.Pointee.Kind == TypeFuncPtr {
+			if (ct.Kind != TypePtr && ct.Kind != TypeCharPtr) || ct.Pointee == nil || ct.Pointee.IsFuncType {
 				return fail("argument %d is not a pointer to an object", i+1)
 			}
 			// A void pointer says nothing about the size; gcc's sized forms take one.

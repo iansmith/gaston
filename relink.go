@@ -97,6 +97,16 @@ type relLinker struct {
 	property     []byte
 	propertyKept bool
 	propertySec  *elf.SectionHeader
+	groups       []*relGroup // of an object that the assembler made
+}
+
+// relGroup is a section group: its members are taken or left out together. The
+// signature is a symbol of that name, one of the object if it has it.
+type relGroup struct {
+	name    string
+	comdat  bool
+	members []*relSection
+	sig     *relSym
 }
 
 type relKey struct {
@@ -506,6 +516,7 @@ func (l *relLinker) write() ([]byte, error) {
 		data []byte
 	}
 	headers := []header{{}}
+	headers = append(headers, make([]header, len(l.groups))...) // before their members
 	shstr := []byte{0}
 	nameOf := func(table *[]byte, name string) uint32 {
 		if name == "" {
@@ -592,6 +603,22 @@ func (l *relLinker) write() ([]byte, error) {
 		headers[s.index+1] = header{elf.Section64{Name: nameOf(&shstr, ".rela"+s.name), Type: uint32(elf.SHT_RELA),
 			Flags: uint64(elf.SHF_INFO_LINK), Size: uint64(len(rela)), Link: uint32(symtabIndex), Info: uint32(s.index),
 			Addralign: 8, Entsize: 24}, rela}
+	}
+	for i, g := range l.groups {
+		flags := uint32(0)
+		if g.comdat {
+			flags = 1 // GRP_COMDAT
+		}
+		data := binary.LittleEndian.AppendUint32(nil, flags)
+		for _, s := range g.members {
+			data = binary.LittleEndian.AppendUint32(data, uint32(s.index))
+			if len(s.relas) > 0 {
+				headers[s.index+1].Flags |= uint64(elf.SHF_GROUP)
+				data = binary.LittleEndian.AppendUint32(data, uint32(s.index+1))
+			}
+		}
+		headers[i+1] = header{elf.Section64{Name: nameOf(&shstr, ".group"), Type: uint32(elf.SHT_GROUP), Size: uint64(len(data)),
+			Link: uint32(symtabIndex), Info: uint32(g.sig.index), Addralign: 4, Entsize: 4}, data}
 	}
 	headers = append(headers,
 		header{elf.Section64{Name: nameOf(&shstr, ".symtab"), Type: uint32(elf.SHT_SYMTAB), Size: uint64(len(symtab)),

@@ -262,6 +262,7 @@ func gccArithName(ct *CType, bits int) string {
 		TypeShort: "short int", TypeUnsignedShort: "short unsigned int", TypeInt: "int", TypeUnsignedInt: "unsigned int",
 		TypeLong: "long int", TypeUnsignedLong: "long unsigned int", TypeInt128: "__int128", TypeUint128: "__int128 unsigned",
 		TypeFloat: "float", TypeDouble: "double", TypeLongDouble: "long double", TypeQuad: "long double",
+		TypeFP16: "__fp16", TypeFloat16: "_Float16", TypeBF16: "__bf16",
 	}[ct.Kind]
 }
 
@@ -566,6 +567,8 @@ func (st *symTable) gccTypeText(ct *CType, decl string) string {
 	}
 	name := ""
 	switch {
+	case vectorCT(ct) != nil:
+		name = vectorName(ct.Tag)
 	case isComplexCT(ct):
 		name = "_Complex " + gccArithName(complexPart(ct.Tag), 0)
 	case ct.Kind == TypeVoid && ct.Enum == "":

@@ -750,7 +750,7 @@ func TestDriverIdentity(t *testing.T) {
 	// What Meson runs to find out what compiler this is: it takes a line with
 	// GCC's publisher for GCC, and needs "GNU" from the linker.
 	got := runIn(t, dir, bin, "-cpp", "-x", "c", "-E", "-dM", "-")
-	if got.status != 0 || !strings.Contains(got.stdout, "#define __GNUC__ 4") {
+	if got.status != 0 || !strings.Contains(got.stdout, "#define __GNUC__ 13\n") {
 		t.Errorf("-cpp -x c -E -dM -: status %d: %s", got.status, got.stderr)
 	}
 	banner := out("--version")

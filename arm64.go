@@ -72,6 +72,9 @@ type arm64Gen struct {
 // homogeneous floating-point aggregates, and no struct results of calls
 // through pointers.
 func checkPlan9(irp *IRProgram) error {
+	if len(irp.FileAsm) > 0 {
+		return fmt.Errorf("-asm: asm at file scope is not supported")
+	}
 	for _, g := range irp.Globals {
 		if g.IsThread {
 			return fmt.Errorf("-asm: %s: thread-local storage is not supported", g.Name)
@@ -100,6 +103,9 @@ func checkPlan9(irp *IRProgram) error {
 			if t == TypeQuad {
 				return fmt.Errorf("-asm: %s: long double of 128 bits is not supported", fn.Name)
 			}
+			if isHalf(t) {
+				return fmt.Errorf("-asm: %s: the floating types of 16 bits are not supported", fn.Name)
+			}
 			at := abiArgType(t, tag, irp.StructDefs)
 			if t == TypeStruct && at.fp {
 				return fmt.Errorf("-asm: %s: struct %s passed in FP registers is not supported", fn.Name, writtenTag(tag))
@@ -122,6 +128,10 @@ func checkPlan9(irp *IRProgram) error {
 			switch q.Op {
 			case IRAsm:
 				return fmt.Errorf("-asm: %s: inline asm is not supported", fn.Name)
+			case IRFFieldLoad, IRFFieldStore, IRFRound, IRFAdd, IRFSub, IRFMul, IRFDiv, IRIntToDouble, IRUintToDouble:
+				if isHalf(q.TypeHint) {
+					return fmt.Errorf("-asm: %s: the floating types of 16 bits are not supported", fn.Name)
+				}
 			case IRParam, IRFParam:
 				if err := use(q.TypeHint, q.StructTag); err != nil {
 					return err
@@ -134,6 +144,8 @@ func checkPlan9(irp *IRProgram) error {
 				}
 			case IRVAArg:
 				return fmt.Errorf("-asm: %s: va_arg is not supported", fn.Name)
+			case IRSimd:
+				return fmt.Errorf("-asm: %s: vectors are not supported", fn.Name)
 			case IRFMA:
 				return fmt.Errorf("-asm: %s: __builtin_fma is not supported", fn.Name)
 			case IRAtomicLoad, IRAtomicStore, IRAtomicRMW, IRAtomicCAS, IRBarrier:

@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -90,7 +89,7 @@ flags:
                     'go run ./cmd/muslbuild -install <dir>'; without -musl, the
                     directory of libc/ and libgastonc.a (or $GASTON_RUNTIME)
 
-.S and .s files are not assembled by gaston: they are passed to the host's gcc.
+.S and .s files are assembled by gaston itself, .S files after preprocessing.
 `)
 }
 
@@ -107,11 +106,12 @@ func muslEmptyLib(name string) bool {
 func main() {
 	defer func() {
 		if r := recover(); r != nil {
-			err, ok := r.(layoutError)
-			if !ok {
+			switch err := r.(type) {
+			case layoutError, asmErrors:
+				fmt.Fprintln(os.Stderr, err)
+			default:
 				panic(r)
 			}
-			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 	}()
@@ -233,6 +233,9 @@ func main() {
 			name, rawSrc, err := readSource(source)
 			if err == nil {
 				pp := newPP()
+				if opts.inputExt(source) == ".S" {
+					defer pp.forAssembler()()
+				}
 				if _, err = pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), name); err == nil {
 					rules.WriteString(opts.deps.rule(name, "", pp.deps))
 				}
@@ -351,6 +354,9 @@ func main() {
 			}
 		}
 		pp := newPP()
+		if len(opts.inputs) > 0 && opts.inputExt(opts.inputs[0]) == ".S" {
+			defer pp.forAssembler()()
+		}
 		pp.gccLayout, pp.noMarkers, pp.keepComments = true, opts.noLineMarkers, opts.keepComments
 		src, err := pp.Preprocess(forceIncludePrefix(forceIncludes)+string(rawSrc), filename)
 		if err != nil {
@@ -391,31 +397,17 @@ func main() {
 			base := strings.TrimSuffix(filepath.Base(infile), ext)
 			dir := filepath.Dir(infile)
 
-			// Assembly files (.S / .s) are preprocessed by the C preprocessor and
-			// then assembled. Delegate to gcc since gaston has no assembler backend.
+			// Assembler sources; .S files are preprocessed.
 			if opts.compileOnly && (ext == ".S" || ext == ".s") {
 				outFile := opts.output
 				if outFile == "" {
 					outFile = base + ".o" // in the current directory, as with gcc
 				}
-				gccArgs := []string{"-c", "-o", outFile}
-				if noStdInc {
-					gccArgs = append(gccArgs, "-nostdinc")
-				}
-				gccArgs = append(gccArgs, search.args()...)
-				gccArgs = append(gccArgs, macroArgs(defines)...)
-				for _, f := range forceIncludes {
-					gccArgs = append(gccArgs, "-include", f)
-				}
-				if ext == ".S" { // .s is not preprocessed: GCC writes no rule
-					gccArgs = append(gccArgs, opts.deps.assemblerArgs(infile, opts.output, opts.output, false)...)
-				}
-				gccArgs = append(gccArgs, infile)
-				cmd := exec.Command("gcc", gccArgs...)
-				cmd.Stdout = os.Stdout
-				cmd.Stderr = os.Stderr
-				if err := cmd.Run(); err != nil {
-					fmt.Fprintf(os.Stderr, "gaston: assembler failed: %v\n", err)
+				data := assembleInput(infile, ext == ".S", newPP, forceIncludes, func(pp *preprocessor) {
+					deps.add(infile, opts.output, opts.output, false, pp)
+				})
+				if err := os.WriteFile(outFile, data, 0o666); err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 					os.Exit(1)
 				}
 				wrote("wrote", outFile)
@@ -496,7 +488,7 @@ func main() {
 				outFile = base + ".o" // in the current directory, as with gcc
 			}
 			if err := genObjectFile(irp, outFile); err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				fmt.Fprintln(os.Stderr, objectError(err))
 				os.Exit(1)
 			}
 			wrote("wrote", outFile)
@@ -569,7 +561,7 @@ func main() {
 			}
 			objData, err := genObjectBytes(irp)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				fmt.Fprintln(os.Stderr, objectError(err))
 				os.Exit(1)
 			}
 			if opts.relocatable {
@@ -583,45 +575,18 @@ func main() {
 			}
 			objs = append(objs, obj)
 		case ".S", ".s":
-			// Delegate assembly to gcc; write a temp .o and load it.
-			tmpObj, err := os.CreateTemp("", "gaston-asm-*.o")
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
-				os.Exit(1)
-			}
-			tmpObj.Close()
-			gccArgs := []string{"-c", "-o", tmpObj.Name()}
-			if noStdInc {
-				gccArgs = append(gccArgs, "-nostdinc")
-			}
-			gccArgs = append(gccArgs, search.args()...)
-			gccArgs = append(gccArgs, macroArgs(defines)...)
-			if ext == ".S" {
-				gccArgs = append(gccArgs, opts.deps.assemblerArgs(arg, opts.output, opts.output, true)...)
-			}
-			gccArgs = append(gccArgs, arg)
-			cmd := exec.Command("gcc", gccArgs...)
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			if err := cmd.Run(); err != nil {
-				fmt.Fprintf(os.Stderr, "gaston: assembler failed for %s: %v\n", arg, err)
-				os.Exit(1)
-			}
+			objData := assembleInput(arg, ext == ".S", newPP, forceIncludes, func(pp *preprocessor) {
+				deps.add(arg, opts.output, opts.output, true, pp)
+			})
 			if opts.relocatable {
-				objData, err := os.ReadFile(tmpObj.Name())
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
-					os.Exit(1)
-				}
 				rel = append(rel, relInput{name: arg, data: objData})
 				continue
 			}
-			obj, err := loadObjFile(tmpObj.Name())
+			obj, err := loadObjFromBytes(arg, objData)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 				os.Exit(1)
 			}
-			obj.path = arg // not the temporary file, in the map and in messages
 			objs = append(objs, obj)
 		case ".o":
 			if opts.relocatable {

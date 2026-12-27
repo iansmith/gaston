@@ -1,8 +1,8 @@
-// gaston: compile-error "NEON intrinsics are not supported"; gcc: "10"
-/* gcc prints 10; gaston: "#include <arm_neon.h>: gaston does not have this
-   compiler header: NEON intrinsics are not supported". AArch64 always has
-   NEON, so a program may include the header on `__aarch64__` alone, without
-   asking for `__ARM_NEON` (which gaston does not define). */
+// gaston: same-as-gcc; gcc: "10"
+/* gcc prints 10, and so does gaston since the commit that adds neon.go. It was:
+   "NEON intrinsics are not supported". AArch64 always has NEON, so a program
+   may include the header on `__aarch64__` alone, without asking for
+   `__ARM_NEON`. */
 #include <stdio.h>
 #if defined(__aarch64__)
 #include <arm_neon.h>

@@ -16,20 +16,20 @@ import (
 
 // options is what the command line asks for.
 type options struct {
-	sysroot       string          // --sysroot
-	language      string          // of -x, for the inputs that follow
-	asC           map[string]bool // the inputs that -x c says are C
-	syntaxOnly    bool            // -fsyntax-only
-	compileOnly   bool            // -c
-	assemblyOnly  bool            // -S, which only -o /dev/null goes with
-	preprocStdout bool            // -E
-	preprocFile   bool            // -preprocess
-	asmMode       bool            // -asm
-	linkMode      bool            // -link
-	arMode        bool            // -ar
-	musl          bool            // -musl
-	version       bool            // --version
-	dumpMacros    bool            // -dM
+	sysroot       string            // --sysroot
+	language      string            // of -x, for the inputs that follow
+	asExt         map[string]string // the inputs whose language -x gives, with the extension of that
+	syntaxOnly    bool              // -fsyntax-only
+	compileOnly   bool              // -c
+	assemblyOnly  bool              // -S, which only -o /dev/null goes with
+	preprocStdout bool              // -E
+	preprocFile   bool              // -preprocess
+	asmMode       bool              // -asm
+	linkMode      bool              // -link
+	arMode        bool              // -ar
+	musl          bool              // -musl
+	version       bool              // --version
+	dumpMacros    bool              // -dM
 	output        string
 	inputs        []string
 	includePaths  includeFlags
@@ -48,9 +48,11 @@ type options struct {
 	verbose       bool     // -v
 	help          bool     // --help
 	notes         []string // warnings about options
+	assemblerArgs []string // of -Wa and -Xassembler
 	linkerArgs    []string // -Wl, -Xlinker, -z and -e
 	linkerVersion bool     // -Wl,--version
 	linkVerbose   bool     // -Wl,--verbose
+	archGiven     bool     // -march=, which -mcpu= does not change
 	noA53Fix      bool     // -mno-fix-cortex-a53-843419
 	a53Fix        *a53Fix  // -Wl,--fix-cortex-a53-843419, whatever -m says
 	relocatable   bool     // -r: the output is an object (relink.go)
@@ -83,11 +85,11 @@ var valueOptions = []valueOption{
 	{"-MT", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, v); return nil }},
 	{"-MQ", func(o *options, v string) error { o.deps.targets = append(o.deps.targets, makeQuote(v)); return nil }},
 	{"-Xlinker", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, v); return nil }},
-	{"-Xassembler", func(o *options, v string) error { return assemblerOptions([]string{v}) }},
+	{"-Xassembler", func(o *options, v string) error { o.assemblerArgs = append(o.assemblerArgs, v); return nil }},
 	{"-z", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, "-z", v); return nil }},
 	{"-e", func(o *options, v string) error { o.linkerArgs = append(o.linkerArgs, "-e", v); return nil }},
 	{"-x", func(o *options, v string) error {
-		if v != "c" && v != "none" {
+		if xLanguages[v] == "" && v != "none" {
 			return fmt.Errorf("language %s not supported", v)
 		}
 		o.language = v
@@ -117,7 +119,7 @@ func parseArgs(args []string) (*options, error) {
 		"trigraphs": &trigraphsOption,
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
-	floatingOptions, ofast, strictAlign = nil, false, false
+	floatingOptions, ofast, strictAlign, commandTarget = nil, false, false, archTarget("armv8-a")
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string
 next:
@@ -128,11 +130,11 @@ next:
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") || arg == "-" {
 			o.inputs = append(o.inputs, arg)
-			if o.language == "c" {
-				if o.asC == nil {
-					o.asC = map[string]bool{}
+			if ext := xLanguages[o.language]; ext != "" {
+				if o.asExt == nil {
+					o.asExt = map[string]string{}
 				}
-				o.asC[arg] = true
+				o.asExt[arg] = ext
 			}
 			continue
 		}
@@ -150,9 +152,7 @@ next:
 			continue
 		}
 		if list, ok := strings.CutPrefix(arg, "-Wa,"); ok {
-			if err := assemblerOptions(strings.Split(list, ",")); err != nil {
-				return nil, err
-			}
+			o.assemblerArgs = append(o.assemblerArgs, strings.Split(list, ",")...)
 			continue
 		}
 		if strings.HasPrefix(name, "print-prog-name=") || strings.HasPrefix(name, "print-file-name=") {
@@ -256,8 +256,11 @@ next:
 		warnOpts.inhibit = true // as with GCC, -M implies -w
 	}
 	// Only the preprocessor takes standard input without being told what it is.
-	if !o.preprocStdout && slices.Contains(o.inputs, "-") && !o.asC["-"] {
+	if !o.preprocStdout && slices.Contains(o.inputs, "-") && o.asExt["-"] == "" {
 		return nil, errors.New("-E or -x required when input is from standard input")
+	}
+	if err := assemblerOptions(o.assemblerArgs); err != nil {
+		return nil, err
 	}
 	if err := o.linkerOptions(o.linkerArgs); err != nil {
 		return nil, err
@@ -385,13 +388,16 @@ func (o *options) warning(name string) error {
 	return warnOpts.parse(name)
 }
 
-// inputExt is the extension that says what an input is: ".c" after -x c.
+// inputExt is the extension that says what an input is, or -x does.
 func (o *options) inputExt(input string) string {
-	if o.asC[input] {
-		return ".c"
+	if ext := o.asExt[input]; ext != "" {
+		return ext
 	}
 	return filepath.Ext(input)
 }
+
+// xLanguages are the languages of -x, each with the extension that stands for it.
+var xLanguages = map[string]string{"c": ".c", "assembler": ".s", "assembler-with-cpp": ".S"}
 
 // readSource reads a source, "-" for standard input, and returns the name that
 // diagnostics give it.

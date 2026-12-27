@@ -75,10 +75,8 @@ type declAttrs struct {
 }
 
 func (a *declAttrs) add(b declAttrs) {
-	if b.mode != 0 {
-		a.mode = b.mode // the last one counts
-	}
-	if b.enumMode != 0 && (a.enumMode == 0 || machineModes[a.enumMode-1].class == modeInt) {
+	a.mode = addMode(a.mode, b.mode)
+	if b.enumMode != 0 && (a.enumMode == 0 || attrModeOf(a.enumMode).class == modeInt) {
 		a.enumMode = b.enumMode
 	}
 	a.packed = a.packed || b.packed
@@ -302,7 +300,7 @@ func (l *lexer) endSpecifiers(ds *DeclSpec) *DeclSpec {
 			l.ignoredEnumAttrs()
 		}
 	case ds.attrs.enumMode != 0: // also if it is packed
-		l.enumInMode(ds.named, ds.enumDef, machineModes[ds.attrs.enumMode-1])
+		l.enumInMode(ds.named, ds.enumDef, attrModeOf(ds.attrs.enumMode))
 	case ds.attrs.packed && ds.attrs.ofEnum:
 		ds.named.setEnumKind(enumKind(ds.enumDef, true))
 	}
@@ -399,6 +397,7 @@ type derivation struct {
 	quals  qualifiers // pointer, or array parameter as a pointer: "* const", "[const n]"
 	star   bool       // array: "[*]"
 	align  int        // pointer or array: of "* __attribute__((aligned(n)))", 0 without it (attrtype.go)
+	vector int        // "vector_size" behind the "*", or in brackets behind another derivation, as in declAttrs.mode
 	packed bool       // pointer: "packed" stands behind the "*", where it says nothing
 	params []*Node    // function
 	names  []*Node    // function: the identifier list of an old-style declarator, see oldc.go
@@ -498,7 +497,7 @@ func (l *lexer) declared(ds *DeclSpec, d *Declarator, ctx declContext) (ct *CTyp
 	}
 	// The mode needs the type now, not in semcheck.
 	ct, sizes = l.declaredType(l.typeofNow(ds.BaseType, name), d, ctx)
-	mode := machineModes[attrs.mode-1]
+	mode := attrModeOf(attrs.mode)
 	if ds.isAuto {
 		l.Error("attribute 'mode' with __auto_type is not supported")
 		return ct, sizes
@@ -545,6 +544,9 @@ func (l *lexer) enumInMode(ct *CType, constants []*Node, m machineMode) {
 // complex type and whether it is signed. Qualifiers and an alignment stay.
 // A pointer only takes the mode it has. Other types have no modes.
 func (l *lexer) modeType(ct *CType, m machineMode) *CType {
+	if m.class == modeVector {
+		return l.vectorOfType(ct, m)
+	}
 	out := *ct
 	out.Alt = false
 	intKind := func(kind TypeKind) TypeKind {
@@ -633,6 +635,9 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			}
 			if dv.packed {
 				l.packedIgnored(pointerTo(l.typeofNow(ct, name)))
+			}
+			if dv.vector != 0 {
+				ct = l.vectorOfType(l.typeofNow(ct, name), attrModeOf(dv.vector))
 			}
 			ct = alignedType(qualified(pointerTo(ct), dv.quals), dv.align)
 		case TypeFuncPtr:
@@ -740,6 +745,9 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			}
 			ct = alignedType(ct, dv.align)
 		}
+		if dv.vector != 0 && dv.kind != TypePtr {
+			ct = l.vectorOfType(l.typeofNow(ct, name), attrModeOf(dv.vector))
+		}
 	}
 	ct = l.groupType(d, 0, ct, name)
 	if ctx == inParam && ct.IsFuncType {
@@ -837,7 +845,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		// With typeof(&a) before it gcc takes it.
 		l.Error(fmt.Sprintf("function '%s' has a variably modified type", d.Name))
 	}
-	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil)
+	l.checkStorage(ds, d.Name, ct.IsFuncType, d.Init != nil, d.label != nil)
 	l.noreturnFunction(ds, d, ct)
 	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
@@ -1404,7 +1412,7 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 		}
 	}
 	if attrs.mode != 0 {
-		l.Error("mode '" + machineModes[attrs.mode-1].name + "' applied to inappropriate type")
+		l.Error("mode '" + attrModeOf(attrs.mode).name + "' applied to inappropriate type")
 	}
 	def := &Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
 		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed}

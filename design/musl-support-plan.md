@@ -20,7 +20,7 @@ The v3 decision log is authoritative; v2 decisions it does not mention still sta
 | # | Decision |
 |---|----------|
 | E1 | Done = libc-test pass set matches the gcc-built reference, minus the deferred list |
-| E2 | Assembly: keep v2 D4. Overlay headers replace musl's arch headers; arch primitives and the `.s` routines are functions whose bodies gaston's linker emits from Go. `musl/` is never patched. gaston gets no assembler and no general inline-asm engine |
+| E2 | Assembly: keep v2 D4. Overlay headers replace musl's arch headers; arch primitives and the `.s` routines are functions whose bodies gaston's linker emits from Go. `musl/` is never patched. gaston gets no assembler and no general inline-asm engine. **Since 2026-12-26 it has both** ("Design: the assembler"); the routines are still the linker's |
 | E3 | In scope: `__thread`/`_Thread_local` TLS codegen, and threads (`pthread_create`, `clone`, futex locks, cancellation) |
 | E4 | Deferred: see the deferred list. **Only Ian adds to it.** Anything else that looks infeasible gets a written proposal with evidence under "Deferral proposals"; work continues on the rest |
 | E5 | Reference oracle: gcc + make on the dev host build pristine musl and libc-test; used only to decide which tests are expected to pass |
@@ -66,13 +66,15 @@ Since `long double` is binary128 (2026-12-26) the target is all 407, and all pas
 | Question | Decision |
 |----------|----------|
 | Speed of the generated code | Deferred. Measured since, roughly, with `openssl speed` against gcc -O0: ciphers and hashes 4 to 8 times slower, public key 1.5 to 1.6; `sha256_block_data_order` has 11,321 instructions against 3,472, most of the difference stores and loads of temporaries, and no `ror` |
-| A fixed table of single inline-asm instructions | **Approved.** No assembler; a template may hold several instructions if all are in the table, and anything else stays an error. The fixed set is for now, not a limit to preserve: it is built to grow into an assembler |
+| A fixed table of single inline-asm instructions | **Approved.** No assembler; a template may hold several instructions if all are in the table, and anything else stays an error. The fixed set is for now, not a limit to preserve: it is built to grow into an assembler. Done: 2026-12-26 |
 | `<regex.h>`, `<search.h>`, `<getopt.h>`, `<strings.h>` as default headers | **Approved** |
-| What `gaston -c foo.S` does | An assembler of gaston's own, grown from the table of inline-asm instructions: **approved** later the same day. Until then it hands the file to the host's gcc |
+| What `gaston -c foo.S` does | An assembler of gaston's own, grown from the table of inline-asm instructions: **approved** later the same day. Done: 2026-12-26 |
 | A workaround for Cortex-A53 erratum 843419 in the linker | **Approved.** Done: `erratum.go` |
 | stb as test input, with its `.NO_AI` note | **Kept.** The note is read as about contributions to stb: nothing from this work goes to that project |
 | 128-bit `long double` | **Approved** for `-musl` later the same day, reversing the deferral above and E11: gcc's binary128. The default runtime stays at double precision for now; the predefined macros and headers are to say so consistently |
-| How the test programs are built (2026-12-26) | As gcc builds them, with no option that is there for gaston's sake. In the way still, in this order: the assembler (OpenSSL `no-asm`), SIMD (`<arm_neon.h>`: stb, libpng; Mbed TLS and xxHash choose plain C by themselves), shared libraries |
+| How the test programs are built (2026-12-26) | As gcc builds them, with no option that is there for gaston's sake. In the way still, after `long double`, the assembler and SIMD: shared libraries |
+| Which gcc gaston says it is (2026-12-26) | 13.3.0, the reference's version; it was 4.2.1. With `__ARM_NEON` defined, libpng (4.6) and Mbed TLS (6.0) refuse an older one |
+| musl's `memcpy.S` and `memset.S` (2026-12-26) | **Approved** in place of the linker's routines, 6 to 11 times as fast; the other `.s` files gain nothing |
 | Shared libraries (2026-12-26) | **Approved**, after SIMD: position-independent code, `-shared`, dynamic executables, musl's `libc.so` and loader. The linker of github.com/iansmith/mazarin (`mazlink-patches`) is there to learn from |
 | A variable length array as a member of a structure | **Approved.** Being built on `musl/m2-vla-struct`; an error until then |
 | `_Decimal64` and decimal floating point; `<threads.h>` and `<uchar.h>` in the default runtime; enumeration constants wider than 64 bits; the exact width that gcc's `auto` takes from a bit-field | **Left out** |
@@ -162,15 +164,15 @@ measures on the same commit:
 
 | Measure | Command | Result |
 |---------|---------|--------|
-| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1942 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1950 of 2064 |
-| gcc 13's compile-only torture tests | `go run ./cmd/conformance -compile` | 1,790 of 1,927 compile; 7 do not (three of them inline asm in code that nothing reaches, or with the constraint `X`), 101 are skipped for a feature decided against (vectors, nested functions, inline asm, a variable length array in a structure), 29 because the reference fails |
+| Conformance corpus, default runtime | `go run ./cmd/conformance` | 1979 of 2064 |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1986 of 2064 |
+| gcc 13's compile-only torture tests | `go run ./cmd/conformance -compile` | 1,837 of 1,927 compile; 5 do not, 56 are skipped for a feature decided against (nested functions, a variable length array in a structure), 29 because the reference fails |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 407 of 407 pass |
 | gaston-compiled tests, gcc-built musl | same run | 407 of 407 pass |
-| Real programs | `go run ./cmd/progtest` | 46 of 47 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC compiling itself and 82 of its test programs, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests, jq on its own test files, LibTomCrypt's tests, Mbed TLS's self-tests and TLS connections among them); `stb` needs `<arm_neon.h>` and passes with a second entry that avoids it |
-| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (7,056 passing steps and tests in all, with CPython 3.12.7 and the whole suite of Perl 5.38.4; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure without its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc but for `stdbuf`, which needs a shared library. Each package's configure answers are compared with the reference's against a second baseline (48 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
-| What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 69 implemented, 89 ignored with the reason it is harmless, 16 rejected (none in use), 0 wrong |
-| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 4,404 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
+| Real programs | `go run ./cmd/progtest` | all 47 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC compiling itself and 82 of its test programs, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests, jq on its own test files, LibTomCrypt's tests, Mbed TLS's self-tests and TLS connections among them) |
+| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (7,056 passing steps and tests in all, with CPython 3.12.7 and the whole suite of Perl 5.38.4; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure and its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc but for `stdbuf`, which needs a shared library. Each package's configure answers are compared with the reference's against a second baseline (30 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
+| What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 71 implemented, 89 ignored with the reason it is harmless, 14 rejected (none in use), 0 wrong |
+| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 4,762 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
 
 The hybrid results are those of pure mode, test for test. gaston's linker links gcc's objects and gives the same
 hybrid results as GNU ld (`-ld gaston`).
@@ -258,9 +260,6 @@ Open defects with an owner:
   variable length array as a member of a structure (11 files of the
   compile-only corpus; the cost is that of the VLA support again, and clang
   refuses it too), a bit-field of a 128-bit type.
-- Inline asm that nothing reaches is compiled, and refused if its instructions
-  or constraints are unknown, where gcc drops it (`gcc-compile/dce-inline-asm-1`,
-  `-2` and `pr38789`).
 - Speed of the code: libpng's own tests take about 3 times as long as built by
   gcc -O0 (driver lane's measurement, approximate). Every temporary is stored
   to the frame even when its one use is the next instruction, constants go
@@ -288,8 +287,7 @@ Open defects with an owner:
   that no default header declares are listed in
   `third-party/picolibc/undeclared.txt`.
 - gaston predefines 364 macros against gcc 13's 410: a test lists the 166 it
-  does not define (NEON and `__ARM_FEATURE_*`, `_FloatN`, decimal, PIC) and the
-  values that differ (`__GNUC__` is 4.2.1), each with its reason.
+  does not define (`_FloatN`, decimal, PIC) and the values that differ, each with its reason.
 - Accepted where gcc rejects: a call of something that is not a function (`g()(2)`); `_Bool b = 2i;`
   at file scope.
 - `-Wno-pointer-sign -pedantic-errors` still reports the signedness complaint;
@@ -306,7 +304,6 @@ Known differences from gcc with no owner yet:
   16 bytes: one passed on the stack to `printf` is read at the wrong place, and
   one stored through a pointer by a library function (`modfl`) overruns the
   object. It is for code that is linked without them, or passes none.
-- `gaston -c foo.S` hands the file to the host's gcc (older than this plan).
 - A call, in the same file, of a function that has only an inline definition
   there (C99 plain `inline`, GNU C90 `extern inline`) runs a local copy, as gcc
   does with optimization; gcc -O0 leaves the reference to the external
@@ -342,7 +339,7 @@ no wide characters (`%ls` prints the first character, `%S` and `%C` are not
 known); `setlocale` has no `C.UTF-8`. `<tgmath.h>`, `<wchar.h>` and `<wctype.h>`
 are there. musl has all of these: use `-musl`.
 
-Known gaps not on the path of a failing target test: inline asm with a non-empty template is an error by design (no assembler);
+Known gaps not on the path of a failing target test: `asm goto` and global register variables are errors;
 `-asm` output is generated but never assembled; `long double` is a double in 16
 bytes without `-musl`; the default runtime lacks the functions listed in
 `third-party/picolibc/README.md` (use `-musl`).
@@ -390,6 +387,9 @@ bytes without `-musl`; the default runtime lacks the functions listed in
 | 2026-12-24 | M8 | CPython 3.12.7 in `cmd/buildsys`: 270 of 275 test modules pass, the other five as with musl-gcc. An alias is one symbol; composite types and qualifiers of pointers to arrays; the noreturn warnings. Default warnings for constants, as gcc 13's: division by zero, shift counts, overflow, narrow bit-fields of enums, returned addresses of locals. Enumeration constants keep their type, above LONG_MAX and with `__int128`. Conformance 1942 and 1950; csmith: 172 more programs equal to gcc |
 | 2026-12-26 | M2, M8 | Inline asm of the instructions in a table: brotli, xxHash, Mbed TLS, curl and coreutils build as shipped. `transparent_union`, attribute conflicts, `section` on a block's static object. Old C: C90's pedantic diagnostics, bounds of array parameters, a test that no source makes the compiler panic. The default runtime's `long double` is a double in the headers, the macros and the library, with `frexpl` and `nexttoward`. Mirrors for the GNU downloads, whose site had stopped the AMD64 workflow |
 | 2026-12-26 | M2 | `long double` under `-musl` is gcc's IEEE binary128 (design below): constants, code, calls, the 34 functions of libgcc behind it, which the linker supplies, and the library, now with `LDBL_MANT_DIG` 113. libc-test: 407 of 407, pure and in both hybrid directions, none left out. TinyCC compiles itself to gcc's bytes. No measure of the default runtime changes |
+| 2026-12-26 | M8 | Perl 5.38.4 with its whole test suite, gawk, findutils and patch in `cmd/buildsys`, all as with musl-gcc. `gaston -v` lists the directories of the headers |
+| 2026-12-26 | M2 | gaston's own assembler (design below): `.s` and `.S` files, file-scope asm, asm statements with labels, directives, macros and operands in SIMD&FP registers, one table of instructions checked against GNU as. OpenSSL builds with its assembly. The host's gcc is not run any more |
+| 2026-12-26 | M2, M8 | Vectors (design below): `vector_size`, `<arm_neon.h>` with its 3,942 intrinsics compared with gcc's, `<arm_acle.h>`, `__fp16`, `_Float16`, `__bf16`, `-march` and target attributes, vectors as operands of asm. gaston says that it is gcc 13.3.0, so libpng, stb and Mbed TLS build with the code that gcc takes |
 
 ## Design: 128-bit `long double` under `-musl` (2026-12-26)
 
@@ -442,6 +442,102 @@ mode from FPCR and raise the flags in FPSR.
 `LDBL_MANT_DIG` 113 musl's C code for the `l` functions. The harnesses compile with
 `-musl` in place of `-mlong-double-64` (`muslsrc.TargetFlags`).
 
+## Design: the assembler (2026-12-26)
+
+`gaston -c foo.s` and `foo.S`, file-scope asm and inline asm go through one
+assembler of gaston's own, in process. The host's gcc and as are not run.
+
+**One text, one table.** `asmparse.go` reads statements, expressions and operands;
+`asmtable*.go` holds the instructions. Inline asm, the linker's routines
+(`quadrt.go`) and files share both; what was `quadasm.go`'s own parser goes away. A
+row of the table is a mnemonic, the form of its operands and an encoder. SIMD
+rows are expanded for each arrangement (`4s`, `16b`), so matching stays a comparison.
+A row says nothing about the architecture version: gaston takes any instruction it
+knows whatever `.arch` says, where as refuses those that were not enabled.
+
+**Statements.** Comments out (`//`, `/* */`, `#` at the start of a line), then
+separation at newline and `;`. A statement is any number of labels, then a
+directive, a macro call, an assignment or an instruction. `.macro`, `.rept`, `.irp`
+and `.irpc` collect the text up to their end and read its expansion as input;
+errors name the file and line of the call.
+
+**Expressions** are trees; their value is `symbol - symbol + number`, any part of
+which may be missing. A relocation operator (`:lo12:`) belongs to the operand.
+
+**Symbols** are undefined, a place in a section, an expression (`.set`) or common.
+Binding, type, visibility and size are attributes that directives set in any
+order. `.L` names stay out of the symbol table. `1:` makes a new symbol each time;
+`1b` is the last one and `1f` the next.
+
+**Sections and the two passes.** An instruction has 4 bytes, always: there is no
+relaxation, a branch out of range is an error as with as. So the first pass places
+everything: a section is a list of fragments, and a new one begins only after what
+has an unknown size (`.uleb128`, `.org`, `.skip` and `.align` that depend on a later
+symbol). The second pass, at the end of the input, settles those sizes, dumps the
+literal pools and encodes the instructions whose operands had a symbol.
+
+**Fixups and relocations.** The encoder of an instruction with a symbol gets the
+operand's value and either fills the field, when the target is a local symbol of
+the same section and the field is relative to the place, or returns a relocation
+type, taken from the operator and the instruction. Data directives do the same with
+`ABS` and `PREL` types. A relocation against a local symbol becomes one against its
+section, as in as, except into a mergeable section with an addend.
+
+**The object** is written by the writer of the relocatable link (`relink.go`), whose
+sections, symbols and relocations the assembler fills in.
+
+**C files.** The object of a C file is made as before. An asm statement that is
+instructions and nothing else becomes their words. If the file has asm at file
+scope, or a statement with a label, a relocation, a directive or a macro, one
+assembler has all of that text. The text at file scope comes first, as with gcc
+-O2; a statement is assembled when the code of its function reaches it, and the
+code gets as many words as it has bytes. At the end the object of the C code is
+taken apart into the assembler's sections, with the statements in their places, and
+its symbols and relocations go with it, so that each side sees the local names of
+the other. A file without such text never gets there: its object is what it was.
+What is wrong with a template or with the place of an operand is an error only if
+something reaches the statement. A statement must end in the section it begins in,
+and its size must be known where it stands; as finds neither. `.cfi_*` in a
+statement is ignored, since gaston writes no unwind tables for C.
+
+**Operands** of a statement are in general registers, in SIMD&FP registers (`w`,
+`x`, `y`: numbers of any type), in memory, or in the text (`i`, `S` and the like);
+`X` takes any. A value for a SIMD&FP register goes through a slot in memory in its
+own type. A local variable bound to a register is a variable in memory that has
+that register as an operand of an asm statement, all that gcc promises. Refused:
+`asm goto`, global register variables, structures in registers, a variable bound to
+x9 to x11, x16 or x17, which the code that loads the operands uses, or to sp.
+
+**`.S`** is preprocessed in assembler mode: `__ASSEMBLER__`, unknown `#` lines and
+lone quotes left alone, `#` in a macro body no operator before other names. The
+line markers give errors their lines.
+
+**Emitted and not.** Mapping symbols `$x` and `$d` in sections with code; `.eh_frame`
+from `.cfi_*`, `.debug_frame` where `.cfi_sections` asks for it; the `.file` name as
+a symbol of type FILE. `.loc` and numbered `.file` are checked and make no line table:
+gaston writes no debug information. `.arch`, `.cpu` and `.arch_extension` are
+checked against the known names and change nothing.
+
+**Verified** against GNU as: every row over generated operands; random words that
+objdump prints, assembled again; directives by small files; and whole files (musl,
+OpenSSL, `gcc -S` of large programs) by sections, relocations and symbols.
+
+**Results (2026-12-26).** OpenSSL 3.0.15 builds with its assembly (13 of its .S files
+in the build) and its test slice gives what the reference build with musl-gcc gives:
+104 recipes pass, 5 are skipped and one fails with both. All 16 of musl's aarch64
+`.s` and `.S` files give the objects of as. With the ten static `.s` files, `memcpy.S`
+and `memset.S` in libc.a in place of the linker's routines and the generic C,
+libc-test's results stay the same; `memcpy` of 64 bytes takes 6 ns where the C file
+takes 39, of 64 KB 2.9 us where it takes 31, `memset` 6 and 59 ns, 0.8 and 8.3 us.
+Whether the musl build takes them (E2) is open; nothing was switched.
+
+| File | Holds |
+|------|-------|
+| asmparse.go, asmexpr.go | text to statements, operands and expressions |
+| asmtable.go, asmtablefp.go, asmtablesimd.go, asmsysregs.go | the instructions |
+| asmfile.go, asmdirective.go, asmmacro.go, asmcfi.go | sections, symbols, directives, passes |
+| asmunit.go | C files: file-scope and inline asm |
+
 ## Mazarin kernel obligations
 
 Unchanged from v2: Linux-style entry stack with auxv (`AT_PHDR`, `AT_PHENT`,
@@ -470,3 +566,58 @@ gaston links shared libraries:
 Perl's Configure read the host's instead of musl's
 (`reductions/include-directories.sh`, fixed). Nothing else differs from the reference in
 kind; gaston's code is slower.
+
+## Design: vector types and `<arm_neon.h>` (2026-12-26)
+
+**A vector type is a predeclared structure**, as a complex type is: tag
+`__vector(4) int` (gcc's spelling; no program can write it), one member, the array of
+the elements. Layout, copies, members, arrays, initializer lists, parameters and
+results then need nothing new; a vector value in the IR is the address of its storage.
+The size is the attribute's, any power of two; the alignment is the size, at most 16. An
+Advanced SIMD type (`int32x4_t`) is the same with a tag of its own, hence another type:
+`_Generic` tells it from the GNU type with the same elements, and the two convert into
+each other. `int32x4x2_t` is an ordinary structure of the header. What a tag means is
+computed from the tag (`vectorOf`), so there is no table of the types in use.
+
+**ABI** (`abi.go`). A vector of 8 or 16 bytes travels in a SIMD register, one to four of
+the same size in a structure in as many; whatever the elements are. Smaller ones
+travel as integers, larger ones as other large structures.
+
+**Expressions** (`vector.go`, `vectorgen.go`). semcheck types operators, subscripts,
+casts and conversions; a scalar operand becomes a vector of copies by an explicit node.
+`v[i]` is a subscript of the member, so it is an lvalue as any other.
+
+**Instructions.** One new IR operation, `IRSimd`, holds a piece of assembler text and its
+operands. The back end loads the operands in order, vectors into v0, v1, ... and
+integers and addresses into x0, x1, ..., encodes the text and stores v0 (or x0, or v0
+to v3) to the result. The text goes through one function, `simdWord`, which is the
+assembler's table. Operators use it for each 16 bytes of a vector; what has no
+instruction (integer division, products of 64 bits, `__int128`) is done element by element
+with the scalar IR.
+
+**Half precision** (`half.go`, `excess.go`). `__fp16`, `_Float16` and `__bf16` are scalar
+types of 2 bytes, held as a double in the frame as `float` is. `_Float16` is a predeclared
+type name. `__fp16` promotes to `float`. Arithmetic of `__bf16`, and of `_Float16` in a
+function whose target lacks `+fp16`, is done in `float` and rounded only by a cast, an
+assignment or a conversion, as gcc's excess precision does.
+
+**Intrinsics** (`neon.go`, `neontable.go`). `<arm_neon.h>` is a short header of our own:
+the typedefs, the structures and a marker, the typedef `__gaston_arm_neon`, which survives
+`-E`. Where the marker is declared, the name of an intrinsic that the program does not
+declare itself is a function known to the compiler. The table has a row for a
+family: the names, the element types, a prototype in terms of the element type, the
+assembler text, and the architecture feature it needs. It expands to one entry for each
+intrinsic when the first one is used. Immediate and lane arguments are integer
+constant expressions, checked against the range that the row gives. `<arm_acle.h>`
+is a header over the same table.
+
+**Features** (`armfeature.go`). `-march`, `-mcpu`, `__attribute__((target))` and
+`#pragma GCC target` give a set of features to a file, a function or a part of the file;
+the predefined macros follow from the set, and a call of an intrinsic whose feature the
+function has not is an error where code is generated for it, as with gcc. The operators
+and gaston's own code use the base architecture only.
+
+**Verified against gcc**: the names and prototypes of all intrinsics (listed once with
+`gcc -aux-info`); each intrinsic over edge and random values, bit for bit; operators for
+all element types and sizes; calls in both directions; layout, `_Generic` and the
+diagnostics; the predefined macros per `-march`; the programs of `cmd/progtest`.

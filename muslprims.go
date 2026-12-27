@@ -1,7 +1,7 @@
 // muslprims.go — machine-code routines the linker supplies in musl link mode.
 //
 // musl's aarch64 port writes a small set of primitives in assembly: inline asm
-// in the arch headers plus a few .s files. gaston has no assembler, so
+// in the arch headers plus a few .s files. From before gaston had an assembler,
 // third-party/musl/overlay/arch/aarch64 declares those primitives as ordinary
 // extern functions and the linker emits their bodies from this table
 // (design/musl-support-plan.md, decisions D3, D4 and E2). The same goes for the

@@ -81,8 +81,8 @@ and flags the execute tests get. It writes `results-compile.txt` and
   `SKIP-REF` when they name a target or feature this host does not have.
 - Other directives (`dg-final`, `dg-add-options`, `dg-require-weak` and the
   rest) are ignored, and counted at the end of the run.
-- `SKIP-FEATURE` is a failure whose message states a decision (`vector_size`,
-  `scalar_storage_order`; inline asm with a template, an output of an empty one
+- `SKIP-FEATURE` is a failure whose message states a decision (`scalar_storage_order`;
+  inline asm of another machine, an output of an empty one
   that nothing writes, `asm goto`), or a test listed in
   `skip-feature.txt` (nested functions).
 

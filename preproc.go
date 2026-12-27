@@ -169,10 +169,14 @@ var stdatomicHeader string
 // builtinHeaders provides virtual content for standard headers that gaston
 // implements internally rather than relying on a host system libc.
 var builtinHeaders = map[string]string{
-	"stdarg.h": stdargHeader,
-	"stddef.h": stddefHeader,
-	"stdint.h": stdintHeader,
-	"limits.h": limitsHeader,
+	"stdarg.h":   stdargHeader,
+	"stddef.h":   stddefHeader,
+	"stdint.h":   stdintHeader,
+	"arm_neon.h": armNeonHeader,
+	"arm_fp16.h": armFP16Header,
+	"arm_bf16.h": armBF16Header,
+	"arm_acle.h": armACLEHeader,
+	"limits.h":   limitsHeader,
 	"float.h": `
 /* gaston built-in <float.h> */
 #ifndef _FLOAT_H
@@ -2479,6 +2483,8 @@ type preprocessor struct {
 	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
 	pack         packState              // #pragma pack
 	vis          visState               // #pragma GCC visibility
+	target       targetState            // #pragma GCC target
+	macrosOf     armTarget              // the one that the predefined macros are of
 	once         []os.FileInfo          // files with #pragma once
 	poisoned     map[string]bool        // the identifiers of #pragma GCC poison
 	counter      int                    // the next value of __COUNTER__
@@ -2501,6 +2507,7 @@ type preprocessor struct {
 	errors       int
 	aborted      bool // an error that ends preprocessing was reported
 	lineMarkers  bool // emit # LINE "FILE" markers, by which the lexer names files and lines
+	assembler    bool // -x assembler-with-cpp, see asmcpp.go
 
 	baseName    string          // name of the outermost file
 	files       []*ppFile       // the files being read, innermost last
@@ -2589,12 +2596,12 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	builtinSrc := `
 /* ── compiler identity ──────────────────────────────────────────────── */
 #define __GASTON__              1
-#define __GNUC__                4
-#define __GNUC_MINOR__          2
-#define __GNUC_PATCHLEVEL__     1
+#define __GNUC__                13
+#define __GNUC_MINOR__          3
+#define __GNUC_PATCHLEVEL__     0
 #define __GNUC_STDC_INLINE__    1
-#define __GXX_ABI_VERSION       1002
-#define __VERSION__             "4.2.1 compatible gaston"
+#define __GXX_ABI_VERSION       1018
+#define __VERSION__             "13.3.0 compatible gaston"
 
 /* ── standard C ─────────────────────────────────────────────────────── */
 #define __STDC__                1
@@ -2607,21 +2614,18 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __aarch64__             1
 #define __AARCH64EL__           1
 #define __ARM_64BIT_STATE       1
-#define __ARM_ARCH              8
 /* Loads and stores need no alignment; -mstrict-align takes this away. */
 #define __ARM_FEATURE_UNALIGNED 1
 #define __ARM_ARCH_8A           1
+#define __ARM_FEATURE_CLZ       1
+#define __ARM_FEATURE_IDIV      1
 #define __ARM_ARCH_ISA_A64      1
-#define __ARM_ARCH_PROFILE      65
 #define __ARM_PCS_AAPCS64       1
 #define __ARM_SIZEOF_WCHAR_T    4
 #define __ARM_SIZEOF_MINIMAL_ENUM 4
 /* The largest alignments that are kept, as powers of two. */
 #define __ARM_ALIGN_MAX_PWR     28
 #define __ARM_ALIGN_MAX_STACK_PWR 16
-/* Hardware single (4) and double (8). GCC also says half (2): gaston has no
-   __fp16. */
-#define __ARM_FP                12
 #define __linux__               1
 #define __linux                 1
 #define linux                   1
@@ -2925,9 +2929,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __FP_FAST_FMAF          1
 #define __FINITE_MATH_ONLY__    0
 /* float and double arithmetic is IEC 60559's, in their own precision. */
-#define __FLT_EVAL_METHOD__     0
-#define __FLT_EVAL_METHOD_C99__ 0
-#define __FLT_EVAL_METHOD_TS_18661_3__ 0
 #define __GCC_IEC_559           2
 #define __GCC_IEC_559_COMPLEX   2
 
@@ -3013,7 +3014,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
-	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros(), predefined)
+	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+commandTarget.macros()+halfMacros, predefined)
+	pp.macrosOf = commandTarget
 
 	// Apply the -D and -U options of the command line, in their order.
 	for _, d := range extraDefines {
@@ -3558,7 +3560,7 @@ func (p *preprocessor) baseToken() ppTok {
 		if len(toks) == 0 {
 			continue
 		}
-		if isHash(toks[0]) {
+		if isHash(toks[0]) && !p.assemblerText(toks) {
 			// A directive after a macro name shows that no argument list
 			// follows. It must take effect after the name.
 			if p.seekParen {
@@ -3787,6 +3789,10 @@ func (p *preprocessor) paste(a, b, name ppTok) []ppTok {
 		return []ppTok{a}
 	}
 	kind, end := scanPPToken(a.text+b.text, 0)
+	if end != len(a.text)+len(b.text) && p.assembler {
+		b.ws = ""
+		return []ppTok{a, b}
+	}
 	if end != len(a.text)+len(b.text) {
 		p.errorAt(name.line, "pasting %q and %q does not give a valid preprocessing token", a.text, b.text)
 		return []ppTok{a, b}
@@ -4067,6 +4073,9 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 		if len(toks) > 1 && toks[1].text == "visibility" {
 			return p.pragmaVisibility(toks[1], toks[2:], line)
 		}
+		if len(toks) > 1 && slices.Contains([]string{"target", "push_options", "pop_options", "reset_options"}, toks[1].text) {
+			return p.pragmaTarget(toks[1], toks[2:], line)
+		}
 
 	case "pack":
 		return p.pragmaPack(toks[0], toks[1:], line)
@@ -4123,6 +4132,10 @@ func (p *preprocessor) define(toks []ppTok, line int) {
 		if def.params != nil && isHash(t) {
 			if i+1 < len(toks) {
 				b.param = def.paramIndex(toks[i+1])
+			}
+			if b.param < 0 && p.assembler {
+				def.body = append(def.body, b)
+				continue
 			}
 			if b.param < 0 {
 				p.errorAt(line, "#define %s: '#' is not followed by a macro parameter", name)
@@ -4199,11 +4212,7 @@ func (def *macroDef) paramIndex(t ppTok) int {
 // that no C library has, and that gaston cannot honour, with what each would
 // need. Including one is an error that says so; __has_include is false for it.
 var unsupportedHeaders = map[string]string{
-	"arm_neon.h":            "NEON intrinsics are not supported",
 	"arm_sve.h":             "SVE intrinsics are not supported",
-	"arm_fp16.h":            "half-precision intrinsics are not supported",
-	"arm_bf16.h":            "BFloat16 intrinsics are not supported",
-	"arm_acle.h":            "the ACLE intrinsics are not supported",
 	"omp.h":                 "OpenMP is not supported",
 	"openacc.h":             "OpenACC is not supported",
 	"acc_prof.h":            "OpenACC is not supported",

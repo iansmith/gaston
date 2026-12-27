@@ -399,6 +399,8 @@ type elfGen struct {
 	// ET_REL object-file mode:
 	isObjMode  bool
 	localFuncs map[string]bool // functions defined in this compilation unit
+	unit       *asmUnit        // the assembler of the text in the file, nil if there is none
+	asms       []*asmText      // of the statements that go to it
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
 }
 
@@ -534,6 +536,11 @@ func (g *elfGen) fpLoadMem(kind TypeKind, fd, base, off int) {
 		g.cb.emit(encFCVTSD(fd, fd))
 		return
 	}
+	if isHalf(kind) {
+		g.mem(encLDRHfp, 2, fd, base, off)
+		g.halfToDouble(fd, kind)
+		return
+	}
 	g.mem(encLDRDuoff, 8, fd, base, off)
 }
 
@@ -544,6 +551,9 @@ func (g *elfGen) fpStoreMem(kind TypeKind, fd, base, off int) {
 	case TypeFloat:
 		g.cb.emit(encFCVTDS(fd, fd))
 		g.mem(encSTRSuoff, 4, fd, base, off)
+	case TypeFP16, TypeFloat16, TypeBF16:
+		g.halfFromDouble(fd, kind)
+		g.mem(encSTRHfp, 2, fd, base, off)
 	case TypeLongDouble:
 		// Writing Dn cleared the upper half of Qn.
 		g.mem(encSTRQuoff, 16, fd, base, off)
@@ -822,7 +832,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 	g.cb.defineLabel(funcLabel(fn.Name))
 	g.emitPrologue(fn)
 
-	for _, q := range fn.Quads {
+	for i, q := range fn.Quads {
 		switch q.Op {
 		case IREnter:
 			// prologue already emitted
@@ -1092,11 +1102,17 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			g.load(q.Src1, q.Src2.IVal)
 			g.asmLoad = false
 		case IRAsm:
+			if n := q.Src2.IVal; n > 0 {
+				g.asmText(&fn.Quads[i], g.asms[n-1])
+				continue
+			}
 			for i := 0; i < len(q.Extra); i += 4 {
 				g.cb.emit(binary.LittleEndian.Uint32([]byte(q.Extra[i : i+4])))
 			}
 		case IRRegStore:
 			g.store(q.Src2.IVal, q.Dst)
+		case IRVecLoad, IRVecStore:
+			g.asmVec(q)
 
 		case IRTrap:
 			g.cb.emit(0xD4207D00) // BRK #1000, as gcc: the process gets SIGTRAP
@@ -1195,7 +1211,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			g.store(regX0, q.Dst)
 		case IRFRound:
 			g.fpLoad(q.Src1, 0)
-			g.fpRound(0, TypeFloat)
+			g.fpRound(0, q.TypeHint)
 			g.fpStore(0, q.Dst)
 
 		case IRStructCopy:
@@ -1219,6 +1235,9 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 
 		case IRFMA:
 			g.emitFMA(q)
+
+		case IRSimd:
+			g.emitSimd(q)
 
 		case IRAtomicLoad, IRAtomicStore, IRAtomicRMW, IRAtomicCAS, IRBarrier:
 			g.emitAtomic(q)

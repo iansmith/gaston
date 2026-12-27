@@ -24,6 +24,7 @@ type irGen struct {
 	globals         map[string]*IRGlobal
 	sections        map[string]sectionUser // the named ones that hold variables (rodata.go)
 	locals          map[string]localInfo
+	target          armTarget         // of the function
 	inlineOnly      map[string]*Node  // functions with an inline definition only (globals.go)
 	inlineCopies    []*Node           // local copies of them to generate
 	funcEnds        map[*Node]funcEnd // see noreturnwarn.go
@@ -42,6 +43,8 @@ type irGen struct {
 	staticLabelPos  map[string]srcPos // that name → where the last static local with it is declared
 	caseLabels      map[*Node]string  // KindCase node → label of its statement
 	dead            deadEntry         // the statement about to be compiled whose start nothing reaches (deadcode.go)
+	asmErrs         asmErrors         // of asm statements that something reaches
+	asmShared       bool              // the text of an asm may depend on an earlier one
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
 	labelVLAs       map[string][]IRAddr // user label → vlas there
 	gotos           []userGoto
@@ -155,7 +158,10 @@ func genIR(prog *Node) *IRProgram {
 			panic(r)
 		}
 	}()
-	g.prog.SymAttrs, g.funcEnds = prog.SymAttrs, prog.FuncEnds
+	g.prog.SymAttrs, g.funcEnds, g.prog.FileAsm = prog.SymAttrs, prog.FuncEnds, prog.FileAsm
+	for tag := range prog.Vectors {
+		defineVector(g.prog.StructDefs, tag)
+	}
 	g.ownReturns = ownReturns(prog.Children, func(*Node) {})
 	g.defined, g.aliased = declaredObjects(prog.Children)
 
@@ -234,6 +240,9 @@ func genIR(prog *Node) *IRProgram {
 		}
 	}
 	g.genOnDemand(later, prog.AsmLabels)
+	if len(g.asmErrs) > 0 {
+		panic(g.asmErrs)
+	}
 	g.inFileOrder(prog.Children)
 	g.genComplexHelpers()
 	g.prog.Globals = mergeGlobals(g.prog.Globals)
@@ -290,7 +299,7 @@ func (g *irGen) genFunc(n *Node) {
 	g.labelN = 0
 	g.lives, g.flow = slotLives{}, flowMarks{noReturn: g.promisedNoReturn(n)}
 	g.locals = make(map[string]localInfo)
-	g.currentFuncName = n.Name
+	g.currentFuncName, g.target = n.Name, targetOf(n)
 	g.staticLocals = make(map[string]string)
 	g.lattices = localLattices(n, g.globalLattices)
 
@@ -963,6 +972,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 			g.genDiscard(n.Children[0])
 			return IRAddr{Kind: AddrNone}
 		}
+		if vectorNode(n) != nil || vectorNode(n.Children[0]) != nil {
+			return g.genVectorCast(n)
+		}
 		if isComplex(n) || isComplex(n.Children[0]) {
 			return g.genComplexCast(n)
 		}
@@ -1024,7 +1036,7 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 		if i < len(params) {
 			typ = params[i].Kind
 			val = g.convert(val, arg.Type, typ)
-		} else if typ == TypeFloat {
+		} else if typ == TypeFloat || typ == TypeFP16 {
 			typ = TypeDouble
 		}
 		slots = append(slots, callArgSlot{addr: val, typ: typ})

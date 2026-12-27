@@ -137,7 +137,7 @@ func (q Quad) refs() (reads [3]IRAddr, write IRAddr, known bool) {
 		IRVAStart, IRFMA, IRRegStore:
 		return [3]IRAddr{q.Src1, q.Src2}, q.Dst, true
 
-	case IRCall, IRFuncPtrCall, IRVAArg:
+	case IRCall, IRFuncPtrCall, IRVAArg, IRSimd:
 		if q.TypeHint != TypeStruct {
 			return [3]IRAddr{q.Src1, q.Src2}, q.Dst, true
 		}
@@ -145,7 +145,7 @@ func (q Quad) refs() (reads [3]IRAddr, write IRAddr, known bool) {
 		known = true
 
 	case IRParam, IRFParam, IRReturn, IRJumpT, IRJumpF, IRIndirectJump, IRStackRestore,
-		IRSaveRegs, IRRestoreRegs, IRLongjmp, IRRegLoad:
+		IRSaveRegs, IRRestoreRegs, IRLongjmp, IRRegLoad, IRVecLoad, IRVecStore:
 		return [3]IRAddr{q.Src1}, IRAddr{}, true
 
 	case IRLabel, IRJump, IREnter, IRTrap, IRBarrier, IRAsm:
@@ -169,7 +169,7 @@ func eachRef(fn *IRFunc, f func(i int, reads []IRAddr, write IRAddr)) {
 		switch q.Op {
 		case IRParam, IRFParam:
 			pending = append(pending, q.Src1)
-		case IRCall, IRFuncPtrCall, IRFMA:
+		case IRCall, IRFuncPtrCall, IRFMA, IRSimd:
 			all = append(all, pending...)
 			pending = pending[:0]
 		}

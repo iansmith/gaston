@@ -79,9 +79,9 @@ second entry that avoids the construct, so that the rest of it is still checked:
 | `tcc-no-clear-cache` | our function in place of `__clear_cache` |
 | `ltm-32bit` | `-DMP_32BIT`: 28-bit digits with a 64-bit product, in place of the 128-bit product that `tommath.h` declares with `__attribute__((mode(TI)))`; the program's other digit size, kept since reduction 13 is fixed |
 | `onig-no-ucn` | without `test_utf8` and `test_back`, whose patterns have `\u2126` in string literals (reduction 11, fixed: `onig` has them) |
-| `mbedtls-no-asm` | a user configuration file, the package's own switch (`MBEDTLS_USER_CONFIG_FILE`), that takes out `MBEDTLS_HAVE_ASM` (inline asm, reduction 6) and `MBEDTLS_AESCE_C` (AES through `<arm_neon.h>`, reduction 9; gaston does not define `__ARM_NEON`, so the package leaves that code out by itself under gaston, and the self-test would say "using AESCE" in the gcc build alone) |
+| `mbedtls-no-asm` | a user configuration file, the package's own switch (`MBEDTLS_USER_CONFIG_FILE`), that takes out `MBEDTLS_HAVE_ASM` (inline asm, reduction 6) and `MBEDTLS_AESCE_C` (AES through `<arm_neon.h>`, reduction 9) |
 | `brotli-no-rbit` | `-DBROTLI_BUILD_NO_RBIT`: a table in place of the `rbit` instruction, which `platform.h` writes as inline asm (reduction 6) |
-| `stb-no-simd` | `-DSTBI_NO_SIMD`, the package's own switch: `stb_image.h` includes `<arm_neon.h>` on any AArch64 (reduction 9) |
+| `stb-no-simd` | `-DSTBI_NO_SIMD`, the package's own switch: `stb_image.h` includes `<arm_neon.h>` on any AArch64; kept since reduction 9 is fixed |
 | `tcc-tests2` | no second tcc: the tcc of each build compiles `lib-arm64.c` and the 80 programs of `tcc-self` that have no long double constant (all but `70_floating_point_literals` and `73_arm64`), and they are linked and run; kept since reduction 16 is fixed |
 
 `bc` needed none in the end: it is written with K&R definitions, which compile
@@ -107,7 +107,7 @@ one sysroot, a package starts when the one it needs is done, and the results are
 printed, written and compared in the order of the list.
 
 The builds are in `build/buildsys/<package>`, their output in
-`build/buildsys/log`. The host needs make, sh, cp, gcc (for `.S` files) and
+`build/buildsys/log`. The host needs make, sh, cp, gcc (for BusyBox's build tools) and
 readelf (the tests of zstd) and perl (those of GNU make), and does not need
 makeinfo. BusyBox needs awk, strip and the kernel's headers in `/usr/include`
 besides, and python3 where there is no bzip2.
@@ -171,11 +171,11 @@ Windows, macOS, a web server, reftable as the default). Compiling and linking
 take gaston 38 s and `musl-gcc -O0` about 2 min at `-j 2`; the slice takes
 3 min 40 s on gaston's git (8.1 MB) and 3 min on musl-gcc's (6.0 MB).
 
-OpenSSL 3.0.15 is `./Configure linux-aarch64 no-asm no-shared no-dso no-pic`
+OpenSSL 3.0.15 is `./Configure linux-aarch64 no-shared no-dso no-pic`
 (Configure is a Perl program) and `make`: `libcrypto.a`, `libssl.a`, the
 `openssl` program and the 244 programs of its tests, about 1,350 files. The
-target is the machine's; with `no-asm` it is the C of `linux-generic64`, and
-every use of inline asm in the sources is behind `OPENSSL_NO_ASM`. `no-pic`
+target is the machine's, with its assembly: `.S` files that Perl scripts of the
+package write, which gaston assembles. `no-pic`
 because everything is static; `CFLAGS=-O0` replaces the target's `-O3`, for
 the time of the reference build. `crypto/mem_sec.c` includes `<linux/mman.h>`,
 so the configure step (`workloads/buildsys-openssl-config.sh`) gives the build
@@ -195,10 +195,10 @@ gaston's build and with musl-gcc's alike: 101 recipes pass with 471 tests, 5
 are skipped (no FIPS module, no shared library, rc5 and ACVP off), and
 `02-test_errstr` fails 73 of its 137 comparisons, the same 73: it compares
 `openssl errstr` with the error texts that Perl has from the host's libc, and
-musl's are others. Configuring, compiling and linking take gaston 2 min 20 s
-and `musl-gcc -O0` 1 min 10 s at `-j 2` on a busy machine; the slice takes
-11 min 50 s on gaston's programs and 7 min 6 s on musl-gcc's (1,181 and 708 s
-of processor time).
+musl's are others. Configuring, compiling and linking take gaston 2 min 51 s
+and `musl-gcc -O0` 1 min 17 s. AES-128-GCM runs at 4.1 GB/s in gaston's build and
+at 4.3 in musl-gcc's, SHA-256 at 1.1 and 1.5, and RSA signs 250 and 536 times a
+second.
 
 Perl 5.38.4 is a static `perl` with every extension built in (`-Uusedl`). Its
 Configure and makefiles run as they are, but for 16 names added to
@@ -317,8 +317,7 @@ that it checked nothing and exits with status 0.
 
 ## What the failures are (master after PR #122)
 
-46 of the 47 entries pass. `stb` (`<arm_neon.h>`, reduction 9) does not compile, and has a
-second entry that avoids the construct and passes. `brotli`, `xxhash` and `mbedtls` pass since
+All 47 entries pass. `stb` does since `<arm_neon.h>` exists (reduction 9). `brotli`, `xxhash` and `mbedtls` pass since
 gaston compiles the inline asm they have (reduction 6).
 `onig` passes since universal character names exist (reduction 11).
 `tcc-self` passes since `long double` is binary128 (reduction 16). Every other program passes as its authors wrote it, LibTomMath
@@ -345,7 +344,7 @@ ordinary C each one stops:
 | 6 | `inline-asm.c`, `inline-asm-yield.c`, `inline-asm-carry.c` | fixed for the instructions in the table of `asmtable.go` (it was: inline asm with instructions is an error) | xxhash, brotli and mbedtls, and curl and coreutils under `cmd/buildsys`, which all compile now |
 | 7 | `clear-cache.c` | fixed by PR #102 (it was: no `__clear_cache`; the linker supplies it now) | tcc, which passes now |
 | 8 | `implicit-declaration.c` | fixed by PR #109 (it was: a call to an undeclared function is an error; gcc 13 accepts it with a warning, gcc 14 does not) | pcre2, until `-DHAVE_UNISTD_H=1` |
-| 9 | `neon-header.c` | `<arm_neon.h>` is refused: no NEON intrinsics | stb, and any program that includes it on `__aarch64__` alone; most have a switch for a portable path |
+| 9 | `neon-header.c` | fixed (it was: `<arm_neon.h>` is refused) | stb, and any program that includes it on `__aarch64__` alone; most have a switch for a portable path |
 | 10 | `typeof-literal.c` | fixed by PR #105 (it was: a compound literal whose type name has `typeof(expression)` in it: "type has no size") | a macro that takes the address of a value of any type, `(__typeof__(v)[1]){v}` |
 | 11 | `universal-character-name.c` | fixed by PR #112 (it was: `\uXXXX` and `\UXXXXXXXX` in a string literal or character constant: "universal character names are not supported") | onig, which passes now |
 | 12 | `known-condition.c` | fixed by PR #109 (it was: the call behind `if (x && 0)` is compiled, so the function has to exist; gcc -O0 drops it) | ltm, which passes now |

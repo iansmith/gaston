@@ -342,8 +342,12 @@ const implicitCast = "implicit"
 // also returned. An expression of any other type, or of the type to itself, is
 // left alone. what describes the conversion in a message.
 func (st *symTable) convertComplex(e **Node, to *CType, what string, errs *[]string) *Node {
+	unrounded(*e)
 	from := decay(typeOf(*e))
 	fc, tc := isComplexCT(from), isComplexCT(to)
+	if n, done := st.convertVector(e, to, what, errs); done {
+		return n
+	}
 	switch {
 	case fc && tc && from.Tag == to.Tag:
 		st.constOperand(e)
@@ -368,6 +372,9 @@ func (st *symTable) convertComplex(e **Node, to *CType, what string, errs *[]str
 // complex, and reports whether it did.
 func (st *symTable) checkComplexCast(n *Node, to *CType, errs *[]string) bool {
 	from := decay(typeOf(n))
+	if st.checkVectorCast(n, to, errs) {
+		return true
+	}
 	switch {
 	case isComplexCT(to):
 		if !isComplexCT(from) && !isArithCT(from) {
@@ -391,6 +398,9 @@ func (st *symTable) checkComplexCast(n *Node, to *CType, errs *[]string) bool {
 func (st *symTable) complexUnary(n *Node, errs *[]string) (t TypeKind, done bool) {
 	e := n.Children[0]
 	ct := decay(typeOf(e))
+	if t, done := st.vectorUnary(n, errs); done {
+		return t, done
+	}
 	if n.Op != realMember && n.Op != imagMember {
 		if !isComplexCT(ct) || n.Op == "!" {
 			return 0, false
@@ -441,6 +451,9 @@ func complexPartOf(n *Node) *Node {
 // that complex operands do not have.
 func (st *symTable) complexBinOp(n *Node, errs *[]string) *CType {
 	lct, rct := decay(typeOf(n.Children[0])), decay(typeOf(n.Children[1]))
+	if ct := st.vectorBinOp(n, errs); ct != nil {
+		return ct
+	}
 	if !isComplexCT(lct) && !isComplexCT(rct) {
 		return nil
 	}

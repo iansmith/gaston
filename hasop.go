@@ -25,15 +25,15 @@ import (
 // __builtin_complex.
 var ownBuiltins = attrSet(
 	"add_overflow", "add_overflow_p", "assume_aligned", "bswap16", "bswap32", "bswap64",
-	"choose_expr", "classify_type", "clear_padding", "clrsb", "clrsbl", "clrsbll", "clz", "clzl", "clzll",
+	"choose_expr", "convertvector", "classify_type", "clear_padding", "clrsb", "clrsbl", "clrsbll", "clz", "clzl", "clzll",
 	"constant_p", "ctz", "ctzl", "ctzll", "dynamic_object_size", "expect",
-	"expect_with_probability", "extract_return_addr", "fpclassify", "frame_address", "frob_return_addr", "huge_val", "huge_valf",
-	"huge_vall", "inf", "inff", "infl", "isfinite", "isgreater", "isgreaterequal", "isinf_sign",
+	"expect_with_probability", "extract_return_addr", "fpclassify", "frame_address", "frob_return_addr", "huge_val", "huge_valf", "huge_valf16",
+	"huge_vall", "inf", "inff", "inff16", "infl", "isfinite", "isgreater", "isgreaterequal", "isinf_sign",
 	"isless", "islessequal", "islessgreater", "isnormal", "isunordered", "longjmp", "mul_overflow",
-	"mul_overflow_p", "nans", "nansf", "nansl", "object_size", "offsetof", "parity", "parityl",
+	"mul_overflow_p", "nanf16", "nans", "nansf", "nansf16", "nansf16b", "nansl", "object_size", "offsetof", "parity", "parityl",
 	"parityll", "popcount", "popcountl", "popcountll", "prefetch", "return_address",
 	"sadd_overflow", "saddl_overflow", "saddll_overflow", "smul_overflow", "smull_overflow",
-	"setjmp", "smulll_overflow", "ssub_overflow", "stack_restore", "stack_save", "ssubl_overflow", "ssubll_overflow", "sub_overflow",
+	"setjmp", "shuffle", "shufflevector", "smulll_overflow", "ssub_overflow", "stack_restore", "stack_save", "ssubl_overflow", "ssubll_overflow", "sub_overflow",
 	"sub_overflow_p", "trap", "types_compatible_p", "uadd_overflow", "uaddl_overflow",
 	"uaddll_overflow", "umul_overflow", "umull_overflow", "umulll_overflow", "unreachable",
 	"usub_overflow", "usubl_overflow", "usubll_overflow", "va_copy", "va_end", "va_start",
@@ -86,7 +86,7 @@ func hasAttribute(op, scope, name string) int {
 		name = name[2 : n-2]
 	}
 	_, acts := attrKinds[name]
-	gnu := acts || name == "mode" || ignoredAttrs[name]
+	gnu := acts || name == "mode" || name == "vector_size" || ignoredAttrs[name]
 	switch {
 	case scope == "gnu" || scope == "__gnu__":
 		if gnu && !(cStd.strict && cStd.version < c2x) {

@@ -41,7 +41,7 @@ package main
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
 %token BOOL NULLPTR ENUM_COLON
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
-%token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE OFFSETOF
+%token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE OFFSETOF CONVERTVECTOR
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_OTHER
 %token <ival> STD_ATTR
 %token ATTR_TRANSPARENT
@@ -133,7 +133,7 @@ external_declaration
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).defined(yylex.(*lexer).endFunction($1, $4))) }
 	| untyped_declarator_list ';'
 		{ $$ = yylex.(*lexer).withPending(yylex.(*lexer).applyAttrs($1.nodes)) }
-	| asm_template ')' ';'     { $$ = nil }
+	| asm_template ')' ';'     { yylex.(*lexer).fileAsm($1); $$ = nil }
 	| ';'                      { yylex.(*lexer).gnuC($<pos>1, fileSemicolon); $$ = nil }
 	| EXTENSION ';'            { $$ = yylex.(*lexer).extended(nil) }
 	;
@@ -224,7 +224,7 @@ init_declarator
 
 asm_label
 	: ASM_KW '(' STRING_LIT ')'
-		{ $$ = &asmLabel{$3, yylex.(*lexer).sawRegister} }
+		{ $$ = &asmLabel{$3} }
 	;
 
 /* "[[a]]" (STD_ATTR, see stdattr.go) in front of the specifiers is for what is
@@ -811,6 +811,8 @@ primary_expr
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindGeneric, Children: append([]*Node{$3}, $5...)} }
 	| VA_ARG '(' expression ',' type_name ')'
 		{ $$ = yylex.(*lexer).vaArg($<pos>1, $3, $5) }
+	| CONVERTVECTOR '(' expression ',' type_name ')'
+		{ $$ = convertVectorNode($<pos>1, $3, $5) }
 	| TYPES_COMPATIBLE '(' type_name ',' type_name ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindTypesCompatible, Children: []*Node{$3.operand(), $5.operand()}} }
 	| OFFSETOF '(' offsetof_member ')'
