@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // muslBucketReport summarizes a baseline compile sweep over a set of C files:
@@ -73,6 +74,35 @@ type sweepOptions struct {
 	noStdInc bool // -nostdinc
 }
 
+// assembling is held while the preprocessor's settings are the assembler's.
+var assembling sync.Mutex
+
+// assembleUnit is compileUnit for a .S file.
+func assembleUnit(pp *preprocessor, srcPath, raw, outPath string) string {
+	assembling.Lock()
+	restore := pp.forAssembler()
+	text, err := pp.Preprocess(raw, srcPath)
+	restore()
+	assembling.Unlock()
+	if err != nil {
+		return bucketClass("preprocess", err.Error())
+	}
+	src, bad := newAsmSource(srcPath, text)
+	if bad != nil {
+		return bucketClass("assemble", bad.msg)
+	}
+	obj, messages := assembleObject(src)
+	if obj == nil {
+		return bucketClass("assemble", messages)
+	}
+	if outPath != "" {
+		if err := os.WriteFile(outPath, obj, 0o644); err != nil {
+			return bucketClass("write", err.Error())
+		}
+	}
+	return ""
+}
+
 // compileUnit is compileOneForBucket with the sweep's settings. It writes the
 // object to outPath unless that is empty.
 func compileUnit(unit muslUnit, opts sweepOptions, outPath string) (class string) {
@@ -89,6 +119,9 @@ func compileUnit(unit muslUnit, opts sweepOptions, outPath string) (class string
 	}
 	pp := newPreprocessorStdInc(opts.includes, unit.defines, opts.noStdInc)
 	pp.lineMarkers = true
+	if filepath.Ext(srcPath) == ".S" {
+		return assembleUnit(pp, srcPath, string(raw), outPath)
+	}
 	src, err := pp.Preprocess(string(raw), srcPath)
 	if err != nil {
 		return bucketClass("preprocess", err.Error())

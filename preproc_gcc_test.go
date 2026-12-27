@@ -105,6 +105,9 @@ func muslPPJobs(t *testing.T) []gccPPJob {
 	}
 	var jobs []gccPPJob
 	for _, f := range sel.Sources(muslsrc.Build) {
+		if filepath.Ext(f.Path) != ".c" {
+			continue
+		}
 		jobs = append(jobs, gccPPJob{
 			file:    "musl/" + f.Path,
 			include: muslsrc.IncludeDirs("musl", "third-party/musl/overlay"),
