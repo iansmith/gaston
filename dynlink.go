@@ -602,20 +602,23 @@ func (l *dynLinker) bind() error {
 	if s := l.syms[l.flagName]; l.flag != nil && s != nil {
 		s.chunk, s.off, s.typ = l.flag, 0, elf.STT_OBJECT
 	}
-	if labels[flagInit] {
-		// The entry of the array for the constructor.
-		s := l.symbol(flagInit)
-		s.label, s.typ, s.vis = true, elf.STT_FUNC, elf.STV_HIDDEN
-		for _, r := range l.routines {
-			for _, name := range r.slots {
-				l.symbol(name).refs = true
-			}
+	for _, r := range l.routines {
+		if !r.init {
+			continue
 		}
+		// The entry of the array for the constructor.
+		s := l.symbol(r.name)
+		s.label, s.typ, s.vis = true, elf.STT_FUNC, elf.STV_HIDDEN
 		ch := &dataChunk{section: ".init_array.0", data: make([]byte, 8), size: 8, align: 8,
 			relas: []lnkRela{{0, 1, tgt.link.dyn().abs, 0}}}
-		obj := &objFile{path: linkerSupplied, chunks: []*dataChunk{ch}, syms: []lnkSym{{}, {name: flagInit, binding: elf.STB_GLOBAL}}}
+		obj := &objFile{path: linkerSupplied, chunks: []*dataChunk{ch}, syms: []lnkSym{{}, {name: r.name, binding: elf.STB_GLOBAL}}}
 		l.objs = append(l.objs, obj)
 		l.bySym[obj] = []*dynSym{nil, s}
+	}
+	for _, r := range l.routines {
+		for _, name := range r.slots {
+			l.symbol(name).refs = true
+		}
 	}
 	l.defineSpecial()
 	// And the libraries.

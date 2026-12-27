@@ -476,6 +476,9 @@ type linkRoutine struct {
 	// flag is a byte that says what the processor has. The linker reserves it if
 	// a routine that it adds has one, and the entry point sets it.
 	flag string
+	// init: it sets that flag in a shared library, whose _start is that of another
+	// file. The linker makes it a constructor, and nothing calls it by its name.
+	init bool
 	code func() (*codeResult, error)
 }
 

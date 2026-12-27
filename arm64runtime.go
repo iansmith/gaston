@@ -345,10 +345,13 @@ func emitDynamicStart(cb *codeBuilder) {
 	cb.emitB(muslStartC)
 }
 
+// lseLibInit is the name of emitLSELibInit.
+const lseLibInit = "__gaston_init_lse_atomics"
+
 // emitLSELibInit sets the flag by way of getauxval, if the program has it.
 // getauxval's address is in the GOT.
 func emitLSELibInit(cb *codeBuilder) {
-	done := primLabel(flagInit, "done")
+	done := primLabel(lseLibInit, "done")
 	cb.emitAddr(regX9, addrOfGlobal, "GOT:getauxval")
 	cb.emit(encLDRuoff(regX9, regX9, 0))
 	cb.emitCBZ(regX9, done)
