@@ -32,6 +32,15 @@ func armFeaturesOf(f targetFeatures) armTarget {
 	return t
 }
 
+func (arm64Front) pragmas() []string { return []string{"aarch64"} }
+
+func (arm64Front) attributes() map[string][2]int {
+	return map[string][2]int{
+		"aarch64_vector_pcs":  {0, 0}, // the callee preserves other registers
+		"arm_sve_vector_bits": {1, 1}, // the type gets a fixed vector length
+	}
+}
+
 func (arm64Front) vaList() (*CType, *StructDef) { return structCType(vaListTag), vaListDef() }
 
 // AAPCS64 has the same limit for both.

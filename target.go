@@ -491,6 +491,13 @@ type frontArch interface {
 	// name. missing are the ones of gcc for this target that gaston cannot
 	// honour, each with the reason.
 	headers() (texts, missing map[string]string)
+	// pragmas are the names of further pragmas behind "#pragma GCC", which gcc
+	// has for this target only and gaston leaves alone.
+	pragmas() []string
+	// attributes are those that gcc has for this target only. Each is an error,
+	// since the program means something else without it; it has the least and the
+	// most number of its arguments.
+	attributes() map[string][2]int
 	// vaList is the type __builtin_va_list: a structure, an array of one, or a
 	// pointer. def is the structure, with the tag vaListTag, nil without one.
 	vaList() (typ *CType, def *StructDef)

@@ -627,6 +627,13 @@ func (probeFront) machineOption(_ *options, arg, rest string) error {
 func (probeFront) macros() string {
 	return "#define __probe__ 1\n#define __CALL_ABI_PROBE 7\n" + probeOption.macros()
 }
+
+// A pragma and an attribute of its own.
+func (probeFront) pragmas() []string { return []string{"probe"} }
+func (probeFront) attributes() map[string][2]int {
+	return map[string][2]int{"probe_bank": {1, 2}}
+}
+
 func (probeFront) features() targetFeatures { return probeOption }
 func (probeFront) headers() (texts, missing map[string]string) {
 	return map[string]string{"probeintrin.h": "#define PROBE_TWICE(x) __builtin_probe_twice(x)\n"}, nil
