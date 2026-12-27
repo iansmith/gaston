@@ -93,7 +93,7 @@ func (o *options) linkerOptions(args []string) error {
 			return fmt.Errorf("-r with '%s': not supported: the object keeps all its sections and symbols", arg)
 		case name == "EL":
 			// Little-endian, as it is.
-		case name == "m" || strings.HasPrefix(name, "m") && !joined && strings.HasPrefix(name[1:], tgt.name):
+		case name == "m" || strings.HasPrefix(name, "m") && !joined && (strings.HasPrefix(name[1:], tgt.name) || slices.Contains(tgt.emulations, name[1:])):
 			emulation := name[1:]
 			if name == "m" {
 				v, err := take()
