@@ -34,11 +34,6 @@ type muslPrim struct {
 	emit func(cb *codeBuilder)
 }
 
-// symbols returns every global symbol the routine defines.
-func (p *muslPrim) symbols() []string {
-	return append(append([]string{p.name}, p.aliases...), p.inner...)
-}
-
 // primLabel names a branch target local to one routine's body.
 func primLabel(prim, local string) string { return ".L" + prim + "." + local }
 
@@ -401,84 +396,9 @@ func rmw64Prim(name string, op func(rd, old, v int) uint32) muslPrim {
 	}}
 }
 
-// selectMuslPrims returns, in table order, the routines that objs (or another
-// selected routine) reference and that no object defines. The entry point is
-// always referenced.
-func selectMuslPrims(objs []*objFile, startFiles bool) []muslPrim {
-	return selectPrimsOf(muslPrims, objs, startFiles)
-}
-
-// selectPrimsOf is selectMuslPrims for any table of routines.
-func selectPrimsOf(table []muslPrim, objs []*objFile, startFiles bool) []muslPrim {
-	defined := make(map[string]bool)
-	var work []string
-	for _, obj := range objs {
-		for _, sym := range obj.syms {
-			if isLinkableDef(sym) {
-				defined[sym.name] = true
-			} else if isUndefRef(sym) {
-				work = append(work, sym.name)
-			}
-		}
-	}
-	// The shim is wanted unless there are to be no start files, and then still
-	// for a crt1.o that was named.
-	if startFiles || defined[muslStartC] {
-		work = append(work, muslEntry)
-	}
-	byName := make(map[string]int, len(table)) // symbol → index
-	for i, p := range table {
-		for _, name := range p.symbols() {
-			byName[name] = i
-		}
-	}
-	needed := make([]bool, len(table))
-	for len(work) > 0 {
-		name := work[0]
-		work = work[1:]
-		i, ok := byName[name]
-		if !ok || defined[name] || needed[i] {
-			continue
-		}
-		needed[i] = true
-		work = append(work, table[i].refs...)
-	}
-	var out []muslPrim
-	for i, p := range table {
-		if needed[i] {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
 // fenvPrims are the routines that the default link mode supplies too: what
 // <fenv.h> needs to reach FPCR and FPSR.
 var fenvPrims = map[string]bool{
 	"fegetround": true, "__fesetround": true, "fetestexcept": true,
 	"feclearexcept": true, "feraiseexcept": true, "fegetenv": true, "fesetenv": true,
-}
-
-// selectFenvPrims returns the routines of fenvPrims that objs need.
-func selectFenvPrims(objs []*objFile) []muslPrim {
-	var out []muslPrim
-	for _, p := range selectMuslPrims(objs, true) {
-		if fenvPrims[p.name] {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// emitMuslPrims emits the routines at the start of the program's code.
-func emitMuslPrims(prims []muslPrim) *codeBuilder {
-	cb := newCodeBuilder(nil)
-	for _, p := range prims {
-		cb.defineLabel(p.name)
-		for _, alias := range p.aliases {
-			cb.defineLabel(alias)
-		}
-		p.emit(cb)
-	}
-	return cb
 }

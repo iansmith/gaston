@@ -158,10 +158,10 @@ type dynLinker struct {
 	order     []*dynSym // of syms
 	bySym     map[*objFile][]*dynSym
 
-	cb        *codeBuilder
 	text      *linkText
-	prims     []muslPrim
-	lseFlag   *dataChunk
+	routines  []linkRoutine
+	flagName  string // of the routines (linkRoutine.flag)
+	flag      *dataChunk
 	codeBase  uint64
 	scanning  bool
 	direct    bool // the scan is the first one, of direct references
@@ -401,9 +401,9 @@ func (l *dynLinker) load(inputs []linkInput) error {
 				return err
 			}
 		}
-		l.selectPrims(libs)
-		for _, p := range l.prims {
-			for _, ref := range p.refs {
+		l.selectRoutines(libs)
+		for _, r := range l.routines {
+			for _, ref := range r.refs {
 				if err := require(ref, false); err != nil {
 					return err
 				}
@@ -437,40 +437,38 @@ func (l *dynLinker) load(inputs []linkInput) error {
 	return nil
 }
 
-// selectPrims sets the routines that the linker supplies. Those of the
+// selectRoutines sets the routines that the linker supplies. Those of the
 // compiler's own (atomic operations, long double) are in every output that
 // uses them, and no other output sees them.
-func (l *dynLinker) selectPrims(libs []*sharedLib) {
-	l.prims = nil
-	table := muslPrims
-	if l.d.entry == ldsoEntry {
-		table = slices.Concat(table, ldsoPrims)
+func (l *dynLinker) selectRoutines(libs []*sharedLib) {
+	loader := l.d.entry == ldsoEntry
+	helpers := selectHelpers(l.objs)
+	l.flagName = helpers.flag
+	if helpers.supply && l.flag == nil {
+		l.flag = &dataChunk{section: ".bss", size: 1, align: 1, zero: true}
 	}
-	for _, p := range selectPrimsOf(table, l.objs, l.d.executable() && !l.noStartFiles) {
+	needs := routineNeeds{noStart: l.noStartFiles, flag: l.flag != nil, dynamic: true}
+	table := tgt.link.routines(routinesMusl, needs)
+	if loader {
+		table = append(table, tgt.link.routines(routinesLoader, needs)...)
+	}
+	l.routines = nil
+	for _, r := range selectRoutines(table, l.objs, l.d.executable() && !l.noStartFiles) {
 		switch {
-		case p.name == muslEntry || p.name == "_init" || p.name == "_fini":
-			if l.d.kind == kindShared && l.d.entry != ldsoEntry {
+		case r.name == muslEntry || r.name == "_init" || r.name == "_fini":
+			if l.d.kind == kindShared && !loader {
 				continue
 			}
-		case l.d.entry == ldsoEntry:
-		case l.d.kind == kindShared || slices.ContainsFunc(libs, func(lib *sharedLib) bool { return lib.active() && lib.defs[p.name] != nil }):
+		case loader:
+		case l.d.kind == kindShared || slices.ContainsFunc(libs, func(lib *sharedLib) bool { return lib.active() && lib.defs[r.name] != nil }):
 			continue
 		}
-		if p.name == muslEntry {
-			p.emit = l.emitStart
-		}
-		l.prims = append(l.prims, p)
+		l.routines = append(l.routines, r)
 	}
-	helpers := selectLSEPrims(l.objs)
-	if lseFlagWanted(l.objs, helpers) {
-		if l.lseFlag == nil {
-			l.lseFlag = &dataChunk{section: ".bss", size: 1, align: 1, zero: true}
-		}
-		if l.d.kind == kindShared && l.d.entry != ldsoEntry && len(helpers) > 0 {
-			l.prims = append(l.prims, muslPrim{name: lseInit, emit: emitLSELibInit})
-		}
+	if helpers.supply && helpers.calls && l.d.kind == kindShared && !loader {
+		l.routines = append(l.routines, helpers.init...)
 	}
-	l.prims = slices.Concat(l.prims, helpers, selectCachePrims(l.objs), selectQuadPrims(l.objs))
+	l.routines = append(l.routines, helpers.routines...)
 }
 
 // ── bind ──────────────────────────────────────────────────────────────────
@@ -589,8 +587,8 @@ func (l *dynLinker) bind() error {
 	}
 	// What the linker supplies.
 	labels := map[string]bool{}
-	for _, p := range l.prims {
-		for _, name := range p.symbols() {
+	for _, r := range l.routines {
+		for _, name := range r.symbols() {
 			labels[name] = true
 		}
 	}
@@ -599,17 +597,21 @@ func (l *dynLinker) bind() error {
 			s.label, s.typ, s.weak = true, elf.STT_FUNC, false
 		}
 	}
-	if s := l.syms[lseFlagName]; l.lseFlag != nil && s != nil {
-		s.chunk, s.off, s.typ = l.lseFlag, 0, elf.STT_OBJECT
+	if s := l.syms[l.flagName]; l.flag != nil && s != nil {
+		s.chunk, s.off, s.typ = l.flag, 0, elf.STT_OBJECT
 	}
-	if labels[lseInit] {
-		// The entry of the array for the constructor, and the function it calls.
-		s := l.symbol(lseInit)
+	if labels[flagInit] {
+		// The entry of the array for the constructor.
+		s := l.symbol(flagInit)
 		s.label, s.typ, s.vis = true, elf.STT_FUNC, elf.STV_HIDDEN
-		l.symbol("getauxval").refs = true
+		for _, r := range l.routines {
+			for _, name := range r.slots {
+				l.symbol(name).refs = true
+			}
+		}
 		ch := &dataChunk{section: ".init_array.0", data: make([]byte, 8), size: 8, align: 8,
 			relas: []lnkRela{{0, 1, tgt.link.dyn().abs, 0}}}
-		obj := &objFile{path: linkerSupplied, chunks: []*dataChunk{ch}, syms: []lnkSym{{}, {name: lseInit, binding: elf.STB_GLOBAL}}}
+		obj := &objFile{path: linkerSupplied, chunks: []*dataChunk{ch}, syms: []lnkSym{{}, {name: flagInit, binding: elf.STB_GLOBAL}}}
 		l.objs = append(l.objs, obj)
 		l.bySym[obj] = []*dynSym{nil, s}
 	}
@@ -719,7 +721,7 @@ func (l *dynLinker) exports() error {
 			continue
 		}
 		listed := d.exportList != nil && d.exportList.matches(s.name) || matches(d.exportSyms, s.name)
-		if s.label || s.chunk == l.lseFlag && s.chunk != nil {
+		if s.label || s.chunk == l.flag && s.chunk != nil {
 			s.export = matches(d.exportSyms, s.name)
 			continue
 		}
@@ -814,7 +816,7 @@ func (l *dynLinker) addr(s *dynSym) uint64 {
 	case s.obj != nil:
 		return l.codeBase + s.obj.textOff + s.off
 	case s.label:
-		return l.codeBase + uint64(l.cb.labels[s.name])*4
+		return l.codeBase + l.text.labels[s.name]
 	case s.value != nil:
 		return s.value()
 	case s.pltAddr:
@@ -960,16 +962,16 @@ func (l *dynLinker) scan() error {
 	if err := l.walk(); err != nil {
 		return err
 	}
-	for _, p := range l.prims {
-		if p.name == lseInit {
-			l.gotEntry(l.syms["getauxval"])
+	for _, r := range l.routines {
+		for _, name := range r.slots {
+			l.gotEntry(l.syms[name])
 		}
-		for _, ref := range p.refs {
+		for _, ref := range r.refs {
 			if s := l.syms[ref]; s == nil || !s.here() && s.lib == nil {
-				if slices.ContainsFunc(l.prims, func(o muslPrim) bool { return slices.Contains(o.symbols(), ref) }) {
+				if slices.ContainsFunc(l.routines, func(o linkRoutine) bool { return slices.Contains(o.symbols(), ref) }) {
 					continue
 				}
-				return fmt.Errorf("linker: undefined symbol '%s' (referenced by linker-emitted '%s')", ref, p.name)
+				return fmt.Errorf("linker: undefined symbol '%s' (referenced by linker-emitted '%s')", ref, r.name)
 			} else if !s.here() {
 				l.pltEntry(s)
 			}

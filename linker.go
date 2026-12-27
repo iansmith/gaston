@@ -604,6 +604,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 
 	// Repeatedly scan undefined symbols in already-loaded objects; pull in any
 	// archive member that defines one.  Repeat until stable.
+	muslRoutines := tgt.link.routines(routinesMusl, routineNeeds{}) // for their names
 	defined := make(map[string]bool)
 	addDefs := func(obj *objFile) {
 		for _, sym := range obj.syms {
@@ -673,8 +674,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 					return err
 				}
 			}
-			for _, p := range selectMuslPrims(objs, !opts.noStartFiles) {
-				for _, ref := range p.refs {
+			for _, r := range selectRoutines(muslRoutines, objs, !opts.noStartFiles) {
+				for _, ref := range r.refs {
 					if defined[ref] {
 						continue
 					}
@@ -701,40 +702,21 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 	}
 
-	// ── emit runtime helper code ───────────────────────────────────────────
-	var cb *codeBuilder
-	var prims []muslPrim
-	setEnviron := runtime && environWanted(objs)
-	// The out-of-line atomic operations and their flag (lseatomics.go).
-	lseHelpers := selectLSEPrims(objs)
-	lseFlag := lseFlagWanted(objs, lseHelpers)
-	if !runtime {
-		prims = selectMuslPrims(objs, !opts.noStartFiles)
-		if lseFlag {
-			prims = withLSEInit(prims)
-		}
-		cb = emitMuslPrims(prims)
+	// ── choose the linker's routines ───────────────────────────────────────
+	useTLS := hasThreadLocals(objs)
+	helpers := selectHelpers(objs)
+	needs := routineNeeds{noStart: opts.noStartFiles, threads: useTLS, environ: runtime && environWanted(objs), flag: helpers.supply}
+	var routines []linkRoutine
+	if runtime {
+		routines = selectDefault(objs, needs)
 	} else {
-		cb = emitPicolibcRuntime(hasThreadLocals(objs), lseFlag, setEnviron)
-		for _, p := range selectFenvPrims(objs) {
-			cb.defineLabel(p.name)
-			p.emit(cb)
-		}
-	}
-	// And the routine that makes written instructions runnable (clearcache.go).
-	for _, p := range slices.Concat(lseHelpers, selectCachePrims(objs), selectQuadPrims(objs)) {
-		cb.defineLabel(p.name)
-		for _, alias := range p.aliases {
-			cb.defineLabel(alias)
-		}
-		p.emit(cb)
+		routines = selectRoutines(tgt.link.routines(routinesMusl, needs), objs, !opts.noStartFiles)
 	}
 
 	// Header: 64 bytes ELF + 5 × 56 bytes phdrs = 344 = 0x158, and one more
 	// phdr for a TLS segment. The first PT_LOAD covers them: the C library
 	// reads the program headers through AT_PHDR.
 	lnkPhdrs := 5
-	useTLS := hasThreadLocals(objs)
 	if useTLS {
 		lnkPhdrs++
 	}
@@ -745,7 +727,10 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// maxAlign is the strictest alignment of any piece; the base of each
 	// segment is aligned to it, so offsets within a segment can be aligned.
 	maxAlign := pageSize
-	text := &linkText{base: lnkCodeBase, bytes: wordBytes(cb.instrs)}
+	text := newLinkText(lnkCodeBase, 0)
+	if err := text.addRoutines(slices.Concat(routines, helpers.routines)); err != nil {
+		return err
+	}
 	text.addObjects(objs, opts.a53)
 
 	var totalRodata, totalData, totalBss uint64
@@ -882,8 +867,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// the thread pointer.
 	threadPointer := dataBase + tls.start - tgt.link.tpOffset(dataBase+tls.start, tls.memSize, tls.align)
 
-	// The runtime's code precedes that of the objects, which the linker has
-	// only as bytes, so every addrRef is the runtime's.
+	// The variables of the routines.
 	addrs := map[string]uint64{}
 	if runtime {
 		// sbrk's current-break pointer sits at the end of BSS.
@@ -892,8 +876,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		addrs[tpGlobalName] = threadPointer
 		arrayBounds(addrs, chunkGroups, rodataBase, dataBase)
 	}
-	if lseFlag {
-		addrs[lseFlagName] = bssBase + totalBss
+	if helpers.supply {
+		addrs[helpers.flag] = bssBase + totalBss
 		totalBss++
 	}
 
@@ -907,8 +891,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	threadDef := make(map[string]bool) // names whose definition is thread-local
 
 	// Built-in helper labels.
-	for name, wordIdx := range cb.labels {
-		symVA[name] = lnkCodeBase + uint64(wordIdx)*4
+	for name, off := range text.labels {
+		symVA[name] = lnkCodeBase + off
 	}
 
 	// User function and variable symbols from all .o files. For duplicated
@@ -949,18 +933,18 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		symVA[name] = bssBase + off
 	}
 
-	// The flag of the atomic helpers is the linker's own, or else the one an
-	// object defines.
-	if lseFlag {
-		symVA[lseFlagName] = addrs[lseFlagName]
-	} else if va, ok := symVA[lseFlagName]; ok {
-		addrs[lseFlagName] = va
+	// The flag of the helpers is the linker's own, or else the one an object
+	// defines.
+	if helpers.supply {
+		symVA[helpers.flag] = addrs[helpers.flag]
+	} else if va, ok := symVA[helpers.flag]; ok {
+		addrs[helpers.flag] = va
 	}
-	if setEnviron {
+	if needs.environ {
 		addrs["environ"] = symVA["environ"]
 	}
-	if err := cb.resolveAddrs(lnkCodeBase, addrs); err != nil {
-		return fmt.Errorf("linker: runtime: %w", err)
+	if err := text.resolveVars(addrs, nil); err != nil { // there is no GOT
+		return err
 	}
 
 	// Section boundary symbols, for programs that refer to one and do not
@@ -983,48 +967,24 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// "'name' (referenced by file)"; any entry fails the link.
 	undefRefs := make(map[string]bool)
 
-	if !runtime {
-		// Let applyFixups resolve the routines' branches to C functions.
-		for _, p := range prims {
-			for _, ref := range p.refs {
-				va, ok := symVA[ref]
-				if !ok {
-					return fmt.Errorf("linker: undefined symbol '%s' (referenced by linker-emitted '%s')", ref, p.name)
-				}
-				cb.labels[ref] = int((va - lnkCodeBase) / 4)
+	// Where the routines' calls go: to the program's functions, or without one
+	// to a stand-in within the routine.
+	for _, r := range routines {
+		for _, ref := range r.refs {
+			if va, ok := symVA[ref]; ok {
+				text.labels[ref] = va - lnkCodeBase
+			} else if within, ok := r.fallback[ref]; ok {
+				text.labels[ref] = text.labels[within]
+			} else if runtime && ref == "main" {
+				return fmt.Errorf("linker: undefined symbol 'main' (no main function)")
+			} else {
+				return fmt.Errorf("linker: undefined symbol '%s' (referenced by linker-emitted '%s')", ref, r.name)
 			}
 		}
-	} else {
-		// Add main and __posix_stdio_init labels to cb.labels so applyFixups() can
-		// resolve _start's BL instructions to archive-defined functions.
-		if va, ok := symVA["main"]; ok {
-			wordIdx := int((va - lnkCodeBase) / 4)
-			cb.labels["main"] = wordIdx
-		} else if opts.noStartFiles {
-			cb.labels["main"] = cb.labels["_exit"] // for the unused _start
-		} else {
-			return fmt.Errorf("linker: undefined symbol 'main' (no main function)")
-		}
-		// Without an exit function, _start ends the process itself, after
-		// the destructors.
-		if va, ok := symVA["exit"]; ok {
-			cb.labels["exit"] = int((va - lnkCodeBase) / 4)
-		} else {
-			cb.labels["exit"] = cb.labels[noExit]
-		}
-		if va, ok := symVA["__posix_stdio_init"]; ok {
-			wordIdx := int((va - lnkCodeBase) / 4)
-			cb.labels["__posix_stdio_init"] = wordIdx
-		} else {
-			cb.labels["__posix_stdio_init"] = cb.labels[noStdioInit]
-		}
 	}
-
-	// Resolve internal branch fixups (helper code internal labels).
-	if err := cb.applyFixups(); err != nil {
-		return fmt.Errorf("linker: fixups: %w", err)
+	if err := text.resolveCalls(); err != nil {
+		return err
 	}
-	copy(text.bytes, wordBytes(cb.instrs))
 
 	// ── assemble merged rodata / data ────────────────────────────────────
 	rodataBytes := make([]byte, totalRodata)
@@ -1212,8 +1172,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), dataFileOff+totalData)
 
 	entryVA := uint64(0)
-	if idx, ok := cb.labels["_start"]; ok && !(opts.noStartFiles && runtime) {
-		entryVA = lnkCodeBase + uint64(idx)*4
+	if off, ok := text.labels[muslEntry]; ok && !(opts.noStartFiles && runtime) {
+		entryVA = lnkCodeBase + off
 	} else {
 		entryVA = symVA[muslEntry] // an input object defines its own _start
 	}

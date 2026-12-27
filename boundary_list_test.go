@@ -41,20 +41,6 @@ var boundaryExceptions = []laneExceptions{
 			elfGen.structDefs elfGen.unit externBLRecord externBLRecord.at externBLRecord.sym*8 funcLabel*4
 			newCodeBuilder*2 paramArg rAArch64Abs64*2 rAArch64Call26 tlsRef.at tlsRef.relocs tlsRef.sym`,
 	}},
-	{"LINK", "the linker still merges words, adds its routines to a codeBuilder and rewrites instructions itself", map[string]string{
-		"arm64runtime.go":    `policy:dynLinker`,
-		"arm64targetlink.go": `policy:dynLinker`,
-		"dynlink.go": `codeBuilder codeBuilder.labels dynLinker.emitStart emitLSELibInit ldsoPrims lseFlagName lseFlagWanted
-			muslPrim*3 muslPrim.emit*2 muslPrim.name*8 muslPrim.refs*2 muslPrim.symbols*2 muslPrims selectCachePrims
-			selectLSEPrims selectPrimsOf selectQuadPrims`,
-		"dynout.go": `codeBuilder.applyFixups codeBuilder.defineLabel*2 codeBuilder.instrs*3 codeBuilder.labels*4
-			codeBuilder.resolveAddrs lseFlagName*3 muslPrim.aliases muslPrim.emit muslPrim.name muslPrim.refs
-			newCodeBuilder`,
-		"linker.go": `codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel*3 codeBuilder.instrs*2 codeBuilder.labels*12
-			codeBuilder.resolveAddrs emitMuslPrims emitPicolibcRuntime lseFlagName*5 lseFlagWanted muslPrim
-			muslPrim.aliases muslPrim.emit*2 muslPrim.name*3 muslPrim.refs*2 selectCachePrims selectFenvPrims
-			selectLSEPrims selectMuslPrims*2 selectQuadPrims withLSEInit`,
-	}},
 	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
 		"attrs.go":            `"aarch64"`,
 		"flags.go":            `"armv8"*10 "armv9"*4 options.machineArch`,
@@ -77,5 +63,4 @@ var pendingHooks = map[string]string{
 	"ASM":   "asmArch.directives asmArch.instruction asmInsn.encode asmInsn.pending asmInsn.resolve asmInsn.sizes",
 	"CODE":  "codeArch.genCode",
 	"FRONT": "frontArch.headers",
-	"LINK":  "linkArch.routines linkRoutine.code",
 }

@@ -1397,32 +1397,3 @@ var quadPrims = sync.OnceValue(func() []muslPrim {
 	}
 	return prims
 })
-
-// selectQuadPrims returns the routines that objs, or another that they need,
-// refer to and that no object defines.
-func selectQuadPrims(objs []*objFile) []muslPrim {
-	defined, referenced := linkNames(objs)
-	var needed []string
-	for name := range referenced {
-		needed = append(needed, name)
-	}
-	prims := quadPrims()
-	wanted := make([]bool, len(prims))
-	for len(needed) > 0 {
-		name := needed[0]
-		needed = needed[1:]
-		i := slices.IndexFunc(prims, func(p muslPrim) bool { return p.name == name })
-		if i < 0 || defined[name] || wanted[i] {
-			continue
-		}
-		wanted[i] = true
-		needed = append(needed, prims[i].refs...)
-	}
-	var out []muslPrim
-	for i, p := range prims {
-		if wanted[i] {
-			out = append(out, p)
-		}
-	}
-	return out
-}

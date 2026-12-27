@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
@@ -194,17 +193,11 @@ func (arm64Link) tpOffset(vaddr, _, align uint64) uint64 { return tpOffset(vaddr
 func (arm64Link) loader() string { return muslsrc.DefaultLoader }
 
 func (arm64Link) routines(set routineSet, needs routineNeeds) []linkRoutine {
-	flagged := func(prims []muslPrim) (out []linkRoutine) {
-		for _, p := range prims {
-			out = append(out, p.routine())
-			out[len(out)-1].flag = lseFlagName
-		}
-		return out
-	}
 	var out []linkRoutine
-	plain := func(prims []muslPrim) {
+	add := func(flag string, prims []muslPrim) {
 		for _, p := range prims {
 			out = append(out, p.routine())
+			out[len(out)-1].flag = flag
 		}
 	}
 	switch set {
@@ -221,37 +214,40 @@ func (arm64Link) routines(set routineSet, needs routineNeeds) []linkRoutine {
 		if needs.flag {
 			start.flag = lseFlagName
 		}
-		return []linkRoutine{start}
+		out = append(out, start)
+		// What <fenv.h> needs to reach FPCR and FPSR.
+		for _, p := range muslPrims {
+			if fenvPrims[p.name] {
+				add("", []muslPrim{p})
+			}
+		}
 	case routinesMusl:
-		prims := slices.Clone(muslPrims)
-		if needs.dynamic {
-			for i := range prims {
-				if prims[i].name == muslEntry {
-					prims[i].emit = new(dynLinker).emitStart
+		for _, p := range muslPrims {
+			flag := ""
+			if p.name == muslEntry {
+				body := p.emit
+				if needs.dynamic {
+					body = emitDynamicStart
+				}
+				p.emit = body
+				if needs.flag {
+					flag = lseFlagName
+					p.emit = func(cb *codeBuilder) {
+						emitLSEInit(cb)
+						body(cb)
+					}
 				}
 			}
-		}
-		if needs.flag {
-			prims = withLSEInit(prims)
-		}
-		plain(prims)
-		for i := range out {
-			if needs.flag && out[i].name == muslEntry {
-				out[i].flag = lseFlagName
-			}
+			add(flag, []muslPrim{p})
 		}
 	case routinesLoader:
-		plain(ldsoPrims)
+		add("", ldsoPrims)
 	case routinesHelpers:
-		out = flagged(lsePrims)
-		plain(cachePrims)
-		plain(quadPrims())
-		out = append(out, linkRoutine{name: lseInit, flag: lseFlagName, slots: []string{"getauxval"}, code: func() (*codeResult, error) {
-			cb := newCodeBuilder(nil)
-			cb.defineLabel(lseInit)
-			emitLSELibInit(cb)
-			return cb.linked()
-		}})
+		add(lseFlagName, lsePrims)
+		add("", cachePrims)
+		add("", quadPrims())
+		add(lseFlagName, []muslPrim{{name: flagInit, emit: emitLSELibInit}})
+		out[len(out)-1].slots = []string{"getauxval"}
 	}
 	return out
 }

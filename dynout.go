@@ -139,13 +139,13 @@ func (l *dynLinker) placeChunks() {
 	for _, s := range l.order {
 		// Tentative definitions, and copies of objects of a library, each of
 		// which has all the names of the object.
-		if (s.common || s.obj == nil && s.chunk != nil && s.chunk != l.lseFlag) && s.chunk.out == nil {
+		if (s.common || s.obj == nil && s.chunk != nil && s.chunk != l.flag) && s.chunk.out == nil {
 			all = append(all, s.chunk)
 			s.chunk.out = &outSection{} // set below
 		}
 	}
-	if l.lseFlag != nil {
-		all = append(all, l.lseFlag)
+	if l.flag != nil {
+		all = append(all, l.flag)
 	}
 	// The sections of one name are one section: writable if any of them is.
 	classes := map[string]sectionClass{}
@@ -245,7 +245,9 @@ func (l *dynLinker) layout() error {
 	l.headerSize = 64 + 56*uint64(phnum)
 	l.codeOff = alignUp64(l.headerSize, 16)
 	l.codeBase = l.base + l.codeOff
-	l.layoutCode()
+	if err := l.layoutCode(); err != nil {
+		return err
+	}
 
 	// The sections in their order. .got.plt comes first behind the RELRO part,
 	// as close to it as can be.
@@ -373,19 +375,13 @@ func (l *dynLinker) pltSize() uint64 {
 
 // layoutCode puts the code together: the PLT, the linker's routines and the
 // code of the objects, and room for the veneers of erratum.go.
-func (l *dynLinker) layoutCode() {
-	cb := newCodeBuilder(nil)
-	l.cb = cb
-	cb.instrs = make([]uint32, l.pltSize()/4) // written by finishPLT
-	for _, p := range l.prims {
-		cb.defineLabel(p.name)
-		for _, alias := range p.aliases {
-			cb.defineLabel(alias)
-		}
-		p.emit(cb)
+func (l *dynLinker) layoutCode() error {
+	l.text = newLinkText(l.codeBase, l.pltSize())
+	if err := l.text.addRoutines(l.routines); err != nil {
+		return err
 	}
-	l.text = &linkText{base: l.codeBase, bytes: wordBytes(cb.instrs)}
 	l.text.addObjects(l.objs, l.a53)
+	return nil
 }
 
 // ── the tables of the loader ──────────────────────────────────────────────
@@ -878,21 +874,23 @@ func (l *dynLinker) apply() error {
 		}
 	}
 	// The code of the linker.
-	addrs := map[string]uint64{"_DYNAMIC": l.dynamicSec.addr}
-	if l.lseFlag != nil {
-		addrs[lseFlagName] = l.lseFlag.out.addr + l.lseFlag.off
-	} else if s := l.syms[lseFlagName]; s != nil && s.here() {
-		addrs[lseFlagName] = l.addr(s)
+	addrs, slots := map[string]uint64{"_DYNAMIC": l.dynamicSec.addr}, map[string]uint64{}
+	if l.flag != nil {
+		addrs[l.flagName] = l.flag.out.addr + l.flag.off
+	} else if s := l.syms[l.flagName]; s != nil && s.here() {
+		addrs[l.flagName] = l.addr(s)
 	}
-	if s := l.syms["getauxval"]; s != nil && s.got != 0 {
-		addrs["GOT:getauxval"] = l.gotSec.addr + s.got
+	for _, r := range l.routines {
+		for _, name := range r.slots {
+			slots[name] = l.gotEntry(l.syms[name])
+		}
 	}
-	if err := l.cb.resolveAddrs(l.codeBase, addrs); err != nil {
-		return fmt.Errorf("linker: runtime: %w", err)
+	if err := l.text.resolveVars(addrs, slots); err != nil {
+		return err
 	}
-	for _, p := range l.prims {
-		for _, ref := range p.refs {
-			if _, ok := l.cb.labels[ref]; ok {
+	for _, r := range l.routines {
+		for _, ref := range r.refs {
+			if _, ok := l.text.labels[ref]; ok {
 				continue
 			}
 			s := l.syms[ref]
@@ -900,13 +898,12 @@ func (l *dynLinker) apply() error {
 			if !s.here() {
 				at = l.pltEntry(s)
 			}
-			l.cb.labels[ref] = int((at - l.codeBase) / 4)
+			l.text.labels[ref] = at - l.codeBase
 		}
 	}
-	if err := l.cb.applyFixups(); err != nil {
-		return fmt.Errorf("linker: fixups: %w", err)
+	if err := l.text.resolveCalls(); err != nil {
+		return err
 	}
-	copy(l.text.bytes, wordBytes(l.cb.instrs))
 	if err := l.finishPLT(); err != nil {
 		return err
 	}
@@ -1158,8 +1155,8 @@ func (l *dynLinker) write() error {
 
 	entry := uint64(0)
 	if name := cmp.Or(d.entry, muslEntry); d.entry != "" || d.executable() {
-		if at, ok := l.cb.labels[name]; ok {
-			entry = l.codeBase + uint64(at)*4
+		if at, ok := l.text.labels[name]; ok {
+			entry = l.codeBase + at
 		} else if s := l.syms[name]; s != nil && s.here() {
 			entry = l.addr(s)
 		} else {
@@ -1323,8 +1320,8 @@ func (l *dynLinker) writeMap() error {
 			real[key] = s.obj
 		}
 	}
-	if at, ok := l.cb.labels[muslEntry]; ok {
-		symVA[muslEntry] = l.codeBase + uint64(at)*4
+	if at, ok := l.text.labels[muslEntry]; ok {
+		symVA[muslEntry] = l.codeBase + at
 	}
 	return writeLinkMap(l.mapFile, l.objs, symVA, real, weak)
 }
