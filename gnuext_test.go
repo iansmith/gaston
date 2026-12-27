@@ -416,13 +416,10 @@ func TestModeAttributeLimits(t *testing.T) {
 	}
 }
 
-// TestTypeofMemberLimits: gcc 13 accepts both. The first is a member of
-// variable size, which GNU C has in a struct of a block and gaston has not
-// ("int m[n];" as a member is rejected too); the second needs the function it
-// is in while the struct is parsed.
+// TestTypeofMemberLimits: gcc 13 accepts this. It needs the function it is in
+// while the struct is parsed.
 func TestTypeofMemberLimits(t *testing.T) {
 	for _, tt := range []struct{ stmt, want string }{
-		{"int n = iv; int vla[n]; struct { __typeof__(vla) m; } x;", "member 'm' has a variably modified type"},
 		{"struct { __typeof__(({ int q = 1; q; })) m; } x;", "member 'm': a statement expression in typeof is not supported in the type of a member"},
 	} {
 		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); !strings.Contains(got, tt.want) {
@@ -785,6 +782,7 @@ func TestVLAMember(t *testing.T) {
 		"void f(int n) { struct { int (*a[n])[2]; } s; (void)s; }",
 		"void f(int n) { struct { int a[2][n]; } s; (void)s; }",
 		"void f(int n, struct { int (*p)[n]; } *s) { }",
+		"void f(int n) { int vla[n]; struct { __typeof__(vla) m; } s; (void)s; }",
 	}
 	for _, src := range accepted {
 		if err, _ := compileWarnings(t, src+"\n"); err != "" {
