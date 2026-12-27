@@ -425,6 +425,9 @@ func (a *assembler) sectionOperands(s *asmScanner, sub *int64) (*asmSection, *as
 				typed = true
 				t, ok := asmSectionTypes[typ]
 				if !ok {
+					t, ok = tgt.sectionTypes[typ]
+				}
+				if !ok {
 					n, err := strconv.ParseUint(typ, 0, 32)
 					if err != nil {
 						return nil, asmErrorf(at, "unknown section type '%s'", typ)

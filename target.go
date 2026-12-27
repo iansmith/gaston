@@ -33,13 +33,16 @@ type target struct {
 	emulations []string // the names that -m of the linker takes, the usual one first
 	codeAlign  uint64   // the alignment of an instruction, and the least of code
 	maxPage    uint64   // the size of the largest page that a kernel of the machine has
-	mapping    bool     // $x and $d say in objects where code and data begin
-	facts      typeFacts
-	code       codeArch
-	asm        asmArch
-	syntax     asmSyntax
-	link       linkArch
-	front      frontArch
+	// sectionTypes are types of the machine for sections with bytes, by the names
+	// that the assembler has for them: "unwind" of x86-64, for .eh_frame.
+	sectionTypes map[string]elf.SectionType
+	mapping      bool // $x and $d say in objects where code and data begin
+	facts        typeFacts
+	code         codeArch
+	asm          asmArch
+	syntax       asmSyntax
+	link         linkArch
+	front        frontArch
 }
 
 // typeFacts are what the ABI says about the types of C, as far as it is not
