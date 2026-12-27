@@ -99,7 +99,7 @@ bc check PASS
 bc run PASS
 sed configure PASS
 sed make PASS
-sed check PASS
+sed check FAIL  # the test below
 sed check:test-accept PASS
 sed check:test-alignof PASS
 sed check:test-alloca-opt PASS
@@ -276,7 +276,7 @@ sed check:test-time PASS
 sed check:test-unistd PASS
 sed check:test-unsetenv PASS
 sed check:test-update-copyright.sh PASS
-sed check:test-vc-list-files-cvs.sh SKIP
+sed check:test-vc-list-files-cvs.sh PASS
 sed check:test-vc-list-files-git.sh PASS
 sed check:test-verify PASS
 sed check:test-verify.sh PASS
@@ -297,9 +297,9 @@ sed check:testsuite/8to7.sh PASS
 sed check:testsuite/badenc.sh PASS
 sed check:testsuite/binary.sh PASS
 sed check:testsuite/bsd-wrapper.sh PASS
-sed check:testsuite/bug32082.sh SKIP
+sed check:testsuite/bug32082.sh PASS
 sed check:testsuite/bug32271-1.sh PASS
-sed check:testsuite/bug32271-2.sh SKIP
+sed check:testsuite/bug32271-2.sh PASS
 sed check:testsuite/cmd-0r.sh PASS
 sed check:testsuite/cmd-R.sh PASS
 sed check:testsuite/cmd-l.sh PASS
@@ -332,7 +332,7 @@ sed check:testsuite/mb-y-translate.sh PASS
 sed check:testsuite/misc.pl PASS
 sed check:testsuite/missing-filename.sh PASS
 sed check:testsuite/newjis.sh PASS
-sed check:testsuite/newline-dfa-bug.sh SKIP
+sed check:testsuite/newline-dfa-bug.sh FAIL  # valgrind sees musl's malloc read a padding byte of a structure of dfaanalyze's, copied from the stack; the same with musl-gcc -O0 for lib/dfa.c, not with -O2
 sed check:testsuite/normalize-text.sh PASS
 sed check:testsuite/nulldata.sh PASS
 sed check:testsuite/obinary.sh SKIP
@@ -879,7 +879,7 @@ diffutils check:no-dereference PASS
 diffutils check:no-newline-at-eof PASS
 diffutils check:stdin PASS
 diffutils check:strcoll-0-names PASS
-diffutils check:strip-trailing-cr SKIP
+diffutils check:strip-trailing-cr PASS
 diffutils check:test-accept PASS
 diffutils check:test-alignasof PASS
 diffutils check:test-alloca-opt PASS
@@ -1073,7 +1073,7 @@ diffutils check:test-unistd PASS
 diffutils check:test-unsetenv PASS
 diffutils check:test-update-copyright.sh PASS
 diffutils check:test-vasnprintf PASS
-diffutils check:test-vc-list-files-cvs.sh SKIP
+diffutils check:test-vc-list-files-cvs.sh PASS
 diffutils check:test-vc-list-files-git.sh PASS
 diffutils check:test-verify PASS
 diffutils check:test-verify.sh PASS
@@ -1909,7 +1909,7 @@ coreutils check:test-utimensat PASS
 coreutils check:test-vasnprintf PASS
 coreutils check:test-vasprintf PASS
 coreutils check:test-vasprintf-posix PASS
-coreutils check:test-vc-list-files-cvs.sh SKIP
+coreutils check:test-vc-list-files-cvs.sh PASS
 coreutils check:test-vc-list-files-git.sh PASS
 coreutils check:test-verify PASS
 coreutils check:test-verify.sh PASS
@@ -1998,7 +1998,7 @@ coreutils check:tests/cp/backup-1.sh PASS
 coreutils check:tests/cp/backup-dir.sh PASS
 coreutils check:tests/cp/backup-is-src.sh PASS
 coreutils check:tests/cp/capability.sh SKIP
-coreutils check:tests/cp/copy-FMR.sh SKIP
+coreutils check:tests/cp/copy-FMR.sh PASS
 coreutils check:tests/cp/cp-HL.sh PASS
 coreutils check:tests/cp/cp-a-selinux.sh SKIP
 coreutils check:tests/cp/cp-deref.sh PASS
@@ -2250,7 +2250,7 @@ coreutils check:tests/ls/root-rel-symlink-color.sh PASS
 coreutils check:tests/ls/rt-1.sh PASS
 coreutils check:tests/ls/selinux-segfault.sh PASS
 coreutils check:tests/ls/size-align.sh PASS
-coreutils check:tests/ls/slink-acl.sh SKIP
+coreutils check:tests/ls/slink-acl.sh PASS
 coreutils check:tests/ls/sort-width-option.sh PASS
 coreutils check:tests/ls/stat-dtype.sh PASS
 coreutils check:tests/ls/stat-failed.sh PASS
@@ -2303,7 +2303,7 @@ coreutils check:tests/misc/yes.sh PASS
 coreutils check:tests/mkdir/p-1.sh PASS
 coreutils check:tests/mkdir/p-2.sh PASS
 coreutils check:tests/mkdir/p-3.sh PASS
-coreutils check:tests/mkdir/p-acl.sh SKIP
+coreutils check:tests/mkdir/p-acl.sh PASS
 coreutils check:tests/mkdir/p-slashdot.sh PASS
 coreutils check:tests/mkdir/p-thru-slink.sh PASS
 coreutils check:tests/mkdir/p-v.sh PASS
@@ -2478,7 +2478,7 @@ coreutils check:tests/sort/sort-month.sh PASS
 coreutils check:tests/sort/sort-rand.sh PASS
 coreutils check:tests/sort/sort-spinlock-abuse.sh SKIP
 coreutils check:tests/sort/sort-stale-thread-mem.sh SKIP
-coreutils check:tests/sort/sort-u-FMR.sh SKIP
+coreutils check:tests/sort/sort-u-FMR.sh PASS
 coreutils check:tests/sort/sort-unique-segv.sh PASS
 coreutils check:tests/sort/sort-unique.sh PASS
 coreutils check:tests/sort/sort-version.sh PASS
@@ -4137,8 +4137,8 @@ busybox test:bc_string_1 PASS
 busybox test:bc_variable_named_void_ PASS
 busybox test:bc_void_function PASS
 busybox test:bc_while_cond_NL_ PASS
-busybox test:bunzip2-reads-from-standard-input FAIL  # the host has no bzip2 to make the input with; the same with musl-gcc's build
-busybox test:bunzip2-removes-compressed-file FAIL  # the host has no bzip2 to make the input with; the same with musl-gcc's build
+busybox test:bunzip2-reads-from-standard-input PASS
+busybox test:bunzip2-removes-compressed-file PASS
 busybox test:bunzip2:_already_exists PASS
 busybox test:bunzip2:_bz2_issue_11.bz2_corrupted_example PASS
 busybox test:bunzip2:_bz2_issue_12.bz2_corrupted_example PASS
@@ -4156,7 +4156,7 @@ busybox test:busybox_--help_unknown PASS
 busybox test:busybox_as_unknown_name PASS
 busybox test:busybox_cat PASS
 busybox test:busybox_unknown PASS
-busybox test:bzcat-does-not-remove-compressed-file FAIL  # the host has no bzip2 to make the input with; the same with musl-gcc's build
+busybox test:bzcat-does-not-remove-compressed-file PASS
 busybox test:bzcat_can_handle_compressed_zero-length_bzip2_files PASS
 busybox test:bzcat_can_print_many_files PASS
 busybox test:cal_2000 PASS
@@ -4766,8 +4766,8 @@ busybox test:tar_hardlinks_and_repeated_files PASS
 busybox test:tar_hardlinks_mode PASS
 busybox test:tar_strips_/../_on_extract PASS
 busybox test:tar_symlinks_mode PASS
-busybox test:tar_with_link_with_size FAIL  # the same with musl-gcc's build
-busybox test:tar_with_prefix_fields FAIL  # the same with musl-gcc's build
+busybox test:tar_with_link_with_size PASS
+busybox test:tar_with_prefix_fields PASS
 busybox test:tar_writing_into_read-only_dir FAIL  # the same with musl-gcc's build
 busybox test:taskset_get_from_pid_1_ PASS
 busybox test:taskset_invalid_pid_ PASS
@@ -4874,7 +4874,7 @@ busybox test:unlzma_bad_archive_3_ PASS
 busybox test:unzip_archive_with_corrupted_lzma_1_ PASS
 busybox test:unzip_archive_with_corrupted_lzma_2_ PASS
 busybox test:unzip_bad_archive_ SKIP
-busybox test:unzip_subdir_only_ FAIL  # the host has no zip to make the input with; the same with musl-gcc's build
+busybox test:unzip_subdir_only_ PASS
 busybox test:uptime-works PASS
 busybox test:uuencode_-m_empty_file PASS
 busybox test:uuencode_-m_file_ABCDEF_ PASS
@@ -9332,7 +9332,7 @@ findutils check:test-unsetenv PASS
 findutils check:test-update-copyright.sh PASS
 findutils check:test-usleep PASS
 findutils check:test-vasnprintf PASS
-findutils check:test-vc-list-files-cvs.sh SKIP
+findutils check:test-vc-list-files-cvs.sh PASS
 findutils check:test-vc-list-files-git.sh PASS
 findutils check:test-verify PASS
 findutils check:test-verify.sh PASS
