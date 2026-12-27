@@ -416,24 +416,17 @@ func TestModeAttributeLimits(t *testing.T) {
 	}
 }
 
-// TestTypeofMemberLimits: gcc 13 accepts this. It needs the function it is in
-// while the struct is parsed.
-func TestTypeofMemberLimits(t *testing.T) {
-	for _, tt := range []struct{ stmt, want string }{
-		{"struct { __typeof__(({ int q = 1; q; })) m; } x;", "member 'm': a statement expression in typeof is not supported in the type of a member"},
-	} {
-		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); !strings.Contains(got, tt.want) {
-			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
-		}
-	}
+// TestTypeofStmtExpr: a statement expression as the operand of a typeof or a
+// sizeof whose value the parser needs, in the type of a member, a parameter or
+// a function, or in a constant expression.
+func TestTypeofStmtExpr(t *testing.T) {
+	sameAsGcc(t, "testdata/typeof_stmtexpr.c")
 }
 
 // TestTypeofInFunctionTypes: typeof(expression) in the parameters and the
 // return type of function definitions and file-scope declarations. want is the
 // error, "" for valid code; with GASTON_CHECK_GCC set, gcc must agree on which
-// are errors. The last row is the exception, which gcc 13 accepts: the
-// statement expression needs the function it is in while the prototype is
-// parsed.
+// are errors.
 func TestTypeofInFunctionTypes(t *testing.T) {
 	rows := []struct{ src, want string }{
 		{"void g(__typeof__(nonesuch) p) { }", "undefined variable 'nonesuch'"},
@@ -450,15 +443,15 @@ func TestTypeofInFunctionTypes(t *testing.T) {
 		{"long g(p) __typeof__(iv) p; { _Static_assert(sizeof p == 4, \"\"); return p; }", ""},
 		{"extern struct inc inc; void g(__typeof__(inc) *p) { } __typeof__(inc) h(void); void k(__typeof__(inc) p);", ""},
 		{"void g(int n, int a[n][n], __typeof__(*a) *b) { _Static_assert(sizeof b == 8, \"\"); } void h(__typeof__(vf()) *p) { }", ""},
-		{"void t(void) { void g(__typeof__(({ 1; })) p); }", "'p': a statement expression in typeof is not supported in the type of a parameter or of a function"},
+		{"void t(void) { void g(__typeof__(({ 1; })) p); }", ""},
 	}
-	for i, tt := range rows {
+	for _, tt := range rows {
 		src := gnuExtDecls + tt.src + "\n"
 		got := compileError(t, src)
 		if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s\n\tgot %q, want %q", tt.src, got, tt.want)
 		}
-		if os.Getenv("GASTON_CHECK_GCC") != "" && i < len(rows)-1 {
+		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			checkGCCAccepts(t, src, tt.src, tt.want == "")
 		}
 	}

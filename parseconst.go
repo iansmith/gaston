@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 )
 
 // tryConstInt returns the value of n if it is an integer constant expression.
@@ -144,6 +145,10 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	l.lax, l.overflowed = "", false
 	c := n.clone() // checking rewrites the tree
 	var errs []string
+	if !l.atFileScope() && hasStmtExpr(c) { // "sizeof(({ int x; x; }))"
+		defer l.inFunctionBody()()
+		resolveOperand(c, l.sym, &errs)
+	}
 	t := checkExpr(c, l.sym, &errs)
 	l.folded = t
 	if len(errs) > 0 {
@@ -188,14 +193,16 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	return int(v.ival), ""
 }
 
+// hasStmtExpr reports whether there is a statement expression in n.
+func hasStmtExpr(n *Node) bool {
+	return n != nil && (n.Kind == KindStmtExpr || hasStmtExpr(n.TypeofExpr) || slices.ContainsFunc(n.Children, hasStmtExpr))
+}
+
 // atRunTime reports whether the array bound n is an integer expression that
 // only the running program can evaluate, or one that is constant only as GCC
 // folds it: the bound of a variable length array.
 func (l *lexer) atRunTime(n *Node) bool {
 	_, why := l.foldAgain(n)
-	if why == stmtExprAtFileScope && !l.atFileScope() {
-		return true // semcheck knows the function
-	}
 	return why == notConstant || l.lax != ""
 }
 

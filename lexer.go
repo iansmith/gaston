@@ -86,6 +86,7 @@ type lexer struct {
 	asmLabels         map[string]string // symbol name of each declaration with an asm label
 	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
+	kept              map[string]bool // the structures that keepStructs has defined
 	outerPending      [][]*Node // the same for the statements around each open block
 	localLabels       [][]string // the labels that each open block declares with __label__ (locallabel.go)
 	labelBlocks       int        // the number of blocks that declared some

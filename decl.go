@@ -178,6 +178,7 @@ func (l *lexer) typeofQuietly(e *Node) *CType {
 	defer l.inFunctionBody()()
 	n := ctNode(KindCast, &CType{Kind: TypeTypeof, TypeofExpr: e.clone()}, "")
 	var ignored []string
+	resolveOperand(n.TypeofExpr, l.sym, &ignored)
 	resolveTypeof(n, l.sym, &ignored)
 	return typeOf(n)
 }
@@ -192,6 +193,7 @@ func (l *lexer) declaresFunction(n *Node) bool {
 	defer l.inFunctionBody()()
 	p := ctNode(KindCast, ptrCType(&CType{Kind: TypeTypeof, TypeofExpr: n.TypeofExpr.clone()}), "")
 	var ignored []string
+	resolveOperand(p.TypeofExpr, l.sym, &ignored)
 	resolveTypeof(p, l.sym, &ignored)
 	ct := typeOf(p)
 	return len(ignored) == 0 && ct.Pointee != nil && ct.Pointee.IsFuncType
@@ -1355,6 +1357,41 @@ func (l *lexer) inFunctionBody() (leave func()) {
 	return func() { st.locals, st.currentFunc = nil, nil }
 }
 
+// typeofHere replaces typeof(expr) in the type of n while the parser is at it.
+func (l *lexer) typeofHere(n *Node, errs *[]string) {
+	if l.atFileScope() {
+		resolveTypeof(n, l.sym, errs)
+		return
+	}
+	defer l.inFunctionBody()()
+	expr := n.TypeofExpr
+	resolveOperand(expr, l.sym, errs)
+	resolveTypeof(n, l.sym, errs)
+	l.keepStructs(expr)
+}
+
+// keepStructs has the structures that the operand e of a typeof defines
+// defined in front of the declaration too: the operand is dropped, and its type
+// may be one of them. (Those with a size that the program computes are kept
+// with the operand, which is evaluated then.)
+func (l *lexer) keepStructs(e *Node) {
+	if e == nil {
+		return
+	}
+	if e.Kind == KindStructDef {
+		if sd := l.sym.structDefs[e.Name]; sd != nil && !sd.Variable && !l.kept[e.Name] {
+			if l.kept == nil {
+				l.kept = make(map[string]bool)
+			}
+			l.kept[e.Name] = true // two declarators can share the operand
+			l.addPending(e.clone())
+		}
+	}
+	for _, c := range e.Children {
+		l.keepStructs(c)
+	}
+}
+
 // typeofNow returns base with typeof(expr) replaced by the type of expr, for
 // the declaration of name. The declarations of objects wait for semcheck with
 // that (resolveTypeof); the type of a parameter and the type a function returns
@@ -1368,12 +1405,8 @@ func (l *lexer) typeofNow(base *CType, name string) *CType {
 	n := ctNode(KindCast, ptrCType(base), "")
 	n.TypeofExpr = n.TypeofExpr.clone() // the declarators of one declaration share it
 	var errs []string
-	resolveTypeof(n, l.sym, &errs)
+	l.typeofHere(n, &errs)
 	for _, e := range errs {
-		if e == stmtExprAtFileScope && !l.atFileScope() {
-			// It needs the function it is in, which is not there yet.
-			e = fmt.Sprintf("%s: a statement expression in typeof is not supported in the type of a parameter or of a function", name)
-		}
 		l.Error(e)
 	}
 	if len(errs) > 0 {
@@ -1389,12 +1422,8 @@ func (l *lexer) typeofNow(base *CType, name string) *CType {
 func (l *lexer) memberTypeof(n *Node) *CType {
 	var errs []string
 	n.TypeofExpr = n.TypeofExpr.clone() // the declarators of one declaration share it
-	resolveTypeof(n, l.sym, &errs)
+	l.typeofHere(n, &errs)
 	for _, e := range errs {
-		if e == stmtExprAtFileScope && !l.atFileScope() {
-			// It needs the function it is in, which is not there yet.
-			e = fmt.Sprintf("member '%s': a statement expression in typeof is not supported in the type of a member", n.Name)
-		}
 		l.Error(e)
 	}
 	switch ct := typeOf(n); {
