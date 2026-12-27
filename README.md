@@ -35,20 +35,21 @@ On **real AMD64 hardware**, gaston makes the same output, byte for byte: every c
 
 ### Real programs
 
-gaston builds these 52 programs and libraries, and we run tests on every one:
+gaston builds these 59 programs and libraries, and we run tests on every one:
 
 | kind | programs |
 |---|---|
 | Large | OpenSSL, git, BusyBox, SQLite, curl, GNU coreutils |
-| Languages | Perl, CPython, Lua, QuickJS, MuJS, jq, TinyCC, bc, byacc |
+| Languages | Perl, CPython, Guile, Lua, QuickJS, MuJS, jq, TinyCC, bc, byacc, GNU M4 |
 | Shells and make | dash, oksh, GNU make, bmake, pdpmake |
 | Unix tools | sed, grep, tar, gzip, diffutils, findutils, gawk, patch, sbase |
 | Compression | zlib, zstd, bzip2, xz, lz4, brotli, pigz, miniz |
-| Cryptography and maths | Mbed TLS, BearSSL, LibTomCrypt, LibTomMath, Monocypher, xxHash |
-| Text, data, images, terminal | expat, PCRE2, Oniguruma, cJSON, libyaml, libpng, JPEG (IJG), stb, ncurses |
+| Cryptography and maths | Mbed TLS, BearSSL, LibTomCrypt, LibTomMath, GMP, Monocypher, xxHash |
+| Text, data, images, terminal | expat, PCRE2, Oniguruma, cJSON, libyaml, libpng, JPEG (IJG), stb, ncurses, libunistring |
+| Libraries for programs, and their tools | libffi, the Boehm-Demers-Weiser garbage collector, pkgconf |
 
 - **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte; TinyCC even compiles itself to the same bytes.
-- **Their own build systems and tests:** 25 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 8,007 recorded results, 7,236 pass, 739 are skipped, 5 are failures that the package expects and 27 fail; those 27 fail when gcc builds the program too, one of them (sed under valgrind) only when gcc does not optimize. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks and terminals. Perl and gawk load their extensions and CPython its C modules, and OpenSSL's libraries are shared. Seven of the packages (zlib, xz, curl, SQLite, libpng, PCRE2 and expat) are built a second time with shared libraries, with the same results as with gcc.
+- **Their own build systems and tests:** 32 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 10,853 recorded results, 9,919 pass, 838 are skipped, 5 are failures that the package expects and 91 fail; those 91 fail when gcc builds the program too, one of them (sed under valgrind) only when gcc does not optimize. 60 of the 91 are Guile's, most of them for what musl does not have, such as locale data. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks and terminals. Perl and gawk load their extensions and CPython its C modules, and OpenSSL's libraries are shared. Seven of the packages (zlib, xz, curl, SQLite, libpng, PCRE2 and expat) are built a second time with shared libraries, with the same results as with gcc.
 
 ### Compiler and library tests
 
@@ -56,7 +57,7 @@ gaston builds these 52 programs and libraries, and we run tests on every one:
 |---|---|
 | musl's own test suite, libc-test | all 407 tests that pass with gcc pass, and with shared libraries all 333 |
 | Execution tests of GCC, c-testsuite and TinyCC | 2,025 pass with `-musl`, 5 fail, 34 are skipped |
-| Random programs made by csmith | 6,323 give the same output as with gcc, none differs |
+| Random programs made by csmith | 6,502 give the same output as with gcc, none differs |
 
 These tests are good evidence, not proof, that gaston compiles a given program correctly. If you find one that it does not, please [open an issue](https://github.com/iansmith/gaston/issues). How the tests work is in [`third-party/programs`](third-party/programs/README.md) and [`third-party/conformance`](third-party/conformance/README.md).
 

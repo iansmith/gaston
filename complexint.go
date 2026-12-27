@@ -507,11 +507,9 @@ func (st *symTable) constComplexInt(n *Node) {
 // foldComplexInt computes "l op r" for constant operands, one of them complex,
 // in the complex type with parts of the integer type kind.
 func (st *symTable) foldComplexInt(op string, kind TypeKind, ln, rn *Node) (v constVal, ok bool) {
-	if is128(kind) {
-		return v, false // as for real operands of 128 bits
-	}
+	type part struct{ lo, hi int64 } // hi is that of a type of 128 bits
 	type operand struct {
-		re, im int64
+		re, im part
 		real   bool
 	}
 	eval := func(e *Node) (o operand, ok bool) {
@@ -521,10 +519,10 @@ func (st *symTable) foldComplexInt(op string, kind TypeKind, ln, rn *Node) (v co
 		}
 		if isComplex(e) {
 			x, ok = x.convertParts(partKind(e.StructTag), kind)
-			return operand{re: x.ival, im: x.iimag}, ok && !x.isFP
+			return operand{re: part{x.ival, x.hi}, im: part{x.iimag, x.ihi}}, ok && !x.isFP
 		}
 		x, ok = x.convert(e.Type, kind)
-		return operand{re: x.ival, real: true}, ok && !x.isFP && !x.isAddr()
+		return operand{re: part{x.ival, x.hi}, real: true}, ok && !x.isFP && !x.isAddr()
 	}
 	a, aOK := eval(ln)
 	b, bOK := eval(rn)
@@ -533,24 +531,32 @@ func (st *symTable) foldComplexInt(op string, kind TypeKind, ln, rn *Node) (v co
 	}
 	// The operations of the part type: results wrap around in it.
 	valid := true
-	f := func(op string, x, y int64) int64 {
-		r, ok := foldInt(op, promoteKind(kind), x, y)
+	f := func(op string, x, y part) part {
+		if is128(kind) {
+			r, ok := foldBinOp128(op, kind, constVal{ival: x.lo, hi: x.hi}, constVal{ival: y.lo, hi: y.hi}, kind, kind)
+			valid = valid && ok
+			return part{r.ival, r.hi}
+		}
+		r, ok := foldInt(op, promoteKind(kind), x.lo, y.lo)
 		valid = valid && ok
-		return canonConst(r, kind)
+		return part{lo: canonConst(r, kind)}
 	}
-	abs := func(x int64) int64 {
-		if x < 0 && !partUnsigned(kind) {
-			return f("-", 0, x)
+	abs := func(x part) part {
+		if !partUnsigned(kind) && (x.lo < 0 && !is128(kind) || x.hi < 0) {
+			return f("-", part{}, x)
 		}
 		return x
 	}
-	less := func(x, y int64) bool {
-		if kind == TypeUnsignedLong {
-			return uint64(x) < uint64(y)
+	less := func(x, y part) bool {
+		switch {
+		case is128(kind):
+			return f("<", x, y).lo != 0
+		case kind == TypeUnsignedLong:
+			return uint64(x.lo) < uint64(y.lo)
 		}
-		return x < y
+		return x.lo < y.lo
 	}
-	var re, im int64
+	var re, im part
 	switch {
 	case op == "==":
 		return boolConst(a.re == b.re && a.im == b.im)
@@ -576,7 +582,7 @@ func (st *symTable) foldComplexInt(op string, kind TypeKind, ln, rn *Node) (v co
 		re = f("/", f("+", f("*", a.im, ratio), a.re), div)
 		im = f("/", f("-", a.im, f("*", a.re, ratio)), div)
 	}
-	return constVal{cplx: true, ival: re, iimag: im}, valid
+	return constVal{cplx: true, ival: re.lo, hi: re.hi, iimag: im.lo, ihi: im.hi}, valid
 }
 
 // complexIntArith generates the product or the quotient of two complex

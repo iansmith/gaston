@@ -257,3 +257,29 @@ fetch findutils-4.10.0 findutils-4.10.0.tar.xz \
 fetch patch-2.7.6 patch-2.7.6.tar.xz \
 	ac610bda97abe0d9f6b7c963255a11dcb196c25e337c61f94e4778d632f1d8fd \
 	https://ftp.gnu.org/gnu/patch/patch-2.7.6.tar.xz
+# Guile and what it is made of, built by cmd/buildsys. The GNU signatures of
+# m4, GMP (by a key that has expired since), libunistring and Guile verified
+# against gnu-keyring.gpg.
+fetch m4-1.4.21 m4-1.4.21.tar.xz \
+	f25c6ab51548a73a75558742fb031e0625d6485fe5f9155949d6486a2408ab66 \
+	https://ftp.gnu.org/gnu/m4/m4-1.4.21.tar.xz
+fetch gmp-6.3.0 gmp-6.3.0.tar.xz \
+	a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898 \
+	https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
+fetch libunistring-1.5 libunistring-1.5.tar.xz \
+	fe89007a8a414ae4790b816b86859e877d3ab135db3c37f06541ff7e85ac344b \
+	https://ftp.gnu.org/gnu/libunistring/libunistring-1.5.tar.xz
+fetch guile-3.0.12 guile-3.0.12.tar.gz \
+	7b3cc6a18ebbf29b8e0ca6265a0353ee92c42f52ce8fc9648bfc94cb8d99ae2a \
+	https://ftp.gnu.org/gnu/guile/guile-3.0.12.tar.gz
+# The checksums of these two are GitHub's of the releases' files.
+fetch libffi-3.8.3 libffi-3.8.3.tar.gz \
+	ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2 \
+	https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz
+fetch gc-8.2.12 gc-8.2.12.tar.gz \
+	42e5194ad06ab6ffb806c83eb99c03462b495d979cda782f3c72c08af833cd4e \
+	https://github.com/bdwgc/bdwgc/releases/download/v8.2.12/gc-8.2.12.tar.gz
+# Neither a signature nor a checksum of its author's: this one is Homebrew's too.
+fetch pkgconf-3.0.11 pkgconf-3.0.11.tar.xz \
+	d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4 \
+	https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz

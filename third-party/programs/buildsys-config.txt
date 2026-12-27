@@ -6,7 +6,10 @@ libpng-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program 
 pcre2-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
 pcre2-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
 grep cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+grep cache gl_cv_have_weak "no" "yes"  # the program of the test is static
 grep define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+grep define HAVE_WEAK_SYMBOLS - "1"  # the program of the test is static
+grep define USE_POSIX_THREADS_WEAK - "1"  # the program of the test is static
 diffutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
 diffutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
 xz-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
@@ -22,3 +25,64 @@ curl-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no l
 curl-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
 findutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
 findutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+m4 cache ac_cv_prog_CPP "$CC -std=gnu23 -E" "$CC -E"  # gcc 13 has no -std=gnu23
+m4 cache ac_cv_prog_cc_c23 "-std=gnu23" "no"  # gcc 13 has no -std=gnu23
+m4 cache ac_cv_prog_cc_stdc "-std=gnu23" -  # gcc 13 has no -std=gnu23
+m4 cache gl_cv_c_bool "yes" "no"  # gcc 13 has no -std=gnu23
+m4 cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+m4 cache gl_cv_have_weak "no" "yes"  # the program of the test is static
+m4 cache gl_cv_header_working_stdalign_h "yes, keywords" "yes, <stdalign.h> macros"  # gcc 13 has no -std=gnu23
+m4 cache gl_cv_static_assert "yes, a keyword" "yes, an <assert.h> macro"  # gcc 13 has no -std=gnu23
+m4 define HAVE_C_ALIGNASOF "1" -  # gcc 13 has no -std=gnu23
+m4 define HAVE_C_BOOL "1" -  # gcc 13 has no -std=gnu23
+m4 define HAVE_C_STATIC_ASSERT "1" -  # gcc 13 has no -std=gnu23
+m4 define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+m4 define HAVE_WEAK_SYMBOLS - "1"  # the program of the test is static
+m4 subst CC "$CC -std=gnu23" "$CC"  # gcc 13 has no -std=gnu23
+m4 subst CPP "$CC -std=gnu23 -E" "$CC -E"  # gcc 13 has no -std=gnu23
+pkgconf cache ac_cv_prog_CPP "$CC -std=gnu23 -E" "$CC -E"  # gcc 13 has no -std=gnu23
+pkgconf cache ac_cv_prog_cc_c23 "-std=gnu23" "no"  # gcc 13 has no -std=gnu23
+pkgconf cache ac_cv_prog_cc_stdc "-std=gnu23" -  # gcc 13 has no -std=gnu23
+pkgconf cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+pkgconf cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+pkgconf subst CC "$CC -std=gnu23" "$CC"  # gcc 13 has no -std=gnu23
+pkgconf subst CPP "$CC -std=gnu23 -E" "$CC -E"  # gcc 13 has no -std=gnu23
+gmp cache cl_cv_as_noexecstack "no" "yes"  # gaston -S writes no file
+gmp cache gmp_cv_asm_rodata ".text" "\t.section\t.rodata"  # gaston -S writes no file
+gmp cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+gmp cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+gmp subst ASMFLAGS - " -Wa,--noexecstack"  # gaston -S writes no file
+libunistring cache ac_cv_prog_CPP "$CC -std=gnu23 -E" "$CC -E"  # gcc 13 has no -std=gnu23
+libunistring cache ac_cv_prog_cc_c23 "-std=gnu23" "no"  # gcc 13 has no -std=gnu23
+libunistring cache ac_cv_prog_cc_stdc "-std=gnu23" -  # gcc 13 has no -std=gnu23
+libunistring cache gl_cv_c_bool "yes" "no"  # gcc 13 has no -std=gnu23
+libunistring cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+libunistring cache gl_cv_have_weak "no" "yes"  # the program of the test is static
+libunistring cache gl_cv_header_working_stdalign_h "yes, keywords" "yes, <stdalign.h> macros"  # gcc 13 has no -std=gnu23
+libunistring cache gl_cv_static_assert "yes, a keyword" "yes, an <assert.h> macro"  # gcc 13 has no -std=gnu23
+libunistring cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+libunistring cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+libunistring define HAVE_C_ALIGNASOF "1" -  # gcc 13 has no -std=gnu23
+libunistring define HAVE_C_BOOL "1" -  # gcc 13 has no -std=gnu23
+libunistring define HAVE_C_STATIC_ASSERT "1" -  # gcc 13 has no -std=gnu23
+libunistring define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+libunistring define HAVE_WEAK_SYMBOLS - "1"  # the program of the test is static
+libunistring define USE_POSIX_THREADS_WEAK - "1"  # the program of the test is static
+libunistring subst CC "$CC -std=gnu23" "$CC"  # gcc 13 has no -std=gnu23
+libunistring subst CPP "$CC -std=gnu23 -E" "$CC -E"  # gcc 13 has no -std=gnu23
+libffi cache libffi_cv_hidden_visibility_attribute "no" "yes"  # gaston -S writes no file
+libffi cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+libffi cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+libffi define HAVE_HIDDEN_VISIBILITY_ATTRIBUTE - "1"  # gaston -S writes no file
+libffi subst toolexeclibdir "${libdir}" "${libdir}/../lib"  # gaston -print-multi-os-directory prints .
+gc cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+gc cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+guile cache gl_cv_have_weak "no" "yes"  # the program of the test is static
+guile cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+guile cache lt_cv_dlopen_self "no" "yes"  # the program of the test is static
+guile cache lt_cv_dlopen_self_static - "no"  # the program of the test is static
+guile cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+guile cache pkg_cv_LIBFFI_LIBS "-L$BUILD/libffi/installed/lib -lffi" "-L$BUILD/libffi/installed/lib/../lib -lffi"  # gaston -print-multi-os-directory prints .
+guile define HAVE_WEAK_SYMBOLS - "1"  # the program of the test is static
+guile define USE_POSIX_THREADS_WEAK - "1"  # the program of the test is static
+guile subst LIBFFI_LIBS "-L$BUILD/libffi/installed/lib -lffi" "-L$BUILD/libffi/installed/lib/../lib -lffi"  # gaston -print-multi-os-directory prints .

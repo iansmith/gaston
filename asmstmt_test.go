@@ -15,11 +15,12 @@ import (
 // goto, empty.c outputs of an empty template and the bits that a tied input
 // gives, structures in registers among them, text.c asm at file scope,
 // labels, directives and relocations, fp.c operands in SIMD&FP registers,
-// regvars.c variables that are bound to registers.
+// regvars.c variables that are bound to registers, platformreg.c one that is
+// only read.
 func TestAsmPrograms(t *testing.T) {
 	requireInterop(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"packages", "operands", "system", "text", "fp", "vectors", "regvars", "goto", "empty"} {
+	for _, name := range []string{"packages", "operands", "system", "text", "fp", "vectors", "regvars", "goto", "empty", "platformreg"} {
 		t.Run(name, func(t *testing.T) {
 			src := filepath.Join("testdata/asm", name+".c")
 			data, err := os.ReadFile(filepath.Join("testdata/asm", name+".out"))
