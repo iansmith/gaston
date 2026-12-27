@@ -145,7 +145,3 @@ func floatingMacros() string {
 	define(exceptions, "__EXCEPTIONS", "1")
 	return b.String()
 }
-
-// strictAlign is what driver.go still resets: the option is the target's
-// (arm64options.go), and so is its state.
-var strictAlign bool

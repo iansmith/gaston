@@ -259,7 +259,7 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 	// Save it before any inner call can clobber it.
 	if fn.ReturnStructTag != "" {
 		if sd, ok := g.structDefs[fn.ReturnStructTag]; ok && sd.mustSize() > 16 {
-			if off, ok2 := f.offsets["__x8_save"]; ok2 {
+			if off, ok2 := f.offsets[resultSlot]; ok2 {
 				g.insnf("MOVD R8, %d(RSP)", off)
 			}
 		}
@@ -941,7 +941,7 @@ func (g *arm64Gen) emitStructReturn(f *frame, q Quad) {
 		g.insn("MOVD 8(R9), R1")
 	default:
 		// Reload the caller's destination pointer that was saved on entry.
-		if off, ok := f.offsets["__x8_save"]; ok {
+		if off, ok := f.offsets[resultSlot]; ok {
 			g.insnf("MOVD %d(RSP), R8", off)
 		}
 		g.copyMem("R8", 0, "R9", 0, size)

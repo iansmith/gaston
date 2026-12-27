@@ -18,7 +18,7 @@ const (
 	IRShl                  // Dst = Src1 << Src2
 	IRShr                  // Dst = Src1 >> Src2 (arithmetic)
 	IRCopy                 // Dst = Src1
-	IRGetAddr              // Dst = &Src1        (base address of array)
+	IRGetAddr              // Dst = &Src1        (base address of array; of a pointer variable, the pointer itself)
 	IRLabel                // Extra: label name
 	IRJump                 // goto Extra
 	IRJumpT                // if Src1 != 0 goto Extra

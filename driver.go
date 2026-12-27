@@ -127,7 +127,7 @@ func parseArgs(args []string) (*options, error) {
 		"trigraphs": &trigraphsOption,
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
-	floatingOptions, ofast, strictAlign = nil, false, false
+	floatingOptions, ofast = nil, false
 	t, err := targetOption(args)
 	if err != nil {
 		return nil, err // tgt stays what it was
