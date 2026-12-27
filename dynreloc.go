@@ -246,7 +246,7 @@ func (l *dynLinker) applyCode(obj *objFile) error {
 		at := obj.textOff + rela.offset
 		place := l.text.base + at
 		if class == relocGOTBase {
-			place = l.gotSec.addr
+			place = l.gotBase().addr
 		}
 		if (use.form == formTPLocal && class != relocTLSLD || class == relocDTPOff) && !s.here() {
 			use.addend = 0

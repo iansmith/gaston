@@ -894,10 +894,7 @@ func probeRepairCase(b *probeBench) error {
 
 // probeSectionPending are cases that show a fault of neutral code, with the lane
 // that has it. One that works fails the test, to be taken out here.
-var probeSectionPending = map[string]string{
-	"the same, with a PLT that has the base": "LINK: applyCode (dynreloc.go) takes the distance of a relocGOTBase from .got, and with pltShape.baseInPLT " +
-		"_GLOBAL_OFFSET_TABLE_, from which the code counts, is .got.plt (gotBase)",
-}
+var probeSectionPending = map[string]string{}
 
 func TestProbeSections(t *testing.T) {
 	for _, c := range probeSectionCases {
