@@ -411,6 +411,8 @@ type StructField struct {
 	IsBitField   bool     // true for struct bit-field members
 	BitOffset    int      // bit offset from ByteOffset; the container has the declared type
 	IsPackedBits bool     // bit-field of a packed struct: may straddle its container, access it bytewise
+	StoreFrom    int      // a store into the bit-field may write the bytes [StoreFrom, StoreTo) from ByteOffset;
+	StoreTo      int      // 0: its whole container (bitRun)
 	CT           *CType   // full type
 	Len          int      // number of elements when Type == TypeIntArray
 	BitWidth     int      // bit width (0 for normal fields)
