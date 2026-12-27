@@ -85,7 +85,7 @@ func (r *scopeResolver) function(fn *Node) {
 		if p.Name == "" || p.Name == "..." {
 			continue
 		}
-		r.declare(p, r.externs[p.Name] || nested)
+		r.declare(p, r.externs[p.Name])
 	}
 	r.block(body)
 	r.pop()
@@ -142,7 +142,7 @@ func (r *scopeResolver) declare(decl *Node, rename bool) {
 		r.st.errorAt(decl, r.errs, "redeclaration of '%s'", src)
 		return
 	}
-	if rename {
+	if rename || r.nests.cur != nil { // a nested function may not see it yet
 		r.next++
 		decl.Name = fmt.Sprintf("%s.%d", src, r.next)
 	}

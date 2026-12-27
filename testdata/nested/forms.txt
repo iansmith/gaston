@@ -32,6 +32,10 @@ int f(int a) { auto int g(int); return g(a); }
 int f(int a) { static int g(int x) { return a; } return g(a); }
 ! nested function 'g' declared 'extern'
 int f(int a) { extern int g(int x) { return a; } return g(a); }
+! undefined variable 'r'
+int f(void) { { int r = 1; r++; } int g(void) { return r; } return g(); }
+int f(void) { int g(void) { return r; } int r = 1; return g() + r; }
+int f(void) { int g(void) { int r = 1; return r; } int h(void) { return r; } return g() + h(); }
 ! label 'l' is not defined
 int f(int a) { void g(void) { goto l; } g(); l: return 1; }
 ! static declaration of 'g' follows non-static declaration

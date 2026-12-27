@@ -374,7 +374,7 @@ func (r *scopeResolver) nestedFunction(n *Node) *Node {
 	r.push()
 	for _, p := range params {
 		if p.Name != "" && p.Name != "..." {
-			r.declare(p, true)
+			r.declare(p, false)
 		}
 	}
 	r.block(n.Children[len(n.Children)-1])

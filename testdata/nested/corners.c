@@ -20,8 +20,10 @@ int strs(int k) { char s[] = "hello"; char *t = s; void up(void) { for (char *p 
 static int deepg(int n) { __label__ L; int k = 0; int a(int d) { int b(int e) { int c(int f) { k += f; if (k > 50) goto L; return a(d + 1); } return c(e + 1); } return b(d + 1); } a(n); L: return k; }
 int nl(int n) { __label__ a, b; int k = 0; void f(int i) { k++; if (i) goto a; goto b; } f(n); a: k += 10; if (k < 40) f(1); f(0); b: return k; }
 int stat(void) { static int (*p)(int) = ai; int f(void) { return p(4); } return f(); }
+int later = 5;
+int before(void) { int f(void) { return later; } int later = 7; return f() * 10 + later; }
 int main(void) { __int128 w = wide((__int128)1 << 70, 2, 3); struct hfa h = hf((struct hfa){ 1, 2, 3 }); _Complex float z = cf(1 + 2.0fi);
  int m[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
  printf("%d %d %g %g %ld %ld %g\n", ai(3), vf(2, 7, 8), __real__ z, __imag__ z, (long)(w >> 64), (long)w, (double)half(3));
  printf("%g %g %g %d %d %d %d %d\n", h.a, h.b, h.c, sw(5), bf(), loop(9), vlap(2, m), ptrvla(4));
- printf("%d %d %d %d %d %d %d\n", logic(1), logic(0), fnname(), strs(1), deepg(1), nl(1), stat()); return 0; }
+ printf("%d %d %d %d %d %d %d\n", logic(1), logic(0), fnname(), strs(1), deepg(1), nl(1), stat()); printf("%d\n", before()); return 0; }
