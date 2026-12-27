@@ -222,7 +222,7 @@ for c in $checks; do
 		bad="$bad $c"
 		continue
 	fi
-	if [ -n "${expect[$c]:-}" ] && ! diff "$STATE/frozen/base/$c.txt" "$new" | cmp -s - "${expect[$c]}"; then
+	if [ -n "${expect[$c]:-}" ] && ! (set +o pipefail; diff "$STATE/frozen/base/$c.txt" "$new" | cmp -s - "${expect[$c]}"); then
 		say "  $c does not have the difference that was expected"
 		bad="$bad $c"
 	elif [ -n "${expect[$c]:-}" ]; then
