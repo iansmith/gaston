@@ -12,60 +12,79 @@ import (
 var slowest = []string{"perl", "openssl", "python", "coreutils", "git", "busybox", "make", "tar"}
 
 // startOrder is the order in which the selected packages are started: a
-// package that another one needs, then the slowest, then the list's order.
+// package that others need comes with the slowest of those, then the slowest,
+// then the list's order.
 func startOrder(selected []pkg) []int {
-	rank := func(p pkg) int {
-		if needed(selected, p.name) {
-			return -1
-		}
-		if i := slices.Index(slowest, p.name); i >= 0 {
-			return i
-		}
-		return len(slowest)
-	}
+	rank := make([]int, len(selected))
 	order := make([]int, len(selected))
-	for i := range order {
+	// From the end: those that need a package come after it in the list.
+	for i, p := range slices.Backward(selected) {
 		order[i] = i
+		rank[i] = len(slowest)
+		if j := slices.Index(slowest, p.name); j >= 0 {
+			rank[i] = j
+		}
+		for j, q := range selected[i+1:] {
+			if slices.Contains(q.needs, p.name) {
+				// Before all that nothing waits for.
+				rank[i] = min(rank[i], rank[i+1+j]-len(slowest)-1)
+			}
+		}
 	}
-	slices.SortStableFunc(order, func(a, b int) int { return rank(selected[a]) - rank(selected[b]) })
+	slices.SortStableFunc(order, func(a, b int) int { return rank[a] - rank[b] })
 	return order
 }
 
 // inShards calls build for each of the selected packages, up to n at a time
-// and none before the one it needs is done, and done with what build returned,
+// and none before those it needs are done, and done with what build returned,
 // one call at a time and in the order of the packages. With n = 1 the packages
 // are built in their order too, each reported before the next one starts.
 func inShards[T any](selected []pkg, n int, build func(pkg) T, done func(pkg, T)) {
-	order := startOrder(selected)
 	if n <= 1 {
 		for _, p := range selected {
 			done(p, build(p))
 		}
 		return
 	}
-	finished := map[string]chan struct{}{}
-	results := make([]chan T, len(selected))
+	var (
+		mu       sync.Mutex
+		changed  = sync.NewCond(&mu)
+		waiting  = startOrder(selected)
+		unbuilt  = map[string]bool{}
+		results  = make([]chan T, len(selected))
+		buildsOn = func(p pkg) bool {
+			return slices.ContainsFunc(p.needs, func(name string) bool { return unbuilt[name] })
+		}
+	)
 	for i, p := range selected {
-		finished[p.name] = make(chan struct{})
+		unbuilt[p.name] = true
 		results[i] = make(chan T, 1)
 	}
-	next := make(chan int, len(order))
-	for _, i := range order {
-		next <- i
+	// next is the first package that waits for no other, or false when all
+	// have been started.
+	next := func() (int, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		for len(waiting) > 0 {
+			at := slices.IndexFunc(waiting, func(i int) bool { return !buildsOn(selected[i]) })
+			if at >= 0 {
+				i := waiting[at]
+				waiting = slices.Delete(waiting, at, at+1)
+				return i, true
+			}
+			changed.Wait()
+		}
+		return 0, false
 	}
-	close(next)
 	var wg sync.WaitGroup
 	for range min(n, len(selected)) {
 		wg.Go(func() {
-			for i := range next {
-				p := selected[i]
-				// The needed ones were all started before: this cannot wait
-				// for a package that has no shard.
-				if c := finished[p.needs]; c != nil {
-					<-c
-				}
-				results[i] <- build(p)
-				close(finished[p.name])
+			for i, ok := next(); ok; i, ok = next() {
+				results[i] <- build(selected[i])
+				mu.Lock()
+				delete(unbuilt, selected[i].name)
+				mu.Unlock()
+				changed.Broadcast()
 			}
 		})
 	}
@@ -75,20 +94,17 @@ func inShards[T any](selected []pkg, n int, build func(pkg) T, done func(pkg, T)
 	wg.Wait()
 }
 
-// checkNeeds is an error where a package needs one that itself needs another,
-// which startOrder does not order.
+// checkNeeds is an error where a package needs one that does not come before
+// it in the list.
 func checkNeeds(all []pkg) error {
+	seen := map[string]bool{}
 	for _, p := range all {
-		if p.needs == "" {
-			continue
+		for _, name := range p.needs {
+			if !seen[name] {
+				return fmt.Errorf("%s needs %s, which is no package before it", p.name, name)
+			}
 		}
-		i := slices.IndexFunc(all, func(q pkg) bool { return q.name == p.needs })
-		if i < 0 {
-			return fmt.Errorf("%s needs %s, which is not a package", p.name, p.needs)
-		}
-		if all[i].needs != "" {
-			return fmt.Errorf("%s needs %s, which needs %s", p.name, p.needs, all[i].needs)
-		}
+		seen[p.name] = true
 	}
 	return nil
 }

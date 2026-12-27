@@ -63,8 +63,8 @@ const (
 var hostTools = []string{"make", "sh", "cp", "gcc", "readelf", "perl"}
 
 // A step is one command of a package's build. In its arguments {cc} is the
-// compiler, {j} the -j flag, {zlib} the directory zlib was built in and
-// {zlib-shared} that of its build with a shared library.
+// compiler, {j} the -j flag, and {zlib} the directory that the package zlib was
+// built in, as {zlib-shared} is that of its build with a shared library.
 type step struct {
 	name string
 	env  []string
@@ -79,7 +79,7 @@ type step struct {
 
 type pkg struct {
 	name, dir string
-	needs     string // another package, built first
+	needs     []string // other packages, built first
 	steps     []step
 	// failsAt are tests whose log says where they stopped: the first or the
 	// last "Test N" in it.
@@ -116,7 +116,7 @@ func busybox(name string, makeArgs ...string) pkg {
 // its own copy of glibc's regex, since musl's has no REG_STARTEND. CFLAGS
 // replaces the Makefile's -g -O2 -Wall.
 func gitPackage() pkg {
-	return pkg{name: "git", dir: "git-2.45.2", needs: "zlib", steps: []step{
+	return pkg{name: "git", dir: "git-2.45.2", needs: []string{"zlib"}, steps: []step{
 		{name: "make", argv: []string{"make", "{j}", "CC={cc}", "CFLAGS=-I{zlib}", "LDFLAGS=-L{zlib}",
 			"NO_OPENSSL=1", "NO_CURL=1", "NO_EXPAT=1", "NO_GETTEXT=1", "NO_PERL=1", "NO_PYTHON=1", "NO_TCLTK=1",
 			"NO_REGEX=NeedsStartEnd", "NO_INSTALL_HARDLINKS=1"}},
@@ -141,7 +141,7 @@ func opensslPackage() pkg {
 // and runs a slice of its test suite (scripts of
 // workloads/ for the configure and the test step).
 func pythonPackage() pkg {
-	return pkg{name: "python", dir: "Python-3.12.7", needs: "zlib-shared", steps: []step{
+	return pkg{name: "python", dir: "Python-3.12.7", needs: []string{"zlib-shared"}, steps: []step{
 		{name: "configure", env: []string{configurePIE[0], "ZLIB_CFLAGS=-I{zlib-shared}", "ZLIB_LIBS=-L{zlib-shared} -Wl,-rpath,{zlib-shared} -lz"},
 			argv: []string{"sh", "-s"}, input: "buildsys-python-config.sh"},
 		{name: "make", argv: []string{"make", "{j}"}},
@@ -216,13 +216,13 @@ var packages = []pkg{
 		{name: "programs", argv: []string{"make", "{j}", "-C", "programs", "zstd", "CC={cc}"}},
 		{name: "check", argv: []string{"make", "{j}", "check", "CC={cc}"}},
 	}},
-	{name: "libpng", dir: "libpng-1.6.43", needs: "zlib", steps: []step{
+	{name: "libpng", dir: "libpng-1.6.43", needs: []string{"zlib"}, steps: []step{
 		{name: "configure", env: []string{"CC={cc}", "CPPFLAGS=-I{zlib}", "LDFLAGS=-L{zlib}"},
 			argv: []string{"./configure", "--disable-shared"}},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "check", argv: []string{"make", "{j}", "check"}},
 	}},
-	{name: "libpng-shared", dir: "libpng-1.6.43", needs: "zlib-shared", steps: []step{
+	{name: "libpng-shared", dir: "libpng-1.6.43", needs: []string{"zlib-shared"}, steps: []step{
 		{name: "configure", env: []string{"CC={cc}", "CPPFLAGS=-I{zlib-shared}", "LDFLAGS=-L{zlib-shared} -Wl,-rpath,{zlib-shared}"},
 			argv: []string{"./configure"}},
 		{name: "make", argv: []string{"make", "{j}"}},
@@ -513,7 +513,7 @@ func main() {
 // needed reports whether another of the packages is built with name, which then
 // is built to the end.
 func needed(selected []pkg, name string) bool {
-	return slices.ContainsFunc(selected, func(p pkg) bool { return p.needs == name })
+	return slices.ContainsFunc(selected, func(p pkg) bool { return slices.Contains(p.needs, name) })
 }
 
 // throughConfigure are the steps up to configure, none without one.
@@ -540,12 +540,16 @@ func selectPackages(expr string) ([]pkg, error) {
 		return nil, fmt.Errorf("-run: %v", err)
 	}
 	want := map[string]bool{}
-	for _, p := range packages {
-		if re.MatchString(p.name) {
-			want[p.name], want[p.needs] = true, true
+	// A needed package comes before the one that needs it in the list, so from
+	// the end every package is seen after those that need it.
+	for _, p := range slices.Backward(packages) {
+		if want[p.name] || re.MatchString(p.name) {
+			want[p.name] = true
+			for _, name := range p.needs {
+				want[name] = true
+			}
 		}
 	}
-	// A needed package comes before the one that needs it in the list.
 	selected := slices.DeleteFunc(slices.Clone(packages), func(p pkg) bool { return !want[p.name] })
 	if len(selected) == 0 {
 		return nil, fmt.Errorf("no package matches %q", expr)
@@ -560,8 +564,11 @@ func (cfg *config) build(src string, p pkg) []result {
 	check(os.RemoveAll(work))
 	// With the times of the files, or make would regenerate configure.
 	mustRun(cfg.dir, "cp", "-a", src, work)
-	expand := strings.NewReplacer("{cc}", cfg.cc, "{j}", "-j"+strconv.Itoa(cfg.jobs),
-		"{zlib}", filepath.Join(cfg.dir, "zlib"), "{zlib-shared}", filepath.Join(cfg.dir, "zlib-shared")).Replace
+	names := []string{"{cc}", cfg.cc, "{j}", "-j" + strconv.Itoa(cfg.jobs)}
+	for _, name := range p.needs {
+		names = append(names, "{"+name+"}", filepath.Join(cfg.dir, name))
+	}
+	expand := strings.NewReplacer(names...).Replace
 	var results []result
 	broken := false
 	ctx, cancel := context.WithTimeout(cmp.Or(cfg.ctx, context.Background()), cfg.timeout)
