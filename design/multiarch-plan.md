@@ -351,7 +351,7 @@ through `gaston-heavy/heavy`, -j 4.
   - The 4s that are left: `align` and `instruction` in asmfile.go, the statements in asmunit.go, `.inst` and the pools in asmdirective.go.
   - `poolOperand` takes an `asmInst`: literal pools go behind `instruction`, whose scanner has the assembler.
 - **CODE.** `genCObject` receives a `codeResult` and does not see a codeBuilder. Keep `genFuncBody` whole. Preserve the order of relocations
-  and symbols. The frame layout stays with arm64; share it when a second target shows what is common.
+  and symbols. The frame layout is shared (section 10).
   From the critic's review:
   - `genCode` returns one error. "genObjectFile:" and "genObjectFile custom section %q:" are for errors of the fixups only,
     so arm64's `genCode` adds them.
@@ -408,3 +408,21 @@ through `gaston-heavy/heavy`, -j 4.
 
 This shows that arm64 output is the same over the inputs listed, and that a differently shaped target fits the seam. It does not show
 that x86-64 will need no change to the contract.
+
+## 10. General logic does not stay in the arm64 files
+
+Decided by the owner on 2026-12-27. What a second target would have to copy, though it is not about A64, is in neutral files, with
+the numbers of the machine as facts or small hooks:
+
+| What | From | Lane |
+|---|---|---|
+| layout of the frame: parameters, locals, shared temporaries, shadows, the areas for variadic functions | arm64frame.go | CODE |
+| frames around a nested function: which has a variable, the way along the chain, trampolines, labels of outer functions | arm64nested.go | CODE |
+| where an operand is and which kind its access has; whether it stands for an address | elfgen.go | CODE |
+| generic letters, matching and alternatives of asm constraints | arm64operands.go | CODE |
+| the driver of a section: tables of the program (built once), order, labels, a second try with far forms, errors | elfgen.go, arm64targetcode.go, arm64code.go | CODE |
+| which routines the linker adds, what stands in for a missing symbol, who sets a flag | arm64targetlink.go, arm64runtime.go | LINK |
+
+Not general, and staying: choosing and encoding instructions, the sequences of the PLT, TLS and trampolines, the A64 text of the
+quad routines, the erratum. An interface with a method for each operation of the IR is not wanted: it would be the same code with
+more calls. The probe uses the shared code with other numbers than arm64, which is how each piece is shown to be general.
