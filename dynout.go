@@ -1239,7 +1239,7 @@ func (l *dynLinker) write() error {
 	const code = elf.SHF_ALLOC | elf.SHF_EXECINSTR
 	plt := l.pltSize()
 	if plt > 0 {
-		header(&outSection{name: ".plt", typ: elf.SHT_PROGBITS, flags: code, addr: l.codeBase, off: l.codeOff, size: plt, align: 16, entsize: 16})
+		header(&outSection{name: ".plt", typ: elf.SHT_PROGBITS, flags: code, addr: l.codeBase, off: l.codeOff, size: plt, align: 16, entsize: tgt.link.plt().entry})
 	}
 	textAlign := tgt.codeAlign
 	for _, obj := range l.objs {

@@ -21,7 +21,8 @@ const muslStartC = "_start_c"
 const ldsoEntry = "_dlstart"
 
 // flagInit is the constructor that sets the flag of the linker's routines
-// (linkRoutine.flag) in a shared library, whose _start is that of another file.
+// (linkRoutine.flag) in a shared library, whose _start is that of another file. A target without such a flag has
+// no routine of the name.
 const flagInit = "__gaston_init_lse_atomics"
 
 // isUndefRef reports whether sym is a named reference to a symbol that its

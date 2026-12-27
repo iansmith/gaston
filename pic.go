@@ -8,15 +8,15 @@ import (
 // pic.go: how code refers to a symbol, by what the file knows of it.
 //
 // A program at a fixed address knows where everything is: a symbol is
-// addressed directly (ADRP, ADD). In a shared library a symbol that another
+// addressed directly. In a shared library a symbol that another
 // file may define, or define first, is not known until the program runs: its
-// address is loaded from the global offset table (ADRP, LDR), which the loader
+// address is loaded from the global offset table, which the loader
 // fills in. In a position independent executable that is so for the symbols
 // that the file does not define, and one that it defines is the executable's.
 // The address of an undefined weak symbol is always loaded: it may be 0, which
 // no direct address needs to reach. The choice for each kind of symbol is that
 // of gcc 13 -O0 (binds_local_p), but -fpic is -fPIC, whose GOT may have any
-// size.
+// size. The code for each case is the target's (arm64pic.go).
 
 // picKind is what -fPIC, -fPIE and their opposites ask for.
 type picKind int
@@ -206,6 +206,10 @@ func (r *symbolRefs) bindsHere(name string, isFunc bool) bool {
 	}
 	return picMode == picPIE && r.defined[name]
 }
+
+// callsByGOT reports whether a call of a function loads its address from the GOT
+// instead of leaving the way to the linker, as -fno-plt asks.
+func (r *symbolRefs) callsByGOT(name string) bool { return noPLT && !r.bindsHere(name, true) }
 
 // threadModel is the model of access to a thread-local object.
 func (r *symbolRefs) threadModel(name string) tlsModel {

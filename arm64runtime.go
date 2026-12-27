@@ -289,7 +289,7 @@ func emitEnvp(cb *codeBuilder, rd int) {
 // constructors run.
 func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
 	// The code refers to two addresses that the linker fills in after layout
-	// (resolveAddrs): sbrk's current-break pointer sbrk_cur_brk, which lives
+	// (linkText.resolveVars): sbrk's current-break pointer sbrk_cur_brk, which lives
 	// in BSS, and the thread pointer.
 	cb := newCodeBuilder(nil)
 	gen := &elfGen{

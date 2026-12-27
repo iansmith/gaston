@@ -38,10 +38,10 @@ func (cb *codeBuilder) emitGOTAddr(rd int, kind addrKind, name string) {
 	cb.emit(encLDRuoff(rd, rd, 0))
 }
 
-// emitCallNoPLT calls a function through the GOT if -fno-plt asks for it, and
-// reports whether it did.
+// emitCallNoPLT calls a function through the GOT if that is wanted, and reports
+// whether it did.
 func (cb *codeBuilder) emitCallNoPLT(name string) bool {
-	if !noPLT || cb.refs.bindsHere(name, true) {
+	if !cb.refs.callsByGOT(name) {
 		return false
 	}
 	cb.emitGOTAddr(regX16, addrOfFunc, name)

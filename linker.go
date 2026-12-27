@@ -1,16 +1,16 @@
-// linker.go — gaston simple ARM64 ELF linker.
+// linker.go — the link of a static executable at a fixed address.
 //
-// Reads one or more ET_REL (.o) files produced by objgen.go (or compatible
-// ARM64 object files), links them with built-in gaston runtime helpers, and
-// writes a Linux ARM64 ET_EXEC binary.
+// Reads ET_REL (.o) files of gaston or another compiler for the target, links
+// them with the routines that the target has for the linker, and writes a Linux
+// ET_EXEC binary. dynlink.go makes all other outputs.
 //
 // Linking steps:
 //  1. Parse each .o file: extract .text, .rodata, .data, .bss, symbols, rela.
-//  2. Emit runtime helpers (_start, sbrk, POSIX syscalls) into a codeBuilder.
-//     In musl mode (linkOptions.musl) emit the musl primitives instead.
-//  3. Append each file's .text as raw words to the codeBuilder.
+//  2. Choose the routines of the linker (linkroutine.go): _start, sbrk and POSIX
+//     system calls, or in musl mode (linkOptions.musl) musl's primitives.
+//  3. Put their code and the .text of each file together (linktext.go).
 //  4. Build a global symbol table (VA for every defined symbol).
-//  5. Apply relocations (to code: linkreloc.go; to data: ABS64 and PREL32).
+//  5. Apply relocations (linkArch.apply).
 //  6. Write the final ET_EXEC ELF.
 package main
 
@@ -104,7 +104,7 @@ func (s lnkSym) describe() string {
 type lnkRela struct {
 	offset uint64 // byte offset within this file's .text
 	symIdx uint32 // index into this file's syms slice
-	rtype  uint32 // elf.R_AARCH64
+	rtype  uint32 // only the target knows it (linkArch.classify)
 	addend int64
 }
 
@@ -515,7 +515,7 @@ func link(outpath string, inputpaths []string) error {
 // linkOptions selects how the linker completes a program.
 type linkOptions struct {
 	// musl links against musl instead of picolibc. The linker supplies musl's
-	// _start shim and arch primitives (muslprims.go), each only when it is
+	// _start shim and arch primitives (routinesMusl), each only when it is
 	// referenced and undefined, and none of the picolibc runtime (_start
 	// calling main, sbrk, POSIX wrappers, setjmp).
 	musl bool
@@ -532,7 +532,7 @@ type linkOptions struct {
 	noStackWarning bool
 	// mapFile is where to write the link map (linkmap.go), "" for none.
 	mapFile string
-	// a53 is what to do about erratum 843419 (erratum.go).
+	// a53 is what to do about the faults of processors (linkArch.repair).
 	a53 repairMode
 	// dyn asks for a dynamic executable or a shared library (dynlink.go); nil
 	// for a static executable at a fixed address.
@@ -1291,7 +1291,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	})
 
 	// PT_GNU_STACK: the stack is executable only if an object asks for that.
-	// One without .note.GNU-stack asks for nothing, as with GNU ld on AArch64.
+	// One without .note.GNU-stack asks for nothing, as with GNU ld.
 	write(elf.Prog64{Type: uint32(elf.PT_GNU_STACK), Flags: uint32(opts.stackFlags(objs)), Align: 16})
 
 	// Code section (helper + user).
@@ -1314,14 +1314,6 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	return nil
 }
 
-const (
-	elfLoadBase  = uint64(0x400000) // standard Linux ARM64 load address
-	elfHdrSize   = 64               // sizeof(elf.Header64)
-	elfPhdrSize  = 56               // sizeof(elf.Prog64)
-	elfNumPhdrs  = 3                // code + rodata + BSS
-	elfHeaderEnd = elfHdrSize + elfNumPhdrs*elfPhdrSize // 0xC8
-	codeBase     = elfLoadBase + elfHeaderEnd           // 0x4000C8
-	pageSize     = uint64(4096)
-)
+const pageSize = uint64(4096)
 
 func nextPage(addr uint64) uint64 { return (addr + pageSize - 1) &^ (pageSize - 1) }
