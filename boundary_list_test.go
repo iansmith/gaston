@@ -10,7 +10,8 @@ package main
 //	muslsrc.X                       what internal/muslsrc says of the machine
 //	"word"                          the name of the machine in a string
 //	asm:"text"                      A64 code in a string, blanks as "_"
-//	insn:N, reloc:N                 an instruction or a relocation as a number
+//	insn:N, reloc:N                 an instruction or a relocation as a number,
+//	                                or the bytes of one
 //	asks:expression                 a comparison that asks which target there is
 //	policy:T, sets:V                in an arm64 file: a type of the linker's
 //	                                policy, a variable of a neutral file
@@ -25,7 +26,13 @@ var boundaryExceptions = []laneExceptions{
 		"main.go":  `"aarch64"`,
 	}},
 	{"none", "it stays: the file of this package that has musl's sources for the machine, as an arm64 file has it elsewhere", map[string]string{
-		"muslsrc/aarch64.go": `"aarch64"*18`,
+		"muslsrc/aarch64.go": `"aarch64"*20`,
+	}},
+	{"LINK", "the name of the flag of the routines, for which linkRoutine.flag is there", map[string]string{
+		"linkroutine.go": `"__gaston_init_lse_atomics"`,
+	}},
+	{"FRONT", "the prefix of the tags of all targets' own vector types has arm64's word", map[string]string{
+		"vector.go": `"neon"`,
 	}},
 }
 
