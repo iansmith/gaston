@@ -63,14 +63,6 @@ func funcAlignOf(attrs map[string]*SymbolAttrs, name string) int {
 	return funcAlign
 }
 
-// alignCode pads the code with NOPs up to a multiple of align bytes, for the
-// function that follows.
-func (cb *codeBuilder) alignCode(align int) {
-	for len(cb.instrs)*4%align != 0 {
-		cb.emit(encNOP())
-	}
-}
-
 // sectionAlign returns the alignment of a section that holds the code of fns.
 func sectionAlign(fns []*IRFunc) uint64 {
 	align := funcAlign
