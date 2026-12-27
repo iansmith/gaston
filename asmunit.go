@@ -375,19 +375,6 @@ func (u *asmUnit) merge(object []byte) ([]byte, error) {
 	return l.write()
 }
 
-// asmText leaves room for an asm statement that the assembler of the file has.
-func (g *elfGen) asmText(q *Quad, t *asmText) {
-	section := g.fn.SectionName
-	if section == "" {
-		section = ".text"
-	}
-	g.asmTargets(q, t, section)
-	for n := g.unit.statement(q, t, section, uint64(len(g.cb.instrs))*4); n >= 4; n -= 4 {
-		g.cb.emit(encNOP())
-	}
-	g.cb.peepholeBarrier = true // it may have a label
-}
-
 // objectError is the message for an error of genObjectFile. That of an asm has
 // its place in the file already.
 func objectError(err error) string {

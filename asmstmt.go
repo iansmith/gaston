@@ -106,98 +106,6 @@ type asmConstraint struct {
 	alts      []asmAlt
 }
 
-func parseConstraint(text string, isOutput bool, output func(name string) int) (c asmConstraint, err string) {
-	rest := text
-	if isOutput {
-		switch {
-		case strings.Contains(rest, "+"):
-			c.readWrite = true
-		case !strings.Contains(rest, "="):
-			return c, fmt.Sprintf("asm output constraint \"%s\" lacks '='", text)
-		}
-	} else if strings.ContainsAny(rest, "=+&") {
-		return c, fmt.Sprintf("asm input operand has output constraint \"%s\"", text)
-	}
-	for _, alt := range strings.Split(rest, ",") {
-		a := asmAlt{tie: -1}
-		for i := 0; i < len(alt); i++ {
-			switch ch := alt[i]; {
-			case strings.IndexByte("=+&%?!^ ", ch) >= 0: // not about the place
-			case ch == '*': // about the choice of registers
-				i++
-			case ch == 'r':
-				a.reg = true
-			case ch == 'w':
-				a.vec = 32
-			case ch == 'x':
-				a.vec = 16
-			case ch == 'y':
-				a.vec = 8
-			case ch == 'X':
-				a.reg, a.vec, a.mem, a.imms = true, 32, true, a.imms+"iS"
-			case ch == 'S' || ch == 's':
-				a.imms += "S"
-			case ch == 'g':
-				a.reg, a.mem, a.imms = true, true, a.imms+"i"
-			case strings.IndexByte("moVQ", ch) >= 0:
-				a.mem = true
-			case strings.IndexByte("inIJKLMNZ", ch) >= 0:
-				a.imms += string(ch)
-			case ch >= '0' && ch <= '9' || ch == '[':
-				end := i + 1
-				if ch == '[' {
-					end = i + strings.IndexByte(alt[i:], ']') + 1
-				} else {
-					for end < len(alt) && alt[end] >= '0' && alt[end] <= '9' {
-						end++
-					}
-				}
-				if end <= i || isOutput {
-					return c, fmt.Sprintf("invalid asm constraint \"%s\"", text)
-				}
-				if a.tie = output(alt[i:end]); a.tie < 0 {
-					return c, fmt.Sprintf("asm input constraint \"%s\" matches no write-only output operand", text)
-				}
-				i = end - 1
-			default:
-				a.other = string(ch)
-			}
-		}
-		c.alts = append(c.alts, a)
-	}
-	return c, ""
-}
-
-// asmImmediateFits reports whether v satisfies the constraint letter.
-func asmImmediateFits(letter rune, v int64) bool {
-	add := func(v int64) bool { return v&^0xFFF == 0 || v&^0xFFF000 == 0 }
-	mov := func(wide bool) bool {
-		_, err := asmRow{enc: movImm}.encode(asmArgs{ops: []asmOpnd{{}, {imm: v}}, wide: wide})
-		return err == nil
-	}
-	switch letter {
-	case 'i', 'n':
-		return true
-	case 'I':
-		return add(v)
-	case 'J':
-		return v <= 0 && add(-v)
-	case 'K':
-		_, ok := bitmask(v, 32)
-		return ok
-	case 'L':
-		_, ok := bitmask(v, 64)
-		return ok
-	case 'M':
-		return mov(false)
-	case 'N':
-		return mov(true)
-	case 'Z':
-		return v == 0
-	}
-	return false
-}
-
 // ── the template ────────────────────────────────────────────────────────────
 
 // asmPiece is a part of the template: text, or an operand with a modifier.
@@ -266,43 +174,6 @@ func asmPieces(template, number string, n int, index func(name string) int) ([]a
 	return out, nil
 }
 
-// text writes the operand in place p as the instruction has it.
-func (p asmPlace) text(modifier byte) (string, bool) {
-	narrow := modifier == 'w'
-	switch {
-	case p.kind == asmJump && (modifier == 0 || strings.IndexByte("lxwca", modifier) >= 0):
-		return p.sym, true
-	case p.kind == asmJump || modifier == 'l':
-		return "", false
-	case p.kind == asmInMemory && modifier == 0:
-		return fmt.Sprintf("[x%d]", p.reg), true
-	case p.kind == asmImmediate && p.imm == 0 && narrow:
-		return "wzr", true
-	case p.kind == asmImmediate && p.imm == 0 && modifier == 'x':
-		return "xzr", true
-	case p.kind == asmSymbolic && (modifier == 0 || modifier == 'c' || modifier == 'a'):
-		if p.imm != 0 {
-			return fmt.Sprintf("%s%+d", asmName(p.sym), p.imm), true
-		}
-		return asmName(p.sym), true
-	case p.kind == asmSymbolic:
-		return "", false
-	case p.kind == asmImmediate:
-		return strconv.FormatInt(p.imm, 10), true
-	case p.kind == asmInVec && modifier == 0:
-		return fmt.Sprintf("v%d", p.reg), true
-	case p.kind == asmInVec && strings.IndexByte("bhsdq", modifier) >= 0:
-		return fmt.Sprintf("%c%d", modifier, p.reg), true
-	case p.kind == asmInReg && narrow:
-		return fmt.Sprintf("w%d", p.reg), true
-	case p.kind == asmInReg && modifier == 'a':
-		return fmt.Sprintf("[x%d]", p.reg), true
-	case p.kind == asmInReg && (modifier == 0 || modifier == 'x'):
-		return fmt.Sprintf("x%d", p.reg), true
-	}
-	return "", false
-}
-
 // asmName is a symbol as the text of an asm has it.
 func asmName(name string) string {
 	for i := range len(name) {
@@ -342,32 +213,6 @@ func assembleAlone(t *asmText) (code string, ok bool) {
 
 // ── registers ───────────────────────────────────────────────────────────────
 
-// asmRegs are the registers for operands, in the order they are given: first
-// those that a function may change, but X9 to X11, X16 and X17, which the code
-// that loads and stores the operands uses, and X18, which is the platform's.
-// The others are saved around the statement.
-var asmRegs = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28}
-
-// asmVecs are the SIMD&FP registers for operands, first those that no
-// instruction with an element is short of.
-var asmVecs = []int{16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 0, 1, 2, 3, 4, 5, 6, 7}
-
-// asmVec0 is the number of V0 where both kinds of registers are numbered.
-const asmVec0 = 32
-
-// boundRegister is the number of the register that a variable is bound to.
-func boundRegister(name string) (int, bool) {
-	name = strings.TrimPrefix(name, "%")
-	if reg, ok := asmRegister(name); ok {
-		return reg.reg, reg.reg != 31
-	}
-	return vecRegister(name)
-}
-
-// platformReg is X18, the platform's register, which the generated code neither
-// uses nor changes.
-const platformReg = 18
-
 // readsPlatformRegister reports whether n declares a variable in X18 without a
 // value. The variable has what is in the register, which is how a function gets
 // the static chain that it was called with. In any other register is what the
@@ -384,16 +229,6 @@ func (g *irGen) platformRegister() IRAddr {
 	return t
 }
 
-// vecRegister is the number of a SIMD&FP register, named in any width.
-func vecRegister(name string) (int, bool) {
-	if len(name) > 1 && strings.IndexByte("vqdshb", name[0]) >= 0 {
-		if n, err := strconv.Atoi(name[1:]); err == nil && n >= 0 && n < 32 && strconv.Itoa(n) == name[1:] {
-			return asmVec0 + n, true
-		}
-	}
-	return 0, false
-}
-
 // registerOf is the register that the variable e is bound to, "" if none.
 func (st *symTable) registerOf(e *Node) string {
 	if e.Kind != KindVar {
@@ -403,12 +238,6 @@ func (st *symTable) registerOf(e *Node) string {
 		return s.boundTo
 	}
 	return ""
-}
-
-// calleeSaved reports whether a function keeps the register for its caller: of
-// V8 to V15 the lower halves.
-func calleeSaved(reg int) bool {
-	return reg >= 19 && reg <= 28 || reg >= asmVec0+8 && reg <= asmVec0+15
 }
 
 // asmClobbers returns the registers among the clobbers.
@@ -911,17 +740,4 @@ func (g *irGen) genAsm(n *Node) {
 		}
 	}
 	g.emitLabel(done)
-}
-
-// asmVec moves an object between memory and a SIMD&FP register.
-func (g *elfGen) asmVec(q Quad) {
-	size, _ := scalarSize(q.TypeHint)
-	word := map[int]uint32{1: 0x3D400000, 2: 0x7D400000, 4: 0xBD400000, 8: 0xFD400000, 16: 0x3DC00000}[size] // LDR, unsigned offset 0
-	if q.Op == IRVecStore {
-		word -= 0x400000
-	}
-	g.asmLoad = true
-	g.load(q.Src1, 16)
-	g.asmLoad = false
-	g.cb.emit(word | 16<<5 | uint32(q.Src2.IVal))
 }

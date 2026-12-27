@@ -94,15 +94,6 @@ type asmTarget struct {
 	label   string
 }
 
-// asmTargets tells the assembler of the file where the stubs of the statement
-// t will be. The code of a function may be generated twice; the last counts.
-func (g *elfGen) asmTargets(q *Quad, t *asmText, section string) {
-	stubs := q.asmStubs()
-	for i, p := range t.place[len(t.place)-len(stubs):] {
-		g.unit.targets[p.sym] = asmTarget{section, g.cb, g.irLabel(stubs[i])}
-	}
-}
-
 // defineTargets gives the names of the stubs their places. loc returns the
 // place of an offset in a section of the C code.
 func (u *asmUnit) defineTargets(sections []*relSection, loc func(*relSection, uint64) asmLoc) error {
