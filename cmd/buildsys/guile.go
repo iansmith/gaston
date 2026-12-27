@@ -92,7 +92,10 @@ func guilePackage() pkg {
 		// For the programs that configure runs, as anyone needs it whose
 		// libraries are not where the loader looks.
 		"LDFLAGS=-Wl,-rpath,{gmp}/installed/lib -Wl,-rpath,{libunistring}/installed/lib -Wl,-rpath,{libffi}/installed/lib -Wl,-rpath,{gc}/installed/lib"}
+	p.steps[1] = step{name: "make", argv: []string{"sh", "-s", "--", "{j}"}, input: "buildsys-guile-make.sh"}
 	p.steps[3] = step{name: "test", argv: []string{"sh", "-s", "--", "{j}"}, input: "buildsys-guile-test.sh", wants: " files\n"}
+	p.steps = append(p.steps, step{name: "compile", argv: []string{"sh", "-s", "--", "{j}", "{workloads}"},
+		input: "buildsys-guile-compile.sh", wants: " files as the reference's\n"})
 	p = withKernel(p)
 	// In musl off64_t is a macro, there with _LARGEFILE64_SOURCE alone, which
 	// some files of Guile define and its configure does not: it would find no

@@ -59,12 +59,15 @@ const (
 
 	baseline = "third-party/programs/buildsys.txt"
 	sources  = "third-party/programs/src"
+
+	workloads = "third-party/programs/workloads"
 )
 
 var hostTools = []string{"make", "sh", "cp", "gcc", "readelf", "perl"}
 
 // A step is one command of a package's build. In its arguments {cc} is the
-// compiler, {j} the -j flag, {here} the directory of the build and {zlib} the directory that the package zlib was
+// compiler, {j} the -j flag, {here} the directory of
+// the build, {workloads} that of the scripts, and {zlib} the directory that the package zlib was
 // built in, as {zlib-shared} is that of its build with a shared library.
 type step struct {
 	name string
@@ -348,7 +351,7 @@ type config struct {
 
 // expensive is the environment in which the test suites made with gnulib
 // (coreutils, grep, sed, ...) run the tests that they skip for the time or the
-// memory that these take.
+// memory that these take. Guile's steps go by it, too.
 var expensive = []string{"RUN_EXPENSIVE_TESTS=yes", "RUN_VERY_EXPENSIVE_TESTS=yes"}
 
 func main() {
@@ -363,7 +366,7 @@ func main() {
 		refresh = flag.Bool("refresh", false, "with -cc: write the reference's configure answers to "+configRefs)
 		only    = flag.Bool("configure", false, "stop after each package's configure, to compare what it answered")
 		nobuild = flag.Bool("nobuild", false, "build nothing: compare the configure answers of the builds there are")
-		costly  = flag.Bool("expensive", false, "run the tests, too, that GNU packages skip as expensive, which "+baseline+" has as skipped; use it with -run and a longer -timeout")
+		costly  = flag.Bool("expensive", false, "run the tests, too, that GNU packages skip as expensive, and all of Guile's bootstrap, which "+baseline+" has as skipped; use it with -run and a longer -timeout")
 	)
 	flag.Usage = func() {
 		var names []string
@@ -578,7 +581,7 @@ func (cfg *config) build(src string, p pkg) []result {
 	check(os.RemoveAll(work))
 	// With the times of the files, or make would regenerate configure.
 	mustRun(cfg.dir, "cp", "-a", src, work)
-	names := []string{"{cc}", cfg.cc, "{here}", work, "{j}", "-j" + strconv.Itoa(cfg.jobs)}
+	names := []string{"{cc}", cfg.cc, "{here}", work, "{workloads}", filepath.Join(cfg.root, workloads), "{j}", "-j" + strconv.Itoa(cfg.jobs)}
 	for _, name := range p.needs {
 		names = append(names, "{"+name+"}", filepath.Join(cfg.dir, name))
 	}
@@ -624,7 +627,7 @@ func (cfg *config) build(src string, p pkg) []result {
 
 // workload reads a file of third-party/programs/workloads.
 func (cfg *config) workload(name string) string {
-	data, err := os.ReadFile(filepath.Join(cfg.root, "third-party/programs/workloads", name))
+	data, err := os.ReadFile(filepath.Join(cfg.root, workloads, name))
 	check(err)
 	return string(data)
 }
