@@ -27,7 +27,7 @@ import (
 var copiedKinds = map[attrKind]bool{
 	attrAligned: true, attrSection: true, attrConstructor: true, attrDestructor: true,
 	attrReturnsTwice: true, attrNoInstrument: true, attrUsed: true, attrCleanup: true,
-	attrNoReturn: true, attrReturns: true,
+	attrNoReturn: true, attrReturns: true, attrOwn: true,
 }
 
 // What the argument of a copy attribute names: declAttr.num.

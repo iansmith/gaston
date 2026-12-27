@@ -22,6 +22,9 @@ import (
 type Port struct {
 	// Arch is the name that musl has for it, that of its directories.
 	Arch string
+	// first is the port that was there when there was one only: its sysroots have
+	// no name of a machine, neither in their own name nor in SysrootMarker.
+	first bool
 	// asm is the complete list of the files for it that the Makefile selects and
 	// that are in assembly or have inline asm. A file of either kind that is
 	// missing here is an error, so none is dropped silently.

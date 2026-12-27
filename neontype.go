@@ -70,7 +70,7 @@ const (
 // declareNeonTypes gives the lexer gcc's internal names of the vector types.
 func (l *lexer) declareNeonTypes() {
 	for name := range neonTypes() {
-		l.typedefs[neonTypeName(name)] = structCType(ownVectorPrefix + name)
+		l.typedefs[neonTypeName(name)] = structCType(neonTag + name)
 	}
 }
 

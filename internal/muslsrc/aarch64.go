@@ -9,7 +9,7 @@ import (
 // aarch64.go: what the musl build knows of AArch64.
 
 // AArch64 is the only port so far.
-var AArch64 = &Port{Arch: Arch, asm: asmExceptions, exports: SharedExports}
+var AArch64 = &Port{Arch: Arch, first: true, asm: asmExceptions, exports: SharedExports}
 
 // Arch is the architecture of the functions of the package that are not a Port's.
 const Arch = "aarch64"

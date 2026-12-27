@@ -23,14 +23,14 @@ import (
 // tokens that would read as one.
 
 // gnuFloatSuffixes are the suffixes of floating constants that GCC 13 takes
-// on AArch64 and gaston does not: of _FloatN and _FloatNx, of __float128 and
+// and gaston does not, but for typeFacts.suffixes: of _FloatN and _FloatNx, of __float128 and
 // of the decimal types.
 var gnuFloatSuffixes = map[string]bool{
 	"f32": true, "f64": true, "f128": true, "f32x": true, "f64x": true,
 	"q": true, "df": true, "dd": true, "dl": true,
 }
 
-// otherFloatSuffixes are those that GCC knows and does not have on AArch64.
+// otherFloatSuffixes are those that GCC knows and has for some targets only.
 var otherFloatSuffixes = map[string]bool{"w": true, "f128x": true}
 
 // hexPrefix reports whether the number s begins as a hexadecimal constant

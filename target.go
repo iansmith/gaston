@@ -23,6 +23,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"gaston/internal/muslsrc"
 )
 
 // target is a machine, with Linux on it.
@@ -65,6 +67,10 @@ type typeFacts struct {
 	// halfTypes are the floating types of 16 bits that the compiler has without
 	// a header: TypeFP16, TypeFloat16, TypeBF16.
 	halfTypes []TypeKind
+	// suffixes are further suffixes of floating constants, in lower case, with
+	// the type of such a constant, as "q" of x86-64: gaston has those of
+	// halfTypes, and "f" and "l", for every target.
+	suffixes map[string]TypeKind
 	// unnamedBits: the type of a bit-field without a name counts for the
 	// alignment of its structure too (gcc's TARGET_ALIGN_ANON_BITFIELD).
 	unnamedBits bool
@@ -76,6 +82,9 @@ type typeFacts struct {
 	// vectorModes are the sizes of vectors, in bytes, that gcc has a machine mode
 	// for: __attribute__((mode(V4SI))).
 	vectorModes []int
+	// vectorTag begins the tags of the vector types that targetBuiltins has, ""
+	// without any. No identifier can begin with it, and messages show it.
+	vectorTag string
 }
 
 // targets are those that --target= can name; the first is the default.
@@ -543,10 +552,15 @@ type frontArch interface {
 	// pragmas are the names of further pragmas behind "#pragma GCC", which gcc
 	// has for this target only and gaston leaves alone.
 	pragmas() []string
-	// attributes are those that gcc has for this target only. Each is an error,
-	// since the program means something else without it; it has the least and the
-	// most number of its arguments.
+	// attributes are those that gcc has for this target only, each with the least
+	// and the most number of its arguments. attribute is about one of them, with
+	// args as written between its parentheses. on is where the target gives it a
+	// meaning, whatever args are, and problem what is wrong with args there. The
+	// front end only keeps it, for the target to read: SymbolAttrs.Own,
+	// StructDef.Own. Anywhere else it is an error, since the program means
+	// something else without it.
 	attributes() map[string][2]int
+	attribute(name, args string) (on attrSites, problem string)
 	// frameRecord is where a function has the frame pointer of its caller and the
 	// address that it returns to, as offsets from its own frame pointer
 	// (IRFrameAddr).
@@ -560,7 +574,17 @@ type frontArch interface {
 	argByRef(tag string, defs map[string]*StructDef) bool
 	resultByRef(tag string, defs map[string]*StructDef) bool
 	builtins() targetBuiltins
+	// libc is the musl of -musl, nil if there is none for the target.
+	libc() *muslsrc.Port
 }
+
+// attrSites are places of an attribute, added up.
+type attrSites int
+
+const (
+	attrOnFunc   attrSites = 1 << iota // the declaration of a function
+	attrOnStruct                       // the definition of a struct or union
+)
 
 // targetFeatures is what a function is compiled for: a processor with its
 // extensions, as -m, #pragma GCC target and __attribute__((target)) say. Only
@@ -576,6 +600,10 @@ type targetFeatures interface {
 	// text is for featuresOf: the preprocessor writes it for the lexer. It has
 	// no ")".
 	text() string
+	// atomics are the sizes of objects, 1, 2, 4, 8 and 16 bytes added up: cas
+	// those with a compare-and-swap that IRAtomicCAS can be, which __sync_* use,
+	// and lockFree those, up to 8, that every other atomic operation has code for.
+	atomics() (cas, lockFree int)
 	// half reports whether there is arithmetic of _Float16. Without it that is
 	// done in float (excess.go).
 	half() bool
@@ -587,7 +615,7 @@ type targetBuiltins interface {
 	// declare gives a file the types; typeUsed is called for each typedef name
 	// that it uses, and parsed at its end.
 	declare(l *lexer)
-	// vector is the vector type with the tag ownVectorPrefix + name, nil if there
+	// vector is the vector type with the tag typeFacts.vectorTag + name, nil if there
 	// is none.
 	vector(name string) *vecType
 	typeUsed(l *lexer, name string, ct *CType)

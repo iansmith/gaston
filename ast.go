@@ -346,6 +346,7 @@ type Node struct {
 	NoPrior       bool      // such a KindVarDecl whose block sees no declaration with linkage, because one without hides the file scope: its linkage is external (C11 6.2.2p4)
 	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
+	Own           []ownAttr // KindStructDef: see StructDef
 	Transparent   bool      // KindStructDef: a union with __attribute__((transparent_union)) in effect (transparentunion.go)
 	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
 	Asm           *asmStmt  // KindAsm
@@ -439,7 +440,8 @@ type StructDef struct {
 	sizes     []*Node // declares the variables that SizeVar and OffsetVars name, in the order of evaluation
 	Variable  bool   // a member has a variably modified type, and so has the struct
 
-	Transparent bool // a union that is passed as its first member is (transparentunion.go)
+	Own         []ownAttr // the attributes that only the target knows (frontArch.attribute)
+	Transparent bool      // a union that is passed as its first member is (transparentunion.go)
 }
 
 // FindField returns the field with the given name, or nil if not found.

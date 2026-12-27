@@ -2499,22 +2499,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __FLOAT_WORD_ORDER__    __ORDER_LITTLE_ENDIAN__
 #define __LITTLE_ENDIAN__       1
 
-/* ── GCC atomic lock-free guarantees ────────────────────────────────── */
-#define __GCC_ATOMIC_BOOL_LOCK_FREE      2
-#define __GCC_ATOMIC_CHAR_LOCK_FREE      2
-#define __GCC_ATOMIC_CHAR16_T_LOCK_FREE  2
-#define __GCC_ATOMIC_CHAR32_T_LOCK_FREE  2
-#define __GCC_ATOMIC_SHORT_LOCK_FREE     2
-#define __GCC_ATOMIC_INT_LOCK_FREE       2
-#define __GCC_ATOMIC_LONG_LOCK_FREE      2
-#define __GCC_ATOMIC_LLONG_LOCK_FREE     2
-#define __GCC_ATOMIC_POINTER_LOCK_FREE   2
-#define __GCC_ATOMIC_WCHAR_T_LOCK_FREE   2
+/* ── atomics; atomicMacros has the others ──────────────────────────────── */
 #define __GCC_ATOMIC_TEST_AND_SET_TRUEVAL 1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_1  1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_2  1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4  1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_8  1
 #define __ATOMIC_RELAXED        0
 #define __ATOMIC_CONSUME        1
 #define __ATOMIC_ACQUIRE        2
@@ -4511,7 +4497,7 @@ func (p *preprocessor) builtinHeader(filename string) (string, bool) {
 	return guardHeader(filename, longDoubleMacros(factHeader(content))), ok
 }
 
-// factMacros are the predefined macros that follow from tgt.facts.
+// factMacros are the predefined macros that follow from tgt.facts and the features.
 func factMacros() string {
 	out := "#define __WCHAR_TYPE__ unsigned int\n#define __WCHAR_MAX__ 0xffffffffU\n#define __WCHAR_MIN__ 0U\n"
 	if tgt.facts.wcharSigned {
@@ -4520,7 +4506,7 @@ func factMacros() string {
 	if !tgt.facts.charSigned {
 		out += "#define __CHAR_UNSIGNED__ 1\n"
 	}
-	return out + halfMacros()
+	return out + halfMacros() + atomicMacros()
 }
 
 // What the headers of the default runtime say of char and wchar_t.

@@ -30,6 +30,9 @@ func vaListDef() *StructDef {
 	return buildStructDef(def, nil, nil)
 }
 
+// neonTag begins the tag of a type of <arm_neon.h>: "neon int32x4_t".
+const neonTag = "neon "
+
 // arm64Facts are what AAPCS64 says of types, and which vectors have registers.
 var arm64Facts = typeFacts{
 	charSigned:  plainCharSigned,
@@ -40,6 +43,7 @@ var arm64Facts = typeFacts{
 	unnamedBits: true,
 	argWords:    true, // the general registers are saved right below the stack arguments
 	vectorModes: []int{8, 16},
+	vectorTag:   neonTag,
 }
 
 // plainCharSigned is the signedness of a char-typed object in memory. AAPCS64
@@ -63,12 +67,11 @@ const arm64Macros = `
 /* The largest alignments that are kept, as powers of two. */
 #define __ARM_ALIGN_MAX_PWR     28
 #define __ARM_ALIGN_MAX_STACK_PWR 16
-/* fmadd, casp. */
+/* fmadd. */
 #define __FP_FAST_FMA           1
 #define __FP_FAST_FMAF          1
 #define _HAVE_FAST_FMA                  1
 #define __HAVE_FAST_FMA                 1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 1
 `
 
 func (arm64Front) macros() string {

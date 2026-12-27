@@ -341,7 +341,7 @@ func memberField(child *Node) StructField {
 // type without straddling one, the size rounded up to the alignment. The types
 // of all members are already in defs.
 func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *StructDef {
-	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked, Align: 1}
+	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked, Own: n.Own, Align: 1}
 	pos, bit := 0, 0 // next free bit: bit 0-7 of byte pos
 	end := 0         // largest end offset
 	bytes := func() int { return pos + (bit+7)/8 }

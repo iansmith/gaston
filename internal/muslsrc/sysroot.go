@@ -17,7 +17,8 @@ const (
 	SysrootLib             = "lib"
 
 	// SysrootMarker is a file at the top of an installed sysroot: Install
-	// replaces only a directory that has it.
+	// replaces only a directory that has it. It says for which machine the
+	// sysroot is (Port.first, Port.Owns).
 	SysrootMarker = "gaston-sysroot"
 
 	// SysrootLoader, in the directory of the libraries, names the loader that
@@ -30,6 +31,29 @@ func (p *Port) LoaderName() string { return "ld-musl-" + p.Arch + ".so.1" }
 
 // DefaultLoader is where programs look for it.
 func (p *Port) DefaultLoader() string { return "/lib/" + p.LoaderName() }
+
+// SysrootName is the name of the directory in which gaston looks for a sysroot.
+func (p *Port) SysrootName() string {
+	if p.first {
+		return "musl-sysroot"
+	}
+	return "musl-sysroot-" + p.Arch
+}
+
+// machineLine begins the line of SysrootMarker that names the machine.
+const machineLine = "machine: "
+
+// Owns reports whether the sysroot dir is one for the machine of p, and
+// otherwise which one it is for, "" if it does not say.
+func (p *Port) Owns(dir string) (own bool, arch string) {
+	marker, _ := os.ReadFile(filepath.Join(dir, SysrootMarker))
+	for line := range strings.Lines(string(marker)) {
+		if name, ok := strings.CutPrefix(line, machineLine); ok {
+			arch = strings.TrimSpace(name)
+		}
+	}
+	return arch == p.Arch || arch == "" && p.first, arch
+}
 
 // Built are the files of a build that a sysroot holds.
 type Built struct {
@@ -129,7 +153,11 @@ func (p *Port) install(root, muslDir, overlayDir string, built Built) error {
 			return err
 		}
 	}
-	return os.WriteFile(filepath.Join(root, SysrootMarker), []byte("musl installed by gaston's cmd/muslbuild\n"), 0o644)
+	marker := "musl installed by gaston's cmd/muslbuild\n"
+	if !p.first {
+		marker += machineLine + p.Arch + "\n"
+	}
+	return os.WriteFile(filepath.Join(root, SysrootMarker), []byte(marker), 0o644)
 }
 
 // copyHeaders copies the .h files under from, which may not exist, to to,

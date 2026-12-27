@@ -83,6 +83,7 @@ type lexer struct {
 	tagSaid           map[string][]declAttr // of each struct, union and enum,
 	memberSaid        map[string]map[string][]declAttr // of the members of each struct,
 	memberAttrs       map[*Node][]declAttr // of those of the struct that is being read, and
+	ownUses           []*ownUse
 	typeAttrs         []declAttr // those that the parser has got as an ATTR_TYPE
 	asked             attrAsked
 	lastEnum          string // the name of the last enum that was defined
@@ -420,7 +421,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			l.pos++
 		}
 	}
-	if kind, n := halfSuffix(l.src[end:]); n > 0 && l.pos <= end+1 {
+	if kind, n := typeSuffix(l.src[end:]); n > 0 && l.pos <= end+1 {
 		l.pos = end + n
 		v, _, _ := parseQuad(l.src[start:end])
 		lval.kind, lval.flag, lval.fval = kind, false, roundFP(v, kind)

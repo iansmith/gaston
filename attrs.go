@@ -44,6 +44,7 @@ const (
 
 	attrTransparent // of a union type: transparentunion.go
 	attrTarget      // armfeature.go
+	attrOwn         // one that the target gives a meaning: ownAttr
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -160,11 +161,58 @@ var attrArgs = map[string][2]int{
 	"target_clones": {1, -1},
 }
 
+// ownAttr is an attribute that the target gives a meaning to
+// (frontArch.attribute), with args as written. All that the front end does is to
+// keep it: of a function in SymbolAttrs.Own, which holds for the name and so not
+// for a pointer to the function, and of a struct or union in StructDef.Own.
+type ownAttr struct{ name, args string }
+
+// ownUse is one of a program. What nothing has kept at the end of the file is an
+// error, whatever the lexer or the parser has done with it: lostAttrs.
+type ownUse struct {
+	ownAttr
+	pos  srcPos
+	on   attrSites
+	kept bool
+}
+
+// keep adds the attribute of the target u to list, those of a place, if it has a
+// meaning there.
+func (u *ownUse) keep(list []ownAttr, place attrSites) []ownAttr {
+	if u.on&place == 0 {
+		return list
+	}
+	if u.kept = true; slices.Contains(list, u.ownAttr) {
+		return list
+	}
+	return append(list[:len(list):len(list)], u.ownAttr)
+}
+
+func (l *lexer) lostAttrs() {
+	for _, u := range l.ownUses {
+		if !u.kept {
+			l.at(u.pos, func() {
+				l.Error("attribute '" + u.name + "' is not supported here, and the program means something else without it")
+			})
+		}
+	}
+}
+
+// attrKindOf returns what gaston does with the attribute, 0 for nothing.
+func attrKindOf(name string) attrKind {
+	if _, own := tgt.front.attributes()[name]; own {
+		if on, _ := tgt.front.attribute(name, ""); on != 0 {
+			return attrOwn
+		}
+	}
+	return attrKinds[name]
+}
+
 // refusedAttr reports whether the attribute is one that gcc has for the target
 // and gaston cannot leave out.
 func refusedAttr(name string) bool {
 	_, own := tgt.front.attributes()[name]
-	return own || unsupportedAttrs[name]
+	return own && attrKindOf(name) == 0 || unsupportedAttrs[name]
 }
 
 // attrLimits returns the least and the most number of arguments of an attribute.
@@ -204,7 +252,7 @@ func attrArgCount(arg string) int {
 // anything else about the attribute and wherever the attribute is. An
 // attribute that is in no table has no known number.
 func (l *lexer) argCount(name, arg string) bool {
-	if _, own := attrKinds[name]; !own && !refusedAttr(name) && !ignoredAttrs[name] && name != "mode" && name != "vector_size" {
+	if attrKindOf(name) == 0 && !refusedAttr(name) && !ignoredAttrs[name] && name != "mode" && name != "vector_size" {
 		return true
 	}
 	limits := attrLimits(name)
@@ -320,6 +368,7 @@ type declAttr struct {
 	mark   int    // inside parentheses or behind a "*": the last "*" or "(" before it, counted by lexer.marks (attrplace.go)
 	behind bool   // in a declarator, right behind that token
 	copy   bool   // it is here through a copy attribute
+	own    *ownUse
 	args   string // as written, for __builtin_has_attribute, and
 	on     *Node  // the declaration it is of (hasattr.go)
 }
@@ -344,6 +393,7 @@ type SymbolAttrs struct {
 	GNUInline    bool // see funcLinkage
 	ReturnsTwice bool // like setjmp: see frameshare.go
 	FuncAlign    int  // the aligned attribute of a function, 0 for none: funcalign.go
+	Own          []ownAttr
 	NoInstrument bool // no hooks of -finstrument-functions: instrument.go
 
 	Used, AlwaysInline bool // on a function: see ondemand.go
@@ -656,7 +706,7 @@ func (l *lexer) goTo(p lexPos) { l.pos, l.srcPos, l.vis, l.target = p.pos, p.src
 // Both ways of writing an attribute end here: __attribute__((name)), and
 // [[gnu::name]] (stdattr.go).
 func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (a declAttr, ok bool) {
-	a = declAttr{kind: attrKinds[name], name: name, args: arg}
+	a = declAttr{kind: attrKindOf(name), name: name, args: arg}
 	if !l.argCount(name, arg) {
 		return a, false
 	}
@@ -699,6 +749,14 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 		a.str, ok = attrString(arg)
 		a.str, _, _ = strings.Cut(a.str, "\x00")
 		a.bad, ok = !ok, true
+	case attrOwn:
+		on, problem := tgt.front.attribute(name, arg)
+		if problem != "" {
+			l.Error(problem)
+			return a, false
+		}
+		a.own = &ownUse{ownAttr: ownAttr{name, arg}, pos: l.srcPos, on: on}
+		l.ownUses, ok = append(l.ownUses, a.own), true
 	case attrCleanup:
 		if a.str, ok = l.cleanupArg(arg, hasArg); !ok {
 			return a, false
@@ -782,6 +840,8 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 		if !at.onEnum || !l.sayEnum(a) {
 			return l.typeAttrToken(a)
 		}
+	case at.forType && a.kind == attrOwn && !at.onEnum:
+		return l.typeAttrToken(a)
 	case at.forType && a.kind != 0 && a.kind != attrReturns && a.kind != attrThread && a.kind != attrStandard,
 		at.onType && functionOnly(a.kind), at.onType && a.kind == attrNoInstrument:
 		l.notOnType(a)
@@ -1280,6 +1340,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		l.ignored(a)
 		return
 	}
+	if a.kind == attrOwn && (!l.declaresFunction(n) || len(l.frames) > 0 && !n.IsExtern) {
+		return // lostAttrs reports it
+	}
 	// An inline function is not weak, says gcc, and nothing more of it,
 	// though it be static.
 	if a.kind == attrWeak && n.IsInline {
@@ -1349,6 +1412,8 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		l.symAttrs[n.Name] = s
 	}
 	switch a.kind {
+	case attrOwn:
+		s.Own = a.own.keep(s.Own, attrOnFunc)
 	case attrWeak:
 		s.Weak = true
 	case attrSection:
@@ -1438,6 +1503,7 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 	}
 	l.funcLinkage(decls)
 	l.knownReturns(decls)
+	l.lostAttrs()
 	tgt.front.builtins().parsed(l)
 	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels, Nodiscard: l.nodiscard,
 		Vectors:      l.sym.vectors,

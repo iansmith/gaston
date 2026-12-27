@@ -28,9 +28,8 @@ var boundaryExceptions = []laneExceptions{
 	{"none", "it stays: the file of this package that has musl's sources for the machine, as an arm64 file has it elsewhere", map[string]string{
 		"muslsrc/aarch64.go": `"aarch64"*20`,
 	}},
-	{"FRONT", "names that all targets share have arm64's word: the prefix of the tags of the machine's vector types, and the slot of the result", map[string]string{
-		"vector.go": `"neon"`,
-		"irgen.go":  `"__x8_"`,
+	{"FRONT", "a name that all targets share has arm64's word: the slot of the result", map[string]string{
+		"irgen.go": `"__x8_"`,
 	}},
 }
 

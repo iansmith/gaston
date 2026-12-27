@@ -20,8 +20,8 @@ import (
 // of a vector expression in the IR is the address of its storage. "v[i]" is
 // the element i of the member.
 //
-// The types of a header of the machine, such as <arm_neon.h>, are of this kind
-// too, with tags of their own ("neon int32x4_t", targetBuiltins.vector): gcc has
+// The types of a header of the machine are of this kind too, with tags of their
+// own (typeFacts.vectorTag, targetBuiltins.vector): gcc has
 // them as distinct types as well, which it converts to and from the type of GNU C
 // with the same elements.
 //
@@ -33,7 +33,6 @@ import (
 
 const (
 	vectorTagPrefix = "__vector("
-	ownVectorPrefix = "neon " // of the types of the machine
 
 	// vectorMember is the member that holds the elements.
 	vectorMember = "[]"
@@ -80,8 +79,8 @@ var vectorElems = []struct {
 // vectorOf returns the vector type with the given struct tag, or nil if the
 // tag is that of something else.
 func vectorOf(tag string) *vecType {
-	if strings.HasPrefix(tag, ownVectorPrefix) {
-		return tgt.front.builtins().vector(tag[len(ownVectorPrefix):])
+	if own := tgt.facts.vectorTag; own != "" && strings.HasPrefix(tag, own) {
+		return tgt.front.builtins().vector(tag[len(own):])
 	}
 	if !strings.HasPrefix(tag, vectorTagPrefix) {
 		return nil
@@ -124,7 +123,7 @@ func vectorTag(elem *CType, n int) string {
 }
 
 // vectorName returns the name of the vector type tag in a message.
-func vectorName(tag string) string { return strings.TrimPrefix(tag, ownVectorPrefix) }
+func vectorName(tag string) string { return strings.TrimPrefix(tag, tgt.facts.vectorTag) }
 
 // elemSize returns the size of an element.
 func (v *vecType) elemSize() int {
