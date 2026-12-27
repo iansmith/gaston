@@ -1,4 +1,4 @@
-measured on: master 8add42bdf32c1441c2a2f332ed2527d65e7d200d
+measured on: master 2f920192ce176ec9e69a5cf8c81f199694a99dfc
 mode: gcc-tests, runner: the reference's gcc-built runtest
 musl: 1308 of 1308 files compile
 target tests (PASS in the gcc reference, less deferred): 407

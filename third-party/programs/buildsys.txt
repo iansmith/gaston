@@ -676,7 +676,7 @@ grep check:test-uc_width PASS
 grep check:test-unistd PASS
 grep check:test-unsetenv PASS
 grep check:test-vasnprintf PASS
-grep check:test-vc-list-files-cvs.sh SKIP
+grep check:test-vc-list-files-cvs.sh PASS
 grep check:test-vc-list-files-git.sh PASS
 grep check:test-verify PASS
 grep check:test-verify.sh PASS
@@ -1195,7 +1195,7 @@ tar check:autotest-014 PASS
 tar check:autotest-015 PASS
 tar check:autotest-016 PASS
 tar check:autotest-017 PASS
-tar check:autotest-018 SKIP
+tar check:autotest-018 PASS
 tar check:autotest-019 PASS
 tar check:autotest-020 SKIP
 tar check:autotest-021 SKIP
@@ -3059,7 +3059,7 @@ coreutils-noasm check:test-utimensat PASS
 coreutils-noasm check:test-vasnprintf PASS
 coreutils-noasm check:test-vasprintf PASS
 coreutils-noasm check:test-vasprintf-posix PASS
-coreutils-noasm check:test-vc-list-files-cvs.sh SKIP
+coreutils-noasm check:test-vc-list-files-cvs.sh PASS
 coreutils-noasm check:test-vc-list-files-git.sh PASS
 coreutils-noasm check:test-verify PASS
 coreutils-noasm check:test-verify.sh PASS
@@ -3148,7 +3148,7 @@ coreutils-noasm check:tests/cp/backup-1.sh PASS
 coreutils-noasm check:tests/cp/backup-dir.sh PASS
 coreutils-noasm check:tests/cp/backup-is-src.sh PASS
 coreutils-noasm check:tests/cp/capability.sh SKIP
-coreutils-noasm check:tests/cp/copy-FMR.sh SKIP
+coreutils-noasm check:tests/cp/copy-FMR.sh PASS
 coreutils-noasm check:tests/cp/cp-HL.sh PASS
 coreutils-noasm check:tests/cp/cp-a-selinux.sh SKIP
 coreutils-noasm check:tests/cp/cp-deref.sh PASS
@@ -3400,7 +3400,7 @@ coreutils-noasm check:tests/ls/root-rel-symlink-color.sh PASS
 coreutils-noasm check:tests/ls/rt-1.sh PASS
 coreutils-noasm check:tests/ls/selinux-segfault.sh PASS
 coreutils-noasm check:tests/ls/size-align.sh PASS
-coreutils-noasm check:tests/ls/slink-acl.sh SKIP
+coreutils-noasm check:tests/ls/slink-acl.sh PASS
 coreutils-noasm check:tests/ls/sort-width-option.sh PASS
 coreutils-noasm check:tests/ls/stat-dtype.sh PASS
 coreutils-noasm check:tests/ls/stat-failed.sh PASS
@@ -3453,7 +3453,7 @@ coreutils-noasm check:tests/misc/yes.sh PASS
 coreutils-noasm check:tests/mkdir/p-1.sh PASS
 coreutils-noasm check:tests/mkdir/p-2.sh PASS
 coreutils-noasm check:tests/mkdir/p-3.sh PASS
-coreutils-noasm check:tests/mkdir/p-acl.sh SKIP
+coreutils-noasm check:tests/mkdir/p-acl.sh PASS
 coreutils-noasm check:tests/mkdir/p-slashdot.sh PASS
 coreutils-noasm check:tests/mkdir/p-thru-slink.sh PASS
 coreutils-noasm check:tests/mkdir/p-v.sh PASS
@@ -3628,7 +3628,7 @@ coreutils-noasm check:tests/sort/sort-month.sh PASS
 coreutils-noasm check:tests/sort/sort-rand.sh PASS
 coreutils-noasm check:tests/sort/sort-spinlock-abuse.sh SKIP
 coreutils-noasm check:tests/sort/sort-stale-thread-mem.sh SKIP
-coreutils-noasm check:tests/sort/sort-u-FMR.sh SKIP
+coreutils-noasm check:tests/sort/sort-u-FMR.sh PASS
 coreutils-noasm check:tests/sort/sort-unique-segv.sh PASS
 coreutils-noasm check:tests/sort/sort-unique.sh PASS
 coreutils-noasm check:tests/sort/sort-version.sh PASS
