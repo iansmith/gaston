@@ -46,6 +46,7 @@ type target struct {
 	facts        typeFacts
 	code         codeArch
 	asm          asmArch
+	syntax       asmSyntax
 	link         linkArch
 	front        frontArch
 }
@@ -195,7 +196,8 @@ const (
 type asmArch interface {
 	// instruction reads the operands of the instruction name, which is at the
 	// place at of the statement. Without an instruction and an error it has read
-	// a statement that is none.
+	// a statement that is none. Where the statement begins with a brace the name
+	// is all up to the other one, "{evex}", and what follows is left to read.
 	instruction(s *asmScanner, at int, name string) (asmInsn, *asmError)
 	// predefined are the macros that a source preprocessed for the assembler has
 	// as 1 where C has not defined them.
@@ -211,6 +213,36 @@ type asmArch interface {
 	nops(from uint64, n int) []byte
 	cfi() *cfiFacts
 	operands() asmOperandRules
+}
+
+// asmSyntax is where the text of the assembler is not the same for every
+// machine in GNU as. Everywhere /* */ is a comment, and so is a line from a "#"
+// at the start of a statement on.
+type asmSyntax struct {
+	// comment has the characters that begin a comment, up to the end of the
+	// line, wherever they are, and statementComment those that do so only at the
+	// start of a statement. slashes: "//" is one too, anywhere.
+	comment          string
+	statementComment string
+	slashes          bool
+	// alignBytes: the operand of .align is a number of bytes, not its logarithm.
+	alignBytes bool
+	// absolute: a number as the place that an instruction goes to is an address,
+	// so that a relocation stays in the object. Without it the number is the
+	// distance.
+	absolute bool
+	// operator is the relocation for a value of size bytes in data whose symbol
+	// has an operator behind it, or with pcrel for its distance from there: "plt"
+	// of f@plt, in lower case. Without the function there are no operators. An
+	// instruction reads its operands with asmScanner.operated, and asks nobody.
+	operator func(name string, size int, pcrel bool) (uint32, bool)
+	// alternatives: the template of an asm statement with operands can have text
+	// for each dialect, "{att|intel}", of which gaston takes the first, and "%{",
+	// "%|" and "%}" for the characters.
+	alternatives bool
+	// options are those of -Wa that say what gaston does in any case. One that
+	// ends in "=" has any value.
+	options []string
 }
 
 // asmInsn is an instruction that has been read.

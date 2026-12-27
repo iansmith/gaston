@@ -179,6 +179,11 @@ and the type of `va_list` changed signatures. What is still missing:
   (FRONT; the hook can say it now);
 - for riscv64 a reference to a label of the code, the class of the paired low half (`apply` then gets the place and the symbol of the
   `auipc`), a class that is ignored, and two relocations for one value in data: `dataReloc` gives one type. The last changes a signature.
+- in the assembler, of the text of x86-64 (`asmSyntax` has the comments, `.align`, a number as the place of a jump, `f@plt` in data,
+  `{att|intel}` and the options of `-Wa`): a `/` right behind a label does not begin a comment, as it does in gas; of the alternatives
+  only the first dialect can be chosen, so there is no `-masm=intel`; and an operator is one name behind a symbol, not a `%pltpcrel(f)`
+  of riscv64 in data. The operands of instructions, with `%rax`, `$1` and `f@GOTPCREL(%rip)`, are for the target to read:
+  `asmScanner.operated` reads the last one's symbol, and a prefix such as `{evex}` comes to `instruction` as the name.
 
 The critic checked against the psABI: the sizes of the PLTs, the thread pointer of riscv64, TLSDESC; and against gas: the CFI of x86-64
 and the addends. Neither `va_list` nor the CFI of riscv64 has been checked in a document. None of this has run.

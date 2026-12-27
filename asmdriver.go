@@ -4,6 +4,7 @@ import (
 	"debug/elf"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -50,10 +51,12 @@ func assemblerOptions(args []string) error {
 			asmOpts.noWarnings = true
 		case "--fatal-warnings":
 			asmOpts.fatalWarnings = true
-		case "--warn", "--64", "-EL", "-mabi=lp64", "-k", "-K", "-g", "--gdwarf-2", "--gdwarf-3", "--gdwarf-4", "--gdwarf-5", "-gdwarf-2", "-gdwarf-3", "-gdwarf-4", "-gdwarf-5", "-mlittle-endian":
+		case "--warn", "-k", "-K", "-g", "--gdwarf-2", "--gdwarf-3", "--gdwarf-4", "--gdwarf-5", "-gdwarf-2", "-gdwarf-3", "-gdwarf-4", "-gdwarf-5":
 			// What gaston does, or debugging information, which it does not make.
 		default:
-			if !strings.HasPrefix(arg, "-march=") && !strings.HasPrefix(arg, "-mcpu=") { // it has all instructions
+			if !slices.ContainsFunc(tgt.syntax.options, func(o string) bool {
+				return arg == o || strings.HasSuffix(o, "=") && strings.HasPrefix(arg, o)
+			}) {
 				return fmt.Errorf("-Wa,%s: gaston's assembler has no such option", arg)
 			}
 		}

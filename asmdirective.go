@@ -76,7 +76,16 @@ func (a *assembler) statement(stmt string) *asmError {
 			if skipping {
 				return nil
 			}
-			return s.unexpected()
+			n := strings.IndexByte(s.src[at:], '}')
+			if s.src[at] != '{' || n < 0 {
+				return s.unexpected()
+			}
+			s.pos = at + n + 1
+			insn, err := tgt.asm.instruction(s, at, strings.ToLower(s.src[at:s.pos]))
+			if err != nil || insn == nil {
+				return err
+			}
+			return a.instruction(at, insn)
 		}
 		name := strings.ToLower(raw)
 		if skipping {
@@ -173,7 +182,7 @@ func init() {
 		".set": setter(false), ".equ": setter(false), ".equiv": setter(true),
 		".comm": (*assembler).directiveComm, ".common": (*assembler).directiveComm, ".lcomm": (*assembler).directiveLcomm,
 
-		".align": aligner(true, 0), ".p2align": aligner(true, 1), ".p2alignw": aligner(true, 2), ".p2alignl": aligner(true, 4),
+		".align": (*assembler).directiveAlign, ".p2align": aligner(true, 1), ".p2alignw": aligner(true, 2), ".p2alignl": aligner(true, 4),
 		".balign": aligner(false, 1), ".balignw": aligner(false, 2), ".balignl": aligner(false, 4),
 		".org": func(a *assembler, s *asmScanner) *asmError {
 			e, err := s.expression()
@@ -424,6 +433,9 @@ func (a *assembler) sectionOperands(s *asmScanner, sub *int64) (*asmSection, *as
 				}
 				typed = true
 				t, ok := asmSectionTypes[typ]
+				if !ok {
+					t, ok = tgt.sectionTypes[typ]
+				}
 				if !ok {
 					n, err := strconv.ParseUint(typ, 0, 32)
 					if err != nil {
@@ -880,6 +892,10 @@ func aligner(power bool, width int) asmDirective {
 	}
 }
 
+func (a *assembler) directiveAlign(s *asmScanner) *asmError {
+	return aligner(!tgt.syntax.alignBytes, 0)(a, s)
+}
+
 func integers(size int) asmDirective {
 	return func(a *assembler, s *asmScanner) *asmError {
 		a.mark('d')
@@ -896,11 +912,15 @@ func integers(size int) asmDirective {
 				}
 				return nil
 			}
-			e, err := s.wideExpression()
+			e, operator, err := s.dataValue()
 			if err != nil {
 				return err
 			}
-			a.data(at, e, size)
+			if operator != "" {
+				a.dataOperated(at, e, operator, size)
+			} else {
+				a.data(at, e, size)
+			}
 			if !s.accept(',') {
 				return s.end()
 			}
@@ -908,8 +928,14 @@ func integers(size int) asmDirective {
 	}
 }
 
-// wideExpression reads an expression.
-func (s *asmScanner) wideExpression() (*asmExpr, *asmError) { return s.expression() }
+// dataValue reads an expression, with an operator if the target has any in data.
+func (s *asmScanner) dataValue() (*asmExpr, string, *asmError) {
+	if tgt.syntax.operator != nil {
+		return s.operated()
+	}
+	e, err := s.expression()
+	return e, "", err
+}
 
 func (a *assembler) directiveOcta(s *asmScanner) *asmError {
 	a.mark('d')
