@@ -200,8 +200,8 @@ type cfiFacts struct {
 	cfaReg    int64  // where a function starts, the CFA is this register
 	cfaOffset int64  // plus so much, and
 	start     []byte // what else the common entry says about it
-	// register is the number of a register that is named.
-	register func(name string) (int64, bool)
+	// register is the number of the register that a word of the source names.
+	register func(s *asmScanner, word string) (int64, bool)
 }
 
 // asmOperandRules are what an asm statement of C may ask for.
@@ -216,6 +216,9 @@ type asmOperandRules interface {
 	// register is the number of a register; one of the vector registers has
 	// vectorBase added.
 	register(name string) (int, bool)
+	// bindable reports whether an operand can be a variable that the program has
+	// bound to a general register.
+	bindable(reg int) bool
 	// choice are the registers that the compiler may choose, in that order,
 	// both without vectorBase.
 	choice() (general, vector []int)

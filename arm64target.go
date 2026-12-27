@@ -160,8 +160,8 @@ func (arm64Asm) nops(from uint64, n int) []byte { return asmNops(from, n) }
 
 var arm64CFI = cfiFacts{
 	codeAlign: 4, dataAlign: -8, column: 30, cfaReg: 31,
-	register: func(name string) (int64, bool) {
-		if r, ok := new(asmScanner).register(name); !ok {
+	register: func(s *asmScanner, word string) (int64, bool) {
+		if r, ok := s.register(word); !ok {
 			return 0, false
 		} else if r.kind == opndReg {
 			return int64(r.reg), true
@@ -185,8 +185,11 @@ func (arm64Operands) text(p asmPlace, modifier byte) (string, bool) {
 	return p.text(modifier)
 }
 func (arm64Operands) register(name string) (int, bool) { return boundRegister(name) }
-func (arm64Operands) choice() (general, vector []int)  { return asmRegs, asmVecs }
-func (arm64Operands) preserved(reg int) bool           { return calleeSaved(reg) }
+func (arm64Operands) bindable(reg int) bool {
+	return slices.Contains(asmRegs, reg) || reg == 18 || reg == 30
+}
+func (arm64Operands) choice() (general, vector []int) { return asmRegs, asmVecs }
+func (arm64Operands) preserved(reg int) bool          { return calleeSaved(reg) }
 
 // ── the linker ────────────────────────────────────────────────────────────
 

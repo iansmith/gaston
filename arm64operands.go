@@ -85,9 +85,6 @@ var asmRegs = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 2
 // instruction with an element is short of.
 var asmVecs = []int{16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 0, 1, 2, 3, 4, 5, 6, 7}
 
-// asmVec0 is the number of V0 where both kinds of registers are numbered.
-const asmVec0 = 32
-
 // boundRegister is the number of the register that a variable is bound to.
 func boundRegister(name string) (int, bool) {
 	name = strings.TrimPrefix(name, "%")
@@ -105,7 +102,7 @@ const platformReg = 18
 func vecRegister(name string) (int, bool) {
 	if len(name) > 1 && strings.IndexByte("vqdshb", name[0]) >= 0 {
 		if n, err := strconv.Atoi(name[1:]); err == nil && n >= 0 && n < 32 && strconv.Itoa(n) == name[1:] {
-			return asmVec0 + n, true
+			return vectorBase + n, true
 		}
 	}
 	return 0, false
@@ -114,7 +111,7 @@ func vecRegister(name string) (int, bool) {
 // calleeSaved reports whether a function keeps the register for its caller: of
 // V8 to V15 the lower halves.
 func calleeSaved(reg int) bool {
-	return reg >= 19 && reg <= 28 || reg >= asmVec0+8 && reg <= asmVec0+15
+	return reg >= 19 && reg <= 28 || reg >= vectorBase+8 && reg <= vectorBase+15
 }
 
 func parseConstraint(text string, isOutput bool, output func(name string) int) (c asmConstraint, err string) {

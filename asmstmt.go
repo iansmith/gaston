@@ -218,7 +218,7 @@ func assembleAlone(t *asmText) (code string, ok bool) {
 // the static chain that it was called with. In any other register is what the
 // generated code last had there.
 func readsPlatformRegister(n *Node) bool {
-	reg, ok := boundRegister(n.AsmLabel)
+	reg, ok := tgt.asm.operands().register(n.AsmLabel)
 	return n.IsRegister && ok && reg == platformReg && !isFPType(n.Type) && intBits(n.Type) <= 64
 }
 
@@ -306,7 +306,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			}
 		}
 		var err string
-		if constraints[i], err = parseConstraint(o.Name, i < stmt.outputs, output); err != "" {
+		if constraints[i], err = tgt.asm.operands().constraint(o.Name, i < stmt.outputs, output); err != "" {
 			fail("%s", err)
 		} else if len(constraints[i].alts) != len(constraints[0].alts) {
 			fail("the operand constraints of an asm differ in the number of alternatives")
@@ -372,21 +372,22 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		if name == "" || p.tied || p.kind != asmInReg && p.kind != asmInVec {
 			continue
 		}
-		reg, _ := boundRegister(name)
+		reg, _ := tgt.asm.operands().register(name)
 		switch {
-		case (reg >= asmVec0) != (p.kind == asmInVec):
+		case (reg >= vectorBase) != (p.kind == asmInVec):
 			stmt.failed = fmt.Sprintf("impossible constraint \"%s\" in asm: the variable is in register '%s'", n.Children[i].Name, name)
 		case taken[reg] == "" && clobbered[reg]:
 			stmt.failed = fmt.Sprintf("the register '%s' of a variable is among the clobbers of the asm", name)
-		case reg < asmVec0 && !slices.Contains(asmRegs, reg) && reg != 18 && reg != 30:
+		case reg < vectorBase && !tgt.asm.operands().bindable(reg):
 			stmt.failed = fmt.Sprintf("a variable in register '%s' as an operand of an asm is not supported", name)
 		}
 		if stmt.failed != "" {
 			return
 		}
 		taken[reg], clobbered[reg], bound[i] = name, true, true
-		p.reg = reg % asmVec0
+		p.reg = reg % vectorBase
 	}
+	general, vector := tgt.asm.operands().choice()
 	next := 0
 	for i := range stmt.place {
 		p := &stmt.place[i]
@@ -397,26 +398,26 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			p.kind = asmUnused
 		}
 		if !p.tied && p.kind == asmInVec {
-			i := slices.IndexFunc(asmVecs, func(reg int) bool { return reg < p.reg && !clobbered[asmVec0+reg] })
+			i := slices.IndexFunc(vector, func(reg int) bool { return reg < p.reg && !clobbered[vectorBase+reg] })
 			if i < 0 {
 				stmt.failed = "asm operand has impossible constraints: there are not enough registers"
 				return
 			}
-			p.reg = asmVecs[i]
-			clobbered[asmVec0+p.reg] = true
+			p.reg = vector[i]
+			clobbered[vectorBase+p.reg] = true
 			continue
 		}
 		if p.tied || p.kind != asmInReg && p.kind != asmInMemory {
 			continue
 		}
-		for next < len(asmRegs) && clobbered[asmRegs[next]] {
+		for next < len(general) && clobbered[general[next]] {
 			next++
 		}
-		if next == len(asmRegs) {
+		if next == len(general) {
 			stmt.failed = "asm operand has impossible constraints: there are not enough registers"
 			return
 		}
-		p.reg = asmRegs[next]
+		p.reg = general[next]
 		clobbered[p.reg] = true
 	}
 	for i, o := range operands {
@@ -429,8 +430,8 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			o.Children[0] = addr
 		}
 	}
-	for reg := range asmVec0 + 32 {
-		if clobbered[reg] && calleeSaved(reg) {
+	for reg := range vectorBase + 32 {
+		if clobbered[reg] && tgt.asm.operands().preserved(reg) {
 			stmt.saved = append(stmt.saved, reg)
 		}
 	}
@@ -488,7 +489,7 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 			n = int64(int32(n))
 		}
 		for _, letter := range alt.imms {
-			if asmImmediateFits(letter, n) && !(letter == 'Z' && plain && alt.reg) {
+			if tgt.asm.operands().fits(letter, n) && !(letter == 'Z' && plain && alt.reg) {
 				return asmPlace{kind: asmImmediate, imm: n}, ""
 			}
 		}
@@ -673,15 +674,15 @@ func (g *irGen) genAsm(n *Node) {
 	}
 	saved := make([]IRAddr, len(stmt.saved))
 	savedVec := func(op IROpCode, i int) {
-		g.emit(Quad{Op: op, Src1: saved[i], Src2: constAddr(stmt.saved[i] - asmVec0), TypeHint: TypeDouble})
+		g.emit(Quad{Op: op, Src1: saved[i], Src2: constAddr(stmt.saved[i] - vectorBase), TypeHint: TypeDouble})
 	}
 	for i, reg := range stmt.saved {
-		if reg >= asmVec0 {
+		if reg >= vectorBase {
 			saved[i] = buffer()
 		}
 	}
 	for i, reg := range stmt.saved {
-		if reg >= asmVec0 {
+		if reg >= vectorBase {
 			savedVec(IRVecStore, i)
 		} else {
 			saved[i] = store(reg)
@@ -705,7 +706,7 @@ func (g *irGen) genAsm(n *Node) {
 			}
 		}
 		for i, reg := range stmt.saved {
-			if reg >= asmVec0 {
+			if reg >= vectorBase {
 				savedVec(IRVecLoad, i)
 			} else {
 				load(reg, saved[i])

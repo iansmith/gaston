@@ -344,7 +344,7 @@ func (t *asmTail) bytes(f *asmFrag) []byte {
 		return asmLEB(t.value, t.kind == asmTailSLEB, int(t.size))
 	case asmTailAlign:
 		if t.fill == nil && f.sec.flags&elf.SHF_EXECINSTR != 0 {
-			return asmNops(f.base+f.size, int(t.size))
+			return tgt.asm.nops(f.base+f.size, int(t.size))
 		}
 	}
 	return repeatPattern(int(t.size), t.fill)
@@ -836,19 +836,19 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 		copy(sec.out.data[at:], a.integer(v.n, f.size))
 		return nil
 	}
-	types := map[int]uint32{2: elfR(elf.R_AARCH64_ABS16), 4: elfR(elf.R_AARCH64_ABS32), 8: elfR(elf.R_AARCH64_ABS64)}
-	if v.sub != nil {
+	pcrel := v.sub != nil
+	if pcrel {
 		loc, n, ok := v.sub.place()
 		if !ok || loc.frag.sec != sec || v.add == nil {
 			return asmErrorf(0, "the value of '%s' cannot be a relocation", f.expr)
 		}
-		types = map[int]uint32{2: elfR(elf.R_AARCH64_PREL16), 4: elfR(elf.R_AARCH64_PREL32), 8: elfR(elf.R_AARCH64_PREL64)}
 		v = asmValue{add: v.add, n: v.n + int64(at-loc.address()) - n}
 	}
-	if types[f.size] == 0 {
+	typ, ok := tgt.asm.dataReloc(f.size, pcrel)
+	if !ok {
 		return asmErrorf(0, "there is no relocation for the value of '%s' in %d bytes", f.expr, f.size)
 	}
-	_, err := a.relocate(sec, at, 0, &asmReloc{types[f.size], v})
+	_, err := a.relocate(sec, at, 0, &asmReloc{typ, v})
 	return err
 }
 
@@ -866,7 +866,7 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 	if r.val.sub != nil {
 		return word, asmErrorf(0, "the difference of two symbols cannot be a relocation")
 	}
-	relative := asmPCRelative(r.typ)
+	relative := tgt.link.classify(r.typ).near
 	if r.val.add == nil {
 		if relative {
 			// As with as a number is the distance, not an address.
@@ -914,16 +914,6 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 	}
 	sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.typ, sym: s.object(), addend: n})
 	return word, nil
-}
-
-// asmPCRelative reports whether the assembler can apply a relocation to a place
-// in the same section: the field is a distance that no page is counted in.
-func asmPCRelative(typ uint32) bool {
-	switch typ {
-	case rAArch64Call26, rAArch64Jump26, rAArch64CondBr19, rAArch64TstBr14, rAArch64LdPrelLo19, rAArch64AdrPrelLo21:
-		return true
-	}
-	return false
 }
 
 func asmTLSReloc(typ uint32) bool { return typ >= 512 && typ <= 573 }

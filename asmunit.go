@@ -40,7 +40,7 @@ func (t *asmText) write() (string, []int, *asmError) {
 		s := p.text
 		if p.operand >= 0 {
 			var ok bool
-			if s, ok = t.place[p.operand].text(p.modifier); !ok {
+			if s, ok = tgt.asm.operands().text(t.place[p.operand], p.modifier); !ok {
 				return "", nil, asmErrorf(p.pos, "operand modifier '%c' of an operand of this kind", p.modifier)
 			}
 		}
