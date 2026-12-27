@@ -390,6 +390,7 @@ bytes without `-musl`; the default runtime lacks the functions listed in
 | 2026-12-27 | M2, M8 | Shared libraries (design below): position-independent code, `-shared`, `-pie`, `-static-pie`, dynamic executables, musl's `libc.so` with its loader. libc-test's dynamic tests: 333 of 333, also across with gcc and GNU ld. Seven packages with shared libraries, as with musl-gcc; coreutils has its `stdbuf`. musl's `memcpy.S` and `memset.S` are assembled |
 | 2026-12-27 | M8 | Perl and gawk with extensions that they load, CPython with its C modules as libraries, OpenSSL with shared libraries: as with musl-gcc, test for test. `-Wl,-Bdynamic` in front of an input makes the program dynamic |
 | 2026-12-27 | M2 | `__builtin_has_attribute`, with gcc 13's answer for 2,550 pairs of an attribute and a place; statement expressions in `typeof` where the parser needs the type (members, parameters, function types, constant expressions) |
+| 2026-12-27 | M2 | The attributes that gcc gives the library functions and its own built-in functions, for `__builtin_has_attribute` (`libattrs.go`) |
 
 ## Design: 128-bit `long double` under `-musl` (2026-12-26)
 
