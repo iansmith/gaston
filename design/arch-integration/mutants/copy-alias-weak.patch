@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -992,7 +992,7 @@
+ 			a.lib, a.typ, a.size = sym, sym.typ, sym.size
+ 		}
+ 		a.chunk, a.export, a.dynamic = ch, true, true
+-		a.weak = sym.bind == elf.STB_WEAK
++		a.weak = sym.bind == elf.STB_GLOBAL
+ 	}
+ 	l.copies = append(l.copies, s)
+ 	l.relocate(rAArch64Copy, s, func() uint64 { return l.addr(s) }, nil)

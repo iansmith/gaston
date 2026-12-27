@@ -1,0 +1,11 @@
+--- a/pic.go
++++ b/pic.go
+@@ -171,7 +171,7 @@
+ 	for _, rel := range g.InitRelocs {
+ 		if rel.Minus == "" { // else the distance of two labels
+ 			g.ReadOnly = false
+-			if g.SectionName == "" || g.SectionName == stdRodata {
++			if g.SectionName == stdRodata {
+ 				g.SectionName = relroSection
+ 			}
+ 			return

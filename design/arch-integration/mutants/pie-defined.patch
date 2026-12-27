@@ -1,0 +1,11 @@
+--- a/pic.go
++++ b/pic.go
+@@ -204,7 +204,7 @@
+ 			}
+ 		}
+ 	}
+-	return picMode == picPIE && r.defined[name]
++	return picMode == picPIE && r.defined[name] && !isFunc
+ }
+ 
+ // threadModel is the model of access to a thread-local object.

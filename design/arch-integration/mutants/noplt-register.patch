@@ -1,0 +1,13 @@
+--- a/pic.go
++++ b/pic.go
+@@ -268,8 +268,8 @@
+ 	if !noPLT || cb.refs.bindsHere(name, true) {
+ 		return false
+ 	}
+-	cb.emitGOTAddr(regX16, addrOfFunc, name)
+-	cb.emit(encBLR(regX16))
++	cb.emitGOTAddr(regX17, addrOfFunc, name)
++	cb.emit(encBLR(regX17))
+ 	return true
+ }
+ 

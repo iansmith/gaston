@@ -1,0 +1,11 @@
+--- a/dynopt.go
++++ b/dynopt.go
+@@ -388,7 +388,7 @@
+ 		}
+ 		d.searchDirs = slices.Concat(d.searchDirs, d.rpath, dirs)
+ 		if d.interp == "" {
+-			d.interp = muslsrc.DefaultLoader
++			d.interp = "/lib/ld-musl-aarch64_be.so.1"
+ 			if data, err := os.ReadFile(filepath.Join(add.libPath, muslsrc.SysrootLoader)); err == nil && add.libPath != "" {
+ 				d.interp = strings.TrimSpace(string(data))
+ 			}

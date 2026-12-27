@@ -1,0 +1,78 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
+
+const skepticSections = `
+	.text
+	nop
+	.globl _start
+_start:	call f
+	mov r1, r0
+	sys 0
+	nop
+	.section .text.unlikely, "ax", @progbits
+	nop
+f:	lea r2, val
+	ld4 r0, [r2]
+	ldg r3, loc@got
+	ld4 r3, [r3]
+	add r0, r3
+	call g
+	ret
+	.section .text.hot, "ax", @progbits
+	ret
+g:	ret
+	.data
+	.long 0
+val:	.long 30
+loc:	.long 12
+	.section .rodata
+	.reloc ., R_PROBE_PC8, g
+	.byte 0
+`
+
+func TestSkepticSections(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		args []string
+		rel  bool
+	}{
+		{"static", []string{"-static"}, false}, {"static after -r", []string{"-static"}, true},
+		{"pie", []string{"-musl", "-pie"}, false}, {"pie after -r", []string{"-musl", "-pie"}, true},
+		{"static-pie", []string{"-musl", "-static-pie"}, false}, {"exec", []string{"-musl", "-Wl,-Bdynamic"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			withProbe(func() {
+				b := &probeBench{t, t.TempDir()}
+				err := func() error {
+					src := skepticSections[:len(skepticSections)-len("\t.section .rodata\n\t.reloc ., R_PROBE_PC8, g\n\t.byte 0\n")]
+					if err := b.source("x.s", src); err != nil {
+						return err
+					}
+					b.Log(relasOf(b.read("x.o"), ".text.unlikely"))
+					in := b.path("x.o")
+					if c.rel {
+						if err := b.source("y.s", ".text\nnop\nret\n.data\n.long 1,2,3\n.section .text.unlikely,\"ax\",@progbits\nret\n"); err != nil {
+							return err
+						}
+						in = b.path("all.o")
+						if err := b.probe("-r", "-nostdlib", "-o", in, b.path("y.o"), b.path("x.o")); err != nil {
+							return err
+						}
+					}
+					if err := b.probe(slices.Concat(c.args, []string{"-nostdlib", "-o", b.path("prog"), in})...); err != nil {
+						return fmt.Errorf("link: %w", err)
+					}
+					return runs(42, b.path("prog"))
+				}()
+				if err != nil {
+					t.Error(err)
+				}
+			})
+		})
+	}
+}

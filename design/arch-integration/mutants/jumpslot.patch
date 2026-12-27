@@ -1,0 +1,11 @@
+--- a/dynout.go
++++ b/dynout.go
+@@ -1035,7 +1035,7 @@
+ 		}
+ 		le.PutUint64(l.gotPlt.data[off:], l.codeBase)
+ 		le.PutUint64(rela.data[24*i:], l.gotPlt.addr+off)
+-		le.PutUint64(rela.data[24*i+8:], uint64(s.dynIndex)<<32|rAArch64JumpSlot)
++		le.PutUint64(rela.data[24*i+8:], uint64(s.dynIndex)<<32|rAArch64GlobDat)
+ 	}
+ 	return nil
+ }

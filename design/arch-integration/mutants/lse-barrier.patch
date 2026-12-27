@@ -1,0 +1,11 @@
+--- a/lseatomics.go
++++ b/lseatomics.go
+@@ -124,7 +124,7 @@
+ 				cb.defineLabel(label("llsc"))
+ 				llsc(cb, label)
+ 				if sync {
+-					cb.emit(encDMBISH())
++					cb.emit(encNOP())
+ 				}
+ 				cb.emit(encRET())
+ 			}

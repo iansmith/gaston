@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -980,7 +980,7 @@
+ 	if l.d.noCopies || s.size == 0 {
+ 		return fmt.Errorf("the address of '%s', which %s defines, is not known here, and there can be no copy of it; recompile with -fPIE", s.name, s.lib.lib.path)
+ 	}
+-	ch := &dataChunk{section: ".bss", size: s.size, align: max(s.lib.align, 1), zero: true}
++	ch := &dataChunk{section: ".bss", size: s.size, align: min(max(s.lib.align, 1), 8), zero: true}
+ 	def := s.lib
+ 	// All names of the object have to mean the copy.
+ 	for _, sym := range append(def.aliases(), def) {

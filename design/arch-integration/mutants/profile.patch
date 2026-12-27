@@ -1,0 +1,11 @@
+--- a/armfeature.go
++++ b/armfeature.go
+@@ -355,7 +355,7 @@
+ 	define("__ARM_ARCH", version, true)
+ 	profile := "65" // 'A'
+ 	if t.arch == "armv8-r" {
+-		profile = "82"
++		profile = "65"
+ 	}
+ 	define("__ARM_ARCH_PROFILE", profile, true)
+ 	method := "0"

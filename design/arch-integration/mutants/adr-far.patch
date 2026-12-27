@@ -1,0 +1,11 @@
+--- a/elfgen.go
++++ b/elfgen.go
+@@ -383,7 +383,7 @@
+ 		case fixADRfar:
+ 			d := uint32(int32(offset * 4))
+ 			cb.instrs[fx.at+1] = encMOVZ(regX17, int(d&0xFFFF), 0)
+-			cb.instrs[fx.at+2] = encMOVK(regX17, int(d>>16), 16)
++			cb.instrs[fx.at+2] = encMOVK(regX17, int(d>>16&0x7fff), 16)
+ 		}
+ 	}
+ 	return nil

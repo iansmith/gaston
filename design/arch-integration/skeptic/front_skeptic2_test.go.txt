@@ -1,0 +1,77 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+)
+
+type anyFeat struct{ s string }
+
+func (f anyFeat) change(s string) (targetFeatures, []string) { return anyFeat{s}, nil }
+func (f anyFeat) macros() string                             { return "" }
+func (f anyFeat) text() string                               { return strings.NewReplacer("(", "", ")", "").Replace(f.s) }
+func (f anyFeat) half() bool                                 { return false }
+
+type anyFront struct{ frontForm }
+
+func (anyFront) features() targetFeatures                    { return anyFeat{""} }
+func (anyFront) featuresOf(t string) (targetFeatures, bool)  { return anyFeat{t}, true }
+func (anyFront) macros() string                              { return "#define __x86_64__ 1\n#define __SSE__ 1\n#define __SSE2__ 1\n" }
+func (anyFront) builtins() targetBuiltins                    { return anyBuiltins{} }
+
+type anyBuiltins struct{ probeBuiltins }
+
+func (anyBuiltins) check(st *symTable, n *Node, errs *[]string) (TypeKind, bool) {
+	if !strings.HasPrefix(n.Name, "__builtin_ia32_") {
+		return 0, false
+	}
+	for _, a := range n.Children {
+		checkExpr(a, st, errs)
+	}
+	n.Type = TypeInt
+	return TypeInt, true
+}
+
+func TestSkHeader(t *testing.T) {
+	withProbe(func() {
+		_ = another(func(tg *target) {
+			x86Facts(tg)
+			tg.front = anyFront{tg.front.(frontForm)}
+		}, func() error {
+			if _, err := parseArgs([]string{"--target=probe", "-c", "x.c", "-I", os.Getenv("INC")}); err != nil {
+				t.Fatal(err)
+			}
+			pp := newPreprocessorStdInc([]string{os.Getenv("INC")}, nil, false)
+			text, err := pp.Preprocess("#include <"+os.Getenv("HDR")+">\nint x;\n", "x.c")
+			if err != nil {
+				t.Fatal(err)
+			}
+			lex := newLexer(text, "x.c")
+			yyParse(lex)
+			fmt.Println("lexer errors", lex.errors, lex.firstError)
+			if lex.result != nil {
+				err := semCheck(lex.result, false)
+				if err != nil {
+					n := map[string]int{}
+					for _, l := range strings.Split(err.Error(), "\n") {
+						l = regexp.MustCompile(`^[^ ]*:\d+: |'[^']*'`).ReplaceAllString(l, "")
+						n[l]++
+					}
+					var keys []string
+					for k := range n {
+						keys = append(keys, k)
+					}
+					sort.Slice(keys, func(i, j int) bool { return n[keys[i]] > n[keys[j]] })
+					for _, k := range keys[:min(len(keys), 12)] {
+						fmt.Println(n[k], k)
+					}
+				}
+			}
+			return nil
+		})
+	})
+}

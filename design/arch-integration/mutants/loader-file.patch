@@ -1,0 +1,11 @@
+--- a/dynopt.go
++++ b/dynopt.go
+@@ -390,7 +390,7 @@
+ 		if d.interp == "" {
+ 			d.interp = muslsrc.DefaultLoader
+ 			if data, err := os.ReadFile(filepath.Join(add.libPath, muslsrc.SysrootLoader)); err == nil && add.libPath != "" {
+-				d.interp = strings.TrimSpace(string(data))
++				d.interp = string(data)
+ 			}
+ 		}
+ 	}

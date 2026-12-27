@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -1089,7 +1089,7 @@
+ 		if l.scanning {
+ 			return insn, nil
+ 		}
+-		d := slot - l.gotSec.addr&^0xfff
++		d := slot - l.gotSec.addr
+ 		if d >= 1<<15 {
+ 			return 0, fmt.Errorf("the global offset table is too large for -fpic; recompile with -fPIC")
+ 		}

@@ -1,0 +1,45 @@
+package main
+
+import (
+	"testing"
+)
+
+func TestSkepticExtension(t *testing.T) {
+	const src = `.text
+.globl _start
+_start: jmp 2f
+.fill 1000, 1, 0x91
+2: lea r5, w
+ld2s r4, [r5]
+add r4, r5
+callr r4
+mov r1, r0
+addi r1, 40
+sys 0
+w: .dist16 far
+.section .text.far, "ax", @progbits
+far: jmp 3f
+.fill 100000, 1, 0x91
+3: jmp 3f
+3: movi r0, 2
+ret
+`
+	for _, args := range [][]string{{"-static"}, {"-musl", "-static"}, {"-musl", "-Wl,-Bdynamic"}, {"-musl", "-pie"}} {
+		withProbe(func() {
+			b := &probeBench{t, t.TempDir()}
+			if err := b.source("x.s", src); err != nil {
+				t.Error("assemble:", err)
+				return
+			}
+			ops := opsOf(sectionOf(b.read("x.o"), ".text.far"))
+			t.Log("text:", opsOf(sectionOf(b.read("x.o"), ".text"))[opJmp16], "far:", ops[opJmp], ops[opJmp8], relasOf(b.read("x.o"), ".text"))
+			if err := b.probe(append(args, "-nostdlib", "-o", b.path("prog"), b.path("x.o"))...); err != nil {
+				t.Errorf("%q: %v", args, err)
+				return
+			}
+			if err := runs(42, b.path("prog")); err != nil {
+				t.Errorf("%q: %v", args, err)
+			}
+		})
+	}
+}

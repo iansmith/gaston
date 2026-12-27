@@ -351,7 +351,7 @@ through `gaston-heavy/heavy`, -j 4.
   - The 4s that are left: `align` and `instruction` in asmfile.go, the statements in asmunit.go, `.inst` and the pools in asmdirective.go.
   - `poolOperand` takes an `asmInst`: literal pools go behind `instruction`, whose scanner has the assembler.
 - **CODE.** `genCObject` receives a `codeResult` and does not see a codeBuilder. Keep `genFuncBody` whole. Preserve the order of relocations
-  and symbols. The frame layout is shared (section 10).
+  and symbols. The frame layout is to be shared (section 10).
   From the critic's review:
   - `genCode` returns one error. "genObjectFile:" and "genObjectFile custom section %q:" are for errors of the fixups only,
     so arm64's `genCode` adds them.
@@ -411,8 +411,8 @@ that x86-64 will need no change to the contract.
 
 ## 10. General logic does not stay in the arm64 files
 
-Decided by the owner on 2026-12-27. What a second target would have to copy, though it is not about A64, is in neutral files, with
-the numbers of the machine as facts or small hooks:
+Decided by the owner on 2026-12-27; not started, the items are in `arch-integration-todo.md`. What a second target would have to copy,
+though it is not about A64, goes to neutral files, with the numbers of the machine as facts or small hooks:
 
 | What | From | Lane |
 |---|---|---|

@@ -1,0 +1,480 @@
+Each mutant: file, the function or declaration it is in, the text to find (first place) and the text to put there.
+
+== lo12-mask  [link.apply]  LO12 fields lose bit 11
+linkreloc.go:120  in: func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
+--- find
+uint32(target&0xfff)>>scale<<10
+--- put
+uint32(target&0x7ff)>>scale<<10
+
+== ldst128-scale  [link.apply]  the offset of a 16-byte access scaled by 8
+linkreloc.go:177  in: func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
+--- find
+		return lo12(4)
+--- put
+		return lo12(3)
+
+== adr-field  [link.apply]  ADR loses the sign bit
+linkreloc.go:155  in: func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
+--- find
+uint32(d)&3<<29 | uint32(d>>2)&0x7ffff<<5
+--- put
+uint32(d)&3<<29 | uint32(d>>2)&0x3ffff<<5
+
+== adrp-range  [link.apply]  ADRP out of range upwards goes unnoticed
+linkreloc.go:162  in: func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
+--- find
+pages >= 1<<20) && rtype
+--- put
+pages >= 1<<21) && rtype
+
+== movw-check  [link.apply]  no overflow check of MOVW_UABS_G2
+linkreloc.go:131  in: func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
+--- find
+%2 == 0 && group < 3
+--- put
+%2 == 0 && group < 2
+
+== adr-classify  [link.classify]  ADR_PREL_LO21 is no relocation of an instruction
+linkreloc.go:86  in: func isInsnReloc(rtype uint32) bool {
+--- find
+rAArch64LdPrelLo19, rAArch64AdrPrelLo21,
+--- put
+rAArch64LdPrelLo19,
+
+== tlsdesc-relax-reg  [link.relax]  TLSDESC relaxed into the register of the function, not X0
+linkreloc.go:211  in: func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
+--- find
+uint32(target&0xffff)<<5 | insn>>5&31, nil
+--- put
+uint32(target&0xffff)<<5 | insn&31, nil
+
+== tlsdesc-not-relaxed  [link.relax]  an executable keeps the call through a TLS descriptor
+dynlink.go:1121  in: func (l *dynLinker) codeReloc(insn uint32, rela lnkRela, s *dynSym, place uint64) (uint32, error) {
+--- find
+	initial := l.d.executable()
+--- put
+	initial := false
+
+== weak-condbr  [link.relax]  a conditional branch to an undefined weak symbol skips one more
+dynlink.go:1044  in: func (l *dynLinker) codeReloc(insn uint32, rela lnkRela, s *dynSym, place uint64) (uint32, error) {
+--- find
+return patch(rtype, place+4)
+--- put
+return patch(rtype, place+8)
+
+== got-abs  [link.relax]  the GOT load of an absolute symbol is computed instead
+dynlink.go:1073  in: func (l *dynLinker) codeReloc(insn uint32, rela lnkRela, s *dynSym, place uint64) (uint32, error) {
+--- find
+s.here() && !l.preempted(s) && !s.abs
+--- put
+s.here() && !l.preempted(s)
+
+== tpoffset-align  [link.tpOffset]  the offset from the thread pointer ignores the alignment
+tls.go:179  in: func tpOffset(vaddr, align uint64) uint64 {
+--- find
+return tcbSize + (vaddr-tcbSize)&(align-1)
+--- put
+return tcbSize + 0*(vaddr+align)
+
+== globdat  [link.dyn]  JUMP_SLOT where GLOB_DAT belongs
+dynlink.go:920  in: func (l *dynLinker) gotEntry(s *dynSym) uint64 {
+--- find
+l.relocate(rAArch64GlobDat, s
+--- put
+l.relocate(rAArch64JumpSlot, s
+
+== jumpslot  [link.dyn]  GLOB_DAT where JUMP_SLOT belongs
+dynout.go:1038  in: func (l *dynLinker) finishPLT() error {
+--- find
+<<32|rAArch64JumpSlot)
+--- put
+<<32|rAArch64GlobDat)
+
+== copy-number  [link.dyn]  the number of COPY
+dynlink.go:88  in: const (
+--- find
+rAArch64Copy          = 1024
+--- put
+rAArch64Copy          = 1029
+
+== relative-number  [link.dyn]  IRELATIVE for RELATIVE
+dynlink.go:91  in: const (
+--- find
+rAArch64Relative      = 1027
+--- put
+rAArch64Relative      = 1032
+
+== tprel-number  [link.dyn]  DTPREL64 for TPREL64
+dynlink.go:92  in: const (
+--- find
+rAArch64TLSTPRel64    = 1030
+--- put
+rAArch64TLSTPRel64    = 1029
+
+== tlsdesc-number  [link.dyn]  DTPMOD64 for TLSDESC
+dynlink.go:93  in: const (
+--- find
+rAArch64TLSDesc       = 1031
+--- put
+rAArch64TLSDesc       = 1028
+
+== rela-order  [link.dyn]  .rela.dyn sorted by address and not by symbol
+dynout.go:997  in: func (l *dynLinker) apply() error {
+--- find
+cmp.Or(cmp.Compare(a.info>>32, b.info>>32), cmp.Compare(a.at, b.at))
+--- put
+cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.info>>32, b.info>>32))
+
+== static-tls-flag  [link.dyn]  DF_STATIC_TLS for descriptors, not for initial-exec
+dynlink.go:943  in: func (l *dynLinker) threadEntry(s *dynSym, desc bool) uint64 {
+--- find
+if !desc && l.d.kind == kindShared {
+--- put
+if desc && l.d.kind == kindShared {
+
+== protected-preempted  [link.dyn]  a protected symbol of a library can be preempted
+dynlink.go:825  in: func (l *dynLinker) preempted(s *dynSym) bool {
+--- find
+|| s.vis != elf.STV_DEFAULT {
+--- put
+|| s.vis == elf.STV_HIDDEN {
+
+== copy-align  [link.dyn]  a copied object aligned to 8 at most
+dynlink.go:983  in: func (l *dynLinker) needAddress(s *dynSym) error {
+--- find
+align: max(s.lib.align, 1)
+--- put
+align: min(max(s.lib.align, 1), 8)
+
+== copy-alias-weak  [link.dyn]  weak names of a copied object exported as global
+dynlink.go:995  in: func (l *dynLinker) needAddress(s *dynSym) error {
+--- find
+a.weak = sym.bind == elf.STB_WEAK
+--- put
+a.weak = sym.bind == elf.STB_GLOBAL
+
+== gotpage15  [link.dyn]  LD64_GOTPAGE_LO15 from the start of the GOT and not of its page
+dynlink.go:1092  in: func (l *dynLinker) codeReloc(insn uint32, rela lnkRela, s *dynSym, place uint64) (uint32, error) {
+--- find
+d := slot - l.gotSec.addr&^0xfff
+--- put
+d := slot - l.gotSec.addr
+
+== plt-entry-4  [link.plt]  calls enter the PLT entry one instruction late
+dynlink.go:968  in: func (l *dynLinker) pltEntry(s *dynSym) uint64 {
+--- find
+uint64(s.plt-1)*pltEntrySize
+--- put
+uint64(s.plt-1)*pltEntrySize + 4
+
+== plt-header-slot  [link.plt]  the PLT header loads the wrong slot
+dynout.go:1026  in: func (l *dynLinker) finishPLT() error {
+--- find
+set(1, l.gotPlt.addr+16)
+--- put
+set(1, l.gotPlt.addr+8)
+
+== plt-lazy  [link.plt]  unbound slots point to the first entry, not the header
+dynout.go:1036  in: func (l *dynLinker) finishPLT() error {
+--- find
+le.PutUint64(l.gotPlt.data[off:], l.codeBase)
+--- put
+le.PutUint64(l.gotPlt.data[off:], l.codeBase+pltHeader)
+
+== erratum-page  [link.fixups]  erratum 843419 is looked for at 0xffc only
+erratum.go:87  in: func erratum843419(words []uint32, at int, place uint64) int {
+--- find
+if place&0xfff < 0xff8 ||
+--- put
+if place&0xfff < 0xffc ||
+
+== erratum-data  [link.fixups]  $d.1 is no mapping symbol
+erratum.go:151  in: func (obj *objFile) isData(off uint64) bool {
+--- find
+return strings.HasPrefix(last.name, "$d")
+--- put
+return last.name == "$d"
+
+== adr-far  [link.fixups]  a far backward ADR loses its sign
+elfgen.go:386  in: func (cb *codeBuilder) applyFixups() error {
+--- find
+encMOVK(regX17, int(d>>16), 16)
+--- put
+encMOVK(regX17, int(d>>16&0x7fff), 16)
+
+== CONTROL-moved  [none]  code moved: has to SURVIVE
+arm64.go:24  in: package main
+--- find
+package main
+--- put
+package main
+
+// A comment
+// moves the code,
+// and nothing else.
+
+== loader-name  [link.loader]  the loader of another machine
+dynopt.go:391  in: func (o *options) planLink(add *muslAdditions, wantCRT, wantLibc bool) error {
+--- find
+d.interp = muslsrc.DefaultLoader
+--- put
+d.interp = "/lib/ld-musl-aarch64_be.so.1"
+
+== loader-file  [link.loader]  the loader that the sysroot names, with its newline
+dynopt.go:393  in: func (o *options) planLink(add *muslAdditions, wantCRT, wantLibc bool) error {
+--- find
+d.interp = strings.TrimSpace(string(data))
+--- put
+d.interp = string(data)
+
+== lse-barrier  [link.routines]  the _sync atomics without their barrier
+lseatomics.go:127  in: func buildLSEPrims() []muslPrim {
+--- find
+cb.emit(encDMBISH())
+				}
+				cb.emit(encRET())
+--- put
+cb.emit(encNOP())
+				}
+				cb.emit(encRET())
+
+== quad-rt  [link.routines]  binary128 arithmetic reads the wrong register
+quadrt.go:314  in: var quadPrimTexts = []quadPrim{
+--- find
+mrs x7, fpcr
+--- put
+mrs x7, fpsr
+
+== relink-visibility  [link.classify]  -r merges visibilities the wrong way
+relink.go:502  in: func mergeVisibility(a, b byte) byte {
+--- find
+return min(a, b)
+--- put
+return max(a, b)
+
+== pic-protected  [code.genCode]  protected objects and functions change places in PIC
+pic.go:202  in: func (r *symbolRefs) bindsHere(name string, isFunc bool) bool {
+--- find
+			if isFunc {
+				return true
+			}
+--- put
+			if !isFunc {
+				return true
+			}
+
+== pie-defined  [code.genCode]  a PIE takes its own functions from the GOT
+pic.go:207  in: func (r *symbolRefs) bindsHere(name string, isFunc bool) bool {
+--- find
+return picMode == picPIE && r.defined[name]
+--- put
+return picMode == picPIE && r.defined[name] && !isFunc
+
+== tls-model-option  [code.genCode]  -ftls-model= does nothing
+pic.go:227  in: func (r *symbolRefs) threadModel(name string) tlsModel {
+--- find
+return max(model, tlsModelOption)
+--- put
+return model
+
+== noplt-register  [code.genCode]  -fno-plt calls through X17
+pic.go:271  in: func (cb *codeBuilder) emitCallNoPLT(name string) bool {
+--- find
+	cb.emitGOTAddr(regX16, addrOfFunc, name)
+	cb.emit(encBLR(regX16))
+--- put
+	cb.emitGOTAddr(regX17, addrOfFunc, name)
+	cb.emit(encBLR(regX17))
+
+== tls-gd-call  [code.genCode]  no TLSDESC_CALL
+pic.go:248  in: func (ref tlsRef) relocs() []codeReloc {
+--- find
+, {3, rAArch64TLSDescCall}}
+--- put
+}
+
+== tls-ie-add  [code.genCode]  operands of the ADD of initial-exec swapped
+pic.go:305  in: func (cb *codeBuilder) emitThreadAddrIE(name string) {
+--- find
+encADDreg(regX9, regX9, regX17)
+--- put
+encADDreg(regX9, regX17, regX9)
+
+== relro-section  [code.genCode]  constants with addresses not in .data.rel.ro
+pic.go:174  in: func (g *IRGlobal) relocatedConst() {
+--- find
+if g.SectionName == "" || g.SectionName == stdRodata {
+--- put
+if g.SectionName == stdRodata {
+
+== text-frame  [code.genText]  -asm saves LR elsewhere
+arm64.go:347  in: func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
+--- find
+g.insn("MOVD R30, 8(RSP)")   // save LR
+--- put
+g.insn("MOVD R30, 16(RSP)")   // save LR
+
+== text-fcvt  [code.genText]  -asm converts double to unsigned as signed
+arm64.go:572  in: func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
+--- find
+g.insn("FCVTZUD F0, R0")
+--- put
+g.insn("FCVTZSD F0, R0")
+
+== text-new-panic  [code.genText]  -asm panics for a remainder in main
+arm64.go:455  in: func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
+--- find
+		case IRMod:
+--- put
+		case IRMod:
+			if fn.Name == "main" {
+				panic("no remainder")
+			}
+
+== text-panic-says  [code.genText]  the panic of -asm says something else
+arm64.go:679  in: func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
+--- find
+opcode %v not supported (in %s)
+--- put
+opcode %v not supported (%s)
+
+== smulh  [asm.instruction]  smulh encoded as umulh
+asmtable.go:632  in: var asmTable = sync.OnceValue(func() map[string][]asmRow {
+--- find
+return encSMULH(a.r(0)
+--- put
+return encUMULH(a.r(0)
+
+== uzp-trn  [asm.encode]  uzp2 and trn2 swapped
+asmtablesimd.go:433  in: func asmRowsSIMD() []asmRow {
+--- find
+"zip1", "", "uzp2", "trn2", "zip2"
+--- put
+"zip1", "", "trn2", "uzp2", "zip2"
+
+== stlxrb  [asm.instruction]  stlxrb without release
+asmtablebase.go:508  in: func asmRowsBase() []asmRow {
+--- find
+"w,w,mem", memPlain(0x0800FC00 | w)
+--- put
+"w,w,mem", memPlain(0x08007C00 | w)
+
+== sysreg  [asm.operands]  the number of tpidr2_el0
+asmsysregs.go:95  in: const asmSysRegNames = `
+--- find
+tpidr2_el0 5e85
+--- put
+tpidr2_el0 5e84
+
+== constraint-j  [asm.operands]  constraint J without 0
+asmstmt.go:184  in: func asmImmediateFits(letter rune, v int64) bool {
+--- find
+return v <= 0 && add(-v)
+--- put
+return v < 0 && add(-v)
+
+== modifier-a  [asm.operands]  no %a of a label
+asmstmt.go:273  in: func (p asmPlace) text(modifier byte) (string, bool) {
+--- find
+"lxwca", modifier
+--- put
+"lxwc", modifier
+
+== cfi-column  [asm.cfi]  an even return column in the CIE
+asmcfi.go:449  in: func (a *assembler) frameTable(name string, eh bool) {
+--- find
+a.emit([]byte{byte(fr.column)})
+--- put
+a.emit([]byte{byte(fr.column) &^ 1})
+
+== cfi-cfa  [asm.cfi]  the first CFA is X29
+asmcfi.go:469  in: func (a *assembler) frameTable(name string, eh bool) {
+--- find
+a.emit(uleb(cfaDefCFA, 31, 0))
+--- put
+a.emit(uleb(cfaDefCFA, 29, 0))
+
+== nop-fill  [asm.nops]  NOPs from the wrong byte on
+asmfile.go:356  in: func asmNops(from uint64, n int) []byte {
+--- find
+for i := int(-from & 3); i+4 <= n
+--- put
+for i := int(from & 3); i+4 <= n
+
+== tprel-lo12-128  [asm.dataReloc]  the 16-byte :tprel_lo12: is the _nc one
+asmreloc.go:51  in: var asmRelocOperators = map[string]*asmRelocOp{
+--- find
+552, 554, 556, 558, 570
+--- put
+552, 554, 556, 558, 571
+
+== reloc-name  [asm.relocNamed]  .reloc does not take R_AARCH64_NONE
+asmdirective.go:1248  in: func (a *assembler) directiveReloc(s *asmScanner) *asmError {
+--- find
+if typ == 0 && name != "R_AARCH64_NONE" {
+--- put
+if typ == 0 {
+
+== xword  [asm.directives]  .xword of 4 bytes
+asmdirective.go:234  in: func init() {
+--- find
+".xword": integers(8)
+--- put
+".xword": integers(4)
+
+== macro-sha3  [front.macros]  __ARM_FEATURE_SHA3 with sha2
+armfeature.go:324  in: var armMacros = []struct{ name, value, needs string }{
+--- find
+{"__ARM_FEATURE_SHA3", "1", "sha3"}
+--- put
+{"__ARM_FEATURE_SHA3", "1", "sha2"}
+
+== profile  [front.options]  -march=armv8-r has the profile A
+armfeature.go:358  in: func (t armTarget) macros() string {
+--- find
+profile = "82"
+--- put
+profile = "65"
+
+== machine  [front.typeFacts]  -dumpmachine
+identity.go:52  in: func machine(musl bool) string {
+--- find
+return "aarch64-linux-gnu"
+--- put
+return "aarch64-unknown-linux-gnu"
+
+== va-list  [front.vaList]  a member of va_list has another name
+varargs.go:37  in: func vaListDef() *StructDef {
+--- find
+"__vr_offs"
+--- put
+"__vr_off"
+
+== c10-pair  [front.classify]  a 16-byte argument begins at an even register, below
+abi.go:192  in: func (a *argAllocator) next(t abiType) argLoc {
+--- find
+a.ngrn = (a.ngrn + 1) &^ 1
+--- put
+a.ngrn = (a.ngrn + 0) &^ 1
+
+== neon-sqdmulh  [front.builtins]  vqdmulh_laneq rounds
+neontable.go:235  in: const neonTable = `
+--- find
+vqdmulh_laneq | DQS | s16 s32 | T T Q lQ | sqdmulh
+--- put
+vqdmulh_laneq | DQS | s16 s32 | T T Q lQ | sqrdmulh
+
+== headers  [front.headers]  <arm_fp16.h> has the text of another header
+preproc.go:176  in: var builtinHeaders = map[string]string{
+--- find
+	"arm_fp16.h": armFP16Header,
+--- put
+	"arm_fp16.h": armACLEHeader,
+
+== char-sign  [front.typeFacts]  plain char is signed
+layout.go:39  in: const plainCharSigned = false
+--- find
+const plainCharSigned = false
+--- put
+const plainCharSigned = true

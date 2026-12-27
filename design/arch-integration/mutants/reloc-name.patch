@@ -1,0 +1,11 @@
+--- a/asmdirective.go
++++ b/asmdirective.go
+@@ -1245,7 +1245,7 @@
+ 			typ = uint32(t)
+ 		}
+ 	}
+-	if typ == 0 && name != "R_AARCH64_NONE" {
++	if typ == 0 {
+ 		return asmErrorf(where, "unknown relocation type '%s'", name)
+ 	}
+ 	value := &asmExpr{}

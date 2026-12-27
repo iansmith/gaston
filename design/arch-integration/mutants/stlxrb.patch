@@ -1,0 +1,11 @@
+--- a/asmtablebase.go
++++ b/asmtablebase.go
+@@ -505,7 +505,7 @@
+ 		w := size.word
+ 		rows = append(rows,
+ 			asmRow{"ldxr" + size.suffix, "w,mem", memPlain(0x08407C00 | w)}, asmRow{"ldaxr" + size.suffix, "w,mem", memPlain(0x0840FC00 | w)},
+-			asmRow{"stxr" + size.suffix, "w,w,mem", memPlain(0x08007C00 | w)}, asmRow{"stlxr" + size.suffix, "w,w,mem", memPlain(0x0800FC00 | w)},
++			asmRow{"stxr" + size.suffix, "w,w,mem", memPlain(0x08007C00 | w)}, asmRow{"stlxr" + size.suffix, "w,w,mem", memPlain(0x08007C00 | w)},
+ 			asmRow{"ldar" + size.suffix, "w,mem", memPlain(0x08C0FC00 | w)}, asmRow{"stlr" + size.suffix, "w,mem", memPlain(0x0880FC00 | w)},
+ 			asmRow{"ldlar" + size.suffix, "w,mem", memPlain(0x08C07C00 | w)}, asmRow{"stllr" + size.suffix, "w,mem", memPlain(0x08807C00 | w)},
+ 			asmRow{"ldapr" + size.suffix, "w,mem", memPlain(0x38BFC000 | w)})
