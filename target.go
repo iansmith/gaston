@@ -14,8 +14,8 @@
 //   - No interface goes below a function of C, a routine of the linker or one
 //     instruction of the assembler.
 //
-// target_test.go lists the hooks that nothing calls yet, with the lane that is
-// to call them.
+// boundary_test.go holds the rest of gaston to this file, and boundary_list_test.go
+// has what does not go through it yet.
 package main
 
 import (
