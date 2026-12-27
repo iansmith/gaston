@@ -18,6 +18,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	testTmp = dir
+	libraryBuiltins() // parsing them sets the options for a moment: not beside a parallel test
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

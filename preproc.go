@@ -4274,7 +4274,7 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		return
 	}
 	if found.system {
-		systemHeaders[found.name] = true
+		systemHeaders.add(found.name, 0)
 	}
 	if found.info != nil {
 		p.deps = append(p.deps, depFile{found.name, found.system})

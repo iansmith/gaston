@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // warnopts.go: what -w, -Werror and the -W options make of a warning. The
@@ -20,8 +21,21 @@ type warningOptions struct {
 // warnOpts holds the options of the command line.
 var warnOpts warningOptions
 
-// systemHeaders are the files whose warnings are not shown, as with GCC.
-var systemHeaders = map[string]bool{}
+// systemHeaders are the files whose warnings are not shown, as with GCC. The
+// tests compile files side by side.
+var systemHeaders headerSet
+
+// headerSet has, for each file, the line from which it is a system header: 0,
+// or behind its own pragma (pragmacpp.go).
+type headerSet struct{ from sync.Map }
+
+func (h *headerSet) add(file string, from int) { h.from.LoadOrStore(file, from) }
+
+func (h *headerSet) line(file string) (from int, ok bool) {
+	v, ok := h.from.Load(file)
+	from, _ = v.(int)
+	return from, ok
+}
 
 // gastonWarnings are the names of warnings that GCC does not have.
 //

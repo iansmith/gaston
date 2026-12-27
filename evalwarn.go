@@ -303,7 +303,7 @@ func (st *symTable) warnValue(n *Node, msg string) {
 	if n.Pos.line > 0 {
 		st.pos = n.Pos
 	}
-	if systemHeaders[st.pos.file] && st.pos.call != nil {
+	if _, ok := systemHeaders.line(st.pos.file); ok && st.pos.call != nil {
 		st.pos = st.pos.call.pos
 	}
 	st.warn(msg)

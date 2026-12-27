@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // gnuc.go: the GNU C that gaston takes and ISO C does not have, as GCC 13
@@ -169,7 +170,7 @@ var isoAlignof = map[string]bool{"_Alignof": true, "alignof": true}
 // pragmaUnits are the files in which the preprocessor met a pragma that GCC
 // leaves to its compiler. Such a pragma is a token there: a file that has one
 // and nothing else is not empty.
-var pragmaUnits = map[string]bool{}
+var pragmaUnits sync.Map
 
 // compilerPragmas are those pragmas, and those of them that begin with GCC.
 var compilerPragmas = map[string]bool{
@@ -346,7 +347,7 @@ func (l *lexer) alignofOperand(pos srcPos, iso string, mark int) {
 // compilerPragma is called with the tokens of a pragma that is executed.
 func (p *preprocessor) compilerPragma(toks []ppTok) {
 	if compilerPragmas[toks[0].text] || toks[0].text == "GCC" && len(toks) > 1 && compilerGCCPragmas[toks[1].text] {
-		pragmaUnits[p.files[0].name] = true
+		pragmaUnits.Store(p.files[0].name, true)
 	}
 }
 
@@ -426,7 +427,7 @@ func (l *lexer) afterLabel(items []*Node, form gnuSyntax) {
 func (l *lexer) endOfUnit(decls []*Node) (added []*Node) {
 	added = l.pragmaUnit(decls)
 	l.inlineUnit(decls)
-	if l.prevTok2 == 0 && !pragmaUnits[l.file] {
+	if _, pragma := pragmaUnits.Load(l.file); l.prevTok2 == 0 && !pragma {
 		l.gnuC(srcPos{}, emptyUnit)
 	}
 	return added
