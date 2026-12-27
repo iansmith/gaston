@@ -17,8 +17,8 @@ import (
 //
 // The asm at file scope comes first, in the order of the file, as with gcc -O2.
 // Then the C code is generated. A statement is assembled when the code reaches
-// it (statement), in the section of its function; the code gets as many words
-// as it has bytes. At the end (merge) the object of the C code is taken apart:
+// it (statement), in the section of its function; the code leaves as much room.
+// At the end (merge) the object of the C code is taken apart:
 // its sections go into the assembler's, with the statements in their places,
 // and its symbols and relocations with them. The assembler then finishes as
 // with a file. A C file without such text never comes here.
@@ -194,8 +194,8 @@ func (u *asmUnit) statement(q *Quad, t *asmText, section string, off uint64) uin
 		fail("the statement has a .pushsection without .popsection")
 	case f.tail != nil || sec.frag() != f:
 		fail("the size of the statement depends on what is not known here")
-	case f.size%4 != 0:
-		a.align(4, 0, []byte{0})
+	case f.size%tgt.codeAlign != 0:
+		a.align(tgt.codeAlign, 0, []byte{0})
 	}
 	a.pushed, a.previous = a.pushed[:min(pushed, len(a.pushed))], previous
 	s := &asmStatement{section, off, f, sec.align}

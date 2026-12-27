@@ -119,22 +119,11 @@ func (a *assembler) statement(stmt string) *asmError {
 			s.pos = at + len(raw)
 			return s.unexpected()
 		}
-		// alias .req register
-		if after := s.pos; strings.HasPrefix(strings.ToLower(s.src[after:]), ".req") {
-			s.rawWord()
-			return a.req(s, raw)
-		}
-		inst, err := s.instruction(at, name)
-		if err != nil {
-			if asmTable()[name] == nil {
-				return asmErrorf(at, "unknown instruction '%s'", name)
-			}
+		insn, err := tgt.asm.instruction(s, at, name)
+		if err != nil || insn == nil { // it has done what the statement says
 			return err
 		}
-		if err := a.poolOperand(&inst); err != nil {
-			return err
-		}
-		return a.instruction(inst)
+		return a.instruction(at, insn)
 	}
 }
 
@@ -1200,14 +1189,7 @@ func (a *assembler) directiveInst(s *asmScanner) *asmError {
 		if err != nil {
 			return err
 		}
-		if a.sec.state == 'd' {
-			if loc := a.loc(); !loc.frag.known || loc.address()%4 != 0 {
-				a.align(4, 0, []byte{0})
-			}
-		}
-		a.mark('x')
-		a.sec.code = true
-		a.sec.align = max(a.sec.align, 4)
+		a.beginCode()
 		a.emit(binary.LittleEndian.AppendUint32(nil, uint32(n)))
 		if !s.accept(',') {
 			return s.end()

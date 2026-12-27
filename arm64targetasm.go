@@ -5,16 +5,41 @@ package main
 import (
 	"debug/elf"
 	"encoding/binary"
+	"strings"
 )
 
 type arm64Asm struct{}
 
 // arm64Insn is an instruction of asmtable.go.
-type arm64Insn struct{ asmInst }
+type arm64Insn struct {
+	asmInst
+	known asmInst // the same with the values that resolve has found
+}
 
+// instruction reads an instruction, or "alias .req register", which is none.
 func (arm64Asm) instruction(s *asmScanner, at int, name string) (asmInsn, *asmError) {
+	if strings.HasPrefix(strings.ToLower(s.src[s.pos:]), ".req") {
+		alias := (&asmScanner{src: s.src, pos: at}).rawWord()
+		s.rawWord()
+		return nil, s.asm.req(s, alias)
+	}
 	inst, err := s.instruction(at, name)
-	return &arm64Insn{inst}, err
+	if err != nil {
+		if asmTable()[name] == nil {
+			err = asmErrorf(at, "unknown instruction '%s'", name)
+		}
+		return nil, err
+	}
+	if err := s.asm.poolOperand(&inst); err != nil {
+		return nil, err
+	}
+	return &arm64Insn{inst, inst}, nil
+}
+
+// resolve can be called again when the places of symbols have changed.
+func (i *arm64Insn) resolve() *asmError {
+	i.known = i.asmInst
+	return i.known.resolve()
 }
 
 func (i *arm64Insn) pending() (bool, *asmError) {
@@ -28,7 +53,7 @@ func (i *arm64Insn) pending() (bool, *asmError) {
 func (*arm64Insn) sizes() []int { return []int{4} }
 
 func (i *arm64Insn) encode(int) ([]byte, []asmFix, *asmError) {
-	word, fix, err := encodeAsm(i.asmInst)
+	word, fix, err := encodeAsm(i.known)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -20,15 +20,14 @@ type laneExceptions struct {
 }
 
 var boundaryExceptions = []laneExceptions{
-	{"ASM", "the assembler still keeps an instruction as an asmInst of the tables, and applies its relocations as words", map[string]string{
+	{"ASM", "directives and literal pools that only A64 has are still in neutral files", map[string]string{
 		"asmdirective.go": `"armv8"*11 "armv9"*6 asmInst asmInst.name*4 asmInst.ops*4 asmOpnd asmOpnd.expr*2 asmOpnd.hasImm
-			asmOpnd.kind*8 asmOpnd.name*4 asmOpnd.pos*4 asmOpnd.wide*2 asmScanner.instruction asmScanner.register*3
-			asmTable elf.R_AARCH64_TLSDESC_ADD elf.R_AARCH64_TLSDESC_CALL elf.R_AARCH64_TLSDESC_LDR opndFP*3 opndImm
+			asmOpnd.kind*8 asmOpnd.name*4 asmOpnd.pos*4 asmOpnd.wide*2 asmScanner.register*3
+			elf.R_AARCH64_TLSDESC_ADD elf.R_AARCH64_TLSDESC_CALL elf.R_AARCH64_TLSDESC_LDR opndFP*3 opndImm
 			opndLiteral opndReg*3`,
 		"asmdriver.go": `"AARCH64" "__ARM_"*5`,
-		"asmfile.go": `asmInst*2 asmInst.name*2 asmInst.pending asmInst.pos*3 asmInst.resolve asmTable elf.R_AARCH64 encNOP
-			encodeAsm*2 relocInsn*2`,
-		"asmmacro.go": `asmScanner.register`,
+		"asmfile.go":   `elf.R_AARCH64 encNOP`,
+		"asmmacro.go":  `asmScanner.register`,
 	}},
 	{"CODE", "the object writer still works on the words and the tables of elfGen, not on a codeResult", map[string]string{
 		"asmgoto.go":   `codeBuilder codeBuilder.labels`,
@@ -87,8 +86,8 @@ var boundaryExceptions = []laneExceptions{
 // pendingHooks are the hooks that no neutral file calls yet, for the lane that
 // is to call them. target_test.go tries those that work already.
 var pendingHooks = map[string]string{
-	"ASM":   "asmArch.directives asmArch.instruction asmInsn.encode asmInsn.pending asmInsn.resolve asmInsn.sizes",
+	"ASM":   "asmArch.directives",
 	"CODE":  "codeArch.genCode",
 	"FRONT": "frontArch.headers",
-	"LINK":  "linkArch.apply linkArch.canApply linkArch.repair linkArch.room linkArch.routines linkRoutine.code pltShape.write",
+	"LINK":  "linkArch.canApply linkArch.repair linkArch.room linkArch.routines linkRoutine.code pltShape.write",
 }
