@@ -351,15 +351,6 @@ func (t *asmTail) bytes(f *asmFrag) []byte {
 	return repeatPattern(int(t.size), t.fill)
 }
 
-// asmNops is n bytes from an address on: zeros up to a multiple of 4, then NOPs.
-func asmNops(from uint64, n int) []byte {
-	out := make([]byte, n)
-	for i := int(-from & 3); i+4 <= n; i += 4 {
-		binary.LittleEndian.PutUint32(out[i:], encNOP())
-	}
-	return out
-}
-
 // asmLEB is v in LEB128, in at least size bytes.
 func asmLEB(v int64, signed bool, size int) []byte {
 	var out []byte
@@ -858,14 +849,6 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 		return asmErrorf(0, "there is no relocation for the value of '%s' in %d bytes", f.expr, f.size)
 	}
 	return a.relocateData(sec, at, typ, v)
-}
-
-func elfR(r elf.R_AARCH64) uint32 { return uint32(r) }
-
-// asmReloc is the relocation that an operand asks for.
-type asmReloc struct {
-	typ uint32
-	val asmValue
 }
 
 // relocateData is relocate for a relocation that no instruction has asked for.

@@ -86,6 +86,15 @@ func (arm64Asm) relocNamed(name string) (uint32, bool) {
 
 func (arm64Asm) nops(from uint64, n int) []byte { return asmNops(from, n) }
 
+// asmNops is n bytes from an address on: zeros up to a multiple of 4, then NOPs.
+func asmNops(from uint64, n int) []byte {
+	out := make([]byte, n)
+	for i := int(-from & 3); i+4 <= n; i += 4 {
+		binary.LittleEndian.PutUint32(out[i:], encNOP())
+	}
+	return out
+}
+
 var arm64CFI = cfiFacts{
 	codeAlign: 4, dataAlign: -8, column: 30, cfaReg: 31,
 	register: func(s *asmScanner, word string) (int64, bool) {

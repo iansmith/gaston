@@ -20,13 +20,8 @@ type laneExceptions struct {
 }
 
 var boundaryExceptions = []laneExceptions{
-	{"ASM", "directives and literal pools that only A64 has are still in neutral files", map[string]string{
-		"asmdirective.go": `"armv8"*11 "armv9"*6 asmInst asmInst.name*4 asmInst.ops*4 asmOpnd asmOpnd.expr*2 asmOpnd.hasImm
-			asmOpnd.kind*8 asmOpnd.name*4 asmOpnd.pos*4 asmOpnd.wide*2 asmScanner.register*3
-			elf.R_AARCH64_TLSDESC_ADD elf.R_AARCH64_TLSDESC_CALL elf.R_AARCH64_TLSDESC_LDR opndFP*3 opndImm
-			opndLiteral opndReg*3`,
+	{"ASM", "the macros that a source for the assembler gets besides those of C: no hook has them, and the contract has to have one", map[string]string{
 		"asmdriver.go": `"AARCH64" "__ARM_"*5`,
-		"asmfile.go":   `elf.R_AARCH64 encNOP`,
 	}},
 	{"CODE", "the object writer still works on the words and the tables of elfGen, not on a codeResult", map[string]string{
 		"asmgoto.go":   `codeBuilder codeBuilder.labels`,
