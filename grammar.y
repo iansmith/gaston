@@ -373,7 +373,7 @@ member_declarator_list
 member_declarator
 	: declarator type_attributes                     { $$ = $1; $$.attrs.add($2) }
 	| declarator ':' const_int_expr type_attributes  { w := $3; $$ = $1; yylex.(*lexer).looseConst("bit-field '" + $1.Name + "' width not an integer constant expression"); $$.width = &w; $$.attrs.add($4) }
-	| ':' const_int_expr                        { w := $2; yylex.(*lexer).looseConst("bit-field '<anonymous>' width not an integer constant expression"); $$ = &Declarator{width: &w} }
+	| ':' const_int_expr type_attributes        { w := $2; yylex.(*lexer).looseConst("bit-field '<anonymous>' width not an integer constant expression"); $$ = &Declarator{width: &w, attrs: $3} }
 	;
 
 /* "packed" between "enum" and the tag or the brace belongs to the type that is

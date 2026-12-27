@@ -381,6 +381,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			unit := size * 8
 			_, align, _ := layoutOf(typeOf(child), defs)
 			if child.BitWidth < 0 { // ":0" closes the container; no packing changes where
+				align = max(align, child.Align) // its own aligned attribute
 				pos, bit = alignUp(bytes(), align), 0
 				run.end(pos)
 				end = max(end, pos)

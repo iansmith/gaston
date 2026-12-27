@@ -9229,7 +9229,7 @@ state 542
 	type_attributes  goto 604
 
 state 543
-	member_declarator:  ':'.const_int_expr 
+	member_declarator:  ':'.const_int_expr type_attributes 
 
 	NUM  shift 152
 	CHAR_LIT  shift 155
@@ -9923,10 +9923,12 @@ state 605
 	ternary_expression  goto 121
 
 state 606
-	member_declarator:  ':' const_int_expr.    (111)
+	member_declarator:  ':' const_int_expr.type_attributes 
+	type_attributes: .    (91)
 
-	.  reduce 111 (src line 376)
+	.  reduce 91 (src line 326)
 
+	type_attributes  goto 636
 
 state 607
 	init_list:  init_list ','.init_entry 
@@ -9954,7 +9956,7 @@ state 607
 	ANDAND  shift 146
 	'('  shift 134
 	'{'  shift 325
-	'}'  shift 636
+	'}'  shift 637
 	'*'  shift 139
 	'['  shift 456
 	'.'  shift 455
@@ -10043,7 +10045,7 @@ state 610
 
 	type_keyword  goto 46
 	struct_or_union  goto 50
-	generic_assoc  goto 637
+	generic_assoc  goto 638
 	type_name  goto 553
 	storage_type_name  goto 209
 	enum_head  goto 51
@@ -10088,7 +10090,7 @@ state 611
 	.  error
 
 	postfix_expr  goto 135
-	assign_expr  goto 638
+	assign_expr  goto 639
 	expression  goto 326
 	primary_expr  goto 149
 	unary_expr  goto 199
@@ -10137,7 +10139,7 @@ state 612
 	.  error
 
 	postfix_expr  goto 135
-	assign_expr  goto 639
+	assign_expr  goto 640
 	expression  goto 326
 	primary_expr  goto 149
 	unary_expr  goto 199
@@ -10181,7 +10183,7 @@ state 616
 state 617
 	label:  CASE ternary_expression ELLIPSIS ternary_expression.':' 
 
-	':'  shift 640
+	':'  shift 641
 	.  error
 
 
@@ -10192,7 +10194,7 @@ state 618
 
 	.  reduce 206 (src line 633)
 
-	substatement  goto 641
+	substatement  goto 642
 	statement_part  goto 505
 
 state 619
@@ -10201,7 +10203,7 @@ state 619
 
 	.  reduce 206 (src line 633)
 
-	substatement  goto 642
+	substatement  goto 643
 	statement_part  goto 505
 
 state 620
@@ -10210,7 +10212,7 @@ state 620
 
 	.  reduce 206 (src line 633)
 
-	statement_part  goto 643
+	statement_part  goto 644
 
 state 621
 	for_stmt:  FOR '(' for_declaration statement_part.opt_expression ';' opt_expression ')' substatement 
@@ -10245,7 +10247,7 @@ state 621
 	.  reduce 263 (src line 803)
 
 	postfix_expr  goto 135
-	opt_expression  goto 644
+	opt_expression  goto 645
 	expression  goto 213
 	comma_expr  goto 570
 	primary_expr  goto 149
@@ -10296,7 +10298,7 @@ state 622
 
 	postfix_expr  goto 135
 	expression  goto 213
-	comma_expr  goto 645
+	comma_expr  goto 646
 	primary_expr  goto 149
 	unary_expr  goto 199
 	cast_expr  goto 132
@@ -10361,7 +10363,7 @@ state 623
 	asm_stmt  goto 409
 	compound_stmt  goto 399
 	postfix_expr  goto 135
-	statement  goto 646
+	statement  goto 647
 	expression_stmt  goto 390
 	selection_stmt  goto 400
 	iteration_stmt  goto 401
@@ -10399,7 +10401,7 @@ state 624
 
 	.  reduce 206 (src line 633)
 
-	substatement  goto 647
+	substatement  goto 648
 	statement_part  goto 505
 
 state 625
@@ -10411,7 +10413,7 @@ state 625
 state 626
 	asm_stmt:  asm_template ':' asm_operands ')'.';' 
 
-	';'  shift 648
+	';'  shift 649
 	.  error
 
 
@@ -10424,7 +10426,7 @@ state 627
 	'['  shift 586
 	.  reduce 238 (src line 704)
 
-	asm_operands  goto 649
+	asm_operands  goto 650
 	asm_operand_list  goto 583
 	asm_operand  goto 584
 
@@ -10435,7 +10437,7 @@ state 628
 	'['  shift 586
 	.  error
 
-	asm_operand  goto 650
+	asm_operand  goto 651
 
 state 629
 	asm_operand:  STRING_LIT '('.comma_expr ')' 
@@ -10470,7 +10472,7 @@ state 629
 
 	postfix_expr  goto 135
 	expression  goto 213
-	comma_expr  goto 651
+	comma_expr  goto 652
 	primary_expr  goto 149
 	unary_expr  goto 199
 	cast_expr  goto 132
@@ -10489,7 +10491,7 @@ state 629
 state 630
 	asm_operand:  '[' ID.']' STRING_LIT '(' comma_expr ')' 
 
-	']'  shift 652
+	']'  shift 653
 	.  error
 
 
@@ -10502,7 +10504,7 @@ state 631
 state 632
 	designator:  '[' const_int_expr ELLIPSIS const_int_expr.']' 
 
-	']'  shift 653
+	']'  shift 654
 	.  error
 
 
@@ -10524,53 +10526,66 @@ state 635
 
 	.  reduce 91 (src line 326)
 
-	type_attributes  goto 654
+	type_attributes  goto 655
 
 state 636
+	type_attributes:  type_attributes.type_attribute 
+	member_declarator:  ':' const_int_expr type_attributes.    (111)
+
+	ATTR_PACKED  shift 52
+	ATTR_ALIGNED  shift 53
+	ATTR_MODE  shift 54
+	ATTR_OTHER  shift 56
+	ATTR_TRANSPARENT  shift 55
+	.  reduce 111 (src line 376)
+
+	type_attribute  goto 178
+
+state 637
 	postfix_expr:  '(' storage_type_name ')' '{' init_list ',' '}'.    (292)
 
 	.  reduce 292 (src line 870)
 
 
-state 637
+state 638
 	generic_assoc_list:  generic_assoc_list ',' generic_assoc.    (361)
 
 	.  reduce 361 (src line 1007)
 
 
-state 638
+state 639
 	generic_assoc:  type_name ':' assign_expr.    (185)
 
 	.  reduce 185 (src line 568)
 
 
-state 639
+state 640
 	generic_assoc:  DEFAULT ':' assign_expr.    (186)
 
 	.  reduce 186 (src line 571)
 
 
-state 640
+state 641
 	label:  CASE ternary_expression ELLIPSIS ternary_expression ':'.    (209)
 
 	.  reduce 209 (src line 643)
 
 
-state 641
+state 642
 	selection_stmt:  IF '(' comma_expr ')' substatement.    (249)
 	selection_stmt:  IF '(' comma_expr ')' substatement.ELSE substatement 
 
-	ELSE  shift 655
+	ELSE  shift 656
 	.  reduce 249 (src line 736)
 
 
-state 642
+state 643
 	iteration_stmt:  WHILE '(' comma_expr ')' substatement.    (252)
 
 	.  reduce 252 (src line 751)
 
 
-state 643
+state 644
 	for_stmt:  FOR '(' opt_expression ';' statement_part.opt_expression ';' opt_expression ')' substatement 
 	opt_expression: .    (263)
 
@@ -10603,7 +10618,7 @@ state 643
 	.  reduce 263 (src line 803)
 
 	postfix_expr  goto 135
-	opt_expression  goto 656
+	opt_expression  goto 657
 	expression  goto 213
 	comma_expr  goto 570
 	primary_expr  goto 149
@@ -10621,78 +10636,78 @@ state 643
 	logical_or_expression  goto 122
 	ternary_expression  goto 198
 
-state 644
+state 645
 	for_stmt:  FOR '(' for_declaration statement_part opt_expression.';' opt_expression ')' substatement 
 
-	';'  shift 657
-	.  error
-
-
-state 645
-	do_while_stmt:  DO substatement WHILE '(' comma_expr.')' ';' 
-	comma_expr:  comma_expr.',' expression 
-
-	')'  shift 658
-	','  shift 336
+	';'  shift 658
 	.  error
 
 
 state 646
+	do_while_stmt:  DO substatement WHILE '(' comma_expr.')' ';' 
+	comma_expr:  comma_expr.',' expression 
+
+	')'  shift 659
+	','  shift 336
+	.  error
+
+
+state 647
 	statement:  label statement_part statement.    (205)
 
 	.  reduce 205 (src line 627)
 
 
-state 647
+state 648
 	switch_stmt:  SWITCH '(' comma_expr ')' substatement.    (257)
 
 	.  reduce 257 (src line 778)
 
 
-state 648
+state 649
 	asm_stmt:  asm_template ':' asm_operands ')' ';'.    (228)
 
 	.  reduce 228 (src line 678)
 
 
-state 649
+state 650
 	asm_stmt:  asm_template ':' asm_operands ':' asm_operands.')' ';' 
 	asm_stmt:  asm_template ':' asm_operands ':' asm_operands.':' asm_clobbers ')' ';' 
 
-	')'  shift 659
-	':'  shift 660
+	')'  shift 660
+	':'  shift 661
 	.  error
 
 
-state 650
+state 651
 	asm_operand_list:  asm_operand_list ',' asm_operand.    (240)
 
 	.  reduce 240 (src line 710)
 
 
-state 651
+state 652
 	asm_operand:  STRING_LIT '(' comma_expr.')' 
 	comma_expr:  comma_expr.',' expression 
 
-	')'  shift 661
+	')'  shift 662
 	','  shift 336
 	.  error
 
 
-state 652
+state 653
 	asm_operand:  '[' ID ']'.STRING_LIT '(' comma_expr ')' 
 
-	STRING_LIT  shift 662
+	STRING_LIT  shift 663
 	.  error
 
 
-state 653
+state 654
 	designator:  '[' const_int_expr ELLIPSIS const_int_expr ']'.    (197)
 
 	.  reduce 197 (src line 604)
 
 
-state 654
+state 655
 	type_attributes:  type_attributes.type_attribute 
 	member_declarator:  declarator ':' const_int_expr type_attributes.    (110)
 
@@ -10705,23 +10720,23 @@ state 654
 
 	type_attribute  goto 178
 
-state 655
+state 656
 	selection_stmt:  IF '(' comma_expr ')' substatement ELSE.substatement 
 	statement_part: .    (206)
 
 	.  reduce 206 (src line 633)
 
-	substatement  goto 663
+	substatement  goto 664
 	statement_part  goto 505
 
-state 656
+state 657
 	for_stmt:  FOR '(' opt_expression ';' statement_part opt_expression.';' opt_expression ')' substatement 
 
-	';'  shift 664
+	';'  shift 665
 	.  error
 
 
-state 657
+state 658
 	for_stmt:  FOR '(' for_declaration statement_part opt_expression ';'.opt_expression ')' substatement 
 	opt_expression: .    (263)
 
@@ -10754,7 +10769,7 @@ state 657
 	.  reduce 263 (src line 803)
 
 	postfix_expr  goto 135
-	opt_expression  goto 665
+	opt_expression  goto 666
 	expression  goto 213
 	comma_expr  goto 570
 	primary_expr  goto 149
@@ -10772,50 +10787,50 @@ state 657
 	logical_or_expression  goto 122
 	ternary_expression  goto 198
 
-state 658
-	do_while_stmt:  DO substatement WHILE '(' comma_expr ')'.';' 
-
-	';'  shift 666
-	.  error
-
-
 state 659
-	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ')'.';' 
+	do_while_stmt:  DO substatement WHILE '(' comma_expr ')'.';' 
 
 	';'  shift 667
 	.  error
 
 
 state 660
+	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ')'.';' 
+
+	';'  shift 668
+	.  error
+
+
+state 661
 	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ':'.asm_clobbers ')' ';' 
 	asm_clobbers: .    (244)
 
-	STRING_LIT  shift 670
+	STRING_LIT  shift 671
 	.  reduce 244 (src line 723)
 
-	asm_clobbers  goto 668
-	asm_clobber_list  goto 669
+	asm_clobbers  goto 669
+	asm_clobber_list  goto 670
 
-state 661
+state 662
 	asm_operand:  STRING_LIT '(' comma_expr ')'.    (241)
 
 	.  reduce 241 (src line 714)
 
 
-state 662
+state 663
 	asm_operand:  '[' ID ']' STRING_LIT.'(' comma_expr ')' 
 
-	'('  shift 671
+	'('  shift 672
 	.  error
 
 
-state 663
+state 664
 	selection_stmt:  IF '(' comma_expr ')' substatement ELSE substatement.    (250)
 
 	.  reduce 250 (src line 740)
 
 
-state 664
+state 665
 	for_stmt:  FOR '(' opt_expression ';' statement_part opt_expression ';'.opt_expression ')' substatement 
 	opt_expression: .    (263)
 
@@ -10848,7 +10863,7 @@ state 664
 	.  reduce 263 (src line 803)
 
 	postfix_expr  goto 135
-	opt_expression  goto 672
+	opt_expression  goto 673
 	expression  goto 213
 	comma_expr  goto 570
 	primary_expr  goto 149
@@ -10866,47 +10881,47 @@ state 664
 	logical_or_expression  goto 122
 	ternary_expression  goto 198
 
-state 665
-	for_stmt:  FOR '(' for_declaration statement_part opt_expression ';' opt_expression.')' substatement 
-
-	')'  shift 673
-	.  error
-
-
 state 666
-	do_while_stmt:  DO substatement WHILE '(' comma_expr ')' ';'.    (256)
-
-	.  reduce 256 (src line 772)
-
-
-state 667
-	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ')' ';'.    (229)
-
-	.  reduce 229 (src line 680)
-
-
-state 668
-	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers.')' ';' 
+	for_stmt:  FOR '(' for_declaration statement_part opt_expression ';' opt_expression.')' substatement 
 
 	')'  shift 674
 	.  error
 
 
-state 669
-	asm_clobbers:  asm_clobber_list.    (243)
-	asm_clobber_list:  asm_clobber_list.',' STRING_LIT 
+state 667
+	do_while_stmt:  DO substatement WHILE '(' comma_expr ')' ';'.    (256)
 
-	','  shift 675
-	.  reduce 243 (src line 721)
+	.  reduce 256 (src line 772)
+
+
+state 668
+	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ')' ';'.    (229)
+
+	.  reduce 229 (src line 680)
+
+
+state 669
+	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers.')' ';' 
+
+	')'  shift 675
+	.  error
 
 
 state 670
+	asm_clobbers:  asm_clobber_list.    (243)
+	asm_clobber_list:  asm_clobber_list.',' STRING_LIT 
+
+	','  shift 676
+	.  reduce 243 (src line 721)
+
+
+state 671
 	asm_clobber_list:  STRING_LIT.    (245)
 
 	.  reduce 245 (src line 726)
 
 
-state 671
+state 672
 	asm_operand:  '[' ID ']' STRING_LIT '('.comma_expr ')' 
 
 	NUM  shift 152
@@ -10939,7 +10954,7 @@ state 671
 
 	postfix_expr  goto 135
 	expression  goto 213
-	comma_expr  goto 676
+	comma_expr  goto 677
 	primary_expr  goto 149
 	unary_expr  goto 199
 	cast_expr  goto 132
@@ -10955,93 +10970,93 @@ state 671
 	logical_or_expression  goto 122
 	ternary_expression  goto 198
 
-state 672
+state 673
 	for_stmt:  FOR '(' opt_expression ';' statement_part opt_expression ';' opt_expression.')' substatement 
 
-	')'  shift 677
+	')'  shift 678
 	.  error
 
 
-state 673
+state 674
 	for_stmt:  FOR '(' for_declaration statement_part opt_expression ';' opt_expression ')'.substatement 
 	statement_part: .    (206)
 
 	.  reduce 206 (src line 633)
 
-	substatement  goto 678
+	substatement  goto 679
 	statement_part  goto 505
 
-state 674
+state 675
 	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ')'.';' 
 
-	';'  shift 679
-	.  error
-
-
-state 675
-	asm_clobber_list:  asm_clobber_list ','.STRING_LIT 
-
-	STRING_LIT  shift 680
+	';'  shift 680
 	.  error
 
 
 state 676
-	asm_operand:  '[' ID ']' STRING_LIT '(' comma_expr.')' 
-	comma_expr:  comma_expr.',' expression 
+	asm_clobber_list:  asm_clobber_list ','.STRING_LIT 
 
-	')'  shift 681
-	','  shift 336
+	STRING_LIT  shift 681
 	.  error
 
 
 state 677
+	asm_operand:  '[' ID ']' STRING_LIT '(' comma_expr.')' 
+	comma_expr:  comma_expr.',' expression 
+
+	')'  shift 682
+	','  shift 336
+	.  error
+
+
+state 678
 	for_stmt:  FOR '(' opt_expression ';' statement_part opt_expression ';' opt_expression ')'.substatement 
 	statement_part: .    (206)
 
 	.  reduce 206 (src line 633)
 
-	substatement  goto 682
+	substatement  goto 683
 	statement_part  goto 505
 
-state 678
+state 679
 	for_stmt:  FOR '(' for_declaration statement_part opt_expression ';' opt_expression ')' substatement.    (254)
 
 	.  reduce 254 (src line 762)
 
 
-state 679
+state 680
 	asm_stmt:  asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'.    (230)
 
 	.  reduce 230 (src line 682)
 
 
-state 680
+state 681
 	asm_clobber_list:  asm_clobber_list ',' STRING_LIT.    (246)
 
 	.  reduce 246 (src line 728)
 
 
-state 681
+state 682
 	asm_operand:  '[' ID ']' STRING_LIT '(' comma_expr ')'.    (242)
 
 	.  reduce 242 (src line 717)
 
 
-state 682
+state 683
 	for_stmt:  FOR '(' opt_expression ';' statement_part opt_expression ';' opt_expression ')' substatement.    (253)
 
 	.  reduce 253 (src line 757)
 
 
 120 terminals, 118 nonterminals
-373 grammar rules, 683/16000 states
+373 grammar rules, 684/16000 states
 0 shift/reduce, 0 reduce/reduce conflicts reported
 217 working sets used
 memory: parser 2497/240000
 449 extra closures
-4489 shift entries, 10 exceptions
-463 goto entries
+4494 shift entries, 10 exceptions
+465 goto entries
 1568 entries saved by goto default
-Optimizer space used: output 3823/240000
-3823 table entries, 1532 zero
-maximum spread: 120, maximum offset: 677
+Optimizer space used: output 3797/240000
+3797 table entries, 1504 zero
+maximum spread: 120, maximum offset: 678

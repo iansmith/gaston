@@ -266,6 +266,7 @@ func (v *vmLayout) placeBits(child *Node, defs map[string]*StructDef) error {
 	}
 	align := alignofCT(typeOf(child), defs)
 	if child.BitWidth < 0 { // ":0"
+		align = max(align, child.Align)
 		v.alignTo(align)
 		v.sd.Align = max(v.sd.Align, align)
 		return nil

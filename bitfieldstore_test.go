@@ -51,3 +51,8 @@ func TestBitFieldStoreUnits(t *testing.T) {
 		}
 	}
 }
+
+// TestUnnamedBitFieldAttributes: "int : 3 __attribute__((aligned(8)));".
+func TestUnnamedBitFieldAttributes(t *testing.T) {
+	sameAsGcc(t, "testdata/bitfield_unnamed_attr.c")
+}
