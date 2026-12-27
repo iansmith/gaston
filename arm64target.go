@@ -431,7 +431,7 @@ func (cb *codeBuilder) linked() (*codeResult, error) {
 			inside = append(inside, fx)
 			continue
 		}
-		types := map[fixupKind]uint32{fixB: rAArch64Jump26, fixBL: rAArch64Call26}
+		types := map[fixupKind]uint32{fixB: rAArch64Jump26, fixBL: rAArch64Call26, fixBcond: rAArch64CondBr19, fixCBZ: rAArch64CondBr19, fixCBNZ: rAArch64CondBr19}
 		if types[fx.kind] == 0 {
 			return nil, fmt.Errorf("undefined label %q", fx.label)
 		}
