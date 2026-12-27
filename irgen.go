@@ -70,7 +70,7 @@ type localInfo struct {
 }
 
 func newIRGen() *irGen {
-	defs := map[string]*StructDef{vaListTag: vaListDef()}
+	defs := map[string]*StructDef{vaListTag: tgt.front.vaList()}
 	addComplexDefs(defs)
 	return &irGen{
 		prog:           &IRProgram{StructDefs: defs},
@@ -312,7 +312,7 @@ func (g *irGen) genFunc(n *Node) {
 
 	// A struct returned in memory: the caller passes the destination address in
 	// X8, which any inner call clobbers, so it is saved in the frame on entry.
-	if n.Type == TypeStruct && abiTypeOf(n.Type, n.StructTag, g.prog.StructDefs).byRef {
+	if n.Type == TypeStruct && tgt.front.resultByRef(n.StructTag, g.prog.StructDefs) {
 		g.addLocal("__x8_save", ptrCType(leafCType(TypeVoid)), 0)
 	}
 
@@ -1144,7 +1144,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		return IRAddr{}
 	case "__builtin_va_copy":
 		dst := g.genExpr(n.Children[0])
-		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(vaListDef().mustSize())})
+		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(tgt.front.vaList().mustSize())})
 		return IRAddr{}
 	case "__builtin_va_end":
 		g.genDiscard(n.Children[0])

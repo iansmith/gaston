@@ -3014,7 +3014,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
-	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+commandTarget.macros()+halfMacros, predefined)
+	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+tgt.front.macros()+halfMacros, predefined)
 	pp.macrosOf = commandTarget
 
 	// Apply the -D and -U options of the command line, in their order.

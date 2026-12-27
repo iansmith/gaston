@@ -125,7 +125,8 @@ func parseArgs(args []string) (*options, error) {
 		"trigraphs": &trigraphsOption,
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
-	floatingOptions, ofast, strictAlign, commandTarget = nil, false, false, archTarget("armv8-a")
+	floatingOptions, ofast, strictAlign = nil, false, false
+	tgt.front.reset()
 	picMode, picLevel, noPLT, defaultVisibility, tlsModelOption = picNone, 0, false, 0, tlsGlobalDynamic
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string

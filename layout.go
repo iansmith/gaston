@@ -39,7 +39,7 @@ func longDoubleCType() *CType {
 func isSignedMem(t TypeKind) bool {
 	switch t {
 	case TypeChar:
-		return plainCharSigned
+		return tgt.facts.charSigned
 	case TypeSignedChar, TypeShort, TypeInt, TypeLong, TypeInt128:
 		return true
 	}

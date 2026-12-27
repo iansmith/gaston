@@ -147,7 +147,7 @@ func newSymTable() *symTable {
 		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypeVoid, IsExtern: true, IsVariadic: true}
 	}
 	declareQuietCompares(st.funcs)
-	st.structDefs[vaListTag] = vaListDef()
+	st.structDefs[vaListTag] = tgt.front.vaList()
 	addComplexDefs(st.structDefs)
 	for name, t := range map[string]TypeKind{
 		"__builtin_fma": TypeDouble, "__builtin_fmaf": TypeFloat, "__builtin_fmal": longDoubleCType().Kind,
@@ -1602,13 +1602,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return st.checkAtomic(n, b, errs)
 		}
 		sig := st.funcs[n.Name]
-		if f := st.intrinsic(n.Name); f != nil && sig == nil {
-			for _, arg := range n.Children {
-				checkExpr(arg, st, errs)
-			}
-			return st.checkIntrinsic(n, f, errs)
-		}
 		if sig == nil {
+			if t, ok := tgt.front.builtins().check(st, n, errs); ok {
+				return t
+			}
 			sig = st.implicitFunc(n, errs)
 		}
 		shown := sourceName(n.Name)

@@ -123,7 +123,7 @@ func ctypeIsVoidPtr(ct *CType) bool {
 func isUnsignedType(t TypeKind) bool {
 	switch t {
 	case TypeChar:
-		return !plainCharSigned
+		return !tgt.facts.charSigned
 	case TypeBool, TypeUnsignedChar, TypeUnsignedShort, TypeUnsignedInt, TypeUnsignedLong, TypeUint128:
 		return true
 	}

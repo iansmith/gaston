@@ -331,7 +331,7 @@ func wideBitField(a, b *Node, errs *[]string) bool {
 // partUnsigned reports whether the integer type t is unsigned; plain char is
 // that on AArch64.
 func partUnsigned(t TypeKind) bool {
-	return isUnsignedType(t) || t == TypeChar && !plainCharSigned
+	return isUnsignedType(t) || t == TypeChar && !tgt.facts.charSigned
 }
 
 // implicitCast is the Op of the cast that convertComplex makes.

@@ -171,7 +171,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 				return true, fmt.Errorf("unrecognized debug output level '%s'", arg)
 			}
 		case name[0] == 'm':
-			return true, o.machineOption(arg, name[1:])
+			return true, tgt.front.machineOption(o, arg, name[1:])
 		case name[0] == 'f':
 			rest := name[1:]
 			// Noted for the predefined macros; accepted or not as below.
