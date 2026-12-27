@@ -57,7 +57,22 @@ const (
 var probeRelocNames = strings.Fields(`NONE 64 32 PC64 PC32 PC8 PLT32 GOTPC32 TPOFF32 GOTTPOFF TLSGD
 	GLOB_DAT JUMP_SLOT RELATIVE COPY TPOFF64 DTPMOD64 DTPOFF64`)
 
-type probeLink struct{}
+type probeLink struct{ got *probeGOT }
+
+// probeGOT says what .got.plt begins with: how long that is, and the words for the
+// module and for the resolver, which the loader writes. base is
+// pltShape.baseInPLT.
+type probeGOT struct {
+	header, module, resolver uint64
+	base                     bool
+}
+
+func (l probeLink) gotShape() probeGOT {
+	if l.got != nil {
+		return *l.got
+	}
+	return probeGOT{header: 24, module: 8, resolver: 16, base: true}
+}
 
 func (probeLink) classify(rtype uint32) relocInfo {
 	switch rtype {
@@ -181,15 +196,16 @@ func (probeLink) dyn() *dynRelocs {
 const (
 	probePLTHeader = 10
 	probePLTEntry  = 12
-	probeGOTHeader = 24
 )
 
-// The header pushes the word 1 of .got.plt and jumps to the address in word 2.
+// The header pushes the word of .got.plt with the module, 1, and jumps to the
+// address in the one with the resolver, 2.
 // An entry jumps to the address in its slot, which leads at first to what is
 // behind that jump: it pushes the number of the entry and jumps to the header.
-func (probeLink) plt() *pltShape {
+func (l probeLink) plt() *pltShape {
+	shape := l.gotShape()
 	return &pltShape{
-		header: probePLTHeader, entry: probePLTEntry, gotHeader: probeGOTHeader, baseInPLT: true,
+		header: probePLTHeader, entry: probePLTEntry, gotHeader: shape.header, baseInPLT: shape.base,
 		lazy: func(plt uint64, i int) uint64 { return plt + probePLTHeader + probePLTEntry*uint64(i) + 5 },
 		write: func(text []byte, plt, got uint64, n int) error {
 			if n > 256 {
@@ -200,10 +216,10 @@ func (probeLink) plt() *pltShape {
 				d := int64(to - (plt + uint64(len(code)) + 5))
 				code = append(code, probeInsn{op: op, n: d}.encode()...)
 			}
-			add(opPushm, got+8)
-			add(opJmpm, got+16)
+			add(opPushm, got+shape.module)
+			add(opJmpm, got+shape.resolver)
 			for i := range n {
-				add(opJmpm, got+probeGOTHeader+8*uint64(i))
+				add(opJmpm, got+shape.header+8*uint64(i))
 				code = append(code, probeInsn{op: opPushi, n: int64(i)}.encode()...)
 				add(opJmp, plt)
 			}

@@ -43,15 +43,17 @@ type probeMachine struct {
 	bound   []string // functions that were bound at their first call
 	calls   map[uint64]int
 	steps   int
+	faulty  bool // it has the fault that probeRepairLink goes round
 }
 
 // Addresses at which the machine does something itself.
 const (
-	probeStop       = 0x7fff0000 // the end of call
-	probeResolver   = 0x7fff0100
-	probeTLSGetAddr = 0x7fff0200
-	probeStackTop   = 0x7ffff0000000
-	probeThread     = 0x7fff00010000
+	probeStop          = 0x7fff0000 // the end of call
+	probeResolver      = 0x7fff0100
+	probeTLSGetAddr    = 0x7fff0200
+	probeTLSDescriptor = 0x7fff0300
+	probeStackTop      = 0x7ffff0000000
+	probeThread        = 0x7fff00010000
 )
 
 func newProbeMachine() *probeMachine {
@@ -145,6 +147,9 @@ func (m *probeMachine) run() (err error) {
 			m.regs[0] = m.tp - mod.tlsOff + m.word(m.regs[1]+8)
 			m.regs[1], m.regs[2], m.regs[3], m.regs[4], m.regs[5] = 0xdead, 0xdead, 0xdead, 0xdead, 0xdead
 			m.pc = m.pop()
+		case probeTLSDescriptor: // it gets its descriptor in r1, and changes nothing but r0
+			m.regs[0] = m.word(m.regs[1] + 8)
+			m.pc = m.pop()
 		default:
 			m.step()
 		}
@@ -207,6 +212,9 @@ func (m *probeMachine) step() {
 			r[i.a] = uint64(i.n)
 		case opAddi:
 			r[i.a] += uint64(i.n)
+			if m.faulty && m.pc%8 == probeFaultyAt {
+				r[i.a]++
+			}
 		case opAdd:
 			r[i.a] += r[i.b]
 		case opExt:
@@ -448,8 +456,9 @@ func (m *probeMachine) link() (err error) {
 			}
 		}
 		if got := mod.dyn[elf.DT_PLTGOT]; got != 0 && !now {
-			m.setWord(mod.base+got+8, uint64(i))
-			m.setWord(mod.base+got+16, probeResolver)
+			shape := tgt.link.(interface{ gotShape() probeGOT }).gotShape()
+			m.setWord(mod.base+got+shape.module, uint64(i))
+			m.setWord(mod.base+got+shape.resolver, probeResolver)
 		}
 	}
 	for _, mod := range m.mods {
@@ -512,6 +521,10 @@ func (m *probeMachine) relocate(mod *probeModule, at uint64) {
 	case rProbeTPOff64:
 		d, off := thread()
 		m.setWord(slot, off-d.tlsOff)
+	case rProbeTLSDescDyn:
+		d, off := thread()
+		m.setWord(slot, probeTLSDescriptor)
+		m.setWord(slot+8, off-d.tlsOff)
 	case rProbeDTPMod64:
 		d, _ := thread()
 		m.setWord(slot, uint64(slices.Index(m.mods, d)+1))
@@ -532,11 +545,13 @@ func (m *probeMachine) address(name string) uint64 {
 }
 
 // runProbe runs an executable with its libraries, which paths names behind it, to
-// its end.
-func runProbe(paths ...string) (*probeMachine, error) {
-	m := newProbeMachine()
+// its end. None but an executable at a fixed address is at the place that it was
+// linked for.
+func runProbe(paths ...string) (*probeMachine, error) { return newProbeMachine().start(paths...) }
+
+func (m *probeMachine) start(paths ...string) (*probeMachine, error) {
 	for i, path := range paths {
-		if _, err := m.load(path, uint64(i)<<28); err != nil {
+		if _, err := m.load(path, uint64(i+5)<<28); err != nil {
 			return m, err
 		}
 	}

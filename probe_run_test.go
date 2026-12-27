@@ -619,6 +619,7 @@ func probePLTCase(*probeBench) error {
 // checkProbePLT decodes a PLT: every entry has to jump by its own slot, whose
 // first content leads back into it, and to give its number to the header.
 func checkProbePLT(text []byte, plt, got uint64, slot func(i int) uint64) error {
+	shape := tgt.link.(interface{ gotShape() probeGOT }).gotShape()
 	at := func(off uint64) (probeInsn, uint64) {
 		i, err := probeDecode(text[min(off, uint64(len(text))):])
 		if err != nil {
@@ -628,7 +629,7 @@ func checkProbePLT(text []byte, plt, got uint64, slot func(i int) uint64) error 
 	}
 	first, one := at(0)
 	second, two := at(5)
-	if first.op != opPushm || one != got+8 || second.op != opJmpm || two != got+16 {
+	if first.op != opPushm || one != got+shape.module || second.op != opJmpm || two != got+shape.resolver {
 		return fmt.Errorf("the header of the PLT: %s", probeText(text[:min(10, len(text))]))
 	}
 	n := (len(text) - probePLTHeader) / probePLTEntry
@@ -640,7 +641,7 @@ func checkProbePLT(text []byte, plt, got uint64, slot func(i int) uint64) error 
 		jump, to := at(off)
 		number, _ := at(off + 5)
 		back, head := at(off + 7)
-		if jump.op != opJmpm || to != got+probeGOTHeader+8*uint64(i) || number.op != opPushi || number.n != int64(i) || back.op != opJmp || head != plt ||
+		if jump.op != opJmpm || to != got+shape.header+8*uint64(i) || number.op != opPushi || number.n != int64(i) || back.op != opJmp || head != plt ||
 			slot(i) != plt+off+5 {
 			return fmt.Errorf("the entry %d of the PLT: %s, and %#x in the slot", i, probeText(text[off:off+probePLTEntry]), slot(i))
 		}
@@ -1095,21 +1096,29 @@ func checkProbeDynamic(path string) error {
 	text, _ := plt.Data()
 	slots, _ := got.Data()
 	relas, _ := rela.Data()
-	n := len(relas) / 24
-	if len(text) != probePLTHeader+n*probePLTEntry || len(slots) != probeGOTHeader+8*n {
+	n, header := len(relas)/24, int(tgt.link.plt().gotHeader)
+	if len(text) != probePLTHeader+n*probePLTEntry || len(slots) != header+8*n {
 		return fmt.Errorf("%d relocations, and %d bytes of PLT and %d of slots", n, len(text), len(slots))
 	}
 	word := func(data []byte, at int) uint64 { return binary.LittleEndian.Uint64(data[at:]) }
-	if err := checkProbePLT(text, plt.Addr, got.Addr, func(i int) uint64 { return word(slots, probeGOTHeader+8*i) }); err != nil {
+	if err := checkProbePLT(text, plt.Addr, got.Addr, func(i int) uint64 { return word(slots, header+8*i) }); err != nil {
 		return err
 	}
 	for i := range n {
-		if at, typ := word(relas, 24*i), uint32(word(relas, 24*i+8)); at != got.Addr+probeGOTHeader+8*uint64(i) || typ != rProbeJumpSlot {
+		if at, typ := word(relas, 24*i), uint32(word(relas, 24*i+8)); at != got.Addr+uint64(header+8*i) || typ != rProbeJumpSlot {
 			return fmt.Errorf("the relocation %d of the PLT is %s at %#x", i, tgt.link.relocName(typ), at)
 		}
 	}
+	if plt.Entsize != probePLTEntry {
+		return fmt.Errorf("the entries of the PLT have %d bytes by its header", plt.Entsize)
+	}
+	begin := ".got.plt"
+	if !tgt.link.plt().baseInPLT {
+		begin = ".got"
+		slots, _ = f.Section(begin).Data()
+	}
 	if dyn := f.Section(".dynamic"); word(slots, 0) != dyn.Addr {
-		return fmt.Errorf(".got.plt begins with %#x, and the dynamic section is at %#x", word(slots, 0), dyn.Addr)
+		return fmt.Errorf("%s begins with %#x, and the dynamic section is at %#x", begin, word(slots, 0), dyn.Addr)
 	}
 	return nil
 }
