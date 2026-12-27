@@ -1107,7 +1107,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		patchData := func(section string, relas []lnkRela, merged []byte, base, off, size uint64) error {
 			for _, rela := range relas {
 				info := tgt.link.classify(rela.rtype)
-				if !info.plain || info.thread && (info.class != relocDTPOff || rela.symIdx == 0) {
+				if !info.plain || info.thread && (info.class != relocDTPOff && info.class != relocTPLocal || rela.symIdx == 0) {
 					return unknown(rela, section)
 				}
 				if rela.offset > size || size-rela.offset < info.size {
@@ -1117,8 +1117,13 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				if err != nil {
 					return err
 				}
-				if ok && info.class == relocDTPOff {
+				switch {
+				case info.thread && !ok:
+					rela.addend = 0
+				case info.class == relocDTPOff:
 					va -= segment
+				case info.class == relocTPLocal:
+					va -= threadPointer
 				}
 				at := off + rela.offset
 				err = tgt.link.apply(merged, at, relocUse{rtype: rela.rtype, addend: rela.addend}, base+at, va)

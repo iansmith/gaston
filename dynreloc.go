@@ -314,11 +314,11 @@ func (l *dynLinker) address(ch *dataChunk, s *dynSym, addend uint64, at func() u
 // dataReloc is both the scan and the application of a relocation of data.
 func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
 	info := tgt.link.classify(rela.rtype)
-	if !info.plain || info.thread && info.class != relocDTPOff {
+	if !info.plain || info.thread && info.class != relocDTPOff && info.class != relocTPLocal {
 		return l.unknown(obj, rela, ch.section)
 	}
 	isAddress := info.class == relocAbs && info.size == addressSize
-	if isAddress && l.direct {
+	if l.direct && (isAddress || info.thread) {
 		return nil
 	}
 	if n := uint64(len(ch.data)); rela.offset > n || n-rela.offset < info.size {
@@ -339,8 +339,24 @@ func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
 		}
 		return nil
 	}
-	if info.class == relocDTPOff && s == nil {
+	if info.thread && s == nil {
 		return l.unknown(obj, rela, ch.section)
+	}
+	if info.class == relocTPLocal && (l.preempted(s) || l.d.kind == kindShared) {
+		// Only the loader knows it, and it writes a whole word.
+		if info.size != addressSize {
+			return fmt.Errorf("linker: %s: %s: %w", obj.path, ch.section, l.notPIC(rela.rtype, s))
+		}
+		if l.scanning {
+			ch.relro = true
+			l.staticTLS = l.staticTLS || l.d.kind == kindShared
+			if l.preempted(s) {
+				l.relocate(tgt.link.dyn().tpOffset, s, place, func() uint64 { return uint64(rela.addend) })
+			} else {
+				l.relocate(tgt.link.dyn().tpOffset, nil, place, func() uint64 { return l.moduleOffset(s) + uint64(rela.addend) })
+			}
+		}
+		return nil
 	}
 	if s != nil && (l.preempted(s) && (l.d.kind == kindShared || info.class == relocDTPOff) || info.class == relocAbs && l.relative(s)) {
 		return fmt.Errorf("linker: %s: %s: %w", obj.path, ch.section, l.notPIC(rela.rtype, s))
@@ -354,8 +370,14 @@ func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
 		return nil
 	}
 	value := l.addr(s)
-	if info.class == relocDTPOff {
+	switch info.class {
+	case relocDTPOff:
 		value = l.moduleOffset(s)
+	case relocTPLocal:
+		value = l.threadOffset(s)
+	}
+	if info.thread && !s.here() {
+		rela.addend = 0
 	}
 	err = tgt.link.apply(ch.out.data, ch.off+rela.offset, relocUse{rtype: rela.rtype, addend: rela.addend}, place(), value)
 	if d := relocRange(0); errors.As(err, &d) {
