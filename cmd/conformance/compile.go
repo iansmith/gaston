@@ -123,7 +123,7 @@ func (cfg *config) compile(t testCase, dir string) result {
 	var refused []string
 	for {
 		// The flags of the execute tests, and the test's own.
-		args = append([]string{"-c", "-w", "-fpermissive", "-o", filepath.Join(dir, "t0.o")}, cfg.headers...)
+		args = append([]string{"-c", "-w", "-o", filepath.Join(dir, "t0.o")}, cfg.headers...)
 		args = append(args, "-I", filepath.Dir(t.sources[0]))
 		args = append(args, flags...)
 		args = append(args, t.sources[0])

@@ -10,9 +10,10 @@ import (
 // folded with math/big and the result reduced to 128 bits.
 
 // extend128 returns the upper half of the canonical value v of the integer
-// type from, converted to a type of 128 bits.
+// type from, converted to a type of 128 bits. A
+// pointer is sign-extended, as with GCC.
 func extend128(v int64, from TypeKind) int64 {
-	if from == TypeUnsignedLong || isAddressType(from) {
+	if from == TypeUnsignedLong {
 		return 0
 	}
 	return v >> 63 // narrower unsigned types are zero-extended in v already

@@ -50,7 +50,7 @@ var visPrograms = []struct {
 		"40: '#pragma GCC visibility push()' must specify 'default', 'internal', 'hidden' or 'protected'",
 	}},
 	// A function declared by its call has no visibility from the pragma.
-	{"implicit", []string{"-fpermissive"}, []string{"2: implicit declaration of function 'not_declared'"}},
+	{"implicit", nil, []string{"2: implicit declaration of function 'not_declared'"}},
 	// push(default) around the system's headers, as libraries have it.
 	{"include", nil, nil},
 }

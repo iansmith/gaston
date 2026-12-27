@@ -67,17 +67,17 @@ func TestAtomicTypeErrors(t *testing.T) {
 		{"member through a pointer", "int f(_Atomic struct pair *p) { return p->b; }",
 			"accessing a member 'b' of an atomic structure", "warns, and reads the member alone"},
 		{"pointer to plain", "_Atomic int a; int *p = &a;",
-			"initialization of incompatible pointer types: one target is _Atomic", "warns"},
+			"warning: initialization of incompatible pointer types: one target is _Atomic", "warns"},
 		{"pointer to atomic", "int i; void f(void) { _Atomic int *q; q = &i; }",
-			"assignment of incompatible pointer types: one target is _Atomic", "warns"},
+			"warning: assignment of incompatible pointer types: one target is _Atomic", "warns"},
 		{"redeclared", "extern int x; _Atomic int x;", "x", ""},
 
 		// gcc keeps _Atomic in a function type, where other qualifiers go.
 		{"return type", "_Atomic int f(void); int f(void);", "conflicting types for 'f'", ""},
 		{"return type of a typedef", "typedef _Atomic int ai; int f(void); ai f(void) { return 1; }", "conflicting types for 'f'", ""},
 		{"parameter", "int g(_Atomic int a); int g(int a);", "conflicting types for 'g'", ""},
-		{"pointer to function", "_Atomic int f(void); int (*p)(void) = f;", "initialization of incompatible pointer types", "warns"},
-		{"pointer to function with parameter", "int g(_Atomic int a); int (*p)(int) = g;", "initialization of incompatible pointer types", "warns"},
+		{"pointer to function", "_Atomic int f(void); int (*p)(void) = f;", "warning: initialization of incompatible pointer types", "warns"},
+		{"pointer to function with parameter", "int g(_Atomic int a); int (*p)(int) = g;", "warning: initialization of incompatible pointer types", "warns"},
 		{"narrow parameter without prototype", "int g(); int g(_Atomic short a) { return a; }", "conflicting types for 'g'", ""},
 		{"old-style, then prototype", "int g(a) _Atomic short a; { return a; } int g(int);", "prototype for 'g' declares argument 1 with incompatible type", ""},
 		{"old-style float, then prototype", "int g(a) _Atomic float a; { return a; } int g(double);", "prototype for 'g' declares argument 1 with incompatible type", ""},
@@ -85,7 +85,11 @@ func TestAtomicTypeErrors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src := decls + tt.src + "\n"
-			if got := compileErrorAll(t, src); !strings.Contains(got, tt.want) {
+			compile := compileErrorAll
+			if strings.HasPrefix(tt.want, "warning: ") {
+				compile = complaint
+			}
+			if got := compile(t, src); !strings.Contains(got, tt.want) {
 				t.Errorf("got error %q, want %q", got, tt.want)
 			}
 			if os.Getenv("GASTON_CHECK_GCC") != "" {

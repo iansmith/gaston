@@ -1235,14 +1235,14 @@ func (g *irGen) alloc128Slot() IRAddr {
 }
 
 // widen128 converts an integer of type srcType to a 128-bit slot, extending it
-// according to the signedness of srcType.
+// according to the signedness of srcType. A pointer is sign-extended, as with GCC.
 func (g *irGen) widen128(addr IRAddr, srcType TypeKind) IRAddr {
 	if is128(srcType) {
 		return addr
 	}
 	slot := g.alloc128Slot()
 	op := IR128FromI64
-	if srcType == TypeUnsignedLong || isAddressType(srcType) {
+	if srcType == TypeUnsignedLong {
 		op = IR128FromU64
 	}
 	g.emit(Quad{Op: op, Dst: slot, Src1: addr})

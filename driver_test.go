@@ -273,10 +273,6 @@ func TestDriverWarnings(t *testing.T) {
 		"nodisc":   {"unused-result", "[[nodiscard]] int f(void); void g(void) { f(); }\n"},
 		"unused":   {"unused-result", "__attribute__((warn_unused_result)) int f(void); void g(void) { f(); }\n"},
 	}
-	// These are errors without any option, as with gcc 14 and unlike gcc 13.
-	// The call of an undeclared function is gcc 13's warning: see
-	// TestOldCOptions.
-	errorByDefault := map[string]bool{"incompat": true, "intconv": true}
 	files := map[string]string{}
 	for name, s := range sources {
 		files[name+".c"] = s.src
@@ -288,16 +284,9 @@ func TestDriverWarnings(t *testing.T) {
 			"-Werror", "-w -Werror", "-Werror -w", "-Werror=" + c, "-Werror=" + c + " -w",
 			"-Werror -Wno-" + c, "-Werror -Wno-error=" + c, "-Wno-error=" + c + " -Werror",
 			"-Wno-error=" + c, "-Wno-" + c, "-Werror -Wno-error", "-Wall -Werror", "-pedantic -Werror",
-			"-Werror=" + c + " -Wno-error=" + c, "-Wno-error=" + c + " -Werror=" + c,
-		}
-		if !errorByDefault[name] {
-			options = append(options, "")
+			"-Werror=" + c + " -Wno-error=" + c, "-Wno-error=" + c + " -Werror=" + c, "",
 		}
 		for _, opts := range options {
-			// gcc 14 and gaston make these errors again after -Wno-error.
-			if errorByDefault[name] && (!strings.Contains(opts, c) || strings.Contains(opts, "-w")) {
-				continue
-			}
 			args := append(strings.Fields(opts), "-c", "-o", os.DevNull, name+".c")
 			got := runIn(t, dir, bin, args...)
 			if checkGcc() {
@@ -310,7 +299,7 @@ func TestDriverWarnings(t *testing.T) {
 			}
 		}
 		if got := runIn(t, dir, bin, "-Werror="+c, "-c", "-o", os.DevNull, name+".c"); got.status == 0 ||
-			!errorByDefault[name] && !strings.Contains(got.stderr, "error:") {
+			!strings.Contains(got.stderr, "error:") {
 			t.Errorf("%s: -Werror=%s: status %d: %s", name, c, got.status, got.stderr)
 		}
 	}
@@ -638,6 +627,7 @@ func TestDriverOptions(t *testing.T) {
 		{"-fstack-protector-strong", warns, false},
 		{"-fstack-usage", warns, false},
 		{"-fno-rtti", warns, true},
+		{"-fpermissive", warns, true},
 		{"-fprofile-arcs", warns, false},
 		{"--coverage", warns, false},
 		{"-flto", warns, false},

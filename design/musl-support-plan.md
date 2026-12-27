@@ -287,8 +287,7 @@ Open defects with an owner:
   does not define (`_FloatN`, decimal, PIC) and the values that differ, each with its reason.
 - Accepted where gcc rejects: a call of something that is not a function (`g()(2)`); `_Bool b = 2i;`
   at file scope.
-- `-Wno-pointer-sign -pedantic-errors` still reports the signedness complaint;
-  `-w` does not silence the errors that gcc 14 made errors.
+- `-Wno-pointer-sign -pedantic-errors` still reports the signedness complaint.
 
 Known differences from gcc with no owner yet:
 

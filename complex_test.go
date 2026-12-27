@@ -182,6 +182,11 @@ func TestComplexFold(t *testing.T) {
 // TestComplexErrors: what gcc rejects of complex operands, and the two things
 // that gcc has and gaston has not: complex integer types and _Imaginary.
 func TestComplexErrors(t *testing.T) {
+	for _, src := range []string{"double _Complex z; float _Complex *p = &z;", "double _Complex z; double (*p)[2] = &z;"} {
+		if got := complaint(t, src); !strings.Contains(got, "warning: initialization of incompatible pointer types") {
+			t.Errorf("%s\n\tgot %q", src, got)
+		}
+	}
 	checkRejected(t, []rejectedProgram{
 		{"_Imaginary double x;", "_Imaginary types are not supported"},
 		{"double _Imaginary x;", "_Imaginary types are not supported"},
@@ -223,8 +228,6 @@ func TestComplexErrors(t *testing.T) {
 		{"double _Complex f(int c, double _Complex z, char *p) { return c ? z : p; }", "a pointer used where a complex value was expected"},
 		{"const double _Complex z = 1; void f(void) { z = 2; }", "assignment of read-only variable 'z'"},
 		{"double _Complex z; double _Complex w = z;", "initializer must be a constant"},
-		{"double _Complex z; float _Complex *p = &z;", "incompatible pointer types"},
-		{"double _Complex z; double (*p)[2] = &z;", "incompatible pointer types"},
 		{"double _Complex z; int a[_Generic(z, float _Complex: 1, long double _Complex: 2)];", "not compatible with any association"},
 		{"int a = _Generic(1, double _Complex: 1, _Complex double: 2, default: 3);", "two compatible types"},
 

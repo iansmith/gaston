@@ -197,7 +197,6 @@ func TestForDeclarationC90(t *testing.T) {
 		{"-std=gnu90 -pedantic", c90},
 		{"-std=iso9899:199409", c90},
 		{"-std=c89 -pedantic-errors -Wno-pedantic", c90},
-		{"-std=gnu89 -fpermissive", c90},
 	} {
 		for _, cc := range compilers {
 			r := runIn(t, dir, cc, append(strings.Fields(tt.opts), "-isystem", "sys", "-c", "-o", os.DevNull, "t.c")...)

@@ -19,5 +19,5 @@ void main(void) {
 
     p  = &x;
     pp = &p;      /* T2 = &T1  ✓  (int** = &(int*)) */
-    sp = pp;      /* ERROR: T2(=int**) != U2(=char**) */
+    sp = pp;      /* WARNING: T2(=int**) != U2(=char**) */
 }

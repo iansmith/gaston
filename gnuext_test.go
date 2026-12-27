@@ -12,13 +12,30 @@ const gnuExtDecls = `struct s { int a; unsigned bf : 3; } sv; union u { int a; d
 int arr[3], iv, *ip; double dv; void vf(void); int f(int); typedef int T;
 `
 
+// complaint compiles src and returns the text of its error or, if there is
+// none, the warnings, without the one that a declaration is of another type
+// than the built-in function.
+func complaint(t *testing.T, src string) string {
+	t.Helper()
+	err, warnings := compileWarnings(t, src)
+	if err != "" {
+		return err
+	}
+	var rest []string
+	for _, line := range strings.Split(strings.TrimSpace(warnings), "\n") {
+		if !strings.Contains(line, "conflicting types for built-in function") {
+			rest = append(rest, line)
+		}
+	}
+	return strings.Join(rest, "\n")
+}
+
 // TestCondOmittedMismatch: "x ?: y" is "x ? x : y" for the types as well. gcc
-// 13 on this host warns "pointer/integer type mismatch in conditional
-// expression", which gcc 14 made an error.
+// 13 warns "pointer/integer type mismatch in conditional expression".
 func TestCondOmittedMismatch(t *testing.T) {
 	for _, stmt := range []string{"iv ?: ip;", "ip ?: iv;", "ip ?: 1;"} {
-		got := compileError(t, gnuExtDecls+"void test(void) {\n"+stmt+"\n}\n")
-		if !strings.Contains(got, "pointer/integer type mismatch in conditional expression") {
+		got := complaint(t, gnuExtDecls+"void test(void) {\n"+stmt+"\n}\n")
+		if !strings.Contains(got, "warning: pointer/integer type mismatch in conditional expression") {
 			t.Errorf("%s\n\tgot %q", stmt, got)
 		}
 	}
@@ -482,17 +499,16 @@ func TestLabelDistanceLimits(t *testing.T) {
 
 // TestInt128ConstantLimits: what a 128-bit constant cannot be. gcc 13 on this
 // host accepts both: the first with the warning "assignment to 'int *' from
-// '__int128' makes pointer from integer without a cast" (an error in gcc 14;
-// the value is not a null pointer constant, its lower half only is zero), the
-// second by giving the enumeration a 128-bit type, which gaston does only when
+// '__int128' makes pointer from integer without a cast" (the
+// value is not a null pointer constant, its lower half only is zero), the second by giving the enumeration a 128-bit type, which gaston does only when
 // each constant fits 64 bits.
 func TestInt128ConstantLimits(t *testing.T) {
 	for _, tt := range []struct{ stmt, want string }{
-		{"ip = (__int128)1 << 64;", "assignment of non-pointer to pointer type"},
+		{"ip = (__int128)1 << 64;", "warning: assignment of non-pointer to pointer type"},
 		{"enum { E = (__int128)1 << 70 };", "not an integer constant expression: its value does not fit in 64 bits"},
 		{"enum { E = (unsigned __int128)1 << 63, F = -((__int128)1 << 63) };", ""},
 	} {
-		got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n")
+		got := complaint(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n")
 		if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
 		}
@@ -511,8 +527,8 @@ func TestRangeDesignatorReports(t *testing.T) {
 		{"int a[4] = { [0 ... 3] = nonesuch };", "test.c:4: undefined variable 'nonesuch'"},
 		{"struct s a[4] = { [0 ... 3].a = nonesuch };", "test.c:4: undefined variable 'nonesuch'"},
 		{"struct s a[4] = { [0 ... 3] = { nonesuch } };", "test.c:4: undefined variable 'nonesuch'"},
-		{"int *a[4] = { [0 ... 3] = 5 };", "test.c:4: initialization of non-pointer to pointer type"},
-		{"struct s a[4] = { [0 ... 3].a = ip };", "test.c:4: initialization of pointer to non-pointer type"},
+		{"int *a[4] = { [0 ... 3] = 5 };", "test.c:4: warning: initialization of non-pointer to pointer type"},
+		{"struct s a[4] = { [0 ... 3].a = ip };", "test.c:4: warning: initialization of pointer to non-pointer type"},
 		{"struct s a[4] = { [0 ... 3] = uv };", "test.c:4: scalar initialized from a struct"},
 		{"int a[] = { [0 ... 0x7fffffffffffffff] = 1 };", "test.c:4: initializer: the type is larger than any object"},
 		{"struct s a[] = { [0 ... 0x7fffffffffffffff].a = 1 };", "test.c:4: initializer: the type is larger than any object"},
@@ -525,7 +541,7 @@ func TestRangeDesignatorReports(t *testing.T) {
 		{"struct s a[] = { [0 ... 1048577].a = iv, [7].bf = 1 }; static struct s b[1048578] = { [0 ... 1048577] = 1, 2 };", ""},
 		{"static char a[4][1 << 21] = { [0 ... 1][0 ... (1 << 21) - 1] = 1 }; struct s b[1 << 21] = { [0 ... (1 << 21) - 1] = { iv, 2 } };", ""},
 	} {
-		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); got != tt.want {
+		if got := complaint(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); got != tt.want {
 			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
 		}
 	}
@@ -534,7 +550,7 @@ func TestRangeDesignatorReports(t *testing.T) {
 // TestTypedOverflowPointer: the l and the ll forms of the typed overflow
 // builtins store through pointers to different types, long and long long.
 // gcc 13 on this host warns "passing argument 3 of '__builtin_smulll_overflow'
-// from incompatible pointer type", which gcc 14 made an error.
+// from incompatible pointer type".
 func TestTypedOverflowPointer(t *testing.T) {
 	for _, tt := range []struct{ stmt, name string }{
 		{"long l; __builtin_smulll_overflow(iv, 2, &l);", "__builtin_smulll_overflow"},
@@ -543,8 +559,8 @@ func TestTypedOverflowPointer(t *testing.T) {
 		{"unsigned long long ull; __builtin_usubl_overflow(iv, 2, &ull);", "__builtin_usubl_overflow"},
 		{"unsigned u; __builtin_sadd_overflow(iv, 2, &u);", ""},
 	} {
-		got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n")
-		want := "'" + tt.name + "' arg 3: passing of incompatible pointer types"
+		got := complaint(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n")
+		want := "warning: '" + tt.name + "' arg 3: passing of incompatible pointer types"
 		if tt.name == "" {
 			want = "" // the signedness alone is a warning with -pedantic
 		}
@@ -591,7 +607,7 @@ func compileWarnings(t *testing.T, src string) (errText, warnings string) {
 // accepted with the warning that gcc 13 gives.
 func TestExpectPointerWarns(t *testing.T) {
 	got, warnings := compileWarnings(t, gnuExtDecls+"int test(void) {\nif (__builtin_expect(ip, 1)) return 1;\nreturn __builtin_expect(iv, 0) != 0;\n}\n")
-	want := "test.c:4: warning: passing argument 1 of '__builtin_expect' makes integer from pointer without a cast\n"
+	want := "test.c:4: warning: '__builtin_expect' arg 1: passing of pointer to non-pointer type\n"
 	if got != "" || warnings != want {
 		t.Errorf("error %q, warnings %q, want %q", got, warnings, want)
 	}
@@ -602,7 +618,7 @@ func TestExpectPointerWarns(t *testing.T) {
 // diagnostic for the statements without one here, with -Wall -Wextra too, and
 // "passing argument 1 of '__builtin_memcpy' discards 'const' qualifier from
 // pointer target type" and "from incompatible pointer type" for the others
-// (warnings both; gcc 14 made the second an error).
+// (warnings both).
 func TestBuiltinPrototypes(t *testing.T) {
 	const decls = "const char *cs; const void *cv; const int *ci; const unsigned char *cu; char buf[8], *s; void *v; int *ip;\n"
 	for _, tt := range []struct{ stmt, err, warning string }{
@@ -616,8 +632,8 @@ func TestBuiltinPrototypes(t *testing.T) {
 		{"__builtin_strcpy(cs, buf);", "", "test.c:3: warning: '__builtin_strcpy' arg 1: passing discards 'const' qualifier from pointer target type\n"},
 		{"__builtin_memset(cv, 0, 1);", "", "test.c:3: warning: '__builtin_memset' arg 1: passing discards 'const' qualifier from pointer target type\n"},
 		{"__builtin_free(cs);", "", "test.c:3: warning: '__builtin_free' arg 1: passing discards 'const' qualifier from pointer target type\n"},
-		{"__builtin_strlen(ip);", "test.c:3: '__builtin_strlen' arg 1: passing of incompatible pointer types", ""},
-		{"__builtin_strcpy(ip, cs);", "test.c:3: '__builtin_strcpy' arg 1: passing of incompatible pointer types", ""},
+		{"__builtin_strlen(ip);", "", "test.c:3: warning: '__builtin_strlen' arg 1: passing of incompatible pointer types\n"},
+		{"__builtin_strcpy(ip, cs);", "", "test.c:3: warning: '__builtin_strcpy' arg 1: passing of incompatible pointer types\n"},
 		{"__builtin_memcpy(ip, ci, 4); __builtin_memset(ip, 0, 4); __builtin_memcmp(ip, cu, 4);", "", ""},
 	} {
 		err, warnings := compileWarnings(t, decls+"void test(void) {\n"+tt.stmt+"\n}\n")
@@ -633,17 +649,17 @@ func TestBuiltinPrototypes(t *testing.T) {
 // built-in function 'memcpy'; expected ..." at each of these declarations and
 // gives the calls the diagnostics that are here, with the name that was
 // called: "passing argument 1 of '__builtin_strlen' makes pointer from integer
-// without a cast" (a warning there, an error in gcc 14), "too many arguments
+// without a cast" (a warning), "too many arguments
 // to function '__builtin_malloc'" (an error).
 func TestBuiltinOwnPrototype(t *testing.T) {
 	const decls = "const char *cs; const int *ci; char buf[8], *s; void *v; int *ip;"
 	for _, tt := range []struct{ decl, stmt, err string }{
 		{"char *memcpy(char *, const char *, int);", "__builtin_memcpy(ip, ci, 4);", ""},
 		{"char *memcpy(char *, const char *, int);", "memcpy(ip, ci, 4);",
-			"test.c:3: 'memcpy' arg 1: passing of incompatible pointer types\ntest.c:3: 'memcpy' arg 2: passing of incompatible pointer types"},
+			"test.c:3: warning: 'memcpy' arg 1: passing of incompatible pointer types\ntest.c:3: warning: 'memcpy' arg 2: passing of incompatible pointer types"},
 		{"int strlen(int);", "strlen(5); __builtin_strlen(cs);", ""},
-		{"int strlen(int);", "__builtin_strlen(5);", "test.c:3: '__builtin_strlen' arg 1: passing of non-pointer to pointer type"},
-		{"int strlen(int);", "strlen(cs);", "test.c:3: 'strlen' arg 1: passing of pointer to non-pointer type"},
+		{"int strlen(int);", "__builtin_strlen(5);", "test.c:3: warning: '__builtin_strlen' arg 1: passing of non-pointer to pointer type"},
+		{"int strlen(int);", "strlen(cs);", "test.c:3: warning: 'strlen' arg 1: passing of pointer to non-pointer type"},
 		{"static int strlen(int x) { return x; }", "__builtin_strlen(cs); strlen(1);", ""},
 		{"double abs(double);", "ip = __builtin_abs(1.5) ? ip : 0; s = (char *)0 + __builtin_abs(-2);", ""},
 		{"void *malloc(int, int);", "v = __builtin_malloc(8); v = malloc(8, 1);", ""},
@@ -654,7 +670,7 @@ func TestBuiltinOwnPrototype(t *testing.T) {
 		err, warnings := compileWarnings(t, decls+" "+tt.decl+"\nvoid test(void) {\n"+tt.stmt+"\n}\n")
 		// Each declaration is of another type than the built-in function's,
 		// which is said once.
-		if err != tt.err || builtinConflicts(warnings) != 1 {
+		if complaint(t, decls+" "+tt.decl+"\nvoid test(void) {\n"+tt.stmt+"\n}\n") != tt.err || builtinConflicts(warnings) != 1 {
 			t.Errorf("%s %s\n\tgot error %q, warnings %q\n\twant error %q", tt.decl, tt.stmt, err, warnings, tt.err)
 		}
 	}
@@ -675,8 +691,7 @@ func TestBuiltinOwnPrototype(t *testing.T) {
 // first group without a diagnostic and says for the others what is here: its
 // "built-in function '__builtin_expect' must be directly called" and "lvalue
 // required" are errors, "initialization of 'char * (*)(char *, const char *)'
-// from pointer to '__builtin_memcpy' with incompatible type" is a warning
-// there and an error in gcc 14.
+// from pointer to '__builtin_memcpy' with incompatible type" is a warning.
 func TestBuiltinAddress(t *testing.T) {
 	for _, tt := range []struct{ src, err string }{
 		{"void (*p)(void *, void *) = __builtin___clear_cache;", ""},
@@ -723,10 +738,10 @@ func TestBuiltinAddress(t *testing.T) {
 		{"void *p = &__builtin_expect;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
 		{"__typeof__(&__builtin_expect) p;", "test.c:1: built-in function '__builtin_expect' must be directly called"},
 		{"int f(void) { return __builtin_expect ? 1 : 2; }", "test.c:1: built-in function '__builtin_expect' must be directly called"},
-		{"char *(*p)(char *, const char *) = __builtin_memcpy;", "test.c:1: initialization of incompatible pointer types"},
-		{"int (*p)(double) = __builtin_abs;", "test.c:1: initialization of incompatible pointer types"},
-		{"double abs(double); double (*p)(double) = __builtin_abs;", "test.c:1: initialization of incompatible pointer types"},
-		{"int (*p)(int) = __builtin_exit;", "test.c:1: initialization of incompatible pointer types"},
+		{"char *(*p)(char *, const char *) = __builtin_memcpy;", "test.c:1: warning: initialization of incompatible pointer types"},
+		{"int (*p)(double) = __builtin_abs;", "test.c:1: warning: initialization of incompatible pointer types"},
+		{"double abs(double); double (*p)(double) = __builtin_abs;", "test.c:1: warning: initialization of incompatible pointer types"},
+		{"int (*p)(int) = __builtin_exit;", "test.c:1: warning: initialization of incompatible pointer types"},
 		{"void f(void) { __builtin_memcpy = 0; }", "test.c:1: lvalue required as left operand of assignment"},
 		{"void f(void) { __builtin_memcpy++; }", "test.c:1: lvalue required as increment operand"},
 		// gcc: "'__builtin_foo' undeclared", and "must be directly called" for the two after it
@@ -735,21 +750,16 @@ func TestBuiltinAddress(t *testing.T) {
 		{"void *p = __builtin_object_size;", "test.c:1: undefined variable '__builtin_object_size'"},
 	} {
 		err, warnings := compileWarnings(t, tt.src+"\n")
-		if first, _, _ := strings.Cut(err, "\n"); first != tt.err || builtinConflicts(warnings) != strings.Count(tt.src, "double abs(double);") {
+		if first, _, _ := strings.Cut(complaint(t, tt.src+"\n"), "\n"); first != tt.err || builtinConflicts(warnings) != strings.Count(tt.src, "double abs(double);") {
 			t.Errorf("%s\n\tgot error %q, warnings %q\n\twant error %q", tt.src, err, warnings, tt.err)
 		}
 	}
 }
 
-// builtinConflicts returns the number of warnings in the compiler's output
-// warnings if each is "conflicting types for built-in function", -1 if there
-// is another.
+// builtinConflicts returns the number of warnings "conflicting types for
+// built-in function" in the compiler's output warnings.
 func builtinConflicts(warnings string) int {
-	n := strings.Count(warnings, ": warning: conflicting types for built-in function '")
-	if n != strings.Count(warnings, "\n") {
-		return -1
-	}
-	return n
+	return strings.Count(warnings, ": warning: conflicting types for built-in function '")
 }
 
 // TestVLAMember: a member may be a variable length array (GNU), in a function
@@ -821,7 +831,7 @@ func TestVLAMember(t *testing.T) {
 // builtinRow is a use of a built-in function: accepted where want is "", else
 // refused with that error. gcc is what gcc 13 does with it: "" for accepted
 // without a warning, the option of the warning where it only warns
-// (-Wint-conversion, an error from gcc 14 on), else the text of its error.
+// (-Wint-conversion), else the text of its error.
 type builtinRow struct{ src, want, gcc string }
 
 // checkBuiltinRows compiles the rows, and with GASTON_CHECK_GCC asks gcc.
@@ -863,12 +873,12 @@ func checkBuiltinRows(t *testing.T, tests []builtinRow) {
 
 // TestObjectSizeNull: the first argument of __builtin_object_size is a
 // pointer or a null pointer constant, of which no object is known. Any other
-// integer is gcc 13's warning and gcc 14's error, and the error here.
+// integer is a warning.
 func TestObjectSizeNull(t *testing.T) {
 	checkBuiltinRows(t, []builtinRow{
 		{"long f(void) { return __builtin_object_size(0, 0) + __builtin_object_size((void *)0, 1) + __builtin_dynamic_object_size(0, 2); }", "", ""},
-		{"long f(void) { return __builtin_object_size(5, 0); }", "'__builtin_object_size': the first argument is not a pointer", "-Wint-conversion"},
-		{"long f(int x) { return __builtin_object_size(x, 0); }", "'__builtin_object_size': the first argument is not a pointer", "-Wint-conversion"},
+		{"long f(void) { return __builtin_object_size(5, 0); }", "", "-Wint-conversion"},
+		{"long f(int x) { return __builtin_object_size(x, 0); }", "", "-Wint-conversion"},
 		{"long f(double d) { return __builtin_object_size(d, 0); }", "'__builtin_object_size': the first argument is not a pointer", "incompatible type for argument 1"},
 		{"struct S { int a; } s; long f(void) { return __builtin_object_size(s, 0); }", "'__builtin_object_size': the first argument is not a pointer", "incompatible type for argument 1"},
 	})
@@ -884,13 +894,13 @@ func TestStackBuiltins(t *testing.T) {
 		{"void *f(void) { return __builtin_extract_return_addr(__builtin_return_address(0)); }", "", ""},
 		{"void f(void) { int *p = __builtin_stack_save(); __builtin_stack_restore(p); }", "", ""},
 		{"void g(void *, int); int f(int i) { char *p = __builtin_stack_save(); void *q = __builtin_alloca(i); g(q, i); __builtin_stack_restore(p); return 6; }", "", ""},
-		{"void *f(int c) { return __builtin_extract_return_addr(c); }", "arg 1: passing of non-pointer to pointer type", "-Wint-conversion"},
+		{"void *f(int c) { return __builtin_extract_return_addr(c); }", "", "-Wint-conversion"},
 		{"void *f(void) { return __builtin_extract_return_addr(); }", "expects 1 args, got 0", "too few arguments to function"},
 		{"void *f(char *c) { return __builtin_frob_return_addr(c, 1); }", "expects 1 args, got 2", "too many arguments to function"},
 		{"void f(void) { __builtin_stack_save(1); }", "expects 0 args, got 1", "too many arguments to function"},
 		{"void f(void) { __builtin_stack_restore(); }", "expects 1 args, got 0", "too few arguments to function"},
-		{"void f(void) { __builtin_stack_restore(5); }", "arg 1: passing of non-pointer to pointer type", "-Wint-conversion"},
-		{"void f(void) { long x = __builtin_stack_save(); }", "initialization of pointer to non-pointer type", "-Wint-conversion"},
+		{"void f(void) { __builtin_stack_restore(5); }", "", "-Wint-conversion"},
+		{"void f(void) { long x = __builtin_stack_save(); }", "", "-Wint-conversion"},
 	})
 }
 
