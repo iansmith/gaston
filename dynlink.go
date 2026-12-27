@@ -618,7 +618,7 @@ func (l *dynLinker) bind() error {
 		s.label, s.typ, s.vis = true, elf.STT_FUNC, elf.STV_HIDDEN
 		l.symbol("getauxval").refs = true
 		ch := &dataChunk{section: ".init_array.0", data: make([]byte, 8), size: 8, align: 8,
-			relas: []lnkRela{{0, 1, rAArch64Abs64, 0}}}
+			relas: []lnkRela{{0, 1, tgt.link.dyn().abs, 0}}}
 		obj := &objFile{path: linkerSupplied, chunks: []*dataChunk{ch}, syms: []lnkSym{{}, {name: lseInit, binding: elf.STB_GLOBAL}}}
 		l.objs = append(l.objs, obj)
 		l.bySym[obj] = []*dynSym{nil, s}
@@ -806,7 +806,7 @@ func (l *dynLinker) target(obj *objFile, rela lnkRela, section string) (*dynSym,
 			l.undefs[fmt.Sprintf("'%s' (referenced by %s)", s.name, obj.path)] = true
 		}
 	}
-	if (s.here() || s.lib != nil) && isTPRel(rela.rtype) != s.thread {
+	if (s.here() || s.lib != nil) && tgt.link.classify(rela.rtype).class.thread() != s.thread {
 		return nil, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, s.name)
 	}
 	return s, nil
@@ -839,7 +839,7 @@ func (l *dynLinker) relative(s *dynSym) bool { return l.d.pic() && s != nil && s
 // tpRel is the distance of a thread-local object of the executable from the
 // thread pointer.
 func (l *dynLinker) tpRel(addr uint64) uint64 {
-	return addr - l.tlsStart + tpOffset(l.tlsStart, l.tlsAlign)
+	return addr - l.tlsStart + tgt.link.tpOffset(l.tlsStart, l.tlsMem, l.tlsAlign)
 }
 
 func (l *dynLinker) slot(size uint64) uint64 {
@@ -873,9 +873,9 @@ func (l *dynLinker) gotEntry(s *dynSym) uint64 {
 		value := func() uint64 { return l.addr(s) }
 		switch {
 		case l.preempted(s):
-			l.relocate(rAArch64GlobDat, s, l.gotAt(s.got), nil)
+			l.relocate(tgt.link.dyn().globDat, s, l.gotAt(s.got), nil)
 		case l.relative(s):
-			l.relocate(rAArch64Relative, nil, l.gotAt(s.got), value)
+			l.relocate(tgt.link.dyn().relative, nil, l.gotAt(s.got), value)
 			fallthrough
 		default:
 			l.gotFill = append(l.gotFill, gotSlot{s.got, value})
@@ -890,9 +890,9 @@ func (l *dynLinker) gotEntry(s *dynSym) uint64 {
 // threadEntry is the same for a thread-local object: its offset from the thread
 // pointer, or with desc the descriptor of its model, two words.
 func (l *dynLinker) threadEntry(s *dynSym, desc bool) uint64 {
-	slot, typ, size := &s.gotTP, uint32(rAArch64TLSTPRel64), uint64(8)
+	slot, typ, size := &s.gotTP, tgt.link.dyn().tpOffset, uint64(8)
 	if desc {
-		slot, typ, size = &s.gotDesc, rAArch64TLSDesc, 16
+		slot, typ, size = &s.gotDesc, tgt.link.dyn().tlsDesc, 16
 	}
 	if *slot == 0 {
 		*slot = l.slot(size)
@@ -921,7 +921,7 @@ func (l *dynLinker) pltEntry(s *dynSym) uint64 {
 	if l.scanning {
 		return 0
 	}
-	return l.codeBase + pltHeader + uint64(s.plt-1)*pltEntrySize
+	return l.codeBase + tgt.link.plt().header + uint64(s.plt-1)*tgt.link.plt().entry
 }
 
 // needAddress makes a symbol of a library have an address in an executable
@@ -951,19 +951,13 @@ func (l *dynLinker) needAddress(s *dynSym) error {
 		a.weak = sym.bind == elf.STB_WEAK
 	}
 	l.copies = append(l.copies, s)
-	l.relocate(rAArch64Copy, s, func() uint64 { return l.addr(s) }, nil)
+	l.relocate(tgt.link.dyn().copy, s, func() uint64 { return l.addr(s) }, nil)
 	return nil
 }
 
 // isDirect reports whether a relocation of code puts the address of the symbol
 // itself into the instructions, or its distance from them.
-func isDirect(rtype uint32) bool {
-	switch rtype {
-	case rAArch64Call26, rAArch64Jump26, rAArch64CondBr19, rAArch64TstBr14, rAArch64AdrGotPage, rAArch64Ld64GotLo12NC, rAArch64Ld64GotPage15:
-		return false
-	}
-	return !isTPRel(rtype)
-}
+func isDirect(rtype uint32) bool { return tgt.link.classify(rtype).class.direct() }
 
 // notPIC is the error for code that cannot be part of what is linked.
 func (l *dynLinker) notPIC(rtype uint32, s *dynSym) error {
@@ -975,7 +969,7 @@ func (l *dynLinker) notPIC(rtype uint32, s *dynSym) error {
 	if l.preempted(s) {
 		external = " which may bind externally"
 	}
-	return fmt.Errorf("relocation %s against symbol '%s'%s can not be used when making %s; recompile with %s", relocName(rtype), s.name, external, what, flag)
+	return fmt.Errorf("relocation %s against symbol '%s'%s can not be used when making %s; recompile with %s", tgt.link.relocName(rtype), s.name, external, what, flag)
 }
 
 // codeReloc applies a relocation of the instruction insn at place. In the scan
@@ -1012,7 +1006,7 @@ func (l *dynLinker) codeReloc(insn uint32, rela lnkRela, s *dynSym, place uint64
 				}
 			}
 		}
-		if s != nil && isMovwUabs(rtype) && (l.relative(s) || l.d.kind == kindShared && !s.abs) {
+		if s != nil && tgt.link.classify(rtype).class == relocAbsPart && (l.relative(s) || l.d.kind == kindShared && !s.abs) {
 			return 0, l.notPIC(rtype, s)
 		}
 		if s != nil && !s.here() && l.d.pic() && (rtype == rAArch64AdrPrelPgHi21 || rtype == rAArch64AdrPrelPgHi21NC) {
@@ -1022,13 +1016,13 @@ func (l *dynLinker) codeReloc(insn uint32, rela lnkRela, s *dynSym, place uint64
 		return patch(rtype, l.addr(s)+addend)
 	}
 	if s == nil {
-		return 0, fmt.Errorf("%s without a symbol", relocName(rtype))
+		return 0, fmt.Errorf("%s without a symbol", tgt.link.relocName(rtype))
 	}
 	// An address that is known is computed instead of loaded (linkreloc.go).
 	// An assembler gives a local label as its section and an addend.
 	computed := (rtype == rAArch64AdrGotPage || rtype == rAArch64Ld64GotLo12NC) && s.here() && !l.preempted(s) && !s.abs
 	if addend != 0 && !computed && !isTPRel(rtype) {
-		return 0, fmt.Errorf("%s against '%s' with an addend", relocName(rtype), s.name)
+		return 0, fmt.Errorf("%s against '%s' with an addend", tgt.link.relocName(rtype), s.name)
 	}
 	switch rtype {
 	case rAArch64AdrGotPage, rAArch64Ld64GotLo12NC:
@@ -1065,7 +1059,7 @@ func (l *dynLinker) codeReloc(insn uint32, rela lnkRela, s *dynSym, place uint64
 	case rtype == rAArch64TLSLEAddHi12 || rtype == rAArch64TLSLEAddLo12NC:
 		return 0, l.notPIC(rtype, s)
 	case addend != 0:
-		return 0, fmt.Errorf("%s against '%s' with an addend", relocName(rtype), s.name)
+		return 0, fmt.Errorf("%s against '%s' with an addend", tgt.link.relocName(rtype), s.name)
 	case rtype == rAArch64TLSIEAdrPage21:
 		return patch(rAArch64AdrPrelPgHi21, l.threadEntry(s, false))
 	case rtype == rAArch64TLSIELd64Lo12NC:
@@ -1105,13 +1099,13 @@ func (l *dynLinker) abs64(ch *dataChunk, s *dynSym, addend uint64, at func() uin
 	case s != nil && l.preempted(s):
 		if l.scanning {
 			ch.relro = true
-			l.relocate(rAArch64Abs64, s, at, func() uint64 { return addend })
+			l.relocate(tgt.link.dyn().abs, s, at, func() uint64 { return addend })
 		}
 		return 0, nil
 	case l.relative(s):
 		if l.scanning {
 			ch.relro = true
-			l.relocate(rAArch64Relative, nil, at, func() uint64 { return l.addr(s) + addend })
+			l.relocate(tgt.link.dyn().relative, nil, at, func() uint64 { return l.addr(s) + addend })
 		}
 	}
 	return l.addr(s) + addend, nil
@@ -1180,7 +1174,7 @@ func (l *dynLinker) unknown(obj *objFile, rela lnkRela, section string) error {
 	if rela.symIdx < uint32(len(obj.syms)) {
 		name = obj.syms[rela.symIdx].describe()
 	}
-	return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, relocName(rela.rtype), name, section)
+	return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, tgt.link.relocName(rela.rtype), name, section)
 }
 
 func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {

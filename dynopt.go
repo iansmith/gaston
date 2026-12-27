@@ -388,7 +388,7 @@ func (o *options) planLink(add *muslAdditions, wantCRT, wantLibc bool) error {
 		}
 		d.searchDirs = slices.Concat(d.searchDirs, d.rpath, dirs)
 		if d.interp == "" {
-			d.interp = muslsrc.DefaultLoader
+			d.interp = tgt.link.loader()
 			if data, err := os.ReadFile(filepath.Join(add.libPath, muslsrc.SysrootLoader)); err == nil && add.libPath != "" {
 				d.interp = strings.TrimSpace(string(data))
 			}

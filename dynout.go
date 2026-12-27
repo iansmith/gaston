@@ -202,7 +202,7 @@ func (l *dynLinker) placeChunks() {
 // layout gives everything an address.
 func (l *dynLinker) layout() error {
 	d := l.d
-	l.pageSize = max(dynPageSize, d.pageSize)
+	l.pageSize = max(tgt.maxPage, d.pageSize)
 	l.strs, l.strOff = []byte{0}, map[string]uint32{"": 0}
 	if d.kind == kindExec {
 		l.base = linkerLoadBase
@@ -221,7 +221,7 @@ func (l *dynLinker) layout() error {
 			class = classRelro
 		}
 		l.gotPlt = l.section(".got.plt", class, elf.SHT_PROGBITS, write, 8)
-		l.gotPlt.size, l.gotPlt.entsize = gotPltHeader+8*uint64(len(l.pltSyms)), 8
+		l.gotPlt.size, l.gotPlt.entsize = tgt.link.plt().gotHeader+8*uint64(len(l.pltSyms)), 8
 	}
 	if err := l.dynamicTables(); err != nil {
 		return err
@@ -368,7 +368,7 @@ func (l *dynLinker) pltSize() uint64 {
 	if len(l.pltSyms) == 0 {
 		return 0
 	}
-	return pltHeader + pltEntrySize*uint64(len(l.pltSyms))
+	return tgt.link.plt().header + tgt.link.plt().entry*uint64(len(l.pltSyms))
 }
 
 // layoutCode puts the code together: the PLT, the linker's routines and the
@@ -390,7 +390,7 @@ func (l *dynLinker) layoutCode() {
 		p.emit(cb)
 	}
 	for _, obj := range l.objs {
-		for (l.codeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, 4) != 0 {
+		for (l.codeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, tgt.codeAlign) != 0 {
 			cb.instrs = append(cb.instrs, encNOP())
 		}
 		obj.textBaseWord = len(cb.instrs)
@@ -795,7 +795,7 @@ func (l *dynLinker) dynamicEntries() [][2]uint64 {
 	}
 	relative := uint64(0)
 	for _, r := range l.rels {
-		if r.typ == rAArch64Relative {
+		if r.typ == tgt.link.dyn().relative {
 			relative++
 		}
 	}
@@ -958,7 +958,7 @@ func (l *dynLinker) apply() error {
 		if r.sym != nil {
 			index = uint64(r.sym.dynIndex)
 		}
-		out = append(out, rela{r.at(), index<<32 | uint64(r.typ), r.addend(), r.typ == rAArch64Relative})
+		out = append(out, rela{r.at(), index<<32 | uint64(r.typ), r.addend(), r.typ == tgt.link.dyn().relative})
 	}
 	slices.SortStableFunc(out, func(a, b rela) int {
 		if a.relative != b.relative {
@@ -1002,13 +1002,13 @@ func (l *dynLinker) finishPLT() error {
 	rela := l.byName[".rela.plt"]
 	rela.info = uint32(l.gotPlt.index)
 	for i, s := range l.pltSyms {
-		off := gotPltHeader + 8*uint64(i)
+		off := tgt.link.plt().gotHeader + 8*uint64(i)
 		if err := set((pltHeader+i*pltEntrySize)/4, l.gotPlt.addr+off); err != nil {
 			return err
 		}
-		le.PutUint64(l.gotPlt.data[off:], l.codeBase)
+		le.PutUint64(l.gotPlt.data[off:], tgt.link.plt().lazy(l.codeBase, i))
 		le.PutUint64(rela.data[24*i:], l.gotPlt.addr+off)
-		le.PutUint64(rela.data[24*i+8:], uint64(s.dynIndex)<<32|rAArch64JumpSlot)
+		le.PutUint64(rela.data[24*i+8:], uint64(s.dynIndex)<<32|uint64(tgt.link.dyn().jumpSlot))
 	}
 	return nil
 }
@@ -1270,7 +1270,7 @@ func (l *dynLinker) write() error {
 	if plt > 0 {
 		header(&outSection{name: ".plt", typ: elf.SHT_PROGBITS, flags: code, addr: l.codeBase, off: l.codeOff, size: plt, align: 16, entsize: 16})
 	}
-	textAlign := uint64(4)
+	textAlign := tgt.codeAlign
 	for _, obj := range l.objs {
 		for a := obj.textAlign; a > textAlign; a /= 2 {
 			if (l.codeBase+plt)%a == 0 {
@@ -1289,7 +1289,7 @@ func (l *dynLinker) write() error {
 	shoff := alignUp64(fileEnd+uint64(len(names)), 8)
 
 	file64 := elf.Header64{
-		Type: uint16(elf.ET_DYN), Machine: uint16(elf.EM_AARCH64), Version: uint32(elf.EV_CURRENT),
+		Type: uint16(elf.ET_DYN), Machine: uint16(tgt.machine), Version: uint32(elf.EV_CURRENT),
 		Entry: entry, Phoff: 64, Shoff: shoff, Ehsize: 64, Phentsize: 56, Phnum: uint16(len(l.phdrs)),
 		Shentsize: 64, Shnum: uint16(len(headers)), Shstrndx: uint16(len(headers) - 1),
 	}

@@ -209,8 +209,8 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		return nil, fmt.Errorf("linker: %s is not an ET_REL object file", path)
 	}
 
-	if f.Machine != elf.EM_AARCH64 || f.Class != elf.ELFCLASS64 || f.Data != elf.ELFDATA2LSB {
-		return nil, fmt.Errorf("linker: %s is for another machine (%v, %v, %v)", path, f.Machine, f.Class, f.Data)
+	if err := tgt.checkMachine(path, f); err != nil {
+		return nil, err
 	}
 	if len(f.Sections) >= int(elf.SHN_LORESERVE) {
 		return nil, fmt.Errorf("linker: %s has too many sections (%d)", path, len(f.Sections))
@@ -740,7 +740,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	for _, obj := range objs {
 		// Alignment is a property of the address, and the code does not
 		// start on a page boundary.
-		for (lnkCodeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, 4) != 0 {
+		for (lnkCodeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, tgt.codeAlign) != 0 {
 			cb.instrs = append(cb.instrs, encNOP())
 		}
 		obj.textBaseWord = len(cb.instrs)
@@ -890,7 +890,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	bssBase := alignUp64(dataBase+totalData, maxAlign)
 	// Every address in the TLS segment minus threadPointer is an offset from
 	// the thread pointer.
-	threadPointer := dataBase + tls.start - tpOffset(dataBase+tls.start, tls.align)
+	threadPointer := dataBase + tls.start - tgt.link.tpOffset(dataBase+tls.start, tls.memSize, tls.align)
 
 	// The runtime's code precedes that of the objects, which the linker has
 	// only as bytes, so every addrRef is the runtime's.
@@ -1088,7 +1088,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if sym.binding == elf.STB_LOCAL {
 				isThread = sym.chunk != nil && sym.chunk.tls
 			}
-			if isTPRel(rela.rtype) != isThread {
+			if tgt.link.classify(rela.rtype).class.thread() != isThread {
 				return 0, false, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, sym.name)
 			}
 			return fileSymVA[rela.symIdx], true, nil
@@ -1099,7 +1099,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if rela.symIdx < uint32(len(obj.syms)) {
 				name = obj.syms[rela.symIdx].describe()
 			}
-			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, relocName(rela.rtype), name, section)
+			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, tgt.link.relocName(rela.rtype), name, section)
 		}
 
 		for _, rela := range obj.relas {
@@ -1279,7 +1279,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	write(elf.Header64{
 		Ident:     ident,
 		Type:      uint16(elf.ET_EXEC),
-		Machine:   uint16(elf.EM_AARCH64),
+		Machine:   uint16(tgt.machine),
 		Version:   uint32(elf.EV_CURRENT),
 		Entry:     entryVA,
 		Phoff:     64,

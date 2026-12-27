@@ -200,8 +200,8 @@ func (l *relLinker) add(name string, data []byte) error {
 	if f.Type != elf.ET_REL {
 		return fmt.Errorf("linker: %s is not an ET_REL object file", name)
 	}
-	if f.Machine != elf.EM_AARCH64 || f.Class != elf.ELFCLASS64 || f.Data != elf.ELFDATA2LSB {
-		return fmt.Errorf("linker: %s is for another machine (%v, %v, %v)", name, f.Machine, f.Class, f.Data)
+	if err := tgt.checkMachine(name, f); err != nil {
+		return err
 	}
 	refuse := func(format string, args ...any) error {
 		return fmt.Errorf("linker: %s: -r does not carry %s", name, fmt.Sprintf(format, args...))
@@ -651,7 +651,7 @@ func (l *relLinker) write() ([]byte, error) {
 	ident[elf.EI_VERSION], ident[elf.EI_OSABI] = byte(elf.EV_CURRENT), byte(elf.ELFOSABI_NONE)
 	var head bytes.Buffer
 	binary.Write(&head, binary.LittleEndian, elf.Header64{
-		Ident: ident, Type: uint16(elf.ET_REL), Machine: uint16(elf.EM_AARCH64), Version: uint32(elf.EV_CURRENT),
+		Ident: ident, Type: uint16(elf.ET_REL), Machine: uint16(tgt.machine), Version: uint32(elf.EV_CURRENT),
 		Shoff: shoff, Ehsize: 64, Shentsize: 64, Shnum: uint16(len(headers)), Shstrndx: uint16(len(headers) - 1),
 	})
 	file := out.Bytes()

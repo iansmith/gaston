@@ -1331,7 +1331,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 	ehdr := elf.Header64{
 		Ident:     ident,
 		Type:      uint16(elf.ET_REL),
-		Machine:   uint16(elf.EM_AARCH64),
+		Machine:   uint16(tgt.machine),
 		Version:   uint32(elf.EV_CURRENT),
 		Entry:     0,
 		Phoff:     0,

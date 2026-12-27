@@ -82,7 +82,7 @@ func (o *options) linkerOptions(args []string) error {
 			return fmt.Errorf("-r with '%s': not supported: the object keeps all its sections and symbols", arg)
 		case name == "EL":
 			// Little-endian, as it is.
-		case name == "m" || strings.HasPrefix(name, "m") && !joined && strings.HasPrefix(name[1:], "aarch64"):
+		case name == "m" || strings.HasPrefix(name, "m") && !joined && strings.HasPrefix(name[1:], tgt.name):
 			emulation := name[1:]
 			if name == "m" {
 				v, err := take()
@@ -91,8 +91,8 @@ func (o *options) linkerOptions(args []string) error {
 				}
 				emulation = v
 			}
-			if emulation != "aarch64linux" && emulation != "aarch64elf" {
-				return fmt.Errorf("-m %s: the linker is for aarch64linux", emulation)
+			if !slices.Contains(tgt.emulations, emulation) {
+				return fmt.Errorf("-m %s: the linker is for %s", emulation, tgt.emulations[0])
 			}
 		case name == "verbose":
 			// GNU ld says who it is, prints its script and names each file
