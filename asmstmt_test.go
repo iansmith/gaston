@@ -11,13 +11,15 @@ import (
 // output beside each program is that of gcc -O0 and -O2: packages.c has the
 // statements of the packages that gaston builds, operands.c the constraints,
 // modifiers and clobbers, system.c the hints, barriers, system registers and
-// the flags between the instructions of a template, text.c asm at file scope,
+// the flags between the instructions of a template, goto.c the jumps of asm
+// goto, empty.c outputs of an empty template and the bits that a tied input
+// gives, structures in registers among them, text.c asm at file scope,
 // labels, directives and relocations, fp.c operands in SIMD&FP registers,
 // regvars.c variables that are bound to registers.
 func TestAsmPrograms(t *testing.T) {
 	requireInterop(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"packages", "operands", "system", "text", "fp", "vectors", "regvars"} {
+	for _, name := range []string{"packages", "operands", "system", "text", "fp", "vectors", "regvars", "goto", "empty"} {
 		t.Run(name, func(t *testing.T) {
 			src := filepath.Join("testdata/asm", name+".c")
 			data, err := os.ReadFile(filepath.Join("testdata/asm", name+".out"))
@@ -65,7 +67,7 @@ func TestAsmErrors(t *testing.T) {
 		{`asm("nop\nb 1b");`, no + "there is no label '1' before this (line 2, column 3 of the template)", gccToo},
 		{`asm(".wurd 0");`, no + "unknown directive '.wurd' (line 1, column 1 of the template)", gccToo},
 		{`asm("nop\n.if 1\nnop");`, no + "this .if has no .endif (line 2, column 1 of the template)", gccToo},
-		{`asm("nop\n.data");`, no + "the statement ends in another section than it begins in (line 1, column 1 of the template)", false},
+		{`asm("nop\n.data");`, no + "the statement ends in another section than it begins in (line 1, column 1 of the template)", gccToo},
 		{`asm(".pushsection .text\nnop");`, no + "the statement has a .pushsection without .popsection (line 1, column 1 of the template)", false},
 		{`asm(".skip later - 4\n.set later, 8");`, no + "the size of the statement depends on what is not known here (line 1, column 1 of the template)", false},
 		{`asm("nop\nf: nop");`, no + "symbol 'f' is defined in the C code too (line 2, column 1 of the template)", gccToo},
@@ -94,7 +96,12 @@ func TestAsmErrors(t *testing.T) {
 		{`asm("nop" : "=r"(x) : "0"(x), "0"(x));`, "asm output operand 0 is matched by two inputs", gccToo},
 		{`asm("nop" : "=m"(x) : "0"(1));`, `asm input constraint "0" matches an output that is not in a register`, gccToo},
 		{`asm("nop" : "=r,m"(x) : "r"(x));`, "the operand constraints of an asm differ in the number of alternatives", gccToo},
-		{`asm("nop" : : "w"(s));`, `a structure in a register of an asm is not supported`, false},
+		{`struct { long a, b; } t; asm("nop" : "=r"(t));`, `a structure in two registers of an asm is not supported`, false},
+		{`long t[2]; asm("" : "=r"(t));`, `a structure in two registers of an asm is not supported`, false},
+		{`struct { int a, b, c; } t; asm("" : "=r"(t));`, `impossible constraint "=r" in asm: there is no register for an operand of this type`, gccToo},
+		{`struct { char a[3], b; } t; asm("" : "=w"(t));`, `impossible constraint "=w" in asm: there is no register for an operand of this type`, gccToo},
+		{`struct { int a; char b[]; } *t = 0; asm("" : "+r"(x), "=r"(*t));`, `impossible constraint "=r" in asm: there is no register for an operand of this type`, gccToo},
+		{`struct { char a[3]; } t; asm("nop" :: "r"(t));`, `impossible constraint "r" in asm: there is no register for an operand of this type`, gccToo},
 		{`asm("nop" : : "Ush"(p));`, `asm constraint 'h' of "Ush" is not supported`, gccToo},
 		{`asm("add %0, %0, %1" : "+r"(x) : "I"(4097));`, `impossible constraint "I" in asm: the operand is not a constant that fits`, gccToo},
 		{`asm("add %0, %0, %1" : "+r"(x) : "I"(x));`, `impossible constraint "I" in asm: the operand is not a constant that fits`, gccToo},
@@ -108,7 +115,15 @@ func TestAsmErrors(t *testing.T) {
 		{`asm("nop" : "=r"(x + 1));`, "lvalue required as asm output operand", gccToo},
 		{`asm("nop" : "=r"(k));`, "asm output of read-only parameter 'k'", gccToo},
 		{`asm("nop" : "=r"(undeclared));`, "undeclared", gccToo},
-		{`asm(" " : "=r"(x));`, `inline asm with an empty template leaves output operand "=r" undefined`, false},
+		// an empty template
+		{`asm("" : "=r"(x + 1));`, "asm output operand is not an lvalue", gccToo},
+		{`asm("" : "=r"(k));`, "asm output of read-only parameter 'k'", gccToo},
+		{`asm("" : "=i"(x));`, `impossible constraint "=i" in asm: the operand is not a constant that fits`, gccToo},
+		{`asm("" : "=r"(x) : "i"(x));`, `impossible constraint "i" in asm: the operand is not a constant that fits`, gccToo},
+		{`asm("" : "=r"(x) :: "x99");`, "unknown register name 'x99' in asm", gccToo},
+		{`asm("" : "=r,r"(x) : "r"(x));`, "the operand constraints of an asm differ in the number of alternatives", gccToo},
+		{`struct { int a[3]; } t; asm("" : "=r"(s) : "0"(t));`, "asm operands tied by a matching constraint have different kinds of types", gccToo},
+		{`__int128 t; asm("" : "=r"(t));`, "an integer in a register of an asm is not supported", false},
 		// clobbers
 		{`asm("nop" ::: "x31");`, "unknown register name 'x31' in asm", gccToo},
 		{`asm("nop" ::: "eax");`, "unknown register name 'eax' in asm", gccToo},
@@ -116,11 +131,29 @@ func TestAsmErrors(t *testing.T) {
 		{`asm("mov %0, %1" : "=r"(x) : "r"(x) : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x30");`,
 			"asm operand has impossible constraints: there are not enough registers", gccToo},
 		// variables in registers
-		{`register long r asm("x5") = x; asm("nop" : : "w"(r));`, `impossible constraint "w" in asm: the variable is in register 'x5'`, gccToo},
+		{`register long r asm("x5") = x; asm("nop" : : "w"(r));`, `impossible constraint "w" in asm: the variable is in register 'x5'`, false},
 		{`register long r asm("x5") = x; asm("nop" : : "r"(r) : "x5");`, "the register 'x5' of a variable is among the clobbers of the asm", gccToo},
 		{`register long r asm("x16") = x; asm("nop" : : "r"(r));`, "a variable in register 'x16' as an operand of an asm is not supported", false},
 		// the statement
-		{`asm goto("nop" :::: out); out:;`, "asm goto is not supported", false},
+		// asm goto
+		{`asm goto("nop");`, "asm goto without labels", gccToo},
+		{`asm goto("nop" :::);`, "asm goto without labels", gccToo},
+		{`asm goto("nop" ::::); out:;`, "syntax error", gccToo},
+		{`asm("nop" :::: out); out:;`, "asm has labels and is not an 'asm goto'", gccToo},
+		{`asm goto goto("nop" :::: out); out:;`, "duplicate asm qualifier 'goto'", gccToo},
+		{`asm goto("nop" :::: out);`, "label 'out' is not defined", gccToo},
+		{`asm goto("nop" :::: out, out); out:;`, "two asm operands are named 'out'", gccToo},
+		{`asm goto("nop" :: [out] "r"(x) :: out); out:;`, "two asm operands are named 'out'", gccToo},
+		{`{ __label__ out; asm goto("nop" :::: out); } out:;`, "label 'out' is not defined", gccToo},
+		{`asm goto("nop" :::: out); long v[x]; out:;`, "goto 'out' jumps into the scope of a variable length array", gccToo},
+		{`asm goto("nop" :::: out); ({ out:; 1; });`, "goto 'out' jumps into a statement expression", gccToo},
+		{`asm goto("b %l1" :::: out); out:;`, no + "there is no operand '%l1' (line 1, column 3 of the template)", gccToo},
+		{`asm goto("b %l[in]" :::: out); out:;`, no + "there is no operand named 'in' (line 1, column 3 of the template)", gccToo},
+		{`asm goto("cbz %1, %l2" : "+r"(x) : "r"(x) :: out); out:;`, no + "operand modifier 'l' of an operand of this kind (line 1, column 9 of the template)", gccToo},
+		{`asm goto("b %d0" :::: out); out:;`, no + "operand modifier 'd' of an operand of this kind (line 1, column 3 of the template)", gccToo},
+		{`asm goto("tbz %0, %l1" :: "r"(x) :: out); out:;`, no + "'tbz': ", gccToo},
+		{`asm("add %0, %0, %3" : "+r"(x) : "r"(x));`, no + "there is no operand '%3' (line 1, column 13 of the template)", gccToo},
+		{`asm goto(".skip %l0 - ." :::: out); out:;`, no + "the size of the statement depends on what is not known here (line 1, column 1 of the template)", false},
 	} {
 		src := "void f(long x, long *p, double d, const long k) {\n struct { int a, b : 3; } s = { 0, 0 }; (void)s;\n " + tt.stmt + "\n}\n"
 		dir := tree(t, map[string]string{"a.c": src})
@@ -149,6 +182,9 @@ func TestNoInlineAsm(t *testing.T) {
 		{`void f(void) { __asm__ volatile("dmb ish" ::: "memory"); }`, false},
 		{`void f(void) { __asm__(" "); }`, false},
 		{`void f(int x) { __asm__ volatile("" : "+r"(x) :: "memory"); }`, true},
+		{`void f(int x) { __asm__("" : "=r"(x)); }`, true},
+		{`void f(int x) { __asm__ goto("" : "=r"(x) ::: l); l:; }`, true},
+		{`void f(int x) { __asm__ goto("nop" : "=r"(x) ::: l); l:; }`, false},
 	} {
 		dir := tree(t, map[string]string{"a.c": tt.src + "\n"})
 		if r := runIn(t, dir, bin, "-c", "a.c"); r.status != 0 {

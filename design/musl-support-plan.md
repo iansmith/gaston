@@ -691,3 +691,22 @@ exclusive sequences.
 two TLSDESC resolvers and the jump into the program (`CRTJMP`) are linker-emitted.
 `libc.a` keeps its position-dependent objects; `-static-pie` works with them since nothing
 in them is an absolute address outside of data.
+
+## Design: `asm goto` and outputs of an empty template (2026-12-27)
+
+**Empty template.** Where every output has a value (read-write, in memory, or tied to an input) nothing
+is emitted but the assignments, as before (`emptyAsmNode`). An output in a register that nothing is tied
+to makes it a statement like those with a template: the output gets what its register holds. An output
+that is tied to an input of an unrelated type gets its bits, with zeros above them (`genBitsTie`).
+
+**Aggregates.** A structure, union or array is in a register under gcc's rule for the machine mode of
+the type: 1, 2, 4, 8 or 16 bytes, with no member that is not (`registerSize`). 16 bytes go in a SIMD&FP
+register only; pairs of general registers are an error.
+
+**asm goto** (`asmgoto.go`). The labels are `KindGoto` children behind the operands, so the checks of
+jumps and `__label__` apply. The `IRAsm` names stubs behind the statement (`Quad.asmStubs`). Each stub
+stores the outputs, restores the preserved registers, releases variable length arrays and jumps to the
+label. The quad ends a block, and `frameshare.go` and `noreturnwarn.go` follow its edges. In the text a
+stub is a local symbol that `asmUnit.merge` defines when the C code is complete. As with gcc, such a
+jump calls no cleanup. Unlike gcc at `-O0` it releases arrays, so that a loop of such jumps does not
+use up the stack.
