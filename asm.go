@@ -6,14 +6,17 @@ import (
 	"strings"
 )
 
-// asm.go — GCC asm. An asm that is not implemented, as asm goto, is an error
-// and never discarded. What is:
+// asm.go — GCC asm. An asm that is not implemented is an error and
+// never discarded. What is:
 //
 //   - An asm at file scope: asmunit.go.
 //   - A statement with a template: asmstmt.go.
 //   - A statement with an empty template has no instructions. Its operands are
 //     evaluated, and an output tied to an input by a matching constraint
-//     receives the value of the input.
+//     receives the value of the input. One that nothing is tied to has what
+//     its register happens to hold: that is a statement like those with a
+//     template.
+//   - asm goto: asmgoto.go.
 //   - A label on a declaration, int f(void) asm("g"), renames the symbol.
 //   - register long x asm("x8") says where x is when it is an operand of an asm
 //     statement, the only thing that gcc promises too. Otherwise it is a
@@ -26,18 +29,14 @@ import (
 // asmTemplate checks the template of an asm that the parser has just read, and
 // skips the rest of an asm that cannot be compiled, up to its ')'.
 func (l *lexer) asmTemplate(template string, isGoto bool) {
-	msg := asmUnsupported
-	switch {
-	case isGoto:
-		msg = "asm goto is not supported"
-	case template == "":
-		return
-	case !noInlineAsm:
+	l.asmGoto = isGoto
+	if template == "" || !noInlineAsm {
 		return
 	}
 	here := l.srcPos
 	l.srcPos = l.asmPos // where the statement starts
-	l.Error(msg)
+	l.Error(asmUnsupported)
+	l.asmGoto = false // its labels are skipped too
 	l.srcPos = here
 	depth := 0
 	for l.pos < len(l.src) {
@@ -70,6 +69,10 @@ func (l *lexer) asmTemplate(template string, isGoto bool) {
 
 // fileAsm records an asm at file scope.
 func (l *lexer) fileAsm(template string) {
+	if l.asmGoto {
+		l.Error("asm goto outside of a function")
+		return
+	}
 	if template != "" && !noInlineAsm {
 		l.fileAsms = append(l.fileAsms, &asmText{pos: l.asmPos, template: template, pieces: []asmPiece{{text: template, operand: -1}}})
 	}
@@ -105,9 +108,10 @@ func (l *lexer) matchedOutput(constraint string, outputs []*Node) (int, bool) {
 }
 
 // emptyAsmNode lowers an asm statement whose template is empty. A read-write
-// operand and one in memory keep their value. A write-only register operand
-// that no input is tied to would be left undefined and is an error.
+// operand and one in memory keep their value. If no input is tied to a
+// write-only register operand the result is nil: it needs a register.
 func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
+	needsRegister := false
 	stmt := &Node{Kind: KindCompound}
 	tied := make(map[int]*Node) // input by index of the output
 	for _, in := range inputs {
@@ -121,7 +125,7 @@ func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
 			tied[i] = in.Children[0]
 		}
 	}
-	ties := &Node{Kind: KindAsmTies}
+	ties := &Node{Kind: KindAsmTies, Pos: l.asmPos}
 	for i, out := range outputs {
 		kind := strings.TrimLeft(out.Name, "=&")
 		switch {
@@ -132,8 +136,11 @@ func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
 		case strings.HasPrefix(out.Name, "+"), kind != "" && strings.Trim(kind, "moVQ") == "":
 			stmt.Children = append(stmt.Children, out)
 		default:
-			l.Error("inline asm with an empty template leaves output operand \"" + out.Name + "\" undefined")
+			needsRegister = true
 		}
+	}
+	if needsRegister {
+		return nil
 	}
 	if len(ties.Children) > 0 {
 		stmt.Children = append(stmt.Children, ties)
@@ -142,7 +149,8 @@ func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
 }
 
 // checkAsmTies checks the output and input pairs of a KindAsmTies. As in gcc,
-// integers and pointers of any size go together.
+// integers and pointers of any size go together, and types that have nothing
+// to do with each other if registers have them.
 func checkAsmTies(n *Node, st *symTable, errs *[]string) {
 	for i := 0; i < len(n.Children); i += 2 {
 		out, in := n.Children[i], n.Children[i+1]
@@ -156,6 +164,8 @@ func checkAsmTies(n *Node, st *symTable, errs *[]string) {
 		case isInt(out.Type) && out.Type != TypeIntArray && isInt(inType):
 		case out.Type == inType && isFPType(inType):
 		case out.Type == inType && inType == TypeStruct && out.StructTag == in.StructTag:
+		case st.asmBitsTie(out, in):
+			out.BitsTie = true
 		default:
 			*errs = append(*errs, "asm operands tied by a matching constraint have different kinds of types")
 		}
@@ -168,6 +178,10 @@ func (g *irGen) genAsmTies(n *Node) {
 	vals := make([]IRAddr, len(n.Children)/2)
 	for i := range vals {
 		out, in := n.Children[2*i], n.Children[2*i+1]
+		if out.BitsTie {
+			vals[i] = g.genBitsTie(out, in)
+			continue // a copy already
+		}
 		vals[i] = g.genExprAs(in, out.Type)
 		switch {
 		case len(vals) == 1:
@@ -179,7 +193,7 @@ func (g *irGen) genAsmTies(n *Node) {
 		}
 	}
 	for i, v := range vals {
-		g.storeLVal(g.genLVal(n.Children[2*i]), v)
+		g.storeAsmOutput(g.genLVal(n.Children[2*i]), v)
 	}
 }
 

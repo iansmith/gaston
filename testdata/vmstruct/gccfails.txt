@@ -9,3 +9,4 @@ int f(int n, ...) { struct A { int a[n]; int k; }; __builtin_va_list ap; __built
 int f(int n, ...) { struct A { int a[n]; int k; }; __builtin_va_list ap; __builtin_va_start(ap, n); int r = __builtin_va_arg(ap, struct A).k; return r; }
 void g(); void f(int n, ...) { struct A { int a[n]; int k; }; __builtin_va_list ap; __builtin_va_start(ap, n); g(__builtin_va_arg(ap, struct A)); }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_va_list ap; if (n > 100) { n = __builtin_va_arg(ap, S).z; } }
+void f(int n) { struct A { int a[n]; }; struct A (*g)(void) = 0; void (*h)(struct A) = 0; h(g()); }

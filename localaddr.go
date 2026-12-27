@@ -30,6 +30,9 @@ func (st *symTable) localAddress(e *Node) NodeKind {
 	}
 	switch e.Kind {
 	case KindLabelAddr:
+		if st.nest != nil && st.nest.outer[e.Name] != nil {
+			return 0
+		}
 		return KindLabelAddr
 	case KindAddrOf:
 		return st.localObject(e.Children[0], true)
@@ -68,7 +71,7 @@ func (st *symTable) localAddress(e *Node) NodeKind {
 func (st *symTable) localObject(n *Node, whole bool) NodeKind {
 	switch n.Kind {
 	case KindVar:
-		if e := st.locals[n.Name]; e != nil && !e.isGlobal {
+		if e := st.locals[n.Name]; e != nil && !e.isGlobal && !st.outerName(n.Name) {
 			return KindVar
 		}
 	case KindFieldAccess:

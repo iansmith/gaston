@@ -48,12 +48,8 @@ var decisions = []struct {
 	reason  string
 }{
 	{regexp.MustCompile(`attribute 'scalar_storage_order' is not supported`), "GCC scalar_storage_order attribute"},
-	// A template that the assembler refuses is one of another machine. The
-	// decision on inline asm covers an output that an empty one leaves
-	// undefined, and asm goto.
+	// A template that the assembler refuses is one of another machine.
 	{regexp.MustCompile(`: asm: unknown instruction`), "inline asm of another machine"},
-	{regexp.MustCompile(`: inline asm with an empty template leaves output operand`), "inline asm: an output nothing writes"},
-	{regexp.MustCompile(`: asm goto is not supported`), "asm goto"},
 }
 
 func decision(message string) (string, bool) {

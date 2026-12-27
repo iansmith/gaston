@@ -90,6 +90,9 @@ func (c *runTimeChecker) use(parent *Node, i int, n *Node) {
 	}
 	if by := heldBy(n, defs); by != nil {
 		if form := c.held(parent, i, n); form != "" {
+			if by.Kind != KindStmtExpr {
+				form = strings.Replace(form, "a statement expression with the value", "a call that returns an object", 1)
+			}
 			c.refuse(n, by.StructTag, form)
 		}
 	}
@@ -102,7 +105,8 @@ func (c *runTimeChecker) value(n *Node) string {
 		return "the use of an _Atomic object"
 	}
 	switch n.Kind {
-	case KindVar, KindFieldAccess, KindIndexExpr, KindDeref, KindAssign, KindCommaExpr, KindTernary, KindVAArg:
+	case KindVar, KindFieldAccess, KindIndexExpr, KindDeref, KindAssign, KindCommaExpr, KindTernary, KindVAArg,
+		KindCall, KindFuncPtrCall, KindIndirectCall:
 		return ""
 	case KindStmtExpr:
 		if last := n.Children[len(n.Children)-1]; last.Kind == KindExprStmt && len(last.Children) == 1 && last.Name == "" {
@@ -114,8 +118,6 @@ func (c *runTimeChecker) value(n *Node) string {
 			return ""
 		}
 		return "a cast to the type"
-	case KindCall, KindFuncPtrCall, KindIndirectCall:
-		return "a call that returns an object"
 	case KindCompoundLit:
 		return "a compound literal"
 	}
@@ -131,7 +133,7 @@ func (c *runTimeChecker) place(parent *Node, i int, n *Node) string {
 			return ""
 		}
 		return "a register operand of an asm"
-	case KindAssign, KindFieldAccess, KindAddrOf, KindCommaExpr:
+	case KindAssign, KindFieldAccess, KindAddrOf, KindCommaExpr, KindReturn:
 		return ""
 	case KindFor:
 		if i == 0 || i == 2 {

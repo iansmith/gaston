@@ -55,8 +55,8 @@ gaston builds these 52 programs and libraries, and we run tests on every one:
 | tests | result |
 |---|---|
 | musl's own test suite, libc-test | all 407 tests that pass with gcc pass, and with shared libraries all 333 |
-| Execution tests of GCC, c-testsuite and TinyCC | 1,995 pass with `-musl`, 5 fail, 64 are skipped |
-| Random programs made by csmith | 5,814 give the same output as with gcc, none differs |
+| Execution tests of GCC, c-testsuite and TinyCC | 2,025 pass with `-musl`, 5 fail, 34 are skipped |
+| Random programs made by csmith | 5,989 give the same output as with gcc, none differs |
 
 These tests are good evidence, not proof, that gaston compiles a given program correctly. If you find one that it does not, please [open an issue](https://github.com/iansmith/gaston/issues). How the tests work is in [`third-party/programs`](third-party/programs/README.md) and [`third-party/conformance`](third-party/conformance/README.md).
 
@@ -168,9 +168,9 @@ Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does 
 
 - **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 13.3.0, the version that gaston is compared with. A program that goes by the number may use something of GCC 13 that gaston does not have, such as the optional types `_Float128` and `_Decimal64`. `__GASTON__` is defined too.
 - **Vectors**: GNU C's vector types and the intrinsics of `<arm_neon.h>` and `<arm_acle.h>` are supported, those of SVE are not.
-- **Inline assembly**: `asm` statements and `asm` at file scope are assembled by gaston, with labels, directives, macros and relocations, and with operands in general and in SIMD&FP registers. Not supported: `asm goto`, global register variables, structures and 128-bit values in general registers, and SVE and SME instructions. `-fno-inline-asm` makes every `asm` with a non-empty template an error.
-- **Variable length arrays in structures and unions**, a GNU extension, are supported, by value too. Refused, each with an error that names the form: the result of a call through a pointer to a function that returns such a structure, `_Atomic` structures of this kind, a cast to such a union, passing one to a `__builtin_` function, and a statement expression with such a value under `&` or as an arm of `?:`.
-- **Nested functions**, a GNU extension, are not supported.
+- **Inline assembly**: `asm` statements and `asm` at file scope are assembled by gaston, with labels, directives, macros and relocations, and with operands in general and in SIMD&FP registers. `asm goto` works too. Not supported: global register variables, structures of 16 bytes and 128-bit values in general registers, and SVE and SME instructions. `-fno-inline-asm` makes every `asm` with a non-empty template an error.
+- **Variable length arrays in structures and unions**, a GNU extension, are supported, by value too. Refused, each with an error that names the form: `_Atomic` structures of this kind, a cast to such a union, passing one to a `__builtin_` function, a statement expression with such a value under `&`, and one or a call as an arm of `?:`.
+- **Nested functions**, a GNU extension, are supported, with trampolines and `goto` to a `__label__` of an enclosing function. Taking the address of one that uses the enclosing function's variables gives the program an executable stack, with a warning, as with GNU ld. musl's thread stacks are never executable, so such an address cannot be called in another thread there.
 - **Shared libraries.** With `-musl`, `-fPIC`, `-fPIE`, `-shared`, `-pie` and `-static-pie` work as with gcc. A program is static unless `-pie`, a shared library or `-Wl,-dynamic-linker` asks otherwise, and only a dynamic one can `dlopen`. Without `-musl`, `-shared` is an error.
 - **`long double` without `-musl`** has 16 bytes but the precision of `double`. With `-musl` it is what gcc has: IEEE binary128, 113 bits. `-mlong-double-64` makes it the same as `double`; the library is not built for that, so do not pass one to it then.
 - **`-S`** writes no assembly: gaston generates machine code directly and has no assembly text of a C file to write. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.

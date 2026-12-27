@@ -681,7 +681,7 @@ func TestDriverOptions(t *testing.T) {
 		{"-Wl,--defsym,a=1", refused, false},
 		{"-Wl,-T,x.ld", refused, false},
 		{"-Wl,-e,main", refused, false},
-		{"-Wl,-z,execstack", refused, false},
+		{"-Wl,-z,execstack", quiet, false},
 		{"-Wl,--frob", refused, true},
 		{"-Wa,-adhln", refused, false},
 		{"--frob", refused, true},

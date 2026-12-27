@@ -84,12 +84,12 @@ func TestGNUStack(t *testing.T) {
 	// An object without the note asks for nothing.
 	run("-o", "bare", "m.o", "bare.o")
 	check("bare", rw)
-	// One whose note is executable is refused: GNU ld would give the program
-	// an executable stack, with a warning.
-	if got := runIn(t, dir, bin, "-o", "exec", "m.o", "exec.o"); got.status == 0 ||
-		!strings.Contains(got.stderr, "an executable stack") {
-		t.Errorf("an executable note: status %d: %s", got.status, got.stderr)
+	// One whose note is executable gives the program an executable stack, with
+	// GNU ld's warning (TestNestedLink).
+	if got := run("-o", "exec", "m.o", "exec.o"); !strings.Contains(got.stderr, "requires executable stack") {
+		t.Errorf("an executable note: %s", got.stderr)
 	}
+	check("exec", rw|elf.PF_X)
 	// GNU ld does the same as gaston with an object that has no note.
 	if runsNatively() {
 		gcc("-nostdlib", "-static", "-Wl,-e,main", "-o", "ld-bare", "m.o", "bare.o")

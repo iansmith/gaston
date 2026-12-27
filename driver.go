@@ -59,6 +59,8 @@ type options struct {
 	relocatable   bool     // -r: the output is an object (relink.go)
 	strip         bool     // -s
 	mapFile       string   // -Wl,-Map
+	linkStack     string   // -z execstack or noexecstack (nestedlink.go)
+	noStackWarning bool    // -Wl,--no-warn-execstack
 	query         string   // -dumpversion and the like
 	undef         bool     // -undef
 	noLineMarkers bool     // -P

@@ -163,7 +163,6 @@ func TestLinkForeignSections(t *testing.T) {
 	for _, tt := range []struct{ name, src, want string }{
 		{"ctors", `.section .ctors.00100,"aw"; .xword main`, "section .ctors.00100, which nothing runs"},
 		{"init", `.section .init,"ax"; nop`, "section .init, which nothing runs"},
-		{"execstack", `.section .note.GNU-stack,"x",@progbits`, "an executable stack"},
 		{"writable code", `.section .wcode,"awx"; nop`, "section .wcode of type SHT_PROGBITS with flags"},
 	} {
 		obj := gasObject(t, tt.name, ".globl main; .text; main: ret\n"+tt.src+"\n")

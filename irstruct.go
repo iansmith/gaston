@@ -31,7 +31,9 @@ func (g *irGen) finishCall(q Quad, n *Node, slots []callArgSlot) IRAddr {
 	q.TypeHint = n.Type
 	if n.Type == TypeStruct {
 		q.StructTag = n.StructTag
-		q.Src2 = g.allocStructSlot(n.StructTag)
+		if q.Src2 = g.takeRunTimeResult(n); q.Src2.Kind == AddrNone {
+			q.Src2 = g.allocStructSlot(n.StructTag)
+		}
 		g.emit(q)
 		return q.Src2
 	}

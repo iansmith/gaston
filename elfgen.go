@@ -407,6 +407,7 @@ type elfGen struct {
 	localFuncs map[string]bool // functions defined in this compilation unit
 	unit       *asmUnit        // the assembler of the text in the file, nil if there is none
 	asms       []*asmText      // of the statements that go to it
+	outerFrames map[*IRFunc]*frame // of functions around nested ones (nestedgen.go)
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
 }
 
@@ -582,6 +583,13 @@ func (g *elfGen) operand(addr IRAddr, def TypeKind) (base, off int, kind TypeKin
 	}
 	off, ok := g.fr.offsets[addr.Name]
 	if !ok {
+		if in, f := g.outerFrame(addr.Name); f != nil {
+			if k, ok := f.kind[addr.Name]; ok {
+				kind = k
+			}
+			g.frameOfNest(in, regX9)
+			return regX9, f.offsets[addr.Name], kind
+		}
 		panic(fmt.Sprintf("elfgen: no frame slot for %q in %s", addr.Name, g.fn.Name))
 	}
 	if k, ok := g.fr.kind[addr.Name]; ok {
@@ -732,6 +740,9 @@ func (g *elfGen) aggregateBase(addr IRAddr, rd int) {
 		inline = !scalar
 	case AddrLocal, AddrTemp:
 		inline = g.fr.isArrBase[addr.Name]
+		if _, f := g.outerFrame(addr.Name); f != nil && !g.fr.has(addr.Name) {
+			inline = f.isArrBase[addr.Name]
+		}
 	}
 	if inline {
 		g.storageAddr(addr, rd)
@@ -1131,7 +1142,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRLabelAddr:
 			// &&label — load PC-relative address of a user label.
 			// Emits: ADR X0, gaston_fn_user_labelname
-			g.cb.emitADR(regX0, g.irLabel(q.Extra))
+			g.cb.emitADR(regX0, g.labelOf(q.Extra))
 			g.store(regX0, q.Dst)
 
 		case IRIndirectJump:
@@ -1289,6 +1300,12 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRSaveRegs, IRRestoreRegs:
 			g.emitSetjmpRegs(q)
 
+		case IRNonlocalGoto:
+			g.emitNonlocalGoto(q)
+
+		case IRTrampoline:
+			g.emitTrampoline(q)
+
 		case IRLongjmp:
 			g.emitLongjmp(q)
 
@@ -1345,6 +1362,10 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			g.fpStore(0, q.Dst)
 
 		case IRFuncAddr:
+			if !q.Quiet && g.nestAddr(q.Extra, regX0) {
+				g.store(regX0, q.Dst)
+				continue
+			}
 			g.cb.emitAddr(regX0, addrOfFunc, funcLabel(q.Extra))
 			g.store(regX0, q.Dst)
 

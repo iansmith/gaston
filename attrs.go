@@ -1221,7 +1221,7 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		return
 	case attrUsed, attrAlwaysInline:
 		// On anything but a function of the file they change nothing here.
-		if len(l.frames) > 0 || !l.declaresFunction(n) {
+		if len(l.frames) > 0 && !l.nestedAttr(n, a) || !l.declaresFunction(n) {
 			return
 		}
 	case attrNoReturn, attrReturns:
@@ -1269,7 +1269,7 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		l.Error("section attribute cannot be specified for local variables")
 		return
 	}
-	if len(l.frames) > 0 && !n.IsExtern {
+	if len(l.frames) > 0 && !n.IsExtern && !l.nestedAttr(n, a) {
 		if a.kind != attrVisibility {
 			l.Error(fmt.Sprintf("attribute '%s' on '%s', which is not a global symbol", a.name, n.Name))
 		}

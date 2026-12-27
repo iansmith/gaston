@@ -58,6 +58,8 @@ func (l *lexer) checkStorage(ds *DeclSpec, name string, isFunc, hasInit, bound b
 		// A global register variable: applyAsmLabel refuses it.
 	case file && word != "":
 		l.Error(fmt.Sprintf("file-scope declaration of '%s' specifies '%s'", name, word))
+	case isFunc && word == "auto" && !ds.IsStatic && !l.inForHeader():
+		l.gnuC(srcPos{}, nestedStorage, name) // of a nested function: nested.go
 	case isFunc && (word != "" || ds.IsStatic && !file):
 		l.Error(fmt.Sprintf("invalid storage class for function '%s'", name))
 	case l.inForHeader() && (isFunc || ds.IsStatic || ds.IsExtern || ds.IsTypedef):
@@ -127,7 +129,7 @@ func (st *symTable) checkRegisterArray(n *Node, errs *[]string) {
 	if n.Type != TypeIntArray || !isLvalueForm(n) {
 		return
 	}
-	if name := st.registerVar(n); name != "" {
+	if name := st.registerVar(n); name != "" && !st.nestedRegister(n) {
 		*errs = append(*errs, fmt.Sprintf("address of register variable '%s' requested", name))
 	}
 }

@@ -920,7 +920,10 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		delete(l.typedefs, d.Name) // a name the lexer predefines
 	}
 
-	l.declareName(d.Name, nameOther, ct.IsFuncType || ds.IsExtern)
+	nested := l.nestedPrototype(ds, d, ct)
+	if nested == nil {
+		l.declareName(d.Name, nameOther, ct.IsFuncType || ds.IsExtern)
+	}
 	var n *Node
 	if ct.IsFuncType {
 		if d.Init != nil {
@@ -928,7 +931,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		}
 		l.protoAfterOldDef(d.Name, ct)
 		n = l.funcNode(ds, d, ct)
-		n.IsExtern = true
+		n.IsExtern, n.Nest = true, nested
 		if l.atFileScope() {
 			l.noteLinkage(ds, d.Name)
 		}
@@ -1061,16 +1064,23 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 	l.strictDefinition(d)
 	ct, _ := l.declared(ds, d, inVariable)
 	ct = l.keepsVoid(ds, d, ct)
-	l.checkDefinitionStorage(ds)
+	nested := l.inBlock()
+	if !nested || ds.automatic != "auto" {
+		l.checkDefinitionStorage(ds)
+	}
 	l.noConstexprFunction(ds)
 	l.noreturnFunction(ds, d, ct)
-	l.inlineDefinition(ds, d)
+	if !nested {
+		l.inlineDefinition(ds, d)
+	}
 	if !ct.IsFuncType || len(d.derivs) == 0 || ds.IsTypedef {
 		l.Error(fmt.Sprintf("'%s' is not declared as a function but has a body", d.Name))
 		ct = funcTypeCType(leafCType(TypeInt), nil)
 		d.derivs = []derivation{l.funcDeriv(nil)}
 	}
-	l.mainDefinition(ds, d, ct)
+	if !nested {
+		l.mainDefinition(ds, d, ct)
+	}
 	l.unnamedParams(d)
 	if ret := ct.Fn.Ret; ret.Kind != TypeVoid || ret.Enum != "" {
 		if why := l.incomplete(ret); why != "" {
@@ -1087,11 +1097,15 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 			l.Error(fmt.Sprintf("parameter '%s' has incomplete type: %s", p.Name, why))
 		}
 	}
-	l.inline.defining = true
-	l.noteLinkage(ds, d.Name)
-	l.inline.defining = false
-	// The body may have begun: the name belongs to the scope of the file.
-	l.declareIn(l.scope.scopes[0], d.Name, nameOther, true)
+	if nested {
+		l.nestedAgain(n)
+	} else {
+		l.inline.defining = true
+		l.noteLinkage(ds, d.Name)
+		l.inline.defining = false
+		// The body may have begun: the name belongs to the scope of the file.
+		l.declareIn(l.scope.scopes[0], d.Name, nameOther, true)
+	}
 	n.InlineOnly = ds.IsExtern && ds.IsInline // in GNU C90, see funcLinkage
 	h := &funcHead{node: n}
 	// As in gcc, the sizes of the parameters' types come first, then the
@@ -1120,7 +1134,9 @@ func (l *lexer) beginFunction(ds *DeclSpec, d *Declarator) *funcHead {
 
 // endFunction adds the body.
 func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
-	l.inlineEnd()
+	if !l.inBlock() {
+		l.inlineEnd()
+	}
 	h.node.IsExtern = false // a definition
 	for _, name := range l.usedFuncNames {
 		// In front: the size of an old-style parameter may use it.
@@ -1128,6 +1144,9 @@ func (l *lexer) endFunction(h *funcHead, body *Node) []*Node {
 	}
 	body.Children = append(append(l.takeSizeVars(), h.sizes...), body.Children...)
 	h.node.Children = append(h.node.Children, body)
+	if l.inBlock() {
+		return l.endNested(h.node)
+	}
 	defer func() { l.function = "" }()
 	return l.inlineDeclared(h.node)
 }
@@ -1711,11 +1730,13 @@ func (l *lexer) beginBlock() {
 	l.outerPending = append(l.outerPending, l.pending)
 	l.pending = nil
 	l.localLabels = append(l.localLabels, nil)
+	l.beginNestBlock()
 }
 
 // endBlock closes the block whose items are given.
 func (l *lexer) endBlock(items []*Node) {
 	l.bindLocalLabels(items)
+	l.endNestBlock()
 	last := len(l.outerPending) - 1
 	l.pending = append(l.outerPending[last], l.pending...)
 	l.outerPending = l.outerPending[:last]

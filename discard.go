@@ -32,6 +32,9 @@ func (g *irGen) discardAll(nodes []*Node) {
 }
 
 func (g *irGen) discardValue(n *Node) {
+	if g.discardRunTimeCall(n) {
+		return
+	}
 	switch n.Kind {
 	case KindNum, KindCharLit, KindFNum, KindStrLit, KindLabelAddr, KindCondValue:
 	case KindVar, KindIndexExpr, KindDeref, KindFieldAccess:

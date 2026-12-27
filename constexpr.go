@@ -213,7 +213,7 @@ func (st *symTable) evalConst(n *Node) (constVal, bool) {
 		if n.Type == TypeIntArray {
 			return st.constAddr(n)
 		}
-		if st.lookup(n.Name) == nil && st.funcs[n.Name] != nil {
+		if st.lookup(n.Name) == nil && st.funcs[n.Name] != nil && !st.isNested(n.Name) {
 			return constVal{sym: n.Name, weak: st.maybeNull(n.Name)}, !st.noAddrs
 		}
 

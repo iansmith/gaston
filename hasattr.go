@@ -28,10 +28,9 @@ import (
 //   - "nonnull" without arguments is another one than "nonnull(1)".
 //
 // Refused, with an error: "no_sanitize", "malloc" and "warn_if_not_aligned" with
-// arguments, for the first two of which
-// gcc 13 has an internal error; what gcc has declared a library function with
-// and the program has not; and "aligned" or "may_alias" of the value of an
-// operator, where gcc's answer depends on how it has simplified it.
+// arguments, for the first two of which gcc 13 has an internal error; and
+// "aligned" or "may_alias" of the value of an operator, where gcc's answer
+// depends on how it has simplified it.
 
 // attrAsked is the attribute that the innermost __builtin_has_attribute asks for.
 type attrAsked struct {
@@ -402,8 +401,8 @@ func (l *lexer) hasAttr(pos srcPos, e *Node) *Node {
 	return answer
 }
 
-// matching returns the attributes among said that decide about q: "nonnull"
-// without arguments asks about the first one only.
+// matching returns the attributes among said that decide about q: "format"
+// and "nonnull" without arguments ask about the first one only.
 func (l *lexer) matching(said []declAttr, q attrAsked) []declAttr {
 	var out []declAttr
 	for _, a := range said {
@@ -411,7 +410,7 @@ func (l *lexer) matching(said []declAttr, q attrAsked) []declAttr {
 			out = append(out, a)
 		}
 	}
-	if q.name == "nonnull" && q.args == "" && len(out) > 0 {
+	if (q.name == "format" || q.name == "nonnull" && q.args == "") && len(out) > 0 {
 		out = out[:1]
 	}
 	return out
@@ -426,8 +425,8 @@ func (l *lexer) attributed(e *Node, q attrAsked) (said []declAttr, ct *CType, ok
 	}
 	switch {
 	case e.Kind == KindTypeName:
-		if of := e.TypeofExpr; of != nil && of.Kind == KindVar && l.sym.funcs[of.Name] != nil {
-			for _, a := range l.said[of.Name] {
+		if of := e.TypeofExpr; of != nil && of.Kind == KindVar && l.isFunction(of.Name) {
+			for _, a := range l.functionSaid(of.Name) {
 				if ofFuncType[a.name] {
 					said = append(said, a)
 				}
@@ -437,22 +436,28 @@ func (l *lexer) attributed(e *Node, q attrAsked) (said []declAttr, ct *CType, ok
 		if own := l.matching(l.tagSaid[ct.Tag], q); q.name == "aligned" && ct.Kind == TypeStruct && ct.Align == 0 && len(own) > 0 {
 			return own, nil, l.errors == nerr // not what "aligned" without a number comes to
 		}
+	case e.Kind == KindVar && alwaysBuiltin(e.Name) && !l.isFunction(e.Name):
+		return l.functionSaid(e.Name), nil, true // one of no single type, or that gaston lacks
 	case e.Kind == KindVar:
 		ct = typed(e)
 		if ct.IsFuncType && l.errors == nerr {
-			said = l.functionSaid(e.Name, q)
+			said = l.functionSaid(e.Name)
 			if ct.Fn != nil {
 				said = slices.Concat(said, ct.Fn.said, resultAligned(ct.Fn))
 			}
 			return said, ct, l.errors == nerr
 		}
 		said = l.said[e.Name]
-	case e.Kind == KindDeref && e.Children[0].Kind == KindVar && l.sym.funcs[e.Children[0].Name] != nil && l.sym.globals[e.Children[0].Name] == nil:
-		// The function again, but for what gcc keeps as qualifiers of its type.
-		for _, a := range l.functionSaid(e.Children[0].Name, q) {
-			if a.name != "const" && a.name != "noreturn" {
-				said = append(said, a)
-			}
+	case e.Kind == KindDeref && l.derefsFunction(e) != "":
+		// The function again, unless it is one of a qualified type to gcc.
+		name := l.derefsFunction(e)
+		said = l.functionSaid(name)
+		if slices.ContainsFunc(said, func(a declAttr) bool { return a.name == "const" || a.name == "noreturn" }) {
+			said = slices.DeleteFunc(said, func(a declAttr) bool { return !ofFuncType[a.name] })
+		}
+		e = &Node{Kind: KindVar, Name: name, Pos: e.Pos}
+		if !l.isFunction(name) {
+			return said, nil, true
 		}
 		if ct = typed(e); ct.Fn != nil {
 			said = slices.Concat(said, ct.Fn.said, resultAligned(ct.Fn))
@@ -511,26 +516,34 @@ func resultAligned(fn *FuncType) []declAttr {
 	return []declAttr{{kind: attrAligned, name: "aligned", num: ct.Align, args: strconv.Itoa(ct.Align)}}
 }
 
+// isFunction reports whether name is a function in this scope.
+func (l *lexer) isFunction(name string) bool {
+	n := ctNode(KindCast, ptrCType(&CType{Kind: TypeTypeof, TypeofExpr: &Node{Kind: KindVar, Name: name}}), "")
+	var errs []string
+	l.typeofHere(n, &errs)
+	return len(errs) == 0 && typeOf(n).Pointee.IsFuncType
+}
+
+// derefsFunction returns the name of the function that e stands for, with any
+// number of "*" and "&" before it, "" if it is something else.
+func (l *lexer) derefsFunction(e *Node) string {
+	for e.Kind == KindDeref || e.Kind == KindAddrOf {
+		e = e.Children[0]
+	}
+	if e.Kind != KindVar || !alwaysBuiltin(e.Name) && !l.isFunction(e.Name) {
+		return ""
+	}
+	return e.Name
+}
+
 // functionSaid returns the attributes of the function name.
-func (l *lexer) functionSaid(name string, q attrAsked) []declAttr {
+func (l *lexer) functionSaid(name string) []declAttr {
 	said := l.said[name]
 	if s := l.symAttrs[name]; s != nil && s.NoReturn {
 		said = append(said[:len(said):len(said)], declAttr{kind: attrNoReturn, name: "noreturn"})
 	}
-	if q.name == "noreturn" && plainBuiltin(name) && slices.Contains(noReturnLibrary, name) {
-		return append(said[:len(said):len(said)], declAttr{kind: attrNoReturn, name: "noreturn"})
-	}
-	inTable := ofFuncType[q.name] || libraryAttrs[q.name]
-	if inTable && (plainBuiltin(name) || strings.HasPrefix(name, builtinPrefix)) &&
-		!slices.ContainsFunc(said, func(a declAttr) bool { return a.name == q.name }) {
-		l.Error(fmt.Sprintf("'__builtin_has_attribute' of '%s' is not supported for the library function '%s', which no declaration gives it", q.name, name))
-	}
-	return said
+	return l.withLibraryAttrs(name, said)
 }
-
-// libraryAttrs are the attributes that gcc itself gives library functions, with
-// those of ofFuncType.
-var libraryAttrs = attrSet("cold", "const", "leaf", "malloc", "nothrow", "pure", "returns_twice", "sentinel")
 
 // typeHas reports whether the type ct has the attribute q.
 func (l *lexer) typeHas(ct *CType, q attrAsked) bool {

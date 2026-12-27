@@ -76,9 +76,8 @@ var (
 	ofast           bool
 )
 
-// floatingMacros returns the directives that adapt the predefined macros to
-// them.
-func floatingMacros() string {
+// floatingState returns the flags that they come to.
+func floatingState() fpState {
 	s := fpState{errno: true, signedZeros: true, trapping: true}
 	// -Ofast is -ffast-math before anything the command says.
 	if ofast {
@@ -109,7 +108,13 @@ func floatingMacros() string {
 	if s.trapping || s.signedZeros {
 		s.associative = false
 	}
+	return s
+}
 
+// floatingMacros returns the directives that adapt the predefined macros to
+// them.
+func floatingMacros() string {
+	s := floatingState()
 	var b strings.Builder
 	define := func(when bool, name, value string) {
 		if when {

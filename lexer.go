@@ -89,12 +89,14 @@ type lexer struct {
 	sectionIn         map[*Node]string      // the section that a declaration names, see applyAttr
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
+	asmGoto           bool              // the asm being read is an asm goto
 	fileAsms          []*asmText        // asm at file scope (asmunit.go)
 	asmLabels         map[string]string // symbol name of each declaration with an asm label
 	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
 	kept              map[string]bool // the structures that keepStructs has defined
 	outerPending      [][]*Node // the same for the statements around each open block
+	nest              nestState // functions in functions (nested.go)
 	localLabels       [][]string // the labels that each open block declares with __label__ (locallabel.go)
 	labelBlocks       int        // the number of blocks that declared some
 	localLabelsAt     srcPos     // where the last such declaration ends

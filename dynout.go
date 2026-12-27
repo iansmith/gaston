@@ -1266,7 +1266,7 @@ func (l *dynLinker) write() error {
 		prog(elf.PT_TLS, elf.PF_R, l.tlsStart-first.addr+first.off, l.tlsStart, l.tlsFile, l.tlsMem, max(l.tlsAlign, 1))
 	}
 	whole(elf.PT_GNU_EH_FRAME, elf.PF_R, ".eh_frame_hdr")
-	prog(elf.PT_GNU_STACK, elf.PF_R|elf.PF_W, 0, 0, 0, 0, 16)
+	prog(elf.PT_GNU_STACK, l.stackFlags(l.objs), 0, 0, 0, 0, 16)
 	if !d.noRelro {
 		// To the end of the page, where nothing else is.
 		size := l.relroEnd - first.addr

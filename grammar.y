@@ -72,11 +72,11 @@ package main
 
 // Types for non-terminals
 %type <node>  program
-%type <nodes> declaration external_declaration declaration_list for_declaration
+%type <nodes> declaration nested_function external_declaration declaration_list for_declaration
 %type <nodes> member member_list parameters parameter_list identifier_list
-%type <nodes> asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
+%type <nodes> asm_labels asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
-%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member attributed
+%type <node>  asm_label_name asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member attributed
 %type <node>  init_entry assign_expr initializer designator
 %type <node>  statement substatement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement other_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
@@ -97,7 +97,7 @@ package main
 %type <label>  asm_label
 %type <flag>   asm_qualifiers
 %type <group>  init_declarator_list untyped_declarator_list
-%type <fhead>  function_head
+%type <fhead>  function_head typed_head
 
 // Resolve dangling-else: ELSE binds to the nearest IF.
 %nonassoc LOWER_THAN_ELSE
@@ -141,10 +141,24 @@ external_declaration
 	;
 
 function_head
-	: declaration_specifiers declarator type_attributes %prec BELOW_ATTR
-		{ $2.attrs.add($3); $$ = yylex.(*lexer).oldFunctionHead($1, $2) }
+	: typed_head               { $$ = $1 }
 	| declarator type_attributes %prec BELOW_ATTR
 		{ $1.attrs.add($2); $$ = yylex.(*lexer).oldFunctionHead(yylex.(*lexer).noSpecifiers($1, true), $1) }
+	;
+
+typed_head
+	: declaration_specifiers declarator type_attributes %prec BELOW_ATTR
+		{ $2.attrs.add($3); $$ = yylex.(*lexer).oldFunctionHead($1, $2) }
+	;
+
+/* A function in the body of another (GNU): nested.go. */
+nested_function
+	: typed_head old_end compound_stmt
+		{ $$ = yylex.(*lexer).defined(yylex.(*lexer).endFunction($1, $3)) }
+	| typed_head old_declarations old_end compound_stmt
+		{ $$ = yylex.(*lexer).defined(yylex.(*lexer).endFunction($1, $4)) }
+	| EXTENSION nested_function
+		{ $$ = yylex.(*lexer).extended($2) }
 	;
 
 /* Without declaration specifiers, which only file scope allows: an int. */
@@ -550,6 +564,9 @@ block_item_list
 	| block_item_list declaration
 		{ yylex.(*lexer).afterLabel($1, labelOnDeclaration); yylex.(*lexer).blockItem(itemDeclaration, $<pos>2)
 		  $$ = append($1, yylex.(*lexer).withPending($2)...) }
+	| block_item_list nested_function
+		{ yylex.(*lexer).afterLabel($1, labelOnDeclaration); yylex.(*lexer).blockItem(itemDeclaration, $<pos>2)
+		  $$ = append($1, yylex.(*lexer).withPending($2)...) }
 	| local_labels
 		{ yylex.(*lexer).localLabelsEnd(); yylex.(*lexer).blockItem(blockBegins, srcPos{}); $$ = nil }
 	;
@@ -684,6 +701,8 @@ asm_stmt
 		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, $5, nil) }
 	| asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'
 		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, $5, $7) }
+	| asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ':' asm_labels ')' ';'
+		{ $$ = asmGoto(yylex.(*lexer), newAsmNode($<pos>1, $1, false, $3, $5, $7), $9) }
 	| ASM_KW asm_qualifiers ';'
 		{ yylex.(*lexer).Error("inline asm is not supported"); $$ = &Node{Kind: KindCompound} }
 	;
@@ -699,7 +718,19 @@ asm_qualifiers
 	| asm_qualifiers CONST
 		{ $$ = $1; if qualifiers($2) != qualVolatile { yylex.(*lexer).Error("asm has a qualifier other than volatile, inline and goto") } }
 	| asm_qualifiers INLINE_KW  { $$ = $1 }
-	| asm_qualifiers GOTO       { $$ = true }
+	| asm_qualifiers GOTO
+		{ $$ = true; if $1 { yylex.(*lexer).Error("duplicate asm qualifier 'goto'") } }
+	;
+
+/* A label may have the name of a type. */
+asm_labels
+	: asm_label_name                 { $$ = []*Node{$1} }
+	| asm_labels ',' asm_label_name  { $$ = append($1, $3) }
+	;
+
+asm_label_name
+	: ID        { $$ = asmLabelNode($<pos>1, $1) }
+	| TYPENAME  { $$ = asmLabelNode($<pos>1, $1) }
 	;
 
 asm_operands

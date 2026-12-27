@@ -323,3 +323,12 @@ void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; static S *
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; char *q = 0; s.z = 1; ({ S t; t = s; t; }).z + (q = __builtin_alloca(16), 1); q[0] = 1; }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Bool b = !!sizeof s; const char *p = sizeof s > 3 ? "a" : "b"; if (!b || *p != 'a') __builtin_abort(); }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s.z = 1; S *a[2] = { &s }; a[1] = &*a[0]; if (a[1]->z != 1 || (*a[1]).z != 1 || (&s)->z != 1 || (*&s).z != 1 || a[0][0].z != 1) __builtin_abort(); }
+int f(int n) { struct A { int a[n]; }; struct A (*g)(void) = 0; return g().a[1]; }
+void f(int n) { struct A { int a[n]; int k; }; struct A (*g)(void) = 0; g(); }
+int f(int n) { struct A { int a[n]; int k; }; struct A (*g)(void) = 0; return g().k; }
+int f(int n) { struct A { int a[n]; int k; }; struct A (*g)(void) = 0; return sizeof g(); }
+void f(int n) { struct S { int a[n]; }; struct S (*g)(void) = 0; struct S s; s = g(); }
+int f(int n) { struct S { int a[n]; }; struct S (*g)(void) = 0; return g().a[0]; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S (*f)(void) = 0; f(); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S (*f)(void) = 0; (void)sizeof f(); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; return s; }

@@ -12,8 +12,7 @@ import (
 // Every form is one row of gnuForms and one call of gnuC where the form is
 // recognized: the grammar for the syntax, the lexer for the words and the
 // escapes, decl.go for what depends on a value. A form that the grammar does
-// not have (a nested function, a cast to a union) is a syntax error and has
-// no row.
+// not have (a cast to a union) is a syntax error and has no row.
 
 // gnuSyntax is a form of GNU C.
 type gnuSyntax int
@@ -23,6 +22,8 @@ const (
 	rangeCase                           // case 1 ... 3:
 	omittedOperand                      // a ?: b
 	statementExpr                       // ({ ...; })
+	nestedFunction                      // int f(void) { int g(void) { ... } }
+	nestedStorage                       // the declaration of g, auto int g(void);
 	labelAddress                        // &&label
 	computedGoto                        // goto *p;
 	emptyBraces                         // = { }
@@ -97,6 +98,8 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	rangeCase:          {says: "range expressions in switch statements are non-standard"},
 	omittedOperand:     {says: "ISO C forbids omitting the middle term of a '?:' expression"},
 	statementExpr:      {says: "ISO C forbids braced-groups within expressions"},
+	nestedFunction:     {says: "ISO C forbids nested functions"},
+	nestedStorage:      {says: "invalid storage class for function '%s'"},
 	labelAddress:       {says: "taking the address of a label is non-standard"},
 	computedGoto:       {says: "ISO C forbids 'goto *expr;'"},
 	emptyBraces:        {says: "ISO C forbids empty initializer braces before C2X", until: c2x},

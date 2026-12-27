@@ -164,14 +164,14 @@ measures on the same commit:
 | Measure | Command | Result |
 |---------|---------|--------|
 | Conformance corpus, default runtime | `go run ./cmd/conformance` | 1979 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1995 of 2064 |
-| gcc 13's compile-only torture tests | `go run ./cmd/conformance -compile` | 1,846 of 1,927 compile; 4 do not, 48 are skipped for a feature decided against (nested functions, some forms of inline asm), 29 because the reference fails |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 2025 of 2064 |
+| gcc 13's compile-only torture tests | `go run ./cmd/conformance -compile` | 1,892 of 1,927 compile; 4 do not, 2 are skipped for a feature decided against (`scalar_storage_order`), 29 because the reference fails |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 407 of 407 pass |
 | gaston-compiled tests, gcc-built musl | same run | 407 of 407 pass |
 | Real programs | `go run ./cmd/progtest` | all 47 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC compiling itself and 82 of its test programs, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests, jq on its own test files, LibTomCrypt's tests, Mbed TLS's self-tests and TLS connections among them) |
 | Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (7,236 passing steps and tests in all, with CPython 3.12.7 and the whole suite of Perl 5.38.4; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure and its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc. Seven packages are built a second time with shared libraries, as `zlib-shared` and so on. Each package's configure answers are compared with the reference's against a second baseline (21 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
 | What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 71 implemented, 89 ignored with the reason it is harmless, 14 rejected (none in use), 0 wrong |
-| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 5,814 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
+| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 5,989 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
 
 The hybrid results are those of pure mode, test for test. gaston's linker links gcc's objects and gives the same
 hybrid results as GNU ld (`-ld gaston`).
@@ -336,7 +336,7 @@ no wide characters (`%ls` prints the first character, `%S` and `%C` are not
 known); `setlocale` has no `C.UTF-8`. `<tgmath.h>`, `<wchar.h>` and `<wctype.h>`
 are there. musl has all of these: use `-musl`.
 
-Known gaps not on the path of a failing target test: `asm goto` and global register variables are errors;
+Known gaps not on the path of a failing target test: global register variables are errors;
 `-asm` output is generated but never assembled; `long double` is a double in 16
 bytes without `-musl`; the default runtime lacks the functions listed in
 `third-party/picolibc/README.md` (use `-musl`).
@@ -390,6 +390,8 @@ bytes without `-musl`; the default runtime lacks the functions listed in
 | 2026-12-27 | M2, M8 | Shared libraries (design below): position-independent code, `-shared`, `-pie`, `-static-pie`, dynamic executables, musl's `libc.so` with its loader. libc-test's dynamic tests: 333 of 333, also across with gcc and GNU ld. Seven packages with shared libraries, as with musl-gcc; coreutils has its `stdbuf`. musl's `memcpy.S` and `memset.S` are assembled |
 | 2026-12-27 | M8 | Perl and gawk with extensions that they load, CPython with its C modules as libraries, OpenSSL with shared libraries: as with musl-gcc, test for test. `-Wl,-Bdynamic` in front of an input makes the program dynamic |
 | 2026-12-27 | M2 | `__builtin_has_attribute`, with gcc 13's answer for 2,550 pairs of an attribute and a place; statement expressions in `typeof` where the parser needs the type (members, parameters, function types, constant expressions) |
+| 2026-12-27 | M2 | The attributes that gcc gives the library functions and its own built-in functions, for `__builtin_has_attribute` (`libattrs.go`) |
+| 2026-12-27 | M2 | Nested functions, with trampolines and nonlocal `goto`; `asm goto`, outputs of an empty asm template, small structures in registers of an asm |
 
 ## Design: 128-bit `long double` under `-musl` (2026-12-26)
 
@@ -505,7 +507,7 @@ statement is ignored, since gaston writes no unwind tables for C.
 `X` takes any. A value for a SIMD&FP register goes through a slot in memory in its
 own type. A local variable bound to a register is a variable in memory that has
 that register as an operand of an asm statement, all that gcc promises. Refused:
-`asm goto`, global register variables, structures in registers, a variable bound to
+global register variables, structures of 16 bytes in general registers, a variable bound to
 x9 to x11, x16 or x17, which the code that loads the operands uses, or to sp.
 
 **`.S`** is preprocessed in assembler mode: `__ASSEMBLER__`, unknown `#` lines and
@@ -691,3 +693,70 @@ exclusive sequences.
 two TLSDESC resolvers and the jump into the program (`CRTJMP`) are linker-emitted.
 `libc.a` keeps its position-dependent objects; `-static-pie` works with them since nothing
 in them is an absolute address outside of data.
+
+## Design: `asm goto` and outputs of an empty template (2026-12-27)
+
+**Empty template.** Where every output has a value (read-write, in memory, or tied to an input) nothing
+is emitted but the assignments, as before (`emptyAsmNode`). An output in a register that nothing is tied
+to makes it a statement like those with a template: the output gets what its register holds. An output
+that is tied to an input of an unrelated type gets its bits, with zeros above them (`genBitsTie`).
+
+**Aggregates.** A structure, union or array is in a register under gcc's rule for the machine mode of
+the type: 1, 2, 4, 8 or 16 bytes, with no member that is not (`registerSize`). 16 bytes go in a SIMD&FP
+register only; pairs of general registers are an error.
+
+**asm goto** (`asmgoto.go`). The labels are `KindGoto` children behind the operands, so the checks of
+jumps and `__label__` apply. The `IRAsm` names stubs behind the statement (`Quad.asmStubs`). Each stub
+stores the outputs, restores the preserved registers, releases variable length arrays and jumps to the
+label. The quad ends a block, and `frameshare.go` and `noreturnwarn.go` follow its edges. In the text a
+stub is a local symbol that `asmUnit.merge` defines when the C code is complete. As with gcc, such a
+jump calls no cleanup. Unlike gcc at `-O0` it releases arrays, so that a loop of such jumps does not
+use up the stack.
+
+## Nested functions
+
+What gcc's manual calls nested functions: definitions in a block, `auto`
+declarations of them, their addresses, and `goto` to a `__label__` of an enclosing
+function (`nested.go`, `nestedgen.go`, `nestedlink.go`, `vmreturn.go`).
+
+**Lifting.** The parser leaves a nested definition in its block. The pass that gives the
+variables of blocks unique names (`blockscope.go`) gives one series of numbers to a function
+with all that it contains, leaves a prototype in the block and puts the definition behind
+the enclosing function. All later passes see functions of the file, called `g.N` as gcc's
+are. A name that is not in a function's own tables is one of a function around it. A
+function that nothing refers to is not generated.
+
+**Static chain.** Each variable has its place in the frame of its function at all times,
+so nothing is copied. X18, gcc's register for it, has the frame base of the directly
+enclosing function at a call; the prologue saves it, and frames further out are reached
+from one saved chain to the next. Which functions need a chain is computed when the
+code of all is there: those that touch an outer frame, and those that call or take the
+address of one that does. The others are ordinary local functions.
+
+**Trampolines.** The address of a function with a chain is that of 32 bytes in the frame of
+the enclosing one, written at its entry and followed by `__clear_cache`: they load X17
+and X18 and jump. Each activation has its own. The object then marks
+`.note.GNU-stack` executable, and the linker makes `PT_GNU_STACK` RWE if one of its inputs
+is so marked, with GNU ld's warning; `-z execstack`, `-z noexecstack` and
+`--no-warn-execstack` are taken. gcc -O0 has a trampoline for functions without a chain too,
+gcc -O1 and gaston do not.
+
+**Nonlocal goto.** The function with the label keeps the callee-saved registers of its
+entry, the address of a landing pad for each such label and the stack pointer for each
+number of live arrays. The jump loads FP and goes to the pad, which restores the rest.
+So it passes frames of gcc's code as well. The function shares no frame slots, as one that
+calls `setjmp`. As with gcc, no cleanup is run on the way.
+
+**Structures of run-time size.** A nested function can return one. The result is always in
+memory, at X8; the caller allocates it before the arguments and releases it after the use.
+
+**musl.** The kernel gives the main thread the stack that `PT_GNU_STACK` asks for. musl
+maps the stacks of other threads without execution, whatever the program says, so a
+trampoline that is called on one ends the program with SIGSEGV, in code of gcc and of
+gaston alike; glibc makes them executable. Direct calls, nonlocal gotos and functions
+without a chain work there, and so do trampolines on a stack that the program maps
+itself, with `pthread_attr_setstack`. Nor does musl look at the `PT_GNU_STACK` of a shared
+library: a program that uses one with trampolines has to be linked with `-z execstack`.
+
+**Not supported**, with an error that says so: nested functions under `-asm`, and a call that
+returns a structure of run-time size as an operand of `?:`.

@@ -45,7 +45,7 @@ func (t *asmText) write() (string, []int, *asmError) {
 			}
 		}
 		for i := range len(s) {
-			if p.operand < 0 {
+			if p.operand < 0 && t.template[p.pos] != '%' {
 				origin = append(origin, p.pos+i)
 			} else {
 				origin = append(origin, p.pos)
@@ -73,7 +73,8 @@ type asmUnit struct {
 	origin  map[*asmSource][]int
 	placed  []*asmStatement
 	byQuad  map[*Quad]*asmStatement
-	written int // of a.diags, the ones in errs
+	targets map[string]asmTarget // the labels of asm gotos (asmgoto.go)
+	written int                  // of a.diags, the ones in errs
 	errs    asmErrors
 }
 
@@ -86,7 +87,7 @@ type asmStatement struct {
 }
 
 func newAsmUnit(file []*asmText) *asmUnit {
-	u := &asmUnit{a: newAssembler(), texts: map[*asmSource]*asmText{}, origin: map[*asmSource][]int{}, byQuad: map[*Quad]*asmStatement{}}
+	u := &asmUnit{a: newAssembler(), texts: map[*asmSource]*asmText{}, origin: map[*asmSource][]int{}, byQuad: map[*Quad]*asmStatement{}, targets: map[string]asmTarget{}}
 	u.a.unit = true
 	for _, t := range file {
 		u.run(t)
@@ -343,6 +344,10 @@ func (u *asmUnit) merge(object []byte) ([]byte, error) {
 		t.other |= s.other & 3
 	}
 
+	if err := u.defineTargets(c.sections, loc); err != nil {
+		return nil, err
+	}
+
 	// Relocations.
 	for _, from := range c.sections {
 		for _, r := range from.relas {
@@ -376,6 +381,7 @@ func (g *elfGen) asmText(q *Quad, t *asmText) {
 	if section == "" {
 		section = ".text"
 	}
+	g.asmTargets(q, t, section)
 	for n := g.unit.statement(q, t, section, uint64(len(g.cb.instrs))*4); n >= 4; n -= 4 {
 		g.cb.emit(encNOP())
 	}

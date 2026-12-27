@@ -161,7 +161,7 @@ func main() {
 		os.Exit(1)
 	}
 	fcommon = opts.common
-	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose || opts.linkVerbose, mapFile: opts.mapFile, a53: opts.linkA53Fix()}
+	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose || opts.linkVerbose, mapFile: opts.mapFile, stack: opts.linkStack, noStackWarning: opts.noStackWarning, a53: opts.linkA53Fix()}
 	// wrote says what was made, with -v.
 	wrote := func(verb, file string) {
 		if opts.verbose {

@@ -36,6 +36,7 @@ type symTable struct {
 	replaced    map[string]bool         // the library builtins that a declaration of another type or kind has replaced: builtindecl.go
 	structDefs  map[string]*StructDef   // registered struct types
 	runTimeStructs bool                 // some of them have a size that only the running program knows (vmlayout.go)
+	asms        int                     // the asm statements checked so far, a number for "%="
 	vectors     map[string]bool         // the tags of the vector types in use, see vector.go
 	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string                // reported by semCheck
@@ -69,6 +70,8 @@ type symTable struct {
 	objSizes    []objSizeCall           // the calls of __builtin_object_size, see objsize.go
 	symAttrs    map[string]*SymbolAttrs // the program's, by symbol name
 	alignedFuncs map[string][]*Node     // declarations of functions, by name: see alignHere
+	nest        *nestInfo               // of the function being checked (nestedgen.go)
+	nestedNames int                     // while parsing: given to nested functions in operands of typeof (nested.go)
 }
 
 type symEntry struct {
@@ -576,6 +579,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 
 	st.enterFunc()
 	defer st.leaveFunc()
+	defer st.enterNest(n)()
 
 	for i := 0; i < nparams; i++ {
 		p := n.Children[i]
@@ -593,7 +597,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer func() { st.currentFunc = nil }()
 	defer st.endBlock(len(st.implicit.open))
 	checkCompound(body, st, n, errs)
-	checkJumps(body, st, errs)
+	checkJumps(body, n.Nest, st, errs)
 	checkRunTimeStructs(n, st, errs)
 	st.warnNodiscard(body)
 }

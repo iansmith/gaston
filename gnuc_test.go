@@ -37,6 +37,12 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"int f(int x) { return x ?: 2; }", ".wEEEE"},
 		{"int f(int x) { return x ? : 2; }", ".wEEEE"},
 	},
+	nestedFunction: {
+		{"int f(int x) { int g(int y) { return x + y; } return g(1); }", ".wEEEE"},
+	},
+	nestedStorage: {
+		{"int f(int x) { auto int g(int); { int h(void) { return x; } h(); } int g(int y) { return x + y; } return g(1); }", ".wEEEE"},
+	},
 	statementExpr: {
 		{"int f(int x) { return ({ int y = x; y + 1; }); }", ".wEEEE"},
 	},
