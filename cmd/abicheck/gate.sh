@@ -8,6 +8,10 @@
 #           gets these arguments first, and has to give the same bytes
 #   gate.sh --allow-paths 'why' COMMIT      a change of a file that the rule
 #           below protects is no failure; the result says so in capitals
+#   gate.sh --expect FILE COMMIT            FILE is a CHECK.diff of out/, which
+#           somebody has read and wants: just that difference of that check is no
+#           failure, and the result says so. One more or less line is. Again for
+#           each check that has one
 #   gate.sh --checks 'abicheck' COMMIT      some checks only: to look into a
 #           difference. It never passes: the exit status is 3 at best
 #   gate.sh --freeze COMMIT                 the oracle: builds the checkers of
@@ -41,15 +45,21 @@ JOBS=${GATE_JOBS:-4}
 PROTECTED=(cmd testdata third-party .github)
 ALL_CHECKS="abicheck hostcheck progtest"
 
-usage() { sed -n '2,17p' "$0" >&2; exit 2; }
+usage() { sed -n '2,21p' "$0" >&2; exit 2; }
 die() { echo "gate: $*" >&2; exit 2; }
 
 args= allow= checks=$ALL_CHECKS mode=check commit=
+declare -A expect
 while [ $# -gt 0 ]; do
 	case $1 in
 	--args) [ $# -gt 1 ] || usage; args=$2; shift ;;
 	--allow-paths) [ $# -gt 1 ] && [ -n "$2" ] || usage; allow=$2; shift ;;
 	--checks) [ $# -gt 1 ] && [ -n "$2" ] || usage; checks=$2; shift ;;
+	--expect)
+		[ $# -gt 1 ] && [ -s "$2" ] || usage
+		c=$(basename "$2" .diff)
+		case " $ALL_CHECKS " in *" $c "*) expect[$c]=$(realpath "$2") ;; *) die "$2 is no CHECK.diff" ;; esac
+		shift ;;
 	--freeze) mode=freeze ;;
 	-*) usage ;;
 	*) [ -z "$commit" ] || usage; commit=$1 ;;
@@ -60,7 +70,7 @@ done
 for c in $checks; do
 	case " $ALL_CHECKS " in *" $c "*) ;; *) die "there is no check $c" ;; esac
 done
-[ "$mode" = check ] || [ "$checks" = "$ALL_CHECKS" -a -z "$args$allow" ] || die "--freeze takes no other option"
+[ "$mode" = check ] || [ "$checks" = "$ALL_CHECKS" -a -z "$args$allow${expect[*]}" ] || die "--freeze takes no other option"
 [ -z "${HEAVY:-}" ] || die "call this without 'heavy': it would hold a slot while it waits for the tree"
 export PATH=$PATH:/usr/local/go/bin LC_ALL=C
 unset GOFLAGS GOOS GOARCH GASTON_SYSROOT GASTON_RUNTIME ${!GIT_@}
@@ -176,7 +186,7 @@ fi
 (cd "$STATE/frozen" && sha256sum --quiet -c SHA256SUMS) || die "the frozen state is not what it was"
 bin=$STATE/frozen/bin
 oracle=$(cat "$STATE/frozen/oracle")
-bad=
+bad= expected=
 say "gate: $sha ($(git -C "$TREE" log -1 --format=%s "$sha" | cut -c1-80))"
 say "  the oracle is ${oracle:0:12}${args:+; every command has $args}"
 
@@ -212,8 +222,18 @@ for c in $checks; do
 		bad="$bad $c"
 		continue
 	fi
-	if ! cmp -s "$STATE/frozen/base/$c.txt" "$new"; then
+	if [ -n "${expect[$c]:-}" ] && ! diff "$STATE/frozen/base/$c.txt" "$new" | cmp -s - "${expect[$c]}"; then
+		say "  $c does not have the difference that was expected"
 		bad="$bad $c"
+	elif [ -n "${expect[$c]:-}" ]; then
+		say "  ************************************************************"
+		say "  $c DIFFERS IN $(grep -c '^[<>]' "${expect[$c]}") LINES AS EXPECTED: ${expect[$c]}"
+		say "  ************************************************************"
+		expected="$expected $c: $(sha256sum <"${expect[$c]}" | cut -c1-12)"
+		continue
+	fi
+	if ! cmp -s "$STATE/frozen/base/$c.txt" "$new"; then
+		[ -n "${expect[$c]:-}" ] || bad="$bad $c"
 		diff "$STATE/frozen/base/$c.txt" "$new" >"$tmp/$c.diff"
 		say "  $c DIFFERS in $(grep -c '^<' "$tmp/$c.diff") lines of the base, $(grep -c '^>' "$tmp/$c.diff") of this; the first:"
 		grep '^[<>]' "$tmp/$c.diff" | head -n 20 | cut -c1-400 | sed 's/^/    /' | tee -a "$log"
@@ -225,7 +245,7 @@ if [ -n "$args" ] && [ "$(wc -l <"$tmp/shim/used" 2>/dev/null || echo 0)" != "$(
 fi
 
 took="$(($(date +%s) - began)) s"
-notes="${args:+ [args: $args]}${allow:+ [PATH RULE OVERRIDDEN: $allow]}${tests:+ [test files to review: $(wc -l <<<"$tests")]}"
+notes="${args:+ [args: $args]}${allow:+ [PATH RULE OVERRIDDEN: $allow]}${expected:+ [EXPECTED DIFFERENCES:$expected]}${tests:+ [test files to review: $(wc -l <<<"$tests")]}"
 status=0 verdict=PASS
 if [ -n "$bad" ]; then
 	status=1 verdict="FAIL ($(echo $bad))"

@@ -16,7 +16,7 @@ const corpus = "third-party/conformance/corpus"
 
 // minLines is what a complete list has at least. It is set a little below what
 // the list has: raise it with new checks.
-const minLines = 37500
+const minLines = 38200
 
 // checks are the parts of the list. Their directories have their names.
 var checks = []struct {
@@ -37,6 +37,8 @@ var checks = []struct {
 	{"relocatable", relocatableLinks},
 	{"relocs", relocations},
 	{"relocnames", relocationNames},
+	{"absolute", absoluteSymbols},
+	{"far", farCode},
 	{"foreign", foreignObjects},
 	{"erratum", erratum},
 	{"routines", routines},
@@ -403,6 +405,24 @@ func relocatableLinks(w *work) {
 		"-r -s syms.o", "-r -Wl,-Map,@map syms.o", "-r -shared syms.o", "-musl -r -shared syms.o", "-musl -r syms.o defs.o", "-r -Wl,--gc-sections syms.o", "-r part1.o -L. -l:lib.a", "-r nosuch.o",
 		"r1.o", "-musl r1.o", "-musl -pie r1.o", "-musl -static-pie r1.o", "-musl -shared r1.o", "r2.o main.o", "-musl r2.o main.o", "-musl -pie r3.o", "-musl -shared r3.o", "-musl -shared r1.o r3.o -Wl,-Bsymbolic",
 	})
+	// Two files that see one symbol differently.
+	sees := []string{"globl", "hidden", "protected", "internal", "weak"}
+	for i, a := range sees {
+		write(dir, fmt.Sprintf("def%d.s", i), "\t."+a+" v\n\t.globl v, _start_c\n\t.data\nv:\t.quad 1\n\t.text\n_start_c:\tret\n")
+		write(dir, fmt.Sprintf("use%d.s", i), "\t."+a+" v\n\tadrp x0, v\n\tldr x0, [x0, :lo12:v]\n\tret\n")
+		w.must(dir, fmt.Sprintf("-c -o def%d.o def%d.s", i, i))
+		w.must(dir, fmt.Sprintf("-c -o use%d.o use%d.s", i, i))
+	}
+	var pairs []string
+	for i := range sees {
+		for j := range sees {
+			for _, kind := range []string{"-r", "-musl -nostdlib -static", "-musl -nostdlib -shared", "-musl -nostdlib -shared -Wl,-Bsymbolic"} {
+				pairs = append(pairs, fmt.Sprintf("%s def%d.o use%d.o", kind, i, j), fmt.Sprintf("%s use%d.o def%d.o", kind, i, j))
+			}
+			pairs = append(pairs, fmt.Sprintf("-r use%d.o use%d.o", i, j))
+		}
+	}
+	w.links(dir, pairs)
 }
 
 // relocForms are the ways to write a relocation in code; OP is the operator
@@ -492,6 +512,42 @@ func (w *work) gastonProbe(text string) (int, string) {
 }
 
 // relocationNames has every relocation that .reloc can name, and links it.
+// absoluteSymbols are relocations against numbers that another object defines:
+// near zero, where a page is still in reach of the code, and beyond the range
+// of one instruction after the other.
+func absoluteSymbols(w *work) {
+	dir := w.dir
+	write(dir, "abs.s", ".globl small, far, group2, group3; .set small, 0x120; .set far, 0x140000010; .set group2, 0x300000010; .set group3, 0x2000000000010\n")
+	w.must(dir, "-c -o abs.o abs.s")
+	forms := []string{
+		"adrp x4, SYM", "adrp x4, :pg_hi21_nc:SYM", "add x4, x4, :lo12:SYM", "ldr x4, [x4, :lo12:SYM]", "ldr q4, [x4, :lo12:SYM]", "adr x4, SYM", "ldr x4, SYM", "ldr x4, =SYM",
+		"b SYM", "bl SYM", "b.eq SYM", "tbz x1, 3, SYM", "adrp x4, :got:SYM; ldr x4, [x4, :got_lo12:SYM]", "adrp x4, :got:SYM; ldr x4, [x4, :gotpage_lo15:SYM]",
+		".data; .quad SYM", ".data; .word SYM", ".data; .hword SYM", ".data; .quad SYM - .", ".data; .word SYM - .",
+	}
+	for _, g := range fields("abs_g0 abs_g0_nc abs_g1 abs_g1_nc abs_g2 abs_g2_nc abs_g3") {
+		forms = append(forms, "movz x4, :"+g+":SYM", "movk x4, :"+g+":SYM")
+	}
+	syms, kinds := fields("small far group2 group3"), []string{"-static", "-no-pie -Wl,-dynamic-linker,/x", "-pie", "-shared", "-shared -Wl,-Bsymbolic"}
+	w.each(len(forms)*len(syms), func(i int) {
+		text := strings.ReplaceAll(forms[i/len(syms)], "SYM", syms[i%len(syms)])
+		x := fmt.Sprintf("x%d", i)
+		write(dir, x+".s", "\t.globl _start_c\n_start_c:\n\t"+strings.ReplaceAll(text, "; ", "\n\t")+"\n\t.text\n\tret\n")
+		if !w.do(dir, text, args("-c -o", x+".o", x+".s")) {
+			return
+		}
+		for _, kind := range kinds {
+			w.do(dir, text+" "+kind, args("-musl -nostdlib -o", x, x+".o abs.o", kind))
+		}
+	})
+}
+
+func farCode(w *work) {
+	dir := w.dir
+	write(dir, "far.c", input("far.c"))
+	modes := []string{"", "-DBIG", "-DBIG -fPIC", "-DBIG -musl -fPIE"}
+	w.each(len(modes), func(i int) { w.do(dir, modes[i], args(modes[i], fmt.Sprintf("-c -o far%d.o far.c", i))) })
+}
+
 func relocationNames(w *work) {
 	var names []string
 	for i := range 1100 {
@@ -552,6 +608,17 @@ func erratum(w *work) {
 	dir := w.dir
 	w.must(dir, "-c -o sites.o @testdata/erratum/sites.s")
 	w.must(dir, "-c -o plain.o @testdata/erratum/plain.s")
+	// The sequence as data and as code, by both kinds of names. The assembler
+	// has names of its own, so these are written into the object.
+	for _, d := range []string{"$d", "$d.7", "$x", "$x.7"} {
+		label, o := "Z"+d[1:], "data"+strings.ReplaceAll(d[1:], ".", "")+".o"
+		write(dir, "data.s", ".text; .globl _start_c; _start_c: ret; .balign 4096; .rept 1022; nop; .endr; "+label+": adrp x9, v; ldr x2, [x0]; ldr x3, [x9, :lo12:v]; Zx.8: ret; .data; .balign 4096; .zero 0x200000; v: .quad 1\n")
+		w.must(dir, "-c -o "+o+" data.s")
+		object, err := os.ReadFile(filepath.Join(dir, o))
+		check(err)
+		write(dir, o, strings.ReplaceAll(strings.ReplaceAll(string(object), "\x00"+label+"\x00", "\x00"+d+"\x00"), "\x00Zx.8\x00", "\x00$x.8\x00"))
+		w.links(dir, []string{"-musl -nostdlib -static " + o, "-musl -nostdlib -pie " + o})
+	}
 	w.must(dir, "-c -fPIE -o main.o @testdata/erratum/main.c")
 	w.must(dir, "-musl -c -fPIE -o mmain.o @testdata/erratum/main.c")
 	var commands []string
