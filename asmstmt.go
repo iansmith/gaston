@@ -129,11 +129,41 @@ type asmPiece struct {
 // asmPieces splits the template of an extended asm. index returns the operand
 // with a symbolic name, -1 if there is none; n is the number of operands.
 // A modifier is one that some operand can have. "%=" is number, which no other
-// statement of the file has.
+// statement of the file has. Of alternatives in braces, where the target has
+// them, it is the first; as with gcc, what is not taken is not looked at.
 func asmPieces(template, number string, n int, index func(name string) int) ([]asmPiece, *asmError) {
 	var out []asmPiece
+	special, open := "%", -1 // the place of the brace
+	if tgt.syntax.alternatives {
+		special = "%{|}"
+	}
 	for pos := 0; pos < len(template); {
-		next := strings.IndexByte(template[pos:], '%')
+		next := strings.IndexAny(template[pos:], special)
+		if c := template[pos]; next == 0 && c != '%' {
+			switch {
+			case c == '{' && open >= 0:
+				return nil, asmErrorf(pos, "alternatives in alternatives")
+			case c == '{':
+				open = pos
+			case open < 0:
+				out = append(out, asmPiece{pos: pos, text: template[pos : pos+1], operand: -1})
+			case c == '|':
+				for pos < len(template) && template[pos] != '}' {
+					if template[pos] == '%' {
+						pos++
+					}
+					pos++
+				}
+				if pos >= len(template) {
+					return nil, asmErrorf(open, "the alternatives have no end")
+				}
+				open = -1
+			default:
+				open = -1
+			}
+			pos++
+			continue
+		}
 		if next != 0 {
 			end := len(template)
 			if next > 0 {
@@ -146,7 +176,7 @@ func asmPieces(template, number string, n int, index func(name string) int) ([]a
 		p, start := asmPiece{pos: pos, operand: -1}, pos
 		pos++
 		rest := template[pos:]
-		if rest != "" && (rest[0] == '%' || rest[0] == '=') {
+		if rest != "" && (rest[0] == '=' || strings.IndexByte(special, rest[0]) >= 0) {
 			if p.text = rest[:1]; p.text == "=" {
 				p.text = number
 			}
@@ -181,6 +211,9 @@ func asmPieces(template, number string, n int, index func(name string) int) ([]a
 			return nil, asmErrorf(start, "operand modifier '%c'", p.modifier)
 		}
 		out = append(out, p)
+	}
+	if open >= 0 {
+		return nil, asmErrorf(open, "the alternatives have no end")
 	}
 	return out, nil
 }

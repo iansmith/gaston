@@ -230,6 +230,10 @@ type asmSyntax struct {
 	// of f@plt, in lower case. Without the function there are no operators. An
 	// instruction reads its operands with asmScanner.operated, and asks nobody.
 	operator func(name string, size int, pcrel bool) (uint32, bool)
+	// alternatives: the template of an asm statement with operands can have text
+	// for each dialect, "{att|intel}", of which gaston takes the first, and "%{",
+	// "%|" and "%}" for the characters.
+	alternatives bool
 	// options are those of -Wa that say what gaston does in any case. One that
 	// ends in "=" has any value.
 	options []string
