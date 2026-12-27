@@ -498,6 +498,10 @@ type frontArch interface {
 	// since the program means something else without it; it has the least and the
 	// most number of its arguments.
 	attributes() map[string][2]int
+	// frameRecord is where a function has the frame pointer of its caller and the
+	// address that it returns to, as offsets from its own frame pointer
+	// (IRFrameAddr).
+	frameRecord() (caller, ret int)
 	// vaList is the type __builtin_va_list: a structure, an array of one, or a
 	// pointer. def is the structure, with the tag vaListTag, nil without one.
 	vaList() (typ *CType, def *StructDef)

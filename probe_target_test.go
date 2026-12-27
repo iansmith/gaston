@@ -644,6 +644,9 @@ func (probeFront) featuresOf(text string) (targetFeatures, bool) {
 	return probeFeatures{turbo}, err == nil
 }
 
+// A function pushes the frame pointer below the address that the call pushed.
+func (probeFront) frameRecord() (caller, ret int) { return 0, 8 }
+
 // A va_list is a pointer.
 func (probeFront) vaList() (*CType, *StructDef) { return ptrCType(leafCType(TypeVoid)), nil }
 

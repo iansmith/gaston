@@ -35,5 +35,5 @@ var boundaryExceptions = []laneExceptions{
 // pendingHooks are the hooks that no neutral file calls yet, for the lane that
 // is to call them. target_test.go tries those that work already.
 var pendingHooks = map[string]string{
-	"FRONT": "frontArch.attributes frontArch.pragmas",
+	"FRONT": "frontArch.attributes frontArch.frameRecord frontArch.pragmas",
 }

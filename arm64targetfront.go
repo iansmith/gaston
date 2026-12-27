@@ -41,6 +41,9 @@ func (arm64Front) attributes() map[string][2]int {
 	}
 }
 
+// The prologue stores x29 and x30 at the frame pointer (callconv.go).
+func (arm64Front) frameRecord() (caller, ret int) { return 0, 8 }
+
 func (arm64Front) vaList() (*CType, *StructDef) { return structCType(vaListTag), vaListDef() }
 
 // AAPCS64 has the same limit for both.
