@@ -1575,7 +1575,7 @@ func (l *lexer) addPending(n *Node) {
 
 // withPending returns the pending definitions followed by nodes.
 func (l *lexer) withPending(nodes []*Node) []*Node {
-	if l.atFileScope() {
+	if l.atFileScope() && len(l.outerPending) == 0 { // the brace that ends a function may have been read
 		l.takeSizeVars()
 	}
 	out := append(l.pending, nodes...)

@@ -111,3 +111,18 @@ func TestRunTimeLayoutRefused(t *testing.T) {
 		}()
 	}
 }
+
+// TestSizesAtEndOfBody: the parser reads the brace behind an if statement to
+// see that no else follows. The sizes that its condition defines are those of
+// the function all the same.
+func TestSizesAtEndOfBody(t *testing.T) {
+	for _, src := range []string{
+		"void f(int n) { if (sizeof *((struct { char (*a)[n]; } *)0)->a) n = 1; }",
+		"void f(int n) { if (n) if (sizeof(struct { char a[n]; })) n = 1; }",
+		"int f(int n) { if (n) return 1; else if (sizeof(struct { char a[n]; })) return 2; }",
+	} {
+		if err := compileError(t, src+"\n"); err != "" {
+			t.Errorf("%s\n%s", src, err)
+		}
+	}
+}
