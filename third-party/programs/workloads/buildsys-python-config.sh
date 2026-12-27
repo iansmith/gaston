@@ -10,17 +10,17 @@ case $($CC --print-multiarch) in
 *)
 	cat > cc-musl <<-EOF
 	#!/bin/sh
-	case \$1 in --print-multiarch) echo $(uname -m)-linux-musl; exit ;; esac
-	exec $CC "\$@"
+	case " \$* " in *" --print-multiarch "*) echo $(uname -m)-linux-musl; exit ;; esac
+	exec ${CC% -fPIE -pie} "\$@"
 	EOF
 	chmod +x cc-musl
-	CC=$PWD/cc-musl
+	CC="$PWD/cc-musl -fPIE -pie"
 	;;
 esac
 
 # The C modules are shared libraries, as configure has them. OPT replaces -O3
-# and -g, for the time the reference build takes. No pkg-config, which would find the
-# host's libraries. ensurepip would install from the wheels of the package.
+# and -g, for the time the reference build takes. No pkg-config, which would find
+# the host's libraries. ensurepip would install from the wheels of the package.
 # A thread's stack is 128 KiB in musl; unoptimized code needs more than that.
 OPT='-DNDEBUG -fwrapv' PKG_CONFIG=false \
 	CPPFLAGS=-DTHREAD_STACK_SIZE=0x1000000 \

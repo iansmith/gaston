@@ -7,7 +7,7 @@
 #
 # The slice is chosen by subject and not by result: what is written in C, which
 # is what the compiler had to get right. Left out altogether: what needs the
-# network, dlopen, a terminal, Tk, curses or a library that is not here (_ctypes,
+# network, a terminal, Tk, curses or a library that is not here (_ctypes,
 # _ssl, _sqlite3, _bz2, _lzma, dbm, readline); the parts of the standard library
 # that are Python alone, whose tests run the same interpreter once more (asyncio,
 # email, html, http, idlelib, importlib, logging, unittest, urllib, xmlrpc, ...);

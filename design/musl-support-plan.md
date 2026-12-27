@@ -169,7 +169,7 @@ measures on the same commit:
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 407 of 407 pass |
 | gaston-compiled tests, gcc-built musl | same run | 407 of 407 pass |
 | Real programs | `go run ./cmd/progtest` | all 47 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC compiling itself and 82 of its test programs, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests, jq on its own test files, LibTomCrypt's tests, Mbed TLS's self-tests and TLS connections among them) |
-| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (7,058 passing steps and tests in all, with CPython 3.12.7 and the whole suite of Perl 5.38.4; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure and its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc. Seven packages are built a second time with shared libraries, as `zlib-shared` and so on. Each package's configure answers are compared with the reference's against a second baseline (21 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
+| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (7,218 passing steps and tests in all, with CPython 3.12.7 and the whole suite of Perl 5.38.4; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure and its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc. Seven packages are built a second time with shared libraries, as `zlib-shared` and so on. Each package's configure answers are compared with the reference's against a second baseline (21 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
 | What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 71 implemented, 89 ignored with the reason it is harmless, 14 rejected (none in use), 0 wrong |
 | Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 4,932 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
 
@@ -390,6 +390,7 @@ bytes without `-musl`; the default runtime lacks the functions listed in
 | 2026-12-26 | M2 | gaston's own assembler (design below): `.s` and `.S` files, file-scope asm, asm statements with labels, directives, macros and operands in SIMD&FP registers, one table of instructions checked against GNU as. OpenSSL builds with its assembly. The host's gcc is not run any more |
 | 2026-12-26 | M2, M8 | Vectors (design below): `vector_size`, `<arm_neon.h>` with its 3,942 intrinsics compared with gcc's, `<arm_acle.h>`, `__fp16`, `_Float16`, `__bf16`, `-march` and target attributes, vectors as operands of asm. gaston says that it is gcc 13.3.0, so libpng, stb and Mbed TLS build with the code that gcc takes |
 | 2026-12-27 | M2, M8 | Shared libraries (design below): position-independent code, `-shared`, `-pie`, `-static-pie`, dynamic executables, musl's `libc.so` with its loader. libc-test's dynamic tests: 333 of 333, also across with gcc and GNU ld. Seven packages with shared libraries, as with musl-gcc; coreutils has its `stdbuf`. musl's `memcpy.S` and `memset.S` are assembled |
+| 2026-12-27 | M8 | Perl and gawk with extensions that they load, CPython with its C modules as libraries, OpenSSL with shared libraries: as with musl-gcc, test for test. `-Wl,-Bdynamic` in front of an input makes the program dynamic |
 
 ## Design: 128-bit `long double` under `-musl` (2026-12-26)
 
@@ -551,16 +552,10 @@ threads `clone` with `CLONE_SETTLS`, `futex`, `mmap`/`munmap`, `set_tid_address`
 file of its own (`perl.go`, `gawk.go`, `findutils.go`, `patch.go`) and, where its
 makefile does not say what became of each test, a script in `workloads/` that does.
 
-**Static, for now.** Perl is `-Uusedl`, every extension built in, and gawk is
-`--disable-extensions`: both load extensions with `dlopen`. What changes when
-gaston links shared libraries:
-
-- `buildsys-perl-config.sh` loses `-Uusedl` and the lines that add names to
-  `ext/re/re_top.h`. Those work around Perl's own mistake, which stops any
-  compiler: 16 functions of the regular expression engine are defined both in
-  `libperl.a` and in the re extension. `XS::APItest` is built then, and with it
-  the tests that skip or fail for want of it.
-- gawk loses `--disable-extensions`, and its 28 tests of extensions run.
+**The normal way (2026-12-27).** Perl and gawk load their extensions, CPython its C
+modules, and OpenSSL's libraries are shared. Only `CC` says that the programs are
+dynamic (`-fPIE -pie`; `-Wl,-Bdynamic` for gawk, which adds `-no-pie`). Every step
+and test has the result of musl-gcc.
 
 **What they found.** `gaston -v` did not list the directories of the headers, so
 Perl's Configure read the host's instead of musl's
