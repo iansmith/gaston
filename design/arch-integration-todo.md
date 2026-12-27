@@ -12,7 +12,7 @@ Still open for Ian: which of the preserved arm64 bugs below are to be fixed.
 
 **What is known of `dfcaaa55`**
 - Root tests: 808 pass, 21 skip, 0 fail; `./cmd/...` and `./internal/...` pass.
-- Gate: PASS without `--target=`; with `--target=aarch64-linux-musl`: running when this was written.
+- Gate: PASS (586 s), and PASS with `--target=aarch64-linux-musl` (325 s): arm64 output is that of the base but for the 4 approved lines.
 - Not done: audit, checkall with new seeds, AMD64 checks. Known slowdowns: assembly with many relocations ~8%, 1,500 sections with 3,000 globals 1.0 s -> 1.5 s. Real builds are not timed.
 
 **How to go on**
@@ -41,7 +41,7 @@ What a second target would have to copy goes to neutral files, with the machine'
 No interface with a method for each IR operation; choice and encoding of instructions, PLT/TLS sequences, the quad routines' A64 text and the erratum stay.
 
 # To do after that, before the merge: the proof for arm64 (section 9 of the plan)
-- [ ] Gate both ways on the final tip; until now the last tips with PASS are those of the lanes. See `arch-integration/gate-results.txt`.
+- [ ] Gate both ways on the final tip (`dfcaaa55` passed both). Results so far: `arch-integration/gate-results.txt`.
 - [ ] Auditor from a clean clone: oracle, the 65 mutants on the tip, tests one by one, speed (limit 5%).
   Stopped by Ian on 2026-12-27 before it had results; start it again on the final tip. Its clones and scripts are in `~/.t3/worktrees/gaston/arch-audit` (2.6 GB).
 - [ ] checkall `-buildsys -randprog` with 200 new seeds (21400-).
