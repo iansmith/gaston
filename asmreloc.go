@@ -3,6 +3,12 @@ package main
 // asmreloc.go — the relocation operators of operands: which relocation each
 // makes on which kind of instruction.
 
+// asmReloc is the relocation that an operand asks for.
+type asmReloc struct {
+	typ uint32
+	val asmValue
+}
+
 // asmRelocOp has the relocation types of an operator, 0 where it cannot stand.
 type asmRelocOp struct {
 	adr, adrp, add, literal uint32
