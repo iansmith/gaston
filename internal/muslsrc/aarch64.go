@@ -8,7 +8,10 @@ import (
 
 // aarch64.go: what the musl build knows of AArch64.
 
-// Arch is the only target architecture of the musl build.
+// AArch64 is the only port so far.
+var AArch64 = &Port{Arch: Arch, asm: asmExceptions, exports: SharedExports}
+
+// Arch is the architecture of the functions of the package that are not a Port's.
 const Arch = "aarch64"
 
 const (
@@ -23,9 +26,7 @@ const (
 	reasonDynamic   = "of the shared library, where gaston's linker emits it (SharedSources); the generic static C file is built"
 )
 
-// asmExceptions is the complete list of aarch64 assembly files and of aarch64 C
-// files with inline asm. A selected file of either kind that is missing here is
-// an error, so none is dropped silently.
+// asmExceptions are the assembly files and the C files with inline asm (Port.asm).
 var asmExceptions = withMath(map[string]asmException{
 	"crt/aarch64/crti.s":                     {LinkerEmitted, false, reasonPrimitive},
 	"crt/aarch64/crtn.s":                     {LinkerEmitted, false, reasonPrimitive},
