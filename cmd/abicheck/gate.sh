@@ -124,8 +124,11 @@ run_check() {
 	hostcheck | abicheck) cmd=("$bin/$1" -j "$JOBS" -o "$2") ;;
 	progtest) cmd=("$bin/progtest" -j "$JOBS" -objects "$2") ;;
 	esac
+	touch "$tmp/before"
 	(cd "$TREE" && PATH=$path "$HEAVY_DIR/heavy" "${cmd[@]}") >>"$log" 2>&1
 	status=$?
+	# progtest leaves its programs there, 300 MB a run. Only what this run made.
+	[ "$1" != progtest ] || find "$TREE/build/progtest" -mindepth 1 -maxdepth 1 -type d -name 'run.*' -newer "$tmp/before" -exec rm -rf {} +
 	say "  $1: $(wc -l <"$2" 2>/dev/null || echo no) lines in $(($(date +%s) - t0)) s"
 	[ $status = 0 ] || { say "  $1 FAILED with exit status $status; the log ends:"; tail -n 15 "$log" | cut -c1-300; return 1; }
 	[ "$1" != abicheck ] || grep 'is not compared' "$log" | tail -n 1 | sed 's/^/    /'
