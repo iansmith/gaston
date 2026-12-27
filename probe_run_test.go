@@ -60,12 +60,7 @@ var probePending = map[string]struct{ lane, place, assumes string }{
 	"directives of arm64":              {"ASM", "asmdirective.go:112", ".inst, .arch, .tlsdesccall and .xword are directives of every target"},
 
 	// The linker.
-	"shared library": {"LINK", "dynlink.go:1025", "a relocation of the GOT has no addend, which slotAddend allows; then dynlink.go:1126 (multiples of 4), " +
-		"984 (relocInsn), no relocTLSGD and no covers, dynout.go:380 (pltHeaderCode)"},
-	"dynamic executable":                {"LINK", "dynlink.go:1025", "the same; _start is that of dynLinker.emitStart"},
-	"dynamic executable, bound at once": {"LINK", "dynlink.go:1025", "the same"},
-	"position-independent executable":   {"LINK", "dynlink.go:1025", "the same"},
-	"from sources to a program":         {"ASM, CODE, LINK", "asmdirective.go:127", "all of the above"},
+	"from sources to a program": {"ASM, CODE, LINK", "asmdirective.go:127", "all of the above"},
 }
 
 // probeBench has the files of a case.
