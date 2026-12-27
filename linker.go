@@ -1428,3 +1428,15 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 	return nil
 }
+
+const (
+	elfLoadBase  = uint64(0x400000) // standard Linux ARM64 load address
+	elfHdrSize   = 64               // sizeof(elf.Header64)
+	elfPhdrSize  = 56               // sizeof(elf.Prog64)
+	elfNumPhdrs  = 3                // code + rodata + BSS
+	elfHeaderEnd = elfHdrSize + elfNumPhdrs*elfPhdrSize // 0xC8
+	codeBase     = elfLoadBase + elfHeaderEnd           // 0x4000C8
+	pageSize     = uint64(4096)
+)
+
+func nextPage(addr uint64) uint64 { return (addr + pageSize - 1) &^ (pageSize - 1) }
