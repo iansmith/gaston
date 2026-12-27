@@ -45,6 +45,7 @@ type irGen struct {
 	dead            deadEntry         // the statement about to be compiled whose start nothing reaches (deadcode.go)
 	asmErrs         asmErrors         // of asm statements that something reaches
 	asmShared       bool              // the text of an asm may depend on an earlier one
+	vmHold          bool                // the user of the expression being generated releases what it leaves in vlas (vmir.go)
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
 	labelVLAs       map[string][]IRAddr // user label → vlas there
 	gotos           []userGoto
@@ -875,6 +876,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		if pt := n.Children[0]; pt.Type == TypeFuncPtr || pt.Pointee != nil && pt.Pointee.IsFuncType {
 			return g.genExpr(pt)
 		}
+		if g.usesHeld(n) {
+			return g.partOfHeld(n)
+		}
 		return g.loadLVal(g.genLVal(n))
 
 	case KindVar:
@@ -912,6 +916,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		return addr // the back end loads it with the width of its type
 
 	case KindIndexExpr, KindFieldAccess:
+		if g.usesHeld(n) {
+			return g.partOfHeld(n)
+		}
 		return g.loadLVal(g.genLVal(n))
 
 	case KindAssign:
@@ -1044,7 +1051,7 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 	depth := len(g.vlas)
 	for i, arg := range children {
 		if isRunTimeStruct(arg, g.prog.StructDefs) {
-			val := g.aggregatePtr(g.genStructValue(arg))
+			val := g.holding(func() IRAddr { return g.aggregatePtr(g.genStructValue(arg)) })
 			slots = append(slots, callArgSlot{addr: val, typ: TypePtr, runTime: typeOf(arg), depth: depth})
 			continue
 		}
@@ -1397,6 +1404,9 @@ func (g *irGen) genStmtExpr(n *Node) IRAddr {
 	// Its value outlives its statements.
 	g.lives.held++
 	defer func() { g.lives.held-- }()
+	if isRunTimeStruct(n, g.prog.StructDefs) {
+		return g.runTimeStmtExpr(n)
+	}
 	depth := g.scopeDepth()
 	val := g.genStmtExprBody(n)
 	if len(g.vlas) > depth.vlas && n.Type == TypeStruct {

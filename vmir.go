@@ -19,11 +19,95 @@ func isRunTimeStruct(n *Node, defs map[string]*StructDef) bool {
 	return sd != nil && sd.SizeVar != ""
 }
 
+// heldBy returns the statement expression in n that has a VM structure as its
+// value and whose object, or a part of it, n designates or has the address of:
+// "({ struct S s; ...; s; }).a[1]". Its storage was allocated at run time and
+// is there after the statement expression until its user releases it. The
+// result is nil for any other expression.
+func heldBy(n *Node, defs map[string]*StructDef) *Node {
+	for {
+		switch n.Kind {
+		case KindStmtExpr:
+			if !isRunTimeStruct(n, defs) {
+				return nil
+			}
+			return n
+		case KindFieldAccess:
+			n = n.Children[0]
+			if n.Type != TypeStruct {
+				return nil
+			}
+		case KindIndexExpr, KindDeref:
+			n = n.Children[0]
+			if n.Type != TypeIntArray {
+				return nil
+			}
+		case KindCommaExpr:
+			n = n.Children[1]
+		case KindCast:
+			if n.Type != TypeStruct {
+				return nil
+			}
+			n = n.Children[0]
+		default:
+			return nil
+		}
+	}
+}
+
+// usesHeld reports whether n reads a part of such an object that is a value of
+// its own, so that the object is no longer needed after n.
+func (g *irGen) usesHeld(n *Node) bool {
+	return n.Type != TypeIntArray && !isRunTimeStruct(n, g.prog.StructDefs) && heldBy(n, g.prog.StructDefs) != nil
+}
+
+// partOfHeld returns the value of n, for which usesHeld holds, and releases
+// the object.
+func (g *irGen) partOfHeld(n *Node) IRAddr {
+	depth := len(g.vlas)
+	v := g.holding(func() IRAddr { return g.loadLVal(g.genLVal(n)) })
+	if n.Type == TypeStruct {
+		slot := g.allocStructSlot(n.StructTag)
+		g.emit(Quad{Op: IRStructCopy, Dst: slot, Src1: v, Src2: constAddr(g.sizeof(typeOf(n)))})
+		v = slot
+	}
+	g.release(depth)
+	return v
+}
+
+// holding calls value for a use that releases what a statement expression
+// leaves allocated.
+func (g *irGen) holding(value func() IRAddr) IRAddr {
+	outer := g.vmHold
+	g.vmHold = true
+	v := value()
+	g.vmHold = outer
+	return v
+}
+
 // release releases all arrays and VM structures but the oldest depth ones,
 // which it knows to be allocated on every way to this place.
 func (g *irGen) release(depth int) {
 	g.releaseVLAs(depth)
 	g.vlas = g.vlas[:min(depth, len(g.vlas))]
+}
+
+// runTimeStmtExpr is genStmtExpr for the statement expression n whose value is
+// a VM structure. It leaves allocated what holds the value, for the user of
+// it: at the end of the full expression it would be unknown whether n was
+// evaluated at all, "c && ({ ... }).k".
+func (g *irGen) runTimeStmtExpr(n *Node) IRAddr {
+	if !g.vmHold {
+		panic(layoutError{err: fmt.Errorf("the value of this statement expression is not used in a supported way")})
+	}
+	depth := g.scopeDepth()
+	val := g.genStmtExprBody(n)
+	if len(g.cleanup.live) > depth.cleanups {
+		val = g.copyOfRunTime(val, typeOf(n)) // a cleanup may change the variable it is
+	}
+	g.runCleanups(depth.cleanups)
+	g.cleanup.live = g.cleanup.live[:depth.cleanups]
+	return val
 }
 
 // copyOfRunTime allocates a copy of the VM structure val.

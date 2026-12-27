@@ -88,6 +88,11 @@ func (c *runTimeChecker) use(parent *Node, i int, n *Node) {
 			return
 		}
 	}
+	if by := heldBy(n, defs); by != nil {
+		if form := c.held(parent, i, n); form != "" {
+			c.refuse(n, by.StructTag, form)
+		}
+	}
 }
 
 // value returns "" if the expression n, a VM structure, is of a kind that the
@@ -100,7 +105,10 @@ func (c *runTimeChecker) value(n *Node) string {
 	case KindVar, KindFieldAccess, KindIndexExpr, KindDeref, KindAssign, KindCommaExpr, KindTernary, KindVAArg:
 		return ""
 	case KindStmtExpr:
-		return "a statement expression with the value"
+		if last := n.Children[len(n.Children)-1]; last.Kind == KindExprStmt && len(last.Children) == 1 && last.Name == "" {
+			return ""
+		}
+		return "a statement expression with this end and the type"
 	case KindCast:
 		if from := n.Children[0]; from.Type == TypeStruct && from.StructTag == n.StructTag {
 			return ""
@@ -155,6 +163,45 @@ func (c *runTimeChecker) place(parent *Node, i int, n *Node) string {
 		return "an asm operand"
 	}
 	return "this use of the value"
+}
+
+// held returns "" if parent, whose child i is n, releases the object of a
+// statement expression that n leaves allocated or hands it on, or else what
+// the use is.
+func (c *runTimeChecker) held(parent *Node, i int, n *Node) string {
+	array := n.Type == TypeIntArray
+	switch parent.Kind {
+	case KindExprStmt:
+		if parent.Name != "" {
+			return "an asm operand in a statement expression with the value"
+		}
+	case KindCommaExpr:
+		if i == 1 && array {
+			return "an array in a statement expression with the value"
+		}
+	case KindAddrOf:
+		return "the address of a statement expression with the value"
+	case KindTernary:
+		if isRunTimeStruct(n, c.st.structDefs) {
+			return "an operand of ?: that is a statement expression with the value"
+		}
+	case KindAssign, KindCompoundAssign, KindPostInc, KindPostDec, KindPreInc, KindPreDec:
+		if i == 0 {
+			return "an assignment to a statement expression with the value"
+		}
+	}
+	if !array {
+		return ""
+	}
+	switch parent.Kind {
+	case KindExprStmt, KindIndexExpr, KindDeref, KindCommaExpr:
+		return ""
+	case KindCast:
+		if parent.Type == TypeVoid {
+			return ""
+		}
+	}
+	return "an array in a statement expression with the value"
 }
 
 // isBuiltinName reports whether a call of name is or may be expanded by the
