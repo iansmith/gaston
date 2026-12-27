@@ -27,7 +27,7 @@ As the compiler of a build system:
 
 - There is no x86 code generator.
 - Shared libraries, and programs that use them, need `-musl`.
-- `asm` statements, `asm` at file scope and `.s`/`.S` files are assembled by gaston. `asm goto`, global register variables, and SVE and SME instructions are errors.
+- `asm` statements, `asm` at file scope and `.s`/`.S` files are assembled by gaston. Global register variables, and SVE and SME instructions are errors.
 - `long double` is gcc's under `-musl`: 16 bytes, IEEE binary128. Without `-musl` it has 16 bytes and the precision of `double`.
 - It does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.
 

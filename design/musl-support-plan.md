@@ -336,7 +336,7 @@ no wide characters (`%ls` prints the first character, `%S` and `%C` are not
 known); `setlocale` has no `C.UTF-8`. `<tgmath.h>`, `<wchar.h>` and `<wctype.h>`
 are there. musl has all of these: use `-musl`.
 
-Known gaps not on the path of a failing target test: `asm goto` and global register variables are errors;
+Known gaps not on the path of a failing target test: global register variables are errors;
 `-asm` output is generated but never assembled; `long double` is a double in 16
 bytes without `-musl`; the default runtime lacks the functions listed in
 `third-party/picolibc/README.md` (use `-musl`).
@@ -506,7 +506,7 @@ statement is ignored, since gaston writes no unwind tables for C.
 `X` takes any. A value for a SIMD&FP register goes through a slot in memory in its
 own type. A local variable bound to a register is a variable in memory that has
 that register as an operand of an asm statement, all that gcc promises. Refused:
-`asm goto`, global register variables, structures in registers, a variable bound to
+global register variables, structures of 16 bytes in general registers, a variable bound to
 x9 to x11, x16 or x17, which the code that loads the operands uses, or to sp.
 
 **`.S`** is preprocessed in assembler mode: `__ASSEMBLER__`, unknown `#` lines and

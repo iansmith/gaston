@@ -134,3 +134,42 @@ func TestAsmGotoLives(t *testing.T) {
 		}
 	}
 }
+
+// TestAsmUniqueNumber: "%=" is a number of its own in every asm
+// statement, the same wherever it stands in one.
+func TestAsmUniqueNumber(t *testing.T) {
+	requireInterop(t)
+	src := filepath.Join(t.TempDir(), "a.c")
+	const program = `#include <stdio.h>
+#define ABS(x) ({ long r_ = (x); asm("cmp %0, #0\n\tb.ge .Lpositive%=\n\tneg %0, %0\n.Lpositive%=:" : "+r"(r_) :: "cc"); r_; })
+#define NOT_ZERO(x) ({ __label__ zero; int r_ = 0; asm goto("cbnz %0, .Lskip%=\n\tb %l1\n.Lskip%=:" :: "r"((long)(x)) :: zero); r_ = 1; zero: r_; })
+static long sum(long *p)
+{
+	long r;
+	asm("ld1 {v0.2d}, [%1] // %=|%%\n\taddp d0, v0.2d\n\tfmov %0, d0" : "=r"(r) : "r"(p) : "v0", "memory");
+	return r;
+}
+int main(void)
+{
+	long v[2] = {40, 2};
+	printf("%ld %ld %ld %d %d %ld\n", ABS(-3L), ABS(4L), ABS(ABS(-5L) - 9), NOT_ZERO(0), NOT_ZERO(7), sum(v));
+	return 0;
+}
+`
+	if err := os.WriteFile(src, []byte(program), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "3 4 4 0 1 42\n"
+	if got := buildRunAsm(t, src, nil, nil); got != want {
+		t.Errorf("got %q", got)
+	}
+	if checkGcc() {
+		if got := gccOutput(t, src); got != want {
+			t.Errorf("gcc: %q", got)
+		}
+	}
+	dir := tree(t, map[string]string{"a.c": "void f(void) { asm(\"nop%=\" ::); }\n"})
+	if r := runIn(t, dir, driverBin(t), "-c", "a.c"); r.status == 0 || !strings.Contains(r.stderr, "(line 1, column 1 of the template)") {
+		t.Errorf("exit %d, %q", r.status, r.stderr)
+	}
+}

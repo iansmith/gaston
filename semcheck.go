@@ -36,6 +36,7 @@ type symTable struct {
 	replaced    map[string]bool         // the library builtins that a declaration of another type or kind has replaced: builtindecl.go
 	structDefs  map[string]*StructDef   // registered struct types
 	runTimeStructs bool                 // some of them have a size that only the running program knows (vmlayout.go)
+	asms        int                     // the asm statements checked so far, a number for "%="
 	vectors     map[string]bool         // the tags of the vector types in use, see vector.go
 	currentFunc *Node                   // set during checkFunDecl; used by KindStmtExpr to check return stmts
 	warnings    []string                // reported by semCheck

@@ -45,7 +45,7 @@ func (t *asmText) write() (string, []int, *asmError) {
 			}
 		}
 		for i := range len(s) {
-			if p.operand < 0 {
+			if p.operand < 0 && t.template[p.pos] != '%' {
 				origin = append(origin, p.pos+i)
 			} else {
 				origin = append(origin, p.pos)

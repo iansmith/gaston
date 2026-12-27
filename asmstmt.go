@@ -210,7 +210,8 @@ type asmPiece struct {
 
 // asmPieces splits the template of an extended asm. index returns the operand
 // with a symbolic name, -1 if there is none; n is the number of operands.
-func asmPieces(template string, n int, index func(name string) int) ([]asmPiece, *asmError) {
+// "%=" is number, which no other statement of the file has.
+func asmPieces(template, number string, n int, index func(name string) int) ([]asmPiece, *asmError) {
 	var out []asmPiece
 	for pos := 0; pos < len(template); {
 		next := strings.IndexByte(template[pos:], '%')
@@ -226,8 +227,10 @@ func asmPieces(template string, n int, index func(name string) int) ([]asmPiece,
 		p, start := asmPiece{pos: pos, operand: -1}, pos
 		pos++
 		rest := template[pos:]
-		if rest != "" && rest[0] == '%' {
-			p.text = "%"
+		if rest != "" && (rest[0] == '%' || rest[0] == '=') {
+			if p.text = rest[:1]; p.text == "=" {
+				p.text = number
+			}
 			out = append(out, p)
 			pos++
 			continue
@@ -465,7 +468,8 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 	}
 
 	var bad *asmError
-	if stmt.pieces, bad = stmt.split(n, index); bad != nil {
+	st.asms++
+	if stmt.pieces, bad = stmt.split(n, strconv.Itoa(st.asms), index); bad != nil {
 		stmt.failed = asmMessage(stmt.template, bad)
 		return
 	}
@@ -588,7 +592,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 //
 // An operand that is read and written counts twice: a number after those of
 // the inputs is the operand as an input. The labels come after that.
-func (stmt *asmStmt) split(n *Node, index func(name string) int) ([]asmPiece, *asmError) {
+func (stmt *asmStmt) split(n *Node, number string, index func(name string) int) ([]asmPiece, *asmError) {
 	if stmt.basic {
 		return []asmPiece{{text: stmt.template, operand: -1}}, nil
 	}
@@ -599,7 +603,7 @@ func (stmt *asmStmt) split(n *Node, index func(name string) int) ([]asmPiece, *a
 			again = append(again, i)
 		}
 	}
-	pieces, err := asmPieces(stmt.template, len(n.Children)+len(again), func(name string) int {
+	pieces, err := asmPieces(stmt.template, number, len(n.Children)+len(again), func(name string) int {
 		i := index(name)
 		if i >= operands {
 			i += len(again)
