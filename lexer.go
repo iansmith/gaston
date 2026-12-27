@@ -421,7 +421,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			l.pos++
 		}
 	}
-	if kind, n := halfSuffix(l.src[end:]); n > 0 && l.pos <= end+1 {
+	if kind, n := typeSuffix(l.src[end:]); n > 0 && l.pos <= end+1 {
 		l.pos = end + n
 		v, _, _ := parseQuad(l.src[start:end])
 		lval.kind, lval.flag, lval.fval = kind, false, roundFP(v, kind)

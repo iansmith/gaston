@@ -84,15 +84,18 @@ func (g *irGen) quadSticky(x IRAddr) IRAddr {
 	return g.quadBits("|", high, g.gen128Arith("<<", TypeUint128, some, constAddr(64)))
 }
 
-// halfSuffix returns the type that the suffix at the head of src gives a
-// floating constant, if it is one of these types.
-func halfSuffix(src string) (kind TypeKind, length int) {
+// typeSuffix returns the type that the suffix at the head of src gives a
+// floating constant, if it is one of these types or the suffix is the target's.
+func typeSuffix(src string) (kind TypeKind, length int) {
 	src = strings.ToLower(src[:numberLength(src)])
 	switch {
 	case src == "f16" && slices.Contains(tgt.facts.halfTypes, TypeFloat16):
 		return TypeFloat16, 3
 	case src == "bf16" && slices.Contains(tgt.facts.halfTypes, TypeBF16):
 		return TypeBF16, 4
+	}
+	if kind, own := tgt.facts.suffixes[src]; own {
+		return kind, len(src)
 	}
 	return TypeVoid, 0
 }
