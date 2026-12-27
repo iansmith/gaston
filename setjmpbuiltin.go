@@ -17,12 +17,20 @@ import "slices"
 // and loads them again when control comes back. gcc saves them at the start
 // of such a function and restores them at its end, to the same effect.
 
-// setjmpRegs is the local that holds the registers: X19 to X28, then D8 to
-// D15.
-const (
-	setjmpRegs     = "#setjmp_regs"
-	setjmpRegCount = 18
-)
+// setjmpRegs is the local that holds the registers, a word for each. In which
+// order is the code generator's business (IRSaveRegs, IRRestoreRegs).
+const setjmpRegs = "#setjmp_regs"
+
+// preservedRegs is the number of registers that a function keeps for its caller.
+func preservedRegs() int {
+	n := 0
+	for reg := range vectorBase + 32 {
+		if tgt.asm.operands().preserved(reg) {
+			n++
+		}
+	}
+	return n
+}
 
 // checkLongjmp requires of a call of __builtin_longjmp what gcc requires: the
 // second argument, already checked, is the constant 1.
@@ -41,7 +49,7 @@ func (g *irGen) genBuiltinSetjmp(n *Node) IRAddr {
 	// every call, those the function was entered with.
 	regs := IRAddr{Kind: AddrLocal, Name: setjmpRegs}
 	if !slices.ContainsFunc(g.fn.Locals, func(l IRLocal) bool { return l.Name == setjmpRegs }) {
-		g.addLocal(setjmpRegs, arrayCType(leafCType(TypeLong), setjmpRegCount), 0)
+		g.addLocal(setjmpRegs, arrayCType(leafCType(TypeLong), preservedRegs()), 0)
 	}
 	buf := g.builtinArg(n, 0)
 	back, done, result := g.newLabel(), g.newLabel(), g.newTemp()

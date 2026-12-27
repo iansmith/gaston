@@ -128,12 +128,13 @@ func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
 	ties := &Node{Kind: KindAsmTies, Pos: l.asmPos}
 	for i, out := range outputs {
 		kind := strings.TrimLeft(out.Name, "=&")
+		elsewhere := func(letter rune) bool { return !onlyMemory(letter) }
 		switch {
 		case !isLvalueForm(out.Children[0]):
 			l.Error("asm output operand is not an lvalue")
 		case tied[i] != nil:
 			ties.Children = append(ties.Children, out.Children[0], tied[i])
-		case strings.HasPrefix(out.Name, "+"), kind != "" && strings.Trim(kind, "moVQ") == "":
+		case strings.HasPrefix(out.Name, "+"), kind != "" && !strings.ContainsFunc(kind, elsewhere):
 			stmt.Children = append(stmt.Children, out)
 		default:
 			needsRegister = true
@@ -146,6 +147,17 @@ func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
 		stmt.Children = append(stmt.Children, ties)
 	}
 	return stmt
+}
+
+// onlyMemory reports whether the letter of a constraint is for operands in
+// memory and no others.
+func onlyMemory(letter rune) bool {
+	c, err := tgt.asm.operands().constraint("="+string(letter), true, func(string) int { return -1 })
+	if err != "" || len(c.alts) != 1 {
+		return false
+	}
+	a := c.alts[0]
+	return a.mem && !a.reg && a.vec == 0 && a.imms == "" && a.other == ""
 }
 
 // checkAsmTies checks the output and input pairs of a KindAsmTies. As in gcc,

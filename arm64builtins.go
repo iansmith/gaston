@@ -132,7 +132,8 @@ func (g *elfGen) emitVAArg(q Quad) {
 }
 
 // emitSetjmpRegs stores the registers that a function preserves in the local
-// that q names, or loads them from it. It uses X9.
+// that q names, or loads them from it: X19 to X28, then D8 to D15, which are
+// those that calleeSaved has. It uses X9.
 func (g *elfGen) emitSetjmpRegs(q Quad) {
 	pair, fpPair := encSTP, encSTPD
 	if q.Op == IRRestoreRegs {

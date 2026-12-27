@@ -1,4 +1,12 @@
 // arm64atomics.go — A64 code of the atomic operations (atomics.go).
+//
+// Loads and stores are LDAR and STLR. Exchange, fetch-and-modify and
+// compare-and-swap are calls to the helpers gcc calls by default (lseatomics.go),
+// which use the ARMv8.1 instructions where the processor has them and
+// otherwise a loop of LDAXR, the operation, STLXR and a branch back if the
+// store did not take place; NAND, which has no instruction, is that loop
+// inline. Between LDAXR and STLXR there are only register operations and
+// branches.
 package main
 
 import "fmt"

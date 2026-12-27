@@ -2,7 +2,10 @@
 // in terms of the code that there is.
 package main
 
-import "io"
+import (
+	"fmt"
+	"io"
+)
 
 type arm64Code struct{}
 
@@ -40,7 +43,11 @@ func (arm64Code) genCode(in *codeInput) (*codeResult, error) {
 		}
 	}
 	if err := cb.applyFixups(); err != nil {
-		return nil, err
+		where := "genObjectFile"
+		if len(in.funcs) > 0 && in.funcs[0].SectionName != "" {
+			where = fmt.Sprintf("genObjectFile custom section %q", in.funcs[0].SectionName)
+		}
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	res := cb.result()
 	res.align = sectionAlign(in.funcs)
