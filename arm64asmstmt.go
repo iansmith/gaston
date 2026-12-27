@@ -28,11 +28,11 @@ func (g *elfGen) asmText(q *Quad, t *asmText) {
 	g.cb.peepholeBarrier = true // it may have a label
 }
 
-// asmTargets tells the assembler of the file where the stubs of the statement
-// t will be. The code of a function may be generated twice; the last counts.
+// asmTargets tells the assembler of the file which labels the stubs of the
+// statement t are.
 func (g *elfGen) asmTargets(q *Quad, t *asmText, section string) {
 	stubs := q.asmStubs()
 	for i, p := range t.place[len(t.place)-len(stubs):] {
-		g.unit.targets[p.sym] = asmTarget{section, g.cb, g.irLabel(stubs[i])}
+		g.unit.targets[p.sym] = asmTarget{section: section, label: g.irLabel(stubs[i])}
 	}
 }
