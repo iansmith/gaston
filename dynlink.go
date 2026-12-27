@@ -836,6 +836,14 @@ func (l *dynLinker) tpRel(addr uint64) uint64 {
 	return addr - l.tlsStart + tgt.link.tpOffset(l.tlsStart, l.tlsMem, l.tlsAlign)
 }
 
+// threadOffset is that distance of a symbol, 0 if nothing defines it.
+func (l *dynLinker) threadOffset(s *dynSym) uint64 {
+	if !s.here() {
+		return 0
+	}
+	return l.tpRel(l.addr(s))
+}
+
 func (l *dynLinker) slot(size uint64) uint64 {
 	if l.gotSize == 0 {
 		l.gotSize = 8 // the first holds the address of the dynamic section
@@ -895,6 +903,9 @@ func (l *dynLinker) threadEntry(s *dynSym, desc bool) uint64 {
 		}
 		if l.preempted(s) {
 			l.relocate(typ, s, l.gotAt(*slot), nil)
+		} else if l.d.kind == kindStaticPIE {
+			// As for threadPair. codeForm refuses a descriptor.
+			l.gotFill = append(l.gotFill, gotSlot{*slot, func() uint64 { return l.threadOffset(s) }})
 		} else {
 			l.relocate(typ, nil, l.gotAt(*slot), func() uint64 { return l.addr(s) - l.tlsStart })
 		}

@@ -110,6 +110,9 @@ func (l *dynLinker) codeForm(rela lnkRela, info relocInfo, s *dynSym, local bool
 		if class != relocTPSlot && initial && can(formTPSlot) {
 			return formTPSlot, addend()
 		}
+		if class == relocTLSDesc && l.d.kind == kindStaticPIE {
+			return 0, fmt.Errorf("relocation %s against '%s' needs a descriptor, which nothing fills in a static PIE; recompile with -ftls-model=local-exec", tgt.link.relocName(rela.rtype), s.name)
+		}
 		return formGiven, addend()
 	case relocDTPOff:
 		if l.preempted(s) { // it can be in the segment of another file
@@ -135,10 +138,7 @@ func (l *dynLinker) codeTarget(class relocClass, form linkForm, s *dynSym) uint6
 		if class == relocTLSLD {
 			return l.tpRel(l.tlsStart)
 		}
-		if !s.here() {
-			return 0
-		}
-		return l.tpRel(l.addr(s))
+		return l.threadOffset(s)
 	case formTPSlot:
 		return l.threadEntry(s, false)
 	}
