@@ -136,7 +136,8 @@ func (st *symTable) objPointer(n *Node) (r objRef, ok bool) {
 		}
 		stride := 1 // GNU C: of void and of functions
 		if to := decay(typeOf(p)).Pointee; to != nil && to.Kind != TypeVoid && !to.IsFuncType {
-			if stride, _, _ = layoutOf(to, st.structDefs); stride == 0 {
+			var err error
+			if stride, _, err = layoutOf(to, st.structDefs); err != nil || stride == 0 {
 				return r, false
 			}
 		}
@@ -191,8 +192,7 @@ func (st *symTable) objLvalue(n *Node) (r objRef, ok bool) {
 
 	case KindStrLit:
 		ct := strLitType(n.Name, strElem(n))
-		size, _, _ := layoutOf(ct, st.structDefs)
-		return objRef{size: size, ct: ct, rest: true}, true
+		return objRef{size: sizeofCT(ct, st.structDefs), ct: ct, rest: true}, true
 
 	case KindDeref:
 		p, ok := st.objPointer(n.Children[0])
@@ -220,7 +220,9 @@ func (st *symTable) objLvalue(n *Node) (r objRef, ok bool) {
 			r.delta, r.ct, r.elem = p.delta+i*size, elem, false
 		case array:
 			// An element of a named array: the array is the part around it.
-			r = st.inArray(p)
+			if r, ok = st.inArray(p); !ok {
+				return r, false
+			}
 			r.off, r.subOff, r.ct, r.elem = p.off+i*size, i*size, elem, false
 		default:
 			p.delta += i * size // *(p + i)
@@ -247,14 +249,20 @@ func (st *symTable) objLvalue(n *Node) (r objRef, ok bool) {
 		if f == nil || f.IsBitField {
 			return r, false
 		}
+		off, err := f.constOffset()
+		if err != nil {
+			return r, false
+		}
 		r.ct, r.cast = typeOf(n), false
 		if r.raw {
-			r.delta += f.ByteOffset
+			r.delta += off
 			return r, true
 		}
+		r.off += off
+		if r.sub, _, err = layoutOf(r.ct, st.structDefs); err != nil && !f.IsFlexArray {
+			return r, false
+		}
 		// A flexible array member has what the object has after it.
-		r.off += f.ByteOffset
-		r.sub, _, _ = layoutOf(r.ct, st.structDefs)
 		r.subOff, r.rest = 0, f.IsFlexArray
 		return r, true
 	}
@@ -279,11 +287,13 @@ func (st *symTable) objTarget(p objRef, ct *CType) objRef {
 }
 
 // inArray makes the array at p the part around the place p, for an element
-// of it. An array without a bound is an object, or a flexible array member.
-func (st *symTable) inArray(p objRef) objRef {
+// of it. An array without a bound is an object, or a flexible array member. ok
+// is false for an array whose size only the running program knows.
+func (st *symTable) inArray(p objRef) (_ objRef, ok bool) {
+	var err error
 	if p.rest = p.rest && p.ct.Len <= 0; !p.rest {
-		p.sub, _, _ = layoutOf(p.ct, st.structDefs)
+		p.sub, _, err = layoutOf(p.ct, st.structDefs)
 	}
 	p.subOff = 0
-	return p
+	return p, !isVLA(p.ct) && !isRunTime(err)
 }

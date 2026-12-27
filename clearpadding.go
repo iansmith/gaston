@@ -22,7 +22,7 @@ func ownPadding(sd *StructDef) []bitRange {
 	end := 0
 	for i := range sd.Fields {
 		f := &sd.Fields[i]
-		from, to := f.ByteOffset*8, (f.ByteOffset+f.ByteSize)*8
+		from, to := f.mustOffset()*8, (f.mustOffset()+f.mustBytes())*8
 		if f.IsBitField {
 			from += f.BitOffset
 			to = from + f.BitWidth
@@ -32,8 +32,8 @@ func ownPadding(sd *StructDef) []bitRange {
 		}
 		end = max(end, to)
 	}
-	if sd.Size*8 > end {
-		out = append(out, bitRange{end, sd.Size * 8})
+	if sd.mustSize()*8 > end {
+		out = append(out, bitRange{end, sd.mustSize() * 8})
 	}
 	return out
 }
@@ -49,7 +49,7 @@ func hasPadding(ct *CType, defs map[string]*StructDef) bool {
 		return ct.Len != 0 && hasPadding(ct.Pointee, defs)
 	case TypeStruct:
 		sd := defs[ct.Tag]
-		if sd == nil || sd.Size == 0 {
+		if sd == nil || sd.mustSize() == 0 {
 			return false
 		}
 		if !sd.IsUnion {
@@ -65,10 +65,10 @@ func hasPadding(ct *CType, defs map[string]*StructDef) bool {
 		}
 		for i := range sd.Fields {
 			f := &sd.Fields[i]
-			if f.IsBitField && (f.BitWidth+7)/8 == sd.Size {
+			if f.IsBitField && (f.BitWidth+7)/8 == sd.mustSize() {
 				return false
 			}
-			if !f.IsBitField && f.ByteSize == sd.Size && !hasPadding(fieldCType(f), defs) {
+			if !f.IsBitField && f.mustBytes() == sd.mustSize() && !hasPadding(fieldCType(f), defs) {
 				return false
 			}
 		}
@@ -114,7 +114,7 @@ func paddingMask(ct *CType, defs map[string]*StructDef, mask []byte) {
 				member[j] = 0xff
 			}
 			if f := &sd.Fields[i]; f.IsBitField {
-				first := f.ByteOffset + f.BitOffset/8
+				first := f.mustOffset() + f.BitOffset/8
 				clear(member[first : first+(f.BitOffset%8+f.BitWidth+7)/8])
 			} else {
 				memberMask(f, defs, member)
@@ -131,11 +131,11 @@ func paddingMask(ct *CType, defs map[string]*StructDef, mask []byte) {
 func memberMask(f *StructField, defs map[string]*StructDef, mask []byte) {
 	switch {
 	case f.IsBitField:
-		for bit := f.ByteOffset*8 + f.BitOffset; bit < f.ByteOffset*8+f.BitOffset+f.BitWidth; bit++ {
+		for bit := f.mustOffset()*8 + f.BitOffset; bit < f.mustOffset()*8+f.BitOffset+f.BitWidth; bit++ {
 			mask[bit/8] &^= 1 << (bit % 8)
 		}
 	case !f.IsFlexArray:
-		paddingMask(fieldCType(f), defs, mask[f.ByteOffset:f.ByteOffset+f.ByteSize])
+		paddingMask(fieldCType(f), defs, mask[f.mustOffset():f.mustOffset()+f.mustBytes()])
 	}
 }
 
@@ -175,7 +175,7 @@ func largePaddedUnion(ct *CType, defs map[string]*StructDef) bool {
 	}
 	sd := defs[ct.Tag]
 	if sd.IsUnion {
-		return sd.Size > maxPaddedUnion && hasPadding(ct, defs)
+		return sd.mustSize() > maxPaddedUnion && hasPadding(ct, defs)
 	}
 	for i := range sd.Fields {
 		if f := &sd.Fields[i]; !f.IsBitField && !f.IsFlexArray && largePaddedUnion(fieldCType(f), defs) {
@@ -287,7 +287,7 @@ func (g *irGen) clearPadding(base IRAddr, off int, ct *CType) {
 	sd := defs[ct.Tag]
 	pc := &padClear{g: g, base: base, off: off}
 	if sd.IsUnion {
-		mask := make([]byte, sd.Size)
+		mask := make([]byte, sd.mustSize())
 		paddingMask(ct, defs, mask)
 		for i := 0; i < len(mask); i++ {
 			run := i
@@ -314,7 +314,7 @@ func (g *irGen) clearPadding(base IRAddr, off int, ct *CType) {
 	pc.flush()
 	for i := range sd.Fields {
 		if f := &sd.Fields[i]; !f.IsBitField && !f.IsFlexArray {
-			g.clearPadding(base, off+f.ByteOffset, fieldCType(f))
+			g.clearPadding(base, off+f.mustOffset(), fieldCType(f))
 		}
 	}
 }
