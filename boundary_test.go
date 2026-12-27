@@ -66,7 +66,7 @@ func isArm64File(name string) bool {
 }
 
 var (
-	machineWord = regexp.MustCompile(`(?i)aarch64|arm64|armv[89]|__ARM_|__gaston_init_lse_atomics|cortex|neon|(?:^|[^a-z])lse(?:$|[^a-z])`)
+	machineWord = regexp.MustCompile(`(?i)aarch64|arm64|armv[89]|__ARM_|__gaston_init_lse_atomics|cortex|neon|crypto|\barm_|\bsve|u?int\d+x\d+|\b__[xwv]\d+_|(?:^|[^a-z])lse(?:$|[^a-z])`)
 	// a64Register matches a register as only A64 text has it.
 	a64Register = regexp.MustCompile(`(?i)(^|[\s,;[{(])([xwvbhsdq]([12]?[0-9]|3[01]|%d)|[xw]zr|wsp|nzcv|fpcr|fpsr|tpidr_el0)($|[\s,;\]}!.)])`)
 )
@@ -719,7 +719,8 @@ func plant10(rtype uint32) bool { return plantReloc(rtype) == 283 }`, "reloc:283
 func plant30() bool { return plantAlign() > 1 }`, "asks:plantAlign()>1"},
 	{`func plant31() bool { for _, e := range tgt.emulations { if e == "elf" { return true } }; return false }`, `asks:e=="elf"`},
 	{`func plant32() string { return "+LSE, simd" }`, `"lse"`},
-	{`func plant33() string { return "arm_neon" }`, `"neon"`},
+	{`func plant34() string { return "int32" + "x4_t" }`, `"int32x4"`},
+	{`func plant33() string { return "x86 int8 x 16 charm_ harm" }`, ""},
 }
 
 func TestBoundaryFinds(t *testing.T) {
@@ -728,6 +729,12 @@ func TestBoundaryFinds(t *testing.T) {
 	for _, p := range boundaryPlants {
 		if src += p.code + "\n"; p.want != "" {
 			want[p.want]++
+		}
+	}
+	// Each of these is found by itself, whatever else is in the string.
+	for i, text := range strings.Split("arm_neon.h|arm_sve_vector_bits|__builtin_neon_|neon |int32x4_t|cortex-a53|+crypto|__x8_save|uint8x16_t|+sve2", "|") {
+		if b := (&boundary{uses: map[string]map[string]int{}}); !b.text("x", text) {
+			t.Errorf("%d: nothing is found in %q", i, text)
 		}
 	}
 	got := findBoundary(t, src).uses["planted.go"]

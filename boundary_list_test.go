@@ -31,8 +31,9 @@ var boundaryExceptions = []laneExceptions{
 	{"LINK", "the name of the flag of the routines, for which linkRoutine.flag is there", map[string]string{
 		"linkroutine.go": `"__gaston_init_lse_atomics"`,
 	}},
-	{"FRONT", "the prefix of the tags of all targets' own vector types has arm64's word", map[string]string{
+	{"FRONT", "names that all targets share have arm64's word: the prefix of the tags of the machine's vector types, and the slot of the result", map[string]string{
 		"vector.go": `"neon"`,
+		"irgen.go":  `"__x8_"`,
 	}},
 }
 
