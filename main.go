@@ -85,6 +85,8 @@ flags:
                     An executable is dynamic with -pie or a shared library
   -Wno-default-runtime-wide-format
                     no warning for %ls and the like, which the default runtime lacks
+  --target=<t>      the machine to compile for: aarch64-linux-gnu or -musl, which is
+                    the default; -musl chooses the C library, whatever <t> says
   --param <n>=<v>   an optimizer parameter of GCC 13: accepted, nothing is done
   --help            print this
   -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)

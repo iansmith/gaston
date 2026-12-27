@@ -126,6 +126,10 @@ func parseArgs(args []string) (*options, error) {
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
 	floatingOptions, ofast, strictAlign = nil, false, false
+	var err error
+	if tgt, err = targetOption(args); err != nil {
+		return nil, err
+	}
 	tgt.front.reset()
 	picMode, picLevel, noPLT, defaultVisibility, tlsModelOption = picNone, 0, false, 0, tlsGlobalDynamic
 	// As with GCC what -Wp, passes on comes after all the other options.
@@ -184,6 +188,9 @@ next:
 				warnOpts.strictly()
 			}
 			continue
+		}
+		if strings.HasPrefix(arg, targetOptionPrefix) {
+			continue // targetOption has read it
 		}
 		if dir, ok := strings.CutPrefix(arg, "--sysroot="); ok {
 			o.sysroot = dir
@@ -289,6 +296,33 @@ next:
 		o.note("-CC: comments in macro definitions are not kept")
 	}
 	return o, o.deps.check()
+}
+
+const targetOptionPrefix = "--target="
+
+// targetOption returns the target that args name, by the last --target= as with
+// Clang, or the default. It is read before all other options, since it decides
+// which of those there are.
+//
+// The option selects the machine and nothing else: a triple also names a C
+// library, but -musl alone chooses that, wherever a triple with either name
+// stands, so that a build that says --target= gets what it gets without.
+func targetOption(args []string) (*target, error) {
+	t := targets[0]
+	for i := 0; i < len(args); i++ {
+		if name, ok := strings.CutPrefix(args[i], targetOptionPrefix); ok {
+			var err error
+			if t, err = findTarget(name); err != nil {
+				return nil, err
+			}
+		}
+		// What follows an option that takes a value is that value.
+		if args[i] == "--sysroot" || args[i] == "--param" ||
+			slices.ContainsFunc(valueOptions, func(v valueOption) bool { return v.name == args[i] }) {
+			i++
+		}
+	}
+	return t, nil
 }
 
 // assemblyProbe is what -S comes to. gaston writes object files; the assembly
