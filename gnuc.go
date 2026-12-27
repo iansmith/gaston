@@ -67,6 +67,7 @@ const (
 	designatorC90                       // .a = and [1] = in an initializer
 	fixedBase                           // enum e : short, before C2X
 	onlyEllipsis                        // int f(...), before C2X
+	forwardParams                       // int f(int n; int a[n], int n)
 	literalStorage                      // (static int){1}, before C2X
 	compoundLiteral                     // (int){1}, before C99
 	nGnuSyntax
@@ -130,6 +131,7 @@ var gnuForms = [nGnuSyntax]gnuForm{
 	stdAttributes:      {says: "ISO C does not support '[[]]' attributes before C2X", until: c2x},
 	boolC90:            {says: "ISO C90 does not support boolean types", until: c99},
 	fixedBase:          {says: "ISO C does not support specifying 'enum' underlying types before C2X", until: c2x},
+	forwardParams:      {says: "ISO C forbids forward parameter declarations"},
 	onlyEllipsis:       {says: "ISO C requires a named argument before '...' before C2X", until: c2x},
 	literalStorage:     {says: "ISO C forbids storage class specifiers in compound literals before C2X", from: c99, until: c2x},
 	compoundLiteral:    {says: "ISO C90 forbids compound literals", until: c99},

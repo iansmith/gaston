@@ -40,6 +40,8 @@ package main
 %token <ival> CONST
 %token INT VOID IF ELSE WHILE RETURN FOR DO BREAK CONTINUE CHAR EXTERN GOTO
 %token BOOL NULLPTR ENUM_COLON
+/* A ";" in a parameter list. */
+%token FORWARD_SEMI
 %token LONG UNSIGNED SHORT FLOAT DOUBLE STRUCT SIZEOF ENUM UNION TYPEDEF STATIC VA_ARG TYPEOF INT128 SIGNED
 %token SWITCH CASE DEFAULT AUTO_TYPE TYPES_COMPATIBLE OFFSETOF CONVERTVECTOR
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_OTHER
@@ -73,7 +75,7 @@ package main
 // Types for non-terminals
 %type <node>  program
 %type <nodes> declaration nested_function external_declaration declaration_list for_declaration
-%type <nodes> member member_list parameters parameter_list identifier_list
+%type <nodes> member member_list parameters last_parameters parameter_list identifier_list
 %type <nodes> asm_labels asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
 %type <node>  asm_label_name asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member attributed
@@ -503,7 +505,18 @@ prototype
 	: /* empty */                   { yylex.(*lexer).beginProto() }
 	;
 
+/* GNU: "(int n; int a[n], int n)" declares n in front of its place. */
 parameters
+	: last_parameters                       { $$ = $1 }
+	| forward_parameters last_parameters    { $$ = yylex.(*lexer).endForward($2) }
+	;
+
+forward_parameters
+	: parameter_list FORWARD_SEMI                      { yylex.(*lexer).forward($1) }
+	| forward_parameters parameter_list FORWARD_SEMI   { yylex.(*lexer).forward($2) }
+	;
+
+last_parameters
 	: parameter_list                { $$ = $1 }
 	| parameter_list ',' ELLIPSIS   { $$ = append($1, &Node{Pos: $<pos>3, Kind: KindParam, Type: TypeVoid, Name: "..."}) }
 	| ELLIPSIS                      { yylex.(*lexer).gnuC($<pos>1, onlyEllipsis); $$ = []*Node{{Pos: $<pos>1, Kind: KindParam, Type: TypeVoid, Name: "..."}} }

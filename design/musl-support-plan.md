@@ -392,6 +392,7 @@ bytes without `-musl`; the default runtime lacks the functions listed in
 | 2026-12-27 | M2 | `__builtin_has_attribute`, with gcc 13's answer for 2,550 pairs of an attribute and a place; statement expressions in `typeof` where the parser needs the type (members, parameters, function types, constant expressions) |
 | 2026-12-27 | M2 | The attributes that gcc gives the library functions and its own built-in functions, for `__builtin_has_attribute` (`libattrs.go`) |
 | 2026-12-27 | M2 | Nested functions, with trampolines and nonlocal `goto`; `asm goto`, outputs of an empty asm template, small structures in registers of an asm |
+| 2026-12-27 | M2 | Forward declarations of parameters, `(int n; int a[n], int n)`; a parameter with the name of a typedef hides it in the rest of its list; the list in an attribute is checked everywhere |
 
 ## Design: 128-bit `long double` under `-musl` (2026-12-26)
 

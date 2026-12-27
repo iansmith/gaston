@@ -813,6 +813,9 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 	end := l.here()
 	defer func() { l.goTo(end) }()
 	l.goTo(start)
+	if !l.attrSyntax() {
+		return nil, nil
+	}
 	if l.scope.substatement {
 		tok := l.substatementAttrs()
 		if end = l.here(); tok != 0 {
@@ -860,6 +863,34 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		return []int{ATTR_OTHER}, []int{0}
 	}
 	return toks, vals
+}
+
+// attrSyntax checks the "((...))" that begins here, wherever it is and whether
+// or not anything else reads it: a list of names, each with or without
+// something in parentheses. What that is depends on the name.
+func (l *lexer) attrSyntax() bool {
+	defer l.goTo(l.here())
+	accept := func(c byte) bool {
+		l.skipSpace()
+		if l.pos >= len(l.src) || l.src[l.pos] != c {
+			return false
+		}
+		l.pos++
+		return true
+	}
+	ok := accept('(') && accept('(')
+	for ok && !accept(')') {
+		if accept(',') {
+			continue
+		}
+		name, _, _, _ := l.attrWords()
+		l.skipSpace()
+		ok = name != "" && l.pos < len(l.src) && (l.src[l.pos] == ',' || l.src[l.pos] == ')')
+	}
+	if ok = ok && accept(')'); !ok {
+		l.Error("malformed __attribute__")
+	}
+	return ok
 }
 
 // misplacedAttribute reports whether no attribute can begin after the last
