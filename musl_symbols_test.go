@@ -36,7 +36,7 @@ func TestMuslLinkerSymbols(t *testing.T) {
 	}
 	var emitted []string
 	for _, p := range muslPrims {
-		for _, name := range p.symbols() {
+		for _, name := range p.routine().symbols() {
 			if inReference[name] {
 				emitted = append(emitted, name)
 			}

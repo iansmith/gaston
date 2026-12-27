@@ -371,15 +371,15 @@ func TestLSESelection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		selected := selectLSEPrims([]*objFile{obj})
+		selected := selectHelpers([]*objFile{obj})
 		var names []string
-		for _, p := range selected {
+		for _, p := range selected.routines {
 			names = append(names, p.name)
 		}
 		if got := strings.Join(names, " "); got != tt.helpers {
 			t.Errorf("%s: helpers %q, want %q", tt.body, got, tt.helpers)
 		}
-		if got := lseFlagWanted([]*objFile{obj}, selected); got != tt.flag {
+		if got := selected.supply; got != tt.flag {
 			t.Errorf("%s: the linker supplies the flag: %v, want %v", tt.body, got, tt.flag)
 		}
 	}

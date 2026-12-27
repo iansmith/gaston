@@ -1,16 +1,16 @@
-// linker.go — gaston simple ARM64 ELF linker.
+// linker.go — the link of a static executable at a fixed address.
 //
-// Reads one or more ET_REL (.o) files produced by objgen.go (or compatible
-// ARM64 object files), links them with built-in gaston runtime helpers, and
-// writes a Linux ARM64 ET_EXEC binary.
+// Reads ET_REL (.o) files of gaston or another compiler for the target, links
+// them with the routines that the target has for the linker, and writes a Linux
+// ET_EXEC binary. dynlink.go makes all other outputs.
 //
 // Linking steps:
 //  1. Parse each .o file: extract .text, .rodata, .data, .bss, symbols, rela.
-//  2. Emit runtime helpers (_start, sbrk, POSIX syscalls) into a codeBuilder.
-//     In musl mode (linkOptions.musl) emit the musl primitives instead.
-//  3. Append each file's .text as raw words to the codeBuilder.
+//  2. Choose the routines of the linker (linkroutine.go): _start, sbrk and POSIX
+//     system calls, or in musl mode (linkOptions.musl) musl's primitives.
+//  3. Put their code and the .text of each file together (linktext.go).
 //  4. Build a global symbol table (VA for every defined symbol).
-//  5. Apply relocations (to code: linkreloc.go; to data: ABS64 and PREL32).
+//  5. Apply relocations (linkArch.apply).
 //  6. Write the final ET_EXEC ELF.
 package main
 
@@ -18,12 +18,11 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"errors"
 	"fmt"
-	"math"
 	"os"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -67,10 +66,11 @@ type objFile struct {
 	unsupported []string
 
 	// Set during layout:
-	textBaseWord int    // word offset of this file's .text in the merged codeBuilder
+	textOff   uint64 // byte offset of this file's .text within merged text
 	rodataOff    uint64 // byte offset within merged rodata
 	dataOff      uint64 // byte offset within merged data
 	bssOff       uint64 // byte offset within merged bss
+	forms        []linkForm // of relas, as a dynamic link has decided (dynreloc.go)
 
 	// fromArchive marks lazily-pulled archive members. Two strong definitions
 	// of a name are an error, as with GNU ld, except that a user object's wins
@@ -100,19 +100,11 @@ func (s lnkSym) describe() string {
 	return "'" + s.name + "'"
 }
 
-// relocName names a relocation type.
-func relocName(rtype uint32) string {
-	if s := elf.R_AARCH64(rtype).String(); !strings.Contains(s, "+") {
-		return s
-	}
-	return strconv.Itoa(int(rtype)) // debug/elf does not know it
-}
-
 // lnkRela is one RELA record for .rela.text.
 type lnkRela struct {
 	offset uint64 // byte offset within this file's .text
 	symIdx uint32 // index into this file's syms slice
-	rtype  uint32 // elf.R_AARCH64
+	rtype  uint32 // only the target knows it (linkArch.classify)
 	addend int64
 }
 
@@ -156,7 +148,7 @@ func sectionVA(obj *objFile, sym lnkSym, codeBase, rodataBase, dataBase, bssBase
 	case absSection:
 		return sym.value, true
 	case ".text":
-		return codeBase + uint64(obj.textBaseWord)*4 + sym.value, true
+		return codeBase + obj.textOff + sym.value, true
 	case ".rodata":
 		return rodataBase + obj.rodataOff + sym.value, true
 	case ".data":
@@ -180,6 +172,22 @@ func weakInterposedVA(obj *objFile, sym lnkSym, weakDef map[string]*objFile, sym
 		return va // this object holds the winning weak def
 	}
 	return symVA[sym.name] // loser (or suppressed by strong/COMMON): use the winner
+}
+
+// staticForm is how a static program has the relocations of a class. It knows
+// every address and has no GOT: what is loaded from there is computed, and the
+// distance from the thread pointer is a constant in every model (as with GNU
+// ld). known is false for a class that needs a GOT in any case.
+func staticForm(class relocClass) (form linkForm, known bool) {
+	switch class {
+	case relocAbs, relocAbsPart, relocPC, relocCall, relocBranch:
+		return formGiven, true
+	case relocGOT:
+		return formDirect, true
+	case relocTPLocal, relocTPSlot, relocTLSDesc, relocTLSGD, relocTLSLD, relocDTPOff:
+		return formTPLocal, true
+	}
+	return formGiven, false
 }
 
 // loadObjFile reads and parses an ET_REL file from disk.
@@ -313,7 +321,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		switch {
 		case sec.Flags&elf.SHF_EXECINSTR != 0:
 			obj.textAlign = max(obj.textAlign, sec.Addralign)
-			obj.textData = padText(obj.textData, max(sec.Addralign, 4))
+			obj.textData = padText(obj.textData, max(sec.Addralign, tgt.codeAlign))
 			off := uint64(len(obj.textData))
 			d, err2 := sec.Data()
 			if err2 != nil {
@@ -507,7 +515,7 @@ func link(outpath string, inputpaths []string) error {
 // linkOptions selects how the linker completes a program.
 type linkOptions struct {
 	// musl links against musl instead of picolibc. The linker supplies musl's
-	// _start shim and arch primitives (muslprims.go), each only when it is
+	// _start shim and arch primitives (routinesMusl), each only when it is
 	// referenced and undefined, and none of the picolibc runtime (_start
 	// calling main, sbrk, POSIX wrappers, setjmp).
 	musl bool
@@ -524,7 +532,7 @@ type linkOptions struct {
 	noStackWarning bool
 	// mapFile is where to write the link map (linkmap.go), "" for none.
 	mapFile string
-	// a53 is what to do about erratum 843419 (erratum.go).
+	// a53 is what to do about the faults of processors (linkArch.repair).
 	a53 repairMode
 	// dyn asks for a dynamic executable or a shared library (dynlink.go); nil
 	// for a static executable at a fixed address.
@@ -596,6 +604,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 
 	// Repeatedly scan undefined symbols in already-loaded objects; pull in any
 	// archive member that defines one.  Repeat until stable.
+	muslRoutines := tgt.link.routines(routinesMusl, routineNeeds{}) // for their names
 	defined := make(map[string]bool)
 	addDefs := func(obj *objFile) {
 		for _, sym := range obj.syms {
@@ -665,8 +674,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 					return err
 				}
 			}
-			for _, p := range selectMuslPrims(objs, !opts.noStartFiles) {
-				for _, ref := range p.refs {
+			for _, r := range selectRoutines(muslRoutines, objs, !opts.noStartFiles) {
+				for _, ref := range r.refs {
 					if defined[ref] {
 						continue
 					}
@@ -693,40 +702,21 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 	}
 
-	// ── emit runtime helper code ───────────────────────────────────────────
-	var cb *codeBuilder
-	var prims []muslPrim
-	setEnviron := runtime && environWanted(objs)
-	// The out-of-line atomic operations and their flag (lseatomics.go).
-	lseHelpers := selectLSEPrims(objs)
-	lseFlag := lseFlagWanted(objs, lseHelpers)
-	if !runtime {
-		prims = selectMuslPrims(objs, !opts.noStartFiles)
-		if lseFlag {
-			prims = withLSEInit(prims)
-		}
-		cb = emitMuslPrims(prims)
+	// ── choose the linker's routines ───────────────────────────────────────
+	useTLS := hasThreadLocals(objs)
+	helpers := selectHelpers(objs)
+	needs := routineNeeds{noStart: opts.noStartFiles, threads: useTLS, environ: runtime && environWanted(objs), flag: helpers.supply}
+	var routines []linkRoutine
+	if runtime {
+		routines = selectDefault(objs, needs)
 	} else {
-		cb = emitPicolibcRuntime(hasThreadLocals(objs), lseFlag, setEnviron)
-		for _, p := range selectFenvPrims(objs) {
-			cb.defineLabel(p.name)
-			p.emit(cb)
-		}
-	}
-	// And the routine that makes written instructions runnable (clearcache.go).
-	for _, p := range slices.Concat(lseHelpers, selectCachePrims(objs), selectQuadPrims(objs)) {
-		cb.defineLabel(p.name)
-		for _, alias := range p.aliases {
-			cb.defineLabel(alias)
-		}
-		p.emit(cb)
+		routines = selectRoutines(tgt.link.routines(routinesMusl, needs), objs, !opts.noStartFiles)
 	}
 
 	// Header: 64 bytes ELF + 5 × 56 bytes phdrs = 344 = 0x158, and one more
 	// phdr for a TLS segment. The first PT_LOAD covers them: the C library
 	// reads the program headers through AT_PHDR.
 	lnkPhdrs := 5
-	useTLS := hasThreadLocals(objs)
 	if useTLS {
 		lnkPhdrs++
 	}
@@ -737,26 +727,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// maxAlign is the strictest alignment of any piece; the base of each
 	// segment is aligned to it, so offsets within a segment can be aligned.
 	maxAlign := pageSize
-	for _, obj := range objs {
-		// Alignment is a property of the address, and the code does not
-		// start on a page boundary.
-		for (lnkCodeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, tgt.codeAlign) != 0 {
-			cb.instrs = append(cb.instrs, encNOP())
-		}
-		obj.textBaseWord = len(cb.instrs)
-		text := padText(obj.textData, 4)
-		for i := 0; i < len(text); i += 4 {
-			cb.instrs = append(cb.instrs, binary.LittleEndian.Uint32(text[i:]))
-		}
+	text := newLinkText(lnkCodeBase, 0)
+	if err := text.addRoutines(slices.Concat(routines, helpers.routines)); err != nil {
+		return err
 	}
-
-	// Room for the veneers of erratum.go. No relocation makes a sequence that
-	// is not there before it is applied.
-	veneers := len(cb.instrs)
-	if opts.a53 != a53Off {
-		sites := erratumSites(cb.instrs, lnkCodeBase, objs)
-		cb.instrs = append(cb.instrs, make([]uint32, veneerWords*len(sites))...)
-	}
+	text.addObjects(objs, opts.a53)
 
 	var totalRodata, totalData, totalBss uint64
 	for _, obj := range objs {
@@ -884,16 +859,16 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 
 	// ── compute virtual addresses ─────────────────────────────────────────
-	totalCodeBytes := uint64(len(cb.instrs)) * 4
+	totalCodeBytes := uint64(len(text.bytes))
 	rodataBase := alignUp64(lnkCodeBase+totalCodeBytes, maxAlign)
 	dataBase := alignUp64(rodataBase+totalRodata, maxAlign)
 	bssBase := alignUp64(dataBase+totalData, maxAlign)
 	// Every address in the TLS segment minus threadPointer is an offset from
 	// the thread pointer.
-	threadPointer := dataBase + tls.start - tgt.link.tpOffset(dataBase+tls.start, tls.memSize, tls.align)
+	segment := dataBase + tls.start
+	threadPointer := segment - tgt.link.tpOffset(segment, tls.memSize, tls.align)
 
-	// The runtime's code precedes that of the objects, which the linker has
-	// only as bytes, so every addrRef is the runtime's.
+	// The variables of the routines.
 	addrs := map[string]uint64{}
 	if runtime {
 		// sbrk's current-break pointer sits at the end of BSS.
@@ -902,8 +877,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		addrs[tpGlobalName] = threadPointer
 		arrayBounds(addrs, chunkGroups, rodataBase, dataBase)
 	}
-	if lseFlag {
-		addrs[lseFlagName] = bssBase + totalBss
+	if helpers.supply {
+		addrs[helpers.flag] = bssBase + totalBss
 		totalBss++
 	}
 
@@ -917,8 +892,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	threadDef := make(map[string]bool) // names whose definition is thread-local
 
 	// Built-in helper labels.
-	for name, wordIdx := range cb.labels {
-		symVA[name] = lnkCodeBase + uint64(wordIdx)*4
+	for name, off := range text.labels {
+		symVA[name] = lnkCodeBase + off
 	}
 
 	// User function and variable symbols from all .o files. For duplicated
@@ -959,18 +934,18 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		symVA[name] = bssBase + off
 	}
 
-	// The flag of the atomic helpers is the linker's own, or else the one an
-	// object defines.
-	if lseFlag {
-		symVA[lseFlagName] = addrs[lseFlagName]
-	} else if va, ok := symVA[lseFlagName]; ok {
-		addrs[lseFlagName] = va
+	// The flag of the helpers is the linker's own, or else the one an object
+	// defines.
+	if helpers.supply {
+		symVA[helpers.flag] = addrs[helpers.flag]
+	} else if va, ok := symVA[helpers.flag]; ok {
+		addrs[helpers.flag] = va
 	}
-	if setEnviron {
+	if needs.environ {
 		addrs["environ"] = symVA["environ"]
 	}
-	if err := cb.resolveAddrs(lnkCodeBase, addrs); err != nil {
-		return fmt.Errorf("linker: runtime: %w", err)
+	if err := text.resolveVars(addrs, nil); err != nil { // there is no GOT
+		return err
 	}
 
 	// Section boundary symbols, for programs that refer to one and do not
@@ -993,46 +968,23 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// "'name' (referenced by file)"; any entry fails the link.
 	undefRefs := make(map[string]bool)
 
-	if !runtime {
-		// Let applyFixups resolve the routines' branches to C functions.
-		for _, p := range prims {
-			for _, ref := range p.refs {
-				va, ok := symVA[ref]
-				if !ok {
-					return fmt.Errorf("linker: undefined symbol '%s' (referenced by linker-emitted '%s')", ref, p.name)
-				}
-				cb.labels[ref] = int((va - lnkCodeBase) / 4)
+	// Where the routines' calls go: to the program's functions, or without one
+	// to a stand-in within the routine.
+	for _, r := range routines {
+		for _, ref := range r.refs {
+			if va, ok := symVA[ref]; ok {
+				text.labels[ref] = va - lnkCodeBase
+			} else if within, ok := r.fallback[ref]; ok {
+				text.labels[ref] = text.labels[within]
+			} else if runtime && ref == "main" {
+				return fmt.Errorf("linker: undefined symbol 'main' (no main function)")
+			} else {
+				return fmt.Errorf("linker: undefined symbol '%s' (referenced by linker-emitted '%s')", ref, r.name)
 			}
 		}
-	} else {
-		// Add main and __posix_stdio_init labels to cb.labels so applyFixups() can
-		// resolve _start's BL instructions to archive-defined functions.
-		if va, ok := symVA["main"]; ok {
-			wordIdx := int((va - lnkCodeBase) / 4)
-			cb.labels["main"] = wordIdx
-		} else if opts.noStartFiles {
-			cb.labels["main"] = cb.labels["_exit"] // for the unused _start
-		} else {
-			return fmt.Errorf("linker: undefined symbol 'main' (no main function)")
-		}
-		// Without an exit function, _start ends the process itself, after
-		// the destructors.
-		if va, ok := symVA["exit"]; ok {
-			cb.labels["exit"] = int((va - lnkCodeBase) / 4)
-		} else {
-			cb.labels["exit"] = cb.labels[noExit]
-		}
-		if va, ok := symVA["__posix_stdio_init"]; ok {
-			wordIdx := int((va - lnkCodeBase) / 4)
-			cb.labels["__posix_stdio_init"] = wordIdx
-		} else {
-			cb.labels["__posix_stdio_init"] = cb.labels[noStdioInit]
-		}
 	}
-
-	// Resolve internal branch fixups (helper code internal labels).
-	if err := cb.applyFixups(); err != nil {
-		return fmt.Errorf("linker: fixups: %w", err)
+	if err := text.resolveCalls(); err != nil {
+		return err
 	}
 
 	// ── assemble merged rodata / data ────────────────────────────────────
@@ -1102,42 +1054,44 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, tgt.link.relocName(rela.rtype), name, section)
 		}
 
+		covered := 0 // so many of the next relocations are done already
 		for _, rela := range obj.relas {
-			wordIdx := obj.textBaseWord + int(rela.offset/4)
+			if covered > 0 {
+				covered--
+				continue
+			}
 			info := tgt.link.classify(rela.rtype)
-			width := info.size
-			if !info.code || info.class == relocGOTBase { // there is no GOT
+			form, known := staticForm(info.class)
+			at := obj.textOff + rela.offset
+			if !info.code || !known {
 				return unknown(rela, ".text")
 			}
-			if n := uint64(len(obj.textData)); rela.offset%4 != 0 || rela.offset > n || n-rela.offset < width {
+			if n := uint64(len(obj.textData)); rela.offset%max(info.align, tgt.codeAlign) != 0 || rela.offset > n || n-rela.offset < info.size {
 				return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, n)
 			}
 			va, ok, err := resolve(rela, ".text")
 			if err != nil {
 				return err
 			}
-			place := lnkCodeBase + uint64(wordIdx)*4
-			target := va + uint64(rela.addend)
+			use := relocUse{rtype: rela.rtype, form: form, addend: rela.addend}
 			switch {
-			case rela.rtype == rAArch64Abs64:
-				// A 64-bit absolute address in a literal pool (2 uint32 words).
-				cb.instrs[wordIdx] = uint32(target)
-				cb.instrs[wordIdx+1] = uint32(target >> 32)
-				continue
-			case ok && isTPRel(rela.rtype):
-				target -= threadPointer
+			case info.class == relocTLSLD: // of the segment, whatever the symbol
+				va = segment - threadPointer
+			case ok && form == formTPLocal:
+				va -= threadPointer
 			case ok:
 			// An undefined weak symbol has the address 0, and the offset 0 from the
-			// thread pointer. A branch to it goes to the next instruction.
-			case rela.rtype == rAArch64Call26 || rela.rtype == rAArch64Jump26:
-				cb.instrs[wordIdx] = encNOP()
-				continue
-			case rela.rtype == rAArch64CondBr19 || rela.rtype == rAArch64TstBr14:
-				target = place + 4
-			case isTPRel(rela.rtype):
-				target = 0
+			// thread pointer. A call of it does nothing.
+			case info.class == relocCall || info.class == relocBranch:
+				use.form = formNothing
+			case form == formTPLocal:
+				use.addend = 0
 			}
-			if cb.instrs[wordIdx], err = relocInsn(cb.instrs[wordIdx], rela.rtype, place, target); err != nil {
+			// The layout does not depend on the form, so this is soon enough to ask.
+			if ok, covered = tgt.link.canApply(text.bytes, at, use); !ok {
+				return unknown(rela, ".text")
+			}
+			if err := tgt.link.apply(text.bytes, at, use, lnkCodeBase+at, va); err != nil {
 				return fmt.Errorf("linker: %s: %s at offset %d of .text: %w", obj.path, obj.syms[rela.symIdx].describe(), rela.offset, err)
 			}
 		}
@@ -1146,32 +1100,27 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		// that starts at off in merged, which is linked at base.
 		patchData := func(section string, relas []lnkRela, merged []byte, base, off, size uint64) error {
 			for _, rela := range relas {
-				width := uint64(8)
-				switch rela.rtype {
-				case rAArch64Abs64:
-				case rAArch64Prel32:
-					width = 4
-				default:
+				info := tgt.link.classify(rela.rtype)
+				if !info.plain || info.thread && (info.class != relocDTPOff || rela.symIdx == 0) {
 					return unknown(rela, section)
 				}
-				if rela.offset > size || size-rela.offset < width {
+				if rela.offset > size || size-rela.offset < info.size {
 					return fmt.Errorf("linker: %s: relocation at offset %d of %s, which has %d bytes", obj.path, rela.offset, section, size)
 				}
-				va, _, err := resolve(rela, section)
+				va, ok, err := resolve(rela, section)
 				if err != nil {
 					return err
 				}
+				if ok && info.class == relocDTPOff {
+					va -= segment
+				}
 				at := off + rela.offset
-				value := va + uint64(rela.addend)
-				if rela.rtype == rAArch64Abs64 {
-					binary.LittleEndian.PutUint64(merged[at:], value)
-					continue
-				}
-				value -= base + at
-				if d := int64(value); d < math.MinInt32 || d > math.MaxUint32 {
+				err = tgt.link.apply(merged, at, relocUse{rtype: rela.rtype, addend: rela.addend}, base+at, va)
+				if d := relocRange(0); errors.As(err, &d) {
 					return fmt.Errorf("linker: %s: %s in %s is out of range (%d bytes)", obj.path, obj.syms[rela.symIdx].describe(), section, d)
+				} else if err != nil {
+					return fmt.Errorf("linker: %s: %s: %w", obj.path, section, err)
 				}
-				binary.LittleEndian.PutUint32(merged[at:], uint32(value))
 			}
 			return nil
 		}
@@ -1197,13 +1146,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		return fmt.Errorf("linker: undefined symbols:\n  %s", strings.Join(list, "\n  "))
 	}
 
-	if opts.a53 != a53Off {
-		var err error
-		if cb.instrs, err = fixErratum843419(cb.instrs, lnkCodeBase, objs, veneers, opts.a53); err != nil {
-			return fmt.Errorf("linker: %w", err)
-		}
-		totalCodeBytes = uint64(len(cb.instrs)) * 4
+	codeSize, err := text.repair(objs, opts.a53)
+	if err != nil {
+		return fmt.Errorf("linker: %w", err)
 	}
+	text.bytes, totalCodeBytes = text.bytes[:codeSize], codeSize
 
 	if opts.mapFile != "" {
 		if err := writeLinkMap(opts.mapFile, objs, symVA, realDef, weakDef); err != nil {
@@ -1231,8 +1178,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), dataFileOff+totalData)
 
 	entryVA := uint64(0)
-	if idx, ok := cb.labels["_start"]; ok && !(opts.noStartFiles && runtime) {
-		entryVA = lnkCodeBase + uint64(idx)*4
+	if off, ok := text.labels[muslEntry]; ok && !(opts.noStartFiles && runtime) {
+		entryVA = lnkCodeBase + off
 	} else {
 		entryVA = symVA[muslEntry] // an input object defines its own _start
 	}
@@ -1350,11 +1297,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	})
 
 	// PT_GNU_STACK: the stack is executable only if an object asks for that.
-	// One without .note.GNU-stack asks for nothing, as with GNU ld on AArch64.
+	// One without .note.GNU-stack asks for nothing, as with GNU ld.
 	write(elf.Prog64{Type: uint32(elf.PT_GNU_STACK), Flags: uint32(opts.stackFlags(objs)), Align: 16})
 
 	// Code section (helper + user).
-	write(cb.instrs)
+	writeB(text.bytes)
 
 	// Rodata.
 	codeEnd := lnkHdrEnd + totalCodeBytes
@@ -1373,14 +1320,6 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	return nil
 }
 
-const (
-	elfLoadBase  = uint64(0x400000) // standard Linux ARM64 load address
-	elfHdrSize   = 64               // sizeof(elf.Header64)
-	elfPhdrSize  = 56               // sizeof(elf.Prog64)
-	elfNumPhdrs  = 3                // code + rodata + BSS
-	elfHeaderEnd = elfHdrSize + elfNumPhdrs*elfPhdrSize // 0xC8
-	codeBase     = elfLoadBase + elfHeaderEnd           // 0x4000C8
-	pageSize     = uint64(4096)
-)
+const pageSize = uint64(4096)
 
 func nextPage(addr uint64) uint64 { return (addr + pageSize - 1) &^ (pageSize - 1) }

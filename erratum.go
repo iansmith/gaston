@@ -107,7 +107,8 @@ func erratumSites(words []uint32, base uint64, objs []*objFile) []erratumSite {
 // instructions and not data between them.
 func isCode(objs []*objFile, first, last int) bool {
 	for _, obj := range objs {
-		from, to := obj.textBaseWord, obj.textBaseWord+(len(obj.textData)+3)/4
+		from := int(obj.textOff / 4)
+		to := from + (len(obj.textData)+3)/4
 		for at := max(first, from); at < min(last+1, to); at++ {
 			if obj.isData(uint64(at-from) * 4) {
 				return false

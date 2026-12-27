@@ -88,16 +88,3 @@ func emitSyncCacheRange(cb *codeBuilder, label func(string) string) {
 	cb.emit(encISB())
 	cb.emit(encRET())
 }
-
-// selectCachePrims returns the routines of cachePrims that objs refer to and
-// do not define.
-func selectCachePrims(objs []*objFile) []muslPrim {
-	defined, referenced := linkNames(objs)
-	var out []muslPrim
-	for _, p := range cachePrims {
-		if referenced[p.name] && !defined[p.name] {
-			out = append(out, p)
-		}
-	}
-	return out
-}

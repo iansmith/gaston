@@ -42,7 +42,7 @@ func TestExportMuslPrims(t *testing.T) {
 				defined[s.Name] = true
 			}
 		}
-		for _, name := range p.symbols() {
+		for _, name := range p.routine().symbols() {
 			if !defined[name] {
 				t.Errorf("%s: object does not define %s", p.name, name)
 			}
@@ -72,7 +72,7 @@ func muslPrimObject(p muslPrim) ([]byte, error) {
 	const textSec = 1
 	syms := []elf.Sym64{{}}
 	global := elf.ST_INFO(elf.STB_GLOBAL, elf.STT_FUNC)
-	for _, name := range p.symbols() {
+	for _, name := range p.routine().symbols() {
 		at, ok := cb.labels[name]
 		if !ok {
 			return nil, fmt.Errorf("label %s is not defined", name)

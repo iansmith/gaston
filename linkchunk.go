@@ -188,14 +188,3 @@ func isCIdent(name string) bool {
 
 // alignUp64 rounds v up to a multiple of align, a power of two.
 func alignUp64(v, align uint64) uint64 { return (v + align - 1) &^ (align - 1) }
-
-// padText extends code to a multiple of align bytes with NOPs.
-func padText(text []byte, align uint64) []byte {
-	for len(text)%4 != 0 {
-		text = append(text, 0)
-	}
-	for uint64(len(text))%align != 0 {
-		text = append(text, 0x1f, 0x20, 0x03, 0xd5)
-	}
-	return text
-}

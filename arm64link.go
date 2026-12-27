@@ -35,7 +35,7 @@ const (
 
 // PLT is the code of the PLT of the ABI: its header, for a loader that binds a
 // function when it is called first, and an entry. The words that need an
-// address are completed by finishPLT.
+// address are completed by writeArm64PLT.
 var (
 	pltHeaderCode = [pltHeader / 4]uint32{
 		0xa9bf7bf0, // stp x16, x30, [sp, #-16]!

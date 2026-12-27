@@ -289,7 +289,7 @@ func emitEnvp(cb *codeBuilder, rd int) {
 // constructors run.
 func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
 	// The code refers to two addresses that the linker fills in after layout
-	// (resolveAddrs): sbrk's current-break pointer sbrk_cur_brk, which lives
+	// (linkText.resolveVars): sbrk's current-break pointer sbrk_cur_brk, which lives
 	// in BSS, and the thread pointer.
 	cb := newCodeBuilder(nil)
 	gen := &elfGen{
@@ -333,13 +333,10 @@ func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
 	return cb
 }
 
-// emitStart is the entry point of an executable: that of muslprims.go, and in
+// emitDynamicStart is the entry point of an executable: that of muslprims.go, and in
 // X1 the address of the dynamic section, which that of a static executable that
 // is loaded anywhere passes on to the code that relocates it.
-func (l *dynLinker) emitStart(cb *codeBuilder) {
-	if l.lseFlag != nil {
-		emitLSEInit(cb)
-	}
+func emitDynamicStart(cb *codeBuilder) {
 	cb.emit(encMOVZ(regFP, 0, 0))
 	cb.emit(encMOVZ(regLR, 0, 0))
 	cb.emit(encADDimm(regX0, regSP, 0))
@@ -351,7 +348,7 @@ func (l *dynLinker) emitStart(cb *codeBuilder) {
 // emitLSELibInit sets the flag by way of getauxval, if the program has it.
 // getauxval's address is in the GOT.
 func emitLSELibInit(cb *codeBuilder) {
-	done := primLabel(lseInit, "done")
+	done := primLabel(flagInit, "done")
 	cb.emitAddr(regX9, addrOfGlobal, "GOT:getauxval")
 	cb.emit(encLDRuoff(regX9, regX9, 0))
 	cb.emitCBZ(regX9, done)

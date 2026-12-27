@@ -23,33 +23,6 @@ var boundaryExceptions = []laneExceptions{
 	{"ASM", "the macros that a source for the assembler gets besides those of C: no hook has them, and the contract has to have one", map[string]string{
 		"asmdriver.go": `"AARCH64" "__ARM_"*5`,
 	}},
-	{"LINK", "the linker still merges words, adds its routines to a codeBuilder and rewrites instructions itself", map[string]string{
-		"arm64runtime.go":    `policy:dynLinker`,
-		"arm64targetlink.go": `policy:dynLinker`,
-		"dynlink.go": `codeBuilder codeBuilder.instrs*3 codeBuilder.labels dynLinker.emitStart emitLSELibInit encMOVZ encNOP*3
-			isTPRel isUndefRef ldsoPrims lseFlagName lseFlagWanted muslEntry*4 muslPrim*3 muslPrim.emit*2
-			muslPrim.name*8 muslPrim.refs*2 muslPrim.symbols*2 muslPrims muslStartC rAArch64Abs64*2
-			rAArch64AddAbsLo12NC rAArch64AdrGotPage*3 rAArch64AdrPrelPgHi21*3 rAArch64AdrPrelPgHi21NC
-			rAArch64Call26*2 rAArch64CondBr19 rAArch64Jump26*2 rAArch64Ld64GotLo12NC*2 rAArch64Ld64GotPage15
-			rAArch64Ldst64AbsLo12NC*3 rAArch64Prel32 rAArch64TLSDescAddLo12 rAArch64TLSDescAdrPage21
-			rAArch64TLSDescLd64Lo12 rAArch64TLSIEAdrPage21 rAArch64TLSIELd64Lo12NC rAArch64TLSLEAddHi12
-			rAArch64TLSLEAddLo12NC rAArch64TstBr14 relocInsn selectCachePrims selectLSEPrims selectPrimsOf
-			selectQuadPrims`,
-		"dynout.go": `a53Off*2 codeBuilder.applyFixups codeBuilder.defineLabel*2 codeBuilder.instrs*23 codeBuilder.labels*4
-			codeBuilder.resolveAddrs encNOP*2 erratumSites fixErratum843419 insn:0x6ffffff9 insn:0x6ffffffb
-			lseFlagName*3 muslEntry*3 muslPrim.aliases muslPrim.emit muslPrim.name muslPrim.refs newCodeBuilder
-			pltEntryCode pltEntrySize pltHeader pltHeaderCode rAArch64AddAbsLo12NC rAArch64AdrPrelPgHi21
-			rAArch64Ldst64AbsLo12NC relocInsn veneerWords`,
-		"initfini.go": `isUndefRef`,
-		"linker.go": `a53Off*2 codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel*3 codeBuilder.instrs*20
-			codeBuilder.labels*12 codeBuilder.resolveAddrs elf.R_AARCH64 emitMuslPrims emitPicolibcRuntime encNOP*2
-			erratumSites fixErratum843419 isTPRel*2 isUndefRef*2 lseFlagName*5 lseFlagWanted muslEntry*3 muslPrim
-			muslPrim.aliases muslPrim.emit*2 muslPrim.name*3 muslPrim.refs*2 muslStartC rAArch64Abs64*3
-			rAArch64Call26 rAArch64CondBr19 rAArch64Jump26 rAArch64Prel32 rAArch64TstBr14 relocInsn selectCachePrims
-			selectFenvPrims selectLSEPrims selectMuslPrims*2 selectQuadPrims veneerWords withLSEInit`,
-		"linkflags.go": `muslEntry`,
-		"linkmap.go":   `isUndefRef muslEntry`,
-	}},
 	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
 		"attrs.go":            `"aarch64"`,
 		"flags.go":            `"armv8"*10 "armv9"*4 options.machineArch`,
@@ -70,5 +43,4 @@ var boundaryExceptions = []laneExceptions{
 // is to call them. target_test.go tries those that work already.
 var pendingHooks = map[string]string{
 	"FRONT": "frontArch.headers",
-	"LINK":  "linkArch.canApply linkArch.repair linkArch.room linkArch.routines linkRoutine.code pltShape.write",
 }

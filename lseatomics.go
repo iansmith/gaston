@@ -220,44 +220,6 @@ func buildLSEPrims() []muslPrim {
 	return prims
 }
 
-// selectLSEPrims returns the helpers that objs refer to and do not define.
-func selectLSEPrims(objs []*objFile) []muslPrim {
-	defined, referenced := linkNames(objs)
-	var out []muslPrim
-	for _, p := range lsePrims {
-		for _, name := range p.symbols() {
-			if referenced[name] && !defined[name] {
-				out = append(out, p)
-				break
-			}
-		}
-	}
-	return out
-}
-
-// lseFlagWanted reports whether the linker is to supply the flag: a helper of
-// its own or an object refers to it, and no object defines it.
-func lseFlagWanted(objs []*objFile, helpers []muslPrim) bool {
-	defined, referenced := linkNames(objs)
-	return !defined[lseFlagName] && (len(helpers) > 0 || referenced[lseFlagName])
-}
-
-// linkNames returns the names objs define and those they refer to without
-// defining them.
-func linkNames(objs []*objFile) (defined, referenced map[string]bool) {
-	defined, referenced = map[string]bool{}, map[string]bool{}
-	for _, obj := range objs {
-		for _, sym := range obj.syms {
-			if isLinkableDef(sym) {
-				defined[sym.name] = true
-			} else if isUndefRef(sym) {
-				referenced[sym.name] = true
-			}
-		}
-	}
-	return defined, referenced
-}
-
 // Of the auxiliary vector: the entry that holds the processor's features and
 // the bit for the LSE instructions (Linux, asm/hwcap.h).
 const (
@@ -287,19 +249,4 @@ func emitLSEInit(cb *codeBuilder) {
 	cb.emitAddr(regX9, addrOfGlobal, lseFlagName)
 	cb.emit(encSTRBuoff(regX11, regX9, 0))
 	cb.defineLabel(label("done"))
-}
-
-// withLSEInit returns prims with an entry point that sets the flag first.
-func withLSEInit(prims []muslPrim) []muslPrim {
-	out := append([]muslPrim(nil), prims...)
-	for i, p := range out {
-		if p.name == muslEntry {
-			body := p.emit
-			out[i].emit = func(cb *codeBuilder) {
-				emitLSEInit(cb)
-				body(cb)
-			}
-		}
-	}
-	return out
 }
