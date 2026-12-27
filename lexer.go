@@ -83,6 +83,7 @@ type lexer struct {
 	tagSaid           map[string][]declAttr // of each struct, union and enum,
 	memberSaid        map[string]map[string][]declAttr // of the members of each struct,
 	memberAttrs       map[*Node][]declAttr // of those of the struct that is being read, and
+	ownUses           []*ownUse
 	typeAttrs         []declAttr // those that the parser has got as an ATTR_TYPE
 	asked             attrAsked
 	lastEnum          string // the name of the last enum that was defined

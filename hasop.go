@@ -88,8 +88,7 @@ func hasAttribute(op, scope, name string) int {
 	if n := len(name); n > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
 		name = name[2 : n-2]
 	}
-	_, acts := attrKinds[name]
-	gnu := acts || name == "mode" || name == "vector_size" || ignoredAttrs[name]
+	gnu := attrKindOf(name) != 0 || name == "mode" || name == "vector_size" || ignoredAttrs[name]
 	switch {
 	case scope == "gnu" || scope == "__gnu__":
 		if gnu && !(cStd.strict && cStd.version < c2x) {
