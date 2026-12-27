@@ -66,7 +66,7 @@ type objFile struct {
 	unsupported []string
 
 	// Set during layout:
-	textBaseWord int    // word offset of this file's .text in the merged codeBuilder
+	textOff   uint64 // byte offset of this file's .text within merged text
 	rodataOff    uint64 // byte offset within merged rodata
 	dataOff      uint64 // byte offset within merged data
 	bssOff       uint64 // byte offset within merged bss
@@ -147,7 +147,7 @@ func sectionVA(obj *objFile, sym lnkSym, codeBase, rodataBase, dataBase, bssBase
 	case absSection:
 		return sym.value, true
 	case ".text":
-		return codeBase + uint64(obj.textBaseWord)*4 + sym.value, true
+		return codeBase + obj.textOff + sym.value, true
 	case ".rodata":
 		return rodataBase + obj.rodataOff + sym.value, true
 	case ".data":
@@ -304,7 +304,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		switch {
 		case sec.Flags&elf.SHF_EXECINSTR != 0:
 			obj.textAlign = max(obj.textAlign, sec.Addralign)
-			obj.textData = padText(obj.textData, max(sec.Addralign, 4))
+			obj.textData = padText(obj.textData, max(sec.Addralign, tgt.codeAlign))
 			off := uint64(len(obj.textData))
 			d, err2 := sec.Data()
 			if err2 != nil {
@@ -728,26 +728,8 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// maxAlign is the strictest alignment of any piece; the base of each
 	// segment is aligned to it, so offsets within a segment can be aligned.
 	maxAlign := pageSize
-	for _, obj := range objs {
-		// Alignment is a property of the address, and the code does not
-		// start on a page boundary.
-		for (lnkCodeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, tgt.codeAlign) != 0 {
-			cb.instrs = append(cb.instrs, encNOP())
-		}
-		obj.textBaseWord = len(cb.instrs)
-		text := padText(obj.textData, 4)
-		for i := 0; i < len(text); i += 4 {
-			cb.instrs = append(cb.instrs, binary.LittleEndian.Uint32(text[i:]))
-		}
-	}
-
-	// Room for the veneers of erratum.go. No relocation makes a sequence that
-	// is not there before it is applied.
-	veneers := len(cb.instrs)
-	if opts.a53 != a53Off {
-		sites := erratumSites(cb.instrs, lnkCodeBase, objs)
-		cb.instrs = append(cb.instrs, make([]uint32, veneerWords*len(sites))...)
-	}
+	text := &linkText{base: lnkCodeBase, bytes: wordBytes(cb.instrs)}
+	text.addObjects(objs, opts.a53)
 
 	var totalRodata, totalData, totalBss uint64
 	for _, obj := range objs {
@@ -875,7 +857,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 
 	// ── compute virtual addresses ─────────────────────────────────────────
-	totalCodeBytes := uint64(len(cb.instrs)) * 4
+	totalCodeBytes := uint64(len(text.bytes))
 	rodataBase := alignUp64(lnkCodeBase+totalCodeBytes, maxAlign)
 	dataBase := alignUp64(rodataBase+totalRodata, maxAlign)
 	bssBase := alignUp64(dataBase+totalData, maxAlign)
@@ -1025,6 +1007,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	if err := cb.applyFixups(); err != nil {
 		return fmt.Errorf("linker: fixups: %w", err)
 	}
+	copy(text.bytes, wordBytes(cb.instrs))
 
 	// ── assemble merged rodata / data ────────────────────────────────────
 	rodataBytes := make([]byte, totalRodata)
@@ -1094,7 +1077,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		}
 
 		for _, rela := range obj.relas {
-			wordIdx := obj.textBaseWord + int(rela.offset/4)
+			at := obj.textOff + rela.offset
 			info := tgt.link.classify(rela.rtype)
 			width := info.size
 			if !info.code || info.class == relocGOTBase { // there is no GOT
@@ -1107,13 +1090,12 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if err != nil {
 				return err
 			}
-			place := lnkCodeBase + uint64(wordIdx)*4
+			place := lnkCodeBase + at
 			target := va + uint64(rela.addend)
 			switch {
 			case rela.rtype == rAArch64Abs64:
-				// A 64-bit absolute address in a literal pool (2 uint32 words).
-				cb.instrs[wordIdx] = uint32(target)
-				cb.instrs[wordIdx+1] = uint32(target >> 32)
+				// A 64-bit absolute address in a literal pool.
+				binary.LittleEndian.PutUint64(text.bytes[at:], target)
 				continue
 			case ok && isTPRel(rela.rtype):
 				target -= threadPointer
@@ -1121,16 +1103,18 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			// An undefined weak symbol has the address 0, and the offset 0 from the
 			// thread pointer. A branch to it goes to the next instruction.
 			case rela.rtype == rAArch64Call26 || rela.rtype == rAArch64Jump26:
-				cb.instrs[wordIdx] = encNOP()
+				binary.LittleEndian.PutUint32(text.bytes[at:], encNOP())
 				continue
 			case rela.rtype == rAArch64CondBr19 || rela.rtype == rAArch64TstBr14:
 				target = place + 4
 			case isTPRel(rela.rtype):
 				target = 0
 			}
-			if cb.instrs[wordIdx], err = relocInsn(cb.instrs[wordIdx], rela.rtype, place, target); err != nil {
+			insn, err := relocInsn(binary.LittleEndian.Uint32(text.bytes[at:]), rela.rtype, place, target)
+			if err != nil {
 				return fmt.Errorf("linker: %s: %s at offset %d of .text: %w", obj.path, obj.syms[rela.symIdx].describe(), rela.offset, err)
 			}
+			binary.LittleEndian.PutUint32(text.bytes[at:], insn)
 		}
 
 		// patchData applies the relocations of a data section of size bytes
@@ -1188,13 +1172,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		return fmt.Errorf("linker: undefined symbols:\n  %s", strings.Join(list, "\n  "))
 	}
 
-	if opts.a53 != a53Off {
-		var err error
-		if cb.instrs, err = fixErratum843419(cb.instrs, lnkCodeBase, objs, veneers, opts.a53); err != nil {
-			return fmt.Errorf("linker: %w", err)
-		}
-		totalCodeBytes = uint64(len(cb.instrs)) * 4
+	codeSize, err := text.repair(objs, opts.a53)
+	if err != nil {
+		return fmt.Errorf("linker: %w", err)
 	}
+	text.bytes, totalCodeBytes = text.bytes[:codeSize], codeSize
 
 	if opts.mapFile != "" {
 		if err := writeLinkMap(opts.mapFile, objs, symVA, realDef, weakDef); err != nil {
@@ -1345,7 +1327,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	write(elf.Prog64{Type: uint32(elf.PT_GNU_STACK), Flags: uint32(opts.stackFlags(objs)), Align: 16})
 
 	// Code section (helper + user).
-	write(cb.instrs)
+	writeB(text.bytes)
 
 	// Rodata.
 	codeEnd := lnkHdrEnd + totalCodeBytes

@@ -279,7 +279,7 @@ func (l *dynLinker) layout() error {
 		return align
 	}
 	l.pageSize = max(l.pageSize, alignOf(classRead, classZero))
-	off := l.codeOff + uint64(len(l.cb.instrs))*4
+	off := l.codeOff + uint64(len(l.text.bytes))
 	put := func(addr uint64, lo, hi sectionClass) uint64 {
 		for _, o := range l.secs {
 			if o.class < lo || o.class > hi {
@@ -389,21 +389,8 @@ func (l *dynLinker) layoutCode() {
 		}
 		p.emit(cb)
 	}
-	for _, obj := range l.objs {
-		for (l.codeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, tgt.codeAlign) != 0 {
-			cb.instrs = append(cb.instrs, encNOP())
-		}
-		obj.textBaseWord = len(cb.instrs)
-		text := padText(obj.textData, 4)
-		for i := 0; i < len(text); i += 4 {
-			cb.instrs = append(cb.instrs, binary.LittleEndian.Uint32(text[i:]))
-		}
-	}
-	l.veneers = len(cb.instrs)
-	if l.a53 != a53Off {
-		sites := erratumSites(cb.instrs, l.codeBase, l.objs)
-		cb.instrs = append(cb.instrs, make([]uint32, veneerWords*len(sites))...)
-	}
+	l.text = &linkText{base: l.codeBase, bytes: wordBytes(cb.instrs)}
+	l.text.addObjects(l.objs, l.a53)
 }
 
 // ── the tables of the loader ──────────────────────────────────────────────
@@ -854,7 +841,7 @@ func (l *dynLinker) special(name string) func() uint64 {
 	case "__ehdr_start", "__executable_start", "__dso_handle":
 		return func() uint64 { return l.base }
 	case "_etext", "etext", "__etext":
-		return func() uint64 { return l.codeBase + uint64(len(l.cb.instrs))*4 }
+		return func() uint64 { return l.text.end() }
 	case "_edata", "edata", "__bss_start", "__bss_start__":
 		return last(classData)
 	case "_end", "end", "__end__", "__bss_end__":
@@ -927,21 +914,17 @@ func (l *dynLinker) apply() error {
 	if err := l.finishPLT(); err != nil {
 		return err
 	}
+	copy(l.text.bytes, wordBytes(l.cb.instrs))
 	if err := l.walk(); err != nil {
 		return err
 	}
-	if l.a53 != a53Off {
-		size := len(l.cb.instrs)
-		code, err := fixErratum843419(l.cb.instrs, l.codeBase, l.objs, l.veneers, l.a53)
-		if err != nil {
-			return fmt.Errorf("linker: %w", err)
-		}
-		// What follows has its place already.
-		for len(code) < size {
-			code = append(code, encNOP())
-		}
-		l.cb.instrs = code
+	size, err := l.text.repair(l.objs, l.a53)
+	if err != nil {
+		return fmt.Errorf("linker: %w", err)
 	}
+	// What follows has its place already.
+	rest := l.text.bytes[size:]
+	copy(rest, tgt.asm.nops(l.codeBase+size, len(rest)))
 
 	le := binary.LittleEndian
 	le.PutUint64(l.gotBase().data, l.dynamicSec.addr)
@@ -1188,7 +1171,7 @@ func (l *dynLinker) fillEhFrameHdr() error {
 
 func (l *dynLinker) write() error {
 	d := l.d
-	codeSize := uint64(len(l.cb.instrs)) * 4
+	codeSize := uint64(len(l.text.bytes))
 
 	entry := uint64(0)
 	if name := cmp.Or(d.entry, muslEntry); d.entry != "" || d.executable() {
@@ -1316,7 +1299,7 @@ func (l *dynLinker) write() error {
 	}
 	put(0, file64)
 	put(64, l.phdrs)
-	put(l.codeOff, l.cb.instrs)
+	copy(out[l.codeOff:], l.text.bytes)
 	for _, o := range l.secs {
 		if o.typ != elf.SHT_NOBITS {
 			copy(out[o.off:], o.data)

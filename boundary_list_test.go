@@ -44,25 +44,23 @@ var boundaryExceptions = []laneExceptions{
 	{"LINK", "the linker still merges words, adds its routines to a codeBuilder and rewrites instructions itself", map[string]string{
 		"arm64runtime.go":    `policy:dynLinker`,
 		"arm64targetlink.go": `policy:dynLinker`,
-		"dynlink.go": `codeBuilder codeBuilder.instrs*3 codeBuilder.labels dynLinker.emitStart emitLSELibInit encMOVZ encNOP*3
-			isTPRel ldsoPrims lseFlagName lseFlagWanted muslPrim*3 muslPrim.emit*2 muslPrim.name*8 muslPrim.refs*2
-			muslPrim.symbols*2 muslPrims rAArch64Abs64*2 rAArch64AddAbsLo12NC rAArch64AdrGotPage*3
-			rAArch64AdrPrelPgHi21*3 rAArch64AdrPrelPgHi21NC rAArch64Call26*2 rAArch64CondBr19 rAArch64Jump26*2
-			rAArch64Ld64GotLo12NC*2 rAArch64Ld64GotPage15 rAArch64Ldst64AbsLo12NC*3 rAArch64Prel32
-			rAArch64TLSDescAddLo12 rAArch64TLSDescAdrPage21 rAArch64TLSDescLd64Lo12 rAArch64TLSIEAdrPage21
-			rAArch64TLSIELd64Lo12NC rAArch64TLSLEAddHi12 rAArch64TLSLEAddLo12NC rAArch64TstBr14 relocInsn
-			selectCachePrims selectLSEPrims selectPrimsOf selectQuadPrims`,
-		"dynout.go": `a53Off*2 codeBuilder.applyFixups codeBuilder.defineLabel*2 codeBuilder.instrs*23 codeBuilder.labels*4
-			codeBuilder.resolveAddrs encNOP*2 erratumSites fixErratum843419 insn:0x6ffffff9 insn:0x6ffffffb
-			lseFlagName*3 muslPrim.aliases muslPrim.emit muslPrim.name muslPrim.refs newCodeBuilder pltEntryCode
-			pltEntrySize pltHeader pltHeaderCode rAArch64AddAbsLo12NC rAArch64AdrPrelPgHi21 rAArch64Ldst64AbsLo12NC
-			relocInsn veneerWords`,
-		"linker.go": `a53Off*2 codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel*3 codeBuilder.instrs*20
-			codeBuilder.labels*12 codeBuilder.resolveAddrs emitMuslPrims emitPicolibcRuntime encNOP*2 erratumSites
-			fixErratum843419 isTPRel*2 lseFlagName*5 lseFlagWanted muslPrim muslPrim.aliases muslPrim.emit*2
-			muslPrim.name*3 muslPrim.refs*2 rAArch64Abs64*3 rAArch64Call26 rAArch64CondBr19 rAArch64Jump26
-			rAArch64Prel32 rAArch64TstBr14 relocInsn selectCachePrims selectFenvPrims selectLSEPrims selectMuslPrims*2
-			selectQuadPrims veneerWords withLSEInit`,
+		"dynlink.go": `codeBuilder codeBuilder.labels dynLinker.emitStart emitLSELibInit encMOVZ encNOP*3 isTPRel ldsoPrims
+			lseFlagName lseFlagWanted muslPrim*3 muslPrim.emit*2 muslPrim.name*8 muslPrim.refs*2 muslPrim.symbols*2
+			muslPrims rAArch64Abs64*2 rAArch64AddAbsLo12NC rAArch64AdrGotPage*3 rAArch64AdrPrelPgHi21*3
+			rAArch64AdrPrelPgHi21NC rAArch64Call26*2 rAArch64CondBr19 rAArch64Jump26*2 rAArch64Ld64GotLo12NC*2
+			rAArch64Ld64GotPage15 rAArch64Ldst64AbsLo12NC*3 rAArch64Prel32 rAArch64TLSDescAddLo12
+			rAArch64TLSDescAdrPage21 rAArch64TLSDescLd64Lo12 rAArch64TLSIEAdrPage21 rAArch64TLSIELd64Lo12NC
+			rAArch64TLSLEAddHi12 rAArch64TLSLEAddLo12NC rAArch64TstBr14 relocInsn selectCachePrims selectLSEPrims
+			selectPrimsOf selectQuadPrims`,
+		"dynout.go": `codeBuilder.applyFixups codeBuilder.defineLabel*2 codeBuilder.instrs*8 codeBuilder.labels*4
+			codeBuilder.resolveAddrs insn:0x6ffffff9 insn:0x6ffffffb lseFlagName*3 muslPrim.aliases muslPrim.emit
+			muslPrim.name muslPrim.refs newCodeBuilder pltEntryCode pltEntrySize pltHeader pltHeaderCode
+			rAArch64AddAbsLo12NC rAArch64AdrPrelPgHi21 rAArch64Ldst64AbsLo12NC relocInsn`,
+		"linker.go": `codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel*3 codeBuilder.instrs*2 codeBuilder.labels*12
+			codeBuilder.resolveAddrs emitMuslPrims emitPicolibcRuntime encNOP isTPRel*2 lseFlagName*5 lseFlagWanted
+			muslPrim muslPrim.aliases muslPrim.emit*2 muslPrim.name*3 muslPrim.refs*2 rAArch64Abs64*3 rAArch64Call26
+			rAArch64CondBr19 rAArch64Jump26 rAArch64Prel32 rAArch64TstBr14 relocInsn selectCachePrims selectFenvPrims
+			selectLSEPrims selectMuslPrims*2 selectQuadPrims withLSEInit`,
 	}},
 	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
 		"attrs.go":            `"aarch64"`,
@@ -86,5 +84,5 @@ var pendingHooks = map[string]string{
 	"ASM":   "asmArch.directives asmArch.instruction asmInsn.encode asmInsn.pending asmInsn.resolve asmInsn.sizes",
 	"CODE":  "codeArch.genCode",
 	"FRONT": "frontArch.headers",
-	"LINK":  "linkArch.apply linkArch.canApply linkArch.repair linkArch.room linkArch.routines linkRoutine.code pltShape.write",
+	"LINK":  "linkArch.apply linkArch.canApply linkArch.routines linkRoutine.code pltShape.write",
 }

@@ -160,9 +160,9 @@ type dynLinker struct {
 	bySym     map[*objFile][]*dynSym
 
 	cb        *codeBuilder
+	text      *linkText
 	prims     []muslPrim
 	lseFlag   *dataChunk
-	veneers   int
 	codeBase  uint64
 	scanning  bool
 	direct    bool // the scan is the first one, of direct references
@@ -813,7 +813,7 @@ func (l *dynLinker) addr(s *dynSym) uint64 {
 	case s.chunk != nil:
 		return s.chunk.out.addr + s.chunk.off + s.off
 	case s.obj != nil:
-		return l.codeBase + uint64(s.obj.textBaseWord)*4 + s.off
+		return l.codeBase + s.obj.textOff + s.off
 	case s.label:
 		return l.codeBase + uint64(l.cb.labels[s.name])*4
 	case s.value != nil:
@@ -1121,14 +1121,10 @@ func (l *dynLinker) walk() error {
 			if err != nil {
 				return err
 			}
-			var insn *uint32
-			place := uint64(0)
-			if l.scanning {
-				word := binary.LittleEndian.Uint32(obj.textData[rela.offset:])
-				insn = &word
-			} else {
-				at := obj.textBaseWord + int(rela.offset/4)
-				insn, place = &l.cb.instrs[at], l.codeBase+uint64(at)*4
+			code, place := obj.textData[rela.offset:], uint64(0)
+			if !l.scanning {
+				at := obj.textOff + rela.offset
+				code, place = l.text.bytes[at:], l.codeBase+at
 			}
 			if width == 8 {
 				// An address among the code, which the loader does not write to.
@@ -1137,12 +1133,14 @@ func (l *dynLinker) walk() error {
 				} else if s != nil && (l.preempted(s) || l.relative(s)) && l.d.pic() {
 					err = l.notPIC(rela.rtype, s)
 				} else if !l.scanning {
-					value := l.addr(s) + uint64(rela.addend)
-					at := obj.textBaseWord + int(rela.offset/4)
-					l.cb.instrs[at], l.cb.instrs[at+1] = uint32(value), uint32(value>>32)
+					binary.LittleEndian.PutUint64(code, l.addr(s)+uint64(rela.addend))
 				}
 			} else {
-				*insn, err = l.codeReloc(*insn, rela, s, place)
+				var insn uint32
+				insn, err = l.codeReloc(binary.LittleEndian.Uint32(code), rela, s, place)
+				if err == nil && !l.scanning {
+					binary.LittleEndian.PutUint32(code, insn)
+				}
 			}
 			if err != nil {
 				return fmt.Errorf("linker: %s: offset %d of .text: %w", obj.path, rela.offset, err)
