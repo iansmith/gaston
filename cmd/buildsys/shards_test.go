@@ -43,7 +43,7 @@ func TestStartOrder(t *testing.T) {
 	for _, i := range startOrder(selected) {
 		order = append(order, selected[i])
 	}
-	if got := names(order); got != "m4 gmp zlib perl make a b" {
+	if got := names(order); got != "m4 gmp zlib make perl a b" {
 		t.Errorf("started: %s", got)
 	}
 }

@@ -63,7 +63,7 @@ const (
 var hostTools = []string{"make", "sh", "cp", "gcc", "readelf", "perl"}
 
 // A step is one command of a package's build. In its arguments {cc} is the
-// compiler, {j} the -j flag, and {zlib} the directory that the package zlib was
+// compiler, {j} the -j flag, {here} the directory of the build and {zlib} the directory that the package zlib was
 // built in, as {zlib-shared} is that of its build with a shared library.
 type step struct {
 	name string
@@ -250,12 +250,7 @@ var packages = []pkg{
 			wants: "1267650600228229401496703205376\n3.14159265358979323844\n"},
 	}},
 	gnu("sed", "sed-4.9"),
-	// -P needs libpcre2, which a configure that finds pkg-config looks for
-	// among the host's libraries.
-	gnu("grep", "grep-3.11", "--disable-perl-regexp"),
-	// "load" needs dlopen, which a static program has not, and Guile is a
-	// library of the host's.
-	gnu("make", "make-4.4.1", "--disable-load", "--without-guile"),
+	grepPackage(),
 	gnu("diffutils", "diffutils-3.10"),
 	gnu("gzip", "gzip-1.13"),
 	gnu("xz", "xz-5.4.7", "--disable-shared"),
@@ -326,6 +321,14 @@ var packages = []pkg{
 	gawkPackage(),
 	findutilsPackage(),
 	patchPackage(),
+	m4Package(),
+	pkgconfPackage(),
+	gmpPackage(),
+	libunistringPackage(),
+	libffiPackage(),
+	gcPackage(),
+	guilePackage(),
+	makePackage(),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
@@ -564,7 +567,7 @@ func (cfg *config) build(src string, p pkg) []result {
 	check(os.RemoveAll(work))
 	// With the times of the files, or make would regenerate configure.
 	mustRun(cfg.dir, "cp", "-a", src, work)
-	names := []string{"{cc}", cfg.cc, "{j}", "-j" + strconv.Itoa(cfg.jobs)}
+	names := []string{"{cc}", cfg.cc, "{here}", work, "{j}", "-j" + strconv.Itoa(cfg.jobs)}
 	for _, name := range p.needs {
 		names = append(names, "{"+name+"}", filepath.Join(cfg.dir, name))
 	}
