@@ -6,19 +6,9 @@ grep define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
 diffutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
 diffutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
 coreutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
-coreutils cache utils_cv_stdbuf_supported "no" "yes"  # gaston makes no shared libraries, so there is no libstdbuf.so
 coreutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
-coreutils subst bin_PROGRAMS "" "src/stdbuf$(EXEEXT)"  # gaston makes no shared libraries, so there is no libstdbuf.so
-coreutils subst built_programs "" "stdbuf"  # gaston makes no shared libraries, so there is no libstdbuf.so
-coreutils subst man1_MANS "" "man/stdbuf.1"  # gaston makes no shared libraries, so there is no libstdbuf.so
-coreutils subst pkglibexec_PROGRAMS - "src/libstdbuf.so"  # gaston makes no shared libraries, so there is no libstdbuf.so
 coreutils-noasm cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
-coreutils-noasm cache utils_cv_stdbuf_supported "no" "yes"  # gaston makes no shared libraries, so there is no libstdbuf.so
 coreutils-noasm define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
-coreutils-noasm subst bin_PROGRAMS "" "src/stdbuf$(EXEEXT)"  # gaston makes no shared libraries, so there is no libstdbuf.so
-coreutils-noasm subst built_programs "" "stdbuf"  # gaston makes no shared libraries, so there is no libstdbuf.so
-coreutils-noasm subst man1_MANS "" "man/stdbuf.1"  # gaston makes no shared libraries, so there is no libstdbuf.so
-coreutils-noasm subst pkglibexec_PROGRAMS - "src/libstdbuf.so"  # gaston makes no shared libraries, so there is no libstdbuf.so
 findutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
 findutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
 libpng-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc

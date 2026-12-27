@@ -2209,7 +2209,7 @@ coreutils check:tests/misc/read-errors.sh PASS
 coreutils check:tests/misc/realpath.sh PASS
 coreutils check:tests/misc/selinux.sh SKIP
 coreutils check:tests/misc/sleep.sh PASS
-coreutils check:tests/misc/stdbuf.sh SKIP  # needs libstdbuf.so; gaston makes no shared libraries
+coreutils check:tests/misc/stdbuf.sh PASS
 coreutils check:tests/misc/sync.sh PASS
 coreutils check:tests/misc/tee.sh PASS
 coreutils check:tests/misc/time-style.sh PASS
@@ -3359,7 +3359,7 @@ coreutils-noasm check:tests/misc/read-errors.sh PASS
 coreutils-noasm check:tests/misc/realpath.sh PASS
 coreutils-noasm check:tests/misc/selinux.sh SKIP
 coreutils-noasm check:tests/misc/sleep.sh PASS
-coreutils-noasm check:tests/misc/stdbuf.sh SKIP  # needs libstdbuf.so; gaston makes no shared libraries
+coreutils-noasm check:tests/misc/stdbuf.sh PASS
 coreutils-noasm check:tests/misc/sync.sh PASS
 coreutils-noasm check:tests/misc/tee.sh PASS
 coreutils-noasm check:tests/misc/time-style.sh PASS
@@ -7326,7 +7326,7 @@ perl test:ext/B/t/terse.t PASS
 perl test:ext/B/t/walkoptree.t PASS
 perl test:ext/B/t/xref.t PASS
 perl test:ext/Devel-Peek/t/Peek.t PASS
-perl test:ext/DynaLoader/t/DynaLoader.t FAIL  # fails with musl-gcc too: it wants the shared libc, and there is none in a static build
+perl test:ext/DynaLoader/t/DynaLoader.t PASS
 perl test:ext/Errno/t/Errno.t PASS
 perl test:ext/Fcntl/t/autoload.t PASS
 perl test:ext/Fcntl/t/fcntl.t PASS

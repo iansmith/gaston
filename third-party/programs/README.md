@@ -203,8 +203,9 @@ second.
 Perl 5.38.4 is a static `perl` with every extension built in (`-Uusedl`). Its
 Configure and makefiles run as they are, but for 16 names added to
 `ext/re/re_top.h`, without which no compiler links it. The test step is its
-whole suite, 2,626 files, and gaston's build and musl-gcc's agree on all of
-them; three fail in both, for want of dynamic loading. At `-j 4` the suite
+whole suite, 2,626 files, and gaston's build and musl-gcc's agree on all but
+one; two fail in both, for want of dynamic loading. `DynaLoader.t` looks for the
+shared libc, which gaston's sysroot has and the static reference has not. At `-j 4` the suite
 takes 9 min 12 s, and 5 min 15 s with musl-gcc.
 
 GNU awk 5.3.1 (`--disable-extensions`), findutils 4.10.0 and patch 2.7.6 run
