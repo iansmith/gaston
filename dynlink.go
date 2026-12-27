@@ -483,39 +483,6 @@ func (l *dynLinker) selectPrims(libs []*sharedLib) {
 	l.prims = slices.Concat(l.prims, helpers, selectCachePrims(l.objs), selectQuadPrims(l.objs))
 }
 
-// emitStart is the entry point of an executable: that of muslprims.go, and in
-// X1 the address of the dynamic section, which that of a static executable that
-// is loaded anywhere passes on to the code that relocates it.
-func (l *dynLinker) emitStart(cb *codeBuilder) {
-	if l.lseFlag != nil {
-		emitLSEInit(cb)
-	}
-	cb.emit(encMOVZ(regFP, 0, 0))
-	cb.emit(encMOVZ(regLR, 0, 0))
-	cb.emit(encADDimm(regX0, regSP, 0))
-	cb.emitAddr(regX1, addrOfGlobal, "_DYNAMIC")
-	cb.emit(encANDimmAlign16(regSP, regX0))
-	cb.emitB(muslStartC)
-}
-
-// emitLSELibInit sets the flag by way of getauxval, if the program has it.
-// getauxval's address is in the GOT.
-func emitLSELibInit(cb *codeBuilder) {
-	done := primLabel(lseInit, "done")
-	cb.emitAddr(regX9, addrOfGlobal, "GOT:getauxval")
-	cb.emit(encLDRuoff(regX9, regX9, 0))
-	cb.emitCBZ(regX9, done)
-	cb.emit(encSTPpre(regFP, regLR, regSP, -16))
-	cb.emit(encMOVZ(regX0, auxHWCAP, 0))
-	cb.emit(encBLR(regX9))
-	cb.emit(encUBFM(regX0, regX0, hwcapAtomicsBit, hwcapAtomicsBit))
-	cb.emitAddr(regX9, addrOfGlobal, lseFlagName)
-	cb.emit(encSTRBuoff(regX0, regX9, 0))
-	cb.emit(encLDPpost(regFP, regLR, regSP, 16))
-	cb.defineLabel(done)
-	cb.emit(encRET())
-}
-
 // ── bind ──────────────────────────────────────────────────────────────────
 
 // symbol returns the global symbol of a key.

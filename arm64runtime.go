@@ -280,3 +280,91 @@ func emitEnvp(cb *codeBuilder, rd int) {
 	cb.emit(encADDimm(rd, regSP, 16))
 	cb.emit(encADDreg(rd, rd, regX9))
 }
+
+// emitPicolibcRuntime emits the runtime that every non-musl link gets: _start,
+// sbrk, the POSIX syscall wrappers and setjmp/longjmp.
+//
+// These programs have a single thread, so its thread-local storage can be the
+// template itself, which lies in writable memory. With setTP, _start loads the
+// thread pointer that puts it there, the address named tpGlobalName. With
+// lseFlag it sets the flag of lseatomics.go. With setEnviron it stores the
+// address of the kernel's environment in environ (environ.go), before the
+// constructors run.
+func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
+	// The code refers to two addresses that the linker fills in after layout
+	// (resolveAddrs): sbrk's current-break pointer sbrk_cur_brk, which lives
+	// in BSS, and the thread pointer.
+	cb := newCodeBuilder(nil)
+	gen := &elfGen{
+		cb:            cb,
+		pendingParams: make([]paramArg, 0, 8),
+		isGlobalPtr:   make(map[string]bool),
+		funcRetType:   make(map[string]TypeKind),
+	}
+
+	// _start: environ = envp; __posix_stdio_init(); the constructors
+	// (initfini.go); exit(main(argc, argv, envp)). At entry SP points at argc,
+	// followed by the argv pointers, their null and the environment's.
+	cb.defineLabel("_start")
+	if lseFlag {
+		emitLSEInit(cb)
+	}
+	if setTP {
+		cb.emitAddr(regX9, addrOfGlobal, tpGlobalName)
+		cb.emit(encMSRTPIDR(regX9))
+	}
+	if setEnviron {
+		emitEnvp(cb, regX10)
+		cb.emitAddr(regX9, addrOfGlobal, "environ")
+		cb.emit(encSTRuoff(regX10, regX9, 0))
+	}
+	cb.emitBL("__posix_stdio_init")
+	emitInitArrays(cb)
+	emitEnvp(cb, regX2)
+	cb.emit(encLDRuoff(regX0, regSP, 0))
+	cb.emit(encADDimm(regX1, regSP, 8))
+	cb.emitBL("main")
+	cb.emitBL("exit")
+	// Stands in for __posix_stdio_init in a link without the archive.
+	cb.defineLabel(noStdioInit)
+	cb.emit(encRET())
+	emitExitFini(cb)
+
+	gen.emitSbrkFn()
+	gen.emitPosixSyscalls()
+	gen.emitSetjmpFns()
+	return cb
+}
+
+// emitStart is the entry point of an executable: that of muslprims.go, and in
+// X1 the address of the dynamic section, which that of a static executable that
+// is loaded anywhere passes on to the code that relocates it.
+func (l *dynLinker) emitStart(cb *codeBuilder) {
+	if l.lseFlag != nil {
+		emitLSEInit(cb)
+	}
+	cb.emit(encMOVZ(regFP, 0, 0))
+	cb.emit(encMOVZ(regLR, 0, 0))
+	cb.emit(encADDimm(regX0, regSP, 0))
+	cb.emitAddr(regX1, addrOfGlobal, "_DYNAMIC")
+	cb.emit(encANDimmAlign16(regSP, regX0))
+	cb.emitB(muslStartC)
+}
+
+// emitLSELibInit sets the flag by way of getauxval, if the program has it.
+// getauxval's address is in the GOT.
+func emitLSELibInit(cb *codeBuilder) {
+	done := primLabel(lseInit, "done")
+	cb.emitAddr(regX9, addrOfGlobal, "GOT:getauxval")
+	cb.emit(encLDRuoff(regX9, regX9, 0))
+	cb.emitCBZ(regX9, done)
+	cb.emit(encSTPpre(regFP, regLR, regSP, -16))
+	cb.emit(encMOVZ(regX0, auxHWCAP, 0))
+	cb.emit(encBLR(regX9))
+	cb.emit(encUBFM(regX0, regX0, hwcapAtomicsBit, hwcapAtomicsBit))
+	cb.emitAddr(regX9, addrOfGlobal, lseFlagName)
+	cb.emit(encSTRBuoff(regX0, regX9, 0))
+	cb.emit(encLDPpost(regFP, regLR, regSP, 16))
+	cb.defineLabel(done)
+	cb.emit(encRET())
+}

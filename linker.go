@@ -495,61 +495,6 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 
 const noStdioInit = "__no_stdio_init"
 
-// emitPicolibcRuntime emits the runtime that every non-musl link gets: _start,
-// sbrk, the POSIX syscall wrappers and setjmp/longjmp.
-//
-// These programs have a single thread, so its thread-local storage can be the
-// template itself, which lies in writable memory. With setTP, _start loads the
-// thread pointer that puts it there, the address named tpGlobalName. With
-// lseFlag it sets the flag of lseatomics.go. With setEnviron it stores the
-// address of the kernel's environment in environ (environ.go), before the
-// constructors run.
-func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
-	// The code refers to two addresses that the linker fills in after layout
-	// (resolveAddrs): sbrk's current-break pointer sbrk_cur_brk, which lives
-	// in BSS, and the thread pointer.
-	cb := newCodeBuilder(nil)
-	gen := &elfGen{
-		cb:            cb,
-		pendingParams: make([]paramArg, 0, 8),
-		isGlobalPtr:   make(map[string]bool),
-		funcRetType:   make(map[string]TypeKind),
-	}
-
-	// _start: environ = envp; __posix_stdio_init(); the constructors
-	// (initfini.go); exit(main(argc, argv, envp)). At entry SP points at argc,
-	// followed by the argv pointers, their null and the environment's.
-	cb.defineLabel("_start")
-	if lseFlag {
-		emitLSEInit(cb)
-	}
-	if setTP {
-		cb.emitAddr(regX9, addrOfGlobal, tpGlobalName)
-		cb.emit(encMSRTPIDR(regX9))
-	}
-	if setEnviron {
-		emitEnvp(cb, regX10)
-		cb.emitAddr(regX9, addrOfGlobal, "environ")
-		cb.emit(encSTRuoff(regX10, regX9, 0))
-	}
-	cb.emitBL("__posix_stdio_init")
-	emitInitArrays(cb)
-	emitEnvp(cb, regX2)
-	cb.emit(encLDRuoff(regX0, regSP, 0))
-	cb.emit(encADDimm(regX1, regSP, 8))
-	cb.emitBL("main")
-	cb.emitBL("exit")
-	// Stands in for __posix_stdio_init in a link without the archive.
-	cb.defineLabel(noStdioInit)
-	cb.emit(encRET())
-	emitExitFini(cb)
-
-	gen.emitSbrkFn()
-	gen.emitPosixSyscalls()
-	gen.emitSetjmpFns()
-	return cb
-}
-
 // link reads the object and archive files at inputpaths, links them, and
 // writes ET_EXEC to outpath.  Files ending in ".a", and those that begin as an
 // ar archive does whatever their name, are treated as ar archives

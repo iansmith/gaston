@@ -52,13 +52,6 @@ const (
 	classZero
 )
 
-const (
-	pltHeader    = 32
-	pltEntrySize = 16
-	gotPltHeader = 24
-	dynPageSize  = 0x10000
-)
-
 // layoutState is what the layout adds to a link.
 type layoutState struct {
 	phdrs      []elf.Prog64
@@ -369,26 +362,6 @@ func (l *dynLinker) layout() error {
 }
 
 func (d *dynOptions) interpreted() bool { return d.kind == kindPIE || d.kind == kindExec }
-
-// PLT is the code of the PLT of the ABI: its header, for a loader that binds a
-// function when it is called first, and an entry. The words that need an
-// address are completed by finishPLT.
-var (
-	pltHeaderCode = [pltHeader / 4]uint32{
-		0xa9bf7bf0, // stp x16, x30, [sp, #-16]!
-		0x90000010, // adrp x16, .got.plt+16
-		0xf9400211, // ldr x17, [x16, #:lo12:.got.plt+16]
-		0x91000210, // add x16, x16, #:lo12:.got.plt+16
-		0xd61f0220, // br x17
-		0xd503201f, 0xd503201f, 0xd503201f,
-	}
-	pltEntryCode = [pltEntrySize / 4]uint32{
-		0x90000010, // adrp x16, slot
-		0xf9400211, // ldr x17, [x16, #:lo12:slot]
-		0x91000210, // add x16, x16, #:lo12:slot
-		0xd61f0220, // br x17
-	}
-)
 
 // pltSize is the length of the PLT.
 func (l *dynLinker) pltSize() uint64 {
