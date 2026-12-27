@@ -903,11 +903,15 @@ func integers(size int) asmDirective {
 				}
 				return nil
 			}
-			e, err := s.wideExpression()
+			e, operator, err := s.dataValue()
 			if err != nil {
 				return err
 			}
-			a.data(at, e, size)
+			if operator != "" {
+				a.dataOperated(at, e, operator, size)
+			} else {
+				a.data(at, e, size)
+			}
 			if !s.accept(',') {
 				return s.end()
 			}
@@ -915,8 +919,14 @@ func integers(size int) asmDirective {
 	}
 }
 
-// wideExpression reads an expression.
-func (s *asmScanner) wideExpression() (*asmExpr, *asmError) { return s.expression() }
+// dataValue reads an expression, with an operator if the target has any in data.
+func (s *asmScanner) dataValue() (*asmExpr, string, *asmError) {
+	if tgt.syntax.operator != nil {
+		return s.operated()
+	}
+	e, err := s.expression()
+	return e, "", err
+}
 
 func (a *assembler) directiveOcta(s *asmScanner) *asmError {
 	a.mark('d')

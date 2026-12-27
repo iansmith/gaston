@@ -224,6 +224,11 @@ type asmSyntax struct {
 	// so that a relocation stays in the object. Without it the number is the
 	// distance.
 	absolute bool
+	// operator is the relocation for a value of size bytes in data whose symbol
+	// has an operator behind it, or with pcrel for its distance from there: "plt"
+	// of f@plt, in lower case. Without the function there are no operators. An
+	// instruction reads its operands with asmScanner.operated, and asks nobody.
+	operator func(name string, size int, pcrel bool) (uint32, bool)
 	// options are those of -Wa that say what gaston does in any case. One that
 	// ends in "=" has any value.
 	options []string

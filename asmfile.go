@@ -622,6 +622,8 @@ type asmFixup struct {
 	size  int      // bytes, those of the instruction too, or
 	rtype uint32   // a relocation of this type on what follows, or
 	link  *asmLink // one of the C code
+	// operator is that of the value of expr, as "plt" in f@plt.
+	operator string
 }
 
 // beginCode says that instructions come next.
@@ -686,6 +688,13 @@ func (a *assembler) data(at int, e *asmExpr, size int) {
 		return
 	}
 	a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: asmPos{a.at.src, a.at.off + at}, expr: e, size: size})
+	a.emit(make([]byte, size))
+}
+
+// dataOperated puts a value with an operator, which is a relocation in any case.
+func (a *assembler) dataOperated(at int, e *asmExpr, operator string, size int) {
+	a.mark('d')
+	a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: asmPos{a.at.src, a.at.off + at}, expr: e, size: size, operator: operator})
 	a.emit(make([]byte, size))
 }
 
@@ -895,7 +904,7 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 	if f.rtype != 0 {
 		return a.relocateData(sec, at, f.rtype, v)
 	}
-	if v.isNumber() {
+	if v.isNumber() && f.operator == "" {
 		copy(sec.out.data[at:], a.integer(v.n, f.size))
 		return nil
 	}
@@ -906,6 +915,14 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 			return asmErrorf(0, "the value of '%s' cannot be a relocation", f.expr)
 		}
 		v = asmValue{add: v.add, n: v.n + int64(at-loc.address()) - n}
+	}
+	if f.operator != "" {
+		typ, ok := tgt.syntax.operator(f.operator, f.size, pcrel)
+		if !ok || v.add == nil {
+			return asmErrorf(0, "there is no relocation for the value of '%s' with '@%s' in %d bytes", f.expr, f.operator, f.size)
+		}
+		// One that the assembler applies itself has its effect here.
+		return a.relocate(sec, at, sec.out.data[at:at+uint64(f.size)], asmFix{rtype: typ, val: v})
 	}
 	typ, ok := tgt.asm.dataReloc(f.size, pcrel)
 	if !ok {

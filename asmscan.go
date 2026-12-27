@@ -22,9 +22,10 @@ func asmErrorf(pos int, format string, args ...any) *asmError {
 
 // asmScanner reads one statement.
 type asmScanner struct {
-	src string // the text; what is left out of it, as comments, is blank
-	pos int
-	asm *assembler // for the names of symbols; without it there are none
+	src      string // the text; what is left out of it, as comments, is blank
+	pos      int
+	asm      *assembler // for the names of symbols; without it there are none
+	operator *string    // where the operator of a symbol goes, if one may be there
 }
 
 // ── sources and statements ──────────────────────────────────────────────────
