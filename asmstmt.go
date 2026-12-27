@@ -364,6 +364,26 @@ func boundRegister(name string) (int, bool) {
 	return vecRegister(name)
 }
 
+// platformReg is X18, the platform's register, which the generated code neither
+// uses nor changes.
+const platformReg = 18
+
+// readsPlatformRegister reports whether n declares a variable in X18 without a
+// value. The variable has what is in the register, which is how a function gets
+// the static chain that it was called with. In any other register is what the
+// generated code last had there.
+func readsPlatformRegister(n *Node) bool {
+	reg, ok := boundRegister(n.AsmLabel)
+	return n.IsRegister && ok && reg == platformReg && !isFPType(n.Type) && intBits(n.Type) <= 64
+}
+
+// platformRegister generates the read of X18.
+func (g *irGen) platformRegister() IRAddr {
+	t := g.newTemp()
+	g.emit(Quad{Op: IRRegStore, Dst: t, Src2: constAddr(platformReg)})
+	return t
+}
+
 // vecRegister is the number of a SIMD&FP register, named in any width.
 func vecRegister(name string) (int, bool) {
 	if len(name) > 1 && strings.IndexByte("vqdshb", name[0]) >= 0 {

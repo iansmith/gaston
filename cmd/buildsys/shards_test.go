@@ -28,7 +28,7 @@ func TestStartOrder(t *testing.T) {
 			t.Errorf("slowest: %s is not a package", name)
 		}
 	}
-	selected := []pkg{{name: "a"}, {name: "zlib"}, {name: "tar"}, {name: "b", needs: "zlib"}, {name: "openssl"}}
+	selected := []pkg{{name: "a"}, {name: "zlib"}, {name: "tar"}, {name: "b", needs: []string{"zlib"}}, {name: "openssl"}}
 	var order []pkg
 	for _, i := range startOrder(selected) {
 		order = append(order, selected[i])
@@ -36,12 +36,22 @@ func TestStartOrder(t *testing.T) {
 	if got := names(order); got != "zlib openssl tar a b" {
 		t.Errorf("started: %s", got)
 	}
+	// What a chain waits for comes first, the start of the longest at the head.
+	selected = []pkg{{name: "a"}, {name: "zlib"}, {name: "m4"}, {name: "b", needs: []string{"zlib"}},
+		{name: "gmp", needs: []string{"m4"}}, {name: "make", needs: []string{"m4", "gmp"}}, {name: "perl"}}
+	order = nil
+	for _, i := range startOrder(selected) {
+		order = append(order, selected[i])
+	}
+	if got := names(order); got != "m4 gmp zlib make perl a b" {
+		t.Errorf("started: %s", got)
+	}
 }
 
 // However many shards there are, the packages are reported in their order, no
 // more than that many are built at a time, and none before the one it needs.
 func TestInShards(t *testing.T) {
-	selected := []pkg{{name: "zlib"}, {name: "a", needs: "zlib"}, {name: "b"}, {name: "openssl"}, {name: "c", needs: "zlib"}, {name: "d"}}
+	selected := []pkg{{name: "zlib"}, {name: "a", needs: []string{"zlib"}}, {name: "b"}, {name: "openssl"}, {name: "c", needs: []string{"zlib"}}, {name: "d"}}
 	for _, n := range []int{1, 2, 3, 20} {
 		var running, most atomic.Int32
 		var zlib atomic.Bool
@@ -51,7 +61,7 @@ func TestInShards(t *testing.T) {
 			defer running.Add(-1)
 			for old := most.Load(); now > old && !most.CompareAndSwap(old, now); old = most.Load() {
 			}
-			if p.needs == "zlib" && !zlib.Load() {
+			if p.needs != nil && !zlib.Load() {
 				t.Errorf("%d shards: %s before zlib", n, p.name)
 			}
 			// The first in the list is the last to finish of those it starts with.
@@ -73,6 +83,28 @@ func TestInShards(t *testing.T) {
 			t.Errorf("%d shards: %d packages at a time", n, m)
 		}
 	}
+}
+
+// A chain of needs is built in its order, and does not keep a shard from what
+// waits for nothing.
+func TestInShardsChain(t *testing.T) {
+	selected := []pkg{{name: "a"}, {name: "b", needs: []string{"a"}}, {name: "c", needs: []string{"b"}}, {name: "x"}, {name: "y"}}
+	x := make(chan bool)
+	var built [3]atomic.Bool
+	inShards(selected, 2, func(p pkg) bool {
+		switch i := strings.Index("abc", p.name); {
+		case p.name == "x":
+			<-x // ends after the chain and y
+		case p.name == "y":
+			close(x)
+		case i > 0 && !built[i-1].Load():
+			t.Errorf("%s was built too early", p.name)
+		default:
+			time.Sleep(5 * time.Millisecond)
+			built[i].Store(true)
+		}
+		return true
+	}, func(pkg, bool) {})
 }
 
 // Two real builds side by side do not see each other's files or output, and

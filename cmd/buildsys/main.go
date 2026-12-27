@@ -11,6 +11,7 @@
 //	go run ./cmd/buildsys -run zstd     # -timeout 30m: the limit of one package
 //	go run ./cmd/buildsys -shards 4 -j 3   # four packages at a time
 //	go run ./cmd/buildsys -sysroot build/musl-sysroot
+//	go run ./cmd/buildsys -expensive -run '^(coreutils|grep|sed)$' -timeout 2h
 //	go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
 //	go run ./cmd/buildsys -run shared -cc "$PWD/build/musl-shared-ref/sysroot/bin/musl-gcc -mno-outline-atomics"
 //	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
@@ -58,13 +59,16 @@ const (
 
 	baseline = "third-party/programs/buildsys.txt"
 	sources  = "third-party/programs/src"
+
+	workloads = "third-party/programs/workloads"
 )
 
 var hostTools = []string{"make", "sh", "cp", "gcc", "readelf", "perl"}
 
 // A step is one command of a package's build. In its arguments {cc} is the
-// compiler, {j} the -j flag, {zlib} the directory zlib was built in and
-// {zlib-shared} that of its build with a shared library.
+// compiler, {j} the -j flag, {here} the directory of
+// the build, {workloads} that of the scripts, and {zlib} the directory that the package zlib was
+// built in, as {zlib-shared} is that of its build with a shared library.
 type step struct {
 	name string
 	env  []string
@@ -79,7 +83,7 @@ type step struct {
 
 type pkg struct {
 	name, dir string
-	needs     string // another package, built first
+	needs     []string // other packages, built first
 	steps     []step
 	// failsAt are tests whose log says where they stopped: the first or the
 	// last "Test N" in it.
@@ -116,7 +120,7 @@ func busybox(name string, makeArgs ...string) pkg {
 // its own copy of glibc's regex, since musl's has no REG_STARTEND. CFLAGS
 // replaces the Makefile's -g -O2 -Wall.
 func gitPackage() pkg {
-	return pkg{name: "git", dir: "git-2.45.2", needs: "zlib", steps: []step{
+	return pkg{name: "git", dir: "git-2.45.2", needs: []string{"zlib"}, steps: []step{
 		{name: "make", argv: []string{"make", "{j}", "CC={cc}", "CFLAGS=-I{zlib}", "LDFLAGS=-L{zlib}",
 			"NO_OPENSSL=1", "NO_CURL=1", "NO_EXPAT=1", "NO_GETTEXT=1", "NO_PERL=1", "NO_PYTHON=1", "NO_TCLTK=1",
 			"NO_REGEX=NeedsStartEnd", "NO_INSTALL_HARDLINKS=1"}},
@@ -141,7 +145,7 @@ func opensslPackage() pkg {
 // and runs a slice of its test suite (scripts of
 // workloads/ for the configure and the test step).
 func pythonPackage() pkg {
-	return pkg{name: "python", dir: "Python-3.12.7", needs: "zlib-shared", steps: []step{
+	return pkg{name: "python", dir: "Python-3.12.7", needs: []string{"zlib-shared"}, steps: []step{
 		{name: "configure", env: []string{configurePIE[0], "ZLIB_CFLAGS=-I{zlib-shared}", "ZLIB_LIBS=-L{zlib-shared} -Wl,-rpath,{zlib-shared} -lz"},
 			argv: []string{"sh", "-s"}, input: "buildsys-python-config.sh"},
 		{name: "make", argv: []string{"make", "{j}"}},
@@ -219,13 +223,13 @@ var packages = []pkg{
 		{name: "programs", argv: []string{"make", "{j}", "-C", "programs", "zstd", "CC={cc}"}},
 		{name: "check", argv: []string{"make", "{j}", "check", "CC={cc}"}},
 	}},
-	{name: "libpng", dir: "libpng-1.6.43", needs: "zlib", steps: []step{
+	{name: "libpng", dir: "libpng-1.6.43", needs: []string{"zlib"}, steps: []step{
 		{name: "configure", env: []string{"CC={cc}", "CPPFLAGS=-I{zlib}", "LDFLAGS=-L{zlib}"},
 			argv: []string{"./configure", "--disable-shared"}},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "check", argv: []string{"make", "{j}", "check"}},
 	}},
-	{name: "libpng-shared", dir: "libpng-1.6.43", needs: "zlib-shared", steps: []step{
+	{name: "libpng-shared", dir: "libpng-1.6.43", needs: []string{"zlib-shared"}, steps: []step{
 		{name: "configure", env: []string{"CC={cc}", "CPPFLAGS=-I{zlib-shared}", "LDFLAGS=-L{zlib-shared} -Wl,-rpath,{zlib-shared}"},
 			argv: []string{"./configure"}},
 		{name: "make", argv: []string{"make", "{j}"}},
@@ -253,12 +257,7 @@ var packages = []pkg{
 			wants: "1267650600228229401496703205376\n3.14159265358979323844\n"},
 	}},
 	gnu("sed", "sed-4.9"),
-	// -P needs libpcre2, which a configure that finds pkg-config looks for
-	// among the host's libraries.
-	gnu("grep", "grep-3.11", "--disable-perl-regexp"),
-	// "load" needs dlopen, which a static program has not, and Guile is a
-	// library of the host's.
-	gnu("make", "make-4.4.1", "--disable-load", "--without-guile"),
+	grepPackage(),
 	gnu("diffutils", "diffutils-3.10"),
 	gnu("gzip", "gzip-1.13"),
 	gnu("xz", "xz-5.4.7", "--disable-shared"),
@@ -329,6 +328,14 @@ var packages = []pkg{
 	gawkPackage(),
 	findutilsPackage(),
 	patchPackage(),
+	m4Package(),
+	pkgconfPackage(),
+	gmpPackage(),
+	libunistringPackage(),
+	libffiPackage(),
+	gcPackage(),
+	guilePackage(),
+	makePackage(),
 }
 
 // A result is one line of the baseline: a step, or one test of a step that
@@ -342,7 +349,13 @@ type config struct {
 	root, dir, cc string
 	jobs          int
 	timeout       time.Duration
+	env           []string // of every step
 }
+
+// expensive is the environment in which the test suites made with gnulib
+// (coreutils, grep, sed, ...) run the tests that they skip for the time or the
+// memory that these take. Guile's steps go by it, too.
+var expensive = []string{"RUN_EXPENSIVE_TESTS=yes", "RUN_VERY_EXPENSIVE_TESTS=yes"}
 
 func main() {
 	var (
@@ -356,6 +369,7 @@ func main() {
 		refresh = flag.Bool("refresh", false, "with -cc: write the reference's configure answers to "+configRefs)
 		only    = flag.Bool("configure", false, "stop after each package's configure, to compare what it answered")
 		nobuild = flag.Bool("nobuild", false, "build nothing: compare the configure answers of the builds there are")
+		costly  = flag.Bool("expensive", false, "run the tests, too, that GNU packages skip as expensive, and all of Guile's bootstrap, which "+baseline+" has as skipped; use it with -run and a longer -timeout")
 	)
 	flag.Usage = func() {
 		var names []string
@@ -400,6 +414,9 @@ func main() {
 	defer stop()
 	ctx, abort = context.WithCancel(ctx)
 	cfg := &config{ctx: ctx, root: root, dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
+	if *costly {
+		cfg.env = expensive
+	}
 	// The packages are copied here, and some carry Go files (git's contrib/): a
 	// go.mod of its own keeps them out of gaston's module and so out of "./...".
 	check(os.MkdirAll(cfg.dir, 0o755))
@@ -516,7 +533,7 @@ func main() {
 // needed reports whether another of the packages is built with name, which then
 // is built to the end.
 func needed(selected []pkg, name string) bool {
-	return slices.ContainsFunc(selected, func(p pkg) bool { return p.needs == name })
+	return slices.ContainsFunc(selected, func(p pkg) bool { return slices.Contains(p.needs, name) })
 }
 
 // throughConfigure are the steps up to configure, none without one.
@@ -543,12 +560,16 @@ func selectPackages(expr string) ([]pkg, error) {
 		return nil, fmt.Errorf("-run: %v", err)
 	}
 	want := map[string]bool{}
-	for _, p := range packages {
-		if re.MatchString(p.name) {
-			want[p.name], want[p.needs] = true, true
+	// A needed package comes before the one that needs it in the list, so from
+	// the end every package is seen after those that need it.
+	for _, p := range slices.Backward(packages) {
+		if want[p.name] || re.MatchString(p.name) {
+			want[p.name] = true
+			for _, name := range p.needs {
+				want[name] = true
+			}
 		}
 	}
-	// A needed package comes before the one that needs it in the list.
 	selected := slices.DeleteFunc(slices.Clone(packages), func(p pkg) bool { return !want[p.name] })
 	if len(selected) == 0 {
 		return nil, fmt.Errorf("no package matches %q", expr)
@@ -563,8 +584,11 @@ func (cfg *config) build(src string, p pkg) []result {
 	check(os.RemoveAll(work))
 	// With the times of the files, or make would regenerate configure.
 	mustRun(cfg.dir, "cp", "-a", src, work)
-	expand := strings.NewReplacer("{cc}", cfg.cc, "{j}", "-j"+strconv.Itoa(cfg.jobs),
-		"{zlib}", filepath.Join(cfg.dir, "zlib"), "{zlib-shared}", filepath.Join(cfg.dir, "zlib-shared")).Replace
+	names := []string{"{cc}", cfg.cc, "{here}", work, "{workloads}", filepath.Join(cfg.root, workloads), "{j}", "-j" + strconv.Itoa(cfg.jobs)}
+	for _, name := range p.needs {
+		names = append(names, "{"+name+"}", filepath.Join(cfg.dir, name))
+	}
+	expand := strings.NewReplacer(names...).Replace
 	var results []result
 	broken := false
 	ctx, cancel := context.WithTimeout(cmp.Or(cfg.ctx, context.Background()), cfg.timeout)
@@ -575,7 +599,7 @@ func (cfg *config) build(src string, p pkg) []result {
 			continue
 		}
 		log := filepath.Join(cfg.dir, "log", p.name+"-"+s.name+".log")
-		var env, argv []string
+		env, argv := slices.Clone(cfg.env), []string(nil)
 		for _, e := range s.env {
 			env = append(env, expand(e))
 		}
@@ -606,7 +630,7 @@ func (cfg *config) build(src string, p pkg) []result {
 
 // workload reads a file of third-party/programs/workloads.
 func (cfg *config) workload(name string) string {
-	data, err := os.ReadFile(filepath.Join(cfg.root, "third-party/programs/workloads", name))
+	data, err := os.ReadFile(filepath.Join(cfg.root, workloads, name))
 	check(err)
 	return string(data)
 }

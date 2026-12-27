@@ -1068,14 +1068,16 @@ func (l *dynLinker) codeReloc(insn uint32, rela lnkRela, s *dynSym, place uint64
 	if s == nil {
 		return 0, fmt.Errorf("%s without a symbol", relocName(rtype))
 	}
-	if addend != 0 && !isTPRel(rtype) {
+	// An address that is known is computed instead of loaded (linkreloc.go).
+	// An assembler gives a local label as its section and an addend.
+	computed := (rtype == rAArch64AdrGotPage || rtype == rAArch64Ld64GotLo12NC) && s.here() && !l.preempted(s) && !s.abs
+	if addend != 0 && !computed && !isTPRel(rtype) {
 		return 0, fmt.Errorf("%s against '%s' with an addend", relocName(rtype), s.name)
 	}
 	switch rtype {
 	case rAArch64AdrGotPage, rAArch64Ld64GotLo12NC:
-		// An address that is known is computed instead (linkreloc.go).
-		if s.here() && !l.preempted(s) && !s.abs {
-			return patch(rtype, l.addr(s))
+		if computed {
+			return patch(rtype, l.addr(s)+addend)
 		}
 		slot := l.gotEntry(s)
 		if rtype == rAArch64AdrGotPage {

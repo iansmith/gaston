@@ -28,6 +28,7 @@ const (
 // A configSource says where a package's answers are, besides config.status and
 // the cache variables of config.log, which every autoconf package has.
 type configSource struct {
+	dir      string   // where they are, when not in the package's directory
 	headers  []string // files whose #define lines are answers
 	makefile string   // a Makefile and the variables of it that are
 	makeVars []string
@@ -63,7 +64,7 @@ func readAnswers(work string, src configSource, replace *strings.Replacer) (answ
 		}
 	}
 	lines := func(file string, each func(string)) error {
-		data, err := os.ReadFile(filepath.Join(work, file))
+		data, err := os.ReadFile(filepath.Join(work, src.dir, file))
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
