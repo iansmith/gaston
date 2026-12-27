@@ -44,7 +44,20 @@ type target struct {
 // typeFacts are what the ABI says about the types of C, as far as it is not
 // the same for every 64-bit Linux.
 type typeFacts struct {
-	charSigned bool // plain char
+	charSigned bool // plain char; -fsigned-char and -funsigned-char change it in tgt
+	charFixed  bool // gaston refuses those options where they would change it
+	// wcharSigned is about wchar_t, which has 32 bits: int, or unsigned int.
+	wcharSigned bool
+	// quad: long double is binary128 in the C library of -musl. Without it, and
+	// without -musl, it has the format of double in 16 bytes: the front end has
+	// no other format, so a target with the 80 bits of the x87 has to add one.
+	quad bool
+	// halfTypes are the floating types of 16 bits that the compiler has without
+	// a header: TypeFP16, TypeFloat16, TypeBF16.
+	halfTypes []TypeKind
+	// unnamedBits: the type of a bit-field without a name counts for the
+	// alignment of its structure too (gcc's TARGET_ALIGN_ANON_BITFIELD).
+	unnamedBits bool
 	// vectorModes are the sizes of vectors, in bytes, that gcc has a machine mode
 	// for: __attribute__((mode(V4SI))).
 	vectorModes []int

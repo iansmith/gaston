@@ -13,7 +13,7 @@ var arm64Target = &target{
 	codeAlign:  4,
 	maxPage:    dynPageSize,
 	mapping:    true,
-	facts:      typeFacts{charSigned: plainCharSigned, vectorModes: []int{8, 16}},
+	facts:      arm64Facts,
 	code:       arm64Code{},
 	asm:        arm64Asm{},
 	link:       arm64Link{},

@@ -30,6 +30,17 @@ func vaListDef() *StructDef {
 	return buildStructDef(def, nil, nil)
 }
 
+// arm64Facts are what AAPCS64 says of types, and which vectors have registers.
+var arm64Facts = typeFacts{
+	charSigned:  plainCharSigned,
+	charFixed:   true,
+	wcharSigned: false,
+	quad:        true,
+	halfTypes:   []TypeKind{TypeFP16, TypeFloat16, TypeBF16},
+	unnamedBits: true,
+	vectorModes: []int{8, 16},
+}
+
 // plainCharSigned is the signedness of a char-typed object in memory. AAPCS64
 // makes plain char unsigned.
 const plainCharSigned = false
