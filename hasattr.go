@@ -362,7 +362,7 @@ func (l *lexer) attrQuery() {
 	case name == "":
 		l.Error("syntax error: expected the name of an attribute in '__builtin_has_attribute'")
 		return
-	case !acts && !ignoredAttrs[name] && !unsupportedAttrs[name] && name != "mode" && name != "vector_size":
+	case !acts && !ignoredAttrs[name] && !refusedAttr(name) && name != "mode" && name != "vector_size":
 		l.Error("unknown attribute '" + name + "'")
 		return
 	case name == "mode":

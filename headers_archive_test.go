@@ -146,7 +146,7 @@ func TestArchiveFunctionsAreDeclared(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	headers := slices.Collect(maps.Keys(builtinHeaders))
+	headers := slices.Collect(maps.Keys(allBuiltinHeaders()))
 	onDisk, err := filepath.Glob("libc/*.h")
 	if err != nil {
 		t.Fatal(err)

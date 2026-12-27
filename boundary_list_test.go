@@ -20,24 +20,15 @@ type laneExceptions struct {
 }
 
 var boundaryExceptions = []laneExceptions{
-	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
-		"attrs.go":            `"aarch64"`,
-		"flags.go":            `"armv8"*10 "armv9"*4 options.machineArch`,
-		"mathflags.go":        `"__ARM_"*2`,
-		"muslsrc/muslsrc.go":  `"aarch64"*18`,
-		"pragmacpp.go":        `"aarch64"`,
-		"preproc.go":          `"AARCH64" "AArch64" "__ARM_"*11 "aarch64"*2 armACLEHeader armBF16Header armFP16Header armNeonHeader`,
-		"transparentunion.go": `abiType abiTypeOf`,
-		"vector.go":           `neonType`,
-	}},
 	{"none", "it stays: help for people, which names the targets", map[string]string{
 		"build.go": `"arm64"`,
 		"main.go":  `"aarch64"`,
+	}},
+	{"none", "it stays: the file of this package that has musl's sources for the machine, as an arm64 file has it elsewhere", map[string]string{
+		"muslsrc/aarch64.go": `"aarch64"*18`,
 	}},
 }
 
 // pendingHooks are the hooks that no neutral file calls yet, for the lane that
 // is to call them. target_test.go tries those that work already.
-var pendingHooks = map[string]string{
-	"FRONT": "frontArch.headers",
-}
+var pendingHooks = map[string]string{}

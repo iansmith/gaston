@@ -48,7 +48,7 @@ const (
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
 // scanAttribute reads itself. Each is also accepted as __name__. Every other
-// attribute that gcc 13 has for AArch64 is either in unsupportedAttrs or in
+// attribute that gcc 13 has for every target is either in unsupportedAttrs or in
 // ignoredAttrs; a name in none of the three is not an attribute, and is
 // reported as gcc reports it.
 var attrKinds = map[string]attrKind{
@@ -81,20 +81,19 @@ var attrKinds = map[string]attrKind{
 
 // unsupportedAttrs are attributes that gaston does not implement and that
 // change the type, the layout or the behaviour of what they are on: a program
-// compiled without them means something else, so each is an error.
+// compiled without them means something else, so each is an error. Those of one
+// target only are in frontArch.attributes: refusedAttr has both.
 var unsupportedAttrs = map[string]bool{
 	"scalar_storage_order": true, // the members get another byte order
 
 	"weakref":               true, // the static name stands for another symbol
 	"ifunc":                 true, // the symbol is what a resolver returns
 	"symver":                true, // the definition gets a versioned name
-	"aarch64_vector_pcs":    true, // the callee preserves other registers
-	"arm_sve_vector_bits":   true, // the type gets a fixed vector length
 	"signed_bool_precision": true, // a boolean vector element of that width
 	"vector_mask":           true, // the type becomes a vector mask
 }
 
-// ignoredAttrs are the attributes of gcc 13 for AArch64 that gaston accepts
+// ignoredAttrs are the attributes of gcc 13 that gaston accepts
 // and does nothing with: leaving one out does not change what a program that
 // gcc accepts does when gaston compiles it.
 var ignoredAttrs = attrSet(
@@ -140,13 +139,14 @@ func attrSet(names ...string) map[string]bool {
 
 // attrArgs is how many arguments gcc 13 takes for an attribute of the tables
 // above and for "mode": the least and the most, -1 for any number. An
-// attribute that is not here takes none. (TestAttributeArity asks gcc.)
+// attribute that is not here takes none. attrLimits has those of the target too.
+// (TestAttributeArity asks gcc.)
 var attrArgs = map[string][2]int{
 	"aligned": {0, 1}, "constructor": {0, 1}, "destructor": {0, 1}, "deprecated": {0, 1},
 	"sentinel": {0, 1}, "simd": {0, 1}, "unavailable": {0, 1}, "warn_if_not_aligned": {0, 1},
 	"weakref": {0, 1}, "malloc": {0, 2}, "nonnull": {0, -1},
 
-	"alias": {1, 1}, "alloc_align": {1, 1}, "arm_sve_vector_bits": {1, 1}, "assume": {1, 1},
+	"alias": {1, 1}, "alloc_align": {1, 1}, "assume": {1, 1},
 	"cleanup": {1, 1}, "copy": {1, 1}, "error": {1, 1}, "fd_arg": {1, 1}, "fd_arg_read": {1, 1},
 	"fd_arg_write": {1, 1}, "format_arg": {1, 1}, "ifunc": {1, 1}, "mode": {1, 1},
 	"objc_nullability": {1, 1}, "scalar_storage_order": {1, 1}, "section": {1, 1},
@@ -158,6 +158,21 @@ var attrArgs = map[string][2]int{
 	"access": {1, 3}, "format": {3, 3},
 	"no_sanitize": {1, -1}, "optimize": {1, -1}, "symver": {1, -1}, "target": {1, -1},
 	"target_clones": {1, -1},
+}
+
+// refusedAttr reports whether the attribute is one that gcc has for the target
+// and gaston cannot leave out.
+func refusedAttr(name string) bool {
+	_, own := tgt.front.attributes()[name]
+	return own || unsupportedAttrs[name]
+}
+
+// attrLimits returns the least and the most number of arguments of an attribute.
+func attrLimits(name string) [2]int {
+	if limits, own := tgt.front.attributes()[name]; own {
+		return limits
+	}
+	return attrArgs[name]
 }
 
 // attrArgCount returns the number of arguments in arg, the text between the
@@ -189,10 +204,10 @@ func attrArgCount(arg string) int {
 // anything else about the attribute and wherever the attribute is. An
 // attribute that is in no table has no known number.
 func (l *lexer) argCount(name, arg string) bool {
-	if _, own := attrKinds[name]; !own && !unsupportedAttrs[name] && !ignoredAttrs[name] && name != "mode" && name != "vector_size" {
+	if _, own := attrKinds[name]; !own && !refusedAttr(name) && !ignoredAttrs[name] && name != "mode" && name != "vector_size" {
 		return true
 	}
-	limits := attrArgs[name]
+	limits := attrLimits(name)
 	if n := attrArgCount(arg); n < limits[0] || limits[1] >= 0 && n > limits[1] {
 		l.Error("wrong number of arguments specified for '" + name + "' attribute")
 		return false
@@ -656,7 +671,7 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 	switch a.kind {
 	case 0:
 		switch {
-		case unsupportedAttrs[name]:
+		case refusedAttr(name):
 			l.Error("attribute '" + name + "' is not supported, and the program means something else without it")
 		case !ignoredAttrs[name]:
 			l.warn("'" + name + "' attribute directive ignored")

@@ -34,6 +34,15 @@ func abiTypeOf(t TypeKind, tag string, structDefs map[string]*StructDef) abiType
 	return abiType{elem: 8, n: 1, size: 8, align: 8}
 }
 
+// abiArgType classifies an argument or a parameter; abiTypeOf classifies all
+// other values.
+func abiArgType(t TypeKind, tag string, defs map[string]*StructDef) abiType {
+	if t == TypeStruct {
+		tag = argTag(tag, defs)
+	}
+	return abiTypeOf(t, tag, defs)
+}
+
 func abiStructType(tag string, structDefs map[string]*StructDef) abiType {
 	if sd := structDefs[tag]; sd != nil && sd.SizeVar != "" {
 		return abiType{elem: 8, n: 1, size: 8, align: 8, byRef: true} // whatever the size turns out to be

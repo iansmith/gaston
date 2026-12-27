@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,9 +132,6 @@ func (f *libFlags) Set(v string) error { *f = append(*f, v); return nil }
 
 // fenvHeader is also installed as the <fenv.h> of the picolibc headers.
 //
-//go:embed libc/fenv.h
-var fenvHeader string
-
 // The headers that are both in libc/ and built in have one text, so that they
 // declare the same from every build. <float.h> is the exception: its two forms
 // differ on long double.
@@ -167,15 +165,12 @@ var wctypeHeader string
 var stdatomicHeader string
 
 // builtinHeaders provides virtual content for standard headers that gaston
-// implements internally rather than relying on a host system libc.
+// implements internally rather than relying on a host system libc. The target
+// has some more (frontArch.headers).
 var builtinHeaders = map[string]string{
 	"stdarg.h":   stdargHeader,
 	"stddef.h":   stddefHeader,
 	"stdint.h":   stdintHeader,
-	"arm_neon.h": armNeonHeader,
-	"arm_fp16.h": armFP16Header,
-	"arm_bf16.h": armBF16Header,
-	"arm_acle.h": armACLEHeader,
 	"limits.h":   limitsHeader,
 	"float.h": `
 /* gaston built-in <float.h> */
@@ -1331,420 +1326,6 @@ extern int errno;
 #define EWOULDBLOCK EAGAIN
 #endif
 `,
-	"setjmp.h": `
-/* gaston built-in <setjmp.h> */
-#ifndef _SETJMP_H
-#define _SETJMP_H
-typedef long jmp_buf[22];
-int  setjmp(jmp_buf env);
-void longjmp(jmp_buf env, int val);
-#endif
-`,
-	"sys/stat.h": `
-/* gaston built-in <sys/stat.h> */
-#ifndef _SYS_STAT_H
-#define _SYS_STAT_H
-` + gastonFeatures + `typedef unsigned long dev_t;
-typedef unsigned long ino_t;
-typedef unsigned int mode_t;
-typedef unsigned int nlink_t;
-typedef unsigned int uid_t;
-typedef unsigned int gid_t;
-typedef long off_t;
-typedef long time_t;
-typedef int blksize_t;
-typedef long blkcnt_t;
-#ifndef _STRUCT_TIMESPEC
-#define _STRUCT_TIMESPEC
-struct timespec { time_t tv_sec; long tv_nsec; };
-#endif
-struct stat {
-	dev_t st_dev;
-	ino_t st_ino;
-	mode_t st_mode;
-	nlink_t st_nlink;
-	uid_t st_uid;
-	gid_t st_gid;
-	dev_t st_rdev;
-	unsigned long __pad;
-	off_t st_size;
-	blksize_t st_blksize;
-	int __pad2;
-	blkcnt_t st_blocks;
-	struct timespec st_atim;
-	struct timespec st_mtim;
-	struct timespec st_ctim;
-	unsigned __unused[2];
-};
-
-#define st_atime st_atim.tv_sec
-#define st_mtime st_mtim.tv_sec
-#define st_ctime st_ctim.tv_sec
-
-#define S_IFMT  0170000
-
-#define S_IFDIR 0040000
-#define S_IFCHR 0020000
-#define S_IFBLK 0060000
-#define S_IFREG 0100000
-#define S_IFIFO 0010000
-#define S_IFLNK 0120000
-#define S_IFSOCK 0140000
-
-#define S_TYPEISMQ(buf)  0
-#define S_TYPEISSEM(buf) 0
-#define S_TYPEISSHM(buf) 0
-#define S_TYPEISTMO(buf) 0
-
-#define S_ISDIR(mode)  (((mode) & S_IFMT) == S_IFDIR)
-#define S_ISCHR(mode)  (((mode) & S_IFMT) == S_IFCHR)
-#define S_ISBLK(mode)  (((mode) & S_IFMT) == S_IFBLK)
-#define S_ISREG(mode)  (((mode) & S_IFMT) == S_IFREG)
-#define S_ISFIFO(mode) (((mode) & S_IFMT) == S_IFIFO)
-#define S_ISLNK(mode)  (((mode) & S_IFMT) == S_IFLNK)
-#define S_ISSOCK(mode) (((mode) & S_IFMT) == S_IFSOCK)
-
-#ifndef S_IRUSR
-#define S_ISUID 04000
-#define S_ISGID 02000
-#define S_ISVTX 01000
-#define S_IRUSR 0400
-#define S_IWUSR 0200
-#define S_IXUSR 0100
-#define S_IRWXU 0700
-#define S_IRGRP 0040
-#define S_IWGRP 0020
-#define S_IXGRP 0010
-#define S_IRWXG 0070
-#define S_IROTH 0004
-#define S_IWOTH 0002
-#define S_IXOTH 0001
-#define S_IRWXO 0007
-#endif
-
-#define UTIME_NOW  0x3fffffff
-#define UTIME_OMIT 0x3ffffffe
-
-int stat(const char *__restrict, struct stat *__restrict);
-int fstat(int, struct stat *);
-int lstat(const char *__restrict, struct stat *__restrict);
-int fstatat(int, const char *__restrict, struct stat *__restrict, int);
-int chmod(const char *, mode_t);
-int fchmod(int, mode_t);
-mode_t umask(mode_t);
-int mkdir(const char *, mode_t);
-int mkfifo(const char *, mode_t);
-int mkdirat(int, const char *, mode_t);
-int mkfifoat(int, const char *, mode_t);
-
-#if defined(_GASTON_XOPEN)
-int mknod(const char *, mode_t, dev_t);
-int mknodat(int, const char *, mode_t, dev_t);
-#endif
-
-int futimens(int, const struct timespec [2]);
-int utimensat(int, const char *, const struct timespec [2], int);
-
-#if defined(_GASTON_BSD)
-#define S_IREAD S_IRUSR
-#define S_IWRITE S_IWUSR
-#define S_IEXEC S_IXUSR
-#endif
-
-#if defined(_GNU_SOURCE)
-#define STATX_TYPE 1U
-#define STATX_MODE 2U
-#define STATX_NLINK 4U
-#define STATX_UID 8U
-#define STATX_GID 0x10U
-#define STATX_ATIME 0x20U
-#define STATX_MTIME 0x40U
-#define STATX_CTIME 0x80U
-#define STATX_INO 0x100U
-#define STATX_SIZE 0x200U
-#define STATX_BLOCKS 0x400U
-#define STATX_BASIC_STATS 0x7ffU
-#define STATX_BTIME 0x800U
-#define STATX_ALL 0xfffU
-
-struct statx_timestamp {
-	long tv_sec;
-	unsigned int tv_nsec, __pad;
-};
-
-struct statx {
-	unsigned int stx_mask;
-	unsigned int stx_blksize;
-	unsigned long stx_attributes;
-	unsigned int stx_nlink;
-	unsigned int stx_uid;
-	unsigned int stx_gid;
-	unsigned short stx_mode;
-	unsigned short __pad0[1];
-	unsigned long stx_ino;
-	unsigned long stx_size;
-	unsigned long stx_blocks;
-	unsigned long stx_attributes_mask;
-	struct statx_timestamp stx_atime;
-	struct statx_timestamp stx_btime;
-	struct statx_timestamp stx_ctime;
-	struct statx_timestamp stx_mtime;
-	unsigned int stx_rdev_major;
-	unsigned int stx_rdev_minor;
-	unsigned int stx_dev_major;
-	unsigned int stx_dev_minor;
-	unsigned long __pad1[14];
-};
-
-#endif
-
-#if defined(_LARGEFILE64_SOURCE)
-#define stat64 stat
-#define fstat64 fstat
-#define lstat64 lstat
-#define fstatat64 fstatat
-#define blkcnt64_t blkcnt_t
-#define fsblkcnt64_t fsblkcnt_t
-#define fsfilcnt64_t fsfilcnt_t
-#define ino64_t ino_t
-#define off64_t off_t
-#endif
-
-#endif
-`,
-	"fcntl.h": `
-/* gaston built-in <fcntl.h> */
-#ifndef _FCNTL_H
-#define _FCNTL_H
-` + gastonFeatures + `typedef long off_t;
-typedef int pid_t;
-typedef unsigned int mode_t;
-#ifdef _GNU_SOURCE
-typedef unsigned long size_t;
-typedef long ssize_t;
-#endif
-
-struct flock {
-    short l_type;
-    short l_whence;
-    off_t l_start;
-    off_t l_len;
-    pid_t l_pid;
-};
-
-int creat(const char *path, mode_t mode);
-int fcntl(int fd, int cmd, ...);
-int open(const char *path, int flags, ...);
-int openat(int dirfd, const char *path, int flags, ...);
-
-/* aarch64's values */
-#define O_CREAT        0100
-#define O_EXCL         0200
-#define O_NOCTTY       0400
-#define O_TRUNC       01000
-#define O_APPEND      02000
-#define O_NONBLOCK    04000
-#define O_DSYNC      010000
-#define O_SYNC     04010000
-#define O_RSYNC    04010000
-#define O_DIRECTORY  040000
-#define O_NOFOLLOW  0100000
-#define O_CLOEXEC  02000000
-
-#define O_ASYNC      020000
-#define O_DIRECT    0200000
-#define O_LARGEFILE 0400000
-#define O_NOATIME  01000000
-#define O_PATH    010000000
-#define O_TMPFILE 020040000
-#define O_NDELAY O_NONBLOCK
-
-#define F_DUPFD  0
-#define F_GETFD  1
-#define F_SETFD  2
-#define F_GETFL  3
-#define F_SETFL  4
-#define F_GETLK  5
-#define F_SETLK  6
-#define F_SETLKW 7
-#define F_SETOWN 8
-#define F_GETOWN 9
-#define F_SETSIG 10
-#define F_GETSIG 11
-
-#define F_SETOWN_EX 15
-#define F_GETOWN_EX 16
-
-#define F_GETOWNER_UIDS 17
-
-#define O_SEARCH   O_PATH
-#define O_EXEC     O_PATH
-#define O_TTY_INIT 0
-
-#define O_ACCMODE (03|O_SEARCH)
-#define O_RDONLY  00
-#define O_WRONLY  01
-#define O_RDWR    02
-
-#define F_OFD_GETLK 36
-#define F_OFD_SETLK 37
-#define F_OFD_SETLKW 38
-
-#define F_DUPFD_CLOEXEC 1030
-
-#define F_RDLCK 0
-#define F_WRLCK 1
-#define F_UNLCK 2
-
-#define FD_CLOEXEC 1
-
-#define AT_FDCWD (-100)
-#define AT_SYMLINK_NOFOLLOW 0x100
-#define AT_REMOVEDIR 0x200
-#define AT_SYMLINK_FOLLOW 0x400
-#define AT_EACCESS 0x200
-
-#define POSIX_FADV_NORMAL     0
-#define POSIX_FADV_RANDOM     1
-#define POSIX_FADV_SEQUENTIAL 2
-#define POSIX_FADV_WILLNEED   3
-#ifndef POSIX_FADV_DONTNEED
-#define POSIX_FADV_DONTNEED   4
-#define POSIX_FADV_NOREUSE    5
-#endif
-
-#undef SEEK_SET
-#undef SEEK_CUR
-#undef SEEK_END
-#define SEEK_SET 0
-#define SEEK_CUR 1
-#define SEEK_END 2
-
-#ifndef S_IRUSR
-#define S_ISUID 04000
-#define S_ISGID 02000
-#define S_ISVTX 01000
-#define S_IRUSR 0400
-#define S_IWUSR 0200
-#define S_IXUSR 0100
-#define S_IRWXU 0700
-#define S_IRGRP 0040
-#define S_IWGRP 0020
-#define S_IXGRP 0010
-#define S_IRWXG 0070
-#define S_IROTH 0004
-#define S_IWOTH 0002
-#define S_IXOTH 0001
-#define S_IRWXO 0007
-#endif
-
-#ifdef _GASTON_BSD
-#define AT_NO_AUTOMOUNT 0x800
-#define AT_EMPTY_PATH 0x1000
-#define AT_STATX_SYNC_TYPE 0x6000
-#define AT_STATX_SYNC_AS_STAT 0x0000
-#define AT_STATX_FORCE_SYNC 0x2000
-#define AT_STATX_DONT_SYNC 0x4000
-#define AT_RECURSIVE 0x8000
-
-#define FAPPEND O_APPEND
-#define FFSYNC O_SYNC
-#define FASYNC O_ASYNC
-#define FNONBLOCK O_NONBLOCK
-#define FNDELAY O_NDELAY
-
-#define F_OK 0
-#define R_OK 4
-#define W_OK 2
-#define X_OK 1
-#define F_ULOCK 0
-#define F_LOCK  1
-#define F_TLOCK 2
-#define F_TEST  3
-
-#define F_SETLEASE	1024
-#define F_GETLEASE	1025
-#define F_NOTIFY	1026
-#define F_CANCELLK	1029
-#define F_SETPIPE_SZ	1031
-#define F_GETPIPE_SZ	1032
-#define F_ADD_SEALS	1033
-#define F_GET_SEALS	1034
-
-#define F_SEAL_SEAL	0x0001
-#define F_SEAL_SHRINK	0x0002
-#define F_SEAL_GROW	0x0004
-#define F_SEAL_WRITE	0x0008
-#define F_SEAL_FUTURE_WRITE	0x0010
-
-#define F_GET_RW_HINT		1035
-#define F_SET_RW_HINT		1036
-#define F_GET_FILE_RW_HINT	1037
-#define F_SET_FILE_RW_HINT	1038
-
-#define RWF_WRITE_LIFE_NOT_SET	0
-#define RWH_WRITE_LIFE_NONE	1
-#define RWH_WRITE_LIFE_SHORT	2
-#define RWH_WRITE_LIFE_MEDIUM	3
-#define RWH_WRITE_LIFE_LONG	4
-#define RWH_WRITE_LIFE_EXTREME	5
-
-#define DN_ACCESS	0x00000001
-#define DN_MODIFY	0x00000002
-#define DN_CREATE	0x00000004
-#define DN_DELETE	0x00000008
-#define DN_RENAME	0x00000010
-#define DN_ATTRIB	0x00000020
-#define DN_MULTISHOT	0x80000000
-
-#endif
-
-#if defined(_GNU_SOURCE)
-#define F_OWNER_TID 0
-#define F_OWNER_PID 1
-#define F_OWNER_PGRP 2
-#define F_OWNER_GID 2
-struct file_handle {
-	unsigned handle_bytes;
-	int handle_type;
-	unsigned char f_handle[];
-};
-struct f_owner_ex {
-	int type;
-	pid_t pid;
-};
-#define FALLOC_FL_KEEP_SIZE 1
-#define FALLOC_FL_PUNCH_HOLE 2
-#define MAX_HANDLE_SZ 128
-#define SYNC_FILE_RANGE_WAIT_BEFORE 1
-#define SYNC_FILE_RANGE_WRITE 2
-#define SYNC_FILE_RANGE_WAIT_AFTER 4
-#define SPLICE_F_MOVE 1
-#define SPLICE_F_NONBLOCK 2
-#define SPLICE_F_MORE 4
-#define SPLICE_F_GIFT 8
-#define loff_t off_t
-#endif
-
-#if defined(_LARGEFILE64_SOURCE)
-#define F_GETLK64 F_GETLK
-#define F_SETLK64 F_SETLK
-#define F_SETLKW64 F_SETLKW
-#define flock64 flock
-#define open64 open
-#define openat64 openat
-#define creat64 creat
-#define lockf64 lockf
-#define posix_fadvise64 posix_fadvise
-#define posix_fallocate64 posix_fallocate
-#define off64_t off_t
-#if defined(_GNU_SOURCE)
-#define fallocate64 fallocate
-#endif
-#endif
-
-#endif
-`,
 	"math.h": `
 /* gaston built-in <math.h> */
 #ifndef _MATH_H
@@ -2220,7 +1801,6 @@ int toascii(int c);
 #define noreturn _Noreturn
 #endif
 `,
-	"fenv.h": fenvHeader,
 	"signal.h": `
 /* gaston built-in <signal.h> */
 #ifndef _SIGNAL_H
@@ -2591,7 +2171,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 		noStdInc:     noStdInc,
 	}
 
-	// Install predefined macros matching clang -target aarch64-linux-gnu built-ins.
+	// The predefined macros that every target has, matching those of clang.
 	// Sections marked [gaston] differ intentionally from clang.
 	builtinSrc := `
 /* ── compiler identity ──────────────────────────────────────────────── */
@@ -2610,22 +2190,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __STDC_UTF_32__         1
 #define __NO_INLINE__           1
 
-/* ── target: AArch64 / Linux ─────────────────────────────────────────── */
-#define __aarch64__             1
-#define __AARCH64EL__           1
-#define __ARM_64BIT_STATE       1
-/* Loads and stores need no alignment; -mstrict-align takes this away. */
-#define __ARM_FEATURE_UNALIGNED 1
-#define __ARM_ARCH_8A           1
-#define __ARM_FEATURE_CLZ       1
-#define __ARM_FEATURE_IDIV      1
-#define __ARM_ARCH_ISA_A64      1
-#define __ARM_PCS_AAPCS64       1
-#define __ARM_SIZEOF_WCHAR_T    4
-#define __ARM_SIZEOF_MINIMAL_ENUM 4
-/* The largest alignments that are kept, as powers of two. */
-#define __ARM_ALIGN_MAX_PWR     28
-#define __ARM_ALIGN_MAX_STACK_PWR 16
+/* ── target: Linux; the machine is in frontArch.macros ───────────────── */
 #define __linux__               1
 #define __linux                 1
 #define linux                   1
@@ -2641,7 +2206,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __POINTER_WIDTH__       64
 #define __BIGGEST_ALIGNMENT__   16
 #define __CHAR_BIT__            8
-#define __CHAR_UNSIGNED__       1
 
 /* ── sizeof constants ────────────────────────────────────────────────── */
 #define __SIZEOF_POINTER__      8
@@ -2691,7 +2255,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __UINTPTR_TYPE__        long unsigned int
 #define __PTRDIFF_TYPE__        long int
 #define __SIZE_TYPE__           long unsigned int
-#define __WCHAR_TYPE__          unsigned int
 #define __WINT_TYPE__           unsigned int
 #define __SIG_ATOMIC_TYPE__     int
 #define __CHAR16_TYPE__         short unsigned int
@@ -2703,10 +2266,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __INT_MAX__             0x7fffffff
 #define __LONG_MAX__            0x7fffffffffffffffL
 #define __LONG_LONG_MAX__       0x7fffffffffffffffLL
-#define __WCHAR_MAX__           0xffffffffU
 #define __WINT_MAX__            0xffffffffU
 #define __WINT_MIN__            0U
-#define __WCHAR_MIN__           0U
 #define __SIG_ATOMIC_MIN__      (-__SIG_ATOMIC_MAX__ - 1)
 #define __SIZE_MAX__            0xffffffffffffffffUL
 #define __PTRDIFF_MAX__         0x7fffffffffffffffL
@@ -2925,8 +2486,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __LDBL_NORM_MAX__       1.7976931348623157e+308L
 #define __LDBL_IS_IEC_60559__   1
 #define __DECIMAL_DIG__         17
-#define __FP_FAST_FMA           1
-#define __FP_FAST_FMAF          1
 #define __FINITE_MATH_ONLY__    0
 /* float and double arithmetic is IEC 60559's, in their own precision. */
 #define __GCC_IEC_559           2
@@ -2956,7 +2515,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_2  1
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4  1
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_8  1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 1
 #define __ATOMIC_RELAXED        0
 #define __ATOMIC_CONSUME        1
 #define __ATOMIC_ACQUIRE        2
@@ -2984,8 +2542,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __HAVE_LONG_DOUBLE_MATH /* empty, as picolibc defines it */
 #define _HAVE_BUILTIN_COPYSIGNL         1
 #define __HAVE_BUILTIN_COPYSIGNL        1
-#define _HAVE_FAST_FMA                  1
-#define __HAVE_FAST_FMA                 1
 #define _HAVE_ATTRIBUTE_NOINLINE        1
 #define __HAVE_ATTRIBUTE_NOINLINE       1
 #define _HAVE_BUILTIN_EXPECT            1
@@ -3014,7 +2570,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
-	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+tgt.front.macros()+halfMacros, predefined)
+	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+factMacros()+tgt.front.macros(), predefined)
 	pp.macrosOf = tgt.front.features()
 
 	// Apply the -D and -U options of the command line, in their order.
@@ -4211,8 +3767,8 @@ func (def *macroDef) paramIndex(t ppTok) int {
 // unsupportedHeaders are the headers that gcc supplies from its own directory,
 // that no C library has, and that gaston cannot honour, with what each would
 // need. Including one is an error that says so; __has_include is false for it.
+// The target has some more (frontArch.headers).
 var unsupportedHeaders = map[string]string{
-	"arm_sve.h":             "SVE intrinsics are not supported",
 	"omp.h":                 "OpenMP is not supported",
 	"openacc.h":             "OpenACC is not supported",
 	"acc_prof.h":            "OpenACC is not supported",
@@ -4262,7 +3818,12 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 	}
 	found, ok := p.findHeader(name, quoted, dir == "include_next", forced)
 	if !ok {
-		if what, ok := unsupportedHeaders[name]; ok && !quoted {
+		what, ok := unsupportedHeaders[name]
+		if !ok {
+			_, missing := tgt.front.headers()
+			what, ok = missing[name]
+		}
+		if ok && !quoted {
 			p.errorAt(line, "#%s <%s>: gaston does not have this compiler header: %s", dir, name, what)
 			return
 		}
@@ -4298,7 +3859,11 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 	if dir == "import" {
 		p.once = append(p.once, found.info)
 	}
-	p.pushFile(string(data), found.name, found.name, found.dir)
+	text := string(data)
+	if defaultLibcDir != "" && filepath.Dir(found.name) == filepath.Clean(defaultLibcDir) {
+		text = factHeader(text)
+	}
+	p.pushFile(text, found.name, found.name, found.dir)
 	p.files[len(p.files)-1].system = found.system
 	p.entered()
 }
@@ -4833,9 +4398,9 @@ func hexDigitValue(c byte) int {
 	return int(c - '0')
 }
 
-// char evaluates a character constant like GCC for AArch64, where char and
-// wchar_t are unsigned: a constant of one character is unsigned, one of more
-// characters is an int with 8 bits per character.
+// char evaluates a character constant like GCC: a constant of one character has
+// the sign of char or wchar_t, one of more characters is an int with 8 bits per
+// character.
 func (e *ifEval) char(text string) ifValue {
 	quote := strings.IndexByte(text, '\'')
 	prefix, s := text[:quote], text[quote+1:len(text)-1]
@@ -4902,10 +4467,12 @@ func (e *ifEval) char(text string) ifValue {
 		return ifValue{uint64(last & 0xffff), true}
 	case prefix == "u8":
 		return ifValue{uint64(last & 0xff), true}
+	case prefix == "L" && tgt.facts.wcharSigned:
+		return ifValue{bits: uint64(int32(last))}
 	case prefix != "":
 		return ifValue{uint64(last), true}
 	case len(chars) == 1:
-		return ifValue{uint64(last & 0xff), true}
+		return ifValue{uint64(charValue(int(last))), !tgt.facts.charSigned}
 	}
 	var v uint32
 	for _, c := range chars {
@@ -4937,7 +4504,43 @@ func (p *preprocessor) builtinHeader(filename string) (string, bool) {
 		return "", false
 	}
 	content, ok := builtinHeaders[filename]
-	return guardHeader(filename, longDoubleMacros(content)), ok
+	if !ok {
+		texts, _ := tgt.front.headers()
+		content, ok = texts[filename]
+	}
+	return guardHeader(filename, longDoubleMacros(factHeader(content))), ok
+}
+
+// factMacros are the predefined macros that follow from tgt.facts.
+func factMacros() string {
+	out := "#define __WCHAR_TYPE__ unsigned int\n#define __WCHAR_MAX__ 0xffffffffU\n#define __WCHAR_MIN__ 0U\n"
+	if tgt.facts.wcharSigned {
+		out = "#define __WCHAR_TYPE__ int\n#define __WCHAR_MAX__ 0x7fffffff\n#define __WCHAR_MIN__ (-__WCHAR_MAX__ - 1)\n"
+	}
+	if !tgt.facts.charSigned {
+		out += "#define __CHAR_UNSIGNED__ 1\n"
+	}
+	return out + halfMacros()
+}
+
+// What the headers of the default runtime say of char and wchar_t.
+var (
+	charLimits   = regexp.MustCompile(`(?m)^#define CHAR_(MIN|MAX)\b.*$`)
+	wcharLimits  = regexp.MustCompile(`(?m)^#define WCHAR_(MIN|MAX)\b.*$`)
+	wcharTypedef = regexp.MustCompile(`(?m)^typedef unsigned int(\s+)wchar_t;`)
+)
+
+// factHeader adapts a header of the default runtime, which is written for a
+// char and a wchar_t without a sign, to tgt.facts.
+func factHeader(src string) string {
+	if tgt.facts.charSigned {
+		src = charLimits.ReplaceAllString(src, "#define CHAR_$1 SCHAR_$1")
+	}
+	if tgt.facts.wcharSigned {
+		src = wcharLimits.ReplaceAllString(src, "#define WCHAR_$1 __WCHAR_${1}__")
+		src = wcharTypedef.ReplaceAllString(src, "typedef int${1}wchar_t;")
+	}
+	return src
 }
 
 // quadMacros are the values that the macros which describe long double have

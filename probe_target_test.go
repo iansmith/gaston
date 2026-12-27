@@ -627,15 +627,25 @@ func (probeFront) machineOption(_ *options, arg, rest string) error {
 func (probeFront) macros() string {
 	return "#define __probe__ 1\n#define __CALL_ABI_PROBE 7\n" + probeOption.macros()
 }
+
+// A pragma and an attribute of its own.
+func (probeFront) pragmas() []string { return []string{"probe"} }
+func (probeFront) attributes() map[string][2]int {
+	return map[string][2]int{"probe_bank": {1, 2}}
+}
+
 func (probeFront) features() targetFeatures { return probeOption }
-func (probeFront) headers() map[string]string {
-	return map[string]string{"probeintrin.h": "#define PROBE_TWICE(x) __builtin_probe_twice(x)\n"}
+func (probeFront) headers() (texts, missing map[string]string) {
+	return map[string]string{"probeintrin.h": "#define PROBE_TWICE(x) __builtin_probe_twice(x)\n"}, nil
 }
 
 func (probeFront) featuresOf(text string) (targetFeatures, bool) {
 	turbo, err := strconv.ParseBool(text)
 	return probeFeatures{turbo}, err == nil
 }
+
+// A function pushes the frame pointer below the address that the call pushed.
+func (probeFront) frameRecord() (caller, ret int) { return 0, 8 }
 
 // A va_list is a pointer.
 func (probeFront) vaList() (*CType, *StructDef) { return ptrCType(leafCType(TypeVoid)), nil }
@@ -660,6 +670,7 @@ const (
 )
 
 func (probeBuiltins) declare(l *lexer)                { l.typedefs["__probe_word"] = leafCType(TypeShort) }
+func (probeBuiltins) vector(string) *vecType          { return nil }
 func (probeBuiltins) typeUsed(*lexer, string, *CType) {}
 func (probeBuiltins) parsed(*lexer)                   {}
 

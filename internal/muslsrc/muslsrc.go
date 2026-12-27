@@ -1,7 +1,8 @@
 // Package muslsrc decides which files of a vendored musl tree gaston builds for
-// static AArch64, and why each remaining file is not built.
+// a machine, and why each remaining file is not built. A Port says what depends on
+// the machine. The functions of the package are those of the port AArch64.
 //
-// The selection is musl's own Makefile rule (ARCH=aarch64, libc.a and the crt
+// The selection is musl's own Makefile rule (ARCH=..., libc.a and the crt
 // objects) followed by the exceptions of design/musl-support-plan.md. Every
 // file under src/ and crt/ gets exactly one Class.
 package muslsrc
@@ -17,8 +18,18 @@ import (
 	"strings"
 )
 
-// Arch is the only target architecture of the musl build.
-const Arch = "aarch64"
+// Port is musl for one machine.
+type Port struct {
+	// Arch is the name that musl has for it, that of its directories.
+	Arch string
+	// asm is the complete list of the files for it that the Makefile selects and
+	// that are in assembly or have inline asm. A file of either kind that is
+	// missing here is an error, so none is dropped silently.
+	asm map[string]asmException
+	// exports are the functions of libc.so that the linker supplies and that
+	// programs can use: those that musl has in assembly and does not hide.
+	exports []string
+}
 
 // mallocDir is the Makefile's MALLOC_DIR.
 const mallocDir = "mallocng"
@@ -79,49 +90,11 @@ type asmException struct {
 	reason       string
 }
 
-const (
-	reasonPrimitive = "arch primitive: gaston's linker emits the body (plan E2/D4)"
-	reasonMemops    = "assembled: several times as fast as the generic C file"
-	reasonDynamic   = "of the shared library, where gaston's linker emits it (SharedSources); the generic static C file is built"
-)
-
-// asmExceptions is the complete list of aarch64 assembly files and of aarch64 C
-// files with inline asm. A selected file of either kind that is missing here is
-// an error, so none is dropped silently.
-var asmExceptions = withMath(map[string]asmException{
-	"crt/aarch64/crti.s":                     {LinkerEmitted, false, reasonPrimitive},
-	"crt/aarch64/crtn.s":                     {LinkerEmitted, false, reasonPrimitive},
-	"src/fenv/aarch64/fenv.s":                {LinkerEmitted, false, reasonPrimitive},
-	"src/process/aarch64/vfork.s":            {LinkerEmitted, false, reasonPrimitive},
-	"src/setjmp/aarch64/longjmp.s":           {LinkerEmitted, false, reasonPrimitive},
-	"src/setjmp/aarch64/setjmp.s":            {LinkerEmitted, false, reasonPrimitive},
-	"src/signal/aarch64/restore.s":           {LinkerEmitted, false, reasonPrimitive},
-	"src/signal/aarch64/sigsetjmp.s":         {LinkerEmitted, false, reasonPrimitive},
-	"src/thread/aarch64/__set_thread_area.s": {LinkerEmitted, false, reasonPrimitive},
-	"src/thread/aarch64/__unmapself.s":       {LinkerEmitted, false, reasonPrimitive},
-	"src/thread/aarch64/clone.s":             {LinkerEmitted, false, reasonPrimitive},
-	"src/thread/aarch64/syscall_cp.s":        {LinkerEmitted, false, reasonPrimitive},
-	"src/string/aarch64/memcpy.S":            {Build, false, reasonMemops},
-	"src/string/aarch64/memset.S":            {Build, false, reasonMemops},
-	"src/ldso/aarch64/dlsym.s":               {LinkerEmitted, true, reasonDynamic},
-	"src/ldso/aarch64/tlsdesc.s":             {LinkerEmitted, true, reasonDynamic},
-})
-
-// withMath adds src/math/aarch64, one inline asm per function, to m.
-func withMath(m map[string]asmException) map[string]asmException {
-	for _, fn := range []string{
-		"ceil", "fabs", "floor", "fma", "fmax", "fmin", "llrint", "llround", "lrint", "lround",
-		"nearbyint", "rint", "round", "sqrt", "trunc",
-	} {
-		for _, suffix := range []string{"", "f"} {
-			m["src/math/aarch64/"+fn+suffix+".c"] = asmException{LinkerEmitted, false, reasonPrimitive}
-		}
-	}
-	return m
-}
+// Select classifies every file under muslDir/src and muslDir/crt.
+func Select(muslDir string) (*Selection, error) { return AArch64.Select(muslDir) }
 
 // Select classifies every file under muslDir/src and muslDir/crt.
-func Select(muslDir string) (*Selection, error) {
+func (p *Port) Select(muslDir string) (*Selection, error) {
 	arches, err := archNames(muslDir)
 	if err != nil {
 		return nil, err
@@ -160,7 +133,7 @@ func Select(muslDir string) (*Selection, error) {
 		}
 	}
 
-	// The Makefile rule: BASE_SRCS are dir/*.c, ARCH_SRCS are dir/aarch64/*.[csS]
+	// The Makefile rule: BASE_SRCS are dir/*.c, ARCH_SRCS are dir/ARCH/*.[csS]
 	// over SRC_DIRS, and an arch source replaces the base source with the same
 	// name minus extension.
 	var base, arch []string
@@ -172,7 +145,7 @@ func Select(muslDir string) (*Selection, error) {
 		switch {
 		case isSrcDir(dir) && path.Ext(rel) == ".c":
 			base = append(base, rel)
-		case path.Base(dir) == Arch && isSrcDir(path.Dir(dir)):
+		case path.Base(dir) == p.Arch && isSrcDir(path.Dir(dir)):
 			arch = append(arch, rel)
 		}
 	}
@@ -191,7 +164,7 @@ func Select(muslDir string) (*Selection, error) {
 		f.Class = Build
 		if gen != "" {
 			g := all[gen]
-			g.Class, g.By, g.Reason = ReplacedBy, rel, "Makefile: the "+Arch+" file replaces the generic one"
+			g.Class, g.By, g.Reason = ReplacedBy, rel, "Makefile: the "+p.Arch+" file replaces the generic one"
 		}
 
 		asm := path.Ext(rel) != ".c"
@@ -202,7 +175,7 @@ func Select(muslDir string) (*Selection, error) {
 			}
 		}
 		if asm {
-			ex, ok := asmExceptions[rel]
+			ex, ok := p.asm[rel]
 			if !ok {
 				return nil, fmt.Errorf("muslsrc: %s: file written in assembly with no entry in asmExceptions", rel)
 			}
@@ -224,8 +197,8 @@ func Select(muslDir string) (*Selection, error) {
 		parts := strings.Split(rel, "/")
 		switch {
 		case f.Class != "":
-		case otherArch(parts, arches):
-			f.Class, f.Reason = OutOfScopeArch, "not an "+Arch+" file"
+		case p.otherArch(parts, arches):
+			f.Class, f.Reason = OutOfScopeArch, "not an "+p.Arch+" file"
 		case strings.HasPrefix(rel, "src/malloc/"):
 			by := "src/malloc/" + mallocDir + "/" + path.Base(rel)
 			if all[by] == nil {
@@ -261,9 +234,9 @@ func archNames(muslDir string) (map[string]bool, error) {
 }
 
 // otherArch reports whether a path lies in another architecture's directory.
-func otherArch(parts []string, arches map[string]bool) bool {
-	for _, p := range parts[1 : len(parts)-1] {
-		if p != Arch && arches[p] {
+func (p *Port) otherArch(parts []string, arches map[string]bool) bool {
+	for _, dir := range parts[1 : len(parts)-1] {
+		if dir != p.Arch && arches[dir] {
 			return true
 		}
 	}
@@ -300,14 +273,16 @@ func hasInlineAsm(file string) (bool, error) {
 }
 
 // TargetFlags are the gaston options that musl and every program linked against
-// it are compiled with: only the -I headers, and the types of the target, whose
-// long double is binary128.
+// it are compiled with: only the -I headers, and the types of the target.
 var TargetFlags = []string{"-nostdinc", "-musl"}
 
 // UserFlags compiles a user's source file against musl as installed for gaston.
-func UserFlags(muslDir, overlayDir string) []string {
+func UserFlags(muslDir, overlayDir string) []string { return AArch64.UserFlags(muslDir, overlayDir) }
+
+// UserFlags compiles a user's source file against musl as installed for gaston.
+func (p *Port) UserFlags(muslDir, overlayDir string) []string {
 	args := append([]string(nil), TargetFlags...)
-	for _, dir := range UserIncludeDirs(muslDir, overlayDir) {
+	for _, dir := range p.UserIncludeDirs(muslDir, overlayDir) {
 		args = append(args, "-I", dir)
 	}
 	return args
@@ -323,7 +298,12 @@ func UserFlags(muslDir, overlayDir string) []string {
 // Last come the compiler's own headers (CompilerIncludeDir), as gcc's follow
 // those of the C library.
 func UserIncludeDirs(muslDir, overlayDir string) []string {
-	return append(libraryIncludeDirs(muslDir, overlayDir), CompilerIncludeDir(overlayDir))
+	return AArch64.UserIncludeDirs(muslDir, overlayDir)
+}
+
+// UserIncludeDirs is the header search order of a user of the library.
+func (p *Port) UserIncludeDirs(muslDir, overlayDir string) []string {
+	return append(p.libraryIncludeDirs(muslDir, overlayDir), CompilerIncludeDir(overlayDir))
 }
 
 // CompilerIncludeDir holds the headers that belong to the compiler and that
@@ -335,10 +315,10 @@ func CompilerIncludeDir(overlayDir string) string {
 }
 
 // libraryIncludeDirs are the headers of musl itself; include/ is the last.
-func libraryIncludeDirs(muslDir, overlayDir string) []string {
+func (p *Port) libraryIncludeDirs(muslDir, overlayDir string) []string {
 	return []string{
-		filepath.Join(overlayDir, "arch", Arch),
-		filepath.Join(muslDir, "arch", Arch),
+		filepath.Join(overlayDir, "arch", p.Arch),
+		filepath.Join(muslDir, "arch", p.Arch),
 		filepath.Join(muslDir, "arch", "generic"),
 		filepath.Join(overlayDir, "generated"),
 		filepath.Join(muslDir, "include"),
@@ -349,7 +329,12 @@ func libraryIncludeDirs(muslDir, overlayDir string) []string {
 // library's headers as a user sees them, with musl's internal headers ahead of
 // include/. musl is built without the compiler's headers.
 func IncludeDirs(muslDir, overlayDir string) []string {
-	lib := libraryIncludeDirs(muslDir, overlayDir)
+	return AArch64.IncludeDirs(muslDir, overlayDir)
+}
+
+// IncludeDirs is the header search order of the musl build itself.
+func (p *Port) IncludeDirs(muslDir, overlayDir string) []string {
+	lib := p.libraryIncludeDirs(muslDir, overlayDir)
 	dirs := append([]string(nil), lib[:len(lib)-1]...)
 	return append(dirs,
 		filepath.Join(muslDir, "src", "include"),
@@ -383,26 +368,14 @@ func (s *Selection) SharedSources() []File {
 	return out
 }
 
-// SharedExports are the functions of libc.so that the linker supplies and that
-// programs can use: those that musl has in assembly and does not hide.
-var SharedExports = append(strings.Fields(`setjmp _setjmp __setjmp longjmp _longjmp sigsetjmp __sigsetjmp
-	vfork dlsym fegetround fetestexcept feclearexcept feraiseexcept fegetenv fesetenv _dlstart`), mathFunctions()...)
-
-// mathFunctions names the functions of src/math/aarch64.
-func mathFunctions() []string {
-	var out []string
-	for p := range withMath(map[string]asmException{}) {
-		out = append(out, stem(path.Base(p)))
-	}
-	sort.Strings(out)
-	return out
-}
-
 // SharedLinkFlags are the options that make libc.so of the objects, those of
 // musl's Makefile and the routines that the linker supplies.
-func SharedLinkFlags(muslDir string) []string {
+func SharedLinkFlags(muslDir string) []string { return AArch64.SharedLinkFlags(muslDir) }
+
+// SharedLinkFlags are the options that make libc.so of the objects.
+func (p *Port) SharedLinkFlags(muslDir string) []string {
 	args := []string{"-musl", "-shared", "-nostdlib", "-Wl,-e,_dlstart", "-Wl,--dynamic-list=" + filepath.Join(muslDir, "dynamic.list")}
-	for _, name := range SharedExports {
+	for _, name := range p.exports {
 		args = append(args, "-Wl,-u,"+name, "-Wl,--export-dynamic-symbol="+name)
 	}
 	return args

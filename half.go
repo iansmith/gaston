@@ -3,11 +3,13 @@ package main
 import (
 	"math"
 	"math/big"
+	"slices"
 	"strings"
 )
 
 // half.go: the floating types of 16 bits: __fp16 and _Float16, both IEEE
-// binary16, and __bf16, the upper half of a float.
+// binary16, and __bf16, the upper half of a float. Which of them there are is
+// one of the facts of the target.
 //
 // A value of one is held as a double, as a float is, and has the format of its
 // type in memory, in registers of calls and in vectors only. An operation is
@@ -17,6 +19,9 @@ import (
 
 // isHalf reports whether t is one of the types.
 func isHalf(t TypeKind) bool { return t == TypeFP16 || t == TypeFloat16 || t == TypeBF16 }
+
+// halfNames has the names that they have without a declaration.
+var halfNames = map[TypeKind]string{TypeFP16: "__fp16", TypeFloat16: "_Float16", TypeBF16: "__bf16"}
 
 // halfFormat returns the number of significant bits, the least exponent e of a
 // normal number 2^e, and the greatest one.
@@ -83,17 +88,28 @@ func (g *irGen) quadSticky(x IRAddr) IRAddr {
 // floating constant, if it is one of these types.
 func halfSuffix(src string) (kind TypeKind, length int) {
 	src = strings.ToLower(src[:numberLength(src)])
-	switch src {
-	case "f16":
+	switch {
+	case src == "f16" && slices.Contains(tgt.facts.halfTypes, TypeFloat16):
 		return TypeFloat16, 3
-	case "bf16":
+	case src == "bf16" && slices.Contains(tgt.facts.halfTypes, TypeBF16):
 		return TypeBF16, 4
 	}
 	return TypeVoid, 0
 }
 
 // halfMacros describe _Float16 and __bf16 as the macros of float do that type.
-const halfMacros = `
+func halfMacros() string {
+	out := ""
+	if slices.Contains(tgt.facts.halfTypes, TypeFloat16) {
+		out += float16Macros
+	}
+	if slices.Contains(tgt.facts.halfTypes, TypeBF16) {
+		out += bfloat16Macros
+	}
+	return out
+}
+
+const float16Macros = `
 #define __FLT16_MANT_DIG__ 11
 #define __FLT16_DIG__ 3
 #define __FLT16_MIN_EXP__ (-13)
@@ -110,6 +126,9 @@ const halfMacros = `
 #define __FLT16_HAS_INFINITY__ 1
 #define __FLT16_HAS_QUIET_NAN__ 1
 #define __FLT16_IS_IEC_60559__ 1
+`
+
+const bfloat16Macros = `
 #define __BFLT16_MANT_DIG__ 8
 #define __BFLT16_DIG__ 2
 #define __BFLT16_MIN_EXP__ (-125)

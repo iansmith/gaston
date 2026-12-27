@@ -54,7 +54,7 @@ func TestUndeclaredNames(t *testing.T) {
 
 // TestBuiltinHeadersStandAlone: each built-in header declares what it uses.
 func TestBuiltinHeadersStandAlone(t *testing.T) {
-	for name := range builtinHeaders {
+	for name := range allBuiltinHeaders() {
 		file := filepath.Join(t.TempDir(), "t.c")
 		if err := os.WriteFile(file, []byte(fmt.Sprintf("#include <%s>\nint x;\n", name)), 0o644); err != nil {
 			t.Fatal(err)

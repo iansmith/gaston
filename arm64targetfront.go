@@ -4,7 +4,7 @@ package main
 
 type arm64Front struct{}
 
-func (arm64Front) reset() { commandTarget = archTarget("armv8-a") }
+func (arm64Front) reset() { commandTarget, alignStrictly = archTarget("armv8-a"), false }
 
 func (arm64Front) machineOption(o *options, arg, rest string) error {
 	switch rest { // these are the linker's (erratum.go)
@@ -17,8 +17,6 @@ func (arm64Front) machineOption(o *options, arg, rest string) error {
 	}
 	return o.machineOption(arg, rest)
 }
-
-func (arm64Front) macros() string { return commandTarget.macros() }
 
 func (arm64Front) features() targetFeatures { return commandTarget }
 
@@ -34,9 +32,17 @@ func armFeaturesOf(f targetFeatures) armTarget {
 	return t
 }
 
-func (arm64Front) headers() map[string]string {
-	return map[string]string{"arm_neon.h": armNeonHeader, "arm_fp16.h": armFP16Header, "arm_bf16.h": armBF16Header, "arm_acle.h": armACLEHeader}
+func (arm64Front) pragmas() []string { return []string{"aarch64"} }
+
+func (arm64Front) attributes() map[string][2]int {
+	return map[string][2]int{
+		"aarch64_vector_pcs":  {0, 0}, // the callee preserves other registers
+		"arm_sve_vector_bits": {1, 1}, // the type gets a fixed vector length
+	}
 }
+
+// The prologue stores x29 and x30 at the frame pointer (callconv.go).
+func (arm64Front) frameRecord() (caller, ret int) { return 0, 8 }
 
 func (arm64Front) vaList() (*CType, *StructDef) { return structCType(vaListTag), vaListDef() }
 
@@ -55,6 +61,7 @@ func (arm64Front) builtins() targetBuiltins { return neonBuiltins{} }
 type neonBuiltins struct{}
 
 func (neonBuiltins) declare(l *lexer)                          { l.declareNeonTypes() }
+func (neonBuiltins) vector(name string) *vecType               { return neonType(name) }
 func (neonBuiltins) typeUsed(l *lexer, name string, ct *CType) { l.usesNeonType(name, ct) }
 func (neonBuiltins) parsed(l *lexer)                           { l.knowIntrinsics() }
 

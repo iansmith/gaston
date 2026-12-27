@@ -26,17 +26,7 @@ import (
 // takes for granted. A case that works although it is here fails the test, so
 // that this table becomes empty. The line numbers are those of the commit that
 // the probe was written for (4b97a75f).
-var probePending = map[string]struct{ lane, place, assumes string }{
-	// The front end.
-	"-funsigned-char":       {"FRONT", "flags.go:57", "char is unsigned already, so the option says nothing new"},
-	"-fsigned-char":         {"FRONT", "flags.go:80", "char is unsigned, so the option is refused"},
-	"__CHAR_UNSIGNED__":     {"FRONT", "preproc.go:2644", "the macro is defined whatever the target says of char"},
-	"macros":                {"FRONT", "preproc.go:2614", "__aarch64__ and __ARM_* are among the macros of every target"},
-	"header of the target":  {"FRONT", "preproc.go:4939", "nothing calls frontArch.headers"},
-	"no header of another":  {"FRONT", "preproc.go:175", "arm_neon.h and the like are headers of every target"},
-	"builtin of the target": {"FRONT", "semcheck.go:1597", "checkBuiltin refuses (builtins.go:877) what begins with __builtin_ and is unknown before targetBuiltins.check is asked"},
-	"va_list is used":       {"FRONT", "varargs.go:23", "a va_list is a struct with the tag __va_list, also in rawVAList (varargs.go:107)"},
-}
+var probePending = map[string]struct{ lane, place, assumes string }{}
 
 // probeBench has the files of a case.
 type probeBench struct {

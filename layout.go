@@ -375,13 +375,19 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				continue
 			}
 			unit := size * 8
+			// structAlign takes the alignment of the type into that of the structure.
+			structAlign := func(align int) {
+				if child.Name != "" || tgt.facts.unnamedBits {
+					sd.Align = max(sd.Align, align)
+				}
+			}
 			_, align, _ := layoutOf(typeOf(child), defs)
 			if child.BitWidth < 0 { // ":0" closes the container; no packing changes where
 				align = max(align, child.Align) // its own aligned attribute
 				pos, bit = alignUp(bytes(), align), 0
 				run.end(pos)
 				end = max(end, pos)
-				sd.Align = max(sd.Align, align)
+				structAlign(align)
 				continue
 			}
 			if child.BitWidth > unit {
@@ -396,7 +402,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				// every alignment.
 				own := limitAlign(child.Align, n.Pack)
 				pos, bit = alignUp(bytes(), own), 0
-				sd.Align = max(sd.Align, own)
+				structAlign(own)
 			}
 			if n.Pack > 0 {
 				// Under #pragma pack gcc puts a bit-field at the next bit,
@@ -404,7 +410,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				// counts for the struct.
 				f.fixedOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
-				sd.Align = max(sd.Align, limitAlign(align, n.Pack))
+				structAlign(limitAlign(align, n.Pack))
 			} else if packed {
 				f.fixedOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
@@ -416,15 +422,13 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				}
 				f.fixedOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
-				sd.Align = max(sd.Align, align)
+				structAlign(align)
 			} else {
 				if pos%size*8+bit+child.BitWidth > unit {
 					pos, bit = alignUp(bytes(), size), 0
 				}
 				f.fixedOffset, f.BitOffset = pos/size*size, pos%size*8+bit
-				if size > sd.Align {
-					sd.Align = size
-				}
+				structAlign(size)
 			}
 			bit += child.BitWidth
 			pos, bit = pos+bit/8, bit%8

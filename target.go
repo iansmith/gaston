@@ -44,7 +44,25 @@ type target struct {
 // typeFacts are what the ABI says about the types of C, as far as it is not
 // the same for every 64-bit Linux.
 type typeFacts struct {
-	charSigned bool // plain char
+	charSigned bool // plain char; -fsigned-char and -funsigned-char change it in tgt
+	charFixed  bool // gaston refuses those options where they would change it
+	// wcharSigned is about wchar_t, which has 32 bits: int, or unsigned int.
+	wcharSigned bool
+	// quad: long double is binary128 in the C library of -musl. Without it, and
+	// without -musl, it has the format of double in 16 bytes: the front end has
+	// no other format, so a target with the 80 bits of the x87 has to add one.
+	quad bool
+	// halfTypes are the floating types of 16 bits that the compiler has without
+	// a header: TypeFP16, TypeFloat16, TypeBF16.
+	halfTypes []TypeKind
+	// unnamedBits: the type of a bit-field without a name counts for the
+	// alignment of its structure too (gcc's TARGET_ALIGN_ANON_BITFIELD).
+	unnamedBits bool
+	// argWords: the unnamed integer arguments of a variadic function lie one after
+	// the other, in words of 8 bytes, those that came in registers too. __va_start
+	// returns the address of the first (IRVAStart), and va_arg walks from there.
+	// Without it there is no __va_start.
+	argWords bool
 	// vectorModes are the sizes of vectors, in bytes, that gcc has a machine mode
 	// for: __attribute__((mode(V4SI))).
 	vectorModes []int
@@ -473,8 +491,22 @@ type frontArch interface {
 	// has written.
 	features() targetFeatures
 	featuresOf(text string) (targetFeatures, bool)
-	// headers are the ones that only this target has, by name.
-	headers() map[string]string
+	// headers are the compiler's own headers that only this target has, and those
+	// of the default runtime that say what is the machine's or its kernel's, by
+	// name. missing are the ones of gcc for this target that gaston cannot
+	// honour, each with the reason.
+	headers() (texts, missing map[string]string)
+	// pragmas are the names of further pragmas behind "#pragma GCC", which gcc
+	// has for this target only and gaston leaves alone.
+	pragmas() []string
+	// attributes are those that gcc has for this target only. Each is an error,
+	// since the program means something else without it; it has the least and the
+	// most number of its arguments.
+	attributes() map[string][2]int
+	// frameRecord is where a function has the frame pointer of its caller and the
+	// address that it returns to, as offsets from its own frame pointer
+	// (IRFrameAddr).
+	frameRecord() (caller, ret int)
 	// vaList is the type __builtin_va_list: a structure, an array of one, or a
 	// pointer. def is the structure, with the tag vaListTag, nil without one.
 	vaList() (typ *CType, def *StructDef)
@@ -511,6 +543,9 @@ type targetBuiltins interface {
 	// declare gives a file the types; typeUsed is called for each typedef name
 	// that it uses, and parsed at its end.
 	declare(l *lexer)
+	// vector is the vector type with the tag ownVectorPrefix + name, nil if there
+	// is none.
+	vector(name string) *vecType
 	typeUsed(l *lexer, name string, ct *CType)
 	parsed(l *lexer)
 	// check is asked before a name that begins with __builtin_ is refused as
