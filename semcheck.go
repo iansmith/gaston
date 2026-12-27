@@ -69,6 +69,7 @@ type symTable struct {
 	objSizes    []objSizeCall           // the calls of __builtin_object_size, see objsize.go
 	symAttrs    map[string]*SymbolAttrs // the program's, by symbol name
 	alignedFuncs map[string][]*Node     // declarations of functions, by name: see alignHere
+	nestedNames int                     // while parsing: given to nested functions in operands of typeof (nested.go)
 }
 
 type symEntry struct {
@@ -576,6 +577,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 
 	st.enterFunc()
 	defer st.leaveFunc()
+	defer st.enterNest(n)()
 
 	for i := 0; i < nparams; i++ {
 		p := n.Children[i]
@@ -593,7 +595,7 @@ func checkFunDecl(n *Node, st *symTable, errs *[]string) {
 	defer func() { st.currentFunc = nil }()
 	defer st.endBlock(len(st.implicit.open))
 	checkCompound(body, st, n, errs)
-	checkJumps(body, st, errs)
+	checkJumps(body, n.Nest, st, errs)
 	checkRunTimeStructs(n, st, errs)
 	st.warnNodiscard(body)
 }

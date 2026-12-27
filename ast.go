@@ -351,6 +351,7 @@ type Node struct {
 	Asm           *asmStmt  // KindAsm
 	FileAsm       []*asmText // KindProgram: the asm at file scope
 	Fn            *FuncType // KindFunDecl: the signature
+	Nest          *nestInfo // KindFunDecl: of a function nested in another or with one in it (nested.go)
 	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
 	IsInline      bool      // KindFunDecl: this declaration says inline
 	OnDemand      bool      // KindFunDecl: a definition that is compiled only if something refers to it (ondemand.go)

@@ -1465,7 +1465,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 			uint32(objSecSymtab), uint32(objSecRodata), 8, 24))
 	}
 
-	write(mkShdr(noteName, uint32(elf.SHT_PROGBITS), 0, 0, shstrtabOff, 0, 0, 0, 1, 0))
+	write(mkShdr(noteName, uint32(elf.SHT_PROGBITS), noteStackFlags(irp), 0, shstrtabOff, 0, 0, 0, 1, 0))
 
 	if werr != nil {
 		return fmt.Errorf("genObjectTo: write: %w", werr)

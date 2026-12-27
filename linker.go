@@ -46,6 +46,7 @@ const linkerLoadBase = uint64(0x400000)
 // objFile holds parsed data for one input .o file.
 type objFile struct {
 	path        string
+	execStack   bool   // it asks for an executable stack (nestedlink.go)
 	textData    []byte // raw .text bytes
 	rodataData  []byte // raw .rodata bytes
 	dataData    []byte // raw .data bytes
@@ -276,7 +277,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			continue
 		}
 		if sec.Name == ".note.GNU-stack" && sec.Flags&elf.SHF_EXECINSTR != 0 {
-			unsupported("an executable stack (%s)", sec.Name)
+			obj.execStack = true
 		}
 		// Notes describe the object to tools. The one that gcc marks as part of
 		// the program, .note.gnu.property, only enables optional checks.
@@ -572,6 +573,10 @@ type linkOptions struct {
 	noStartFiles bool
 	// verbose names the archive members as they are pulled.
 	verbose bool
+	// stack is "execstack" or "noexecstack" if -z says one, and
+	// noStackWarning is --no-warn-execstack (nestedlink.go).
+	stack          string
+	noStackWarning bool
 	// mapFile is where to write the link map (linkmap.go), "" for none.
 	mapFile string
 	// a53 is what to do about erratum 843419 (erratum.go).
@@ -1400,10 +1405,9 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		Align:  pageSize,
 	})
 
-	// PT_GNU_STACK: the stack is never executable. An object that needs one
-	// that is has been refused, and one without .note.GNU-stack asks for
-	// nothing, as with GNU ld on AArch64.
-	write(elf.Prog64{Type: uint32(elf.PT_GNU_STACK), Flags: uint32(elf.PF_R | elf.PF_W), Align: 16})
+	// PT_GNU_STACK: the stack is executable only if an object asks for that.
+	// One without .note.GNU-stack asks for nothing, as with GNU ld on AArch64.
+	write(elf.Prog64{Type: uint32(elf.PT_GNU_STACK), Flags: uint32(opts.stackFlags(objs)), Align: 16})
 
 	// Code section (helper + user).
 	write(cb.instrs)

@@ -169,6 +169,9 @@ func (g *irGen) returns(n *Node) bool {
 	}
 	seen := make([]bool, len(quads))
 	work := []int{0}
+	for _, label := range g.nestTargets() {
+		work = append(work, at[nestPadLabel+label])
+	}
 	jump := func(label string) {
 		if i, ok := at[label]; ok {
 			work = append(work, i)
@@ -194,6 +197,8 @@ func (g *irGen) returns(n *Node) bool {
 				if taken {
 					break next
 				}
+			case IRNonlocalGoto:
+				break next
 			case IRIndirectJump:
 				for _, label := range addressedLabels(n, nil) {
 					jump("user_" + label)

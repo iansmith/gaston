@@ -87,6 +87,9 @@ func checkPlan9(irp *IRProgram) error {
 		if fn.IsVariadic {
 			return fmt.Errorf("-asm: %s: variadic functions are not supported", fn.Name)
 		}
+		if fn.nest != nil && fn.nest.parent != nil {
+			return fmt.Errorf("-asm: %s: nested functions are not supported", fn.Name)
+		}
 		if fn.Align > funcAlign {
 			return fmt.Errorf("-asm: %s: alignment %d of a function is not supported", fn.Name, fn.Align)
 		}

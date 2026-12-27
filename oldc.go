@@ -207,6 +207,10 @@ func (l *lexer) namesOnly(dv derivation) {
 // oldFunctionHead is beginFunction for a declarator that may have an identifier
 // list.
 func (l *lexer) oldFunctionHead(ds *DeclSpec, d *Declarator) *funcHead {
+	nested := l.inBlock()
+	if nested {
+		l.beginNested(ds, d)
+	}
 	o := &oldFunction{declared: make(map[string]bool)}
 	if len(d.derivs) > 0 && d.derivs[0].kind == TypeFuncPtr {
 		o.names, d.derivs[0].names = d.derivs[0].names, nil
@@ -227,7 +231,7 @@ func (l *lexer) oldFunctionHead(ds *DeclSpec, d *Declarator) *funcHead {
 	if sig := l.sym.funcs[d.Name]; sig != nil && sig.typ != nil && !sig.typ.NoProto {
 		before = sig.typ
 	}
-	builtin := l.builtinPrototype(d.Name, ds.IsStatic)
+	builtin := l.builtinPrototype(d.Name, ds.IsStatic || nested)
 	h := l.beginFunction(ds, d)
 	if fn := h.node.Fn; o.isOld && before == nil && builtin != nil && compatible(orVoid(builtin.Ret), orVoid(fn.Ret)) {
 		o.builtin = builtin

@@ -34,7 +34,7 @@ func (st *symTable) noteAligned(n *Node) {
 func (l *lexer) alignHead(n *Node) {
 	f := &l.frame
 	if len(l.frames) > 0 {
-		f = &l.frames[0] // the "{" was read ahead
+		f = &l.frames[len(l.frames)-1] // the "{" was read ahead
 	}
 	for _, a := range f.attrs {
 		if a.kind == attrAligned {

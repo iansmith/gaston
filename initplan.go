@@ -1486,11 +1486,11 @@ func (g *irGen) genInitData(gbl *IRGlobal, plan *initPlan) {
 		for i, off := 0, l.Off; i < max(l.Count, 1); i, off = i+1, off+l.Stride {
 			switch {
 			case v.minus != "":
-				gbl.InitRelocs = append(gbl.InitRelocs, InitReloc{ByteOff: off, Label: g.currentFuncName,
+				gbl.InitRelocs = append(gbl.InitRelocs, InitReloc{ByteOff: off, Label: g.labelsFunc(v.code, v.minus),
 					Code: "user_" + v.code, Minus: "user_" + v.minus, Size: size, Addend: v.ival})
 			case v.code != "":
 				gbl.InitRelocs = append(gbl.InitRelocs,
-					InitReloc{ByteOff: off, Label: g.currentFuncName, Code: "user_" + v.code, Addend: v.ival})
+					InitReloc{ByteOff: off, Label: g.labelFunc(v.code), Code: "user_" + v.code, Addend: v.ival})
 			case v.isAddr():
 				gbl.InitRelocs = append(gbl.InitRelocs, InitReloc{ByteOff: off, Label: symbol, Addend: v.ival})
 			case l.Bits != nil:

@@ -70,7 +70,7 @@ func (g *irGen) profileCall(hook string) {
 		return
 	}
 	this, fp, site := g.newTemp(), g.newTemp(), g.newTemp()
-	g.emit(Quad{Op: IRFuncAddr, Dst: this, Extra: g.fn.Name})
+	g.emit(Quad{Op: IRFuncAddr, Dst: this, Extra: g.fn.Name, Quiet: true})
 	// The link register that the prologue saved above the frame pointer.
 	g.emit(Quad{Op: IRFrameAddr, Dst: fp})
 	g.emit(Quad{Op: IRFieldLoad, Dst: site, Src1: fp, Src2: constAddr(8), TypeHint: TypeLong})

@@ -47,6 +47,8 @@ type irGen struct {
 	asmShared       bool              // the text of an asm may depend on an earlier one
 	vmHeld          int                 // the values of statement expressions that are allocated until a user releases them (vmir.go)
 	vmHold          bool                // the user of the expression being generated releases what it leaves in vlas (vmir.go)
+	nest            *nestInfo           // of the current function, if it is nested or has nested ones (nestedgen.go)
+	nestUsed        []*nestInfo         // nested functions to generate without a reference
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
 	labelVLAs       map[string][]IRAddr // user label → vlas there
 	gotos           []userGoto
@@ -260,6 +262,7 @@ func genIR(prog *Node) *IRProgram {
 		}
 		panic(layoutError{err: err})
 	}
+	linkNests(g.prog)
 	return g.prog
 }
 
@@ -303,6 +306,7 @@ func (g *irGen) genFunc(n *Node) {
 	g.locals = make(map[string]localInfo)
 	g.currentFuncName, g.target = n.Name, targetOf(n)
 	g.staticLocals = make(map[string]string)
+	g.enterNest(n)
 	g.lattices = localLattices(n, g.globalLattices)
 
 	// A struct returned in memory: the caller passes the destination address in
@@ -338,6 +342,8 @@ func (g *irGen) genFunc(n *Node) {
 
 	g.emit(Quad{Op: IREnter, Extra: n.Name,
 		Src1: IRAddr{Kind: AddrConst, IVal: realParams}})
+	g.vlas = nil
+	g.enterNonlocal()
 	g.fn.Instrumented = g.instrumented(n)
 	g.profileCall("__cyg_profile_func_enter")
 
@@ -360,6 +366,7 @@ func (g *irGen) genFunc(n *Node) {
 	}
 	g.genGotoPads()
 	g.resolveGotos()
+	g.leaveNest()
 	g.warnReturns(n)
 	g.prog.Funcs = append(g.prog.Funcs, g.fn)
 }

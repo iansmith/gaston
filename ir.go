@@ -205,6 +205,8 @@ const (
 	// __builtin_setjmp and __builtin_longjmp (setjmpbuiltin.go).
 	IRSaveRegs    // the local Src1 = the registers that a function preserves
 	IRRestoreRegs // and back
+	IRNonlocalGoto // go to the label Extra of an enclosing function (nestedgen.go)
+	IRTrampoline   // write the trampoline of the nested function Extra into the local Dst
 	IRLongjmp     // FP and SP = the words 0 and 2 at Src1; continue at word 1
 
 	// Byte-swap (bswap) intrinsics — emit REV16/REV32/REV64 instructions.
@@ -270,7 +272,7 @@ type Quad struct {
 	Extra     string   // label name (IRLabel/IRJump/IRJumpT/IRJumpF) or function name (IRCall/IREnter)
 	TypeHint  TypeKind // for loads and stores: the object's type; for IRCall/IRReturn: TypeStruct signals struct-by-value; for integer arithmetic: the narrow type to extend the result from; for FP arithmetic: TypeFloat rounds the result to single
 	StructTag string   // non-empty when TypeHint == TypeStruct: the struct type name for size lookup
-	Quiet     bool     // for IRFLt, IRFLe, IRFGt, IRFGe: a quiet NaN raises no exception
+	Quiet     bool     // for IRFLt, IRFLe, IRFGt, IRFGe: a quiet NaN raises no exception; for IRFuncAddr: of the code, not of a trampoline
 }
 
 // IRGlobal describes one global variable declaration.
@@ -343,6 +345,7 @@ type IRFunc struct {
 	SectionName  string     // non-empty for __attribute__((section("name")))
 	Locals       []IRLocal  // local variables declared inside the function body
 	Quads        []Quad
+	nest         *nestInfo // of a function nested in another or with one in it (nested.go)
 }
 
 // IRStrLit is one string literal in the rodata section.
@@ -379,5 +382,6 @@ type IRProgram struct {
 	FuncRefs   []string   // names of user functions whose addresses are taken (IRFuncAddr)
 	StructDefs map[string]*StructDef // struct type definitions (from ast.go)
 	FileAsm    []*asmText // asm at file scope (asmunit.go)
+	ExecStack  bool       // a function writes a trampoline on the stack (nestedgen.go)
 	Asms       []*asmText // asm statements that the assembler of the file has: IRAsm with Src2 n is Asms[n-1]
 }
