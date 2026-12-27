@@ -167,7 +167,7 @@ func checkCodeResult(t *testing.T, irp *IRProgram, f *elf.File, section, name st
 // function that it does not say.
 func TestTargetRoutines(t *testing.T) {
 	for set := routinesDefault; set <= routinesHelpers; set++ {
-		for _, needs := range []routineNeeds{{}, {threads: true, environ: true, flag: true, dynamic: true}} {
+		for _, needs := range []routineNeeds{{}, {noStart: true}, {threads: true, environ: true, flag: true, dynamic: true}} {
 			routines := tgt.link.routines(set, needs)
 			if len(routines) == 0 {
 				t.Errorf("set %d is empty", set)
@@ -184,9 +184,31 @@ func TestTargetRoutines(t *testing.T) {
 					}
 				}
 				for _, ref := range res.refs {
-					if ref.kind == refCall && !slices.Contains(r.refs, ref.name) {
-						t.Errorf("%s calls %s and does not say so", r.name, ref.name)
+					switch ref.kind {
+					case refCall:
+						if !slices.Contains(r.refs, ref.name) {
+							t.Errorf("%s calls %s and does not say so", r.name, ref.name)
+						}
+					case refSlot:
+						if !slices.Contains(r.slots, ref.name) {
+							t.Errorf("%s has the slot of %s and does not say so", r.name, ref.name)
+						}
+					case refVar:
+						array := strings.HasPrefix(ref.name, "__") && strings.Contains(ref.name, "_array_")
+						if !array && !slices.Contains([]string{sbrkGlobalName, tpGlobalName, "_DYNAMIC", "environ", r.flag}, ref.name) {
+							t.Errorf("%s refers to %s, which nobody supplies", r.name, ref.name)
+						}
+					default:
+						t.Errorf("%s: a reference of kind %d to %s", r.name, ref.kind, ref.name)
 					}
+				}
+				for ref, within := range r.fallback {
+					if _, ok := res.labels[within]; !ok || !slices.Contains(r.refs, ref) {
+						t.Errorf("%s: %s stands in for %s", r.name, within, ref)
+					}
+				}
+				if r.fallback["main"] != "" && !needs.noStart {
+					t.Errorf("%s does without main", r.name)
 				}
 			}
 		}

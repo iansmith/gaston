@@ -3,9 +3,6 @@
 // the constructors and destructors, and the environment.
 package main
 
-// sbrkGlobalName is the synthetic BSS global for sbrk's current program break.
-const sbrkGlobalName = "sbrk_cur_brk"
-
 // emitSbrkFn emits sbrk(X0 = increment) → X0 = old_break or (void*)-1.
 //
 // Uses the Linux brk syscall (214 on ARM64).  On the first call

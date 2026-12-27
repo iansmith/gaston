@@ -78,10 +78,6 @@ func (g IRGlobal) symbolType() uint8 {
 
 // ── linker ────────────────────────────────────────────────────────────────
 
-// tpGlobalName names the thread pointer of a picolibc program in the code of
-// the linker's runtime.
-const tpGlobalName = "tls_tp"
-
 // tlsSegment is the thread-local storage segment: the .tdata of all objects,
 // then their .tbss. start is relative to the merged data.
 type tlsSegment struct {

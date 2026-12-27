@@ -148,6 +148,7 @@ const (
 	refFunc                  // a function whose address is taken
 	refCall                  // a function that is called
 	refThread                // a thread-local variable
+	refSlot                  // of a routine: the GOT slot with the address of a symbol
 )
 
 // ── the assembler ─────────────────────────────────────────────────────────
@@ -395,6 +396,7 @@ const (
 // routineNeeds is what the entry point of the output has to do besides calling
 // main.
 type routineNeeds struct {
+	noStart bool // nothing starts the program there, and main need not exist (-nostartfiles)
 	threads bool // point the thread pointer at the TLS segment (routinesDefault)
 	environ bool // store the environment in environ (routinesDefault)
 	flag    bool // set the flag of the routines that have one
@@ -403,16 +405,31 @@ type routineNeeds struct {
 
 // linkRoutine is a routine that the linker adds where an object refers to it
 // and none defines it. The choice is the linker's.
+//
+// Besides functions a routine refers to variables (refVar) that no object has
+// and the linker supplies: sbrkGlobalName, tpGlobalName, "_DYNAMIC", the bounds
+// of pointerArraySections such as "__init_array_start", its flag, and with
+// routineNeeds.environ the program's "environ".
 type linkRoutine struct {
 	name    string
 	aliases []string // further names of its first byte
 	inner   []string // labels within that C code refers to
-	refs    []string // functions that it calls
+	refs    []string // functions that it calls, which have to be defined
+	// fallback has for some of refs the label within that is called instead if
+	// the output has no such function.
+	fallback map[string]string
+	slots    []string // functions whose refSlot it has; the slot of one that is missing has 0
 	// flag is a byte that says what the processor has. The linker reserves it if
 	// a routine that it adds has one, and the entry point sets it.
 	flag string
 	code func() (*codeResult, error)
 }
+
+// Variables that the linker makes for its routines.
+const (
+	sbrkGlobalName = "sbrk_cur_brk" // 8 bytes of zeros, for sbrk
+	tpGlobalName   = "tls_tp"       // not a place: its address is the thread pointer of the program
+)
 
 // ── the front end ─────────────────────────────────────────────────────────
 

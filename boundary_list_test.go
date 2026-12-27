@@ -37,7 +37,7 @@ var boundaryExceptions = []laneExceptions{
 			pltEntryCode pltEntrySize pltHeader pltHeaderCode rAArch64AddAbsLo12NC rAArch64AdrPrelPgHi21
 			rAArch64Ldst64AbsLo12NC relocInsn veneerWords`,
 		"initfini.go":  `isUndefRef`,
-		"linker.go":    `.aliases .emit .instrs .labels .name .refs a53Fix a53Off codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel codeBuilder.resolveAddrs elf.R_AARCH64 emitMuslPrims emitPicolibcRuntime encNOP erratumSites fixErratum843419 isTPRel isUndefRef lseFlagName lseFlagWanted muslEntry muslPrim muslStartC rAArch64Abs64 rAArch64Call26 rAArch64CondBr19 rAArch64Jump26 rAArch64Prel32 rAArch64TstBr14 relocInsn sbrkGlobalName selectCachePrims selectFenvPrims selectLSEPrims selectMuslPrims selectQuadPrims veneerWords withLSEInit`,
+		"linker.go":    `.aliases .emit .instrs .labels .name .refs a53Fix a53Off codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel codeBuilder.resolveAddrs elf.R_AARCH64 emitMuslPrims emitPicolibcRuntime encNOP erratumSites fixErratum843419 isTPRel isUndefRef lseFlagName lseFlagWanted muslEntry muslPrim muslStartC rAArch64Abs64 rAArch64Call26 rAArch64CondBr19 rAArch64Jump26 rAArch64Prel32 rAArch64TstBr14 relocInsn selectCachePrims selectFenvPrims selectLSEPrims selectMuslPrims selectQuadPrims veneerWords withLSEInit`,
 		"linkflags.go": `a53FixNames muslEntry`,
 		"linkmap.go":   `isUndefRef muslEntry`,
 		"main.go":      `options.linkA53Fix`,

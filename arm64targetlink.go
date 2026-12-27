@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"gaston/internal/muslsrc"
 )
@@ -207,9 +208,19 @@ func (arm64Link) routines(set routineSet, needs routineNeeds) []linkRoutine {
 	}
 	switch set {
 	case routinesDefault:
-		return []linkRoutine{{name: muslEntry, refs: []string{"main", "exit", "__posix_stdio_init"}, code: func() (*codeResult, error) {
-			return emitPicolibcRuntime(needs.threads, needs.flag, needs.environ).linked()
-		}}}
+		start := linkRoutine{name: muslEntry, refs: []string{"main", "exit", "__posix_stdio_init"},
+			inner:    []string{"_exit", exitFini, noExit, noStdioInit},
+			fallback: map[string]string{"exit": noExit, "__posix_stdio_init": noStdioInit},
+			code: func() (*codeResult, error) {
+				return emitPicolibcRuntime(needs.threads, needs.flag, needs.environ).linked()
+			}}
+		if needs.noStart {
+			start.fallback["main"] = "_exit" // for the unused _start
+		}
+		if needs.flag {
+			start.flag = lseFlagName
+		}
+		return []linkRoutine{start}
 	case routinesMusl:
 		prims := slices.Clone(muslPrims)
 		if needs.dynamic {
@@ -223,13 +234,18 @@ func (arm64Link) routines(set routineSet, needs routineNeeds) []linkRoutine {
 			prims = withLSEInit(prims)
 		}
 		plain(prims)
+		for i := range out {
+			if needs.flag && out[i].name == muslEntry {
+				out[i].flag = lseFlagName
+			}
+		}
 	case routinesLoader:
 		plain(ldsoPrims)
 	case routinesHelpers:
 		out = flagged(lsePrims)
 		plain(cachePrims)
 		plain(quadPrims())
-		out = append(out, linkRoutine{name: lseInit, flag: lseFlagName, code: func() (*codeResult, error) {
+		out = append(out, linkRoutine{name: lseInit, flag: lseFlagName, slots: []string{"getauxval"}, code: func() (*codeResult, error) {
 			cb := newCodeBuilder(nil)
 			cb.defineLabel(lseInit)
 			emitLSELibInit(cb)
@@ -272,6 +288,11 @@ func (cb *codeBuilder) linked() (*codeResult, error) {
 		return nil, err
 	}
 	res := cb.result()
+	for i := range res.refs {
+		if name, ok := strings.CutPrefix(res.refs[i].name, "GOT:"); ok {
+			res.refs[i].kind, res.refs[i].name = refSlot, name
+		}
+	}
 	res.refs = append(res.refs, outside...)
 	sort.SliceStable(res.refs, func(i, j int) bool { return res.refs[i].off < res.refs[j].off })
 	return res, nil
