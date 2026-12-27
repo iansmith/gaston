@@ -62,6 +62,17 @@ func banner(musl bool) string {
 		version(), machine(musl))
 }
 
+// verboseBanner is what -v prints before the commands. The configure of the
+// Boehm collector reads the line about threads, as GCC writes it, and leaves
+// them out of the library where there is none.
+func verboseBanner(musl bool) string {
+	model := "single" // the C library of this repository has no threads
+	if musl {
+		model = "posix"
+	}
+	return banner(musl) + "Thread model: " + model + "\n"
+}
+
 // answer prints what an option that only asks a question wants.
 func (o *options) answer() {
 	switch o.query {

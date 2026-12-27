@@ -151,7 +151,7 @@ func main() {
 		}
 	}
 	if opts.verbose {
-		fmt.Fprint(os.Stderr, banner(opts.musl))
+		fmt.Fprint(os.Stderr, verboseBanner(opts.musl))
 		if len(opts.inputs) == 0 {
 			return
 		}
