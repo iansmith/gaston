@@ -281,6 +281,45 @@ func alignUp(n, a int) int {
 	return (n + a - 1) / a * a
 }
 
+// bitRun is a run of bit-fields with no other member and no ":0" in between:
+// to C11 (3.14) one memory location, and what is next to it another, which a
+// second thread may write at the same time. So a store into one of them must
+// not write bytes of another member, not even with the value they had. The
+// container of a bit-field can reach over both ends of the run:
+//
+//	struct { unsigned a : 5; char c; }
+type bitRun struct {
+	sd    *StructDef
+	from  int // the byte where the run begins
+	first int // the first field that may be in it
+}
+
+// end ends the run in front of the byte to, where something else begins, and
+// begins the next one there.
+func (r *bitRun) end(to int) {
+	if r.sd.IsUnion {
+		return // its members share their bytes
+	}
+	for i := r.first; i < len(r.sd.Fields); i++ {
+		f := &r.sd.Fields[i]
+		if !f.IsBitField || f.IsPackedBits { // the latter goes by bytes
+			continue
+		}
+		f.limitStore(r.from, to)
+	}
+	r.from, r.first = to, len(r.sd.Fields)
+}
+
+// limitStore keeps stores into the bit-field f to the bytes [from, to) of the
+// struct.
+func (f *StructField) limitStore(from, to int) {
+	size, _ := scalarSize(f.Type)
+	from, to = max(from-f.ByteOffset, 0), min(to-f.ByteOffset, size)
+	if from > 0 || to < size {
+		f.StoreFrom, f.StoreTo = from, to
+	}
+}
+
 // buildStructDef lays out a struct or union following AAPCS64: members at
 // the alignment of their types, bit-fields packed into containers of their declared
 // type without straddling one, the size rounded up to the alignment. The types
@@ -294,6 +333,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		*errs = append(*errs, fmt.Sprintf("member '%s' of '%s': %v", name, n.Name, err))
 	}
 
+	run := bitRun{sd: sd}
 	for _, child := range n.Children {
 		sd.Variable = sd.Variable || variablyModified(typeOf(child), defs)
 		packed := sd.IsPacked || child.IsPacked
@@ -311,6 +351,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			_, align, _ := layoutOf(typeOf(child), defs)
 			if child.BitWidth < 0 { // ":0" closes the container; no packing changes where
 				pos, bit = alignUp(bytes(), align), 0
+				run.end(pos)
 				end = max(end, pos)
 				sd.Align = max(sd.Align, align)
 				continue
@@ -403,7 +444,9 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			continue
 		}
 		f.ByteOffset, f.ByteSize = off, size
+		run.end(off)
 		sd.Fields = append(sd.Fields, f)
+		run = bitRun{sd: sd, from: off + size, first: len(sd.Fields)}
 		pos, bit = off+size, 0
 		end = max(end, pos)
 	}
@@ -411,6 +454,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		sd.Align = n.Align
 	}
 	sd.Size = alignUp(end, sd.Align)
+	run.end(sd.Size)
 	if n.Transparent && len(n.Children) > 0 {
 		// Its first member alone, in whose way arguments travel.
 		first := *n.Children[0]

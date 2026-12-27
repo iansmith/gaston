@@ -332,6 +332,27 @@ func bitPieces(f *StructField) []bitPiece {
 	if !f.IsPackedBits {
 		return []bitPiece{{kind: unsignedKind(f.Type), lo: f.BitOffset, n: f.BitWidth}}
 	}
+	return bytePieces(f)
+}
+
+// storePieces are the memory units to write for a store into a bit-field: its
+// container if no other member has a part of it, and otherwise the smallest
+// unit that holds the bit-field, or its bytes.
+func storePieces(f *StructField) []bitPiece {
+	if f.StoreTo == 0 {
+		return bitPieces(f)
+	}
+	for _, kind := range []TypeKind{TypeUnsignedChar, TypeUnsignedShort, TypeUnsignedInt} {
+		size, _ := scalarSize(kind)
+		off := f.BitOffset / 8 / size * size
+		if lo := f.BitOffset - off*8; lo+f.BitWidth <= size*8 && off >= f.StoreFrom && off+size <= f.StoreTo {
+			return []bitPiece{{kind: kind, off: off, lo: lo, n: f.BitWidth}}
+		}
+	}
+	return bytePieces(f)
+}
+
+func bytePieces(f *StructField) []bitPiece {
 	var out []bitPiece
 	for done, bit := 0, f.BitOffset; done < f.BitWidth; {
 		p := bitPiece{kind: TypeUnsignedChar, off: bit / 8, lo: bit % 8, valueBit: done}
@@ -373,7 +394,7 @@ func (g *irGen) loadBits(lv lval) IRAddr {
 }
 
 func (g *irGen) storeBits(lv lval, val IRAddr) IRAddr {
-	for _, p := range bitPieces(lv.bf) {
+	for _, p := range storePieces(lv.bf) {
 		bits := g.extendBits(val, p.valueBit, p.n, false)
 		if p.lo > 0 {
 			bits = g.binTemp(IRShl, bits, constAddr(p.lo))
