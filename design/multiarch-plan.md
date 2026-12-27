@@ -99,7 +99,7 @@ These are a starting point; the contract agent settles the signatures. Rules it 
 | # | Agent | Runs | Produces |
 |---|---|---|---|
 | 0 | Oracle | first, on the unmodified base | `cmd/abicheck`, gate script, mutant list, frozen digests |
-| 1 | Contract | alone, after 0 | `target.go`, arm64 adapter, file splits; move-only commits kept apart |
+| 1 | Contract | drafted beside 0, merged after it | `target.go`, arm64 adapter, file splits; move-only commits kept apart |
 | 2 | Contract critic | after 1, read-only | attack on section 2 rules 1-5; the lanes wait for its verdict |
 | 3 | ASM lane | parallel | assembler behind `asmArch` |
 | 4 | CODE lane | parallel | code generator behind `codeArch` |
@@ -167,7 +167,8 @@ work changes most is the one least covered. `cmd/abicheck` closes that, digestin
 **The oracle has to be shown to see.** The oracle agent writes about 30 one-line faults, at least one per
 contract hook (wrong LO12 mask, JUMP_SLOT for GLOB_DAT, PLT entry off by 4, tpOffset without alignment, TLSDESC not
 relaxed, CFA column, nop fill, one swapped encoder, reordered relocations...). Each must turn G1 red. A fault that
-survives is a hole: add a case, freeze again. This is done before the contract step, or it proves nothing.
+survives is a hole: add a case, freeze again. The mutants are changes to the base, so the contract
+may be drafted meanwhile, but nothing of it is merged before every mutant is caught.
 
 **Traps**
 - Messages and `__FILE__` contain the checkout's path, so digests from two worktrees differ. All gating is in one
@@ -181,7 +182,7 @@ survives is a hole: add a case, freeze again. This is done before the contract s
 - `/tmp`-style symlinked corpora do not work: hostcheck walks with WalkDir, which does not follow a link. Hard-link them.
 
 **G2, once, on the integrated branch:** `checkall -buildsys -randprog` with 200 new seeds, then the seven AMD64
-checks on the PR. With equal digests this is confirmation, and it covers what no digest sees: tests of internals,
+checks, started by workflow_dispatch on the pushed integration branch, since there is no PR yet. With equal digests this is confirmation, and it covers what no digest sees: tests of internals,
 package builds, crash sweep.
 **Speed:** time of `cmd/muslbuild` and of linking libc.so, five runs each, base against tip; more than 5% slower is a finding.
 
