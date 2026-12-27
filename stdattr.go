@@ -186,7 +186,7 @@ func (l *lexer) stdAttribute(spec *stdSpec) bool {
 		if a, ok := l.standardAttr(name, arg, hasArg); ok {
 			spec.attrs = append(spec.attrs, a)
 		}
-	case prefix == "gnu" && attrKinds[name] == 0 && name != "mode" && name != "vector_size" && !unsupportedAttrs[name] && !ignoredAttrs[name]:
+	case prefix == "gnu" && attrKinds[name] == 0 && name != "mode" && name != "vector_size" && !refusedAttr(name) && !ignoredAttrs[name]:
 		l.warn("'gnu::" + name + "' scoped attribute directive ignored") // no attribute of gcc's
 	case prefix == "gnu":
 		a, ok := l.attribute(name, argPos, arg, hasArg)

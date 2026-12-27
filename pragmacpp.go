@@ -179,9 +179,11 @@ var knownPragmas = map[string]bool{
 	"message": true, "scalar_storage_order": true, "region": true, "endregion": true,
 }
 
+// knownGCCPragmas are the names behind "#pragma GCC" that every target of gcc has.
+// frontArch.pragmas has the others.
 var knownGCCPragmas = []string{
 	"poison", "system_header", "dependency", "warning", "error", "pch_preprocess", // the preprocessor's
-	"diagnostic", "optimize", "target", "push_options", "pop_options", "reset_options", "visibility", "ivdep", "unroll", "aarch64",
+	"diagnostic", "optimize", "target", "push_options", "pop_options", "reset_options", "visibility", "ivdep", "unroll",
 }
 
 func init() {
@@ -205,7 +207,7 @@ func (p *preprocessor) unknownPragma(toks []ppTok, line int) bool {
 	}
 	switch {
 	case knownPragmas[first]:
-	case first == "GCC" && slices.Contains(knownGCCPragmas, second):
+	case first == "GCC" && (slices.Contains(knownGCCPragmas, second) || slices.Contains(tgt.front.pragmas(), second)):
 	case first == "STDC" && second == decimalPragma:
 		p.decimalConstants(toks[2:], line)
 	default:
