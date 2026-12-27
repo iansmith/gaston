@@ -72,6 +72,9 @@ type typeFacts struct {
 	// vectorModes are the sizes of vectors, in bytes, that gcc has a machine mode
 	// for: __attribute__((mode(V4SI))).
 	vectorModes []int
+	// vectorTag begins the tags of the vector types that targetBuiltins has, ""
+	// without any. No identifier can begin with it, and messages show it.
+	vectorTag string
 }
 
 // targets are those that --target= can name; the first is the default.
@@ -568,7 +571,7 @@ type targetBuiltins interface {
 	// declare gives a file the types; typeUsed is called for each typedef name
 	// that it uses, and parsed at its end.
 	declare(l *lexer)
-	// vector is the vector type with the tag ownVectorPrefix + name, nil if there
+	// vector is the vector type with the tag typeFacts.vectorTag + name, nil if there
 	// is none.
 	vector(name string) *vecType
 	typeUsed(l *lexer, name string, ct *CType)
