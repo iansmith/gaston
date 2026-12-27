@@ -195,3 +195,8 @@ uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
 static inline uint8x16_t g(uint8x16_t a) { return vaesmcq_u8(a); }
 __attribute__((target("+aes")))
 uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <stdarg.h>
+#define O(m) __builtin_offsetof(__builtin_va_list, m)
+long o[] = { O(__stack), O(__gr_top), O(__vr_top), O(__gr_offs), O(__vr_offs), sizeof(va_list), _Alignof(va_list) };
+int f(int n, ...) { va_list a; va_start(a, n); int r = a.__gr_offs + a.__vr_offs + (a.__stack != a.__gr_top) + (a.__vr_top != 0); va_end(a); return r; }

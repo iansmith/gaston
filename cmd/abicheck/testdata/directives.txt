@@ -51,3 +51,10 @@ ldr x0, =0x1111111111111111; .section .text.b,"ax"; ldr x0, =0x2222222222222222;
 .irp r, x0, x1, x30, xzr; .irp s, x2, sp; add \r, \s, #1; .endr; .endr
 .irpc n, 0123456789; stp x\n, x3\()\n, [sp, #-16]!; .endr
 .irpc n, 0123456789; stp x\n, x2\n, [sp, #-16]!; .endr
+f: .cfi_startproc; .cfi_return_column 17; nop; .cfi_endproc
+.text; nop; .byte 1; .balign 16; nop
+.text; nop; .byte 1, 2; .balign 16; nop; .byte 1, 2, 3; .p2align 4; nop
+.text; .byte 1; .balign 2; .byte 1, 2; .p2align 3; .byte 5
+.section .text.x,"ax"; .byte 1; .balign 32, , 40; nop; .byte 1; .balign 32, , 2; nop; .byte 9; .balign 8, 7
+.text; 1: nop; .uleb128 2f - 1b; .balign 16; 2: nop; .byte 1; .balign 16; nop
+.text; 1: nop; .uleb128 2f - 1b; .byte 1, 2; .p2align 5; 2: nop; .uleb128 3f - 1b; .zero 200; .balign 8; 3: ret

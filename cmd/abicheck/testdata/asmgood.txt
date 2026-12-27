@@ -27,3 +27,21 @@ void f(char *p) { asm("prfm pldl1keep, [%0]\n\tldxr w9, [%0]\n\tstlxr w10, w9, [
 int f(void) { asm("b 1f\n0: nop\n1: b 0b\n\t.balign 16\n\t.inst 0xd503201f"); asm(".cfi_remember_state\n.cfi_restore_state"); return 0; }
 int f(int a) { asm("sub %w0, %w0, %n1" : "+r"(a) : "J"(-4095)); asm("prfm pldl1keep, %a0" :: "p"(&a)); return a; }
 int f(int a) { asm("prfm pldl1keep, %a0" :: "p"(&a)); return a; }
+int f(int a) { asm("add %w0, %w0, %1" : "+r"(a) : "J"(0)); return a; }
+int f(int a) { asm("add %w0, %w0, %1" : "+r"(a) : "J"(1)); return a; }
+int f(int a) { asm("sub %w0, %w0, %1" : "+r"(a) : "I"(0)); asm("sub %w0, %w0, %1" : "+r"(a) : "I"(0xfff000)); return a; }
+int f(int a) { asm("sub %w0, %w0, %1" : "+r"(a) : "I"(4097)); return a; }
+long f(long a) { asm("and %0, %0, %1" : "+r"(a) : "L"(0xff00ff00ff00ff00)); asm("and %w0, %w0, %1" : "+r"(a) : "K"(0xff00ff)); asm("mov %0, %1" : "=r"(a) : "N"(0x12340000)); asm("mov %w0, %1" : "=r"(a) : "M"(0x1234)); return a; }
+long f(long a) { asm("and %0, %0, %1" : "+r"(a) : "L"(5)); return a; }
+long f(long a) { asm("mov %0, %1" : "=r"(a) : "N"(0x123456)); return a; }
+long f(long a) { asm("str %x1, [%0]" :: "r"(&a), "Z"(0)); asm("str %x1, [%0]" :: "r"(&a), "rZ"(0)); return a; }
+long f(long a) { asm("str %x1, [%0]" :: "r"(&a), "Z"(1)); return a; }
+int f(int a) { asm goto("cbz %w0, %l1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %l[out]" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %a1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %c1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %x1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %w1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %n1" :: "r"(a) :: out); return 1; out: return 0; }
+long f(void) { long r; asm("adrp %0, %a1\n\tadd %0, %0, :lo12:%a1" : "=r"(r) : "S"(&ext)); asm("adrp %0, %c1" : "=r"(r) : "S"(&ext)); return r; }

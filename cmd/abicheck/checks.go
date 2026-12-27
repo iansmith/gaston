@@ -16,7 +16,7 @@ const corpus = "third-party/conformance/corpus"
 
 // minLines is what a complete list has at least. It is set a little below what
 // the list has: raise it with new checks.
-const minLines = 38200
+const minLines = 38700
 
 // checks are the parts of the list. Their directories have their names.
 var checks = []struct {
