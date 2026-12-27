@@ -1,0 +1,263 @@
+# One program a line, which gcc 13 accepts and gaston must.
+void f(int n) { struct S { char c; _Alignas(16) int a[n]; } s; }
+void f(int n) { struct S { int a[n]; }; _Alignas(32) struct S s; }
+void f(int n) { struct S { int a[n]; }; struct S s __attribute__((aligned(256))); }
+void f(int n) { struct S { char c; int a[n] __attribute__((aligned(16))); } s; }
+void f(int n) { struct S { int a[n]; } __attribute__((aligned(64))) s; }
+int f(int n) { struct S { int x[n]; int y; }; enum { K = _Alignof(struct S) }; return K; }
+int f(int n) { struct S { int x[n]; int y; } s; _Static_assert(__alignof__(s) == 4, ""); return 0; }
+void f(int n) { struct A { int a[n]; } *a = __builtin_alloca(sizeof *a); a->a[0] = 1; }
+int f(int n) { struct A { int k; struct { int a[n]; int z; }; } a; a.z = 1; return a.z; }
+int f(int n) { struct A { int k; union { int a[n]; int z; }; } a; a.z = 1; return a.z; }
+void f(int n) { struct A { int a[n]; } a[3]; a[1].a[0] = 1; }
+void f(int n) { struct A { int a[n]; } a[n]; a[1].a[0] = 1; }
+void f(int n) { struct A { int a[n]; }; typedef struct A T[n][2]; T t; t[1][1].a[0] = 1; }
+void f(int n) { struct A { int a[n]; } a; asm volatile ("" : : "m"(a)); }
+void f(int n) { struct A { int a[n]; } a; asm volatile ("" : "=m"(a)); }
+void g(); void f(int n) { struct A { int a[n]; int k; } a, b; g(a = b); }
+void f(int n) { struct A { struct I { int a[n]; } i[n]; int k; } a, *b = &a; a.i[0] = b->i[1]; }
+int f(int n) { struct A { int a[n]; int k; } a, b; return (a = b).k; }
+void f(int n) { struct A { struct I { int a[n]; } i; int k; } a, b; a.i = b.i; struct I z; z = a.i; b.i = z; }
+void f(int n) { volatile struct A { int a[n]; } a, b, c; a = b = c; }
+void f(int n) { struct S { _Atomic int a[n]; int k; } s; }
+void f(int n) { struct S { int a[n]; _Atomic int k; } s; s.k = 1; s.k++; }
+void f(int n) { struct S { int a[n]; }; _Atomic struct S *p; }
+void f(int n) { struct S { int a[n]; }; struct Q { _Atomic(struct S) q; }; }
+void f(int n) { struct A { int a[n]; } a; __auto_type b = a.a; b[0] = 1; }
+void f(int n) { struct A { int a[n]; } a; __auto_type b = &a; b->a[0] = 1; }
+void f(int n) { struct A { int a[n]; } a, b; __builtin_memcpy(&a, &b, sizeof a); }
+void f(int n) { struct A { int a[n]; int b : 3; int c : 5; } a; a.b = 1; a.c = 2; }
+void f(int n) { struct S { int a[({ int z = n; z + 1; })]; } s; s.a[0] = 0; }
+void f(int n) { struct S { int a[sizeof(struct Q { int b[n]; })]; } s; struct Q q; }
+int f(int n, void *p) { return ((struct { int k; int a[n]; int z; } *)p)->z; }
+void f(int n) { struct A { int a[n]; } a; (void)a; }
+void f(int n) { struct A { int a[n]; } a; (struct A)a; }
+void f(int n) { struct A { int a[n]; } a, b, c; a = b = c; }
+int f(int n) { struct A { int a[n]; } a; return sizeof(__builtin_choose_expr(1, a, 0)); }
+void g(void *); void f(int n) { struct A { int a[n]; } a __attribute__((cleanup(g))); }
+void f(int n) { struct A { char c; int (*k)[n]; } a; __builtin_clear_padding(&a); }
+void g(); void f(int n) { struct A { int a[n]; int k; } a; g((n++, a)); }
+int f(int n) { struct A { int a[n]; } a; return (0, a).a[0]; }
+void f(int n) { struct A { int a[n]; } a, b; b = (n++, a); }
+void f(int n) { struct S { _Complex double a[n]; int k; } s; }
+void g(void *, struct A *); void f(int n) { struct A { int a[n]; } a, b; g(0, (void *)(n ? &a : &b)); }
+void f(int n) { struct A { int a[n]; } a; const struct A b = {}; a = n ? a : b; }
+int f(int n) { struct A { int a[n]; } a; const struct A b = {}; return sizeof(n ? a : b); }
+void f(int n) { struct A { int a[n]; } a, b, c; c = *(n ? &a : &b); }
+void f(int n) { struct A { int a[n]; } a, b, c, d; d = c = n ? a : b; }
+void f(int n) { struct A { int a[n]; } a, b, c; c = (n ? a : b, a); }
+void f(int n) { struct A { int a[n]; } a, c; const struct A b = {}; c = n ? a : b; }
+int f(int n) { struct A { int a[n]; int k; } a, b; return sizeof(n ? a : b); }
+void f(int n) { struct A { int a[n]; int k; } a, b, c; c = ({ n ? a : b; }); }
+void f(int n) { struct A { int a[n]; } a, b, c; c = n ? a : b; }
+void f(int n) { struct A { int a[n]; int k; } a, b; (void)(n ? a : b); }
+int f(int n) { struct A { int a[n]; int k; } *a = 0, b; return (a ?: &b)->k; }
+void f(int n) { struct A { enum { Q = 3 } e; int a[n + Q]; } a; }
+void f(int n) { struct A { int k; struct B { int a[n]; } *p; } a = { 1, 0 }; }
+void f(int n) { struct A { int a[n]; int k; }; void g(struct A *); g(0); }
+void f(int n) { struct A; struct A *p; struct A { int a[n]; }; p = 0; struct A x; }
+int f(int n) { struct A; struct A *p; struct A { int a[n]; } x; p = &x; return sizeof(*p); }
+int f(int n) { struct A { int a[n]; } a; return _Generic(a, int: 1, default: 2); }
+int f(int n) { struct A { int a[n]; } a; return _Generic(a.a, int *: 1, default: 2); }
+int f(int n) { struct A { int a[n]; int k; } a; return _Generic(1, int: a, default: 0).k; }
+void f(int n) { L: ; struct S { int a[n]; } s; if (n) goto L; }
+void f(int n) { void *p = &&L; goto *p; { struct S { int a[n]; } s; L: ; } }
+void f(int n) { { struct S { int a[n]; } s; goto L; } L: ; }
+int f(int n) { if (sizeof(struct A { int a[n]; }) > 8) { struct A x; return sizeof x; } return 0; }
+void f(int n) { struct A { int a[n]; } a; gg(1, a); }
+void f(int n) { struct S { int a[n]; } s[2] = { }; }
+void f(int n) { struct S { int a[n]; } s = { }; }
+void f(int n) { struct S { int (*p)[n]; int k; } s = { 0, 1 }; }
+extern inline int f(int n) { struct A { int a[n]; } a; return sizeof a; }
+inline int f(int n) { struct A { int a[n]; } a; return sizeof a; }
+extern void g(void); int f(int n) { extern int h(struct A { int a[n]; } *); return h(0); }
+void f(int n) { struct A { int a[n]; } a; if (n) goto L; a.a[0] = 1; L: a.a[0] = 2; }
+void f(int n) { struct { int a[n]; }; }
+void f(int n) { struct A { int a[n]; } __attribute__((may_alias)) a; }
+void f(int n) { struct A { int a[n]; _Static_assert(1, "x"); int k; } a; }
+void f(_Bool e) { struct S { int a[e]; } s; }
+void f(int n) { struct A { int k; int a[n]; } a = {}; struct B { int b[a.k + 1]; } b; b.b[0] = 1; }
+void f(char e) { struct S { int a[e]; } s; }
+void f(void) { const int z = 0; struct S { int a[z]; } s; }
+void f(void) { enum E { A, B } e = B; struct S { int a[e]; } s; }
+void f(int n) { struct S { int a[n]; int fam[]; }; }
+void f(int n) { struct S { int a[n]; int fam[]; } s; }
+void f(__int128 e) { struct S { int a[e]; } s; }
+void f(unsigned long long e) { struct S { int a[e]; } s; }
+void f(int n) { struct S { int k; int a[][n]; }; }
+void f(int n) { struct S { int x[n]; struct S *s; }; }
+void f(int n) { struct S { int a[n]; int fam[0]; } s; }
+void f(int n) { struct S { char c; int a[n]; } __attribute__((ms_struct)) s; }
+void f(int n) { { struct A { int a[n]; } a; { goto L; } L: ; } }
+long f(int n) { struct A { int a[n]; } a; return __builtin_object_size(&a, 0); }
+int f(int n) { struct S { char a; int x[n]; char b; }; return __builtin_offsetof(struct S, b); }
+int f(int n) { struct S { char a; int x[n]; char b; }; switch (n) { case __builtin_offsetof(struct S, x): return 1; } return 0; }
+int f(int n) { struct S { char a; int x[n]; char b; }; enum { K = __builtin_offsetof(struct S, x) }; return K; }
+int f(int n) { struct S { char a; int x[n]; char b; }; _Static_assert(__builtin_offsetof(struct S, x) == 4, "x"); return 0; }
+void f(int n) { struct S { char c; int a[n]; } __attribute__((packed)) s; }
+void f(int n) { struct A { int a[n]; } __attribute__((packed, aligned(2))) a; }
+int f(int n, struct { int k; int a[n]; } s[][n]) { return s[1][1].k; }
+int f(int n, struct { int k; int a[n]; } s[]) { return s[1].k; }
+void f(int n) { struct S { int a[n]; }; void (*g)(struct S x) = 0; struct S s; g(s); }
+void f(int n) { struct S { int a[n]; }; void g(struct S x); struct S s; g(s); }
+int f(int n, int (*g)(struct { int a[n]; } *)) { return g(0); }
+void f(n, s) int n; struct S { int a[n]; } s; { }
+void f(int n, struct S { int a[n]; } s);
+void f(int n, struct S { int a[*]; } s);
+void f(int n, struct S { int a[*]; } *s);
+int f(int n, struct S { int a[n]; } s) { return sizeof s; }
+void f(int n, struct { int k; int a[n]; } s[static 2]) { s[1].k = 1; }
+void f(int n, struct { int a[n]; } s) { }
+void f(int n, struct S { int a[n]; } *s) { s->a[0] = 1; }
+void f(int n, struct S { int a[n]; } s) { }
+int f(int n, union { int k; int a[n]; } u) { return u.k; }
+long f(int n) { struct A { int a[n]; } *a = 0, *b = a + 1; return b - a; }
+void f(int n) { struct A { int a[n]; }; static struct A *p = 0; }
+void f(int n) { struct S { int a[n]; }; auto struct S s; }
+void f(int n) { struct S { int a[n]; }; register struct S s; }
+void f(int n) { struct S { int *restrict a[n]; int k; } s, t; s = t; }
+void f(int n) { struct A { int a[n]; int k; }; struct A *(*g)(void) = 0; g()->k = 1; }
+typeof(int) f(int n, struct S { int a[n]; } *p) { return sizeof(*p); }
+int f(int n) { struct S { int x[n]; int y[3]; } s; enum { K = sizeof(s.y) }; return K; }
+int f(int n) { struct S { int x[n]; int y; } s; enum { K = sizeof(s.y) }; return K; }
+void f(int n) { struct A { int a[n]; }; int b[sizeof(struct A)]; }
+void f(int n) { struct A { int j; int a[n]; int k; }; static int p = _Alignof(struct A); }
+void f(int n) { struct A { int j; int a[n]; int k; }; static struct A *p[3]; }
+void f(int n) { struct A { int j; int a[n]; int k; }; static int p = __builtin_offsetof(struct A, a); }
+void f(int n) { struct S { int a[n]; }; static struct S *p; p = 0; }
+void f(int n) { struct A { int a[n]; }; static struct { struct A *p; int k; } s; }
+void g(); void f(int n) { struct A { int a[n]; int k; } a; g(({ a; })); }
+int f(int n) { return ({ struct A { int a[n]; int k; } a; a.k = 3; a; }).k; }
+int f(int n) { return sizeof(({ struct A { int a[n]; int k; } a; a; })); }
+void g(); void f(int n) { g(({ struct A { int a[n]; int k; } a; a; })); }
+void f(int n) { typeof(({ struct A { int a[n]; int k; } a; a; })) b; b.k = 1; }
+void f(int n) { struct A { int a[n]; } a, b; b = ({ a; }); }
+struct S; void f(int n) { struct S { int a[n]; } s; }
+void f(long n) { struct S { int a[1L<<40][1L<<40][n]; } s; }
+void f(int n) { struct S { struct { int b[n]; } a[n]; int z; } s; s.a[1].b[1] = 0; s.z = 1; }
+void f(int n) { switch (n) { case 0: { struct S { int a[n]; } s; break; } case 1: ; } }
+int f(int n) { struct A { int a[n]; int k; } a; a.k = 0; return __sync_fetch_and_add(&a.k, 1) + __atomic_load_n(&a.k, 5); }
+typedef struct { int k; } K; int f(int n, K k) { struct S { int a[n]; K k; } s; s.k = k; return s.k.k; }
+void f(int n) { struct A { int a[n]; }; typedef struct A F(void); typedef void G(struct A); }
+void f(int n) { typeof(struct A { int a[n]; }) b; struct A c; }
+void f(int n) { struct A { int a[n]; } a; typeof(a) b; __typeof__(a.a) c; b = a; }
+int f(int n) { struct A { int a[n]; } a; return __builtin_types_compatible_p(typeof(a), struct A); }
+void f(int n) { union U { int *a; int c[n]; } __attribute__((transparent_union)); }
+void f(int n) { union U { int a[n]; char c; } u; }
+void f(int n) { struct S { struct T { int a[n]; }; int k; } s; }
+void g(); void f(int n) { struct A { int a[n]; } a; g(1, a); }
+void f(int n, ...) { struct A { int a[n]; int k; } a, b; __builtin_va_list ap; __builtin_va_start(ap, n); a = b = __builtin_va_arg(ap, struct A); }
+void f(int n, ...) { struct A { int a[n]; int k; }; __builtin_va_list ap; __builtin_va_start(ap, n); __builtin_va_arg(ap, struct A); (void)__builtin_va_arg(ap, struct A); }
+void f(int n, ...) { struct A { int a[n]; int k; } *a; __builtin_va_list ap; __builtin_va_start(ap, n); a = __builtin_va_arg(ap, struct A *); }
+void f(int n, ...) { struct A { int a[n]; } a; __builtin_va_list ap; __builtin_va_start(ap, n); a = __builtin_va_arg(ap, struct A); }
+void g(int, ...); void f(int n) { struct A { int a[n]; } a; g(1, a); }
+void f(int n) { volatile struct A { int a[n]; } a, b, c; c = n ? a : b; }
+void f(int n) { volatile struct S { int a[n]; int k; } s, t; s = t; }
+void f(int n, int m) { struct S { int a[n][m]; } s; s.a[1][1] = 0; }
+void f(int n) { struct A { int a[n]; }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; enum { E = __builtin_offsetof(S, a) }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int a[sizeof s]; a[0] = 1; (void)a; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S *p = 0; long d = (long)&((S *)0)->z; (void)d; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; static S *p; p = 0; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s, *p = &s; long d = &p[1] - p; (void)d; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = __builtin_constant_p(sizeof s); (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_memset(&s, 0, sizeof s); __builtin_memcpy(&s, &s, sizeof s); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __atomic_store_n(&s.z, 3, 0); __atomic_fetch_add(&s.z, 1, 5); __sync_fetch_and_add(&s.z, 1); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_clear_padding(&s.z); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S *p = __builtin_assume_aligned(&s, 4); (void)p; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = __builtin_object_size(&s, 0) + __builtin_object_size(&s.z, 1); (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = __builtin_types_compatible_p(S, S); (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __typeof__(s) t; t = s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __typeof__(s) *t = &s; (void)t; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __typeof__(s.a) t; t[0] = 1; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; const S t = {}; s = t; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; volatile S t; t = s; s = t; t.z++; (void)t; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; register S t; t = s; (void)t.z; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S t[2] = {}; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { S x; int k; } w = {}; w.x = s; s = w.x; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { S *x; int k; } w = { &s, 3 }; w.x->z = 1; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int v[] = { s.z, sizeof s }; (void)v; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; (void)s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; (S)s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = (S)s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s.a[0]++; ++s.z; s.z <<= 2; s.z--; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int *q = s.a; *q = 1; *(s.a + 1) = 2; q = &s.a[1]; q = *&s.a; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int (*q)[n] = &s.a; (*q)[0] = 1; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = sizeof s.a + sizeof &s.a + sizeof *&s.a + sizeof s.a[0]; (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; asm volatile("" : : "m"(s)); asm volatile("" : "+m"(s)); asm volatile("" : "=m"(s)); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; asm volatile("nop" : : "m"(s)); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; asm volatile("nop" : "=m"(s.z)); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; asm volatile("nop" : "=m"(s)); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; void (*f)(S) = 0; if (n > 100) f(s); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; void (*f)() = 0; if (n > 100) f(s, s); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __auto_type t = &s; t->z = 1; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = _Generic(s.z, int: 1, default: 2); (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = _Generic(s, default: 2); (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = ({ s; }); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = ({ S t; t = s; t; }); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int q = *({ S t; t = s; t; }).a; (void)q; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int q = ({ S t; t = s; t; }).a[1] + 2; (void)q; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int q = sizeof(({ S t; t = s; t; }).a); (void)q; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int q = sizeof(({ S t; t = s; t; })); (void)q; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int q = _Alignof(__typeof__(({ S t; t; }))); (void)q; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = (0, ({ S t; t = s; t; })); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = n && ({ S t; t = s; t; }).z; (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = n ? ({ S t; t = s; t; }).z : 0; (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; while (({ S t; t = s; t.z = n--; t; }).z > 0) ; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; for (s = ({ S t; t = s; t; }); n-- > 0; s = ({ S t; t = s; t; })) ; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; do { s = ({ S t; if (n < 3) break; t; }); } while (0); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = __builtin_choose_expr(1, ({ S t; t = s; t; }).z, 2); (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = ({ S t; t = s; t; }).z, j = k; (void)j; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int v[({ S t; t.z = 3; t; }).z]; v[0] = 1; (void)v; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int v[3] = { ({ S t; t.z = 3; t; }).z, 1 }; (void)v; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct { int q; } b = { ({ S t; t.z = 3; t; }).z }; (void)b; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __extension__ ({ S t; t = s; t; }); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = __extension__ ({ S t; t = s; t; }); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = ({ S t; l: t; }); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = ({ goto l; l: s; }); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_va_list ap; if (n > 100) { s = __builtin_va_arg(ap, S); } }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_expect(s.z, 1); __builtin_prefetch(&s); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; union U { S x; int k; } u; u.x = s; s = u.x; u.k = 1; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; union U { S x; int k; } __attribute__((transparent_union)); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __attribute__((vector_size(8))) int v; (void)v; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct V { __attribute__((vector_size(16))) int v; int a[n]; } w; w.v[1] = 3; (void)w; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; typedef S T4[n][2]; T4 q; q[0][1] = s; s = q[n-1][0]; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S q[n]; q[0] = s; (void)(&q[n] - q); (void)sizeof q; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __typeof__(sizeof s) k = sizeof s; (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; long k = (char *)&s.z - (char *)&s; (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Alignas(S) char c; (void)c; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Alignas(8) S c; (void)c; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { S x; } __attribute__((packed)); (void)sizeof(struct Q); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { S x[2]; char c; } q; q.x[1] = s; q.c = 3; s = q.x[1]; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { S; int k; } q; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { struct { int b[n]; int w; }; int k; } q; q.w = 3; q.b[0] = 1; q.k = 2; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int k; int x[n]; int f[]; } q; (void)q.f; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int k; int x[n]; int f[0]; } q; (void)sizeof q.f; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int x[-n]; } q; (void)sizeof q; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int o = __builtin_offsetof(S, a[n]); (void)o; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int o = __builtin_offsetof(S, z) + __builtin_offsetof(S, a[2]); (void)o; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { S x[3]; } q; int o = __builtin_offsetof(struct Q, x[n].z); (void)o; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { char h; int b : 5; int x[n]; int c : 7; } q; q.b = 3; q.c = q.b++; q.c += 2; --q.c; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_return_address(0); s = *(S *)__builtin_alloca(sizeof(S)); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S *p = __builtin_alloca(sizeof *p); *p = s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = __builtin_classify_type(s); (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; const int k = sizeof s; int v[k]; v[0] = 1; (void)v; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; long k = sizeof(struct { S x; char y[n]; }); (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; long k = sizeof(int[sizeof(struct { char y[n]; })]); (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; s = n ? s : s, s = (n, s); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; (n ? s : s).z; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = (n ? s : s).z; (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = (s = s).z; (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = (n, s).a[1]; (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int *k = (n, s).a; (void)k; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; throwaway(s); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; double d = s.a[0] * 1.5; s.a[0] = d; s.z = d; (void)d; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S *p[2] = { &s, &s }; p[1]->z = 2; *p[0] = *p[1]; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S **pp = &(S *){ &s }; (**pp).z = 4; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; void *q = &s; ((S *)q)->z = 3; *(S *)q = s; (void)(S *)q; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; long i = (long)&s; S *p = (S *)i; p->z = 1; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; typeof(({ struct Z { int b[n]; int t; } z; z; })) y; y.t = 1; (void)y; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int k = ({ struct Z { int b[n]; int t; } z; z.t = 4; z; }).t; (void)k; }
+static void cl(void *p) { } void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __attribute__((cleanup(cl))) S t; t = s; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __attribute__((aligned(64))) S t; t = s; (void)((long)&t % 64); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __attribute__((unused)) S t; }
