@@ -47,10 +47,9 @@ var boundaryExceptions = []laneExceptions{
 		"dynlink.go": `codeBuilder codeBuilder.labels dynLinker.emitStart emitLSELibInit ldsoPrims lseFlagName lseFlagWanted
 			muslPrim*3 muslPrim.emit*2 muslPrim.name*8 muslPrim.refs*2 muslPrim.symbols*2 muslPrims selectCachePrims
 			selectLSEPrims selectPrimsOf selectQuadPrims`,
-		"dynout.go": `codeBuilder.applyFixups codeBuilder.defineLabel*2 codeBuilder.instrs*8 codeBuilder.labels*4
-			codeBuilder.resolveAddrs insn:0x6ffffff9 insn:0x6ffffffb lseFlagName*3 muslPrim.aliases muslPrim.emit
-			muslPrim.name muslPrim.refs newCodeBuilder pltEntryCode pltEntrySize pltHeader pltHeaderCode
-			rAArch64AddAbsLo12NC rAArch64AdrPrelPgHi21 rAArch64Ldst64AbsLo12NC relocInsn`,
+		"dynout.go": `codeBuilder.applyFixups codeBuilder.defineLabel*2 codeBuilder.instrs*3 codeBuilder.labels*4
+			codeBuilder.resolveAddrs lseFlagName*3 muslPrim.aliases muslPrim.emit muslPrim.name muslPrim.refs
+			newCodeBuilder`,
 		"linker.go": `codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel*3 codeBuilder.instrs*2 codeBuilder.labels*12
 			codeBuilder.resolveAddrs emitMuslPrims emitPicolibcRuntime lseFlagName*5 lseFlagWanted muslPrim
 			muslPrim.aliases muslPrim.emit*2 muslPrim.name*3 muslPrim.refs*2 selectCachePrims selectFenvPrims
@@ -78,5 +77,5 @@ var pendingHooks = map[string]string{
 	"ASM":   "asmArch.directives asmArch.instruction asmInsn.encode asmInsn.pending asmInsn.resolve asmInsn.sizes",
 	"CODE":  "codeArch.genCode",
 	"FRONT": "frontArch.headers",
-	"LINK":  "linkArch.routines linkRoutine.code pltShape.write",
+	"LINK":  "linkArch.routines linkRoutine.code",
 }

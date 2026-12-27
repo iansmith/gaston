@@ -51,7 +51,7 @@ func (l execLayout) sections() []execSection {
 		data = l.tlsStart
 	}
 	all := []execSection{
-		{".text", elf.SHT_PROGBITS, alloc | elf.SHF_EXECINSTR, l.codeBase, l.codeOff, l.codeSize, 4},
+		{".text", elf.SHT_PROGBITS, alloc | elf.SHF_EXECINSTR, l.codeBase, l.codeOff, l.codeSize, tgt.codeAlign},
 		{".rodata", elf.SHT_PROGBITS, alloc, l.rodataBase, l.rodataOff, l.rodataSize, 16},
 		{".data", elf.SHT_PROGBITS, write, l.dataBase, l.dataOff, data, 16},
 	}

@@ -376,12 +376,7 @@ func (l *dynLinker) pltSize() uint64 {
 func (l *dynLinker) layoutCode() {
 	cb := newCodeBuilder(nil)
 	l.cb = cb
-	if len(l.pltSyms) > 0 {
-		cb.instrs = append(cb.instrs, pltHeaderCode[:]...)
-		for range l.pltSyms {
-			cb.instrs = append(cb.instrs, pltEntryCode[:]...)
-		}
-	}
+	cb.instrs = make([]uint32, l.pltSize()/4) // written by finishPLT
 	for _, p := range l.prims {
 		cb.defineLabel(p.name)
 		for _, alias := range p.aliases {
@@ -678,8 +673,8 @@ const (
 
 // Tags that debug/elf has no names for.
 const (
-	dtRelaCount = 0x6ffffff9
-	dtFlags1    = 0x6ffffffb
+	dtRelaCount elf.DynTag = 0x6ffffff9
+	dtFlags1    elf.DynTag = 0x6ffffffb
 )
 
 // dynamicEntries makes the contents of .dynamic: pairs of a tag and a value.
@@ -911,10 +906,10 @@ func (l *dynLinker) apply() error {
 	if err := l.cb.applyFixups(); err != nil {
 		return fmt.Errorf("linker: fixups: %w", err)
 	}
+	copy(l.text.bytes, wordBytes(l.cb.instrs))
 	if err := l.finishPLT(); err != nil {
 		return err
 	}
-	copy(l.text.bytes, wordBytes(l.cb.instrs))
 	if err := l.walk(); err != nil {
 		return err
 	}
@@ -970,34 +965,22 @@ func (l *dynLinker) apply() error {
 	return l.fillEhFrameHdr()
 }
 
-// finishPLT completes the PLT and fills the part of the GOT that belongs to it.
-// Until a function is bound its slot leads to the header.
+// finishPLT writes the PLT and fills the part of the GOT that belongs to it. The
+// target says where the slot of a function leads until it is bound.
 func (l *dynLinker) finishPLT() error {
 	if len(l.pltSyms) == 0 {
 		return nil
 	}
 	le := binary.LittleEndian
-	set := func(at int, slot uint64) error {
-		for i, rtype := range []uint32{rAArch64AdrPrelPgHi21, rAArch64Ldst64AbsLo12NC, rAArch64AddAbsLo12NC} {
-			insn, err := relocInsn(l.cb.instrs[at+i], rtype, l.codeBase+uint64(at+i)*4, slot)
-			if err != nil {
-				return fmt.Errorf("linker: the PLT: %w", err)
-			}
-			l.cb.instrs[at+i] = insn
-		}
-		return nil
-	}
-	if err := set(1, l.gotPlt.addr+16); err != nil {
+	plt := tgt.link.plt()
+	if err := plt.write(l.text.bytes, l.codeBase, l.gotPlt.addr, len(l.pltSyms)); err != nil {
 		return err
 	}
 	rela := l.byName[".rela.plt"]
 	rela.info = uint32(l.gotPlt.index)
 	for i, s := range l.pltSyms {
-		off := tgt.link.plt().gotHeader + 8*uint64(i)
-		if err := set((pltHeader+i*pltEntrySize)/4, l.gotPlt.addr+off); err != nil {
-			return err
-		}
-		le.PutUint64(l.gotPlt.data[off:], tgt.link.plt().lazy(l.codeBase, i))
+		off := plt.gotHeader + 8*uint64(i)
+		le.PutUint64(l.gotPlt.data[off:], plt.lazy(l.codeBase, i))
 		le.PutUint64(rela.data[24*i:], l.gotPlt.addr+off)
 		le.PutUint64(rela.data[24*i+8:], uint64(s.dynIndex)<<32|uint64(tgt.link.dyn().jumpSlot))
 	}
