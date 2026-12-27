@@ -89,6 +89,11 @@ type pkg struct {
 
 var configureCC = []string{"CC={cc}"}
 
+// configurePIE is for a program that loads libraries while it runs: gaston's
+// are static unless they are asked for or use a shared library. Where gcc is
+// the compiler these options are its default.
+var configurePIE = []string{"CC={cc} -fPIE -pie"}
+
 // busybox builds BusyBox with its own Makefile, which is Kbuild, and runs its
 // testsuite. The config step (a script of workloads/) is defconfig without tc,
 // and what the build needs of the host; the test step gives the testsuite's
@@ -126,18 +131,18 @@ func gitPackage() pkg {
 // kernel's headers.
 func opensslPackage() pkg {
 	return pkg{name: "openssl", dir: "openssl-3.0.15", steps: []step{
-		{name: "configure", env: configureCC, argv: []string{"sh", "-s"}, input: "buildsys-openssl-config.sh"},
+		{name: "configure", env: configurePIE, argv: []string{"sh", "-s"}, input: "buildsys-openssl-config.sh"},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "test", argv: []string{"sh", "-s", "--", "{j}"}, input: "buildsys-openssl-test.sh", wants: " recipes\n"},
 	}}
 }
 
-// python builds CPython as a static program with the C modules of its
-// standard library built in, and runs a slice of its test suite (scripts of
+// python builds CPython, which loads the C modules of its standard library,
+// and runs a slice of its test suite (scripts of
 // workloads/ for the configure and the test step).
 func pythonPackage() pkg {
-	return pkg{name: "python", dir: "Python-3.12.7", needs: "zlib", steps: []step{
-		{name: "configure", env: []string{"CC={cc}", "ZLIB_CFLAGS=-I{zlib}", "ZLIB_LIBS=-L{zlib} -lz"},
+	return pkg{name: "python", dir: "Python-3.12.7", needs: "zlib-shared", steps: []step{
+		{name: "configure", env: []string{configurePIE[0], "ZLIB_CFLAGS=-I{zlib-shared}", "ZLIB_LIBS=-L{zlib-shared} -Wl,-rpath,{zlib-shared} -lz"},
 			argv: []string{"sh", "-s"}, input: "buildsys-python-config.sh"},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "test", argv: []string{"sh", "-s", "--", "{j}"}, input: "buildsys-python-test.sh", wants: " modules\n"},
@@ -294,7 +299,7 @@ var packages = []pkg{
 	{name: "sqlite-shared", dir: "sqlite-autoconf-3460100", steps: []step{
 		// The program loads extensions, which a static one cannot; gaston's
 		// are static unless they are asked for or use a shared library.
-		{name: "configure", env: []string{"CC={cc} -fPIE -pie"}, argv: []string{"./configure", "--disable-readline", "--disable-editline"}},
+		{name: "configure", env: configurePIE, argv: []string{"./configure", "--disable-readline", "--disable-editline"}},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "run", argv: []string{"./sqlite3", ":memory:"},
 			input: "buildsys-sqlite.sql", output: "buildsys-sqlite.out"},

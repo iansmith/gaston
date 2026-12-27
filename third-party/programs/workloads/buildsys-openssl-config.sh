@@ -14,6 +14,6 @@ test -d /usr/include/aarch64-linux-gnu/asm
 ln -s /usr/include/aarch64-linux-gnu/asm kernel/asm
 
 # With the assembly of the target, .S files that its Perl scripts write.
-# no-pic: the libraries are static and so are the programs. CFLAGS replaces
+# Its libraries are shared, and its programs use them. CFLAGS replaces
 # the target's -O3, for the time the reference build takes.
-./Configure linux-aarch64 no-shared no-dso no-pic CFLAGS=-O0 "CPPFLAGS=-I$PWD/kernel"
+./Configure linux-aarch64 CFLAGS=-O0 "CPPFLAGS=-I$PWD/kernel"

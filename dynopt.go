@@ -17,7 +17,7 @@ import (
 // With -musl a command makes a static executable at a fixed address unless it
 // asks for something else: -shared, -pie and -static-pie do, and so does a
 // shared library among the inputs, by its name or found for a -l, and
-// -Wl,-dynamic-linker. -static keeps shared libraries out. Without -musl there
+// -Wl,-dynamic-linker, and -Wl,-Bdynamic in front of an input. -static keeps shared libraries out. Without -musl there
 // is only the static executable.
 
 // linkItem is one thing that the command tells the linker, in its order.
@@ -245,7 +245,7 @@ func (o *options) planLink(add *muslAdditions, wantCRT, wantLibc bool) error {
 	if !o.linking() || o.relocatable || len(o.inputs) == 0 {
 		return nil
 	}
-	type state struct{ asNeeded, whole, archives bool }
+	type state struct{ asNeeded, whole, archives, asked bool } // asked: by -Bdynamic
 	var stack []state
 	st := state{archives: r.static || r.staticPIE}
 	dynamic := r.shared || r.staticPIE || !r.static && (r.pie || r.interpGiven || r.noInterp)
@@ -318,6 +318,7 @@ func (o *options) planLink(add *muslAdditions, wantCRT, wantLibc bool) error {
 		var err error
 		switch strings.TrimLeft(item.arg, "-") {
 		case "":
+			dynamic = dynamic || st.asked
 			if item.lib != "" {
 				err = library(item.lib, true, 0)
 			} else {
@@ -332,9 +333,10 @@ func (o *options) planLink(add *muslAdditions, wantCRT, wantLibc bool) error {
 		case "no-whole-archive":
 			st.whole = false
 		case "Bstatic", "static", "dn", "non_shared":
-			st.archives = true
+			st.archives, st.asked = true, false
 		case "Bdynamic", "dy", "call_shared":
 			st.archives = r.static || r.staticPIE
+			st.asked = !st.archives
 		case "push-state":
 			stack = append(stack, st)
 		case "pop-state":

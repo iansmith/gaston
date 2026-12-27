@@ -346,3 +346,28 @@ func TestDynamicErratum(t *testing.T) {
 		b.run(tt.name, string(want))
 	}
 }
+
+// TestDynamicAsked: what makes a program dynamic that uses no shared library.
+func TestDynamicAsked(t *testing.T) {
+	object := filepath.Join(t.TempDir(), "main.o")
+	if err := os.WriteFile(object, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for args, want := range map[string]bool{
+		"@": false, "-no-pie @": false, "-rdynamic @": false, "-pie @": true, "-Wl,-dynamic-linker,/ld.so @": true,
+		"-Wl,-Bdynamic @": true, "-Wl,-Bdynamic -no-pie @": true, "-Wl,-Bstatic -Wl,-Bdynamic @": true,
+		// It is about the inputs behind it.
+		"@ -Wl,-Bdynamic": false, "-Wl,-Bdynamic -Wl,-Bstatic @": false, "-static -Wl,-Bdynamic @": false,
+	} {
+		o, err := parseArgs(append([]string{"-musl"}, strings.Fields(strings.ReplaceAll(args, "@", object))...))
+		if err != nil {
+			t.Fatalf("%s: %v", args, err)
+		}
+		if err := o.planLink(&muslAdditions{}, false, false); err != nil {
+			t.Fatalf("%s: %v", args, err)
+		}
+		if got := o.plan != nil && o.plan.dyn != nil; got != want {
+			t.Errorf("%s: dynamic is %v, want %v", args, got, want)
+		}
+	}
+}
