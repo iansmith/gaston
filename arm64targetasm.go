@@ -10,6 +10,11 @@ import (
 
 type arm64Asm struct{}
 
+var arm64Syntax = asmSyntax{
+	slashes: true,
+	options: []string{"--64", "-EL", "-mabi=lp64", "-mlittle-endian", "-march=", "-mcpu="}, // it has all instructions
+}
+
 // arm64Insn is an instruction of asmtable.go.
 type arm64Insn struct {
 	asmInst

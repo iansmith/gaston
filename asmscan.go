@@ -77,8 +77,8 @@ func (p asmPos) line() (string, int) {
 }
 
 // blankAsmComments replaces the comments of text by blanks, so that offsets
-// stay what they are. "#" begins a comment at the start of a statement only;
-// one with a number and a name is the preprocessor's.
+// stay what they are. What begins one is the target's (asmSyntax), but for a "#"
+// at the start of a statement: one with a number and a name is the preprocessor's.
 func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
 	b := []byte(text)
 	var marks []asmLineMark
@@ -89,6 +89,15 @@ func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
 			}
 		}
 	}
+	const atStart, anywhere = 1, 2
+	begins := [256]byte{'#': atStart}
+	for _, c := range []byte(tgt.syntax.statementComment) {
+		begins[c] = atStart
+	}
+	for _, c := range []byte(tgt.syntax.comment) {
+		begins[c] = anywhere
+	}
+	slashes := tgt.syntax.slashes
 	lineStart := true
 	for i := 0; i < len(b); i++ {
 		c, next := b[i], byte(0)
@@ -98,12 +107,19 @@ func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
 		switch {
 		case c == '\n' || c == ';':
 			lineStart = true
-		case c == '/' && next == '/', c == '#' && lineStart:
+		case c == '/' && next == '*':
+			n := strings.Index(text[i+2:], "*/")
+			if n < 0 {
+				return "", nil, asmErrorf(i, "unterminated comment")
+			}
+			blank(i, i+n+4)
+			i += n + 3
+		case slashes && c == '/' && next == '/', begins[c] == atStart && lineStart, begins[c] == anywhere:
 			end := i
 			for end < len(b) && b[end] != '\n' {
 				end++
 			}
-			if c == '#' {
+			if c == '#' && lineStart {
 				if m, rest, ok := asmLineMarker(string(b[i:end])); ok {
 					m.off = min(end+1, len(b))
 					marks = append(marks, m)
@@ -115,13 +131,6 @@ func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
 			}
 			blank(i, end)
 			i = end - 1
-		case c == '/' && next == '*':
-			n := strings.Index(text[i+2:], "*/")
-			if n < 0 {
-				return "", nil, asmErrorf(i, "unterminated comment")
-			}
-			blank(i, i+n+4)
-			i += n + 3
 		case c == '"' || c == '\'':
 			lineStart = false
 			i = skipAsmQuoted(text, i) - 1

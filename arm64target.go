@@ -16,6 +16,7 @@ var arm64Target = &target{
 	facts:      arm64Facts,
 	code:       arm64Code{},
 	asm:        arm64Asm{},
+	syntax:     arm64Syntax,
 	link:       arm64Link{},
 	front:      arm64Front{},
 }

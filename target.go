@@ -37,6 +37,7 @@ type target struct {
 	facts      typeFacts
 	code       codeArch
 	asm        asmArch
+	syntax     asmSyntax
 	link       linkArch
 	front      frontArch
 }
@@ -202,6 +203,27 @@ type asmArch interface {
 	nops(from uint64, n int) []byte
 	cfi() *cfiFacts
 	operands() asmOperandRules
+}
+
+// asmSyntax is where the text of the assembler is not the same for every
+// machine in GNU as. Everywhere /* */ is a comment, and so is a line from a "#"
+// at the start of a statement on.
+type asmSyntax struct {
+	// comment has the characters that begin a comment, up to the end of the
+	// line, wherever they are, and statementComment those that do so only at the
+	// start of a statement. slashes: "//" is one too, anywhere.
+	comment          string
+	statementComment string
+	slashes          bool
+	// alignBytes: the operand of .align is a number of bytes, not its logarithm.
+	alignBytes bool
+	// absolute: a number as the place that an instruction goes to is an address,
+	// so that a relocation stays in the object. Without it the number is the
+	// distance.
+	absolute bool
+	// options are those of -Wa that say what gaston does in any case. One that
+	// ends in "=" has any value.
+	options []string
 }
 
 // asmInsn is an instruction that has been read.

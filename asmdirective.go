@@ -173,7 +173,7 @@ func init() {
 		".set": setter(false), ".equ": setter(false), ".equiv": setter(true),
 		".comm": (*assembler).directiveComm, ".common": (*assembler).directiveComm, ".lcomm": (*assembler).directiveLcomm,
 
-		".align": aligner(true, 0), ".p2align": aligner(true, 1), ".p2alignw": aligner(true, 2), ".p2alignl": aligner(true, 4),
+		".align": (*assembler).directiveAlign, ".p2align": aligner(true, 1), ".p2alignw": aligner(true, 2), ".p2alignl": aligner(true, 4),
 		".balign": aligner(false, 1), ".balignw": aligner(false, 2), ".balignl": aligner(false, 4),
 		".org": func(a *assembler, s *asmScanner) *asmError {
 			e, err := s.expression()
@@ -878,6 +878,10 @@ func aligner(power bool, width int) asmDirective {
 		a.align(uint64(n), uint64(max(limit, 0)), fill)
 		return nil
 	}
+}
+
+func (a *assembler) directiveAlign(s *asmScanner) *asmError {
+	return aligner(!tgt.syntax.alignBytes, 0)(a, s)
 }
 
 func integers(size int) asmDirective {

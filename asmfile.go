@@ -972,7 +972,7 @@ func (r asmFix) near(info relocInfo, sec *asmSection, at uint64) (place, sym uin
 		return 0, 0, 0, false
 	}
 	if r.val.add == nil {
-		return 0, 0, r.val.n, true // as with as a number is the distance, not an address
+		return 0, 0, r.val.n, !tgt.syntax.absolute // the number is the distance
 	}
 	s, n, local := r.val.target()
 	if s.weakref != nil {
