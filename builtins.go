@@ -967,8 +967,8 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		return IRAddr{}, true
 
 	case "return_address":
-		// Every frame starts with its caller's frame pointer and, above it,
-		// the link register: follow the chain, then read the latter.
+		// Follow the chain of the callers' frame pointers.
+		caller, ret := tgt.front.frameRecord()
 		load := func(base IRAddr, offset int) IRAddr {
 			dst := g.newTemp()
 			g.emit(Quad{Op: IRFieldLoad, Dst: dst, Src1: base, Src2: constAddr(offset), TypeHint: TypeLong})
@@ -977,9 +977,9 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		fp := g.newTemp()
 		g.emit(Quad{Op: IRFrameAddr, Dst: fp})
 		for range n.Children[0].Val { // checkBuiltin folded it
-			fp = load(fp, 0)
+			fp = load(fp, caller)
 		}
-		dst := load(fp, 8)
+		dst := load(fp, ret)
 		return dst, true
 
 	case "parity", "parityl", "parityll":
