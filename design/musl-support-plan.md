@@ -734,7 +734,8 @@ maps the stacks of other threads without execution, whatever the program says, s
 trampoline that is called on one ends the program with SIGSEGV, in code of gcc and of
 gaston alike; glibc makes them executable. Direct calls, nonlocal gotos and functions
 without a chain work there, and so do trampolines on a stack that the program maps
-itself, with `pthread_attr_setstack`.
+itself, with `pthread_attr_setstack`. Nor does musl look at the `PT_GNU_STACK` of a shared
+library: a program that uses one with trampolines has to be linked with `-z execstack`.
 
 **Not supported**, with an error that says so: nested functions under `-asm`, and a call that
 returns a structure of run-time size as an operand of `?:`.
