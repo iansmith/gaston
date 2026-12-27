@@ -12,13 +12,7 @@
 // loop around the 16-byte compare-and-swap helper, so
 // __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 is predefined.
 //
-// Loads and stores are LDAR and STLR. Exchange, fetch-and-modify and
-// compare-and-swap are calls to the helpers gcc calls by default (lseatomics.go),
-// which use the ARMv8.1 instructions where the processor has them and
-// otherwise a loop of LDAXR, the operation, STLXR and a branch back if the
-// store did not take place; NAND, which has no instruction, is that loop
-// inline. Between LDAXR and STLXR there are only register operations and
-// branches. Every operation is sequentially consistent, the strongest of the
+// Every operation is sequentially consistent, the strongest of the
 // memory orders, so the order arguments are evaluated and otherwise not used;
 // a compare and exchange is always the strong one. The __sync_ forms are
 // followed by a full barrier.
@@ -26,8 +20,8 @@
 // semcheck.go calls checkAtomic for a call of one of the names, unless the
 // program has declared the name as a function of another type
 // (declareAtomicName, atomicBuiltin); checkAtomic marks the call
-// (Node.AtomicCall), irgen.go calls genAtomic for a marked call, and elfgen.go
-// calls emitAtomic for the operations of the IR.
+// (Node.AtomicCall), irgen.go calls genAtomic for a marked call, and the code
+// generator does the operations of the IR.
 package main
 
 import (

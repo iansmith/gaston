@@ -30,9 +30,6 @@ var boundaryExceptions = []laneExceptions{
 			encodeAsm*2 relocInsn*2`,
 		"asmmacro.go": `asmScanner.register`,
 	}},
-	{"CODE", "the object writer still works on the words and the tables of elfGen, not on a codeResult", map[string]string{
-		"nestedgen.go": `cacheNames`,
-	}},
 	{"LINK", "the linker still merges words, adds its routines to a codeBuilder and rewrites instructions itself", map[string]string{
 		"arm64runtime.go":    `policy:dynLinker`,
 		"arm64targetlink.go": `policy:dynLinker`,

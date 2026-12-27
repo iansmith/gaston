@@ -12,20 +12,21 @@ import (
 //
 // Every variable of a function has a place in its frame, and its value is there
 // between two statements and in every call. A nested function reaches the
-// variables of the ones around it through the static chain: X18 has, when it is
-// called, the frame base of the function that it is defined in, its FP, which is
-// the address that the offsets of its frame count from. This is gcc's register for it on
-// AArch64, but nothing depends on that: a caller that has only the address of
-// the function goes through a trampoline. The prologue saves X18 in the slot
-// nestChain, and from there the frames of functions further out are reached
-// through their own nestChain.
+// variables of the ones around it through the static chain: a register, the
+// second of asmOperandRules.special, has, when it is called, the frame base of
+// the function that it is defined in, which is the address that the offsets of
+// its frame count from. It is gcc's register for that, but nothing depends on
+// it: a caller that has only the address of the function goes through a
+// trampoline. The prologue saves the register in the slot nestChain, and from
+// there the frames of functions further out are reached through their own
+// nestChain.
 //
 // Which functions need a chain is known when the code of all is generated
 // (linkNests). One that uses nothing of the functions around it, itself or
 // through what it calls, is an ordinary local function.
 //
 // The address of a function that needs a chain is that of a trampoline: a few
-// instructions in the frame of the enclosing function that load X18 and go on to
+// instructions in the frame of the enclosing function that load the register and go on to
 // the function. It is written when the enclosing function is entered, so each
 // activation has its own, and lives as long as that. The program needs an
 // executable stack for it, which .note.GNU-stack says and PT_GNU_STACK gives.
@@ -35,7 +36,7 @@ import (
 // registers that it preserves for its caller as they were at its entry, as for
 // __builtin_setjmp, since functions of another compiler may have changed them in
 // between; the address of a landing pad for each such label; and the stack
-// pointer for each number of live variable length arrays. The jump sets FP and
+// pointer for each number of live variable length arrays. The jump sets the frame pointer and
 // goes to the pad, which restores the registers and the stack pointer. As with
 // gcc, no cleanup of a variable is called on the way.
 
@@ -45,7 +46,11 @@ const (
 	nestPad      = "#pad."    // + the label: the address of its landing pad
 	nestSP       = "#nestsp." // + a number of live arrays: the stack pointer
 	nestPadLabel = "nonlocal_"
-	trampSize    = 32
+	trampSize    = 32 // room for one, whatever the target: code, and two addresses
+
+	// clearCache is what gcc's own trampolines call when they are written. Where
+	// stores reach the instructions by themselves it does nothing.
+	clearCache = "__clear_cache"
 )
 
 // ── semcheck ─────────────────────────────────────────────────────────────────
@@ -114,7 +119,7 @@ func (g *irGen) enterNonlocal() {
 		return
 	}
 	g.fn.ReturnsTwice, g.fn.HasVLA = true, true
-	g.addLocal(setjmpRegs, arrayCType(leafCType(TypeLong), setjmpRegCount), 0)
+	g.addLocal(setjmpRegs, arrayCType(leafCType(TypeLong), preservedRegs()), 0)
 	g.emit(Quad{Op: IRSaveRegs, Src1: IRAddr{Kind: AddrLocal, Name: setjmpRegs}})
 	for _, label := range g.nest.targets() {
 		slot := g.addLocal(nestPad+label, leafCType(TypeUnsignedLong), 0)
@@ -333,7 +338,7 @@ func (fn *IRFunc) addTrampoline(in *nestInfo) {
 		{Op: IRAdd, Dst: end, Src1: begin, Src2: constAddr(trampSize)},
 		{Op: IRParam, Src1: begin},
 		{Op: IRParam, Src1: end},
-		{Op: IRCall, Extra: cacheNames[0], Src1: constAddr(2), Dst: temp("done"), TypeHint: TypeVoid},
+		{Op: IRCall, Extra: clearCache, Src1: constAddr(2), Dst: temp("done"), TypeHint: TypeVoid},
 	}
 	fn.Quads = slices.Insert(fn.Quads, 1, code...) // behind IREnter
 	for i := range fn.Locals {

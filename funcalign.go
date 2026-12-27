@@ -3,11 +3,15 @@
 // The attribute on any declaration of a function gives its first instruction
 // an address that is a multiple of N, and from that declaration on _Alignof of
 // the function is N (gcc.c-torture's align-3). N below an instruction's size leaves the
-// alignment at 4, as in gcc. The section of the function gets the largest
+// alignment at that, as in gcc. The section of the function gets the largest
 // alignment of its functions, which the linker keeps.
 package main
 
 import "strings"
+
+// leastAlign is the alignment of a function without the attribute: an
+// instruction's.
+func leastAlign() int { return int(tgt.codeAlign) }
 
 // alignFunc records the aligned attribute of a declaration of the function
 // name.
@@ -46,7 +50,7 @@ func (l *lexer) alignHead(n *Node) {
 // alignHere returns what _Alignof says of the function name: the alignment
 // that the declarations so far give it. A later one may raise it.
 func (st *symTable) alignHere(name string) int {
-	align := funcAlign
+	align := leastAlign()
 	for _, n := range st.alignedFuncs[name] {
 		align = max(align, n.Align)
 	}
@@ -58,14 +62,14 @@ func (st *symTable) alignHere(name string) int {
 func funcAlignOf(attrs map[string]*SymbolAttrs, name string) int {
 	name, _, _ = strings.Cut(name, ".") // a copy of an inline function, or a static in a block
 	if a := attrs[name]; a != nil {
-		return max(a.FuncAlign, funcAlign)
+		return max(a.FuncAlign, leastAlign())
 	}
-	return funcAlign
+	return leastAlign()
 }
 
 // sectionAlign returns the alignment of a section that holds the code of fns.
 func sectionAlign(fns []*IRFunc) uint64 {
-	align := funcAlign
+	align := leastAlign()
 	for _, fn := range fns {
 		align = max(align, fn.Align)
 	}
