@@ -266,6 +266,9 @@ type linkArch interface {
 	loader() string
 	// routines are the ones of a set that the linker can add to a program.
 	routines(set routineSet, needs routineNeeds) []linkRoutine
+	// repairOption takes the option of the linker "--name" or "--name=value" if
+	// it is one about the faults of processors; known is false for all others.
+	repairOption(name, value string) (mode repairMode, known bool, err error)
 	// room is the space that repair needs behind the code, which has its
 	// addresses but not its relocations. repair then goes round the faults of
 	// processors, with the space from the offset spare on.
@@ -275,7 +278,7 @@ type linkArch interface {
 }
 
 // repairMode is what the options say about the faults of processors. Its values
-// are the target's.
+// are the target's; 0 is what is done without an option.
 type repairMode int
 
 // relocUse is a relocation as the linker has decided to apply it.

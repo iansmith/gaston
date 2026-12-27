@@ -30,17 +30,15 @@ var boundaryExceptions = []laneExceptions{
 			tlsRef.relocs`,
 	}},
 	{"LINK", "the linker still merges words, adds its routines to a codeBuilder and rewrites instructions itself", map[string]string{
-		"driver.go":  `a53Fix`,
 		"dynlink.go": `.emit .instrs .labels .name .refs codeBuilder dynLinker.emitStart emitLSELibInit encMOVZ encNOP isTPRel isUndefRef ldsoPrims lseFlagName lseFlagWanted muslEntry muslPrim muslPrim.symbols muslPrims muslStartC rAArch64Abs64 rAArch64AddAbsLo12NC rAArch64AdrGotPage rAArch64AdrPrelPgHi21 rAArch64AdrPrelPgHi21NC rAArch64Call26 rAArch64CondBr19 rAArch64Jump26 rAArch64Ld64GotLo12NC rAArch64Ld64GotPage15 rAArch64Ldst64AbsLo12NC rAArch64Prel32 rAArch64TLSDescAddLo12 rAArch64TLSDescAdrPage21 rAArch64TLSDescLd64Lo12 rAArch64TLSIEAdrPage21 rAArch64TLSIELd64Lo12NC rAArch64TLSLEAddHi12 rAArch64TLSLEAddLo12NC rAArch64TstBr14 relocInsn selectCachePrims selectLSEPrims selectPrimsOf selectQuadPrims`,
 		"dynout.go": `.aliases .emit .instrs .labels .name .refs a53Off codeBuilder.applyFixups codeBuilder.defineLabel
 			codeBuilder.resolveAddrs encNOP erratumSites fixErratum843419 lseFlagName muslEntry newCodeBuilder
 			pltEntryCode pltEntrySize pltHeader pltHeaderCode rAArch64AddAbsLo12NC rAArch64AdrPrelPgHi21
 			rAArch64Ldst64AbsLo12NC relocInsn veneerWords`,
 		"initfini.go":  `isUndefRef`,
-		"linker.go":    `.aliases .emit .instrs .labels .name .refs a53Fix a53Off codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel codeBuilder.resolveAddrs elf.R_AARCH64 emitMuslPrims emitPicolibcRuntime encNOP erratumSites fixErratum843419 isTPRel isUndefRef lseFlagName lseFlagWanted muslEntry muslPrim muslStartC rAArch64Abs64 rAArch64Call26 rAArch64CondBr19 rAArch64Jump26 rAArch64Prel32 rAArch64TstBr14 relocInsn selectCachePrims selectFenvPrims selectLSEPrims selectMuslPrims selectQuadPrims veneerWords withLSEInit`,
-		"linkflags.go": `a53FixNames muslEntry`,
+		"linker.go":    `.aliases .emit .instrs .labels .name .refs a53Off codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel codeBuilder.resolveAddrs elf.R_AARCH64 emitMuslPrims emitPicolibcRuntime encNOP erratumSites fixErratum843419 isTPRel isUndefRef lseFlagName lseFlagWanted muslEntry muslPrim muslStartC rAArch64Abs64 rAArch64Call26 rAArch64CondBr19 rAArch64Jump26 rAArch64Prel32 rAArch64TstBr14 relocInsn selectCachePrims selectFenvPrims selectLSEPrims selectMuslPrims selectQuadPrims veneerWords withLSEInit`,
+		"linkflags.go": `muslEntry`,
 		"linkmap.go":   `isUndefRef muslEntry`,
-		"main.go":      `options.linkA53Fix`,
 	}},
 	{"FRONT", "the features of the target are a part of the C types, the lexer and the preprocessor", map[string]string{
 		"ast.go":       `armTarget`,

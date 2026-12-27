@@ -54,8 +54,10 @@ type options struct {
 	linkerVersion bool     // -Wl,--version
 	linkVerbose   bool     // -Wl,--verbose
 	archGiven     bool     // -march=, which -mcpu= does not change
-	noA53Fix      bool     // -mno-fix-cortex-a53-843419
-	a53Fix        *a53Fix  // -Wl,--fix-cortex-a53-843419, whatever -m says
+	// What the options of the linker say about the faults of processors, nil for
+	// nothing, and what -m says.
+	linkRepair    *repairMode
+	machineRepair repairMode
 	relocatable   bool     // -r: the output is an object (relink.go)
 	strip         bool     // -s
 	mapFile       string   // -Wl,-Map

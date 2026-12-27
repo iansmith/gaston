@@ -270,8 +270,6 @@ func (o *options) machineOption(arg, rest string) error {
 		useLongDouble64 = false
 	case name == "branch-protection" || name == "tls-dialect":
 		o.ignored(arg, "no effect on the code gaston emits")
-	case rest == "fix-cortex-a53-843419" || rest == "no-fix-cortex-a53-843419":
-		o.noA53Fix = strings.HasPrefix(rest, "no-") // the linker's (erratum.go)
 	case rest == "fix-cortex-a53-835769":
 		o.ignored(arg, "gaston has no workaround for this erratum")
 	case rest == "strict-align":

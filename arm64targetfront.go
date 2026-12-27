@@ -7,6 +7,14 @@ type arm64Front struct{}
 func (arm64Front) reset() { commandTarget = archTarget("armv8-a") }
 
 func (arm64Front) machineOption(o *options, arg, rest string) error {
+	switch rest { // these are the linker's (erratum.go)
+	case "fix-cortex-a53-843419":
+		o.machineRepair = a53Full
+		return nil
+	case "no-fix-cortex-a53-843419":
+		o.machineRepair = a53Off
+		return nil
+	}
 	return o.machineOption(arg, rest)
 }
 

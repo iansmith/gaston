@@ -525,7 +525,7 @@ type linkOptions struct {
 	// mapFile is where to write the link map (linkmap.go), "" for none.
 	mapFile string
 	// a53 is what to do about erratum 843419 (erratum.go).
-	a53 a53Fix
+	a53 repairMode
 	// dyn asks for a dynamic executable or a shared library (dynlink.go); nil
 	// for a static executable at a fixed address.
 	dyn *dynOptions

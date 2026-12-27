@@ -5,6 +5,7 @@ package main
 import (
 	"debug/elf"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -306,18 +307,29 @@ func arm64Words(text []byte) []uint32 {
 	return words
 }
 
+func (arm64Link) repairOption(name, value string) (mode repairMode, known bool, err error) {
+	if name != "fix-cortex-a53-843419" {
+		return 0, false, nil
+	}
+	mode, ok := a53FixNames[value]
+	if !ok {
+		return 0, true, errors.New("the value is full, adr or adrp")
+	}
+	return mode, true, nil
+}
+
 func (arm64Link) room(text []byte, base uint64, objs []*objFile, mode repairMode) uint64 {
-	if a53Fix(mode) == a53Off {
+	if mode == a53Off {
 		return 0
 	}
 	return 4 * veneerWords * uint64(len(erratumSites(arm64Words(text), base, objs)))
 }
 
 func (arm64Link) repair(text []byte, base uint64, objs []*objFile, spare uint64, mode repairMode) (uint64, error) {
-	if a53Fix(mode) == a53Off {
+	if mode == a53Off {
 		return uint64(len(text)), nil
 	}
-	words, err := fixErratum843419(arm64Words(text), base, objs, int(spare/4), a53Fix(mode))
+	words, err := fixErratum843419(arm64Words(text), base, objs, int(spare/4), mode)
 	if err != nil {
 		return 0, err
 	}
