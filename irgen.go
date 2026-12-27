@@ -422,6 +422,8 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 			addr := g.addLocal(child.Name, ct, child.Align)
 			g.bornInBlock()
 			switch {
+			case len(child.Children) == 0 && readsPlatformRegister(child):
+				g.storeLVal(lval{ct: ct, direct: addr}, g.platformRegister())
 			case len(child.Children) == 0 || !initialized:
 			case child.Init != nil && !(ct.Kind == TypeStruct && child.Children[0].Kind != KindInitList):
 				g.genInitPlan(child.Init, g.aggregatePtr(addr))

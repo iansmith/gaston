@@ -13,11 +13,12 @@ import (
 // modifiers and clobbers, system.c the hints, barriers, system registers and
 // the flags between the instructions of a template, text.c asm at file scope,
 // labels, directives and relocations, fp.c operands in SIMD&FP registers,
-// regvars.c variables that are bound to registers.
+// regvars.c variables that are bound to registers, platformreg.c one that is
+// only read.
 func TestAsmPrograms(t *testing.T) {
 	requireInterop(t)
 	libPath := buildLibgastonc(t)
-	for _, name := range []string{"packages", "operands", "system", "text", "fp", "vectors", "regvars"} {
+	for _, name := range []string{"packages", "operands", "system", "text", "fp", "vectors", "regvars", "platformreg"} {
 		t.Run(name, func(t *testing.T) {
 			src := filepath.Join("testdata/asm", name+".c")
 			data, err := os.ReadFile(filepath.Join("testdata/asm", name+".out"))
