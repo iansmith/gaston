@@ -1399,15 +1399,3 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 	_ = shdrTableSize
 	return nil
 }
-
-// globalKinds returns the declared kind of each global that is a scalar held in
-// a register. Aggregates and 16-byte scalars but the default long double are left out.
-func globalKinds(irp *IRProgram) map[string]TypeKind {
-	kinds := make(map[string]TypeKind)
-	for _, gbl := range irp.Globals {
-		if _, scalar := scalarSize(gbl.Type); scalar && !isWide(gbl.Type) {
-			kinds[gbl.Name] = gbl.Type
-		}
-	}
-	return kinds
-}

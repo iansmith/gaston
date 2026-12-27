@@ -39,6 +39,18 @@ type elfGen struct {
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
 }
 
+// globalKinds returns the declared kind of each global that is a scalar held in
+// a register. Aggregates and 16-byte scalars but the default long double are left out.
+func globalKinds(irp *IRProgram) map[string]TypeKind {
+	kinds := make(map[string]TypeKind)
+	for _, gbl := range irp.Globals {
+		if _, scalar := scalarSize(gbl.Type); scalar && !isWide(gbl.Type) {
+			kinds[gbl.Name] = gbl.Type
+		}
+	}
+	return kinds
+}
+
 // newLabel returns a unique internal label for comparison temporaries.
 func (g *elfGen) newLabel() string {
 	l := fmt.Sprintf("gaston_%s_cmp%d", g.fn.Name, g.cmpN)

@@ -46,7 +46,6 @@ const (
 	nestSP       = "#nestsp." // + a number of live arrays: the stack pointer
 	nestPadLabel = "nonlocal_"
 	trampSize    = 32
-	regChain     = 18
 )
 
 // ── semcheck ─────────────────────────────────────────────────────────────────

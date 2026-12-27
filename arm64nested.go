@@ -4,6 +4,8 @@ package main
 
 import "strings"
 
+const regChain = 18
+
 // frameOf returns the frame of the function in, laid out.
 func (g *elfGen) frameOf(in *nestInfo) *frame {
 	if in.fn == g.fn {
