@@ -359,7 +359,8 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		sd.Variable = sd.Variable || variablyModified(typeOf(child), defs)
 		if vm.begun && !sd.IsUnion || sizeVarOf(typeOf(child), defs) != "" {
 			if !vm.begun {
-				run.end(vm.begin(bytes(), child, defs))
+				at, _ := vm.begin(bytes(), child, defs) // place reports the error
+				run.end(at)
 			}
 			if err := vm.place(child, defs); err != nil {
 				fail(child.Name, err)

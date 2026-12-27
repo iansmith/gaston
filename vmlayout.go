@@ -151,18 +151,22 @@ type vmLayout struct {
 
 // begin starts at the end at of the members in front of child, and returns the
 // constant offset of child.
-func (v *vmLayout) begin(at int, child *Node, defs map[string]*StructDef) int {
+func (v *vmLayout) begin(at int, child *Node, defs map[string]*StructDef) (int, error) {
+	align, err := v.alignOf(child, defs)
 	v.begun, v.off, v.align = true, at, 1<<62
-	return alignUp(at, v.alignOf(child, defs))
+	return alignUp(at, align), err
 }
 
 // alignOf returns the alignment that the member child, no bit-field, gets.
-func (v *vmLayout) alignOf(child *Node, defs map[string]*StructDef) int {
-	align := 1
-	if !v.sd.IsPacked && !child.IsPacked {
-		align = alignofCT(typeOf(child), defs)
+func (v *vmLayout) alignOf(child *Node, defs map[string]*StructDef) (int, error) {
+	_, align, err := layoutOf(typeOf(child), defs)
+	if isRunTime(err) || child.Type == TypeIntArray && child.Val == -1 && err != nil && align > 0 { // a flexible array
+		err = nil
 	}
-	return limitAlign(max(align, child.Align), v.n.Pack)
+	if v.sd.IsPacked || child.IsPacked {
+		align = 1
+	}
+	return limitAlign(max(align, child.Align), v.n.Pack), err
 }
 
 // define declares a variable with the value e and returns its name. The three
@@ -215,7 +219,10 @@ func (v *vmLayout) place(child *Node, defs map[string]*StructDef) error {
 	}
 	f := memberField(child)
 	f.IsPacked = v.sd.IsPacked || child.IsPacked
-	align := v.alignOf(child, defs)
+	align, err := v.alignOf(child, defs)
+	if err != nil {
+		return err
+	}
 	v.sd.Align = max(v.sd.Align, align)
 	sizeVar := sizeVarOf(f.CT, defs)
 	if v.sd.IsUnion {
@@ -231,7 +238,6 @@ func (v *vmLayout) place(child *Node, defs map[string]*StructDef) error {
 		end := binNode(v.n.Pos, "+", v.plus(v.base, v.off), v.use(sizeVar))
 		v.base, v.align, v.off = v.define(end), 1, 0
 	} else {
-		var err error
 		if !f.IsFlexArray {
 			f.fixedBytes, _, err = layoutOf(f.CT, defs)
 		} else if _, _, err = layoutOf(f.CT.Pointee, defs); isRunTime(err) {
