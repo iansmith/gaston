@@ -246,8 +246,8 @@ func (arm64Link) routines(set routineSet, needs routineNeeds) []linkRoutine {
 		add(lseFlagName, lsePrims)
 		add("", cachePrims)
 		add("", quadPrims())
-		add(lseFlagName, []muslPrim{{name: flagInit, emit: emitLSELibInit}})
-		out[len(out)-1].slots = []string{"getauxval"}
+		add(lseFlagName, []muslPrim{{name: lseLibInit, emit: emitLSELibInit}})
+		out[len(out)-1].slots, out[len(out)-1].init = []string{"getauxval"}, true
 	}
 	return out
 }

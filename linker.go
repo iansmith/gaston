@@ -15,6 +15,7 @@
 package main
 
 import (
+	"cmp"
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
@@ -311,6 +312,9 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		switch sec.Type {
 		case elf.SHT_PROGBITS, elf.SHT_NOBITS, elf.SHT_INIT_ARRAY, elf.SHT_FINI_ARRAY, elf.SHT_PREINIT_ARRAY:
 		default:
+			if machineSection(sec.Type) {
+				break
+			}
 			unsupported("section %s of type %v", sec.Name, sec.Type)
 			continue
 		}
@@ -350,7 +354,10 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				}
 			}
 			ch := &dataChunk{section: sec.Name, data: d, size: sec.Size, align: max(sec.Addralign, 1), tls: sec.Flags&elf.SHF_TLS != 0}
-			ch.readOnly = sec.Type == elf.SHT_PROGBITS && sec.Flags&(elf.SHF_WRITE|elf.SHF_TLS) == 0
+			if machineSection(sec.Type) {
+				ch.typ = sec.Type
+			}
+			ch.readOnly = (sec.Type == elf.SHT_PROGBITS || ch.typ != 0) && sec.Flags&(elf.SHF_WRITE|elf.SHF_TLS) == 0
 			obj.chunks = append(obj.chunks, ch)
 			folds[uint16(i)] = foldInfo{target: ".data", chunk: ch}
 		}
@@ -726,6 +733,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	// ── compute layout for merged sections ───────────────────────────────
 	// maxAlign is the strictest alignment of any piece; the base of each
 	// segment is aligned to it, so offsets within a segment can be aligned.
+	pageSize := cmp.Or(tgt.staticPage, tgt.maxPage)
 	maxAlign := pageSize
 	text := newLinkText(lnkCodeBase, 0)
 	if err := text.addRoutines(slices.Concat(routines, helpers.routines)); err != nil {
@@ -1101,7 +1109,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		patchData := func(section string, relas []lnkRela, merged []byte, base, off, size uint64) error {
 			for _, rela := range relas {
 				info := tgt.link.classify(rela.rtype)
-				if !info.plain || info.thread && (info.class != relocDTPOff || rela.symIdx == 0) {
+				if !info.plain || info.thread && (info.class != relocDTPOff && info.class != relocTPLocal || rela.symIdx == 0) {
 					return unknown(rela, section)
 				}
 				if rela.offset > size || size-rela.offset < info.size {
@@ -1111,8 +1119,13 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 				if err != nil {
 					return err
 				}
-				if ok && info.class == relocDTPOff {
+				switch {
+				case info.thread && !ok:
+					rela.addend = 0
+				case info.class == relocDTPOff:
 					va -= segment
+				case info.class == relocTPLocal:
+					va -= threadPointer
 				}
 				at := off + rela.offset
 				err = tgt.link.apply(merged, at, relocUse{rtype: rela.rtype, addend: rela.addend}, base+at, va)
@@ -1160,10 +1173,10 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 
 	// ── write ET_EXEC ELF ─────────────────────────────────────────────────
 	codeFileSz := lnkHdrEnd + totalCodeBytes
-	rodataFileOff := nextPage(lnkHdrEnd + totalCodeBytes)
+	rodataFileOff := alignUp64(lnkHdrEnd+totalCodeBytes, pageSize)
 	rodataFileSz := totalRodata
 
-	dataFileOff := nextPage(rodataFileOff + totalRodata)
+	dataFileOff := alignUp64(rodataFileOff+totalRodata, pageSize)
 	dataFileSz := totalData
 
 	// The section headers follow the data (execsections.go).
@@ -1319,7 +1332,3 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 	return nil
 }
-
-const pageSize = uint64(4096)
-
-func nextPage(addr uint64) uint64 { return (addr + pageSize - 1) &^ (pageSize - 1) }

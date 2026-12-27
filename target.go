@@ -32,13 +32,22 @@ type target struct {
 	machine    elf.Machine
 	emulations []string // the names that -m of the linker takes, the usual one first
 	codeAlign  uint64   // the alignment of an instruction, and the least of code
-	maxPage    uint64   // the size of the largest page that a kernel of the machine has
-	mapping    bool     // $x and $d say in objects where code and data begin
-	facts      typeFacts
-	code       codeArch
-	asm        asmArch
-	link       linkArch
-	front      frontArch
+	// personality4: .eh_frame_hdr is left out if the address of a personality
+	// routine has another size than 4 bytes, as it always was for arm64.
+	personality4 bool
+	// staticPage is what the segments of an executable without a loader are
+	// aligned to, if it is not maxPage.
+	staticPage uint64
+	maxPage    uint64 // the size of the largest page that a kernel of the machine has
+	// sectionTypes are types of the machine for sections with bytes, by the names
+	// that the assembler has for them: "unwind" of x86-64, for .eh_frame.
+	sectionTypes map[string]elf.SectionType
+	mapping      bool // $x and $d say in objects where code and data begin
+	facts        typeFacts
+	code         codeArch
+	asm          asmArch
+	link         linkArch
+	front        frontArch
 }
 
 // typeFacts are what the ABI says about the types of C, as far as it is not
@@ -467,6 +476,9 @@ type linkRoutine struct {
 	// flag is a byte that says what the processor has. The linker reserves it if
 	// a routine that it adds has one, and the entry point sets it.
 	flag string
+	// init: it sets that flag in a shared library, whose _start is that of another
+	// file. The linker makes it a constructor, and nothing calls it by its name.
+	init bool
 	code func() (*codeResult, error)
 }
 

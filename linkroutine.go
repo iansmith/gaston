@@ -20,11 +20,6 @@ const muslStartC = "_start_c"
 // output that uses musl's shared library has them from there.
 const ldsoEntry = "_dlstart"
 
-// flagInit is the constructor that sets the flag of the linker's routines
-// (linkRoutine.flag) in a shared library, whose _start is that of another file. A target without such a flag has
-// no routine of the name.
-const flagInit = "__gaston_init_lse_atomics"
-
 // isUndefRef reports whether sym is a named reference to a symbol that its
 // object does not define. Weak references count: they bind to a definition
 // that is present, they just do not require one.
@@ -102,7 +97,7 @@ func selectDefault(objs []*objFile, needs routineNeeds) []linkRoutine {
 // helperRoutines are the routines that a compiler calls, chosen for a link.
 type helperRoutines struct {
 	routines []linkRoutine
-	init     []linkRoutine // flagInit, if the target has it
+	init     []linkRoutine // the constructor for the flag, if the target has one
 	flag     string        // the name of their flag, "" if they have none
 	// supply: the linker supplies the flag, since a routine of its own or an object
 	// refers to it, and no object defines it. calls: such a routine is there.
@@ -114,8 +109,8 @@ func selectHelpers(objs []*objFile) helperRoutines {
 	var table []linkRoutine
 	for _, r := range tgt.link.routines(routinesHelpers, routineNeeds{}) {
 		h.flag = cmp.Or(h.flag, r.flag)
-		if r.name == flagInit {
-			h.init = append(h.init, r) // nothing calls it by its name
+		if r.init {
+			h.init = append(h.init, r)
 		} else {
 			table = append(table, r)
 		}

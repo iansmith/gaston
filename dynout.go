@@ -167,6 +167,8 @@ func (l *dynLinker) placeChunks() {
 		}
 		if ch.zero {
 			typ = elf.SHT_NOBITS
+		} else if ch.typ != 0 { // the first of a name decides, as with GNU ld
+			typ = ch.typ
 		}
 		for _, a := range pointerArraySections {
 			if a.name == name {
@@ -1032,8 +1034,8 @@ func (l *dynLinker) fillSymbols() {
 
 // ehRecords goes through the unwind information of gcc's objects and calls f
 // with the offsets of each FDE and of the address of the code in it. It
-// reports whether it understands all of it: addresses that are relative to
-// their place, in 32 bits, which is all that gcc writes.
+// reports whether it understands all of it: addresses of code that are relative
+// to their place, in 32 bits, which is all that gcc writes.
 func ehRecords(data []byte, f func(fde, pc int)) bool {
 	le := binary.LittleEndian
 	cies := map[int]bool{}
@@ -1083,10 +1085,11 @@ func ehRecords(data []byte, f func(fde, pc int)) bool {
 				case 'L':
 					rest = rest[1:]
 				case 'P':
-					if rest[0]&0xf != 0xb || len(rest) < 5 { // 4 bytes
+					size := encodedSize(rest[0])
+					if size == 0 || len(rest) < 1+size || tgt.personality4 && rest[0]&0xf != 0xb {
 						return false
 					}
-					rest = rest[5:]
+					rest = rest[1+size:]
 				case 'S', 'B':
 				default:
 					return false
@@ -1100,6 +1103,23 @@ func ehRecords(data []byte, f func(fde, pc int)) bool {
 		at += 4 + size
 	}
 	return true
+}
+
+// encodedSize is the size of an address in an encoding of DWARF (DW_EH_PE_*), 0
+// if it has none that is fixed.
+func encodedSize(encoding byte) int {
+	if encoding&0x70 > 0x40 { // aligned, or omitted
+		return 0
+	}
+	switch encoding & 7 {
+	case 0:
+		if encoding&8 == 0 {
+			return 8
+		}
+	case 2, 3, 4: // unsigned, and signed with 8 more
+		return 1 << (encoding&7 - 1)
+	}
+	return 0
 }
 
 // countFDEs makes .eh_frame_hdr if there is unwind information, and ends that.
