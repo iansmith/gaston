@@ -806,7 +806,7 @@ func (l *dynLinker) target(obj *objFile, rela lnkRela, section string) (*dynSym,
 			l.undefs[fmt.Sprintf("'%s' (referenced by %s)", s.name, obj.path)] = true
 		}
 	}
-	if (s.here() || s.lib != nil) && tgt.link.classify(rela.rtype).class.thread() != s.thread {
+	if (s.here() || s.lib != nil) && tgt.link.classify(rela.rtype).thread != s.thread {
 		return nil, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, s.name)
 	}
 	return s, nil
@@ -1115,10 +1115,9 @@ func (l *dynLinker) abs64(ch *dataChunk, s *dynSym, addend uint64, at func() uin
 func (l *dynLinker) walk() error {
 	for _, obj := range l.objs {
 		for _, rela := range obj.relas {
-			width := uint64(4)
-			if rela.rtype == rAArch64Abs64 {
-				width = 8
-			} else if !isInsnReloc(rela.rtype) && rela.rtype != rAArch64Ld64GotPage15 {
+			info := tgt.link.classify(rela.rtype)
+			width := info.size
+			if !info.code {
 				return l.unknown(obj, rela, ".text")
 			}
 			if l.direct && !isDirect(rela.rtype) {

@@ -18,6 +18,14 @@ func (arm64Asm) instruction(s *asmScanner, at int, name string) (asmInsn, *asmEr
 	return &arm64Insn{inst}, err
 }
 
+func (i *arm64Insn) pending() (bool, *asmError) {
+	pending := i.asmInst.pending()
+	if pending && asmTable()[i.name] == nil {
+		return true, asmErrorf(i.pos, "unknown instruction '%s'", i.name)
+	}
+	return pending, nil
+}
+
 func (*arm64Insn) sizes() []int { return []int{4} }
 
 func (i *arm64Insn) encode(int) ([]byte, []asmFix, *asmError) {

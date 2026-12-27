@@ -866,7 +866,8 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 	if r.val.sub != nil {
 		return word, asmErrorf(0, "the difference of two symbols cannot be a relocation")
 	}
-	relative := tgt.link.classify(r.typ).near
+	info := tgt.link.classify(r.typ)
+	relative := info.near
 	if r.val.add == nil {
 		if relative {
 			// As with as a number is the distance, not an address.
@@ -880,7 +881,7 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 		return word, nil
 	}
 	s, n := r.val.add, r.val.n
-	if asmTLSReloc(r.typ) && r.typ != elfR(elf.R_AARCH64_TLSDESC_CALL) {
+	if info.thread && !info.mark {
 		if b, _ := s.base(); b.typ == elf.STT_NOTYPE {
 			b.typ = elf.STT_TLS
 		}
@@ -904,7 +905,7 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 			}
 			return word, nil
 		}
-		if to.flags&elf.SHF_TLS == 0 && !asmTLSReloc(r.typ) && (to.flags&elf.SHF_MERGE == 0 || n == 0) && s.typ != elf.STT_GNU_IFUNC {
+		if to.flags&elf.SHF_TLS == 0 && !info.thread && !info.slotAddend && (to.flags&elf.SHF_MERGE == 0 || n == 0) && s.typ != elf.STT_GNU_IFUNC {
 			sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.typ, section: to.out, addend: n + int64(s.loc.address())})
 			return word, nil
 		}
@@ -915,8 +916,6 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 	sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.typ, sym: s.object(), addend: n})
 	return word, nil
 }
-
-func asmTLSReloc(typ uint32) bool { return typ >= 512 && typ <= 573 }
 
 // ── the object ──────────────────────────────────────────────────────────────
 

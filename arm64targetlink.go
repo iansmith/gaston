@@ -3,6 +3,7 @@
 package main
 
 import (
+	"debug/elf"
 	"encoding/binary"
 	"fmt"
 	"slices"
@@ -14,10 +15,10 @@ import (
 type arm64Link struct{}
 
 func (arm64Link) classify(rtype uint32) relocInfo {
-	info := relocInfo{size: 4, align: 4}
+	info := relocInfo{size: 4, align: 4, code: true, thread: isTLSReloc(rtype), mark: rtype == rAArch64TLSDescCall}
 	switch rtype {
 	case rAArch64Abs64:
-		return relocInfo{class: relocAbs, size: 8, align: 1, plain: true}
+		return relocInfo{class: relocAbs, size: 8, align: 1, plain: true, code: true}
 	case rAArch64Prel32:
 		return relocInfo{class: relocPC, size: 4, align: 1, plain: true}
 	case rAArch64Call26, rAArch64Jump26:
@@ -43,21 +44,30 @@ func (arm64Link) classify(rtype uint32) relocInfo {
 		case isInsnReloc(rtype): // ADRP, and the low 12 bits that go with it
 			info.class = relocPC
 		default:
-			return relocInfo{}
+			return relocInfo{thread: info.thread}
 		}
 	}
 	return info
 }
 
+// isTLSReloc reports whether a type of an object file is about thread-local
+// storage, whatever the model.
+func isTLSReloc(rtype uint32) bool { return rtype >= 512 && rtype <= 573 }
+
 func (arm64Link) relocName(rtype uint32) string { return relocName(rtype) }
 
-func (arm64Link) canApply(_ []byte, _ uint64, rtype uint32, form linkForm) bool {
-	class := arm64Link{}.classify(rtype).class
+// No relocation covers another: each has an instruction of its own.
+func (l arm64Link) canApply(_ []byte, _ uint64, use relocUse) (bool, int) {
+	return l.hasForm(use.rtype, use.form), 0
+}
+
+func (l arm64Link) hasForm(rtype uint32, form linkForm) bool {
+	class := l.classify(rtype).class
 	switch form {
 	case formDirect:
 		return class == relocGOT
 	case formTPLocal:
-		return class.thread()
+		return class == relocTPLocal || class == relocTPSlot || class == relocTLSDesc
 	case formTPSlot:
 		return class == relocTLSDesc
 	case formNothing:
@@ -66,21 +76,22 @@ func (arm64Link) canApply(_ []byte, _ uint64, rtype uint32, form linkForm) bool 
 	return class != relocUnknown
 }
 
-func (arm64Link) apply(text []byte, off uint64, rtype uint32, form linkForm, place, target uint64) error {
-	switch rtype {
+func (arm64Link) apply(text []byte, off uint64, use relocUse, place, sym uint64) error {
+	target := sym + uint64(use.addend)
+	switch use.rtype {
 	case rAArch64Abs64:
 		binary.LittleEndian.PutUint64(text[off:], target)
 		return nil
 	case rAArch64Prel32:
 		d := target - place
 		if n := int64(d); n < -1<<31 || n >= 1<<32 {
-			return fmt.Errorf("the distance is out of range (%d bytes)", n)
+			return relocRange(n)
 		}
 		binary.LittleEndian.PutUint32(text[off:], uint32(d))
 		return nil
 	}
 	insn := binary.LittleEndian.Uint32(text[off:])
-	insn, err := arm64Apply(insn, rtype, form, place, target)
+	insn, err := arm64Apply(insn, use.rtype, use.form, place, target)
 	if err == nil {
 		binary.LittleEndian.PutUint32(text[off:], insn)
 	}
@@ -136,6 +147,7 @@ func arm64Apply(insn, rtype uint32, form linkForm, place, target uint64) (uint32
 var arm64Dyn = dynRelocs{
 	abs: rAArch64Abs64, globDat: rAArch64GlobDat, jumpSlot: rAArch64JumpSlot, relative: rAArch64Relative,
 	copy: rAArch64Copy, tpOffset: rAArch64TLSTPRel64, tlsDesc: rAArch64TLSDesc,
+	dtpMod: uint32(elf.R_AARCH64_TLS_DTPMOD64), dtpOff: uint32(elf.R_AARCH64_TLS_DTPREL64),
 }
 
 func (arm64Link) dyn() *dynRelocs { return &arm64Dyn }

@@ -174,12 +174,14 @@ type asmArch interface {
 // asmInsn is an instruction that has been read.
 type asmInsn interface {
 	// pending reports whether an operand has a value that is not known yet, and
-	// resolve looks for it at the end of the file.
-	pending() bool
+	// resolve looks for it at the end of the file. An error is one that the
+	// assembler reports only where an instruction may stand.
+	pending() (bool, *asmError)
 	resolve() *asmError
 	// sizes are the lengths that the instruction can have, the shortest first.
 	// With more than one the assembler takes the shortest whose relocations
-	// reach, which it learns from linkArch.apply when it lays the section out.
+	// reach, which it learns from linkArch.apply when it lays the section out,
+	// and the longest if one of them stays in the object.
 	sizes() []int
 	// encode encodes it in size bytes. The offset of each relocation is from the
 	// start of the instruction.
@@ -190,7 +192,7 @@ type asmInsn interface {
 type asmFix struct {
 	off   int
 	rtype uint32
-	val   asmValue // with the addend that the ABI wants
+	val   asmValue // with the addend that the ABI wants, such as the -4 of x86-64
 }
 
 // cfiFacts are what .cfi_* needs to know (DWARF).
@@ -239,12 +241,19 @@ type linkArch interface {
 	classify(rtype uint32) relocInfo
 	relocName(rtype uint32) string
 	// canApply reports whether the relocation at text[off:] can be applied in a
-	// form. The linker asks before it lays the output out, about a form that it
-	// would like: what then has no GOT slot gets none.
-	canApply(text []byte, off uint64, rtype uint32, form linkForm) bool
-	// apply applies it. place is the address of text[off]. What target is
-	// depends on the class and the form. Bytes before off may change as well.
-	apply(text []byte, off uint64, rtype uint32, form linkForm, place, target uint64) error
+	// form. The linker asks once, before it lays the output out, about a form
+	// that it would like: what then has no GOT slot gets none. It remembers the
+	// answer, since the code that apply has changed can give another one.
+	//
+	// covers is how many of the relocations that follow in the section are done
+	// with this one. The linker then neither looks at their symbols nor applies
+	// them: the call of __tls_get_addr goes with the R_X86_64_TLSGD before it.
+	canApply(text []byte, off uint64, use relocUse) (ok bool, covers int)
+	// apply applies it, and what it covers. place is the address of text[off].
+	// What sym is depends on the class and the form; the addend is not in it.
+	// Bytes before off may change as well. A value that does not fit into a
+	// plain field is a relocRange.
+	apply(text []byte, off uint64, use relocUse, place, sym uint64) error
 	// dyn are the relocations that the loader applies.
 	dyn() *dynRelocs
 	plt() *pltShape
@@ -268,7 +277,19 @@ type linkArch interface {
 // are the target's.
 type repairMode int
 
-// relocInfo is what a relocation type means to the linker.
+// relocUse is a relocation as the linker has decided to apply it.
+type relocUse struct {
+	rtype  uint32
+	form   linkForm
+	addend int64
+}
+
+// relocRange is the error for a distance that does not fit.
+type relocRange int64
+
+func (d relocRange) Error() string { return fmt.Sprintf("the distance is out of range (%d bytes)", int64(d)) }
+
+// relocInfo is what a relocation type means to the assembler and the linker.
 type relocInfo struct {
 	class relocClass
 	size  uint64 // of the field, or of the instruction that has it
@@ -278,10 +299,24 @@ type relocInfo struct {
 	plain bool
 	// near: the assembler can apply it to a place in the same section.
 	near bool
+	// thread: the symbol has to be thread-local. This and mark are known for the
+	// types of class relocUnknown too, which the assembler can write.
+	thread bool
+	// mark: it marks an instruction for the linker. No byte is relocated, and a
+	// symbol does not become thread-local by it.
+	mark bool
+	// code: the linker takes it in code. It takes the plain ones in data.
+	code bool
+	// slotAddend: the addend is of the field, and not of the symbol whose slot
+	// the relocation wants. The assembler then keeps the symbol, and the linker
+	// takes every addend. Without it an addend is part of what the slot is for,
+	// which the linker refuses.
+	slotAddend bool
 }
 
 // relocClass is what goes into the place. S is the address of the symbol, A the
-// addend, P the place.
+// addend, P the place. As given, sym of apply is S for the classes down to
+// relocBranch, the address of the slot or the descriptor, or the distance.
 type relocClass int
 
 const (
@@ -296,24 +331,29 @@ const (
 	relocTPLocal                   // the distance of S from the thread pointer
 	relocTPSlot                    // the slot of the GOT that has that distance
 	relocTLSDesc                   // the descriptor of S in the GOT, or the call through it
+	relocTLSGD                     // two slots with the module of S and its offset there, for __tls_get_addr
+	relocTLSLD                     // two slots with this module and 0, one pair for the whole output
+	relocDTPOff                    // the offset of S in the TLS segment of its module
 )
-
-// thread reports whether the symbol has to be thread-local.
-func (c relocClass) thread() bool { return c >= relocTPLocal }
 
 // direct reports whether S itself is in the code, or its distance.
 func (c relocClass) direct() bool { return c == relocAbs || c == relocAbsPart || c == relocPC }
 
 // linkForm is how a relocation is applied: as its type says, or with the
-// instructions changed since more is known about the symbol.
+// instructions changed since more is known about the symbol. sym is what the
+// form says, whatever the class. Of an undefined weak thread-local symbol sym
+// and the addend are 0.
 type linkForm int
 
 const (
-	formGiven   linkForm = iota // target is what the class names
-	formDirect                  // of relocGOT: target is S + A, which is computed and not loaded
-	formTPLocal                 // of relocTPSlot and relocTLSDesc: target is the distance from the thread pointer
-	formTPSlot                  // of relocTLSDesc: target is the slot that has that distance
-	formNothing                 // the symbol is weak and undefined: a call does nothing, an address is 0
+	formGiven  linkForm = iota // sym is what the class names
+	formDirect                 // of relocGOT: sym is S, whose address is computed and not loaded
+	// formTPLocal is of the thread-local classes: sym is the distance of S from
+	// the thread pointer, and for relocTLSLD that of the segment. relocDTPOff
+	// has it if all relocTLSLD of the section have it.
+	formTPLocal
+	formTPSlot  // of relocTLSDesc and relocTLSGD: sym is the slot that has that distance
+	formNothing // the symbol is weak and undefined: a call does nothing, an address is 0
 )
 
 // dynRelocs are the types that the loader applies.
@@ -325,6 +365,8 @@ type dynRelocs struct {
 	copy     uint32
 	tpOffset uint32 // the distance from the thread pointer
 	tlsDesc  uint32 // the descriptor of a thread-local object, two words
+	dtpMod   uint32 // the module of one
+	dtpOff   uint32 // its offset in the TLS segment of the module
 }
 
 // pltShape is the procedure linkage table. The entries follow the header.

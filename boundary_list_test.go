@@ -16,7 +16,7 @@ var boundaryExceptions = []laneExceptions{
 		"asmdirective.go": `"armv8" "armv9" asmTable elf.R_AARCH64_TLSDESC_ADD elf.R_AARCH64_TLSDESC_CALL
 			elf.R_AARCH64_TLSDESC_LDR`,
 		"asmdriver.go": `"AARCH64" "__ARM_"`,
-		"asmfile.go":   `asmTable elf.R_AARCH64 elf.R_AARCH64_TLSDESC_CALL encNOP encodeAsm relocInsn`,
+		"asmfile.go":   `asmTable elf.R_AARCH64 encNOP encodeAsm relocInsn`,
 		"asmparse.go":  `asmFormLabel asmFormName asmFormSet asmOperandAt asmOperandForms asmRelocOperators`,
 	}},
 	{"CODE", "the object writer still works on the words and the tables of elfGen, not on a codeResult", map[string]string{
@@ -30,26 +30,14 @@ var boundaryExceptions = []laneExceptions{
 			tlsRef.relocs`,
 	}},
 	{"LINK", "the linker still merges words, adds its routines to a codeBuilder and rewrites instructions itself", map[string]string{
-		"driver.go": `a53Fix`,
-		"dynlink.go": `.emit .instrs .labels .name .refs codeBuilder dynLinker.emitStart emitLSELibInit encMOVZ encNOP
-			isInsnReloc isTPRel isUndefRef ldsoPrims lseFlagName lseFlagWanted muslEntry muslPrim
-			muslPrim.symbols muslPrims muslStartC rAArch64Abs64 rAArch64AddAbsLo12NC rAArch64AdrGotPage
-			rAArch64AdrPrelPgHi21 rAArch64AdrPrelPgHi21NC rAArch64Call26 rAArch64CondBr19 rAArch64Jump26
-			rAArch64Ld64GotLo12NC rAArch64Ld64GotPage15 rAArch64Ldst64AbsLo12NC rAArch64Prel32
-			rAArch64TLSDescAddLo12 rAArch64TLSDescAdrPage21 rAArch64TLSDescLd64Lo12 rAArch64TLSIEAdrPage21
-			rAArch64TLSIELd64Lo12NC rAArch64TLSLEAddHi12 rAArch64TLSLEAddLo12NC rAArch64TstBr14 relocInsn
-			selectCachePrims selectLSEPrims selectPrimsOf selectQuadPrims`,
+		"driver.go":  `a53Fix`,
+		"dynlink.go": `.emit .instrs .labels .name .refs codeBuilder dynLinker.emitStart emitLSELibInit encMOVZ encNOP isTPRel isUndefRef ldsoPrims lseFlagName lseFlagWanted muslEntry muslPrim muslPrim.symbols muslPrims muslStartC rAArch64Abs64 rAArch64AddAbsLo12NC rAArch64AdrGotPage rAArch64AdrPrelPgHi21 rAArch64AdrPrelPgHi21NC rAArch64Call26 rAArch64CondBr19 rAArch64Jump26 rAArch64Ld64GotLo12NC rAArch64Ld64GotPage15 rAArch64Ldst64AbsLo12NC rAArch64Prel32 rAArch64TLSDescAddLo12 rAArch64TLSDescAdrPage21 rAArch64TLSDescLd64Lo12 rAArch64TLSIEAdrPage21 rAArch64TLSIELd64Lo12NC rAArch64TLSLEAddHi12 rAArch64TLSLEAddLo12NC rAArch64TstBr14 relocInsn selectCachePrims selectLSEPrims selectPrimsOf selectQuadPrims`,
 		"dynout.go": `.aliases .emit .instrs .labels .name .refs a53Off codeBuilder.applyFixups codeBuilder.defineLabel
 			codeBuilder.resolveAddrs encNOP erratumSites fixErratum843419 lseFlagName muslEntry newCodeBuilder
 			pltEntryCode pltEntrySize pltHeader pltHeaderCode rAArch64AddAbsLo12NC rAArch64AdrPrelPgHi21
 			rAArch64Ldst64AbsLo12NC relocInsn veneerWords`,
-		"initfini.go": `isUndefRef`,
-		"linker.go": `.aliases .emit .instrs .labels .name .refs a53Fix a53Off codeBuilder codeBuilder.applyFixups
-			codeBuilder.defineLabel codeBuilder.resolveAddrs elf.R_AARCH64 emitMuslPrims emitPicolibcRuntime
-			encNOP erratumSites fixErratum843419 isInsnReloc isTPRel isUndefRef lseFlagName lseFlagWanted
-			muslEntry muslPrim muslStartC rAArch64Abs64 rAArch64Call26 rAArch64CondBr19 rAArch64Jump26
-			rAArch64Prel32 rAArch64TstBr14 relocInsn sbrkGlobalName selectCachePrims selectFenvPrims
-			selectLSEPrims selectMuslPrims selectQuadPrims veneerWords withLSEInit`,
+		"initfini.go":  `isUndefRef`,
+		"linker.go":    `.aliases .emit .instrs .labels .name .refs a53Fix a53Off codeBuilder codeBuilder.applyFixups codeBuilder.defineLabel codeBuilder.resolveAddrs elf.R_AARCH64 emitMuslPrims emitPicolibcRuntime encNOP erratumSites fixErratum843419 isTPRel isUndefRef lseFlagName lseFlagWanted muslEntry muslPrim muslStartC rAArch64Abs64 rAArch64Call26 rAArch64CondBr19 rAArch64Jump26 rAArch64Prel32 rAArch64TstBr14 relocInsn sbrkGlobalName selectCachePrims selectFenvPrims selectLSEPrims selectMuslPrims selectQuadPrims veneerWords withLSEInit`,
 		"linkflags.go": `a53FixNames muslEntry`,
 		"linkmap.go":   `isUndefRef muslEntry`,
 		"main.go":      `options.linkA53Fix`,

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -231,16 +232,42 @@ func TestTargetApply(t *testing.T) {
 		{add, rAArch64TLSLEAddHi12, formGiven, 0x5010, 0x400000, add | 5<<10},
 	} {
 		text := binary.LittleEndian.AppendUint32([]byte{1, 2, 3, 4}, c.insn)
-		if !tgt.link.canApply(text, 4, c.rtype, c.form) {
+		use := relocUse{rtype: c.rtype, form: c.form}
+		if ok, covers := tgt.link.canApply(text, 4, use); !ok || covers != 0 {
 			t.Errorf("%s: form %d cannot be applied", tgt.link.relocName(c.rtype), c.form)
 		}
-		err := tgt.link.apply(text, 4, c.rtype, c.form, c.place, c.target)
-		if got := binary.LittleEndian.Uint32(text[4:]); err != nil || got != c.want || !bytes.Equal(text[:4], []byte{1, 2, 3, 4}) {
-			t.Errorf("%s of %#x in form %d: %#x, want %#x (%v)", tgt.link.relocName(c.rtype), c.insn, c.form, got, c.want, err)
+		// The same with a part of the value as the addend.
+		for _, use.addend = range []int64{0, 8, -16} {
+			binary.LittleEndian.PutUint32(text[4:], c.insn)
+			err := tgt.link.apply(text, 4, use, c.place, c.target-uint64(use.addend))
+			if got := binary.LittleEndian.Uint32(text[4:]); err != nil || got != c.want || !bytes.Equal(text[:4], []byte{1, 2, 3, 4}) {
+				t.Errorf("%s of %#x in form %d: %#x, want %#x (%v)", tgt.link.relocName(c.rtype), c.insn, c.form, got, c.want, err)
+			}
 		}
 	}
 	// No GOT slot is left out for a load that could not be changed.
-	if tgt.link.canApply(nil, 0, rAArch64Ld64GotPage15, formDirect) || tgt.link.canApply(nil, 0, rAArch64Abs64, formNothing) {
-		t.Error("a form that no code has can be applied")
+	for _, use := range []relocUse{{rAArch64Ld64GotPage15, formDirect, 0}, {rAArch64Abs64, formNothing, 0}, {512, formTPLocal, 0}} {
+		if ok, _ := tgt.link.canApply(nil, 0, use); ok {
+			t.Errorf("%+v, a form that no code has, can be applied", use)
+		}
+	}
+	var far relocRange
+	if err := tgt.link.apply(make([]byte, 4), 0, relocUse{rtype: rAArch64Prel32}, 1<<33, 0); !errors.As(err, &far) || far != -1<<33 {
+		t.Errorf("a distance of 8 GiB in 4 bytes: %v", err)
+	}
+}
+
+// What the assembler and the linker ask of classify, for every type that an
+// object can have.
+func TestTargetClassify(t *testing.T) {
+	for typ := uint32(0); typ < 1024; typ++ {
+		info := tgt.link.classify(typ)
+		inCode := isInsnReloc(typ) || typ == rAArch64Ld64GotPage15 || typ == rAArch64Abs64
+		if info.code != inCode || info.plain != (typ == rAArch64Abs64 || typ == rAArch64Prel32) || (info.class != relocUnknown) != (info.code || info.plain) {
+			t.Errorf("%s: %+v", tgt.link.relocName(typ), info)
+		}
+		if info.thread != (typ >= 512 && typ <= 573) || info.class != relocUnknown && info.thread != isTPRel(typ) {
+			t.Errorf("%s: thread-local is %v", tgt.link.relocName(typ), info.thread)
+		}
 	}
 }

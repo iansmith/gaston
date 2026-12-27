@@ -1088,7 +1088,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if sym.binding == elf.STB_LOCAL {
 				isThread = sym.chunk != nil && sym.chunk.tls
 			}
-			if tgt.link.classify(rela.rtype).class.thread() != isThread {
+			if tgt.link.classify(rela.rtype).thread != isThread {
 				return 0, false, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, sym.name)
 			}
 			return fileSymVA[rela.symIdx], true, nil
@@ -1104,10 +1104,9 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 
 		for _, rela := range obj.relas {
 			wordIdx := obj.textBaseWord + int(rela.offset/4)
-			width := uint64(4)
-			if rela.rtype == rAArch64Abs64 {
-				width = 8
-			} else if !isInsnReloc(rela.rtype) {
+			info := tgt.link.classify(rela.rtype)
+			width := info.size
+			if !info.code || info.class == relocGOTBase { // there is no GOT
 				return unknown(rela, ".text")
 			}
 			if n := uint64(len(obj.textData)); rela.offset%4 != 0 || rela.offset > n || n-rela.offset < width {
