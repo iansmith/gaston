@@ -90,7 +90,9 @@ since PR #100, and it passes.
 ## Their own build systems
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
-diffutils, gzip, xz, tar, ncurses, expat, SQLite, curl and coreutils with their own `configure` and `make` and `CC="gaston -musl"`,
+diffutils, gzip, xz, tar, ncurses, expat, SQLite, curl, coreutils,
+GNU M4, pkgconf, GMP, libunistring, libffi, the Boehm-Demers-Weiser collector
+and Guile with their own `configure` and `make` and `CC="gaston -musl"`,
 BusyBox with its Kbuild, git with its Makefile, OpenSSL with its Configure and
 CPython with its configure,
 runs their tests and compares with `buildsys.txt`: one line for each step, and
@@ -119,6 +121,48 @@ diffutils, findutils and coreutils are skipped, which counts as worse.
 expat's `runtests_cxx` is covered by neither compiler: the host has no C++
 compiler, and a preset configure variable says there is one so that `runtests`
 is built.
+
+GNU Guile 3.0.12 is built from its release with the JIT on and shared
+libraries, against GMP 6.3.0, libunistring 1.5, libffi 3.8.3 and bdwgc 8.2.12,
+each built from its own release by the same compiler, with its own tests. GMP's
+assembly for AArch64 needs m4, and GNU make's and Guile's configure look for libraries with
+pkg-config; the host may have neither, so M4 1.4.21 and pkgconf 3.0.11 are packages, too,
+and used from the build tree. gcc finds the kernel's headers, which libffi, bdwgc, M4 and Guile
+include, in no sysroot of musl; a step links those of the host.
+Three definitions are for musl and needed with musl-gcc as well (`cmd/buildsys/guile.go`
+says why): `_LARGEFILE64_SOURCE`, `_LINUX_PRCTL_H` and `__getauxval=getauxval`.
+
+Guile compiles its 349 files of Scheme three times. As by default that takes
+make 33 minutes with gaston at `-j 4` (musl-gcc: 14.5). A normal run compiles all
+files in all three stages, too, but takes over the release's three object files,
+starts with the modules that every compilation runs and has the last two stages
+at `-O1` (`workloads/buildsys-guile-make.sh`): 11 minutes (musl-gcc: 4). Its tests
+are all of `make check`: 250 files with 52,661 single tests, whose results are
+those after the default bootstrap. The step "compile" compares the checksums of 701
+object files, among them five of the optimizing compiler, with those that the Guile built by
+musl-gcc made. `-expensive` does the bootstrap as by default and compares 696.
+`-O0` is no way to save more: a Guile hangs at its start with an `ice-9/boot-9`
+compiled so, whichever compiler built it.
+
+What fails fails with musl-gcc, too: musl's iconv writes `*` for what it cannot convert
+(`encoding-*`, `iconv`, `reader`, the ports), it has no locale data (`i18n`, `time`) and no
+`%s` in strptime, its O_ACCMODE includes O_PATH (`filesys`), and it has no
+WAIT_ANY (`posix`). Two tests are given up now and then, by either's own choice: "re-guarding
+non-immediates" and "statistical sample counts within expected range".
+
+GNU make is built with `load` and with that Guile, and grep with the PCRE2 of
+pcre2-shared, so features/load, features/loadapi, functions/guile and
+grep's pcre tests run.
+
+    go run ./cmd/buildsys -expensive -run '^(coreutils|grep|sed|findutils)$' -timeout 2h
+
+runs what the GNU packages skip as expensive. Fails with gaston alone:
+sed's newline-dfa-bug.sh, where valgrind reports musl's malloc in a static program
+(musl-gcc -static gives the same report). Eleven of coreutils' tests skip because the
+programs are static: LD_PRELOAD does nothing, and "ulimit -v" of 1000 KB
+stops none of them. coreutils' factor is 11 to 12 times slower than gcc's:
+t09.sh and t10.sh each factor one number of 128 bits with two large factors and
+take it half an hour; both pass.
 
 SQLite has no tests either. Its run step answers `workloads/buildsys-sqlite.sql`
 (joins, grouping, window functions, recursive queries, REALs, transactions,
