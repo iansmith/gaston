@@ -1,5 +1,7 @@
 package main
 
+import "slices"
+
 // Guile and what it is made of. Each package is configured for a prefix in its
 // own directory and installed there, and the next one finds it through its .pc
 // file, or where it has none through the option of its configure. The host's
@@ -21,12 +23,21 @@ func installed(p pkg) pkg {
 }
 
 // library is a package whose configure and "make check" need nothing special.
-func library(name, dir string, options ...string) pkg {
-	return installed(pkg{name: name, dir: dir, steps: []step{
+// The look at the shared library file, which exports symbol, comes before the
+// tests, some of which fail whatever the compiler.
+func library(name, dir, file, symbol string) pkg {
+	p := installed(autoconf(name, dir))
+	p.steps = slices.Insert(p.steps, 3, step{name: "library", argv: sharedLibrary("installed/lib/"+file, symbol), wants: "shared library\n"})
+	return p
+}
+
+// autoconf is a package that is built as its INSTALL says.
+func autoconf(name, dir string, options ...string) pkg {
+	return pkg{name: name, dir: dir, steps: []step{
 		{name: "configure", env: configureCC, argv: append([]string{"./configure"}, options...)},
 		{name: "make", argv: []string{"make", "{j}"}},
 		{name: "check", argv: []string{"make", "-k", "{j}", "check"}},
-	}})
+	}}
 }
 
 // withKernel gives a package that library made the kernel's headers.
@@ -42,45 +53,46 @@ func m4Package() pkg { return withKernel(gnu("m4", "m4-1.4.21")) }
 
 // pkgconfPackage builds pkgconf, the pkg-config of the packages below.
 func pkgconfPackage() pkg {
-	p := library("pkgconf", "pkgconf-3.0.11")
+	p := library("pkgconf", "pkgconf-3.0.11", "libpkgconf.so.8", "pkgconf_client_new")
 	// Its makefile names the program that it tests by the shell's $PWD.
-	p.steps[3].env = []string{"PWD={here}"}
+	p.steps[4].env = []string{"PWD={here}"}
 	return p
 }
 
 // gmpPackage builds GMP with the assembly it has for this machine.
 func gmpPackage() pkg {
-	p := library("gmp", "gmp-6.3.0")
+	p := library("gmp", "gmp-6.3.0", "libgmp.so.10", "__gmpn_mul_1")
 	p.needs = []string{"m4"}
 	p.steps[0].env = []string{"CC={cc}", "M4={m4}/src/m4"}
-	return withLibrary(p, ".libs/libgmp.so.10", "__gmpn_mul_1")
+	return p
 }
 
 func libunistringPackage() pkg {
-	return withLibrary(library("libunistring", "libunistring-1.5"), "lib/.libs/libunistring.so.5", "u8_normalize")
+	return library("libunistring", "libunistring-1.5", "libunistring.so.5", "u8_normalize")
 }
 
 // libffiPackage builds libffi. Its tests are DejaGnu's, which the host need
 // not have: a script of workloads/ does what they say.
 func libffiPackage() pkg {
-	p := library("libffi", "libffi-3.8.3")
-	p.steps[3] = step{name: "check", argv: []string{"perl", "-", "{j}", "{cc}"}, input: "buildsys-libffi-test.pl", wants: " tests\n"}
+	p := library("libffi", "libffi-3.8.3", "libffi.so.8", "ffi_call")
+	p.steps[4] = step{name: "check", argv: []string{"perl", "-", "{j}", "{cc}"}, input: "buildsys-libffi-test.pl", wants: " tests\n"}
 	return withKernel(p)
 }
 
 // gcPackage builds the Boehm-Demers-Weiser collector, with threads.
-func gcPackage() pkg { return withKernel(library("gc", "gc-8.2.12")) }
+func gcPackage() pkg { return withKernel(library("gc", "gc-8.2.12", "libgc.so.1", "GC_malloc")) }
 
 // guilePackage builds Guile, whose compiler, written in Scheme, then compiles
 // itself and the rest from the object files that come with the release.
 func guilePackage() pkg {
-	p := library("guile", "guile-3.0.12", "--with-libgmp-prefix={gmp}/installed", "--with-libunistring-prefix={libunistring}/installed")
+	p := installed(autoconf("guile", "guile-3.0.12", "--with-libgmp-prefix={gmp}/installed", "--with-libunistring-prefix={libunistring}/installed"))
 	p.needs = []string{"pkgconf", "gmp", "libunistring", "libffi", "gc"}
 	p.steps[0].env = []string{"CC={cc}", "PKG_CONFIG={pkgconf}/installed/bin/pkgconf",
 		"PKG_CONFIG_LIBDIR={libffi}/installed/lib/pkgconfig:{gc}/installed/lib/pkgconfig",
 		// For the programs that configure runs, as anyone needs it whose
 		// libraries are not where the loader looks.
 		"LDFLAGS=-Wl,-rpath,{gmp}/installed/lib -Wl,-rpath,{libunistring}/installed/lib -Wl,-rpath,{libffi}/installed/lib -Wl,-rpath,{gc}/installed/lib"}
+	p.steps[3] = step{name: "test", argv: []string{"sh", "-s", "--", "{j}"}, input: "buildsys-guile-test.sh", wants: " files\n"}
 	return withKernel(p)
 }
 
