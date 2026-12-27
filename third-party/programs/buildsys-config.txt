@@ -1,18 +1,10 @@
 # Where configure answers gaston -musl otherwise than the reference compiler:
 # package, kind, name, gaston's answer, the reference's (- for none), cause.
 # Written by cmd/buildsys.
-zlib check Checking_for_attribute(visibility)_support - "Yes."  # zlib takes gaston for no gcc: $CC -v has no "gcc" in lower case
-zlib make CFLAGS "-O -D_LARGEFILE64_SOURCE=1" "-O3 -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN"  # zlib takes gaston for no gcc: $CC -v has no "gcc" in lower case
-zlib make SFLAGS "-O -D_LARGEFILE64_SOURCE=1" "-O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN"  # zlib takes gaston for no gcc: $CC -v has no "gcc" in lower case
-libpng cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
-pcre2 cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
 grep cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
 grep define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
 diffutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
 diffutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
-xz cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
-expat cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
-sqlite cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
 coreutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
 coreutils cache utils_cv_stdbuf_supported "no" "yes"  # gaston makes no shared libraries, so there is no libstdbuf.so
 coreutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
@@ -27,7 +19,16 @@ coreutils-noasm subst bin_PROGRAMS "" "src/stdbuf$(EXEEXT)"  # gaston makes no s
 coreutils-noasm subst built_programs "" "stdbuf"  # gaston makes no shared libraries, so there is no libstdbuf.so
 coreutils-noasm subst man1_MANS "" "man/stdbuf.1"  # gaston makes no shared libraries, so there is no libstdbuf.so
 coreutils-noasm subst pkglibexec_PROGRAMS - "src/libstdbuf.so"  # gaston makes no shared libraries, so there is no libstdbuf.so
-curl cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
-curl-mutex cache lt_cv_prog_compiler_pic_works "no" "yes"  # libtool sees the warning that -fPIC is not supported; only shared libraries need it
 findutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
 findutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+libpng-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+libpng-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+pcre2-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+pcre2-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+xz-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+xz-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+expat-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+expat-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+sqlite-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+curl-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+curl-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
