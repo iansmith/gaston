@@ -293,3 +293,75 @@ func TestTargetClassify(t *testing.T) {
 		}
 	}
 }
+
+// withTarget runs f for a target that differs from the default as change says.
+func withTarget(change func(t *target), f func()) {
+	defer func(t *target) { tgt = t }(tgt)
+	t := *tgt
+	tgt = &t
+	change(&t)
+	f()
+}
+
+// fewRegisters has the constraints "a" and "D" of x86-64, which mean one
+// register each.
+type fewRegisters struct{ asmOperandRules }
+
+func (r fewRegisters) constraint(text string, isOutput bool, output func(string) int) (asmConstraint, string) {
+	for letter, reg := range map[string]int{"a": 0, "D": 7} {
+		if plain := strings.TrimLeft(text, "=+"); plain == letter {
+			c, err := r.asmOperandRules.constraint(strings.Replace(text, letter, "r", 1), isOutput, output)
+			c.alts[0].among = []int{reg}
+			return c, err
+		}
+	}
+	return r.asmOperandRules.constraint(text, isOutput, output)
+}
+
+type fewRegistersAsm struct{ asmArch }
+
+func (a fewRegistersAsm) operands() asmOperandRules { return fewRegisters{a.asmArch.operands()} }
+
+func TestConstraintOfOneRegister(t *testing.T) {
+	withTarget(func(t *target) { t.asm = fewRegistersAsm{t.asm} }, func() {
+		for _, c := range []struct {
+			src, failed string
+			regs        []int
+		}{
+			{`asm("nop" : "=r"(x) : "D"(y), "r"(z), "a"(x));`, "", []int{1, 7, 2, 0}},
+			{`asm("nop" : "=a"(x) : "0"(y), "r"(z));`, "", []int{0, 0, 1}},
+			{`asm("nop" : "=a"(x) : "a"(y));`, "not enough registers", nil},
+			{`asm("nop" : "=r"(x) : "a"(y) : "x0");`, "not enough registers", nil},
+			{`register long v asm("x3") = 1; asm("nop" : : "a"(v));`, "the variable is in register 'x3'", nil},
+			{`register long v asm("x7") = 1; asm("nop" : : "D"(v), "r"(x));`, "", []int{7, 0}},
+		} {
+			lex := newLexer("void f(long x, long y, long z) { "+c.src+" }", "test.c")
+			yyParse(lex)
+			err := semCheck(lex.result, false)
+			var stmt *asmStmt
+			var find func(n *Node)
+			find = func(n *Node) {
+				if n == nil {
+					return
+				}
+				if n.Kind == KindAsm {
+					stmt = n.Asm
+				}
+				for _, c := range n.Children {
+					find(c)
+				}
+			}
+			find(lex.result)
+			if stmt == nil {
+				t.Fatalf("%s: no asm (%v)", c.src, err)
+			}
+			var regs []int
+			for _, p := range stmt.place {
+				regs = append(regs, p.reg)
+			}
+			if c.failed == "" && (stmt.failed != "" || !slices.Equal(regs, c.regs)) || !strings.Contains(stmt.failed, c.failed) {
+				t.Errorf("%s: %q, registers %v, want %q, %v", c.src, stmt.failed, regs, c.failed, c.regs)
+			}
+		}
+	})
+}

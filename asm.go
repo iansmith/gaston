@@ -211,7 +211,7 @@ func (l *lexer) applyAsmLabel(n *Node, label *asmLabel) {
 	case n.IsRegister && n.Kind == KindVarDecl && l.atFileScope():
 		l.Error("global register variable is not supported")
 	case n.IsRegister && n.Kind == KindVarDecl:
-		if reg, ok := asmRegister(label.name); ok && reg.reg == 31 {
+		if tgt.asm.operands().reserved(label.name) {
 			l.Error(fmt.Sprintf("a variable in register '%s' is not supported", label.name))
 		} else if _, ok := tgt.asm.operands().register(label.name); !ok {
 			l.Error(fmt.Sprintf("invalid register name '%s' for '%s'", label.name, n.Name))

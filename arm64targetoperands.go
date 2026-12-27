@@ -14,6 +14,11 @@ func (arm64Operands) text(p asmPlace, modifier byte) (string, bool) {
 	return p.text(modifier)
 }
 func (arm64Operands) register(name string) (int, bool) { return boundRegister(name) }
+func (arm64Operands) reserved(name string) bool {
+	reg, ok := asmRegister(name)
+	return ok && reg.reg == 31
+}
+func (arm64Operands) special() (frame, chain int) { return regFP, platformReg }
 func (arm64Operands) bindable(reg int) bool {
 	return slices.Contains(asmRegs, reg) || reg == 18 || reg == 30
 }

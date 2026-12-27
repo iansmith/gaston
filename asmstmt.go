@@ -53,6 +53,8 @@ const (
 type asmPlace struct {
 	kind asmPlaceKind
 	reg  int
+	// among are the registers that the constraint allows, nil for any.
+	among []int
 	imm  int64    // also the distance from the symbol
 	addr constVal // of asmSymbolic
 	sym  string   // its name in the object, set by genAsm
@@ -95,6 +97,7 @@ func newAsmNode(pos srcPos, template string, basic bool, outputs, inputs, clobbe
 // asmAlt is one alternative of a constraint: the places it allows.
 type asmAlt struct {
 	reg, mem bool
+	among    []int  // the registers that it can be with reg, in this order; nil for any
 	vec      int    // so many of the SIMD&FP registers, from the first
 	imms     string // the letters of immediate operands
 	tie      int    // the output whose register it is, or -1
@@ -219,13 +222,15 @@ func assembleAlone(t *asmText) (code string, ok bool) {
 // generated code last had there.
 func readsPlatformRegister(n *Node) bool {
 	reg, ok := tgt.asm.operands().register(n.AsmLabel)
-	return n.IsRegister && ok && reg == platformReg && !isFPType(n.Type) && intBits(n.Type) <= 64
+	_, chain := tgt.asm.operands().special()
+	return n.IsRegister && ok && reg == chain && !isFPType(n.Type) && intBits(n.Type) <= 64
 }
 
 // platformRegister generates the read of X18.
 func (g *irGen) platformRegister() IRAddr {
 	t := g.newTemp()
-	g.emit(Quad{Op: IRRegStore, Dst: t, Src2: constAddr(platformReg)})
+	_, chain := tgt.asm.operands().special()
+	g.emit(Quad{Op: IRRegStore, Dst: t, Src2: constAddr(chain)})
 	return t
 }
 
@@ -243,19 +248,17 @@ func (st *symTable) registerOf(e *Node) string {
 // asmClobbers returns the registers among the clobbers.
 func asmClobbers(clobbers []*Node, errs *[]string) map[int]bool {
 	regs := make(map[int]bool)
+	rules := tgt.asm.operands()
+	frame, _ := rules.special()
 	for _, c := range clobbers {
 		name := strings.TrimPrefix(c.Name, "%")
 		if name == "cc" || name == "memory" {
 			continue // every value is in memory, and nothing expects flags
 		}
-		if reg, ok := asmRegister(name); ok && reg.reg != 31 {
-			if reg.reg == regFP {
+		if reg, ok := rules.register(c.Name); ok {
+			if reg == frame {
 				*errs = append(*errs, fmt.Sprintf("asm clobbers '%s', the frame pointer", name))
 			}
-			regs[reg.reg] = true
-			continue
-		}
-		if reg, ok := vecRegister(name); ok {
 			regs[reg] = true
 			continue
 		}
@@ -344,6 +347,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			if stmt.place[i], reason = st.asmPlaceOf(o, constraints[i].alts[k], i < stmt.outputs, plain[i]); reason != "" {
 				break
 			}
+			stmt.place[i].among = constraints[i].alts[k].among
 			if tie := constraints[i].alts[k].tie; tie >= 0 && stmt.place[i].tied {
 				if reason = st.asmTie(o, operands[tie], &stmt, i, tie); reason != "" {
 					break
@@ -380,12 +384,28 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			stmt.failed = fmt.Sprintf("the register '%s' of a variable is among the clobbers of the asm", name)
 		case reg < vectorBase && !tgt.asm.operands().bindable(reg):
 			stmt.failed = fmt.Sprintf("a variable in register '%s' as an operand of an asm is not supported", name)
+		case p.kind == asmInReg && p.among != nil && !slices.Contains(p.among, reg):
+			stmt.failed = fmt.Sprintf("impossible constraint \"%s\" in asm: the variable is in register '%s'", n.Children[i].Name, name)
 		}
 		if stmt.failed != "" {
 			return
 		}
 		taken[reg], clobbered[reg], bound[i] = name, true, true
 		p.reg = reg % vectorBase
+	}
+	// Then those that have few to choose from.
+	for i := range stmt.place {
+		p := &stmt.place[i]
+		if bound[i] || p.tied || p.kind != asmInReg || p.among == nil {
+			continue
+		}
+		k := slices.IndexFunc(p.among, func(reg int) bool { return !clobbered[reg] })
+		if k < 0 {
+			stmt.failed = "asm operand has impossible constraints: there are not enough registers"
+			return
+		}
+		p.reg, bound[i] = p.among[k], true
+		clobbered[p.reg] = true
 	}
 	general, vector := tgt.asm.operands().choice()
 	next := 0

@@ -217,9 +217,14 @@ type asmOperandRules interface {
 	fits(letter rune, v int64) bool
 	// text writes an operand that is in its place into the template.
 	text(p asmPlace, modifier byte) (string, bool)
-	// register is the number of a register; one of the vector registers has
-	// vectorBase added.
+	// register is the number of a register that an operand can be in; one of the
+	// vector registers has vectorBase added. reserved reports whether the name
+	// is that of another one, such as the stack pointer.
 	register(name string) (int, bool)
+	reserved(name string) bool
+	// special returns the frame pointer, which no asm may change, and the register
+	// that has the static chain when a nested function is called.
+	special() (frame, chain int)
 	// bindable reports whether an operand can be a variable that the program has
 	// bound to a general register.
 	bindable(reg int) bool
