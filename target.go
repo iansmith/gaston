@@ -55,6 +55,10 @@ type typeFacts struct {
 	// halfTypes are the floating types of 16 bits that the compiler has without
 	// a header: TypeFP16, TypeFloat16, TypeBF16.
 	halfTypes []TypeKind
+	// suffixes are further suffixes of floating constants, in lower case, with
+	// the type of such a constant, as "q" of x86-64: gaston has those of
+	// halfTypes, and "f" and "l", for every target.
+	suffixes map[string]TypeKind
 	// unnamedBits: the type of a bit-field without a name counts for the
 	// alignment of its structure too (gcc's TARGET_ALIGN_ANON_BITFIELD).
 	unnamedBits bool
