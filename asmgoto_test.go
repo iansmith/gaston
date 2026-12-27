@@ -173,3 +173,82 @@ int main(void)
 		t.Errorf("exit %d, %q", r.status, r.stderr)
 	}
 }
+
+// TestAsmGotoNested: asm goto in a nested function, and in one that has them,
+// to labels of its own and of the enclosing function. gcc 13 compiles outward
+// without the jump.
+func TestAsmGotoNested(t *testing.T) {
+	requireInterop(t)
+	src := filepath.Join(t.TempDir(), "a.c")
+	const program = `#include <stdio.h>
+#define N __attribute__((noinline))
+N int outward(int x)
+{
+	__label__ out;
+	long got = 5;
+	char v[x + 1];
+	int in(int y)
+	{
+		long w[y + 1];
+		w[y] = y;
+		asm goto("mov %0, #7\n\tcbz %w1, %l2" : "=&r"(got) : "r"(y) :: out);
+		return w[y];
+	}
+	v[x] = 1;
+	return in(x) + 10 * v[x];
+out:	return 100 + got;
+}
+N int both(int n)
+{
+	__label__ far;
+	int sum = 0;
+	int in(int y)
+	{
+		int t = 0;
+	again:
+		t++;
+		asm goto("cmp %w0, %w1\n\tb.lt %l2" :: "r"(t), "r"(y) : "cc" : again);
+		register long k asm("x18") = t;
+		asm("add %0, %0, #1" : "+r"(k));
+		if (k > 50)
+			goto far;
+		sum += k;
+		return n + t;
+	}
+	int (*volatile p)(int) = in;
+	for (int i = 0; i < 5; i++) {
+		asm goto("tbnz %w0, #1, %l1" :: "r"(i) :: skip);
+		sum += p(i * 3) * 100;
+	skip:;
+	}
+	asm("" ::: "x18", "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28");
+	{
+		long w[n];
+		w[0] = 7;
+		asm goto("cbz %w0, %l1" :: "r"(n - 9) :: far);
+		sum += in(n * 20) + w[0];
+	}
+far:	return sum + n;
+}
+int main(void)
+{
+#ifndef GCC
+	printf("%d %d ", outward(0), outward(3));
+#endif
+	printf("%d %d %d\n", both(1), both(4), both(9));
+	return 0;
+}
+`
+	if err := os.WriteFile(src, []byte(program), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "1969 2823 4328\n"
+	if got := buildRunAsm(t, src, nil, []string{"-w"}); got != "107 13 "+want {
+		t.Errorf("got %q", got)
+	}
+	if checkGcc() {
+		if got := gccOutput(t, src, "-DGCC", "-w"); got != want {
+			t.Errorf("gcc: %q", got)
+		}
+	}
+}

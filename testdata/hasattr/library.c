@@ -129,3 +129,21 @@ NO(*&__builtin_abort, nothrow)
 NO(*&__builtin_abort, const)
 NO(*&__builtin_abort, nonnull)
 NO(*&__builtin_abort, noreturn)
+/* Nested functions with their names. */
+void outer(void)
+{
+	{
+		int isalpha(int x) { return x; }
+		NO(isalpha, pure)
+		NO(isalpha, nothrow)
+	}
+	YES(isalpha, pure)
+	int in(int x) { YES(isalpha, pure) return x; }
+	auto int cold(int) A((cold));
+	int cold(int x) { return in(x); }
+	YES(cold, cold)
+	NO(in, cold)
+	int bound(int *p) A((nonnull));
+	YES(typeof(bound), nonnull)
+	cold(1);
+}

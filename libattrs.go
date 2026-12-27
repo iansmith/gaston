@@ -152,7 +152,7 @@ var builtinAttrsByName = sync.OnceValue(func() map[string]string {
 func (l *lexer) withLibraryAttrs(name string, said []declAttr) []declAttr {
 	if !alwaysBuiltin(name) {
 		sig := l.sym.funcs[name]
-		if !plainBuiltin(name) || l.sym.replaced[name] || sig != nil && sig.IsStatic {
+		if l.isNestedFunction(name) || !plainBuiltin(name) || l.sym.replaced[name] || sig != nil && sig.IsStatic {
 			return said
 		}
 	}

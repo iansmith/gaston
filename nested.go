@@ -204,6 +204,11 @@ func (l *lexer) nestedAttr(n *Node, a declAttr) bool {
 	return false
 }
 
+// isNestedFunction reports whether name is that of a nested function here.
+func (l *lexer) isNestedFunction(name string) bool {
+	return slices.ContainsFunc(l.nest.blocks, func(b map[string]*nestDecl) bool { return b[name] != nil })
+}
+
 // declaresNested reports whether a declaration in a block (block is true) of
 // something of type ct is that of a nested function.
 func (ds *DeclSpec) declaresNested(ct *CType, block bool) bool {

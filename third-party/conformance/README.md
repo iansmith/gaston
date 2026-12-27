@@ -83,7 +83,7 @@ and flags the execute tests get. It writes `results-compile.txt` and
   rest) are ignored, and counted at the end of the run.
 - `SKIP-FEATURE` is a failure whose message states a decision (`scalar_storage_order`;
   inline asm of another machine), or a test listed in
-  `skip-feature.txt` (nested functions).
+  `skip-feature.txt` (decimal floating point).
 
 ## Corpora
 

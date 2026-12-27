@@ -886,7 +886,9 @@ func (g *irGen) genAsm(n *Node) {
 	for i, label := range n.Children[len(operands):] {
 		g.emitLabel(stubs[i])
 		finish()
-		g.jumpTo(label.Name)
+		if !g.genNonlocalGoto(label.Name) {
+			g.jumpTo(label.Name)
+		}
 	}
 	g.emitLabel(done)
 }

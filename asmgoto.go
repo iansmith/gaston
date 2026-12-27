@@ -31,6 +31,9 @@ import (
 // The IRAsm ends a basic block, and its successors are the quad after it and
 // its labels: everything that follows the flow of the quads knows that much.
 //
+// In a nested function a label may be one of a function around it. gcc 13 takes
+// that, and its code goes on behind the statement.
+//
 // A jump out of the scope of a variable length array releases it, like goto.
 // A jump out of the scope of a variable with a cleanup does not call it: gcc
 // does not either.
