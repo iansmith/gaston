@@ -473,8 +473,11 @@ type frontArch interface {
 	// has written.
 	features() targetFeatures
 	featuresOf(text string) (targetFeatures, bool)
-	// headers are the ones that only this target has, by name.
-	headers() map[string]string
+	// headers are the compiler's own headers that only this target has, and those
+	// of the default runtime that say what is the machine's or its kernel's, by
+	// name. missing are the ones of gcc for this target that gaston cannot
+	// honour, each with the reason.
+	headers() (texts, missing map[string]string)
 	// vaList is the type __builtin_va_list: a structure, an array of one, or a
 	// pointer. def is the structure, with the tag vaListTag, nil without one.
 	vaList() (typ *CType, def *StructDef)
