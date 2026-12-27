@@ -217,9 +217,11 @@ init_declarator_list
 
 init_declarator
 	: declarator type_attributes                            { $$ = $1; $$.attrs.add($2) }
-	| declarator type_attributes '=' initializer            { $$ = $1; $$.attrs.add($2); $$.Init = $4 }
+	| declarator type_attributes '=' statement_part initializer
+		{ $$ = $1; $$.attrs.add($2); $$.Init = $5; $$.initDefs = yylex.(*lexer).endPart() }
 	| declarator asm_label type_attributes                  { $$ = $1; $$.label = $2; $$.attrs.add($3) }
-	| declarator asm_label type_attributes '=' initializer  { $$ = $1; $$.label = $2; $$.attrs.add($3); $$.Init = $5 }
+	| declarator asm_label type_attributes '=' statement_part initializer
+		{ $$ = $1; $$.label = $2; $$.attrs.add($3); $$.Init = $6; $$.initDefs = yylex.(*lexer).endPart() }
 	;
 
 asm_label
@@ -613,7 +615,14 @@ compound_stmt
 
 statement
 	: unlabeled_statement { $$ = $1 }
-	| label statement     { $$ = $1; $$.Children = append($$.Children, $2) }
+	| label statement_part statement
+		{ $$ = $1; $$.Children = append($$.Children, yylex.(*lexer).partStatement($3)) }
+	;
+
+/* Reduced where a part begins whose array sizes are computed there and not in
+   front of the statement: see beginPart. */
+statement_part
+	: /* empty */         { yylex.(*lexer).beginPart() }
 	;
 
 /* case/default are ordinary labels: they may appear at any nesting depth
@@ -727,7 +736,7 @@ selection_stmt
 /* A selection or iteration statement is a block, and so is each of its
    substatements (C11 6.8.4p3, 6.8.5p5): see endStmt. */
 substatement
-	: statement  { yylex.(*lexer).endStmt(); $$ = $1 }
+	: statement_part statement  { yylex.(*lexer).endStmt(); $$ = yylex.(*lexer).partStatement($2) }
 	;
 
 iteration_stmt
@@ -737,14 +746,14 @@ iteration_stmt
 	;
 
 for_stmt
-	: FOR '(' opt_expression ';' opt_expression ';' opt_expression ')' substatement
+	: FOR '(' opt_expression ';' statement_part opt_expression ';' opt_expression ')' substatement
 		{ yylex.(*lexer).endStmt()
-		  $$ = &Node{Pos: $<pos>1, Kind: KindFor, Children: []*Node{$3, $5, $7, $9}} }
+		  $$ = &Node{Pos: $<pos>1, Kind: KindFor, Children: []*Node{yylex.(*lexer).firstClause($3), $6, $8, $10}} }
 	/* C99: for (type var = init; cond; post) — variable declared in for-init */
-	| FOR '(' for_declaration opt_expression ';' opt_expression ')' substatement
+	| FOR '(' for_declaration statement_part opt_expression ';' opt_expression ')' substatement
 		{ yylex.(*lexer).endStmt()
 		  init := &Node{Pos: $<pos>1, Kind: KindCompound, Children: $3}
-		  $$ = &Node{Pos: $<pos>1, Kind: KindFor, Children: []*Node{init, $4, $6, $8}} }
+		  $$ = &Node{Pos: $<pos>1, Kind: KindFor, Children: []*Node{yylex.(*lexer).firstClause(init), $5, $7, $9}} }
 	;
 
 for_declaration

@@ -408,17 +408,18 @@ type derivation struct {
 // Declarator is a declared name (empty in a type name or an unnamed parameter)
 // with its derivations, the one applied to the name first.
 type Declarator struct {
-	pos     srcPos
-	Name    string
-	derivs  []derivation
-	attrs   declAttrs
-	Init    *Node       // initializer
-	groups  []typeGroup // the attributes of types in its parentheses (attrplace.go)
-	width   *int        // bit-field width
-	label   *asmLabel
-	grouped bool      // "(declarator)" with nothing behind it yet (stdattr.go)
-	seq     int       // see underspec.go
-	as      *symEntry // what the name was before
+	pos      srcPos
+	Name     string
+	derivs   []derivation
+	attrs    declAttrs
+	Init     *Node       // initializer
+	initDefs []*Node     // what is to be defined right in front of that: see endPart
+	groups   []typeGroup // the attributes of types in its parentheses (attrplace.go)
+	width    *int        // bit-field width
+	label    *asmLabel
+	grouped  bool      // "(declarator)" with nothing behind it yet (stdattr.go)
+	seq      int       // see underspec.go
+	as       *symEntry // what the name was before
 }
 
 func (d *Declarator) derive(dv ...derivation) *Declarator {
@@ -837,7 +838,12 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	}
 	ct = l.constexprType(g, d, ct)
 	l.noThread(ds)
+	if hasSizes(l.pending) {
+		// The declarators before this one may change what the bounds depend on.
+		g.nodes = l.pendingAfter(g.nodes)
+	}
 	g.nodes = append(g.nodes, l.noteDecls(sizes)...)
+	g.nodes = append(g.nodes, d.initDefs...)
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 
@@ -850,7 +856,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 	l.inlineDeclares(ds, d, ct)
 	if ds.IsTypedef {
 		old := l.typedefHere(d.Name)
-		l.transparentName(ds, d, ct, attrs.transparent)
+		l.transparentName(ds, d, ct, attrs.transparent, slices.Concat(g.nodes, l.pending))
 		l.declareName(d.Name, nameTypedef, false)
 		// An asm label (d.label) names nothing here: gcc takes it without a word.
 		if d.Init != nil {
@@ -1515,6 +1521,74 @@ func (l *lexer) takeSizeVars() []*Node {
 	}
 	l.pending = others
 	return sizes
+}
+
+// pendingAfter returns nodes followed by the pending definitions.
+func (l *lexer) pendingAfter(nodes []*Node) []*Node {
+	out := append(nodes, l.pending...)
+	l.pending = nil
+	return out
+}
+
+// hasSizes reports whether defs compute the size of a variable length array.
+// Such definitions have a place in the order of evaluation; that of other types
+// is of no account.
+func hasSizes(defs []*Node) bool {
+	return slices.ContainsFunc(defs, func(n *Node) bool {
+		return n.Kind == KindVarDecl && strings.HasPrefix(n.Name, sizeVarPrefix) && len(n.Children) > 0
+	})
+}
+
+// beginPart sets aside what is pending where a part of a statement begins that
+// has a place of its own in the order of evaluation: a substatement, the
+// statement after a label, an initializer, or the clauses of a for statement
+// after the first. As in gcc, the array sizes in the types that the part
+// defines are computed there. The other expressions of a statement, the
+// condition of a loop and the right operand of && among them, are no such
+// parts: what they define is computed once, in front of the statement.
+func (l *lexer) beginPart() {
+	l.outerPending = append(l.outerPending, l.pending)
+	l.pending = nil
+}
+
+// endPart ends the part and returns the definitions to be placed in front of
+// it: none if they compute no size, and then they stay pending.
+func (l *lexer) endPart() (defs []*Node) {
+	last := len(l.outerPending) - 1
+	if hasSizes(l.pending) {
+		defs, l.pending = l.pending, nil
+	}
+	l.pending = append(l.outerPending[last], l.pending...)
+	l.outerPending = l.outerPending[:last]
+	return defs
+}
+
+// partStatement ends the part that is the statement n, and returns n behind
+// its definitions.
+func (l *lexer) partStatement(n *Node) *Node {
+	defs := l.endPart()
+	if len(defs) == 0 {
+		return n
+	}
+	return &Node{Pos: n.Pos, Kind: KindCompound, Children: append(defs, n)}
+}
+
+// firstClause ends the part that begins after the first clause of a for
+// statement, and returns that clause, nil if there is none, followed by the
+// definitions.
+func (l *lexer) firstClause(first *Node) *Node {
+	defs := l.endPart()
+	if len(defs) == 0 {
+		return first
+	}
+	switch {
+	case first == nil:
+		first = &Node{Pos: defs[0].Pos, Kind: KindCompound}
+	case first.Kind != KindCompound:
+		first = &Node{Pos: first.Pos, Kind: KindCompound, Children: []*Node{{Pos: first.Pos, Kind: KindExprStmt, Children: []*Node{first}}}}
+	}
+	first.Children = append(first.Children, defs...)
+	return first
 }
 
 // beginBlock sets aside what the statement around a new block has pending.

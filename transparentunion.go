@@ -113,8 +113,9 @@ func hasFirstMode(sd *StructDef, defs map[string]*StructDef) bool {
 }
 
 // transparentName handles the attribute on the declaration of the typedef name
-// d with the type ct; on says whether the declaration has it.
-func (l *lexer) transparentName(ds *DeclSpec, d *Declarator, ct *CType, on bool) {
+// d with the type ct; on says whether the declaration has it, and defs has the
+// types that it has defined.
+func (l *lexer) transparentName(ds *DeclSpec, d *Declarator, ct *CType, on bool, defs []*Node) {
 	plain := len(d.derivs) == 0 && ct.Kind == TypeStruct
 	if plain {
 		ds.plainNames++
@@ -127,7 +128,7 @@ func (l *lexer) transparentName(ds *DeclSpec, d *Declarator, ct *CType, on bool)
 		return
 	}
 	var def *Node
-	for _, n := range l.pending {
+	for _, n := range defs {
 		if n.Kind == KindStructDef && n.Name == ct.Tag && ds.isAnon {
 			def = n
 		}
