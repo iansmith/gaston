@@ -11,6 +11,7 @@
 //	go run ./cmd/buildsys -run zstd     # -timeout 30m: the limit of one package
 //	go run ./cmd/buildsys -shards 4 -j 3   # four packages at a time
 //	go run ./cmd/buildsys -sysroot build/musl-sysroot
+//	go run ./cmd/buildsys -expensive -run '^(coreutils|grep|sed)$' -timeout 2h
 //	go run ./cmd/buildsys -cc "$PWD/build/musl-ref/sysroot/bin/musl-gcc -static"
 //	go run ./cmd/buildsys -run shared -cc "$PWD/build/musl-shared-ref/sysroot/bin/musl-gcc -mno-outline-atomics"
 //	go run ./cmd/buildsys -o third-party/programs/buildsys.txt   # new baseline
@@ -342,7 +343,13 @@ type config struct {
 	root, dir, cc string
 	jobs          int
 	timeout       time.Duration
+	env           []string // of every step
 }
+
+// expensive is the environment in which the test suites made with gnulib
+// (coreutils, grep, sed, ...) run the tests that they skip for the time or the
+// memory that these take.
+var expensive = []string{"RUN_EXPENSIVE_TESTS=yes", "RUN_VERY_EXPENSIVE_TESTS=yes"}
 
 func main() {
 	var (
@@ -356,6 +363,7 @@ func main() {
 		refresh = flag.Bool("refresh", false, "with -cc: write the reference's configure answers to "+configRefs)
 		only    = flag.Bool("configure", false, "stop after each package's configure, to compare what it answered")
 		nobuild = flag.Bool("nobuild", false, "build nothing: compare the configure answers of the builds there are")
+		costly  = flag.Bool("expensive", false, "run the tests, too, that GNU packages skip as expensive, which "+baseline+" has as skipped; use it with -run and a longer -timeout")
 	)
 	flag.Usage = func() {
 		var names []string
@@ -400,6 +408,9 @@ func main() {
 	defer stop()
 	ctx, abort = context.WithCancel(ctx)
 	cfg := &config{ctx: ctx, root: root, dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
+	if *costly {
+		cfg.env = expensive
+	}
 	// The packages are copied here, and some carry Go files (git's contrib/): a
 	// go.mod of its own keeps them out of gaston's module and so out of "./...".
 	check(os.MkdirAll(cfg.dir, 0o755))
@@ -582,7 +593,7 @@ func (cfg *config) build(src string, p pkg) []result {
 			continue
 		}
 		log := filepath.Join(cfg.dir, "log", p.name+"-"+s.name+".log")
-		var env, argv []string
+		env, argv := slices.Clone(cfg.env), []string(nil)
 		for _, e := range s.env {
 			env = append(env, expand(e))
 		}
