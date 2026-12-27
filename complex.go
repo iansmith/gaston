@@ -631,6 +631,8 @@ func (st *symTable) evalComplexConst(n *Node) (v constVal, ok, done bool) {
 		neg := func(c constVal) constVal {
 			if c.isFP {
 				c.fval = c.fval.neg()
+			} else if is128(kind) {
+				c, _ = foldUnary128("-", kind, c)
 			} else {
 				c.ival = canonConst(-c.ival, kind)
 			}
