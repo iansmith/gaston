@@ -242,22 +242,6 @@ func lseFlagWanted(objs []*objFile, helpers []muslPrim) bool {
 	return !defined[lseFlagName] && (len(helpers) > 0 || referenced[lseFlagName])
 }
 
-// linkNames returns the names objs define and those they refer to without
-// defining them.
-func linkNames(objs []*objFile) (defined, referenced map[string]bool) {
-	defined, referenced = map[string]bool{}, map[string]bool{}
-	for _, obj := range objs {
-		for _, sym := range obj.syms {
-			if isLinkableDef(sym) {
-				defined[sym.name] = true
-			} else if isUndefRef(sym) {
-				referenced[sym.name] = true
-			}
-		}
-	}
-	return defined, referenced
-}
-
 // Of the auxiliary vector: the entry that holds the processor's features and
 // the bit for the LSE instructions (Linux, asm/hwcap.h).
 const (

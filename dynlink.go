@@ -438,15 +438,6 @@ func (l *dynLinker) load(inputs []linkInput) error {
 	return nil
 }
 
-// ldsoEntry is the entry point of musl's loader, which is its libc.so. The
-// library with this entry gets musl's routines from the linker; every other
-// output that uses musl's shared library has them from there.
-const ldsoEntry = "_dlstart"
-
-// lseInit is the constructor that sets the flag of lseatomics.go in a shared
-// library, whose _start is that of another file.
-const lseInit = "__gaston_init_lse_atomics"
-
 // selectPrims sets the routines that the linker supplies. Those of the
 // compiler's own (atomic operations, long double) are in every output that
 // uses them, and no other output sees them.

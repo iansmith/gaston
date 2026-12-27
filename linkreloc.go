@@ -16,7 +16,12 @@
 // uses for the address of an object.
 package main
 
-import "fmt"
+import (
+	"debug/elf"
+	"fmt"
+	"strconv"
+	"strings"
+)
 
 // isTPRel reports whether a relocation wants the distance of its symbol from
 // the thread pointer.
@@ -180,4 +185,12 @@ func relocInsn(insn, rtype uint32, place, target uint64) (uint32, error) {
 		return encNOP(), nil
 	}
 	return 0, fmt.Errorf("unsupported relocation type %s", relocName(rtype))
+}
+
+// relocName names a relocation type.
+func relocName(rtype uint32) string {
+	if s := elf.R_AARCH64(rtype).String(); !strings.Contains(s, "+") {
+		return s
+	}
+	return strconv.Itoa(int(rtype)) // debug/elf does not know it
 }

@@ -23,7 +23,6 @@ import (
 	"os"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -98,14 +97,6 @@ func (s lnkSym) describe() string {
 		return "a section symbol"
 	}
 	return "'" + s.name + "'"
-}
-
-// relocName names a relocation type.
-func relocName(rtype uint32) string {
-	if s := elf.R_AARCH64(rtype).String(); !strings.Contains(s, "+") {
-		return s
-	}
-	return strconv.Itoa(int(rtype)) // debug/elf does not know it
 }
 
 // lnkRela is one RELA record for .rela.text.

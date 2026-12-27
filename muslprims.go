@@ -16,15 +16,8 @@
 package main
 
 import (
-	"debug/elf"
 	"fmt"
 )
-
-// muslEntry is the program entry point; it is always needed in musl mode.
-const muslEntry = "_start"
-
-// muslStartC is what the _start shim calls; musl's crt1.o defines it.
-const muslStartC = "_start_c"
 
 // muslPrim is one linker-emitted routine.
 type muslPrim struct {
@@ -406,14 +399,6 @@ func rmw64Prim(name string, op func(rd, old, v int) uint32) muslPrim {
 		cb.emitCBNZ(regX16, retry)
 		cb.emit(encRET())
 	}}
-}
-
-// isUndefRef reports whether sym is a named reference to a symbol that its
-// object does not define. Weak references count: they bind to a definition
-// that is present, they just do not require one.
-func isUndefRef(sym lnkSym) bool {
-	return (sym.binding == elf.STB_GLOBAL || sym.binding == elf.STB_WEAK) &&
-		sym.secName == "" && sym.name != ""
 }
 
 // selectMuslPrims returns, in table order, the routines that objs (or another
