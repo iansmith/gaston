@@ -152,13 +152,16 @@ func pythonPackage() pkg {
 // curl builds curl and runs its unit tests, which need no server. They are
 // built with --enable-debug only. The options without a library keep configure
 // from finding the host's.
+// -n is without valgrind, which the tests would use if the host has it: in a
+// static program it does not know musl's malloc, and reports that function in
+// test 2600, with gcc as the compiler too.
 func curl(name string, options ...string) pkg {
 	return pkg{name: name, dir: "curl-8.24.0", steps: []step{
 		{name: "configure", env: configureCC, argv: append([]string{"./configure", "--without-ssl", "--disable-shared",
 			"--enable-debug", "--without-zlib", "--without-libpsl", "--without-brotli", "--without-zstd",
 			"--without-libidn2", "--without-nghttp2", "--disable-ldap"}, options...)},
 		{name: "make", argv: []string{"make", "{j}"}},
-		{name: "check", argv: []string{"make", "{j}", "-C", "tests", "test", "TFLAGS=-a -am unittest"}},
+		{name: "check", argv: []string{"make", "{j}", "-C", "tests", "test", "TFLAGS=-n -a -am unittest"}},
 	}}
 }
 
