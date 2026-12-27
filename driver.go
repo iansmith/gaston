@@ -126,10 +126,11 @@ func parseArgs(args []string) (*options, error) {
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
 	floatingOptions, ofast, strictAlign = nil, false, false
-	var err error
-	if tgt, err = targetOption(args); err != nil {
-		return nil, err
+	t, err := targetOption(args)
+	if err != nil {
+		return nil, err // tgt stays what it was
 	}
+	tgt = t
 	tgt.front.reset()
 	picMode, picLevel, noPLT, defaultVisibility, tlsModelOption = picNone, 0, false, 0, tlsGlobalDynamic
 	// As with GCC what -Wp, passes on comes after all the other options.

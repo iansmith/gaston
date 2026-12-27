@@ -64,6 +64,10 @@ func TestTargetOptionRefused(t *testing.T) {
 			t.Errorf("%s: %+v, want %q", c.args, r, want)
 		}
 	}
+	// The target of before stays, for who goes on in the same process.
+	if _, err := parseArgs([]string{"--target=vax"}); err == nil || tgt != targets[0] {
+		t.Errorf("after a target that is not known: %v, %v", tgt, err)
+	}
 	// It is not one as the value of another option, nor without its value.
 	if r := runIn(t, dir, gaston, "-c", "a.c", "-MF", "--target=vax", "-MD"); r.status != 0 {
 		t.Errorf("as a file name: %+v", r)
