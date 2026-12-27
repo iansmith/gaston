@@ -1,10 +1,10 @@
 # Decisions of Ian (2026-12-27)
-1. Once arm64 is proven, the orchestrator can merge `arch/integration` to `master`. Proven means section 9 of `multiarch-plan.md`. Not before.
-2. The ~400 lines of general logic are NOT to stay in the arm64 files. This work is a refactoring, and it is to be done as well as we can. To do, not started; the items are below.
+1. Once arm64 is proven, the orchestrator can merge `arch/integration` to `master`. Proven means section 9 of `multiarch-plan.md`. Not before, and not before item 2 is done.
+2. The ~400 lines of general logic are NOT to stay in the arm64 files. This work is a refactoring, and it is to be done as well as we can. It is done BEFORE the merge to `master`, and arm64 is proven on the commit that has it. Not started; the items are below.
 
 Still open for Ian: which of the preserved arm64 bugs below are to be fixed.
 
-# To do: general logic out of the arm64 files (not started)
+# To do first, before the merge: general logic out of the arm64 files (not started)
 What a second target would have to copy goes to neutral files, with the machine's numbers as facts or small hooks. Section 10 of `multiarch-plan.md` has the table and what stays.
 - [ ] Frame layout, ~130 lines (`arm64frame.go`: buildFrame, frame, paramArg, shadows). Facts: the record's 16 bytes, SP's alignment, slot size, save areas of variadic functions.
 - [ ] Nested functions, ~60 lines (`arm64nested.go`: frameOf, outerFrame, nestOf, the walk along the chain, labelOf); trampSize in `nestedgen.go` goes to the target.
@@ -17,12 +17,12 @@ What a second target would have to copy goes to neutral files, with the machine'
 - [ ] For each piece: the probe uses it with other numbers than arm64, a planted fault is noticed, no new boundary exception, arm64 byte-identical. Then the proof again on the new tip.
 No interface with a method for each IR operation; choice and encoding of instructions, PLT/TLS sequences, the quad routines' A64 text and the erratum stay.
 
-# To do: the proof for arm64 (section 9 of the plan)
+# To do after that, before the merge: the proof for arm64 (section 9 of the plan)
 - [ ] Gate both ways on the final tip; until now the last tips with PASS are those of the lanes. See `arch-integration/gate-results.txt`.
 - [ ] Auditor from a clean clone: oracle, the 65 mutants on the tip, tests one by one, speed (limit 5%).
 - [ ] checkall `-buildsys -randprog` with 200 new seeds (21400-).
 - [ ] The seven AMD64 checks by workflow_dispatch.
-- [ ] Merge to `master`.
+- [ ] Then merge to `master`.
 
 # To do at integration (orchestrator)
 - asm goto: `asmUnit.statement(fn *IRFunc, q *Quad, t *asmText, off uint64) uint64` registers the targets itself; each genCode drops its own registration. After CODE and ASM are merged.
