@@ -532,8 +532,8 @@ type linkOptions struct {
 	noStackWarning bool
 	// mapFile is where to write the link map (linkmap.go), "" for none.
 	mapFile string
-	// a53 is what to do about the faults of processors (linkArch.repair).
-	a53 repairMode
+	// repair is what to do about the faults of processors (linkArch.repair).
+	repair repairMode
 	// dyn asks for a dynamic executable or a shared library (dynlink.go); nil
 	// for a static executable at a fixed address.
 	dyn *dynOptions
@@ -731,7 +731,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	if err := text.addRoutines(slices.Concat(routines, helpers.routines)); err != nil {
 		return err
 	}
-	text.addObjects(objs, opts.a53)
+	text.addObjects(objs, opts.repair)
 
 	var totalRodata, totalData, totalBss uint64
 	for _, obj := range objs {
@@ -1146,7 +1146,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		return fmt.Errorf("linker: undefined symbols:\n  %s", strings.Join(list, "\n  "))
 	}
 
-	codeSize, err := text.repair(objs, opts.a53)
+	codeSize, err := text.repair(objs, opts.repair)
 	if err != nil {
 		return fmt.Errorf("linker: %w", err)
 	}

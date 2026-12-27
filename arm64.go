@@ -63,7 +63,7 @@ func checkPlan9(irp *IRProgram) error {
 		if fn.nest != nil && fn.nest.parent != nil {
 			return fmt.Errorf("-asm: %s: nested functions are not supported", fn.Name)
 		}
-		if fn.Align > funcAlign {
+		if fn.Align > leastAlign() {
 			return fmt.Errorf("-asm: %s: alignment %d of a function is not supported", fn.Name, fn.Align)
 		}
 		for _, loc := range fn.Locals {

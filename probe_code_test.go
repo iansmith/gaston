@@ -68,7 +68,7 @@ func (g *probeGen) function(fn *IRFunc) {
 		g.fail("function of this kind")
 		return
 	}
-	if fn.Align > funcAlign { // an alignment that the source asks for
+	if fn.Align > leastAlign() { // an alignment that the source asks for
 		g.align = max(g.align, uint64(fn.Align))
 		g.items = append(g.items, probeItem{align: uint64(fn.Align)})
 	}
@@ -329,11 +329,8 @@ func (g *probeGen) quad(q *Quad) {
 			g.items = append(g.items, probeItem{code: []byte(q.Extra)})
 			return
 		}
-		section, text := g.fn.SectionName, g.in.irp.Asms[q.Src2.IVal-1]
-		if section == "" {
-			section = ".text"
-		}
-		g.items = append(g.items, probeItem{room: func(off uint64) int { return int(g.in.unit.statement(q, text, section, off)) }})
+		text := g.in.irp.Asms[q.Src2.IVal-1]
+		g.items = append(g.items, probeItem{room: func(off uint64) int { return int(g.in.unit.statement(g.fn, q, text, off)) }})
 	default:
 		g.fail("operation %d", q.Op)
 	}

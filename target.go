@@ -167,8 +167,12 @@ const (
 // symbols, expressions, macros and conditions are not its business.
 type asmArch interface {
 	// instruction reads the operands of the instruction name, which is at the
-	// place at of the statement.
+	// place at of the statement. Without an instruction and an error it has read
+	// a statement that is none.
 	instruction(s *asmScanner, at int, name string) (asmInsn, *asmError)
+	// predefined are the macros that a source preprocessed for the assembler has
+	// as 1 where C has not defined them.
+	predefined() []string
 	// directives are those that only this target has, or has in its own way.
 	directives() map[string]asmDirective
 	// dataReloc is the relocation for a value of size bytes in data: the address
@@ -186,13 +190,15 @@ type asmArch interface {
 type asmInsn interface {
 	// pending reports whether an operand has a value that is not known yet, and
 	// resolve looks for it at the end of the file. An error is one that the
-	// assembler reports only where an instruction may stand.
+	// assembler reports only where an instruction may stand. resolve may be called
+	// again after places have changed, and then finds the new values.
 	pending() (bool, *asmError)
 	resolve() *asmError
 	// sizes are the lengths that the instruction can have, the shortest first.
 	// With more than one the assembler takes the shortest whose relocations
 	// reach, which it learns from linkArch.apply when it lays the section out,
-	// and the longest if one of them stays in the object.
+	// and the longest if one of them stays in the object. A form that does not
+	// take the operands for another reason is not among them.
 	sizes() []int
 	// encode encodes it in size bytes. The offset of each relocation is from the
 	// start of the instruction.
@@ -225,7 +231,8 @@ type asmOperandRules interface {
 	constraint(text string, isOutput bool, output func(name string) int) (asmConstraint, string)
 	// fits reports whether a constant is what the letter of a constraint takes.
 	fits(letter rune, v int64) bool
-	// text writes an operand that is in its place into the template.
+	// text writes an operand that is in its place into the template. The label
+	// of an asm goto is one of the kind asmJump, with the modifier l.
 	text(p asmPlace, modifier byte) (string, bool)
 	// register is the number of a register that an operand can be in; one of the
 	// vector registers has vectorBase added. reserved reports whether the name
@@ -385,7 +392,7 @@ type dynRelocs struct {
 	relative uint32 // an address of the module itself
 	copy     uint32
 	tpOffset uint32 // the distance from the thread pointer
-	tlsDesc  uint32 // the descriptor of a thread-local object, two words
+	tlsDesc  uint32 // the descriptor of a thread-local object, two words; 0 if there is none
 	dtpMod   uint32 // the module of one
 	dtpOff   uint32 // its offset in the TLS segment of the module
 }
@@ -506,7 +513,8 @@ type targetBuiltins interface {
 	declare(l *lexer)
 	typeUsed(l *lexer, name string, ct *CType)
 	parsed(l *lexer)
-	// check types a call if it is of a builtin, and gen generates one that check
+	// check is asked before a name that begins with __builtin_ is refused as
+	// unknown. It types a call if it is of a builtin, and gen generates one that check
 	// has seen.
 	check(st *symTable, n *Node, errs *[]string) (TypeKind, bool)
 	gen(g *irGen, n *Node) (IRAddr, bool)

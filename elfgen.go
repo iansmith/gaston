@@ -457,7 +457,7 @@ func (g *elfGen) genFunc(fn *IRFunc) (err error) {
 			err = fmt.Errorf("function '%s': cannot encode an instruction: %s", fn.Name, e)
 		}
 	}()
-	g.cb.alignCode(max(fn.Align, funcAlign))
+	g.cb.alignCode(max(fn.Align, leastAlign()))
 	m := g.cb.mark()
 	g.cb.far = false
 	g.genFuncBody(fn)

@@ -161,8 +161,17 @@ func (u *asmUnit) collect() {
 // statement assembles the text of the quad at the offset off of a section with
 // C code, and returns its size. The code of a function may be generated twice:
 // the statement then moves.
-func (u *asmUnit) statement(q *Quad, t *asmText, section string, off uint64) uint64 {
+func (u *asmUnit) statement(fn *IRFunc, q *Quad, t *asmText, off uint64) uint64 {
 	a := u.a
+	section := fn.SectionName
+	if section == "" {
+		section = ".text"
+	}
+	// The labels that the stubs of an asm goto are (asmgoto.go).
+	stubs := q.asmStubs()
+	for i, p := range t.place[len(t.place)-len(stubs):] {
+		u.targets[p.sym] = asmTarget{section: section, label: codeLabel(fn.Name, stubs[i])}
+	}
 	if s := u.byQuad[q]; s != nil {
 		if s.align > 0 && (off-s.off)%s.align != 0 {
 			u.errs = append(u.errs, t.message(0, "", "the alignment depends on the size of the function, which is too large"))

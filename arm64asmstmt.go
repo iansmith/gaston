@@ -17,22 +17,8 @@ func (g *elfGen) asmVec(q Quad) {
 
 // asmText leaves room for an asm statement that the assembler of the file has.
 func (g *elfGen) asmText(q *Quad, t *asmText) {
-	section := g.fn.SectionName
-	if section == "" {
-		section = ".text"
-	}
-	g.asmTargets(q, t, section)
-	for n := g.unit.statement(q, t, section, uint64(len(g.cb.instrs))*4); n >= 4; n -= 4 {
+	for n := g.unit.statement(g.fn, q, t, uint64(len(g.cb.instrs))*4); n >= 4; n -= 4 {
 		g.cb.emit(encNOP())
 	}
 	g.cb.peepholeBarrier = true // it may have a label
-}
-
-// asmTargets tells the assembler of the file which labels the stubs of the
-// statement t are.
-func (g *elfGen) asmTargets(q *Quad, t *asmText, section string) {
-	stubs := q.asmStubs()
-	for i, p := range t.place[len(t.place)-len(stubs):] {
-		g.unit.targets[p.sym] = asmTarget{section: section, label: g.irLabel(stubs[i])}
-	}
 }

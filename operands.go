@@ -250,9 +250,6 @@ func (st *symTable) stride(p *Node, what string, errs *[]string) *CType {
 	return pointee
 }
 
-// funcAlign is the alignment that GNU C gives a function: an instruction's.
-const funcAlign = 4
-
 // designatesFunction reports whether the checked expression n is a function
 // designator. Its type is a function type, which a Node shows as a pointer.
 func (st *symTable) designatesFunction(n *Node) bool {
@@ -283,7 +280,7 @@ func (st *symTable) unsizedOperand(op string, n *Node, errs *[]string) bool {
 func (l *lexer) sizeNode(tn *TypeName, kind NodeKind) *Node {
 	op, size := "sizeof", 1
 	if kind == KindAlignof {
-		op, size = "_Alignof", funcAlign
+		op, size = "_Alignof", leastAlign()
 	}
 	switch {
 	case tn.CT.IsFuncType:

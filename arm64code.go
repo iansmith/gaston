@@ -202,25 +202,6 @@ func (cb *codeBuilder) emitGlobalAddr(name string) {
 	cb.emitAddr(regX9, addrOfGlobal, name)
 }
 
-// resolveAddrs completes the addrRefs of code that is linked at base, given
-// the address of every symbol they name.
-func (cb *codeBuilder) resolveAddrs(base uint64, addrs map[string]uint64) error {
-	for _, ref := range cb.addrRefs {
-		target, ok := addrs[ref.name]
-		if !ok {
-			return fmt.Errorf("no address for %q", ref.name)
-		}
-		for i, rtype := range []uint32{rAArch64AdrPrelPgHi21, rAArch64AddAbsLo12NC} {
-			insn, err := relocInsn(cb.instrs[ref.at+i], rtype, base+uint64(ref.at+i)*4, target)
-			if err != nil {
-				return fmt.Errorf("%s: %w", ref.name, err)
-			}
-			cb.instrs[ref.at+i] = insn
-		}
-	}
-	return nil
-}
-
 // emitFPconst sets Dfd to a constant. It uses X9.
 func (cb *codeBuilder) emitFPconst(fd int, v float64) {
 	cb.emitFPbits(fd, math.Float64bits(v))

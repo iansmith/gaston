@@ -78,7 +78,7 @@ func TestTargetOptionRefused(t *testing.T) {
 	}
 }
 
-// genCode, which the object writer does not call yet, gives the code and the
+// genCode gives the code and the
 // relocations that the object has.
 func TestCodeResult(t *testing.T) {
 	const src = `

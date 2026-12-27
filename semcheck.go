@@ -1438,7 +1438,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child)) // an array, not the pointer it becomes
 			}
 			if st.unsizedOperand("_Alignof", child, errs) {
-				align := funcAlign
+				align := leastAlign()
 				f := child
 				for f.Kind == KindDeref {
 					f = f.Children[0] // "*f" is the function f again
@@ -1708,7 +1708,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		case KindSizeof, KindAlignof:
 			op, size := "sizeof", 1
 			if n.Kind == KindAlignof {
-				op, size = "_Alignof", funcAlign
+				op, size = "_Alignof", leastAlign()
 			}
 			st.report(errs, ifPedantic, "invalid application of '%s' to a function type", op)
 			*n = Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong, Pos: n.Pos}

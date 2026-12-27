@@ -36,31 +36,6 @@ var probePending = map[string]struct{ lane, place, assumes string }{
 	"no header of another":  {"FRONT", "preproc.go:175", "arm_neon.h and the like are headers of every target"},
 	"builtin of the target": {"FRONT", "semcheck.go:1597", "checkBuiltin refuses (builtins.go:877) what begins with __builtin_ and is unknown before targetBuiltins.check is asked"},
 	"va_list is used":       {"FRONT", "varargs.go:23", "a va_list is a struct with the tag __va_list, also in rawVAList (varargs.go:107)"},
-
-	// C to an object.
-	"alignment of a function": {"CODE", "operands.go:254", "funcAlign: a function is aligned to 4, for funcalign.go"},
-	"C to object":             {"CODE", "objgen.go:392", "the code comes from codeBuilder and elfGen and not from genCode; words of 4 bytes (416), relocations of AArch64"},
-	"C to object: values":     {"CODE", "objgen.go:392", "the same; .text has an alignment of 4 at least"},
-	"asm of raw bytes":        {"CODE", "asmstmt.go:211", "assembleAlone: the size of code is a multiple of 4; then objgen.go:392"},
-	"asm in C":                {"ASM, CODE", "asmstmt.go:172", "the modifiers are the letters lxwcabhsdq; then asmdirective.go:127, asmunit.go:197 and objgen.go:392"},
-	"asm in C refused":        {"ASM, CODE", "asmdirective.go:127", "the instructions of A64 are taken; the modifiers are those of asmstmt.go:172"},
-	"asm goto": {"CODE", "arm64asmstmt.go, asmTargets", "genCode has to enter the labels in asmUnit.targets, which target.go does not say " +
-		"and the probe does not do: asmUnit.statement can, if it gets the name of the function; before that asmdirective.go:127 and asmgoto.go:111"},
-
-	// The assembler.
-	".s to object":                     {"ASM", "asmdirective.go:127", "asmScanner.instruction and asmTable have the instructions, not asmArch.instruction"},
-	".S to object":                     {"ASM", "asmdriver.go:142", "forAssembler defines __ARM_NEON and other macros of arm64; then asmdirective.go:127"},
-	"instructions":                     {"ASM", "asmdirective.go:127", "the same"},
-	"relocations":                      {"ASM", "asmdirective.go:127", "the same; asmfile.go:902 applies relocations to one word with relocInsn"},
-	"short and long jumps":             {"ASM", "asmdirective.go:127", "the same; an instruction has one size"},
-	"padding":                          {"ASM", "asmdirective.go:127", "the same, with ret as an instruction of A64"},
-	"no padding before an instruction": {"ASM", "asmfile.go:634", "an instruction is at a multiple of 4"},
-	"directives of the target":         {"ASM", "asmdirective.go:112", "asmDirectives has all directives; .word has 4 bytes"},
-	"unwinding":                        {"ASM", "asmdirective.go:127", "push is no instruction; what .cfi takes from the target works"},
-	"directives of arm64":              {"ASM", "asmdirective.go:112", ".inst, .arch, .tlsdesccall and .xword are directives of every target"},
-
-	// The linker.
-	"from sources to a program": {"ASM, CODE, LINK", "asmdirective.go:127", "all of the above"},
 }
 
 // probeBench has the files of a case.
@@ -153,7 +128,7 @@ func (b *probeBench) gaston(args ...string) (err error) {
 	}
 	fcommon = opts.common
 	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, mapFile: opts.mapFile,
-		stack: opts.linkStack, noStackWarning: opts.noStackWarning, a53: opts.repair()}
+		stack: opts.linkStack, noStackWarning: opts.noStackWarning, repair: opts.repair()}
 	var archives []string
 	if opts.musl {
 		if _, err := opts.useSysroot(); err != nil {

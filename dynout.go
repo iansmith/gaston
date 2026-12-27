@@ -380,7 +380,7 @@ func (l *dynLinker) layoutCode() error {
 	if err := l.text.addRoutines(l.routines); err != nil {
 		return err
 	}
-	l.text.addObjects(l.objs, l.a53)
+	l.text.addObjects(l.objs, l.repair)
 	return nil
 }
 
@@ -910,7 +910,7 @@ func (l *dynLinker) apply() error {
 	if err := l.walk(); err != nil {
 		return err
 	}
-	size, err := l.text.repair(l.objs, l.a53)
+	size, err := l.text.repair(l.objs, l.repair)
 	if err != nil {
 		return fmt.Errorf("linker: %w", err)
 	}

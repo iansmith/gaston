@@ -20,9 +20,6 @@ type laneExceptions struct {
 }
 
 var boundaryExceptions = []laneExceptions{
-	{"ASM", "the macros that a source for the assembler gets besides those of C: no hook has them, and the contract has to have one", map[string]string{
-		"asmdriver.go": `"AARCH64" "__ARM_"*5`,
-	}},
 	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
 		"attrs.go":            `"aarch64"`,
 		"flags.go":            `"armv8"*10 "armv9"*4 options.machineArch`,

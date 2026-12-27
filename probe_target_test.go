@@ -473,6 +473,8 @@ func (i *probeStmt) encode(size int) ([]byte, []asmFix, *asmError) {
 	return code, []asmFix{{len(code) - width, rtype, val}}, nil
 }
 
+func (probeAsm) predefined() []string { return nil }
+
 func (probeAsm) directives() map[string]asmDirective {
 	return map[string]asmDirective{
 		".word": integers(2), // as on x86-64

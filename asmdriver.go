@@ -139,7 +139,7 @@ func (p *preprocessor) forAssembler() func() {
 		delete(p.defines, name)
 	}
 	// The assembler has the instructions that these say, also where C has not.
-	for _, name := range []string{"__ASSEMBLER__", "__ARM_NEON", "__ARM_FEATURE_CLZ", "__ARM_FEATURE_FMA", "__ARM_FEATURE_IDIV", "__ARM_FEATURE_NUMERIC_MAXMIN", "__AARCH64_CMODEL_SMALL__"} {
+	for _, name := range append([]string{"__ASSEMBLER__"}, tgt.asm.predefined()...) {
 		if p.defines[name] == nil {
 			p.defines[name] = &macroDef{body: []bodyTok{{ppTok: ppTok{kind: ppNumber, text: "1", ws: " "}, param: -1}}}
 		}

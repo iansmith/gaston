@@ -124,6 +124,8 @@ func (i *sizesInsn) encode(size int) ([]byte, []asmFix, *asmError) {
 	return code, nil, nil
 }
 
+func (sizesAsm) predefined() []string { return nil }
+
 func (sizesAsm) directives() map[string]asmDirective {
 	return map[string]asmDirective{".word": integers(2)}
 }
@@ -321,7 +323,7 @@ func TestAsmInsnSizesInC(t *testing.T) {
 		text := func(s string) *asmText { return &asmText{template: s, pieces: []asmPiece{{text: s, operand: -1}}} }
 		u := newAsmUnit([]*asmText{text("jmp 1f\nnop\n1:")})
 		for i, want := range []uint64{6, 1} {
-			if size := u.statement(&Quad{}, text([]string{"jmp 1f\nnop\n1:", "nop"}[i]), ".text", uint64(3+6*i)); size != want {
+			if size := u.statement(&IRFunc{}, &Quad{}, text([]string{"jmp 1f\nnop\n1:", "nop"}[i]), uint64(3+6*i)); size != want {
 				t.Errorf("statement %d has %d bytes, want %d", i, size, want)
 			}
 		}

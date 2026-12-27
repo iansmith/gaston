@@ -66,6 +66,10 @@ func (i *arm64Insn) encode(int) ([]byte, []asmFix, *asmError) {
 	return code, []asmFix{{0, fix.typ, fix.val}}, nil
 }
 
+func (arm64Asm) predefined() []string {
+	return []string{"__ARM_NEON", "__ARM_FEATURE_CLZ", "__ARM_FEATURE_FMA", "__ARM_FEATURE_IDIV", "__ARM_FEATURE_NUMERIC_MAXMIN", "__AARCH64_CMODEL_SMALL__"}
+}
+
 func (arm64Asm) directives() map[string]asmDirective { return arm64Directives }
 
 func (arm64Asm) dataReloc(size int, pcrel bool) (uint32, bool) {
