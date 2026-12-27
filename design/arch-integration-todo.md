@@ -4,6 +4,29 @@
 
 Still open for Ian: which of the preserved arm64 bugs below are to be fixed.
 
+# How to come back to this (state of 2026-12-27, 22:40 UTC)
+**Where things are**
+- Branch `arch/integration`, pushed to origin, no pull request. Its last commit with code is `dfcaaa55`; what follows changes only `design/`. Base: `931c9855` (master).
+- Worktree `~/.t3/worktrees/gaston/arch-integration`. The branches of the agents (`arch/asm-2`, `code`, `link-2`, `front-2`, `probe-2` ...) are all merged; `arch/code-2`, `arch/link-3` and `arch/skeptic-3` are empty.
+- The design is in `multiarch-plan.md`: 2 contract, 4 and 5 proof, 9 what done means, 10 the general logic. Reviews and mutants: `arch-integration/`.
+
+**What is known of `dfcaaa55`**
+- Root tests: 808 pass, 21 skip, 0 fail; `./cmd/...` and `./internal/...` pass.
+- Gate: PASS without `--target=`; with `--target=aarch64-linux-musl`: running when this was written.
+- Not done: audit, checkall with new seeds, AMD64 checks. Known slowdowns: assembly with many relocations ~8%, 1,500 sections with 3,000 globals 1.0 s -> 1.5 s. Real builds are not timed.
+
+**How to go on**
+1. The items under "To do first" below, on new branches from `arch/integration`: the code generator's and the linker's can be done side by side, they share only `target.go`.
+2. For each branch, and for the merged tip, the tests and the gate both ways:
+   ```
+   G=~/.t3/worktrees/gaston-heavy/arch-gate
+   $G/gate.sh --expect $G/approved/abicheck.diff --allow-paths "cmd/abicheck/gate.sh is newer than the frozen oracle, its own fix" [--args "--target=aarch64-linux-musl"] COMMIT
+   ```
+   One at a time, 5 to 10 minutes each, not through `heavy`. It must say PASS; results go to `$G/results.txt`. Go is in `/usr/local/go/bin`.
+3. Then "To do after that", then the merge to `master`.
+
+**If the machine's files are gone:** the gate is `cmd/abicheck/gate.sh`, and its frozen digests are made from commit `43c79206` (its head says how). The digests have the path of the checkout in them, so the same worktree must be used for the frozen side and the new one.
+
 # To do first, before the merge: general logic out of the arm64 files (not started)
 What a second target would have to copy goes to neutral files, with the machine's numbers as facts or small hooks. Section 10 of `multiarch-plan.md` has the table and what stays.
 - [ ] Frame layout, ~130 lines (`arm64frame.go`: buildFrame, frame, paramArg, shadows). Facts: the record's 16 bytes, SP's alignment, slot size, save areas of variadic functions.
