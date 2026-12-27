@@ -27,6 +27,7 @@ type asmStmt struct {
 	template string
 	basic    bool // without operands: "%" is not special
 	outputs  int
+	labels   int // of an asm goto: the last children (asmgoto.go)
 	clobbers []*Node
 
 	// Set by checkAsm.
@@ -45,6 +46,7 @@ const (
 	asmInMemory  // reg holds the address
 	asmImmediate // written into the instruction
 	asmSymbolic  // the address of a symbol, written into the instruction
+	asmJump      // a label of an asm goto
 )
 
 // asmPlace is where an operand is during the statement.
@@ -55,6 +57,7 @@ type asmPlace struct {
 	addr constVal // of asmSymbolic
 	sym  string   // its name in the object, set by genAsm
 	tied bool     // an input in the register of an output
+	bits TypeKind // the type that moves the value of an aggregate, or of a tied input of another kind; 0 for its own
 }
 
 // noInlineAsm is the option -fno-inline-asm, with which cmd/muslbuild compiles
@@ -74,9 +77,15 @@ func asmMessage(template string, e *asmError) string {
 // asmNode is an asm statement with the given parts; without operands and
 // clobbers it is a basic asm.
 func asmNode(l *lexer, pos srcPos, template string, basic bool, outputs, inputs, clobbers []*Node) *Node {
-	if template == "" {
-		return emptyAsmNode(l, outputs, inputs)
+	if l.checkGoto(nil); template == "" {
+		if n := emptyAsmNode(l, outputs, inputs); n != nil {
+			return n
+		}
 	}
+	return newAsmNode(pos, template, basic, outputs, inputs, clobbers)
+}
+
+func newAsmNode(pos srcPos, template string, basic bool, outputs, inputs, clobbers []*Node) *Node {
 	return &Node{Kind: KindAsm, Pos: pos, Children: slices.Concat(outputs, inputs),
 		Asm: &asmStmt{template: template, basic: basic, outputs: len(outputs), clobbers: clobbers}}
 }
@@ -246,7 +255,7 @@ func asmPieces(template string, n int, index func(name string) int) ([]asmPiece,
 		default:
 			return nil, asmErrorf(start, "'%s' is not an operand", template[start:min(pos+1, len(template))])
 		}
-		if p.modifier != 0 && strings.IndexByte("xwcabhsdq", p.modifier) < 0 {
+		if p.modifier != 0 && strings.IndexByte("lxwcabhsdq", p.modifier) < 0 {
 			return nil, asmErrorf(start, "operand modifier '%c'", p.modifier)
 		}
 		out = append(out, p)
@@ -258,6 +267,10 @@ func asmPieces(template string, n int, index func(name string) int) ([]asmPiece,
 func (p asmPlace) text(modifier byte) (string, bool) {
 	narrow := modifier == 'w'
 	switch {
+	case p.kind == asmJump && (modifier == 0 || strings.IndexByte("lxwca", modifier) >= 0):
+		return p.sym, true
+	case p.kind == asmJump || modifier == 'l':
+		return "", false
 	case p.kind == asmInMemory && modifier == 0:
 		return fmt.Sprintf("[x%d]", p.reg), true
 	case p.kind == asmImmediate && p.imm == 0 && narrow:
@@ -429,8 +442,9 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		}
 		return i
 	}
-	constraints := make([]asmConstraint, len(n.Children))
-	for i, o := range n.Children {
+	operands := n.Children[:len(n.Children)-stmt.labels]
+	constraints := make([]asmConstraint, len(operands))
+	for i, o := range operands {
 		checkExpr(o.Children[0], st, errs)
 		if i < stmt.outputs {
 			if e := o.Children[0]; e.Type == TypeIntArray && st.isLvalue(e) {
@@ -451,12 +465,12 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 	}
 
 	var bad *asmError
-	if stmt.pieces, bad = stmt.split(len(n.Children), index); bad != nil {
+	if stmt.pieces, bad = stmt.split(n, index); bad != nil {
 		stmt.failed = asmMessage(stmt.template, bad)
 		return
 	}
 	// How the template names each operand.
-	named, plain := make([]bool, len(n.Children)), make([]bool, len(n.Children))
+	named, plain := make([]bool, len(n.Children)), make([]bool, len(n.Children)) // the labels do not matter
 	for _, p := range stmt.pieces {
 		if p.operand >= 0 {
 			named[p.operand] = true
@@ -471,14 +485,14 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		alternatives = len(constraints[0].alts)
 	}
 	for k := range alternatives {
-		stmt.place = make([]asmPlace, len(n.Children))
+		stmt.place = make([]asmPlace, len(operands))
 		reason := ""
-		for i, o := range n.Children {
+		for i, o := range operands {
 			if stmt.place[i], reason = st.asmPlaceOf(o, constraints[i].alts[k], i < stmt.outputs, plain[i]); reason != "" {
 				break
 			}
 			if tie := constraints[i].alts[k].tie; tie >= 0 && stmt.place[i].tied {
-				if reason = st.asmTie(o, n.Children[tie], &stmt, i, tie); reason != "" {
+				if reason = st.asmTie(o, operands[tie], &stmt, i, tie); reason != "" {
 					break
 				}
 			}
@@ -497,7 +511,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 	}
 
 	// Registers: first those that variables are bound to.
-	bound := make([]bool, len(n.Children))
+	bound := make([]bool, len(operands))
 	taken := map[int]string{}
 	for i := range stmt.place {
 		p := &stmt.place[i]
@@ -552,7 +566,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		p.reg = asmRegs[next]
 		clobbered[p.reg] = true
 	}
-	for i, o := range n.Children {
+	for i, o := range operands {
 		if p := &stmt.place[i]; p.tied {
 			p.kind, p.reg = stmt.place[p.reg].kind, stmt.place[p.reg].reg
 		} else if p.kind == asmInMemory {
@@ -569,12 +583,38 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 	}
 }
 
-// split splits the template. In a basic asm "%" is not special.
-func (stmt *asmStmt) split(n int, index func(name string) int) ([]asmPiece, *asmError) {
+// split splits the template of n; index returns the child with a name. In a
+// basic asm "%" is not special.
+//
+// An operand that is read and written counts twice: a number after those of
+// the inputs is the operand as an input. The labels come after that.
+func (stmt *asmStmt) split(n *Node, index func(name string) int) ([]asmPiece, *asmError) {
 	if stmt.basic {
 		return []asmPiece{{text: stmt.template, operand: -1}}, nil
 	}
-	return asmPieces(stmt.template, n, index)
+	operands := len(n.Children) - stmt.labels
+	var again []int
+	for i, o := range n.Children[:stmt.outputs] {
+		if strings.Contains(o.Name, "+") {
+			again = append(again, i)
+		}
+	}
+	pieces, err := asmPieces(stmt.template, len(n.Children)+len(again), func(name string) int {
+		i := index(name)
+		if i >= operands {
+			i += len(again)
+		}
+		return i
+	})
+	for i := range pieces {
+		switch p := &pieces[i]; {
+		case p.operand >= operands+len(again):
+			p.operand -= len(again)
+		case p.operand >= operands:
+			p.operand = again[p.operand-operands]
+		}
+	}
+	return pieces, err
 }
 
 // asmPlaceOf returns the place that the alternative alt gives to operand o, or
@@ -604,9 +644,16 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 	isBits := e.Kind == KindFieldAccess && e.BitWidth > 0
 	size, _ := scalarSize(kind)
 	number := isIntegerType(kind) || isFPType(kind)
+	aggregate := isAsmAggregate(e, isOutput)
 	switch {
 	case alt.vec > 0 && asmVectorKind(e) != 0:
 		return asmPlace{kind: asmInVec, reg: alt.vec}, ""
+	case aggregate && (alt.reg || alt.vec > 0):
+		p, reason := st.asmAggregatePlace(o, alt)
+		if reason != "" && alt.mem && st.isLvalue(e) {
+			return asmPlace{kind: asmInMemory}, ""
+		}
+		return p, reason
 	case alt.reg && (isPtrType(kind) || isIntegerType(kind) && size <= 8):
 		return asmPlace{kind: asmInReg}, ""
 	case alt.vec > 0 && (number || isPtrType(kind)):
@@ -617,8 +664,6 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 		return asmPlace{kind: asmInMemory}, ""
 	case alt.mem:
 		return asmPlace{}, fmt.Sprintf("asm operand with the constraint \"%s\" is not in memory", o.Name)
-	case (alt.reg || alt.vec > 0) && kind == TypeStruct:
-		return asmPlace{}, "a structure in a register of an asm is not supported"
 	case alt.reg, alt.vec > 0:
 		return asmPlace{}, fmt.Sprintf("%s in a register of an asm is not supported", typeClass(kind))
 	case alt.other != "":
@@ -630,14 +675,23 @@ func (st *symTable) asmPlaceOf(o *Node, alt asmAlt, isOutput, plain bool) (asmPl
 // asmTie checks the input in, operand i, which is to be where the output out,
 // operand tie, is.
 func (st *symTable) asmTie(in, out *Node, stmt *asmStmt, i, tie int) string {
-	kind := decay(typeOf(in.Children[0])).Kind
-	switch {
-	case stmt.place[tie].kind == asmInVec && asmVectorKind(in.Children[0]) != 0:
-	case stmt.place[tie].kind == asmInVec && (isIntegerType(kind) || isFPType(kind) || isPtrType(kind)):
-	case stmt.place[tie].kind != asmInReg:
+	limit := 8
+	switch stmt.place[tie].kind {
+	case asmInVec:
+		limit = 16
+	case asmInReg:
+	default:
 		return fmt.Sprintf("asm input constraint \"%s\" matches an output that is not in a register", in.Name)
-	case !isPtrType(kind) && (!isIntegerType(kind) || is128(kind)):
-		return "asm operands tied by a matching constraint have different kinds of types"
+	}
+	if limit < 16 || asmVectorKind(in.Children[0]) == 0 {
+		kind := out.Children[0].Type
+		bits, ok := st.asmTied(in.Children[0], limit, isIntegerType(kind) || isPtrType(kind))
+		if !ok {
+			return "asm operands tied by a matching constraint have different kinds of types"
+		}
+		if limit < 16 || in.Children[0].Type == TypeStruct {
+			stmt.place[i].bits = bits
+		}
 	}
 	for _, p := range stmt.place[:i] {
 		if p.tied && p.reg == tie {
@@ -666,20 +720,18 @@ func (g *irGen) genAsm(n *Node) {
 			g.genExpr(n.Children[i].Children[0]) // it is used: a function may be there on demand
 		}
 	}
-	code, plain := assembleAlone(text)
-	if plain && code == "" { // blanks and comments
-		for i, p := range stmt.place[:stmt.outputs] {
-			tied := slices.ContainsFunc(stmt.place, func(q asmPlace) bool { return q.tied && q.reg == p.reg })
-			if c := n.Children[i].Name; p.kind == asmInReg && !tied && !strings.ContainsAny(c, "+X") {
-				fail(fmt.Sprintf("inline asm with an empty template leaves output operand \"%s\" undefined", c))
-			}
-		}
+	operands := n.Children[:len(n.Children)-stmt.labels]
+	stubs, targets := g.asmStubLabels(stmt.labels)
+	text.place = append(text.place, targets...)
+	code, plain := "", false
+	if stmt.labels == 0 {
+		code, plain = assembleAlone(text)
 	}
 	quad := Quad{Op: IRAsm, Extra: code}
 	if !plain || len(g.prog.FileAsm) > 0 || g.asmShared {
 		g.asmShared = true // it may define what changes the next one
 		g.prog.Asms = append(g.prog.Asms, text)
-		quad = Quad{Op: IRAsm, Src2: constAddr(len(g.prog.Asms))}
+		quad = Quad{Op: IRAsm, Src2: constAddr(len(g.prog.Asms)), Extra: strings.Join(stubs, " ")}
 	}
 	load := func(reg int, from IRAddr) { g.emit(Quad{Op: IRRegLoad, Src1: from, Src2: constAddr(reg)}) }
 	store := func(reg int) IRAddr {
@@ -689,8 +741,8 @@ func (g *irGen) genAsm(n *Node) {
 	}
 	// A value for a SIMD&FP register goes through memory, as does one that has
 	// another kind of register than its type: buf[i] is the address.
-	buf := make([]IRAddr, len(n.Children))
-	kinds := make([]TypeKind, len(n.Children))
+	buf := make([]IRAddr, len(operands))
+	kinds := make([]TypeKind, len(operands))
 	buffer := func() IRAddr {
 		name := fmt.Sprintf("#asm%d", g.tempN)
 		g.tempN++
@@ -699,6 +751,8 @@ func (g *irGen) genAsm(n *Node) {
 	// bits is an integer type of the size of a floating-point one.
 	bits := func(kind TypeKind) TypeKind {
 		switch size, _ := scalarSize(kind); size {
+		case 1:
+			return TypeUnsignedChar
 		case 2:
 			return TypeUnsignedShort
 		case 4:
@@ -709,6 +763,9 @@ func (g *irGen) genAsm(n *Node) {
 	put := func(i int, val IRAddr) { // the value of operand i into its buffer
 		if v := vectorNode(n.Children[i].Children[0]); v != nil {
 			g.emit(Quad{Op: IRStructCopy, Dst: buf[i], Src1: val, Src2: constAddr(v.size())})
+		} else if e := n.Children[i].Children[0]; isAsmAggregate(e, i < stmt.outputs) {
+			size, _ := scalarSize(kinds[i])
+			g.emit(Quad{Op: IRStructCopy, Dst: buf[i], Src1: val, Src2: constAddr(size)})
 		} else {
 			g.storeMem(buf[i], 0, kinds[i], val)
 		}
@@ -717,14 +774,17 @@ func (g *irGen) genAsm(n *Node) {
 		g.emit(Quad{Op: op, Src1: buf[i], Src2: constAddr(stmt.place[i].reg), TypeHint: kinds[i]})
 	}
 	lvals := make([]lval, stmt.outputs)
-	vals := make([]IRAddr, len(n.Children))
-	for i, o := range n.Children {
+	vals := make([]IRAddr, len(operands))
+	for i, o := range operands {
 		e := o.Children[0]
 		p := stmt.place[i]
 		if kinds[i] = decay(typeOf(e)).Kind; asmVectorKind(e) != 0 {
 			kinds[i] = asmVectorKind(e)
 		}
-		if p.kind == asmInVec || p.kind == asmInReg && isFPType(kinds[i]) {
+		if p.bits != 0 {
+			kinds[i] = p.bits
+		}
+		if p.kind == asmInVec || p.kind == asmInReg && (p.bits != 0 || isFPType(kinds[i])) {
 			buf[i] = buffer()
 		}
 		switch {
@@ -782,34 +842,49 @@ func (g *irGen) genAsm(n *Node) {
 		}
 	}
 	g.emit(quad)
-	for i, p := range stmt.place[:stmt.outputs] {
-		if p.kind == asmInVec {
-			vec(IRVecStore, i)
-		} else if p.kind == asmInReg {
-			vals[i] = store(p.reg)
-		}
-	}
-	for i, reg := range stmt.saved {
-		if reg >= asmVec0 {
-			savedVec(IRVecLoad, i)
-		} else {
-			load(reg, saved[i])
-		}
-	}
-	for i, p := range stmt.place[:stmt.outputs] {
-		if p.kind != asmInReg && p.kind != asmInVec {
-			continue
-		}
-		if buf[i].Kind != AddrNone {
-			if p.kind == asmInReg {
-				g.storeMem(buf[i], 0, bits(kinds[i]), vals[i])
-			}
-			if vals[i] = buf[i]; vectorNode(n.Children[i].Children[0]) == nil {
-				vals[i] = g.loadMem(buf[i], 0, kinds[i])
+	// finish is what follows the instructions, on every way out of them.
+	finish := func() {
+		for i, p := range stmt.place[:stmt.outputs] {
+			if p.kind == asmInVec {
+				vec(IRVecStore, i)
+			} else if p.kind == asmInReg {
+				vals[i] = store(p.reg)
 			}
 		}
-		g.storeLVal(lvals[i], vals[i])
+		for i, reg := range stmt.saved {
+			if reg >= asmVec0 {
+				savedVec(IRVecLoad, i)
+			} else {
+				load(reg, saved[i])
+			}
+		}
+		for i, p := range stmt.place[:stmt.outputs] {
+			if p.kind != asmInReg && p.kind != asmInVec {
+				continue
+			}
+			if buf[i].Kind != AddrNone {
+				if p.kind == asmInReg {
+					g.storeMem(buf[i], 0, bits(kinds[i]), vals[i])
+				}
+				if vals[i] = buf[i]; !isAsmAggregate(n.Children[i].Children[0], true) {
+					vals[i] = g.loadMem(buf[i], 0, kinds[i])
+				}
+			}
+			g.storeAsmOutput(lvals[i], vals[i])
+		}
 	}
+	finish()
+	if len(stubs) == 0 {
+		return
+	}
+	done := g.newLabel()
+	g.emitJump(done)
+	for i, label := range n.Children[len(operands):] {
+		g.emitLabel(stubs[i])
+		finish()
+		g.jumpTo(label.Name)
+	}
+	g.emitLabel(done)
 }
 
 // asmVec moves an object between memory and a SIMD&FP register.

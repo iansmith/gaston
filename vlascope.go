@@ -65,6 +65,11 @@ func (g *irGen) genGoto(name string) {
 	if g.gotoThroughPad(name) {
 		return
 	}
+	g.jumpTo(name)
+}
+
+// jumpTo jumps to the user label name. No cleanup is called on the way.
+func (g *irGen) jumpTo(name string) {
 	g.gotos = append(g.gotos, userGoto{name, len(g.fn.Quads), slices.Clone(g.vlas)})
 	if len(g.vlas) > 0 {
 		g.emit(Quad{Op: IRStackRestore}) // completed by resolveGotos

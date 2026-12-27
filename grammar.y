@@ -74,9 +74,9 @@ package main
 %type <node>  program
 %type <nodes> declaration external_declaration declaration_list for_declaration
 %type <nodes> member member_list parameters parameter_list identifier_list
-%type <nodes> asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
+%type <nodes> asm_labels asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
-%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member attributed
+%type <node>  asm_label_name asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member attributed
 %type <node>  init_entry assign_expr initializer designator
 %type <node>  statement substatement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement other_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
@@ -684,6 +684,8 @@ asm_stmt
 		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, $5, nil) }
 	| asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ')' ';'
 		{ $$ = asmNode(yylex.(*lexer), $<pos>1, $1, false, $3, $5, $7) }
+	| asm_template ':' asm_operands ':' asm_operands ':' asm_clobbers ':' asm_labels ')' ';'
+		{ $$ = asmGoto(yylex.(*lexer), newAsmNode($<pos>1, $1, false, $3, $5, $7), $9) }
 	| ASM_KW asm_qualifiers ';'
 		{ yylex.(*lexer).Error("inline asm is not supported"); $$ = &Node{Kind: KindCompound} }
 	;
@@ -699,7 +701,19 @@ asm_qualifiers
 	| asm_qualifiers CONST
 		{ $$ = $1; if qualifiers($2) != qualVolatile { yylex.(*lexer).Error("asm has a qualifier other than volatile, inline and goto") } }
 	| asm_qualifiers INLINE_KW  { $$ = $1 }
-	| asm_qualifiers GOTO       { $$ = true }
+	| asm_qualifiers GOTO
+		{ $$ = true; if $1 { yylex.(*lexer).Error("duplicate asm qualifier 'goto'") } }
+	;
+
+/* A label may have the name of a type. */
+asm_labels
+	: asm_label_name                 { $$ = []*Node{$1} }
+	| asm_labels ',' asm_label_name  { $$ = append($1, $3) }
+	;
+
+asm_label_name
+	: ID        { $$ = asmLabelNode($<pos>1, $1) }
+	| TYPENAME  { $$ = asmLabelNode($<pos>1, $1) }
 	;
 
 asm_operands
