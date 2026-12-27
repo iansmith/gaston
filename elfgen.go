@@ -46,17 +46,10 @@ func (g *elfGen) newLabel() string {
 	return l
 }
 
-// funcLabel returns the global entry label for a C function.
-// No prefix — symbols match standard C conventions so that user code
-// and library code (libc, picolibc) link together naturally.
-func funcLabel(name string) string { return name }
-
 // irLabel returns the label for an IR-level named label within a function.
 func (g *elfGen) irLabel(extra string) string {
 	return codeLabel(g.fn.Name, extra)
 }
-
-func codeLabel(fn, extra string) string { return fmt.Sprintf("gaston_%s_%s", fn, extra) }
 
 // ── load / store helpers ──────────────────────────────────────────────────────
 

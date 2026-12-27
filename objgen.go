@@ -78,6 +78,13 @@ const (
 	objNumSections = 10
 )
 
+// funcLabel returns the global entry label for a C function.
+// No prefix — symbols match standard C conventions so that user code
+// and library code (libc, picolibc) link together naturally.
+func funcLabel(name string) string { return name }
+
+func codeLabel(fn, extra string) string { return fmt.Sprintf("gaston_%s_%s", fn, extra) }
+
 // strtabBuilder accumulates a .strtab / .shstrtab byte slice.
 type strtabBuilder struct {
 	data []byte

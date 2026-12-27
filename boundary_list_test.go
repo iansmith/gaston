@@ -36,9 +36,9 @@ var boundaryExceptions = []laneExceptions{
 		"objgen.go": `addrOfFunc addrOfString addrRef.at addrRef.kind*2 addrRef.name*5 addrRef.relocs codeBuilder*3
 			codeBuilder.addrRefs codeBuilder.addrUsed*2 codeBuilder.applyFixups*2 codeBuilder.externBLs*3
 			codeBuilder.funcEnds codeBuilder.instrs*4 codeBuilder.labels*10 codeBuilder.refs*2 codeBuilder.tlsRefs
-			codeLabel*2 codeReloc.at*2 codeReloc.rtype*2 elfGen elfGen.asms elfGen.cb*3 elfGen.funcRetType
+			codeReloc.at*2 codeReloc.rtype*2 elfGen elfGen.asms elfGen.cb*3 elfGen.funcRetType
 			elfGen.genFunc*2 elfGen.globalKind elfGen.isObjMode elfGen.localFuncs*3 elfGen.pendingParams*3
-			elfGen.structDefs elfGen.unit externBLRecord externBLRecord.at externBLRecord.sym*8 funcLabel*4
+			elfGen.structDefs elfGen.unit externBLRecord externBLRecord.at externBLRecord.sym*8
 			newCodeBuilder*2 paramArg rAArch64Abs64*2 rAArch64Call26 tlsRef.at tlsRef.relocs tlsRef.sym`,
 	}},
 	{"LINK", "the linker still merges words, adds its routines to a codeBuilder and rewrites instructions itself", map[string]string{
