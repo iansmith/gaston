@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -2170,7 +2171,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 		noStdInc:     noStdInc,
 	}
 
-	// Install predefined macros matching clang -target aarch64-linux-gnu built-ins.
+	// The predefined macros that every target has, matching those of clang.
 	// Sections marked [gaston] differ intentionally from clang.
 	builtinSrc := `
 /* ── compiler identity ──────────────────────────────────────────────── */
@@ -2189,22 +2190,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __STDC_UTF_32__         1
 #define __NO_INLINE__           1
 
-/* ── target: AArch64 / Linux ─────────────────────────────────────────── */
-#define __aarch64__             1
-#define __AARCH64EL__           1
-#define __ARM_64BIT_STATE       1
-/* Loads and stores need no alignment; -mstrict-align takes this away. */
-#define __ARM_FEATURE_UNALIGNED 1
-#define __ARM_ARCH_8A           1
-#define __ARM_FEATURE_CLZ       1
-#define __ARM_FEATURE_IDIV      1
-#define __ARM_ARCH_ISA_A64      1
-#define __ARM_PCS_AAPCS64       1
-#define __ARM_SIZEOF_WCHAR_T    4
-#define __ARM_SIZEOF_MINIMAL_ENUM 4
-/* The largest alignments that are kept, as powers of two. */
-#define __ARM_ALIGN_MAX_PWR     28
-#define __ARM_ALIGN_MAX_STACK_PWR 16
+/* ── target: Linux; the machine is in frontArch.macros ───────────────── */
 #define __linux__               1
 #define __linux                 1
 #define linux                   1
@@ -2220,7 +2206,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __POINTER_WIDTH__       64
 #define __BIGGEST_ALIGNMENT__   16
 #define __CHAR_BIT__            8
-#define __CHAR_UNSIGNED__       1
 
 /* ── sizeof constants ────────────────────────────────────────────────── */
 #define __SIZEOF_POINTER__      8
@@ -2270,7 +2255,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __UINTPTR_TYPE__        long unsigned int
 #define __PTRDIFF_TYPE__        long int
 #define __SIZE_TYPE__           long unsigned int
-#define __WCHAR_TYPE__          unsigned int
 #define __WINT_TYPE__           unsigned int
 #define __SIG_ATOMIC_TYPE__     int
 #define __CHAR16_TYPE__         short unsigned int
@@ -2282,10 +2266,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __INT_MAX__             0x7fffffff
 #define __LONG_MAX__            0x7fffffffffffffffL
 #define __LONG_LONG_MAX__       0x7fffffffffffffffLL
-#define __WCHAR_MAX__           0xffffffffU
 #define __WINT_MAX__            0xffffffffU
 #define __WINT_MIN__            0U
-#define __WCHAR_MIN__           0U
 #define __SIG_ATOMIC_MIN__      (-__SIG_ATOMIC_MAX__ - 1)
 #define __SIZE_MAX__            0xffffffffffffffffUL
 #define __PTRDIFF_MAX__         0x7fffffffffffffffL
@@ -2504,8 +2486,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __LDBL_NORM_MAX__       1.7976931348623157e+308L
 #define __LDBL_IS_IEC_60559__   1
 #define __DECIMAL_DIG__         17
-#define __FP_FAST_FMA           1
-#define __FP_FAST_FMAF          1
 #define __FINITE_MATH_ONLY__    0
 /* float and double arithmetic is IEC 60559's, in their own precision. */
 #define __GCC_IEC_559           2
@@ -2535,7 +2515,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_2  1
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4  1
 #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_8  1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 1
 #define __ATOMIC_RELAXED        0
 #define __ATOMIC_CONSUME        1
 #define __ATOMIC_ACQUIRE        2
@@ -2563,8 +2542,6 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 #define __HAVE_LONG_DOUBLE_MATH /* empty, as picolibc defines it */
 #define _HAVE_BUILTIN_COPYSIGNL         1
 #define __HAVE_BUILTIN_COPYSIGNL        1
-#define _HAVE_FAST_FMA                  1
-#define __HAVE_FAST_FMA                 1
 #define _HAVE_ATTRIBUTE_NOINLINE        1
 #define __HAVE_ATTRIBUTE_NOINLINE       1
 #define _HAVE_BUILTIN_EXPECT            1
@@ -2593,7 +2570,7 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
-	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+tgt.front.macros()+halfMacros, predefined)
+	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+factMacros()+tgt.front.macros(), predefined)
 	pp.macrosOf = tgt.front.features()
 
 	// Apply the -D and -U options of the command line, in their order.
@@ -3882,7 +3859,11 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 	if dir == "import" {
 		p.once = append(p.once, found.info)
 	}
-	p.pushFile(string(data), found.name, found.name, found.dir)
+	text := string(data)
+	if defaultLibcDir != "" && filepath.Dir(found.name) == filepath.Clean(defaultLibcDir) {
+		text = factHeader(text)
+	}
+	p.pushFile(text, found.name, found.name, found.dir)
 	p.files[len(p.files)-1].system = found.system
 	p.entered()
 }
@@ -4417,9 +4398,9 @@ func hexDigitValue(c byte) int {
 	return int(c - '0')
 }
 
-// char evaluates a character constant like GCC for AArch64, where char and
-// wchar_t are unsigned: a constant of one character is unsigned, one of more
-// characters is an int with 8 bits per character.
+// char evaluates a character constant like GCC: a constant of one character has
+// the sign of char or wchar_t, one of more characters is an int with 8 bits per
+// character.
 func (e *ifEval) char(text string) ifValue {
 	quote := strings.IndexByte(text, '\'')
 	prefix, s := text[:quote], text[quote+1:len(text)-1]
@@ -4486,10 +4467,12 @@ func (e *ifEval) char(text string) ifValue {
 		return ifValue{uint64(last & 0xffff), true}
 	case prefix == "u8":
 		return ifValue{uint64(last & 0xff), true}
+	case prefix == "L" && tgt.facts.wcharSigned:
+		return ifValue{bits: uint64(int32(last))}
 	case prefix != "":
 		return ifValue{uint64(last), true}
 	case len(chars) == 1:
-		return ifValue{uint64(last & 0xff), true}
+		return ifValue{uint64(charValue(int(last))), !tgt.facts.charSigned}
 	}
 	var v uint32
 	for _, c := range chars {
@@ -4525,7 +4508,39 @@ func (p *preprocessor) builtinHeader(filename string) (string, bool) {
 		texts, _ := tgt.front.headers()
 		content, ok = texts[filename]
 	}
-	return guardHeader(filename, longDoubleMacros(content)), ok
+	return guardHeader(filename, longDoubleMacros(factHeader(content))), ok
+}
+
+// factMacros are the predefined macros that follow from tgt.facts.
+func factMacros() string {
+	out := "#define __WCHAR_TYPE__ unsigned int\n#define __WCHAR_MAX__ 0xffffffffU\n#define __WCHAR_MIN__ 0U\n"
+	if tgt.facts.wcharSigned {
+		out = "#define __WCHAR_TYPE__ int\n#define __WCHAR_MAX__ 0x7fffffff\n#define __WCHAR_MIN__ (-__WCHAR_MAX__ - 1)\n"
+	}
+	if !tgt.facts.charSigned {
+		out += "#define __CHAR_UNSIGNED__ 1\n"
+	}
+	return out + halfMacros()
+}
+
+// What the headers of the default runtime say of char and wchar_t.
+var (
+	charLimits   = regexp.MustCompile(`(?m)^#define CHAR_(MIN|MAX)\b.*$`)
+	wcharLimits  = regexp.MustCompile(`(?m)^#define WCHAR_(MIN|MAX)\b.*$`)
+	wcharTypedef = regexp.MustCompile(`(?m)^typedef unsigned int(\s+)wchar_t;`)
+)
+
+// factHeader adapts a header of the default runtime, which is written for a
+// char and a wchar_t without a sign, to tgt.facts.
+func factHeader(src string) string {
+	if tgt.facts.charSigned {
+		src = charLimits.ReplaceAllString(src, "#define CHAR_$1 SCHAR_$1")
+	}
+	if tgt.facts.wcharSigned {
+		src = wcharLimits.ReplaceAllString(src, "#define WCHAR_$1 __WCHAR_${1}__")
+		src = wcharTypedef.ReplaceAllString(src, "typedef int${1}wchar_t;")
+	}
+	return src
 }
 
 // quadMacros are the values that the macros which describe long double have

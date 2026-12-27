@@ -4,7 +4,7 @@ package main
 
 type arm64Front struct{}
 
-func (arm64Front) reset() { commandTarget = archTarget("armv8-a") }
+func (arm64Front) reset() { commandTarget, alignStrictly = archTarget("armv8-a"), false }
 
 func (arm64Front) machineOption(o *options, arg, rest string) error {
 	switch rest { // these are the linker's (erratum.go)
@@ -17,8 +17,6 @@ func (arm64Front) machineOption(o *options, arg, rest string) error {
 	}
 	return o.machineOption(arg, rest)
 }
-
-func (arm64Front) macros() string { return commandTarget.macros() }
 
 func (arm64Front) features() targetFeatures { return commandTarget }
 

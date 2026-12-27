@@ -22,10 +22,8 @@ type laneExceptions struct {
 var boundaryExceptions = []laneExceptions{
 	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
 		"attrs.go":           `"aarch64"`,
-		"mathflags.go":       `"__ARM_"*2`,
 		"muslsrc/muslsrc.go": `"aarch64"*18`,
 		"pragmacpp.go":       `"aarch64"`,
-		"preproc.go":         `"AARCH64" "AArch64" "__ARM_"*11 "aarch64"`,
 		"vector.go":          `neonType`,
 	}},
 	{"none", "it stays: help for people, which names the targets", map[string]string{

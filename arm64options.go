@@ -38,6 +38,9 @@ var harmlessM = regexp.MustCompile(`^(little-endian|cmodel=(tiny|small|large)|br
 	`(no-)?outline-atomics|(no-)?pc-relative-literal-loads|no-fix-cortex-a53-835769|` +
 	`(no-)?omit-leaf-frame-pointer|abi=lp64)$`)
 
+// alignStrictly says that the command asks for -mstrict-align.
+var alignStrictly bool
+
 func (o *options) machineOption(arg, rest string) error {
 	if harmlessM.MatchString(rest) {
 		return nil
@@ -74,18 +77,16 @@ func (o *options) machineOption(arg, rest string) error {
 	switch {
 	case rest == "general-regs-only":
 		return fmt.Errorf("%s: %s", arg, needsFPRegisters)
-	case rest == "long-double-128":
-		useLongDouble64 = false
 	case name == "branch-protection" || name == "tls-dialect":
 		o.ignored(arg, "no effect on the code gaston emits")
 	case rest == "fix-cortex-a53-835769":
 		o.ignored(arg, "gaston has no workaround for this erratum")
 	case rest == "strict-align":
-		strictAlign = true
+		alignStrictly = true
 		o.note("%s: gaston still reads and writes members of packed structures unaligned, "+
 			"and copies structures and unions several bytes at a time whatever their alignment", arg)
 	case rest == "no-strict-align":
-		strictAlign = false
+		alignStrictly = false
 	case name == "abi":
 		return fmt.Errorf("%s: not supported: only the lp64 ABI is", arg)
 	default:

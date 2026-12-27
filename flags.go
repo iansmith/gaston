@@ -53,8 +53,8 @@ var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
 	`no-trapv`, `cf-protection=none`,
 	// Unwind tables serve debuggers and C++ exceptions.
 	`(no-)?(asynchronous-)?unwind-tables`, `(no-)?ident`,
-	// char is unsigned already, and a plain bit-field is signed.
-	`unsigned-char`, `no-signed-char`, `signed-bitfields`, `no-unsigned-bitfields`,
+	// A plain bit-field is signed.
+	`signed-bitfields`, `no-unsigned-bitfields`,
 	// The form of diagnostics.
 	`(no-)?diagnostics-.*`, `message-length=.*`, `max-errors=.*`, `(no-)?show-column`,
 }, "|") + `)$`)
@@ -77,7 +77,6 @@ var ignoredF = []struct{ pattern, why string }{
 // refusedF are the -f options that change what a program does.
 var refusedF = []struct{ pattern, why string }{
 	{`sanitize`, "there are no sanitizers"},
-	{`signed-char|no-unsigned-char`, "char is unsigned"},
 	{`unsigned-bitfields|no-signed-bitfields`, "a plain bit-field is signed"},
 	{`single-precision-constant`, "an unsuffixed constant is a double"},
 	{`short-(enums|wchar)|pack-struct`, "the ABI cannot be changed"},
@@ -140,6 +139,8 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		o.verbose = true
 	case "pthread":
 		o.defines = append(o.defines, "_REENTRANT")
+	case "mlong-double-128":
+		useLongDouble64 = false
 	case "ansi":
 		cStd, _ = parseCStandard("c90")
 	case "H", "dD", "dN", "dI", "dU":
@@ -178,6 +179,11 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 			if new(fpState).set(rest) {
 				floatingOptions = append(floatingOptions, rest)
 			}
+			if known, refused := plainCharOption(rest); refused != "" {
+				return refuse(refused)
+			} else if known {
+				return true, nil
+			}
 			if harmlessF.MatchString(rest) {
 				return true, nil
 			}
@@ -198,4 +204,30 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// plainCharOption takes the options that say whether plain char is signed, by
+// what follows the -f. This run then has a target with that fact. Where char is
+// fixed, what begins as an option for the other kind is refused, with the reason.
+func plainCharOption(rest string) (known bool, refused string) {
+	for _, o := range []struct {
+		name   string
+		signed bool
+	}{{"signed-char", true}, {"no-unsigned-char", true}, {"unsigned-char", false}, {"no-signed-char", false}} {
+		changes := o.signed != tgt.facts.charSigned
+		switch {
+		case changes && tgt.facts.charFixed:
+			if strings.HasPrefix(rest, o.name) {
+				return true, map[bool]string{true: "char is signed", false: "char is unsigned"}[!o.signed]
+			}
+		case rest == o.name:
+			if changes {
+				t := *tgt
+				t.facts.charSigned = o.signed
+				tgt = &t
+			}
+			return true, ""
+		}
+	}
+	return false, ""
 }

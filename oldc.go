@@ -635,6 +635,8 @@ func (l *lexer) charConstant(lval *yySymType) int {
 	if prefixed {
 		if lval.ival &= 0xffffffff; elem == TypeUnsignedShort {
 			lval.ival &= 0xffff
+		} else if elem == TypeInt {
+			lval.ival = int(int32(lval.ival)) // wchar_t with a sign
 		}
 		lval.kind, lval.flag = elem, false
 		return NUM
@@ -646,7 +648,7 @@ func (l *lexer) charConstant(lval *yySymType) int {
 		}
 		lval.ival = int(int32(v))
 	} else {
-		lval.ival &= 0xff
+		lval.ival = charValue(lval.ival)
 	}
 	return CHAR_LIT
 }
@@ -660,7 +662,7 @@ func (l *lexer) charPrefix() (elem TypeKind, prefixed bool) {
 	for start > 0 && (isLetter(l.src[start-1]) || isDigit(l.src[start-1])) {
 		start--
 	}
-	elem, prefixed = literalPrefixes[l.src[start:l.pos]]
+	elem, prefixed = prefixElem(l.src[start:l.pos])
 	return elem, prefixed && encodingPrefix(l.src[start:l.pos], '\'')
 }
 
