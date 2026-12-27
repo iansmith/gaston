@@ -1,0 +1,11 @@
+# Programs on which gcc 13 has an internal error and that gaston accepts.
+void g(); void f(int n) { struct A { int a[n]; int k; } a, b; g(n ? a : b); }
+int f(int n) { struct A { int a[n]; int k; } a, b; return (n ? a : b).k; }
+int f(int n) { struct A { int a[n]; int k; } a, b; return (0, n ? a : b).k; }
+int f(int n) { struct A { int a[n]; } a, b; int k = (int)sizeof(n ? a : b); return k; }
+void f(int n) { struct A { int a[n]; int k; } a, b; n ? a : b; }
+int f(int n) { struct A { int a[n]; } a, b; return (n ? a : b).a[0]; }
+int f(int n, ...) { struct A { int a[n]; int k; }; __builtin_va_list ap; __builtin_va_start(ap, n); return __builtin_va_arg(ap, struct A).a[0]; }
+int f(int n, ...) { struct A { int a[n]; int k; }; __builtin_va_list ap; __builtin_va_start(ap, n); int r = __builtin_va_arg(ap, struct A).k; return r; }
+void g(); void f(int n, ...) { struct A { int a[n]; int k; }; __builtin_va_list ap; __builtin_va_start(ap, n); g(__builtin_va_arg(ap, struct A)); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_va_list ap; if (n > 100) { n = __builtin_va_arg(ap, S).z; } }

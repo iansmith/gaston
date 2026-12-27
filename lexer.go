@@ -79,6 +79,13 @@ type lexer struct {
 	attrTagged        bool              // and the one that the last attributes are next to, see attrForType
 	symAttrs          map[string]*SymbolAttrs
 	copied            map[string][]declAttr // the attributes that a copy attribute takes, by name: copyattr.go
+	said              map[string][]declAttr // the attributes of each declared name, for __builtin_has_attribute: hasattr.go,
+	tagSaid           map[string][]declAttr // of each struct, union and enum,
+	memberSaid        map[string]map[string][]declAttr // of the members of each struct,
+	memberAttrs       map[*Node][]declAttr // of those of the struct that is being read, and
+	typeAttrs         []declAttr // those that the parser has got as an ATTR_TYPE
+	asked             attrAsked
+	lastEnum          string // the name of the last enum that was defined
 	sectionIn         map[*Node]string      // the section that a declaration names, see applyAttr
 	linkage           map[string]*linkage // functions declared at file scope (globals.go)
 	asmPos            srcPos            // of the last asm keyword
@@ -86,6 +93,7 @@ type lexer struct {
 	asmLabels         map[string]string // symbol name of each declaration with an asm label
 	threadLocal       map[string]bool // objects with linkage declared so far -> thread-local (tls.go)
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
+	kept              map[string]bool // the structures that keepStructs has defined
 	outerPending      [][]*Node // the same for the statements around each open block
 	localLabels       [][]string // the labels that each open block declares with __label__ (locallabel.go)
 	labelBlocks       int        // the number of blocks that declared some
@@ -222,6 +230,8 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 		l.enums[tag] = ct
 	}
 	l.nodiscardTag("enum", "enum "+name, head.attrs)
+	l.lastEnum = name
+	l.sayTag("enum "+name, head.attrs)
 	return &structSpec{typ: ct, enum: constants, attrs: declAttrs{enumMode: head.attrs.enumMode}}
 }
 
@@ -306,6 +316,7 @@ var keywords = map[string]int{
 	"__builtin_types_compatible_p": TYPES_COMPATIBLE,
 	"__builtin_offsetof": OFFSETOF,
 	"__builtin_convertvector": CONVERTVECTOR,
+	"__builtin_has_attribute": HAS_ATTRIBUTE,
 	"_Alignas":         ALIGNAS,
 	"alignas":          ALIGNAS,
 	"typeof":           TYPEOF,

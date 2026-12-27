@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 )
 
 // tryConstInt returns the value of n if it is an integer constant expression.
@@ -144,6 +145,10 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	l.lax, l.overflowed = "", false
 	c := n.clone() // checking rewrites the tree
 	var errs []string
+	if !l.atFileScope() && hasStmtExpr(c) { // "sizeof(({ int x; x; }))"
+		defer l.inFunctionBody()()
+		resolveOperand(c, l.sym, &errs)
+	}
 	t := checkExpr(c, l.sym, &errs)
 	l.folded = t
 	if len(errs) > 0 {
@@ -188,13 +193,10 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	return int(v.ival), ""
 }
 
-// vlaMember is the error for a member of a structure or union that is a
-// variable length array, or an array of them: a GNU extension, which makes the
-// size of the type and the places of its members values of the run time. A
-// member that points to such an array is no trouble, and is accepted where the
-// array type has a typedef name; with the bound in the member's own declarator
-// it gets this error too.
-const vlaMember = "a variable length array in a structure is a GNU extension that gaston does not support"
+// hasStmtExpr reports whether there is a statement expression in n.
+func hasStmtExpr(n *Node) bool {
+	return n != nil && (n.Kind == KindStmtExpr || hasStmtExpr(n.TypeofExpr) || slices.ContainsFunc(n.Children, hasStmtExpr))
+}
 
 // atRunTime reports whether the array bound n is an integer expression that
 // only the running program can evaluate, or one that is constant only as GCC

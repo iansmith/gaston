@@ -76,7 +76,7 @@ Since `long double` is binary128 (2026-12-26) the target is all 407, and all pas
 | Which gcc gaston says it is (2026-12-26) | 13.3.0, the reference's version; it was 4.2.1. With `__ARM_NEON` defined, libpng (4.6) and Mbed TLS (6.0) refuse an older one |
 | musl's `memcpy.S` and `memset.S` (2026-12-26) | **Done**: assembled in place of the generic C files, 6 to 11 times as fast; the other `.s` files gain nothing |
 | Shared libraries (2026-12-26) | **Done**: position-independent code, `-shared`, dynamic executables, musl's `libc.so` and loader. The linker of github.com/iansmith/mazarin (`mazlink-patches`) is there to learn from |
-| A variable length array as a member of a structure | **Approved.** Being built on `musl/m2-vla-struct`; an error until then |
+| A variable length array as a member of a structure | **Done** (`musl/m2-vla-member`); the few forms that are not supported are refused by name |
 | `_Decimal64` and decimal floating point; `<threads.h>` and `<uchar.h>` in the default runtime; enumeration constants wider than 64 bits; the exact width that gcc's `auto` takes from a bit-field | **Left out** |
 
 ---
@@ -164,14 +164,14 @@ measures on the same commit:
 | Measure | Command | Result |
 |---------|---------|--------|
 | Conformance corpus, default runtime | `go run ./cmd/conformance` | 1979 of 2064 |
-| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1986 of 2064 |
-| gcc 13's compile-only torture tests | `go run ./cmd/conformance -compile` | 1,838 of 1,927 compile; 4 do not, 56 are skipped for a feature decided against (nested functions, a variable length array in a structure), 29 because the reference fails |
+| Conformance corpus, gaston-built musl | `go run ./cmd/conformance -libc musl` | 1995 of 2064 |
+| gcc 13's compile-only torture tests | `go run ./cmd/conformance -compile` | 1,846 of 1,927 compile; 4 do not, 48 are skipped for a feature decided against (nested functions, some forms of inline asm), 29 because the reference fails |
 | gcc-compiled tests, gaston-built musl | `go run ./cmd/libctest -mode hybrid` | 407 of 407 pass |
 | gaston-compiled tests, gcc-built musl | same run | 407 of 407 pass |
 | Real programs | `go run ./cmd/progtest` | all 47 entries pass (SQLite, Lua, zstd, libpng, PCRE2, BearSSL, GNU bc, TinyCC compiling itself and 82 of its test programs, QuickJS, lz4, miniz, IJG JPEG, sbase's 96 utilities, LibTomMath, oksh, pdpmake, byacc, Oniguruma, dash, bmake with its 384 unit tests, jq on its own test files, LibTomCrypt's tests, Mbed TLS's self-tests and TLS connections among them) |
-| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (7,218 passing steps and tests in all, with CPython 3.12.7 and the whole suite of Perl 5.38.4; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure and its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc. Seven packages are built a second time with shared libraries, as `zlib-shared` and so on. Each package's configure answers are compared with the reference's against a second baseline (21 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
+| Packages with their own build systems | `go run ./cmd/buildsys` | zlib, zstd, libpng, PCRE2, bc, GNU sed, grep, make, diffutils, gzip, tar, xz, ncurses, expat and SQLite configure, build and pass their tests with `CC="gaston -musl"` exactly as with musl-gcc (7,236 passing steps and tests in all, with CPython 3.12.7 and the whole suite of Perl 5.38.4; PCRE2's `RunGrepTest` 150 fails with both). BusyBox 1.36.1 builds with its Kbuild by gaston alone, its relocatable link included, and its testsuite gives the musl-gcc build's results line for line (13 tests fail with both). git 2.45.2 builds with its Makefile, and a slice of 298 of its 1,007 test scripts, chosen by number, gives the reference's results script for script (286 pass, 2 fail with both, the rest are skipped by both). OpenSSL 3.0.15 builds with its Configure and its assembly, and a slice of 107 of its 256 test recipes gives the reference's results. coreutils 9.5 runs its whole `make check` as with musl-gcc. Seven packages are built a second time with shared libraries, as `zlib-shared` and so on. Each package's configure answers are compared with the reference's against a second baseline (21 differences, each with its cause). curl 8.24.0 passes its 79 unit tests. Their `config.h` differ from musl-gcc's in three explained ways |
 | What musl and libc-test use beyond plain C | `go run ./cmd/constructs` | 174 constructs, 42 in use: 71 implemented, 89 ignored with the reason it is harmless, 14 rejected (none in use), 0 wrong |
-| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 5,633 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
+| Random programs (csmith 2.3.0) | `go run ./cmd/randprog -seeds A-B` | 5,814 programs give gcc's output, none differs (programs whose gcc build runs over 10 seconds are not counted); packed structs and floating point are generated since `#pragma pack` exists |
 
 The hybrid results are those of pure mode, test for test. gaston's linker links gcc's objects and gives the same
 hybrid results as GNU ld (`-ld gaston`).
@@ -256,9 +256,7 @@ Open defects with an owner:
   by default as in the host's gcc: every sequence that GNU ld or lld repairs, by
   GNU ld's repairs, in the final layout. `-r` leaves the code alone.
 - Refused by decision of this run, each with an error that says what it is: a
-  variable length array as a member of a structure (11 files of the
-  compile-only corpus; the cost is that of the VLA support again, and clang
-  refuses it too), a bit-field of a 128-bit type.
+  bit-field of a 128-bit type.
 - Speed of the code: libpng's own tests take about 3 times as long as built by
   gcc -O0 (driver lane's measurement, approximate). Every temporary is stored
   to the frame even when its one use is the next instruction, constants go
@@ -326,7 +324,7 @@ themselves (the host is shared), the orchestrator does at merge.
 |--------|---------|-------|
 | `musl/m8-driver-7` | The macros and headers of `long double` are merged. Left: `nftw` with the right `struct stat`; then `fork`, `exec`, `wait` and the rest of `<unistd.h>` | stopped |
 | `musl/m8-programs-4` | CPython is merged. Left: Perl 5.38 | stopped |
-| `musl/m2-vla-struct` | Variable length arrays as members of structures: study of gcc, design, code, three reviews | stopped |
+| `musl/m2-vla-struct` | Variable length arrays as members of structures: study of gcc, design, code, three reviews | replaced by `musl/m2-vla-member`, finished |
 
 Not started: TLS descriptor relocations in the linker.
 
@@ -391,6 +389,7 @@ bytes without `-musl`; the default runtime lacks the functions listed in
 | 2026-12-26 | M2, M8 | Vectors (design below): `vector_size`, `<arm_neon.h>` with its 3,942 intrinsics compared with gcc's, `<arm_acle.h>`, `__fp16`, `_Float16`, `__bf16`, `-march` and target attributes, vectors as operands of asm. gaston says that it is gcc 13.3.0, so libpng, stb and Mbed TLS build with the code that gcc takes |
 | 2026-12-27 | M2, M8 | Shared libraries (design below): position-independent code, `-shared`, `-pie`, `-static-pie`, dynamic executables, musl's `libc.so` with its loader. libc-test's dynamic tests: 333 of 333, also across with gcc and GNU ld. Seven packages with shared libraries, as with musl-gcc; coreutils has its `stdbuf`. musl's `memcpy.S` and `memset.S` are assembled |
 | 2026-12-27 | M8 | Perl and gawk with extensions that they load, CPython with its C modules as libraries, OpenSSL with shared libraries: as with musl-gcc, test for test. `-Wl,-Bdynamic` in front of an input makes the program dynamic |
+| 2026-12-27 | M2 | `__builtin_has_attribute`, with gcc 13's answer for 2,550 pairs of an attribute and a place; statement expressions in `typeof` where the parser needs the type (members, parameters, function types, constant expressions) |
 
 ## Design: 128-bit `long double` under `-musl` (2026-12-26)
 

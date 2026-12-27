@@ -48,15 +48,15 @@ gaston builds these 52 programs and libraries, and we run tests on every one:
 | Text, data, images, terminal | expat, PCRE2, Oniguruma, cJSON, libyaml, libpng, JPEG (IJG), stb, ncurses |
 
 - **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte; TinyCC even compiles itself to the same bytes.
-- **Their own build systems and tests:** 25 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 8,007 recorded results, 7,218 pass, 753 are skipped, 5 are failures that the package expects and 31 fail; those 31 fail when gcc builds the program too. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks and terminals. Perl and gawk load their extensions and CPython its C modules, and OpenSSL's libraries are shared. Seven of the packages (zlib, xz, curl, SQLite, libpng, PCRE2 and expat) are built a second time with shared libraries, with the same results as with gcc.
+- **Their own build systems and tests:** 25 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 8,007 recorded results, 7,236 pass, 739 are skipped, 5 are failures that the package expects and 27 fail; those 27 fail when gcc builds the program too, one of them (sed under valgrind) only when gcc does not optimize. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks and terminals. Perl and gawk load their extensions and CPython its C modules, and OpenSSL's libraries are shared. Seven of the packages (zlib, xz, curl, SQLite, libpng, PCRE2 and expat) are built a second time with shared libraries, with the same results as with gcc.
 
 ### Compiler and library tests
 
 | tests | result |
 |---|---|
 | musl's own test suite, libc-test | all 407 tests that pass with gcc pass, and with shared libraries all 333 |
-| Execution tests of GCC, c-testsuite and TinyCC | 1,986 pass with `-musl`, 14 fail, 64 are skipped |
-| Random programs made by csmith | 5,633 give the same output as with gcc, none differs |
+| Execution tests of GCC, c-testsuite and TinyCC | 1,995 pass with `-musl`, 5 fail, 64 are skipped |
+| Random programs made by csmith | 5,814 give the same output as with gcc, none differs |
 
 These tests are good evidence, not proof, that gaston compiles a given program correctly. If you find one that it does not, please [open an issue](https://github.com/iansmith/gaston/issues). How the tests work is in [`third-party/programs`](third-party/programs/README.md) and [`third-party/conformance`](third-party/conformance/README.md).
 
@@ -169,6 +169,8 @@ Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does 
 - **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 13.3.0, the version that gaston is compared with. A program that goes by the number may use something of GCC 13 that gaston does not have, such as the optional types `_Float128` and `_Decimal64`. `__GASTON__` is defined too.
 - **Vectors**: GNU C's vector types and the intrinsics of `<arm_neon.h>` and `<arm_acle.h>` are supported, those of SVE are not.
 - **Inline assembly**: `asm` statements and `asm` at file scope are assembled by gaston, with labels, directives, macros and relocations, and with operands in general and in SIMD&FP registers. Not supported: `asm goto`, global register variables, structures and 128-bit values in general registers, and SVE and SME instructions. `-fno-inline-asm` makes every `asm` with a non-empty template an error.
+- **Variable length arrays in structures and unions**, a GNU extension, are supported, by value too. Refused, each with an error that names the form: the result of a call through a pointer to a function that returns such a structure, `_Atomic` structures of this kind, a cast to such a union, passing one to a `__builtin_` function, and a statement expression with such a value under `&` or as an arm of `?:`.
+- **Nested functions**, a GNU extension, are not supported.
 - **Shared libraries.** With `-musl`, `-fPIC`, `-fPIE`, `-shared`, `-pie` and `-static-pie` work as with gcc. A program is static unless `-pie`, a shared library or `-Wl,-dynamic-linker` asks otherwise, and only a dynamic one can `dlopen`. Without `-musl`, `-shared` is an error.
 - **`long double` without `-musl`** has 16 bytes but the precision of `double`. With `-musl` it is what gcc has: IEEE binary128, 113 bits. `-mlong-double-64` makes it the same as `double`; the library is not built for that, so do not pass one to it then.
 - **`-S`** writes no assembly: gaston generates machine code directly and has no assembly text of a C file to write. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.

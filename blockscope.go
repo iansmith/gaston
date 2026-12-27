@@ -28,6 +28,7 @@ type scopeResolver struct {
 	scopes    []map[string]string // innermost last: source name -> unique name
 	linked    []map[string]bool   // for each scope: the names it declares with linkage
 	next      int
+	operand   bool // see resolveOperand
 	st        *symTable
 	errs      *[]string
 }
@@ -49,6 +50,16 @@ func resolveBlockScopes(prog *Node, st *symTable, errs *[]string) {
 		out = append(out, d)
 	}
 	prog.Children = out
+}
+
+// resolveOperand does the same for e, the operand of a typeof that the parser
+// needs the type of before the function is complete: what a statement expression
+// in it declares gets names that no other declaration has. e is a copy that is
+// not evaluated, so an extern declaration is one like the others.
+func resolveOperand(e *Node, st *symTable, errs *[]string) {
+	r := &scopeResolver{externs: make(map[string]bool), operand: true, st: st, errs: errs}
+	r.push()
+	r.node(e)
 }
 
 func (r *scopeResolver) function(fn *Node) {
@@ -138,7 +149,7 @@ func (r *scopeResolver) use(n *Node) {
 func (r *scopeResolver) block(n *Node) {
 	kept := n.Children[:0]
 	for _, c := range n.Children {
-		if c != nil && c.Kind == KindVarDecl && c.IsExtern {
+		if c != nil && c.Kind == KindVarDecl && c.IsExtern && !r.operand {
 			c.BlockLinked, c.NoPrior = true, r.hidden(c.Name)
 			r.link(c.Name)
 			r.hoisted = append(r.hoisted, c)

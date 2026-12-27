@@ -112,6 +112,10 @@ readelf (the tests of zstd) and perl (those of GNU make), and does not need
 makeinfo. BusyBox needs awk, strip and the kernel's headers in `/usr/include`
 besides, and python3 where there is no bzip2.
 
+The baseline was made on a host with bzip2, zip, acl (getfacl, setfacl),
+valgrind and cvs. Without them 6 tests of BusyBox fail and about 20 of sed,
+diffutils, findutils and coreutils are skipped, which counts as worse.
+
 expat's `runtests_cxx` is covered by neither compiler: the host has no C++
 compiler, and a preset configure variable says there is one so that `runtests`
 is built.

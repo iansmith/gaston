@@ -600,6 +600,13 @@ func (g *irGen) genUnary(n *Node) IRAddr {
 // genAssign emits "lhs = rhs" and returns the value of lhs after it.
 func (g *irGen) genAssign(n *Node) IRAddr {
 	lhs, rhs := n.Children[0], n.Children[1]
+	if isRunTimeStruct(lhs, g.prog.StructDefs) {
+		use := g.beginUse()
+		val := g.holding(func() IRAddr { return g.genStructValue(rhs) })
+		val = g.storeLVal(g.genLVal(lhs), val)
+		g.release(use)
+		return val
+	}
 	val := g.genExprAs(rhs, lhs.Type)
 	return g.storeLVal(g.genLVal(lhs), val)
 }

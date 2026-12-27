@@ -40,6 +40,7 @@ gcc-torture/pr86659-1 GCC scalar_storage_order attribute; unused by musl and lib
 gcc-torture/pr86659-2 GCC scalar_storage_order attribute; unused by musl and libc-test
 gcc-torture/pr87623 GCC scalar_storage_order attribute; unused by musl and libc-test
 gcc-compile/20010226-1 GNU nested function; unused by musl and libc-test
+gcc-compile/20010605-1 GNU nested function; unused by musl and libc-test
 gcc-compile/20010903-2 GNU nested function; unused by musl and libc-test
 gcc-compile/20011023-1 GNU nested function; unused by musl and libc-test
 gcc-compile/20020309-1 GNU nested function; unused by musl and libc-test
@@ -55,9 +56,11 @@ gcc-compile/20050122-2 GNU nested function; unused by musl and libc-test
 gcc-compile/920415-1 GNU nested function; unused by musl and libc-test
 gcc-compile/930506-2 GNU nested function; unused by musl and libc-test
 gcc-compile/951116-1 GNU nested function; unused by musl and libc-test
+gcc-compile/nested-1 GNU nested function; unused by musl and libc-test
 gcc-compile/nested-2 GNU nested function; unused by musl and libc-test
 gcc-compile/nested-3 GNU nested function; unused by musl and libc-test
 gcc-compile/pr21728 GNU nested function; unused by musl and libc-test
 gcc-compile/pr27889 GNU nested function; unused by musl and libc-test
 gcc-compile/pr35006 GNU nested function; unused by musl and libc-test
+gcc-compile/pr82564 GNU nested function; unused by musl and libc-test
 gcc-compile/pr99324 GNU nested function; unused by musl and libc-test

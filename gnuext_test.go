@@ -416,27 +416,17 @@ func TestModeAttributeLimits(t *testing.T) {
 	}
 }
 
-// TestTypeofMemberLimits: gcc 13 accepts both. The first is a member of
-// variable size, which GNU C has in a struct of a block and gaston has not
-// ("int m[n];" as a member is rejected too); the second needs the function it
-// is in while the struct is parsed.
-func TestTypeofMemberLimits(t *testing.T) {
-	for _, tt := range []struct{ stmt, want string }{
-		{"int n = iv; int vla[n]; struct { __typeof__(vla) m; } x;", "member 'm' has a variably modified type"},
-		{"struct { __typeof__(({ int q = 1; q; })) m; } x;", "member 'm': a statement expression in typeof is not supported in the type of a member"},
-	} {
-		if got := compileError(t, gnuExtDecls+"void test(void) {\n"+tt.stmt+"\n}\n"); !strings.Contains(got, tt.want) {
-			t.Errorf("%s\n\tgot %q, want %q", tt.stmt, got, tt.want)
-		}
-	}
+// TestTypeofStmtExpr: a statement expression as the operand of a typeof or a
+// sizeof whose value the parser needs, in the type of a member, a parameter or
+// a function, or in a constant expression.
+func TestTypeofStmtExpr(t *testing.T) {
+	sameAsGcc(t, "testdata/typeof_stmtexpr.c")
 }
 
 // TestTypeofInFunctionTypes: typeof(expression) in the parameters and the
 // return type of function definitions and file-scope declarations. want is the
 // error, "" for valid code; with GASTON_CHECK_GCC set, gcc must agree on which
-// are errors. The last row is the exception, which gcc 13 accepts: the
-// statement expression needs the function it is in while the prototype is
-// parsed.
+// are errors.
 func TestTypeofInFunctionTypes(t *testing.T) {
 	rows := []struct{ src, want string }{
 		{"void g(__typeof__(nonesuch) p) { }", "undefined variable 'nonesuch'"},
@@ -453,15 +443,15 @@ func TestTypeofInFunctionTypes(t *testing.T) {
 		{"long g(p) __typeof__(iv) p; { _Static_assert(sizeof p == 4, \"\"); return p; }", ""},
 		{"extern struct inc inc; void g(__typeof__(inc) *p) { } __typeof__(inc) h(void); void k(__typeof__(inc) p);", ""},
 		{"void g(int n, int a[n][n], __typeof__(*a) *b) { _Static_assert(sizeof b == 8, \"\"); } void h(__typeof__(vf()) *p) { }", ""},
-		{"void t(void) { void g(__typeof__(({ 1; })) p); }", "'p': a statement expression in typeof is not supported in the type of a parameter or of a function"},
+		{"void t(void) { void g(__typeof__(({ 1; })) p); }", ""},
 	}
-	for i, tt := range rows {
+	for _, tt := range rows {
 		src := gnuExtDecls + tt.src + "\n"
 		got := compileError(t, src)
 		if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s\n\tgot %q, want %q", tt.src, got, tt.want)
 		}
-		if os.Getenv("GASTON_CHECK_GCC") != "" && i < len(rows)-1 {
+		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			checkGCCAccepts(t, src, tt.src, tt.want == "")
 		}
 	}
@@ -762,12 +752,12 @@ func builtinConflicts(warnings string) int {
 	return n
 }
 
-// TestVLAMember: a member that is a variable length array (GNU) is refused
-// with a message that says so, in a function and in a parameter list. gcc
-// accepts each of these and, with -Wpedantic, says "a member of a structure or
-// union cannot have a variably modified type": GASTON_CHECK_GCC asks it.
+// TestVLAMember: a member may be a variable length array (GNU), in a function
+// and in a parameter list. gcc accepts each of these too and, with -Wpedantic,
+// says "a member of a structure or union cannot have a variably modified
+// type": GASTON_CHECK_GCC asks it.
 func TestVLAMember(t *testing.T) {
-	refused := []string{
+	accepted := []string{
 		"void f(int n) { struct { int a[n]; } s; (void)s; }",
 		"void f(int n) { struct s { int a, b[n], c[n]; }; }",
 		"void f(int n) { union { int a[n]; char c; } u; (void)u; }",
@@ -784,11 +774,11 @@ func TestVLAMember(t *testing.T) {
 		"void f(int n) { struct { int (*p)[n]; int a[n]; } s; (void)s; }",
 		"void f(int n) { struct { int (*a[n])[2]; } s; (void)s; }",
 		"void f(int n) { struct { int a[2][n]; } s; (void)s; }",
-		// Known difference: in a parameter list the pointer is refused too.
 		"void f(int n, struct { int (*p)[n]; } *s) { }",
+		"void f(int n) { int vla[n]; struct { __typeof__(vla) m; } s; (void)s; }",
 	}
-	for _, src := range refused {
-		if err, _ := compileWarnings(t, src+"\n"); !strings.Contains(err, vlaMember) || strings.Contains(err, "constant expression") {
+	for _, src := range accepted {
+		if err, _ := compileWarnings(t, src+"\n"); err != "" {
 			t.Errorf("%s\n\tgot error %q", src, err)
 		}
 	}
@@ -808,7 +798,7 @@ func TestVLAMember(t *testing.T) {
 		{"int n; struct s { int a[n]; };", "not an integer constant expression: " + notConstant},
 		{"void f(double n) { struct { int a[n]; } s; }", "not an integer constant expression: it is a floating-point expression"},
 	} {
-		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) || strings.Contains(err, vlaMember) {
+		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) {
 			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
 		}
 	}
@@ -816,11 +806,11 @@ func TestVLAMember(t *testing.T) {
 		return
 	}
 	files := make(map[string]string)
-	for i, src := range refused {
+	for i, src := range accepted {
 		files[fmt.Sprintf("r%d.c", i)] = src + "\n"
 	}
 	dir := tree(t, files)
-	for i, src := range refused {
+	for i, src := range accepted {
 		r := runIn(t, dir, "gcc", "-fsyntax-only", "-Wpedantic", fmt.Sprintf("r%d.c", i))
 		if r.status != 0 || !strings.Contains(r.stderr, "a member of a structure or union cannot have a variably modified type") {
 			t.Errorf("gcc: %s\n\texit %d\n%s", src, r.status, r.stderr)

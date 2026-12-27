@@ -45,6 +45,8 @@ type irGen struct {
 	dead            deadEntry         // the statement about to be compiled whose start nothing reaches (deadcode.go)
 	asmErrs         asmErrors         // of asm statements that something reaches
 	asmShared       bool              // the text of an asm may depend on an earlier one
+	vmHeld          int                 // the values of statement expressions that are allocated until a user releases them (vmir.go)
+	vmHold          bool                // the user of the expression being generated releases what it leaves in vlas (vmir.go)
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
 	labelVLAs       map[string][]IRAddr // user label → vlas there
 	gotos           []userGoto
@@ -317,6 +319,9 @@ func (g *irGen) genFunc(n *Node) {
 			g.fn.IsVariadic = true
 			continue
 		}
+		if sizeVarOf(typeOf(p), g.prog.StructDefs) != "" { // a pointer to a copy: vmir.go
+			p = &Node{Name: p.Name, Type: TypePtr, Pointee: typeOf(p)}
+		}
 		if size, _ := scalarSize(p.Type); p.Type == TypeStruct || size == 16 {
 			// Too large for a parameter slot: storage is a local that the
 			// prologue fills.
@@ -335,6 +340,13 @@ func (g *irGen) genFunc(n *Node) {
 		Src1: IRAddr{Kind: AddrConst, IVal: realParams}})
 	g.fn.Instrumented = g.instrumented(n)
 	g.profileCall("__cyg_profile_func_enter")
+
+	for _, def := range n.RunTimeStructs {
+		// An expression may have the type of one that it defines.
+		var reported []string
+		sd := buildStructDef(def, &reported, g.prog.StructDefs)
+		g.prog.StructDefs[sd.Name] = sd
+	}
 
 	body := n.Children[len(n.Children)-1]
 	g.vlas, g.labelVLAs, g.gotos = nil, map[string][]IRAddr{}, nil
@@ -411,16 +423,19 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 				return
 			}
 			ct := typeOf(child)
-			if ct.SizeVar != "" {
-				g.allocVLA(child.Name, g.addrOf(ct.SizeVar), max(child.Align, alignofCT(ct, g.prog.StructDefs)))
+			if size := sizeVarOf(ct, g.prog.StructDefs); size != "" {
+				g.allocVLA(child.Name, g.addrOf(size), max(child.Align, alignofCT(ct, g.prog.StructDefs)))
 				if child.Zeroed {
-					g.clearVLA(child.Name, g.addrOf(ct.SizeVar))
+					g.clearVLA(child.Name, g.addrOf(size))
 				}
 				g.declareCleanup(child)
 				return
 			}
 			addr := g.addLocal(child.Name, ct, child.Align)
 			g.bornInBlock()
+			for _, size := range selfSizes(child) {
+				g.genBlockItem(size, initialized)
+			}
 			switch {
 			case len(child.Children) == 0 || !initialized:
 			case child.Init != nil && !(ct.Kind == TypeStruct && child.Children[0].Kind != KindInitList):
@@ -862,6 +877,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		if pt := n.Children[0]; pt.Type == TypeFuncPtr || pt.Pointee != nil && pt.Pointee.IsFuncType {
 			return g.genExpr(pt)
 		}
+		if g.usesHeld(n) {
+			return g.partOfHeld(n)
+		}
 		return g.loadLVal(g.genLVal(n))
 
 	case KindVar:
@@ -899,6 +917,9 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 		return addr // the back end loads it with the width of its type
 
 	case KindIndexExpr, KindFieldAccess:
+		if g.usesHeld(n) {
+			return g.partOfHeld(n)
+		}
 		return g.loadLVal(g.genLVal(n))
 
 	case KindAssign:
@@ -1011,6 +1032,8 @@ type callArgSlot struct {
 	addr      IRAddr
 	typ       TypeKind // type the argument is passed as
 	structTag string   // when typ is TypeStruct
+	runTime   *CType   // for the address of a VM structure (vmir.go): its type
+	use       heldUse  // and what was allocated before the arguments
 }
 
 // collectCallArgs evaluates every argument expression (possibly triggering
@@ -1026,7 +1049,13 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 		params = callee.Params
 	}
 	slots := make([]callArgSlot, 0, len(children))
+	use := g.beginUse()
 	for i, arg := range children {
+		if isRunTimeStruct(arg, g.prog.StructDefs) {
+			val := g.holding(func() IRAddr { return g.aggregatePtr(g.genStructValue(arg)) })
+			slots = append(slots, callArgSlot{addr: val, typ: TypePtr, runTime: typeOf(arg), use: use})
+			continue
+		}
 		if arg.Type == TypeStruct {
 			slots = append(slots, callArgSlot{addr: g.genStructArg(arg), typ: TypeStruct, structTag: arg.StructTag})
 			continue
@@ -1102,7 +1131,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		return IRAddr{}
 	case "__builtin_va_copy":
 		dst := g.genExpr(n.Children[0])
-		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(vaListDef().Size)})
+		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(vaListDef().mustSize())})
 		return IRAddr{}
 	case "__builtin_va_end":
 		g.genDiscard(n.Children[0])
@@ -1122,6 +1151,10 @@ func (g *irGen) genCall(n *Node) IRAddr {
 	case "__builtin_alloca":
 		// alloca(size): allocate size bytes on the stack.
 		arg := g.builtinArg(n, 0)
+		if g.vmHeld > 0 {
+			// It would go with the value; gcc keeps it.
+			panic(layoutError{err: fmt.Errorf("alloca beside a statement expression whose value has a size known only at run time is not supported")})
+		}
 		slotName := fmt.Sprintf("#alloca%d", g.tempN)
 		g.tempN++
 		slotAddr := g.addVLA(slotName, arg, 16)
@@ -1376,6 +1409,9 @@ func (g *irGen) genStmtExpr(n *Node) IRAddr {
 	// Its value outlives its statements.
 	g.lives.held++
 	defer func() { g.lives.held-- }()
+	if isRunTimeStruct(n, g.prog.StructDefs) {
+		return g.runTimeStmtExpr(n)
+	}
 	depth := g.scopeDepth()
 	val := g.genStmtExprBody(n)
 	if len(g.vlas) > depth.vlas && n.Type == TypeStruct {

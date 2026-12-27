@@ -356,7 +356,7 @@ func (f *folder) notNull(s *foldSum) bool {
 // scaled returns the index n as a distance in elements of type elem.
 func (f *folder) scaled(n *Node, elem *CType) *foldSum {
 	i := f.to(f.value(n), TypeLong)
-	if i == nil || elem == nil || elem.SizeVar != "" {
+	if i == nil || elem == nil || sizeVarOf(elem, f.g.prog.StructDefs) != "" {
 		return f.opaque(TypeLong)
 	}
 	size, _, err := layoutOf(elem, f.g.prog.StructDefs)
@@ -398,7 +398,11 @@ func (f *folder) address(n *Node) *foldSum {
 			s = f.value(n.Children[0])
 		}
 		if s != nil && field != nil {
-			s = f.add(s, constSum(int64(field.ByteOffset), TypeLong), 1, TypePtr)
+			off, err := field.constOffset()
+			if err != nil {
+				return f.opaque(TypePtr)
+			}
+			s = f.add(s, constSum(int64(off), TypeLong), 1, TypePtr)
 		}
 	}
 	if s == nil {
@@ -818,7 +822,10 @@ func (f *folder) pointerSum(n *Node, t TypeKind) *foldSum {
 			return f.opaque(t)
 		}
 		d, size := f.add(l, r, -1, TypeLong), 1
-		if elem != nil && elem.SizeVar == "" {
+		if elem != nil && sizeVarOf(elem, f.g.prog.StructDefs) != "" {
+			return f.opaque(t)
+		}
+		if elem != nil {
 			if s, _, err := layoutOf(elem, f.g.prog.StructDefs); err == nil && s > 0 {
 				size = s
 			}

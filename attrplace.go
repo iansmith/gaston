@@ -159,6 +159,7 @@ func (l *lexer) oldParamAttrs(d *Declarator) {
 // gives gcc's verdict on those that say nothing about a parameter.
 func (l *lexer) paramType(ct *CType, name string, late []declAttr) *CType {
 	for _, a := range l.withCopies(late) {
+		ct = saidOfType(ct, a)
 		msg := ""
 		switch {
 		case a.kind == attrStandard:

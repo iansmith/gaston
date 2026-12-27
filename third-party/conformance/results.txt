@@ -382,7 +382,7 @@ gcc-torture/20020402-3 PASS
 gcc-torture/20020404-1 PASS
 gcc-torture/20020406-1 PASS
 gcc-torture/20020411-1 PASS
-gcc-torture/20020412-1 COMPILE-FAIL
+gcc-torture/20020412-1 PASS
 gcc-torture/20020413-1 PASS
 gcc-torture/20020418-1 PASS
 gcc-torture/20020423-1 PASS
@@ -485,7 +485,7 @@ gcc-torture/20040218-1 PASS
 gcc-torture/20040223-1 PASS
 gcc-torture/20040302-1 PASS
 gcc-torture/20040307-1 PASS
-gcc-torture/20040308-1 COMPILE-FAIL
+gcc-torture/20040308-1 PASS
 gcc-torture/20040309-1 PASS
 gcc-torture/20040311-1 PASS
 gcc-torture/20040313-1 PASS
@@ -498,7 +498,7 @@ gcc-torture/20040409-2w PASS
 gcc-torture/20040409-3 PASS
 gcc-torture/20040409-3w PASS
 gcc-torture/20040411-1 PASS
-gcc-torture/20040423-1 COMPILE-FAIL
+gcc-torture/20040423-1 PASS
 gcc-torture/20040520-1 SKIP-FEATURE
 gcc-torture/20040625-1 PASS
 gcc-torture/20040629-1 PASS
@@ -530,7 +530,7 @@ gcc-torture/20041212-1 PASS
 gcc-torture/20041213-2 PASS
 gcc-torture/20041214-1 PASS
 gcc-torture/20041218-1 PASS
-gcc-torture/20041218-2 COMPILE-FAIL
+gcc-torture/20041218-2 PASS
 gcc-torture/20050104-1 PASS
 gcc-torture/20050106-1 PASS
 gcc-torture/20050107-1 PASS
@@ -590,7 +590,7 @@ gcc-torture/20070614-1 PASS
 gcc-torture/20070623-1 PASS
 gcc-torture/20070724-1 PASS
 gcc-torture/20070824-1 PASS
-gcc-torture/20070919-1 COMPILE-FAIL
+gcc-torture/20070919-1 PASS
 gcc-torture/20071011-1 PASS
 gcc-torture/20071018-1 PASS
 gcc-torture/20071029-1 PASS
@@ -984,7 +984,7 @@ gcc-torture/alias-access-path-2 PASS
 gcc-torture/align-1 PASS
 gcc-torture/align-2 PASS
 gcc-torture/align-3 PASS
-gcc-torture/align-nest COMPILE-FAIL
+gcc-torture/align-nest PASS
 gcc-torture/alloca-1 PASS
 gcc-torture/anon-1 PASS
 gcc-torture/arith-1 PASS
@@ -1405,7 +1405,7 @@ gcc-torture/pr41463 PASS
 gcc-torture/pr41750 PASS
 gcc-torture/pr41917 PASS
 gcc-torture/pr41919 PASS
-gcc-torture/pr41935 COMPILE-FAIL
+gcc-torture/pr41935 PASS
 gcc-torture/pr42006 PASS
 gcc-torture/pr42142 PASS
 gcc-torture/pr42154 PASS
@@ -1700,7 +1700,7 @@ gcc-torture/pr81556 PASS
 gcc-torture/pr81588 PASS
 gcc-torture/pr81913 PASS
 gcc-torture/pr82192 PASS
-gcc-torture/pr82210 COMPILE-FAIL
+gcc-torture/pr82210 PASS
 gcc-torture/pr82387 PASS
 gcc-torture/pr82388 PASS
 gcc-torture/pr82524 PASS
@@ -2055,7 +2055,7 @@ tinycc/90_struct-init PASS
 tinycc/91_ptr_longlong_arith32 PASS
 tinycc/92_enum_bitfield PASS
 tinycc/93_integer_promotion PASS
-tinycc/94_generic COMPILE-FAIL
+tinycc/94_generic PASS
 tinycc/95_bitfields PASS
 tinycc/95_bitfields_ms PASS
 tinycc/96_nodata_wanted SKIP-REF

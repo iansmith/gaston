@@ -78,7 +78,7 @@ var builtinsLacking = []struct{ names, why string }{
 	{`^__builtin_(strcmp|strncmp)_eq$`, "comparisons for equality only, which gcc makes from the others"},
 	{`^__builtin_(thread_pointer|set_thread_pointer)$`, "the thread pointer"},
 	{`^__builtin_(FILE|FUNCTION|LINE)$`, "the place of the caller of a function"},
-	{`^__builtin_(assoc_barrier|bswap128|extend_pointer|has_attribute|issignaling|acc_on_device)$`, "not implemented"},
+	{`^__builtin_(assoc_barrier|bswap128|extend_pointer|issignaling|acc_on_device)$`, "not implemented"},
 	{`^__cyg_profile_func_(enter|exit)$`, "the hooks of -finstrument-functions: gaston calls them, and a program that calls one declares it"},
 }
 
@@ -163,7 +163,7 @@ func TestHasBuiltin(t *testing.T) {
 	}
 	// 2,298 names in gcc. Here: 450 library functions by two names each,
 	// __builtin_memcmp_eq, 116 that are gaston's own and 187 atomic operations.
-	if len(inGcc) != 2298 || claims != 1209 || lacks != 1089 {
+	if len(inGcc) != 2298 || claims != 1210 || lacks != 1088 {
 		t.Errorf("%d names in gcc 13, gaston has %d and lacks %d", len(inGcc), claims, lacks)
 	}
 
@@ -206,6 +206,7 @@ func TestHasBuiltin(t *testing.T) {
 // what follows "__builtin_": %s is the name, and the variables are those of
 // builtinUse.
 var ownBuiltinUses = []struct{ names, use string }{
+	{"has_attribute", "(void)%s(i, aligned);"},
 	{`(add|sub|mul)_overflow`, "(void)%s(i, l, &ll);"},
 	{`(add|sub|mul)_overflow_p`, "(void)%s(i, l, (short)0);"},
 	{`s(add|sub|mul)_overflow`, "(void)%s(i, i, &i);"},
@@ -329,7 +330,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 		used = append(used, name)
 		src.WriteString(use + "\n")
 	}
-	if len(used) != 758 {
+	if len(used) != 759 {
 		t.Errorf("%d built-in functions used", len(used))
 	}
 	dir := t.TempDir()
@@ -386,7 +387,7 @@ func TestHasBuiltinClaims(t *testing.T) {
 			t.Errorf("__has_builtin(%s) is 0, and \"%s()\" is not refused as an unsupported builtin", name, name)
 		}
 	}
-	if len(lacking) != 596 {
+	if len(lacking) != 595 {
 		t.Errorf("%d names with \"__builtin_\" that gcc has and gaston does not", len(lacking))
 	}
 }

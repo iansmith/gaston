@@ -45,6 +45,8 @@ package main
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_OTHER
 %token <ival> STD_ATTR
 %token ATTR_TRANSPARENT
+%token <ival> ATTR_TYPE
+%token HAS_ATTRIBUTE
 %token ALIGNAS
 %token CONST_ARG
 %token ATOMIC_SPEC
@@ -74,7 +76,7 @@ package main
 %type <nodes> member member_list parameters parameter_list identifier_list
 %type <nodes> asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
-%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member
+%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member attributed
 %type <node>  init_entry assign_expr initializer designator
 %type <node>  statement substatement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement other_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
@@ -90,7 +92,7 @@ package main
 %type <dspec>  enum_base enum_base_specifiers specifier_list declaration_specifiers type_specifiers old_declarator_list
 %type <deriv>  array_suffix
 %type <derivs> pointer
-%type <declr>  declarator direct_declarator init_declarator member_declarator abstract_declarator direct_abstract_declarator
+%type <declr>  declarator direct_declarator named_declarator untyped_declarator member_declarator abstract_declarator direct_abstract_declarator
 %type <declrs> member_declarator_list
 %type <label>  asm_label
 %type <flag>   asm_qualifiers
@@ -103,7 +105,7 @@ package main
 
 // An attribute after a struct specifier belongs to that, not to the declaration.
 %nonassoc BELOW_ATTR
-%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_TRANSPARENT ATTR_OTHER
+%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_TRANSPARENT ATTR_TYPE ATTR_OTHER
 
 %%
 
@@ -147,10 +149,15 @@ function_head
 
 /* Without declaration specifiers, which only file scope allows: an int. */
 untyped_declarator_list
-	: init_declarator
+	: untyped_declarator
 		{ $$ = yylex.(*lexer).declare(&declGroup{spec: yylex.(*lexer).noSpecifiers($1, false)}, $1) }
-	| untyped_declarator_list ',' type_attributes init_declarator
+	| untyped_declarator_list ',' type_attributes untyped_declarator
 		{ $4.attrs.add($3); $$ = yylex.(*lexer).declare($1, $4) }
+	;
+
+untyped_declarator
+	: named_declarator                                { $$ = $1 }
+	| named_declarator '=' statement_part initializer { $$ = $1; yylex.(*lexer).endInit($1, $4) }
 	;
 
 /* ── Old-style definitions (C11 6.9.1p6): see oldc.go ── */
@@ -209,19 +216,23 @@ static_assert
 /* The specifiers are part of the list so that every declarator can be processed
    before the next one, which may refer to it, is parsed. */
 init_declarator_list
-	: declaration_specifiers init_declarator
+	: declaration_specifiers named_declarator
 		{ $$ = yylex.(*lexer).declare(&declGroup{spec: $1}, $2) }
-	| init_declarator_list ',' type_attributes init_declarator
+	| declaration_specifiers named_declarator '='
+		{ yylex.(*lexer).beginInit($1, $2) }
+	  initializer
+		{ yylex.(*lexer).endInit($2, $5); $$ = yylex.(*lexer).declare(&declGroup{spec: $1}, $2) }
+	| init_declarator_list ',' type_attributes named_declarator
 		{ $4.attrs.add($3); $$ = yylex.(*lexer).declare($1, $4) }
+	| init_declarator_list ',' type_attributes named_declarator '='
+		{ $4.attrs.add($3); yylex.(*lexer).beginInit($1.spec, $4) }
+	  initializer
+		{ yylex.(*lexer).endInit($4, $7); $$ = yylex.(*lexer).declare($1, $4) }
 	;
 
-init_declarator
+named_declarator
 	: declarator type_attributes                            { $$ = $1; $$.attrs.add($2) }
-	| declarator type_attributes '=' statement_part initializer
-		{ $$ = $1; $$.attrs.add($2); $$.Init = $5; $$.initDefs = yylex.(*lexer).endPart() }
 	| declarator asm_label type_attributes                  { $$ = $1; $$.label = $2; $$.attrs.add($3) }
-	| declarator asm_label type_attributes '=' statement_part initializer
-		{ $$ = $1; $$.label = $2; $$.attrs.add($3); $$.Init = $6; $$.initDefs = yylex.(*lexer).endPart() }
 	;
 
 asm_label
@@ -309,6 +320,7 @@ type_attribute
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
 	| ATTR_MODE           { $$ = modeAttr($1) }
 	| ATTR_TRANSPARENT    { $$ = declAttrs{transparent: true} }
+	| ATTR_TYPE           { $$ = yylex.(*lexer).typeAttrSaid($1) }
 	| ATTR_OTHER          { $$ = declAttrs{} }
 	;
 
@@ -364,7 +376,7 @@ member_declarator_list
 member_declarator
 	: declarator type_attributes                     { $$ = $1; $$.attrs.add($2) }
 	| declarator ':' const_int_expr type_attributes  { w := $3; $$ = $1; yylex.(*lexer).looseConst("bit-field '" + $1.Name + "' width not an integer constant expression"); $$.width = &w; $$.attrs.add($4) }
-	| ':' const_int_expr                        { w := $2; yylex.(*lexer).looseConst("bit-field '<anonymous>' width not an integer constant expression"); $$ = &Declarator{width: &w} }
+	| ':' const_int_expr type_attributes        { w := $2; yylex.(*lexer).looseConst("bit-field '<anonymous>' width not an integer constant expression"); $$ = &Declarator{width: &w, attrs: $3} }
 	;
 
 /* "packed" between "enum" and the tag or the brace belongs to the type that is
@@ -824,8 +836,16 @@ primary_expr
 		{ $$ = convertVectorNode($<pos>1, $3, $5) }
 	| TYPES_COMPATIBLE '(' type_name ',' type_name ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindTypesCompatible, Children: []*Node{$3.operand(), $5.operand()}} }
+	| HAS_ATTRIBUTE '(' attributed ',' { yylex.(*lexer).attrQuery() } ')'
+		{ $$ = yylex.(*lexer).hasAttr($<pos>1, $3) }
 	| OFFSETOF '(' offsetof_member ')'
 		{ $$ = offsetofNode($<pos>1, $3) }
+	;
+
+/* What follows it is not C, and is read by the lexer: hasattr.go. */
+attributed
+	: expression  { $$ = $1 }
+	| type_name   { $$ = $1.operand(); $$.CT = $1.CT }
 	;
 
 /* The type is part of it, so that the member is built around it. */

@@ -125,11 +125,11 @@ func (g *irGen) inRegister(ct *CType) bool {
 			return true
 		}
 		def := g.prog.StructDefs[ct.Tag]
-		if def == nil {
+		if def == nil || def.SizeVar != "" {
 			return false
 		}
 		for _, f := range def.Fields {
-			if f.IsFlexArray || f.ByteSize != 0 && !g.inRegister(fieldCType(&f)) {
+			if f.IsFlexArray || f.mustBytes() != 0 && !g.inRegister(fieldCType(&f)) {
 				return false
 			}
 		}
