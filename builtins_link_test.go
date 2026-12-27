@@ -23,6 +23,7 @@ var builtinCalls = map[string]string{
 	"classify_type":      "__builtin_classify_type(n)",
 	"choose_expr":        "__builtin_choose_expr(1, n, x)",
 	"types_compatible_p": "__builtin_types_compatible_p(int, typeof(n))",
+	"has_attribute":      "__builtin_has_attribute(n, aligned)",
 	"offsetof":           "__builtin_offsetof(struct s, b)",
 	"expect":             "__builtin_expect(n, 0)",
 

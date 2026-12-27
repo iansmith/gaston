@@ -72,6 +72,8 @@ type declAttrs struct {
 	// typedef name, and transparentNo one that says nothing where it stands:
 	// transparentunion.go.
 	transparent, transparentNo bool
+
+	said []declAttr // all of a struct, union or enum: hasattr.go
 }
 
 func (a *declAttrs) add(b declAttrs) {
@@ -82,6 +84,7 @@ func (a *declAttrs) add(b declAttrs) {
 	a.packed = a.packed || b.packed
 	a.ofEnum = a.ofEnum || b.ofEnum
 	a.late = append(a.late, b.late...)
+	a.said = append(a.said[:len(a.said):len(a.said)], b.said...)
 	if b.nodiscard != nil {
 		a.nodiscard = b.nodiscard
 	}
@@ -1163,7 +1166,8 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	}
 	l.inlineParam(ds, d)
 	ct, sizes := l.declared(ds, d, inParam)
-	n := ctNode(KindParam, l.paramType(ct, d.Name, append(ds.attrs.late, d.attrs.late...)), d.Name)
+	late := append(ds.attrs.late, d.attrs.late...)
+	n := ctNode(KindParam, l.paramType(ct, d.Name, late), d.Name)
 	n.Pos, n.IsRegister = d.pos, ds.automatic == "register"
 	if n.Pos.line == 0 {
 		n.Pos = l.srcPos // no name: where the parameter ends
@@ -1175,6 +1179,9 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 		var ignored []string
 		l.noteVar(n, &ignored)
 		l.declareName(d.Name, nameParam, false)
+		for _, a := range late {
+			l.say(n, a)
+		}
 	}
 	return n
 }
@@ -1494,6 +1501,8 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 		keyword = "union"
 	}
 	l.nodiscardTag(keyword, tag, attrs)
+	l.sayTag(tag, attrs)
+	l.sayMembers(tag, members)
 	seen := make(map[string]bool)
 	for i, m := range members {
 		l.memberNames(m, func(name string) {

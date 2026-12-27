@@ -57,6 +57,7 @@ type CType struct {
 	Volatile     bool      // the same for volatile
 	Restrict     bool      // and restrict
 	Atomic       bool      // and _Atomic, which makes another type of it (atomictype.go)
+	said         []declAttr // attributes of a typedef that change nothing: hasattr.go
 	Alt          bool      // the other type with this representation: long long (Kind is TypeLong or TypeUnsignedLong), or long double as TypeDouble
 	// An enum that is referred to before it is defined (GNU C) is void until
 	// then, and so are the copies of it, which are listed here to be completed

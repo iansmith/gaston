@@ -71,6 +71,7 @@ func stdEnumHead(tag string, old, std declAttrs) enumHead {
 	mode.add(declAttrs{enumMode: old.enumMode})
 	old.enumMode, std.enumMode = mode.enumMode, 0
 	old.nodiscard = std.nodiscard
+	old.said = append(std.said, old.said...)
 	return enumHead{spec: &structSpec{typ: &CType{Enum: tag}, attrs: old}, attrs: std}
 }
 
@@ -218,7 +219,7 @@ func (l *lexer) standardAttr(name, arg string, hasArg bool) (stdAttr, bool) {
 		}
 	case name == "deprecated" || name == "nodiscard":
 		if reason, ok := attrString(arg); ok {
-			a.str = nodiscardReason(reason)
+			a.str, a.args = nodiscardReason(reason), arg
 		} else if hasArg {
 			l.Error("the argument of attribute '" + name + "' is not a string literal")
 			return a, false
@@ -258,6 +259,7 @@ func (l *lexer) stdDecl(h int, ds *DeclSpec) *DeclSpec {
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
 		case 0:
+			l.stdSaid(a, l.std[h], &ds.attrs, true)
 		case attrPacked:
 			ds.attrs.packed = true
 		case attrTransparent:
@@ -290,6 +292,7 @@ func (l *lexer) stdDeclared(a stdAttr, spec *stdSpec, attrs *declAttrs, all bool
 		l.ignored(a.declAttr)
 	case a.kind == attrStandard && a.name != "nodiscard":
 		// deprecated and maybe_unused: of any declaration.
+		l.stdSaid(a, spec, attrs, all)
 	case l.inParams():
 		attrs.late = append(attrs.late, a.declAttr)
 	default:
@@ -387,6 +390,7 @@ func (l *lexer) stdName(d *Declarator, h int) *Declarator {
 	for _, a := range spec.attrs {
 		switch a.kind {
 		case 0:
+			l.stdSaid(a, spec, &d.attrs, false)
 		case attrPacked:
 			d.attrs.packed = true
 		case attrTransparent: // in brackets not for a typedef name either
@@ -473,15 +477,19 @@ func (l *lexer) stdTag(h int) declAttrs {
 	out := declAttrs{afterKeyword: true}
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0, attrCopy:
+		case attrCopy:
+		case 0:
+			out.said = append(out.said, a.declAttr)
 		case attrVisibility, attrStandard:
 			l.stdOnTag(a, &out)
+			out.said = append(out.said, a.declAttr)
 		case attrPacked:
 			out.packed = true
 		case attrTransparent:
 			out.transparent = true
 		case attrAligned:
 			out.align = a.num
+			out.said = append(out.said, a.declAttr)
 		case attrMode:
 			out.mode = a.num
 		default:
@@ -517,9 +525,12 @@ func (l *lexer) stdEnum(h int, defines bool) declAttrs {
 	out := declAttrs{afterKeyword: true}
 	for _, a := range l.std[h].attrs {
 		switch a.kind {
-		case 0, attrCopy, attrAligned: // gcc does nothing with an alignment here
+		case attrCopy:
+		case 0, attrAligned: // gcc does nothing with an alignment here
+			out.said = append(out.said, a.declAttr)
 		case attrVisibility, attrStandard:
 			l.stdOnTag(a, &out)
+			out.said = append(out.said, a.declAttr)
 		case attrPacked:
 			out.packed, out.ofEnum = true, true
 		case attrTransparent:

@@ -88,6 +88,10 @@ func (l *lexer) copyable(n *Node, a declAttr) {
 // as something without linkage: until the end of that scope the name is no
 // longer the one whose attributes were recorded.
 func (l *lexer) hideCopyable(name string) {
+	if _, ok := l.said[name]; ok && l.inner() != l.scope.scopes[0] {
+		restoreLater(l, l.said, name)
+		delete(l.said, name)
+	}
 	if _, ok := l.copied[name]; ok && l.inner() != l.scope.scopes[0] {
 		restoreLater(l, l.copied, name)
 		delete(l.copied, name)

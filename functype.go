@@ -21,6 +21,8 @@ type FuncType struct {
 	Variadic bool     // declared with a trailing "..."
 	NoProto  bool     // declared as f(), but in C2X: parameter types unknown
 
+	said []declAttr // the attributes of the type itself (hasattr.go)
+
 	NoReturn bool // the attribute noreturn of a pointer to it (noreturn.go)
 
 	// Attributes about a result that is not used (unusedresult.go).

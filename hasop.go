@@ -27,7 +27,7 @@ var ownBuiltins = attrSet(
 	"add_overflow", "add_overflow_p", "assume_aligned", "bswap16", "bswap32", "bswap64",
 	"choose_expr", "convertvector", "classify_type", "clear_padding", "clrsb", "clrsbl", "clrsbll", "clz", "clzl", "clzll",
 	"constant_p", "ctz", "ctzl", "ctzll", "dynamic_object_size", "expect",
-	"expect_with_probability", "extract_return_addr", "fpclassify", "frame_address", "frob_return_addr", "huge_val", "huge_valf", "huge_valf16",
+	"expect_with_probability", "extract_return_addr", "fpclassify", "frame_address", "frob_return_addr", "has_attribute", "huge_val", "huge_valf", "huge_valf16",
 	"huge_vall", "inf", "inff", "inff16", "infl", "isfinite", "isgreater", "isgreaterequal", "isinf_sign",
 	"isless", "islessequal", "islessgreater", "isnormal", "isunordered", "longjmp", "mul_overflow",
 	"mul_overflow_p", "nanf16", "nans", "nansf", "nansf16", "nansf16b", "nansl", "object_size", "offsetof", "parity", "parityl",

@@ -45,6 +45,8 @@ package main
 %token <ival> ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_OTHER
 %token <ival> STD_ATTR
 %token ATTR_TRANSPARENT
+%token <ival> ATTR_TYPE
+%token HAS_ATTRIBUTE
 %token ALIGNAS
 %token CONST_ARG
 %token ATOMIC_SPEC
@@ -74,7 +76,7 @@ package main
 %type <nodes> member member_list parameters parameter_list identifier_list
 %type <nodes> asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
-%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member
+%type <node>  asm_stmt asm_operand enumerator parameter compound_stmt postfix_expr generic_assoc offsetof_member attributed
 %type <node>  init_entry assign_expr initializer designator
 %type <node>  statement substatement expression_stmt selection_stmt iteration_stmt for_stmt do_while_stmt switch_stmt unlabeled_statement other_statement label return_stmt break_stmt continue_stmt goto_stmt
 %type <node>  opt_expression
@@ -103,7 +105,7 @@ package main
 
 // An attribute after a struct specifier belongs to that, not to the declaration.
 %nonassoc BELOW_ATTR
-%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_TRANSPARENT ATTR_OTHER
+%nonassoc ATTR_PACKED ATTR_ALIGNED ATTR_MODE ATTR_TRANSPARENT ATTR_TYPE ATTR_OTHER
 
 %%
 
@@ -318,6 +320,7 @@ type_attribute
 	| ATTR_ALIGNED        { $$ = declAttrs{align: $1} }
 	| ATTR_MODE           { $$ = modeAttr($1) }
 	| ATTR_TRANSPARENT    { $$ = declAttrs{transparent: true} }
+	| ATTR_TYPE           { $$ = yylex.(*lexer).typeAttrSaid($1) }
 	| ATTR_OTHER          { $$ = declAttrs{} }
 	;
 
@@ -833,8 +836,16 @@ primary_expr
 		{ $$ = convertVectorNode($<pos>1, $3, $5) }
 	| TYPES_COMPATIBLE '(' type_name ',' type_name ')'
 		{ $$ = &Node{Pos: $<pos>1, Kind: KindTypesCompatible, Children: []*Node{$3.operand(), $5.operand()}} }
+	| HAS_ATTRIBUTE '(' attributed ',' { yylex.(*lexer).attrQuery() } ')'
+		{ $$ = yylex.(*lexer).hasAttr($<pos>1, $3) }
 	| OFFSETOF '(' offsetof_member ')'
 		{ $$ = offsetofNode($<pos>1, $3) }
+	;
+
+/* What follows it is not C, and is read by the lexer: hasattr.go. */
+attributed
+	: expression  { $$ = $1 }
+	| type_name   { $$ = $1.operand(); $$.CT = $1.CT }
 	;
 
 /* The type is part of it, so that the member is built around it. */

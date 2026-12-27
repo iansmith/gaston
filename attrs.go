@@ -305,6 +305,8 @@ type declAttr struct {
 	mark   int    // inside parentheses or behind a "*": the last "*" or "(" before it, counted by lexer.marks (attrplace.go)
 	behind bool   // in a declarator, right behind that token
 	copy   bool   // it is here through a copy attribute
+	args   string // as written, for __builtin_has_attribute, and
+	on     *Node  // the declaration it is of (hasattr.go)
 }
 
 const allDeclarators = -1
@@ -448,14 +450,14 @@ func (l *lexer) trackDecl(prev2, prev, tok int) {
 
 func isStructHead(tok int) bool {
 	switch tok {
-	case STRUCT, UNION, ATTR_PACKED, ATTR_ALIGNED, ATTR_TRANSPARENT:
+	case STRUCT, UNION, ATTR_PACKED, ATTR_ALIGNED, ATTR_TRANSPARENT, ATTR_TYPE:
 		return true
 	}
 	return false
 }
 
 func isAttrToken(tok int) bool {
-	return tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_MODE || tok == ATTR_TRANSPARENT || tok == ATTR_OTHER
+	return tok == ATTR_PACKED || tok == ATTR_ALIGNED || tok == ATTR_MODE || tok == ATTR_TRANSPARENT || tok == ATTR_TYPE || tok == ATTR_OTHER
 }
 
 // endDecl forgets the current declaration. An attribute that is still pending
@@ -639,7 +641,7 @@ func (l *lexer) goTo(p lexPos) { l.pos, l.srcPos, l.vis, l.target = p.pos, p.src
 // Both ways of writing an attribute end here: __attribute__((name)), and
 // [[gnu::name]] (stdattr.go).
 func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (a declAttr, ok bool) {
-	a = declAttr{kind: attrKinds[name], name: name}
+	a = declAttr{kind: attrKinds[name], name: name, args: arg}
 	if !l.argCount(name, arg) {
 		return a, false
 	}
@@ -745,8 +747,14 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 		return ATTR_TRANSPARENT, 0
 	case (a.kind == attrPacked || a.kind == attrAligned) && at.onEnum:
 		// gcc does nothing with an alignment here, and takes only the first of the two.
-		if !l.enumConflict(a.kind) && a.kind == attrPacked {
+		if l.enumConflict(a.kind) {
+			break
+		}
+		behind := l.sayEnum(a)
+		if a.kind == attrPacked {
 			return ATTR_PACKED, 1 // the enumerated type's: see declAttrs.ofEnum
+		} else if !behind {
+			return l.typeAttrToken(a)
 		}
 	case a.kind == attrPacked:
 		return ATTR_PACKED, 0
@@ -756,10 +764,17 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 		if at.tagged { // C has it for no type, and gcc says so of one with a name
 			l.warn(visibilityOfTag)
 		}
+		if !at.onEnum || !l.sayEnum(a) {
+			return l.typeAttrToken(a)
+		}
 	case at.forType && a.kind != 0 && a.kind != attrReturns && a.kind != attrThread && a.kind != attrStandard,
 		at.onType && functionOnly(a.kind), at.onType && a.kind == attrNoInstrument:
 		l.notOnType(a)
-	case a.kind != 0:
+	case a.kind == 0 && at.forType:
+		if !at.onEnum || !l.sayEnum(a) {
+			return l.typeAttrToken(a)
+		}
+	default:
 		if at.all {
 			a.decl = allDeclarators
 		}
@@ -835,6 +850,10 @@ func (l *lexer) scanAttribute() (toks, vals []int) {
 		a.decl, a.spec = l.frame.commas, onType || onEnum
 		if tok, val := l.place(a, at); tok != 0 {
 			toks, vals = append(toks, tok), append(vals, val)
+			if tok == ATTR_ALIGNED {
+				tok, val = l.typeAttrToken(a)
+				toks, vals = append(toks, tok), append(vals, val)
+			}
 		}
 	}
 	if len(toks) == 0 && !l.attrForType && !at.behind {
@@ -885,7 +904,7 @@ func (l *lexer) attrWords() (name string, argPos lexPos, arg string, hasArg bool
 // the specifiers before the first one.
 func (l *lexer) inDeclarator() bool {
 	switch l.prevTok {
-	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE, ATTR_TRANSPARENT, ATTR_OTHER:
+	case ATTR_PACKED, ATTR_ALIGNED, ATTR_MODE, ATTR_TRANSPARENT, ATTR_TYPE, ATTR_OTHER:
 		return l.attrInDeclarator // what the attribute follows
 	case ID:
 		return l.prevTok2 != ENUM && !isStructHead(l.prevTok2)
@@ -1050,6 +1069,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		l.alignTypedefs(typedefs, attrs)
 		return nodes
 	}
+	l.sayAligned(nodes)
 	if len(attrs) == 0 && l.vis == noVisibility && l.visBefore == noVisibility && l.target == nil && l.targetBefore == nil {
 		return nodes
 	}
@@ -1061,12 +1081,15 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		}
 	}
 	for _, a := range returningLast(attrs) {
-		if a.kind == 0 {
-			continue
-		}
 		targets := decls
 		if a.decl != allDeclarators && a.decl < len(decls) {
 			targets = decls[a.decl : a.decl+1]
+		}
+		if a.kind == 0 {
+			for _, n := range targets {
+				l.say(n, a)
+			}
+			continue
 		}
 		if len(targets) == 0 {
 			l.unplaced(a, false)
@@ -1099,6 +1122,13 @@ func (l *lexer) alignTypedefs(names []string, attrs []declAttr) {
 	// The last alignment counts, and those of all names come after the others.
 	aligns, all := make([]int, len(names)), 0
 	for _, a := range l.withCopies(attrs) {
+		for i, name := range names {
+			if ct := l.typedefs[name]; a.decl == allDeclarators || a.decl == i {
+				if with := saidOfType(ct, a); with != ct {
+					l.changeTypedef(name, with)
+				}
+			}
+		}
 		if a.kind == attrUsed || a.kind == attrReturns && a.name != "warn_unused_result" {
 			continue
 		}
@@ -1160,6 +1190,7 @@ func (l *lexer) changeTypedef(name string, ct *CType) {
 }
 
 func (l *lexer) applyAttr(n *Node, a declAttr) {
+	l.say(n, a)
 	if msg := l.inapplicable(n, a); msg != "" {
 		l.warn(msg)
 		return
@@ -1363,6 +1394,6 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 	l.knownReturns(decls)
 	l.knowIntrinsics()
 	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels, Nodiscard: l.nodiscard,
-		Vectors: l.sym.vectors,
+		Vectors:      l.sym.vectors,
 		ForwardEnums: l.forwardEnums, FuncEnds: l.funcEnds, FileAsm: l.fileAsms}
 }

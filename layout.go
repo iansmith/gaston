@@ -235,7 +235,7 @@ func setType(n *Node, ct *CType) TypeKind {
 	n.Type, n.ReadOnly = ct.Kind, ct.Const
 	n.CT, n.Pointee, n.StructTag = nil, nil, ""
 	n.ElemType, n.ElemPointee, n.Dim2 = 0, nil, 0
-	if ct.Align > 0 || ct.Volatile || ct.Restrict || ct.Atomic || ct.Alt || ct.Enum != "" {
+	if ct.Align > 0 || ct.Volatile || ct.Restrict || ct.Atomic || ct.Alt || ct.said != nil || ct.Enum != "" {
 		n.CT = ct // the flat fields do not have these
 	}
 	switch ct.Kind {
