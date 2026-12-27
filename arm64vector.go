@@ -69,3 +69,16 @@ func simdOperator(op string, kind TypeKind, bytes int) string {
 	}
 	return strings.ReplaceAll(text, "%", arrangement(bytes, size))
 }
+
+// splatText returns the instruction that makes a vector of bytes bytes of
+// copies of an element of the type kind, "" if there is none.
+func splatText(kind TypeKind, bytes int) string {
+	size, _ := scalarSize(kind)
+	switch {
+	case size > 8 || bytes < 8 || bytes == size:
+		return ""
+	case isFPType(kind):
+		return fmt.Sprintf("dup v0.%s, v0.%c[0]", arrangement(bytes, size), "bhsd"[log2(size)])
+	}
+	return fmt.Sprintf("dup v0.%s, %c0", arrangement(bytes, size), "wwwx"[log2(size)])
+}

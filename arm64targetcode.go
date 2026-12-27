@@ -13,6 +13,14 @@ func (arm64Code) genText(irp *IRProgram, w io.Writer) error {
 	return nil
 }
 
+func (arm64Code) vectorText(op string, elem TypeKind, bytes int) (string, int) {
+	width := min(bytes, 16)
+	if op == "splat" {
+		return splatText(elem, width), width
+	}
+	return simdOperator(op, elem, width), width
+}
+
 func (arm64Code) genCode(in *codeInput) (*codeResult, error) {
 	cb := newCodeBuilder(in.irp.Globals)
 	cb.refs = in.refs

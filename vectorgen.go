@@ -1,12 +1,11 @@
 package main
 
-import "fmt"
-
 // vectorgen.go: the operators on vectors in IR, and the back end of IRSimd.
 //
-// A vector is an object in memory. An operator that AArch64 has an instruction
-// for is an IRSimd for each 16 bytes, or for the 8 of a short vector; what it
-// has none for (integer division, products of 64 bits, __int128 and long
+// A vector is an object in memory. An operator that the target has instructions
+// for (codeArch.vectorText) is an IRSimd for each part of the size that these
+// are for. On AArch64 that is 16 bytes, or the 8 of a short vector; what it has
+// none for (integer division, products of 64 bits, __int128 and long
 // double, vectors of less than 8 bytes) is done element by element with the
 // scalar operations.
 
@@ -112,8 +111,7 @@ func (g *irGen) vectorChunks(text, tag string, bytes int, args []IRAddr, elems [
 // with a result of the type tag.
 func (g *irGen) vectorArith(op, tag string, elem *CType, l, r IRAddr) IRAddr {
 	res := vectorOf(tag)
-	bytes := min(res.size(), 16)
-	if text := simdOperator(op, elem.Kind, bytes); text != "" {
+	if text, bytes := tgt.code.vectorText(op, elem.Kind, res.size()); text != "" {
 		return g.vectorChunks(text, tag, bytes, []IRAddr{l, r}, []*CType{elem, elem})
 	}
 	v := &vecType{elem: elem, n: res.n}
@@ -144,16 +142,12 @@ func (g *irGen) maskOf(c IRAddr, kind TypeKind) IRAddr {
 // of their type.
 func (g *irGen) splat(tag string, val IRAddr) IRAddr {
 	v := vectorOf(tag)
-	size, bytes := v.elemSize(), min(v.size(), 16)
-	if size > 8 || bytes < 8 || bytes == size {
+	text, bytes := tgt.code.vectorText("splat", v.elem.Kind, v.size())
+	if text == "" {
 		return g.eachElem(tag, func(int) IRAddr { return val })
 	}
-	text := fmt.Sprintf("dup v0.%s, %c0", arrangement(bytes, size), "wwwx"[log2(size)])
-	if v.isFP() {
-		text = fmt.Sprintf("dup v0.%s, v0.%c[0]", arrangement(bytes, size), "bhsd"[log2(size)])
-	}
 	slot, base := g.newVector(tag)
-	part := vectorTag(v.elem, bytes/size)
+	part := vectorTag(v.elem, bytes/v.elemSize())
 	defineVector(g.prog.StructDefs, part)
 	for off := 0; off < v.size(); off += bytes {
 		g.simd(text, TypeStruct, part, g.addOffset(base, off), simdArg{addr: val, typ: v.elem.Kind})
@@ -223,8 +217,7 @@ func (g *irGen) genVectorUnary(n *Node) IRAddr {
 		return val
 	}
 	v := vectorNode(n)
-	bytes := min(v.size(), 16)
-	if text := simdOperator("unary "+n.Op, v.elem.Kind, bytes); text != "" {
+	if text, bytes := tgt.code.vectorText("unary "+n.Op, v.elem.Kind, v.size()); text != "" {
 		return g.vectorChunks(text, n.StructTag, bytes, []IRAddr{val}, []*CType{v.elem})
 	}
 	base, kind := g.aggregatePtr(val), v.elem.Kind

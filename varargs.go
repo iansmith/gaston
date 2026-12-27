@@ -11,6 +11,13 @@ import "fmt"
 
 const vaListTag = "__va_list"
 
+// addVAList defines the structure of a va_list, if it has one.
+func addVAList(defs map[string]*StructDef) {
+	if _, def := tgt.front.vaList(); def != nil {
+		defs[vaListTag] = def
+	}
+}
+
 // ── semantic checks ───────────────────────────────────────────────────────────
 
 func isVaList(n *Node) bool { return n.Type == TypeStruct && n.StructTag == vaListTag }

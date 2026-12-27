@@ -70,7 +70,8 @@ type localInfo struct {
 }
 
 func newIRGen() *irGen {
-	defs := map[string]*StructDef{vaListTag: tgt.front.vaList()}
+	defs := map[string]*StructDef{}
+	addVAList(defs)
 	addComplexDefs(defs)
 	return &irGen{
 		prog:           &IRProgram{StructDefs: defs},
@@ -1144,7 +1145,8 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		return IRAddr{}
 	case "__builtin_va_copy":
 		dst := g.genExpr(n.Children[0])
-		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(tgt.front.vaList().mustSize())})
+		list, _ := tgt.front.vaList()
+		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(sizeofCT(list, g.prog.StructDefs))})
 		return IRAddr{}
 	case "__builtin_va_end":
 		g.genDiscard(n.Children[0])

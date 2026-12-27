@@ -45,6 +45,9 @@ type target struct {
 // the same for every 64-bit Linux.
 type typeFacts struct {
 	charSigned bool // plain char
+	// vectorModes are the sizes of vectors, in bytes, that gcc has a machine mode
+	// for: __attribute__((mode(V4SI))).
+	vectorModes []int
 }
 
 // targets are those that --target= can name; the first is the default.
@@ -99,6 +102,13 @@ type codeArch interface {
 	// genText prints it in the syntax of Go's assembler (-asm).
 	checkText(irp *IRProgram) error
 	genText(irp *IRProgram, w io.Writer) error
+	// vectorText is the text of the IRSimd that does an operator on vectors of
+	// bytes bytes, with elements of the type elem. It does width bytes at a time,
+	// a part of bytes. "" says that there is none, and the front end takes the
+	// elements one by one. op is an operator of C on two vectors, "unary -",
+	// "unary ~", or "splat" for copies of one element. Only the target reads the
+	// text; where it finds the operands is what IRSimd says.
+	vectorText(op string, elem TypeKind, bytes int) (text string, width int)
 }
 
 // codeInput is the code of one section.
@@ -452,9 +462,9 @@ type frontArch interface {
 	macros() string
 	// headers are the ones that only this target has, by name.
 	headers() map[string]string
-	// vaList is the structure that __builtin_va_list is. A machine where it is an
-	// array of one structure, or a pointer, needs a fact more (the plan's table).
-	vaList() *StructDef
+	// vaList is the type __builtin_va_list: a structure, an array of one, or a
+	// pointer. def is the structure, with the tag vaListTag, nil without one.
+	vaList() (typ *CType, def *StructDef)
 	// argByRef reports whether the argument, a struct, is replaced by the address
 	// of a copy, and resultByRef whether the caller gives a function the address
 	// of its result.

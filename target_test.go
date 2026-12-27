@@ -365,3 +365,33 @@ func TestConstraintOfOneRegister(t *testing.T) {
 		}
 	})
 }
+
+type otherVAList struct {
+	frontArch
+	typ *CType
+	def *StructDef
+}
+
+func (o otherVAList) vaList() (*CType, *StructDef) { return o.typ, o.def }
+
+// The front end takes the type of va_list from the target, and goes without a
+// structure for it. That it uses such a list right is another matter.
+func TestVAListOfTarget(t *testing.T) {
+	_, def := tgt.front.vaList()
+	for _, c := range []struct {
+		other otherVAList
+		size  int64
+	}{
+		{otherVAList{typ: ptrCType(leafCType(TypeVoid))}, 8},
+		{otherVAList{typ: arrayCType(structCType(vaListTag), 1), def: def}, 32},
+	} {
+		withTarget(func(t *target) { c.other.frontArch = t.front; t.front = c.other }, func() {
+			irp := irOf(t, "typedef __builtin_va_list list; long size = sizeof(list); struct s { list l; char c; }; long after = sizeof(struct s);")
+			for i, want := range []int64{c.size, c.size + 8} {
+				if got := binary.LittleEndian.Uint64(irp.Globals[i].InitData); int64(got) != want {
+					t.Errorf("%v: size %d of %s, want %d", c.other.typ, got, irp.Globals[i].Name, want)
+				}
+			}
+		})
+	}
+}

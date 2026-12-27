@@ -22,7 +22,6 @@ var boundaryExceptions = []laneExceptions{
 	{"CODE", "the object writer still works on the words and the tables of elfGen, not on a codeResult", map[string]string{
 		"asmgoto.go":   `.labels codeBuilder`,
 		"nestedgen.go": `cacheNames`,
-		"vectorgen.go": `arrangement log2 simdOperator`,
 		"objgen.go": `.addrRefs .addrUsed .asms .at .cb .externBLs .funcEnds .funcRetType .globalKind .instrs .isObjMode
 			.kind .labels .localFuncs .name .pendingParams .refs .rtype .structDefs .sym .tlsRefs .unit
 			addrOfFunc addrOfString addrRef.relocs codeBuilder codeBuilder.applyFixups codeLabel elfGen

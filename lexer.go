@@ -135,7 +135,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 	l.typedefs["__fp16"] = leafCType(TypeFP16)
 	l.typedefs["_Float16"] = leafCType(TypeFloat16)
 	l.typedefs["__bf16"] = leafCType(TypeBF16)
-	l.typedefs["__builtin_va_list"] = structCType("__va_list")
+	l.typedefs["__builtin_va_list"], _ = tgt.front.vaList()
 	l.typedefs["nullptr_t"] = nullptrType()
 	tgt.front.builtins().declare(l)
 	return l

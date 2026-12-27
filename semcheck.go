@@ -147,7 +147,7 @@ func newSymTable() *symTable {
 		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypeVoid, IsExtern: true, IsVariadic: true}
 	}
 	declareQuietCompares(st.funcs)
-	st.structDefs[vaListTag] = tgt.front.vaList()
+	addVAList(st.structDefs)
 	addComplexDefs(st.structDefs)
 	for name, t := range map[string]TypeKind{
 		"__builtin_fma": TypeDouble, "__builtin_fmaf": TypeFloat, "__builtin_fmal": longDoubleCType().Kind,
