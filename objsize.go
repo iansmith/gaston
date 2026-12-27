@@ -65,7 +65,7 @@ func (st *symTable) answerObjectSizes() {
 // objBytes returns the size of the object of e, which its initializer makes
 // larger than its type if the type ends with a flexible array member.
 func (st *symTable) objBytes(e *symEntry) (int, bool) {
-	if e == nil || e.ct == nil || e.ct.SizeVar != "" {
+	if e == nil || e.ct == nil || sizeVarOf(e.ct, st.structDefs) != "" {
 		return 0, false
 	}
 	size, _, err := layoutOf(e.ct, st.structDefs)
@@ -174,7 +174,7 @@ func (st *symTable) objLvalue(n *Node) (r objRef, ok bool) {
 	switch n.Kind {
 	case KindVar:
 		e := st.lookup(n.Name)
-		if e == nil || e.isConst || st.designatesFunction(n) || typeOf(n).SizeVar != "" {
+		if e == nil || e.isConst || st.designatesFunction(n) || sizeVarOf(typeOf(n), st.structDefs) != "" {
 			return r, false // a function, an array of variable length
 		}
 		r = objRef{ct: typeOf(n), rest: true}

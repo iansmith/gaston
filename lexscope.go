@@ -17,6 +17,7 @@ type lexScope struct {
 	inDecl    bool              // the current statement is a declaration
 	parens    int               // open parentheses
 	depth     int               // of a parameter list: the scopes around it. See prototype.go
+	pending   int               // of a parameter list: the number of definitions that wait in front of it
 	star      bool              // of a parameter list: an array in it has the bound "[*]"
 	tags      map[string]string // struct and union tags declared here -> unique tag
 	tagKinds  map[string]*tag   // all tags declared here: see tagkind.go

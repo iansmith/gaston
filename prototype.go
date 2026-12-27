@@ -7,7 +7,7 @@ package main
 // beginProto is called by the parser where a parameter list begins.
 func (l *lexer) beginProto() {
 	t := &l.scope
-	t.protos = append(t.protos, &lexScope{depth: len(t.scopes), tags: make(map[string]string)})
+	t.protos = append(t.protos, &lexScope{depth: len(t.scopes), pending: len(l.pending), tags: make(map[string]string)})
 }
 
 // endProto is called by the parser after the parenthesis that closes a

@@ -762,12 +762,12 @@ func builtinConflicts(warnings string) int {
 	return n
 }
 
-// TestVLAMember: a member that is a variable length array (GNU) is refused
-// with a message that says so, in a function and in a parameter list. gcc
-// accepts each of these and, with -Wpedantic, says "a member of a structure or
-// union cannot have a variably modified type": GASTON_CHECK_GCC asks it.
+// TestVLAMember: a member may be a variable length array (GNU), in a function
+// and in a parameter list. gcc accepts each of these too and, with -Wpedantic,
+// says "a member of a structure or union cannot have a variably modified
+// type": GASTON_CHECK_GCC asks it.
 func TestVLAMember(t *testing.T) {
-	refused := []string{
+	accepted := []string{
 		"void f(int n) { struct { int a[n]; } s; (void)s; }",
 		"void f(int n) { struct s { int a, b[n], c[n]; }; }",
 		"void f(int n) { union { int a[n]; char c; } u; (void)u; }",
@@ -784,11 +784,10 @@ func TestVLAMember(t *testing.T) {
 		"void f(int n) { struct { int (*p)[n]; int a[n]; } s; (void)s; }",
 		"void f(int n) { struct { int (*a[n])[2]; } s; (void)s; }",
 		"void f(int n) { struct { int a[2][n]; } s; (void)s; }",
-		// Known difference: in a parameter list the pointer is refused too.
 		"void f(int n, struct { int (*p)[n]; } *s) { }",
 	}
-	for _, src := range refused {
-		if err, _ := compileWarnings(t, src+"\n"); !strings.Contains(err, vlaMember) || strings.Contains(err, "constant expression") {
+	for _, src := range accepted {
+		if err, _ := compileWarnings(t, src+"\n"); err != "" {
 			t.Errorf("%s\n\tgot error %q", src, err)
 		}
 	}
@@ -808,7 +807,7 @@ func TestVLAMember(t *testing.T) {
 		{"int n; struct s { int a[n]; };", "not an integer constant expression: " + notConstant},
 		{"void f(double n) { struct { int a[n]; } s; }", "not an integer constant expression: it is a floating-point expression"},
 	} {
-		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) || strings.Contains(err, vlaMember) {
+		if err, _ := compileWarnings(t, tt.src+"\n"); tt.want == "" && err != "" || !strings.Contains(err, tt.want) {
 			t.Errorf("%s\n\tgot error %q, want %q", tt.src, err, tt.want)
 		}
 	}
@@ -816,11 +815,11 @@ func TestVLAMember(t *testing.T) {
 		return
 	}
 	files := make(map[string]string)
-	for i, src := range refused {
+	for i, src := range accepted {
 		files[fmt.Sprintf("r%d.c", i)] = src + "\n"
 	}
 	dir := tree(t, files)
-	for i, src := range refused {
+	for i, src := range accepted {
 		r := runIn(t, dir, "gcc", "-fsyntax-only", "-Wpedantic", fmt.Sprintf("r%d.c", i))
 		if r.status != 0 || !strings.Contains(r.stderr, "a member of a structure or union cannot have a variably modified type") {
 			t.Errorf("gcc: %s\n\texit %d\n%s", src, r.status, r.stderr)

@@ -54,9 +54,6 @@ var decisions = []struct {
 	{regexp.MustCompile(`: asm: unknown instruction`), "inline asm of another machine"},
 	{regexp.MustCompile(`: inline asm with an empty template leaves output operand`), "inline asm: an output nothing writes"},
 	{regexp.MustCompile(`: asm goto is not supported`), "asm goto"},
-	// Run-time layout of a structure: about the size of the VLA support again,
-	// and clang refuses the extension outright.
-	{regexp.MustCompile(`a variable length array in a structure is a GNU extension`), "GNU variable length array in a structure"},
 }
 
 func decision(message string) (string, bool) {

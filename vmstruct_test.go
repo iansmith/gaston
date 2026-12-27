@@ -56,7 +56,7 @@ func TestLayoutFieldsPrivate(t *testing.T) {
 	}
 	field := regexp.MustCompile(`\bfixed(Size|Offset|Bytes)\b`)
 	for _, file := range files {
-		if file == "ast.go" || file == "layout.go" || strings.HasPrefix(file, "vm") {
+		if file == "ast.go" || file == "layout.go" || file == "lvalue.go" || strings.HasPrefix(file, "vm") {
 			continue
 		}
 		src, err := os.ReadFile(file)

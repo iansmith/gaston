@@ -10,7 +10,7 @@ func (l *lexer) assocType(tn *TypeName) *TypeName {
 		l.Error("_Generic association has a function type")
 	case why != "":
 		l.Error("_Generic association has an incomplete type: " + why)
-	case len(tn.sizes) > 0:
+	case len(tn.sizes) > 0 || variablyModified(tn.CT, l.sym.structDefs):
 		l.Error("_Generic association has a variable length type")
 	}
 	return tn

@@ -336,6 +336,13 @@ func (g *irGen) genFunc(n *Node) {
 	g.fn.Instrumented = g.instrumented(n)
 	g.profileCall("__cyg_profile_func_enter")
 
+	for _, def := range n.RunTimeStructs {
+		// An expression may have the type of one that it defines.
+		var reported []string
+		sd := buildStructDef(def, &reported, g.prog.StructDefs)
+		g.prog.StructDefs[sd.Name] = sd
+	}
+
 	body := n.Children[len(n.Children)-1]
 	g.vlas, g.labelVLAs, g.gotos = nil, map[string][]IRAddr{}, nil
 	g.cleanup = cleanupState{atLabel: map[string][]liveCleanup{}}
@@ -411,10 +418,10 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 				return
 			}
 			ct := typeOf(child)
-			if ct.SizeVar != "" {
-				g.allocVLA(child.Name, g.addrOf(ct.SizeVar), max(child.Align, alignofCT(ct, g.prog.StructDefs)))
+			if size := sizeVarOf(ct, g.prog.StructDefs); size != "" {
+				g.allocVLA(child.Name, g.addrOf(size), max(child.Align, alignofCT(ct, g.prog.StructDefs)))
 				if child.Zeroed {
-					g.clearVLA(child.Name, g.addrOf(ct.SizeVar))
+					g.clearVLA(child.Name, g.addrOf(size))
 				}
 				g.declareCleanup(child)
 				return

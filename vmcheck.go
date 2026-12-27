@@ -1,0 +1,152 @@
+package main
+
+import "strings"
+
+// vmcheck.go: where a VM structure (vmlayout.go) may be used as a value.
+//
+// The places that move structures around take their size for a constant, but
+// for the few that are listed here. Everything else is refused, and so is a
+// new kind of expression until somebody has looked at it: the size taken for
+// a constant would be silent wrong code.
+
+type runTimeChecker struct {
+	st   *symTable
+	errs *[]string
+	seen map[*Node]bool // an initializer is reached through its plan too
+	defs []*Node        // the definitions in the function, in order
+}
+
+// checkRunTimeStructs checks the uses of VM structures in the function fn.
+func checkRunTimeStructs(fn *Node, st *symTable, errs *[]string) {
+	if !st.runTimeStructs || len(*errs) > 0 {
+		return
+	}
+	c := &runTimeChecker{st: st, errs: errs, seen: map[*Node]bool{}}
+	for _, child := range fn.Children[:len(fn.Children)-1] {
+		c.object(child)
+		if child.Type == TypeStruct && sizeVarOf(typeOf(child), st.structDefs) != "" {
+			c.refuse(child, child.StructTag, "a parameter")
+		}
+	}
+	c.walk(fn.Children[len(fn.Children)-1])
+	fn.RunTimeStructs = c.defs
+}
+
+func (c *runTimeChecker) refuse(n *Node, tag, form string) {
+	c.st.errorAt(n, c.errs, "%s of %s, whose size is known only at run time, is not supported", form, c.st.structDefs[tag].title())
+}
+
+// object checks the declaration n.
+func (c *runTimeChecker) object(n *Node) {
+	ct := typeOf(n)
+	for ct.Kind == TypeIntArray {
+		ct = ct.Pointee
+	}
+	if ct.Kind == TypeStruct && ct.Atomic && sizeVarOf(ct, c.st.structDefs) != "" {
+		c.refuse(n, ct.Tag, "an _Atomic object")
+	}
+}
+
+func (c *runTimeChecker) walk(n *Node) {
+	if n == nil || c.seen[n] {
+		return
+	}
+	c.seen[n] = true
+	switch n.Kind {
+	case KindFunDecl, KindEnumDef:
+		return
+	case KindStructDef:
+		c.defs = append(c.defs, n)
+		return
+	case KindVarDecl:
+		c.object(n)
+	}
+	for i, child := range n.Children {
+		if child != nil {
+			c.use(n, i, child)
+			c.walk(child)
+		}
+	}
+	if n.Init != nil {
+		for i := range n.Init.Leaves {
+			c.walk(n.Init.Leaves[i].Expr)
+		}
+	}
+}
+
+// use checks the operand n, the child i of parent.
+func (c *runTimeChecker) use(parent *Node, i int, n *Node) {
+	switch n.Kind {
+	case KindVarDecl, KindParam, KindFunDecl, KindStructDef, KindEnumDef:
+		return
+	}
+	defs := c.st.structDefs
+	if isRunTimeStruct(n, defs) {
+		if form := c.value(n); form != "" {
+			c.refuse(n, n.StructTag, form)
+			return
+		}
+		if form := c.place(parent, i, n); form != "" {
+			c.refuse(n, n.StructTag, form)
+			return
+		}
+	}
+}
+
+// value returns "" if the expression n, a VM structure, is of a kind that the
+// code generator knows, or else what it is.
+func (c *runTimeChecker) value(n *Node) string {
+	if typeOf(n).Atomic {
+		return "the use of an _Atomic object"
+	}
+	switch n.Kind {
+	case KindVar, KindFieldAccess, KindIndexExpr, KindDeref, KindAssign, KindCommaExpr, KindTernary:
+		return ""
+	case KindStmtExpr:
+		return "a statement expression with the value"
+	case KindCast:
+		if from := n.Children[0]; from.Type == TypeStruct && from.StructTag == n.StructTag {
+			return ""
+		}
+		return "a cast to the type"
+	case KindCall, KindFuncPtrCall, KindIndirectCall:
+		return "a call that returns an object"
+	case KindCompoundLit:
+		return "a compound literal"
+	}
+	return "this expression with the type"
+}
+
+// place returns "" if the child i of parent may be the VM structure n, or else
+// what the use is.
+func (c *runTimeChecker) place(parent *Node, i int, n *Node) string {
+	switch parent.Kind {
+	case KindExprStmt:
+		if parent.Name == "" || strings.ContainsAny(parent.Name, "mogVQ") {
+			return ""
+		}
+		return "a register operand of an asm"
+	case KindAssign, KindFieldAccess, KindAddrOf, KindCommaExpr:
+		return ""
+	case KindFor:
+		if i == 0 || i == 2 {
+			return ""
+		}
+	case KindTernary:
+		if i > 0 {
+			return ""
+		}
+	case KindCast:
+		if parent.Type == TypeVoid || parent.Type == TypeStruct && parent.StructTag == n.StructTag {
+			return ""
+		}
+		return "the conversion"
+	case KindCall, KindFuncPtrCall, KindIndirectCall:
+		return "the use as an argument"
+	case KindInitList, KindInitEntry, KindVarDecl:
+		return "initialization with the value"
+	case KindAsm, KindAsmTies:
+		return "an asm operand"
+	}
+	return "this use of the value"
+}

@@ -24,8 +24,8 @@ func (g *irGen) stride(pointee *CType) IRAddr {
 	if pointee == nil {
 		return constAddr(4) // pointee not recorded: treated as int, as in semcheck
 	}
-	if pointee.SizeVar != "" {
-		return g.addrOf(pointee.SizeVar)
+	if size := sizeVarOf(pointee, g.prog.StructDefs); size != "" {
+		return g.addrOf(size)
 	}
 	return constAddr(g.sizeof(pointee))
 }
@@ -162,7 +162,10 @@ func (g *irGen) genLVal(n *Node) lval {
 			lv = lval{base: g.genExpr(n.Children[0])}
 		}
 		lv.ct = ct
-		lv.off += f.mustOffset()
+		for _, v := range f.OffsetVars {
+			lv.base = g.binTemp(IRAdd, lv.base, g.addrOf(v))
+		}
+		lv.off += f.fixedOffset
 		if f.IsBitField {
 			lv.bf = f
 		}
@@ -248,6 +251,10 @@ func (g *irGen) storeLVal(lv lval, val IRAddr) IRAddr {
 		return g.atomicStore(lv, val)
 	case kind == TypeStruct:
 		dst := g.lvalAddr(lv)
+		if size := sizeVarOf(lv.ct, g.prog.StructDefs); size != "" {
+			g.copyRunTime(dst, g.aggregatePtr(val), g.addrOf(size))
+			return dst
+		}
 		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: val, Src2: constAddr(g.sizeof(lv.ct))})
 		return dst
 	case lv.direct.Kind != AddrNone:

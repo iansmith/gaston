@@ -395,6 +395,7 @@ type Node struct {
 	Cleanup       *Node     // KindVarDecl: the call that __attribute__((cleanup)) asks for when the variable's scope ends; until semcheck a KindVar that names the function (cleanup.go)
 	NamesFunc     bool      // KindVar: the name of a function, not of an object
 	CalledAs      string    // KindCall of a builtin: the library function that the program called, "" if it wrote the builtin
+	RunTimeStructs []*Node  // KindFunDecl: the structures and unions that the body defines, if one of them has a size that only the running program knows (vmcheck.go)
 	Unbound       bool      // KindVarDecl, KindCompoundLit: an array written without a bound, which its initializer tells: Val is 0 until planInit has seen it
 }
 
@@ -432,6 +433,7 @@ type StructDef struct {
 	Align     int    // alignment in bytes, always a constant
 	IsUnion   bool   // true when this is a union (all fields at offset 0)
 	IsPacked  bool   // true when declared with __attribute__((packed)): no alignment padding
+	sizes     []*Node // declares the variables that SizeVar and OffsetVars name, in the order of evaluation
 	Variable  bool   // a member has a variably modified type, and so has the struct
 
 	Transparent bool // a union that is passed as its first member is (transparentunion.go)

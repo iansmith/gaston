@@ -686,7 +686,7 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				l.Error(fmt.Sprintf("%s declared as array of functions", name))
 			} else if why := l.incomplete(ct); why != "" {
 				l.Error(fmt.Sprintf("array %s has elements of incomplete type: %s", name, why))
-			} else if ct.Align > 0 && ct.SizeVar == "" {
+			} else if ct.Align > 0 && sizeVarOf(ct, l.sym.structDefs) == "" {
 				switch size := sizeofCT(ct, l.sym.structDefs); {
 				case ct.Align > size:
 					l.Error(fmt.Sprintf("array %s has elements that are aligned to more than their size", name))
@@ -695,10 +695,11 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 				}
 			}
 			decays := i == 0 && ctx == inParam
-			if protos := l.scope.protos; dv.star && ctx == inParam && len(protos) > 0 {
-				protos[len(protos)-1].star = true // no function definition has it: see beginBody
+			inProto := (ctx == inParam || ctx == inMember) && len(l.scope.protos) > 0
+			if dv.star && inProto {
+				l.scope.protos[len(l.scope.protos)-1].star = true // no function definition has it: see beginBody
 			}
-			if (dv.inside || dv.star && ctx != inParam) && !decays {
+			if (dv.inside || dv.star && ctx != inParam && !inProto) && !decays {
 				l.Error("'static', a qualifier or '*' in an array bound outside a parameter")
 			}
 			n, isConst := -1, true
@@ -747,27 +748,21 @@ func (l *lexer) declaredType(base *CType, d *Declarator, ctx declContext) (ct *C
 			case dv.star:
 				// Only in a prototype, where nothing asks for the size.
 				ct = &CType{Kind: TypeIntArray, Pointee: ct, Len: -1, SizeVar: "*"}
-			case dv.bound == nil && ct.SizeVar != "":
+			case dv.bound == nil && sizeVarOf(ct, l.sym.structDefs) != "":
 				// An array of unknown bound of variable length arrays: an
 				// incomplete type, which a pointer may point to.
 				ct = &CType{Kind: TypeIntArray, Pointee: ct, Len: -1}
-			case isConst && ct.SizeVar == "":
+			case isConst && sizeVarOf(ct, l.sym.structDefs) == "":
 				ct = arrayCType(ct, n)
 				if _, _, err := layoutOf(ct, l.sym.structDefs); err == errTooLarge {
 					l.Error(fmt.Sprintf("size of array %s is too large", name))
 					ct = arrayCType(ct.Pointee, 1)
 				}
-			case ctx == inMember && !l.atFileScope() && len(l.scope.protos) == 0 && (ct.SizeVar != "" || l.atRunTime(dv.bound)):
-				// In a function: a member may be a pointer to a variable
-				// length array, whose size is that of the declaration; one
-				// that is such an array itself is refused by members.
+			case ctx == inMember && (!l.atFileScope() || len(l.scope.protos) > 0) && (sizeVarOf(ct, l.sym.structDefs) != "" || l.atRunTime(dv.bound)):
+				// In a function or its parameter list: GNU C, see vmlayout.go.
 				var size *Node
 				ct, size = l.variableArray(ct, dv.bound)
 				sizes = append(sizes, size)
-			case ctx == inMember && len(l.scope.protos) > 0 && l.atRunTime(dv.bound):
-				// In a parameter list; at file scope gcc has an error as well.
-				l.Error(vlaMember)
-				ct = arrayCType(ct, 1)
 			case ctx == inMember || l.atFileScope() && ctx != inParam && !inList:
 				ct = arrayCType(ct, l.strictConstInt(dv.bound, d.Name)) // reports the error
 			default:
@@ -951,15 +946,22 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 				l.externInit(n)
 			}
 		}
+		runTime := sizeVarOf(ct, l.sym.structDefs) != ""
+		what := "variable length array"
+		if ct.Kind == TypeStruct {
+			what = "variable-sized object"
+		}
 		switch {
-		case ds.IsExtern && len(sizes) > 0 || ds.IsStatic && ct.SizeVar != "":
+		case ds.IsStatic && runTime && ct.Kind == TypeStruct:
+			l.Error(fmt.Sprintf("size of static object '%s' is not constant", d.Name))
+		case ds.IsExtern && len(sizes) > 0 || ds.IsStatic && runTime:
 			l.Error(fmt.Sprintf("size of static array '%s' is not constant", d.Name))
 		case ds.IsExtern && variablyModified(ct, l.sym.structDefs): // from typeof
 			l.Error(fmt.Sprintf("object '%s' with variably modified type must have no linkage", d.Name))
-		case ct.SizeVar != "" && emptyInit(n):
+		case runTime && emptyInit(n):
 			n.Children, n.Zeroed = nil, true
-		case d.Init != nil && ct.SizeVar != "":
-			l.Error(fmt.Sprintf("variable length array '%s' cannot be initialized", d.Name))
+		case d.Init != nil && (runTime || unbound && sizeVarOf(ct.Pointee, l.sym.structDefs) != ""):
+			l.Error(fmt.Sprintf("%s '%s' cannot be initialized", what, d.Name))
 		}
 		l.checkObjectType(n, ct)
 		l.checkAlignas(d.Name, ct, attrs)
@@ -1165,7 +1167,7 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 		n.Pos = l.srcPos // no name: where the parameter ends
 	}
 	n.ArrayParam = ct.Kind == TypeIntArray || len(d.derivs) > 0 && d.derivs[0].kind == TypeIntArray
-	n.Children = sizes // for beginFunction; unused in a prototype
+	n.Children = append(l.paramSizes(), sizes...) // for beginFunction; unused in a prototype
 	if d.Name != "" {
 		// In scope in the rest of the parameter list (see prototype.go).
 		var ignored []string
@@ -1173,6 +1175,27 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 		l.declareName(d.Name, nameParam, false)
 	}
 	return n
+}
+
+// paramSizes takes the sizes from the pending definitions if the parameter just
+// read defines a structure with a variably modified type. They are evaluated
+// like those of the array types that a parameter names. (Without a structure
+// they are of type names in bounds, and come in front of all parameters.)
+func (l *lexer) paramSizes() []*Node {
+	from := 0
+	if protos := l.scope.protos; len(protos) > 0 {
+		from = protos[len(protos)-1].pending
+	}
+	if !slices.ContainsFunc(l.pending[from:], func(n *Node) bool {
+		return n.Kind == KindStructDef && l.sym.structDefs[n.Name] != nil && l.sym.structDefs[n.Name].Variable
+	}) {
+		return nil
+	}
+	outer := l.pending[:from:from]
+	l.pending = l.pending[from:]
+	sizes := l.takeSizeVars()
+	l.pending = append(outer, l.pending...)
+	return sizes
 }
 
 // emptyDecl handles a declaration without declarators, which only declares
@@ -1256,18 +1279,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	var out []*Node
 	for _, d := range decls {
 		ct, sizes := l.declared(ds, d, inMember)
-		if isVLA(ct) { // written so, or through a typedef name
-			l.Error(vlaMember)
-			for ct.Kind == TypeIntArray {
-				ct = ct.Pointee
-			}
-		} else {
-			// The sizes of the variable length arrays that the member
-			// points to are computed in front of the declaration.
-			for _, size := range inMemberType(sizes) {
-				l.addPending(size)
-			}
-		}
+		own := l.memberSizes(ct, inMemberType(sizes))
 		if ct.Kind == TypeIntArray && ct.Len < 0 {
 			l.gnuC(d.pos, flexibleC90)
 		}
@@ -1304,9 +1316,30 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 				l.packedField(ct)
 			}
 		}
+		n.Children = own
 		out = append(out, n)
 	}
 	return out
+}
+
+// memberSizes takes the definitions of the array sizes in the type ct of a
+// member. As in gcc those of arrays that the member points to are evaluated
+// where it is declared; those of the member itself, which are returned, where
+// the structure ends.
+func (l *lexer) memberSizes(ct *CType, sizes []*Node) (own []*Node) {
+	for _, size := range sizes {
+		array := ct
+		for array.Kind == TypeIntArray && array.SizeVar != size.Name {
+			array = array.Pointee
+		}
+		if array.Kind == TypeIntArray {
+			own = append(own, size)
+			l.noteDecls([]*Node{size})
+		} else {
+			l.addPending(size)
+		}
+	}
+	return own
 }
 
 // inFunctionBody gives the declarations seen so far (l.sym) what checking a
@@ -1367,7 +1400,7 @@ func (l *lexer) memberTypeof(n *Node) *CType {
 	switch ct := typeOf(n); {
 	case n.Kind == KindFunDecl:
 		l.Error(fmt.Sprintf("member '%s' declared as a function", n.Name))
-	case isVLA(ct):
+	case isVLA(ct) && l.atFileScope():
 		l.Error(fmt.Sprintf("member '%s' has a variably modified type", n.Name))
 	case len(errs) == 0:
 		return ct
@@ -1440,7 +1473,7 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 			}
 			seen[name] = true
 		})
-		if m.Type == TypeIntArray && m.Val < 0 {
+		if m.Type == TypeIntArray && m.Val < 0 && m.CT.SizeVar == "" {
 			switch {
 			case isUnion:
 				l.Error(fmt.Sprintf("flexible array member '%s' in a union", m.Name))
@@ -1456,7 +1489,16 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 	}
 	def := &Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
 		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed}
+	for _, m := range members {
+		l.pending = append(l.pending, m.Children...)
+		m.Children = nil
+	}
 	l.addPending(def)
+	if sd := l.sym.structDefs[tag]; sd != nil {
+		for _, size := range sd.sizes {
+			l.addPending(size)
+		}
+	}
 	if attrs.transparent {
 		l.makeTransparent(def)
 	}

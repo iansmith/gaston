@@ -188,19 +188,14 @@ func (l *lexer) foldChecked(n *Node) (int, string) {
 	return int(v.ival), ""
 }
 
-// vlaMember is the error for a member of a structure or union that is a
-// variable length array, or an array of them: a GNU extension, which makes the
-// size of the type and the places of its members values of the run time. A
-// member that points to such an array is no trouble, and is accepted where the
-// array type has a typedef name; with the bound in the member's own declarator
-// it gets this error too.
-const vlaMember = "a variable length array in a structure is a GNU extension that gaston does not support"
-
 // atRunTime reports whether the array bound n is an integer expression that
 // only the running program can evaluate, or one that is constant only as GCC
 // folds it: the bound of a variable length array.
 func (l *lexer) atRunTime(n *Node) bool {
 	_, why := l.foldAgain(n)
+	if why == stmtExprAtFileScope && !l.atFileScope() {
+		return true // semcheck knows the function
+	}
 	return why == notConstant || l.lax != ""
 }
 

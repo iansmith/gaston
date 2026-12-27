@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 )
 
@@ -127,4 +128,178 @@ func sizeVarOf(ct *CType, defs map[string]*StructDef) string {
 		return ""
 	}
 	return ct.SizeVar
+}
+
+// vmLayout places the members of a VM structure from the first one on whose
+// size is known only at run time, and of a VM union just those. It decides the
+// layout and writes the expressions that compute it in one walk.
+//
+// The end of the members so far is the value of the variable base, "" for 0,
+// a multiple of align, plus off bytes and bit bits. The rules are those of a
+// fixed structure, but that a bit-field may lie across a boundary of its type:
+// as in gcc it begins at the next free bit, and it is accessed by bytes.
+type vmLayout struct {
+	sd    *StructDef
+	n     *Node
+	begun bool
+
+	base     string
+	align    int
+	off, bit int
+	members  []string // of a union: the variables with the sizes of such members
+}
+
+// begin starts at the end at of the members in front of child, and returns the
+// constant offset of child.
+func (v *vmLayout) begin(at int, child *Node, defs map[string]*StructDef) int {
+	v.begun, v.off, v.align = true, at, 1<<62
+	return alignUp(at, v.alignOf(child, defs))
+}
+
+// alignOf returns the alignment that the member child, no bit-field, gets.
+func (v *vmLayout) alignOf(child *Node, defs map[string]*StructDef) int {
+	align := 1
+	if !v.sd.IsPacked && !child.IsPacked {
+		align = alignofCT(typeOf(child), defs)
+	}
+	return limitAlign(max(align, child.Align), v.n.Pack)
+}
+
+// define declares a variable with the value e and returns its name. The three
+// passes that build the structure find the same names.
+func (v *vmLayout) define(e *Node) string {
+	name := fmt.Sprintf("%s%s.%d", sizeVarPrefix, v.sd.Name, len(v.sd.sizes))
+	v.sd.sizes = append(v.sd.sizes, &Node{Kind: KindVarDecl, Type: TypeUnsignedLong, Name: name, Children: []*Node{e}, Pos: v.n.Pos})
+	return name
+}
+
+func (v *vmLayout) num(n int) *Node {
+	return &Node{Kind: KindNum, Type: TypeUnsignedLong, Val: n, Pos: v.n.Pos}
+}
+
+func (v *vmLayout) use(name string) *Node { return &Node{Kind: KindVar, Name: name, Pos: v.n.Pos} }
+
+// plus returns the variable name, "" for 0, plus n.
+func (v *vmLayout) plus(name string, n int) *Node {
+	switch {
+	case name == "":
+		return v.num(n)
+	case n == 0:
+		return v.use(name)
+	}
+	return binNode(v.n.Pos, "+", v.use(name), v.num(n))
+}
+
+// alignTo moves the end up to a multiple of align.
+func (v *vmLayout) alignTo(align int) {
+	v.off, v.bit = v.off+(v.bit+7)/8, 0
+	if align <= v.align {
+		v.off = alignUp(v.off, align)
+		return
+	}
+	up := binNode(v.n.Pos, "&", v.plus(v.base, v.off+align-1), v.num(-align))
+	v.base, v.align, v.off = v.define(up), align, 0
+}
+
+func (v *vmLayout) vars() []string {
+	if v.base == "" {
+		return nil
+	}
+	return []string{v.base}
+}
+
+// place adds the member child.
+func (v *vmLayout) place(child *Node, defs map[string]*StructDef) error {
+	if child.BitWidth != 0 && !v.sd.IsUnion {
+		return v.placeBits(child, defs)
+	}
+	f := memberField(child)
+	f.IsPacked = v.sd.IsPacked || child.IsPacked
+	align := v.alignOf(child, defs)
+	v.sd.Align = max(v.sd.Align, align)
+	sizeVar := sizeVarOf(f.CT, defs)
+	if v.sd.IsUnion {
+		f.fixedBytes = runTimeLayout
+		v.sd.Fields = append(v.sd.Fields, f)
+		v.members = append(v.members, sizeVar)
+		return nil
+	}
+	v.alignTo(align)
+	f.fixedOffset, f.OffsetVars = v.off, v.vars()
+	if sizeVar != "" {
+		f.fixedBytes = runTimeLayout
+		end := binNode(v.n.Pos, "+", v.plus(v.base, v.off), v.use(sizeVar))
+		v.base, v.align, v.off = v.define(end), 1, 0
+	} else {
+		var err error
+		if !f.IsFlexArray {
+			f.fixedBytes, _, err = layoutOf(f.CT, defs)
+		} else if _, _, err = layoutOf(f.CT.Pointee, defs); isRunTime(err) {
+			err = nil
+		}
+		if err == nil && f.fixedBytes > math.MaxInt64/4-v.off {
+			err = errTooLarge
+		}
+		if err != nil {
+			return err
+		}
+		v.off += f.fixedBytes
+	}
+	v.sd.Fields = append(v.sd.Fields, f)
+	return nil
+}
+
+// placeBits adds the bit-field child of a structure.
+func (v *vmLayout) placeBits(child *Node, defs map[string]*StructDef) error {
+	size, ok := scalarSize(child.Type)
+	if !ok || size > 8 {
+		return errors.New("bit-field has a non-integer type")
+	}
+	if child.BitWidth > size*8 {
+		return errors.New("bit-field is wider than its type")
+	}
+	align := alignofCT(typeOf(child), defs)
+	if child.BitWidth < 0 { // ":0"
+		v.alignTo(align)
+		v.sd.Align = max(v.sd.Align, align)
+		return nil
+	}
+	if child.Align > 0 {
+		own := limitAlign(child.Align, v.n.Pack)
+		v.alignTo(own)
+		v.sd.Align = max(v.sd.Align, own)
+	}
+	switch {
+	case v.n.Pack > 0:
+		v.sd.Align = max(v.sd.Align, limitAlign(align, v.n.Pack))
+	case !v.sd.IsPacked && !child.IsPacked:
+		v.sd.Align = max(v.sd.Align, align)
+	}
+	if child.Name != "" {
+		v.sd.Fields = append(v.sd.Fields, StructField{Name: child.Name, Type: child.Type, CT: typeOf(child),
+			IsBitField: true, IsPackedBits: true, BitWidth: child.BitWidth,
+			fixedOffset: v.off, OffsetVars: v.vars(), BitOffset: v.bit})
+	}
+	v.bit += child.BitWidth
+	v.off, v.bit = v.off+v.bit/8, v.bit%8
+	return nil
+}
+
+// finish gives the structure its size. end is that of the other members of a
+// union.
+func (v *vmLayout) finish(end int) {
+	v.sd.fixedSize = runTimeLayout
+	if v.sd.IsUnion {
+		largest := v.define(v.num(end))
+		for _, m := range v.members {
+			larger := binNode(v.n.Pos, ">", v.use(m), v.use(largest))
+			largest = v.define(&Node{Kind: KindTernary, Pos: v.n.Pos, Children: []*Node{larger, v.use(m), v.use(largest)}})
+		}
+		v.base, v.align, v.off, v.bit = largest, 1, 0, 0
+	}
+	v.alignTo(v.sd.Align)
+	v.sd.SizeVar = v.base
+	if v.off > 0 {
+		v.sd.SizeVar = v.define(v.plus(v.base, v.off))
+	}
 }

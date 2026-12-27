@@ -193,7 +193,9 @@ func (st *symTable) checkCast(n *Node, to *CType, errs *[]string) {
 	case to.Kind == TypeVoid && to.Enum != "":
 		*errs = append(*errs, "conversion to incomplete type")
 	case to.Kind == TypeStruct && (from.Kind != TypeStruct || from.Tag != to.Tag):
-		if sd := st.structDefs[to.Tag]; sd != nil && sd.IsUnion {
+		if sd := st.structDefs[to.Tag]; sd != nil && sd.IsUnion && sd.SizeVar != "" {
+			*errs = append(*errs, fmt.Sprintf("a cast to %s, whose size is known only at run time, is not supported", sd.title()))
+		} else if sd != nil && sd.IsUnion {
 			*errs = append(*errs, "cast to union type from type not present in union")
 		} else {
 			*errs = append(*errs, "cast to a struct type")
@@ -219,7 +221,7 @@ func (st *symTable) unionCast(n *Node, errs *[]string) bool {
 	}
 	for i := range sd.Fields {
 		f := &sd.Fields[i]
-		if f.Name == "" || f.IsBitField || !compatible(unqualified(fieldCType(f)), from) {
+		if f.Name == "" || f.IsBitField || sd.SizeVar != "" || !compatible(unqualified(fieldCType(f)), from) {
 			continue
 		}
 		entry := &Node{Pos: n.Pos, Kind: KindInitEntry, Op: ".", Name: f.Name, Children: []*Node{v}}
@@ -303,8 +305,11 @@ func (l *lexer) literalType(tn *TypeName) *TypeName {
 	if tn.storage != nil && tn.storage.constexpr {
 		tn.CT = qualified(tn.CT, qualConst)
 	}
+	if tn.CT.Kind == TypeStruct && sizeVarOf(tn.CT, l.sym.structDefs) != "" {
+		l.Error("compound literal has variable size")
+	}
 	for ct := tn.CT; ct.Kind == TypeIntArray && ct.Pointee != nil; ct = ct.Pointee {
-		if ct.SizeVar != "" {
+		if sizeVarOf(ct, l.sym.structDefs) != "" {
 			// A pointer to a variable length array has a size; see withSizes.
 			l.Error("compound literal has variable size")
 			break

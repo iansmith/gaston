@@ -104,11 +104,15 @@ func naturalLayout(ct *CType, defs map[string]*StructDef) (size, align int, err 
 		return size, sd.Align, err
 	case TypeIntArray:
 		size, align, err = layoutOf(ct.Pointee, defs)
-		if err != nil {
-			return 0, 0, err
-		}
-		if ct.Len < 0 {
+		switch {
+		case err != nil && !isRunTime(err):
+			return 0, align, err
+		case ct.SizeVar != "":
+			return 0, align, runTimeError{"the size of a variable length array"}
+		case ct.Len < 0:
 			return 0, align, fmt.Errorf("array type has no known size")
+		case err != nil:
+			return 0, align, err
 		}
 		if size > 0 && ct.Len > math.MaxInt64/size {
 			return 0, align, errTooLarge
@@ -136,7 +140,7 @@ func alignofCT(ct *CType, defs map[string]*StructDef) int {
 		ct = ct.Pointee
 	}
 	_, align, err := layoutOf(ct, defs)
-	if err != nil {
+	if err != nil && !isRunTime(err) { // an alignment is always a constant
 		panic(layoutError{err: err})
 	}
 	return align
@@ -321,6 +325,21 @@ func (f *StructField) limitStore(from, to int) {
 	}
 }
 
+// memberField returns the field for the member child, which is no bit-field, as
+// it is before its place is known.
+func memberField(child *Node) StructField {
+	f := StructField{
+		Name: child.Name, Type: child.Type, Pointee: child.Pointee,
+		ElemType: child.ElemType, ElemPointee: child.ElemPointee, StructTag: child.StructTag,
+		Dim2: child.Dim2, Align: child.Align, CT: typeOf(child),
+	}
+	if child.Type == TypeIntArray {
+		f.Len = child.Val
+		f.IsFlexArray = child.Val == -1 && f.CT.SizeVar == ""
+	}
+	return f
+}
+
 // buildStructDef lays out a struct or union following AAPCS64: members at
 // the alignment of their types, bit-fields packed into containers of their declared
 // type without straddling one, the size rounded up to the alignment. The types
@@ -335,8 +354,18 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 	}
 
 	run := bitRun{sd: sd}
+	vm := vmLayout{sd: sd, n: n}
 	for _, child := range n.Children {
 		sd.Variable = sd.Variable || variablyModified(typeOf(child), defs)
+		if vm.begun && !sd.IsUnion || sizeVarOf(typeOf(child), defs) != "" {
+			if !vm.begun {
+				run.end(vm.begin(bytes(), child, defs))
+			}
+			if err := vm.place(child, defs); err != nil {
+				fail(child.Name, err)
+			}
+			continue
+		}
 		packed := sd.IsPacked || child.IsPacked
 		if sd.IsUnion {
 			pos, bit = 0, 0
@@ -408,19 +437,13 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			continue
 		}
 
-		f := StructField{
-			Name: child.Name, Type: child.Type, Pointee: child.Pointee,
-			ElemType: child.ElemType, ElemPointee: child.ElemPointee, StructTag: child.StructTag,
-			Dim2: child.Dim2, Align: child.Align, CT: typeOf(child),
-		}
-		if child.Type == TypeIntArray {
-			f.Len = child.Val
-			f.IsFlexArray = child.Val == -1
-		}
+		f := memberField(child)
 		var size, align int
 		var err error
 		if f.IsFlexArray {
-			_, align, err = layoutOf(fieldCType(&f).Pointee, defs)
+			if _, align, err = layoutOf(fieldCType(&f).Pointee, defs); isRunTime(err) {
+				err = nil // it is the elements that have such a size
+			}
 		} else {
 			size, align, err = layoutOf(fieldCType(&f), defs)
 		}
@@ -455,6 +478,10 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		sd.Align = n.Align
 	}
 	sd.fixedSize = alignUp(end, sd.Align)
+	if vm.begun {
+		vm.finish(end)
+		return sd
+	}
 	run.end(sd.fixedSize)
 	if n.Transparent && len(n.Children) > 0 {
 		// Its first member alone, in whose way arguments travel.
