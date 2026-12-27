@@ -28,8 +28,7 @@ import (
 // the probe was written for (4b97a75f).
 var probePending = map[string]struct{ lane, place, assumes string }{
 	// The front end.
-	"builtin of the target": {"FRONT", "semcheck.go:1597", "checkBuiltin refuses (builtins.go:877) what begins with __builtin_ and is unknown before targetBuiltins.check is asked"},
-	"va_list is used":       {"FRONT", "varargs.go:23", "a va_list is a struct with the tag __va_list, also in rawVAList (varargs.go:107)"},
+	"va_list is used": {"FRONT", "varargs.go:23", "a va_list is a struct with the tag __va_list, also in rawVAList (varargs.go:107)"},
 }
 
 // probeBench has the files of a case.

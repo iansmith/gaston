@@ -874,6 +874,9 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 	}
 
 	if !st.knownBuiltin(n.Name) {
+		if t, ok := tgt.front.builtins().check(st, n, errs); ok {
+			return t, true
+		}
 		return fail("unsupported builtin '%s'", n.Name)
 	}
 	return TypeVoid, false
