@@ -15,6 +15,8 @@ type lexScope struct {
 	clause    int               // of the header of a for statement: semicolons read
 	hasElse   bool              // of an if statement: its else has been read
 	inDecl    bool              // the current statement is a declaration
+	initializer bool            // and the current declarator has an initializer
+	body      bool              // the braces of the body of a function
 	parens    int               // open parentheses
 	depth     int               // of a parameter list: the scopes around it. See prototype.go
 	pending   int               // of a parameter list: the number of definitions that wait in front of it
@@ -293,17 +295,18 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		return tok
 	case ',':
 		t.afterType = top.inDecl && top.parens == 0
+		top.initializer = top.initializer && top.parens > 0
 		return tok
 	case LOCAL_LABEL:
 		t.labels = true
 		return tok
 	case ';':
 		t.enumBase = nil
-		top.inDecl, t.labels = false, false
+		top.inDecl, top.initializer, t.labels = false, false, false
 		if top.header && top.parens == 0 {
 			top.clause++
 		}
-		if len(t.scopes) == 1 {
+		if len(t.scopes) == 1 || !top.aggregate {
 			t.params, t.fnProto = nil, nil
 		}
 		return tok
@@ -311,6 +314,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		if len(t.scopes) == 1 && len(t.protos) == 0 {
 			t.fnProto = nil // a declaration with an initializer, not a function definition
 		}
+		top.initializer = top.initializer || top.inDecl && top.parens == 0
 		return tok
 
 	case '{':
@@ -320,9 +324,11 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		if t.enumBase == top && t.baseParens == top.parens {
 			membersMay, t.enumNext, t.enumBase = true, true, nil
 		}
+		nested := !membersMay && l.bodyFollows(top, prev)
 		s := &lexScope{aggregate: membersMay, enum: membersMay && t.enumNext, tags: make(map[string]string)}
 		t.scopes = append(t.scopes, s)
-		if !s.aggregate && len(t.scopes) == 2 {
+		if !s.aggregate && len(t.scopes) == 2 || nested {
+			s.body = nested
 			l.beginBody(s, attrAfter)
 			for _, name := range t.params {
 				l.shadowTypedef(name)
@@ -336,6 +342,9 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		if len(t.scopes) > 1 {
 			l.endScope(len(t.scopes) - 1)
 			t.afterType = top.aggregate
+			if top.body {
+				l.top().inDecl = false
+			}
 		}
 		return tok
 	default:
@@ -375,6 +384,8 @@ func (l *lexer) identifier(name string, prev int, afterType, declarator bool) in
 		case len(l.scope.scopes) > 1:
 			if top.parens == 0 || declarator {
 				l.shadowTypedef(name)
+			} else if top.inDecl && !top.initializer && len(l.scope.protos) > 0 {
+				l.scope.params = append(l.scope.params, name) // perhaps of a nested function
 			}
 			return ID
 		case top.parens > 0:

@@ -29,13 +29,17 @@ type scopeResolver struct {
 	linked    []map[string]bool   // for each scope: the names it declares with linkage
 	next      int
 	operand   bool // see resolveOperand
+	nests     nestResolver // nested.go
 	st        *symTable
 	errs      *[]string
 }
 
 // resolveBlockScopes runs the pass over a whole translation unit.
 func resolveBlockScopes(prog *Node, st *symTable, errs *[]string) {
-	r := &scopeResolver{fileScope: make(map[string]bool), st: st, errs: errs}
+	if prog.AsmLabels == nil {
+		prog.AsmLabels = make(map[string]string)
+	}
+	r := &scopeResolver{fileScope: make(map[string]bool), st: st, errs: errs, nests: nestResolver{labels: prog.AsmLabels}}
 	for _, d := range prog.Children {
 		if d.Kind == KindVarDecl || d.Kind == KindFunDecl {
 			r.fileScope[d.Name] = true
@@ -46,6 +50,8 @@ func resolveBlockScopes(prog *Node, st *symTable, errs *[]string) {
 		if d.Kind == KindFunDecl && !d.IsExtern {
 			r.function(d)
 			out = append(out, r.hoisted...)
+			out = append(append(out, d), r.nests.lifted...)
+			continue
 		}
 		out = append(out, d)
 	}
@@ -68,6 +74,11 @@ func (r *scopeResolver) function(fn *Node) {
 	r.externs = make(map[string]bool)
 	body := fn.Children[len(fn.Children)-1]
 	r.findExterns(body)
+	nested := r.nests.begin(fn)
+	if nested {
+		r.next = r.nests.n
+		defer func() { r.nests.n = r.next }()
+	}
 
 	r.push()
 	for _, p := range fn.Children[:len(fn.Children)-1] {
@@ -78,6 +89,9 @@ func (r *scopeResolver) function(fn *Node) {
 	}
 	r.block(body)
 	r.pop()
+	if nested {
+		r.linkLabels(append([]*Node{fn}, r.nests.lifted...))
+	}
 }
 
 func (r *scopeResolver) findExterns(n *Node) {
@@ -128,11 +142,12 @@ func (r *scopeResolver) declare(decl *Node, rename bool) {
 		r.st.errorAt(decl, r.errs, "redeclaration of '%s'", src)
 		return
 	}
-	if rename {
+	if rename || r.nests.cur != nil { // a nested function may not see it yet
 		r.next++
 		decl.Name = fmt.Sprintf("%s.%d", src, r.next)
 	}
 	scope[src] = decl.Name
+	r.nests.declared(decl.Name)
 }
 
 func (r *scopeResolver) use(n *Node) {
@@ -140,6 +155,7 @@ func (r *scopeResolver) use(n *Node) {
 		if name, ok := r.scopes[i][n.Name]; ok {
 			n.BlockLinked = r.linked[i][n.Name]
 			n.Name = name
+			r.nests.used(name)
 			return
 		}
 	}
@@ -153,6 +169,10 @@ func (r *scopeResolver) block(n *Node) {
 			c.BlockLinked, c.NoPrior = true, r.hidden(c.Name)
 			r.link(c.Name)
 			r.hoisted = append(r.hoisted, c)
+			continue
+		}
+		if c != nil && c.Kind == KindFunDecl && c.Nest != nil {
+			kept = append(kept, r.nestedFunction(c))
 			continue
 		}
 		r.node(c)
@@ -177,6 +197,7 @@ func (r *scopeResolver) node(n *Node) {
 		r.node(n.TypeofExpr)
 		if strings.HasPrefix(n.Name, sizeVarPrefix) {
 			r.nodes(n.Children) // unique already, and named by types
+			r.nests.declared(n.Name)
 			return
 		}
 		nested := len(r.scopes) > 1

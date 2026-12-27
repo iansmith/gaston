@@ -87,6 +87,10 @@ func (g *irGen) genOnDemand(d *demand, asmLabels map[string]string) {
 		}
 	}
 	for {
+		for _, in := range g.nestUsed {
+			d.need(in.name)
+		}
+		g.nestUsed = nil
 		for ; d.copies < len(g.inlineCopies); d.copies++ { // a copy may call for more
 			g.genFunc(g.inlineCopies[d.copies])
 		}

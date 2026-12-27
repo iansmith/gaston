@@ -90,13 +90,15 @@ func TestRunTimeLayoutRefused(t *testing.T) {
 	if off, err := sd.FindField("v").constOffset(); off != 4 || err != nil {
 		t.Errorf("offset of v: %d, %v", off, err)
 	}
+	if abi := abiTypeOf(TypeStruct, "S.1", defs); !abi.byRef {
+		t.Errorf("not in memory: %+v", abi) // whatever its size turns out to be
+	}
 	for _, tt := range []struct {
 		want string
 		f    func()
 	}{
 		{"the size of 'struct S'", func() { sizeofCT(ct, defs) }},
 		{"the size of 'struct S'", func() { sd.mustSize() }},
-		{"the size of 'struct S'", func() { abiTypeOf(TypeStruct, "S.1", defs) }},
 		{"the offset of member 'b'", func() { sd.FindFieldDeep("b", defs).mustOffset() }},
 		{"the size of member 'v'", func() { sd.FindField("v").mustBytes() }},
 		{"the number of bytes to copy", func() { Quad{Op: IRStructCopy, Src2: IRAddr{Kind: AddrLocal, Name: "n"}}.copyCount() }},

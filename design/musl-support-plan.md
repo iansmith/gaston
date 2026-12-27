@@ -711,3 +711,51 @@ label. The quad ends a block, and `frameshare.go` and `noreturnwarn.go` follow i
 stub is a local symbol that `asmUnit.merge` defines when the C code is complete. As with gcc, such a
 jump calls no cleanup. Unlike gcc at `-O0` it releases arrays, so that a loop of such jumps does not
 use up the stack.
+
+## Nested functions
+
+What gcc's manual calls nested functions: definitions in a block, `auto`
+declarations of them, their addresses, and `goto` to a `__label__` of an enclosing
+function (`nested.go`, `nestedgen.go`, `nestedlink.go`, `vmreturn.go`).
+
+**Lifting.** The parser leaves a nested definition in its block. The pass that gives the
+variables of blocks unique names (`blockscope.go`) gives one series of numbers to a function
+with all that it contains, leaves a prototype in the block and puts the definition behind
+the enclosing function. All later passes see functions of the file, called `g.N` as gcc's
+are. A name that is not in a function's own tables is one of a function around it. A
+function that nothing refers to is not generated.
+
+**Static chain.** Each variable has its place in the frame of its function at all times,
+so nothing is copied. X18, gcc's register for it, has the frame base of the directly
+enclosing function at a call; the prologue saves it, and frames further out are reached
+from one saved chain to the next. Which functions need a chain is computed when the
+code of all is there: those that touch an outer frame, and those that call or take the
+address of one that does. The others are ordinary local functions.
+
+**Trampolines.** The address of a function with a chain is that of 32 bytes in the frame of
+the enclosing one, written at its entry and followed by `__clear_cache`: they load X17
+and X18 and jump. Each activation has its own. The object then marks
+`.note.GNU-stack` executable, and the linker makes `PT_GNU_STACK` RWE if one of its inputs
+is so marked, with GNU ld's warning; `-z execstack`, `-z noexecstack` and
+`--no-warn-execstack` are taken. gcc -O0 has a trampoline for functions without a chain too,
+gcc -O1 and gaston do not.
+
+**Nonlocal goto.** The function with the label keeps the callee-saved registers of its
+entry, the address of a landing pad for each such label and the stack pointer for each
+number of live arrays. The jump loads FP and goes to the pad, which restores the rest.
+So it passes frames of gcc's code as well. The function shares no frame slots, as one that
+calls `setjmp`. As with gcc, no cleanup is run on the way.
+
+**Structures of run-time size.** A nested function can return one. The result is always in
+memory, at X8; the caller allocates it before the arguments and releases it after the use.
+
+**musl.** The kernel gives the main thread the stack that `PT_GNU_STACK` asks for. musl
+maps the stacks of other threads without execution, whatever the program says, so a
+trampoline that is called on one ends the program with SIGSEGV, in code of gcc and of
+gaston alike; glibc makes them executable. Direct calls, nonlocal gotos and functions
+without a chain work there, and so do trampolines on a stack that the program maps
+itself, with `pthread_attr_setstack`. Nor does musl look at the `PT_GNU_STACK` of a shared
+library: a program that uses one with trampolines has to be linked with `-z execstack`.
+
+**Not supported**, with an error that says so: nested functions under `-asm`, and a call that
+returns a structure of run-time size as an operand of `?:`.

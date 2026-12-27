@@ -22,7 +22,7 @@ func (l *lexer) endProto(named bool) {
 		p.undo[i]()
 	}
 	// In "T (*f(parameters))(more)" the first list has the parameters of f.
-	if named && t.fnProto == nil && len(t.protos) == 0 && len(t.scopes) == 1 {
+	if named && t.fnProto == nil && len(t.protos) == 0 && (len(t.scopes) == 1 || l.block() == l.top() && l.top().inDecl) {
 		t.fnProto = p
 	}
 }

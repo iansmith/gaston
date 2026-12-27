@@ -62,6 +62,9 @@ func (g *irGen) genLabel(name string) {
 }
 
 func (g *irGen) genGoto(name string) {
+	if g.genNonlocalGoto(name) {
+		return
+	}
 	if g.gotoThroughPad(name) {
 		return
 	}
@@ -128,11 +131,14 @@ func jumpsInto(from, to []*Node) string {
 	return ""
 }
 
-func checkJumps(body *Node, st *symTable, errs *[]string) {
+func checkJumps(body *Node, in *nestInfo, st *symTable, errs *[]string) {
 	c := &jumpChecker{labels: map[string][]*Node{}, st: st, errs: errs}
 	c.walk(body, 0)
 	for _, j := range c.gotos {
 		to, defined := c.labels[j.stmt.Name]
+		if !defined && in != nil && in.outer[j.stmt.Name] != nil {
+			continue // of an enclosing function
+		}
 		if !defined {
 			st.errorAt(j.stmt, errs, "label %s is not defined", sourceName(j.stmt.Name))
 		} else if why := jumpsInto(j.scope, to); why != "" && j.stmt.Kind == KindGoto {

@@ -96,6 +96,7 @@ type lexer struct {
 	pending           []*Node   // types and constants defined in the declaration or statement being parsed: see addPending
 	kept              map[string]bool // the structures that keepStructs has defined
 	outerPending      [][]*Node // the same for the statements around each open block
+	nest              nestState // functions in functions (nested.go)
 	localLabels       [][]string // the labels that each open block declares with __label__ (locallabel.go)
 	labelBlocks       int        // the number of blocks that declared some
 	localLabelsAt     srcPos     // where the last such declaration ends

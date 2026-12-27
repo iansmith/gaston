@@ -40,8 +40,6 @@ var harmlessValued = map[string]string{
 var harmlessZ = []string{
 	// Relocations of dynamic linking: there are none to protect or to defer.
 	"relro", "norelro", "now", "lazy", "text", "notext", "nocopyreloc", "combreloc", "nocombreloc",
-	// The stack is not executable.
-	"noexecstack",
 	// An undefined symbol is an error already.
 	"defs",
 	// Layout of segments.
@@ -123,6 +121,9 @@ func (o *options) linkerOptions(args []string) error {
 			} else if joined {
 				keyword += "=" + value
 			}
+			if o.stackKeyword(keyword) {
+				continue
+			}
 			if err := o.link.dyn.zKeyword(keyword); err != nil {
 				return err
 			}
@@ -130,6 +131,8 @@ func (o *options) linkerOptions(args []string) error {
 				!strings.HasPrefix(keyword, "common-page-size") {
 				return fmt.Errorf("-z %s: the linker does not implement it", keyword)
 			}
+		case name == "no-warn-execstack" || name == "warn-execstack":
+			o.noStackWarning = name == "no-warn-execstack"
 		case name == "Map":
 			v, err := take()
 			if err != nil {

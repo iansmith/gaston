@@ -413,6 +413,11 @@ func localLattices(fn *Node, globals partLattices) partLattices {
 	for _, c := range fn.Children {
 		walk(c, false)
 	}
+	if fn.Nest != nil {
+		for name := range fn.Nest.captured {
+			varying[name] = true
+		}
+	}
 
 	for name := range defs {
 		m[name] = latUninit

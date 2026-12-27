@@ -228,6 +228,7 @@ func (g *elfGen) emitCall(q Quad) {
 		g.cb.emit(encBLR(regX16))
 	} else {
 		label := funcLabel(q.Extra)
+		g.emitChain(q.Extra)
 		if g.isObjMode && !g.localFuncs[q.Extra] {
 			if !g.cb.emitCallNoPLT(label) {
 				g.cb.emitBLextern(label)
@@ -324,6 +325,10 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 	// before any inner call can clobber it.
 	if _, ok := f.offsets["__x8_save"]; ok {
 		g.store(regX8, IRAddr{Kind: AddrLocal, Name: "__x8_save"})
+	}
+
+	if f.has(nestChain) {
+		g.store(regChain, IRAddr{Kind: AddrLocal, Name: nestChain})
 	}
 
 	var alloc argAllocator

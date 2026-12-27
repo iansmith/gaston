@@ -72,7 +72,7 @@ package main
 
 // Types for non-terminals
 %type <node>  program
-%type <nodes> declaration external_declaration declaration_list for_declaration
+%type <nodes> declaration nested_function external_declaration declaration_list for_declaration
 %type <nodes> member member_list parameters parameter_list identifier_list
 %type <nodes> asm_labels asm_operands asm_operand_list asm_clobbers asm_clobber_list enum_list args arg_list init_list designator_list block_item_list generic_assoc_list
 %type <ival>  const_int_expr type_keyword struct_or_union qualifiers_opt array_qualifiers array_qualifier
@@ -97,7 +97,7 @@ package main
 %type <label>  asm_label
 %type <flag>   asm_qualifiers
 %type <group>  init_declarator_list untyped_declarator_list
-%type <fhead>  function_head
+%type <fhead>  function_head typed_head
 
 // Resolve dangling-else: ELSE binds to the nearest IF.
 %nonassoc LOWER_THAN_ELSE
@@ -141,10 +141,24 @@ external_declaration
 	;
 
 function_head
-	: declaration_specifiers declarator type_attributes %prec BELOW_ATTR
-		{ $2.attrs.add($3); $$ = yylex.(*lexer).oldFunctionHead($1, $2) }
+	: typed_head               { $$ = $1 }
 	| declarator type_attributes %prec BELOW_ATTR
 		{ $1.attrs.add($2); $$ = yylex.(*lexer).oldFunctionHead(yylex.(*lexer).noSpecifiers($1, true), $1) }
+	;
+
+typed_head
+	: declaration_specifiers declarator type_attributes %prec BELOW_ATTR
+		{ $2.attrs.add($3); $$ = yylex.(*lexer).oldFunctionHead($1, $2) }
+	;
+
+/* A function in the body of another (GNU): nested.go. */
+nested_function
+	: typed_head old_end compound_stmt
+		{ $$ = yylex.(*lexer).defined(yylex.(*lexer).endFunction($1, $3)) }
+	| typed_head old_declarations old_end compound_stmt
+		{ $$ = yylex.(*lexer).defined(yylex.(*lexer).endFunction($1, $4)) }
+	| EXTENSION nested_function
+		{ $$ = yylex.(*lexer).extended($2) }
 	;
 
 /* Without declaration specifiers, which only file scope allows: an int. */
@@ -548,6 +562,9 @@ block_item_list
 		  yylex.(*lexer).blockItem(itemLabel, $<pos>2)
 		  $$ = append($1, yylex.(*lexer).withPending([]*Node{$2})...) }
 	| block_item_list declaration
+		{ yylex.(*lexer).afterLabel($1, labelOnDeclaration); yylex.(*lexer).blockItem(itemDeclaration, $<pos>2)
+		  $$ = append($1, yylex.(*lexer).withPending($2)...) }
+	| block_item_list nested_function
 		{ yylex.(*lexer).afterLabel($1, labelOnDeclaration); yylex.(*lexer).blockItem(itemDeclaration, $<pos>2)
 		  $$ = append($1, yylex.(*lexer).withPending($2)...) }
 	| local_labels

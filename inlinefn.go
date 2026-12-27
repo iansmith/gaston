@@ -73,6 +73,9 @@ func (l *lexer) inlineDeclares(ds *DeclSpec, d *Declarator, ct *CType) {
 		}
 		return
 	}
+	if ds.declaresNested(ct, l.inBlock()) {
+		return
+	}
 	l.staticDeclared(d)
 	// A declaration in a block declares the function of the file if it says
 	// extern.

@@ -19,7 +19,7 @@ func isRunTimeStruct(n *Node, defs map[string]*StructDef) bool {
 	return sd != nil && sd.SizeVar != ""
 }
 
-// heldBy returns the statement expression in n that has a VM structure as its
+// heldBy returns the statement expression or the call in n that has a VM structure as its
 // value and whose object, or a part of it, n designates or has the address of:
 // "({ struct S s; ...; s; }).a[1]". Its storage was allocated at run time and
 // is there after the statement expression until its user releases it. The
@@ -27,7 +27,7 @@ func isRunTimeStruct(n *Node, defs map[string]*StructDef) bool {
 func heldBy(n *Node, defs map[string]*StructDef) *Node {
 	for {
 		switch n.Kind {
-		case KindStmtExpr:
+		case KindStmtExpr, KindCall, KindFuncPtrCall, KindIndirectCall:
 			if !isRunTimeStruct(n, defs) {
 				return nil
 			}

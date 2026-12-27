@@ -148,10 +148,10 @@ func (q Quad) refs() (reads [3]IRAddr, write IRAddr, known bool) {
 		IRSaveRegs, IRRestoreRegs, IRLongjmp, IRRegLoad, IRVecLoad, IRVecStore:
 		return [3]IRAddr{q.Src1}, IRAddr{}, true
 
-	case IRLabel, IRJump, IREnter, IRTrap, IRBarrier, IRAsm:
+	case IRLabel, IRJump, IRNonlocalGoto, IREnter, IRTrap, IRBarrier, IRAsm:
 		return reads, write, true
 
-	case IRFieldStore, IRFFieldStore, IRStructCopy, IRAtomicStore, IRAtomicCAS:
+	case IRFieldStore, IRFFieldStore, IRStructCopy, IRTrampoline, IRAtomicStore, IRAtomicCAS:
 		// Dst is an address that is read, or is read before it is written.
 		known = true
 	}

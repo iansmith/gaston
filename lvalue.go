@@ -64,6 +64,7 @@ func (g *irGen) addVLA(name string, bytes IRAddr, align int) IRAddr {
 	g.locals[name] = localInfo{isArray: true}
 	slot := IRAddr{Kind: AddrLocal, Name: name}
 	g.emit(Quad{Op: IRAllocaAlloc, Dst: slot, Src1: bytes, Src2: constAddr(align)})
+	g.noteStack()
 	return slot
 }
 
