@@ -20,12 +20,12 @@ type laneExceptions struct {
 }
 
 var boundaryExceptions = []laneExceptions{
-	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
-		"muslsrc/muslsrc.go": `"aarch64"*18`,
-	}},
 	{"none", "it stays: help for people, which names the targets", map[string]string{
 		"build.go": `"arm64"`,
 		"main.go":  `"aarch64"`,
+	}},
+	{"none", "it stays: the file of this package that has musl's sources for the machine, as an arm64 file has it elsewhere", map[string]string{
+		"muslsrc/aarch64.go": `"aarch64"*18`,
 	}},
 }
 

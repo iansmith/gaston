@@ -17,9 +17,6 @@ import (
 	"strings"
 )
 
-// Arch is the only target architecture of the musl build.
-const Arch = "aarch64"
-
 // mallocDir is the Makefile's MALLOC_DIR.
 const mallocDir = "mallocng"
 
@@ -77,47 +74,6 @@ type asmException struct {
 	class        Class
 	buildGeneric bool // the generic C file it would replace is built instead
 	reason       string
-}
-
-const (
-	reasonPrimitive = "arch primitive: gaston's linker emits the body (plan E2/D4)"
-	reasonMemops    = "assembled: several times as fast as the generic C file"
-	reasonDynamic   = "of the shared library, where gaston's linker emits it (SharedSources); the generic static C file is built"
-)
-
-// asmExceptions is the complete list of aarch64 assembly files and of aarch64 C
-// files with inline asm. A selected file of either kind that is missing here is
-// an error, so none is dropped silently.
-var asmExceptions = withMath(map[string]asmException{
-	"crt/aarch64/crti.s":                     {LinkerEmitted, false, reasonPrimitive},
-	"crt/aarch64/crtn.s":                     {LinkerEmitted, false, reasonPrimitive},
-	"src/fenv/aarch64/fenv.s":                {LinkerEmitted, false, reasonPrimitive},
-	"src/process/aarch64/vfork.s":            {LinkerEmitted, false, reasonPrimitive},
-	"src/setjmp/aarch64/longjmp.s":           {LinkerEmitted, false, reasonPrimitive},
-	"src/setjmp/aarch64/setjmp.s":            {LinkerEmitted, false, reasonPrimitive},
-	"src/signal/aarch64/restore.s":           {LinkerEmitted, false, reasonPrimitive},
-	"src/signal/aarch64/sigsetjmp.s":         {LinkerEmitted, false, reasonPrimitive},
-	"src/thread/aarch64/__set_thread_area.s": {LinkerEmitted, false, reasonPrimitive},
-	"src/thread/aarch64/__unmapself.s":       {LinkerEmitted, false, reasonPrimitive},
-	"src/thread/aarch64/clone.s":             {LinkerEmitted, false, reasonPrimitive},
-	"src/thread/aarch64/syscall_cp.s":        {LinkerEmitted, false, reasonPrimitive},
-	"src/string/aarch64/memcpy.S":            {Build, false, reasonMemops},
-	"src/string/aarch64/memset.S":            {Build, false, reasonMemops},
-	"src/ldso/aarch64/dlsym.s":               {LinkerEmitted, true, reasonDynamic},
-	"src/ldso/aarch64/tlsdesc.s":             {LinkerEmitted, true, reasonDynamic},
-})
-
-// withMath adds src/math/aarch64, one inline asm per function, to m.
-func withMath(m map[string]asmException) map[string]asmException {
-	for _, fn := range []string{
-		"ceil", "fabs", "floor", "fma", "fmax", "fmin", "llrint", "llround", "lrint", "lround",
-		"nearbyint", "rint", "round", "sqrt", "trunc",
-	} {
-		for _, suffix := range []string{"", "f"} {
-			m["src/math/aarch64/"+fn+suffix+".c"] = asmException{LinkerEmitted, false, reasonPrimitive}
-		}
-	}
-	return m
 }
 
 // Select classifies every file under muslDir/src and muslDir/crt.
@@ -380,21 +336,6 @@ func (s *Selection) SharedSources() []File {
 	for _, p := range []string{"ldso/dlstart.c", "ldso/dynlink.c"} {
 		out = append(out, File{Path: p, Class: Build})
 	}
-	return out
-}
-
-// SharedExports are the functions of libc.so that the linker supplies and that
-// programs can use: those that musl has in assembly and does not hide.
-var SharedExports = append(strings.Fields(`setjmp _setjmp __setjmp longjmp _longjmp sigsetjmp __sigsetjmp
-	vfork dlsym fegetround fetestexcept feclearexcept feraiseexcept fegetenv fesetenv _dlstart`), mathFunctions()...)
-
-// mathFunctions names the functions of src/math/aarch64.
-func mathFunctions() []string {
-	var out []string
-	for p := range withMath(map[string]asmException{}) {
-		out = append(out, stem(path.Base(p)))
-	}
-	sort.Strings(out)
 	return out
 }
 

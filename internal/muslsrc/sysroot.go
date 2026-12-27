@@ -23,9 +23,6 @@ const (
 	// SysrootLoader, in the directory of the libraries, names the loader that
 	// programs ask for if that is not DefaultLoader.
 	SysrootLoader = "gaston/dynamic-linker"
-	// LoaderName is the file name of musl's loader, a link to libc.so.
-	LoaderName    = "ld-musl-" + Arch + ".so.1"
-	DefaultLoader = "/lib/" + LoaderName
 )
 
 // Built are the files of a build that a sysroot holds.
