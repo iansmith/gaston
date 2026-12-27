@@ -9,8 +9,11 @@
 // size needs a lock, which gcc leaves to libatomic; gaston has no libatomic,
 // so such a call is a compile error. The one exception is gcc's too: the
 // __sync_ forms work on __int128 (and have the names ending in _16), each as a
-// loop around the 16-byte compare-and-swap helper, so
-// __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 is predefined.
+// loop around the 16-byte compare-and-swap.
+//
+// Which sizes are done inline is the target's (targetFeatures.atomics), and can
+// be another one for each function. A __sync_ form of a size without a
+// compare-and-swap is a call of the function __sync_..._16, as in gcc.
 //
 // Every operation is sequentially consistent, the strongest of the
 // memory orders, so the order arguments are evaluated and otherwise not used;
@@ -26,6 +29,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -124,12 +128,67 @@ func atomicUnsigned(size int) TypeKind {
 	return TypeUnsignedLong
 }
 
-// atomicInline reports whether an object of size bytes is handled inline.
-func atomicInline(size int) bool { return size == 1 || size == 2 || size == 4 || size == 8 }
+// hasSize reports whether sizes, sums as those of targetFeatures.atomics, have
+// size in them.
+func hasSize(sizes, size int) bool { return size > 0 && size&(size-1) == 0 && sizes&size != 0 }
 
-// atomicObject returns the type as which the call n of b works on its object,
-// nil if b has none, or what is wrong with the first argument.
-func atomicObject(n *Node, b *atomicBuiltin, defs map[string]*StructDef) (obj *CType, problem string) {
+// hasCAS reports whether t has a compare-and-swap of size bytes.
+func hasCAS(t targetFeatures, size int) bool {
+	cas, _ := t.atomics()
+	return hasSize(cas, size)
+}
+
+// lockFree reports whether an object of size bytes is handled inline.
+func lockFree(t targetFeatures, size int) bool {
+	_, free := t.atomics()
+	return hasSize(free, size)
+}
+
+// lockFreeSizes has these sizes for a message: "1, 2, 4 and 8 bytes".
+func lockFreeSizes(t targetFeatures) string {
+	var list []string
+	for size := 1; size <= 16; size *= 2 {
+		if lockFree(t, size) {
+			list = append(list, strconv.Itoa(size))
+		}
+	}
+	if n := len(list); n > 1 {
+		list = []string{strings.Join(list[:n-1], ", ") + " and " + list[n-1]}
+	}
+	return strings.Join(list, "") + " bytes"
+}
+
+// atomicMacros are the predefined macros about the atomics of the command's
+// target. As in gcc no pragma changes them.
+func atomicMacros() string {
+	var out strings.Builder
+	t := tgt.front.features()
+	types := []struct {
+		name string
+		size int
+	}{{"BOOL", 1}, {"CHAR", 1}, {"CHAR16_T", 2}, {"CHAR32_T", 4}, {"SHORT", 2}, {"INT", 4}, {"LONG", 8}, {"LLONG", 8}, {"POINTER", 8}, {"WCHAR_T", 4}}
+	if cStd.version >= c2x {
+		types = append(types, types[1])
+		types[len(types)-1].name = "CHAR8_T"
+	}
+	for _, c := range types {
+		answer := 1 // sometimes
+		if lockFree(t, c.size) {
+			answer = 2
+		}
+		fmt.Fprintf(&out, "#define __GCC_ATOMIC_%s_LOCK_FREE %d\n", c.name, answer)
+	}
+	for size := 1; size <= 16; size *= 2 {
+		if hasCAS(t, size) {
+			fmt.Fprintf(&out, "#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_%d 1\n", size)
+		}
+	}
+	return out.String()
+}
+
+// atomicObject returns the type as which the call n of b, in a function for t,
+// works on its object, nil if b has none, or what is wrong with the first argument.
+func atomicObject(n *Node, b *atomicBuiltin, t targetFeatures, defs map[string]*StructDef) (obj *CType, problem string) {
 	if !strings.HasPrefix(b.args, "p") {
 		return nil, ""
 	}
@@ -144,27 +203,27 @@ func atomicObject(n *Node, b *atomicBuiltin, defs map[string]*StructDef) (obj *C
 	case b.flag:
 		return leafCType(TypeUnsignedChar), ""
 	case b.size == 16 && !b.sync:
-		return nil, needsLibatomic(16)
+		return nil, needsLibatomic(t, 16)
 	case b.size != 0:
 		return leafCType(atomicUnsigned(b.size)), ""
 	}
-	t := ptr.Pointee
-	size, _, err := layoutOf(t, defs)
+	to := ptr.Pointee
+	size, _, err := layoutOf(to, defs)
 	switch {
-	case t.Kind == TypeVoid || err != nil:
+	case to.Kind == TypeVoid || err != nil:
 		return nil, "argument 1 points to a type without a size"
-	case !b.bytes && !isIntegerType(t.Kind) && !isPtrType(t.Kind):
+	case !b.bytes && !isIntegerType(to.Kind) && !isPtrType(to.Kind):
 		return nil, "argument 1 points to neither an integer nor a pointer"
-	case !b.bytes && t.Kind == TypeBool && b.op != "" && b.op != "xchg":
+	case !b.bytes && to.Kind == TypeBool && b.op != "" && b.op != "xchg":
 		return nil, "argument 1 points to a _Bool, which has no arithmetic"
-	case b.sync && is128(t.Kind):
-		// As in gcc, which has a 16-byte compare-and-swap.
-	case !atomicInline(size):
-		return nil, needsLibatomic(size)
+	case b.sync && (is128(to.Kind) || hasSize(1|2|4|8, size)):
+		// Inline or a call (genAtomic).
+	case !lockFree(t, size):
+		return nil, needsLibatomic(t, size)
 	case b.bytes:
 		return leafCType(atomicUnsigned(size)), ""
 	}
-	return unqualified(t), ""
+	return unqualified(to), ""
 }
 
 // ── a declaration of a builtin's name ────────────────────────────────────────
@@ -334,12 +393,12 @@ func (st *symTable) atomicBuiltin(name string) *atomicBuiltin {
 
 // needsLibatomic is the error for an object of a size that gcc leaves to
 // libatomic.
-func needsLibatomic(size int) string {
+func needsLibatomic(t targetFeatures, size int) string {
 	also := ""
 	if size == 16 {
 		also = " (the __sync_ builtins work on __int128)"
 	}
-	return fmt.Sprintf("an object of %d bytes needs the locks of libatomic, which is not provided; 1, 2, 4 and 8 bytes are done inline%s", size, also)
+	return fmt.Sprintf("an object of %d bytes needs the locks of libatomic, which is not provided; %s are done inline%s", size, lockFreeSizes(t), also)
 }
 
 // checkAtomic checks the call n of b and gives it its type.
@@ -361,7 +420,8 @@ func (st *symTable) checkAtomic(n *Node, b *atomicBuiltin, errs *[]string) TypeK
 	if len(n.Children) != len(b.args) {
 		return fail("expects %d arguments, has %d", len(b.args), len(n.Children))
 	}
-	obj, problem := atomicObject(n, b, st.structDefs)
+	target := targetOf(st.currentFunc)
+	obj, problem := atomicObject(n, b, target, st.structDefs)
 	if problem != "" {
 		return fail("%s", problem)
 	}
@@ -404,7 +464,7 @@ func (st *symTable) checkAtomic(n *Node, b *atomicBuiltin, errs *[]string) TypeK
 	if b.form == atomLockFree {
 		if v, ok := st.evalConst(n.Children[0]); ok && !v.isFP && !v.isAddr() {
 			answer := 0
-			if v.ival >= 0 && atomicInline(int(v.ival)) && st.atomicAligned(n.Children[1], int(v.ival)) {
+			if v.ival >= 0 && lockFree(target, int(v.ival)) && st.atomicAligned(n.Children[1], int(v.ival)) {
 				answer = 1
 			}
 			*n = Node{Kind: KindNum, Val: answer, Type: TypeInt, Pos: n.Pos}
@@ -452,7 +512,7 @@ func (st *symTable) atomicAligned(addr *Node, size int) bool {
 
 // genAtomic emits the call n of b.
 func (g *irGen) genAtomic(n *Node, b *atomicBuiltin) IRAddr {
-	obj, _ := atomicObject(n, b, g.prog.StructDefs)
+	obj, _ := atomicObject(n, b, g.target, g.prog.StructDefs)
 	kind := TypeVoid
 	if obj != nil {
 		kind = obj.Kind
@@ -477,6 +537,9 @@ func (g *irGen) genAtomic(n *Node, b *atomicBuiltin) IRAddr {
 		return g.loadMem(args[i], 0, kind)
 	}
 
+	if size, _ := scalarSize(kind); b.sync && obj != nil && !hasCAS(g.target, size) {
+		return g.genSyncCall(b, kind, size, args)
+	}
 	if is128(kind) {
 		return g.genAtomic16(b, kind, args)
 	}
@@ -489,10 +552,15 @@ func (g *irGen) genAtomic(n *Node, b *atomicBuiltin) IRAddr {
 	case atomNothing:
 		return IRAddr{}
 	case atomLockFree:
-		// The sizes done inline are the powers of two up to 8.
 		size := args[0]
+		_, free := g.target.atomics()
 		pow2 := g.binTemp(IREq, g.binTemp(IRBitAnd, size, g.binTemp(IRSub, size, constAddr(1))), constAddr(0))
-		inRange := g.binTemp(IRULt, g.binTemp(IRSub, size, constAddr(1)), constAddr(8))
+		var inRange IRAddr
+		if free == 1|2|4|8 { // the powers of two up to 8
+			inRange = g.binTemp(IRULt, g.binTemp(IRSub, size, constAddr(1)), constAddr(8))
+		} else {
+			inRange = g.binTemp(IRNe, g.binTemp(IRBitAnd, size, constAddr(free)), constAddr(0))
+		}
 		return g.binTemp(IRBitAnd, pow2, inRange)
 
 	case atomLoad:
@@ -565,6 +633,31 @@ func (g *irGen) genAtomic(n *Node, b *atomicBuiltin) IRAddr {
 		return IRAddr{}
 	}
 	return result
+}
+
+// genSyncCall emits a __sync_ builtin on size bytes for a target without a
+// compare-and-swap of that size: a call of the function that gcc calls, which
+// the program or a library has. gcc 13 has no code at all for the release of a
+// lock of 16 bytes, which loses the store: here it is a call like the others.
+func (g *irGen) genSyncCall(b *atomicBuiltin, kind TypeKind, size int, args []IRAddr) IRAddr {
+	slots := []callArgSlot{{addr: args[0], typ: TypePtr}}
+	for _, a := range args[1:] {
+		slots = append(slots, callArgSlot{addr: a, typ: kind})
+	}
+	g.emitCallArgParams(slots)
+	name, result := b.name, kind
+	if b.size == 0 {
+		name += "_" + strconv.Itoa(size)
+	}
+	switch b.result {
+	case 'b':
+		result = TypeBool
+	case 'v':
+		result = TypeVoid
+	}
+	dst := g.callResult(result)
+	g.emit(Quad{Op: IRCall, Extra: name, Dst: dst, Src1: constAddr(len(args)), TypeHint: result})
+	return dst
 }
 
 // genAtomic16 emits a __sync_ builtin on an __int128: the compare-and-swap

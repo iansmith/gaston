@@ -63,12 +63,11 @@ const arm64Macros = `
 /* The largest alignments that are kept, as powers of two. */
 #define __ARM_ALIGN_MAX_PWR     28
 #define __ARM_ALIGN_MAX_STACK_PWR 16
-/* fmadd, casp. */
+/* fmadd. */
 #define __FP_FAST_FMA           1
 #define __FP_FAST_FMAF          1
 #define _HAVE_FAST_FMA                  1
 #define __HAVE_FAST_FMA                 1
-#define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 1
 `
 
 func (arm64Front) macros() string {

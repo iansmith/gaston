@@ -89,7 +89,7 @@ func (l *lexer) atomicBitField(name string, ct *CType) {
 // atomicAlign is the alignment of an atomic type whose plain type has the
 // given size and alignment.
 func atomicAlign(size, align int) int {
-	if (atomicInline(size) || size == 16) && size > align {
+	if size <= 16 && size&(size-1) == 0 && size > align {
 		return size
 	}
 	return align
@@ -99,13 +99,13 @@ func atomicAlign(size, align int) int {
 // its accesses.
 func (g *irGen) atomicAccess(lv lval) (ptr IRAddr, size int) {
 	size = g.sizeof(lv.ct)
-	if !atomicInline(size) {
+	if !lockFree(g.target, size) {
 		what, also := "object", ""
 		if isComplexCT(lv.ct) {
 			// The complex types are told apart by size alone: say which this is.
 			what, also = lv.ct.Tag, ", as "+complexFloatTag+" is"
 		}
-		panic(layoutError{err: fmt.Errorf("access to an _Atomic %s of %d bytes needs the locks of libatomic, which is not provided; 1, 2, 4 and 8 bytes are done inline%s", what, size, also)})
+		panic(layoutError{err: fmt.Errorf("access to an _Atomic %s of %d bytes needs the locks of libatomic, which is not provided; %s are done inline%s", what, size, lockFreeSizes(g.target), also)})
 	}
 	return g.lvalAddr(lv), size
 }
