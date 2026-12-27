@@ -306,7 +306,9 @@ type relocUse struct {
 // relocRange is the error for a distance that does not fit.
 type relocRange int64
 
-func (d relocRange) Error() string { return fmt.Sprintf("the distance is out of range (%d bytes)", int64(d)) }
+func (d relocRange) Error() string {
+	return fmt.Sprintf("the distance is out of range (%d bytes)", int64(d))
+}
 
 // relocInfo is what a relocation type means to the assembler and the linker.
 type relocInfo struct {
