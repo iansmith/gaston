@@ -132,7 +132,7 @@ func typeSpecifier(ct *CType) specifier {
 // "&a" for a variable length array a pass for one that is not.
 func (l *lexer) typeofExpression(mark int, e *Node, unqual bool) specifier {
 	if !l.atFileScope() && len(l.scope.protos) == 0 && e.Kind != KindAddrOf && hasEffect(e) && variablyModified(l.typeofQuietly(e), l.sym.structDefs) {
-		size := &Node{Kind: KindVarDecl, Type: TypeUnsignedLong, Name: fmt.Sprint(sizeVarPrefix, l.sizeVars), Pos: e.Pos}
+		size := &Node{Kind: KindVarDecl, Type: TypeUnsignedLong, Name: fmt.Sprint(sizeVarPrefix, l.sizeVars), Op: ofTypeof, Pos: e.Pos}
 		l.sizeVars++
 		zero := &Node{Kind: KindNum, Type: TypeUnsignedLong, Pos: e.Pos}
 		size.Children = []*Node{{Kind: KindCommaExpr, Quiet: true, Pos: e.Pos, Children: []*Node{e.clone(), zero}}}
@@ -141,6 +141,35 @@ func (l *lexer) typeofExpression(mark int, e *Node, unqual bool) specifier {
 	}
 	l.notEvaluated(mark)
 	return typeofOperand(e, unqual)
+}
+
+// ofTypeof marks the variable that stands for the evaluation of the operand of
+// typeof.
+const ofTypeof = "typeof"
+
+// inMemberType returns those of sizes, which the type of a member has, that
+// are evaluated there. gcc 13 does not evaluate the operand of a typeof there:
+// the size of its type is known already, unless the operand itself computes it.
+func inMemberType(sizes []*Node) []*Node {
+	return slices.DeleteFunc(sizes, func(n *Node) bool { return n.Op == ofTypeof && !setsSize(n.Children[0]) })
+}
+
+// setsSize reports whether evaluating n computes the size of an array type.
+func setsSize(n *Node) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Kind {
+	case KindVarDecl:
+		if strings.HasPrefix(n.Name, sizeVarPrefix) && len(n.Children) > 0 {
+			return true
+		}
+	case KindAssign:
+		if to := n.Children[0]; to.Kind == KindVar && strings.HasPrefix(to.Name, sizeVarPrefix) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(n.Children, setsSize)
 }
 
 // typeofQuietly returns the type of e. What is wrong with e is reported where
@@ -1230,7 +1259,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 		} else {
 			// The sizes of the variable length arrays that the member
 			// points to are computed in front of the declaration.
-			for _, size := range sizes {
+			for _, size := range inMemberType(sizes) {
 				l.addPending(size)
 			}
 		}
