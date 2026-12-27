@@ -228,6 +228,28 @@ var dynOptions = []string{
 
 // dynamicLinks links the library and the program of testdata/dyn, from code of
 // every mode, with every option.
+// otherLoader makes dir a sysroot that names a loader of its own.
+func otherLoader(w *work, dir string) {
+	names := func(dir string) (out []string) {
+		entries, err := os.ReadDir(dir)
+		check(err)
+		for _, e := range entries {
+			out = append(out, e.Name())
+		}
+		return out
+	}
+	from := filepath.Join(w.installed, "musl-sysroot")
+	check(os.MkdirAll(filepath.Join(dir, "lib/gaston"), 0o755))
+	for _, sub := range []string{"", "lib", "lib/gaston"} {
+		for _, name := range names(filepath.Join(from, sub)) {
+			if name != "lib" && name != "gaston" && name != "dynamic-linker" {
+				check(os.Symlink(filepath.Join(from, sub, name), filepath.Join(dir, sub, name)))
+			}
+		}
+	}
+	write(dir, "lib/gaston/dynamic-linker", "/opt/ld-other.so.1\n")
+}
+
 func dynamicLinks(w *work) {
 	dir := w.dir
 	scripts(dir)
@@ -273,6 +295,10 @@ func dynamicLinks(w *work) {
 	}
 	for _, o := range []string{"-shared", "-static-pie", "-pie", "-Wl,-dynamic-linker,/x", "-Wl,--version-script=v.map", "-Wl,-u,x", "-Wl,--whole-archive", "-static", "-no-pie", "-rdynamic"} {
 		add("prog.o lib.o %s", o) // the default runtime
+	}
+	otherLoader(w, w.sub("sysroot"))
+	for _, o := range []string{"-pie prog-fPIE.o", "prog.o", "prog.o -Wl,-dynamic-linker,/x", "-shared lib-fPIC.o", "-static-pie prog-fPIE.o liblib.a", "prog.o -print-file-name=libc.so"} {
+		add("--sysroot sysroot -musl %s lib.so", o)
 	}
 	w.links(dir, commands)
 }

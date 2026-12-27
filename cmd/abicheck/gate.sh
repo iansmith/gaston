@@ -28,7 +28,7 @@
 #
 # State, outside of git ($GATE_STATE):
 #   gate.sh     this, of the oracle commit: the one to call
-#   frozen/     oracle, bin/, base/ and SHA256SUMS over them
+#   frozen/     oracle, bin/, base/, inputs.txt and SHA256SUMS over them
 #   logs/       a file for each run
 #   out/        the lists of runs that failed
 #   results.txt a line for each run
@@ -94,6 +94,15 @@ $dirt"
 	[ "$(git -C "$TREE" rev-parse HEAD)" = "$sha" ] || die "$TREE is not at $sha"
 }
 
+# inputs lists the files that the checkers read and git does not have: the
+# corpora with digests, the sources of the programs with sizes. Something else
+# that writes there would change what is compared, or stop it.
+inputs() {
+	(cd "$TREE" &&
+		find third-party/conformance/corpus -name .git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum &&
+		find third-party/programs/src musl/ libc-test/ -name .git -prune -o -type f -printf '%s %p\n' | sort)
+}
+
 # run_check NAME FILE runs a checker in the tree and leaves its list in FILE.
 run_check() {
 	local t0 status path=$PATH
@@ -109,6 +118,7 @@ run_check() {
 	status=$?
 	say "  $1: $(wc -l <"$2" 2>/dev/null || echo no) lines in $(($(date +%s) - t0)) s"
 	[ $status = 0 ] || { say "  $1 FAILED with exit status $status; the log ends:"; tail -n 15 "$log" | cut -c1-300; return 1; }
+	[ "$1" != abicheck ] || grep 'is not compared' "$log" | tail -n 1 | sed 's/^/    /'
 	[ -s "$2" ]
 }
 
@@ -135,6 +145,10 @@ if [ "$mode" = freeze ]; then
 	checkout
 	bin=$tmp/frozen/bin
 	mkdir -p "$bin" "$tmp/frozen/base"
+	for r in "$TREE"/third-party/conformance/corpus/*/; do
+		[ "$(git -C "$r" status --porcelain --ignored)" = "?? .fetched" ] || die "$r is not what fetch.sh made"
+	done
+	inputs >"$tmp/frozen/inputs.txt" || exit 2
 	for c in $ALL_CHECKS; do
 		(cd "$TREE" && go build -o "$bin/$c" "./cmd/$c") || die "cannot build $c"
 	done
@@ -145,8 +159,9 @@ if [ "$mode" = freeze ]; then
 		cmp "$tmp/$c.1" "$tmp/$c.2" || die "$c: two runs differ: $(diff "$tmp/$c.1" "$tmp/$c.2" | head -n 5 | cut -c1-300)"
 		cp "$tmp/$c.1" "$tmp/frozen/base/$c.txt"
 	done
+	inputs | cmp - "$tmp/frozen/inputs.txt" || die "the checkers changed their inputs"
 	echo "$sha" >"$tmp/frozen/oracle"
-	(cd "$tmp/frozen" && sha256sum oracle bin/* base/* >SHA256SUMS) || exit 2
+	(cd "$tmp/frozen" && sha256sum oracle inputs.txt bin/* base/* >SHA256SUMS) || exit 2
 	if [ -e "$STATE/frozen" ]; then
 		mv "$STATE/frozen" "$STATE/frozen.before-$stamp" || exit 2
 		say "the frozen state before this is in $STATE/frozen.before-$stamp"
@@ -185,6 +200,11 @@ if [ -n "$tests" ]; then
 fi
 
 checkout
+if ! inputs | diff "$STATE/frozen/inputs.txt" - >"$tmp/inputs.diff"; then
+	say "  THE INPUTS ARE NOT THOSE OF THE BASE, which says nothing about the commit:"
+	head -n 10 "$tmp/inputs.diff" | cut -c1-300 | sed 's/^/    /' | tee -a "$log"
+	bad="$bad inputs"
+fi
 [ -z "$args" ] || make_shim
 for c in $checks; do
 	new=$tmp/$c.txt

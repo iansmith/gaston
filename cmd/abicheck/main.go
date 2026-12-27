@@ -73,6 +73,8 @@ type checker struct {
 	mu       sync.Mutex
 	lines    []string
 	commands atomic.Int64
+	panics   atomic.Int64 // messages that lost the trace of a panic
+	oneOf    atomic.Int64 // and those that lost a name, see indirectText
 	failed   atomic.Int64 // commands with an exit status that is not 0
 }
 
@@ -175,6 +177,7 @@ func main() {
 	}
 	slices.Sort(c.lines)
 	check(os.WriteFile(*out, []byte(strings.Join(c.lines, "\n")+"\n"), 0o644))
+	fmt.Printf("of %d lines the trace of a panic is not compared, of %d which of several undefined symbols is named\n", c.panics.Load(), c.oneOf.Load())
 	fmt.Printf("%d lines of %d commands, %d of which failed as they should or not, from linux/%s in %s (%.0f s)\n",
 		len(c.lines), c.commands.Load(), c.failed.Load(), runtime.GOARCH, *out, time.Since(start).Seconds())
 }
@@ -215,8 +218,12 @@ func write(dir, name, text string) {
 var (
 	// A version has the commit in it.
 	versionText = regexp.MustCompile(`devel-[0-9a-f]{12}`)
-	// The trace of a panic has addresses.
-	traceText = regexp.MustCompile(`(?s)\ngoroutine \d+ .*`)
+	// The trace of a panic has the names, lines and addresses of the compiler's
+	// own code, which change when that is moved. What the panic says stays, and
+	// the exit status.
+	panicText = regexp.MustCompile(`(?s)((?:^|\n)panic: .*?)\n\ngoroutine \d+ .*`)
+	// In what it says a signal has the address of the code.
+	signalText = regexp.MustCompile(`(\n\[signal [^\n]*) pc=0x[0-9a-f]+\]`)
 	// Of several such symbols the linker names one, not always the same: it
 	// ranges over a map (dynLinker.bind).
 	indirectText = regexp.MustCompile(`(undefined symbol ')[^']*' \(referenced by [^)]*\)(; \S* defines it, which another library needs)`)
@@ -239,8 +246,15 @@ func (w *work) gastonIn(dir string, args ...string) (int, string) {
 	if err != nil {
 		w.failed.Add(1)
 	}
-	text := traceText.ReplaceAllString(versionText.ReplaceAllString(w.fixed(string(messages)), "VERSION"), "")
-	text = indirectText.ReplaceAllString(text, "${1}ONE'$2")
+	text := versionText.ReplaceAllString(w.fixed(string(messages)), "VERSION")
+	if panicText.MatchString(text) {
+		w.panics.Add(1)
+		text = signalText.ReplaceAllString(panicText.ReplaceAllString(text, "$1"), "$1]")
+	}
+	if indirectText.MatchString(text) {
+		w.oneOf.Add(1)
+		text = indirectText.ReplaceAllString(text, "${1}ONE'$2")
+	}
 	return cmd.ProcessState.ExitCode(), text
 }
 
