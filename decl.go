@@ -1280,7 +1280,7 @@ func (l *lexer) members(ds *DeclSpec, decls []*Declarator) []*Node {
 	for _, d := range decls {
 		ct, sizes := l.declared(ds, d, inMember)
 		own := l.memberSizes(ct, inMemberType(sizes))
-		if ct.Kind == TypeIntArray && ct.Len < 0 {
+		if ct.Kind == TypeIntArray && ct.Len < 0 && ct.SizeVar == "" {
 			l.gnuC(d.pos, flexibleC90)
 		}
 		attrs := ds.attrs

@@ -352,3 +352,26 @@ func TestRunTimeStructBitStores(t *testing.T) {
 		}
 	}
 }
+
+// TestRunTimeStructPedantic: what gcc says of such a member, once for each.
+func TestRunTimeStructPedantic(t *testing.T) {
+	const src = "void f(int n) { struct { int a[n]; char b[n][2]; int c; } s; union { int (*p)[n]; } u; struct { struct { int d[n]; } in; } t; }\n"
+	const member, c90 = "a member of a structure or union cannot have a variably modified type", "ISO C90 forbids variable length array"
+	compilers := []string{driverBin(t)}
+	if checkGcc() {
+		compilers = append(compilers, "gcc")
+	}
+	dir := tree(t, map[string]string{"t.c": src})
+	for _, cc := range compilers {
+		for _, tt := range []struct {
+			opts         string
+			members, c90 int
+		}{{"-std=gnu17", 0, 0}, {"-std=gnu17 -pedantic", 5, 0}, {"-std=c90 -pedantic", 5, 4}, {"-Wvla", 0, 4}} {
+			r := runIn(t, dir, cc, append(strings.Fields(tt.opts), "-c", "-o", os.DevNull, "t.c")...)
+			if got := strings.Count(r.stderr, "warning:"); r.status != 0 || got != tt.members+tt.c90 ||
+				strings.Count(r.stderr, member) != tt.members || strings.Count(r.stderr, c90) != tt.c90 {
+				t.Errorf("%s %s: exit %d, want %d and %d warnings of the two kinds\n%s", cc, tt.opts, r.status, tt.members, tt.c90, r.stderr)
+			}
+		}
+	}
+}
