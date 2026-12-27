@@ -12,7 +12,7 @@ import (
 func TestSizeTIsUnsigned(t *testing.T) {
 	const check = "_Static_assert((size_t)-1 > 0 && sizeof(size_t) == 8, \"size_t\");\n"
 	sources := map[string]string{}
-	for name, text := range builtinHeaders {
+	for name, text := range allBuiltinHeaders() {
 		sources["built-in "+name] = text
 	}
 	for _, name := range []string{"libc/stddef.h", "libc/stdint.h"} {

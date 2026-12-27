@@ -34,10 +34,6 @@ func armFeaturesOf(f targetFeatures) armTarget {
 	return t
 }
 
-func (arm64Front) headers() (texts, missing map[string]string) {
-	return map[string]string{"arm_neon.h": armNeonHeader, "arm_fp16.h": armFP16Header, "arm_bf16.h": armBF16Header, "arm_acle.h": armACLEHeader}, nil
-}
-
 func (arm64Front) vaList() (*CType, *StructDef) { return structCType(vaListTag), vaListDef() }
 
 // AAPCS64 has the same limit for both.

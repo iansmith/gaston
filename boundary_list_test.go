@@ -25,7 +25,7 @@ var boundaryExceptions = []laneExceptions{
 		"mathflags.go":       `"__ARM_"*2`,
 		"muslsrc/muslsrc.go": `"aarch64"*18`,
 		"pragmacpp.go":       `"aarch64"`,
-		"preproc.go":         `"AARCH64" "AArch64" "__ARM_"*11 "aarch64"*2 armACLEHeader armBF16Header armFP16Header armNeonHeader`,
+		"preproc.go":         `"AARCH64" "AArch64" "__ARM_"*11 "aarch64"`,
 		"vector.go":          `neonType`,
 	}},
 	{"none", "it stays: help for people, which names the targets", map[string]string{
@@ -36,6 +36,4 @@ var boundaryExceptions = []laneExceptions{
 
 // pendingHooks are the hooks that no neutral file calls yet, for the lane that
 // is to call them. target_test.go tries those that work already.
-var pendingHooks = map[string]string{
-	"FRONT": "frontArch.headers",
-}
+var pendingHooks = map[string]string{}

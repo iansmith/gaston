@@ -69,7 +69,7 @@ func TestDeclaredAsMusl(t *testing.T) {
 		}
 		muslFlags = append(muslFlags, "-I", abs)
 	}
-	for header, text := range builtinHeaders {
+	for header, text := range allBuiltinHeaders() {
 		// <wchar.h> declares as picolibc's does, and musl has no <complex.h>
 		// function under a macro that gaston has.
 		names := guardedNames(text)

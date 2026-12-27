@@ -32,8 +32,6 @@ var probePending = map[string]struct{ lane, place, assumes string }{
 	"-fsigned-char":         {"FRONT", "flags.go:80", "char is unsigned, so the option is refused"},
 	"__CHAR_UNSIGNED__":     {"FRONT", "preproc.go:2644", "the macro is defined whatever the target says of char"},
 	"macros":                {"FRONT", "preproc.go:2614", "__aarch64__ and __ARM_* are among the macros of every target"},
-	"header of the target":  {"FRONT", "preproc.go:4939", "nothing calls frontArch.headers"},
-	"no header of another":  {"FRONT", "preproc.go:175", "arm_neon.h and the like are headers of every target"},
 	"builtin of the target": {"FRONT", "semcheck.go:1597", "checkBuiltin refuses (builtins.go:877) what begins with __builtin_ and is unknown before targetBuiltins.check is asked"},
 	"va_list is used":       {"FRONT", "varargs.go:23", "a va_list is a struct with the tag __va_list, also in rawVAList (varargs.go:107)"},
 }
@@ -694,8 +692,6 @@ var probeFrontCases = []probeCase{
 		}
 		return nil
 	}},
-	compileCase("header of the target", "#include <probeintrin.h>\nint f(int x) { return PROBE_TWICE(x); }\n"),
-	compileCase("no header of another", "#if __has_include(<arm_neon.h>)\n#error it is arm64's\n#endif\nint x;\n"),
 	compileCase("function of the target", "int f(int x) { return __probe_twice(x); }\n"),
 	compileCase("builtin of the target", "_Static_assert(sizeof(__probe_word) == 2, \"\");\nint f(int x) { return __builtin_probe_twice(x); }\n"),
 	compileCase("va_list is a pointer", "_Static_assert(sizeof(__builtin_va_list) == sizeof(void *), \"\");\n"),

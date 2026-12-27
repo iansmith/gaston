@@ -13,7 +13,7 @@ import (
 // <string.h> does with <stddef.h>.
 func TestBuiltinHeadersTwice(t *testing.T) {
 	bin := driverBin(t)
-	for _, name := range slices.Sorted(maps.Keys(builtinHeaders)) {
+	for _, name := range slices.Sorted(maps.Keys(allBuiltinHeaders())) {
 		inc := "#include <" + name + ">\n"
 		// The gaston beside this test has no libc/, so these are the built-in
 		// ones.
