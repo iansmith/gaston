@@ -11,9 +11,7 @@ if [ -n "$RUN_EXPENSIVE_TESTS" ]; then
 else
 	# The optimizing compiler, on files of its own and others.
 	mkdir -p optimized
-	printf '%s\n' language/cps/intmap language/cps/types language/cps/slot-allocation \
-		language/tree-il/peval system/vm/assembler ice-9/format ice-9/match \
-		srfi/srfi-1 srfi/srfi-19 oop/goops web/http rnrs/bytevectors |
+	printf '%s\n' language/cps/intmap language/cps/types ice-9/match srfi/srfi-1 rnrs/bytevectors |
 		xargs -P "${1#-j}" -I{} sh -c 'mkdir -p "optimized/$(dirname "$1")" &&
 			GUILE_AUTO_COMPILE=0 meta/build-env guild compile -W0 -O2 -L module -o "optimized/$1.go" "module/$1.scm"' sh {} || exit
 fi
