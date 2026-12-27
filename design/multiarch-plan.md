@@ -32,67 +32,133 @@ byte-identical to the base.
 Stay in `package main`. Splitting into Go packages would export most of the IR and AST and turn a
 reviewable move into a rewrite; the boundary test (section 5) enforces the layering instead.
 
+The contract is `target.go`, whose comments are the authority. In short:
+
 ```go
 type target struct {
-    name, triple string          // "aarch64", "aarch64-linux-musl"
-    machine      elf.Machine
-    code         codeArch
-    asm          asmArch
-    link         linkArch
-    front        frontArch
+    name, title       string        // "aarch64", "AArch64"; triple(musl) and findTarget(name) go with it
+    machine           elf.Machine   // checkMachine refuses the files of another one
+    emulations        []string      // of the linker's -m
+    codeAlign, maxPage uint64
+    facts             typeFacts     // plain char
+    code codeArch; asm asmArch; link linkArch; front frontArch
 }
 
-type codeArch interface {        // IR in; bytes, symbols and relocations out
-    genCode(in codeInput) (*codeResult, error)
-    genText(irp *IRProgram, w io.Writer) error   // the Plan 9 text mode
+type codeArch interface {           // IR in; bytes, symbols and relocations out
+    genCode(in *codeInput) (*codeResult, error)          // the functions of one section
+    checkText(irp *IRProgram) error                      // the Plan 9 text mode, -asm
+    genText(irp *IRProgram, w io.Writer) error
 }
-// codeResult: text []byte; labels and function ends as BYTE offsets; relocations as
-// {off, type, symbol, addend} in emission order (the order is part of the output).
+// codeResult: text []byte; align; labels, ends, used; refs []codeRef{off, rtype, addend, kind, name}
+// in the order of their offsets, which the order of the symbols follows from.
 
 type asmArch interface {
-    instruction(s *asmScanner, at int, name string) (asmInst, *asmError)
-    encode(i *asmInst, place asmLoc) (code []byte, fix []asmFix, err *asmError)
-    directives() map[string]asmDirective         // .inst, .tlsdesccall, .arch, literal pools
+    instruction(s *asmScanner, at int, name string) (asmInsn, *asmError)
+    directives() map[string]asmDirective
     dataReloc(size int, pcrel bool) (uint32, bool)
     relocNamed(name string) (uint32, bool)
     nops(from uint64, n int) []byte
-    cfi() cfiInfo                                // register names, CFA start, return column, code align
-    operands() asmOperandRules                   // inline asm: constraints, registers, modifiers, clobbers
+    cfi() *cfiFacts
+    operands() asmOperandRules                           // what an asm statement of C may ask for
+}
+type asmInsn interface {            // an instruction that has been read
+    pending() bool; resolve() *asmError
+    sizes() []int                                        // the lengths it can have, the shortest first
+    encode(size int) ([]byte, []asmFix, *asmError)
 }
 
 type linkArch interface {
-    classify(rtype uint32) relocClass            // call, branch, abs, pcrel, GOT, TLS LE/IE/GD/DESC, none
-    apply(text []byte, off uint64, rtype uint32, place, target uint64) error
-    relax(text []byte, off uint64, rtype uint32, to relaxKind) (uint32, error)   // may edit earlier bytes
-    dyn() dynRelocs                              // GLOB_DAT, RELATIVE, JUMP_SLOT, COPY, TPREL, DTPMOD, TLSDESC
-    plt() pltShape                               // header/entry sizes, write(header|entry), .got.plt layout
-    tpOffset(vaddr, align uint64) uint64         // TLS variant I or II
-    routines(want routineSet) ([]linkRoutine, error)  // _start, musl primitives, atomics, quad, ldso
-    fixups(text []byte, base uint64, objs []*objFile) ([]byte, error)            // erratum 843419
+    classify(rtype uint32) relocInfo                     // {class, size, align, plain, near}
+    relocName(rtype uint32) string
+    canApply(text []byte, off uint64, rtype uint32, form linkForm) bool
+    apply(text []byte, off uint64, rtype uint32, form linkForm, place, target uint64) error
+    dyn() *dynRelocs; plt() *pltShape
+    tpOffset(vaddr, size, align uint64) uint64
     loader() string
+    routines(set routineSet, needs routineNeeds) []linkRoutine
+    room(text []byte, base uint64, objs []*objFile, mode repairMode) uint64
+    repair(text []byte, base uint64, objs []*objFile, spare uint64, mode repairMode) (uint64, error)
 }
 
-type frontArch interface {       // what the C front end asks about the target
-    macros() string                              // predefined macros, with the features in force
-    vaList() *StructDef                          // __builtin_va_list
-    classify(t TypeKind, tag string, defs map[string]*StructDef) abiType  // argument and result passing
-    options() targetOptions                      // -march, -mcpu, -mtune, target attribute and pragma
-    headers() map[string]string                  // <arm_neon.h> and the like
-    builtins() targetBuiltins                    // intrinsics and target builtins, target attributes
-    typeFacts() typeFacts                        // char signedness, long double format, vector and max alignment
+type frontArch interface {
+    reset(); machineOption(o *options, arg, rest string) error
+    macros() string; headers() map[string]string
+    vaList() *StructDef
+    argByRef(tag string, defs map[string]*StructDef) bool
+    resultByRef(tag string, defs map[string]*StructDef) bool
+    builtins() targetBuiltins                            // declare, typeUsed, parsed, check, gen
 }
 ```
 
-These are a starting point; the contract agent settles the signatures. Rules it must meet:
+What differs from the first sketch, and why:
 
-1. Offsets are bytes everywhere outside arm64 files. arm64's own `codeBuilder` may keep words inside.
+- `asmInsn` is an interface and not a structure: what an operand is differs from target to target. `encode` takes
+  a size and no place. The assembler gives the place to `apply`, which also says whether a short form reaches.
+- `relax` became `linkForm`, an argument of `apply` and `canApply`. The linker decides between forms before the
+  layout, since a load that becomes an address needs no GOT slot, so there has to be a question without an effect.
+- `fixups` became `room` and `repair`: the space is needed before the layout and the addresses after it.
+- `tpOffset` takes the size of the segment as well, which TLS variant II needs.
+- `classify` of the front end became `argByRef` and `resultByRef`, all that irgen asks. Which registers an argument
+  goes to stays in the code generator. `options()` became `machineOption` and `reset`.
+
+The rules it was written to:
+
+1. Offsets are bytes everywhere outside arm64 files. arm64's own `codeBuilder` keeps words inside;
+   `codeBuilder.result` turns them into a `codeResult`.
 2. A relocation type is an opaque number to neutral code, which asks `classify`.
 3. Policy stays neutral: preemption, copy relocations, GOT/PLT allocation, `-Bsymbolic`, visibility,
    versions, RELRO. Only encodings, numbers and shapes are arm64's.
-4. On paper it must fit x86-64 (1-15 byte instructions, addend -4, GOTPCRELX rewriting the opcode before
-   the field, TLS variant II, branch relaxation) and riscv64 (paired relocations, linker relaxation that
-   shrinks text). A table of both goes in the contract commit. Nothing is built for them.
+4. On paper it must fit x86-64 and riscv64: see the table. Nothing is built for them.
 5. No hook without a caller now. No per-instruction interface.
+
+**Rule 5 is not met yet.** Thirteen methods have no neutral caller, since the caller is one of the large
+conversions left to the lanes. `pendingHooks` in `boundary_list_test.go` lists them, and the test fails when one gets
+a caller and stays listed, or loses its caller. `target_test.go` tries `genCode`, `apply` and `routines` by themselves.
+
+| Lane | Hooks it has to call |
+|---|---|
+| ASM | `instruction`, `directives`, the four of `asmInsn`; `apply` for what `near` marks |
+| CODE | `genCode` |
+| LINK | `apply`, `canApply`, `routines`, `room`, `repair`; also `pltShape.write`, a field that the test does not see |
+| FRONT | `headers` |
+
+`--target=NAME` takes `aarch64-linux-gnu`, `aarch64-linux-musl` and `aarch64`. It selects the machine only. The C library stays
+`-musl`'s choice and `-dumpmachine` follows that one, as before. The last `--target=` counts, wherever it stands.
+
+### Other machines on paper
+
+| Hook | x86-64 | riscv64 |
+|---|---|---|
+| `codeResult`, `codeRef` | any offset; addend -4 or less for fields before the end of the instruction | the low half of a pair refers to the label of its `auipc`: **a new `refKind`** for a label of the code |
+| `instruction`, `encode` | 1 to 15 bytes; `asmFix.off` within the instruction | 2 or 4 bytes; a macro instruction such as `call` is 8 with one relocation |
+| `sizes` | `jcc` and `jmp`: 2, or 6 and 5; the short one if `apply` reaches | a branch out of reach is an inverted one and `jal`: 4, 8 |
+| `directives` | `.word` has 2 bytes there, so the neutral list must not decide it; `.code64` | `.option`, `.attribute`; `.option push` keeps state in the assembler |
+| `dataReloc`, `relocNamed` | `R_X86_64_64`, `32`, `16`, `8`, `PC32`, `PC64` | `R_RISCV_64`, `32`; **a difference of labels** is `ADD`+`SUB`, two relocations, when text can shrink. Without relaxation it is a constant |
+| `nops` | the long nops | `c.nop` and `nop` |
+| `cfi` | code align 1, column 16, CFA `rsp`+8, `start` has the return address at -8 | code align 1 or 2, column 1, CFA `sp`+0 |
+| `operands` | `a b c d S D`, `q`, `x`; modifiers `b w k q h` | `f`, `I`, `J`, `K`, `A`; `z` |
+| `classify` | `PC32` PC, `PLT32` Call, `GOTPCRELX` GOT, `TPOFF32` TPLocal, `GOTTPOFF` TPSlot, `GOTPC32_TLSDESC` and `TLSDESC_CALL` TLSDesc. The general dynamic form (`TLSGD`), which gcc uses unless told otherwise, is **a new class** with two slots | `CALL_PLT` Call, `BRANCH` Branch, `GOT_HI20` GOT, `TPREL_HI20` TPLocal. `PCREL_LO12` is **a new class**: the linker finds the relocation at the label and gives `apply` its place and target. `RELAX` and `ALIGN` need one that is ignored |
+| `canApply` | is it `mov` or `call`/`jmp` through the slot? | only forms that the pair allows |
+| `apply` | `GOTPCRELX` with `formDirect` makes `mov` `lea`, in the bytes before `off`; the addend is in `target` | `auipc`+`jalr` is one relocation of 8 bytes |
+| `dyn` | `64`, `GLOB_DAT`, `JUMP_SLOT`, `RELATIVE`, `COPY`, `TPOFF64`, `TLSDESC` | `globDat` is `R_RISCV_64`, the same as `abs`; `TLSDESC` is recent, `DTPMOD` and `DTPREL` would be **new fields** |
+| `plt` | header 16, entry 16; `lazy` is the entry + 6, not the header | header 32, entry 16; `gotHeader` 16 |
+| `tpOffset` | variant II: negative, needs `size` | variant I with nothing before the segment |
+| `routines` | `_start`, `setjmp`, `__restore_rt`, `clone`; no `flag` | the same; `flag` unused |
+| `room`, `repair` | 0 and nothing | deleting text is not possible with it. Shrinking is optional, but `ALIGN` is not: the padding has to be cut, or **the assembler must not make it** |
+| `loader`, `emulations` | `/lib/ld-musl-x86_64.so.1`; `elf_x86_64` | `/lib/ld-musl-riscv64.so.1`; `elf64lriscv` |
+| `vaList` | 24 bytes, but an **array of one**, which decays as a parameter | `void *`, **no structure at all** |
+| `argByRef`, `resultByRef` | never; for class MEMORY | over 16 bytes, both |
+| `charSigned` | yes | no |
+
+What the interfaces do not have, then, and a second target would add:
+
+- a fact for the form of `va_list` (structure, array of one, pointer), and its handling in the front end, which today takes it for a
+  structure in every place (varargs.go, builtindecl.go, attrtype.go, semcheck.go, irgen.go): both machines;
+- a class for general dynamic TLS and the two numbers of the loader for it: x86-64 and riscv64, to link the objects of other compilers;
+- for riscv64 a reference to a label of the code, the class of the paired low half, a class that is ignored, and a decision on `ALIGN`.
+
+These are additions; no signature above would change for them. The table was written from knowledge of the ABIs, without their documents
+at hand, and nobody has run any of it. The critic should check the numbers that matter to it.
 
 ## 3. Agents
 
@@ -125,16 +191,29 @@ PROBE is written against the contract, not the lanes, so it reports contract fla
 
 ### Ownership
 
+Every .go file that is no test is in one row.
+
 | Lane | Owns |
 |---|---|
-| ASM | asm*.go except asmstmt/asmunit/asmgoto code emission; simdenc.go, quadasm.go; asm*_test.go |
-| CODE | elfgen.go, arm64.go, arm64enc.go, arm64abienc.go, valueenc.go, callconv.go, varargs.go (emission), atomics.go (emission), half.go, nestedgen.go, setjmpbuiltin.go, frameshare.go, funcalign.go, instrument.go, vectorgen.go, objgen.go, and the `elfGen` methods in asmstmt/asmunit/asmgoto |
-| LINK | linker.go, link*.go, relink.go, dyn*.go, pic.go, tls.go, erratum.go, muslprims.go, ldsoprims.go, lseatomics.go, quadrt.go, clearcache.go, environ.go, initfini.go, nestedlink.go, and the runtime routines split out of elfgen.go |
-| FRONT (after CODE) | abi.go, neon*.go, armfeature.go, half.go's macros, vector.go, the target parts of varargs.go, preproc.go, identity.go, flags.go, attrs.go, stdattr.go, hasattr.go, builtins.go, mathflags.go, clearcache.go's names, pragmacpp.go, sysroot.go and internal/muslsrc's arch overlay |
+| Contract, then frozen | arm64code.go, arm64reloc.go, arm64target.go, build.go, driver.go, main.go, target.go; target_test.go, boundary_test.go |
+| ASM | arm64operands.go, arm64targetasm.go, asmcfi.go, asmdirective.go, asmdriver.go, asmexpr.go, asmfile.go, asmmacro.go, asmparse.go, asmreloc.go, asmsysregs.go, asmtable.go, asmtablebase.go, asmtablefp.go, asmtablesimd.go, asmunit.go, quadasm.go, simdenc.go; asm*_test.go |
+| CODE | arm64.go, arm64abienc.go, arm64asmstmt.go, arm64atomics.go, arm64builtins.go, arm64enc.go, arm64frame.go, arm64nested.go, arm64targetcode.go, asmgoto.go, asmstmt.go, atomics.go, callconv.go, elfgen.go, frameshare.go, funcalign.go, instrument.go, nestedgen.go, objgen.go, setjmpbuiltin.go, valueenc.go, vectorgen.go |
+| LINK | arm64link.go, arm64pic.go, arm64runtime.go, arm64targetlink.go, clearcache.go, dynlib.go, dynlink.go, dynopt.go, dynout.go, dynversion.go, environ.go, erratum.go, execsections.go, initfini.go, ldsoprims.go, linkchunk.go, linker.go, linkflags.go, linkmap.go, linkreloc.go, lseatomics.go, muslprims.go, nestedlink.go, pic.go, quadrt.go, relink.go, tls.go |
+| FRONT (after CODE) | abi.go, arm64front.go, arm64targetfront.go, armfeature.go, ast.go, attrs.go, builtins.go, excess.go, flags.go, half.go, hasattr.go, identity.go, irgen.go, irstruct.go, layout.go, lexer.go, mathflags.go, neon.go, neontable.go, neontype.go, pragmacpp.go, preproc.go, stdattr.go, sysroot.go, transparentunion.go, varargs.go, vector.go; internal/muslsrc's arch overlay |
 | PROBE | new `probe*_test.go` only |
-| Contract, then frozen | target.go, the file with codeBuilder, the relocation constants, `--target=` in driver.go |
+| neutral, nobody edits | absbuiltin.go, alias.go, arfmt.go, arrayquals.go, asm.go, asmaggregate.go, atomictype.go, attrplace.go, attrtype.go, bigconst.go, bigmath.go, binconst.go, blockscope.go, bool23.go, builtindecl.go, c90.go, callcheck.go, caserange.go, cleanup.go, clearpadding.go, comments.go, compat.go, complex.go, complexbuiltin.go, complexfold.go, complexint.go, complexrt.go, composite.go, condfold.go, const128.go, constexpr.go, constexpr23.go, constobject.go, copyattr.go, cstd.go, deadcode.go, decl.go, deps.go, digitsep.go, discard.go, enum23.go, enumforward.go, enumvalue.go, escrange.go, evalwarn.go, exprnode.go, externinit.go, filefunc.go, fpclassify.go, fpcompare.go, fpconst.go, functype.go, generic.go, globals.go, gnuc.go, hasop.go, identopts.go, implicitfn.go, initplan.go, inlinefn.go, inlinegnu.go, intconst.go, ir.go, keywords.go, lexscope.go, libattrs.go, localaddr.go, locallabel.go, longlong.go, longlong90.go, lvalue.go, macrospace.go, mainfn.go, mathfold.go, mathquad.go, muslbucket.go, names.go, nested.go, noreturn.go, noreturnwarn.go, nullptr23.go, numsuffix.go, objsize.go, offsetof.go, oldc.go, oldpp.go, ondemand.go, operands.go, params.go, paramtag.go, parseconst.go, parser.go, pedwarn.go, ppoutput.go, pragmapack.go, pragmasym.go, pragmavis.go, prefixes.go, proto23.go, prototype.go, quad.go, quadgen.go, rodata.go, roundbuiltin.go, runtime.go, searchpath.go, selfinit.go, semcheck.go, srcpos.go, staticfn.go, storage.go, strfold.go, strictproto.go, strlit.go, tagkind.go, tagname.go, typeofunqual.go, ucn.go, undef.go, underspec.go, unusedresult.go, valuecheck.go, valuesem.go, vaopt.go, vectorbuiltin.go, vlainit.go, vlascope.go, vlawarn.go, vmcheck.go, vmir.go, vmlayout.go, vmreturn.go, warnnames.go, warnopts.go, wideformat.go |
 
-LINK owns pic.go and tls.go whole, although they emit code: the choice of model, the sequence, the
+- The adapter is a file for each lane, `arm64target{code,asm,link,front}.go`: a lane puts its real code behind the hook there and nobody else
+  is in that file. `codeBuilder.result` in arm64code.go is frozen with the rest of codeBuilder.
+- driver.go and main.go are frozen but for two lines of LINK's, the field `a53Fix` and the use of `linkA53Fix`.
+- `boundary_list_test.go` belongs to all lanes. Each edits only its own part, and only takes away.
+- half.go and varargs.go are FRONT's alone: their A64 halves are in arm64builtins.go.
+- clearcache.go is LINK's whole, its names too.
+- The boundary test classes some files as neutral that still have an arm64 half: asmparse.go, asmdirective.go, asmfile.go (ASM), objgen.go,
+  vectorgen.go (CODE), linker.go, dynlink.go, dynout.go (LINK), preproc.go (FRONT). What a lane moves out goes to a file named `arm64*.go`.
+  Never `*_arm64.go`, which Go reads as a build constraint.
+
+LINK owns pic.go, tls.go and arm64pic.go whole, although they emit code: the choice of model, the sequence, the
 relocation and the linker's relaxation have to agree, so one agent holds all four. CODE calls them.
 A contract change after the freeze is a written request to the orchestrator, who applies it to all lanes.
 
@@ -197,6 +276,9 @@ Equal bytes alone would also be true of an interface nobody goes through. Three 
    reach the right addresses. An arm64 assumption left in neutral code breaks it.
 2. **Boundary test.** With go/types over the package: a neutral file may not use an identifier declared in an
    arm64 file, except through `arm64Target`. Exceptions are a list with a reason for each, which may only shrink.
+   At the freeze there are 215: ASM 20, CODE 43, LINK 119, FRONT 31, and 2 words of help texts that stay. It also looks for the
+   machine's name in string literals. It does not see a bare 4, a word index, a register number or A64 text such as that of
+   `simdOperators` in vectorgen.go: those are for the probe and the skeptic.
 3. **The option.** `--target=aarch64-linux-musl` and `aarch64-linux-gnu` give the bytes of no option (G1 is run both
    ways); any other name is an error that lists the targets there are. Objects of another machine are still refused.
 

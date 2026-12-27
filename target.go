@@ -381,7 +381,8 @@ type frontArch interface {
 	macros() string
 	// headers are the ones that only this target has, by name.
 	headers() map[string]string
-	// vaList is the type behind __builtin_va_list, a structure or an array of one.
+	// vaList is the structure that __builtin_va_list is. A machine where it is an
+	// array of one structure, or a pointer, needs a fact more (the plan's table).
 	vaList() *StructDef
 	// argByRef reports whether the argument, a struct, is replaced by the address
 	// of a copy, and resultByRef whether the caller gives a function the address
