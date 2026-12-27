@@ -47,6 +47,7 @@ type irGen struct {
 	asmShared       bool              // the text of an asm may depend on an earlier one
 	vmHeld          int                 // the values of statement expressions that are allocated until a user releases them (vmir.go)
 	vmHold          bool                // the user of the expression being generated releases what it leaves in vlas (vmir.go)
+	vmResults       map[*Node]IRAddr    // where the calls being generated have their results that are VM structures (vmreturn.go)
 	nest            *nestInfo           // of the current function, if it is nested or has nested ones (nestedgen.go)
 	nestUsed        []*nestInfo         // nested functions to generate without a reference
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
@@ -556,6 +557,9 @@ func (g *irGen) genStmt(n *Node) {
 		if len(n.Children) > 0 {
 			// Struct-by-value return: emit IRReturn with TypeHint=TypeStruct.
 			if g.fn.ReturnType == TypeStruct {
+				if g.returnRunTime(n.Children[0]) {
+					return
+				}
 				g.emitReturn(Quad{Op: IRReturn, TypeHint: TypeStruct,
 					Src1: g.genStructValue(n.Children[0]), StructTag: g.fn.ReturnStructTag})
 				return
@@ -1184,6 +1188,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 	if g.returnsTwice(n.Name) {
 		g.fn.ReturnsTwice = true
 	}
+	g.runTimeResult(n)
 	// Phase 1: materialize all args (inner calls complete here, draining pendingParams).
 	slots := g.collectCallArgs(n.Children, n.Callee)
 	// Phase 2: emit IRParams for THIS call only, and the call.
@@ -1476,6 +1481,7 @@ func (g *irGen) genFuncPtrCall(n *Node) IRAddr {
 	fpVal := g.newTemp()
 	g.emit(Quad{Op: IRCopy, Dst: fpVal, Src1: fpAddr})
 
+	g.runTimeResult(n)
 	// Phase 1: materialize all args (inner calls complete here).
 	slots := g.collectCallArgs(n.Children, n.Callee)
 	// Phase 2: emit IRParams for THIS call only, and the call.
@@ -1492,6 +1498,7 @@ func (g *irGen) genIndirectCall(n *Node) IRAddr {
 	// Evaluate callee expression to get the function pointer value.
 	fpVal := g.genExpr(n.Children[0])
 
+	g.runTimeResult(n)
 	args := n.Children[1:]
 	slots := g.collectCallArgs(args, n.Callee)
 	return g.finishCall(Quad{Op: IRFuncPtrCall, Src1: fpVal}, n, slots)

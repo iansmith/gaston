@@ -35,6 +35,9 @@ func abiTypeOf(t TypeKind, tag string, structDefs map[string]*StructDef) abiType
 }
 
 func abiStructType(tag string, structDefs map[string]*StructDef) abiType {
+	if sd := structDefs[tag]; sd != nil && sd.SizeVar != "" {
+		return abiType{elem: 8, n: 1, size: 8, align: 8, byRef: true} // whatever the size turns out to be
+	}
 	size := structSize(tag, structDefs)
 	if size == 0 {
 		return abiType{}

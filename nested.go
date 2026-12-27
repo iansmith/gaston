@@ -191,6 +191,15 @@ func (l *lexer) nestedPrototype(ds *DeclSpec, d *Declarator, ct *CType) *nestInf
 	return &nestInfo{attrs: known.attrs, label: known.label}
 }
 
+// nestedAttr reports whether n declares a nested function, which can have the
+// attribute a though it is not global.
+func (l *lexer) nestedAttr(n *Node, a declAttr) bool {
+	if n.Kind != KindFunDecl || len(l.nest.blocks) == 0 || l.nest.blocks[len(l.nest.blocks)-1][n.Name] == nil {
+		return false
+	}
+	return a.kind == attrSection || a.kind == attrConstructor || a.kind == attrDestructor
+}
+
 // declaresNested reports whether a declaration in a block (block is true) of
 // something of type ct is that of a nested function.
 func (ds *DeclSpec) declaresNested(ct *CType, block bool) bool {
@@ -261,11 +270,11 @@ func (l *lexer) endNestBlock() {
 
 // nestResolver is the part of scopeResolver that is about nested functions.
 type nestResolver struct {
-	cur    *nestInfo       // of the function being resolved, if it has some or is one
+	cur    *nestInfo            // of the function being resolved, if it has some or is one
 	owner  map[string]*nestInfo // unique name -> the function that declares it
-	lifted []*Node         // the nested definitions of the current function of the file
-	n      int             // the last number given to a name in such a function
-	labels map[string]string   // the symbols of nested functions with an asm label
+	lifted []*Node              // the nested definitions of the current function of the file
+	n      int                  // the last number given to a name in such a function
+	labels map[string]string    // the symbols of nested functions with an asm label
 }
 
 // hasNested reports whether a function is defined in n.
@@ -350,6 +359,10 @@ func (r *scopeResolver) nestedFunction(n *Node) *Node {
 
 	outer := r.nests.cur
 	in := n.Nest
+	n.SectionName = in.attrs.Section
+	if n.Target == nil {
+		n.Target = in.attrs.target
+	}
 	in.name, in.parent = name, outer
 	outer.children = append(outer.children, in)
 	r.nests.cur = in

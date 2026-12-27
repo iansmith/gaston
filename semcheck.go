@@ -69,6 +69,7 @@ type symTable struct {
 	objSizes    []objSizeCall           // the calls of __builtin_object_size, see objsize.go
 	symAttrs    map[string]*SymbolAttrs // the program's, by symbol name
 	alignedFuncs map[string][]*Node     // declarations of functions, by name: see alignHere
+	nest        *nestInfo               // of the function being checked (nestedgen.go)
 	nestedNames int                     // while parsing: given to nested functions in operands of typeof (nested.go)
 }
 

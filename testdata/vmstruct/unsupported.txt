@@ -1,16 +1,6 @@
 # Programs that gcc 13 accepts, or crashes on, and gaston refuses with the message above.
-= a call that returns an object of 'struct A', whose size is known only at run time, is not supported
+= an operand of ?: that is a call that returns an object of 'struct A', whose size is known only at run time, is not supported
 void f(int n) { struct A { int a[n]; } a, c; struct A (*g)(void) = 0; c = n ? a : g(); }
-int f(int n) { struct A { int a[n]; }; struct A (*g)(void) = 0; return g().a[1]; }
-void f(int n) { struct A { int a[n]; int k; }; struct A (*g)(void) = 0; g(); }
-int f(int n) { struct A { int a[n]; int k; }; struct A (*g)(void) = 0; return g().k; }
-int f(int n) { struct A { int a[n]; int k; }; struct A (*g)(void) = 0; return sizeof g(); }
-void f(int n) { struct A { int a[n]; }; struct A (*g)(void) = 0; void (*h)(struct A) = 0; h(g()); }
-= a call that returns an object of 'struct S', whose size is known only at run time, is not supported
-void f(int n) { struct S { int a[n]; }; struct S (*g)(void) = 0; struct S s; s = g(); }
-int f(int n) { struct S { int a[n]; }; struct S (*g)(void) = 0; return g().a[0]; }
-void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S (*f)(void) = 0; f(); }
-void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S (*f)(void) = 0; (void)sizeof f(); }
 = a cast to 'union U', whose size is known only at run time, is not supported
 void f(int n) { union U { int a[n]; int c; } u; u = (union U)n; }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; union U { S x; int k; } u; u = (union U)s; }
@@ -40,8 +30,6 @@ void f(int n) { switch (n) { struct S { int a[n]; }; case 1: ; } }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_printf("", s); }
 = the use of an _Atomic object of 'struct S', whose size is known only at run time, is not supported
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Atomic(S) *t = 0; (void)sizeof *t; }
-= this use of the value of 'struct S', whose size is known only at run time, is not supported
-void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; return s; }
 = variable-sized object 'b' cannot be initialized
 void f(int n) { struct A { int a[n]; } a; __auto_type b = a; }
 = variable-sized object 't' cannot be initialized

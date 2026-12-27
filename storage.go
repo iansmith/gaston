@@ -129,7 +129,7 @@ func (st *symTable) checkRegisterArray(n *Node, errs *[]string) {
 	if n.Type != TypeIntArray || !isLvalueForm(n) {
 		return
 	}
-	if name := st.registerVar(n); name != "" {
+	if name := st.registerVar(n); name != "" && !st.nestedRegister(n) {
 		*errs = append(*errs, fmt.Sprintf("address of register variable '%s' requested", name))
 	}
 }

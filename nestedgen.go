@@ -40,9 +40,9 @@ import (
 // gcc, no cleanup of a variable is called on the way.
 
 const (
-	nestChain    = "#chain"  // the frame base of the enclosing function
-	nestTramp    = "#tramp." // + the function: its trampoline
-	nestPad      = "#pad."   // + the label: the address of its landing pad
+	nestChain    = "#chain"   // the frame base of the enclosing function
+	nestTramp    = "#tramp."  // + the function: its trampoline
+	nestPad      = "#pad."    // + the label: the address of its landing pad
 	nestSP       = "#nestsp." // + a number of live arrays: the stack pointer
 	nestPadLabel = "nonlocal_"
 	trampSize    = 32
@@ -56,41 +56,34 @@ const (
 // own declarations for those in it.
 func (st *symTable) enterNest(n *Node) (leave func()) {
 	in := n.Nest
+	st.nest = in
 	if in == nil {
 		return func() {}
 	}
 	if in.parent != nil {
 		maps.Copy(st.locals, in.parent.entries)
 	}
-	return func() {
-		in.entries = st.locals
-		if in.parent != nil {
-			st.nestedRegisters(n)
-		}
-	}
+	return func() { in.entries = st.locals }
 }
 
-// nestedRegisters gives gcc's warning for the variables declared register of an
-// enclosing function that the nested function n uses.
-func (st *symTable) nestedRegisters(n *Node) {
-	said := make(map[string]bool)
-	var walk func(*Node)
-	walk = func(c *Node) {
-		if c == nil {
-			return
-		}
-		if e := n.Nest.entries[c.Name]; c.Kind == KindVar && e != nil && e.register && !n.Nest.vars[c.Name] && !said[c.Name] {
-			said[c.Name] = true
-			outer := st.pos
-			st.pos = c.Pos
-			st.warn("register variable " + sourceName(c.Name) + " used in nested function")
-			st.pos = outer
-		}
-		for _, c := range c.Children {
-			walk(c)
-		}
+// outerName reports whether name is that of a variable or label of an enclosing
+// function, which outlives the call of the one being checked.
+func (st *symTable) outerName(name string) bool {
+	return st.nest != nil && st.nest.parent != nil && !st.nest.vars[name]
+}
+
+// nestedRegister gives gcc's warning for the address of a variable declared
+// register that a nested function uses, and reports whether n is one: only the
+// address of any other is an error.
+func (st *symTable) nestedRegister(n *Node) bool {
+	for n.Kind == KindFieldAccess || n.Kind == KindIndexExpr {
+		n = n.Children[0]
 	}
-	walk(n.Children[len(n.Children)-1])
+	if st.nest == nil || n.Kind != KindVar || !st.outerName(n.Name) && !st.nest.captured[n.Name] {
+		return false
+	}
+	st.warnValue(n, "register variable "+sourceName(n.Name)+" used in nested function")
+	return true
 }
 
 // isNested reports whether name is that of a nested function: its address is
@@ -260,7 +253,7 @@ func linkNests(p *IRProgram) {
 		return
 	}
 	const none = 1 << 30
-	need := make(map[*nestInfo]int)      // the depth of the outermost frame that the function uses
+	need := make(map[*nestInfo]int)          // the depth of the outermost frame that the function uses
 	calls := make(map[*nestInfo][]*nestInfo) // the nested functions that it calls or takes the address of
 	addressed := make(map[*nestInfo]bool)
 	for _, fn := range fns {
