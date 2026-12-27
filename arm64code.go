@@ -4,8 +4,10 @@
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
+	"sort"
 )
 
 type fixupKind int
@@ -369,4 +371,37 @@ func (cb *codeBuilder) alignCode(align int) {
 	for len(cb.instrs)*4%align != 0 {
 		cb.emit(encNOP())
 	}
+}
+
+// result is the code of cb as the neutral parts take it.
+func (cb *codeBuilder) result() *codeResult {
+	res := &codeResult{align: 4, labels: map[string]uint64{}, ends: map[string]uint64{}, used: cb.addrUsed}
+	for _, w := range cb.instrs {
+		res.text = binary.LittleEndian.AppendUint32(res.text, w)
+	}
+	for name, at := range cb.labels {
+		res.labels[name] = uint64(at) * 4
+	}
+	for name, at := range cb.funcEnds {
+		res.ends[name] = uint64(at) * 4
+	}
+	add := func(at int, rtype uint32, kind refKind, name string) {
+		res.refs = append(res.refs, codeRef{off: uint64(at) * 4, rtype: rtype, kind: kind, name: name})
+	}
+	for _, ref := range cb.tlsRefs {
+		for _, r := range ref.relocs() {
+			add(ref.at+r.at, r.rtype, refThread, ref.sym)
+		}
+	}
+	kinds := map[addrKind]refKind{addrOfGlobal: refVar, addrOfString: refString, addrOfFunc: refFunc}
+	for _, ref := range cb.addrRefs {
+		for _, r := range ref.relocs() {
+			add(ref.at+r.at, r.rtype, kinds[ref.kind], ref.name)
+		}
+	}
+	for _, ref := range cb.externBLs {
+		add(ref.at, rAArch64Call26, refCall, ref.sym)
+	}
+	sort.SliceStable(res.refs, func(i, j int) bool { return res.refs[i].off < res.refs[j].off })
+	return res
 }
