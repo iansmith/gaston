@@ -37,7 +37,7 @@ var neonTypes = sync.OnceValue(func() map[string]*vecType {
 		size, _ := scalarSize(e.kind)
 		for _, bytes := range []int{8, 16} {
 			name := fmt.Sprintf("%sx%d_t", e.vector, bytes/size)
-			types[name] = &vecType{elem: leafCType(e.kind), n: bytes / size, neon: name}
+			types[name] = &vecType{elem: leafCType(e.kind), n: bytes / size, own: name, ownElem: strings.HasPrefix(name, "poly")}
 		}
 	}
 	return types
@@ -70,13 +70,13 @@ const (
 // declareNeonTypes gives the lexer gcc's internal names of the vector types.
 func (l *lexer) declareNeonTypes() {
 	for name := range neonTypes() {
-		l.typedefs[neonTypeName(name)] = structCType(neonTagPrefix + name)
+		l.typedefs[neonTypeName(name)] = structCType(ownVectorPrefix + name)
 	}
 }
 
 // usesNeonType is called with a typedef name that the program uses.
 func (l *lexer) usesNeonType(name string, ct *CType) {
-	if v := vectorCT(ct); v != nil && v.neon != "" {
+	if v := vectorCT(ct); v != nil && v.own != "" {
 		l.sym.useVector(ct.Tag)
 	}
 }

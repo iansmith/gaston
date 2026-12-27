@@ -78,7 +78,7 @@ func (s neonShape) ctype() *CType {
 		case s.count > 1:
 			ct = structCType(fmt.Sprintf("%sx%dx%d_t", e.vector, s.n, s.count))
 		case s.n > 0:
-			ct = structCType(fmt.Sprintf("%s%sx%d_t", neonTagPrefix, e.vector, s.n))
+			ct = structCType(fmt.Sprintf("%s%sx%d_t", ownVectorPrefix, e.vector, s.n))
 		}
 		switch s.ptr {
 		case "cp":

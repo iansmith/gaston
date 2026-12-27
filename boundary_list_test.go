@@ -22,7 +22,6 @@ type laneExceptions struct {
 var boundaryExceptions = []laneExceptions{
 	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
 		"muslsrc/muslsrc.go": `"aarch64"*18`,
-		"vector.go":          `neonType`,
 	}},
 	{"none", "it stays: help for people, which names the targets", map[string]string{
 		"build.go": `"arm64"`,
@@ -32,6 +31,4 @@ var boundaryExceptions = []laneExceptions{
 
 // pendingHooks are the hooks that no neutral file calls yet, for the lane that
 // is to call them. target_test.go tries those that work already.
-var pendingHooks = map[string]string{
-	"FRONT": "targetBuiltins.vector",
-}
+var pendingHooks = map[string]string{}
