@@ -342,21 +342,6 @@ func (g *irGen) genVectorCast(n *Node) IRAddr {
 	return g.loadMem(g.aggregatePtr(val), 0, n.Type)
 }
 
-// ── back end ──────────────────────────────────────────────────────────────────
-
-// emitSimd emits IRSimd.
-func (g *elfGen) emitSimd(q Quad) {
-	if stack, _ := g.emitArgs(); stack != 0 {
-		panic("elfgen: too many operands of " + q.Extra)
-	}
-	for _, line := range strings.Split(q.Extra, ";") {
-		if line = strings.TrimSpace(line); line != "" {
-			g.cb.emit(simdWord(line))
-		}
-	}
-	g.takeResult(q)
-}
-
 // asmVectorKind is a scalar type of the size of the vector e, by which an asm
 // statement moves it to and from a register, and 0 if e is not a vector that
 // has a register.

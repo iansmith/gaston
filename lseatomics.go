@@ -303,17 +303,3 @@ func withLSEInit(prims []muslPrim) []muslPrim {
 	}
 	return out
 }
-
-// emitAtomicCall emits the call of the helper for op on size bytes.
-func (g *elfGen) emitAtomicCall(op string, size int) {
-	g.emitHelperCall(lseHelper(op, size))
-}
-
-// emitHelperCall emits the call of the helper name.
-func (g *elfGen) emitHelperCall(name string) {
-	if g.isObjMode && !g.localFuncs[name] {
-		g.cb.emitBLextern(name)
-	} else {
-		g.cb.emitBL(name)
-	}
-}
