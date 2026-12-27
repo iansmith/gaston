@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -61,7 +62,8 @@ func another(change func(*target), f func() error) error {
 
 // ── the interpreter ───────────────────────────────────────────────────────
 
-// irMachine runs the IR of integers and structs. An address is an index of mem.
+// irMachine runs the IR of integers, float, double and structs. A floating value
+// is a word with the bits of the double. An address is an index of mem.
 // It follows the target in what a call does with a struct: with argByRef the
 // parameter is the object that the caller gave, so that a function that changes it
 // changes that of a caller which made no copy.
@@ -119,10 +121,16 @@ func (m *irMachine) bytes(at int64, size int) []byte {
 	return m.mem[at:][:size]
 }
 
+func floatWord(v float64) int64 { return int64(math.Float64bits(v)) }
+func wordFloat(w int64) float64 { return math.Float64frombits(uint64(w)) }
+
 func (m *irMachine) load(at int64, kind TypeKind) int64 {
 	size, ok := scalarSize(kind)
-	if !ok || size > 8 || isFPType(kind) {
+	if !ok || size > 8 || isFPType(kind) && kind != TypeFloat && kind != TypeDouble {
 		m.fail("load of the type %d", kind)
+	}
+	if kind == TypeFloat {
+		return floatWord(float64(math.Float32frombits(binary.LittleEndian.Uint32(m.bytes(at, 4)))))
 	}
 	var word [8]byte
 	copy(word[:], m.bytes(at, size))
@@ -135,8 +143,11 @@ func (m *irMachine) load(at int64, kind TypeKind) int64 {
 
 func (m *irMachine) store(at int64, kind TypeKind, v int64) {
 	size, ok := scalarSize(kind)
-	if !ok || size > 8 || isFPType(kind) {
+	if !ok || size > 8 || isFPType(kind) && kind != TypeFloat && kind != TypeDouble {
 		m.fail("store of the type %d", kind)
+	}
+	if kind == TypeFloat {
+		v = int64(math.Float32bits(float32(wordFloat(v))))
 	}
 	copy(m.bytes(at, size), binary.LittleEndian.AppendUint64(nil, uint64(v)))
 }
@@ -172,6 +183,8 @@ func (m *irMachine) place(f *irFrame, a IRAddr) (at int64, kind TypeKind) {
 func (m *irMachine) value(f *irFrame, a IRAddr) int64 {
 	if a.Kind == AddrConst {
 		return int64(a.IVal)
+	} else if a.Kind == AddrFConst {
+		return floatWord(a.FVal.float64())
 	}
 	at, kind := m.place(f, a)
 	if kind == TypeStruct {
@@ -269,6 +282,18 @@ func (m *irMachine) run(f *irFrame, byRef bool, result int64) int64 {
 			m.set(f, q.Dst, x())
 		case IRAdd:
 			m.set(f, q.Dst, x()+y())
+		case IRFCopy:
+			m.set(f, q.Dst, x())
+		case IRFAdd:
+			m.set(f, q.Dst, floatWord(wordFloat(x())+wordFloat(y())))
+		case IRFMul:
+			m.set(f, q.Dst, floatWord(wordFloat(x())*wordFloat(y())))
+		case IRIntToDouble:
+			m.set(f, q.Dst, floatWord(float64(x())))
+		case IRDoubleToInt:
+			m.set(f, q.Dst, int64(wordFloat(x())))
+		case IRFRound:
+			m.set(f, q.Dst, floatWord(float64(float32(wordFloat(x())))))
 		case IRMul:
 			m.set(f, q.Dst, x()*y())
 		case IRSignExtend, IRZeroExtend:
@@ -283,9 +308,9 @@ func (m *irMachine) run(f *irFrame, byRef bool, result int64) int64 {
 			m.set(f, q.Dst, address())
 		case IRGetAddr:
 			m.set(f, q.Dst, x()) // a variable that is no aggregate has the address
-		case IRFieldLoad:
+		case IRFieldLoad, IRFFieldLoad:
 			m.set(f, q.Dst, m.load(x()+y(), q.TypeHint))
-		case IRFieldStore:
+		case IRFieldStore, IRFFieldStore:
 			m.store(m.value(f, q.Dst)+y(), q.TypeHint, x())
 		case IRStructCopy:
 			copy(m.bytes(m.value(f, q.Dst), q.Src2.IVal), slices.Clone(m.bytes(x(), q.Src2.IVal)))
@@ -295,7 +320,7 @@ func (m *irMachine) run(f *irFrame, byRef bool, result int64) int64 {
 			if (x() != 0) == (q.Op == IRJumpT) {
 				pc = labels[q.Extra]
 			}
-		case IRParam:
+		case IRParam, IRFParam:
 			q.Src1 = IRAddr{Kind: AddrConst, IVal: int(x())}
 			m.params = append(m.params, q)
 		case IRCall:
@@ -447,6 +472,54 @@ int main(void) {
 }
 `
 
+// Floating arguments between integers, float as a parameter and promoted, more
+// than there are registers for on any machine, and through a list of each use.
+const probeVariadicFP = `
+#include <stdarg.h>
+struct hold { int n; va_list l; };
+struct two { double a; float b; };
+double next(va_list l) { return va_arg(l, double); }
+double by(va_list *l) { return va_arg(*l, double); }
+double half(float x, int n, ...) {
+	va_list l;
+	double s = x;
+	va_start(l, n);
+	while (n) {
+		s = s + va_arg(l, double);
+		s = s + va_arg(l, int) * 100;
+		n = n + -1;
+	}
+	va_end(l);
+	return s;
+}
+int mixed(int n, ...) {
+	struct hold h;
+	va_list k;
+	va_start(h.l, n);
+	va_copy(k, h.l);
+	double s = va_arg(h.l, double) * 2.0;     // 3
+	struct two t = va_arg(h.l, struct two);
+	s = s + t.a + t.b;                        // 3 + 20.25 + 0.75
+	s = s + by(&h.l);                         // 24 + 5
+	s = s + va_arg(h.l, long);                // 29 + 1000
+	s = s + va_arg(k, double) * 2.0;          // 1032
+	return (int)s;
+}
+int passed(int n, ...) {
+	va_list l;
+	va_start(l, n);
+	int s = (int)next(l);
+	return s * 10 + (int)va_arg(l, double);
+}
+int main(void) {
+	float f = 0.5f;
+	struct two t = { 20.25, 0.75f };
+	if ((int)(half(0.25f, 10, f, 1, 1.5, 2, f, 3, f, 4, f, 5, f, 6, f, 7, f, 8, f, 9, 1.25, 10) * 4.0) + -(5500 * 4 + 28)) return 1;
+	if (mixed(0, 1.5, t, 5.0, 1000L) + -1032) return 2;
+	return passed(0, 5.0, 6.5);
+}
+`
+
 // vaForms are the forms of a va_list. With an array a function reads from the list
 // of its caller.
 func vaForms() []struct {
@@ -546,6 +619,9 @@ var probeFrontMoreCases = []probeCase{
 	}},
 	{"va_list of each form", func(b *probeBench) error {
 		return forms(func(form string, passed int64) error { return b.runs(probeVariadic, passed) })
+	}},
+	{"va_list with floating arguments", func(b *probeBench) error {
+		return forms(func(form string, passed int64) error { return b.runs(probeVariadicFP, passed) })
 	}},
 	{"va_list refused", func(b *probeBench) error {
 		const start = "#include <stdarg.h>\nvoid f(int n, ...) { "
