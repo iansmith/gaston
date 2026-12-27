@@ -64,6 +64,10 @@ void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; const S t;
 = assignment of read-only location
 void f(int n) { struct S { const int a[n]; int k; } s; s.a[0] = 1; }
 void f(int n) { const struct S { int a[n]; int k; } s; s.a[0] = 1; }
+= assignment of read-only member 'i'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct B { char c[n]; const int i; } b; b.i = 3; }
+= assignment of read-only variable 'b'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct B { char c[n]; const int i; } b, c; b = c; }
 = assignment of read-only variable 's'
 void f(int n) { struct S { int a[n]; }; const struct S s; struct S t; s = t; }
 void f(int n) { struct S { const int a[n]; int k; } s, t; s = t; }
@@ -101,6 +105,9 @@ void f(int n) { struct S { int a[n]; int a; }; }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int x[n], x; } q; }
 = flexible array member 'f' is not at the end of the struct
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int f[]; int x[n]; } q; }
+= flexible array member 'x' does not have well defined padding bits for '__builtin_clear_padding'
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; S x[]; } w; __builtin_clear_padding(&w); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; int x[][n]; } w; __builtin_clear_padding(&w); w = w; }
 = function 'f' has a variably modified type
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S f(void); }
 = function 'g' has a variably modified type
@@ -164,6 +171,9 @@ void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S *p = &(s
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct Q { int x[n]; int f(int); } q; }
 = member 's' has incomplete type: undefined struct 'S'
 void f(int n) { struct S { int x[n]; struct S s; }; }
+= non-static initialization of a flexible array member
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; S x[]; } w = { 1, { } }; (void)w; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; S x[]; } w = { 1, { s } }; (void)w; }
 = not an integer constant expression: it depends on a value known only at run time
 void f(int n) { struct A { int a[n]; } __attribute__((aligned(n))) a; }
 void f(int n) { struct A { int a[n]; }; struct B { int k : sizeof(struct A); }; }
@@ -236,6 +246,7 @@ void f(int n) { switch (n) { struct S { int a[n]; } s; case 1: ; } }
 = syntax error
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __label__ x; goto x; x: ; }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __builtin_bit_cast(int, s); }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __typeof_unqual__(s) t; t = s; const S c = {}; __typeof_unqual__(c) d; d = c; (void)d; }
 = the conversion of 'struct A', whose size is known only at run time, is not supported
 int f(int n) { struct A { int a[n]; } a; return (_Bool)a; }
 = the conversion of 'struct S', whose size is known only at run time, is not supported
@@ -292,5 +303,6 @@ void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S t = s; }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; S t = { 1 }; }
 = variable-sized object 'w' cannot be initialized
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { S x; int k; } w = { s, 3 }; }
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; struct W { int k; S x[0]; } w = { 1 }; (void)w; w = w; }
 = weak declaration of 't' must be public
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; __attribute__((weak)) S t; }

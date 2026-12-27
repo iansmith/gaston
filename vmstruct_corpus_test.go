@@ -375,3 +375,20 @@ func TestRunTimeStructPedantic(t *testing.T) {
 		}
 	}
 }
+
+// TestRunTimeStructAlloca: alloca in an operand beside the value of such a
+// statement expression would be released with it. gcc keeps it; the code
+// generator finds this and refuses it.
+func TestRunTimeStructAlloca(t *testing.T) {
+	const head = "void f(int n, void (*g)()) { struct S { int a[n]; } s; "
+	dir := tree(t, map[string]string{
+		"beside.c": head + "g(({ struct S t; t = s; t; }), __builtin_alloca(9)); }\n",
+		"before.c": head + "g(__builtin_alloca(9), ({ struct S t; t = s; t; })); g(s, __builtin_alloca(9)); }\n",
+	})
+	for file, want := range map[string]string{"beside.c": "beside.c:1: alloca beside a statement expression", "before.c": ""} {
+		r := runIn(t, dir, driverBin(t), "-c", "-o", os.DevNull, file)
+		if (want == "") != (r.status == 0) || !strings.Contains(r.stderr, want) || strings.Contains(r.stderr, "goroutine") {
+			t.Errorf("%s: exit %d, want %q\n%s", file, r.status, want, r.stderr)
+		}
+	}
+}

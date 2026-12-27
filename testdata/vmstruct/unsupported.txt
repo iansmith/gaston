@@ -23,6 +23,8 @@ void f(int n) { struct A { int a[n]; int k; }; _Atomic struct A a = {}; }
 void f(int n) { struct S { int a[n]; }; _Atomic struct S s; }
 void f(int n) { struct S { int a[n]; }; _Atomic(struct S) s; }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Atomic S t; }
+= an _Atomic object of 'struct W', whose size is known only at run time, is not supported
+void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; _Atomic struct W { int k; S x[0]; } w; struct W v; v = w; w = v; }
 = an array in a statement expression with the value of 'struct S', whose size is known only at run time, is not supported
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int *q = ({ S t; t = s; t; }).a; (void)q; }
 void f(int n) { typedef struct S { char c; int a[n]; int z; } S; S s; int q = *(({ S t; t = s; t; }).a + 1); (void)q; }

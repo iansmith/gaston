@@ -64,14 +64,14 @@ func (g *irGen) usesHeld(n *Node) bool {
 // partOfHeld returns the value of n, for which usesHeld holds, and releases
 // the object.
 func (g *irGen) partOfHeld(n *Node) IRAddr {
-	depth := len(g.vlas)
+	use := g.beginUse()
 	v := g.holding(func() IRAddr { return g.loadLVal(g.genLVal(n)) })
 	if n.Type == TypeStruct {
 		slot := g.allocStructSlot(n.StructTag)
 		g.emit(Quad{Op: IRStructCopy, Dst: slot, Src1: v, Src2: constAddr(g.sizeof(typeOf(n)))})
 		v = slot
 	}
-	g.release(depth)
+	g.release(use)
 	return v
 }
 
@@ -85,11 +85,16 @@ func (g *irGen) holding(value func() IRAddr) IRAddr {
 	return v
 }
 
-// release releases all arrays and VM structures but the oldest depth ones,
-// which it knows to be allocated on every way to this place.
-func (g *irGen) release(depth int) {
-	g.releaseVLAs(depth)
-	g.vlas = g.vlas[:min(depth, len(g.vlas))]
+// heldUse is what is allocated where the use of a value begins.
+type heldUse struct{ vlas, held int }
+
+func (g *irGen) beginUse() heldUse { return heldUse{len(g.vlas), g.vmHeld} }
+
+// release ends the use: what was allocated since it began, which is so on
+// every way to this place, is released.
+func (g *irGen) release(use heldUse) {
+	g.releaseVLAs(use.vlas)
+	g.vlas, g.vmHeld = g.vlas[:use.vlas], use.held
 }
 
 // runTimeStmtExpr is genStmtExpr for the statement expression n whose value is
@@ -107,6 +112,9 @@ func (g *irGen) runTimeStmtExpr(n *Node) IRAddr {
 	}
 	g.runCleanups(depth.cleanups)
 	g.cleanup.live = g.cleanup.live[:depth.cleanups]
+	if len(g.vlas) > depth.vlas {
+		g.vmHeld++
+	}
 	return val
 }
 
@@ -130,7 +138,7 @@ func (g *irGen) copyRunTimeArgs(slots []callArgSlot) (release func()) {
 	for i := range slots {
 		if s := &slots[i]; s.runTime != nil {
 			s.addr = g.copyOfRunTime(s.addr, s.runTime)
-			release = func() { g.release(s.depth) }
+			release = func() { g.release(s.use) }
 		}
 	}
 	return release

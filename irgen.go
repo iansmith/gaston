@@ -45,6 +45,7 @@ type irGen struct {
 	dead            deadEntry         // the statement about to be compiled whose start nothing reaches (deadcode.go)
 	asmErrs         asmErrors         // of asm statements that something reaches
 	asmShared       bool              // the text of an asm may depend on an earlier one
+	vmHeld          int                 // the values of statement expressions that are allocated until a user releases them (vmir.go)
 	vmHold          bool                // the user of the expression being generated releases what it leaves in vlas (vmir.go)
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
 	labelVLAs       map[string][]IRAddr // user label → vlas there
@@ -1032,7 +1033,7 @@ type callArgSlot struct {
 	typ       TypeKind // type the argument is passed as
 	structTag string   // when typ is TypeStruct
 	runTime   *CType   // for the address of a VM structure (vmir.go): its type
-	depth     int      // and the number of live arrays before the arguments
+	use       heldUse  // and what was allocated before the arguments
 }
 
 // collectCallArgs evaluates every argument expression (possibly triggering
@@ -1048,11 +1049,11 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 		params = callee.Params
 	}
 	slots := make([]callArgSlot, 0, len(children))
-	depth := len(g.vlas)
+	use := g.beginUse()
 	for i, arg := range children {
 		if isRunTimeStruct(arg, g.prog.StructDefs) {
 			val := g.holding(func() IRAddr { return g.aggregatePtr(g.genStructValue(arg)) })
-			slots = append(slots, callArgSlot{addr: val, typ: TypePtr, runTime: typeOf(arg), depth: depth})
+			slots = append(slots, callArgSlot{addr: val, typ: TypePtr, runTime: typeOf(arg), use: use})
 			continue
 		}
 		if arg.Type == TypeStruct {
@@ -1150,6 +1151,10 @@ func (g *irGen) genCall(n *Node) IRAddr {
 	case "__builtin_alloca":
 		// alloca(size): allocate size bytes on the stack.
 		arg := g.builtinArg(n, 0)
+		if g.vmHeld > 0 {
+			// It would go with the value; gcc keeps it.
+			panic(layoutError{err: fmt.Errorf("alloca beside a statement expression whose value has a size known only at run time is not supported")})
+		}
 		slotName := fmt.Sprintf("#alloca%d", g.tempN)
 		g.tempN++
 		slotAddr := g.addVLA(slotName, arg, 16)
