@@ -93,7 +93,17 @@ func guilePackage() pkg {
 		// libraries are not where the loader looks.
 		"LDFLAGS=-Wl,-rpath,{gmp}/installed/lib -Wl,-rpath,{libunistring}/installed/lib -Wl,-rpath,{libffi}/installed/lib -Wl,-rpath,{gc}/installed/lib"}
 	p.steps[3] = step{name: "test", argv: []string{"sh", "-s", "--", "{j}"}, input: "buildsys-guile-test.sh", wants: " files\n"}
-	return withKernel(p)
+	p = withKernel(p)
+	// In musl off64_t is a macro, there with _LARGEFILE64_SOURCE alone, which
+	// some files of Guile define and its configure does not: it would find no
+	// such type and make one of the macro's name, off_t.
+	// And libguile/jit.c includes the prctl.h of the kernel and that of musl,
+	// which define the same: this is the guard of the former.
+	configure := &p.steps[1]
+	configure.argv = append([]string{"sh", "-s", "--"}, configure.argv[1:]...)
+	configure.input = "buildsys-guile-config.sh"
+	configure.env[0] += " -D_LARGEFILE64_SOURCE= -D_LINUX_PRCTL_H"
+	return p
 }
 
 // makePackage builds GNU make, which can load libraries and has Guile built in,
