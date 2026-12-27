@@ -1,0 +1,202 @@
+__attribute__((target("foo"))) int f(void) { return 0; }
+%%
+__attribute__((target("+foo"))) int f(void) { return 0; }
+%%
+__attribute__((target("arch=foo"))) int f(void) { return 0; }
+%%
+__attribute__((target("cpu=foo"))) int f(void) { return 0; }
+%%
+__attribute__((target("tune=foo"))) int f(void) { return 0; }
+%%
+__attribute__((target("arch=armv8.2-a+foo"))) int f(void) { return 0; }
+%%
+__attribute__((target("cpu=cortex-a53+nofoo"))) int f(void) { return 0; }
+%%
+__attribute__((target(",+crc"))) int f(void) { return 0; }
+%%
+__attribute__((target("+crc,,+aes"))) int f(void) { return 0; }
+%%
+__attribute__((target("crypto"))) int f(void) { return 0; }
+%%
+__attribute__((target("simd+crypto"))) int f(void) { return 0; }
+%%
+__attribute__((target(""))) int f(void) { return 0; }
+%%
+__attribute__((target(3))) int f(void) { return 0; }
+%%
+__attribute__((target())) int f(void) { return 0; }
+%%
+__attribute__((target("+crypto,+crc"))) int f(void) { return 0; }
+%%
+__attribute__((target("arch=armv8.2-a","tune=cortex-a53"))) int f(void) { return 0; }
+%%
+__attribute__((target("arch=armv8.2-a,tune=cortex-a53"))) int f(void) { return 0; }
+%%
+__attribute__((target("cpu=cortex-a76+crypto"))) int f(void) { return 0; }
+%%
+__attribute__((target("+nosimd"))) int f(void) { return 0; }
+%%
+__attribute__((target("general-regs-only"))) int f(void) { return 0; }
+%%
+__attribute__((target("strict-align"))) int f(void) { return 0; }
+%%
+__attribute__((target("no-strict-align"))) int f(void) { return 0; }
+%%
+__attribute__((target("cmodel=small"))) int f(void) { return 0; }
+%%
+__attribute__((target("cmodel=foo"))) int f(void) { return 0; }
+%%
+__attribute__((target("branch-protection=standard"))) int f(void) { return 0; }
+%%
+__attribute__((target("branch-protection=pac-ret+leaf"))) int f(void) { return 0; }
+%%
+__attribute__((target("sign-return-address=all"))) int f(void) { return 0; }
+%%
+__attribute__((target("outline-atomics"))) int f(void) { return 0; }
+%%
+__attribute__((target("omit-leaf-frame-pointer"))) int f(void) { return 0; }
+%%
+__attribute__((target("+crc" "+aes"))) int f(void) { return 0; }
+%%
+__attribute__((target("tune=cortex-a53+crc"))) int f(void) { return 0; }
+%%
+__attribute__((target("arch=native"))) int f(void) { return 0; }
+%%
+__attribute__((target("fix-cortex-a53-843419"))) int f(void) { return 0; }
+%%
+__attribute__((target("tls-dialect=desc"))) int f(void) { return 0; }
+%%
+__attribute__((target("+"))) int f(void) { return 0; }
+%%
+__attribute__((target("+nofoo"))) int f(void) { return 0; }
+%%
+__attribute__((target("+crc,"))) int f(void) { return 0; }
+%%
+__attribute__((target(" +crc"))) int f(void) { return 0; }
+%%
+__attribute__((target("+crc"))) int v;
+%%
+int f(int x) { __attribute__((target("+crc"))) int y = x; return y; }
+%%
+#pragma GCC target foo
+#pragma GCC target
+#pragma GCC target ()
+#pragma GCC target (3)
+int v;
+%%
+#pragma GCC target ("")
+int v;
+%%
+#pragma GCC target ("foo")
+int v;
+%%
+#pragma GCC target "+crc" "+aes"
+#pragma GCC target ("+crc", "+aes",)
+#pragma GCC target ("+crc"
+int v;
+%%
+#pragma GCC target ("+crc") x
+int v;
+%%
+#pragma GCC pop_options
+#pragma GCC push_options foo
+#pragma GCC pop_options foo
+#pragma GCC reset_options foo
+int v;
+%%
+int f(void) {
+#pragma GCC target ("+aes")
+return 0; }
+%%
+int f(void) {
+#pragma GCC push_options
+#pragma GCC reset_options
+#pragma GCC pop_options
+return 0; }
+%%
+#include <arm_neon.h>
+
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+#pragma GCC target ("+aes")
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+#pragma GCC target ("+aes")
+%%
+#include <arm_neon.h>
+#pragma GCC target ("+aes")
+#pragma GCC reset_options
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+#pragma GCC push_options
+#pragma GCC target ("+aes")
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+#pragma GCC pop_options
+%%
+#include <arm_neon.h>
+#pragma GCC push_options
+#pragma GCC target ("+aes")
+#pragma GCC pop_options
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+#pragma GCC target ("+aes")
+#pragma GCC push_options
+#pragma GCC target ("arch=armv8.2-a")
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+#pragma GCC pop_options
+%%
+#include <arm_neon.h>
+#pragma GCC target ("+aes")
+#pragma GCC push_options
+#pragma GCC target ("+crc")
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+#pragma GCC pop_options
+%%
+#include <arm_neon.h>
+__attribute__((target("+aes")))
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+__attribute__((target("+sha2")))
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+__attribute__((target("+crc"))) __attribute__((target("+aes")))
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+__attribute__((target("+aes"))) uint8x16_t f(uint8x16_t);
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+uint8x16_t f(uint8x16_t) __attribute__((target("+aes")));
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+__attribute__((target("+aes"))) uint8x16_t f(uint8x16_t); __attribute__((target("+crc")))
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+#pragma GCC target ("+crc")
+__attribute__((target("+aes")))
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+__attribute__((target("+aes"))) int g(void), h(void);
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <arm_neon.h>
+static inline uint8x16_t g(uint8x16_t a) { return vaesmcq_u8(a); }
+__attribute__((target("+aes")))
+uint8x16_t f(uint8x16_t a) { return vaeseq_u8(a, a); }
+%%
+#include <stdarg.h>
+#define O(m) __builtin_offsetof(__builtin_va_list, m)
+long o[] = { O(__stack), O(__gr_top), O(__vr_top), O(__gr_offs), O(__vr_offs), sizeof(va_list), _Alignof(va_list) };
+int f(int n, ...) { va_list a; va_start(a, n); int r = a.__gr_offs + a.__vr_offs + (a.__stack != a.__gr_top) + (a.__vr_top != 0); va_end(a); return r; }

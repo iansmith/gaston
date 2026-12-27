@@ -1,0 +1,150 @@
+// This made testdata/instructions.txt from the instruction table of the
+// assembler. It needs the package's insides: to run it, copy it to the root of
+// the repository as abicheckgen_test.go, then
+//
+//	go test -run TestAbicheckInstructions .
+//
+// and remove it. A new file needs a new base (gate.sh --freeze).
+
+package main
+
+import (
+	"fmt"
+	"maps"
+	"math/rand"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// TestAbicheckInstructions writes cmd/abicheck/testdata/instructions.txt:
+// for each mnemonic of the table instructions of all its rows, taken ("+") and
+// refused ("-"). cmd/abicheck assembles them.
+func TestAbicheckInstructions(t *testing.T) {
+	const good, bad = 6, 2
+	rng := rand.New(rand.NewSource(20261227))
+	var out strings.Builder
+	rows, total, refused := 0, 0, 0
+	emit := func(name string, taken, not []string) {
+		fmt.Fprintf(&out, "# %s\n", name)
+		for _, l := range taken {
+			out.WriteString("+" + l + "\n")
+		}
+		for _, l := range not {
+			out.WriteString("-" + l + "\n")
+		}
+		total, refused = total+len(taken), refused+len(not)
+	}
+	for _, name := range slices.Sorted(maps.Keys(asmTable())) {
+		var taken, not []string
+		for _, row := range asmTable()[name] {
+			rows++
+			t0, n0 := len(taken), len(not)
+			if strings.Contains(row.form, ":#") || name == "adrp" || strings.Contains(row.form, "label") || strings.Contains(row.form, "mem") {
+				// Each relocation operator, on this row.
+				for _, op := range slices.Sorted(maps.Keys(asmRelocOperators)) {
+					for _, size := range []string{"x", "w"} {
+						var ops []string
+						for _, f := range strings.Split(row.form, ",") {
+							f, opt := strings.CutSuffix(f, "?")
+							switch {
+							case f == "":
+							case opt:
+							case f == "r" || f == "s":
+								ops = append(ops, size+strconv.Itoa(rng.Intn(31)))
+							case f == ":#" || f == "label":
+								ops = append(ops, ":"+op+":sym+"+strconv.Itoa(16*rng.Intn(3)))
+							case f == "mem":
+								ops = append(ops, "["+"x"+strconv.Itoa(rng.Intn(31))+", :"+op+":sym+"+strconv.Itoa(16*rng.Intn(3))+"]")
+							default:
+								ops = append(ops, asmOperandOf(rng, name, f))
+							}
+						}
+						line := name + " " + strings.Join(ops, ", ")
+						if _, err := asmWords(line); err == nil {
+							if !slices.Contains(taken, line) {
+								taken = append(taken, line)
+							}
+						}
+					}
+				}
+			}
+			for try := 0; try < 3000 && (len(taken)-t0 < good || len(not)-n0 < bad); try++ {
+				size := []string{"x", "w"}[rng.Intn(2)]
+				var ops []string
+				for _, form := range strings.Split(row.form, ",") {
+					if f := strings.TrimSuffix(form, "?"); f == "r" || f == "s" {
+						form = size + form[1:]
+					}
+					if form == "" {
+						break
+					}
+					op := ""
+					switch strings.TrimSuffix(form, "?") {
+					case ":#":
+						op = ":lo12:sym"
+					case "label":
+						if op = asmOperandOf(rng, name, form); rng.Intn(3) == 0 {
+							op = "sym+" + strconv.Itoa(4*rng.Intn(9))
+						}
+					default:
+						op = asmOperandOf(rng, name, form)
+					}
+					if op == "" {
+						break
+					}
+					ops = append(ops, op)
+				}
+				if strings.HasPrefix(name, "casp") {
+					for i, first := range []int{2 * rng.Intn(15), 2 * rng.Intn(15)} {
+						for j := range 2 {
+							ops[2*i+j] = size + strconv.Itoa(first+j)
+						}
+					}
+					ops[4] = "[x" + strconv.Itoa(rng.Intn(31)) + "]"
+				}
+				line := name + " " + strings.Join(ops, ", ")
+				if _, err := asmWords(line); err == nil {
+					if len(taken)-t0 < good && !slices.Contains(taken, line) {
+						taken = append(taken, line)
+					}
+				} else if len(not)-n0 < bad && !slices.Contains(not, line) {
+					not = append(not, line)
+				}
+			}
+			if len(taken) == t0 {
+				// It may be shadowed by an earlier row or be equal to one.
+				t.Errorf("no instruction for the row %s %s", name, row.form)
+			}
+		}
+		emit(name, taken, not)
+	}
+	// Every system register and operation.
+	var regs, notRegs, ops, notOps []string
+	for _, r := range slices.Sorted(maps.Keys(asmSysRegs())) {
+		for _, l := range []string{"mrs x3, " + r, "msr " + r + ", x5"} {
+			if _, err := asmWords(l); err == nil {
+				regs = append(regs, l)
+			} else {
+				notRegs = append(notRegs, l)
+			}
+		}
+	}
+	for _, r := range slices.Sorted(maps.Keys(asmSysOps())) {
+		for _, l := range []string{r + ", x7", r} {
+			if _, err := asmWords(l); err == nil {
+				ops = append(ops, l)
+			} else {
+				notOps = append(notOps, l)
+			}
+		}
+	}
+	emit("system-registers", regs, notRegs)
+	emit("system-operations", ops, notOps)
+	t.Logf("%d mnemonics, %d rows, %d taken, %d refused", len(asmTable()), rows, total, refused)
+	if err := os.WriteFile(os.Getenv("ABICHECK_OUT"), []byte(out.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
