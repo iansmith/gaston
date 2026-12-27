@@ -55,8 +55,8 @@ gaston builds these 52 programs and libraries, and we run tests on every one:
 | tests | result |
 |---|---|
 | musl's own test suite, libc-test | all 407 tests that pass with gcc pass, and with shared libraries all 333 |
-| Execution tests of GCC, c-testsuite and TinyCC | 1,995 pass with `-musl`, 5 fail, 64 are skipped |
-| Random programs made by csmith | 5,814 give the same output as with gcc, none differs |
+| Execution tests of GCC, c-testsuite and TinyCC | 2,025 pass with `-musl`, 5 fail, 34 are skipped |
+| Random programs made by csmith | 5,989 give the same output as with gcc, none differs |
 
 These tests are good evidence, not proof, that gaston compiles a given program correctly. If you find one that it does not, please [open an issue](https://github.com/iansmith/gaston/issues). How the tests work is in [`third-party/programs`](third-party/programs/README.md) and [`third-party/conformance`](third-party/conformance/README.md).
 
