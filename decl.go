@@ -443,6 +443,8 @@ type Declarator struct {
 	attrs    declAttrs
 	Init     *Node       // initializer
 	initDefs []*Node     // what is to be defined right in front of that: see endPart
+	own      *symEntry   // what the name is in its initializer, and
+	hides    *symEntry   // what it was before: see beginInit
 	groups   []typeGroup // the attributes of types in its parentheses (attrplace.go)
 	width    *int        // bit-field width
 	label    *asmLabel
@@ -872,7 +874,10 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		g.nodes = l.pendingAfter(g.nodes)
 	}
 	g.nodes = append(g.nodes, l.noteDecls(sizes)...)
-	g.nodes = append(g.nodes, d.initDefs...)
+	if !usesName(d.initDefs, d.Name) {
+		g.nodes = append(g.nodes, d.initDefs...)
+		d.initDefs = nil
+	}
 	attrs := ds.attrs
 	attrs.add(d.attrs)
 
@@ -941,7 +946,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 			n.IsStatic = true
 		}
 		if d.Init != nil {
-			n.Children = []*Node{d.Init}
+			n.Children = append([]*Node{d.Init}, d.initDefs...)
 			if ds.IsExtern {
 				l.externInit(n)
 			}

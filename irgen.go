@@ -421,6 +421,9 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 			}
 			addr := g.addLocal(child.Name, ct, child.Align)
 			g.bornInBlock()
+			for _, size := range selfSizes(child) {
+				g.genBlockItem(size, initialized)
+			}
 			switch {
 			case len(child.Children) == 0 || !initialized:
 			case child.Init != nil && !(ct.Kind == TypeStruct && child.Children[0].Kind != KindInitList):

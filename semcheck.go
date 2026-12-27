@@ -666,6 +666,9 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 					if len(child.Children) == 0 {
 						break
 					}
+					for _, size := range selfSizes(child) {
+						checkCompound(&Node{Kind: KindCompound, Children: []*Node{size}}, st, fn, errs)
+					}
 					init := child.Children[0]
 					switch {
 					case typeOf(child).SizeVar != "":
