@@ -24,9 +24,6 @@ func checkRunTimeStructs(fn *Node, st *symTable, errs *[]string) {
 	c := &runTimeChecker{st: st, errs: errs, seen: map[*Node]bool{}}
 	for _, child := range fn.Children[:len(fn.Children)-1] {
 		c.object(child)
-		if child.Type == TypeStruct && sizeVarOf(typeOf(child), st.structDefs) != "" {
-			c.refuse(child, child.StructTag, "a parameter")
-		}
 	}
 	c.walk(fn.Children[len(fn.Children)-1])
 	fn.RunTimeStructs = c.defs
@@ -100,7 +97,7 @@ func (c *runTimeChecker) value(n *Node) string {
 		return "the use of an _Atomic object"
 	}
 	switch n.Kind {
-	case KindVar, KindFieldAccess, KindIndexExpr, KindDeref, KindAssign, KindCommaExpr, KindTernary:
+	case KindVar, KindFieldAccess, KindIndexExpr, KindDeref, KindAssign, KindCommaExpr, KindTernary, KindVAArg:
 		return ""
 	case KindStmtExpr:
 		return "a statement expression with the value"
@@ -141,12 +138,32 @@ func (c *runTimeChecker) place(parent *Node, i int, n *Node) string {
 			return ""
 		}
 		return "the conversion"
-	case KindCall, KindFuncPtrCall, KindIndirectCall:
-		return "the use as an argument"
+	case KindCall:
+		if parent.AtomicCall == nil && !isBuiltinName(parent.Name) {
+			return ""
+		}
+		return "the use as an argument of a builtin function"
+	case KindFuncPtrCall:
+		return ""
+	case KindIndirectCall:
+		if i > 0 {
+			return ""
+		}
 	case KindInitList, KindInitEntry, KindVarDecl:
 		return "initialization with the value"
 	case KindAsm, KindAsmTies:
 		return "an asm operand"
 	}
 	return "this use of the value"
+}
+
+// isBuiltinName reports whether a call of name is or may be expanded by the
+// compiler.
+func isBuiltinName(name string) bool {
+	for _, prefix := range []string{builtinPrefix, "__atomic_", "__sync_", "__c11_", "__va_"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }

@@ -317,6 +317,9 @@ func (g *irGen) genFunc(n *Node) {
 			g.fn.IsVariadic = true
 			continue
 		}
+		if sizeVarOf(typeOf(p), g.prog.StructDefs) != "" { // a pointer to a copy: vmir.go
+			p = &Node{Name: p.Name, Type: TypePtr, Pointee: typeOf(p)}
+		}
 		if size, _ := scalarSize(p.Type); p.Type == TypeStruct || size == 16 {
 			// Too large for a parameter slot: storage is a local that the
 			// prologue fills.
@@ -1021,6 +1024,8 @@ type callArgSlot struct {
 	addr      IRAddr
 	typ       TypeKind // type the argument is passed as
 	structTag string   // when typ is TypeStruct
+	runTime   *CType   // for the address of a VM structure (vmir.go): its type
+	depth     int      // and the number of live arrays before the arguments
 }
 
 // collectCallArgs evaluates every argument expression (possibly triggering
@@ -1036,7 +1041,13 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 		params = callee.Params
 	}
 	slots := make([]callArgSlot, 0, len(children))
+	depth := len(g.vlas)
 	for i, arg := range children {
+		if isRunTimeStruct(arg, g.prog.StructDefs) {
+			val := g.aggregatePtr(g.genStructValue(arg))
+			slots = append(slots, callArgSlot{addr: val, typ: TypePtr, runTime: typeOf(arg), depth: depth})
+			continue
+		}
 		if arg.Type == TypeStruct {
 			slots = append(slots, callArgSlot{addr: g.genStructArg(arg), typ: TypeStruct, structTag: arg.StructTag})
 			continue

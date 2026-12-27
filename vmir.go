@@ -1,10 +1,13 @@
 package main
 
+import "fmt"
+
 // vmir.go: code for the values of VM structures (vmlayout.go).
 //
 // Such a value is, as that of any structure, the address of an object that
 // has it. A copy is a loop, since IRStructCopy copies a constant number of
-// bytes.
+// bytes. Passed to a function, a VM structure is always a pointer to a copy
+// that the callee owns, whatever its size.
 
 // isRunTimeStruct reports whether n is an expression whose value is a VM
 // structure.
@@ -14,6 +17,39 @@ func isRunTimeStruct(n *Node, defs map[string]*StructDef) bool {
 	}
 	sd := defs[n.StructTag]
 	return sd != nil && sd.SizeVar != ""
+}
+
+// release releases all arrays and VM structures but the oldest depth ones,
+// which it knows to be allocated on every way to this place.
+func (g *irGen) release(depth int) {
+	g.releaseVLAs(depth)
+	g.vlas = g.vlas[:min(depth, len(g.vlas))]
+}
+
+// copyOfRunTime allocates a copy of the VM structure val.
+func (g *irGen) copyOfRunTime(val IRAddr, ct *CType) IRAddr {
+	size := g.addrOf(sizeVarOf(ct, g.prog.StructDefs))
+	src := g.aggregatePtr(val)
+	name := fmt.Sprintf("#vm%d", g.tempN)
+	g.tempN++
+	g.allocVLA(name, size, alignofCT(ct, g.prog.StructDefs))
+	dst := g.aggregatePtr(IRAddr{Kind: AddrLocal, Name: name})
+	g.copyRunTime(dst, src, size)
+	return dst
+}
+
+// copyRunTimeArgs replaces the VM structures among the arguments of a call by
+// copies that the callee may modify. All arguments have been evaluated: what
+// alloca took in one stays. The result releases the copies after the call.
+func (g *irGen) copyRunTimeArgs(slots []callArgSlot) (release func()) {
+	release = func() {}
+	for i := range slots {
+		if s := &slots[i]; s.runTime != nil {
+			s.addr = g.copyOfRunTime(s.addr, s.runTime)
+			release = func() { g.release(s.depth) }
+		}
+	}
+	return release
 }
 
 // copyRunTime copies as many bytes as the variable bytes says, no more, from
