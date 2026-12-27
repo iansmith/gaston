@@ -850,7 +850,7 @@ func (l *dynLinker) special(name string) func() uint64 {
 	case "_DYNAMIC":
 		return start(".dynamic")
 	case "_GLOBAL_OFFSET_TABLE_":
-		return start(".got")
+		return func() uint64 { return l.gotBase().addr }
 	case "__ehdr_start", "__executable_start", "__dso_handle":
 		return func() uint64 { return l.base }
 	case "_etext", "etext", "__etext":
@@ -877,6 +877,14 @@ func (l *dynLinker) special(name string) func() uint64 {
 		}
 	}
 	return nil
+}
+
+// gotBase is the section that _GLOBAL_OFFSET_TABLE_ is the start of.
+func (l *dynLinker) gotBase() *outSection {
+	if tgt.link.plt().baseInPLT && l.gotPlt != nil {
+		return l.gotPlt
+	}
+	return l.gotSec
 }
 
 // ── apply ─────────────────────────────────────────────────────────────────
@@ -936,7 +944,7 @@ func (l *dynLinker) apply() error {
 	}
 
 	le := binary.LittleEndian
-	le.PutUint64(l.gotSec.data, l.dynamicSec.addr)
+	le.PutUint64(l.gotBase().data, l.dynamicSec.addr)
 	for _, g := range l.gotFill {
 		le.PutUint64(l.gotSec.data[g.off:], g.value())
 	}

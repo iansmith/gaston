@@ -957,7 +957,7 @@ func (a *assembler) addTo(l *relLinker) {
 			}
 			g.members = append(g.members, sec.out)
 		}
-		if !sec.code && sec.flags&elf.SHF_EXECINSTR == 0 {
+		if !tgt.mapping || !sec.code && sec.flags&elf.SHF_EXECINSTR == 0 {
 			continue
 		}
 		if a.unit {

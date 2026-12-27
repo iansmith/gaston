@@ -12,6 +12,7 @@ var arm64Target = &target{
 	emulations: []string{"aarch64linux", "aarch64elf"},
 	codeAlign:  4,
 	maxPage:    dynPageSize,
+	mapping:    true,
 	facts:      typeFacts{charSigned: plainCharSigned},
 	code:       arm64Code{},
 	asm:        arm64Asm{},

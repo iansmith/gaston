@@ -33,6 +33,7 @@ type target struct {
 	emulations []string // the names that -m of the linker takes, the usual one first
 	codeAlign  uint64   // the alignment of an instruction, and the least of code
 	maxPage    uint64   // the size of the largest page that a kernel of the machine has
+	mapping    bool     // $x and $d say in objects where code and data begin
 	facts      typeFacts
 	code       codeArch
 	asm        asmArch
@@ -330,6 +331,9 @@ type dynRelocs struct {
 type pltShape struct {
 	header, entry uint64 // sizes
 	gotHeader     uint64 // the size of what .got.plt begins with
+	// baseInPLT: _GLOBAL_OFFSET_TABLE_, where the address of the dynamic section
+	// is, is the start of .got.plt if there is one, and not that of .got.
+	baseInPLT bool
 	// write writes a table with n entries, which is at the address plt; that of
 	// .got.plt is got. lazy is the first content of the slot of entry i.
 	write func(text []byte, plt, got uint64, n int) error
