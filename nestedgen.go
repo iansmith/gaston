@@ -397,8 +397,6 @@ func (g *elfGen) outerFrame(name string) (*nestInfo, *frame) {
 	return nil, nil
 }
 
-func (f *frame) has(name string) bool { _, ok := f.offsets[name]; return ok }
-
 // nestOf returns the nestInfo of the nested function name if it needs a chain.
 func (g *elfGen) nestOf(name string) *nestInfo {
 	for in := g.fn.nest; in != nil; in = in.parent {
