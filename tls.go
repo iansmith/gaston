@@ -75,31 +75,6 @@ func threadSection(g IRGlobal) (string, error) {
 	return ".tbss", nil
 }
 
-// tlsRef is a use of a thread-local object: the words at and at+1 are ADDs to
-// be filled in with its offset from the thread pointer.
-type tlsRef struct {
-	at    int
-	sym   string
-	model tlsModel // of another model than local-exec: see pic.go
-}
-
-// emitThreadAddr sets X9 to the address of the calling thread's copy of name.
-func (cb *codeBuilder) emitThreadAddr(name string) {
-	cb.addrUsed[name] = true
-	switch cb.refs.threadModel(name) {
-	case tlsGlobalDynamic:
-		cb.emitThreadAddrGD(name)
-		return
-	case tlsInitialExec:
-		cb.emitThreadAddrIE(name)
-		return
-	}
-	cb.emit(encMRSTPIDR(regX9))
-	cb.tlsRefs = append(cb.tlsRefs, tlsRef{len(cb.instrs), name, tlsLocalExec})
-	cb.emit(encADDimmLSL12(regX9, regX9, 0))
-	cb.emit(encADDimm(regX9, regX9, 0))
-}
-
 // symbolType is the ELF type of a variable's symbol.
 func (g IRGlobal) symbolType() uint8 {
 	if g.IsThread {
