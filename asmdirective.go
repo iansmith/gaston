@@ -76,7 +76,16 @@ func (a *assembler) statement(stmt string) *asmError {
 			if skipping {
 				return nil
 			}
-			return s.unexpected()
+			n := strings.IndexByte(s.src[at:], '}')
+			if s.src[at] != '{' || n < 0 {
+				return s.unexpected()
+			}
+			s.pos = at + n + 1
+			insn, err := tgt.asm.instruction(s, at, strings.ToLower(s.src[at:s.pos]))
+			if err != nil || insn == nil {
+				return err
+			}
+			return a.instruction(at, insn)
 		}
 		name := strings.ToLower(raw)
 		if skipping {

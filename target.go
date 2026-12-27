@@ -190,7 +190,8 @@ const (
 type asmArch interface {
 	// instruction reads the operands of the instruction name, which is at the
 	// place at of the statement. Without an instruction and an error it has read
-	// a statement that is none.
+	// a statement that is none. Where the statement begins with a brace the name
+	// is all up to the other one, "{evex}", and what follows is left to read.
 	instruction(s *asmScanner, at int, name string) (asmInsn, *asmError)
 	// predefined are the macros that a source preprocessed for the assembler has
 	// as 1 where C has not defined them.

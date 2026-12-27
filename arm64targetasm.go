@@ -23,6 +23,10 @@ type arm64Insn struct {
 
 // instruction reads an instruction, or "alias .req register", which is none.
 func (arm64Asm) instruction(s *asmScanner, at int, name string) (asmInsn, *asmError) {
+	if name[0] == '{' {
+		s.pos = at
+		return nil, s.unexpected()
+	}
 	if strings.HasPrefix(strings.ToLower(s.src[s.pos:]), ".req") {
 		alias := (&asmScanner{src: s.src, pos: at}).rawWord()
 		s.rawWord()
