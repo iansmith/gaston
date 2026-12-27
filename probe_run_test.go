@@ -26,10 +26,7 @@ import (
 // takes for granted. A case that works although it is here fails the test, so
 // that this table becomes empty. The line numbers are those of the commit that
 // the probe was written for (4b97a75f).
-var probePending = map[string]struct{ lane, place, assumes string }{
-	// The front end.
-	"va_list is used": {"FRONT", "varargs.go:23", "a va_list is a struct with the tag __va_list, also in rawVAList (varargs.go:107)"},
-}
+var probePending = map[string]struct{ lane, place, assumes string }{}
 
 // probeBench has the files of a case.
 type probeBench struct {

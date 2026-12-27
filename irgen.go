@@ -1145,12 +1145,10 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		g.emit(Quad{Op: IRVAStart, Dst: dst, Src1: g.aggregatePtr(g.rawVAList())})
 		return dst
 	case "__builtin_va_start":
-		g.emit(Quad{Op: IRVAStart, Src1: g.aggregatePtr(g.genExpr(n.Children[0]))})
+		g.emit(Quad{Op: IRVAStart, Src1: g.vaListAddr(n.Children[0])})
 		return IRAddr{}
 	case "__builtin_va_copy":
-		dst := g.genExpr(n.Children[0])
-		list, _ := tgt.front.vaList()
-		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(sizeofCT(list, g.prog.StructDefs))})
+		g.genVACopy(n.Children[0], n.Children[1])
 		return IRAddr{}
 	case "__builtin_va_end":
 		g.genDiscard(n.Children[0])

@@ -156,8 +156,10 @@ func newSymTable() *symTable {
 			Params: []TypeKind{t, t, t}, ParamPointees: []*CType{nil, nil, nil}}
 	}
 	// Compiler built-in: returns a pointer to the first unnamed integer argument.
-	st.funcs["__va_start"] = &FuncSig{Name: "__va_start", ReturnType: TypePtr,
-		ReturnPointee: leafCType(TypeLong)}
+	if tgt.facts.argWords {
+		st.funcs["__va_start"] = &FuncSig{Name: "__va_start", ReturnType: TypePtr,
+			ReturnPointee: leafCType(TypeLong)}
+	}
 	// __builtin_expect(expr, hint) — returns expr as a long; used for branch prediction hints.
 	st.funcs["__builtin_expect"] = &FuncSig{Name: "__builtin_expect", ReturnType: TypeLong,
 		Params: []TypeKind{TypeLong, TypeLong}, ParamPointees: []*CType{nil, nil}}
