@@ -194,6 +194,10 @@ func (g *irGen) returns(n *Node) bool {
 				if taken {
 					break next
 				}
+			case IRAsm:
+				for _, label := range q.asmStubs() {
+					jump(label)
+				}
 			case IRIndirectJump:
 				for _, label := range addressedLabels(n, nil) {
 					jump("user_" + label)
