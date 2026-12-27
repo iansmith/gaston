@@ -64,20 +64,7 @@ func (i *arm64Insn) encode(int) ([]byte, []asmFix, *asmError) {
 	return code, []asmFix{{0, fix.typ, fix.val}}, nil
 }
 
-// arm64Directives are those of asmdirective.go and asmcfi.go that another
-// target does not have, or has in its own way.
-var arm64Directives = []string{
-	".word", ".xword", ".inst", ".ltorg", ".pool", ".unreq", ".arch", ".cpu", ".arch_extension", ".variant_pcs",
-	".tlsdesccall", ".tlsdescldr", ".tlsdescadd", ".cfi_negate_ra_state", ".cfi_b_key_frame",
-}
-
-func (arm64Asm) directives() map[string]asmDirective {
-	m := map[string]asmDirective{}
-	for _, name := range arm64Directives {
-		m[name] = asmDirectives[name]
-	}
-	return m
-}
+func (arm64Asm) directives() map[string]asmDirective { return arm64Directives }
 
 func (arm64Asm) dataReloc(size int, pcrel bool) (uint32, bool) {
 	types := map[int]elf.R_AARCH64{2: elf.R_AARCH64_ABS16, 4: elf.R_AARCH64_ABS32, 8: elf.R_AARCH64_ABS64}

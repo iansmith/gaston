@@ -27,7 +27,6 @@ var boundaryExceptions = []laneExceptions{
 			opndLiteral opndReg*3`,
 		"asmdriver.go": `"AARCH64" "__ARM_"*5`,
 		"asmfile.go":   `elf.R_AARCH64 encNOP`,
-		"asmmacro.go":  `asmScanner.register`,
 	}},
 	{"CODE", "the object writer still works on the words and the tables of elfGen, not on a codeResult", map[string]string{
 		"asmgoto.go":   `codeBuilder codeBuilder.labels`,
@@ -86,7 +85,6 @@ var boundaryExceptions = []laneExceptions{
 // pendingHooks are the hooks that no neutral file calls yet, for the lane that
 // is to call them. target_test.go tries those that work already.
 var pendingHooks = map[string]string{
-	"ASM":   "asmArch.directives",
 	"CODE":  "codeArch.genCode",
 	"FRONT": "frontArch.headers",
 	"LINK":  "linkArch.canApply linkArch.repair linkArch.room linkArch.routines linkRoutine.code pltShape.write",

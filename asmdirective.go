@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"debug/elf"
 	"encoding/binary"
 	"fmt"
@@ -109,7 +110,10 @@ func (a *assembler) statement(stmt string) *asmError {
 			return a.call(m, s)
 		}
 		if name[0] == '.' {
-			d := asmDirectives[name]
+			d := a.own[name]
+			if d == nil {
+				d = asmDirectives[name]
+			}
 			if d == nil {
 				return asmErrorf(at, "unknown directive '%s'", name)
 			}
@@ -169,6 +173,8 @@ func (a *assembler) req(s *asmScanner, name string) *asmError {
 
 type asmDirective func(a *assembler, s *asmScanner) *asmError
 
+// asmDirectives are the directives of every target, where it has none of its
+// own with the name (asmArch.directives).
 var asmDirectives map[string]asmDirective
 
 func init() {
@@ -189,14 +195,6 @@ func init() {
 		".local": binding(elf.STB_LOCAL), ".weak": binding(elf.STB_WEAK),
 		".hidden": visibility(elf.STV_HIDDEN), ".internal": visibility(elf.STV_INTERNAL), ".protected": visibility(elf.STV_PROTECTED),
 		".type": (*assembler).directiveType, ".size": (*assembler).directiveSize, ".weakref": (*assembler).directiveWeakref,
-		".variant_pcs": func(a *assembler, s *asmScanner) *asmError {
-			name, err := s.symbolName()
-			if err != nil {
-				return err
-			}
-			a.symbol(name).other |= 0x80
-			return s.end()
-		},
 		".set": setter(false), ".equ": setter(false), ".equiv": setter(true),
 		".comm": (*assembler).directiveComm, ".common": (*assembler).directiveComm, ".lcomm": (*assembler).directiveLcomm,
 
@@ -219,8 +217,8 @@ func init() {
 			return s.end()
 		},
 
-		".byte": integers(1), ".hword": integers(2), ".short": integers(2), ".2byte": integers(2), ".word": integers(4),
-		".long": integers(4), ".int": integers(4), ".4byte": integers(4), ".xword": integers(8), ".dword": integers(8),
+		".byte": integers(1), ".hword": integers(2), ".short": integers(2), ".2byte": integers(2),
+		".long": integers(4), ".int": integers(4), ".4byte": integers(4), ".dword": integers(8),
 		".quad": integers(8), ".8byte": integers(8), ".octa": (*assembler).directiveOcta,
 		".float": floats(4), ".single": floats(4), ".double": floats(8), ".float16": floats(2),
 		".uleb128": lebs(asmTailULEB), ".sleb128": lebs(asmTailSLEB),
@@ -228,24 +226,8 @@ func init() {
 		".string16": texts(2, true), ".string32": texts(4, true), ".string64": texts(8, true),
 		".zero": (*assembler).directiveSkip, ".skip": (*assembler).directiveSkip, ".space": (*assembler).directiveSkip,
 		".fill":  (*assembler).directiveFill,
-		".inst":  (*assembler).directiveInst,
-		".ltorg": (*assembler).directivePool, ".pool": (*assembler).directivePool,
-		".tlsdesccall": relocating(elfR(elf.R_AARCH64_TLSDESC_CALL)), ".tlsdescldr": relocating(elfR(elf.R_AARCH64_TLSDESC_LDR)),
-		".tlsdescadd": relocating(elfR(elf.R_AARCH64_TLSDESC_ADD)),
-		".unreq": func(a *assembler, s *asmScanner) *asmError {
-			s.skip()
-			name := s.rawWord()
-			if a.aliases[name] == "" {
-				return asmErrorf(s.pos, "'%s' is no name of a register", name)
-			}
-			for _, n := range []string{name, strings.ToUpper(name), strings.ToLower(name)} {
-				delete(a.aliases, n)
-			}
-			return s.end()
-		},
 		".reloc": (*assembler).directiveReloc,
 
-		".arch": archDirective("architecture", asmArchitectures), ".cpu": archDirective("cpu", asmCPUs), ".arch_extension": extensionDirective,
 		".file": (*assembler).directiveFile, ".loc": (*assembler).directiveLoc, ".ident": (*assembler).directiveIdent,
 		".line": func(a *assembler, s *asmScanner) *asmError {
 			n, err := s.constant()
@@ -304,6 +286,37 @@ func init() {
 	for name, d := range asmCFIDirectives {
 		asmDirectives[name] = d
 	}
+}
+
+// arm64Directives are those that another target does not have, or has in its
+// own way.
+var arm64Directives = map[string]asmDirective{
+	".word": integers(4), ".xword": integers(8), ".inst": (*assembler).directiveInst,
+	".ltorg": (*assembler).directivePool, ".pool": (*assembler).directivePool,
+	".tlsdesccall": relocating(elfR(elf.R_AARCH64_TLSDESC_CALL)), ".tlsdescldr": relocating(elfR(elf.R_AARCH64_TLSDESC_LDR)),
+	".tlsdescadd": relocating(elfR(elf.R_AARCH64_TLSDESC_ADD)),
+	".arch":       archDirective("architecture", asmArchitectures), ".cpu": archDirective("cpu", asmCPUs), ".arch_extension": extensionDirective,
+	".cfi_negate_ra_state": cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaWindowSave} }),
+	".cfi_b_key_frame":     cfiSimple(func(fr *asmFrame) []byte { fr.letters = "B"; return nil }),
+	".variant_pcs": func(a *assembler, s *asmScanner) *asmError {
+		name, err := s.symbolName()
+		if err != nil {
+			return err
+		}
+		a.symbol(name).other |= 0x80
+		return s.end()
+	},
+	".unreq": func(a *assembler, s *asmScanner) *asmError {
+		s.skip()
+		name := s.rawWord()
+		if a.aliases[name] == "" {
+			return asmErrorf(s.pos, "'%s' is no name of a register", name)
+		}
+		for _, n := range []string{name, strings.ToUpper(name), strings.ToLower(name)} {
+			delete(a.aliases, n)
+		}
+		return s.end()
+	},
 }
 
 func (a *assembler) ignoreRest(s *asmScanner) *asmError { return nil }
@@ -1251,11 +1264,40 @@ func (a *assembler) directiveReloc(s *asmScanner) *asmError {
 
 // ── literal pools ───────────────────────────────────────────────────────────
 
-// asmPoolEntry is a value that "ldr x0, =value" loads.
+// asmPool has the values of one size that instructions of a section load from
+// behind them, where a directive of the target or the end of the text puts them.
+type asmPool struct {
+	size    int
+	entries []asmPoolEntry
+}
+
+// asmPoolEntry is such a value.
 type asmPoolEntry struct {
 	expr  *asmExpr
 	bytes string // of a number
 	label *asmSym
+}
+
+// pooled returns the label of a value of size bytes in the pool of the section:
+// that of bytes or, if there are none, of e.
+func (a *assembler) pooled(size int, e *asmExpr, bytes string) *asmSym {
+	sub := a.sec.sub
+	i, found := slices.BinarySearchFunc(sub.pools, size, func(p *asmPool, size int) int { return cmp.Compare(p.size, size) })
+	if !found {
+		sub.pools = slices.Insert(sub.pools, i, &asmPool{size: size})
+	}
+	pool := sub.pools[i]
+	var label *asmSym
+	for _, old := range pool.entries {
+		if e == nil && old.expr == nil && old.bytes == bytes || e != nil && old.expr != nil && old.expr.same(e) {
+			label = old.label
+		}
+	}
+	if label == nil {
+		label = &asmSym{asm: a, called: "the literal pool", anon: true}
+		pool.entries = append(pool.entries, asmPoolEntry{e, bytes, label})
+	}
+	return label
 }
 
 // poolOperand puts the operand =value of a load into the pool of the section,
@@ -1278,10 +1320,10 @@ func (a *assembler) poolOperand(inst *asmInst) *asmError {
 	default:
 		return asmErrorf(reg.pos, "a register of 4, 8 or 16 bytes is expected")
 	}
-	e := asmPoolEntry{expr: lit.expr, bytes: lit.name}
+	expr, bytes := lit.expr, lit.name
 	size := 4 << class
-	if e.expr != nil && e.expr.op == "" {
-		n := e.expr.n
+	if expr != nil && expr.op == "" {
+		n := expr.n
 		if class == 0 && (n < -1<<31 || n >= 1<<32) {
 			a.warn("value %#x truncated to %#x", uint64(n), uint32(n))
 			n = int64(uint32(n))
@@ -1291,19 +1333,9 @@ func (a *assembler) poolOperand(inst *asmInst) *asmError {
 		if class == 2 && n < 0 && !lit.hasImm {
 			high = 1<<64 - 1
 		}
-		e.bytes, e.expr = string(binary.LittleEndian.AppendUint64(b, high)[:size]), nil
+		bytes, expr = string(binary.LittleEndian.AppendUint64(b, high)[:size]), nil
 	}
-	pool := &a.sec.sub.pools[class]
-	for _, old := range *pool {
-		if e.expr == nil && old.expr == nil && old.bytes == e.bytes || e.expr != nil && old.expr != nil && old.expr.same(e.expr) {
-			e.label = old.label
-		}
-	}
-	if e.label == nil {
-		e.label = &asmSym{asm: a, called: "the literal pool", anon: true}
-		*pool = append(*pool, e)
-	}
-	*lit = asmOpnd{pos: lit.pos, kind: opndImm, expr: &asmExpr{op: "s", sym: e.label}}
+	*lit = asmOpnd{pos: lit.pos, kind: opndImm, expr: &asmExpr{op: "s", sym: a.pooled(size, expr, bytes)}}
 	return nil
 }
 
@@ -1323,16 +1355,13 @@ func (a *assembler) directivePool(s *asmScanner) *asmError {
 
 // dumpPools puts the pools of the section here, the smallest entries first.
 func (a *assembler) dumpPools() {
-	for class := range a.sec.sub.pools {
-		entries := a.sec.sub.pools[class]
-		if len(entries) == 0 {
-			continue
-		}
-		a.sec.sub.pools[class] = nil
-		size := 4 << class
+	pools := a.sec.sub.pools
+	a.sec.sub.pools = nil
+	for _, pool := range pools {
+		size := pool.size
 		a.align(uint64(size), 0, []byte{0})
 		a.mark('d')
-		for _, e := range entries {
+		for _, e := range pool.entries {
 			e.label.kind, e.label.loc = asmLabelSym, a.loc()
 			if e.expr == nil {
 				a.emit([]byte(e.bytes))

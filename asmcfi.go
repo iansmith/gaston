@@ -24,8 +24,8 @@ type asmFrame struct {
 	start, end  *asmSym
 	simple      bool
 	signal      bool
-	bKey        bool
-	column      int64 // of the return address
+	letters     string // of the target, in the augmentation of the common entry
+	column      int64  // of the return address
 	personality *asmExpr
 	personEnc   byte
 	lsda        *asmExpr
@@ -58,7 +58,7 @@ const (
 	cfaDefOffsetSF    = 0x13
 	cfaValOffset      = 0x14
 	cfaValOffsetSF    = 0x15
-	cfaNegateRA       = 0x2d
+	cfaWindowSave     = 0x2d
 )
 
 // cfiOp makes a directive that records an instruction.
@@ -165,7 +165,7 @@ func cfiRegOffset(op func(fr *asmFrame, reg, off int64) []byte) asmDirective {
 		if code := op(fr, reg, off); code != nil {
 			return code, nil
 		}
-		return nil, asmErrorf(at, "offset %d is not a multiple of 8", off)
+		return nil, asmErrorf(at, "offset %d is not a multiple of %d", off, max(tgt.asm.cfi().dataAlign, -tgt.asm.cfi().dataAlign))
 	})
 }
 
@@ -318,10 +318,8 @@ var asmCFIDirectives = map[string]asmDirective{
 		fr.offset, fr.offsets = fr.offsets[n-1], fr.offsets[:n-1]
 		return []byte{cfaRestoreState}, nil
 	}),
-	".cfi_window_save":     cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaNegateRA} }),
-	".cfi_negate_ra_state": cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaNegateRA} }),
-	".cfi_signal_frame":    cfiSimple(func(fr *asmFrame) []byte { fr.signal = true; return nil }),
-	".cfi_b_key_frame":     cfiSimple(func(fr *asmFrame) []byte { fr.bKey = true; return nil }),
+	".cfi_window_save":  cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaWindowSave} }),
+	".cfi_signal_frame": cfiSimple(func(fr *asmFrame) []byte { fr.signal = true; return nil }),
 	".cfi_return_column": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) (_ []byte, err *asmError) {
 		fr.column, err = s.cfiRegister()
 		return nil, err
@@ -410,7 +408,7 @@ func (a *assembler) frameTable(name string, eh bool) {
 		a.at = fr.pos
 		same := slices.IndexFunc(cies, func(c cie) bool {
 			k := c.key
-			return k.simple == fr.simple && k.signal == fr.signal && k.bKey == fr.bKey && k.column == fr.column &&
+			return k.simple == fr.simple && k.signal == fr.signal && k.letters == fr.letters && k.column == fr.column &&
 				k.personEnc == fr.personEnc && k.lsdaEnc == fr.lsdaEnc && k.personality.same(fr.personality) && (k.lsda == nil) == (fr.lsda == nil)
 		})
 		if same < 0 {
@@ -430,9 +428,7 @@ func (a *assembler) frameTable(name string, eh bool) {
 					if fr.signal {
 						augmentation += "S"
 					}
-					if fr.bKey {
-						augmentation += "B"
-					}
+					augmentation += fr.letters
 					put4(0)
 				} else {
 					put4(-1)

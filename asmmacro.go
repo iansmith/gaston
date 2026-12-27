@@ -405,7 +405,7 @@ func defined(want bool) func(a *assembler, s *asmScanner) (bool, *asmError) {
 			return false, err
 		}
 		sym := a.symbols[name]
-		_, isReg := s.register(name)
+		_, isReg := tgt.asm.cfi().register(s, name)
 		return (isReg || sym != nil && (sym.kind != asmUndefined || sym.weakref != nil)) == want, s.end()
 	}
 }

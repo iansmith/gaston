@@ -20,7 +20,8 @@ type assembler struct {
 	symbols  map[string]*asmSym
 	order    []*asmSym
 	numeric  map[int64]*asmNumeric
-	aliases  map[string]string // of .req: register names
+	aliases  map[string]string       // names that the text gave to registers
+	own      map[string]asmDirective // the directives that only the target has
 	macros   map[string]*asmMacro
 	sections []*asmSection
 	sec      *asmSection
@@ -49,7 +50,7 @@ type asmSectionAt struct {
 }
 
 func newAssembler() *assembler {
-	a := &assembler{symbols: map[string]*asmSym{}, numeric: map[int64]*asmNumeric{}, aliases: map[string]string{}, macros: map[string]*asmMacro{}}
+	a := &assembler{symbols: map[string]*asmSym{}, numeric: map[int64]*asmNumeric{}, aliases: map[string]string{}, macros: map[string]*asmMacro{}, own: tgt.asm.directives()}
 	for _, name := range []string{".text", ".data", ".bss"} {
 		sec := a.newSection(name)
 		sec.typ, sec.flags = asmSectionKind(name)
@@ -163,7 +164,7 @@ func (l asmLoc) address() uint64 { return l.frag.base + l.off }
 type asmSub struct {
 	n     int
 	frags []*asmFrag
-	pools [3][]asmPoolEntry // of 4, 8 and 16 bytes
+	pools []*asmPool // the smallest values first
 }
 
 type asmSection struct {
