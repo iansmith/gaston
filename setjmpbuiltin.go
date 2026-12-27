@@ -68,33 +68,3 @@ func (g *irGen) genBuiltinSetjmp(n *Node) IRAddr {
 func (g *irGen) genBuiltinLongjmp(n *Node) {
 	g.emit(Quad{Op: IRLongjmp, Src1: g.builtinArg(n, 0)})
 }
-
-// emitSetjmpRegs stores the registers that a function preserves in the local
-// that q names, or loads them from it. It uses X9.
-func (g *elfGen) emitSetjmpRegs(q Quad) {
-	pair, fpPair := encSTP, encSTPD
-	if q.Op == IRRestoreRegs {
-		pair, fpPair = encLDP, encLDPD
-	}
-	g.aggregateBase(q.Src1, regX9)
-	for i := 0; i < 5; i++ {
-		g.cb.emit(pair(regX19+2*i, regX19+2*i+1, regX9, 16*i))
-	}
-	for i := 0; i < 4; i++ {
-		g.cb.emit(fpPair(8+2*i, 8+2*i+1, regX9, 80+16*i))
-	}
-}
-
-// emitLongjmp continues where the __builtin_setjmp that filled the buffer at
-// q.Src1 was called. X0 is 1 there, the result: the code that gcc makes
-// without optimization for a __builtin_setjmp in a function without calls
-// takes it from the register.
-func (g *elfGen) emitLongjmp(q Quad) {
-	g.load(q.Src1, regX9)
-	g.cb.emit(encLDRuoff(regX1, regX9, 8))
-	g.cb.emit(encLDRuoff(regX2, regX9, 16))
-	g.cb.emit(encLDRuoff(regFP, regX9, 0))
-	g.cb.emit(encADDimm(regSP, regX2, 0))
-	g.cb.emitMOVimm(regX0, 1)
-	g.cb.emit(encBR(regX1))
-}

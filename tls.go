@@ -12,13 +12,6 @@ import (
 	"fmt"
 )
 
-// Relocations of the local-exec model. Both take the offset of the symbol from
-// the thread pointer (AAELF64).
-const (
-	rAArch64TLSLEAddHi12   = 549 // R_AARCH64_TLSLE_ADD_TPREL_HI12: bits 12 to 23
-	rAArch64TLSLEAddLo12NC = 551 // R_AARCH64_TLSLE_ADD_TPREL_LO12_NC: bits 0 to 11
-)
-
 // ── front end ─────────────────────────────────────────────────────────────
 
 // threadSpecifier records a __thread or _Thread_local in the specifiers of the
@@ -75,31 +68,6 @@ func threadSection(g IRGlobal) (string, error) {
 	return ".tbss", nil
 }
 
-// tlsRef is a use of a thread-local object: the words at and at+1 are ADDs to
-// be filled in with its offset from the thread pointer.
-type tlsRef struct {
-	at    int
-	sym   string
-	model tlsModel // of another model than local-exec: see pic.go
-}
-
-// emitThreadAddr sets X9 to the address of the calling thread's copy of name.
-func (cb *codeBuilder) emitThreadAddr(name string) {
-	cb.addrUsed[name] = true
-	switch cb.refs.threadModel(name) {
-	case tlsGlobalDynamic:
-		cb.emitThreadAddrGD(name)
-		return
-	case tlsInitialExec:
-		cb.emitThreadAddrIE(name)
-		return
-	}
-	cb.emit(encMRSTPIDR(regX9))
-	cb.tlsRefs = append(cb.tlsRefs, tlsRef{len(cb.instrs), name, tlsLocalExec})
-	cb.emit(encADDimmLSL12(regX9, regX9, 0))
-	cb.emit(encADDimm(regX9, regX9, 0))
-}
-
 // symbolType is the ELF type of a variable's symbol.
 func (g IRGlobal) symbolType() uint8 {
 	if g.IsThread {
@@ -109,12 +77,6 @@ func (g IRGlobal) symbolType() uint8 {
 }
 
 // ── linker ────────────────────────────────────────────────────────────────
-
-// tpGlobalName names the thread pointer of a picolibc program in the code of
-// the linker's runtime.
-const tpGlobalName = "tls_tp"
-
-const tcbSize = 16 // reserved at the thread pointer (AArch64 TLS variant 1)
 
 // tlsSegment is the thread-local storage segment: the .tdata of all objects,
 // then their .tbss. start is relative to the merged data.
@@ -169,24 +131,4 @@ func layoutTLS(objs []*objFile, size uint64) tlsSegment {
 	}
 	seg.memSize = end - seg.start
 	return seg
-}
-
-// tpOffset returns the distance from the thread pointer to a thread's copy of
-// a segment linked at vaddr: the first one behind the TCB that leaves the copy
-// as aligned as the segment. musl's static_init_tls computes the same from the
-// program header (main_tls.offset).
-func tpOffset(vaddr, align uint64) uint64 {
-	return tcbSize + (vaddr-tcbSize)&(align-1)
-}
-
-// patchTPRel fills in an ADD with half of offset, the distance of a symbol from
-// the thread pointer.
-func patchTPRel(insn, rtype uint32, offset uint64) (uint32, error) {
-	if offset >= 1<<24 {
-		return 0, fmt.Errorf("offset %d from the thread pointer is out of range", offset)
-	}
-	if rtype == rAArch64TLSLEAddHi12 {
-		offset >>= 12
-	}
-	return insn&^(0xfff<<10) | uint32(offset&0xfff)<<10, nil
 }

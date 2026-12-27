@@ -34,16 +34,12 @@ func longDoubleCType() *CType {
 	return leafCType(TypeLongDouble)
 }
 
-// plainCharSigned is the signedness of a char-typed object in memory. AAPCS64
-// makes plain char unsigned.
-const plainCharSigned = false
-
 // isSignedMem reports whether loading an integer of kind t from memory sign-
 // extends it to 64 bits (otherwise it is zero-extended).
 func isSignedMem(t TypeKind) bool {
 	switch t {
 	case TypeChar:
-		return plainCharSigned
+		return tgt.facts.charSigned
 	case TypeSignedChar, TypeShort, TypeInt, TypeLong, TypeInt128:
 		return true
 	}
@@ -494,4 +490,12 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		defs[tag] = buildStructDef(&Node{Kind: KindStructDef, Name: tag, Children: []*Node{&first}}, errs, defs)
 	}
 	return sd
+}
+
+// structSize is the size in bytes of the struct named tag, 0 if unknown.
+func structSize(tag string, structDefs map[string]*StructDef) int {
+	if sd := structDefs[tag]; sd != nil {
+		return sd.mustSize()
+	}
+	return 0
 }

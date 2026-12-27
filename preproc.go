@@ -2484,7 +2484,7 @@ type preprocessor struct {
 	pack         packState              // #pragma pack
 	vis          visState               // #pragma GCC visibility
 	target       targetState            // #pragma GCC target
-	macrosOf     armTarget              // the one that the predefined macros are of
+	macrosOf     targetFeatures         // the one that the predefined macros are of
 	once         []os.FileInfo          // files with #pragma once
 	poisoned     map[string]bool        // the identifiers of #pragma GCC poison
 	counter      int                    // the next value of __COUNTER__
@@ -3014,8 +3014,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
-	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+commandTarget.macros()+halfMacros, predefined)
-	pp.macrosOf = commandTarget
+	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+tgt.front.macros()+halfMacros, predefined)
+	pp.macrosOf = tgt.front.features()
 
 	// Apply the -D and -U options of the command line, in their order.
 	for _, d := range extraDefines {

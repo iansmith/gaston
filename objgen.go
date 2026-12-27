@@ -48,12 +48,6 @@ import (
 	"strings"
 )
 
-// ARM64 relocation type constants (AAELF64 spec).
-const (
-	rAArch64Abs64  = 257 // R_AARCH64_ABS64: absolute 64-bit (S + A)
-	rAArch64Call26 = 283 // R_AARCH64_CALL26: BL target (S + A - P) >> 2
-)
-
 // objShstrtab is the fixed section-name string table content and offsets.
 var objShstrtab = []byte("\x00.shstrtab\x00.text\x00.rodata\x00.data\x00.bss\x00.symtab\x00.strtab\x00.rela.text\x00.rela.data\x00")
 
@@ -1337,7 +1331,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 	ehdr := elf.Header64{
 		Ident:     ident,
 		Type:      uint16(elf.ET_REL),
-		Machine:   uint16(elf.EM_AARCH64),
+		Machine:   uint16(tgt.machine),
 		Version:   uint32(elf.EV_CURRENT),
 		Entry:     0,
 		Phoff:     0,
@@ -1472,4 +1466,16 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 	}
 	_ = shdrTableSize
 	return nil
+}
+
+// globalKinds returns the declared kind of each global that is a scalar held in
+// a register. Aggregates and 16-byte scalars but the default long double are left out.
+func globalKinds(irp *IRProgram) map[string]TypeKind {
+	kinds := make(map[string]TypeKind)
+	for _, gbl := range irp.Globals {
+		if _, scalar := scalarSize(gbl.Type); scalar && !isWide(gbl.Type) {
+			kinds[gbl.Name] = gbl.Type
+		}
+	}
+	return kinds
 }

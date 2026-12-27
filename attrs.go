@@ -333,7 +333,7 @@ type SymbolAttrs struct {
 
 	Used, AlwaysInline bool // on a function: see ondemand.go
 
-	target *armTarget // what an attribute or a pragma said last: armfeature.go
+	target targetFeatures // what an attribute or a pragma said last: armfeature.go
 
 	NoReturn bool            // a call of it does not return: noreturn.go
 	held     map[string]bool // the attributes of conflictingAttrs that it has: noreturn.go
@@ -628,7 +628,7 @@ type lexPos struct {
 	pos int
 	srcPos
 	vis    int // see lexer.vis
-	target *armTarget
+	target targetFeatures
 }
 
 func (l *lexer) here() lexPos { return lexPos{l.pos, l.srcPos, l.vis, l.target} }
@@ -1423,7 +1423,7 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 	}
 	l.funcLinkage(decls)
 	l.knownReturns(decls)
-	l.knowIntrinsics()
+	tgt.front.builtins().parsed(l)
 	return &Node{Kind: KindProgram, Children: decls, SymAttrs: l.symAttrs, AsmLabels: l.asmLabels, Nodiscard: l.nodiscard,
 		Vectors:      l.sym.vectors,
 		ForwardEnums: l.forwardEnums, FuncEnds: l.funcEnds, FileAsm: l.fileAsms}

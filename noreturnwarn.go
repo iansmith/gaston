@@ -112,8 +112,8 @@ func (g *irGen) genAnyCall(n *Node) IRAddr {
 	var v IRAddr
 	switch n.Kind {
 	case KindCall:
-		if n.Op == neonOp {
-			return g.genIntrinsic(n)
+		if v, ok := tgt.front.builtins().gen(g, n); ok {
+			return v
 		}
 		v = g.genCall(n)
 	case KindFuncPtrCall:

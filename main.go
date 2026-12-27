@@ -85,6 +85,8 @@ flags:
                     An executable is dynamic with -pie or a shared library
   -Wno-default-runtime-wide-format
                     no warning for %ls and the like, which the default runtime lacks
+  --target=<t>      the machine to compile for: aarch64-linux-gnu or -musl, which is
+                    the default; -musl chooses the C library, whatever <t> says
   --param <n>=<v>   an optimizer parameter of GCC 13: accepted, nothing is done
   --help            print this
   -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)
@@ -160,7 +162,7 @@ func main() {
 		os.Exit(1)
 	}
 	fcommon = opts.common
-	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose || opts.linkVerbose, mapFile: opts.mapFile, stack: opts.linkStack, noStackWarning: opts.noStackWarning, a53: opts.linkA53Fix()}
+	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose || opts.linkVerbose, mapFile: opts.mapFile, stack: opts.linkStack, noStackWarning: opts.noStackWarning, a53: opts.repair()}
 	// wrote says what was made, with -v.
 	wrote := func(verb, file string) {
 		if opts.verbose {
@@ -474,7 +476,7 @@ func main() {
 			}
 
 			if opts.asmMode {
-				if err := checkPlan9(irp); err != nil {
+				if err := tgt.code.checkText(irp); err != nil {
 					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 					os.Exit(1)
 				}
@@ -484,8 +486,12 @@ func main() {
 					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 					os.Exit(1)
 				}
-				genARM64(irp, asmOut)
+				err = tgt.code.genText(irp, asmOut)
 				asmOut.Close()
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+					os.Exit(1)
+				}
 				wrote("wrote", asmFile)
 				if err := genRuntime(filepath.Join(dir, base)); err != nil {
 					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)

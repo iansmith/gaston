@@ -21,56 +21,6 @@ const (
 	noExit = "__no_exit"
 )
 
-// emitInitArrays emits, for _start, the calls of the functions in
-// .preinit_array and .init_array. It uses X19 and X20, which _start has no
-// caller to preserve for.
-func emitInitArrays(cb *codeBuilder) {
-	for _, array := range []string{"__preinit_array", "__init_array"} {
-		next, done := array+"_next", array+"_done"
-		cb.emitAddr(regX19, addrOfGlobal, array+"_start")
-		cb.emitAddr(regX20, addrOfGlobal, array+"_end")
-		cb.defineLabel(next)
-		cb.emit(encCMPreg(regX19, regX20))
-		cb.emitBcond(condHS, done)
-		cb.emit(encLDRuoff(regX9, regX19, 0))
-		cb.emit(encADDimm(regX19, regX19, 8))
-		cb.emit(encBLR(regX9))
-		cb.emitB(next)
-		cb.defineLabel(done)
-	}
-}
-
-// emitExitFini emits __libc_exit_fini, which calls the functions in
-// .fini_array from the last to the first, and the stand-in for exit, which
-// calls it and ends the process with the status in X0.
-func emitExitFini(cb *codeBuilder) {
-	cb.defineLabel(noExit)
-	cb.emit(encMOVreg(regX19, regX0))
-	cb.emitBL(exitFini)
-	cb.emit(encMOVreg(regX0, regX19))
-	cb.emitB("_exit")
-
-	cb.defineLabel(exitFini)
-	cb.emit(encSUBimm(regSP, regSP, 32))
-	cb.emit(encSTP(regFP, regLR, regSP, 0))
-	cb.emit(encSTP(regX19, regX20, regSP, 16))
-	cb.emit(encADDimm(regFP, regSP, 0))
-	cb.emitAddr(regX19, addrOfGlobal, "__fini_array_end")
-	cb.emitAddr(regX20, addrOfGlobal, "__fini_array_start")
-	cb.defineLabel("__fini_array_next")
-	cb.emit(encCMPreg(regX19, regX20))
-	cb.emitBcond(condLS, "__fini_array_done")
-	cb.emit(encSUBimm(regX19, regX19, 8))
-	cb.emit(encLDRuoff(regX9, regX19, 0))
-	cb.emit(encBLR(regX9))
-	cb.emitB("__fini_array_next")
-	cb.defineLabel("__fini_array_done")
-	cb.emit(encLDP(regX19, regX20, regSP, 16))
-	cb.emit(encLDP(regFP, regLR, regSP, 0))
-	cb.emit(encADDimm(regSP, regSP, 32))
-	cb.emit(encRET())
-}
-
 // arrayBounds enters the addresses that the code of emitInitArrays and
 // emitExitFini names: the start and the end of each pointer array, equal for
 // one without entries.

@@ -36,7 +36,7 @@ import (
 )
 
 // a53Fix selects the repairs, as the values of --fix-cortex-a53-843419 do.
-type a53Fix int
+type a53Fix = repairMode
 
 const (
 	a53Full a53Fix = iota // an ADR if the page is in its range, else a veneer
@@ -45,21 +45,10 @@ const (
 	a53Off
 )
 
-// a53FixNames are the values of the option.
+// a53FixNames are the values of the option. The repairs are made unless
+// -mno-fix-cortex-a53-843419 is there.
 var a53FixNames = map[string]a53Fix{"": a53Full, "full": a53Full, "adr": a53Adr, "adrp": a53Adrp}
 
-// linkA53Fix returns what the options ask for. The repairs are made unless
-// -mno-fix-cortex-a53-843419 is there, which gcc obeys by not passing the
-// linker its option: one that is given for the linker counts all the same.
-func (o *options) linkA53Fix() a53Fix {
-	switch {
-	case o.a53Fix != nil:
-		return *o.a53Fix
-	case o.noA53Fix:
-		return a53Off
-	}
-	return a53Full
-}
 
 // veneerWords is the length of a veneer: the load or store and a branch.
 const veneerWords = 2

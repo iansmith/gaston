@@ -45,21 +45,14 @@ func gnuVersion() string {
 	return strings.Join(parts, ".")
 }
 
-func machine(musl bool) string {
-	if musl {
-		return "aarch64-linux-musl"
-	}
-	return "aarch64-linux-gnu"
-}
-
 // banner is what --version prints. Its last line is also how Meson, which knows
 // a compiler only by such text, comes to pass GCC's options: it looks for the
 // name of GCC's publisher. The configure of zlib makes shared libraries with $CC
 // only if "$CC -v" has "gcc" in lower case, and else with the host's cc.
 func banner(musl bool) string {
-	return fmt.Sprintf("gaston version %s (C compiler for AArch64 Linux)\nTarget: %s\n"+
+	return fmt.Sprintf("gaston version %s (C compiler for %s Linux)\nTarget: %s\n"+
 		"It takes the options of GCC (gcc), the Free Software Foundation's compiler, and is not GCC.\n",
-		version(), machine(musl))
+		version(), tgt.title, tgt.triple(musl))
 }
 
 // verboseBanner is what -v prints before the commands. The configure of the
@@ -79,13 +72,13 @@ func (o *options) answer() {
 	case "dumpversion", "dumpfullversion":
 		fmt.Println(gnuVersion())
 	case "dumpmachine":
-		fmt.Println(machine(o.musl))
+		fmt.Println(tgt.triple(o.musl))
 	case "print-libgcc-file-name":
 		fmt.Println("")
 	case "print-multi-os-directory", "print-multi-directory":
 		fmt.Println(".") // there is one set of libraries
 	case "print-multiarch":
-		fmt.Println(machine(o.musl))
+		fmt.Println(tgt.triple(o.musl))
 	default:
 		// As GCC does, the bare name when there is no file to point at.
 		what, name, _ := strings.Cut(o.query, "=")

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"math/bits"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -248,7 +249,7 @@ func vectorMode(name string) (num int, isVector bool) {
 	n, _ := strconv.Atoi(digits[:i])
 	for e, m := range machineModes {
 		if m.name == digits[i:] && (m.class == modeInt || m.class == modeFloat) {
-			if size := n * m.size; m.size <= 8 && (size == 8 || size == 16) && bits.OnesCount(uint(n)) == 1 {
+			if size := n * m.size; m.size <= 8 && slices.Contains(tgt.facts.vectorModes, size) && bits.OnesCount(uint(n)) == 1 {
 				return vectorModeFlag | size<<vectorModeShift | (e + 1), true
 			}
 		}

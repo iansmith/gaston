@@ -1239,13 +1239,8 @@ func (a *assembler) directiveReloc(s *asmScanner) *asmError {
 	s.skip()
 	where := s.pos
 	name := s.rawWord()
-	typ := uint32(0)
-	for t := elf.R_AARCH64(1); t < 1100; t++ {
-		if t.String() == name {
-			typ = uint32(t)
-		}
-	}
-	if typ == 0 && name != "R_AARCH64_NONE" {
+	typ, ok := tgt.asm.relocNamed(name)
+	if !ok {
 		return asmErrorf(where, "unknown relocation type '%s'", name)
 	}
 	value := &asmExpr{}

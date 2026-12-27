@@ -59,8 +59,6 @@ const (
 	cfaValOffset      = 0x14
 	cfaValOffsetSF    = 0x15
 	cfaNegateRA       = 0x2d
-
-	cfiDataAlign = -8
 )
 
 // cfiOp makes a directive that records an instruction.
@@ -87,11 +85,8 @@ func cfiOp(f func(a *assembler, fr *asmFrame, s *asmScanner) ([]byte, *asmError)
 func (s *asmScanner) cfiRegister() (int64, *asmError) {
 	s.skip()
 	at := s.pos
-	if r, ok := s.register(s.rawWord()); ok {
-		if r.kind == opndReg {
-			return int64(r.reg), nil
-		}
-		return int64(64 + r.reg), nil
+	if n, ok := tgt.asm.cfi().register(s, s.rawWord()); ok {
+		return n, nil
 	}
 	s.pos = at
 	n, err := s.constant()
@@ -119,7 +114,7 @@ func uleb(op byte, vs ...int64) []byte {
 
 // cfiOffset is the instruction that says that reg is saved at the CFA + off.
 func cfiOffset(reg, off int64) []byte {
-	n := off / cfiDataAlign
+	n := off / tgt.asm.cfi().dataAlign
 	switch {
 	case n < 0:
 		return append(uleb(cfaOffsetSF, reg), asmLEB(n, true, 0)...)
@@ -131,7 +126,7 @@ func cfiOffset(reg, off int64) []byte {
 
 func cfiDefOffset(off int64) []byte {
 	if off < 0 {
-		return append([]byte{cfaDefOffsetSF}, asmLEB(off/cfiDataAlign, true, 0)...)
+		return append([]byte{cfaDefOffsetSF}, asmLEB(off/tgt.asm.cfi().dataAlign, true, 0)...)
 	}
 	return uleb(cfaDefOffset, off)
 }
@@ -211,7 +206,7 @@ var asmCFIDirectives = map[string]asmDirective{
 		if a.cfi.open != nil {
 			return asmErrorf(0, "previous CFI entry not closed (missing .cfi_endproc)")
 		}
-		fr := &asmFrame{pos: a.at, start: a.here(), column: 30}
+		fr := &asmFrame{pos: a.at, start: a.here(), column: tgt.asm.cfi().column}
 		if s.peek() != 0 {
 			at := s.pos
 			if s.word() != "simple" {
@@ -252,7 +247,7 @@ var asmCFIDirectives = map[string]asmDirective{
 	".cfi_def_cfa": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
 		fr.offset = off
 		if off < 0 {
-			return append(uleb(cfaDefCFASF, reg), asmLEB(off/cfiDataAlign, true, 0)...)
+			return append(uleb(cfaDefCFASF, reg), asmLEB(off/tgt.asm.cfi().dataAlign, true, 0)...)
 		}
 		return uleb(cfaDefCFA, reg, off)
 	}),
@@ -271,21 +266,21 @@ var asmCFIDirectives = map[string]asmDirective{
 		return cfiDefOffset(fr.offset), err
 	}),
 	".cfi_offset": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
-		if off%cfiDataAlign != 0 {
+		if off%tgt.asm.cfi().dataAlign != 0 {
 			return nil
 		}
 		return cfiOffset(reg, off)
 	}),
 	".cfi_rel_offset": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
-		if off -= fr.offset; off%cfiDataAlign != 0 {
+		if off -= fr.offset; off%tgt.asm.cfi().dataAlign != 0 {
 			return nil
 		}
 		return cfiOffset(reg, off)
 	}),
 	".cfi_val_offset": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
-		n := off / cfiDataAlign
+		n := off / tgt.asm.cfi().dataAlign
 		switch {
-		case off%cfiDataAlign != 0:
+		case off%tgt.asm.cfi().dataAlign != 0:
 			return nil
 		case n < 0:
 			return append(uleb(cfaValOffsetSF, reg), asmLEB(n, true, 0)...)
@@ -444,8 +439,8 @@ func (a *assembler) frameTable(name string, eh bool) {
 				}
 				a.emit([]byte{1})
 				a.emit(append([]byte(augmentation), 0))
-				leb(4)
-				a.emit(asmLEB(cfiDataAlign, true, 0))
+				leb(tgt.asm.cfi().codeAlign)
+				a.emit(asmLEB(tgt.asm.cfi().dataAlign, true, 0))
 				a.emit([]byte{byte(fr.column)})
 				if eh {
 					n := 1
@@ -466,7 +461,8 @@ func (a *assembler) frameTable(name string, eh bool) {
 					a.emit([]byte{0x1b})
 				}
 				if !fr.simple {
-					a.emit(uleb(cfaDefCFA, 31, 0))
+					a.emit(uleb(cfaDefCFA, tgt.asm.cfi().cfaReg, tgt.asm.cfi().cfaOffset))
+					a.emit(tgt.asm.cfi().start)
 				}
 			})
 		}
@@ -498,7 +494,7 @@ func (a *assembler) frameTable(name string, eh bool) {
 					a.report(fr.pos, false, "CFI instructions in more than one section")
 					return
 				}
-				if n := (op.at.address() - at) / 4; n > 0 {
+				if n := (op.at.address() - at) / uint64(tgt.asm.cfi().codeAlign); n > 0 {
 					switch at = op.at.address(); {
 					case n < 0x40:
 						a.emit([]byte{0x40 | byte(n)})

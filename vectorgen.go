@@ -1,15 +1,11 @@
 package main
 
-import (
-	"fmt"
-	"strings"
-)
-
 // vectorgen.go: the operators on vectors in IR, and the back end of IRSimd.
 //
-// A vector is an object in memory. An operator that AArch64 has an instruction
-// for is an IRSimd for each 16 bytes, or for the 8 of a short vector; what it
-// has none for (integer division, products of 64 bits, __int128 and long
+// A vector is an object in memory. An operator that the target has instructions
+// for (codeArch.vectorText) is an IRSimd for each part of the size that these
+// are for. On AArch64 that is 16 bytes, or the 8 of a short vector; what it has
+// none for (integer division, products of 64 bits, __int128 and long
 // double, vectors of less than 8 bytes) is done element by element with the
 // scalar operations.
 
@@ -78,69 +74,6 @@ func (g *irGen) simd(text string, result TypeKind, tag string, dst IRAddr, args 
 	g.emit(q)
 }
 
-// arrangement returns the suffix of a vector register with bytes bytes of
-// elements of size bytes: "4s".
-func arrangement(bytes, size int) string {
-	return fmt.Sprintf("%d%c", bytes/size, "bhsd"[log2(size)])
-}
-
-func log2(n int) int {
-	k := 0
-	for ; n > 1; n >>= 1 {
-		k++
-	}
-	return k
-}
-
-// simdOperators are the instructions of the operators on two vectors, for
-// signed integers, unsigned integers and floating-point elements: "%" stands
-// for the arrangement, and "@" for that of the same register as bytes. The
-// operands are v0 and v1.
-var simdOperators = map[string][3]string{
-	"+":  {"add v0.%, v0.%, v1.%", "add v0.%, v0.%, v1.%", "fadd v0.%, v0.%, v1.%"},
-	"-":  {"sub v0.%, v0.%, v1.%", "sub v0.%, v0.%, v1.%", "fsub v0.%, v0.%, v1.%"},
-	"*":  {"mul v0.%, v0.%, v1.%", "mul v0.%, v0.%, v1.%", "fmul v0.%, v0.%, v1.%"},
-	"/":  {"", "", "fdiv v0.%, v0.%, v1.%"},
-	"&":  {"and v0.@, v0.@, v1.@", "and v0.@, v0.@, v1.@", ""},
-	"|":  {"orr v0.@, v0.@, v1.@", "orr v0.@, v0.@, v1.@", ""},
-	"^":  {"eor v0.@, v0.@, v1.@", "eor v0.@, v0.@, v1.@", ""},
-	"<<": {"sshl v0.%, v0.%, v1.%", "ushl v0.%, v0.%, v1.%", ""},
-	">>": {"neg v1.%, v1.%; sshl v0.%, v0.%, v1.%", "neg v1.%, v1.%; ushl v0.%, v0.%, v1.%", ""},
-	"==": {"cmeq v0.%, v0.%, v1.%", "cmeq v0.%, v0.%, v1.%", "fcmeq v0.%, v0.%, v1.%"},
-	"!=": {"cmeq v0.%, v0.%, v1.%; not v0.@, v0.@", "cmeq v0.%, v0.%, v1.%; not v0.@, v0.@", "fcmeq v0.%, v0.%, v1.%; not v0.@, v0.@"},
-	">":  {"cmgt v0.%, v0.%, v1.%", "cmhi v0.%, v0.%, v1.%", "fcmgt v0.%, v0.%, v1.%"},
-	">=": {"cmge v0.%, v0.%, v1.%", "cmhs v0.%, v0.%, v1.%", "fcmge v0.%, v0.%, v1.%"},
-	"<":  {"cmgt v0.%, v1.%, v0.%", "cmhi v0.%, v1.%, v0.%", "fcmgt v0.%, v1.%, v0.%"},
-	"<=": {"cmge v0.%, v1.%, v0.%", "cmhs v0.%, v1.%, v0.%", "fcmge v0.%, v1.%, v0.%"},
-
-	"unary -": {"neg v0.%, v0.%", "neg v0.%, v0.%", "fneg v0.%, v0.%"},
-	"unary ~": {"not v0.@, v0.@", "not v0.@, v0.@", ""},
-}
-
-// simdOperator returns the instructions of the operator op for bytes bytes of
-// elements of the type kind, "" if there are none.
-func simdOperator(op string, kind TypeKind, bytes int) string {
-	size, _ := scalarSize(kind)
-	if size > 8 || bytes < 8 || isHalf(kind) || op == "*" && size == 8 && !isFPType(kind) {
-		return ""
-	}
-	class := 0
-	switch {
-	case isFPType(kind):
-		class = 2
-	case partUnsigned(kind):
-		class = 1
-	}
-	text := simdOperators[op][class]
-	text = strings.ReplaceAll(text, "@", arrangement(bytes, 1))
-	if bytes == size { // one element: the register as a scalar, "d0"
-		for _, r := range []string{"0", "1"} {
-			text = strings.ReplaceAll(text, "v"+r+".%", "d"+r)
-		}
-	}
-	return strings.ReplaceAll(text, "%", arrangement(bytes, size))
-}
-
 // vectorChunks applies the instructions text, which are for bytes bytes, to
 // all of the vectors args, and returns the result, of the type tag.
 func (g *irGen) vectorChunks(text, tag string, bytes int, args []IRAddr, elems []*CType) IRAddr {
@@ -178,8 +111,7 @@ func (g *irGen) vectorChunks(text, tag string, bytes int, args []IRAddr, elems [
 // with a result of the type tag.
 func (g *irGen) vectorArith(op, tag string, elem *CType, l, r IRAddr) IRAddr {
 	res := vectorOf(tag)
-	bytes := min(res.size(), 16)
-	if text := simdOperator(op, elem.Kind, bytes); text != "" {
+	if text, bytes := tgt.code.vectorText(op, elem.Kind, res.size()); text != "" {
 		return g.vectorChunks(text, tag, bytes, []IRAddr{l, r}, []*CType{elem, elem})
 	}
 	v := &vecType{elem: elem, n: res.n}
@@ -210,16 +142,12 @@ func (g *irGen) maskOf(c IRAddr, kind TypeKind) IRAddr {
 // of their type.
 func (g *irGen) splat(tag string, val IRAddr) IRAddr {
 	v := vectorOf(tag)
-	size, bytes := v.elemSize(), min(v.size(), 16)
-	if size > 8 || bytes < 8 || bytes == size {
+	text, bytes := tgt.code.vectorText("splat", v.elem.Kind, v.size())
+	if text == "" {
 		return g.eachElem(tag, func(int) IRAddr { return val })
 	}
-	text := fmt.Sprintf("dup v0.%s, %c0", arrangement(bytes, size), "wwwx"[log2(size)])
-	if v.isFP() {
-		text = fmt.Sprintf("dup v0.%s, v0.%c[0]", arrangement(bytes, size), "bhsd"[log2(size)])
-	}
 	slot, base := g.newVector(tag)
-	part := vectorTag(v.elem, bytes/size)
+	part := vectorTag(v.elem, bytes/v.elemSize())
 	defineVector(g.prog.StructDefs, part)
 	for off := 0; off < v.size(); off += bytes {
 		g.simd(text, TypeStruct, part, g.addOffset(base, off), simdArg{addr: val, typ: v.elem.Kind})
@@ -289,8 +217,7 @@ func (g *irGen) genVectorUnary(n *Node) IRAddr {
 		return val
 	}
 	v := vectorNode(n)
-	bytes := min(v.size(), 16)
-	if text := simdOperator("unary "+n.Op, v.elem.Kind, bytes); text != "" {
+	if text, bytes := tgt.code.vectorText("unary "+n.Op, v.elem.Kind, v.size()); text != "" {
 		return g.vectorChunks(text, n.StructTag, bytes, []IRAddr{val}, []*CType{v.elem})
 	}
 	base, kind := g.aggregatePtr(val), v.elem.Kind
@@ -340,21 +267,6 @@ func (g *irGen) genVectorCast(n *Node) IRAddr {
 		return slot
 	}
 	return g.loadMem(g.aggregatePtr(val), 0, n.Type)
-}
-
-// ── back end ──────────────────────────────────────────────────────────────────
-
-// emitSimd emits IRSimd.
-func (g *elfGen) emitSimd(q Quad) {
-	if stack, _ := g.emitArgs(); stack != 0 {
-		panic("elfgen: too many operands of " + q.Extra)
-	}
-	for _, line := range strings.Split(q.Extra, ";") {
-		if line = strings.TrimSpace(line); line != "" {
-			g.cb.emit(simdWord(line))
-		}
-	}
-	g.takeResult(q)
 }
 
 // asmVectorKind is a scalar type of the size of the vector e, by which an asm

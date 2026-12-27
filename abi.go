@@ -158,14 +158,6 @@ func structAlign16(tag string, structDefs map[string]*StructDef) bool {
 	return false
 }
 
-// structSize is the size in bytes of the struct named tag, 0 if unknown.
-func structSize(tag string, structDefs map[string]*StructDef) int {
-	if sd := structDefs[tag]; sd != nil {
-		return sd.mustSize()
-	}
-	return 0
-}
-
 // argLoc is where one argument travels: n registers from reg, or the stack.
 type argLoc struct {
 	abiType

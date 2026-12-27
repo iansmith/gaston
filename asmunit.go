@@ -40,7 +40,7 @@ func (t *asmText) write() (string, []int, *asmError) {
 		s := p.text
 		if p.operand >= 0 {
 			var ok bool
-			if s, ok = t.place[p.operand].text(p.modifier); !ok {
+			if s, ok = tgt.asm.operands().text(t.place[p.operand], p.modifier); !ok {
 				return "", nil, asmErrorf(p.pos, "operand modifier '%c' of an operand of this kind", p.modifier)
 			}
 		}
@@ -373,19 +373,6 @@ func (u *asmUnit) merge(object []byte) ([]byte, error) {
 		return nil, u.errs
 	}
 	return l.write()
-}
-
-// asmText leaves room for an asm statement that the assembler of the file has.
-func (g *elfGen) asmText(q *Quad, t *asmText) {
-	section := g.fn.SectionName
-	if section == "" {
-		section = ".text"
-	}
-	g.asmTargets(q, t, section)
-	for n := g.unit.statement(q, t, section, uint64(len(g.cb.instrs))*4); n >= 4; n -= 4 {
-		g.cb.emit(encNOP())
-	}
-	g.cb.peepholeBarrier = true // it may have a label
 }
 
 // objectError is the message for an error of genObjectFile. That of an asm has

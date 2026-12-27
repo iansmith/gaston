@@ -3,7 +3,6 @@ package main
 import (
 	"math"
 	"math/big"
-	"strconv"
 	"strings"
 )
 
@@ -71,29 +70,6 @@ func halfBits(v float64, t TypeKind) uint16 {
 	return s | uint16((b>>42&0x1ffff)-(1023-15)<<10)
 }
 
-// halfToDouble makes the double of the value whose representation is in
-// register v, and halfFromDouble rounds the double in v to the type t; it
-// clears the rest of the register.
-func (g *elfGen) halfToDouble(v int, t TypeKind) {
-	if t == TypeBF16 {
-		g.simdText("shl v%.2s, v%.2s, #16; fcvt d%, s%", v)
-		return
-	}
-	g.simdText("fcvt d%, h%", v)
-}
-
-func (g *elfGen) halfFromDouble(v int, t TypeKind) {
-	if t == TypeBF16 {
-		// To a float with an odd last digit for a value cut off, whose digits
-		// are then rounded as an integer, except those of a NaN: add 0x7fff,
-		// and 1 more if the last digit that stays is odd.
-		g.simdText("fcvtxn s%, d%; fcmeq v30.2s, v%.2s, v%.2s; shl v31.2s, v%.2s, #15; ushr v31.2s, v31.2s, #31; "+
-			"movi v29.2s, #0x7f, msl #8; add v31.2s, v31.2s, v29.2s; and v31.8b, v31.8b, v30.8b; add v%.2s, v%.2s, v31.2s; ushr v%.2s, v%.2s, #16", v)
-		return
-	}
-	g.simdText("fcvt h%, d%", v)
-}
-
 // quadSticky returns a binary128 value with at most 49 digits that rounds as x
 // does to a type of 16 bits: the digits beyond them only count as "not zero".
 func (g *irGen) quadSticky(x IRAddr) IRAddr {
@@ -101,15 +77,6 @@ func (g *irGen) quadSticky(x IRAddr) IRAddr {
 	some := g.widen128(g.gen128Arith("!=", TypeUint128, low, g.widen128(constAddr(0), TypeInt)), TypeInt)
 	high := g.quadBits("&", x, g.fpConst(quad{hi: ^uint64(0)}))
 	return g.quadBits("|", high, g.gen128Arith("<<", TypeUint128, some, constAddr(64)))
-}
-
-// encLDRHfp and encSTRHfp: LDR and STR Ht, [Xn, #byteOff].
-func encLDRHfp(rt, rn, byteOff int) uint32 {
-	return 0x7D400000 | uoff(byteOff, 2)<<10 | reg(rn)<<5 | reg(rt)
-}
-
-func encSTRHfp(rt, rn, byteOff int) uint32 {
-	return 0x7D000000 | uoff(byteOff, 2)<<10 | reg(rn)<<5 | reg(rt)
 }
 
 // halfSuffix returns the type that the suffix at the head of src gives a
@@ -123,13 +90,6 @@ func halfSuffix(src string) (kind TypeKind, length int) {
 		return TypeBF16, 4
 	}
 	return TypeVoid, 0
-}
-
-// simdText emits instructions with v for each "%".
-func (g *elfGen) simdText(text string, v int) {
-	for _, line := range strings.Split(strings.ReplaceAll(text, "%", strconv.Itoa(v)), "; ") {
-		g.cb.emit(simdWord(line))
-	}
 }
 
 // halfMacros describe _Float16 and __bf16 as the macros of float do that type.

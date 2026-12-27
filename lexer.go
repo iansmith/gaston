@@ -62,7 +62,7 @@ type lexer struct {
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
-	target, targetBefore *armTarget     // #pragma GCC target, likewise (armfeature.go)
+	target, targetBefore targetFeatures // #pragma GCC target, likewise (armfeature.go)
 	closedEnum        bool              // the last '}' closed the list of an enum
 	attrOnEnum        bool              // the last __attribute__ stood where it is that of an enumerated type
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
@@ -135,9 +135,9 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 	l.typedefs["__fp16"] = leafCType(TypeFP16)
 	l.typedefs["_Float16"] = leafCType(TypeFloat16)
 	l.typedefs["__bf16"] = leafCType(TypeBF16)
-	l.typedefs["__builtin_va_list"] = structCType("__va_list")
+	l.typedefs["__builtin_va_list"], _ = tgt.front.vaList()
 	l.typedefs["nullptr_t"] = nullptrType()
-	l.declareNeonTypes()
+	tgt.front.builtins().declare(l)
 	return l
 }
 

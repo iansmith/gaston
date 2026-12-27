@@ -13,7 +13,7 @@ func (g *irGen) genStructArg(arg *Node) IRAddr {
 	case KindCall, KindFuncPtrCall, KindIndirectCall:
 		return src // a slot of its own
 	case KindVar:
-		if src.Kind == AddrLocal && !abiTypeOf(TypeStruct, arg.StructTag, g.prog.StructDefs).byRef {
+		if src.Kind == AddrLocal && !tgt.front.argByRef(arg.StructTag, g.prog.StructDefs) {
 			return src
 		}
 	}

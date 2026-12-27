@@ -209,8 +209,8 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		return nil, fmt.Errorf("linker: %s is not an ET_REL object file", path)
 	}
 
-	if f.Machine != elf.EM_AARCH64 || f.Class != elf.ELFCLASS64 || f.Data != elf.ELFDATA2LSB {
-		return nil, fmt.Errorf("linker: %s is for another machine (%v, %v, %v)", path, f.Machine, f.Class, f.Data)
+	if err := tgt.checkMachine(path, f); err != nil {
+		return nil, err
 	}
 	if len(f.Sections) >= int(elf.SHN_LORESERVE) {
 		return nil, fmt.Errorf("linker: %s has too many sections (%d)", path, len(f.Sections))
@@ -495,61 +495,6 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 
 const noStdioInit = "__no_stdio_init"
 
-// emitPicolibcRuntime emits the runtime that every non-musl link gets: _start,
-// sbrk, the POSIX syscall wrappers and setjmp/longjmp.
-//
-// These programs have a single thread, so its thread-local storage can be the
-// template itself, which lies in writable memory. With setTP, _start loads the
-// thread pointer that puts it there, the address named tpGlobalName. With
-// lseFlag it sets the flag of lseatomics.go. With setEnviron it stores the
-// address of the kernel's environment in environ (environ.go), before the
-// constructors run.
-func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
-	// The code refers to two addresses that the linker fills in after layout
-	// (resolveAddrs): sbrk's current-break pointer sbrk_cur_brk, which lives
-	// in BSS, and the thread pointer.
-	cb := newCodeBuilder(nil)
-	gen := &elfGen{
-		cb:            cb,
-		pendingParams: make([]paramArg, 0, 8),
-		isGlobalPtr:   make(map[string]bool),
-		funcRetType:   make(map[string]TypeKind),
-	}
-
-	// _start: environ = envp; __posix_stdio_init(); the constructors
-	// (initfini.go); exit(main(argc, argv, envp)). At entry SP points at argc,
-	// followed by the argv pointers, their null and the environment's.
-	cb.defineLabel("_start")
-	if lseFlag {
-		emitLSEInit(cb)
-	}
-	if setTP {
-		cb.emitAddr(regX9, addrOfGlobal, tpGlobalName)
-		cb.emit(encMSRTPIDR(regX9))
-	}
-	if setEnviron {
-		emitEnvp(cb, regX10)
-		cb.emitAddr(regX9, addrOfGlobal, "environ")
-		cb.emit(encSTRuoff(regX10, regX9, 0))
-	}
-	cb.emitBL("__posix_stdio_init")
-	emitInitArrays(cb)
-	emitEnvp(cb, regX2)
-	cb.emit(encLDRuoff(regX0, regSP, 0))
-	cb.emit(encADDimm(regX1, regSP, 8))
-	cb.emitBL("main")
-	cb.emitBL("exit")
-	// Stands in for __posix_stdio_init in a link without the archive.
-	cb.defineLabel(noStdioInit)
-	cb.emit(encRET())
-	emitExitFini(cb)
-
-	gen.emitSbrkFn()
-	gen.emitPosixSyscalls()
-	gen.emitSetjmpFns()
-	return cb
-}
-
 // link reads the object and archive files at inputpaths, links them, and
 // writes ET_EXEC to outpath.  Files ending in ".a", and those that begin as an
 // ar archive does whatever their name, are treated as ar archives
@@ -580,7 +525,7 @@ type linkOptions struct {
 	// mapFile is where to write the link map (linkmap.go), "" for none.
 	mapFile string
 	// a53 is what to do about erratum 843419 (erratum.go).
-	a53 a53Fix
+	a53 repairMode
 	// dyn asks for a dynamic executable or a shared library (dynlink.go); nil
 	// for a static executable at a fixed address.
 	dyn *dynOptions
@@ -795,7 +740,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	for _, obj := range objs {
 		// Alignment is a property of the address, and the code does not
 		// start on a page boundary.
-		for (lnkCodeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, 4) != 0 {
+		for (lnkCodeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, tgt.codeAlign) != 0 {
 			cb.instrs = append(cb.instrs, encNOP())
 		}
 		obj.textBaseWord = len(cb.instrs)
@@ -945,7 +890,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	bssBase := alignUp64(dataBase+totalData, maxAlign)
 	// Every address in the TLS segment minus threadPointer is an offset from
 	// the thread pointer.
-	threadPointer := dataBase + tls.start - tpOffset(dataBase+tls.start, tls.align)
+	threadPointer := dataBase + tls.start - tgt.link.tpOffset(dataBase+tls.start, tls.memSize, tls.align)
 
 	// The runtime's code precedes that of the objects, which the linker has
 	// only as bytes, so every addrRef is the runtime's.
@@ -1143,7 +1088,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if sym.binding == elf.STB_LOCAL {
 				isThread = sym.chunk != nil && sym.chunk.tls
 			}
-			if isTPRel(rela.rtype) != isThread {
+			if tgt.link.classify(rela.rtype).thread != isThread {
 				return 0, false, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, sym.name)
 			}
 			return fileSymVA[rela.symIdx], true, nil
@@ -1154,15 +1099,14 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			if rela.symIdx < uint32(len(obj.syms)) {
 				name = obj.syms[rela.symIdx].describe()
 			}
-			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, relocName(rela.rtype), name, section)
+			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, tgt.link.relocName(rela.rtype), name, section)
 		}
 
 		for _, rela := range obj.relas {
 			wordIdx := obj.textBaseWord + int(rela.offset/4)
-			width := uint64(4)
-			if rela.rtype == rAArch64Abs64 {
-				width = 8
-			} else if !isInsnReloc(rela.rtype) {
+			info := tgt.link.classify(rela.rtype)
+			width := info.size
+			if !info.code || info.class == relocGOTBase { // there is no GOT
 				return unknown(rela, ".text")
 			}
 			if n := uint64(len(obj.textData)); rela.offset%4 != 0 || rela.offset > n || n-rela.offset < width {
@@ -1334,7 +1278,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	write(elf.Header64{
 		Ident:     ident,
 		Type:      uint16(elf.ET_EXEC),
-		Machine:   uint16(elf.EM_AARCH64),
+		Machine:   uint16(tgt.machine),
 		Version:   uint32(elf.EV_CURRENT),
 		Entry:     entryVA,
 		Phoff:     64,
@@ -1428,3 +1372,15 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 	return nil
 }
+
+const (
+	elfLoadBase  = uint64(0x400000) // standard Linux ARM64 load address
+	elfHdrSize   = 64               // sizeof(elf.Header64)
+	elfPhdrSize  = 56               // sizeof(elf.Prog64)
+	elfNumPhdrs  = 3                // code + rodata + BSS
+	elfHeaderEnd = elfHdrSize + elfNumPhdrs*elfPhdrSize // 0xC8
+	codeBase     = elfLoadBase + elfHeaderEnd           // 0x4000C8
+	pageSize     = uint64(4096)
+)
+
+func nextPage(addr uint64) uint64 { return (addr + pageSize - 1) &^ (pageSize - 1) }

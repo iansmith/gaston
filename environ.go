@@ -25,12 +25,3 @@ func environWanted(objs []*objFile) bool {
 	}
 	return false
 }
-
-// emitEnvp sets a register to the address of the environment: SP points at
-// argc, which argv and its null pointer follow. It uses x9.
-func emitEnvp(cb *codeBuilder, rd int) {
-	cb.emit(encLDRuoff(regX9, regSP, 0))
-	cb.emit(encLSLimm(regX9, regX9, 3))
-	cb.emit(encADDimm(rd, regSP, 16))
-	cb.emit(encADDreg(rd, rd, regX9))
-}
