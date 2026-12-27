@@ -378,7 +378,4 @@ func TestImplicitFunctionDeclaration(t *testing.T) {
 		"int g(void) { int later(int); return later(3); }",
 		"int g(void) { char *p = __builtin_alloca(4); return __builtin_ffsl(8) + __builtin_ffs(p[0]); }",
 	})
-	permissive = true
-	defer func() { permissive = false }()
-	checkAccepted(t, []string{"int g(void) { return undeclared(3); }"})
 }

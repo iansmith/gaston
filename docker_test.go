@@ -1034,20 +1034,22 @@ func TestLibc(t *testing.T) {
 	}
 }
 
-// semErrorTest describes a program that must fail semCheck with a specific error.
+// semErrorTest describes a program that semCheck must reject with a specific
+// error, or accept with a specific warning.
 type semErrorTest struct {
-	name string // testdata/<name>.cm
-	want string // expected substring in the semCheck error
+	name  string // testdata/<name>.c
+	want  string // expected substring in the message
+	warns bool   // a warning, as with gcc 13
 }
 
 var semErrorTests = []semErrorTest{
 	// ── Item 7: pointer assignment type checking ──────────────────────────
 	// Assigning int* to char* is incompatible (neither is void*).
-	{name: "err_ptr_incompat", want: "assignment of incompatible pointer types"},
-	// Assigning a non-zero integer to a pointer is not allowed.
-	{name: "err_ptr_int", want: "assignment of non-pointer to pointer type"},
+	{name: "err_ptr_incompat", want: "assignment of incompatible pointer types", warns: true},
+	// Assigning a non-zero integer to a pointer needs a cast.
+	{name: "err_ptr_int", want: "assignment of non-pointer to pointer type", warns: true},
 	// Assigning double* to int* is incompatible (FP pointer types are not interchangeable).
-	{name: "err_ptr_fp", want: "assignment of incompatible pointer types"},
+	{name: "err_ptr_fp", want: "assignment of incompatible pointer types", warns: true},
 	// ── Item 9: const pointer target ─────────────────────────────────────
 	// Assigning through a const-qualified pointer must be rejected.
 	{name: "err_const_ptr", want: "assignment of read-only location"},
@@ -1055,23 +1057,23 @@ var semErrorTests = []semErrorTest{
 	// ── Parameterised TypePtr / CType byzantine type-checking ─────────────
 	// err_typedef_mismatch: IntPtr(=int*) and CharPtr(=char*) look like opaque
 	// pointer aliases but must remain incompatible after typedef resolution.
-	{name: "err_typedef_mismatch", want: "assignment of incompatible pointer types"},
+	{name: "err_typedef_mismatch", want: "assignment of incompatible pointer types", warns: true},
 	// err_double_ptr_inner: int** and char** are both depth-2 pointers, but the
 	// inner element type differs; ctypeEq must recurse to the leaf to catch this.
-	{name: "err_double_ptr_inner", want: "assignment of incompatible pointer types"},
+	{name: "err_double_ptr_inner", want: "assignment of incompatible pointer types", warns: true},
 	// err_struct_ptr_alias: CatPtr(=Cat*) and DogPtr(=Dog*) have identical layouts
 	// but different struct tags; pointer compatibility is by name, not structure.
-	{name: "err_struct_ptr_alias", want: "assignment of incompatible pointer types"},
+	{name: "err_struct_ptr_alias", want: "assignment of incompatible pointer types", warns: true},
 	// err_typedef_chain_depth: T2 and U2 both expand to "double pointer" but with
 	// int vs char at the leaf; the checker must follow the full typedef chain.
-	{name: "err_typedef_chain_depth", want: "assignment of incompatible pointer types"},
+	{name: "err_typedef_chain_depth", want: "assignment of incompatible pointer types", warns: true},
 	// err_func_typedef_arg: process() expects AlphaPtr(=Alpha*) but is called with
 	// BetaPtr(=Beta*); call-site type check must resolve both typedef chains.
-	{name: "err_func_typedef_arg", want: "incompatible pointer types"},
+	{name: "err_func_typedef_arg", want: "passing of incompatible pointer types", warns: true},
 }
 
-// TestSemErrors verifies that ill-typed programs are rejected by semCheck with
-// the expected error message.
+// TestSemErrors verifies that semCheck rejects ill-typed programs, or warns of
+// them, with the expected message.
 func TestSemErrors(t *testing.T) {
 	for _, tt := range semErrorTests {
 		tt := tt
@@ -1091,7 +1093,13 @@ func TestSemErrors(t *testing.T) {
 			if lex.errors > 0 {
 				t.Fatalf("parse errors in %s", tt.name)
 			}
-			semErr := semCheck(lex.result, false)
+			said, semErr := quietly(t, func() error { return semCheck(lex.result, false) })
+			if tt.warns {
+				if semErr != nil || !strings.Contains(said, "warning: ") || !strings.Contains(said, tt.want) {
+					t.Errorf("%s: error %v, said %q, want the warning %q", tt.name, semErr, said, tt.want)
+				}
+				return
+			}
 			if semErr == nil {
 				t.Fatalf("%s: expected semCheck error containing %q, got none", tt.name, tt.want)
 			}

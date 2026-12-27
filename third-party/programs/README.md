@@ -312,9 +312,7 @@ go run ./cmd/randprog -profile bitfields    # turn csmith towards one thing; -he
 
 `-float=false` and `-packed=false` leave those out. A seed whose program the
 reference builds runs over 10 seconds is `REF-TIMEOUT` and is not counted; any
-class but that and `SAME` makes the exit status 1. gaston is given
-`-fpermissive`: csmith assigns and passes pointers of the wrong type, which gcc
-13 warns about and gaston otherwise refuses. Without csmith the command says
+class but that and `SAME` makes the exit status 1. Without csmith the command says
 that it checked nothing and exits with status 0.
 
 ## What the failures are (master after PR #122)

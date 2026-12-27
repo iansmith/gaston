@@ -69,7 +69,7 @@ go run ./cmd/conformance -compile [-diff]
 ```
 
 GCC's `gcc.c-torture/compile` tests have no program to run: each is compiled to
-an object with `-c`, by gcc and by gaston, with `-fpermissive` and the headers
+an object with `-c`, by gcc and by gaston, with the headers
 and flags the execute tests get. It writes `results-compile.txt` and
 `details-compile.tsv`, and `-diff` compares with the tracked
 `results-compile.txt`.

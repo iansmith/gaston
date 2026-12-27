@@ -15,5 +15,5 @@ void main(void) {
     ipp = &ip;
     cpp = &cp;
 
-    ipp = cpp;   /* ERROR: int** != char** (inner type differs) */
+    ipp = cpp;   /* WARNING: int** != char** (inner type differs) */
 }

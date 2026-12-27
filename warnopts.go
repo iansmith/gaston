@@ -73,10 +73,8 @@ var warningClasses = []struct{ text, class string }{
 	{"extra tokens at end of #else", "endif-labels"},
 	{"extra tokens at end of #endif", "endif-labels"},
 	{"of incompatible pointer types", "incompatible-pointer-types"},
-	{"pointer type mismatch in conditional expression", "incompatible-pointer-types"},
 	{"of non-pointer to pointer type", "int-conversion"},
 	{"of pointer to non-pointer type", "int-conversion"},
-	{"pointer/integer type mismatch", "int-conversion"},
 	{"differ in signedness", "pointer-sign"},
 	{"due to enum/integer mismatch", "enum-int-mismatch"},
 	{"qualifier from pointer target type", "discarded-qualifiers"},
@@ -257,17 +255,6 @@ func (w *warningOptions) pedanticError(class string) bool {
 	}
 	isError, set := w.forced(class)
 	return !set || isError
-}
-
-// lenient reports that the options make a warning of what is an error without
-// them: -Wno-error=name or -Wno-name.
-func (w *warningOptions) lenient(class string) bool {
-	if class == "" {
-		return false
-	}
-	on, set := w.on[class]
-	isError, setError := w.asError[class]
-	return set && !on || setError && !isError
 }
 
 // diagnostic returns the line to print for a warning of class about file, ""

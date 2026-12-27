@@ -21,5 +21,5 @@ void main(void) {
 
     b.val = 42;
     bp = &b;
-    process(bp);   /* ERROR: arg 1 is BetaPtr(=Beta*), expected AlphaPtr(=Alpha*) */
+    process(bp);   /* WARNING: arg 1 is BetaPtr(=Beta*), expected AlphaPtr(=Alpha*) */
 }

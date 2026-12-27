@@ -426,10 +426,6 @@ func (st *symTable) lookup(name string) *symEntry {
 	return st.globals[name]
 }
 
-// permissive makes warnings of some errors: see unlessLoose in compat.go. Set
-// by -fpermissive, after the gcc option.
-var permissive bool
-
 // noStdInc is -nostdinc. A program compiled so has a library of its own: none of
 // the functions of gaston's runtime are known without a declaration.
 var noStdInc bool

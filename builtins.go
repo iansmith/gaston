@@ -802,7 +802,11 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		// (2 and 3). The pointer is not evaluated.
 		checkExpr(n.Children[0], st, errs)
 		checkExpr(n.Children[1], st, errs)
-		if !isPtrType(decay(typeOf(n.Children[0])).Kind) && !st.isNullPointerConst(n.Children[0]) {
+		switch t := decay(typeOf(n.Children[0])); {
+		case isPtrType(t.Kind) || st.isNullPointerConst(n.Children[0]):
+		case isIntegerType(t.Kind) && t.Kind != TypeBool:
+			st.checkConversion(ptrCType(leafCType(TypeVoid)), n.Children[0], fmt.Sprintf("'%s' arg 1: passing", n.Name), errs)
+		default:
 			return fail("'%s': the first argument is not a pointer", n.Name)
 		}
 		v, ok := st.evalConst(n.Children[1])
@@ -1020,12 +1024,6 @@ func (st *symTable) operandType(n *Node, errs *[]string) *CType {
 		return expr.Pointee // typeof(f) is the function type, not a pointer to it
 	}
 	return typeOf(n)
-}
-
-// expectsCondition reports whether the first argument of the builtin name is a
-// condition that the builtin returns.
-func expectsCondition(name string) bool {
-	return name == builtinPrefix+"expect" || name == builtinPrefix+"expect_with_probability"
 }
 
 // evalBuiltin evaluates a call of a builtin that is a constant expression

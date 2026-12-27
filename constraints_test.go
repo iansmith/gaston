@@ -180,9 +180,9 @@ func TestPrototypeScope(t *testing.T) {
 		{always, "void g(enum k { K, L } x) { enum k y = L; x = y; } int h(void) { return L; }", true},
 		{always, "int x = sizeof(struct r *); union r { int a; };", true},
 		{always, "void g(union r { int a; } *p), h(union r *q) { q->a = 1; }", true},
-		{unlessLoose, "void g(struct r *p); struct r { int a; }; void h(struct r *q) { g(q); }", true},
-		{unlessLoose, "void g(void (*cb)(struct r *), struct r *q) { cb(q); }", true},
-		{unlessLoose, "void g(struct r *); struct r { int a; } v; g(&v);", false},
+		{ifPedantic, "void g(struct r *p); struct r { int a; }; void h(struct r *q) { g(q); }", true},
+		{ifPedantic, "void g(void (*cb)(struct r *), struct r *q) { cb(q); }", true},
+		{ifPedantic, "void g(struct r *); struct r { int a; } v; g(&v);", false},
 		{always, "void g(enum k { K, L } x) { enum k y = L; x = y; } enum k z;", true},
 	})
 }
@@ -1271,16 +1271,16 @@ func TestEnumScope(t *testing.T) {
 		{always, fwd + "void xf(void) { enum xie; enum xie { XA }; (void)*xep; }", true},
 		{always, "void xf(void) { enum xie *xq; { enum xie { XA }; (void)*xq; } }", true},
 		{always, "enum xe { XC }; void xf(void) { enum xe { XA = 1 }; enum xe { XB }; }", true},
-		{unlessLoose, fwd + "void xf(void) { enum xie { XA, XB }; enum xie *xq = xep; }", true},
-		{unlessLoose, fwd + "void xf(void) { enum xie { XA, XB } *xq = xep; } enum xie { XC }; int xg(void) { return *xep; }", true},
-		{unlessLoose, fwd + "void xf(void) { enum xie *xq = xep; enum xie { XA, XB } *xr = xq; }", true},
-		{unlessLoose, def + "void xf(void) { enum xe { XA, XB } *xq = xp; }", true},
-		{unlessLoose, def + "void xf(enum xe { XA, XB } *xq) { xq = xp; }", true},
-		{unlessLoose, "void xf(void) { enum xe { XC } *xp; { enum xe { XA, XB } *xq = xp; { enum xe *xr = xq; } } }", true},
-		{unlessLoose, "void xf(void) { enum xe { XC } *xp; { enum xe { XA, XB } *xq; { enum xe *xs = xp; } } }", true},
-		{unlessLoose, "void xf(void) { enum xe { XA = 1 } *xp; { enum xe *xq = xp; enum xe { XB } *xr = xq; } }", true},
-		{unlessLoose, def + "void xf(void) { struct xs { enum xe { XA, XB } xm; } xv; enum xe *xq = xp; }", true},
-		{unlessLoose, def + "void xf(void) { xp = (enum xe { XA, XB } *)0; enum xe *xq = xp; }", true},
+		{ifPedantic, fwd + "void xf(void) { enum xie { XA, XB }; enum xie *xq = xep; }", true},
+		{ifPedantic, fwd + "void xf(void) { enum xie { XA, XB } *xq = xep; } enum xie { XC }; int xg(void) { return *xep; }", true},
+		{ifPedantic, fwd + "void xf(void) { enum xie *xq = xep; enum xie { XA, XB } *xr = xq; }", true},
+		{ifPedantic, def + "void xf(void) { enum xe { XA, XB } *xq = xp; }", true},
+		{ifPedantic, def + "void xf(enum xe { XA, XB } *xq) { xq = xp; }", true},
+		{ifPedantic, "void xf(void) { enum xe { XC } *xp; { enum xe { XA, XB } *xq = xp; { enum xe *xr = xq; } } }", true},
+		{ifPedantic, "void xf(void) { enum xe { XC } *xp; { enum xe { XA, XB } *xq; { enum xe *xs = xp; } } }", true},
+		{ifPedantic, "void xf(void) { enum xe { XA = 1 } *xp; { enum xe *xq = xp; enum xe { XB } *xr = xq; } }", true},
+		{ifPedantic, def + "void xf(void) { struct xs { enum xe { XA, XB } xm; } xv; enum xe *xq = xp; }", true},
+		{ifPedantic, def + "void xf(void) { xp = (enum xe { XA, XB } *)0; enum xe *xq = xp; }", true},
 	})
 }
 
@@ -1605,7 +1605,7 @@ func TestTypeofFunctionArray(t *testing.T) {
 		{ok, decls + "void xf(void) { __typeof__(xg) *xa[2] = {xg, 0}; (void)xa; (void)(__typeof__(xg) *[2]){xg, 0}; (void)sizeof(__typeof__(xg) *[2]); }", true},
 		{ok, decls + "void xf(__typeof__(xg) *xa[2]); void xf(int (*xa[2])(void)) { (void)xa; } struct xs { __typeof__(xg) *xa[2]; } xv = {{xg, 0}};", true},
 		{ok, decls + "extern __typeof__(xg) *xa[]; __typeof__(xg) *xa[] = {xg}; int xn = sizeof xa; typedef __typeof__(xg) *XT[2]; XT xt = {xg, xg};", true},
-		{unlessLoose, decls + "__typeof__(xg) *xa[2] = {xg, 0}; long (*xb[2])(void); __typeof__(&xa) xpa = &xb;", true},
+		{ifPedantic, decls + "__typeof__(xg) *xa[2] = {xg, 0}; long (*xb[2])(void); __typeof__(&xa) xpa = &xb;", true},
 		{always, decls + "__typeof__(xg) xa[2];", true},
 		{always, decls + "void xf(void) { __typeof__(xg) xa[2]; }", true},
 		{always, decls + "void xf(void) { (void)(__typeof__(xg)[2]){0}; }", true},
@@ -2007,7 +2007,7 @@ func TestWideShiftConstant(t *testing.T) {
 		{ok, "i = 1 << 32; i = 1 >> 40; i = -1 >> 40; l = 1LL << 64;", false},
 		{ok, "int xl[2] = { 1 << 32, 1 }; (void)xl;", false},
 		{ok, "int xl[(1 << 32) + 2]; (void)xl;", false},
-		{unlessLoose, "int *xg = 1 << 32;", true},
+		{ifPedantic, "int *xg = 1 << 32;", true},
 		{always, "enum xe { XA = 1 << -1 };", true},
 		{always, "enum xe { XA = 1 >> -1 };", true},
 		{always, "int xg = 1 << -1;", true},
@@ -2038,37 +2038,37 @@ func TestWideShiftConstant(t *testing.T) {
 // TestEnumPointerOtherSign: "enum e *" and "unsigned *" point to compatible
 // types where enum e has no negative enumerator; "enum e *" and "int *" do
 // not, and for gcc they are not two types that differ in signedness either:
-// its diagnostic is -Wincompatible-pointer-types, not -Wpointer-sign, which
-// gcc 14 made an error. gaston had the second, a warning that only
+// its diagnostic is -Wincompatible-pointer-types, not -Wpointer-sign.
+// gaston had the second, a warning that only
 // -pedantic asked for. The same for an enumeration with a negative
 // enumerator and unsigned, and for the enumerations that have the size of
 // long.
 func TestEnumPointerOtherSign(t *testing.T) {
 	const big = "enum xb { XB = 0x100000000 } *xbp; enum xn { XN = -0x100000000 } *xnp; "
 	checkSeverities(t, []sevTest{
-		{unlessLoose, "ep = ip;", false},
-		{unlessLoose, "ip = ep;", false},
-		{unlessLoose, "np = up;", false},
-		{unlessLoose, "up = np;", false},
-		{unlessLoose, "enum e *x = ip; (void)x;", false},
-		{unlessLoose, "int *x = ep; (void)x;", false},
-		{unlessLoose, "const enum e *x = ip; (void)x;", false},
-		{unlessLoose, "const int *x = ep; (void)x;", false},
-		{unlessLoose, "unsigned *x = np; (void)x;", false},
-		{unlessLoose, "extern void g(enum e *); g(ip);", false},
-		{unlessLoose, "extern void g(int *); g(ep);", false},
-		{unlessLoose, "extern void g(enum neg *); g(up);", false},
-		{unlessLoose, "extern void g(unsigned *); g(np);", false},
-		{unlessLoose, "enum e *xr(int *p) { return p; }", true},
-		{unlessLoose, "int *xr(enum e *p) { return p; }", true},
-		{unlessLoose, "struct xs { enum e *m; } xv = {&i};", true},
-		{unlessLoose, "enum e xe; int *xp = &xe;", true},
-		{unlessLoose, big + "void xf(void) { xbp = lp; }", true},
-		{unlessLoose, big + "void xf(void) { lp = xbp; }", true},
-		{unlessLoose, big + "void xf(void) { xnp = ulp; }", true},
-		{unlessLoose, big + "void xf(void) { ulp = xnp; }", true},
-		{unlessLoose, big + "void xf(void) { xbp = llp; }", true},
-		{unlessLoose, big + "void xf(void) { xbp = ip; }", true},
+		{ifPedantic, "ep = ip;", false},
+		{ifPedantic, "ip = ep;", false},
+		{ifPedantic, "np = up;", false},
+		{ifPedantic, "up = np;", false},
+		{ifPedantic, "enum e *x = ip; (void)x;", false},
+		{ifPedantic, "int *x = ep; (void)x;", false},
+		{ifPedantic, "const enum e *x = ip; (void)x;", false},
+		{ifPedantic, "const int *x = ep; (void)x;", false},
+		{ifPedantic, "unsigned *x = np; (void)x;", false},
+		{ifPedantic, "extern void g(enum e *); g(ip);", false},
+		{ifPedantic, "extern void g(int *); g(ep);", false},
+		{ifPedantic, "extern void g(enum neg *); g(up);", false},
+		{ifPedantic, "extern void g(unsigned *); g(np);", false},
+		{ifPedantic, "enum e *xr(int *p) { return p; }", true},
+		{ifPedantic, "int *xr(enum e *p) { return p; }", true},
+		{ifPedantic, "struct xs { enum e *m; } xv = {&i};", true},
+		{ifPedantic, "enum e xe; int *xp = &xe;", true},
+		{ifPedantic, big + "void xf(void) { xbp = lp; }", true},
+		{ifPedantic, big + "void xf(void) { lp = xbp; }", true},
+		{ifPedantic, big + "void xf(void) { xnp = ulp; }", true},
+		{ifPedantic, big + "void xf(void) { ulp = xnp; }", true},
+		{ifPedantic, big + "void xf(void) { xbp = llp; }", true},
+		{ifPedantic, big + "void xf(void) { xbp = ip; }", true},
 		{ok, "ep = up; up = ep; np = ip; ip = np;", false},
 		{ok, "enum e *x = up; unsigned *y = ep; enum neg *z = ip; int *w = np; (void)x; (void)y; (void)z; (void)w;", false},
 		{ok, "extern void g(enum e *, unsigned *, enum neg *, int *); g(up, ep, ip, np);", false},
@@ -2087,9 +2087,9 @@ func TestEnumPointerOtherSign(t *testing.T) {
 		return "accepted " + got.stderr
 	}
 	for _, opts := range []string{
-		"", "-fpermissive", "-w", "-w -fpermissive", "-Werror", "-fpermissive -Werror", "-pedantic-errors", "-fpermissive -pedantic-errors",
+		"", "-w", "-Werror", "-pedantic-errors",
 		"-Wno-incompatible-pointer-types", "-Wno-error=incompatible-pointer-types", "-Wno-pointer-sign", "-Wall -Wextra -pedantic",
-		"-Werror=incompatible-pointer-types", "-fpermissive -Werror=incompatible-pointer-types", "-fpermissive -Wno-incompatible-pointer-types",
+		"-Werror=incompatible-pointer-types",
 	} {
 		if got, want := outcome(bin, "ep = ip;", opts), outcome(bin, "lp = ip;", opts); got != want {
 			t.Errorf("%q: enum e * from int *: %s\nlong * from int *: %s", opts, got, want)

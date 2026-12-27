@@ -353,10 +353,8 @@ func main() {
 	cfg := &config{
 		csmith: csmith, ref: refPath,
 		gaston: filepath.Join(dir, "gaston"), lib: filepath.Join(dir, "musl"),
-		headers: []string{"-I", *headers},
-		// csmith passes and assigns pointers of the wrong type, which gcc 13
-		// warns about and gaston refuses without -fpermissive.
-		gastonFlags: append([]string{"-fpermissive"}, muslsrc.UserFlags(musl, filepath.Join(root, "third-party", "musl", "overlay"))...),
+		headers:     []string{"-I", *headers},
+		gastonFlags: muslsrc.UserFlags(musl, filepath.Join(root, "third-party", "musl", "overlay")),
 		framecheck:  *framecheck,
 		compile:     5 * time.Minute, refRun: 10 * time.Second, ourRun: time.Minute,
 	}

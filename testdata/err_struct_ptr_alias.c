@@ -16,5 +16,5 @@ void main(void) {
 
     c.weight = 5;
     cp = &c;
-    dp = cp;   /* ERROR: CatPtr(=Cat*) != DogPtr(=Dog*) */
+    dp = cp;   /* WARNING: CatPtr(=Cat*) != DogPtr(=Dog*) */
 }

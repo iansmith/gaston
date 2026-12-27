@@ -8,8 +8,7 @@ import (
 )
 
 // transparentCase is a program and what gaston and gcc say of it: "" for
-// nothing, a part of the warning, "error: " and a part of the error, or
-// pointerError, gcc 14's error that is a warning in gcc 13.
+// nothing, a part of the warning, or "error: " and a part of the error.
 type transparentCase struct{ src, says string }
 
 const pointerError = "incompatible pointer type"
@@ -25,9 +24,6 @@ func checkTransparent(t *testing.T, tests []transparentCase, flags ...string) {
 			}
 			r := runIn(t, dir, cc, append(flags, "-c", "-o", filepath.Join(dir, "a.o"), "a.c")...)
 			says, isError := strings.CutPrefix(tt.says, "error: ")
-			if tt.says == pointerError && cc != "gcc" {
-				isError = true
-			}
 			// The two word their errors differently.
 			if (r.status != 0) != isError || !isError && !strings.Contains(quotes.Replace(r.stderr), says) || says == "" && r.stderr != "" {
 				t.Errorf("%s: %s\n\texit %d, %q, want %q", filepath.Base(cc), tt.src, r.status, r.stderr, tt.says)

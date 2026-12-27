@@ -43,8 +43,8 @@ func TestCompatibleTypes(t *testing.T) {
 		{ok, "vp = ip; ip = vp; vp = 0; ip = 0; ip = (void *)0; fp = 0; fp = (void *)0; cvp = cip; cvp = vp;", false},
 		{ok, "cip = ip; vip = ip; cvip = cip; cvip = vip; ip = icp; ip = rip; rip = ip; ip = (int *)cip; ccp = \"a\"; cp = \"a\";", false},
 		{ok, "ip = 1 - 1; ip = (char)0; ip = 0L; ip = '\\0'; ip = !1; ip = E0; ip = 1 ? 0 : 0; ip = (void *)(1 - 1);", false},
-		{unlessLoose, "ip = i * 0;", false},
-		{unlessLoose, "ip = (i, 0);", false},
+		{ifPedantic, "ip = i * 0;", false},
+		{ifPedantic, "ip = (i, 0);", false},
 		{ok, "b = ip; l = d; e = i; i = e; d = i; int x = b; unsigned y = -1;", false},
 		{ok, "long int *x = lp; unsigned long int *y = ulp; long long int *z = llp; int unsigned *w = up;", false},
 		{ok, "up = ep; ep = up; ip = np;", false},
@@ -56,44 +56,44 @@ func TestCompatibleTypes(t *testing.T) {
 		{ok, "sp = &(struct s){1}; undef = undef; int (*x[2])(int) = {f1, fp};", false},
 
 		// pointers to other types
-		{unlessLoose, "ip = lp;", false},
-		{unlessLoose, "int *x = lp;", false},
-		{unlessLoose, "lp = llp;", false},
-		{unlessLoose, "long long *x = lp;", false},
-		{unlessLoose, "dp = ldp;", false},
-		{unlessLoose, "dp = flp;", false},
-		{unlessLoose, "sp = tp;", false},
-		{unlessLoose, "struct s *x = tp;", false},
-		{unlessLoose, "uup = sp;", false},
-		{unlessLoose, "ip = ipp;", false},
-		{unlessLoose, "vpp = ipp;", false},
-		{unlessLoose, "e2p = ep;", false},
-		{unlessLoose, "ccpp = cpp;", false},
-		{unlessLoose, "ap3 = &a33;", false},
-		{unlessLoose, "int (*x)[4] = &a3;", false},
-		{unlessLoose, "fp = f0;", false},
-		{unlessLoose, "fp = fv;", false},
-		{unlessLoose, "long (*x)(int) = f1;", false},
-		{unlessLoose, "int (*x)(long) = f1;", false},
-		{unlessLoose, "int (*x)(int, int) = f1;", false},
-		{unlessLoose, "void (*x)(int) = f1;", false},
-		{unlessLoose, "fp = ip;", false},
-		{unlessLoose, "int *x[] = {ip, lp};", false},
-		{unlessLoose, "struct { int *p; } x = {.p = lp};", false},
-		{unlessLoose, "static int *x = &l;", false},
-		{unlessLoose, "int *g(void) { return lp; }", true},
-		{unlessLoose, "int *x = &l;", true},
+		{ifPedantic, "ip = lp;", false},
+		{ifPedantic, "int *x = lp;", false},
+		{ifPedantic, "lp = llp;", false},
+		{ifPedantic, "long long *x = lp;", false},
+		{ifPedantic, "dp = ldp;", false},
+		{ifPedantic, "dp = flp;", false},
+		{ifPedantic, "sp = tp;", false},
+		{ifPedantic, "struct s *x = tp;", false},
+		{ifPedantic, "uup = sp;", false},
+		{ifPedantic, "ip = ipp;", false},
+		{ifPedantic, "vpp = ipp;", false},
+		{ifPedantic, "e2p = ep;", false},
+		{ifPedantic, "ccpp = cpp;", false},
+		{ifPedantic, "ap3 = &a33;", false},
+		{ifPedantic, "int (*x)[4] = &a3;", false},
+		{ifPedantic, "fp = f0;", false},
+		{ifPedantic, "fp = fv;", false},
+		{ifPedantic, "long (*x)(int) = f1;", false},
+		{ifPedantic, "int (*x)(long) = f1;", false},
+		{ifPedantic, "int (*x)(int, int) = f1;", false},
+		{ifPedantic, "void (*x)(int) = f1;", false},
+		{ifPedantic, "fp = ip;", false},
+		{ifPedantic, "int *x[] = {ip, lp};", false},
+		{ifPedantic, "struct { int *p; } x = {.p = lp};", false},
+		{ifPedantic, "static int *x = &l;", false},
+		{ifPedantic, "int *g(void) { return lp; }", true},
+		{ifPedantic, "int *x = &l;", true},
 
 		// pointers and integers
-		{unlessLoose, "ip = 1;", false},
-		{unlessLoose, "ip = i;", false},
-		{unlessLoose, "int *x = i;", false},
-		{unlessLoose, "i = ip;", false},
-		{unlessLoose, "int x = ip;", false},
-		{unlessLoose, "l = fp;", false},
-		{unlessLoose, "int x[] = {1, ip};", false},
-		{unlessLoose, "int g(void) { return ip; }", true},
-		{unlessLoose, "int *g(void) { return 1; }", true},
+		{ifPedantic, "ip = 1;", false},
+		{ifPedantic, "ip = i;", false},
+		{ifPedantic, "int *x = i;", false},
+		{ifPedantic, "i = ip;", false},
+		{ifPedantic, "int x = ip;", false},
+		{ifPedantic, "l = fp;", false},
+		{ifPedantic, "int x[] = {1, ip};", false},
+		{ifPedantic, "int g(void) { return ip; }", true},
+		{ifPedantic, "int *g(void) { return 1; }", true},
 		{always, "ip = d;", false},
 		{always, "d = ip;", false},
 		{always, "double x = ip;", false},
@@ -113,22 +113,22 @@ func TestCompatibleTypes(t *testing.T) {
 		{ifPedantic, "int *x = up;", false},
 		{ifPedantic, "char *x = ucp;", false},
 		{ifPedantic, "char *x = scp;", false},
-		{unlessLoose, "int *x = ep;", false},
+		{ifPedantic, "int *x = ep;", false},
 		{ifPedantic, "vp = fp;", false},
 		{ifPedantic, "fp = vp;", false},
-		{unlessLoose, "ip = &a3;", false},
+		{ifPedantic, "ip = &a3;", false},
 		{ifPedantic, "char *g(void) { return ccp; }", true},
 
 		// arguments: the same rules
 		{ok, "extern void g(int *, const void *, _Bool, int *restrict, ...); g(ip, ip, ip, a3, lp); g(1 - 1, 0L, i, (char)0);", false},
 		{ok, "extern void g(wchar *, char *, int (*)(int), int (*)(), F, A3); g(L\"a\", \"a\", fp, f1, &f1, ip);", false},
-		{unlessLoose, "extern void g(int *); g(lp);", false},
-		{unlessLoose, "extern void g(int *); g(1);", false},
-		{unlessLoose, "extern void g(int); g(ip);", false},
-		{unlessLoose, "extern void g(int, long *, ...); g(1, ip);", false},
-		{unlessLoose, "extern void g(int (*)(void *)); g(f1);", false},
-		{unlessLoose, "extern int (*g)(struct s *); g(tp);", false},
-		{unlessLoose, "struct { void (*g)(int *); } x = {0}; x.g(lp);", false},
+		{ifPedantic, "extern void g(int *); g(lp);", false},
+		{ifPedantic, "extern void g(int *); g(1);", false},
+		{ifPedantic, "extern void g(int); g(ip);", false},
+		{ifPedantic, "extern void g(int, long *, ...); g(1, ip);", false},
+		{ifPedantic, "extern void g(int (*)(void *)); g(f1);", false},
+		{ifPedantic, "extern int (*g)(struct s *); g(tp);", false},
+		{ifPedantic, "struct { void (*g)(int *); } x = {0}; x.g(lp);", false},
 		{always, "extern void g(double); g(ip);", false},
 		{always, "extern void g(int *); g(d);", false},
 		{ifPedantic, "extern void g(char *); g(ccp);", false},
@@ -201,10 +201,10 @@ func TestPointerOperands(t *testing.T) {
 		{always, "l = sp - tp;", false},
 		{always, "l = ip - ap3;", false},
 		{always, "l = up - ip;", false},
-		{unlessLoose, "vp = i ? ip : lp;", false},
-		{unlessLoose, "vp = i ? sp : tp;", false},
-		{unlessLoose, "ip = i ? ip : 1;", false},
-		{unlessLoose, "ip = i ? i : ip;", false},
+		{ifPedantic, "vp = i ? ip : lp;", false},
+		{ifPedantic, "vp = i ? sp : tp;", false},
+		{ifPedantic, "ip = i ? ip : 1;", false},
+		{ifPedantic, "ip = i ? i : ip;", false},
 		{always, "vp = i ? ip : d;", false},
 		{always, "i ? d : ip;", false},
 		{always, "i ? ip : 0.0;", false},
@@ -229,7 +229,7 @@ func TestPointerOperands(t *testing.T) {
 // GASTON_CHECK_GCC=1 checks that gcc agrees.
 func checkSeverities(t *testing.T, tests []sevTest) {
 	t.Helper()
-	defer func() { permissive, pedanticErrors = false, false }()
+	defer func() { pedanticErrors = false }()
 	for _, tt := range tests {
 		src := compatDecls + tt.src + "\n"
 		if !tt.file {
@@ -241,18 +241,15 @@ func checkSeverities(t *testing.T, tests []sevTest) {
 				t.Errorf("%s\n\t%s: error %q, want rejected: %v", tt.src, mode, msg, want)
 			}
 		}
-		permissive, pedanticErrors = false, false
-		rejects("default", tt.sev == always || tt.sev == strict || tt.sev == unlessLoose)
-		permissive = true
-		rejects("-fpermissive", tt.sev == always || tt.sev == strict)
-		permissive, pedanticErrors = false, true
+		pedanticErrors = false
+		rejects("default", tt.sev == always || tt.sev == strict)
+		pedanticErrors = true
 		rejects("-pedantic-errors", tt.sev != ok)
 		if os.Getenv("GASTON_CHECK_GCC") != "" {
 			file := filepath.Join(t.TempDir(), "a.c")
 			if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			// gcc 13 only warns of what gcc 14 and gaston reject by default.
 			for mode, want := range map[string]bool{"-w": tt.sev == always, "-pedantic-errors": tt.sev != ok} {
 				if out, err := exec.Command("gcc", mode, "-fsyntax-only", file).CombinedOutput(); (err != nil) != want {
 					t.Errorf("%s\n\tgcc %s: %s, want rejected: %v", tt.src, mode, out, want)
@@ -266,23 +263,20 @@ func checkSeverities(t *testing.T, tests []sevTest) {
 // of a pointer and an integer, is a warning that has no name in gcc 13: -w
 // removes it, also with -pedantic-errors, and -Werror makes it an error. The
 // letters of want are what each of the options gives: s for silence, p for a
-// warning, e for an error. They are gcc 13's, except for the conditional
-// operator, which gcc 14 rejects (-Wincompatible-pointer-types,
-// -Wint-conversion) where gcc 13 warns.
+// warning, e for an error. They are gcc 13's.
 func TestPointerComparisonOptions(t *testing.T) {
 	bin := driverBin(t)
 	options := []string{
-		"", "-w", "-Werror", "-pedantic", "-pedantic-errors", "-fpermissive", "-Wextra", "-Wall",
+		"", "-w", "-Werror", "-pedantic", "-pedantic-errors", "-Wextra", "-Wall",
 		"-w -pedantic-errors", "-Wextra -Werror", "-Wno-error -pedantic-errors",
 	}
 	const decls = "int a[4], *p, **pp, i; unsigned *up; char *c; int (*pa)[4]; struct s *sp; struct t *tp;\n" +
 		"void *vp; int (*fp)(void); long (*gp)(void); const int *cp; enum e { E } *ep;\n"
 	const (
-		warned   = "psepepppsee"
-		gcc14    = "eeeeepeeeee"
-		extra    = "ssspespssee"
-		pedantic = "ssspessssse"
-		silent   = "sssssssssss"
+		warned   = "psepeppsee"
+		extra    = "ssspepssee"
+		pedantic = "ssspesssse"
+		silent   = "ssssssssss"
 	)
 	for _, tt := range []struct{ expr, want string }{
 		{"p == up", warned}, {"p != up", warned}, {"p < up", warned}, {"p <= up", warned}, {"p > up", warned}, {"p >= up", warned},
@@ -294,7 +288,7 @@ func TestPointerComparisonOptions(t *testing.T) {
 		{"vp == fp", pedantic}, {"fp == (void *)1", pedantic},
 		{"p == cp", silent}, {"p < cp", silent}, {"up == ep", silent}, {"p == vp", silent}, {"p == 0L", silent},
 		{"p == (void *)0", silent}, {"fp == (void *)0", silent}, {"p == E", silent},
-		{"(i ? p : up) != 0", gcc14}, {"(i ? sp : tp) != 0", gcc14}, {"(i ? fp : gp) != 0", gcc14}, {"(i ? p : i) != 0", gcc14},
+		{"(i ? p : up) != 0", warned}, {"(i ? sp : tp) != 0", warned}, {"(i ? fp : gp) != 0", warned}, {"(i ? p : i) != 0", warned},
 	} {
 		dir := tree(t, map[string]string{"a.c": decls + "int f(void) { return " + tt.expr + "; }\n"})
 		outcome := func(cc, opts string) (byte, string) {
@@ -312,8 +306,7 @@ func TestPointerComparisonOptions(t *testing.T) {
 			if c != tt.want[i] {
 				t.Errorf("%s with %q: %c, want %c\n%s", tt.expr, opts, c, tt.want[i], said)
 			}
-			// gcc 13 has no -fpermissive for C, and warns of that.
-			if checkGcc() && tt.want != gcc14 && opts != "-fpermissive" {
+			if checkGcc() {
 				if g, gccSaid := outcome("gcc", opts); g != tt.want[i] {
 					t.Errorf("%s with %q: gcc %c, want %c\n%s", tt.expr, opts, g, tt.want[i], gccSaid)
 				}

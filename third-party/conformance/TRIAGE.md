@@ -20,8 +20,9 @@ shim: it is gone. The sections below the counts were written when the total was
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
 
 K&R definitions and implicit `int` compile since PR #100, and a call of an
-undeclared function is accepted with a warning under the harness's
-`-fpermissive`: 371 tests went from COMPILE-FAIL to PASS (373 against musl). The
+undeclared function is accepted with a warning under the
+`-fpermissive` that the harness passed then (it passes no such option since
+these are warnings by default, as with gcc 13): 371 tests went from COMPILE-FAIL to PASS (373 against musl). The
 sections below that rank implicit `int` and K&R parameter lists describe the
 state before that. `gcc-torture/970217-1` (the bound `i++` of an array parameter was not
 evaluated) passes since PR #101. Newly visible: `loop-2f` and `loop-2g` need

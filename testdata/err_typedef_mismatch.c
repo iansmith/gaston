@@ -12,5 +12,5 @@ void main(void) {
     IntPtr  ip;
     CharPtr cp;
     ip = &x;
-    cp = ip;   /* ERROR: IntPtr(=int*) != CharPtr(=char*) */
+    cp = ip;   /* WARNING: IntPtr(=int*) != CharPtr(=char*) */
 }

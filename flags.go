@@ -70,7 +70,7 @@ var ignoredF = []struct{ pattern, why string }{
 	{`trivial-auto-var-init=`, "variables are not initialized for you"},
 	{`harden-`, "no hardening"},
 	{`patchable-function-entry=`, "functions have no space to patch"},
-	{`(no-)?rtti`, "an option of C++"},
+	{`(no-)?(rtti|permissive)`, "an option of C++"},
 	{`analyzer`, "there is no analyzer"},
 }
 

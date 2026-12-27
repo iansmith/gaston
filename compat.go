@@ -150,9 +150,8 @@ func orVoid(ct *CType) *CType {
 type severity int
 
 const (
-	always      severity = iota // no option changes it
-	unlessLoose                 // a warning with -fpermissive
-	ifPedantic                  // a warning without -pedantic-errors
+	always     severity = iota // no option changes it
+	ifPedantic                 // a warning without -pedantic-errors
 )
 
 // report adds an error to errs, or a warning, as sev says.
@@ -161,7 +160,7 @@ func (st *symTable) report(errs *[]string, sev severity, format string, args ...
 	if sev == ifPedantic && st.extension > 0 && st.extensionSilences(msg) {
 		return
 	}
-	if sev == unlessLoose && (permissive || warnOpts.lenient(st.warningClass(msg))) || sev == ifPedantic && !pedanticErrorAt(st.pos, st.warningClass(msg)) {
+	if sev == ifPedantic && !pedanticErrorAt(st.pos, st.warningClass(msg)) {
 		st.warn(msg)
 		return
 	}
@@ -192,13 +191,13 @@ func (st *symTable) checkConversion(to *CType, from *Node, what string, errs *[]
 		} else if val.Kind == TypeBool { // also of the constant (_Bool)0
 			st.report(errs, always, "%s of a _Bool to pointer type", what)
 		} else if !st.isNullPointerConst(from) {
-			st.report(errs, unlessLoose, "%s of non-pointer to pointer type", what)
+			st.report(errs, ifPedantic, "%s of non-pointer to pointer type", what)
 		}
 	case fromPtr && to.Kind != TypeBool:
 		if isFPType(to.Kind) {
 			st.report(errs, always, "%s of a pointer to floating-point type", what)
 		} else if to.Kind != TypeVoid {
-			st.report(errs, unlessLoose, "%s of pointer to non-pointer type", what)
+			st.report(errs, ifPedantic, "%s of pointer to non-pointer type", what)
 		}
 	}
 }
@@ -220,18 +219,16 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 		}
 	case stripArrays(tp).Atomic != stripArrays(vp).Atomic:
 		// An atomic type is another type, not a qualified version of one.
-		st.report(errs, unlessLoose, "%s of incompatible pointer types: one target is _Atomic", what)
+		st.report(errs, ifPedantic, "%s of incompatible pointer types: one target is _Atomic", what)
 		return
 	case compatible(unqualified(tp), unqualified(vp)), tp.IsFuncType && vp.IsFuncType && st.agree(tp.Fn, vp.Fn):
 		st.checkArrayQuals(tp, vp, errs)
-	case sameButSign(tp, vp):
-		if tp.Enum != "" || vp.Enum != "" {
-			st.report(errs, enumOtherSign, "%s of incompatible pointer types", what)
-			return
-		}
+	// To GCC a pointer to an enumerated type and one to the integer type of its
+	// size with the other signedness differ as any two types do.
+	case sameButSign(tp, vp) && tp.Enum == "" && vp.Enum == "":
 		st.report(errs, ifPedantic, "%s of pointers that differ in signedness", what)
 	default:
-		st.report(errs, unlessLoose, "%s of incompatible pointer types", what)
+		st.report(errs, ifPedantic, "%s of incompatible pointer types", what)
 		return
 	}
 	for i, name := range qualifierNames {
@@ -241,14 +238,6 @@ func (st *symTable) checkPointers(to, val *CType, from *Node, what string, errs 
 		}
 	}
 }
-
-// enumOtherSign is the severity of a conversion between a pointer to an
-// enumerated type and a pointer to the integer type of its size that has
-// the other signedness, "enum e *" from "int *" where enum e is compatible
-// with unsigned int. To GCC the two differ as any two types do, not in
-// signedness (-Wincompatible-pointer-types, not -Wpointer-sign): an error
-// since GCC 14, as here, and in GCC 13 a warning, which is ifPedantic.
-const enumOtherSign = unlessLoose
 
 // sameButSign reports whether a and b are the signed and the unsigned version
 // of an integer type; for char, any two of the three. An enumerated type
@@ -281,7 +270,7 @@ func (st *symTable) checkPointerOperands(op string, l, r *Node, errs *[]string) 
 		case !isIntegerType(other.Kind) || equality && st.isNullPointerConst(val):
 			// checkOperands and checkValues report what is not an integer.
 		case op == "?:":
-			st.report(errs, unlessLoose, "pointer/integer type mismatch in conditional expression")
+			st.report(errs, ifPedantic, "pointer/integer type mismatch in conditional expression")
 		case op != "-" && st.isNullPointerConst(val):
 			st.report(errs, ifPedantic, "ordered comparison of pointer with integer zero")
 		case op != "-":
@@ -306,7 +295,7 @@ func (st *symTable) checkPointerOperands(op string, l, r *Node, errs *[]string) 
 			st.checkArrayAndVoid(lv, rv, errs)
 		}
 	case op == "?:":
-		st.report(errs, unlessLoose, "pointer type mismatch in conditional expression")
+		st.report(errs, ifPedantic, "pointer type mismatch in conditional expression")
 	default:
 		// The addresses are compared whatever they point to. GCC 13 and 14
 		// warn, with no option of that name before GCC 14.

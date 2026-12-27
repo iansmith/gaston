@@ -65,7 +65,6 @@ func usage(w io.Writer) {
 flags:
   -I <dir>          add include search path
   -nostdinc         search only -I directories for headers
-  -fpermissive      accept conversions between incompatible pointers or pointers and integers, with a warning
   -fgnu89-inline    give inline the meaning it has in GNU C90
   -fno-inline-asm   make an asm statement with instructions an error
   -D NAME[=val]     define preprocessor macro

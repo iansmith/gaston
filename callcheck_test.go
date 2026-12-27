@@ -100,11 +100,9 @@ func TestCallArgCount(t *testing.T) {
 	}
 }
 
-// TestCallArgCountPermissive: a wrong number of arguments is an error with
-// -fpermissive too, as in gcc. Only a function without a prototype takes any.
-func TestCallArgCountPermissive(t *testing.T) {
-	permissive = true
-	defer func() { permissive = false }()
+// TestCallArgCountErrors: a wrong number of arguments is an error, as in gcc. Only a
+// function without a prototype takes any.
+func TestCallArgCountErrors(t *testing.T) {
 	for call, ok := range map[string]bool{
 		"f1(1)": true, "undeclared(1, 2)": true,
 		"f1()": false, "f1(1, 2)": false, "p1(1, 2)": false, "s.m()": false, "fv()": false,
