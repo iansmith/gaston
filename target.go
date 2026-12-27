@@ -1,0 +1,403 @@
+// target.go — what the rest of gaston may know about the machine that it
+// compiles for. Each of the four parts of a target answers one part of gaston:
+// the object writer (codeArch), the assembler (asmArch), the linker (linkArch)
+// and the C front end (frontArch).
+//
+// The rules, which design/multiarch-plan.md explains:
+//
+//   - An offset in code is in bytes.
+//   - A relocation type is a number that only the target understands. Who needs
+//     to know what one means asks linkArch.classify.
+//   - Policy is not the target's: which symbol is preempted, what gets a slot of
+//     the GOT, an entry of the PLT or a copy, in which order symbols and
+//     sections come. The target has encodings, numbers and shapes.
+//   - No interface goes below a function of C, a routine of the linker or one
+//     instruction of the assembler.
+//
+// target_test.go lists the hooks that nothing calls yet, with the lane that is
+// to call them.
+package main
+
+import (
+	"debug/elf"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// target is a machine, with Linux on it.
+type target struct {
+	name       string // the first part of its triples: "aarch64"
+	title      string // for people: "AArch64"
+	machine    elf.Machine
+	emulations []string // the names that -m of the linker takes, the usual one first
+	codeAlign  uint64   // the alignment of an instruction, and the least of code
+	maxPage    uint64   // the size of the largest page that a kernel of the machine has
+	facts      typeFacts
+	code       codeArch
+	asm        asmArch
+	link       linkArch
+	front      frontArch
+}
+
+// typeFacts are what the ABI says about the types of C, as far as it is not
+// the same for every 64-bit Linux.
+type typeFacts struct {
+	charSigned bool // plain char
+}
+
+// targets are those that --target= can name; the first is the default.
+var targets = []*target{arm64Target}
+
+// tgt is the target of this run. It is nil only before main starts.
+var tgt *target
+
+func init() { tgt = targets[0] }
+
+// triple is what -dumpmachine says. The C library is part of it, and -musl
+// chooses that one, not --target=.
+func (t *target) triple(musl bool) string {
+	if musl {
+		return t.name + "-linux-musl"
+	}
+	return t.name + "-linux-gnu"
+}
+
+// findTarget returns the target that --target= names, by its triple with either
+// library or by the machine alone.
+func findTarget(name string) (*target, error) {
+	var known []string
+	for _, t := range targets {
+		names := []string{t.triple(true), t.triple(false), t.name}
+		for _, n := range names {
+			if n == name {
+				return t, nil
+			}
+		}
+		known = append(known, names...)
+	}
+	return nil, fmt.Errorf("unknown target '%s' in '--target=%s'; the targets are %s", name, name, strings.Join(known, ", "))
+}
+
+// checkMachine refuses a file that is for another machine.
+func (t *target) checkMachine(path string, f *elf.File) error {
+	if f.Machine != t.machine || f.Class != elf.ELFCLASS64 || f.Data != elf.ELFDATA2LSB {
+		return fmt.Errorf("linker: %s is for another machine (%v, %v, %v)", path, f.Machine, f.Class, f.Data)
+	}
+	return nil
+}
+
+// ── code ──────────────────────────────────────────────────────────────────
+
+// codeArch is the code generator: IR goes in, and bytes with their symbols and
+// relocations come out.
+type codeArch interface {
+	// genCode generates the functions of one section.
+	genCode(in *codeInput) (*codeResult, error)
+	// checkText returns why genText cannot print a program, if it cannot, and
+	// genText prints it in the syntax of Go's assembler (-asm).
+	checkText(irp *IRProgram) error
+	genText(irp *IRProgram, w io.Writer) error
+}
+
+// codeInput is the code of one section.
+type codeInput struct {
+	irp   *IRProgram
+	funcs []*IRFunc
+	// local has the functions that a call reaches without a relocation: they
+	// are in this section, and no other definition can take their place.
+	local map[string]bool
+	// refs decides how the code gets at a symbol (pic.go). The sequence, its
+	// relocations and what a linker may make of them are the target's.
+	refs *symbolRefs
+	unit *asmUnit // the asm of the file, nil if there is none
+}
+
+// codeResult is the code of one section, or that of one routine of the linker.
+type codeResult struct {
+	text  []byte
+	align uint64
+	// labels has the functions by funcLabel and the labels whose address C can
+	// take by codeLabel; ends has the end of each function by funcLabel.
+	labels, ends map[string]uint64
+	// used has the variables that the code refers to. One that is only declared
+	// gets a symbol for that reason alone.
+	used map[string]bool
+	// refs are in the order of their offsets. The order of the symbols that the
+	// object writer makes for them follows from it.
+	refs []codeRef
+}
+
+// codeRef is a relocation, against a symbol of C.
+type codeRef struct {
+	off    uint64 // of the relocated field, which need not be aligned
+	rtype  uint32
+	addend int64
+	kind   refKind
+	name   string
+}
+
+// refKind is what a codeRef names. It says in which table to look for the
+// symbol, and what to make if there is none.
+type refKind int
+
+const (
+	refString refKind = iota // a string literal, by its label
+	refVar                   // a variable
+	refFunc                  // a function whose address is taken
+	refCall                  // a function that is called
+	refThread                // a thread-local variable
+)
+
+// ── the assembler ─────────────────────────────────────────────────────────
+
+// asmArch is what the assembler has to know about instructions. Sections,
+// symbols, expressions, macros and conditions are not its business.
+type asmArch interface {
+	// instruction reads the operands of the instruction name, which is at the
+	// place at of the statement.
+	instruction(s *asmScanner, at int, name string) (asmInsn, *asmError)
+	// directives are those that only this target has, or has in its own way.
+	directives() map[string]asmDirective
+	// dataReloc is the relocation for a value of size bytes in data: the address
+	// of a symbol or, with pcrel, its distance from there; false if none is.
+	dataReloc(size int, pcrel bool) (uint32, bool)
+	// relocNamed is the type with the name that .reloc has for it.
+	relocNamed(name string) (uint32, bool)
+	// nops is what fills n bytes of code from an address on.
+	nops(from uint64, n int) []byte
+	cfi() *cfiFacts
+	operands() asmOperandRules
+}
+
+// asmInsn is an instruction that has been read.
+type asmInsn interface {
+	// pending reports whether an operand has a value that is not known yet, and
+	// resolve looks for it at the end of the file.
+	pending() bool
+	resolve() *asmError
+	// sizes are the lengths that the instruction can have, the shortest first.
+	// With more than one the assembler takes the shortest whose relocations
+	// reach, which it learns from linkArch.apply when it lays the section out.
+	sizes() []int
+	// encode encodes it in size bytes. The offset of each relocation is from the
+	// start of the instruction.
+	encode(size int) ([]byte, []asmFix, *asmError)
+}
+
+// asmFix is a relocation of an instruction.
+type asmFix struct {
+	off   int
+	rtype uint32
+	val   asmValue // with the addend that the ABI wants
+}
+
+// cfiFacts are what .cfi_* needs to know (DWARF).
+type cfiFacts struct {
+	codeAlign int64  // the unit in which the tables count code
+	dataAlign int64  // and that of the places of registers
+	column    int64  // the return address
+	cfaReg    int64  // where a function starts, the CFA is this register
+	cfaOffset int64  // plus so much, and
+	start     []byte // what else the common entry says about it
+	// register is the number of a register that is named.
+	register func(name string) (int64, bool)
+}
+
+// asmOperandRules are what an asm statement of C may ask for.
+type asmOperandRules interface {
+	// constraint reads the constraint of an operand. output returns the output
+	// that a matching constraint names, or -1.
+	constraint(text string, isOutput bool, output func(name string) int) (asmConstraint, string)
+	// fits reports whether a constant is what the letter of a constraint takes.
+	fits(letter rune, v int64) bool
+	// text writes an operand that is in its place into the template.
+	text(p asmPlace, modifier byte) (string, bool)
+	// register is the number of a register; one of the vector registers has
+	// vectorBase added.
+	register(name string) (int, bool)
+	// choice are the registers that the compiler may choose, in that order,
+	// both without vectorBase.
+	choice() (general, vector []int)
+	// preserved reports whether a function keeps the register for its caller.
+	preserved(reg int) bool
+}
+
+// vectorBase is the number of the first vector register where they are numbered
+// together with the general ones.
+const vectorBase = 32
+
+// ── the linker ────────────────────────────────────────────────────────────
+
+// linkArch is what the linker has to know.
+type linkArch interface {
+	// classify says what a relocation type means, and relocName its name.
+	classify(rtype uint32) relocInfo
+	relocName(rtype uint32) string
+	// canApply reports whether the relocation at text[off:] can be applied in a
+	// form. The linker asks before it lays the output out, about a form that it
+	// would like: what then has no GOT slot gets none.
+	canApply(text []byte, off uint64, rtype uint32, form linkForm) bool
+	// apply applies it. place is the address of text[off]. What target is
+	// depends on the class and the form. Bytes before off may change as well.
+	apply(text []byte, off uint64, rtype uint32, form linkForm, place, target uint64) error
+	// dyn are the relocations that the loader applies.
+	dyn() *dynRelocs
+	plt() *pltShape
+	// tpOffset is the distance from the thread pointer to a thread's copy of the
+	// TLS segment of the executable, which is linked at vaddr. It is negative,
+	// in two's complement, where the thread pointer is behind the segment.
+	tpOffset(vaddr, size, align uint64) uint64
+	// loader is the path of musl's loader.
+	loader() string
+	// routines are the ones of a set that the linker can add to a program.
+	routines(set routineSet, needs routineNeeds) []linkRoutine
+	// room is the space that repair needs behind the code, which has its
+	// addresses but not its relocations. repair then goes round the faults of
+	// processors, with the space from the offset spare on.
+	// It returns the length of the text with what it used of that.
+	room(text []byte, base uint64, objs []*objFile, mode repairMode) uint64
+	repair(text []byte, base uint64, objs []*objFile, spare uint64, mode repairMode) (uint64, error)
+}
+
+// repairMode is what the options say about the faults of processors. Its values
+// are the target's.
+type repairMode int
+
+// relocInfo is what a relocation type means to the linker.
+type relocInfo struct {
+	class relocClass
+	size  uint64 // of the field, or of the instruction that has it
+	align uint64 // what its offset must be a multiple of
+	// plain: the field is a number of size bytes and nothing else, which who
+	// knows the value can write. Data has only these.
+	plain bool
+	// near: the assembler can apply it to a place in the same section.
+	near bool
+}
+
+// relocClass is what goes into the place. S is the address of the symbol, A the
+// addend, P the place.
+type relocClass int
+
+const (
+	relocUnknown relocClass = iota // not one that the linker applies
+	relocAbs                       // S + A
+	relocAbsPart                   // bits of S + A that no relocation of the loader can replace
+	relocPC                        // S + A - P, perhaps in pages, or the low bits that go with that
+	relocCall                      // the same for a call or a jump, which may go to the PLT
+	relocBranch                    // the same for a conditional branch
+	relocGOT                       // the slot of the GOT that has S
+	relocGOTBase                   // the distance of that slot from the GOT, which is place for apply
+	relocTPLocal                   // the distance of S from the thread pointer
+	relocTPSlot                    // the slot of the GOT that has that distance
+	relocTLSDesc                   // the descriptor of S in the GOT, or the call through it
+)
+
+// thread reports whether the symbol has to be thread-local.
+func (c relocClass) thread() bool { return c >= relocTPLocal }
+
+// direct reports whether S itself is in the code, or its distance.
+func (c relocClass) direct() bool { return c == relocAbs || c == relocAbsPart || c == relocPC }
+
+// linkForm is how a relocation is applied: as its type says, or with the
+// instructions changed since more is known about the symbol.
+type linkForm int
+
+const (
+	formGiven   linkForm = iota // target is what the class names
+	formDirect                  // of relocGOT: target is S + A, which is computed and not loaded
+	formTPLocal                 // of relocTPSlot and relocTLSDesc: target is the distance from the thread pointer
+	formTPSlot                  // of relocTLSDesc: target is the slot that has that distance
+	formNothing                 // the symbol is weak and undefined: a call does nothing, an address is 0
+)
+
+// dynRelocs are the types that the loader applies.
+type dynRelocs struct {
+	abs      uint32 // the address of a symbol, in data
+	globDat  uint32 // the same in the GOT
+	jumpSlot uint32 // the same for the PLT
+	relative uint32 // an address of the module itself
+	copy     uint32
+	tpOffset uint32 // the distance from the thread pointer
+	tlsDesc  uint32 // the descriptor of a thread-local object, two words
+}
+
+// pltShape is the procedure linkage table. The entries follow the header.
+type pltShape struct {
+	header, entry uint64 // sizes
+	gotHeader     uint64 // the size of what .got.plt begins with
+	// write writes a table with n entries, which is at the address plt; that of
+	// .got.plt is got. lazy is the first content of the slot of entry i.
+	write func(text []byte, plt, got uint64, n int) error
+	lazy  func(plt uint64, i int) uint64
+}
+
+// routineSet is a purpose that the linker needs routines for.
+type routineSet int
+
+const (
+	routinesDefault routineSet = iota // the runtime of a program without -musl
+	routinesMusl                      // what musl has in assembly
+	routinesLoader                    // and in its shared library only
+	routinesHelpers                   // what a compiler calls: atomics, long double, __clear_cache
+)
+
+// routineNeeds is what the entry point of the output has to do besides calling
+// main.
+type routineNeeds struct {
+	threads bool // point the thread pointer at the TLS segment (routinesDefault)
+	environ bool // store the environment in environ (routinesDefault)
+	flag    bool // set the flag of the routines that have one
+	dynamic bool // pass on the address of the dynamic section
+}
+
+// linkRoutine is a routine that the linker adds where an object refers to it
+// and none defines it. The choice is the linker's.
+type linkRoutine struct {
+	name    string
+	aliases []string // further names of its first byte
+	inner   []string // labels within that C code refers to
+	refs    []string // functions that it calls
+	// flag is a byte that says what the processor has. The linker reserves it if
+	// a routine that it adds has one, and the entry point sets it.
+	flag string
+	code func() (*codeResult, error)
+}
+
+// ── the front end ─────────────────────────────────────────────────────────
+
+// frontArch is what the C front end asks.
+type frontArch interface {
+	// reset forgets what options said, and machineOption takes one that begins
+	// with -m: arg as written, rest without that.
+	reset()
+	machineOption(o *options, arg, rest string) error
+	// macros are the directives that define the macros of the machine, for what
+	// the options said.
+	macros() string
+	// headers are the ones that only this target has, by name.
+	headers() map[string]string
+	// vaList is the type behind __builtin_va_list, a structure or an array of one.
+	vaList() *StructDef
+	// argByRef reports whether the argument, a struct, is replaced by the address
+	// of a copy, and resultByRef whether the caller gives a function the address
+	// of its result.
+	argByRef(tag string, defs map[string]*StructDef) bool
+	resultByRef(tag string, defs map[string]*StructDef) bool
+	builtins() targetBuiltins
+}
+
+// targetBuiltins are the types and functions of the target's own headers that
+// the compiler knows by itself.
+type targetBuiltins interface {
+	// declare gives a file the types; typeUsed is called for each typedef name
+	// that it uses, and parsed at its end.
+	declare(l *lexer)
+	typeUsed(l *lexer, name string, ct *CType)
+	parsed(l *lexer)
+	// check types a call if it is of a builtin, and gen generates one that check
+	// has seen.
+	check(st *symTable, n *Node, errs *[]string) (TypeKind, bool)
+	gen(g *irGen, n *Node) (IRAddr, bool)
+}
