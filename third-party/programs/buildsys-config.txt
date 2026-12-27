@@ -1,24 +1,24 @@
 # Where configure answers gaston -musl otherwise than the reference compiler:
 # package, kind, name, gaston's answer, the reference's (- for none), cause.
 # Written by cmd/buildsys.
-grep cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
-grep define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
-diffutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
-diffutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
-coreutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
-coreutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
-coreutils-noasm cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
-coreutils-noasm define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
-findutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
-findutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
 libpng-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
 libpng-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
 pcre2-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
 pcre2-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+grep cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+grep define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+diffutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+diffutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
 xz-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
 xz-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
 expat-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
 expat-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
 sqlite-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
+coreutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+coreutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
+coreutils-noasm cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+coreutils-noasm define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline
 curl-shared cache lt_cv_archive_cmds_need_lc "yes" "no"  # gaston -v prints no linker line with -lc
 curl-shared cache lt_cv_shlibpath_overrides_runpath "no" "yes"  # the program of the test is static
+findutils cache gl_cv_c_inline_effective "no" "yes"  # __NO_INLINE__: gaston does not inline
+findutils define HAVE_INLINE - "1"  # __NO_INLINE__: gaston does not inline

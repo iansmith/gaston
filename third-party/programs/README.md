@@ -171,12 +171,11 @@ Windows, macOS, a web server, reftable as the default). Compiling and linking
 take gaston 38 s and `musl-gcc -O0` about 2 min at `-j 2`; the slice takes
 3 min 40 s on gaston's git (8.1 MB) and 3 min on musl-gcc's (6.0 MB).
 
-OpenSSL 3.0.15 is `./Configure linux-aarch64 no-shared no-dso no-pic`
-(Configure is a Perl program) and `make`: `libcrypto.a`, `libssl.a`, the
+OpenSSL 3.0.15 is `./Configure linux-aarch64`
+(Configure is a Perl program) and `make`: `libcrypto.so`, `libssl.so`, the
 `openssl` program and the 244 programs of its tests, about 1,350 files. The
 target is the machine's, with its assembly: `.S` files that Perl scripts of the
-package write, which gaston assembles. `no-pic`
-because everything is static; `CFLAGS=-O0` replaces the target's `-O3`, for
+package write, which gaston assembles. `CFLAGS=-O0` replaces the target's `-O3`, for
 the time of the reference build. `crypto/mem_sec.c` includes `<linux/mman.h>`,
 so the configure step (`workloads/buildsys-openssl-config.sh`) gives the build
 the kernel's headers, as BusyBox's does. Nothing had to be fixed or reduced: it
@@ -192,7 +191,7 @@ in one process. Left out, for the time: 20 and 25 (the command line tool on
 certificates), 60 to 71 (X.509 verification, TLS through the proxy written in
 Perl), 80 (CA, CMS, OCSP, `ssl_new`), the rest of 90, and 95 to 99. With
 gaston's build and with musl-gcc's alike: 101 recipes pass with 471 tests, 5
-are skipped (no FIPS module, no shared library, rc5 and ACVP off), and
+are skipped (no FIPS module, rc5 and ACVP off), and
 `02-test_errstr` fails 73 of its 137 comparisons, the same 73: it compares
 `openssl errstr` with the error texts that Perl has from the host's libc, and
 musl's are others. Configuring, compiling and linking take gaston 2 min 51 s
@@ -200,35 +199,33 @@ and `musl-gcc -O0` 1 min 17 s. AES-128-GCM runs at 4.1 GB/s in gaston's build an
 at 4.3 in musl-gcc's, SHA-256 at 1.1 and 1.5, and RSA signs 250 and 536 times a
 second.
 
-Perl 5.38.4 is a static `perl` with every extension built in (`-Uusedl`). Its
-Configure and makefiles run as they are, but for 16 names added to
-`ext/re/re_top.h`, without which no compiler links it. The test step is its
-whole suite, 2,626 files, and gaston's build and musl-gcc's agree on all but
-one; two fail in both, for want of dynamic loading. `DynaLoader.t` looks for the
-shared libc, which gaston's sysroot has and the static reference has not. At `-j 4` the suite
-takes 9 min 12 s, and 5 min 15 s with musl-gcc.
+These four are built the normal way, with shared libraries, by both compilers. As
+gaston's programs are static unless they are asked for otherwise, `CC` has
+`-fPIE -pie`, which is the default of gcc; gawk, which adds `-no-pie` itself, has
+`-Wl,-Bdynamic`. The reference is musl-gcc of `reference-shared.sh`.
 
-GNU awk 5.3.1 (`--disable-extensions`), findutils 4.10.0 and patch 2.7.6 run
+OpenSSL's libraries are shared and its programs and tests use them.
+
+Perl 5.38.4 loads its extensions. Its Configure and makefiles run as they are.
+The test step is its whole suite, 2,756 files: none fails, and gaston's build and
+musl-gcc's agree on all of them.
+
+GNU awk 5.3.1 loads its extensions too. It, findutils 4.10.0 and patch 2.7.6 run
 their `make check`: 608, 364 and 44 tests, with the same result for each in
 both builds.
 
-CPython 3.12.7 is a static `python` with 89 C modules built in
-(`workloads/buildsys-python-config.sh`: `MODULE_BUILDTYPE=static`, zlib from
-this run, no other library). Nothing had to be fixed or reduced: it compiles
-and links as it is, and `pyconfig.h` is the reference's. The configure step says three things of the build and
-nothing of the sources. Six modules of the test suite must be shared libraries
-and are left out. `_testinternalcapi`, which many tests want, has a weak
-definition of one function for the program that writes the frozen modules. And
-threads get a stack of 16 MiB: CPython lets C code recurse 10,000 deep, for
-which unoptimized code needs more than musl's 128 KiB, and more than the usual
-8 MiB in the first thread, so the test step raises that limit too (without
-both, a dozen test modules crash in either build).
+CPython 3.12.7 loads the C modules of its library, with the shared zlib of this
+run and no other library (`workloads/buildsys-python-config.sh`). Nothing had to
+be fixed or reduced. Threads get a stack of 16 MiB: CPython lets C code recurse
+10,000 deep, for which unoptimized code needs more than musl's 128 KiB, and more
+than the usual 8 MiB in the first thread, so the test step raises that limit too
+(without both, a dozen test modules crash in either build).
 
 The test step (`workloads/buildsys-python-test.sh`) runs 275 of the suite's test
 modules, 23,293 tests, with CPython's own runner. They are chosen by subject:
 the types and statements, the parser and the compiler, the C API, and the
 modules written in C, those of files, processes and threads among them. Left
-out: what needs the network, `dlopen`, a terminal, Tk or a library that is not
+out: what needs the network, a terminal, Tk or a library that is not
 here (`_ctypes`, `_ssl`, `_sqlite3`, `_bz2`, `_lzma`, `dbm`, `readline`); the
 libraries that are Python alone (`asyncio`, `email`, `http`, `importlib`,
 `logging`, `unittest`, `urllib`, ...); `multiprocessing` and
