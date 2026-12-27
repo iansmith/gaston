@@ -60,11 +60,6 @@ var probePending = map[string]struct{ lane, place, assumes string }{
 	"directives of arm64":              {"ASM", "asmdirective.go:112", ".inst, .arch, .tlsdesccall and .xword are directives of every target"},
 
 	// The linker.
-	"static link": {"LINK", "linker.go:1112", "a relocation is at a multiple of 4; then linker.go:316 and 747 (code is padded to 4), " +
-		"1140 (relocInsn) and 1151 (data has the relocations of AArch64)"},
-	"static link, sections collected": {"LINK", "linker.go:1112", "the same"},
-	"default runtime":                 {"LINK", "linker.go:710", "the runtime is that of arm64, not linkArch.routines; then linker.go:1112"},
-	"runtime of musl":                 {"LINK", "linker.go:704", "the same, with muslPrims"},
 	"shared library": {"LINK", "dynlink.go:1025", "a relocation of the GOT has no addend, which slotAddend allows; then dynlink.go:1126 (multiples of 4), " +
 		"984 (relocInsn), no relocTLSGD and no covers, dynout.go:380 (pltHeaderCode)"},
 	"dynamic executable":                {"LINK", "dynlink.go:1025", "the same; _start is that of dynLinker.emitStart"},
