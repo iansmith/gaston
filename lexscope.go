@@ -26,6 +26,7 @@ type lexScope struct {
 	names     map[string]named  // ordinary identifiers declared here: see names.go
 	types     map[string]*CType // the typedef names among them, in a block, with their types
 	undo      []func()          // restores what declarations in this scope replaced
+	forward   []*Node           // of a parameter list: the parameters declared in front of it, "(int n; int a[n], int n)"
 	newTags   []paramTag        // the types with and without tags declared here: see paramtag.go
 }
 
@@ -41,7 +42,6 @@ type scopeTracker struct {
 	enumBase   *lexScope   // where the underlying type of an enum is being read, with
 	baseParens int         // as many open parentheses: see enum23.go
 	labels     bool        // in "__label__ a, b;"
-	params     []string    // typedef names redeclared as parameters of the function being declared
 	declarator bool        // inside the parentheses of "T (*name)"
 	protos     []*lexScope // open parameter lists, which are not in scopes
 	fnProto    *lexScope   // the parameter list of the function being declared, once read
@@ -307,7 +307,7 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 			top.clause++
 		}
 		if len(t.scopes) == 1 || !top.aggregate {
-			t.params, t.fnProto = nil, nil
+			t.fnProto = nil
 		}
 		return tok
 	case '=':
@@ -330,10 +330,6 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 		if !s.aggregate && len(t.scopes) == 2 || nested {
 			s.body = nested
 			l.beginBody(s, attrAfter)
-			for _, name := range t.params {
-				l.shadowTypedef(name)
-			}
-			t.params = nil
 		}
 		return tok
 	case '}':
@@ -384,12 +380,7 @@ func (l *lexer) identifier(name string, prev int, afterType, declarator bool) in
 		case len(l.scope.scopes) > 1:
 			if top.parens == 0 || declarator {
 				l.shadowTypedef(name)
-			} else if top.inDecl && !top.initializer && len(l.scope.protos) > 0 {
-				l.scope.params = append(l.scope.params, name) // perhaps of a nested function
-			}
-			return ID
-		case top.parens > 0:
-			l.scope.params = append(l.scope.params, name)
+			} // a parameter hides it once it is declared: param
 			return ID
 		}
 		return ID // redeclared at file scope

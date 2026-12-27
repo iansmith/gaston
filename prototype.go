@@ -1,5 +1,7 @@
 package main
 
+import "fmt"
+
 // prototype.go: a parameter list is a scope of its own (C11 6.2.1p4). The tags
 // and enumeration constants declared in it end with it, except that the
 // parameter list of a function definition and the body are one scope.
@@ -82,4 +84,76 @@ func (l *lexer) tagScopes() []*lexScope {
 		out = append(out, l.scope.scopes[i])
 	}
 	return out
+}
+
+// inParamList reports whether the next token stands in a parameter list, and in
+// no braces there. The declarations of an old-style definition's parameters
+// are no list.
+func (l *lexer) inParamList() bool {
+	protos := l.scope.protos
+	if len(protos) == 0 {
+		return false
+	}
+	p := protos[len(protos)-1]
+	return p.depth == len(l.scope.scopes) && (l.old.cur == nil || p != l.old.cur.scope)
+}
+
+// forward is called behind the ";" of a parameter list (GNU C). The parameters
+// in front of it are only declared, so that the types of others can use them:
+//
+//	int f(int n; int a[n][n], int n);
+//
+// Each has to follow in its place, with the same type.
+func (l *lexer) forward(params []*Node) {
+	p := l.scope.protos[len(l.scope.protos)-1]
+	if p.forward == nil {
+		l.gnuC(params[0].Pos, forwardParams)
+	}
+	for _, n := range params {
+		if n.Name != "" {
+			p.names[n.Name] = nameForward
+		}
+	}
+	p.forward = append(p.forward, params...)
+}
+
+// sameAsForward checks the parameter n against its forward declaration.
+func (l *lexer) sameAsForward(n *Node) {
+	s := l.inner()
+	if s.names[n.Name] != nameForward {
+		return
+	}
+	for _, f := range s.forward {
+		a, b := decay(typeOf(f)), decay(typeOf(n))
+		if f.Name == n.Name && (!compatible(a, b) || a.quals() != b.quals()) {
+			l.Error(fmt.Sprintf("conflicting types for '%s'", n.Name))
+			return
+		}
+	}
+}
+
+// endForward completes the parameters that follow the forward declarations,
+// and returns them. gcc says nothing if there are none, or "..." alone.
+func (l *lexer) endForward(params []*Node) []*Node {
+	if len(params) == 0 || params[0].Name == "..." {
+		return params
+	}
+	p := l.scope.protos[len(l.scope.protos)-1]
+	said := make(map[string]bool)
+	var sizes []*Node
+	for _, f := range p.forward {
+		name := f.Name
+		if name == "" {
+			name = "({anonymous})"
+		} else if p.names[name] != nameForward || said[name] {
+			name = ""
+		}
+		if name != "" {
+			said[f.Name] = true
+			l.at(f.Pos, func() { l.Error(fmt.Sprintf("parameter '%s' has just a forward declaration", name)) })
+		}
+		sizes = append(sizes, f.Children...) // a later parameter may name its type
+	}
+	params[0].Children = append(sizes, params[0].Children...)
+	return params
 }

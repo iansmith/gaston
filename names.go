@@ -16,6 +16,7 @@ const (
 	nameTypedef
 	nameEnumConst
 	nameParam
+	nameForward // a parameter that a parameter list declares in front of its place
 )
 
 // predefinedType reports whether name is a type that GCC knows without a
@@ -52,6 +53,8 @@ func (l *lexer) declareIn(s *lexScope, name string, kind named, linked bool) {
 			s.names = make(map[string]named)
 		}
 		s.names[name] = kind
+	case kind == nameParam && prev == nameForward:
+		s.names[name] = nameParam
 	case kind == nameEnumConst && prev == nameEnumConst:
 		l.Error(fmt.Sprintf("redeclaration of enumerator '%s'", name))
 	case kind == nameParam && prev == nameParam:

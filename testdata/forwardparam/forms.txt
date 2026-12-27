@@ -1,0 +1,83 @@
+# Declarations, one per line, and behind " // " the error if it is one (TestForwardParams).
+int g(int n; int a[n][n], int n);
+int g(int n; int a[n][n], int n) { return a[1][0]; }
+int g(int n, int m; int a[n][m], int n, int m) { return a[1][0]; }
+int g(int n; int m; int a[n][m], int n, int m) { return a[1][0]; }
+int g(int n; int a[n]) { return a[1]; } // parameter 'n' has just a forward declaration
+int g(int n; int a[n], long n) { return a[1]; } // conflicting types for 'n'
+int g(int n; int a[n], int m) { return a[1]; } // parameter 'n' has just a forward declaration
+int g(int; int a); // parameter '({anonymous})' has just a forward declaration
+int g(int n;);
+int g(int n; void); // parameter 'n' has just a forward declaration
+int g(void; int n); // parameter '({anonymous})' has just a forward declaration
+int g(int n; ...);
+int g(; int n); // syntax error
+int g(int n, ...; int n); // syntax error
+int g(int n; int n; int n);
+int (*p)(int n; int a[n], int n);
+typedef int F(int n; int a[n], int n);
+int g(int n; int (*a)[sizeof(n)], short n); // conflicting types for 'n'
+int g(struct s {int x;} n; int a[sizeof n], struct s n);
+int g(int n, int n; int a[n], int n); // redefinition of parameter 'n'
+int g(register int n; int a[n], int n);
+int g(int n; int a[n], register int n);
+int g(int n[3]; int a[sizeof n], int n[4]);
+int g(int n; int a[n], int n, int n); // redefinition of parameter 'n'
+int g(int n; a) int a; {return a;} // syntax error
+int g(typedef int n; int a); // storage class specified for a parameter
+int g(int f(int); int a[1], int f(int));
+void h(void){ int g(int n; int a[n], int n); extern int x[2]; g(x,2); }
+int g(int n = 3; int n); // syntax error
+int g(static int n; int n); // storage class specified for a parameter
+int g(int n;); int h(void) { return g(1,2) + g(); }
+int g(int n;); int g(int); int g(void); // conflicting types for 'g'
+int g(int n;) { return n; } // undefined variable 'n'
+int g(int n;) { return 1; }
+int g(int n; ...) { return 1; } int h(void) { return g(1,2) + g(); }
+int g(int n; ...); int g(int); // conflicting types for 'g'
+int g(int n, int b[n][n]; int c[sizeof b[0]][2], int n, int b[n][n]);
+int g(int n, int b[n][n]; int c[sizeof b[0]][2], int n, int b[n][n]) { return sizeof c[0] + sizeof b[0]; }
+int g(int n; typedef int T); // storage class specified for a parameter
+int g(int n; int n[3]; int n); // conflicting types for 'n'
+int g(int n; int a[n], int); // parameter 'n' has just a forward declaration
+int g(const int n; int a[n], int n); // conflicting types for 'n'
+int g(int; int); // parameter '({anonymous})' has just a forward declaration
+int g(enum e {A,B} x; int a[B], enum e x);
+int g(enum e {A,B} x; int a[B], enum e {A,B} x); // redefinition of 'enum e'
+int g(int A; enum e {A} x); // 'A' redeclared as different kind of symbol
+int g(int (*f)(int n; int); int); // parameter 'n' has just a forward declaration
+typedef int T; int g(int T; int a[T], int T) { return T; } T v;
+typedef int T; int g(T n; T a[n], T n) { return n; } T v;
+int g(int n; int a[({ int k = n; for (;;) break; k; })], int n) { return n; } // statement expression not allowed at file scope
+void f(void) { for (int g(int n; int); ; ) ; } // parameter 'n' has just a forward declaration
+int f(void) { int g(int n; int a[n][n], int n) { return sizeof a[0]; } return g(0, 3); }
+int g(int n; int n) { int n; return n; } // redeclaration of 'n'
+int g(int n, int a[n]; int n, int a[n]) { return a[n-1]; }
+int g(int n; struct { int a[n]; } *p, int n) { return sizeof *p; }
+typedef int T; int g(int T, int a[T]) { return T; } T v;
+typedef int T; int g(int T, int a[T]); T v;
+typedef int T; int g(int T, T b); T v; // syntax error
+typedef int T; void f(void) { int g(int T, int a[T]); T v; }
+typedef int T; int g(int (*f)(int T, int a[T]), T x); T v;
+typedef int T; int g(int (*f)(int T), T x) { T y = x; return y; } T v;
+typedef int T; int g(int T) { return T * 2; } T v;
+typedef int T; int g(int T) { T y; return 0; } T v; // syntax error
+typedef int T; int g(int T); int h(void) { T y = 1; return y; }
+typedef int T; int h(void) { int g(int T) { return T; } T y = g(1); return y; }
+typedef int T; int h(void) { int g(int T) { return T; } T y = g(1); int k(T q) { T z = q; return z; } return y + k(1); }
+typedef int T; int g(T T) { return T; } T v;
+typedef int T; int g(T T, int b) { return T + b; } T v;
+typedef int T; int g(T T, T b) { return T; } T v; // syntax error
+typedef int T; int (*g(int T))(T) { return 0; } T v;
+typedef int T; int g(int (T)); T v;
+typedef int T; int g(int (T)) { return T; } // syntax error
+typedef int T; int g(T) int T; { return T; } T v; // old-style parameter declarations in prototyped function definition
+typedef int T; int g(a) int a; { T b = a; return b; } T v;
+typedef int T; int g(int *T, int b[sizeof *T]) { return *T + b[0]; } T v;
+typedef int T; int g(int T, ...) { return T; } T v;
+typedef int T; int x = sizeof(int (*)(int T, int b[T])); T v;
+typedef int T; struct s { int (*f)(int T, int b[T]); T m; }; T v;
+typedef int T; int h(int c) { return ((int (*)(int T, int *))0 == 0) + (T)c; }
+typedef int T; int g(struct T *T, int n) { return T == 0; } T v;
+typedef int T, U; int g(int T, int U, int a[T][U]) { return T * U; } T v; U w;
+typedef int T; int g(int T) { { extern T; } return 0; }

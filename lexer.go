@@ -382,6 +382,9 @@ func (l *lexer) scanTok(lval *yySymType) int {
 	if transparent(tok) {
 		return tok
 	}
+	if tok == int(';') && l.inParamList() {
+		tok = FORWARD_SEMI
+	}
 	l.trackDecl(l.prevTok2, l.prevTok, tok)
 	switch tok {
 	case int('*'), int('('):

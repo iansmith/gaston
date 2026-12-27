@@ -345,7 +345,12 @@ func (l *lexer) nothingButAttrs() bool {
 func (l *lexer) substatementAttrs() int {
 	name := l.statementAttr()
 	l.scanParens()
-	l.skipAttributes()
+	for l.skipSpace(); strings.HasPrefix(l.src[l.pos:], "__attribute"); l.skipSpace() {
+		if l.word(); !l.attrSyntax() {
+			break
+		}
+		l.scanParens()
+	}
 	switch {
 	case name == "":
 		l.warn(nullStatement)

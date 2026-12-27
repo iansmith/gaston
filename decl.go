@@ -1195,6 +1195,9 @@ func (l *lexer) param(ds *DeclSpec, d *Declarator) *Node {
 	n.Children = append(l.paramSizes(), sizes...) // for beginFunction; unused in a prototype
 	if d.Name != "" {
 		// In scope in the rest of the parameter list (see prototype.go).
+		if l.sameAsForward(n); l.typedefs[d.Name] != nil {
+			l.shadowTypedef(d.Name)
+		}
 		var ignored []string
 		l.noteVar(n, &ignored)
 		l.declareName(d.Name, nameParam, false)

@@ -148,6 +148,12 @@ var gnuCases = map[gnuSyntax][]struct{ src, want string }{
 		{"struct s { int n; int (*a)[]; };", "......"},
 		{"struct s { int n; __extension__ int a[]; };", "......"},
 	},
+	forwardParams: {
+		{"int f(int n; int a[n], int n) { return a[0] + n; }", ".wEEEE"},
+		{"int f(int n, int m; int a[n][m], int m, int n);", ".wEEEE"},
+		{"int f(int n; int m; int a[n][m], int m, int n);", ".wEEEE"},
+		{"int f(int n;);", ".wEEEE"},
+	},
 	arrayWordsC90: {
 		{"void f(int n, int a[static 2]);", ".....E"},
 		{"void f(int a[const], int [static const 3], int b[volatile __restrict static 1]);", ".....E"},
