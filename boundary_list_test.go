@@ -21,14 +21,12 @@ type laneExceptions struct {
 
 var boundaryExceptions = []laneExceptions{
 	{"FRONT", "headers, predefined macros and the names of options and attributes are still those of one machine", map[string]string{
-		"attrs.go":            `"aarch64"`,
-		"flags.go":            `"armv8"*10 "armv9"*4 options.machineArch`,
-		"mathflags.go":        `"__ARM_"*2`,
-		"muslsrc/muslsrc.go":  `"aarch64"*18`,
-		"pragmacpp.go":        `"aarch64"`,
-		"preproc.go":          `"AARCH64" "AArch64" "__ARM_"*11 "aarch64"*2 armACLEHeader armBF16Header armFP16Header armNeonHeader`,
-		"transparentunion.go": `abiType abiTypeOf`,
-		"vector.go":           `neonType`,
+		"attrs.go":           `"aarch64"`,
+		"mathflags.go":       `"__ARM_"*2`,
+		"muslsrc/muslsrc.go": `"aarch64"*18`,
+		"pragmacpp.go":       `"aarch64"`,
+		"preproc.go":         `"AARCH64" "AArch64" "__ARM_"*11 "aarch64"*2 armACLEHeader armBF16Header armFP16Header armNeonHeader`,
+		"vector.go":          `neonType`,
 	}},
 	{"none", "it stays: help for people, which names the targets", map[string]string{
 		"build.go": `"arm64"`,
