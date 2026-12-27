@@ -197,7 +197,11 @@ func (l *lexer) nestedAttr(n *Node, a declAttr) bool {
 	if n.Kind != KindFunDecl || len(l.nest.blocks) == 0 || l.nest.blocks[len(l.nest.blocks)-1][n.Name] == nil {
 		return false
 	}
-	return a.kind == attrSection || a.kind == attrConstructor || a.kind == attrDestructor
+	switch a.kind {
+	case attrSection, attrConstructor, attrDestructor, attrUsed:
+		return true
+	}
+	return false
 }
 
 // declaresNested reports whether a declaration in a block (block is true) of

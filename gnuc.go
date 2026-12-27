@@ -12,8 +12,7 @@ import (
 // Every form is one row of gnuForms and one call of gnuC where the form is
 // recognized: the grammar for the syntax, the lexer for the words and the
 // escapes, decl.go for what depends on a value. A form that the grammar does
-// not have (a nested function, a cast to a union) is a syntax error and has
-// no row.
+// not have (a cast to a union) is a syntax error and has no row.
 
 // gnuSyntax is a form of GNU C.
 type gnuSyntax int

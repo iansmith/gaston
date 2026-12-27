@@ -1,0 +1,75 @@
+# Programs of one line. "= text" is what gaston says about the ones that follow,
+# "=" alone is nothing at all. "! text" is the same for errors. gcc 13 warns
+# where gaston warns, refuses what it refuses, and is silent where it is.
+=
+int f(int a) { int g(int x) { return x + a; } int h(int x) { return x * 2; } int un(int x) { return x; } int (*p)(int) = h; return g(1) + p(2); }
+int f(int a) { int main(void) { return a; } return main(); }
+int f(int a) { __label__ l; void g(void) { goto l; } { int v[a]; g(); l: v[0] = 1; } return 1; }
+int f(int a) { __label__ l; void *g(void) { return &&l; } g(); l: return 1; }
+int f(int a) { auto int g(int); int q = g(1); int g(int x) { return x + a; } return g(a) + q; }
+int f(int a) { auto int g(int); auto int g(int); auto int g(int x) { return x + a; } return g(a); }
+int f(int a) { l: int g(void) { return 1; } switch (a) { case 1: int h(void) { return 1; } } return g(); }
+int f(int a) { auto int g(int x) __asm__("foo"); int g(int x) { return x + a; } return g(1); }
+int g(int); int f(int a) { int q = g(1); int g(int x) { return a; } return g(a) + q; }
+int f(int a) { extern int x; int x2; { int g(void) { return x + x2; } return g(); } }
+int h(int a) { __label__ l; int g(void) { int i(void) { goto l; } i(); return 1; } g(); return 0; l: return 1; }
+int f(void) { int st; int *p(void) { return &st; } return *p(); }
+int f(int a) { int g(int v[a], int n, int w[n]) { return sizeof *v + w[0]; } int u[3]; return g(u, 1, u); }
+int f(void) { auto int h(void); int h(void) { return 1; } return h(); }
+int f(void) { register int r = 1; int g(void) { return r++; } return g(); }
+int f(void) { inline int g(void) { return 1; } _Noreturn void h(void) { for (;;) ; } return g(); }
+= return type defaults to 'int'
+int f(int a) { auto g(x) { return x + a; } return g(1); }
+= register variable 'r' used in nested function
+int f(void) { register int r = 1; int *g(void) { return &r; } return *g(); }
+= function returns address of local variable
+int f(void) { int *g(void) { int own; return &own; } return *g(); }
+= 'alias' attribute ignored
+int f(int a) { int g(int x) { return a; } __attribute__((alias("g"))) int h(int); return g(a); }
+! nested function 'g' declared but never defined
+int f(int a) { auto int g(int); return g(a); }
+! invalid storage class for function 'g'
+int f(int a) { static int g(int x) { return a; } return g(a); }
+! nested function 'g' declared 'extern'
+int f(int a) { extern int g(int x) { return a; } return g(a); }
+! label 'l' is not defined
+int f(int a) { void g(void) { goto l; } g(); l: return 1; }
+! static declaration of 'g' follows non-static declaration
+int f(int a) { int g(int); int g(int x) { return a; } return g(a); }
+int f(int a) { int g(int x) __attribute__((noinline)); int g(int x) { return a; } return g(a); }
+! non-static declaration of 'g' follows static declaration
+int f(void) { int g(int x) { return x; } int g(int); return g(1); }
+int f(void) { int g(int x) { return x; } extern int g(int); return g(1); }
+int f(void) { auto int g(int); int g(int); int g(int x) { return x; } return g(1); }
+! redefinition of 'g'
+int f(int a) { int g(int x) { return a; } int g(int x) { return a; } return g(a); }
+! function definition declared 'register'
+int f(int a) { register int k(int x) { return a; } return k(a); }
+! conflicting types for 'g'
+int f(int a) { auto int g(int); auto long g(int x) { return x + a; } return g(1); }
+! 'g' redeclared as different kind of symbol
+int f(int g) { int g(int x) { return x; } return g(1); }
+int f(void) { int g; int g(int x) { return x; } return g(1); }
+int f(void) { typedef int g; int g(int x) { return x; } return g(1); }
+int f(void) { enum { g }; int g(int x) { return x; } return g(1); }
+! redeclaration of 'g'
+int f(int a) { int g(int x) { return a; } int g; return g(a); }
+! initializer must be a constant
+int f(int a) { int g(int x) { return x + a; } static int (*p)(int) = g; return p(1); }
+int f(int a) { int g(int x) { return x; } static int (*p)(int) = g; return p(1); }
+! break statement not within loop or switch
+int f(int a) { while (a) { void g(void) { break; } g(); } return 1; }
+! case or default label not within a switch statement
+int f(int a) { switch (a) { void h(void) { case 1: ; } } return 1; }
+! duplicate label 'l'
+int f(int a) { __label__ l; void g(void) { goto l; } int h(void) { l: return 1; } g(); l: return 1; }
+! jumps into the scope of a variable length array
+int f(int a) { goto e; int z[a]; void q(void) { } e: return 1; }
+! weak declaration of 'g' must be public
+int f(int a) { __attribute__((weak)) void g(void) { } return 1; }
+! syntax error
+int f(int a) { for (int g(void) { return 1; } ; ; ) ; }
+int f(int a) { if (a) int g(void) { return 1; } return 1; }
+int f(int a) { int g(x) int x; { return x + a; } g(int y) { return 1; } return g(1); }
+! statement expression not allowed at file scope
+int k = sizeof(({ int g(void) { return 1; } g(); }));

@@ -1221,7 +1221,7 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		return
 	case attrUsed, attrAlwaysInline:
 		// On anything but a function of the file they change nothing here.
-		if len(l.frames) > 0 || !l.declaresFunction(n) {
+		if len(l.frames) > 0 && !l.nestedAttr(n, a) || !l.declaresFunction(n) {
 			return
 		}
 	case attrNoReturn, attrReturns:
