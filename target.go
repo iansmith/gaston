@@ -532,6 +532,10 @@ type targetFeatures interface {
 	// text is for featuresOf: the preprocessor writes it for the lexer. It has
 	// no ")".
 	text() string
+	// atomics are the sizes of objects, 1, 2, 4, 8 and 16 bytes added up: cas
+	// those with a compare-and-swap that IRAtomicCAS can be, which __sync_* use,
+	// and lockFree those, up to 8, that every other atomic operation has code for.
+	atomics() (cas, lockFree int)
 	// half reports whether there is arithmetic of _Float16. Without it that is
 	// done in float (excess.go).
 	half() bool

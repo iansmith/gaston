@@ -24,6 +24,10 @@ func (arm64Front) featuresOf(text string) (targetFeatures, bool) { return parseT
 
 func (t armTarget) change(s string) (targetFeatures, []string) { return t.targetAttribute(s) }
 
+// ldaxr and stlxr for all sizes, and casp or its loop for 16 bytes, but no load of
+// 16 bytes that is atomic by itself.
+func (armTarget) atomics() (cas, lockFree int) { return 1 | 2 | 4 | 8 | 16, 1 | 2 | 4 | 8 }
+
 func (t armTarget) half() bool { return t.with("fp16") }
 
 // armFeaturesOf is what f, features of this target, has in it.
