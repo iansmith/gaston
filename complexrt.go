@@ -257,12 +257,30 @@ func (g *irGen) complexLibCall(op, tag string, a, b complexOperand) IRAddr {
 	return g.newComplex(tag, re, im)
 }
 
-// genComplexHelpers compiles the routines that the program calls.
+// callHelper generates the call n of the builtin name as a call of the routine
+// of that name, "__gaston_" before it.
+func (g *irGen) callHelper(n *Node, name string) IRAddr {
+	call := *n
+	call.Name = "__gaston_" + name
+	g.needHelper(call.Name)
+	return g.genCall(&call)
+}
+
+// needHelper has the routine name compiled into the object.
+func (g *irGen) needHelper(name string) {
+	if g.complexHelpers == nil {
+		g.complexHelpers = make(map[string]bool)
+	}
+	g.complexHelpers[name] = true
+}
+
+// genComplexHelpers compiles the routines that the program calls, those of
+// roundbuiltin.go too.
 func (g *irGen) genComplexHelpers() {
 	if len(g.complexHelpers) == 0 {
 		return
 	}
-	lex := newLexer(complexHelperSource+complexIntDivSource(g.complexHelpers), "<complex arithmetic>")
+	lex := newLexer(complexHelperSource+roundHelperSource+complexIntDivSource(g.complexHelpers), "<complex arithmetic>")
 	yyParse(lex)
 	if lex.errors > 0 || lex.result == nil {
 		panic("irgen: the complex arithmetic routines do not parse")

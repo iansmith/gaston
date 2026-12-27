@@ -237,8 +237,14 @@ func theLibraryTable() *libraryTable {
 func libraryBuiltins() map[string]*Node { return theLibraryTable().decls }
 
 // librarySymbol returns the library function that the built-in function
-// name, a __builtin_ name, is: its symbol.
+// name, a __builtin_ name, is: its symbol. __builtin_memcmp_eq is memcmp for a
+// caller that only compares the result with 0. gcc makes calls of it from those
+// of memcmp, has its prototype for a program that writes one, and never folds
+// it in a constant expression.
 func librarySymbol(name string) (symbol string, ok bool) {
+	if name == builtinPrefix+"memcmp_eq" {
+		return "memcmp", true
+	}
 	symbol, ok = strings.CutPrefix(name, builtinPrefix)
 	return symbol, ok && libraryBuiltins()[symbol] != nil
 }
@@ -470,7 +476,7 @@ func libraryBuiltin(name string) *FuncSig {
 
 // builtinSig is the FuncSig that proto spells for the builtins that are
 // predeclared here: the result, then the parameters. v void, p void *, s
-// char *, P and S the same to const, i int, l long, z size_t, f float, d
+// char *, P and S the same to const, i int, l long, L long long, z size_t, f float, d
 // double, e long double, F D E the complex types of these three, . the
 // variable arguments.
 func builtinSig(name, proto string) *FuncSig {
@@ -487,7 +493,7 @@ func builtinSig(name, proto string) *FuncSig {
 			return TypePtr, qualified(leafCType(TypeChar), qualConst), ""
 		case 'i':
 			return TypeInt, nil, ""
-		case 'l':
+		case 'l', 'L':
 			return TypeLong, nil, ""
 		case 'z':
 			return TypeUnsignedLong, nil, ""
@@ -508,7 +514,7 @@ func builtinSig(name, proto string) *FuncSig {
 	}
 	sig := &FuncSig{Name: name, IsExtern: true}
 	sig.ReturnType, sig.ReturnPointee, sig.ReturnStructTag = kind(proto[0])
-	sig.ReturnAlt = proto[0] == 'e' && longDoubleCType().Alt // long double, not double
+	sig.ReturnAlt = proto[0] == 'L' || proto[0] == 'e' && longDoubleCType().Alt // long long, not long; long double, not double
 	for i := 1; i < len(proto); i++ {
 		if proto[i] == '.' {
 			sig.IsVariadic = true
@@ -547,6 +553,7 @@ func registerBuiltins(st *symTable) {
 		st.funcs[builtinPrefix+name] = builtinSig(builtinPrefix+name, proto)
 	}
 	registerAbsBuiltins(st)
+	registerRoundBuiltins(st)
 	for name, o := range overflowBuiltins {
 		sig := &FuncSig{Name: builtinPrefix + name, ReturnType: TypeBool, IsExtern: true}
 		switch {
@@ -858,6 +865,10 @@ func (st *symTable) checkBuiltin(n *Node, errs *[]string) (t TypeKind, done bool
 		return st.checkClearPadding(n, errs)
 	}
 
+	if st.foldPowi(n, errs) {
+		return n.Type, true
+	}
+
 	if !st.knownBuiltin(n.Name) {
 		return fail("unsupported builtin '%s'", n.Name)
 	}
@@ -886,6 +897,9 @@ func (g *irGen) genBuiltin(n *Node) (IRAddr, bool) {
 		return dst, true
 	}
 	if dst, ok := g.genVectorBuiltin(n, name); ok {
+		return dst, true
+	}
+	if dst, ok := g.genRoundBuiltin(n, name); ok {
 		return dst, true
 	}
 	switch name {
@@ -1032,6 +1046,9 @@ func (st *symTable) evalBuiltin(n *Node) (constVal, bool) {
 		return v, true
 	}
 	if v, ok := st.evalAbs(name, n); ok {
+		return v, true
+	}
+	if v, ok := st.evalRoundBuiltin(name, n); ok {
 		return v, true
 	}
 	if o, ok := overflowBuiltins[name]; ok && o.pred && len(n.Children) == 3 {

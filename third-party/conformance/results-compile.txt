@@ -1041,7 +1041,7 @@ gcc-compile/pr108638 PASS
 gcc-compile/pr108639 PASS
 gcc-compile/pr108688-1 PASS
 gcc-compile/pr108783 PASS
-gcc-compile/pr108892 COMPILE-FAIL
+gcc-compile/pr108892 PASS
 gcc-compile/pr110386-1 PASS
 gcc-compile/pr110386-2 SKIP-REF
 gcc-compile/pr111699-1 PASS

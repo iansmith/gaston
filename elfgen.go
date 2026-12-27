@@ -1215,6 +1215,13 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			g.fpLoad(q.Src1, 0)
 			g.emitFPToInt(regX0, 0, q.TypeHint)
 			g.store(regX0, q.Dst)
+		case IRFloorToInt, IRCeilToInt:
+			g.fpLoad(q.Src1, 0)
+			g.cb.emit(encFCVTtoward(regX0, 0, q.Op == IRCeilToInt, q.TypeHint != TypeInt))
+			if q.TypeHint == TypeInt {
+				g.cb.emit(encSXTW(regX0, regX0))
+			}
+			g.store(regX0, q.Dst)
 		case IRFRound:
 			g.fpLoad(q.Src1, 0)
 			g.fpRound(0, q.TypeHint)
