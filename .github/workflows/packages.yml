@@ -5,7 +5,9 @@
 # on arm64 Linux they are run. "same" compares the digests of what the three
 # made: gaston makes the same bytes on every host.
 #
-# Started by hand, before a release (release/README.md):
+# It runs when what makes the packages changes, and release/VERSION is part of
+# that: writing the next version there and pushing is how a release starts
+# (release/README.md). By hand, for any version:
 #
 #   gh workflow run packages.yml --ref master -f version=v1.2.0
 #
@@ -13,11 +15,16 @@
 name: Packages
 
 on:
+  push:
+    branches: [master]
+    paths: ["release/**", ".github/workflows/packages.yml"]
+  pull_request:
+    paths: ["release/**", ".github/workflows/packages.yml"]
   workflow_dispatch:
     inputs:
       version:
-        description: The version, as vX.Y.Z
-        required: true
+        description: The version, as vX.Y.Z (default, what release/VERSION says)
+        required: false
 
 permissions:
   contents: read
@@ -35,11 +42,18 @@ jobs:
           go-version-file: go.mod
       - name: Build
         env:
-          VERSION: ${{ inputs.version }}
+          ASKED: ${{ inputs.version }}
         run: |
+          VERSION=${ASKED:-$(cat release/VERSION)}
           go version
           release/build.sh "$VERSION"
           mv "build/release/$VERSION" packages
+          {
+            echo "### gaston $VERSION, commit $(git rev-parse HEAD), $(go version)"
+            echo '```'
+            cat packages/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: packages
@@ -64,11 +78,9 @@ jobs:
           name: packages
           path: packages
       - name: Try
-        env:
-          VERSION: ${{ inputs.version }}
         run: |
           uname -sm
-          release/try.sh "packages/gaston-$VERSION-${{ matrix.target }}.tar.gz" > digests.txt
+          release/try.sh packages/gaston-*-${{ matrix.target }}.tar.gz > digests.txt
           cat digests.txt
       - uses: actions/upload-artifact@v7
         with:

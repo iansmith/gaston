@@ -10,13 +10,12 @@ A release is a tag `vX.Y.Z` on GitHub with three packages and their checksums. T
 
 All three make programs for arm64 Linux, and the same bytes.
 
-1. Choose a commit of master that passed `go run ./cmd/checkall`, and push it.
-2. Have GitHub build the packages from master and try each on a machine of its kind. This makes no tag:
+1. On a master that passed `go run ./cmd/checkall`, write the version into `release/VERSION`, commit and push. That commit is the release.
+2. The push starts [the workflow "Packages"](../.github/workflows/packages.yml), which makes no tag. It runs `release/build.sh`, then `release/try.sh` with each package on arm64 Linux, x86-64 Linux and macOS on arm64, where its gaston compiles and links a few programs, and then compares what the three made: it must be the same bytes. On arm64 Linux the programs are run too. No machine here is a Mac, so this is the only trial of that package.
 
-       gh workflow run packages.yml --ref master -f version=v1.0.0
        gh run watch
 
-   [The workflow](../.github/workflows/packages.yml) runs `release/build.sh`, then `release/try.sh` with each package on arm64 Linux, x86-64 Linux and macOS on arm64, where its gaston compiles and links a few programs, and then compares what the three made: it must be the same bytes. On arm64 Linux the programs are run too. No machine here is a Mac, so this is the only trial of that package.
+   `gh workflow run packages.yml --ref master -f version=v1.0.0` starts it for any version without a commit, with a token that may.
 3. Take the packages that were tried:
 
        gh run download RUN -n packages -D build/release/v1.0.0
