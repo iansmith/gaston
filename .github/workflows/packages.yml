@@ -1,0 +1,92 @@
+# The packages of a release: built, and each tried on a machine of its kind.
+#
+# "build" runs release/build.sh. "try" unpacks each package where it is meant
+# to run, and its gaston compiles and links a few programs (release/try.sh);
+# on arm64 Linux they are run. "same" compares the digests of what the three
+# made: gaston makes the same bytes on every host.
+#
+# Started by hand, before a release (release/README.md):
+#
+#   gh workflow run packages.yml --ref master -f version=v1.2.0
+#
+# It makes no tag and no release. The packages are the artifact "packages".
+name: Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, as vX.Y.Z
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          go version
+          release/build.sh "$VERSION"
+          mv "build/release/$VERSION" packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: packages
+          if-no-files-found: error
+
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: ubuntu-24.04, target: linux-x86_64 }
+          - { os: macos-15, target: macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - name: Try
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          uname -sm
+          release/try.sh "packages/gaston-$VERSION-${{ matrix.target }}.tar.gz" > digests.txt
+          cat digests.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.target }}
+          path: digests.txt
+          if-no-files-found: error
+
+  same:
+    needs: try
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digests-*
+      - run: |
+          wc -l digests-*/digests.txt
+          [ "$(wc -l < digests-linux-arm64/digests.txt)" -ge 10 ]
+          diff digests-linux-arm64/digests.txt digests-linux-x86_64/digests.txt
+          diff digests-linux-arm64/digests.txt digests-macos-arm64/digests.txt
+          echo "the same on arm64 Linux, x86-64 Linux and arm64 macOS"

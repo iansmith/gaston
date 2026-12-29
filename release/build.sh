@@ -1,6 +1,7 @@
 #!/bin/sh
-# Build the packages of a release: gaston for arm64 and x86-64 Linux hosts,
-# with the musl sysroot and the default runtime. See release/README.md.
+# Build the packages of a release: gaston for arm64 and x86-64 Linux hosts and
+# for arm64 macOS hosts, with the musl sysroot and the default runtime. See
+# release/README.md.
 #
 # Usage: release/build.sh vX.Y.Z [commit]
 #   commit defaults to HEAD. What is not committed is not in the packages.
@@ -77,13 +78,16 @@ sed "s/@VERSION@/$VERSION/g" "$ROOT/release/PACKAGE.md" > "$COMMON/README.md"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
-for arch in arm64 x86_64; do
-	goarch=$arch
-	[ "$arch" != x86_64 ] || goarch=amd64
-	name=gaston-$VERSION-linux-$arch
+for target in linux-arm64 linux-x86_64 macos-arm64; do
+	case $target in
+	linux-arm64) goos=linux goarch=arm64 ;;
+	linux-x86_64) goos=linux goarch=amd64 ;;
+	macos-arm64) goos=darwin goarch=arm64 ;; # Go's linker signs it, which macOS on arm64 needs
+	esac
+	name=gaston-$VERSION-$target
 	cp -r "$COMMON" "$WS/$name"
 	mkdir "$WS/$name/bin"
-	CGO_ENABLED=0 GOOS=linux GOARCH=$goarch \
+	CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
 		go build -trimpath -ldflags='-s -w' -o "$WS/$name/bin/gaston" .
 	got=$(go version -m "$WS/$name/bin/gaston" | awk '$1 == "mod" { print $3 }')
 	[ "$got" = "$VERSION" ] || die "$name says it is version '$got'"

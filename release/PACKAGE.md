@@ -2,12 +2,13 @@
 
 gaston compiles C for Linux on AArch64 (arm64) and links the programs itself: static ones, or with `-musl` also shared libraries and dynamic ones.
 
-The two packages differ in the machine that gaston **runs on**. Both **make arm64 programs**:
+The three packages differ in the machine that gaston **runs on**. All **make arm64 Linux programs**:
 
 | package | runs on | makes programs for |
 |---|---|---|
 | `linux-arm64` | arm64 Linux | arm64 Linux |
 | `linux-x86_64` | x86-64 Linux | arm64 Linux (a cross compiler) |
+| `macos-arm64` | macOS on Apple silicon | arm64 Linux (a cross compiler) |
 
 ## Use
 
@@ -15,7 +16,11 @@ Unpack it anywhere. `bin/gaston` finds its headers and libraries in `lib/gaston`
 
     bin/gaston -musl hello.c -o hello
 
-`-musl` compiles and links against musl 1.2.5, which is included, and is what a Linux program should use. The executable is static. On x86-64, copy it to an arm64 machine or run it with `qemu-aarch64`.
+`-musl` compiles and links against musl 1.2.5, which is included, and is what a Linux program should use. The executable is static. On x86-64, copy it to an arm64 machine or run it with `qemu-aarch64`. On a Mac it is still a Linux program, which macOS does not run: copy it to an arm64 Linux machine, or run it in a Linux container or virtual machine.
+
+macOS marks a file that a browser downloaded and refuses to start a program from it. If `bin/gaston` is refused, take the mark off the unpacked directory:
+
+    xattr -dr com.apple.quarantine gaston-@VERSION@-macos-arm64
 
 As the compiler of a build system:
 

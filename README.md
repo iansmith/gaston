@@ -18,7 +18,7 @@ go run ./cmd/muslbuild -install build/musl-sysroot
 
 ## Current status
 
-This is the state of version 1.1, of 29 December 2026: what gaston does, what it has been shown to compile correctly, and what it does not do. Every check of [`cmd/checkall`](#checking-a-change) passes on it.
+This is the state of version 1.2, of 29 December 2026: what gaston does, what it has been shown to compile correctly, and what it does not do. Every check of [`cmd/checkall`](#checking-a-change) passes on it.
 
 ### What the compiler does
 
@@ -86,18 +86,21 @@ gaston then links its own default runtime, made of parts of [picolibc](https://g
 
 ## Install
 
-Download a package from the [releases page](https://github.com/iansmith/gaston/releases). Both packages make arm64 programs; they differ in the machine the compiler runs on:
+Download a package from the [releases page](https://github.com/iansmith/gaston/releases). All three packages make arm64 Linux programs; they differ in the machine the compiler runs on:
 
 | package | runs on | tested on |
 |---|---|---|
 | `linux-arm64` | arm64 Linux | real arm64 hardware |
 | `linux-x86_64` | AMD64 (x86-64) Linux, as a cross compiler | real AMD64 hardware: its output is compared with that on arm64 |
+| `macos-arm64` | macOS on Apple silicon, as a cross compiler | a Mac of GitHub's, before each release: the package compiles and links a few programs there and what it makes is compared with that on arm64 Linux. gaston's own tests and the test programs do not run on macOS |
 
 Then unpack it and compile something:
 
-    tar xzf gaston-v1.1.0-linux-arm64.tar.gz
-    gaston-v1.1.0-linux-arm64/bin/gaston -musl hello.c -o hello
+    tar xzf gaston-v1.2.0-linux-arm64.tar.gz
+    gaston-v1.2.0-linux-arm64/bin/gaston -musl hello.c -o hello
     ./hello
+
+On a Mac, `hello` is a Linux program: copy it to an arm64 Linux machine, or run it in a Linux container or virtual machine. If macOS refuses to start `bin/gaston` from a package that a browser downloaded, run `xattr -dr com.apple.quarantine` on the unpacked directory.
 
 Use `-musl` for Linux programs. [What it does without](#without--musl) is described above.
 
