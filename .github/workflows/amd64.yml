@@ -102,7 +102,7 @@ jobs:
       - name: An emulator, gcc for arm64, clang and lld
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy qemu-user-static binfmt-support gcc-aarch64-linux-gnu clang lld
+          sudo apt-get install -qy qemu-user-static binfmt-support gcc-aarch64-linux-gnu clang lld llvm
           clang --version | head -1
           ld64.lld --version || ls /usr/bin/ld64.lld*
           echo "GASTON_REQUIRE_CLANG=1" >> "$GITHUB_ENV"

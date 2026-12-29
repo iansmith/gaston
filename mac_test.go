@@ -96,7 +96,7 @@ func TestMacOSTargetOptions(t *testing.T) {
 		// An object file (macho_test.go has what is in it).
 		{mac + " -c a.c -o mac.o", 0, "", ""},
 		// And what does not: a program, a library, assembly.
-		{mac + " a.c", 1, "", "programs for macOS are not linked yet (GAST-153)"},
+		{mac + " a.c", 1, "", "programs for macOS are not linked yet (GAST-154)"},
 		{mac + " mac.o -o a.out", 1, "", "programs for macOS are not linked yet"},
 		{mac + " -S -o /dev/null a.c", 1, "", "assembly for macOS is not written yet (GAST-158)"},
 		{mac + " -asm a.c", 1, "", "-asm: the text for the Plan 9 assembler is written for Linux only"},

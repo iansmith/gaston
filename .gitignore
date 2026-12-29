@@ -36,3 +36,7 @@ CLAUDE.local.md
 
 # Programs of cmd/progtest, fetched by third-party/programs/fetch.sh
 /third-party/programs/src/
+
+# What the tools of a Mac made, for the tests of the linker for macOS
+# (testdata/mac/README.md).
+!testdata/mac/ld/apple/**

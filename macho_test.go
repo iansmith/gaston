@@ -349,7 +349,7 @@ func TestMacOSObjectNotYet(t *testing.T) {
 		{"thread", "__thread int t; int f(void) { return t; }", "-c", "thread-local variables are not written for macOS yet (GAST-150)"},
 		{"constructor", "__attribute__((constructor)) static void up(void) { }", "-c", "constructors and destructors are not written for macOS yet (GAST-151)"},
 		{"section", "__attribute__((section(\"mine\"))) int x = 1;", "-c", "section 'mine': a section that the program names is not written for macOS yet (GAST-151)"},
-		{"link", "int main(void) { return 0; }", "-o a.out", "programs for macOS are not linked yet (GAST-153)"},
+		{"link", "int main(void) { return 0; }", "-o a.out", "programs for macOS are not linked yet (GAST-154)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := tree(t, map[string]string{"a.c": tt.src + "\n"})
@@ -393,7 +393,9 @@ func abiGastonMachO(t *testing.T) abiCC {
 // and needs none for these files.
 func abiClangMachO(opt string, defines ...string) abiCC {
 	return abiCC{"clang" + opt, func(src, obj string) error {
-		args := []string{"--target=arm64-apple-macos13", "-c", opt, "-w", "-fno-builtin", "-fcx-limited-range", "-fwrapv",
+		// -fno-common: Apple's clang has tentative definitions where
+		// LLVM's and gaston define the variable.
+		args := []string{"--target=arm64-apple-macos13", "-c", opt, "-w", "-fno-builtin", "-fno-common", "-fcx-limited-range", "-fwrapv",
 			"-Wno-implicit-int", "-Wno-implicit-function-declaration", "-Wno-int-conversion"}
 		for _, d := range defines {
 			args = append(args, "-D"+d)
