@@ -193,6 +193,11 @@ func (l *lexer) argCount(name, arg string) bool {
 		return true
 	}
 	limits := attrArgs[name]
+	if targetSystem.macos && (name == "deprecated" || name == "sentinel") {
+		// clang takes a second argument, which the headers of macOS give:
+		// the replacement, and where the sentinel is.
+		limits[1] = 2
+	}
 	if n := attrArgCount(arg); n < limits[0] || limits[1] >= 0 && n > limits[1] {
 		l.Error("wrong number of arguments specified for '" + name + "' attribute")
 		return false

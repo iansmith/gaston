@@ -4274,6 +4274,10 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 			p.errorAt(line, "#%s %q: file not found (%s)", dir, name, runtimeHint)
 			return
 		}
+		if hint := macHeaders.noSDKHint(); hint != "" && !quoted {
+			p.errorAt(line, "#%s %q: file not found (%s)", dir, name, hint)
+			return
+		}
 		p.errorAt(line, "#%s %q: file not found", dir, name)
 		return
 	}
@@ -4284,7 +4288,11 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		p.deps = append(p.deps, depFile{found.name, found.system})
 	}
 	if found.info == nil {
-		p.pushFile(found.builtin, found.name, "", noSearch)
+		from := noSearch
+		if targetSystem.macos {
+			from = found.dir // so that #include_next goes on behind it
+		}
+		p.pushFile(found.builtin, found.name, "", from)
 		p.files[len(p.files)-1].system = true
 		p.entered()
 		return
@@ -4372,11 +4380,27 @@ func (p *preprocessor) findHeader(name string, quoted, next, fromCwd bool) (foun
 	if found, ok := search(first, after); ok {
 		return found, true
 	}
-	if text, ok := p.builtinHeader(name); ok && first <= after {
-		return foundFile{name: "<" + name + ">", builtin: text, system: true}, true
+	// #include_next in a built-in header does not find the header again.
+	fromBuiltin := next && f.pathDir != noSearch && f.path == ""
+	if text, ok := p.builtinHeader(name); ok && first <= after && !fromBuiltin {
+		found := foundFile{name: "<" + name + ">", builtin: text, system: true}
+		if targetSystem.macos {
+			// #include_next in it goes on with what is behind the built-in
+			// headers: <stdint.h> of the SDK behind gaston's.
+			found.dir = after - 1
+		}
+		return found, true
 	}
 	if found, ok := search(max(first, after), len(p.includePaths)); ok {
 		return found, true
+	}
+	if targetSystem.macos {
+		// <Name/header.h> of a framework.
+		if path, ok := frameworkHeader(macHeaders.frameworkDirs(), name); ok {
+			found, ok := try(path, noSearch)
+			found.system = true
+			return found, ok
+		}
 	}
 	return foundFile{name: "<" + name + ">"}, false
 }
@@ -4942,6 +4966,14 @@ func guardHeader(name, content string) string {
 // builtinHeader returns the virtual content of a standard header, unless
 // -nostdinc removed the built-in headers.
 func (p *preprocessor) builtinHeader(filename string) (string, bool) {
+	if targetSystem.macos {
+		// The compiler's own headers for macOS, and no library's (sdk.go).
+		content, ok := macosHeaders[filename]
+		if !macHeaders.own {
+			ok = false
+		}
+		return guardHeader(filename, longDoubleMacros(content)), ok
+	}
 	if p.noStdInc {
 		return "", false
 	}

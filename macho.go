@@ -484,9 +484,13 @@ func machoWrite(sections []*machoSection, syms []*machoSym, groups [3]uint32) []
 		u32(offset, uint32(bits.TrailingZeros(uint(s.align))), relocs, uint32(len(s.relocs)), s.flags, 0, 0, 0)
 		at += uint64(len(s.relocs)) * machoRelocLen
 	}
-	// LC_BUILD_VERSION: no SDK is known until the headers of one are read
-	// (GAST-147), so the SDK is said to be that of the oldest system.
-	u32(machoLCBuildVersion, buildLen, machoPlatformMacOS, machoVersion(macosMin), machoVersion(macosMin), 0)
+	// LC_BUILD_VERSION: the oldest system and the SDK whose headers were
+	// read. Without an SDK that is said to be the one of the oldest system.
+	sdk := macHeaders.version
+	if sdk == (osVersion{}) {
+		sdk = macosMin
+	}
+	u32(machoLCBuildVersion, buildLen, machoPlatformMacOS, machoVersion(macosMin), machoVersion(sdk), 0)
 	// LC_SYMTAB
 	u32(machoLCSymtab, symtabLen, uint32(symOff), uint32(len(syms)), uint32(strOff), uint32(len(names)))
 	// LC_DYSYMTAB: the three groups, and nothing of what only a program has.

@@ -80,8 +80,6 @@ yet, so a program is linked by the `cc` of the Mac: `macho_test.go`.
   functions of `TestMacOSCallRandom` as real programs of macOS, and
   `libc_*.c`, which calls `printf`, `vprintf` and `sscanf` of the C library.
 
-`include/` has a `<stdarg.h>` and a `<stddef.h>` for these programs until
-gaston has headers of its own for macOS (#147).
 
 ## The files
 

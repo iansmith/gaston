@@ -216,6 +216,11 @@ type targetOptions struct {
 	minArg   string // -mmacos-version-min=13.0, the whole option
 	min      osVersion
 	wasGiven bool // one of them was
+
+	// Where the headers of macOS are (sdk.go).
+	isysroot   string   // -isysroot
+	frameworks []string // -F, -iframework
+	sdkArg     string   // the last of those options, for a message
 }
 
 // targetOption takes the options that choose the target. take returns the
@@ -237,7 +242,7 @@ func (o *options) targetOption(arg string, take func() (string, error)) (bool, e
 			err = fmt.Errorf("%s: %w", arg, err)
 		}
 	default:
-		return false, nil
+		return o.sdkOption(arg, take)
 	}
 	t.wasGiven = true
 	if err == nil && (arg == "-target" || arg == "--target" || strings.HasPrefix(arg, "--target=")) && t.target == "" {
@@ -249,9 +254,12 @@ func (o *options) targetOption(arg string, take func() (string, error)) (bool, e
 // chooseTarget sets the target from the options, after all of them are read:
 // what one of them means depends on the others.
 func (o *options) chooseTarget() error {
-	targetSystem, macosMin = linuxSystem, macosOldest
+	targetSystem, macosMin, macHeaders = linuxSystem, macosOldest, macSDK{}
 	t := &o.target
 	if !t.wasGiven {
+		if t.sdkArg != "" {
+			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
+		}
 		return nil
 	}
 	var named *osVersion
@@ -272,6 +280,8 @@ func (o *options) chooseTarget() error {
 			return fmt.Errorf("-arch %s: only with the target for macOS, --target=%s", t.arch, macosTargetName)
 		case t.minArg != "":
 			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.minArg, macosTargetName)
+		case t.sdkArg != "":
+			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
 		}
 		return nil
 	}
@@ -314,10 +324,20 @@ func (o *options) chooseTarget() error {
 	if targetSystem.alwaysPIC && picMode == picNone {
 		picMode, picLevel = picPIC, 2
 	}
-	// The headers of gaston's own C libraries are not for macOS. Those of
-	// Apple's SDK come with GAST-147; until then the only headers are those
-	// that -I names.
+	// The headers of gaston's own C libraries are not for macOS: -nostdinc
+	// is how the rest of the compiler knows. A program for macOS has the
+	// headers that gaston gives it and those of the SDK (sdk.go), unless the
+	// command itself said -nostdinc.
+	own := !noStdInc
 	noStdInc = true
+	if own {
+		sdk, err := findMacSDK(t.isysroot)
+		if err != nil {
+			return err
+		}
+		macHeaders = sdk
+	}
+	macHeaders.own, macHeaders.frameworks = own, t.frameworks
 	return nil
 }
 
@@ -432,6 +452,16 @@ func (s *system) macros() string {
 	define("__UINT64_C_SUFFIX__", "ULL")
 	define("__INT64_C(c)", "c##LL")
 	define("__UINT64_C(c)", "c##ULL")
+
+	// What the headers of macOS write that only clang has as a word. The
+	// words about pointers that may be null say nothing to the code; gaston
+	// does not claim the feature (__has_feature(nullability) is 0), and the
+	// headers then define them so themselves, where they are not defined yet.
+	for _, n := range []string{"_Nullable", "_Nonnull", "_Null_unspecified", "_Nullable_result"} {
+		define(n, "")
+	}
+	// A symbol that the other files of the program see and no other program.
+	define("__private_extern__", `extern __attribute__((visibility("hidden")))`)
 
 	// The fastest types of 16 and 32 bits are those of that size, where GCC
 	// for Linux takes long.
