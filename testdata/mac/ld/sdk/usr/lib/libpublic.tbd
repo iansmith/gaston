@@ -1,0 +1,28 @@
+{
+  "main_library": {
+    "target_info": [
+      { "min_deployment": "11", "target": "x86_64-macos" },
+      { "min_deployment": "11", "target": "arm64-macos" }
+    ],
+    "install_names": [ { "name": "/usr/lib/libpublic.dylib" } ],
+    "current_versions": [ { "version": "7.2.1" } ],
+    "compatibility_versions": [ { "version": "1.5" } ],
+    "exported_symbols": [
+      { "targets": [ "x86_64-macos" ], "text": { "global": [ "_public_intel" ] } },
+      { "data": { "global": [ "_public_var" ], "thread_local": [ "_public_tls" ] },
+        "text": { "global": [ "_public_fn" ], "weak": [ "_public_weak" ] } }
+    ],
+    "reexported_symbols": [
+      { "targets": [ "arm64-macos" ], "text": { "global": [ "_handed_on_one_by_one" ] } }
+    ],
+    "reexported_libraries": [ { "names": [ "/usr/lib/libpublic_inner.dylib" ] } ]
+  },
+  "libraries": [
+    {
+      "target_info": [ { "target": "arm64-macos" } ],
+      "install_names": [ { "name": "/usr/lib/libpublic_inner.dylib" } ],
+      "exported_symbols": [ { "text": { "global": [ "_public_inner_fn" ] }, "data": { "objc_class": [ "Inner" ] } } ]
+    }
+  ],
+  "tapi_tbd_version": 5
+}

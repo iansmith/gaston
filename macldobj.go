@@ -223,8 +223,6 @@ func notMachO(data []byte) string {
 		return "is an ELF file, which is of Linux: compile it with --target=" + macosTargetName
 	case magic == 0x0b17c0de || bytes.HasPrefix(data, []byte("BC\xc0\xde")):
 		return "is LLVM bitcode (of -flto), which gaston does not link"
-	case magic == 0xbebafeca || magic == 0xbfbafeca:
-		return "is a file for several architectures, which is not read as an object file"
 	case magic == 0xfeedface:
 		return "is a Mach-O file for 32 bits"
 	}
@@ -237,6 +235,10 @@ func parseMacObject(path, archive string, data []byte) (*macObject, error) {
 	obj := &macObject{path: path, archive: archive}
 	fail := func(format string, args ...any) (*macObject, error) {
 		return nil, fmt.Errorf("linker: %s: %s", obj.name(), fmt.Sprintf(format, args...))
+	}
+	data, err := machoSlice(data)
+	if err != nil {
+		return fail("%v", err)
 	}
 	if why := notMachO(data); why != "" {
 		return fail("%s", why)

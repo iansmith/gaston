@@ -8,7 +8,9 @@
 # Linux. GASTON_REQUIRE_MAC makes such a test fail where it would be skipped.
 #
 # "What clang predefines" is kept as the artifact "clang-macros": it is where
-# testdata/mac/clang-macros.txt comes from (testdata/mac/README.md).
+# testdata/mac/clang-macros.txt comes from (testdata/mac/README.md). The
+# archives and libraries that Apple's tools make in the tests are kept as
+# "apple-inputs", for testdata/mac/ld/apple.
 name: macOS target
 
 on:
@@ -62,4 +64,13 @@ jobs:
       - name: Tests of the target for macOS
         env:
           GASTON_REQUIRE_MAC: 1
+          GASTON_APPLE_INPUTS: ${{ runner.temp }}/apple-inputs
         run: go test -count=1 -run '^TestMacOS' -v .
+      # What ar, libtool and ld of this Mac made for the linker to read:
+      # testdata/mac/ld/apple comes from here (testdata/mac/README.md).
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: apple-inputs
+          path: ${{ runner.temp }}/apple-inputs
+          if-no-files-found: warn

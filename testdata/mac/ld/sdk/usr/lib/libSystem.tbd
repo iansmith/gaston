@@ -1,0 +1,65 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos, x86_64-maccatalyst, arm64-macos, arm64-maccatalyst,
+                   arm64e-macos, arm64e-maccatalyst ]
+install-name:    '/usr/lib/libSystem.B.dylib'
+current-version: 1351.0.2
+reexported-libraries:
+  - targets:         [ x86_64-macos, x86_64-maccatalyst, arm64-macos, arm64-maccatalyst,
+                       arm64e-macos, arm64e-maccatalyst ]
+    libraries:       [ '/usr/lib/system/libsystem_c.dylib', '/usr/lib/system/libsystem_m.dylib',
+                       '/usr/lib/system/libsystem_kernel.dylib', '/usr/lib/libpublic.dylib' ]
+exports:
+  - targets:         [ x86_64-macos, x86_64-maccatalyst ]
+    symbols:         [ 'R8289209$_close', _only_on_intel ]
+  - targets:         [ x86_64-macos, x86_64-maccatalyst, arm64-macos, arm64-maccatalyst,
+                       arm64e-macos, arm64e-maccatalyst ]
+    symbols:         [ ___crashreporter_info__, _libSystem_init_after_boot_tasks_4launchd,
+                       _mach_init_routine ]
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos, x86_64-maccatalyst, arm64-macos, arm64-maccatalyst,
+                   arm64e-macos, arm64e-maccatalyst ]
+install-name:    '/usr/lib/system/libsystem_c.dylib'
+current-version: 1698.100.8
+parent-umbrella:
+  - targets:         [ x86_64-macos, x86_64-maccatalyst, arm64-macos, arm64-maccatalyst,
+                       arm64e-macos, arm64e-maccatalyst ]
+    umbrella:        System
+exports:
+  - targets:         [ x86_64-macos ]
+    symbols:         [ '_fopen$UNIX2003', _intel_only_c ]
+  - targets:         [ x86_64-macos, x86_64-maccatalyst, arm64-macos, arm64-maccatalyst,
+                       arm64e-macos, arm64e-maccatalyst ]
+    symbols:         [ '$ld$weak$os10.11$_basename_r', _printf, _puts, _fopen, '_fopen$DARWIN_EXTSN',
+                       _malloc, _free, _exit, ___stdoutp, _environ,
+                       _strlen ]
+    weak-symbols:    [ _weak_in_libc ]
+    thread-local-symbols: [ _tls_in_libc ]
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos, arm64e-macos ]
+install-name:    '/usr/lib/system/libsystem_m.dylib'
+current-version: 3291.100.4
+exports:
+  - targets:         [ arm64-macos, arm64e-macos ]
+    symbols:         [ _sin, _cos, _sqrt ]
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/usr/lib/system/libsystem_kernel.dylib'
+reexported-libraries:
+  - targets:         [ arm64-macos ]
+    libraries:       [ '/usr/lib/system/libsystem_deeper.dylib' ]
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _write, _read ]
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/usr/lib/system/libsystem_deeper.dylib'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _deep_down ]
+    objc-classes:    [ Thing ]
+...

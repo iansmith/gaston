@@ -64,6 +64,10 @@ func loadMacArchive(path string) (*macArchive, error) {
 }
 
 func parseMacArchive(path string, data []byte) (*macArchive, error) {
+	data, err := machoSlice(data)
+	if err != nil {
+		return nil, fmt.Errorf("linker: %s: %w", path, err)
+	}
 	members, err := archiveMembersOf(path, data)
 	if err != nil {
 		return nil, fmt.Errorf("linker: %w", err)

@@ -110,6 +110,34 @@ or `__BLOCKS__`. It does say that `__has_feature` is defined, with 0 for
 every feature, because the headers keep only that branch up
 (`macosOperator` in `preproc.go` has the reason).
 
+## What the linker reads
+
+gaston's linker for macOS reads its inputs and finds every symbol (#153,
+`macld*.go`); it writes no program yet (#154). `macld_test.go` has its tests,
+and `testdata/mac/ld` their files.
+
+- On Linux the inputs are made by gaston, by clang and by LLVM's tools for
+  Mach-O (`apt-get install clang lld llvm`): object files, archives in each
+  form that `llvm-ar` and `llvm-libtool-darwin` write, and libraries that
+  `ld64.lld` links. What the readers say of a file is compared with what
+  `llvm-nm`, `llvm-objdump` and `llvm-readtapi` say of it, or with a list.
+  `gaston -ar` writes an archive of macOS for object files of macOS, and
+  LLVM's linker links it.
+- `ld/sdk` is an SDK of the tests' own, with nothing of Apple's: `.tbd` files
+  in both forms (YAML and JSON) that say what the SDK's say, with a C library
+  that hands on four others. `TestMacOSResolve` links a program against it.
+- On a Mac, `TestMacOSAppleInputs` makes the same inputs with Apple's `ar`,
+  `libtool` and `ld`, and reads them; Apple's `ld` links gaston's archive
+  into a program that runs. `TestMacOSResolveSDK` links with the real SDK:
+  what gaston finds for a program is what `dyld_info -fixups` shows of the
+  program that `cc` makes of the same object files.
+- `ld/apple` keeps what Apple's tools made, so that the readers are tested
+  on it on Linux too (`TestMacOSAppleInputsKept`). The workflow keeps the
+  files of each run as the artifact `apple-inputs`; to take newer ones:
+
+      rm -r testdata/mac/ld/apple
+      gh run download <run> -n apple-inputs -D testdata/mac/ld/apple
+
 ## The files
 
 | File | What it is |
@@ -120,6 +148,12 @@ every feature, because the headers keep only that branch up
 | `object.c` | One of each thing that an object file of macOS says otherwise than one of Linux, for `TestMacOSObjectFile`. |
 | `hello.c`, `libc_*.c` | Programs that call the C library of macOS; on a Mac only. |
 | `nested.c`, `nested.want` | Nested functions, and whether X18 kept its value through them. |
+| `ld/reader.c`, `ld/reader.s` | One of each thing that the linker reads of an object file: what a compiler writes, and what only an assembler does. |
+| `ld/ar_*.c` | A program of four files, three of them members of an archive of which two are needed. |
+| `ld/lib_*.c` | Two libraries, of which one hands the other on. |
+| `ld/res_main.c`, `ld/sdk_uses.c` | Programs whose symbols are found in `ld/sdk`, and in the SDK of a Mac. |
+| `ld/sdk/` | The tests' own SDK: `.tbd` files only. |
+| `ld/apple/` | Archives, object files and libraries that Apple's tools made on a Mac. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 
 `clang-macros.txt` is not written by hand. The workflow keeps the list of each
@@ -136,8 +170,5 @@ These come with the tickets that make something for them to test.
 
 - Tests of the structure of programs with `debug/macho` (#154), and what
   Apple's tools say of them: `dyld_info`, `codesign --verify`.
-- A list of our own of a few functions of the C library (a `.tbd` file), so
-  that the linker has something to link with on Linux, where the SDK is not
-  (#153).
 - A mode of `cmd/conformance` for this target, with clang as the reference and
   a baseline of its own (#159).

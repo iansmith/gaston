@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -24,15 +26,27 @@ import (
 // GASTON_REQUIRE_CLANG says that it is to be there.
 func llvmTool(t *testing.T, name string) string {
 	t.Helper()
-	for _, suffix := range []string{"", "-20", "-19", "-18", "-17", "-16"} {
-		if path, err := exec.LookPath(name + suffix); err == nil {
-			return path
-		}
+	if path := llvmToolOrNone(name); path != "" {
+		return path
 	}
 	if os.Getenv("GASTON_REQUIRE_CLANG") != "" {
 		t.Fatalf("GASTON_REQUIRE_CLANG is set, and %s is not in PATH", name)
 	}
 	t.Skipf("needs %s", name)
+	return ""
+}
+
+// llvmToolOrNone is the path of a tool of LLVM on this host, "" if it has
+// none. Xcode has LLVM's nm and objdump under the plain names.
+func llvmToolOrNone(name string) string {
+	if apple, ok := map[string]string{"llvm-nm": "nm", "llvm-objdump": "objdump"}[name]; ok && checkMac() {
+		name = apple
+	}
+	for _, suffix := range []string{"", "-20", "-19", "-18", "-17", "-16"} {
+		if path, err := exec.LookPath(name + suffix); err == nil {
+			return path
+		}
+	}
 	return ""
 }
 
@@ -421,6 +435,15 @@ func TestMacOSReadNotAnObject(t *testing.T) {
 // archiveSources are the members of the archives of the tests, in order.
 var archiveSources = []string{"ar_first", "ar_a_member_with_a_name_longer_than_any_header_takes", "ar_unused"}
 
+// archiveWant is what an archive of archiveSources has: the members, and for
+// each symbol the first member that defines it.
+var archiveWant = []string{
+	"member ar_first.o", "member ar_a_member_with_a_name_longer_than_any_header_takes.o", "member ar_unused.o",
+	"_from_first in ar_first.o", "_shared_counter in ar_first.o", "_weakly in ar_first.o", "_hidden_helper in ar_first.o",
+	"_uses in ar_first.o", "_never_called in ar_unused.o", "_tentative_one in ar_first.o",
+	"_a_member_with_a_name_longer_than_any_header_takes in ar_a_member_with_a_name_longer_than_any_header_takes.o",
+}
+
 // archiveLines says what the reader found in an archive: each member, and
 // for each symbol the member that is taken for it.
 func archiveLines(ar *macArchive) []string {
@@ -454,12 +477,7 @@ func TestMacOSArchives(t *testing.T) {
 		}
 		return r.stdout
 	}
-	want := []string{
-		"member ar_first.o", "member ar_a_member_with_a_name_longer_than_any_header_takes.o", "member ar_unused.o",
-		"_from_first in ar_first.o", "_shared_counter in ar_first.o", "_weakly in ar_first.o", "_hidden_helper in ar_first.o",
-		"_uses in ar_first.o", "_never_called in ar_unused.o", "_tentative_one in ar_first.o",
-		"_a_member_with_a_name_longer_than_any_header_takes in ar_a_member_with_a_name_longer_than_any_header_takes.o",
-	}
+	want := archiveWant
 	for _, cc := range []abiCC{abiGastonMachO(t), abiClangMachO("-O1")} {
 		sub := filepath.Join(dir, cc.name)
 		if err := os.Mkdir(sub, 0o755); err != nil {
@@ -565,5 +583,759 @@ func TestMacOSArchives(t *testing.T) {
 	})
 	if _, err := loadMacArchive(filepath.Join(files, "mac.o")); err == nil || !strings.Contains(err.Error(), "not an ar archive") {
 		t.Errorf("an object file read as an archive: %v", err)
+	}
+}
+
+// libraryLines says what the reader found of a library and of those that
+// its file describes after it.
+func libraryLines(lib *macLibrary) []string {
+	var lines []string
+	for _, l := range append([]*macLibrary{lib}, lib.inner...) {
+		v := func(n uint32) string { return fmt.Sprintf("%d.%d.%d", n>>16, n>>8&0xff, n&0xff) }
+		lines = append(lines, fmt.Sprintf("%s: version %s, compatible from %s, for macOS %v", l.installName, v(l.currentVersion), v(l.compatVersion), l.forMacOS))
+		for _, r := range l.reexportNames {
+			lines = append(lines, l.installName+": hands on "+r)
+		}
+		for name, e := range l.exports {
+			line := l.installName + ": " + name
+			if e&macExportWeak != 0 {
+				line += " (weak)"
+			}
+			if e&macExportTLV != 0 {
+				line += " (thread-local)"
+			}
+			lines = append(lines, line)
+		}
+	}
+	sort.Strings(lines)
+	return lines
+}
+
+const macTestSDK = "testdata/mac/ld/sdk"
+
+// TestMacOSTBD: the text files that describe the libraries of the system,
+// in both of their forms. The files are the tests' own, written as the SDK
+// writes its own; LLVM's tool for them turns each into the other form, and
+// the reader finds the same in both.
+func TestMacOSTBD(t *testing.T) {
+	system := "/usr/lib/libSystem.B.dylib"
+	c, m, k, d := "/usr/lib/system/libsystem_c.dylib", "/usr/lib/system/libsystem_m.dylib", "/usr/lib/system/libsystem_kernel.dylib", "/usr/lib/system/libsystem_deeper.dylib"
+	want := map[string][]string{
+		"usr/lib/libSystem.tbd": {
+			system + ": version 1351.0.2, compatible from 1.0.0, for macOS true",
+			system + ": hands on " + c, system + ": hands on " + m, system + ": hands on " + k, system + ": hands on /usr/lib/libpublic.dylib",
+			system + ": ___crashreporter_info__", system + ": _libSystem_init_after_boot_tasks_4launchd", system + ": _mach_init_routine",
+			c + ": version 1698.100.8, compatible from 1.0.0, for macOS true",
+			c + ": $ld$weak$os10.11$_basename_r", c + ": _printf", c + ": _puts", c + ": _fopen", c + ": _fopen$DARWIN_EXTSN", c + ": _malloc",
+			c + ": _free", c + ": _exit", c + ": ___stdoutp", c + ": _environ", c + ": _strlen",
+			c + ": _weak_in_libc (weak)", c + ": _tls_in_libc (thread-local)",
+			m + ": version 3291.100.4, compatible from 1.0.0, for macOS true", m + ": _sin", m + ": _cos", m + ": _sqrt",
+			k + ": version 1.0.0, compatible from 1.0.0, for macOS true", k + ": hands on " + d, k + ": _write", k + ": _read",
+			d + ": version 1.0.0, compatible from 1.0.0, for macOS true", d + ": _deep_down",
+			d + ": _OBJC_CLASS_$_Thing", d + ": _OBJC_METACLASS_$_Thing",
+		},
+		"usr/lib/libpublic.tbd": {
+			"/usr/lib/libpublic.dylib: version 7.2.1, compatible from 1.5.0, for macOS true",
+			"/usr/lib/libpublic.dylib: hands on /usr/lib/libpublic_inner.dylib",
+			"/usr/lib/libpublic.dylib: _public_var", "/usr/lib/libpublic.dylib: _public_tls (thread-local)",
+			"/usr/lib/libpublic.dylib: _public_fn", "/usr/lib/libpublic.dylib: _public_weak (weak)",
+			"/usr/lib/libpublic.dylib: _handed_on_one_by_one",
+			"/usr/lib/libpublic_inner.dylib: version 1.0.0, compatible from 1.0.0, for macOS true",
+			"/usr/lib/libpublic_inner.dylib: _public_inner_fn",
+			"/usr/lib/libpublic_inner.dylib: _OBJC_CLASS_$_Inner", "/usr/lib/libpublic_inner.dylib: _OBJC_METACLASS_$_Inner",
+		},
+		"System/Library/Frameworks/Tiny.framework/Tiny.tbd": {
+			"/System/Library/Frameworks/Tiny.framework/Versions/A/Tiny: version 3.0.0, compatible from 2.0.0, for macOS true",
+			"/System/Library/Frameworks/Tiny.framework/Versions/A/Tiny: _tiny_fn",
+			"/System/Library/Frameworks/Tiny.framework/Versions/A/Tiny: _printf",
+		},
+		"usr/local/lib/libintel.tbd": {"/usr/local/lib/libintel.dylib: version 1.0.0, compatible from 1.0.0, for macOS false"},
+	}
+	dir := t.TempDir()
+	for name, lines := range want {
+		path := filepath.Join(macTestSDK, name)
+		lib, err := loadMacTBD(path)
+		if err != nil {
+			t.Errorf("%v", err)
+			continue
+		}
+		sameLines(t, name, libraryLines(lib), lines)
+		if !lib.forMacOS {
+			continue // LLVM's tool has nothing to take out of it for arm64
+		}
+		// The same file in each form, as LLVM writes it.
+		tapi := llvmTool(t, "llvm-readtapi")
+		for _, form := range []string{"tbd-v4", "tbd-v5"} {
+			out := filepath.Join(dir, form+"-"+filepath.Base(name))
+			if b, err := exec.Command(tapi, "-extract", "--arch=arm64", path, "--filetype="+form, "-o", out).CombinedOutput(); err != nil {
+				t.Fatalf("llvm-readtapi %s: %v\n%s", name, err, b)
+			}
+			lib, err := loadMacTBD(out)
+			if err != nil {
+				t.Errorf("%s as LLVM writes it in %s: %v", name, form, err)
+				continue
+			}
+			sameLines(t, name+" as LLVM writes it in "+form, libraryLines(lib), lines)
+		}
+	}
+
+	for _, tt := range []struct{ text, want string }{
+		{"", "describes no library"},
+		{"int main(void) { return 0; }\n", `does not begin with "--- !tapi-tbd"`},
+		{"--- !tapi-tbd-v3\narchs: [ x86_64 ]\ninstall-name: /usr/lib/libold.dylib\n...\n", "version of the format before 4"},
+		{"--- !tapi-tbd\ntbd-version: 6\ninstall-name: /usr/lib/libnew.dylib\n", `version "6" of the format`},
+		{"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\n", "a library without an install name"},
+		{"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos,\n  x86_64-macos\n", "line 3: a list that is not closed"},
+		{"--- !tapi-tbd\ntbd-version: 4\n   targets: [ arm64-macos ]\n", "line 3: indented by 3, where 0 is expected"},
+		{"--- !tapi-tbd\ntbd-version: 4\nexports:\n  - targets: [ arm64-macos ]\n    just some words\n", "line 5: no key"},
+		{`{"tapi_tbd_version": 5}`, "version 5 of the format in JSON: gaston reads version 5"},
+		{`{"tapi_tbd_version": 6, "main_library": {}}`, "version 6 of the format in JSON"},
+		{`{"tapi_tbd_version": 5, "main_library": {`, "is no .tbd file"},
+		{`{"tapi_tbd_version": 5, "main_library": {"target_info": [{"target": "arm64-macos"}]}}`, "a library without an install name"},
+	} {
+		if _, err := parseMacTBD("x.tbd", []byte(tt.text)); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: the error is %v, want %q in it", tt.text, err, tt.want)
+		}
+	}
+	// Quotes of both kinds, and a list over lines with a quote at a line's end.
+	lib, err := parseMacTBD("q.tbd", []byte("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: \"/usr/lib/libq.dylib\"\n"+
+		"exports:\n- targets: [ arm64-macos ]\n  symbols: [ 'it''s', \"a, b\", '_c$d',\n      _e,'_f' ]\n...\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameLines(t, "words in quotes", libraryLines(lib), []string{
+		"/usr/lib/libq.dylib: version 1.0.0, compatible from 1.0.0, for macOS true",
+		"/usr/lib/libq.dylib: it's", "/usr/lib/libq.dylib: a, b", "/usr/lib/libq.dylib: _c$d", "/usr/lib/libq.dylib: _e", "/usr/lib/libq.dylib: _f",
+	})
+}
+
+// macLD runs LLVM's linker for macOS.
+func macLD(t *testing.T, args ...string) {
+	t.Helper()
+	args = append([]string{"-arch", "arm64", "-platform_version", "macos", "13.0", "13.0"}, args...)
+	if out, err := exec.Command(llvmTool(t, "ld64.lld"), args...).CombinedOutput(); err != nil || len(out) > 0 {
+		t.Fatalf("ld64.lld %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// testDylibs makes the two libraries of the tests in dir with LLVM's linker:
+// libouter, which hands libinner on.
+func testDylibs(t *testing.T, dir string, more ...string) (outer, inner string) {
+	t.Helper()
+	for _, name := range []string{"lib_outer", "lib_inner"} {
+		clangMachO(t, "testdata/mac/ld/"+name+".c", filepath.Join(dir, name+".o"))
+	}
+	outer, inner = filepath.Join(dir, "libouter.dylib"), filepath.Join(dir, "libinner.dylib")
+	macLD(t, "-dylib", "-install_name", "/opt/test/lib/libinner.dylib", "-o", inner, filepath.Join(dir, "lib_inner.o"))
+	macLD(t, append([]string{"-dylib", "-install_name", "/opt/test/lib/libouter.1.dylib", "-current_version", "2.3.4",
+		"-compatibility_version", "1.2", "-reexport_library", inner, "-undefined", "dynamic_lookup", // __tlv_bootstrap is libSystem's
+		"-o", outer, filepath.Join(dir, "lib_outer.o")}, more...)...)
+	return outer, inner
+}
+
+// dylibWant is what the two libraries of testDylibs say, by file.
+var dylibWant = func() map[string][]string {
+	o, i := "/opt/test/lib/libouter.1.dylib", "/opt/test/lib/libinner.dylib"
+	return map[string][]string{
+		"libouter.dylib": {
+			o + ": version 2.3.4, compatible from 1.2.0, for macOS true", o + ": hands on " + i,
+			o + ": _lib_fn", o + ": _lib_var", o + ": _lib_weak (weak)", o + ": _lib_tls (thread-local)", o + ": _lib_uses",
+			o + ": _lib_a_name_that_shares_its_start", o + ": _lib_a_name_that_shares_more_of_it",
+		},
+		"libinner.dylib": {i + ": version 0.0.0, compatible from 0.0.0, for macOS true", i + ": _inner_fn", i + ": _inner_var"},
+	}
+}()
+
+// TestMacOSDylib: a library that is a file, as a program's own build makes
+// it. The reader finds in it what the .tbd file says that LLVM's tool makes
+// of the same library.
+func TestMacOSDylib(t *testing.T) {
+	dir := t.TempDir()
+	outer, inner := testDylibs(t, dir)
+	want := map[string][]string{outer: dylibWant["libouter.dylib"], inner: dylibWant["libinner.dylib"]}
+	for path, lines := range want {
+		lib, err := loadMacDylib(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sameLines(t, filepath.Base(path), libraryLines(lib), lines)
+		// The same from the .tbd file of the library.
+		tbd := path + ".tbd"
+		if b, err := exec.Command(llvmTool(t, "llvm-readtapi"), "-stubify", path, "-o", tbd, "--filetype=tbd-v4").CombinedOutput(); err != nil {
+			t.Fatalf("llvm-readtapi -stubify: %v\n%s", err, b)
+		}
+		fromText, err := loadMacTBD(tbd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sameLines(t, filepath.Base(tbd), libraryLines(fromText), lines)
+	}
+
+	// One file for two machines: the part for arm64 is the library.
+	x86 := filepath.Join(dir, "x86.o")
+	if out, err := exec.Command("clang", "--target=x86_64-apple-macos13", "-c", "testdata/mac/ld/lib_inner.c", "-o", x86).CombinedOutput(); err != nil {
+		t.Fatalf("clang for x86_64: %v\n%s", err, out)
+	}
+	x86lib, fat := filepath.Join(dir, "libx86.dylib"), filepath.Join(dir, "libfat.dylib")
+	if out, err := exec.Command(llvmTool(t, "ld64.lld"), "-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-dylib",
+		"-install_name", "/opt/test/lib/libinner.dylib", "-o", x86lib, x86).CombinedOutput(); err != nil {
+		t.Fatalf("ld64.lld for x86_64: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(llvmTool(t, "llvm-lipo"), "-create", x86lib, inner, "-output", fat).CombinedOutput(); err != nil {
+		t.Fatalf("llvm-lipo: %v\n%s", err, out)
+	}
+	lib, err := loadMacDylib(fat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameLines(t, "the library for two machines", libraryLines(lib), want[inner])
+
+	// What is no library that a program is linked with.
+	bundle := filepath.Join(dir, "plugin.bundle")
+	macLD(t, "-bundle", "-o", bundle, filepath.Join(dir, "lib_inner.o"))
+	for _, tt := range []struct{ path, want string }{
+		{x86lib, "is for CpuAmd64, not for arm64"},
+		{filepath.Join(dir, "lib_inner.o"), "is not a library (its type is Obj)"},
+		{bundle, "is a bundle, which a program loads when it runs"},
+		{"testdata/mac/ld/lib_inner.c", "is not a Mach-O object file"},
+	} {
+		if _, err := loadMacDylib(tt.path); err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), tt.path) {
+			t.Errorf("%s: the error is %v, want %q in it", tt.path, err, tt.want)
+		}
+	}
+	// A library that is cut short, or whose list of exports is damaged, is
+	// an error and no crash, and is never read without end.
+	data, err := os.ReadFile(outer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := 0; n < len(data); n += 97 {
+		parseMacDylib("cut.dylib", data[:n])
+	}
+	trie := bytes.Index(data, []byte("_lib_"))
+	if trie < 0 {
+		t.Fatal("the library has no list of exports to damage")
+	}
+	for _, b := range []byte{0x00, 0x7f, 0x80, 0xff} {
+		for at := trie - 8; at < trie+120; at++ {
+			damaged := append([]byte{}, data...)
+			damaged[at] = b
+			parseMacDylib("damaged.dylib", damaged)
+		}
+	}
+}
+
+// linkLines says what a link found: the object files of the program, the
+// libraries that it names, and where each symbol is that files share.
+func linkLines(l *macLink, dir string) []string {
+	short := func(p string) string { return strings.TrimPrefix(strings.ReplaceAll(p, dir+"/", ""), dir) }
+	var lines []string
+	for i, o := range l.objects {
+		lines = append(lines, fmt.Sprintf("object %d: %s", i+1, short(o.name())))
+	}
+	for i, lib := range l.libraries {
+		lines = append(lines, fmt.Sprintf("library %d: %s", i+1, lib.installName))
+	}
+	for _, name := range l.names {
+		g := l.globals[name]
+		switch {
+		case g.def != nil && g.def.kind == macCommon:
+			lines = append(lines, fmt.Sprintf("%s: tentative, %d bytes, in %s", name, g.def.value, short(g.def.obj.name())))
+		case g.def != nil:
+			lines = append(lines, fmt.Sprintf("%s: in %s", name, short(g.def.obj.name())))
+		case g.linker:
+			lines = append(lines, name+": the linker's")
+		}
+	}
+	for _, b := range l.bindings() {
+		name, lib, _ := strings.Cut(b, " ")
+		lines = append(lines, name+": "+lib)
+	}
+	return lines
+}
+
+// TestMacOSResolve: from the inputs of a link to where each symbol is. The
+// SDK is the tests' own (testdata/mac/ld/sdk).
+func TestMacOSResolve(t *testing.T) {
+	dir := t.TempDir()
+	gaston := abiGastonMachO(t)
+	compile := func(cc abiCC, name string) string {
+		t.Helper()
+		obj := filepath.Join(dir, name+"-"+cc.name+".o")
+		if err := cc.compile("testdata/mac/ld/"+name+".c", obj); err != nil {
+			t.Fatal(err)
+		}
+		return obj
+	}
+	main := compile(gaston, "res_main")
+	var members []string
+	for _, name := range archiveSources {
+		members = append(members, compile(gaston, name))
+	}
+	archive := filepath.Join(dir, "libmembers.a")
+	if r := runIn(t, dir, driverBin(t), append([]string{"-ar", "-o", archive}, members...)...); r.status != 0 {
+		t.Fatal(r.stderr)
+	}
+	sdk, err := filepath.Abs(macTestSDK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	system, tiny := "/usr/lib/libSystem.B.dylib", "/System/Library/Frameworks/Tiny.framework/Versions/A/Tiny"
+	first := "libmembers.a(ar_first-gaston.o)"
+
+	// The program: one object file, a member of an archive, a framework,
+	// and the C library without being asked for.
+	base := macLinkOptions{sysroot: sdk, libDirs: []string{dir},
+		inputs: []macInput{{file: main}, {lib: "members"}, {framework: "Tiny"}}}
+	link, err := macResolve(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"object 1: res_main-gaston.o", "object 2: " + first,
+		// Those that the command names, and then those that are handed
+		// on, are in /usr/lib, and have a symbol of the program.
+		"library 1: " + tiny, "library 2: " + system, "library 3: /usr/lib/libpublic.dylib", "library 4: /usr/lib/libpublic_inner.dylib",
+		"_main: in res_main-gaston.o", "_defined_here: in res_main-gaston.o",
+		"_from_first: in " + first, "_shared_counter: in " + first, "_weakly: in " + first, "_hidden_helper: in " + first,
+		"_uses: in " + first, "_tentative_one: in " + first,
+		"__mh_execute_header: the linker's",
+		// Tiny has a printf too, and is before the C library.
+		"_printf: " + tiny, "_tiny_fn: " + tiny,
+		"_sin: " + system, "_deep_down: " + system, "_fopen$DARWIN_EXTSN: " + system, "_weak_in_libc: " + system + " (weak)",
+		"_public_fn: /usr/lib/libpublic.dylib", "_public_inner_fn: /usr/lib/libpublic_inner.dylib",
+	}
+	sameLines(t, "the program", linkLines(link, dir), want)
+
+	// The order of the command: with the C library named before the
+	// framework, printf is the C library's.
+	opts := base
+	opts.inputs = []macInput{{file: main}, {file: archive}, {lib: "System"}, {framework: "Tiny"}}
+	if link, err = macResolve(opts); err != nil {
+		t.Fatal(err)
+	}
+	moved := slices.Clone(want)
+	for i, line := range moved {
+		switch line {
+		case "_printf: " + tiny:
+			moved[i] = "_printf: " + system
+		case "library 1: " + tiny:
+			moved[i] = "library 1: " + system
+		case "library 2: " + system:
+			moved[i] = "library 2: " + tiny
+		}
+	}
+	sameLines(t, "the program, with the C library first", linkLines(link, dir), moved)
+
+	// A library that is linked weakly: the program runs without each
+	// symbol of it.
+	opts = base
+	opts.inputs = []macInput{{file: main}, {file: archive}, {framework: "Tiny", weak: true}}
+	if link, err = macResolve(opts); err != nil {
+		t.Fatal(err)
+	}
+	weak := slices.Clone(want)
+	for i, line := range weak {
+		if strings.HasSuffix(line, ": "+tiny) && strings.HasPrefix(line, "_") {
+			weak[i] += " (weak)"
+		}
+	}
+	sameLines(t, "the program, with the framework linked weakly", linkLines(link, dir), weak)
+
+	// What a link fails of, and what it says.
+	missing := filepath.Join(dir, "missing.o")
+	clangMachO(t, "testdata/mac/ld/reader.s", missing)
+	twice := compile(gaston, "ar_unused")
+	for _, tt := range []struct {
+		name   string
+		change func(o *macLinkOptions)
+		want   []string
+	}{
+		{"a symbol that nothing has", func(o *macLinkOptions) { o.inputs = append(o.inputs, macInput{file: missing}) },
+			[]string{"linker: undefined symbols:", "'_far' (referenced by " + missing + ")", "'_got_one' (referenced by " + missing + ")",
+				"'_maybe' (referenced by " + missing + ")", "'_tlv' (referenced by " + missing + ")"}},
+		{"no C library", func(o *macLinkOptions) { o.noSystem = true },
+			[]string{"linker: undefined symbols:", "'_sin' (referenced by " + main + ")", "'_deep_down' (referenced by " + main + ")"}},
+		{"two definitions", func(o *macLinkOptions) {
+			o.inputs = append(o.inputs, macInput{file: members[0]}, macInput{file: twice})
+		},
+			[]string{"linker: duplicate definition of '_from_first' (in " + members[0] + " and " + twice + ")"}},
+		{"a library that no directory has", func(o *macLinkOptions) { o.inputs = append(o.inputs, macInput{lib: "nowhere"}) },
+			[]string{"linker: library not found for -lnowhere (searched: " + dir + ", " + sdk + "/usr/lib, " + sdk + "/usr/local/lib)"}},
+		{"a framework that no directory has", func(o *macLinkOptions) { o.inputs = append(o.inputs, macInput{framework: "Nowhere"}) },
+			[]string{"linker: framework not found for -framework Nowhere (searched: " + sdk + "/Library/Frameworks, " + sdk + "/System/Library/Frameworks)"}},
+		{"no SDK", func(o *macLinkOptions) { o.sysroot = "" },
+			[]string{"linker: framework not found for -framework Tiny", "the libraries of macOS are in its SDK, and none was found", "-isysroot", "xcode-select --install"}},
+		{"a library for another machine", func(o *macLinkOptions) { o.inputs = append(o.inputs, macInput{lib: "intel"}) },
+			[]string{"linker: " + sdk + "/usr/local/lib/libintel.tbd: the library is not for macOS on arm64"}},
+		{"a file that is not there", func(o *macLinkOptions) { o.inputs = append(o.inputs, macInput{file: filepath.Join(dir, "nothere.o")}) },
+			[]string{"linker: open " + dir + "/nothere.o: no such file or directory"}},
+		{"an object file of Linux", func(o *macLinkOptions) { o.inputs = append(o.inputs, macInput{file: "testdata/mac/ld/res_main.c"}) },
+			[]string{"linker: testdata/mac/ld/res_main.c: is not a Mach-O object file"}},
+	} {
+		opts := base
+		opts.inputs = slices.Clone(base.inputs)
+		tt.change(&opts)
+		_, err := macResolve(opts)
+		for _, w := range tt.want {
+			if err == nil || !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: the error is %v, want %q in it", tt.name, err, w)
+			}
+		}
+	}
+
+	// -undefined dynamic_lookup: what nothing has is looked for when the
+	// program runs. And the libraries that an object file asks for itself
+	// (reader.s: -lz and a framework) are passed over where they are not.
+	opts = base
+	opts.inputs, opts.dynamicLookup = append(slices.Clone(base.inputs), macInput{file: missing}), true
+	if link, err = macResolve(opts); err != nil {
+		t.Fatal(err)
+	}
+	var looked []string
+	for _, b := range link.bindings() {
+		if strings.Contains(b, "(any library)") {
+			looked = append(looked, b)
+		}
+	}
+	sameLines(t, "what is looked for when the program runs", looked,
+		[]string{"_far (any library)", "_got_one (any library)", "_maybe (any library) (weak)", "_tlv (any library)"})
+}
+
+// TestMacOSResolveLibraries: a library that a program's build made, linked
+// by its path and by -l; the library that it hands on is found beside it,
+// and is not one that programs name. And tentative definitions.
+func TestMacOSResolveLibraries(t *testing.T) {
+	dir := t.TempDir()
+	outer, inner := testDylibs(t, dir)
+	src := filepath.Join(dir, "uses.c")
+	text := "extern int lib_fn(int), inner_fn(void), lib_var;\nextern __thread int lib_tls;\nint lib_weak(void);\n" +
+		"int shared[4];\nint only_here[2];\nint main(void) { return lib_fn(1) + inner_fn() + lib_var + lib_tls + lib_weak() + shared[0] + only_here[0]; }\n"
+	other := filepath.Join(dir, "other.c")
+	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("int shared[16];\nint second(void) { return shared[1]; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(dir, "data.c")
+	if err := os.WriteFile(data, []byte("int only_here[2] = {5, 6};\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code := filepath.Join(dir, "code.c")
+	if err := os.WriteFile(code, []byte("int shared(void) { return 1; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// -fcommon: "int shared[4];" is a tentative definition, as C had it.
+	objs := map[string]string{}
+	for _, f := range []string{src, other, data, code} {
+		objs[f] = strings.TrimSuffix(f, ".c") + ".o"
+		clangMachO(t, f, objs[f], "-fcommon")
+	}
+	run := func(name string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+	}
+	// The archive has a definition of only_here that is data, which is
+	// taken for the tentative one, and one of "shared" that is code, which
+	// is not.
+	archive := filepath.Join(dir, "libdefs.a")
+	run(llvmTool(t, "llvm-ar"), "rcs", "--format=darwin", archive, objs[data], objs[code])
+
+	o, i := "/opt/test/lib/libouter.1.dylib", "/opt/test/lib/libinner.dylib"
+	want := []string{
+		"object 1: uses.o", "object 2: other.o", "object 3: libdefs.a(data.o)", "library 1: " + o,
+		"_main: in uses.o", "_second: in other.o", "_shared: tentative, 64 bytes, in other.o", "_only_here: in libdefs.a(data.o)",
+		// Thread-local variables are reached through a function of the
+		// C library, which this link has not: with -undefined
+		// dynamic_lookup it is looked for when the program runs.
+		"_lib_fn: " + o, "_lib_var: " + o, "_lib_weak: " + o, "_lib_tls: " + o, "_inner_fn: " + o,
+	}
+	for _, inputs := range [][]macInput{
+		{{file: objs[src]}, {file: objs[other]}, {file: archive}, {file: outer}},
+		{{file: objs[src]}, {file: objs[other]}, {lib: "defs"}, {lib: "outer"}},
+	} {
+		link, err := macResolve(macLinkOptions{inputs: inputs, libDirs: []string{dir}, noSystem: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sameLines(t, "a program with a library of its own", linkLines(link, dir), want)
+		for _, name := range []string{"_lib_tls", "_lib_weak"} {
+			g := link.globals[name]
+			if tls, weak := g.export&macExportTLV != 0, g.export&macExportWeak != 0; tls != (name == "_lib_tls") || weak != (name == "_lib_weak") {
+				t.Errorf("%s: thread-local %v, weak %v", name, tls, weak)
+			}
+		}
+	}
+
+	// In one directory the library is taken before the archive of the
+	// same name; a directory before it is searched first.
+	both, early := filepath.Join(dir, "both"), filepath.Join(dir, "early")
+	for _, d := range []string{both, early} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("cp", outer, filepath.Join(both, "libpick.dylib"))
+	run("cp", inner, both)
+	run("cp", archive, filepath.Join(both, "libpick.a"))
+	run("cp", archive, filepath.Join(early, "libpick.a"))
+	main := filepath.Join(dir, "pick.c")
+	if err := os.WriteFile(main, []byte("int only_here[2];\nint main(void) { return only_here[0]; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clangMachO(t, main, filepath.Join(dir, "pick.o"), "-fcommon")
+	for _, tt := range []struct {
+		dirs []string
+		want string
+	}{
+		{[]string{both}, "library 1: " + o},
+		{[]string{early, both}, "object 2: early/libpick.a(data.o)"},
+	} {
+		link, err := macResolve(macLinkOptions{inputs: []macInput{{file: filepath.Join(dir, "pick.o")}, {lib: "pick"}}, libDirs: tt.dirs, noSystem: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := linkLines(link, dir); !slices.Contains(lines, tt.want) {
+			t.Errorf("-lpick with -L %v: no %q in\n%s", tt.dirs, tt.want, strings.Join(lines, "\n"))
+		}
+	}
+
+	// The library that is handed on has to be found.
+	alone := filepath.Join(dir, "alone")
+	if err := os.Mkdir(alone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run("cp", outer, filepath.Join(alone, "libouter.dylib"))
+	_, err := macResolve(macLinkOptions{inputs: []macInput{{file: objs[src]}, {file: filepath.Join(alone, "libouter.dylib")}}, noSystem: true})
+	if want := "libouter.dylib: the library " + i + ", which it hands on, is not found"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("a library without the one that it hands on: %v, want %q", err, want)
+	}
+}
+
+// ── what Apple's tools make ──────────────────────────────────────────────────
+
+// appleInputs is where the files are kept that Apple's tools made, for the
+// hosts that have no such tools: testdata/mac/README.md says how they
+// come there.
+const appleInputs = "testdata/mac/ld/apple"
+
+// makeAppleInputs makes, on a Mac and with its tools, the inputs of a link in
+// dir: object files of clang, archives of ar and of libtool, and two
+// libraries of ld.
+func makeAppleInputs(t *testing.T, dir string) {
+	t.Helper()
+	run := func(name string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil || len(out) > 0 {
+			t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+		}
+	}
+	for _, cc := range []abiCC{abiGastonMachO(t), abiClangMachO("-O1")} {
+		sub := filepath.Join(dir, cc.name)
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var objs []string
+		for _, name := range append([]string{"ar_main"}, archiveSources...) {
+			obj := filepath.Join(sub, name+".o")
+			if err := cc.compile("testdata/mac/ld/"+name+".c", obj); err != nil {
+				t.Fatal(err)
+			}
+			objs = append(objs, obj)
+		}
+		run("ar", append([]string{"rcs", filepath.Join(sub, "ar.a")}, objs[1:]...)...)
+		run("libtool", append([]string{"-static", "-o", filepath.Join(sub, "libtool.a")}, objs[1:]...)...)
+
+		// And what gaston writes, for Apple's tools: its archive is
+		// listed by ar, and linked by ld into a program that runs.
+		mine, prog := filepath.Join(sub, "gaston.a"), filepath.Join(sub, "prog")
+		run(driverBin(t), append([]string{"-ar", "-o", mine}, objs[1:]...)...)
+		out, err := exec.Command("ar", "t", mine).CombinedOutput()
+		if want := "ar_first.o\nar_a_member_with_a_name_longer_than_any_header_takes.o\nar_unused.o\n"; err != nil || string(out) != want {
+			t.Errorf("ar t of gaston's archive of %s's objects: %v\n%s", cc.name, err, out)
+		}
+		run("cc", "-o", prog, objs[0], mine)
+		if out, err := exec.Command(prog).CombinedOutput(); err != nil {
+			t.Errorf("the program linked from gaston's archive of %s's objects: %v\n%s", cc.name, err, out)
+		}
+		out, _ = exec.Command("nm", prog).CombinedOutput()
+		if strings.Contains(string(out), "_never_called") || !strings.Contains(string(out), "_from_first") {
+			t.Errorf("the program linked from gaston's archive of %s's objects has the member that nothing needs, or lacks one:\n%s", cc.name, out)
+		}
+		os.Remove(prog)
+		if cc.name == "gaston" {
+			for _, obj := range objs {
+				os.Remove(obj) // made anywhere
+			}
+		}
+	}
+	inner, outer := filepath.Join(dir, "libinner.dylib"), filepath.Join(dir, "libouter.dylib")
+	for _, name := range []string{"lib_outer", "lib_inner"} {
+		clangMachO(t, "testdata/mac/ld/"+name+".c", filepath.Join(dir, name+".o"))
+	}
+	run("cc", "-dynamiclib", "-install_name", "/opt/test/lib/libinner.dylib", "-o", inner, filepath.Join(dir, "lib_inner.o"))
+	run("cc", "-dynamiclib", "-install_name", "/opt/test/lib/libouter.1.dylib", "-current_version", "2.3.4", "-compatibility_version", "1.2",
+		"-Wl,-reexport_library,"+inner, "-o", outer, filepath.Join(dir, "lib_outer.o"))
+}
+
+// checkAppleInputs reads the files of makeAppleInputs with gaston's readers.
+func checkAppleInputs(t *testing.T, dir string) {
+	t.Helper()
+	for _, sub := range []string{"gaston", "clang-O1"} {
+		for _, name := range []string{"ar.a", "libtool.a", "gaston.a"} {
+			ar, err := loadMacArchive(filepath.Join(dir, sub, name))
+			if err != nil {
+				t.Errorf("%v", err)
+				continue
+			}
+			sameLines(t, sub+"/"+name, archiveLines(ar), archiveWant)
+		}
+	}
+	// clang's object files, against what LLVM's tools say of them where
+	// there are such tools.
+	objs, err := filepath.Glob(filepath.Join(dir, "clang-O1", "*.o"))
+	if err != nil || len(objs) != 4 {
+		t.Fatalf("the object files of clang in %s: %v, %v", dir, objs, err)
+	}
+	tools := llvmToolOrNone("llvm-nm") != "" && llvmToolOrNone("llvm-objdump") != ""
+	for _, path := range append(objs, filepath.Join(dir, "lib_outer.o"), filepath.Join(dir, "lib_inner.o")) {
+		obj, err := loadMacObject(path)
+		if err != nil {
+			t.Errorf("%v", err)
+			continue
+		}
+		if !obj.subsections || len(obj.syms) == 0 || len(obj.unsupported) > 0 {
+			t.Errorf("%s: subsections %v, %d symbols, unsupported %v", path, obj.subsections, len(obj.syms), obj.unsupported)
+		}
+		if tools {
+			sameLines(t, path+": the symbols, and what nm says", symbolLines(obj), nmLines(t, path))
+			sameLines(t, path+": the relocations, and what objdump says", relocLines(obj, false), objdumpRelocLines(t, path, obj))
+		}
+	}
+	for name, want := range dylibWant {
+		lib, err := loadMacDylib(filepath.Join(dir, name))
+		if err != nil {
+			t.Errorf("%v", err)
+			continue
+		}
+		sameLines(t, name, libraryLines(lib), want)
+	}
+}
+
+// TestMacOSAppleInputs: on a Mac, the readers on what Apple's tools make,
+// and Apple's tools on what gaston makes. GASTON_APPLE_INPUTS names a
+// directory to make the files in, which the workflow keeps.
+func TestMacOSAppleInputs(t *testing.T) {
+	needMac(t)
+	dir := os.Getenv("GASTON_APPLE_INPUTS")
+	if dir == "" {
+		dir = t.TempDir()
+	}
+	makeAppleInputs(t, dir)
+	checkAppleInputs(t, dir)
+}
+
+// TestMacOSAppleInputsKept: on any host, the readers on files that Apple's
+// tools made on a Mac some time ago.
+func TestMacOSAppleInputsKept(t *testing.T) {
+	if _, err := os.Stat(appleInputs); err != nil {
+		t.Skipf("no %s", appleInputs)
+	}
+	checkAppleInputs(t, appleInputs)
+}
+
+// TestMacOSResolveSDK: on a Mac, a link with the SDK. The C library is
+// found without being asked for, its symbols are those of libSystem whichever
+// of its libraries has them, and what gaston finds for a program is what
+// dyld is told by the program that the linker of the Mac makes of the same
+// object files.
+func TestMacOSResolveSDK(t *testing.T) {
+	needMac(t)
+	sdk := macSDKPath(t)
+	dir := t.TempDir()
+	gaston := abiGastonMachO(t)
+	var objs []string
+	for _, src := range []string{"testdata/mac/ld/sdk_uses.c", "testdata/mac/hello.c"} {
+		obj := filepath.Join(dir, strings.TrimSuffix(filepath.Base(src), ".c")+".o")
+		if err := gaston.compile(src, obj); err != nil {
+			t.Fatal(err)
+		}
+		objs = append(objs, obj)
+	}
+	system := filepath.Join(sdk, "usr/lib/libSystem.tbd")
+	if text, err := os.ReadFile(system); err == nil {
+		lib, err := loadMacTBD(system)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exports := len(lib.exports)
+		for _, in := range lib.inner {
+			exports += len(in.exports)
+		}
+		t.Logf("%s begins %q; it hands on %d libraries, describes %d, and they export %d symbols",
+			system, strings.SplitN(string(text), "\n", 2)[0], len(lib.reexportNames), len(lib.inner), exports)
+	}
+
+	const libSystem = "/usr/lib/libSystem.B.dylib"
+	for i, obj := range objs {
+		link, err := macResolve(macLinkOptions{sysroot: sdk, inputs: []macInput{{file: obj}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(link.libraries) != 1 || link.libraries[0].installName != libSystem {
+			t.Errorf("%s: the libraries of the program are %d, want %s alone", obj, len(link.libraries), libSystem)
+		}
+		if i == 0 {
+			for _, name := range []string{"_printf", "_pthread_create", "_sin", "___divti3", "_strlcat"} {
+				g := link.globals[name]
+				if g == nil || g.lib == nil || g.lib.installName != libSystem || g.weakImport != (name == "_strlcat") {
+					t.Errorf("%s is not found in %s as it should be: %+v", name, libSystem, g)
+				}
+			}
+		}
+		// What dyld is told: "dyld_info -fixups" lists each place that
+		// is bound, with "library/symbol".
+		prog := filepath.Join(dir, fmt.Sprintf("prog%d", i))
+		if out, err := exec.Command("cc", "-o", prog, obj).CombinedOutput(); err != nil || len(out) > 0 {
+			t.Fatalf("cc: %v\n%s", err, out)
+		}
+		out, err := exec.Command("dyld_info", "-fixups", prog).CombinedOutput()
+		if err != nil {
+			t.Fatalf("dyld_info: %v\n%s", err, out)
+		}
+		var bound []string
+		for _, line := range strings.Split(string(out), "\n") {
+			f := strings.Fields(line)
+			for n, word := range f {
+				if strings.HasSuffix(word, "bind") && n+1 < len(f) {
+					target := f[n+1]
+					if strings.Contains(line, "weak-import") || strings.Contains(line, "weak_import") {
+						target += " (weak)"
+					}
+					bound = append(bound, target)
+				}
+			}
+		}
+		sort.Strings(bound)
+		bound = slices.Compact(bound)
+		var mine []string
+		for _, b := range link.bindings() {
+			name, lib, _ := strings.Cut(b, " ")
+			lib, weak, _ := strings.Cut(lib, " ")
+			leaf := strings.TrimSuffix(filepath.Base(lib), ".dylib")
+			mine = append(mine, leaf+"/"+name+strings.TrimSuffix(" "+weak, " "))
+		}
+		for j := range bound {
+			bound[j] = strings.Replace(bound[j], ".dylib/", "/", 1)
+		}
+		sort.Strings(mine)
+		if d := diffLists(mine, bound); d != "" || len(bound) == 0 {
+			t.Errorf("%s: what gaston resolves, and what dyld_info says of the program of cc:\n%s\ndyld_info -fixups:\n%s", obj, d, out)
+		} else {
+			t.Logf("%s: %d symbols, as dyld_info lists them: %s", filepath.Base(obj), len(mine), strings.Join(mine, " "))
+		}
 	}
 }

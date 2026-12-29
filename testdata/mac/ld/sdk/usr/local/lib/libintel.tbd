@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos ]
+install-name:    '/usr/local/lib/libintel.dylib'
+exports:
+  - targets:         [ x86_64-macos ]
+    symbols:         [ _intel_fn ]
+...
