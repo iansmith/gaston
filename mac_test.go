@@ -61,7 +61,6 @@ func TestMacOSTargetOptions(t *testing.T) {
 		"stdio.c": "#include <stdio.h>\nint main(void) { return 0; }\n",
 	})
 	const mac = "--target=arm64-apple-macos"
-	notYet := "object files for macOS are not written yet"
 	for _, tt := range []struct {
 		args   string
 		status int
@@ -94,12 +93,14 @@ func TestMacOSTargetOptions(t *testing.T) {
 		{mac + " -fsyntax-only -fPIE -fno-pic -O2 -g -Wall a.c", 0, "", ""},
 		{mac + "15 -mmacos-version-min=14.1 -fsyntax-only a.c", 0, "", "-mmacos-version-min=14.1 ignored"},
 		{mac + "15 -mmacos-version-min=15.0 -fsyntax-only a.c", 0, "", ""},
-		// And what does not: anything that needs code.
-		{mac + " -c a.c", 1, "", notYet},
-		{mac + " a.c", 1, "", notYet},
-		{mac + " -S -o /dev/null a.c", 1, "", notYet},
+		// An object file (macho_test.go has what is in it).
+		{mac + " -c a.c -o mac.o", 0, "", ""},
+		// And what does not: a program, a library, assembly.
+		{mac + " a.c", 1, "", "programs for macOS are not linked yet (GAST-153)"},
+		{mac + " mac.o -o a.out", 1, "", "programs for macOS are not linked yet"},
+		{mac + " -S -o /dev/null a.c", 1, "", "assembly for macOS is not written yet (GAST-158)"},
 		{mac + " -asm a.c", 1, "", "-asm: the text for the Plan 9 assembler is written for Linux only"},
-		{mac + " -shared -o liba.dylib a.c", 1, "", notYet},
+		{mac + " -shared -o liba.dylib a.c", 1, "", "programs for macOS are not linked yet"},
 		// macOS in ELF, the target of the tests of the calling convention,
 		// writes object files and links nothing.
 		{mac + "-elf -dumpmachine", 0, "arm64-apple-darwin22-elf\n", ""},

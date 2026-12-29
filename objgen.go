@@ -117,6 +117,9 @@ func genObjectBytes(irp *IRProgram) ([]byte, error) {
 	if err := genObjectTo(irp, &buf); err != nil {
 		return nil, err
 	}
+	if targetSystem.format == formatMachO {
+		return machoFromELF(buf.Bytes()) // macho.go
+	}
 	return buf.Bytes(), nil
 }
 
@@ -241,12 +244,27 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 	}
 	var rodataList []rodataEntry
 	var rodataTotal uint64
-	for _, sl := range irp.StrLits {
+	strLits, cstrings := irp.StrLits, 0
+	if targetSystem.format == formatMachO {
+		strLits, cstrings = cStringsFirst(irp.StrLits)
+	}
+	cstringEnd := uint64(0) // for Mach-O: where the literals of __cstring end
+	for i, sl := range strLits {
+		if i == cstrings && i > 0 {
+			// What follows is another section there, which begins as
+			// aligned as this one.
+			rodataTotal = uint64(alignUp(int(rodataTotal), irp.rodataAlign()))
+			cstringEnd = rodataTotal
+		}
 		b := append([]byte(sl.Content), 0)
 		align, _ := scalarSize(sl.Elem)
 		rodataTotal = uint64(alignUp(int(rodataTotal), align))
 		rodataList = append(rodataList, rodataEntry{sl.Label, b, rodataTotal})
 		rodataTotal += uint64(len(b))
+	}
+	if cstrings > 0 && cstrings == len(strLits) {
+		rodataTotal = uint64(alignUp(int(rodataTotal), irp.rodataAlign()))
+		cstringEnd = rodataTotal
 	}
 	rodataAlign := 8
 
@@ -616,7 +634,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 	for _, re := range rodataList {
 		idx := len(syms)
 		strSymIdx[re.label] = idx
-		nameIdx := strtab.add(re.label)
+		nameIdx := strtab.add(strLitSymbol(re.label))
 		syms = append(syms, symRec{
 			nameIdx: nameIdx,
 			info:    (0 << 4) | 1, // STB_LOCAL | STT_OBJECT
@@ -624,6 +642,10 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 			value:   re.offset,
 			size:    uint64(len(re.bytes)),
 		})
+	}
+
+	if cstringEnd > 0 {
+		syms = append(syms, symRec{nameIdx: strtab.add(machoCStringEndSymbol), shndx: objSecRodata, value: cstringEnd})
 	}
 
 	// ELF requires STB_LOCAL symbols to appear before STB_GLOBAL/STB_WEAK symbols.

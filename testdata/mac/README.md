@@ -64,8 +64,24 @@ They are skipped where there is no clang (`apt-get install clang`). The
 workflow "AMD64" installs it and sets `GASTON_REQUIRE_CLANG`, with which they
 fail instead.
 
-What these do not show is a program on a Mac, calling the C library of macOS:
-that needs the object files of macOS (#149) and the linker (#152).
+## Object files, and programs on a Mac
+
+gaston writes the object files of macOS (#149, `macho.go`) and links nothing
+yet, so a program is linked by the `cc` of the Mac: `macho_test.go`.
+
+- On Linux, `TestMacOSObjectFile` reads `object.c`'s object file with Go's
+  `debug/macho` and compares its sections, symbols and relocations with a
+  list. `TestMacOSObjectsLink` links gaston's objects with clang's, in both
+  directions, with LLVM's linker for macOS, `ld64.lld` (`apt-get install lld`),
+  which must have nothing to say. The program runs on no Linux.
+- On a Mac, the tests named `TestMacOSRun...` compile with gaston, link with
+  `cc`, run, and compare with what clang's program prints: `hello.c` (the first
+  program, M1 of #144), every program of `TestMacOSCallInterop` and the random
+  functions of `TestMacOSCallRandom` as real programs of macOS, and
+  `libc_*.c`, which calls `printf`, `vprintf` and `sscanf` of the C library.
+
+`include/` has a `<stdarg.h>` and a `<stddef.h>` for these programs until
+gaston has headers of its own for macOS (#147).
 
 ## The files
 
@@ -75,6 +91,8 @@ that needs the object files of macOS (#149) and the linker (#152).
 | `clang-macros.txt` | What Apple's clang predefines for `arm64-apple-macos13`, printed on a Mac. `TestMacOSMacrosAsClang` requires that each macro gaston predefines for macOS has the value in this list, but for the exceptions that `mac_test.go` names with their reasons. |
 
 | `extend_*.c`, `valist_*.c`, `odd_*.c` | Programs in two files, one compiled by gaston and one by clang, for `TestMacOSCallInterop`: who extends a narrow argument; a `va_list` that one starts and the other reads; an argument of 16-byte alignment after an odd number of registers. |
+| `object.c` | One of each thing that an object file of macOS says otherwise than one of Linux, for `TestMacOSObjectFile`. |
+| `hello.c`, `libc_*.c` | Programs that call the C library of macOS; on a Mac only. |
 | `nested.c`, `nested.want` | Nested functions, and whether X18 kept its value through them. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 
@@ -90,9 +108,8 @@ list that has grown old is noticed there.
 
 These come with the tickets that make something for them to test.
 
-- Tests of the structure of object files and programs with `debug/macho` (#149,
-  #154), and what Apple's tools say of them: `otool -l`, `nm`, `dyld_info`,
-  `codesign --verify`.
+- Tests of the structure of programs with `debug/macho` (#154), and what
+  Apple's tools say of them: `dyld_info`, `codesign --verify`.
 - A list of our own of a few functions of the C library (a `.tbd` file), so
   that the linker has something to link with on Linux, where the SDK is not
   (#153).
