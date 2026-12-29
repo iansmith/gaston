@@ -374,6 +374,17 @@ func compareMacMacros(t *testing.T, gaston, clang map[string]string, reference s
 	}
 }
 
+// TestMacOSMacrosAsClang: the macros of the target are those of clang on a Mac,
+// from the list that one printed there (testdata/mac/README.md says how it is
+// made). TestMacOSLiveMacros asks the clang of the Mac that it runs on.
+func TestMacOSMacrosAsClang(t *testing.T) {
+	data, err := os.ReadFile("testdata/mac/clang-macros.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareMacMacros(t, gastonMacMacros(t), macros(string(data)), "testdata/mac/clang-macros.txt")
+}
+
 // clangOnMac runs the clang of this Mac for the target of the tests.
 func clangOnMac(t *testing.T, dir string, args ...string) ran {
 	t.Helper()
