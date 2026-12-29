@@ -171,6 +171,7 @@ type dynLinker struct {
 	bySym     map[*objFile][]*dynSym
 
 	cb        *codeBuilder
+	own       []ownRoutine // the routines of the linker in cb
 	prims     []muslPrim
 	lseFlag   *dataChunk
 	veneers   int

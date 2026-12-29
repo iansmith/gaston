@@ -1,23 +1,45 @@
 # Triage of the conformance baseline
 
-`results.txt` was measured on the merge of `musl/m2-conformance-runtime` and the
-wide bit-field fix onto master after PR #73, and last refreshed after the type-compatibility checks (1503 pass). Reference gcc 13, linux/arm64. No
-shim: it is gone. The sections below the counts were written when the total was
-1471; the six later passes come from the fixes merged in PRs #71 to #73.
+Reference gcc 13.3, linux/arm64. The counts are those of the tracked results at
+master `931c9855` (PR #142), and a run of 2026-12-28 gave them again.
 
-## Counts (`results.txt`)
+## Counts
+
+`results.txt`, with the default runtime:
 
 | class | c-testsuite | gcc-torture | tinycc | total | master after #73 |
 |---|---:|---:|---:|---:|---:|
-| PASS | 219 | 1606 | 113 | 1938 | 779 |
+| PASS | 220 | 1679 | 119 | 2018 | 779 |
 | SKIP-REF | 0 | 6 | 22 | 28 | 28 |
-| SKIP-FEATURE | 0 | 69 | 0 | 69 | 91 |
-| COMPILE-FAIL | 1 | 11 | 13 | 25 | 444 |
+| SKIP-FEATURE | 0 | 6 | 0 | 6 | 91 |
+| COMPILE-FAIL | 0 | 2 | 7 | 9 | 444 |
 | LINK-FAIL | 0 | 0 | 0 | 0 | 381 |
-| CRASH | 0 | 2 | 0 | 2 | 331 |
+| CRASH | 0 | 1 | 0 | 1 | 331 |
 | TIMEOUT | 0 | 0 | 0 | 0 | 0 |
 | WRONG-OUTPUT | 0 | 1 | 0 | 1 | 9 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 | 1 |
+
+`results-musl.txt`, against the gaston-built musl: 2025 pass. The seven tests
+of tinycc that do not compile above pass here, and the rest is the same.
+
+## What does not pass
+
+| test | class | cause |
+|---|---|---|
+| `gcc-torture/pr47237` | COMPILE-FAIL | `__builtin_apply`, which stays refused |
+| `gcc-torture/va-arg-pack-1` | COMPILE-FAIL | `__builtin_va_arg_pack`, which stays refused |
+| `gcc-torture/eeprof-1` | CRASH | it needs `-finstrument-functions`, which the harness does not pass; it passes with it |
+| `gcc-torture/return-addr` | WRONG-OUTPUT | no defect: see below |
+| `tinycc/137_funcall_struct_args` | WRONG-EXIT | no defect: see below |
+| `tinycc/106_versym`, `116_bound_setjmp2`, `144_tls` | COMPILE-FAIL, default runtime only | threads: the default runtime has no `pthread_t` |
+| `tinycc/114_bound_signal` | COMPILE-FAIL, default runtime only | the default runtime has no `<semaphore.h>` |
+| `tinycc/124_atomic_counter`, `136_atomic_gcc_style` | COMPILE-FAIL, default runtime only | `<stdatomic.h>` is a header of the compiler, which the harness's `-nostdinc` takes away; for musl the overlay supplies it |
+| `tinycc/119_random_stuff` | COMPILE-FAIL, default runtime only | `MAP_FIXED`: the default runtime has no `mmap` |
+
+SKIP-FEATURE: five tests of `scalar_storage_order` and one of `_Decimal64`
+(`skip-feature.txt`). SKIP-REF: 28 that the reference does not build or run.
+
+## History
 
 K&R definitions and implicit `int` compile since PR #100, and a call of an
 undeclared function is accepted with a warning under the
@@ -88,7 +110,7 @@ typedef).
 
 PR #118 to #122: no change in either mode.
 
-Three run-time results are explained and are not defects of the compiler:
+Two run-time results are explained and are not defects of the compiler, and a third was one of the macros:
 
 - `tinycc/137_funcall_struct_args` (WRONG-EXIT, 0 where gcc's binary exits 26):
   the program is `void main`, whose exit status is unspecified (C11 5.1.2.2.3).
@@ -97,12 +119,11 @@ Three run-time results are explained and are not defects of the compiler:
 - `gcc-torture/return-addr` (WRONG-OUTPUT): it prints stack addresses with
   `%p`, and two runs of gcc's own binary differ. `__builtin_return_address`
   works.
-- `gcc-torture/ieee/pr36332` (CRASH with the default runtime, PASS with musl):
-  `__LDBL_MAX__` has binary128's value while `long double` in the default
-  runtime holds a double, so the constant is infinity. It waits for the
-  owner's decision on `long double`; making the macros say "double" needs the
-  picolibc port reconfigured as long-double-equals-double (tried: `acosl` is
-  then defined twice and `isnanl_inline` is missing).
+- `gcc-torture/ieee/pr36332` was a CRASH with the default runtime while
+  `__LDBL_MAX__` had binary128's value and `long double` there held a double,
+  so that the constant was infinity. The predefined macros of the default
+  runtime now say what its `long double` holds (`__LDBL_MANT_DIG__` is 53), and
+  the test passes in both modes.
 
 `_start` now passes `main`'s result to `exit`; before, it always exited 0, so
 a wrong result from `main` was not visible.
@@ -119,9 +140,11 @@ a wrong result from `main` was not visible.
 | library lacks `getc`, `remove`, `tmpnam` | 5 | built |
 | stdout not flushed at exit; `argc`/`argv`; output order of `putchar`/`puts` | ≤2 | fixed |
 
-## Open groups now that tests reach them
+## Open groups at the first triage
 
-The 36 tests that link wrongly or fail at run time, by what was checked:
+All are closed: of the tests that link and run, only the three of "What does
+not pass" above do not give gcc's result. The 36 tests that linked wrongly or
+failed at run time then, by what was checked:
 
 | tests | root cause | area |
 |--:|---|---|
@@ -132,32 +155,27 @@ The 36 tests that link wrongly or fail at run time, by what was checked:
 | 1 | `return-addr` prints stack addresses, which differ run to run | harness (nondeterministic test) |
 | 24 | not attributed | – |
 
-Compile failures are counted by first error; most are syntax errors.
+Compile failures were counted by first error; most were syntax errors.
 
 ## Builtins not implemented
 
-Each is now a compile error that names the builtin (those spelled with type
-arguments are syntax errors).
+Each is a compile error that names the builtin.
 
 | builtin | tests blocked | why not |
 |---|--:|---|
-| `setjmp`, `longjmp` | 4 | GCC's buffer is 5 words, the library's `jmp_buf` is not |
-| `types_compatible_p` | 2 | takes type names: needs the grammar |
-| `mul_overflow_p` | 1 | with the overflow work |
-| `apply`, `apply_args` | 1 | needs a call-forwarding ABI |
-| `va_arg_pack` | 1 | needs inlining |
+| `apply`, `apply_args`, `return` | 2 (`pr47237`, and `930623-1` of the compile-only suite) | needs a call-forwarding ABI |
+| `va_arg_pack`, `va_arg_pack_len` | 2 (`va-arg-pack-1`, and `pr37669` of the compile-only suite) | needs inlining |
 
-musl uses `complex` once, in the `CMPLX` macros of `complex.h`; no file of the
-musl build fails on it. `conjf`, `complex` and `shuffle` need complex and vector
-types. `fabsl` and `fmaxl` are mapped to the library names, which the archive
-lacks.
+Those that the first triage listed besides are implemented: `setjmp` and
+`longjmp` (PR #113), `types_compatible_p`, `mul_overflow_p`, `complex`,
+`conjf`, `shuffle`, `fabsl` and `fmaxl`.
 
 ## Ranked compile-time groups from the first triage
 
-Counts are those of master `d9b4332`; the lanes that own them will move them.
-Groups that PRs #62 to #64 fixed (4, 16, 17, 20, 21) are left out. PR #66
-fixed most of the declarator groups (3, 5 to 10, 12, 14); they are kept for
-the record.
+Counts are those of master `d9b4332`. Groups that PRs #62 to #64 fixed (4, 16,
+17, 20, 21) are left out. **Every group is fixed since**: each reproducer below
+compiles and gives gcc's result at master `931c9855`. The table and the
+reproducers are kept for the record.
 
 | # | tests then | root cause | area |
 |--:|--:|---|---|
@@ -181,7 +199,7 @@ the record.
 
 ## Reproducers
 
-Each line: what gcc does, then what gaston does.
+Each line: what gcc does, then what gaston did then.
 
 **3. implicit int** — `syntax error`.
 
@@ -264,34 +282,32 @@ struct s { int a; } v = { a: 0 };
 
 ## Other defects seen
 
-Linker, seen only with gcc-built objects: in a non-`-musl` link an
-`R_AARCH64_JUMP26` relocation is left unpatched with no error, so the branch
-loops on itself (`linker.go`, the `default:` case of the `.rela.text` switch).
+Fixed: in a non-`-musl` link of objects that gcc built, an `R_AARCH64_JUMP26`
+relocation was left unpatched with no error, so the branch looped on itself.
 
-`fclose` of a standard stream flushes it and leaves its descriptor (0 to 2)
-open.
+Open, in the default runtime only: `fclose` of a standard stream flushes it and
+leaves its descriptor (0 to 2) open. With `-musl` it is closed.
 
 ## The compile-only suite (`results-compile.txt`)
 
-1,927 files of `gcc.c-torture/compile`, measured on master after PR #122,
-reference gcc 13.3:
+1,927 files of `gcc.c-torture/compile`, at master `931c9855`, reference gcc
+13.3:
 
 | PASS | SKIP-REF | SKIP-FEATURE | COMPILE-FAIL |
 |---:|---:|---:|---:|
-| 1785 | 29 | 104 | 9 |
+| 1892 | 29 | 2 | 4 |
 
-SKIP-FEATURE: 45 use `vector_size`, 22 nested functions (listed in
-`skip-feature.txt`), 24 fall under the decision on inline asm (11 `asm goto`,
-10 an empty template that leaves an output undefined, 3 a template that is not
-empty), 11 a variable length array as a member of a structure (refused by
-decision: the cost of the VLA support again, and clang refuses it too), 2
-`scalar_storage_order`.
+SKIP-FEATURE: `bitfield-endian-1` and `bitfield-endian-2`, which use
+`scalar_storage_order`. The other 102 that were skipped after PR #122 pass:
+vector types, nested functions, `asm goto` and asm with outputs of an empty
+template, and variable length arrays as members of a structure are implemented.
 
 The failures, by cause:
 
 | files | cause | names |
 |--:|---|---|
-| 5 | `transparent_union` (GNU-extensions lane, in progress) | `960201-1`, `pr34334`, `pr34885`, `pr46866`, `pr91001` |
 | 2 | unsupported builtins that stay refused: `__builtin_apply`, `__builtin_va_arg_pack` | `930623-1`, `pr37669` |
 | 1 | a `__uint128_t` bit-field of 124 bits (stays refused) | `bitfield-1` |
-| 1 | `-fpack-struct`, which the driver refuses | `pr67106` |
+| 1 | `-fpack-struct`, which the driver refuses: "the ABI cannot be changed" | `pr67106` |
+
+The five files of `transparent_union` that failed after PR #122 pass.

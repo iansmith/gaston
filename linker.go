@@ -584,6 +584,8 @@ type linkOptions struct {
 	// dyn asks for a dynamic executable or a shared library (dynlink.go); nil
 	// for a static executable at a fixed address.
 	dyn *dynOptions
+	// keepSyms says which symbols the output names (execsymtab.go).
+	keepSyms symKeep
 }
 
 // linkWithObjs links pre-loaded objects (preObjs) together with objects/archives
@@ -777,10 +779,13 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		p.emit(cb)
 	}
 
-	// Header: 64 bytes ELF + 5 × 56 bytes phdrs = 344 = 0x158, and one more
+	// So far the code is the linker's own: its labels are symbols of the output.
+	ownRoutines := cb.routines()
+
+	// Header: 64 bytes ELF + 4 × 56 bytes phdrs = 288 = 0x120, and one more
 	// phdr for a TLS segment. The first PT_LOAD covers them: the C library
 	// reads the program headers through AT_PHDR.
-	lnkPhdrs := 5
+	lnkPhdrs := 4
 	useTLS := hasThreadLocals(objs)
 	if useTLS {
 		lnkPhdrs++
@@ -1284,7 +1289,17 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		tls: useTLS, tlsStart: tls.start, tlsFile: tls.fileSize, tlsMem: tls.memSize,
 		tlsAlign: tls.align, tlsInPlace: !opts.musl,
 	}
-	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), dataFileOff+totalData)
+	var symbols *outSymtab
+	if opts.keepSyms != symNone {
+		va := func(obj *objFile, sym lnkSym) (uint64, bool) {
+			return sectionVA(obj, sym, lnkCodeBase, rodataBase, dataBase, bssBase)
+		}
+		symbols = &outSymtab{
+			syms:     staticSymbols(objs, ownRoutines, lnkCodeBase, symVA, realDef, weakDef, commons, va, opts.keepSyms),
+			tlsStart: dataBase + tls.start,
+		}
+	}
+	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), symbols, dataFileOff+totalData)
 
 	entryVA := uint64(0)
 	if idx, ok := cb.labels["_start"]; ok && !(opts.noStartFiles && runtime) {
@@ -1382,7 +1397,14 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		Memsz:  rodataFileSz,
 		Align:  pageSize,
 	})
-	// PT_LOAD — data (RW, initialized).
+	// PT_LOAD — data (RW), and behind it the memory that starts as zeros. They
+	// are one segment, as every linker makes them: valgrind waits for as many
+	// writable mappings of the file as it has writable segments before it
+	// reads the symbols, and a segment with nothing in the file is never one.
+	dataMemSz := dataFileSz
+	if totalBss > 0 {
+		dataMemSz = bssBase + totalBss - dataBase
+	}
 	write(elf.Prog64{
 		Type:   uint32(elf.PT_LOAD),
 		Flags:  uint32(elf.PF_R | elf.PF_W),
@@ -1390,18 +1412,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 		Vaddr:  dataBase,
 		Paddr:  dataBase,
 		Filesz: dataFileSz,
-		Memsz:  dataFileSz,
-		Align:  pageSize,
-	})
-	// PT_LOAD — bss (RW, zero-initialized).
-	write(elf.Prog64{
-		Type:   uint32(elf.PT_LOAD),
-		Flags:  uint32(elf.PF_R | elf.PF_W),
-		Off:    0,
-		Vaddr:  bssBase,
-		Paddr:  bssBase,
-		Filesz: 0,
-		Memsz:  totalBss,
+		Memsz:  dataMemSz,
 		Align:  pageSize,
 	})
 

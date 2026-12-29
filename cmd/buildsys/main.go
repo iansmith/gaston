@@ -311,12 +311,16 @@ var packages = []pkg{
 	}},
 	gnu("coreutils", "coreutils-9.5"),
 	// src/factor.c multiplies and adds with the inline asm of longlong.h, which
-	// gaston did not compile. This is its switch for portable code.
+	// gaston did not compile before it had an assembler; "coreutils" above has
+	// it now. This is the package's switch for portable code, kept so that
+	// both ways of building it stay checked.
 	gnu("coreutils-noasm", "coreutils-9.5", "CPPFLAGS=-DUSE_LONGLONG_H=0"),
 	curl("curl"),
 	withLibrary(byDefault(curl("curl-shared")), "lib/.libs/libcurl.so.4", "curl_easy_init"),
 	// lib/easy_lock.h waits with inline asm where it has <stdatomic.h>, which
-	// gaston did not compile. Without it libcurl uses a pthread mutex.
+	// gaston did not compile before it had an assembler; "curl" above has it
+	// now. Without the header libcurl uses a pthread mutex, and this entry
+	// keeps that way of building it checked.
 	curl("curl-mutex", "ac_cv_header_stdatomic_h=no"),
 	// Kbuild links the objects of a directory into one with "$(LD) -r", and
 	// LD is "$(CC) -nostdlib": gaston's relocatable link (relink.go).

@@ -11,6 +11,8 @@ import (
 // checkExecSections checks that the sections of an executable say what its
 // segments do: every loaded byte after the headers is in one section, of the
 // kind of its segment, and the thread-local sections are the PT_TLS segment.
+// One segment has all that is written: valgrind reads the symbols of a file
+// only when it has seen a mapping of the file for each writable segment.
 // tlsInPlace is how the runtime of picolibc uses that segment: where it is,
 // so that all of it is in the file, though PT_TLS says only what is not zero.
 func checkExecSections(t *testing.T, bin string, tlsInPlace bool) {
@@ -32,6 +34,15 @@ func checkExecSections(t *testing.T, bin string, tlsInPlace bool) {
 	if headers < uint64(64+56*len(f.Progs)) {
 		t.Errorf(".text is at %#x of the file, in %d program headers", headers, len(f.Progs))
 	}
+	writable := 0
+	for _, p := range f.Progs {
+		if p.Type == elf.PT_LOAD && p.Flags&elf.PF_W != 0 {
+			writable++
+		}
+	}
+	if writable > 1 {
+		t.Errorf("%d writable segments", writable)
+	}
 	for _, p := range f.Progs {
 		if p.Type != elf.PT_LOAD && p.Type != elf.PT_TLS {
 			continue
@@ -47,7 +58,11 @@ func checkExecSections(t *testing.T, bin string, tlsInPlace bool) {
 				p.Type == elf.PT_TLS && !tls || s.Type == elf.SHT_NOBITS && tls != (p.Type == elf.PT_TLS) {
 				continue
 			}
-			if s.Addr != next {
+			if s.Type == elf.SHT_NOBITS && p.Type == elf.PT_LOAD && s.Addr > next && s.Addr%pageSize == 0 && s.Addr-next < pageSize {
+				// The memory that starts as zeros begins on a page of its
+				// own, in the segment of the data.
+				mem += s.Addr - next
+			} else if s.Addr != next {
 				t.Errorf("%s is at %#x, after a section that ends at %#x", s.Name, s.Addr, next)
 			}
 			if s.Addr%s.Addralign != 0 || p.Type == elf.PT_TLS && s.Addralign > p.Align {

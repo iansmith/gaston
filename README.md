@@ -2,38 +2,44 @@
 
 **gaston is a C compiler that works like gcc.** It takes gcc's command-line options, understands the GNU extensions to C, and aims to give the same warnings and errors as GCC 13, so that most programs build with it by setting `CC`. It is not GCC, and is not connected with the GNU project or the Free Software Foundation.
 
+gaston is written by a person working with an AI. See the [AI disclosure](AI_DISCLOSURE.md).
+
+## Build it from source
+
+You need a linux/arm64 host with Go, `curl`, `git`, `make` and `ar`. Every block of commands from here on is run from the root of the gaston repository.
+
+```sh
+go build -o build/gaston .
+sh third-party/musl/fetch.sh
+go run ./cmd/muslbuild -install build/musl-sysroot
+```
+
+`fetch.sh` downloads musl into `./musl` (and the libc-test suite, which the checks use). `muslbuild` compiles it to `build/libmusl.a` and writes a sysroot, `build/musl-sysroot`: the headers, `crt1.o` and the library as `libc.a`.
+
+## Current status
+
+This is the state of version 1.1, of 29 December 2026: what gaston does, what it has been shown to compile correctly, and what it does not do. Every check of [`cmd/checkall`](#checking-a-change) passes on it.
+
+### What the compiler does
+
 - **It is one standalone program, written in Go.** `gcc` is a driver that launches other programs: a compiler, an assembler and a linker. gaston preprocesses, compiles and links in a single process, and writes machine code directly, so it needs no separate preprocessor, compiler, assembler or linker on the machine. It also assembles a program's own assembly files, `.s` and `.S`.
 - **It makes programs for 64-bit ARM Linux (AArch64, arm64) only.** There is no x86 code generator.
 - **Its programs are static executables**, unless you ask for shared libraries. They need no library where they run.
 - **It comes with a C library.** With `-musl` it compiles and links against [musl](https://musl.libc.org) 1.2.5, which is itself built by gaston.
 - **It does not optimize.** `-O2` is accepted and changes nothing. On zlib, its code took about twice the time of `gcc -O0`'s.
+- **It takes C from C90 to C23.** `-std=c89` to `-std=c23` and their `gnu` forms are accepted; the default is `gnu17`, as with GCC 13.
+- **It knows the GNU extensions that programs use**: statement expressions, nested functions, `typeof`, case ranges, vector types, `__int128`, the attributes and the `__builtin_` functions. What the sources of musl and of its tests use beyond plain C89, and every attribute that GCC 13 knows for AArch64, has a row in [a table](cmd/constructs/constructs.md) that is checked against those sources: of its 174 rows, 76 are implemented, 89 are accepted and change nothing, and 9 are errors.
+- **It assembles.** `asm` statements, `asm` at file scope and `.s` and `.S` files are assembled by gaston itself, with the instructions of NEON and of the cryptography extensions. OpenSSL, GMP and Mbed TLS are built with their assembly, and the intrinsics of `<arm_neon.h>` and `<arm_acle.h>` are there.
+- **It links.** Static executables, and with `-musl` also shared libraries, position-independent executables and programs that `dlopen`. `-r` links objects into one object. What it links has a symbol table, so `nm`, `objdump` and valgrind name the functions.
+- **It runs on AMD64 too**, as a cross compiler, and writes the same bytes there.
 
-gaston is written by a person working with an AI. See [How gaston is made](#how-gaston-is-made).
-
-## Install
-
-Download a package from the [releases page](https://github.com/iansmith/gaston/releases). Both packages make arm64 programs; they differ in the machine the compiler runs on:
-
-| package | runs on | tested on |
-|---|---|---|
-| `linux-arm64` | arm64 Linux | real arm64 hardware |
-| `linux-x86_64` | AMD64 (x86-64) Linux, as a cross compiler | real AMD64 hardware: its output is compared with that on arm64 |
-
-Then unpack it and compile something:
-
-    tar xzf gaston-v1.0.0-linux-arm64.tar.gz
-    gaston-v1.0.0-linux-arm64/bin/gaston -musl hello.c -o hello
-    ./hello
-
-Use `-musl` for Linux programs. [What it does without](#without--musl) is described below.
-
-## What it has been tested on
+### What it compiles and tests correctly
 
 All the results in this section are from **real hardware on arm64**.
 
 On **real AMD64 hardware**, gaston makes the same output, byte for byte: every change is checked by [a workflow](.github/workflows/amd64.yml) that compiles 4,132 test sources, all of musl and 34 of the programs below on both kinds of machine and compares every object, program and message. gaston's own tests run on AMD64 too. The programs that gaston makes are arm64 programs, so an AMD64 machine can run them only in an emulator.
 
-### Real programs
+#### Real programs
 
 gaston builds these 59 programs and libraries, and we run tests on every one:
 
@@ -51,7 +57,7 @@ gaston builds these 59 programs and libraries, and we run tests on every one:
 - **Compared with gcc:** 34 of them are built with both gaston and gcc and given the same work. The output is the same, byte for byte; TinyCC even compiles itself to the same bytes.
 - **Their own build systems and tests:** 32 of them, some of them also among the 34, are built with their own makefiles, and their own tests are run. Of 10,853 recorded results, 9,919 pass, 838 are skipped, 5 are failures that the package expects and 91 fail; those 91 fail when gcc builds the program too, one of them (sed under valgrind) only when gcc does not optimize. 60 of the 91 are Guile's, most of them for what musl does not have, such as locale data. The cause of each is in [`buildsys.txt`](third-party/programs/buildsys.txt). For some we run part of the test suite: 298 of git's 1,007 scripts, 107 of OpenSSL's 256 recipes, and 275 of CPython's test modules, without those for networks and terminals. Perl and gawk load their extensions and CPython its C modules, and OpenSSL's libraries are shared. Seven of the packages (zlib, xz, curl, SQLite, libpng, PCRE2 and expat) are built a second time with shared libraries, with the same results as with gcc.
 
-### Compiler and library tests
+#### Compiler and library tests
 
 | tests | result |
 |---|---|
@@ -61,23 +67,39 @@ gaston builds these 59 programs and libraries, and we run tests on every one:
 
 These tests are good evidence, not proof, that gaston compiles a given program correctly. If you find one that it does not, please [open an issue](https://github.com/iansmith/gaston/issues). How the tests work is in [`third-party/programs`](third-party/programs/README.md) and [`third-party/conformance`](third-party/conformance/README.md).
 
-## How gaston is made
+### What does not work
 
-gaston is built in collaboration with **Claude, an AI** made by Anthropic. Claude wrote most of the code, the tests and the documentation. Ian Smith directs the work: what gaston should do, what is in scope and what is left out.
+- **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 13.3.0, the version that gaston is compared with. A program that goes by the number may use something of GCC 13 that gaston does not have, such as the optional types `_Float128` and `_Decimal64`. `__GASTON__` is defined too.
+- **Vectors**: GNU C's vector types and the intrinsics of `<arm_neon.h>` and `<arm_acle.h>` are supported, those of SVE are not.
+- **Inline assembly**: `asm` statements and `asm` at file scope are assembled by gaston, with labels, directives, macros and relocations, and with operands in general and in SIMD&FP registers. `asm goto` works too. Not supported: global register variables, structures of 16 bytes and 128-bit values in general registers, and SVE and SME instructions. `-fno-inline-asm` makes every `asm` with a non-empty template an error.
+- **Variable length arrays in structures and unions**, a GNU extension, are supported, by value too. Refused, each with an error that names the form: `_Atomic` structures of this kind, a cast to such a union, passing one to a `__builtin_` function, a statement expression with such a value under `&`, and one or a call as an arm of `?:`.
+- **Nested functions**, a GNU extension, are supported, with trampolines and `goto` to a `__label__` of an enclosing function. Taking the address of one that uses the enclosing function's variables gives the program an executable stack, with a warning, as with GNU ld. musl's thread stacks are never executable, so such an address cannot be called in another thread there.
+- **Shared libraries.** With `-musl`, `-fPIC`, `-fPIE`, `-shared`, `-pie` and `-static-pie` work as with gcc. A program is static unless `-pie`, a shared library or `-Wl,-dynamic-linker` asks otherwise, and only a dynamic one can `dlopen`. Without `-musl`, `-shared` is an error.
+- **`long double` without `-musl`** has 16 bytes but the precision of `double`. With `-musl` it is what gcc has: IEEE binary128, 113 bits. `-mlong-double-64` makes it the same as `double`; the library is not built for that, so do not pass one to it then.
+- **`-S`** writes no assembly: gaston generates machine code directly and has no assembly text of a C file to write. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.
+- **Debugging information.** `-g` is accepted and writes none: no line numbers, no types and nothing to unwind the stack by. An executable or a shared library does have a symbol table, so `nm`, `objdump` and valgrind name its functions; valgrind names the function an error is in and not the ones that called it. `-s` and `-Wl,--strip-all` leave the table out, and `strip` takes it away.
+- **Optimization.** gaston does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.
 
-You can check this in the [commit history](https://github.com/iansmith/gaston/commits/master). Commits made with Claude name it in a `Co-Authored-By` line: 832 of the first 933 do. The human decisions are recorded as well: the [plan for musl support](design/musl-support-plan.md) has a decision log and a list of the owner's decisions, and its history shows when each was made.
+#### Without `-musl`
 
-## Build it from source
+gaston then links its own default runtime, made of parts of [picolibc](https://github.com/picolibc/picolibc). It lacks much of what a hosted C program expects: among other things wide characters in `printf` (`%ls` prints only the first character), threads, `<uchar.h>` and `mmap`. The functions of musl that it does not have are listed in [`third-party/picolibc/missing-from-musl.txt`](third-party/picolibc/missing-from-musl.txt). Use `-musl` for a Linux program.
 
-You need a linux/arm64 host with Go, `curl`, `git`, `make` and `ar`. Every block of commands from here on is run from the root of the gaston repository.
+## Install
 
-```sh
-go build -o build/gaston .
-sh third-party/musl/fetch.sh
-go run ./cmd/muslbuild -install build/musl-sysroot
-```
+Download a package from the [releases page](https://github.com/iansmith/gaston/releases). Both packages make arm64 programs; they differ in the machine the compiler runs on:
 
-`fetch.sh` downloads musl into `./musl` (and the libc-test suite, which the checks use). `muslbuild` compiles it to `build/libmusl.a` and writes a sysroot, `build/musl-sysroot`: the headers, `crt1.o` and the library as `libc.a`.
+| package | runs on | tested on |
+|---|---|---|
+| `linux-arm64` | arm64 Linux | real arm64 hardware |
+| `linux-x86_64` | AMD64 (x86-64) Linux, as a cross compiler | real AMD64 hardware: its output is compared with that on arm64 |
+
+Then unpack it and compile something:
+
+    tar xzf gaston-v1.1.0-linux-arm64.tar.gz
+    gaston-v1.1.0-linux-arm64/bin/gaston -musl hello.c -o hello
+    ./hello
+
+Use `-musl` for Linux programs. [What it does without](#without--musl) is described above.
 
 ## Compile and link a program
 
@@ -164,22 +186,6 @@ hello: hello.o
 ```
 
 Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does not take `ar`'s arguments.
-
-## What does not work
-
-- **The version it reports.** `-dumpversion` and `__GNUC__` say GCC 13.3.0, the version that gaston is compared with. A program that goes by the number may use something of GCC 13 that gaston does not have, such as the optional types `_Float128` and `_Decimal64`. `__GASTON__` is defined too.
-- **Vectors**: GNU C's vector types and the intrinsics of `<arm_neon.h>` and `<arm_acle.h>` are supported, those of SVE are not.
-- **Inline assembly**: `asm` statements and `asm` at file scope are assembled by gaston, with labels, directives, macros and relocations, and with operands in general and in SIMD&FP registers. `asm goto` works too. Not supported: global register variables, structures of 16 bytes and 128-bit values in general registers, and SVE and SME instructions. `-fno-inline-asm` makes every `asm` with a non-empty template an error.
-- **Variable length arrays in structures and unions**, a GNU extension, are supported, by value too. Refused, each with an error that names the form: `_Atomic` structures of this kind, a cast to such a union, passing one to a `__builtin_` function, a statement expression with such a value under `&`, and one or a call as an arm of `?:`.
-- **Nested functions**, a GNU extension, are supported, with trampolines and `goto` to a `__label__` of an enclosing function. Taking the address of one that uses the enclosing function's variables gives the program an executable stack, with a warning, as with GNU ld. musl's thread stacks are never executable, so such an address cannot be called in another thread there.
-- **Shared libraries.** With `-musl`, `-fPIC`, `-fPIE`, `-shared`, `-pie` and `-static-pie` work as with gcc. A program is static unless `-pie`, a shared library or `-Wl,-dynamic-linker` asks otherwise, and only a dynamic one can `dlopen`. Without `-musl`, `-shared` is an error.
-- **`long double` without `-musl`** has 16 bytes but the precision of `double`. With `-musl` it is what gcc has: IEEE binary128, 113 bits. `-mlong-double-64` makes it the same as `double`; the library is not built for that, so do not pass one to it then.
-- **`-S`** writes no assembly: gaston generates machine code directly and has no assembly text of a C file to write. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.
-- **Optimization.** gaston does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.
-
-### Without `-musl`
-
-gaston then links its own default runtime, made of parts of [picolibc](https://github.com/picolibc/picolibc). It lacks much of what a hosted C program expects: among other things wide characters in `printf` (`%ls` prints only the first character), threads, `<uchar.h>` and `mmap`. The functions of musl that it does not have are listed in [`third-party/picolibc/missing-from-musl.txt`](third-party/picolibc/missing-from-musl.txt). Use `-musl` for a Linux program.
 
 ## Options
 

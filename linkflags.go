@@ -9,8 +9,8 @@ import (
 // linkflags.go: what -Wl, -Xlinker and -z pass to the linker, and -Wa, to the
 // assembler that gaston does not have.
 
-// harmlessLink are linker options with nothing to do in a static executable
-// that has no symbol table, or in any output, keyed by the option without its dashes.
+// harmlessLink are linker options with nothing to do in a static executable,
+// or in any output, keyed by the option without its dashes.
 var harmlessLink = map[string]string{
 	"static": "everything is static", "Bstatic": "everything is static",
 	"Bdynamic": "only archives are searched", "dn": "everything is static",
@@ -21,8 +21,8 @@ var harmlessLink = map[string]string{
 	"build-id":    "the note identifies the file and does not change the program",
 	"gc-sections": "unused code stays, which only costs space", "no-gc-sections": "as it is",
 	"no-whole-archive": "as it is", "no-undefined": "an undefined symbol is an error already",
-	"strip-all": "there are no symbols", "strip-debug": "there is no debug information",
-	"discard-all": "there are no symbols", "x": "there are no symbols", "s": "there are no symbols",
+	"strip-debug": "there is no debug information", "discard-locals": "the assembler's own symbols stay out already",
+	"X": "the assembler's own symbols stay out already",
 	"S": "there is no debug information", "export-dynamic": "there is no dynamic symbol table",
 	"E": "there is no dynamic symbol table", "O0": "no effect on behaviour", "O1": "no effect on behaviour",
 	"O2": "no effect on behaviour", "eh-frame-hdr": "there is no unwind information",
@@ -80,6 +80,10 @@ func (o *options) linkerOptions(args []string) error {
 			// Each takes from the object what a later link may need, and
 			// GNU ld wants roots for the first, which nothing gives here.
 			return fmt.Errorf("-r with '%s': not supported: the object keeps all its sections and symbols", arg)
+		case name == "strip-all" || name == "s":
+			o.strip = true // execsymtab.go
+		case name == "discard-all" || name == "x":
+			o.discardAll = true
 		case name == "EL":
 			// Little-endian, as it is.
 		case name == "m" || strings.HasPrefix(name, "m") && !joined && strings.HasPrefix(name[1:], "aarch64"):

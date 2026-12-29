@@ -416,6 +416,7 @@ func (l *dynLinker) layoutCode() {
 		}
 		p.emit(cb)
 	}
+	l.own = cb.routines()
 	for _, obj := range l.objs {
 		for (l.codeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, 4) != 0 {
 			cb.instrs = append(cb.instrs, encNOP())
@@ -1309,16 +1310,17 @@ func (l *dynLinker) write() error {
 	for _, o := range l.secs {
 		header(o)
 	}
-	strtab := elf.Section64{Name: uint32(len(names)), Type: uint32(elf.SHT_STRTAB), Off: fileEnd, Addralign: 1}
-	names = append(names, ".shstrtab\x00"...)
-	strtab.Size = uint64(len(names))
-	headers = append(headers, strtab)
-	shoff := alignUp64(fileEnd+uint64(len(names)), 8)
+	// And what no segment loads: the symbol table and the headers themselves.
+	var symbols *outSymtab
+	if l.keepSyms != symNone {
+		symbols = &outSymtab{syms: l.outSymbols(l.keepSyms), tlsStart: l.tlsStart}
+	}
+	tail, shoff, shnum, shstrndx := fileTail(headers, names, symbols, fileEnd)
 
 	file64 := elf.Header64{
 		Type: uint16(elf.ET_DYN), Machine: uint16(elf.EM_AARCH64), Version: uint32(elf.EV_CURRENT),
 		Entry: entry, Phoff: 64, Shoff: shoff, Ehsize: 64, Phentsize: 56, Phnum: uint16(len(l.phdrs)),
-		Shentsize: 64, Shnum: uint16(len(headers)), Shstrndx: uint16(len(headers) - 1),
+		Shentsize: 64, Shnum: shnum, Shstrndx: shstrndx,
 	}
 	if d.kind == kindExec {
 		file64.Type = uint16(elf.ET_EXEC)
@@ -1327,7 +1329,7 @@ func (l *dynLinker) write() error {
 	file64.Ident[elf.EI_CLASS], file64.Ident[elf.EI_DATA] = byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB)
 	file64.Ident[elf.EI_VERSION] = byte(elf.EV_CURRENT)
 
-	out := make([]byte, shoff+64*uint64(len(headers)))
+	out := make([]byte, fileEnd+uint64(len(tail)))
 	put := func(off uint64, v any) {
 		var b bytes.Buffer
 		binary.Write(&b, binary.LittleEndian, v) // to a buffer: no error
@@ -1341,8 +1343,7 @@ func (l *dynLinker) write() error {
 			copy(out[o.off:], o.data)
 		}
 	}
-	copy(out[fileEnd:], names)
-	put(shoff, headers)
+	copy(out[fileEnd:], tail)
 
 	if l.mapFile != "" {
 		if err := l.writeMap(); err != nil {
