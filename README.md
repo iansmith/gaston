@@ -8,7 +8,7 @@
 - **It comes with a C library.** With `-musl` it compiles and links against [musl](https://musl.libc.org) 1.2.5, which is itself built by gaston.
 - **It does not optimize.** `-O2` is accepted and changes nothing. On zlib, its code took about twice the time of `gcc -O0`'s.
 
-gaston is written by a person working with an AI. See [How gaston is made](#how-gaston-is-made).
+gaston is written by a person working with an AI. See the [AI disclosure](AI_DISCLOSURE.md).
 
 ## Install
 
@@ -60,12 +60,6 @@ gaston builds these 59 programs and libraries, and we run tests on every one:
 | Random programs made by csmith | 6,502 give the same output as with gcc, none differs |
 
 These tests are good evidence, not proof, that gaston compiles a given program correctly. If you find one that it does not, please [open an issue](https://github.com/iansmith/gaston/issues). How the tests work is in [`third-party/programs`](third-party/programs/README.md) and [`third-party/conformance`](third-party/conformance/README.md).
-
-## How gaston is made
-
-gaston is built in collaboration with **Claude, an AI** made by Anthropic. Claude wrote most of the code, the tests and the documentation. Ian Smith directs the work: what gaston should do, what is in scope and what is left out.
-
-You can check this in the [commit history](https://github.com/iansmith/gaston/commits/master). Commits made with Claude name it in a `Co-Authored-By` line: 832 of the first 933 do. The human decisions are recorded as well: the [plan for musl support](design/musl-support-plan.md) has a decision log and a list of the owner's decisions, and its history shows when each was made.
 
 ## Build it from source
 
@@ -175,6 +169,7 @@ Use the host's `ar`: it works on gaston's object files. gaston's own `-ar` does 
 - **Shared libraries.** With `-musl`, `-fPIC`, `-fPIE`, `-shared`, `-pie` and `-static-pie` work as with gcc. A program is static unless `-pie`, a shared library or `-Wl,-dynamic-linker` asks otherwise, and only a dynamic one can `dlopen`. Without `-musl`, `-shared` is an error.
 - **`long double` without `-musl`** has 16 bytes but the precision of `double`. With `-musl` it is what gcc has: IEEE binary128, 113 bits. `-mlong-double-64` makes it the same as `double`; the library is not built for that, so do not pass one to it then.
 - **`-S`** writes no assembly: gaston generates machine code directly and has no assembly text of a C file to write. `-S -o /dev/null` is accepted, compiles the file completely and writes nothing, because build systems probe options that way; with any other output `-S` is an error.
+- **Debugging information.** `-g` is accepted and writes none: no line numbers, no types and nothing to unwind the stack by. An executable or a shared library does have a symbol table, so `nm`, `objdump` and valgrind name its functions; valgrind names the function an error is in and not the ones that called it. `-s` and `-Wl,--strip-all` leave the table out, and `strip` takes it away.
 - **Optimization.** gaston does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's.
 
 ### Without `-musl`
