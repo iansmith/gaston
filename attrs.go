@@ -189,6 +189,9 @@ func attrArgCount(arg string) int {
 // anything else about the attribute and wherever the attribute is. An
 // attribute that is in no table has no known number.
 func (l *lexer) argCount(name, arg string) bool {
+	if macosAttr(name) {
+		return true // its arguments are clang's to read
+	}
 	if _, own := attrKinds[name]; !own && !unsupportedAttrs[name] && !ignoredAttrs[name] && name != "mode" && name != "vector_size" {
 		return true
 	}
@@ -663,7 +666,7 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 		switch {
 		case unsupportedAttrs[name]:
 			l.Error("attribute '" + name + "' is not supported, and the program means something else without it")
-		case !ignoredAttrs[name]:
+		case !ignoredAttrs[name] && !macosAttr(name):
 			l.warn("'" + name + "' attribute directive ignored")
 		}
 		if !returnsAttrs[name] {
@@ -1433,3 +1436,11 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 		Vectors:      l.sym.vectors,
 		ForwardEnums: l.forwardEnums, FuncEnds: l.funcEnds, FileAsm: l.fileAsms}
 }
+
+// macosAttr reports whether name is an attribute that gaston takes for macOS
+// and no other target: availability, which says from which version of a
+// system a function is there. It changes nothing in the code. The headers of
+// macOS ask for it with __has_attribute, and those that do not get it leave
+// macros of theirs undefined (API_DEPRECATED_END), so gaston says that it has
+// it, as the GCC of a Mac does.
+func macosAttr(name string) bool { return targetSystem.macos && name == "availability" }

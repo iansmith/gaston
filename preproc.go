@@ -3931,7 +3931,12 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		p.errorAt(line, "#error %s", spell(rest))
 
 	case "warning":
-		p.warnAt(line, "#warning %s", spell(rest))
+		// A header of the SDK of macOS that says it is out of date says so
+		// to those who work on the system, as a compiler's warnings in the
+		// headers of a system are not shown.
+		if !(targetSystem.macos && f.system) {
+			p.warnAt(line, "#warning %s", spell(rest))
+		}
 
 	case "pragma":
 		p.base = append(p.base, p.pragma(rest, line)...) // the line is at its end

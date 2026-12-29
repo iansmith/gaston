@@ -113,7 +113,7 @@ func TestMacOSTargetOptions(t *testing.T) {
 		{mac + "-elf -asm a.c", 1, "", "-asm"},
 		{mac + "-elf -musl -c a.c", 1, "", "-musl"},
 		// The headers of gaston's C libraries are not those of macOS.
-		{mac + " -E stdio.c", 1, "", "stdio.h"},
+		{mac + " -nostdinc -E stdio.c", 1, "", "stdio.h"},
 
 		// What is for Linux only.
 		{mac + " -musl -E a.c", 1, "", "-musl: musl is a C library for Linux"},

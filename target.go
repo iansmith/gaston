@@ -416,6 +416,10 @@ func (s *system) macros() string {
 		"__ARM64_ARCH_8__", "__AARCH64_SIMD__", "__ARM_NEON__"} {
 		define(n, "1")
 	}
+	// Apple's own compiler, by the number that clang gives: the headers ask
+	// for it beside __GNUC__ to know a compiler for macOS that is not
+	// clang (<TargetConditionals.h>).
+	define("__APPLE_CC__", "6000")
 	min := strconv.Itoa(macosMin.number())
 	define("__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__", min)
 	define("__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__", min)

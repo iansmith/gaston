@@ -76,6 +76,22 @@ extern int unavailable_(void) __attribute__((__unavailable__));
 struct __attribute__((__swift_private__)) sp { int a; };
 extern int weak_one __attribute__((weak_import));
 int dollar$name;
+/* A compiler that is not clang is known as Apple's GCC, or is not known. */
+#if defined(__GNUC__) && (defined(__APPLE_CPP__) || defined(__APPLE_CC__) || defined(__MACOS_CLASSIC__))
+#define TARGET_OS_MAC 1
+#else
+#error TargetConditionals.h: unknown compiler
+#endif
+/* What is said to those who work on the system is not said to its users. */
+#warning this header of the SDK is out of date
+/* A header that does not get the attribute leaves its macros undefined. */
+#if __has_attribute(availability)
+#define API_DEPRECATED_BEGIN _Pragma("clang attribute push(__attribute__((availability(macos,introduced=10.4,deprecated=10.9))), apply_to=function)")
+#define API_DEPRECATED_END _Pragma("clang attribute pop")
+#endif
+API_DEPRECATED_BEGIN
+int in_between_(void);
+API_DEPRECATED_END
 `,
 }
 
@@ -118,6 +134,7 @@ bool yes = true and not false;
 noreturn void stop(void);
 `,
 		"fw.c":    "#include <Own/Own.h>\n#include <Core/Core.h>\nint x = OWN_FRAMEWORK;\n",
+		"warn.c":  "#include <applelike.h>\n#warning of the program\nint f(void) __attribute__((availability(macos,introduced=11.0)));\n",
 		"stdio.c": "#include <stdio.h>\nint main(void) { return 0; }\n",
 	}
 	for name, text := range fakeSDK {
@@ -151,6 +168,9 @@ noreturn void stop(void);
 		{mac + " " + sdk + " -iframework Mine -fsyntax-only fw.c", "", 0, ""},
 		{mac + " " + sdk + " -fsyntax-only fw.c", "", 1, `"Own/Own.h": file not found`},
 
+		// The #warning of a header of the SDK is not shown.
+		{mac + " " + sdk + " -Werror -fsyntax-only a.c", "", 0, ""},
+
 		// -nostdinc: neither the compiler's headers nor the SDK's.
 		{mac + " " + sdk + " -nostdinc -fsyntax-only own.c", "", 1, `"stdarg.h": file not found`},
 		{mac + " " + sdk + " -nostdinc -I Mac.sdk/usr/include -fsyntax-only stdio.c", "", 1, `"stdio.h": file not found`},
@@ -178,6 +198,13 @@ noreturn void stop(void);
 		case !strings.Contains(string(out), tt.stderr):
 			t.Errorf("gaston %s (%s): said %q, want %q in it", tt.args, tt.env, out, tt.stderr)
 		}
+	}
+	// A #warning of the program is shown, and it is all that is said: the
+	// one of the SDK's header is not, and the attribute that says from which
+	// version a function is there is taken without a word.
+	if r := runIn(t, dir, bin, mac, "-isysroot", "Mac.sdk", "-fsyntax-only", "warn.c"); r.status != 0 ||
+		r.stderr != "warn.c:2: warning: #warning of the program\n" {
+		t.Errorf("warn.c: status %d and %q, want the #warning of the program and no more", r.status, r.stderr)
 	}
 	// Where there is no SDK, a header of the C library is missing, and the
 	// message says why. On a Mac there is one.
@@ -252,6 +279,7 @@ func TestMacOSSDKHeaders(t *testing.T) {
 	type result struct {
 		header  string
 		noClang bool   // clang does not take it alone
+		blocks  bool   // clang takes it, and not without blocks
 		said    string // what gaston said, "" if nothing
 	}
 	results := make([]result, len(headers))
@@ -269,8 +297,19 @@ func TestMacOSSDKHeaders(t *testing.T) {
 				return
 			}
 			results[i].header = h
-			if err := exec.Command("clang", "-target", "arm64-apple-macos13", "-x", "c", "-fsyntax-only", "-w", src).Run(); err != nil {
+			clang := func(more ...string) bool {
+				args := append([]string{"-target", "arm64-apple-macos13", "-x", "c", "-fsyntax-only", "-w"}, more...)
+				return exec.Command("clang", append(args, src)...).Run() == nil
+			}
+			if !clang() {
 				results[i].noClang = true
+				return
+			}
+			// Blocks are an extension of clang's that gaston does not have
+			// and does not say it has (__BLOCKS__). A header that clang
+			// itself cannot take without them is not for gaston.
+			if !clang("-fno-blocks") {
+				results[i].noClang, results[i].blocks = true, true
 				return
 			}
 			out, _ := exec.Command(bin, macTarget, "-fsyntax-only", src).CombinedOutput()
@@ -282,7 +321,11 @@ func TestMacOSSDKHeaders(t *testing.T) {
 	// What failed, by its first message, so that one cause shows once.
 	causes := map[string][]string{}
 	tried, failed := 0, 0
+	var needBlocks []string
 	for _, r := range results {
+		if r.blocks {
+			needBlocks = append(needBlocks, r.header)
+		}
 		if r.noClang {
 			continue
 		}
@@ -311,8 +354,11 @@ func TestMacOSSDKHeaders(t *testing.T) {
 	for _, k := range keys {
 		t.Logf("%d headers: %s\n    %s", len(causes[k]), k, strings.Join(causes[k], " "))
 	}
-	t.Logf("%s: %d headers in usr/include and usr/include/sys; clang takes %d alone; gaston takes %d of those without a message",
-		sdk, len(headers), tried, tried-failed)
+	t.Logf("%s: %d headers in usr/include and usr/include/sys; clang takes %d alone without blocks (and with them only: %s); "+
+		"gaston takes %d of those without a message", sdk, len(headers), tried, strings.Join(needBlocks, " "), tried-failed)
+	if len(needBlocks) > 5 {
+		t.Errorf("%d headers are left out because clang needs blocks for them", len(needBlocks))
+	}
 	if failed > 0 {
 		t.Errorf("gaston has something to say of %d of the %d headers", failed, tried)
 	}
