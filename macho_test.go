@@ -536,7 +536,11 @@ func TestMacOSRunInterop(t *testing.T) {
 	ccs := []abiCC{abiClangMachO("-O0", "GASTON"), abiGastonMachO(t), abiClangMachO("-O2", "GASTON")}
 	programs := append(macInteropPrograms(), []string{"testdata/mac/libc_caller.c", "testdata/mac/libc_callee.c"})
 	for _, srcs := range programs {
-		t.Run(strings.TrimSuffix(filepath.Base(srcs[0]), "_caller.c"), func(t *testing.T) {
+		name := strings.TrimSuffix(filepath.Base(srcs[0]), "_caller.c")
+		if name == "edge" {
+			continue // it makes a system call of Linux by its number (svc 0), which the kernel of a Mac kills it for
+		}
+		t.Run(name, func(t *testing.T) {
 			pairsAgree(t, runOnMac, ccs, srcs)
 		})
 	}
