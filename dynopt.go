@@ -207,6 +207,9 @@ func (d *dynOptions) zKeyword(keyword string) error {
 // executable.
 func (o *options) linkKind() error {
 	r := &o.link
+	if targetSystem.format != formatELF {
+		return nil // these are the kinds of ELF's linkers
+	}
 	if o.musl {
 		if o.relocatable && (r.shared || r.pie || r.staticPIE) {
 			return errors.New("-r: not with -shared or -pie")

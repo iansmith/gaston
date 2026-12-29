@@ -45,11 +45,9 @@ func gnuVersion() string {
 	return strings.Join(parts, ".")
 }
 
+// machine is the name of the target (target.go).
 func machine(musl bool) string {
-	if musl {
-		return "aarch64-linux-musl"
-	}
-	return "aarch64-linux-gnu"
+	return targetSystem.machine(musl)
 }
 
 // banner is what --version prints. Its last line is also how Meson, which knows
@@ -57,9 +55,9 @@ func machine(musl bool) string {
 // name of GCC's publisher. The configure of zlib makes shared libraries with $CC
 // only if "$CC -v" has "gcc" in lower case, and else with the host's cc.
 func banner(musl bool) string {
-	return fmt.Sprintf("gaston version %s (C compiler for AArch64 Linux)\nTarget: %s\n"+
+	return fmt.Sprintf("gaston version %s (%s)\nTarget: %s\n"+
 		"It takes the options of GCC (gcc), the Free Software Foundation's compiler, and is not GCC.\n",
-		version(), machine(musl))
+		version(), targetSystem.describe(), machine(musl))
 }
 
 // verboseBanner is what -v prints before the commands. The configure of the

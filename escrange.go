@@ -34,7 +34,7 @@ func elemBits(elem TypeKind) int {
 	switch elem {
 	case TypeUnsignedShort:
 		return 16
-	case TypeUnsignedInt:
+	case TypeUnsignedInt, TypeInt: // char32_t, and wchar_t with either sign
 		return 32
 	}
 	return 8

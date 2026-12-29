@@ -69,6 +69,7 @@ type options struct {
 	macroComments bool     // -CC
 	deps          depOptions
 	link          linkRequest // dynopt.go
+	target        targetOptions // target.go
 	plan          *linkPlan
 }
 
@@ -173,6 +174,17 @@ next:
 			o.query = name
 			continue
 		}
+		if handled, err := o.targetOption(arg, func() (string, error) {
+			if i+1 == len(args) {
+				return "", fmt.Errorf("missing argument to '%s'", arg)
+			}
+			i++
+			return args[i], nil
+		}); err != nil {
+			return nil, err
+		} else if handled {
+			continue
+		}
 		if b := flags[name]; b != nil {
 			*b = true
 			// It asks for what -Wpedantic does, at its place among the
@@ -254,10 +266,15 @@ next:
 		}
 		return nil, fmt.Errorf("unrecognized command-line option '%s'", arg)
 	}
-	if !o.musl && !noStdInc {
+	wasNoStdInc := noStdInc
+	if err := o.chooseTarget(); err != nil {
+		return nil, err
+	}
+	if !o.musl && !wasNoStdInc || targetSystem == macosSystem {
 		// The default runtime has no threads, and so no <threads.h>: C11 lets
 		// an implementation without them say so. musl has them, with -musl or
-		// named by -nostdinc and -I. Ahead of -D and -U, which can change it.
+		// named by -nostdinc and -I; macOS has none. Ahead of -D and -U, which
+		// can change it.
 		o.defines = append(defineFlags{"__STDC_NO_THREADS__=1"}, o.defines...)
 	}
 	o.defines = append(picMacros(), o.defines...) // as above

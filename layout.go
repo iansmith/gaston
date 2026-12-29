@@ -34,16 +34,12 @@ func longDoubleCType() *CType {
 	return leafCType(TypeLongDouble)
 }
 
-// plainCharSigned is the signedness of a char-typed object in memory. AAPCS64
-// makes plain char unsigned.
-const plainCharSigned = false
-
 // isSignedMem reports whether loading an integer of kind t from memory sign-
 // extends it to 64 bits (otherwise it is zero-extended).
 func isSignedMem(t TypeKind) bool {
 	switch t {
 	case TypeChar:
-		return plainCharSigned
+		return targetSystem.charSigned // unsigned in AAPCS64, signed on macOS
 	case TypeSignedChar, TypeShort, TypeInt, TypeLong, TypeInt128:
 		return true
 	}

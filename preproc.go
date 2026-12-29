@@ -2592,7 +2592,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	}
 
 	// Install predefined macros matching clang -target aarch64-linux-gnu built-ins.
-	// Sections marked [gaston] differ intentionally from clang.
+	// Sections marked [gaston] differ intentionally from clang. What another
+	// target changes comes after these (target.go).
 	builtinSrc := `
 /* ── compiler identity ──────────────────────────────────────────────── */
 #define __GASTON__              1
@@ -3014,6 +3015,9 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
 	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
 	pp.process(longDoubleMacros(builtinSrc), predefined)
+	if delta := targetSystem.macros(); delta != "" {
+		pp.process(delta, predefined)
+	}
 	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+commandTarget.macros()+halfMacros, predefined)
 	pp.macrosOf = commandTarget
 
@@ -4833,9 +4837,10 @@ func hexDigitValue(c byte) int {
 	return int(c - '0')
 }
 
-// char evaluates a character constant like GCC for AArch64, where char and
+// char evaluates a character constant like GCC. On Linux for AArch64 char and
 // wchar_t are unsigned: a constant of one character is unsigned, one of more
-// characters is an int with 8 bits per character.
+// characters is an int with 8 bits per character. Where the two are signed, as
+// on macOS, the constant has their sign.
 func (e *ifEval) char(text string) ifValue {
 	quote := strings.IndexByte(text, '\'')
 	prefix, s := text[:quote], text[quote+1:len(text)-1]
@@ -4902,8 +4907,12 @@ func (e *ifEval) char(text string) ifValue {
 		return ifValue{uint64(last & 0xffff), true}
 	case prefix == "u8":
 		return ifValue{uint64(last & 0xff), true}
+	case prefix == "L" && !isUnsignedType(targetSystem.wchar):
+		return ifValue{bits: uint64(int64(int32(last)))}
 	case prefix != "":
 		return ifValue{uint64(last), true}
+	case len(chars) == 1 && targetSystem.charSigned:
+		return ifValue{bits: uint64(int64(int8(last)))}
 	case len(chars) == 1:
 		return ifValue{uint64(last & 0xff), true}
 	}
@@ -5003,6 +5012,10 @@ func longDoubleMacros(src string) string {
 			name = "__SIZEOF_DOUBLE__"
 		}
 		if v, ok := double[name]; ok && name != f[1] {
+			// The value is double's; the type stays long double.
+			if strings.HasSuffix(f[2], "L") && !strings.HasSuffix(v, "L") {
+				v += "L"
+			}
 			lines[i] = "#define " + f[1] + " " + v
 		}
 	}
