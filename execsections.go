@@ -1,10 +1,6 @@
 package main
 
-import (
-	"bytes"
-	"debug/elf"
-	"encoding/binary"
-)
+import "debug/elf"
 
 // execsections.go: the section headers of an executable. Nothing that runs the
 // program reads them, but strip, objcopy, size and objdump do, and GNU strip
@@ -88,30 +84,18 @@ func (l execLayout) sections() []execSection {
 }
 
 // sectionTable returns what follows the last loaded byte of the file, at the
-// offset at: the names of the sections and their headers. shoff, shnum and
-// shstrndx are for the ELF header.
-func sectionTable(secs []execSection, at uint64) (table []byte, shoff uint64, shnum, shstrndx uint16) {
+// offset at: the symbol table, if syms is not nil (execsymtab.go), the names of
+// the sections and their headers. shoff, shnum and shstrndx are for the ELF
+// header.
+func sectionTable(secs []execSection, syms *outSymtab, at uint64) (table []byte, shoff uint64, shnum, shstrndx uint16) {
 	names := []byte{0}
-	nameOf := func(name string) uint32 {
-		off := uint32(len(names))
-		names = append(append(names, name...), 0)
-		return off
-	}
 	headers := []elf.Section64{{}} // the null section
 	for _, s := range secs {
 		headers = append(headers, elf.Section64{
-			Name: nameOf(s.name), Type: uint32(s.typ), Flags: uint64(s.flags),
+			Name: uint32(len(names)), Type: uint32(s.typ), Flags: uint64(s.flags),
 			Addr: s.addr, Off: s.off, Size: s.size, Addralign: s.align,
 		})
+		names = append(append(names, s.name...), 0)
 	}
-	strtab := elf.Section64{Name: nameOf(".shstrtab"), Type: uint32(elf.SHT_STRTAB), Off: at, Addralign: 1}
-	strtab.Size = uint64(len(names))
-	headers = append(headers, strtab)
-
-	var b bytes.Buffer
-	b.Write(names)
-	shoff = alignUp64(at+uint64(b.Len()), 8)
-	b.Write(make([]byte, shoff-at-uint64(b.Len())))
-	binary.Write(&b, binary.LittleEndian, headers)
-	return b.Bytes(), shoff, uint16(len(headers)), uint16(len(headers) - 1)
+	return fileTail(headers, names, syms, at)
 }

@@ -121,7 +121,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 	}
 	switch name {
 	case "s":
-		o.strip = true // no symbols, as it is; a relocatable link refuses it
+		o.strip = true // no symbol table (execsymtab.go); a relocatable link refuses it
 	case "pipe", "cpp", "static-libgcc":
 		// -cpp asks for preprocessing, which every C file gets. There is no
 		// libgcc to take a static one of: what gcc has there the linker

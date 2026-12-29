@@ -229,7 +229,9 @@ func TestRodataSegments(t *testing.T) {
 			}
 		}
 	}
-	if got, want := strings.Join(loads, " "), "PF_X+PF_R PF_R PF_W+PF_R PF_W+PF_R"; got != want {
+	// One writable segment, for the data and the zeros behind it, as GNU ld
+	// makes it (TestExecutableSymbols).
+	if got, want := strings.Join(loads, " "), "PF_X+PF_R PF_R PF_W+PF_R"; got != want {
 		t.Errorf("PT_LOAD segments %s, want %s", got, want)
 	}
 }
