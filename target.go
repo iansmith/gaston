@@ -322,17 +322,25 @@ func (o *options) chooseTarget() error {
 }
 
 // notWrittenForMacOS is the error of a command that needs what gaston does not
-// make for macOS yet. The compiler preprocesses and checks a file for it and
-// stops there; for macOS in ELF, which is for tests, it also writes an object
-// file, and links none: the C libraries that it would link are for Linux, and
-// a program would call their printf with the arguments where macOS has them.
+// make for macOS yet. It preprocesses and checks a file and writes its object
+// file (-c), and links nothing: the linker for macOS is GAST-153 and after.
+// Until then the linker of the Mac links what gaston compiled, as
+// "cc a.o -o a" does. For macOS in ELF, which is for tests, nothing is linked
+// either: the C libraries that it would link are for Linux, and a program
+// would call their printf with the arguments where macOS has them.
 func (o *options) notWrittenForMacOS() error {
 	if !targetSystem.macos || o.preprocStdout || o.preprocFile || o.syntaxOnly || o.deps.only || o.deps.onlyUser {
 		return nil
 	}
 	if targetSystem.format == formatMachO {
-		return fmt.Errorf("--target=%s: object files for macOS are not written yet (GAST-149): "+
-			"only -E, -fsyntax-only and -M work with this target", macosTargetName)
+		switch {
+		case o.assemblyOnly:
+			return fmt.Errorf("--target=%s: -S: assembly for macOS is not written yet (GAST-158)", macosTargetName)
+		case !o.compileOnly:
+			return fmt.Errorf("--target=%s: programs for macOS are not linked yet (GAST-153): "+
+				"compile with -c and link with the cc of the Mac", macosTargetName)
+		}
+		return nil
 	}
 	if !o.compileOnly && !o.assemblyOnly {
 		return fmt.Errorf("--target=%s-elf is for the tests of the calling convention: it writes object files (-c) "+

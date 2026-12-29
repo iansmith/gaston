@@ -260,8 +260,9 @@ func callProgram(seed int64, functions int, longDouble bool) (caller, callee str
 }
 
 // checkCallPrograms makes programs from the seeds and requires of every pair of
-// the compilers that it prints what the first compiler prints with itself.
-func checkCallPrograms(t *testing.T, ccs []abiCC, seeds []int64, functions int, longDouble bool) {
+// the compilers that it prints what the first compiler prints with itself. run
+// makes a program of two files and runs it.
+func checkCallPrograms(t *testing.T, run func(*testing.T, []string, []abiCC) string, ccs []abiCC, seeds []int64, functions int, longDouble bool) {
 	t.Helper()
 	dir, err := os.MkdirTemp(testTmp, "callgen-")
 	if err != nil {
@@ -276,7 +277,7 @@ func checkCallPrograms(t *testing.T, ccs []abiCC, seeds []int64, functions int, 
 					t.Fatal(err)
 				}
 			}
-			want := runABIPaths(t, srcs, []abiCC{ccs[0], ccs[0]})
+			want := run(t, srcs, []abiCC{ccs[0], ccs[0]})
 			if lines := strings.Count(want, "\n"); lines != 2*functions {
 				t.Fatalf("%s with itself prints %d lines, want %d", ccs[0].name, lines, 2*functions)
 			}
@@ -285,7 +286,7 @@ func checkCallPrograms(t *testing.T, ccs []abiCC, seeds []int64, functions int, 
 					if i == 0 && j == 0 {
 						continue
 					}
-					if got := runABIPaths(t, srcs, []abiCC{a, b}); got != want {
+					if got := run(t, srcs, []abiCC{a, b}); got != want {
 						t.Errorf("%s calls %s: not what %s prints with itself: %s\nThe line is of function %d; an odd line is what the function got, "+
 							"an even one what came back. The files are kept: %s", a.name, b.name, ccs[0].name, firstDifference(got, want),
 							firstDifferentLine(got, want)/2, strings.Join(srcs, " "))
@@ -336,7 +337,7 @@ func callSeeds(n int) []int64 {
 func TestMacOSCallRandom(t *testing.T) {
 	requireMacInterop(t)
 	ccs := []abiCC{abiClangMac("-O0"), abiGastonMac(), abiClangMac("-O2")}
-	checkCallPrograms(t, ccs, callSeeds(12), 12, true)
+	checkCallPrograms(t, runABIPaths, ccs, callSeeds(12), 12, true)
 }
 
 // TestABICallRandom: the same between gaston and gcc, for AAPCS64, which the
@@ -344,5 +345,5 @@ func TestMacOSCallRandom(t *testing.T) {
 func TestABICallRandom(t *testing.T) {
 	requireInterop(t)
 	ccs := []abiCC{abiGcc("-O0"), abiGaston(), abiGcc("-O2")}
-	checkCallPrograms(t, ccs, callSeeds(12), 12, false)
+	checkCallPrograms(t, runABIPaths, ccs, callSeeds(12), 12, false)
 }

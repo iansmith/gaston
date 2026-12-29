@@ -132,7 +132,14 @@ func TestMacOSCallInterop(t *testing.T) {
 // what the first compiler prints with itself.
 func macInterop(t *testing.T, ccs []abiCC, srcs ...string) {
 	t.Helper()
-	want := runABIPaths(t, srcs, []abiCC{ccs[0], ccs[0]})
+	pairsAgree(t, runABIPaths, ccs, srcs)
+}
+
+// pairsAgree makes the program of srcs with every pair of the compilers, by
+// run, and requires what the first compiler prints with itself.
+func pairsAgree(t *testing.T, run func(*testing.T, []string, []abiCC) string, ccs []abiCC, srcs []string) {
+	t.Helper()
+	want := run(t, srcs, []abiCC{ccs[0], ccs[0]})
 	if want == "" {
 		t.Fatalf("the program of %s prints nothing", ccs[0].name)
 	}
@@ -142,7 +149,7 @@ func macInterop(t *testing.T, ccs []abiCC, srcs ...string) {
 				continue
 			}
 			t.Run(caller.name+"_calls_"+callee.name, func(t *testing.T) {
-				if got := runABIPaths(t, srcs, []abiCC{caller, callee}); got != want {
+				if got := run(t, srcs, []abiCC{caller, callee}); got != want {
 					t.Errorf("not what %s prints with itself: %s", ccs[0].name, firstDifference(got, want))
 				}
 			})

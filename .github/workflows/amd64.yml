@@ -95,13 +95,16 @@ jobs:
       # The tests run the arm64 programs that they compile, which needs the
       # emulator, and compare with gcc for arm64, which they call "gcc". The
       # tests of the calling convention of macOS compare with clang, which
-      # writes that code for any host (maccall_test.go); GASTON_REQUIRE_CLANG
-      # makes them fail where they would be skipped.
-      - name: An emulator, gcc for arm64, and clang
+      # writes that code for any host (maccall_test.go), and those of its
+      # object files link them with LLVM's linker for macOS, ld64.lld
+      # (macho_test.go); GASTON_REQUIRE_CLANG makes them fail where they would
+      # be skipped.
+      - name: An emulator, gcc for arm64, clang and lld
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy qemu-user-static binfmt-support gcc-aarch64-linux-gnu clang
+          sudo apt-get install -qy qemu-user-static binfmt-support gcc-aarch64-linux-gnu clang lld
           clang --version | head -1
+          ld64.lld --version || ls /usr/bin/ld64.lld*
           echo "GASTON_REQUIRE_CLANG=1" >> "$GITHUB_ENV"
           mkdir "$RUNNER_TEMP/bin"
           for t in gcc cpp as ld ar nm strip objcopy objdump readelf; do
