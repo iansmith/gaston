@@ -6,7 +6,8 @@
 //
 //   - A name. GNU's ends in "/", and a long one is in a table of names. Here
 //     the header says "#1/20", and the 20 bytes after the header are the
-//     name, with zeros after it; the size in the header counts them.
+//     name, with zeros after it if it is shorter; the size in the header
+//     counts them.
 //
 //   - The table of symbols. GNU's is the member "/", big-endian. Here it is
 //     the member "__.SYMDEF" (or "__.SYMDEF SORTED"), little-endian:
@@ -120,7 +121,10 @@ func macArchiveCreate(outpath string, members []arMember) error {
 
 	// A member: its header, its name, its bytes, each part to 8 bytes.
 	pad8 := func(n int) int { return (n + 7) &^ 7 }
-	nameLen := func(name string) int { return pad8(arHdrLen+len(name)+1) - arHdrLen }
+	// The name takes what Apple's ar gives it: its length to 8 bytes, and
+	// the 4 that bring the header of 60 to a multiple of 8. Its ar lists
+	// the table as a member if the name of the table is of another length.
+	nameLen := func(name string) int { return pad8(len(name)) + 4 }
 	memberLen := func(m arMember) int { return arHdrLen + nameLen(m.name) + pad8(len(m.data)) }
 
 	var names []byte
@@ -158,10 +162,10 @@ func macArchiveCreate(outpath string, members []arMember) error {
 		n := nameLen(name)
 		var hdr [arHdrLen]byte
 		copy(hdr[0:16], arPadRight("#1/"+strconv.Itoa(n), 16))
-		copy(hdr[16:28], arPadRight("0", 12))  // mtime
-		copy(hdr[28:34], arPadRight("0", 6))   // uid
-		copy(hdr[34:40], arPadRight("0", 6))   // gid
-		copy(hdr[40:48], arPadRight("644", 8)) // mode
+		copy(hdr[16:28], arPadRight("0", 12))     // mtime
+		copy(hdr[28:34], arPadRight("0", 6))      // uid
+		copy(hdr[34:40], arPadRight("0", 6))      // gid
+		copy(hdr[40:48], arPadRight("100644", 8)) // mode
 		copy(hdr[48:58], arPadRight(strconv.Itoa(n+pad8(len(data))), 10))
 		copy(hdr[58:60], arEndMagic)
 		f.Write(hdr[:])

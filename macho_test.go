@@ -393,7 +393,9 @@ func abiGastonMachO(t *testing.T) abiCC {
 // and needs none for these files.
 func abiClangMachO(opt string, defines ...string) abiCC {
 	return abiCC{"clang" + opt, func(src, obj string) error {
-		args := []string{"--target=arm64-apple-macos13", "-c", opt, "-w", "-fno-builtin", "-fcx-limited-range", "-fwrapv",
+		// -fno-common: Apple's clang has tentative definitions where
+		// LLVM's and gaston define the variable.
+		args := []string{"--target=arm64-apple-macos13", "-c", opt, "-w", "-fno-builtin", "-fno-common", "-fcx-limited-range", "-fwrapv",
 			"-Wno-implicit-int", "-Wno-implicit-function-declaration", "-Wno-int-conversion"}
 		for _, d := range defines {
 			args = append(args, "-D"+d)

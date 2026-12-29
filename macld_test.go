@@ -1350,11 +1350,9 @@ func TestMacOSResolveSDK(t *testing.T) {
 		for _, b := range link.bindings() {
 			name, lib, _ := strings.Cut(b, " ")
 			lib, weak, _ := strings.Cut(lib, " ")
-			leaf := strings.TrimSuffix(filepath.Base(lib), ".dylib")
+			// dyld_info names a library by its file up to the first dot.
+			leaf, _, _ := strings.Cut(filepath.Base(lib), ".")
 			mine = append(mine, leaf+"/"+name+strings.TrimSuffix(" "+weak, " "))
-		}
-		for j := range bound {
-			bound[j] = strings.Replace(bound[j], ".dylib/", "/", 1)
 		}
 		sort.Strings(mine)
 		if d := diffLists(mine, bound); d != "" || len(bound) == 0 {
