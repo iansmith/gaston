@@ -46,8 +46,18 @@ const (
 	nestSP       = "#nestsp." // + a number of live arrays: the stack pointer
 	nestPadLabel = "nonlocal_"
 	trampSize    = 32
-	regChain     = 18
 )
+
+// chainReg is the register that a nested function is called with the frame of
+// the enclosing one in: X18, as gcc has it, and X15 where X18 is the system's
+// and no program may change it. Only gaston's own functions call each other so:
+// what has no gcc has no nested functions of another compiler.
+func chainReg() int {
+	if targetSystem.x18Reserved {
+		return regX15
+	}
+	return 18
+}
 
 // ── semcheck ─────────────────────────────────────────────────────────────────
 
@@ -315,6 +325,12 @@ func linkNests(p *IRProgram) {
 		in.chained = true
 		fn.Locals = append(fn.Locals, IRLocal{Name: nestChain, Type: TypeUnsignedLong, Size: 8, Align: 8})
 		if addressed[in] {
+			if targetSystem.noTrampolines {
+				// A trampoline is code on the stack, and the stack of a program
+				// for macOS is never executable.
+				panic(layoutError{err: fmt.Errorf("the address of the nested function %s is taken, which is not supported for macOS: "+
+					"it uses a variable of the function around it, and is reached through code on the stack, which macOS does not run", sourceName(fn.Name))})
+			}
 			in.parent.fn.addTrampoline(in)
 			p.ExecStack = true
 		}
@@ -411,10 +427,10 @@ func (g *elfGen) nestOf(name string) *nestInfo {
 	return nil
 }
 
-// emitChain loads X18 for a call of the function name, if that needs it.
+// emitChain loads the chain register for a call of the function name, if that needs it.
 func (g *elfGen) emitChain(name string) {
 	if to := g.nestOf(name); to != nil {
-		g.frameOfNest(to.parent, regChain)
+		g.frameOfNest(to.parent, chainReg())
 	}
 }
 
@@ -439,7 +455,7 @@ func (g *elfGen) nestAddr(name string, rd int) bool {
 //	.quad function, frame base
 func (g *elfGen) emitTrampoline(q Quad) {
 	ldrLiteral := func(rt, words int) uint32 { return 0x58000000 | uint32(words)<<5 | reg(rt) }
-	code := [4]uint32{0xD503245F, ldrLiteral(regX17, 3), ldrLiteral(regChain, 4), encBR(regX17)}
+	code := [4]uint32{0xD503245F, ldrLiteral(regX17, 3), ldrLiteral(chainReg(), 4), encBR(regX17)}
 	g.aggregateBase(q.Dst, regX9)
 	for i := 0; i < 4; i += 2 {
 		g.cb.emitMOVimm(regX0, int64(uint64(code[i])|uint64(code[i+1])<<32))

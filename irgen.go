@@ -1045,6 +1045,7 @@ type callArgSlot struct {
 	addr      IRAddr
 	typ       TypeKind // type the argument is passed as
 	structTag string   // when typ is TypeStruct
+	unnamed   bool     // the "..." of a variadic function takes it
 	runTime   *CType   // for the address of a VM structure (vmir.go): its type
 	use       heldUse  // and what was allocated before the arguments
 }
@@ -1064,13 +1065,14 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 	slots := make([]callArgSlot, 0, len(children))
 	use := g.beginUse()
 	for i, arg := range children {
+		unnamed := callee != nil && callee.Variadic && i >= len(params)
 		if isRunTimeStruct(arg, g.prog.StructDefs) {
 			val := g.holding(func() IRAddr { return g.aggregatePtr(g.genStructValue(arg)) })
-			slots = append(slots, callArgSlot{addr: val, typ: TypePtr, runTime: typeOf(arg), use: use})
+			slots = append(slots, callArgSlot{addr: val, typ: TypePtr, unnamed: unnamed, runTime: typeOf(arg), use: use})
 			continue
 		}
 		if arg.Type == TypeStruct {
-			slots = append(slots, callArgSlot{addr: g.genStructArg(arg), typ: TypeStruct, structTag: arg.StructTag})
+			slots = append(slots, callArgSlot{addr: g.genStructArg(arg), typ: TypeStruct, structTag: arg.StructTag, unnamed: unnamed})
 			continue
 		}
 		val := g.genExpr(arg)
@@ -1081,7 +1083,7 @@ func (g *irGen) collectCallArgs(children []*Node, callee *FuncType) []callArgSlo
 		} else if typ == TypeFloat || typ == TypeFP16 {
 			typ = TypeDouble
 		}
-		slots = append(slots, callArgSlot{addr: val, typ: typ})
+		slots = append(slots, callArgSlot{addr: val, typ: typ, unnamed: unnamed})
 	}
 	return slots
 }
@@ -1101,7 +1103,7 @@ func (g *irGen) emitCallArgParams(slots []callArgSlot) {
 		if isFPType(s.typ) {
 			op = IRFParam
 		}
-		g.emit(Quad{Op: op, Src1: s.addr, TypeHint: s.typ, StructTag: s.structTag})
+		g.emit(Quad{Op: op, Src1: s.addr, TypeHint: s.typ, StructTag: s.structTag, Quiet: s.unnamed})
 	}
 }
 

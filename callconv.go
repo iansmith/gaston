@@ -1,6 +1,7 @@
 package main
 
-// AAPCS64 calls, prologues and returns for the ELF backend.
+// AAPCS64 calls, prologues and returns for the ELF backend, and those of
+// macOS, whose differences are in where an argument goes (abi.go).
 //
 // Values in the frame are kept in gaston's internal form: integers narrower
 // than 64 bits extended according to their type, float as a double, long
@@ -147,7 +148,11 @@ func (g *elfGen) emitArgs() (stackBytes int, spFrame bool) {
 	var alloc argAllocator
 	locs := make([]argLoc, len(params))
 	for i, p := range params {
-		locs[i] = alloc.next(abiArgType(p.typ, p.structTag, g.structDefs))
+		if t := abiArgType(p.typ, p.structTag, g.structDefs); p.unnamed {
+			locs[i] = alloc.unnamed(t)
+		} else {
+			locs[i] = alloc.next(t)
+		}
 	}
 	stackBytes = (alloc.nsaa + 15) &^ 15
 	if stackBytes > 0 {
@@ -206,9 +211,12 @@ func (g *elfGen) emitArg(p paramArg, loc argLoc) {
 		return
 	}
 	for i := 0; i < loc.n; i++ {
-		if loc.fp {
+		switch {
+		case loc.fp:
 			g.fpMove(false, loc.elem, v+i, regSP, loc.off+i*loc.elem)
-		} else {
+		case loc.packed > 0:
+			g.storeMem(p.typ, x, regSP, loc.off) // its own bytes and no more: the next argument is beside it
+		default:
 			g.mem(encSTRuoff, 8, x+i, regSP, loc.off+8*i)
 		}
 	}
@@ -328,7 +336,7 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 	}
 
 	if f.has(nestChain) {
-		g.store(regChain, IRAddr{Kind: AddrLocal, Name: nestChain})
+		g.store(chainReg(), IRAddr{Kind: AddrLocal, Name: nestChain})
 	}
 
 	var alloc argAllocator
@@ -340,7 +348,7 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 	}
 
 	g.fr.named = alloc
-	if fn.IsVariadic {
+	if fn.IsVariadic && !targetSystem.variadicOnStack {
 		g.saveVarargs()
 	}
 }
@@ -351,10 +359,14 @@ func (g *elfGen) emitParam(dst IRAddr, typ TypeKind, tag string, loc argLoc) {
 	if loc.onStack {
 		x, v = argScratchX, argScratchV
 		for i := 0; i < loc.n; i++ {
-			if loc.fp {
+			switch {
+			case loc.fp:
 				base, imm := g.incoming(loc.off + i*loc.elem)
 				g.fpMove(true, loc.elem, v+i, base, imm)
-			} else {
+			case loc.packed > 0:
+				base, imm := g.incoming(loc.off)
+				g.loadMem(typ, x, base, imm)
+			default:
 				base, imm := g.incoming(loc.off + 8*i)
 				g.mem(encLDRuoff, 8, x+i, base, imm)
 			}

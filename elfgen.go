@@ -1251,7 +1251,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 
 		case IRParam, IRFParam:
 			g.pendingParams = append(g.pendingParams, paramArg{
-				addr: q.Src1, typ: q.TypeHint, structTag: q.StructTag,
+				addr: q.Src1, typ: q.TypeHint, structTag: q.StructTag, unnamed: q.Quiet,
 			})
 
 		case IRCall:

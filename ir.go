@@ -272,7 +272,7 @@ type Quad struct {
 	Extra     string   // label name (IRLabel/IRJump/IRJumpT/IRJumpF) or function name (IRCall/IREnter)
 	TypeHint  TypeKind // for loads and stores: the object's type; for IRCall/IRReturn: TypeStruct signals struct-by-value; for integer arithmetic: the narrow type to extend the result from; for FP arithmetic: TypeFloat rounds the result to single
 	StructTag string   // non-empty when TypeHint == TypeStruct: the struct type name for size lookup
-	Quiet     bool     // for IRFLt, IRFLe, IRFGt, IRFGe: a quiet NaN raises no exception; for IRFuncAddr: of the code, not of a trampoline
+	Quiet     bool     // for IRFLt, IRFLe, IRFGt, IRFGe: a quiet NaN raises no exception; for IRFuncAddr: of the code, not of a trampoline; for IRParam, IRFParam: an argument that the "..." of a variadic function takes
 }
 
 // IRGlobal describes one global variable declaration.
