@@ -66,12 +66,24 @@ func arPadRight(s string, n int) []byte {
 func archiveCreate(outpath string, objpaths []string) error {
 	// Load all members.
 	members := make([]arMember, len(objpaths))
+	machO := 0
 	for i, p := range objpaths {
 		data, err := os.ReadFile(p)
 		if err != nil {
 			return fmt.Errorf("archive: read %s: %w", p, err)
 		}
 		members[i] = arMember{name: filepath.Base(p), data: data}
+		if notMachO(data) == "" {
+			machO++
+		}
+	}
+	// Object files of macOS make an archive as the ar of a Mac writes one
+	// (macldar.go): its linker reads no other.
+	switch {
+	case machO == len(members) && machO > 0:
+		return macArchiveCreate(outpath, members)
+	case machO > 0:
+		return fmt.Errorf("archive: %s: object files of macOS and others in one archive", outpath)
 	}
 
 	// A name that does not fit the header, with its "/", goes into the long
@@ -211,35 +223,41 @@ func isArchiveFile(path string) bool {
 	return err == nil && string(magic) == arFileMagic
 }
 
-// archiveRead parses a GNU ar archive and returns its members together with
-// a symbol-name → member-index map (built by scanning each member's symbol
-// table) for use by the lazy linker.
-func archiveRead(path string) (members []arMember, symMap map[string]int, err error) {
+// archiveMembers reads the members of the archive at path. It takes the two
+// ways of writing a member's name: GNU's, and the one of BSD and macOS, where
+// a name that does not fit the header is "#1/" and its length there, and
+// stands before the member's bytes. The tables of symbols of both are left
+// out: who links builds the table from the members.
+func archiveMembers(path string) ([]arMember, error) {
 	data, readErr := os.ReadFile(path)
 	if readErr != nil {
-		return nil, nil, fmt.Errorf("archive: read %s: %w", path, readErr)
+		return nil, fmt.Errorf("archive: read %s: %w", path, readErr)
 	}
+	return archiveMembersOf(path, data)
+}
+
+// archiveMembersOf is archiveMembers for an archive that is read.
+func archiveMembersOf(path string, data []byte) (members []arMember, err error) {
 	if len(data) < 8 || string(data[:8]) != arFileMagic {
-		return nil, nil, fmt.Errorf("archive: %s: not an ar archive", path)
+		return nil, fmt.Errorf("archive: %s: not an ar archive", path)
 	}
 
-	symMap = make(map[string]int)
 	off := 8
 	var longNames string
 
 	for off < len(data) {
 		if off+arHdrLen > len(data) {
-			return nil, nil, fmt.Errorf("archive: %s: truncated member at offset %d", path, off)
+			return nil, fmt.Errorf("archive: %s: truncated member at offset %d", path, off)
 		}
 		// Parse ar_hdr.
 		nameField := strings.TrimRight(string(data[off:off+16]), " ")
 		sizeStr := strings.TrimRight(string(data[off+48:off+58]), " ")
 		size, sizeErr := strconv.Atoi(sizeStr)
 		if sizeErr != nil || string(data[off+58:off+60]) != arEndMagic {
-			return nil, nil, fmt.Errorf("archive: %s: bad member header at offset %d", path, off)
+			return nil, fmt.Errorf("archive: %s: bad member header at offset %d", path, off)
 		}
 		if size < 0 || off+arHdrLen+size > len(data) {
-			return nil, nil, fmt.Errorf("archive: %s: truncated member at offset %d", path, off)
+			return nil, fmt.Errorf("archive: %s: truncated member at offset %d", path, off)
 		}
 
 		memberData := data[off+arHdrLen : off+arHdrLen+size]
@@ -262,12 +280,38 @@ func archiveRead(path string) (members []arMember, symMap map[string]int, err er
 		if n, err := strconv.Atoi(strings.TrimPrefix(nameField, "/")); err == nil && nameField[0] == '/' {
 			// "/123": the name is at this offset of the long name table.
 			if n < 0 || n >= len(longNames) {
-				return nil, nil, fmt.Errorf("archive: %s: bad member name %s", path, nameField)
+				return nil, fmt.Errorf("archive: %s: bad member name %s", path, nameField)
 			}
 			cleanName, _, _ = strings.Cut(longNames[n:], "/\n")
 		}
+		if rest, ok := strings.CutPrefix(nameField, "#1/"); ok {
+			// The name is the first bytes of the member, with zeros
+			// after it up to the length that the header says.
+			n, err := strconv.Atoi(rest)
+			if err != nil || n < 0 || n > len(memberData) {
+				return nil, fmt.Errorf("archive: %s: bad member name %s", path, nameField)
+			}
+			cleanName, _, _ = strings.Cut(string(memberData[:n]), "\x00")
+			memberData = memberData[n:]
+		}
+		// The table of symbols of an archive of macOS, by its names.
+		if strings.HasPrefix(cleanName, "__.SYMDEF") {
+			continue
+		}
 		members = append(members, arMember{name: cleanName, data: memberData})
 	}
+	return members, nil
+}
+
+// archiveRead parses a GNU ar archive and returns its members together with
+// a symbol-name → member-index map (built by scanning each member's symbol
+// table) for use by the lazy linker.
+func archiveRead(path string) (members []arMember, symMap map[string]int, err error) {
+	members, err = archiveMembers(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	symMap = make(map[string]int)
 
 	// Build symMap by scanning each member's symbol table.
 	for i, m := range members {
