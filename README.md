@@ -1,6 +1,6 @@
 # gaston
 
-**gaston is a C compiler that works like gcc.** It takes gcc's command-line options, understands the GNU extensions to C, and aims to give the same warnings and errors as GCC 13, so that most programs build with it by setting `CC`. It is not GCC, and is not connected with the GNU project or the Free Software Foundation.
+**gaston is a C compiler that works like gcc.** It takes gcc's command-line options, understands the GNU extensions to C, and aims to give the same warnings and errors as GCC 13, so that most programs build with it by setting `CC`. **It makes programs for Linux on 64-bit ARM (AArch64, arm64) only**, whichever machine it runs on: arm64 Linux, x86-64 Linux or a Mac with Apple silicon. It is not GCC, and is not connected with the GNU project or the Free Software Foundation.
 
 gaston is written by a person working with an AI. See the [AI disclosure](AI_DISCLOSURE.md).
 
@@ -31,7 +31,7 @@ This is the state of version 1.2, of 29 December 2026: what gaston does, what it
 - **It knows the GNU extensions that programs use**: statement expressions, nested functions, `typeof`, case ranges, vector types, `__int128`, the attributes and the `__builtin_` functions. What the sources of musl and of its tests use beyond plain C89, and every attribute that GCC 13 knows for AArch64, has a row in [a table](cmd/constructs/constructs.md) that is checked against those sources: of its 174 rows, 76 are implemented, 89 are accepted and change nothing, and 9 are errors.
 - **It assembles.** `asm` statements, `asm` at file scope and `.s` and `.S` files are assembled by gaston itself, with the instructions of NEON and of the cryptography extensions. OpenSSL, GMP and Mbed TLS are built with their assembly, and the intrinsics of `<arm_neon.h>` and `<arm_acle.h>` are there.
 - **It links.** Static executables, and with `-musl` also shared libraries, position-independent executables and programs that `dlopen`. `-r` links objects into one object. What it links has a symbol table, so `nm`, `objdump` and valgrind name the functions.
-- **It runs on AMD64 too**, as a cross compiler, and writes the same bytes there.
+- **It runs on AMD64 Linux and on macOS on Apple silicon too**, as a cross compiler, and writes the same bytes there. What it writes is still a program for arm64 Linux, which neither of those machines runs by itself.
 
 ### What it compiles and tests correctly
 
