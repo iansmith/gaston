@@ -1178,9 +1178,12 @@ func makeAppleInputs(t *testing.T, dir string) {
 		// listed by ar, and linked by ld into a program that runs.
 		mine, prog := filepath.Join(sub, "gaston.a"), filepath.Join(sub, "prog")
 		run(driverBin(t), append([]string{"-ar", "-o", mine}, objs[1:]...)...)
+		// The ar of a Mac lists the table of symbols with the members,
+		// of its own archives too.
 		out, err := exec.Command("ar", "t", mine).CombinedOutput()
-		if want := "ar_first.o\nar_a_member_with_a_name_longer_than_any_header_takes.o\nar_unused.o\n"; err != nil || string(out) != want {
-			t.Errorf("ar t of gaston's archive of %s's objects: %v\n%s", cc.name, err, out)
+		apple, _ := exec.Command("ar", "t", filepath.Join(sub, "ar.a")).CombinedOutput()
+		if err != nil || string(out) != string(apple) || !strings.HasSuffix(string(out), "ar_first.o\nar_a_member_with_a_name_longer_than_any_header_takes.o\nar_unused.o\n") {
+			t.Errorf("ar t of gaston's archive of %s's objects: %v\n%s\nand of the archive of ar:\n%s", cc.name, err, out, apple)
 		}
 		run("cc", "-o", prog, objs[0], mine)
 		if out, err := exec.Command(prog).CombinedOutput(); err != nil {

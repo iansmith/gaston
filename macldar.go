@@ -122,8 +122,7 @@ func macArchiveCreate(outpath string, members []arMember) error {
 	// A member: its header, its name, its bytes, each part to 8 bytes.
 	pad8 := func(n int) int { return (n + 7) &^ 7 }
 	// The name takes what Apple's ar gives it: its length to 8 bytes, and
-	// the 4 that bring the header of 60 to a multiple of 8. Its ar lists
-	// the table as a member if the name of the table is of another length.
+	// the 4 that bring the header of 60 to a multiple of 8.
 	nameLen := func(name string) int { return pad8(len(name)) + 4 }
 	memberLen := func(m arMember) int { return arHdrLen + nameLen(m.name) + pad8(len(m.data)) }
 
