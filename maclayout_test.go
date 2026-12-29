@@ -41,7 +41,7 @@ var macLayouts = []macLayout{
 		 FP_SUBNORMAL FP_ILOGB0 MATH_ERRNO MATH_ERREXCEPT math_errhandling FE_INEXACT FE_DIVBYZERO FE_INVALID FE_OVERFLOW FE_ALL_EXCEPT FE_TONEAREST
 		 FE_TOWARDZERO FE_UPWARD FLT_EVAL_METHOD FLT_RADIX DBL_MANT_DIG LDBL_MANT_DIG DBL_MAX_EXP DECIMAL_DIG EPERM ENOENT EINTR EIO EBADF EAGAIN
 		 EWOULDBLOCK ENOMEM EACCES EEXIST EINVAL ENOSPC EPIPE EDOM ERANGE EDEADLK ENAMETOOLONG ENOSYS ENOTEMPTY EINPROGRESS ETIMEDOUT ECONNREFUSED EILSEQ
-		 EOVERFLOW ELAST __DARWIN_C_LEVEL __DARWIN_UNIX03 __DARWIN_64_BIT_INO_T __DARWIN_ONLY_64_BIT_INO_T __DARWIN_VERS_1050 _POSIX_C_SOURCE __STDC_WANT_LIB_EXT1__`},
+		 EOVERFLOW ELAST __DARWIN_C_LEVEL __DARWIN_UNIX03 __DARWIN_64_BIT_INO_T __DARWIN_ONLY_64_BIT_INO_T __DARWIN_VERS_1050 __STDC_WANT_LIB_EXT1__`},
 	{"files", "sys/types.h sys/stat.h fcntl.h unistd.h dirent.h sys/mman.h sys/mount.h sys/ioctl.h termios.h sys/uio.h sys/time.h sys/resource.h sys/wait.h sys/utsname.h pwd.h grp.h glob.h regex.h sys/select.h poll.h",
 		`off_t; pid_t; uid_t; gid_t; mode_t; dev_t; ino_t; nlink_t; ssize_t; blkcnt_t; blksize_t; id_t; useconds_t; suseconds_t;
 		 struct stat: st_dev st_mode st_nlink st_ino st_uid st_gid st_rdev st_atimespec st_mtimespec st_ctimespec st_birthtimespec st_size st_blocks st_blksize st_flags st_gen;
@@ -63,7 +63,7 @@ var macLayouts = []macLayout{
 		 FIOASYNC NCCS VMIN VTIME VEOF VINTR ICANON ECHO ISIG IEXTEN ICRNL IXON OPOST ONLCR CS8 CSIZE CREAD CLOCAL TCSANOW TCSAFLUSH B9600 B115200 ITIMER_REAL
 		 RLIMIT_CPU RLIMIT_DATA RLIMIT_STACK RLIMIT_CORE RLIMIT_NOFILE RLIMIT_AS RLIM_INFINITY RUSAGE_SELF PRIO_PROCESS WNOHANG WUNTRACED WEXITED GLOB_ERR
 		 GLOB_NOMATCH GLOB_BRACE REG_EXTENDED REG_ICASE REG_NOSUB REG_NOMATCH FD_SETSIZE NFDBITS POLLIN POLLPRI POLLOUT POLLERR POLLHUP POLLNVAL`},
-	{"net", "sys/types.h sys/socket.h sys/un.h netinet/in.h netinet/tcp.h arpa/inet.h netdb.h net/if.h ifaddrs.h sys/event.h",
+	{"net", "sys/types.h sys/socket.h sys/un.h netinet/in.h netinet/tcp.h arpa/inet.h netdb.h net/if.h ifaddrs.h sys/sockio.h sys/event.h",
 		`socklen_t; sa_family_t; in_port_t; in_addr_t; struct in_addr: s_addr; struct in6_addr: s6_addr;
 		 struct sockaddr: sa_len sa_family sa_data; struct sockaddr_in: sin_len sin_family sin_port sin_addr sin_zero;
 		 struct sockaddr_in6: sin6_len sin6_family sin6_port sin6_flowinfo sin6_addr sin6_scope_id; struct sockaddr_storage: ss_len ss_family;
