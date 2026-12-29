@@ -4010,10 +4010,14 @@ func (p *preprocessor) lineDirective(f *ppFile, dir string, toks []ppTok, line i
 
 // pragmaOperator executes _Pragma("..."), of which the first token was read.
 func (p *preprocessor) pragmaOperator(op ppTok) {
+	// The operand is read with its macros expanded, as GCC reads it:
+	// _Pragma(STR(omp parallel)) is of a macro that makes the string.
 	p.collecting = true
 	open, str, end := p.next(), ppTok{}, ppTok{}
 	if open.is("(") {
+		p.collecting = false
 		str = p.next()
+		p.collecting = true
 		end = p.next()
 	}
 	p.collecting = false
@@ -4492,7 +4496,23 @@ var hasOperators = map[string]struct{ include, defined, value bool }{
 
 // isDefined reports whether #ifdef takes name for a macro.
 func (p *preprocessor) isDefined(name string) bool {
-	return p.defines[name] != nil || hasOperators[name].defined && !p.undefined[name]
+	return p.defines[name] != nil || (hasOperators[name].defined || macosOperator(name)) && !p.undefined[name]
+}
+
+// macosOperator reports whether name is one of the two operators of clang
+// that GCC does not have, for macOS, where #ifdef finds them.
+//
+// The headers of macOS are written for clang. What they have for another
+// compiler is behind "defined(__has_feature)", and it is not kept up: macros
+// that the branch for clang defines are missing in the other
+// (API_DEPRECATED_END). And a header that defines __has_feature for itself,
+// as many do, moves all that is read after it to the branch for clang, with
+// half of the macros from the other. So for macOS gaston has the operators
+// from the start. It has none of the features: each answer is 0, and the
+// branch for clang is then the one of a clang without them, which asks for
+// attributes only.
+func macosOperator(name string) bool {
+	return targetSystem.macos && (name == "__has_feature" || name == "__has_extension")
 }
 
 // expandCondition expands the macros in a #if expression and replaces the

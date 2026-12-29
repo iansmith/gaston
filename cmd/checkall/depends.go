@@ -10,7 +10,7 @@ import (
 // compiler's package with what it imports and embeds, its headers, and the C
 // libraries it is checked with.
 var compilerInputs = []string{
-	":(glob)*.go", "go.mod", "internal/muslsrc", "libc", "testdata/gccopts", "testdata/gccparams",
+	":(glob)*.go", "go.mod", "internal/muslsrc", "libc", "macos", "testdata/gccopts", "testdata/gccparams",
 	"third-party/musl/overlay", "third-party/picolibc/gaston-picolibc.patch", "third-party/picolibc/output",
 }
 

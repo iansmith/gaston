@@ -84,14 +84,48 @@ int dollar$name;
 #endif
 /* What is said to those who work on the system is not said to its users. */
 #warning this header of the SDK is out of date
-/* A header that does not get the attribute leaves its macros undefined. */
-#if __has_attribute(availability)
-#define API_DEPRECATED_BEGIN _Pragma("clang attribute push(__attribute__((availability(macos,introduced=10.4,deprecated=10.9))), apply_to=function)")
-#define API_DEPRECATED_END _Pragma("clang attribute pop")
+/* The macros that say from which version a function is there are for clang:
+   the branch for other compilers is not kept up, and has no API_DEPRECATED_END.
+   A header that defines __has_feature for itself moved the headers after it
+   from the one branch to the other. */
+#if defined(__has_feature) && defined(__has_attribute)
+ #if __has_attribute(availability)
+  #define __API_PLATFORM_macos(x) macos,introduced=x
+  #define __API_PLATFORM_macosx(x) macosx,introduced=x
+  #define __API_PLATFORM_ios(x) ios,introduced=x
+  #define __API_A(x) __attribute__((availability(__API_PLATFORM_##x)))
+  #define __API_AVAILABLE1(x) __API_A(x)
+  #define __API_AVAILABLE2(x,y) __API_A(x) __API_A(y)
+  #define __API_GET_MACRO(_1,_2,NAME,...) NAME
+  #define __API_STR(x) __API_STR2(x)
+  #define __API_STR2(x) #x
+  #define __API_A_BEGIN(x) _Pragma(__API_STR(clang attribute push(__API_A(x), apply_to = any(record, enum, function, variable, field))))
+ #endif
 #endif
-API_DEPRECATED_BEGIN
+#ifndef __has_feature
+#define __has_feature(x) 0
+#endif
+#if defined(__has_feature) && defined(__has_attribute)
+ #if __has_attribute(availability)
+  #define API_AVAILABLE(...) __API_GET_MACRO(__VA_ARGS__,__API_AVAILABLE2,__API_AVAILABLE1,0)(__VA_ARGS__)
+  #define API_DEPRECATED_BEGIN(x) __API_A_BEGIN(x)
+  #define API_DEPRECATED_END _Pragma("clang attribute pop")
+  #define API_UNAVAILABLE(x) __attribute__((availability(x,unavailable)))
+ #endif
+#endif
+#ifndef API_AVAILABLE
+ #define API_AVAILABLE(...)
+ #define API_DEPRECATED_BEGIN(x)
+ #define API_UNAVAILABLE(x)
+#endif
+API_DEPRECATED_BEGIN(macos(10.4))
 int in_between_(void);
 API_DEPRECATED_END
+int salted_(unsigned long salt) API_AVAILABLE(macosx(10.11.2), ios(9.2.1));
+enum when_ { then_ API_AVAILABLE(macos(10.15)) = 3, now_ API_UNAVAILABLE(ios) };
+struct since_ { int a API_AVAILABLE(macos(11.0)); } API_AVAILABLE(macos(10.8));
+typedef int newer_t API_AVAILABLE(macos(12.0));
+extern int there_ API_AVAILABLE(macos(10.9)), gone_(int x API_UNAVAILABLE(ios)) API_UNAVAILABLE(ios);
 `,
 }
 
