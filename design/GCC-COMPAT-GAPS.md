@@ -1,8 +1,16 @@
 # GCC Compatibility Gaps in Gaston
 
-This document tracks the GCC extensions and standard C features that gaston needs
-to support in order to compile codebases like MicroPython and picolibc that assume
-a GCC-compatible compiler.
+This document lists the GCC extensions and standard C features that gaston
+needed in order to compile codebases like MicroPython and picolibc, which assume
+a GCC-compatible compiler. It was the plan for that work.
+
+**Status (2026-12-28): every item below is done**, in the default runtime and
+under `-musl`, and each section says so in its first line. The "Implementation
+approach" paragraphs are the plan as it was written, kept for the record; the
+code went further in places, which the status lines say. What gaston does not
+support today is in the [README](../README.md#what-does-not-work), and what it
+does with each attribute, pragma and builtin is in
+[`cmd/constructs/constructs.md`](../cmd/constructs/constructs.md).
 
 ---
 
@@ -20,26 +28,31 @@ declarator or type. Multiple attributes can be stacked:
 Used pervasively in both picolibc and MicroPython. Without at minimum parsing
 it, gaston will fail on nearly every picolibc header.
 
-**Attributes gaston needs to handle:**
+**Status:** done. The syntax is read in every place gcc reads it, and no
+attribute is dropped without a decision: one that gaston does not implement and
+that changes what the program means is an error (`unsupportedAttrs` in
+`attrs.go`), and a name gcc 13 does not know gets gcc's warning.
 
-| Attribute | Action Required | Notes |
-|---|---|---|
-| `packed` | **Implement semantically** | Removes padding from struct fields; affects sizeof and field offsets. Wire-format structs in MicroPython depend on this being correct. |
-| `aligned(N)` | Implement or no-op | Affects struct/variable alignment. Important for GC heap objects. |
-| `noreturn` | No-op (parse only) | Marks functions that never return (e.g. `mp_raise_*`). No codegen effect needed. |
-| `unused` | No-op | Suppresses unused-variable warnings. Gaston doesn't warn anyway. |
-| `section("name")` | No-op initially | Places symbol in named ELF section. Needed for real bare-metal port placement; can ignore for now. |
-| `weak` | No-op initially | Marks symbol as weak (overridable at link time). Without it, duplicate definitions cause link errors; with it as no-op, link errors become incorrect silences. Flag for later. |
-| `constructor` | No-op initially | Registers function to run before `main`. Can replace with explicit init calls. |
-| `format(printf, m, n)` | No-op | Enables compile-time format-string checking. Pure hint, no codegen. |
-| `visibility("default"/"hidden")` | No-op | ELF symbol visibility. Not relevant for static linking. |
-| `noinline` | No-op | Prevents inlining. Gaston doesn't inline anyway. |
-| `pure` / `const` | No-op | Optimization hints (no side effects). |
-| `malloc` | No-op | Hints that return value is a fresh non-aliased pointer. |
-| `cold` / `hot` | No-op | Branch prediction hints. |
-| `used` | No-op | Prevents dead-code elimination of a symbol. |
-| `deprecated` | No-op | Emits warning on use. |
-| `alias("sym")` | No-op initially | Makes symbol an alias for another. Used in C API wrappers. |
+**The attributes this plan named, and what gaston does with each:**
+
+| Attribute | Planned | Now | Notes |
+|---|---|---|---|
+| `packed` | Implement semantically | Implemented | Removes padding from struct fields; affects sizeof and field offsets. Wire-format structs in MicroPython depend on this being correct. |
+| `aligned(N)` | Implement or no-op | Implemented | Affects struct/variable alignment. Important for GC heap objects. |
+| `noreturn` | No-op (parse only) | Implemented (`noreturn.go`) | Marks functions that never return (e.g. `mp_raise_*`). |
+| `unused` | No-op | Ignored | Suppresses unused-variable warnings. |
+| `section("name")` | No-op initially | Implemented | Places symbol in named ELF section. |
+| `weak` | No-op initially | Implemented | Marks symbol as weak (overridable at link time). |
+| `constructor` | No-op initially | Implemented, in both runtimes | Registers function to run before `main`. |
+| `format(printf, m, n)` | No-op | Ignored | Enables compile-time format-string checking. Pure hint, no codegen. |
+| `visibility("default"/"hidden")` | No-op | Implemented | ELF symbol visibility; it matters since shared libraries exist under `-musl`. |
+| `noinline` | No-op | Ignored | Prevents inlining. Gaston doesn't inline anyway. |
+| `pure` / `const` | No-op | Ignored | Optimization hints (no side effects). |
+| `malloc` | No-op | Ignored | Hints that return value is a fresh non-aliased pointer. |
+| `cold` / `hot` | No-op | Ignored | Branch prediction hints. |
+| `used` | No-op | Implemented (`ondemand.go`) | Keeps a static inline function that nothing refers to, the only symbols gaston leaves out. |
+| `deprecated` | No-op | Ignored | Emits warning on use. |
+| `alias("sym")` | No-op initially | Implemented | Makes symbol an alias for another. Used in C API wrappers. |
 
 **Implementation approach:**
 Parse `__attribute__((...))` wherever a type qualifier or declaration modifier
@@ -50,6 +63,8 @@ the struct/union type and apply zero-padding layout.
 ---
 
 ### 2. Computed Gotos — `&&label` and `goto *ptr`
+
+**Status:** done, a label address in a static initializer included. Lua's and QuickJS's dispatch tables compile as shipped.
 
 **What it is:**
 GCC extension that allows taking the address of a label as a `void*`, then
@@ -84,6 +99,8 @@ config. Correctness is unaffected; only performance suffers.
 ---
 
 ### 3. `##__VA_ARGS__` — Empty Variadic Argument Suppression
+
+**Status:** done; C23's `__VA_OPT__` too (`vaopt.go`).
 
 **What it is:**
 Standard C99 allows variadic macros with `__VA_ARGS__`, but if the macro is
@@ -121,6 +138,8 @@ case in the existing paste logic.
 
 ### 4. `__extension__`
 
+**Status:** done.
+
 **What it is:**
 A GCC prefix keyword that suppresses warnings about the following expression or
 declaration using a non-standard extension:
@@ -142,6 +161,8 @@ Treat as a no-op keyword — parse and discard. No semantic effect.
 
 ### 5. `__typeof__` as Alias for `typeof`
 
+**Status:** done, with `__typeof` and C23's `typeof_unqual`.
+
 **What it is:**
 GCC spells the `typeof` extension with leading/trailing double-underscores:
 `__typeof__(expr)`. Both spellings are equivalent.
@@ -157,6 +178,8 @@ as `typeof`. One-line fix.
 ---
 
 ### 6. `__has_include(...)`
+
+**Status:** done.
 
 **What it is:**
 A preprocessor operator (GCC/Clang) that tests whether a header file can be
@@ -180,6 +203,8 @@ Similar to `defined(...)` — a special form in the expression parser.
 ---
 
 ### 7. `__builtin_unreachable()`
+
+**Status:** done.
 
 **What it is:**
 Tells the compiler that a code path is never reached. The compiler can use this
@@ -208,6 +233,8 @@ violations.
 
 ### 8. `__builtin_frame_address(N)`
 
+**Status:** done, for `N > 0` too, and `__builtin_return_address`.
+
 **What it is:**
 Returns the frame pointer (base pointer) of the Nth calling frame. `N=0` means
 the current frame's frame pointer.
@@ -234,6 +261,8 @@ use in MicroPython.
 
 ### 9. `restrict` Keyword (C99)
 
+**Status:** done, with `__restrict` and `__restrict__`.
+
 **What it is:**
 A type qualifier for pointers asserting that the pointed-to object is not
 aliased by any other pointer in the current scope. It is a programmer-supplied
@@ -257,6 +286,8 @@ to `volatile` in terms of being parsed and discarded.
 ---
 
 ### 10. `_Static_assert` / `static_assert` (C11)
+
+**Status:** done, at file scope, in a block and among members; the string may be left out as in C23.
 
 **What it is:**
 A compile-time assertion. If the constant expression is false, the compiler
@@ -296,13 +327,16 @@ Used in picolibc's re-entrant libc state (`struct _reent`), in MicroPython's
 threading support, and by programs that run threads on musl.
 
 **Status:** done (`tls.go`). The objects live in `.tdata` and `.tbss`, the code
-uses the local-exec model, and the linker emits `PT_TLS`. Programs linked with
+of a static executable uses the local-exec model, position-independent code
+the other models (`pic.go`), and the linker emits `PT_TLS`. Programs linked with
 picolibc have one thread, which uses the initial image in place. The Plan 9
 backend (`-asm`) rejects thread-local objects.
 
 ---
 
 ### 12. `_Alignas` / `_Alignof` (C11)
+
+**Status:** done, in both forms of `_Alignas`.
 
 **What it is:**
 `_Alignof(type)` returns the alignment requirement of a type as a compile-time
@@ -328,19 +362,19 @@ enforce the alignment in the stack frame or data section layout.
 
 ## Summary Table
 
-| Gap | Kind | Effort | Can Defer? |
-|---|---|---|---|
-| `__attribute__((...))` parse + no-op | GCC ext | Low | No — blocks header parsing |
-| `__attribute__((packed))` semantics | GCC ext | Medium | No — affects struct layout |
-| `restrict` / `__restrict` as no-op qualifier | C99 | Low | No — blocks header parsing |
-| `__typeof__` alias | GCC ext | Trivial | No — in picolibc headers |
-| `__extension__` no-op | GCC ext | Trivial | No — in picolibc headers |
-| `_Static_assert` statement | C11 | Low | No — compile errors otherwise |
-| `##__VA_ARGS__` empty suppression | GCC ext | Low | No — in picolibc headers |
-| `__has_include(...)` | GCC/Clang | Low | No — in MicroPython port headers |
-| `__builtin_unreachable()` no-op | GCC builtin | Trivial | Yes — warnings only |
-| `__builtin_frame_address(0)` | GCC builtin | Low | No — GC correctness |
-| `_Thread_local` / `__thread` | C11 / GCC ext | Medium | Done |
-| `_Alignas` / `_Alignof` | C11 | Medium | Yes — for initial port |
-| Computed gotos (`&&label`, `goto *ptr`) | GCC ext | High | Yes — disable with config flag |
+| Gap | Kind | Status |
+|---|---|---|
+| `__attribute__((...))` syntax | GCC ext | Done; each attribute is implemented, ignored with a reason, or an error |
+| `__attribute__((packed))` semantics | GCC ext | Done |
+| `restrict` / `__restrict` qualifier | C99 | Done |
+| `__typeof__` alias | GCC ext | Done |
+| `__extension__` | GCC ext | Done |
+| `_Static_assert` | C11 | Done |
+| `##__VA_ARGS__` empty suppression | GCC ext | Done |
+| `__has_include(...)` | GCC/Clang | Done |
+| `__builtin_unreachable()` | GCC builtin | Done |
+| `__builtin_frame_address(N)` | GCC builtin | Done |
+| `_Thread_local` / `__thread` | C11 / GCC ext | Done |
+| `_Alignas` / `_Alignof` | C11 | Done |
+| Computed gotos (`&&label`, `goto *ptr`) | GCC ext | Done |
 | `stdatomic.h`, `__sync_*`, `__atomic_*` | C11 / GCC builtin | Medium | Done for 1, 2, 4 and 8 bytes, and `__sync_*` on `__int128` (atomics.go, lseatomics.go); `_Atomic` is the C11 qualifier and specifier (atomictype.go) |
