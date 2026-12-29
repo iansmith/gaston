@@ -602,7 +602,16 @@ func TestDriverOptions(t *testing.T) {
 		gcc  bool // gcc also takes it, or also refuses it
 	}{
 		{"-O -O0 -O2 -O3 -Os -Og -Ofast -Oz -pipe -static -no-pie", quiet, true},
-		{"-g -g0 -g3 -ggdb -gdwarf-4", quiet, true},
+		{"-g -g0 -g3 -ggdb -gdwarf -gdwarf-5", quiet, true},
+		// The debug information of gaston is DWARF 5 and no other: gcc takes these.
+		{"-gdwarf-2", refused, false},
+		{"-gdwarf-3", refused, false},
+		{"-gdwarf-4", refused, false},
+		{"-g -gdwarf-4 -gdwarf-5", refused, false}, // not "the last one wins": it was asked for
+		{"-gdwarf-1", refused, true},
+		{"-Wa,--gdwarf-5 -Wa,-gdwarf-5", quiet, true},
+		{"-Wa,--gdwarf-2", refused, false},
+		{"-Wa,-gdwarf-4", refused, false},
 		{"-march=armv8-a -march=armv8.2-a+crypto+nofp16 -mcpu=cortex-a72 -mtune=generic", quiet, true},
 		{"-mabi=lp64 -mcmodel=small -mno-outline-atomics -mlittle-endian", quiet, true},
 		{"-fno-pic -fno-pie -ffunction-sections -fdata-sections -fno-stack-protector -fno-builtin-memcpy", quiet, true},

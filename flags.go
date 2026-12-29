@@ -29,6 +29,15 @@ var (
 	debugLevel = regexp.MustCompile(`^g([0-3]|gdb[0-3]?|dwarf(32|64|-[2-5])?|z(=.*)?|no-.*|strict-dwarf|record-gcc-switches)?$`)
 )
 
+// oldDwarf reports whether arg, -gdwarf-N or the assembler's --gdwarf-N, asks
+// for a version of DWARF before 5, and which. Debug information of gaston is
+// version 5 and no other, so that nothing is written in a form that was not
+// asked for.
+func oldDwarf(arg string) (version string, old bool) {
+	v, ok := strings.CutPrefix(strings.TrimLeft(arg, "-"), "gdwarf-")
+	return v, ok && (v == "2" || v == "3" || v == "4")
+}
+
 // harmlessF are the -f options with nothing to do, as regular expressions of
 // what follows the f.
 var harmlessF = regexp.MustCompile(`^(` + strings.Join([]string{
@@ -169,6 +178,9 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		case name[0] == 'g':
 			if !debugLevel.MatchString(name) {
 				return true, fmt.Errorf("unrecognized debug output level '%s'", arg)
+			}
+			if v, old := oldDwarf(arg); old {
+				return true, fmt.Errorf("%s: DWARF version %s is not supported, only version 5", arg, v)
 			}
 		case name[0] == 'm':
 			return true, o.machineOption(arg, name[1:])

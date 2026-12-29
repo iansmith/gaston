@@ -50,9 +50,12 @@ func assemblerOptions(args []string) error {
 			asmOpts.noWarnings = true
 		case "--fatal-warnings":
 			asmOpts.fatalWarnings = true
-		case "--warn", "--64", "-EL", "-mabi=lp64", "-k", "-K", "-g", "--gdwarf-2", "--gdwarf-3", "--gdwarf-4", "--gdwarf-5", "-gdwarf-2", "-gdwarf-3", "-gdwarf-4", "-gdwarf-5", "-mlittle-endian":
+		case "--warn", "--64", "-EL", "-mabi=lp64", "-k", "-K", "-g", "--gdwarf-5", "-gdwarf-5", "-mlittle-endian":
 			// What gaston does, or debugging information, which it does not make.
 		default:
+			if v, old := oldDwarf(arg); old {
+				return fmt.Errorf("-Wa,%s: DWARF version %s is not supported, only version 5", arg, v)
+			}
 			if !strings.HasPrefix(arg, "-march=") && !strings.HasPrefix(arg, "-mcpu=") { // it has all instructions
 				return fmt.Errorf("-Wa,%s: gaston's assembler has no such option", arg)
 			}
