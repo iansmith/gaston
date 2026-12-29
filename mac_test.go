@@ -1,6 +1,7 @@
 package main
 
 import (
+	"debug/elf"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,7 +61,7 @@ func TestMacOSTargetOptions(t *testing.T) {
 		"stdio.c": "#include <stdio.h>\nint main(void) { return 0; }\n",
 	})
 	const mac = "--target=arm64-apple-macos"
-	notYet := "code for macOS is not written yet"
+	notYet := "object files for macOS are not written yet"
 	for _, tt := range []struct {
 		args   string
 		status int
@@ -97,8 +98,19 @@ func TestMacOSTargetOptions(t *testing.T) {
 		{mac + " -c a.c", 1, "", notYet},
 		{mac + " a.c", 1, "", notYet},
 		{mac + " -S -o /dev/null a.c", 1, "", notYet},
-		{mac + " -asm a.c", 1, "", notYet},
+		{mac + " -asm a.c", 1, "", "-asm: the text for the Plan 9 assembler is written for Linux only"},
 		{mac + " -shared -o liba.dylib a.c", 1, "", notYet},
+		// macOS in ELF, the target of the tests of the calling convention,
+		// writes object files and links nothing.
+		{mac + "-elf -dumpmachine", 0, "arm64-apple-darwin22-elf\n", ""},
+		{mac + "14-elf -dumpmachine", 0, "arm64-apple-darwin23-elf\n", ""},
+		{mac + "13-elf -c a.c -o elf.o", 0, "", ""},
+		{mac + "-elf -S -o /dev/null a.c", 0, "", ""},
+		{mac + "-elf -fsyntax-only a.c", 0, "", ""},
+		{mac + "-elf a.c", 1, "", "links no program"},
+		{mac + "-elf elf.o", 1, "", "links no program"},
+		{mac + "-elf -asm a.c", 1, "", "-asm"},
+		{mac + "-elf -musl -c a.c", 1, "", "-musl"},
 		// The headers of gaston's C libraries are not those of macOS.
 		{mac + " -E stdio.c", 1, "", "stdio.h"},
 
@@ -150,6 +162,16 @@ func TestMacOSTargetOptions(t *testing.T) {
 		if fileExists(filepath.Join(dir, name)) {
 			t.Errorf("%s was written for macOS", name)
 		}
+	}
+
+	// And the object file of macOS in ELF is one of Linux.
+	if f, err := elf.Open(filepath.Join(dir, "elf.o")); err != nil {
+		t.Errorf("the object file of %s-elf: %v", mac, err)
+	} else {
+		if f.Machine != elf.EM_AARCH64 || f.Type != elf.ET_REL {
+			t.Errorf("the object file of %s-elf is %v, %v", mac, f.Machine, f.Type)
+		}
+		f.Close()
 	}
 
 	// --version says which target, and that the one for macOS is not finished.

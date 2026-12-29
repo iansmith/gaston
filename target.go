@@ -27,6 +27,7 @@ const (
 // what is here is what the systems do differently with that.
 type system struct {
 	name   string // for messages
+	macos  bool   // the types, the macros and the calling convention are those of macOS
 	format objectFormat
 	// symbolPrefix is put before the name of a C function or object in an
 	// object file: main is _main on macOS.
@@ -37,13 +38,15 @@ type system struct {
 	wchar        TypeKind // wchar_t, and the elements of L"..."
 	longDouble64 bool     // long double is double, in 8 bytes
 
-	// The calling convention where it leaves AAPCS64 (GAST-148). Nothing reads
-	// these yet.
+	// The calling convention where it leaves AAPCS64 (GAST-148; abi.go has
+	// what each means for an argument).
 	variadicOnStack bool // the unnamed arguments of a variadic function are all on the stack
 	vaListPointer   bool // va_list is a pointer to the next of them, not AAPCS64's structure
 	packedStackArgs bool // an argument on the stack takes its own size and alignment, not 8 bytes
-	callerExtends   bool // the caller extends an argument that is narrower than int to 32 bits
+	callerExtends   bool // the caller extends an argument that is narrower than int to 32 bits; gaston does for any target
 	x18Reserved     bool // X18 is the system's and holds nothing of the program's
+	wideInOddReg    bool // an argument of 16-byte alignment may start in an odd register
+	noTrampolines   bool // the stack is never executable, so no code can be put on it
 
 	// What the system lets a program be.
 	hasStatic bool // it can be linked without a dynamic linker
@@ -53,11 +56,26 @@ type system struct {
 var linuxSystem = &system{name: "Linux", format: formatELF, wchar: TypeUnsignedInt, hasStatic: true}
 
 var macosSystem = &system{
-	name: "macOS", format: formatMachO, symbolPrefix: "_",
+	name: "macOS", macos: true, format: formatMachO, symbolPrefix: "_",
 	charSigned: true, wchar: TypeInt, longDouble64: true,
 	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, callerExtends: true, x18Reserved: true,
+	wideInOddReg: true, noTrampolines: true,
 	alwaysPIC: true,
 }
+
+// macosELFSystem is the target for macOS in the object files of Linux: the
+// types, the macros and the calling convention of macOS, in ELF, with the
+// symbol names and the linker of Linux. clang has it under the same name,
+// arm64-apple-macos-elf. No system runs such a program as its own; Linux runs
+// one that calls nothing of a C library with a char, a variadic function or
+// arguments on the stack. It is for the tests of the calling convention
+// (maccall_test.go), which on Linux link gaston's functions with clang's and
+// run them.
+var macosELFSystem = func() *system {
+	s := *macosSystem
+	s.name, s.format, s.symbolPrefix, s.hasStatic, s.alwaysPIC = "macOS in ELF", formatELF, "", true, false
+	return &s
+}()
 
 // targetSystem is the target of the command. parseArgs sets it.
 var targetSystem = linuxSystem
@@ -138,6 +156,10 @@ func parseSystemName(name string) (sys *system, version *osVersion, musl bool, e
 	}
 	rest := parts[1:]
 	if rest[0] == "apple" {
+		apple := macosSystem
+		if len(rest) == 3 && rest[2] == "elf" {
+			apple, rest = macosELFSystem, rest[:2]
+		}
 		if len(rest) != 2 {
 			return unknown() // arm64-apple-ios-simulator and the like
 		}
@@ -152,7 +174,7 @@ func parseSystemName(name string) (sys *system, version *osVersion, musl bool, e
 			return unknown()
 		}
 		if os == "" {
-			return macosSystem, nil, false, nil
+			return apple, nil, false, nil
 		}
 		v, err := parseOSVersion(os)
 		if err != nil {
@@ -173,7 +195,7 @@ func parseSystemName(name string) (sys *system, version *osVersion, musl bool, e
 		if err := supportedMacOS(v); err != nil {
 			return nil, nil, false, fmt.Errorf("target '%s': %w", name, err)
 		}
-		return macosSystem, &v, false, nil
+		return apple, &v, false, nil
 	}
 	if rest[0] == "unknown" || rest[0] == "pc" || rest[0] == "none" {
 		rest = rest[1:]
@@ -243,7 +265,7 @@ func (o *options) chooseTarget() error {
 			o.musl = true
 		}
 	}
-	if targetSystem != macosSystem {
+	if !targetSystem.macos {
 		// Apple's options say nothing to another system.
 		switch {
 		case t.arch != "":
@@ -270,6 +292,9 @@ func (o *options) chooseTarget() error {
 		macosMin = t.min
 	}
 	// What is for Linux only.
+	if o.asmMode {
+		return errors.New("-asm: the text for the Plan 9 assembler is written for Linux only")
+	}
 	if o.musl {
 		return errors.New("-musl: musl is a C library for Linux; a program for macOS uses the library of macOS")
 	}
@@ -296,20 +321,32 @@ func (o *options) chooseTarget() error {
 	return nil
 }
 
-// notWrittenForMacOS is the error of a command that needs code for macOS. The
-// compiler preprocesses and checks a file for it and stops there.
+// notWrittenForMacOS is the error of a command that needs what gaston does not
+// make for macOS yet. The compiler preprocesses and checks a file for it and
+// stops there; for macOS in ELF, which is for tests, it also writes an object
+// file, and links none: the C libraries that it would link are for Linux, and
+// a program would call their printf with the arguments where macOS has them.
 func (o *options) notWrittenForMacOS() error {
-	if targetSystem != macosSystem || o.preprocStdout || o.preprocFile || o.syntaxOnly || o.deps.only || o.deps.onlyUser {
+	if !targetSystem.macos || o.preprocStdout || o.preprocFile || o.syntaxOnly || o.deps.only || o.deps.onlyUser {
 		return nil
 	}
-	return fmt.Errorf("--target=%s: code for macOS is not written yet (GAST-144): "+
-		"only -E, -fsyntax-only and -M work with this target", macosTargetName)
+	if targetSystem.format == formatMachO {
+		return fmt.Errorf("--target=%s: object files for macOS are not written yet (GAST-149): "+
+			"only -E, -fsyntax-only and -M work with this target", macosTargetName)
+	}
+	if !o.compileOnly && !o.assemblyOnly {
+		return fmt.Errorf("--target=%s-elf is for the tests of the calling convention: it writes object files (-c) "+
+			"and links no program, since the C libraries of gaston are for Linux", macosTargetName)
+	}
+	return nil
 }
 
 // machine is the name of the target for -dumpmachine.
 func (s *system) machine(musl bool) string {
 	switch {
-	case s == macosSystem:
+	case s == macosELFSystem:
+		return fmt.Sprintf("arm64-apple-darwin%d-elf", macosMin.darwin())
+	case s.macos:
 		return fmt.Sprintf("arm64-apple-darwin%d", macosMin.darwin())
 	case musl:
 		return "aarch64-linux-musl"
@@ -319,7 +356,10 @@ func (s *system) machine(musl bool) string {
 
 // describe is the target in a sentence of --version.
 func (s *system) describe() string {
-	if s == macosSystem {
+	switch {
+	case s == macosELFSystem:
+		return "C compiler for arm64 macOS; this target is for tests, the code of macOS in ELF"
+	case s.macos:
 		return "C compiler for arm64 macOS; this target is not finished"
 	}
 	return "C compiler for AArch64 Linux"
@@ -329,7 +369,7 @@ func (s *system) describe() string {
 // Linux, as directives to read after those. For macOS they are clang's there,
 // for what gaston has (mac_test.go compares the two).
 func (s *system) macros() string {
-	if s != macosSystem {
+	if !s.macos {
 		return ""
 	}
 	var b strings.Builder

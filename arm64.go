@@ -54,6 +54,7 @@ type paramArg struct {
 	isFP      bool   // true → FP argument (goes to F0–F7); false → integer (goes to R0–R7)
 	isStruct  bool   // true → struct-by-value argument
 	typ       TypeKind // type the argument is passed as (ELF backend)
+	unnamed   bool     // it is one of those that the "..." of a variadic function takes
 	structTag string // non-empty when isStruct: struct type name for size dispatch
 }
 
@@ -323,7 +324,7 @@ func buildFrame(fn *IRFunc) *frame {
 	if offset%16 != 0 {
 		offset += 16 - (offset % 16)
 	}
-	if fn.IsVariadic {
+	if fn.IsVariadic && !targetSystem.variadicOnStack {
 		f.vrSave = offset
 		f.grSave = offset + vrSaveBytes
 		offset = f.grSave + grSaveBytes

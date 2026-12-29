@@ -58,6 +58,29 @@ func requireInterop(t *testing.T) {
 // output helpers and returns the program's stdout.
 func runABI(t *testing.T, srcs []string, ccs []abiCC) string {
 	t.Helper()
+	paths := make([]string, len(srcs))
+	for i, src := range srcs {
+		paths[i] = filepath.Join("testdata/abi", src)
+	}
+	return runABIPaths(t, paths, ccs)
+}
+
+// runABIPaths is runABI for sources that are anywhere.
+func runABIPaths(t *testing.T, srcs []string, ccs []abiCC) string {
+	t.Helper()
+	cmd := progCmd(buildABI(t, srcs, ccs))
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("run: %v\nstdout: %s", err, out)
+	}
+	return string(out)
+}
+
+// buildABI compiles each source with its compiler and links the objects with
+// the output helpers into a program, whose path it returns.
+func buildABI(t *testing.T, srcs []string, ccs []abiCC) string {
+	t.Helper()
 	dir, err := os.MkdirTemp(testTmp, "abi-")
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +92,7 @@ func runABI(t *testing.T, srcs []string, ccs []abiCC) string {
 	inputs := []string{io}
 	for i, src := range srcs {
 		obj := filepath.Join(dir, fmt.Sprintf("%d.o", i))
-		if err := ccs[i].compile(filepath.Join("testdata/abi", src), obj); err != nil {
+		if err := ccs[i].compile(src, obj); err != nil {
 			t.Fatalf("%s: compile %s: %v", ccs[i].name, src, err)
 		}
 		inputs = append(inputs, obj)
@@ -78,13 +101,7 @@ func runABI(t *testing.T, srcs []string, ccs []abiCC) string {
 	if err := link(bin, append(inputs, buildLibgastonc(t))); err != nil {
 		t.Fatalf("link: %v", err)
 	}
-	cmd := progCmd(bin)
-	cmd.Stderr = os.Stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("run: %v\nstdout: %s", err, out)
-	}
-	return string(out)
+	return bin
 }
 
 // checkABI compares a program's output with testdata/abi/<name>.want.

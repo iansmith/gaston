@@ -270,7 +270,7 @@ next:
 	if err := o.chooseTarget(); err != nil {
 		return nil, err
 	}
-	if !o.musl && !wasNoStdInc || targetSystem == macosSystem {
+	if !o.musl && !wasNoStdInc || targetSystem.macos {
 		// The default runtime has no threads, and so no <threads.h>: C11 lets
 		// an implementation without them say so. musl has them, with -musl or
 		// named by -nostdinc and -I; macOS has none. Ahead of -D and -U, which

@@ -8,6 +8,14 @@ import "fmt"
 // general register save area is the top of the frame, directly below the
 // caller's stack arguments, so integer arguments form one contiguous array
 // (which __va_start, below, relies on).
+//
+// On macOS the unnamed arguments are all on the stack and va_list is a pointer
+// to the next one: there is no save area, and of AAPCS64's va_arg only the part
+// that takes an argument from the stack. Apple's va_list is a char *. gaston's
+// is a structure of one pointer, __stack, which is the same 8 bytes in a
+// register, on the stack and in an object, so that it passes to and from
+// functions of the system as theirs does. A program sees the difference if it
+// treats a va_list as a pointer: sets it to 0, compares it, adds to it.
 
 const vaListTag = "__va_list"
 
@@ -31,11 +39,14 @@ func vaListDef() *StructDef {
 	ptr := ptrCType(leafCType(TypeVoid))
 	def := &Node{Kind: KindStructDef, Name: vaListTag, Children: []*Node{
 		ctNode(KindVarDecl, ptr, "__stack"),
-		ctNode(KindVarDecl, ptr, "__gr_top"),
-		ctNode(KindVarDecl, ptr, "__vr_top"),
-		ctNode(KindVarDecl, leafCType(TypeInt), "__gr_offs"),
-		ctNode(KindVarDecl, leafCType(TypeInt), "__vr_offs"),
 	}}
+	if !targetSystem.vaListPointer {
+		def.Children = append(def.Children,
+			ctNode(KindVarDecl, ptr, "__gr_top"),
+			ctNode(KindVarDecl, ptr, "__vr_top"),
+			ctNode(KindVarDecl, leafCType(TypeInt), "__gr_offs"),
+			ctNode(KindVarDecl, leafCType(TypeInt), "__vr_offs"))
+	}
 	return buildStructDef(def, nil, nil)
 }
 
@@ -148,6 +159,15 @@ func (g *elfGen) emitVAStart(q Quad) {
 	const tmp = regX10
 	named := g.fr.named
 	g.load(q.Src1, regX9)
+	if targetSystem.variadicOnStack {
+		// All of them are on the stack, behind the named ones.
+		g.incomingAddr(tmp, named.unnamedStart())
+		g.cb.emit(encSTRuoff(tmp, regX9, vaStack))
+		if q.Dst.Kind != AddrNone {
+			g.store(tmp, q.Dst)
+		}
+		return
+	}
 	g.incomingAddr(tmp, named.nsaa)
 	g.cb.emit(encSTRuoff(tmp, regX9, vaStack))
 	for _, p := range []struct{ field, off int }{
@@ -197,25 +217,27 @@ func (g *elfGen) emitVAArg(q Quad) {
 	stack, done := fmt.Sprintf("va_stack_%d", id), fmt.Sprintf("va_done_%d", id)
 
 	g.load(q.Src1, ap)
-	g.cb.emit(encLDRSWuoff(offs, ap, offField))
-	g.cb.emit(encCMPimm0(offs))
-	g.cb.emitBcond(condGE, stack)
-	if t.align == 16 && !t.fp {
-		g.cb.emit(encADDimm(offs, offs, 15))
-		g.cb.emit(encANDimmAlign16(offs, offs))
-	}
-	g.cb.emit(encADDimm(next, offs, t.n*regBytes))
-	g.cb.emit(encSTRWuoff(next, ap, offField))
-	g.cb.emit(encCMPimm0(next))
-	g.cb.emitBcond(condGT, stack)
-	g.cb.emit(encLDRuoff(addr, ap, topField))
-	g.cb.emit(encADDreg(addr, addr, offs))
-	if hfa {
-		for i := 0; i < t.n; i++ {
-			g.fpMove(true, t.elem, v+i, addr, 16*i)
+	if !targetSystem.variadicOnStack { // else none is in a register
+		g.cb.emit(encLDRSWuoff(offs, ap, offField))
+		g.cb.emit(encCMPimm0(offs))
+		g.cb.emitBcond(condGE, stack)
+		if t.align == 16 && !t.fp {
+			g.cb.emit(encADDimm(offs, offs, 15))
+			g.cb.emit(encANDimmAlign16(offs, offs))
 		}
+		g.cb.emit(encADDimm(next, offs, t.n*regBytes))
+		g.cb.emit(encSTRWuoff(next, ap, offField))
+		g.cb.emit(encCMPimm0(next))
+		g.cb.emitBcond(condGT, stack)
+		g.cb.emit(encLDRuoff(addr, ap, topField))
+		g.cb.emit(encADDreg(addr, addr, offs))
+		if hfa {
+			for i := 0; i < t.n; i++ {
+				g.fpMove(true, t.elem, v+i, addr, 16*i)
+			}
+		}
+		g.cb.emitB(done)
 	}
-	g.cb.emitB(done)
 
 	g.cb.defineLabel(stack)
 	g.cb.emit(encLDRuoff(addr, ap, vaStack))

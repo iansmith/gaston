@@ -12,6 +12,9 @@ root has both.
   is the reference there as gcc is on Linux, and later they will link with
   Apple's SDK and run what was made. They are skipped where there is no Mac.
 
+- **Tests of the calling convention** (`maccall_test.go`, `maccallgen_test.go`)
+  need clang and no Mac. See "The calling convention, on Linux" below.
+
 All of them are named `TestMacOS...`:
 
     go test -run '^TestMacOS' .
@@ -30,12 +33,50 @@ A change is tried on a Mac before it is merged in one of two ways.
 - On a Mac of your own, with Go and Apple's command line tools
   (`xcode-select --install`): check the branch out and run the command above.
 
+## The calling convention, on Linux
+
+macOS passes arguments otherwise than Linux does (#148; `abi.go` lists how),
+and a mistake there is silent: the program links and computes something else.
+The reference is clang, and clang writes the code of macOS into the object
+files of Linux when its target is named `arm64-apple-macos13-elf`. gaston has
+the same target, `--target=arm64-apple-macos-elf`, which is for these tests
+only: it writes an object file and links none. So a function of gaston and one
+of clang, both with the convention of macOS, are linked by gaston's linker and
+run on Linux, on arm64 or under QEMU. The programs call nothing of a C library
+but the two output functions of `testdata/abi/io.c`.
+
+- `TestMacOSCallInterop`: the programs of `testdata/abi`, which are also run
+  against gcc for Linux, and those of this directory, for every pair of gaston,
+  `clang -O0` and `clang -O2` as the caller and the one called.
+- `TestMacOSCallRandom`: functions with signatures made at random (integers of
+  every width, floats, `__int128`, structures of every kind, up to 14 declared
+  parameters, with and without `...`), called in both directions.
+  `GASTON_CALL_SEEDS=400` makes that many programs instead of 12.
+- `TestMacOSCallTestsSeeEachRule`: each rule is taken from gaston in turn, and
+  the test that is there for it must fail.
+- `TestMacOSNested`, `TestMacOSNoTrampoline`: nested functions, which have no
+  clang to compare with. X18 is not changed, and a nested function that would
+  need code on the stack is an error.
+- `TestMacOSTypesInCode`: `char`, `wchar_t` and `long double` in code and in
+  constants, against clang.
+
+They are skipped where there is no clang (`apt-get install clang`). The
+workflow "AMD64" installs it and sets `GASTON_REQUIRE_CLANG`, with which they
+fail instead.
+
+What these do not show is a program on a Mac, calling the C library of macOS:
+that needs the object files of macOS (#149) and the linker (#152).
+
 ## The files
 
 | File | What it is |
 |---|---|
 | `types.c` | Assertions about the types that macOS has differently from Linux: `char`, `wchar_t`, `long double`, `int64_t`. One file is right for both targets. gaston checks it for both; gcc checks the Linux half (`GASTON_CHECK_GCC=1`), and clang the macOS half on a Mac. |
 | `clang-macros.txt` | What Apple's clang predefines for `arm64-apple-macos13`, printed on a Mac. `TestMacOSMacrosAsClang` requires that each macro gaston predefines for macOS has the value in this list, but for the exceptions that `mac_test.go` names with their reasons. |
+
+| `extend_*.c`, `valist_*.c`, `odd_*.c` | Programs in two files, one compiled by gaston and one by clang, for `TestMacOSCallInterop`: who extends a narrow argument; a `va_list` that one starts and the other reads; an argument of 16-byte alignment after an odd number of registers. |
+| `nested.c`, `nested.want` | Nested functions, and whether X18 kept its value through them. |
+| `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 
 `clang-macros.txt` is not written by hand. The workflow keeps the list of each
 run as the artifact `clang-macros`; to take a newer one:
