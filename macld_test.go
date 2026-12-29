@@ -122,13 +122,18 @@ func nmLines(t *testing.T, path string) []string {
 		end := strings.Index(rest, ")")
 		place, rest := rest[1:end], strings.TrimSpace(rest[end+1:])
 		if place == "common" {
-			// "(common) (alignment 2^2)"
-			end = strings.Index(rest, ")")
+			// "(common) (alignment 2^2)"; an alignment of 1 is not said.
 			var log uint
-			fmt.Sscanf(rest[:end], "(alignment 2^%d", &log)
-			place, rest = fmt.Sprintf("common align %d", 1<<log), strings.TrimSpace(rest[end+1:])
+			if end = strings.Index(rest, ")"); strings.HasPrefix(rest, "(alignment") && end > 0 {
+				fmt.Sscanf(rest[:end], "(alignment 2^%d", &log)
+				rest = strings.TrimSpace(rest[end+1:])
+			}
+			place = fmt.Sprintf("common align %d", 1<<log)
 		}
 		words := strings.Fields(rest)
+		if len(words) == 0 {
+			t.Fatalf("llvm-nm %s: a line that is not understood: %q", path, line)
+		}
 		name := words[len(words)-1]
 		rest = " " + strings.Join(words[:len(words)-1], " ") + " "
 		l := fmt.Sprintf("%-16s (%s)", addr, place)
@@ -364,6 +369,26 @@ func TestMacOSReadObjects(t *testing.T) {
 		}
 	}
 	t.Logf("%d files, %d symbols, %d relocations", len(srcs), symbols, relocs)
+
+	// Tentative definitions, which clang writes with -fcommon: a size and
+	// an alignment in place of an address.
+	common := filepath.Join(dir, "common.c")
+	if err := os.WriteFile(common, []byte("char one;\nint four;\ndouble eight[3];\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clangMachO(t, common, common+".o", "-fcommon")
+	if obj, err := loadMacObject(common + ".o"); err != nil {
+		t.Error(err)
+	} else {
+		sameLines(t, "tentative definitions, and what llvm-nm says", symbolLines(obj), nmLines(t, common+".o"))
+		var sizes []string
+		for _, s := range obj.syms {
+			if s.kind == macCommon {
+				sizes = append(sizes, fmt.Sprintf("%s %d bytes, aligned %d", s.name, s.value, s.align))
+			}
+		}
+		sameLines(t, "tentative definitions", sizes, []string{"_one 1 bytes, aligned 1", "_four 4 bytes, aligned 4", "_eight 24 bytes, aligned 8"})
+	}
 
 	// The addends of data, which no tool prints, of reader.c.
 	for _, cc := range ccs {
