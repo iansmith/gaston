@@ -32,6 +32,7 @@ This is the state of version 1.2, of 29 December 2026: what gaston does, what it
 - **It assembles.** `asm` statements, `asm` at file scope and `.s` and `.S` files are assembled by gaston itself, with the instructions of NEON and of the cryptography extensions. OpenSSL, GMP and Mbed TLS are built with their assembly, and the intrinsics of `<arm_neon.h>` and `<arm_acle.h>` are there.
 - **It links.** Static executables, and with `-musl` also shared libraries, position-independent executables and programs that `dlopen`. `-r` links objects into one object. What it links has a symbol table, so `nm`, `objdump` and valgrind name the functions.
 - **It runs on AMD64 Linux and on macOS on Apple silicon too**, as a cross compiler, and writes the same bytes there. What it writes is still a program for arm64 Linux, which neither of those machines runs by itself.
+- **Programs for macOS are being worked on and cannot be made yet** ([#144](https://github.com/iansmith/gaston/issues/144)). `--target=arm64-apple-macos` chooses that target, with the types and predefined macros of macOS on Apple silicon; for now a file is only preprocessed and checked with it (`-E`, `-fsyntax-only`, `-M`), and any command that needs code is an error that says so.
 
 ### What it compiles and tests correctly
 

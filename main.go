@@ -88,6 +88,12 @@ flags:
   --param <n>=<v>   an optimizer parameter of GCC 13: accepted, nothing is done
   --help            print this
   -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)
+  --target=arm64-apple-macos[<version>]
+                    the target for macOS, which is not finished: a file is
+                    preprocessed and checked (-E, -fsyntax-only, -M) and no code
+                    is written. Also -target <name>; -arch arm64 and
+                    -mmacos-version-min=<version> go with it. The oldest macOS
+                    is 13. Without it the target is Linux
   -musl             compile and link for musl, from the sysroot beside gaston
   --sysroot <dir>   the sysroot of -musl (or $GASTON_SYSROOT), as written by
                     'go run ./cmd/muslbuild -install <dir>'; without -musl, the
@@ -141,6 +147,10 @@ func main() {
 		if !warnOpts.inhibit {
 			fmt.Fprintf(os.Stderr, "gaston: warning: %s\n", note)
 		}
+	}
+	if err := opts.notWrittenForMacOS(); err != nil {
+		fmt.Fprintf(os.Stderr, "gaston: error: %v\n", err)
+		os.Exit(1)
 	}
 	if opts.linkerVersion {
 		// Meson needs "GNU" here to know that the options are GNU ld's.

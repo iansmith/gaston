@@ -7,12 +7,23 @@ import (
 )
 
 // literalPrefixes maps the encoding prefix of a string literal to the type of
-// its elements. wchar_t is unsigned int in AAPCS64.
+// its elements. That of L is wchar_t, which prefixElem asks the target for:
+// unsigned int in AAPCS64.
 var literalPrefixes = map[string]TypeKind{
 	"L":  TypeUnsignedInt,
 	"U":  TypeUnsignedInt,
 	"u":  TypeUnsignedShort,
 	"u8": TypeChar,
+}
+
+// prefixElem returns the type of the elements that an encoding prefix gives a
+// literal, and whether the word is such a prefix.
+func prefixElem(prefix string) (TypeKind, bool) {
+	if prefix == "L" {
+		return targetSystem.wchar, true
+	}
+	elem, ok := literalPrefixes[prefix]
+	return elem, ok
 }
 
 // literalElem returns the type of the elements of a string literal with the
@@ -24,7 +35,8 @@ func literalElem(prefix string) TypeKind {
 	case prefix == "u8" && cStd.version >= c2x:
 		return TypeUnsignedChar
 	}
-	return literalPrefixes[prefix]
+	elem, _ := prefixElem(prefix)
+	return elem
 }
 
 // scanString scans a string literal and the ones adjacent to it, starting at

@@ -557,7 +557,8 @@ func charConstantWarning(prefixed bool, n int) string {
 }
 
 // charConstant reads a character constant, at its opening quote. Without a
-// prefix it is an int: one byte or, with a warning, up to four, the first in
+// prefix it is an int: one byte, with the sign that char has, or, with a
+// warning, up to four, the first in
 // the highest place, and a universal character name is the bytes of its UTF-8
 // form. With L, u or U it has the type of the prefix and the value of its last
 // element, where a character is one element, or two of 16 bits if it does not
@@ -633,8 +634,11 @@ func (l *lexer) charConstant(lval *yySymType) int {
 		return NUM
 	}
 	if prefixed {
-		if lval.ival &= 0xffffffff; elem == TypeUnsignedShort {
+		switch lval.ival &= 0xffffffff; elem {
+		case TypeUnsignedShort:
 			lval.ival &= 0xffff
+		case TypeInt: // a wchar_t that is signed
+			lval.ival = int(int32(lval.ival))
 		}
 		lval.kind, lval.flag = elem, false
 		return NUM
@@ -645,8 +649,8 @@ func (l *lexer) charConstant(lval *yySymType) int {
 			v = v<<8 | uint32(c)&0xff
 		}
 		lval.ival = int(int32(v))
-	} else {
-		lval.ival &= 0xff
+	} else if lval.ival &= 0xff; targetSystem.charSigned {
+		lval.ival = int(int8(lval.ival)) // the value of a char, as an int
 	}
 	return CHAR_LIT
 }
@@ -660,7 +664,7 @@ func (l *lexer) charPrefix() (elem TypeKind, prefixed bool) {
 	for start > 0 && (isLetter(l.src[start-1]) || isDigit(l.src[start-1])) {
 		start--
 	}
-	elem, prefixed = literalPrefixes[l.src[start:l.pos]]
+	elem, prefixed = prefixElem(l.src[start:l.pos])
 	return elem, prefixed && encodingPrefix(l.src[start:l.pos], '\'')
 }
 

@@ -11,7 +11,7 @@ const (
 	TypeVoid          TypeKind = iota
 	TypeInt                    // int scalar (4-byte LP64)
 	TypeIntArray               // int[] — pointer when a param, inline storage when a local
-	TypeChar                   // plain char (1-byte integer; see plainCharSigned)
+	TypeChar                   // plain char (1-byte integer; signed or not as the target says)
 	TypeCharPtr                // char* — pointer to char (used for string literals; legacy alias for TypePtr+TypeChar pointee)
 	TypeUnsignedInt            // unsigned int (4-byte LP64, unsigned)
 	TypeUnsignedChar           // unsigned char
@@ -123,7 +123,7 @@ func ctypeIsVoidPtr(ct *CType) bool {
 func isUnsignedType(t TypeKind) bool {
 	switch t {
 	case TypeChar:
-		return !plainCharSigned
+		return !targetSystem.charSigned
 	case TypeBool, TypeUnsignedChar, TypeUnsignedShort, TypeUnsignedInt, TypeUnsignedLong, TypeUint128:
 		return true
 	}
