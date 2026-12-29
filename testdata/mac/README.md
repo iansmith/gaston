@@ -1,0 +1,59 @@
+# Tests of the target for macOS
+
+gaston is written and tested on arm64 Linux. A program for macOS does not run
+there, and Apple's compiler and SDK are on Macs only. So the tests of the
+target for macOS (umbrella #144) are of two kinds, and `mac_test.go` in the
+root has both.
+
+- **Tests that need no Mac** look at what gaston writes: the predefined macros,
+  the types, and, when it writes them, the object files and programs, which Go's
+  `debug/macho` reads. They run with all the other tests, on Linux first.
+- **Tests that need a Mac** call `needMac`. They ask the clang of the Mac, which
+  is the reference there as gcc is on Linux, and later they will link with
+  Apple's SDK and run what was made. They are skipped where there is no Mac.
+
+All of them are named `TestMacOS...`:
+
+    go test -run '^TestMacOS' .
+
+## On a Mac
+
+The workflow "macOS target" (`.github/workflows/macos.yml`) runs that command on
+one of GitHub's Macs with Apple silicon, for every pull request and every push
+to master. It sets `GASTON_REQUIRE_MAC`, with which a test that needs a Mac
+fails where it would be skipped.
+
+A change is tried on a Mac before it is merged in one of two ways.
+
+- Open a pull request, or push to one. The workflow runs, and its log has what
+  each test said (`go test -v`).
+- On a Mac of your own, with Go and Apple's command line tools
+  (`xcode-select --install`): check the branch out and run the command above.
+
+## The files
+
+| File | What it is |
+|---|---|
+| `types.c` | Assertions about the types that macOS has differently from Linux: `char`, `wchar_t`, `long double`, `int64_t`. One file is right for both targets. gaston checks it for both; gcc checks the Linux half (`GASTON_CHECK_GCC=1`), and clang the macOS half on a Mac. |
+| `clang-macros.txt` | What Apple's clang predefines for `arm64-apple-macos13`, printed on a Mac. `TestMacOSMacrosAsClang` requires that each macro gaston predefines for macOS has the value in this list, but for the exceptions that `mac_test.go` names with their reasons. |
+
+`clang-macros.txt` is not written by hand. The workflow keeps the list of each
+run as the artifact `clang-macros`; to take a newer one:
+
+    gh run download <run> -n clang-macros -D testdata/mac
+
+`TestMacOSLiveMacros` compares with the clang of the Mac that it runs on, so a
+list that has grown old is noticed there.
+
+## Not here yet
+
+These come with the tickets that make something for them to test.
+
+- Tests of the structure of object files and programs with `debug/macho` (#149,
+  #154), and what Apple's tools say of them: `otool -l`, `nm`, `dyld_info`,
+  `codesign --verify`.
+- A list of our own of a few functions of the C library (a `.tbd` file), so
+  that the linker has something to link with on Linux, where the SDK is not
+  (#153).
+- A mode of `cmd/conformance` for this target, with clang as the reference and
+  a baseline of its own (#159).

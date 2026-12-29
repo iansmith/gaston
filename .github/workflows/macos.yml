@@ -1,0 +1,65 @@
+# The target for macOS (GAST-144), tested on a Mac.
+#
+# gaston is written and tested on arm64 Linux. A program for macOS does not run
+# there, and Apple's compiler and SDK are on Macs only. The tests of the target
+# that need no Mac run on Linux with all the others. This workflow runs them on
+# one of GitHub's Macs with Apple silicon, together with the tests that do need
+# one (needMac in mac_test.go): there clang is the reference, as gcc is on
+# Linux. GASTON_REQUIRE_MAC makes such a test fail where it would be skipped.
+#
+# "What clang predefines" is kept as the artifact "clang-macros": it is where
+# testdata/mac/clang-macros.txt comes from (testdata/mac/README.md).
+name: macOS target
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: on a Mac
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Machine
+        run: |
+          uname -mrs
+          sw_vers
+          go version
+          clang --version
+          xcrun --show-sdk-path
+          xcrun --show-sdk-version
+      - name: What clang predefines
+        run: |
+          {
+            echo "/* clang -target arm64-apple-macos13 -std=gnu17 -E -dM -x c /dev/null | LC_ALL=C sort"
+            echo "   $(clang --version | head -1), on macOS $(sw_vers -productVersion). */"
+            clang -target arm64-apple-macos13 -std=gnu17 -E -dM -x c /dev/null | LC_ALL=C sort
+          } > clang-macros.txt
+          wc -l clang-macros.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clang-macros
+          path: clang-macros.txt
+          if-no-files-found: error
+      - name: gaston and its tests compile on macOS
+        run: |
+          go build ./...
+          go vet .
+      - name: Tests of the target for macOS
+        env:
+          GASTON_REQUIRE_MAC: 1
+        run: go test -count=1 -run '^TestMacOS' -v .
