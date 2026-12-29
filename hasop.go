@@ -89,7 +89,7 @@ func hasAttribute(op, scope, name string) int {
 		name = name[2 : n-2]
 	}
 	_, acts := attrKinds[name]
-	gnu := acts || name == "mode" || name == "vector_size" || ignoredAttrs[name]
+	gnu := acts || name == "mode" || name == "vector_size" || ignoredAttrs[name] || macosAttr(name)
 	switch {
 	case scope == "gnu" || scope == "__gnu__":
 		if gnu && !(cStd.strict && cStd.version < c2x) {

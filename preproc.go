@@ -3931,7 +3931,12 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		p.errorAt(line, "#error %s", spell(rest))
 
 	case "warning":
-		p.warnAt(line, "#warning %s", spell(rest))
+		// A header of the SDK of macOS that says it is out of date says so
+		// to those who work on the system, as a compiler's warnings in the
+		// headers of a system are not shown.
+		if !(targetSystem.macos && f.system) {
+			p.warnAt(line, "#warning %s", spell(rest))
+		}
 
 	case "pragma":
 		p.base = append(p.base, p.pragma(rest, line)...) // the line is at its end
@@ -4005,10 +4010,14 @@ func (p *preprocessor) lineDirective(f *ppFile, dir string, toks []ppTok, line i
 
 // pragmaOperator executes _Pragma("..."), of which the first token was read.
 func (p *preprocessor) pragmaOperator(op ppTok) {
+	// The operand is read with its macros expanded, as GCC reads it:
+	// _Pragma(STR(omp parallel)) is of a macro that makes the string.
 	p.collecting = true
 	open, str, end := p.next(), ppTok{}, ppTok{}
 	if open.is("(") {
+		p.collecting = false
 		str = p.next()
+		p.collecting = true
 		end = p.next()
 	}
 	p.collecting = false
@@ -4274,6 +4283,10 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 			p.errorAt(line, "#%s %q: file not found (%s)", dir, name, runtimeHint)
 			return
 		}
+		if hint := macHeaders.noSDKHint(); hint != "" && !quoted {
+			p.errorAt(line, "#%s %q: file not found (%s)", dir, name, hint)
+			return
+		}
 		p.errorAt(line, "#%s %q: file not found", dir, name)
 		return
 	}
@@ -4284,7 +4297,11 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 		p.deps = append(p.deps, depFile{found.name, found.system})
 	}
 	if found.info == nil {
-		p.pushFile(found.builtin, found.name, "", noSearch)
+		from := noSearch
+		if targetSystem.macos {
+			from = found.dir // so that #include_next goes on behind it
+		}
+		p.pushFile(found.builtin, found.name, "", from)
 		p.files[len(p.files)-1].system = true
 		p.entered()
 		return
@@ -4372,11 +4389,27 @@ func (p *preprocessor) findHeader(name string, quoted, next, fromCwd bool) (foun
 	if found, ok := search(first, after); ok {
 		return found, true
 	}
-	if text, ok := p.builtinHeader(name); ok && first <= after {
-		return foundFile{name: "<" + name + ">", builtin: text, system: true}, true
+	// #include_next in a built-in header does not find the header again.
+	fromBuiltin := next && f.pathDir != noSearch && f.path == ""
+	if text, ok := p.builtinHeader(name); ok && first <= after && !fromBuiltin {
+		found := foundFile{name: "<" + name + ">", builtin: text, system: true}
+		if targetSystem.macos {
+			// #include_next in it goes on with what is behind the built-in
+			// headers: <stdint.h> of the SDK behind gaston's.
+			found.dir = after - 1
+		}
+		return found, true
 	}
 	if found, ok := search(max(first, after), len(p.includePaths)); ok {
 		return found, true
+	}
+	if targetSystem.macos {
+		// <Name/header.h> of a framework.
+		if path, ok := frameworkHeader(macHeaders.frameworkDirs(), name); ok {
+			found, ok := try(path, noSearch)
+			found.system = true
+			return found, ok
+		}
 	}
 	return foundFile{name: "<" + name + ">"}, false
 }
@@ -4463,7 +4496,23 @@ var hasOperators = map[string]struct{ include, defined, value bool }{
 
 // isDefined reports whether #ifdef takes name for a macro.
 func (p *preprocessor) isDefined(name string) bool {
-	return p.defines[name] != nil || hasOperators[name].defined && !p.undefined[name]
+	return p.defines[name] != nil || (hasOperators[name].defined || macosOperator(name)) && !p.undefined[name]
+}
+
+// macosOperator reports whether name is one of the two operators of clang
+// that GCC does not have, for macOS, where #ifdef finds them.
+//
+// The headers of macOS are written for clang. What they have for another
+// compiler is behind "defined(__has_feature)", and it is not kept up: macros
+// that the branch for clang defines are missing in the other
+// (API_DEPRECATED_END). And a header that defines __has_feature for itself,
+// as many do, moves all that is read after it to the branch for clang, with
+// half of the macros from the other. So for macOS gaston has the operators
+// from the start. It has none of the features: each answer is 0, and the
+// branch for clang is then the one of a clang without them, which asks for
+// attributes only.
+func macosOperator(name string) bool {
+	return targetSystem.macos && (name == "__has_feature" || name == "__has_extension")
 }
 
 // expandCondition expands the macros in a #if expression and replaces the
@@ -4942,6 +4991,14 @@ func guardHeader(name, content string) string {
 // builtinHeader returns the virtual content of a standard header, unless
 // -nostdinc removed the built-in headers.
 func (p *preprocessor) builtinHeader(filename string) (string, bool) {
+	if targetSystem.macos {
+		// The compiler's own headers for macOS, and no library's (sdk.go).
+		content, ok := macosHeaders[filename]
+		if !macHeaders.own {
+			ok = false
+		}
+		return guardHeader(filename, longDoubleMacros(content)), ok
+	}
 	if p.noStdInc {
 		return "", false
 	}

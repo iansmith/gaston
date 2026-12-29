@@ -221,6 +221,9 @@ func main() {
 		}
 	}
 
+	// The headers of the SDK of macOS are behind the compiler's own (sdk.go).
+	search.after = append(search.after, macHeaders.includeDirs()...)
+
 	if opts.undef {
 		defines = append(undefineTarget(), defines...)
 	}

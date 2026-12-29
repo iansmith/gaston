@@ -400,3 +400,42 @@ func TestDecimalConstantsPragma(t *testing.T) {
 		}
 	}
 }
+
+// TestPragmaOperatorOfMacro: the operand of _Pragma is read with its macros
+// expanded, as GCC reads it, so that a macro can make the string. The headers
+// of macOS write their pragmas so (GAST-147).
+func TestPragmaOperatorOfMacro(t *testing.T) {
+	dir := tree(t, map[string]string{"p.c": `#define S2(x) #x
+#define S(x) S2(x)
+#define HOW pack(push, 1)
+_Pragma(S(HOW))
+struct p { char a; int b; };
+_Pragma(S(pack(pop)))
+_Static_assert(sizeof(struct p) == 5, "packed by _Pragma of a macro");
+#define P(x) _Pragma(#x)
+P(pack(push, 2)) struct q { char a; int b; }; P(pack(pop))
+_Static_assert(sizeof(struct q) == 6, "packed by _Pragma in a macro");
+struct r { char a; int b; };
+_Static_assert(sizeof(struct r) == 8, "and no more after the pop");
+_Pragma(S2(message("said")))
+`, "bad.c": "#define TWO \"pack(1)\" \"pack()\"\n_Pragma(TWO)\n_Pragma(name)\n"})
+	bin := driverBin(t)
+	if r := runIn(t, dir, bin, "-fsyntax-only", "p.c"); r.status != 0 || r.stderr != "p.c:13: note: '#pragma message: said'\n" {
+		t.Errorf("p.c: status %d and %q, want the message of line 13 and no more", r.status, r.stderr)
+	}
+	// What the macros make is to be one string.
+	r := runIn(t, dir, bin, "-fsyntax-only", "bad.c")
+	for _, want := range []string{"bad.c:2: _Pragma takes a parenthesized string literal", "bad.c:3: _Pragma takes a parenthesized string literal"} {
+		if r.status != 1 || !strings.Contains(r.stderr, want) {
+			t.Errorf("bad.c: status %d and %q, want %q", r.status, r.stderr, want)
+		}
+	}
+	if checkGcc() {
+		for _, name := range []string{"p.c", "bad.c"} {
+			g, c := runIn(t, dir, bin, "-fsyntax-only", name), runIn(t, dir, "gcc", "-fsyntax-only", name)
+			if g.status != c.status {
+				t.Errorf("%s: gaston's status is %d, gcc's %d\n%s", name, g.status, c.status, c.stderr)
+			}
+		}
+	}
+}

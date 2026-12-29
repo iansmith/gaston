@@ -80,8 +80,35 @@ yet, so a program is linked by the `cc` of the Mac: `macho_test.go`.
   functions of `TestMacOSCallRandom` as real programs of macOS, and
   `libc_*.c`, which calls `printf`, `vprintf` and `sscanf` of the C library.
 
-`include/` has a `<stdarg.h>` and a `<stddef.h>` for these programs until
-gaston has headers of its own for macOS (#147).
+## The headers
+
+The headers of a program for macOS are Apple's, of the SDK, and the SDK is on
+Macs only (#147, `sdk.go`). gaston looks for it as clang does: `-isysroot`,
+then `$SDKROOT`, then `xcrun --show-sdk-path`, then the place of the command
+line tools. The headers that are a compiler's own (`<stdarg.h>`,
+`<stddef.h>`, `<float.h>`, `<arm_neon.h>` and the like) are in the binary, in
+`macos/include`, and are searched before the SDK's.
+
+- On Linux, `TestMacOSSDKSearch` makes an SDK of its own in a temporary
+  directory. Nothing in it is Apple's: it has what the search looks at, and
+  what Apple's headers write that is not ISO C, each as they write it (the
+  availability macros, `__asm` names, nullability, `#pragma clang`).
+  What a run on a Mac finds missing is added there, so that it is tested on
+  Linux from then on.
+- On a Mac, `TestMacOSSDKHeaders` compiles each header of `usr/include` and
+  `usr/include/sys` of the SDK alone, and gaston has nothing to say of any
+  that clang takes. Two that clang cannot take without blocks are named in
+  the log and left out.
+- On a Mac, `TestMacOSSDKLayout` (`maclayout_test.go`) makes a program for
+  each of five groups of headers. It prints the size and alignment of their
+  types, where the members are, and their constants: about 1,000 lines, and
+  gaston's program prints what clang's prints. A name in its lists that the
+  SDK does not have fails the test, since it would compare nothing.
+
+To the headers gaston is GCC 13 and not clang: it does not define `__clang__`
+or `__BLOCKS__`. It does say that `__has_feature` is defined, with 0 for
+every feature, because the headers keep only that branch up
+(`macosOperator` in `preproc.go` has the reason).
 
 ## The files
 
@@ -89,7 +116,6 @@ gaston has headers of its own for macOS (#147).
 |---|---|
 | `types.c` | Assertions about the types that macOS has differently from Linux: `char`, `wchar_t`, `long double`, `int64_t`. One file is right for both targets. gaston checks it for both; gcc checks the Linux half (`GASTON_CHECK_GCC=1`), and clang the macOS half on a Mac. |
 | `clang-macros.txt` | What Apple's clang predefines for `arm64-apple-macos13`, printed on a Mac. `TestMacOSMacrosAsClang` requires that each macro gaston predefines for macOS has the value in this list, but for the exceptions that `mac_test.go` names with their reasons. |
-
 | `extend_*.c`, `valist_*.c`, `odd_*.c` | Programs in two files, one compiled by gaston and one by clang, for `TestMacOSCallInterop`: who extends a narrow argument; a `va_list` that one starts and the other reads; an argument of 16-byte alignment after an odd number of registers. |
 | `object.c` | One of each thing that an object file of macOS says otherwise than one of Linux, for `TestMacOSObjectFile`. |
 | `hello.c`, `libc_*.c` | Programs that call the C library of macOS; on a Mac only. |

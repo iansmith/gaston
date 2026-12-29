@@ -113,7 +113,7 @@ func TestMacOSTargetOptions(t *testing.T) {
 		{mac + "-elf -asm a.c", 1, "", "-asm"},
 		{mac + "-elf -musl -c a.c", 1, "", "-musl"},
 		// The headers of gaston's C libraries are not those of macOS.
-		{mac + " -E stdio.c", 1, "", "stdio.h"},
+		{mac + " -nostdinc -E stdio.c", 1, "", "stdio.h"},
 
 		// What is for Linux only.
 		{mac + " -musl -E a.c", 1, "", "-musl: musl is a C library for Linux"},
@@ -309,7 +309,9 @@ var macOnlyGaston = regexp.MustCompile(`^(` +
 	`__U?INT(8|16|32|64|MAX)_C\(c\)|__(LONG_LONG|SCHAR)_WIDTH__|__SIG_ATOMIC_(MIN|TYPE)__|` +
 	`__(WCHAR|WINT)_MIN__|__ARM_ARCH_8A|__ARM_ALIGN_MAX_PWR|` +
 	// gaston's: its name, the types of 128 bits, and two functions that are macros.
-	`__GASTON__|__U?INT128_TYPE__|__builtin_copysignl\(x,y\)|__builtin_issignalingl\(x\)` +
+	`__GASTON__|__U?INT128_TYPE__|__builtin_copysignl\(x,y\)|__builtin_issignalingl\(x\)|` +
+	// What is a word of the language to clang (target.go).
+	`_Nullable|_Nonnull|_Null_unspecified|_Nullable_result|__private_extern__` +
 	`)$`)
 
 var (

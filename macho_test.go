@@ -133,6 +133,18 @@ func machoBuildVersion(t *testing.T, f *macho.File) (platform, minos uint32) {
 	return
 }
 
+// machoSDKVersion is the version of the SDK in LC_BUILD_VERSION.
+func machoSDKVersion(t *testing.T, f *macho.File) uint32 {
+	t.Helper()
+	for _, l := range f.Loads {
+		if raw := l.Raw(); binary.LittleEndian.Uint32(raw) == 0x32 {
+			return binary.LittleEndian.Uint32(raw[16:])
+		}
+	}
+	t.Fatal("no LC_BUILD_VERSION")
+	return 0
+}
+
 func diffMaps[V comparable](t *testing.T, what string, got, want map[string]V) {
 	t.Helper()
 	for _, k := range slices.Sorted(maps.Keys(want)) {
@@ -368,14 +380,8 @@ func machoLinker() string {
 // abiGastonMachO is gaston's driver writing an object file of macOS.
 func abiGastonMachO(t *testing.T) abiCC {
 	bin := driverBin(t)
-	// <stdarg.h> and <stddef.h>, which gaston has none of for macOS before
-	// GAST-147.
-	include, err := filepath.Abs("testdata/mac/include")
-	if err != nil {
-		t.Fatal(err)
-	}
 	return abiCC{"gaston", func(src, obj string) error {
-		out, err := exec.Command(bin, macTarget, "-c", "-w", "-DGASTON", "-I", include, "-o", obj, src).CombinedOutput()
+		out, err := exec.Command(bin, macTarget, "-c", "-w", "-DGASTON", "-o", obj, src).CombinedOutput()
 		if err != nil || len(out) > 0 {
 			return fmt.Errorf("gaston: %v\n%s", err, out)
 		}
