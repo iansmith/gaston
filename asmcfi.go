@@ -129,6 +129,22 @@ func cfiOffset(reg, off int64) []byte {
 	return uleb(cfaOffsetExtended, reg, n)
 }
 
+// cfiAdvance is the instruction that says that what follows holds n units of
+// code further on.
+func cfiAdvance(n int64) []byte {
+	switch {
+	case n == 0:
+		return nil
+	case n < 0x40:
+		return []byte{0x40 | byte(n)}
+	case n < 0x100:
+		return []byte{cfaAdvance1, byte(n)}
+	case n < 0x10000:
+		return binary.LittleEndian.AppendUint16([]byte{cfaAdvance1 + 1}, uint16(n))
+	}
+	return binary.LittleEndian.AppendUint32([]byte{cfaAdvance1 + 2}, uint32(n))
+}
+
 func cfiDefOffset(off int64) []byte {
 	if off < 0 {
 		return append([]byte{cfaDefOffsetSF}, asmLEB(off/cfiDataAlign, true, 0)...)
@@ -502,16 +518,8 @@ func (a *assembler) frameTable(name string, eh bool) {
 					return
 				}
 				if n := (op.at.address() - at) / 4; n > 0 {
-					switch at = op.at.address(); {
-					case n < 0x40:
-						a.emit([]byte{0x40 | byte(n)})
-					case n < 0x100:
-						a.emit([]byte{cfaAdvance1, byte(n)})
-					case n < 0x10000:
-						a.emit(binary.LittleEndian.AppendUint16([]byte{cfaAdvance1 + 1}, uint16(n)))
-					default:
-						a.emit(binary.LittleEndian.AppendUint32([]byte{cfaAdvance1 + 2}, uint32(n)))
-					}
+					at = op.at.address()
+					a.emit(cfiAdvance(int64(n)))
 				}
 				a.emit(op.code)
 			}

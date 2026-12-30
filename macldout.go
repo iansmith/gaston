@@ -32,8 +32,8 @@
 //
 // The sections of the object files are joined whole, in the order of the
 // command: nothing is merged (two equal string literals stay two) and nothing
-// that is not referred to is left out. What a debugger and the unwinder read
-// is not copied (GAST-160).
+// that is not referred to is left out. What a debugger reads is not copied.
+// What the unwinder reads is made into one table (macldunwind.go).
 //
 // A library that programs are linked with (-dylib) and a plug-in that a
 // program loads when it runs (-bundle) are the same file with three
@@ -203,6 +203,7 @@ type macImage struct {
 	exportOnly, exportNot macNameSet
 	linkedit              macOutSegment
 	edit                  macEdit
+	unwind                macUnwind // the table for the unwinder (macldunwind.go)
 }
 
 const (
@@ -275,17 +276,9 @@ func macBuildProgram(link *macLink, opts macLinkOptions) (*macImage, []byte, err
 
 // macLinked reports whether a section of an object file is part of the
 // program. What a debugger reads stays in the object files, as with the
-// linker of a Mac; the tables for the unwinder are not made yet (GAST-160),
-// and without them what they are made from is of no use.
-func macLinked(s *macSection) bool {
-	switch {
-	case s.debug():
-		return false
-	case s.seg == "__LD" && s.name == "__compact_unwind", s.seg == "__TEXT" && s.name == "__eh_frame":
-		return false
-	}
-	return true
-}
+// linker of a Mac. __LD,__compact_unwind is among that by its attributes:
+// the linker makes the table for the unwinder of it (macldunwind.go).
+func macLinked(s *macSection) bool { return !s.debug() }
 
 // macOutName is the segment and the name that a section of an object file has
 // in the program. The constants that hold addresses are of __DATA in an
@@ -381,6 +374,10 @@ func (im *macImage) collect() error {
 				}
 			}
 		}
+	}
+	// The table for the unwinder, whose routines have entries in the GOT.
+	if err := im.collectUnwind(); err != nil {
+		return err
 	}
 	if n := len(im.stubs.refs); n > 0 {
 		im.stubs.sec = im.section("__TEXT", "__stubs", machoSecSymbolStubs|machoSecCode)
@@ -508,6 +505,10 @@ func macSectionRank(o *macOutSection) int {
 		return -2
 	case o.kind() == machoSecSymbolStubs, o.kind() == machoSecNonLazyPointers:
 		return -1
+	case o.seg == "__TEXT" && o.name == "__unwind_info":
+		return 1 // after the constants, as the linker of a Mac has them
+	case o.seg == machoEHFrame.seg && o.name == machoEHFrame.name:
+		return 2
 	case o.kind() == machoSecTLVVariables:
 		return 1
 	case o.kind() == machoSecTLVPointers:
@@ -761,7 +762,7 @@ func (im *macImage) fill() error {
 			im.fixups = append(im.fixups, macFixup{addr: at, target: addr})
 		}
 	}
-	return nil
+	return im.fillUnwind()
 }
 
 // sectionAt is the written section that has the address addr.

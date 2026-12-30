@@ -396,6 +396,9 @@ type machoNotes struct {
 	// the groups of instructions that a linker may shorten (.loh).
 	regions []machoRegion
 	hints   []machoHint
+	// frames are the frames of the functions of the C code, by the names
+	// of the object writer, for the unwinder (machounwind.go).
+	frames map[string]machoFrame
 }
 
 // machoPlace is a place in a section, which has the name that the object
@@ -661,6 +664,36 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 		vars.sec.size = uint64(len(vars.sec.data))
 		sections = append(sections, vars.sec)
 		syms = append(syms, vars.boot)
+	}
+	// What an unwinder needs of the functions of the C code, in the order of
+	// the code (machounwind.go).
+	var framed []machoFramed
+	for i, s := range elfSyms {
+		if fr, ok := notes.frames[s.Name]; ok && bySym[i] != nil && bySym[i].sect != nil {
+			framed = append(framed, machoFramed{bySym[i], fr})
+		}
+	}
+	if len(framed) > 0 {
+		slices.SortFunc(framed, func(a, b machoFramed) int {
+			return cmp.Or(cmp.Compare(slices.Index(sections, a.sym.sect), slices.Index(sections, b.sym.sect)), cmp.Compare(a.sym.value, b.sym.value))
+		})
+		var unwind [2]*machoSection
+		for i, kind := range []machoSectionKind{machoCompactUnwind, machoEHFrame} {
+			name := [2]string{kind.seg, kind.name}
+			if byName[name] == nil {
+				byName[name] = &machoSection{machoSectionKind: kind, data: []byte{}}
+			}
+			unwind[i] = byName[name]
+			unwind[i].align = max(unwind[i].align, 8)
+		}
+		if start := machoUnwind(framed, unwind[0], unwind[1]); start != nil {
+			syms = append(syms, start)
+		}
+		for _, sec := range unwind {
+			if sec.size > 0 && !slices.Contains(sections, sec) {
+				sections = append(sections, sec)
+			}
+		}
 	}
 	// The sections that the file holds no bytes of are the last ones. Those
 	// of a file of assembly stay in the order they began in, as an assembler

@@ -328,6 +328,7 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 	if f.align > 16 {
 		g.storeMem(TypeLong, regX16, regSP, f.entrySP)
 	}
+	g.framed = len(g.cb.instrs)
 
 	// A struct returned in memory: X8 holds the caller's destination. Save it
 	// before any inner call can clobber it.

@@ -180,13 +180,22 @@ var pointerArraySections = []struct {
 // the assembly of the file says of an object file for macOS is returned, nil
 // if it has none or the target is another.
 func genObjectTo(irp *IRProgram, w io.Writer) (*machoNotes, error) {
+	// What an unwinder of macOS needs of each function, by the name of
+	// its symbol (machounwind.go).
+	var frames map[string]machoFrame
+	if targetSystem.format == formatMachO {
+		frames = map[string]machoFrame{}
+	}
 	if len(irp.FileAsm)+len(irp.Asms) == 0 {
-		return nil, genCObject(irp, nil, w)
+		if err := genCObject(irp, nil, frames, w); err != nil || frames == nil {
+			return nil, err
+		}
+		return &machoNotes{frames: frames}, nil
 	}
 	// Assembler text goes in between (asmunit.go).
 	unit := newAsmUnit(irp.FileAsm)
 	var c bytes.Buffer
-	if err := genCObject(irp, unit, &c); err != nil {
+	if err := genCObject(irp, unit, frames, &c); err != nil {
 		return nil, err
 	}
 	object, err := unit.merge(c.Bytes())
@@ -194,12 +203,17 @@ func genObjectTo(irp *IRProgram, w io.Writer) (*machoNotes, error) {
 		return nil, err
 	}
 	_, err = w.Write(object)
-	return unit.notes(), err
+	notes := unit.notes()
+	if notes != nil {
+		notes.frames = frames
+	}
+	return notes, err
 }
 
 // genCObject writes the object of the C code. The text of asm statements that
-// are not instructions only goes to unit, and room for it is left.
-func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
+// are not instructions only goes to unit, and room for it is left. frames
+// gets the frame of each function, if it is not nil.
+func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w io.Writer) error {
 	refs := newSymbolRefs(irp) // pic.go
 	// ── partition globals ──────────────────────────────────────────────────
 	// Only locally-defined (non-extern) globals get storage.
@@ -428,6 +442,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 		structDefs:    irp.StructDefs,
 		unit:          unit,
 		asms:          irp.Asms,
+		frames:        frames,
 	}
 
 	for _, fn := range defaultFuncs {
