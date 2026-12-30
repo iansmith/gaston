@@ -963,6 +963,11 @@ func linkedPrograms(t *testing.T, dir string) map[string][]string {
 		programs["interop-"+name] = []string{one(abiClangMachO("-O0"), "testdata/abi/io.c"),
 			one(gaston, "testdata/abi/"+name+"_caller.c"), one(clang, "testdata/abi/"+name+"_callee.c")}
 	}
+	// Thread-local variables (GAST-150), of gaston alone and shared with
+	// clang's code in both directions.
+	for name, ccs := range map[string][2]abiCC{"threads": {gaston, gaston}, "threads-clang-other": {gaston, clang}, "threads-clang-main": {clang, gaston}} {
+		programs[name] = []string{one(ccs[0], macThreadSources[0]), one(ccs[1], macThreadSources[1])}
+	}
 	return programs
 }
 

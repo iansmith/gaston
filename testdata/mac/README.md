@@ -82,6 +82,30 @@ the same programs linked by gaston.
   functions of `TestMacOSCallRandom` as real programs of macOS, and
   `libc_*.c`, which calls `printf`, `vprintf` and `sscanf` of the C library.
 
+## Thread-local variables
+
+`mactls_test.go` (GAST-150). macOS has no distance from a thread pointer: a
+thread-local variable has a descriptor of three words, and the code calls the
+function that the descriptor names to get the address of the thread's copy.
+
+- The program is `tls_main.c` with `tls_other.c`: four threads and the first
+  one write their own copies of variables that begin with a value and as
+  zero, of the same file, of the other file and of one function. What it
+  prints is `tls.want`. Nothing in it depends on the system: it is what the
+  program prints on Linux compiled by gcc, by clang and by gaston.
+- `TestMacOSThreadObject`, on any host: the sections (`__thread_data`,
+  `__thread_vars`, `__thread_bss`), the symbols and the descriptors are those
+  of clang's object file, and the code reaches the same variables by the same
+  two relocations.
+- `TestMacOSLinkPrograms` links the program on any host, with both files of
+  gaston and with one of clang in each direction.
+- `TestMacOSRunThreads` and `TestMacOSLinkRunsThreads`, on a Mac: the program
+  with each file compiled by gaston, by clang `-O0` and by clang `-O2`, linked
+  by the `cc` of the Mac and by gaston, prints `tls.want` in all nine
+  pairings; the one of clang alone is among them.
+- `TestMacOSThreadErrors`: the address of such a variable is no constant, and
+  the variable cannot be put in a section of the program's choosing.
+
 ## The headers
 
 The headers of a program for macOS are Apple's, of the SDK, and the SDK is on
@@ -169,7 +193,7 @@ No Linux runs what it writes, so on Linux the tests read it.
   without a first value; a constructor; tentative definitions; a weak
   definition and a weak reference; a hidden symbol; an archive; a distance
   between symbols and a distance to the table of addresses, in assembly.
-  gaston does not compile `link_main.c` itself yet (#150, #151).
+  gaston does not compile `link_main.c` itself yet (#151).
 - `ld/linksdk` is a second SDK of the tests' own, with the symbols of
   `libSystem` that these programs need.
 - `TestMacOSLinkSameBytes` links object files that the repository keeps
@@ -231,6 +255,7 @@ On a Mac the programs run.
 | `ld/link_main.c`, `ld/link_other.c`, `ld/link_asm.s`, `ld/link_member.c`, `ld/link_unused.c` | A program with one of each thing that the linker has to get right when it writes a program; it prints what it finds. clang compiles it. |
 | `ld/linksdk/` | A second SDK of the tests' own, for the programs that the linker writes. |
 | `ld/apple/` | Archives, object files and libraries that Apple's tools made on a Mac. |
+| `tls_main.c`, `tls_other.c`, `tls.want` | Thread-local variables in four threads, in two files that two compilers may compile, and what the program prints. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 
 `clang-macros.txt` is not written by hand. The workflow keeps the list of each
@@ -246,8 +271,7 @@ list that has grown old is noticed there.
 These come with the tickets that make something for them to test.
 
 - Tables for the unwinder (#160), libraries and plug-ins as what the linker
-  writes (#156), and thread-local variables and constructors in what gaston
-  compiles (#150, #151): the linker takes those two from clang's object
-  files today.
+  writes (#156), and constructors in what gaston compiles (#151): the linker
+  takes those from clang's object files today.
 - A mode of `cmd/conformance` for this target, with clang as the reference and
   a baseline of its own (#159).

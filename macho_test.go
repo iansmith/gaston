@@ -87,7 +87,7 @@ func machoRelocs(t *testing.T, f *macho.File) map[string]int {
 		last := uint32(1 << 31)
 		for i, r := range sec.Relocs {
 			name := machoRelocNames[r.Type]
-			pcrel := r.Type == 2 || r.Type == 3 || r.Type == 5
+			pcrel := r.Type == 2 || r.Type == 3 || r.Type == 5 || r.Type == 8
 			size := uint8(2)
 			if r.Type == 0 {
 				size = 3
@@ -346,7 +346,6 @@ func TestMacOSObjectFile(t *testing.T) {
 func TestMacOSObjectNotYet(t *testing.T) {
 	bin := driverBin(t)
 	for _, tt := range []struct{ name, src, args, want string }{
-		{"thread", "__thread int t; int f(void) { return t; }", "-c", "thread-local variables are not written for macOS yet (GAST-150)"},
 		{"constructor", "__attribute__((constructor)) static void up(void) { }", "-c", "constructors and destructors are not written for macOS yet (GAST-151)"},
 		{"section", "__attribute__((section(\"mine\"))) int x = 1;", "-c", "section 'mine': a section that the program names is not written for macOS yet (GAST-151)"},
 	} {

@@ -48,6 +48,7 @@ const (
 	tlsGlobalDynamic tlsModel = iota // a call through a descriptor (TLSDESC)
 	tlsInitialExec                   // the offset from the thread pointer is in the GOT
 	tlsLocalExec                     // the offset is a constant
+	tlsVariable                      // macOS: a call through the descriptor of the variable (emitThreadAddrTLV)
 )
 
 var tlsModelNames = map[string]tlsModel{
@@ -248,6 +249,9 @@ func (ref tlsRef) relocs() []codeReloc {
 		return []codeReloc{{0, rAArch64TLSDescAdrPage21}, {1, rAArch64TLSDescLd64Lo12}, {2, rAArch64TLSDescAddLo12}, {3, rAArch64TLSDescCall}}
 	case tlsInitialExec:
 		return []codeReloc{{0, rAArch64TLSIEAdrPage21}, {1, rAArch64TLSIELd64Lo12NC}}
+	case tlsVariable:
+		// What the object writer for macOS makes of them is in macho.go.
+		return []codeReloc{{0, rAArch64TLSDescAdrPage21}, {1, rAArch64TLSDescLd64Lo12}}
 	}
 	return []codeReloc{{0, rAArch64TLSLEAddHi12}, {1, rAArch64TLSLEAddLo12NC}}
 }
@@ -303,4 +307,27 @@ func (cb *codeBuilder) emitThreadAddrIE(name string) {
 	cb.emit(encADRP(regX9, 0))
 	cb.emit(encLDRuoff(regX9, regX9, 0))
 	cb.emit(encADDreg(regX9, regX9, regX17))
+}
+
+// emitThreadAddrTLV is the access of macOS, which has no distance from a
+// thread pointer. A thread-local variable there has a descriptor of three
+// words (macho.go writes it), and the first is the address of a function of
+// the system that returns the address of the calling thread's copy when it is
+// called with the address of the descriptor in X0. The descriptor is reached
+// through a word that the linker makes, as an address in the GOT is.
+//
+// The function keeps every register but X0, X16, X17 and the link register:
+// clang holds values in all the others across the call, the vector registers
+// in full, so the system is bound to it. X0 may hold an argument or an operand
+// here and is kept on the stack; the result is in X9 like that of the other
+// models.
+func (cb *codeBuilder) emitThreadAddrTLV(name string) {
+	cb.emit(encSTRpre(regX0, regSP, -16))
+	cb.tlsRefs = append(cb.tlsRefs, tlsRef{len(cb.instrs), name, tlsVariable})
+	cb.emit(encADRP(regX0, 0))
+	cb.emit(encLDRuoff(regX0, regX0, 0))
+	cb.emit(encLDRuoff(regX9, regX0, 0))
+	cb.emit(encBLR(regX9))
+	cb.emit(encMOVreg(regX9, regX0))
+	cb.emit(encLDRpost(regX0, regSP, 16))
 }

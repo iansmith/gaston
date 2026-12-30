@@ -158,7 +158,8 @@ type macReloc struct {
 	minus *macSymbol
 }
 
-// The relocations of arm64 that the writer of object files does not make.
+// The relocations of arm64 that macho.go has no number for: those that the
+// writer of object files does not make, and those of a thread-local variable.
 const (
 	machoRelSubtractor    = 1  // ARM64_RELOC_SUBTRACTOR
 	machoRelPointerToGot  = 7  // ARM64_RELOC_POINTER_TO_GOT
