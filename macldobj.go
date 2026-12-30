@@ -6,8 +6,8 @@
 // only a list of what they export (macldtbd.go, maclddylib.go). The linker
 // for Linux (linker.go) has a model of an input that is ELF's, with its four
 // kinds of section and its relocations; the one for macOS has its own, here,
-// and its own way from the inputs to the symbols (macldresolve.go). Nothing
-// is written yet: that is GAST-154.
+// its own way from the inputs to the symbols (macldresolve.go), and its own
+// way from there to a program (macldout.go).
 //
 // A Mach-O object file says of a relocation less than an ELF one does, and
 // spreads it: the addend of a reference from code is a relocation of its own
@@ -70,6 +70,11 @@ type macSection struct {
 	size      uint64
 	data      []byte // nil for one that is zeros (S_ZEROFILL)
 	relocs    []macReloc
+	// Where the section is in the program (macldout.go): out is the
+	// section of the program that it is part of, nil for one that is not
+	// linked, and outOff where it begins there.
+	out    *macOutSection
+	outOff uint64
 }
 
 // The types of section that the linker tells apart, and attributes.
