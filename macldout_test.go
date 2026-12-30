@@ -1528,7 +1528,7 @@ func TestMacOSLinkRuns(t *testing.T) {
 	// system does otherwise. Nothing signs the directory of an ad hoc
 	// signature, so the test sets them in a copy; the digests stay the
 	// linker's. That copy must run, and the same copy with a byte changed
-	// is the program that shows whether the system reads the digests.
+	// must not: that is what shows that the system reads the digests.
 	strict, ccStrict := strictSignature(t, hello, filepath.Join(dir, "strict")), strictSignature(t, ccHello, filepath.Join(dir, "strict-cc"))
 	same("held to its signature", strict, ccStrict)
 	for _, prog := range []string{strict, ccStrict} {
@@ -1541,7 +1541,16 @@ func TestMacOSLinkRuns(t *testing.T) {
 		v := runIn(t, dir, "codesign", "--verify", "--verbose=4", prog)
 		t.Logf("codesign --verify %s: status %d %s", filepath.Base(prog), v.status, strings.TrimSpace(v.stdout+v.stderr))
 	}
-	same("held to its signature, with a byte changed", changedCopy(strict, "strict-changed"), changedCopy(ccStrict, "strict-changed-cc"))
+	if got, want := runProgram(t, strict), "hello\nhello from gaston on macOS: 42 1.5 alone\n"; got != want {
+		t.Errorf("held to its signature the program prints %q, want %q", got, want)
+	}
+	strictBad := changedCopy(strict, "strict-changed")
+	same("held to its signature, with a byte changed", strictBad, changedCopy(ccStrict, "strict-changed-cc"))
+	// This one is asked of every Mac: the system stops the program, so it
+	// reads the digests that gaston's linker wrote.
+	if ran, said := tries(strictBad); ran {
+		t.Errorf("held to its signature, with a byte changed, the program %s", said)
+	}
 
 	// strip changes the file, and signs it again since the linker said
 	// that the signature was its own.
