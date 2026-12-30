@@ -121,6 +121,10 @@ func TestMacOSCallInterop(t *testing.T) {
 		"extend", // who extends an argument and a result that is narrower than int
 		"valist", // a va_list that one compiler starts and the other reads
 		"odd",    // an argument of 16-byte alignment after an odd number of registers
+		// And two of how a structure is laid out, which is the convention
+		// too: both sides must find a member where the other put it.
+		"nameless",  // bit-fields without a name
+		"overalign", // bit-fields of a type that is aligned beyond its size
 	} {
 		t.Run(name, func(t *testing.T) {
 			macInterop(t, ccs, "testdata/mac/"+name+"_caller.c", "testdata/mac/"+name+"_callee.c")
@@ -229,6 +233,8 @@ func TestMacOSCallTestsSeeEachRule(t *testing.T) {
 		{"the unnamed arguments are on the stack", func(s *system) { s.variadicOnStack, s.vaListPointer = false, false }, "valist"},
 		{"an argument on the stack takes its own size", func(s *system) { s.packedStackArgs = false }, "extend"},
 		{"an argument of 16-byte alignment starts in any register", func(s *system) { s.wideInOddReg = false }, "odd"},
+		{"an unnamed bit-field does not align its structure", func(s *system) { s.unnamedBitsNoAlign = false }, "nameless"},
+		{"a bit-field of an over-aligned type stays where it fits", func(s *system) { s.overAlignedBitsFit = false }, "overalign"},
 	} {
 		t.Run(tt.test, func(t *testing.T) {
 			without := *macosELFSystem

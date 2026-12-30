@@ -376,12 +376,19 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			}
 			unit := size * 8
 			_, align, _ := layoutOf(typeOf(child), defs)
+			// raise is what the bit-field's alignment does for the struct's. An
+			// unnamed one moves what follows it and, on macOS, does no more.
+			raise := func(a int) {
+				if child.Name != "" || !targetSystem.unnamedBitsNoAlign {
+					sd.Align = max(sd.Align, a)
+				}
+			}
 			if child.BitWidth < 0 { // ":0" closes the container; no packing changes where
 				align = max(align, child.Align) // its own aligned attribute
 				pos, bit = alignUp(bytes(), align), 0
 				run.end(pos)
 				end = max(end, pos)
-				sd.Align = max(sd.Align, align)
+				raise(align)
 				continue
 			}
 			if child.BitWidth > unit {
@@ -396,7 +403,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				// every alignment.
 				own := limitAlign(child.Align, n.Pack)
 				pos, bit = alignUp(bytes(), own), 0
-				sd.Align = max(sd.Align, own)
+				raise(own)
 			}
 			if n.Pack > 0 {
 				// Under #pragma pack gcc puts a bit-field at the next bit,
@@ -404,27 +411,32 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				// counts for the struct.
 				f.fixedOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
-				sd.Align = max(sd.Align, limitAlign(align, n.Pack))
+				raise(limitAlign(align, n.Pack))
 			} else if packed {
 				f.fixedOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
 			} else if align != size {
 				// gcc's rule for a type with another alignment: the field may
-				// touch as many aligned units as fit in the type.
-				if start := pos%align*8 + bit; alignUp(start+child.BitWidth, align*8) > size/align*align*8 {
+				// touch as many aligned units as fit in the type. clang's, which
+				// is the rule on macOS, differs for a type aligned beyond its
+				// size: from the boundary before, the field must end in the type.
+				start := pos%align*8 + bit
+				moves := alignUp(start+child.BitWidth, align*8) > size/align*align*8
+				if targetSystem.overAlignedBitsFit {
+					moves = start+child.BitWidth > unit
+				}
+				if moves {
 					pos, bit = alignUp(bytes(), align), 0
 				}
 				f.fixedOffset, f.BitOffset = pos, bit
 				f.IsPackedBits = true
-				sd.Align = max(sd.Align, align)
+				raise(align)
 			} else {
 				if pos%size*8+bit+child.BitWidth > unit {
 					pos, bit = alignUp(bytes(), size), 0
 				}
 				f.fixedOffset, f.BitOffset = pos/size*size, pos%size*8+bit
-				if size > sd.Align {
-					sd.Align = size
-				}
+				raise(size)
 			}
 			bit += child.BitWidth
 			pos, bit = pos+bit/8, bit%8

@@ -66,6 +66,21 @@ _Static_assert(sizeof(__INT_FAST32_TYPE__) == (MAC ? 4 : 8), "__INT_FAST32_TYPE_
 _Static_assert(__INT_FAST16_MAX__ == (MAC ? 0x7fff : 0x7fffffffffffffff), "__INT_FAST16_MAX__");
 _Static_assert(__UINT_FAST32_MAX__ == (MAC ? 0xffffffffu : 0xffffffffffffffffu), "__UINT_FAST32_MAX__");
 
+/* A bit-field without a name moves what follows it to a boundary of its type
+   on both. By AAPCS64 it aligns its structure as well; on macOS it does not. */
+struct zero { char c; int : 0; char d; };
+struct gap { char c; long long : 3; char d; };
+_Static_assert(__builtin_offsetof(struct zero, d) == 4, "what follows an unnamed bit-field of no width");
+_Static_assert(sizeof(struct zero) == (MAC ? 5 : 8), "the size around an unnamed bit-field of no width");
+_Static_assert(_Alignof(struct zero) == (MAC ? 1 : 4), "the alignment around an unnamed bit-field of no width");
+_Static_assert(sizeof(struct gap) == (MAC ? 3 : 8) && _Alignof(struct gap) == (MAC ? 1 : 8), "an unnamed bit-field");
+/* A bit-field of a type that is aligned beyond its size: gcc begins it at the
+   next boundary, and clang, whose rule is that of macOS, where it still fits. */
+typedef int over __attribute__((aligned(8)));
+struct fits { char c; over x : 3; char d; };
+_Static_assert(__builtin_offsetof(struct fits, d) == (MAC ? 2 : 9), "a bit-field of an over-aligned type");
+_Static_assert(sizeof(struct fits) == (MAC ? 8 : 16) && _Alignof(struct fits) == 8, "a bit-field of an over-aligned type");
+
 /* What both have. */
 _Static_assert(SAME((__SIZE_TYPE__)0, unsigned long), "size_t");
 _Static_assert(SAME((__PTRDIFF_TYPE__)0, long), "ptrdiff_t");

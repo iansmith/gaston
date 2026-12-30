@@ -37,6 +37,13 @@ type system struct {
 	charSigned   bool     // plain char has the values of signed char
 	wchar        TypeKind // wchar_t, and the elements of L"..."
 	longDouble64 bool     // long double is double, in 8 bytes
+	// unnamedBitsNoAlign: a bit-field without a name does not raise the
+	// alignment of its structure, as it does by AAPCS64 (layout.go).
+	unnamedBitsNoAlign bool
+	// overAlignedBitsFit: a bit-field of a type that is aligned beyond its
+	// size stays where the last one ended if, from the boundary before, it ends
+	// in the type: clang's rule, where gcc's begins at the next boundary.
+	overAlignedBitsFit bool
 
 	// The calling convention where it leaves AAPCS64 (GAST-148; abi.go has
 	// what each means for an argument).
@@ -72,7 +79,7 @@ var linuxSystem = &system{name: "Linux", format: formatELF, wchar: TypeUnsignedI
 
 var macosSystem = &system{
 	name: "macOS", macos: true, format: formatMachO, symbolPrefix: "_",
-	charSigned: true, wchar: TypeInt, longDouble64: true,
+	charSigned: true, wchar: TypeInt, longDouble64: true, unnamedBitsNoAlign: true, overAlignedBitsFit: true,
 	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, callerExtends: true, x18Reserved: true,
 	wideInOddReg: true, noTrampolines: true, threadDescriptors: true, atexitDestructors: true, inlineAtomics: true,
 	alwaysPIC: true,
