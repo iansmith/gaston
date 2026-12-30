@@ -189,8 +189,18 @@ On a Mac the programs run.
 - `TestMacOSLinkRuns` is M2 of #144: `gaston hello.c -o hello` with no tool of
   Apple's, and the program prints its lines. Apple's tools read it (`otool`,
   `nm`, `size`, `dyld_info`), and `codesign --verify` takes its signature,
-  which `codesign -d` shows as ad hoc and signed by the linker. With one byte
-  changed the system does not run it; after `strip` it runs.
+  which `codesign -d` shows as ad hoc and signed by the linker. After `strip`
+  it runs.
+- What the system makes of the signature is asked beside the same program
+  linked by `cc`: with one byte of a string changed, and linked with no
+  signature at all (`-Wl,-no_adhoc_codesign`). `codesign --verify` must
+  refuse all four, and the system must do with gaston's what it does with
+  `cc`'s. Whether it runs them is not asked, because it is not the same
+  everywhere: the Mac of the CI has System Integrity Protection off (the test
+  logs `csrutil status`), and runs all four. So the CI shows that the
+  signature is right, and does not show that the system needs it. A Mac as
+  Apple ships it is expected to refuse all four, and no run of these tests
+  has been on one yet.
 - `TestMacOSLinkRunsFeatures`: `ld/link_*`, compiled by the clang of the Mac,
   prints the same linked by gaston as linked by `cc`.
 - `TestMacOSLinkRunsInterop`, `TestMacOSLinkRunsRandom`,
