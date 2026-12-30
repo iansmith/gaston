@@ -9,6 +9,7 @@ set -eu
 
 # The directories that are asked for; all of them if none is.
 ONLY=" $* "
+KNOWN=" "
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SRC=$ROOT/third-party/programs/src
@@ -64,6 +65,7 @@ download() {
 
 # fetch <directory the tarball unpacks to> <file name> <sha256> <url>
 fetch() {
+	KNOWN="$KNOWN$1 "
 	case $ONLY in "  " | *" $1 "*) ;; *) return 0 ;; esac
 	dir=$1 tarball=$DL/$2 sum=$3
 	if ! echo "$sum  $tarball" | sha256sum -c - >/dev/null 2>&1; then
@@ -293,3 +295,8 @@ fetch gc-8.2.12 gc-8.2.12.tar.gz \
 fetch pkgconf-3.0.11 pkgconf-3.0.11.tar.xz \
 	d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4 \
 	https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz
+
+# What was asked for and is none of these.
+for asked in "$@"; do
+	case $KNOWN in *" $asked "*) ;; *) die "$asked: not a directory of sources that this script fetches" ;; esac
+done

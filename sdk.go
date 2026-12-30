@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -113,24 +115,38 @@ func macRuntimeArchive(sdk string) string {
 	if toolchain == "" {
 		return ""
 	}
-	// The directory has the number of clang's version.
+	// The directory has the number of clang's version: the highest, where
+	// there are two.
 	found, _ := filepath.Glob(filepath.Join(toolchain, "usr/lib/clang/*/lib/darwin/libclang_rt.osx.a"))
+	clang := func(archive string) int {
+		v, _ := parseOSVersion(filepath.Base(strings.TrimSuffix(archive, "/lib/darwin/libclang_rt.osx.a")))
+		return v.number()
+	}
 	if len(found) == 0 {
 		return ""
 	}
-	return found[len(found)-1]
+	return slices.MaxFunc(found, func(a, b string) int { return cmp.Compare(clang(a), clang(b)) })
 }
 
 // macToolchain is the toolchain that an SDK belongs to, where Apple's tools
-// are; "" where there is no SDK.
+// are; "" where there is no SDK, or the SDK is not in the directory "SDKs"
+// of a toolchain: beside an SDK that is anywhere else are the tools of
+// anything.
 func macToolchain(sdk string) string {
 	if sdk == "" {
 		return ""
 	}
+	if abs, err := filepath.Abs(sdk); err == nil {
+		sdk = abs
+	}
 	if real, err := filepath.EvalSymlinks(sdk); err == nil {
 		sdk = real // MacOSX.sdk is a link to the directory of a version
 	}
-	toolchain := filepath.Dir(filepath.Dir(sdk))
+	sdks := filepath.Dir(sdk)
+	if filepath.Base(sdks) != "SDKs" {
+		return ""
+	}
+	toolchain := filepath.Dir(sdks)
 	if developer, ok := strings.CutSuffix(toolchain, "/Platforms/MacOSX.platform/Developer"); ok {
 		toolchain = filepath.Join(developer, "Toolchains/XcodeDefault.xctoolchain")
 	}

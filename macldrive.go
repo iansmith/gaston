@@ -374,11 +374,13 @@ func (o *options) noInputs() bool {
 }
 
 // macLinkSDK is the SDK that a link of the command looks for the libraries
-// of the system in, where -syslibroot names none: that of the headers; else
+// of the system in: what -syslibroot names; else that of the headers; else
 // what -isysroot names, since -nostdinc keeps the headers of an SDK away and
 // not its libraries; else the one that is found.
 func (o *options) macLinkSDK() (dir string, version osVersion, err error) {
 	switch dir := o.target.isysroot; {
+	case o.macPlan.sysroot != "":
+		return o.macPlan.sysroot, o.macPlan.sdk, nil
 	case macHeaders.dir != "":
 		return macHeaders.dir, macHeaders.version, nil
 	case dir != "" && isDir(dir):
@@ -426,11 +428,9 @@ func (o *options) linkMacOS(outFile string, compiled map[string][]byte) error {
 	opts.warn = func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "gaston: warning: linker: %s\n", fmt.Sprintf(format, args...))
 	}
-	if opts.sysroot == "" {
-		var err error
-		if opts.sysroot, opts.sdk, err = o.macLinkSDK(); err != nil {
-			return err
-		}
+	var err error
+	if opts.sysroot, opts.sdk, err = o.macLinkSDK(); err != nil {
+		return err
 	}
 	opts.runtime = !opts.noSystem // as with cc
 	for i := range opts.inputs {

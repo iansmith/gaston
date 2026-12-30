@@ -91,7 +91,11 @@ func (o *options) answer() {
 	// the toolchain that it belongs to.
 	sdk := ""
 	if targetSystem.format == formatMachO {
-		sdk, _, _ = o.macLinkSDK()
+		var err error
+		if sdk, _, err = o.macLinkSDK(); err != nil && o.target.isysroot != "" {
+			// A link would stop here. The answer is that of no SDK.
+			fmt.Fprintf(os.Stderr, "gaston: warning: %v\n", err)
+		}
 	}
 	switch o.query {
 	case "dumpversion", "dumpfullversion":
@@ -107,6 +111,8 @@ func (o *options) answer() {
 		// linker looks without being told.
 		if targetSystem.format == formatMachO {
 			fmt.Printf("programs: =\nlibraries: =%s\n", strings.Join(macSystemLibDirs(sdk), ":"))
+		} else {
+			fmt.Println() // as before there was an answer for macOS
 		}
 	case "print-multi-os-directory", "print-multi-directory":
 		fmt.Println(".") // there is one set of libraries

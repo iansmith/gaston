@@ -13,6 +13,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -228,6 +229,10 @@ var linuxFeatures = map[string]string{
 
 // nativeTarget returns the architecture of the processor that gaston runs on.
 func nativeTarget() armTarget {
+	if runtime.GOOS == "darwin" {
+		// Which Mac it is, is not asked: each has what the first has.
+		return cpuTarget(macDefaultCPU)
+	}
 	t := archTarget("armv8-a")
 	info, err := os.ReadFile("/proc/cpuinfo")
 	if err != nil {
@@ -444,7 +449,10 @@ func (t armTarget) targetAttribute(s string) (_ armTarget, errs []string) {
 		}
 		switch {
 		case (name == "arch" || name == "cpu" || name == "tune") && given:
-			if first == "native" || !slices.Contains(strings.Fields(list), first) || name == "tune" && first != value {
+			// The processors of Macs have names for macOS, as with -mcpu=.
+			_, apple := appleCPUs[first]
+			known := slices.Contains(strings.Fields(list), first) || apple && name != "arch" && targetSystem.macos
+			if first == "native" || !known || name == "tune" && first != value {
 				return t, []string{fmt.Sprintf("invalid name '%s' in 'target(\"%s=\")' pragma or attribute", value, name), invalid}
 			}
 			switch name {

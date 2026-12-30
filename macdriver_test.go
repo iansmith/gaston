@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -200,6 +201,16 @@ func TestMacOSDefaultProcessor(t *testing.T) {
 	if got := features("-mcpu=apple-m1+nocrypto"); slices.Contains(got, "AES") || !slices.Contains(got, "ATOMICS") {
 		t.Errorf("-mcpu=apple-m1+nocrypto has %v", got)
 	}
+	// The processor of the machine is on a Mac no less than the first.
+	if got := features("-mcpu=native"); runtime.GOOS == "darwin" && !slices.Equal(got, m1) {
+		t.Errorf("-mcpu=native has %v, and the default %v", got, m1)
+	}
+	// A function takes the names that the command takes, for macOS.
+	dir := tree(t, map[string]string{"f.c": "__attribute__((target(\"cpu=apple-m2\"))) int f(void) { return 1; }\n"})
+	ranClean(t, macCommandIn(t, dir)("-c", "f.c"))
+	if r := runIn(t, dir, driverBin(t), "-c", "f.c"); r.status == 0 || !strings.Contains(r.stderr, "invalid name 'apple-m2'") {
+		t.Errorf("for Linux: status %d, said %q", r.status, r.stderr)
+	}
 }
 
 // mesonAppleLinker is what Meson concludes from the two commands by which it
@@ -353,6 +364,9 @@ func TestMacOSForceLoad(t *testing.T) {
 		{"main.o libm.a libo.a -Wl,-all_load", true, true},
 		// Named twice, the members are taken once.
 		{"main.o -Wl,-force_load,libm.a libm.a -L. -lm", true, false},
+		{"main.o -Wl,-force_load,libm.a -Wl,-force_load,libm.a", true, false},
+		{"main.o libm.a -Wl,-force_load,libm.a", true, false},
+		{"main.o -all_load libm.a -L. -lm -lm ./libm.a", true, false},
 		// A library is made of all of them, and exports them.
 		{"-dynamiclib -Wl,-force_load,libm.a -Wl,-force_load,libo.a", true, true},
 	} {
@@ -434,6 +448,39 @@ func TestMacOSRuntimeArchive(t *testing.T) {
 		if r := run(q); r.status != 0 || strings.TrimSpace(r.stdout) != want {
 			t.Errorf("%s: status %d, printed %q, want %s", q, r.status, r.stdout, want)
 		}
+	}
+	// Of two versions of clang the archive is that of the later one, and
+	// 9 is not later than 17.
+	older := filepath.Join(realTools, "usr/lib/clang/9.0.0/lib/darwin/libclang_rt.osx.a")
+	if err := os.MkdirAll(filepath.Dir(older), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(older, []byte("not an archive\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := run("-print-libgcc-file-name"); strings.TrimSpace(r.stdout) != real {
+		t.Errorf("with two versions of clang -print-libgcc-file-name prints %q, want %s", r.stdout, real)
+	}
+	// An SDK that is not in the directory SDKs of a toolchain has none:
+	// what is two directories above it is anything.
+	alone := filepath.Join(realTools, "usr/MacOSX.sdk")
+	if err := os.CopyFS(alone, os.DirFS(sdk)); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := macCommandFor(t, dir, macTarget, alone)
+	for q, want := range map[string]string{"-print-prog-name=ld": "ld", "-print-libgcc-file-name": ""} {
+		if r := elsewhere(q); r.status != 0 || strings.TrimSpace(r.stdout) != want {
+			t.Errorf("an SDK by itself, %s: status %d, printed %q, want %q", q, r.status, r.stdout, want)
+		}
+	}
+	// The answers are about the SDK of a link: -syslibroot names it, and
+	// an -isysroot that is no directory is told.
+	if r := elsewhere("-Wl,-syslibroot,"+filepath.Join(tools, "SDKs/MacOSX.sdk"), "-print-prog-name=ld"); strings.TrimSpace(r.stdout) != ld {
+		t.Errorf("with -syslibroot -print-prog-name=ld prints %q, want %s", r.stdout, ld)
+	}
+	if r := macCommandFor(t, dir, macTarget, filepath.Join(dir, "none"))("-print-search-dirs"); r.status != 0 ||
+		!strings.Contains(r.stderr, "there is no such directory") || r.stdout != "programs: =\nlibraries: =\n" {
+		t.Errorf("an -isysroot that is not there: status %d, printed %q, said %q", r.status, r.stdout, r.stderr)
 	}
 	// The program finds the function there, and printf in the library of
 	// the system, which comes first.

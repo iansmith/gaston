@@ -231,6 +231,9 @@ type macResolver struct {
 	// loaded are the libraries that are read, by path, so that one which
 	// two others hand on is one library.
 	loaded map[string]*macLibrary
+	// archives are the archives that are read, by the path of the file:
+	// one that is named twice is one archive, whose members are taken once.
+	archives map[string]*macArchive
 	// named are the libraries that the program names, by install name.
 	named map[string]bool
 	// weakLibs are those that the command links weakly.
@@ -241,7 +244,8 @@ type macResolver struct {
 // macResolve reads the inputs of a link and resolves its symbols.
 func macResolve(opts macLinkOptions) (*macLink, error) {
 	r := &macResolver{opts: opts, link: &macLink{globals: map[string]*macGlobal{}},
-		loaded: map[string]*macLibrary{}, named: map[string]bool{}, weakLibs: map[*macLibrary]bool{}}
+		loaded: map[string]*macLibrary{}, archives: map[string]*macArchive{},
+		named: map[string]bool{}, weakLibs: map[*macLibrary]bool{}}
 	r.link.weakLibs = r.weakLibs
 	// The command refers to these as a file would.
 	refer := func(by string, names []string) {
@@ -340,11 +344,23 @@ func (r *macResolver) addInput(in macInput, optional bool) error {
 	}
 	switch kind := macFileKind(path, data); kind {
 	case "archive":
-		ar, err := parseMacArchive(path, data)
-		if err != nil {
-			return err
+		// The file, however the command spells its path.
+		file := path
+		if real, err := filepath.EvalSymlinks(file); err == nil {
+			file = real
 		}
-		r.search = append(r.search, macSearch{archive: ar})
+		if abs, err := filepath.Abs(file); err == nil {
+			file = abs
+		}
+		ar := r.archives[file]
+		if ar == nil {
+			var err error
+			if ar, err = parseMacArchive(path, data); err != nil {
+				return err
+			}
+			r.archives[file] = ar
+			r.search = append(r.search, macSearch{archive: ar})
+		}
 		if in.all {
 			return r.takeAll(ar)
 		}
