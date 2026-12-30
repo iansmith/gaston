@@ -60,7 +60,8 @@ func fakes(t *testing.T) *config {
 		csmith: write("csmith", fakeCsmith), ref: write("cc", fakeRef), gaston: write("gaston", fakeGaston),
 		// Only what is about a limit has a short one: a loaded host must not
 		// turn another verdict into a timeout.
-		lib: dir, compile: time.Minute, refRun: time.Minute, ourRun: time.Minute,
+		link:    []string{"-musl", "-link", "-o", "gaston", "crt1.o", "p.o", "libmusl.a"},
+		compile: time.Minute, refRun: time.Minute, ourRun: time.Minute,
 	}
 }
 
@@ -105,12 +106,16 @@ func TestSeeds(t *testing.T) {
 	for _, keep := range []bool{false, true} {
 		dir := t.TempDir()
 		var out strings.Builder
-		counts, failed, err := cfg.seeds(&out, dir, 1, 3, 2, keep)
+		verdicts, err := cfg.seeds(&out, dir, 1, 3, 2, keep)
 		if err != nil {
 			t.Fatal(err)
 		}
+		counts, failed := count(verdicts)
 		if got := summary(counts); got != "3 seeds: 1 SAME, 1 REF-TIMEOUT, 1 COMPILE-FAIL" || failed != 1 {
 			t.Errorf("%s, %d failed", got, failed)
+		}
+		if got, want := string(results(verdicts)), "1 SAME\n2 REF-TIMEOUT\n3 COMPILE-FAIL\n"; got != want {
+			t.Errorf("results %q, want %q", got, want)
 		}
 		if !strings.Contains(out.String(), "3 COMPILE-FAIL") || strings.Contains(out.String(), "SAME") {
 			t.Errorf("printed %q", out.String())

@@ -10,6 +10,9 @@
 //	go run ./cmd/progtest -diff          # what changed since results.txt
 //	go run ./cmd/progtest -run 'lua|zlib'
 //
+// On a Mac, -macos does the same for the target for macOS, with the cc of the
+// Mac as the reference (macos.go).
+//
 // Every run works in a directory of its own, build/progtest/run.*, where it
 // stays until the next run has finished; build/progtest/last names it. A run
 // that does not finish leaves "last" as it was, so -no-build refuses a "last"
@@ -50,14 +53,23 @@ const (
 
 const suiteDir = "third-party/programs"
 
-// refFlags are gcc's. Contraction to fused multiply-add is off: gaston does
-// not contract, and the results of the two must be the same bytes.
-var refFlags = []string{"-static", "-std=gnu17", "-O0", "-w", "-ffp-contract=off"}
+// What a run for Linux has. forMacOS sets these for macOS (macos.go).
+var (
+	// refFlags are gcc's. Contraction to fused multiply-add is off: gaston
+	// does not contract, and the results of the two must be the same bytes.
+	refFlags = []string{"-static", "-std=gnu17", "-O0", "-w", "-ffp-contract=off"}
+	// refName is what a message calls the reference, and baseline the
+	// tracked results, a file of suiteDir.
+	refName  = "gcc"
+	baseline = "results.txt"
+	macos    bool
+)
 
 type config struct {
 	root, dir string // the repository and this run's directory
 	gaston    string
-	musl      string // muslbuild's outputs
+	target    []string // what gaston is given for the target and its headers
+	musl      string   // muslbuild's outputs
 	refCC     string
 	compile   time.Duration
 	timeout   time.Duration
@@ -78,8 +90,12 @@ func main() {
 		timeout = flag.Duration("timeout", 2*time.Minute, "time limit for one step of a workload")
 		compile = flag.Duration("compile-timeout", 10*time.Minute, "time limit for one compile or link")
 		noBuild = flag.Bool("no-build", false, "reuse the gaston and library of the last run that finished")
-		diff    = flag.Bool("diff", false, "compare with third-party/programs/results.txt; exit 1 if any program got worse")
+		diff    = flag.Bool("diff", false, "compare with third-party/programs/results.txt, or with -macos results-macos.txt; exit 1 if any program got worse")
 	)
+	flag.BoolFunc("macos", "on a Mac: build for macOS with gaston "+macTarget+", the programs that are ported to it; the reference is the cc of the Mac", func(string) error {
+		forMacOS()
+		return nil
+	})
 	objects := flag.String("objects", "", "build with gaston only, run nothing, and write a digest of every object and binary to this `file`, to compare hosts (see cmd/hostcheck)")
 	flag.Parse()
 
@@ -107,19 +123,28 @@ func main() {
 
 	cfg := &config{
 		root: root, dir: dir,
-		gaston:  filepath.Join(dir, "gaston"),
+		gaston: filepath.Join(dir, "gaston"),
+		// The program's include directories come before musl's, as in
+		// cmd/libctest.
+		target:  muslsrc.UserFlags(filepath.Join(root, "musl"), filepath.Join(root, "third-party", "musl", "overlay")),
 		musl:    filepath.Join(dir, "musl"),
 		refCC:   filepath.Join(root, "build", "musl-ref", "sysroot", "bin", "musl-gcc"),
 		compile: *compile, timeout: *timeout,
 		jobs: make(chan struct{}, max(*jobs, 1)),
 	}
-	if *objects != "" {
+	// What -no-build takes over from the last run.
+	kept := []string{"gaston", "musl/crt1.o", "musl/libmusl.a", stampFile}
+	all := programs()
+	if macos {
+		cfg.refCC, cfg.target = macCC, []string{macTarget}
+		kept, all = []string{"gaston", stampFile}, macPrograms()
+	} else if *objects != "" {
 		cfg.refCC = "gcc" // for the tools that write sources; any host's does
 	} else if _, err := os.Stat(cfg.refCC); err != nil {
 		fatalf("run third-party/musl/reference.sh first: %v", err)
 	}
 	var selected []program
-	for _, p := range programs() {
+	for _, p := range all {
 		if ok, err := regexp.MatchString(*runExpr, p.name); err != nil {
 			fatalf("-run: %v", err)
 		} else if ok {
@@ -135,7 +160,7 @@ func main() {
 	// Read before the run, which -o may point at the same file.
 	var tracked map[string]string
 	if *diff {
-		tracked = readResults(filepath.Join(root, suiteDir, "results.txt"))
+		tracked = readResults(filepath.Join(root, suiteDir, baseline))
 	}
 
 	// A run that stops early, by a failure or a panic, publishes nothing, so
@@ -148,14 +173,16 @@ func main() {
 			fatalf("-no-build: %v; run once without -no-build", err)
 		}
 		check(os.MkdirAll(cfg.musl, 0o755))
-		for _, name := range []string{"gaston", "musl/crt1.o", "musl/libmusl.a", stampFile} {
+		for _, name := range kept {
 			data, err := os.ReadFile(filepath.Join(last, name))
 			check(err)
 			check(rundir.WriteExecutable(filepath.Join(dir, name), data))
 		}
 	} else {
 		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
-		mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", cfg.musl, "-j", strconv.Itoa(max(*jobs, 1)))
+		if !macos {
+			mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", cfg.musl, "-j", strconv.Itoa(max(*jobs, 1)))
+		}
 		// Written last, and only if the sources are still those read above.
 		if after, err := sourceStamp(root); err != nil || after != stamp {
 			fatalf("the compiler's sources changed while they were built (%v)", err)
@@ -215,7 +242,7 @@ func (cfg *config) test(p program) result {
 
 	ref := cfg.build(p, src, filepath.Join(base, "ref"), false)
 	if len(ref.failures) > 0 {
-		fatalf("%s: the gcc build failed: %s", p.name, strings.Join(ref.failures, "\n"))
+		fatalf("%s: the %s build failed: %s", p.name, refName, strings.Join(ref.failures, "\n"))
 	}
 	// The reference runs twice: a workload whose output varies tests
 	// nothing.
@@ -224,20 +251,20 @@ func (cfg *config) test(p program) result {
 	for _, run := range []ran{want, again} {
 		for i, o := range run.steps {
 			if o.startErr != nil {
-				fatalf("%s: step %d (%s) of the gcc build could not be started: %v",
-					p.name, i+1, strings.Join(p.steps[i].argv, " "), o.startErr)
+				fatalf("%s: step %d (%s) of the %s build could not be started: %v",
+					p.name, i+1, strings.Join(p.steps[i].argv, " "), refName, o.startErr)
 			}
 		}
 	}
 	if d := differences(p, want, again); len(d) > 0 {
-		fatalf("%s: two runs of the gcc build differ: %s", p.name, strings.Join(d[0:1], ""))
+		fatalf("%s: two runs of the %s build differ: %s", p.name, refName, strings.Join(d[0:1], ""))
 	}
 	for i, o := range want.steps {
 		// A step that fails by accident would be matched by a gaston build
 		// that fails the same way, having checked nothing.
 		if o.timeout || o.signal != 0 || o.startErr != nil || (o.exit != 0) != p.steps[i].fails {
-			fatalf("%s: step %d (%s) of the gcc build: %s\n%s", p.name, i+1, strings.Join(p.steps[i].argv, " "),
-				o.describe(), clip(string(o.stderr)))
+			fatalf("%s: step %d (%s) of the %s build: %s\n%s", p.name, i+1, strings.Join(p.steps[i].argv, " "),
+				refName, o.describe(), clip(string(o.stderr)))
 		}
 	}
 
@@ -366,11 +393,7 @@ func (cfg *config) build(p program, src, dir string, useGaston bool) built {
 			cc, args := cfg.refCC, slices.Clone(refFlags)
 			args = append(args, common...)
 			if useGaston {
-				// The program's include directories come before musl's, as
-				// in cmd/libctest.
-				cc, args = cfg.gaston, slices.Clone(common)
-				args = append(args, muslsrc.UserFlags(filepath.Join(cfg.root, "musl"),
-					filepath.Join(cfg.root, "third-party", "musl", "overlay"))...)
+				cc, args = cfg.gaston, slices.Concat(common, cfg.target)
 			}
 			args = append(args, "-c", "-o", object(s), locate(s))
 			outcomes[i] = execute(objDir, cfg.compile, "", cc, args...)
@@ -406,8 +429,12 @@ func (cfg *config) build(p program, src, dir string, useGaston bool) built {
 }
 
 // link makes a static binary of objects with the linker and the C library of
-// one of the two builds.
+// one of the two builds. For macOS the library is the system's, and nothing
+// is static.
 func (cfg *config) link(useGaston bool, dir, out string, objs []string) outcome {
+	if useGaston && macos {
+		return execute(dir, cfg.compile, "", cfg.gaston, slices.Concat(cfg.target, []string{"-o", out}, objs)...)
+	}
 	if useGaston {
 		args := []string{"-musl", "-link", "-o", out, filepath.Join(cfg.musl, "crt1.o")}
 		args = append(append(args, objs...), filepath.Join(cfg.musl, "libmusl.a"))
@@ -484,7 +511,7 @@ func differences(p program, want, got ran) []string {
 
 // stepDifference says how two runs of a step differ; empty if they do not.
 func stepDifference(want, got outcome) string {
-	return namedDifference("gcc", "gaston", want, got)
+	return namedDifference(refName, "gaston", want, got)
 }
 
 // namedDifference is stepDifference of runs that are called first and second.
@@ -530,7 +557,7 @@ func firstDiff(want, got []byte) string {
 			b = g[i]
 		}
 		if !bytes.Equal(a, b) || i >= len(w) || i >= len(g) {
-			return fmt.Sprintf("line %d: gcc %q, gaston %q (%d and %d bytes)", i+1, clip(string(a)), clip(string(b)), len(want), len(got))
+			return fmt.Sprintf("line %d: %s %q, gaston %q (%d and %d bytes)", i+1, refName, clip(string(a)), clip(string(b)), len(want), len(got))
 		}
 	}
 	return ""
@@ -698,7 +725,7 @@ func compare(tracked map[string]string, results []result, whole bool) int {
 			fmt.Printf("worse: %s: not run\n", name)
 		}
 	}
-	fmt.Printf("against results.txt: %d worse\n", worse)
+	fmt.Printf("against %s: %d worse\n", baseline, worse)
 	return worse
 }
 
