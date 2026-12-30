@@ -6,6 +6,7 @@
 int printf(const char *, ...);
 int pthread_create(void **, const void *, void *(*)(void *), void *);
 int pthread_join(void *, void **);
+int sched_yield(void);
 
 __thread int counter = 100;       /* begins with a value; tls_other.c adds to it */
 __thread long zeroed;             /* begins as zero */
@@ -46,6 +47,11 @@ struct found {
 };
 static struct found found[5];
 
+/* Which threads have said where their copy of counter is. A thread's copy is
+   given back when the thread ends, and another thread may then get the same
+   memory, so each waits until all five have said it. */
+static volatile char said[5];
+
 static void *run(void *arg)
 {
 	long id = (long)arg, i;
@@ -81,6 +87,9 @@ static void *run(void *arg)
 	f->where = p;
 	spread(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 	f->zeroed += zeroed * 100000;
+	said[id] = 1;
+	while (!(said[0] && said[1] && said[2] && said[3] && said[4]))
+		sched_yield();
 	return f;
 }
 

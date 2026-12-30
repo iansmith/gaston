@@ -187,6 +187,20 @@ func TestMacOSThreadErrors(t *testing.T) {
 	}
 }
 
+// TestMacOSObjectOfNoSize: an object of no size has a symbol and an address,
+// thread-local or not, though its section has nothing in it.
+func TestMacOSObjectOfNoSize(t *testing.T) {
+	dir := tree(t, map[string]string{"a.c": "__thread int e[0];\nint z[0];\nint f(void) { return (int)sizeof e + (e == z); }\n"})
+	f, _ := machoObject(t, dir, "-w", "a.c")
+	kinds := machoKinds(f)
+	for name, want := range map[string]string{"_e": "(__DATA,__thread_vars) external", "_e" + machoThreadInit: "(__DATA,__thread_bss) non-external",
+		"_z": "(__DATA,__bss) external"} {
+		if kinds[name] != want {
+			t.Errorf("%s is %q, want %q", name, kinds[name], want)
+		}
+	}
+}
+
 // TestMacOSRunThreads: the program on a Mac. Each file is compiled once by
 // each compiler; every pairing of them is linked by the cc of the Mac and by
 // gaston, and prints tls.want.

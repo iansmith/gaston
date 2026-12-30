@@ -196,7 +196,14 @@ func machoFromELF(obj []byte) ([]byte, error) {
 		}
 	}
 
-	// The sections.
+	// The sections. One with nothing in it is left out, unless a symbol is
+	// there: an object of no size, as int e[0], has an address all the same.
+	named := make([]bool, len(f.Sections))
+	for _, s := range elfSyms {
+		if typ := elf.ST_TYPE(s.Info); typ != elf.STT_SECTION && typ != elf.STT_FILE && int(s.Section) < len(named) {
+			named[s.Section] = true
+		}
+	}
 	var sections []*machoSection
 	parts := make([][]machoPart, len(f.Sections))
 	for i, s := range f.Sections {
@@ -204,15 +211,16 @@ func machoFromELF(obj []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !ok || s.Size == 0 {
+		if !ok || s.Size == 0 && !named[i] {
 			continue
 		}
 		sec.size = s.Size
 		if !machoZeroType(sec.flags) {
-			if sec.data, err = s.Data(); err != nil {
+			data, err := s.Data()
+			if err != nil {
 				return nil, fmt.Errorf("the object file for macOS: section %s: %w", s.Name, err)
 			}
-			sec.data = slices.Clone(sec.data)
+			sec.data = append([]byte{}, data...) // not nil, which says that the file holds nothing of it
 		}
 		if s.Name == stdRodata && cstringEnd > 0 {
 			strs := &machoSection{seg: "__TEXT", name: "__cstring", flags: machoSecCStrings, align: 1,
