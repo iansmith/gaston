@@ -26,7 +26,7 @@ recipes=$(ls test/recipes | sed -n 's/\.t$//p' |
 	grep -Ev '^15-test_(gen.*|.*param|mp_rsa)$')
 names=$(printf '%s\n' $recipes | sed 's/^[0-9]*-//')
 SRCTOP=. BLDTOP=. PERL=perl EXE_EXT= HARNESS_JOBS="${jobs:-1}" perl test/run_tests.pl $names </dev/null 2>&1 |
-	awk -v recipes="$recipes" '
+	awk -v recipes="$(echo $recipes)" '
 	{ print }
 	# The line of a recipe may follow, on the same line, what a failing one
 	# wrote meanwhile.
@@ -35,7 +35,7 @@ SRCTOP=. BLDTOP=. PERL=perl EXE_EXT= HARNESS_JOBS="${jobs:-1}" perl test/run_tes
 	/^[0-9][0-9]-test_[A-Za-z0-9_]+\.t +\(Wstat: / { set($0, "FAIL") }
 	function set(line, c) { sub(/\.t .*/, "", line); class[line] = c }
 	END {
-		n = split(recipes, list, "\n")
+		n = split(recipes, list, " ")
 		for (i = 1; i <= n; i++) {
 			c = class[list[i]]
 			print (c == "" ? "FAIL" : c) ": " list[i]

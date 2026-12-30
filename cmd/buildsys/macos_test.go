@@ -4,15 +4,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
 // The packages for macOS are packages of the list for Linux, from the same
-// sources, and each is built with its static library alone and with its
-// shared library, which a step looks at. What a step names of the workloads
-// is there.
+// sources. One that is built with its shared library has a step that looks
+// at it, as have those that have one for Linux, and is built with its static
+// library alone as well. No step asks a tool for ELF files. What a step
+// names of the workloads is there.
 func TestMacPackages(t *testing.T) {
 	linux := fmt.Sprintf("%+v", packages)
 	macPackages := macPackageList()
@@ -39,10 +41,14 @@ func TestMacPackages(t *testing.T) {
 		if !slices.ContainsFunc(macPackages, func(q pkg) bool { return q.name == base }) {
 			t.Errorf("%s is built with a shared library only", base)
 		}
-		if looks := slices.ContainsFunc(p.steps, func(s step) bool { return s.name == "library" }); looks != shared {
+		looksAt := func(s step) bool { return s.name == "library" }
+		if looks := slices.ContainsFunc(p.steps, looksAt); looks != (shared || slices.ContainsFunc(packages[at].steps, looksAt)) {
 			t.Errorf("%s: that a step looks at a shared library is %v", p.name, looks)
 		}
 		for _, s := range p.steps {
+			if strings.Contains(strings.Join(s.argv, " "), "readelf") {
+				t.Errorf("%s %s: readelf reads no file of macOS", p.name, s.name)
+			}
 			for _, file := range []string{s.input, s.output} {
 				if file == "" {
 					continue
@@ -85,6 +91,34 @@ func TestMacPackages(t *testing.T) {
 		}
 		if causes[id] == "" {
 			t.Errorf("buildsys-config-macos.txt: %s has no cause", id)
+		}
+	}
+}
+
+// The workflow builds the packages in groups, each a run with -run: every
+// package is in one group, for a run with -run misses what is gone of the
+// packages that it ran only.
+func TestMacGroups(t *testing.T) {
+	workflow, err := os.ReadFile("../../.github/workflows/macos.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var groups []*regexp.Regexp
+	for _, m := range regexp.MustCompile(`(?m)^ +run: (\^.*)$`).FindAllStringSubmatch(string(workflow), -1) {
+		groups = append(groups, regexp.MustCompile(m[1]))
+	}
+	if len(groups) < 2 {
+		t.Fatalf("macos.yml has %d groups of packages", len(groups))
+	}
+	for _, p := range macPackageList() {
+		in := 0
+		for _, re := range groups {
+			if re.MatchString(p.name) {
+				in++
+			}
+		}
+		if in != 1 {
+			t.Errorf("%s is in %d groups of macos.yml", p.name, in)
 		}
 	}
 }

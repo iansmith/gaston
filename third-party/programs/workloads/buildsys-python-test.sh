@@ -79,14 +79,22 @@ test_thread test_threadedtempfile test_threading test_threading_local
 test_threadsignals test_tty test_univnewlines test_wait3 test_wait4"
 
 # CPython lets C code recurse 10,000 deep, which unoptimized code cannot do in
-# the usual 8 MiB.
-ulimit -s 1048576 || exit 1
+# the usual 8 MiB. A Mac gives a stack 64 MiB at most, which is its hard limit.
+case $(uname -s) in
+Darwin) ulimit -s "$(ulimit -H -s)" || exit 1 ;;
+*) ulimit -s 1048576 || exit 1 ;;
+esac
+
+# On a Mac the program is python.exe: the file system there takes "python"
+# for the directory Python.
+python=./python
+test -f python.exe && python=./python.exe
 
 # -i: this test calls fileno() on a FILE that has been closed, which musl has
 # given back, and takes the rest of test_capi with it in both builds.
 list=$(printf '%s\n' $slow $language $compiler $modules $system)
-./python -m test "$1" --timeout 300 -i test_run_fileexflags $list </dev/null 2>&1 |
-	awk -v list="$list" '
+$python -m test "$1" --timeout 300 -i test_run_fileexflags $list </dev/null 2>&1 |
+	awk -v list="$(echo $list)" '
 	{ print }
 	# "0:00:41 load avg: 30.25 [ 98/275/11] test_x passed (3.1 sec) -- running ..."
 	match($0, /^[0-9:]+ load avg: [0-9.]+ \[ *[0-9\/]+\] /) {
@@ -96,7 +104,7 @@ list=$(printf '%s\n' $slow $language $compiler $modules $system)
 		if (word[2] == "skipped" || word[2] == "ran") class[word[1]] = "SKIP"
 	}
 	END {
-		n = split(list, name, "\n")
+		n = split(list, name, " ")
 		for (i = 1; i <= n; i++)
 			print (name[i] in class ? class[name[i]] : "FAIL") ": " name[i]
 		print n " modules"

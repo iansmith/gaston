@@ -2,6 +2,13 @@
 # directory of the build, with CC, ZLIB_CFLAGS and ZLIB_LIBS in the environment.
 set -e
 
+# On a Mac: configure asks no compiler for the name of the C library there.
+# OPT and PKG_CONFIG as below; the libraries are those of the SDK, and
+# CPython gives a thread a stack of 16 MiB itself.
+if test "$(uname -s)" = Darwin; then
+	OPT='-DNDEBUG -fwrapv' PKG_CONFIG=false exec ./configure --without-ensurepip
+fi
+
 # configure stops where the compiler's --print-multiarch and its macros name
 # different C libraries, as the reference's do: musl-gcc is the host's gcc with
 # other directories. gaston -musl needs nothing here.
