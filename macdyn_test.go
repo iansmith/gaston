@@ -501,23 +501,45 @@ func (b *macDynBuilt) buildProgram(t *testing.T, objs map[string]string, ld macD
 	}
 }
 
-// macDynWant is what the program prints when it loads plugins plug-ins.
+// macDynWant is what the program prints when it loads the first plugins of
+// its two plug-ins: dyn.want without what it prints of the others.
 func macDynWant(t *testing.T, plugins int) string {
 	t.Helper()
 	want, err := os.ReadFile("testdata/mac/dyn.want")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var lines []string
+	var kept []string
+	of := 0 // the plug-in that a line is about, 0 for none
 	for _, line := range strings.SplitAfter(string(want), "\n") {
-		if n := strings.TrimPrefix(line, "plug-in "); n == line || n != "" && int(n[0]-'0') <= plugins {
-			lines = append(lines, line)
+		switch rest, ok := strings.CutPrefix(line, "plug-in "); {
+		case ok:
+			of = int(rest[0] - '0')
+		case !strings.HasPrefix(line, "plug-in:"): // what a plug-in says itself, as it is closed
+			of = 0
+		}
+		if of <= plugins {
+			kept = append(kept, line)
 		}
 	}
-	if plugins == 0 {
-		lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, "plug-in:") })
+	return strings.Join(kept, "")
+}
+
+// TestMacOSDynWant: what macDynWant leaves of dyn.want, on any host.
+func TestMacOSDynWant(t *testing.T) {
+	all, err := os.ReadFile("testdata/mac/dyn.want")
+	if err != nil {
+		t.Fatal(err)
 	}
-	return strings.Join(lines, "")
+	if macDynWant(t, 2) != string(all) {
+		t.Error("with both plug-ins it is not all of dyn.want")
+	}
+	for plugins, lines := range []int{0, 5} {
+		got := macDynWant(t, plugins)
+		if n := strings.Count(got, "plug-in"); n != lines || strings.Count(string(all), "\n")-strings.Count(got, "\n") != 10-lines {
+			t.Errorf("with %d plug-ins, %d lines of plug-ins are left, want %d:\n%s", plugins, n, lines, got)
+		}
+	}
 }
 
 // TestMacOSRunLibraries: the program with its libraries and plug-ins on a Mac.

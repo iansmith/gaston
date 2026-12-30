@@ -32,13 +32,14 @@ func (l *lexer) endProto(named bool) {
 // beginBody gives the body of a function the declarations of its parameter
 // list. attrAfter: an attribute stands between the declarator and the body,
 // where GNU C has none: there it would be read as the beginning of an
-// old-style parameter declaration.
+// old-style parameter declaration. clang has it there, and the headers of
+// macOS write the availability of an inline function so.
 func (l *lexer) beginBody(body *lexScope, attrAfter bool) {
 	p := l.scope.fnProto
 	if p == nil {
 		return
 	}
-	if attrAfter {
+	if attrAfter && !targetSystem.macos {
 		l.Error("attributes should be specified before the declarator in a function definition")
 	}
 	if p.star {
