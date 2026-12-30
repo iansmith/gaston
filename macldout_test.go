@@ -1522,6 +1522,27 @@ func TestMacOSLinkRuns(t *testing.T) {
 		}
 	}
 
+	// A signature can ask to be held to: the flags "hard", "kill" and
+	// "enforcement" of the code directory tell the system to stop the
+	// program when a page is not the one that was signed, whatever the
+	// system does otherwise. Nothing signs the directory of an ad hoc
+	// signature, so the test sets them in a copy; the digests stay the
+	// linker's. That copy must run, and the same copy with a byte changed
+	// is the program that shows whether the system reads the digests.
+	strict, ccStrict := strictSignature(t, hello, filepath.Join(dir, "strict")), strictSignature(t, ccHello, filepath.Join(dir, "strict-cc"))
+	same("held to its signature", strict, ccStrict)
+	for _, prog := range []string{strict, ccStrict} {
+		r := runIn(t, dir, "codesign", "-dvvv", prog)
+		for _, l := range strings.Split(r.stdout+r.stderr, "\n") {
+			if strings.HasPrefix(l, "CodeDirectory") {
+				t.Logf("%s: %s", filepath.Base(prog), l)
+			}
+		}
+		v := runIn(t, dir, "codesign", "--verify", "--verbose=4", prog)
+		t.Logf("codesign --verify %s: status %d %s", filepath.Base(prog), v.status, strings.TrimSpace(v.stdout+v.stderr))
+	}
+	same("held to its signature, with a byte changed", changedCopy(strict, "strict-changed"), changedCopy(ccStrict, "strict-changed-cc"))
+
 	// strip changes the file, and signs it again since the linker said
 	// that the signature was its own.
 	stripped := filepath.Join(dir, "stripped")
@@ -1545,6 +1566,76 @@ func TestMacOSLinkRuns(t *testing.T) {
 			t.Errorf("with %s the program prints %q", opt, got)
 		}
 		appleReads(t, prog)
+	}
+}
+
+// strictSignature writes a copy of prog whose signature asks the system to
+// hold the program to it: the flags hard, kill and enforcement in the code
+// directory. It finds the directory by itself, so that it does the same to a
+// program of Apple's linker.
+func strictSignature(t *testing.T, prog, to string) string {
+	t.Helper()
+	data, err := os.ReadFile(prog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	le, be := binary.LittleEndian, binary.BigEndian
+	if len(data) < 32 || le.Uint32(data) != 0xfeedfacf {
+		t.Fatalf("%s is not a Mach-O file of 64 bits", filepath.Base(prog))
+	}
+	sig := uint32(0)
+	for at, n := uint32(32), le.Uint32(data[16:]); n > 0; n-- {
+		if le.Uint32(data[at:]) == machoLCCodeSignature {
+			sig = le.Uint32(data[at+8:])
+		}
+		at += le.Uint32(data[at+4:])
+	}
+	if sig == 0 || be.Uint32(data[sig:]) != machoSigSuperBlob {
+		t.Fatalf("%s has no signature", filepath.Base(prog))
+	}
+	dir := uint32(0)
+	for i := uint32(0); i < be.Uint32(data[sig+8:]); i++ {
+		if be.Uint32(data[sig+12+8*i:]) == 0 {
+			dir = sig + be.Uint32(data[sig+16+8*i:])
+		}
+	}
+	if dir == 0 || be.Uint32(data[dir:]) != machoSigCodeDirectory {
+		t.Fatalf("the signature of %s has no code directory", filepath.Base(prog))
+	}
+	const hard, kill, enforcement = 0x100, 0x200, 0x1000
+	be.PutUint32(data[dir+12:], be.Uint32(data[dir+12:])|hard|kill|enforcement)
+	if err := os.WriteFile(to, data, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	return to
+}
+
+// TestMacOSLinkStrictSignature: what strictSignature does to a program, read
+// on any host: one field of the code directory changes, and nothing else.
+func TestMacOSLinkStrictSignature(t *testing.T) {
+	sdk, err := filepath.Abs(macLinkSDK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	prog := filepath.Join(dir, "hello")
+	gastonLinks(t, prog, "-nostdinc", "-isysroot", sdk, "testdata/mac/hello.c")
+	before, err := os.ReadFile(prog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(strictSignature(t, prog, filepath.Join(dir, "strict")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := readMacProgram(t, before)
+	at := int(p.edit[machoLCCodeSignature][0]) + 20 + 12
+	if got, want := binary.BigEndian.Uint32(after[at:]), uint32(machoSigAdhoc|machoSigLinkerSigned|0x1300); got != want {
+		t.Errorf("the flags of the signature are %#x, want %#x", got, want)
+	}
+	copy(after[at:], before[at:at+4])
+	if !bytes.Equal(before, after) {
+		t.Error("more than the flags of the signature changed")
 	}
 }
 
