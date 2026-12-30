@@ -3,10 +3,8 @@ package main
 import (
 	"cmp"
 	"debug/elf"
-	"encoding/binary"
 	"fmt"
 	"math/bits"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -60,23 +58,26 @@ type asmMac struct {
 	began       []*asmSection // the sections, in the order the text came to them
 	temps       int           // of the labels that begin a section
 	inSet       int           // above 0 while the value that a symbol is set to is taken
-	apart       int           // above 0 while no distance of two labels is a number
+	apart       bool          // no distance of two labels is a number: '@GOT' is in the statement
 	subsections bool          // .subsections_via_symbols
 	build       *machoBuild   // .build_version
 	indirect    []asmIndirect // .indirect_symbol
 	options     [][]string    // .linker_option
 	regions     []*asmRegion  // .data_region
 	hints       []asmHint     // .loh
+
+	vectors map[asmVectorShape][]string // what vectorsUnsaid found, by the shape of the statement
 }
 
 // asmRegion is data among the instructions, from .data_region to
 // .end_data_region.
 type asmRegion struct {
-	from, to asmLoc
+	from, to asmLoc // to has no place until .end_data_region has come
 	kind     uint16
 	pos      asmPos
-	open     bool // .end_data_region has not come
 }
+
+func (r *asmRegion) open() bool { return r.to.frag == nil }
 
 // asmHint is .loh: the instructions at the labels are a group that a linker
 // may shorten.
@@ -86,38 +87,29 @@ type asmHint struct {
 	pos    asmPos
 }
 
-// asmMacSection is a section as Mach-O has it.
-type asmMacSection struct {
-	seg, name string
-	flags     uint32
-	stub      uint32
-}
-
 // asmIndirect is .indirect_symbol. The symbol is looked up at the end of the
 // text: the directive does not give it its place among the symbols, as it
 // does not for LLVM.
 type asmIndirect struct {
 	sec  *asmSection
 	name string
-	sym  *asmSym
 }
-
-func (m *asmMacSection) String() string { return m.seg + "," + m.name }
 
 // forMacOS makes a an assembler for macOS. The three sections that every
 // assembler begins with are __TEXT,__text, __DATA,__data and __DATA,__bss.
 func (a *assembler) forMacOS() {
 	a.mac, a.directives = &asmMac{}, asmMacDirectives
-	a.sections[0].setMac(&asmMacSection{seg: "__TEXT", name: "__text", flags: machoSecPure})
-	a.sections[1].setMac(&asmMacSection{seg: "__DATA", name: "__data"})
-	a.sections[2].setMac(&asmMacSection{seg: "__DATA", name: "__bss", flags: machoSecZerofill})
+	for _, sec := range a.sections {
+		own := machoWriterSections[sec.name]
+		sec.setMac(machoStandard(own[0], own[1]))
+	}
 }
 
 // setMac says what the section is for macOS. The object writer is told what
 // follows from it: whether the file holds its bytes, and whether an alignment
 // is filled with instructions.
-func (sec *asmSection) setMac(m *asmMacSection) {
-	sec.mac, sec.typ, sec.flags = m, elf.SHT_PROGBITS, elf.SHF_ALLOC
+func (sec *asmSection) setMac(m machoSectionKind) {
+	sec.mac, sec.typ, sec.flags = &m, elf.SHT_PROGBITS, elf.SHF_ALLOC
 	if machoZeroType(m.flags) {
 		sec.typ = elf.SHT_NOBITS
 	}
@@ -126,31 +118,18 @@ func (sec *asmSection) setMac(m *asmMacSection) {
 	}
 }
 
-// macSectionName is the name that the object writer has for a section of
-// macOS: its own for the three that it has itself, so that the C code of a
-// file and its assembly are in one, and else the two names.
-func macSectionName(seg, name string) string {
-	switch seg + "," + name {
-	case "__TEXT,__text":
-		return ".text"
-	case "__DATA,__data":
-		return ".data"
-	case "__DATA,__bss":
-		return ".bss"
-	}
-	return seg + "," + name
-}
-
 // macSection is the section of that segment and name, a new one of the type
-// and attributes flags if there is none.
-func (a *assembler) macSection(seg, name string, flags, stub uint32) *asmSection {
+// and attributes of m if there is none. The three that the object writer has
+// itself are there from the start, so that the C code of a file and its
+// assembly are in one.
+func (a *assembler) macSection(m machoSectionKind) *asmSection {
 	for _, sec := range a.sections {
-		if sec.mac != nil && sec.mac.seg == seg && sec.mac.name == name {
+		if sec.mac != nil && sec.mac.seg == m.seg && sec.mac.name == m.name {
 			return sec
 		}
 	}
-	sec := a.newSection(macSectionName(seg, name))
-	sec.setMac(&asmMacSection{seg: seg, name: name, flags: flags, stub: stub})
+	sec := a.newSection(m.String())
+	sec.setMac(m)
 	return sec
 }
 
@@ -163,7 +142,7 @@ func (a *assembler) macSectionOf(sec *asmSection) {
 	}
 	if m, err := machoSectionSpec(sec.name); err == nil {
 		typ, flags := sec.typ, sec.flags
-		sec.setMac(&asmMacSection{seg: m.seg, name: m.name, flags: m.flags, stub: m.stub})
+		sec.setMac(m.machoSectionKind)
 		if !machoZeroType(m.flags) {
 			sec.typ = typ
 		}
@@ -194,7 +173,7 @@ func (sec *asmSection) atomizable() bool {
 	if m == nil {
 		return true
 	}
-	if m.seg == "__DATA" && (m.name == "__cfstring" || m.name == "__objc_classrefs") {
+	if m.ofObjects() {
 		return false
 	}
 	switch m.flags & machoSecTypeMask {
@@ -203,6 +182,13 @@ func (sec *asmSection) atomizable() bool {
 		return false
 	}
 	return true
+}
+
+// ofObjects reports whether the section is one of the two of Objective-C that
+// LLVM does not take apart at their symbols though their type does not say
+// so: the strings and the references to classes.
+func (k *machoSectionKind) ofObjects() bool {
+	return k.seg == "__DATA" && (k.name == "__cfstring" || k.name == "__objc_classrefs")
 }
 
 // ── atoms ───────────────────────────────────────────────────────────────────
@@ -294,8 +280,7 @@ func (a *assembler) named(s *asmSym, n *int64, pointer bool) (*asmSym, *asmError
 		return s, nil
 	}
 	to := s.loc.frag.sec
-	names := pointer && (to.mac == nil || to.mac.flags&machoSecTypeMask != machoSecCStrings &&
-		!(to.mac.seg == "__DATA" && (to.mac.name == "__cfstring" || to.mac.name == "__objc_classrefs")))
+	names := pointer && (to.mac == nil || to.mac.flags&machoSecTypeMask != machoSecCStrings && !to.mac.ofObjects())
 	if (*n != 0 || !names) && !to.atomizable() && !s.anon {
 		s.inReloc, s.keep = true, true
 	}
@@ -331,36 +316,17 @@ func (a *assembler) sectionLabel(sec *asmSection) *asmSym {
 
 // ── relocations ─────────────────────────────────────────────────────────────
 
-// completeMac does what a fixup asks for, for macOS.
+// completeMac does what a fixup in data asks for, for macOS.
 func (a *assembler) completeMac(f *asmFixup) *asmError {
 	sec := f.loc.frag.sec
 	at := f.loc.address()
-	if f.inst != nil {
-		if err := f.inst.resolve(); err != nil {
-			return err
-		}
-		word, fix, err := encodeAsm(*f.inst)
-		if err != nil {
-			return err
-		}
-		if fix != nil {
-			if word, err = a.relocateMac(f, word, fix); err != nil {
-				err.pos += f.inst.pos
-				return err
-			}
-		}
-		binary.LittleEndian.PutUint32(sec.out.data[at:], word)
-		return nil
-	}
 	if f.got {
 		// The entry of the symbol is meant, and not the symbol: its
 		// distance from a label is nothing that the assembler knows.
-		a.mac.apart++
+		a.mac.apart = true
 	}
 	v, state := f.expr.eval()
-	if f.got {
-		a.mac.apart--
-	}
+	a.mac.apart = false
 	if state != asmEvalDone {
 		return asmErrorf(0, "%s", f.expr.problem())
 	}
@@ -520,20 +486,12 @@ func (a *assembler) namedByItself(s *asmSym) bool {
 // puts it into the object.
 func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32, *asmError) {
 	sec, at := f.loc.frag.sec, f.loc.address()
-	if fix.val.sub != nil {
-		return word, asmErrorf(0, "the difference of two symbols cannot be a relocation")
+	if word, done, err := fix.withoutSymbol(word); done {
+		return word, err
 	}
 	near := asmPCRelative(fix.typ)
 	if fix.val.add == nil {
-		if !near {
-			return word, asmErrorf(0, "'%s' is of a symbol, and this is the number %d", asmRelName(fix.rel), fix.val.n)
-		}
-		// As for Linux a number is the distance, not an address.
-		word, err := relocInsn(word, fix.typ, 0, uint64(fix.val.n))
-		if err != nil {
-			return word, asmErrorf(0, "%s", err)
-		}
-		return word, nil
+		return word, asmErrorf(0, "'%s' is of a symbol, and this is the number %d", asmRelName(fix.rel), fix.val.n)
 	}
 	s, d := fix.val.add.aliased()
 	n := fix.val.n + d
@@ -580,7 +538,7 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 		return word, asmErrorf(0, "'%s' is of a symbol that a linker sees, with nothing added: '%s' is %d bytes after '%s'",
 			asmRelName(fix.rel), fix.val.add, n, base)
 	}
-	if n != int64(int32(n)<<(32-machoAddendBits)>>(32-machoAddendBits)) {
+	if !machoAddendFits(n) {
 		return word, asmErrorf(0, "the distance %d from '%s' is too far for a relocation of macOS", n, base)
 	}
 	sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: fix.typ, sym: base.object(), addend: n})
@@ -590,14 +548,14 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 // machoNotes is what the text says of its object file in the terms of Mach-O.
 func (a *assembler) machoNotes() *machoNotes {
 	m := a.mac
-	notes := &machoNotes{file: m.file, subsections: m.subsections && m.file, build: m.build, options: m.options,
+	notes := &machoNotes{file: m.file, subsections: m.subsections, build: m.build, options: m.options,
 		symbols: map[string]machoNoteSymbol{}}
 	for _, sec := range m.began {
-		flags := sec.mac.flags
+		kind := *sec.mac
 		if sec.code {
-			flags |= machoSecHasCode
+			kind.flags |= machoSecHasCode
 		}
-		notes.sections = append(notes.sections, machoNoteSection{elf: sec.name, seg: sec.mac.seg, name: sec.mac.name, flags: flags, stub: sec.mac.stub})
+		notes.sections = append(notes.sections, machoNoteSection{elf: sec.name, machoSectionKind: kind})
 	}
 	for _, s := range a.order {
 		if desc := s.machoDesc(); desc != 0 || s.listed {
@@ -605,7 +563,7 @@ func (a *assembler) machoNotes() *machoNotes {
 		}
 	}
 	for _, e := range m.indirect {
-		notes.indirect = append(notes.indirect, machoIndirect{section: e.sec.name, symbol: e.sym.objectName()})
+		notes.indirect = append(notes.indirect, machoIndirect{section: e.sec.name, symbol: a.symbol(e.name).objectName()})
 	}
 	for _, r := range m.regions {
 		notes.regions = append(notes.regions, machoRegion{at: machoPlace{r.from.frag.sec.name, r.from.address()},
@@ -623,14 +581,12 @@ func (a *assembler) machoNotes() *machoNotes {
 
 // finishMac is what the end of the text asks of the directives of macOS.
 func (a *assembler) finishMac() {
-	for i := range a.mac.indirect {
-		e := &a.mac.indirect[i]
-		e.sym = a.symbol(e.name)
-		e.sym.listed = true
+	for _, e := range a.mac.indirect {
+		a.symbol(e.name).listed = true
 	}
 	for _, r := range a.mac.regions {
 		switch {
-		case r.open:
+		case r.open():
 			a.report(r.pos, false, "this .data_region has no .end_data_region")
 		case r.to.frag.sec != r.from.frag.sec:
 			a.report(r.pos, false, "this .data_region ends in another section, %s", r.to.frag.sec.mac)
@@ -680,6 +636,10 @@ var asmELFOnly = map[string]string{
 	".even": "for macOS it is written .p2align 1", ".print": "it is of GNU as",
 }
 
+// asmLinkersOwn is why the sections of lazy pointers and of stubs are not
+// written into.
+const asmLinkersOwn = "the lazy pointers and the stubs of a program for arm64 are the linker's to make"
+
 // asmMacNotYet are directives of an assembler for macOS that gaston's does not
 // do, with why.
 var asmMacNotYet = map[string]string{
@@ -687,9 +647,9 @@ var asmMacNotYet = map[string]string{
 	".ios_version_min":     "gaston makes object files for macOS only",
 	".tvos_version_min":    "gaston makes object files for macOS only",
 	".watchos_version_min": "gaston makes object files for macOS only",
-	".lazy_symbol_pointer": "the lazy pointers and the stubs of a program for arm64 are the linker's to make",
-	".symbol_stub":         "the lazy pointers and the stubs of a program for arm64 are the linker's to make",
-	".picsymbol_stub":      "the lazy pointers and the stubs of a program for arm64 are the linker's to make",
+	".lazy_symbol_pointer": asmLinkersOwn,
+	".symbol_stub":         asmLinkersOwn,
+	".picsymbol_stub":      asmLinkersOwn,
 	".secure_log_unique":   "gaston keeps no log of the assembly",
 	".secure_log_reset":    "gaston keeps no log of the assembly",
 	".bundle_align_mode":   "it is of Native Client",
@@ -718,21 +678,24 @@ func init() {
 		".section": (*assembler).directiveSection,
 		".cpu":     archDirective("cpu", asmCPUs+asmAppleCPUs),
 		".set":     macSetter(false), ".equ": macSetter(false), ".equiv": macSetter(true),
-		".text": macSwitch("__TEXT", "__text", machoSecPure, 0), ".data": macSwitch("__DATA", "__data", 0, 0),
-		".bss": macSwitch("__DATA", "__bss", machoSecZerofill, 0), ".const": macSwitch("__TEXT", "__const", 0, 0),
-		".const_data": macSwitch("__DATA", "__const", 0, 0), ".static_data": macSwitch("__DATA", "__static_data", 0, 0),
-		".static_const": macSwitch("__TEXT", "__static_const", 0, 0), ".cstring": macSwitch("__TEXT", "__cstring", machoSecCStrings, 0),
-		".literal4": macSwitch("__TEXT", "__literal4", machoSecLiteral4, 4), ".literal8": macSwitch("__TEXT", "__literal8", machoSecLiteral8, 8),
-		".literal16":     macSwitch("__TEXT", "__literal16", machoSecLiteral16, 16),
-		".mod_init_func": macSwitch("__DATA", "__mod_init_func", machoSecModInit, 4),
-		".mod_term_func": macSwitch("__DATA", "__mod_term_func", machoSecModTerm, 4),
-		".constructor":   macSwitch("__TEXT", "__constructor", 0, 0), ".destructor": macSwitch("__TEXT", "__destructor", 0, 0),
-		".dyld": macSwitch("__DATA", "__dyld", 0, 0), ".tdata": macSwitch("__DATA", "__thread_data", machoSecTLVRegular, 0),
-		".tlv":                     macSwitch("__DATA", "__thread_vars", machoSecTLVVariables, 0),
-		".thread_init_func":        macSwitch("__DATA", "__thread_init", machoSecTLVInit, 0),
-		".non_lazy_symbol_pointer": macSwitch("__DATA", "__nl_symbol_ptr", machoSecNonLazyPointers, 4),
-		".zerofill":                (*assembler).directiveZerofill, ".tbss": (*assembler).directiveTbss,
-		".comm": (*assembler).directiveMacComm, ".lcomm": (*assembler).directiveMacLcomm,
+		".text": macSwitch("__TEXT", "__text", 0), ".data": macSwitch("__DATA", "__data", 0),
+		".bss": macSwitch("__DATA", "__bss", 0), ".const": macSwitch("__TEXT", "__const", 0),
+		".const_data": macSwitch("__DATA", "__const", 0), ".static_data": macSwitch("__DATA", "__static_data", 0),
+		".static_const": macSwitch("__TEXT", "__static_const", 0), ".cstring": macSwitch("__TEXT", "__cstring", 0),
+		".literal4": macSwitch("__TEXT", "__literal4", 4), ".literal8": macSwitch("__TEXT", "__literal8", 8),
+		".literal16":     macSwitch("__TEXT", "__literal16", 16),
+		".mod_init_func": macSwitch("__DATA", "__mod_init_func", 4),
+		".mod_term_func": macSwitch("__DATA", "__mod_term_func", 4),
+		".constructor":   macSwitch("__TEXT", "__constructor", 0), ".destructor": macSwitch("__TEXT", "__destructor", 0),
+		".dyld": macSwitch("__DATA", "__dyld", 0), ".tdata": macSwitch("__DATA", "__thread_data", 0),
+		".tlv":                     macSwitch("__DATA", "__thread_vars", 0),
+		".thread_init_func":        macSwitch("__DATA", "__thread_init", 0),
+		".non_lazy_symbol_pointer": macSwitch("__DATA", "__nl_symbol_ptr", 4),
+		".zerofill":                (*assembler).directiveZerofill,
+		// A thread-local variable that begins as zeros, and a symbol of the
+		// file in __DATA,__bss.
+		".tbss": macZeros("__DATA", "__thread_bss"), ".lcomm": macZeros("__DATA", "__bss"),
+		".comm": (*assembler).directiveMacComm,
 
 		".globl": macSymbols(func(s *asmSym) { s.bind, s.bound = elf.STB_GLOBAL, true }),
 		".private_extern": macSymbols(func(s *asmSym) {
@@ -799,12 +762,12 @@ func (a *assembler) unknownDirective(at int, name string) *asmError {
 
 // macSwitch is a directive that names a section by itself, as .cstring.
 // Some align what follows.
-func macSwitch(seg, name string, flags uint32, align uint64) asmDirective {
+func macSwitch(seg, name string, align uint64) asmDirective {
 	return func(a *assembler, s *asmScanner) *asmError {
 		if err := s.end(); err != nil {
 			return err
 		}
-		a.enter(a.macSection(seg, name, flags, 0), 0)
+		a.enter(a.macSection(machoStandard(seg, name)), 0)
 		if align > 1 {
 			a.align(align, 0, nil)
 		}
@@ -831,7 +794,7 @@ func (a *assembler) macSectionOperands(s *asmScanner) (*asmSection, *asmError) {
 	if err != nil {
 		return nil, asmErrorf(at, "%s", err)
 	}
-	sec := a.macSection(m.seg, m.name, m.flags, m.stub)
+	sec := a.macSection(m.machoSectionKind)
 	if typed := len(strings.Split(spec, ",")) > 2; typed && (sec.mac.flags != m.flags || sec.mac.stub != m.stub) {
 		a.warn("section %s keeps the type and the attributes that it began with", sec.mac)
 	}
@@ -897,11 +860,11 @@ func (a *assembler) directiveIndirect(s *asmScanner) *asmError {
 	switch a.sec.mac.flags & machoSecTypeMask {
 	case machoSecNonLazyPointers, machoSecTLVPointers:
 	case machoSecLazyPointers, machoSecSymbolStubs:
-		return asmErrorf(at, "the lazy pointers and the stubs of a program for arm64 are the linker's to make")
+		return asmErrorf(at, "%s", asmLinkersOwn)
 	default:
 		return asmErrorf(at, "the indirect symbol '%s' is not in a section of pointers: %s is of another type", name, a.sec.mac)
 	}
-	if strings.HasPrefix(name, "L") {
+	if strings.HasPrefix(name, a.local) {
 		return asmErrorf(at, "the indirect symbol '%s' is a local label, which is in no table of symbols", name)
 	}
 	a.mac.indirect = append(a.mac.indirect, asmIndirect{sec: a.sec, name: name})
@@ -981,9 +944,47 @@ func (a *assembler) directiveLinkerOption(s *asmScanner) *asmError {
 const asmAppleCPUs = "cyclone apple-a7 apple-a8 apple-a9 apple-a10 apple-a11 apple-a12 apple-a13 apple-a14 apple-a15 apple-a16 apple-a17 " +
 	"apple-m1 apple-m2 apple-m3 apple-m4 apple-s4 apple-s5 apple-latest "
 
-// asmVectorRegister finds a vector register that is written without what
-// it is a vector of.
-var asmVectorRegister = regexp.MustCompile(`\b[vV]([12]?[0-9]|3[01])\b[^.]`)
+// bareVectors finds the vector registers of the operands text that are
+// written without what they are vectors of, as v3 and not v3.2d, and returns
+// where each ends.
+func bareVectors(text string) (ends []int) {
+	word := func(c byte) bool { return c == '_' || c >= '0' && c <= '9' || c|0x20 >= 'a' && c|0x20 <= 'z' }
+	for i := 0; i+1 < len(text); i++ {
+		if text[i]|0x20 != 'v' || i > 0 && word(text[i-1]) {
+			continue
+		}
+		j := i + 1
+		for j < len(text) && text[j] >= '0' && text[j] <= '9' {
+			j++
+		}
+		// One of the 32: v0 to v31.
+		switch digits := text[i+1 : j]; {
+		case len(digits) == 0, len(digits) > 2, len(digits) == 2 && (digits[0] == '0' || digits > "31"):
+			continue
+		}
+		if j < len(text) && (word(text[j]) || text[j] == '.') {
+			continue
+		}
+		ends = append(ends, j)
+	}
+	return ends
+}
+
+// What a vector may be of and what one element may be, in the order in which
+// vectorsUnsaid tries them.
+var (
+	asmVectorsOf  = []string{"8b", "16b", "4h", "8h", "2s", "4s", "1d", "2d", "1q"}
+	asmElementsOf = []string{"b", "h", "s", "d"}
+)
+
+// asmVectorShape is what vectorsUnsaid found once and looks up from then on:
+// an instruction as it is named, with so many vectors, of which those of the
+// bits of lanes are one element.
+type asmVectorShape struct {
+	name     string
+	vectors  int
+	elements uint
+}
 
 // vectorsUnsaid does an instruction on vectors that is written as Apple
 // writes it, and as clang writes it for macOS: what the vectors are of is
@@ -997,48 +998,72 @@ var asmVectorRegister = regexp.MustCompile(`\b[vV]([12]?[0-9]|3[01])\b[^.]`)
 // The suffix is of the first vector, and where the instruction makes wider
 // or narrower elements the others follow from it: they are whatever the
 // instruction can be encoded with, which the table of instructions knows.
+// What was found for one statement is tried first for the next of its shape.
 // done is false if the statement is not written so.
 func (a *assembler) vectorsUnsaid(s *asmScanner, at int, name string) (done bool, err *asmError) {
-	base, suffix, _ := strings.Cut(name, ".")
-	rest := s.src[s.pos:] + " "
-	if asmTable()[name] != nil {
-		base, suffix = name, ""
-		if !asmVectorRegister.MatchString(rest) {
+	base, suffix := name, ""
+	if asmTable()[name] == nil {
+		var cut bool
+		if base, suffix, cut = strings.Cut(name, "."); !cut || asmTable()[base] == nil ||
+			!slices.Contains(asmVectorsOf, suffix) && !slices.Contains(asmElementsOf, suffix) {
 			return false, nil
 		}
 	}
-	arrangements := []string{"8b", "16b", "4h", "8h", "2s", "4s", "1d", "2d", "1q"}
-	elements := []string{"b", "h", "s", "d"}
-	if asmTable()[base] == nil || suffix == "" && base != name || suffix != "" && !slices.Contains(arrangements, suffix) && !slices.Contains(elements, suffix) {
+	rest := s.src[s.pos:]
+	ends := bareVectors(rest)
+	if suffix == "" && len(ends) == 0 {
 		return false, nil
 	}
-	// Where the registers end, and whether one element of each is meant.
-	var ends []int
-	var lanes []bool
-	for _, m := range asmVectorRegister.FindAllStringIndex(rest, -1) {
-		end := m[1] - 1
+	// Whether one element of each is meant.
+	shape := asmVectorShape{name: name, vectors: len(ends)}
+	lanes := make([]bool, len(ends))
+	for i, end := range ends {
 		after := strings.TrimLeft(rest[end:], " \t")
-		ends, lanes = append(ends, end), append(lanes, strings.HasPrefix(after, "[") ||
-			strings.HasPrefix(after, "}") && strings.HasPrefix(strings.TrimLeft(after[1:], " \t"), "["))
+		lanes[i] = strings.HasPrefix(after, "[") || strings.HasPrefix(after, "}") && strings.HasPrefix(strings.TrimLeft(after[1:], " \t"), "[")
+		if lanes[i] && i < bits.UintSize {
+			shape.elements |= 1 << i
+		}
 	}
 	// try assembles the instruction with the vectors as said.
 	try := func(of []string) (bool, *asmError) {
-		text, from := s.src[:s.pos], 0
+		var text strings.Builder
+		text.Grow(len(s.src) + 4*len(ends))
+		text.WriteString(s.src[:s.pos])
+		from := 0
 		for i, end := range ends {
-			text += rest[from:end] + "." + of[i]
+			text.WriteString(rest[from:end])
+			text.WriteByte('.')
+			text.WriteString(of[i])
 			from = end
 		}
-		t := &asmScanner{src: text + rest[from:], pos: s.pos, asm: a}
+		text.WriteString(rest[from:])
+		t := &asmScanner{src: text.String(), pos: s.pos, asm: a}
 		inst, err := t.instruction(at, base)
 		if err != nil {
 			return false, nil
 		}
-		if !inst.pending() {
-			if _, _, err := encodeAsm(inst); err != nil {
-				return false, nil
-			}
+		if inst.pending() {
+			a.mac.vectors[shape] = slices.Clone(of)
+			return true, a.instruction(inst)
 		}
-		return true, a.instruction(inst)
+		word, fix, err := encodeAsm(inst)
+		if err != nil {
+			return false, nil
+		}
+		a.mac.vectors[shape] = slices.Clone(of)
+		if err := a.beforeInstruction(inst); err != nil {
+			return true, err
+		}
+		a.putInstruction(inst, word, fix != nil)
+		return true, nil
+	}
+	if a.mac.vectors == nil {
+		a.mac.vectors = map[asmVectorShape][]string{}
+	}
+	if of, ok := a.mac.vectors[shape]; ok {
+		if ok, err := try(slices.Clone(of)); ok {
+			return true, err
+		}
 	}
 	// All alike first, which is what most instructions have.
 	of := make([]string, len(ends))
@@ -1058,9 +1083,9 @@ func (a *assembler) vectorsUnsaid(s *asmScanner, at int, name string) (done bool
 		if i == len(of) {
 			return try(of)
 		}
-		choice := arrangements
+		choice := asmVectorsOf
 		if lanes[i] {
-			choice = elements
+			choice = asmElementsOf
 		}
 		for _, c := range choice {
 			of[i] = c
@@ -1126,14 +1151,7 @@ func (a *assembler) dumpPoolMac() {
 	a.mark('d')
 	for _, e := range entries {
 		a.align(uint64(e.size), 0, []byte{0})
-		e.label.kind, e.label.loc = asmLabelSym, a.loc()
-		a.placed(e.label)
-		if e.expr == nil {
-			a.emit([]byte(e.bytes))
-			continue
-		}
-		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e.expr, size: min(e.size, 8)})
-		a.emit(make([]byte, e.size))
+		a.poolEntry(e, e.size)
 	}
 	region.to = a.loc()
 }
@@ -1155,20 +1173,19 @@ func (a *assembler) directiveDataRegion(s *asmScanner) *asmError {
 	case !a.mac.file:
 		return asmErrorf(at, "the regions of data are listed for a file of assembly only, and this is the assembly of a C file")
 	}
-	if n := len(a.mac.regions); n > 0 && a.mac.regions[n-1].open {
+	if n := len(a.mac.regions); n > 0 && a.mac.regions[n-1].open() {
 		return asmErrorf(at, "the .data_region before this one has no .end_data_region")
 	}
-	a.mac.regions = append(a.mac.regions, &asmRegion{from: a.loc(), kind: kind, pos: a.at, open: true})
+	a.mac.regions = append(a.mac.regions, &asmRegion{from: a.loc(), kind: kind, pos: a.at})
 	return s.end()
 }
 
 func (a *assembler) directiveEndDataRegion(s *asmScanner) *asmError {
 	n := len(a.mac.regions)
-	if n == 0 || !a.mac.regions[n-1].open {
+	if n == 0 || !a.mac.regions[n-1].open() {
 		return asmErrorf(0, ".end_data_region without a .data_region")
 	}
-	r := a.mac.regions[n-1]
-	r.to, r.open = a.loc(), false
+	a.mac.regions[n-1].to = a.loc()
 	return s.end()
 }
 
@@ -1287,7 +1304,7 @@ func (a *assembler) directiveZerofill(s *asmScanner) *asmError {
 	if bad != nil {
 		return asmErrorf(at, "%s", bad)
 	}
-	sec := a.macSection(m.seg, m.name, machoSecZerofill, 0)
+	sec := a.macSection(machoSectionKind{seg: m.seg, name: m.name, flags: machoSecZerofill})
 	if !machoZeroType(sec.mac.flags) {
 		return asmErrorf(at, ".zerofill is for a section of zeros, and %s holds bytes of the file: write .zero or .space there", sec.mac)
 	}
@@ -1304,24 +1321,16 @@ func (a *assembler) directiveZerofill(s *asmScanner) *asmError {
 	return a.zerofill(at, sec, name, size, log2)
 }
 
-// directiveTbss is .tbss name, size[, alignment]: the place of a thread-local
-// variable that begins as zeros.
-func (a *assembler) directiveTbss(s *asmScanner) *asmError {
-	at, name, size, log2, err := a.zerofillOperands(s)
-	if err != nil {
-		return err
+// macZeros is a directive "name, size[, alignment]" that puts the symbol into
+// that section of zeros, as .tbss and .lcomm.
+func macZeros(seg, section string) asmDirective {
+	return func(a *assembler, s *asmScanner) *asmError {
+		at, name, size, log2, err := a.zerofillOperands(s)
+		if err != nil {
+			return err
+		}
+		return a.zerofill(at, a.macSection(machoStandard(seg, section)), name, size, log2)
 	}
-	return a.zerofill(at, a.macSection("__DATA", "__thread_bss", machoSecTLVZerofill, 0), name, size, log2)
-}
-
-// directiveMacLcomm is .lcomm name, size[, alignment]: a symbol of the file in
-// __DATA,__bss.
-func (a *assembler) directiveMacLcomm(s *asmScanner) *asmError {
-	at, name, size, log2, err := a.zerofillOperands(s)
-	if err != nil {
-		return err
-	}
-	return a.zerofill(at, a.sections[2], name, size, log2)
 }
 
 // directiveMacComm is .comm name, size[, alignment]: a tentative definition,
@@ -1354,8 +1363,8 @@ func asmRelName(rel string) string {
 // asmMacOperators are the operators of an address for macOS, as rel has them
 // (asmreloc.go): the relocation that each makes on which kind of instruction.
 var asmMacOperators = map[string]*asmRelocOp{
-	"@page":        {adrp: rAArch64AdrPrelPgHi21},
-	"@pageoff":     {add: rAArch64AddAbsLo12NC, ldst: [5]uint32{278, 284, 285, 286, 299}},
+	"@page":        {adrp: asmRelocOperators["pg_hi21"].adrp},
+	"@pageoff":     {add: asmRelocOperators["lo12"].add, ldst: asmRelocOperators["lo12"].ldst},
 	"@gotpage":     {adrp: rAArch64AdrGotPage},
 	"@gotpageoff":  {ldst: [5]uint32{rAArch64Ld64GotLo12NC, rAArch64Ld64GotLo12NC, rAArch64Ld64GotLo12NC, rAArch64Ld64GotLo12NC, rAArch64Ld64GotLo12NC}},
 	"@tlvppage":    {adrp: rThreadVarPage21},

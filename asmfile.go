@@ -43,6 +43,7 @@ type assembler struct {
 	statements int  // 1 in an asm statement of it
 
 	directives map[string]asmDirective
+	local      string  // what the name of a label begins with that only its file sees
 	mac        *asmMac // what the text has for macOS, nil for Linux (asmmacho.go)
 	seq        int     // of the labels and instructions so far
 }
@@ -52,18 +53,28 @@ type asmSectionAt struct {
 	sub int
 }
 
-func newAssembler() *assembler {
+// format is the dialect of the text: that of the target for the text of a
+// program, and ELF's for the compiler's own (quadasm.go), whatever the target.
+func newAssembler(format objectFormat) *assembler {
 	a := &assembler{symbols: map[string]*asmSym{}, numeric: map[int64]*asmNumeric{}, aliases: map[string]string{}, macros: map[string]*asmMacro{},
-		directives: asmDirectives}
+		directives: asmDirectives, local: asmLocalPrefix(format)}
 	for _, name := range []string{".text", ".data", ".bss"} {
 		sec := a.newSection(name)
 		sec.typ, sec.flags = asmSectionKind(name)
 	}
 	a.sec = a.sections[0]
-	if targetSystem.format == formatMachO {
+	if format == formatMachO {
 		a.forMacOS()
 	}
 	return a
+}
+
+// format is the dialect that the assembler reads.
+func (a *assembler) format() objectFormat {
+	if a.mac != nil {
+		return formatMachO
+	}
+	return formatELF
 }
 
 // ── positions and messages ──────────────────────────────────────────────────
@@ -194,7 +205,7 @@ type asmSection struct {
 	size  uint64
 
 	// For macOS (asmmacho.go).
-	mac   *asmMacSection
+	mac   *machoSectionKind
 	began bool      // the text has been in it
 	cuts  int       // for macOS: the alignments and .org so far, where LLVM begins a fragment of its own
 	atoms []*asmSym // all of them, in the order of their places
@@ -654,7 +665,7 @@ func (s *asmSym) distance(t *asmSym) (d int64, known, same bool) {
 	if a.kind != asmLabelSym || b.kind != asmLabelSym {
 		return 0, false, !s.asm.final && (a.kind == asmUndefined || b.kind == asmUndefined)
 	}
-	if m := s.asm.mac; m != nil && m.apart > 0 {
+	if m := s.asm.mac; m != nil && m.apart {
 		return 0, false, false
 	}
 	if m := s.asm.mac; m != nil && m.inSet == 0 && a.loc.frag.sec == b.loc.frag.sec {
@@ -679,11 +690,14 @@ func (s *asmSym) distance(t *asmSym) (d int64, known, same bool) {
 	return 0, false, true
 }
 
+// isLocalName reports whether the name is of a label that only its file sees:
+// one that begins as the dialect of its assembler has it (asmLocalPrefix).
 func (s *asmSym) isLocalName() bool {
-	if s.asm != nil && s.asm.mac != nil {
-		return s.anon || strings.HasPrefix(s.name, "L") // as an assembler for macOS has it
+	local := asmLocalPrefix(formatELF)
+	if s.asm != nil {
+		local = s.asm.local
 	}
-	return s.anon || strings.HasPrefix(s.name, ".L")
+	return s.anon || strings.HasPrefix(s.name, local)
 }
 
 // ── fixups ──────────────────────────────────────────────────────────────────
@@ -718,12 +732,8 @@ func (a *assembler) alignCode(known bool) {
 
 // instruction places an instruction.
 func (a *assembler) instruction(inst asmInst) *asmError {
-	// Data before it may have left the place unaligned.
-	a.alignCode(a.loc().frag.fixed())
-	a.mark('x')
-	a.sec.code = true
-	if a.sec.typ == elf.SHT_NOBITS {
-		return asmErrorf(inst.pos, "an instruction in section '%s'", a.sec.name)
+	if err := a.beforeInstruction(inst); err != nil {
+		return err
 	}
 	word, pending := uint32(0), inst.pending()
 	if !pending {
@@ -736,12 +746,30 @@ func (a *assembler) instruction(inst asmInst) *asmError {
 	} else if asmTable()[inst.name] == nil {
 		return asmErrorf(inst.pos, "unknown instruction '%s'", inst.name)
 	}
+	a.putInstruction(inst, word, pending)
+	return nil
+}
+
+// beforeInstruction makes the place ready for an instruction.
+func (a *assembler) beforeInstruction(inst asmInst) *asmError {
+	// Data before it may have left the place unaligned.
+	a.alignCode(a.loc().frag.fixed())
+	a.mark('x')
+	a.sec.code = true
+	if a.sec.typ == elf.SHT_NOBITS {
+		return asmErrorf(inst.pos, "an instruction in section '%s'", a.sec.name)
+	}
+	return nil
+}
+
+// putInstruction puts the word of an instruction here. pending says that the
+// word is completed at the end, when its labels have their places.
+func (a *assembler) putInstruction(inst asmInst, word uint32, pending bool) {
 	if pending {
 		a.seq++
 		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, inst: &inst, seq: a.seq})
 	}
 	a.emit(binary.LittleEndian.AppendUint32(nil, word))
-	return nil
 }
 
 // data puts the value of an expression into size bytes.
@@ -896,9 +924,6 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 		sec.out.relas = append(sec.out.relas, r)
 		return nil
 	}
-	if a.mac != nil {
-		return a.completeMac(f)
-	}
 	if f.inst != nil {
 		if err := f.inst.resolve(); err != nil {
 			return err
@@ -908,13 +933,21 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 			return err
 		}
 		if fix != nil {
-			if word, err = a.relocate(sec, at, word, fix); err != nil {
+			if a.mac != nil {
+				word, err = a.relocateMac(f, word, fix)
+			} else {
+				word, err = a.relocate(sec, at, word, fix)
+			}
+			if err != nil {
 				err.pos += f.inst.pos
 				return err
 			}
 		}
 		binary.LittleEndian.PutUint32(sec.out.data[at:], word)
 		return nil
+	}
+	if a.mac != nil {
+		return a.completeMac(f)
 	}
 	v, state := f.expr.eval()
 	if state != asmEvalDone {
@@ -953,22 +986,32 @@ type asmReloc struct {
 	rel string // the operator that asked, "" if none did
 }
 
+// withoutSymbol does what a relocation comes to for both systems when its
+// value is of no one symbol: a difference of two is an error, and a number
+// where a distance is expected is the distance, not an address, as with as.
+// done is false if the relocation is still to be made.
+func (r *asmReloc) withoutSymbol(word uint32) (out uint32, done bool, err *asmError) {
+	switch {
+	case r.val.sub != nil:
+		return word, true, asmErrorf(0, "the difference of two symbols cannot be a relocation")
+	case r.val.add != nil || !asmPCRelative(r.typ):
+		return word, false, nil
+	}
+	word, bad := relocInsn(word, r.typ, 0, uint64(r.val.n))
+	if bad != nil {
+		return word, true, asmErrorf(0, "%s", bad)
+	}
+	return word, true, nil
+}
+
 // relocate applies a relocation to the instruction word at the address at, if
 // the distance is known here, or puts it into the object.
 func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmReloc) (uint32, *asmError) {
-	if r.val.sub != nil {
-		return word, asmErrorf(0, "the difference of two symbols cannot be a relocation")
+	if word, done, err := r.withoutSymbol(word); done {
+		return word, err
 	}
 	relative := asmPCRelative(r.typ)
 	if r.val.add == nil {
-		if relative {
-			// As with as a number is the distance, not an address.
-			word, err := relocInsn(word, r.typ, 0, uint64(r.val.n))
-			if err != nil {
-				return word, asmErrorf(0, "%s", err)
-			}
-			return word, nil
-		}
 		sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.typ, addend: r.val.n})
 		return word, nil
 	}
@@ -1165,7 +1208,7 @@ func (a *assembler) addTo(l *relLinker) {
 // assembleObject assembles a source to the bytes of an object. The messages,
 // errors and warnings, are returned with or without it.
 func assembleObject(src *asmSource) ([]byte, string) {
-	a := newAssembler()
+	a := newAssembler(targetSystem.format)
 	if a.mac != nil {
 		a.mac.file = true
 		a.begin(a.sec)

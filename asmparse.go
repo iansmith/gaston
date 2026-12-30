@@ -110,6 +110,10 @@ type asmScanner struct {
 	modAt int
 }
 
+// forMacOS reports whether the text is read as an assembler for macOS reads
+// it.
+func (s *asmScanner) forMacOS() bool { return s.asm != nil && s.asm.mac != nil }
+
 // ── sources and statements ──────────────────────────────────────────────────
 
 // asmSource is a text that is being read: a file, or the expansion of a macro.
@@ -133,11 +137,12 @@ type asmLineMark struct {
 	line int
 }
 
-// newAsmSource makes a source of the text of a file.
-func newAsmSource(name, text string) (*asmSource, *asmError) {
+// newAsmSource makes a source of the text of a file, which is in the dialect
+// of format.
+func newAsmSource(name, text string, format objectFormat) (*asmSource, *asmError) {
 	src := &asmSource{name: name}
 	var err *asmError
-	src.text, src.marks, err = blankAsmComments(text)
+	src.text, src.marks, err = blankAsmComments(text, format == formatMachO)
 	return src, err
 }
 
@@ -163,7 +168,7 @@ func (p asmPos) line() (string, int) {
 // stay what they are. "#" begins a comment at the start of a statement only;
 // one with a number and a name is the preprocessor's. For macOS ";" begins
 // one too.
-func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
+func blankAsmComments(text string, mac bool) (string, []asmLineMark, *asmError) {
 	b := []byte(text)
 	var marks []asmLineMark
 	blank := func(from, to int) {
@@ -174,7 +179,6 @@ func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
 		}
 	}
 	lineStart := true
-	mac := targetSystem.format == formatMachO
 	for i := 0; i < len(b); i++ {
 		c, next := b[i], byte(0)
 		if i+1 < len(b) {
@@ -499,7 +503,7 @@ func (s *asmScanner) value() (asmOpnd, *asmError) {
 		if asmRelocOperators[op.rel] == nil {
 			return op, asmErrorf(at, "unknown relocation operator ':%s:'", op.rel)
 		}
-		if s.asm != nil && s.asm.mac != nil {
+		if s.forMacOS() {
 			how := asmELFOperators[op.rel]
 			if how == "" {
 				how = "name@PAGE and name@PAGEOFF, or name@GOTPAGE and name@GOTPAGEOFF"

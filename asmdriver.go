@@ -120,7 +120,7 @@ func assembleInput(file string, cpp bool, newPP func() *preprocessor, forceInclu
 		restore()
 		done(pp)
 	}
-	src, bad := newAsmSource(name, text)
+	src, bad := newAsmSource(name, text, targetSystem.format)
 	if bad != nil {
 		src := &asmSource{name: name, text: text}
 		file, line := asmPos{src, bad.pos}.line()

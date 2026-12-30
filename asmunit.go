@@ -87,7 +87,7 @@ type asmStatement struct {
 }
 
 func newAsmUnit(file []*asmText) *asmUnit {
-	u := &asmUnit{a: newAssembler(), texts: map[*asmSource]*asmText{}, origin: map[*asmSource][]int{}, byQuad: map[*Quad]*asmStatement{}, targets: map[string]asmTarget{}}
+	u := &asmUnit{a: newAssembler(targetSystem.format), texts: map[*asmSource]*asmText{}, origin: map[*asmSource][]int{}, byQuad: map[*Quad]*asmStatement{}, targets: map[string]asmTarget{}}
 	u.a.unit = true
 	for _, t := range file {
 		u.run(t)
@@ -116,7 +116,7 @@ func (u *asmUnit) run(t *asmText) {
 	text, origin, err := t.write()
 	var src *asmSource
 	if err == nil {
-		if src, err = newAsmSource("", text); err != nil && err.pos < len(origin) {
+		if src, err = newAsmSource("", text, targetSystem.format); err != nil && err.pos < len(origin) {
 			err.pos = origin[err.pos]
 		}
 	}

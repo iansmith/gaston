@@ -82,15 +82,15 @@ func (q Quad) asmStubs() []string {
 func (g *irGen) asmStubLabels(n int) (stubs []string, places []asmPlace) {
 	for k := range n {
 		stubs = append(stubs, g.newLabel())
-		places = append(places, asmPlace{kind: asmJump, sym: fmt.Sprintf(asmLocalPrefix()+"gaston.asm.%d.%d", len(g.prog.Asms), k)})
+		places = append(places, asmPlace{kind: asmJump, sym: fmt.Sprintf(asmLocalPrefix(targetSystem.format)+"gaston.asm.%d.%d", len(g.prog.Asms), k)})
 	}
 	return stubs, places
 }
 
 // asmLocalPrefix is what the name of a label begins with that only its file
 // sees: ".L" for ELF and "L" for macOS.
-func asmLocalPrefix() string {
-	if targetSystem.format == formatMachO {
+func asmLocalPrefix(format objectFormat) string {
+	if format == formatMachO {
 		return "L"
 	}
 	return ".L"

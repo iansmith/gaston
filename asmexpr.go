@@ -56,7 +56,7 @@ func (s *asmScanner) constant() (int64, *asmError) {
 // expression reads an expression.
 func (s *asmScanner) expression() (*asmExpr, *asmError) {
 	e, err := s.binary(1)
-	if err == nil && s.asm != nil && s.asm.mac != nil {
+	if err == nil && s.forMacOS() {
 		// For macOS the operator of an address may stand behind all of
 		// what it is of: _table+8@PAGE.
 		if s.skip(); s.pos < len(s.src) && s.src[s.pos] == '@' {
@@ -145,7 +145,7 @@ func (s *asmScanner) unary() (*asmExpr, *asmError) {
 		if name == "." {
 			return &asmExpr{op: "s", sym: s.asm.here()}, nil
 		}
-		if s.asm.mac != nil && s.pos < len(s.src) && s.src[s.pos] == '@' {
+		if s.forMacOS() && s.pos < len(s.src) && s.src[s.pos] == '@' {
 			if err := s.modifier(); err != nil {
 				return nil, err
 			}
@@ -171,7 +171,7 @@ func (s *asmScanner) modifier() *asmError {
 	if s.mod, s.modAt = word, at; word == "@got" && s.asm != nil {
 		// The entry of the symbol is meant: what follows in the statement
 		// is no distance from the symbol itself (completeMac).
-		s.asm.mac.apart++
+		s.asm.mac.apart = true
 	}
 	return nil
 }

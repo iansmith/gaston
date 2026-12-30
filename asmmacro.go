@@ -127,7 +127,7 @@ func (s *asmScanner) argument() (string, *asmError) {
 			depth++
 		case c == ')':
 			depth--
-		case isAsmBlank(c) && s.asm != nil && s.asm.mac != nil:
+		case isAsmBlank(c) && s.forMacOS():
 			// For macOS only a comma parts two arguments.
 			if s.peek() == 0 {
 				return out.String(), nil

@@ -325,11 +325,11 @@ func assembleAlone(t *asmText) (code string, ok bool) {
 	if bad != nil {
 		return "", false
 	}
-	src, bad := newAsmSource("", text)
+	src, bad := newAsmSource("", text, targetSystem.format)
 	if bad != nil {
 		return "", false
 	}
-	a := newAssembler()
+	a := newAssembler(targetSystem.format)
 	a.run(src)
 	left := len(a.pushed) > 0 || a.sec != a.sections[0]
 	a.finish()

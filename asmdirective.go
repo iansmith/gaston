@@ -49,7 +49,7 @@ func (a *assembler) statement(stmt string) *asmError {
 	s := &asmScanner{src: stmt, asm: a}
 	err := a.statementOf(s)
 	if a.mac != nil {
-		a.mac.apart = 0 // what an operator '@GOT' of the statement asked for
+		a.mac.apart = false // what an operator '@GOT' of the statement asked for
 	}
 	if err == nil && s.mod != "" {
 		// An operator of an address for macOS that nothing took.
@@ -1394,16 +1394,21 @@ func (a *assembler) dumpPools() {
 		a.align(uint64(size), 0, []byte{0})
 		a.mark('d')
 		for _, e := range entries {
-			e.label.kind, e.label.loc = asmLabelSym, a.loc()
-			a.placed(e.label)
-			if e.expr == nil {
-				a.emit([]byte(e.bytes))
-				continue
-			}
-			a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e.expr, size: min(size, 8)})
-			a.emit(make([]byte, size))
+			a.poolEntry(e, size)
 		}
 	}
+}
+
+// poolEntry puts an entry of a pool here, with its label: size bytes.
+func (a *assembler) poolEntry(e asmPoolEntry, size int) {
+	e.label.kind, e.label.loc = asmLabelSym, a.loc()
+	a.placed(e.label)
+	if e.expr == nil {
+		a.emit([]byte(e.bytes))
+		return
+	}
+	a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e.expr, size: min(size, 8)})
+	a.emit(make([]byte, size))
 }
 
 // ── the rest ────────────────────────────────────────────────────────────────
@@ -1568,7 +1573,7 @@ func (a *assembler) directiveInclude(s *asmScanner) *asmError {
 	if err != nil {
 		return err
 	}
-	src, err := newAsmSource(name, string(data))
+	src, err := newAsmSource(name, string(data), a.format())
 	if err != nil {
 		return asmErrorf(at, "%s: %s", name, err.msg)
 	}

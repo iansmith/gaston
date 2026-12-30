@@ -87,7 +87,7 @@ func assembleUnit(pp *preprocessor, srcPath, raw, outPath string) string {
 	if err != nil {
 		return bucketClass("preprocess", err.Error())
 	}
-	src, bad := newAsmSource(srcPath, text)
+	src, bad := newAsmSource(srcPath, text, targetSystem.format)
 	if bad != nil {
 		return bucketClass("assemble", bad.msg)
 	}

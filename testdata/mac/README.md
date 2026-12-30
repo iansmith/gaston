@@ -105,8 +105,9 @@ only assembly asks for.
 
 - `TestMacOSAsmObjects`: `asm/objects.txt` has a line for each directive,
   operator and relocation, with the SHA-256 of clang 18's object file, or
-  `refused`. gaston's object file has that digest on every host, and where a
-  clang is, it assembles each line as well. A line is added with any first
+  `refused`. gaston's object file has that digest on every host. Another
+  clang than 18, Apple's on a Mac, assembles each line as well, and the two
+  object files are compared by what they say. A line is added with any first
   word and `GASTON_UPDATE_MAC_ASM=1` where clang 18 is.
 - `TestMacOSAsmRefused`, `TestMacOSAsmSaid`: what is an error, and that it
   says why; and what gaston takes with a warning. Where gaston is stricter
