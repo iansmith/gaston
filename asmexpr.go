@@ -54,7 +54,17 @@ func (s *asmScanner) constant() (int64, *asmError) {
 }
 
 // expression reads an expression.
-func (s *asmScanner) expression() (*asmExpr, *asmError) { return s.binary(1) }
+func (s *asmScanner) expression() (*asmExpr, *asmError) {
+	e, err := s.binary(1)
+	if err == nil && s.asm != nil && s.asm.mac != nil {
+		// For macOS the operator of an address may stand behind all of
+		// what it is of: _table+8@PAGE.
+		if s.skip(); s.pos < len(s.src) && s.src[s.pos] == '@' {
+			err = s.modifier()
+		}
+	}
+	return e, err
+}
 
 func (s *asmScanner) binary(prec int) (*asmExpr, *asmError) {
 	v, err := s.unary()
@@ -135,9 +145,35 @@ func (s *asmScanner) unary() (*asmExpr, *asmError) {
 		if name == "." {
 			return &asmExpr{op: "s", sym: s.asm.here()}, nil
 		}
+		if s.asm.mac != nil && s.pos < len(s.src) && s.src[s.pos] == '@' {
+			if err := s.modifier(); err != nil {
+				return nil, err
+			}
+		}
 		return (&asmExpr{op: "s", sym: s.asm.symbol(name)}).fold(), nil
 	}
 	return nil, s.unexpected()
+}
+
+// modifier reads the operator behind a symbol that says how its address is
+// taken for macOS: name@PAGE. An expression has at most one.
+func (s *asmScanner) modifier() *asmError {
+	at := s.pos
+	s.pos++
+	word := "@" + s.word()
+	switch {
+	case asmMacOperators[word] == nil && word != "@got":
+		return asmErrorf(at, "unknown operator '%s': an address is taken with @PAGE, @PAGEOFF, @GOTPAGE, @GOTPAGEOFF, "+
+			"@TLVPPAGE or @TLVPPAGEOFF, and @GOT in data", asmRelName(word))
+	case s.mod != "":
+		return asmErrorf(at, "'%s' after '%s': an operand has one such operator", asmRelName(word), asmRelName(s.mod))
+	}
+	if s.mod, s.modAt = word, at; word == "@got" && s.asm != nil {
+		// The entry of the symbol is meant: what follows in the statement
+		// is no distance from the symbol itself (completeMac).
+		s.asm.mac.apart++
+	}
+	return nil
 }
 
 // character reads a character constant, whose closing quote may be missing.

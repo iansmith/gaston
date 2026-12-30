@@ -382,6 +382,7 @@ type IRProgram struct {
 	FuncRefs   []string   // names of user functions whose addresses are taken (IRFuncAddr)
 	StructDefs map[string]*StructDef // struct type definitions (from ast.go)
 	FileAsm    []*asmText // asm at file scope (asmunit.go)
+	asmNotes   *machoNotes // what the asm says of an object file for macOS (macho.go)
 	ExecStack  bool       // a function writes a trampoline on the stack (nestedgen.go)
 	Asms       []*asmText // asm statements that the assembler of the file has: IRAsm with Src2 n is Asms[n-1]
 }

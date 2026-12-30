@@ -360,7 +360,10 @@ func (a *assembler) finishCFI() {
 		a.report(a.cfi.open.pos, false, "open CFI at the end of file; missing .cfi_endproc directive")
 		return
 	}
-	if len(a.cfi.frames) == 0 {
+	if len(a.cfi.frames) == 0 || a.mac != nil {
+		// For macOS the directives are read and checked, and that is all:
+		// what an object file of macOS has for the unwinder is not written
+		// yet (GAST-160).
 		return
 	}
 	if a.cfi.sections == "" || strings.Contains(a.cfi.sections, ".eh_frame") {

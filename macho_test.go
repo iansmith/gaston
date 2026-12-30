@@ -341,12 +341,12 @@ func TestMacOSObjectFile(t *testing.T) {
 	}
 }
 
-// TestMacOSObjectNotYet: what an object file for macOS cannot say yet is an
-// error that names the ticket, and no file.
+// TestMacOSObjectNotYet: what an object file for macOS cannot say is an error
+// that says why, and no file.
 func TestMacOSObjectNotYet(t *testing.T) {
 	bin := driverBin(t)
 	for _, tt := range []struct{ name, src, args, want string }{
-		{"section of assembly", "__asm__(\".section .mine\\n.long 1\\n\");", "-c", "section '.mine' is not written for macOS yet (GAST-158 has the assembler)"},
+		{"section of assembly", "__asm__(\".section .mine\\n.long 1\\n\");", "-c", "a section of macOS is named by its segment and its own name, as __DATA,__mine"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := tree(t, map[string]string{"a.c": tt.src + "\n"})

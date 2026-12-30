@@ -103,6 +103,10 @@ func addReloc(a asmArgs) uint32 {
 	if a.ops[2].rel == "tprel_hi12" { // with as only this one implies the shift
 		word |= 1 << 22
 	}
+	if strings.HasPrefix(a.ops[2].rel, "@") && (a.opt(3) != nil || a.width() != 64) {
+		// As an assembler for macOS has it.
+		return encFail("'%s' is added to a 64-bit register, without a shift", asmRelName(a.ops[2].rel))
+	}
 	if s := a.opt(3); s != nil {
 		if s.imm != 0 && s.imm != 12 || s.imm == 0 && word&(1<<22) != 0 {
 			return encFail("the shift of an immediate is lsl #0 or lsl #12")

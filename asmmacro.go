@@ -127,6 +127,13 @@ func (s *asmScanner) argument() (string, *asmError) {
 			depth++
 		case c == ')':
 			depth--
+		case isAsmBlank(c) && s.asm != nil && s.asm.mac != nil:
+			// For macOS only a comma parts two arguments.
+			if s.peek() == 0 {
+				return out.String(), nil
+			}
+			out.WriteByte(' ')
+			continue
 		case isAsmBlank(c):
 			before := byte(0)
 			if text := out.String(); text != "" {
@@ -156,6 +163,9 @@ func asmJoins(c byte) bool { return !isAsmWord(c) && c != '"' && c != '\'' && c 
 
 // call expands a macro.
 func (a *assembler) call(m *asmMacro, s *asmScanner) *asmError {
+	if a.mac != nil && len(m.params) == 0 {
+		return a.callNumbered(m, s)
+	}
 	values := map[string]string{}
 	given := map[string]bool{}
 	next, keyword := 0, false
@@ -207,6 +217,47 @@ func (a *assembler) call(m *asmMacro, s *asmScanner) *asmError {
 	}
 	text := a.substitute(m.body, values)
 	return a.expand("macro "+m.name, text, true)
+}
+
+// callNumbered expands a macro that declares no parameters, for macOS: its
+// arguments are $0, $1 and so on in the body, $n is how many there are, and $$
+// is a dollar.
+func (a *assembler) callNumbered(m *asmMacro, s *asmScanner) *asmError {
+	var args []string
+	for s.peek() != 0 {
+		value, err := s.argument()
+		if err != nil {
+			return err
+		}
+		args = append(args, strings.TrimSpace(value))
+		if !s.accept(',') && s.peek() != 0 {
+			return s.unexpected()
+		}
+	}
+	var out strings.Builder
+	body := m.body
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if c != '$' || i+1 == len(body) {
+			out.WriteByte(c)
+			continue
+		}
+		switch next := body[i+1]; {
+		case next == '$':
+			out.WriteByte('$')
+		case next == 'n':
+			out.WriteString(strconv.Itoa(len(args)))
+		case next >= '0' && next <= '9':
+			if n := int(next - '0'); n < len(args) {
+				out.WriteString(args[n])
+			}
+		default:
+			out.WriteByte(c)
+			continue
+		}
+		i++
+	}
+	return a.expand("macro "+m.name, out.String(), true)
 }
 
 // expand reads a text next, in place of the statement.

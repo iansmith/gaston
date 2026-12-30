@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math/bits"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -54,6 +55,7 @@ const (
 	machoLCDysymtab     = 0xb
 	machoLCSegment64    = 0x19
 	machoLCBuildVersion = 0x32
+	machoLCLinkerHint   = 0x2e // LC_LINKER_OPTIMIZATION_HINT
 
 	machoPlatformMacOS = 1
 
@@ -106,6 +108,8 @@ type machoSection struct {
 	size      uint64
 	relocs    []machoReloc
 	addr      uint64
+	stub      uint32 // the size of a stub, of a section of them
+	indirect  uint32 // where its entries of the indirect symbols begin
 }
 
 // machoReloc is one entry of the relocations of a section.
@@ -116,6 +120,11 @@ type machoReloc struct {
 	pcrel  bool
 	length uint8 // the size is 1 << length bytes
 	typ    uint8
+	// to and at are of a relocation that names a section and no symbol: the
+	// word holds the address of the byte at of the section to, which is
+	// known when the sections have their addresses.
+	to *machoSection
+	at uint64
 }
 
 // machoSym is a symbol of the object file.
@@ -208,7 +217,8 @@ func machoSectionOf(s *elf.Section) (sec *machoSection, ok bool, err error) {
 		}
 		return sec, true, nil
 	}
-	return nil, false, fmt.Errorf("section '%s' is not written for macOS yet (GAST-158 has the assembler)", s.Name)
+	return nil, false, fmt.Errorf("section '%s' has no place in an object file for macOS: a section there is named by its segment "+
+		"and its own name, as __DATA,__mine", s.Name)
 }
 
 // The types and the attributes of a section as they are written after its
@@ -246,17 +256,28 @@ var (
 	}
 )
 
-// machoSectionNamed reads the name that a program gives a section of macOS:
+// machoSectionNamed reads the name that a C program gives a section of macOS
+// (machoSectionSpec). A section of a type that holds no bytes of the file, or
+// that the linker fills itself, is not one that gaston puts a program's
+// objects in; assembly may write into any.
+func machoSectionNamed(spec string) (*machoSection, error) {
+	sec, err := machoSectionSpec(spec)
+	if err != nil {
+		return nil, err
+	}
+	return sec, machoOwnSection(sec)
+}
+
+// machoSectionSpec reads the name of a section of macOS as a program writes
+// it:
 //
 //	segment,section[,type[,attribute+attribute[,size of a stub]]]
 //
 // as "__DATA,__mine" or "__TEXT,__fast,regular,pure_instructions". What clang
 // refuses is refused here in its words, and what it takes is taken as it
 // takes it: a segment that is too long is cut, and attributes without a type
-// before them say nothing. A section of a type that holds no bytes of the
-// file, or that the linker fills itself, is not one that gaston puts a
-// program's objects in.
-func machoSectionNamed(spec string) (*machoSection, error) {
+// before them say nothing.
+func machoSectionSpec(spec string) (*machoSection, error) {
 	var f [5]string
 	for i, part := range strings.Split(spec, ",") {
 		if i < len(f) {
@@ -276,7 +297,7 @@ func machoSectionNamed(spec string) (*machoSection, error) {
 		// Nothing after the name counts then. One of the system's own
 		// sections is of its type all the same.
 		sec.flags = machoStandardSections[sec.seg+","+name]
-		return sec, machoOwnSection(sec)
+		return sec, nil
 	}
 	kind, ok := machoSectionTypes[typ]
 	if !ok {
@@ -293,12 +314,18 @@ func machoSectionNamed(spec string) (*machoSection, error) {
 		sec.flags |= bit
 	}
 	switch {
-	case stub == "" && kind == machoSecSymbolStubs:
+	case stub == "" && sec.flags == machoSecSymbolStubs: // LLVM asks only where no attribute is
 		return nil, errors.New(says + "of type 'symbol_stubs' requires a size specifier")
 	case stub != "" && kind != machoSecSymbolStubs:
 		return nil, errors.New(says + "cannot have a stub size specified because it does not have type 'symbol_stubs'")
+	case stub != "":
+		n, err := strconv.ParseUint(stub, 0, 32)
+		if err != nil {
+			return nil, errors.New(says + "has a malformed stub size")
+		}
+		sec.stub = uint32(n)
 	}
-	return sec, machoOwnSection(sec)
+	return sec, nil
 }
 
 // machoOwnSection is an error for a section of a type that gaston puts
@@ -318,11 +345,85 @@ func machoOwnSection(sec *machoSection) error {
 	return nil
 }
 
+// machoNotes is what assembly says of an object file for macOS that the object
+// writer has no way to say (asmmacho.go): it lays the file out in the terms of
+// ELF, and these are the terms of Mach-O.
+type machoNotes struct {
+	// file: the object is that of a file of assembly, and not of a C file
+	// with assembly in it. Its sections are then the ones of sections, in
+	// that order, whether or not something is in them, and no others.
+	file bool
+	// sections are the sections that the assembly names, in the order they
+	// began, with the name each has in what the object writer made.
+	sections []machoNoteSection
+	// symbols has the symbols that a directive says more of, by the names
+	// of the object writer.
+	symbols map[string]machoNoteSymbol
+	// subsections: the file says that its sections may be cut at their
+	// symbols (.subsections_via_symbols).
+	subsections bool
+	// build is the system that the file says it is for (.build_version),
+	// nil if it says none: then it is the one of the command.
+	build *machoBuild
+	// indirect are the entries of the indirect symbols, in their order.
+	indirect []machoIndirect
+	// options are what the file asks the linker for (.linker_option).
+	options [][]string
+	// regions are the data among the instructions (.data_region), and hints
+	// the groups of instructions that a linker may shorten (.loh).
+	regions []machoRegion
+	hints   []machoHint
+}
+
+// machoPlace is a place in a section, which has the name that the object
+// writer gave it.
+type machoPlace struct {
+	section string
+	off     uint64
+}
+
+// machoRegion is an entry of LC_DATA_IN_CODE.
+type machoRegion struct {
+	at     machoPlace
+	length uint64
+	kind   uint16
+}
+
+// machoHint is an entry of LC_LINKER_OPTIMIZATION_HINT: the kind of the
+// group and where its instructions are.
+type machoHint struct {
+	kind uint64
+	at   []machoPlace
+}
+
+type machoNoteSection struct {
+	elf       string // the name in what the object writer made
+	seg, name string
+	flags     uint32
+	stub      uint32
+}
+
+type machoNoteSymbol struct {
+	desc   uint16 // n_desc
+	listed bool   // it is in the table of symbols though nothing refers to it
+}
+
+// machoBuild is LC_BUILD_VERSION: the oldest system and the SDK.
+type machoBuild struct{ minOS, sdk osVersion }
+
+// machoIndirect is an entry of the indirect symbols: the section of pointers
+// or stubs that it is for, and the symbol.
+type machoIndirect struct{ section, symbol string }
+
 // machoFromELF writes the object file obj, which the object writer made for
 // the target of macOS, as Mach-O.
 // attrs has what the program says of its symbols that ELF has no way to say:
-// which of them a linker is to leave in though nothing refers to them.
-func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
+// which of them a linker is to leave in though nothing refers to them. notes
+// is the same of what assembly says, nil if the file has none.
+func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) ([]byte, error) {
+	if notes == nil {
+		notes = &machoNotes{}
+	}
 	f, err := elf.NewFile(bytes.NewReader(obj))
 	if err != nil {
 		return nil, fmt.Errorf("the object file for macOS: %w", err)
@@ -351,6 +452,20 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 	var sections []*machoSection
 	parts := make([][]machoPart, len(f.Sections))
 	byName := map[[2]string]*machoSection{}
+	// The sections that assembly names are of the type it gives them, and
+	// those of a file of assembly are there from the start.
+	noted := map[string]*machoSection{}
+	for _, n := range notes.sections {
+		sec := &machoSection{seg: n.seg, name: n.name, flags: n.flags, stub: n.stub, align: 1}
+		if noted[n.elf] = sec; notes.file {
+			in := *sec
+			if !machoZeroType(in.flags) {
+				in.data = []byte{}
+			}
+			byName[[2]string{in.seg, in.name}] = &in
+			sections = append(sections, &in)
+		}
+	}
 	// add puts the bytes from..to of the ELF section i at the end of the
 	// section of Mach-O that sec describes, which is made if it is not there.
 	// data is nil for zeroes that the file does not hold.
@@ -394,12 +509,18 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(rank(a), rank(b)) })
 	for _, i := range order {
 		s := f.Sections[i]
-		sec, ok, err := machoSectionOf(s)
-		if err != nil {
+		sec, ok := noted[s.Name], true
+		if sec != nil {
+			in := *sec
+			sec, in.align = &in, int(max(s.Addralign, 1))
+		} else if sec, ok, err = machoSectionOf(s); err != nil {
 			return nil, err
 		}
 		if !ok || s.Size == 0 && !named[i] {
 			continue
+		}
+		if notes.file && noted[s.Name] == nil {
+			return nil, fmt.Errorf("the object file for macOS: section %s is of no section of the assembly", s.Name)
 		}
 		var data []byte
 		if s.Type != elf.SHT_NOBITS {
@@ -456,6 +577,9 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 			continue
 		}
 		m := &machoSym{name: machoName(s.Name)}
+		if n, ok := notes.symbols[s.Name]; ok {
+			m.desc, m.used = n.desc, n.listed
+		}
 		local := elf.ST_BIND(s.Info) == elf.STB_LOCAL
 		weak := elf.ST_BIND(s.Info) == elf.STB_WEAK
 		if !local {
@@ -466,15 +590,21 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 		}
 		switch s.Section {
 		case elf.SHN_UNDEF:
+			// That the program alone sees a symbol which another file
+			// defines is said by assembly only (.private_extern): clang
+			// writes nothing of it for a declaration in C.
 			m.typ, m.group = machoNUndf|machoNExt, 2
+			if n, ok := notes.symbols[s.Name]; ok && n.listed && elf.ST_VISIBILITY(s.Other) == elf.STV_HIDDEN {
+				m.typ |= machoNPExt
+			}
 			if weak {
-				m.desc = machoWeakRef
+				m.desc |= machoWeakRef
 			}
 		case elf.SHN_COMMON:
 			// The size is the value, and the alignment, which ELF has there,
 			// a power of two in the description.
-			m.typ, m.group = machoNUndf|machoNExt, 2
-			m.desc = uint16(bits.TrailingZeros64(max(s.Value, 1))) << 8
+			m.typ, m.group = m.typ&machoNPExt|machoNUndf|machoNExt, 2
+			m.desc |= uint16(bits.TrailingZeros64(max(s.Value, 1))) << 8
 			m.value = s.Size
 			m.used = true
 			if a := attrs[s.Name]; a != nil && a.Kept {
@@ -495,7 +625,7 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 			m.typ |= machoNSect
 			m.sect, m.value = sec, off
 			if weak {
-				m.desc = machoWeakDef
+				m.desc |= machoWeakDef
 			}
 			if a := attrs[s.Name]; a != nil && a.Kept {
 				m.desc |= machoNoDeadStrip
@@ -513,16 +643,20 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 		sections = append(sections, vars.sec)
 		syms = append(syms, vars.boot)
 	}
-	// The sections that the file holds no bytes of are the last ones.
-	slices.SortStableFunc(sections, func(a, b *machoSection) int {
-		switch {
-		case a.data == nil && b.data != nil:
-			return 1
-		case b.data == nil && a.data != nil:
-			return -1
-		}
-		return 0
-	})
+	// The sections that the file holds no bytes of are the last ones. Those
+	// of a file of assembly stay in the order they began in, as an assembler
+	// for macOS leaves them, and only their addresses come last (machoWrite).
+	if !notes.file {
+		slices.SortStableFunc(sections, func(a, b *machoSection) int {
+			switch {
+			case a.data == nil && b.data != nil:
+				return 1
+			case b.data == nil && a.data != nil:
+				return -1
+			}
+			return 0
+		})
+	}
 	// A place in a section that no symbol is at: a label in the code.
 	type spot struct {
 		sec *machoSection
@@ -566,28 +700,70 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 				return nil, fmt.Errorf("the object file for macOS: %s names symbol %d, which is none", rs.Name, symIndex)
 			}
 			sym := bySym[symIndex-1]
-			if es := elfSyms[symIndex-1]; elf.ST_TYPE(es.Info) == elf.STT_SECTION {
+			r := machoReloc{addr: uint32(at), length: 2}
+			if es := elfSyms[symIndex-1]; elf.ST_TYPE(es.Info) != elf.STT_SECTION {
+			} else if uint32(rtype)&(rMachO|rMachLocal) == rMachO|rMachLocal {
+				// A section and a distance into it, which assembly leaves
+				// so: the word gets the address when the section has one.
+				if r.to, r.at, ok = place(int(es.Section), uint64(addend)); !ok {
+					return nil, fmt.Errorf("the object file for macOS: an address in section %s, which has nothing", f.Sections[es.Section].Name)
+				}
+				rtype, addend = rtype&^rMachLocal, 0
+			} else {
 				// A section and a distance into it: the place itself.
 				if sym, err = symbolAt(int(es.Section), uint64(addend)); err != nil {
 					return nil, err
 				}
 				addend = 0
 			}
-			if sym == nil {
+			if sym == nil && r.to == nil {
 				return nil, fmt.Errorf("the object file for macOS: %s names symbol %d, which has no name", rs.Name, symIndex)
 			}
-			sym.used = true
+			if r.sym = sym; sym != nil {
+				sym.used = true
+			}
 
-			r := machoReloc{addr: uint32(at), sym: sym, length: 2}
 			instr := func(clear uint32) {
 				w := binary.LittleEndian.Uint32(sec.data[at:])
 				binary.LittleEndian.PutUint32(sec.data[at:], w&^clear)
 			}
+			// word puts the addend of an address in data where the address
+			// will be.
+			word := func() {
+				binary.LittleEndian.PutUint64(sec.data[at:], uint64(addend))
+				addend = 0
+			}
+			if uint32(rtype)&rMachO != 0 {
+				// What assembly asks for by its own number (machRel).
+				r.typ, r.length = uint8(rtype), uint8(rtype>>8&3)
+				n := uint64(1) << r.length
+				if at+n > uint64(len(sec.data)) {
+					return nil, fmt.Errorf("the object file for macOS: %s has a relocation at %#x, where nothing is", rs.Name, off)
+				}
+				switch r.typ {
+				case machoRelUnsigned:
+					copy(sec.data[at:at+n], binary.LittleEndian.AppendUint64(nil, uint64(addend)))
+					addend = 0
+				case machoRelPointerToGot:
+					// The distance to the entry, or its address. What
+					// the assembler has for the place stays in it.
+					r.pcrel = r.length == 2
+					copy(sec.data[at:at+n], binary.LittleEndian.AppendUint64(nil, uint64(addend)))
+					addend = 0
+				case machoRelSubtractor:
+				default:
+					return nil, fmt.Errorf("the object file for macOS: relocation %#x in section %s,%s", uint32(rtype), sec.seg, sec.name)
+				}
+				if addend != 0 {
+					return nil, fmt.Errorf("the object file for macOS: %s with a distance of %d", machoRelName(r.typ), addend)
+				}
+				sec.relocs = append(sec.relocs, r)
+				continue
+			}
 			switch rtype {
 			case elf.R_AARCH64_ABS64:
 				r.typ, r.length = machoRelUnsigned, 3
-				binary.LittleEndian.PutUint64(sec.data[at:], uint64(addend))
-				addend = 0
+				word()
 			case elf.R_AARCH64_CALL26, elf.R_AARCH64_JUMP26:
 				r.typ, r.pcrel = machoRelBranch26, true
 				instr(0x03ffffff)
@@ -614,7 +790,7 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 				r.typ = machoRelTLVPageOff12
 				instr(0x003ffc00)
 			default:
-				return nil, fmt.Errorf("%s in section %s%s is not written for macOS yet (GAST-158 has the assembler)",
+				return nil, fmt.Errorf("the object file for macOS: it has no relocation for %s, which section %s%s asks for",
 					rtype, sec.seg, ","+sec.name)
 			}
 			if addend != 0 {
@@ -645,7 +821,7 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 		m.index = i
 		groups[m.group]++
 	}
-	return machoWrite(sections, syms, groups), nil
+	return machoWrite(sections, syms, groups, notes)
 }
 
 // machoThreadVars is the section of the descriptors of the thread-local
@@ -685,39 +861,145 @@ func machoVersion(v osVersion) uint32 {
 }
 
 // machoWrite lays the file out and writes it: the header, the load commands,
-// the contents of the sections, their relocations, the symbols and the names
-// of the symbols.
-func machoWrite(sections []*machoSection, syms []*machoSym, groups [3]uint32) []byte {
-	const headerLen, segmentLen, sectionLen, buildLen, symtabLen, dysymtabLen = 32, 72, 80, 24, 24, 80
+// the contents of the sections, their relocations, the indirect symbols, the
+// symbols and the names of the symbols. What an assembler for macOS writes of
+// the same text is these bytes (LLVM's, which clang has; asmmacho_test.go
+// compares them), so the order of everything is that one's.
+func machoWrite(sections []*machoSection, syms []*machoSym, groups [3]uint32, notes *machoNotes) ([]byte, error) {
+	const headerLen, segmentLen, sectionLen, buildLen, symtabLen, dysymtabLen, linkeditLen = 32, 72, 80, 24, 24, 80, 16
+	if len(sections) > 255 {
+		return nil, fmt.Errorf("the object file for macOS: %d sections, and a symbol names its section in one byte", len(sections))
+	}
+	// What the file asks the linker for, each a command of its own.
+	var options [][]byte
+	for _, o := range notes.options {
+		c := binary.LittleEndian.AppendUint32(nil, uint32(len(o)))
+		for _, arg := range o {
+			c = append(append(c, arg...), 0)
+		}
+		for (len(c)+8)%8 != 0 {
+			c = append(c, 0)
+		}
+		options = append(options, c)
+	}
+	commands := 4 + len(options)
 	commandsLen := segmentLen + sectionLen*len(sections) + buildLen + symtabLen + dysymtabLen
+	if len(notes.regions) > 0 {
+		commands, commandsLen = commands+1, commandsLen+linkeditLen
+	}
+	if len(notes.hints) > 0 {
+		commands, commandsLen = commands+1, commandsLen+linkeditLen
+	}
+	for _, c := range options {
+		commandsLen += 8 + len(c)
+	}
 	contents := uint64(headerLen + commandsLen)
 
-	// The addresses: one section after the other, from 0.
+	// The addresses: one section after the other, from 0, and those that
+	// the file holds no bytes of after the rest.
 	var addr, fileSize uint64
-	for _, s := range sections {
-		addr = (addr + uint64(s.align) - 1) &^ (uint64(s.align) - 1)
-		s.addr = addr
-		addr += s.size
-		if s.data != nil {
-			fileSize = addr
+	for _, zeros := range []bool{false, true} {
+		for _, s := range sections {
+			if (s.data == nil) != zeros {
+				continue
+			}
+			addr = (addr + uint64(s.align) - 1) &^ (uint64(s.align) - 1)
+			s.addr = addr
+			addr += s.size
+			if s.data != nil {
+				fileSize = addr
+			}
 		}
 	}
-	relocOff := (contents + fileSize + 7) &^ 7
-	symOff := relocOff
+	// An address that a relocation left to the place of a section.
 	for _, s := range sections {
-		symOff += uint64(len(s.relocs)) * machoRelocLen
+		for _, r := range s.relocs {
+			if r.to != nil {
+				binary.LittleEndian.PutUint64(s.data[r.addr:], r.to.addr+r.at)
+			}
+		}
 	}
-	strOff := symOff + uint64(len(syms))*machoNlistLen
 
-	names := []byte{0} // no name is at 0
-	nameAt := make([]uint32, len(syms))
-	for i, m := range syms {
-		nameAt[i] = uint32(len(names))
-		names = append(append(names, m.name...), 0)
+	// The indirect symbols: for each section of pointers or stubs the
+	// symbols of its entries, one after the other. A pointer to a symbol
+	// that no other file sees says so, and names none.
+	byName := make(map[string]*machoSym, len(syms))
+	for _, m := range syms {
+		byName[m.name] = m
 	}
-	for len(names)%8 != 0 {
-		names = append(names, 0)
+	var indirect []uint32
+	for _, s := range sections {
+		kind := s.flags & machoSecTypeMask
+		if kind != machoSecNonLazyPointers && kind != machoSecLazyPointers && kind != machoSecSymbolStubs && kind != machoSecTLVPointers {
+			continue
+		}
+		s.indirect = uint32(len(indirect))
+		for _, e := range notes.indirect {
+			if n := noteSection(notes, e.section); n == nil || n.seg != s.seg || n.name != s.name {
+				continue
+			}
+			m := byName[machoName(e.symbol)]
+			switch {
+			case m == nil:
+				return nil, fmt.Errorf("the object file for macOS: the indirect symbol %s is not in the table of symbols", machoName(e.symbol))
+			case kind == machoSecNonLazyPointers && m.group == 0 && m.typ&machoNTypeMask == machoNAbs:
+				indirect = append(indirect, machoIndirectLocal|machoIndirectAbs)
+			case kind == machoSecNonLazyPointers && m.group == 0:
+				indirect = append(indirect, machoIndirectLocal)
+			default:
+				indirect = append(indirect, uint32(m.index))
+			}
+		}
 	}
+
+	// The regions of data among the instructions, each with its address,
+	// length and kind, and the hints: the kind, the number of instructions
+	// and their addresses, all in LEB128, to a multiple of 8 bytes.
+	address := func(p machoPlace) (uint64, error) {
+		if n := noteSection(notes, p.section); n != nil {
+			for _, s := range sections {
+				if s.seg == n.seg && s.name == n.name {
+					return s.addr + p.off, nil
+				}
+			}
+		}
+		return 0, fmt.Errorf("the object file for macOS: section %s of the assembly is not in it", p.section)
+	}
+	var regions, hints []byte
+	for _, r := range notes.regions {
+		at, err := address(r.at)
+		if err != nil {
+			return nil, err
+		}
+		regions = binary.LittleEndian.AppendUint32(regions, uint32(at))
+		regions = binary.LittleEndian.AppendUint16(regions, uint16(r.length))
+		regions = binary.LittleEndian.AppendUint16(regions, r.kind)
+	}
+	for _, h := range notes.hints {
+		hints = append(hints, asmLEB(int64(h.kind), false, 0)...)
+		hints = append(hints, asmLEB(int64(len(h.at)), false, 0)...)
+		for _, p := range h.at {
+			at, err := address(p)
+			if err != nil {
+				return nil, err
+			}
+			hints = append(hints, asmLEB(int64(at), false, 0)...)
+		}
+	}
+	for len(hints)%8 != 0 {
+		hints = append(hints, 0)
+	}
+
+	relocOff := (contents + fileSize + 7) &^ 7
+	regionOff := relocOff
+	for _, s := range sections {
+		regionOff += uint64(len(s.relocs)) * machoRelocLen
+	}
+	hintOff := regionOff + uint64(len(regions))
+	indirectOff := hintOff + uint64(len(hints))
+	symOff := indirectOff + uint64(len(indirect))*4
+	strOff := symOff + uint64(len(syms))*machoNlistLen
+	names, nameAt := machoStrings(syms)
 
 	out := make([]byte, 0, strOff+uint64(len(names)))
 	u32 := func(vs ...uint32) {
@@ -740,7 +1022,11 @@ func machoWrite(sections []*machoSection, syms []*machoSym, groups [3]uint32) []
 	}
 
 	// mach_header_64
-	u32(machoMagic64, machoCPUArm64, 0, machoTypeObject, 4, uint32(commandsLen), 0, 0)
+	flags := uint32(0)
+	if notes.subsections {
+		flags = machoSubsectionsViaSymbols
+	}
+	u32(machoMagic64, machoCPUArm64, 0, machoTypeObject, uint32(commands), uint32(commandsLen), flags, 0)
 	// LC_SEGMENT_64, and its sections
 	u32(machoLCSegment64, uint32(segmentLen+sectionLen*len(sections)))
 	name16("")
@@ -758,21 +1044,44 @@ func machoWrite(sections []*machoSection, syms []*machoSym, groups [3]uint32) []
 		if len(s.relocs) > 0 {
 			relocs = uint32(at)
 		}
-		u32(offset, uint32(bits.TrailingZeros(uint(s.align))), relocs, uint32(len(s.relocs)), s.flags, 0, 0, 0)
+		u32(offset, uint32(bits.TrailingZeros(uint(s.align))), relocs, uint32(len(s.relocs)), s.flags, s.indirect, s.stub, 0)
 		at += uint64(len(s.relocs)) * machoRelocLen
 	}
 	// LC_BUILD_VERSION: the oldest system and the SDK whose headers were
 	// read. Without an SDK that is said to be the one of the oldest system.
-	sdk := macHeaders.version
-	if sdk == (osVersion{}) {
-		sdk = macosMin
+	// Assembly may say both itself.
+	build := machoBuild{minOS: macosMin, sdk: macHeaders.version}
+	if build.sdk == (osVersion{}) {
+		build.sdk = macosMin
 	}
-	u32(machoLCBuildVersion, buildLen, machoPlatformMacOS, machoVersion(macosMin), machoVersion(sdk), 0)
+	if notes.build != nil {
+		build = *notes.build
+	}
+	u32(machoLCBuildVersion, buildLen, machoPlatformMacOS, machoVersion(build.minOS), machoVersion(build.sdk), 0)
+	// LC_DATA_IN_CODE and LC_LINKER_OPTIMIZATION_HINT, if the file has them
+	if len(regions) > 0 {
+		u32(machoLCDataInCode, linkeditLen, uint32(regionOff), uint32(len(regions)))
+	}
+	if len(hints) > 0 {
+		u32(machoLCLinkerHint, linkeditLen, uint32(hintOff), uint32(len(hints)))
+	}
 	// LC_SYMTAB
 	u32(machoLCSymtab, symtabLen, uint32(symOff), uint32(len(syms)), uint32(strOff), uint32(len(names)))
-	// LC_DYSYMTAB: the three groups, and nothing of what only a program has.
+	// LC_DYSYMTAB: the three groups and the indirect symbols, and nothing of
+	// what only a program has.
 	u32(machoLCDysymtab, dysymtabLen, 0, groups[0], groups[0], groups[1], groups[0]+groups[1], groups[2])
-	u32(make([]uint32, 12)...)
+	u32(make([]uint32, 6)...)
+	if len(indirect) > 0 {
+		u32(uint32(indirectOff), uint32(len(indirect)))
+	} else {
+		u32(0, 0)
+	}
+	u32(make([]uint32, 4)...)
+	// LC_LINKER_OPTION
+	for _, c := range options {
+		u32(machoLCLinkerOption, uint32(8+len(c)))
+		out = append(out, c...)
+	}
 
 	for _, s := range sections {
 		if s.data != nil {
@@ -783,16 +1092,20 @@ func machoWrite(sections []*machoSection, syms []*machoSym, groups [3]uint32) []
 	pad(relocOff)
 	for _, s := range sections {
 		// From the highest address down, as an assembler for macOS writes
-		// them; an addend stays before the relocation that it belongs to.
+		// them; an addend, and the symbol that a difference is counted
+		// from, stay before the relocation that they belong to.
 		for i := len(s.relocs) - 1; i >= 0; i-- {
 			first := i
-			if i > 0 && s.relocs[i-1].typ == machoRelAddend {
+			if i > 0 && (s.relocs[i-1].typ == machoRelAddend || s.relocs[i-1].typ == machoRelSubtractor) {
 				first = i - 1
 			}
 			for _, r := range s.relocs[first : i+1] {
 				word := uint32(r.addend) & (1<<machoAddendBits - 1)
-				if r.sym != nil {
+				switch {
+				case r.sym != nil:
 					word = uint32(r.sym.index) | 1<<27 // r_extern
+				case r.to != nil:
+					word = uint32(slices.Index(sections, r.to) + 1)
 				}
 				if r.pcrel {
 					word |= 1 << 24
@@ -802,6 +1115,8 @@ func machoWrite(sections []*machoSection, syms []*machoSym, groups [3]uint32) []
 			i = first
 		}
 	}
+	out = append(append(out, regions...), hints...)
+	u32(indirect...)
 	for i, m := range syms {
 		sect, value := uint8(0), m.value
 		if m.sect != nil {
@@ -813,7 +1128,57 @@ func machoWrite(sections []*machoSection, syms []*machoSym, groups [3]uint32) []
 		out = binary.LittleEndian.AppendUint16(out, m.desc)
 		u64(value)
 	}
-	return append(out, names...)
+	return append(out, names...), nil
+}
+
+// noteSection is what the assembly says of the section that the object writer
+// has under the name elf.
+func noteSection(notes *machoNotes, elf string) *machoNoteSection {
+	for i := range notes.sections {
+		if notes.sections[i].elf == elf {
+			return &notes.sections[i]
+		}
+	}
+	return nil
+}
+
+// machoStrings is the table of the names of the symbols, and where the name of
+// each is in it. No name is at 0. The names are in the order that LLVM puts
+// them in, which lets one name end another: sorted from their last characters
+// on, the greater first, so that a name follows any that it is the end of and
+// has no bytes of its own.
+func machoStrings(syms []*machoSym) (table []byte, at []uint32) {
+	sorted := make([]string, 0, len(syms))
+	for _, m := range syms {
+		sorted = append(sorted, m.name)
+	}
+	slices.SortFunc(sorted, func(a, b string) int {
+		for i := 1; i <= len(a) && i <= len(b); i++ {
+			if c := cmp.Compare(b[len(b)-i], a[len(a)-i]); c != 0 {
+				return c
+			}
+		}
+		return cmp.Compare(len(b), len(a))
+	})
+	table = []byte{0}
+	where := make(map[string]uint32, len(sorted))
+	previous := ""
+	for _, name := range slices.Compact(sorted) {
+		if strings.HasSuffix(previous, name) {
+			where[name] = uint32(len(table) - len(name) - 1)
+			continue
+		}
+		where[name] = uint32(len(table))
+		table = append(append(table, name...), 0)
+		previous = name
+	}
+	for len(table)%8 != 0 {
+		table = append(table, 0)
+	}
+	for _, m := range syms {
+		at = append(at, where[m.name])
+	}
+	return table, at
 }
 
 // cStringsFirst puts the string literals that are C strings before the others,

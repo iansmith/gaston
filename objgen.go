@@ -118,7 +118,7 @@ func genObjectBytes(irp *IRProgram) ([]byte, error) {
 		return nil, err
 	}
 	if targetSystem.format == formatMachO {
-		return machoFromELF(buf.Bytes(), irp.SymAttrs) // macho.go
+		return machoFromELF(buf.Bytes(), irp.SymAttrs, irp.asmNotes) // macho.go
 	}
 	return buf.Bytes(), nil
 }
@@ -190,6 +190,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	irp.asmNotes = unit.notes()
 	_, err = w.Write(object)
 	return err
 }

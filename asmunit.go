@@ -216,6 +216,9 @@ func (a *assembler) sectionOf(name string, typ elf.SectionType, flags elf.Sectio
 	}
 	sec := a.newSection(name)
 	sec.typ, sec.flags = typ, flags
+	if a.mac != nil {
+		a.macSectionOf(sec)
+	}
 	return sec
 }
 
@@ -312,17 +315,21 @@ func (u *asmUnit) merge(object []byte) ([]byte, error) {
 	syms := map[*relSym]*asmSym{}
 	fromC := map[*asmSym]bool{}
 	for _, s := range slices.Concat(c.locals, c.globals) {
-		t := a.symbol(s.name)
+		name := s.name
+		if a.mac != nil {
+			name = machoName(name) // as the text writes the symbol
+		}
+		t := a.symbol(name)
 		if fromC[t] {
 			// Two local names of the C code.
-			t = &asmSym{asm: a, name: s.name}
+			t = &asmSym{asm: a, name: name}
 			a.order = append(a.order, t)
 		}
 		fromC[t] = true
 		syms[s] = t
 		if s.defined() || s.common() {
 			if t.kind != asmUndefined || t.weakref != nil {
-				a.report(t.pos, false, "symbol '%s' is defined in the C code too", s.name)
+				a.report(t.pos, false, "symbol '%s' is defined in the C code too", name)
 				continue
 			}
 			if s.common() {
@@ -373,6 +380,15 @@ func (u *asmUnit) merge(object []byte) ([]byte, error) {
 		return nil, u.errs
 	}
 	return l.write()
+}
+
+// notes is what the text says of the object file in the terms of Mach-O, nil
+// for another target.
+func (u *asmUnit) notes() *machoNotes {
+	if u.a.mac == nil {
+		return nil
+	}
+	return u.a.machoNotes()
 }
 
 // asmText leaves room for an asm statement that the assembler of the file has.
