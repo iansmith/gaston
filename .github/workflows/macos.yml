@@ -7,11 +7,11 @@
 # one (needMac in mac_test.go): there clang is the reference, as gcc is on
 # Linux. GASTON_REQUIRE_MAC makes such a test fail where it would be skipped.
 #
-# The job "packages on a Mac" builds real packages with their own configure
+# The jobs "packages on a Mac" build real packages with their own configure
 # and make, with gaston as the compiler and with the cc of the Mac, and
-# compares the two (cmd/buildsys -macos, GAST-157). Its results, what the two
-# configure runs answered differently and the logs are kept as the artifact
-# "buildsys-macos".
+# compare the two (cmd/buildsys -macos, GAST-157 and GAST-159). The results,
+# what the two configure runs answered differently and the logs of each job
+# are kept as an artifact "buildsys-macos-" and the name of its group.
 #
 # "What clang predefines" is kept as the artifact "clang-macros": it is where
 # testdata/mac/clang-macros.txt comes from (testdata/mac/README.md). The
@@ -102,10 +102,33 @@ jobs:
           path: ${{ runner.temp }}/apple-inputs
           if-no-files-found: warn
 
+  # A group of packages to a job, for the time: the Macs have three
+  # processors. What the reference built is kept from one run to the next,
+  # until the harness, the scripts, the sources or the machine change.
   packages:
-    name: packages on a Mac
+    name: packages on a Mac (${{ matrix.name }})
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: libraries
+            run: ^(zlib|libpng|pcre2|xz|sqlite|curl|gmp|libffi)
+            sources: zlib-1.3.1 libpng-1.6.43 pcre2-10.43 xz-5.4.7 sqlite-autoconf-3460100 curl-8.24.0 gmp-6.3.0 libffi-3.8.3
+            flags: -shards 3 -j 2 -timeout 40m
+          - name: openssl
+            run: ^openssl$
+            sources: openssl-3.0.15
+            flags: -j 3 -timeout 60m
+          - name: python
+            run: ^python$
+            sources: Python-3.12.7
+            flags: -j 3 -timeout 60m
+          - name: perl
+            run: ^perl$
+            sources: perl-5.38.4
+            flags: -j 3 -timeout 60m
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -115,19 +138,40 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/dl
-          key: mac-packages-${{ hashFiles('third-party/programs/fetch.sh') }}
+          key: mac-packages-${{ matrix.name }}-${{ hashFiles('third-party/programs/fetch.sh', '.github/workflows/macos.yml') }}
       - name: Sources
-        run: sh third-party/programs/fetch.sh zlib-1.3.1 libpng-1.6.43 pcre2-10.43 xz-5.4.7 sqlite-autoconf-3460100
+        run: sh third-party/programs/fetch.sh ${{ matrix.sources }}
+      - name: The machine of the reference
+        id: machine
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - name: What the reference built, kept
+        id: reference
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            build/buildsys-macos/config
+            build/buildsys-macos/ref/results.txt
+            build/buildsys-macos/ref/log
+          key: mac-reference-${{ matrix.name }}-${{ steps.machine.outputs.id }}-${{ hashFiles('cmd/buildsys/**', 'third-party/programs/workloads/buildsys-*', 'third-party/programs/fetch.sh', '.github/workflows/macos.yml') }}
       # The reference first: what its configure runs answered is what
       # gaston's are compared with.
       - name: With the cc of the Mac
-        run: go run ./cmd/buildsys -macos -cc /usr/bin/cc -refresh -shards 3 -j 2 -o build/buildsys-macos/ref/results.txt
+        if: steps.reference.outputs.cache-hit != 'true'
+        run: go run ./cmd/buildsys -macos -cc /usr/bin/cc -refresh -run '${{ matrix.run }}' ${{ matrix.flags }} -o build/buildsys-macos/ref/results.txt
+      - uses: actions/cache/save@v6
+        if: steps.reference.outputs.cache-hit != 'true'
+        with:
+          path: |
+            build/buildsys-macos/config
+            build/buildsys-macos/ref/results.txt
+            build/buildsys-macos/ref/log
+          key: ${{ steps.reference.outputs.cache-primary-key }}
       - name: With gaston
-        run: go run ./cmd/buildsys -macos -shards 3 -j 2 -o build/buildsys-macos/results.txt
+        run: go run ./cmd/buildsys -macos -run '${{ matrix.run }}' ${{ matrix.flags }} -o build/buildsys-macos/results.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: buildsys-macos
+          name: buildsys-macos-${{ matrix.name }}
           path: |
             build/buildsys-macos/results.txt
             build/buildsys-macos/config.txt

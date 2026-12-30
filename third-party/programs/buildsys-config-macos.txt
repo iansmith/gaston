@@ -23,3 +23,42 @@ sqlite cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -s
 sqlite cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
 sqlite-shared cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
 sqlite-shared cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+curl cache curl_cv_def___GNUC__ "13" "4"  # gaston says that it is GCC 13; clang says GCC 4
+curl cache curl_cv_def___clang__ - "1"  # gaston is not clang
+curl cache curl_cv_have_def___clang__ "no" "yes"  # gaston is not clang
+curl cache curl_cv_have_def___ibmxl__ - "no"  # configure asks whether the compiler is IBM's only where it is clang
+curl cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+curl cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+curl define HAVE_BUILTIN_AVAILABLE - "1"  # gaston has no __builtin_available, which is clang's: curl then does not ask which macOS it runs on before it calls what came with a later one
+curl subst CFLAGS "-W -Wstrict-aliasing=3 -Wold-style-declaration -Wmissing-parameter-type -Wclobbered -ftree-vrp -Wlogical-op -Wjump-misses-init -Wtrampolines -Warray-bounds=2 -Wshift-negative-value -Wshift-overflow=2 -Wnull-dereference -fdelete-null-pointer-checks -Wduplicated-cond -Wduplicated-branches -Wrestrict -Walloc-zero -Wformat-truncation=2 -Warith-conversion -Warray-compare -Wenum-int-mismatch" "-Qunused-arguments -Wextra -Wshorten-64-to-32 -Wno-used-but-marked-unused -Wshift-sign-overflow -Wconditional-uninitialized -Wlanguage-extension-token -Wformat-non-iso -Wno-covered-switch-default -Wno-disabled-macro-expansion -Wsometimes-uninitialized -Wmissing-variable-declarations -Wno-documentation-unknown-command -Wheader-guard -Wcomma -Wassign-enum -Wextra-semi-stmt -Wcast-function-type -Wreserved-identifier -Wno-reserved-macro-identifier -Wno-unsafe-buffer-usage -Wcast-function-type-strict -Werror=partial-availability"  # the warnings that configure turns on are GCC's with gaston, and clang's own with clang
+curl subst CLANG_FALSE - "#"  # gaston is not clang
+curl subst CLANG_TRUE "#" -  # gaston is not clang
+curl-shared cache curl_cv_def___GNUC__ "13" "4"  # gaston says that it is GCC 13; clang says GCC 4
+curl-shared cache curl_cv_def___clang__ - "1"  # gaston is not clang
+curl-shared cache curl_cv_have_def___clang__ "no" "yes"  # gaston is not clang
+curl-shared cache curl_cv_have_def___ibmxl__ - "no"  # configure asks whether the compiler is IBM's only where it is clang
+curl-shared cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+curl-shared cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+curl-shared define HAVE_BUILTIN_AVAILABLE - "1"  # gaston has no __builtin_available, which is clang's: curl then does not ask which macOS it runs on before it calls what came with a later one
+curl-shared subst CFLAGS "-W -Wstrict-aliasing=3 -Wold-style-declaration -Wmissing-parameter-type -Wclobbered -ftree-vrp -Wlogical-op -Wjump-misses-init -Wtrampolines -Warray-bounds=2 -Wshift-negative-value -Wshift-overflow=2 -Wnull-dereference -fdelete-null-pointer-checks -Wduplicated-cond -Wduplicated-branches -Wrestrict -Walloc-zero -Wformat-truncation=2 -Warith-conversion -Warray-compare -Wenum-int-mismatch" "-Qunused-arguments -Wextra -Wshorten-64-to-32 -Wno-used-but-marked-unused -Wshift-sign-overflow -Wconditional-uninitialized -Wlanguage-extension-token -Wformat-non-iso -Wno-covered-switch-default -Wno-disabled-macro-expansion -Wsometimes-uninitialized -Wmissing-variable-declarations -Wno-documentation-unknown-command -Wheader-guard -Wcomma -Wassign-enum -Wextra-semi-stmt -Wcast-function-type -Wreserved-identifier -Wno-reserved-macro-identifier -Wno-unsafe-buffer-usage -Wcast-function-type-strict -Werror=partial-availability"  # the warnings that configure turns on are GCC's with gaston, and clang's own with clang
+curl-shared subst CLANG_FALSE - "#"  # gaston is not clang
+curl-shared subst CLANG_TRUE "#" -  # gaston is not clang
+gmp cache gmp_cv_asm_rodata ".text" "\t.section\t__TEXT,__const"  # configure reads the directive from the assembly that the compiler writes (-S), and gaston writes none: GMP's assembly then has its tables in the text section, which is the default for arm64
+gmp cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+gmp cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+libffi cache ax_cv_c_compiler_vendor "gnu" "clang"  # gaston is not clang
+libffi cache ax_cv_check_cflags____O3 - "yes"  # the options that configure takes for the fastest code are those of the vendor: GCC's with gaston, which takes them and does not optimize, and -O3 alone with clang
+libffi cache ax_cv_check_cflags____O3__fomit_frame_pointer__fstrict_aliasing__ffast_math "yes" -  # the options that configure takes for the fastest code are those of the vendor: GCC's with gaston, which takes them and does not optimize, and -O3 alone with clang
+libffi cache ax_cv_check_cflags___ffast_math "yes" -  # the options that configure takes for the fastest code are those of the vendor: GCC's with gaston, which takes them and does not optimize, and -O3 alone with clang
+libffi cache ax_cv_check_cflags___fstrict_aliasing "yes" -  # the options that configure takes for the fastest code are those of the vendor: GCC's with gaston, which takes them and does not optimize, and -O3 alone with clang
+libffi cache ax_cv_gcc_archflag "unknown" -  # the options that configure takes for the fastest code are those of the vendor: GCC's with gaston, which takes them and does not optimize, and -O3 alone with clang
+libffi cache libffi_cv_hidden_visibility_attribute "no" "yes"  # configure looks for the directive in the assembly that the compiler writes (-S), and gaston writes none: what libffi keeps to itself is then exported
+libffi cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+libffi cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+libffi cache lt_cv_support_no_fixup_chains "no" "yes"  # gaston's linker writes chained fix-ups, which every macOS that it makes programs for reads, and refuses -no_fixup_chains
+libffi define HAVE_HIDDEN_VISIBILITY_ATTRIBUTE - "1"  # configure looks for the directive in the assembly that the compiler writes (-S), and gaston writes none: what libffi keeps to itself is then exported
+libffi subst CFLAGS "-Wall  -O3 -fomit-frame-pointer -fstrict-aliasing -ffast-math -fexceptions" "-Wall  -O3 -fexceptions"  # the options that configure takes for the fastest code are those of the vendor: GCC's with gaston, which takes them and does not optimize, and -O3 alone with clang
+python cache ac_cv_cc_name "gcc" "clang"  # gaston is not clang: configure names the compiler by its macros, and it says that it is GCC
+python cache ac_cv_enable_unreachable_code_warning "no" "yes"  # configure does not use -Wunreachable-code with GCC, which it knows by the words Free Software Foundation in --version
+python define PY_SUPPORT_TIER "0" "2"  # CPython's list of supported platforms has clang on macOS and no gcc
+python subst BASECFLAGS " -fno-strict-overflow -Wsign-compare" " -fno-strict-overflow -Wsign-compare -Wunreachable-code"  # configure does not use -Wunreachable-code with GCC, which it knows by the words Free Software Foundation in --version

@@ -68,8 +68,14 @@ func TestCompare(t *testing.T) {
 		{[]result{{"a", "make", pass}}, 1},
 		{[]result{{"a", "make", pass}, {"a", "check", "FAIL@8"}, {"a", "new", failed}}, 1},
 	} {
-		if worse := compare(io.Discard, tracked, c.results, true); worse != c.worse {
+		if worse := compare(io.Discard, tracked, c.results, nil); worse != c.worse {
 			t.Errorf("%v: %d worse, want %d", c.results, worse, c.worse)
+		}
+	}
+	// With -run, what is gone is missed of the packages that ran only.
+	for ran, worse := range map[string]int{"a": 1, "b": 0} {
+		if got := compare(io.Discard, tracked, []result{{"a", "make", pass}}, map[string]bool{ran: true}); got != worse {
+			t.Errorf("a run of %s: %d worse, want %d", ran, got, worse)
 		}
 	}
 	want := "a check FAIL@8  # frame size\n"

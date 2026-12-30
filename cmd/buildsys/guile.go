@@ -26,8 +26,14 @@ func installed(p pkg) pkg {
 // The look at the shared library file, which exports symbol, comes before the
 // tests, some of which fail whatever the compiler.
 func library(name, dir, file, symbol string) pkg {
+	return lookedAt(name, dir, step{name: "library", argv: sharedLibrary("installed/lib/"+file, symbol), wants: "shared library\n"})
+}
+
+// lookedAt is a package installed in its own directory, with the look at
+// what is installed before the tests.
+func lookedAt(name, dir string, look step) pkg {
 	p := installed(autoconf(name, dir))
-	p.steps = slices.Insert(p.steps, 3, step{name: "library", argv: sharedLibrary("installed/lib/"+file, symbol), wants: "shared library\n"})
+	p.steps = slices.Insert(p.steps, 3, look)
 	return p
 }
 
