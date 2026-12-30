@@ -20,13 +20,15 @@ import (
 func (o *options) macDriverOption(arg string, take func() (string, error)) (bool, error) {
 	switch arg {
 	case "-framework", "-weak_framework", "-undefined", "-rpath", "-force_load", "-install_name",
-		"-current_version", "-compatibility_version":
+		"-current_version", "-compatibility_version", "-bundle_loader", "-exported_symbols_list",
+		"-unexported_symbols_list":
 		value, err := take()
 		if err != nil {
 			return true, err
 		}
 		o.passToLinker(arg, value)
-	case "-dead_strip", "-dynamiclib", "-bundle", "-all_load", "-ObjC", "-dynamic":
+	case "-dead_strip", "-dynamiclib", "-bundle", "-all_load", "-ObjC", "-dynamic", "-flat_namespace",
+		"-twolevel_namespace", "-single_module", "-headerpad_max_install_names":
 		o.passToLinker(arg)
 	default:
 		if !strings.HasPrefix(arg, "-weak-l") {
@@ -46,7 +48,11 @@ var macHarmlessLink = map[string]bool{
 	"-dead_strip_dylibs":  true,
 	"-search_paths_first": true, "-dynamic": true, "-demangle": true, "-pie": true, "-export_dynamic": true,
 	"-no_deduplicate": true, "-w": true, "-adhoc_codesign": true, "-no_warn_duplicate_libraries": true,
-	"-S": true, "-no_compact_unwind": true, "-headerpad_max_install_names": true, "-no_fixup_chains": false,
+	"-S": true, "-no_compact_unwind": true, "-no_fixup_chains": false,
+	// A symbol is bound to the library that the linker found it in, which
+	// is what -twolevel_namespace asks for; and a library is one piece,
+	// which is what -single_module does.
+	"-twolevel_namespace": true, "-single_module": true,
 	"-fixup_chains": true, "-no_data_const": false, "-data_const": true, "-lto_library": false,
 }
 
@@ -57,6 +63,17 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 		libDirs: []string(o.libPaths), frameworkDirs: o.target.frameworks,
 		noSystem: o.noStdLib || o.noDefaultLibs, strip: o.strip, discardAll: o.discardAll,
 		minOS: macosMin, sdk: macHeaders.version, sysroot: macHeaders.dir,
+	}
+	if o.link.shared {
+		opts.kind = macDylibFile // -shared is -dynamiclib, as with clang
+	}
+	// libraryOnly is the first option that says something of a library,
+	// for the error where the command makes none.
+	libraryOnly := ""
+	ofLibrary := func(arg string) {
+		if libraryOnly == "" {
+			libraryOnly = arg
+		}
 	}
 	items := o.link.items
 	for i := 0; i < len(items); i++ {
@@ -87,6 +104,32 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 				return 0, fmt.Errorf("linker option '%s %s': a number in hexadecimal is expected", arg, v)
 			}
 			return n, nil
+		}
+		libraryVersion := func() (uint32, error) {
+			v, err := take()
+			if err != nil {
+				return 0, err
+			}
+			packed, err := macLibraryVersion(v)
+			if err != nil {
+				return 0, fmt.Errorf("linker option '%s %s': %w", arg, v, err)
+			}
+			ofLibrary(arg)
+			return packed, nil
+		}
+		symbols := func(to *[]string, file bool) error {
+			v, err := take()
+			if err != nil {
+				return err
+			}
+			list := []string{v}
+			if file {
+				if list, err = macSymbolList(arg+" "+v, v); err != nil {
+					return err
+				}
+			}
+			*to = append(*to, list...)
+			return nil
 		}
 		version := func() (osVersion, error) {
 			v, err := take()
@@ -153,6 +196,8 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			}
 		case arg == "-headerpad":
 			opts.headerPad, err = number()
+		case arg == "-headerpad_max_install_names":
+			opts.headerPadNames = true
 		case arg == "-stack_size":
 			opts.stackSize, err = number()
 		case arg == "-arch":
@@ -179,9 +224,38 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			}
 		case arg == "-no_pie":
 			err = fmt.Errorf("linker option '-no_pie': a program for arm64 macOS is always position independent")
-		case arg == "-dynamiclib" || arg == "-dylib" || arg == "-bundle" || arg == "-install_name" ||
-			arg == "-current_version" || arg == "-compatibility_version":
-			err = fmt.Errorf("linker option '%s': libraries and plug-ins for macOS are not written yet (GAST-156): the linker makes programs", arg)
+		case arg == "-dynamiclib" || arg == "-dylib":
+			if opts.kind == macBundleFile {
+				err = fmt.Errorf("linker option '%s': the command asks for a plug-in too (-bundle), and a file is one of the two", arg)
+			}
+			opts.kind = macDylibFile
+		case arg == "-bundle":
+			if opts.kind == macDylibFile {
+				err = fmt.Errorf("linker option '-bundle': the command asks for a library too (-dynamiclib), and a file is one of the two")
+			}
+			opts.kind = macBundleFile
+		case arg == "-install_name" || arg == "-dylib_install_name":
+			opts.installName, err = take()
+			ofLibrary(arg)
+		case arg == "-current_version" || arg == "-dylib_current_version":
+			opts.currentVersion, err = libraryVersion()
+		case arg == "-compatibility_version" || arg == "-dylib_compatibility_version":
+			opts.compatVersion, err = libraryVersion()
+		case arg == "-bundle_loader":
+			opts.bundleLoader, err = take()
+		case arg == "-exported_symbols_list":
+			opts.exportListed = true
+			err = symbols(&opts.exportOnly, true)
+		case arg == "-exported_symbol":
+			opts.exportListed = true
+			err = symbols(&opts.exportOnly, false)
+		case arg == "-unexported_symbols_list":
+			err = symbols(&opts.exportNot, true)
+		case arg == "-unexported_symbol":
+			err = symbols(&opts.exportNot, false)
+		case arg == "-flat_namespace":
+			err = fmt.Errorf("linker option '-flat_namespace': not supported: a symbol is bound to the library that the linker " +
+				"found it in, and not to whichever library has the name when the program runs")
 		case arg == "-r":
 			err = fmt.Errorf("linker option '-r': an object file is not made from others for macOS")
 		case macHarmlessLink[arg]:
@@ -192,7 +266,36 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			return opts, err
 		}
 	}
-	return opts, nil
+	if libraryOnly != "" && opts.kind != macDylibFile {
+		return opts, fmt.Errorf("linker option '%s': it says something of a library, and the command makes a %s (-dynamiclib makes a library)",
+			libraryOnly, opts.kind)
+	}
+	return opts.settled()
+}
+
+// macLibraryVersion reads a version of a library, as -current_version takes
+// it: up to three numbers, of which Mach-O has 16 bits for the first and 8
+// for each of the others.
+func macLibraryVersion(text string) (uint32, error) {
+	parts := strings.Split(text, ".")
+	if len(parts) > 3 {
+		return 0, fmt.Errorf("a version has up to three numbers")
+	}
+	var v uint32
+	for i, limit := range []uint64{0xffff, 0xff, 0xff} {
+		var n uint64
+		if i < len(parts) {
+			var err error
+			if n, err = strconv.ParseUint(parts[i], 10, 32); err != nil {
+				return 0, fmt.Errorf("'%s' is not a number", parts[i])
+			}
+		}
+		if n > limit {
+			return 0, fmt.Errorf("%d is more than %d, the most that this part of a version can be", n, limit)
+		}
+		v = v<<8 | uint32(n)
+	}
+	return v, nil
 }
 
 // linkMacOS links the program of the command for macOS and writes it.
@@ -203,9 +306,11 @@ func (o *options) linkMacOS(outFile string, compiled map[string][]byte) error {
 	if err != nil {
 		return err
 	}
-	if o.relocatable || o.link.shared {
-		return fmt.Errorf("--target=%s: the linker makes programs; libraries, plug-ins and object files made of others "+
-			"are not written yet (GAST-156)", macosTargetName)
+	if o.relocatable {
+		return fmt.Errorf("--target=%s: -r: an object file is not made from others for macOS", macosTargetName)
+	}
+	opts.warn = func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, "gaston: warning: linker: %s\n", fmt.Sprintf(format, args...))
 	}
 	// -nostdinc keeps the headers of the SDK away, and not its libraries.
 	// What -isysroot names is where the libraries are, whether or not it has

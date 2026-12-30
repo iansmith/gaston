@@ -30,16 +30,14 @@ func (l *lexer) endProto(named bool) {
 }
 
 // beginBody gives the body of a function the declarations of its parameter
-// list. attrAfter: an attribute stands between the declarator and the body,
-// where GNU C has none: there it would be read as the beginning of an
-// old-style parameter declaration.
+// list. attrAfter: an attribute stands between the declarator and the body.
 func (l *lexer) beginBody(body *lexScope, attrAfter bool) {
 	p := l.scope.fnProto
 	if p == nil {
 		return
 	}
 	if attrAfter {
-		l.Error("attributes should be specified before the declarator in a function definition")
+		l.attrAfterDeclarator()
 	}
 	if p.star {
 		l.Error("'[*]' not allowed in other than function prototype scope")
@@ -49,6 +47,17 @@ func (l *lexer) beginBody(body *lexScope, attrAfter bool) {
 		declare()
 	}
 	body.tags, body.tagKinds, body.names, body.undo = p.tags, p.tagKinds, p.names, p.undo
+}
+
+// attrAfterDeclarator is called for an attribute between the declarator of a
+// function and its body, or the declarations of its parameters in the old
+// style. GNU C has none there: it would be read as the beginning of such a
+// declaration. clang has it there, and the headers of macOS write the
+// availability of an inline function so.
+func (l *lexer) attrAfterDeclarator() {
+	if !targetSystem.macos {
+		l.Error("attributes should be specified before the declarator in a function definition")
+	}
 }
 
 // inner returns the innermost scope that declarations belong to: a block, or

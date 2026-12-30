@@ -97,8 +97,28 @@ func loadMacDylib(path string) (*macLibrary, error) {
 	return lib, nil
 }
 
+// loadMacLoader reads the program at path, which loads the plug-in that is
+// being linked: what the program exports is what the plug-in finds in it.
+func loadMacLoader(path string) (*macLibrary, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("linker: %w", err)
+	}
+	lib, err := parseMacImage(path, data, true)
+	if err != nil {
+		return nil, fmt.Errorf("linker: -bundle_loader %s: %w", path, err)
+	}
+	return lib, nil
+}
+
 // parseMacDylib reads a library from its bytes.
 func parseMacDylib(path string, data []byte) (*macLibrary, error) {
+	return parseMacImage(path, data, false)
+}
+
+// parseMacImage reads what a library says of itself, or with loader what a
+// program does that loads a plug-in.
+func parseMacImage(path string, data []byte, loader bool) (*macLibrary, error) {
 	data, err := machoSlice(data)
 	if err != nil {
 		return nil, err
@@ -114,6 +134,9 @@ func parseMacDylib(path string, data []byte) (*macLibrary, error) {
 	switch {
 	case uint32(f.Cpu) != machoCPUArm64:
 		return nil, fmt.Errorf("is for %v, not for arm64", f.Cpu)
+	case loader && f.Type != machoTypeExecute:
+		return nil, fmt.Errorf("is not a program (its type is %v), and a plug-in is loaded by one", f.Type)
+	case loader:
 	case f.Type == machoTypeBundle:
 		return nil, fmt.Errorf("is a bundle, which a program loads when it runs and is not linked with")
 	case f.Type != machoTypeDylib && f.Type != machoTypeDylibStub:
@@ -122,7 +145,7 @@ func parseMacDylib(path string, data []byte) (*macLibrary, error) {
 	// One for other systems only is described, and an error when a link
 	// needs it.
 	forMacOS, another := machoSystems(f)
-	lib := &macLibrary{path: path, exports: map[string]macExport{}, forMacOS: forMacOS || another == ""}
+	lib := &macLibrary{path: path, exports: map[string]macExport{}, forMacOS: forMacOS || another == "", loader: loader}
 	var trie []byte
 	hasTrie := false
 	part := func(off, size uint32) ([]byte, error) {
@@ -174,6 +197,14 @@ func parseMacDylib(path string, data []byte) (*macLibrary, error) {
 				}
 				hasTrie = true
 			}
+		}
+	}
+	if loader {
+		// A program has no install name. The plug-in names it by a number
+		// of its own, and this is for messages.
+		lib.installName, lib.reexportNames = path, nil
+		if !lib.forMacOS {
+			return nil, fmt.Errorf("the program is not for macOS on arm64")
 		}
 	}
 	if lib.installName == "" {

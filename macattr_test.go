@@ -586,6 +586,50 @@ int f(void) { return said() + kept; }
 	}
 }
 
+// TestMacOSAttrAfterDeclarator: an attribute between the declarator of a
+// function and its body. GNU C has none there and gaston refuses it for
+// Linux, as gcc does. clang has it, and the headers of macOS write the
+// availability of an inline function so (CFUserNotification.h of
+// CoreFoundation), so for macOS it is read; a definition in the old style
+// has its declarations there, after such an attribute or without one.
+func TestMacOSAttrAfterDeclarator(t *testing.T) {
+	dir := tree(t, map[string]string{"a.c": `
+static inline unsigned long shifted(long i) __attribute__((availability(macos,introduced=10.0))) __attribute__((availability(ios,unavailable))) {return 1UL << (8 + i);}
+int plain(int x) __attribute__((unused)) { return x + 1; }
+int old(a, b) int a; long b; { return a + (int)b; }
+int marked(a) __attribute__((unused)) int a; { return a; }
+unsigned long uses(void) { return shifted(2) + plain(1) + old(1, 2L) + marked(3); }
+`})
+	bin := driverBin(t)
+	if r := runIn(t, dir, bin, macTarget, "-c", "a.c", "-o", "mac.o"); r.status != 0 || r.stderr != "" {
+		t.Fatalf("for macOS: status %d\n%s", r.status, r.stderr)
+	}
+	f, err := macho.Open(filepath.Join(dir, "mac.o"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var names []string
+	for _, s := range f.Symtab.Syms {
+		if s.Sect != 0 && !ownLabel.MatchString(s.Name) {
+			names = append(names, s.Name)
+		}
+	}
+	slices.Sort(names)
+	if want := []string{"_marked", "_old", "_plain", "_shifted", "_uses"}; !slices.Equal(names, want) {
+		t.Errorf("the object file defines %v, want %v", names, want)
+	}
+	if r := runIn(t, dir, bin, "-c", "a.c", "-o", "linux.o"); r.status != 1 ||
+		strings.Count(r.stderr, "attributes should be specified before the declarator in a function definition") != 3 {
+		t.Errorf("for Linux: status %d and %q, want the three errors of gcc", r.status, r.stderr)
+	}
+	if _, err := exec.LookPath("clang"); err == nil {
+		if err := clangRuns(macTarget, "-c", "-w", "-o", filepath.Join(dir, "clang.o"), filepath.Join(dir, "a.c")); err != nil {
+			t.Errorf("clang does not take the file: %v", err)
+		}
+	}
+}
+
 // TestMacOSRunAttrs: the program on a Mac, in every pairing of gaston, clang
 // -O0 and clang -O2, linked by the cc of the Mac and by gaston: it prints
 // attr.want.
@@ -597,8 +641,7 @@ func TestMacOSRunAttrs(t *testing.T) {
 // TestMacOSRunMissing: a function and a variable that are missing where the
 // program runs. The reference to each is weak, so the program starts, and
 // finds a null address. The linker is told that it need not find them
-// (-undefined dynamic_lookup); a library that has them when the program is
-// linked and not when it runs is of GAST-156.
+// (-undefined dynamic_lookup).
 func TestMacOSRunMissing(t *testing.T) {
 	needMac(t)
 	const want = "missing function: -1\nmissing variable: -1\nthere: 1\n"

@@ -34,6 +34,17 @@
 // command: nothing is merged (two equal string literals stay two) and nothing
 // that is not referred to is left out. What a debugger and the unwinder read
 // is not copied (GAST-160).
+//
+// A library that programs are linked with (-dylib) and a plug-in that a
+// program loads when it runs (-bundle) are the same file with three
+// differences (GAST-156). They have no __PAGEZERO and begin at address 0,
+// since dyld puts them where there is room beside the program. They have no
+// main, and so no LC_MAIN and no loader of their own. And a library says the
+// name that a program is to name it by (LC_ID_DYLIB, the install name), with
+// its two versions; a plug-in has no name, since nothing is linked with it.
+// What a plug-in leaves undefined it finds in the program that loads it:
+// -bundle_loader names that program, and the plug-in's references to it have
+// a number of their own where a library's number would be.
 package main
 
 import (
@@ -50,7 +61,7 @@ import (
 
 // Numbers of a Mach-O program (<mach-o/loader.h>).
 const (
-	machoTypeExecute = 2 // MH_EXECUTE
+	machoTypeExecute = 2 // MH_EXECUTE; MH_DYLIB and MH_BUNDLE are in maclddylib.go
 	machoPageSize    = 0x4000
 	machoImageBase   = 0x100000000 // where __TEXT is when nothing moves the program
 	machoHeaderLen   = 32
@@ -64,7 +75,10 @@ const (
 	machoFlagDyldLink = 0x4
 	machoFlagTwoLevel = 0x80
 	machoFlagPIE      = 0x200000
-	machoFlagHasTLV   = 0x800000
+	// machoFlagNoReexports is, for a library, that it hands no other
+	// library on: dyld then need not look.
+	machoFlagNoReexports = 0x100000
+	machoFlagHasTLV      = 0x800000
 
 	machoLCLoadDylib         = 0xc
 	machoLCLoadDylinker      = 0xe
@@ -181,8 +195,14 @@ type macImage struct {
 	tlvStart uint64 // where the first values of thread-local variables begin
 	ordinals map[string]int
 	entry    uint64
-	linkedit macOutSegment
-	edit     macEdit
+	// base is the address of the start of the file: 4 GiB for a program,
+	// which has __PAGEZERO below it, and 0 for a library or a plug-in.
+	base uint64
+	// exportOnly and exportNot are the lists of the command that say what
+	// is exported (macldexport.go).
+	exportOnly, exportNot macNameSet
+	linkedit              macOutSegment
+	edit                  macEdit
 }
 
 const (
@@ -191,17 +211,20 @@ const (
 )
 
 // macLinkProgram links the program that opts describes and returns the file.
+//
+// A library or a plug-in is linked here too: opts.kind says which.
 func macLinkProgram(opts macLinkOptions) ([]byte, error) {
-	if opts.entry == "" {
-		opts.entry = "_main"
+	opts, err := opts.settled()
+	if err != nil {
+		return nil, err
 	}
-	if !slices.Contains(opts.roots, opts.entry) {
+	if opts.entry != "" && !slices.Contains(opts.roots, opts.entry) {
 		opts.roots = append(slices.Clone(opts.roots), opts.entry)
 	}
 	link, err := macResolve(opts)
 	if err != nil {
 		// The symbol that every program needs, with what it is for.
-		if msg := err.Error(); strings.Contains(msg, "'"+opts.entry+"' (referenced by the command)") {
+		if msg := err.Error(); opts.kind == macProgramFile && strings.Contains(msg, "'"+opts.entry+"' (referenced by the command)") {
 			return nil, fmt.Errorf("%s\n  ('%s' is where the program starts; -e names another symbol)", msg, opts.entry)
 		}
 		return nil, err
@@ -218,14 +241,18 @@ func macWriteProgram(link *macLink, opts macLinkOptions) ([]byte, error) {
 // macBuildProgram is macWriteProgram, and returns the layout with the file,
 // for the tests that check one against the other.
 func macBuildProgram(link *macLink, opts macLinkOptions) (*macImage, []byte, error) {
-	if opts.minOS == (osVersion{}) {
-		opts.minOS = macosOldest
-	}
-	if opts.entry == "" {
-		opts.entry = "_main"
+	opts, err := opts.settled()
+	if err != nil {
+		return nil, nil, err
 	}
 	im := &macImage{opts: opts, link: link, byName: map[[2]string]*macOutSection{},
 		common: map[*macSymbol]uint64{}, ordinals: map[string]int{}}
+	if opts.kind == macProgramFile {
+		im.base = machoImageBase
+	}
+	if err := im.exportLists(); err != nil {
+		return nil, nil, err
+	}
 	for i, lib := range link.libraries {
 		im.ordinals[lib.installName] = i + 1
 	}
@@ -570,8 +597,11 @@ func (im *macImage) layout() error {
 	// The addresses. The header and the load commands are the start of
 	// __TEXT, so their size comes first; it does not depend on any address.
 	pad := max(im.opts.headerPad, machoHeaderPad)
+	if im.opts.headerPadNames {
+		pad = max(pad, im.roomForNames())
+	}
 	header := machoHeaderLen + uint64(len(im.commands())) + pad
-	addr, fileoff := uint64(machoImageBase), uint64(0)
+	addr, fileoff := im.base, uint64(0)
 	for _, seg := range segs {
 		seg.addr, seg.fileoff = addr, fileoff
 		at := addr
@@ -607,6 +637,9 @@ func (im *macImage) layout() error {
 		}
 	}
 
+	if im.opts.kind != macProgramFile {
+		return nil
+	}
 	g := im.link.globals[im.opts.entry]
 	if g == nil || g.def == nil || g.def.kind != macDefined {
 		return fmt.Errorf("linker: the program has no '%s', which is where it starts (-e names another symbol)", im.opts.entry)
@@ -646,11 +679,11 @@ func (im *macImage) addrOf(r macRef) (addr uint64, abs bool, err error) {
 }
 
 // linkerSymbol is the address of a symbol that the linker defines: the start
-// of the program, and the bounds of a section or of a segment, which are
-// what __start_ and __stop_ are with GNU's linker.
+// of the file, and the bounds of a section or of a segment, which are what
+// __start_ and __stop_ are with GNU's linker.
 func (im *macImage) linkerSymbol(name string) (uint64, bool, error) {
-	if name == "__mh_execute_header" || name == "___dso_handle" {
-		return machoImageBase, false, nil
+	if name == macKinds[im.opts.kind].header || name == "___dso_handle" {
+		return im.base, false, nil
 	}
 	parts := strings.Split(name, "$")
 	end := len(parts) > 1 && parts[1] == "end"
@@ -835,13 +868,19 @@ func (im *macImage) commands() []byte {
 			b.u32(uint32(o.offset), uint32(bits.TrailingZeros64(o.align)), 0, 0, o.flags, o.reserved1, o.reserved2, 0)
 		}
 	}
-	segment(&macOutSegment{name: "__PAGEZERO", vmsize: machoImageBase}, 0)
+	if im.opts.kind == macProgramFile {
+		segment(&macOutSegment{name: "__PAGEZERO", vmsize: machoImageBase}, 0)
+	}
 	for _, seg := range im.segs {
 		segment(seg, seg.prot)
 	}
 	segment(&im.linkedit, machoProtRead)
 
 	e := &im.edit
+	if im.opts.kind == macDylibFile {
+		// 1 where a time would be: the linker of a Mac writes that.
+		b.command(machoLCIDDylib, []uint32{24, 1, im.opts.currentVersion, im.opts.compatVersion}, im.opts.installName)
+	}
 	b.command(machoLCDyldChainedFixups, []uint32{e.fixups[0], e.fixups[1]}, "")
 	b.command(machoLCDyldExportsTrie, []uint32{e.exports[0], e.exports[1]}, "")
 	b.command(machoLCSymtab, []uint32{e.symbols[0], e.symbols[1], e.names[0], e.names[1]}, "")
@@ -849,7 +888,9 @@ func (im *macImage) commands() []byte {
 	copy(dysymtab, []uint32{0, e.locals, e.locals, e.defined, e.locals + e.defined, e.undefined})
 	dysymtab[12], dysymtab[13] = e.indirect[0], e.indirect[1]
 	b.command(machoLCDysymtab, dysymtab, "")
-	b.command(machoLCLoadDylinker, []uint32{12}, macDyldPath)
+	if im.opts.kind == macProgramFile {
+		b.command(machoLCLoadDylinker, []uint32{12}, macDyldPath)
+	}
 	b.u32(machoLCUUID, 24)
 	b = append(b, e.uuid[:]...)
 	sdk := im.opts.sdk
@@ -858,11 +899,13 @@ func (im *macImage) commands() []byte {
 	}
 	b.command(machoLCBuildVersion, []uint32{machoPlatformMacOS, machoVersion(im.opts.minOS), machoVersion(sdk), 0}, "")
 	b.command(machoLCSourceVersion, []uint32{0, 0}, "")
-	entry := im.entry - machoImageBase // __TEXT begins the file, so it is where main is in the file too
-	if im.entry == 0 {
-		entry = 0
+	if im.opts.kind == macProgramFile {
+		entry := im.entry - im.base // __TEXT begins the file, so it is where main is in the file too
+		if im.entry == 0 {
+			entry = 0
+		}
+		b.command(machoLCMain, []uint32{uint32(entry), uint32(entry >> 32), uint32(im.opts.stackSize), uint32(im.opts.stackSize >> 32)}, "")
 	}
-	b.command(machoLCMain, []uint32{uint32(entry), uint32(entry >> 32), uint32(im.opts.stackSize), uint32(im.opts.stackSize >> 32)}, "")
 	for _, lib := range im.link.libraries {
 		cmd := uint32(machoLCLoadDylib)
 		if im.weakLibrary(lib) {
@@ -880,6 +923,40 @@ func (im *macImage) commands() []byte {
 		b.command(machoLCCodeSignature, []uint32{e.signature[0], e.signature[1]}, "")
 	}
 	return b
+}
+
+// macMaxPath is the longest that a path is on macOS (MAXPATHLEN).
+const macMaxPath = 1024
+
+// roomForNames is the room after the load commands that lets a tool make
+// every name of a library in them as long as a path can be
+// (-headerpad_max_install_names, for install_name_tool).
+func (im *macImage) roomForNames() uint64 {
+	var room uint64
+	grow := func(name string) { room += uint64(max(macMaxPath-len(name), 0)) }
+	for _, path := range im.opts.rpaths {
+		grow(path)
+	}
+	if im.opts.kind == macDylibFile {
+		grow(im.opts.installName)
+	}
+	for _, lib := range im.link.libraries {
+		grow(lib.installName)
+	}
+	return alignUp64(room, 8)
+}
+
+// ordinal is the number that stands for where the symbol g is found when the
+// program runs: that of its library, from 1, or one of the two numbers that
+// are no library's.
+func (im *macImage) ordinal(g *macGlobal) int {
+	switch {
+	case g.lib == nil:
+		return machoDynamicLookupOrdinal
+	case g.lib.loader:
+		return machoLoaderOrdinal
+	}
+	return im.ordinals[g.lib.installName]
 }
 
 // weakLibrary reports whether the program is to start without lib: the
@@ -954,11 +1031,12 @@ func (im *macImage) file() ([]byte, error) {
 	write := func() {
 		cmds := im.commands()
 		var h macBytes
-		flags := uint32(machoFlagNoUndefs | machoFlagDyldLink | machoFlagTwoLevel | machoFlagPIE)
+		kind := macKinds[im.opts.kind]
+		flags := machoFlagNoUndefs | machoFlagDyldLink | machoFlagTwoLevel | kind.flags
 		if slices.ContainsFunc(im.secs, func(o *macOutSection) bool { return o.kind() == machoSecTLVVariables }) {
 			flags |= machoFlagHasTLV
 		}
-		h.u32(machoMagic64, machoCPUArm64, 0, machoTypeExecute, macCommandCount(cmds), uint32(len(cmds)), flags, 0)
+		h.u32(machoMagic64, machoCPUArm64, 0, kind.typ, macCommandCount(cmds), uint32(len(cmds)), flags, 0)
 		copy(out, h)
 		copy(out[machoHeaderLen:], cmds)
 	}
@@ -984,7 +1062,7 @@ func (im *macImage) file() ([]byte, error) {
 	write()
 	if !im.opts.noSignature {
 		text := im.segs[0]
-		copy(out[signed:], macSign(out[:signed], ident, text.fileoff, text.filesize))
+		copy(out[signed:], macSign(out[:signed], ident, text.fileoff, text.filesize, im.opts.kind == macProgramFile))
 	}
 	return out, nil
 }

@@ -33,7 +33,7 @@ parent-umbrella:
     umbrella:        System
 exports:
   - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
-    symbols:         [ __tlv_bootstrap, _dlsym, dyld_stub_binder ]
+    symbols:         [ __tlv_bootstrap, _dlclose, _dlerror, _dlopen, _dlsym, dyld_stub_binder ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
