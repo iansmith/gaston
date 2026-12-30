@@ -679,7 +679,7 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 		switch {
 		case unsupportedAttrs[name]:
 			l.Error("attribute '" + name + "' is not supported, and the program means something else without it")
-		case !ignoredAttrs[name] && !macosAttr(name) && a.mac == 0:
+		case !ignoredAttrs[name] && !macosAttr(name):
 			l.warn("'" + name + "' attribute directive ignored")
 		}
 		if !returnsAttrs[name] {
@@ -1409,19 +1409,18 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrAlwaysInline:
 		s.AlwaysInline = true
 	case attrVisibility:
+		if a.str == "protected" && targetSystem.format == formatMachO {
+			// clang's words. Mach-O has no symbol that other files see and
+			// that the file itself is sure to get.
+			l.warn("target does not support 'protected' visibility; using 'default'")
+			a.str = "default"
+		}
 		if _, ok := visibilities[a.str]; !ok {
 			msg := "attribute 'visibility' argument must be one of 'default', 'hidden', 'protected', or 'internal'"
 			if a.bad {
 				msg = "visibility argument not a string"
 			}
 			l.Error(msg)
-		} else if a.str == "protected" && targetSystem.format == formatMachO {
-			// clang's words. Mach-O has no symbol that other files see and
-			// that the file itself is sure to get.
-			l.warn("target does not support 'protected' visibility; using 'default'")
-			if !s.hasVis {
-				s.Visibility, s.hasVis = visibilities["default"], true
-			}
 		} else if !s.hasVis {
 			s.Visibility, s.hasVis = visibilities[a.str], true
 		} else if s.Visibility != visibilities[a.str] {
@@ -1468,12 +1467,14 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 }
 
 // macosAttr reports whether name is an attribute that gaston takes for macOS
-// and no other target: availability, which says from which version of a
-// system a function is there. The headers of macOS ask for it with
-// __has_attribute, and those that do not get it leave macros of theirs
-// undefined (API_DEPRECATED_END), so gaston says that it has it, as the GCC of
-// a Mac does. What it changes is in macosKind.
-func macosAttr(name string) bool { return targetSystem.macos && name == "availability" }
+// and that is none for another target: availability, which says from which
+// version of a system a function is there, and weak_import. The headers of
+// macOS ask for the first with __has_attribute, and those that do not get it
+// leave macros of theirs undefined (API_DEPRECATED_END), so gaston says that
+// it has them, as the GCC of a Mac does. What they change is in macosKind.
+func macosAttr(name string) bool {
+	return targetSystem.macos && (name == "availability" || name == "weak_import")
+}
 
 // macosKind is what an attribute says for macOS and for no other target, or
 // 0. For Linux weak_import is not an attribute, and retain is one that
@@ -1520,11 +1521,7 @@ func (l *lexer) applyMacOS(n *Node, says attrKind) {
 	if len(l.frames) > 0 && !n.IsExtern || n.Kind != KindVarDecl && n.Kind != KindFunDecl || n.Name == "" {
 		return // a member, a parameter, a variable of a function
 	}
-	s := l.symAttrs[n.Name]
-	if s == nil {
-		s = &SymbolAttrs{}
-		l.symAttrs[n.Name] = s
-	}
+	s := l.symbolAttrs(n.Name)
 	if says == attrWeakImport {
 		s.WeakImport = !n.IsStatic
 	} else {

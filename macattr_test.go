@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"debug/macho"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -45,7 +44,7 @@ func attrSymbols(f *macho.File) map[string]string {
 			delete(kinds, s.Name)
 		case s.Type&0x0e == 0 && s.Value != 0:
 			kinds[s.Name] = strings.Replace(kinds[s.Name], "(undefined)", "(common)", 1)
-		case s.Desc&machoKept != 0:
+		case s.Desc&machoNoDeadStrip != 0:
 			kinds[s.Name] += " [no dead strip]"
 		}
 	}
@@ -358,6 +357,9 @@ func TestMacOSAttrSymbols(t *testing.T) {
 		differs         string // a symbol that clang has another way, said in the test
 	}{
 		{name: "weak references", src: `
+#if !__has_attribute(weak_import) || !__has_attribute(availability)
+#error "gaston takes both for macOS, and says so"
+#endif
 extern int said(void) __attribute__((weak_import));
 extern int later(void) __attribute__((availability(macos, introduced=99.0)));
 extern int at_once(void) __attribute__((availability(macos, introduced=10.4)));
@@ -520,45 +522,12 @@ int f(void) { return said() + kept; }
 	}
 }
 
-// TestMacOSRunAttrs: the program on a Mac. Each file is compiled once by each
-// compiler; every pairing of them is linked by the cc of the Mac and by
-// gaston, and prints attr.want.
+// TestMacOSRunAttrs: the program on a Mac, in every pairing of gaston, clang
+// -O0 and clang -O2, linked by the cc of the Mac and by gaston: it prints
+// attr.want.
 func TestMacOSRunAttrs(t *testing.T) {
 	needMac(t)
-	want, err := os.ReadFile("testdata/mac/attr.want")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	ccs := []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")}
-	objs := make([][]string, len(ccs))
-	for i, cc := range ccs {
-		for _, src := range macAttrSources {
-			obj := filepath.Join(dir, cc.name+"-"+strings.TrimSuffix(filepath.Base(src), ".c")+".o")
-			if err := cc.compile(src, obj); err != nil {
-				t.Fatalf("%s: compile %s: %v", cc.name, src, err)
-			}
-			objs[i] = append(objs[i], obj)
-		}
-	}
-	for i, first := range ccs {
-		for j, second := range ccs {
-			t.Run(first.name+"_with_"+second.name, func(t *testing.T) {
-				files := []string{objs[i][0], objs[j][1]}
-				byCC := filepath.Join(t.TempDir(), "linked-by-cc")
-				if out, err := exec.Command("cc", append([]string{"-o", byCC}, files...)...).CombinedOutput(); err != nil || len(out) > 0 {
-					t.Fatalf("cc links: %v\n%s", err, out)
-				}
-				byGaston := filepath.Join(t.TempDir(), "linked-by-gaston")
-				gastonLinks(t, byGaston, files...)
-				for _, prog := range []string{byCC, byGaston} {
-					if got := runProgram(t, prog); got != string(want) {
-						t.Errorf("%s: not what attr.want has: %s", filepath.Base(prog), firstDifference(got, string(want)))
-					}
-				}
-			})
-		}
-	}
+	runPairings(t, macAttrSources, "testdata/mac/attr.want")
 }
 
 // TestMacOSRunMissing: a function and a variable that are missing where the
@@ -576,13 +545,7 @@ func TestMacOSRunMissing(t *testing.T) {
 			if err := cc.compile("testdata/mac/attr_missing.c", obj); err != nil {
 				t.Fatal(err)
 			}
-			byCC := filepath.Join(dir, cc.name+"-linked-by-cc")
-			if out, err := exec.Command("cc", "-o", byCC, obj, "-Wl,-undefined,dynamic_lookup").CombinedOutput(); err != nil {
-				t.Fatalf("cc links: %v\n%s", err, out)
-			}
-			byGaston := filepath.Join(dir, cc.name+"-linked-by-gaston")
-			gastonLinks(t, byGaston, obj, "-Wl,-undefined,dynamic_lookup")
-			for _, prog := range []string{byCC, byGaston} {
+			for _, prog := range linkedBothWays(t, t.TempDir(), obj, "-Wl,-undefined,dynamic_lookup") {
 				if got := runProgram(t, prog); got != want {
 					t.Errorf("%s prints %q, want %q", filepath.Base(prog), got, want)
 				}

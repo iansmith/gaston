@@ -1,10 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -37,13 +37,11 @@ const (
 )
 
 // arrayPriority is the priority in the name of a section of constructors or
-// destructors (lexer.arraySection): 101 for .init_array.00101.
+// destructors (lexer.arraySection): 101 for .init_array.00101, and 65535, which
+// is the one of a function that names none, for .init_array.
 func arrayPriority(section string) int {
-	if _, digits, ok := strings.Cut(strings.TrimPrefix(section, "."), "."); ok {
-		n, _ := strconv.Atoi(digits)
-		return n
-	}
-	return 65535
+	_, priority := chunkOutput(section)
+	return min(priority, 65535)
 }
 
 // runAtStartAndEnd makes the function fn a constructor, a destructor or both,
@@ -55,69 +53,66 @@ func (g *irGen) runAtStartAndEnd(a *SymbolAttrs, fn string) {
 		return
 	}
 	if g.destructors == nil {
-		g.destructors = map[int][]string{}
+		g.destructors = map[string][]string{}
 	}
-	p := arrayPriority(a.FiniArray)
-	g.destructors[p] = append(g.destructors[p], fn)
+	g.destructors[a.FiniArray] = append(g.destructors[a.FiniArray], fn)
 }
 
 // genDestructors compiles the constructors that register the destructors of
-// the file.
+// the file, one for each priority that has any.
 func (g *irGen) genDestructors() {
-	for _, prio := range slices.Sorted(maps.Keys(g.destructors)) {
-		name := fmt.Sprintf(destructorsFunc, prio)
-		var src strings.Builder
-		fmt.Fprintf(&src, "int %s(void (*)(void), void *, void *);\nextern char __dso_handle __attribute__((visibility(\"hidden\")));\n", registerDestructor)
-		fmt.Fprintf(&src, "static void %s(void) __attribute__((section(%q)));\n", name, destructorsSection)
-		standIns := map[string]string{}
-		for i, fn := range g.destructors[prio] {
-			standIn := fmt.Sprintf(destructorStandIn, i)
-			standIns[standIn] = fn
-			fmt.Fprintf(&src, "void %s(void);\n", standIn)
-		}
-		fmt.Fprintf(&src, "static void %s(void) {\n", name)
-		for i := range g.destructors[prio] {
-			fmt.Fprintf(&src, "\t%s("+destructorStandIn+", 0, &__dso_handle);\n", registerDestructor, i)
-		}
-		src.WriteString("}\n")
-
-		lex := newLexer(src.String(), "<destructors>")
-		yyParse(lex)
-		if lex.errors > 0 || lex.result == nil {
-			panic("irgen: the function that registers the destructors does not parse")
-		}
-		if err := semCheck(lex.result, false); err != nil {
-			panic(fmt.Sprintf("irgen: the function that registers the destructors: %v", err))
-		}
-		// That __dso_handle is of this program or library, and the section
-		// of the function.
-		for sym, a := range lex.result.SymAttrs {
-			if g.prog.SymAttrs[sym] == nil && standIns[sym] == "" {
-				if g.prog.SymAttrs == nil {
-					g.prog.SymAttrs = map[string]*SymbolAttrs{}
-				}
-				g.prog.SymAttrs[sym] = a
-			}
-		}
-		for _, decl := range lex.result.Children {
-			switch {
-			case decl.Kind == KindVarDecl && g.globals[decl.Name] == nil:
-				g.addGlobal(decl, decl.Name) // __dso_handle
-			case decl.Kind == KindFunDecl && !decl.IsExtern:
-				g.funcNames[decl.Name] = true
-				g.genFunc(decl)
-			}
-		}
-		// The functions themselves, by the names that they have in the object
-		// file: one inside another function has a name that is none of C. The
-		// address is that of the code, as a constructor's in its list.
-		fn := g.prog.Funcs[len(g.prog.Funcs)-1]
-		for i, q := range fn.Quads {
-			if real, ok := standIns[q.Extra]; ok && q.Op == IRFuncAddr {
-				fn.Quads[i].Extra, fn.Quads[i].Quiet = real, true
-			}
-		}
-		g.prog.FuncRefs = slices.DeleteFunc(g.prog.FuncRefs, func(ref string) bool { return standIns[ref] != "" })
-		g.addFuncPointer(".init_array"+strings.TrimPrefix(fmt.Sprintf(".%05d", prio), ".65535"), name)
+	if len(g.destructors) == 0 {
+		return
 	}
+	var decls, funcs strings.Builder
+	fmt.Fprintf(&decls, "int %s(void (*)(void), void *, void *);\n", registerDestructor)
+	decls.WriteString("extern char __dso_handle __attribute__((visibility(\"hidden\")));\n")
+	standIns := map[string]string{} // the name in the source, and the function that it stands for
+	lists := map[string]string{}    // the function that registers, and the section of the pointer to it
+	byPriority := func(a, b string) int { return cmp.Compare(arrayPriority(a), arrayPriority(b)) }
+	for _, section := range slices.SortedFunc(maps.Keys(g.destructors), byPriority) {
+		name := fmt.Sprintf(destructorsFunc, arrayPriority(section))
+		lists[name] = ".init_array" + strings.TrimPrefix(section, ".fini_array")
+		fmt.Fprintf(&funcs, "__attribute__((section(%q))) static void %s(void) {\n", destructorsSection, name)
+		for _, fn := range g.destructors[section] {
+			standIn := fmt.Sprintf(destructorStandIn, len(standIns))
+			standIns[standIn] = fn
+			fmt.Fprintf(&decls, "void %s(void);\n", standIn)
+			fmt.Fprintf(&funcs, "\t%s(%s, 0, &__dso_handle);\n", registerDestructor, standIn)
+		}
+		funcs.WriteString("}\n")
+	}
+	prog := parseOwnSource(decls.String()+funcs.String(), "<destructors>", "the functions that register the destructors")
+
+	// That __dso_handle is of this program or library, and the section of
+	// the functions.
+	if g.prog.SymAttrs == nil {
+		g.prog.SymAttrs = map[string]*SymbolAttrs{}
+	}
+	for sym, a := range prog.SymAttrs {
+		if g.prog.SymAttrs[sym] == nil && standIns[sym] == "" {
+			g.prog.SymAttrs[sym] = a
+		}
+	}
+	for _, decl := range prog.Children {
+		switch {
+		case decl.Kind == KindVarDecl && g.globals[decl.Name] == nil:
+			g.addGlobal(decl, decl.Name) // __dso_handle
+		case decl.Kind == KindFunDecl && !decl.IsExtern:
+			g.funcNames[decl.Name] = true
+			g.genFunc(decl)
+			// The destructors themselves, by the names that they have in
+			// the object file: one inside another function has a name that
+			// is none of C. The address is that of the code, as a
+			// constructor's in its list.
+			fn := g.prog.Funcs[len(g.prog.Funcs)-1]
+			for i, q := range fn.Quads {
+				if real, ok := standIns[q.Extra]; ok && q.Op == IRFuncAddr {
+					fn.Quads[i].Extra, fn.Quads[i].Quiet = real, true
+				}
+			}
+			g.addFuncPointer(lists[decl.Name], decl.Name)
+		}
+	}
+	g.prog.FuncRefs = slices.DeleteFunc(g.prog.FuncRefs, func(ref string) bool { return standIns[ref] != "" })
 }

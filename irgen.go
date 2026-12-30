@@ -32,7 +32,7 @@ type irGen struct {
 	defined, aliased map[string]bool  // names, for condfold.go
 	ownReturns      map[string]bool   // see there
 	funcNames       map[string]bool   // names of user-defined functions (for IRFuncAddr detection)
-	destructors     map[int][]string  // by priority, where the system has no list of them: macinit.go
+	destructors     map[string][]string // by the section of ELF that would list them, where the system has no list: macinit.go
 	tempN           int
 	labelN          int
 	loopStack       []loopLabels

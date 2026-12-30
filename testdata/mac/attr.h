@@ -9,10 +9,12 @@ struct item {
 };
 
 #ifdef __APPLE__
-// A section has the name of its segment before its own. The linker defines
-// the two ends of one under these names, which no C name is like.
+// A section has the name of its segment before its own, and one of code says
+// that it is: the linker of a Mac warns of a function in a section that does
+// not. The linker defines the two ends of a section under these names, which
+// no C name is like.
 #define IN_ITEMS __attribute__((used, section("__DATA,__items")))
-#define IN_FAST __attribute__((section("__TEXT,__fast")))
+#define IN_FAST __attribute__((section("__TEXT,__fast,regular,pure_instructions")))
 #define ITEMS_START __asm("section$start$__DATA$__items")
 #define ITEMS_END __asm("section$end$__DATA$__items")
 // May be missing where the program runs: said so, or come with a macOS later

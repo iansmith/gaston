@@ -77,8 +77,7 @@ const (
 	machoNAbs     = 0x2
 	machoNSect    = 0xe
 	machoNPExt    = 0x10
-	machoKept     = 0x20 // n_desc: N_NO_DEAD_STRIP
-	machoWeakRef  = 0x40
+	machoWeakRef  = 0x40 // n_desc
 	machoWeakDef  = 0x80
 	machoNlistLen = 16
 	machoRelocLen = 8
@@ -250,12 +249,8 @@ func machoSectionNamed(spec string) (*machoSection, error) {
 	if !ok {
 		return nil, errors.New(says + "uses an unknown section type")
 	}
-	const needsSize = says + "of type 'symbol_stubs' requires a size specifier"
-	switch sec.flags = kind; {
-	case attrs == "" && kind == machoSecSymbolStubs:
-		return nil, errors.New(needsSize)
-	case attrs == "":
-		stub = ""
+	if sec.flags = kind; attrs == "" {
+		stub = "" // clang looks at it behind attributes only
 	}
 	for _, a := range strings.Split(attrs, "+") {
 		bit, ok := machoSectionAttrs[strings.TrimSpace(a)]
@@ -266,7 +261,7 @@ func machoSectionNamed(spec string) (*machoSection, error) {
 	}
 	switch {
 	case stub == "" && kind == machoSecSymbolStubs:
-		return nil, errors.New(needsSize)
+		return nil, errors.New(says + "of type 'symbol_stubs' requires a size specifier")
 	case stub != "" && kind != machoSecSymbolStubs:
 		return nil, errors.New(says + "cannot have a stub size specified because it does not have type 'symbol_stubs'")
 	}
@@ -280,9 +275,9 @@ func machoSectionNamed(spec string) (*machoSection, error) {
 
 // machoFromELF writes the object file obj, which the object writer made for
 // the target of macOS, as Mach-O.
-// kept has the symbols that a linker is to leave in though nothing refers to
-// them, which ELF says of no symbol.
-func machoFromELF(obj []byte, kept map[string]bool) ([]byte, error) {
+// attrs has what the program says of its symbols that ELF has no way to say:
+// which of them a linker is to leave in though nothing refers to them.
+func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 	f, err := elf.NewFile(bytes.NewReader(obj))
 	if err != nil {
 		return nil, fmt.Errorf("the object file for macOS: %w", err)
@@ -319,19 +314,18 @@ func machoFromELF(obj []byte, kept map[string]bool) ([]byte, error) {
 		in := byName[name]
 		switch {
 		case in == nil:
-			in = &machoSection{seg: sec.seg, name: sec.name, flags: sec.flags, align: sec.align}
-			if data != nil {
+			if in = sec; data != nil {
 				in.data = []byte{} // not nil, which says that the file holds nothing of it
 			}
 			byName[name] = in
 			sections = append(sections, in)
-		case (in.flags^sec.flags)&machoSecTypeMask != 0 || (in.data == nil) != (data == nil):
+		case (in.flags^sec.flags)&machoSecTypeMask != 0:
 			return fmt.Errorf("section %s,%s is of two types: what is in section '%s' cannot be with the rest of it",
 				sec.seg, sec.name, f.Sections[i].Name)
 		}
 		in.flags |= sec.flags
 		in.align = max(in.align, sec.align)
-		base := (in.size + uint64(sec.align) - 1) &^ (uint64(sec.align) - 1)
+		base := alignUp64(in.size, uint64(sec.align))
 		if data != nil {
 			in.data = append(append(in.data, make([]byte, base-in.size)...), data...)
 		}
@@ -367,7 +361,9 @@ func machoFromELF(obj []byte, kept map[string]bool) ([]byte, error) {
 			if data, err = s.Data(); err != nil {
 				return nil, fmt.Errorf("the object file for macOS: section %s: %w", s.Name, err)
 			}
-			data = append([]byte{}, data...)
+			if data == nil {
+				data = []byte{} // of no size, and in the file all the same
+			}
 		}
 		from := uint64(0)
 		if s.Name == stdRodata && cstringEnd > 0 {
@@ -445,8 +441,8 @@ func machoFromELF(obj []byte, kept map[string]bool) ([]byte, error) {
 			if weak {
 				m.desc = machoWeakDef
 			}
-			if kept[s.Name] {
-				m.desc |= machoKept
+			if a := attrs[s.Name]; a != nil && a.Kept {
+				m.desc |= machoNoDeadStrip
 			}
 			if typ == elf.STT_TLS {
 				syms = append(syms, vars.add(m))

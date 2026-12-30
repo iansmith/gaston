@@ -274,21 +274,29 @@ func (g *irGen) needHelper(name string) {
 	g.complexHelpers[name] = true
 }
 
+// parseOwnSource parses and checks C source that the compiler wrote itself,
+// under the name file. An error in it is one of the compiler; what says
+// which source it is.
+func parseOwnSource(src, file, what string) *Node {
+	lex := newLexer(src, file)
+	yyParse(lex)
+	if lex.errors > 0 || lex.result == nil {
+		panic("irgen: " + what + " do not parse")
+	}
+	if err := semCheck(lex.result, false); err != nil {
+		panic(fmt.Sprintf("irgen: %s: %v", what, err))
+	}
+	return lex.result
+}
+
 // genComplexHelpers compiles the routines that the program calls, those of
 // roundbuiltin.go too.
 func (g *irGen) genComplexHelpers() {
 	if len(g.complexHelpers) == 0 {
 		return
 	}
-	lex := newLexer(complexHelperSource+roundHelperSource+complexIntDivSource(g.complexHelpers), "<complex arithmetic>")
-	yyParse(lex)
-	if lex.errors > 0 || lex.result == nil {
-		panic("irgen: the complex arithmetic routines do not parse")
-	}
-	if err := semCheck(lex.result, false); err != nil {
-		panic(fmt.Sprintf("irgen: the complex arithmetic routines: %v", err))
-	}
-	for _, decl := range lex.result.Children {
+	src := complexHelperSource + roundHelperSource + complexIntDivSource(g.complexHelpers)
+	for _, decl := range parseOwnSource(src, "<complex arithmetic>", "the complex arithmetic routines").Children {
 		if decl.Kind == KindFunDecl && g.complexHelpers[decl.Name] {
 			g.funcNames[decl.Name] = true
 			g.genFunc(decl)

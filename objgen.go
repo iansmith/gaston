@@ -118,13 +118,7 @@ func genObjectBytes(irp *IRProgram) ([]byte, error) {
 		return nil, err
 	}
 	if targetSystem.format == formatMachO {
-		kept := map[string]bool{}
-		for name, a := range irp.SymAttrs {
-			if a.Kept {
-				kept[name] = true
-			}
-		}
-		return machoFromELF(buf.Bytes(), kept) // macho.go
+		return machoFromELF(buf.Bytes(), irp.SymAttrs) // macho.go
 	}
 	return buf.Bytes(), nil
 }

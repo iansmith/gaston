@@ -50,20 +50,24 @@ func featureObjects(t *testing.T, dir, opt string) []string {
 	obj := func(name string, args ...string) string {
 		out := filepath.Join(dir, strings.TrimSuffix(name, filepath.Ext(name))+".o")
 		src := "testdata/mac/ld/" + name
-		if opt != featuresByGaston || strings.HasSuffix(name, ".s") {
-			clangMachO(t, src, out, args...)
+		switch {
+		case strings.HasSuffix(name, ".s"):
+			clangMachO(t, src, out)
+			return out
+		case opt != featuresByGaston:
+			clangMachO(t, src, out, append([]string{opt}, args...)...)
 			return out
 		}
-		args = append([]string{macTarget, "-c", "-w", "-o", out, src}, slices.DeleteFunc(args, func(a string) bool { return a == opt })...)
+		args = append([]string{macTarget, "-c", "-w", "-o", out, src}, args...)
 		if out, err := exec.Command(driverBin(t), args...).CombinedOutput(); err != nil || len(out) > 0 {
 			t.Fatalf("gaston %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 		return out
 	}
 	// -fcommon: the tentative definitions are to be tentative.
-	inputs := []string{obj("link_main.c", opt, "-fcommon"), obj("link_other.c", opt, "-fcommon"), obj("link_asm.s")}
+	inputs := []string{obj("link_main.c", "-fcommon"), obj("link_other.c", "-fcommon"), obj("link_asm.s")}
 	archive := filepath.Join(dir, "liblink.a")
-	if err := archiveCreate(archive, []string{obj("link_member.c", opt), obj("link_unused.c", opt)}); err != nil {
+	if err := archiveCreate(archive, []string{obj("link_member.c"), obj("link_unused.c")}); err != nil {
 		t.Fatal(err)
 	}
 	return append(inputs, archive)
@@ -996,13 +1000,12 @@ func linkedPrograms(t *testing.T, dir string) map[string][]string {
 	}
 	// Thread-local variables (GAST-150), of gaston alone and shared with
 	// clang's code in both directions.
-	for name, ccs := range map[string][2]abiCC{"threads": {gaston, gaston}, "threads-clang-other": {gaston, clang}, "threads-clang-main": {clang, gaston}} {
-		programs[name] = []string{one(ccs[0], macThreadSources[0]), one(ccs[1], macThreadSources[1])}
-	}
-	// Constructors, destructors, sections of the program's own, weak
-	// references (GAST-151), the same way.
-	for name, ccs := range map[string][2]abiCC{"attrs": {gaston, gaston}, "attrs-clang-other": {gaston, clang}, "attrs-clang-main": {clang, gaston}} {
-		programs[name] = []string{one(ccs[0], macAttrSources[0]), one(ccs[1], macAttrSources[1])}
+	// So are constructors, destructors, sections of the program's own and
+	// weak references (GAST-151).
+	for name, srcs := range map[string][]string{"threads": macThreadSources, "attrs": macAttrSources} {
+		for suffix, ccs := range map[string][2]abiCC{"": {gaston, gaston}, "-clang-other": {gaston, clang}, "-clang-main": {clang, gaston}} {
+			programs[name+suffix] = []string{one(ccs[0], srcs[0]), one(ccs[1], srcs[1])}
+		}
 	}
 	return programs
 }
@@ -1692,13 +1695,6 @@ func TestMacOSLinkStrictSignature(t *testing.T) {
 func TestMacOSLinkRunsFeatures(t *testing.T) {
 	needMac(t)
 	printed := map[string]string{}
-	defer func() {
-		for opt, got := range printed {
-			if want := printed["-O0"]; got != want {
-				t.Errorf("compiled with %s the program does not print what it prints with -O0: %s", opt, firstDifference(got, want))
-			}
-		}
-	}()
 	for _, opt := range []string{"-O0", "-O2", featuresByGaston} {
 		t.Run(opt, func(t *testing.T) {
 			dir := t.TempDir()
@@ -1726,6 +1722,11 @@ func TestMacOSLinkRunsFeatures(t *testing.T) {
 			im, data := linkForTest(t, opts, files...)
 			checkMacProgram(t, im, data)
 		})
+	}
+	for opt, got := range printed {
+		if want := printed["-O0"]; got != want {
+			t.Errorf("compiled with %s the program does not print what it prints with -O0: %s", opt, firstDifference(got, want))
+		}
 	}
 }
 
