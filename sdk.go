@@ -99,6 +99,34 @@ func sdkVersion(dir string) osVersion {
 	return v
 }
 
+// macRuntimeArchive is the archive of clang's own routines, which the cc of a
+// Mac links every program with after the libraries (libclang_rt.osx.a): the
+// quotient of two complex numbers is in it, and more that the code of clang
+// calls and libSystem has not. It is not in the SDK but in the toolchain
+// that the SDK belongs to: with Xcode the SDK is
+// <Developer>/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk and the
+// toolchain <Developer>/Toolchains/XcodeDefault.xctoolchain; with the command
+// line tools the SDK is <tools>/SDKs/MacOSX.sdk and the toolchain <tools>.
+// "" where there is none: an SDK that is somewhere else, or no SDK.
+func macRuntimeArchive(sdk string) string {
+	if sdk == "" {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(sdk); err == nil {
+		sdk = real // MacOSX.sdk is a link to the directory of a version
+	}
+	toolchain := filepath.Dir(filepath.Dir(sdk))
+	if developer, ok := strings.CutSuffix(toolchain, "/Platforms/MacOSX.platform/Developer"); ok {
+		toolchain = filepath.Join(developer, "Toolchains/XcodeDefault.xctoolchain")
+	}
+	// The directory has the number of clang's version.
+	found, _ := filepath.Glob(filepath.Join(toolchain, "usr/lib/clang/*/lib/darwin/libclang_rt.osx.a"))
+	if len(found) == 0 {
+		return ""
+	}
+	return found[len(found)-1]
+}
+
 // noSDKHint is added to the message for a header that was not found, when
 // that may be because there is no SDK.
 func (sdk macSDK) noSDKHint() string {

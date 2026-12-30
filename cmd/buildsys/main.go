@@ -57,13 +57,20 @@ const (
 	timedOut = "TIMEOUT"
 	notRun   = "NOT-RUN"
 
-	baseline = "third-party/programs/buildsys.txt"
-	sources  = "third-party/programs/src"
+	sources = "third-party/programs/src"
 
 	workloads = "third-party/programs/workloads"
 )
 
-var hostTools = []string{"make", "sh", "cp", "gcc", "readelf", "perl"}
+// For macOS they are others (macos.go).
+var (
+	baseline  = "third-party/programs/buildsys.txt"
+	hostTools = []string{"make", "sh", "cp", "gcc", "readelf", "perl"}
+	// target is what CC has after gaston, and work the directory of the
+	// builds.
+	target = "-musl"
+	work   = "buildsys"
+)
 
 // A step is one command of a package's build. In its arguments {cc} is the
 // compiler, {j} the -j flag, {here} the directory of
@@ -374,6 +381,7 @@ func main() {
 		only    = flag.Bool("configure", false, "stop after each package's configure, to compare what it answered")
 		nobuild = flag.Bool("nobuild", false, "build nothing: compare the configure answers of the builds there are")
 		costly  = flag.Bool("expensive", false, "run the tests, too, that GNU packages skip as expensive, and all of Guile's bootstrap, which "+baseline+" has as skipped; use it with -run and a longer -timeout")
+		macos   = flag.Bool("macos", false, "on a Mac: build for macOS, with CC=\"gaston "+macTarget+"\", the packages that are ported to it; the reference (-cc) is the cc of the Mac, and its answers are not tracked")
 	)
 	flag.Usage = func() {
 		var names []string
@@ -381,9 +389,13 @@ func main() {
 			names = append(names, p.name)
 		}
 		fmt.Fprintf(flag.CommandLine.Output(), "usage: go run ./cmd/buildsys [flags]\n\n"+
-			"Builds %s with CC=\"gaston -musl\" and compares with\n%s.\n"+
-			"The host needs %s; not makeinfo.\n\n", strings.Join(names, ", "), baseline, strings.Join(hostTools, ", "))
+			"Builds %s with CC=\"gaston %s\" and compares with\n%s.\n"+
+			"The host needs %s; not makeinfo.\n\n", strings.Join(names, ", "), target, baseline, strings.Join(hostTools, ", "))
 		flag.PrintDefaults()
+	}
+	// Before the usage is asked for, which names the packages.
+	if slices.ContainsFunc(os.Args[1:], func(a string) bool { return a == "-macos" || a == "--macos" }) {
+		forMacOS()
 	}
 	flag.Parse()
 	if *refresh && *cc == "" {
@@ -417,7 +429,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, abort = context.WithCancel(ctx)
-	cfg := &config{ctx: ctx, root: root, dir: filepath.Join(root, "build", "buildsys"), jobs: max(*jobs, 1), timeout: *timeout}
+	cfg := &config{ctx: ctx, root: root, dir: filepath.Join(root, "build", work), jobs: max(*jobs, 1), timeout: *timeout}
 	if *costly {
 		cfg.env = expensive
 	}
@@ -425,7 +437,7 @@ func main() {
 	// go.mod of its own keeps them out of gaston's module and so out of "./...".
 	check(os.MkdirAll(cfg.dir, 0o755))
 	check(os.WriteFile(filepath.Join(cfg.dir, "go.mod"), []byte("module buildsys-work\n"), 0o644))
-	cfg.cc = filepath.Join(cfg.dir, "gaston") + " -musl"
+	cfg.cc = filepath.Join(cfg.dir, "gaston") + " " + target
 	if *cc != "" {
 		cfg.cc = *cc
 		cfg.dir = filepath.Join(cfg.dir, "ref")
@@ -442,7 +454,9 @@ func main() {
 	if *cc == "" && !*nobuild {
 		gaston := filepath.Join(cfg.dir, "gaston")
 		mustRun(root, "go", "build", "-o", gaston, ".")
-		if *sysroot == "" {
+		if *macos {
+			// The libraries are those of the SDK of the Mac.
+		} else if *sysroot == "" {
 			// Where gaston looks for it: beside itself.
 			// Dynamic programs find the loader there, too.
 			installed := filepath.Join(cfg.dir, "musl-sysroot")

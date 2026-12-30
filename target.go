@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strconv"
@@ -237,6 +238,7 @@ type targetOptions struct {
 	isysroot   string   // -isysroot
 	frameworks []string // -F, -iframework
 	sdkArg     string   // the last of those options, for a message
+	cpuArg     string   // -mcpu=apple-m1: a processor that only Macs have
 }
 
 // targetOption takes the options that choose the target. take returns the
@@ -273,8 +275,8 @@ func (o *options) chooseTarget() error {
 	targetSystem, macosMin, macHeaders = linuxSystem, macosOldest, macSDK{}
 	t := &o.target
 	if !t.wasGiven {
-		if t.sdkArg != "" {
-			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
+		if arg := cmp.Or(t.sdkArg, t.cpuArg); arg != "" {
+			return fmt.Errorf("%s: only with the target for macOS, --target=%s", arg, macosTargetName)
 		}
 		return nil
 	}
@@ -298,6 +300,8 @@ func (o *options) chooseTarget() error {
 			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.minArg, macosTargetName)
 		case t.sdkArg != "":
 			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
+		case t.cpuArg != "":
+			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.cpuArg, macosTargetName)
 		}
 		return nil
 	}
@@ -316,6 +320,12 @@ func (o *options) chooseTarget() error {
 			return fmt.Errorf("%s: %w", t.minArg, err)
 		}
 		macosMin = t.min
+	}
+	// Every Mac with arm64 has what its first processor has, and clang
+	// says so in the macros: __ARM_FEATURE_ATOMICS, __ARM_FEATURE_CRC32,
+	// __ARM_FEATURE_AES. A program asks them which of its own code to use.
+	if !o.archGiven && !o.cpuGiven {
+		commandTarget = cpuTarget(macDefaultCPU)
 	}
 	// What is for Linux only.
 	if o.asmMode {

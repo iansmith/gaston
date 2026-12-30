@@ -7,6 +7,12 @@
 # one (needMac in mac_test.go): there clang is the reference, as gcc is on
 # Linux. GASTON_REQUIRE_MAC makes such a test fail where it would be skipped.
 #
+# The job "packages on a Mac" builds real packages with their own configure
+# and make, with gaston as the compiler and with the cc of the Mac, and
+# compares the two (cmd/buildsys -macos, GAST-157). Its results, what the two
+# configure runs answered differently and the logs are kept as the artifact
+# "buildsys-macos".
+#
 # "What clang predefines" is kept as the artifact "clang-macros": it is where
 # testdata/mac/clang-macros.txt comes from (testdata/mac/README.md). The
 # archives and libraries that Apple's tools make in the tests are kept as
@@ -61,6 +67,17 @@ jobs:
         run: |
           go build ./...
           go vet .
+      # For the tests that have a build system use gaston as its compiler
+      # (macdriver_test.go). What the machine has already is left as it is.
+      - name: CMake, Meson and Ninja
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          for tool in cmake ninja meson; do
+            command -v $tool >/dev/null || brew install $tool
+          done
+          cmake --version | head -1
+          echo "meson $(meson --version), ninja $(ninja --version)"
       - name: Tests of the target for macOS
         env:
           GASTON_REQUIRE_MAC: 1
@@ -73,4 +90,34 @@ jobs:
         with:
           name: apple-inputs
           path: ${{ runner.temp }}/apple-inputs
+          if-no-files-found: warn
+
+  packages:
+    name: packages on a Mac
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Sources
+        run: sh third-party/programs/fetch.sh zlib-1.3.1 libpng-1.6.43 pcre2-10.43 xz-5.4.7 sqlite-autoconf-3460100
+      # The reference first: what its configure runs answered is what
+      # gaston's are compared with.
+      - name: With the cc of the Mac
+        run: go run ./cmd/buildsys -macos -cc /usr/bin/cc -refresh -shards 3 -j 2 -o build/buildsys-macos/ref/results.txt
+      - name: With gaston
+        run: go run ./cmd/buildsys -macos -shards 3 -j 2 -o build/buildsys-macos/results.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: buildsys-macos
+          path: |
+            build/buildsys-macos/results.txt
+            build/buildsys-macos/config.txt
+            build/buildsys-macos/config
+            build/buildsys-macos/log
+            build/buildsys-macos/ref/results.txt
+            build/buildsys-macos/ref/log
           if-no-files-found: warn

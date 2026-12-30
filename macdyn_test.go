@@ -440,7 +440,7 @@ func TestMacOSLinkLibraryCommand(t *testing.T) {
 		{"two.c -dynamiclib -current_version 1.2.3.4", "'-current_version 1.2.3.4': a version has up to three numbers"},
 		{"two.c -dynamiclib -current_version 70000", "'-current_version 70000': 70000 is more than 65535"},
 		{"two.c -dynamiclib -compatibility_version 1.x", "'-compatibility_version 1.x': 'x' is not a number"},
-		{"two.c -dynamiclib -flat_namespace", "'-flat_namespace': not supported"},
+		{"two.c -dynamiclib -Wl,-undefined,suppress", "'-undefined suppress': only with -flat_namespace"},
 		{"two.c -dynamiclib -exported_symbols_list none.list", "'-exported_symbols_list none.list': open none.list"},
 		{"two.c -dynamiclib -Wl,-exported_symbol,_three", "'_three' (referenced by the list of exported symbols)"},
 		{"two.c -dynamiclib -Wl,-e,_two", "-e _two: a library has no place where it starts"},

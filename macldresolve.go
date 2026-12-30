@@ -52,6 +52,13 @@ type macLinkOptions struct {
 	// the entry of the program, and those of -u. A member of an archive
 	// that defines one is taken for it.
 	roots []string
+	// allLoad is -all_load: every member of every archive is taken, and
+	// not only those that define what is missing.
+	allLoad bool
+	// runtime is the archive of the compiler's own routines, which the
+	// cc of a Mac links every program with (libclang_rt.osx.a); "" where
+	// there is none. It is looked in last, for what nothing else defines.
+	runtime string
 
 	// What is written (macldout.go).
 	kind        macOutputKind
@@ -147,6 +154,7 @@ type macInput struct {
 	lib       string // -lx: "x"
 	framework string // -framework X: "X"
 	weak      bool   // -weak-lx, -weak_framework: the program runs without the library
+	all       bool   // -force_load: of an archive, every member is taken
 }
 
 // macLink is what macResolve finds.
@@ -334,6 +342,9 @@ func (r *macResolver) addInput(in macInput, optional bool) error {
 			return err
 		}
 		r.search = append(r.search, macSearch{archive: ar})
+		if in.all || r.opts.allLoad {
+			return r.takeAll(ar)
+		}
 	case "tbd", "dylib":
 		lib, err := r.library(path, data, kind)
 		if err != nil {
@@ -359,6 +370,29 @@ func (r *macResolver) addInput(in macInput, optional bool) error {
 			return err
 		}
 		if err := r.addObject(obj); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// takeAll takes every member of an archive, as -force_load and -all_load ask:
+// the members of a library that another is made of, which nothing refers to
+// yet. A member that is no object file of macOS is an error here, where it
+// is passed over when members are taken for what they define.
+func (r *macResolver) takeAll(ar *macArchive) error {
+	for _, m := range ar.members {
+		if m.obj == nil {
+			return m.err
+		}
+		if m.used {
+			continue
+		}
+		m.used = true
+		if err := r.addObject(m.obj); err != nil {
+			return err
+		}
+		if err := r.addAsked(m.obj); err != nil {
 			return err
 		}
 	}
@@ -509,10 +543,16 @@ func (r *macResolver) libraryDirs() []string {
 		}
 		dirs = append(dirs, d)
 	}
-	if r.opts.sysroot != "" {
-		dirs = append(dirs, filepath.Join(r.opts.sysroot, "usr/lib"), filepath.Join(r.opts.sysroot, "usr/local/lib"))
+	return append(dirs, macSystemLibDirs(r.opts.sysroot)...)
+}
+
+// macSystemLibDirs are the directories of an SDK that a library is looked
+// for in without being told; none where there is no SDK.
+func macSystemLibDirs(sdk string) []string {
+	if sdk == "" {
+		return nil
 	}
-	return dirs
+	return []string{filepath.Join(sdk, "usr/lib"), filepath.Join(sdk, "usr/local/lib")}
 }
 
 func (r *macResolver) frameworkDirs() []string {
@@ -649,9 +689,17 @@ func (r *macResolver) addObject(obj *macObject) error {
 	return nil
 }
 
-// resolve finds every symbol that is referred to and not defined, taking
-// members of archives until nothing is missing that an archive has.
-func (r *macResolver) resolve() error {
+// missing reports whether nothing that was read defines name: no object
+// file, no library, and not the linker itself.
+func (r *macResolver) missing(name string) bool {
+	g := r.link.globals[name]
+	return g.def == nil && g.lib == nil && !macLinkerSymbol(name, r.opts.kind)
+}
+
+// settle looks for every symbol that is referred to and not defined in
+// what the link searches, taking members of archives until nothing is
+// missing that an archive has.
+func (r *macResolver) settle() error {
 	for again := true; again; {
 		again = false
 		for i := 0; i < len(r.link.names); i++ {
@@ -694,6 +742,25 @@ func (r *macResolver) resolve() error {
 					break
 				}
 			}
+		}
+	}
+	return nil
+}
+
+// resolve finds every symbol that is referred to and not defined, and says
+// which have no definition at all.
+func (r *macResolver) resolve() error {
+	if err := r.settle(); err != nil {
+		return err
+	}
+	// The compiler's own routines, for what is still missing: object
+	// files of clang call them, and gaston's do not.
+	if r.opts.runtime != "" && slices.ContainsFunc(r.link.names, r.missing) {
+		if err := r.addInput(macInput{file: r.opts.runtime}, true); err != nil {
+			return err
+		}
+		if err := r.settle(); err != nil {
+			return err
 		}
 	}
 

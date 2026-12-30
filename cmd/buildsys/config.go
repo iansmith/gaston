@@ -20,7 +20,8 @@ import (
 	"strings"
 )
 
-const (
+// For macOS they are others (macos.go).
+var (
 	configBaseline = "third-party/programs/buildsys-config.txt"
 	configRefs     = "third-party/programs/config"
 )
@@ -46,7 +47,8 @@ var (
 	defsOption = regexp.MustCompile(`-D([A-Za-z_]\w*)=((?:\\.|[^ \\])*)`)
 	// -mno-outline-atomics keeps out a part of libgcc.a that needs glibc.
 	// cc-musl is what workloads/buildsys-python-config.sh calls the reference by.
-	compilers = regexp.MustCompile(`[^ "'=]*/(gaston -musl( --sysroot=[^ "']*)?|musl-gcc -mno-outline-atomics|musl-gcc-static|musl-gcc -static|cc-musl)`)
+	// For macOS: gaston with its target, and the cc of the Mac.
+	compilers = regexp.MustCompile(`[^ "'=]*/(gaston -musl( --sysroot=[^ "']*)?|musl-gcc -mno-outline-atomics|musl-gcc-static|musl-gcc -static|cc-musl|gaston --target=arm64-apple-macos|usr/bin/cc\b)`)
 )
 
 // noise are the answers that say nothing about the compiler.
