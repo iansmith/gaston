@@ -8,3 +8,4 @@ gcc-torture/pr86659-2 GCC scalar_storage_order attribute, as for Linux; clang ig
 gcc-torture/pr87623 GCC scalar_storage_order attribute, as for Linux; clang ignores it
 gcc-torture/string-opt-18 calls mempcpy, which the C library of macOS does not have; clang compiles the call into the program
 tinycc/95_bitfields_ms the ms_struct layout, which clang has for arm64 and gaston does not (GAST-181)
+tinycc/102_alignas the fourth answer is for an aligned attribute in the type name of _Alignas: gcc applies it and clang does not, as the test itself says

@@ -87,6 +87,49 @@ second entry that avoids the construct, so that the rest of it is still checked:
 `bc` needed none in the end: it is written with K&R definitions, which compile
 since PR #100, and it passes.
 
+### On a Mac
+
+`cmd/progtest -macos` is the same check for the target for macOS (#159;
+`cmd/progtest/macos.go`). The reference is the `cc` of the Mac, Apple's clang,
+with `-std=gnu17 -O0 -ffp-contract=off -mmacosx-version-min=13.0`, and gaston
+is given `--target=arm64-apple-macos13`: both compile for macOS 13 with the
+headers of the SDK and link with the C library of the system. Nothing is
+static, and no library is built for the run.
+
+    sh third-party/programs/fetch.sh lua-5.4.7 zlib-1.3.1 ...   # the workflow has the list
+    go run ./cmd/progtest -macos
+    go run ./cmd/progtest -macos -diff      # exit 1 if a program got worse than results-macos.txt
+
+The programs are those of the list for Linux, and a test requires that each
+is in the list for macOS or left out with a reason. The harness has the
+answers of each configure script for Linux with musl; where a Mac answers
+otherwise, the program has what its script says there:
+
+| Program | For macOS |
+|---|---|
+| sbase | `-D_DARWIN_C_SOURCE`, and the names POSIX has for the times of a file as those of macOS (`-Dst_mtim=st_mtimespec` and the two others). Without `chroot`: POSIX took the function out, and the headers of macOS do not declare it under `_XOPEN_SOURCE=700`. Without the step of `ed`, which copies the name of its file onto itself with `strcpy`: that is undefined, and the C library of macOS stops the program for it, whoever compiled it |
+| pdpmake | the same flags. Without the step in which make starts a make: the second one reads its options twice, from `MAKEFLAGS` and from its arguments, and `make.h` starts `getopt` again in between as GNU's wants it, which the package calls "hopelessly platform-dependent"; with the `getopt` of macOS the second reading finds nothing |
+| oksh | `oksh-pconfig-macos.h`: no `reallocarray`, `setresuid`, `setresgid` or `getauxval`, so the package's own are compiled; `strtonum`, `stravis`, `strunvis` and the lists of signals are the system's. Without curses, as for Linux |
+| dash | `dash-config-macos.h`: no `mempcpy`, no alias attribute, `st_mtimespec`, and `sigsetmask`. `strchrnul` is in macOS since 15.4 and the builds are for macOS 13, so dash has its own |
+| bmake | `bmake-config-macos.h`: `getwd`, `sigvec`, `sysctl` and `<ranlib.h>`; `MACHINE` is `arm64` and `MACHINE_ARCH` is `arm`, as its `make-bootstrap.sh` has them on a Mac; and without the package's directory `missing`, whose `<sys/cdefs.h>` is for a system that has none |
+| jq | without `drem`, `exp10`, `pow10`, `significand` and `tm.__tm_gmtoff`, with `__exp10` and `-D_DARWIN_C_SOURCE`; and `-D_REENTRANT`, which clang defines under the `-pthread` that configure passes there and `<math.h>` wants for `lgamma_r` |
+| LibTomMath, LibTomCrypt | `ltm-unused.c`, ours, in both builds: four functions for random bytes on other systems, which `s_mp_rand_platform` calls behind conditions that are constant and false. gcc and gaston leave such a call out; clang without optimization keeps it, and its linker asks for the function. And `-D__STDC_IEC_559__=1`: the package takes a double apart by its bits where that or `__GCC_IEC_559` is defined and has no `mp_set_double` otherwise; gaston predefines the second, as gcc does, and clang neither, so without the flag the two builds are of different code |
+
+Left out, with the reason in `macLeftOut`:
+
+- TinyCC, four entries: 0.9.27 writes ELF and has no target for arm64 macOS.
+- `onig`: `test_utf8` and `test_back` print `__LINE__` inside a macro call
+  that takes several lines, for each of their 1,500 cases. clang has the line
+  where the call begins there, and gcc, as gaston does, the line where it
+  ends. `onig-no-ucn` is the same program without those two tests.
+
+`results-macos.txt` is the baseline. It is not written on Linux: the job
+"programs on a Mac" of the workflow `macos.yml` runs `-macos -diff` and keeps
+its results as the artifact `progtest-macos`, and the file is that one:
+
+    gh run download <run> -n progtest-macos -D /tmp/progtest-macos
+    cp /tmp/progtest-macos/results-macos.txt third-party/programs/
+
 ## Their own build systems
 
 `cmd/buildsys` builds zlib, zstd, libpng, PCRE2, bc and GNU sed, grep, make,
@@ -393,6 +436,25 @@ go run ./cmd/randprog -profile bitfields    # turn csmith towards one thing; -he
 reference builds runs over 10 seconds is `REF-TIMEOUT` and is not counted; any
 class but that and `SAME` makes the exit status 1. Without csmith the command says
 that it checked nothing and exits with status 0.
+
+`-o FILE` writes a line for each seed with its class, and `-diff FILE` compares
+with such a file of an earlier run: the exit status is then 1 only if a seed
+that passed there fails.
+
+### On a Mac
+
+`cmd/randprog -macos` compares gaston `--target=arm64-apple-macos13` with the
+`cc` of the Mac (#159; `cmd/randprog/macos.go`), which gets
+`-ffp-contract=off -mmacosx-version-min=13.0`. csmith is Homebrew's, and
+`-headers` says where its headers are:
+
+    brew install csmith
+    go run ./cmd/randprog -macos -headers "$(brew --prefix csmith)/include/csmith-2.3.0" -profile arith -seeds 1-120 -j 3
+
+The job "random programs on a Mac" of the workflow `macos.yml` runs seeds 1 to
+120 of every profile with `-diff` against `randprog-macos/<profile>.txt`, and
+keeps its results as the artifact `randprog-macos`, where those files come
+from.
 
 ## What the failures are (master after PR #122)
 

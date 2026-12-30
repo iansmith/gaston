@@ -80,6 +80,13 @@ typedef int over __attribute__((aligned(8)));
 struct fits { char c; over x : 3; char d; };
 _Static_assert(__builtin_offsetof(struct fits, d) == (MAC ? 2 : 9), "a bit-field of an over-aligned type");
 _Static_assert(sizeof(struct fits) == (MAC ? 8 : 16) && _Alignof(struct fits) == 8, "a bit-field of an over-aligned type");
+/* A bit-field with an alignment of its own beyond the limit of #pragma pack:
+   gcc begins it at the limit, and clang at the next bit. */
+#pragma pack(push, 1)
+struct limited { char c; int x : 3; __attribute__((aligned(16))) int y : 3; char d; };
+#pragma pack(pop)
+_Static_assert(__builtin_offsetof(struct limited, d) == (MAC ? 2 : 3), "a bit-field's alignment under #pragma pack");
+_Static_assert(sizeof(struct limited) == (MAC ? 3 : 4) && _Alignof(struct limited) == 1, "a bit-field's alignment under #pragma pack");
 
 /* What both have. */
 _Static_assert(SAME((__SIZE_TYPE__)0, unsigned long), "size_t");

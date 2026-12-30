@@ -259,13 +259,17 @@ func (cfg *config) test(p program) result {
 	if d := differences(p, want, again); len(d) > 0 {
 		fatalf("%s: two runs of the %s build differ: %s", p.name, refName, strings.Join(d[0:1], ""))
 	}
+	var unexpected []string
 	for i, o := range want.steps {
 		// A step that fails by accident would be matched by a gaston build
 		// that fails the same way, having checked nothing.
 		if o.timeout || o.signal != 0 || o.startErr != nil || (o.exit != 0) != p.steps[i].fails {
-			fatalf("%s: step %d (%s) of the %s build: %s\n%s", p.name, i+1, strings.Join(p.steps[i].argv, " "),
-				refName, o.describe(), clip(string(o.stderr)))
+			unexpected = append(unexpected, fmt.Sprintf("step %d (%s) of the %s build: %s\n%s", i+1,
+				strings.Join(p.steps[i].argv, " "), refName, o.describe(), clip(string(o.stderr))))
 		}
+	}
+	if len(unexpected) > 0 {
+		fatalf("%s: %s", p.name, strings.Join(unexpected, "\n"))
 	}
 
 	g := cfg.build(p, src, filepath.Join(base, "gaston"), true)

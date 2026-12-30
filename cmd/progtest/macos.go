@@ -57,6 +57,12 @@ var macStatTimes = []string{"-D_DARWIN_C_SOURCE", "-Dst_atim=st_atimespec", "-Ds
 // the linker of the reference build asks for the functions.
 const ltmUnused = "ours/ltm-unused.c"
 
+// ltmIEEE has both builds of LibTomMath take a double apart by its bits. The
+// package does that where __STDC_IEC_559__ or __GCC_IEC_559 is defined, and
+// has no mp_set_double otherwise. gaston predefines the second, as gcc does;
+// clang predefines neither.
+const ltmIEEE = "-D__STDC_IEC_559__=1"
+
 // macChanges is what a program of the list for Linux needs for macOS: what
 // its configure script answers there, where the harness has the answers for
 // Linux with musl.
@@ -66,8 +72,18 @@ var macChanges = map[string]func(p *program){
 		// POSIX took chroot out, and with _XOPEN_SOURCE=700 the headers of
 		// macOS do not declare it.
 		p.bins = slices.DeleteFunc(p.bins, func(b binary) bool { return b.name == "chroot" })
+		// ed copies the name of its file onto itself with strcpy, which is
+		// undefined, and the C library of macOS stops the program for it.
+		p.steps = slices.DeleteFunc(p.steps, func(s step) bool { return s.argv[0] == "./ed" })
 	},
-	"pdpmake": func(p *program) { p.cflags = append(p.cflags, macStatTimes...) },
+	"pdpmake": func(p *program) {
+		p.cflags = append(p.cflags, macStatTimes...)
+		// A make that another make starts reads its options twice, from
+		// MAKEFLAGS and from its arguments, and make.h starts getopt again
+		// in between as GNU's wants it: with the getopt of macOS the second
+		// reading finds nothing, and the make has no makefile.
+		p.steps = slices.DeleteFunc(p.steps, func(s step) bool { return slices.Contains(s.argv, "sub") })
+	},
 	"oksh": func(p *program) {
 		p.cflags = []string{"-DEMACS", "-DVI"}
 		p.gen = map[string]string{"pconfig.h": "ours/oksh-pconfig-macos.h"}
@@ -91,14 +107,17 @@ var macChanges = map[string]func(p *program){
 	"jq": func(p *program) {
 		no := []string{"-DHAVE_DREM=1", "-DHAVE_EXP10=1", "-DHAVE_POW10=1", "-DHAVE_SIGNIFICAND=1", "-DHAVE_TM___TM_GMT_OFF=1"}
 		p.cflags = slices.DeleteFunc(p.cflags, func(f string) bool { return slices.Contains(no, f) })
-		p.cflags = append(p.cflags, "-DHAVE___EXP10=1", "-D_DARWIN_C_SOURCE=1")
+		// configure has -pthread among the flags there, with which clang
+		// defines _REENTRANT: <math.h> declares lgamma_r under it.
+		p.cflags = append(p.cflags, "-DHAVE___EXP10=1", "-D_DARWIN_C_SOURCE=1", "-D_REENTRANT")
 	},
-	"ltm":       ltmWithUnused,
-	"ltm-32bit": ltmWithUnused,
-	"ltc":       ltmWithUnused,
+	"ltm":       ltmForMac,
+	"ltm-32bit": ltmForMac,
+	"ltc":       ltmForMac,
 }
 
-func ltmWithUnused(p *program) {
+func ltmForMac(p *program) {
+	p.cflags = append(p.cflags, ltmIEEE)
 	for i := range p.bins {
 		p.bins[i].sources = append(slices.Clone(p.bins[i].sources), ltmUnused)
 	}
@@ -112,7 +131,7 @@ func macPrograms() []program {
 			continue
 		}
 		if change := macChanges[p.name]; change != nil {
-			p.cflags, p.bins = slices.Clone(p.cflags), slices.Clone(p.bins)
+			p.cflags, p.bins, p.steps = slices.Clone(p.cflags), slices.Clone(p.bins), slices.Clone(p.steps)
 			change(&p)
 		}
 		out = append(out, p)

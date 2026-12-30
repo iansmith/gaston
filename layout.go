@@ -402,7 +402,12 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 				// other bit-field is. #pragma pack limits it as it limits
 				// every alignment.
 				own := limitAlign(child.Align, n.Pack)
-				pos, bit = alignUp(bytes(), own), 0
+				// clang, whose rule is that of macOS, has #pragma pack take
+				// an alignment beyond its limit away where gcc limits it:
+				// the field then begins at the next bit.
+				if !targetSystem.packDropsBitAlign || n.Pack == 0 || child.Align <= n.Pack {
+					pos, bit = alignUp(bytes(), own), 0
+				}
 				raise(own)
 			}
 			if n.Pack > 0 {

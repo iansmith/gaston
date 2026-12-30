@@ -44,6 +44,10 @@ type system struct {
 	// size stays where the last one ended if, from the boundary before, it ends
 	// in the type: clang's rule, where gcc's begins at the next boundary.
 	overAlignedBitsFit bool
+	// packDropsBitAlign: under #pragma pack a bit-field's own aligned
+	// attribute that asks for more than the limit does not move the field;
+	// gcc's rule moves it to the limit. clang's again.
+	packDropsBitAlign bool
 
 	// The calling convention where it leaves AAPCS64 (GAST-148; abi.go has
 	// what each means for an argument).
@@ -79,7 +83,7 @@ var linuxSystem = &system{name: "Linux", format: formatELF, wchar: TypeUnsignedI
 
 var macosSystem = &system{
 	name: "macOS", macos: true, format: formatMachO, symbolPrefix: "_",
-	charSigned: true, wchar: TypeInt, longDouble64: true, unnamedBitsNoAlign: true, overAlignedBitsFit: true,
+	charSigned: true, wchar: TypeInt, longDouble64: true, unnamedBitsNoAlign: true, overAlignedBitsFit: true, packDropsBitAlign: true,
 	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, callerExtends: true, x18Reserved: true,
 	wideInOddReg: true, noTrampolines: true, threadDescriptors: true, atexitDestructors: true, inlineAtomics: true,
 	alwaysPIC: true,
