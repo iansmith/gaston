@@ -308,36 +308,62 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
 
 ### On a Mac
 
-`cmd/buildsys -macos` is the same for the target for macOS (#157;
+`cmd/buildsys -macos` is the same for the target for macOS (#157, #159;
 `cmd/buildsys/macos.go`): CC is `gaston --target=arm64-apple-macos`, and the
 reference is the `cc` of the Mac, Apple's clang. The packages are zlib,
-libpng, PCRE2, xz and SQLite, each with its static library alone and with its
-shared library, which a step looks at with `otool` and `nm`; the extension
-that the SQLite of the shared build loads is a plug-in. libpng uses the zlib
-of the system, which the SDK has.
+libpng, PCRE2, xz, SQLite and curl, each with its static library alone and
+with its shared library, which a step looks at with `otool` and `nm`; GMP and
+libffi, whose shared libraries are looked at the same way; and OpenSSL,
+CPython and Perl. The extension that the SQLite of the shared build loads is
+a plug-in. libpng and CPython use the zlib of the system, which the SDK has.
 
-    sh third-party/programs/fetch.sh zlib-1.3.1 libpng-1.6.43 pcre2-10.43 xz-5.4.7 sqlite-autoconf-3460100
+    sh third-party/programs/fetch.sh zlib-1.3.1 libpng-1.6.43 pcre2-10.43 xz-5.4.7 sqlite-autoconf-3460100 \
+        curl-8.24.0 gmp-6.3.0 libffi-3.8.3 openssl-3.0.15 Python-3.12.7 perl-5.38.4
     go run ./cmd/buildsys -macos -cc /usr/bin/cc -refresh   # the reference, and what its configure runs answered
     go run ./cmd/buildsys -macos                            # gaston, compared with both baselines
+    go run ./cmd/buildsys -macos -run '^perl$'              # one package
 
 The reference is on the same machine, so its answers are not tracked: they
 are in `build/buildsys-macos/config`, and a run with gaston needs the run of
 the reference before it. Tracked are `buildsys-macos.txt`, the results, and
-`buildsys-config-macos.txt`, the answers that differ, each with its cause. The
-job "packages on a Mac" of the workflow `macos.yml` runs both and keeps the
-results, the differences and the logs as the artifact `buildsys-macos`.
+`buildsys-config-macos.txt`, the answers that differ, each with its cause.
+What the reference does is not held to the baseline, which is gaston's: where
+the two differ, the line of the baseline says why. The job "packages on a
+Mac" of the workflow `macos.yml` runs both in four groups (the libraries,
+OpenSSL, CPython, Perl), keeps the reference's results from one run to the
+next while the harness and the image of the runner are the same, and keeps
+the results, the differences and the logs as the artifacts
+`buildsys-macos-<group>`.
 
-Of the 2,645 answers of the ten builds, 22 differ, for three reasons, and none
-is about what the package then is. Apple's linker says that `-single_module` is
-obsolete, which libtool takes for a no, and gaston's takes the option; gaston
-warns that `-fno-rtti` is not for C, as gcc does, and clang does not; and
-xz's configure asks whether the compiler is clang, and looks for the warnings
-of GCC or for those of clang. The configure of zlib answers the same in
-everything.
+Of the 6,243 answers of the sixteen builds that have a configure, 61 differ,
+and none is about what the package then is. Most are of three kinds: the
+compiler is asked whether it is clang, and gaston says that it is GCC (the
+warnings, the options for speed and the name of the compiler follow from
+that); Apple's linker says that `-single_module` is obsolete, which libtool
+takes for a no, and gaston's takes the option; and gaston warns that
+`-fno-rtti` is not for C, as gcc does, and clang does not. Three are about
+`-S`, which writes no assembly: libffi and GMP read a directive from it. curl
+asks for `__builtin_available`, which is clang's and gaston does not have.
 
-Every step and every test passes with both compilers. The shared library
-of libpng has a file of assembly, `arm/filter_neon.S`, which gaston
-assembles for macOS (#158).
+With gaston as with the reference, every step passes, and of the 4,505
+results these do not:
+
+| Package | With gaston | With the `cc` of the Mac |
+|---|---|---|
+| libffi (882 tests) | 4 fail: small structures and small complex numbers passed on the stack. libffi takes gaston, which says that it is GCC, for GCC's port to Darwin, and lays them out as that does (#180) | all pass |
+| CPython (275 test modules) | 3 fail, with SIGSEGV in the tests of deep recursion: the build has no `-O` | the same 3 |
+| Perl (2,761 test files) | 1 fails: `04-xs-rpath-darwin.t` runs `$Config{cc}` as the name of one program, and CC here has `--target` in it. 1 more is skipped: there is no C++ compiler beside gaston | all pass |
+
+The 107 recipes of OpenSSL, the tests of curl (static and shared) and of GMP
+give the same with both. The shared library of libpng has a file of
+assembly, `arm/filter_neon.S`, and OpenSSL and GMP have theirs, which gaston
+assembles for macOS (#158). Perl found two things in the compiler, which are
+fixed: `-E` named gaston's own headers as files in its line markers, which
+Perl's `makedepend` then took for files to build, and the options
+`-no-cpp-precomp` and `-force_flat_namespace` were not known.
+
+A build with gaston takes longer than one with clang where configure is long
+(curl: 12 minutes against 3.5), and the cause is not measured.
 
 ### Known differences that stay
 

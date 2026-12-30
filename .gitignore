@@ -2,6 +2,7 @@
 build/
 /gaston
 /gastonlibc
+/buildsys
 *.o
 *.elf
 *.a

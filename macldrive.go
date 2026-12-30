@@ -29,11 +29,15 @@ func (o *options) macDriverOption(arg string, take func() (string, error)) (bool
 		}
 		o.passToLinker(arg, value)
 	case "-dead_strip", "-dynamiclib", "-bundle", "-all_load", "-dynamic", "-flat_namespace",
-		"-twolevel_namespace", "-single_module", "-headerpad_max_install_names":
+		"-force_flat_namespace", "-twolevel_namespace", "-single_module", "-headerpad_max_install_names":
 		o.passToLinker(arg)
 	case "-Qunused-arguments":
 		// clang's: no warning for an option that this command has no use
 		// for, like -L where nothing is linked. gaston has none of those.
+	case "-no-cpp-precomp":
+		// Of the gcc that Apple had: no precompiled headers. clang takes
+		// it and does nothing, and Perl's rules for darwin ask the
+		// compiler whether it does.
 	case "-ObjC", "-ObjC++":
 		return true, fmt.Errorf("%s: %s", arg, noObjectiveC)
 	default:
@@ -135,9 +139,9 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 	}
 	// libraryOnly is the first option that says something of a library,
 	// for the error where the command makes none.
-	// flat is -flat_namespace, and flatOnly what the command says that the
-	// linker of a Mac takes with it only.
-	flat, flatOnly := false, ""
+	// flat is the option that asked for a flat namespace, and flatOnly
+	// what the command says that the linker of a Mac takes with it only.
+	flat, flatOnly := "", ""
 	libraryOnly := ""
 	ofLibrary := func(arg string) {
 		if libraryOnly == "" {
@@ -335,8 +339,10 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			err = symbols(&opts.exportNot, true)
 		case arg == "-unexported_symbol":
 			err = symbols(&opts.exportNot, false)
-		case arg == "-flat_namespace":
-			flat = true
+		case arg == "-flat_namespace", arg == "-force_flat_namespace":
+			// The second is the first for all that the program loads
+			// too, which Perl's rules for darwin link miniperl with.
+			flat = arg
 		case arg == "-ObjC":
 			err = fmt.Errorf("linker option '-ObjC': %s", noObjectiveC)
 		case arg == "-r":
@@ -352,9 +358,9 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 		}
 	}
 	switch {
-	case flat:
-		o.note("-flat_namespace: a symbol stays bound to the library that the linker found it in, as without the option, " +
-			"and not to whichever library has the name when the program runs")
+	case flat != "":
+		o.note("%s: a symbol stays bound to the library that the linker found it in, as without the option, "+
+			"and not to whichever library has the name when the program runs", flat)
 	case flatOnly != "":
 		return opts, fmt.Errorf("linker option '%s': only with -flat_namespace; -undefined dynamic_lookup leaves a symbol "+
 			"that nothing defines to be looked for when the program runs", flatOnly)

@@ -35,8 +35,24 @@ func (w *cppOutput) marker(pos srcPos, flags string) {
 	if !w.atStart && w.out.Len() > 0 {
 		w.out.WriteByte('\n')
 	}
-	w.out.WriteString("# " + strconv.Itoa(pos.line) + " " + strconv.Quote(pos.file) + flags + "\n")
+	w.out.WriteString("# " + strconv.Itoa(pos.line) + " " + strconv.Quote(markerFile(pos.file)) + flags + "\n")
 	w.at, w.atStart = pos, true
+}
+
+// markerFile is the name of a file in a marker of -E. A header that is in
+// gaston itself, <float.h> where no directory has the file, is no file that
+// the reader could open: it has the name that GCC gives what it has built
+// in, which the tools that take the markers for the files of a program know
+// to leave out (Perl's makedepend makes its rules of them).
+func markerFile(file string) string {
+	if name, ok := strings.CutPrefix(file, "<"); ok {
+		if name, ok = strings.CutSuffix(name, ">"); ok {
+			if _, own := builtinHeaders[name]; own {
+				return "<built-in>"
+			}
+		}
+	}
+	return file
 }
 
 // moveTo starts the line of pos and reports whether it is a new one.

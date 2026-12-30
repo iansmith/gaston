@@ -10,7 +10,7 @@
 make test_prep </dev/null || exit
 files=$(cd t && ./perl harness --dumptests </dev/null) || exit
 TEST_JOBS="${1#-j}" PERL_TEST_HARNESS_ASAP=1 make test_harness_notty </dev/null 2>&1 |
-	awk -v files="$files" '
+	awk -v files="$(echo $files)" '
 	# Indented, or cmd/buildsys would take "op/x.t ... ok" for a line of GNU
 	# make'\''s test driver.
 	{ print "  " $0 }
@@ -25,7 +25,7 @@ TEST_JOBS="${1#-j}" PERL_TEST_HARNESS_ASAP=1 make test_harness_notty </dev/null 
 		class[name] = c
 	}
 	END {
-		n = split(files, list, "\n")
+		n = split(files, list, " ")
 		for (i = 1; i <= n; i++)
 			print (list[i] in class ? class[list[i]] : "FAIL") ": " list[i]
 		print n " files"

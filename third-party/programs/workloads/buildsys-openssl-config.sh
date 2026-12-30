@@ -2,6 +2,12 @@
 # directory of the build, with CC in the environment.
 set -e
 
+# On a Mac: the target of OpenSSL for arm64 there, with its assembly and its
+# shared libraries, and -O0 as below.
+if test "$(uname -s)" = Darwin; then
+	exec ./Configure darwin64-arm64-cc CFLAGS=-O0
+fi
+
 # crypto/mem_sec.c includes <linux/mman.h> where there is mlock2. The kernel's
 # headers, which neither sysroot of musl has: the host's, without the rest of
 # /usr/include.

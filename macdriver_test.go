@@ -63,6 +63,7 @@ func TestMacOSDriverOptions(t *testing.T) {
 		{"-iframework fw -F fw -Ffw", quiet, true},
 		{"-O2 -g -Wall -std=gnu11 -fvisibility=hidden -pipe -MD -MF a.d", quiet, true},
 		{"-Qunused-arguments -mcpu=apple-m1", quiet, true},
+		{"-no-cpp-precomp", quiet, true},
 		{"-mcpu=apple-m2 -mtune=apple-m3", quiet, true},
 		{"-march=armv8.5-a", quiet, true},
 		{"-arch x86_64", refused, false}, // clang makes code for it
@@ -102,6 +103,7 @@ func TestMacOSDriverOptions(t *testing.T) {
 		// after 10: it is taken, and said not to be done.
 		{"-flat_namespace -undefined suppress", warns, true},
 		{"-Wl,-flat_namespace", warns, true},
+		{"-force_flat_namespace", warns, true},
 		{"-undefined suppress", refused, false},
 		{"-undefined frob", refused, false}, // Apple's linker warns, and links
 		// The options of a build for Linux.
@@ -143,7 +145,7 @@ func TestMacOSDriverOptions(t *testing.T) {
 		}
 	}
 	// An option of Apple's says nothing to the target for Linux.
-	for _, arg := range []string{"-Qunused-arguments", "-mcpu=apple-m1", "-mtune=apple-m1", "-dynamiclib", "-headerpad_max_install_names"} {
+	for _, arg := range []string{"-Qunused-arguments", "-no-cpp-precomp", "-mcpu=apple-m1", "-mtune=apple-m1", "-dynamiclib", "-headerpad_max_install_names"} {
 		r := runIn(t, dir, driverBin(t), arg, "-c", "a.c")
 		if r.status == 0 || !strings.Contains(r.stderr, arg+": only with the target for macOS") {
 			t.Errorf("%s for Linux: status %d, said %q", arg, r.status, r.stderr)
@@ -849,4 +851,35 @@ func TestMacOSBuildMeson(t *testing.T) {
 	t.Logf("meson compile:\n%s", buildSystemRuns(t, src, meson, "compile", "-C", build, "-v"))
 	t.Logf("meson test:\n%s", buildSystemRuns(t, src, meson, "test", "-C", build))
 	builtProject(t, build)
+}
+
+// TestMacOSMarkersOfOwnHeaders: in the text of -E, a header that is in gaston
+// itself has the name that GCC gives what it has built in, and not a name of
+// its own that is no file. Perl's makedepend takes every other name in a
+// marker for a file that the object file is made of, and make then looks for
+// it (GAST-159).
+func TestMacOSMarkersOfOwnHeaders(t *testing.T) {
+	dir := tree(t, map[string]string{"a.c": "#include <float.h>\n#include <stdarg.h>\nint x = FLT_DIG;\nva_list v;\n"})
+	r := runIn(t, dir, driverBin(t), macTarget, "-E", "a.c")
+	if r.status != 0 || r.stderr != "" {
+		t.Fatalf("status %d: %s", r.status, r.stderr)
+	}
+	builtIn := 0
+	for _, line := range strings.Split(r.stdout, "\n") {
+		rest, _ := strings.CutPrefix(line, "# ")
+		pos, _, ok := cutPos(rest)
+		switch {
+		case !ok || rest == line:
+		case pos.file == "<built-in>":
+			builtIn++
+		case strings.HasPrefix(pos.file, "<"):
+			t.Errorf("a marker names %s, which is no file: %s", pos.file, line)
+		}
+	}
+	if builtIn == 0 {
+		t.Errorf("no marker names <built-in>:\n%s", r.stdout)
+	}
+	if !strings.Contains(r.stdout, "int x = 6;") {
+		t.Errorf("FLT_DIG is not that of <float.h>:\n%s", r.stdout)
+	}
 }
