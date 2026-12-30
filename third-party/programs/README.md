@@ -335,9 +335,9 @@ xz's configure asks whether the compiler is clang, and looks for the warnings
 of GCC or for those of clang. The configure of zlib answers the same in
 everything.
 
-Every step and every test passes with both compilers, but for the shared
-library of libpng with gaston: `arm/filter_neon.S` is a file of assembly,
-and there is no assembler for macOS yet (#158).
+Every step and every test passes with both compilers. The shared library
+of libpng has a file of assembly, `arm/filter_neon.S`, which gaston
+assembles for macOS (#158).
 
 ### Known differences that stay
 

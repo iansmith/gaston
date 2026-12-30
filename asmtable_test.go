@@ -124,11 +124,11 @@ func requireAssembler(t *testing.T) {
 
 // asmWords assembles text, which has instructions only.
 func asmWords(text string) ([]uint32, *asmError) {
-	src, err := newAsmSource("t.s", text)
+	src, err := newAsmSource("t.s", text, formatELF)
 	if err != nil {
 		return nil, err
 	}
-	a := newAssembler()
+	a := newAssembler(formatELF)
 	a.run(src)
 	a.finish()
 	for _, d := range a.diags {

@@ -82,6 +82,92 @@ the same programs linked by gaston.
   functions of `TestMacOSCallRandom` as real programs of macOS, and
   `libc_*.c`, which calls `printf`, `vprintf` and `sscanf` of the C library.
 
+## Assembly
+
+gaston assembles for macOS what it assembles for Linux: `.s` and `.S` files,
+and the assembly of a C file, at file scope and in `asm` statements (#158,
+`asmmacho.go`). The instructions are the same. The rest is as Apple's
+assembler has it, which is LLVM's: an address is taken with `@PAGE` and
+`@PAGEOFF`, `@GOTPAGE` and `@GOTPAGEOFF`, `@TLVPPAGE` and `@TLVPPAGEOFF`; a
+section is named by its segment and its own name; a label that begins with
+`L` is not a symbol; `;` begins a comment. What ELF alone has (`:lo12:`,
+`.type`, `.size`, `.hidden`) is an error that says what macOS has in its
+place. `asmmacho_test.go` has the tests, and `testdata/mac/asm` their files.
+
+The reference is clang, which assembles for macOS on any host
+(`apt-get install clang`). gaston's object file is to be the one of LLVM's
+clang 18, byte for byte, but for the version of the SDK in
+`LC_BUILD_VERSION`: clang has none to say where no SDK is, and gaston says
+the oldest system then. Apple's clang on a Mac is another version of the same
+assembler, and there the object files are compared by what they say: the
+sections with their bytes, the symbols, the relocations, and the tables that
+only assembly asks for.
+
+- `TestMacOSAsmObjects`: `asm/objects.txt` has a line for each directive,
+  operator and relocation, with the SHA-256 of clang 18's object file, or
+  `refused`. gaston's object file has that digest on every host. Another
+  clang than 18, Apple's on a Mac, assembles each line as well, and the two
+  object files are compared by what they say. A line is added with any first
+  word and `GASTON_UPDATE_MAC_ASM=1` where clang 18 is.
+- `TestMacOSAsmRefused`, `TestMacOSAsmSaid`: what is an error, and that it
+  says why; and what gaston takes with a warning. Where gaston is stricter
+  than clang, the test says so: a build version for another system, `@GOT`
+  in a word that no relocation fits, a listed symbol set to one that the file
+  does not define, sections of stubs. And where its object file is another
+  than clang's:
+  - A value that is loaded with `ldr Wn, =value` and with `ldr Xn, =value`
+    has an entry of 4 bytes and one of 8 in the literal pool. clang 18 has
+    one entry for both, of the size of the first load, and so loads 8 bytes
+    of an entry of 4. For loads of one size the pool is clang's: one entry
+    for a number or a symbol however often it is loaded, and one for each
+    load of anything else.
+  - A symbol that no directive lists and that is set to one that the file
+    does not define (`.set _a, _f`): clang writes `_a` as an indirect symbol
+    of this file alone, and `_f` undefined. gaston writes `_f`, so that a
+    linker looks for it, and no indirect symbol.
+
+  And one case in which two clangs differ: the difference of a symbol that
+  is set to a label and another symbol in what the same symbol begins
+  (`.set _a, _f`, `.alt_entry _g`, `.quad _a - _g`). clang 18 writes the two
+  relocations of a difference, and gaston does; the clang of Xcode 16.4
+  takes the number. What a linker makes of the two is the same.
+- `TestMacOSAsmOfCompiler`: clang compiles `asm/compiled.c` to assembly at
+  three levels of optimization, and gaston assembles that to clang's object
+  file. With the tables for the unwinder (#160), which gaston does not write,
+  the rest is compared.
+- `TestMacOSAsmCommand`: a `.S` file sees the macros of the target; `-Wa,`
+  options; `-S`.
+- `TestMacOSAsmUnitObject`: `asm/unit.c`, a C file with assembly in it. What
+  its object file says is `asm/unit.want`, and it links with `asm/unit_more.s`.
+  A call in assembly to a function that other files see, a weak one among
+  them, is a relocation as a call in C is; one to a function of the file
+  alone is not.
+- `TestMacOSAsmUnitStrings`: the string literals of a C file are in
+  `__TEXT,__cstring` with or without assembly in the file, and what the
+  assembly adds is all that differs.
+- `TestMacOSAsmStatements`: an `asm` statement. X18 is the system's on macOS:
+  gaston warns where a statement clobbers it or has an operand in it. clang
+  warns of the first only.
+- `TestMacOSAsmPackages`: the assembly that OpenSSL 3.0.15 (13 files, written
+  by its perl scripts for `ios64`), GMP 6.3.0 (32 functions of `mpn/arm64`,
+  through m4) and libffi 3.8.3 (`sysv.S`) have for arm64 macOS. The sources
+  are not in the repository: the test takes them where
+  `third-party/programs/fetch.sh` puts them, or under `$GASTON_ASM_SOURCES`,
+  and is skipped without them. The configuration that each package's
+  `configure` would write is in the test, written by hand. libffi's file has
+  directives for the unwinder, so its object file is compared without the
+  unwinder's sections.
+- `TestMacOSAsmLinks`, on any host: gaston compiles, assembles and links
+  `asm/run_main.c`, `asm/run_asm.s` and `asm/run_cpp.S`, and the program is in
+  order (`checkMacProgram`). The C file has a weak function that the file of
+  assembly defines too: the call in C and the call in an `asm` statement both
+  reach the one of the assembly.
+- `TestMacOSAsmRuns`, on a Mac: that program prints `asm/run.want`, made by
+  gaston alone, by `cc`, and with the file of assembly assembled by one and
+  the rest by the other.
+- `TestMacOSAsmPrograms`, on a Mac: five programs of `testdata/asm`, those
+  that are not of Linux alone, print what they print on Linux.
+
 ## Thread-local variables
 
 `mactls_test.go` (GAST-150). macOS has no distance from a thread pointer: a
@@ -475,6 +561,10 @@ Real packages are built by `cmd/buildsys -macos`
 | `dyn.h`, `dyn_inner.c`, `dyn_outer.c`, `dyn_outer.exp`, `dyn_plugin.c`, `dyn_main.c`, `dyn.want` | Two libraries, a plug-in and the program that uses them; the list of what one library exports; and what the program prints. |
 | `buildsys/` | A project of two C files with its description for each of the two build systems, CMake and Meson: what it asks the compiler, and the kinds of file that it has it link. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
+| `asm/objects.txt` | Assembly for macOS, a case to a line, with the digest of the object file that clang 18 makes of it, or `refused`. Not written by hand but for the cases: `GASTON_UPDATE_MAC_ASM=1` fills the digests in. |
+| `asm/compiled.c` | A C file for clang to compile to assembly, which gaston assembles. |
+| `asm/unit.c`, `asm/unit_more.s`, `asm/unit.want` | A C file with assembly at file scope and in statements, what its object file says, and a file of assembly that it links with. |
+| `asm/run_main.c`, `asm/run_asm.s`, `asm/run_cpp.S`, `asm/run.want` | A program of C and assembly for a Mac, and what it prints. |
 
 `clang-macros.txt` is not written by hand. The workflow keeps the list of each
 run as the artifact `clang-macros`; to take a newer one:
@@ -488,7 +578,8 @@ list that has grown old is noticed there.
 
 These come with the tickets that make something for them to test.
 
-- Tables for the unwinder (#160).
+- Tables for the unwinder (#160). The assembler reads the directives for
+  them (`.cfi_...`) and checks them; nothing comes of them yet.
 - A weak definition that a library exports is the library's own. Apple's
   linker has every reference to such a symbol looked up when the file is
   loaded, among all that is loaded, so that the first definition is the one

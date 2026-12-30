@@ -103,7 +103,16 @@ type asmScanner struct {
 	src string // the text; what is left out of it, as comments, is blank
 	pos int
 	asm *assembler // for the names of symbols; without it there are none
+
+	// For macOS: the operator behind a symbol that says how its address is
+	// taken, as "@pageoff", and where it is. What reads the operand takes it.
+	mod   string
+	modAt int
 }
+
+// forMacOS reports whether the text is read as an assembler for macOS reads
+// it.
+func (s *asmScanner) forMacOS() bool { return s.asm != nil && s.asm.mac != nil }
 
 // ── sources and statements ──────────────────────────────────────────────────
 
@@ -128,11 +137,12 @@ type asmLineMark struct {
 	line int
 }
 
-// newAsmSource makes a source of the text of a file.
-func newAsmSource(name, text string) (*asmSource, *asmError) {
+// newAsmSource makes a source of the text of a file, which is in the dialect
+// of format.
+func newAsmSource(name, text string, format objectFormat) (*asmSource, *asmError) {
 	src := &asmSource{name: name}
 	var err *asmError
-	src.text, src.marks, err = blankAsmComments(text)
+	src.text, src.marks, err = blankAsmComments(text, format == formatMachO)
 	return src, err
 }
 
@@ -156,8 +166,9 @@ func (p asmPos) line() (string, int) {
 
 // blankAsmComments replaces the comments of text by blanks, so that offsets
 // stay what they are. "#" begins a comment at the start of a statement only;
-// one with a number and a name is the preprocessor's.
-func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
+// one with a number and a name is the preprocessor's. For macOS ";" begins
+// one too.
+func blankAsmComments(text string, mac bool) (string, []asmLineMark, *asmError) {
 	b := []byte(text)
 	var marks []asmLineMark
 	blank := func(from, to int) {
@@ -174,6 +185,20 @@ func blankAsmComments(text string) (string, []asmLineMark, *asmError) {
 			next = b[i+1]
 		}
 		switch {
+		case c == ';' && mac:
+			// For macOS a semicolon begins a comment, and two percent signs
+			// are what ends a statement in a line: here they become the
+			// semicolon that the rest of the assembler knows.
+			end := i
+			for end < len(b) && b[end] != '\n' {
+				end++
+			}
+			blank(i, end)
+			i = end - 1
+		case c == '%' && next == '%' && mac:
+			b[i], b[i+1] = ';', ' '
+			lineStart = true
+			i++
 		case c == '\n' || c == ';':
 			lineStart = true
 		case c == '/' && next == '/', c == '#' && lineStart:
@@ -429,6 +454,12 @@ func (s *asmScanner) operand(forms asmFormSet) (asmOpnd, *asmError) {
 	}
 	raw := s.rawWord()
 	word := strings.ToLower(raw)
+	if s.forMacOS() && s.pos < len(s.src) && s.src[s.pos] == '@' {
+		// A word with an operator of macOS behind it is a symbol, whatever
+		// its name is: x0@PAGEOFF is of a symbol x0.
+		s.pos = op.pos
+		return s.value()
+	}
 	if forms&asmFormLabel == 0 {
 		if reg, ok := s.register(raw); ok {
 			reg.pos = op.pos
@@ -478,10 +509,23 @@ func (s *asmScanner) value() (asmOpnd, *asmError) {
 		if asmRelocOperators[op.rel] == nil {
 			return op, asmErrorf(at, "unknown relocation operator ':%s:'", op.rel)
 		}
+		if s.forMacOS() {
+			how := asmELFOperators[op.rel]
+			if how == "" {
+				how = "name@PAGE and name@PAGEOFF, or name@GOTPAGE and name@GOTPAGEOFF"
+			}
+			return op, asmErrorf(at, "':%s:' is how ELF takes an address; for macOS it is written %s", op.rel, how)
+		}
 	}
 	e, err := s.expression()
 	if err != nil {
 		return op, err
+	}
+	if s.mod != "" {
+		if asmMacOperators[s.mod] == nil {
+			return op, asmErrorf(s.modAt, "'%s' cannot stand here", asmRelName(s.mod))
+		}
+		op.rel, s.mod = s.mod, ""
 	}
 	if e.op == "" && op.rel == "" {
 		op.imm = e.n

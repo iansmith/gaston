@@ -103,8 +103,12 @@ func (a *assembler) directiveMacro(s *asmScanner) *asmError {
 func (s *asmScanner) macroWord() string { return s.rawWord() }
 
 // argument reads an argument of a macro. Blanks end it, but not the ones beside
-// an operator or in parentheses, and quotes hold it together.
+// an operator or in parentheses, and quotes hold it together. For macOS it is
+// read as LLVM reads it there (macArgument).
 func (s *asmScanner) argument() (string, *asmError) {
+	if s.forMacOS() {
+		return s.macArgument(false), nil
+	}
 	var out strings.Builder
 	if s.peek() == '"' {
 		end := skipAsmQuoted(s.src, s.pos)
@@ -151,11 +155,50 @@ func (s *asmScanner) argument() (string, *asmError) {
 	return out.String(), nil
 }
 
+// macArgument reads an argument of a macro as LLVM reads one for macOS. Only
+// a comma parts two arguments, and not one in parentheses. The blanks of an
+// argument mean nothing and are not part of it: what stands on both sides of
+// one is joined, so that "1 2" is 12. quoted says that a string keeps its
+// quotes, which it does where the body has the argument by its number.
+func (s *asmScanner) macArgument(quoted bool) string {
+	var out strings.Builder
+	depth := 0
+	for s.pos < len(s.src) {
+		c := s.src[s.pos]
+		switch {
+		case c == ',' && depth == 0:
+			return out.String()
+		case isAsmBlank(c):
+			s.pos++
+			continue
+		case c == '\'' || c == '"':
+			end := skipAsmQuoted(s.src, s.pos)
+			if text := s.src[s.pos:end]; c == '"' && !quoted {
+				out.WriteString(text[1:max(len(text)-1, 1)])
+			} else {
+				out.WriteString(text)
+			}
+			s.pos = end
+			continue
+		case c == '(':
+			depth++
+		case c == ')' && depth > 0:
+			depth--
+		}
+		out.WriteByte(c)
+		s.pos++
+	}
+	return out.String()
+}
+
 // asmJoins reports whether blanks beside c do not separate.
 func asmJoins(c byte) bool { return !isAsmWord(c) && c != '"' && c != '\'' && c != '\\' && c != '#' }
 
 // call expands a macro.
 func (a *assembler) call(m *asmMacro, s *asmScanner) *asmError {
+	if a.mac != nil && len(m.params) == 0 {
+		return a.callNumbered(m, s)
+	}
 	values := map[string]string{}
 	given := map[string]bool{}
 	next, keyword := 0, false
@@ -207,6 +250,43 @@ func (a *assembler) call(m *asmMacro, s *asmScanner) *asmError {
 	}
 	text := a.substitute(m.body, values)
 	return a.expand("macro "+m.name, text, true)
+}
+
+// callNumbered expands a macro that declares no parameters, for macOS: its
+// arguments are $0, $1 and so on in the body, $n is how many there are, and $$
+// is a dollar.
+func (a *assembler) callNumbered(m *asmMacro, s *asmScanner) *asmError {
+	var args []string
+	for s.peek() != 0 {
+		args = append(args, s.macArgument(true))
+		if !s.accept(',') && s.peek() != 0 {
+			return s.unexpected()
+		}
+	}
+	var out strings.Builder
+	body := m.body
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if c != '$' || i+1 == len(body) {
+			out.WriteByte(c)
+			continue
+		}
+		switch next := body[i+1]; {
+		case next == '$':
+			out.WriteByte('$')
+		case next == 'n':
+			out.WriteString(strconv.Itoa(len(args)))
+		case next >= '0' && next <= '9':
+			if n := int(next - '0'); n < len(args) {
+				out.WriteString(args[n])
+			}
+		default:
+			out.WriteByte(c)
+			continue
+		}
+		i++
+	}
+	return a.expand("macro "+m.name, out.String(), true)
 }
 
 // expand reads a text next, in place of the statement.

@@ -303,8 +303,12 @@ func (p asmPlace) text(modifier byte) (string, bool) {
 	return "", false
 }
 
-// asmName is a symbol as the text of an asm has it.
+// asmName is a symbol as the text of an asm has it: for macOS with the
+// underscore that the symbol of a C name begins with there.
 func asmName(name string) string {
+	if targetSystem.format == formatMachO {
+		name = machoName(name)
+	}
 	for i := range len(name) {
 		if !isAsmWord(name[i]) {
 			return strconv.Quote(name)
@@ -321,11 +325,11 @@ func assembleAlone(t *asmText) (code string, ok bool) {
 	if bad != nil {
 		return "", false
 	}
-	src, bad := newAsmSource("", text)
+	src, bad := newAsmSource("", text, targetSystem.format)
 	if bad != nil {
 		return "", false
 	}
-	a := newAssembler()
+	a := newAssembler(targetSystem.format)
 	a.run(src)
 	left := len(a.pushed) > 0 || a.sec != a.sections[0]
 	a.finish()
@@ -453,6 +457,10 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		}
 	}
 	clobbered := asmClobbers(stmt.clobbers, errs)
+	if clobbered[platformReg] && targetSystem.x18Reserved {
+		// clang says as much, and takes the statement.
+		st.warn("asm clobbers 'x18', which macOS keeps for itself: the system may change it at any time, and expects that no program does")
+	}
 
 	// output is the operand that a matching constraint names.
 	output := func(name string) int {
@@ -549,11 +557,14 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			stmt.failed = fmt.Sprintf("impossible constraint \"%s\" in asm: the variable is in register '%s'", n.Children[i].Name, name)
 		case taken[reg] == "" && clobbered[reg]:
 			stmt.failed = fmt.Sprintf("the register '%s' of a variable is among the clobbers of the asm", name)
-		case reg < asmVec0 && !slices.Contains(asmRegs, reg) && reg != 18 && reg != 30:
+		case reg < asmVec0 && !slices.Contains(asmRegs, reg) && reg != platformReg && reg != 30:
 			stmt.failed = fmt.Sprintf("a variable in register '%s' as an operand of an asm is not supported", name)
 		}
 		if stmt.failed != "" {
 			return
+		}
+		if reg == platformReg && targetSystem.x18Reserved {
+			st.warn("an asm operand is in 'x18', which macOS keeps for itself: the system may change it at any time, and expects that no program does")
 		}
 		taken[reg], clobbered[reg], bound[i] = name, true, true
 		p.reg = reg % asmVec0

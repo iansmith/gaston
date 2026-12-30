@@ -38,15 +38,16 @@ func (b *asmBlock) emit(cb *codeBuilder) {
 	}
 }
 
-// assemble translates the text of a routine. Its labels begin with ".L"; a
+// assemble translates the text of a routine, which is in the dialect of ELF
+// whatever the target is. Its labels begin with ".L"; a
 // branch, not a conditional one, to any other name is one to a symbol. An error
 // in the text, which is part of this program, is a panic.
 func assemble(text string) *asmBlock {
-	src, err := newAsmSource("assemble", text)
+	src, err := newAsmSource("assemble", text, formatELF)
 	if err != nil {
 		panic("assemble: " + err.msg)
 	}
-	a := newAssembler()
+	a := newAssembler(formatELF)
 	a.run(src)
 	a.finish()
 	if msg := a.messages(); msg != "" {

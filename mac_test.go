@@ -102,8 +102,10 @@ func TestMacOSTargetOptions(t *testing.T) {
 		{mac + " -nostdlib mac.o -o prog2", 0, "", ""},
 		// A library (macdyn_test.go has what is in it).
 		{mac + " -nostdlib -shared -o liba.dylib a.c", 0, "", ""},
-		// And what does not work: assembly, an object file made of others.
-		{mac + " -S -o /dev/null a.c", 1, "", "assembly for macOS is not written yet (GAST-158)"},
+		// -S is what it is for Linux: a probe of the options if the output
+		// is thrown away (asmmacho_test.go has the assembler).
+		{mac + " -S -o /dev/null a.c", 0, "", ""},
+		// And what does not work: an object file made of others.
 		{mac + " -asm a.c", 1, "", "-asm: the text for the Plan 9 assembler is written for Linux only"},
 		{mac + " -nostdlib -r -o both.o a.c", 1, "", "-r: an object file is not made from others for macOS"},
 		// macOS in ELF, the target of the tests of the calling convention,

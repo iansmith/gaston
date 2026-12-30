@@ -79,8 +79,13 @@ func (a *assembler) options() {
 		}
 		a.set(0, name, &asmExpr{n: n}, false)
 	}
-	if asmOpts.stack != "" {
+	switch {
+	case asmOpts.stack == "":
+	case a.mac == nil:
 		a.stackNote(asmOpts.stack == "execstack")
+	case asmOpts.stack == "execstack":
+		// --noexecstack has nothing to do there.
+		a.report(asmPos{}, false, "-Wa,--execstack: the stack of a program for macOS is never executable, and no object file can ask for it")
 	}
 }
 
@@ -115,7 +120,7 @@ func assembleInput(file string, cpp bool, newPP func() *preprocessor, forceInclu
 		restore()
 		done(pp)
 	}
-	src, bad := newAsmSource(name, text)
+	src, bad := newAsmSource(name, text, targetSystem.format)
 	if bad != nil {
 		src := &asmSource{name: name, text: text}
 		file, line := asmPos{src, bad.pos}.line()

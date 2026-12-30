@@ -62,6 +62,19 @@ const (
 	rThreadVarPageOff12 = 0x10000 + 9
 )
 
+// The relocations that only assembly for macOS asks for (asmmacho.go) are
+// numbers of the same kind: machRel(type, n) is the relocation of Mach-O of
+// that type on 1<<n bytes. A difference of two symbols is two of them at one
+// place, ARM64_RELOC_SUBTRACTOR with the symbol that is taken away and then
+// ARM64_RELOC_UNSIGNED with the other. With rMachLocal the relocation names a
+// place in a section and no symbol.
+const (
+	rMachO     = 0x20000
+	rMachLocal = 0x1000
+)
+
+func machRel(typ uint8, log2 int) uint32 { return rMachO | uint32(log2)<<8 | uint32(typ) }
+
 // isTPRel reports whether a relocation wants the distance of its symbol from
 // the thread pointer.
 func isTPRel(rtype uint32) bool {

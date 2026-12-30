@@ -174,7 +174,7 @@ func TestMacOSThreadErrors(t *testing.T) {
 	for _, c := range []struct{ src, want string }{
 		{"__thread int v;\nint *p = &v;\n", "the address of thread-local 'v' is not a constant"},
 		{"__thread int v __attribute__((section(\"__DATA,__mine\")));\n", "thread-local 'v' cannot be placed in section"},
-		{"extern __thread int v;\nvoid f(void) { __asm__(\"adrp x0, :tlsdesc:v\\n ldr x0, [x0, :tlsdesc_lo12:v]\"); }\n", "is not written for macOS yet"},
+		{"extern __thread int v;\nvoid f(void) { __asm__(\"adrp x0, :tlsdesc:v\\n ldr x0, [x0, :tlsdesc_lo12:v]\"); }\n", "':tlsdesc:' is how ELF takes an address; for macOS it is written name@TLVPPAGE"},
 	} {
 		dir := tree(t, map[string]string{"a.c": c.src})
 		r := runIn(t, dir, driverBin(t), macTarget, "-c", "a.c")

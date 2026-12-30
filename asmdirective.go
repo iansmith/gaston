@@ -47,6 +47,18 @@ func (a *assembler) run(src *asmSource) {
 // statement does one statement.
 func (a *assembler) statement(stmt string) *asmError {
 	s := &asmScanner{src: stmt, asm: a}
+	err := a.statementOf(s)
+	if a.mac != nil {
+		a.mac.apart = false // what an operator '@GOT' of the statement asked for
+	}
+	if err == nil && s.mod != "" {
+		// An operator of an address for macOS that nothing took.
+		err = asmErrorf(s.modAt, "'%s' cannot stand here", asmRelName(s.mod))
+	}
+	return err
+}
+
+func (a *assembler) statementOf(s *asmScanner) *asmError {
 	for {
 		s.skip()
 		at := s.pos
@@ -109,9 +121,9 @@ func (a *assembler) statement(stmt string) *asmError {
 			return a.call(m, s)
 		}
 		if name[0] == '.' {
-			d := asmDirectives[name]
+			d := a.directives[name]
 			if d == nil {
-				return asmErrorf(at, "unknown directive '%s'", name)
+				return a.unknownDirective(at, name)
 			}
 			return d(a, s)
 		}
@@ -123,6 +135,11 @@ func (a *assembler) statement(stmt string) *asmError {
 		if after := s.pos; strings.HasPrefix(strings.ToLower(s.src[after:]), ".req") {
 			s.rawWord()
 			return a.req(s, raw)
+		}
+		if a.mac != nil {
+			if done, err := a.vectorsUnsaid(s, at, name); done {
+				return err
+			}
 		}
 		inst, err := s.instruction(at, name)
 		if err != nil {
@@ -386,6 +403,9 @@ var asmSectionTypes = map[string]elf.SectionType{
 
 // sectionOperands reads what follows .section and returns the section.
 func (a *assembler) sectionOperands(s *asmScanner, sub *int64) (*asmSection, *asmError) {
+	if a.mac != nil {
+		return a.macSectionOperands(s)
+	}
 	at := s.pos
 	name := ""
 	if s.peek() == '"' {
@@ -954,7 +974,15 @@ func integers(size int) asmDirective {
 			if err != nil {
 				return err
 			}
-			a.data(at, e, size)
+			if s.mod == "@got" {
+				// For macOS: the entry of the symbol in the table of addresses.
+				s.mod = ""
+				a.mark('d')
+				a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: asmPos{a.at.src, a.at.off + at}, expr: e, size: size, got: true})
+				a.emit(make([]byte, size))
+			} else {
+				a.data(at, e, size)
+			}
 			if !s.accept(',') {
 				return s.end()
 			}
@@ -1200,14 +1228,9 @@ func (a *assembler) directiveInst(s *asmScanner) *asmError {
 		if err != nil {
 			return err
 		}
-		if a.sec.state == 'd' {
-			if loc := a.loc(); !loc.frag.known || loc.address()%4 != 0 {
-				a.align(4, 0, []byte{0})
-			}
-		}
+		a.alignCode(a.loc().frag.known)
 		a.mark('x')
 		a.sec.code = true
-		a.sec.align = max(a.sec.align, 4)
 		a.emit(binary.LittleEndian.AppendUint32(nil, uint32(n)))
 		if !s.accept(',') {
 			return s.end()
@@ -1279,6 +1302,7 @@ type asmPoolEntry struct {
 	expr  *asmExpr
 	bytes string // of a number
 	label *asmSym
+	size  int // for macOS, where the entries of all sizes are one pool
 }
 
 // poolOperand puts the operand =value of a load into the pool of the section,
@@ -1303,6 +1327,9 @@ func (a *assembler) poolOperand(inst *asmInst) *asmError {
 	}
 	e := asmPoolEntry{expr: lit.expr, bytes: lit.name}
 	size := 4 << class
+	if a.mac != nil && a.moveForLoad(inst) {
+		return nil
+	}
 	if e.expr != nil && e.expr.op == "" {
 		n := e.expr.n
 		if class == 0 && (n < -1<<31 || n >= 1<<32) {
@@ -1317,9 +1344,28 @@ func (a *assembler) poolOperand(inst *asmInst) *asmError {
 		e.bytes, e.expr = string(binary.LittleEndian.AppendUint64(b, high)[:size]), nil
 	}
 	pool := &a.sec.sub.pools[class]
-	for _, old := range *pool {
-		if e.expr == nil && old.expr == nil && old.bytes == e.bytes || e.expr != nil && old.expr != nil && old.expr.same(e.expr) {
-			e.label = old.label
+	if a.mac != nil {
+		// One pool in the order of the loads, as LLVM has it.
+		pool, e.size = &a.sec.sub.pools[0], size
+	}
+	for _, entries := range [2][]asmPoolEntry{a.sec.sub.pooled, *pool} {
+		for _, old := range entries {
+			if old.size != e.size {
+				continue
+			}
+			alike := e.expr != nil && old.expr != nil && old.expr.same(e.expr)
+			if a.mac != nil {
+				// LLVM has one entry for a number and for a symbol however
+				// often it is loaded, also after the pool is written, and an
+				// entry for each load of anything else. It has one entry too
+				// where a value is loaded in 4 bytes and in 8, of the size
+				// of the first load, and so loads 8 bytes of an entry of 4:
+				// that is not followed, and each size has its entry.
+				alike = alike && e.expr.op == "s"
+			}
+			if e.expr == nil && old.expr == nil && old.bytes == e.bytes || alike {
+				e.label = old.label
+			}
 		}
 	}
 	if e.label == nil {
@@ -1346,6 +1392,10 @@ func (a *assembler) directivePool(s *asmScanner) *asmError {
 
 // dumpPools puts the pools of the section here, the smallest entries first.
 func (a *assembler) dumpPools() {
+	if a.mac != nil {
+		a.dumpPoolMac()
+		return
+	}
 	for class := range a.sec.sub.pools {
 		entries := a.sec.sub.pools[class]
 		if len(entries) == 0 {
@@ -1356,15 +1406,21 @@ func (a *assembler) dumpPools() {
 		a.align(uint64(size), 0, []byte{0})
 		a.mark('d')
 		for _, e := range entries {
-			e.label.kind, e.label.loc = asmLabelSym, a.loc()
-			if e.expr == nil {
-				a.emit([]byte(e.bytes))
-				continue
-			}
-			a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e.expr, size: min(size, 8)})
-			a.emit(make([]byte, size))
+			a.poolEntry(e, size)
 		}
 	}
+}
+
+// poolEntry puts an entry of a pool here, with its label: size bytes.
+func (a *assembler) poolEntry(e asmPoolEntry, size int) {
+	e.label.kind, e.label.loc = asmLabelSym, a.loc()
+	a.placed(e.label)
+	if e.expr == nil {
+		a.emit([]byte(e.bytes))
+		return
+	}
+	a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e.expr, size: min(size, 8)})
+	a.emit(make([]byte, size))
 }
 
 // ── the rest ────────────────────────────────────────────────────────────────
@@ -1529,7 +1585,7 @@ func (a *assembler) directiveInclude(s *asmScanner) *asmError {
 	if err != nil {
 		return err
 	}
-	src, err := newAsmSource(name, string(data))
+	src, err := newAsmSource(name, string(data), a.format())
 	if err != nil {
 		return asmErrorf(at, "%s: %s", name, err.msg)
 	}

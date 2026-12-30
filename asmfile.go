@@ -41,6 +41,11 @@ type assembler struct {
 
 	unit       bool // the text of a C file (asmunit.go)
 	statements int  // 1 in an asm statement of it
+
+	directives map[string]asmDirective
+	local      string  // what the name of a label begins with that only its file sees
+	mac        *asmMac // what the text has for macOS, nil for Linux (asmmacho.go)
+	seq        int     // of the labels and instructions so far
 }
 
 type asmSectionAt struct {
@@ -48,14 +53,28 @@ type asmSectionAt struct {
 	sub int
 }
 
-func newAssembler() *assembler {
-	a := &assembler{symbols: map[string]*asmSym{}, numeric: map[int64]*asmNumeric{}, aliases: map[string]string{}, macros: map[string]*asmMacro{}}
+// format is the dialect of the text: that of the target for the text of a
+// program, and ELF's for the compiler's own (quadasm.go), whatever the target.
+func newAssembler(format objectFormat) *assembler {
+	a := &assembler{symbols: map[string]*asmSym{}, numeric: map[int64]*asmNumeric{}, aliases: map[string]string{}, macros: map[string]*asmMacro{},
+		directives: asmDirectives, local: asmLocalPrefix(format)}
 	for _, name := range []string{".text", ".data", ".bss"} {
 		sec := a.newSection(name)
 		sec.typ, sec.flags = asmSectionKind(name)
 	}
 	a.sec = a.sections[0]
+	if format == formatMachO {
+		a.forMacOS()
+	}
 	return a
+}
+
+// format is the dialect that the assembler reads.
+func (a *assembler) format() objectFormat {
+	if a.mac != nil {
+		return formatMachO
+	}
+	return formatELF
 }
 
 // ── positions and messages ──────────────────────────────────────────────────
@@ -120,6 +139,7 @@ type asmFrag struct {
 	sec   *asmSection
 	base  uint64
 	known bool // base is settled
+	order int  // among the fragments of the section, once they are laid out
 	// placed is set of an asm statement in C code, whose base is its place in
 	// that: enough for an alignment, not for the distance to another fragment.
 	placed bool
@@ -161,9 +181,10 @@ func (f *asmFrag) fixed() bool { return f.known || f.placed }
 func (l asmLoc) address() uint64 { return l.frag.base + l.off }
 
 type asmSub struct {
-	n     int
-	frags []*asmFrag
-	pools [3][]asmPoolEntry // of 4, 8 and 16 bytes
+	n      int
+	frags  []*asmFrag
+	pools  [3][]asmPoolEntry // of 4, 8 and 16 bytes
+	pooled []asmPoolEntry    // for macOS: the entries that the pools before here have
 }
 
 type asmSection struct {
@@ -183,6 +204,12 @@ type asmSection struct {
 	code  bool // it has instructions
 	out   *relSection
 	size  uint64
+
+	// For macOS (asmmacho.go).
+	mac   *machoSectionKind
+	began bool      // the text has been in it
+	cuts  int       // for macOS: the alignments and .org so far, where LLVM begins a fragment of its own
+	atoms []*asmSym // all of them, in the order of their places
 }
 
 type asmGroup struct {
@@ -216,6 +243,9 @@ func (a *assembler) enter(sec *asmSection, sub int) {
 	a.previous, a.sec = asmSectionAt{a.sec, a.sec.sub.n}, sec
 	sec.sub = sec.subsection(sub)
 	sec.state = 0 // it may be another subsection
+	if a.mac != nil && !sec.began {
+		a.begin(sec)
+	}
 }
 
 func (s *asmSection) frag() *asmFrag { return s.sub.frags[len(s.sub.frags)-1] }
@@ -271,6 +301,15 @@ func repeatPattern(n int, pattern []byte) []byte {
 func (a *assembler) addTail(t *asmTail) {
 	f := a.sec.frag()
 	t.pos = a.at
+	if t.kind == asmTailOrg {
+		a.sec.cuts++
+	}
+	if a.mac != nil && t.kind == asmTailSkip && t.expr.op != "" {
+		// LLVM takes the size of .space and .fill as it takes the value that
+		// a symbol is set to: the distance of two labels of a section is a
+		// number there wherever they are (set).
+		t.expr = &asmExpr{op: "s", sym: &asmSym{asm: a, kind: asmExprSym, expr: t.expr, anon: true, called: t.expr.String()}}
+	}
 	if known, _ := t.measure(f); known && f.fixed() {
 		if t.size > maxObjectSize {
 			a.report(a.at, false, "%d bytes are too many", t.size)
@@ -381,6 +420,7 @@ func asmLEB(v int64, signed bool, size int) []byte {
 func (a *assembler) align(n, limit uint64, fill []byte) {
 	s := a.sec
 	s.align = max(s.align, n)
+	s.cuts++
 	if n <= 1 {
 		return
 	}
@@ -447,6 +487,15 @@ type asmSym struct {
 	strong  bool      // is used by its own name
 	sec     *asmSection
 	out     *relSym
+
+	// For macOS (asmmacho.go).
+	seq       int    // of its label among the labels and instructions
+	cut       int    // for macOS: the cuts of its section when it got its place
+	desc      uint16 // what a directive says of it in n_desc
+	directive bool   // a directive set it, and not '='
+	listed    bool   // a directive names it: it is in the table of symbols with or without a reference
+	inReloc   bool   // a relocation names it though its name is a local one
+	fromC     string // of a symbol of the C code: its name for the object writer
 }
 
 func (s *asmSym) String() string {
@@ -470,7 +519,17 @@ func (a *assembler) symbol(name string) *asmSym {
 
 // here returns a symbol for the current place.
 func (a *assembler) here() *asmSym {
-	return &asmSym{asm: a, called: ".", kind: asmLabelSym, loc: a.loc(), anon: true}
+	return a.placed(&asmSym{asm: a, called: ".", kind: asmLabelSym, loc: a.loc(), anon: true})
+}
+
+// placed is the symbol s, which has just got its place. For macOS a label has
+// its number among the labels and instructions (asmmacho.go).
+func (a *assembler) placed(s *asmSym) *asmSym {
+	if a.mac != nil {
+		a.seq++
+		s.seq, s.cut = a.seq, s.loc.frag.sec.cuts
+	}
+	return s
 }
 
 // asmNumeric are the last and the next of the labels with one number.
@@ -511,6 +570,7 @@ func (a *assembler) label(at int, name string) *asmError {
 		l := a.numericLabels(n)
 		l.last = l.next
 		l.last.kind, l.last.loc = asmLabelSym, a.loc()
+		a.placed(l.last)
 		l.next = &asmSym{asm: a, called: l.last.called, anon: true}
 		return nil
 	}
@@ -527,6 +587,7 @@ func (a *assembler) label(at int, name string) *asmError {
 		return asmErrorf(at, "symbol '%s' is already defined", name)
 	}
 	s.kind, s.loc, s.pos = asmLabelSym, a.loc(), a.at
+	a.placed(s)
 	return nil
 }
 
@@ -560,7 +621,7 @@ func (s *asmSym) value() (asmValue, asmEvalState) {
 			return asmValue{}, asmEvalError
 		}
 		s.busy = true
-		v, state := s.expr.eval()
+		v, state := s.set()
 		s.busy = false
 		if state != asmEvalDone || v.isNumber() || v.sub != nil {
 			return v, state
@@ -573,13 +634,24 @@ func (s *asmSym) value() (asmValue, asmEvalState) {
 func (s *asmSym) base() (*asmSym, int64) {
 	n := int64(0)
 	for i := 0; s.kind == asmExprSym && i < 100; i++ {
-		v, state := s.expr.eval()
+		v, state := s.set()
 		if state != asmEvalDone || v.add == nil || v.sub != nil {
 			break
 		}
 		s, n = v.add, n+v.n
 	}
 	return s, n
+}
+
+// set is the value of what the symbol is set to. For macOS the distance of two
+// labels is a number there wherever they are, and elsewhere only where no
+// label that a linker sees is between them (sameAtom).
+func (s *asmSym) set() (asmValue, asmEvalState) {
+	if m := s.asm.mac; m != nil {
+		m.inSet++
+		defer func() { m.inSet-- }()
+	}
+	return s.expr.eval()
 }
 
 // place returns where the symbol is, ok if it is in this file, and a distance.
@@ -595,11 +667,36 @@ func (s *asmSym) settled() bool { return s.asm.final }
 func (s *asmSym) distance(t *asmSym) (d int64, known, same bool) {
 	a, n := s.base()
 	b, m := t.base()
+	if mac := s.asm.mac; mac != nil && mac.inSet == 0 && (a != s || b != t) {
+		// A symbol that is set to a label is a place of its own for LLVM
+		// wherever its value is not asked for in setting another: it is in a
+		// relocation by its name, and at no distance that is a number.
+		switch {
+		case a != s && a.kind == asmLabelSym, b != t && b.kind == asmLabelSym:
+			return 0, false, false
+		case !s.asm.final && (a.kind == asmUndefined || b.kind == asmUndefined):
+			return 0, false, true // which may be a label yet
+		}
+	}
 	if a == b {
 		return n - m, true, true
 	}
 	if a.kind != asmLabelSym || b.kind != asmLabelSym {
 		return 0, false, !s.asm.final && (a.kind == asmUndefined || b.kind == asmUndefined)
+	}
+	if m := s.asm.mac; m != nil && m.apart {
+		return 0, false, false
+	}
+	if m := s.asm.mac; m != nil && m.inSet == 0 && a.loc.frag.sec == b.loc.frag.sec {
+		// LLVM takes the distance where it is asked for if nothing but bytes
+		// is between the two, and at the end only if no linker moves one of
+		// them (asmmacho.go).
+		if !s.asm.final && (a.loc.frag != b.loc.frag || a.cut != b.cut) {
+			return 0, false, true
+		}
+		if s.asm.final && !a.sameAtom(b) {
+			return 0, false, false
+		}
 	}
 	switch {
 	case a.loc.frag == b.loc.frag:
@@ -612,7 +709,15 @@ func (s *asmSym) distance(t *asmSym) (d int64, known, same bool) {
 	return 0, false, true
 }
 
-func (s *asmSym) isLocalName() bool { return s.anon || strings.HasPrefix(s.name, ".L") }
+// isLocalName reports whether the name is of a label that only its file sees:
+// one that begins as the dialect of its assembler has it (asmLocalPrefix).
+func (s *asmSym) isLocalName() bool {
+	local := asmLocalPrefix(formatELF)
+	if s.asm != nil {
+		local = s.asm.local
+	}
+	return s.anon || strings.HasPrefix(s.name, local)
+}
 
 // ── fixups ──────────────────────────────────────────────────────────────────
 
@@ -625,21 +730,29 @@ type asmFixup struct {
 	size  int      // bytes, or
 	rtype uint32   // a relocation of this type on what follows, or
 	link  *asmLink // one of the C code
+	seq   int      // for macOS: of an instruction among the labels and instructions
+	got   bool     // for macOS: the value is the address of the symbol's entry in the table of addresses (@GOT)
+}
+
+// alignCode makes the current place one for an instruction, and the section
+// one of instructions. A file of assembly for macOS is the exception: LLVM
+// aligns there only what an alignment directive aligns, and an instruction
+// after one byte of data is at an odd address. known says that the address
+// of the place is.
+func (a *assembler) alignCode(known bool) {
+	if a.mac != nil && a.mac.file {
+		return
+	}
+	if a.sec.state == 'd' && (!known || a.loc().address()%4 != 0) {
+		a.align(4, 0, []byte{0})
+	}
+	a.sec.align = max(a.sec.align, 4)
 }
 
 // instruction places an instruction.
 func (a *assembler) instruction(inst asmInst) *asmError {
-	// Data before it may have left the place unaligned.
-	if a.sec.state == 'd' {
-		if loc := a.loc(); !loc.frag.fixed() || loc.address()%4 != 0 {
-			a.align(4, 0, []byte{0})
-		}
-	}
-	a.mark('x')
-	a.sec.code = true
-	a.sec.align = max(a.sec.align, 4)
-	if a.sec.typ == elf.SHT_NOBITS {
-		return asmErrorf(inst.pos, "an instruction in section '%s'", a.sec.name)
+	if err := a.beforeInstruction(inst); err != nil {
+		return err
 	}
 	word, pending := uint32(0), inst.pending()
 	if !pending {
@@ -652,11 +765,30 @@ func (a *assembler) instruction(inst asmInst) *asmError {
 	} else if asmTable()[inst.name] == nil {
 		return asmErrorf(inst.pos, "unknown instruction '%s'", inst.name)
 	}
+	a.putInstruction(inst, word, pending)
+	return nil
+}
+
+// beforeInstruction makes the place ready for an instruction.
+func (a *assembler) beforeInstruction(inst asmInst) *asmError {
+	// Data before it may have left the place unaligned.
+	a.alignCode(a.loc().frag.fixed())
+	a.mark('x')
+	a.sec.code = true
+	if a.sec.typ == elf.SHT_NOBITS {
+		return asmErrorf(inst.pos, "an instruction in section '%s'", a.sec.name)
+	}
+	return nil
+}
+
+// putInstruction puts the word of an instruction here. pending says that the
+// word is completed at the end, when its labels have their places.
+func (a *assembler) putInstruction(inst asmInst, word uint32, pending bool) {
 	if pending {
-		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, inst: &inst})
+		a.seq++
+		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, inst: &inst, seq: a.seq})
 	}
 	a.emit(binary.LittleEndian.AppendUint32(nil, word))
-	return nil
 }
 
 // data puts the value of an expression into size bytes.
@@ -731,6 +863,10 @@ func (a *assembler) finish() {
 		} else if sec.linked != "0" {
 			a.report(asmPos{}, false, "section '%s' is ordered by '%s', which is not here", sec.name, sec.linked)
 		}
+	}
+	if a.mac != nil {
+		a.settle()
+		a.finishMac()
 	}
 	for _, f := range a.fixups {
 		a.at = f.pos
@@ -816,7 +952,12 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 			return err
 		}
 		if fix != nil {
-			if word, err = a.relocate(sec, at, word, fix); err != nil {
+			if a.mac != nil {
+				word, err = a.relocateMac(f, word, fix)
+			} else {
+				word, err = a.relocate(sec, at, word, fix)
+			}
+			if err != nil {
 				err.pos += f.inst.pos
 				return err
 			}
@@ -824,12 +965,15 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 		binary.LittleEndian.PutUint32(sec.out.data[at:], word)
 		return nil
 	}
+	if a.mac != nil {
+		return a.completeMac(f)
+	}
 	v, state := f.expr.eval()
 	if state != asmEvalDone {
 		return asmErrorf(0, "%s", f.expr.problem())
 	}
 	if f.rtype != 0 {
-		_, err := a.relocate(sec, at, 0, &asmReloc{f.rtype, v})
+		_, err := a.relocate(sec, at, 0, &asmReloc{typ: f.rtype, val: v})
 		return err
 	}
 	if v.isNumber() {
@@ -848,7 +992,7 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 	if types[f.size] == 0 {
 		return asmErrorf(0, "there is no relocation for the value of '%s' in %d bytes", f.expr, f.size)
 	}
-	_, err := a.relocate(sec, at, 0, &asmReloc{types[f.size], v})
+	_, err := a.relocate(sec, at, 0, &asmReloc{typ: types[f.size], val: v})
 	return err
 }
 
@@ -858,24 +1002,35 @@ func elfR(r elf.R_AARCH64) uint32 { return uint32(r) }
 type asmReloc struct {
 	typ uint32
 	val asmValue
+	rel string // the operator that asked, "" if none did
+}
+
+// withoutSymbol does what a relocation comes to for both systems when its
+// value is of no one symbol: a difference of two is an error, and a number
+// where a distance is expected is the distance, not an address, as with as.
+// done is false if the relocation is still to be made.
+func (r *asmReloc) withoutSymbol(word uint32) (out uint32, done bool, err *asmError) {
+	switch {
+	case r.val.sub != nil:
+		return word, true, asmErrorf(0, "the difference of two symbols cannot be a relocation")
+	case r.val.add != nil || !asmPCRelative(r.typ):
+		return word, false, nil
+	}
+	word, bad := relocInsn(word, r.typ, 0, uint64(r.val.n))
+	if bad != nil {
+		return word, true, asmErrorf(0, "%s", bad)
+	}
+	return word, true, nil
 }
 
 // relocate applies a relocation to the instruction word at the address at, if
 // the distance is known here, or puts it into the object.
 func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmReloc) (uint32, *asmError) {
-	if r.val.sub != nil {
-		return word, asmErrorf(0, "the difference of two symbols cannot be a relocation")
+	if word, done, err := r.withoutSymbol(word); done {
+		return word, err
 	}
 	relative := asmPCRelative(r.typ)
 	if r.val.add == nil {
-		if relative {
-			// As with as a number is the distance, not an address.
-			word, err := relocInsn(word, r.typ, 0, uint64(r.val.n))
-			if err != nil {
-				return word, asmErrorf(0, "%s", err)
-			}
-			return word, nil
-		}
 		sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.typ, addend: r.val.n})
 		return word, nil
 	}
@@ -948,9 +1103,23 @@ func (s *asmSym) binding() elf.SymBind {
 // object returns the symbol of the object.
 func (s *asmSym) object() *relSym {
 	if s.out == nil {
-		s.out = &relSym{name: s.name}
+		s.out = &relSym{name: s.objectName()}
 	}
 	return s.out
+}
+
+// objectName is the name of the symbol for the object writer: for macOS the
+// one that it writes as the name in the text (macho.go). A symbol of the C
+// code keeps the name that the object writer gave it, by which it knows its
+// own, as the end of the string literals.
+func (s *asmSym) objectName() string {
+	if s.fromC != "" {
+		return s.fromC
+	}
+	if s.asm != nil && s.asm.mac != nil {
+		return nameOfSymbol(s.name)
+	}
+	return s.name
 }
 
 // addTo hands the sections and symbols to l, which writes an object.
@@ -967,8 +1136,8 @@ func (a *assembler) addTo(l *relLinker) {
 			}
 			g.members = append(g.members, sec.out)
 		}
-		if !sec.code && sec.flags&elf.SHF_EXECINSTR == 0 {
-			continue
+		if !sec.code && sec.flags&elf.SHF_EXECINSTR == 0 || a.mac != nil {
+			continue // an object file of macOS does not mark data in code so
 		}
 		if a.unit {
 			// The C code came last, but the statements are in it.
@@ -983,7 +1152,9 @@ func (a *assembler) addTo(l *relLinker) {
 		}
 	}
 	for _, f := range a.files {
-		l.locals = append(l.locals, &relSym{name: f, typ: elf.STT_FILE, special: elf.SHN_ABS})
+		if a.mac == nil {
+			l.locals = append(l.locals, &relSym{name: f, typ: elf.STT_FILE, special: elf.SHN_ABS})
+		}
 	}
 	for _, s := range a.order {
 		b, n := s.base()
@@ -993,7 +1164,11 @@ func (a *assembler) addTo(l *relLinker) {
 		case s.out != nil:
 		case s.isLocalName() && !s.keep:
 			continue
-		case b.kind == asmUndefined && !(s == b && (s.bound && s.bind != elf.STB_WEAK || s.typ != 0 || s.other != 0 || s.size != nil)):
+		case b.kind == asmUndefined && s != b && a.mac != nil && s.listed:
+			a.report(s.pos, false, "'%s' is set to '%s', which this file does not define: "+
+				"an object file of macOS says that with an indirect symbol, which gaston does not write", s.name, b.name)
+			continue
+		case b.kind == asmUndefined && !(s == b && (s.bound && s.bind != elf.STB_WEAK || s.typ != 0 || s.other != 0 || s.size != nil || s.listed)):
 			continue // only mentioned
 		}
 		o := s.object()
@@ -1008,7 +1183,7 @@ func (a *assembler) addTo(l *relLinker) {
 				o.typ = elf.STT_TLS
 			}
 		case asmExprSym:
-			v, state := b.expr.eval()
+			v, state := b.set()
 			if state != asmEvalDone || !v.isNumber() {
 				a.report(asmPos{}, false, "the value of symbol '%s' is not an address or a constant", s.name)
 				continue
@@ -1057,7 +1232,11 @@ func (a *assembler) addTo(l *relLinker) {
 // assembleObject assembles a source to the bytes of an object. The messages,
 // errors and warnings, are returned with or without it.
 func assembleObject(src *asmSource) ([]byte, string) {
-	a := newAssembler()
+	a := newAssembler(targetSystem.format)
+	if a.mac != nil {
+		a.mac.file = true
+		a.begin(a.sec)
+	}
 	a.options()
 	a.run(src)
 	a.finish()
@@ -1067,7 +1246,10 @@ func assembleObject(src *asmSource) ([]byte, string) {
 		a.addTo(l)
 		if !a.failed() {
 			var err error
-			if out, err = l.write(); err != nil {
+			if out, err = l.write(); err == nil && a.mac != nil {
+				out, err = machoFromELF(out, nil, a.machoNotes())
+			}
+			if err != nil {
 				a.report(asmPos{}, false, "%v", err)
 			}
 		}

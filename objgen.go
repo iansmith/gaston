@@ -114,11 +114,12 @@ func (s *strtabBuilder) get(idx uint32) string {
 // genObjectBytes compiles irp to an in-memory ET_REL ELF byte slice.
 func genObjectBytes(irp *IRProgram) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := genObjectTo(irp, &buf); err != nil {
+	notes, err := genObjectTo(irp, &buf)
+	if err != nil {
 		return nil, err
 	}
 	if targetSystem.format == formatMachO {
-		return machoFromELF(buf.Bytes(), irp.SymAttrs) // macho.go
+		return machoFromELF(buf.Bytes(), irp.SymAttrs, notes) // macho.go
 	}
 	return buf.Bytes(), nil
 }
@@ -175,23 +176,25 @@ var pointerArraySections = []struct {
 	{".fini_array", elf.SHT_FINI_ARRAY},
 }
 
-// genObjectTo compiles irp to a Linux ARM64 ET_REL ELF, writing to w.
-func genObjectTo(irp *IRProgram, w io.Writer) error {
+// genObjectTo compiles irp to a Linux ARM64 ET_REL ELF, writing to w. What
+// the assembly of the file says of an object file for macOS is returned, nil
+// if it has none or the target is another.
+func genObjectTo(irp *IRProgram, w io.Writer) (*machoNotes, error) {
 	if len(irp.FileAsm)+len(irp.Asms) == 0 {
-		return genCObject(irp, nil, w)
+		return nil, genCObject(irp, nil, w)
 	}
 	// Assembler text goes in between (asmunit.go).
 	unit := newAsmUnit(irp.FileAsm)
 	var c bytes.Buffer
 	if err := genCObject(irp, unit, &c); err != nil {
-		return err
+		return nil, err
 	}
 	object, err := unit.merge(c.Bytes())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, err = w.Write(object)
-	return err
+	return unit.notes(), err
 }
 
 // genCObject writes the object of the C code. The text of asm statements that

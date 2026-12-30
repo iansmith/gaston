@@ -61,13 +61,16 @@ var asmRelocOperators = map[string]*asmRelocOp{
 func (a asmArgs) operator(op asmOpnd, pick func(r *asmRelocOp) uint32) *asmRelocOp {
 	r := asmRelocOperators[op.rel]
 	if r == nil {
+		r = asmMacOperators[op.rel]
+	}
+	if r == nil {
 		encFail("a relocation operator is expected")
 	}
 	typ := pick(r)
 	if typ == 0 {
-		encFail("':%s:' cannot stand here", op.rel)
+		encFail("'%s' cannot stand here", asmRelName(op.rel))
 	}
-	*a.fix = asmReloc{typ, op.val}
+	*a.fix = asmReloc{typ, op.val, op.rel}
 	return r
 }
 
@@ -75,11 +78,11 @@ func (a asmArgs) operator(op asmOpnd, pick func(r *asmRelocOp) uint32) *asmReloc
 func (a asmArgs) target(i int, typ uint32) {
 	op := a.ops[i]
 	if op.rel != "" {
-		encFail("':%s:' cannot stand here", op.rel)
+		encFail("'%s' cannot stand here", asmRelName(op.rel))
 	}
 	val := op.val
 	if op.expr == nil {
 		val = asmValue{n: op.imm}
 	}
-	*a.fix = asmReloc{typ, val}
+	*a.fix = asmReloc{typ, val, ""}
 }

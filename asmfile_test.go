@@ -202,7 +202,7 @@ func assembleBoth(t *testing.T, name string, text []byte, args ...string) string
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, bad := newAsmSource(name, string(text))
+	s, bad := newAsmSource(name, string(text), formatELF)
 	if bad != nil {
 		return bad.msg
 	}

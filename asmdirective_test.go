@@ -294,7 +294,7 @@ const asmStricter = `
 func TestAsmStricter(t *testing.T) {
 	requireAssembler(t)
 	for _, text := range strings.Split(strings.TrimSpace(asmStricter), "\n") {
-		if src, err := newAsmSource("t.s", text+"\n"); err == nil {
+		if src, err := newAsmSource("t.s", text+"\n", formatELF); err == nil {
 			if out, _ := assembleObject(src); out != nil {
 				t.Errorf("%s: taken", text)
 			}
@@ -313,7 +313,7 @@ func TestAsmSnippets(t *testing.T) {
 		}
 		t.Run(text, func(t *testing.T) {
 			t.Parallel()
-			src, bad := newAsmSource("t.s", text+"\n")
+			src, bad := newAsmSource("t.s", text+"\n", formatELF)
 			var got []byte
 			messages := ""
 			if bad == nil {

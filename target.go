@@ -367,7 +367,8 @@ func (o *options) chooseTarget() error {
 
 // notWrittenForMacOS is the error of a command that needs what gaston does not
 // make for macOS yet. It preprocesses and checks a file, writes its object
-// file (-c), and links a program (macldout.go); it writes no assembly text.
+// file (-c), assembles (asmmacho.go) and links a program (macldout.go); -S is
+// what it is for Linux (assemblyProbe).
 // For macOS in ELF, which is for tests, nothing is linked: the C libraries
 // that it would link are for Linux, and a program would call their printf
 // with the arguments where macOS has them.
@@ -376,9 +377,6 @@ func (o *options) notWrittenForMacOS() error {
 		return nil
 	}
 	if targetSystem.format == formatMachO {
-		if o.assemblyOnly {
-			return fmt.Errorf("--target=%s: -S: assembly for macOS is not written yet (GAST-158)", macosTargetName)
-		}
 		return nil
 	}
 	if !o.compileOnly && !o.assemblyOnly {
