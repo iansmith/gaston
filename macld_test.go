@@ -489,19 +489,8 @@ func TestMacOSReadTwoSystems(t *testing.T) {
 	}
 
 	// The same for a library, which LLVM's linker makes of them.
-	ld := llvmToolOrNone("ld64.lld")
-	if ld == "" {
-		return
-	}
 	library := func(name, obj string, systems ...string) *macLibrary {
-		args := []string{"-arch", "arm64", "-dylib", "-install_name", "/opt/test/" + name, "-o", filepath.Join(dir, name), filepath.Join(dir, obj)}
-		for _, system := range systems {
-			version := map[string]string{"macos": "13.0", "mac-catalyst": "15.0"}[system]
-			args = append(args, "-platform_version", system, version, version)
-		}
-		if out, err := exec.Command(ld, args...).CombinedOutput(); err != nil || len(out) > 0 {
-			t.Fatalf("ld64.lld %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
+		macLDFor(t, systems, "-dylib", "-install_name", "/opt/test/"+name, "-o", filepath.Join(dir, name), filepath.Join(dir, obj))
 		lib, err := loadMacDylib(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
@@ -796,7 +785,19 @@ func TestMacOSTBD(t *testing.T) {
 // macLD runs LLVM's linker for macOS.
 func macLD(t *testing.T, args ...string) {
 	t.Helper()
-	args = append([]string{"-arch", "arm64", "-platform_version", "macos", "13.0", "13.0"}, args...)
+	macLDFor(t, []string{"macos"}, args...)
+}
+
+// macLDFor runs it for the systems, as the linker names them: the output is
+// for all of them at once.
+func macLDFor(t *testing.T, systems []string, args ...string) {
+	t.Helper()
+	first := []string{"-arch", "arm64"}
+	for _, system := range systems {
+		version := map[string]string{"macos": "13.0", "mac-catalyst": "15.0"}[system]
+		first = append(first, "-platform_version", system, version, version)
+	}
+	args = append(first, args...)
 	if out, err := exec.Command(llvmTool(t, "ld64.lld"), args...).CombinedOutput(); err != nil || len(out) > 0 {
 		t.Fatalf("ld64.lld %s: %v\n%s", strings.Join(args, " "), err, out)
 	}

@@ -275,16 +275,10 @@ func printsWhenLinked(t *testing.T, want string, forGaston []string, args ...str
 	}
 }
 
-// linkedBothWays links the files, with the options among them, into two
-// programs in dir: one by the cc of the Mac, which must have nothing to say,
-// and one by gaston.
-func linkedBothWays(t *testing.T, dir string, args ...string) []string {
-	t.Helper()
-	return linkedWith(t, dir, nil, args...)
-}
-
-// linkedWith is linkedBothWays, with forGaston after the rest where gaston
-// links: what the cc of the Mac adds to every program by itself.
+// linkedWith links the files, with the options among them, into two programs
+// in dir: one by the cc of the Mac, which must have nothing to say, and one
+// by gaston. gaston is given forGaston after the rest: what the cc of the Mac
+// adds to every program by itself, until gaston's driver does (GAST-157).
 func linkedWith(t *testing.T, dir string, forGaston []string, args ...string) []string {
 	t.Helper()
 	byCC := filepath.Join(dir, "linked-by-cc")
