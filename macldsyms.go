@@ -152,6 +152,20 @@ func (im *macImage) symbols() (*macSymtab, error) {
 	for _, name := range im.link.names {
 		g := im.link.globals[name]
 		switch {
+		case g.def != nil && g.def.kind == macCommon && !im.exported(g.def):
+			// A tentative definition that is hidden, or that a list
+			// keeps in: a symbol of the file's own. (The others of
+			// those were found above, in their object files; this one
+			// has its place from the link, not from a file.)
+			if im.opts.strip || im.opts.discardAll {
+				continue
+			}
+			e, _, err := entry(g.def)
+			if err != nil {
+				return nil, err
+			}
+			e.typ |= machoNPExt
+			locals = append(locals, e)
 		case g.def != nil && im.exported(g.def):
 			if g.def.kind == macDefined && g.def.sect.out == nil {
 				continue
@@ -246,7 +260,11 @@ func (im *macImage) symbols() (*macSymtab, error) {
 		}
 		words, says = append(words, e.name), append(says, info)
 	}
-	st.exports = macTrie(words, says)
+	// A file that exports nothing has no trie: one of a root alone is
+	// none that tools read.
+	if len(words) > 0 {
+		st.exports = macTrie(words, says)
+	}
 	return st, nil
 }
 

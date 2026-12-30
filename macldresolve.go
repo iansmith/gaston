@@ -81,6 +81,9 @@ type macLinkOptions struct {
 	// pattern has is not exported; one that a pattern of the second has is
 	// not either.
 	exportOnly, exportNot []string
+	// exportListed is that the command has a list of what is exported,
+	// though it may name nothing: then nothing is exported.
+	exportListed bool
 	// warn is told what the link does not do as it was asked and goes on
 	// without; nil where nobody listens.
 	warn func(format string, args ...any)
@@ -123,6 +126,10 @@ func (opts macLinkOptions) settled() (macLinkOptions, error) {
 	case opts.kind != macProgramFile && opts.entry != "":
 		return opts, fmt.Errorf("linker: -e %s: a %s has no place where it starts; a program has", opts.entry, opts.kind)
 	}
+	if opts.stackSize != 0 && opts.kind != macProgramFile {
+		return opts, fmt.Errorf("linker: -stack_size: a %s has no stack of its own; the program that it is part of has", opts.kind)
+	}
+	opts.exportListed = opts.exportListed || len(opts.exportOnly) > 0
 	if opts.bundleLoader != "" && opts.kind != macBundleFile {
 		return opts, fmt.Errorf("linker: -bundle_loader %s: it names the program that loads a plug-in, and the link makes a %s "+
 			"(-bundle makes a plug-in)", opts.bundleLoader, opts.kind)
@@ -231,16 +238,15 @@ func macResolve(opts macLinkOptions) (*macLink, error) {
 	refer := func(by string, names []string) {
 		from := &macObject{path: by}
 		for _, name := range names {
-			if !macIsPattern(name) {
-				g := r.global(name)
-				g.refs, g.allWeak = append(g.refs, from), false
-			}
+			g := r.global(name)
+			g.refs, g.allWeak = append(g.refs, from), false
 		}
 	}
 	refer("the command", opts.roots)
 	// So does a list of what is exported: a symbol that it names has to
-	// be there, and a member of an archive that defines it is taken.
-	refer("the list of exported symbols", opts.exportOnly)
+	// be there, and a member of an archive that defines it is taken. A
+	// pattern in it is no name.
+	refer("the list of exported symbols", slices.DeleteFunc(slices.Clone(opts.exportOnly), macIsPattern))
 	// The program that loads a plug-in is looked in before the libraries.
 	if opts.bundleLoader != "" {
 		lib, err := loadMacLoader(opts.bundleLoader)

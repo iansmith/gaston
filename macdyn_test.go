@@ -12,6 +12,7 @@ package main
 
 import (
 	"bytes"
+	"debug/macho"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -207,16 +208,13 @@ func TestMacOSLinkLibraryOptions(t *testing.T) {
 		return im, checkMacProgram(t, im, data)
 	}
 
-	t.Run("the name is the file", func(t *testing.T) {
-		// Without -install_name a library is named as the command names
-		// its file.
-		opts := macLinkOptions{kind: macDylibFile, output: inner}
-		_, data := linkForTest(t, opts, objs["inner"])
-		if err := os.WriteFile(inner, data, 0o777); err != nil {
-			t.Fatal(err)
-		}
-		wantLibraryID(t, inner, inner, 0, 0)
-	})
+	// Without -install_name a library is named as the command names its
+	// file.
+	_, data := linkForTest(t, macLinkOptions{kind: macDylibFile, output: inner}, objs["inner"])
+	if err := os.WriteFile(inner, data, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	wantLibraryID(t, inner, inner, 0, 0)
 
 	t.Run("room for names", func(t *testing.T) {
 		// -headerpad_max_install_names: after the load commands there is
@@ -249,14 +247,50 @@ func TestMacOSLinkLibraryOptions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, s := range syms {
-			if s.Name == "_inner_note" && (s.Type&machoNExt != 0 || s.Type&machoNPExt == 0 || s.Type&machoNTypeMask != machoNSect) {
-				t.Errorf("_inner_note is a symbol of type %#x, want one of the file's own that files shared", s.Type)
+		own := func(syms []macho.Symbol, name string) {
+			t.Helper()
+			i := slices.IndexFunc(syms, func(s macho.Symbol) bool { return s.Name == name })
+			if i < 0 {
+				t.Errorf("%s is no symbol of the library", name)
+			} else if s := syms[i]; s.Type&machoNExt != 0 || s.Type&machoNPExt == 0 || s.Type&machoNTypeMask != machoNSect {
+				t.Errorf("%s is a symbol of type %#x, want one of the file's own that files shared", name, s.Type)
 			}
 		}
+		own(syms, "_inner_note")
 		// Both lists: what the first has and the second has not.
 		_, p = link(t, macLinkOptions{kind: macDylibFile, exportOnly: []string{"_inner_[ab]*", "_inner_count"}, exportNot: []string{"_inner_bump"}}, objs["inner"])
 		sameLines(t, "the exports of both lists", exportLines(t, p), []string{"_inner_add", "_inner_count"})
+		// A list that names nothing, or whose pattern fits nothing:
+		// the library exports nothing, has no trie, and LLVM's tool
+		// reads that. A tentative definition that is not exported is
+		// a symbol of the library's own like the others.
+		tentative := filepath.Join(dir, "tentative.o")
+		src := filepath.Join(dir, "tentative.c")
+		if err := os.WriteFile(src, []byte("int tentative;\nint uses(void) { return tentative; }\n"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		clangMachO(t, src, tentative, "-fcommon")
+		for name, opts := range map[string]macLinkOptions{
+			"empty":   {kind: macDylibFile, exportListed: true},
+			"pattern": {kind: macBundleFile, exportOnly: []string{"_zz*"}},
+		} {
+			opts.output = filepath.Join(dir, "nothing-"+name)
+			im, data := linkForTest(t, opts, tentative)
+			p := checkMacProgram(t, im, data)
+			if w := p.edit[machoLCDyldExportsTrie]; w[1] != 0 {
+				t.Errorf("%s: the file exports nothing and has a trie of %d bytes", name, w[1])
+			}
+			syms, err := machoSymtab(p.file, p.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			own(syms, "_tentative")
+			own(syms, "_uses")
+			if err := os.WriteFile(opts.output, data, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			llvmReads(t, opts.output, []string{"llvm-objdump", "--macho", "--exports-trie"}, []string{"llvm-nm", "-m"})
+		}
 		// A program has the lists too, and exports its start whatever
 		// they say.
 		_, p = link(t, macLinkOptions{exportOnly: []string{"_host_value"}, rpaths: []string{"@loader_path"}}, objs["main"], objs["outer"], objs["inner"])
@@ -316,6 +350,10 @@ func TestMacOSLinkLibraryOptions(t *testing.T) {
 			"'_nowhere' (referenced by the list of exported symbols)"},
 		{"listed and another library's", macLinkOptions{kind: macDylibFile, exportOnly: []string{"_printf"}}, []string{objs["inner"]},
 			"'_printf' is to be exported, and it is /usr/lib/libSystem.B.dylib that has it"},
+		{"a stack", macLinkOptions{kind: macBundleFile, stackSize: 1 << 20, dynamicLookup: true}, []string{objs["plugin"]},
+			"-stack_size: a plug-in has no stack of its own"},
+		{"a pattern is no name", macLinkOptions{roots: []string{"_no_such[1]"}}, []string{objs["main"], objs["outer"], objs["inner"]},
+			"'_no_such[1]' (referenced by the command)"},
 		{"a plug-in's program for a library", macLinkOptions{kind: macDylibFile, bundleLoader: inner}, []string{objs["inner"]},
 			"-bundle_loader " + inner + ": it names the program that loads a plug-in, and the link makes a library"},
 		{"loaded by a library", macLinkOptions{kind: macBundleFile, bundleLoader: inner}, []string{objs["plugin"]},
@@ -375,6 +413,9 @@ func TestMacOSLinkLibraryCommand(t *testing.T) {
 	ok(run("-shared", "-fPIC", "three.c", "-o", "libthree.dylib", "-Wl,-dylib_install_name,/opt/lib/libthree.dylib",
 		"-Wl,-dylib_current_version,4", "-Wl,-unexported_symbol,_none"))
 	wantLibraryID(t, filepath.Join(dir, "libthree.dylib"), "/opt/lib/libthree.dylib", 4<<16, 0)
+	// A list that names nothing: a library that exports nothing.
+	ok(run("-dynamiclib", "two.c", "-o", "libnone.dylib", "-exported_symbols_list", "/dev/null"))
+	sameLines(t, "what a library exports whose list is empty", exportLines(t, read("libnone.dylib", machoTypeDylib)), nil)
 	// A program that is linked with them names them as they name
 	// themselves.
 	ok(run("one.c", "-L.", "-ltwo", "libthree.dylib", "-o", "prog", "-Wl,-rpath,@executable_path"))

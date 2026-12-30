@@ -7,7 +7,8 @@
 // -unexported_symbols_list names one of symbols that are not. libtool passes
 // the first for a library whose build says what its interface is. A line of
 // such a file is a symbol as the object files have it (_name), or a pattern
-// with *, ? and [...]; what follows a # is a comment.
+// with *, ? and [...]; what follows a # is a comment. A list that names
+// nothing is a list all the same: nothing is exported then.
 //
 // A symbol that is not exported is still what the files of the link share.
 // In the file that is written it is a symbol of the file's own, as a hidden
@@ -96,7 +97,7 @@ func (im *macImage) exported(s *macSymbol) bool {
 	if !s.ext {
 		return false
 	}
-	if len(im.opts.exportOnly) > 0 && !im.exportOnly.has(s.name) {
+	if im.opts.exportListed && !im.exportOnly.has(s.name) {
 		return false
 	}
 	return !im.exportNot.has(s.name)

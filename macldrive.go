@@ -244,8 +244,10 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 		case arg == "-bundle_loader":
 			opts.bundleLoader, err = take()
 		case arg == "-exported_symbols_list":
+			opts.exportListed = true
 			err = symbols(&opts.exportOnly, true)
 		case arg == "-exported_symbol":
+			opts.exportListed = true
 			err = symbols(&opts.exportOnly, false)
 		case arg == "-unexported_symbols_list":
 			err = symbols(&opts.exportNot, true)
