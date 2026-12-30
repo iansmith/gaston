@@ -11,6 +11,9 @@ MUSL_URL=https://musl.libc.org/releases/musl-$MUSL_VERSION.tar.gz
 MUSL_MIRROR=https://sources.buildroot.net/musl/musl-$MUSL_VERSION.tar.gz
 MUSL_SHA256=a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
 LIBCTEST_URL=https://repo.or.cz/libc-test.git
+# Its author's own server, for when that one does not answer. The commit is
+# in both, and it is what is checked out.
+LIBCTEST_SOURCE=git://nsz.repo.hu:49100/repo/libc-test
 LIBCTEST_COMMIT=63e36e934e8f2bedf645303a90b64098e2af6c8f
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -49,7 +52,10 @@ if [ -e "$ROOT/libc-test" ]; then
 	[ "$head" = "$LIBCTEST_COMMIT" ] || die "./libc-test is at $head, want $LIBCTEST_COMMIT"
 	echo "libc-test: already present at the pinned commit"
 else
-	git clone -q "$LIBCTEST_URL" "$TMP/libc-test"
+	git clone -q "$LIBCTEST_URL" "$TMP/libc-test" || {
+		rm -rf "$TMP/libc-test"
+		git clone -q "$LIBCTEST_SOURCE" "$TMP/libc-test"
+	} || die "cannot clone $LIBCTEST_URL or $LIBCTEST_SOURCE"
 	git -C "$TMP/libc-test" checkout -q --detach "$LIBCTEST_COMMIT"
 	mv "$TMP/libc-test" "$ROOT/libc-test"
 	echo "libc-test: cloned at $LIBCTEST_COMMIT"
