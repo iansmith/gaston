@@ -174,7 +174,8 @@ program's, the linker's or the system library's (`libSystem`).
 | A destructor | `.fini_array` | `__cxa_atexit` of `libSystem`, with the linker's `__dso_handle` (GAST-151) |
 | `-finstrument-functions` | The hooks, which are the program's | The same |
 | A nested function whose address is taken | Code on the stack, and `__clear_cache` | Refused: the stack is never executable (GAST-148) |
-| An atomic object of another size than 1, 2, 4, 8 bytes, and 16 with `__sync_` | Refused: the locks of libatomic are not provided | The same; clang calls `__atomic_load` and the like of `libSystem` |
+| An atomic object of 16 bytes with the `__atomic_` forms | Refused: the locks of libatomic are not provided (the `__sync_` forms are done) | The same; clang has instructions for it |
+| An atomic object of another size than 1, 2, 4, 8, 16 bytes | Refused, for the same reason | The same; clang calls `__atomic_load` and the like of `libSystem` |
 | `-fstack-protector` | Ignored with a warning | The same |
 
 - `TestMacOSRuntimeNames`, on any host: a program for each row, and what its

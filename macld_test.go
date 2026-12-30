@@ -487,6 +487,33 @@ func TestMacOSReadTwoSystems(t *testing.T) {
 	if _, err := object("catalyst.o", "--target="+catalyst); err == nil || !strings.Contains(err.Error(), "was compiled for Mac Catalyst, not for macOS") {
 		t.Errorf("an object file for Mac Catalyst alone: the error is %v", err)
 	}
+
+	// The same for a library, which LLVM's linker makes of them.
+	ld := llvmToolOrNone("ld64.lld")
+	if ld == "" {
+		return
+	}
+	library := func(name, obj string, systems ...string) *macLibrary {
+		args := []string{"-arch", "arm64", "-dylib", "-install_name", "/opt/test/" + name, "-o", filepath.Join(dir, name), filepath.Join(dir, obj)}
+		for _, system := range systems {
+			version := map[string]string{"macos": "13.0", "mac-catalyst": "15.0"}[system]
+			args = append(args, "-platform_version", system, version, version)
+		}
+		if out, err := exec.Command(ld, args...).CombinedOutput(); err != nil || len(out) > 0 {
+			t.Fatalf("ld64.lld %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		lib, err := loadMacDylib(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lib
+	}
+	if !library("both.dylib", "macos-first.o", "macos", "mac-catalyst").forMacOS {
+		t.Error("a library for macOS and Mac Catalyst is taken for one that is not for macOS")
+	}
+	if library("catalyst.dylib", "catalyst.o", "mac-catalyst").forMacOS {
+		t.Error("a library for Mac Catalyst alone is taken for one of macOS")
+	}
 }
 
 // archiveSources are the members of the archives of the tests, in order.
