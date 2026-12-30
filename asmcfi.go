@@ -369,6 +369,13 @@ var asmCFIDirectives = map[string]asmDirective{
 	}),
 	".cfi_personality": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) (_ []byte, err *asmError) {
 		fr.personEnc, fr.personality, err = s.cfiPointer()
+		// LLVM writes the distance to the routine's entry in the table of
+		// addresses, in as many bytes as the encoding has. A linker for
+		// macOS takes that in 4 bytes only.
+		if n := cfiPointerSize(fr.personEnc); err == nil && a.mac != nil && fr.personality != nil && n != 4 {
+			return nil, asmErrorf(0, "the encoding %#x has the routine in %d bytes: for macOS it is found through the table of addresses, "+
+				"by a distance of 4 bytes, which clang writes as the encoding 155", fr.personEnc, n)
+		}
 		return nil, err
 	}),
 	".cfi_lsda": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) (_ []byte, err *asmError) {
@@ -434,7 +441,7 @@ func (a *assembler) finishCFI() {
 // For macOS it is __TEXT,__eh_frame, which LLVM writes otherwise in three
 // things: a place in the code counts in bytes and not in instructions; where
 // a function begins and its length are 8 bytes each; and the routine that
-// knows the handlers is named through the table of addresses.
+// knows the handlers is named through the table of addresses always.
 func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 	a.sec.align = 8
 	section := a.here()
@@ -450,13 +457,14 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 	var cies []cie
 	size := func() int64 { return int64(a.sec.frag().size) }
 	leb := func(n int64) { a.emit(asmLEB(n, false, 0)) }
+	distance := func(e *asmExpr) *asmExpr { return &asmExpr{op: "-", x: e, y: &asmExpr{op: "s", sym: a.here()}} }
+	// Where the encoding says "through a word that holds the address", the
+	// text names that word itself.
 	pointer := func(enc byte, e *asmExpr) {
 		if enc&0x70 == 0x10 {
-			e = &asmExpr{op: "-", x: e, y: &asmExpr{op: "s", sym: a.here()}}
+			e = distance(e)
 		}
-		// Through the table of addresses, if the encoding says so: for
-		// ELF the text names the word that holds the address itself.
-		a.cfiValue(e, cfiPointerSize(enc), a.mac != nil && enc&0x80 != 0)
+		a.cfiValue(e, cfiPointerSize(enc), false)
 	}
 	// record puts a record with its length before it, aligned at the end.
 	record := func(align int64, body func(start int64)) {
@@ -510,7 +518,15 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 						n++
 					}
 					leb(int64(n))
-					if fr.personality != nil {
+					switch {
+					case fr.personality == nil:
+					case a.mac != nil:
+						// The distance to the routine's entry in the
+						// table of addresses, whatever the encoding says
+						// of how it is found.
+						a.emit([]byte{fr.personEnc})
+						a.cfiValue(distance(fr.personality), cfiPointerSize(fr.personEnc), true)
+					default:
 						a.emit([]byte{fr.personEnc})
 						pointer(fr.personEnc, fr.personality)
 					}
