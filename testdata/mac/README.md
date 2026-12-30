@@ -129,6 +129,18 @@ only assembly asks for.
     number without a sign, which an unwinder reads as a very large one.
     gaston writes the signed form of the instruction, as it does for ELF.
   - `.cfi_val_offset`, which clang 18 does not know, is taken.
+  - `.cfi_sections .debug_frame` writes nothing, where clang writes
+    `__DWARF,__debug_frame`: gaston writes no debug information for macOS.
+  - `.cfi_personality` with an encoding of 8 bytes (0, 0x9c) is refused.
+    clang writes the routine as the distance to its entry in the table of
+    addresses whatever the encoding says, in as many bytes as the encoding
+    has, and no linker takes that distance in 8. With an encoding of 4
+    bytes gaston writes what clang writes.
+  - `@GOT` of a local label (`.cfi_personality 155, Lp`, `.long Lp@GOT - .`)
+    is taken where a symbol that a linker sees is at the label's place, and
+    names that symbol, as clang does. clang takes a label that is further
+    on as well, and names the symbol before it: the program then has the
+    address of that symbol. gaston refuses it.
 
   And one case in which two clangs differ: the difference of a symbol that
   is set to a label and another symbol in what the same symbol begins
@@ -528,8 +540,9 @@ of clang's alone that gaston's linker had linked. The tables are for that.
   LLVM computes from the directives, the routine and the table of handlers
   (`.cfi_personality`, `.cfi_lsda`), and an entry of `__eh_frame` only where
   the encoding cannot say the frame. `.cfi_sections .debug_frame` writes
-  nothing for macOS, as with clang. `.loc`, `.file` and `.line` are read and
-  dropped: gaston writes no debug information.
+  nothing for macOS, where clang writes `__DWARF,__debug_frame`, and `.loc`,
+  `.file` and `.line` are read and dropped: gaston writes no debug
+  information.
 - The linker makes `__TEXT,__unwind_info`: every function in the order of
   the addresses, with its encoding, the routines that read tables of
   handlers (through the table of addresses, at most three), and where the
@@ -537,7 +550,16 @@ of clang's alone that gaston's linker had linked. The tables are for that.
   `__eh_frame`" gets the place of the function's entry there, which the
   linker reads from the section after its references are set. Code that no
   file describes has an entry with the encoding 0, at which the unwinder
-  stops. `__eh_frame` is copied whole.
+  stops. `__eh_frame` is copied whole, and a function that an entry there
+  names is the one of the entry's own file: a weak definition that another
+  file's replaced stays in the program as code that nothing calls, with
+  what its file says of it in both sections. (Apple's linker leaves out
+  that code and what is said of it. LLVM's leaves out the code and keeps
+  the entry of `__eh_frame`, which is then a second one of the definition
+  that is called, with the frame of the other.) A routine for handlers has
+  to be named as clang names it, by the encoding `0x9b`; LLVM's linker
+  refuses another too. With `-no_compact_unwind` the program has no
+  `__unwind_info` and keeps `__eh_frame`, as with Apple's linker.
 - What Apple's linker does and gaston's does not: the form of a page with 4
   bytes for a function, functions that follow one another with one encoding
   put into one entry, and leaving out the entries of `__eh_frame` that
@@ -561,10 +583,13 @@ The tests:
   and the table of handlers. Nothing else is in the table.
 - `TestMacOSUnwindPrograms`, on any host: C++ of clang's with handlers
   around the C of `unwind_through.c`, compiled by gaston and by clang;
-  1200 functions, which are three pages; and assembly with a routine of its
-  own, and with entries in a section that lacks the attribute of clang's. LLVM's tools read each table, and it says of every function what the
-  table of LLVM's linker says. `ld/linksdk` has a `libc++` with the eight
-  symbols that the C++ needs.
+  1200 functions, which are three pages; assembly with a routine of its
+  own, and with entries in a section that lacks the attribute of clang's; a
+  function of the assembly of a C file; a weak definition that another
+  file's replaces, and a weak name for code that has another name too; and
+  a function of no bytes. LLVM's tools read each table, and it says of
+  every function what the table of LLVM's linker says. `ld/linksdk` has a
+  `libc++` with the eight symbols that the C++ needs.
 - `TestMacOSUnwindErrors`: what the linker refuses of these sections.
 - `TestMacOSUnwindStack`, on a Mac: `unwind_stack.c`, four calls deep,
   linked by gaston and by `cc`. `backtrace()` and `backtrace_symbols()` name
