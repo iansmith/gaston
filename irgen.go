@@ -32,6 +32,7 @@ type irGen struct {
 	defined, aliased map[string]bool  // names, for condfold.go
 	ownReturns      map[string]bool   // see there
 	funcNames       map[string]bool   // names of user-defined functions (for IRFuncAddr detection)
+	destructors     map[string][]string // by the section of ELF that would list them, where the system has no list: macinit.go
 	tempN           int
 	labelN          int
 	loopStack       []loopLabels
@@ -239,12 +240,12 @@ func genIR(prog *Node) *IRProgram {
 			g.warnUnused(decl)
 			g.genFunc(decl)
 			if a := prog.SymAttrs[decl.Name]; a != nil {
-				g.addFuncPointer(a.InitArray, decl.Name)
-				g.addFuncPointer(a.FiniArray, decl.Name)
+				g.runAtStartAndEnd(a, decl.Name)
 			}
 		}
 	}
 	g.genOnDemand(later, prog.AsmLabels)
+	g.genDestructors()
 	if len(g.asmErrs) > 0 {
 		panic(g.asmErrs)
 	}
@@ -436,6 +437,13 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 				}
 				g.locals[child.Name] = localInfo{isArray: child.Type == TypeIntArray, isStatic: true}
 				g.addGlobal(child, mangledName)
+				if child.Kept {
+					// For the object file of macOS: the linker keeps it.
+					if g.prog.SymAttrs == nil {
+						g.prog.SymAttrs = map[string]*SymbolAttrs{}
+					}
+					g.prog.SymAttrs[mangledName] = &SymbolAttrs{Kept: true}
+				}
 				return
 			}
 			ct := typeOf(child)

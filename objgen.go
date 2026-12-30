@@ -118,7 +118,7 @@ func genObjectBytes(irp *IRProgram) ([]byte, error) {
 		return nil, err
 	}
 	if targetSystem.format == formatMachO {
-		return machoFromELF(buf.Bytes()) // macho.go
+		return machoFromELF(buf.Bytes(), irp.SymAttrs) // macho.go
 	}
 	return buf.Bytes(), nil
 }
@@ -1232,7 +1232,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, w io.Writer) error {
 		s := &syms[i]
 		if attrs := irp.SymAttrs[strtab.get(s.nameIdx)]; attrs != nil && s.info>>4 != uint8(elf.STB_LOCAL) {
 			s.other = attrs.Visibility
-			if attrs.Weak {
+			if attrs.Weak || attrs.WeakImport && s.shndx == uint16(elf.SHN_UNDEF) {
 				s.info = uint8(elf.STB_WEAK)<<4 | s.info&0xf
 			}
 		}

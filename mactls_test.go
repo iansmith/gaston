@@ -206,7 +206,16 @@ func TestMacOSObjectOfNoSize(t *testing.T) {
 // gaston, and prints tls.want.
 func TestMacOSRunThreads(t *testing.T) {
 	needMac(t)
-	want, err := os.ReadFile("testdata/mac/tls.want")
+	runPairings(t, macThreadSources, "testdata/mac/tls.want")
+}
+
+// runPairings runs a program of two files on a Mac. Each file is compiled once
+// by gaston, by clang -O0 and by clang -O2; every pairing of them is linked by
+// the cc of the Mac, which must have nothing to say, and by gaston, and
+// prints what the file want has.
+func runPairings(t *testing.T, srcs []string, wantFile string) {
+	t.Helper()
+	want, err := os.ReadFile(wantFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +223,7 @@ func TestMacOSRunThreads(t *testing.T) {
 	ccs := []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")}
 	objs := make([][]string, len(ccs))
 	for i, cc := range ccs {
-		for _, src := range macThreadSources {
+		for _, src := range srcs {
 			obj := filepath.Join(dir, cc.name+"-"+strings.TrimSuffix(filepath.Base(src), ".c")+".o")
 			if err := cc.compile(src, obj); err != nil {
 				t.Fatalf("%s: compile %s: %v", cc.name, src, err)
@@ -225,19 +234,26 @@ func TestMacOSRunThreads(t *testing.T) {
 	for i, first := range ccs {
 		for j, second := range ccs {
 			t.Run(first.name+"_with_"+second.name, func(t *testing.T) {
-				files := []string{objs[i][0], objs[j][1]}
-				byCC := filepath.Join(t.TempDir(), "linked-by-cc")
-				if out, err := exec.Command("cc", append([]string{"-o", byCC}, files...)...).CombinedOutput(); err != nil || len(out) > 0 {
-					t.Fatalf("cc links: %v\n%s", err, out)
-				}
-				byGaston := filepath.Join(t.TempDir(), "linked-by-gaston")
-				gastonLinks(t, byGaston, files...)
-				for _, prog := range []string{byCC, byGaston} {
+				for _, prog := range linkedBothWays(t, t.TempDir(), objs[i][0], objs[j][1]) {
 					if got := runProgram(t, prog); got != string(want) {
-						t.Errorf("%s: not what tls.want has: %s", filepath.Base(prog), firstDifference(got, string(want)))
+						t.Errorf("%s: not what %s has: %s", filepath.Base(prog), filepath.Base(wantFile), firstDifference(got, string(want)))
 					}
 				}
 			})
 		}
 	}
+}
+
+// linkedBothWays links the files, with the options among them, into two
+// programs in dir: one by the cc of the Mac, which must have nothing to say,
+// and one by gaston.
+func linkedBothWays(t *testing.T, dir string, args ...string) []string {
+	t.Helper()
+	byCC := filepath.Join(dir, "linked-by-cc")
+	if out, err := exec.Command("cc", append([]string{"-o", byCC}, args...)...).CombinedOutput(); err != nil || len(out) > 0 {
+		t.Fatalf("cc links: %v\n%s", err, out)
+	}
+	byGaston := filepath.Join(dir, "linked-by-gaston")
+	gastonLinks(t, byGaston, args...)
+	return []string{byCC, byGaston}
 }

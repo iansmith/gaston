@@ -44,6 +44,13 @@ const (
 
 	attrTransparent // of a union type: transparentunion.go
 	attrTarget      // armfeature.go
+
+	// For macOS only, and never the kind of an attribute but what it says
+	// besides (declAttr.mac): where it stands it is one that changes nothing,
+	// as for Linux, and so is taken without a word on a type, a member or an
+	// enumerator, where the headers of macOS have it too.
+	attrWeakImport // weak_import, and availability from a later macOS than the program is for
+	attrKept       // retain, and used: the linker keeps the symbol
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -303,18 +310,20 @@ var visibilities = map[string]uint8{"default": 0, "internal": 1, "hidden": 2, "p
 // declAttr is one attribute of a declaration.
 type declAttr struct {
 	kind   attrKind
-	name   string // the spelling without underscores
-	str    string // alias, visibility; section also for constructor and destructor
-	num    int    // aligned
-	bad    bool   // constructor, destructor: the priority is not one, which matters on a function only; visibility: no string
-	decl   int    // index of the declarator it follows, or allDeclarators
-	spec   bool   // it is on a struct, union or enum specifier, not among the specifiers of the declaration
-	std    bool   // written in brackets, [[gnu::name]]: stdattr.go
-	mark   int    // inside parentheses or behind a "*": the last "*" or "(" before it, counted by lexer.marks (attrplace.go)
-	behind bool   // in a declarator, right behind that token
-	copy   bool   // it is here through a copy attribute
-	args   string // as written, for __builtin_has_attribute, and
-	on     *Node  // the declaration it is of (hasattr.go)
+	name   string   // the spelling without underscores
+	str    string   // alias, visibility; section also for constructor and destructor
+	num    int      // aligned
+	bad    bool     // constructor, destructor: the priority is not one, which matters on a function only; visibility: no string
+	decl   int      // index of the declarator it follows, or allDeclarators
+	spec   bool     // it is on a struct, union or enum specifier, not among the specifiers of the declaration
+	std    bool     // written in brackets, [[gnu::name]]: stdattr.go
+	mark   int      // inside parentheses or behind a "*": the last "*" or "(" before it, counted by lexer.marks (attrplace.go)
+	behind bool     // in a declarator, right behind that token
+	copy   bool     // it is here through a copy attribute
+	inner  bool     // it is inside the parentheses of a declarator: of a parameter, as far as macOS's own go
+	mac    attrKind // what it says for macOS besides, or 0 (macosKind)
+	args   string   // as written, for __builtin_has_attribute, and
+	on     *Node    // the declaration it is of (hasattr.go)
 }
 
 const allDeclarators = -1
@@ -340,6 +349,10 @@ type SymbolAttrs struct {
 	NoInstrument bool // no hooks of -finstrument-functions: instrument.go
 
 	Used, AlwaysInline bool // on a function: see ondemand.go
+
+	// What an object file of macOS says of a symbol (applyMacOS).
+	WeakImport bool // a file that does not define it refers to it weakly: it may be missing where the program runs
+	Kept       bool // used, retain: a linker that removes what nothing refers to leaves it
 
 	target *armTarget // what an attribute or a pragma said last: armfeature.go
 
@@ -653,6 +666,7 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 	if !l.argCount(name, arg) {
 		return a, false
 	}
+	a.mac = macosKind(name, arg)
 	if name == "mode" {
 		a.kind, a.num = attrMode, l.modeArg(arg)
 		return a, a.num != 0 // else reported
@@ -682,6 +696,10 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 		a.str, _ = attrString(arg)
 		a.str, _, _ = strings.Cut(a.str, "\x00")
 		ok = a.str != ""
+		if msg := machoRefuses(a); ok && msg != "" {
+			l.Error(msg)
+			return a, false
+		}
 	case attrTarget:
 		if a.str, ok = targetArgs(arg); !ok {
 			l.Error("attribute 'target' argument not a string")
@@ -743,7 +761,7 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 	case a.kind == attrVisibility && at.pointer:
 		l.warn(visibilityOfType)
 	case at.pointer, at.inner && (at.behind || a.kind != attrMode && a.kind != attrPacked):
-		a.mark, a.behind = l.marks, at.behind
+		a.mark, a.behind, a.inner = l.marks, at.behind, at.inner
 		l.frame.attrs = append(l.frame.attrs, a)
 	case a.kind == attrMode && at.onEnum:
 		return ATTR_MODE, a.num | enumMode
@@ -1127,6 +1145,9 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		if a.kind == 0 {
 			for _, n := range targets {
 				l.say(n, a)
+				if a.mac != 0 && !a.inner { // not of a parameter
+					l.applyMacOS(n, a.mac)
+				}
 			}
 			continue
 		}
@@ -1259,7 +1280,10 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		l.applyCleanup(n, a)
 		return
 	case attrUsed, attrAlwaysInline:
-		// On anything but a function of the file they change nothing here.
+		if a.kind == attrUsed {
+			l.applyMacOS(n, attrKept)
+		}
+		// On anything but a function of the file they change nothing more.
 		if len(l.frames) > 0 && !l.nestedAttr(n, a) || !l.declaresFunction(n) {
 			return
 		}
@@ -1386,6 +1410,12 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 	case attrAlwaysInline:
 		s.AlwaysInline = true
 	case attrVisibility:
+		if a.str == "protected" && targetSystem.format == formatMachO {
+			// clang's words. Mach-O has no symbol that other files see and
+			// that the file itself is sure to get.
+			l.warn("target does not support 'protected' visibility; using 'default'")
+			a.str = "default"
+		}
 		if _, ok := visibilities[a.str]; !ok {
 			msg := "attribute 'visibility' argument must be one of 'default', 'hidden', 'protected', or 'internal'"
 			if a.bad {
@@ -1438,9 +1468,91 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 }
 
 // macosAttr reports whether name is an attribute that gaston takes for macOS
-// and no other target: availability, which says from which version of a
-// system a function is there. It changes nothing in the code. The headers of
-// macOS ask for it with __has_attribute, and those that do not get it leave
-// macros of theirs undefined (API_DEPRECATED_END), so gaston says that it has
-// it, as the GCC of a Mac does.
-func macosAttr(name string) bool { return targetSystem.macos && name == "availability" }
+// and that is none for another target: availability, which says from which
+// version of a system a function is there, and weak_import. The headers of
+// macOS ask for the first with __has_attribute, and those that do not get it
+// leave macros of theirs undefined (API_DEPRECATED_END), so gaston says that
+// it has them, as the GCC of a Mac does. What they change is in macosKind.
+func macosAttr(name string) bool {
+	return targetSystem.macos && (name == "availability" || name == "weak_import")
+}
+
+// macosKind is what an attribute says for macOS and for no other target, or
+// 0. For Linux weak_import is not an attribute, and retain is one that
+// changes nothing.
+func macosKind(name, arg string) attrKind {
+	switch {
+	case !targetSystem.macos:
+	case name == "weak_import", name == "availability" && introducedLater(arg):
+		return attrWeakImport
+	case name == "retain":
+		return attrKept
+	}
+	return 0
+}
+
+// introducedLater reports whether the arguments of an availability attribute
+// say that what it is on came with a macOS later than the one the program is
+// for (macosMin). The program may then run where it is missing, and finds a
+// null address there: clang refers to such a symbol weakly, and so does
+// gaston. The arguments are the system and then clauses in any order:
+//
+//	availability(macos, introduced=10.15, deprecated=12.0, message="...")
+func introducedLater(arg string) bool {
+	clauses := strings.Split(arg, ",")
+	if sys := strings.TrimSpace(clauses[0]); sys != "macos" && sys != "macosx" {
+		return false
+	}
+	for _, c := range clauses[1:] {
+		key, value, _ := strings.Cut(c, "=")
+		if strings.TrimSpace(key) != "introduced" {
+			continue
+		}
+		// clang takes 10_15 for 10.15.
+		v, err := parseOSVersion(strings.ReplaceAll(strings.TrimSpace(value), "_", "."))
+		return err == nil && v.number() > macosMin.number()
+	}
+	return false
+}
+
+// applyMacOS puts on the symbol that n declares what an attribute says for an
+// object file of macOS. Only a function or an object of the file has such a
+// symbol; on anything else the attribute says nothing.
+func (l *lexer) applyMacOS(n *Node, says attrKind) {
+	switch inner := len(l.frames) > 0; {
+	case n.Kind != KindVarDecl && n.Kind != KindFunDecl || n.Name == "":
+		return
+	case inner && says == attrKept && n.Kind == KindVarDecl && n.IsStatic && !l.frame.structBody:
+		// A static variable of a function: the code generator gives its
+		// symbol a name, and marks it there.
+		n.Kept = true
+		return
+	case inner && !n.IsExtern:
+		return // a member, a parameter, a variable of a function
+	}
+	s := l.symbolAttrs(n.Name)
+	if says == attrWeakImport {
+		s.WeakImport = !n.IsStatic
+	} else {
+		s.Kept = true
+	}
+}
+
+// weakRef reports whether a file that does not define the symbol refers to it
+// weakly, so that its address may be null.
+func (s *SymbolAttrs) weakRef() bool { return s != nil && (s.Weak || s.WeakImport) }
+
+// machoRefuses is the error for an alias or a section attribute that an
+// object file of macOS cannot have, in clang's words, and "" if there is none.
+func machoRefuses(a declAttr) string {
+	if targetSystem.format != formatMachO {
+		return ""
+	}
+	if a.kind == attrAlias {
+		return "aliases are not supported on darwin"
+	}
+	if _, err := machoSectionNamed(a.str); err != nil {
+		return "argument to 'section' attribute is not valid for this target: " + err.Error()
+	}
+	return ""
+}

@@ -123,7 +123,7 @@ func (v constVal) isTrue() bool {
 // maybeNull reports whether the address of the object or function name may be
 // null: the symbol is weak, and no declaration so far defines it.
 func (st *symTable) maybeNull(name string) bool {
-	if a := st.symAttrs[name]; a == nil || !a.Weak {
+	if a := st.symAttrs[name]; !a.weakRef() {
 		return false
 	}
 	if e := st.lookup(name); e != nil {

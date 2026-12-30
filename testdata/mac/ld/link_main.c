@@ -1,11 +1,9 @@
 /* A program for the tests of the linker that writes a program for macOS
    (macldout_test.go). It has one of each thing that a linker has to get
    right, and prints what it finds, so that the same lines come out whoever
-   links it: the linker of a Mac, or gaston's. It includes no header: clang
-   compiles it on Linux too, where there are none of macOS.
-
-   gaston does not compile it yet: constructors for macOS are GAST-151. The
-   linker takes them from clang's object files all the same. */
+   links it: the linker of a Mac, or gaston's, and whoever compiles it:
+   clang, or gaston. It includes no header: clang compiles it on Linux too,
+   where there are none of macOS. */
 int printf(const char *, ...);
 int puts(const char *);
 int fputs(const char *, void *);

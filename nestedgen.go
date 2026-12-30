@@ -188,8 +188,7 @@ func (g *irGen) leaveNest() {
 		// in a way that the compiler does not see.
 		if a := c.attrs; a != nil && (a.Used || a.InitArray != "" || a.FiniArray != "") {
 			g.nestUsed = append(g.nestUsed, c)
-			g.addFuncPointer(a.InitArray, c.name)
-			g.addFuncPointer(a.FiniArray, c.name)
+			g.runAtStartAndEnd(a, c.name)
 		}
 	}
 }

@@ -108,6 +108,49 @@ function that the descriptor names to get the address of the thread's copy.
   relocations of ELF's own descriptors, which assembly may ask for, are not
   taken for those of an access here.
 
+## What else an object file says
+
+`macattr_test.go` (GAST-151): constructors and destructors, sections that the
+program names, weak references, symbols for the program only, symbols that a
+linker keeps, tentative definitions.
+
+- macOS has a list of what runs at the start, `__DATA,__mod_init_func`, and
+  none for the end that a compiler still writes. A destructor is registered
+  for the end by a constructor that the compiler makes, one for each priority,
+  as clang's `__GLOBAL_init_101`; it calls `__cxa_atexit` (`macinit.go`).
+- A section has the name of its segment before its own, as `"__DATA,__mine"`,
+  with a type and attributes after it if the program gives them. The linker
+  defines the two ends of one as `section$start$__DATA$__mine` and
+  `section$end$__DATA$__mine`.
+- `weak_import`, and `availability` from a macOS later than the one that the
+  program is for, make a reference weak: the address is null where the
+  symbol is missing. `used` and `retain` mark a symbol for the linker to
+  keep. Mach-O has no alias: the attribute is an error, in clang's words.
+- The program is `attr_main.c` with `attr_other.c`, and prints `attr.want`: on
+  Linux too, compiled by gcc, by clang and by gaston, where only the names of
+  the sections are others (`attr.h`).
+- `TestMacOSAttrObject`, on any host with clang: the sections with their
+  flags, the symbols, the order of the constructors and the order in which
+  the destructors are registered are those of clang's object file.
+- `TestMacOSAttrOrder`: priorities, and a function inside another one.
+- `TestMacOSSectionNames`: the names that clang takes, read as it reads them,
+  and those that it refuses, refused in its words; clang is asked for both.
+  A section that a compiler for macOS has itself, as `__DATA,__mod_init_func`
+  or `__DATA,__bss`, is of its type without the program saying so. What
+  gaston refuses and clang takes is listed there: a section of a type that a
+  linker fills or that thread-local variables have, `ifunc`, and `weakref`.
+- `TestMacOSAttrSymbols`: what each attribute and option makes of a symbol,
+  beside clang. Two differences are said there: clang puts what a file
+  defines without a value into `__DATA,__common`, gaston into `__DATA,__bss`,
+  and a linker puts both in one place.
+- `TestMacOSLinkPrograms` links the program on any host, with both files of
+  gaston and with one of clang in each direction; and `ld/link_*` compiled by
+  gaston.
+- `TestMacOSRunAttrs`, on a Mac: the program in nine pairings of gaston,
+  clang `-O0` and clang `-O2`, linked by the `cc` of the Mac and by gaston.
+- `TestMacOSRunMissing`, on a Mac: `attr_missing.c` refers to a function and
+  a variable that no library has; it starts, and finds null addresses.
+
 ## The headers
 
 The headers of a program for macOS are Apple's, of the SDK, and the SDK is on
@@ -189,13 +232,12 @@ No Linux runs what it writes, so on Linux the tests read it.
   that both programs take the same symbols from the same libraries in the
   same sections, and have the same symbols.
 - The programs: `hello.c`; programs of two files, of gaston and of clang; and
-  `ld/link_*`, which clang compiles and which has one of each thing that a
+  `ld/link_*`, which clang and gaston compile and which has one of each thing that a
   linker has to get right: addresses in data, of the program and of a
   library; thread-local variables, of this file, of another, with and
   without a first value; a constructor; tentative definitions; a weak
   definition and a weak reference; a hidden symbol; an archive; a distance
   between symbols and a distance to the table of addresses, in assembly.
-  gaston does not compile `link_main.c` itself yet (#151).
 - `ld/linksdk` is a second SDK of the tests' own, with the symbols of
   `libSystem` that these programs need.
 - `TestMacOSLinkSameBytes` links object files that the repository keeps
@@ -254,10 +296,12 @@ On a Mac the programs run.
 | `ld/lib_*.c` | Two libraries, of which one hands the other on. |
 | `ld/res_main.c`, `ld/sdk_uses.c` | Programs whose symbols are found in `ld/sdk`, and in the SDK of a Mac. |
 | `ld/sdk/` | The tests' own SDK: `.tbd` files only. |
-| `ld/link_main.c`, `ld/link_other.c`, `ld/link_asm.s`, `ld/link_member.c`, `ld/link_unused.c` | A program with one of each thing that the linker has to get right when it writes a program; it prints what it finds. clang compiles it. |
+| `ld/link_main.c`, `ld/link_other.c`, `ld/link_asm.s`, `ld/link_member.c`, `ld/link_unused.c` | A program with one of each thing that the linker has to get right when it writes a program; it prints what it finds. clang compiles it, and gaston all of it but the file of assembly. |
 | `ld/linksdk/` | A second SDK of the tests' own, for the programs that the linker writes. |
 | `ld/apple/` | Archives, object files and libraries that Apple's tools made on a Mac. |
 | `tls_main.c`, `tls_other.c`, `tls.want` | Thread-local variables in four threads, in two files that two compilers may compile, and what the program prints. |
+| `attr_main.c`, `attr_other.c`, `attr.h`, `attr.want` | Constructors, destructors, sections of the program's own, weak definitions and references, in two files that two compilers may compile, and what the program prints. |
+| `attr_missing.c` | References to a function and a variable that are missing where the program runs. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 
 `clang-macros.txt` is not written by hand. The workflow keeps the list of each
@@ -272,8 +316,11 @@ list that has grown old is noticed there.
 
 These come with the tickets that make something for them to test.
 
-- Tables for the unwinder (#160), libraries and plug-ins as what the linker
-  writes (#156), and constructors in what gaston compiles (#151): the linker
-  takes those from clang's object files today.
+- Tables for the unwinder (#160), and libraries and plug-ins as what the
+  linker writes (#156).
+- `#pragma clang attribute push`, by which Apple's headers give many
+  declarations their availability at once (`API_AVAILABLE_BEGIN`), is not
+  read: a function that came with a later macOS is then referred to as any
+  other. Nor is the spelling in brackets, `[[clang::weak_import]]`.
 - A mode of `cmd/conformance` for this target, with clang as the reference and
   a baseline of its own (#159).

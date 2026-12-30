@@ -31,8 +31,8 @@ parent-umbrella:
     umbrella:        System
 exports:
   - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
-    symbols:         [ ___stack_chk_fail, ___stack_chk_guard, ___stdoutp, _atexit, _environ, _exit,
-                       _fflush, _fputs, _free, _fwrite, _malloc, _memcpy, _memset, _printf, _putchar,
+    symbols:         [ ___cxa_atexit, ___stack_chk_fail, ___stack_chk_guard, ___stdoutp, _atexit, _environ, _exit,
+                       _fflush, _fputs, _free, _fwrite, _getpid, _getppid, _malloc, _memcpy, _memset, _printf, _putchar,
                        _puts, _strlcat, _strlen, _write ]
 --- !tapi-tbd
 tbd-version:     4
