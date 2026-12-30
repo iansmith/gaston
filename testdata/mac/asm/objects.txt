@@ -160,7 +160,6 @@ edaee0d1fb5bdb68b223cc49261e43b452a6c5c89af775cdadb57929c251d4d6 .globl _w | .we
 417c6322ac53aee4d01248e2a73fb8a361ee86fbd8c1f1df32ab191273e3e7df _f: ldr x0, =_foo+8 | ldr x1, =_foo+8 | ldr x2, =_foo | ldr x3, =_foo | ldr x4, =0x123456789 | ldr x5, =0x123456789 | ldr x6, =_foo-_f | ldr x7, =_foo-_f
 34d2d2830a3ff32d6cfd0a80e33af45c2f471fb5597b0a133375cff9cf3e9413 _f: ldr w0, =_foo | ldr w1, =_foo | ldr w2, =_foo+4 | ldr w3, =_foo+4 | ldr w4, =0x12345678 | ldr w5, =0x12345678
 7d3f229306d75af93eb314bce65507696f0e00127a0d9561d91604150ff0b857 _f: ldr x0, =_a | ldr x1, =0x123456789 | ldr x2, =_a+1 | .ltorg | ldr x0, =_a | ldr x1, =0x123456789 | ldr x2, =_a+1
-1579fb0d7768f6f696c815acd7f2512869a8563fba1af947bbf3b368a67eba06 _f: ret | .set _a, _f | .alt_entry _g | _g: ret | .data | .quad _a - _g
 faac65d7d247baf9593521a41b3ebc73d0e0ef8f2ce90d35e01a8905998b3898 Lhere = . | _f: ret | .data | .long Lhere - _f
 47f2e2e92364320c58e3887b40afdab49d30d706d75961ba1b3384eb395bf005 _f: ret | _a = _f | _g: ret | La = _f | .space _g - _a | .data | .quad _g - _a | .long _g - La | .fill _g - _a, 1, 3 | .subsections_via_symbols
 refused _f: ret | _a = _f | _g: ret | .data | .uleb128 _g - _a

@@ -125,6 +125,12 @@ only assembly asks for.
     does not define (`.set _a, _f`): clang writes `_a` as an indirect symbol
     of this file alone, and `_f` undefined. gaston writes `_f`, so that a
     linker looks for it, and no indirect symbol.
+
+  And one case in which two clangs differ: the difference of a symbol that
+  is set to a label and another symbol in what the same symbol begins
+  (`.set _a, _f`, `.alt_entry _g`, `.quad _a - _g`). clang 18 writes the two
+  relocations of a difference, and gaston does; the clang of Xcode 16.4
+  takes the number. What a linker makes of the two is the same.
 - `TestMacOSAsmOfCompiler`: clang compiles `asm/compiled.c` to assembly at
   three levels of optimization, and gaston assembles that to clang's object
   file. With the tables for the unwinder (#160), which gaston does not write,

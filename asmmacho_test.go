@@ -559,6 +559,13 @@ func TestMacOSAsmSaid(t *testing.T) {
 		{".set _a, _f", "", []string{"symbol _f type 0x01 desc 0x0000"}},
 		{".set La, _f + 8", "", []string{"symbol _f type 0x01 desc 0x0000"}},
 		{"_a = _b\n_b = _f\n bl _a", "", []string{"symbol _f type 0x01 desc 0x0000", "relocation BRANCH26 of 2^2 bytes, pcrel 1, extern 1: _f"}},
+		// The difference of a symbol that is set to a label and another one
+		// in what the same symbol begins: clang 18 writes the two relocations
+		// of a difference, and gaston does. The clang of Xcode 16.4 takes the
+		// number, so that this is no line of the table, where every clang
+		// is asked. What a linker makes of the two is the same.
+		{"_f: ret\n.set _a, _f\n.alt_entry _g\n_g: ret\n.data\n.quad _a - _g", "", []string{
+			"relocation SUBTRACTOR of 2^3 bytes, pcrel 0, extern 1: _g", "relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _a"}},
 		// One value that is loaded in 4 bytes and in 8 has an entry of each
 		// size in the pool. clang 18 has one, of the size of the first
 		// load, and loads 8 bytes of an entry of 4.
