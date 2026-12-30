@@ -487,7 +487,7 @@ func main() {
 	var results []result
 	var differ []difference
 	compared := map[string]bool{}
-	configWorse := 0
+	configWorse, unanswered := 0, 0
 	type built struct {
 		results []result
 		took    time.Duration
@@ -516,6 +516,11 @@ func main() {
 		check(err)
 		ref := filepath.Join(root, configRefs, p.name+".txt")
 		switch {
+		case *refresh && slices.ContainsFunc(b.results, func(r result) bool { return r.step == "configure" && r.class != pass }):
+			// What a configure that did not end answered is not what
+			// the reference answers.
+			unanswered++
+			fmt.Printf("worse: configure: %s did not pass with %s: its answers are not kept\n", p.name, *cc)
 		case *refresh:
 			// A package that has no configure has no file.
 			if len(got) > 0 {
@@ -554,11 +559,22 @@ func main() {
 	}
 	check(os.WriteFile(*out, []byte(format(results, comments)), 0o644))
 	fmt.Printf("results: %s\nlogs: %s\n", *out, filepath.Join(cfg.dir, "log"))
-	worse := compare(os.Stdout, tracked, results, *runExpr == "")
-	if *cc != "" && !referenceHeld {
-		worse = 0
+	worse := configWorse + unanswered
+	if *cc == "" || referenceHeld {
+		// With -run, a line of the baseline that the run did not give
+		// is missed for the packages that ran.
+		var ran map[string]bool
+		if *runExpr != "" {
+			ran = map[string]bool{}
+			for _, p := range selected {
+				ran[p.name] = true
+			}
+		}
+		worse += compare(os.Stdout, tracked, results, ran)
+	} else {
+		fmt.Printf("%s is not held to %s, which is gaston's\n", *cc, baseline)
 	}
-	if worse+configWorse > 0 {
+	if worse > 0 {
 		os.Exit(1)
 	}
 }
@@ -800,8 +816,10 @@ func format(results []result, comments map[string]string) string {
 
 // compare prints how results differ from the baseline and returns how many
 // lines got worse: any change but to PASS, anything new that does not pass,
-// and, when everything ran, anything that is gone.
-func compare(w interface{ Write([]byte) (int, error) }, tracked map[string]string, results []result, whole bool) int {
+// and anything that is gone of a package that ran. ran is the packages of a
+// run with -run, and nil for a run of them all, which also misses the lines
+// of a package that the list has no more.
+func compare(w interface{ Write([]byte) (int, error) }, tracked map[string]string, results []result, ran map[string]bool) int {
 	worse := 0
 	seen := map[string]bool{}
 	for _, r := range results {
@@ -821,7 +839,7 @@ func compare(w interface{ Write([]byte) (int, error) }, tracked map[string]strin
 	}
 	var gone []string
 	for key := range tracked {
-		if whole && !seen[key] {
+		if name, _, _ := strings.Cut(key, " "); (ran == nil || ran[name]) && !seen[key] {
 			gone = append(gone, key)
 		}
 	}

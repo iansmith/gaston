@@ -138,7 +138,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/dl
-          key: mac-packages-${{ matrix.name }}-${{ hashFiles('third-party/programs/fetch.sh') }}
+          key: mac-packages-${{ matrix.name }}-${{ hashFiles('third-party/programs/fetch.sh', '.github/workflows/macos.yml') }}
       - name: Sources
         run: sh third-party/programs/fetch.sh ${{ matrix.sources }}
       - name: The machine of the reference
@@ -152,7 +152,7 @@ jobs:
             build/buildsys-macos/config
             build/buildsys-macos/ref/results.txt
             build/buildsys-macos/ref/log
-          key: mac-reference-${{ matrix.name }}-${{ steps.machine.outputs.id }}-${{ hashFiles('cmd/buildsys/**', 'third-party/programs/workloads/buildsys-*', 'third-party/programs/fetch.sh') }}
+          key: mac-reference-${{ matrix.name }}-${{ steps.machine.outputs.id }}-${{ hashFiles('cmd/buildsys/**', 'third-party/programs/workloads/buildsys-*', 'third-party/programs/fetch.sh', '.github/workflows/macos.yml') }}
       # The reference first: what its configure runs answered is what
       # gaston's are compared with.
       - name: With the cc of the Mac

@@ -315,7 +315,7 @@ libpng, PCRE2, xz, SQLite and curl, each with its static library alone and
 with its shared library, which a step looks at with `otool` and `nm`; GMP and
 libffi, whose shared libraries are looked at the same way; and OpenSSL,
 CPython and Perl. The extension that the SQLite of the shared build loads is
-a plug-in. libpng and curl use the zlib of the system, which the SDK has.
+a plug-in. libpng and CPython use the zlib of the system, which the SDK has.
 
     sh third-party/programs/fetch.sh zlib-1.3.1 libpng-1.6.43 pcre2-10.43 xz-5.4.7 sqlite-autoconf-3460100 \
         curl-8.24.0 gmp-6.3.0 libffi-3.8.3 openssl-3.0.15 Python-3.12.7 perl-5.38.4
@@ -354,7 +354,7 @@ results these do not:
 | CPython (275 test modules) | 3 fail, with SIGSEGV in the tests of deep recursion: the build has no `-O` | the same 3 |
 | Perl (2,761 test files) | 1 fails: `04-xs-rpath-darwin.t` runs `$Config{cc}` as the name of one program, and CC here has `--target` in it. 1 more is skipped: there is no C++ compiler beside gaston | all pass |
 
-The 110 recipes of OpenSSL, the tests of curl (static and shared) and of GMP
+The 107 recipes of OpenSSL, the tests of curl (static and shared) and of GMP
 give the same with both. The shared library of libpng has a file of
 assembly, `arm/filter_neon.S`, and OpenSSL and GMP have theirs, which gaston
 assembles for macOS (#158). Perl found two things in the compiler, which are

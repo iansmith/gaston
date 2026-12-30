@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -90,6 +91,34 @@ func TestMacPackages(t *testing.T) {
 		}
 		if causes[id] == "" {
 			t.Errorf("buildsys-config-macos.txt: %s has no cause", id)
+		}
+	}
+}
+
+// The workflow builds the packages in groups, each a run with -run: every
+// package is in one group, for a run with -run misses what is gone of the
+// packages that it ran only.
+func TestMacGroups(t *testing.T) {
+	workflow, err := os.ReadFile("../../.github/workflows/macos.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var groups []*regexp.Regexp
+	for _, m := range regexp.MustCompile(`(?m)^ +run: (\^.*)$`).FindAllStringSubmatch(string(workflow), -1) {
+		groups = append(groups, regexp.MustCompile(m[1]))
+	}
+	if len(groups) < 2 {
+		t.Fatalf("macos.yml has %d groups of packages", len(groups))
+	}
+	for _, p := range macPackageList() {
+		in := 0
+		for _, re := range groups {
+			if re.MatchString(p.name) {
+				in++
+			}
+		}
+		if in != 1 {
+			t.Errorf("%s is in %d groups of macos.yml", p.name, in)
 		}
 	}
 }

@@ -21,7 +21,10 @@ package main
 // for Linux builds for a package to use is the Mac's own here: the zlib of
 // the SDK, the m4 of the system.
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 const macTarget = "--target=arm64-apple-macos"
 
@@ -64,24 +67,39 @@ func withoutStep(p pkg, name string) pkg {
 	return p
 }
 
-// withEnv gives the step of that name another environment.
-func withEnv(p pkg, name string, env ...string) pkg {
+// changed is p with one step changed.
+func changed(p pkg, name string, change func(*step)) pkg {
 	p.steps = slices.Clone(p.steps)
-	for i, s := range p.steps {
-		if s.name == name {
-			p.steps[i].env = env
-		}
-	}
+	change(&p.steps[stepNamed(p, name)])
 	return p
 }
 
+func stepNamed(p pkg, name string) int {
+	i := slices.IndexFunc(p.steps, func(s step) bool { return s.name == name })
+	if i < 0 {
+		panic(p.name + " has no step " + name)
+	}
+	return i
+}
+
+// plainCC is p with the compiler alone as its CC. For Linux the programs of
+// some packages are built as PIEs, or with a zlib that the list builds;
+// those of macOS are as the system has them.
+func plainCC(p pkg) pkg {
+	return changed(p, "configure", func(s *step) { s.env = configureCC })
+}
+
+// macShared is a package of the list for Linux that builds a shared
+// library, with the look at the library of macOS as its last step. For
+// Linux the look of some comes before the tests, which fail there.
+func macShared(p pkg, file, symbol string) pkg {
+	return withStep(withoutStep(p, "library"), macLibrary(file, symbol))
+}
+
 // macInstalled is a package of the list for Linux that is installed in its
-// own directory, as library (guile.go) has them, with the look at its
-// shared library before the tests.
+// own directory, as library (guile.go) has them.
 func macInstalled(name, file, symbol string) pkg {
-	p := installed(autoconf(name, ported(name).dir))
-	p.steps = slices.Insert(p.steps, 3, macLibrary("installed/lib/"+file, symbol))
-	return p
+	return lookedAt(name, ported(name).dir, macLibrary("installed/lib/"+file, symbol))
 }
 
 // macLibffi is libffi, whose tests a script of workloads/ runs as for Linux.
@@ -91,16 +109,12 @@ func macLibffi() pkg {
 	p := macInstalled("libffi", "libffi.8.dylib", "ffi_call")
 	p.config.dir = "aarch64-apple-darwin*"
 	linux := ported("libffi")
-	at := slices.IndexFunc(linux.steps, func(s step) bool { return s.name == "check" })
-	p.steps[len(p.steps)-1] = linux.steps[at]
-	return p
+	return changed(p, "check", func(s *step) { *s = linux.steps[stepNamed(linux, "check")] })
 }
 
-// macPython is CPython with the zlib of the SDK. Its programs are those of
-// macOS as they are, so CC is the compiler alone; the same for OpenSSL and
-// Perl below.
+// macPython is CPython with the zlib of the SDK.
 func macPython() pkg {
-	p := withEnv(ported("python"), "configure", configureCC...)
+	p := plainCC(ported("python"))
 	p.needs = nil
 	return p
 }
@@ -110,15 +124,11 @@ func macPython() pkg {
 // a Mac of the workflow, the one there is (2600) fails now and then,
 // whatever the compiler.
 func macCurl(name string) pkg {
-	p := ported(name)
-	p.steps = slices.Clone(p.steps)
-	for i, s := range p.steps {
-		if s.name == "check" {
-			last := len(s.argv) - 1
-			p.steps[i].argv = append(slices.Clone(s.argv[:last]), s.argv[last]+" !timing-dependent")
-		}
-	}
-	return p
+	return changed(ported(name), "check", func(s *step) {
+		s.argv = slices.Clone(s.argv)
+		flags := slices.IndexFunc(s.argv, func(a string) bool { return strings.HasPrefix(a, "TFLAGS=") })
+		s.argv[flags] += " !timing-dependent"
+	})
 }
 
 // macPackageList is the packages for macOS, made of the list for Linux.
@@ -134,31 +144,28 @@ func macPackageList() []pkg {
 	libpngShared.name = "libpng-shared"
 	// The program of the shared build is one of macOS as it is: no -pie.
 	// The extension that it loads while it runs is a plug-in.
-	sqliteShared := withoutStep(withoutStep(ported("sqlite-shared"), "library"), "extension")
-	sqliteShared.steps[0].env = configureCC
-	sqliteShared = withStep(withStep(sqliteShared, macLibrary(".libs/libsqlite3.0.dylib", "sqlite3_open")),
+	sqliteShared := plainCC(withoutStep(macShared(ported("sqlite-shared"), ".libs/libsqlite3.0.dylib", "sqlite3_open"), "extension"))
+	sqliteShared = withStep(sqliteShared,
 		step{name: "extension", argv: []string{"sh", "-s", "--", "{cc}", "-bundle -undefined dynamic_lookup", "answer.dylib"},
 			input: "buildsys-sqlite-extension.sh", wants: "42|loaded\n"})
 	return []pkg{
 		ported("zlib"),
-		withStep(ported("zlib-shared"), macLibrary("libz.1.3.1.dylib", "deflate")),
+		macShared(ported("zlib-shared"), "libz.1.3.1.dylib", "deflate"),
 		libpng,
-		withStep(libpngShared, macLibrary(".libs/libpng16.16.dylib", "png_create_read_struct")),
+		macShared(libpngShared, ".libs/libpng16.16.dylib", "png_create_read_struct"),
 		ported("pcre2"),
-		// For Linux the step that looks at the library comes before the
-		// tests, which fail there.
-		withStep(withoutStep(ported("pcre2-shared"), "library"), macLibrary(".libs/libpcre2-8.0.dylib", "pcre2_compile_8")),
+		macShared(ported("pcre2-shared"), ".libs/libpcre2-8.0.dylib", "pcre2_compile_8"),
 		ported("xz"),
-		withStep(withoutStep(ported("xz-shared"), "library"), macLibrary("src/liblzma/.libs/liblzma.5.dylib", "lzma_easy_encoder")),
+		macShared(ported("xz-shared"), "src/liblzma/.libs/liblzma.5.dylib", "lzma_easy_encoder"),
 		ported("sqlite"),
 		sqliteShared,
 		macCurl("curl"),
-		withStep(withoutStep(macCurl("curl-shared"), "library"), macLibrary("lib/.libs/libcurl.4.dylib", "curl_easy_init")),
+		macShared(macCurl("curl-shared"), "lib/.libs/libcurl.4.dylib", "curl_easy_init"),
 		// With the assembly that each has for arm64 on macOS.
 		macInstalled("gmp", "libgmp.10.dylib", "__gmpn_mul_1"),
 		macLibffi(),
-		withEnv(ported("openssl"), "configure", configureCC...),
+		plainCC(ported("openssl")),
 		macPython(),
-		withEnv(ported("perl"), "configure", configureCC...),
+		plainCC(ported("perl")),
 	}
 }

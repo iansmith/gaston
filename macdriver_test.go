@@ -866,9 +866,10 @@ func TestMacOSMarkersOfOwnHeaders(t *testing.T) {
 	}
 	builtIn := 0
 	for _, line := range strings.Split(r.stdout, "\n") {
-		pos, ok := parseMarker(strings.TrimRight(line, " 123"))
+		rest, _ := strings.CutPrefix(line, "# ")
+		pos, _, ok := cutPos(rest)
 		switch {
-		case !ok:
+		case !ok || rest == line:
 		case pos.file == "<built-in>":
 			builtIn++
 		case strings.HasPrefix(pos.file, "<"):

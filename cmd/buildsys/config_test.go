@@ -65,6 +65,26 @@ ac_cs_success=:
 	}
 }
 
+// The directory of configure may be a pattern for one name in the build,
+// whatever the path of the build is.
+func TestReadAnswersPattern(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "odd[1]")
+	src := configSource{dir: "aarch64-*"}
+	got, err := readAnswers(dir, src, strings.NewReplacer())
+	if err != nil || len(got) != 0 {
+		t.Errorf("before the build: %v, %v", got, err)
+	}
+	write(t, dir, map[string]string{"aarch64-apple-darwin24/config.log": "## Cache variables. ##\nac_cv_x=yes\n"})
+	got, err = readAnswers(dir, src, strings.NewReplacer())
+	if err != nil || !maps.Equal(got, answers{"cache ac_cv_x": "yes"}) {
+		t.Errorf("one directory: %v, %v", got, err)
+	}
+	write(t, dir, map[string]string{"aarch64-apple-darwin25/config.log": ""})
+	if got, err = readAnswers(dir, src, strings.NewReplacer()); err == nil {
+		t.Errorf("two directories: %v and no error", got)
+	}
+}
+
 func TestDifferences(t *testing.T) {
 	long := strings.Repeat("-Wsame ", 20)
 	got := answers{"define A": "1", "define NEW": "1", "cache x": "no", "subst W": long + "-Wmine"}

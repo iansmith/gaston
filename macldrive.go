@@ -139,10 +139,9 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 	}
 	// libraryOnly is the first option that says something of a library,
 	// for the error where the command makes none.
-	// flat is -flat_namespace, and flatOnly what the command says that the
-	// linker of a Mac takes with it only.
-	flat, flatOnly := false, ""
-	flatArg := "" // which of the options asked for it
+	// flat is the option that asked for a flat namespace, and flatOnly
+	// what the command says that the linker of a Mac takes with it only.
+	flat, flatOnly := "", ""
 	libraryOnly := ""
 	ofLibrary := func(arg string) {
 		if libraryOnly == "" {
@@ -343,7 +342,7 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 		case arg == "-flat_namespace", arg == "-force_flat_namespace":
 			// The second is the first for all that the program loads
 			// too, which Perl's rules for darwin link miniperl with.
-			flat, flatArg = true, arg
+			flat = arg
 		case arg == "-ObjC":
 			err = fmt.Errorf("linker option '-ObjC': %s", noObjectiveC)
 		case arg == "-r":
@@ -359,9 +358,9 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 		}
 	}
 	switch {
-	case flat:
+	case flat != "":
 		o.note("%s: a symbol stays bound to the library that the linker found it in, as without the option, "+
-			"and not to whichever library has the name when the program runs", flatArg)
+			"and not to whichever library has the name when the program runs", flat)
 	case flatOnly != "":
 		return opts, fmt.Errorf("linker option '%s': only with -flat_namespace; -undefined dynamic_lookup leaves a symbol "+
 			"that nothing defines to be looked for when the program runs", flatOnly)

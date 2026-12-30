@@ -17,7 +17,8 @@ $jobs =~ s/^-j//;
 # On a Mac the library is a .dylib, which a program finds by the name that
 # "make install" gave it.
 my $mac = $^O eq "darwin";
-my ($build) = glob($mac ? "*/.libs/libffi.dylib" : "*/.libs/libffi.so") or die "no libffi.so\n";
+my $library = $mac ? "libffi.dylib" : "libffi.so";
+my ($build) = glob("*/.libs/$library") or die "no $library\n";
 $build =~ s{/\.libs/.*}{};
 my $root = `pwd`;
 chomp $root;

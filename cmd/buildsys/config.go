@@ -65,10 +65,25 @@ func readAnswers(work string, src configSource, replace *strings.Replacer) (answ
 			found[key] = value
 		}
 	}
-	// The directory may be a pattern, where its name is the system's.
+	// The directory may be a pattern, where its name is the system's: one
+	// of the names in work, whose own path is not part of the pattern.
 	dir := filepath.Join(work, src.dir)
-	if match, _ := filepath.Glob(dir); len(match) == 1 {
-		dir = match[0]
+	if strings.ContainsAny(src.dir, "*?[") {
+		entries, _ := os.ReadDir(work)
+		var match []string
+		for _, e := range entries {
+			if ok, _ := filepath.Match(src.dir, e.Name()); ok {
+				match = append(match, e.Name())
+			}
+		}
+		switch len(match) {
+		case 0:
+			return found, nil // not built
+		case 1:
+			dir = filepath.Join(work, match[0])
+		default:
+			return nil, fmt.Errorf("%s: the directory of configure is %s, and there are %s", work, src.dir, strings.Join(match, ", "))
+		}
 	}
 	lines := func(file string, each func(string)) error {
 		data, err := os.ReadFile(filepath.Join(dir, file))

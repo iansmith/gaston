@@ -40,15 +40,17 @@ func (w *cppOutput) marker(pos srcPos, flags string) {
 }
 
 // markerFile is the name of a file in a marker of -E. A header that is in
-// gaston itself, <float.h>, is no file that the reader could open: for macOS
-// it has the name that GCC gives what it has built in, which the tools that
-// take the markers for the files of a program know to leave out (Perl's
-// makedepend makes its rules of them). For Linux the text of -E is as it
-// was.
+// gaston itself, <float.h> where no directory has the file, is no file that
+// the reader could open: it has the name that GCC gives what it has built
+// in, which the tools that take the markers for the files of a program know
+// to leave out (Perl's makedepend makes its rules of them).
 func markerFile(file string) string {
-	if targetSystem.macos && strings.HasPrefix(file, "<") && strings.HasSuffix(file, ">") &&
-		file != "<stdin>" && file != "<command-line>" {
-		return "<built-in>"
+	if name, ok := strings.CutPrefix(file, "<"); ok {
+		if name, ok = strings.CutSuffix(name, ">"); ok {
+			if _, own := builtinHeaders[name]; own {
+				return "<built-in>"
+			}
+		}
 	}
 	return file
 }
