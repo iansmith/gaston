@@ -125,7 +125,7 @@ func (im *macImage) symbols() (*macSymtab, error) {
 			// A symbol that files share and that is not exported is the
 			// file's own from here on: a hidden one, and one that the
 			// lists of the command keep in.
-			if s.ext && im.exported(s) || macPrivateLabel(s.name) || im.opts.strip || im.opts.discardAll {
+			if im.opts.strip || im.opts.discardAll || macPrivateLabel(s.name) || im.exported(s) {
 				continue
 			}
 			e, ok, err := entry(s)

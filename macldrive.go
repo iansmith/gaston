@@ -67,9 +67,14 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 	if o.link.shared {
 		opts.kind = macDylibFile // -shared is -dynamiclib, as with clang
 	}
-	// libraryOnly are the options that say something of a library, for
-	// the error where the command makes none.
-	var libraryOnly []string
+	// libraryOnly is the first option that says something of a library,
+	// for the error where the command makes none.
+	libraryOnly := ""
+	ofLibrary := func(arg string) {
+		if libraryOnly == "" {
+			libraryOnly = arg
+		}
+	}
 	items := o.link.items
 	for i := 0; i < len(items); i++ {
 		it := items[i]
@@ -109,7 +114,7 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			if err != nil {
 				return 0, fmt.Errorf("linker option '%s %s': %w", arg, v, err)
 			}
-			libraryOnly = append(libraryOnly, arg)
+			ofLibrary(arg)
 			return packed, nil
 		}
 		symbols := func(to *[]string, file bool) error {
@@ -231,7 +236,7 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			opts.kind = macBundleFile
 		case arg == "-install_name" || arg == "-dylib_install_name":
 			opts.installName, err = take()
-			libraryOnly = append(libraryOnly, arg)
+			ofLibrary(arg)
 		case arg == "-current_version" || arg == "-dylib_current_version":
 			opts.currentVersion, err = libraryVersion()
 		case arg == "-compatibility_version" || arg == "-dylib_compatibility_version":
@@ -259,15 +264,11 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			return opts, err
 		}
 	}
-	switch {
-	case len(libraryOnly) > 0 && opts.kind != macDylibFile:
+	if libraryOnly != "" && opts.kind != macDylibFile {
 		return opts, fmt.Errorf("linker option '%s': it says something of a library, and the command makes a %s (-dynamiclib makes a library)",
-			libraryOnly[0], opts.kind)
-	case opts.bundleLoader != "" && opts.kind != macBundleFile:
-		return opts, fmt.Errorf("linker option '-bundle_loader': it names the program that loads a plug-in, and the command makes a %s "+
-			"(-bundle makes a plug-in)", opts.kind)
+			libraryOnly, opts.kind)
 	}
-	return opts, nil
+	return opts.settled()
 }
 
 // macLibraryVersion reads a version of a library, as -current_version takes

@@ -12,13 +12,13 @@ package main
 
 import (
 	"bytes"
-	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -31,18 +31,47 @@ const (
 	macDynExports   = "testdata/mac/dyn_outer.exp"
 )
 
-// macDynObjects compiles the four sources of the program into dir, and
-// returns the object files by the name of each part.
-func macDynObjects(t *testing.T, cc abiCC, dir string) map[string]string {
+// macDynObjects compiles the four sources of the program with cc, once for
+// all the tests, and returns the object files by the name of each part.
+func macDynObjects(t *testing.T, cc abiCC) map[string]string {
 	t.Helper()
+	macDynMade.Lock()
+	defer macDynMade.Unlock()
+	if objs := macDynMade.by[cc.name]; objs != nil {
+		return objs
+	}
+	dir, err := os.MkdirTemp(testTmp, "dyn-")
+	if err != nil {
+		t.Fatal(err)
+	}
 	objs := map[string]string{}
 	for _, part := range []string{"inner", "outer", "plugin", "main"} {
-		objs[part] = filepath.Join(dir, cc.name+"-"+part+".o")
+		objs[part] = filepath.Join(dir, part+".o")
 		if err := cc.compile("testdata/mac/dyn_"+part+".c", objs[part]); err != nil {
 			t.Fatal(err)
 		}
 	}
+	macDynMade.by[cc.name] = objs
 	return objs
+}
+
+var macDynMade = struct {
+	sync.Mutex
+	by map[string]map[string]string // by the name of the compiler
+}{by: map[string]map[string]string{}}
+
+// wantLibraryID checks what the library at path says of itself.
+func wantLibraryID(t *testing.T, path, name string, current, compat uint32) *macLibrary {
+	t.Helper()
+	lib, err := loadMacDylib(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.installName != name || lib.currentVersion != current || lib.compatVersion != compat {
+		t.Errorf("%s says that it is %s, version %#x, compatible from %#x: want %s, %#x and %#x", filepath.Base(path),
+			lib.installName, lib.currentVersion, lib.compatVersion, name, current, compat)
+	}
+	return lib
 }
 
 // exportLines is what the file at path exports, as the reader of libraries
@@ -75,7 +104,7 @@ func TestMacOSLinkLibraries(t *testing.T) {
 			if err := os.Mkdir(filepath.Join(dir, "lib"), 0o777); err != nil {
 				t.Fatal(err)
 			}
-			objs := macDynObjects(t, cc, dir)
+			objs := macDynObjects(t, cc)
 			inner, outer := filepath.Join(dir, "lib/libdyninner.dylib"), filepath.Join(dir, "lib/libdynouter.dylib")
 			prog := filepath.Join(dir, "prog")
 			system := "/usr/lib/libSystem.B.dylib"
@@ -154,13 +183,7 @@ func TestMacOSLinkLibraries(t *testing.T) {
 
 			// The library says of itself what the command said, and the
 			// reader of libraries, which the next link uses, finds it.
-			lib, err := loadMacDylib(outer)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if lib.installName != macDynOuterName || lib.currentVersion != 2<<16|3<<8|4 || lib.compatVersion != 1<<16 {
-				t.Errorf("libdynouter says that it is %s, version %#x, compatible from %#x", lib.installName, lib.currentVersion, lib.compatVersion)
-			}
+			lib := wantLibraryID(t, outer, macDynOuterName, 2<<16|3<<8|4, 1<<16)
 			if _, ok := lib.exports["_outer_internal"]; ok || len(lib.exports) != 6 {
 				t.Errorf("libdynouter exports %v", lib.exports)
 			}
@@ -173,7 +196,7 @@ func TestMacOSLinkLibraries(t *testing.T) {
 func TestMacOSLinkLibraryOptions(t *testing.T) {
 	llvmTool(t, "clang")
 	dir := t.TempDir()
-	objs := macDynObjects(t, abiClangMachO("-O1"), dir)
+	objs := macDynObjects(t, abiClangMachO("-O2"))
 	inner := filepath.Join(dir, "libdyninner.dylib")
 	link := func(t *testing.T, opts macLinkOptions, files ...string) (*macImage, *macProgram) {
 		t.Helper()
@@ -192,13 +215,7 @@ func TestMacOSLinkLibraryOptions(t *testing.T) {
 		if err := os.WriteFile(inner, data, 0o777); err != nil {
 			t.Fatal(err)
 		}
-		lib, err := loadMacDylib(inner)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if lib.installName != inner || lib.currentVersion != 0 || lib.compatVersion != 0 {
-			t.Errorf("the library says that it is %s, version %#x, compatible from %#x", lib.installName, lib.currentVersion, lib.compatVersion)
-		}
+		wantLibraryID(t, inner, inner, 0, 0)
 	})
 
 	t.Run("room for names", func(t *testing.T) {
@@ -275,14 +292,14 @@ func TestMacOSLinkLibraryOptions(t *testing.T) {
 		if fx, ok := p.fixups[at]; !ok || fx.bind || fx.target != 0 {
 			t.Errorf("the address of the start of the library is set to %v, want the address 0", fx)
 		}
-		for kind, want := range map[macOutputKind]string{macBundleFile: "'__mh_dylib_header'", macProgramFile: "'__mh_dylib_header'"} {
-			opts := macLinkOptions{kind: kind, sysroot: macLinkSDK, output: filepath.Join(dir, "out"), entry: "_handle",
-				inputs: []macInput{{file: obj}}}
-			if kind != macProgramFile {
-				opts.entry = ""
+		for _, kind := range []macOutputKind{macBundleFile, macProgramFile} {
+			opts := macLinkOptions{kind: kind, sysroot: macLinkSDK, output: filepath.Join(dir, "out"), inputs: []macInput{{file: obj}}}
+			if kind == macProgramFile {
+				opts.entry = "_handle"
 			}
-			if _, err := macLinkProgram(opts); err == nil || !strings.Contains(err.Error(), "undefined symbols") || !strings.Contains(err.Error(), want) {
-				t.Errorf("in a %s the error is %v, want that %s is undefined", kind, err, want)
+			if _, err := macLinkProgram(opts); err == nil || !strings.Contains(err.Error(), "undefined symbols") ||
+				!strings.Contains(err.Error(), "'__mh_dylib_header'") {
+				t.Errorf("in a %s the error is %v, want that __mh_dylib_header is undefined", kind, err)
 			}
 		}
 	})
@@ -299,8 +316,8 @@ func TestMacOSLinkLibraryOptions(t *testing.T) {
 			"'_nowhere' (referenced by the list of exported symbols)"},
 		{"listed and another library's", macLinkOptions{kind: macDylibFile, exportOnly: []string{"_printf"}}, []string{objs["inner"]},
 			"'_printf' is to be exported, and it is /usr/lib/libSystem.B.dylib that has it"},
-		{"no pattern", macLinkOptions{kind: macDylibFile, exportNot: []string{"_inner_[ab"}}, []string{objs["inner"]},
-			"'_inner_[ab' in a list of symbols is not a pattern"},
+		{"a plug-in's program for a library", macLinkOptions{kind: macDylibFile, bundleLoader: inner}, []string{objs["inner"]},
+			"-bundle_loader " + inner + ": it names the program that loads a plug-in, and the link makes a library"},
 		{"loaded by a library", macLinkOptions{kind: macBundleFile, bundleLoader: inner}, []string{objs["plugin"]},
 			"-bundle_loader " + inner + ": is not a program"},
 		{"loaded by nothing", macLinkOptions{kind: macBundleFile, bundleLoader: filepath.Join(dir, "none")}, []string{objs["plugin"]},
@@ -325,21 +342,16 @@ func TestMacOSLinkLibraryOptions(t *testing.T) {
 // TestMacOSLinkLibraryCommand: the command makes a library and a plug-in, with
 // the options that clang has for them.
 func TestMacOSLinkLibraryCommand(t *testing.T) {
-	bin := driverBin(t)
-	sdk, err := filepath.Abs(macLinkSDK)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := tree(t, map[string]string{
 		"one.c":    "int two(int);\nint three(int);\nint main(void) { return two(40) + three(1); }\n",
 		"two.c":    "int two(int x) { return x + 2; }\nint kept_in(int x) { return x; }\n",
 		"three.c":  "int three(int x) { return x + 3; }\n",
 		"plug.c":   "int two(int);\nint main(void);\nint plug(void) { return two(1) + (main != 0); }\n",
 		"two.list": "# of libtwo\n_two\n",
+		"h.c":      "__attribute__((visibility(\"hidden\"))) int h(void) { return 1; }\nint g(void) { return h(); }\n",
+		"h.list":   "_h\n_g\n",
 	})
-	run := func(args ...string) ran {
-		return runIn(t, dir, bin, append([]string{macTarget, "-nostdinc", "-isysroot", sdk}, args...)...)
-	}
+	run := macCommandIn(t, dir)
 	read := func(name string, want uint32) *macProgram {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(dir, name))
@@ -352,36 +364,17 @@ func TestMacOSLinkLibraryCommand(t *testing.T) {
 		}
 		return p
 	}
-	ok := func(r ran) {
-		t.Helper()
-		if r.status != 0 || r.stderr != "" {
-			t.Fatalf("status %d\n%s", r.status, r.stderr)
-		}
-	}
-	idOf := func(p *macProgram) (name string, current, compat uint32) {
-		for _, l := range p.file.Loads {
-			if raw := l.Raw(); binary.LittleEndian.Uint32(raw) == machoLCIDDylib {
-				text := raw[binary.LittleEndian.Uint32(raw[8:]):]
-				return string(text[:bytes.IndexByte(text, 0)]), binary.LittleEndian.Uint32(raw[16:]), binary.LittleEndian.Uint32(raw[20:])
-			}
-		}
-		return "", 0, 0
-	}
+	ok := func(r ran) { t.Helper(); ranClean(t, r) }
 
 	// A library, as clang's driver takes the options and as the linker
 	// does; -shared is -dynamiclib.
 	ok(run("-dynamiclib", "two.c", "-o", "libtwo.dylib", "-install_name", "@rpath/libtwo.1.dylib", "-current_version", "1.2.3",
 		"-compatibility_version", "1", "-exported_symbols_list", "two.list", "-headerpad_max_install_names", "-single_module"))
-	p := read("libtwo.dylib", machoTypeDylib)
-	if name, current, compat := idOf(p); name != "@rpath/libtwo.1.dylib" || current != 1<<16|2<<8|3 || compat != 1<<16 {
-		t.Errorf("libtwo says that it is %s, version %#x, compatible from %#x", name, current, compat)
-	}
-	sameLines(t, "what libtwo exports", exportLines(t, p), []string{"_two"})
+	wantLibraryID(t, filepath.Join(dir, "libtwo.dylib"), "@rpath/libtwo.1.dylib", 1<<16|2<<8|3, 1<<16)
+	sameLines(t, "what libtwo exports", exportLines(t, read("libtwo.dylib", machoTypeDylib)), []string{"_two"})
 	ok(run("-shared", "-fPIC", "three.c", "-o", "libthree.dylib", "-Wl,-dylib_install_name,/opt/lib/libthree.dylib",
 		"-Wl,-dylib_current_version,4", "-Wl,-unexported_symbol,_none"))
-	if name, current, _ := idOf(read("libthree.dylib", machoTypeDylib)); name != "/opt/lib/libthree.dylib" || current != 4<<16 {
-		t.Errorf("libthree says that it is %s, version %#x", name, current)
-	}
+	wantLibraryID(t, filepath.Join(dir, "libthree.dylib"), "/opt/lib/libthree.dylib", 4<<16, 0)
 	// A program that is linked with them names them as they name
 	// themselves.
 	ok(run("one.c", "-L.", "-ltwo", "libthree.dylib", "-o", "prog", "-Wl,-rpath,@executable_path"))
@@ -401,7 +394,7 @@ func TestMacOSLinkLibraryCommand(t *testing.T) {
 		{"two.c -bundle -shared", "'-bundle': the command asks for a library too"},
 		{"one.c -L. -ltwo libthree.dylib -install_name x", "'-install_name': it says something of a library, and the command makes a program"},
 		{"plug.c -bundle -L. -ltwo -bundle_loader prog -current_version 2", "'-current_version': it says something of a library, and the command makes a plug-in"},
-		{"two.c -dynamiclib -bundle_loader prog", "'-bundle_loader': it names the program that loads a plug-in, and the command makes a library"},
+		{"two.c -dynamiclib -bundle_loader prog", "-bundle_loader prog: it names the program that loads a plug-in, and the link makes a library"},
 		{"plug.c -bundle -L. -ltwo -bundle_loader libtwo.dylib", "-bundle_loader libtwo.dylib: is not a program"},
 		{"two.c -dynamiclib -current_version 1.2.3.4", "'-current_version 1.2.3.4': a version has up to three numbers"},
 		{"two.c -dynamiclib -current_version 70000", "'-current_version 70000': 70000 is more than 65535"},
@@ -423,17 +416,20 @@ func TestMacOSLinkLibraryCommand(t *testing.T) {
 	}
 	// A symbol that the list names and a file hides: a warning, and the
 	// library is made.
-	hidden := tree(t, map[string]string{
-		"h.c":    "__attribute__((visibility(\"hidden\"))) int h(void) { return 1; }\nint g(void) { return h(); }\n",
-		"h.list": "_h\n_g\n",
-	})
-	r := runIn(t, hidden, bin, macTarget, "-nostdinc", "-isysroot", sdk, "-dynamiclib", "h.c", "-o", "libh.dylib", "-exported_symbols_list", "h.list")
+	r := run("-dynamiclib", "h.c", "-o", "libh.dylib", "-exported_symbols_list", "h.list")
 	if r.status != 0 || !strings.Contains(r.stderr, "warning: linker: '_h' is to be exported, and h.c hides it") {
 		t.Errorf("a hidden symbol in the list: status %d and %q", r.status, r.stderr)
 	}
 }
 
 // ── on a Mac ─────────────────────────────────────────────────────────────────
+
+// macDynMaker is who makes a part of the test program: the compiler of its
+// object files, and what links them.
+type macDynMaker struct {
+	cc abiCC
+	ld macDynLinker
+}
 
 // macDynLinker links what the test program is made of: the cc of the Mac, or
 // gaston. loud is that the linker may have something to say of the command,
@@ -551,10 +547,7 @@ func TestMacOSDynWant(t *testing.T) {
 func TestMacOSRunLibraries(t *testing.T) {
 	needMac(t)
 	cc, gaston := macDynLinkers()
-	type maker struct {
-		cc abiCC
-		ld macDynLinker
-	}
+	type maker = macDynMaker
 	byGaston, byApple := maker{abiGastonMachO(t), gaston}, maker{abiClangMachO("-O2"), cc}
 	for _, tt := range []struct {
 		name            string
@@ -569,8 +562,8 @@ func TestMacOSRunLibraries(t *testing.T) {
 	} {
 		t.Run(strings.NewReplacer(" ", "_", ",", "", "'", "").Replace(tt.name), func(t *testing.T) {
 			b := &macDynBuilt{dir: t.TempDir()}
-			b.buildLibraries(t, macDynObjects(t, tt.libraries.cc, b.dir), tt.libraries.ld)
-			b.buildProgram(t, macDynObjects(t, tt.rest.cc, b.dir), tt.rest.ld)
+			b.buildLibraries(t, macDynObjects(t, tt.libraries.cc), tt.libraries.ld)
+			b.buildProgram(t, macDynObjects(t, tt.rest.cc), tt.rest.ld)
 			if got, want := runProgram(t, b.prog, b.plugins...), macDynWant(t, 2); got != want {
 				t.Errorf("not what is wanted: %s\nthe program prints:\n%s", firstDifference(got, want), got)
 			}
@@ -578,8 +571,9 @@ func TestMacOSRunLibraries(t *testing.T) {
 				said := appleReads(t, file)
 				switch file {
 				case b.outer:
+					got := runIn(t, b.dir, "otool", "-L", file).stdout
 					for _, want := range []string{macDynOuterName + " (compatibility version 1.0.0, current version 2.3.4)", macDynInnerName, "/usr/lib/libSystem.B.dylib"} {
-						if got := runIn(t, b.dir, "otool", "-L", file).stdout; !strings.Contains(got, want) {
+						if !strings.Contains(got, want) {
 							t.Errorf("otool -L of libdynouter does not say %q:\n%s", want, got)
 						}
 					}
@@ -605,7 +599,7 @@ func TestMacOSRunRenamedLibrary(t *testing.T) {
 	needMac(t)
 	_, gaston := macDynLinkers()
 	b := &macDynBuilt{dir: t.TempDir()}
-	objs := macDynObjects(t, abiGastonMachO(t), b.dir)
+	objs := macDynObjects(t, abiGastonMachO(t))
 	b.buildLibraries(t, objs, gaston, "-headerpad_max_install_names")
 	b.buildProgram(t, objs, gaston)
 	want := macDynWant(t, 1)
@@ -644,12 +638,9 @@ func TestMacOSRunChangedLibrary(t *testing.T) {
 	needMac(t)
 	cc, gaston := macDynLinkers()
 	ran := map[string]bool{}
-	for _, m := range []struct {
-		cc abiCC
-		ld macDynLinker
-	}{{abiGastonMachO(t), gaston}, {abiClangMachO("-O2"), cc}} {
+	for _, m := range []macDynMaker{{abiGastonMachO(t), gaston}, {abiClangMachO("-O2"), cc}} {
 		b := &macDynBuilt{dir: t.TempDir()}
-		objs := macDynObjects(t, m.cc, b.dir)
+		objs := macDynObjects(t, m.cc)
 		b.buildLibraries(t, objs, m.ld)
 		b.buildProgram(t, objs, m.ld)
 		// In files that the system has not seen: it remembers what it
@@ -658,24 +649,17 @@ func TestMacOSRunChangedLibrary(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(dir, "lib"), 0o777); err != nil {
 			t.Fatal(err)
 		}
-		for _, file := range []string{b.prog, b.outer, b.inner} {
+		changed := changedCopy(t, b.inner, filepath.Join(dir, "lib/libdyninner.dylib"), "inner: done")
+		for _, file := range []string{b.prog, b.outer} {
 			data, err := os.ReadFile(file)
 			if err != nil {
 				t.Fatal(err)
-			}
-			if file == b.inner {
-				at := bytes.Index(data, []byte("inner: done"))
-				if at < 0 {
-					t.Fatal("libdyninner does not have its string")
-				}
-				data[at] = 'I'
 			}
 			rel, _ := filepath.Rel(b.dir, file)
 			if err := os.WriteFile(filepath.Join(dir, rel), data, 0o777); err != nil {
 				t.Fatal(err)
 			}
 		}
-		changed := filepath.Join(dir, "lib/libdyninner.dylib")
 		if r := runIn(t, dir, "codesign", "--verify", changed); r.status == 0 {
 			t.Errorf("%s: codesign takes the signature of the library, which has a byte changed", m.ld.name)
 		}

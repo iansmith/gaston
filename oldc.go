@@ -341,7 +341,7 @@ func (l *lexer) beginOldDecl() {
 		l.beginProto()
 		o.functionAttrs = len(l.frame.attrs)
 		if isAttrToken(l.prevTok2) { // the last one is what the declaration begins with
-			l.Error("attributes should be specified before the declarator in a function definition")
+			l.attrAfterDeclarator()
 		}
 		o.scope = t.protos[len(t.protos)-1]
 		return

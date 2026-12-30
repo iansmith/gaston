@@ -70,6 +70,7 @@ type macLinkOptions struct {
 
 	// Of a library (macldout.go). installName is the name that a
 	// program which is linked with it names it by, the output if "".
+	// (settled says so.)
 	installName                   string
 	currentVersion, compatVersion uint32
 	// bundleLoader is the program that loads the plug-in (-bundle_loader):
@@ -94,8 +95,42 @@ const (
 	macBundleFile                       // a plug-in, which a program loads when it runs (MH_BUNDLE)
 )
 
-func (k macOutputKind) String() string {
-	return [...]string{"program", "library", "plug-in"}[k]
+// macKinds says of each kind of file what the others have differently: what
+// it is called, the type and the flags of its header, and the symbol that
+// the linker defines at its start. Each has a symbol of its own there, so
+// that code which is written for one is not linked into another.
+var macKinds = [...]struct {
+	name, header string
+	typ, flags   uint32
+}{
+	macProgramFile: {"program", "__mh_execute_header", machoTypeExecute, machoFlagPIE},
+	macDylibFile:   {"library", "__mh_dylib_header", machoTypeDylib, machoFlagNoReexports},
+	macBundleFile:  {"plug-in", "__mh_bundle_header", machoTypeBundle, 0},
+}
+
+func (k macOutputKind) String() string { return macKinds[k].name }
+
+// settled is the options with what a link takes where the command says
+// nothing, and an error where they ask for what the kind of file has not.
+// It is the same for a command and for a caller of the linker.
+func (opts macLinkOptions) settled() (macLinkOptions, error) {
+	if opts.minOS == (osVersion{}) {
+		opts.minOS = macosOldest
+	}
+	switch {
+	case opts.kind == macProgramFile && opts.entry == "":
+		opts.entry = "_main"
+	case opts.kind != macProgramFile && opts.entry != "":
+		return opts, fmt.Errorf("linker: -e %s: a %s has no place where it starts; a program has", opts.entry, opts.kind)
+	}
+	if opts.bundleLoader != "" && opts.kind != macBundleFile {
+		return opts, fmt.Errorf("linker: -bundle_loader %s: it names the program that loads a plug-in, and the link makes a %s "+
+			"(-bundle makes a plug-in)", opts.bundleLoader, opts.kind)
+	}
+	if opts.kind == macDylibFile && opts.installName == "" {
+		opts.installName = opts.output // as the command names the file
+	}
+	return opts, nil
 }
 
 // macInput is one thing that a link names, in the order of the command.
@@ -150,18 +185,11 @@ type macGlobal struct {
 	allWeak bool
 }
 
-// macHeaderSymbol is the symbol that the linker of a Mac defines at the start
-// of what it makes: each kind of file has its own, so that code which is
-// written for one is not linked into another.
-func macHeaderSymbol(kind macOutputKind) string {
-	return [...]string{"__mh_execute_header", "__mh_dylib_header", "__mh_bundle_header"}[kind]
-}
-
 // macLinkerSymbol reports whether name is a symbol that the linker of a Mac
 // defines for a file of that kind, by name or by the start of the name.
 func macLinkerSymbol(name string, kind macOutputKind) bool {
 	switch name {
-	case macHeaderSymbol(kind), "___dso_handle":
+	case macKinds[kind].header, "___dso_handle":
 		return true
 	}
 	for _, p := range []string{"section$start$", "section$end$", "segment$start$", "segment$end$"} {
@@ -200,20 +228,19 @@ func macResolve(opts macLinkOptions) (*macLink, error) {
 		loaded: map[string]*macLibrary{}, named: map[string]bool{}, weakLibs: map[*macLibrary]bool{}}
 	r.link.weakLibs = r.weakLibs
 	// The command refers to these as a file would.
-	command := &macObject{path: "the command"}
-	for _, name := range opts.roots {
-		g := r.global(name)
-		g.refs, g.allWeak = append(g.refs, command), false
-	}
-	// So does a list of what is exported: a symbol that it names has to
-	// be there, and a member of an archive that defines it is taken.
-	listed := &macObject{path: "the list of exported symbols"}
-	for _, name := range opts.exportOnly {
-		if !macIsPattern(name) {
-			g := r.global(name)
-			g.refs, g.allWeak = append(g.refs, listed), false
+	refer := func(by string, names []string) {
+		from := &macObject{path: by}
+		for _, name := range names {
+			if !macIsPattern(name) {
+				g := r.global(name)
+				g.refs, g.allWeak = append(g.refs, from), false
+			}
 		}
 	}
+	refer("the command", opts.roots)
+	// So does a list of what is exported: a symbol that it names has to
+	// be there, and a member of an archive that defines it is taken.
+	refer("the list of exported symbols", opts.exportOnly)
 	// The program that loads a plug-in is looked in before the libraries.
 	if opts.bundleLoader != "" {
 		lib, err := loadMacLoader(opts.bundleLoader)

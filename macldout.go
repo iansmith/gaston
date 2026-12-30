@@ -214,13 +214,12 @@ const (
 //
 // A library or a plug-in is linked here too: opts.kind says which.
 func macLinkProgram(opts macLinkOptions) ([]byte, error) {
-	if opts.kind == macProgramFile {
-		if opts.entry == "" {
-			opts.entry = "_main"
-		}
-		if !slices.Contains(opts.roots, opts.entry) {
-			opts.roots = append(slices.Clone(opts.roots), opts.entry)
-		}
+	opts, err := opts.settled()
+	if err != nil {
+		return nil, err
+	}
+	if opts.entry != "" && !slices.Contains(opts.roots, opts.entry) {
+		opts.roots = append(slices.Clone(opts.roots), opts.entry)
 	}
 	link, err := macResolve(opts)
 	if err != nil {
@@ -242,18 +241,14 @@ func macWriteProgram(link *macLink, opts macLinkOptions) ([]byte, error) {
 // macBuildProgram is macWriteProgram, and returns the layout with the file,
 // for the tests that check one against the other.
 func macBuildProgram(link *macLink, opts macLinkOptions) (*macImage, []byte, error) {
-	if opts.minOS == (osVersion{}) {
-		opts.minOS = macosOldest
+	opts, err := opts.settled()
+	if err != nil {
+		return nil, nil, err
 	}
 	im := &macImage{opts: opts, link: link, byName: map[[2]string]*macOutSection{},
 		common: map[*macSymbol]uint64{}, ordinals: map[string]int{}}
 	if opts.kind == macProgramFile {
 		im.base = machoImageBase
-		if im.opts.entry == "" {
-			im.opts.entry = "_main"
-		}
-	} else if opts.entry != "" {
-		return nil, nil, fmt.Errorf("linker: -e %s: a %s has no place where it starts; a program has", opts.entry, opts.kind)
 	}
 	if err := im.exportLists(); err != nil {
 		return nil, nil, err
@@ -687,7 +682,7 @@ func (im *macImage) addrOf(r macRef) (addr uint64, abs bool, err error) {
 // of the file, and the bounds of a section or of a segment, which are what
 // __start_ and __stop_ are with GNU's linker.
 func (im *macImage) linkerSymbol(name string) (uint64, bool, error) {
-	if name == macHeaderSymbol(im.opts.kind) || name == "___dso_handle" {
+	if name == macKinds[im.opts.kind].header || name == "___dso_handle" {
 		return im.base, false, nil
 	}
 	parts := strings.Split(name, "$")
@@ -884,7 +879,7 @@ func (im *macImage) commands() []byte {
 	e := &im.edit
 	if im.opts.kind == macDylibFile {
 		// 1 where a time would be: the linker of a Mac writes that.
-		b.command(machoLCIDDylib, []uint32{24, 1, im.opts.currentVersion, im.opts.compatVersion}, im.installName())
+		b.command(machoLCIDDylib, []uint32{24, 1, im.opts.currentVersion, im.opts.compatVersion}, im.opts.installName)
 	}
 	b.command(machoLCDyldChainedFixups, []uint32{e.fixups[0], e.fixups[1]}, "")
 	b.command(machoLCDyldExportsTrie, []uint32{e.exports[0], e.exports[1]}, "")
@@ -930,15 +925,6 @@ func (im *macImage) commands() []byte {
 	return b
 }
 
-// installName is the name that a program names the library by: the one of
-// the command, or the file as the command names it.
-func (im *macImage) installName() string {
-	if im.opts.installName != "" {
-		return im.opts.installName
-	}
-	return im.opts.output
-}
-
 // macMaxPath is the longest that a path is on macOS (MAXPATHLEN).
 const macMaxPath = 1024
 
@@ -946,16 +932,16 @@ const macMaxPath = 1024
 // every name of a library in them as long as a path can be
 // (-headerpad_max_install_names, for install_name_tool).
 func (im *macImage) roomForNames() uint64 {
-	names := slices.Clone(im.opts.rpaths)
+	var room uint64
+	grow := func(name string) { room += uint64(max(macMaxPath-len(name), 0)) }
+	for _, path := range im.opts.rpaths {
+		grow(path)
+	}
 	if im.opts.kind == macDylibFile {
-		names = append(names, im.installName())
+		grow(im.opts.installName)
 	}
 	for _, lib := range im.link.libraries {
-		names = append(names, lib.installName)
-	}
-	var room uint64
-	for _, name := range names {
-		room += uint64(max(macMaxPath-len(name), 0))
+		grow(lib.installName)
 	}
 	return alignUp64(room, 8)
 }
@@ -1045,20 +1031,12 @@ func (im *macImage) file() ([]byte, error) {
 	write := func() {
 		cmds := im.commands()
 		var h macBytes
-		flags := uint32(machoFlagNoUndefs | machoFlagDyldLink | machoFlagTwoLevel)
-		typ := uint32(machoTypeExecute)
-		switch im.opts.kind {
-		case macProgramFile:
-			flags |= machoFlagPIE
-		case macDylibFile:
-			typ, flags = machoTypeDylib, flags|machoFlagNoReexports
-		case macBundleFile:
-			typ = machoTypeBundle
-		}
+		kind := macKinds[im.opts.kind]
+		flags := machoFlagNoUndefs | machoFlagDyldLink | machoFlagTwoLevel | kind.flags
 		if slices.ContainsFunc(im.secs, func(o *macOutSection) bool { return o.kind() == machoSecTLVVariables }) {
 			flags |= machoFlagHasTLV
 		}
-		h.u32(machoMagic64, machoCPUArm64, 0, typ, macCommandCount(cmds), uint32(len(cmds)), flags, 0)
+		h.u32(machoMagic64, machoCPUArm64, 0, kind.typ, macCommandCount(cmds), uint32(len(cmds)), flags, 0)
 		copy(out, h)
 		copy(out[machoHeaderLen:], cmds)
 	}

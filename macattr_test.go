@@ -591,13 +591,14 @@ int f(void) { return said() + kept; }
 // Linux, as gcc does. clang has it, and the headers of macOS write the
 // availability of an inline function so (CFUserNotification.h of
 // CoreFoundation), so for macOS it is read; a definition in the old style
-// still has its declarations there.
+// has its declarations there, after such an attribute or without one.
 func TestMacOSAttrAfterDeclarator(t *testing.T) {
 	dir := tree(t, map[string]string{"a.c": `
 static inline unsigned long shifted(long i) __attribute__((availability(macos,introduced=10.0))) __attribute__((availability(ios,unavailable))) {return 1UL << (8 + i);}
 int plain(int x) __attribute__((unused)) { return x + 1; }
 int old(a, b) int a; long b; { return a + (int)b; }
-unsigned long uses(void) { return shifted(2) + plain(1) + old(1, 2L); }
+int marked(a) __attribute__((unused)) int a; { return a; }
+unsigned long uses(void) { return shifted(2) + plain(1) + old(1, 2L) + marked(3); }
 `})
 	bin := driverBin(t)
 	if r := runIn(t, dir, bin, macTarget, "-c", "a.c", "-o", "mac.o"); r.status != 0 || r.stderr != "" {
@@ -615,12 +616,12 @@ unsigned long uses(void) { return shifted(2) + plain(1) + old(1, 2L); }
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"_old", "_plain", "_shifted", "_uses"}; !slices.Equal(names, want) {
+	if want := []string{"_marked", "_old", "_plain", "_shifted", "_uses"}; !slices.Equal(names, want) {
 		t.Errorf("the object file defines %v, want %v", names, want)
 	}
 	if r := runIn(t, dir, bin, "-c", "a.c", "-o", "linux.o"); r.status != 1 ||
-		strings.Count(r.stderr, "attributes should be specified before the declarator in a function definition") != 2 {
-		t.Errorf("for Linux: status %d and %q, want the two errors of gcc", r.status, r.stderr)
+		strings.Count(r.stderr, "attributes should be specified before the declarator in a function definition") != 3 {
+		t.Errorf("for Linux: status %d and %q, want the three errors of gcc", r.status, r.stderr)
 	}
 	if _, err := exec.LookPath("clang"); err == nil {
 		if err := clangRuns(macTarget, "-c", "-w", "-o", filepath.Join(dir, "clang.o"), filepath.Join(dir, "a.c")); err != nil {

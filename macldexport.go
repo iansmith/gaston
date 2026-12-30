@@ -17,7 +17,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path"
 	"strings"
 )
 
@@ -31,19 +30,16 @@ type macNameSet struct {
 // than one name.
 func macIsPattern(line string) bool { return strings.ContainsAny(line, "*?[") }
 
-func newMacNameSet(list []string) (macNameSet, error) {
+func newMacNameSet(list []string) macNameSet {
 	set := macNameSet{names: map[string]bool{}}
 	for _, line := range list {
-		if !macIsPattern(line) {
+		if macIsPattern(line) {
+			set.patterns = append(set.patterns, line)
+		} else {
 			set.names[line] = true
-			continue
 		}
-		if _, err := path.Match(line, ""); err != nil {
-			return set, fmt.Errorf("linker: '%s' in a list of symbols is not a pattern: a [ without its ]", line)
-		}
-		set.patterns = append(set.patterns, line)
 	}
-	return set, nil
+	return set
 }
 
 func (set macNameSet) has(name string) bool {
@@ -51,7 +47,7 @@ func (set macNameSet) has(name string) bool {
 		return true
 	}
 	for _, p := range set.patterns {
-		if ok, _ := path.Match(p, name); ok {
+		if globMatch(p, name) { // dynversion.go: the patterns of the lists that GNU's linker reads
 			return true
 		}
 	}
@@ -77,13 +73,7 @@ func macSymbolList(option, file string) ([]string, error) {
 // exportLists reads the lists of the command, and checks the symbols that
 // the first names: each has to be one that the link defines.
 func (im *macImage) exportLists() error {
-	var err error
-	if im.exportOnly, err = newMacNameSet(im.opts.exportOnly); err != nil {
-		return err
-	}
-	if im.exportNot, err = newMacNameSet(im.opts.exportNot); err != nil {
-		return err
-	}
+	im.exportOnly, im.exportNot = newMacNameSet(im.opts.exportOnly), newMacNameSet(im.opts.exportNot)
 	for _, name := range im.opts.exportOnly {
 		if macIsPattern(name) {
 			continue

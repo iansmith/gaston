@@ -86,10 +86,11 @@ func linkForTest(t *testing.T, opts macLinkOptions, files ...string) (*macImage,
 	if opts.output == "" {
 		opts.output = "prog"
 	}
-	if opts.kind == macProgramFile {
-		if opts.entry == "" {
-			opts.entry = "_main"
-		}
+	opts, err := opts.settled()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.entry != "" {
 		opts.roots = append(opts.roots, opts.entry)
 	}
 	link, err := macResolve(opts)
@@ -537,10 +538,7 @@ func checkMacProgram(t *testing.T, im *macImage, data []byte) *macProgram {
 	for _, fx := range im.fixups {
 		w := readFixup{target: fx.target}
 		if fx.g != nil {
-			w = readFixup{bind: true, name: fx.g.name, ordinal: machoDynamicLookupOrdinal, weak: fx.g.weakImport, addend: fx.addend}
-			if fx.g.lib != nil {
-				w.ordinal = im.ordinal(fx.g)
-			}
+			w = readFixup{bind: true, name: fx.g.name, ordinal: im.ordinal(fx.g), weak: fx.g.weakImport, addend: fx.addend}
 		}
 		want[fx.addr] = w.String()
 	}
@@ -1324,6 +1322,49 @@ func TestMacOSLinkErrors(t *testing.T) {
 	}
 }
 
+// macCommandIn returns a function that runs gaston in dir with arguments
+// after those that say the target and the SDK of the tests.
+func macCommandIn(t *testing.T, dir string) func(args ...string) ran {
+	t.Helper()
+	bin := driverBin(t)
+	sdk, err := filepath.Abs(macLinkSDK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(args ...string) ran {
+		return runIn(t, dir, bin, append([]string{macTarget, "-nostdinc", "-isysroot", sdk}, args...)...)
+	}
+}
+
+// ranClean is the end of the test unless the command succeeded and had
+// nothing to say.
+func ranClean(t *testing.T, r ran) {
+	t.Helper()
+	if r.status != 0 || r.stderr != "" {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
+	}
+}
+
+// changedCopy writes a copy of the file from to the file to in which the
+// first byte of text is another. It is a new file: the system remembers
+// what it knew of a file that it ran.
+func changedCopy(t *testing.T, from, to, text string) string {
+	t.Helper()
+	b, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := bytes.Index(b, []byte(text))
+	if at < 0 {
+		t.Fatalf("%s does not have its string", filepath.Base(from))
+	}
+	b[at] ^= 1
+	if err := os.WriteFile(to, b, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	return to
+}
+
 // TestMacOSLinkCommand: the command links a program for macOS: from sources,
 // from object files, and with the options of the linker of a Mac.
 func TestMacOSLinkCommand(t *testing.T) {
@@ -1341,9 +1382,7 @@ func TestMacOSLinkCommand(t *testing.T) {
 		"two.c": "int two(int x) { return x + 2; }\n",
 		"lib.c": "int printf(const char *, ...);\nint main(void) { printf(\"x\\n\"); return 0; }\n",
 	})
-	run := func(args ...string) ran {
-		return runIn(t, dir, bin, append([]string{macTarget, "-nostdinc", "-isysroot", sdk}, args...)...)
-	}
+	run := macCommandIn(t, dir)
 	read := func(name string) *macProgram {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(dir, name))
@@ -1356,12 +1395,7 @@ func TestMacOSLinkCommand(t *testing.T) {
 		}
 		return readMacProgram(t, data)
 	}
-	ok := func(r ran) {
-		t.Helper()
-		if r.status != 0 || r.stderr != "" {
-			t.Fatalf("status %d\n%s", r.status, r.stderr)
-		}
-	}
+	ok := func(r ran) { t.Helper(); ranClean(t, r) }
 
 	// A source, to a program, in one command; and a.out where no name is
 	// given.
@@ -1549,24 +1583,6 @@ func TestMacOSLinkRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// In a copy, since the system remembers what it knew of a file that it ran.
-	changedCopy := func(prog, name string) string {
-		t.Helper()
-		b, err := os.ReadFile(prog)
-		if err != nil {
-			t.Fatal(err)
-		}
-		at := bytes.Index(b, []byte("hello from"))
-		if at < 0 {
-			t.Fatalf("%s does not have its string", filepath.Base(prog))
-		}
-		b[at] = 'j'
-		bad := filepath.Join(dir, name)
-		if err := os.WriteFile(bad, b, 0o777); err != nil {
-			t.Fatal(err)
-		}
-		return bad
-	}
 	tries := func(prog string) (bool, string) {
 		out, err := exec.Command(prog).CombinedOutput()
 		if err != nil {
@@ -1587,7 +1603,8 @@ func TestMacOSLinkRuns(t *testing.T) {
 			}
 		}
 	}
-	bad, ccBad := changedCopy(hello, "changed"), changedCopy(ccHello, "changed-cc")
+	bad := changedCopy(t, hello, filepath.Join(dir, "changed"), "hello from")
+	ccBad := changedCopy(t, ccHello, filepath.Join(dir, "changed-cc"), "hello from")
 	same("with a byte changed", bad, ccBad)
 	for _, prog := range []string{bad, ccBad} {
 		if r := runIn(t, dir, "codesign", "--verify", prog); r.status == 0 {
@@ -1628,8 +1645,9 @@ func TestMacOSLinkRuns(t *testing.T) {
 	if got, want := runProgram(t, strict), "hello\nhello from gaston on macOS: 42 1.5 alone\n"; got != want {
 		t.Errorf("held to its signature the program prints %q, want %q", got, want)
 	}
-	strictBad := changedCopy(strict, "strict-changed")
-	same("held to its signature, with a byte changed", strictBad, changedCopy(ccStrict, "strict-changed-cc"))
+	strictBad := changedCopy(t, strict, filepath.Join(dir, "strict-changed"), "hello from")
+	same("held to its signature, with a byte changed", strictBad,
+		changedCopy(t, ccStrict, filepath.Join(dir, "strict-changed-cc"), "hello from"))
 	// This one is asked of every Mac: the system stops the program, so it
 	// reads the digests that gaston's linker wrote.
 	if ran, said := tries(strictBad); ran {
