@@ -33,7 +33,8 @@
 //
 // A weak definition that another file's replaced is in the program still, as
 // code that nothing calls, and so is what its file says of it, in both
-// sections. Apple's linker leaves the code out, and what is said of it.
+// sections. Apple's linker leaves out what is said of it, and the code too
+// where the file may be cut at its symbols (GAST-185 has what was measured).
 //
 // With -no_compact_unwind there is no table, and __eh_frame is all that the
 // unwinder has, as with Apple's linker.

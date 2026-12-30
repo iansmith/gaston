@@ -554,9 +554,12 @@ of clang's alone that gaston's linker had linked. The tables are for that.
   names is the one of the entry's own file: a weak definition that another
   file's replaced stays in the program as code that nothing calls, with
   what its file says of it in both sections. (Apple's linker leaves out
-  that code and what is said of it. LLVM's leaves out the code and keeps
-  the entry of `__eh_frame`, which is then a second one of the definition
-  that is called, with the frame of the other.) A routine for handlers has
+  what is said of it, and the code as well where the file says
+  `.subsections_via_symbols`; of an object file of gaston's C, which does
+  not, it keeps the code, and the entry of the function before it holds
+  for it. LLVM's leaves out the code and keeps the entry of `__eh_frame`,
+  which is then a second one of the definition that is called, with the
+  frame of the other.) A routine for handlers has
   to be named as clang names it, by the encoding `0x9b`; LLVM's linker
   refuses another too. With `-no_compact_unwind` the program has no
   `__unwind_info` and keeps `__eh_frame`, as with Apple's linker.
