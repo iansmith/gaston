@@ -4,9 +4,8 @@
    links it: the linker of a Mac, or gaston's. It includes no header: clang
    compiles it on Linux too, where there are none of macOS.
 
-   gaston does not compile it yet: thread-local variables and constructors
-   for macOS are GAST-150 and GAST-151. The linker takes them from clang's
-   object files all the same. */
+   gaston does not compile it yet: constructors for macOS are GAST-151. The
+   linker takes them from clang's object files all the same. */
 int printf(const char *, ...);
 int puts(const char *);
 int fputs(const char *, void *);

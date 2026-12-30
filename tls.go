@@ -87,6 +87,9 @@ type tlsRef struct {
 func (cb *codeBuilder) emitThreadAddr(name string) {
 	cb.addrUsed[name] = true
 	switch cb.refs.threadModel(name) {
+	case tlsVariable:
+		cb.emitThreadAddrTLV(name)
+		return
 	case tlsGlobalDynamic:
 		cb.emitThreadAddrGD(name)
 		return

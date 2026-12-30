@@ -51,6 +51,17 @@ const (
 	rAArch64TLSDescCall      = 569 // R_AARCH64_TLSDESC_CALL
 )
 
+// The two relocations of an access to a thread-local variable through its
+// descriptor (emitThreadAddrTLV). ELF has no such thing, so these are numbers
+// that no relocation of AArch64 has: they are in the object that the writer
+// lays out for macOS, and macho.go writes them as ARM64_RELOC_TLVP_LOAD_PAGE21
+// and ARM64_RELOC_TLVP_LOAD_PAGEOFF12. A relocation of ELF's own descriptors,
+// which only assembly for Linux can ask for, stays an error there.
+const (
+	rThreadVarPage21    = 0x10000 + 8
+	rThreadVarPageOff12 = 0x10000 + 9
+)
+
 // isTPRel reports whether a relocation wants the distance of its symbol from
 // the thread pointer.
 func isTPRel(rtype uint32) bool {

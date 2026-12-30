@@ -61,6 +61,11 @@ const (
 	machoSecCStrings = 0x2
 	machoSecCode     = 0x80000400 // S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
 
+	// Thread-local variables.
+	machoThreadVarLen = 24                // a descriptor: the function, the key, the place
+	machoThreadBoot   = "__tlv_bootstrap" // the function of the system that a descriptor names first
+	machoThreadInit   = "$tlv$init"       // after the name of a variable: its place in what is copied
+
 	machoNUndf    = 0x0
 	machoNExt     = 0x1
 	machoNAbs     = 0x2
@@ -77,6 +82,8 @@ const (
 	machoRelPageOff12     = 4  // ARM64_RELOC_PAGEOFF12
 	machoRelGotPage21     = 5  // ARM64_RELOC_GOT_LOAD_PAGE21
 	machoRelGotPageOff12  = 6  // ARM64_RELOC_GOT_LOAD_PAGEOFF12
+	machoRelTLVPage21     = 8  // ARM64_RELOC_TLVP_LOAD_PAGE21
+	machoRelTLVPageOff12  = 9  // ARM64_RELOC_TLVP_LOAD_PAGEOFF12
 	machoRelAddend        = 10 // ARM64_RELOC_ADDEND
 	machoAddendBits       = 24
 	machoPrivatePrefix    = "l_"
@@ -148,8 +155,10 @@ func machoSectionOf(s *elf.Section) (sec *machoSection, ok bool, err error) {
 	case s.Type == elf.SHT_NULL, s.Type == elf.SHT_SYMTAB, s.Type == elf.SHT_STRTAB, s.Type == elf.SHT_RELA,
 		s.Name == ".note.GNU-stack":
 		return nil, false, nil
+	case s.Flags&elf.SHF_TLS != 0 && s.Type == elf.SHT_NOBITS:
+		return &machoSection{seg: "__DATA", name: "__thread_bss", flags: machoSecTLVZerofill, align: align}, true, nil
 	case s.Flags&elf.SHF_TLS != 0:
-		return nil, false, fmt.Errorf("thread-local variables are not written for macOS yet (GAST-150)")
+		return &machoSection{seg: "__DATA", name: "__thread_data", flags: machoSecTLVRegular, align: align}, true, nil
 	case s.Name == ".text":
 		return &machoSection{seg: "__TEXT", name: "__text", flags: machoSecCode, align: align}, true, nil
 	case s.Name == stdRodata:
@@ -187,7 +196,14 @@ func machoFromELF(obj []byte) ([]byte, error) {
 		}
 	}
 
-	// The sections.
+	// The sections. One with nothing in it is left out, unless a symbol is
+	// there: an object of no size, as int e[0], has an address all the same.
+	named := make([]bool, len(f.Sections))
+	for _, s := range elfSyms {
+		if typ := elf.ST_TYPE(s.Info); typ != elf.STT_SECTION && typ != elf.STT_FILE && int(s.Section) < len(named) {
+			named[s.Section] = true
+		}
+	}
 	var sections []*machoSection
 	parts := make([][]machoPart, len(f.Sections))
 	for i, s := range f.Sections {
@@ -195,15 +211,16 @@ func machoFromELF(obj []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !ok || s.Size == 0 {
+		if !ok || s.Size == 0 && !named[i] {
 			continue
 		}
 		sec.size = s.Size
-		if sec.flags != machoSecZerofill {
-			if sec.data, err = s.Data(); err != nil {
+		if !machoZeroType(sec.flags) {
+			data, err := s.Data()
+			if err != nil {
 				return nil, fmt.Errorf("the object file for macOS: section %s: %w", s.Name, err)
 			}
-			sec.data = slices.Clone(sec.data)
+			sec.data = append([]byte{}, data...) // not nil, which says that the file holds nothing of it
 		}
 		if s.Name == stdRodata && cstringEnd > 0 {
 			strs := &machoSection{seg: "__TEXT", name: "__cstring", flags: machoSecCStrings, align: 1,
@@ -218,10 +235,6 @@ func machoFromELF(obj []byte) ([]byte, error) {
 		sections = append(sections, sec)
 		parts[i] = append(parts[i], machoPart{s.Size - sec.size, s.Size, sec})
 	}
-	// The sections that the file holds no bytes of are the last ones.
-	slices.SortStableFunc(sections, func(a, b *machoSection) int {
-		return cmp.Compare(a.flags&machoSecZerofill, b.flags&machoSecZerofill)
-	})
 	// place is where the byte at off of the ELF section i is. The end of a
 	// section, which a label may be at, is in its last part.
 	place := func(i int, off uint64) (*machoSection, uint64, bool) {
@@ -233,6 +246,7 @@ func machoFromELF(obj []byte) ([]byte, error) {
 		return nil, 0, false
 	}
 
+	var vars machoThreadVars
 	// The symbols. Those of the sections themselves and of the source file
 	// say nothing here; one for a place in a section is made when a
 	// relocation needs it.
@@ -282,10 +296,29 @@ func machoFromELF(obj []byte) ([]byte, error) {
 			if weak {
 				m.desc = machoWeakDef
 			}
+			if typ == elf.STT_TLS {
+				syms = append(syms, vars.add(m))
+			}
 		}
 		syms = append(syms, m)
 		bySym[i] = m
 	}
+	if vars.sec != nil {
+		// The descriptors of the thread-local variables are a section more.
+		vars.sec.size = uint64(len(vars.sec.data))
+		sections = append(sections, vars.sec)
+		syms = append(syms, vars.boot)
+	}
+	// The sections that the file holds no bytes of are the last ones.
+	slices.SortStableFunc(sections, func(a, b *machoSection) int {
+		switch {
+		case a.data == nil && b.data != nil:
+			return 1
+		case b.data == nil && a.data != nil:
+			return -1
+		}
+		return 0
+	})
 	// A place in a section that no symbol is at: a label in the code.
 	type spot struct {
 		sec *machoSection
@@ -367,12 +400,21 @@ func machoFromELF(obj []byte) ([]byte, error) {
 			case elf.R_AARCH64_LD64_GOT_LO12_NC:
 				r.typ = machoRelGotPageOff12
 				instr(0x003ffc00)
+			case rThreadVarPage21:
+				// The two of an access to a thread-local variable
+				// (emitThreadAddrTLV): the word that holds the address of the
+				// descriptor.
+				r.typ, r.pcrel = machoRelTLVPage21, true
+				instr(0x60ffffe0)
+			case rThreadVarPageOff12:
+				r.typ = machoRelTLVPageOff12
+				instr(0x003ffc00)
 			default:
-				return nil, fmt.Errorf("%s in section %s%s is not written for macOS yet (GAST-150 has thread-local variables, GAST-158 the assembler)",
+				return nil, fmt.Errorf("%s in section %s%s is not written for macOS yet (GAST-158 has the assembler)",
 					rtype, sec.seg, ","+sec.name)
 			}
 			if addend != 0 {
-				if r.typ == machoRelGotPage21 || r.typ == machoRelGotPageOff12 {
+				if r.typ != machoRelBranch26 && r.typ != machoRelPage21 && r.typ != machoRelPageOff12 {
 					return nil, fmt.Errorf("the object file for macOS: the address of %s is loaded with a distance of %d", sym.name, addend)
 				}
 				if addend != int64(int32(addend)<<(32-machoAddendBits)>>(32-machoAddendBits)) {
@@ -400,6 +442,37 @@ func machoFromELF(obj []byte) ([]byte, error) {
 		groups[m.group]++
 	}
 	return machoWrite(sections, syms, groups), nil
+}
+
+// machoThreadVars is the section of the descriptors of the thread-local
+// variables that the file defines, __DATA,__thread_vars. A descriptor is three
+// words: the address of a function of the system, which an access calls; a
+// word that the system keeps for itself; and where the variable is in what a
+// thread gets a copy of, which the linker turns into a distance from the start
+// of that.
+type machoThreadVars struct {
+	sec  *machoSection
+	boot *machoSym
+}
+
+// add makes the descriptor of the variable v, which is where a thread's copy
+// of it begins, and puts v at the descriptor: the name of a thread-local
+// variable is that of its descriptor, which is what the code and the other
+// files refer to. It returns the symbol that the place of the copy gets, with
+// a name of its own as clang gives it.
+func (t *machoThreadVars) add(v *machoSym) *machoSym {
+	if t.sec == nil {
+		t.sec = &machoSection{seg: "__DATA", name: "__thread_vars", flags: machoSecTLVVariables, align: 8}
+		t.boot = &machoSym{name: machoThreadBoot, typ: machoNUndf | machoNExt, group: 2, used: true}
+	}
+	init := &machoSym{name: v.name + machoThreadInit, typ: machoNSect, sect: v.sect, value: v.value, used: true}
+	at := uint32(len(t.sec.data))
+	t.sec.data = append(t.sec.data, make([]byte, machoThreadVarLen)...)
+	t.sec.relocs = append(t.sec.relocs,
+		machoReloc{addr: at, sym: t.boot, length: 3, typ: machoRelUnsigned},
+		machoReloc{addr: at + 16, sym: init, length: 3, typ: machoRelUnsigned})
+	v.sect, v.value = t.sec, uint64(at)
+	return init
 }
 
 // machoVersion is a version as a load command has it: 13.4.1 is 0x000d0401.

@@ -44,5 +44,5 @@ parent-umbrella:
     umbrella:        System
 exports:
   - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
-    symbols:         [ _pthread_create, _pthread_join ]
+    symbols:         [ _pthread_create, _pthread_join, _sched_yield ]
 ...

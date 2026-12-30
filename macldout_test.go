@@ -934,16 +934,33 @@ func programSymbolLines(t *testing.T, path string) []string {
 	return lines
 }
 
+// llvmReads has tools of LLVM read the file at path: each must take it without
+// an error or a warning.
+func llvmReads(t *testing.T, path string, tools ...[]string) {
+	t.Helper()
+	for _, tool := range tools {
+		if out, err := exec.Command(llvmTool(t, tool[0]), append(tool[1:], path)...).CombinedOutput(); err != nil ||
+			bytes.Contains(out, []byte("error:")) || bytes.Contains(out, []byte("warning:")) {
+			t.Errorf("%s: %v\n%s", strings.Join(tool, " "), err, firstLines(string(out), 12))
+		}
+	}
+}
+
 // linkedPrograms are the programs that the tests link on Linux: what each is
 // made of, compiled into dir.
 func linkedPrograms(t *testing.T, dir string) map[string][]string {
 	t.Helper()
 	gaston := abiGastonMachO(t)
+	made := map[string]bool{}
 	one := func(cc abiCC, src string) string {
 		obj := filepath.Join(dir, strings.ReplaceAll(src, "/", "_")+"-"+cc.name+".o")
+		if made[obj] {
+			return obj
+		}
 		if err := cc.compile(src, obj); err != nil {
 			t.Fatal(err)
 		}
+		made[obj] = true
 		return obj
 	}
 	programs := map[string][]string{
@@ -962,6 +979,11 @@ func linkedPrograms(t *testing.T, dir string) map[string][]string {
 	for _, name := range []string{"struct", "va", "hfa"} {
 		programs["interop-"+name] = []string{one(abiClangMachO("-O0"), "testdata/abi/io.c"),
 			one(gaston, "testdata/abi/"+name+"_caller.c"), one(clang, "testdata/abi/"+name+"_callee.c")}
+	}
+	// Thread-local variables (GAST-150), of gaston alone and shared with
+	// clang's code in both directions.
+	for name, ccs := range map[string][2]abiCC{"threads": {gaston, gaston}, "threads-clang-other": {gaston, clang}, "threads-clang-main": {clang, gaston}} {
+		programs[name] = []string{one(ccs[0], macThreadSources[0]), one(ccs[1], macThreadSources[1])}
 	}
 	return programs
 }
@@ -995,14 +1017,9 @@ func TestMacOSLinkPrograms(t *testing.T) {
 			// LLVM's tools read it, and LLVM's linker makes of the
 			// same files a program with the same symbols of the same
 			// libraries.
-			for _, tool := range [][]string{{"llvm-otool", "-l"}, {"llvm-objdump", "--macho", "--chained-fixups"},
-				{"llvm-objdump", "--macho", "--exports-trie"}, {"llvm-objdump", "--macho", "--function-starts"},
-				{"llvm-objdump", "--macho", "--indirect-symbols"}, {"llvm-objdump", "--macho", "-d"}} {
-				if out, err := exec.Command(llvmTool(t, tool[0]), append(tool[1:], prog)...).CombinedOutput(); err != nil ||
-					bytes.Contains(out, []byte("error:")) || bytes.Contains(out, []byte("warning:")) {
-					t.Errorf("%s: %v\n%s", strings.Join(tool, " "), err, firstLines(string(out), 12))
-				}
-			}
+			llvmReads(t, prog, []string{"llvm-otool", "-l"}, []string{"llvm-objdump", "--macho", "--chained-fixups"},
+				[]string{"llvm-objdump", "--macho", "--exports-trie"}, []string{"llvm-objdump", "--macho", "--function-starts"},
+				[]string{"llvm-objdump", "--macho", "--indirect-symbols"}, []string{"llvm-objdump", "--macho", "-d"})
 			ref := prog + ".lld"
 			macLD(t, append([]string{"-syslibroot", macLinkSDK, "-fixup_chains", "-lSystem", "-o", ref}, files...)...)
 			sameLines(t, "the words that dyld sets (gaston's linker, LLVM's)", dyldInfoLines(t, prog), dyldInfoLines(t, ref))
