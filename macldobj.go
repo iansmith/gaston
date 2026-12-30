@@ -303,6 +303,10 @@ func parseMacObject(path, archive string, data []byte) (*macObject, error) {
 // loadCommands reads from the load commands what the header of sections and
 // the symbol table do not say.
 func (obj *macObject) loadCommands(f *macho.File) error {
+	// A file may be for several systems at once, with a command for each:
+	// Apple's own are for macOS and for Mac Catalyst. It is refused when it
+	// names systems and macOS is none of them.
+	forMacOS, another := false, ""
 	for _, l := range f.Loads {
 		raw := l.Raw()
 		if len(raw) < 8 {
@@ -315,12 +319,12 @@ func (obj *macObject) loadCommands(f *macho.File) error {
 			}
 			platform := binary.LittleEndian.Uint32(raw[8:])
 			if platform != machoPlatformMacOS {
-				name := macPlatformNames[platform]
-				if name == "" {
-					name = fmt.Sprintf("platform %d", platform)
+				if another = macPlatformNames[platform]; another == "" {
+					another = fmt.Sprintf("platform %d", platform)
 				}
-				return fmt.Errorf("was compiled for %s, not for macOS", name)
+				continue
 			}
+			forMacOS = true
 			obj.minOS, obj.sdk = binary.LittleEndian.Uint32(raw[12:]), binary.LittleEndian.Uint32(raw[16:])
 		case machoLCVersionMinMacOS:
 			if len(raw) >= 16 {
@@ -337,6 +341,9 @@ func (obj *macObject) loadCommands(f *macho.File) error {
 			}
 			obj.libraries = append(obj.libraries, words[:count])
 		}
+	}
+	if another != "" && !forMacOS {
+		return fmt.Errorf("was compiled for %s, not for macOS", another)
 	}
 	return nil
 }
