@@ -3,8 +3,7 @@
  * throws. The exception passes through every frame of this file, one of each
  * shape that a frame has: plain, with arguments on the stack, with an array
  * of variable length, with alloca, and aligned to more than 16 bytes. */
-#include <alloca.h>
-#include <string.h>
+void *memset(void *, int, unsigned long);
 
 typedef int callback(int);
 
@@ -25,7 +24,7 @@ static int aligned(callback *f, int n)
 
 static int allocated(callback *f, int n)
 {
-	char *p = alloca(n * 24 + 8);
+	char *p = __builtin_alloca(n * 24 + 8);
 	memset(p, 1, n * 24 + 8);
 	return aligned(f, n) + sum(p, n * 24 + 8);
 }
