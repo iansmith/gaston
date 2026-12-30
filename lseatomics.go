@@ -68,7 +68,11 @@ func encLSEOp(op string, size int) uint32 {
 	if op == "cas" {
 		return encLSE(lseCAS, size, regX0, regX1, regX2)
 	}
-	return encLSE(lseOps[op], size, regX0, regX0, regX1)
+	word, ok := lseOps[op]
+	if !ok {
+		return encFail("no atomic operation is named %q", op)
+	}
+	return encLSE(word, size, regX0, regX0, regX1)
 }
 
 // encCAS16 is the 16-byte compare-and-swap in one instruction: x0, x1 =

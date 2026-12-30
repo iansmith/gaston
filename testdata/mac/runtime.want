@@ -31,7 +31,7 @@ own jump: 2
 add: 125 -126 127 65534 1 65535
 bits: -7 -1 32767 f0f0f0f0f0f0f0f0 ff0f0f0f0f0f0f0 ff0f0f0f0f0f0f0 ff0fffffffffffff ff0fffffffffffff ffffffffffff0000
 exchange: 127 -128 65535 40000
-compare: 0 32767 32767 0 32767 32767 -128 0 9
+compare: 0 32767 32767 1 2 32767 -128 0 9
 flag: 0 1 0
 stored: 77
 threads: sum 160000, bits 0, count 28928, guarded 80000

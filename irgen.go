@@ -266,6 +266,9 @@ func genIR(prog *Node) *IRProgram {
 		}
 	}
 	if err := g.prog.renameSymbols(labels); err != nil {
+		if targetSystem.symbolPrefix != "" {
+			err.symbol = machoName(err.symbol) // as the labels spell it
+		}
 		g.pos = prog.declaredAs(err.symbol)
 		if pos, ok := g.staticLabelPos[err.symbol]; ok {
 			g.pos = pos

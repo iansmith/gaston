@@ -130,8 +130,7 @@ static void alone(void)
 	printf(" %u\n", s);
 	expected = 32761;
 	printf("compare: %d", __atomic_compare_exchange_n(&i, &expected, 1, 0, 5, 5));
-	printf(" %d %d", i, expected);
-	expected = 12;
+	printf(" %d %d", i, expected); /* not exchanged, and expected is what there is */
 	printf(" %d", __atomic_compare_exchange_n(&i, &expected, 2, 0, 5, 5));
 	printf(" %d %d", i, expected);
 	printf(" %d", __sync_val_compare_and_swap(&c, -128, 9));

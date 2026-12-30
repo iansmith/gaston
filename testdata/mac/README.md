@@ -187,7 +187,10 @@ program's, the linker's or the system library's (`libSystem`).
   numbers that Linux has (`testdata/quad`, `testdata/complex`), compiled for
   macOS: none refers to the arithmetic of 16 bytes.
 - The program is `runtime_main.c` with `runtime_other.c`, and prints
-  `runtime.want`: on Linux too, compiled by gcc, by clang and by gaston. Four
+  `runtime.want`: on Linux too, compiled by gcc and by clang, and by gaston
+  with `-musl` where gcc links the object files with its C library (the
+  checked functions are not musl's, and a `long double` has to be the 16
+  bytes that the library prints). No test runs it on Linux. Four
   threads count on what they share, each file with its own forms
   (`__atomic_`, `__sync_`), and a count that another thread came between
   would be seen in the sums.
