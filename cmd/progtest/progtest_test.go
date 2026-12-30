@@ -213,7 +213,7 @@ func TestMacChangesLeaveLinux(t *testing.T) {
 }
 
 // TestMacJqWorkload: the workload of jq for macOS is the one for Linux
-// without the three functions that jq has not there.
+// without the three functions that jq has not there, and without lgamma_r.
 func TestMacJqWorkload(t *testing.T) {
 	for _, p := range macPrograms() {
 		if p.name != "jq" {
@@ -243,10 +243,13 @@ func TestMacJqWorkload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range []string{"pow10", "significand", "drem"} {
+		for _, f := range []string{"pow10", "significand", "drem", "lgamma_r"} {
 			if bytes.Contains(got, []byte(f)) || !bytes.Contains(whole, []byte(f)) {
 				t.Errorf("%s: in the workload for macOS: %v", f, bytes.Contains(got, []byte(f)))
 			}
+		}
+		if !bytes.Contains(got, []byte(" lgamma: ")) {
+			t.Error("lgamma is not in the workload for macOS")
 		}
 		if len(got) >= len(whole) || bytes.Count(got, []byte("\n")) != bytes.Count(whole, []byte("\n")) {
 			t.Errorf("%d bytes of %d, and not the same lines", len(got), len(whole))

@@ -119,14 +119,17 @@ var macChanges = map[string]func(p *program){
 		// defines _REENTRANT: <math.h> declares lgamma_r under it.
 		p.cflags = append(p.cflags, "-DHAVE___EXP10=1", "-D_DARWIN_C_SOURCE=1", "-D_REENTRANT")
 		// jq-run.jq calls every function of libm that jq has with musl, and
-		// jq stops at one that it was built without.
+		// jq stops at one that it was built without. lgamma_r it has, but
+		// at 0 the one of macOS does not write the sign, and jq prints the
+		// int it never set: what was on the stack, another number in each
+		// build.
 		setup := p.setup
 		p.setup = func(src, workloads, work string) error {
 			if err := setup(src, workloads, work); err != nil {
 				return err
 			}
 			return cut(filepath.Join(work, "jq-run.jq"), " pow10: [$xs[] | pow10],", " significand: [$xs[] | significand],",
-				` "drem",`, " drem($a; $b),")
+				` "drem",`, " drem($a; $b),", " lgamma_r: [$xs[] | lgamma_r],")
 		}
 	},
 	"ltm":       ltmForMac,
