@@ -66,11 +66,25 @@ func (im *macImage) resolve(s *macSection, r *macReloc) (ref macRef, value uint6
 		}
 		return ref, r.sect.out.addr + r.sect.outOff + uint64(r.addend), false, nil
 	}
-	if ref, err = im.target(r.sym); err != nil || ref.imported() {
+	if ref, err = im.named(s, r, r.sym); err != nil || ref.imported() {
 		return ref, uint64(r.addend), false, err
 	}
 	value, abs, err = im.addrOf(ref)
 	return ref, value + uint64(r.addend), abs, err
+}
+
+// named is what the reference r of section s is to where it names sym.
+//
+// What __eh_frame says of a function it says of the code of its own file. A
+// weak definition that another file's replaced is in the program still, as
+// code that nothing calls, and its entry stays the entry of that code: with
+// the address of the definition that is called, the entry would describe that
+// one, with the length and the frame of this.
+func (im *macImage) named(s *macSection, r *macReloc, sym *macSymbol) (macRef, error) {
+	if s.is(machoEHFrame) && r.kind == machoRelUnsigned && sym.kind == macDefined {
+		return macRef{sym: sym}, nil
+	}
+	return im.target(sym)
 }
 
 // relocate sets the references of the section s of an object file in out,
@@ -164,7 +178,7 @@ func (im *macImage) pointer(s *macSection, r *macReloc, at []byte, place uint64,
 		return nil
 	}
 	if r.minus != nil {
-		m, err := im.target(r.minus)
+		m, err := im.named(s, r, r.minus)
 		if err != nil {
 			return err
 		}

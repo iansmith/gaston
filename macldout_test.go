@@ -1184,6 +1184,18 @@ func TestMacOSLinkOptions(t *testing.T) {
 			t.Error("with -no_adhoc_codesign the program has a signature")
 		}
 	})
+	t.Run("no table for the unwinder", func(t *testing.T) {
+		im, data := linkForTest(t, base(), files...)
+		if p := checkMacProgram(t, im, data); p.file.Section(machoUnwindInfo.name) == nil {
+			t.Fatal("the program has no __unwind_info to leave out")
+		}
+		opts := base()
+		opts.noUnwind = true
+		im, data = linkForTest(t, opts, files...)
+		if p := checkMacProgram(t, im, data); p.file.Section(machoUnwindInfo.name) != nil {
+			t.Error("with -no_compact_unwind the program has __unwind_info")
+		}
+	})
 	t.Run("entry", func(t *testing.T) {
 		opts := base()
 		opts.entry = "_other_add"

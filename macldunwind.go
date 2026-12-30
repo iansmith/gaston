@@ -27,7 +27,16 @@
 //
 // __eh_frame is a section as any other for the linker: the sections of the
 // object files one after the other, with their references set. Where the
-// entry of a function is in it is read from the result.
+// entry of a function is in it is read from the result. One thing is its
+// own: a function that an entry names is the one of the entry's own file
+// (named, in macldfixup.go).
+//
+// A weak definition that another file's replaced is in the program still, as
+// code that nothing calls, and so is what its file says of it, in both
+// sections. Apple's linker leaves the code out, and what is said of it.
+//
+// With -no_compact_unwind there is no table, and __eh_frame is all that the
+// unwinder has, as with Apple's linker.
 //
 // What the linker of a Mac does and this one does not:
 //
@@ -138,15 +147,6 @@ func (im *macImage) unwindEntries(obj *macObject) (map[*macSection][]*macUnwindE
 		}
 		relocs[r.offset] = r
 	}
-	// A weak definition that another file's replaced is code that nothing
-	// calls. What its file says of it would be said of the other one,
-	// which has its own.
-	replaced := map[macPlace]bool{}
-	for _, s := range obj.syms {
-		if s.kind == macDefined && s.weakDef && s.global() && im.link.globals[s.name] != nil && im.link.globals[s.name].def != s {
-			replaced[macPlace{s.sect, s.value}] = true
-		}
-	}
 	// An assembler names a routine of the file's own by its place: the
 	// symbol there is one that other files see rather than one of its own.
 	var named map[macPlace]*macSymbol
@@ -175,7 +175,11 @@ func (im *macImage) unwindEntries(obj *macObject) (map[*macSection][]*macUnwindE
 		default:
 			return nil, cu.errorf(at, "the entry is of '%s', which the file does not define", r.sym.name)
 		}
-		if e.sect.out == nil || replaced[macPlace{e.sect, e.off}] {
+		// An entry is of the code of its own file, also where the symbol
+		// is a weak definition that another file's replaced: the code is
+		// in the program still, and this is true of it. An entry of no
+		// code says nothing, and would stand where the next thing begins.
+		if e.sect.out == nil || e.length == 0 {
 			continue
 		}
 		if e.encoding&unwindModeMask == unwindModeDwarf {
@@ -235,9 +239,13 @@ func (im *macImage) unwindGaps(obj *macObject, entries map[*macSection][]*macUnw
 
 // collectUnwind finds what the table has, and makes its section with the size
 // that follows. A program none of whose files says anything of a function
-// has no table.
+// has no table, and one that is linked with -no_compact_unwind: its
+// unwinder has __eh_frame alone to go by.
 func (im *macImage) collectUnwind() error {
 	u := &im.unwind
+	if im.opts.noUnwind {
+		return nil
+	}
 	for _, obj := range im.link.objects {
 		entries, err := im.unwindEntries(obj)
 		if err != nil {
@@ -339,13 +347,23 @@ func (im *macImage) fillUnwind() error {
 	return nil
 }
 
-// ehPCRel8 is how a CIE of macOS says that the places in its FDEs are
-// written: as a distance from the word itself, in 8 bytes.
-const ehPCRel8 = 0x10
+const (
+	// ehPCRel8 is how a CIE of macOS says that the places in its FDEs are
+	// written: as a distance from the word itself, in 8 bytes.
+	ehPCRel8 = 0x10
+	// ehThroughGOT is how it says where the routine for the handlers is: a
+	// distance of 4 bytes to a word that holds the address.
+	ehThroughGOT = 0x9b
+)
 
 // macReadsCIE: every compiler for macOS writes where a function begins as a
-// distance of 8 bytes.
-func macReadsCIE(c ehCIE) bool { return c.begins == ehPCRel8 }
+// distance of 8 bytes, and names a routine through the table of addresses.
+// An assembler writes the routine so whatever the encoding says (asmcfi.go),
+// so with another encoding the unwinder would take the word for something
+// else; LLVM's linker refuses it too.
+func macReadsCIE(c ehCIE) bool {
+	return c.begins == ehPCRel8 && (!c.hasRoutine || c.routine == ehThroughGOT)
+}
 
 // frameEntries finds the entries of __TEXT,__eh_frame that are of functions:
 // for the address of each function, where its entry is in the section. The
@@ -364,8 +382,8 @@ func (im *macImage) frameEntries() (map[uint64]uint32, error) {
 			holds := func(s *macSection) bool {
 				return s.out != nil && fn >= s.out.addr+s.outOff && fn < s.out.addr+s.outOff+s.size
 			}
-			// A record that is of a function of another file is of a weak
-			// definition that the other file's replaced.
+			// A record that is of a function of another file is not the
+			// one that the entry of a function of this file means.
 			if in == nil || !holds(in) {
 				i := slices.IndexFunc(p.obj.sections, holds)
 				if i < 0 {
@@ -377,7 +395,8 @@ func (im *macImage) frameEntries() (map[uint64]uint32, error) {
 		})
 		switch {
 		case errors.Is(err, errEHUnread):
-			return nil, p.errorf(uint64(bad), "%v: for macOS that is version 1 or 3, with the places of functions as distances of 8 bytes", err)
+			return nil, p.errorf(uint64(bad), "%v: for macOS that is version 1 or 3, with the places of functions as distances of 8 bytes "+
+				"and a routine for the handlers found through the table of addresses (the encoding %#x)", err, ehThroughGOT)
 		case err != nil:
 			return nil, p.errorf(uint64(bad), "%v", err)
 		}

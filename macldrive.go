@@ -114,7 +114,7 @@ var macHarmlessLink = map[string]bool{
 	"-dead_strip_dylibs":  true,
 	"-search_paths_first": true, "-dynamic": true, "-demangle": true, "-pie": true, "-export_dynamic": true,
 	"-no_deduplicate": true, "-w": true, "-adhoc_codesign": true, "-no_warn_duplicate_libraries": true,
-	"-S": true, "-no_compact_unwind": true, "-no_fixup_chains": false,
+	"-S": true, "-no_fixup_chains": false,
 	// A symbol is bound to the library that the linker found it in, which
 	// is what -twolevel_namespace asks for; and a library is one piece,
 	// which is what -single_module does.
@@ -272,6 +272,8 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			opts.discardAll = true
 		case arg == "-no_adhoc_codesign":
 			opts.noSignature = true
+		case arg == "-no_compact_unwind":
+			opts.noUnwind = true
 		case arg == "-rpath":
 			if value, err = take(); err == nil {
 				opts.rpaths = append(opts.rpaths, value)

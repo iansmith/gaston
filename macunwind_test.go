@@ -730,7 +730,19 @@ func programFrames(t *testing.T, p *macProgram) map[uint64]ehRecord {
 func checkMacUnwind(t *testing.T, im *macImage, p *macProgram) {
 	t.Helper()
 	u := readUnwindTable(t, p)
+	if u != nil && im.opts.noUnwind {
+		t.Error("the program has __unwind_info, and it is linked with -no_compact_unwind")
+	}
 	frames := programFrames(t, p)
+	// No two entries of __eh_frame are of one function: a weak definition
+	// that another file's replaced keeps its own, of its own code.
+	of := map[uint64]uint64{}
+	for at, e := range frames {
+		if other, twice := of[e.begin]; twice {
+			t.Errorf("__eh_frame: the entries at %#x and %#x are both of the function at %#x", min(at, other), max(at, other), e.begin)
+		}
+		of[e.begin] = at
+	}
 	said := map[uint64]bool{}
 	for _, obj := range im.link.objects {
 		for _, s := range obj.sections {
@@ -744,8 +756,9 @@ func checkMacUnwind(t *testing.T, im *macImage, p *macProgram) {
 			for at := uint64(0); at+unwindEntryLen <= uint64(len(s.data)); at += unwindEntryLen {
 				length := uint64(binary.LittleEndian.Uint32(s.data[at+8:]))
 				encoding := binary.LittleEndian.Uint32(s.data[at+12:])
-				// The function is where the file has it, also if
-				// another file's definition is the one that is called.
+				// The function is where the file has it, also if it is
+				// a weak definition and another file's is the one that
+				// is called: its code is in the program.
 				r := relocs[at]
 				if r == nil {
 					t.Fatalf("%s: the entry at %#x of %s names no function", obj.name(), at, s)
@@ -754,7 +767,7 @@ func checkMacUnwind(t *testing.T, im *macImage, p *macProgram) {
 				if r.sym != nil {
 					in, off = r.sym.sect, r.sym.value+uint64(r.addend)
 				}
-				if in.out == nil {
+				if in.out == nil || length == 0 {
 					continue
 				}
 				start := in.out.addr + in.outOff + off
@@ -762,21 +775,14 @@ func checkMacUnwind(t *testing.T, im *macImage, p *macProgram) {
 					t.Helper()
 					t.Errorf("%s, the function at %#x of %s (%#x in the program): %s", obj.name(), off, in, start, fmt.Sprintf(format, args...))
 				}
-				replaced := slices.ContainsFunc(obj.syms, func(sym *macSymbol) bool {
-					if sym.kind != macDefined || sym.sect != in || sym.value != off || !sym.weakDef || !sym.global() {
-						return false
-					}
-					g := im.link.globals[sym.name]
-					return g != nil && g.def != sym
-				})
 				if u == nil {
-					if encoding != 0 {
+					if encoding != 0 && !im.opts.noUnwind {
 						fail("it has the encoding %#x, and the program has no table", encoding)
 					}
 					continue
 				}
 				got, ok := u.lookup(start)
-				if replaced || encoding == 0 {
+				if encoding == 0 {
 					if ok {
 						fail("the table says %+v of it, and it is code that nothing is to be said of", got)
 					}
@@ -972,6 +978,14 @@ func unwindAssembled(t *testing.T, dir, name, text string) string {
 // passes.
 var macUnwindSources = []string{"testdata/mac/unwind_throw.cc", "testdata/mac/unwind_through.c"}
 
+// macUnwindWeak is a program of two files: one has a weak definition of
+// wk(), and the other the definition that replaces it, with a frame of
+// another size.
+var macUnwindWeak = []string{
+	"int use(int *);\n__attribute__((weak)) int wk(int x) { int a[12]; a[0] = x; return use(a) + 1; }\nint main(void) { return wk(1) != 3; }\n",
+	"int use(int *p) { return p[0]; }\nint wk(int x) { int a[64]; a[0] = x; return use(a) + 2; }\n",
+}
+
 // TestMacOSUnwindPrograms links programs whose tables have every part: C++
 // with handlers around C of gaston's and of clang's, and more functions than
 // a page holds. checkMacProgram reads the table of each, LLVM's tools read
@@ -987,10 +1001,14 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 		fmt.Fprintf(&many, "int f%d(int x) { return f%d(x) + %d; }\n", i, i-1, i)
 	}
 	many.WriteString("int main(void) { return f1199(1) & 1; }\n")
-	manySrc := filepath.Join(dir, "many.c")
-	if err := os.WriteFile(manySrc, []byte(many.String()), 0o666); err != nil {
-		t.Fatal(err)
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		return path
 	}
+	manySrc := write("many.c", many.String())
 	// Assembly with a routine of its own for the handlers of a function:
 	// named in an entry that is written out, named by directives, and
 	// with a frame that only __eh_frame can describe, which then names
@@ -1007,6 +1025,26 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 	plain := asm("plain", ".text\n.globl _main\n_main: ret\n_described: ret\n ret\n.data\n.quad _main\n"+
 		".section __LD,__compact_unwind\n.quad _described\n.long 8, 0x02000000\n.quad 0, 0\n")
 	described := asm("described", handled+" .cfi_def_cfa_register w19\n"+routine)
+	// A function of the assembly of a C file, with a frame that only
+	// __eh_frame can describe.
+	inC := write("inc.c", `__asm__(".text\n.globl _tramp\n_tramp:\n .cfi_startproc\n stp x29, x30, [sp, #-16]!\n .cfi_def_cfa_offset 16\n"
+	" .cfi_offset w29, -16\n .cfi_offset w30, -8\n mov w0, #0\n ldp x29, x30, [sp], #16\n ret\n .cfi_endproc\n");
+int tramp(void);
+int main(void) { return tramp(); }
+`)
+	// A weak definition with a frame of its own size, and the definition
+	// of another file that replaces it.
+	weak := write("weak.c", macUnwindWeak[0])
+	strong := write("strong.c", macUnwindWeak[1])
+	// A weak name for code that has a name of its own, which stays in use
+	// when another file's replaces the weak one.
+	alias := asm("alias", ".text\n.globl _main\n_main:\n .cfi_startproc\n stp x29, x30, [sp, #-16]!\n .cfi_def_cfa_offset 16\n bl _impl\n"+
+		" ldp x29, x30, [sp], #16\n mov w0, #0\n ret\n .cfi_endproc\n.weak_definition _w\n.globl _w\n_impl:\n_w:\n .cfi_startproc\n"+
+		" sub sp, sp, #16\n .cfi_def_cfa_offset 16\n add sp, sp, #16\n ret\n .cfi_endproc\n.data\n.quad _main\n")
+	replaces := asm("replaces", ".text\n.globl _w\n_w:\n .cfi_startproc\n ret\n .cfi_endproc\n")
+	// A function of no bytes, before code that nothing is said of.
+	empty := asm("empty", ".text\n.globl _main\n_main:\n .cfi_startproc\n mov w0, #0\n ret\n .cfi_endproc\n"+
+		"_none:\n .cfi_startproc\n .cfi_endproc\n_unsaid:\n ret\n.data\n.quad _main\n")
 	gaston, throws := abiGastonMachO(t), obj(abiClangMachO("-O2"), macUnwindSources[0])
 	for _, tt := range []struct {
 		name  string
@@ -1015,15 +1053,24 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 		// What the table is to have: pages, routines, and functions with
 		// a table of handlers.
 		pages, routines, lsdas int
+		// LLVM's linker says something else, and is not asked.
+		alone bool
 	}{
-		{"through gaston's C", []string{throws, obj(gaston, macUnwindSources[1])}, []string{"c++"}, 1, 1, 3},
-		{"through clang's C", []string{throws, obj(abiClangMachO("-O0"), macUnwindSources[1])}, []string{"c++"}, 1, 1, 3},
-		{"through clang's C, optimized", []string{throws, obj(abiClangMachO("-O2"), macUnwindSources[1])}, []string{"c++"}, 1, 1, 3},
-		{"many functions", []string{obj(gaston, manySrc)}, nil, 3, 0, 0},
-		{"a routine of the program's own", []string{entry}, nil, 1, 1, 0},
-		{"a routine and a table by directives", []string{directive}, nil, 1, 1, 1},
-		{"a routine and a table that __eh_frame names", []string{described}, nil, 1, 0, 0},
-		{"an entry without the attribute", []string{plain}, nil, 1, 0, 0},
+		{"through gaston's C", []string{throws, obj(gaston, macUnwindSources[1])}, []string{"c++"}, 1, 1, 3, false},
+		{"through clang's C", []string{throws, obj(abiClangMachO("-O0"), macUnwindSources[1])}, []string{"c++"}, 1, 1, 3, false},
+		{"through clang's C, optimized", []string{throws, obj(abiClangMachO("-O2"), macUnwindSources[1])}, []string{"c++"}, 1, 1, 3, false},
+		{"many functions", []string{obj(gaston, manySrc)}, nil, 3, 0, 0, false},
+		{"a routine of the program's own", []string{entry}, nil, 1, 1, 0, false},
+		{"a routine and a table by directives", []string{directive}, nil, 1, 1, 1, false},
+		{"a routine and a table that __eh_frame names", []string{described}, nil, 1, 0, 0, false},
+		{"an entry without the attribute", []string{plain}, nil, 1, 0, 0, false},
+		{"a function of the assembly of a C file", []string{obj(gaston, inC)}, nil, 1, 0, 0, false},
+		{"a weak definition that is replaced", []string{obj(gaston, weak), obj(gaston, strong)}, nil, 1, 0, 0, false},
+		// The code keeps what its file says of it under its other name.
+		// Apple's linker says nothing of it then, and LLVM's has the other
+		// name for the definition that replaces the weak one.
+		{"a weak name that is replaced, of code with another name", []string{alias, replaces}, nil, 1, 0, 0, true},
+		{"a function of no bytes", []string{empty}, nil, 1, 0, 0, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			prog := filepath.Join(dir, strings.ReplaceAll(tt.name, " ", "_")+".prog")
@@ -1052,6 +1099,9 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 				t.Fatal(err)
 			}
 			llvmReads(t, prog, []string{"llvm-objdump", "--macho", "--unwind-info"}, []string{"llvm-objdump", "--dwarf=frames"})
+			if tt.alone {
+				return
+			}
 			macLD(t, append(lld, tt.files...)...)
 			sameLines(t, "what the table says of each function (gaston's linker, LLVM's)", unwindLines(t, prog), unwindLines(t, prog+".lld"))
 		})
@@ -1085,6 +1135,9 @@ func TestMacOSUnwindErrors(t *testing.T) {
 		{"the linker's section", main + ".section __TEXT,__unwind_info\n.long 1\n", "section __TEXT,__unwind_info is the linker's to make"},
 		{"a description that is cut short", main + frames + ".long 100, 0\n", "a record of 100 bytes, which does not fit"},
 		{"a description of nothing shared", main + frames + ".long 12, 64, 0, 0\n", "the record of a function refers to none that it shares"},
+		{"a routine that is not found through the table of addresses", main + ".globl _routine\n_routine:\n .cfi_startproc\n" +
+			" .cfi_personality 27, _routine\n .cfi_def_cfa_register w19\n ret\n .cfi_endproc\n",
+			"a routine for the handlers found through the table of addresses (the encoding 0x9b)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			obj := unwindAssembled(t, dir, fmt.Sprintf("e%d", i), tt.text)
