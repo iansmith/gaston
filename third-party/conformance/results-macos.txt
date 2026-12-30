@@ -1925,7 +1925,7 @@ tinycc/08_while PASS
 tinycc/09_do_while PASS
 tinycc/100_c99array-decls SKIP-REF
 tinycc/101_cleanup SKIP-REF
-tinycc/102_alignas WRONG-OUTPUT
+tinycc/102_alignas SKIP-FEATURE
 tinycc/103_implicit_memmove PASS
 tinycc/104_inline SKIP-REF
 tinycc/105_local_extern PASS
@@ -2056,7 +2056,7 @@ tinycc/91_ptr_longlong_arith32 PASS
 tinycc/92_enum_bitfield PASS
 tinycc/93_integer_promotion PASS
 tinycc/94_generic PASS
-tinycc/95_bitfields WRONG-OUTPUT
+tinycc/95_bitfields PASS
 tinycc/95_bitfields_ms SKIP-FEATURE
 tinycc/96_nodata_wanted SKIP-REF
 tinycc/97_utf8_string_literal PASS
