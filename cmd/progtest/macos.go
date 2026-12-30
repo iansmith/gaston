@@ -13,6 +13,10 @@ package main
 // reason. The baseline is a file of its own, results-macos.txt.
 
 import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -72,9 +76,13 @@ var macChanges = map[string]func(p *program){
 		// POSIX took chroot out, and with _XOPEN_SOURCE=700 the headers of
 		// macOS do not declare it.
 		p.bins = slices.DeleteFunc(p.bins, func(b binary) bool { return b.name == "chroot" })
-		// ed copies the name of its file onto itself with strcpy, which is
-		// undefined, and the C library of macOS stops the program for it.
-		p.steps = slices.DeleteFunc(p.steps, func(s step) bool { return s.argv[0] == "./ed" })
+		// Three tools do what is undefined, and the program of cc is stopped
+		// for it on a Mac: ed copies the name of its file onto itself with
+		// strcpy, which the C library checks, and sha224sum and
+		// sha512-224sum write a longer digest into their buffer on the stack,
+		// which clang guards.
+		stopped := []string{"./ed", "./sha224sum", "./sha512-224sum"}
+		p.steps = slices.DeleteFunc(p.steps, func(s step) bool { return slices.Contains(stopped, s.argv[0]) })
 	},
 	"pdpmake": func(p *program) {
 		p.cflags = append(p.cflags, macStatTimes...)
@@ -110,6 +118,16 @@ var macChanges = map[string]func(p *program){
 		// configure has -pthread among the flags there, with which clang
 		// defines _REENTRANT: <math.h> declares lgamma_r under it.
 		p.cflags = append(p.cflags, "-DHAVE___EXP10=1", "-D_DARWIN_C_SOURCE=1", "-D_REENTRANT")
+		// jq-run.jq calls every function of libm that jq has with musl, and
+		// jq stops at one that it was built without.
+		setup := p.setup
+		p.setup = func(src, workloads, work string) error {
+			if err := setup(src, workloads, work); err != nil {
+				return err
+			}
+			return cut(filepath.Join(work, "jq-run.jq"), " pow10: [$xs[] | pow10],", " significand: [$xs[] | significand],",
+				` "drem",`, " drem($a; $b),")
+		}
 	},
 	"ltm":       ltmForMac,
 	"ltm-32bit": ltmForMac,
@@ -121,6 +139,22 @@ func ltmForMac(p *program) {
 	for i := range p.bins {
 		p.bins[i].sources = append(slices.Clone(p.bins[i].sources), ltmUnused)
 	}
+}
+
+// cut takes each of the texts out of a file, once, and fails for one that is
+// not there.
+func cut(path string, texts ...string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	for _, t := range texts {
+		if bytes.Count(data, []byte(t)) != 1 {
+			return fmt.Errorf("%s: not once in the file: %q", path, t)
+		}
+		data = bytes.Replace(data, []byte(t), nil, 1)
+	}
+	return os.WriteFile(path, data, 0o644)
 }
 
 // macPrograms is the programs for macOS, made of the list for Linux.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -209,6 +210,50 @@ func TestMacChangesLeaveLinux(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestMacJqWorkload: the workload of jq for macOS is the one for Linux
+// without the three functions that jq has not there.
+func TestMacJqWorkload(t *testing.T) {
+	for _, p := range macPrograms() {
+		if p.name != "jq" {
+			continue
+		}
+		src, work := t.TempDir(), t.TempDir()
+		for _, f := range []string{"tests/x", "src/builtin.jq"} {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(src, f)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(src, f), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		workloads, err := filepath.Abs("../../third-party/programs/workloads")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.setup(src, workloads, work); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(work, "jq-run.jq"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		whole, err := os.ReadFile(filepath.Join(workloads, "jq-run.jq"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{"pow10", "significand", "drem"} {
+			if bytes.Contains(got, []byte(f)) || !bytes.Contains(whole, []byte(f)) {
+				t.Errorf("%s: in the workload for macOS: %v", f, bytes.Contains(got, []byte(f)))
+			}
+		}
+		if len(got) >= len(whole) || bytes.Count(got, []byte("\n")) != bytes.Count(whole, []byte("\n")) {
+			t.Errorf("%d bytes of %d, and not the same lines", len(got), len(whole))
+		}
+		return
+	}
+	t.Fatal("jq is not in the list for macOS")
 }
 
 // describe is what of a list of programs can be printed and compared: all
