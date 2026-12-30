@@ -54,6 +54,7 @@ type options struct {
 	linkerVersion bool     // -Wl,--version
 	linkVerbose   bool     // -Wl,--verbose
 	archGiven     bool     // -march=, which -mcpu= does not change
+	cpuGiven      bool     // -mcpu=
 	noA53Fix      bool     // -mno-fix-cortex-a53-843419
 	a53Fix        *a53Fix  // -Wl,--fix-cortex-a53-843419, whatever -m says
 	relocatable   bool     // -r: the output is an object (relink.go)
@@ -71,6 +72,7 @@ type options struct {
 	link          linkRequest // dynopt.go
 	target        targetOptions // target.go
 	plan          *linkPlan
+	macPlan       macLinkOptions // the link of a command for macOS (macldrive.go)
 }
 
 // valueOption is an option that takes a value, joined to it or separate.
@@ -291,7 +293,8 @@ next:
 	}
 	if targetSystem.format == formatMachO {
 		// The linker of a Mac has options of its own (macldrive.go).
-		if _, err := o.macLinkPlan(); err != nil {
+		var err error
+		if o.macPlan, err = o.macLinkPlan(); err != nil {
 			return nil, err
 		}
 	} else if err := o.linkerOptions(o.linkerArgs); err != nil {

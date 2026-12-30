@@ -419,7 +419,7 @@ that programs name it by (`LC_ID_DYLIB`).
 | `-unexported_symbols_list FILE`, `-unexported_symbol NAME` | These are not exported |
 | `-headerpad_max_install_names` | Room after the load commands for every name of a library to grow to 1024 bytes, which `install_name_tool` needs |
 | `-single_module`, `-twolevel_namespace` | Nothing: it is what the linker does |
-| `-flat_namespace` | Refused |
+| `-flat_namespace` | A warning: the symbols stay bound as without it (see "The command as build systems use it") |
 
 `macdyn_test.go` has the tests, and `dyn.h` says what the test program is: two
 libraries, of which one uses the other and exports by a list; a plug-in in two
@@ -453,6 +453,62 @@ closes them, and asks `dlsym` what it finds.
 - `TestMacOSRunFramework`: a program that calls CoreFoundation, linked with
   `-framework CoreFoundation`.
 
+## The command as build systems use it
+
+A program is built for macOS by setting `CC`, and what then runs the compiler
+is libtool, autoconf, CMake or Meson, each with rules for "darwin" (#157;
+`macldrive.go`, `identity.go`, `sdk.go`).
+
+| What a build passes or asks | What gaston does |
+|---|---|
+| `-arch arm64`, `-mmacosx-version-min=`, `-isysroot`, `-iframework`, `-F`, `-framework`, `-dead_strip`, `-Wl,-dead_strip_dylibs`, `-Wl,-search_paths_first`, `-Wl,-rpath,`, `-Wl,-x`, `-Wl,-S`, `-fno-common`, `-pthread`, `-Qunused-arguments` | Taken, as before or with nothing to do |
+| `-Wl,-force_load,ARCHIVE`, `-all_load` | Every member of the archive, or of every archive, is taken: how libtool puts one library into another. Such a link may have no other file |
+| `-flat_namespace`, and with it `-undefined suppress` | A warning, and `-undefined dynamic_lookup`: a libtool from before macOS 11 passes the pair for every library. A symbol stays bound to the library that the linker found it in |
+| `-ObjC`, `-fobjc-*` | Refused by name: there is no Objective-C |
+| `-Wl,-soname`, `-Wl,--version-script`, `-Wl,-z,`, `-Wl,--dynamic-linker`, and every option with two dashes | Refused as an option of the linkers for Linux, in the words of Apple's linker (`ld: unknown option:`) and with what a Mac has in its place |
+| No `-mcpu=` | The processor is apple-m1, as with clang, and `__ARM_FEATURE_ATOMICS`, `__ARM_FEATURE_CRC32`, `__ARM_FEATURE_AES` and the others say what it has. `-mcpu=apple-m1`, `apple-m2` and `apple-m3` are names for macOS only |
+| `--version`, `-v` | A compiler that takes GCC's options, for macOS, with threads |
+| `-Wl,--version` | Refused as Apple's linker refuses it. Meson asks this first, and takes a linker that answers for GNU ld |
+| `-Wl,-v` | `@(#)PROGRAM:gaston  PROJECT:ld-1115.7.3`, the form by which Meson knows a linker with Apple's options and its version, and a line that says whose linker it is |
+| `-print-search-dirs` | The directories of the SDK that a library is looked for in, as libtool reads them |
+| `-print-libgcc-file-name`, `-print-file-name=` | clang's archive of routines, and a file of the SDK's libraries |
+| `-v --help` | The options, `-isysroot` and `-mmacosx-version-min=` among them, which CMake looks for there |
+
+**clang's archive.** The `cc` of a Mac links every program with
+`libclang_rt.osx.a`, after the libraries: the quotient of two complex numbers
+is in it, and more that clang's code calls and libSystem has not. gaston's
+object files need nothing of it, but a build may link clang's. The archive is
+not in the SDK but in the toolchain that the SDK belongs to
+(`macRuntimeArchive`), and the linker reads it only when a symbol is still
+missing after everything else. `-nostdlib` and `-nodefaultlibs` leave it out,
+as with `cc`.
+
+The tests are in `macdriver_test.go`.
+
+- `TestMacOSDriverOptions` is the rule of `TestDriverOptions` for this target:
+  an option is obeyed, has nothing to do, is warned about once, or is an
+  error. On a Mac each row that says so is given to clang too, which must
+  take or refuse it as gaston does.
+- `TestMacOSProbes` asks what build systems ask, and reads the two answers
+  about the linker as Meson reads them.
+- `TestMacOSForceLoad`, `TestMacOSRuntimeArchive` and
+  `TestMacOSDefaultProcessor` need no Mac either.
+- On a Mac, `TestMacOSAppleTools` runs the tools that a build has around the
+  compiler on what gaston wrote: `ar`, `ranlib` and `libtool` make archives of
+  its object files, and it links them; `cc` links the archive of gaston's own
+  `-ar`; `nm`, `otool` and `lipo` read its files; after `strip` and
+  `install_name_tool` they still run, and `codesign` still takes them.
+- `TestMacOSRunClangRuntime`: gaston names the archive that clang names, and
+  links an object file of clang's that calls into it.
+- `TestMacOSBuildCMake` and `TestMacOSBuildMeson` configure, build and test a
+  project of two C files (`buildsys/`) with `CC="gaston
+  --target=arm64-apple-macos"`: a library, a plug-in, an archive and two
+  programs. CMake takes gaston for GNU 13.3.0, and Meson finds the linker
+  `ld64 1115.7.3`.
+
+Real packages are built by `cmd/buildsys -macos`
+(`third-party/programs/README.md`).
+
 ## The files
 
 | File | What it is |
@@ -477,6 +533,7 @@ closes them, and asks `dlsym` what it finds.
 | `runtime_main.c`, `runtime_other.c`, `runtime.h`, `runtime.want` | What a program has at run time without having written it: 128 bits, `long double`, complex numbers, jumps, atomic operations in four threads, what a compiler asks the C library for. Two files that two compilers may compile, and what the program prints. |
 | `runtime_hooks.c`, `runtime_hooks.want` | A program whose functions report as they start and end (`-finstrument-functions`). |
 | `dyn.h`, `dyn_inner.c`, `dyn_outer.c`, `dyn_outer.exp`, `dyn_plugin.c`, `dyn_main.c`, `dyn.want` | Two libraries, a plug-in and the program that uses them; the list of what one library exports; and what the program prints. |
+| `buildsys/` | A project of two C files with its description for each of the two build systems, CMake and Meson: what it asks the compiler, and the kinds of file that it has it link. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 | `asm/objects.txt` | Assembly for macOS, a case to a line, with the digest of the object file that clang 18 makes of it, or `refused`. Not written by hand but for the cases: `GASTON_UPDATE_MAC_ASM=1` fills the digests in. |
 | `asm/compiled.c` | A C file for clang to compile to assembly, which gaston assembles. |
@@ -508,8 +565,8 @@ These come with the tickets that make something for them to test.
   declarations their availability at once (`API_AVAILABLE_BEGIN`), is not
   read: a function that came with a later macOS is then referred to as any
   other. Nor is the spelling in brackets, `[[clang::weak_import]]`.
-- gaston's driver does not look for clang's own archive
-  (`libclang_rt.osx.a`), so an object file of clang's that needs it links
-  with gaston only when the archive is named (#157).
+- A flat namespace (`-flat_namespace`), in which a symbol is bound to
+  whichever library has the name when the program runs.
+- Objective-C: its files, `-ObjC` and `-fobjc-*`.
 - A mode of `cmd/conformance` for this target, with clang as the reference and
   a baseline of its own (#159).

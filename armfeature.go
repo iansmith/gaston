@@ -13,6 +13,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -185,15 +186,35 @@ func archTarget(name string) armTarget {
 	return t.implied()
 }
 
+// appleCPUs are the processors of Macs by the names that clang has for them
+// (gcc has none), each with its architecture and what it has of a later one.
+// apple-m1 is what clang makes code for when a command for macOS names no
+// processor: the oldest that macOS on arm64 runs on.
+var appleCPUs = map[string]struct{ arch, later string }{
+	"apple-m1": {"armv8.4-a+aes+sha3+fp16+fp16fml", "frintts bti"},
+	"apple-m2": {"armv8.6-a+aes+sha3+fp16+fp16fml", ""},
+	"apple-m3": {"armv8.6-a+aes+sha3+fp16+fp16fml", ""},
+}
+
+// macDefaultCPU is the processor of a command for macOS that names none.
+const macDefaultCPU = "apple-m1"
+
 // cpuTarget returns the architecture of a processor.
 func cpuTarget(name string) armTarget {
 	if name == "native" {
 		return nativeTarget()
 	}
-	arch, extensions, _ := strings.Cut(armCPUs()[name], "+")
+	spec, later := armCPUs()[name], ""
+	if apple, ok := appleCPUs[name]; ok {
+		spec, later = apple.arch, apple.later
+	}
+	arch, extensions, _ := strings.Cut(spec, "+")
 	t := archTarget(arch)
 	if extensions != "" {
 		t, _ = t.extended("+" + extensions)
+	}
+	for _, f := range strings.Fields(later) {
+		t.has |= armSets().on[f]
 	}
 	return t
 }
@@ -208,6 +229,10 @@ var linuxFeatures = map[string]string{
 
 // nativeTarget returns the architecture of the processor that gaston runs on.
 func nativeTarget() armTarget {
+	if runtime.GOOS == "darwin" {
+		// Which Mac it is, is not asked: each has what the first has.
+		return cpuTarget(macDefaultCPU)
+	}
 	t := archTarget("armv8-a")
 	info, err := os.ReadFile("/proc/cpuinfo")
 	if err != nil {
@@ -282,7 +307,11 @@ func (o *options) machineArch(option, value string) {
 	switch {
 	case option == "arch":
 		t, o.archGiven = archTarget(name), true
-	case option == "cpu" && !o.archGiven:
+	case option == "cpu":
+		o.cpuGiven = true
+		if o.archGiven {
+			return
+		}
 		t = cpuTarget(name)
 	default:
 		return
@@ -420,7 +449,10 @@ func (t armTarget) targetAttribute(s string) (_ armTarget, errs []string) {
 		}
 		switch {
 		case (name == "arch" || name == "cpu" || name == "tune") && given:
-			if first == "native" || !slices.Contains(strings.Fields(list), first) || name == "tune" && first != value {
+			// The processors of Macs have names for macOS, as with -mcpu=.
+			_, apple := appleCPUs[first]
+			known := slices.Contains(strings.Fields(list), first) || apple && name != "arch" && targetSystem.macos
+			if first == "native" || !known || name == "tune" && first != value {
 				return t, []string{fmt.Sprintf("invalid name '%s' in 'target(\"%s=\")' pragma or attribute", value, name), invalid}
 			}
 			switch name {

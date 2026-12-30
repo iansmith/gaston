@@ -20,7 +20,8 @@ import (
 	"strings"
 )
 
-const (
+// For macOS they are others (macos.go).
+var (
 	configBaseline = "third-party/programs/buildsys-config.txt"
 	configRefs     = "third-party/programs/config"
 )
@@ -46,7 +47,8 @@ var (
 	defsOption = regexp.MustCompile(`-D([A-Za-z_]\w*)=((?:\\.|[^ \\])*)`)
 	// -mno-outline-atomics keeps out a part of libgcc.a that needs glibc.
 	// cc-musl is what workloads/buildsys-python-config.sh calls the reference by.
-	compilers = regexp.MustCompile(`[^ "'=]*/(gaston -musl( --sysroot=[^ "']*)?|musl-gcc -mno-outline-atomics|musl-gcc-static|musl-gcc -static|cc-musl)`)
+	// For macOS: gaston with its target, and the cc of the Mac.
+	compilers = regexp.MustCompile(`[^ "'=]*/(gaston -musl( --sysroot=[^ "']*)?|musl-gcc -mno-outline-atomics|musl-gcc-static|musl-gcc -static|cc-musl|gaston --target=arm64-apple-macos|usr/bin/cc\b)`)
 )
 
 // noise are the answers that say nothing about the compiler.
@@ -273,7 +275,7 @@ func readConfigBaseline(path string) (lines, causes map[string]string, err error
 
 func formatDifferences(found []difference, causes map[string]string) string {
 	var b strings.Builder
-	b.WriteString("# Where configure answers gaston -musl otherwise than the reference compiler:\n" +
+	b.WriteString("# Where configure answers gaston " + target + " otherwise than the reference compiler:\n" +
 		"# package, kind, name, gaston's answer, the reference's (- for none), cause.\n" +
 		"# Written by cmd/buildsys.\n")
 	for _, d := range found {

@@ -11,6 +11,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -27,10 +28,18 @@ func (o *options) macDriverOption(arg string, take func() (string, error)) (bool
 			return true, err
 		}
 		o.passToLinker(arg, value)
-	case "-dead_strip", "-dynamiclib", "-bundle", "-all_load", "-ObjC", "-dynamic", "-flat_namespace",
+	case "-dead_strip", "-dynamiclib", "-bundle", "-all_load", "-dynamic", "-flat_namespace",
 		"-twolevel_namespace", "-single_module", "-headerpad_max_install_names":
 		o.passToLinker(arg)
+	case "-Qunused-arguments":
+		// clang's: no warning for an option that this command has no use
+		// for, like -L where nothing is linked. gaston has none of those.
+	case "-ObjC", "-ObjC++":
+		return true, fmt.Errorf("%s: %s", arg, noObjectiveC)
 	default:
+		if strings.HasPrefix(arg, "-fobjc-") || strings.HasPrefix(arg, "-fno-objc-") {
+			return true, fmt.Errorf("%s: %s", arg, noObjectiveC)
+		}
 		if !strings.HasPrefix(arg, "-weak-l") {
 			return false, nil
 		}
@@ -38,6 +47,63 @@ func (o *options) macDriverOption(arg string, take func() (string, error)) (bool
 	}
 	o.target.sdkArg = arg
 	return true, nil
+}
+
+// noObjectiveC is why an option about Objective-C is refused: a build that
+// passes one has files in that language, or libraries of them.
+const noObjectiveC = "gaston compiles C and has no Objective-C"
+
+// macGNULink are options of the linkers for Linux (GNU ld, and those that
+// take its options) that the commands of a build for Linux have, each with
+// what the linker of a Mac has in its place, if anything. An option that
+// begins with two dashes is one of them whether or not it is here: Apple's
+// linker has none.
+var macGNULink = map[string]string{
+	"soname": "-install_name names a library", "h": "-install_name names a library",
+	"version-script":        "-exported_symbols_list says what a library exports",
+	"dynamic-linker":        "a program for macOS is loaded by /usr/lib/dyld and by nothing else",
+	"z":                     "",
+	"version":               "-v says what the linker is",
+	"as-needed":             "-dead_strip_dylibs leaves out a library that nothing is used of",
+	"no-as-needed":          "",
+	"gc-sections":           "-dead_strip leaves out what nothing refers to",
+	"start-group":           "the linker of a Mac looks through the archives until nothing more is found in them",
+	"end-group":             "the linker of a Mac looks through the archives until nothing more is found in them",
+	"whole-archive":         "-force_load <archive> and -all_load take every member",
+	"no-whole-archive":      "-force_load <archive> and -all_load take every member",
+	"Bstatic":               "",
+	"Bdynamic":              "",
+	"Bsymbolic":             "a library for macOS binds its own symbols to itself as it is",
+	"export-dynamic":        "-export_dynamic",
+	"E":                     "-export_dynamic",
+	"build-id":              "",
+	"hash-style":            "",
+	"no-undefined":          "-undefined error, which is what the linker does anyway",
+	"allow-shlib-undefined": "-undefined dynamic_lookup",
+	"enable-new-dtags":      "",
+	"rpath-link":            "",
+	"exclude-libs":          "",
+	"retain-symbols-file":   "-exported_symbols_list says what a library exports",
+	"O1":                    "", "O2": "",
+}
+
+// macGNUOption says of an option that the linker for macOS does not know
+// whether it is one of the linkers for Linux, and the error for it if so. It
+// has the words by which Apple's linker refuses the option: Meson knows from
+// them, in what "-Wl,--version" answers, that the linker is Apple's kind, and
+// asks again with -v. And it does not have the name of the other kind, which
+// Meson looks for too.
+func macGNUOption(arg string) error {
+	name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+	hint, known := macGNULink[name]
+	if !known && !strings.HasPrefix(arg, "--") {
+		return nil
+	}
+	if hint != "" {
+		hint = "; " + hint
+	}
+	return fmt.Errorf("linker option '%s': it is one of the linkers for Linux, and the linker for macOS takes the "+
+		"options of Apple's (ld: unknown option: %s)%s", arg, arg, hint)
 }
 
 // macHarmlessLink are the options of the linker of a Mac that change nothing
@@ -69,6 +135,9 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 	}
 	// libraryOnly is the first option that says something of a library,
 	// for the error where the command makes none.
+	// flat is -flat_namespace, and flatOnly what the command says that the
+	// linker of a Mac takes with it only.
+	flat, flatOnly := false, ""
 	libraryOnly := ""
 	ofLibrary := func(arg string) {
 		if libraryOnly == "" {
@@ -153,6 +222,14 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			if value, err = take(); err == nil {
 				opts.inputs = append(opts.inputs, macInput{file: value, weak: arg == "-weak_library"})
 			}
+		case arg == "-force_load":
+			if value, err = take(); err == nil {
+				opts.inputs = append(opts.inputs, macInput{file: value, all: true})
+			}
+		case arg == "-all_load":
+			opts.allLoad = true
+		case arg == "-v":
+			o.linkerVersion = true
 		case strings.HasPrefix(arg, "-weak-l") && len(arg) > len("-weak-l"):
 			opts.inputs = append(opts.inputs, macInput{lib: arg[len("-weak-l"):], weak: true})
 		case strings.HasPrefix(arg, "-needed-l") && len(arg) > len("-needed-l"):
@@ -175,14 +252,19 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 			if value, err = take(); err != nil {
 				break
 			}
+			flatOnly = ""
 			switch value {
 			case "error":
 				opts.dynamicLookup = false
 			case "dynamic_lookup":
 				opts.dynamicLookup = true
+			case "suppress", "warning":
+				// What a libtool that does not know the versions of
+				// macOS after 10 passes, with -flat_namespace.
+				opts.dynamicLookup, flatOnly = true, "-undefined "+value
 			default:
-				err = fmt.Errorf("linker option '-undefined %s': not supported: a symbol that nothing defines is an error, "+
-					"or with dynamic_lookup is looked for when the program runs", value)
+				err = fmt.Errorf("linker option '-undefined %s': the value is error, dynamic_lookup, or with "+
+					"-flat_namespace suppress or warning", value)
 			}
 		case arg == "-s":
 			opts.strip = true
@@ -254,23 +336,60 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 		case arg == "-unexported_symbol":
 			err = symbols(&opts.exportNot, false)
 		case arg == "-flat_namespace":
-			err = fmt.Errorf("linker option '-flat_namespace': not supported: a symbol is bound to the library that the linker " +
-				"found it in, and not to whichever library has the name when the program runs")
+			flat = true
+		case arg == "-ObjC":
+			err = fmt.Errorf("linker option '-ObjC': %s", noObjectiveC)
 		case arg == "-r":
 			err = fmt.Errorf("linker option '-r': an object file is not made from others for macOS")
 		case macHarmlessLink[arg]:
 		default:
-			err = fmt.Errorf("linker option '%s': not one that gaston's linker for macOS knows", arg)
+			if err = macGNUOption(arg); err == nil {
+				err = fmt.Errorf("linker option '%s': not one that gaston's linker for macOS knows", arg)
+			}
 		}
 		if err != nil {
 			return opts, err
 		}
+	}
+	switch {
+	case flat:
+		o.note("-flat_namespace: a symbol stays bound to the library that the linker found it in, as without the option, " +
+			"and not to whichever library has the name when the program runs")
+	case flatOnly != "":
+		return opts, fmt.Errorf("linker option '%s': only with -flat_namespace; -undefined dynamic_lookup leaves a symbol "+
+			"that nothing defines to be looked for when the program runs", flatOnly)
 	}
 	if libraryOnly != "" && opts.kind != macDylibFile {
 		return opts, fmt.Errorf("linker option '%s': it says something of a library, and the command makes a %s (-dynamiclib makes a library)",
 			libraryOnly, opts.kind)
 	}
 	return opts.settled()
+}
+
+// noInputs reports whether the command names no file. For macOS the files of
+// a link may all come by options of the linker: libtool makes a library of
+// nothing but the archives of other directories, each after -force_load.
+func (o *options) noInputs() bool {
+	return len(o.inputs) == 0 && !slices.ContainsFunc(o.macPlan.inputs, func(in macInput) bool { return in.file != "" })
+}
+
+// macLinkSDK is the SDK that a link of the command looks for the libraries
+// of the system in: what -syslibroot names; else that of the headers; else
+// what -isysroot names, since -nostdinc keeps the headers of an SDK away and
+// not its libraries; else the one that is found.
+func (o *options) macLinkSDK() (dir string, version osVersion, err error) {
+	switch dir := o.target.isysroot; {
+	case o.macPlan.sysroot != "":
+		return o.macPlan.sysroot, o.macPlan.sdk, nil
+	case macHeaders.dir != "":
+		return macHeaders.dir, macHeaders.version, nil
+	case dir != "" && isDir(dir):
+		return dir, sdkVersion(dir), nil
+	case dir != "":
+		return "", osVersion{}, fmt.Errorf("-isysroot %s: there is no such directory", dir)
+	}
+	sdk, err := findMacSDK("")
+	return sdk.dir, sdk.version, err
 }
 
 // macLibraryVersion reads a version of a library, as -current_version takes
@@ -302,32 +421,18 @@ func macLibraryVersion(text string) (uint32, error) {
 // compiled are the object files that the command made itself, by the name of
 // the input that each is of.
 func (o *options) linkMacOS(outFile string, compiled map[string][]byte) error {
-	opts, err := o.macLinkPlan()
-	if err != nil {
-		return err
-	}
+	opts := o.macPlan // as parseArgs read it
 	if o.relocatable {
 		return fmt.Errorf("--target=%s: -r: an object file is not made from others for macOS", macosTargetName)
 	}
 	opts.warn = func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "gaston: warning: linker: %s\n", fmt.Sprintf(format, args...))
 	}
-	// -nostdinc keeps the headers of the SDK away, and not its libraries.
-	// What -isysroot names is where the libraries are, whether or not it has
-	// headers too.
-	switch dir := o.target.isysroot; {
-	case opts.sysroot != "":
-	case dir != "" && isDir(dir):
-		opts.sysroot, opts.sdk = dir, sdkVersion(dir)
-	case dir != "":
-		return fmt.Errorf("-isysroot %s: there is no such directory", dir)
-	default:
-		sdk, err := findMacSDK("")
-		if err != nil {
-			return err
-		}
-		opts.sysroot, opts.sdk = sdk.dir, sdk.version
+	var err error
+	if opts.sysroot, opts.sdk, err = o.macLinkSDK(); err != nil {
+		return err
 	}
+	opts.runtime = !opts.noSystem // as with cc
 	for i := range opts.inputs {
 		if data, ok := compiled[opts.inputs[i].file]; ok && opts.inputs[i].file != "" {
 			opts.inputs[i].data = data

@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -219,9 +218,8 @@ func runPairings(t *testing.T, srcs []string, wantFile string) {
 	runPairingsOf(t, []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")}, srcs, wantFile)
 }
 
-// runPairingsOf is runPairings with the compilers ccs, and with forGaston
-// after the two files where gaston links them.
-func runPairingsOf(t *testing.T, ccs []abiCC, srcs []string, wantFile string, forGaston ...string) {
+// runPairingsOf is runPairings with the compilers ccs.
+func runPairingsOf(t *testing.T, ccs []abiCC, srcs []string, wantFile string) {
 	t.Helper()
 	want, err := os.ReadFile(wantFile)
 	if err != nil {
@@ -241,7 +239,7 @@ func runPairingsOf(t *testing.T, ccs []abiCC, srcs []string, wantFile string, fo
 	for i, first := range ccs {
 		for j, second := range ccs {
 			t.Run(first.name+"_with_"+second.name, func(t *testing.T) {
-				printsWhenLinked(t, string(want), forGaston, objs[i][0], objs[j][1])
+				printsWhenLinked(t, string(want), objs[i][0], objs[j][1])
 			})
 		}
 	}
@@ -258,17 +256,16 @@ func runEach(t *testing.T, ccs []abiCC, src, want string, more ...string) {
 			if err := cc.compile(src, obj); err != nil {
 				t.Fatal(err)
 			}
-			printsWhenLinked(t, want, nil, append([]string{obj}, more...)...)
+			printsWhenLinked(t, want, append([]string{obj}, more...)...)
 		})
 	}
 }
 
 // printsWhenLinked links the files, with the options among them, by the cc
-// of the Mac and by gaston, which is given forGaston too: both programs print
-// want.
-func printsWhenLinked(t *testing.T, want string, forGaston []string, args ...string) {
+// of the Mac and by gaston: both programs print want.
+func printsWhenLinked(t *testing.T, want string, args ...string) {
 	t.Helper()
-	for _, prog := range linkedWith(t, t.TempDir(), forGaston, args...) {
+	for _, prog := range linkedWith(t, t.TempDir(), args...) {
 		if got := runProgram(t, prog); got != want {
 			t.Errorf("%s: not what is wanted: %s", filepath.Base(prog), firstDifference(got, want))
 		}
@@ -277,15 +274,14 @@ func printsWhenLinked(t *testing.T, want string, forGaston []string, args ...str
 
 // linkedWith links the files, with the options among them, into two programs
 // in dir: one by the cc of the Mac, which must have nothing to say, and one
-// by gaston. gaston is given forGaston after the rest: what the cc of the Mac
-// adds to every program by itself, until gaston's driver does (GAST-157).
-func linkedWith(t *testing.T, dir string, forGaston []string, args ...string) []string {
+// by gaston. Each finds clang's archive of routines by itself.
+func linkedWith(t *testing.T, dir string, args ...string) []string {
 	t.Helper()
 	byCC := filepath.Join(dir, "linked-by-cc")
 	if out, err := exec.Command("cc", append([]string{"-o", byCC}, args...)...).CombinedOutput(); err != nil || len(out) > 0 {
 		t.Fatalf("cc links: %v\n%s", err, out)
 	}
 	byGaston := filepath.Join(dir, "linked-by-gaston")
-	gastonLinks(t, byGaston, append(slices.Clone(args), forGaston...)...)
+	gastonLinks(t, byGaston, args...)
 	return []string{byCC, byGaston}
 }

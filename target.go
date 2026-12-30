@@ -236,7 +236,9 @@ type targetOptions struct {
 	// Where the headers of macOS are (sdk.go).
 	isysroot   string   // -isysroot
 	frameworks []string // -F, -iframework
-	sdkArg     string   // the last of those options, for a message
+	// sdkArg is the last option that is for macOS only, for a message:
+	// one of those, of the linker's (macldrive.go), or -mcpu=apple-m1.
+	sdkArg string
 }
 
 // targetOption takes the options that choose the target. take returns the
@@ -316,6 +318,12 @@ func (o *options) chooseTarget() error {
 			return fmt.Errorf("%s: %w", t.minArg, err)
 		}
 		macosMin = t.min
+	}
+	// Every Mac with arm64 has what its first processor has, and clang
+	// says so in the macros: __ARM_FEATURE_ATOMICS, __ARM_FEATURE_CRC32,
+	// __ARM_FEATURE_AES. A program asks them which of its own code to use.
+	if !o.archGiven && !o.cpuGiven {
+		commandTarget = cpuTarget(macDefaultCPU)
 	}
 	// What is for Linux only.
 	if o.asmMode {

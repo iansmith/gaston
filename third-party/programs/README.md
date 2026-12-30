@@ -306,6 +306,39 @@ gone is reported. The run writes what it found to `build/buildsys/config.txt`.
     go run ./cmd/buildsys -nobuild                 # compare the builds there are
     go run ./cmd/buildsys -cc "$REF" -refresh      # build with REF and cache its answers
 
+### On a Mac
+
+`cmd/buildsys -macos` is the same for the target for macOS (#157;
+`cmd/buildsys/macos.go`): CC is `gaston --target=arm64-apple-macos`, and the
+reference is the `cc` of the Mac, Apple's clang. The packages are zlib,
+libpng, PCRE2, xz and SQLite, each with its static library alone and with its
+shared library, which a step looks at with `otool` and `nm`; the extension
+that the SQLite of the shared build loads is a plug-in. libpng uses the zlib
+of the system, which the SDK has.
+
+    sh third-party/programs/fetch.sh zlib-1.3.1 libpng-1.6.43 pcre2-10.43 xz-5.4.7 sqlite-autoconf-3460100
+    go run ./cmd/buildsys -macos -cc /usr/bin/cc -refresh   # the reference, and what its configure runs answered
+    go run ./cmd/buildsys -macos                            # gaston, compared with both baselines
+
+The reference is on the same machine, so its answers are not tracked: they
+are in `build/buildsys-macos/config`, and a run with gaston needs the run of
+the reference before it. Tracked are `buildsys-macos.txt`, the results, and
+`buildsys-config-macos.txt`, the answers that differ, each with its cause. The
+job "packages on a Mac" of the workflow `macos.yml` runs both and keeps the
+results, the differences and the logs as the artifact `buildsys-macos`.
+
+Of the 2,645 answers of the ten builds, 22 differ, for three reasons, and none
+is about what the package then is. Apple's linker says that `-single_module` is
+obsolete, which libtool takes for a no, and gaston's takes the option; gaston
+warns that `-fno-rtti` is not for C, as gcc does, and clang does not; and
+xz's configure asks whether the compiler is clang, and looks for the warnings
+of GCC or for those of clang. The configure of zlib answers the same in
+everything.
+
+Every step and every test passes with both compilers, but for the shared
+library of libpng with gaston: `arm/filter_neon.S` is a file of assembly,
+and there is no assembler for macOS yet (#158).
+
 ### Known differences that stay
 
 - `-S` writes no assembly. The text of `-asm` is never assembled, so offering it

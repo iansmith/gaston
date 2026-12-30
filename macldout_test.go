@@ -1326,13 +1326,26 @@ func TestMacOSLinkErrors(t *testing.T) {
 // after those that say the target and the SDK of the tests.
 func macCommandIn(t *testing.T, dir string) func(args ...string) ran {
 	t.Helper()
-	bin := driverBin(t)
+	return macCommandFor(t, dir, macTarget, macLinkSDKPath(t))
+}
+
+// macLinkSDKPath is the SDK of the tests for the programs that the linker
+// writes, by its whole path.
+func macLinkSDKPath(t *testing.T) string {
+	t.Helper()
 	sdk, err := filepath.Abs(macLinkSDK)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return sdk
+}
+
+// macCommandFor is macCommandIn for a target and an SDK.
+func macCommandFor(t *testing.T, dir, target, sdk string) func(args ...string) ran {
+	t.Helper()
+	bin := driverBin(t)
 	return func(args ...string) ran {
-		return runIn(t, dir, bin, append([]string{macTarget, "-nostdinc", "-isysroot", sdk}, args...)...)
+		return runIn(t, dir, bin, append([]string{target, "-nostdinc", "-isysroot", sdk}, args...)...)
 	}
 }
 
@@ -1435,10 +1448,12 @@ func TestMacOSLinkCommand(t *testing.T) {
 		{"lib.c -nostdlib", "undefined symbols:\n  '_printf' (referenced by lib.c)"},
 		{"one.c", "undefined symbols:\n  '_two' (referenced by one.c)"},
 		{"two.c", "'_main' is where the program starts"},
-		{"lib.c -Wl,--gc-sections", "linker option '--gc-sections': not one that gaston's linker for macOS knows"},
+		{"lib.c -Wl,--gc-sections", "linker option '--gc-sections': it is one of the linkers for Linux"},
+		{"lib.c -Wl,-frob", "linker option '-frob': not one that gaston's linker for macOS knows"},
 		{"lib.c -r", "-r: an object file is not made from others for macOS"},
 		{"lib.c -Wl,-no_pie", "a program for arm64 macOS is always position independent"},
-		{"lib.c -Wl,-undefined,suppress", "'-undefined suppress': not supported"},
+		{"lib.c -Wl,-undefined,suppress", "'-undefined suppress': only with -flat_namespace"},
+		{"lib.c -Wl,-undefined,frob", "'-undefined frob': the value is error, dynamic_lookup"},
 		{"lib.c -lnone", "library not found for -lnone"},
 		{"lib.c -framework None", "framework not found for -framework None"},
 		{"lib.c -Wl,-rpath", "linker option '-rpath' needs a value"},
