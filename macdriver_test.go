@@ -103,6 +103,7 @@ func TestMacOSDriverOptions(t *testing.T) {
 		// after 10: it is taken, and said not to be done.
 		{"-flat_namespace -undefined suppress", warns, true},
 		{"-Wl,-flat_namespace", warns, true},
+		{"-force_flat_namespace", warns, true},
 		{"-undefined suppress", refused, false},
 		{"-undefined frob", refused, false}, // Apple's linker warns, and links
 		// The options of a build for Linux.
