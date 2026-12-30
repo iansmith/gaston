@@ -1,0 +1,7 @@
+{
+  "repoId": "iansmith/gaston",
+  "exclude": [
+    "**/testData/"
+  ],
+  "storeSource": false
+}
