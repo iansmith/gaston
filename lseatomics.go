@@ -23,6 +23,12 @@
 // the entry point it emits sets it from the auxiliary vector (AT_HWCAP,
 // HWCAP_ATOMICS). A program with its own _start leaves it 0, which selects
 // the exclusive sequences.
+//
+// For macOS there is nothing to choose: every processor that runs it has the
+// instructions, no library has the helpers, and clang's code has the
+// instructions in line. So has gaston's (system.inlineAtomics): the operands
+// are in the registers of the helper, and the instruction stands where the
+// call would.
 package main
 
 import "fmt"
@@ -49,6 +55,25 @@ const (
 func encLSE(op uint32, size, rs, rt, rn int) uint32 {
 	return op | atomicSize(size) | reg(rs)<<16 | reg(rn)<<5 | reg(rt)
 }
+
+// lseOps are the instructions of the operations that have an operand and an
+// address, by the name of the operation in a helper's name.
+var lseOps = map[string]uint32{"swp": lseSWP, "ldadd": lseLDADD, "ldclr": lseLDCLR, "ldeor": lseLDEOR, "ldset": lseLDSET}
+
+// encLSEOp encodes the instruction that is all of the operation op on size
+// bytes, with the registers of the helpers: "cas" has the expected value in
+// x0, the new one in x1 and the address in x2; the others have the operand in
+// x0 and the address in x1. What the object held is in x0 after it.
+func encLSEOp(op string, size int) uint32 {
+	if op == "cas" {
+		return encLSE(lseCAS, size, regX0, regX1, regX2)
+	}
+	return encLSE(lseOps[op], size, regX0, regX0, regX1)
+}
+
+// encCAS16 is the 16-byte compare-and-swap in one instruction: x0, x1 =
+// expected, x2, x3 = new, x4 = address; what the object held is in x0 and x1.
+func encCAS16() uint32 { return encCASPAL(regX0, regX2, regX4) }
 
 // encCMPimm encodes CMP Xn, #imm12.
 func encCMPimm(rn, imm12 int) uint32 {
@@ -137,7 +162,7 @@ func buildLSEPrims() []muslPrim {
 	// from GCC 14 on; the routine of GCC 13 returns the pair unchecked).
 	add("cas", 16,
 		func(cb *codeBuilder, _ func(string) string) {
-			cb.emit(encCASPAL(regX0, regX2, regX4))
+			cb.emit(encCAS16())
 		},
 		func(cb *codeBuilder, label func(string) string) {
 			cb.emit(encMOVreg(regX16, regX0))
@@ -156,7 +181,7 @@ func buildLSEPrims() []muslPrim {
 		// x0 = expected, x1 = new, x2 = address; returns what the object held.
 		add("cas", size,
 			func(cb *codeBuilder, _ func(string) string) {
-				cb.emit(encLSE(lseCAS, size, regX0, regX1, regX2))
+				cb.emit(encLSEOp("cas", size))
 			},
 			func(cb *codeBuilder, label func(string) string) {
 				// The comparison is with the object's bytes only, and LDAXR
@@ -182,7 +207,7 @@ func buildLSEPrims() []muslPrim {
 		// x0 = new, x1 = address; returns what the object held.
 		add("swp", size,
 			func(cb *codeBuilder, _ func(string) string) {
-				cb.emit(encLSE(lseSWP, size, regX0, regX0, regX1))
+				cb.emit(encLSEOp("swp", size))
 			},
 			func(cb *codeBuilder, label func(string) string) {
 				cb.emit(encMOVreg(regX16, regX0))
@@ -194,18 +219,17 @@ func buildLSEPrims() []muslPrim {
 		// x0 = operand, x1 = address; returns what the object held.
 		for _, m := range []struct {
 			op      string
-			lse     uint32
 			combine func(rd, rn, rm int) uint32
 		}{
-			{"ldadd", lseLDADD, encADDreg},
-			{"ldclr", lseLDCLR, encBIC},
-			{"ldeor", lseLDEOR, encEOR},
-			{"ldset", lseLDSET, encORR},
+			{"ldadd", encADDreg},
+			{"ldclr", encBIC},
+			{"ldeor", encEOR},
+			{"ldset", encORR},
 		} {
 			m := m
 			add(m.op, size,
 				func(cb *codeBuilder, _ func(string) string) {
-					cb.emit(encLSE(m.lse, size, regX0, regX0, regX1))
+					cb.emit(encLSEOp(m.op, size))
 				},
 				func(cb *codeBuilder, label func(string) string) {
 					cb.emit(encMOVreg(regX16, regX0))
@@ -304,9 +328,26 @@ func withLSEInit(prims []muslPrim) []muslPrim {
 	return out
 }
 
-// emitAtomicCall emits the call of the helper for op on size bytes.
+// emitAtomicCall emits the operation op on size bytes: the call of its
+// helper, or the instruction itself for a system whose processors all have
+// it.
 func (g *elfGen) emitAtomicCall(op string, size int) {
+	if targetSystem.inlineAtomics {
+		g.cb.emit(encLSEOp(op, size))
+		return
+	}
 	g.emitHelperCall(lseHelper(op, size))
+}
+
+// emitCAS16 emits the 16-byte compare-and-swap of the __sync_ builtins, in
+// the registers of encCAS16. The helper has the barrier of those forms after
+// its exclusive sequence; the instruction needs none.
+func (g *elfGen) emitCAS16() {
+	if targetSystem.inlineAtomics {
+		g.cb.emit(encCAS16())
+		return
+	}
+	g.emitHelperCall(lseCAS16Sync)
 }
 
 // emitHelperCall emits the call of the helper name.

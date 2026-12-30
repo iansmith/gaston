@@ -5,11 +5,24 @@ install-name:    '/usr/lib/libSystem.B.dylib'
 current-version: 1351
 reexported-libraries:
   - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
-    libraries:       [ '/usr/lib/system/libdyld.dylib', '/usr/lib/system/libsystem_c.dylib',
-                       '/usr/lib/system/libsystem_pthread.dylib' ]
+    libraries:       [ '/usr/lib/system/libcompiler_rt.dylib', '/usr/lib/system/libdyld.dylib',
+                       '/usr/lib/system/libsystem_c.dylib', '/usr/lib/system/libsystem_pthread.dylib' ]
 exports:
   - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
     symbols:         [ _mach_init_routine ]
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
+install-name:    '/usr/lib/system/libcompiler_rt.dylib'
+current-version: 103.3
+parent-umbrella:
+  - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
+    umbrella:        System
+exports:
+  - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
+    symbols:         [ ___clear_cache, ___divdc3, ___divsc3, ___divti3, ___fixdfti, ___fixunssfti, ___floattidf,
+                       ___floatuntisf, ___modti3, ___muldc3, ___mulsc3, ___powidf2, ___powisf2, ___udivti3,
+                       ___umodti3 ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
@@ -31,9 +44,11 @@ parent-umbrella:
     umbrella:        System
 exports:
   - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
-    symbols:         [ ___cxa_atexit, ___stack_chk_fail, ___stack_chk_guard, ___stdoutp, _atexit, _environ, _exit,
-                       _fflush, _fputs, _free, _fwrite, _getpid, _getppid, _malloc, _memcpy, _memset, _printf, _putchar,
-                       _puts, _strlcat, _strlen, _write ]
+    symbols:         [ ___cxa_atexit, ___memcpy_chk, ___memmove_chk, ___memset_chk, ___snprintf_chk,
+                       ___stack_chk_fail, ___stack_chk_guard, ___stdoutp, ___strcat_chk, ___strcpy_chk, _atexit,
+                       _environ, _exit, _fflush, _fputs, _free, _fwrite, _getpid, _getppid, _longjmp, _malloc,
+                       _memcmp, _memcpy, _memmove, _memset, _printf, _putchar, _puts, _setjmp, _strlcat, _strlen,
+                       _write ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]

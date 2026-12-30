@@ -1002,7 +1002,9 @@ func linkedPrograms(t *testing.T, dir string) map[string][]string {
 	// clang's code in both directions.
 	// So are constructors, destructors, sections of the program's own and
 	// weak references (GAST-151).
-	for name, srcs := range map[string][]string{"threads": macThreadSources, "attrs": macAttrSources} {
+	// And what a program has at run time without having written it
+	// (GAST-152).
+	for name, srcs := range map[string][]string{"threads": macThreadSources, "attrs": macAttrSources, "runtime": macRuntimeSources} {
 		for suffix, ccs := range map[string][2]abiCC{"": {gaston, gaston}, "-clang-other": {gaston, clang}, "-clang-main": {clang, gaston}} {
 			programs[name+suffix] = []string{one(ccs[0], srcs[0]), one(ccs[1], srcs[1])}
 		}

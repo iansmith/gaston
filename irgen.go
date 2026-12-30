@@ -259,10 +259,14 @@ func genIR(prog *Node) *IRProgram {
 	}
 	if targetSystem.symbolPrefix != "" && len(labels) > 0 {
 		// An asm label is the name of the symbol as it is, without what the
-		// system puts before a C name: the object writer is told so.
+		// system puts before a C name: the object writer is told so. The
+		// name of a library function that a built-in one stands for is a
+		// C name like any other.
 		labels = maps.Clone(labels)
 		for name, label := range labels {
-			labels[name] = verbatimSymbol + label
+			if !prog.CNames[name] {
+				labels[name] = verbatimSymbol + label
+			}
 		}
 	}
 	if err := g.prog.renameSymbols(labels); err != nil {

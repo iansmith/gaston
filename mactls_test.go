@@ -215,12 +215,17 @@ func TestMacOSRunThreads(t *testing.T) {
 // prints what the file want has.
 func runPairings(t *testing.T, srcs []string, wantFile string) {
 	t.Helper()
+	runPairingsOf(t, []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")}, srcs, wantFile)
+}
+
+// runPairingsOf is runPairings with the compilers ccs.
+func runPairingsOf(t *testing.T, ccs []abiCC, srcs []string, wantFile string) {
+	t.Helper()
 	want, err := os.ReadFile(wantFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	ccs := []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")}
 	objs := make([][]string, len(ccs))
 	for i, cc := range ccs {
 		for _, src := range srcs {

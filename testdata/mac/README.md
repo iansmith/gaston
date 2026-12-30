@@ -151,6 +151,56 @@ linker keeps, tentative definitions.
 - `TestMacOSRunMissing`, on a Mac: `attr_missing.c` refers to a function and
   a variable that no library has; it starts, and finds null addresses.
 
+## What a program has at run time
+
+`macruntime_test.go` (GAST-152). For Linux gaston's linker brings code of its
+own when a program needs it, and the code generator calls it by name. On
+macOS nothing is linked in: every name that an object file refers to is the
+program's, the linker's or the system library's (`libSystem`).
+
+| What a program uses | For Linux | For macOS |
+|---|---|---|
+| Arithmetic, comparison and conversion of `long double` | Calls of `__addtf3` and the like, which the linker has (`quadrt.go`) | A `long double` is a `double`: instructions |
+| Product and quotient of complex numbers | Code of gaston's in the object file (`__gaston_muldc3`, ...); for `long double` the linker's `__multc3` and `__divtc3` | The code in the object file, for `long double` too |
+| Division and conversion of `__int128` | Instructions | The same. clang calls `__divti3` and the like, which `libSystem` has |
+| `__builtin_powi` | Code in the object file | The same. clang calls `__powidf2` |
+| Exchange, fetch-and-modify, compare-and-swap | Calls of `__aarch64_cas8_acq_rel` and the like, which choose at run time (`lseatomics.go`) | The single instructions (`casal`, `swpal`, `ldaddal`, ..., `caspal` for 16 bytes): every processor that runs macOS has them, and clang has them so |
+| `setjmp`, `longjmp` | The linker's, or the C library's | `libSystem`'s |
+| `__builtin_setjmp`, `__builtin_longjmp` | Instructions | The same. clang has them not for this processor |
+| `__builtin___clear_cache` | `__clear_cache`, which the linker has (`clearcache.go`) | `__clear_cache` of `libSystem`, as clang |
+| A function of the C library by its `__builtin_` name | That function | That function, with the `_` that a C name has: `_memcpy`, `___memcpy_chk` |
+| A structure copied or cleared, `alloca`, an array of variable length | Instructions | The same |
+| A thread-local variable | A distance from the thread pointer | `__tlv_bootstrap` of `libSystem` (GAST-150) |
+| A destructor | `.fini_array` | `__cxa_atexit` of `libSystem`, with the linker's `__dso_handle` (GAST-151) |
+| `-finstrument-functions` | The hooks, which are the program's | The same |
+| A nested function whose address is taken | Code on the stack, and `__clear_cache` | Refused: the stack is never executable (GAST-148) |
+| An atomic object of another size than 1, 2, 4, 8 bytes, and 16 with `__sync_` | Refused: the locks of libatomic are not provided | The same; clang calls `__atomic_load` and the like of `libSystem` |
+| `-fstack-protector` | Ignored with a warning | The same |
+
+- `TestMacOSRuntimeNames`, on any host: a program for each row, and what its
+  object file refers to. A name that only the linker for Linux has fails the
+  test, and so does one that the program did not write and that the
+  inventory there (`macRuntimeNames`) has not got. Where clang refers to the
+  same names, clang's object file is read beside it. The atomic operations
+  are looked for as instructions.
+- `TestMacOSRuntimeLongDouble`: the tests of `long double` and of complex
+  numbers that Linux has (`testdata/quad`, `testdata/complex`), compiled for
+  macOS: none refers to the arithmetic of 16 bytes.
+- The program is `runtime_main.c` with `runtime_other.c`, and prints
+  `runtime.want`: on Linux too, compiled by gcc, by clang and by gaston. Four
+  threads count on what they share, each file with its own forms
+  (`__atomic_`, `__sync_`), and a count that another thread came between
+  would be seen in the sums.
+- `TestMacOSLinkPrograms` links the program on any host, with both files of
+  gaston and with one of clang in each direction.
+- `TestMacOSRunRuntime`, on a Mac: the program in nine pairings of gaston,
+  clang `-O0` and clang `-O2`, linked by the `cc` of the Mac and by gaston.
+  clang is given no option that keeps it from the library, so its object
+  files call `libSystem` where gaston's have instructions or code of their
+  own.
+- `TestMacOSRunHooks`, on a Mac: `runtime_hooks.c` with
+  `-finstrument-functions` prints `runtime_hooks.want`.
+
 ## The headers
 
 The headers of a program for macOS are Apple's, of the SDK, and the SDK is on
@@ -302,6 +352,8 @@ On a Mac the programs run.
 | `tls_main.c`, `tls_other.c`, `tls.want` | Thread-local variables in four threads, in two files that two compilers may compile, and what the program prints. |
 | `attr_main.c`, `attr_other.c`, `attr.h`, `attr.want` | Constructors, destructors, sections of the program's own, weak definitions and references, in two files that two compilers may compile, and what the program prints. |
 | `attr_missing.c` | References to a function and a variable that are missing where the program runs. |
+| `runtime_main.c`, `runtime_other.c`, `runtime.h`, `runtime.want` | What a program has at run time without having written it: 128 bits, `long double`, complex numbers, jumps, atomic operations in four threads, what a compiler asks the C library for. Two files that two compilers may compile, and what the program prints. |
+| `runtime_hooks.c`, `runtime_hooks.want` | A program whose functions report as they start and end (`-finstrument-functions`). |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 
 `clang-macros.txt` is not written by hand. The workflow keeps the list of each

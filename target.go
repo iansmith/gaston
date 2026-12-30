@@ -57,6 +57,12 @@ type system struct {
 	// constructor registers them for the end of the program (macinit.go).
 	atexitDestructors bool
 
+	// inlineAtomics: every processor that the system runs on has the single
+	// instructions for exchange, fetch-and-modify and compare-and-swap
+	// (LSE), so the code has them and calls no helper that chooses at run
+	// time (lseatomics.go).
+	inlineAtomics bool
+
 	// What the system lets a program be.
 	hasStatic bool // it can be linked without a dynamic linker
 	alwaysPIC bool // all code is position independent, whatever -fno-pic says
@@ -68,7 +74,7 @@ var macosSystem = &system{
 	name: "macOS", macos: true, format: formatMachO, symbolPrefix: "_",
 	charSigned: true, wchar: TypeInt, longDouble64: true,
 	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, callerExtends: true, x18Reserved: true,
-	wideInOddReg: true, noTrampolines: true, threadDescriptors: true, atexitDestructors: true,
+	wideInOddReg: true, noTrampolines: true, threadDescriptors: true, atexitDestructors: true, inlineAtomics: true,
 	alwaysPIC: true,
 }
 
@@ -83,7 +89,7 @@ var macosSystem = &system{
 var macosELFSystem = func() *system {
 	s := *macosSystem
 	s.name, s.format, s.symbolPrefix, s.hasStatic, s.alwaysPIC = "macOS in ELF", formatELF, "", true, false
-	s.threadDescriptors, s.atexitDestructors = false, false
+	s.threadDescriptors, s.atexitDestructors, s.inlineAtomics = false, false, false
 	return &s
 }()
 
