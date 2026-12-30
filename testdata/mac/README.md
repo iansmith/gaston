@@ -131,6 +131,10 @@ only assembly asks for.
   - `.cfi_val_offset`, which clang 18 does not know, is taken.
   - `.cfi_sections .debug_frame` writes nothing, where clang writes
     `__DWARF,__debug_frame`: gaston writes no debug information for macOS.
+  - `.cfi_lsda` with an encoding that is not of 8 bytes (0x1b, 0x9b) is
+    refused. clang writes the address of the table into the function's
+    entry of `__compact_unwind` in as many bytes as the encoding has, so
+    the entry is of 28 bytes and not of 32, and no linker reads the section.
   - `.cfi_personality` with an encoding of 8 bytes (0, 0x9c) is refused.
     clang writes the routine as the distance to its entry in the table of
     addresses whatever the encoding says, in as many bytes as the encoding
@@ -531,6 +535,14 @@ of clang's alone that gaston's linker had linked. The tables are for that.
   pairs of registers that it saved, and `0x02000000` with the size of the
   frame for a function that calls nothing; clang's own assembler, given the
   directives for a frame of gaston's shape, writes `0x03000000` too.
+- The tables are for unwinding from a call, which is where an exception
+  passes and where `backtrace()` looks, and not from any instruction. The
+  entry of a function says nothing until its prologue is through, though
+  the first instruction has moved the stack pointer by then, and it has no
+  rule for the instructions of the epilogue after X29 and X30 are loaded. A
+  debugger or a sampler that stops a function at one of those few
+  instructions finds the caller wrongly from there. The compact encoding
+  has the same limit, with clang too (#186).
 - The cost is an entry of `__eh_frame` for nearly every function, about 40
   bytes, where clang's program has none: the program of `unwind_stack.c`
   has 116 bytes of `__unwind_info` and 296 of `__eh_frame` for its 7

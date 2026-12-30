@@ -17,6 +17,7 @@ type asmCFI struct {
 	open     *asmFrame
 	frames   []*asmFrame
 	sections string // the operands of .cfi_sections, "" for .eh_frame
+	naming   bool   // the address of .cfi_personality or .cfi_lsda is being read
 }
 
 // asmFrame is what stands between .cfi_startproc and .cfi_endproc.
@@ -225,7 +226,19 @@ func (s *asmScanner) cfiPointer() (byte, *asmExpr, *asmError) {
 	if cfiPointerSize(byte(enc)) == 0 || enc&0x70 != 0 && enc&0x70 != 0x10 {
 		return 0, nil, asmErrorf(0, "pointer encoding %#x is not supported", enc)
 	}
+	// LLVM enters a symbol in the table of symbols where a label or an
+	// instruction names it, and not where these directives do: one that
+	// is new here gets its place when something else names it.
+	a := s.asm
+	named := len(a.order)
+	a.cfi.naming = true
 	e, err := s.expression()
+	a.cfi.naming = false
+	if a.mac != nil {
+		for _, sym := range a.order[named:] {
+			sym.cfiOnly = true
+		}
+	}
 	return byte(enc), e, err
 }
 
@@ -380,6 +393,13 @@ var asmCFIDirectives = map[string]asmDirective{
 	}),
 	".cfi_lsda": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) (_ []byte, err *asmError) {
 		fr.lsdaEnc, fr.lsda, err = s.cfiPointer()
+		// The entry of a function in __LD,__compact_unwind has 8 bytes for
+		// the address of the table. clang writes as many as the encoding
+		// has, and so an entry that is too short for a linker.
+		if n := cfiPointerSize(fr.lsdaEnc); err == nil && a.mac != nil && fr.lsda != nil && n != 8 {
+			return nil, asmErrorf(0, "the encoding %#x has the table of handlers in %d bytes: the entry of a function for the unwinder of "+
+				"macOS has its address in 8, which clang writes as the encoding 16", fr.lsdaEnc, n)
+		}
 		return nil, err
 	}),
 	".cfi_escape": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) ([]byte, *asmError) {
@@ -622,7 +642,7 @@ func (a *assembler) macFrames() {
 		a.cfiWord(int64(fr.end.loc.address() - fr.start.loc.address()))
 		a.cfiWord(int64(encoding))
 		a.cfiValue(personality, 8, false)
-		a.cfiValue(lsda, cfiPointerSize(fr.lsdaEnc), false)
+		a.cfiValue(lsda, 8, false)
 	}
 	if len(described) == 0 {
 		return

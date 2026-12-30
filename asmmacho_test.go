@@ -500,6 +500,8 @@ func TestMacOSAsmRefused(t *testing.T) {
 		{"_f: ret\nLp: ret\n.data\n.long Lp@GOT - .", "'@GOT' is of a symbol that a linker sees, with nothing added: 'Lp' is 4 bytes after '_f'"},
 		{"_f: .cfi_startproc\n.cfi_personality 155, Lp\n.cfi_def_cfa_register w19\nret\n.cfi_endproc\nLp: ret",
 			"'@GOT' is of a symbol that a linker sees, with nothing added: 'Lp' is 4 bytes after '_f'"},
+		{"_f: .cfi_startproc\n.cfi_lsda 0x1b, Lt\n.cfi_def_cfa_register w19\nret\n.cfi_endproc\n.data\nLt: .quad 0",
+			"the encoding 0x1b has the table of handlers in 4 bytes: the entry of a function for the unwinder of macOS has its address in 8"},
 		{"_f: .cfi_startproc\n.cfi_personality 0, _mine\n.cfi_def_cfa_register w19\nret\n.cfi_endproc",
 			"the encoding 0x0 has the routine in 8 bytes: for macOS it is found through the table of addresses, by a distance of 4 bytes"},
 		{".data\n.long _g@PAGE", "'@PAGE' cannot stand here"},
