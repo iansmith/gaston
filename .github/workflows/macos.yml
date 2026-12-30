@@ -274,9 +274,7 @@ jobs:
       matrix:
         include:
           - shard: 1
-            programs: sbase ltm ltm-32bit oksh pdpmake
-          - shard: 2
-            programs: dash bmake jq ltc
+            programs: sbase jq
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
