@@ -147,3 +147,23 @@ func TestGenerator(t *testing.T) {
 		t.Error("a compiler that does not run: no error")
 	}
 }
+
+// A program of the list for Linux is in the list for macOS, or is left out
+// of it with a reason; and only such a program is left out.
+func TestMacProgramList(t *testing.T) {
+	mac, linux := map[string]bool{}, map[string]bool{}
+	for _, p := range macPrograms() {
+		mac[p.name] = true
+	}
+	for _, p := range programs() {
+		linux[p.name] = true
+		if reason, left := macLeftOut[p.name]; left == mac[p.name] || left && reason == "" {
+			t.Errorf("%s: in the list for macOS: %v; left out: %v, because %q", p.name, mac[p.name], left, reason)
+		}
+	}
+	for name := range macLeftOut {
+		if !linux[name] {
+			t.Errorf("%s is left out and is no program", name)
+		}
+	}
+}

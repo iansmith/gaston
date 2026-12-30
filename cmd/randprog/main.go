@@ -277,7 +277,10 @@ func worse(out io.Writer, tracked []byte, verdicts []verdict) int {
 	n := 0
 	for _, v := range verdicts {
 		old, known := before[strconv.Itoa(v.seed)]
-		if !v.passed() && (!known || old.passed()) {
+		if !known {
+			old.class = same
+		}
+		if !v.passed() && old.passed() {
 			n++
 			fmt.Fprintf(out, "worse: %d: %s -> %s\n", v.seed, old.class, v.class)
 		}

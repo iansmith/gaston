@@ -134,6 +134,18 @@ func TestSeeds(t *testing.T) {
 	}
 }
 
+// With -diff a seed fails the run if it fails and did not in the file: one
+// that the file has as a failure may fail in another way, and one that the
+// file does not have passed.
+func TestWorse(t *testing.T) {
+	tracked := []byte("1 SAME\n2 REF-TIMEOUT\n3 COMPILE-FAIL\n4 OUTPUT\n")
+	now := []verdict{{1, outDiffers, ""}, {2, same, ""}, {3, exitDiffers, ""}, {4, same, ""}, {5, linkFail, ""}, {6, refTimeout, ""}}
+	var out strings.Builder
+	if n := worse(&out, tracked, now); n != 2 || out.String() != "worse: 1: SAME -> OUTPUT\nworse: 5: SAME -> LINK-FAIL\n" {
+		t.Errorf("%d worse: %q", n, out.String())
+	}
+}
+
 func TestParseSeeds(t *testing.T) {
 	if a, b, err := parseSeeds("3-7"); a != 3 || b != 7 || err != nil {
 		t.Error(a, b, err)
