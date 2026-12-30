@@ -102,8 +102,12 @@ const (
 func (s *macSection) kind() uint32 { return s.flags & machoSecTypeMask }
 
 // zerofill reports whether the section has no bytes in the file.
-func (s *macSection) zerofill() bool {
-	k := s.kind()
+func (s *macSection) zerofill() bool { return machoZeroType(s.flags) }
+
+// machoZeroType reports whether a section with these flags is of a type that
+// no file holds bytes of: zeroes, of the program or of each thread.
+func machoZeroType(flags uint32) bool {
+	k := flags & machoSecTypeMask
 	return k == machoSecZerofill || k == machoSecGBZerofill || k == machoSecTLVZerofill
 }
 
@@ -158,13 +162,10 @@ type macReloc struct {
 	minus *macSymbol
 }
 
-// The relocations of arm64 that macho.go has no number for: those that the
-// writer of object files does not make, and those of a thread-local variable.
+// The relocations of arm64 that the writer of object files does not make.
 const (
 	machoRelSubtractor    = 1  // ARM64_RELOC_SUBTRACTOR
 	machoRelPointerToGot  = 7  // ARM64_RELOC_POINTER_TO_GOT
-	machoRelTLVPage21     = 8  // ARM64_RELOC_TLVP_LOAD_PAGE21
-	machoRelTLVPageOff12  = 9  // ARM64_RELOC_TLVP_LOAD_PAGEOFF12
 	machoRelAuthenticated = 11 // ARM64_RELOC_AUTHENTICATED_POINTER
 )
 

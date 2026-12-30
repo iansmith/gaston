@@ -111,10 +111,7 @@ type macOutSection struct {
 
 func (s *macOutSection) kind() uint32 { return s.flags & machoSecTypeMask }
 
-func (s *macOutSection) zerofill() bool {
-	k := s.kind()
-	return k == machoSecZerofill || k == machoSecGBZerofill || k == machoSecTLVZerofill
-}
+func (s *macOutSection) zerofill() bool { return machoZeroType(s.flags) }
 
 func (s *macOutSection) String() string { return s.seg + "," + s.name }
 

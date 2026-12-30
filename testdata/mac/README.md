@@ -99,12 +99,14 @@ function that the descriptor names to get the address of the thread's copy.
   two relocations.
 - `TestMacOSLinkPrograms` links the program on any host, with both files of
   gaston and with one of clang in each direction.
-- `TestMacOSRunThreads` and `TestMacOSLinkRunsThreads`, on a Mac: the program
-  with each file compiled by gaston, by clang `-O0` and by clang `-O2`, linked
-  by the `cc` of the Mac and by gaston, prints `tls.want` in all nine
-  pairings; the one of clang alone is among them.
-- `TestMacOSThreadErrors`: the address of such a variable is no constant, and
-  the variable cannot be put in a section of the program's choosing.
+- `TestMacOSRunThreads`, on a Mac: the program with each file compiled by
+  gaston, by clang `-O0` and by clang `-O2`, linked by the `cc` of the Mac and
+  by gaston, prints `tls.want` in all nine pairings; the one of clang alone is
+  among them.
+- `TestMacOSThreadErrors`: the address of such a variable is no constant, the
+  variable cannot be put in a section of the program's choosing, and the
+  relocations of ELF's own descriptors, which assembly may ask for, are not
+  taken for those of an access here.
 
 ## The headers
 

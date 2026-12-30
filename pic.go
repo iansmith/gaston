@@ -48,8 +48,12 @@ const (
 	tlsGlobalDynamic tlsModel = iota // a call through a descriptor (TLSDESC)
 	tlsInitialExec                   // the offset from the thread pointer is in the GOT
 	tlsLocalExec                     // the offset is a constant
-	tlsVariable                      // macOS: a call through the descriptor of the variable (emitThreadAddrTLV)
 )
+
+// tlsVariable is the one model of a system whose thread-local variables have
+// descriptors (macOS): a call through the descriptor (emitThreadAddrTLV). It
+// is no step of the order above, and -ftls-model has nothing to choose there.
+const tlsVariable tlsModel = -1
 
 var tlsModelNames = map[string]tlsModel{
 	"global-dynamic": tlsGlobalDynamic, "local-dynamic": tlsGlobalDynamic,
@@ -210,6 +214,9 @@ func (r *symbolRefs) bindsHere(name string, isFunc bool) bool {
 
 // threadModel is the model of access to a thread-local object.
 func (r *symbolRefs) threadModel(name string) tlsModel {
+	if targetSystem.threadDescriptors {
+		return tlsVariable
+	}
 	if r == nil {
 		return tlsLocalExec
 	}
@@ -250,8 +257,7 @@ func (ref tlsRef) relocs() []codeReloc {
 	case tlsInitialExec:
 		return []codeReloc{{0, rAArch64TLSIEAdrPage21}, {1, rAArch64TLSIELd64Lo12NC}}
 	case tlsVariable:
-		// What the object writer for macOS makes of them is in macho.go.
-		return []codeReloc{{0, rAArch64TLSDescAdrPage21}, {1, rAArch64TLSDescLd64Lo12}}
+		return []codeReloc{{0, rThreadVarPage21}, {1, rThreadVarPageOff12}}
 	}
 	return []codeReloc{{0, rAArch64TLSLEAddHi12}, {1, rAArch64TLSLEAddLo12NC}}
 }

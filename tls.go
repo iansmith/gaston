@@ -86,11 +86,10 @@ type tlsRef struct {
 // emitThreadAddr sets X9 to the address of the calling thread's copy of name.
 func (cb *codeBuilder) emitThreadAddr(name string) {
 	cb.addrUsed[name] = true
-	if targetSystem.format == formatMachO {
+	switch cb.refs.threadModel(name) {
+	case tlsVariable:
 		cb.emitThreadAddrTLV(name)
 		return
-	}
-	switch cb.refs.threadModel(name) {
 	case tlsGlobalDynamic:
 		cb.emitThreadAddrGD(name)
 		return

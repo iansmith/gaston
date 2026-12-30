@@ -48,6 +48,11 @@ type system struct {
 	wideInOddReg    bool // an argument of 16-byte alignment may start in an odd register
 	noTrampolines   bool // the stack is never executable, so no code can be put on it
 
+	// threadDescriptors: a thread-local variable is reached by a call through
+	// its descriptor (emitThreadAddrTLV), not at a distance from a thread
+	// pointer. It goes with the object file that has such descriptors.
+	threadDescriptors bool
+
 	// What the system lets a program be.
 	hasStatic bool // it can be linked without a dynamic linker
 	alwaysPIC bool // all code is position independent, whatever -fno-pic says
@@ -59,7 +64,7 @@ var macosSystem = &system{
 	name: "macOS", macos: true, format: formatMachO, symbolPrefix: "_",
 	charSigned: true, wchar: TypeInt, longDouble64: true,
 	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, callerExtends: true, x18Reserved: true,
-	wideInOddReg: true, noTrampolines: true,
+	wideInOddReg: true, noTrampolines: true, threadDescriptors: true,
 	alwaysPIC: true,
 }
 
@@ -74,6 +79,7 @@ var macosSystem = &system{
 var macosELFSystem = func() *system {
 	s := *macosSystem
 	s.name, s.format, s.symbolPrefix, s.hasStatic, s.alwaysPIC = "macOS in ELF", formatELF, "", true, false
+	s.threadDescriptors = false
 	return &s
 }()
 

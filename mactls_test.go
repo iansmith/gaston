@@ -3,10 +3,10 @@ package main
 import (
 	"bytes"
 	"debug/macho"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -27,22 +27,30 @@ import (
 
 var macThreadSources = []string{"testdata/mac/tls_main.c", "testdata/mac/tls_other.c"}
 
+// clangStatic is the name that clang gives a static variable of a function:
+// _calls.n for n of calls, where gaston has ___static_calls_n. Go's
+// debug/macho takes the "_" off a name with a dot in it.
+var clangStatic = regexp.MustCompile(`^_?([A-Za-z]\w*)\.(\w+)`)
+
 // threadSymbols is what "nm -m" says of the symbols of f that have to do with
 // thread-local variables: those in the sections of such variables, and the
-// function of the system that their descriptors name.
+// function of the system that their descriptors name. A static variable of a
+// function is under the name that gaston gives it.
 func threadSymbols(f *macho.File) map[string]string {
 	of := map[string]string{}
 	for name, kind := range machoKinds(f) {
 		// ltmp1 is a name that clang gives the start of a section.
-		if (strings.Contains(kind, ",__thread_") || name == "__tlv_bootstrap") && !strings.HasPrefix(name, "ltmp") {
-			of[name] = kind
+		if (strings.Contains(kind, ",__thread_") || name == machoThreadBoot) && !strings.HasPrefix(name, "ltmp") {
+			of[clangStatic.ReplaceAllString(name, "___static_${1}_${2}")] = kind
 		}
 	}
 	return of
 }
 
 // threadAccesses are the variables that the code of f reaches by the two
-// relocations of an access, which must come in pairs.
+// relocations of an access, which must come in pairs. It reads clang's
+// object files too, which machoRelocs does not: they have relocations that
+// name no symbol.
 func threadAccesses(t *testing.T, f *macho.File) map[string]bool {
 	t.Helper()
 	reached := map[string]bool{}
@@ -55,10 +63,7 @@ func threadAccesses(t *testing.T, f *macho.File) map[string]bool {
 			t.Errorf("the relocation at %#x of a thread-local variable is %+v", r.Addr, r)
 			continue
 		}
-		name := f.Symtab.Syms[r.Value].Name
-		if strings.Contains(name, "calls") {
-			continue // the variable of a function: see the symbols
-		}
+		name := clangStatic.ReplaceAllString(f.Symtab.Syms[r.Value].Name, "___static_${1}_${2}")
 		reached[name] = true
 		if r.Type == machoRelTLVPage21 {
 			count[name]++
@@ -85,7 +90,7 @@ func TestMacOSThreadObject(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f, data := machoObject(t, dir, "-w", abs)
+			f, _ := machoObject(t, dir, "-w", abs)
 
 			ref := filepath.Join(dir, "clang.o")
 			if err := abiClangMachO("-O0").compile(abs, ref); err != nil {
@@ -100,18 +105,13 @@ func TestMacOSThreadObject(t *testing.T) {
 			// The sections of clang's, with the same types; what a
 			// thread gets zeroed is in no file, so it is behind the
 			// others.
-			flags := map[string]uint32{"__thread_data": machoSecTLVRegular, "__thread_vars": machoSecTLVVariables, "__thread_bss": machoSecTLVZerofill}
-			var vars *macho.Section
-			for name, want := range flags {
+			for name, want := range map[string]uint32{"__thread_data": machoSecTLVRegular, "__thread_vars": machoSecTLVVariables, "__thread_bss": machoSecTLVZerofill} {
 				s, cs := f.Section(name), cf.Section(name)
 				if s == nil || cs == nil {
 					t.Fatalf("section %s: gaston has it: %v, clang has it: %v", name, s != nil, cs != nil)
 				}
 				if s.Seg != "__DATA" || s.Flags != want || s.Flags != cs.Flags || s.Size != cs.Size {
 					t.Errorf("%s,%s has flags %#x and %d bytes; clang's has flags %#x and %d bytes", s.Seg, name, s.Flags, s.Size, cs.Flags, cs.Size)
-				}
-				if name == "__thread_vars" {
-					vars = s
 				}
 			}
 			if last := f.Sections[len(f.Sections)-1]; last.Name != "__thread_bss" {
@@ -120,28 +120,12 @@ func TestMacOSThreadObject(t *testing.T) {
 
 			// The symbols: the name of a variable is at its descriptor,
 			// and its first value has a name that no other file sees.
-			// A variable of one function has a name of the compiler's
-			// own, so those are counted and not compared.
-			named := func(of map[string]string) (map[string]string, int) {
-				n := 0
-				for name := range of {
-					if strings.Contains(name, "calls") {
-						delete(of, name)
-						n++
-					}
-				}
-				return of, n
-			}
-			got, inFunc := named(threadSymbols(f))
-			want, wantInFunc := named(threadSymbols(cf))
-			diffMaps(t, "symbols of thread-local variables (gaston's, clang's)", got, want)
-			if inFunc != wantInFunc {
-				t.Errorf("%d symbols for the variable of a function, clang has %d", inFunc, wantInFunc)
-			}
+			diffMaps(t, "symbols of thread-local variables (gaston's, clang's)", threadSymbols(f), threadSymbols(cf))
 
 			// The descriptors: three words each, zero in the file, with
 			// the function of the system at the first and the place of
 			// the variable at the third.
+			vars := f.Section("__thread_vars")
 			raw, err := vars.Data()
 			if err != nil {
 				t.Fatal(err)
@@ -178,68 +162,68 @@ func TestMacOSThreadObject(t *testing.T) {
 			diffMaps(t, "variables that the code reaches (gaston's, clang's)", threadAccesses(t, f), threadAccesses(t, cf))
 			machoRelocs(t, f) // which checks each relocation of the file
 
-			// LLVM's tools read it.
-			obj := filepath.Join(dir, "gaston.o")
-			if err := os.WriteFile(obj, data, 0o666); err != nil {
-				t.Fatal(err)
-			}
-			for _, tool := range [][]string{{"llvm-objdump", "--macho", "-d", "-r"}, {"llvm-nm", "-m"}} {
-				if out, err := exec.Command(llvmTool(t, tool[0]), append(tool[1:], obj)...).CombinedOutput(); err != nil || bytes.Contains(out, []byte("error:")) || bytes.Contains(out, []byte("warning:")) {
-					t.Errorf("%s: %v\n%s", strings.Join(tool, " "), err, firstLines(string(out), 12))
-				}
-			}
+			llvmReads(t, filepath.Join(dir, "out.o"), []string{"llvm-objdump", "--macho", "-d", "-r"}, []string{"llvm-nm", "-m"})
 		})
 	}
 }
 
-// TestMacOSThreadErrors: what a thread-local variable cannot be.
+// TestMacOSThreadErrors: what a thread-local variable cannot be, and what the
+// code generator's stand-ins for the relocations of an access are not: those
+// of the descriptors of ELF, which assembly for Linux may name.
 func TestMacOSThreadErrors(t *testing.T) {
 	for _, c := range []struct{ src, want string }{
 		{"__thread int v;\nint *p = &v;\n", "the address of thread-local 'v' is not a constant"},
 		{"__thread int v __attribute__((section(\"__DATA,__mine\")));\n", "thread-local 'v' cannot be placed in section"},
+		{"extern __thread int v;\nvoid f(void) { __asm__(\"adrp x0, :tlsdesc:v\\n ldr x0, [x0, :tlsdesc_lo12:v]\"); }\n", "is not written for macOS yet"},
 	} {
 		dir := tree(t, map[string]string{"a.c": c.src})
 		r := runIn(t, dir, driverBin(t), macTarget, "-c", "a.c")
 		if r.status == 0 || !strings.Contains(r.stderr, c.want) {
 			t.Errorf("%q: status %d, and it says %q; want an error with %q", c.src, r.status, r.stderr, c.want)
 		}
-	}
-}
-
-// macThreadWant is what the program prints.
-func macThreadWant(t *testing.T) string {
-	t.Helper()
-	want, err := os.ReadFile("testdata/mac/tls.want")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(want)
-}
-
-// runThreads runs the program with each file by each compiler, linked by
-// link, and compares with tls.want.
-func runThreads(t *testing.T, link func(*testing.T, []string, []abiCC) string) {
-	want := macThreadWant(t)
-	ccs := []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")}
-	for _, first := range ccs {
-		for _, second := range ccs {
-			t.Run(fmt.Sprintf("%s_with_%s", first.name, second.name), func(t *testing.T) {
-				if got := link(t, macThreadSources, []abiCC{first, second}); got != want {
-					t.Errorf("not what tls.want has: %s", firstDifference(got, want))
-				}
-			})
+		if fileExists(filepath.Join(dir, "a.o")) {
+			t.Errorf("%q: a.o was written", c.src)
 		}
 	}
 }
 
-// TestMacOSRunThreads: the program on a Mac, linked by the cc of the Mac.
+// TestMacOSRunThreads: the program on a Mac. Each file is compiled once by
+// each compiler; every pairing of them is linked by the cc of the Mac and by
+// gaston, and prints tls.want.
 func TestMacOSRunThreads(t *testing.T) {
 	needMac(t)
-	runThreads(t, runOnMac)
-}
-
-// TestMacOSLinkRunsThreads: the same, linked by gaston.
-func TestMacOSLinkRunsThreads(t *testing.T) {
-	needMac(t)
-	runThreads(t, runOnMacLinked)
+	want, err := os.ReadFile("testdata/mac/tls.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	ccs := []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")}
+	objs := make([][]string, len(ccs))
+	for i, cc := range ccs {
+		for _, src := range macThreadSources {
+			obj := filepath.Join(dir, cc.name+"-"+strings.TrimSuffix(filepath.Base(src), ".c")+".o")
+			if err := cc.compile(src, obj); err != nil {
+				t.Fatalf("%s: compile %s: %v", cc.name, src, err)
+			}
+			objs[i] = append(objs[i], obj)
+		}
+	}
+	for i, first := range ccs {
+		for j, second := range ccs {
+			t.Run(first.name+"_with_"+second.name, func(t *testing.T) {
+				files := []string{objs[i][0], objs[j][1]}
+				byCC := filepath.Join(t.TempDir(), "linked-by-cc")
+				if out, err := exec.Command("cc", append([]string{"-o", byCC}, files...)...).CombinedOutput(); err != nil || len(out) > 0 {
+					t.Fatalf("cc links: %v\n%s", err, out)
+				}
+				byGaston := filepath.Join(t.TempDir(), "linked-by-gaston")
+				gastonLinks(t, byGaston, files...)
+				for _, prog := range []string{byCC, byGaston} {
+					if got := runProgram(t, prog); got != string(want) {
+						t.Errorf("%s: not what tls.want has: %s", filepath.Base(prog), firstDifference(got, string(want)))
+					}
+				}
+			})
+		}
+	}
 }
