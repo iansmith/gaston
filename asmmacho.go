@@ -370,6 +370,12 @@ func (a *assembler) completeMac(f *asmFixup) *asmError {
 	n := v.n + d
 	if v.sub == nil {
 		base, err := a.named(s, &n, f.size == 8)
+		// In a section that is for a debugger by its attributes, as the
+		// entries for the unwinder are, LLVM names the section of a label
+		// and never a symbol.
+		if err == nil && f.size == 8 && s.kind == asmLabelSym && sec.mac != nil && sec.mac.flags&machoSecAttrDebug != 0 {
+			base, n = nil, v.n+d
+		}
 		switch {
 		case err != nil:
 			return err

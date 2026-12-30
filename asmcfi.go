@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"debug/elf"
 	"encoding/binary"
 	"slices"
@@ -34,12 +35,28 @@ type asmFrame struct {
 	// The offset of the CFA, for .cfi_adjust_cfa_offset, and what is remembered.
 	offset  int64
 	offsets []int64
+	said    asmCFISaid // by the directive that is being read
 }
 
 type asmCFIOp struct {
 	at   asmLoc
 	code []byte
+	said asmCFISaid
 }
+
+// asmCFISaid is what a directive says, for the three that the encoding of a
+// frame for macOS is made of (compactEncoding). Any other is cfiSaidOther.
+type asmCFISaid struct {
+	what     byte
+	reg, off int64
+}
+
+const (
+	cfiSaidOther     = iota
+	cfiSaidCFA       // .cfi_def_cfa
+	cfiSaidCFAOffset // .cfi_def_cfa_offset
+	cfiSaidOffset    // .cfi_offset
+)
 
 const (
 	cfaAdvance1       = 0x02
@@ -72,12 +89,14 @@ func cfiOp(f func(a *assembler, fr *asmFrame, s *asmScanner) ([]byte, *asmError)
 		if a.cfi.open == nil {
 			return asmErrorf(0, "CFI instruction used without previous .cfi_startproc")
 		}
-		code, err := f(a, a.cfi.open, s)
+		fr := a.cfi.open
+		fr.said = asmCFISaid{}
+		code, err := f(a, fr, s)
 		if err != nil {
 			return err
 		}
 		if code != nil {
-			a.cfi.open.ops = append(a.cfi.open.ops, asmCFIOp{a.loc(), code})
+			fr.ops = append(fr.ops, asmCFIOp{a.loc(), code, fr.said})
 		}
 		return s.end()
 	}
@@ -266,7 +285,7 @@ var asmCFIDirectives = map[string]asmDirective{
 		return nil
 	},
 	".cfi_def_cfa": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
-		fr.offset = off
+		fr.offset, fr.said = off, asmCFISaid{cfiSaidCFA, reg, off}
 		if off < 0 {
 			return append(uleb(cfaDefCFASF, reg), asmLEB(off/cfiDataAlign, true, 0)...)
 		}
@@ -278,7 +297,7 @@ var asmCFIDirectives = map[string]asmDirective{
 	}),
 	".cfi_def_cfa_offset": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) ([]byte, *asmError) {
 		off, err := s.constant()
-		fr.offset = off
+		fr.offset, fr.said = off, asmCFISaid{cfiSaidCFAOffset, 0, off}
 		return cfiDefOffset(off), err
 	}),
 	".cfi_adjust_cfa_offset": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) ([]byte, *asmError) {
@@ -290,6 +309,7 @@ var asmCFIDirectives = map[string]asmDirective{
 		if off%cfiDataAlign != 0 {
 			return nil
 		}
+		fr.said = asmCFISaid{cfiSaidOffset, reg, off}
 		return cfiOffset(reg, off)
 	}),
 	".cfi_rel_offset": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
@@ -376,31 +396,53 @@ func (a *assembler) finishCFI() {
 		a.report(a.cfi.open.pos, false, "open CFI at the end of file; missing .cfi_endproc directive")
 		return
 	}
-	if len(a.cfi.frames) == 0 || a.mac != nil {
-		// For macOS the directives are read and checked, and that is all:
-		// what an object file of macOS has for the unwinder is not written
-		// yet (GAST-160).
+	if len(a.cfi.frames) == 0 {
 		return
 	}
-	if a.cfi.sections == "" || strings.Contains(a.cfi.sections, ".eh_frame") {
-		a.frameTable(".eh_frame", true)
+	eh := a.cfi.sections == "" || strings.Contains(a.cfi.sections, ".eh_frame")
+	if a.mac != nil {
+		// .debug_frame is for a debugger, and gaston writes nothing for
+		// one of macOS.
+		if eh {
+			a.macFrames()
+		}
+		return
+	}
+	section := func(name string) *asmSection {
+		i := slices.IndexFunc(a.sections, func(s *asmSection) bool { return s.name == name })
+		if i < 0 {
+			i = len(a.sections)
+			sec := a.newSection(name)
+			sec.typ, sec.flags = asmSectionKind(name)
+		}
+		return a.sections[i]
+	}
+	if eh {
+		a.sec = section(".eh_frame")
+		a.frameTable(true, a.cfi.frames)
+		a.sec.flags |= elf.SHF_ALLOC
 	}
 	if strings.Contains(a.cfi.sections, ".debug_frame") {
-		a.frameTable(".debug_frame", false)
+		a.sec = section(".debug_frame")
+		a.frameTable(false, a.cfi.frames)
 	}
 }
 
-func (a *assembler) frameTable(name string, eh bool) {
-	i := slices.IndexFunc(a.sections, func(s *asmSection) bool { return s.name == name })
-	if i < 0 {
-		i = len(a.sections)
-		sec := a.newSection(name)
-		sec.typ, sec.flags = asmSectionKind(name)
-	}
-	a.sec = a.sections[i]
+// frameTable writes the entries of frames at the end of the section that the
+// assembler is in: .eh_frame if eh is set, and else .debug_frame.
+//
+// For macOS it is __TEXT,__eh_frame, which LLVM writes otherwise in three
+// things: a place in the code counts in bytes and not in instructions; where
+// a function begins and its length are 8 bytes each; and the routine that
+// knows the handlers is named through the table of addresses.
+func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 	a.sec.align = 8
 	section := a.here()
 	section.loc.off = 0
+	codeAlign, begins := uint64(4), byte(0x1b)
+	if a.mac != nil {
+		codeAlign, begins = 1, ehPCRel8
+	}
 	type cie struct {
 		key *asmFrame
 		at  int64
@@ -409,15 +451,17 @@ func (a *assembler) frameTable(name string, eh bool) {
 	size := func() int64 { return int64(a.sec.frag().size) }
 	put4 := func(n int64) { a.emit(binary.LittleEndian.AppendUint32(nil, uint32(n))) }
 	leb := func(n int64) { a.emit(asmLEB(n, false, 0)) }
-	expr := func(e *asmExpr, size int) {
-		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e, size: size})
+	expr := func(e *asmExpr, size int, got bool) {
+		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e, size: size, got: got})
 		a.emit(make([]byte, size))
 	}
 	pointer := func(enc byte, e *asmExpr) {
 		if enc&0x70 == 0x10 {
 			e = &asmExpr{op: "-", x: e, y: &asmExpr{op: "s", sym: a.here()}}
 		}
-		expr(e, cfiPointerSize(enc))
+		// Through the table of addresses, if the encoding says so: for
+		// ELF the text names the word that holds the address itself.
+		expr(e, cfiPointerSize(enc), a.mac != nil && enc&0x80 != 0)
 	}
 	// record puts a record with its length before it, aligned at the end.
 	record := func(align int64, body func(start int64)) {
@@ -430,13 +474,9 @@ func (a *assembler) frameTable(name string, eh bool) {
 		f := a.sec.frag()
 		binary.LittleEndian.PutUint32(f.data[at:], uint32(size()-at-4))
 	}
-	for i, fr := range a.cfi.frames {
+	for i, fr := range frames {
 		a.at = fr.pos
-		same := slices.IndexFunc(cies, func(c cie) bool {
-			k := c.key
-			return k.simple == fr.simple && k.signal == fr.signal && k.bKey == fr.bKey && k.column == fr.column &&
-				k.personEnc == fr.personEnc && k.lsdaEnc == fr.lsdaEnc && k.personality.same(fr.personality) && (k.lsda == nil) == (fr.lsda == nil)
-		})
+		same := slices.IndexFunc(cies, func(c cie) bool { return c.key.sameCIE(fr) })
 		if same < 0 {
 			same = len(cies)
 			cies = append(cies, cie{fr, size()})
@@ -463,7 +503,7 @@ func (a *assembler) frameTable(name string, eh bool) {
 				}
 				a.emit([]byte{1})
 				a.emit(append([]byte(augmentation), 0))
-				leb(4)
+				leb(int64(codeAlign))
 				a.emit(asmLEB(cfiDataAlign, true, 0))
 				a.emit([]byte{byte(fr.column)})
 				if eh {
@@ -482,15 +522,16 @@ func (a *assembler) frameTable(name string, eh bool) {
 					if fr.lsda != nil {
 						a.emit([]byte{fr.lsdaEnc})
 					}
-					a.emit([]byte{0x1b})
+					a.emit([]byte{begins})
 				}
 				if !fr.simple {
 					a.emit(uleb(cfaDefCFA, 31, 0))
 				}
 			})
 		}
-		align := int64(4)
-		if !eh || i == len(a.cfi.frames)-1 {
+		// The last record ends the section at a multiple of 8 bytes.
+		align := int64(cfiPointerSize(begins))
+		if !eh || i == len(frames)-1 {
 			align = 8
 		}
 		record(align, func(start int64) {
@@ -498,8 +539,8 @@ func (a *assembler) frameTable(name string, eh bool) {
 			begin := &asmExpr{op: "s", sym: fr.start}
 			if eh {
 				put4(start - cies[same].at)
-				pointer(0x1b, begin)
-				put4(length)
+				pointer(begins, begin)
+				a.emit(binary.LittleEndian.AppendUint64(nil, uint64(length))[:cfiPointerSize(begins)])
 				if fr.lsda != nil {
 					leb(int64(cfiPointerSize(fr.lsdaEnc)))
 					pointer(fr.lsdaEnc, fr.lsda)
@@ -507,8 +548,8 @@ func (a *assembler) frameTable(name string, eh bool) {
 					leb(0)
 				}
 			} else {
-				expr(&asmExpr{op: "+", x: &asmExpr{op: "s", sym: section}, y: &asmExpr{n: cies[same].at}}, 4)
-				expr(begin, 8)
+				expr(&asmExpr{op: "+", x: &asmExpr{op: "s", sym: section}, y: &asmExpr{n: cies[same].at}}, 4, false)
+				expr(begin, 8, false)
 				a.emit(binary.LittleEndian.AppendUint64(nil, uint64(length)))
 			}
 			at := fr.start.loc.address()
@@ -517,7 +558,7 @@ func (a *assembler) frameTable(name string, eh bool) {
 					a.report(fr.pos, false, "CFI instructions in more than one section")
 					return
 				}
-				if n := (op.at.address() - at) / 4; n > 0 {
+				if n := (op.at.address() - at) / codeAlign; n > 0 {
 					at = op.at.address()
 					a.emit(cfiAdvance(int64(n)))
 				}
@@ -525,7 +566,152 @@ func (a *assembler) frameTable(name string, eh bool) {
 			}
 		})
 	}
-	if eh && a.sec.flags&elf.SHF_ALLOC == 0 {
-		a.sec.flags |= elf.SHF_ALLOC
+}
+
+// sameCIE reports whether the entries of two frames share their first part.
+func (k *asmFrame) sameCIE(fr *asmFrame) bool {
+	return k.simple == fr.simple && k.signal == fr.signal && k.bKey == fr.bKey && k.column == fr.column &&
+		k.personEnc == fr.personEnc && k.lsdaEnc == fr.lsdaEnc && k.personality.same(fr.personality) && (k.lsda == nil) == (fr.lsda == nil)
+}
+
+// ── for macOS (GAST-160) ────────────────────────────────────────────────────
+
+// macFrames writes what the frames say for the unwinder of macOS, as LLVM's
+// assembler does (machounwind.go says what the two sections are): for each
+// frame an entry of __LD,__compact_unwind, and for those whose encoding says
+// no more than "see __eh_frame" an entry there.
+func (a *assembler) macFrames() {
+	expr := func(e *asmExpr, size int) {
+		if e != nil {
+			a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e, size: size})
+		}
+		a.emit(make([]byte, size))
 	}
+	a.enter(a.macSection(machoCompactUnwind), 0)
+	a.align(8, 0, nil)
+	var described []*asmFrame
+	for _, fr := range a.cfi.frames {
+		a.at = fr.pos
+		encoding := fr.compactEncoding()
+		personality, lsda := fr.personality, fr.lsda
+		if encoding == unwindModeDwarf {
+			// Its entry of __eh_frame says both.
+			described, personality, lsda = append(described, fr), nil, nil
+		}
+		if lsda != nil {
+			encoding |= unwindHasLSDA
+		}
+		expr(&asmExpr{op: "s", sym: fr.start}, 8)
+		a.emit(binary.LittleEndian.AppendUint32(nil, uint32(fr.end.loc.address()-fr.start.loc.address())))
+		a.emit(binary.LittleEndian.AppendUint32(nil, encoding))
+		expr(personality, 8)
+		expr(lsda, cfiPointerSize(fr.lsdaEnc))
+	}
+	if len(described) == 0 {
+		return
+	}
+	// Those that share their first part are together, in LLVM's order.
+	slices.SortStableFunc(described, func(x, y *asmFrame) int {
+		return cmp.Or(strings.Compare(x.personality.symbolName(), y.personality.symbolName()), cmp.Compare(x.personEnc, y.personEnc),
+			cmp.Compare(x.lsdaEnc, y.lsdaEnc), boolCompare(x.signal, y.signal), boolCompare(x.simple, y.simple),
+			cmp.Compare(x.column, y.column), boolCompare(x.bKey, y.bKey))
+	})
+	a.enter(a.macSection(machoEHFrame), 0)
+	a.frameTable(true, described)
+}
+
+func boolCompare(x, y bool) int {
+	switch {
+	case x == y:
+		return 0
+	case y:
+		return -1
+	}
+	return 1
+}
+
+// symbolName is the name of the symbol that e is, "" if it is none or
+// something else.
+func (e *asmExpr) symbolName() string {
+	if e == nil || e.op != "s" {
+		return ""
+	}
+	return e.sym.name
+}
+
+type unwindPair struct {
+	first, second int64
+	bit, after    uint32
+}
+
+// unwindPairs are the pairs of registers that the encoding of a frame can say
+// are saved, by the numbers that DWARF has for them: X19 to X28 and D8 to
+// D15. after are the pairs that have to come after one.
+var unwindPairs = []unwindPair{
+	{19, 20, 0x1, 0xF1E}, {21, 22, 0x2, 0xF1C}, {23, 24, 0x4, 0xF18}, {25, 26, 0x8, 0xF10}, {27, 28, 0x10, 0xF00},
+	{72, 73, 0x100, 0xE00}, {74, 75, 0x200, 0xC00}, {76, 77, 0x400, 0x800}, {78, 79, 0x800, 0},
+}
+
+// compactEncoding is the encoding of the frame for the unwinder of macOS,
+// found as LLVM finds it. The directives have to say one of two things in the
+// order that clang writes them in, or the encoding says "see __eh_frame":
+//
+//   - a frame record at the top of the frame: .cfi_def_cfa w29, 16, then
+//     .cfi_offset of w30 and of w29, then the pairs of registers below them,
+//     each 8 bytes under the one before;
+//   - no frame record: .cfi_def_cfa_offset with the size of the frame, and
+//     the pairs.
+//
+// A function that says nothing has no frame, with LLVM.
+func (fr *asmFrame) compactEncoding() uint32 {
+	if len(fr.ops) == 0 {
+		return unwindModeFrameless
+	}
+	if name := fr.personality.symbolName(); fr.personality != nil && name != "___gxx_personality_v0" && name != "___objc_personality_v0" {
+		return unwindModeDwarf // the linker has a number for few routines
+	}
+	said := func(i int) asmCFISaid {
+		if i < len(fr.ops) {
+			return fr.ops[i].said
+		}
+		return asmCFISaid{}
+	}
+	var encoding uint32
+	var stack, last int64
+	for i := 0; i < len(fr.ops); i++ {
+		switch op := said(i); op.what {
+		case cfiSaidCFA:
+			lr, fp := said(i+1), said(i+2)
+			if i += 2; op.reg != unwindRegX29 || lr != (asmCFISaid{cfiSaidOffset, unwindRegX30, fp.off + 8}) || fp.what != cfiSaidOffset || fp.reg != unwindRegX29 {
+				return unwindModeDwarf
+			}
+			last = fp.off
+			encoding |= unwindModeFrame
+		case cfiSaidCFAOffset:
+			if stack != 0 {
+				return unwindModeDwarf
+			}
+			stack = max(op.off, -op.off)
+		case cfiSaidOffset:
+			second := said(i + 1)
+			if i++; last != 0 && op.off != last-8 || second.what != cfiSaidOffset || second.off != op.off-8 {
+				return unwindModeDwarf
+			}
+			last = second.off
+			p := slices.IndexFunc(unwindPairs, func(p unwindPair) bool { return p.first == op.reg && p.second == second.reg })
+			if p < 0 || encoding&unwindPairs[p].after != 0 {
+				return unwindModeDwarf
+			}
+			encoding |= unwindPairs[p].bit
+		default:
+			return unwindModeDwarf
+		}
+	}
+	if encoding&unwindModeFrame == 0 {
+		if stack > unwindStackMax*16 {
+			return unwindModeDwarf
+		}
+		encoding |= unwindModeFrameless | uint32(stack/16)<<unwindStackShift
+	}
+	return encoding
 }

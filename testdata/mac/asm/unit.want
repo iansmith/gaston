@@ -22,13 +22,39 @@ relocation PAGEOFF12 of 2^2 bytes, pcrel 0, extern 1: _counted
 relocation PAGEOFF12 of 2^2 bytes, pcrel 0, extern 1: _hidden_value
 relocation PAGEOFF12 of 2^2 bytes, pcrel 0, extern 1: _hidden_value
 relocation SUBTRACTOR of 2^2 bytes, pcrel 0, extern 1: _table
+relocation SUBTRACTOR of 2^3 bytes, pcrel 0, extern 1: l_.eh_frame
+relocation SUBTRACTOR of 2^3 bytes, pcrel 0, extern 1: l_.eh_frame
+relocation SUBTRACTOR of 2^3 bytes, pcrel 0, extern 1: l_.eh_frame
+relocation SUBTRACTOR of 2^3 bytes, pcrel 0, extern 1: l_.eh_frame
+relocation SUBTRACTOR of 2^3 bytes, pcrel 0, extern 1: l_.eh_frame
+relocation SUBTRACTOR of 2^3 bytes, pcrel 0, extern 1: l_.eh_frame
+relocation SUBTRACTOR of 2^3 bytes, pcrel 0, extern 1: l_.eh_frame
+relocation SUBTRACTOR of 2^3 bytes, pcrel 0, extern 1: l_.eh_frame
 relocation UNSIGNED of 2^2 bytes, pcrel 0, extern 1: _from_asm
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 0: __TEXT,__text+0x100
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 0: __TEXT,__text+0x134
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 0: __TEXT,__text+0x15c
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 0: __TEXT,__text+0x184
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 0: __TEXT,__text+0x1f4
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 0: __TEXT,__text+0x38
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 0: __TEXT,__text+0x68
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 0: __TEXT,__text+0xa0
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _add_one
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _address
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _called
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _calls
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _choose
 relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _counted
 relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _elsewhere
 relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _from_asm
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _local_c
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _main
 relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _maybe
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _weak_c
 section __DATA,__data flags 0x0
 section __DATA,__mine flags 0x10000000
+section __LD,__compact_unwind flags 0x2000000
+section __TEXT,__eh_frame flags 0x6800000b
 section __TEXT,__literal8 flags 0x4
 section __TEXT,__text flags 0x80000400
 symbol Lconstant type 0x0e desc 0x0000
@@ -49,3 +75,4 @@ symbol _private_one type 0x1f desc 0x0000
 symbol _table type 0x0f desc 0x0020
 symbol _weak_c type 0x0f desc 0x0080
 symbol _weak_one type 0x0f desc 0x0080
+symbol l_.eh_frame type 0x0e desc 0x0000

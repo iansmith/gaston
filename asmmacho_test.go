@@ -61,13 +61,11 @@ var macAsmTempLabel = regexp.MustCompile(`^ltmp[0-9]+$`)
 // symbols, and the tables that only assembly asks for. Addresses are counted
 // from the start of their sections, and the label that an assembler puts at
 // the start of a section is named by the section, so that two files say the
-// same if one has a section more. unwind is false to leave out the sections
-// for the unwinder with all that belongs to them: gaston does not write them
-// yet (GAST-160).
+// same if one has a section more.
 //
 // Go's debug/macho reads the file. What it does not give is read from the
 // load commands: the size of a stub, and the commands that it does not know.
-func macAsmDump(obj []byte, unwind bool) (lines []string, err error) {
+func macAsmDump(obj []byte) (lines []string, err error) {
 	f, err := macho.NewFile(bytes.NewReader(obj))
 	if err != nil {
 		return nil, fmt.Errorf("debug/macho does not read the object file: %v", err)
@@ -79,9 +77,6 @@ func macAsmDump(obj []byte, unwind bool) (lines []string, err error) {
 	le := binary.LittleEndian
 	say := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 	name := func(s *macho.Section) string { return s.Seg + "," + s.Name }
-	dropped := func(s *macho.Section) bool {
-		return !unwind && (name(s) == "__LD,__compact_unwind" || name(s) == "__TEXT,__eh_frame")
-	}
 	// place is an address as a section and a distance from its start.
 	place := func(addr uint64) string {
 		for _, s := range f.Sections {
@@ -112,9 +107,6 @@ func macAsmDump(obj []byte, unwind bool) (lines []string, err error) {
 			for i := range int(le.Uint32(body[56:])) {
 				s := f.Sections[section]
 				section++
-				if dropped(s) {
-					continue
-				}
 				holds := "nothing in the file"
 				if kind := s.Flags & machoSecTypeMask; kind != machoSecZerofill && kind != machoSecTLVZerofill {
 					if contents[section-1], err = s.Data(); err != nil {
@@ -172,12 +164,12 @@ func macAsmDump(obj []byte, unwind bool) (lines []string, err error) {
 	names := make([]string, len(syms))
 	for i, s := range syms {
 		names[i] = s.Name
-		where, drop := "undefined", false
+		where := "undefined"
 		switch typ := s.Type & machoNTypeMask; {
 		case typ == machoNSect && s.Sect >= 1 && int(s.Sect) <= len(f.Sections):
 			sec := f.Sections[s.Sect-1]
 			where = fmt.Sprintf("in %s+%#x", name(sec), s.Value-sec.Addr)
-			if drop = dropped(sec); macAsmTempLabel.MatchString(s.Name) {
+			if macAsmTempLabel.MatchString(s.Name) {
 				names[i] = "the label of " + name(sec)
 			}
 		case typ == machoNAbs:
@@ -185,16 +177,11 @@ func macAsmDump(obj []byte, unwind bool) (lines []string, err error) {
 		case s.Value != 0:
 			where = fmt.Sprintf("undefined, value %#x", s.Value)
 		}
-		if !drop {
-			say("symbol %s type 0x%02x desc 0x%04x %s", names[i], s.Type, s.Desc, where)
-		}
+		say("symbol %s type 0x%02x desc 0x%04x %s", names[i], s.Type, s.Desc, where)
 	}
 
 	// The relocations of each section.
 	for i, sec := range f.Sections {
-		if dropped(sec) {
-			continue
-		}
 		for _, r := range sec.Relocs {
 			to := fmt.Sprintf("the number %d", r.Value) // ARM64_RELOC_ADDEND
 			switch {
@@ -237,7 +224,7 @@ func macAsmDump(obj []byte, unwind bool) (lines []string, err error) {
 // with what the table says of each, and which relocations against what.
 func macAsmOutline(t *testing.T, obj []byte) (outline []string) {
 	t.Helper()
-	lines, err := macAsmDump(obj, true)
+	lines, err := macAsmDump(obj)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +298,7 @@ func macAsmFile(t *testing.T, text string) string {
 }
 
 // macAsmBoth assembles the file with gaston and with clang, and compares.
-func macAsmBoth(t *testing.T, file string, unwind bool, args ...string) {
+func macAsmBoth(t *testing.T, file string, args ...string) {
 	t.Helper()
 	want, said := macAsmClang(t, file, args...)
 	if want == nil {
@@ -323,23 +310,23 @@ func macAsmBoth(t *testing.T, file string, unwind bool, args ...string) {
 		t.Errorf("%s: gaston says:\n%s", filepath.Base(file), said)
 		return
 	}
-	macAsmSame(t, filepath.Base(file), got, want, unwind)
+	macAsmSame(t, filepath.Base(file), got, want)
 }
 
 // macAsmSame compares gaston's object file with clang's: the bytes, if clang
-// is the one whose bytes gaston's are to be and the unwinder's sections are
-// not left out, and what the files say otherwise.
-func macAsmSame(t *testing.T, what string, got, want []byte, unwind bool) {
+// is the one whose bytes gaston's are to be, and what the files say
+// otherwise.
+func macAsmSame(t *testing.T, what string, got, want []byte) {
 	t.Helper()
-	if unwind && bytes.Equal(macAsmNormal(got), macAsmNormal(want)) {
+	if bytes.Equal(macAsmNormal(got), macAsmNormal(want)) {
 		return
 	}
-	g, err := macAsmDump(got, unwind)
+	g, err := macAsmDump(got)
 	if err != nil {
 		t.Errorf("%s: gaston's: %v", what, err)
 		return
 	}
-	w, err := macAsmDump(want, unwind)
+	w, err := macAsmDump(want)
 	if err != nil {
 		t.Errorf("%s: clang's: %v", what, err)
 		return
@@ -350,7 +337,7 @@ func macAsmSame(t *testing.T, what string, got, want []byte, unwind bool) {
 	switch {
 	case d != "":
 		t.Errorf("%s: gaston's object file and clang's say:\n%s", what, strings.ReplaceAll(d, "wanted:         ", "clang only:     "))
-	case unwind && macAsmClangKind() == "18":
+	case macAsmClangKind() == "18":
 		t.Errorf("%s: gaston's object file and clang's say the same, and their bytes are not the same (%d and %d bytes)",
 			what, len(got), len(want))
 	}
@@ -441,7 +428,7 @@ func TestMacOSAsmObjects(t *testing.T) {
 							want, _ = macAsmClang(t, file)
 						}
 						if want != nil {
-							macAsmSame(t, "the object file", got, want, true)
+							macAsmSame(t, "the object file", got, want)
 						}
 						t.Errorf("the object file is not the one of clang 18: its SHA-256 is %s, want %s", sum, c.result)
 					}
@@ -451,7 +438,7 @@ func TestMacOSAsmObjects(t *testing.T) {
 					if want == nil {
 						t.Logf("the clang of this host refuses this, and clang 18 takes it")
 					} else {
-						macAsmSame(t, "the object file", got, want, true)
+						macAsmSame(t, "the object file", got, want)
 					}
 				}
 			})
@@ -547,9 +534,10 @@ func TestMacOSAsmSaid(t *testing.T) {
 		// says nothing.
 		{".section __DATA,__mine,regular,no_dead_strip\n.section __DATA,__mine,regular\n.long 1",
 			"warning: section __DATA,__mine keeps the type and the attributes that it began with", nil},
-		// Read and checked, and nothing comes of them: the tables for the
-		// unwinder (GAST-160) and the lines for a debugger.
-		{"_f: .cfi_startproc\n stp x29, x30, [sp, #-16]!\n .cfi_def_cfa_offset 16\n .cfi_offset w30, -8\n ret\n .cfi_endproc", "", nil},
+		// Read and checked, and nothing comes of them: the lines for a
+		// debugger, and a table for one where the text asks for that in the
+		// place of the table for the unwinder.
+		{"_f: .cfi_sections .debug_frame\n .cfi_startproc\n .cfi_def_cfa_offset 16\n ret\n .cfi_endproc", "", nil},
 		{".file 1 \"a.c\"\n.loc 1 2 3\n nop", "", nil},
 		{".ident \"x\"\n.file \"a.c\"", "", nil},
 		// A symbol that is set to one that the file does not define: clang
@@ -674,9 +662,9 @@ func TestMacOSAsmOwnText(t *testing.T) {
 // three levels of optimization, to the object file that clang assembles it to.
 // That is the assembly of a compiler as it comes: the sections and symbols
 // of a C file, .loh, .subsections_via_symbols, .build_version, instructions on
-// vectors as Apple writes them. With the tables for the unwinder, which clang
-// writes unless it is told not to, the rest of the object files is compared
-// (GAST-160).
+// vectors as Apple writes them, and the directives for the unwinder
+// (GAST-160), with which clang describes each of its frames; and the same
+// without those, as clang writes it when it is told to.
 func TestMacOSAsmOfCompiler(t *testing.T) {
 	llvmTool(t, "clang")
 	src, err := filepath.Abs("testdata/mac/asm/compiled.c")
@@ -685,11 +673,10 @@ func TestMacOSAsmOfCompiler(t *testing.T) {
 	}
 	for _, level := range []string{"-O0", "-O2", "-Os"} {
 		for _, unwind := range []bool{true, false} {
-			name := level + " with the tables for the unwinder"
+			name := level
 			args := []string{macTarget, "-S", "-w", level, src}
-			if unwind {
-				// The comparison of the whole file: no tables.
-				name = level
+			if !unwind {
+				name = level + " without the tables for the unwinder"
 				args = append(args, "-fno-asynchronous-unwind-tables", "-fno-unwind-tables")
 			}
 			t.Run(name, func(t *testing.T) {
@@ -698,7 +685,7 @@ func TestMacOSAsmOfCompiler(t *testing.T) {
 				if err := clangRuns(append(args, "-o", file)...); err != nil {
 					t.Fatal(err)
 				}
-				macAsmBoth(t, file, unwind)
+				macAsmBoth(t, file)
 			})
 		}
 	}
@@ -910,8 +897,7 @@ const macAsmFFIConfig = `#define HAVE_AS_CFI_PSEUDO_OP 1
 // clang assembles it to: OpenSSL's, which its perl scripts write for the
 // flavour "ios64"; GMP's, which m4 makes of mpn/arm64 with the macros for
 // Darwin; libffi's sysv.S, which the preprocessor makes of it for __APPLE__.
-// libffi's has directives for the unwinder, so of its object file all but
-// the unwinder's sections is compared (GAST-160).
+// libffi's has directives for the unwinder (GAST-160).
 //
 // The sources are not in the repository: the test wants them where
 // third-party/programs/fetch.sh puts them, or under $GASTON_ASM_SOURCES, and
@@ -955,7 +941,7 @@ func TestMacOSAsmPackages(t *testing.T) {
 				if out, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("perl %s: %v\n%s", f.script, err, out)
 				}
-				macAsmBoth(t, filepath.Join(dir, f.out), true, "-I"+filepath.Join(src, "crypto"), "-I"+filepath.Join(src, "include"))
+				macAsmBoth(t, filepath.Join(dir, f.out), "-I"+filepath.Join(src, "crypto"), "-I"+filepath.Join(src, "include"))
 			})
 		}
 	})
@@ -985,7 +971,7 @@ func TestMacOSAsmPackages(t *testing.T) {
 					if err := os.WriteFile(file, []byte(r.stdout), 0o644); err != nil {
 						t.Fatal(err)
 					}
-					macAsmBoth(t, file, true)
+					macAsmBoth(t, file)
 				})
 			}
 		}
@@ -1008,7 +994,7 @@ func TestMacOSAsmPackages(t *testing.T) {
 			"ffi.h": header, "fficonfig.h": macAsmFFIConfig,
 			"mach/machine/vm_param.h": "#define PAGE_MAX_SHIFT 14\n#define PAGE_MAX_SIZE (1 << PAGE_MAX_SHIFT)\n",
 		})
-		macAsmBoth(t, filepath.Join(src, "src/aarch64/sysv.S"), false,
+		macAsmBoth(t, filepath.Join(src, "src/aarch64/sysv.S"),
 			"-I"+dir, "-I"+filepath.Join(src, "include"), "-I"+filepath.Join(src, "src/aarch64"))
 	})
 }
