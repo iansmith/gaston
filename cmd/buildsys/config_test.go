@@ -157,9 +157,14 @@ func TestTrackedConfigBaseline(t *testing.T) {
 // However a run names its compiler, the answer is the same.
 func TestCompilerNames(t *testing.T) {
 	for _, cc := range []string{"/w/build/buildsys/gaston -musl", "/w/gaston -musl --sysroot=/w/musl-sysroot",
-		"/w/bin/musl-gcc -static", "$SRC/cc-musl"} {
+		"/w/bin/musl-gcc -static", "$SRC/cc-musl",
+		// On a Mac: gaston for macOS, and the reference.
+		"/w/build/buildsys-macos/gaston " + macTarget, "/usr/bin/cc"} {
 		if got := compilers.ReplaceAllString("'CC="+cc+"' "+cc+" -E", "$$CC"); got != "'CC=$CC' $CC -E" {
 			t.Errorf("%s: %s", cc, got)
 		}
+	}
+	if other := "/usr/bin/ccache -E"; compilers.ReplaceAllString(other, "$$CC") != other {
+		t.Errorf("%s is taken for a compiler of a run", other)
 	}
 }

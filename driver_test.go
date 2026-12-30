@@ -803,6 +803,10 @@ func TestDriverIdentity(t *testing.T) {
 			t.Errorf("%q: %q", tt.args, got)
 		}
 	}
+	// There are no directories to tell of.
+	if got := out("-print-search-dirs"); got != "\n" {
+		t.Errorf("-print-search-dirs: %q", got)
+	}
 	if got := out("-Wl,--version"); !strings.HasPrefix(got, "gaston ") || strings.Contains(got, "GNU ld (") {
 		t.Errorf("-Wl,--version: %q", got)
 	}

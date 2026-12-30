@@ -1,0 +1,25 @@
+# Where configure answers gaston --target=arm64-apple-macos otherwise than the reference compiler:
+# package, kind, name, gaston's answer, the reference's (- for none), cause.
+# Written by cmd/buildsys.
+libpng cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+libpng cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+libpng-shared cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+libpng-shared cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+pcre2 cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+pcre2 cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+pcre2-shared cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+pcre2-shared cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+xz cache ax_cv_PTHREAD_CLANG "no" "yes"  # gaston is not clang
+xz cache ax_cv_PTHREAD_CLANG_NO_WARN_FLAG - "no"  # gaston is not clang
+xz cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+xz cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+xz subst AM_CFLAGS "-Wc99-c11-compat -Wshift-overflow=2 -Walloc-zero -Wduplicated-cond -Wlogical-op" "-Wc99-compat -Wc11-extensions -Wc2x-compat -Wc2x-extensions -Wpre-c2x-compat -Warray-bounds-pointer-arithmetic -Wassign-enum -Wconditional-uninitialized -Wdocumentation -Wduplicate-enum -Wempty-translation-unit -Wflexible-array-extensions -Wmissing-variable-declarations -Wnewline-eof -Wshift-sign-overflow -Wstring-conversion"  # the warnings that configure finds are GCC's with gaston, and clang's own with clang
+xz-shared cache ax_cv_PTHREAD_CLANG "no" "yes"  # gaston is not clang
+xz-shared cache ax_cv_PTHREAD_CLANG_NO_WARN_FLAG - "no"  # gaston is not clang
+xz-shared cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+xz-shared cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+xz-shared subst AM_CFLAGS "-Wc99-c11-compat -Wshift-overflow=2 -Walloc-zero -Wduplicated-cond -Wlogical-op" "-Wc99-compat -Wc11-extensions -Wc2x-compat -Wc2x-extensions -Wpre-c2x-compat -Warray-bounds-pointer-arithmetic -Wassign-enum -Wconditional-uninitialized -Wdocumentation -Wduplicate-enum -Wempty-translation-unit -Wflexible-array-extensions -Wmissing-variable-declarations -Wnewline-eof -Wshift-sign-overflow -Wstring-conversion"  # the warnings that configure finds are GCC's with gaston, and clang's own with clang
+sqlite cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+sqlite cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence
+sqlite-shared cache lt_cv_apple_cc_single_mod "yes" "no"  # Apple's linker says that -single_module is obsolete, which libtool takes for a no; gaston's takes the option and has nothing to do for it
+sqlite-shared cache lt_cv_prog_compiler_rtti_exceptions "no" "yes"  # gaston warns that -fno-rtti is not for C, as gcc does; clang takes it in silence

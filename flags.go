@@ -254,7 +254,14 @@ func (o *options) machineOption(arg, rest string) error {
 		if name == "arch" {
 			list = gccArches
 		}
-		if !slices.Contains(strings.Fields(list), parts[0]) || name == "tune" && len(parts) > 1 {
+		if _, apple := appleCPUs[parts[0]]; apple && name != "arch" {
+			// A processor of Macs, which clang has a name for and gcc
+			// has not: for macOS only (chooseTarget).
+			o.target.sdkArg = arg
+		} else if !slices.Contains(strings.Fields(list), parts[0]) {
+			return fmt.Errorf("unknown value '%s' for '-m%s'", value, name)
+		}
+		if name == "tune" && len(parts) > 1 {
 			return fmt.Errorf("unknown value '%s' for '-m%s'", value, name)
 		}
 		noFP := false

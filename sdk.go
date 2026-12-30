@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -97,6 +99,73 @@ func sdkVersion(dir string) osVersion {
 		return osVersion{}
 	}
 	return v
+}
+
+// macRuntimeArchive is the archive of clang's own routines, which the cc of a
+// Mac links every program with after the libraries (libclang_rt.osx.a): the
+// quotient of two complex numbers is in it, and more that the code of clang
+// calls and libSystem has not. It is not in the SDK but in the toolchain
+// that the SDK belongs to: with Xcode the SDK is
+// <Developer>/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk and the
+// toolchain <Developer>/Toolchains/XcodeDefault.xctoolchain; with the command
+// line tools the SDK is <tools>/SDKs/MacOSX.sdk and the toolchain <tools>.
+// "" where there is none: an SDK that is somewhere else, or no SDK.
+func macRuntimeArchive(sdk string) string {
+	toolchain := macToolchain(sdk)
+	if toolchain == "" {
+		return ""
+	}
+	// The directory has the number of clang's version: the highest, where
+	// there are two.
+	found, _ := filepath.Glob(filepath.Join(toolchain, "usr/lib/clang/*/lib/darwin/libclang_rt.osx.a"))
+	clang := func(archive string) int {
+		v, _ := parseOSVersion(filepath.Base(strings.TrimSuffix(archive, "/lib/darwin/libclang_rt.osx.a")))
+		return v.number()
+	}
+	if len(found) == 0 {
+		return ""
+	}
+	return slices.MaxFunc(found, func(a, b string) int { return cmp.Compare(clang(a), clang(b)) })
+}
+
+// macToolchain is the toolchain that an SDK belongs to, where Apple's tools
+// are; "" where there is no SDK, or the SDK is not in the directory "SDKs"
+// of a toolchain: beside an SDK that is anywhere else are the tools of
+// anything.
+func macToolchain(sdk string) string {
+	if sdk == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(sdk); err == nil {
+		sdk = abs
+	}
+	if real, err := filepath.EvalSymlinks(sdk); err == nil {
+		sdk = real // MacOSX.sdk is a link to the directory of a version
+	}
+	sdks := filepath.Dir(sdk)
+	if filepath.Base(sdks) != "SDKs" {
+		return ""
+	}
+	toolchain := filepath.Dir(sdks)
+	if developer, ok := strings.CutSuffix(toolchain, "/Platforms/MacOSX.platform/Developer"); ok {
+		toolchain = filepath.Join(developer, "Toolchains/XcodeDefault.xctoolchain")
+	}
+	return toolchain
+}
+
+// macTool is the path of one of Apple's tools, as -print-prog-name gives
+// it: the tools around the compiler are Apple's on a Mac (ld for what
+// libtool has a linker do by itself, ar, nm, strip), and they are in the
+// toolchain. "" where it is not there.
+func macTool(sdk, name string) string {
+	toolchain := macToolchain(sdk)
+	if toolchain == "" || name == "" || strings.ContainsRune(name, filepath.Separator) {
+		return ""
+	}
+	if path := filepath.Join(toolchain, "usr/bin", name); isFile(path) {
+		return path
+	}
+	return ""
 }
 
 // noSDKHint is added to the message for a header that was not found, when

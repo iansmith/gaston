@@ -350,8 +350,8 @@ func runtimeClang(opt string, more ...string) abiCC {
 // clangRuntimeArchive is the archive that clang links every program with
 // after the libraries: what its code calls and libSystem has not, as the
 // quotient of complex numbers. The cc of the Mac adds it by itself, and warns
-// where it is named again; gaston is told (GAST-157 has the driver). It is ""
-// where clang names none.
+// where it is named again; gaston finds it beside the SDK, and a test has
+// that it is this one. It is "" where clang names none.
 func clangRuntimeArchive(t *testing.T) string {
 	t.Helper()
 	out, err := exec.Command("clang", macTarget, "-print-libgcc-file-name").Output()
@@ -372,12 +372,7 @@ func clangRuntimeArchive(t *testing.T) string {
 // or its own archive, and both print the same.
 func TestMacOSRunRuntime(t *testing.T) {
 	needMac(t)
-	var forGaston []string
-	if archive := clangRuntimeArchive(t); archive != "" {
-		forGaston = append(forGaston, archive)
-	}
-	runPairingsOf(t, []abiCC{runtimeClang("-O0"), abiGastonMachO(t), runtimeClang("-O2")}, macRuntimeSources, "testdata/mac/runtime.want",
-		forGaston...)
+	runPairingsOf(t, []abiCC{runtimeClang("-O0"), abiGastonMachO(t), runtimeClang("-O2")}, macRuntimeSources, "testdata/mac/runtime.want")
 }
 
 // TestMacOSRunHooks: -finstrument-functions on a Mac. The hooks are the

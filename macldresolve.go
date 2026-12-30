@@ -52,6 +52,14 @@ type macLinkOptions struct {
 	// the entry of the program, and those of -u. A member of an archive
 	// that defines one is taken for it.
 	roots []string
+	// allLoad is -all_load: every member of every archive that the command
+	// or an object file names is taken, and not only those that define
+	// what is missing.
+	allLoad bool
+	// runtime is that the link looks last, for what nothing else defines,
+	// in the archive of the compiler's own routines, which the cc of a Mac
+	// links every program with (libclang_rt.osx.a, macRuntimeArchive).
+	runtime bool
 
 	// What is written (macldout.go).
 	kind        macOutputKind
@@ -147,6 +155,7 @@ type macInput struct {
 	lib       string // -lx: "x"
 	framework string // -framework X: "X"
 	weak      bool   // -weak-lx, -weak_framework: the program runs without the library
+	all       bool   // -force_load: of an archive, every member is taken
 }
 
 // macLink is what macResolve finds.
@@ -222,6 +231,9 @@ type macResolver struct {
 	// loaded are the libraries that are read, by path, so that one which
 	// two others hand on is one library.
 	loaded map[string]*macLibrary
+	// archives are the archives that are read, by the path of the file:
+	// one that is named twice is one archive, whose members are taken once.
+	archives map[string]*macArchive
 	// named are the libraries that the program names, by install name.
 	named map[string]bool
 	// weakLibs are those that the command links weakly.
@@ -232,7 +244,8 @@ type macResolver struct {
 // macResolve reads the inputs of a link and resolves its symbols.
 func macResolve(opts macLinkOptions) (*macLink, error) {
 	r := &macResolver{opts: opts, link: &macLink{globals: map[string]*macGlobal{}},
-		loaded: map[string]*macLibrary{}, named: map[string]bool{}, weakLibs: map[*macLibrary]bool{}}
+		loaded: map[string]*macLibrary{}, archives: map[string]*macArchive{},
+		named: map[string]bool{}, weakLibs: map[*macLibrary]bool{}}
 	r.link.weakLibs = r.weakLibs
 	// The command refers to these as a file would.
 	refer := func(by string, names []string) {
@@ -256,6 +269,7 @@ func macResolve(opts macLinkOptions) (*macLink, error) {
 		r.search = append(r.search, macSearch{lib: lib})
 	}
 	for _, in := range opts.inputs {
+		in.all = in.all || opts.allLoad
 		if err := r.addInput(in, false); err != nil {
 			return nil, err
 		}
@@ -291,6 +305,7 @@ func (r *macResolver) addAsked(obj *macObject) error {
 		default:
 			continue
 		}
+		in.all = r.opts.allLoad
 		if err := r.addInput(in, true); err != nil {
 			return err
 		}
@@ -329,11 +344,26 @@ func (r *macResolver) addInput(in macInput, optional bool) error {
 	}
 	switch kind := macFileKind(path, data); kind {
 	case "archive":
-		ar, err := parseMacArchive(path, data)
-		if err != nil {
-			return err
+		// The file, however the command spells its path.
+		file := path
+		if real, err := filepath.EvalSymlinks(file); err == nil {
+			file = real
 		}
-		r.search = append(r.search, macSearch{archive: ar})
+		if abs, err := filepath.Abs(file); err == nil {
+			file = abs
+		}
+		ar := r.archives[file]
+		if ar == nil {
+			var err error
+			if ar, err = parseMacArchive(path, data); err != nil {
+				return err
+			}
+			r.archives[file] = ar
+			r.search = append(r.search, macSearch{archive: ar})
+		}
+		if in.all {
+			return r.takeAll(ar)
+		}
 	case "tbd", "dylib":
 		lib, err := r.library(path, data, kind)
 		if err != nil {
@@ -363,6 +393,35 @@ func (r *macResolver) addInput(in macInput, optional bool) error {
 		}
 	}
 	return nil
+}
+
+// takeAll takes every member of an archive, as -force_load and -all_load ask:
+// the members of a library that another is made of, which nothing refers to
+// yet. A member that is no object file of macOS is an error here, where it
+// is passed over when members are taken for what they define.
+func (r *macResolver) takeAll(ar *macArchive) error {
+	for _, m := range ar.members {
+		if m.obj == nil {
+			return m.err
+		}
+		if m.used {
+			continue
+		}
+		if err := r.take(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// take adds a member of an archive to the link, with the libraries that it
+// asks for.
+func (r *macResolver) take(m *macMember) error {
+	m.used = true
+	if err := r.addObject(m.obj); err != nil {
+		return err
+	}
+	return r.addAsked(m.obj)
 }
 
 // notFound is the error of a library that no directory has. Where there is no
@@ -509,10 +568,16 @@ func (r *macResolver) libraryDirs() []string {
 		}
 		dirs = append(dirs, d)
 	}
-	if r.opts.sysroot != "" {
-		dirs = append(dirs, filepath.Join(r.opts.sysroot, "usr/lib"), filepath.Join(r.opts.sysroot, "usr/local/lib"))
+	return append(dirs, macSystemLibDirs(r.opts.sysroot)...)
+}
+
+// macSystemLibDirs are the directories of an SDK that a library is looked
+// for in without being told; none where there is no SDK.
+func macSystemLibDirs(sdk string) []string {
+	if sdk == "" {
+		return nil
 	}
-	return dirs
+	return []string{filepath.Join(sdk, "usr/lib"), filepath.Join(sdk, "usr/local/lib")}
 }
 
 func (r *macResolver) frameworkDirs() []string {
@@ -649,9 +714,17 @@ func (r *macResolver) addObject(obj *macObject) error {
 	return nil
 }
 
-// resolve finds every symbol that is referred to and not defined, taking
-// members of archives until nothing is missing that an archive has.
-func (r *macResolver) resolve() error {
+// missing reports whether nothing that was read defines name: no object
+// file, no library, and not the linker itself.
+func (r *macResolver) missing(name string) bool {
+	g := r.link.globals[name]
+	return g.def == nil && g.lib == nil && !macLinkerSymbol(name, r.opts.kind)
+}
+
+// settle looks for every symbol that is referred to and not defined in
+// what the link searches, taking members of archives until nothing is
+// missing that an archive has.
+func (r *macResolver) settle() error {
 	for again := true; again; {
 		again = false
 		for i := 0; i < len(r.link.names); i++ {
@@ -673,11 +746,7 @@ func (r *macResolver) resolve() error {
 					if tentative && !macDefinesData(m.obj, g.name) {
 						continue
 					}
-					m.used = true
-					if err := r.addObject(m.obj); err != nil {
-						return err
-					}
-					if err := r.addAsked(m.obj); err != nil {
+					if err := r.take(m); err != nil {
 						return err
 					}
 					again = true
@@ -693,6 +762,28 @@ func (r *macResolver) resolve() error {
 					}
 					break
 				}
+			}
+		}
+	}
+	return nil
+}
+
+// resolve finds every symbol that is referred to and not defined, and says
+// which have no definition at all.
+func (r *macResolver) resolve() error {
+	if err := r.settle(); err != nil {
+		return err
+	}
+	// The compiler's own routines, for what is still missing: object
+	// files of clang call them, and gaston's do not, so most links never
+	// look for the archive.
+	if r.opts.runtime && slices.ContainsFunc(r.link.names, r.missing) {
+		if archive := macRuntimeArchive(r.opts.sysroot); archive != "" {
+			if err := r.addInput(macInput{file: archive}, true); err != nil {
+				return err
+			}
+			if err := r.settle(); err != nil {
+				return err
 			}
 		}
 	}

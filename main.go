@@ -89,11 +89,17 @@ flags:
   --help            print this
   -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)
   --target=arm64-apple-macos[<version>]
-                    the target for macOS, which is not finished: a file is
-                    preprocessed and checked (-E, -fsyntax-only, -M) and no code
-                    is written. Also -target <name>; -arch arm64 and
-                    -mmacos-version-min=<version> go with it. The oldest macOS
+                    the target for macOS, which is not finished: programs,
+                    libraries (-dynamiclib, -shared) and plug-ins (-bundle) for
+                    arm64, linked with the libraries of an SDK. Also -target
+                    <name>; -arch arm64, -mmacos-version-min=<version> and
+                    -mmacosx-version-min=<version> go with it. The oldest macOS
                     is 13. Without it the target is Linux
+  -isysroot <dir>   with the target for macOS: the SDK, which has the headers
+                    and the libraries of the system (default: $SDKROOT, then
+                    what xcrun names). -F <dir>, -iframework <dir> and
+                    -framework <name> are for its frameworks; the options of
+                    Apple's linker are taken as cc takes them, also after -Wl,
   -musl             compile and link for musl, from the sysroot beside gaston
   --sysroot <dir>   the sysroot of -musl (or $GASTON_SYSROOT), as written by
                     'go run ./cmd/muslbuild -install <dir>'; without -musl, the
@@ -153,15 +159,19 @@ func main() {
 		os.Exit(1)
 	}
 	if opts.linkerVersion {
-		// Meson needs "GNU" here to know that the options are GNU ld's.
-		fmt.Printf("gaston built-in linker, version %s; takes options of GNU ld and is not GNU ld\n", version())
-		if len(opts.inputs) == 0 {
+		if targetSystem.format == formatMachO {
+			fmt.Fprint(os.Stderr, macLinkerBanner())
+		} else {
+			// Meson needs "GNU" here to know that the options are GNU ld's.
+			fmt.Printf("gaston built-in linker, version %s; takes options of GNU ld and is not GNU ld\n", version())
+		}
+		if opts.noInputs() {
 			return
 		}
 	}
 	if opts.verbose {
 		fmt.Fprint(os.Stderr, verboseBanner(opts.musl))
-		if len(opts.inputs) == 0 {
+		if opts.noInputs() {
 			return
 		}
 	}
@@ -546,7 +556,7 @@ func main() {
 	// Accepts a mix of .c/.cm source files, .o object files, and .a archives.
 	// Source files are compiled to in-memory objects; everything is linked
 	// into a single ELF executable.
-	if len(opts.inputs) == 0 {
+	if opts.noInputs() {
 		usage(os.Stderr)
 		os.Exit(1)
 	}
