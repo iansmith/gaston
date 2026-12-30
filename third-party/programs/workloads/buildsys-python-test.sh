@@ -89,7 +89,7 @@ esac
 # given back, and takes the rest of test_capi with it in both builds.
 list=$(printf '%s\n' $slow $language $compiler $modules $system)
 ./python -m test "$1" --timeout 300 -i test_run_fileexflags $list </dev/null 2>&1 |
-	awk -v list="$list" '
+	awk -v list="$(echo $list)" '
 	{ print }
 	# "0:00:41 load avg: 30.25 [ 98/275/11] test_x passed (3.1 sec) -- running ..."
 	match($0, /^[0-9:]+ load avg: [0-9.]+ \[ *[0-9\/]+\] /) {
@@ -99,7 +99,7 @@ list=$(printf '%s\n' $slow $language $compiler $modules $system)
 		if (word[2] == "skipped" || word[2] == "ran") class[word[1]] = "SKIP"
 	}
 	END {
-		n = split(list, name, "\n")
+		n = split(list, name, " ")
 		for (i = 1; i <= n; i++)
 			print (name[i] in class ? class[name[i]] : "FAIL") ": " name[i]
 		print n " modules"

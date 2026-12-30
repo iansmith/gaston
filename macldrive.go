@@ -34,6 +34,10 @@ func (o *options) macDriverOption(arg string, take func() (string, error)) (bool
 	case "-Qunused-arguments":
 		// clang's: no warning for an option that this command has no use
 		// for, like -L where nothing is linked. gaston has none of those.
+	case "-no-cpp-precomp":
+		// Of the gcc that Apple had: no precompiled headers. clang takes
+		// it and does nothing, and Perl's rules for darwin ask the
+		// compiler whether it does.
 	case "-ObjC", "-ObjC++":
 		return true, fmt.Errorf("%s: %s", arg, noObjectiveC)
 	default:
