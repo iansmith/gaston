@@ -1,0 +1,18 @@
+1 start: early
+2 start: second
+both, after 2
+3 start: plain
+4 start: plain again
+start: other file
+items: 4, with a name 4, their sum 4321
+fast: 7 42
+weak: strength 2, lone 7, number 11
+there: 1 1
+unseen: 42
+main ends
+end: other file
+end: plain again
+end: plain
+both, after 4
+end: last but one
+end: last of all

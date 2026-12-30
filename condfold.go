@@ -332,7 +332,7 @@ func (f *folder) object(n *Node) *foldSum {
 		o.isFunc = g.isFuncName(n)
 		o.defined = g.defined[n.Name]
 		if a := g.prog.SymAttrs[n.Name]; a != nil {
-			o.weak = a.Weak && !o.defined
+			o.weak = a.weakRef() && !o.defined
 		}
 		o.alias = g.aliased[n.Name]
 	}

@@ -46,6 +46,7 @@ const gastonWarnings = "default-runtime-wide-format"
 // warningClasses names the warnings by a part of their text. A warning that is
 // not here has no name in GCC either: only -w and -Werror change it.
 var warningClasses = []struct{ text, class string }{
+	{"does not support 'protected' visibility", "attributes"}, // clang's, for macOS (applyAttr)
 	{"does not convert wide characters", "default-runtime-wide-format"},
 	{"#warning", "cpp"},
 	{"invalid #pragma", "pragmas"},

@@ -346,8 +346,7 @@ func TestMacOSObjectFile(t *testing.T) {
 func TestMacOSObjectNotYet(t *testing.T) {
 	bin := driverBin(t)
 	for _, tt := range []struct{ name, src, args, want string }{
-		{"constructor", "__attribute__((constructor)) static void up(void) { }", "-c", "constructors and destructors are not written for macOS yet (GAST-151)"},
-		{"section", "__attribute__((section(\"mine\"))) int x = 1;", "-c", "section 'mine': a section that the program names is not written for macOS yet (GAST-151)"},
+		{"section of assembly", "__asm__(\".section .mine\\n.long 1\\n\");", "-c", "section '.mine' is not written for macOS yet (GAST-158 has the assembler)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := tree(t, map[string]string{"a.c": tt.src + "\n"})

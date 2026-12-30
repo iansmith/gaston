@@ -477,7 +477,7 @@ func (l *lexer) attrList() []declAttr {
 			l.Error("malformed __attribute__")
 			return out
 		}
-		if a, ok := l.attribute(name, argPos, arg, hasArg); ok || a.kind == 0 && ignoredAttrs[name] {
+		if a, ok := l.attribute(name, argPos, arg, hasArg); ok || a.kind == 0 && (ignoredAttrs[name] || a.mac != 0) {
 			out = append(out, a)
 		}
 	}

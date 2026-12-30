@@ -103,6 +103,14 @@ func (im *macImage) symbols() (*macSymtab, error) {
 			if s.name == "" || s.kind == macUndefined || s.kind == macCommon {
 				continue
 			}
+			if s.global() {
+				if g := im.link.globals[s.name]; g == nil || g.def != s {
+					// Another file's definition is the one: a weak function
+					// that a file defines too is in the program without a
+					// name, and in no list.
+					continue
+				}
+			}
 			if s.kind == macDefined {
 				if s.sect.out == nil {
 					continue
@@ -112,11 +120,6 @@ func (im *macImage) symbols() (*macSymtab, error) {
 				if o.seg == "__TEXT" && o.flags&machoSecCode == machoSecCode && o.kind() == machoSecRegular &&
 					!s.altEntry && !macPrivateLabel(s.name) {
 					starts[o.addr+s.sect.outOff+s.value] = true
-				}
-			}
-			if s.global() {
-				if g := im.link.globals[s.name]; g == nil || g.def != s {
-					continue // another file's definition is the one
 				}
 			}
 			if s.ext || macPrivateLabel(s.name) || im.opts.strip || im.opts.discardAll {

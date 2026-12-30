@@ -273,6 +273,15 @@ func macOutName(s *macSection) (seg, name string) {
 			return "__DATA_CONST", s.name
 		}
 	}
+	if s.seg == "__TEXT" {
+		switch s.name {
+		case "__StaticInit", "__textcoal_nt":
+			// Code that a compiler keeps apart in an object file, as the
+			// functions that register destructors (macinit.go): one section
+			// of code in the program, as with the linker of a Mac.
+			return "__TEXT", "__text"
+		}
+	}
 	return s.seg, s.name
 }
 

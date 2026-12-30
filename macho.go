@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"debug/elf"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math/bits"
 	"slices"
@@ -60,6 +61,11 @@ const (
 	machoSecZerofill = 0x1
 	machoSecCStrings = 0x2
 	machoSecCode     = 0x80000400 // S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
+	machoSecHasCode  = 0x400      // S_ATTR_SOME_INSTRUCTIONS
+
+	machoSecLazyPointers = 0x7
+	machoSecInterposing  = 0xd
+	machoSecNameLen      = 16 // of the name of a segment or a section
 
 	// Thread-local variables.
 	machoThreadVarLen = 24                // a descriptor: the function, the key, the place
@@ -71,7 +77,8 @@ const (
 	machoNAbs     = 0x2
 	machoNSect    = 0xe
 	machoNPExt    = 0x10
-	machoWeakRef  = 0x40 // n_desc
+	machoKept     = 0x20 // n_desc: N_NO_DEAD_STRIP
+	machoWeakRef  = 0x40
 	machoWeakDef  = 0x80
 	machoNlistLen = 16
 	machoRelocLen = 8
@@ -123,11 +130,15 @@ type machoSym struct {
 	used  bool   // a relocation names it
 }
 
-// machoPart is a piece of an ELF section that is a section of Mach-O: all of
-// it, or of .rodata what is before or after the end of the string literals.
+// machoPart is a piece of an ELF section and where it is in a section of
+// Mach-O. Of .rodata the string literals are one piece and the rest another;
+// the other way round, a section of Mach-O holds the pieces of every ELF
+// section that is one to macOS: the constructors of all priorities, or what
+// the program put into "__DATA,__mine" spelled in two ways.
 type machoPart struct {
-	from, to uint64
+	from, to uint64 // in the ELF section
 	sec      *machoSection
+	base     uint64 // where from is in sec
 }
 
 // verbatimSymbol is before the name of a symbol that an asm label gave: it is
@@ -169,16 +180,109 @@ func machoSectionOf(s *elf.Section) (sec *machoSection, ok bool, err error) {
 		return &machoSection{seg: "__DATA", name: "__const", align: align}, true, nil
 	case s.Name == ".bss":
 		return &machoSection{seg: "__DATA", name: "__bss", flags: machoSecZerofill, align: align}, true, nil
+	case s.Type == elf.SHT_INIT_ARRAY:
+		// The constructors (initfini.go), and the functions that register
+		// the destructors: macOS has one section for them all, which
+		// machoFromELF fills in the order of their priorities.
+		return &machoSection{seg: "__DATA", name: "__mod_init_func", flags: machoSecModInit, align: align}, true, nil
+	case strings.Contains(s.Name, ","):
+		// The program's own (the section attribute).
+		if sec, err = machoSectionNamed(s.Name); err != nil {
+			return nil, false, fmt.Errorf("section '%s': %w", s.Name, err)
+		}
+		if sec.align = align; s.Flags&elf.SHF_EXECINSTR != 0 {
+			sec.flags |= machoSecHasCode
+		}
+		return sec, true, nil
 	}
-	if dataSectionType(s.Name) != elf.SHT_PROGBITS {
-		return nil, false, fmt.Errorf("constructors and destructors are not written for macOS yet (GAST-151)")
+	return nil, false, fmt.Errorf("section '%s' is not written for macOS yet (GAST-158 has the assembler)", s.Name)
+}
+
+// The types and the attributes of a section as they are written after its
+// name (LLVM's MCSectionMachO; the names are those of Apple's assembler).
+var (
+	machoSectionTypes = map[string]uint32{
+		"regular": machoSecRegular, "zerofill": machoSecZerofill, "cstring_literals": machoSecCStrings,
+		"4byte_literals": machoSecLiteral4, "8byte_literals": machoSecLiteral8, "literal_pointers": machoSecLiteralPtrs,
+		"non_lazy_symbol_pointers": machoSecNonLazyPointers, "lazy_symbol_pointers": machoSecLazyPointers, "symbol_stubs": machoSecSymbolStubs,
+		"mod_init_funcs": machoSecModInit, "mod_term_funcs": machoSecModTerm, "coalesced": machoSecCoalesced,
+		"interposing": machoSecInterposing, "16byte_literals": machoSecLiteral16, "thread_local_regular": machoSecTLVRegular,
+		"thread_local_zerofill": machoSecTLVZerofill, "thread_local_variables": machoSecTLVVariables,
+		"thread_local_variable_pointers": machoSecTLVPointers, "thread_local_init_function_pointers": machoSecTLVInit,
 	}
-	return nil, false, fmt.Errorf("section '%s': a section that the program names is not written for macOS yet (GAST-151)", s.Name)
+	machoSectionAttrs = map[string]uint32{
+		"pure_instructions": 0x80000000, "no_toc": 0x40000000, "strip_static_syms": 0x20000000,
+		"no_dead_strip": machoSecAttrNoDeadStip, "live_support": 0x08000000, "self_modifying_code": 0x04000000,
+		"debug": machoSecAttrDebug,
+	}
+)
+
+// machoSectionNamed reads the name that a program gives a section of macOS:
+//
+//	segment,section[,type[,attribute+attribute[,size of a stub]]]
+//
+// as "__DATA,__mine" or "__TEXT,__fast,regular,pure_instructions". What clang
+// refuses is refused here in its words, and what it takes is taken as it
+// takes it: a segment that is too long is cut, and attributes without a type
+// before them say nothing. A section of a type that holds no bytes of the
+// file, or that the linker fills itself, is not one that gaston puts a
+// program's objects in.
+func machoSectionNamed(spec string) (*machoSection, error) {
+	var f [5]string
+	for i, part := range strings.Split(spec, ",") {
+		if i < len(f) {
+			f[i] = strings.TrimSpace(part)
+		}
+	}
+	seg, name, typ, attrs, stub := f[0], f[1], f[2], f[3], f[4]
+	const says = "mach-o section specifier "
+	switch {
+	case name == "":
+		return nil, errors.New(says + "requires a segment and section separated by a comma")
+	case len(name) > machoSecNameLen:
+		return nil, fmt.Errorf(says+"requires a section whose length is between 1 and %d characters", machoSecNameLen)
+	}
+	sec := &machoSection{seg: seg[:min(len(seg), machoSecNameLen)], name: name}
+	if typ == "" {
+		return sec, nil
+	}
+	kind, ok := machoSectionTypes[typ]
+	if !ok {
+		return nil, errors.New(says + "uses an unknown section type")
+	}
+	const needsSize = says + "of type 'symbol_stubs' requires a size specifier"
+	switch sec.flags = kind; {
+	case attrs == "" && kind == machoSecSymbolStubs:
+		return nil, errors.New(needsSize)
+	case attrs == "":
+		stub = ""
+	}
+	for _, a := range strings.Split(attrs, "+") {
+		bit, ok := machoSectionAttrs[strings.TrimSpace(a)]
+		if a != "" && !ok {
+			return nil, errors.New(says + "has invalid attribute")
+		}
+		sec.flags |= bit
+	}
+	switch {
+	case stub == "" && kind == machoSecSymbolStubs:
+		return nil, errors.New(needsSize)
+	case stub != "" && kind != machoSecSymbolStubs:
+		return nil, errors.New(says + "cannot have a stub size specified because it does not have type 'symbol_stubs'")
+	}
+	switch kind {
+	case machoSecRegular, machoSecCStrings, machoSecLiteral4, machoSecLiteral8, machoSecLiteral16, machoSecLiteralPtrs,
+		machoSecModInit, machoSecModTerm, machoSecCoalesced, machoSecInterposing:
+		return sec, nil
+	}
+	return nil, fmt.Errorf("gaston puts nothing of a program into a section of the type '%s'", typ)
 }
 
 // machoFromELF writes the object file obj, which the object writer made for
 // the target of macOS, as Mach-O.
-func machoFromELF(obj []byte) ([]byte, error) {
+// kept has the symbols that a linker is to leave in though nothing refers to
+// them, which ELF says of no symbol.
+func machoFromELF(obj []byte, kept map[string]bool) ([]byte, error) {
 	f, err := elf.NewFile(bytes.NewReader(obj))
 	if err != nil {
 		return nil, fmt.Errorf("the object file for macOS: %w", err)
@@ -206,7 +310,51 @@ func machoFromELF(obj []byte) ([]byte, error) {
 	}
 	var sections []*machoSection
 	parts := make([][]machoPart, len(f.Sections))
-	for i, s := range f.Sections {
+	byName := map[[2]string]*machoSection{}
+	// add puts the bytes from..to of the ELF section i at the end of the
+	// section of Mach-O that sec describes, which is made if it is not there.
+	// data is nil for zeroes that the file does not hold.
+	add := func(i int, from, to uint64, sec *machoSection, data []byte) error {
+		name := [2]string{sec.seg, sec.name}
+		in := byName[name]
+		switch {
+		case in == nil:
+			in = &machoSection{seg: sec.seg, name: sec.name, flags: sec.flags, align: sec.align}
+			if data != nil {
+				in.data = []byte{} // not nil, which says that the file holds nothing of it
+			}
+			byName[name] = in
+			sections = append(sections, in)
+		case (in.flags^sec.flags)&machoSecTypeMask != 0 || (in.data == nil) != (data == nil):
+			return fmt.Errorf("section %s,%s is of two types: what is in section '%s' cannot be with the rest of it",
+				sec.seg, sec.name, f.Sections[i].Name)
+		}
+		in.flags |= sec.flags
+		in.align = max(in.align, sec.align)
+		base := (in.size + uint64(sec.align) - 1) &^ (uint64(sec.align) - 1)
+		if data != nil {
+			in.data = append(append(in.data, make([]byte, base-in.size)...), data...)
+		}
+		in.size = base + to - from
+		parts[i] = append(parts[i], machoPart{from, to, in, base})
+		return nil
+	}
+	// The constructors are in sections by priority, which the linker of
+	// Linux puts in order: here that is done now. The other sections are in
+	// the order of the file, before them.
+	order := make([]int, len(f.Sections))
+	for i := range order {
+		order[i] = i
+	}
+	rank := func(i int) int {
+		if s := f.Sections[i]; s.Type == elf.SHT_INIT_ARRAY {
+			return 1 + arrayPriority(s.Name)
+		}
+		return 0
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(rank(a), rank(b)) })
+	for _, i := range order {
+		s := f.Sections[i]
 		sec, ok, err := machoSectionOf(s)
 		if err != nil {
 			return nil, err
@@ -214,33 +362,34 @@ func machoFromELF(obj []byte) ([]byte, error) {
 		if !ok || s.Size == 0 && !named[i] {
 			continue
 		}
-		sec.size = s.Size
+		var data []byte
 		if !machoZeroType(sec.flags) {
-			data, err := s.Data()
-			if err != nil {
+			if data, err = s.Data(); err != nil {
 				return nil, fmt.Errorf("the object file for macOS: section %s: %w", s.Name, err)
 			}
-			sec.data = append([]byte{}, data...) // not nil, which says that the file holds nothing of it
+			data = append([]byte{}, data...)
 		}
+		from := uint64(0)
 		if s.Name == stdRodata && cstringEnd > 0 {
-			strs := &machoSection{seg: "__TEXT", name: "__cstring", flags: machoSecCStrings, align: 1,
-				data: sec.data[:cstringEnd], size: cstringEnd}
-			sections = append(sections, strs)
-			parts[i] = append(parts[i], machoPart{0, cstringEnd, strs})
-			if s.Size == cstringEnd {
+			strs := &machoSection{seg: "__TEXT", name: "__cstring", flags: machoSecCStrings, align: 1}
+			if err := add(i, 0, cstringEnd, strs, data[:cstringEnd]); err != nil {
+				return nil, err
+			}
+			if from = cstringEnd; s.Size == cstringEnd {
 				continue
 			}
-			sec.data, sec.size = sec.data[cstringEnd:], s.Size-cstringEnd
+			data = data[cstringEnd:]
 		}
-		sections = append(sections, sec)
-		parts[i] = append(parts[i], machoPart{s.Size - sec.size, s.Size, sec})
+		if err := add(i, from, s.Size, sec, data); err != nil {
+			return nil, err
+		}
 	}
 	// place is where the byte at off of the ELF section i is. The end of a
 	// section, which a label may be at, is in its last part.
 	place := func(i int, off uint64) (*machoSection, uint64, bool) {
 		for n, p := range parts[i] {
 			if off >= p.from && (off < p.to || n == len(parts[i])-1 && off == p.to) {
-				return p.sec, off - p.from, true
+				return p.sec, off - p.from + p.base, true
 			}
 		}
 		return nil, 0, false
@@ -295,6 +444,9 @@ func machoFromELF(obj []byte) ([]byte, error) {
 			m.sect, m.value = sec, off
 			if weak {
 				m.desc = machoWeakDef
+			}
+			if kept[s.Name] {
+				m.desc |= machoKept
 			}
 			if typ == elf.STT_TLS {
 				syms = append(syms, vars.add(m))

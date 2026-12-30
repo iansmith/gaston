@@ -185,7 +185,7 @@ func (g *IRGlobal) relocatedConst() {
 }
 
 // isWeak reports whether a declaration of the symbol makes it weak.
-func (r *symbolRefs) isWeak(name string) bool { return r.attrs[name] != nil && r.attrs[name].Weak }
+func (r *symbolRefs) isWeak(name string) bool { return r.attrs[name].weakRef() }
 
 // bindsHere reports whether a symbol is certainly one of the library or the
 // executable that the file becomes a part of, and has an address there.
