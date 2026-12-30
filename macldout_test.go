@@ -1449,30 +1449,77 @@ func TestMacOSLinkRuns(t *testing.T) {
 	}
 	appleReads(t, uses)
 
-	// The signature is checked: with one byte of a string changed the
-	// system does not run the program. In a copy, since the system
-	// remembers what it knew of a file that it ran.
+	// What the system makes of the signature, beside the same program
+	// linked by the cc of the Mac: with one byte of a string changed, and
+	// with no signature at all. Whether such a program runs is the
+	// system's to say, and it does not say the same everywhere, so what is
+	// asked is that it says of gaston's program what it says of cc's.
+	ccHello := filepath.Join(dir, "hello-cc")
+	if out, err := exec.Command("cc", "-o", ccHello, "testdata/mac/hello.c").CombinedOutput(); err != nil {
+		t.Fatalf("cc: %v\n%s", err, out)
+	}
+	if r := runIn(t, dir, "csrutil", "status"); r.status == 0 {
+		t.Logf("csrutil status: %s", strings.TrimSpace(r.stdout))
+	}
 	data, err := os.ReadFile(hello)
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := bytes.Index(data, []byte("hello from"))
-	if at < 0 {
-		t.Fatal("the program does not have its string")
+	// In a copy, since the system remembers what it knew of a file that it ran.
+	changedCopy := func(prog, name string) string {
+		t.Helper()
+		b, err := os.ReadFile(prog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := bytes.Index(b, []byte("hello from"))
+		if at < 0 {
+			t.Fatalf("%s does not have its string", filepath.Base(prog))
+		}
+		b[at] = 'j'
+		bad := filepath.Join(dir, name)
+		if err := os.WriteFile(bad, b, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		return bad
 	}
-	changed := slices.Clone(data)
-	changed[at] = 'j'
-	bad := filepath.Join(dir, "changed")
-	if err := os.WriteFile(bad, changed, 0o777); err != nil {
-		t.Fatal(err)
+	tries := func(prog string) (bool, string) {
+		out, err := exec.Command(prog).CombinedOutput()
+		if err != nil {
+			return false, fmt.Sprintf("does not run: %v", err)
+		}
+		return true, fmt.Sprintf("runs, and prints %q", out)
 	}
-	if out, err := exec.Command(bad).CombinedOutput(); err == nil {
-		t.Errorf("with a byte changed the program runs, and prints %q", out)
-	} else {
-		t.Logf("with a byte changed: %v", err)
+	same := func(what, ours, theirs string) {
+		t.Helper()
+		ran, said := tries(ours)
+		ccRan, ccSaid := tries(theirs)
+		t.Logf("%s: linked by gaston the program %s; linked by cc it %s", what, said, ccSaid)
+		if ran != ccRan {
+			t.Errorf("%s: the system does not treat gaston's program as it treats cc's", what)
+			for _, prog := range []string{ours, theirs} {
+				r := runIn(t, dir, "codesign", "-dvvvvvv", prog)
+				t.Logf("codesign -dvvvvvv %s:\n%s%s", filepath.Base(prog), r.stdout, r.stderr)
+			}
+		}
 	}
-	if r := runIn(t, dir, "codesign", "--verify", bad); r.status == 0 {
-		t.Error("codesign takes the signature of the program with a byte changed")
+	bad, ccBad := changedCopy(hello, "changed"), changedCopy(ccHello, "changed-cc")
+	same("with a byte changed", bad, ccBad)
+	for _, prog := range []string{bad, ccBad} {
+		if r := runIn(t, dir, "codesign", "--verify", prog); r.status == 0 {
+			t.Errorf("codesign takes the signature of %s, which has a byte changed", filepath.Base(prog))
+		}
+	}
+	bare, ccBare := filepath.Join(dir, "unsigned"), filepath.Join(dir, "unsigned-cc")
+	gastonLinks(t, bare, "testdata/mac/hello.c", "-Wl,-no_adhoc_codesign")
+	if out, err := exec.Command("cc", "-Wl,-no_adhoc_codesign", "-o", ccBare, "testdata/mac/hello.c").CombinedOutput(); err != nil {
+		t.Fatalf("cc: %v\n%s", err, out)
+	}
+	same("with no signature", bare, ccBare)
+	for _, prog := range []string{bare, ccBare} {
+		if r := runIn(t, dir, "codesign", "--verify", prog); r.status == 0 {
+			t.Errorf("codesign finds a signature in %s", filepath.Base(prog))
+		}
 	}
 
 	// strip changes the file, and signs it again since the linker said
