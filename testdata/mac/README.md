@@ -552,6 +552,8 @@ The tests:
   instruction of the prologue, and from there to the end of the function
   the caller's stack pointer and the two registers. `unwind_through.c` has a
   frame of each shape.
+- `TestMacOSUnwindSharedEntry`: the entry that the functions of C code share
+  in `__eh_frame` is the one that the assembler writes.
 - `checkMacProgram`, by which every test that links a program reads it,
   looks each function of each object file up in `__unwind_info` as the
   unwinder does, and expects what the object file says of it: the encoding,
@@ -560,7 +562,7 @@ The tests:
 - `TestMacOSUnwindPrograms`, on any host: C++ of clang's with handlers
   around the C of `unwind_through.c`, compiled by gaston and by clang;
   1200 functions, which are three pages; and assembly with a routine of its
-  own. LLVM's tools read each table, and it says of every function what the
+  own, and with entries in a section that lacks the attribute of clang's. LLVM's tools read each table, and it says of every function what the
   table of LLVM's linker says. `ld/linksdk` has a `libc++` with the eight
   symbols that the C++ needs.
 - `TestMacOSUnwindErrors`: what the linker refuses of these sections.

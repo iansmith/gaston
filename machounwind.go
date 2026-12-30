@@ -46,6 +46,7 @@ const (
 	unwindModeFrame     = 0x04000000 // a frame record at the top of the frame
 	unwindHasLSDA       = 0x40000000
 	unwindPersonality   = 0x30000000 // which routine, from 1, in a linked file
+	unwindRoutineShift  = 28         // where that number begins
 	unwindDwarfOffset   = 0x00FFFFFF // where in __eh_frame, in a linked file
 	unwindStackShift    = 12         // of a frameless one: the size of the frame in units of 16 bytes
 	unwindStackMax      = 0xFFF
@@ -63,41 +64,54 @@ const (
 	cfaNop              = 0
 )
 
-// The two sections, with the attributes that clang gives them.
+// The two sections, with the attributes that clang gives them, and the one
+// that a linker makes of them.
 var (
 	machoCompactUnwind = machoSectionKind{seg: "__LD", name: "__compact_unwind", flags: machoSecAttrDebug}
 	machoEHFrame       = machoSectionKind{seg: "__TEXT", name: "__eh_frame",
-		flags: machoSecCoalesced | 0x40000000 | 0x20000000 | 0x08000000} // no_toc, strip_static_syms, live_support
+		flags: machoSecCoalesced | machoSecAttrNoTOC | machoSecAttrStrip | machoSecAttrLive}
+	machoUnwindInfo = machoSectionKind{seg: "__TEXT", name: "__unwind_info"}
 )
 
-// machoFrame is the frame of a function of the C code, as the code generator
-// made it.
+// machoFrame is the frame of a function of the C code as its prologue leaves
+// it, in what an unwinder needs. emitPrologue says it, where the code is
+// that makes it so; here it is only written down.
 type machoFrame struct {
-	length   uint64 // of the code
-	prologue uint64 // of the code that sets the frame up
-	size     int    // of the frame: the caller's stack pointer is that far above X29
-	// entrySP is, for a frame that is aligned to more than 16 bytes, where
-	// in it the caller's stack pointer is kept; 0 for any other.
-	entrySP int
+	prologue uint64 // the bytes of code that set the frame up
+	// X29 and X30 are saved one above the other, X29 first, record bytes
+	// above where X29 points.
+	record int
+	// The caller's stack pointer is callerSP bytes above where X29 points.
+	// Or, with inSlot, it is kept in the frame, slot bytes above there: a
+	// frame that is aligned to more than 16 bytes does that.
+	callerSP int
+	slot     int
+	inSlot   bool
 }
 
-// compact reports whether the word of an entry can describe the frame.
-func (f machoFrame) compact() bool { return f.size == 16 && f.entrySP == 0 }
+// compact reports whether the word of an entry can describe the frame: the
+// kind of word for a frame record says this one frame, the record where X29
+// points and the caller's stack pointer right above it. (For assembly LLVM's
+// rule decides, which reads the directives: compactEncoding of asmcfi.go.
+// It has to give clang's object file, and takes for such a frame also what
+// is none.)
+func (f machoFrame) compact() bool { return !f.inSlot && f.record == 0 && f.callerSP == 16 }
 
 // instructions are the call frame instructions of the function: nothing is
 // changed before the prologue is through, and from then on the caller's
 // stack pointer and the two registers are found from X29.
 func (f machoFrame) instructions() []byte {
 	b := cfiAdvance(int64(f.prologue))
-	if f.entrySP != 0 {
-		slot := append(asmLEB(int64(f.entrySP), true, 0), dwOpDeref)
-		b = append(append(b, cfaDefCFAExpression, byte(1+len(slot)), dwOpBreg29), slot...)
-		b = append(b, cfaExpression, unwindRegX30, 2, dwOpBreg29, 8)
-		return append(b, cfaExpression, unwindRegX29, 2, dwOpBreg29, 0)
+	if f.inSlot {
+		at := func(off int) []byte { return append([]byte{dwOpBreg29}, asmLEB(int64(off), true, 0)...) }
+		block := func(op []byte, expr []byte) []byte { return append(append(op, byte(len(expr))), expr...) }
+		b = append(b, block([]byte{cfaDefCFAExpression}, append(at(f.slot), dwOpDeref))...)
+		b = append(b, block([]byte{cfaExpression, unwindRegX30}, at(f.record+8))...)
+		return append(b, block([]byte{cfaExpression, unwindRegX29}, at(f.record))...)
 	}
-	b = append(b, uleb(cfaDefCFA, unwindRegX29, int64(f.size))...)
-	b = append(b, cfiOffset(unwindRegX30, 8-int64(f.size))...)
-	return append(b, cfiOffset(unwindRegX29, -int64(f.size))...)
+	b = append(b, uleb(cfaDefCFA, unwindRegX29, int64(f.callerSP))...)
+	b = append(b, cfiOffset(unwindRegX30, int64(f.record+8-f.callerSP))...)
+	return append(b, cfiOffset(unwindRegX29, int64(f.record-f.callerSP))...)
 }
 
 // machoCIE is the entry of __eh_frame that the entries of the functions refer
@@ -107,9 +121,11 @@ func (f machoFrame) instructions() []byte {
 // a function the caller's stack pointer is the stack pointer.
 var machoCIE = []byte{16, 0, 0, 0, 0, 0, 0, 0, 1, 'z', 'R', 0, 1, 0x78, unwindRegX30, 1, 0x10, cfaDefCFA, unwindRegSP, 0}
 
-// machoFramed is a function of the C code with its frame.
+// machoFramed is a function of the C code with the length of its code and its
+// frame.
 type machoFramed struct {
-	sym *machoSym
+	sym    *machoSym
+	length uint64
 	machoFrame
 }
 

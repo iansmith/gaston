@@ -212,23 +212,17 @@ run:
 		r := &ehReader{data: code}
 		for r.at < len(code) && r.err == nil {
 			op := r.take(1)[0]
+			advance := uint64(0)
 			switch {
 			case op&0xc0 == 0x40:
-				where += uint64(op & 0x3f)
+				advance = uint64(op & 0x3f)
 			case op == cfaAdvance1:
-				where += uint64(r.take(1)[0])
+				advance = uint64(r.take(1)[0])
 			case op == cfaAdvance1+1:
-				where += uint64(binary.LittleEndian.Uint16(r.take(2)))
+				advance = uint64(binary.LittleEndian.Uint16(r.take(2)))
 			case op == cfaAdvance1+2:
-				where += uint64(binary.LittleEndian.Uint32(r.take(4)))
-			}
-			// What follows holds from where on; the function is not
-			// there yet.
-			if where > pc {
-				break run
-			}
-			switch {
-			case op&0xc0 == 0x40, op == cfaAdvance1, op == cfaAdvance1+1, op == cfaAdvance1+2, op == cfaNop:
+				advance = uint64(binary.LittleEndian.Uint32(r.take(4)))
+			case op == cfaNop:
 			case op&0xc0 == 0x80:
 				saved[int64(op&0x3f)] = at(r.leb(false) * e.dataAlign)
 			case op&0xc0 == 0xc0:
@@ -249,6 +243,11 @@ run:
 				saved[reg] = expression(r.take(int(r.leb(false))))
 			default:
 				return "", fmt.Errorf("the instruction %#x is not one that the test reads", op)
+			}
+			// What follows an advance holds from there on, and the
+			// function is not there yet.
+			if where += advance; where > pc {
+				break run
 			}
 		}
 		if r.err != nil {
@@ -515,6 +514,26 @@ func TestMacOSUnwindObject(t *testing.T) {
 	}
 }
 
+// TestMacOSUnwindSharedEntry: the entry that the functions of C code share in
+// __eh_frame, which machounwind.go has as bytes, is the one that the
+// assembler writes for a function that says nothing of a routine.
+func TestMacOSUnwindSharedEntry(t *testing.T) {
+	dir := t.TempDir()
+	obj := unwindAssembled(t, dir, "shared", "_f:\n .cfi_startproc\n .cfi_def_cfa_register w19\n ret\n .cfi_endproc\n")
+	f, err := macho.Open(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	sec := f.Section(machoEHFrame.name)
+	if sec == nil {
+		t.Fatal("the assembler wrote no __eh_frame")
+	}
+	if data, err := sec.Data(); err != nil || !bytes.HasPrefix(data, machoCIE) {
+		t.Errorf("__eh_frame of the assembler begins with % x (%v), and the compiler's with % x", data[:min(len(data), len(machoCIE))], err, machoCIE)
+	}
+}
+
 // checkFrameSaid holds what the two sections say of a function of gaston's
 // against its code.
 func checkFrameSaid(t *testing.T, e unwindSaid, frames map[uint64]ehRecord, code []byte) {
@@ -672,7 +691,7 @@ func (u *unwindTable) lookup(pc uint64) (unwindFound, bool) {
 	if found.encoding == 0 {
 		return found, false
 	}
-	if which := found.encoding & unwindPersonality >> 28; which != 0 {
+	if which := found.encoding & unwindPersonality >> unwindRoutineShift; which != 0 {
 		if int(which) > len(u.routines) {
 			u.t.Fatalf("__unwind_info: the function at %#x has the routine %d of %d", found.start, which, len(u.routines))
 		}
@@ -712,29 +731,10 @@ func checkMacUnwind(t *testing.T, im *macImage, p *macProgram) {
 	t.Helper()
 	u := readUnwindTable(t, p)
 	frames := programFrames(t, p)
-	// Where r leads in the program: an address, or the name of a symbol of
-	// a library.
-	leads := func(r *macReloc) (uint64, string) {
-		if r.sym == nil {
-			return r.sect.out.addr + r.sect.outOff + uint64(r.addend), ""
-		}
-		ref, err := im.target(r.sym)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ref.imported() {
-			return 0, ref.g.name
-		}
-		addr, _, err := im.addrOf(ref)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return addr + uint64(r.addend), ""
-	}
 	said := map[uint64]bool{}
 	for _, obj := range im.link.objects {
 		for _, s := range obj.sections {
-			if s.seg != machoCompactUnwind.seg || s.name != machoCompactUnwind.name {
+			if !s.is(machoCompactUnwind) {
 				continue
 			}
 			relocs := map[uint64]*macReloc{}
@@ -808,7 +808,7 @@ func checkMacUnwind(t *testing.T, im *macImage, p *macProgram) {
 				// the address.
 				lsda := uint64(0)
 				if r := relocs[at+24]; r != nil {
-					lsda, _ = leads(r)
+					lsda, _, _ = macLeads(t, im, s, r)
 				}
 				if got.lsda != lsda {
 					fail("the table of its handlers is at %#x, and the file's is at %#x", got.lsda, lsda)
@@ -819,7 +819,7 @@ func checkMacUnwind(t *testing.T, im *macImage, p *macProgram) {
 				case r != nil && got.routine == 0:
 					fail("it has no routine, and the file names '%s'", r.sym.name)
 				case r != nil:
-					addr, name := leads(r)
+					addr, name, _ := macLeads(t, im, s, r)
 					fx, set := p.fixups[got.routine]
 					switch {
 					case !set:
@@ -947,6 +947,27 @@ func (p *macProgram) slotName(t *testing.T, slot uint64) string {
 	return ""
 }
 
+// unwindObject compiles src with cc into dir, and returns the object file.
+func unwindObject(t *testing.T, dir string, cc abiCC, src string) string {
+	t.Helper()
+	out := filepath.Join(dir, filepath.Base(src)+"-"+cc.name+".o")
+	if err := cc.compile(src, out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// unwindAssembled has gaston assemble text in dir as name.s, and returns the
+// object file.
+func unwindAssembled(t *testing.T, dir, name, text string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name+".s"), []byte(text), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	ranClean(t, macCommandIn(t, dir)("-c", name+".s"))
+	return filepath.Join(dir, name+".o")
+}
+
 // macUnwindSources is the program of C++ and C through whose C an exception
 // passes.
 var macUnwindSources = []string{"testdata/mac/unwind_throw.cc", "testdata/mac/unwind_through.c"}
@@ -958,13 +979,7 @@ var macUnwindSources = []string{"testdata/mac/unwind_throw.cc", "testdata/mac/un
 func TestMacOSUnwindPrograms(t *testing.T) {
 	llvmTool(t, "clang")
 	dir := t.TempDir()
-	obj := func(cc abiCC, src string) string {
-		out := filepath.Join(dir, filepath.Base(src)+"-"+cc.name+".o")
-		if err := cc.compile(src, out); err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
+	obj := func(cc abiCC, src string) string { return unwindObject(t, dir, cc, src) }
 	// 1200 functions, each of which calls the one before it.
 	var many strings.Builder
 	many.WriteString("int f0(int x) { return x; }\n")
@@ -979,14 +994,9 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 	// Assembly with a routine of its own for the handlers of a function:
 	// named in an entry that is written out, named by directives, and
 	// with a frame that only __eh_frame can describe, which then names
-	// the routine and the table as well.
-	asm := func(name, text string) string {
-		if err := os.WriteFile(filepath.Join(dir, name+".s"), []byte(text), 0o666); err != nil {
-			t.Fatal(err)
-		}
-		ranClean(t, macCommandIn(t, dir)("-c", name+".s"))
-		return filepath.Join(dir, name+".o")
-	}
+	// the routine and the table as well. And an entry in a section
+	// without the attribute that keeps it out of a program.
+	asm := func(name, text string) string { return unwindAssembled(t, dir, name, text) }
 	const (
 		handled = ".text\n.globl _main\n_main:\n .cfi_startproc\n .cfi_personality 155, _routine\n .cfi_lsda 16, Ltable\n"
 		routine = " ret\n .cfi_endproc\n.globl _routine\n_routine: ret\n.section __TEXT,__gcc_except_tab\nLtable: .long 0\n.data\n.quad _main\n"
@@ -994,6 +1004,8 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 	entry := asm("entry", ".text\n.globl _main\n_main:\n .cfi_startproc\n ret\n .cfi_endproc\n_routine: ret\n_handled: ret\n ret\n.data\n.quad _main\n"+
 		".section __LD,__compact_unwind,regular,debug\n.quad _handled\n.long 8, 0x02000000\n.quad _routine, 0\n")
 	directive := asm("directive", handled+routine)
+	plain := asm("plain", ".text\n.globl _main\n_main: ret\n_described: ret\n ret\n.data\n.quad _main\n"+
+		".section __LD,__compact_unwind\n.quad _described\n.long 8, 0x02000000\n.quad 0, 0\n")
 	described := asm("described", handled+" .cfi_def_cfa_register w19\n"+routine)
 	gaston, throws := abiGastonMachO(t), obj(abiClangMachO("-O2"), macUnwindSources[0])
 	for _, tt := range []struct {
@@ -1011,6 +1023,7 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 		{"a routine of the program's own", []string{entry}, nil, 1, 1, 0},
 		{"a routine and a table by directives", []string{directive}, nil, 1, 1, 1},
 		{"a routine and a table that __eh_frame names", []string{described}, nil, 1, 0, 0},
+		{"an entry without the attribute", []string{plain}, nil, 1, 0, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			prog := filepath.Join(dir, strings.ReplaceAll(tt.name, " ", "_")+".prog")
@@ -1031,6 +1044,10 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 				t.Errorf("the table has %d pages, %d routines and %d tables of handlers, want %d, %d and %d",
 					len(u.index)-1, len(u.routines), lsdas, tt.pages, tt.routines, tt.lsdas)
 			}
+			// What the table is made of is not in the program.
+			if in := p.file.Section(machoCompactUnwind.name); in != nil {
+				t.Errorf("the program has the section %s,%s", in.Seg, in.Name)
+			}
 			if err := os.WriteFile(prog, data, 0o777); err != nil {
 				t.Fatal(err)
 			}
@@ -1045,7 +1062,6 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 // for the unwinder.
 func TestMacOSUnwindErrors(t *testing.T) {
 	dir := t.TempDir()
-	gaston := macCommandIn(t, dir)
 	const (
 		main    = ".text\n.globl _main\n_main:\n .cfi_startproc\n ret\n .cfi_endproc\n"
 		entries = ".section __LD,__compact_unwind,regular,debug\n"
@@ -1071,12 +1087,8 @@ func TestMacOSUnwindErrors(t *testing.T) {
 		{"a description of nothing shared", main + frames + ".long 12, 64, 0, 0\n", "the record of a function refers to none that it shares"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			src := fmt.Sprintf("e%d.s", i)
-			if err := os.WriteFile(filepath.Join(dir, src), []byte(tt.text), 0o666); err != nil {
-				t.Fatal(err)
-			}
-			ranClean(t, gaston("-c", src))
-			opts := macLinkOptions{inputs: []macInput{{file: filepath.Join(dir, fmt.Sprintf("e%d.o", i))}}, sysroot: macLinkSDK, output: filepath.Join(dir, "prog")}
+			obj := unwindAssembled(t, dir, fmt.Sprintf("e%d", i), tt.text)
+			opts := macLinkOptions{inputs: []macInput{{file: obj}}, sysroot: macLinkSDK, output: filepath.Join(dir, "prog")}
 			if _, err := macLinkProgram(opts); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("the error is %v, want one with %q", err, tt.want)
 			}
@@ -1217,35 +1229,23 @@ func TestMacOSUnwindException(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	abs := func(src string) string {
-		path, err := filepath.Abs(src)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	for _, cc := range [][]string{
-		{"clang++", "-target", "arm64-apple-macos13", "-O2", "-c", "-o", "throw.o", abs(macUnwindSources[0])},
-		{"clang", "-target", "arm64-apple-macos13", "-O2", "-c", "-o", "clang.o", abs(macUnwindSources[1])},
-		{driverBin(t), macTarget, "-c", "-o", "gaston.o", abs(macUnwindSources[1])},
-	} {
-		if r := runIn(t, dir, cc[0], cc[1:]...); r.status != 0 || r.stderr != "" {
-			t.Fatalf("%s: status %d\n%s", strings.Join(cc, " "), r.status, r.stderr)
-		}
-	}
+	// clang compiles C++ by the name of the file.
+	clang := abiClangMachO("-O2")
+	throws := unwindObject(t, dir, clang, macUnwindSources[0])
+	through := map[string]string{"gaston": unwindObject(t, dir, abiGastonMachO(t), macUnwindSources[1]),
+		"clang": unwindObject(t, dir, clang, macUnwindSources[1])}
 	for _, c := range []string{"gaston", "clang"} {
 		for _, linker := range []string{"gaston", "Apple"} {
 			t.Run(fmt.Sprintf("%s's C, %s's linker", c, linker), func(t *testing.T) {
 				prog := filepath.Join(dir, c+"-"+linker)
-				objs := []string{filepath.Join(dir, "throw.o"), filepath.Join(dir, c+".o")}
+				objs := []string{throws, through[c]}
 				if linker == "gaston" {
 					gastonLinks(t, prog, append(objs, "-lc++")...)
 				} else if r := runIn(t, dir, "c++", append([]string{"-o", prog}, objs...)...); r.status != 0 {
 					t.Fatalf("c++ links: status %d\n%s", r.status, r.stderr)
 				}
-				out, err := exec.Command(prog).CombinedOutput()
-				if err != nil || string(out) != string(want) {
-					t.Errorf("the program ends with %v and prints\n%swant\n%s", err, out, want)
+				if got := runProgram(t, prog); got != string(want) {
+					t.Errorf("the program prints\n%swant\n%s", got, want)
 				}
 			})
 		}

@@ -583,6 +583,23 @@ func checkMacProgram(t *testing.T, im *macImage, data []byte) *macProgram {
 	return p
 }
 
+// macLeads is what the reference r of section s is to: the address in the
+// program, or the name of a symbol of a library; and what the file calls it,
+// a section or a symbol.
+func macLeads(t *testing.T, im *macImage, s *macSection, r *macReloc) (to uint64, name, what string) {
+	t.Helper()
+	ref, to, _, err := im.resolve(s, r)
+	switch {
+	case err != nil:
+		t.Fatal(err)
+	case r.sym == nil:
+		return to, "", r.sect.String()
+	case ref.imported():
+		return 0, ref.g.name, ref.name()
+	}
+	return to, "", ref.name()
+}
+
 // checkMacReferences goes through every reference of every object file and
 // reads, from the program, where it leads now.
 func checkMacReferences(t *testing.T, im *macImage, p *macProgram) {
@@ -601,28 +618,8 @@ func checkMacReferences(t *testing.T, im *macImage, p *macProgram) {
 					t.Errorf("%s, section %s at %#x (%#x in the program), %s: %s", obj.name(), s, r.offset, place,
 						machoRelName(r.kind), fmt.Sprintf(format, args...))
 				}
-				// What it is to: the address in the program, or the name
-				// of a symbol of a library.
-				var to uint64
-				name, key := "", ""
-				if r.sym == nil {
-					to, key = r.sect.out.addr+r.sect.outOff+uint64(r.addend), fmt.Sprint(r.sect, r.addend)
-				} else {
-					ref, err := im.target(r.sym)
-					if err != nil {
-						t.Fatal(err)
-					}
-					key = fmt.Sprint(ref.name(), r.addend)
-					if ref.imported() {
-						name = ref.g.name
-					} else {
-						addr, _, err := im.addrOf(ref)
-						if err != nil {
-							t.Fatal(err)
-						}
-						to = addr + uint64(r.addend)
-					}
-				}
+				to, name, what := macLeads(t, im, s, &r)
+				key := fmt.Sprint(what, " ", r.addend)
 				// through says whether the entry slot of a table leads
 				// to it.
 				through := func(slot uint64) bool {

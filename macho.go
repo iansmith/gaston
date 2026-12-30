@@ -274,8 +274,8 @@ var (
 		"__DATA,__nl_symbol_ptr": machoSecNonLazyPointers,
 	}
 	machoSectionAttrs = map[string]uint32{
-		"pure_instructions": machoSecPure, "no_toc": 0x40000000, "strip_static_syms": 0x20000000,
-		"no_dead_strip": machoSecAttrNoDeadStip, "live_support": 0x08000000, "self_modifying_code": 0x04000000,
+		"pure_instructions": machoSecPure, "no_toc": machoSecAttrNoTOC, "strip_static_syms": machoSecAttrStrip,
+		"no_dead_strip": machoSecAttrNoDeadStip, "live_support": machoSecAttrLive, "self_modifying_code": 0x04000000,
 		"debug": machoSecAttrDebug,
 	}
 )
@@ -670,12 +670,16 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 	var framed []machoFramed
 	for i, s := range elfSyms {
 		if fr, ok := notes.frames[s.Name]; ok && bySym[i] != nil && bySym[i].sect != nil {
-			framed = append(framed, machoFramed{bySym[i], fr})
+			framed = append(framed, machoFramed{bySym[i], s.Size, fr})
 		}
 	}
 	if len(framed) > 0 {
+		order := map[*machoSection]int{}
+		for i, sec := range sections {
+			order[sec] = i
+		}
 		slices.SortFunc(framed, func(a, b machoFramed) int {
-			return cmp.Or(cmp.Compare(slices.Index(sections, a.sym.sect), slices.Index(sections, b.sym.sect)), cmp.Compare(a.sym.value, b.sym.value))
+			return cmp.Or(cmp.Compare(order[a.sym.sect], order[b.sym.sect]), cmp.Compare(a.sym.value, b.sym.value))
 		})
 		var unwind [2]*machoSection
 		for i, kind := range []machoSectionKind{machoCompactUnwind, machoEHFrame} {

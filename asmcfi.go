@@ -449,24 +449,19 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 	}
 	var cies []cie
 	size := func() int64 { return int64(a.sec.frag().size) }
-	put4 := func(n int64) { a.emit(binary.LittleEndian.AppendUint32(nil, uint32(n))) }
 	leb := func(n int64) { a.emit(asmLEB(n, false, 0)) }
-	expr := func(e *asmExpr, size int, got bool) {
-		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e, size: size, got: got})
-		a.emit(make([]byte, size))
-	}
 	pointer := func(enc byte, e *asmExpr) {
 		if enc&0x70 == 0x10 {
 			e = &asmExpr{op: "-", x: e, y: &asmExpr{op: "s", sym: a.here()}}
 		}
 		// Through the table of addresses, if the encoding says so: for
 		// ELF the text names the word that holds the address itself.
-		expr(e, cfiPointerSize(enc), a.mac != nil && enc&0x80 != 0)
+		a.cfiValue(e, cfiPointerSize(enc), a.mac != nil && enc&0x80 != 0)
 	}
 	// record puts a record with its length before it, aligned at the end.
 	record := func(align int64, body func(start int64)) {
 		at := size()
-		put4(0)
+		a.cfiWord(0)
 		body(size())
 		for size()%align != 0 {
 			a.emit([]byte{0}) // DW_CFA_nop
@@ -497,9 +492,9 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 					if fr.bKey {
 						augmentation += "B"
 					}
-					put4(0)
+					a.cfiWord(0)
 				} else {
-					put4(-1)
+					a.cfiWord(-1)
 				}
 				a.emit([]byte{1})
 				a.emit(append([]byte(augmentation), 0))
@@ -538,7 +533,7 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 			length := int64(fr.end.loc.address() - fr.start.loc.address())
 			begin := &asmExpr{op: "s", sym: fr.start}
 			if eh {
-				put4(start - cies[same].at)
+				a.cfiWord(start - cies[same].at)
 				pointer(begins, begin)
 				a.emit(binary.LittleEndian.AppendUint64(nil, uint64(length))[:cfiPointerSize(begins)])
 				if fr.lsda != nil {
@@ -548,8 +543,8 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 					leb(0)
 				}
 			} else {
-				expr(&asmExpr{op: "+", x: &asmExpr{op: "s", sym: section}, y: &asmExpr{n: cies[same].at}}, 4, false)
-				expr(begin, 8, false)
+				a.cfiValue(&asmExpr{op: "+", x: &asmExpr{op: "s", sym: section}, y: &asmExpr{n: cies[same].at}}, 4, false)
+				a.cfiValue(begin, 8, false)
 				a.emit(binary.LittleEndian.AppendUint64(nil, uint64(length)))
 			}
 			at := fr.start.loc.address()
@@ -568,6 +563,18 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 	}
 }
 
+// cfiWord writes a number of 4 bytes.
+func (a *assembler) cfiWord(n int64) { a.emit(binary.LittleEndian.AppendUint32(nil, uint32(n))) }
+
+// cfiValue leaves size bytes for the value of e, which a fixup sets: through
+// the table of addresses if got is set. With no expression they stay zeros.
+func (a *assembler) cfiValue(e *asmExpr, size int, got bool) {
+	if e != nil {
+		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e, size: size, got: got})
+	}
+	a.emit(make([]byte, size))
+}
+
 // sameCIE reports whether the entries of two frames share their first part.
 func (k *asmFrame) sameCIE(fr *asmFrame) bool {
 	return k.simple == fr.simple && k.signal == fr.signal && k.bKey == fr.bKey && k.column == fr.column &&
@@ -581,12 +588,6 @@ func (k *asmFrame) sameCIE(fr *asmFrame) bool {
 // frame an entry of __LD,__compact_unwind, and for those whose encoding says
 // no more than "see __eh_frame" an entry there.
 func (a *assembler) macFrames() {
-	expr := func(e *asmExpr, size int) {
-		if e != nil {
-			a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, expr: e, size: size})
-		}
-		a.emit(make([]byte, size))
-	}
 	a.enter(a.macSection(machoCompactUnwind), 0)
 	a.align(8, 0, nil)
 	var described []*asmFrame
@@ -601,11 +602,11 @@ func (a *assembler) macFrames() {
 		if lsda != nil {
 			encoding |= unwindHasLSDA
 		}
-		expr(&asmExpr{op: "s", sym: fr.start}, 8)
-		a.emit(binary.LittleEndian.AppendUint32(nil, uint32(fr.end.loc.address()-fr.start.loc.address())))
-		a.emit(binary.LittleEndian.AppendUint32(nil, encoding))
-		expr(personality, 8)
-		expr(lsda, cfiPointerSize(fr.lsdaEnc))
+		a.cfiValue(&asmExpr{op: "s", sym: fr.start}, 8, false)
+		a.cfiWord(int64(fr.end.loc.address() - fr.start.loc.address()))
+		a.cfiWord(int64(encoding))
+		a.cfiValue(personality, 8, false)
+		a.cfiValue(lsda, cfiPointerSize(fr.lsdaEnc), false)
 	}
 	if len(described) == 0 {
 		return
@@ -639,18 +640,19 @@ func (e *asmExpr) symbolName() string {
 	return e.sym.name
 }
 
-type unwindPair struct {
-	first, second int64
-	bit, after    uint32
-}
-
 // unwindPairs are the pairs of registers that the encoding of a frame can say
 // are saved, by the numbers that DWARF has for them: X19 to X28 and D8 to
-// D15. after are the pairs that have to come after one.
-var unwindPairs = []unwindPair{
-	{19, 20, 0x1, 0xF1E}, {21, 22, 0x2, 0xF1C}, {23, 24, 0x4, 0xF18}, {25, 26, 0x8, 0xF10}, {27, 28, 0x10, 0xF00},
-	{72, 73, 0x100, 0xE00}, {74, 75, 0x200, 0xC00}, {76, 77, 0x400, 0x800}, {78, 79, 0x800, 0},
+// D15. A pair has to come before those that are after it here.
+var unwindPairs = []struct {
+	first, second int64
+	bit           uint32
+}{
+	{19, 20, 0x1}, {21, 22, 0x2}, {23, 24, 0x4}, {25, 26, 0x8}, {27, 28, 0x10},
+	{72, 73, 0x100}, {74, 75, 0x200}, {76, 77, 0x400}, {78, 79, 0x800},
 }
+
+// unwindPairBits is the bits of all of them.
+const unwindPairBits = 0xF1F
 
 // compactEncoding is the encoding of the frame for the unwinder of macOS,
 // found as LLVM finds it. The directives have to say one of two things in the
@@ -698,11 +700,17 @@ func (fr *asmFrame) compactEncoding() uint32 {
 				return unwindModeDwarf
 			}
 			last = second.off
-			p := slices.IndexFunc(unwindPairs, func(p unwindPair) bool { return p.first == op.reg && p.second == second.reg })
-			if p < 0 || encoding&unwindPairs[p].after != 0 {
+			bit := uint32(0)
+			for _, p := range unwindPairs {
+				if p.first == op.reg && p.second == second.reg {
+					bit = p.bit
+				}
+			}
+			// The pairs with a higher bit are those that come after.
+			if bit == 0 || encoding&unwindPairBits&^(bit<<1-1) != 0 {
 				return unwindModeDwarf
 			}
-			encoding |= unwindPairs[p].bit
+			encoding |= bit
 		default:
 			return unwindModeDwarf
 		}

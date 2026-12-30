@@ -129,6 +129,8 @@ func (s *macOutSection) zerofill() bool { return machoZeroType(s.flags) }
 
 func (s *macOutSection) String() string { return s.seg + "," + s.name }
 
+func (s *macOutSection) is(k machoSectionKind) bool { return s.seg == k.seg && s.name == k.name }
+
 // macOutSegment is a segment of the program.
 type macOutSegment struct {
 	name              string
@@ -276,9 +278,9 @@ func macBuildProgram(link *macLink, opts macLinkOptions) (*macImage, []byte, err
 
 // macLinked reports whether a section of an object file is part of the
 // program. What a debugger reads stays in the object files, as with the
-// linker of a Mac. __LD,__compact_unwind is among that by its attributes:
+// linker of a Mac. So does __LD,__compact_unwind, whatever its attributes:
 // the linker makes the table for the unwinder of it (macldunwind.go).
-func macLinked(s *macSection) bool { return !s.debug() }
+func macLinked(s *macSection) bool { return !s.debug() && !s.is(machoCompactUnwind) }
 
 // macOutName is the segment and the name that a section of an object file has
 // in the program. The constants that hold addresses are of __DATA in an
@@ -419,14 +421,12 @@ func (im *macImage) target(s *macSymbol) (macRef, error) {
 
 // scan finds what the reference r of section s needs of the tables.
 func (im *macImage) scan(s *macSection, r *macReloc) error {
-	fail := func(format string, args ...any) error {
-		return fmt.Errorf("linker: %s: section %s, at %#x: %s", s.obj.name(), s, r.offset, fmt.Sprintf(format, args...))
-	}
+	fail := func(format string, args ...any) error { return s.errorf(r.offset, format, args...) }
 	if r.sym == nil {
-		if r.sect.out == nil {
-			return fail("a reference into section %s, which is not part of a program", r.sect)
-		}
-		return nil
+		// A reference into a section that the program does not have is
+		// an error, which resolve has.
+		_, _, _, err := im.resolve(s, r)
+		return err
 	}
 	ref, err := im.target(r.sym)
 	if err != nil {
@@ -505,9 +505,9 @@ func macSectionRank(o *macOutSection) int {
 		return -2
 	case o.kind() == machoSecSymbolStubs, o.kind() == machoSecNonLazyPointers:
 		return -1
-	case o.seg == "__TEXT" && o.name == "__unwind_info":
+	case o.is(machoUnwindInfo):
 		return 1 // after the constants, as the linker of a Mac has them
-	case o.seg == machoEHFrame.seg && o.name == machoEHFrame.name:
+	case o.is(machoEHFrame):
 		return 2
 	case o.kind() == machoSecTLVVariables:
 		return 1

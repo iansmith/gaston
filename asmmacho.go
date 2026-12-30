@@ -369,19 +369,20 @@ func (a *assembler) completeMac(f *asmFixup) *asmError {
 	s, d := v.add.aliased()
 	n := v.n + d
 	if v.sub == nil {
-		base, err := a.named(s, &n, f.size == 8)
 		// In a section that is for a debugger by its attributes, as the
 		// entries for the unwinder are, LLVM names the section of a label
-		// and never a symbol.
-		if err == nil && f.size == 8 && s.kind == asmLabelSym && sec.mac != nil && sec.mac.flags&machoSecAttrDebug != 0 {
-			base, n = nil, v.n+d
+		// and never a symbol: no symbol is looked for, which would keep
+		// one that the file does not need.
+		var base *asmSym
+		if f.size != 8 || s.kind != asmLabelSym || sec.mac == nil || sec.mac.flags&machoSecAttrDebug == 0 {
+			var err *asmError
+			if base, err = a.named(s, &n, f.size == 8); err != nil {
+				return err
+			}
 		}
-		switch {
-		case err != nil:
-			return err
-		case base != nil:
+		if base != nil {
 			rela(machRel(machoRelUnsigned, log2), base, n)
-		default:
+		} else {
 			// The section and the place in it, which macho.go makes the
 			// address of.
 			to := s.loc.frag.sec

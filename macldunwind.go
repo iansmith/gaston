@@ -50,6 +50,7 @@ package main
 import (
 	"cmp"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -58,10 +59,14 @@ const (
 	macUnwindVersion   = 1
 	macUnwindHeaderLen = 28
 	macUnwindRegular   = 2 // the kind of a page that is the plain list
-	// macUnwindPage is how many functions a page has, which is of 4096
-	// bytes at most.
-	macUnwindPage      = 511
-	macUnwindMaxRoutes = 3 // an encoding has two bits for the routine
+	// A page is of 4096 bytes at most: what it begins with, and 8 bytes
+	// for each of its functions.
+	macUnwindPage     = 511
+	macUnwindPageHead = 8
+	macUnwindPageLen  = macUnwindPageHead + 8*macUnwindPage
+	// macUnwindMaxRoutes is how many routines the bits of an encoding
+	// count to.
+	macUnwindMaxRoutes = unwindPersonality >> unwindRoutineShift
 )
 
 // macUnwindEntry is what the table says of a function, or of code that
@@ -72,8 +77,11 @@ type macUnwindEntry struct {
 	off      uint64
 	length   uint64
 	encoding uint32
-	lsda     *macReloc // to the table of its handlers, nil if it has none
-	addr     uint64    // in the program
+	// lsda is the reference to the table of its handlers, nil if it has
+	// none, and from the section that has the reference.
+	lsda *macReloc
+	from *macSection
+	addr uint64 // in the program
 }
 
 // macUnwind is the table while it is made.
@@ -81,93 +89,131 @@ type macUnwind struct {
 	sec      *macOutSection
 	entries  []*macUnwindEntry
 	routines []macRef
-	lsdas    int
 }
 
-// unwindOf reads __LD,__compact_unwind of an object file.
-func (im *macImage) unwindOf(obj *macObject) error {
-	u := &im.unwind
-	i := slices.IndexFunc(obj.sections, func(s *macSection) bool { return s.seg == machoCompactUnwind.seg && s.name == machoCompactUnwind.name })
-	entries := map[*macSection][]*macUnwindEntry{}
-	if i >= 0 {
-		cu := obj.sections[i]
-		fail := func(at int, format string, args ...any) error {
-			return fmt.Errorf("linker: %s: section %s, at %#x: %s", obj.name(), cu, at, fmt.Sprintf(format, args...))
-		}
-		if cu.size%unwindEntryLen != 0 {
-			return fail(0, "it is of %d bytes, and an entry is of %d", cu.size, unwindEntryLen)
-		}
-		relocs := map[uint64]*macReloc{}
-		for i := range cu.relocs {
-			r := &cu.relocs[i]
-			if r.kind != machoRelUnsigned || r.size != 8 || r.minus != nil {
-				return fail(int(r.offset), "%s of %d bytes, where an address is expected", machoRelName(r.kind), r.size)
-			}
-			relocs[r.offset] = r
-		}
-		// A weak definition that another file's replaced is code that
-		// nothing calls. What its file says of it would be said of the
-		// other one, which has its own.
-		type place struct {
-			sect *macSection
-			off  uint64
-		}
-		replaced := map[place]bool{}
-		for _, s := range obj.syms {
-			if s.kind == macDefined && s.weakDef && s.global() && im.link.globals[s.name] != nil && im.link.globals[s.name].def != s {
-				replaced[place{s.sect, s.value}] = true
-			}
-		}
-		for at := 0; at < len(cu.data); at += unwindEntryLen {
-			e := &macUnwindEntry{length: uint64(binary.LittleEndian.Uint32(cu.data[at+8:])),
-				encoding: binary.LittleEndian.Uint32(cu.data[at+12:]) &^ (unwindPersonality | unwindHasLSDA)}
-			switch r := relocs[uint64(at)]; {
-			case r == nil:
-				return fail(at, "the entry names no function")
-			case r.sym == nil:
-				e.sect, e.off = r.sect, uint64(r.addend)
-			case r.sym.kind == macDefined:
-				e.sect, e.off = r.sym.sect, r.sym.value+uint64(r.addend)
-			default:
-				return fail(at, "the entry is of '%s', which the file does not define", r.sym.name)
-			}
-			if e.sect.out == nil || replaced[place{e.sect, e.off}] {
-				continue
-			}
-			if e.encoding&unwindModeMask == unwindModeDwarf {
-				e.encoding = unwindModeDwarf // where in __eh_frame is added when that is known
-			}
-			if r := relocs[uint64(at+16)]; r != nil {
-				// An assembler names a routine of the file's own by
-				// its place.
-				sym := r.sym
-				if sym == nil {
-					sym = obj.symbolAt(r.sect, uint64(r.addend))
-				}
-				if sym == nil {
-					return fail(at, "the routine of the entry is no symbol")
-				}
-				ref, err := im.target(sym)
-				if err != nil {
-					return err
-				}
-				n := slices.Index(u.routines, ref)
-				if n < 0 {
-					n = len(u.routines)
-					u.routines = append(u.routines, ref)
-					im.got.add(ref)
-				}
-				e.encoding |= uint32(n+1) << 28
-			}
-			if e.lsda = relocs[uint64(at+24)]; e.lsda != nil {
-				e.encoding |= unwindHasLSDA
-				u.lsdas++
-			}
-			entries[e.sect] = append(entries[e.sect], e)
-			u.entries = append(u.entries, e)
+// macUnwindLayout is where the parts of the table begin, and its size.
+type macUnwindLayout struct{ routines, index, lsdas, pages, size uint32 }
+
+func (u *macUnwind) layout() macUnwindLayout {
+	pages := uint32((len(u.entries) + macUnwindPage - 1) / macUnwindPage)
+	lsdas := uint32(0)
+	for _, e := range u.entries {
+		if e.lsda != nil {
+			lsdas++
 		}
 	}
-	// The code that no entry is of.
+	l := macUnwindLayout{routines: macUnwindHeaderLen}
+	l.index = l.routines + 4*uint32(len(u.routines))
+	l.lsdas = l.index + 12*(pages+1) // one more says where the last function ends
+	l.pages = l.lsdas + 8*lsdas
+	l.size = l.pages + macUnwindPageHead*pages + 8*uint32(len(u.entries))
+	return l
+}
+
+// macPlace is a place in a section of an object file.
+type macPlace struct {
+	sect *macSection
+	off  uint64
+}
+
+// unwindEntries reads __LD,__compact_unwind of an object file. It returns the
+// entries by the section of their functions, and adds to the table of
+// addresses the routines that they name.
+func (im *macImage) unwindEntries(obj *macObject) (map[*macSection][]*macUnwindEntry, error) {
+	u := &im.unwind
+	entries := map[*macSection][]*macUnwindEntry{}
+	n := slices.IndexFunc(obj.sections, func(s *macSection) bool { return s.is(machoCompactUnwind) })
+	if n < 0 {
+		return entries, nil
+	}
+	cu := obj.sections[n]
+	if cu.size%unwindEntryLen != 0 {
+		return nil, cu.errorf(0, "it is of %d bytes, and an entry is of %d", cu.size, unwindEntryLen)
+	}
+	relocs := map[uint64]*macReloc{}
+	for i := range cu.relocs {
+		r := &cu.relocs[i]
+		if r.kind != machoRelUnsigned || r.size != 8 || r.minus != nil {
+			return nil, cu.errorf(r.offset, "%s of %d bytes, where an address is expected", machoRelName(r.kind), r.size)
+		}
+		relocs[r.offset] = r
+	}
+	// A weak definition that another file's replaced is code that nothing
+	// calls. What its file says of it would be said of the other one,
+	// which has its own.
+	replaced := map[macPlace]bool{}
+	for _, s := range obj.syms {
+		if s.kind == macDefined && s.weakDef && s.global() && im.link.globals[s.name] != nil && im.link.globals[s.name].def != s {
+			replaced[macPlace{s.sect, s.value}] = true
+		}
+	}
+	// An assembler names a routine of the file's own by its place: the
+	// symbol there is one that other files see rather than one of its own.
+	var named map[macPlace]*macSymbol
+	symbolAt := func(p macPlace) *macSymbol {
+		if named == nil {
+			named = map[macPlace]*macSymbol{}
+			for _, s := range obj.syms {
+				at := macPlace{s.sect, s.value}
+				if s.kind == macDefined && (named[at] == nil || s.global() && !named[at].global()) {
+					named[at] = s
+				}
+			}
+		}
+		return named[p]
+	}
+	for at := uint64(0); at < uint64(len(cu.data)); at += unwindEntryLen {
+		e := &macUnwindEntry{length: uint64(binary.LittleEndian.Uint32(cu.data[at+8:])),
+			encoding: binary.LittleEndian.Uint32(cu.data[at+12:]) &^ (unwindPersonality | unwindHasLSDA), from: cu}
+		switch r := relocs[at]; {
+		case r == nil:
+			return nil, cu.errorf(at, "the entry names no function")
+		case r.sym == nil:
+			e.sect, e.off = r.sect, uint64(r.addend)
+		case r.sym.kind == macDefined:
+			e.sect, e.off = r.sym.sect, r.sym.value+uint64(r.addend)
+		default:
+			return nil, cu.errorf(at, "the entry is of '%s', which the file does not define", r.sym.name)
+		}
+		if e.sect.out == nil || replaced[macPlace{e.sect, e.off}] {
+			continue
+		}
+		if e.encoding&unwindModeMask == unwindModeDwarf {
+			e.encoding = unwindModeDwarf // where in __eh_frame is added when that is known
+		}
+		if r := relocs[at+16]; r != nil {
+			sym := r.sym
+			if sym == nil {
+				sym = symbolAt(macPlace{r.sect, uint64(r.addend)})
+			}
+			if sym == nil {
+				return nil, cu.errorf(at, "the routine of the entry is no symbol")
+			}
+			ref, err := im.target(sym)
+			if err != nil {
+				return nil, err
+			}
+			which := slices.Index(u.routines, ref)
+			if which < 0 {
+				which = len(u.routines)
+				u.routines = append(u.routines, ref)
+				im.got.add(ref)
+			}
+			e.encoding |= uint32(which+1) << unwindRoutineShift
+		}
+		if e.lsda = relocs[at+24]; e.lsda != nil {
+			e.encoding |= unwindHasLSDA
+		}
+		entries[e.sect] = append(entries[e.sect], e)
+		u.entries = append(u.entries, e)
+	}
+	return entries, nil
+}
+
+// unwindGaps gives the code of an object file that no entry is of an entry
+// with the encoding 0. entries are those that the file has, by section.
+func (im *macImage) unwindGaps(obj *macObject, entries map[*macSection][]*macUnwindEntry) {
+	u := &im.unwind
 	for _, s := range obj.sections {
 		in := entries[s]
 		if s.out == nil || len(in) == 0 && s.flags&(machoSecPure|machoSecHasCode) == 0 {
@@ -185,19 +231,6 @@ func (im *macImage) unwindOf(obj *macObject) error {
 			u.entries = append(u.entries, &macUnwindEntry{sect: s, off: said, length: s.size - said})
 		}
 	}
-	return nil
-}
-
-// symbolAt is a symbol that the file defines off bytes into sect, one that
-// other files see rather than one of its own; nil if it has none there.
-func (obj *macObject) symbolAt(sect *macSection, off uint64) *macSymbol {
-	var found *macSymbol
-	for _, s := range obj.syms {
-		if s.kind == macDefined && s.sect == sect && s.value == off && (found == nil || s.global() && !found.global()) {
-			found = s
-		}
-	}
-	return found
 }
 
 // collectUnwind finds what the table has, and makes its section with the size
@@ -206,9 +239,11 @@ func (obj *macObject) symbolAt(sect *macSection, off uint64) *macSymbol {
 func (im *macImage) collectUnwind() error {
 	u := &im.unwind
 	for _, obj := range im.link.objects {
-		if err := im.unwindOf(obj); err != nil {
+		entries, err := im.unwindEntries(obj)
+		if err != nil {
 			return err
 		}
+		im.unwindGaps(obj, entries)
 	}
 	if !slices.ContainsFunc(u.entries, func(e *macUnwindEntry) bool { return e.encoding != 0 }) {
 		u.entries = nil
@@ -218,31 +253,13 @@ func (im *macImage) collectUnwind() error {
 		return fmt.Errorf("linker: the functions of the program have %d routines for their handlers ('%s' is one), and the table for the unwinder counts to %d",
 			len(u.routines), u.routines[macUnwindMaxRoutes].name(), macUnwindMaxRoutes)
 	}
-	u.sec = im.section("__TEXT", "__unwind_info", machoSecRegular)
+	u.sec = im.section(machoUnwindInfo.seg, machoUnwindInfo.name, machoSecRegular)
 	if len(u.sec.parts) > 0 {
 		return fmt.Errorf("linker: %s: section %s is the linker's to make", u.sec.parts[0].obj.name(), u.sec)
 	}
-	n := len(u.entries)
-	pages := (n + macUnwindPage - 1) / macUnwindPage
 	u.sec.align = 4
-	u.sec.size = uint64(macUnwindHeaderLen + 4*len(u.routines) + 12*(pages+1) + 8*u.lsdas + 8*pages + 8*n)
+	u.sec.size = uint64(u.layout().size)
 	return nil
-}
-
-// addressOf is the address of the place of the program that r refers to.
-func (im *macImage) addressOf(r *macReloc) (uint64, error) {
-	if r.sym == nil {
-		if r.sect.out == nil {
-			return 0, fmt.Errorf("linker: %s: a reference into section %s, which is not part of a program", r.sect.obj.name(), r.sect)
-		}
-		return r.sect.out.addr + r.sect.outOff + uint64(r.addend), nil
-	}
-	ref, err := im.target(r.sym)
-	if err != nil {
-		return 0, err
-	}
-	addr, _, err := im.addrOf(ref)
-	return addr + uint64(r.addend), err
 }
 
 // fillUnwind writes the table. The sections have their contents by now.
@@ -268,65 +285,71 @@ func (im *macImage) fillUnwind() error {
 		at, ok := frames[e.addr]
 		switch {
 		case !ok:
-			return fmt.Errorf("linker: %s: the function at %#x of section %s is said to be described in __TEXT,__eh_frame, and no entry there is of it",
-				e.sect.obj.name(), e.off, e.sect)
+			return fmt.Errorf("linker: %s: the function at %#x of section %s is said to be described in %s, and no entry there is of it",
+				e.sect.obj.name(), e.off, e.sect, machoEHFrame)
 		case at > unwindDwarfOffset:
-			return fmt.Errorf("linker: __TEXT,__eh_frame is of more than %d bytes, and the table for the unwinder has 24 bits for a place in it", unwindDwarfOffset)
+			return fmt.Errorf("linker: %s is of more than %d bytes, and the table for the unwinder has 24 bits for a place in it", machoEHFrame, unwindDwarfOffset)
 		}
 		e.encoding |= uint32(at)
 	}
 
-	var b macBytes
+	// Every place is a distance from the start of the file.
 	offset := func(addr uint64) uint32 { return uint32(addr - im.base) }
+	l := u.layout()
+	b := macBytes(u.sec.data[:0])
 	pages := (len(u.entries) + macUnwindPage - 1) / macUnwindPage
-	routinesAt := uint32(macUnwindHeaderLen)
-	indexAt := routinesAt + 4*uint32(len(u.routines))
-	lsdasAt := indexAt + 12*uint32(pages+1)
-	pagesAt := lsdasAt + 8*uint32(u.lsdas)
 	// No encoding is listed for several functions to share.
-	b.u32(macUnwindVersion, macUnwindHeaderLen, 0, routinesAt, uint32(len(u.routines)), indexAt, uint32(pages+1))
+	b.u32(macUnwindVersion, macUnwindHeaderLen, 0, l.routines, uint32(len(u.routines)), l.index, uint32(pages+1))
 	for _, ref := range u.routines {
 		b.u32(offset(im.got.addr(ref, macPtrLen)))
 	}
-	var lsdas macBytes
-	for p := range pages {
-		in := u.entries[p*macUnwindPage : min((p+1)*macUnwindPage, len(u.entries))]
-		b.u32(offset(in[0].addr), pagesAt+uint32(8*p+8*macUnwindPage*p), lsdasAt+uint32(len(lsdas)))
+	page, lsdas := l.pages, l.lsdas
+	for in := range slices.Chunk(u.entries, macUnwindPage) {
+		b.u32(offset(in[0].addr), page, lsdas)
+		page += macUnwindPageLen
 		for _, e := range in {
-			if e.lsda == nil {
-				continue
+			if e.lsda != nil {
+				lsdas += 8
 			}
-			table, err := im.addressOf(e.lsda)
-			if err != nil {
-				return err
-			}
-			lsdas.u32(offset(e.addr), offset(table))
 		}
 	}
-	b.u32(offset(end), 0, lsdasAt+uint32(len(lsdas)))
-	b = append(b, lsdas...)
-	for p := range pages {
-		in := u.entries[p*macUnwindPage : min((p+1)*macUnwindPage, len(u.entries))]
-		b.u32(macUnwindRegular, 8|uint32(len(in))<<16) // the entries begin after these 8 bytes
+	b.u32(offset(end), 0, lsdas)
+	for _, e := range u.entries {
+		if e.lsda == nil {
+			continue
+		}
+		ref, table, _, err := im.resolve(e.from, e.lsda)
+		switch {
+		case err != nil:
+			return err
+		case ref.imported():
+			return e.from.errorf(e.lsda.offset, "the table of the handlers of a function is '%s', which is in a library", ref.name())
+		}
+		b.u32(offset(e.addr), offset(table))
+	}
+	for in := range slices.Chunk(u.entries, macUnwindPage) {
+		b.u32(macUnwindRegular, macUnwindPageHead|uint32(len(in))<<16) // where the entries begin, and how many
 		for _, e := range in {
 			b.u32(offset(e.addr), e.encoding)
 		}
 	}
-	if uint64(len(b)) != u.sec.size {
+	if uint64(len(b)) != u.sec.size || uint32(len(b)) != l.size {
 		return fmt.Errorf("linker: the table for the unwinder is of %d bytes, and %d were laid out for it", len(b), u.sec.size)
 	}
-	copy(u.sec.data, b)
 	return nil
 }
 
+// ehPCRel8 is how a CIE of macOS says that the places in its FDEs are
+// written: as a distance from the word itself, in 8 bytes.
+const ehPCRel8 = 0x10
+
+// macReadsCIE: every compiler for macOS writes where a function begins as a
+// distance of 8 bytes.
+func macReadsCIE(c ehCIE) bool { return c.begins == ehPCRel8 }
+
 // frameEntries finds the entries of __TEXT,__eh_frame that are of functions:
-// for the address of each function, where its entry is in the section.
-//
-// The section is made of records: a length, a word that is 0 in a record
-// which several functions share (a CIE), and in the record of a function
-// (an FDE) the distance back to the one it shares; then, in an FDE, where the
-// function begins. How that is written the CIE says, and every compiler for
-// macOS writes it as a distance of 8 bytes from the word itself.
+// for the address of each function, where its entry is in the section. The
+// walker is the one of the linker for ELF (ehRecords).
 func (im *macImage) frameEntries() (map[uint64]uint32, error) {
 	found := map[uint64]uint32{}
 	eh := im.byName[[2]string{machoEHFrame.seg, machoEHFrame.name}]
@@ -335,98 +358,29 @@ func (im *macImage) frameEntries() (map[uint64]uint32, error) {
 	}
 	for _, p := range eh.parts {
 		data := eh.data[p.outOff : p.outOff+p.size]
-		fail := func(at int, format string, args ...any) (map[uint64]uint32, error) {
-			return nil, fmt.Errorf("linker: %s: section %s, at %#x: %s", p.obj.name(), p, at, fmt.Sprintf(format, args...))
-		}
-		for at := 0; at+8 <= len(data); {
-			n := int(binary.LittleEndian.Uint32(data[at:]))
-			if n == 0 {
-				break // the end, where a file marks it
+		var in *macSection // of the function that was looked at last
+		bad, err := ehRecords(data, macReadsCIE, func(fde, pc int) {
+			fn := eh.addr + p.outOff + uint64(pc) + binary.LittleEndian.Uint64(data[pc:])
+			holds := func(s *macSection) bool {
+				return s.out != nil && fn >= s.out.addr+s.outOff && fn < s.out.addr+s.outOff+s.size
 			}
-			next := at + 4 + n
-			if n < 4 || next > len(data) {
-				return fail(at, "a record of %d bytes, which does not fit", n)
-			}
-			back := int(binary.LittleEndian.Uint32(data[at+4:]))
-			if back == 0 {
-				at = next
-				continue
-			}
-			cie := at + 4 - back
-			if cie < 0 || cie+12 > len(data) || binary.LittleEndian.Uint32(data[cie+4:]) != 0 {
-				return fail(at, "the record of a function refers to none that it shares")
-			}
-			if enc, err := ehPointerEncoding(data[cie:]); err != nil || enc != ehPCRel8 {
-				return fail(cie, "the places of functions are not written as distances of 8 bytes (encoding %#x): %v", enc, err)
-			}
-			if at+16 > next {
-				return fail(at, "the record of a function is cut short")
-			}
-			word := eh.addr + p.outOff + uint64(at) + 8
-			fn := word + binary.LittleEndian.Uint64(data[at+8:])
 			// A record that is of a function of another file is of a weak
 			// definition that the other file's replaced.
-			if slices.ContainsFunc(p.obj.sections, func(s *macSection) bool {
-				return s.out != nil && fn >= s.out.addr+s.outOff && fn < s.out.addr+s.outOff+s.size
-			}) {
-				found[fn] = uint32(p.outOff) + uint32(at)
+			if in == nil || !holds(in) {
+				i := slices.IndexFunc(p.obj.sections, holds)
+				if i < 0 {
+					return
+				}
+				in = p.obj.sections[i]
 			}
-			at = next
+			found[fn] = uint32(p.outOff) + uint32(fde)
+		})
+		switch {
+		case errors.Is(err, errEHUnread):
+			return nil, p.errorf(uint64(bad), "%v: for macOS that is version 1 or 3, with the places of functions as distances of 8 bytes", err)
+		case err != nil:
+			return nil, p.errorf(uint64(bad), "%v", err)
 		}
 	}
 	return found, nil
-}
-
-// ehPCRel8 is how a CIE of macOS says that the places in its FDEs are
-// written: as a distance from the word itself, in 8 bytes.
-const ehPCRel8 = 0x10
-
-// ehPointerEncoding reads from a CIE how the FDEs that refer to it write
-// where their functions begin.
-func ehPointerEncoding(cie []byte) (byte, error) {
-	cut := fmt.Errorf("the record is cut short")
-	if len(cie) < 10 {
-		return 0, cut
-	}
-	version, rest := cie[8], cie[9:]
-	end := slices.Index(rest, 0)
-	if end < 0 {
-		return 0, cut
-	}
-	letters, rest := string(rest[:end]), rest[end+1:]
-	if version != 1 && version != 3 || letters == "" || letters[0] != 'z' {
-		return 0, fmt.Errorf("version %d with the letters %q is not one that is read", version, letters)
-	}
-	// Four numbers come before what the letters stand for: the two
-	// factors, the register of the return address, and the length. The
-	// register is one byte in version 1, which is the same for any
-	// register that there is.
-	for range 4 {
-		i := slices.IndexFunc(rest, func(b byte) bool { return b&0x80 == 0 })
-		if i < 0 {
-			return 0, cut
-		}
-		rest = rest[i+1:]
-	}
-	for _, l := range letters[1:] {
-		if len(rest) == 0 {
-			return 0, cut
-		}
-		switch l {
-		case 'R':
-			return rest[0], nil
-		case 'L':
-			rest = rest[1:]
-		case 'P':
-			// The routine: how its address is written, and the address.
-			size := map[byte]int{0: 8, 2: 2, 3: 4, 4: 8, 0xa: 2, 0xb: 4, 0xc: 8}[rest[0]&0xf]
-			if size == 0 || len(rest) < 1+size {
-				return 0, fmt.Errorf("the address of the routine is written in a way that is not read (%#x)", rest[0])
-			}
-			rest = rest[1+size:]
-		default:
-			return 0, fmt.Errorf("the letter %q is not one that is read", l)
-		}
-	}
-	return 0, fmt.Errorf("it does not say how places are written")
 }
