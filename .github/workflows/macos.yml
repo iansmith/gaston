@@ -61,10 +61,29 @@ jobs:
         run: |
           go build ./...
           go vet .
+      # The assembly that OpenSSL, GMP and libffi have for arm64 macOS, for
+      # TestMacOSAsmPackages: their three tarballs, which the checksums of
+      # third-party/programs/fetch.sh pin. The GNU server does not always
+      # answer, so its mirror is asked too: the checksum decides.
+      - name: Sources with assembly, by checksum
+        run: |
+          mkdir -p "$RUNNER_TEMP/asm-sources"
+          cd "$RUNNER_TEMP/asm-sources"
+          for name in openssl-3.0.15 gmp-6.3.0 libffi-3.8.3; do
+            set -- $(awk -v name="$name" '$1 == "fetch" && $2 == name { file = $3; getline; sum = $1; getline; print file, sum, $1 }' \
+              "$GITHUB_WORKSPACE/third-party/programs/fetch.sh")
+            [ $# -eq 3 ] || { echo "$name is not in fetch.sh" >&2; exit 1; }
+            curl -fsSL --retry 3 --connect-timeout 20 -o "$1" "$3" ||
+              curl -fsSL --retry 3 --connect-timeout 20 -o "$1" "$(echo "$3" | sed 's,//ftp.gnu.org/,//ftpmirror.gnu.org/,')"
+            echo "$2  $1" | shasum -a 256 -c -
+            tar -xf "$1"
+          done
+          ls
       - name: Tests of the target for macOS
         env:
           GASTON_REQUIRE_MAC: 1
           GASTON_APPLE_INPUTS: ${{ runner.temp }}/apple-inputs
+          GASTON_ASM_SOURCES: ${{ runner.temp }}/asm-sources
         run: go test -count=1 -run '^TestMacOS' -v .
       # What ar, libtool and ld of this Mac made for the linker to read:
       # testdata/mac/ld/apple comes from here (testdata/mac/README.md).
