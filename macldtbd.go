@@ -65,6 +65,9 @@ type macLibrary struct {
 	// forMacOS is false for a library that is not for arm64 macOS; such a
 	// one is an error when a link needs it, not when a file describes it.
 	forMacOS bool
+	// loader is set for what is no library: the program that loads the
+	// plug-in which is being linked (-bundle_loader).
+	loader bool
 }
 
 // macExport is what a library says of a symbol that it exports.

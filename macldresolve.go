@@ -54,6 +54,7 @@ type macLinkOptions struct {
 	roots []string
 
 	// What is written (macldout.go).
+	kind        macOutputKind
 	output      string    // the file; its name is the name that the signature gives the program
 	entry       string    // the symbol where the program starts, "_main" if ""
 	minOS, sdk  osVersion // of LC_BUILD_VERSION; sdk is minOS where none is known
@@ -63,6 +64,38 @@ type macLinkOptions struct {
 	stackSize   uint64    // -stack_size, 0 for the system's
 	rpaths      []string  // -rpath
 	headerPad   uint64    // -headerpad: room after the load commands for more of them
+	// headerPadNames is -headerpad_max_install_names: room for every name
+	// of a library in the load commands to become as long as a path can be.
+	headerPadNames bool
+
+	// Of a library (macldout.go). installName is the name that a
+	// program which is linked with it names it by, the output if "".
+	installName                   string
+	currentVersion, compatVersion uint32
+	// bundleLoader is the program that loads the plug-in (-bundle_loader):
+	// what the plug-in does not define is looked for in it first.
+	bundleLoader string
+	// exportOnly and exportNot are the patterns of -exported_symbols_list
+	// and -unexported_symbols_list. With the first, a symbol that no
+	// pattern has is not exported; one that a pattern of the second has is
+	// not either.
+	exportOnly, exportNot []string
+	// warn is told what the link does not do as it was asked and goes on
+	// without; nil where nobody listens.
+	warn func(format string, args ...any)
+}
+
+// macOutputKind is what a link makes.
+type macOutputKind int
+
+const (
+	macProgramFile macOutputKind = iota // a program (MH_EXECUTE)
+	macDylibFile                        // a library that programs are linked with (MH_DYLIB)
+	macBundleFile                       // a plug-in, which a program loads when it runs (MH_BUNDLE)
+)
+
+func (k macOutputKind) String() string {
+	return [...]string{"program", "library", "plug-in"}[k]
 }
 
 // macInput is one thing that a link names, in the order of the command.
@@ -117,11 +150,18 @@ type macGlobal struct {
 	allWeak bool
 }
 
-// macLinkerSymbols are the symbols that the linker of a Mac defines for a
-// program, by name or by the start of the name.
-func macLinkerSymbol(name string) bool {
+// macHeaderSymbol is the symbol that the linker of a Mac defines at the start
+// of what it makes: each kind of file has its own, so that code which is
+// written for one is not linked into another.
+func macHeaderSymbol(kind macOutputKind) string {
+	return [...]string{"__mh_execute_header", "__mh_dylib_header", "__mh_bundle_header"}[kind]
+}
+
+// macLinkerSymbol reports whether name is a symbol that the linker of a Mac
+// defines for a file of that kind, by name or by the start of the name.
+func macLinkerSymbol(name string, kind macOutputKind) bool {
 	switch name {
-	case "__mh_execute_header", "___dso_handle":
+	case macHeaderSymbol(kind), "___dso_handle":
 		return true
 	}
 	for _, p := range []string{"section$start$", "section$end$", "segment$start$", "segment$end$"} {
@@ -164,6 +204,23 @@ func macResolve(opts macLinkOptions) (*macLink, error) {
 	for _, name := range opts.roots {
 		g := r.global(name)
 		g.refs, g.allWeak = append(g.refs, command), false
+	}
+	// So does a list of what is exported: a symbol that it names has to
+	// be there, and a member of an archive that defines it is taken.
+	listed := &macObject{path: "the list of exported symbols"}
+	for _, name := range opts.exportOnly {
+		if !macIsPattern(name) {
+			g := r.global(name)
+			g.refs, g.allWeak = append(g.refs, listed), false
+		}
+	}
+	// The program that loads a plug-in is looked in before the libraries.
+	if opts.bundleLoader != "" {
+		lib, err := loadMacLoader(opts.bundleLoader)
+		if err != nil {
+			return nil, err
+		}
+		r.search = append(r.search, macSearch{lib: lib})
 	}
 	for _, in := range opts.inputs {
 		if err := r.addInput(in, false); err != nil {
@@ -623,8 +680,10 @@ func (r *macResolver) resolve() error {
 			// on and that programs name is named by this one only if
 			// it has a symbol of it.
 			g.weakImport = g.allWeak || r.weakLibs[g.lib]
-			r.name(g.lib)
-		case macLinkerSymbol(name):
+			if !g.lib.loader {
+				r.name(g.lib)
+			}
+		case macLinkerSymbol(name, r.opts.kind):
 			g.linker = true
 		case r.opts.dynamicLookup:
 			g.lookup, g.weakImport = true, g.allWeak
@@ -676,9 +735,12 @@ func (l *macLink) bindings() []string {
 			continue
 		}
 		line := name + " "
-		if g.lookup {
+		switch {
+		case g.lookup:
 			line += "(any library)"
-		} else {
+		case g.lib.loader:
+			line += "(the program that loads it)"
+		default:
 			line += g.lib.installName
 		}
 		if g.weakImport {

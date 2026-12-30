@@ -597,8 +597,7 @@ func TestMacOSRunAttrs(t *testing.T) {
 // TestMacOSRunMissing: a function and a variable that are missing where the
 // program runs. The reference to each is weak, so the program starts, and
 // finds a null address. The linker is told that it need not find them
-// (-undefined dynamic_lookup); a library that has them when the program is
-// linked and not when it runs is of GAST-156.
+// (-undefined dynamic_lookup).
 func TestMacOSRunMissing(t *testing.T) {
 	needMac(t)
 	const want = "missing function: -1\nmissing variable: -1\nthere: 1\n"

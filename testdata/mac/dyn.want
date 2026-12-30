@@ -1,0 +1,21 @@
+set up: iom, libdyninner 1 time(s)
+inner: 5
+outer: 42 16 15 42
+pair: 9 2.5
+thread 1: began at 40, then 142, the same variable 1, and for libdynouter 142
+thread 2: began at 40, then 242, the same variable 1, and for libdynouter 242
+first thread: 52 52 52
+plug-in 1: set up iomp
+plug-in 1: 1036, the program's variable 1, what it hides 0
+plug-in 1: 1042
+plug-in: done after 2 runs
+plug-in 1: closed
+plug-in 2: set up iompp
+plug-in 2: 1037, the program's variable 1, what it hides 0
+plug-in 2: 1043
+plug-in: done after 2 runs
+plug-in 2: closed
+dlsym: 1 1 0 0
+main: done
+outer: done
+inner: done

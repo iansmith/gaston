@@ -86,10 +86,12 @@ func linkForTest(t *testing.T, opts macLinkOptions, files ...string) (*macImage,
 	if opts.output == "" {
 		opts.output = "prog"
 	}
-	if opts.entry == "" {
-		opts.entry = "_main"
+	if opts.kind == macProgramFile {
+		if opts.entry == "" {
+			opts.entry = "_main"
+		}
+		opts.roots = append(opts.roots, opts.entry)
 	}
-	opts.roots = append(opts.roots, opts.entry)
 	link, err := macResolve(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -135,6 +137,17 @@ type macProgram struct {
 	fixups map[uint64]readFixup
 	edit   map[uint32][2]uint32 // of a load command that names a part of __LINKEDIT: where, and how much
 	libs   []string
+	// base is the address of the start of the file, and text which of segs
+	// is __TEXT: a program has __PAGEZERO before it.
+	base uint64
+	text int
+}
+
+// validOrdinal reports whether n stands for where a symbol is found: one of
+// the libraries that the file names, or one of the two numbers that are no
+// library's.
+func (p *macProgram) validOrdinal(n int) bool {
+	return n == machoDynamicLookupOrdinal || n == machoLoaderOrdinal || n >= 1 && n <= len(p.libs)
 }
 
 func readMacProgram(t *testing.T, data []byte) *macProgram {
@@ -144,6 +157,9 @@ func readMacProgram(t *testing.T, data []byte) *macProgram {
 		t.Fatalf("debug/macho does not read the program: %v", err)
 	}
 	p := &macProgram{data: data, file: f, fixups: map[uint64]readFixup{}, edit: map[uint32][2]uint32{}}
+	if f.Type == macho.TypeExec {
+		p.base, p.text = machoImageBase, 1
+	}
 	for _, l := range f.Loads {
 		raw := l.Raw()
 		cmd := binary.LittleEndian.Uint32(raw)
@@ -247,8 +263,8 @@ func (p *macProgram) readFixups(t *testing.T) {
 		s := starts + off
 		pageSize, ptrFormat, pages := u16(s+4), u16(s+6), u16(s+20)
 		segOff := binary.LittleEndian.Uint64(blob[s+8:])
-		if pageSize != machoPageSize || segOff != seg.Addr-machoImageBase {
-			t.Errorf("segment %s: pages of %#x at %#x, want %#x at %#x", seg.Name, pageSize, segOff, machoPageSize, seg.Addr-machoImageBase)
+		if pageSize != machoPageSize || segOff != seg.Addr-p.base {
+			t.Errorf("segment %s: pages of %#x at %#x, want %#x at %#x", seg.Name, pageSize, segOff, machoPageSize, seg.Addr-p.base)
 		}
 		if ptrFormat != machoChainedPtr64Offset {
 			t.Fatalf("segment %s: the words are in the form %d", seg.Name, ptrFormat)
@@ -276,7 +292,7 @@ func (p *macProgram) readFixups(t *testing.T) {
 					if word>>36&0xff != 0 {
 						t.Errorf("at %#x: the top byte of the address is %#x", addr, word>>36&0xff)
 					}
-					fx = readFixup{target: machoImageBase + word&(1<<36-1)}
+					fx = readFixup{target: p.base + word&(1<<36-1)}
 				}
 				if _, twice := p.fixups[addr]; twice {
 					t.Fatalf("at %#x: the word is in two chains", addr)
@@ -390,21 +406,42 @@ func checkMacProgram(t *testing.T, im *macImage, data []byte) *macProgram {
 	t.Helper()
 	p := readMacProgram(t, data)
 	f := p.file
-	if f.Type != macho.TypeExec || uint32(f.Cpu) != machoCPUArm64 {
-		t.Errorf("the file is of type %v for %v", f.Type, f.Cpu)
+	kind := im.opts.kind
+	wantType := [...]macho.Type{macho.TypeExec, macho.TypeDylib, macho.TypeBundle}[kind]
+	if f.Type != wantType || uint32(f.Cpu) != machoCPUArm64 {
+		t.Errorf("the file is of type %v for %v, want %v", f.Type, f.Cpu, wantType)
 	}
-	wantFlags := uint32(machoFlagNoUndefs | machoFlagDyldLink | machoFlagTwoLevel | machoFlagPIE)
+	wantFlags := uint32(machoFlagNoUndefs|machoFlagDyldLink|machoFlagTwoLevel) |
+		[...]uint32{machoFlagPIE, machoFlagNoReexports, 0}[kind]
 	if got := uint32(f.Flags) &^ machoFlagHasTLV; got != wantFlags {
 		t.Errorf("the flags are %#x, want %#x", got, wantFlags)
 	}
 
 	// The segments: pages, one after the other in memory and in the file,
-	// from the 4 GiB of nothing to __LINKEDIT, which ends the file.
-	if len(p.segs) < 3 || p.segs[0].Name != "__PAGEZERO" || p.segs[1].Name != "__TEXT" || p.segs[len(p.segs)-1].Name != "__LINKEDIT" {
+	// to __LINKEDIT, which ends the file. A program begins with 4 GiB of
+	// nothing; a library and a plug-in begin at 0.
+	if len(p.segs) < p.text+2 || p.segs[p.text].Name != "__TEXT" || p.segs[len(p.segs)-1].Name != "__LINKEDIT" {
 		t.Fatalf("the segments are %v", p.segs)
 	}
-	if z := p.segs[0]; z.Addr != 0 || z.Memsz != machoImageBase || z.Filesz != 0 || z.Prot != 0 {
-		t.Errorf("__PAGEZERO is %+v", z.SegmentHeader)
+	if kind == macProgramFile {
+		if z := p.segs[0]; z.Name != "__PAGEZERO" || z.Addr != 0 || z.Memsz != machoImageBase || z.Filesz != 0 || z.Prot != 0 {
+			t.Errorf("__PAGEZERO is %+v", z.SegmentHeader)
+		}
+	}
+	if text := p.segs[p.text]; text.Addr != p.base || text.Offset != 0 {
+		t.Errorf("__TEXT is at %#x, %#x in the file: want %#x and the start of the file", text.Addr, text.Offset, p.base)
+	}
+	// What says of the file which kind it is: where a program starts and
+	// what loads it, and the name of a library.
+	has := map[uint32]bool{}
+	for _, l := range f.Loads {
+		has[binary.LittleEndian.Uint32(l.Raw())] = true
+	}
+	for cmd, want := range map[uint32]bool{machoLCMain: kind == macProgramFile, machoLCLoadDylinker: kind == macProgramFile,
+		machoLCIDDylib: kind == macDylibFile} {
+		if has[cmd] != want {
+			t.Errorf("a %s: that it has the load command %#x is %v", kind, cmd, has[cmd])
+		}
 	}
 	for i, seg := range p.segs[1:] {
 		prev := p.segs[i]
@@ -502,13 +539,13 @@ func checkMacProgram(t *testing.T, im *macImage, data []byte) *macProgram {
 		if fx.g != nil {
 			w = readFixup{bind: true, name: fx.g.name, ordinal: machoDynamicLookupOrdinal, weak: fx.g.weakImport, addend: fx.addend}
 			if fx.g.lib != nil {
-				w.ordinal = im.ordinals[fx.g.lib.installName]
+				w.ordinal = im.ordinal(fx.g)
 			}
 		}
 		want[fx.addr] = w.String()
 	}
 	got := map[uint64]string{}
-	text := p.segs[1]
+	text := p.segs[p.text]
 	for addr, fx := range p.fixups {
 		got[addr] = fx.String()
 		var in *macho.Segment
@@ -524,7 +561,7 @@ func checkMacProgram(t *testing.T, im *macImage, data []byte) *macProgram {
 			t.Errorf("a word to be set at %#x is in %s, which is not written to", addr, in.Name)
 		case addr%machoChainStride != 0:
 			t.Errorf("a word to be set at %#x is not at a multiple of 4", addr)
-		case fx.bind && fx.ordinal != machoDynamicLookupOrdinal && (fx.ordinal < 1 || fx.ordinal > len(p.libs)):
+		case fx.bind && !p.validOrdinal(fx.ordinal):
 			t.Errorf("at %#x: %s, and the program names %d libraries", addr, fx, len(p.libs))
 		case !fx.bind && (fx.target < text.Addr || fx.target > le.Addr):
 			t.Errorf("at %#x: %s, which is outside the program", addr, fx)
@@ -728,7 +765,7 @@ func checkMacSymbols(t *testing.T, im *macImage, p *macProgram) {
 			t.Errorf("symbol %s is among the defined ones, and is of type %#x", s.Name, s.Type)
 		case group == "undefined":
 			ordinal := int(s.Desc >> 8)
-			if !ext || typ != machoNUndf || ordinal != machoDynamicLookupOrdinal && (ordinal < 1 || ordinal > len(p.libs)) {
+			if !ext || typ != machoNUndf || !p.validOrdinal(ordinal) {
 				t.Errorf("symbol %s is among the undefined ones: type %#x, library %d of %d", s.Name, s.Type, ordinal, len(p.libs))
 			}
 		}
@@ -759,14 +796,14 @@ func checkMacSymbols(t *testing.T, im *macImage, p *macProgram) {
 
 	// The exports are the symbols that the program defines for all.
 	exports := readTrie(t, p.data[p.edit[machoLCDyldExportsTrie][0]:][:p.edit[machoLCDyldExportsTrie][1]])
-	if _, ok := exports["__mh_execute_header"]; !ok {
-		t.Error("the program does not export __mh_execute_header")
+	if _, ok := exports["__mh_execute_header"]; ok != (im.opts.kind == macProgramFile) {
+		t.Errorf("a %s: that it exports __mh_execute_header is %v", im.opts.kind, ok)
 	}
 	if !im.opts.strip {
 		for name, addr := range defined {
 			e, ok := exports[name]
-			if !ok || e[0]&machoExportKindMask != machoExportKindAbsolute && e[1] != addr-machoImageBase {
-				t.Errorf("%s is at %#x and exported at %#x (%v)", name, addr, machoImageBase+e[1], ok)
+			if !ok || e[0]&machoExportKindMask != machoExportKindAbsolute && e[1] != addr-p.base {
+				t.Errorf("%s is at %#x and exported at %#x (%v)", name, addr, p.base+e[1], ok)
 			}
 		}
 		if len(exports) != len(defined) {
@@ -780,7 +817,10 @@ func checkMacSymbols(t *testing.T, im *macImage, p *macProgram) {
 		if binary.LittleEndian.Uint32(raw) != machoLCMain {
 			continue
 		}
-		if got := machoImageBase + binary.LittleEndian.Uint64(raw[8:]); got != im.entry || !im.opts.strip && defined[im.opts.entry] != got {
+		// (The symbol of the entry is among those for all unless they
+		// were taken away, or a list keeps it in.)
+		named := !im.opts.strip && im.exported(im.link.globals[im.opts.entry].def)
+		if got := machoImageBase + binary.LittleEndian.Uint64(raw[8:]); got != im.entry || named && defined[im.opts.entry] != got {
 			t.Errorf("the program starts at %#x, and %s is at %#x", got, im.opts.entry, defined[im.opts.entry])
 		}
 	}
@@ -833,7 +873,7 @@ func checkMacSymbols(t *testing.T, im *macImage, p *macProgram) {
 	// where a symbol is unless the symbols were taken away.
 	w := p.edit[machoLCFunctionStarts]
 	rest := p.data[w[0] : w[0]+w[1]]
-	addr, n := uint64(machoImageBase), 0
+	addr, n := p.base, 0
 	for len(rest) > 0 {
 		var delta uint64
 		if delta, rest = readULEB(t, rest); delta == 0 {
@@ -885,8 +925,12 @@ func checkMacSignature(t *testing.T, im *macImage, p *macProgram) {
 	if got := string(ident[:bytes.IndexByte(ident, 0)]); got != filepath.Base(im.opts.output) {
 		t.Errorf("the signature names the program %q, want %q", got, filepath.Base(im.opts.output))
 	}
-	text := p.segs[1]
-	if base, size, flags := binary.BigEndian.Uint64(dir[64:]), binary.BigEndian.Uint64(dir[72:]), binary.BigEndian.Uint64(dir[80:]); base != text.Offset || size != text.Filesz || flags != machoSigMainBinary {
+	text := p.segs[p.text]
+	var what uint64
+	if im.opts.kind == macProgramFile {
+		what = machoSigMainBinary
+	}
+	if base, size, flags := binary.BigEndian.Uint64(dir[64:]), binary.BigEndian.Uint64(dir[72:]), binary.BigEndian.Uint64(dir[80:]); base != text.Offset || size != text.Filesz || flags != what {
 		t.Errorf("the signature says of __TEXT: at %#x, %#x bytes, flags %#x", base, size, flags)
 	}
 	if want := (limit + 4095) / 4096; pages != want {
@@ -1358,8 +1402,7 @@ func TestMacOSLinkCommand(t *testing.T) {
 		{"one.c", "undefined symbols:\n  '_two' (referenced by one.c)"},
 		{"two.c", "'_main' is where the program starts"},
 		{"lib.c -Wl,--gc-sections", "linker option '--gc-sections': not one that gaston's linker for macOS knows"},
-		{"lib.c -dynamiclib", "libraries and plug-ins for macOS are not written yet (GAST-156)"},
-		{"lib.c -shared", "libraries, plug-ins and object files made of others are not written yet (GAST-156)"},
+		{"lib.c -r", "-r: an object file is not made from others for macOS"},
 		{"lib.c -Wl,-no_pie", "a program for arm64 macOS is always position independent"},
 		{"lib.c -Wl,-undefined,suppress", "'-undefined suppress': not supported"},
 		{"lib.c -lnone", "library not found for -lnone"},

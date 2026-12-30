@@ -122,7 +122,10 @@ func (im *macImage) symbols() (*macSymtab, error) {
 					starts[o.addr+s.sect.outOff+s.value] = true
 				}
 			}
-			if s.ext || macPrivateLabel(s.name) || im.opts.strip || im.opts.discardAll {
+			// A symbol that files share and that is not exported is the
+			// file's own from here on: a hidden one, and one that the
+			// lists of the command keep in.
+			if s.ext && im.exported(s) || macPrivateLabel(s.name) || im.opts.strip || im.opts.discardAll {
 				continue
 			}
 			e, ok, err := entry(s)
@@ -130,7 +133,7 @@ func (im *macImage) symbols() (*macSymtab, error) {
 				return nil, err
 			}
 			if ok {
-				if s.privateExt {
+				if s.global() {
 					e.typ |= machoNPExt
 				}
 				locals = append(locals, e)
@@ -139,14 +142,17 @@ func (im *macImage) symbols() (*macSymtab, error) {
 	}
 
 	// The start of the program is a symbol that every program has, and
-	// that strip leaves.
-	defined = append(defined, macSymEntry{name: "__mh_execute_header", typ: machoNSect | machoNExt, sect: 1,
-		desc: machoReferencedDynamically, value: machoImageBase})
-	exports := []macSymEntry{defined[0]}
+	// that strip leaves. A library and a plug-in have none.
+	var exports []macSymEntry
+	if im.opts.kind == macProgramFile {
+		defined = append(defined, macSymEntry{name: "__mh_execute_header", typ: machoNSect | machoNExt, sect: 1,
+			desc: machoReferencedDynamically, value: machoImageBase})
+		exports = append(exports, defined[0])
+	}
 	for _, name := range im.link.names {
 		g := im.link.globals[name]
 		switch {
-		case g.def != nil && g.def.ext:
+		case g.def != nil && im.exported(g.def):
 			if g.def.kind == macDefined && g.def.sect.out == nil {
 				continue
 			}
@@ -160,11 +166,7 @@ func (im *macImage) symbols() (*macSymtab, error) {
 				defined = append(defined, e)
 			}
 		case g.lib != nil || g.lookup:
-			ordinal := uint16(machoDynamicLookupOrdinal)
-			if g.lib != nil {
-				ordinal = uint16(im.ordinals[g.lib.installName])
-			}
-			e := macSymEntry{name: name, typ: machoNUndf | machoNExt, desc: ordinal << 8}
+			e := macSymEntry{name: name, typ: machoNUndf | machoNExt, desc: uint16(im.ordinal(g)) << 8}
 			if g.weakImport {
 				e.desc |= machoWeakRef
 			}
@@ -222,7 +224,7 @@ func (im *macImage) symbols() (*macSymtab, error) {
 	}
 	slices.Sort(addrs)
 	var fs macBytes
-	last := uint64(machoImageBase)
+	last := im.base
 	for _, a := range addrs {
 		fs.uleb(a - last)
 		last = a
@@ -240,7 +242,7 @@ func (im *macImage) symbols() (*macSymtab, error) {
 		if e.exportFlag&machoExportKindMask == machoExportKindAbsolute {
 			info.uleb(e.value)
 		} else {
-			info.uleb(e.value - machoImageBase)
+			info.uleb(e.value - im.base)
 		}
 		words, says = append(words, e.name), append(says, info)
 	}

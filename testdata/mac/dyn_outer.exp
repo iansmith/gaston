@@ -1,0 +1,6 @@
+# What libdynouter exports (-exported_symbols_list): a symbol in a line, as
+# the object file has it, or a pattern.
+_outer_t*        # outer_table, outer_twice, outer_tls_of_inner
+_outer_pointer
+_outer_sum
+_outer_make

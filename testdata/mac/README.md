@@ -338,6 +338,61 @@ On a Mac the programs run.
   `TestMacOSLinkRunsTypes`: the tests named `TestMacOSRun...` again, with
   gaston's linker where those have `cc`.
 
+## Libraries and plug-ins
+
+The linker makes two more kinds of file (#156; `macldout.go`,
+`macldexport.go`): a library that programs are linked with (`-dynamiclib`,
+`-shared`) and a plug-in that a program loads when it runs (`-bundle`). They
+are a program's file with three differences: no `__PAGEZERO`, and the
+addresses begin at 0; no `LC_MAIN` and no loader; and a library says the name
+that programs name it by (`LC_ID_DYLIB`).
+
+| What the command says | What comes of it |
+|---|---|
+| `-dynamiclib`, `-shared`, `-Wl,-dylib` | A library |
+| `-install_name NAME` | The name that a program which is linked with the library names it by; without it, the file as the command names it. `@rpath/`, `@loader_path/` and `@executable_path/` in it are dyld's to read, with the directories of `-rpath` |
+| `-current_version N`, `-compatibility_version N` | The two versions of the library |
+| `-bundle` | A plug-in |
+| `-bundle_loader PROGRAM` | What the plug-in leaves undefined is looked for in that program first, and is then bound to the program that loads it |
+| `-undefined dynamic_lookup` | What nothing defines is looked for in everything that is loaded, when the file is |
+| `-exported_symbols_list FILE`, `-exported_symbol NAME` | Only these are exported. One that nothing defines is an error; one that a file hides is a warning |
+| `-unexported_symbols_list FILE`, `-unexported_symbol NAME` | These are not exported |
+| `-headerpad_max_install_names` | Room after the load commands for every name of a library to grow to 1024 bytes, which `install_name_tool` needs |
+| `-single_module`, `-twolevel_namespace` | Nothing: it is what the linker does |
+| `-flat_namespace` | Refused |
+
+`macdyn_test.go` has the tests, and `dyn.h` says what the test program is: two
+libraries, of which one uses the other and exports by a list; a plug-in in two
+links; and the program, which starts threads, loads the plug-ins, calls them,
+closes them, and asks `dlsym` what it finds.
+
+- On Linux, `TestMacOSLinkLibraries` links the five files from gaston's object
+  files and from clang's. Each is checked by `checkMacProgram`, which knows
+  the three kinds; LLVM's tools read it; and LLVM's linker links the same
+  object files against the libraries and the program that gaston's linker
+  made, so it reads those too. Both linkers must take the same symbols from
+  the same places and leave the same symbols.
+- `TestMacOSLinkLibraryOptions` and `TestMacOSLinkLibraryCommand`: the
+  options, from the linker and from the command, and what is refused.
+- On a Mac, `TestMacOSRunLibraries` runs the program in six ways: all of it
+  made by gaston; all of it by Apple's clang and linker; gaston's libraries
+  with Apple's program and plug-ins; Apple's libraries with gaston's; gaston's
+  object files linked by Apple's linker; and clang's linked by gaston's. It
+  prints `dyn.want` each time: the constructors of the libraries run before
+  the program's, every thread has its own copy of a thread-local variable of
+  a library and all three files mean the same one, a plug-in calls back into
+  the program, and its destructor runs when the program closes it. Apple's
+  tools read every file that gaston's linker made (`otool`, `nm`,
+  `dyld_info`), and `codesign --verify` takes its signature.
+- `TestMacOSRunRenamedLibrary`: `install_name_tool -id` gives a library of
+  gaston's a longer name. The library still loads, its signature still
+  verifies, and a program that is linked afterwards names it by the new name.
+- `TestMacOSRunChangedLibrary`: one byte of a library is changed. `codesign`
+  refuses it, and the system does with gaston's library what it does with
+  Apple's.
+- `TestMacOSRunFramework`: a program that calls CoreFoundation, linked with
+  `-framework CoreFoundation`.
+
 ## The files
 
 | File | What it is |
@@ -361,6 +416,7 @@ On a Mac the programs run.
 | `attr_missing.c` | References to a function and a variable that are missing where the program runs. |
 | `runtime_main.c`, `runtime_other.c`, `runtime.h`, `runtime.want` | What a program has at run time without having written it: 128 bits, `long double`, complex numbers, jumps, atomic operations in four threads, what a compiler asks the C library for. Two files that two compilers may compile, and what the program prints. |
 | `runtime_hooks.c`, `runtime_hooks.want` | A program whose functions report as they start and end (`-finstrument-functions`). |
+| `dyn.h`, `dyn_inner.c`, `dyn_outer.c`, `dyn_outer.exp`, `dyn_plugin.c`, `dyn_main.c`, `dyn.want` | Two libraries, a plug-in and the program that uses them; the list of what one library exports; and what the program prints. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 
 `clang-macros.txt` is not written by hand. The workflow keeps the list of each
@@ -375,8 +431,14 @@ list that has grown old is noticed there.
 
 These come with the tickets that make something for them to test.
 
-- Tables for the unwinder (#160), and libraries and plug-ins as what the
-  linker writes (#156).
+- Tables for the unwinder (#160).
+- A weak definition that a library exports is the library's own. Apple's
+  linker has every reference to such a symbol looked up when the file is
+  loaded, among all that is loaded, so that the first definition is the one
+  for all (C++ needs that for what several files define alike). gaston's
+  linker binds the reference in the file, as it does in a program.
+- Libraries that hand another on (`-reexport_library`), frameworks as what
+  the linker makes, and `.tbd` files as output.
 - `#pragma clang attribute push`, by which Apple's headers give many
   declarations their availability at once (`API_AVAILABLE_BEGIN`), is not
   read: a function that came with a later macOS is then referred to as any

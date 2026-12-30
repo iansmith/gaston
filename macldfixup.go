@@ -43,6 +43,9 @@ const (
 	// machoDynamicLookupOrdinal is, where the number of a library is, that
 	// the symbol is looked for in every library (-undefined dynamic_lookup).
 	machoDynamicLookupOrdinal = 0xfe
+	// machoLoaderOrdinal is, in the same place, that the symbol is of the
+	// program that loads the plug-in (-bundle_loader).
+	machoLoaderOrdinal = 0xff
 )
 
 // macFixup is a word of the program that dyld sets.
@@ -295,8 +298,12 @@ func (im *macImage) chainedFixups() ([]byte, error) {
 		return i
 	}
 
-	// The segments as the load commands have them: __PAGEZERO, those of
-	// the program, __LINKEDIT.
+	// The segments as the load commands have them: __PAGEZERO where there
+	// is one, those of the program, __LINKEDIT.
+	before := 0
+	if im.opts.kind == macProgramFile {
+		before = 1
+	}
 	starts := make([][]uint16, len(im.segs))
 	for i, f := range fixups {
 		o := im.sectionAt(f.addr)
@@ -338,10 +345,10 @@ func (im *macImage) chainedFixups() ([]byte, error) {
 				word |= uint64(f.addend) << 24
 			}
 		} else {
-			if f.target < machoImageBase || f.target-machoImageBase >= 1<<36 {
+			if f.target < im.base || f.target-im.base >= 1<<36 {
 				return nil, fmt.Errorf("linker: section %s: the address %#x, to be set at %#x, is outside the program", o, f.target, f.addr)
 			}
-			word = f.target - machoImageBase
+			word = f.target - im.base
 		}
 		word |= next << 51
 		binary.LittleEndian.PutUint64(o.data[f.addr-o.addr:], word)
@@ -353,7 +360,7 @@ func (im *macImage) chainedFixups() ([]byte, error) {
 	// dyld_chained_fixups_header, then dyld_chained_starts_in_image with
 	// for each segment where its dyld_chained_starts_in_segment is.
 	const headerLen = 28
-	segCount := len(im.segs) + 2
+	segCount := before + len(im.segs) + 1
 	var b macBytes
 	b.u32(make([]uint32, headerLen/4)...)
 	b.pad(8)
@@ -365,12 +372,12 @@ func (im *macImage) chainedFixups() ([]byte, error) {
 			continue
 		}
 		b.pad(8)
-		binary.LittleEndian.PutUint32(b[image+4+4*(i+1):], uint32(len(b)-image))
+		binary.LittleEndian.PutUint32(b[image+4+4*(before+i):], uint32(len(b)-image))
 		seg := im.segs[i]
 		b.u32(uint32(22 + 2*len(pages)))
 		b = binary.LittleEndian.AppendUint16(b, machoPageSize)
 		b = binary.LittleEndian.AppendUint16(b, machoChainedPtr64Offset)
-		b.u64(seg.addr - machoImageBase)
+		b.u64(seg.addr - im.base)
 		b.u32(0)
 		b = binary.LittleEndian.AppendUint16(b, uint16(len(pages)))
 		for _, p := range pages {
@@ -381,11 +388,7 @@ func (im *macImage) chainedFixups() ([]byte, error) {
 	importsAt := len(b)
 	names := macBytes{0}
 	for _, imp := range imports {
-		ordinal := uint32(machoDynamicLookupOrdinal)
-		if imp.g.lib != nil {
-			ordinal = uint32(im.ordinals[imp.g.lib.installName])
-		}
-		entry := ordinal | uint32(len(names))<<9
+		entry := uint32(im.ordinal(imp.g)) | uint32(len(names))<<9
 		if imp.g.weakImport {
 			entry |= 1 << 8
 		}

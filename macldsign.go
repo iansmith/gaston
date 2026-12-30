@@ -11,9 +11,10 @@
 //
 //	the header   which digest (SHA-256), of pages of 4 KiB; how much of the
 //	             file it covers (all that is before the signature); where
-//	             __TEXT is, and that this is a program and no library; and
+//	             __TEXT is, and for a program that it is one; and
 //	             the flags "ad hoc" and "signed by the linker"
-//	the name     of the program: its file name, as the linker of a Mac has it
+//	the name     of the program or library: its file name, as the linker of
+//	             a Mac has it
 //	the digests  one of each page
 //
 // Its numbers are big-endian, unlike the rest of the file. The flag "signed
@@ -51,8 +52,10 @@ func macSignatureLen(size uint64, ident string) uint64 {
 }
 
 // macSign makes the signature of code, which is the file up to where the
-// signature will be. textOff and textSize say where __TEXT is in the file.
-func macSign(code []byte, ident string, textOff, textSize uint64) []byte {
+// signature will be. textOff and textSize say where __TEXT is in the file,
+// and program whether the file is one: a library and a plug-in are code of
+// some program, and say nothing of themselves there.
+func macSign(code []byte, ident string, textOff, textSize uint64, program bool) []byte {
 	pages := (len(code) + 1<<machoSigPageBits - 1) >> machoSigPageBits
 	identAt := machoSigDirectoryLen
 	hashAt := identAt + len(ident) + 1
@@ -79,7 +82,11 @@ func macSign(code []byte, ident string, textOff, textSize uint64) []byte {
 	b = append(b, sha256.Size, machoSigSHA256, 0, machoSigPageBits)
 	u32(0, 0, 0, 0) // spare; no scatter; no team; spare
 	u64(0)          // the size again, for a file of more than 4 GiB
-	u64(textOff, textSize, machoSigMainBinary)
+	var what uint64
+	if program {
+		what = machoSigMainBinary
+	}
+	u64(textOff, textSize, what)
 	b = append(append(b, ident...), 0)
 	for at := 0; at < len(code); at += 1 << machoSigPageBits {
 		sum := sha256.Sum256(code[at:min(at+1<<machoSigPageBits, len(code))])
