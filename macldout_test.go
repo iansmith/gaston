@@ -576,6 +576,7 @@ func checkMacProgram(t *testing.T, im *macImage, data []byte) *macProgram {
 
 	checkMacReferences(t, im, p)
 	checkMacSymbols(t, im, p)
+	checkMacUnwind(t, im, p) // macunwind_test.go
 	if !im.opts.noSignature {
 		checkMacSignature(t, im, p)
 	}
@@ -1105,7 +1106,7 @@ func firstLines(s string, n int) string {
 // (testdata/mac/ld/apple): nothing of a host is in it, so it is the same on
 // every host, which is what the test says. It changes when the linker lays a
 // program out in another way; the test prints the new one.
-const macKeptProgram = "e5b0df07fb02ac37e11ae42c8e2dfccc68ddc64f13108c35e29fafe85cb1d51d"
+const macKeptProgram = "4062d3945d6ef582b89a726dfc935b1217e477575e48efc838329dec1246e0a0"
 
 // TestMacOSLinkSameBytes: the same inputs give the same program, whatever
 // host the linker runs on.

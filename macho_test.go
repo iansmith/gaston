@@ -89,7 +89,9 @@ func machoRelocs(t *testing.T, f *macho.File) map[string]int {
 			name := machoRelocNames[r.Type]
 			pcrel := r.Type == 2 || r.Type == 3 || r.Type == 5 || r.Type == 8
 			size := uint8(2)
-			if r.Type == 0 {
+			// An address is of 8 bytes, and so is the distance of two
+			// symbols in what the unwinder reads.
+			if r.Type == 0 || r.Type == 1 && sec.Name == "__eh_frame" {
 				size = 3
 			}
 			switch {
@@ -109,6 +111,12 @@ func machoRelocs(t *testing.T, f *macho.File) map[string]int {
 					t.Errorf("%s: ADDEND at %#x is not before the relocation that it belongs to", sec.Name, r.Addr)
 				}
 				list[fmt.Sprintf("%s ADDEND %d", sec.Name, int32(r.Value<<8)>>8)]++
+				continue
+			}
+			// The entries for the unwinder name the section of the code
+			// and not a symbol, as clang's do.
+			if !r.Extern && sec.Name == "__compact_unwind" && r.Value >= 1 && int(r.Value) <= len(f.Sections) {
+				list[sec.Name+" "+name+" ("+f.Sections[r.Value-1].Name+")"]++
 				continue
 			}
 			if !r.Extern || int(r.Value) >= len(f.Symtab.Syms) {
@@ -193,6 +201,8 @@ func TestMacOSObjectFile(t *testing.T) {
 		"__TEXT,__const 0x0 align 8",
 		"__DATA,__data 0x0 align 8",
 		"__DATA,__const 0x0 align 8",
+		"__LD,__compact_unwind 0x2000000 align 8",
+		"__TEXT,__eh_frame 0x6800000b align 8",
 		"__DATA,__bss 0x1 align 8",
 	}
 	if !slices.Equal(sections, wantSections) {
@@ -223,6 +233,7 @@ func TestMacOSObjectFile(t *testing.T) {
 		"_table":            "(__TEXT,__const) non-external",
 		"_hidden_count":     "(__DATA,__bss) non-external",
 		"_zeroed":           "(__DATA,__bss) external",
+		"l_.eh_frame":       "(__TEXT,__eh_frame) non-external", // the entries for the unwinder count from it
 		"_other":            "(undefined) external",
 		"_printf":           "(undefined) external",
 		"_absent":           "(undefined) weak external",
@@ -297,7 +308,12 @@ func TestMacOSObjectFile(t *testing.T) {
 		__const UNSIGNED l_.str2
 		__const UNSIGNED l_.str0
 		__const UNSIGNED l_.at0
-		__const UNSIGNED l_.at1`), "\n") {
+		__const UNSIGNED l_.at1
+		__compact_unwind UNSIGNED (__text) 4
+		__eh_frame SUBTRACTOR l_.eh_frame 3
+		__eh_frame UNSIGNED _main
+		__eh_frame UNSIGNED _twice
+		__eh_frame UNSIGNED _jump`), "\n") {
 		fields, n := strings.Fields(r), 1
 		if len(fields) == 4 {
 			fmt.Sscan(fields[3], &n)

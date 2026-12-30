@@ -138,10 +138,16 @@ func (im *macImage) unwindOf(obj *macObject) error {
 				e.encoding = unwindModeDwarf // where in __eh_frame is added when that is known
 			}
 			if r := relocs[uint64(at+16)]; r != nil {
-				if r.sym == nil {
+				// An assembler names a routine of the file's own by
+				// its place.
+				sym := r.sym
+				if sym == nil {
+					sym = obj.symbolAt(r.sect, uint64(r.addend))
+				}
+				if sym == nil {
 					return fail(at, "the routine of the entry is no symbol")
 				}
-				ref, err := im.target(r.sym)
+				ref, err := im.target(sym)
 				if err != nil {
 					return err
 				}
@@ -171,15 +177,27 @@ func (im *macImage) unwindOf(obj *macObject) error {
 		said := uint64(0)
 		for _, e := range in {
 			if e.off > said {
-				u.entries = append(u.entries, &macUnwindEntry{sect: s, off: said})
+				u.entries = append(u.entries, &macUnwindEntry{sect: s, off: said, length: e.off - said})
 			}
 			said = max(said, e.off+e.length)
 		}
 		if said < s.size {
-			u.entries = append(u.entries, &macUnwindEntry{sect: s, off: said})
+			u.entries = append(u.entries, &macUnwindEntry{sect: s, off: said, length: s.size - said})
 		}
 	}
 	return nil
+}
+
+// symbolAt is a symbol that the file defines off bytes into sect, one that
+// other files see rather than one of its own; nil if it has none there.
+func (obj *macObject) symbolAt(sect *macSection, off uint64) *macSymbol {
+	var found *macSymbol
+	for _, s := range obj.syms {
+		if s.kind == macDefined && s.sect == sect && s.value == off && (found == nil || s.global() && !found.global()) {
+			found = s
+		}
+	}
+	return found
 }
 
 // collectUnwind finds what the table has, and makes its section with the size

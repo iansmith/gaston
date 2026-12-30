@@ -1,0 +1,12 @@
+the destructor of the thrower's runs
+through: 293
+the destructor of main's runs
+68
+the destructor of the thrower's runs
+the destructor of main's runs
+caught: 500
+97
+the destructor of the thrower's runs
+through: 358
+the destructor of main's runs
+75

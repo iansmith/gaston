@@ -1,21 +1,20 @@
 // C++ on both sides of C (GAST-160): main calls through() of
 // unwind_through.c, which calls thrower() back, and thrower() throws to the
-// catch in main. Every frame between them is a C compiler's.
-#include <cstdio>
-#include <stdexcept>
-
+// catch in caught(). Every frame between them is a C compiler's. The file
+// needs no header, so that clang compiles it where no SDK is.
+extern "C" int printf(const char *, ...);
 extern "C" int through(int (*f)(int), int n);
 
 struct Guard {
 	const char *name;
-	~Guard() { std::printf("the destructor of %s runs\n", name); }
+	~Guard() { printf("the destructor of %s runs\n", name); }
 };
 
 extern "C" int thrower(int n)
 {
 	Guard g{"the thrower's"};
 	if (n > 2)
-		throw std::runtime_error("thrown through C");
+		throw n * 100;
 	return n;
 }
 
@@ -27,9 +26,9 @@ static int caught(int n)
 	int local = 40 + n;
 	try {
 		Guard g{"main's"};
-		std::printf("through: %d\n", through(thrower, n));
-	} catch (const std::exception &e) {
-		std::printf("caught: %s\n", e.what());
+		printf("through: %d\n", through(thrower, n));
+	} catch (int thrown) {
+		printf("caught: %d\n", thrown);
 		local++;
 	}
 	long sum = 0;
@@ -40,8 +39,8 @@ static int caught(int n)
 
 int main()
 {
-	std::printf("%d\n", caught(1));
-	std::printf("%d\n", caught(5));
-	std::printf("%d\n", caught(2));
+	printf("%d\n", caught(1));
+	printf("%d\n", caught(5));
+	printf("%d\n", caught(2));
 	return 0;
 }

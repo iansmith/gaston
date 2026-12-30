@@ -56,12 +56,13 @@ func attrSymbols(f *macho.File) map[string]string {
 	return kinds
 }
 
-// attrSections is the flags of each section, but for the one that clang
-// writes for the unwinder (GAST-160).
+// attrSections is the flags of each section, but for those of the unwinder:
+// gaston's frames need the second one, and clang's here do not
+// (machounwind.go).
 func attrSections(f *macho.File) map[string]string {
 	secs := map[string]string{}
 	for _, s := range f.Sections {
-		if s.Seg != "__LD" {
+		if s.Seg != "__LD" && s.Name != "__eh_frame" {
 			secs[s.Seg+","+s.Name] = fmt.Sprintf("%#x", s.Flags)
 		}
 	}
