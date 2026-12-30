@@ -301,6 +301,17 @@ func main() {
 			os.Exit(1)
 		}
 		outFile := opts.output
+		if targetSystem.format == formatMachO {
+			if outFile == "" {
+				outFile = "a.out"
+			}
+			if err := opts.linkMacOS(outFile, nil); err != nil {
+				fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+				os.Exit(1)
+			}
+			wrote("linked", outFile)
+			return
+		}
 		if outFile == "" {
 			outFile = "a.elf"
 		}
@@ -541,6 +552,11 @@ func main() {
 	}
 
 	var objs []*objFile
+	// For macOS the linker is another one, which reads the files that the
+	// command names itself (macldrive.go): only what is compiled here is
+	// kept, by the name of its source.
+	macOS := targetSystem.format == formatMachO
+	macObjects := map[string][]byte{}
 	var archivePaths []string
 	// With -r the objects go to the relocatable link as they are (relink.go).
 	var rel []relInput
@@ -589,6 +605,10 @@ func main() {
 				fmt.Fprintln(os.Stderr, objectError(err))
 				os.Exit(1)
 			}
+			if macOS {
+				macObjects[arg] = objData
+				continue
+			}
 			if opts.relocatable {
 				rel = append(rel, relInput{name: name, data: objData})
 				continue
@@ -603,6 +623,10 @@ func main() {
 			objData := assembleInput(arg, ext == ".S", newPP, forceIncludes, func(pp *preprocessor) {
 				deps.add(arg, opts.output, opts.output, true, pp)
 			})
+			if macOS {
+				macObjects[arg] = objData
+				continue
+			}
 			if opts.relocatable {
 				rel = append(rel, relInput{name: arg, data: objData})
 				continue
@@ -614,6 +638,9 @@ func main() {
 			}
 			objs = append(objs, obj)
 		case ".o":
+			if macOS {
+				continue
+			}
 			if opts.relocatable {
 				rel = append(rel, relInput{name: arg})
 				continue
@@ -629,18 +656,37 @@ func main() {
 			}
 			objs = append(objs, obj)
 		case ".a":
+			if macOS {
+				continue
+			}
 			if opts.relocatable {
 				rel = append(rel, relInput{name: arg})
 				continue
 			}
 			archivePaths = append(archivePaths, arg)
 		default:
+			if macOS {
+				continue // a library, or a file that says what one has: the linker says what it is
+			}
 			if opts.plan != nil && isSharedLib(arg) {
 				continue
 			}
 			fmt.Fprintf(os.Stderr, "gaston: unrecognized file type: %s\n", arg)
 			os.Exit(1)
 		}
+	}
+
+	if macOS {
+		outFile := opts.output
+		if outFile == "" {
+			outFile = "a.out"
+		}
+		if err := opts.linkMacOS(outFile, macObjects); err != nil {
+			fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+			os.Exit(1)
+		}
+		wrote("wrote", outFile)
+		return
 	}
 
 	// Resolve -l flags into archive paths.

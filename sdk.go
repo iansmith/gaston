@@ -196,7 +196,7 @@ func (o *options) sdkOption(arg string, take func() (string, error)) (bool, erro
 	case strings.HasPrefix(arg, "-F") && len(arg) > 2:
 		t.frameworks, t.sdkArg = append(t.frameworks, arg[2:]), "-F"
 	default:
-		return false, nil
+		return o.macDriverOption(arg, take) // macldrive.go
 	}
 	return true, err
 }
