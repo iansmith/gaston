@@ -197,10 +197,16 @@ On a Mac the programs run.
   refuse all four, and the system must do with gaston's what it does with
   `cc`'s. Whether it runs them is not asked, because it is not the same
   everywhere: the Mac of the CI has System Integrity Protection off (the test
-  logs `csrutil status`), and runs all four. So the CI shows that the
-  signature is right, and does not show that the system needs it. A Mac as
-  Apple ships it is expected to refuse all four, and no run of these tests
-  has been on one yet.
+  logs `csrutil status`), and runs all four. A Mac as Apple ships it is
+  expected to refuse them, and no run of these tests has been on one yet.
+- That the system reads the digests is shown another way, which holds on
+  every Mac. A signature can ask to be held to, with the flags `hard`, `kill`
+  and `enforcement` of its code directory. Nothing signs the directory of an
+  ad hoc signature, so the test sets the three flags in a copy of the program
+  (`strictSignature`; `TestMacOSLinkStrictSignature` checks on any host that
+  nothing else changes), and the digests stay the linker's. That copy must
+  run. With one byte changed it must not: on the Mac of the CI the system
+  kills it, as it kills the same copy of the program that `cc` linked.
 - `TestMacOSLinkRunsFeatures`: `ld/link_*`, compiled by the clang of the Mac,
   prints the same linked by gaston as linked by `cc`.
 - `TestMacOSLinkRunsInterop`, `TestMacOSLinkRunsRandom`,
