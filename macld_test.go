@@ -54,9 +54,8 @@ func llvmToolOrNone(name string) string {
 func clangMachO(t *testing.T, src, obj string, args ...string) {
 	t.Helper()
 	llvmTool(t, "clang")
-	args = append([]string{"--target=arm64-apple-macos13", "-c", "-w", "-o", obj, src}, args...)
-	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
-		t.Fatalf("clang %s: %v\n%s", strings.Join(args, " "), err, out)
+	if err := clangRuns(append([]string{macTarget, "-c", "-w", "-o", obj, src}, args...)...); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -457,6 +456,55 @@ func TestMacOSReadNotAnObject(t *testing.T) {
 	}
 }
 
+// TestMacOSReadTwoSystems: an object file that is for macOS and for another
+// system at once, as those of Apple's own archives are (libclang_rt.osx.a is
+// for macOS and Mac Catalyst), is one for macOS, whichever comes first; one
+// for the other system alone is not.
+func TestMacOSReadTwoSystems(t *testing.T) {
+	llvmTool(t, "clang")
+	const catalyst = "arm64-apple-ios15.0-macabi"
+	dir := tree(t, map[string]string{"a.c": "int f(void) { return 1; }\n"})
+	object := func(name string, args ...string) (*macObject, error) {
+		obj := filepath.Join(dir, name)
+		if err := clangRuns(append(args, "-c", "-o", obj, filepath.Join(dir, "a.c"))...); err != nil {
+			t.Fatal(err)
+		}
+		return loadMacObject(obj)
+	}
+	for name, args := range map[string][]string{
+		"macos-first.o":    {macTarget, "-darwin-target-variant", catalyst},
+		"catalyst-first.o": {"--target=" + catalyst, "-darwin-target-variant", strings.TrimPrefix(macTarget, "--target=")},
+	} {
+		obj, err := object(name, args...)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if obj.minOS != machoVersion(osVersion{13, 0, 0}) {
+			t.Errorf("%s: it is for macOS from %#x on, want 13.0", name, obj.minOS)
+		}
+	}
+	if _, err := object("catalyst.o", "--target="+catalyst); err == nil || !strings.Contains(err.Error(), "was compiled for Mac Catalyst, not for macOS") {
+		t.Errorf("an object file for Mac Catalyst alone: the error is %v", err)
+	}
+
+	// The same for a library, which LLVM's linker makes of them.
+	library := func(name, obj string, systems ...string) *macLibrary {
+		macLDFor(t, systems, "-dylib", "-install_name", "/opt/test/"+name, "-o", filepath.Join(dir, name), filepath.Join(dir, obj))
+		lib, err := loadMacDylib(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lib
+	}
+	if !library("both.dylib", "macos-first.o", "macos", "mac-catalyst").forMacOS {
+		t.Error("a library for macOS and Mac Catalyst is taken for one that is not for macOS")
+	}
+	if library("catalyst.dylib", "catalyst.o", "mac-catalyst").forMacOS {
+		t.Error("a library for Mac Catalyst alone is taken for one of macOS")
+	}
+}
+
 // archiveSources are the members of the archives of the tests, in order.
 var archiveSources = []string{"ar_first", "ar_a_member_with_a_name_longer_than_any_header_takes", "ar_unused"}
 
@@ -737,7 +785,19 @@ func TestMacOSTBD(t *testing.T) {
 // macLD runs LLVM's linker for macOS.
 func macLD(t *testing.T, args ...string) {
 	t.Helper()
-	args = append([]string{"-arch", "arm64", "-platform_version", "macos", "13.0", "13.0"}, args...)
+	macLDFor(t, []string{"macos"}, args...)
+}
+
+// macLDFor runs it for the systems, as the linker names them: the output is
+// for all of them at once.
+func macLDFor(t *testing.T, systems []string, args ...string) {
+	t.Helper()
+	first := []string{"-arch", "arm64"}
+	for _, system := range systems {
+		version := map[string]string{"macos": "13.0", "mac-catalyst": "15.0"}[system]
+		first = append(first, "-platform_version", system, version, version)
+	}
+	args = append(first, args...)
 	if out, err := exec.Command(llvmTool(t, "ld64.lld"), args...).CombinedOutput(); err != nil || len(out) > 0 {
 		t.Fatalf("ld64.lld %s: %v\n%s", strings.Join(args, " "), err, out)
 	}

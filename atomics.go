@@ -678,7 +678,8 @@ func encSTLRn(size, rt, rn int) uint32 {
 
 // emitAtomic emits IRAtomicLoad, IRAtomicStore, IRAtomicRMW, IRAtomicCAS and
 // IRBarrier. Exchange, fetch-and-modify and compare-and-swap are calls to the
-// helpers of lseatomics.go, which leave the previous value in x0. Where an
+// helpers of lseatomics.go, which leave the previous value in x0, or the
+// instructions that those helpers choose (emitAtomicOp). Where an
 // exclusive sequence is inline, the operands are in registers before it
 // starts: a load or store inside one could end it every time.
 func (g *elfGen) emitAtomic(q Quad) {
@@ -688,11 +689,11 @@ func (g *elfGen) emitAtomic(q Quad) {
 	}
 	if q.Op == IRAtomicCAS && is128(q.TypeHint) {
 		// x0, x1 = expected, x2, x3 = new, x4 = address; the result is in x0
-		// and x1. This helper includes the barrier of the __sync_ forms.
+		// and x1, with the ordering of the __sync_ forms.
 		g.load128(q.Dst, regX0, regX1)
 		g.load128(q.Src2, regX2, regX3)
 		g.load(q.Src1, regX4)
-		g.emitHelperCall(lseCAS16Sync)
+		g.emitCAS16()
 		g.store128(regX0, regX1, q.Dst)
 		return
 	}
@@ -726,19 +727,19 @@ func (g *elfGen) emitAtomic(q Quad) {
 		g.load(q.Src2, regX0)
 		switch q.Extra {
 		case "xchg":
-			g.emitAtomicCall("swp", size)
+			g.emitAtomicOp("swp", size)
 		case "add":
-			g.emitAtomicCall("ldadd", size)
+			g.emitAtomicOp("ldadd", size)
 		case "sub":
 			g.cb.emit(encNEG(regX0, regX0))
-			g.emitAtomicCall("ldadd", size)
+			g.emitAtomicOp("ldadd", size)
 		case "or":
-			g.emitAtomicCall("ldset", size)
+			g.emitAtomicOp("ldset", size)
 		case "xor":
-			g.emitAtomicCall("ldeor", size)
+			g.emitAtomicOp("ldeor", size)
 		case "and":
 			g.cb.emit(encMVN(regX0, regX0))
-			g.emitAtomicCall("ldclr", size) // clears the bits set in x0
+			g.emitAtomicOp("ldclr", size) // clears the bits set in x0
 		default:
 			panic(fmt.Sprintf("elfgen: atomic operation %q in %s", q.Extra, g.fn.Name))
 		}
@@ -749,7 +750,7 @@ func (g *elfGen) emitAtomic(q Quad) {
 		g.load(q.Src1, regX2)
 		g.load(q.Dst, regX0)
 		g.load(q.Src2, regX1)
-		g.emitAtomicCall("cas", size)
+		g.emitAtomicOp("cas", size)
 	}
 	g.extend(regX0, q.TypeHint)
 	g.store(regX0, q.Dst)

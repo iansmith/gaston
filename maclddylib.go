@@ -119,7 +119,10 @@ func parseMacDylib(path string, data []byte) (*macLibrary, error) {
 	case f.Type != machoTypeDylib && f.Type != machoTypeDylibStub:
 		return nil, fmt.Errorf("is not a library (its type is %v)", f.Type)
 	}
-	lib := &macLibrary{path: path, exports: map[string]macExport{}, forMacOS: true}
+	// One for other systems only is described, and an error when a link
+	// needs it.
+	forMacOS, another := machoSystems(f)
+	lib := &macLibrary{path: path, exports: map[string]macExport{}, forMacOS: forMacOS || another == ""}
 	var trie []byte
 	hasTrie := false
 	part := func(off, size uint32) ([]byte, error) {
@@ -170,11 +173,6 @@ func parseMacDylib(path string, data []byte) (*macLibrary, error) {
 					return nil, err
 				}
 				hasTrie = true
-			}
-		case machoLCBuildVersion:
-			if p := u32(8); p != machoPlatformMacOS {
-				// Described, and an error when a link needs it.
-				lib.forMacOS = false
 			}
 		}
 	}

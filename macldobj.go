@@ -300,9 +300,38 @@ func parseMacObject(path, archive string, data []byte) (*macObject, error) {
 	return obj, nil
 }
 
+// machoSystems says which systems the load commands of an object file or a
+// library name: whether macOS is one, and another one if there is any. A file
+// may be for several at once, with a command for each: Apple's own are for
+// macOS and for Mac Catalyst. One that names none is taken as it comes; one
+// that names some, and macOS not among them, is not for macOS.
+func machoSystems(f *macho.File) (forMacOS bool, another string) {
+	for _, l := range f.Loads {
+		raw := l.Raw()
+		if len(raw) < 12 {
+			continue
+		}
+		switch binary.LittleEndian.Uint32(raw) {
+		case machoLCVersionMinMacOS:
+			forMacOS = true
+		case machoLCBuildVersion:
+			platform := binary.LittleEndian.Uint32(raw[8:])
+			if platform == machoPlatformMacOS {
+				forMacOS = true
+			} else if another = macPlatformNames[platform]; another == "" {
+				another = fmt.Sprintf("platform %d", platform)
+			}
+		}
+	}
+	return forMacOS, another
+}
+
 // loadCommands reads from the load commands what the header of sections and
 // the symbol table do not say.
 func (obj *macObject) loadCommands(f *macho.File) error {
+	if forMacOS, another := machoSystems(f); another != "" && !forMacOS {
+		return fmt.Errorf("was compiled for %s, not for macOS", another)
+	}
 	for _, l := range f.Loads {
 		raw := l.Raw()
 		if len(raw) < 8 {
@@ -313,15 +342,9 @@ func (obj *macObject) loadCommands(f *macho.File) error {
 			if len(raw) < 24 {
 				return fmt.Errorf("LC_BUILD_VERSION is cut short")
 			}
-			platform := binary.LittleEndian.Uint32(raw[8:])
-			if platform != machoPlatformMacOS {
-				name := macPlatformNames[platform]
-				if name == "" {
-					name = fmt.Sprintf("platform %d", platform)
-				}
-				return fmt.Errorf("was compiled for %s, not for macOS", name)
+			if binary.LittleEndian.Uint32(raw[8:]) == machoPlatformMacOS {
+				obj.minOS, obj.sdk = binary.LittleEndian.Uint32(raw[12:]), binary.LittleEndian.Uint32(raw[16:])
 			}
-			obj.minOS, obj.sdk = binary.LittleEndian.Uint32(raw[12:]), binary.LittleEndian.Uint32(raw[16:])
 		case machoLCVersionMinMacOS:
 			if len(raw) >= 16 {
 				obj.minOS, obj.sdk = binary.LittleEndian.Uint32(raw[8:]), binary.LittleEndian.Uint32(raw[12:])

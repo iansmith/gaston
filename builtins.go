@@ -331,20 +331,20 @@ func (st *symTable) checkDiscarded(n *Node, i int, errs *[]string) TypeKind {
 }
 
 // nameLibraryBuiltins gives the library functions that the program prog uses
-// under their __builtin_ names their symbols, as an asm label would: the name
-// of the library function, or the asm label of the program's declaration of
-// that function if it declares gcc's (declaresBuiltin).
+// under their __builtin_ names their symbols, as an asm label would: the
+// symbol of the library function (memcpy, which is _memcpy on macOS), or the
+// asm label of the program's declaration of that function if it declares
+// gcc's (declaresBuiltin).
 func (st *symTable) nameLibraryBuiltins(prog *Node) {
 	for name, symbol := range st.library {
-		if decl := st.funcs[symbol]; decl != nil && decl.typ != nil && declaresBuiltin(symbol, decl.typ) {
-			if label := prog.AsmLabels[symbol]; label != "" {
-				symbol = label
-			}
+		label := targetSystem.symbolPrefix + symbol
+		if decl := st.funcs[symbol]; decl != nil && decl.typ != nil && declaresBuiltin(symbol, decl.typ) && prog.AsmLabels[symbol] != "" {
+			label = prog.AsmLabels[symbol]
 		}
 		if prog.AsmLabels == nil {
 			prog.AsmLabels = make(map[string]string)
 		}
-		prog.AsmLabels[name] = symbol
+		prog.AsmLabels[name] = label
 	}
 }
 

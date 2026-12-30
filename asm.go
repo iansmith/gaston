@@ -244,8 +244,8 @@ func (e *symbolError) Error() string { return fmt.Sprintf("asm label: '%s' %s", 
 // something whose linker symbol is symbol.
 func (n *Node) declaredAs(symbol string) (pos srcPos) {
 	for _, d := range n.Children {
-		name := d.Name
-		if label := n.AsmLabels[name]; label != "" {
+		name := targetSystem.symbolPrefix + d.Name
+		if label := n.AsmLabels[d.Name]; label != "" {
 			name = label
 		}
 		if name == symbol && (d.Kind == KindVarDecl || d.Kind == KindFunDecl) {

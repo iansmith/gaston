@@ -602,18 +602,6 @@ func TestMacOSRunAttrs(t *testing.T) {
 func TestMacOSRunMissing(t *testing.T) {
 	needMac(t)
 	const want = "missing function: -1\nmissing variable: -1\nthere: 1\n"
-	dir := t.TempDir()
-	for _, cc := range []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")} {
-		t.Run(cc.name, func(t *testing.T) {
-			obj := filepath.Join(dir, cc.name+".o")
-			if err := cc.compile("testdata/mac/attr_missing.c", obj); err != nil {
-				t.Fatal(err)
-			}
-			for _, prog := range linkedBothWays(t, t.TempDir(), obj, "-Wl,-undefined,dynamic_lookup") {
-				if got := runProgram(t, prog); got != want {
-					t.Errorf("%s prints %q, want %q", filepath.Base(prog), got, want)
-				}
-			}
-		})
-	}
+	runEach(t, []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")}, "testdata/mac/attr_missing.c", want,
+		"-Wl,-undefined,dynamic_lookup")
 }

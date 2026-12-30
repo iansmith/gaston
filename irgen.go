@@ -258,14 +258,17 @@ func genIR(prog *Node) *IRProgram {
 		maps.Copy(labels, prog.AsmLabels)
 	}
 	if targetSystem.symbolPrefix != "" && len(labels) > 0 {
-		// An asm label is the name of the symbol as it is, without what the
-		// system puts before a C name: the object writer is told so.
+		// An asm label is the symbol as it is, with what the system puts
+		// before a C name or without.
 		labels = maps.Clone(labels)
 		for name, label := range labels {
-			labels[name] = verbatimSymbol + label
+			labels[name] = nameOfSymbol(label)
 		}
 	}
 	if err := g.prog.renameSymbols(labels); err != nil {
+		if targetSystem.symbolPrefix != "" {
+			err.symbol = machoName(err.symbol) // as the labels spell it
+		}
 		g.pos = prog.declaredAs(err.symbol)
 		if pos, ok := g.staticLabelPos[err.symbol]; ok {
 			g.pos = pos
