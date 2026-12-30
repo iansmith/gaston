@@ -85,10 +85,15 @@ Darwin) ulimit -s "$(ulimit -H -s)" || exit 1 ;;
 *) ulimit -s 1048576 || exit 1 ;;
 esac
 
+# On a Mac the program is python.exe: the file system there takes "python"
+# for the directory Python.
+python=./python
+test -f python.exe && python=./python.exe
+
 # -i: this test calls fileno() on a FILE that has been closed, which musl has
 # given back, and takes the rest of test_capi with it in both builds.
 list=$(printf '%s\n' $slow $language $compiler $modules $system)
-./python -m test "$1" --timeout 300 -i test_run_fileexflags $list </dev/null 2>&1 |
+$python -m test "$1" --timeout 300 -i test_run_fileexflags $list </dev/null 2>&1 |
 	awk -v list="$(echo $list)" '
 	{ print }
 	# "0:00:41 load avg: 30.25 [ 98/275/11] test_x passed (3.1 sec) -- running ..."
