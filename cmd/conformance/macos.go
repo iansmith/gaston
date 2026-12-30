@@ -17,10 +17,22 @@ package main
 
 const macTarget = "--target=arm64-apple-macos13"
 
+// macRefFlags is what cc is given besides the flags of every test, so that it
+// is to a Mac what gcc is to Linux. It compiles for the system that gaston's
+// target names, where its default is the system it runs on. It does not join
+// a multiplication and an addition into one instruction, which clang does
+// without optimization and gcc does not. And it takes what the gcc of the
+// reference for Linux takes with a warning and clang refuses: about half of
+// gcc's tests have a function without a type or call one without a
+// declaration.
+var macRefFlags = []string{"-mmacosx-version-min=13.0", "-ffp-contract=off",
+	"-Wno-implicit-int", "-Wno-implicit-function-declaration", "-Wno-int-conversion",
+	"-Wno-incompatible-pointer-types", "-Wno-incompatible-function-pointer-types", "-Wno-return-mismatch"}
+
 // useMacOS sets cfg to build programs for macOS, linked by gaston or by the
 // linker of the Mac.
 func (cfg *config) useMacOS(ld string) {
-	cfg.ref = "cc"
+	cfg.ref, cfg.refFlags = "cc", macRefFlags
 	cfg.headers = []string{macTarget}
 	switch ld {
 	case "gaston":

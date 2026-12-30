@@ -75,10 +75,11 @@ type result struct {
 }
 
 type config struct {
-	root    string
-	ref     string // the reference compiler
-	gaston  string
-	headers []string
+	root     string
+	ref      string   // the reference compiler
+	refFlags []string // what it is given besides the flags of every test
+	gaston   string
+	headers  []string
 	// A program is linked by linker, as linkMode, start, its objects,
 	// archive.
 	linker   string
@@ -548,7 +549,7 @@ func (cfg *config) run(t testCase) result {
 
 	// Reference.
 	refBin := filepath.Join(dir, "ref")
-	args := append([]string{"-O0", "-w", "-std=gnu11"}, t.cflags...)
+	args := slices.Concat(cfg.refFlags, []string{"-O0", "-w", "-std=gnu11"}, t.cflags)
 	args = append(args, t.gccOnly...)
 	args = append(args, "-o", refBin)
 	args = append(args, t.sources...)

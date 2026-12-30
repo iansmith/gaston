@@ -1,18 +1,26 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 // Every program is listed once, its steps run binaries it builds or links, and its
-// compared files are ones that a step or the program names.
+// compared files are ones that a step or the program names. So it is for
+// macOS as well.
 func TestProgramList(t *testing.T) {
+	t.Run("Linux", func(t *testing.T) { checkList(t, programs()) })
+	t.Run("macOS", func(t *testing.T) { checkList(t, macPrograms()) })
+}
+
+func checkList(t *testing.T, list []program) {
 	seen := map[string]bool{}
-	for _, p := range programs() {
+	for _, p := range list {
 		if seen[p.name] {
 			t.Errorf("%s listed twice", p.name)
 		}
@@ -166,4 +174,49 @@ func TestMacProgramList(t *testing.T) {
 			t.Errorf("%s is left out and is no program", name)
 		}
 	}
+	for name := range macChanges {
+		if !mac[name] {
+			t.Errorf("%s is changed for macOS and is not in the list for it", name)
+		}
+	}
+}
+
+// TestMacChangesLeaveLinux: the list for macOS is made of the one for Linux,
+// and making it changes nothing of that one.
+func TestMacChangesLeaveLinux(t *testing.T) {
+	before := fmt.Sprintf("%+v", describe(programs()))
+	mac := fmt.Sprintf("%+v", describe(macPrograms()))
+	if after := fmt.Sprintf("%+v", describe(programs())); after != before {
+		t.Error("the list for Linux is another after the one for macOS was made")
+	}
+	if mac == before {
+		t.Error("the list for macOS is the one for Linux")
+	}
+	// Every file of ours that the list for macOS names is there.
+	for _, p := range macPrograms() {
+		var ours []string
+		for _, from := range p.gen {
+			ours = append(ours, from)
+		}
+		for _, b := range p.bins {
+			ours = append(ours, b.sources...)
+		}
+		for _, name := range ours {
+			if rest, ok := strings.CutPrefix(name, "ours/"); ok {
+				if _, err := os.Stat(filepath.Join("../../third-party/programs/workloads", rest)); err != nil {
+					t.Errorf("%s: %v", p.name, err)
+				}
+			}
+		}
+	}
+}
+
+// describe is what of a list of programs can be printed and compared: all
+// but the functions.
+func describe(ps []program) []program {
+	out := slices.Clone(ps)
+	for i := range out {
+		out[i].generate, out[i].setup = nil, nil
+	}
+	return out
 }

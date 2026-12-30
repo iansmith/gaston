@@ -15,7 +15,11 @@ const (
 
 // forMacOS makes the two builds of a seed those for macOS.
 func (cfg *config) forMacOS() {
-	cfg.refFlags = nil
+	// cc compiles for the system that gaston's target names, where its
+	// default is the system it runs on. And it does not join a multiplication
+	// and an addition into one instruction, which clang does without
+	// optimization: gcc does not, and nor does gaston.
+	cfg.refFlags = []string{"-mmacosx-version-min=13.0", "-ffp-contract=off"}
 	cfg.gastonFlags = []string{macTarget}
 	cfg.link = []string{macTarget, "-o", "gaston", "p.o"}
 }

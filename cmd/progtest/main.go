@@ -668,6 +668,10 @@ func firstError(o outcome) string {
 			return clip(strings.Join(lines[max(0, i-2):i+1], " | "))
 		}
 		if errorLine.MatchString(l) && !strings.HasPrefix(l, "linker: pulled") {
+			// The linker of a Mac says what is undefined on the next line.
+			if macos && strings.HasSuffix(l, ":") && i+1 < len(lines) {
+				l += " " + strings.TrimSpace(lines[i+1])
+			}
 			return clip(l)
 		}
 	}
