@@ -1,6 +1,7 @@
 package main
 
-// macos.go: the packages for macOS (GAST-157), run on a Mac with -macos.
+// macos.go: the packages for macOS (GAST-157, GAST-159), run on a Mac with
+// -macos.
 //
 // CC is "gaston --target=arm64-apple-macos", and the reference is the cc of
 // the Mac, which is Apple's clang. The rule is the one for Linux: a package
@@ -11,10 +12,14 @@ package main
 // builds, and the run with gaston reads them there. What is tracked are the
 // two baselines: buildsys-macos.txt, the results, and
 // buildsys-config-macos.txt, the answers that differ, each with its cause.
+// The reference is not held to the baseline, which is gaston's: where it
+// fails a test that gaston passes, that is no news about gaston.
 //
 // The packages are those of the list for Linux that are ported, with the
-// options that their rules for "darwin" need. Each is built with its static
-// library alone and with its shared library, as there.
+// options that their rules for "darwin" need. A library is built with its
+// static library alone and with its shared library, as there. What the list
+// for Linux builds for a package to use is the Mac's own here: the zlib of
+// the SDK, the m4 of the system.
 
 import "slices"
 
@@ -29,8 +34,9 @@ func forMacOS() {
 	baseline = "third-party/programs/buildsys-macos.txt"
 	configBaseline = "third-party/programs/buildsys-config-macos.txt"
 	configRefs = "build/buildsys-macos/config"
-	hostTools = []string{"make", "sh", "cp", "cc", "otool", "nm"}
+	hostTools = []string{"make", "sh", "cp", "cc", "otool", "nm", "perl", "m4"}
 	target, work = macTarget, "buildsys-macos"
+	referenceHeld = false
 }
 
 // macLibrary says "shared library" if the build made file a library of
@@ -55,6 +61,47 @@ func ported(name string) pkg {
 // withoutStep leaves out a step.
 func withoutStep(p pkg, name string) pkg {
 	p.steps = slices.DeleteFunc(slices.Clone(p.steps), func(s step) bool { return s.name == name })
+	return p
+}
+
+// withEnv gives the step of that name another environment.
+func withEnv(p pkg, name string, env ...string) pkg {
+	p.steps = slices.Clone(p.steps)
+	for i, s := range p.steps {
+		if s.name == name {
+			p.steps[i].env = env
+		}
+	}
+	return p
+}
+
+// macInstalled is a package of the list for Linux that is installed in its
+// own directory, as library (guile.go) has them, with the look at its
+// shared library before the tests.
+func macInstalled(name, file, symbol string) pkg {
+	p := installed(autoconf(name, ported(name).dir))
+	p.steps = slices.Insert(p.steps, 3, macLibrary("installed/lib/"+file, symbol))
+	return p
+}
+
+// macLibffi is libffi, whose tests a script of workloads/ runs as for Linux.
+// Its configure builds in a directory that has the version of the system in
+// its name.
+func macLibffi() pkg {
+	p := macInstalled("libffi", "libffi.8.dylib", "ffi_call")
+	p.config.dir = "aarch64-apple-darwin*"
+	linux := ported("libffi")
+	at := slices.IndexFunc(linux.steps, func(s step) bool { return s.name == "check" })
+	p.steps[len(p.steps)-1] = linux.steps[at]
+	return p
+}
+
+// macPython is CPython with the zlib of the SDK. Its programs are those of
+// macOS as they are, so CC is the compiler alone; the same for OpenSSL and
+// Perl below.
+func macPython() pkg {
+	p := withEnv(ported("python"), "configure", configureCC...)
+	p.needs = nil
 	return p
 }
 
@@ -89,5 +136,13 @@ func macPackageList() []pkg {
 		withStep(withoutStep(ported("xz-shared"), "library"), macLibrary("src/liblzma/.libs/liblzma.5.dylib", "lzma_easy_encoder")),
 		ported("sqlite"),
 		sqliteShared,
+		ported("curl"),
+		withStep(withoutStep(ported("curl-shared"), "library"), macLibrary("lib/.libs/libcurl.4.dylib", "curl_easy_init")),
+		// With the assembly that each has for arm64 on macOS.
+		macInstalled("gmp", "libgmp.10.dylib", "__gmpn_mul_1"),
+		macLibffi(),
+		withEnv(ported("openssl"), "configure", configureCC...),
+		macPython(),
+		withEnv(ported("perl"), "configure", configureCC...),
 	}
 }

@@ -70,6 +70,9 @@ var (
 	// builds.
 	target = "-musl"
 	work   = "buildsys"
+	// referenceHeld is whether a run with -cc fails where the reference
+	// does worse than the baseline.
+	referenceHeld = true
 )
 
 // A step is one command of a package's build. In its arguments {cc} is the
@@ -551,7 +554,11 @@ func main() {
 	}
 	check(os.WriteFile(*out, []byte(format(results, comments)), 0o644))
 	fmt.Printf("results: %s\nlogs: %s\n", *out, filepath.Join(cfg.dir, "log"))
-	if worse := compare(os.Stdout, tracked, results, *runExpr == ""); worse+configWorse > 0 {
+	worse := compare(os.Stdout, tracked, results, *runExpr == "")
+	if *cc != "" && !referenceHeld {
+		worse = 0
+	}
+	if worse+configWorse > 0 {
 		os.Exit(1)
 	}
 }

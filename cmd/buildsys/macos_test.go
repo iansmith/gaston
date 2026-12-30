@@ -10,9 +10,10 @@ import (
 )
 
 // The packages for macOS are packages of the list for Linux, from the same
-// sources, and each is built with its static library alone and with its
-// shared library, which a step looks at. What a step names of the workloads
-// is there.
+// sources. One that is built with its shared library has a step that looks
+// at it, as have those that have one for Linux, and is built with its static
+// library alone as well. No step asks a tool for ELF files. What a step
+// names of the workloads is there.
 func TestMacPackages(t *testing.T) {
 	linux := fmt.Sprintf("%+v", packages)
 	macPackages := macPackageList()
@@ -39,10 +40,14 @@ func TestMacPackages(t *testing.T) {
 		if !slices.ContainsFunc(macPackages, func(q pkg) bool { return q.name == base }) {
 			t.Errorf("%s is built with a shared library only", base)
 		}
-		if looks := slices.ContainsFunc(p.steps, func(s step) bool { return s.name == "library" }); looks != shared {
+		looksAt := func(s step) bool { return s.name == "library" }
+		if looks := slices.ContainsFunc(p.steps, looksAt); looks != (shared || slices.ContainsFunc(packages[at].steps, looksAt)) {
 			t.Errorf("%s: that a step looks at a shared library is %v", p.name, looks)
 		}
 		for _, s := range p.steps {
+			if strings.Contains(strings.Join(s.argv, " "), "readelf") {
+				t.Errorf("%s %s: readelf reads no file of macOS", p.name, s.name)
+			}
 			for _, file := range []string{s.input, s.output} {
 				if file == "" {
 					continue

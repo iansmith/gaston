@@ -14,7 +14,10 @@ use warnings;
 
 my ($jobs, $cc) = @ARGV;
 $jobs =~ s/^-j//;
-my ($build) = glob "*/.libs/libffi.so" or die "no libffi.so\n";
+# On a Mac the library is a .dylib, which a program finds by the name that
+# "make install" gave it.
+my $mac = $^O eq "darwin";
+my ($build) = glob($mac ? "*/.libs/libffi.dylib" : "*/.libs/libffi.so") or die "no libffi.so\n";
 $build =~ s{/\.libs/.*}{};
 my $root = `pwd`;
 chomp $root;
@@ -39,7 +42,16 @@ for my $d (qw(call closures complex go threads vector)) {
 }
 
 # What of "target ..." is this machine.
-sub here { my ($t) = @_; return $t !~ /target/ || $t =~ /target (\*-\*-linux|\{ ! (?!aarch64|\*))/ }
+my $system = $mac ? "darwin" : "linux";
+sub here { my ($t) = @_; return $t !~ /target/ || $t =~ /target (\*-\*-$system|\{ ! (?!aarch64|\*))/ }
+
+# The options are those of libffi.exp for the compiler and the system: clang
+# does not know -Wno-psabi and says so, and a Mac has no library of threads
+# apart from the C library, nor a "timeout" command.
+my $clang = `$cc --version 2>&1` =~ /clang/;
+my $warn = $clang ? "-W -Wall" : "-W -Wall -Wno-psabi";
+my $libs = $mac ? "-Wno-unused-command-line-argument -Wl,-search_paths_first -lffi" : "-lffi -lpthread";
+my $limit = $mac ? "perl -e 'alarm 120; exec \@ARGV'" : "timeout 120";
 
 sub run {
 	my ($n, $file, $options) = @_;
@@ -61,9 +73,9 @@ sub run {
 		}
 	}
 	my $exe = "$dir/testsuite/t$n";
-	my $said = `cd $dir/testsuite && $cc $suite/$file -W -Wall -Wno-psabi $options -I$dir/include -I$dir -I$root/include -L$dir/.libs -lffi -lpthread -o $exe 2>&1`;
+	my $said = `cd $dir/testsuite && $cc $suite/$file $warn $options -I$dir/include -I$dir -I$root/include -L$dir/.libs $libs -o $exe 2>&1`;
 	return "FAIL", "compile: $said" if $? or $said ne "";
-	my $got = `cd $dir/testsuite && timeout 120 $exe 2>&1`;
+	my $got = `cd $dir/testsuite && $limit $exe 2>&1`;
 	my $status = $?;
 	unlink $exe;
 	return "FAIL", "status $status: $got" if $status;

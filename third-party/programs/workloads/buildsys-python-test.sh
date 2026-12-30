@@ -79,8 +79,11 @@ test_thread test_threadedtempfile test_threading test_threading_local
 test_threadsignals test_tty test_univnewlines test_wait3 test_wait4"
 
 # CPython lets C code recurse 10,000 deep, which unoptimized code cannot do in
-# the usual 8 MiB.
-ulimit -s 1048576 || exit 1
+# the usual 8 MiB. A Mac gives a stack 64 MiB at most, which is its hard limit.
+case $(uname -s) in
+Darwin) ulimit -s "$(ulimit -H -s)" || exit 1 ;;
+*) ulimit -s 1048576 || exit 1 ;;
+esac
 
 # -i: this test calls fileno() on a FILE that has been closed, which musl has
 # given back, and takes the rest of test_capi with it in both builds.
